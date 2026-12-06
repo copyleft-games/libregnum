@@ -168,6 +168,7 @@ TEST_SOURCES := \
 	test-ui-popups.c \
 	test-paint-fx.c \
 	test-paint-text.c \
+	test-paint-emoji.c \
 	test-ui-data-widgets.c \
 	test-ui-pickers.c \
 	test-ui-loader.c \

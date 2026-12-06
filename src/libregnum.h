@@ -209,6 +209,7 @@
 #include "paint/lrg-paint-fx.h"
 #include "paint/lrg-paint-icons.h"
 #include "paint/lrg-paint-font.h"
+#include "paint/lrg-paint-emoji.h"
 #include "tween/lrg-spring.h"
 #include "ui/lrg-style.h"
 #include "ui/lrg-ui-event.h"

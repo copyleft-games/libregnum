@@ -962,10 +962,14 @@ test_gpu_fallback_glyph (void)
 		return;
 	}
 
-	/* The emoji comes from the fallback, batched with the Latin text */
+	/* The emoji comes from the fallback, batched with the Latin text.
+	 * Colour emoji (since 0.14.1) would draw it as a picture instead;
+	 * this is the monochrome path, so they are off for the test. */
+	lrg_paint_emoji_set_enabled (FALSE);
 	lrg_paint_font_add_fallback (primary, emoji);
 	list = lrg_paint_list_new ();
 	lrg_paint_font_draw_text (primary, list, "\xf0\x9f\x98\x80", -1, 100.0f, 30.0f, 48.0f, NULL);
+	lrg_paint_emoji_set_enabled (TRUE);
 	g_assert_cmpuint (count_prim (list, LRG_PAINT_PRIM_GLYPH), ==, 1);
 	g_assert_cmpuint (count_prim (list, LRG_PAINT_PRIM_RECT), ==, 0);
 	g_assert_cmpuint (lrg_paint_font_get_n_glyphs (emoji), >=, 1);

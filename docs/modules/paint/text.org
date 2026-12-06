@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum paint ui gui text fonts
 #+created: 2026-11-06T00:00:00-05:00
-#+updated: 2026-11-06T00:00:00-05:00
+#+updated: 2026-12-06T09:30:00-05:00
 #+version: 1.0
 
 * Paint Text
@@ -205,7 +205,7 @@ An =LrgPaintFont= has an ordered list of fallback fonts. For each codepoint, =lr
 - =lrg_paint_font_add_fallback()= appends (ignoring the font itself and duplicates); =lrg_paint_font_clear_fallbacks()= empties; =lrg_paint_font_get_fallbacks()= returns the chain. Fallbacks of a fallback are not consulted.
 - =lrg_paint_font_has_glyph()= asks the face alone; it reads the =cmap= subtable stb_truetype itself would pick (the last Unicode one: platform 0, or platform 3 encoding 1 or 10; formats 0, 4, 6, 12, 13), so "has" always agrees with what raylib can rasterise.
 - =lrg_paint_font_add_system_fallbacks()= appends whichever of these are installed, in this order: DejaVu Sans (broad symbol coverage plus Hebrew and Arabic presentation forms), Noto Sans Symbols 2, Noto Sans Symbols, Noto Sans Arabic, Noto Sans Hebrew, *Noto Emoji* (monochrome), Noto Sans CJK, Droid Sans Fallback, Symbola. These faces are shared process-wide (=shared_font()=) and opened *lazily*: the 20-30 MB CJK file is only mapped when a CJK character first needs it.
-- Colour emoji (Noto Color Emoji, COLR/CBDT/sbix/SVG fonts) are out of scope: they have no usable outlines for a distance field. =lrg_paint_font_find_file()= never returns them; if a bare emoji has no monochrome font it is drawn as tofu.
+- Colour emoji faces (Noto Color Emoji, COLR/CBDT/sbix) cannot be fallbacks: they have no usable outlines for a distance field, and =lrg_paint_font_find_file()= never returns them. Since 0.14.1 emoji are drawn in colour anyway, outside the chain, as pictures; see [[#text-color-emoji][Colour emoji]]. Without a colour face a bare emoji falls back to a monochrome font as before, or tofu.
 
 #+begin_src C
 g_autoptr(LrgPaintFont) ui = lrg_paint_font_new_for_family ("Inter", NULL);
@@ -225,6 +225,35 @@ lrg_paint_font_add_system_fallbacks (ui);         /* then the system set */
 2. *Known paths* for Fedora, Debian and Arch (=known_fonts[]= in =lrg-paint-font.c=). Generic names try Noto Sans, DejaVu Sans, Adwaita Sans, Cantarell, Liberation Sans in that order.
 
 Either way the file must have =glyf= or =CFF= outlines and no colour tables. =lrg_paint_font_new_for_family()= wraps the lookup; =lrg_paint_font_get_system_default()= is the shared "sans-serif" face with the system fallbacks, built once per process (=NULL= when nothing is installed).
+
+** Colour emoji
+:PROPERTIES:
+:CUSTOM_ID: text-color-emoji
+:END:
+Since 0.14.1, text drawn through the paint layer shows emoji in colour: both the SDF path (=lrg_paint_font_draw_text()=, a bound or default =LrgPaintFont=) and the bitmap path (a plain =GrlFont=, raylib's default font included), so every widget built on =lrg_paint_list_text()= -- labels, markdown labels, buttons, chat transcripts -- gets them without a change. =lrg-paint-emoji.h= has the switches and the pieces.
+
+*How.* Neither path can draw a colour glyph: the atlas holds a distance and the bitmap fonts a coverage mask, both tinted by the text colour. So an emoji is taken out of the run and drawn as its own picture, the way cmacs's lrg font driver (=cmacs/lrgterm/cmacs-lrgfont.c=) does:
+
+1. *Face.* fontconfig's match for the generic =emoji= family, then Noto Color Emoji, Twemoji, JoyPixels, Apple Color Emoji, then a few known install paths. A face is accepted only when HarfBuzz reports colour tables (COLRv0/v1, CBDT or sbix).
+2. *Segmentation* (=lrg_paint_emoji_cluster_length()=, =lrg_paint_emoji_cluster_bytes()=). One emoji is one grapheme cluster: a pictograph with what binds to it (VS16, skin tones, tag sequences, ZWJ and the next pictograph, repeatedly), a keycap (=1=, VS16, U+20E3) or a pair of regional indicators. A character that defaults to text presentation (★ U+2605, ☀ U+2600) is an emoji only with VS16 after it, and never with VS15 -- so symbol text stays in the text font.
+3. *Shaping* with HarfBuzz, so a ZWJ family, a skin-toned hand or a flag is the face's single ligature glyph. A cluster that shapes to =.notdef= is not in the face and is drawn as text after all.
+4. *Rasterising* with cairo-ft (cairo 1.18+ renders COLRv1; CBDT bitmaps are scaled), un-premultiplied to straight RGBA, uploaded once per cluster and pixel bucket (24, 32, 48, 64, 96, 128, 160 px: the smallest at least twice the text size) and drawn as an untinted =LRG_PAINT_PRIM_IMAGE= quad whose alpha is the text colour's. The emoji's baseline sits on the text's baseline; its advance is the shaped advance, so measuring (headless) and drawing agree.
+
+*No new dependency.* cairo (=libcairo.so.2=), HarfBuzz (=libharfbuzz.so.0=) and fontconfig are opened with =GModule= at run time, like fontconfig always was here. Without any of them, or without a colour face, or with colour emoji switched off, text is drawn exactly as before 0.14.1 (a monochrome fallback glyph, or a box).
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_paint_emoji_is_available ()= | Libraries loaded, colour face found and colour emoji on |
+| =lrg_paint_emoji_get_font_path ()= | The colour face in use, or =NULL= |
+| =lrg_paint_emoji_set_enabled (enabled)= / =lrg_paint_emoji_get_enabled ()= | Switch colour emoji off (monochrome as before) and on. =LRG_COLOR_EMOJI=0= in the environment starts with them off |
+| =lrg_paint_emoji_cluster_length (codepoints, n)= | Code points of the emoji at the start, 0 when none |
+| =lrg_paint_emoji_cluster_bytes (text, length)= | The same on UTF-8 (=G_MAXSIZE= for nul-terminated) |
+| =lrg_paint_emoji_measure (cluster, length, size, advance, ascent)= | Shaped advance and ascent at a text size; =FALSE= when not drawn in colour. No window needed |
+| =lrg_paint_emoji_rasterize (cluster, length, pixel_size, width, height)= | The emoji as straight RGBA8 pixels (=g_free()=). No window needed |
+
+*Costs.* The first sight of an emoji at a bucket costs one HarfBuzz shape and one cairo render (well under a millisecond for a single emoji at 64 px) and one texture upload; after that it is a hash lookup and one instance per frame. Each emoji is its own texture, so a line with emoji breaks the text batch at each one. The cache holds up to 2048 cluster-and-size textures, then starts again; textures follow the GL context like the glyph atlas does.
+
+*Limits.* Clusters are found by Unicode block and presentation rules, not the full UTS #51 tables, so an unusual sequence may be drawn as its parts; anything the face cannot shape falls back to text. In right-to-left lines the visual reordering runs first, so a multi-code-point emoji inside RTL text may be split.
 
 ** Bidirectional text
 :PROPERTIES:
@@ -323,6 +352,7 @@ How the theme's SDF font is chosen (=build_paint_font()=):
 | =lrg_paint_font_atlas_get_n_pages ()= / =lrg_paint_font_atlas_get_page_size (page, width, height)= / =lrg_paint_font_atlas_get_n_glyphs ()= | Shared atlas state | |
 | =lrg_paint_font_get_default ()= / =lrg_paint_font_set_default (font)= | Font for =NULL=-font paint text | Default =NULL= (bitmap) |
 | =lrg_paint_font_bind (self, font)= / =lrg_paint_font_lookup (font)= | Route a =GrlFont= to an SDF font | =NULL= self unbinds |
+| =lrg_paint_emoji_*= | Colour emoji | See [[#text-color-emoji][Colour emoji]] (since 0.14.1) |
 | =lrg_paint_text_has_bidi ()= | Built with fribidi? | |
 | =lrg_paint_text_reorder (text, length, direction, resolved)= | Logical → visual (shaped) text | Identity without fribidi |
 | =lrg_paint_text_style_init (self, color)= / =lrg_paint_text_style_copy (self)= / =lrg_paint_text_style_free (self)= / =lrg_paint_text_style_get_type ()= | =LrgPaintTextStyle= boxed type | |
@@ -345,7 +375,9 @@ Properties: =LrgPaintFont:path= and =LrgPaintFont:base-size= (read-only).
 | =dejavu-sans-fonts= | DejaVu Sans: wide symbol, Hebrew and Arabic presentation-form coverage |
 | =google-noto-sans-symbols-2-fonts=, =google-noto-sans-symbols-vf-fonts= | Arrows, dingbats, technical symbols |
 | =google-noto-sans-arabic-vf-fonts=, =google-noto-sans-hebrew-vf-fonts= | Arabic and Hebrew |
-| =google-noto-emoji-fonts= | *Monochrome* Noto Emoji (=NotoEmoji-Regular.ttf=); =google-noto-color-emoji-fonts= is not usable |
+| =google-noto-emoji-fonts= | *Monochrome* Noto Emoji (=NotoEmoji-Regular.ttf=), the fallback for emoji when colour emoji are unavailable |
+| =google-noto-color-emoji-fonts= | Colour emoji (=Noto-COLRv1.ttf=), drawn outside the SDF chain (since 0.14.1) |
+| =cairo= (1.18+ for COLRv1), =harfbuzz= | Run-time only, for colour emoji; already on any desktop |
 | =google-noto-sans-cjk-fonts= | CJK (static CFF collection). The =google-noto-sans-cjk-vf-fonts= variant is CFF2, which stb_truetype cannot draw |
 | =google-droid-sans-fonts= | Droid Sans Fallback: a glyf-outline CJK fallback |
 | =gdouros-symbola-fonts= | Symbola: last-resort symbols |
@@ -369,7 +401,7 @@ Properties: =LrgPaintFont:path= and =LrgPaintFont:base-size= (read-only).
 - *Font size semantics.* Sizes are ascent + descent (raylib's convention), not the em size CSS uses; 16 px text has a smaller em than 16 px in a browser.
 - *Effect reach.* Outline + glow and shadow softness cannot exceed =lrg_paint_font_get_max_effect()= (10 base pixels scaled to the size: 3.3 units at 16 px). Larger requests are clamped in the shader; for big glows draw a blurred shadow shape behind the text instead, or create the font with a smaller =base_size= (more reach per pixel, softer corners).
 - *Very small text.* Below about 9 px a distance field rendered from a 48 px master looks slightly lighter than hinted bitmap text. For pixel-art UIs set =sdf-text: false=.
-- *Colour emoji* are not drawn; install =google-noto-emoji-fonts= for monochrome emoji or they become empty boxes.
+- *Colour emoji* need cairo, HarfBuzz and a colour face at run time (see [[#text-color-emoji][Colour emoji]]); without them install =google-noto-emoji-fonts= for monochrome emoji, or they become empty boxes. Outline, glow and shadow styles do not apply to colour emoji.
 - *CFF2 fonts* (variable OpenType CJK, some newer =-vf= packages) are rejected at load with =G_IO_ERROR_NOT_SUPPORTED=. Variable TrueType (=[wght].ttf=) fonts work, drawn at their default instance.
 - *Logical text only.* Pass text in typing order to draw and measure; =lrg_paint_text_reorder()= output is for inspection.
 - *No complex shaping.* There is no HarfBuzz: combining marks are placed by their own advance (usually 0) without GPOS mark positioning, Indic and other complex scripts are drawn unshaped, and ligatures other than Arabic lam-alef are not formed.
@@ -381,6 +413,8 @@ Properties: =LrgPaintFont:path= and =LrgPaintFont:base-size= (read-only).
 :PROPERTIES:
 :CUSTOM_ID: text-tests
 :END:
+=tests/test-paint-emoji.c= (since 0.14.1): cluster segmentation (ZWJ, skin tones, flags, tag flags, keycaps, VS15/VS16, text-presentation symbols), colour rasterising, ligature shaping (a family is one emoji wide), the SDF measurement counting the emoji's advance, the on/off switch, and on a GPU both text paths drawing coloured pixels that vanish when switched off. Everything past segmentation skips without a colour face.
+
 =tests/test-paint-text.c= (run headless, and under an isolated Xvfb for the GPU half):
 
 | Test | Checks |

@@ -19,6 +19,8 @@
 #include "lrg-paint-list.h"
 #include "lrg-paint-font.h"
 #include "lrg-paint-private.h"
+#include "lrg-paint-emoji.h"
+#include "lrg-paint-emoji-private.h"
 #include "../lrg-log.h"
 
 /* Clip rectangle used when nothing is pushed */
@@ -910,6 +912,40 @@ lrg_paint_list_image (LrgPaintList       *self,
  * Text
  * ========================================================================== */
 
+/*
+ * _lrg_paint_list_color_image:
+ *
+ * One untinted textured quad sampling all of @texture, its alpha scaled
+ * by @alpha (and the list's opacity): how a colour emoji is drawn
+ * (lrg-paint-emoji.c). The texture is the emoji cache's, which outlives
+ * every list, so no reference is kept.
+ */
+void
+_lrg_paint_list_color_image (LrgPaintList  *self,
+                             const gfloat  *rect,
+                             guint          texture,
+                             guint8         alpha)
+{
+	GrlColor         tint = { 255, 255, 255, 255 };
+	LrgPaintInstance inst;
+
+	g_return_if_fail (LRG_IS_PAINT_LIST (self));
+
+	if (texture == 0 || bounds_outside_clip (self, rect[0], rect[1], rect[2], rect[3]))
+		return;
+
+	tint.a = alpha;
+	init_instance (self, &inst, LRG_PAINT_PRIM_IMAGE);
+	memcpy (inst.rect, rect, sizeof (inst.rect));
+	inst.extra[0] = 0.0f;
+	inst.extra[1] = 0.0f;
+	inst.extra[2] = 1.0f;
+	inst.extra[3] = 1.0f;
+	color_to_bytes (self, &tint, inst.color);
+	inst.texture = texture;
+	append_instance (self, &inst);
+}
+
 void
 _lrg_paint_list_text_font (LrgPaintList   *self,
                            const Font     *rl,
@@ -957,12 +993,32 @@ _lrg_paint_list_text_font (LrgPaintList   *self,
 		gfloat           gy;
 		gfloat           gw;
 		gfloat           gh;
+		gsize            emoji_len;
 
 		if (cp == '\n')
 		{
 			pen_x = floorf (x + 0.5f);
 			pen_y += size * LINE_HEIGHT_FACTOR;
 			continue;
+		}
+
+		/* A colour emoji: one picture for the whole cluster, its top on
+		 * the line's top like the bitmap glyphs (lrg-paint-emoji.c) */
+		emoji_len = lrg_paint_emoji_is_available ()
+		            ? lrg_paint_emoji_cluster_bytes (p, (gsize) (end - p)) : 0;
+		if (emoji_len > 0)
+		{
+			gfloat adv = 0.0f;
+			gfloat asc = 0.0f;
+
+			if (lrg_paint_emoji_measure (p, (gssize) emoji_len, size, &adv, &asc) &&
+			    _lrg_paint_emoji_draw (self, p, emoji_len, pen_x, pen_y + asc, size, rgba[3]))
+			{
+				pen_x += adv + spacing;
+				/* the loop steps one character; step the rest here */
+				p = g_utf8_prev_char (p + emoji_len);
+				continue;
+			}
 		}
 
 		index = GetGlyphIndex (*rl, (gint) cp);
@@ -1148,6 +1204,23 @@ lrg_paint_measure_text (GrlFont     *font,
 	for (p = text; *p != '\0'; p = g_utf8_next_char (p))
 	{
 		gunichar cp = g_utf8_get_char (p);
+		gsize    emoji_len;
+
+		/* A colour emoji, as _lrg_paint_list_text_font() places it */
+		emoji_len = lrg_paint_emoji_is_available ()
+		            ? lrg_paint_emoji_cluster_bytes (p, G_MAXSIZE) : 0;
+		if (emoji_len > 0)
+		{
+			gfloat adv = 0.0f;
+
+			if (lrg_paint_emoji_measure (p, (gssize) emoji_len, size, &adv, NULL))
+			{
+				line_w += adv + spacing;
+				glyphs_on_line++;
+				p = g_utf8_prev_char (p + emoji_len);
+				continue;
+			}
+		}
 
 		if (cp == '\n')
 		{

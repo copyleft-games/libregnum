@@ -165,6 +165,7 @@ PUBLIC_HEADERS := \
 	src/paint/lrg-paint-fx.h \
 	src/paint/lrg-paint-icons.h \
 	src/paint/lrg-paint-font.h \
+	src/paint/lrg-paint-emoji.h \
 	src/ui/lrg-ui-event.h \
 	src/ui/lrg-ui-author.h \
 	src/ui/lrg-widget.h \
@@ -1017,6 +1018,7 @@ SOURCES := \
 	src/paint/lrg-paint-fx.c \
 	src/paint/lrg-paint-icons.c \
 	src/paint/lrg-paint-font.c \
+	src/paint/lrg-paint-emoji.c \
 	src/ui/lrg-ui-event.c \
 	src/ui/lrg-ui-author.c \
 	src/ui/lrg-widget.c \

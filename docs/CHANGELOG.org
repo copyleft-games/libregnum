@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-11-27T12:00:00-05:00
+#+updated: 2026-12-06T09:30:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,14 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.14.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-14-1
+:END:
+Colour emoji in paint text. Every widget that draws through =lrg_paint_list_text()= -- SDF or bitmap fonts -- now shows emoji in colour when a colour emoji face (Noto Color Emoji) is installed: grapheme clusters (ZWJ families, skin tones, flags, keycaps) are shaped with HarfBuzz, rasterised with cairo-ft (COLRv1 included) once per size bucket, and drawn as untinted image quads on the text's baseline; measuring agrees with drawing and needs no window. cairo and HarfBuzz are opened at run time like fontconfig, so there is no new build or link dependency, and without them (or with =lrg_paint_emoji_set_enabled (FALSE)= or =LRG_COLOR_EMOJI=0=) text is drawn as in 0.14.0. New public API in =lrg-paint-emoji.h=: =lrg_paint_emoji_is_available()=, =_get_font_path()=, =_set_enabled()=, =_get_enabled()=, =_cluster_length()=, =_cluster_bytes()=, =_measure()=, =_rasterize()= ([[file:modules/paint/text.org::#text-color-emoji][Paint text: colour emoji]]). Asked for by clawtilla's lrg client and Office (clawtilla epic #199), after cmacs's lrg font driver.
+
+Tests: =test-paint-emoji= (segmentation headless; rasterising, shaping and measuring with a colour face; both text paths on a GPU).
 
 ** 0.14.0
 :PROPERTIES:

@@ -44,6 +44,8 @@
 #endif
 
 #include "lrg-paint-font.h"
+#include "lrg-paint-emoji.h"
+#include "lrg-paint-emoji-private.h"
 #include "lrg-paint-private.h"
 #include "../lrg-log.h"
 
@@ -98,6 +100,13 @@ current_gl_context (void)
 	return (gpointer) glfwGetCurrentContext ();
 }
 #endif
+
+/* _lrg_paint_gl_context: the current GL context, for the emoji cache */
+gpointer
+_lrg_paint_gl_context (void)
+{
+	return current_gl_context ();
+}
 
 /* ==========================================================================
  * LrgPaintTextStyle
@@ -2154,6 +2163,7 @@ typedef struct
 	gfloat        x;        /* pen position from the line start */
 	gfloat        y;        /* top of the line */
 	gfloat        advance;
+	const gchar  *emoji;    /* a colour emoji cluster (interned), or NULL */
 } Placed;
 
 /*
@@ -2191,6 +2201,37 @@ layout_line (LrgPaintFont   *self,
 
 		p.cp = cp;
 		p.y = top;
+		p.emoji = NULL;
+
+		/* A colour emoji: the whole cluster is one picture, placed
+		 * with its shaped advance (lrg-paint-emoji.c) */
+		if (lrg_paint_emoji_is_available ())
+		{
+			guint k = lrg_paint_emoji_cluster_length (cps + i, (gsize) (n - i));
+
+			if (k > 0)
+			{
+				g_autofree gchar *cluster = g_ucs4_to_utf8 (cps + i, (glong) k,
+				                                            NULL, NULL, NULL);
+				gfloat            adv = 0.0f;
+
+				if (cluster != NULL &&
+				    lrg_paint_emoji_measure (cluster, -1, size, &adv, NULL))
+				{
+					p.emoji = g_intern_string (cluster);
+					p.font = NULL;
+					p.cp = 0;
+					p.advance = adv;
+					p.x = pen;
+					g_array_append_val (out, p);
+					pen += p.advance + spacing;
+					count++;
+					prev_font = NULL;
+					i += (glong) k - 1;
+					continue;
+				}
+			}
+		}
 
 		if (cp == '\t')
 		{
@@ -2481,6 +2522,17 @@ lrg_paint_font_draw_text (LrgPaintFont            *self,
 		{
 			Placed *p = &g_array_index (placed, Placed, i);
 			Glyph  *glyph;
+
+			/* A colour emoji: drawn once, with the glyphs (no shadow) */
+			if (p->emoji != NULL)
+			{
+				if (pass == 1)
+					_lrg_paint_emoji_draw (list, p->emoji, strlen (p->emoji),
+					                       origin_x + p->x,
+					                       origin_y + p->y + lrg_paint_font_get_ascent (self, size),
+					                       size, style->color.a);
+				continue;
+			}
 
 			if (p->font == NULL)
 			{
