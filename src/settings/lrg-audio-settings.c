@@ -208,6 +208,7 @@ lrg_audio_settings_deserialize (LrgSettingsGroup  *group,
 {
     LrgAudioSettings *self = LRG_AUDIO_SETTINGS (group);
     GVariant *value;
+    gdouble number;
 
     if (!g_variant_is_of_type (data, G_VARIANT_TYPE ("a{sv}")))
     {
@@ -216,33 +217,18 @@ lrg_audio_settings_deserialize (LrgSettingsGroup  *group,
         return FALSE;
     }
 
-    value = g_variant_lookup_value (data, "master_volume", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->master_volume = CLAMP (g_variant_get_double (value), 0.0, 1.0);
-        g_variant_unref (value);
-    }
+    /* volumes: any numeric type (1.0 comes back from a file as 1) */
+    if (lrg_settings_group_lookup_double (data, "master_volume", &number))
+        self->master_volume = CLAMP (number, 0.0, 1.0);
 
-    value = g_variant_lookup_value (data, "music_volume", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->music_volume = CLAMP (g_variant_get_double (value), 0.0, 1.0);
-        g_variant_unref (value);
-    }
+    if (lrg_settings_group_lookup_double (data, "music_volume", &number))
+        self->music_volume = CLAMP (number, 0.0, 1.0);
 
-    value = g_variant_lookup_value (data, "sfx_volume", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->sfx_volume = CLAMP (g_variant_get_double (value), 0.0, 1.0);
-        g_variant_unref (value);
-    }
+    if (lrg_settings_group_lookup_double (data, "sfx_volume", &number))
+        self->sfx_volume = CLAMP (number, 0.0, 1.0);
 
-    value = g_variant_lookup_value (data, "voice_volume", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->voice_volume = CLAMP (g_variant_get_double (value), 0.0, 1.0);
-        g_variant_unref (value);
-    }
+    if (lrg_settings_group_lookup_double (data, "voice_volume", &number))
+        self->voice_volume = CLAMP (number, 0.0, 1.0);
 
     value = g_variant_lookup_value (data, "muted", G_VARIANT_TYPE_BOOLEAN);
     if (value)

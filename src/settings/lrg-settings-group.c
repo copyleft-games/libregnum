@@ -8,6 +8,7 @@
 
 #include "lrg-settings-group.h"
 #include <gio/gio.h>
+#include <math.h>
 
 /**
  * SECTION:lrg-settings-group
@@ -303,4 +304,97 @@ lrg_settings_group_mark_clean (LrgSettingsGroup *self)
 
     priv = lrg_settings_group_get_instance_private (self);
     priv->dirty = FALSE;
+}
+
+/* lookup_number: @key's value in @dict as a double, for any numeric
+ * GVariant type; FALSE when it is missing or not a number */
+static gboolean
+lookup_number (GVariant    *dict,
+               const gchar *key,
+               gdouble     *number,
+               gboolean    *integral)
+{
+    g_autoptr(GVariant) entry = NULL;
+
+    g_return_val_if_fail (dict != NULL, FALSE);
+    g_return_val_if_fail (key != NULL, FALSE);
+
+    if (!g_variant_is_of_type (dict, G_VARIANT_TYPE_VARDICT))
+        return FALSE;
+    entry = g_variant_lookup_value (dict, key, NULL);
+    if (entry == NULL)
+        return FALSE;
+
+    /* every numeric class GVariant has; the integers are exact */
+    *integral = TRUE;
+    switch (g_variant_classify (entry))
+    {
+    case G_VARIANT_CLASS_BYTE:
+        *number = (gdouble) g_variant_get_byte (entry);
+        return TRUE;
+    case G_VARIANT_CLASS_INT16:
+        *number = (gdouble) g_variant_get_int16 (entry);
+        return TRUE;
+    case G_VARIANT_CLASS_UINT16:
+        *number = (gdouble) g_variant_get_uint16 (entry);
+        return TRUE;
+    case G_VARIANT_CLASS_INT32:
+        *number = (gdouble) g_variant_get_int32 (entry);
+        return TRUE;
+    case G_VARIANT_CLASS_UINT32:
+        *number = (gdouble) g_variant_get_uint32 (entry);
+        return TRUE;
+    case G_VARIANT_CLASS_INT64:
+        *number = (gdouble) g_variant_get_int64 (entry);
+        return TRUE;
+    case G_VARIANT_CLASS_UINT64:
+        *number = (gdouble) g_variant_get_uint64 (entry);
+        return TRUE;
+    case G_VARIANT_CLASS_DOUBLE:
+        *integral = FALSE;
+        *number = g_variant_get_double (entry);
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
+/* lrg_settings_group_lookup_int: documented in lrg-settings-group.h */
+gboolean
+lrg_settings_group_lookup_int (GVariant    *dict,
+                               const gchar *key,
+                               gint        *value)
+{
+    gdouble number;
+    gboolean integral;
+
+    g_return_val_if_fail (value != NULL, FALSE);
+
+    if (!lookup_number (dict, key, &number, &integral))
+        return FALSE;
+
+    /* a double is rounded (1.0 -> 1); NaN and out-of-range refused */
+    if (!integral)
+        number = floor (number + 0.5);
+    if (isnan (number) || number < (gdouble) G_MININT || number > (gdouble) G_MAXINT)
+        return FALSE;
+    *value = (gint) number;
+    return TRUE;
+}
+
+/* lrg_settings_group_lookup_double: documented in lrg-settings-group.h */
+gboolean
+lrg_settings_group_lookup_double (GVariant    *dict,
+                                  const gchar *key,
+                                  gdouble     *value)
+{
+    gdouble number;
+    gboolean integral;
+
+    g_return_val_if_fail (value != NULL, FALSE);
+
+    if (!lookup_number (dict, key, &number, &integral))
+        return FALSE;
+    *value = number;
+    return TRUE;
 }

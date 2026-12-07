@@ -7,9 +7,11 @@
  * Unit tests for LrgSettings and LrgSettingsGroup.
  */
 
+#include <string.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <libregnum.h>
+#include "settings/lrg-graphics-settings-private.h"
 
 /* ==========================================================================
  * Test Fixtures
@@ -683,6 +685,239 @@ test_graphics_settings_resolution_clamping (SettingsFixture *fixture,
 }
 
 /* ==========================================================================
+ * Test Cases - File format and number round trips
+ * ========================================================================== */
+
+/* whole-number doubles (1.0, 2.0, 0.0) and an enum survive a save/load:
+ * the file can give them back as integers, which an exact-type lookup
+ * used to drop; the loading settings start from other values so a
+ * missed key shows */
+static void
+test_settings_round_trip_numbers (SettingsFixture *fixture,
+                                  gconstpointer    user_data)
+{
+    g_autoptr(LrgSettings) loaded = NULL;
+    g_autoptr(GError) error = NULL;
+    g_autofree gchar *contents = NULL;
+    LrgGraphicsSettings *graphics;
+    LrgAudioSettings *audio;
+
+    graphics = lrg_settings_get_graphics (fixture->settings);
+    audio = lrg_settings_get_audio (fixture->settings);
+    lrg_graphics_settings_set_resolution (graphics, 1280, 720);
+    lrg_graphics_settings_set_fullscreen_mode (graphics, LRG_FULLSCREEN_BORDERLESS);
+    lrg_graphics_settings_set_view_distance (graphics, 2.0);
+    lrg_audio_settings_set_master_volume (audio, 1.0);
+    lrg_audio_settings_set_music_volume (audio, 0.0);
+    lrg_audio_settings_set_sfx_volume (audio, 0.25);
+    g_assert_true (lrg_settings_save (fixture->settings, fixture->temp_file, &error));
+    g_assert_no_error (error);
+
+    /* real YAML: block style, not a JSON object */
+    g_assert_true (g_file_get_contents (fixture->temp_file, &contents, NULL, &error));
+    g_assert_no_error (error);
+    g_assert_null (strchr (contents, '{'));
+    g_assert_nonnull (strstr (contents, "graphics:"));
+    g_assert_nonnull (strstr (contents, "audio:"));
+
+    loaded = lrg_settings_new ();
+    graphics = lrg_settings_get_graphics (loaded);
+    audio = lrg_settings_get_audio (loaded);
+    lrg_graphics_settings_set_view_distance (graphics, 0.75);
+    lrg_audio_settings_set_master_volume (audio, 0.5);
+    lrg_audio_settings_set_music_volume (audio, 0.5);
+    g_assert_true (lrg_settings_load (loaded, fixture->temp_file, &error));
+    g_assert_no_error (error);
+
+    g_assert_cmpint (lrg_graphics_settings_get_fullscreen_mode (graphics), ==, LRG_FULLSCREEN_BORDERLESS);
+    g_assert_cmpfloat_with_epsilon (lrg_graphics_settings_get_view_distance (graphics), 2.0, 0.0001);
+    g_assert_cmpfloat_with_epsilon (lrg_audio_settings_get_master_volume (audio), 1.0, 0.0001);
+    g_assert_cmpfloat_with_epsilon (lrg_audio_settings_get_music_volume (audio), 0.0, 0.0001);
+    g_assert_cmpfloat_with_epsilon (lrg_audio_settings_get_sfx_volume (audio), 0.25, 0.0001);
+}
+
+/* a JSON file from an older version still loads (JSON is YAML), with
+ * integers where doubles belong and a double where an integer does */
+static void
+test_settings_load_legacy_json (SettingsFixture *fixture,
+                                gconstpointer    user_data)
+{
+    g_autoptr(GError) error = NULL;
+    LrgGraphicsSettings *graphics;
+    LrgAudioSettings *audio;
+    gint width = 0;
+    gint height = 0;
+    const gchar *json =
+        "{\n"
+        "  \"graphics\": { \"width\": 1280.0, \"height\": 720, \"view_distance\": 2 },\n"
+        "  \"audio\": { \"master_volume\": 1, \"music_volume\": 0 }\n"
+        "}\n";
+
+    g_assert_true (g_file_set_contents (fixture->temp_file, json, -1, &error));
+    g_assert_no_error (error);
+    g_assert_true (lrg_settings_load (fixture->settings, fixture->temp_file, &error));
+    g_assert_no_error (error);
+
+    graphics = lrg_settings_get_graphics (fixture->settings);
+    audio = lrg_settings_get_audio (fixture->settings);
+    lrg_graphics_settings_get_resolution (graphics, &width, &height);
+    g_assert_cmpint (width, ==, 1280);
+    g_assert_cmpint (height, ==, 720);
+    g_assert_cmpfloat_with_epsilon (lrg_graphics_settings_get_view_distance (graphics), 2.0, 0.0001);
+    g_assert_cmpfloat_with_epsilon (lrg_audio_settings_get_master_volume (audio), 1.0, 0.0001);
+    g_assert_cmpfloat_with_epsilon (lrg_audio_settings_get_music_volume (audio), 0.0, 0.0001);
+}
+
+/* the default path is settings.yaml (the template's file); a legacy
+ * settings.json there is read when no settings.yaml exists */
+static void
+test_settings_default_path (SettingsFixture *fixture,
+                            gconstpointer    user_data)
+{
+    g_autoptr(LrgSettings) loaded = NULL;
+    g_autoptr(GError) error = NULL;
+    g_autofree gchar *dir = NULL;
+    g_autofree gchar *yaml_path = NULL;
+    g_autofree gchar *json_path = NULL;
+    LrgAudioSettings *audio;
+
+    /* G_TEST_OPTION_ISOLATE_DIRS: the config dir is a scratch one */
+    dir = g_build_filename (g_get_user_config_dir (), "lrg-settings-test", NULL);
+    yaml_path = g_build_filename (dir, LRG_SETTINGS_DEFAULT_FILENAME, NULL);
+    json_path = g_build_filename (dir, "settings.json", NULL);
+    g_assert_cmpstr (LRG_SETTINGS_DEFAULT_FILENAME, ==, "settings.yaml");
+
+    /* legacy only */
+    g_assert_cmpint (g_mkdir_with_parents (dir, 0755), ==, 0);
+    g_assert_true (g_file_set_contents (json_path, "{\"audio\": {\"master_volume\": 0.125}}", -1, &error));
+    g_assert_no_error (error);
+    g_assert_true (lrg_settings_load_default_path (fixture->settings, "lrg-settings-test", &error));
+    g_assert_no_error (error);
+    audio = lrg_settings_get_audio (fixture->settings);
+    g_assert_cmpfloat_with_epsilon (lrg_audio_settings_get_master_volume (audio), 0.125, 0.0001);
+
+    /* the save goes to settings.yaml, which then wins over the json */
+    lrg_audio_settings_set_master_volume (audio, 1.0);
+    g_assert_true (lrg_settings_save_default_path (fixture->settings, "lrg-settings-test", &error));
+    g_assert_no_error (error);
+    g_assert_true (g_file_test (yaml_path, G_FILE_TEST_EXISTS));
+
+    loaded = lrg_settings_new ();
+    g_assert_true (lrg_settings_load_default_path (loaded, "lrg-settings-test", &error));
+    g_assert_no_error (error);
+    g_assert_cmpfloat_with_epsilon (lrg_audio_settings_get_master_volume (lrg_settings_get_audio (loaded)), 1.0, 0.0001);
+
+    g_unlink (yaml_path);
+    g_unlink (json_path);
+    g_rmdir (dir);
+}
+
+/* the display-mode toggles: none when the window is already in the mode
+ * (applying twice is a no-op), and every mode leaves the other one, so
+ * windowed leaves borderless; checked for every current state */
+static void
+test_graphics_display_steps (void)
+{
+    typedef struct
+    {
+        LrgFullscreenMode mode;
+        gboolean          fullscreen;
+        gboolean          borderless;
+        guint             steps;
+    } Case;
+    static const Case cases[] = {
+        { LRG_FULLSCREEN_WINDOWED,   FALSE, FALSE, LRG_DISPLAY_STEP_NONE },
+        { LRG_FULLSCREEN_WINDOWED,   TRUE,  FALSE, LRG_DISPLAY_STEP_LEAVE_FULLSCREEN },
+        { LRG_FULLSCREEN_WINDOWED,   FALSE, TRUE,  LRG_DISPLAY_STEP_LEAVE_BORDERLESS },
+        { LRG_FULLSCREEN_WINDOWED,   TRUE,  TRUE,  LRG_DISPLAY_STEP_LEAVE_FULLSCREEN | LRG_DISPLAY_STEP_LEAVE_BORDERLESS },
+        { LRG_FULLSCREEN_FULLSCREEN, FALSE, FALSE, LRG_DISPLAY_STEP_ENTER_FULLSCREEN },
+        { LRG_FULLSCREEN_FULLSCREEN, TRUE,  FALSE, LRG_DISPLAY_STEP_NONE },
+        { LRG_FULLSCREEN_FULLSCREEN, FALSE, TRUE,  LRG_DISPLAY_STEP_LEAVE_BORDERLESS | LRG_DISPLAY_STEP_ENTER_FULLSCREEN },
+        { LRG_FULLSCREEN_FULLSCREEN, TRUE,  TRUE,  LRG_DISPLAY_STEP_LEAVE_BORDERLESS },
+        { LRG_FULLSCREEN_BORDERLESS, FALSE, FALSE, LRG_DISPLAY_STEP_ENTER_BORDERLESS },
+        { LRG_FULLSCREEN_BORDERLESS, TRUE,  FALSE, LRG_DISPLAY_STEP_LEAVE_FULLSCREEN | LRG_DISPLAY_STEP_ENTER_BORDERLESS },
+        { LRG_FULLSCREEN_BORDERLESS, FALSE, TRUE,  LRG_DISPLAY_STEP_NONE },
+        { LRG_FULLSCREEN_BORDERLESS, TRUE,  TRUE,  LRG_DISPLAY_STEP_LEAVE_FULLSCREEN }
+    };
+    guint i;
+
+    for (i = 0; i < G_N_ELEMENTS (cases); i++)
+    {
+        guint steps;
+        gboolean fullscreen;
+        gboolean borderless;
+
+        steps = lrg_graphics_settings_display_steps (cases[i].mode,
+                                                     cases[i].fullscreen,
+                                                     cases[i].borderless);
+        g_assert_cmpuint (steps, ==, cases[i].steps);
+
+        /* run the toggles on the two states: the window ends in the mode,
+         * and the same apply again has nothing left to do */
+        fullscreen = cases[i].fullscreen;
+        borderless = cases[i].borderless;
+        if (steps & LRG_DISPLAY_STEP_LEAVE_FULLSCREEN)
+            fullscreen = !fullscreen;
+        if (steps & LRG_DISPLAY_STEP_LEAVE_BORDERLESS)
+            borderless = !borderless;
+        if (steps & LRG_DISPLAY_STEP_ENTER_BORDERLESS)
+            borderless = !borderless;
+        if (steps & LRG_DISPLAY_STEP_ENTER_FULLSCREEN)
+            fullscreen = !fullscreen;
+        g_assert_cmpint (fullscreen, ==, cases[i].mode == LRG_FULLSCREEN_FULLSCREEN);
+        g_assert_cmpint (borderless, ==, cases[i].mode == LRG_FULLSCREEN_BORDERLESS);
+        g_assert_cmpuint (lrg_graphics_settings_display_steps (cases[i].mode, fullscreen, borderless),
+                          ==, LRG_DISPLAY_STEP_NONE);
+    }
+}
+
+/* the numeric lookups take any numeric GVariant type */
+static void
+test_settings_group_lookup_numbers (void)
+{
+    g_autoptr(GVariant) dict = NULL;
+    GVariantBuilder builder;
+    gint int_value;
+    gdouble double_value;
+
+    g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add (&builder, "{sv}", "i32", g_variant_new_int32 (-7));
+    g_variant_builder_add (&builder, "{sv}", "i64", g_variant_new_int64 (1920));
+    g_variant_builder_add (&builder, "{sv}", "u8", g_variant_new_byte (3));
+    g_variant_builder_add (&builder, "{sv}", "d-whole", g_variant_new_double (2.0));
+    g_variant_builder_add (&builder, "{sv}", "d-frac", g_variant_new_double (0.6));
+    g_variant_builder_add (&builder, "{sv}", "huge", g_variant_new_int64 (G_GINT64_CONSTANT (1) << 40));
+    g_variant_builder_add (&builder, "{sv}", "text", g_variant_new_string ("1"));
+    dict = g_variant_ref_sink (g_variant_builder_end (&builder));
+
+    g_assert_true (lrg_settings_group_lookup_int (dict, "i32", &int_value));
+    g_assert_cmpint (int_value, ==, -7);
+    g_assert_true (lrg_settings_group_lookup_int (dict, "i64", &int_value));
+    g_assert_cmpint (int_value, ==, 1920);
+    g_assert_true (lrg_settings_group_lookup_int (dict, "u8", &int_value));
+    g_assert_cmpint (int_value, ==, 3);
+    g_assert_true (lrg_settings_group_lookup_int (dict, "d-whole", &int_value));
+    g_assert_cmpint (int_value, ==, 2);
+    g_assert_true (lrg_settings_group_lookup_int (dict, "d-frac", &int_value));
+    g_assert_cmpint (int_value, ==, 1);
+
+    /* refused: out of range, not a number, missing; the output untouched */
+    int_value = 42;
+    g_assert_false (lrg_settings_group_lookup_int (dict, "huge", &int_value));
+    g_assert_false (lrg_settings_group_lookup_int (dict, "text", &int_value));
+    g_assert_false (lrg_settings_group_lookup_int (dict, "missing", &int_value));
+    g_assert_cmpint (int_value, ==, 42);
+
+    g_assert_true (lrg_settings_group_lookup_double (dict, "i64", &double_value));
+    g_assert_cmpfloat (double_value, ==, 1920.0);
+    g_assert_true (lrg_settings_group_lookup_double (dict, "d-frac", &double_value));
+    g_assert_cmpfloat_with_epsilon (double_value, 0.6, 0.000001);
+    double_value = -1.0;
+    g_assert_false (lrg_settings_group_lookup_double (dict, "text", &double_value));
+    g_assert_cmpfloat (double_value, ==, -1.0);
+}
+
+/* ==========================================================================
  * Main
  * ========================================================================== */
 
@@ -690,7 +925,7 @@ int
 main (int   argc,
       char *argv[])
 {
-    g_test_init (&argc, &argv, NULL);
+    g_test_init (&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
     /* Construction */
     g_test_add_func ("/settings/new", test_settings_new);
@@ -857,6 +1092,32 @@ main (int   argc,
                 settings_fixture_set_up,
                 test_graphics_settings_resolution_clamping,
                 settings_fixture_tear_down);
+
+    /* File format and number round trips */
+    g_test_add ("/settings/round-trip-numbers",
+                SettingsFixture, NULL,
+                settings_fixture_set_up,
+                test_settings_round_trip_numbers,
+                settings_fixture_tear_down);
+
+    g_test_add ("/settings/load-legacy-json",
+                SettingsFixture, NULL,
+                settings_fixture_set_up,
+                test_settings_load_legacy_json,
+                settings_fixture_tear_down);
+
+    g_test_add ("/settings/default-path",
+                SettingsFixture, NULL,
+                settings_fixture_set_up,
+                test_settings_default_path,
+                settings_fixture_tear_down);
+
+    g_test_add_func ("/settings/group/lookup-numbers",
+                     test_settings_group_lookup_numbers);
+
+    /* Display mode toggles */
+    g_test_add_func ("/settings/graphics/display-steps",
+                     test_graphics_display_steps);
 
     return g_test_run ();
 }

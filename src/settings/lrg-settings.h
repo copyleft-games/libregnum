@@ -19,6 +19,17 @@ G_BEGIN_DECLS
 
 #define LRG_TYPE_SETTINGS (lrg_settings_get_type ())
 
+/**
+ * LRG_SETTINGS_DEFAULT_FILENAME:
+ *
+ * The settings file's name under `$XDG_CONFIG_HOME/<app_id>/`, used by
+ * lrg_settings_load_default_path(), lrg_settings_save_default_path() and
+ * #LrgGameTemplate.
+ *
+ * Since: 0.14.2
+ */
+#define LRG_SETTINGS_DEFAULT_FILENAME ("settings.yaml")
+
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSettings, lrg_settings, LRG, SETTINGS, GObject)
 
@@ -139,7 +150,9 @@ lrg_settings_list_groups (LrgSettings *self);
  * @path: path to the settings file
  * @error: (nullable): return location for error
  *
- * Loads settings from a YAML file.
+ * Loads settings from a YAML file into the groups.  JSON, which versions
+ * before 0.14.2 wrote, is YAML too and still loads.  A missing or empty
+ * file is not an error: the groups keep their values.
  *
  * Returns: %TRUE on success, %FALSE on error
  */
@@ -155,7 +168,8 @@ lrg_settings_load (LrgSettings  *self,
  * @path: path to save the settings file
  * @error: (nullable): return location for error
  *
- * Saves settings to a YAML file.
+ * Saves every group to a (block-style) YAML file, creating its
+ * directory, and marks the groups clean.
  *
  * Returns: %TRUE on success, %FALSE on error
  */
@@ -171,8 +185,12 @@ lrg_settings_save (LrgSettings  *self,
  * @app_id: application ID for config directory
  * @error: (nullable): return location for error
  *
- * Loads settings from the default user config path.
- * The path is: $XDG_CONFIG_HOME/app_id/settings.yaml
+ * Loads settings from the default user config path, the file
+ * #LrgGameTemplate reads at startup and writes at shutdown.
+ * The path is: $XDG_CONFIG_HOME/app_id/settings.yaml (#LRG_SETTINGS_DEFAULT_FILENAME).
+ * When that file does not exist but a `settings.json` does (written by
+ * versions before 0.14.2), that one is read; the next save writes
+ * `settings.yaml`.
  *
  * Returns: %TRUE on success, %FALSE on error
  */
@@ -188,8 +206,9 @@ lrg_settings_load_default_path (LrgSettings  *self,
  * @app_id: application ID for config directory
  * @error: (nullable): return location for error
  *
- * Saves settings to the default user config path.
- * The path is: $XDG_CONFIG_HOME/app_id/settings.yaml
+ * Saves settings to the default user config path, the file
+ * #LrgGameTemplate uses.
+ * The path is: $XDG_CONFIG_HOME/app_id/settings.yaml (#LRG_SETTINGS_DEFAULT_FILENAME)
  *
  * Returns: %TRUE on success, %FALSE on error
  */

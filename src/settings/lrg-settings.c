@@ -8,6 +8,7 @@
 
 #include "lrg-settings.h"
 #include <json-glib/json-glib.h>
+#include <yaml-glib.h>
 
 /**
  * SECTION:lrg-settings
@@ -30,7 +31,13 @@
  *
  * ## File Format
  *
- * Settings are stored as YAML (via JSON intermediate):
+ * Settings are stored as YAML: each group's serialized #GVariant goes
+ * through JSON-GLib's GVariant mapping and yaml-glib's JSON bridge, so
+ * the file is block-style YAML.  JSON is a subset of YAML, so files
+ * written by older versions (JSON text) still load.  A number keeps no
+ * integer/double distinction on the way back (`1.0` can come back as
+ * `1`), so group deserializers read numbers with
+ * lrg_settings_group_lookup_int() and lrg_settings_group_lookup_double().
  *
  * ```yaml
  * graphics:
@@ -340,15 +347,24 @@ settings_from_json (LrgSettings *self,
     return TRUE;
 }
 
+/* settings_default_path: $XDG_CONFIG_HOME/<app_id>/<basename> */
+static gchar *
+settings_default_path (const gchar *app_id,
+                       const gchar *basename)
+{
+    return g_build_filename (g_get_user_config_dir (), app_id, basename, NULL);
+}
+
+/* lrg_settings_load: documented in lrg-settings.h */
 gboolean
 lrg_settings_load (LrgSettings  *self,
                    const gchar  *path,
                    GError      **error)
 {
-    g_autoptr(JsonParser) parser = NULL;
-    JsonNode *root_node;
-    JsonObject *root;
+    g_autoptr(YamlParser) parser = NULL;
+    g_autoptr(JsonNode) root_node = NULL;
     g_autoptr(GError) local_error = NULL;
+    YamlDocument *document;
 
     g_return_val_if_fail (LRG_IS_SETTINGS (self), FALSE);
     g_return_val_if_fail (path != NULL, FALSE);
@@ -360,33 +376,43 @@ lrg_settings_load (LrgSettings  *self,
         return TRUE;
     }
 
-    parser = json_parser_new ();
-
-    if (!json_parser_load_from_file (parser, path, &local_error))
+    /* parse the YAML (block or flow, so old JSON files too) */
+    parser = yaml_parser_new ();
+    if (!yaml_parser_load_from_file (parser, path, &local_error))
     {
         g_set_error (error, LRG_SETTINGS_ERROR, LRG_SETTINGS_ERROR_PARSE,
-                     "Failed to parse settings file: %s", local_error->message);
+                     "Failed to parse settings file %s: %s",
+                     path, local_error->message);
         return FALSE;
     }
 
-    root_node = json_parser_get_root (parser);
+    /* an empty file is no settings, like a missing one */
+    if (yaml_parser_get_n_documents (parser) == 0)
+        return TRUE;
+    document = yaml_parser_get_document (parser, 0);
+    root_node = document != NULL ? yaml_document_to_json_node (document) : NULL;
+    if (root_node == NULL || JSON_NODE_HOLDS_NULL (root_node))
+        return TRUE;
+
+    /* the groups go through JSON-GLib's GVariant mapping as before */
     if (!JSON_NODE_HOLDS_OBJECT (root_node))
     {
         g_set_error (error, LRG_SETTINGS_ERROR, LRG_SETTINGS_ERROR_INVALID,
-                     "Settings file root must be an object");
+                     "Settings file root must be a mapping: %s", path);
         return FALSE;
     }
 
-    root = json_node_get_object (root_node);
-    return settings_from_json (self, root, error);
+    return settings_from_json (self, json_node_get_object (root_node), error);
 }
 
+/* lrg_settings_save: documented in lrg-settings.h */
 gboolean
 lrg_settings_save (LrgSettings  *self,
                    const gchar  *path,
                    GError      **error)
 {
-    g_autoptr(JsonGenerator) generator = NULL;
+    g_autoptr(YamlGenerator) generator = NULL;
+    g_autoptr(YamlDocument) document = NULL;
     g_autoptr(JsonNode) root_node = NULL;
     JsonObject *root;
     g_autofree gchar *dir = NULL;
@@ -405,19 +431,18 @@ lrg_settings_save (LrgSettings  *self,
         return FALSE;
     }
 
+    /* groups -> JSON object -> YAML document */
     root = settings_to_json (self, error);
     if (!root)
         return FALSE;
 
     root_node = json_node_new (JSON_NODE_OBJECT);
     json_node_take_object (root_node, root);
+    document = yaml_document_from_json_node (root_node);
 
-    generator = json_generator_new ();
-    json_generator_set_pretty (generator, TRUE);
-    json_generator_set_indent (generator, 2);
-    json_generator_set_root (generator, root_node);
-
-    if (!json_generator_to_file (generator, path, error))
+    generator = yaml_generator_new ();
+    yaml_generator_set_document (generator, document);
+    if (!yaml_generator_to_file (generator, path, error))
     {
         return FALSE;
     }
@@ -432,22 +457,31 @@ lrg_settings_save (LrgSettings  *self,
     return TRUE;
 }
 
+/* lrg_settings_load_default_path: documented in lrg-settings.h */
 gboolean
 lrg_settings_load_default_path (LrgSettings  *self,
                                 const gchar  *app_id,
                                 GError      **error)
 {
     g_autofree gchar *path = NULL;
+    g_autofree gchar *legacy_path = NULL;
 
     g_return_val_if_fail (LRG_IS_SETTINGS (self), FALSE);
     g_return_val_if_fail (app_id != NULL, FALSE);
 
-    path = g_build_filename (g_get_user_config_dir (), app_id,
-                             "settings.json", NULL);
+    path = settings_default_path (app_id, LRG_SETTINGS_DEFAULT_FILENAME);
+    if (!g_file_test (path, G_FILE_TEST_EXISTS))
+    {
+        /* versions before 0.14.2 saved here (as JSON, which is YAML) */
+        legacy_path = settings_default_path (app_id, "settings.json");
+        if (g_file_test (legacy_path, G_FILE_TEST_EXISTS))
+            return lrg_settings_load (self, legacy_path, error);
+    }
 
     return lrg_settings_load (self, path, error);
 }
 
+/* lrg_settings_save_default_path: documented in lrg-settings.h */
 gboolean
 lrg_settings_save_default_path (LrgSettings  *self,
                                 const gchar  *app_id,
@@ -458,8 +492,7 @@ lrg_settings_save_default_path (LrgSettings  *self,
     g_return_val_if_fail (LRG_IS_SETTINGS (self), FALSE);
     g_return_val_if_fail (app_id != NULL, FALSE);
 
-    path = g_build_filename (g_get_user_config_dir (), app_id,
-                             "settings.json", NULL);
+    path = settings_default_path (app_id, LRG_SETTINGS_DEFAULT_FILENAME);
 
     return lrg_settings_save (self, path, error);
 }

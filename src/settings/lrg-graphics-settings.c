@@ -7,6 +7,7 @@
  */
 
 #include "lrg-graphics-settings.h"
+#include "lrg-graphics-settings-private.h"
 #include <gio/gio.h>
 #include <graylib.h>
 #include "../core/lrg-engine.h"
@@ -174,6 +175,8 @@ lrg_graphics_settings_apply (LrgSettingsGroup *group)
     LrgWindow    *window;
     GrlWindow    *grl_window;
     gboolean      is_fullscreen;
+    gboolean      is_borderless;
+    LrgDisplayModeSteps steps;
 
     engine = lrg_engine_get_default ();
     if (engine == NULL)
@@ -215,30 +218,24 @@ lrg_graphics_settings_apply (LrgSettingsGroup *group)
 
     /*
      * Apply fullscreen mode.
-     * graylib exposes toggle functions, so we compare the current state
-     * and toggle only when needed.
+     * graylib only exposes toggles, so read both current states and toggle
+     * only what differs from the wanted mode: applying the same settings
+     * twice changes nothing, and windowed leaves borderless as well as
+     * exclusive fullscreen.  The current mode is always left first.
      */
     is_fullscreen = grl_window_is_fullscreen (grl_window);
+    is_borderless = grl_window_has_state (grl_window, GRL_FLAG_BORDERLESS_WINDOWED_MODE);
+    steps = lrg_graphics_settings_display_steps (self->fullscreen_mode,
+                                                 is_fullscreen, is_borderless);
 
-    switch (self->fullscreen_mode)
-    {
-    case LRG_FULLSCREEN_WINDOWED:
-        if (is_fullscreen)
-            grl_window_toggle_fullscreen (grl_window);
-        break;
-
-    case LRG_FULLSCREEN_FULLSCREEN:
-        if (!is_fullscreen)
-            grl_window_toggle_fullscreen (grl_window);
-        break;
-
-    case LRG_FULLSCREEN_BORDERLESS:
-        /* Ensure not in exclusive fullscreen first */
-        if (is_fullscreen)
-            grl_window_toggle_fullscreen (grl_window);
+    if (steps & LRG_DISPLAY_STEP_LEAVE_FULLSCREEN)
+        grl_window_toggle_fullscreen (grl_window);
+    if (steps & LRG_DISPLAY_STEP_LEAVE_BORDERLESS)
         grl_window_toggle_borderless (grl_window);
-        break;
-    }
+    if (steps & LRG_DISPLAY_STEP_ENTER_BORDERLESS)
+        grl_window_toggle_borderless (grl_window);
+    if (steps & LRG_DISPLAY_STEP_ENTER_FULLSCREEN)
+        grl_window_toggle_fullscreen (grl_window);
 
     g_debug ("LrgGraphicsSettings: applied %dx%d, fps=%d, vsync=%s, fullscreen=%d",
              self->width, self->height, self->fps_limit,
@@ -312,35 +309,18 @@ lrg_graphics_settings_serialize (LrgSettingsGroup  *group,
     return g_variant_builder_end (&builder);
 }
 
-/*
- * Helper to get an integer from a GVariant, handling both int32 and int64.
- * JSON-GLib deserializes integers as int64, but we serialize as int32.
- */
+/* get_variant_int: @key's number as a #gint, or @default_value; any
+ * numeric type (a settings file keeps no integer width and no
+ * integer/double distinction) */
 static gint
 get_variant_int (GVariant    *dict,
                  const gchar *key,
                  gint         default_value)
 {
-    GVariant *value;
+    gint result;
 
-    /* Try int64 first (JSON-GLib format) */
-    value = g_variant_lookup_value (dict, key, G_VARIANT_TYPE_INT64);
-    if (value)
-    {
-        gint result = (gint) g_variant_get_int64 (value);
-        g_variant_unref (value);
+    if (lrg_settings_group_lookup_int (dict, key, &result))
         return result;
-    }
-
-    /* Fall back to int32 (native GVariant format) */
-    value = g_variant_lookup_value (dict, key, G_VARIANT_TYPE_INT32);
-    if (value)
-    {
-        gint result = g_variant_get_int32 (value);
-        g_variant_unref (value);
-        return result;
-    }
-
     return default_value;
 }
 
@@ -351,6 +331,7 @@ lrg_graphics_settings_deserialize (LrgSettingsGroup  *group,
 {
     LrgGraphicsSettings *self = LRG_GRAPHICS_SETTINGS (group);
     GVariant *value;
+    gdouble number;
 
     if (!g_variant_is_of_type (data, G_VARIANT_TYPE ("a{sv}")))
     {
@@ -398,12 +379,9 @@ lrg_graphics_settings_deserialize (LrgSettingsGroup  *group,
         g_variant_unref (value);
     }
 
-    value = g_variant_lookup_value (data, "view_distance", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->view_distance = CLAMP (g_variant_get_double (value), 0.5, 2.0);
-        g_variant_unref (value);
-    }
+    /* any numeric type: 1.0 comes back from a file as the integer 1 */
+    if (lrg_settings_group_lookup_double (data, "view_distance", &number))
+        self->view_distance = CLAMP (number, 0.5, 2.0);
 
     return TRUE;
 }

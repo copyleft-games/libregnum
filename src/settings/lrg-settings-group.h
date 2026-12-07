@@ -191,6 +191,53 @@ LRG_AVAILABLE_IN_ALL
 void
 lrg_settings_group_mark_clean (LrgSettingsGroup *self);
 
+/**
+ * lrg_settings_group_lookup_int:
+ * @dict: an `a{sv}` #GVariant, as given to a deserialize vfunc
+ * @key: the entry's key
+ * @value: (out): where the integer goes
+ *
+ * Reads a whole number from @dict whatever numeric type it came back
+ * as: settings files keep no integer width (JSON-GLib reads every
+ * integer as `x`) and no integer/double distinction (a YAML or JSON
+ * round trip can turn `1` into `1.0` or the other way), so a
+ * deserializer that asks g_variant_lookup_value() for one exact type
+ * silently misses values.  A double is rounded; a value out of #gint's
+ * range is refused.
+ *
+ * Returns: %TRUE when @key holds a number that fits a #gint (@value
+ *   set); %FALSE otherwise (@value untouched)
+ *
+ * Since: 0.14.2
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_settings_group_lookup_int (GVariant    *dict,
+                               const gchar *key,
+                               gint        *value);
+
+/**
+ * lrg_settings_group_lookup_double:
+ * @dict: an `a{sv}` #GVariant, as given to a deserialize vfunc
+ * @key: the entry's key
+ * @value: (out): where the number goes
+ *
+ * Reads a number from @dict as a double whatever numeric type it came
+ * back as: a double written as `1.0` can come back from a settings file
+ * as the integer `1`, which g_variant_lookup_value() with
+ * %G_VARIANT_TYPE_DOUBLE does not find.
+ *
+ * Returns: %TRUE when @key holds a number (@value set); %FALSE
+ *   otherwise (@value untouched)
+ *
+ * Since: 0.14.2
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_settings_group_lookup_double (GVariant    *dict,
+                                  const gchar *key,
+                                  gdouble     *value);
+
 G_END_DECLS
 
 #endif /* LRG_SETTINGS_GROUP_H */

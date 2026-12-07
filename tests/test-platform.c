@@ -684,6 +684,80 @@ test_window_size_apply (void)
 	g_signal_handler_disconnect (platform, id);
 }
 
+/* regression: lrg_platform_poll() reporting the first desktop resize of a
+ * process that never asked for the platform used to read the signal id
+ * before lrg_platform_get_default() had registered the class, emitting
+ * signal 0 (a CRITICAL).  The process has to be fresh, so the work runs in
+ * a subprocess: a hidden window, a resize raylib reports, then the poll as
+ * the first platform call */
+/* open_hidden_window: a hidden 64x48 window, or NULL without a display */
+static GrlWindow *
+open_hidden_window (void)
+{
+	GrlWindow *window;
+
+	if (session_runtime_dir != NULL)
+		g_setenv ("XDG_RUNTIME_DIR", session_runtime_dir, TRUE);
+	g_test_log_set_fatal_handler (ignore_no_display, NULL);
+	SetTraceLogLevel (LOG_WARNING);
+	SetConfigFlags (FLAG_WINDOW_HIDDEN);
+	window = grl_window_new (64, 48, "lrg-platform-test");
+	g_test_log_set_fatal_handler (NULL, NULL);
+	if (window != NULL && !grl_window_is_ready (window))
+		g_clear_object (&window);
+	return window;
+}
+
+static void
+test_window_size_first_poll (void)
+{
+	const gchar *display = g_getenv ("DISPLAY");
+	const gchar *wayland = g_getenv ("WAYLAND_DISPLAY");
+
+	if (g_test_subprocess ())
+	{
+		g_autoptr(GrlWindow) window = open_hidden_window ();
+
+		/* the parent checked both work here */
+		g_assert_nonnull (window);
+		g_assert_true (grl_native_window_resize (96, 72));
+		g_assert_true (IsWindowResized ());
+
+		/* nothing has created the platform (or its class) yet */
+		g_assert_null (g_type_class_peek (LRG_TYPE_PLATFORM));
+		lrg_platform_poll ();
+		g_assert_nonnull (g_type_class_peek (LRG_TYPE_PLATFORM));
+		return;
+	}
+
+	/* the parent probes for a window and a native resize first, so the
+	 * subprocess only runs where it can reach the poll */
+	if ((display == NULL || display[0] == '\0') &&
+	    (wayland == NULL || wayland[0] == '\0'))
+	{
+		g_test_skip ("No display / GL context available");
+		return;
+	}
+	{
+		g_autoptr(GrlWindow) probe = open_hidden_window ();
+
+		if (probe == NULL)
+		{
+			g_test_skip ("No display / GL context available");
+			return;
+		}
+		if (!grl_native_window_can_resize ())
+		{
+			g_test_skip ("This raylib cannot be resized natively");
+			return;
+		}
+	}
+
+	g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_DEFAULT);
+	g_test_trap_assert_passed ();
+	g_test_trap_assert_stderr_unmatched ("*signal_id > 0*");
+}
+
 int
 main (int    argc,
       char **argv)
@@ -712,6 +786,7 @@ main (int    argc,
 	g_test_add_func ("/platform/lifecycle/simulated", test_lifecycle_simulated);
 	g_test_add_func ("/platform/window-size/no-window", test_window_size_no_window);
 	g_test_add_func ("/platform/window-size/apply", test_window_size_apply);
+	g_test_add_func ("/platform/window-size/first-poll", test_window_size_first_poll);
 
 	return g_test_run ();
 }

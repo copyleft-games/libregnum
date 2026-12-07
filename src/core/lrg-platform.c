@@ -977,10 +977,19 @@ lrg_platform_poll (void)
 	/* raylib follows the desktop window itself: report its resizes */
 	unsigned char ready = IsWindowReady ();
 	unsigned char resized = ready ? IsWindowResized () : 0;
+	LrgPlatform *platform;
 
 	if (resized)
-		g_signal_emit (lrg_platform_get_default (), signals[SIGNAL_WINDOW_RESIZED], 0,
+	{
+		/* the singleton first: creating it is what registers the class
+		 * and its signals, and C does not order the evaluation of
+		 * g_signal_emit()'s arguments, so reading signals[] in the same
+		 * call could see 0 on the first resize of a process that never
+		 * asked for the platform before */
+		platform = lrg_platform_get_default ();
+		g_signal_emit (platform, signals[SIGNAL_WINDOW_RESIZED], 0,
 		               (gint) GetScreenWidth (), (gint) GetScreenHeight ());
+	}
 #endif
 }
 

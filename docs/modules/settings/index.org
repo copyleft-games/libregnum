@@ -59,34 +59,59 @@ if (!lrg_settings_save (settings, "settings.yaml", &error))
 :PROPERTIES:
 :CUSTOM_ID: persistence
 :END:
-Settings are saved to YAML format:
+Settings are saved as block-style YAML, one mapping per group, with each group's =serialize()= keys (=lrg_settings_save()=):
 
 #+begin_src yaml
 graphics:
-  resolution-width: 1920
-  resolution-height: 1080
-  fullscreen-mode: borderless
+  width: 1920
+  height: 1080
+  fullscreen_mode: 0
   vsync: true
-  fps-limit: 60
-
+  fps_limit: 0
+  view_distance: 1
 audio:
-  master-volume: 0.8
-  music-volume: 0.6
-  sfx-volume: 1.0
-  mute: false
+  master_volume: 1
+  music_volume: 0.6
+  sfx_volume: 1
+  muted: false
   audio_backend: auto
-
-accessibility:
-  colorblind-mode: none
-  ui-scale: 1.0
-  subtitles-enabled: false
 #+end_src
+
+*** How a file is read and written
+:PROPERTIES:
+:CUSTOM_ID: file-format
+:END:
+- Each group's =a{sv}= =GVariant= goes through JSON-GLib's GVariant mapping (=json_gvariant_serialize()=) and then yaml-glib's JSON bridge (=yaml_document_from_json_node()=), and =YamlGenerator= writes it. Loading is the reverse: =YamlParser=, =yaml_document_to_json_node()=, =json_gvariant_deserialize()= with ="a{sv}"=, then each group's =deserialize()=.
+- JSON is a subset of YAML, so files written before 0.14.2 (JSON text, both at =settings.json= and at the template's =settings.yaml=) still load unchanged; the next save rewrites them as YAML.
+- A missing file and an empty file are not errors: the groups keep their values. A file whose root is not a mapping is =LRG_SETTINGS_ERROR_INVALID=; a YAML syntax error is =LRG_SETTINGS_ERROR_PARSE= with the path in the message.
+- Groups the file names but =LrgSettings= does not have are skipped (with a debug message), so a file shared by several games, or written by a newer version, loads.
+
+*** Numbers come back without their type
+:PROPERTIES:
+:CUSTOM_ID: number-types
+:END:
+The file keeps no integer width and no integer/double distinction: an =int32= comes back as =int64= (JSON-GLib reads every integer as =x=), and a double that is a whole number (=1.0=) is written as =1= and comes back as an =int64= too. A deserializer that asks =g_variant_lookup_value()= for one exact type (=G_VARIANT_TYPE_DOUBLE=, =G_VARIANT_TYPE_INT32=) silently misses those values, which is how volumes of =1.0= and =0.0= were dropped before 0.14.2. Read numbers with the two lookups instead; every built-in group (graphics, audio, accessibility) does:
+
+#+begin_src C
+gdouble number;
+gint    value;
+
+/* any numeric type, as a double */
+if (lrg_settings_group_lookup_double (data, "camera_sensitivity", &number))
+    self->camera_sensitivity = CLAMP (number, 0.1, 5.0);
+
+/* any numeric type, as a gint (a double is rounded; out of range refused) */
+if (lrg_settings_group_lookup_int (data, "difficulty", &value))
+    self->difficulty = value;
+#+end_src
+
+Both return =FALSE= and leave the output alone when the key is missing or holds something that is not a number (a string, a boolean), so the current value stays.
 
 *** Default Path
 :PROPERTIES:
 :CUSTOM_ID: default-path
 :END:
-Use the default XDG config path:
+Use the default XDG config path. It is =$XDG_CONFIG_HOME/<app-id>/settings.yaml= (=LRG_SETTINGS_DEFAULT_FILENAME=), the same file =LrgGameTemplate= loads at startup and saves at shutdown when =enable-settings= is set, so a game can read or write it at any time and agree with the template:
 
 #+begin_src C
 /* Loads from ~/.config/my-game/settings.yaml */
@@ -95,6 +120,8 @@ lrg_settings_load_default_path (settings, "my-game", &error);
 /* Saves to ~/.config/my-game/settings.yaml */
 lrg_settings_save_default_path (settings, "my-game", &error);
 #+end_src
+
+Before 0.14.2 these two functions used =settings.json= while the template used =settings.yaml=, so a game mixing them read and wrote two different files. =lrg_settings_load_default_path()= now reads a leftover =settings.json= when no =settings.yaml= exists; the next save writes =settings.yaml= (the old file is left in place, unused). The template logs a warning, instead of failing silently, when the file cannot be read or written.
 
 ** Custom Settings Groups
 :PROPERTIES:
@@ -115,7 +142,9 @@ struct _MyGameplaySettings
     gboolean auto_save;
 };
 
-/* Implement virtual methods */
+/* Implement virtual methods (deserialize: read numbers with
+ * lrg_settings_group_lookup_int() / _double(), see "Numbers come back
+ * without their type" above) */
 static void
 my_gameplay_settings_apply (LrgSettingsGroup *group)
 {
@@ -174,6 +203,8 @@ lrg_settings_add_group (settings, LRG_SETTINGS_GROUP (gameplay));
 | =lrg_settings_list_groups()=  | List all group names          |
 | =lrg_settings_load()=         | Load from YAML file           |
 | =lrg_settings_save()=         | Save to YAML file             |
+| =lrg_settings_load_default_path()= | Load =$XDG_CONFIG_HOME/<app-id>/settings.yaml= (falls back to a legacy =settings.json=) |
+| =lrg_settings_save_default_path()= | Save =$XDG_CONFIG_HOME/<app-id>/settings.yaml= |
 | =lrg_settings_apply_all()=    | Apply all groups to engine    |
 | =lrg_settings_reset_all()=    | Reset all groups to defaults  |
 | =lrg_settings_is_dirty()=     | Check if any group modified   |
@@ -192,6 +223,8 @@ lrg_settings_add_group (settings, LRG_SETTINGS_GROUP (gameplay));
 | =lrg_settings_group_is_dirty()=       | Check if modified         |
 | =lrg_settings_group_mark_dirty()=     | Mark as modified          |
 | =lrg_settings_group_mark_clean()=     | Mark as saved             |
+| =lrg_settings_group_lookup_int()=     | Read a number from an =a{sv}= as a =gint=, any numeric type (0.14.2) |
+| =lrg_settings_group_lookup_double()=  | Read a number from an =a{sv}= as a =gdouble=, any numeric type (0.14.2) |
 
 *** LrgGraphicsSettings
 :PROPERTIES:
@@ -204,6 +237,8 @@ lrg_settings_add_group (settings, LRG_SETTINGS_GROUP (gameplay));
 | =fullscreen-mode=   | enum | WINDOWED | Window mode             |
 | =vsync=             | bool | TRUE     | Vertical sync           |
 | =fps-limit=         | int  | 0        | FPS cap (0 = unlimited) |
+
+=lrg_settings_group_apply()= on the graphics group is idempotent: graylib only offers fullscreen and borderless /toggles/, so apply reads the window's current state (=grl_window_is_fullscreen()=, =grl_window_has_state (window, GRL_FLAG_BORDERLESS_WINDOWED_MODE)=) and toggles only what differs from =fullscreen-mode=, leaving the current mode before entering the new one. Applying the same settings twice changes nothing, and =LRG_FULLSCREEN_WINDOWED= leaves borderless as well as exclusive fullscreen. (Before 0.14.2, =LRG_FULLSCREEN_BORDERLESS= toggled borderless on every apply, so a second apply turned it off, and windowed never left it.)
 
 *** LrgAudioSettings
 :PROPERTIES:

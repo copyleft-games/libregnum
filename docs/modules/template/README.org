@@ -267,6 +267,7 @@ With =app-id= set, settings are stored at:
 
 - Linux: =$XDG_CONFIG_HOME/<app-id>/settings.yaml=
 - Example: =~/.config/my-game/settings.yaml=
+- It is the file =lrg_settings_load_default_path()= / =lrg_settings_save_default_path()= use (=LRG_SETTINGS_DEFAULT_FILENAME=), written as YAML; a load or save that fails is logged as a warning. See [[file:../settings/index.org::#default-path][Settings: default path]].
 
 *** Debug Output
 :PROPERTIES:

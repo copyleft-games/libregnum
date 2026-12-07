@@ -209,6 +209,8 @@ lrg_accessibility_settings_deserialize (LrgSettingsGroup  *group,
 {
     LrgAccessibilitySettings *self = LRG_ACCESSIBILITY_SETTINGS (group);
     GVariant *value;
+    gdouble number;
+    gint mode;
 
     if (!g_variant_is_of_type (data, G_VARIANT_TYPE ("a{sv}")))
     {
@@ -218,12 +220,10 @@ lrg_accessibility_settings_deserialize (LrgSettingsGroup  *group,
     }
 
     /* Visual */
-    value = g_variant_lookup_value (data, "colorblind-mode", G_VARIANT_TYPE_INT32);
-    if (value)
-    {
-        self->colorblind_type = g_variant_get_int32 (value);
-        g_variant_unref (value);
-    }
+    /* numbers: any numeric type (a file turns int32 into int64 and 1.0
+     * into 1, which an exact-type lookup misses) */
+    if (lrg_settings_group_lookup_int (data, "colorblind-mode", &mode))
+        self->colorblind_type = mode;
 
     value = g_variant_lookup_value (data, "high-contrast", G_VARIANT_TYPE_BOOLEAN);
     if (value)
@@ -232,12 +232,8 @@ lrg_accessibility_settings_deserialize (LrgSettingsGroup  *group,
         g_variant_unref (value);
     }
 
-    value = g_variant_lookup_value (data, "ui-scale", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->ui_scale = CLAMP (g_variant_get_double (value), 0.5, 2.0);
-        g_variant_unref (value);
-    }
+    if (lrg_settings_group_lookup_double (data, "ui-scale", &number))
+        self->ui_scale = CLAMP (number, 0.5, 2.0);
 
     value = g_variant_lookup_value (data, "reduce-motion", G_VARIANT_TYPE_BOOLEAN);
     if (value)
@@ -246,12 +242,8 @@ lrg_accessibility_settings_deserialize (LrgSettingsGroup  *group,
         g_variant_unref (value);
     }
 
-    value = g_variant_lookup_value (data, "screen-shake-intensity", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->screen_shake_intensity = CLAMP (g_variant_get_double (value), 0.0, 1.0);
-        g_variant_unref (value);
-    }
+    if (lrg_settings_group_lookup_double (data, "screen-shake-intensity", &number))
+        self->screen_shake_intensity = CLAMP (number, 0.0, 1.0);
 
     /* Audio */
     value = g_variant_lookup_value (data, "subtitles-enabled", G_VARIANT_TYPE_BOOLEAN);
@@ -268,19 +260,11 @@ lrg_accessibility_settings_deserialize (LrgSettingsGroup  *group,
         g_variant_unref (value);
     }
 
-    value = g_variant_lookup_value (data, "subtitle-size", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->subtitle_size = CLAMP (g_variant_get_double (value), 0.5, 2.0);
-        g_variant_unref (value);
-    }
+    if (lrg_settings_group_lookup_double (data, "subtitle-size", &number))
+        self->subtitle_size = CLAMP (number, 0.5, 2.0);
 
-    value = g_variant_lookup_value (data, "subtitle-background", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->subtitle_background = CLAMP (g_variant_get_double (value), 0.0, 1.0);
-        g_variant_unref (value);
-    }
+    if (lrg_settings_group_lookup_double (data, "subtitle-background", &number))
+        self->subtitle_background = CLAMP (number, 0.0, 1.0);
 
     value = g_variant_lookup_value (data, "visual-audio-cues", G_VARIANT_TYPE_BOOLEAN);
     if (value)
@@ -304,12 +288,8 @@ lrg_accessibility_settings_deserialize (LrgSettingsGroup  *group,
         g_variant_unref (value);
     }
 
-    value = g_variant_lookup_value (data, "input-timing-multiplier", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->input_timing_multiplier = CLAMP (g_variant_get_double (value), 1.0, 3.0);
-        g_variant_unref (value);
-    }
+    if (lrg_settings_group_lookup_double (data, "input-timing-multiplier", &number))
+        self->input_timing_multiplier = CLAMP (number, 1.0, 3.0);
 
     /* Cognitive */
     value = g_variant_lookup_value (data, "objective-reminders", G_VARIANT_TYPE_BOOLEAN);
@@ -341,12 +321,8 @@ lrg_accessibility_settings_deserialize (LrgSettingsGroup  *group,
         g_variant_unref (value);
     }
 
-    value = g_variant_lookup_value (data, "screen-reader-rate", G_VARIANT_TYPE_DOUBLE);
-    if (value)
-    {
-        self->screen_reader_rate = CLAMP (g_variant_get_double (value), 0.5, 2.0);
-        g_variant_unref (value);
-    }
+    if (lrg_settings_group_lookup_double (data, "screen-reader-rate", &number))
+        self->screen_reader_rate = CLAMP (number, 0.5, 2.0);
 
     return TRUE;
 }

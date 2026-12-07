@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-06T09:30:00-05:00
+#+updated: 2026-12-07T02:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,19 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** Unreleased
+:PROPERTIES:
+:CUSTOM_ID: changelog-unreleased
+:END:
+Three fixes found by Hashbro's options screen.
+
+- Platform: =lrg_platform_poll()= on the desktop read =signals[SIGNAL_WINDOW_RESIZED]= in the same call as =lrg_platform_get_default()=, so in a process that never asked for the platform the first window resize emitted signal 0 (=signal_emit_valist_unlocked: assertion 'signal_id > 0' failed=). The singleton is now fetched first ([[file:platforms/android.org::#window-size][Android: window size]]).
+- Settings: =lrg_settings_load_default_path()= / =_save_default_path()= used =settings.json= while =LrgGameTemplate= used =settings.yaml=; both now use =$XDG_CONFIG_HOME/<app-id>/settings.yaml= (=LRG_SETTINGS_DEFAULT_FILENAME=), and the load falls back to a leftover =settings.json=. The template's load and save go through those functions and log failures. Files are now real block-style YAML (yaml-glib's JSON bridge) instead of JSON; old JSON files still load ([[file:modules/settings/index.org::#file-format][Settings: file format]]).
+- Settings: whole-number doubles (=1.0=) come back from a file as integers, and every integer as =int64=, which the deserializers' exact-type lookups dropped (volumes of 1.0 and 0.0, =view_distance=, accessibility scales and =colorblind-mode=). New =lrg_settings_group_lookup_int()= and =lrg_settings_group_lookup_double()= read any numeric type; the graphics, audio and accessibility groups use them ([[file:modules/settings/index.org::#number-types][Settings: number types]]).
+- Settings: applying =LrgGraphicsSettings= is idempotent. =LRG_FULLSCREEN_BORDERLESS= toggled borderless on every apply (a second apply turned it off) and windowed never left borderless; apply now reads the window's fullscreen and borderless state and toggles only what differs ([[file:modules/settings/index.org::#lrggraphicssettings][Settings: graphics]]).
+
+Tests: =test-platform= =/platform/window-size/first-poll= (a fresh subprocess; needs a display), =test-settings= round trip of whole-number doubles, legacy JSON load, default path and its =settings.json= fallback, the numeric lookups, and the display-mode toggles for every current state.
 
 ** 0.14.1
 :PROPERTIES:

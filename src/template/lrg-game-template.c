@@ -2042,15 +2042,15 @@ lrg_game_template_startup (LrgGameTemplate  *self,
     /* 5. Load settings if configured */
     if (priv->enable_settings && priv->app_id != NULL)
     {
-        g_autofree gchar *settings_path = NULL;
+        g_autoptr(GError) settings_error = NULL;
 
-        settings_path = g_build_filename (g_get_user_config_dir (),
-                                          priv->app_id,
-                                          "settings.yaml",
-                                          NULL);
-
-        /* Don't fail if settings don't exist yet */
-        lrg_settings_load (priv->settings, settings_path, NULL);
+        /* $XDG_CONFIG_HOME/<app-id>/settings.yaml, the same file as
+         * lrg_settings_load_default_path() everywhere else; a missing
+         * file is not an error, a broken one keeps the defaults */
+        if (!lrg_settings_load_default_path (priv->settings, priv->app_id,
+                                             &settings_error))
+            g_warning ("Could not load settings for %s: %s",
+                       priv->app_id, settings_error->message);
     }
 
     /* 6. Setup default input (vfunc) */
@@ -2158,20 +2158,13 @@ lrg_game_template_shutdown_game (LrgGameTemplate *self)
     /* Save settings if configured */
     if (priv->enable_settings && priv->app_id != NULL)
     {
-        g_autofree gchar *settings_dir = NULL;
-        g_autofree gchar *settings_path = NULL;
+        g_autoptr(GError) settings_error = NULL;
 
-        settings_dir = g_build_filename (g_get_user_config_dir (),
-                                         priv->app_id,
-                                         NULL);
-
-        g_mkdir_with_parents (settings_dir, 0755);
-
-        settings_path = g_build_filename (settings_dir,
-                                          "settings.yaml",
-                                          NULL);
-
-        lrg_settings_save (priv->settings, settings_path, NULL);
+        /* the same file the startup loaded (the directory is created) */
+        if (!lrg_settings_save_default_path (priv->settings, priv->app_id,
+                                             &settings_error))
+            g_warning ("Could not save settings for %s: %s",
+                       priv->app_id, settings_error->message);
     }
 
     /* Write the recording before anything is torn down */
