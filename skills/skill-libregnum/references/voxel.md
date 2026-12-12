@@ -140,6 +140,28 @@ vz = lrg_voxelizer_new (); lrg_voxelizer_add_gltf (vz, gltf, &error); model = lr
 - Static props: `lrg_voxel_model_mesh()` then `lrg_voxel_mesh_data_add_to_static_batch()`; flipbooks: `LrgVoxelFrameAnimation`.
 - Example: `examples/voxel-model-viewer.c` (`--view idle|walk|ik|ragdoll|flipbook|voxelize`, `FILE`, `--export`, `--self-test`).
 
+## Physics, navigation, destruction, saves, components (physics.org, navigation.org, destruction.org, save-replay-net.org, components-levels.org)
+
+```c
+collider = lrg_voxel_collider_new (world);                       /* follows chunk signals */
+lrg_voxel_collider_set_dynamics (collider, dynamics);            /* + static chunk bodies */
+lrg_voxel_collider_update (collider, 16);                        /* each frame / before each step */
+lrg_character_controller_set_world (cc, lrg_voxel_collider_get_mesh (collider));
+lrg_voxel_world_move_aabb (world, feet, 0.3f, 1.8f, motion, 0.6f, &move);   /* block-game mover */
+path = lrg_voxel_pathfinder_find_path (pf, from_cell, to_cell, &error);     /* grid A*, 3 gints per cell */
+lrg_voxel_world_carve_sphere (world, x, y, z, r, &undo);
+bodies = lrg_voxel_world_detach_islands (world, min, max, 20000, &error);    /* LrgVoxelBody each */
+lrg_voxel_body_add_to_dynamics (body, dynamics, 1.0f, &error); /* sync(), get_transform(), settle_into_world() */
+```
+
+- Collision surfaces cover collidable blocks only (water/grass tufts usually not); unloaded neighbours read as empty, so the loaded edge is walled.
+- The mover hops one-voxel bumps and climbs ledges up to `step_height`; unloaded chunks are air; deterministic.
+- `LrgVoxelWorld` is `LrgSaveable` and `LrgSimStateful` (modified chunks only, sorted; golden `tests/golden/voxel-world-state.golden`). Rollback restores chunks edited after a snapshot from first-edit copies; `forget_history()` frees them. `set_save_id()` when two worlds share a save.
+- Network edits as `LrgVoxelEditBatch` bytes with `record_revisions()` / `apply_checked()` (STALE on conflict).
+- world3d: `LrgVoxelWorldComponent` (`asset-path` .rvworld, streams around the camera, chunks as render items via `lrg_voxel_renderer_foreach_mesh()`, static bodies in world3d physics; call `lrg_world3d_ensure_physics()` first in tests) and `LrgVoxelModelComponent` (static, flipbook, or `rig()` for an animator). Level kinds `voxel-world` and `voxel-model` (`asset:`).
+- Debris GrlModels drawn with the light set's shader: reset `materials[0].shader` to the default before unloading, or raylib unloads the shared shader.
+- Example: `game-voxel-world --scene island --view explosion` (watchtower blast at frame 30; E blasts, F5/F9 quick-save/rollback).
+
 ## Tests
 
-`tests/test-voxel-{chunk,world,raycast,region,blocks,mesher,render,generator,streamer,lighting,model,formats,voxelize,rig}.c` (render: GPU cases need `build-aux/xrun.sh`). Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.
+`tests/test-voxel-{chunk,world,raycast,region,blocks,mesher,render,generator,streamer,lighting,model,formats,voxelize,rig,physics,nav,state}.c` (render: GPU cases need `build-aux/xrun.sh`). Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.

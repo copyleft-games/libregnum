@@ -30,7 +30,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - `references/formats.md`: engine YAML formats (.rmat, .ranim, .rbt, .rnav, .rparticles, .rsong, .rfoley, ...)
 - `references/music.md`: composing songs and sound effects through the editor (song.*, foley.*): discovery, `song.apply` batches, mixing by render numbers, export
 - `references/cross-targets.md`: building and testing for Windows, Linux aarch64 and Android (build containers, profiles, APKs) and the rules that keep the native build unchanged
-- `references/voxel.md`: voxel worlds and voxel assets (0.15): chunks, worlds, block registries and palettes, ray casts, edit batches, region saves, meshing, rendering, generation, streaming, flood-fill lighting, models (.rvoxel/.vox/.qb), voxelizing, skeleton rigs; rules that keep them deterministic and thread safe
+- `references/voxel.md`: voxel worlds and voxel assets (0.15): chunks, worlds, block registries and palettes, ray casts, edit batches, region saves, meshing, rendering, generation, streaming, flood-fill lighting, models (.rvoxel/.vox/.qb), voxelizing, skeleton rigs, collision, pathfinding, destruction, saves/rollback, world3d components and level kinds; rules that keep them deterministic and thread safe
 - `references/image-quality.md`: generating polished still images on the CPU (quality canvas and supersampling, HDR shading with SDFs and band-limited noise, the CPU post stack and tone maps, `LrgFrameLayout` checks), checklists and snippets; the reference scenes are `examples/cookbook/`
 
 ## When to Use

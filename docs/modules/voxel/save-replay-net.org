@@ -1,0 +1,123 @@
+* Saves, Replays and Networking
+:PROPERTIES:
+:CUSTOM_ID: voxel-save-replay-net
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Saves, replays and networking
+#+end_quote
+
+A voxel world is an =LrgSaveable= (save games) and an =LrgSimStateful= (deterministic simulations, replays, rollback netcode). Both store only what the player changed: the *modified* chunks. Everything else is regenerated from the seed. Edits travel over the network as edit batches.
+
+- *Header* - =voxel/lrg-voxel-world.h= (the interfaces are on =LrgVoxelWorld=)
+- *Since* - 0.15
+
+** What is stored
+:PROPERTIES:
+:CUSTOM_ID: voxel-save-what
+:END:
+A chunk is *modified* once a voxel or density in it is set (=lrg_voxel_world_set_voxel()=, edit batches, carving, settling debris). Chunks inserted by streaming or loaded from region files are not modified until edited. Light is derived, so it is never stored.
+
+| Mechanism | Stores | Use |
+|-----------+--------+-----|
+| =LrgVoxelRegionStore= ([[file:region-format.org][region-format.org]]) | modified chunks, in region files, saved as they unload | the live world on disk, any size |
+| =LrgSaveable= | modified chunks, in the save context | a save slot holding the edits of a small world, or of one level |
+| =LrgSimStateful= | modified chunks and the edit counter, in a state buffer | replays, rollback snapshots, checksums |
+
+The id under which a world saves and keeps state defaults to ="voxel-world"=. Two worlds in one save or simulation need =lrg_voxel_world_set_save_id()=.
+
+** LrgSaveable
+:PROPERTIES:
+:CUSTOM_ID: voxel-save-saveable
+:END:
+=save()= writes these keys into the current section:
+
+| Key | Value |
+|-----+-------|
+| =voxel-format= | 1 |
+| =chunk-count= | number of modified chunks |
+| =chunk-N= | ="cx cy cz BASE64"=: the chunk's coordinates and its bytes (=lrg_voxel_chunk_to_bytes()= without light) |
+
+=load()= decodes every chunk first; a bad entry fails with =LRG_VOXEL_ERROR_CORRUPT= (or =VERSION=) and changes nothing. Then each chunk is inserted (replacing what was there) and marked modified, in one world batch, so renderers, lighting and colliders update once.
+
+** LrgSimStateful
+:PROPERTIES:
+:CUSTOM_ID: voxel-save-stateful
+:END:
+=save_state()= writes, in chunk-key order:
+
+1. the edit counter (=lrg_voxel_world_get_edit_count()=, u64),
+2. the number of modified chunks (u32),
+3. per chunk: cx, cy, cz (i32 each), then the chunk bytes (a length-prefixed data block).
+
+So =lrg_sim_stateful_checksum()= depends only on content and is identical on every platform. =tests/golden/voxel-world-state.golden= pins it; changing the chunk byte format changes every checksum (regenerate with =LRG_UPDATE_GOLDEN=1= and say so in the commit).
+
+*** Rollback
+:PROPERTIES:
+:CUSTOM_ID: voxel-save-rollback
+:END:
+A rollback loads an older snapshot into a world that has moved on. Chunks edited since the snapshot must go back to how they were, even chunks the snapshot never mentioned.
+
+- *Pre-edit copies:* the world keeps a copy of every chunk as it was before its first edit, or a note that the chunk did not exist (=lrg_voxel_world_get_history_count()=).
+- *Undoing later edits:* =load_state()= first restores every modified chunk that is not in the snapshot from its copy, removing chunks that did not exist.
+- *Applying the snapshot:* then it applies the snapshot's chunks, skipping those already identical, so an idle world reloads without re-meshing anything.
+- *Atomic:* truncated or corrupt state fails before anything changes.
+
+Edits since the snapshot, including new chunks, are undone exactly (=tests/test-voxel-state.c= checks the world checksum).
+
+The copies cost one chunk each per edited chunk. Call =lrg_voxel_world_forget_history()= when no older snapshot will be loaded again, for example after a confirmed save or once the rollback window has passed. Chunks loaded from outside (=lrg_voxel_world_insert_chunk()=, streaming, region files, =LrgSaveable= loads) start a new history.
+
+*** In a simulation
+:PROPERTIES:
+:CUSTOM_ID: voxel-save-simulation
+:END:
+Register the world with =LrgSimulation= like any state object and change it only inside the tick. The voxel module's own algorithms are deterministic:
+
+- generation (seeded hashes),
+- edit batches,
+- carving and island detection,
+- the AABB mover,
+- the grid pathfinder.
+
+Streaming and meshing run on worker threads but never change voxels, so they do not affect the simulation's state. Do not let a streamer insert chunks of a simulated world mid-tick: generate the simulated area up front, or regenerate it identically on every peer.
+
+** Networking edits
+:PROPERTIES:
+:CUSTOM_ID: voxel-save-net
+:END:
+Send edits, not chunks:
+
+#+begin_src c
+/* sender */
+lrg_voxel_edit_batch_record_revisions (batch, world);      /* the chunk revisions it was made against */
+bytes = lrg_voxel_edit_batch_to_bytes (batch);           /* into an LrgNetMessage */
+
+/* receiver */
+batch = lrg_voxel_edit_batch_new_from_bytes (bytes, &error);
+undo = lrg_voxel_edit_batch_apply_checked (batch, world, &error);
+if (undo == NULL)
+	/* LRG_VOXEL_ERROR_STALE: someone edited those chunks first; resync */
+#+end_src
+
+See [[file:raycast-editing.org][raycast-editing.org]] for the batch format. Authoritative servers apply batches checked and broadcast what they applied. Clients joining late receive the modified chunks (the =LrgSaveable= or =LrgSimStateful= form) and generate the rest themselves.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: voxel-save-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_world_set_save_id()=, =lrg_voxel_world_get_save_id()= | the save and state id |
+| =lrg_voxel_world_get_history_count()=, =lrg_voxel_world_forget_history()= | pre-edit copies for rollback |
+| =lrg_saveable_save()=, =lrg_saveable_load()= | save games (interface) |
+| =lrg_sim_stateful_save_state()=, =lrg_sim_stateful_load_state()=, =lrg_sim_stateful_checksum()= | simulation state (interface) |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-save-tests
+:END:
+=tests/test-voxel-state.c=:
+
+- *State round trip:* equal worlds have equal checksums, an edit changes it, a loaded state makes worlds equal, and the golden holds.
+- *Rollback:* an edited chunk and a created chunk are restored exactly; forgetting history keeps the content.
+- *Corrupt state:* every truncation fails and changes nothing.
+- *Saveable round trip:* through a YAML save context, keeping modified flags and density.

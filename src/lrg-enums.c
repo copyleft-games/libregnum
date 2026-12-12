@@ -4820,6 +4820,8 @@ lrg_node_visual_kind_get_type (void)
             { LRG_NODE_VISUAL_PROBE_VOLUME, "LRG_NODE_VISUAL_PROBE_VOLUME", "probe-volume" },
             { LRG_NODE_VISUAL_TERRAIN, "LRG_NODE_VISUAL_TERRAIN", "terrain" },
             { LRG_NODE_VISUAL_WATER, "LRG_NODE_VISUAL_WATER", "water" },
+            { LRG_NODE_VISUAL_VOXEL_WORLD, "LRG_NODE_VISUAL_VOXEL_WORLD", "voxel-world" },
+            { LRG_NODE_VISUAL_VOXEL_MODEL, "LRG_NODE_VISUAL_VOXEL_MODEL", "voxel-model" },
             { 0, NULL, NULL }
         };
         GType g_define_type_id =

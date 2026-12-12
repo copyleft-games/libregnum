@@ -531,4 +531,63 @@ lrg_voxel_world_world_to_voxel (LrgVoxelWorld *self,
                                 gint          *out_y,
                                 gint          *out_z);
 
+/**
+ * lrg_voxel_world_set_save_id:
+ * @self: an #LrgVoxelWorld
+ * @save_id: (nullable): the id under which the world saves (#LrgSaveable)
+ *   and keeps simulation state (#LrgSimStateful), %NULL for
+ *   "voxel-world"
+ *
+ * Names the world for save games and replays; two worlds in one save or
+ * simulation need different ids.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_world_set_save_id (LrgVoxelWorld *self,
+                             const gchar   *save_id);
+
+/**
+ * lrg_voxel_world_get_save_id:
+ * @self: an #LrgVoxelWorld
+ *
+ * Returns: (transfer none): the save and state id
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar *
+lrg_voxel_world_get_save_id (LrgVoxelWorld *self);
+
+/**
+ * lrg_voxel_world_get_history_count:
+ * @self: an #LrgVoxelWorld
+ *
+ * The world keeps a copy of each chunk as it was before its first edit,
+ * so lrg_sim_stateful_load_state() can roll back edits made after a
+ * snapshot. This is how many such copies it holds.
+ *
+ * Returns: the number of kept copies
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_world_get_history_count (LrgVoxelWorld *self);
+
+/**
+ * lrg_voxel_world_forget_history:
+ * @self: an #LrgVoxelWorld
+ *
+ * Drops the pre-edit copies (when no snapshot older than now will be
+ * loaded again, e.g. after saving). Chunks edited before this cannot be
+ * rolled back past it.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_world_forget_history (LrgVoxelWorld *self);
+
 G_END_DECLS

@@ -1,0 +1,138 @@
+* Components and Levels
+:PROPERTIES:
+:CUSTOM_ID: voxel-components-levels
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Components and levels
+#+end_quote
+
+Voxel worlds and models in an =LrgWorld3D= scene and in =.rlevel= files.
+
+- *Header* - =voxel/lrg-voxel-components.h=
+- *Types* - =LrgVoxelWorldComponent=, =LrgVoxelModelComponent= (final, subclasses of =LrgComponent=)
+- *Level kinds* - =voxel-world= (=LRG_NODE_VISUAL_VOXEL_WORLD=), =voxel-model= (=LRG_NODE_VISUAL_VOXEL_MODEL=)
+- *Since* - 0.15
+
+** LrgVoxelWorldComponent
+:PROPERTIES:
+:CUSTOM_ID: voxel-world-component
+:END:
+The component owns a world and everything around it:
+
+- an =LrgVoxelRenderer=, which meshes,
+- an =LrgVoxelCollider=,
+- optionally an =LrgVoxelStreamer=, an =LrgVoxelLighting= and an =LrgVoxelRegionStore=.
+
+It plugs them into the scene:
+
+- *Drawing:* every chunk's GPU mesh parts become world3d render items (=LRG_RENDER_ITEM_MESH=, in world space whatever the entity's transform). World3d culls, lights, shadows and sorts them like any mesh: opaque chunks cast shadows (=cast-shadows=), transparent ones (glass, water) are blended. =lrg_voxel_renderer_foreach_mesh()= is the hook it uses.
+- *Streaming:* the render list's eye is the stream viewer. As the camera moves, chunks load, light and mesh around it.
+- *Physics:* the component registers with the world3d physics. Chunks become static bodies in it (=physics=, default on) and are rebuilt before each physics step. Rigid bodies, ragdolls and debris land on the voxels.
+- *Updates:* a fixed world lights its edits in =update()=; the collider rebuilds a few chunks a frame.
+
+#+begin_src c
+/* in code */
+comp = lrg_voxel_world_component_new_with_world (world, LRG_VOXEL_GENERATOR (gen));
+lrg_entity3d_add_component (entity, LRG_COMPONENT (comp));
+
+/* from a file */
+comp = lrg_voxel_world_component_new ();
+g_object_set (comp, "asset-path", "worlds/overworld.rvworld", NULL);
+#+end_src
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =asset-path= | %NULL | a =.rvworld= loaded on first use |
+| =cast-shadows= | %TRUE | opaque chunks are shadow casters |
+| =physics= | %TRUE | static chunk bodies in the world3d physics |
+
+=get_world()=, =get_renderer()=, =get_streamer()=, =get_lighting()= and =get_collider()= give the pieces to game code (edit the world, feed a character controller with the collider's mesh, change the stream radius).
+
+** The .rvworld format
+:PROPERTIES:
+:CUSTOM_ID: voxel-rvworld
+:END:
+A small YAML description of a world. Paths are relative to the file.
+
+#+begin_src yaml
+rvworld: 1
+blocks: blocks.yaml          # block registry (docs: blocks-palette.org)
+recipe: world.rvgen          # optional: a generated, streamed world (generator.org)
+seed: 1234                   # optional: overrides the recipe's seed
+regions: saves/overworld     # optional: region files for the player's edits
+voxel-size: 1.0
+load-radius: 12              # chunks around the camera
+height-range: [-1, 3]        # chunk rows streamed
+lod: [2, 6]                  # rings of level of detail and their width
+lighting: true               # flood-fill light (default true)
+save-id: overworld           # the world's save / state id
+#+end_src
+
+- *Generated or fixed:* without =recipe= the world starts empty and fixed. Fill it in code, or load edits from =regions= through an =LrgVoxelRegionStore=.
+- *Validation:* unknown keys and bad values fail with =LRG_VOXEL_ERROR_PARSE=, a missing or wrong =rvworld= with =VERSION=.
+- *Loading in code:* =lrg_voxel_world_component_load_asset()= does the same as the property, with the error.
+
+** LrgVoxelModelComponent
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-component
+:END:
+Draws an =LrgVoxelModel= at its entity:
+
+- *Static models:* one mesh render item per mesh part, lit and shadowed by world3d. =get_bounds()= reports the model's box in metres.
+- *Flipbooks:* models with several frames play at =fps= (=get_frame()= tells which).
+- *Rigged characters:* =lrg_voxel_model_component_rig (comp, skeleton, &error)= builds the rig, the skinned mesh and an =LrgAnimator=. Pass a skeleton, or =NULL= for one built from the model's parts ([[file:rigging-animation.org][rigging-animation.org]]). Add clips to the returned animator. The component updates it each frame and draws the skinned mesh at the entity as a custom render item in the opaque pass. The skinned mesh's own shader lights it, not world3d's lights or shadows.
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =asset-path= | %NULL | a =.rvoxel=, =.vox= or =.qb= loaded on first use |
+| =cast-shadows= | %TRUE | static and flipbook meshes cast shadows |
+| =fps= | 8 | flipbook frames per second |
+
+** Level nodes
+:PROPERTIES:
+:CUSTOM_ID: voxel-level-nodes
+:END:
+| Visual kind (nick) | Asset | Component | Params mapped by name |
+|--------------------+-------+-----------+-----------------------|
+| =voxel-world= | =.rvworld= | =LrgVoxelWorldComponent= (=asset-path=) | =cast_shadows=, =physics= |
+| =voxel-model= | =.rvoxel=, =.vox=, =.qb= | =LrgVoxelModelComponent= (=asset-path=) | =cast_shadows=, =fps= |
+
+=lrg_level_instantiate_3d()= resolves the asset against the asset manager and the level's directory, as for terrain, so the component reads an absolute path and the sidecars beside it.
+
+#+begin_src yaml
+  - name: Overworld
+    visual:
+      kind: voxel-world
+      asset: worlds/overworld.rvworld
+  - name: Statue
+    transform:
+      location: [12.0, 30.0, 4.0]
+    visual:
+      kind: voxel-model
+      asset: models/statue.vox
+      params:
+        cast_shadows: true
+#+end_src
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: voxel-components-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_world_component_new()=, =lrg_voxel_world_component_new_with_world()= | a world component |
+| =lrg_voxel_world_component_load_asset()= | a =.rvworld= |
+| =lrg_voxel_world_component_get_world()=, =lrg_voxel_world_component_get_renderer()=, =lrg_voxel_world_component_get_streamer()=, =lrg_voxel_world_component_get_lighting()=, =lrg_voxel_world_component_get_collider()= | its pieces |
+| =lrg_voxel_model_component_new()=, =lrg_voxel_model_component_get_model()=, =lrg_voxel_model_component_set_model()= | a model component |
+| =lrg_voxel_model_component_rig()=, =lrg_voxel_model_component_get_rig()=, =lrg_voxel_model_component_get_frame()= | animation |
+| =lrg_voxel_renderer_foreach_mesh()= | GPU mesh parts for other renderers |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-components-tests
+:END:
+=tests/test-voxel-state.c=:
+
+- *World component:* a =.rvworld= (blocks, voxel size, save id, no lighting); a bad version refused; in a world3d with physics, a static chunk body that a physics ray hits at the scaled height.
+- *Model component:* bounds in metres, a flipbook advancing, rigging from parts with an animator.
+- *Level kinds:* the nicks and the component types they map to.

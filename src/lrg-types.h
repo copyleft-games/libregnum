@@ -1617,5 +1617,10 @@ typedef struct _LrgVoxelModel               LrgVoxelModel;
 typedef struct _LrgVoxelizer                LrgVoxelizer;
 typedef struct _LrgVoxelRig                 LrgVoxelRig;
 typedef struct _LrgVoxelFrameAnimation      LrgVoxelFrameAnimation;
+typedef struct _LrgVoxelCollider            LrgVoxelCollider;
+typedef struct _LrgVoxelPathfinder          LrgVoxelPathfinder;
+typedef struct _LrgVoxelBody                LrgVoxelBody;
+typedef struct _LrgVoxelWorldComponent      LrgVoxelWorldComponent;
+typedef struct _LrgVoxelModelComponent      LrgVoxelModelComponent;
 
 G_END_DECLS

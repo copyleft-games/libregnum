@@ -4,7 +4,7 @@
 #+categories: libregnum examples
 #+created: 2026-12-12T16:00:00-05:00
 #+updated: 2026-12-12T21:30:00-05:00
-#+version: 0.3
+#+version: 0.4
 
 * Voxel world
 :PROPERTIES:
@@ -45,6 +45,7 @@ cd examples
 ./build/release/examples/game-voxel-world --view lod --screenshot lod.png --frames 30
 ./build/release/examples/game-voxel-world --seed 42 --view highlands
 ./build/release/examples/game-voxel-world --view night --screenshot night.png
+./build/release/examples/game-voxel-world --scene island --view explosion --frames 55 --screenshot falling.png
 ./build/release/examples/game-voxel-world --time 18.3 --no-shadows
 ./build/release/examples/game-voxel-world --scene island --view house --screenshot house.png
 ./build/release/examples/game-voxel-world --scene island --unlit --screenshot unlit.png
@@ -55,7 +56,7 @@ cd examples
 |--------+---------|
 | =--scene NAME= | =stream= (default) or =island= |
 | =--seed N= | world seed (default: the recipe's; 7 for the island) |
-| =--view NAME= | camera preset. Stream: =overview=, =ground= (the nearest forest), =lod= (from high up), =highlands=, =desert=, =night= (the ground view at 22:00), =sunset= (the overview at 18:18). Island: =overview=, =house=, =rock=, =night=, =sunset= |
+| =--view NAME= | camera preset. Stream: =overview=, =ground= (the nearest forest), =lod= (from high up), =highlands=, =desert=, =night= (the ground view at 22:00), =sunset= (the overview at 18:18). Island: =overview=, =house=, =rock=, =night=, =sunset=, =explosion= (the watchtower's base is blown out at frame 30) |
 | =--time HOURS= | time of day, 0 .. 24 (default 10). =night= and =sunset= views set 22 and 18.3 |
 | =--no-shadows= | skip the sun's shadow cascades |
 | =--radius N= | stream load radius in chunks (default 14) |
@@ -66,7 +67,7 @@ cd examples
 | =--self-test=, =--out DIR= | headless: build the island, mesh it, pick the roof with a ray, save and reload every chunk through region files, stream a small radius of the recipe, and write =voxel-world-report.yaml= (=tests/test-examples-smoke.sh= runs it) |
 | =--width=, =--height= | window size (default 1920 x 1080) |
 
-Keys: arrows or right mouse drag to orbit, wheel or +/- to zoom, W A S D to walk the stream scene, T to run the clock (12 game hours a minute), N to flip between 10:00 and 22:00, Space to toggle the automatic orbit, Esc to quit. In the stream scene the camera never dips below the ground under it.
+Keys: arrows or right mouse drag to orbit, wheel or +/- to zoom, W A S D to walk the stream scene, T to run the clock (12 game hours a minute), N to flip between 10:00 and 22:00, and in the island scene E to blast where the camera looks, F5 to quick-save and F9 to roll back (=LrgSimStateful=), Space to toggle the automatic orbit, Esc to quit. In the stream scene the camera never dips below the ground under it.
 
 Screenshots for docs and reviews go through =build-aux/xrun.sh=, which gives the run a private 1920 x 1200 X display:
 
@@ -113,6 +114,18 @@ build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view
 #+caption: The house at 22:00: only the torch and lamp light it; the inside stays dark where sky light cannot reach.
 [[file:images/game-voxel-world-island-night.png]]
 
+#+caption: The watchtower before the blast (frame 25).
+[[file:images/game-voxel-world-explosion-before.png]]
+
+#+caption: Frame 55: the base is carved; the cut-loose top is one LrgVoxelBody (a compound of boxes) toppling away from the blast.
+[[file:images/game-voxel-world-explosion-falling.png]]
+
+#+caption: Frame 80: it hits the ground through the voxel collider's static chunk bodies.
+[[file:images/game-voxel-world-explosion-landing.png]]
+
+#+caption: Frame 400: asleep for a second, it was written back into the world as rubble where it lay.
+[[file:images/game-voxel-world-explosion-rubble.png]]
+
 #+caption: The smooth rock: surface nets over a graded density field, meeting blocky ground without gaps.
 [[file:images/game-voxel-world-rock.png]]
 
@@ -149,4 +162,29 @@ build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view
 2. *Torches.* =lrg_voxel_lighting_sync_light_set()= keeps the twelve emitters nearest the orbit target as point lights in the light set (added, moved and removed as the view changes). The flood-fill light is already in the vertex colours; the point lights add the per-pixel falloff and colour.
 3. *Shadows.* By day an =LrgShadowRenderer= (three 2048 cascades) is updated from the camera, and each pass draws =lrg_voxel_renderer_draw_casters()= with the caster shader. The passes run before =lrg_light_set_apply()=, which uploads the cascade matrices: applying first leaves every pixel compared against last frame's (or empty) maps and the whole scene reads as shadowed.
 4. *Shutdown.* The light set lets go of the shadow renderer before both are released, ahead of the window.
+
+*** Destruction (island scene)
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-code-destruction
+:END:
+1. *Setup* (=destruction_init()=):
+   - an =LrgDynamicsWorld= with gravity,
+   - an =LrgVoxelCollider= over the island with =set_dynamics()=, so every chunk is a static triangle-mesh body,
+   - a mesher for debris.
+2. *The tower:* =build_tower()= stands a 4 x 4 stone column 14 high on a levelled pad, with a plank platform, battlements, a gold band and a torch.
+3. *A blast* (=destruction_explode()=):
+   - =lrg_voxel_world_carve_sphere()= opens the hole.
+   - =lrg_voxel_world_detach_islands()= searches 24 cells around it and 40 up, and returns everything that no longer touches the box's faces (pieces over 20 000 voxels stay).
+   - Each body joins the dynamics world at 1 kg a voxel with a shove away from the blast and a spin (up x away) that tips it over.
+   - Its mesh (=lrg_voxel_body_mesh()=) becomes =GrlModel= parts drawn with the light set's shader.
+   - The model's material is given back the default shader before it is freed, because raylib would otherwise unload the light set's shader along with it.
+4. *Each frame* (=destruction_step()=):
+   - the collider rebuilds up to 8 changed chunks,
+   - the dynamics world takes fixed 1/60 s steps,
+   - every body syncs its pose,
+   - one asleep for a second is written back (=lrg_voxel_body_settle_into_world()=) and dropped.
+5. *Drawing* (=destruction_draw()=): each piece's models under =lrg_voxel_body_get_transform()= (=rlMultMatrixf=).
+6. *Quick save:*
+   - F5 saves the world's simulation state into an =LrgStateBuffer=.
+   - F9 loads it back: every chunk edited since is restored from the world's pre-edit copies ([[file:../modules/voxel/save-replay-net.org::#voxel-save-rollback][rollback]]), then the lighting is redone.
 

@@ -133,6 +133,10 @@ PUBLIC_HEADERS := \
 	src/voxel/lrg-voxelizer.h \
 	src/voxel/lrg-voxel-rig.h \
 	src/voxel/lrg-voxel-frame-animation.h \
+	src/voxel/lrg-voxel-physics.h \
+	src/voxel/lrg-voxel-nav.h \
+	src/voxel/lrg-voxel-body.h \
+	src/voxel/lrg-voxel-components.h \
 	src/ecs/lrg-component.h \
 	src/ecs/lrg-game-object.h \
 	src/ecs/lrg-world.h \
@@ -1009,6 +1013,10 @@ SOURCES := \
 	src/voxel/lrg-voxelizer.c \
 	src/voxel/lrg-voxel-rig.c \
 	src/voxel/lrg-voxel-frame-animation.c \
+	src/voxel/lrg-voxel-physics.c \
+	src/voxel/lrg-voxel-nav.c \
+	src/voxel/lrg-voxel-body.c \
+	src/voxel/lrg-voxel-components.c \
 	src/ecs/lrg-component.c \
 	src/ecs/lrg-game-object.c \
 	src/ecs/lrg-world.c \

@@ -421,6 +421,9 @@ TEST_SOURCES := \
 	test-voxel-formats.c \
 	test-voxel-voxelize.c \
 	test-voxel-rig.c \
+	test-voxel-physics.c \
+	test-voxel-nav.c \
+	test-voxel-state.c \
 	test-image-resample.c \
 	test-hdr-canvas.c \
 	test-frame-layout.c \

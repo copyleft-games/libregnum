@@ -132,8 +132,46 @@ build_house (LrgVoxelEditBatch *b,
 	lrg_voxel_edit_batch_set (b, x0 + 3, y0 + 2, z0 + d, ids->torch);
 }
 
+/* tower placement (the explosion view blows its base out) */
+#define TOWER_X (94)
+#define TOWER_Z (34)
+
+/* tower_base:
+ * The height the watchtower stands on. */
+static gint
+tower_base (guint32 seed)
+{
+	return MAX (terrain_height (TOWER_X, TOWER_Z, seed), 13) + 1;
+}
+
+/* build_tower:
+ * A 4 x 4 stone watchtower 14 high on a levelled pad, a plank platform
+ * with brick battlements and a torch on top. */
+static void
+build_tower (LrgVoxelEditBatch *b,
+             const Ids         *ids,
+             guint32            seed)
+{
+	gint y0 = tower_base (seed);
+	gint x0 = TOWER_X - 2;
+	gint z0 = TOWER_Z - 2;
+	gint top = y0 + 14;
+
+	lrg_voxel_edit_batch_fill_box (b, x0 - 3, 0, z0 - 3, x0 + 6, y0 - 2, z0 + 6, ids->stone);
+	lrg_voxel_edit_batch_fill_box (b, x0 - 3, y0 - 1, z0 - 3, x0 + 6, y0 - 1, z0 + 6, ids->grass);
+	lrg_voxel_edit_batch_fill_box (b, x0 - 3, y0, z0 - 3, x0 + 6, y0 + 24, z0 + 6, LRG_VOXEL_AIR);
+	lrg_voxel_edit_batch_fill_box (b, x0, y0, z0, x0 + 3, top - 1, z0 + 3, ids->stone);
+	lrg_voxel_edit_batch_fill_box (b, x0 - 2, top, z0 - 2, x0 + 5, top, z0 + 5, ids->planks);
+	lrg_voxel_edit_batch_fill_box (b, x0 - 2, top + 1, z0 - 2, x0 + 5, top + 1, z0 + 5, ids->brick);
+	lrg_voxel_edit_batch_fill_box (b, x0 - 1, top + 1, z0 - 1, x0 + 4, top + 1, z0 + 4, LRG_VOXEL_AIR);
+	lrg_voxel_edit_batch_set (b, x0 + 1, top + 1, z0 + 1, ids->torch);
+	/* a gold band to see it tumble */
+	lrg_voxel_edit_batch_fill_box (b, x0, top - 4, z0, x0 + 3, top - 4, z0 + 3, ids->gold);
+}
+
 /* build_world:
- * Terrain, a lake, trees, a house, a smooth rock outcrop and gold. */
+ * Terrain, a lake, trees, a house, a smooth rock outcrop, gold and a
+ * watchtower. */
 static void
 build_world (LrgVoxelWorld *world,
              const Ids     *ids,
@@ -186,6 +224,8 @@ build_world (LrgVoxelWorld *world,
 				continue;
 			if (abs (jx - 28) < 15 && abs (jz - 92) < 18)
 				continue;
+			if (abs (jx - TOWER_X) < 14 && abs (jz - TOWER_Z) < 14)
+				continue;
 			build_tree (b, ids, jx, h + 1, jz, 4 + (jx + jz) % 3);
 		}
 
@@ -200,6 +240,7 @@ build_world (LrgVoxelWorld *world,
 		/* gold blocks on a plinth */
 		lrg_voxel_edit_batch_fill_box (b, 66, pad, 50, 67, pad, 51, ids->gold);
 	}
+	build_tower (b, ids, seed);
 	undo = lrg_voxel_edit_batch_apply (b, world);
 
 	/* a smooth rock outcrop with graded density, mossy on top */
@@ -406,6 +447,15 @@ view_preset (const gchar            *name,
 		o->yaw = 0.45f;
 		o->pitch = 0.32f;
 		o->distance = 30.0f;
+	}
+	else if (g_strcmp0 (name, "explosion") == 0)
+	{
+		o->target[0] = (gfloat) TOWER_X;
+		o->target[1] = 24.0f;
+		o->target[2] = (gfloat) TOWER_Z;
+		o->yaw = 0.35f;
+		o->pitch = 0.22f;
+		o->distance = 62.0f;
 	}
 	else if (g_strcmp0 (name, "rock") == 0)
 	{
@@ -693,6 +743,234 @@ draw_shadows (LrgShadowRenderer *shadows,
 }
 
 /* ==========================================================================
+ * Destruction: blasts, falling islands, quick save
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgVoxelBody *body;
+	GPtrArray    *models;      /* GrlModel parts drawn at the body's pose */
+	gfloat        rest;        /* seconds asleep */
+} Debris;
+
+typedef struct
+{
+	LrgVoxelWorld    *world;
+	LrgVoxelCollider *collider;
+	LrgDynamicsWorld *dynamics;
+	LrgVoxelMesher   *mesher;
+	LrgLightSet      *lights;
+	GArray           *debris;  /* Debris */
+	gfloat            clock;
+} Destruction;
+
+/* debris_release:
+ * Drops a piece: its models (handing the light set's shader back first,
+ * raylib would unload it with the material) and its body. */
+static void
+debris_release (Debris *d)
+{
+	guint i;
+
+	for (i = 0; d->models != NULL && i < d->models->len; i++)
+	{
+		Model *m = grl_model_get_handle (g_ptr_array_index (d->models, i));
+
+		if (m != NULL && m->materialCount > 0)
+			m->materials[0].shader = (Shader) { rlGetShaderIdDefault (), rlGetShaderLocsDefault () };
+	}
+	g_clear_pointer (&d->models, g_ptr_array_unref);
+	g_clear_object (&d->body);
+}
+
+static void
+destruction_init (Destruction   *ds,
+                  LrgVoxelWorld *world,
+                  LrgLightSet   *lights)
+{
+	gfloat g[3] = { 0.0f, -20.0f, 0.0f };
+
+	memset (ds, 0, sizeof *ds);
+	ds->world = world;
+	ds->lights = lights;
+	ds->dynamics = lrg_dynamics_world_new ();
+	lrg_dynamics_world_set_gravity (ds->dynamics, g, NULL);
+	ds->collider = lrg_voxel_collider_new (world);
+	lrg_voxel_collider_set_dynamics (ds->collider, ds->dynamics);
+	lrg_voxel_collider_update (ds->collider, 0);
+	ds->mesher = lrg_voxel_mesher_new (lrg_voxel_world_get_registry (world));
+	ds->debris = g_array_new (FALSE, TRUE, sizeof (Debris));
+}
+
+static void
+destruction_clear (Destruction *ds)
+{
+	guint i;
+
+	for (i = 0; ds->debris != NULL && i < ds->debris->len; i++)
+		debris_release (&g_array_index (ds->debris, Debris, i));
+	g_clear_pointer (&ds->debris, g_array_unref);
+	if (ds->collider != NULL)
+		lrg_voxel_collider_set_dynamics (ds->collider, NULL);
+	g_clear_object (&ds->collider);
+	g_clear_object (&ds->dynamics);
+	g_clear_object (&ds->mesher);
+}
+
+/* destruction_explode:
+ * Carves a sphere, then every piece it cut loose becomes a falling body
+ * thrown away from the blast. */
+static guint
+destruction_explode (Destruction *ds,
+                     gdouble      x,
+                     gdouble      y,
+                     gdouble      z,
+                     gdouble      radius)
+{
+	g_autoptr(GPtrArray) bodies = NULL;
+	gint  mn[3];
+	gint  mx[3];
+	guint i;
+
+	lrg_voxel_world_carve_sphere (ds->world, x, y, z, radius, NULL);
+	/* search well around the hole: whole towers come off */
+	mn[0] = (gint) floor (x) - 24;
+	mn[1] = MAX ((gint) floor (y) - 8, 1);
+	mn[2] = (gint) floor (z) - 24;
+	mx[0] = mn[0] + 48;
+	mx[1] = (gint) floor (y) + 40;
+	mx[2] = mn[2] + 48;
+	bodies = lrg_voxel_world_detach_islands (ds->world, mn, mx, 20000, NULL);
+	lrg_voxel_collider_update (ds->collider, 0);
+	for (i = 0; bodies != NULL && i < bodies->len; i++)
+	{
+		g_autoptr(LrgVoxelMeshData) mesh = lrg_voxel_mesh_data_new ();
+		g_autoptr(GPtrArray)        parts = NULL;
+		Debris d;
+		gfloat p[3];
+		gfloat v[3];
+		guint  k;
+
+		memset (&d, 0, sizeof d);
+		d.body = g_object_ref (g_ptr_array_index (bodies, i));
+		if (!lrg_voxel_body_add_to_dynamics (d.body, ds->dynamics, 1.0f, NULL))
+		{
+			g_clear_object (&d.body);
+			continue;
+		}
+		/* a shove away from the blast and a spin that tips it over away
+		 * from it: omega = up x (away from the blast) */
+		lrg_voxel_body_get_pose (d.body, p, NULL);
+		{
+			gfloat ax = p[0] - (gfloat) x;
+			gfloat az = p[2] - (gfloat) z;
+			gfloat len = sqrtf (ax * ax + az * az);
+			gfloat w[3];
+
+			if (len < 1e-3f)
+			{
+				ax = 1.0f;
+				az = 0.0f;
+				len = 1.0f;
+			}
+			ax /= len;
+			az /= len;
+			v[0] = ax * 5.0f;
+			v[1] = 1.5f;
+			v[2] = az * 5.0f;
+			w[0] = az * 1.4f;
+			w[1] = 0.0f;
+			w[2] = -ax * 1.4f;
+			lrg_dynamics_world_set_linear_velocity (ds->dynamics, lrg_voxel_body_get_body_id (d.body), v, NULL);
+			lrg_dynamics_world_set_angular_velocity (ds->dynamics, lrg_voxel_body_get_body_id (d.body), w, NULL);
+		}
+		/* its mesh, lit by the same shader as the world */
+		lrg_voxel_body_mesh (d.body, ds->mesher, mesh, mesh);
+		parts = lrg_voxel_mesh_data_split (mesh, 65535);
+		d.models = g_ptr_array_new_with_free_func (g_object_unref);
+		for (k = 0; parts != NULL && k < parts->len; k++)
+		{
+			g_autoptr(GrlMesh) gm = lrg_voxel_mesh_data_create_grl_mesh (g_ptr_array_index (parts, k));
+			GrlModel          *model;
+			Model             *mh;
+
+			if (gm == NULL)
+				continue;
+			model = grl_model_new_from_mesh (gm);
+			mh = grl_model_get_handle (model);
+			if (lrg_light_set_get_shader (ds->lights) != NULL && mh->materialCount > 0)
+				mh->materials[0].shader = *(Shader *) grl_shader_get_handle (lrg_light_set_get_shader (ds->lights));
+			g_ptr_array_add (d.models, model);
+		}
+		g_array_append_val (ds->debris, d);
+	}
+	return (bodies != NULL) ? bodies->len : 0;
+}
+
+/* destruction_step:
+ * Fixed steps, then pieces asleep for a second become world voxels again. */
+static void
+destruction_step (Destruction *ds,
+                  gfloat       delta)
+{
+	guint i;
+
+	if (ds->dynamics == NULL)
+		return;
+	lrg_voxel_collider_update (ds->collider, 8);
+	ds->clock += delta;
+	while (ds->clock >= 1.0f / 60.0f)
+	{
+		lrg_dynamics_world_step (ds->dynamics, 1.0f / 60.0f, NULL, NULL);
+		ds->clock -= 1.0f / 60.0f;
+	}
+	for (i = 0; i < ds->debris->len; )
+	{
+		Debris *d = &g_array_index (ds->debris, Debris, i);
+
+		d->rest = lrg_voxel_body_sync (d->body) ? d->rest + delta : 0.0f;
+		if (d->rest > 1.0f)
+		{
+			lrg_voxel_body_remove_from_dynamics (d->body);
+			lrg_voxel_body_settle_into_world (d->body, ds->world);
+			debris_release (d);
+			g_array_remove_index (ds->debris, i);
+			continue;
+		}
+		i++;
+	}
+}
+
+/* destruction_draw:
+ * Every flying piece at its pose (inside 3D mode). */
+static void
+destruction_draw (Destruction *ds)
+{
+	guint i;
+
+	for (i = 0; ds->debris != NULL && i < ds->debris->len; i++)
+	{
+		Debris *d = &g_array_index (ds->debris, Debris, i);
+		gfloat  m[16];
+		guint   k;
+
+		lrg_voxel_body_get_transform (d->body, m);
+		rlDrawRenderBatchActive ();
+		rlPushMatrix ();
+		rlMultMatrixf (m);
+		for (k = 0; k < d->models->len; k++)
+		{
+			g_autoptr(GrlVector3) at = grl_vector3_new (0.0f, 0.0f, 0.0f);
+			g_autoptr(GrlColor)   white = grl_color_new (255, 255, 255, 255);
+
+			grl_model_draw (g_ptr_array_index (d->models, k), at, 1.0f, white);
+		}
+		rlDrawRenderBatchActive ();
+		rlPopMatrix ();
+	}
+}
+
+/* ==========================================================================
  * main
  * ========================================================================== */
 
@@ -712,6 +990,10 @@ main (int   argc,
 	g_autoptr(LrgVoxelLighting)       lighting = NULL;
 	g_autoptr(LrgSkyDome)             sky = NULL;
 	g_autoptr(LrgShadowRenderer)      shadows = NULL;
+	g_autoptr(LrgStateBuffer)         quick_save = NULL;
+	Destruction                       ds;
+	gint                              blast_frame = -1;
+	gfloat                            eye_prev[3] = { 0.0f, 0.0f, 0.0f };
 	const gchar                      *place;
 	g_autofree gchar                 *opt_screenshot = NULL;
 	g_autofree gchar                 *opt_blocks = NULL;
@@ -743,7 +1025,7 @@ main (int   argc,
 		{ "seed", 0, 0, G_OPTION_ARG_INT, &opt_seed, "World seed (default: the recipe's, 7 for the island)", "N" },
 		{ "view", 'v', 0, G_OPTION_ARG_STRING, &opt_view,
 		  "Camera preset. stream: overview, ground, lod, highlands, desert, night, sunset; island: overview, "
-		  "house, rock, night, sunset", "NAME" },
+		  "house, rock, night, sunset, explosion", "NAME" },
 		{ "radius", 'r', 0, G_OPTION_ARG_INT, &opt_radius, "Stream load radius in chunks (default 14)", "N" },
 		{ "time", 't', 0, G_OPTION_ARG_DOUBLE, &opt_time,
 		  "Time of day in hours, 0 .. 24 (default 10; night 22, sunset 18.3)", "HOURS" },
@@ -772,12 +1054,14 @@ main (int   argc,
 	g_option_context_add_main_entries (ctx, entries, NULL);
 	g_option_context_set_description (ctx,
 		"Keys: arrows / right mouse drag orbit, wheel or +/- zoom, W A S D move the stream\n"
-		"viewer, T run the day, N day / night, Space automatic orbit, Esc quit.\n\n"
+		"viewer, T run the day, N day / night, Space automatic orbit, Esc quit. Island: E blasts\n"
+		"where the camera looks (loose pieces fall), F5 quick-saves, F9 rolls back.\n\n"
 		"Examples (from the examples/ directory):\n"
 		"  game-voxel-world\n"
 		"  game-voxel-world --view lod --screenshot lod.png --frames 30\n"
 		"  game-voxel-world --seed 42 --view highlands\n"
 		"  game-voxel-world --view night --screenshot night.png\n"
+		"  game-voxel-world --scene island --view explosion --frames 90 --screenshot falling.png\n"
 		"  game-voxel-world --time 18.3 --view overview\n"
 		"  game-voxel-world --scene island --view house --screenshot house.png\n"
 		"  game-voxel-world --scene island --unlit --screenshot unlit.png\n"
@@ -837,9 +1121,20 @@ main (int   argc,
 	}
 	else
 		build_world (world, &ids, (opt_seed >= 0) ? (guint32) opt_seed : 7);
+	memset (&ds, 0, sizeof ds);
 	/* night and sunset reuse a placement at another time of day */
 	place = opt_view;
 	hours = 10.0f;
+	if (g_strcmp0 (opt_view, "explosion") == 0)
+	{
+		/* the tower's base goes at frame 30 */
+		if (stream)
+		{
+			g_printerr ("game-voxel-world: the explosion view is in the island scene (--scene island)\n");
+			return 2;
+		}
+		blast_frame = 30;
+	}
 	if (g_strcmp0 (opt_view, "night") == 0)
 	{
 		place = stream ? "ground" : "house";
@@ -905,7 +1200,11 @@ main (int   argc,
 			lrg_voxel_streamer_wait_idle (streamer, 300000);
 	}
 	else
+	{
 		lrg_voxel_lighting_light_all (lighting);
+		/* the island is small enough to collide everywhere */
+		destruction_init (&ds, world, lights);
+	}
 
 	while (!grl_window_should_close (window))
 	{
@@ -920,6 +1219,39 @@ main (int   argc,
 		/* time of day: T runs it, N flips between noon and night */
 		if (IsKeyPressed (KEY_T))
 			cycle = !cycle;
+		/* destruction (island): E blasts where the camera looks, F5 / F9
+		 * quick-save and roll back through LrgSimStateful */
+		if (!stream)
+		{
+			if (frame == blast_frame)
+				/* off-centre, on the tower's far side: it topples toward the camera */
+				destruction_explode (&ds, (gdouble) TOWER_X, (gdouble) tower_base (
+				                         (opt_seed >= 0) ? (guint32) opt_seed : 7) + 2.0, (gdouble) TOWER_Z - 1.5,
+				                     3.4);
+			if (IsKeyPressed (KEY_E))
+			{
+				LrgVoxelRayHit hit;
+
+				if (lrg_voxel_world_raycast (world, LRG_VOXEL_RAY_COLLIDABLE, eye_prev[0], eye_prev[1],
+				                             eye_prev[2], orbit.target[0] - eye_prev[0],
+				                             orbit.target[1] - eye_prev[1], orbit.target[2] - eye_prev[2],
+				                             400.0, &hit))
+					destruction_explode (&ds, hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, 4.0);
+			}
+			if (IsKeyPressed (KEY_F5))
+			{
+				g_clear_object (&quick_save);
+				quick_save = lrg_state_buffer_new ();
+				lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (world), quick_save);
+			}
+			if (IsKeyPressed (KEY_F9) && quick_save != NULL)
+			{
+				lrg_state_buffer_rewind (quick_save);
+				lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (world), quick_save, NULL);
+				lrg_voxel_lighting_relight_all (lighting);
+			}
+			destruction_step (&ds, delta);
+		}
 		if (IsKeyPressed (KEY_N))
 			hours = (hours > 6.0f && hours < 19.0f) ? 22.0f : 10.0f;
 		if (cycle)
@@ -946,6 +1278,7 @@ main (int   argc,
 			lrg_voxel_lighting_update (lighting);
 		orbit_update (&orbit, delta);
 		orbit_apply (&orbit, camera, eye);
+		memcpy (eye_prev, eye, sizeof eye_prev);
 		/* never inside a hill: lift the eye above the ground under it */
 		if (stream)
 		{
@@ -977,6 +1310,8 @@ main (int   argc,
 		cam.z = eye[2];
 		lrg_sky_dome_draw (sky, &cam);
 		lrg_voxel_renderer_draw (renderer);
+		if (!stream)
+			destruction_draw (&ds);
 		lrg_camera_end (LRG_CAMERA (camera));
 
 		lrg_voxel_renderer_get_stats (renderer, &stats);
@@ -1004,7 +1339,8 @@ main (int   argc,
 			          24, 94, 18, RAYWHITE);
 		}
 		else
-			DrawText ("greedy meshing + ambient occlusion + surface nets + flood-fill light", 24, 70, 18,
+			DrawText (TextFormat ("greedy meshing + AO + surface nets + flood-fill light  falling pieces %u",
+			                      ds.debris != NULL ? ds.debris->len : 0u), 24, 70, 18,
 			          RAYWHITE);
 
 		if (opt_screenshot != NULL && frame + 1 >= opt_frames)
@@ -1027,6 +1363,7 @@ main (int   argc,
 	g_clear_object (&streamer);
 	lrg_voxel_renderer_release_gpu (renderer);
 	g_clear_object (&renderer);
+	destruction_clear (&ds);
 	lrg_light_set_set_shadow_renderer (lights, NULL);
 	g_clear_object (&shadows);
 	g_clear_object (&sky);

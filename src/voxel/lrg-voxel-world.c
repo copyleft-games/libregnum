@@ -14,11 +14,16 @@
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_VOXEL
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "lrg-voxel-world.h"
 #include "lrg-voxel-source.h"
 #include "lrg-voxel-private.h"
+#include "../save/lrg-saveable.h"
+#include "../save/lrg-save-context.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../replay/lrg-state-buffer.h"
 #include "../lrg-log.h"
 
 struct _LrgVoxelWorld
@@ -34,6 +39,10 @@ struct _LrgVoxelWorld
 	LrgVoxelBlockRegistry *registry;
 	gfloat                 voxel_size;
 	guint64                edit_count;
+
+	/* first-edit copies for rollback: key -> chunk, or NULL for "absent" */
+	GHashTable            *pristine;
+	gchar                 *save_id;
 };
 
 enum
@@ -57,10 +66,22 @@ static GParamSpec *properties[N_PROPS];
 static guint       signals[N_SIGNALS];
 
 static void lrg_voxel_world_source_init (LrgVoxelSourceInterface *iface);
+static void lrg_voxel_world_saveable_init (LrgSaveableInterface *iface);
+static void lrg_voxel_world_sim_stateful_init (LrgSimStatefulInterface *iface);
+static gboolean insert_chunk_keep_history (LrgVoxelWorld *self,
+                                           gint           cx,
+                                           gint           cy,
+                                           gint           cz,
+                                           LrgVoxelChunk *chunk,
+                                           gint64        *key);
 
 G_DEFINE_FINAL_TYPE_WITH_CODE (LrgVoxelWorld, lrg_voxel_world, G_TYPE_OBJECT,
                                G_IMPLEMENT_INTERFACE (LRG_TYPE_VOXEL_SOURCE,
-                                                      lrg_voxel_world_source_init))
+                                                      lrg_voxel_world_source_init)
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE,
+                                                      lrg_voxel_world_saveable_init)
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL,
+                                                      lrg_voxel_world_sim_stateful_init))
 
 /* ==========================================================================
  * Key sets
@@ -348,6 +369,8 @@ lrg_voxel_world_dispose (GObject *object)
 	g_clear_object (&self->registry);
 	if (self->chunks != NULL)
 		g_hash_table_remove_all (self->chunks);
+	if (self->pristine != NULL)
+		g_hash_table_remove_all (self->pristine);
 
 	G_OBJECT_CLASS (lrg_voxel_world_parent_class)->dispose (object);
 }
@@ -361,6 +384,8 @@ lrg_voxel_world_finalize (GObject *object)
 	g_clear_pointer (&self->dirty, g_hash_table_unref);
 	g_clear_pointer (&self->modified, g_hash_table_unref);
 	g_clear_pointer (&self->batch, g_hash_table_unref);
+	g_clear_pointer (&self->pristine, g_hash_table_unref);
+	g_free (self->save_id);
 
 	G_OBJECT_CLASS (lrg_voxel_world_parent_class)->finalize (object);
 }
@@ -469,6 +494,32 @@ lrg_voxel_world_class_init (LrgVoxelWorldClass *klass)
 		              G_TYPE_UINT, G_TYPE_UINT);
 }
 
+/* clear_pristine_value:
+ * Pristine values are chunks or NULL ("the chunk did not exist"). */
+static void
+clear_pristine_value (gpointer data)
+{
+	if (data != NULL)
+		g_object_unref (data);
+}
+
+/* remember_pristine:
+ * Before the first edit of an unmodified chunk, keeps a copy of it (or
+ * NULL when it does not exist yet) so rollback can restore it. */
+static void
+remember_pristine (LrgVoxelWorld *self,
+                   gint64         key,
+                   LrgVoxelChunk *chunk)
+{
+	gint64 *k;
+
+	if (g_hash_table_contains (self->modified, &key) || g_hash_table_contains (self->pristine, &key))
+		return;
+	k = g_new (gint64, 1);
+	*k = key;
+	g_hash_table_insert (self->pristine, k, (chunk != NULL) ? lrg_voxel_chunk_copy (chunk) : NULL);
+}
+
 static void
 lrg_voxel_world_init (LrgVoxelWorld *self)
 {
@@ -476,6 +527,7 @@ lrg_voxel_world_init (LrgVoxelWorld *self)
 	self->dirty = new_key_set ();
 	self->modified = new_key_set ();
 	self->batch = new_key_set ();
+	self->pristine = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, clear_pristine_value);
 	self->registry = lrg_voxel_block_registry_new ();
 	self->voxel_size = 1.0f;
 }
@@ -584,7 +636,17 @@ lrg_voxel_world_set_voxel (LrgVoxelWorld *self,
 	{
 		if (id == LRG_VOXEL_AIR || !lrg_voxel_chunk_coord_is_valid (c[0], c[1], c[2]))
 			return LRG_VOXEL_AIR;
+		/* after creating it: creating a chunk drops older history */
 		chunk = lrg_voxel_world_ensure_chunk (self, c[0], c[1], c[2]);
+		remember_pristine (self, lrg_voxel_chunk_key (c[0], c[1], c[2]), NULL);
+	}
+	else
+	{
+		guint16 cur = lrg_voxel_chunk_get (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
+
+		if (cur == id)
+			return cur;
+		remember_pristine (self, lrg_voxel_chunk_key (c[0], c[1], c[2]), chunk);
 	}
 	old = lrg_voxel_chunk_set (chunk, (guint) l[0], (guint) l[1], (guint) l[2], id);
 	if (old == id)
@@ -636,7 +698,10 @@ lrg_voxel_world_set_density (LrgVoxelWorld *self,
 		if (density == 0 || !lrg_voxel_chunk_coord_is_valid (c[0], c[1], c[2]))
 			return;
 		chunk = lrg_voxel_world_ensure_chunk (self, c[0], c[1], c[2]);
+		remember_pristine (self, lrg_voxel_chunk_key (c[0], c[1], c[2]), NULL);
 	}
+	else if (lrg_voxel_chunk_get_density (chunk, (guint) l[0], (guint) l[1], (guint) l[2]) != density)
+		remember_pristine (self, lrg_voxel_chunk_key (c[0], c[1], c[2]), chunk);
 	before = lrg_voxel_chunk_get_revision (chunk);
 	lrg_voxel_chunk_set_density (chunk, (guint) l[0], (guint) l[1], (guint) l[2], density);
 	if (lrg_voxel_chunk_get_revision (chunk) == before)
@@ -725,6 +790,21 @@ lrg_voxel_world_insert_chunk (LrgVoxelWorld *self,
 		return FALSE;
 	key = g_new (gint64, 1);
 	*key = lrg_voxel_chunk_key (cx, cy, cz);
+	/* new content from outside: no older version to roll back to */
+	g_hash_table_remove (self->pristine, key);
+	return insert_chunk_keep_history (self, cx, cy, cz, chunk, key);
+}
+
+/* insert_chunk_keep_history:
+ * insert_chunk() without dropping the rollback copy; takes @key. */
+static gboolean
+insert_chunk_keep_history (LrgVoxelWorld *self,
+                           gint           cx,
+                           gint           cy,
+                           gint           cz,
+                           LrgVoxelChunk *chunk,
+                           gint64        *key)
+{
 	g_hash_table_remove (self->modified, key);
 	g_hash_table_replace (self->chunks, key, g_object_ref (chunk));
 
@@ -758,6 +838,7 @@ lrg_voxel_world_remove_chunk (LrgVoxelWorld *self,
 	g_hash_table_remove (self->dirty, &key);
 	g_hash_table_remove (self->modified, &key);
 	g_hash_table_remove (self->batch, &key);
+	g_hash_table_remove (self->pristine, &key);
 	g_signal_emit (self, signals[SIGNAL_CHUNK_UNLOADED], 0, cx, cy, cz);
 	return TRUE;
 }
@@ -1059,3 +1140,304 @@ lrg_voxel_world_get_dirty_count (LrgVoxelWorld *self)
 {
 	return g_hash_table_size (self->dirty);
 }
+
+/* ==========================================================================
+ * History, saving and simulation state
+ * ========================================================================== */
+
+void
+lrg_voxel_world_set_save_id (LrgVoxelWorld *self,
+                             const gchar   *save_id)
+{
+	g_return_if_fail (LRG_IS_VOXEL_WORLD (self));
+	g_free (self->save_id);
+	self->save_id = g_strdup (save_id);
+}
+
+const gchar *
+lrg_voxel_world_get_save_id (LrgVoxelWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (self), NULL);
+	return (self->save_id != NULL) ? self->save_id : "voxel-world";
+}
+
+guint
+lrg_voxel_world_get_history_count (LrgVoxelWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (self), 0);
+	return g_hash_table_size (self->pristine);
+}
+
+void
+lrg_voxel_world_forget_history (LrgVoxelWorld *self)
+{
+	g_return_if_fail (LRG_IS_VOXEL_WORLD (self));
+	g_hash_table_remove_all (self->pristine);
+}
+
+/* --- LrgSimStateful: the modified chunks, sorted --- */
+
+static const gchar *
+world_get_state_id (LrgSimStateful *stateful)
+{
+	return lrg_voxel_world_get_save_id (LRG_VOXEL_WORLD (stateful));
+}
+
+static void
+world_save_state (LrgSimStateful *stateful,
+                  LrgStateBuffer *buffer)
+{
+	LrgVoxelWorld    *self = LRG_VOXEL_WORLD (stateful);
+	g_autoptr(GArray) keys = sorted_keys (self->modified);
+	guint i;
+
+	lrg_state_buffer_write_uint64 (buffer, self->edit_count);
+	lrg_state_buffer_write_uint32 (buffer, keys->len);
+	for (i = 0; i < keys->len; i++)
+	{
+		gint64            key = g_array_index (keys, gint64, i);
+		LrgVoxelChunk    *chunk = g_hash_table_lookup (self->chunks, &key);
+		g_autoptr(GBytes) bytes = NULL;
+		gint              c[3];
+		gsize             n;
+		gconstpointer     d;
+
+		lrg_voxel_chunk_key_unpack (key, &c[0], &c[1], &c[2]);
+		lrg_state_buffer_write_int32 (buffer, c[0]);
+		lrg_state_buffer_write_int32 (buffer, c[1]);
+		lrg_state_buffer_write_int32 (buffer, c[2]);
+		/* ids and density only: light is derived */
+		bytes = lrg_voxel_chunk_to_bytes (chunk, FALSE);
+		d = g_bytes_get_data (bytes, &n);
+		lrg_state_buffer_write_data (buffer, d, n);
+	}
+}
+
+/* restore_or_drop:
+ * Puts a chunk back to its pre-edit copy (or removes it when it did not
+ * exist), clearing its modified mark. */
+static void
+restore_or_drop (LrgVoxelWorld *self,
+                 gint64         key)
+{
+	LrgVoxelChunk *orig;
+	gint c[3];
+
+	lrg_voxel_chunk_key_unpack (key, &c[0], &c[1], &c[2]);
+	orig = g_hash_table_lookup (self->pristine, &key);
+	if (orig == NULL)
+	{
+		lrg_voxel_world_remove_chunk (self, c[0], c[1], c[2]);
+		return;
+	}
+	{
+		g_autoptr(LrgVoxelChunk) copy = lrg_voxel_chunk_copy (orig);
+		gint64 *k = g_new (gint64, 1);
+
+		*k = key;
+		insert_chunk_keep_history (self, c[0], c[1], c[2], copy, k);
+	}
+}
+
+static gboolean
+world_load_state (LrgSimStateful  *stateful,
+                  LrgStateBuffer  *buffer,
+                  GError         **error)
+{
+	LrgVoxelWorld        *self = LRG_VOXEL_WORLD (stateful);
+	g_autoptr(GPtrArray)  chunks = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GArray)     keys = g_array_new (FALSE, FALSE, sizeof (gint64));
+	g_autoptr(GHashTable) wanted = g_hash_table_new (g_int64_hash, g_int64_equal);
+	g_autoptr(GArray)     current = NULL;
+	guint64 edits;
+	guint32 n;
+	guint   i;
+
+	/* --- read and validate everything before touching the world --- */
+	edits = lrg_state_buffer_read_uint64 (buffer);
+	n = lrg_state_buffer_read_uint32 (buffer);
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	for (i = 0; i < n; i++)
+	{
+		gint32            c[3];
+		g_autoptr(GBytes) bytes = NULL;
+		LrgVoxelChunk    *chunk;
+		gint64            key;
+
+		c[0] = lrg_state_buffer_read_int32 (buffer);
+		c[1] = lrg_state_buffer_read_int32 (buffer);
+		c[2] = lrg_state_buffer_read_int32 (buffer);
+		bytes = lrg_state_buffer_read_data (buffer);
+		if (!lrg_state_buffer_check (buffer, error))
+			return FALSE;
+		if (bytes == NULL || !lrg_voxel_chunk_coord_is_valid (c[0], c[1], c[2]))
+		{
+			g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT, "voxel world state: bad chunk %u", i);
+			return FALSE;
+		}
+		chunk = lrg_voxel_chunk_new_from_bytes (bytes, error);
+		if (chunk == NULL)
+			return FALSE;
+		g_ptr_array_add (chunks, chunk);
+		key = lrg_voxel_chunk_key (c[0], c[1], c[2]);
+		g_array_append_val (keys, key);
+	}
+
+	/* --- chunks edited since the snapshot go back to their originals --- */
+	for (i = 0; i < keys->len; i++)
+		g_hash_table_add (wanted, &g_array_index (keys, gint64, i));
+	current = sorted_keys (self->modified);
+	lrg_voxel_world_begin_batch (self);
+	for (i = 0; i < current->len; i++)
+	{
+		gint64 key = g_array_index (current, gint64, i);
+
+		if (!g_hash_table_contains (wanted, &key) && g_hash_table_contains (self->pristine, &key))
+			restore_or_drop (self, key);
+	}
+
+	/* --- the snapshot's chunks, skipping those already identical --- */
+	for (i = 0; i < keys->len; i++)
+	{
+		gint64         key = g_array_index (keys, gint64, i);
+		LrgVoxelChunk *want = g_ptr_array_index (chunks, i);
+		LrgVoxelChunk *have = g_hash_table_lookup (self->chunks, &key);
+		gint           c[3];
+
+		lrg_voxel_chunk_key_unpack (key, &c[0], &c[1], &c[2]);
+		if (have == NULL || !lrg_voxel_chunk_equal (have, want))
+		{
+			gint64 *k = g_new (gint64, 1);
+
+			*k = key;
+			/* the first time a chunk is replaced, keep what it was */
+			if (have != NULL && !g_hash_table_contains (self->modified, &key))
+				remember_pristine (self, key, have);
+			else if (have == NULL)
+				remember_pristine (self, key, NULL);
+			insert_chunk_keep_history (self, c[0], c[1], c[2], want, k);
+		}
+		set_add (self->modified, key);
+	}
+	lrg_voxel_world_end_batch (self);
+	self->edit_count = edits;
+	return TRUE;
+}
+
+static void
+lrg_voxel_world_sim_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = world_get_state_id;
+	iface->save_state = world_save_state;
+	iface->load_state = world_load_state;
+}
+
+/* --- LrgSaveable: modified chunks as base64 strings --- */
+
+static const gchar *
+world_get_save_id (LrgSaveable *saveable)
+{
+	return lrg_voxel_world_get_save_id (LRG_VOXEL_WORLD (saveable));
+}
+
+static gboolean
+world_save (LrgSaveable     *saveable,
+            LrgSaveContext  *context,
+            GError         **error)
+{
+	LrgVoxelWorld    *self = LRG_VOXEL_WORLD (saveable);
+	g_autoptr(GArray) keys = sorted_keys (self->modified);
+	guint i;
+
+	lrg_save_context_write_uint (context, "voxel-format", 1);
+	lrg_save_context_write_uint (context, "chunk-count", keys->len);
+	for (i = 0; i < keys->len; i++)
+	{
+		gint64            key = g_array_index (keys, gint64, i);
+		LrgVoxelChunk    *chunk = g_hash_table_lookup (self->chunks, &key);
+		g_autoptr(GBytes) bytes = lrg_voxel_chunk_to_bytes (chunk, FALSE);
+		g_autofree gchar *b64 = NULL;
+		g_autofree gchar *name = g_strdup_printf ("chunk-%u", i);
+		g_autofree gchar *value = NULL;
+		gsize             n;
+		gconstpointer     d = g_bytes_get_data (bytes, &n);
+		gint              c[3];
+
+		lrg_voxel_chunk_key_unpack (key, &c[0], &c[1], &c[2]);
+		b64 = g_base64_encode (d, n);
+		value = g_strdup_printf ("%d %d %d %s", c[0], c[1], c[2], b64);
+		lrg_save_context_write_string (context, name, value);
+	}
+	return TRUE;
+}
+
+static gboolean
+world_load (LrgSaveable     *saveable,
+            LrgSaveContext  *context,
+            GError         **error)
+{
+	LrgVoxelWorld        *self = LRG_VOXEL_WORLD (saveable);
+	g_autoptr(GPtrArray)  chunks = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GArray)     coords = g_array_new (FALSE, FALSE, sizeof (gint));
+	guint64 n;
+	guint   i;
+
+	if (lrg_save_context_read_uint (context, "voxel-format", 0) != 1)
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_VERSION, "voxel world save: unknown format");
+		return FALSE;
+	}
+	n = lrg_save_context_read_uint (context, "chunk-count", 0);
+	if (n > 1u << 24)
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT, "voxel world save: bad chunk count");
+		return FALSE;
+	}
+	/* decode everything first: a bad save changes nothing */
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("chunk-%u", i);
+		const gchar      *value = lrg_save_context_read_string (context, name, NULL);
+		g_autofree guchar *raw = NULL;
+		g_autoptr(GBytes) bytes = NULL;
+		gsize             len = 0;
+		gint              c[3];
+		gchar             b64[2];
+		gint              used = 0;
+		LrgVoxelChunk    *chunk;
+
+		if (value == NULL || sscanf (value, "%d %d %d %1s%n", &c[0], &c[1], &c[2], b64, &used) != 4 ||
+		    !lrg_voxel_chunk_coord_is_valid (c[0], c[1], c[2]))
+		{
+			g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT, "voxel world save: bad %s", name);
+			return FALSE;
+		}
+		raw = g_base64_decode (value + used - 1, &len);
+		bytes = g_bytes_new (raw, len);
+		chunk = lrg_voxel_chunk_new_from_bytes (bytes, error);
+		if (chunk == NULL)
+			return FALSE;
+		g_ptr_array_add (chunks, chunk);
+		g_array_append_vals (coords, c, 3);
+	}
+	lrg_voxel_world_begin_batch (self);
+	for (i = 0; i < chunks->len; i++)
+	{
+		gint *c = &g_array_index (coords, gint, i * 3);
+
+		lrg_voxel_world_insert_chunk (self, c[0], c[1], c[2], g_ptr_array_index (chunks, i));
+		lrg_voxel_world_set_chunk_modified (self, c[0], c[1], c[2], TRUE);
+	}
+	lrg_voxel_world_end_batch (self);
+	return TRUE;
+}
+
+static void
+lrg_voxel_world_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = world_get_save_id;
+	iface->save = world_save;
+	iface->load = world_load;
+}
+

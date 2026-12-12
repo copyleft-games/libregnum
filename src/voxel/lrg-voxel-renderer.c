@@ -1032,3 +1032,47 @@ lrg_voxel_renderer_get_stats (LrgVoxelRenderer      *self,
 		out_stats->gpu_meshes += (e->gpu_transparent != NULL) ? e->gpu_transparent->len : 0;
 	}
 }
+
+static gint
+compare_entry_keys (gconstpointer a,
+                    gconstpointer b)
+{
+	gint64 x = **(gint64 * const *) a;
+	gint64 y = **(gint64 * const *) b;
+
+	return (x > y) - (x < y);
+}
+
+void
+lrg_voxel_renderer_foreach_mesh (LrgVoxelRenderer         *self,
+                                 LrgVoxelRendererMeshFunc  func,
+                                 gpointer                  user_data)
+{
+	g_autoptr(GPtrArray) keys = NULL;
+	GHashTableIter it;
+	gpointer       key;
+	guint i;
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+	g_return_if_fail (func != NULL);
+
+	if (!IsWindowReady ())
+		return;
+	keys = g_ptr_array_new ();
+	g_hash_table_iter_init (&it, self->chunks);
+	while (g_hash_table_iter_next (&it, &key, NULL))
+		g_ptr_array_add (keys, key);
+	g_ptr_array_sort (keys, compare_entry_keys);
+	for (i = 0; i < keys->len; i++)
+	{
+		ChunkEntry *e = g_hash_table_lookup (self->chunks, g_ptr_array_index (keys, i));
+		guint       k;
+
+		ensure_uploaded (e);
+		for (k = 0; e->gpu_opaque != NULL && k < e->gpu_opaque->len; k++)
+			func (g_ptr_array_index (e->gpu_opaque, k), FALSE, e->lo, e->hi, user_data);
+		for (k = 0; e->gpu_transparent != NULL && k < e->gpu_transparent->len; k++)
+			func (g_ptr_array_index (e->gpu_transparent, k), TRUE, e->lo, e->hi, user_data);
+	}
+}
+

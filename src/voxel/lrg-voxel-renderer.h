@@ -377,4 +377,41 @@ void
 lrg_voxel_renderer_get_stats (LrgVoxelRenderer      *self,
                               LrgVoxelRendererStats *out_stats);
 
+/**
+ * LrgVoxelRendererMeshFunc:
+ * @mesh: (type GrlMesh): one uploaded part of a chunk's mesh (world units)
+ * @transparent: whether it is the chunk's transparent pass
+ * @lo: (array fixed-size=3): the chunk's world box minimum
+ * @hi: (array fixed-size=3): the chunk's world box maximum
+ * @user_data: data given to lrg_voxel_renderer_foreach_mesh()
+ *
+ * Called for each GPU mesh part.
+ *
+ * Since: 0.15
+ */
+typedef void (*LrgVoxelRendererMeshFunc) (gpointer      mesh,
+                                          gboolean      transparent,
+                                          const gfloat *lo,
+                                          const gfloat *hi,
+                                          gpointer      user_data);
+
+/**
+ * lrg_voxel_renderer_foreach_mesh:
+ * @self: an #LrgVoxelRenderer
+ * @func: (scope call) (closure user_data): called per mesh part
+ * @user_data: data for @func
+ *
+ * Hands every chunk's GPU mesh parts (uploading changed chunks first) to
+ * another renderer, in chunk key order: #LrgVoxelWorldComponent submits
+ * them as world3d render items this way. Without a graphics context
+ * nothing is uploaded and nothing is called.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_foreach_mesh (LrgVoxelRenderer         *self,
+                                 LrgVoxelRendererMeshFunc  func,
+                                 gpointer                  user_data);
+
 G_END_DECLS

@@ -165,6 +165,10 @@
 #include "voxel/lrg-voxelizer.h"
 #include "voxel/lrg-voxel-rig.h"
 #include "voxel/lrg-voxel-frame-animation.h"
+#include "voxel/lrg-voxel-physics.h"
+#include "voxel/lrg-voxel-nav.h"
+#include "voxel/lrg-voxel-body.h"
+#include "voxel/lrg-voxel-components.h"
 #include "imageedit/lrg-image-layer.h"
 #include "imageedit/lrg-image-document.h"
 
