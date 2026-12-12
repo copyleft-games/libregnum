@@ -161,6 +161,12 @@ Window management, cameras, and rendering abstractions:
 :END:
 CPU shading maths as pure functions: 2D and 3D signed distance primitives (exact ellipse, ellipsoid bound, capsule, round cone, box, torus, ...), hard and smooth operators, normals, ray marching, soft shadows and ambient occlusion ([[file:shading/sdf.org][sdf.org]]); seeded value and simplex noise and fBm that takes a pixel footprint so fine octaves fade out instead of aliasing ([[file:shading/noise.org][noise.org]]). =lrg_image_canvas_fill_sdf()= draws a 2D field into an =LrgImageCanvas= with analytic anti-aliasing.
 
+*** [[file:voxel/index.org][Voxel Module]] - Voxel worlds and voxel assets (0.15)
+:PROPERTIES:
+:CUSTOM_ID: voxel-module
+:END:
+Streamed, editable voxel worlds and voxel art: palette-compressed 32^3 chunks with density and light channels ([[file:voxel/chunk.org][chunk.org]]), the unbounded world with change signals and dirty/modified tracking ([[file:voxel/world.org][world.org]]), block registries from YAML and 256-colour palettes ([[file:voxel/blocks-palette.org][blocks-palette.org]]), dense volumes ([[file:voxel/volume.org][volume.org]]), exact ray casts and undoable, serializable edit batches ([[file:voxel/raycast-editing.org][raycast-editing.org]]) and region-file persistence ([[file:voxel/region-format.org][region-format.org]]).
+
 *** [[file:worldui/index.org][World-space UI Module]] - Speech bubbles, nameplates and emotes (0.11.0)
 :PROPERTIES:
 :CUSTOM_ID: worldui-module

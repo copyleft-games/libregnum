@@ -1,0 +1,123 @@
+* Voxel Worlds
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-world
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Worlds
+#+end_quote
+
+=LrgVoxelWorld= is an unbounded voxel world: a hash of =LrgVoxelChunk= keyed by chunk coordinate. Anything not loaded reads as air. The world tells renderers which chunks to re-mesh (=chunk-changed=, dirty tracking), tells savers which chunks differ from what generation would produce (modified tracking), and implements =LrgVoxelSource= so every algorithm in the module can read it.
+
+- *Headers* - =voxel/lrg-voxel-world.h=, =voxel/lrg-voxel-source.h=, =voxel/lrg-voxel-types.h=
+- *Type* - final =GObject=, implements =LrgVoxelSource=
+- *Properties* - =registry= (=LrgVoxelBlockRegistry=), =voxel-size= (float, default 1)
+- *Signals* - =chunk-changed=, =chunk-loaded=, =chunk-unloaded= (each =(gint cx, gint cy, gint cz)=)
+- *Since* - 0.15
+
+** Coordinates
+:PROPERTIES:
+:CUSTOM_ID: voxel-world-coordinates
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_floor_div(value, shift)= | floor division by 2^shift (so -1 / 32 = -1) |
+| =lrg_voxel_world_to_chunk()= | world voxel to chunk coordinate + local 0..31 |
+| =lrg_voxel_chunk_key()= / =lrg_voxel_chunk_key_unpack()= | pack a chunk coordinate into 64 bits (21 bits per axis) and back |
+| =lrg_voxel_chunk_coord_is_valid()= | whether a chunk coordinate fits the key (-2^20 .. 2^20-1 per axis: +-33 million voxels) |
+| =lrg_voxel_face_get_normal()=, =lrg_voxel_face_opposite()= | the =LrgVoxelFace= helpers |
+| =lrg_voxel_world_world_to_voxel()= | world-space point to the voxel containing it (divides by =voxel-size=) |
+
+=LrgVoxelFace= orders faces +X, -X, +Y, -Y, +Z, -Z (then =LRG_VOXEL_FACE_NONE=); block tiles and meshers use the same order. =LrgVoxelRenderMode= and =LrgVoxelMaterialKind= are described in [[file:blocks-palette.org][Blocks and palettes]].
+
+** Reading and writing
+:PROPERTIES:
+:CUSTOM_ID: voxel-world-read-write
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_world_new()= | an empty world with an empty registry |
+| =lrg_voxel_world_get_registry()= / =lrg_voxel_world_set_registry()= | the block registry |
+| =lrg_voxel_world_get_voxel_size()= / =lrg_voxel_world_set_voxel_size()= | world units per voxel |
+| =lrg_voxel_world_get_voxel()= / =lrg_voxel_world_set_voxel()= | one voxel; writing a non-air id where no chunk is loaded creates the chunk |
+| =lrg_voxel_world_get_density()= / =lrg_voxel_world_set_density()= | one voxel's smooth-surface density |
+| =lrg_voxel_world_get_light()= | packed light (=0xf0=, full sky light, where nothing is lit yet) |
+| =lrg_voxel_world_get_edit_count()= | writes that changed something since creation |
+
+** Chunks
+:PROPERTIES:
+:CUSTOM_ID: voxel-world-chunks
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_world_get_chunk()=, =lrg_voxel_world_has_chunk()= | the loaded chunk (borrowed) |
+| =lrg_voxel_world_ensure_chunk()= | get or insert an empty chunk |
+| =lrg_voxel_world_insert_chunk()= | insert a generated or loaded chunk: dirty, not modified |
+| =lrg_voxel_world_remove_chunk()=, =lrg_voxel_world_clear()= | unload |
+| =lrg_voxel_world_get_chunk_count()=, =lrg_voxel_world_get_chunk_coords()= | loaded chunks, sorted by (z, y, x), three =gint= each |
+| =lrg_voxel_world_checksum()= | order-independent content hash; empty chunks are skipped |
+
+** Change notification
+:PROPERTIES:
+:CUSTOM_ID: voxel-world-signals
+:END:
+A chunk's mesh depends on its own voxels and on the border voxels of its six face neighbours (to cull hidden faces and shade ambient occlusion). So a write emits =chunk-changed= for the chunk it lands in and for every *loaded* neighbour that shares the written cell's face; inserting a chunk reports its loaded neighbours too. Every reported chunk is also marked *dirty*.
+
+Large edits would emit thousands of signals. =lrg_voxel_world_begin_batch()= / =lrg_voxel_world_end_batch()= (they nest) coalesce them: the outermost end reports each chunk once, sorted. =LrgVoxelEditBatch= applies inside a batch for you.
+
+** Dirty and modified
+:PROPERTIES:
+:CUSTOM_ID: voxel-world-dirty-modified
+:END:
+- *Dirty* means "re-mesh me". Renderers call =lrg_voxel_world_take_dirty_chunks()= once a frame (it returns and clears the set); =lrg_voxel_world_mark_dirty()= forces a chunk (after relighting it, say); =lrg_voxel_world_is_chunk_dirty()= asks.
+- *Modified* means "differs from what generation would produce, save me". Edits set it, =insert_chunk= clears it. =lrg_voxel_world_get_modified_chunks()= lists them, =lrg_voxel_world_is_chunk_modified()= asks, =lrg_voxel_world_set_chunk_modified()= sets or clears it (savers clear it; a loader that restores a saved chunk sets it so the chunk keeps being saved). =lrg_voxel_region_store_save_world()= does all of this.
+
+** LrgVoxelSource
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-source
+:END:
+=LrgVoxelSource= is read access by integer coordinate, implemented by =LrgVoxelWorld= (unbounded) and =LrgVoxelVolume= (bounded).
+
+| Method | Required | Default |
+|--------+----------+---------|
+| =get_voxel= | yes | - |
+| =get_bounds= | no | unbounded (=FALSE=) |
+| =get_density= | no | 255 for non-air, 0 for air |
+| =copy_region= | no | one =get_voxel= per cell |
+
+Callers use =lrg_voxel_source_get_voxel()=, =lrg_voxel_source_get_bounds()= (half-open box =[min, max)=), =lrg_voxel_source_get_density()= and =lrg_voxel_source_copy_region()= (x fastest, then y, then z). The world's =copy_region= copies whole chunks with one unpack each, so a mesher's padded 34^3 neighbourhood costs at most 27 unpacks.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: voxel-world-example
+:END:
+#+begin_src c
+static void
+on_chunk_changed (LrgVoxelWorld *world, gint cx, gint cy, gint cz, gpointer user_data)
+{
+    /* queue (cx, cy, cz) for re-meshing */
+}
+
+g_autoptr(LrgVoxelWorld) world = lrg_voxel_world_new ();
+
+lrg_voxel_block_registry_load_from_file (lrg_voxel_world_get_registry (world),
+                                         "data/blocks.yaml", &error);
+g_signal_connect (world, "chunk-changed", G_CALLBACK (on_chunk_changed), NULL);
+
+lrg_voxel_world_begin_batch (world);
+for (x = -64; x < 64; x++)
+    for (z = -64; z < 64; z++)
+        lrg_voxel_world_set_voxel (world, x, 0, z, stone);   /* 16 chunks */
+lrg_voxel_world_end_batch (world);                          /* reported once each */
+#+end_src
+
+** Threads
+:PROPERTIES:
+:CUSTOM_ID: voxel-world-threads
+:END:
+One thread owns a world. Code that works elsewhere (the streamer's generation and meshing) receives chunk copies and hands finished chunks back to the owner, which inserts them.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-world-tests
+:END:
+=tests/test-voxel-world.c=: floor division and keys over the whole range, faces, negative coordinates, chunk creation rules, every signal case (interior, border with and without a loaded neighbour, unchanged writes, nested batches, insertion, removal), dirty and modified bookkeeping, checksums independent of write order and empty chunks, and region copies across 27 chunks against per-voxel reads.

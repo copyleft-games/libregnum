@@ -1,0 +1,98 @@
+* Ray Casts and Editing
+:PROPERTIES:
+:CUSTOM_ID: voxel-raycast-editing
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Ray casts and editing
+#+end_quote
+
+Picking the voxel under the cursor and changing an area in one undoable step are the two operations every voxel game and the editor's brushes are built from.
+
+- *Headers* - =voxel/lrg-voxel-raycast.h=, =voxel/lrg-voxel-edit-batch.h=
+- *Since* - 0.15
+
+** Ray casts
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-raycast
+:END:
+=lrg_voxel_raycast()= walks the grid cells a ray passes through in order (Amanatides and Woo's traversal): each step crosses whichever cell boundary is nearest, so every cell the ray touches is visited once and the first voxel that stops the ray is the nearest one. There is no step size and nothing to tune; the result is exact.
+
+| Argument | Meaning |
+|----------+---------|
+| =source= | any =LrgVoxelSource= (world or volume) |
+| =registry=, =filter= | which voxels stop the ray (=LrgVoxelRayFilter=, below) |
+| =ox, oy, oz= | origin in voxel space |
+| =dx, dy, dz= | direction (normalised internally; all zero fails) |
+| =max_distance= | the search limit, in voxel units |
+| =out_hit= | an =LrgVoxelRayHit= |
+
+| =LrgVoxelRayFilter= | Stops on |
+|---------------------+----------|
+| =LRG_VOXEL_RAY_ANY= | any non-air voxel |
+| =LRG_VOXEL_RAY_VISIBLE= | blocks whose render mode is not invisible (picking what the player sees) |
+| =LRG_VOXEL_RAY_COLLIDABLE= | collidable blocks (bullets, line of sight through water) |
+
+Without a registry every filter behaves like =ANY=.
+
+=LrgVoxelRayHit= (a boxed value type: =lrg_voxel_ray_hit_copy()=, =lrg_voxel_ray_hit_free()=) reports:
+
+| Field | Meaning |
+|-------+---------|
+| =x, y, z= | the voxel hit |
+| =prev_x, prev_y, prev_z= | the cell before it: where a placed block goes |
+| =face= | the face entered (=LRG_VOXEL_FACE_NEG_X= when moving +X, ...); =LRG_VOXEL_FACE_NONE= when the ray started inside the voxel |
+| =distance= | distance to the entry point (0 when starting inside) |
+| =point= | the entry point |
+| =id= | the voxel id |
+
+=lrg_voxel_world_raycast()= is the world-space form: origin, direction and =max_distance= in world units, divided by the world's =voxel-size= internally, and =distance= and =point= scaled back.
+
+#+begin_src c
+LrgVoxelRayHit hit;
+
+if (lrg_voxel_world_raycast (world, LRG_VOXEL_RAY_VISIBLE,
+                             eye[0], eye[1], eye[2], look[0], look[1], look[2],
+                             6.0, &hit))
+{
+    if (mouse_left)
+        lrg_voxel_world_set_voxel (world, hit.x, hit.y, hit.z, LRG_VOXEL_AIR);        /* dig */
+    else if (mouse_right)
+        lrg_voxel_world_set_voxel (world, hit.prev_x, hit.prev_y, hit.prev_z, stone); /* place */
+}
+#+end_src
+
+** Edit batches
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-edit-batch
+:END:
+=LrgVoxelEditBatch= is an ordered list of writes applied together. Shapes expand into single-cell operations when they are added, so a batch is exactly what will happen, in order, and later writes win.
+
+| Function | Adds |
+|----------+------|
+| =lrg_voxel_edit_batch_set()= | one voxel |
+| =lrg_voxel_edit_batch_set_density()= | one density (smooth sculpting) |
+| =lrg_voxel_edit_batch_fill_box()= | every cell of a box (corners inclusive, any order) |
+| =lrg_voxel_edit_batch_fill_sphere()= | every cell whose centre (=x + 0.5=, ...) is within the radius |
+| =lrg_voxel_edit_batch_line()= | a 3D Bresenham line, both ends included; each step is a 26-neighbour of the last |
+| =lrg_voxel_edit_batch_replace_box()= | box writes that only happen where the cell holds a given id when applied |
+
+A batch holds at most =LRG_VOXEL_EDIT_BATCH_MAX_OPS= (16M) operations; a shape that would overflow it adds nothing and returns =FALSE=. =lrg_voxel_edit_batch_get_count()=, =lrg_voxel_edit_batch_get_bounds()= and =lrg_voxel_edit_batch_clear()= inspect and reset it; =LRG_VOXEL_EDIT_ANY= is the match value of unconditional writes.
+
+*** Applying and undoing
+:PROPERTIES:
+:CUSTOM_ID: voxel-edit-batch-undo
+:END:
+=lrg_voxel_edit_batch_apply()= runs the operations inside a world batch (each touched chunk reports =chunk-changed= once) and returns a new batch that restores everything it changed, in reverse order. Applying that batch undoes the edit exactly; applying /its/ result redoes it. Operations that changed nothing are not recorded, so an undo is no larger than the change. The editor's undo stack and the game's "undo last placement" are both just stacks of these batches.
+
+*** Networked edits
+:PROPERTIES:
+:CUSTOM_ID: voxel-edit-batch-net
+:END:
+=lrg_voxel_edit_batch_to_bytes()= and =lrg_voxel_edit_batch_new_from_bytes()= serialize a batch (magic =LVEB=, version, counts, 19-byte operations, 20-byte revisions; little-endian; every field validated on read). Before sending, =lrg_voxel_edit_batch_record_revisions()= stores the revision of every chunk the batch touches; the receiver applies it with =lrg_voxel_edit_batch_apply_checked()=, which refuses with =LRG_VOXEL_ERROR_STALE= (writing nothing) when any of those chunks has moved on. Revisions are per-session counters, so this check is meaningful between worlds that evolve in lockstep (a server and its clients that received the same edits); the format is described further in [[file:save-replay-net.org][Save, replay and networking]].
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-raycast-editing-tests
+:END:
+- =tests/test-voxel-raycast.c=: exact hits on every axis and sign (cell, previous cell, face, distance, entry point), starting inside, the distance limit on both sides, pointing away, zero and NaN input, negative world coordinates and voxel-size scaling, all three filters, and 4000 random rays against a brute-force slab intersection with every solid cell.
+- =tests/test-voxel-world.c=: undo and redo restore checksums exactly, one signal per chunk, empty undo for no-op batches, sphere cell counts against a reference loop, line lengths, ends and 26-connectivity, conditional replacement, density undo, byte round trips that reproduce the same world, truncation, stale revisions, and overflow.

@@ -1,0 +1,105 @@
+* Region Files
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-region-store
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Region files
+#+end_quote
+
+=LrgVoxelRegionStore= persists the chunks of an =LrgVoxelWorld= that the player changed. Everything else regenerates from the world's seed, so a save holds only what is different: a world the player explored for hours but barely touched saves in kilobytes. Chunks are grouped 16 x 16 x 16 into region files, so a world of a few thousand edited chunks is a handful of files rather than thousands.
+
+- *Header* - =voxel/lrg-voxel-region-store.h=
+- *Type* - final =GObject=; thread safe (internally locked)
+- *Constants* - =LRG_VOXEL_REGION_SIZE= (16 chunks per edge), =LRG_VOXEL_REGION_SHIFT= (4)
+- *Since* - 0.15
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: voxel-region-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_region_store_new(directory)= | a store over a directory (created on the first flush) |
+| =lrg_voxel_region_store_get_directory()= | the directory |
+| =lrg_voxel_region_store_save_chunk()= | store a chunk (serialized and compressed at once; light is not stored) |
+| =lrg_voxel_region_store_forget_chunk()= | drop a stored chunk so it regenerates |
+| =lrg_voxel_region_store_load_chunk()= | load a stored chunk, or succeed with =NULL= when none is stored |
+| =lrg_voxel_region_store_has_chunk()= | whether a chunk is stored |
+| =lrg_voxel_region_store_flush()= | write every changed region file |
+| =lrg_voxel_region_store_save_world()= | save every modified chunk of a world, clear their marks, flush |
+| =lrg_voxel_region_store_get_stored_count()= | chunks stored in the regions loaded so far |
+| =lrg_voxel_region_store_region_path()= | the file of a region coordinate |
+
+Regions load lazily on first use and stay cached; saves update the cache and mark the region dirty; =flush= writes dirty regions with =g_file_set_contents()=, which writes a temporary file and renames it over the old one, so a crash mid-save never leaves a half-written region. A region whose last chunk is forgotten is deleted on flush.
+
+** Saving a world
+:PROPERTIES:
+:CUSTOM_ID: voxel-region-saving
+:END:
+#+begin_src c
+g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new ("saves/slot1/regions");
+
+/* F5: everything the player changed since the last save */
+if (!lrg_voxel_region_store_save_world (store, world, &error))
+    g_warning ("save failed: %s", error->message);
+
+/* streaming in: a stored chunk wins over generation */
+LrgVoxelChunk *chunk = NULL;
+
+if (!lrg_voxel_region_store_load_chunk (store, cx, cy, cz, &chunk, &error))
+    g_warning ("region damaged: %s", error->message);   /* regenerate, keep playing */
+else if (chunk != NULL)
+{
+    lrg_voxel_world_insert_chunk (world, cx, cy, cz, chunk);
+    lrg_voxel_world_set_chunk_modified (world, cx, cy, cz, TRUE);   /* keep saving it */
+    g_object_unref (chunk);
+}
+#+end_src
+
+Mark restored chunks modified: a chunk that came from the store differs from generation, so it must stay in the save. Unloading it later and saving again would otherwise be harmless, but the world could no longer tell it apart from a generated chunk. The streamer does this for you.
+
+** File format
+:PROPERTIES:
+:CUSTOM_ID: voxel-region-format
+:END:
+A region =(rx, ry, rz)= holds chunks =16 rx .. 16 rx + 15= (and so on) and lives in =r.<rx>.<ry>.<rz>.rvreg=. Inside it a chunk has a local index =lx + 16 (ly + 16 lz)= with =lx = cx & 15=. Little-endian throughout:
+
+| Offset | Size | Field |
+|--------+------+-------|
+| 0 | 4 | magic =LVRG= |
+| 4 | 4 | version (1) |
+| 8 | 12 | region coordinate (three =i32=; must match the file name) |
+| 20 | 4 | record count R (<= 4096) |
+| 24 | 24 R | records |
+| 24 + 24 R | ... | blob: the compressed chunks |
+
+Each record:
+
+| Size | Field |
+|------+-------|
+| 2 | local index (< 4096, unique) |
+| 2 | reserved, 0 |
+| 4 | offset into the blob |
+| 4 | compressed length |
+| 4 | uncompressed length (<= 512 KiB) |
+| 8 | FNV-1a 64 of the compressed bytes |
+
+A record's bytes are a zlib stream (=GZlibCompressor=, level 6) of the chunk's [[file:chunk.org::#voxel-chunk-bytes][byte format]] without the light channel. Records are written in local-index order, so the same content always produces the same file.
+
+** Damage
+:PROPERTIES:
+:CUSTOM_ID: voxel-region-damage
+:END:
+Reading checks the magic, version (=LRG_VOXEL_ERROR_VERSION=), the coordinate against the file name, the record count, every offset and length against the blob, duplicate indices, each record's checksum, the decompressed size (a record cannot inflate past its stated size, which bounds hostile input), and finally the chunk format itself. Any failure is =LRG_VOXEL_ERROR_CORRUPT= (=LRG_VOXEL_ERROR_IO= for an unreadable file); a damaged region is not cached, nothing crashes, and a game can regenerate the chunk and carry on.
+
+** Threads
+:PROPERTIES:
+:CUSTOM_ID: voxel-region-threads
+:END:
+All methods take an internal lock; compression and decompression happen outside it. Streaming workers call =load_chunk= while the game thread saves and flushes.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-region-tests
+:END:
+=tests/test-voxel-region.c=: round trips across region borders and negative coordinates through a fresh store, empty lookups, saving only modified chunks, forgetting and empty-region deletion, byte-identical files regardless of save order, damage (garbage, every truncation, a flipped blob byte, a coordinate that does not match the name, a future version) and recovery, and four threads loading while the main thread saves and flushes.

@@ -1,0 +1,535 @@
+/* lrg-voxel-block-registry.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgVoxelBlockRegistry - the table that gives voxel ids meaning: a name,
+ * a colour, how the block is meshed and drawn, its per-face atlas tiles,
+ * the light it emits and absorbs, whether it collides, and its PBR
+ * material. Loaded from YAML; mods add blocks by name.
+ */
+
+#pragma once
+
+#if !defined(LIBREGNUM_INSIDE) && !defined(LIBREGNUM_COMPILATION)
+#error "Only <libregnum.h> can be included directly."
+#endif
+
+#include <glib-object.h>
+#include "../lrg-version.h"
+#include "../lrg-types.h"
+#include "lrg-voxel-types.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LRG_VOXEL_BLOCK_NO_TILE:
+ *
+ * A face tile meaning "no atlas tile: draw the block colour".
+ *
+ * Since: 0.15
+ */
+#define LRG_VOXEL_BLOCK_NO_TILE (G_MAXUINT16)
+
+#define LRG_TYPE_VOXEL_BLOCK_REGISTRY (lrg_voxel_block_registry_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_FINAL_TYPE (LrgVoxelBlockRegistry, lrg_voxel_block_registry, LRG,
+                      VOXEL_BLOCK_REGISTRY, GObject)
+
+/**
+ * lrg_voxel_block_registry_new:
+ *
+ * Creates a registry holding only "air" (id %LRG_VOXEL_AIR: invisible,
+ * not collidable, transparent to light).
+ *
+ * Returns: (transfer full): a new #LrgVoxelBlockRegistry
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelBlockRegistry *
+lrg_voxel_block_registry_new (void);
+
+/**
+ * lrg_voxel_block_registry_copy:
+ * @self: an #LrgVoxelBlockRegistry
+ *
+ * A snapshot for worker threads: meshing reads a copy so the original
+ * may keep changing on the main thread.
+ *
+ * Returns: (transfer full): a deep copy
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelBlockRegistry *
+lrg_voxel_block_registry_copy (LrgVoxelBlockRegistry *self);
+
+/**
+ * lrg_voxel_block_registry_add:
+ * @self: an #LrgVoxelBlockRegistry
+ * @name: a unique block name
+ * @error: return location for a #GError
+ *
+ * Registers a block with defaults: opaque, white, no tiles, collidable,
+ * no emission, light opacity 15, roughness 0.9, metallic 0. Ids are
+ * handed out in order, so the same registration order gives the same
+ * ids. Fails (%LRG_VOXEL_ERROR_INVALID_ARGUMENT) for an empty or
+ * duplicate name or when all 65535 ids are used.
+ *
+ * Returns: the new id, or %LRG_VOXEL_AIR on error
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_block_registry_add (LrgVoxelBlockRegistry  *self,
+                              const gchar            *name,
+                              GError                **error);
+
+/**
+ * lrg_voxel_block_registry_lookup:
+ * @self: an #LrgVoxelBlockRegistry
+ * @name: a block name
+ *
+ * Returns: the id of the block named @name, or %LRG_VOXEL_AIR when there
+ *   is none ("air" itself is also %LRG_VOXEL_AIR)
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_block_registry_lookup (LrgVoxelBlockRegistry *self,
+                                 const gchar           *name);
+
+/**
+ * lrg_voxel_block_registry_get_count:
+ * @self: an #LrgVoxelBlockRegistry
+ *
+ * Returns: the number of ids, air included (valid ids are 0..count-1)
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_block_registry_get_count (LrgVoxelBlockRegistry *self);
+
+/**
+ * lrg_voxel_block_registry_get_revision:
+ * @self: an #LrgVoxelBlockRegistry
+ *
+ * Counts changes; renderers re-mesh when it moves.
+ *
+ * Returns: the revision
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint64
+lrg_voxel_block_registry_get_revision (LrgVoxelBlockRegistry *self);
+
+/**
+ * lrg_voxel_block_registry_get_name:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: (nullable): the block's name, %NULL for an unknown id
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar *
+lrg_voxel_block_registry_get_name (LrgVoxelBlockRegistry *self,
+                                   guint16                id);
+
+/**
+ * lrg_voxel_block_registry_set_color:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @r: red
+ * @g: green
+ * @b: blue
+ * @a: alpha
+ *
+ * Sets the block's colour (the vertex colour; multiplied with the atlas
+ * tile when the face has one).
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_color (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    guint8                 r,
+                                    guint8                 g,
+                                    guint8                 b,
+                                    guint8                 a);
+
+/**
+ * lrg_voxel_block_registry_get_color:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @out_rgba: (array fixed-size=4) (out caller-allocates): the colour
+ *
+ * Gets the colour; unknown ids read as magenta.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_get_color (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    guint8                *out_rgba);
+
+/**
+ * lrg_voxel_block_registry_set_render_mode:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @mode: the #LrgVoxelRenderMode
+ *
+ * Sets how the block is meshed. Changing it also resets the light
+ * opacity and collidability to the mode's defaults (opaque: 15 and
+ * %TRUE; cutout and transparent: 1 and %TRUE; liquid: 2 and %FALSE;
+ * invisible: 0 and %TRUE); set those afterwards to override.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_render_mode (LrgVoxelBlockRegistry *self,
+                                          guint16                id,
+                                          LrgVoxelRenderMode     mode);
+
+/**
+ * lrg_voxel_block_registry_get_render_mode:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: the render mode (%LRG_VOXEL_RENDER_INVISIBLE for air and
+ *   unknown ids)
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelRenderMode
+lrg_voxel_block_registry_get_render_mode (LrgVoxelBlockRegistry *self,
+                                          guint16                id);
+
+/**
+ * lrg_voxel_block_registry_set_tile:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @face: the face, or %LRG_VOXEL_FACE_NONE for all six
+ * @tile: the atlas tile index, or %LRG_VOXEL_BLOCK_NO_TILE
+ *
+ * Sets the atlas tile a face shows.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_tile (LrgVoxelBlockRegistry *self,
+                                   guint16                id,
+                                   LrgVoxelFace           face,
+                                   guint16                tile);
+
+/**
+ * lrg_voxel_block_registry_get_tile:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @face: a face (not %LRG_VOXEL_FACE_NONE)
+ *
+ * Returns: the atlas tile, or %LRG_VOXEL_BLOCK_NO_TILE
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_block_registry_get_tile (LrgVoxelBlockRegistry *self,
+                                   guint16                id,
+                                   LrgVoxelFace           face);
+
+/**
+ * lrg_voxel_block_registry_set_emission:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @level: the block light it emits (0..15)
+ *
+ * Sets the emitted block light (torches, lava, lamps).
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_emission (LrgVoxelBlockRegistry *self,
+                                       guint16                id,
+                                       guint                  level);
+
+/**
+ * lrg_voxel_block_registry_get_emission:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: the emitted light level (0..15)
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_block_registry_get_emission (LrgVoxelBlockRegistry *self,
+                                       guint16                id);
+
+/**
+ * lrg_voxel_block_registry_set_light_opacity:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @opacity: how many light levels passing through costs (0..15; 15
+ *   blocks light completely)
+ *
+ * Sets how much light the block absorbs. Light always loses at least
+ * one level per step; opacity is the extra cost.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_light_opacity (LrgVoxelBlockRegistry *self,
+                                            guint16                id,
+                                            guint                  opacity);
+
+/**
+ * lrg_voxel_block_registry_get_light_opacity:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: the light opacity (0..15)
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_block_registry_get_light_opacity (LrgVoxelBlockRegistry *self,
+                                            guint16                id);
+
+/**
+ * lrg_voxel_block_registry_set_collidable:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @collidable: whether physics and ray casts treat it as solid
+ *
+ * Sets collidability.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_collidable (LrgVoxelBlockRegistry *self,
+                                         guint16                id,
+                                         gboolean               collidable);
+
+/**
+ * lrg_voxel_block_registry_is_collidable:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: %TRUE when the block collides (never for air or unknown ids)
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_block_registry_is_collidable (LrgVoxelBlockRegistry *self,
+                                        guint16                id);
+
+/**
+ * lrg_voxel_block_registry_is_opaque:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: %TRUE when the block's render mode is %LRG_VOXEL_RENDER_OPAQUE
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_block_registry_is_opaque (LrgVoxelBlockRegistry *self,
+                                    guint16                id);
+
+/**
+ * lrg_voxel_block_registry_set_smooth:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @smooth: whether the block is part of the smooth surface
+ *
+ * Marks a block as smooth: the surface-nets mesher builds an organic
+ * surface from the density of smooth blocks, and the blocky mesher skips
+ * them (they still hide neighbouring faces when opaque).
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_smooth (LrgVoxelBlockRegistry *self,
+                                     guint16                id,
+                                     gboolean               smooth);
+
+/**
+ * lrg_voxel_block_registry_is_smooth:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: %TRUE when the block is meshed as part of the smooth surface
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_block_registry_is_smooth (LrgVoxelBlockRegistry *self,
+                                    guint16                id);
+
+/**
+ * lrg_voxel_block_registry_set_material:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @roughness: PBR roughness (0..1)
+ * @metallic: PBR metalness (0..1)
+ *
+ * Sets the block's PBR parameters (used by lit renderers).
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_material (LrgVoxelBlockRegistry *self,
+                                       guint16                id,
+                                       gfloat                 roughness,
+                                       gfloat                 metallic);
+
+/**
+ * lrg_voxel_block_registry_get_material:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @out_roughness: (out) (optional): roughness
+ * @out_metallic: (out) (optional): metalness
+ *
+ * Gets the PBR parameters.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_get_material (LrgVoxelBlockRegistry *self,
+                                       guint16                id,
+                                       gfloat                *out_roughness,
+                                       gfloat                *out_metallic);
+
+/**
+ * lrg_voxel_block_registry_set_atlas:
+ * @self: an #LrgVoxelBlockRegistry
+ * @path: (nullable): the atlas image path (relative paths resolve
+ *   against the YAML file it was loaded from)
+ * @tiles_x: tiles across
+ * @tiles_y: tiles down
+ *
+ * Sets the texture atlas the face tiles index (row major from the top
+ * left). %NULL clears it: every face then draws its colour.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_atlas (LrgVoxelBlockRegistry *self,
+                                    const gchar           *path,
+                                    guint                  tiles_x,
+                                    guint                  tiles_y);
+
+/**
+ * lrg_voxel_block_registry_get_atlas:
+ * @self: an #LrgVoxelBlockRegistry
+ * @out_tiles_x: (out) (optional): tiles across
+ * @out_tiles_y: (out) (optional): tiles down
+ *
+ * Returns: (nullable): the atlas path, %NULL when there is none
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar *
+lrg_voxel_block_registry_get_atlas (LrgVoxelBlockRegistry *self,
+                                    guint                 *out_tiles_x,
+                                    guint                 *out_tiles_y);
+
+/**
+ * lrg_voxel_block_registry_load_from_data:
+ * @self: an #LrgVoxelBlockRegistry
+ * @data: YAML text (format in docs/modules/voxel/blocks-palette.org)
+ * @length: length of @data, or -1 when NUL-terminated
+ * @base_dir: (nullable): directory relative atlas paths resolve against
+ * @error: return location for a #GError
+ *
+ * Adds the blocks of a document (an `atlas:` mapping and a `blocks:`
+ * sequence). Everything is validated before anything is added, so a
+ * failure (%LRG_VOXEL_ERROR_PARSE) leaves the registry unchanged.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_block_registry_load_from_data (LrgVoxelBlockRegistry  *self,
+                                         const gchar            *data,
+                                         gssize                  length,
+                                         const gchar            *base_dir,
+                                         GError                **error);
+
+/**
+ * lrg_voxel_block_registry_load_from_file:
+ * @self: an #LrgVoxelBlockRegistry
+ * @path: a YAML file
+ * @error: return location for a #GError
+ *
+ * Reads @path and calls lrg_voxel_block_registry_load_from_data() with
+ * its directory as the base.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_block_registry_load_from_file (LrgVoxelBlockRegistry  *self,
+                                         const gchar            *path,
+                                         GError                **error);
+
+/**
+ * lrg_voxel_block_registry_to_data:
+ * @self: an #LrgVoxelBlockRegistry
+ *
+ * Writes every block but air as a YAML document that
+ * lrg_voxel_block_registry_load_from_data() reads back to the same ids.
+ *
+ * Returns: (transfer full): the YAML text
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gchar *
+lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self);
+
+/**
+ * lrg_voxel_block_registry_checksum:
+ * @self: an #LrgVoxelBlockRegistry
+ *
+ * Returns: a hash of every block's definition (names, modes, colours,
+ *   tiles, light and collision); equal registries hash equally
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint64
+lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self);
+
+G_END_DECLS

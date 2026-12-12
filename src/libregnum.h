@@ -140,6 +140,18 @@
 /* CPU shading: signed distance functions and band-limited noise */
 #include "shading/lrg-sdf.h"
 #include "shading/lrg-noise.h"
+
+/* Voxel worlds and voxel assets */
+#include "voxel/lrg-voxel-types.h"
+#include "voxel/lrg-voxel-chunk.h"
+#include "voxel/lrg-voxel-source.h"
+#include "voxel/lrg-voxel-volume.h"
+#include "voxel/lrg-voxel-block-registry.h"
+#include "voxel/lrg-voxel-palette.h"
+#include "voxel/lrg-voxel-world.h"
+#include "voxel/lrg-voxel-edit-batch.h"
+#include "voxel/lrg-voxel-raycast.h"
+#include "voxel/lrg-voxel-region-store.h"
 #include "imageedit/lrg-image-layer.h"
 #include "imageedit/lrg-image-document.h"
 

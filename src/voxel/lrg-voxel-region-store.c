@@ -1,0 +1,734 @@
+/* lrg-voxel-region-store.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Region file format (little-endian; see docs/modules/voxel/region-format.org):
+ *
+ *   magic     "LVRG"
+ *   u32       version (1)
+ *   i32 x3    region coordinate (must match the file name)
+ *   u32       record count (<= 4096)
+ *   records   count x { u16 local index, u16 0, u32 offset, u32 length,
+ *                       u32 raw length, u64 FNV-1a of the compressed bytes }
+ *   blob      the zlib streams; offsets are relative to the blob start
+ *
+ * A local index is lx + 16 * (ly + 16 * lz) inside the region. Records
+ * hold lrg_voxel_chunk_to_bytes() output (without light) compressed.
+ */
+
+#include "config.h"
+
+#define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_VOXEL
+
+#include <string.h>
+#include <glib/gstdio.h>
+#include <gio/gio.h>
+
+#include "lrg-voxel-region-store.h"
+#include "lrg-voxel-private.h"
+#include "../lrg-log.h"
+
+#define REGION_MAGIC      "LVRG"
+#define REGION_VERSION    (1)
+#define REGION_CHUNKS     (4096)
+#define RECORD_SIZE       (24)
+#define HEADER_SIZE       (24)
+#define MAX_RAW_CHUNK     (524288)
+
+typedef struct
+{
+	GBytes  *compressed;
+	guint32  raw_len;
+} Record;
+
+typedef struct
+{
+	GHashTable *records;   /* local index -> Record */
+	gboolean    dirty;
+	gint        rx;
+	gint        ry;
+	gint        rz;
+} Region;
+
+struct _LrgVoxelRegionStore
+{
+	GObject     parent_instance;
+
+	gchar      *directory;
+	GMutex      lock;
+	GHashTable *regions;   /* gint64* region key -> Region */
+};
+
+G_DEFINE_FINAL_TYPE (LrgVoxelRegionStore, lrg_voxel_region_store, G_TYPE_OBJECT)
+
+static void
+record_free (gpointer data)
+{
+	Record *r = data;
+
+	g_bytes_unref (r->compressed);
+	g_free (r);
+}
+
+static void
+region_free (gpointer data)
+{
+	Region *region = data;
+
+	g_hash_table_unref (region->records);
+	g_free (region);
+}
+
+static Region *
+region_new (gint rx,
+            gint ry,
+            gint rz)
+{
+	Region *region;
+
+	region = g_new0 (Region, 1);
+	region->records = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, record_free);
+	region->rx = rx;
+	region->ry = ry;
+	region->rz = rz;
+	return region;
+}
+
+/* ==========================================================================
+ * zlib through GIO
+ * ========================================================================== */
+
+/* run_converter:
+ * Pushes all of @data through @conv; the output may not exceed @limit. */
+static GBytes *
+run_converter (GConverter    *conv,
+               const guint8  *data,
+               gsize          len,
+               gsize          limit,
+               GError       **error)
+{
+	GByteArray *out;
+	gsize       in_pos;
+	gsize       cap;
+
+	out = g_byte_array_new ();
+	cap = MAX (len, 4096);
+	in_pos = 0;
+	for (;;)
+	{
+		GConverterResult res;
+		gsize            nread = 0;
+		gsize            nwritten = 0;
+		guint            old_len;
+		g_autoptr(GError) local = NULL;
+
+		old_len = out->len;
+		g_byte_array_set_size (out, old_len + (guint) cap);
+		res = g_converter_convert (conv, data + in_pos, len - in_pos, out->data + old_len, cap,
+		                           G_CONVERTER_INPUT_AT_END, &nread, &nwritten, &local);
+		g_byte_array_set_size (out, old_len + (guint) nwritten);
+		in_pos += nread;
+		if (res == G_CONVERTER_ERROR)
+		{
+			if (g_error_matches (local, G_IO_ERROR, G_IO_ERROR_NO_SPACE))
+			{
+				cap *= 2;
+				continue;
+			}
+			g_byte_array_unref (out);
+			g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT,
+			             "Voxel region record does not decompress: %s", local->message);
+			return NULL;
+		}
+		if (out->len > limit)
+		{
+			g_byte_array_unref (out);
+			g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT,
+			                     "Voxel region record is larger than its stated size");
+			return NULL;
+		}
+		if (res == G_CONVERTER_FINISHED)
+			break;
+		if (nread == 0 && nwritten == 0)
+		{
+			g_byte_array_unref (out);
+			g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT,
+			                     "Voxel region record is truncated");
+			return NULL;
+		}
+	}
+	return g_byte_array_free_to_bytes (out);
+}
+
+static GBytes *
+compress_bytes (GBytes *raw)
+{
+	g_autoptr(GZlibCompressor) comp = NULL;
+	const guint8 *data;
+	gsize         len;
+
+	comp = g_zlib_compressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB, 6);
+	data = g_bytes_get_data (raw, &len);
+	/* compression of valid input cannot fail */
+	return run_converter (G_CONVERTER (comp), data, len, G_MAXSIZE, NULL);
+}
+
+static GBytes *
+decompress_bytes (GBytes   *compressed,
+                  gsize     raw_len,
+                  GError  **error)
+{
+	g_autoptr(GZlibDecompressor) dec = NULL;
+	const guint8 *data;
+	gsize         len;
+	GBytes       *out;
+
+	dec = g_zlib_decompressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB);
+	data = g_bytes_get_data (compressed, &len);
+	out = run_converter (G_CONVERTER (dec), data, len, raw_len, error);
+	if (out != NULL && g_bytes_get_size (out) != raw_len)
+	{
+		g_bytes_unref (out);
+		g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT,
+		                     "Voxel region record has the wrong decompressed size");
+		return NULL;
+	}
+	return out;
+}
+
+/* ==========================================================================
+ * Region files
+ * ========================================================================== */
+
+/* split:
+ * Region coordinate and local index of a chunk. */
+static void
+split (gint   cx,
+       gint   cy,
+       gint   cz,
+       gint  *r,
+       guint *local)
+{
+	r[0] = lrg_voxel_floor_div (cx, LRG_VOXEL_REGION_SHIFT);
+	r[1] = lrg_voxel_floor_div (cy, LRG_VOXEL_REGION_SHIFT);
+	r[2] = lrg_voxel_floor_div (cz, LRG_VOXEL_REGION_SHIFT);
+	*local = (guint) ((cx & (LRG_VOXEL_REGION_SIZE - 1)) +
+	                  LRG_VOXEL_REGION_SIZE * ((cy & (LRG_VOXEL_REGION_SIZE - 1)) +
+	                                           LRG_VOXEL_REGION_SIZE * (cz & (LRG_VOXEL_REGION_SIZE - 1))));
+}
+
+gchar *
+lrg_voxel_region_store_region_path (LrgVoxelRegionStore *self,
+                                    gint                 rx,
+                                    gint                 ry,
+                                    gint                 rz)
+{
+	g_autofree gchar *name = NULL;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_REGION_STORE (self), NULL);
+
+	name = g_strdup_printf ("r.%d.%d.%d.rvreg", rx, ry, rz);
+	return g_build_filename (self->directory, name, NULL);
+}
+
+/* corrupt_region:
+ * Reports a damaged region file. */
+static gboolean
+corrupt_region (GError      **error,
+                const gchar  *path,
+                const gchar  *what)
+{
+	g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT,
+	             "Voxel region file '%s' is corrupt: %s", path, what);
+	return FALSE;
+}
+
+/* parse_region:
+ * Reads a region file into @region. */
+static gboolean
+parse_region (Region        *region,
+              const gchar   *path,
+              const guint8  *data,
+              gsize          size,
+              GError       **error)
+{
+	LrgVoxelReader r;
+	const guint8  *magic;
+	guint32        version;
+	gint32         rx;
+	gint32         ry;
+	gint32         rz;
+	guint32        count;
+	gsize          blob_start;
+	gsize          blob_size;
+	guint32        i;
+
+	lrg_voxel_reader_init (&r, data, size);
+	magic = lrg_voxel_get_bytes (&r, 4);
+	version = lrg_voxel_get_u32 (&r);
+	rx = lrg_voxel_get_i32 (&r);
+	ry = lrg_voxel_get_i32 (&r);
+	rz = lrg_voxel_get_i32 (&r);
+	count = lrg_voxel_get_u32 (&r);
+	if (r.failed || memcmp (magic, REGION_MAGIC, 4) != 0)
+		return corrupt_region (error, path, "bad header");
+	if (version != REGION_VERSION)
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_VERSION,
+		             "Voxel region file '%s' has unsupported version %u", path, version);
+		return FALSE;
+	}
+	if (rx != region->rx || ry != region->ry || rz != region->rz)
+		return corrupt_region (error, path, "region coordinate does not match the file name");
+	if (count > REGION_CHUNKS || size - r.pos < (gsize) count * RECORD_SIZE)
+		return corrupt_region (error, path, "bad record count");
+	blob_start = r.pos + (gsize) count * RECORD_SIZE;
+	blob_size = size - blob_start;
+
+	for (i = 0; i < count; i++)
+	{
+		guint16 local = lrg_voxel_get_u16 (&r);
+		guint16 pad = lrg_voxel_get_u16 (&r);
+		guint32 offset = lrg_voxel_get_u32 (&r);
+		guint32 length = lrg_voxel_get_u32 (&r);
+		guint32 raw_len = lrg_voxel_get_u32 (&r);
+		guint64 hash = lrg_voxel_get_u64 (&r);
+		Record *rec;
+
+		if (local >= REGION_CHUNKS || pad != 0 || length == 0 ||
+		    (gsize) offset > blob_size || (gsize) length > blob_size - offset ||
+		    raw_len == 0 || raw_len > MAX_RAW_CHUNK)
+			return corrupt_region (error, path, "bad record");
+		if (g_hash_table_contains (region->records, GUINT_TO_POINTER ((guint) local)))
+			return corrupt_region (error, path, "duplicate record");
+		if (lrg_voxel_fnv64 (LRG_VOXEL_FNV64_OFFSET, data + blob_start + offset, length) != hash)
+			return corrupt_region (error, path, "record checksum mismatch");
+		rec = g_new0 (Record, 1);
+		rec->compressed = g_bytes_new (data + blob_start + offset, length);
+		rec->raw_len = raw_len;
+		g_hash_table_insert (region->records, GUINT_TO_POINTER ((guint) local), rec);
+	}
+	return TRUE;
+}
+
+/* get_region_locked:
+ * The cached region, loading (or creating) it first. Lock held. */
+static Region *
+get_region_locked (LrgVoxelRegionStore  *self,
+                   gint                  rx,
+                   gint                  ry,
+                   gint                  rz,
+                   GError              **error)
+{
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *data = NULL;
+	g_autoptr(GError) local = NULL;
+	gint64  key;
+	gint64 *heap_key;
+	Region *region;
+	gsize   size;
+
+	key = lrg_voxel_chunk_key (rx, ry, rz);
+	region = g_hash_table_lookup (self->regions, &key);
+	if (region != NULL)
+		return region;
+
+	region = region_new (rx, ry, rz);
+	path = lrg_voxel_region_store_region_path (self, rx, ry, rz);
+	if (g_file_get_contents (path, &data, &size, &local))
+	{
+		if (!parse_region (region, path, (const guint8 *) data, size, error))
+		{
+			region_free (region);
+			return NULL;
+		}
+	}
+	else if (!g_error_matches (local, G_FILE_ERROR, G_FILE_ERROR_NOENT))
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_IO,
+		             "Cannot read voxel region '%s': %s", path, local->message);
+		region_free (region);
+		return NULL;
+	}
+	heap_key = g_new (gint64, 1);
+	*heap_key = key;
+	g_hash_table_insert (self->regions, heap_key, region);
+	return region;
+}
+
+/* compare_locals:
+ * Orders record indices (stored as pointers). */
+static gint
+compare_locals (gconstpointer a,
+                gconstpointer b)
+{
+	guint ua = GPOINTER_TO_UINT (a);
+	guint ub = GPOINTER_TO_UINT (b);
+
+	return (ua < ub) ? -1 : (ua > ub) ? 1 : 0;
+}
+
+/* write_region:
+ * Writes one region file atomically (or removes it when empty). */
+static gboolean
+write_region (LrgVoxelRegionStore  *self,
+              Region               *region,
+              GError              **error)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(GList)  locals = NULL;
+	g_autoptr(GError) local = NULL;
+	GByteArray *out;
+	GByteArray *blob;
+	GList      *l;
+	gboolean    ok;
+
+	path = lrg_voxel_region_store_region_path (self, region->rx, region->ry, region->rz);
+	if (g_hash_table_size (region->records) == 0)
+	{
+		if (g_remove (path) != 0 && g_file_test (path, G_FILE_TEST_EXISTS))
+		{
+			g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_IO,
+			             "Cannot remove empty voxel region '%s'", path);
+			return FALSE;
+		}
+		return TRUE;
+	}
+
+	/* records in index order so equal content writes equal files */
+	locals = g_hash_table_get_keys (region->records);
+	locals = g_list_sort (locals, compare_locals);
+
+	out = g_byte_array_new ();
+	blob = g_byte_array_new ();
+	g_byte_array_append (out, (const guint8 *) REGION_MAGIC, 4);
+	lrg_voxel_put_u32 (out, REGION_VERSION);
+	lrg_voxel_put_i32 (out, region->rx);
+	lrg_voxel_put_i32 (out, region->ry);
+	lrg_voxel_put_i32 (out, region->rz);
+	lrg_voxel_put_u32 (out, g_hash_table_size (region->records));
+	for (l = locals; l != NULL; l = l->next)
+	{
+		Record       *rec = g_hash_table_lookup (region->records, l->data);
+		const guint8 *cdata;
+		gsize         clen;
+
+		cdata = g_bytes_get_data (rec->compressed, &clen);
+		lrg_voxel_put_u16 (out, (guint16) GPOINTER_TO_UINT (l->data));
+		lrg_voxel_put_u16 (out, 0);
+		lrg_voxel_put_u32 (out, blob->len);
+		lrg_voxel_put_u32 (out, (guint32) clen);
+		lrg_voxel_put_u32 (out, rec->raw_len);
+		lrg_voxel_put_u64 (out, lrg_voxel_fnv64 (LRG_VOXEL_FNV64_OFFSET, cdata, clen));
+		g_byte_array_append (blob, cdata, (guint) clen);
+	}
+	g_byte_array_append (out, blob->data, blob->len);
+	g_byte_array_unref (blob);
+
+	if (g_mkdir_with_parents (self->directory, 0755) != 0)
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_IO,
+		             "Cannot create voxel region directory '%s'", self->directory);
+		g_byte_array_unref (out);
+		return FALSE;
+	}
+	ok = g_file_set_contents (path, (const gchar *) out->data, out->len, &local);
+	g_byte_array_unref (out);
+	if (!ok)
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_IO,
+		             "Cannot write voxel region '%s': %s", path, local->message);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* ==========================================================================
+ * GObject
+ * ========================================================================== */
+
+static void
+lrg_voxel_region_store_finalize (GObject *object)
+{
+	LrgVoxelRegionStore *self = LRG_VOXEL_REGION_STORE (object);
+
+	g_clear_pointer (&self->regions, g_hash_table_unref);
+	g_free (self->directory);
+	g_mutex_clear (&self->lock);
+
+	G_OBJECT_CLASS (lrg_voxel_region_store_parent_class)->finalize (object);
+}
+
+static void
+lrg_voxel_region_store_class_init (LrgVoxelRegionStoreClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = lrg_voxel_region_store_finalize;
+}
+
+static void
+lrg_voxel_region_store_init (LrgVoxelRegionStore *self)
+{
+	g_mutex_init (&self->lock);
+	self->regions = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, region_free);
+}
+
+/* ==========================================================================
+ * Public API
+ * ========================================================================== */
+
+LrgVoxelRegionStore *
+lrg_voxel_region_store_new (const gchar *directory)
+{
+	LrgVoxelRegionStore *self;
+
+	g_return_val_if_fail (directory != NULL, NULL);
+
+	self = g_object_new (LRG_TYPE_VOXEL_REGION_STORE, NULL);
+	self->directory = g_strdup (directory);
+	return self;
+}
+
+const gchar *
+lrg_voxel_region_store_get_directory (LrgVoxelRegionStore *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_REGION_STORE (self), NULL);
+
+	return self->directory;
+}
+
+gboolean
+lrg_voxel_region_store_save_chunk (LrgVoxelRegionStore  *self,
+                                   gint                  cx,
+                                   gint                  cy,
+                                   gint                  cz,
+                                   LrgVoxelChunk        *chunk,
+                                   GError              **error)
+{
+	g_autoptr(GBytes) raw = NULL;
+	Record *rec;
+	Region *region;
+	gint    r[3];
+	guint   local;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_REGION_STORE (self), FALSE);
+	g_return_val_if_fail (LRG_IS_VOXEL_CHUNK (chunk), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	/* serialize and compress outside the lock */
+	raw = lrg_voxel_chunk_to_bytes (chunk, FALSE);
+	rec = g_new0 (Record, 1);
+	rec->compressed = compress_bytes (raw);
+	rec->raw_len = (guint32) g_bytes_get_size (raw);
+
+	split (cx, cy, cz, r, &local);
+	g_mutex_lock (&self->lock);
+	region = get_region_locked (self, r[0], r[1], r[2], error);
+	if (region == NULL)
+	{
+		g_mutex_unlock (&self->lock);
+		record_free (rec);
+		return FALSE;
+	}
+	g_hash_table_replace (region->records, GUINT_TO_POINTER (local), rec);
+	region->dirty = TRUE;
+	g_mutex_unlock (&self->lock);
+	return TRUE;
+}
+
+gboolean
+lrg_voxel_region_store_forget_chunk (LrgVoxelRegionStore  *self,
+                                     gint                  cx,
+                                     gint                  cy,
+                                     gint                  cz,
+                                     GError              **error)
+{
+	Region *region;
+	gint    r[3];
+	guint   local;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_REGION_STORE (self), FALSE);
+
+	split (cx, cy, cz, r, &local);
+	g_mutex_lock (&self->lock);
+	region = get_region_locked (self, r[0], r[1], r[2], error);
+	if (region == NULL)
+	{
+		g_mutex_unlock (&self->lock);
+		return FALSE;
+	}
+	if (g_hash_table_remove (region->records, GUINT_TO_POINTER (local)))
+		region->dirty = TRUE;
+	g_mutex_unlock (&self->lock);
+	return TRUE;
+}
+
+gboolean
+lrg_voxel_region_store_load_chunk (LrgVoxelRegionStore  *self,
+                                   gint                  cx,
+                                   gint                  cy,
+                                   gint                  cz,
+                                   LrgVoxelChunk       **out_chunk,
+                                   GError              **error)
+{
+	g_autoptr(GBytes) compressed = NULL;
+	g_autoptr(GBytes) raw = NULL;
+	Region  *region;
+	Record  *rec;
+	guint32  raw_len = 0;
+	gint     r[3];
+	guint    local;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_REGION_STORE (self), FALSE);
+	g_return_val_if_fail (out_chunk != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	*out_chunk = NULL;
+	split (cx, cy, cz, r, &local);
+	g_mutex_lock (&self->lock);
+	region = get_region_locked (self, r[0], r[1], r[2], error);
+	if (region == NULL)
+	{
+		g_mutex_unlock (&self->lock);
+		return FALSE;
+	}
+	rec = g_hash_table_lookup (region->records, GUINT_TO_POINTER (local));
+	if (rec != NULL)
+	{
+		compressed = g_bytes_ref (rec->compressed);
+		raw_len = rec->raw_len;
+	}
+	g_mutex_unlock (&self->lock);
+
+	if (compressed == NULL)
+		return TRUE;
+	raw = decompress_bytes (compressed, raw_len, error);
+	if (raw == NULL)
+		return FALSE;
+	*out_chunk = lrg_voxel_chunk_new_from_bytes (raw, error);
+	return *out_chunk != NULL;
+}
+
+gboolean
+lrg_voxel_region_store_has_chunk (LrgVoxelRegionStore *self,
+                                  gint                 cx,
+                                  gint                 cy,
+                                  gint                 cz)
+{
+	Region  *region;
+	gboolean has;
+	gint     r[3];
+	guint    local;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_REGION_STORE (self), FALSE);
+
+	split (cx, cy, cz, r, &local);
+	g_mutex_lock (&self->lock);
+	region = get_region_locked (self, r[0], r[1], r[2], NULL);
+	has = (region != NULL) && g_hash_table_contains (region->records, GUINT_TO_POINTER (local));
+	g_mutex_unlock (&self->lock);
+	return has;
+}
+
+/* compare_regions:
+ * Orders regions by coordinate for deterministic flushing. */
+static gint
+compare_regions (gconstpointer a,
+                 gconstpointer b)
+{
+	const Region *ra = *(Region * const *) a;
+	const Region *rb = *(Region * const *) b;
+
+	if (ra->rz != rb->rz)
+		return (ra->rz < rb->rz) ? -1 : 1;
+	if (ra->ry != rb->ry)
+		return (ra->ry < rb->ry) ? -1 : 1;
+	if (ra->rx != rb->rx)
+		return (ra->rx < rb->rx) ? -1 : 1;
+	return 0;
+}
+
+gboolean
+lrg_voxel_region_store_flush (LrgVoxelRegionStore  *self,
+                              GError              **error)
+{
+	g_autoptr(GPtrArray) dirty = NULL;
+	GHashTableIter iter;
+	gpointer       value;
+	gboolean       ok;
+	guint          i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_REGION_STORE (self), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	g_mutex_lock (&self->lock);
+	dirty = g_ptr_array_new ();
+	g_hash_table_iter_init (&iter, self->regions);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+	{
+		Region *region = value;
+
+		if (region->dirty)
+			g_ptr_array_add (dirty, region);
+	}
+	g_ptr_array_sort (dirty, compare_regions);
+	ok = TRUE;
+	for (i = 0; i < dirty->len && ok; i++)
+	{
+		Region *region = g_ptr_array_index (dirty, i);
+
+		ok = write_region (self, region, error);
+		if (ok)
+			region->dirty = FALSE;
+	}
+	g_mutex_unlock (&self->lock);
+	return ok;
+}
+
+gboolean
+lrg_voxel_region_store_save_world (LrgVoxelRegionStore  *self,
+                                   LrgVoxelWorld        *world,
+                                   GError              **error)
+{
+	g_autoptr(GArray) coords = NULL;
+	guint i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_REGION_STORE (self), FALSE);
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (world), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	coords = lrg_voxel_world_get_modified_chunks (world);
+	for (i = 0; i + 2 < coords->len; i += 3)
+	{
+		gint cx = g_array_index (coords, gint, i);
+		gint cy = g_array_index (coords, gint, i + 1);
+		gint cz = g_array_index (coords, gint, i + 2);
+		LrgVoxelChunk *chunk = lrg_voxel_world_get_chunk (world, cx, cy, cz);
+
+		if (chunk == NULL)
+			continue;
+		if (!lrg_voxel_region_store_save_chunk (self, cx, cy, cz, chunk, error))
+			return FALSE;
+		lrg_voxel_world_set_chunk_modified (world, cx, cy, cz, FALSE);
+	}
+	return lrg_voxel_region_store_flush (self, error);
+}
+
+guint
+lrg_voxel_region_store_get_stored_count (LrgVoxelRegionStore *self)
+{
+	GHashTableIter iter;
+	gpointer       value;
+	guint          n;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_REGION_STORE (self), 0);
+
+	n = 0;
+	g_mutex_lock (&self->lock);
+	g_hash_table_iter_init (&iter, self->regions);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		n += g_hash_table_size (((Region *) value)->records);
+	g_mutex_unlock (&self->lock);
+	return n;
+}

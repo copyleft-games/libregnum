@@ -1595,4 +1595,15 @@ typedef struct _Lrg3DSurface                Lrg3DSurface;
 typedef struct _LrgTextRenderer             LrgTextRenderer;
 typedef struct _LrgTextRendererInterface    LrgTextRendererInterface;
 
+/* Voxel worlds and assets (0.15) */
+typedef struct _LrgVoxelChunk               LrgVoxelChunk;
+typedef struct _LrgVoxelVolume              LrgVoxelVolume;
+typedef struct _LrgVoxelSource              LrgVoxelSource;
+typedef struct _LrgVoxelSourceInterface     LrgVoxelSourceInterface;
+typedef struct _LrgVoxelBlockRegistry       LrgVoxelBlockRegistry;
+typedef struct _LrgVoxelPalette             LrgVoxelPalette;
+typedef struct _LrgVoxelWorld               LrgVoxelWorld;
+typedef struct _LrgVoxelEditBatch           LrgVoxelEditBatch;
+typedef struct _LrgVoxelRegionStore         LrgVoxelRegionStore;
+
 G_END_DECLS

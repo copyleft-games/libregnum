@@ -1,0 +1,110 @@
+* Blocks and Palettes
+:PROPERTIES:
+:CUSTOM_ID: voxel-blocks-palette
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Blocks and palettes
+#+end_quote
+
+A voxel id only becomes a material through an =LrgVoxelBlockRegistry=: the table every mesher, the lighting, ray casts and physics read. Worlds own one (=LrgVoxelWorld:registry=), loaded from YAML and extended by mods. Voxel art uses a 256-entry =LrgVoxelPalette= instead, which converts to a registry.
+
+- *Headers* - =voxel/lrg-voxel-block-registry.h=, =voxel/lrg-voxel-palette.h=
+- *Types* - final =GObject= each
+- *Since* - 0.15
+
+** LrgVoxelBlockRegistry
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-block-registry
+:END:
+Id 0 is always "air" (invisible, not collidable, transparent to light). =lrg_voxel_block_registry_add()= hands out the next id with these defaults: opaque, white, no atlas tiles, collidable, no emission, light opacity 15, roughness 0.9, metallic 0. Ids are assigned in registration order, so registering the same blocks in the same order (as loading the same YAML does) always produces the same ids; save files and networked edits rely on that.
+
+| Property of a block | Setter / getter | Notes |
+|---------------------+-----------------+-------|
+| name | =lrg_voxel_block_registry_add()=, =lrg_voxel_block_registry_get_name()=, =lrg_voxel_block_registry_lookup()= | unique, UTF-8; lookup of an unknown name gives air |
+| colour | =lrg_voxel_block_registry_set_color()=, =lrg_voxel_block_registry_get_color()= | vertex colour, multiplied with the atlas tile; unknown ids read magenta |
+| render mode | =lrg_voxel_block_registry_set_render_mode()=, =lrg_voxel_block_registry_get_render_mode()=, =lrg_voxel_block_registry_is_opaque()= | see the table below; setting it resets opacity and collision to the mode's defaults |
+| atlas tiles | =lrg_voxel_block_registry_set_tile()= (=LRG_VOXEL_FACE_NONE= = all faces), =lrg_voxel_block_registry_get_tile()= | =LRG_VOXEL_BLOCK_NO_TILE= draws the colour alone |
+| emitted light | =lrg_voxel_block_registry_set_emission()=, =lrg_voxel_block_registry_get_emission()= | block light 0..15 |
+| light opacity | =lrg_voxel_block_registry_set_light_opacity()=, =lrg_voxel_block_registry_get_light_opacity()= | extra levels light loses passing through (15 blocks it) |
+| collision | =lrg_voxel_block_registry_set_collidable()=, =lrg_voxel_block_registry_is_collidable()= | physics and =LRG_VOXEL_RAY_COLLIDABLE= ray casts |
+| smooth | =lrg_voxel_block_registry_set_smooth()=, =lrg_voxel_block_registry_is_smooth()= | part of the smooth (surface-nets) surface; the blocky mesher skips it |
+| PBR | =lrg_voxel_block_registry_set_material()=, =lrg_voxel_block_registry_get_material()= | roughness and metalness, clamped to 0..1 |
+
+| =LrgVoxelRenderMode= | Meshing | Default opacity | Default collidable |
+|----------------------+---------+-----------------+--------------------|
+| =LRG_VOXEL_RENDER_OPAQUE= | opaque pass; hides every neighbour's face | 15 | yes |
+| =LRG_VOXEL_RENDER_CUTOUT= | opaque pass, alpha tested; never hides a neighbour | 1 | yes |
+| =LRG_VOXEL_RENDER_TRANSPARENT= | blended pass; faces between equal ids culled | 1 | yes |
+| =LRG_VOXEL_RENDER_LIQUID= | blended pass, top surface lowered | 2 | no |
+| =LRG_VOXEL_RENDER_INVISIBLE= | not meshed | 0 | yes |
+
+The registry also names a texture atlas (=lrg_voxel_block_registry_set_atlas()=, =lrg_voxel_block_registry_get_atlas()=): a grid of =tiles-x= by =tiles-y= tiles numbered row by row from the top left.
+
+Other calls: =lrg_voxel_block_registry_new()=, =lrg_voxel_block_registry_get_count()= (ids are =0..count-1=), =lrg_voxel_block_registry_get_revision()= (renderers re-mesh when it moves), =lrg_voxel_block_registry_copy()= (the snapshot worker threads read) and =lrg_voxel_block_registry_checksum()=.
+
+** YAML
+:PROPERTIES:
+:CUSTOM_ID: voxel-blocks-yaml
+:END:
+=lrg_voxel_block_registry_load_from_file()= and =lrg_voxel_block_registry_load_from_data()= add the blocks of a document; =lrg_voxel_block_registry_to_data()= writes one that loads back to the same ids.
+
+#+begin_src yaml
+atlas:
+  path: blocks.png        # relative to the YAML file
+  tiles-x: 16
+  tiles-y: 16
+blocks:
+  - name: grass
+    color: "#5d8a3a"       # "#rgb", "#rrggbb", "#rrggbbaa" or [r, g, b(, a)]
+    tiles: { side: 2, top: 0, bottom: 1 }
+  - name: stone
+    tile: 3                # every face
+    roughness: 0.95
+  - name: glass
+    mode: transparent      # opaque | cutout | transparent | liquid | invisible
+    color: "#ccddff88"
+    light-opacity: 0
+  - name: torch
+    mode: cutout
+    emission: 14
+    collidable: false
+  - name: gold
+    metallic: 1.0
+    roughness: 0.3
+#+end_src
+
+| Key | Type | Default |
+|-----+------+---------|
+| =name= | string, required, unique | - |
+| =mode= | render mode nick | =opaque= |
+| =color= | colour | white |
+| =tile= | tile index for every face | none |
+| =tiles= | mapping: =all=, =side=, =top= / =pos-y=, =bottom= / =neg-y=, =pos-x=, =neg-x=, =pos-z=, =neg-z= (=all= and =side= first, single faces override) | none |
+| =emission= | 0..15 | 0 |
+| =light-opacity= | 0..15 | from the mode |
+| =collidable= | boolean | from the mode |
+| =smooth= | boolean: meshed by the surface-nets mesher | false |
+| =roughness=, =metallic= | 0..1 | 0.9, 0 |
+
+Loading is all or nothing: every block is parsed and checked (unknown keys, bad values, names defined twice or already registered) before any is added, and a failure (=LRG_VOXEL_ERROR_PARSE=; =LRG_VOXEL_ERROR_IO= for an unreadable file) leaves the registry exactly as it was.
+
+** LrgVoxelPalette
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-palette
+:END:
+256 entries (=LRG_VOXEL_PALETTE_SIZE=); entry 0 is empty space and cannot be changed. Each entry has a colour and a material: =LrgVoxelMaterialKind= (=diffuse=, =metal=, =glass=, =emit=, mirroring MagicaVoxel's =MATL= kinds), roughness, metalness and an emission strength.
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_palette_new()= | the default palette: a 6x6x6 colour cube (1-216), 24 greys (217-240), 15 earth, foliage and skin tones (241-255) |
+| =lrg_voxel_palette_copy()=, =lrg_voxel_palette_checksum()= | copy and hash |
+| =lrg_voxel_palette_set_color()= / =lrg_voxel_palette_get_color()= | an entry's colour |
+| =lrg_voxel_palette_set_material()= / =lrg_voxel_palette_get_material()= | an entry's material |
+| =lrg_voxel_palette_find_nearest()= | the closest entry (1..255) to a colour by weighted squared distance; ties go to the lower index (the voxelizer quantises textures with it) |
+| =lrg_voxel_palette_to_registry()= | a 256-id registry: glass or translucent entries become transparent blocks, emissive entries emit (emission 1.0 = level 15), metal keeps its metalness |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-blocks-tests
+:END:
+=tests/test-voxel-blocks.c=: defaults and render-mode implications, air protection, tiles, clamping, copies, a full YAML document (atlas path resolution, tile precedence, every colour form), thirteen malformed documents that must leave the registry untouched, name clashes, missing files, the writer round trip, and the palette's layout, nearest-colour ties and registry conversion.

@@ -407,6 +407,11 @@ TEST_SOURCES := \
 	test-image-canvas.c \
 	test-sdf.c \
 	test-noise.c \
+	test-voxel-chunk.c \
+	test-voxel-world.c \
+	test-voxel-raycast.c \
+	test-voxel-region.c \
+	test-voxel-blocks.c \
 	test-image-resample.c \
 	test-hdr-canvas.c \
 	test-frame-layout.c \
