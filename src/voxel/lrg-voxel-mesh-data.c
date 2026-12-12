@@ -1,0 +1,449 @@
+/* lrg-voxel-mesh-data.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * CPU mesh buffers produced by the voxel meshers, their splitting into
+ * 16-bit-index parts and their upload as graylib meshes.
+ */
+
+#include "config.h"
+
+#define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_VOXEL
+
+#include <math.h>
+#include <string.h>
+#include <raylib.h>
+#include <rlgl.h>
+
+#include "lrg-voxel-mesh-data.h"
+#include "lrg-voxel-private.h"
+#include "../graphics/lrg-static-batch.h"
+#include "../lrg-log.h"
+
+struct _LrgVoxelMeshData
+{
+	GObject  parent_instance;
+
+	GArray  *positions;   /* gfloat x3 */
+	GArray  *normals;     /* gfloat x3 */
+	GArray  *texcoords;   /* gfloat x2 */
+	GArray  *colors;      /* guint8 x4 */
+	GArray  *indices;     /* guint32 */
+};
+
+G_DEFINE_FINAL_TYPE (LrgVoxelMeshData, lrg_voxel_mesh_data, G_TYPE_OBJECT)
+
+static void
+lrg_voxel_mesh_data_finalize (GObject *object)
+{
+	LrgVoxelMeshData *self = LRG_VOXEL_MESH_DATA (object);
+
+	g_array_unref (self->positions);
+	g_array_unref (self->normals);
+	g_array_unref (self->texcoords);
+	g_array_unref (self->colors);
+	g_array_unref (self->indices);
+
+	G_OBJECT_CLASS (lrg_voxel_mesh_data_parent_class)->finalize (object);
+}
+
+static void
+lrg_voxel_mesh_data_class_init (LrgVoxelMeshDataClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = lrg_voxel_mesh_data_finalize;
+}
+
+static void
+lrg_voxel_mesh_data_init (LrgVoxelMeshData *self)
+{
+	self->positions = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	self->normals = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	self->texcoords = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	self->colors = g_array_new (FALSE, FALSE, sizeof (guint8));
+	self->indices = g_array_new (FALSE, FALSE, sizeof (guint32));
+}
+
+LrgVoxelMeshData *
+lrg_voxel_mesh_data_new (void)
+{
+	return g_object_new (LRG_TYPE_VOXEL_MESH_DATA, NULL);
+}
+
+void
+lrg_voxel_mesh_data_clear (LrgVoxelMeshData *self)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESH_DATA (self));
+
+	g_array_set_size (self->positions, 0);
+	g_array_set_size (self->normals, 0);
+	g_array_set_size (self->texcoords, 0);
+	g_array_set_size (self->colors, 0);
+	g_array_set_size (self->indices, 0);
+}
+
+gboolean
+lrg_voxel_mesh_data_is_empty (LrgVoxelMeshData *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), TRUE);
+
+	return self->indices->len == 0;
+}
+
+guint
+lrg_voxel_mesh_data_get_vertex_count (LrgVoxelMeshData *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), 0);
+
+	return self->positions->len / 3;
+}
+
+guint
+lrg_voxel_mesh_data_get_index_count (LrgVoxelMeshData *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), 0);
+
+	return self->indices->len;
+}
+
+const gfloat *
+lrg_voxel_mesh_data_get_positions (LrgVoxelMeshData *self,
+                                   guint            *out_n_floats)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), NULL);
+
+	if (out_n_floats != NULL)
+		*out_n_floats = self->positions->len;
+	return (const gfloat *) self->positions->data;
+}
+
+const gfloat *
+lrg_voxel_mesh_data_get_normals (LrgVoxelMeshData *self,
+                                 guint            *out_n_floats)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), NULL);
+
+	if (out_n_floats != NULL)
+		*out_n_floats = self->normals->len;
+	return (const gfloat *) self->normals->data;
+}
+
+const gfloat *
+lrg_voxel_mesh_data_get_texcoords (LrgVoxelMeshData *self,
+                                   guint            *out_n_floats)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), NULL);
+
+	if (out_n_floats != NULL)
+		*out_n_floats = self->texcoords->len;
+	return (const gfloat *) self->texcoords->data;
+}
+
+const guint8 *
+lrg_voxel_mesh_data_get_colors (LrgVoxelMeshData *self,
+                                guint            *out_n_bytes)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), NULL);
+
+	if (out_n_bytes != NULL)
+		*out_n_bytes = self->colors->len;
+	return (const guint8 *) self->colors->data;
+}
+
+const guint32 *
+lrg_voxel_mesh_data_get_indices (LrgVoxelMeshData *self,
+                                 guint            *out_n_indices)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), NULL);
+
+	if (out_n_indices != NULL)
+		*out_n_indices = self->indices->len;
+	return (const guint32 *) self->indices->data;
+}
+
+guint
+lrg_voxel_mesh_data_add_vertex (LrgVoxelMeshData *self,
+                                gfloat            x,
+                                gfloat            y,
+                                gfloat            z,
+                                gfloat            nx,
+                                gfloat            ny,
+                                gfloat            nz,
+                                gfloat            u,
+                                gfloat            v,
+                                guint8            r,
+                                guint8            g,
+                                guint8            b,
+                                guint8            a)
+{
+	gfloat p[3];
+	gfloat n[3];
+	gfloat t[2];
+	guint8 c[4];
+
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), 0);
+
+	p[0] = x; p[1] = y; p[2] = z;
+	n[0] = nx; n[1] = ny; n[2] = nz;
+	t[0] = u; t[1] = v;
+	c[0] = r; c[1] = g; c[2] = b; c[3] = a;
+	g_array_append_vals (self->positions, p, 3);
+	g_array_append_vals (self->normals, n, 3);
+	g_array_append_vals (self->texcoords, t, 2);
+	g_array_append_vals (self->colors, c, 4);
+	return self->positions->len / 3 - 1;
+}
+
+void
+lrg_voxel_mesh_data_add_triangle (LrgVoxelMeshData *self,
+                                  guint             a,
+                                  guint             b,
+                                  guint             c)
+{
+	guint32 t[3];
+
+	g_return_if_fail (LRG_IS_VOXEL_MESH_DATA (self));
+
+	t[0] = a;
+	t[1] = b;
+	t[2] = c;
+	g_array_append_vals (self->indices, t, 3);
+}
+
+void
+lrg_voxel_mesh_data_append (LrgVoxelMeshData *self,
+                            LrgVoxelMeshData *other,
+                            gfloat            dx,
+                            gfloat            dy,
+                            gfloat            dz)
+{
+	guint base;
+	guint first;
+	guint i;
+
+	g_return_if_fail (LRG_IS_VOXEL_MESH_DATA (self));
+	g_return_if_fail (LRG_IS_VOXEL_MESH_DATA (other));
+	g_return_if_fail (self != other);
+
+	base = self->positions->len / 3;
+	first = self->positions->len;
+	g_array_append_vals (self->positions, other->positions->data, other->positions->len);
+	for (i = first; i < self->positions->len; i += 3)
+	{
+		g_array_index (self->positions, gfloat, i) += dx;
+		g_array_index (self->positions, gfloat, i + 1) += dy;
+		g_array_index (self->positions, gfloat, i + 2) += dz;
+	}
+	g_array_append_vals (self->normals, other->normals->data, other->normals->len);
+	g_array_append_vals (self->texcoords, other->texcoords->data, other->texcoords->len);
+	g_array_append_vals (self->colors, other->colors->data, other->colors->len);
+	first = self->indices->len;
+	g_array_append_vals (self->indices, other->indices->data, other->indices->len);
+	for (i = first; i < self->indices->len; i++)
+		g_array_index (self->indices, guint32, i) += base;
+}
+
+void
+lrg_voxel_mesh_data_transform (LrgVoxelMeshData *self,
+                               gfloat            scale,
+                               gfloat            dx,
+                               gfloat            dy,
+                               gfloat            dz)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_VOXEL_MESH_DATA (self));
+	g_return_if_fail (isfinite (scale) && scale > 0.0f);
+
+	for (i = 0; i < self->positions->len; i += 3)
+	{
+		gfloat *p = &g_array_index (self->positions, gfloat, i);
+
+		p[0] = p[0] * scale + dx;
+		p[1] = p[1] * scale + dy;
+		p[2] = p[2] * scale + dz;
+	}
+}
+
+gboolean
+lrg_voxel_mesh_data_get_bounds (LrgVoxelMeshData *self,
+                                gfloat           *out_min,
+                                gfloat           *out_max)
+{
+	guint i;
+	guint a;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), FALSE);
+	g_return_val_if_fail (out_min != NULL && out_max != NULL, FALSE);
+
+	if (self->positions->len == 0)
+		return FALSE;
+	for (a = 0; a < 3; a++)
+	{
+		out_min[a] = G_MAXFLOAT;
+		out_max[a] = -G_MAXFLOAT;
+	}
+	for (i = 0; i < self->positions->len; i += 3)
+		for (a = 0; a < 3; a++)
+		{
+			gfloat v = g_array_index (self->positions, gfloat, i + a);
+
+			out_min[a] = MIN (out_min[a], v);
+			out_max[a] = MAX (out_max[a], v);
+		}
+	return TRUE;
+}
+
+guint64
+lrg_voxel_mesh_data_checksum (LrgVoxelMeshData *self)
+{
+	guint64 h;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), 0);
+
+	h = LRG_VOXEL_FNV64_OFFSET;
+	h = lrg_voxel_fnv64 (h, self->positions->data, self->positions->len * sizeof (gfloat));
+	h = lrg_voxel_fnv64 (h, self->normals->data, self->normals->len * sizeof (gfloat));
+	h = lrg_voxel_fnv64 (h, self->texcoords->data, self->texcoords->len * sizeof (gfloat));
+	h = lrg_voxel_fnv64 (h, self->colors->data, self->colors->len);
+	h = lrg_voxel_fnv64 (h, self->indices->data, self->indices->len * sizeof (guint32));
+	return h;
+}
+
+/* copy_vertex:
+ * Appends vertex @i of @src to @dst. */
+static guint
+copy_vertex (LrgVoxelMeshData *dst,
+             LrgVoxelMeshData *src,
+             guint             i)
+{
+	g_array_append_vals (dst->positions, &g_array_index (src->positions, gfloat, i * 3), 3);
+	g_array_append_vals (dst->normals, &g_array_index (src->normals, gfloat, i * 3), 3);
+	g_array_append_vals (dst->texcoords, &g_array_index (src->texcoords, gfloat, i * 2), 2);
+	g_array_append_vals (dst->colors, &g_array_index (src->colors, guint8, i * 4), 4);
+	return dst->positions->len / 3 - 1;
+}
+
+GPtrArray *
+lrg_voxel_mesh_data_split (LrgVoxelMeshData *self,
+                           guint             max_vertices)
+{
+	GPtrArray        *parts;
+	LrgVoxelMeshData *cur;
+	g_autofree guint32 *remap = NULL;
+	guint             n_vertices;
+	guint             t;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), NULL);
+	g_return_val_if_fail (max_vertices >= 3 && max_vertices <= LRG_VOXEL_MESH_MAX_PART_VERTICES, NULL);
+
+	parts = g_ptr_array_new_with_free_func (g_object_unref);
+	if (self->indices->len == 0)
+		return parts;
+	n_vertices = self->positions->len / 3;
+
+	/*
+	 * remap[v] is v's index in the current part plus one (0 = not yet in
+	 * it). A triangle that would push the part past the limit starts a
+	 * new part, so every part stays within it and triangle order holds.
+	 */
+	remap = g_new0 (guint32, n_vertices);
+	cur = lrg_voxel_mesh_data_new ();
+	g_ptr_array_add (parts, cur);
+	for (t = 0; t + 2 < self->indices->len; t += 3)
+	{
+		const guint32 *tri = &g_array_index (self->indices, guint32, t);
+		guint need = 0;
+		guint k;
+
+		for (k = 0; k < 3; k++)
+			if (remap[tri[k]] == 0)
+				need++;
+		if (cur->positions->len / 3 + need > max_vertices)
+		{
+			memset (remap, 0, sizeof (guint32) * n_vertices);
+			cur = lrg_voxel_mesh_data_new ();
+			g_ptr_array_add (parts, cur);
+		}
+		for (k = 0; k < 3; k++)
+		{
+			if (remap[tri[k]] == 0)
+				remap[tri[k]] = copy_vertex (cur, self, tri[k]) + 1;
+			g_array_append_val (cur->indices, remap[tri[k]]);
+			g_array_index (cur->indices, guint32, cur->indices->len - 1) -= 1;
+		}
+	}
+	return parts;
+}
+
+GrlMesh *
+lrg_voxel_mesh_data_create_grl_mesh (LrgVoxelMeshData *self)
+{
+	g_autofree guint16 *idx16 = NULL;
+	GrlMesh *mesh;
+	Mesh    *handle;
+	guint    n_vertices;
+	guint    i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), NULL);
+
+	n_vertices = self->positions->len / 3;
+	if (self->indices->len == 0 || n_vertices > LRG_VOXEL_MESH_MAX_PART_VERTICES || !IsWindowReady ())
+		return NULL;
+
+	idx16 = g_new (guint16, self->indices->len);
+	for (i = 0; i < self->indices->len; i++)
+		idx16[i] = (guint16) g_array_index (self->indices, guint32, i);
+	mesh = grl_mesh_new_custom ((const gfloat *) self->positions->data, n_vertices,
+	                            (const gfloat *) self->normals->data, idx16, self->indices->len);
+	if (mesh == NULL)
+		return NULL;
+
+	/*
+	 * grl_mesh_new_custom() carries positions, normals and indices; the
+	 * texture coordinates and colours are added to the raylib mesh and
+	 * its VAO here (the terrain component does the same).
+	 */
+	handle = (Mesh *) grl_mesh_get_handle (mesh);
+	handle->texcoords = MemAlloc ((unsigned int) (sizeof (gfloat) * 2 * n_vertices));
+	memcpy (handle->texcoords, self->texcoords->data, sizeof (gfloat) * 2 * n_vertices);
+	handle->colors = MemAlloc ((unsigned int) (4 * n_vertices));
+	memcpy (handle->colors, self->colors->data, 4 * n_vertices);
+	if (handle->vaoId != 0)
+	{
+		rlEnableVertexArray (handle->vaoId);
+		handle->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD] =
+			rlLoadVertexBuffer (handle->texcoords, (gint) (sizeof (gfloat) * 2 * n_vertices), FALSE);
+		rlSetVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD, 2, RL_FLOAT, 0, 0, 0);
+		rlEnableVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD);
+		handle->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR] =
+			rlLoadVertexBuffer (handle->colors, (gint) (4 * n_vertices), FALSE);
+		rlSetVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR, 4, RL_UNSIGNED_BYTE, 1, 0, 0);
+		rlEnableVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR);
+		rlDisableVertexArray ();
+	}
+	return mesh;
+}
+
+gboolean
+lrg_voxel_mesh_data_add_to_static_batch (LrgVoxelMeshData  *self,
+                                         LrgStaticBatch    *batch,
+                                         const GrlMatrix   *transform,
+                                         guint              material,
+                                         guint              layer,
+                                         GError           **error)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), FALSE);
+	g_return_val_if_fail (LRG_IS_STATIC_BATCH (batch), FALSE);
+
+	if (self->indices->len == 0)
+		return TRUE;
+	return lrg_static_batch_add_mesh (batch, (const gfloat *) self->positions->data,
+	                                  (const gfloat *) self->normals->data,
+	                                  (const gfloat *) self->texcoords->data,
+	                                  (const guint8 *) self->colors->data,
+	                                  self->positions->len / 3,
+	                                  (const guint32 *) self->indices->data, self->indices->len,
+	                                  transform, material, layer, error);
+}

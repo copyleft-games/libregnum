@@ -55,6 +55,21 @@ const LrgVoxelBlockEntry *
 lrg_voxel_block_registry_peek_entries (LrgVoxelBlockRegistry *self,
                                        guint                 *out_count);
 
+/* Copies the light (0xf0 where nothing is lit) and density (0 where
+ * nothing is loaded) of a box of an LrgVoxelWorld, x fastest; either
+ * output may be NULL. */
+G_GNUC_INTERNAL
+void
+lrg_voxel_world_copy_channels (struct _LrgVoxelWorld *world,
+                               gint                   x0,
+                               gint                   y0,
+                               gint                   z0,
+                               guint                  size_x,
+                               guint                  size_y,
+                               guint                  size_z,
+                               guint8                *light_out,
+                               guint8                *density_out);
+
 /* FNV-1a 64 over @len bytes, continuing from @h. */
 static inline guint64
 lrg_voxel_fnv64 (guint64        h,

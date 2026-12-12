@@ -1605,5 +1605,8 @@ typedef struct _LrgVoxelPalette             LrgVoxelPalette;
 typedef struct _LrgVoxelWorld               LrgVoxelWorld;
 typedef struct _LrgVoxelEditBatch           LrgVoxelEditBatch;
 typedef struct _LrgVoxelRegionStore         LrgVoxelRegionStore;
+typedef struct _LrgVoxelMeshData            LrgVoxelMeshData;
+typedef struct _LrgVoxelMesher              LrgVoxelMesher;
+typedef struct _LrgVoxelRenderer            LrgVoxelRenderer;
 
 G_END_DECLS

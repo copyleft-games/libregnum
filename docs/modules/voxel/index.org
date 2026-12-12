@@ -26,6 +26,8 @@ The voxel module is everything a game made of voxels needs: streamed, effectivel
 | [[file:volume.org][Volumes]] | =LrgVoxelVolume=: finite dense boxes for model parts, stamps and selections |
 | [[file:raycast-editing.org][Ray casts and editing]] | =lrg_voxel_raycast()=, =LrgVoxelEditBatch= (shapes, undo, network bytes) |
 | [[file:region-format.org][Region files]] | =LrgVoxelRegionStore= and the =.rvreg= byte layout |
+| [[file:meshing.org][Meshing]] | =LrgVoxelMesher= (greedy blocky meshing with ambient occlusion and light, surface nets for smooth blocks) and =LrgVoxelMeshData= |
+| [[file:rendering.org][Rendering]] | =LrgVoxelRenderer=: per-chunk GPU meshes, culling, opaque and transparent passes, atlas, prewarm |
 
 ** Concepts
 :PROPERTIES:
@@ -80,6 +82,7 @@ The enums are registered GTypes for introspection and property specs: =lrg_voxel
 :PROPERTIES:
 :CUSTOM_ID: voxel-see-also
 :END:
+- [[file:../../examples/game-voxel-world.org][game-voxel-world]] - the module's example
 - [[file:../graphics/terrain.org][LrgTerrain]] - heightfield terrain, for worlds without caves or overhangs
 - [[file:../pathfinding/nav-poly-mesh.org][LrgNavPolyMesh]] - navigation meshes (its baker rasterises triangles into a voxel heightfield internally)
 - [[file:../shading/noise.org][Noise]] - the seeded noise voxel generators build terrain from

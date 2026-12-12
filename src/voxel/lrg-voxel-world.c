@@ -951,3 +951,81 @@ lrg_voxel_world_world_to_voxel (LrgVoxelWorld *self,
 	if (out_z != NULL)
 		*out_z = (gint) floor (wz / s);
 }
+
+void
+lrg_voxel_world_copy_channels (LrgVoxelWorld *self,
+                               gint           x0,
+                               gint           y0,
+                               gint           z0,
+                               guint          size_x,
+                               guint          size_y,
+                               guint          size_z,
+                               guint8        *light_out,
+                               guint8        *density_out)
+{
+	gsize n;
+	gint  cx0;
+	gint  cy0;
+	gint  cz0;
+	gint  cx1;
+	gint  cy1;
+	gint  cz1;
+	gint  cx;
+	gint  cy;
+	gint  cz;
+
+	n = (gsize) size_x * size_y * size_z;
+	if (n == 0)
+		return;
+	if (light_out != NULL)
+		memset (light_out, 0xf0, n);
+	if (density_out != NULL)
+		memset (density_out, 0, n);
+
+	/* walk the chunks the box overlaps, reading each chunk's channels */
+	lrg_voxel_world_to_chunk (x0, y0, z0, &cx0, &cy0, &cz0, NULL, NULL, NULL);
+	lrg_voxel_world_to_chunk (x0 + (gint) size_x - 1, y0 + (gint) size_y - 1,
+	                          z0 + (gint) size_z - 1, &cx1, &cy1, &cz1, NULL, NULL, NULL);
+	for (cz = cz0; cz <= cz1; cz++)
+		for (cy = cy0; cy <= cy1; cy++)
+			for (cx = cx0; cx <= cx1; cx++)
+			{
+				LrgVoxelChunk *chunk = lrg_voxel_world_get_chunk (self, cx, cy, cz);
+				gboolean has_light;
+				gint bx = cx * LRG_VOXEL_CHUNK_SIZE;
+				gint by = cy * LRG_VOXEL_CHUNK_SIZE;
+				gint bz = cz * LRG_VOXEL_CHUNK_SIZE;
+				gint lo[3];
+				gint hi[3];
+				gint x;
+				gint y;
+				gint z;
+
+				if (chunk == NULL)
+					continue;
+				has_light = lrg_voxel_chunk_has_light (chunk);
+				if (!has_light && (density_out == NULL || lrg_voxel_chunk_is_empty (chunk)))
+					continue;
+				lo[0] = MAX (x0, bx);
+				lo[1] = MAX (y0, by);
+				lo[2] = MAX (z0, bz);
+				hi[0] = MIN (x0 + (gint) size_x, bx + LRG_VOXEL_CHUNK_SIZE);
+				hi[1] = MIN (y0 + (gint) size_y, by + LRG_VOXEL_CHUNK_SIZE);
+				hi[2] = MIN (z0 + (gint) size_z, bz + LRG_VOXEL_CHUNK_SIZE);
+				for (z = lo[2]; z < hi[2]; z++)
+					for (y = lo[1]; y < hi[1]; y++)
+						for (x = lo[0]; x < hi[0]; x++)
+						{
+							gsize i = (gsize) (x - x0) + (gsize) size_x *
+							          ((gsize) (y - y0) + (gsize) size_y * (gsize) (z - z0));
+							guint lx = (guint) (x - bx);
+							guint ly = (guint) (y - by);
+							guint lz = (guint) (z - bz);
+
+							if (light_out != NULL && has_light)
+								light_out[i] = lrg_voxel_chunk_get_light (chunk, lx, ly, lz);
+							if (density_out != NULL)
+								density_out[i] = lrg_voxel_chunk_get_density (chunk, lx, ly, lz);
+						}
+			}
+}

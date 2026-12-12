@@ -1,0 +1,882 @@
+/* test-voxel-mesher.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgVoxelMeshData and LrgVoxelMesher. Geometry is checked through
+ * invariants that do not depend on how faces are merged: the signed
+ * volume of a closed mesh equals the solid voxel count (winding and
+ * closure), the face area equals a brute-force count of exposed faces,
+ * regions meshed separately add up to the whole, and smooth surfaces are
+ * closed, outward and seamless across regions.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+/* ==========================================================================
+ * Helpers
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgVoxelBlockRegistry *reg;
+	guint16 stone;
+	guint16 dirt;
+	guint16 glass;
+	guint16 water;
+	guint16 leaves;
+	guint16 smooth;
+} Blocks;
+
+static void
+blocks_init (Blocks *b)
+{
+	b->reg = lrg_voxel_block_registry_new ();
+	b->stone = lrg_voxel_block_registry_add (b->reg, "stone", NULL);
+	lrg_voxel_block_registry_set_color (b->reg, b->stone, 200, 200, 200, 255);
+	b->dirt = lrg_voxel_block_registry_add (b->reg, "dirt", NULL);
+	lrg_voxel_block_registry_set_color (b->reg, b->dirt, 120, 80, 40, 255);
+	b->glass = lrg_voxel_block_registry_add (b->reg, "glass", NULL);
+	lrg_voxel_block_registry_set_render_mode (b->reg, b->glass, LRG_VOXEL_RENDER_TRANSPARENT);
+	b->water = lrg_voxel_block_registry_add (b->reg, "water", NULL);
+	lrg_voxel_block_registry_set_render_mode (b->reg, b->water, LRG_VOXEL_RENDER_LIQUID);
+	b->leaves = lrg_voxel_block_registry_add (b->reg, "leaves", NULL);
+	lrg_voxel_block_registry_set_render_mode (b->reg, b->leaves, LRG_VOXEL_RENDER_CUTOUT);
+	b->smooth = lrg_voxel_block_registry_add (b->reg, "rock", NULL);
+	lrg_voxel_block_registry_set_smooth (b->reg, b->smooth, TRUE);
+}
+
+static void
+blocks_clear (Blocks *b)
+{
+	g_clear_object (&b->reg);
+}
+
+/* signed_volume:
+ * Sum of signed tetrahedron volumes from the origin: the enclosed volume
+ * of a closed, outward-wound mesh (T-junctions do not change it). */
+static gdouble
+signed_volume (LrgVoxelMeshData *m)
+{
+	const gfloat  *p = lrg_voxel_mesh_data_get_positions (m, NULL);
+	guint          n;
+	const guint32 *idx = lrg_voxel_mesh_data_get_indices (m, &n);
+	gdouble        vol = 0.0;
+	guint          t;
+
+	for (t = 0; t + 2 < n; t += 3)
+	{
+		const gfloat *a = p + idx[t] * 3;
+		const gfloat *b = p + idx[t + 1] * 3;
+		const gfloat *c = p + idx[t + 2] * 3;
+
+		vol += ((gdouble) a[0] * ((gdouble) b[1] * c[2] - (gdouble) b[2] * c[1]) -
+		        (gdouble) a[1] * ((gdouble) b[0] * c[2] - (gdouble) b[2] * c[0]) +
+		        (gdouble) a[2] * ((gdouble) b[0] * c[1] - (gdouble) b[1] * c[0])) / 6.0;
+	}
+	return vol;
+}
+
+/* area:
+ * Total triangle area. */
+static gdouble
+area (LrgVoxelMeshData *m)
+{
+	const gfloat  *p = lrg_voxel_mesh_data_get_positions (m, NULL);
+	guint          n;
+	const guint32 *idx = lrg_voxel_mesh_data_get_indices (m, &n);
+	gdouble        total = 0.0;
+	guint          t;
+
+	for (t = 0; t + 2 < n; t += 3)
+	{
+		const gfloat *a = p + idx[t] * 3;
+		const gfloat *b = p + idx[t + 1] * 3;
+		const gfloat *c = p + idx[t + 2] * 3;
+		gdouble u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+		gdouble v[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+		gdouble x = u[1] * v[2] - u[2] * v[1];
+		gdouble y = u[2] * v[0] - u[0] * v[2];
+		gdouble z = u[0] * v[1] - u[1] * v[0];
+
+		total += 0.5 * sqrt (x * x + y * y + z * z);
+	}
+	return total;
+}
+
+/* exposed_faces:
+ * Brute-force count of opaque-block faces touching a non-opaque cell. */
+static guint
+exposed_faces (LrgVoxelVolume *vol)
+{
+	static const gint dirs[6][3] = {
+		{ 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }
+	};
+	guint sx;
+	guint sy;
+	guint sz;
+	gint  x;
+	gint  y;
+	gint  z;
+	guint n = 0;
+
+	lrg_voxel_volume_get_size (vol, &sx, &sy, &sz);
+	for (z = 0; z < (gint) sz; z++)
+		for (y = 0; y < (gint) sy; y++)
+			for (x = 0; x < (gint) sx; x++)
+			{
+				guint d;
+
+				if (lrg_voxel_volume_get (vol, x, y, z) == 0)
+					continue;
+				for (d = 0; d < 6; d++)
+					if (lrg_voxel_volume_get (vol, x + dirs[d][0], y + dirs[d][1], z + dirs[d][2]) == 0)
+						n++;
+			}
+	return n;
+}
+
+/* random_volume:
+ * A seeded random fill of opaque blocks. */
+static LrgVoxelVolume *
+random_volume (guint    size,
+               guint32  seed,
+               gdouble  fill,
+               guint16  a,
+               guint16  b)
+{
+	g_autoptr(GRand) rand = g_rand_new_with_seed (seed);
+	LrgVoxelVolume *vol = lrg_voxel_volume_new (size, size, size);
+	gsize n;
+	guint16 *ids = lrg_voxel_volume_get_data (vol, &n);
+	gsize i;
+
+	for (i = 0; i < n; i++)
+		if (g_rand_double (rand) < fill)
+			ids[i] = g_rand_boolean (rand) ? a : b;
+	return vol;
+}
+
+/* ==========================================================================
+ * Mesh data
+ * ========================================================================== */
+
+static void
+test_mesh_data (void)
+{
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) o = lrg_voxel_mesh_data_new ();
+	gfloat lo[3];
+	gfloat hi[3];
+	guint  a;
+	guint  b;
+	guint  c;
+
+	g_assert_true (lrg_voxel_mesh_data_is_empty (m));
+	g_assert_false (lrg_voxel_mesh_data_get_bounds (m, lo, hi));
+	a = lrg_voxel_mesh_data_add_vertex (m, 0, 0, 0, 0, 1, 0, 0, 0, 255, 0, 0, 255);
+	b = lrg_voxel_mesh_data_add_vertex (m, 1, 0, 0, 0, 1, 0, 1, 0, 0, 255, 0, 255);
+	c = lrg_voxel_mesh_data_add_vertex (m, 0, 0, 2, 0, 1, 0, 0, 1, 0, 0, 255, 255);
+	lrg_voxel_mesh_data_add_triangle (m, a, c, b);
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (m), ==, 3);
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_index_count (m), ==, 3);
+	g_assert_true (lrg_voxel_mesh_data_get_bounds (m, lo, hi));
+	g_assert_cmpfloat (hi[2], ==, 2.0f);
+
+	lrg_voxel_mesh_data_append (o, m, 10, 0, 0);
+	lrg_voxel_mesh_data_append (o, m, 20, 0, 0);
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (o), ==, 6);
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_indices (o, NULL)[3], ==, 3);
+	g_assert_cmpfloat (lrg_voxel_mesh_data_get_positions (o, NULL)[9], ==, 20.0f);
+	lrg_voxel_mesh_data_transform (o, 0.5f, 1.0f, 0.0f, 0.0f);
+	g_assert_cmpfloat (lrg_voxel_mesh_data_get_positions (o, NULL)[9], ==, 11.0f);
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_colors (o, NULL)[4], ==, 0);
+
+	lrg_voxel_mesh_data_clear (o);
+	g_assert_true (lrg_voxel_mesh_data_is_empty (o));
+}
+
+static void
+test_mesh_data_split (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelVolume)   vol = NULL;
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+	g_autoptr(GPtrArray)        parts = NULL;
+	guint total = 0;
+	guint i;
+
+	blocks_init (&b);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	vol = random_volume (40, 3, 0.5, b.stone, b.dirt);
+	g_assert_true (lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL));
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (m), >, 1000);
+
+	parts = lrg_voxel_mesh_data_split (m, 999);
+	g_assert_cmpuint (parts->len, >, 1);
+	for (i = 0; i < parts->len; i++)
+	{
+		LrgVoxelMeshData *part = g_ptr_array_index (parts, i);
+		guint n;
+		const guint32 *idx = lrg_voxel_mesh_data_get_indices (part, &n);
+		guint k;
+
+		g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (part), <=, 999);
+		for (k = 0; k < n; k++)
+			g_assert_cmpuint (idx[k], <, lrg_voxel_mesh_data_get_vertex_count (part));
+		total += n;
+	}
+	/* same triangles, same volume */
+	g_assert_cmpuint (total, ==, lrg_voxel_mesh_data_get_index_count (m));
+	{
+		gdouble sum = 0.0;
+
+		for (i = 0; i < parts->len; i++)
+			sum += signed_volume (g_ptr_array_index (parts, i));
+		g_assert_cmpfloat_with_epsilon (sum, signed_volume (m), 1e-3);
+	}
+	/* a mesh that fits comes back as one part */
+	g_clear_pointer (&parts, g_ptr_array_unref);
+	parts = lrg_voxel_mesh_data_split (m, LRG_VOXEL_MESH_MAX_PART_VERTICES);
+	g_assert_cmpuint (parts->len, ==, (lrg_voxel_mesh_data_get_vertex_count (m) <= 65535) ? 1 : parts->len);
+	blocks_clear (&b);
+}
+
+/* ==========================================================================
+ * Greedy mesher
+ * ========================================================================== */
+
+static void
+test_single_voxel (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (3, 3, 3);
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+
+	blocks_init (&b);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	lrg_voxel_volume_set (vol, 1, 1, 1, b.stone);
+	lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (m), ==, 24);
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_index_count (m), ==, 36);
+	g_assert_cmpfloat_with_epsilon (signed_volume (m), 1.0, 1e-9);
+	g_assert_cmpfloat_with_epsilon (area (m), 6.0, 1e-9);
+	/* an isolated voxel has no occlusion: every vertex has the full colour */
+	{
+		const guint8 *col = lrg_voxel_mesh_data_get_colors (m, NULL);
+		guint i;
+
+		for (i = 0; i < 24; i++)
+			g_assert_cmpuint (col[i * 4], ==, 200);
+	}
+	blocks_clear (&b);
+}
+
+static void
+test_box_merges (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (6, 6, 6);
+	g_autoptr(LrgVoxelMeshData) greedy = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) plain = lrg_voxel_mesh_data_new ();
+
+	blocks_init (&b);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	lrg_voxel_volume_fill_box (vol, 1, 1, 1, 4, 4, 4, b.stone);
+	lrg_voxel_mesher_mesh_volume (mesher, vol, greedy, NULL);
+	/* a free-standing box has no occlusion: one quad per side */
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (greedy), ==, 24);
+	g_assert_cmpfloat_with_epsilon (signed_volume (greedy), 64.0, 1e-6);
+
+	lrg_voxel_mesher_set_greedy (mesher, FALSE);
+	g_assert_false (lrg_voxel_mesher_get_greedy (mesher));
+	lrg_voxel_mesher_mesh_volume (mesher, vol, plain, NULL);
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (plain), ==, 6 * 16 * 4);
+	g_assert_cmpfloat_with_epsilon (area (plain), area (greedy), 1e-6);
+	blocks_clear (&b);
+}
+
+static void
+test_random_invariants (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher) mesher = NULL;
+	guint32 seed;
+
+	blocks_init (&b);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	for (seed = 1; seed <= 6; seed++)
+	{
+		g_autoptr(LrgVoxelVolume)   vol = random_volume (18, seed, 0.2 + 0.1 * seed, b.stone, b.dirt);
+		g_autoptr(LrgVoxelMeshData) greedy = lrg_voxel_mesh_data_new ();
+		g_autoptr(LrgVoxelMeshData) plain = lrg_voxel_mesh_data_new ();
+		g_autoptr(LrgVoxelMeshData) again = lrg_voxel_mesh_data_new ();
+		gdouble solid = (gdouble) lrg_voxel_volume_count_non_air (vol);
+
+		lrg_voxel_mesher_set_greedy (mesher, TRUE);
+		lrg_voxel_mesher_mesh_volume (mesher, vol, greedy, NULL);
+		lrg_voxel_mesher_mesh_volume (mesher, vol, again, NULL);
+		lrg_voxel_mesher_set_greedy (mesher, FALSE);
+		lrg_voxel_mesher_mesh_volume (mesher, vol, plain, NULL);
+
+		/* closed and outward: the enclosed volume is the voxel count */
+		g_assert_cmpfloat_with_epsilon (signed_volume (greedy), solid, 1e-3);
+		g_assert_cmpfloat_with_epsilon (signed_volume (plain), solid, 1e-3);
+		/* every exposed face, exactly once */
+		g_assert_cmpfloat_with_epsilon (area (greedy), (gdouble) exposed_faces (vol), 1e-3);
+		g_assert_cmpfloat_with_epsilon (area (plain), (gdouble) exposed_faces (vol), 1e-3);
+		/* merging only removes vertices */
+		g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (greedy), <=,
+		                  lrg_voxel_mesh_data_get_vertex_count (plain));
+		/* deterministic */
+		g_assert_cmpuint (lrg_voxel_mesh_data_checksum (greedy), ==, lrg_voxel_mesh_data_checksum (again));
+	}
+	blocks_clear (&b);
+}
+
+static void
+test_region_seams (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher) mesher = NULL;
+	g_autoptr(LrgVoxelWorld)  world = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMeshData) whole = lrg_voxel_mesh_data_new ();
+	g_autoptr(GRand) rand = g_rand_new_with_seed (99);
+	gdouble parts_area = 0.0;
+	gdouble parts_volume = 0.0;
+	gint i;
+	gint cx;
+	gint cz;
+
+	blocks_init (&b);
+	lrg_voxel_world_set_registry (world, b.reg);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	for (i = 0; i < 9000; i++)
+		lrg_voxel_world_set_voxel (world, g_rand_int_range (rand, -32, 32), g_rand_int_range (rand, 0, 16),
+		                           g_rand_int_range (rand, -32, 32), b.stone);
+
+	/* four chunks meshed separately add up to the region meshed at once */
+	for (cz = -1; cz <= 0; cz++)
+		for (cx = -1; cx <= 0; cx++)
+		{
+			g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+
+			g_assert_true (lrg_voxel_mesher_mesh_chunk (mesher, world, cx, 0, cz, m, NULL));
+			parts_area += area (m);
+			lrg_voxel_mesh_data_transform (m, 1.0f, (gfloat) (cx * 32), 0.0f, (gfloat) (cz * 32));
+			parts_volume += signed_volume (m);
+		}
+	lrg_voxel_mesher_mesh_region (mesher, LRG_VOXEL_SOURCE (world), -32, 0, -32, 64, 32, 64, whole, NULL);
+	g_assert_cmpfloat_with_epsilon (parts_area, area (whole), 1e-3);
+	g_assert_cmpfloat_with_epsilon (parts_volume, signed_volume (whole), 1e-2);
+	blocks_clear (&b);
+}
+
+static void
+test_transparency_rules (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher) mesher = NULL;
+
+	blocks_init (&b);
+	mesher = lrg_voxel_mesher_new (b.reg);
+
+	/* stone next to glass: the stone face shows, the glass face toward it does not */
+	{
+		g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (2, 1, 1);
+		g_autoptr(LrgVoxelMeshData) op = lrg_voxel_mesh_data_new ();
+		g_autoptr(LrgVoxelMeshData) tr = lrg_voxel_mesh_data_new ();
+
+		lrg_voxel_volume_set (vol, 0, 0, 0, b.stone);
+		lrg_voxel_volume_set (vol, 1, 0, 0, b.glass);
+		lrg_voxel_mesher_mesh_volume (mesher, vol, op, tr);
+		g_assert_cmpfloat_with_epsilon (area (op), 6.0, 1e-9);
+		g_assert_cmpfloat_with_epsilon (area (tr), 5.0, 1e-9);
+	}
+	/* glass next to glass merges into one box; glass next to water keeps both faces */
+	{
+		g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (3, 1, 1);
+		g_autoptr(LrgVoxelMeshData) tr = lrg_voxel_mesh_data_new ();
+
+		lrg_voxel_volume_set (vol, 0, 0, 0, b.glass);
+		lrg_voxel_volume_set (vol, 1, 0, 0, b.glass);
+		lrg_voxel_volume_set (vol, 2, 0, 0, b.water);
+		lrg_voxel_mesher_mesh_volume (mesher, vol, NULL, tr);
+		g_assert_cmpfloat_with_epsilon (area (tr), 10.0 + 6.0, 1e-9);
+	}
+	/* cutout leaves show the faces between them */
+	{
+		g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (2, 1, 1);
+		g_autoptr(LrgVoxelMeshData) op = lrg_voxel_mesh_data_new ();
+
+		lrg_voxel_volume_set (vol, 0, 0, 0, b.leaves);
+		lrg_voxel_volume_set (vol, 1, 0, 0, b.leaves);
+		lrg_voxel_mesher_mesh_volume (mesher, vol, op, NULL);
+		g_assert_cmpfloat_with_epsilon (area (op), 12.0, 1e-9);
+	}
+	/* an unknown id draws as opaque magenta */
+	{
+		g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (1, 1, 1);
+		g_autoptr(LrgVoxelMeshData) op = lrg_voxel_mesh_data_new ();
+
+		lrg_voxel_volume_set (vol, 0, 0, 0, 999);
+		lrg_voxel_mesher_mesh_volume (mesher, vol, op, NULL);
+		g_assert_cmpuint (lrg_voxel_mesh_data_get_colors (op, NULL)[1], ==, 0);
+		g_assert_cmpuint (lrg_voxel_mesh_data_get_colors (op, NULL)[2], ==, 255);
+	}
+	blocks_clear (&b);
+}
+
+/* brightness:
+ * Red channel of vertex @i. */
+static guint
+brightness (LrgVoxelMeshData *m,
+            guint             i)
+{
+	return lrg_voxel_mesh_data_get_colors (m, NULL)[i * 4];
+}
+
+static void
+test_ambient_occlusion (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (5, 3, 5);
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+	const gfloat  *p;
+	const gfloat  *nrm;
+	const guint32 *idx;
+	guint n_idx;
+	guint q;
+	guint darkest = 255;
+
+	blocks_init (&b);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	lrg_voxel_mesher_set_greedy (mesher, FALSE);
+
+	/* a floor with a wall along one edge and a pillar in the corner */
+	lrg_voxel_volume_fill_box (vol, 0, 0, 0, 4, 0, 4, b.stone);
+	lrg_voxel_volume_fill_box (vol, 0, 1, 0, 4, 1, 0, b.stone);
+	lrg_voxel_volume_fill_box (vol, 0, 1, 0, 0, 1, 4, b.stone);
+	lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+	p = lrg_voxel_mesh_data_get_positions (m, NULL);
+	nrm = lrg_voxel_mesh_data_get_normals (m, NULL);
+	idx = lrg_voxel_mesh_data_get_indices (m, &n_idx);
+
+	/*
+	 * Every quad (6 indices) obeys the diagonal rule: the shared edge joins
+	 * the brighter pair of corners.
+	 */
+	for (q = 0; q + 5 < n_idx; q += 6)
+	{
+		guint32 base = MIN (MIN (MIN (idx[q], idx[q + 1]), MIN (idx[q + 2], idx[q + 3])),
+		                    MIN (idx[q + 4], idx[q + 5]));
+		guint   corner[4];
+		guint   shared_a;
+		guint   shared_b;
+		guint   k;
+
+		for (k = 0; k < 4; k++)
+			corner[k] = brightness (m, base + k);
+		/* the two triangles share indices q+0 and q+2 in both orders we emit */
+		shared_a = idx[q] - base;
+		shared_b = idx[q + 2] - base;
+		g_assert_cmpuint (corner[shared_a] + corner[shared_b], >=,
+		                  corner[(shared_a + 1) % 4] + corner[(shared_a + 3) % 4]);
+	}
+
+	/* the floor's top face in the inside corner is darker than in the open */
+	for (q = 0; q < lrg_voxel_mesh_data_get_vertex_count (m); q++)
+		if (nrm[q * 3 + 1] > 0.5f && p[q * 3 + 1] == 1.0f && p[q * 3] == 1.0f && p[q * 3 + 2] == 1.0f)
+			darkest = MIN (darkest, brightness (m, q));
+	g_assert_cmpuint (darkest, <, 200);
+	for (q = 0; q < lrg_voxel_mesh_data_get_vertex_count (m); q++)
+		if (nrm[q * 3 + 1] > 0.5f && p[q * 3 + 1] == 1.0f && p[q * 3] == 5.0f && p[q * 3 + 2] == 5.0f)
+			g_assert_cmpuint (brightness (m, q), ==, 200);
+
+	/* without occlusion every vertex is full brightness */
+	lrg_voxel_mesher_set_ambient_occlusion (mesher, FALSE);
+	g_assert_false (lrg_voxel_mesher_get_ambient_occlusion (mesher));
+	lrg_voxel_mesh_data_clear (m);
+	lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+	for (q = 0; q < lrg_voxel_mesh_data_get_vertex_count (m); q++)
+		g_assert_cmpuint (brightness (m, q), ==, 200);
+	lrg_voxel_mesher_set_ao_strength (mesher, 3.0f);
+	g_assert_cmpfloat (lrg_voxel_mesher_get_ao_strength (mesher), ==, 1.0f);
+	blocks_clear (&b);
+}
+
+static void
+test_light_and_shading (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelWorld)    world = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMeshData) lit = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) dark = lrg_voxel_mesh_data_new ();
+	LrgVoxelChunk *chunk;
+	guint8 *light;
+	guint i;
+
+	blocks_init (&b);
+	lrg_voxel_world_set_registry (world, b.reg);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	lrg_voxel_world_set_voxel (world, 5, 5, 5, b.stone);
+
+	/* never lit: full sky light, colours untouched */
+	lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, lit, NULL);
+	for (i = 0; i < lrg_voxel_mesh_data_get_vertex_count (lit); i++)
+		g_assert_cmpuint (brightness (lit, i), ==, 200);
+
+	/* a lit chunk with no light anywhere: the floor */
+	chunk = lrg_voxel_world_get_chunk (world, 0, 0, 0);
+	light = lrg_voxel_chunk_get_light_data (chunk);
+	memset (light, 0, LRG_VOXEL_CHUNK_VOLUME);
+	lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, dark, NULL);
+	for (i = 0; i < lrg_voxel_mesh_data_get_vertex_count (dark); i++)
+		g_assert_cmpuint (brightness (dark, i), ==, (guint) lrintf (200 * 0.08f));
+
+	/* block light 15 beside one face only, flat lighting: that face is full */
+	light[lrg_voxel_chunk_index (6, 5, 5)] = 0x0f;
+	lrg_voxel_mesher_set_smooth_lighting (mesher, FALSE);
+	g_assert_false (lrg_voxel_mesher_get_smooth_lighting (mesher));
+	lrg_voxel_mesh_data_clear (dark);
+	lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, dark, NULL);
+	{
+		const gfloat *nrm = lrg_voxel_mesh_data_get_normals (dark, NULL);
+		guint bright = 0;
+
+		for (i = 0; i < lrg_voxel_mesh_data_get_vertex_count (dark); i++)
+			if (brightness (dark, i) == 200)
+			{
+				g_assert_cmpfloat (nrm[i * 3], ==, 1.0f);
+				bright++;
+			}
+		g_assert_cmpuint (bright, ==, 4);
+	}
+
+	/* face shading: top brighter than sides brighter than bottom */
+	{
+		g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (1, 1, 1);
+		g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+		const gfloat *nrm;
+		guint top = 0;
+		guint bottom = 0;
+		guint side = 0;
+
+		lrg_voxel_volume_set (vol, 0, 0, 0, b.stone);
+		lrg_voxel_mesher_set_face_shading (mesher, TRUE);
+		g_assert_true (lrg_voxel_mesher_get_face_shading (mesher));
+		lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+		nrm = lrg_voxel_mesh_data_get_normals (m, NULL);
+		for (i = 0; i < 24; i++)
+		{
+			if (nrm[i * 3 + 1] > 0.5f)
+				top = brightness (m, i);
+			else if (nrm[i * 3 + 1] < -0.5f)
+				bottom = brightness (m, i);
+			else
+				side = MAX (side, brightness (m, i));
+		}
+		g_assert_cmpuint (top, >, side);
+		g_assert_cmpuint (side, >, bottom);
+	}
+	lrg_voxel_mesher_set_min_light (mesher, 0.5f);
+	g_assert_cmpfloat (lrg_voxel_mesher_get_min_light (mesher), ==, 0.5f);
+	blocks_clear (&b);
+}
+
+static void
+test_atlas (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (3, 1, 1);
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+	const gfloat *uv;
+	const gfloat *pos;
+	const gfloat *nrm;
+	guint dirt_tops = 0;
+	guint q;
+
+	blocks_init (&b);
+	lrg_voxel_block_registry_set_atlas (b.reg, "blocks.png", 4, 2);
+	lrg_voxel_block_registry_set_tile (b.reg, b.dirt, LRG_VOXEL_FACE_NONE, 5);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	lrg_voxel_volume_set (vol, 0, 0, 0, b.dirt);
+	lrg_voxel_volume_set (vol, 1, 0, 0, b.dirt);
+	lrg_voxel_volume_set (vol, 2, 0, 0, b.stone);
+	lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+	uv = lrg_voxel_mesh_data_get_texcoords (m, NULL);
+	pos = lrg_voxel_mesh_data_get_positions (m, NULL);
+	nrm = lrg_voxel_mesh_data_get_normals (m, NULL);
+
+	/*
+	 * Quads are four consecutive vertices. The cell behind a quad is its
+	 * centre minus half the normal. Tile 5 of a 4 x 2 atlas (3 rows with
+	 * the appended white row) is column 1, row 1: u in (0.25, 0.5), v in
+	 * (1/3, 2/3). Stone has no tile: the centre of the white tile, column
+	 * 0 of row 2. Textured faces never merge: the dirt tops are 2 quads.
+	 */
+	for (q = 0; q < lrg_voxel_mesh_data_get_vertex_count (m); q += 4)
+	{
+		gfloat cx = 0.0f;
+		guint  k;
+
+		for (k = 0; k < 4; k++)
+			cx += pos[(q + k) * 3] / 4.0f;
+		cx -= nrm[q * 3] * 0.5f;
+		for (k = 0; k < 4; k++)
+		{
+			const gfloat *t = uv + (q + k) * 2;
+
+			if (cx < 2.0f)
+			{
+				g_assert_cmpfloat (t[0], >, 0.25f);
+				g_assert_cmpfloat (t[0], <, 0.5f);
+				g_assert_cmpfloat (t[1], >, 1.0f / 3.0f);
+				g_assert_cmpfloat (t[1], <, 2.0f / 3.0f);
+			}
+			else
+			{
+				g_assert_cmpfloat_with_epsilon (t[0], 0.125f, 1e-6);
+				g_assert_cmpfloat_with_epsilon (t[1], 2.5f / 3.0f, 1e-6);
+			}
+		}
+		if (cx < 2.0f && nrm[q * 3 + 1] > 0.5f)
+			dirt_tops++;
+	}
+	g_assert_cmpuint (dirt_tops, ==, 2);
+	blocks_clear (&b);
+}
+
+/* ==========================================================================
+ * Surface nets
+ * ========================================================================== */
+
+/* sphere_world:
+ * A smooth sphere of @radius around (@cx, @cy, @cz) with graded density. */
+static void
+sphere_world (LrgVoxelWorld *world,
+              guint16        id,
+              gdouble        cx,
+              gdouble        cy,
+              gdouble        cz,
+              gdouble        radius)
+{
+	gint x;
+	gint y;
+	gint z;
+	gint r = (gint) ceil (radius) + 2;
+
+	lrg_voxel_world_begin_batch (world);
+	for (z = (gint) cz - r; z <= (gint) cz + r; z++)
+		for (y = (gint) cy - r; y <= (gint) cy + r; y++)
+			for (x = (gint) cx - r; x <= (gint) cx + r; x++)
+			{
+				gdouble dx = x + 0.5 - cx;
+				gdouble dy = y + 0.5 - cy;
+				gdouble dz = z + 0.5 - cz;
+				gdouble d = radius - sqrt (dx * dx + dy * dy + dz * dz);
+				/* signed distance to density: iso 128 at the surface, 64 per voxel */
+				gint dens = CLAMP ((gint) lrint (128.0 + 64.0 * d), 0, 255);
+
+				if (dens >= LRG_VOXEL_DENSITY_ISO)
+					lrg_voxel_world_set_voxel (world, x, y, z, id);
+				if (dens > 0)
+					lrg_voxel_world_set_density (world, x, y, z, (guint8) dens);
+			}
+	lrg_voxel_world_end_batch (world);
+}
+
+/* assert_closed:
+ * Every undirected edge between position-welded vertices must be used by
+ * an even number of triangles: a hole, a gap at a seam or a doubled
+ * face leaves an edge with an odd count. (Surface nets is not always
+ * manifold: a cell face whose four sample edges all change sign joins
+ * two cells by four quads, so even counts above two are allowed.) */
+static void
+assert_closed (LrgVoxelMeshData *m)
+{
+	g_autoptr(GHashTable) weld = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	g_autoptr(GHashTable) edges = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	const gfloat  *p = lrg_voxel_mesh_data_get_positions (m, NULL);
+	guint          n;
+	const guint32 *idx = lrg_voxel_mesh_data_get_indices (m, &n);
+	g_autofree guint *id = g_new (guint, lrg_voxel_mesh_data_get_vertex_count (m));
+	GHashTableIter iter;
+	gpointer       value;
+	guint          next = 1;
+	guint          i;
+
+	for (i = 0; i < lrg_voxel_mesh_data_get_vertex_count (m); i++)
+	{
+		gchar *key = g_strdup_printf ("%.4f,%.4f,%.4f", p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
+		gpointer v = g_hash_table_lookup (weld, key);
+
+		if (v == NULL)
+		{
+			v = GUINT_TO_POINTER (next++);
+			g_hash_table_insert (weld, key, v);
+		}
+		else
+			g_free (key);
+		id[i] = GPOINTER_TO_UINT (v);
+	}
+	for (i = 0; i + 2 < n; i += 3)
+	{
+		guint k;
+
+		for (k = 0; k < 3; k++)
+		{
+			guint a = id[idx[i + k]];
+			guint b = id[idx[i + (k + 1) % 3]];
+			gchar *key;
+
+			if (a == b)
+				continue;
+			key = g_strdup_printf ("%u-%u", MIN (a, b), MAX (a, b));
+			g_hash_table_replace (edges, key,
+			                      GUINT_TO_POINTER (GPOINTER_TO_UINT (g_hash_table_lookup (edges, key)) + 1));
+		}
+	}
+	g_hash_table_iter_init (&iter, edges);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		g_assert_cmpuint (GPOINTER_TO_UINT (value) % 2, ==, 0);
+}
+
+static void
+test_smooth_sphere (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelWorld)    world = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) tr = lrg_voxel_mesh_data_new ();
+	const gfloat *p;
+	const gfloat *nrm;
+	gdouble c[3] = { 16.0, 16.0, 16.0 };
+	gdouble r = 7.0;
+	gdouble vol;
+	guint i;
+
+	blocks_init (&b);
+	lrg_voxel_world_set_registry (world, b.reg);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	sphere_world (world, b.smooth, c[0], c[1], c[2], r);
+	lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, m, tr);
+	g_assert_true (lrg_voxel_mesh_data_is_empty (tr));
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (m), >, 100);
+
+	/* every vertex near the sphere, every normal outward */
+	p = lrg_voxel_mesh_data_get_positions (m, NULL);
+	nrm = lrg_voxel_mesh_data_get_normals (m, NULL);
+	for (i = 0; i < lrg_voxel_mesh_data_get_vertex_count (m); i++)
+	{
+		gdouble d[3] = { p[i * 3] - c[0], p[i * 3 + 1] - c[1], p[i * 3 + 2] - c[2] };
+		gdouble len = sqrt (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+
+		g_assert_cmpfloat (fabs (len - r), <, 0.5);
+		g_assert_cmpfloat (d[0] * nrm[i * 3] + d[1] * nrm[i * 3 + 1] + d[2] * nrm[i * 3 + 2], >, 0.0);
+	}
+	/* closed, outward wound, about the right volume */
+	assert_closed (m);
+	vol = signed_volume (m);
+	g_assert_cmpfloat (vol, >, 0.9 * 4.0 / 3.0 * G_PI * r * r * r);
+	g_assert_cmpfloat (vol, <, 1.1 * 4.0 / 3.0 * G_PI * r * r * r);
+	blocks_clear (&b);
+}
+
+static void
+test_smooth_seams (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelWorld)    world = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMeshData) joined = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) whole = lrg_voxel_mesh_data_new ();
+	gint cx;
+	gint cy;
+	gint cz;
+
+	blocks_init (&b);
+	lrg_voxel_world_set_registry (world, b.reg);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	/* a sphere across eight chunks around the origin */
+	sphere_world (world, b.smooth, 0.3, -0.2, 0.1, 9.0);
+	for (cz = -1; cz <= 0; cz++)
+		for (cy = -1; cy <= 0; cy++)
+			for (cx = -1; cx <= 0; cx++)
+			{
+				g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+
+				lrg_voxel_mesher_mesh_chunk (mesher, world, cx, cy, cz, m, NULL);
+				lrg_voxel_mesh_data_append (joined, m, (gfloat) (cx * 32), (gfloat) (cy * 32),
+				                            (gfloat) (cz * 32));
+			}
+	/* the pieces weld into one closed surface with the same volume */
+	assert_closed (joined);
+	lrg_voxel_mesher_mesh_region (mesher, LRG_VOXEL_SOURCE (world), -32, -32, -32, 64, 64, 64, whole, NULL);
+	lrg_voxel_mesh_data_transform (whole, 1.0f, -32.0f, -32.0f, -32.0f);
+	g_assert_cmpfloat_with_epsilon (signed_volume (joined), signed_volume (whole), 1e-2);
+	g_assert_cmpfloat_with_epsilon (area (joined), area (whole), 1e-2);
+	blocks_clear (&b);
+}
+
+static void
+test_smooth_and_blocky (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (8, 8, 8);
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+	const gfloat *nrm;
+	guint i;
+	guint axis_aligned = 0;
+
+	blocks_init (&b);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	/* smooth blocks never make blocky faces; a stone block beside them does */
+	lrg_voxel_volume_fill_box (vol, 2, 2, 2, 5, 5, 5, b.smooth);
+	lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+	nrm = lrg_voxel_mesh_data_get_normals (m, NULL);
+	g_assert_false (lrg_voxel_mesh_data_is_empty (m));
+	assert_closed (m);
+	g_assert_cmpfloat (signed_volume (m), >, 0.0);
+	for (i = 0; i < lrg_voxel_mesh_data_get_vertex_count (m); i++)
+		if (fabsf (nrm[i * 3]) == 1.0f || fabsf (nrm[i * 3 + 1]) == 1.0f || fabsf (nrm[i * 3 + 2]) == 1.0f)
+			axis_aligned++;
+	/* the box's faces are flat: normals there are axis aligned, but the
+	 * rounded corners are not, so not every vertex is */
+	g_assert_cmpuint (axis_aligned, <, lrg_voxel_mesh_data_get_vertex_count (m));
+	blocks_clear (&b);
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+
+	g_test_add_func ("/voxel/mesh-data/basics", test_mesh_data);
+	g_test_add_func ("/voxel/mesh-data/split", test_mesh_data_split);
+	g_test_add_func ("/voxel/mesher/single-voxel", test_single_voxel);
+	g_test_add_func ("/voxel/mesher/box-merges", test_box_merges);
+	g_test_add_func ("/voxel/mesher/random-invariants", test_random_invariants);
+	g_test_add_func ("/voxel/mesher/region-seams", test_region_seams);
+	g_test_add_func ("/voxel/mesher/transparency-rules", test_transparency_rules);
+	g_test_add_func ("/voxel/mesher/ambient-occlusion", test_ambient_occlusion);
+	g_test_add_func ("/voxel/mesher/light-and-shading", test_light_and_shading);
+	g_test_add_func ("/voxel/mesher/atlas", test_atlas);
+	g_test_add_func ("/voxel/mesher/smooth-sphere", test_smooth_sphere);
+	g_test_add_func ("/voxel/mesher/smooth-seams", test_smooth_seams);
+	g_test_add_func ("/voxel/mesher/smooth-and-blocky", test_smooth_and_blocky);
+
+	return g_test_run ();
+}

@@ -152,6 +152,9 @@
 #include "voxel/lrg-voxel-edit-batch.h"
 #include "voxel/lrg-voxel-raycast.h"
 #include "voxel/lrg-voxel-region-store.h"
+#include "voxel/lrg-voxel-mesh-data.h"
+#include "voxel/lrg-voxel-mesher.h"
+#include "voxel/lrg-voxel-renderer.h"
 #include "imageedit/lrg-image-layer.h"
 #include "imageedit/lrg-image-document.h"
 

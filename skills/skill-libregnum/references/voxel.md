@@ -62,6 +62,27 @@ Network: `record_revisions()` + `to_bytes()` on the sender, `new_from_bytes()` +
 
 `LrgVoxelRegionStore` over a directory: `save_world()` stores modified chunks only (zlib, 16^3 chunks per `r.X.Y.Z.rvreg`, atomic writes); `load_chunk()` returns `NULL` with success when nothing is stored. Restored chunks must be marked modified.
 
+## Meshing and drawing (meshing.org, rendering.org)
+
+```c
+g_autoptr(LrgVoxelRenderer) renderer = lrg_voxel_renderer_new (world);
+lrg_voxel_renderer_set_shader (renderer, lrg_light_set_get_shader (lights));   /* lit; NULL = unlit */
+/* each frame */
+lrg_voxel_renderer_update (renderer, eye.x, eye.y, eye.z);   /* meshes dirty chunks, nearest first, budgeted */
+lrg_light_set_apply (lights, eye.x, eye.y, eye.z);
+lrg_camera_begin (cam); lrg_voxel_renderer_draw (renderer); lrg_camera_end (cam);
+/* before closing the window */
+lrg_voxel_renderer_release_gpu (renderer);
+```
+
+- `LrgVoxelMesher` (greedy faces + per-vertex AO + baked light; surface nets for `smooth: true` blocks) reads a box padded by one cell: chunks mesh independently and seamlessly. Output `LrgVoxelMeshData` is in voxel units relative to the region.
+- Merging never changes the picture; faces with atlas tiles never merge. The renderer appends a white tile row to the atlas: untextured faces sample it.
+- Smooth blocks never hide neighbouring faces (no gaps against blocky ground) but do darken their AO.
+- The renderer consumes the world's dirty set (one consumer). With an external mesher (streamer) call `set_auto_mesh (FALSE)` and `set_chunk_mesh()`.
+- Culling and sorting read the active 3D mode's matrices, so `draw_casters (renderer, caster_shader)` works inside shadow passes.
+- Surface nets can make non-manifold edges (a cell face whose 4 edges all change sign); test closure as "every welded edge used an even number of times".
+- Example: `examples/game-voxel-world.c` (`--view overview|house|rock --screenshot F --frames N`; run from `examples/` under `build-aux/xrun.sh`).
+
 ## Tests
 
-`tests/test-voxel-{chunk,world,raycast,region,blocks}.c`. Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.
+`tests/test-voxel-{chunk,world,raycast,region,blocks,mesher,render}.c` (render: GPU cases need `build-aux/xrun.sh`). Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.

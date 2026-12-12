@@ -365,7 +365,8 @@ lrg_voxel_block_registry_is_opaque (LrgVoxelBlockRegistry *self,
  *
  * Marks a block as smooth: the surface-nets mesher builds an organic
  * surface from the density of smooth blocks, and the blocky mesher skips
- * them (they still hide neighbouring faces when opaque).
+ * them. A smooth block never hides a neighbouring block's face (its
+ * surface lies inside its cell), but it does darken neighbours' corners.
  *
  * Since: 0.15
  */

@@ -1,0 +1,84 @@
+#+title: Voxel world
+#+description: examples/game-voxel-world.c builds a voxel world from a YAML block registry and draws it with greedy meshes, ambient occlusion, surface nets and a light set
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-12T16:00:00-05:00
+#+updated: 2026-12-12T16:00:00-05:00
+#+version: 0.1
+
+* Voxel world
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Voxel world
+#+end_quote
+
+=examples/game-voxel-world.c= is the voxel module's example. It loads the block registry =examples/data/voxel/blocks.yaml= and builds a 4 x 4 chunk island with:
+
+- rolling terrain from fBm noise (stone, ore, dirt, grass, sand, snow),
+- lakes of liquid water,
+- trees with cutout leaves,
+- a brick house with glass windows, a lamp and a torch,
+- gold blocks,
+- a smooth rock outcrop with graded density and moss on top.
+
+=LrgVoxelRenderer= draws it with the =LrgLightSet= shader: greedy meshes with ambient occlusion, the smooth surface from surface nets, and glass and water blended in the transparent pass.
+
+See [[file:../modules/voxel/index.org][the voxel module]] for the APIs it uses.
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-build
+:END:
+From the repository root, =make examples=; the binary lands in =examples/build/release/examples/=. Run it from =examples/= so the registry path resolves:
+
+#+begin_src sh
+cd examples
+./build/release/examples/game-voxel-world
+./build/release/examples/game-voxel-world --help
+./build/release/examples/game-voxel-world --license
+./build/release/examples/game-voxel-world --view house --screenshot house.png --frames 30
+./build/release/examples/game-voxel-world --seed 42 --view rock
+./build/release/examples/game-voxel-world --unlit --screenshot unlit.png
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--seed N= | terrain seed (default 7) |
+| =--view NAME= | camera preset: =overview=, =house=, =rock= |
+| =--blocks PATH= | block registry YAML (default =data/voxel/blocks.yaml=) |
+| =--unlit= | raylib's default shader with the mesher's face shading instead of the light set |
+| =--screenshot PATH=, =--frames N= | save a PNG after N frames (fixed 1/60 s steps) and exit |
+| =--width=, =--height= | window size (default 1920 x 1080) |
+
+Keys: arrows or right mouse drag to orbit, wheel or +/- to zoom, Space to toggle the automatic orbit, Esc to quit.
+
+Screenshots for docs and reviews go through =build-aux/xrun.sh=, which gives the run a private 1920 x 1200 X display:
+
+#+begin_src sh
+build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view overview --screenshot /tmp/overview.png --frames 20
+#+end_src
+
+** What it shows
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-shows
+:END:
+#+caption: The overview: sixteen chunks, about 72 000 triangles after greedy merging.
+[[file:images/game-voxel-world-overview.png]]
+
+#+caption: The house: brick walls, glass windows in the transparent pass, a cutout torch and metallic gold blocks.
+[[file:images/game-voxel-world-house.png]]
+
+#+caption: The smooth rock: surface nets over a graded density field, meeting blocky ground without gaps.
+[[file:images/game-voxel-world-rock.png]]
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-code
+:END:
+1. *Registry.* =lrg_voxel_block_registry_load_from_file()= on the world's registry; =lookup_ids()= resolves the example's block names to ids once.
+2. *Terrain.* Columns are written with =lrg_voxel_world_set_voxel()= inside =lrg_voxel_world_begin_batch()= / =end_batch()=, so each chunk reports one change.
+3. *Structures.* Trees, the house and the levelled pad are shapes in one =LrgVoxelEditBatch= (=fill_box=, =fill_sphere=, =set=), applied at once. The undo batch it returns is kept but unused.
+4. *Smooth rock.* Voxels inside a noisy ellipsoid become =rock= (or =moss= near the top). Each cell's density is 128 + 64 x its signed distance, which the surface-nets mesher interpolates.
+5. *Drawing.* An =LrgLightSet= with ambient and sun light provides the shader. =lrg_voxel_renderer_update()= meshes changed chunks (a large budget, so the first frame has everything), and =lrg_voxel_renderer_draw()= inside the camera's 3D mode draws the opaque then the transparent pass. The overlay prints =lrg_voxel_renderer_get_stats()=.

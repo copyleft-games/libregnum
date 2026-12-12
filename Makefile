@@ -120,6 +120,9 @@ PUBLIC_HEADERS := \
 	src/voxel/lrg-voxel-edit-batch.h \
 	src/voxel/lrg-voxel-raycast.h \
 	src/voxel/lrg-voxel-region-store.h \
+	src/voxel/lrg-voxel-mesh-data.h \
+	src/voxel/lrg-voxel-mesher.h \
+	src/voxel/lrg-voxel-renderer.h \
 	src/ecs/lrg-component.h \
 	src/ecs/lrg-game-object.h \
 	src/ecs/lrg-world.h \
@@ -983,6 +986,9 @@ SOURCES := \
 	src/voxel/lrg-voxel-raycast.c \
 	src/voxel/lrg-voxel-region-store.c \
 	src/voxel/lrg-voxel-yaml.c \
+	src/voxel/lrg-voxel-mesh-data.c \
+	src/voxel/lrg-voxel-mesher.c \
+	src/voxel/lrg-voxel-renderer.c \
 	src/ecs/lrg-component.c \
 	src/ecs/lrg-game-object.c \
 	src/ecs/lrg-world.c \

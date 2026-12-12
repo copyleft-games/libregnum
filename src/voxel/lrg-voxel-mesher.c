@@ -1,0 +1,1063 @@
+/* lrg-voxel-mesher.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Greedy blocky meshing and surface nets.
+ *
+ * Both meshers read a padded box: the region plus one cell on every
+ * side. Padded index of region cell (x, y, z), each in -1 .. size, is
+ * (x + 1) + P0 * ((y + 1) + P1 * (z + 1)).
+ *
+ * Greedy: for each of the six face directions and each slice, build a
+ * mask of the visible faces keyed by everything that affects their look
+ * (block, the ambient occlusion of the four corners, the light of the
+ * four corners), then cover the mask with the largest rectangles of equal
+ * keys. Corners are numbered c0 (0, 0), c1 (1, 0), c2 (1, 1), c3 (0, 1)
+ * in the slice's (u, v) axes, where (d, u, v) is a cyclic permutation of
+ * (x, y, z) so u x v = d and c0..c3 run counter-clockwise seen from +d.
+ *
+ * Surface nets: density samples sit at voxel centres. Each cell between
+ * eight samples that straddle the iso level gets one vertex, the mean of
+ * its edge crossings. Each sample edge with a sign change gets a quad
+ * joining the four cells around it. A region emits the edges whose lower
+ * end lies inside it; the cells those quads use reach one cell into the
+ * padding, and are computed from the same samples on both sides of a
+ * region border, so neighbouring regions meet exactly.
+ */
+
+#include "config.h"
+
+#define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_VOXEL
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-voxel-mesher.h"
+#include "lrg-voxel-private.h"
+#include "../lrg-log.h"
+
+#define MAX_REGION_EDGE  (256)
+#define TILE_INSET       (0.002f)
+
+struct _LrgVoxelMesher
+{
+	GObject                parent_instance;
+
+	LrgVoxelBlockRegistry *registry;
+	gboolean               greedy;
+	gboolean               ao;
+	gboolean               smooth_light;
+	gboolean               face_shading;
+	gfloat                 ao_strength;
+	gfloat                 min_light;
+};
+
+G_DEFINE_FINAL_TYPE (LrgVoxelMesher, lrg_voxel_mesher, G_TYPE_OBJECT)
+
+/* A block meshers draw for ids the registry does not know: opaque magenta. */
+static const LrgVoxelBlockEntry unknown_block = {
+	(gchar *) "unknown", { 255, 0, 255, 255 }, LRG_VOXEL_RENDER_OPAQUE,
+	{ LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE,
+	  LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE },
+	0, 15, TRUE, FALSE, 0.9f, 0.0f
+};
+
+/* ambient occlusion levels 0 (fully occluded) .. 3 (open) */
+static const gfloat ao_curve[4] = { 0.50f, 0.68f, 0.84f, 1.0f };
+
+typedef struct
+{
+	LrgVoxelMesher           *self;
+	const LrgVoxelBlockEntry *blocks;
+	guint                     n_blocks;
+	const guint16            *ids;
+	const guint8             *light;
+	const guint8             *density;
+	gint                      S[3];
+	gint                      P[3];
+	gboolean                  atlas;
+	guint                     tiles_x;
+	guint                     rows;
+	gfloat                    light_lut[16];
+} Ctx;
+
+/* ==========================================================================
+ * GObject and properties
+ * ========================================================================== */
+
+static void
+lrg_voxel_mesher_finalize (GObject *object)
+{
+	LrgVoxelMesher *self = LRG_VOXEL_MESHER (object);
+
+	g_clear_object (&self->registry);
+
+	G_OBJECT_CLASS (lrg_voxel_mesher_parent_class)->finalize (object);
+}
+
+static void
+lrg_voxel_mesher_class_init (LrgVoxelMesherClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = lrg_voxel_mesher_finalize;
+}
+
+static void
+lrg_voxel_mesher_init (LrgVoxelMesher *self)
+{
+	self->greedy = TRUE;
+	self->ao = TRUE;
+	self->smooth_light = TRUE;
+	self->face_shading = FALSE;
+	self->ao_strength = 1.0f;
+	self->min_light = 0.08f;
+}
+
+LrgVoxelMesher *
+lrg_voxel_mesher_new (LrgVoxelBlockRegistry *registry)
+{
+	LrgVoxelMesher *self;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (registry), NULL);
+
+	self = g_object_new (LRG_TYPE_VOXEL_MESHER, NULL);
+	self->registry = g_object_ref (registry);
+	return self;
+}
+
+LrgVoxelBlockRegistry *
+lrg_voxel_mesher_get_registry (LrgVoxelMesher *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), NULL);
+
+	return self->registry;
+}
+
+void
+lrg_voxel_mesher_set_registry (LrgVoxelMesher        *self,
+                               LrgVoxelBlockRegistry *registry)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESHER (self));
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (registry));
+
+	g_set_object (&self->registry, registry);
+}
+
+void
+lrg_voxel_mesher_set_greedy (LrgVoxelMesher *self,
+                             gboolean        greedy)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESHER (self));
+
+	self->greedy = greedy ? TRUE : FALSE;
+}
+
+gboolean
+lrg_voxel_mesher_get_greedy (LrgVoxelMesher *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+
+	return self->greedy;
+}
+
+void
+lrg_voxel_mesher_set_ambient_occlusion (LrgVoxelMesher *self,
+                                        gboolean        enabled)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESHER (self));
+
+	self->ao = enabled ? TRUE : FALSE;
+}
+
+gboolean
+lrg_voxel_mesher_get_ambient_occlusion (LrgVoxelMesher *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+
+	return self->ao;
+}
+
+void
+lrg_voxel_mesher_set_ao_strength (LrgVoxelMesher *self,
+                                  gfloat          strength)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESHER (self));
+
+	self->ao_strength = isfinite (strength) ? CLAMP (strength, 0.0f, 1.0f) : 1.0f;
+}
+
+gfloat
+lrg_voxel_mesher_get_ao_strength (LrgVoxelMesher *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), 1.0f);
+
+	return self->ao_strength;
+}
+
+void
+lrg_voxel_mesher_set_smooth_lighting (LrgVoxelMesher *self,
+                                      gboolean        smooth)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESHER (self));
+
+	self->smooth_light = smooth ? TRUE : FALSE;
+}
+
+gboolean
+lrg_voxel_mesher_get_smooth_lighting (LrgVoxelMesher *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+
+	return self->smooth_light;
+}
+
+void
+lrg_voxel_mesher_set_face_shading (LrgVoxelMesher *self,
+                                   gboolean        enabled)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESHER (self));
+
+	self->face_shading = enabled ? TRUE : FALSE;
+}
+
+gboolean
+lrg_voxel_mesher_get_face_shading (LrgVoxelMesher *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+
+	return self->face_shading;
+}
+
+void
+lrg_voxel_mesher_set_min_light (LrgVoxelMesher *self,
+                                gfloat          level)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESHER (self));
+
+	self->min_light = isfinite (level) ? CLAMP (level, 0.0f, 1.0f) : 0.08f;
+}
+
+gfloat
+lrg_voxel_mesher_get_min_light (LrgVoxelMesher *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), 0.08f);
+
+	return self->min_light;
+}
+
+/* ==========================================================================
+ * Helpers
+ * ========================================================================== */
+
+static inline gsize
+pidx (const Ctx *c,
+      gint       x,
+      gint       y,
+      gint       z)
+{
+	return (gsize) (x + 1) + (gsize) c->P[0] * ((gsize) (y + 1) + (gsize) c->P[1] * (gsize) (z + 1));
+}
+
+static inline gsize
+pidx3 (const Ctx *c,
+       const gint *p)
+{
+	return pidx (c, p[0], p[1], p[2]);
+}
+
+static inline const LrgVoxelBlockEntry *
+block_of (const Ctx *c,
+          guint16    id)
+{
+	return (id < c->n_blocks) ? &c->blocks[id] : &unknown_block;
+}
+
+/* occluder:
+ * Whether a block hides its neighbours' faces and darkens their corners. */
+static inline gboolean
+occluder (const LrgVoxelBlockEntry *e)
+{
+	return e->mode == LRG_VOXEL_RENDER_OPAQUE;
+}
+
+/* face_visible:
+ * Whether block @a shows its face towards neighbour @b. */
+static gboolean
+face_visible (const Ctx *c,
+              guint16    a,
+              guint16    b)
+{
+	const LrgVoxelBlockEntry *ea = block_of (c, a);
+	const LrgVoxelBlockEntry *eb = block_of (c, b);
+
+	if (ea->mode == LRG_VOXEL_RENDER_INVISIBLE || ea->smooth)
+		return FALSE;
+	/* a smooth neighbour's surface sits inside its cell, so it cannot
+	 * hide a blocky face: the face would leave a gap */
+	if (occluder (eb) && !eb->smooth)
+		return FALSE;
+	if (ea->mode == LRG_VOXEL_RENDER_OPAQUE || ea->mode == LRG_VOXEL_RENDER_CUTOUT)
+		return TRUE;
+	/* transparent and liquid: no faces between equal ids */
+	return a != b;
+}
+
+/* light_factor:
+ * Brightness of a packed light byte. */
+static inline gfloat
+light_factor (const Ctx *c,
+              guint8     l)
+{
+	return MAX (c->light_lut[l >> 4], c->light_lut[l & 15]);
+}
+
+/* light_at:
+ * Packed light of a padded cell (full sky light without a light array). */
+static inline guint8
+light_at (const Ctx *c,
+          gsize      i)
+{
+	return (c->light != NULL) ? c->light[i] : 0xf0;
+}
+
+/* ==========================================================================
+ * Greedy blocky mesher
+ * ========================================================================== */
+
+/* corner_data:
+ * Ambient occlusion (2 bits per corner) and light (8 bits per corner)
+ * of the face of the cell at @p (slice axis @d, side @s) whose corners
+ * look into layer @p + s e_d. */
+static void
+corner_data (const Ctx *c,
+             const gint *p,
+             gint        d,
+             gint        s,
+             guint      *out_ao,
+             guint32    *out_light)
+{
+	static const gint cu_of[4] = { 0, 1, 1, 0 };
+	static const gint cv_of[4] = { 0, 0, 1, 1 };
+	gint  u = (d + 1) % 3;
+	gint  v = (d + 2) % 3;
+	gint  q[3];
+	guint ao = 0;
+	guint32 light = 0;
+	gint  k;
+
+	q[0] = p[0];
+	q[1] = p[1];
+	q[2] = p[2];
+	q[d] += s;
+	for (k = 0; k < 4; k++)
+	{
+		gint du = cu_of[k] ? 1 : -1;
+		gint dv = cv_of[k] ? 1 : -1;
+		gint a[3];
+		gint b[3];
+		gint e[3];
+		gboolean s1;
+		gboolean s2;
+		gboolean cr;
+		guint level;
+		guint8 lc;
+
+		memcpy (a, q, sizeof (a));
+		memcpy (b, q, sizeof (b));
+		memcpy (e, q, sizeof (e));
+		a[u] += du;
+		b[v] += dv;
+		e[u] += du;
+		e[v] += dv;
+		s1 = occluder (block_of (c, c->ids[pidx3 (c, a)]));
+		s2 = occluder (block_of (c, c->ids[pidx3 (c, b)]));
+		cr = occluder (block_of (c, c->ids[pidx3 (c, e)]));
+
+		/* ambient occlusion: two sides close the corner completely */
+		if (!c->self->ao)
+			level = 3;
+		else if (s1 && s2)
+			level = 0;
+		else
+			level = 3 - ((guint) s1 + (guint) s2 + (guint) cr);
+		ao |= level << (k * 2);
+
+		/* light: the open cells around the corner, or the front cell */
+		if (c->light == NULL)
+			lc = 0xf0;
+		else if (!c->self->smooth_light)
+			lc = light_at (c, pidx3 (c, q));
+		else
+		{
+			guint sky = 0;
+			guint blk = 0;
+			guint n = 0;
+			const gint *cells[4];
+			guint m;
+
+			cells[0] = q;
+			cells[1] = a;
+			cells[2] = b;
+			cells[3] = e;
+			for (m = 0; m < 4; m++)
+			{
+				gsize i;
+
+				/* a closed corner cell does not leak light round the corner */
+				if (m == 3 && s1 && s2)
+					continue;
+				i = pidx3 (c, cells[m]);
+				if (occluder (block_of (c, c->ids[i])))
+					continue;
+				sky += light_at (c, i) >> 4;
+				blk += light_at (c, i) & 15;
+				n++;
+			}
+			if (n == 0)
+				lc = light_at (c, pidx3 (c, q));
+			else
+				lc = (guint8) ((((sky + n / 2) / n) << 4) | ((blk + n / 2) / n));
+		}
+		light |= ((guint32) lc) << (k * 8);
+	}
+	*out_ao = ao;
+	*out_light = light;
+}
+
+/* face_shade:
+ * Fixed directional tint of a face. */
+static gfloat
+face_shade (const Ctx *c,
+            gint       d,
+            gint       s)
+{
+	if (!c->self->face_shading)
+		return 1.0f;
+	if (d == 1)
+		return (s > 0) ? 1.0f : 0.6f;
+	return (d == 0) ? 0.8f : 0.9f;
+}
+
+/* tile_uv:
+ * Atlas UV of tile @tile at fractions (@fx, @fy_up). */
+static void
+tile_uv (const Ctx *c,
+         guint      tile,
+         gfloat     fx,
+         gfloat     fy_up,
+         gfloat    *out_u,
+         gfloat    *out_v)
+{
+	gfloat tx = (gfloat) (tile % c->tiles_x);
+	gfloat ty = (gfloat) (tile / c->tiles_x);
+	gfloat ix = TILE_INSET + fx * (1.0f - 2.0f * TILE_INSET);
+	gfloat iy = TILE_INSET + (1.0f - fy_up) * (1.0f - 2.0f * TILE_INSET);
+
+	*out_u = (tx + ix) / (gfloat) c->tiles_x;
+	*out_v = (ty + iy) / (gfloat) c->rows;
+}
+
+/* emit_quad:
+ * Adds one (possibly merged) face. */
+static void
+emit_quad (const Ctx                *c,
+           LrgVoxelMeshData         *out,
+           const LrgVoxelBlockEntry *e,
+           gint                      d,
+           gint                      s,
+           gint                      k,
+           gint                      iu,
+           gint                      iv,
+           gint                      w,
+           gint                      h,
+           guint                     ao,
+           guint32                   light,
+           gboolean                  textured)
+{
+	static const gint cu_of[4] = { 0, 1, 1, 0 };
+	static const gint cv_of[4] = { 0, 0, 1, 1 };
+	static const gint order_pos[4] = { 0, 1, 2, 3 };
+	static const gint order_neg[4] = { 0, 3, 2, 1 };
+	const gint *order = (s > 0) ? order_pos : order_neg;
+	gint   u = (d + 1) % 3;
+	gint   v = (d + 2) % 3;
+	gint   face = d * 2 + ((s > 0) ? 0 : 1);
+	guint  base;
+	guint  a[4];
+	gfloat n[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat shade;
+	gint   j;
+
+	n[d] = (gfloat) s;
+	shade = face_shade (c, d, s);
+	base = lrg_voxel_mesh_data_get_vertex_count (out);
+	for (j = 0; j < 4; j++)
+	{
+		gint   corner = order[j];
+		gint   cu = cu_of[corner];
+		gint   cv = cv_of[corner];
+		gfloat pos[3];
+		gfloat f;
+		gfloat tu;
+		gfloat tv;
+		guint  lvl = (ao >> (corner * 2)) & 3;
+		guint8 lc = (guint8) ((light >> (corner * 8)) & 0xff);
+		guint8 rgb[3];
+		guint  ch;
+
+		pos[d] = (gfloat) ((s > 0) ? k + 1 : k);
+		pos[u] = (gfloat) (iu + cu * w);
+		pos[v] = (gfloat) (iv + cv * h);
+
+		f = (1.0f - c->self->ao_strength * (1.0f - ao_curve[lvl])) * light_factor (c, lc) * shade;
+		for (ch = 0; ch < 3; ch++)
+			rgb[ch] = (guint8) CLAMP ((gint) lrintf ((gfloat) e->color[ch] * f), 0, 255);
+
+		/* texture coordinates: side textures keep world Y as "up" */
+		if (textured)
+		{
+			gfloat fx;
+			gfloat fy;
+
+			if (d == 0)
+			{
+				fx = (gfloat) cv;
+				fy = (gfloat) cu;
+			}
+			else
+			{
+				fx = (gfloat) cu;
+				fy = (gfloat) cv;
+			}
+			tile_uv (c, e->tiles[face], fx, fy, &tu, &tv);
+		}
+		else if (c->atlas)
+			/* the white tile the renderer appends below the atlas */
+			tile_uv (c, c->tiles_x * (c->rows - 1), 0.5f, 0.5f, &tu, &tv);
+		else
+		{
+			tu = (gfloat) (cu * w);
+			tv = (gfloat) (cv * h);
+		}
+
+		a[j] = lrg_voxel_mesh_data_add_vertex (out, pos[0], pos[1], pos[2], n[0], n[1], n[2],
+		                                       tu, tv, rgb[0], rgb[1], rgb[2], e->color[3]);
+	}
+	(void) base;
+
+	/*
+	 * Split along the diagonal joining the brighter pair of corners (the
+	 * "anisotropy" fix): a dark corner then darkens one triangle instead
+	 * of smearing a dark stripe across both. a[] is in emission order and
+	 * the occlusion levels are read for the same corners.
+	 */
+	{
+		guint l0 = (ao >> (order[0] * 2)) & 3;
+		guint l1 = (ao >> (order[1] * 2)) & 3;
+		guint l2 = (ao >> (order[2] * 2)) & 3;
+		guint l3 = (ao >> (order[3] * 2)) & 3;
+
+		if (l0 + l2 > l1 + l3)
+		{
+			lrg_voxel_mesh_data_add_triangle (out, a[0], a[1], a[2]);
+			lrg_voxel_mesh_data_add_triangle (out, a[0], a[2], a[3]);
+		}
+		else
+		{
+			lrg_voxel_mesh_data_add_triangle (out, a[1], a[2], a[3]);
+			lrg_voxel_mesh_data_add_triangle (out, a[1], a[3], a[0]);
+		}
+	}
+}
+
+/* mesh_blocky:
+ * The greedy mesher over every axis and side. */
+static void
+mesh_blocky (const Ctx        *c,
+             LrgVoxelMeshData *opaque,
+             LrgVoxelMeshData *transparent)
+{
+	gint d;
+
+	for (d = 0; d < 3; d++)
+	{
+		gint u = (d + 1) % 3;
+		gint v = (d + 2) % 3;
+		gint su = c->S[u];
+		gint sv = c->S[v];
+		g_autofree guint64 *mask = g_new0 (guint64, (gsize) su * sv);
+		gint s;
+
+		for (s = 1; s >= -1; s -= 2)
+		{
+			gint face = d * 2 + ((s > 0) ? 0 : 1);
+			gint k;
+
+			for (k = 0; k < c->S[d]; k++)
+			{
+				gint iu;
+				gint iv;
+				gboolean any = FALSE;
+
+				/* the face mask of this slice */
+				for (iv = 0; iv < sv; iv++)
+					for (iu = 0; iu < su; iu++)
+					{
+						gint     p[3];
+						gint     q[3];
+						guint16  a;
+						guint16  b;
+						guint    ao;
+						guint32  light;
+						gboolean textured;
+						const LrgVoxelBlockEntry *e;
+
+						p[d] = k;
+						p[u] = iu;
+						p[v] = iv;
+						memcpy (q, p, sizeof (q));
+						q[d] += s;
+						a = c->ids[pidx3 (c, p)];
+						b = c->ids[pidx3 (c, q)];
+						if (!face_visible (c, a, b))
+							continue;
+						e = block_of (c, a);
+						corner_data (c, p, d, s, &ao, &light);
+						textured = c->atlas && e->tiles[face] != LRG_VOXEL_BLOCK_NO_TILE;
+						mask[iu + su * iv] = (((guint64) 1) << 63) | (guint64) a |
+						                     ((guint64) ao << 16) | ((guint64) light << 24) |
+						                     ((guint64) (textured ? 1 : 0) << 56);
+						any = TRUE;
+					}
+				if (!any)
+					continue;
+
+				/* cover the mask with rectangles of equal keys */
+				for (iv = 0; iv < sv; iv++)
+					for (iu = 0; iu < su; )
+					{
+						guint64  key = mask[iu + su * iv];
+						gboolean textured;
+						gint     w;
+						gint     h;
+						gint     x;
+						gint     y;
+						const LrgVoxelBlockEntry *e;
+						LrgVoxelMeshData *out;
+
+						if (key == 0)
+						{
+							iu++;
+							continue;
+						}
+						textured = (key >> 56) & 1;
+						w = 1;
+						h = 1;
+						if (c->self->greedy && !textured)
+						{
+							while (iu + w < su && mask[iu + w + su * iv] == key)
+								w++;
+							while (iv + h < sv)
+							{
+								gboolean row = TRUE;
+
+								for (x = 0; x < w; x++)
+									if (mask[iu + x + su * (iv + h)] != key)
+									{
+										row = FALSE;
+										break;
+									}
+								if (!row)
+									break;
+								h++;
+							}
+						}
+						e = block_of (c, (guint16) (key & 0xffff));
+						out = (e->mode == LRG_VOXEL_RENDER_TRANSPARENT || e->mode == LRG_VOXEL_RENDER_LIQUID)
+						      ? transparent : opaque;
+						if (out != NULL)
+							emit_quad (c, out, e, d, s, k, iu, iv, w, h,
+							           (guint) ((key >> 16) & 0xff),
+							           (guint32) ((key >> 24) & 0xffffffffu), textured);
+						for (y = 0; y < h; y++)
+							for (x = 0; x < w; x++)
+								mask[iu + x + su * (iv + y)] = 0;
+						iu += w;
+					}
+			}
+		}
+	}
+}
+
+/* ==========================================================================
+ * Surface nets
+ * ========================================================================== */
+
+/* sample_density:
+ * Density of a padded cell for the smooth surface. Smooth blocks are
+ * inside (their stored density, else 255); air keeps a stored density
+ * below the iso level so the surface lands between samples where it was
+ * sculpted; every other block is outside. */
+static inline guint8
+sample_density (const Ctx *c,
+                gsize      i)
+{
+	guint16 id = c->ids[i];
+	const LrgVoxelBlockEntry *e;
+
+	if (id == LRG_VOXEL_AIR)
+		return (c->density != NULL) ? MIN (c->density[i], LRG_VOXEL_DENSITY_ISO - 1) : 0;
+	e = block_of (c, id);
+	if (!e->smooth)
+		return 0;
+	return (c->density != NULL) ? MAX (c->density[i], LRG_VOXEL_DENSITY_ISO) : 255;
+}
+
+/* mesh_smooth:
+ * Surface nets over the padded density. */
+static void
+mesh_smooth (const Ctx        *c,
+             LrgVoxelMeshData *out)
+{
+	static const gint corner_off[8][3] = {
+		{ 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 },
+		{ 0, 0, 1 }, { 1, 0, 1 }, { 0, 1, 1 }, { 1, 1, 1 }
+	};
+	static const gint edges[12][2] = {
+		{ 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 },
+		{ 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 },
+		{ 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 }
+	};
+	g_autofree guint8  *dens = NULL;
+	g_autofree guint32 *vert = NULL;
+	gsize n_padded;
+	gsize i;
+	gint  C[3];
+	gint  x;
+	gint  y;
+	gint  z;
+	gboolean any = FALSE;
+
+	/* densities of the whole padded box; skip regions without smooth blocks */
+	n_padded = (gsize) c->P[0] * c->P[1] * c->P[2];
+	dens = g_new (guint8, n_padded);
+	for (i = 0; i < n_padded; i++)
+	{
+		dens[i] = sample_density (c, i);
+		if (dens[i] >= LRG_VOXEL_DENSITY_ISO)
+			any = TRUE;
+	}
+	if (!any)
+		return;
+
+	/* cells c in -1 .. S-1 on each axis: index c + 1 */
+	C[0] = c->S[0] + 1;
+	C[1] = c->S[1] + 1;
+	C[2] = c->S[2] + 1;
+	vert = g_new (guint32, (gsize) C[0] * C[1] * C[2]);
+	for (i = 0; i < (gsize) C[0] * C[1] * C[2]; i++)
+		vert[i] = G_MAXUINT32;
+
+	/* one vertex per cell whose corners straddle the iso level */
+	for (z = -1; z < c->S[2]; z++)
+		for (y = -1; y < c->S[1]; y++)
+			for (x = -1; x < c->S[0]; x++)
+			{
+				gfloat  dc[8];
+				guint   mask = 0;
+				gfloat  sum[3] = { 0.0f, 0.0f, 0.0f };
+				guint   n = 0;
+				gfloat  g[3];
+				gfloat  len;
+				gint    k;
+				gint    best = 0;
+				gint    worst = 0;
+				const LrgVoxelBlockEntry *e;
+				gfloat  lf;
+				gsize   ci;
+
+				for (k = 0; k < 8; k++)
+				{
+					dc[k] = (gfloat) dens[pidx (c, x + corner_off[k][0], y + corner_off[k][1],
+					                             z + corner_off[k][2])];
+					if (dc[k] >= LRG_VOXEL_DENSITY_ISO)
+						mask |= 1u << k;
+					if (dc[k] > dc[best])
+						best = k;
+					if (dc[k] < dc[worst])
+						worst = k;
+				}
+				if (mask == 0 || mask == 0xff)
+					continue;
+
+				/* the mean of the edge crossings, in cell-local [0, 1] */
+				for (k = 0; k < 12; k++)
+				{
+					gint   a = edges[k][0];
+					gint   b = edges[k][1];
+					gfloat t;
+					gint   m;
+
+					if (((mask >> a) & 1) == ((mask >> b) & 1))
+						continue;
+					t = ((gfloat) LRG_VOXEL_DENSITY_ISO - dc[a]) / (dc[b] - dc[a]);
+					for (m = 0; m < 3; m++)
+						sum[m] += (gfloat) corner_off[a][m] +
+						          t * (gfloat) (corner_off[b][m] - corner_off[a][m]);
+					n++;
+				}
+
+				/* outward normal: down the density gradient */
+				g[0] = (dc[1] + dc[3] + dc[5] + dc[7]) - (dc[0] + dc[2] + dc[4] + dc[6]);
+				g[1] = (dc[2] + dc[3] + dc[6] + dc[7]) - (dc[0] + dc[1] + dc[4] + dc[5]);
+				g[2] = (dc[4] + dc[5] + dc[6] + dc[7]) - (dc[0] + dc[1] + dc[2] + dc[3]);
+				len = sqrtf (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+				if (len > 1e-6f)
+				{
+					g[0] = -g[0] / len;
+					g[1] = -g[1] / len;
+					g[2] = -g[2] / len;
+				}
+				else
+				{
+					g[0] = 0.0f;
+					g[1] = 1.0f;
+					g[2] = 0.0f;
+				}
+
+				/* colour of the densest corner, light of the emptiest */
+				e = block_of (c, c->ids[pidx (c, x + corner_off[best][0], y + corner_off[best][1],
+				                              z + corner_off[best][2])]);
+				lf = light_factor (c, light_at (c, pidx (c, x + corner_off[worst][0],
+				                                          y + corner_off[worst][1],
+				                                          z + corner_off[worst][2])));
+				if (c->self->face_shading)
+					lf *= 0.7f + 0.3f * MAX (g[1], 0.0f);
+				ci = (gsize) (x + 1) + (gsize) C[0] * ((gsize) (y + 1) + (gsize) C[1] * (gsize) (z + 1));
+				{
+					gfloat tu = 0.0f;
+					gfloat tv = 0.0f;
+
+					/* smooth surfaces are untextured: the white tile */
+					if (c->atlas)
+						tile_uv (c, c->tiles_x * (c->rows - 1), 0.5f, 0.5f, &tu, &tv);
+					vert[ci] = lrg_voxel_mesh_data_add_vertex (
+						out,
+						(gfloat) x + 0.5f + sum[0] / (gfloat) n,
+						(gfloat) y + 0.5f + sum[1] / (gfloat) n,
+						(gfloat) z + 0.5f + sum[2] / (gfloat) n,
+						g[0], g[1], g[2], tu, tv,
+						(guint8) CLAMP ((gint) lrintf (e->color[0] * lf), 0, 255),
+						(guint8) CLAMP ((gint) lrintf (e->color[1] * lf), 0, 255),
+						(guint8) CLAMP ((gint) lrintf (e->color[2] * lf), 0, 255),
+						255);
+				}
+			}
+
+	/* one quad per sign-changing sample edge whose lower end is inside */
+	for (z = 0; z < c->S[2]; z++)
+		for (y = 0; y < c->S[1]; y++)
+			for (x = 0; x < c->S[0]; x++)
+			{
+				gint     p[3] = { x, y, z };
+				gboolean in0 = dens[pidx (c, x, y, z)] >= LRG_VOXEL_DENSITY_ISO;
+				gint     a;
+
+				for (a = 0; a < 3; a++)
+				{
+					gint     q[3];
+					gint     b = (a + 1) % 3;
+					gint     cc = (a + 2) % 3;
+					gboolean in1;
+					guint32  vq[4];
+					gint     j;
+					gboolean ok = TRUE;
+
+					memcpy (q, p, sizeof (q));
+					q[a] += 1;
+					in1 = dens[pidx3 (c, q)] >= LRG_VOXEL_DENSITY_ISO;
+					if (in0 == in1)
+						continue;
+
+					/* the four cells around the edge, counter-clockwise from +a */
+					for (j = 0; j < 4; j++)
+					{
+						static const gint ob[4] = { 0, 1, 1, 0 };
+						static const gint oc[4] = { 0, 0, 1, 1 };
+						gint cell[3];
+						gsize ci;
+
+						memcpy (cell, p, sizeof (cell));
+						cell[b] -= ob[j];
+						cell[cc] -= oc[j];
+						ci = (gsize) (cell[0] + 1) + (gsize) C[0] *
+						     ((gsize) (cell[1] + 1) + (gsize) C[1] * (gsize) (cell[2] + 1));
+						vq[j] = vert[ci];
+						if (vq[j] == G_MAXUINT32)
+							ok = FALSE;
+					}
+					if (!ok)
+						continue;
+					/*
+					 * The cells sit at (+,+), (-,+), (-,-), (+,-) in (b, c), which
+					 * is counter-clockwise seen from +a (b x c = a). Solid on the
+					 * low side means the surface faces +a: keep that order;
+					 * otherwise reverse it.
+					 */
+					if (in0)
+					{
+						lrg_voxel_mesh_data_add_triangle (out, vq[0], vq[1], vq[2]);
+						lrg_voxel_mesh_data_add_triangle (out, vq[0], vq[2], vq[3]);
+					}
+					else
+					{
+						lrg_voxel_mesh_data_add_triangle (out, vq[0], vq[3], vq[2]);
+						lrg_voxel_mesh_data_add_triangle (out, vq[0], vq[2], vq[1]);
+					}
+				}
+			}
+}
+
+/* ==========================================================================
+ * Entry points
+ * ========================================================================== */
+
+gboolean
+lrg_voxel_mesher_mesh_padded (LrgVoxelMesher   *self,
+                              const guint16    *ids,
+                              const guint8     *light,
+                              const guint8     *density,
+                              guint             size_x,
+                              guint             size_y,
+                              guint             size_z,
+                              LrgVoxelMeshData *opaque,
+                              LrgVoxelMeshData *transparent)
+{
+	Ctx   c;
+	guint tiles_y;
+	guint l;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+	g_return_val_if_fail (ids != NULL, FALSE);
+
+	if (size_x == 0 || size_y == 0 || size_z == 0 ||
+	    size_x > MAX_REGION_EDGE || size_y > MAX_REGION_EDGE || size_z > MAX_REGION_EDGE)
+		return FALSE;
+
+	memset (&c, 0, sizeof (c));
+	c.self = self;
+	c.blocks = lrg_voxel_block_registry_peek_entries (self->registry, &c.n_blocks);
+	c.ids = ids;
+	c.light = light;
+	c.density = density;
+	c.S[0] = (gint) size_x;
+	c.S[1] = (gint) size_y;
+	c.S[2] = (gint) size_z;
+	c.P[0] = c.S[0] + 2;
+	c.P[1] = c.S[1] + 2;
+	c.P[2] = c.S[2] + 2;
+	c.atlas = lrg_voxel_block_registry_get_atlas (self->registry, &c.tiles_x, &tiles_y) != NULL;
+	c.rows = tiles_y + 1;
+
+	/* brightness of light levels 0..15: a gentle curve above the floor */
+	for (l = 0; l < 16; l++)
+		c.light_lut[l] = self->min_light +
+		                 (1.0f - self->min_light) * powf ((gfloat) l / 15.0f, 1.4f);
+
+	mesh_blocky (&c, opaque, transparent);
+	if (opaque != NULL)
+		mesh_smooth (&c, opaque);
+	return TRUE;
+}
+
+gboolean
+lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
+                              LrgVoxelSource   *source,
+                              gint              x0,
+                              gint              y0,
+                              gint              z0,
+                              guint             size_x,
+                              guint             size_y,
+                              guint             size_z,
+                              LrgVoxelMeshData *opaque,
+                              LrgVoxelMeshData *transparent)
+{
+	g_autofree guint16 *ids = NULL;
+	g_autofree guint8  *light = NULL;
+	g_autofree guint8  *density = NULL;
+	guint px;
+	guint py;
+	guint pz;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+	g_return_val_if_fail (LRG_IS_VOXEL_SOURCE (source), FALSE);
+
+	if (size_x == 0 || size_y == 0 || size_z == 0 ||
+	    size_x > MAX_REGION_EDGE || size_y > MAX_REGION_EDGE || size_z > MAX_REGION_EDGE)
+		return FALSE;
+	px = size_x + 2;
+	py = size_y + 2;
+	pz = size_z + 2;
+	ids = g_new (guint16, (gsize) px * py * pz);
+	lrg_voxel_source_copy_region (source, x0 - 1, y0 - 1, z0 - 1, px, py, pz, ids);
+	density = g_new (guint8, (gsize) px * py * pz);
+	if (LRG_IS_VOXEL_WORLD (source))
+	{
+		light = g_new (guint8, (gsize) px * py * pz);
+		lrg_voxel_world_copy_channels (LRG_VOXEL_WORLD (source), x0 - 1, y0 - 1, z0 - 1,
+		                               px, py, pz, light, density);
+	}
+	else
+	{
+		guint x;
+		guint y;
+		guint z;
+		gsize i = 0;
+
+		for (z = 0; z < pz; z++)
+			for (y = 0; y < py; y++)
+				for (x = 0; x < px; x++)
+					density[i++] = lrg_voxel_source_get_density (source, x0 - 1 + (gint) x,
+					                                             y0 - 1 + (gint) y, z0 - 1 + (gint) z);
+	}
+	return lrg_voxel_mesher_mesh_padded (self, ids, light, density, size_x, size_y, size_z,
+	                                     opaque, transparent);
+}
+
+gboolean
+lrg_voxel_mesher_mesh_chunk (LrgVoxelMesher   *self,
+                             LrgVoxelWorld    *world,
+                             gint              cx,
+                             gint              cy,
+                             gint              cz,
+                             LrgVoxelMeshData *opaque,
+                             LrgVoxelMeshData *transparent)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (world), FALSE);
+
+	return lrg_voxel_mesher_mesh_region (self, LRG_VOXEL_SOURCE (world),
+	                                     cx * LRG_VOXEL_CHUNK_SIZE, cy * LRG_VOXEL_CHUNK_SIZE,
+	                                     cz * LRG_VOXEL_CHUNK_SIZE, LRG_VOXEL_CHUNK_SIZE,
+	                                     LRG_VOXEL_CHUNK_SIZE, LRG_VOXEL_CHUNK_SIZE,
+	                                     opaque, transparent);
+}
+
+gboolean
+lrg_voxel_mesher_mesh_volume (LrgVoxelMesher   *self,
+                              LrgVoxelVolume   *volume,
+                              LrgVoxelMeshData *opaque,
+                              LrgVoxelMeshData *transparent)
+{
+	guint sx;
+	guint sy;
+	guint sz;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+	g_return_val_if_fail (LRG_IS_VOXEL_VOLUME (volume), FALSE);
+
+	lrg_voxel_volume_get_size (volume, &sx, &sy, &sz);
+	return lrg_voxel_mesher_mesh_region (self, LRG_VOXEL_SOURCE (volume), 0, 0, 0, sx, sy, sz,
+	                                     opaque, transparent);
+}
