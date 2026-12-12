@@ -1,0 +1,47 @@
+# Generator recipe of examples/game-voxel-world.c (stream scene).
+# Block names come from blocks.yaml in this directory.
+generator: noise
+seed: 7
+terrain: { base: 34, amplitude: 11, scale: 0.011, octaves: 5 }
+mountains: { amplitude: 66, scale: 0.0035 }
+sea: { level: 30, block: water }
+caves: { scale: 0.032, threshold: 0.075, min-depth: 6 }
+biome-scale: 0.0028
+biomes:
+  # cold peaks and high ground
+  - name: tundra
+    temperature: [0.0, 0.32]
+    surface: snow
+    filler: stone
+    filler-depth: 1
+    stone: stone
+  # hot and dry
+  - name: desert
+    temperature: [0.66, 1.0]
+    moisture: [0.0, 0.42]
+    surface: sand
+    filler: sand
+    filler-depth: 5
+    stone: stone
+  # wet lowlands: rolling smooth moss hills meshed with surface nets
+  - name: highlands
+    temperature: [0.3, 0.7]
+    moisture: [0.56, 1.0]
+    surface: moss
+    filler: rock
+    filler-depth: 3
+    stone: rock
+  - name: forest
+    moisture: [0.45, 1.0]
+    surface: grass
+    filler: dirt
+    stone: stone
+    trees: { density: 0.45, log: log, leaves: leaves }
+  - name: plains
+    surface: grass
+    filler: dirt
+    stone: stone
+    trees: { density: 0.05, log: log, leaves: leaves }
+ores:
+  - { block: ore, chance: 0.012, min-y: -64, max-y: 26 }
+  - { block: gold, chance: 0.002, min-y: -64, max-y: 0 }

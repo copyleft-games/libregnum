@@ -83,6 +83,27 @@ lrg_voxel_renderer_release_gpu (renderer);
 - Surface nets can make non-manifold edges (a cell face whose 4 edges all change sign); test closure as "every welded edge used an even number of times".
 - Example: `examples/game-voxel-world.c` (`--view overview|house|rock --screenshot F --frames N`; run from `examples/` under `build-aux/xrun.sh`).
 
+## Generation and streaming (generator.org, streaming.org)
+
+```c
+gen = lrg_voxel_noise_generator_new_from_file (registry, "data/world.rvgen", &error);   /* biomes, caves, ores, trees */
+streamer = lrg_voxel_streamer_new (world, LRG_VOXEL_GENERATOR (gen));
+lrg_voxel_streamer_set_region_store (streamer, store);   /* edits saved on unload, restored on return */
+lrg_voxel_streamer_set_renderer (streamer, renderer);    /* meshing on workers */
+lrg_voxel_streamer_set_load_radius (streamer, 12); lrg_voxel_streamer_set_height_range (streamer, -1, 3);
+lrg_voxel_streamer_set_lod (streamer, 2, 6);
+viewer = lrg_voxel_streamer_add_viewer (streamer, x, y, z);
+/* each frame */ lrg_voxel_streamer_set_viewer (streamer, viewer, x, y, z); lrg_voxel_streamer_update (streamer);
+```
+
+- Generators are pure functions of (settings, seed, chunk coordinate): thread safe, order independent. Custom ones subclass `LrgVoxelGenerator` (`generate_chunk`), use `lrg_voxel_hash3()` for random decisions, never `g_random_*`.
+- Mountains are bounded by their amplitude (smoothstep mask): size the height range to `base + amplitude + mountains`.
+- A biome with a smooth surface block writes density (128 + 64 d) and meshes with surface nets.
+- Trees and stamps belong to xz cells, so every chunk draws its share of a canopy that spans chunks.
+- Changing terrain output must regenerate `tests/golden/voxel-generator.golden` (`LRG_UPDATE_GOLDEN=1`) and say so: old saves regenerate differently.
+- Workers use a `GThreadPool` (no main loop needed); full-detail meshes wait for all 26 neighbours that will load; LOD meshes are downsampled and closed at their borders. `wait_idle()` for loading screens and tests; drop the streamer before the world.
+- Profiler sections: `voxel-stream`, `voxel-draw`.
+
 ## Tests
 
-`tests/test-voxel-{chunk,world,raycast,region,blocks,mesher,render}.c` (render: GPU cases need `build-aux/xrun.sh`). Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.
+`tests/test-voxel-{chunk,world,raycast,region,blocks,mesher,render,generator,streamer}.c` (render: GPU cases need `build-aux/xrun.sh`). Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.

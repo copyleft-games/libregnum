@@ -777,14 +777,20 @@ mesh_smooth (const Ctx        *c,
 				gfloat  lf;
 				gsize   ci;
 
+				best = -1;
 				for (k = 0; k < 8; k++)
 				{
 					dc[k] = (gfloat) dens[pidx (c, x + corner_off[k][0], y + corner_off[k][1],
 					                             z + corner_off[k][2])];
 					if (dc[k] >= LRG_VOXEL_DENSITY_ISO)
+					{
 						mask |= 1u << k;
-					if (dc[k] > dc[best])
-						best = k;
+						/* the colour comes from the uppermost inside corner (the
+						 * densest of those): grass and moss on top, rock below */
+						if (best < 0 || corner_off[k][1] > corner_off[best][1] ||
+						    (corner_off[k][1] == corner_off[best][1] && dc[k] > dc[best]))
+							best = k;
+					}
 					if (dc[k] < dc[worst])
 						worst = k;
 				}
@@ -826,7 +832,7 @@ mesh_smooth (const Ctx        *c,
 					g[2] = 0.0f;
 				}
 
-				/* colour of the densest corner, light of the emptiest */
+				/* colour of the uppermost inside corner, light of the emptiest */
 				e = block_of (c, c->ids[pidx (c, x + corner_off[best][0], y + corner_off[best][1],
 				                              z + corner_off[best][2])]);
 				lf = light_factor (c, light_at (c, pidx (c, x + corner_off[worst][0],

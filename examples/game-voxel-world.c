@@ -20,6 +20,7 @@
 #include <rlgl.h>
 
 #define DEFAULT_BLOCKS "data/voxel/blocks.yaml"
+#define DEFAULT_RECIPE "data/voxel/world.rvgen"
 #define DEMO_CHUNKS_X  (4)
 #define DEMO_CHUNKS_Z  (4)
 
@@ -290,16 +291,107 @@ orbit_apply (const Orbit *o,
 	lrg_camera3d_set_target_xyz (camera, o->target[0], o->target[1], o->target[2]);
 }
 
-/* view_preset:
- * Named camera placements for screenshots. */
+/* find_biome:
+ * The nearest column (searching outward) whose biome has this name. */
 static gboolean
-view_preset (const gchar *name,
-             Orbit       *o)
+find_biome (LrgVoxelNoiseGenerator *gen,
+            const gchar            *name,
+            gint                   *out_x,
+            gint                   *out_z)
 {
+	gint r;
+
+	for (r = 0; r <= 4000; r += 24)
+	{
+		gint k;
+
+		for (k = 0; k < 16; k++)
+		{
+			gdouble a = (gdouble) k / 16.0 * 2.0 * G_PI;
+			gint    x = (gint) lrint (cos (a) * r);
+			gint    z = (gint) lrint (sin (a) * r);
+			guint   b = lrg_voxel_noise_generator_biome_at (gen, x, z);
+			gfloat  h = lrg_voxel_noise_generator_height_at (gen, (gfloat) x, (gfloat) z);
+
+			if (g_strcmp0 (lrg_voxel_noise_generator_get_biome_name (gen, b), name) == 0 && h > 31.0f)
+			{
+				gint dx;
+				gint dz;
+				gboolean wide = TRUE;
+
+				/* the biome must also cover the ring around the column */
+				for (dz = -24; dz <= 24 && wide; dz += 24)
+					for (dx = -24; dx <= 24 && wide; dx += 24)
+						if (g_strcmp0 (lrg_voxel_noise_generator_get_biome_name (
+						                   gen, lrg_voxel_noise_generator_biome_at (gen, x + dx, z + dz)),
+						               name) != 0)
+							wide = FALSE;
+				if (!wide)
+					continue;
+				*out_x = x;
+				*out_z = z;
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+/* view_preset:
+ * Named camera placements for screenshots; @gen is the stream scene's
+ * generator (NULL for the island). */
+static gboolean
+view_preset (const gchar            *name,
+             LrgVoxelNoiseGenerator *gen,
+             Orbit                  *o)
+{
+	o->spin = FALSE;
+	if (gen != NULL)
+	{
+		gint x = 0;
+		gint z = 0;
+
+		if (name != NULL && g_strcmp0 (name, "highlands") == 0 && !find_biome (gen, "highlands", &x, &z))
+			return FALSE;
+		if (name != NULL && g_strcmp0 (name, "desert") == 0 && !find_biome (gen, "desert", &x, &z))
+			return FALSE;
+		if (name != NULL && g_strcmp0 (name, "ground") == 0 && !find_biome (gen, "forest", &x, &z))
+			return FALSE;
+		o->target[0] = (gfloat) x;
+		o->target[1] = MAX (lrg_voxel_noise_generator_height_at (gen, (gfloat) x, (gfloat) z), 30.0f);
+		o->target[2] = (gfloat) z;
+		if (name == NULL || g_strcmp0 (name, "overview") == 0)
+		{
+			o->yaw = 0.6f;
+			o->pitch = 0.5f;
+			o->distance = 230.0f;
+		}
+		else if (g_strcmp0 (name, "ground") == 0)
+		{
+			o->yaw = 2.2f;
+			o->pitch = 0.32f;
+			o->distance = 75.0f;
+		}
+		else if (g_strcmp0 (name, "lod") == 0)
+		{
+			o->yaw = 0.3f;
+			o->pitch = 1.1f;
+			o->distance = 640.0f;
+		}
+		else if (g_strcmp0 (name, "highlands") == 0 || g_strcmp0 (name, "desert") == 0)
+		{
+			o->yaw = 1.0f;
+			o->pitch = 0.45f;
+			o->distance = 120.0f;
+		}
+		else
+			return FALSE;
+		return TRUE;
+	}
+
 	o->target[0] = 64.0f;
 	o->target[1] = 14.0f;
 	o->target[2] = 64.0f;
-	o->spin = FALSE;
 	if (name == NULL || g_strcmp0 (name, "overview") == 0)
 	{
 		o->yaw = 0.75f;
@@ -333,18 +425,19 @@ view_preset (const gchar *name,
  * Headless self-test
  * ========================================================================== */
 
-/* default_blocks_path:
- * The registry next to the working directory, or next to the binary
+/* default_data_path:
+ * A data file next to the working directory, or next to the binary
  * (examples/build/<type>/examples/ -> examples/). */
 static gchar *
-default_blocks_path (const gchar *argv0)
+default_data_path (const gchar *argv0,
+                   const gchar *relative)
 {
 	g_autofree gchar *dir = NULL;
 
-	if (g_file_test (DEFAULT_BLOCKS, G_FILE_TEST_IS_REGULAR))
-		return g_strdup (DEFAULT_BLOCKS);
+	if (g_file_test (relative, G_FILE_TEST_IS_REGULAR))
+		return g_strdup (relative);
 	dir = g_path_get_dirname (argv0);
-	return g_build_filename (dir, "..", "..", "..", DEFAULT_BLOCKS, NULL);
+	return g_build_filename (dir, "..", "..", "..", relative, NULL);
 }
 
 /* self_test:
@@ -353,6 +446,7 @@ default_blocks_path (const gchar *argv0)
 static gint
 self_test (LrgVoxelWorld *world,
            const Ids     *ids,
+           const gchar   *recipe,
            const gchar   *out_dir)
 {
 	g_autoptr(LrgVoxelMesher)      mesher = lrg_voxel_mesher_new (lrg_voxel_world_get_registry (world));
@@ -368,6 +462,7 @@ self_test (LrgVoxelWorld *world,
 	LrgVoxelRayHit hit;
 	guint   i;
 	guint   reloaded = 0;
+	guint   streamed = 0;
 
 	/* every chunk meshes headless */
 	for (i = 0; i + 2 < coords->len; i += 3)
@@ -434,13 +529,41 @@ self_test (LrgVoxelWorld *world,
 		}
 	}
 
+	/* the stream scene: a small radius around the origin, headless */
+	{
+		g_autoptr(LrgVoxelWorld)          sworld = lrg_voxel_world_new ();
+		g_autoptr(LrgVoxelNoiseGenerator) gen = NULL;
+		g_autoptr(LrgVoxelStreamer)       streamer = NULL;
+		LrgVoxelStreamerStats             st;
+
+		lrg_voxel_world_set_registry (sworld, lrg_voxel_world_get_registry (world));
+		gen = lrg_voxel_noise_generator_new_from_file (lrg_voxel_world_get_registry (world), recipe, &error);
+		if (gen == NULL)
+		{
+			g_printerr ("game-voxel-world: %s\n", error->message);
+			return 1;
+		}
+		streamer = lrg_voxel_streamer_new (sworld, LRG_VOXEL_GENERATOR (gen));
+		lrg_voxel_streamer_set_load_radius (streamer, 2);
+		lrg_voxel_streamer_set_height_range (streamer, 0, 2);
+		lrg_voxel_streamer_add_viewer (streamer, 0.0, 40.0, 0.0);
+		if (!lrg_voxel_streamer_wait_idle (streamer, 120000))
+		{
+			g_printerr ("game-voxel-world: streaming did not finish\n");
+			return 1;
+		}
+		lrg_voxel_streamer_get_stats (streamer, &st);
+		streamed = st.loaded;
+	}
+
 	text = g_strdup_printf ("chunks: %u\n"
+	                        "streamed-chunks: %u\n"
 	                        "reloaded-chunks: %u\n"
 	                        "opaque-triangles: %" G_GUINT64_FORMAT "\n"
 	                        "transparent-triangles: %" G_GUINT64_FORMAT "\n"
 	                        "roof-hit: [%d, %d, %d]\n"
 	                        "checksum: \"%016" G_GINT64_MODIFIER "x\"\n",
-	                        coords->len / 3, reloaded, triangles, transparent,
+	                        coords->len / 3, streamed, reloaded, triangles, transparent,
 	                        hit.x, hit.y, hit.z, checksum);
 	if (!g_file_set_contents (report, text, -1, &error))
 	{
@@ -460,47 +583,59 @@ int
 main (int   argc,
       char *argv[])
 {
-	g_autoptr(GOptionContext)        ctx = NULL;
-	g_autoptr(GError)                error = NULL;
-	g_autoptr(GrlWindow)             window = NULL;
-	g_autoptr(LrgVoxelWorld)         world = NULL;
-	g_autoptr(LrgVoxelRenderer)      renderer = NULL;
-	g_autoptr(LrgLightSet)           lights = NULL;
-	g_autoptr(LrgCamera3D)           camera = NULL;
-	g_autoptr(GrlColor)              ambient = NULL;
-	g_autoptr(GrlColor)              sun_color = NULL;
-	g_autoptr(GrlVector3)            sun_dir = NULL;
-	g_autofree gchar                *opt_screenshot = NULL;
-	g_autofree gchar                *opt_blocks = NULL;
-	g_autofree gchar                *opt_view = NULL;
-	gint                             opt_frames = 60;
-	gint                             opt_width = 1920;
-	gint                             opt_height = 1080;
-	gint                             opt_seed = 7;
-	gboolean                         opt_license = FALSE;
-	gboolean                         opt_unlit = FALSE;
-	gboolean                         opt_self_test = FALSE;
-	g_autofree gchar                *opt_out = NULL;
-	Orbit                            orbit;
-	Ids                              ids;
-	gint                             frame = 0;
+	g_autoptr(GOptionContext)         ctx = NULL;
+	g_autoptr(GError)                 error = NULL;
+	g_autoptr(GrlWindow)              window = NULL;
+	g_autoptr(LrgVoxelWorld)          world = NULL;
+	g_autoptr(LrgVoxelRenderer)       renderer = NULL;
+	g_autoptr(LrgVoxelNoiseGenerator) generator = NULL;
+	g_autoptr(LrgVoxelStreamer)       streamer = NULL;
+	g_autoptr(LrgLightSet)            lights = NULL;
+	g_autoptr(LrgCamera3D)            camera = NULL;
+	g_autoptr(GrlColor)               ambient = NULL;
+	g_autoptr(GrlColor)               sun_color = NULL;
+	g_autoptr(GrlVector3)             sun_dir = NULL;
+	g_autofree gchar                 *opt_screenshot = NULL;
+	g_autofree gchar                 *opt_blocks = NULL;
+	g_autofree gchar                 *opt_recipe = NULL;
+	g_autofree gchar                 *opt_view = NULL;
+	g_autofree gchar                 *opt_scene = NULL;
+	g_autofree gchar                 *opt_out = NULL;
+	gint                              opt_frames = 60;
+	gint                              opt_width = 1920;
+	gint                              opt_height = 1080;
+	gint                              opt_seed = -1;
+	gint                              opt_radius = 14;
+	gboolean                          opt_license = FALSE;
+	gboolean                          opt_unlit = FALSE;
+	gboolean                          opt_self_test = FALSE;
+	gboolean                          stream;
+	guint                             viewer = 0;
+	Orbit                             orbit;
+	Ids                               ids;
+	gint                              frame = 0;
 
 	GOptionEntry entries[] = {
-		{ "seed", 0, 0, G_OPTION_ARG_INT, &opt_seed, "Terrain seed (default 7)", "N" },
+		{ "scene", 0, 0, G_OPTION_ARG_STRING, &opt_scene,
+		  "stream (an endless generated world, default) or island (a hand-built 4 x 4 chunk island)", "NAME" },
+		{ "seed", 0, 0, G_OPTION_ARG_INT, &opt_seed, "World seed (default: the recipe's, 7 for the island)", "N" },
 		{ "view", 'v', 0, G_OPTION_ARG_STRING, &opt_view,
-		  "Camera preset: overview, house, rock (default overview)", "NAME" },
+		  "Camera preset. stream: overview, ground, lod, highlands, desert; island: overview, house, rock", "NAME" },
+		{ "radius", 'r', 0, G_OPTION_ARG_INT, &opt_radius, "Stream load radius in chunks (default 14)", "N" },
 		{ "blocks", 'b', 0, G_OPTION_ARG_FILENAME, &opt_blocks,
 		  "Block registry YAML (default " DEFAULT_BLOCKS ")", "PATH" },
+		{ "recipe", 0, 0, G_OPTION_ARG_FILENAME, &opt_recipe,
+		  "Generator recipe of the stream scene (default " DEFAULT_RECIPE ")", "PATH" },
 		{ "unlit", 0, 0, G_OPTION_ARG_NONE, &opt_unlit,
 		  "Draw with raylib's default shader and baked face shading", NULL },
 		{ "screenshot", 's', 0, G_OPTION_ARG_FILENAME, &opt_screenshot,
-		  "Save a PNG after --frames frames and exit", "PATH" },
+		  "Wait until the view is streamed in, save a PNG after --frames frames and exit", "PATH" },
 		{ "frames", 'f', 0, G_OPTION_ARG_INT, &opt_frames,
 		  "Frames rendered before --screenshot (default 60)", "N" },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &opt_width, "Window width (default 1920)", "PX" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &opt_height, "Window height (default 1080)", "PX" },
 		{ "self-test", 0, 0, G_OPTION_ARG_NONE, &opt_self_test,
-		  "Build, mesh, pick, save and reload headless, write a report to --out, and exit", NULL },
+		  "Build, mesh, pick, save, reload and stream headless, write a report to --out, and exit", NULL },
 		{ "out", 'o', 0, G_OPTION_ARG_FILENAME, &opt_out,
 		  "Directory for --self-test output (default .)", "DIR" },
 		{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license, "Show the license and exit", NULL },
@@ -510,13 +645,14 @@ main (int   argc,
 	ctx = g_option_context_new ("- a voxel world with libregnum's voxel module");
 	g_option_context_add_main_entries (ctx, entries, NULL);
 	g_option_context_set_description (ctx,
-		"Keys: arrows / right mouse drag orbit, wheel or +/- zoom, Space automatic orbit,\n"
-		"Esc quit.\n\n"
+		"Keys: arrows / right mouse drag orbit, wheel or +/- zoom, W A S D move the stream\n"
+		"viewer, Space automatic orbit, Esc quit.\n\n"
 		"Examples (from the examples/ directory):\n"
 		"  game-voxel-world\n"
-		"  game-voxel-world --view house --screenshot house.png --frames 30\n"
-		"  game-voxel-world --seed 42 --view rock\n"
-		"  game-voxel-world --unlit --screenshot unlit.png\n"
+		"  game-voxel-world --view lod --screenshot lod.png --frames 30\n"
+		"  game-voxel-world --seed 42 --view highlands\n"
+		"  game-voxel-world --scene island --view house --screenshot house.png\n"
+		"  game-voxel-world --scene island --unlit --screenshot unlit.png\n"
 		"  game-voxel-world --self-test --out /tmp/voxel\n");
 	if (!g_option_context_parse (ctx, &argc, &argv, &error))
 	{
@@ -528,16 +664,19 @@ main (int   argc,
 		g_print ("%s", license_text);
 		return 0;
 	}
-	if (opt_blocks == NULL)
-		opt_blocks = default_blocks_path (argv[0]);
-	if (!view_preset (opt_view, &orbit))
+	if (opt_scene != NULL && g_strcmp0 (opt_scene, "stream") != 0 && g_strcmp0 (opt_scene, "island") != 0)
 	{
-		g_printerr ("game-voxel-world: unknown view '%s'\n", opt_view);
+		g_printerr ("game-voxel-world: unknown scene '%s'\n", opt_scene);
 		return 2;
 	}
+	stream = (g_strcmp0 (opt_scene, "island") != 0);
+	if (opt_blocks == NULL)
+		opt_blocks = default_data_path (argv[0], DEFAULT_BLOCKS);
+	if (opt_recipe == NULL)
+		opt_recipe = default_data_path (argv[0], DEFAULT_RECIPE);
 	opt_frames = MAX (opt_frames, 1);
 
-	/* the world: registry from YAML, then the scene */
+	/* the world and its block registry */
 	world = lrg_voxel_world_new ();
 	if (!lrg_voxel_block_registry_load_from_file (lrg_voxel_world_get_registry (world), opt_blocks, &error))
 	{
@@ -549,11 +688,34 @@ main (int   argc,
 		g_printerr ("game-voxel-world: %s lacks the example's blocks\n", opt_blocks);
 		return 1;
 	}
-	build_world (world, &ids, (guint32) opt_seed);
 	if (opt_self_test)
-		return self_test (world, &ids, (opt_out != NULL) ? opt_out : ".");
+	{
+		build_world (world, &ids, (opt_seed >= 0) ? (guint32) opt_seed : 7);
+		return self_test (world, &ids, opt_recipe, (opt_out != NULL) ? opt_out : ".");
+	}
 
-	/* window, camera, lights */
+	/* the scene: a generator and a streamer, or the hand-built island */
+	if (stream)
+	{
+		generator = lrg_voxel_noise_generator_new_from_file (lrg_voxel_world_get_registry (world), opt_recipe,
+		                                                     &error);
+		if (generator == NULL)
+		{
+			g_printerr ("game-voxel-world: %s\n", error->message);
+			return 1;
+		}
+		if (opt_seed >= 0)
+			lrg_voxel_generator_set_seed (LRG_VOXEL_GENERATOR (generator), (guint32) opt_seed);
+	}
+	else
+		build_world (world, &ids, (opt_seed >= 0) ? (guint32) opt_seed : 7);
+	if (!view_preset (opt_view, generator, &orbit))
+	{
+		g_printerr ("game-voxel-world: unknown view '%s' (or its biome is not near the origin)\n", opt_view);
+		return 2;
+	}
+
+	/* window, camera, lights, renderer */
 	SetConfigFlags (FLAG_MSAA_4X_HINT);
 	window = grl_window_new (opt_width, opt_height, "libregnum - voxel world");
 	grl_window_set_target_fps (window, 60);
@@ -572,14 +734,55 @@ main (int   argc,
 	else
 		lrg_voxel_renderer_set_shader (renderer, lrg_light_set_get_shader (lights));
 
+	if (stream)
+	{
+		streamer = lrg_voxel_streamer_new (world, LRG_VOXEL_GENERATOR (generator));
+		lrg_voxel_streamer_set_renderer (streamer, renderer);
+		lrg_voxel_streamer_set_load_radius (streamer, (guint) CLAMP (opt_radius, 2, 32));
+		lrg_voxel_streamer_set_height_range (streamer, -1, 3);
+		lrg_voxel_streamer_set_lod (streamer, 2, 6);
+		lrg_voxel_streamer_set_integrate_budget (streamer, 48);
+		viewer = lrg_voxel_streamer_add_viewer (streamer, orbit.target[0], orbit.target[1], orbit.target[2]);
+		/* a screenshot shows the finished view */
+		if (opt_screenshot != NULL)
+			lrg_voxel_streamer_wait_idle (streamer, 300000);
+	}
+
 	while (!grl_window_should_close (window))
 	{
 		gfloat delta = (opt_screenshot != NULL) ? 1.0f / 60.0f : GetFrameTime ();
 		gfloat eye[3];
 		LrgVoxelRendererStats stats;
 
+		/* W A S D walk the stream viewer (the orbit target) over the world */
+		if (stream)
+		{
+			gfloat speed = 60.0f * delta;
+			gfloat fx = -sinf (orbit.yaw);
+			gfloat fz = -cosf (orbit.yaw);
+
+			if (IsKeyDown (KEY_W)) { orbit.target[0] += fx * speed; orbit.target[2] += fz * speed; }
+			if (IsKeyDown (KEY_S)) { orbit.target[0] -= fx * speed; orbit.target[2] -= fz * speed; }
+			if (IsKeyDown (KEY_A)) { orbit.target[0] += fz * speed; orbit.target[2] -= fx * speed; }
+			if (IsKeyDown (KEY_D)) { orbit.target[0] -= fz * speed; orbit.target[2] += fx * speed; }
+			orbit.target[1] = MAX (lrg_voxel_noise_generator_height_at (generator, orbit.target[0],
+			                                                            orbit.target[2]), 30.0f);
+			lrg_voxel_streamer_set_viewer (streamer, viewer, orbit.target[0], orbit.target[1], orbit.target[2]);
+			lrg_voxel_streamer_update (streamer);
+		}
 		orbit_update (&orbit, delta);
 		orbit_apply (&orbit, camera, eye);
+		/* never inside a hill: lift the eye above the ground under it */
+		if (stream)
+		{
+			gfloat ground = lrg_voxel_noise_generator_height_at (generator, eye[0], eye[2]) + 4.0f;
+
+			if (eye[1] < ground)
+			{
+				eye[1] = ground;
+				lrg_camera3d_set_position_xyz (camera, eye[0], eye[1], eye[2]);
+			}
+		}
 		lrg_voxel_renderer_update (renderer, eye[0], eye[1], eye[2]);
 		lrg_light_set_apply (lights, eye[0], eye[1], eye[2]);
 
@@ -590,11 +793,26 @@ main (int   argc,
 		lrg_camera_end (LRG_CAMERA (camera));
 
 		lrg_voxel_renderer_get_stats (renderer, &stats);
-		DrawRectangle (12, 12, 470, 64, (Color) { 0, 0, 0, 120 });
+		DrawRectangle (12, 12, 560, stream ? 88 : 64, (Color) { 0, 0, 0, 120 });
 		DrawText (TextFormat ("chunks %u  triangles %llu  drawn %u  culled %u", stats.chunks,
 		                      (unsigned long long) stats.triangles, stats.drawn, stats.culled),
 		          24, 22, 18, RAYWHITE);
-		DrawText ("greedy meshing + ambient occlusion + surface nets", 24, 46, 18, RAYWHITE);
+		if (stream)
+		{
+			LrgVoxelStreamerStats st;
+
+			lrg_voxel_streamer_get_stats (streamer, &st);
+			DrawText (TextFormat ("streamed %u / %u  in flight %u  level-of-detail chunks %u", st.loaded, st.wanted,
+			                      st.in_flight, st.lod_chunks),
+			          24, 46, 18, RAYWHITE);
+			DrawText (TextFormat ("biome %s", lrg_voxel_noise_generator_get_biome_name (
+			                          generator, lrg_voxel_noise_generator_biome_at (generator,
+			                                                                         (gint) orbit.target[0],
+			                                                                         (gint) orbit.target[2]))),
+			          24, 70, 18, RAYWHITE);
+		}
+		else
+			DrawText ("greedy meshing + ambient occlusion + surface nets", 24, 46, 18, RAYWHITE);
 
 		if (opt_screenshot != NULL && frame + 1 >= opt_frames)
 		{
@@ -612,7 +830,8 @@ main (int   argc,
 		frame++;
 	}
 
-	/* GPU resources go before the window closes */
+	/* workers stop before the world goes; GPU resources before the window */
+	g_clear_object (&streamer);
 	lrg_voxel_renderer_release_gpu (renderer);
 	g_clear_object (&renderer);
 	g_clear_object (&lights);

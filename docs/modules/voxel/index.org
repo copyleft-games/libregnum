@@ -27,6 +27,8 @@ The voxel module is everything a game made of voxels needs: streamed, effectivel
 | [[file:raycast-editing.org][Ray casts and editing]] | =lrg_voxel_raycast()=, =LrgVoxelEditBatch= (shapes, undo, network bytes) |
 | [[file:region-format.org][Region files]] | =LrgVoxelRegionStore= and the =.rvreg= byte layout |
 | [[file:meshing.org][Meshing]] | =LrgVoxelMesher= (greedy blocky meshing with ambient occlusion and light, surface nets for smooth blocks) and =LrgVoxelMeshData= |
+| [[file:generator.org][World generation]] | =LrgVoxelGenerator= and =LrgVoxelNoiseGenerator=: terrain, mountains, biomes (blocky and smooth), caves, seas, ores, trees, stamps, =.rvgen= recipes |
+| [[file:streaming.org][Streaming]] | =LrgVoxelStreamer=: endless worlds around viewers, worker threads, save on unload, level of detail |
 | [[file:rendering.org][Rendering]] | =LrgVoxelRenderer=: per-chunk GPU meshes, culling, opaque and transparent passes, atlas, prewarm |
 
 ** Concepts
@@ -72,6 +74,7 @@ The enums are registered GTypes for introspection and property specs: =lrg_voxel
 | You want | Use |
 |----------+-----|
 | an editable world of blocks | =LrgVoxelWorld= with an =LrgVoxelBlockRegistry= loaded from YAML |
+| an endless generated world | =LrgVoxelNoiseGenerator= from an =.rvgen= recipe and an =LrgVoxelStreamer= feeding an =LrgVoxelRenderer= |
 | to save what the player built | =LrgVoxelRegionStore= and =lrg_voxel_region_store_save_world()= |
 | to pick the block under the cursor | =lrg_voxel_world_raycast()=; place at =prev_x/y/z= |
 | to dig, build or explode an area as one undoable step | =LrgVoxelEditBatch= (=fill_sphere=, =fill_box=, =line=, =replace_box=) and the batch =lrg_voxel_edit_batch_apply()= returns |

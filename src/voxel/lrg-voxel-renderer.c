@@ -24,6 +24,7 @@
 #include "lrg-voxel-private.h"
 #include "../core/lrg-prewarmable.h"
 #include "../core/lrg-prewarm.h"
+#include "../debug/lrg-profiler.h"
 #include "../lrg-log.h"
 
 typedef struct
@@ -933,12 +934,17 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self)
 void
 lrg_voxel_renderer_draw (LrgVoxelRenderer *self)
 {
+	LrgProfiler *profiler;
+
 	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
 
+	profiler = lrg_profiler_get_default ();
+	lrg_profiler_begin_section (profiler, "voxel-draw");
 	self->stats.drawn = 0;
 	self->stats.culled = 0;
 	lrg_voxel_renderer_draw_opaque (self);
 	lrg_voxel_renderer_draw_transparent (self);
+	lrg_profiler_end_section (profiler, "voxel-draw");
 }
 
 void

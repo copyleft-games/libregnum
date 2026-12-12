@@ -1,0 +1,158 @@
+* Streaming
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-streamer
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Streaming
+#+end_quote
+
+=LrgVoxelStreamer= makes a world endless. It keeps the chunks within a radius of each viewer loaded:
+
+- *restored* from a region store when one holds them, otherwise *generated*,
+- *meshed* for a renderer, all on worker threads, nearest first,
+- with a per-frame budget for the little work that has to happen on the world's thread.
+
+Far chunks get downsampled level-of-detail meshes. Chunks that leave every radius are saved (when edited) and unloaded.
+
+- *Header* - =voxel/lrg-voxel-streamer.h=
+- *Type* - final =GObject=
+- *Since* - 0.15
+
+** Setting up
+:PROPERTIES:
+:CUSTOM_ID: voxel-streamer-setup
+:END:
+#+begin_src c
+g_autoptr(LrgVoxelWorld)          world = lrg_voxel_world_new ();
+g_autoptr(LrgVoxelNoiseGenerator) gen = NULL;
+g_autoptr(LrgVoxelRegionStore)    store = lrg_voxel_region_store_new ("saves/slot1/regions");
+g_autoptr(LrgVoxelRenderer)       renderer = lrg_voxel_renderer_new (world);
+g_autoptr(LrgVoxelStreamer)       streamer = NULL;
+guint                             viewer;
+
+lrg_voxel_block_registry_load_from_file (lrg_voxel_world_get_registry (world), "data/blocks.yaml", &error);
+gen = lrg_voxel_noise_generator_new_from_file (lrg_voxel_world_get_registry (world), "data/world.rvgen", &error);
+
+streamer = lrg_voxel_streamer_new (world, LRG_VOXEL_GENERATOR (gen));
+lrg_voxel_streamer_set_region_store (streamer, store);   /* edits survive unloading */
+lrg_voxel_streamer_set_renderer (streamer, renderer);    /* mesh on workers */
+lrg_voxel_streamer_set_load_radius (streamer, 14);       /* chunks */
+lrg_voxel_streamer_set_height_range (streamer, -1, 3);   /* rows: y -32 .. 127 */
+lrg_voxel_streamer_set_lod (streamer, 2, 6);             /* beyond 6 chunks half, beyond 12 a quarter */
+viewer = lrg_voxel_streamer_add_viewer (streamer, player.x, player.y, player.z);
+
+lrg_voxel_streamer_wait_idle (streamer, 0);              /* loading screen */
+
+while (running)
+{
+    lrg_voxel_streamer_set_viewer (streamer, viewer, player.x, player.y, player.z);
+    lrg_voxel_streamer_update (streamer);
+    /* ... draw with the renderer ... */
+}
+
+lrg_voxel_streamer_save (streamer, &error);              /* quit: keep the loaded edits too */
+g_clear_object (&streamer);                              /* stops the workers */
+#+end_src
+
+| Setting | Default | Purpose |
+|---------+---------+---------|
+| =lrg_voxel_streamer_set_load_radius()= / =lrg_voxel_streamer_get_load_radius()= | 6 | chunks whose column centre is within this horizontal distance of a viewer load |
+| =lrg_voxel_streamer_set_unload_margin()= / =lrg_voxel_streamer_get_unload_margin()= | 2 | extra distance before a chunk unloads (hysteresis) |
+| =lrg_voxel_streamer_set_height_range()= / =lrg_voxel_streamer_get_height_range()= | -2 .. 3 | the chunk rows that load (worlds are far wider than tall) |
+| =lrg_voxel_streamer_set_worker_count()= / =lrg_voxel_streamer_get_worker_count()= | CPUs - 1 | worker threads |
+| =lrg_voxel_streamer_set_integrate_budget()= / =lrg_voxel_streamer_get_integrate_budget()= | 16 | finished jobs applied per update |
+| =lrg_voxel_streamer_set_lod()= / =lrg_voxel_streamer_get_lod()= | off | level-of-detail levels (at most =LRG_VOXEL_STREAMER_MAX_LOD=) and ring width |
+| =lrg_voxel_streamer_set_region_store()= / =lrg_voxel_streamer_get_region_store()= | none | where edited chunks go and come from |
+| =lrg_voxel_streamer_set_renderer()= / =lrg_voxel_streamer_get_renderer()= | none | the renderer fed with meshes (its automatic meshing is turned off) |
+
+Viewers are any number of world-space points: a camera, players, or a server's clients. Use =lrg_voxel_streamer_add_viewer()=, =lrg_voxel_streamer_set_viewer()= and =lrg_voxel_streamer_remove_viewer()=. =lrg_voxel_streamer_get_world()= returns the world.
+
+** What one update does
+:PROPERTIES:
+:CUSTOM_ID: voxel-streamer-update
+:END:
+=lrg_voxel_streamer_update()= runs on the world's thread, once a frame:
+
+1. *Unload.* Chunks outside every viewer's radius plus margin, or outside the row range, are saved to the store when modified, then removed. The renderer drops their meshes through =chunk-unloaded=.
+2. *Cancel.* Load jobs for chunks nobody wants any more, and mesh jobs for unloaded chunks, are flagged. A worker that has not started one skips it, and its result is thrown away.
+3. *Integrate.* Up to the budget of finished jobs are applied:
+   - Loaded chunks are inserted, and marked modified when they came from the store so they keep being saved.
+   - Meshes go to the renderer.
+4. *Load.* Wanted, missing chunks are queued nearest first (horizontal distance, plus half the row distance), up to three jobs per worker in flight.
+5. *Mesh.* The world's dirty chunks, and chunks whose level of detail changed, are queued nearest first:
+   - A full-detail mesh waits until every neighbour that will load has loaded, so it does not need redoing when one arrives.
+   - It is built from a snapshot: a private world holding copies of the chunk and its 26 neighbours. The worker never touches the live world.
+   - Level-of-detail meshes need no neighbours.
+
+Workers mesh with a copy of the registry and with the renderer's mesher settings. A registry edit re-meshes every chunk.
+
+Jobs run on a =GThreadPool=, not on libdex fibers: streaming then does not depend on a GLib main loop, and games drive it from their own frame loop.
+
+| Call | Purpose |
+|------+---------|
+| =lrg_voxel_streamer_is_idle()= | every wanted chunk loaded and meshed, nothing in flight |
+| =lrg_voxel_streamer_wait_idle()= | update until idle (loading screens, tools, tests); a timeout of 0 waits forever |
+| =lrg_voxel_streamer_save()= | save every modified chunk now and flush |
+| =lrg_voxel_streamer_get_chunk_lod()= | the level a chunk is meshed at (-1 for none) |
+| =lrg_voxel_streamer_get_stats()= | an =LrgVoxelStreamerStats= (below) |
+
+** Level of detail
+:PROPERTIES:
+:CUSTOM_ID: voxel-streamer-lod
+:END:
+With =set_lod (levels, ring)=, a chunk farther than =ring= chunks from every viewer is meshed at level =floor(distance / ring)=, capped at =levels=:
+
+1. The chunk is downsampled by =2^level= with =lrg_voxel_volume_downsample()=. An output cell is solid when at least half its source cells are, and then takes their most common id.
+2. It is meshed on its own, with everything outside treated as air.
+3. It is scaled back up.
+
+Treating the outside as air closes every border with walls. Neighbouring chunks at different levels therefore never show holes, only small steps.
+
+As viewers move, chunks whose level changes are re-meshed. Walking up to a far chunk brings it back to full detail.
+
+** Statistics and profiling
+:PROPERTIES:
+:CUSTOM_ID: voxel-streamer-stats
+:END:
+| =LrgVoxelStreamerStats= field | Meaning |
+|-------------------------------+---------|
+| =loaded=, =wanted= | chunks in the world; chunks within some viewer's radius |
+| =in_flight= | jobs queued or running |
+| =generated=, =restored= | chunks generated; chunks loaded from the store |
+| =meshed= | meshes handed to the renderer |
+| =unloaded=, =saved= | chunks unloaded; edited chunks saved (on unload or =save()=) |
+| =cancelled= | dropped jobs |
+| =failed= | store loads that failed. The region data was damaged, and the chunk was generated instead (logged at debug level) |
+| =lod_chunks= | chunks currently drawn at a reduced level |
+
+Each update runs inside a =voxel-stream= section of the default =LrgProfiler=, and each renderer draw inside =voxel-draw=. They show up in the profiler's captures and in the editor's profiler panel next to the rest of the frame.
+
+** Threads and shutdown
+:PROPERTIES:
+:CUSTOM_ID: voxel-streamer-threads
+:END:
+The world, the renderer and the streamer belong to one thread. Workers see only:
+
+- chunk copies,
+- the generator (pure, so shared safely),
+- the region store (locked internally),
+- a mesher over a registry copy.
+
+Unreferencing the streamer flags every job cancelled and waits for the workers, which skip unstarted jobs. A streamer can be dropped mid-stream.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-streamer-tests
+:END:
+=tests/test-voxel-streamer.c= (headless, about half a second):
+
+- *Loading:* the wanted set (radius and rows) loads, and matches the generator chunk for chunk.
+- *Save and restore:* walking away unloads, an edit is saved once and restored on return (still modified), and =save()= clears the marks.
+- *Cancellation:* teleporting every update cancels jobs and leaves exactly the final radius.
+- *Meshing:* streamed meshes equal direct meshes, and an edit re-meshes.
+- *Level of detail:* levels follow distance, a level-2 mesh spans the chunk on a 4-voxel grid, and full detail returns up close.
+- *Determinism:* one worker and six workers build the same world.
+- *Damage:* a damaged region falls back to generation.
+- *Edge cases:* missing chunks without a generator load as air, and a busy streamer can be dropped.
+
+It also covers =lrg_voxel_volume_downsample()= (majority, ties, factor 1, invalid factors).

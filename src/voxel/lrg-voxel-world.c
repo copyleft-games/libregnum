@@ -1029,3 +1029,9 @@ lrg_voxel_world_copy_channels (LrgVoxelWorld *self,
 						}
 			}
 }
+
+guint
+lrg_voxel_world_get_dirty_count (LrgVoxelWorld *self)
+{
+	return g_hash_table_size (self->dirty);
+}

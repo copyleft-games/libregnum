@@ -155,6 +155,9 @@
 #include "voxel/lrg-voxel-mesh-data.h"
 #include "voxel/lrg-voxel-mesher.h"
 #include "voxel/lrg-voxel-renderer.h"
+#include "voxel/lrg-voxel-generator.h"
+#include "voxel/lrg-voxel-noise-generator.h"
+#include "voxel/lrg-voxel-streamer.h"
 #include "imageedit/lrg-image-layer.h"
 #include "imageedit/lrg-image-document.h"
 

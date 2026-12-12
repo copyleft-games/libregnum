@@ -70,6 +70,11 @@ lrg_voxel_world_copy_channels (struct _LrgVoxelWorld *world,
                                guint8                *light_out,
                                guint8                *density_out);
 
+/* How many chunks are marked dirty (without taking them). */
+G_GNUC_INTERNAL
+guint
+lrg_voxel_world_get_dirty_count (struct _LrgVoxelWorld *world);
+
 /* FNV-1a 64 over @len bytes, continuing from @h. */
 static inline guint64
 lrg_voxel_fnv64 (guint64        h,

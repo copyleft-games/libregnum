@@ -1608,5 +1608,9 @@ typedef struct _LrgVoxelRegionStore         LrgVoxelRegionStore;
 typedef struct _LrgVoxelMeshData            LrgVoxelMeshData;
 typedef struct _LrgVoxelMesher              LrgVoxelMesher;
 typedef struct _LrgVoxelRenderer            LrgVoxelRenderer;
+typedef struct _LrgVoxelGenerator           LrgVoxelGenerator;
+typedef struct _LrgVoxelGeneratorClass      LrgVoxelGeneratorClass;
+typedef struct _LrgVoxelNoiseGenerator      LrgVoxelNoiseGenerator;
+typedef struct _LrgVoxelStreamer            LrgVoxelStreamer;
 
 G_END_DECLS
