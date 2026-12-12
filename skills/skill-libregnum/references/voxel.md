@@ -120,6 +120,26 @@ lrg_voxel_lighting_sync_light_set (lighting, lights, x, y, z, 12, 1.6f);   /* ne
 - Shadows: run `LrgShadowRenderer` passes (`draw_casters`) *before* `lrg_light_set_apply()`, which uploads the cascade matrices; the other order shades everything.
 - Example: `game-voxel-world --view night|sunset`, `--time H`, `--no-shadows`; T runs the clock, N flips day/night.
 
+## Models, formats, voxelizing, rigs (models.org, formats.org, voxelize.org, rigging-animation.org)
+
+```c
+model = lrg_voxel_model_new_from_file ("knight.vox", &error);     /* .vox, .qb, .rvoxel by extension */
+lrg_voxel_model_save_to_file (model, "knight.rvoxel", &error);    /* writes knight.rvoxel + knight.rvoxel.bin */
+skeleton = lrg_voxel_rig_build_skeleton (model);                  /* bone i = part i, rest at the part's pivot */
+rig = lrg_voxel_rig_new (model, skeleton);                        /* binds parts by (canonical) name */
+mesh = lrg_voxel_rig_build_skinned_mesh (rig, 0, &error);         /* LrgSkinnedMesh: animator, IK, ragdoll pose it */
+/* each frame */ lrg_animator_update (anim, dt); lrg_skinned_mesh_apply_skeleton (mesh, skeleton); lrg_skinned_mesh_draw (mesh, m);
+vz = lrg_voxelizer_new (); lrg_voxelizer_add_gltf (vz, gltf, &error); model = lrg_voxelizer_voxelize (vz, &error);
+```
+
+- A model is parts (volume of palette indices + integer offset + pivot + parent + bone name + frames + optional per-voxel bone layer) sharing a palette; voxel size scales voxel units to metres (default 1/16).
+- Model a character as one part per limb with pivots at the joints and it animates with no rigging step; one-piece models use `lrg_voxel_rig_auto_assign()` (nearest bone segment) or painted bone layers, optionally `set_smooth_joints (TRUE)`.
+- `.vox`: Z-up becomes Y-up as (x, z, -y - 1); bones/parents/pivots ride in `_lrg_*` nTRN attributes; bone layers only survive in `.rvoxel`. `.qb` keeps parts and colours only.
+- Readers are fuzzed; every bad length is `LRG_VOXEL_ERROR_CORRUPT`. `.rvoxel` sidecar names must be plain names beside the header.
+- `lrg_bone_pose_set_rotation_euler (pose, a, b, c)` turns `a` about Y and `c` about X despite its parameter names: build quaternions by hand for clips (see `key()` in `examples/voxel-model-viewer.c`).
+- Static props: `lrg_voxel_model_mesh()` then `lrg_voxel_mesh_data_add_to_static_batch()`; flipbooks: `LrgVoxelFrameAnimation`.
+- Example: `examples/voxel-model-viewer.c` (`--view idle|walk|ik|ragdoll|flipbook|voxelize`, `FILE`, `--export`, `--self-test`).
+
 ## Tests
 
-`tests/test-voxel-{chunk,world,raycast,region,blocks,mesher,render,generator,streamer,lighting}.c` (render: GPU cases need `build-aux/xrun.sh`). Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.
+`tests/test-voxel-{chunk,world,raycast,region,blocks,mesher,render,generator,streamer,lighting,model,formats,voxelize,rig}.c` (render: GPU cases need `build-aux/xrun.sh`). Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.

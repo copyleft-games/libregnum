@@ -30,6 +30,10 @@ The voxel module is everything a game made of voxels needs: streamed, effectivel
 | [[file:generator.org][World generation]] | =LrgVoxelGenerator= and =LrgVoxelNoiseGenerator=: terrain, mountains, biomes (blocky and smooth), caves, seas, ores, trees, stamps, =.rvgen= recipes |
 | [[file:streaming.org][Streaming]] | =LrgVoxelStreamer=: endless worlds around viewers, worker threads, save on unload, level of detail |
 | [[file:lighting.org][Lighting]] | =LrgVoxelLighting=: flood-fill sky and block light, incremental relighting, emissive blocks as light-set point lights |
+| [[file:models.org][Models]] | =LrgVoxelModel=: parts, pivots, hierarchy, frames, bone layers, meshing, static props, the =.rvoxel= format |
+| [[file:formats.org][MagicaVoxel and Qubicle files]] | =.vox= and =.qb= reading and writing, axes, what each format keeps |
+| [[file:voxelize.org][Voxelizing meshes]] | =LrgVoxelizer=: triangles and glTF to voxels, colours, textures, interiors |
+| [[file:rigging-animation.org][Rigging and animation]] | =LrgVoxelRig= (skeletons from parts, binding, bone layers, skinned meshes for clips, IK and ragdolls) and =LrgVoxelFrameAnimation= (flipbooks) |
 | [[file:rendering.org][Rendering]] | =LrgVoxelRenderer=: per-chunk GPU meshes, culling, opaque and transparent passes, atlas, prewarm |
 
 ** Concepts
@@ -86,7 +90,8 @@ The enums are registered GTypes for introspection and property specs: =lrg_voxel
 :PROPERTIES:
 :CUSTOM_ID: voxel-see-also
 :END:
-- [[file:../../examples/game-voxel-world.org][game-voxel-world]] - the module's example
+- [[file:../../examples/game-voxel-world.org][game-voxel-world]] - worlds: generation, streaming, lighting, day and night
+- [[file:../../examples/voxel-model-viewer.org][voxel-model-viewer]] - models: a rigged knight with clips, IK and a ragdoll, flipbooks, voxelizing, file formats
 - [[file:../graphics/terrain.org][LrgTerrain]] - heightfield terrain, for worlds without caves or overhangs
 - [[file:../pathfinding/nav-poly-mesh.org][LrgNavPolyMesh]] - navigation meshes (its baker rasterises triangles into a voxel heightfield internally)
 - [[file:../shading/noise.org][Noise]] - the seeded noise voxel generators build terrain from

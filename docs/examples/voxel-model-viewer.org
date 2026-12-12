@@ -1,0 +1,114 @@
+#+title: Voxel model viewer
+#+description: examples/voxel-model-viewer.c rigs a voxel knight from its parts and animates it with clips, IK and a ragdoll; plays a flipbook; voxelizes a mesh; views .vox, .qb and .rvoxel files
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-12T22:30:00-05:00
+#+updated: 2026-12-12T22:30:00-05:00
+#+version: 0.1
+
+* Voxel model viewer
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-viewer
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Voxel model viewer
+#+end_quote
+
+=examples/voxel-model-viewer.c= shows voxel assets and how they plug into the rest of the engine:
+
+- *a knight* built in code from 15 named parts with pivots at the joints. =lrg_voxel_rig_build_skeleton()= turns the parts into a skeleton, =LrgVoxelRig= turns the model into an =LrgSkinnedMesh=, and then the engine's own animation pieces pose it:
+  - =LrgAnimator= clips (idle, walk),
+  - an =LrgIKChain= planting a foot on a step,
+  - an =LrgRagdoll= knocked over,
+- *a torch* whose flame is a four-frame flipbook (=LrgVoxelFrameAnimation=),
+- *a voxelized mesh*: a vertex-coloured sphere wearing a cone, through =LrgVoxelizer=,
+- *any file*: =.vox=, =.qb= or =.rvoxel=, on a turntable.
+
+The ground is an =LrgVoxelWorld= drawn by =LrgVoxelRenderer=. One ground voxel is one knight voxel (the scene is drawn 16 times larger than the knight's metres), so both share a grid.
+
+=examples/data/voxel/knight.vox= and =torch.vox= were written by this program (=--export=), so the art is the project's own.
+
+See [[file:../modules/voxel/models.org][voxel models]], [[file:../modules/voxel/formats.org][file formats]], [[file:../modules/voxel/voxelize.org][voxelizing]] and [[file:../modules/voxel/rigging-animation.org][rigging and animation]].
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-viewer-build
+:END:
+From the repository root, =make examples=; run from =examples/=:
+
+#+begin_src sh
+cd examples
+./build/release/examples/voxel-model-viewer                         # the walk
+./build/release/examples/voxel-model-viewer --view ik --bones
+./build/release/examples/voxel-model-viewer --view ragdoll
+./build/release/examples/voxel-model-viewer data/voxel/knight.vox
+./build/release/examples/voxel-model-viewer --export /tmp/knight.rvoxel
+./build/release/examples/voxel-model-viewer --view ragdoll --frames 150 --screenshot ragdoll.png
+./build/release/examples/voxel-model-viewer --self-test --out /tmp/voxel-models
+./build/release/examples/voxel-model-viewer --help
+./build/release/examples/voxel-model-viewer --license
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =FILE= | a =.vox=, =.qb= or =.rvoxel= file to view (overrides =--view=) |
+| =--view NAME= | =idle=, =walk= (default), =ik=, =ragdoll=, =flipbook=, =voxelize= |
+| =--bones= | the skeleton over the knight (B toggles it) |
+| =--export PATH= | writes the shown model, format by extension; exits unless =--screenshot= |
+| =--screenshot PATH=, =--frames N= | saves a PNG after N fixed 1/60 s frames and exits |
+| =--self-test=, =--out DIR= | headless: builds the knight, writes and reloads it as =.vox=, =.qb= and =.rvoxel= (voxel counts must match), rigs it, plays a quarter of the walk and skins it on the CPU, meshes a torch frame, voxelizes the sphere, writes =voxel-model-viewer-report.yaml= (=tests/test-examples-smoke.sh= runs it) |
+| =--width=, =--height= | window size (default 1920 x 1080) |
+
+Keys: arrows or right mouse drag orbit, wheel or +/- zoom, Space turntable, B bones, Esc quit.
+
+** What it shows
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-viewer-shows
+:END:
+#+caption: Idle: an LrgAnimator clip on the skeleton made from the knight's parts. The sword arm is raised and the shield arm guards.
+[[file:images/voxel-model-viewer-idle.png]]
+
+#+caption: Walk, from the side: legs swing in opposition with knee bend, arms counter-swing, the torso twists.
+[[file:images/voxel-model-viewer-walk.png]]
+
+#+caption: IK: a two-bone LrgIKChain puts the left foot on a four-voxel step, knee forward; the bones are drawn over the mesh.
+[[file:images/voxel-model-viewer-ik.png]]
+
+#+caption: Ragdoll: capsules made from the same skeleton, shoved backwards, settled on the ground plane after 2.5 s; the skinned mesh follows the bodies.
+[[file:images/voxel-model-viewer-ragdoll.png]]
+
+#+caption: Flipbook: the torch's flame is four part frames played by LrgVoxelFrameAnimation; the post (one frame) stays still.
+[[file:images/voxel-model-viewer-flipbook.png]]
+
+#+caption: Voxelize: a sphere with a blue-to-white vertex gradient and an orange cone, 22 088 voxels at 16 a metre, inside filled.
+[[file:images/voxel-model-viewer-voxelize.png]]
+
+#+caption: The knight loaded back from examples/data/voxel/knight.vox: 15 parts, 2442 voxels, drawn as one flattened mesh.
+[[file:images/voxel-model-viewer-file.png]]
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-viewer-code
+:END:
+1. *The knight* (=make_knight()=):
+   - =add_part()= creates each part as a filled volume at its offset, with its pivot at the joint and its parent.
+   - Boxes of other palette entries paint the details: the tabard and its cross, the visor slit, the gold trim, the shield's rim and cross.
+   - The palette marks steel, gold and the blade as metal and the flame as emissive.
+2. *The rig* (=character_init()=):
+   - =lrg_voxel_rig_build_skeleton()= gives a 15-bone skeleton with bone lengths.
+   - =lrg_voxel_rig_new()= binds by name.
+   - =lrg_voxel_rig_build_skinned_mesh()= gives 1024 vertices.
+3. *Clips* (=make_idle()=, =make_walk()=):
+   - Keyframes keep each bone's bind translation and set a rotation.
+   - =key()= builds the quaternion from X, Y and Z angles by hand. =lrg_bone_pose_set_rotation_euler()= orders its axes differently from what its parameter names say ([[file:../modules/voxel/rigging-animation.org::#voxel-rig-frame][rigging-animation.org]]).
+   - The walk is five keys a second per bone. The right leg runs half a cycle behind the left.
+4. *IK* (=character_pose_ik()=):
+   - After the idle clip, a chain thigh.l, shin.l with effector foot.l and bone axis -Y is solved by =LrgIKSolverTwoBone=.
+   - The target is 4 voxels up and 5 forward. The pole is ahead of the knee.
+5. *Ragdoll* (=character_start_ragdoll()=):
+   - =lrg_physics_asset_new_from_skeleton()= (90 kg) and =lrg_ragdoll_new()= set it up.
+   - It runs in an =LrgDynamicsWorld= with gravity and a ground plane.
+   - A shove backwards starts the fall. Then each frame does fixed 1/120 s steps and =lrg_ragdoll_write_pose()=.
+6. *Drawing:*
+   - =lrg_skinned_mesh_apply_skeleton()=, then =lrg_skinned_mesh_draw()= with a 16x scale matrix inside the camera's 3D mode.
+   - Flipbook and file views mesh each frame once (=lrg_voxel_model_mesh()=) into a =GrlModel=.

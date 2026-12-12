@@ -417,6 +417,10 @@ TEST_SOURCES := \
 	test-voxel-generator.c \
 	test-voxel-streamer.c \
 	test-voxel-lighting.c \
+	test-voxel-model.c \
+	test-voxel-formats.c \
+	test-voxel-voxelize.c \
+	test-voxel-rig.c \
 	test-image-resample.c \
 	test-hdr-canvas.c \
 	test-frame-layout.c \

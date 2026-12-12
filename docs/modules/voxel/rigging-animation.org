@@ -1,0 +1,168 @@
+* Rigging and Animation
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-rig
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Rigging and animation
+#+end_quote
+
+Voxel characters animate through the engine's skeleton system, not a voxel-specific one. =LrgVoxelRig= binds an =LrgVoxelModel= to an =LrgSkeleton= and builds an =LrgSkinnedMesh= from it. From then on, everything that poses a skeleton poses the voxel character:
+
+- =LrgAnimator= clips and crossfades, state machines, blend trees and anim graphs,
+- =LrgIKChain= and =LrgIKGoal= (foot planting, aiming),
+- =LrgRetargeter= (play glTF clips on a voxel rig),
+- =LrgRagdoll=.
+
+Flipbook animation (frames of voxels, as MagicaVoxel animates) is =LrgVoxelFrameAnimation=.
+
+- *Headers* - =voxel/lrg-voxel-rig.h=, =voxel/lrg-voxel-frame-animation.h=
+- *Types* - final =GObject=s
+- *Since* - 0.15
+
+[[file:../../examples/images/voxel-model-viewer-walk.png]]
+
+** Two ways to bind
+:PROPERTIES:
+:CUSTOM_ID: voxel-rig-modes
+:END:
+| Mode | When | How |
+|------+------+-----|
+| *Rigid parts* | the model is drawn as one part per limb (a MagicaVoxel group per limb, a Qubicle matrix per limb) | each part follows one bone, matched by name |
+| *Bone layer* | the model is one piece (a voxelized mesh, a sculpt) | each voxel follows the bone in its part's bone layer, painted by hand (=lrg_voxel_model_set_voxel_bone()=, the editor's bone brush) or computed (=lrg_voxel_rig_auto_assign()=) |
+
+The two mix freely: a layer voxel set to =LRG_VOXEL_MODEL_NO_BONE= follows its part's bone.
+
+** A skeleton from the parts
+:PROPERTIES:
+:CUSTOM_ID: voxel-rig-skeleton
+:END:
+=lrg_voxel_rig_build_skeleton (model)= suggests a skeleton. Bone i is part i:
+
+- *name:* the part's bone name, or else its name,
+- *parent:* the part's parent,
+- *rest position:* the part's pivot, scaled by the voxel size and relative to the parent's pivot, with no rotation,
+- *length:* the distance to its first child's pivot. IK chains measure with it.
+
+Inverse bind matrices are computed.
+
+So a model whose parts have their pivots at the joints is ready to animate without any rigging step. =examples/voxel-model-viewer.c= builds its knight this way. The knight has 15 parts (hips, torso, head, upper and lower arms, sword, shield, thighs, shins, feet), with the sword and shield parented to the forearms.
+
+Use your own skeleton instead when clips are authored for one, for example a glTF character's. Bind space is model space: model voxel units times the voxel size. The skeleton's bind pose must line up with the model there.
+
+** Binding by name
+:PROPERTIES:
+:CUSTOM_ID: voxel-rig-bind
+:END:
+=lrg_voxel_rig_new (model, skeleton)= calls =lrg_voxel_rig_bind()=. For each part, the bone name is tried first, then the part name:
+
+1. an explicit pair in the rig's =LrgBoneMap= (=lrg_voxel_rig_set_bone_map()=) whose source is that name,
+2. otherwise the first skeleton bone with the same canonical name (=lrg_bone_map_normalize_name()=: case, separators, prefixes and side words, so ="LeftArm"= = ="arm.l"= = ="arm_L"=).
+
+A part with no match follows its parent part's bone, up the chain, or bone 0. =lrg_voxel_rig_set_part_bone()= overrides one part.
+
+** Automatic bone layers
+:PROPERTIES:
+:CUSTOM_ID: voxel-rig-auto-assign
+:END:
+=lrg_voxel_rig_auto_assign (rig, part)= (or -1 for every part) gives every solid voxel of frame 0 the bone whose rest *segment* is nearest its centre. A bone's segments run from the bone to each of its children; a leaf bone is a point. Ties go to the lower bone index. A column with bones at heights 0, 4 and 8 splits into the lower half on bone 0 and the upper half on bone 1. Edit the result with =set_voxel_bone()= where the guess is wrong.
+
+** The skinned mesh
+:PROPERTIES:
+:CUSTOM_ID: voxel-rig-mesh
+:END:
+=lrg_voxel_rig_build_skinned_mesh (rig, frame, &error)=:
+
+1. For each part, and each bone its voxels use, the part's voxels of that bone are greedy-meshed on their own. Faces between two bones' voxels are kept, so a bending joint shows armour plates, never a hole.
+2. Positions are moved into bind space, and the palette's colours become vertex colours.
+3. The skeleton's inverse bind matrices are copied in (computed first when the skeleton has none).
+
+The mesh holds at most 64 bones (=LRG_SKINNED_MESH_MAX_BONES=) and 65535 vertices. More fails with =LRG_VOXEL_ERROR_INVALID_ARGUMENT=. The knight is 1024 vertices.
+
+*Joint smoothing* (=lrg_voxel_rig_set_smooth_joints()=, off by default) gives a part with a bone layer soft joints:
+
+- every vertex sits on a voxel corner, and the eight voxels around it vote with their bones,
+- the vertex takes up to four influences weighted by the votes (ties to the lower bone),
+- so an elbow stretches instead of sliding blocks past each other.
+
+Off is the classic blocky look.
+
+** Per frame
+:PROPERTIES:
+:CUSTOM_ID: voxel-rig-frame
+:END:
+#+begin_src c
+/* setup */
+skeleton = lrg_voxel_rig_build_skeleton (model);
+rig = lrg_voxel_rig_new (model, skeleton);
+mesh = lrg_voxel_rig_build_skinned_mesh (rig, 0, &error);
+animator = lrg_animator_new (skeleton);
+lrg_animator_add_clip (animator, "walk", walk);
+lrg_animator_play (animator, "walk");
+
+/* each frame */
+lrg_animator_update (animator, delta);              /* local poses + world poses */
+lrg_ik_solver_solve (solver, leg, 20, 1e-4f);       /* optional: IK on top */
+lrg_ik_chain_apply_to_skeleton (leg);
+lrg_skinned_mesh_apply_skeleton (mesh, skeleton);   /* palette */
+/* in 3D mode */
+lrg_skinned_mesh_draw (mesh, model_matrix);
+#+end_src
+
+- *Ragdoll:* =lrg_physics_asset_new_from_skeleton()= makes capsules from the same skeleton, then =lrg_ragdoll_new()=, =lrg_ragdoll_add_to_world()= and, after each world step, =lrg_ragdoll_write_pose()= and =lrg_skinned_mesh_apply_skeleton()=. See [[file:../physics/dynamics.org][dynamics.org]].
+- *GPU skinning:* =lrg_skinned_mesh_draw()= skins on the GPU (GLSL 330, up to 64 bones) and falls back to the CPU. The mesh's default shader shades the vertex colours with a fixed light.
+
+A note for hand-made clips: =lrg_bone_pose_set_rotation_euler (pose, a, b, c)= turns the first angle about *Y* and the third about *X* (its documentation names them pitch about X and roll about Z). For a swing about a given axis, build the quaternion directly, as =key()= in =voxel-model-viewer.c= does.
+
+** Flipbook animation
+:PROPERTIES:
+:CUSTOM_ID: voxel-frame-animation
+:END:
+=LrgVoxelFrameAnimation= plays a model's part frames:
+
+- =set_fps()=, =set_loop()=, =set_playing()=, =update (delta)=, =get_frame()=, =set_frame()=,
+- =get_mesh (frame, &transparent)= meshes a frame (the whole model, flattened) on first use and keeps it until =invalidate()=.
+
+The frame is =floor (time x fps)=, so playback is deterministic. A looping player wraps its time and never grows it without bound. A non-looping one stops on the last frame and reports =is_playing() == FALSE=. Parts with fewer frames hold their last frame, so a torch's post stays still while its flame flickers. MagicaVoxel animation (=nSHP= models with =_f=) loads as part frames.
+
+[[file:../../examples/images/voxel-model-viewer-flipbook.png]]
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: voxel-rig-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_rig_build_skeleton()= | a skeleton from the part hierarchy |
+| =lrg_voxel_rig_new()=, =lrg_voxel_rig_get_model()=, =lrg_voxel_rig_get_skeleton()= | a rig over a model and a skeleton (both referenced) |
+| =lrg_voxel_rig_set_bone_map()=, =lrg_voxel_rig_bind()= | name rules and explicit pairs; bind every part |
+| =lrg_voxel_rig_get_part_bone()=, =lrg_voxel_rig_set_part_bone()= | a part's bone; override |
+| =lrg_voxel_rig_auto_assign()= | bone layers by nearest bone segment |
+| =lrg_voxel_rig_set_smooth_joints()=, =lrg_voxel_rig_get_smooth_joints()= | blended influences at bone boundaries |
+| =lrg_voxel_rig_build_skinned_mesh()= | the =LrgSkinnedMesh= |
+| =lrg_voxel_frame_animation_new()=, =lrg_voxel_frame_animation_get_model()= | a flipbook player over a model |
+| =lrg_voxel_frame_animation_set_fps()=, =lrg_voxel_frame_animation_get_fps()= | frames per second (default 8) |
+| =lrg_voxel_frame_animation_set_loop()=, =lrg_voxel_frame_animation_set_playing()=, =lrg_voxel_frame_animation_is_playing()= | looping, pausing; stopped at the end when not looping |
+| =lrg_voxel_frame_animation_update()=, =lrg_voxel_frame_animation_get_frame()=, =lrg_voxel_frame_animation_set_frame()= | advance time; the current frame; jump |
+| =lrg_voxel_frame_animation_get_mesh()=, =lrg_voxel_frame_animation_invalidate()= | a frame's cached meshes; drop the cache |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-rig-tests
+:END:
+=tests/test-voxel-rig.c=:
+
+- *Skeletons from parts:* names, parents, rest positions, inverse binds.
+- *Binding:* case, side words, inheritance, explicit pairs, overrides.
+- *Rigid parts:* 48 vertices with full weights; swinging the arm bone a quarter turn moves all 24 arm vertices and none of the torso's, and the hand ends up out to the side.
+- *Bone layers:* automatic layers on a three-bone column; joint smoothing gives the joint ring a 50/50 blend.
+- *Errors:* 65 bones.
+- *Flipbooks:* timing, wrapping, stopping, frame wrap, mesh caching and invalidation.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: voxel-rig-see-also
+:END:
+- [[file:models.org][Voxel models]]
+- [[file:../graphics/skinned-mesh.org][Skinned meshes]] - =LrgSkinnedMesh=
+- [[file:../animation/index.org][Animation]] - clips, the animator, IK, retargeting
+- [[file:../../examples/voxel-model-viewer.org][voxel-model-viewer]]

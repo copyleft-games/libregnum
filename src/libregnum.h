@@ -159,6 +159,12 @@
 #include "voxel/lrg-voxel-noise-generator.h"
 #include "voxel/lrg-voxel-lighting.h"
 #include "voxel/lrg-voxel-streamer.h"
+#include "voxel/lrg-voxel-model.h"
+#include "voxel/lrg-voxel-vox.h"
+#include "voxel/lrg-voxel-qb.h"
+#include "voxel/lrg-voxelizer.h"
+#include "voxel/lrg-voxel-rig.h"
+#include "voxel/lrg-voxel-frame-animation.h"
 #include "imageedit/lrg-image-layer.h"
 #include "imageedit/lrg-image-document.h"
 

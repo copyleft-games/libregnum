@@ -1,0 +1,205 @@
+* Voxel Models
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-model
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Models
+#+end_quote
+
+=LrgVoxelModel= is a voxel art asset: a character, a prop, a weapon, an animated flame. It is a list of named *parts* sharing one =LrgVoxelPalette=. Each part is an =LrgVoxelVolume= of palette indices placed at an integer offset, with a pivot, an optional parent part, an optional bone name, optional flipbook frames and an optional per-voxel bone layer.
+
+Models load from and save to the native =.rvoxel= format, MagicaVoxel =.vox= and Qubicle =.qb= ([[file:formats.org][formats.org]]). =LrgVoxelizer= builds them from triangle meshes ([[file:voxelize.org][voxelize.org]]). =LrgVoxelRig= turns them into skinned meshes posed by skeletons ([[file:rigging-animation.org][rigging-animation.org]]). Static props mesh straight into an =LrgStaticBatch=.
+
+- *Header* - =voxel/lrg-voxel-model.h=
+- *Type* - final =GObject=
+- *Since* - 0.15
+
+** Parts
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-parts
+:END:
+| Property | Meaning |
+|----------+---------|
+| Name | =lrg_voxel_model_get_part_name()=. Rigs match bones by it when the part has no bone name. Not required to be unique; =find_part()= returns the first match |
+| Volume | frame 0 (=get_part_volume (part, 0)=). Voxel ids are palette indices 1..255; 0 is air |
+| Offset | where the volume's cell (0, 0, 0) sits, in model voxel units. Parts may overlap; later parts win when flattened |
+| Pivot | the point the part turns about (default: its volume's centre). A skeleton built from the parts puts each bone here |
+| Parent | another part or -1. =set_part_parent()= refuses cycles and missing parts. Removing a part makes its children roots and renumbers later parents |
+| Bone | the skeleton bone the part follows (=set_part_bone()=), or %NULL to match by the part's name |
+| Frames | =add_part_frame()= appends flipbook frames. Frames share the part's offset and may differ in size. Asking for a frame past the part's last returns its last, so parts with one frame stay put while others animate |
+| Bone layer | one bone index per cell of frame 0 (=LRG_VOXEL_MODEL_NO_BONE= = 255 for "the part's bone"). Painted with =set_voxel_bone()= or filled by =lrg_voxel_rig_auto_assign()=. Replacing frame 0 with a volume of another size drops it |
+
+The *voxel size* (default 1/16) scales voxel units to world units for meshing and rigging; offsets and pivots stay in voxel units.
+
+** Building, measuring, flattening
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-build
+:END:
+#+begin_src c
+g_autoptr(LrgVoxelModel)  m = lrg_voxel_model_new ();
+g_autoptr(LrgVoxelVolume) torso = lrg_voxel_volume_new (10, 10, 6);
+g_autoptr(LrgVoxelVolume) head = lrg_voxel_volume_new (8, 8, 8);
+gint t;
+gint h;
+
+lrg_voxel_model_set_voxel_size (m, 1.0f / 16.0f);
+lrg_voxel_palette_set_color (lrg_voxel_model_get_palette (m), 1, 182, 188, 198, 255);
+lrg_voxel_volume_fill (torso, 1);
+lrg_voxel_volume_fill (head, 1);
+t = lrg_voxel_model_add_part (m, "torso", torso, -5, 18, -3);
+h = lrg_voxel_model_add_part (m, "head", head, -4, 28, -4);
+lrg_voxel_model_set_part_parent (m, h, t);
+lrg_voxel_model_set_part_pivot (m, h, 0.0f, 28.0f, 0.0f);   /* the neck */
+#+end_src
+
+- =lrg_voxel_model_get_bounds (m, frame, min, max)= - the box around every solid voxel (min inclusive, max exclusive).
+- =count_voxels (m, frame)= - solid voxels.
+- =flatten (m, frame, &offset)= - every part merged into one trimmed volume. Use it to stamp a model into a world, for example with =lrg_voxel_noise_generator_add_stamp()= or =lrg_voxel_volume_paste()=. First map palette indices onto the world's block ids.
+- =copy()= - deep, including the palette. =checksum()= - FNV-1a 64 over everything that is saved.
+
+** Meshing and static props
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-mesh
+:END:
+- =lrg_voxel_model_get_registry()= - the palette as a block registry (=lrg_voxel_palette_to_registry()=). It is rebuilt when the palette's checksum changes, so in-place palette edits apply.
+- =mesh (m, frame, mesher, opaque, transparent)= - meshes the flattened model, so faces between touching parts are culled. Positions are in model space: =(offset + cell) x voxel size=.
+- =mesh_part()= - one part at its place, for per-part transforms.
+- A =NULL= mesher means a default one over the model's registry (greedy, ambient occlusion).
+
+For a static prop (a tree, a statue, a cart), mesh once and merge:
+
+#+begin_src c
+g_autoptr(LrgVoxelMeshData) o = lrg_voxel_mesh_data_new ();
+lrg_voxel_model_mesh (model, 0, NULL, o, o);
+lrg_voxel_mesh_data_add_to_static_batch (o, batch, transform, material, layer, &error);
+#+end_src
+
+=voxel-model-viewer= draws models through =lrg_voxel_mesh_data_create_grl_mesh()= and =grl_model_new_from_mesh()=.
+
+** The .rvoxel format
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-rvoxel
+:END:
+The native format keeps everything a model holds. It is two files:
+
+- =NAME.rvoxel= - a YAML header that diffs well in version control,
+- =NAME.rvoxel.bin= - a binary sidecar with the voxels.
+
+=lrg_voxel_model_save_to_file()= writes the sidecar first, so a header never names a missing body. =lrg_voxel_model_new_from_file()= reads the sidecar the header's =data= names. That name must be a plain file name beside the header: absolute paths and =..= are refused.
+
+#+begin_src yaml
+# libregnum voxel model
+rvoxel: 1
+name: "knight"
+voxel-size: 0.0625
+palette:            # only entries that differ from the default palette
+  - { index: 1, color: "#b6bcc6ff", material: metal, roughness: 0.35, metallic: 0.9, emission: 0 }
+parts:
+  - name: "torso"
+    parent: -1        # part index, -1 for a root
+    offset: [-5, 18, -3]
+    pivot: [0, 18, 0]
+    frames: 1
+    bone-layer: false
+  - name: "upper_arm.l"
+    bone: "upper_arm.l"
+    parent: 0
+    offset: [5, 21, -2]
+    pivot: [7, 27, 0]
+    frames: 1
+    bone-layer: false
+data: "knight.rvoxel.bin"
+#+end_src
+
+| Key | Type | Notes |
+|-----+------+-------|
+| =rvoxel= | integer | format version, must be 1 (other values: =LRG_VOXEL_ERROR_VERSION=) |
+| =name= | string | optional |
+| =voxel-size= | number | 1e-6 .. 1e6, default 1/16 |
+| =palette[]= | mapping | =index= 1..255 (required), =color= ("#rrggbb" or "#rrggbbaa"), =material= (=diffuse=, =metal=, =glass=, =emit=), =roughness= and =metallic= 0..1, =emission= 0..100 |
+| =parts[]= | mapping | =name=, =bone=, =parent= (-1 .. count-1), =offset= (3 integers), =pivot= (3 numbers), =frames= (1..1024), =bone-layer= (bool) |
+| =data= | string | the sidecar's file name; missing means =NAME.rvoxel.bin= |
+
+Unknown keys are errors (=LRG_VOXEL_ERROR_PARSE=). The part hierarchy must be a forest: a part that names itself as parent, or a parent loop, is refused.
+
+The sidecar is little-endian:
+
+| Field | Size | Meaning |
+|-------+------+---------|
+| magic | u32 | ="LVMB"= (=0x424d564c=) |
+| version | u32 | 1 |
+| parts | u32 | must equal the header's part count |
+| /per part/ frames | u32 | must equal the header's =frames= |
+| /per frame/ length | u32 | bytes of the next volume |
+| /per frame/ volume | length | =lrg_voxel_volume_to_bytes()= (the =LVVL= format, [[file:volume.org][volume.org]]) |
+| /per part/ has layer | u8 | 0 or 1, must equal =bone-layer= |
+| /if layer/ length | u32 | frame 0's cell count |
+| /if layer/ layer | length | one bone index per cell |
+
+Truncated, inconsistent or trailing data fails with =LRG_VOXEL_ERROR_CORRUPT=. Nothing is read past the end, and nothing is allocated from an unchecked count.
+
+=lrg_voxel_model_to_rvoxel_data()= and =lrg_voxel_model_new_from_rvoxel_data()= do the same in memory. Use them for asset packs and network transfer.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_model_new()=, =lrg_voxel_model_copy()= | an empty model (default palette, voxel size 1/16); a deep copy |
+| =lrg_voxel_model_get_name()=, =lrg_voxel_model_set_name()= | the model's name (files name it after themselves when they have none) |
+| =lrg_voxel_model_get_palette()=, =lrg_voxel_model_set_palette()= | the palette parts index |
+| =lrg_voxel_model_get_voxel_size()=, =lrg_voxel_model_set_voxel_size()= | world units per voxel |
+| =lrg_voxel_model_add_part()=, =lrg_voxel_model_remove_part()= | add (volume referenced) or remove a part |
+| =lrg_voxel_model_get_part_count()=, =lrg_voxel_model_find_part()= | count; first part with a name |
+| =lrg_voxel_model_get_part_name()=, =lrg_voxel_model_set_part_name()= | part names |
+| =lrg_voxel_model_get_part_volume()=, =lrg_voxel_model_set_part_volume()= | a frame's volume (frames past the last repeat it) |
+| =lrg_voxel_model_add_part_frame()=, =lrg_voxel_model_get_part_frame_count()=, =lrg_voxel_model_get_frame_count()= | flipbook frames per part; the most of any part |
+| =lrg_voxel_model_get_part_offset()=, =lrg_voxel_model_set_part_offset()= | placement in model voxel units |
+| =lrg_voxel_model_get_part_pivot()=, =lrg_voxel_model_set_part_pivot()= | the joint a part turns about |
+| =lrg_voxel_model_get_part_parent()=, =lrg_voxel_model_set_part_parent()= | the part hierarchy (cycles refused) |
+| =lrg_voxel_model_get_part_bone()=, =lrg_voxel_model_set_part_bone()= | the bone a part follows |
+| =lrg_voxel_model_get_part_bone_layer()=, =lrg_voxel_model_set_part_bone_layer()=, =lrg_voxel_model_set_voxel_bone()= | per-voxel bones of frame 0 |
+| =lrg_voxel_model_get_bounds()=, =lrg_voxel_model_count_voxels()=, =lrg_voxel_model_flatten()= | the box around the voxels; their count; all parts merged |
+| =lrg_voxel_model_get_registry()= | the palette as a block registry (cached) |
+| =lrg_voxel_model_mesh()=, =lrg_voxel_model_mesh_part()= | meshes in model space |
+| =lrg_voxel_model_checksum()= | FNV-1a 64 of everything saved |
+| =lrg_voxel_model_new_from_file()=, =lrg_voxel_model_save_to_file()= | files by extension |
+| =lrg_voxel_model_new_from_rvoxel_data()=, =lrg_voxel_model_to_rvoxel_data()= | =.rvoxel= in memory |
+
+** Errors
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-errors
+:END:
+| Code | When |
+|------+------|
+| =LRG_VOXEL_ERROR_PARSE= | malformed YAML, unknown keys, out-of-range values, a cycle in the hierarchy, a sidecar outside the header's directory |
+| =LRG_VOXEL_ERROR_VERSION= | =rvoxel= or the sidecar version is not 1 |
+| =LRG_VOXEL_ERROR_CORRUPT= | the sidecar is truncated, has a bad magic or trailing bytes, or disagrees with the header |
+| =LRG_VOXEL_ERROR_IO= | a file cannot be read or written |
+| =LRG_VOXEL_ERROR_UNSUPPORTED= | the file extension is not =.rvoxel=, =.vox= or =.qb= (case ignored) |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-tests
+:END:
+=tests/test-voxel-model.c=:
+
+- parts and frames,
+- hierarchy rules (cycles, removal renumbering),
+- bone layers,
+- bounds and flattening with overlapping offsets,
+- meshing (culled shared faces, part offsets, scale),
+- the registry cache,
+- deep copies,
+- a =.rvoxel= round trip through memory and through files (equal checksums),
+- every YAML rejection, every truncation of the sidecar, trailing bytes, a hand-made parent cycle and a sidecar path outside the directory.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: voxel-model-see-also
+:END:
+- [[file:formats.org][MagicaVoxel and Qubicle files]]
+- [[file:voxelize.org][Voxelizing meshes]]
+- [[file:rigging-animation.org][Rigging and animation]]
+- [[file:../../examples/voxel-model-viewer.org][voxel-model-viewer]] - the example
