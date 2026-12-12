@@ -1612,5 +1612,6 @@ typedef struct _LrgVoxelGenerator           LrgVoxelGenerator;
 typedef struct _LrgVoxelGeneratorClass      LrgVoxelGeneratorClass;
 typedef struct _LrgVoxelNoiseGenerator      LrgVoxelNoiseGenerator;
 typedef struct _LrgVoxelStreamer            LrgVoxelStreamer;
+typedef struct _LrgVoxelLighting            LrgVoxelLighting;
 
 G_END_DECLS

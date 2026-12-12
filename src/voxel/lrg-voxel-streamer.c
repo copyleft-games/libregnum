@@ -74,6 +74,7 @@ struct _LrgVoxelStreamer
 	LrgVoxelGenerator     *generator;
 	LrgVoxelRegionStore   *store;
 	LrgVoxelRenderer      *renderer;
+	LrgVoxelLighting      *lighting;
 
 	/* a registry copy workers mesh with, rebuilt when the world's changes */
 	LrgVoxelBlockRegistry *registry_source;
@@ -755,6 +756,7 @@ lrg_voxel_streamer_dispose (GObject *object)
 	g_clear_object (&self->generator);
 	g_clear_object (&self->store);
 	g_clear_object (&self->renderer);
+	g_clear_object (&self->lighting);
 	g_clear_object (&self->mesher);
 
 	G_OBJECT_CLASS (lrg_voxel_streamer_parent_class)->dispose (object);
@@ -869,6 +871,25 @@ lrg_voxel_streamer_set_renderer (LrgVoxelStreamer *self,
 			                                                g_array_index (coords, gint, i + 1),
 			                                                g_array_index (coords, gint, i + 2)));
 	}
+}
+
+void
+lrg_voxel_streamer_set_lighting (LrgVoxelStreamer *self,
+                                 LrgVoxelLighting *lighting)
+{
+	g_return_if_fail (LRG_IS_VOXEL_STREAMER (self));
+	g_return_if_fail (lighting == NULL || LRG_IS_VOXEL_LIGHTING (lighting));
+	g_return_if_fail (lighting == NULL || lrg_voxel_lighting_get_world (lighting) == self->world);
+
+	g_set_object (&self->lighting, lighting);
+}
+
+LrgVoxelLighting *
+lrg_voxel_streamer_get_lighting (LrgVoxelStreamer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_STREAMER (self), NULL);
+
+	return self->lighting;
 }
 
 LrgVoxelRenderer *
@@ -1058,7 +1079,11 @@ lrg_voxel_streamer_update (LrgVoxelStreamer *self)
 	cancel_unwanted (self);
 	integrate (self);
 	queue_loads (self);
-	queue_meshes (self);
+	/* meshes are built with settled light */
+	if (self->lighting != NULL)
+		lrg_voxel_lighting_update (self->lighting);
+	if (self->lighting == NULL || lrg_voxel_lighting_is_idle (self->lighting))
+		queue_meshes (self);
 	lrg_profiler_end_section (profiler, "voxel-stream");
 }
 
@@ -1068,6 +1093,8 @@ lrg_voxel_streamer_is_idle (LrgVoxelStreamer *self)
 	g_return_val_if_fail (LRG_IS_VOXEL_STREAMER (self), TRUE);
 
 	if (in_flight (self) > 0 || g_async_queue_length (self->results) > 0)
+		return FALSE;
+	if (self->lighting != NULL && !lrg_voxel_lighting_is_idle (self->lighting))
 		return FALSE;
 	if (self->renderer != NULL &&
 	    (g_hash_table_size (self->needs_mesh) > 0 || lrg_voxel_world_get_dirty_count (self->world) > 0))

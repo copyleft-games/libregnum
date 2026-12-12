@@ -49,6 +49,7 @@ enum
 	SIGNAL_CHUNK_CHANGED,
 	SIGNAL_CHUNK_LOADED,
 	SIGNAL_CHUNK_UNLOADED,
+	SIGNAL_VOXEL_CHANGED,
 	N_SIGNALS
 };
 
@@ -445,6 +446,27 @@ lrg_voxel_world_class_init (LrgVoxelWorldClass *klass)
 	signals[SIGNAL_CHUNK_UNLOADED] =
 		g_signal_new ("chunk-unloaded", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
 		              0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_INT, G_TYPE_INT, G_TYPE_INT);
+
+	/**
+	 * LrgVoxelWorld::voxel-changed:
+	 * @self: the world
+	 * @x: voxel X
+	 * @y: voxel Y
+	 * @z: voxel Z
+	 * @old_id: the id that was there
+	 * @new_id: the id now there
+	 *
+	 * One voxel's id changed through lrg_voxel_world_set_voxel() (and so
+	 * through edit batches). Emitted immediately, also inside batches, and
+	 * only when a handler is connected, so it costs nothing otherwise.
+	 * Inserted chunks do not emit it. #LrgVoxelLighting relights from it.
+	 *
+	 * Since: 0.15
+	 */
+	signals[SIGNAL_VOXEL_CHANGED] =
+		g_signal_new ("voxel-changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
+		              0, NULL, NULL, NULL, G_TYPE_NONE, 5, G_TYPE_INT, G_TYPE_INT, G_TYPE_INT,
+		              G_TYPE_UINT, G_TYPE_UINT);
 }
 
 static void
@@ -570,6 +592,8 @@ lrg_voxel_world_set_voxel (LrgVoxelWorld *self,
 
 	self->edit_count++;
 	set_add (self->modified, lrg_voxel_chunk_key (c[0], c[1], c[2]));
+	if (g_signal_has_handler_pending (self, signals[SIGNAL_VOXEL_CHANGED], 0, TRUE))
+		g_signal_emit (self, signals[SIGNAL_VOXEL_CHANGED], 0, x, y, z, (guint) old, (guint) id);
 	notify_cell (self, c[0], c[1], c[2], l[0], l[1], l[2]);
 	return old;
 }

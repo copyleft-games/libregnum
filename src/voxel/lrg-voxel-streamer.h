@@ -26,6 +26,7 @@
 #include "lrg-voxel-generator.h"
 #include "lrg-voxel-region-store.h"
 #include "lrg-voxel-renderer.h"
+#include "lrg-voxel-lighting.h"
 
 G_BEGIN_DECLS
 
@@ -161,6 +162,35 @@ lrg_voxel_streamer_set_renderer (LrgVoxelStreamer *self,
 LRG_AVAILABLE_IN_ALL
 LrgVoxelRenderer *
 lrg_voxel_streamer_get_renderer (LrgVoxelStreamer *self);
+
+/**
+ * lrg_voxel_streamer_set_lighting:
+ * @self: an #LrgVoxelStreamer
+ * @lighting: (nullable): the lighting of the same world
+ *
+ * Runs the lighting each update (after loading, before meshing) and
+ * meshes only once it has settled, so meshes carry final light.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_streamer_set_lighting (LrgVoxelStreamer *self,
+                                 LrgVoxelLighting *lighting);
+
+/**
+ * lrg_voxel_streamer_get_lighting:
+ * @self: an #LrgVoxelStreamer
+ *
+ * Gets the lighting set with lrg_voxel_streamer_set_lighting().
+ *
+ * Returns: (transfer none) (nullable): the lighting
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelLighting *
+lrg_voxel_streamer_get_lighting (LrgVoxelStreamer *self);
 
 /**
  * lrg_voxel_streamer_set_load_radius:

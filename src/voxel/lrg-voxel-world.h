@@ -125,7 +125,8 @@ lrg_voxel_world_get_voxel (LrgVoxelWorld *self,
  * @id: the new id
  *
  * Writes one voxel, creating its chunk when it is missing (unless @id is
- * air). The chunk becomes dirty and modified, and #LrgVoxelWorld::chunk-changed
+ * air). #LrgVoxelWorld::voxel-changed fires (when anyone listens). The
+ * chunk becomes dirty and modified, and #LrgVoxelWorld::chunk-changed
  * fires for it and for every loaded neighbour that shares the cell's
  * face (their meshes see it). Inside lrg_voxel_world_begin_batch() the
  * signals are coalesced until lrg_voxel_world_end_batch().

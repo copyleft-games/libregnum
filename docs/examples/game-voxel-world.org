@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum examples
 #+created: 2026-12-12T16:00:00-05:00
-#+updated: 2026-12-12T16:40:00-05:00
-#+version: 0.2
+#+updated: 2026-12-12T21:30:00-05:00
+#+version: 0.3
 
 * Voxel world
 :PROPERTIES:
@@ -44,6 +44,8 @@ cd examples
 ./build/release/examples/game-voxel-world --license
 ./build/release/examples/game-voxel-world --view lod --screenshot lod.png --frames 30
 ./build/release/examples/game-voxel-world --seed 42 --view highlands
+./build/release/examples/game-voxel-world --view night --screenshot night.png
+./build/release/examples/game-voxel-world --time 18.3 --no-shadows
 ./build/release/examples/game-voxel-world --scene island --view house --screenshot house.png
 ./build/release/examples/game-voxel-world --scene island --unlit --screenshot unlit.png
 ./build/release/examples/game-voxel-world --self-test --out /tmp/voxel
@@ -53,7 +55,9 @@ cd examples
 |--------+---------|
 | =--scene NAME= | =stream= (default) or =island= |
 | =--seed N= | world seed (default: the recipe's; 7 for the island) |
-| =--view NAME= | camera preset. Stream: =overview=, =ground= (the nearest forest), =lod= (from high up), =highlands=, =desert=. Island: =overview=, =house=, =rock= |
+| =--view NAME= | camera preset. Stream: =overview=, =ground= (the nearest forest), =lod= (from high up), =highlands=, =desert=, =night= (the ground view at 22:00), =sunset= (the overview at 18:18). Island: =overview=, =house=, =rock=, =night=, =sunset= |
+| =--time HOURS= | time of day, 0 .. 24 (default 10). =night= and =sunset= views set 22 and 18.3 |
+| =--no-shadows= | skip the sun's shadow cascades |
 | =--radius N= | stream load radius in chunks (default 14) |
 | =--recipe PATH= | generator recipe (default =data/voxel/world.rvgen=) |
 | =--blocks PATH= | block registry YAML (default =data/voxel/blocks.yaml=) |
@@ -62,7 +66,7 @@ cd examples
 | =--self-test=, =--out DIR= | headless: build the island, mesh it, pick the roof with a ray, save and reload every chunk through region files, stream a small radius of the recipe, and write =voxel-world-report.yaml= (=tests/test-examples-smoke.sh= runs it) |
 | =--width=, =--height= | window size (default 1920 x 1080) |
 
-Keys: arrows or right mouse drag to orbit, wheel or +/- to zoom, W A S D to walk the stream scene, Space to toggle the automatic orbit, Esc to quit. In the stream scene the camera never dips below the ground under it.
+Keys: arrows or right mouse drag to orbit, wheel or +/- to zoom, W A S D to walk the stream scene, T to run the clock (12 game hours a minute), N to flip between 10:00 and 22:00, Space to toggle the automatic orbit, Esc to quit. In the stream scene the camera never dips below the ground under it.
 
 Screenshots for docs and reviews go through =build-aux/xrun.sh=, which gives the run a private 1920 x 1200 X display:
 
@@ -87,6 +91,12 @@ build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view
 #+caption: Smooth highlands (surface nets over the generator's density field) beside blocky biomes.
 [[file:images/game-voxel-world-stream-highlands.png]]
 
+#+caption: Sunset at 18:18: the sky dome's keyframes colour the sky and ambient, lamp posts already lit.
+[[file:images/game-voxel-world-stream-sunset.png]]
+
+#+caption: The forest at 22:00: torches spread flood-fill block light into the vertex colours and the twelve nearest also become light-set point lights.
+[[file:images/game-voxel-world-stream-night.png]]
+
 #+caption: From high up: the outer chunks are drawn from 2x and 4x downsampled level-of-detail meshes.
 [[file:images/game-voxel-world-stream-lod.png]]
 
@@ -97,8 +107,11 @@ build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view
 #+caption: The overview: sixteen chunks, about 72 000 triangles after greedy merging.
 [[file:images/game-voxel-world-overview.png]]
 
-#+caption: The house: brick walls, glass windows in the transparent pass, a cutout torch and metallic gold blocks.
+#+caption: The house at 10:00: brick walls, glass windows in the transparent pass, a cutout torch, metallic gold blocks and sun shadows.
 [[file:images/game-voxel-world-house.png]]
+
+#+caption: The house at 22:00: only the torch and lamp light it; the inside stays dark where sky light cannot reach.
+[[file:images/game-voxel-world-island-night.png]]
 
 #+caption: The smooth rock: surface nets over a graded density field, meeting blocky ground without gaps.
 [[file:images/game-voxel-world-rock.png]]
@@ -113,9 +126,10 @@ build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view
 :END:
 1. *Generator.* =lrg_voxel_noise_generator_new_from_file()= reads =world.rvgen= through the world's registry; =--seed= overrides the recipe's seed.
 2. *Streamer.* =lrg_voxel_streamer_new()= with the generator, =set_renderer()= so meshes are built on workers, a radius of 14, rows -1 .. 3 (the recipe's terrain, sea and mountains stay below y 128), two level-of-detail rings of six chunks, and a budget of 48 results per frame. One viewer follows the orbit target.
-3. *Frame.* =lrg_voxel_streamer_set_viewer()= and =lrg_voxel_streamer_update()=, then the renderer draws as in the island. The overlay adds =lrg_voxel_streamer_get_stats()= and the biome under the target (=lrg_voxel_noise_generator_biome_at()=).
-4. *Screenshots.* =lrg_voxel_streamer_wait_idle()= before the first frame, so the picture shows the finished view.
-5. *Shutdown.* The streamer is released first (its workers stop), then the renderer's GPU meshes, then the window.
+3. *Lighting.* An =LrgVoxelLighting= of the world is given to the streamer (=set_lighting()=), so chunks are lit before they are meshed. Before streaming starts, a lamp post (=make_lamp_post()=: three logs and a torch) is added to the generator as a stamp, so torches dot the land.
+4. *Frame.* =lrg_voxel_streamer_set_viewer()= and =lrg_voxel_streamer_update()=, then the renderer draws as in the island. The overlay adds =lrg_voxel_streamer_get_stats()= and the biome under the target (=lrg_voxel_noise_generator_biome_at()=).
+5. *Screenshots.* =lrg_voxel_streamer_wait_idle()= before the first frame, so the picture shows the finished view.
+6. *Shutdown.* The streamer is released first (its workers stop), then the renderer's GPU meshes, then the window.
 
 *** The island scene
 :PROPERTIES:
@@ -126,3 +140,13 @@ build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view
 3. *Structures.* Trees, the house and the levelled pad are shapes in one =LrgVoxelEditBatch= (=fill_box=, =fill_sphere=, =set=), applied at once. The undo batch it returns is kept but unused.
 4. *Smooth rock.* Voxels inside a noisy ellipsoid become =rock= (or =moss= near the top). Each cell's density is 128 + 64 x its signed distance, which the surface-nets mesher interpolates.
 5. *Drawing.* An =LrgLightSet= with ambient and sun light provides the shader. =lrg_voxel_renderer_update()= meshes changed chunks (a large budget, so the first frame has everything), and =lrg_voxel_renderer_draw()= inside the camera's 3D mode draws the opaque then the transparent pass. The overlay prints =lrg_voxel_renderer_get_stats()=.
+
+*** Day, night and shadows (both scenes)
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-code-sky
+:END:
+1. *Sky.* An =LrgSkyDome= with its default keyframes is moved to the time of day each frame (=apply_sky()=). Its sun direction becomes the light set's directional light, scaled by how far the sun is above the horizon and switched off below it; the ambient fades from a mix of the zenith and horizon colours by day to a deep blue at night. The clear colour is the horizon colour, and the dome is drawn first inside 3D mode.
+2. *Torches.* =lrg_voxel_lighting_sync_light_set()= keeps the twelve emitters nearest the orbit target as point lights in the light set (added, moved and removed as the view changes). The flood-fill light is already in the vertex colours; the point lights add the per-pixel falloff and colour.
+3. *Shadows.* By day an =LrgShadowRenderer= (three 2048 cascades) is updated from the camera, and each pass draws =lrg_voxel_renderer_draw_casters()= with the caster shader. The passes run before =lrg_light_set_apply()=, which uploads the cascade matrices: applying first leaves every pixel compared against last frame's (or empty) maps and the whole scene reads as shadowed.
+4. *Shutdown.* The light set lets go of the shadow renderer before both are released, ahead of the window.
+

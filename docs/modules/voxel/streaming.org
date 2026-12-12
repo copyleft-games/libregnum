@@ -156,3 +156,10 @@ Unreferencing the streamer flags every job cancelled and waits for the workers, 
 - *Edge cases:* missing chunks without a generator load as air, and a busy streamer can be dropped.
 
 It also covers =lrg_voxel_volume_downsample()= (majority, ties, factor 1, invalid factors).
+
+** Lighting
+:PROPERTIES:
+:CUSTOM_ID: voxel-streaming-lighting
+:END:
+=lrg_voxel_streamer_set_lighting()= attaches (=lrg_voxel_streamer_get_lighting()= returns it) an =LrgVoxelLighting= of the same world. Each =lrg_voxel_streamer_update()= then runs, in order: integrate finished loads, run the lighting within its budget (=lrg_voxel_lighting_update()=), and only once the lighting is idle queue mesh jobs for dirty chunks. A chunk is therefore never meshed with half-propagated light, and edits that change light in neighbours re-mesh those neighbours too. =lrg_voxel_streamer_is_idle()= and =wait_idle()= also wait for the lighting. See [[file:lighting.org][Lighting]].
+

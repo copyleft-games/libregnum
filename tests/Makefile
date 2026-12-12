@@ -416,6 +416,7 @@ TEST_SOURCES := \
 	test-voxel-render.c \
 	test-voxel-generator.c \
 	test-voxel-streamer.c \
+	test-voxel-lighting.c \
 	test-image-resample.c \
 	test-hdr-canvas.c \
 	test-frame-layout.c \

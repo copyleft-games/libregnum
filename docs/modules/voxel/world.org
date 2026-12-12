@@ -68,6 +68,7 @@ Large edits would emit thousands of signals. =lrg_voxel_world_begin_batch()= / =
 :PROPERTIES:
 :CUSTOM_ID: voxel-world-dirty-modified
 :END:
+- =voxel-changed= (x, y, z, old id, new id) is emitted by =lrg_voxel_world_set_voxel()= for every cell whose id changes, only when a handler is connected (so bulk writes cost nothing otherwise). =LrgVoxelLighting= uses it to relight edits incrementally. Chunk-wide writes (=set_chunk=, loading) emit =chunk-loaded= instead.
 - *Dirty* means "re-mesh me". Renderers call =lrg_voxel_world_take_dirty_chunks()= once a frame (it returns and clears the set); =lrg_voxel_world_mark_dirty()= forces a chunk (after relighting it, say); =lrg_voxel_world_is_chunk_dirty()= asks.
 - *Modified* means "differs from what generation would produce, save me". Edits set it, =insert_chunk= clears it. =lrg_voxel_world_get_modified_chunks()= lists them, =lrg_voxel_world_is_chunk_modified()= asks, =lrg_voxel_world_set_chunk_modified()= sets or clears it (savers clear it; a loader that restores a saved chunk sets it so the chunk keeps being saved). =lrg_voxel_region_store_save_world()= does all of this.
 

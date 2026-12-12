@@ -576,6 +576,123 @@ self_test (LrgVoxelWorld *world,
 }
 
 /* ==========================================================================
+ * Sky, sun and shadows
+ * ========================================================================== */
+
+/* make_lamp_post:
+ * A three-log post with a torch on top, stamped through the stream world. */
+static LrgVoxelVolume *
+make_lamp_post (const Ids *ids)
+{
+	LrgVoxelVolume *post = lrg_voxel_volume_new (1, 4, 1);
+
+	lrg_voxel_volume_fill_box (post, 0, 0, 0, 0, 2, 0, ids->log);
+	lrg_voxel_volume_set (post, 0, 3, 0, ids->torch);
+	return post;
+}
+
+/* scale_color:
+ * @c times @f, clamped. */
+static void
+scale_color (const GrlColor *c,
+             gfloat          f,
+             GrlColor       *out)
+{
+	out->r = (guint8) CLAMP ((gint) lrintf ((gfloat) c->r * f), 0, 255);
+	out->g = (guint8) CLAMP ((gint) lrintf ((gfloat) c->g * f), 0, 255);
+	out->b = (guint8) CLAMP ((gint) lrintf ((gfloat) c->b * f), 0, 255);
+	out->a = 255;
+}
+
+/* apply_sky:
+ * Moves the sky to @hours and lights the world to match: the sun as the
+ * light set's directional light (off below the horizon) and an ambient
+ * that fades from the sky's colours by day to deep blue by night.
+ * Returns the horizon colour for the background. */
+static gfloat
+apply_sky (LrgSkyDome  *sky,
+           LrgLightSet *lights,
+           gfloat       hours,
+           GrlColor    *out_horizon)
+{
+	GrlVector3 sun;
+	GrlColor   sun_color;
+	GrlColor   zenith;
+	GrlColor   amb;
+	GrlColor   lit;
+	gfloat     day;
+
+	lrg_sky_dome_set_time_of_day (sky, hours);
+	lrg_sky_dome_get_sun_direction (sky, &sun);
+	lrg_sky_dome_get_sun_color (sky, &sun_color);
+	lrg_sky_dome_get_zenith_color (sky, &zenith);
+	lrg_sky_dome_get_horizon_color (sky, out_horizon);
+
+	/* 0 at night, 1 once the sun is a little above the horizon */
+	day = CLAMP (sun.y * 4.0f + 0.2f, 0.0f, 1.0f);
+	amb.r = (guint8) lrintf (18.0f + day * (0.30f * zenith.r + 0.22f * out_horizon->r));
+	amb.g = (guint8) lrintf (22.0f + day * (0.30f * zenith.g + 0.22f * out_horizon->g));
+	amb.b = (guint8) lrintf (40.0f + day * (0.30f * zenith.b + 0.22f * out_horizon->b));
+	amb.a = 255;
+	lrg_light_set_set_ambient (lights, &amb);
+	if (day > 0.01f)
+	{
+		GrlVector3 dir;
+
+		dir.x = -sun.x;
+		dir.y = -sun.y;
+		dir.z = -sun.z;
+		scale_color (&sun_color, day, &lit);
+		lrg_light_set_set_directional (lights, &dir, &lit);
+	}
+	else
+		lrg_light_set_set_directional (lights, NULL, NULL);
+	return day;
+}
+
+/* draw_shadows:
+ * The sun's shadow cascades: the voxel renderer's opaque geometry drawn
+ * into each pass with the caster shader. */
+static void
+draw_shadows (LrgShadowRenderer *shadows,
+              LrgLightSet       *lights,
+              LrgVoxelRenderer  *renderer,
+              const gfloat      *eye,
+              const gfloat      *target,
+              gfloat             fovy,
+              gfloat             aspect)
+{
+	gfloat     fwd[3];
+	gfloat     up[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat     len;
+	GrlShader *caster;
+	guint      n;
+	guint      p;
+
+	fwd[0] = target[0] - eye[0];
+	fwd[1] = target[1] - eye[1];
+	fwd[2] = target[2] - eye[2];
+	len = sqrtf (fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
+	if (len < 1e-4f)
+		return;
+	fwd[0] /= len;
+	fwd[1] /= len;
+	fwd[2] /= len;
+	n = lrg_shadow_renderer_update (shadows, lights, eye, fwd, up, fovy, aspect, 0.1f);
+	caster = lrg_shadow_renderer_get_caster_shader (shadows);
+	if (n == 0 || caster == NULL)
+		return;
+	for (p = 0; p < n; p++)
+	{
+		if (!lrg_shadow_renderer_begin_pass (shadows, p))
+			continue;
+		lrg_voxel_renderer_draw_casters (renderer, caster);
+		rlDrawRenderBatchActive ();
+		lrg_shadow_renderer_end_pass (shadows);
+	}
+}
+
+/* ==========================================================================
  * main
  * ========================================================================== */
 
@@ -592,9 +709,10 @@ main (int   argc,
 	g_autoptr(LrgVoxelStreamer)       streamer = NULL;
 	g_autoptr(LrgLightSet)            lights = NULL;
 	g_autoptr(LrgCamera3D)            camera = NULL;
-	g_autoptr(GrlColor)               ambient = NULL;
-	g_autoptr(GrlColor)               sun_color = NULL;
-	g_autoptr(GrlVector3)             sun_dir = NULL;
+	g_autoptr(LrgVoxelLighting)       lighting = NULL;
+	g_autoptr(LrgSkyDome)             sky = NULL;
+	g_autoptr(LrgShadowRenderer)      shadows = NULL;
+	const gchar                      *place;
 	g_autofree gchar                 *opt_screenshot = NULL;
 	g_autofree gchar                 *opt_blocks = NULL;
 	g_autofree gchar                 *opt_recipe = NULL;
@@ -609,6 +727,10 @@ main (int   argc,
 	gboolean                          opt_license = FALSE;
 	gboolean                          opt_unlit = FALSE;
 	gboolean                          opt_self_test = FALSE;
+	gboolean                          opt_no_shadows = FALSE;
+	gboolean                          cycle = FALSE;
+	gdouble                           opt_time = -1.0;
+	gfloat                            hours;
 	gboolean                          stream;
 	guint                             viewer = 0;
 	Orbit                             orbit;
@@ -620,8 +742,12 @@ main (int   argc,
 		  "stream (an endless generated world, default) or island (a hand-built 4 x 4 chunk island)", "NAME" },
 		{ "seed", 0, 0, G_OPTION_ARG_INT, &opt_seed, "World seed (default: the recipe's, 7 for the island)", "N" },
 		{ "view", 'v', 0, G_OPTION_ARG_STRING, &opt_view,
-		  "Camera preset. stream: overview, ground, lod, highlands, desert; island: overview, house, rock", "NAME" },
+		  "Camera preset. stream: overview, ground, lod, highlands, desert, night, sunset; island: overview, "
+		  "house, rock, night, sunset", "NAME" },
 		{ "radius", 'r', 0, G_OPTION_ARG_INT, &opt_radius, "Stream load radius in chunks (default 14)", "N" },
+		{ "time", 't', 0, G_OPTION_ARG_DOUBLE, &opt_time,
+		  "Time of day in hours, 0 .. 24 (default 10; night 22, sunset 18.3)", "HOURS" },
+		{ "no-shadows", 0, 0, G_OPTION_ARG_NONE, &opt_no_shadows, "Draw without sun shadows", NULL },
 		{ "blocks", 'b', 0, G_OPTION_ARG_FILENAME, &opt_blocks,
 		  "Block registry YAML (default " DEFAULT_BLOCKS ")", "PATH" },
 		{ "recipe", 0, 0, G_OPTION_ARG_FILENAME, &opt_recipe,
@@ -646,11 +772,13 @@ main (int   argc,
 	g_option_context_add_main_entries (ctx, entries, NULL);
 	g_option_context_set_description (ctx,
 		"Keys: arrows / right mouse drag orbit, wheel or +/- zoom, W A S D move the stream\n"
-		"viewer, Space automatic orbit, Esc quit.\n\n"
+		"viewer, T run the day, N day / night, Space automatic orbit, Esc quit.\n\n"
 		"Examples (from the examples/ directory):\n"
 		"  game-voxel-world\n"
 		"  game-voxel-world --view lod --screenshot lod.png --frames 30\n"
 		"  game-voxel-world --seed 42 --view highlands\n"
+		"  game-voxel-world --view night --screenshot night.png\n"
+		"  game-voxel-world --time 18.3 --view overview\n"
 		"  game-voxel-world --scene island --view house --screenshot house.png\n"
 		"  game-voxel-world --scene island --unlit --screenshot unlit.png\n"
 		"  game-voxel-world --self-test --out /tmp/voxel\n");
@@ -709,7 +837,22 @@ main (int   argc,
 	}
 	else
 		build_world (world, &ids, (opt_seed >= 0) ? (guint32) opt_seed : 7);
-	if (!view_preset (opt_view, generator, &orbit))
+	/* night and sunset reuse a placement at another time of day */
+	place = opt_view;
+	hours = 10.0f;
+	if (g_strcmp0 (opt_view, "night") == 0)
+	{
+		place = stream ? "ground" : "house";
+		hours = 22.0f;
+	}
+	else if (g_strcmp0 (opt_view, "sunset") == 0)
+	{
+		place = "overview";
+		hours = 18.3f;
+	}
+	if (opt_time >= 0.0)
+		hours = (gfloat) fmod (opt_time, 24.0);
+	if (!view_preset (place, generator, &orbit))
 	{
 		g_printerr ("game-voxel-world: unknown view '%s' (or its biome is not near the origin)\n", opt_view);
 		return 2;
@@ -724,20 +867,34 @@ main (int   argc,
 	renderer = lrg_voxel_renderer_new (world);
 	lrg_voxel_renderer_set_mesh_budget (renderer, 512);
 	lights = lrg_light_set_new ();
-	ambient = grl_color_new (72, 80, 104, 255);
-	sun_color = grl_color_new (255, 244, 220, 255);
-	sun_dir = grl_vector3_new (-0.45f, -0.8f, -0.35f);
-	lrg_light_set_set_ambient (lights, ambient);
-	lrg_light_set_set_directional (lights, sun_dir, sun_color);
+	sky = lrg_sky_dome_new ();
+	lrg_sky_dome_set_radius (sky, 3000.0f);
 	if (opt_unlit || lrg_light_set_get_shader (lights) == NULL)
 		lrg_voxel_mesher_set_face_shading (lrg_voxel_renderer_get_mesher (renderer), TRUE);
 	else
+	{
 		lrg_voxel_renderer_set_shader (renderer, lrg_light_set_get_shader (lights));
+		if (!opt_no_shadows)
+		{
+			shadows = lrg_shadow_renderer_new ();
+			lrg_shadow_renderer_set_sun (shadows, 2048, 3, stream ? 260.0f : 160.0f, 0.65f);
+			lrg_shadow_renderer_set_filter (shadows, 1);
+			lrg_shadow_renderer_set_strength (shadows, 0.8f);
+			lrg_light_set_set_shadow_renderer (lights, shadows);
+		}
+	}
 
+	/* flood-fill light: sky shading in caves and under roofs, torches */
+	lighting = lrg_voxel_lighting_new (world);
 	if (stream)
 	{
+		g_autoptr(LrgVoxelVolume) post = make_lamp_post (&ids);
+
+		/* lamp posts dotted over the land, lit at night */
+		lrg_voxel_noise_generator_add_stamp (generator, post, 0.18f, 0, 0, 0);
 		streamer = lrg_voxel_streamer_new (world, LRG_VOXEL_GENERATOR (generator));
 		lrg_voxel_streamer_set_renderer (streamer, renderer);
+		lrg_voxel_streamer_set_lighting (streamer, lighting);
 		lrg_voxel_streamer_set_load_radius (streamer, (guint) CLAMP (opt_radius, 2, 32));
 		lrg_voxel_streamer_set_height_range (streamer, -1, 3);
 		lrg_voxel_streamer_set_lod (streamer, 2, 6);
@@ -747,12 +904,26 @@ main (int   argc,
 		if (opt_screenshot != NULL)
 			lrg_voxel_streamer_wait_idle (streamer, 300000);
 	}
+	else
+		lrg_voxel_lighting_light_all (lighting);
 
 	while (!grl_window_should_close (window))
 	{
-		gfloat delta = (opt_screenshot != NULL) ? 1.0f / 60.0f : GetFrameTime ();
-		gfloat eye[3];
+		gfloat   delta = (opt_screenshot != NULL) ? 1.0f / 60.0f : GetFrameTime ();
+		gfloat   eye[3];
+		gfloat   day;
+		GrlColor horizon;
+		GrlVector3 cam;
 		LrgVoxelRendererStats stats;
+		LrgVoxelLightingStats ls;
+
+		/* time of day: T runs it, N flips between noon and night */
+		if (IsKeyPressed (KEY_T))
+			cycle = !cycle;
+		if (IsKeyPressed (KEY_N))
+			hours = (hours > 6.0f && hours < 19.0f) ? 22.0f : 10.0f;
+		if (cycle)
+			hours = fmodf (hours + delta * 0.5f, 24.0f);
 
 		/* W A S D walk the stream viewer (the orbit target) over the world */
 		if (stream)
@@ -768,8 +939,11 @@ main (int   argc,
 			orbit.target[1] = MAX (lrg_voxel_noise_generator_height_at (generator, orbit.target[0],
 			                                                            orbit.target[2]), 30.0f);
 			lrg_voxel_streamer_set_viewer (streamer, viewer, orbit.target[0], orbit.target[1], orbit.target[2]);
+			/* streaming runs the lighting before it meshes */
 			lrg_voxel_streamer_update (streamer);
 		}
+		else
+			lrg_voxel_lighting_update (lighting);
 		orbit_update (&orbit, delta);
 		orbit_apply (&orbit, camera, eye);
 		/* never inside a hill: lift the eye above the ground under it */
@@ -784,19 +958,37 @@ main (int   argc,
 			}
 		}
 		lrg_voxel_renderer_update (renderer, eye[0], eye[1], eye[2]);
-		lrg_light_set_apply (lights, eye[0], eye[1], eye[2]);
+
+		/* sun, sky, ambient, and the nearest torches as point lights */
+		day = apply_sky (sky, lights, hours, &horizon);
+		lrg_voxel_lighting_sync_light_set (lighting, lights, orbit.target[0], orbit.target[1], orbit.target[2],
+		                                   12, 1.6f);
 
 		grl_window_begin_drawing (window);
-		ClearBackground ((Color) { 150, 196, 236, 255 });
+		/* shadow maps first: the light set uploads their matrices on apply */
+		if (shadows != NULL && day > 0.01f)
+			draw_shadows (shadows, lights, renderer, eye, orbit.target, 50.0f,
+			              (gfloat) opt_width / (gfloat) MAX (opt_height, 1));
+		lrg_light_set_apply (lights, eye[0], eye[1], eye[2]);
+		ClearBackground ((Color) { horizon.r, horizon.g, horizon.b, 255 });
 		lrg_camera_begin (LRG_CAMERA (camera));
+		cam.x = eye[0];
+		cam.y = eye[1];
+		cam.z = eye[2];
+		lrg_sky_dome_draw (sky, &cam);
 		lrg_voxel_renderer_draw (renderer);
 		lrg_camera_end (LRG_CAMERA (camera));
 
 		lrg_voxel_renderer_get_stats (renderer, &stats);
-		DrawRectangle (12, 12, 560, stream ? 88 : 64, (Color) { 0, 0, 0, 120 });
+		lrg_voxel_lighting_get_stats (lighting, &ls);
+		DrawRectangle (12, 12, 600, stream ? 112 : 88, (Color) { 0, 0, 0, 120 });
 		DrawText (TextFormat ("chunks %u  triangles %llu  drawn %u  culled %u", stats.chunks,
 		                      (unsigned long long) stats.triangles, stats.drawn, stats.culled),
 		          24, 22, 18, RAYWHITE);
+		DrawText (TextFormat ("%02d:%02d  lit chunks %u  emitters %u  point lights %u",
+		                      (gint) hours, (gint) (fmodf (hours, 1.0f) * 60.0f), ls.lit_chunks, ls.emitters,
+		                      lrg_light_set_get_point_light_count (lights)),
+		          24, 46, 18, RAYWHITE);
 		if (stream)
 		{
 			LrgVoxelStreamerStats st;
@@ -804,15 +996,16 @@ main (int   argc,
 			lrg_voxel_streamer_get_stats (streamer, &st);
 			DrawText (TextFormat ("streamed %u / %u  in flight %u  level-of-detail chunks %u", st.loaded, st.wanted,
 			                      st.in_flight, st.lod_chunks),
-			          24, 46, 18, RAYWHITE);
+			          24, 70, 18, RAYWHITE);
 			DrawText (TextFormat ("biome %s", lrg_voxel_noise_generator_get_biome_name (
 			                          generator, lrg_voxel_noise_generator_biome_at (generator,
 			                                                                         (gint) orbit.target[0],
 			                                                                         (gint) orbit.target[2]))),
-			          24, 70, 18, RAYWHITE);
+			          24, 94, 18, RAYWHITE);
 		}
 		else
-			DrawText ("greedy meshing + ambient occlusion + surface nets", 24, 46, 18, RAYWHITE);
+			DrawText ("greedy meshing + ambient occlusion + surface nets + flood-fill light", 24, 70, 18,
+			          RAYWHITE);
 
 		if (opt_screenshot != NULL && frame + 1 >= opt_frames)
 		{
@@ -834,6 +1027,9 @@ main (int   argc,
 	g_clear_object (&streamer);
 	lrg_voxel_renderer_release_gpu (renderer);
 	g_clear_object (&renderer);
+	lrg_light_set_set_shadow_renderer (lights, NULL);
+	g_clear_object (&shadows);
+	g_clear_object (&sky);
 	g_clear_object (&lights);
 	return 0;
 }

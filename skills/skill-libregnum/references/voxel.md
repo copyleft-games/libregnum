@@ -104,6 +104,22 @@ viewer = lrg_voxel_streamer_add_viewer (streamer, x, y, z);
 - Workers use a `GThreadPool` (no main loop needed); full-detail meshes wait for all 26 neighbours that will load; LOD meshes are downsampled and closed at their borders. `wait_idle()` for loading screens and tests; drop the streamer before the world.
 - Profiler sections: `voxel-stream`, `voxel-draw`.
 
+## Lighting (lighting.org)
+
+```c
+lighting = lrg_voxel_lighting_new (world);          /* follows chunk-loaded/unloaded and voxel-changed */
+lrg_voxel_streamer_set_lighting (streamer, lighting);   /* light before mesh; or call lrg_voxel_lighting_update() yourself */
+/* each frame, after the sky moved the sun */
+lrg_voxel_lighting_sync_light_set (lighting, lights, x, y, z, 12, 1.6f);   /* nearest emitters -> point lights */
+```
+
+- Per cell `sky << 4 | block` (0..15). Sky light falls straight down at 15 through opacity-0 cells; everything spreads as `L - 1 - opacity`. Block `emission` seeds block light; `opacity` comes from the registry.
+- Edits relight incrementally (removal queue, then additions) through the world's `voxel-changed` signal; touched chunks and neighbours are marked dirty once the lighting is idle, so meshes never see half-spread light. Result equals `relight_all()` from scratch (tested).
+- `set_open_sky (FALSE)` for caves/interiors with no sky; `set_budget()` caps cells per update.
+- The lighting struct keeps its 64 K-entry tables on the heap: GType refuses instance structs over 64 KiB.
+- Shadows: run `LrgShadowRenderer` passes (`draw_casters`) *before* `lrg_light_set_apply()`, which uploads the cascade matrices; the other order shades everything.
+- Example: `game-voxel-world --view night|sunset`, `--time H`, `--no-shadows`; T runs the clock, N flips day/night.
+
 ## Tests
 
-`tests/test-voxel-{chunk,world,raycast,region,blocks,mesher,render,generator,streamer}.c` (render: GPU cases need `build-aux/xrun.sh`). Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.
+`tests/test-voxel-{chunk,world,raycast,region,blocks,mesher,render,generator,streamer,lighting}.c` (render: GPU cases need `build-aux/xrun.sh`). Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.
