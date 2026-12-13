@@ -1,0 +1,1086 @@
+/* lrg-voxel-renderer.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Per-chunk voxel drawing. CPU meshes come from the renderer's own
+ * mesher (automatic meshing) or from outside; GPU parts are created on
+ * the first draw after a change. Culling reads the current 3D mode's
+ * view and projection, so the same calls work for the main camera and
+ * for shadow cascades.
+ */
+
+#include "config.h"
+
+#define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_VOXEL
+
+#include <math.h>
+#include <string.h>
+#include <raylib.h>
+#include <rlgl.h>
+
+#include "lrg-voxel-renderer.h"
+#include "lrg-voxel-private.h"
+#include "../core/lrg-prewarmable.h"
+#include "../core/lrg-prewarm.h"
+#include "../debug/lrg-profiler.h"
+#include "../lrg-log.h"
+
+typedef struct
+{
+	gint              c[3];
+	LrgVoxelMeshData *opaque;
+	LrgVoxelMeshData *transparent;
+	GPtrArray        *gpu_opaque;       /* GrlMesh parts */
+	GPtrArray        *gpu_transparent;
+	gboolean          gpu_stale;
+	gfloat            lo[3];            /* world-space box */
+	gfloat            hi[3];
+	gfloat            sort_depth;
+} ChunkEntry;
+
+struct _LrgVoxelRenderer
+{
+	GObject           parent_instance;
+
+	LrgVoxelWorld    *world;
+	gulong            unloaded_id;
+	LrgVoxelMesher   *mesher;
+	GHashTable       *chunks;    /* gint64* key -> ChunkEntry */
+	GHashTable       *pending;   /* gint64* key set */
+	gboolean          auto_mesh;
+	guint             budget;
+	gfloat            view_distance;
+	GrlShader        *shader;
+	guint64           registry_revision;
+
+	/* GPU state */
+	gboolean          material_ready;
+	Material          material;
+	Shader            default_shader;
+	GrlTexture       *atlas;
+	gchar            *atlas_path;
+
+	LrgVoxelRendererStats stats;
+};
+
+static void lrg_voxel_renderer_prewarmable_init (LrgPrewarmableInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgVoxelRenderer, lrg_voxel_renderer, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_PREWARMABLE,
+                                                      lrg_voxel_renderer_prewarmable_init))
+
+/* ==========================================================================
+ * Chunk entries
+ * ========================================================================== */
+
+static void
+entry_release_gpu (ChunkEntry *e)
+{
+	g_clear_pointer (&e->gpu_opaque, g_ptr_array_unref);
+	g_clear_pointer (&e->gpu_transparent, g_ptr_array_unref);
+	e->gpu_stale = TRUE;
+}
+
+static void
+entry_free (gpointer data)
+{
+	ChunkEntry *e = data;
+
+	entry_release_gpu (e);
+	g_clear_object (&e->opaque);
+	g_clear_object (&e->transparent);
+	g_free (e);
+}
+
+/* entry_bounds:
+ * World-space box of a chunk's meshes (the chunk's box when unknown). */
+static void
+entry_bounds (LrgVoxelRenderer *self,
+              ChunkEntry       *e)
+{
+	gfloat s = lrg_voxel_world_get_voxel_size (self->world);
+	gfloat lo[3];
+	gfloat hi[3];
+	gfloat tlo[3];
+	gfloat thi[3];
+	gboolean any = FALSE;
+	guint a;
+
+	for (a = 0; a < 3; a++)
+	{
+		lo[a] = G_MAXFLOAT;
+		hi[a] = -G_MAXFLOAT;
+	}
+	if (e->opaque != NULL && lrg_voxel_mesh_data_get_bounds (e->opaque, tlo, thi))
+	{
+		for (a = 0; a < 3; a++)
+		{
+			lo[a] = MIN (lo[a], tlo[a]);
+			hi[a] = MAX (hi[a], thi[a]);
+		}
+		any = TRUE;
+	}
+	if (e->transparent != NULL && lrg_voxel_mesh_data_get_bounds (e->transparent, tlo, thi))
+	{
+		for (a = 0; a < 3; a++)
+		{
+			lo[a] = MIN (lo[a], tlo[a]);
+			hi[a] = MAX (hi[a], thi[a]);
+		}
+		any = TRUE;
+	}
+	for (a = 0; a < 3; a++)
+	{
+		gfloat base = (gfloat) (e->c[a] * LRG_VOXEL_CHUNK_SIZE);
+
+		if (!any)
+		{
+			lo[a] = 0.0f;
+			hi[a] = (gfloat) LRG_VOXEL_CHUNK_SIZE;
+		}
+		e->lo[a] = (base + lo[a]) * s;
+		e->hi[a] = (base + hi[a]) * s;
+	}
+}
+
+/* store_mesh:
+ * Installs (or removes, when both are empty) a chunk's meshes. */
+static void
+store_mesh (LrgVoxelRenderer *self,
+            gint              cx,
+            gint              cy,
+            gint              cz,
+            LrgVoxelMeshData *opaque,
+            LrgVoxelMeshData *transparent)
+{
+	gint64      key = lrg_voxel_chunk_key (cx, cy, cz);
+	ChunkEntry *e;
+
+	if ((opaque == NULL || lrg_voxel_mesh_data_is_empty (opaque)) &&
+	    (transparent == NULL || lrg_voxel_mesh_data_is_empty (transparent)))
+	{
+		g_hash_table_remove (self->chunks, &key);
+		return;
+	}
+	e = g_hash_table_lookup (self->chunks, &key);
+	if (e == NULL)
+	{
+		gint64 *k = g_new (gint64, 1);
+
+		*k = key;
+		e = g_new0 (ChunkEntry, 1);
+		e->c[0] = cx;
+		e->c[1] = cy;
+		e->c[2] = cz;
+		g_hash_table_insert (self->chunks, k, e);
+	}
+	entry_release_gpu (e);
+	if (opaque != NULL && lrg_voxel_mesh_data_is_empty (opaque))
+		opaque = NULL;
+	if (transparent != NULL && lrg_voxel_mesh_data_is_empty (transparent))
+		transparent = NULL;
+	g_set_object (&e->opaque, opaque);
+	g_set_object (&e->transparent, transparent);
+	entry_bounds (self, e);
+}
+
+/* queue:
+ * Adds a chunk to the meshing queue. */
+static void
+queue (LrgVoxelRenderer *self,
+       gint64            key)
+{
+	gint64 *k;
+
+	if (g_hash_table_contains (self->pending, &key))
+		return;
+	k = g_new (gint64, 1);
+	*k = key;
+	g_hash_table_add (self->pending, k);
+}
+
+static void
+on_chunk_unloaded (LrgVoxelWorld *world,
+                   gint           cx,
+                   gint           cy,
+                   gint           cz,
+                   gpointer       user_data)
+{
+	LrgVoxelRenderer *self = user_data;
+	gint64            key = lrg_voxel_chunk_key (cx, cy, cz);
+
+	g_hash_table_remove (self->chunks, &key);
+	g_hash_table_remove (self->pending, &key);
+}
+
+/* ==========================================================================
+ * GPU resources
+ * ========================================================================== */
+
+/* ensure_material:
+ * The raylib material chunks draw with (needs a context). */
+static gboolean
+ensure_material (LrgVoxelRenderer *self)
+{
+	if (self->material_ready)
+		return TRUE;
+	if (!IsWindowReady ())
+		return FALSE;
+	self->material = LoadMaterialDefault ();
+	self->default_shader = self->material.shader;
+	self->material_ready = TRUE;
+	return TRUE;
+}
+
+/* ensure_atlas:
+ * Loads the registry's atlas with one white tile row appended (the tile
+ * untextured faces sample), or drops it when the registry has none. */
+static void
+ensure_atlas (LrgVoxelRenderer *self)
+{
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (self->world);
+	const gchar *path;
+	guint tx;
+	guint ty;
+
+	path = lrg_voxel_block_registry_get_atlas (reg, &tx, &ty);
+	if (g_strcmp0 (path, self->atlas_path) == 0)
+		return;
+	g_clear_object (&self->atlas);
+	g_free (self->atlas_path);
+	self->atlas_path = g_strdup (path);
+	if (path == NULL)
+		return;
+	{
+		g_autoptr(GrlImage) image = grl_image_new_from_file (path);
+		g_autoptr(GrlColor) white = grl_color_new (255, 255, 255, 255);
+		gint w;
+		gint h;
+
+		if (image == NULL || !grl_image_is_valid (image))
+		{
+			lrg_debug (LRG_LOG_DOMAIN_VOXEL, "voxel atlas '%s' could not be loaded", path);
+			return;
+		}
+		w = grl_image_get_width (image);
+		h = grl_image_get_height (image);
+		grl_image_resize_canvas (image, w, h + h / (gint) MAX (ty, 1u), 0, 0, white);
+		self->atlas = grl_texture_new_from_image (image);
+		if (self->atlas != NULL)
+			grl_texture_set_filter (self->atlas, GRL_TEXTURE_FILTER_POINT);
+	}
+}
+
+/* upload_parts:
+ * GPU parts of one CPU mesh. */
+static GPtrArray *
+upload_parts (LrgVoxelMeshData *data)
+{
+	g_autoptr(GPtrArray) parts = NULL;
+	GPtrArray *gpu;
+	guint i;
+
+	gpu = g_ptr_array_new_with_free_func (g_object_unref);
+	if (data == NULL)
+		return gpu;
+	parts = lrg_voxel_mesh_data_split (data, LRG_VOXEL_MESH_MAX_PART_VERTICES);
+	for (i = 0; i < parts->len; i++)
+	{
+		GrlMesh *mesh = lrg_voxel_mesh_data_create_grl_mesh (g_ptr_array_index (parts, i));
+
+		if (mesh != NULL)
+			g_ptr_array_add (gpu, mesh);
+	}
+	return gpu;
+}
+
+/* ensure_uploaded:
+ * Creates a chunk's GPU parts after a change. */
+static void
+ensure_uploaded (ChunkEntry *e)
+{
+	if (!e->gpu_stale && e->gpu_opaque != NULL)
+		return;
+	entry_release_gpu (e);
+	e->gpu_opaque = upload_parts (e->opaque);
+	e->gpu_transparent = upload_parts (e->transparent);
+	e->gpu_stale = FALSE;
+}
+
+/* ==========================================================================
+ * Culling
+ * ========================================================================== */
+
+typedef struct
+{
+	Matrix  mv;
+	Matrix  p;
+	gfloat  eye[3];
+} View;
+
+/* xform:
+ * raylib column-vector transform: out = m * in. */
+static void
+xform (const Matrix *m,
+       const gfloat *in,
+       gfloat       *out)
+{
+	out[0] = m->m0 * in[0] + m->m4 * in[1] + m->m8 * in[2] + m->m12 * in[3];
+	out[1] = m->m1 * in[0] + m->m5 * in[1] + m->m9 * in[2] + m->m13 * in[3];
+	out[2] = m->m2 * in[0] + m->m6 * in[1] + m->m10 * in[2] + m->m14 * in[3];
+	out[3] = m->m3 * in[0] + m->m7 * in[1] + m->m11 * in[2] + m->m15 * in[3];
+}
+
+/* current_view:
+ * The active 3D mode's matrices and the eye recovered from the view. */
+static void
+current_view (View *v)
+{
+	const Matrix *m = &v->mv;
+
+	v->mv = rlGetMatrixModelview ();
+	v->p = rlGetMatrixProjection ();
+	/* eye = -R^T t for a rigid view matrix [R t] */
+	v->eye[0] = -(m->m0 * m->m12 + m->m1 * m->m13 + m->m2 * m->m14);
+	v->eye[1] = -(m->m4 * m->m12 + m->m5 * m->m13 + m->m6 * m->m14);
+	v->eye[2] = -(m->m8 * m->m12 + m->m9 * m->m13 + m->m10 * m->m14);
+}
+
+/* box_visible:
+ * Whether a world box survives the frustum and distance tests. */
+static gboolean
+box_visible (LrgVoxelRenderer *self,
+             const View       *v,
+             const ChunkEntry *e)
+{
+	guint outside[6] = { 0, 0, 0, 0, 0, 0 };
+	guint k;
+
+	if (self->view_distance > 0.0f)
+	{
+		gfloat d2 = 0.0f;
+		guint  a;
+
+		for (a = 0; a < 3; a++)
+		{
+			gfloat q = CLAMP (v->eye[a], e->lo[a], e->hi[a]) - v->eye[a];
+
+			d2 += q * q;
+		}
+		if (d2 > self->view_distance * self->view_distance)
+			return FALSE;
+	}
+
+	/* the box is culled when all eight corners are outside one clip plane */
+	for (k = 0; k < 8; k++)
+	{
+		gfloat w[4];
+		gfloat ve[4];
+		gfloat c[4];
+
+		w[0] = (k & 1) ? e->hi[0] : e->lo[0];
+		w[1] = (k & 2) ? e->hi[1] : e->lo[1];
+		w[2] = (k & 4) ? e->hi[2] : e->lo[2];
+		w[3] = 1.0f;
+		xform (&v->mv, w, ve);
+		xform (&v->p, ve, c);
+		if (c[0] < -c[3]) outside[0]++;
+		if (c[0] > c[3]) outside[1]++;
+		if (c[1] < -c[3]) outside[2]++;
+		if (c[1] > c[3]) outside[3]++;
+		if (c[2] < -c[3]) outside[4]++;
+		if (c[2] > c[3]) outside[5]++;
+	}
+	for (k = 0; k < 6; k++)
+		if (outside[k] == 8)
+			return FALSE;
+	return TRUE;
+}
+
+/* chunk_matrix:
+ * Scale by the voxel size, translate to the chunk's origin. */
+static Matrix
+chunk_matrix (LrgVoxelRenderer *self,
+              const ChunkEntry *e)
+{
+	gfloat s = lrg_voxel_world_get_voxel_size (self->world);
+	Matrix m;
+
+	memset (&m, 0, sizeof (m));
+	m.m0 = s;
+	m.m5 = s;
+	m.m10 = s;
+	m.m15 = 1.0f;
+	m.m12 = (gfloat) (e->c[0] * LRG_VOXEL_CHUNK_SIZE) * s;
+	m.m13 = (gfloat) (e->c[1] * LRG_VOXEL_CHUNK_SIZE) * s;
+	m.m14 = (gfloat) (e->c[2] * LRG_VOXEL_CHUNK_SIZE) * s;
+	return m;
+}
+
+/* bind_material:
+ * Points the material at @shader (or the default) and the atlas. */
+static void
+bind_material (LrgVoxelRenderer *self,
+               GrlShader        *shader)
+{
+	if (shader != NULL)
+		self->material.shader = *(Shader *) grl_shader_get_handle (shader);
+	else
+		self->material.shader = self->default_shader;
+	if (self->atlas != NULL)
+		self->material.maps[MATERIAL_MAP_ALBEDO].texture = *(Texture2D *) grl_texture_get_handle (self->atlas);
+	else
+	{
+		Texture2D white;
+
+		white.id = rlGetTextureIdDefault ();
+		white.width = 1;
+		white.height = 1;
+		white.mipmaps = 1;
+		white.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+		self->material.maps[MATERIAL_MAP_ALBEDO].texture = white;
+	}
+}
+
+/* draw_parts:
+ * Draws every GPU part of a list with the chunk's matrix. */
+static void
+draw_parts (LrgVoxelRenderer *self,
+            const ChunkEntry *e,
+            GPtrArray        *parts)
+{
+	Matrix m;
+	guint  i;
+
+	if (parts == NULL || parts->len == 0)
+		return;
+	m = chunk_matrix (self, e);
+	for (i = 0; i < parts->len; i++)
+		DrawMesh (*(Mesh *) grl_mesh_get_handle (g_ptr_array_index (parts, i)), self->material, m);
+	self->stats.drawn++;
+}
+
+/* collect_visible:
+ * The visible entries with meshes of the wanted kind. */
+static GPtrArray *
+collect_visible (LrgVoxelRenderer *self,
+                 const View       *v,
+                 gboolean          transparent)
+{
+	GPtrArray     *list;
+	GHashTableIter iter;
+	gpointer       value;
+
+	list = g_ptr_array_new ();
+	g_hash_table_iter_init (&iter, self->chunks);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+	{
+		ChunkEntry *e = value;
+
+		if ((transparent ? e->transparent : e->opaque) == NULL)
+			continue;
+		if (!box_visible (self, v, e))
+		{
+			self->stats.culled++;
+			continue;
+		}
+		g_ptr_array_add (list, e);
+	}
+	return list;
+}
+
+/* compare_depth_far_first:
+ * Back-to-front order for blending; equal depths by coordinate. */
+static gint
+compare_depth_far_first (gconstpointer a,
+                         gconstpointer b)
+{
+	const ChunkEntry *ea = *(ChunkEntry * const *) a;
+	const ChunkEntry *eb = *(ChunkEntry * const *) b;
+
+	if (ea->sort_depth != eb->sort_depth)
+		return (ea->sort_depth > eb->sort_depth) ? -1 : 1;
+	return memcmp (ea->c, eb->c, sizeof (ea->c));
+}
+
+/* compare_coord:
+ * Stable coordinate order for the opaque pass. */
+static gint
+compare_coord (gconstpointer a,
+               gconstpointer b)
+{
+	const ChunkEntry *ea = *(ChunkEntry * const *) a;
+	const ChunkEntry *eb = *(ChunkEntry * const *) b;
+	guint k;
+
+	for (k = 3; k > 0; k--)
+		if (ea->c[k - 1] != eb->c[k - 1])
+			return (ea->c[k - 1] < eb->c[k - 1]) ? -1 : 1;
+	return 0;
+}
+
+/* ==========================================================================
+ * LrgPrewarmable
+ * ========================================================================== */
+
+static gboolean
+renderer_prewarm (LrgPrewarmable *prewarmable)
+{
+	LrgVoxelRenderer *self = LRG_VOXEL_RENDERER (prewarmable);
+	GHashTableIter    iter;
+	gpointer          value;
+
+	/* the material, the atlas and every pending upload, nothing drawn */
+	if (!ensure_material (self))
+		return FALSE;
+	ensure_atlas (self);
+	g_hash_table_iter_init (&iter, self->chunks);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		ensure_uploaded (value);
+	return TRUE;
+}
+
+static void
+lrg_voxel_renderer_prewarmable_init (LrgPrewarmableInterface *iface)
+{
+	iface->prewarm = renderer_prewarm;
+}
+
+/* ==========================================================================
+ * GObject
+ * ========================================================================== */
+
+static void
+lrg_voxel_renderer_dispose (GObject *object)
+{
+	LrgVoxelRenderer *self = LRG_VOXEL_RENDERER (object);
+
+	if (self->world != NULL && self->unloaded_id != 0)
+		g_signal_handler_disconnect (self->world, self->unloaded_id);
+	self->unloaded_id = 0;
+	lrg_voxel_renderer_release_gpu (self);
+	g_clear_object (&self->world);
+	g_clear_object (&self->mesher);
+	g_clear_object (&self->shader);
+
+	G_OBJECT_CLASS (lrg_voxel_renderer_parent_class)->dispose (object);
+}
+
+static void
+lrg_voxel_renderer_finalize (GObject *object)
+{
+	LrgVoxelRenderer *self = LRG_VOXEL_RENDERER (object);
+
+	g_clear_pointer (&self->chunks, g_hash_table_unref);
+	g_clear_pointer (&self->pending, g_hash_table_unref);
+	g_free (self->atlas_path);
+
+	G_OBJECT_CLASS (lrg_voxel_renderer_parent_class)->finalize (object);
+}
+
+static void
+lrg_voxel_renderer_class_init (LrgVoxelRendererClass *klass)
+{
+	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+	object_class->dispose = lrg_voxel_renderer_dispose;
+	object_class->finalize = lrg_voxel_renderer_finalize;
+}
+
+static void
+lrg_voxel_renderer_init (LrgVoxelRenderer *self)
+{
+	self->chunks = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, entry_free);
+	self->pending = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	self->auto_mesh = TRUE;
+	self->budget = 8;
+	/* GPU work (material, atlas, uploads) can run in the loading screen */
+	lrg_prewarm_track (LRG_PREWARMABLE (self));
+}
+
+/* ==========================================================================
+ * Public API
+ * ========================================================================== */
+
+LrgVoxelRenderer *
+lrg_voxel_renderer_new (LrgVoxelWorld *world)
+{
+	LrgVoxelRenderer *self;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (world), NULL);
+
+	self = g_object_new (LRG_TYPE_VOXEL_RENDERER, NULL);
+	self->world = g_object_ref (world);
+	self->mesher = lrg_voxel_mesher_new (lrg_voxel_world_get_registry (world));
+	self->registry_revision = lrg_voxel_block_registry_get_revision (lrg_voxel_world_get_registry (world));
+	self->unloaded_id = g_signal_connect (world, "chunk-unloaded", G_CALLBACK (on_chunk_unloaded), self);
+	return self;
+}
+
+LrgVoxelWorld *
+lrg_voxel_renderer_get_world (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), NULL);
+
+	return self->world;
+}
+
+LrgVoxelMesher *
+lrg_voxel_renderer_get_mesher (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), NULL);
+
+	return self->mesher;
+}
+
+void
+lrg_voxel_renderer_set_auto_mesh (LrgVoxelRenderer *self,
+                                  gboolean          auto_mesh)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	self->auto_mesh = auto_mesh ? TRUE : FALSE;
+}
+
+gboolean
+lrg_voxel_renderer_get_auto_mesh (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), FALSE);
+
+	return self->auto_mesh;
+}
+
+void
+lrg_voxel_renderer_set_mesh_budget (LrgVoxelRenderer *self,
+                                    guint             chunks)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	self->budget = MAX (chunks, 1u);
+}
+
+guint
+lrg_voxel_renderer_get_mesh_budget (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0);
+
+	return self->budget;
+}
+
+void
+lrg_voxel_renderer_set_view_distance (LrgVoxelRenderer *self,
+                                      gfloat            distance)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	self->view_distance = (isfinite (distance) && distance > 0.0f) ? distance : 0.0f;
+}
+
+gfloat
+lrg_voxel_renderer_get_view_distance (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0.0f);
+
+	return self->view_distance;
+}
+
+void
+lrg_voxel_renderer_set_shader (LrgVoxelRenderer *self,
+                               GrlShader        *shader)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	g_set_object (&self->shader, shader);
+}
+
+GrlShader *
+lrg_voxel_renderer_get_shader (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), NULL);
+
+	return self->shader;
+}
+
+void
+lrg_voxel_renderer_remesh_all (LrgVoxelRenderer *self)
+{
+	g_autoptr(GArray) coords = NULL;
+	guint i;
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	coords = lrg_voxel_world_get_chunk_coords (self->world);
+	for (i = 0; i + 2 < coords->len; i += 3)
+		queue (self, lrg_voxel_chunk_key (g_array_index (coords, gint, i),
+		                                  g_array_index (coords, gint, i + 1),
+		                                  g_array_index (coords, gint, i + 2)));
+}
+
+typedef struct
+{
+	gint64 key;
+	gfloat dist;
+} Candidate;
+
+static gint
+compare_candidate (gconstpointer a,
+                   gconstpointer b)
+{
+	const Candidate *ca = a;
+	const Candidate *cb = b;
+
+	if (ca->dist != cb->dist)
+		return (ca->dist < cb->dist) ? -1 : 1;
+	return (ca->key < cb->key) ? -1 : (ca->key > cb->key) ? 1 : 0;
+}
+
+guint
+lrg_voxel_renderer_update (LrgVoxelRenderer *self,
+                           gfloat            eye_x,
+                           gfloat            eye_y,
+                           gfloat            eye_z)
+{
+	g_autoptr(GArray) candidates = NULL;
+	LrgVoxelBlockRegistry *reg;
+	GHashTableIter iter;
+	gpointer       k;
+	gfloat         s;
+	guint          meshed = 0;
+	guint          i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0);
+
+	/* registry swapped or edited: everything looks different */
+	reg = lrg_voxel_world_get_registry (self->world);
+	if (lrg_voxel_mesher_get_registry (self->mesher) != reg ||
+	    lrg_voxel_block_registry_get_revision (reg) != self->registry_revision)
+	{
+		lrg_voxel_mesher_set_registry (self->mesher, reg);
+		self->registry_revision = lrg_voxel_block_registry_get_revision (reg);
+		if (self->auto_mesh)
+			lrg_voxel_renderer_remesh_all (self);
+	}
+
+	if (self->auto_mesh)
+	{
+		g_autoptr(GArray) dirty = lrg_voxel_world_take_dirty_chunks (self->world);
+
+		for (i = 0; i + 2 < dirty->len; i += 3)
+			queue (self, lrg_voxel_chunk_key (g_array_index (dirty, gint, i),
+			                                  g_array_index (dirty, gint, i + 1),
+			                                  g_array_index (dirty, gint, i + 2)));
+	}
+
+	/* nearest pending chunks first, up to the budget */
+	s = lrg_voxel_world_get_voxel_size (self->world);
+	candidates = g_array_new (FALSE, FALSE, sizeof (Candidate));
+	g_hash_table_iter_init (&iter, self->pending);
+	while (g_hash_table_iter_next (&iter, &k, NULL))
+	{
+		Candidate cand;
+		gint c[3];
+		gfloat d[3];
+		guint a;
+
+		cand.key = *(gint64 *) k;
+		lrg_voxel_chunk_key_unpack (cand.key, &c[0], &c[1], &c[2]);
+		cand.dist = 0.0f;
+		for (a = 0; a < 3; a++)
+		{
+			gfloat centre = ((gfloat) c[a] + 0.5f) * LRG_VOXEL_CHUNK_SIZE * s;
+
+			d[a] = centre - ((a == 0) ? eye_x : (a == 1) ? eye_y : eye_z);
+			cand.dist += d[a] * d[a];
+		}
+		g_array_append_val (candidates, cand);
+	}
+	g_array_sort (candidates, compare_candidate);
+	for (i = 0; i < candidates->len && meshed < self->budget; i++)
+	{
+		gint64 key = g_array_index (candidates, Candidate, i).key;
+		gint   c[3];
+
+		g_hash_table_remove (self->pending, &key);
+		lrg_voxel_chunk_key_unpack (key, &c[0], &c[1], &c[2]);
+		if (!lrg_voxel_world_has_chunk (self->world, c[0], c[1], c[2]))
+		{
+			g_hash_table_remove (self->chunks, &key);
+			continue;
+		}
+		{
+			g_autoptr(LrgVoxelMeshData) opaque = lrg_voxel_mesh_data_new ();
+			g_autoptr(LrgVoxelMeshData) transparent = lrg_voxel_mesh_data_new ();
+
+			lrg_voxel_mesher_mesh_chunk (self->mesher, self->world, c[0], c[1], c[2], opaque, transparent);
+			store_mesh (self, c[0], c[1], c[2], opaque, transparent);
+		}
+		meshed++;
+	}
+	self->stats.meshed_last_update = meshed;
+	return meshed;
+}
+
+void
+lrg_voxel_renderer_set_chunk_mesh (LrgVoxelRenderer *self,
+                                   gint              cx,
+                                   gint              cy,
+                                   gint              cz,
+                                   LrgVoxelMeshData *opaque,
+                                   LrgVoxelMeshData *transparent)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+	g_return_if_fail (opaque == NULL || LRG_IS_VOXEL_MESH_DATA (opaque));
+	g_return_if_fail (transparent == NULL || LRG_IS_VOXEL_MESH_DATA (transparent));
+
+	store_mesh (self, cx, cy, cz, opaque, transparent);
+}
+
+gboolean
+lrg_voxel_renderer_get_chunk_mesh (LrgVoxelRenderer  *self,
+                                   gint               cx,
+                                   gint               cy,
+                                   gint               cz,
+                                   LrgVoxelMeshData **out_opaque,
+                                   LrgVoxelMeshData **out_transparent)
+{
+	gint64      key;
+	ChunkEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), FALSE);
+
+	key = lrg_voxel_chunk_key (cx, cy, cz);
+	e = g_hash_table_lookup (self->chunks, &key);
+	if (out_opaque != NULL)
+		*out_opaque = (e != NULL) ? e->opaque : NULL;
+	if (out_transparent != NULL)
+		*out_transparent = (e != NULL) ? e->transparent : NULL;
+	return e != NULL;
+}
+
+void
+lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self)
+{
+	g_autoptr(GPtrArray) list = NULL;
+	View  v;
+	guint i;
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	if (!ensure_material (self))
+		return;
+	ensure_atlas (self);
+	current_view (&v);
+	list = collect_visible (self, &v, FALSE);
+	g_ptr_array_sort (list, compare_coord);
+	bind_material (self, self->shader);
+	for (i = 0; i < list->len; i++)
+	{
+		ChunkEntry *e = g_ptr_array_index (list, i);
+
+		ensure_uploaded (e);
+		draw_parts (self, e, e->gpu_opaque);
+	}
+}
+
+void
+lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self)
+{
+	g_autoptr(GPtrArray) list = NULL;
+	View  v;
+	guint i;
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	if (!ensure_material (self))
+		return;
+	ensure_atlas (self);
+	current_view (&v);
+	list = collect_visible (self, &v, TRUE);
+	if (list->len == 0)
+		return;
+	for (i = 0; i < list->len; i++)
+	{
+		ChunkEntry *e = g_ptr_array_index (list, i);
+		gfloat d2 = 0.0f;
+		guint  a;
+
+		for (a = 0; a < 3; a++)
+		{
+			gfloat q = 0.5f * (e->lo[a] + e->hi[a]) - v.eye[a];
+
+			d2 += q * q;
+		}
+		e->sort_depth = d2;
+	}
+	g_ptr_array_sort (list, compare_depth_far_first);
+	bind_material (self, self->shader);
+
+	/* blended, depth tested but not written */
+	rlDrawRenderBatchActive ();
+	rlDisableDepthMask ();
+	for (i = 0; i < list->len; i++)
+	{
+		ChunkEntry *e = g_ptr_array_index (list, i);
+
+		ensure_uploaded (e);
+		draw_parts (self, e, e->gpu_transparent);
+	}
+	rlDrawRenderBatchActive ();
+	rlEnableDepthMask ();
+}
+
+void
+lrg_voxel_renderer_draw (LrgVoxelRenderer *self)
+{
+	LrgProfiler *profiler;
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	profiler = lrg_profiler_get_default ();
+	lrg_profiler_begin_section (profiler, "voxel-draw");
+	self->stats.drawn = 0;
+	self->stats.culled = 0;
+	lrg_voxel_renderer_draw_opaque (self);
+	lrg_voxel_renderer_draw_transparent (self);
+	lrg_profiler_end_section (profiler, "voxel-draw");
+}
+
+void
+lrg_voxel_renderer_draw_casters (LrgVoxelRenderer *self,
+                                 GrlShader        *shader)
+{
+	g_autoptr(GPtrArray) list = NULL;
+	View  v;
+	guint i;
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	if (!ensure_material (self))
+		return;
+	current_view (&v);
+	list = collect_visible (self, &v, FALSE);
+	g_ptr_array_sort (list, compare_coord);
+	bind_material (self, (shader != NULL) ? shader : self->shader);
+	for (i = 0; i < list->len; i++)
+	{
+		ChunkEntry *e = g_ptr_array_index (list, i);
+
+		ensure_uploaded (e);
+		draw_parts (self, e, e->gpu_opaque);
+	}
+}
+
+void
+lrg_voxel_renderer_release_gpu (LrgVoxelRenderer *self)
+{
+	GHashTableIter iter;
+	gpointer       value;
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	if (self->chunks != NULL)
+	{
+		g_hash_table_iter_init (&iter, self->chunks);
+		while (g_hash_table_iter_next (&iter, NULL, &value))
+			entry_release_gpu (value);
+	}
+	g_clear_object (&self->atlas);
+	g_clear_pointer (&self->atlas_path, g_free);
+	if (self->material_ready)
+	{
+		/* the maps array only: the shader and textures are borrowed */
+		MemFree (self->material.maps);
+		self->material.maps = NULL;
+		self->material_ready = FALSE;
+	}
+}
+
+void
+lrg_voxel_renderer_get_stats (LrgVoxelRenderer      *self,
+                              LrgVoxelRendererStats *out_stats)
+{
+	GHashTableIter iter;
+	gpointer       value;
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+	g_return_if_fail (out_stats != NULL);
+
+	*out_stats = self->stats;
+	out_stats->chunks = g_hash_table_size (self->chunks);
+	out_stats->pending = g_hash_table_size (self->pending);
+	out_stats->vertices = 0;
+	out_stats->triangles = 0;
+	out_stats->gpu_meshes = 0;
+	g_hash_table_iter_init (&iter, self->chunks);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+	{
+		ChunkEntry *e = value;
+
+		if (e->opaque != NULL)
+		{
+			out_stats->vertices += lrg_voxel_mesh_data_get_vertex_count (e->opaque);
+			out_stats->triangles += lrg_voxel_mesh_data_get_index_count (e->opaque) / 3;
+		}
+		if (e->transparent != NULL)
+		{
+			out_stats->vertices += lrg_voxel_mesh_data_get_vertex_count (e->transparent);
+			out_stats->triangles += lrg_voxel_mesh_data_get_index_count (e->transparent) / 3;
+		}
+		out_stats->gpu_meshes += (e->gpu_opaque != NULL) ? e->gpu_opaque->len : 0;
+		out_stats->gpu_meshes += (e->gpu_transparent != NULL) ? e->gpu_transparent->len : 0;
+	}
+}
+
+static gint
+compare_entry_keys (gconstpointer a,
+                    gconstpointer b)
+{
+	gint64 x = **(gint64 * const *) a;
+	gint64 y = **(gint64 * const *) b;
+
+	return (x > y) - (x < y);
+}
+
+void
+lrg_voxel_renderer_foreach_mesh (LrgVoxelRenderer         *self,
+                                 LrgVoxelRendererMeshFunc  func,
+                                 gpointer                  user_data)
+{
+	g_autoptr(GPtrArray) keys = NULL;
+	GHashTableIter it;
+	gpointer       key;
+	guint i;
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+	g_return_if_fail (func != NULL);
+
+	if (!IsWindowReady ())
+		return;
+	keys = g_ptr_array_new ();
+	g_hash_table_iter_init (&it, self->chunks);
+	while (g_hash_table_iter_next (&it, &key, NULL))
+		g_ptr_array_add (keys, key);
+	g_ptr_array_sort (keys, compare_entry_keys);
+	for (i = 0; i < keys->len; i++)
+	{
+		ChunkEntry *e = g_hash_table_lookup (self->chunks, g_ptr_array_index (keys, i));
+		Matrix      m = chunk_matrix (self, e);
+		gfloat      mat[16];
+		guint       k;
+
+		/* raylib's Matrix by name into column-major order (never memcpy:
+		 * its fields are declared in row order) */
+		mat[0] = m.m0;   mat[1] = m.m1;   mat[2] = m.m2;   mat[3] = m.m3;
+		mat[4] = m.m4;   mat[5] = m.m5;   mat[6] = m.m6;   mat[7] = m.m7;
+		mat[8] = m.m8;   mat[9] = m.m9;   mat[10] = m.m10; mat[11] = m.m11;
+		mat[12] = m.m12; mat[13] = m.m13; mat[14] = m.m14; mat[15] = m.m15;
+		ensure_uploaded (e);
+		for (k = 0; e->gpu_opaque != NULL && k < e->gpu_opaque->len; k++)
+			func (g_ptr_array_index (e->gpu_opaque, k), FALSE, mat, e->lo, e->hi, user_data);
+		for (k = 0; e->gpu_transparent != NULL && k < e->gpu_transparent->len; k++)
+			func (g_ptr_array_index (e->gpu_transparent, k), TRUE, mat, e->lo, e->hi, user_data);
+	}
+}
+

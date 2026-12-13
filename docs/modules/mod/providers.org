@@ -291,6 +291,30 @@ Gets locales.
 
 *Returns:* (transfer container) (element-type LrgLocale) Locales
 
+** LrgVoxelBlockProvider
+:PROPERTIES:
+:CUSTOM_ID: voxel-block-provider
+:END:
+Adds voxel block types (0.15.0). Implement =add_blocks= and append to the registry, usually with =lrg_voxel_block_registry_load_from_data()= (the whole document is validated before anything is added, so a bad file leaves the registry unchanged).
+
+#+begin_src c
+struct _LrgVoxelBlockProviderInterface
+{
+    GTypeInterface g_iface;
+    gboolean (*add_blocks) (LrgVoxelBlockProvider  *self,
+                            LrgVoxelBlockRegistry  *registry,
+                            GError                **error);
+};
+#+end_src
+
+*** lrg_voxel_block_provider_add_blocks
+#+begin_src c
+gboolean lrg_voxel_block_provider_add_blocks (LrgVoxelBlockProvider *self,
+                                              LrgVoxelBlockRegistry *registry,
+                                              GError               **error);
+#+end_src
+Appends the provider's blocks; a provider without =add_blocks= adds nothing and succeeds. The game loads its own blocks first, then calls =lrg_mod_manager_add_voxel_blocks()=, which runs every provider in load order: saved worlds store ids, so the same mods in the same order give the same ids. See [[file:../voxel/blocks-palette.org][Blocks and palettes]].
+
 ** Multi-Provider Example
 :PROPERTIES:
 :CUSTOM_ID: multi-provider-example

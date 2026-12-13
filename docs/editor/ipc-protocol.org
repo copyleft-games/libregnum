@@ -1364,6 +1364,33 @@ Registered by =lrg_editor_water_editor_install()= (=src/editor/ui/data/lrg-edito
 | =water.remove_point= | =path?=, =node?=, =index= | ={removed}= |
 | =water.save= | =path?=, =node?= | ={path}= |
 
+** Voxel methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-voxel
+:END:
+0.15.0. The shape and query methods are registered by the server itself (=src/editor/lrg-editor-server-voxel.c=); =voxel.create= and =voxel.show= by the Voxels panel (=src/editor/ui/lrg-editor-voxel-panel.c=). =node= is a node GUID, path or name of a =voxel-world= node (required unless marked optional). Edits go through the editor's shared =LrgEditorVoxelBrush=: each call is one undo step of the level (=edit.undo=), mirrored when the brush mirrors (=voxel.brush {mirror}=), and returns ={changed}= (voxels written, mirrors included). Cells are =[x, y, z]= integer arrays in voxel coordinates; blocks are registry ids or names (=0= / ="air"= clears); faces are =pos-x neg-x pos-y neg-y pos-z neg-z=. Relative file paths resolve against the project directory. Errors: missing or bad parameters, an unknown block or tool =invalid-params=; no such node =not-found=; not a voxel-world node, a world or model that does not load, no level, a save error =failed= (=invalid-params= for a node of another kind). Actions: =voxel.show=, =voxel.save=, =voxel.tool-<id>= (=select add remove paint replace raise lower box line fill extrude pick=). Tools: [[file:voxel-tools.org][Voxel Worlds in the Editor]].
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =voxel.info= | =node= | ={voxel_size, chunks, modified_chunks, edits, streamed, dirty, meshed_chunks, triangles, blocks: [{id, name, color}], brush: {tool, block, size, mirror}}= |
+| =voxel.brush= | =node?= (needed to name blocks), =tool?=, =block?=, =size?=, =mirror?= (a string of =x=, =y=, =z=; =""= clears), =origin?= | the brush ={tool, block, size, mirror}=; not undoable |
+| =voxel.apply= | =node=, =points= (hits =[[x, y, z], ...]=), =face?=, =block?= | ={changed}=: the current tool at each hit as one stroke |
+| =voxel.set= | =node=, =cells=, =block?= (default the brush's) | ={changed}= |
+| =voxel.box= | =node=, =from=, =to=, =block?= | ={changed}= |
+| =voxel.line= | =node=, =from=, =to=, =block?= | ={changed}= |
+| =voxel.sphere= | =node=, =center=, =radius= (0 .. 64), =block?= | ={changed}= |
+| =voxel.carve= | =node=, =center=, =radius= | ={changed}=: a ball cleared |
+| =voxel.fill= | =node=, =seed=, =block?=, =max?= (default 65536) | ={changed}=: the face-connected region of the seed's block |
+| =voxel.extrude= | =node=, =seed=, =face=, =max?= | ={changed}=: the connected face region one voxel out |
+| =voxel.get= | =node=, =cell= | ={id, name, density}= |
+| =voxel.pick= | =node=, =cell= | as =voxel.get=; also sets the brush block |
+| =voxel.raycast= | =node=, =origin=, =direction= (world units), =max?= (default 1024) | ={hit, cell?, previous?, face?, id?, name?, distance?}= |
+| =voxel.import= | =node=, =path= (=.rvoxel=, =.vox=, =.qb=), =at= | ={changed}=: palette colours become the nearest blocks |
+| =voxel.export= | =node=, =path=, =from=, =to= | ={path, voxels, colors}=; the extension picks the format |
+| =voxel.save= |  | ={saved}=: every dirty world's region files; not undoable |
+| =voxel.create= | =name?=, =model?= (a model file: makes a =voxel-model= node) | ={guid, name, asset}= |
+| =voxel.show= | =tool?= | ={panel, shown, active, node?}= |
+
 ** Mixer methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-mixer

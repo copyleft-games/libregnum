@@ -1,0 +1,116 @@
+* MagicaVoxel and Qubicle Files
+:PROPERTIES:
+:CUSTOM_ID: voxel-formats
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > MagicaVoxel and Qubicle files
+#+end_quote
+
+=LrgVoxelModel= reads and writes the two common voxel art formats. =lrg_voxel_model_new_from_file()= and =lrg_voxel_model_save_to_file()= pick the codec from the extension (case ignored). The byte-level functions work on =GBytes=, for asset packs and tests.
+
+- *Headers* - =voxel/lrg-voxel-vox.h=, =voxel/lrg-voxel-qb.h=
+- *Since* - 0.15
+
+| Format | Read | Write | Keeps |
+|--------+------+-------+-------|
+| MagicaVoxel =.vox= (150 and 200) | =lrg_voxel_model_new_from_vox()= | =lrg_voxel_model_to_vox()= (version 200) | parts, names, placement, frames, palette, materials; with libregnum's own node attributes also bones, parents and pivots |
+| Qubicle Binary =.qb= (1.1) | =lrg_voxel_model_new_from_qb()= | =lrg_voxel_model_to_qb()= (RLE, right-handed, RGBA) | parts (matrices), names, placement, colours |
+| native =.rvoxel= | [[file:models.org::#voxel-model-rvoxel][models.org]] | | everything, including bone layers |
+
+Every reader checks each length, count and index before it uses it. Bad input fails with =LRG_VOXEL_ERROR_CORRUPT= (or =VERSION=) and never reads out of bounds. The tests feed both readers every truncation and a sweep of corrupted bytes under ASan.
+
+** Axes
+:PROPERTIES:
+:CUSTOM_ID: voxel-formats-axes
+:END:
+libregnum is right-handed with Y up.
+
+- *MagicaVoxel* is Z up. Its =(x, y, z)= becomes =(x, z, -y - 1)= (a quarter turn about X, so handedness is kept). The writer applies the inverse, so a round trip places every voxel where it was.
+- *Qubicle* is Y up. A left-handed file (z-axis orientation 0) is mirrored on Z: cell =z= of a matrix at =pos.z= lands at =-(pos.z + z) - 1=. Right-handed files are copied as they are.
+
+** MagicaVoxel .vox
+:PROPERTIES:
+:CUSTOM_ID: voxel-formats-vox
+:END:
+*** Reading
+:PROPERTIES:
+:CUSTOM_ID: voxel-formats-vox-read
+:END:
+| Chunk | Used for |
+|-------+----------|
+| =SIZE= + =XYZI= | models (pairs, in file order) |
+| =RGBA= | the palette: MagicaVoxel's colour i is palette index i + 1. Without it the model keeps libregnum's default palette, not MagicaVoxel's |
+| =MATL= | materials: =_type= (=_diffuse=, =_metal=, =_glass=, =_emit=; others read as diffuse), =_rough=, =_metal=, =_emit= |
+| =nTRN= | transforms: =_t= (translation) and =_r= (rotation byte) of the first frame; =_name= names the part; =_hidden "1"= skips the subtree |
+| =nGRP= | groups: children are walked in order |
+| =nSHP= | shapes: one part each; several models become flipbook frames ordered by their =_f= |
+| =PACK=, =LAYR=, =rOBJ=, =rCAM=, =NOTE=, =IMAP=, anything else | skipped |
+
+The scene graph is walked from node 0, and transforms are composed down through groups. Each shape's voxels are placed at =R (v - floor (size / 2)) + T=, the way MagicaVoxel pivots a model at its rounded-down centre. The rotation byte holds, in bits 0-1 and 2-3, the column of the non-zero entry in rows 0 and 1, and in bits 4-6 the signs of rows 0-2. Bytes that do not describe a permutation are corrupt. A part's volume is the box around its voxels across all its frames.
+
+A file with no scene graph (older exports) gives one part per model, named =shape-N=, at the origin. A missing node, a repeated node id, a scene deeper than 64 levels (a cycle) or a shape naming a missing model is corrupt.
+
+libregnum reads its own extra attributes on a shape's =nTRN=:
+
+| Attribute | Restores |
+|-----------+----------|
+| =_lrg_bone= | the part's bone name |
+| =_lrg_parent= | the parent part index |
+| =_lrg_pivot= | ="x y z"=, the pivot in libregnum model space |
+
+An editor that drops unknown node attributes on save loses these three; the parts keep their names and placement, so =lrg_voxel_rig_bind()= still matches bones by part name.
+
+*** Writing
+:PROPERTIES:
+:CUSTOM_ID: voxel-formats-vox-write
+:END:
+- One =SIZE= + =XYZI= per part frame. The frames of a part are padded to the part's largest frame so they share one pivot.
+- A scene graph: root =nTRN= 0, =nGRP= 1, then per part an =nTRN= (=_name= and the =_lrg_*= attributes) and an =nSHP= whose models carry =_f=.
+- =RGBA= with the palette, and a =MATL= per entry.
+- Fails with =LRG_VOXEL_ERROR_UNSUPPORTED= when a part edge exceeds 256 (=LRG_VOXEL_VOX_MAX_EDGE=) or a voxel id exceeds 255.
+
+Bone layers are not kept: save rigged-by-layer models as =.rvoxel=. Parts come back trimmed to their voxels, so volume sizes (and air margins) can change; voxel positions do not.
+
+** Qubicle .qb
+:PROPERTIES:
+:CUSTOM_ID: voxel-formats-qb
+:END:
+*** Reading
+:PROPERTIES:
+:CUSTOM_ID: voxel-formats-qb-read
+:END:
+- *Header:* version 1.1, colour format (RGBA or BGRA), z-axis orientation, compression, visibility-mask encoding, matrix count (at most 4096).
+- *Matrices:* a name (up to 255 bytes) becomes the part name, and the position its offset.
+- *Data:* plain data is read in z, y, x order. RLE data is decoded slice by slice: a run code 2 is followed by a count and a colour, the next-slice code 6 ends a slice. A run longer than its slice is corrupt. Plain data must be present in full before the matrix is allocated.
+- *Empty cells:* alpha 0 is empty. With visibility-mask encoding, the alpha byte is a face mask, not an opacity, so visible voxels become opaque.
+- *Colours:* up to 255 distinct colours become exact palette entries, most used first. Beyond that, the 255 most used are kept and every other colour maps to the nearest of them. Translucent colours become glass.
+
+*** Writing
+:PROPERTIES:
+:CUSTOM_ID: voxel-formats-qb-write
+:END:
+- *File:* right-handed, RGBA, RLE-compressed.
+- *Content:* one matrix per part (frame 0) with the palette's colours.
+- *Runs:* a run is written as a code when it is longer than 3 voxels, or when its colour equals a flag value.
+- *Not kept:* frames, pivots, parents, bones and materials.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-formats-tests
+:END:
+=tests/test-voxel-formats.c=:
+
+- *.vox round trip:* names, bones, parents, pivots, frames, colours and materials survive; voxels land in the same places in every frame; a second write gives identical bytes.
+- *Hand-built .vox files:* no scene graph (checks the axis mapping cell by cell), a rotated shape with a hidden sibling, a missing model, a self-referencing node, a bad rotation byte.
+- *Writer refusals:* a 300-voxel edge and an id above 255.
+- *.qb round trip:* offsets, colours, holes.
+- *Hand-built .qb files:* left-handed, BGRA, uncompressed, visibility mask; 600 colours; a run overflowing its slice; a giant matrix with no data; a wrong version.
+- *Fuzzing:* every truncation and a byte-corruption sweep of each fixture and writer output.
+- *Files:* extensions pick the codec, case ignored, and the file name names the model.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: voxel-formats-see-also
+:END:
+- [[file:models.org][Voxel models]]
+- [[file:rigging-animation.org][Rigging and animation]] - rig a model drawn in MagicaVoxel as one group per limb

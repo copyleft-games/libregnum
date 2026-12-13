@@ -520,3 +520,5 @@ lrg_billboard_batch_draw (trees, &eye);
 lrg_light_set_unbind ();
 grl_camera3d_end (camera);
 #+end_src
+
+Voxel worlds draw with this shader too: =lrg_voxel_renderer_set_shader (renderer, lrg_light_set_get_shader (lights))=, and =lrg_voxel_lighting_sync_light_set()= turns the nearest emitting blocks into point lights ([[file:../voxel/rendering.org][voxel rendering]], [[file:../voxel/lighting.org][voxel lighting]]).

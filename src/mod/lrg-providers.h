@@ -730,4 +730,64 @@ GList *lrg_card_provider_get_keyword_defs (LrgCardProvider *self);
 LRG_AVAILABLE_IN_ALL
 GList *lrg_card_provider_get_character_defs (LrgCardProvider *self);
 
+/* ==========================================================================
+ * LrgVoxelBlockProvider Interface
+ * ========================================================================== */
+
+#define LRG_TYPE_VOXEL_BLOCK_PROVIDER (lrg_voxel_block_provider_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_INTERFACE (LrgVoxelBlockProvider, lrg_voxel_block_provider, LRG, VOXEL_BLOCK_PROVIDER, GObject)
+
+/**
+ * LrgVoxelBlockProviderInterface:
+ * @g_iface: parent interface
+ * @add_blocks: appends the mod's blocks to a registry
+ *
+ * Interface for mods that add voxel block types (0.15.0). Blocks get ids
+ * in registration order, so a world saved with a set of mods loads with
+ * the same ids when the same mods load in the same order: the mod
+ * manager calls providers in load order.
+ *
+ * Since: 0.15
+ */
+struct _LrgVoxelBlockProviderInterface
+{
+    GTypeInterface g_iface;
+
+    /**
+     * LrgVoxelBlockProviderInterface::add_blocks:
+     * @self: the provider
+     * @registry: the registry to append to
+     * @error: return location for a #GError
+     *
+     * Appends the mod's blocks, usually with
+     * lrg_voxel_block_registry_load_from_data() (which validates the whole
+     * document before adding anything) or lrg_voxel_block_registry_add().
+     *
+     * Returns: %TRUE on success
+     */
+    gboolean (*add_blocks) (LrgVoxelBlockProvider  *self,
+                            LrgVoxelBlockRegistry  *registry,
+                            GError                **error);
+};
+
+/**
+ * lrg_voxel_block_provider_add_blocks:
+ * @self: an #LrgVoxelBlockProvider
+ * @registry: the registry to append to
+ * @error: return location for a #GError
+ *
+ * Appends the provider's blocks to @registry. A provider without an
+ * add_blocks implementation adds nothing and succeeds.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_voxel_block_provider_add_blocks (LrgVoxelBlockProvider  *self,
+                                              LrgVoxelBlockRegistry  *registry,
+                                              GError                **error);
+
 G_END_DECLS

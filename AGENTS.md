@@ -53,6 +53,7 @@ libregnum/
 │   ├── ai/                   # BehaviorTree, Blackboard, BTNode hierarchy
 │   ├── pathfinding/          # NavGrid, NavCell, Path, Pathfinder (A*)
 │   ├── procgen/              # ProcgenGrid, generators (BSP, caves, WFC, drunkard, noise), TileRules, Dungeon (YAML recipes)
+│   ├── voxel/                # Chunks, worlds, blocks, meshers, renderer, generator, streamer, lighting, models (.vox/.qb/.rvoxel), rigs, physics, nav, destruction
 │   ├── physics/              # PhysicsWorld, RigidBody, CollisionInfo, WallSet, CollisionMesh, CharacterController, DynamicsWorld
 │   │
 │   │ # Genre-Specific
@@ -746,6 +747,20 @@ What a game built on libregnum needs to ship on Android, all generic (librewow i
 - **Touch** (`input/lrg-touch-*`): `LrgTouchTracker` gestures and `LrgTouchControls` (stick, look region, buttons, YAML layouts, auto show/hide) writing an `LrgInputSoftware` sink; `LrgInputMerge` reads a real pad and the sink as one.
 - **Graphics**: `lrg_glsl_prepare_source()` (one GLSL source, 330 or 300 es) and `build-aux/check-glsl.sh`; `lrg_texture_upload_compressed()` decodes BC1-3 on the CPU where the GPU has no S3TC (`LRG_TEXTURE_FALLBACK`), `lrg_gpu_caps_*`.
 - **Android pitfalls**: never call GLFW unguarded (no GLFW on Android: `#ifndef LRG_PLATFORM_ANDROID`, EGL for the current context); the emulator test needs the app's activity to hold the focus (`test-apk-device.sh`), and a game's own checks run through `emulator-test.sh --device-script`.
+
+### Voxel Worlds and Assets (0.15.0, `src/voxel/`)
+
+Everything a voxel game needs; the module index is `docs/modules/voxel/index.org`, the tutorial `docs/guides/voxel-game.org`.
+
+- **Storage**: `LrgVoxelChunk` is 32^3, palette-compressed; `LrgVoxelWorld` hashes chunks by packed `gint64` keys (floor division, so negative coordinates work). Id 0 is air; block ids follow registry order, so append blocks, never reorder (saves store ids). Big edits go through one `LrgVoxelEditBatch` (each chunk re-meshes once; `apply()` returns the undo batch).
+- **Surfaces**: greedy + AO by default; blocks flagged `smooth` mesh with surface nets from the density channel. Clearing a smooth voxel also needs `set_density (0)` or the surface stays.
+- **Threads**: generation, stored-chunk loads, lighting and meshing of new chunks run on the streamer's libdex workers over snapshots; edits, integration, re-meshing of edited chunks and GL uploads are main-thread work capped by `set_mesh_budget()` / `set_integrate_budget()` / `set_budget()`. Generators must be pure functions of (seed, chunk coords). Destroy the streamer before the world, and release renderer GPU meshes before the window closes.
+- **Light**: flood-fill sky (4 bits) + block (4 bits) baked into vertex colours; fixed worlds call `lrg_voxel_lighting_light_all()` once then `update()` each frame; streamed ones let the streamer run it. Shadow passes still go before `lrg_light_set_apply()`.
+- **Drawing elsewhere**: `lrg_voxel_renderer_foreach_mesh()` hands out chunk-local meshes plus each chunk's column-major model matrix; ignoring the matrix stacks every chunk at the origin (a 0.15 bug found by the editor).
+- **Models and rigs**: `.vox` keeps bones/parents/pivots in libregnum's own node attributes; `lrg_voxel_rig_build_skeleton()` + `lrg_voxel_rig_build_skinned_mesh()` give an `LrgSkinnedMesh` the animation system drives. `lrg_bone_pose_set_rotation_euler()` swaps its X and Y angles (pre-existing, documented); build keyframe quaternions by hand as the examples do.
+- **Determinism**: `LrgVoxelWorld` is `LrgSimStateful` (modified chunks only; golden `tests/golden/voxel-world-state.golden`); changing chunk byte layout changes every checksum: regenerate with `LRG_UPDATE_GOLDEN=1` and say so.
+- **Editor**: `src/editor/lrg-editor-voxel-{brush,store}.*`, `src/editor/lrg-editor-server-voxel.c` (IPC), `src/editor/ui/lrg-editor-voxel-panel.*` (dock id `voxels`, a tab beside Terrain; a dock panel without a `dock_default` entry would cover the viewport). Headless editor tests that drive the viewport need a viewport split installed (see `tests/test-editor-app-voxel.c`).
+- Tests: `tests/test-voxel-*.c` (GPU cases through `build-aux/xrun.sh`), `tests/test-editor-app-voxel.c`, the examples' `--self-test` in `tests/test-examples-smoke.sh`; benches `lrg-bench -s voxel-mesh|voxel-generate|voxel-light|voxel-stream`.
 
 ### Editor Application (`editor/ui/`, `gui/`, `launcher/lrgeditor.c`)
 

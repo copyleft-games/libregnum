@@ -53,6 +53,7 @@ See [[file:modules/core/timer-manager.org][timer API, examples, delivery rules, 
   shared-edge adjacency, nearest-surface projection, polygon blocking, and
   ordered-frontier A* returning a surface-contained waypoint corridor.
 - [[file:modules/pathfinding/nav-poly-mesh.org][Voxel-baked navigation meshes]]: =LrgNavPolyMesh= rasterises raw level triangles into a heightfield, erodes by the agent radius, builds rectangular polygons with portals, drop and off-mesh links and tagged areas; funnel paths, raycasts, random points, OBJ and binary cache.
+- [[file:modules/voxel/index.org][Voxel worlds and assets]] (0.15.0): chunked palette-compressed storage, greedy and surface-nets meshing, streamed generation on libdex workers, flood-fill light, .vox/.qb/.rvoxel models, rigs onto skinned meshes, collision, block-game movement, voxel A*, destruction, save/rollback/network edits, world3d components, level kinds and editor tools.
 - [[file:modules/atlas/packing.org][Atlas algorithms]]: MaxRects and Guillotine implementations, candidate-bin
   search, rotation for all methods, padding/overflow safety, correct power-of-two
   limits, stale-result invalidation, and reproducible packing comparisons.

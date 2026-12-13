@@ -1,0 +1,100 @@
+* Voxel Physics
+:PROPERTIES:
+:CUSTOM_ID: voxel-physics
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Physics
+#+end_quote
+
+Voxel worlds collide through the engine's existing physics, not a voxel-specific engine. Three pieces connect them:
+
+- =lrg_voxel_world_build_collision_triangles()= - a chunk's collision surface,
+- =LrgVoxelCollider= - keeps those surfaces up to date, in an =LrgCollisionMesh= for character controllers and sweeps, and optionally as static bodies of an =LrgDynamicsWorld= for rigid bodies,
+- =lrg_voxel_world_move_aabb()= - the block-game mover: a box sliding over the grid itself, with step-up, no meshes at all.
+
+- *Header* - =voxel/lrg-voxel-physics.h=
+- *Since* - 0.15
+
+** Collision surfaces
+:PROPERTIES:
+:CUSTOM_ID: voxel-physics-triangles
+:END:
+=lrg_voxel_world_build_collision_triangles (world, cx, cy, cz, local, out)= appends a chunk's surface as nine floats per triangle:
+
+- *Faces:* every face between a *collidable* block (=lrg_voxel_block_registry_set_collidable()=; water and grass tufts usually are not) and a non-collidable cell.
+- *Borders:* cells across a chunk border are read from the neighbour chunk. An unloaded neighbour counts as empty, so the loaded world's edge is walled off until the neighbour arrives.
+- *Merging:* faces are merged greedily into rectangles per plane and direction, whatever the blocks. A flat floor is two triangles.
+- *Winding:* counter-clockwise seen from outside the solid, so a nav bake reads upward faces as walkable.
+- *Units:* world units (voxel size applied), relative to the chunk's corner with =local= or absolute without.
+
+Each chunk emits only the faces of its own solid cells, so chunks never duplicate a face.
+
+** LrgVoxelCollider
+:PROPERTIES:
+:CUSTOM_ID: voxel-physics-collider
+:END:
+#+begin_src c
+g_autoptr(LrgVoxelCollider) collider = lrg_voxel_collider_new (world);
+lrg_voxel_collider_set_dynamics (collider, dynamics);    /* optional: static bodies too */
+
+/* each frame (or before each physics step) */
+lrg_voxel_collider_update (collider, 16);                /* at most 16 chunks */
+
+lrg_character_controller_set_world (controller, lrg_voxel_collider_get_mesh (collider));
+#+end_src
+
+- *Following changes:* the collider listens to the world's =chunk-changed=, =chunk-loaded= and =chunk-unloaded= signals. Each change queues the chunk and its six neighbours (their border faces depend on it). =update()= rebuilds queued chunks in chunk-key order, so the result is deterministic. A chunk with no faces, or no longer loaded, is dropped.
+- *Collision mesh:* =get_mesh()= is the scene, one instance per chunk, its instance id the chunk's packed key. =lrg_collision_mesh_raycast()=, sphere and capsule sweeps, overlaps and =LrgCharacterController= work on it unchanged. Hits report the chunk through =instance_id=.
+- *Dynamics:* with =set_dynamics()=, every chunk with geometry is also a static triangle-mesh body at the chunk's corner. Crates, ragdolls and voxel debris land on the voxels. Setting another world (or =NULL=) moves or removes the bodies.
+- *Queries:* =is_idle()=, =get_chunk_count()=, =get_triangle_count()=, =rebuild_all()=.
+
+=LrgVoxelWorldComponent= owns a collider and hands it the world3d physics ([[file:components-levels.org][components-levels.org]]).
+
+** The AABB mover
+:PROPERTIES:
+:CUSTOM_ID: voxel-physics-mover
+:END:
+Block games move players as axis-aligned boxes against the grid itself:
+
+#+begin_src c
+LrgVoxelMove m;
+gfloat feet[3] = { x, y, z };              /* bottom centre, world units */
+gfloat motion[3] = { vx * dt, vy * dt, vz * dt };
+
+lrg_voxel_world_move_aabb (world, feet, 0.3f, 1.8f, motion, 0.6f, &m);
+/* m.position, m.grounded, m.hit_x / hit_y / hit_z, m.stepped */
+#+end_src
+
+- *Order:* Y first, then X, then Z. Each axis stops 1e-4 voxels short of the first collidable block in the box's cross-section, and the other axes slide on.
+- *Step-up:* a box on the ground that is blocked sideways tries again raised by the step height, moves sideways, then settles down. It keeps the raised move only when it got further (=stepped= says so). A one-voxel bump in an open floor is hopped over back to the floor; a ledge is stood on.
+- *Results:* =grounded= is tested after the move (a probe just under the feet), =hit_y= is a floor or a ceiling.
+- *Limits:* unloaded chunks are air, and motion is cut to 64 voxels per axis. The same world and inputs always give the same result, so it is safe inside a deterministic simulation.
+- =lrg_voxel_world_box_is_clear()= asks whether a box overlaps no block (touching does not count). Use it before standing up from a crouch or placing a block next to the player.
+
+The mover needs no collider. A capsule character on a mixed world (voxels plus meshes) uses =LrgCharacterController= on the collider instead.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: voxel-physics-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_world_build_collision_triangles()= | one chunk's greedy collision surface |
+| =lrg_voxel_world_move_aabb()=, =lrg_voxel_world_box_is_clear()= | the grid mover and box test |
+| =lrg_voxel_collider_new()=, =lrg_voxel_collider_get_world()= | a collider following a world |
+| =lrg_voxel_collider_get_mesh()= | the collision scene |
+| =lrg_voxel_collider_set_dynamics()=, =lrg_voxel_collider_get_dynamics()= | static bodies in a dynamics world |
+| =lrg_voxel_collider_update()=, =lrg_voxel_collider_rebuild_all()=, =lrg_voxel_collider_is_idle()= | rebuilding |
+| =lrg_voxel_collider_get_chunk_count()=, =lrg_voxel_collider_get_triangle_count()= | statistics |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-physics-tests
+:END:
+=tests/test-voxel-physics.c=:
+
+- *Surfaces:* counts (a voxel, a merged bar, water beside stone, absent chunks), outward winding, faces across a chunk border, scale and local coordinates.
+- *Collider:* ray casts before and after edits, budgets, unloading.
+- *Character controller:* walks onto a one-voxel step and stops at a wall.
+- *Dynamics:* a box dropped onto the voxels rests on top; removing the bodies.
+- *Mover:* falls, walls, ledges climbed, two-high ledges refused, ceilings, box tests, half-size voxels.

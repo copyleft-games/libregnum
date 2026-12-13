@@ -1,0 +1,135 @@
+* Rendering
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-renderer
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Rendering
+#+end_quote
+
+=LrgVoxelRenderer= draws an =LrgVoxelWorld=. It keeps one opaque and one transparent mesh per chunk, as CPU =LrgVoxelMeshData= plus GPU parts uploaded on the first draw after a change. It culls chunks against the current 3D mode's frustum and an optional view distance. It draws opaque geometry, then transparent chunks back to front, with any shader (the forward =LrgLightSet='s for lighting) and the registry's texture atlas.
+
+- *Header* - =voxel/lrg-voxel-renderer.h=
+- *Type* - final =GObject=, implements =LrgPrewarmable=; =lrg_voxel_renderer_new(world)= references the world (=lrg_voxel_renderer_get_world()=)
+- *Since* - 0.15
+
+** Frame loop
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-loop
+:END:
+#+begin_src c
+g_autoptr(LrgVoxelRenderer) renderer = lrg_voxel_renderer_new (world);
+g_autoptr(LrgLightSet)      lights = lrg_light_set_new ();
+
+lrg_voxel_renderer_set_shader (renderer, lrg_light_set_get_shader (lights));
+
+while (running)
+{
+    lrg_voxel_renderer_update (renderer, eye.x, eye.y, eye.z);   /* re-mesh changed chunks */
+    lrg_light_set_apply (lights, eye.x, eye.y, eye.z);
+
+    BeginDrawing ();
+    lrg_camera_begin (LRG_CAMERA (camera));
+    lrg_voxel_renderer_draw (renderer);                         /* opaque, then transparent */
+    lrg_camera_end (LRG_CAMERA (camera));
+    EndDrawing ();
+}
+
+lrg_voxel_renderer_release_gpu (renderer);                      /* before the window closes */
+#+end_src
+
+** Meshing
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-meshing
+:END:
+With automatic meshing on (the default), =lrg_voxel_renderer_update()= does the following:
+
+1. It takes the world's dirty chunks (=lrg_voxel_world_take_dirty_chunks()=; the renderer is then the world's only dirty consumer).
+2. It meshes up to the budget (=lrg_voxel_renderer_set_mesh_budget()= / =lrg_voxel_renderer_get_mesh_budget()=, 8 by default), nearest to the eye first.
+3. It installs the results.
+
+The renderer's own mesher (=lrg_voxel_renderer_get_mesher()=) can be configured. Call =lrg_voxel_renderer_remesh_all()= after changing it. A registry edit or replacement is noticed and re-meshes everything on its own.
+
+The renderer listens to =chunk-unloaded= and drops the meshes of unloaded chunks. A chunk whose meshes come back empty is dropped too.
+
+When something else meshes (the streamer meshes on workers), turn automatic meshing off (=lrg_voxel_renderer_set_auto_mesh()= / =lrg_voxel_renderer_get_auto_mesh()=) and hand meshes over with =lrg_voxel_renderer_set_chunk_mesh()=. =lrg_voxel_renderer_get_chunk_mesh()= reads them back.
+
+** Drawing
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-drawing
+:END:
+| Function | Draws |
+|----------+-------|
+| =lrg_voxel_renderer_draw()= | opaque pass then transparent pass |
+| =lrg_voxel_renderer_draw_opaque()= | opaque and cutout blocks and the smooth surface, chunks in coordinate order |
+| =lrg_voxel_renderer_draw_transparent()= | transparent and liquid faces, chunks back to front by box centre, blended with depth writes off |
+| =lrg_voxel_renderer_draw_casters()= | the opaque geometry with another shader (a shadow pass's caster shader), culled by that pass's frustum |
+
+All four read the view and projection of the active 3D mode (=rlGetMatrixModelview()=, =rlGetMatrixProjection()=):
+
+- A chunk is culled when all eight corners of its box fall outside the same clip plane.
+- The eye position for sorting is recovered from the view matrix.
+
+The same calls therefore work for any camera and for shadow cascades.
+
+Each chunk draws with a model matrix that scales by the world's =voxel-size= and moves to the chunk's origin.
+
+| Setting | Purpose |
+|---------+---------|
+| =lrg_voxel_renderer_set_shader()= / =lrg_voxel_renderer_get_shader()= | the shader. =NULL= is raylib's default, unlit vertex colours: turn on the mesher's face shading for a readable picture |
+| =lrg_voxel_renderer_set_view_distance()= / =lrg_voxel_renderer_get_view_distance()= | skip chunks whose box is farther from the eye (0 = no limit) |
+
+** The atlas
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-atlas
+:END:
+When the registry names an atlas image, the renderer loads it on the first draw:
+
+- It appends one row of white tiles below it. Untextured faces sample that row (see [[file:meshing.org::#voxel-meshing-uvs][texture coordinates]]), so textured and coloured blocks share one texture and one draw.
+- It uploads the image with point filtering.
+
+A different atlas path is noticed and reloaded. Without an atlas, raylib's 1x1 white texture is bound.
+
+** GPU lifetime and prewarm
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-gpu
+:END:
+GPU parts are made lazily: =lrg_voxel_mesh_data_split()= into parts of at most 65535 vertices, then =lrg_voxel_mesh_data_create_grl_mesh()=.
+
+- =lrg_voxel_renderer_release_gpu()= frees them, the atlas texture and the material, keeping every CPU mesh. Call it before the window closes when the renderer outlives it.
+- The next draw uploads again and gives an identical picture.
+
+The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core/prewarm.org][prewarm]]). Its =prewarm()= creates the material, loads the atlas and uploads every pending mesh without drawing anything, so a loading screen absorbs the upload hitches.
+
+** Statistics
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-stats
+:END:
+=lrg_voxel_renderer_get_stats()= fills an =LrgVoxelRendererStats=:
+
+| Field | Meaning |
+|-------+---------|
+| =chunks= | chunks with meshes |
+| =vertices=, =triangles= | totals over every chunk mesh |
+| =gpu_meshes= | uploaded parts |
+| =pending= | chunks waiting to be meshed |
+| =drawn=, =culled= | chunk meshes drawn and chunks culled by the last =draw()= |
+| =meshed_last_update= | chunks meshed by the last =update()= |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-tests
+:END:
+=tests/test-voxel-render.c=:
+
+- *Headless:*
+  - the queue: the budget, nearest-first ordering, emptied and unloaded chunks, totals, registry edits triggering re-meshing,
+  - external meshes with automatic meshing off.
+- *GPU (hidden window, skipped without a display; run with =build-aux/xrun.sh=):*
+  - a cube's pixel coverage,
+  - frustum and distance culling,
+  - identical pixels after release and re-upload and after prewarm,
+  - glass blending over an opaque block,
+  - drawing with the light set's shader,
+  - an atlas tile reaching the screen.
+
+The visual check is the example: [[file:../../examples/game-voxel-world.org][game-voxel-world]].

@@ -1,0 +1,56 @@
+# Block registry of the voxel examples (examples/game-voxel-world.c).
+# Ids follow this order: change it only together with the saved worlds
+# and the generator recipe that name these blocks.
+blocks:
+  - name: stone
+    color: "#8a8d91"
+    roughness: 0.95
+  - name: dirt
+    color: "#7a5434"
+  - name: grass
+    color: "#5f9e3c"
+  - name: sand
+    color: "#d8c78c"
+  - name: snow
+    color: "#f2f5f8"
+    roughness: 0.6
+  - name: log
+    color: "#6b4a2b"
+  - name: leaves
+    mode: cutout
+    color: "#3f7d2e"
+  - name: planks
+    color: "#b08454"
+  - name: brick
+    color: "#a2493a"
+  - name: glass
+    mode: transparent
+    color: "#cfe9ff70"
+    light-opacity: 0
+    roughness: 0.05
+  - name: water
+    mode: liquid
+    color: "#3a78c8b0"
+    roughness: 0.1
+  - name: torch
+    mode: cutout
+    color: "#ffd27a"
+    emission: 14
+    collidable: false
+  - name: lamp
+    color: "#fff1c2"
+    emission: 15
+  - name: gold
+    color: "#e5b53b"
+    metallic: 1.0
+    roughness: 0.3
+  - name: rock
+    color: "#77736c"
+    smooth: true
+  - name: moss
+    color: "#55703a"
+    smooth: true
+  - name: ore
+    color: "#5a6f8f"
+  - name: roof
+    color: "#5b3a46"

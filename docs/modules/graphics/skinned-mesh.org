@@ -164,6 +164,12 @@ lrg_skinned_mesh_set_palette (arm, palette);
 lrg_skinned_mesh_draw (arm, &model);
 #+end_src
 
+** Voxel characters
+:PROPERTIES:
+:CUSTOM_ID: skinned-mesh-voxel
+:END:
+=lrg_voxel_rig_build_skinned_mesh()= builds an =LrgSkinnedMesh= from a voxel model: greedy-meshed per bone, palette colours as vertex colours, inverse binds from the skeleton, optional joint smoothing with up to four influences. Everything on this page then applies to it. See [[file:../voxel/rigging-animation.org][voxel rigging and animation]].
+
 ** Tests
 :PROPERTIES:
 :CUSTOM_ID: tests

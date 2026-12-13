@@ -1,6 +1,6 @@
 # Libregnum Roadmap
 
-Last updated: 2026-11-08
+Last updated: 2026-12-12
 
 ## In Progress: v0.10.1
 
@@ -9,6 +9,15 @@ Last updated: 2026-11-08
 - **Skill**: the libregnum agent skill brought up to date with 0.9.x and 0.10.0.
 
 ## Recently Shipped
+
+### v0.15.0: voxel worlds and voxel assets (`src/voxel/`)
+
+- Chunked, palette-compressed storage; unbounded worlds with edit batches, revisions and region-file saves of modified chunks only.
+- Greedy meshing with ambient occlusion and surface nets for smooth blocks; a renderer with budgets, LOD rings, the light set's shader and shadows.
+- Noise generation from `.rvgen` recipes (biomes, caves, ores, stamps) and a libdex streamer; flood-fill sky and block light with point-light promotion.
+- Models from `.vox`, `.qb`, `.rvoxel` and voxelized meshes; rigs onto `LrgSkinnedMesh` so clips, IK, retargeting and ragdolls drive voxel characters; flipbooks.
+- Collision, block-game movement, voxel A* and nav-mesh input, destruction with falling debris, save/rollback/network edits, world3d components, level kinds, a mod block provider.
+- Editor: Voxels panel and viewport brush, `voxel.*` IPC, `lrgeditorctl voxel`, MCP tools and Emacs commands; examples `game-voxel-world` (playable knight, `--tour`) and `voxel-model-viewer`; the "Making a voxel game" guide.
 
 ### v0.10.0: music and sound creation
 

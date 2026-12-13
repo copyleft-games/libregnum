@@ -56,6 +56,7 @@
 #include "../../lighting/lrg-probe-grid.h"
 #include "../../postprocess/lrg-post-stack.h"
 #include "lrg-editor-terrain-panel.h"
+#include "../lrg-editor-voxel-store.h"
 #include "../../graphics/lrg-glsl-private.h"
 #include "../../world3d/components/lrg-terrain-component.h"
 #include <math.h>
@@ -1003,6 +1004,17 @@ add_node_item (NodeWalk      *walk,
 		}
 		return;   /* a file that does not load: the overlay's placeholder */
 
+	case LRG_NODE_VISUAL_VOXEL_WORLD:
+	case LRG_NODE_VISUAL_VOXEL_MODEL:
+		{
+			/* the store's world or model component draws itself */
+			LrgComponent *comp = (self->editor != NULL) ? lrg_editor_voxel_node_component (self->editor, node) : NULL;
+
+			if (comp != NULL)
+				lrg_component_collect_render (comp, walk->list);
+		}
+		return;
+
 	case LRG_NODE_VISUAL_CAD_PART:
 		item.kind = LRG_RENDER_ITEM_PRIMITIVE;
 		item.primitive = LRG_PRIMITIVE_CUBE;
@@ -1822,6 +1834,36 @@ draw_node_overlay (LrgEditorSceneRenderer *self,
 			draw_probe_volume (self, visual, entry->world, entry->selected);
 			break;
 
+		case LRG_NODE_VISUAL_VOXEL_WORLD:
+		case LRG_NODE_VISUAL_VOXEL_MODEL:
+			/* a file that does not load: a magenta cube */
+			if (self->editor == NULL || lrg_editor_voxel_node_component (self->editor, node) == NULL)
+			{
+				push_local (entry->world);
+				draw_unit_wire_box (0.5f, 0.5f, 0.5f, MAGENTA);
+				rlPopMatrix ();
+			}
+			/* the voxel brush's cursor over the selected world */
+			else if (entry->selected && lrg_node_visual_get_kind (visual) == LRG_NODE_VISUAL_VOXEL_WORLD)
+			{
+				LrgEditorVoxelBrush    *brush = lrg_editor_voxel_store_get_brush (self->editor);
+				LrgVoxelWorldComponent *vc = lrg_editor_voxel_node_world (self->editor, node);
+				gint                    cell[3];
+
+				if (vc != NULL && lrg_editor_voxel_brush_get_world (brush) == lrg_voxel_world_component_get_world (vc) &&
+				    lrg_editor_voxel_brush_get_hover (brush, cell, NULL))
+				{
+					gfloat  s = lrg_voxel_world_get_voxel_size (lrg_voxel_world_component_get_world (vc));
+					gfloat  r = ((gfloat) lrg_editor_voxel_brush_get_size (brush) + 0.5f) * s;
+					Vector3 c = { ((gfloat) cell[0] + 0.5f) * s, ((gfloat) cell[1] + 0.5f) * s,
+					              ((gfloat) cell[2] + 0.5f) * s };
+
+					DrawCubeWires (c, 2.0f * r + 0.02f, 2.0f * r + 0.02f, 2.0f * r + 0.02f,
+					               (Color) { 255, 230, 90, 255 });
+				}
+			}
+			break;
+
 		case LRG_NODE_VISUAL_TERRAIN:
 		case LRG_NODE_VISUAL_WATER:
 			{
@@ -2546,6 +2588,8 @@ lrg_editor_scene_renderer_is_asset_missing (LrgEditorSceneRenderer *self,
 	kind = lrg_node_visual_get_kind (visual);
 	if (kind == LRG_NODE_VISUAL_TERRAIN || kind == LRG_NODE_VISUAL_WATER)
 		return self->editor == NULL || lrg_editor_terrain_node_component (self->editor, self->runtime, node) == NULL;
+	if (kind == LRG_NODE_VISUAL_VOXEL_WORLD || kind == LRG_NODE_VISUAL_VOXEL_MODEL)
+		return self->editor == NULL || lrg_editor_voxel_node_component (self->editor, node) == NULL;
 	if (kind != LRG_NODE_VISUAL_MESH_ASSET && kind != LRG_NODE_VISUAL_SPRITE && kind != LRG_NODE_VISUAL_TILEMAP)
 		return FALSE;
 	asset = lrg_node_visual_get_asset (visual);

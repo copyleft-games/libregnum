@@ -11,8 +11,10 @@ description: >
   (materials, animation, physics, navigation, AI, VFX, terrain, audio,
   2D, visual scripts), composing songs (.rsong) or sound effects
   (.rfoley), generating still images (posters, portraits, thumbnails,
-  reel frames) with the image or HDR canvas, controlling or scripting
-  the editor, or hacking on the libregnum codebase itself.
+  reel frames) with the image or HDR canvas, building voxel worlds or
+  voxel art (chunks, block registries, .vox/.qb models, rigged voxel
+  characters), controlling or scripting the editor, or hacking on the
+  libregnum codebase itself.
 ---
 
 # Skill: libregnum
@@ -28,6 +30,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - `references/formats.md`: engine YAML formats (.rmat, .ranim, .rbt, .rnav, .rparticles, .rsong, .rfoley, ...)
 - `references/music.md`: composing songs and sound effects through the editor (song.*, foley.*): discovery, `song.apply` batches, mixing by render numbers, export
 - `references/cross-targets.md`: building and testing for Windows, Linux aarch64 and Android (build containers, profiles, APKs) and the rules that keep the native build unchanged
+- `references/voxel.md`: voxel worlds and voxel assets (0.15): chunks, worlds, block registries and palettes, ray casts, edit batches, region saves, meshing, rendering, generation, streaming, flood-fill lighting, models (.rvoxel/.vox/.qb), voxelizing, skeleton rigs, collision, pathfinding, destruction, saves/rollback, world3d components and level kinds; rules that keep them deterministic and thread safe
 - `references/image-quality.md`: generating polished still images on the CPU (quality canvas and supersampling, HDR shading with SDFs and band-limited noise, the CPU post stack and tone maps, `LrgFrameLayout` checks), checklists and snippets; the reference scenes are `examples/cookbook/`
 
 ## When to Use
@@ -37,6 +40,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - An AI agent should drive the editor (set up or use the MCP server).
 - The user wants to script the editor from bash, Emacs or another program (IPC socket).
 - The user wants to author a material, animation graph, cutscene, ragdoll, navmesh, behaviour tree, particle effect, terrain, mixer, tileset, visual script, song or sound effect for a libregnum game.
+- The user is building a voxel game or voxel assets (block worlds, digging/building, `.vox`/`.qb` models, voxel characters): read `references/voxel.md`.
 - Building, testing or changing libregnum's C code (engine, editor, GUI toolkit, music/audio, tools).
 - Building libregnum for another platform (`make WINDOWS=1`, `ARM64=1`, `ANDROID=1`, an APK), or changing the build system.
 
@@ -104,6 +108,8 @@ Step-by-step recipes live in `references/workflows.md` (music in `references/mus
 | Visual scripts (`.rvscript`), blueprint canvas | Visual scripts: the blueprint canvas | `vscript ...`, `vscript frame`, `vscript palette` |
 | Export packs, locales, merge, scenes, gizmo, VCS, collaboration | Packs, locales and level merge; Scenes, gizmo, locales, version control and collaboration | `export.run`, `po`, `merge`, `scenes`, `gizmo`, `vcs`, `collab` |
 | Songs and sound effects (`.rsong`, `.rfoley`) | `references/music.md` | `song.apply`, `song.render`, `song.export`, `foley.*` |
+| Voxel worlds, blocks, edits, saves, streaming, lighting, models, rigs | `references/voxel.md` | `LrgVoxelWorld`, `LrgVoxelModel`, `LrgVoxelRig` |
+| Building voxel worlds in the editor (Voxels panel, brush, import/export) | Voxel worlds (`references/workflows.md`) | `voxel.create`, `voxel.box`, `voxel.apply`, `voxel.save` |
 | New engine-backed asset of any kind | Engine-backed assets | `asset new KIND` |
 
 Common rules across these tools: every edit is one undo step (file documents: `data undo PATH`; level edits: `undo`); saves write the engine's canonical bytes (YAML comments in those files are not kept); textures, bakes that need GL, and screenshots need a windowed editor; never call `song.play` / `foley.play` / `play start` in CI unless asked. Play-in-editor uses the same runtime renderer games use (section "Play-in-editor" in `references/workflows.md`).

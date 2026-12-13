@@ -1,0 +1,59 @@
+#+title: Voxel performance
+#+description: What the voxel module costs, where the work runs, the knobs that bound it per frame, and the lrg-bench cases that measure meshing, generation, lighting and streaming (0.15.0)
+#+authors: Zach Podbielniak
+#+categories: libregnum voxel performance bench
+#+created: 2026-12-12T21:00:00-05:00
+#+updated: 2026-12-12T21:00:00-05:00
+#+version: 0.15.0
+
+* Voxel performance
+:PROPERTIES:
+:CUSTOM_ID: voxel-performance
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:index.org][Voxel Module]]* > Performance
+#+end_quote
+
+** Where the work runs
+:PROPERTIES:
+:CUSTOM_ID: voxel-performance-threads
+:END:
+| Work | Thread | Bounded by |
+|------+--------+------------|
+| Generating a chunk | streamer workers (libdex) | the load radius; nearest chunks first, stale jobs cancelled |
+| Reading stored chunks | streamer workers | as above |
+| Lighting newly loaded chunks | streamer workers (snapshots) | as above |
+| Meshing loaded chunks | streamer workers (34^3 padded snapshots) | as above |
+| Integrating results (insert, light seams) | main | =lrg_voxel_streamer_set_integrate_budget()= chunks a frame |
+| Re-meshing edited chunks | main | =lrg_voxel_renderer_set_mesh_budget()= chunks a frame, nearest first |
+| Relighting edits | main | =lrg_voxel_lighting_set_budget()= light updates a frame (at least 1024) |
+| GPU uploads | main (GL) | one per re-meshed chunk part |
+| Collision rebuilds | main | =lrg_voxel_collider_update()= chunks per call |
+
+Edits go through one =LrgVoxelEditBatch= when they are many: each touched chunk (and each neighbour whose border changed) re-meshes once, not once per voxel.
+
+** Benchmarks
+:PROPERTIES:
+:CUSTOM_ID: voxel-performance-bench
+:END:
+=lrg-bench= has four voxel cases (=make -C bench=, then =bench/build/release/bench/lrg-bench -s voxel-mesh ...= under =build-aux/xrun.sh=):
+
+| Case | Per frame | Work median | Per unit |
+|------+-----------+-------------+----------|
+| =voxel-mesh= | 4 chunks of rough generated terrain, greedy + AO, opaque and transparent | 11.3 ms | 2.8 ms a chunk |
+| =voxel-generate= | 4 chunks of the default noise terrain | 2.7 ms | 0.66 ms a chunk |
+| =voxel-light= | a 15-level lamp placed or removed in 32 lit chunks, relit until idle | 0.76 ms | - |
+| =voxel-stream= | the main thread's share of streaming (radius 6) while the viewer walks 2 voxels a frame | 1.0 ms (p99 13 ms) | - |
+
+Measured on a 20-thread i7-1280P under Xvfb with software GL, 120 frames, while other builds shared the machine: treat them as orders of magnitude, and compare runs on one machine only. The meshing and generation cases are CPU-only; streaming does them on workers, so the frame pays only integration and uploads. Its p99 comes from frames that cross into a new ring of chunks (a ring of 13 x 4 chunks at radius 6) and upload them in one frame; lower =lrg_voxel_renderer_set_mesh_budget()= to spread them.
+
+** Rules of thumb
+:PROPERTIES:
+:CUSTOM_ID: voxel-performance-rules
+:END:
+- *Batch edits.* An explosion or a structure is one =LrgVoxelEditBatch=.
+- *Keep the full-detail radius small* and let LOD rings (=lrg_voxel_streamer_set_lod()=) cover the distance; a 2x ring costs an eighth of the voxels.
+- *Budgets cap the main thread*, not the total work: with tight budgets a big edit shows up over a few frames instead of in one long frame.
+- *Uniform chunks are free*: all-air and all-stone chunks store one value and mesh to nothing (or only their border faces).
+- *Collision only near bodies*: call =lrg_voxel_collider_update()= with a small count each frame; chunks far from anything that moves never need surfaces.
+- *Measure before tuning*: =lrg_voxel_renderer_get_stats()=, =lrg_voxel_streamer_get_stats()= and =lrg_voxel_lighting_get_stats()= feed overlays and the profiler.

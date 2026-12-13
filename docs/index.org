@@ -176,6 +176,8 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:modules/music/import.org][Song import]]* - =examples/song-import= turns a recording into an editable =.rsong= (tempo, bars, sections, key, optional transcription)
 - *[[file:examples/physics-sandbox.org][Physics Sandbox]]* - 3D physics from components: stacks, ramps, a ragdoll, a joint chain, a breakable wall, a cloth flag, CCD shots, debug draw toggles
 - *[[file:examples/game-showcase-3d.org][3D Showcase]]* - One program for a 0.9.0 level plus physics, nav, a clip, streaming cells and a UI animation (=--self-test= is headless)
+- *[[file:examples/game-voxel-world.org][Voxel World]]* - An endless streamed voxel world from a generator recipe (biomes, smooth highlands, caves, level of detail) and a hand-built island with a playable rigged knight (walk, jump, dig, build; =--tour=): greedy meshes with ambient occlusion, surface nets, glass and water, lit by a light set
+- *[[file:examples/voxel-model-viewer.org][Voxel Model Viewer]]* - A voxel knight rigged from its parts and animated by clips, IK and a ragdoll; a flipbook torch; a voxelized mesh; .vox, .qb and .rvoxel files
 - *[[file:guides/image-cookbook.org][Image cookbook]]* - Twelve headless reference scenes (=examples/cookbook=): quality canvas, supersampling, HDR shading with SDFs and band-limited noise, the CPU post stack, tone maps and checked layouts
 - *[[file:examples/image-quality-showcase.org][Image Quality Showcase]]* - The same scene with a plain canvas and with the quality preset, 3x supersampling and the CPU post stack, side by side
 - *[[file:examples/sdf-portrait.org][SDF Portrait]]* - A character bust from smooth-blended SDF primitives, raymarched into an HDR canvas with soft shadow, AO, rim light and band-limited fBm textures
@@ -268,6 +270,7 @@ User shaders are =.rshader= assets ([[file:modules/graphics/shader-asset.org][Lr
 - [[file:guides/ai.org][AI]] - .rbt behaviour trees, .rfsm logic state machines, LrgAiComponent and LLM decisions (0.9.0)
 - [[file:guides/visual-scripting.org][Visual scripting]] - .rvscript programs: events, flow, variables, GI calls, the graph and blocks editors (0.9.0)
 - [[file:guides/terrain.org][Terrain]] - .rterrain sculpt/paint/holes, foliage scattering, .rwater lakes and rivers (0.9.0)
+- [[file:guides/voxel-game.org][Making a voxel game]] - Blocks, streamed worlds, light, a player that digs and builds, rigged voxel characters, saves, explosions, the editor (0.15.0)
 - [[file:guides/migration-0-8-to-0-9.org][Migrating from 0.8 to 0.9]] - The runtime level module (=src/level/=), include paths, shared 3D math, and the 0.9.0 additions
 - [[file:CHANGELOG.org][Changelog]] - Release notes
 - [[file:guides/editor-migration-0-8-1.org][Editor 0.8.1 Migration]] - Embeddings, settings, prefab instances and assets from the 0.8.0 editor

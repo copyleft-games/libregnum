@@ -1,0 +1,104 @@
+* Voxel Module
+:PROPERTIES:
+:CUSTOM_ID: voxel-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Voxel
+#+end_quote
+
+The voxel module is everything a game made of voxels needs: streamed, effectively infinite worlds that can be edited, and voxel art assets from static props to skeleton-rigged, animated characters. Worlds and models share one storage format and one set of algorithms (meshing, ray casts, physics, navigation) through the =LrgVoxelSource= interface, and plug into the rest of the engine: the forward light set and shadows, the animation system and ragdolls, physics and character controllers, nav meshes, save games, replays, networking, world3d components, levels and the editor.
+
+- *Headers* - =voxel/lrg-voxel-*.h= (all through =<libregnum.h>=)
+- *GIR* - =Libregnum.VoxelWorld=, =Libregnum.VoxelChunk=, ... in the =Libregnum= namespace
+- *Log domain* - =Libregnum-Voxel= (=LRG_LOG_DOMAIN_VOXEL=)
+- *Error domain* - =LRG_VOXEL_ERROR= (=LrgVoxelError=)
+- *Since* - 0.15
+
+** Overview
+:PROPERTIES:
+:CUSTOM_ID: voxel-overview
+:END:
+| Page | What it covers |
+|------+----------------|
+| [[file:chunk.org][Chunks]] | =LrgVoxelChunk=: 32^3 palette-compressed storage, density and light channels, the byte format |
+| [[file:world.org][Worlds]] | =LrgVoxelWorld=: the unbounded chunk map, signals, batching, dirty and modified tracking; =LrgVoxelSource=; coordinate helpers |
+| [[file:blocks-palette.org][Blocks and palettes]] | =LrgVoxelBlockRegistry= (what an id means, YAML) and =LrgVoxelPalette= (256-colour art palettes) |
+| [[file:volume.org][Volumes]] | =LrgVoxelVolume=: finite dense boxes for model parts, stamps and selections |
+| [[file:raycast-editing.org][Ray casts and editing]] | =lrg_voxel_raycast()=, =LrgVoxelEditBatch= (shapes, undo, network bytes) |
+| [[file:region-format.org][Region files]] | =LrgVoxelRegionStore= and the =.rvreg= byte layout |
+| [[file:meshing.org][Meshing]] | =LrgVoxelMesher= (greedy blocky meshing with ambient occlusion and light, surface nets for smooth blocks) and =LrgVoxelMeshData= |
+| [[file:generator.org][World generation]] | =LrgVoxelGenerator= and =LrgVoxelNoiseGenerator=: terrain, mountains, biomes (blocky and smooth), caves, seas, ores, trees, stamps, =.rvgen= recipes |
+| [[file:streaming.org][Streaming]] | =LrgVoxelStreamer=: endless worlds around viewers, worker threads, save on unload, level of detail |
+| [[file:lighting.org][Lighting]] | =LrgVoxelLighting=: flood-fill sky and block light, incremental relighting, emissive blocks as light-set point lights |
+| [[file:models.org][Models]] | =LrgVoxelModel=: parts, pivots, hierarchy, frames, bone layers, meshing, static props, the =.rvoxel= format |
+| [[file:formats.org][MagicaVoxel and Qubicle files]] | =.vox= and =.qb= reading and writing, axes, what each format keeps |
+| [[file:voxelize.org][Voxelizing meshes]] | =LrgVoxelizer=: triangles and glTF to voxels, colours, textures, interiors |
+| [[file:rigging-animation.org][Rigging and animation]] | =LrgVoxelRig= (skeletons from parts, binding, bone layers, skinned meshes for clips, IK and ragdolls) and =LrgVoxelFrameAnimation= (flipbooks) |
+| [[file:physics.org][Physics]] | collision surfaces, =LrgVoxelCollider= (collision mesh and static dynamics bodies), the grid AABB mover |
+| [[file:navigation.org][Navigation]] | =LrgVoxelPathfinder= (grid A* with step, drop and headroom) and nav poly mesh baking |
+| [[file:destruction.org][Destruction]] | carving, floating islands, =LrgVoxelBody= rigid bodies that settle back into the world |
+| [[file:save-replay-net.org][Saves, replays and networking]] | =LrgSaveable=, =LrgSimStateful= with exact rollback, networked edit batches |
+| [[file:components-levels.org][Components and levels]] | =LrgVoxelWorldComponent=, =LrgVoxelModelComponent=, the =.rvworld= format, the =voxel-world= and =voxel-model= level kinds |
+| [[file:performance.org][Performance]] | Threads and budgets, the =lrg-bench= voxel cases, rules of thumb |
+| [[file:../../editor/voxel-tools.org][Editor tools]] | Create > Voxel World, the Voxels panel and viewport brush, saving with the level, import / export, =voxel.*= IPC, =lrgeditorctl voxel=, MCP and Emacs |
+| [[file:rendering.org][Rendering]] | =LrgVoxelRenderer=: per-chunk GPU meshes, culling, opaque and transparent passes, atlas, prewarm |
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: voxel-concepts
+:END:
+*** Ids, blocks and palettes
+:PROPERTIES:
+:CUSTOM_ID: voxel-concepts-ids
+:END:
+A voxel is a 16-bit id. Id 0 (=LRG_VOXEL_AIR=) is empty space; every other id means whatever the world's =LrgVoxelBlockRegistry= says: a name, a colour, per-face atlas tiles, a render mode (opaque, cutout, transparent, liquid, invisible), the block light it emits and absorbs, whether it collides, and PBR roughness and metalness. Voxel art made in MagicaVoxel or Qubicle uses a 256-entry =LrgVoxelPalette= instead; =lrg_voxel_palette_to_registry()= turns a palette into a registry whose id N is palette entry N, so every algorithm only ever deals with registries.
+
+*** Coordinates
+:PROPERTIES:
+:CUSTOM_ID: voxel-concepts-coordinates
+:END:
+Voxel =(x, y, z)= covers the unit cube =[x, x+1) x [y, y+1) x [z, z+1)= in voxel space; Y is up. A world scales voxel space by its =voxel-size= (world units per voxel). Chunks are 32 voxels on a side (=LRG_VOXEL_CHUNK_SIZE=); chunk =(cx, cy, cz)= holds voxels =32 cx= to =32 cx + 31=. Negative coordinates use floor division, so voxel -1 lives in chunk -1 at local coordinate 31 (=lrg_voxel_world_to_chunk()=).
+
+*** One owner thread
+:PROPERTIES:
+:CUSTOM_ID: voxel-concepts-threads
+:END:
+A world, its chunks and its registry belong to one thread (the game thread). Work that runs elsewhere (generation, meshing, lighting in the streamer) operates on copies: =lrg_voxel_chunk_copy()=, =lrg_voxel_block_registry_copy()=. =LrgVoxelRegionStore= is the exception: it is locked internally so streaming workers can load while the game thread saves.
+
+*** Determinism
+:PROPERTIES:
+:CUSTOM_ID: voxel-concepts-determinism
+:END:
+Every iteration the module exposes is in a defined order (chunks sorted by z, then y, then x), every checksum is independent of hash-table and palette layout, and every binary format is little-endian on every platform. Two worlds that received the same edits hash equally (=lrg_voxel_world_checksum()=), which is what replays, rollback and lockstep networking compare.
+
+** Errors and enum types
+:PROPERTIES:
+:CUSTOM_ID: voxel-errors-types
+:END:
+Every fallible call reports =LRG_VOXEL_ERROR= (=lrg_voxel_error_quark()=) with an =LrgVoxelError= code: =FAILED=, =INVALID_ARGUMENT=, =CORRUPT= (serialized data truncated, inconsistent or failing a checksum), =VERSION= (a format version this build does not read), =PARSE= (a YAML document; the message names the key), =IO=, =UNSUPPORTED= (a feature of an imported file this reader does not implement) and =STALE= (an edit made against an older chunk revision).
+
+The enums are registered GTypes for introspection and property specs: =lrg_voxel_error_get_type()=, =lrg_voxel_face_get_type()=, =lrg_voxel_render_mode_get_type()=, =lrg_voxel_material_kind_get_type()= and =lrg_voxel_ray_filter_get_type()=; =lrg_voxel_ray_hit_get_type()= is the boxed type of =LrgVoxelRayHit=.
+
+** Where it fits
+:PROPERTIES:
+:CUSTOM_ID: voxel-where-it-fits
+:END:
+| You want | Use |
+|----------+-----|
+| an editable world of blocks | =LrgVoxelWorld= with an =LrgVoxelBlockRegistry= loaded from YAML |
+| an endless generated world | =LrgVoxelNoiseGenerator= from an =.rvgen= recipe and an =LrgVoxelStreamer= feeding an =LrgVoxelRenderer= |
+| to save what the player built | =LrgVoxelRegionStore= and =lrg_voxel_region_store_save_world()= |
+| to pick the block under the cursor | =lrg_voxel_world_raycast()=; place at =prev_x/y/z= |
+| to dig, build or explode an area as one undoable step | =LrgVoxelEditBatch= (=fill_sphere=, =fill_box=, =line=, =replace_box=) and the batch =lrg_voxel_edit_batch_apply()= returns |
+| a voxel prop or character part | =LrgVoxelVolume= with an =LrgVoxelPalette= |
+| to send an edit to other players | =lrg_voxel_edit_batch_to_bytes()= with =lrg_voxel_edit_batch_record_revisions()=, applied with =lrg_voxel_edit_batch_apply_checked()= |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: voxel-see-also
+:END:
+- [[file:../../examples/game-voxel-world.org][game-voxel-world]] - worlds: generation, streaming, lighting, day and night
+- [[file:../../examples/voxel-model-viewer.org][voxel-model-viewer]] - models: a rigged knight with clips, IK and a ragdoll, flipbooks, voxelizing, file formats
+- [[file:../graphics/terrain.org][LrgTerrain]] - heightfield terrain, for worlds without caves or overhangs
+- [[file:../pathfinding/nav-poly-mesh.org][LrgNavPolyMesh]] - navigation meshes (its baker rasterises triangles into a voxel heightfield internally)
+- [[file:../shading/noise.org][Noise]] - the seeded noise voxel generators build terrain from

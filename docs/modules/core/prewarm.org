@@ -90,6 +90,7 @@ loading_update (MyGame *game)
 | =LrgSkinnedMesh= | the mesh upload (and the built-in skinning shader with the first one) |
 | =LrgModelAnimator= | GPU skinning: the default skinning shader (or the probe of the material's own) and the bone attribute buffers (=grl_model_prepare_gpu_skinning()=); a model the CPU posed last is left alone |
 | =LrgHorizonRing= | the upload of its built static batch |
+| =LrgVoxelRenderer= | the chunk material (default or the set shader), the block atlas, and the upload of every chunk already meshed (0.15.0) |
 | =LrgSphere3D=, =LrgCylinder3D=, =LrgCone3D= | the shared mesh of their parameters, in the current context |
 | =LrgTorus3D=, =LrgIcoSphere3D= | their generated mesh |
 | =LrgColorGrade=, =LrgColorblindFilter=, =LrgHeatHaze=, =LrgSharpen=, =LrgPalettize=, =LrgBloom=, =LrgTonemap=, =LrgVignette=, =LrgFxaa=, =LrgFilmGrain=, =LrgScreenShake= | the effect's pass shaders (bloom: its four), compiled before the first frame |

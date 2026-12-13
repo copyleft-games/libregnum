@@ -1,0 +1,241 @@
+#+title: Voxel world
+#+description: examples/game-voxel-world.c builds a voxel world from a YAML block registry and draws it with greedy meshes, ambient occlusion, surface nets and a light set
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-12T16:00:00-05:00
+#+updated: 2026-12-12T23:00:00-05:00
+#+version: 0.5
+
+* Voxel world
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Voxel world
+#+end_quote
+
+=examples/game-voxel-world.c= is the voxel module's example. It loads the block registry =examples/data/voxel/blocks.yaml=, then shows one of two scenes.
+
+The default *stream* scene is an endless world from the generator recipe =examples/data/voxel/world.rvgen=. An =LrgVoxelStreamer= keeps a 14-chunk radius loaded around the camera's target on worker threads, with two rings of level of detail. The world has tundra, desert, forest and plains biomes, smooth moss-and-rock highlands meshed with surface nets, mountain ranges, lakes at sea level, caves and ore. W A S D walk the streamed area across the world.
+
+The *island* scene (=--scene island=) is a hand-built 4 x 4 chunk island with:
+
+- rolling terrain from fBm noise (stone, ore, dirt, grass, sand, snow),
+- lakes of liquid water,
+- trees with cutout leaves,
+- a brick house with glass windows, a lamp and a torch,
+- gold blocks,
+- a smooth rock outcrop with graded density and moss on top.
+
+=LrgVoxelRenderer= draws it with the =LrgLightSet= shader: greedy meshes with ambient occlusion, the smooth surface from surface nets, and glass and water blended in the transparent pass.
+
+See [[file:../modules/voxel/index.org][the voxel module]] for the APIs it uses.
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-build
+:END:
+From the repository root, =make examples=; the binary lands in =examples/build/release/examples/=. Run it from =examples/= so the registry path resolves:
+
+#+begin_src sh
+cd examples
+./build/release/examples/game-voxel-world
+./build/release/examples/game-voxel-world --help
+./build/release/examples/game-voxel-world --license
+./build/release/examples/game-voxel-world --view lod --screenshot lod.png --frames 30
+./build/release/examples/game-voxel-world --seed 42 --view highlands
+./build/release/examples/game-voxel-world --view night --screenshot night.png
+./build/release/examples/game-voxel-world --scene island --view explosion --frames 55 --screenshot falling.png
+./build/release/examples/game-voxel-world --time 18.3 --no-shadows
+./build/release/examples/game-voxel-world --scene island --view house --screenshot house.png
+./build/release/examples/game-voxel-world --scene island --unlit --screenshot unlit.png
+./build/release/examples/game-voxel-world --self-test --out /tmp/voxel
+./build/release/examples/game-voxel-world --play
+./build/release/examples/game-voxel-world --tour /tmp/voxel-tour
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--scene NAME= | =stream= (default) or =island= |
+| =--seed N= | world seed (default: the recipe's; 7 for the island) |
+| =--view NAME= | camera preset. Stream: =overview=, =ground= (the nearest forest), =lod= (from high up), =highlands=, =desert=, =night= (the ground view at 22:00), =sunset= (the overview at 18:18). Island: =overview=, =house=, =rock=, =night=, =sunset=, =explosion= (the watchtower's base is blown out at frame 30) |
+| =--time HOURS= | time of day, 0 .. 24 (default 10). =night= and =sunset= views set 22 and 18.3 |
+| =--no-shadows= | skip the sun's shadow cascades |
+| =--radius N= | stream load radius in chunks (default 14) |
+| =--recipe PATH= | generator recipe (default =data/voxel/world.rvgen=) |
+| =--blocks PATH= | block registry YAML (default =data/voxel/blocks.yaml=) |
+| =--unlit= | raylib's default shader with the mesher's face shading instead of the light set |
+| =--screenshot PATH=, =--frames N= | wait until the view has streamed in, save a PNG after N frames (fixed 1/60 s steps) and exit |
+| =--self-test=, =--out DIR= | headless: build the island, mesh it, pick the roof with a ray, save and reload every chunk through region files, stream a small radius of the recipe, and write =voxel-world-report.yaml=; then rig the knight, walk it a second, jump, build a block and dig the one under its feet, and write =voxel-knight-report.yaml= (=tests/test-examples-smoke.sh= runs it) |
+| =--play= | island scene with the voxel knight under your control (see [[#game-voxel-world-knight][the knight]]) |
+| =--tour DIR= | island scene: play the scripted tour (eight stops: overview, house, rock, knight, dig, build, night, explosion) at fixed 1/60 s steps and write =DIR/voxel-tour-NN-name.png= for each, then exit |
+| =--width=, =--height= | window size (default 1920 x 1080) |
+
+Knight keys (=--play=, or H in the island scene): the mouse looks (the cursor is captured), W A S D walk relative to the view, Space jumps, left click digs, right click builds with the chosen block, 1 .. 9 pick the block (planks, brick, stone, glass, lamp, torch, gold, leaves, roof), V switches first and third person, the wheel sets the third-person distance, H gives the free camera back.
+
+Keys: arrows or right mouse drag to orbit, wheel or +/- to zoom, W A S D to walk the stream scene, T to run the clock (12 game hours a minute), N to flip between 10:00 and 22:00, and in the island scene E to blast where the camera looks, F5 to quick-save and F9 to roll back (=LrgSimStateful=), Space to toggle the automatic orbit, Esc to quit. In the stream scene the camera never dips below the ground under it.
+
+Screenshots for docs and reviews go through =build-aux/xrun.sh=, which gives the run a private 1920 x 1200 X display:
+
+#+begin_src sh
+build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view overview --screenshot /tmp/overview.png --frames 20
+#+end_src
+
+** What it shows
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-shows
+:END:
+*** The stream scene
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-shows-stream
+:END:
+#+caption: The overview: about 3000 streamed chunks, mountains, snow, forest, desert and lakes.
+[[file:images/game-voxel-world-stream-overview.png]]
+
+#+caption: The ground view at the nearest forest.
+[[file:images/game-voxel-world-stream-ground.png]]
+
+#+caption: Smooth highlands (surface nets over the generator's density field) beside blocky biomes.
+[[file:images/game-voxel-world-stream-highlands.png]]
+
+#+caption: Sunset at 18:18: the sky dome's keyframes colour the sky and ambient, lamp posts already lit.
+[[file:images/game-voxel-world-stream-sunset.png]]
+
+#+caption: The forest at 22:00: torches spread flood-fill block light into the vertex colours and the twelve nearest also become light-set point lights.
+[[file:images/game-voxel-world-stream-night.png]]
+
+#+caption: From high up: the outer chunks are drawn from 2x and 4x downsampled level-of-detail meshes.
+[[file:images/game-voxel-world-stream-lod.png]]
+
+*** The island scene
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-shows-island
+:END:
+#+caption: The overview: sixteen chunks, about 72 000 triangles after greedy merging.
+[[file:images/game-voxel-world-overview.png]]
+
+#+caption: The house at 10:00: brick walls, glass windows in the transparent pass, a cutout torch, metallic gold blocks and sun shadows.
+[[file:images/game-voxel-world-house.png]]
+
+#+caption: The house at 22:00: only the torch and lamp light it; the inside stays dark where sky light cannot reach.
+[[file:images/game-voxel-world-island-night.png]]
+
+#+caption: The watchtower before the blast (frame 25).
+[[file:images/game-voxel-world-explosion-before.png]]
+
+#+caption: Frame 55: the base is carved; the cut-loose top is one LrgVoxelBody (a compound of boxes) toppling away from the blast.
+[[file:images/game-voxel-world-explosion-falling.png]]
+
+#+caption: Frame 80: it hits the ground through the voxel collider's static chunk bodies.
+[[file:images/game-voxel-world-explosion-landing.png]]
+
+#+caption: Frame 400: asleep for a second, it was written back into the world as rubble where it lay.
+[[file:images/game-voxel-world-explosion-rubble.png]]
+
+#+caption: The smooth rock: surface nets over a graded density field, meeting blocky ground without gaps.
+[[file:images/game-voxel-world-rock.png]]
+
+*** The tour
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-tour
+:END:
+=--tour DIR= plays these stops on the island and writes one picture each (the images below are its output at 1920 x 1080):
+
+#+caption: 1. Overview at 10:00.
+[[file:images/voxel-tour-01-overview.png]]
+
+#+caption: 2. The cottage.
+[[file:images/voxel-tour-02-house.png]]
+
+#+caption: 3. The smooth rock (surface nets).
+[[file:images/voxel-tour-03-rock.png]]
+
+#+caption: 4. The knight walking: a rigged LrgVoxelRig on an LrgSkinnedMesh, playing its walk clip while lrg_voxel_world_move_aabb() moves it.
+[[file:images/voxel-tour-04-knight.png]]
+
+#+caption: 5. First person: a tunnel dug into the hillside; the aimed block is outlined.
+[[file:images/voxel-tour-05-dig.png]]
+
+#+caption: 6. Building at dusk: a gate of planks and glass with a lamp on top; the lamp's block light reaches the knight.
+[[file:images/voxel-tour-06-build.png]]
+
+#+caption: 7. Night at the cottage.
+[[file:images/voxel-tour-07-night.png]]
+
+#+caption: 8. The watchtower toppling, 30 frames after the blast.
+[[file:images/voxel-tour-08-explosion.png]]
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-code
+:END:
+*** The stream scene
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-code-stream
+:END:
+1. *Generator.* =lrg_voxel_noise_generator_new_from_file()= reads =world.rvgen= through the world's registry; =--seed= overrides the recipe's seed.
+2. *Streamer.* =lrg_voxel_streamer_new()= with the generator, =set_renderer()= so meshes are built on workers, a radius of 14, rows -1 .. 3 (the recipe's terrain, sea and mountains stay below y 128), two level-of-detail rings of six chunks, and a budget of 48 results per frame. One viewer follows the orbit target.
+3. *Lighting.* An =LrgVoxelLighting= of the world is given to the streamer (=set_lighting()=), so chunks are lit before they are meshed. Before streaming starts, a lamp post (=make_lamp_post()=: three logs and a torch) is added to the generator as a stamp, so torches dot the land.
+4. *Frame.* =lrg_voxel_streamer_set_viewer()= and =lrg_voxel_streamer_update()=, then the renderer draws as in the island. The overlay adds =lrg_voxel_streamer_get_stats()= and the biome under the target (=lrg_voxel_noise_generator_biome_at()=).
+5. *Screenshots.* =lrg_voxel_streamer_wait_idle()= before the first frame, so the picture shows the finished view.
+6. *Shutdown.* The streamer is released first (its workers stop), then the renderer's GPU meshes, then the window.
+
+*** The island scene
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-code-island
+:END:
+1. *Registry.* =lrg_voxel_block_registry_load_from_file()= on the world's registry; =lookup_ids()= resolves the example's block names to ids once.
+2. *Terrain.* Columns are written with =lrg_voxel_world_set_voxel()= inside =lrg_voxel_world_begin_batch()= / =end_batch()=, so each chunk reports one change.
+3. *Structures.* Trees, the house and the levelled pad are shapes in one =LrgVoxelEditBatch= (=fill_box=, =fill_sphere=, =set=), applied at once. The undo batch it returns is kept but unused.
+4. *Smooth rock.* Voxels inside a noisy ellipsoid become =rock= (or =moss= near the top). Each cell's density is 128 + 64 x its signed distance, which the surface-nets mesher interpolates.
+5. *Drawing.* An =LrgLightSet= with ambient and sun light provides the shader. =lrg_voxel_renderer_update()= meshes changed chunks (a large budget, so the first frame has everything), and =lrg_voxel_renderer_draw()= inside the camera's 3D mode draws the opaque then the transparent pass. The overlay prints =lrg_voxel_renderer_get_stats()=.
+
+*** Day, night and shadows (both scenes)
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-code-sky
+:END:
+1. *Sky.* An =LrgSkyDome= with its default keyframes is moved to the time of day each frame (=apply_sky()=). Its sun direction becomes the light set's directional light, scaled by how far the sun is above the horizon and switched off below it; the ambient fades from a mix of the zenith and horizon colours by day to a deep blue at night. The clear colour is the horizon colour, and the dome is drawn first inside 3D mode.
+2. *Torches.* =lrg_voxel_lighting_sync_light_set()= keeps the twelve emitters nearest the orbit target as point lights in the light set (added, moved and removed as the view changes). The flood-fill light is already in the vertex colours; the point lights add the per-pixel falloff and colour.
+3. *Shadows.* By day an =LrgShadowRenderer= (three 2048 cascades) is updated from the camera, and each pass draws =lrg_voxel_renderer_draw_casters()= with the caster shader. The passes run before =lrg_light_set_apply()=, which uploads the cascade matrices: applying first leaves every pixel compared against last frame's (or empty) maps and the whole scene reads as shadowed.
+4. *Shutdown.* The light set lets go of the shadow renderer before both are released, ahead of the window.
+
+*** Destruction (island scene)
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-code-destruction
+:END:
+1. *Setup* (=destruction_init()=):
+   - an =LrgDynamicsWorld= with gravity,
+   - an =LrgVoxelCollider= over the island with =set_dynamics()=, so every chunk is a static triangle-mesh body,
+   - a mesher for debris.
+2. *The tower:* =build_tower()= stands a 4 x 4 stone column 14 high on a levelled pad, with a plank platform, battlements, a gold band and a torch.
+3. *A blast* (=destruction_explode()=):
+   - =lrg_voxel_world_carve_sphere()= opens the hole.
+   - =lrg_voxel_world_detach_islands()= searches 24 cells around it and 40 up, and returns everything that no longer touches the box's faces (pieces over 20 000 voxels stay).
+   - Each body joins the dynamics world at 1 kg a voxel with a shove away from the blast and a spin (up x away) that tips it over.
+   - Its mesh (=lrg_voxel_body_mesh()=) becomes =GrlModel= parts drawn with the light set's shader.
+   - The model's material is given back the default shader before it is freed, because raylib would otherwise unload the light set's shader along with it.
+4. *Each frame* (=destruction_step()=):
+   - the collider rebuilds up to 8 changed chunks,
+   - the dynamics world takes fixed 1/60 s steps,
+   - every body syncs its pose,
+   - one asleep for a second is written back (=lrg_voxel_body_settle_into_world()=) and dropped.
+5. *Drawing* (=destruction_draw()=): each piece's models under =lrg_voxel_body_get_transform()= (=rlMultMatrixf=).
+6. *Quick save:*
+   - F5 saves the world's simulation state into an =LrgStateBuffer=.
+   - F9 loads it back: every chunk edited since is restored from the world's pre-edit copies ([[file:../modules/voxel/save-replay-net.org::#voxel-save-rollback][rollback]]), then the lighting is redone.
+
+*** The knight (island scene)
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-knight
+:END:
+1. *Rig* (=hero_init()=):
+   - =lrg_voxel_model_new_from_file()= loads =data/voxel/knight.vox=; libregnum's =.vox= node attributes carry each part's bone, parent and pivot.
+   - =lrg_voxel_rig_build_skeleton()= makes one bone per part; =lrg_voxel_rig_build_skinned_mesh()= meshes the parts into one =LrgSkinnedMesh=.
+   - An =LrgAnimator= gets two keyframed clips, idle and walk (built bone by bone with hand-made quaternions, see =hero_key()=).
+   - The bind pose's bounds give the offset that stands the feet at the origin.
+2. *Movement* (=hero_move()=): input relative to the view's yaw, gravity and jumps, then =lrg_voxel_world_move_aabb()= with a 0.3 x 1.8 box and a 1.05 step height; the knight turns toward its motion and switches between idle and walk.
+3. *Camera* (=hero_eye()=): first person at eye height, or third person behind and above the head.
+4. *Digging and building* (=hero_aim()=, =hero_dig()=, =hero_place()=): a ray from the eye (=lrg_voxel_world_raycast()=, 7 blocks of reach); digging clears the voxel and its density (smooth rock dents); building goes in front of the hit face unless it would overlap the knight's box. Lighting, meshes and collision follow the world's signals.
+5. *Light* (=hero_light()=): the skinned mesh draws with its own shader, so it is tinted from the voxel light where it stands: sky light scaled by the sun's height, or warm block light near torches and lamps.
+6. *The tour* (=tour_stops=): a table of stops; each stop sets its scene on its first frame and scripts the knight per frame, and the frame loop writes a PNG at each stop's end.
+

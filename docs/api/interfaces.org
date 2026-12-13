@@ -58,6 +58,8 @@ Used by: Engine, systems, objects
 *LrgCommandProvider* - Provides custom commands
 *LrgLocaleProvider* - Provides custom locales
 
+*LrgVoxelBlockProvider* - Adds voxel block types to a registry (0.15.0)
+
 ** See Also
 :PROPERTIES:
 :CUSTOM_ID: see-also

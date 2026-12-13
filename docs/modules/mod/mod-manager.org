@@ -402,6 +402,14 @@ GList *lrg_mod_manager_collect_locales(LrgModManager *self);
 
 Collects locales from =LrgLocaleProvider= mods.
 
+*** lrg_mod_manager_add_voxel_blocks
+#+begin_src c
+gboolean lrg_mod_manager_add_voxel_blocks (LrgModManager *self,
+                                           LrgVoxelBlockRegistry *registry,
+                                           GError **error);
+#+end_src
+Lets every loaded =LrgVoxelBlockProvider= mod append its blocks to a voxel block registry, in load order (0.15.0). Stops at the first failure; the error message is prefixed with the mod's id.
+
 *** lrg_mod_manager_collect_scenes
 :PROPERTIES:
 :CUSTOM_ID: lrg_mod_manager_collect_scenes

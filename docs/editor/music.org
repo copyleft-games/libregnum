@@ -246,6 +246,8 @@ The song edit methods are the shared operations, one per method (=song.add_clip=
 | =lrg_editor_foley_editor_add_layer / remove_layer / move_layer / set_layer_param / set_global / load_kind= | The designer's edits, one undo step each |
 | =lrg_editor_foley_editor_render (self, &n, &error)= / =_export= / =_play= | The cached render, export and device preview |
 
+Every function by its full name: =lrg_editor_song_editor_new()= (an editor for a document, as =open= builds it), =lrg_editor_song_editor_get_song()= (the edited =LrgSong=), =lrg_editor_song_editor_get_selected_track()=, =lrg_editor_song_editor_get_selected_clip()=, =lrg_editor_song_editor_get_beat()= (the playhead); =lrg_editor_foley_editor_new()=, =lrg_editor_foley_editor_open()= (opens or finds the designer of a file), =lrg_editor_foley_editor_get_patch()= (the edited patch), =lrg_editor_foley_editor_get_selected_layer()=, =lrg_editor_foley_editor_select_layer()=, =lrg_editor_foley_editor_set_global()=, =lrg_editor_foley_editor_remove_layer()=, =lrg_editor_foley_editor_move_layer()=, =lrg_editor_foley_editor_set_layer_param()=, =lrg_editor_foley_editor_load_kind()=, =lrg_editor_foley_editor_export()=, =lrg_editor_foley_editor_play()=.
+
 ** Tests
 :PROPERTIES:
 :CUSTOM_ID: editor-music-tests

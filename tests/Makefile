@@ -365,6 +365,7 @@ TEST_SOURCES := \
 	test-editor-app-ai.c \
 	test-editor-app-vfx.c \
 	test-editor-app-terrain.c \
+	test-editor-app-voxel.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \
@@ -407,6 +408,23 @@ TEST_SOURCES := \
 	test-image-canvas.c \
 	test-sdf.c \
 	test-noise.c \
+	test-voxel-chunk.c \
+	test-voxel-world.c \
+	test-voxel-raycast.c \
+	test-voxel-region.c \
+	test-voxel-blocks.c \
+	test-voxel-mesher.c \
+	test-voxel-render.c \
+	test-voxel-generator.c \
+	test-voxel-streamer.c \
+	test-voxel-lighting.c \
+	test-voxel-model.c \
+	test-voxel-formats.c \
+	test-voxel-voxelize.c \
+	test-voxel-rig.c \
+	test-voxel-physics.c \
+	test-voxel-nav.c \
+	test-voxel-state.c \
 	test-image-resample.c \
 	test-hdr-canvas.c \
 	test-frame-layout.c \

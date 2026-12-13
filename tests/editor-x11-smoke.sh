@@ -281,6 +281,41 @@ then
 	sleep 0.5
 fi
 
+# 11. Voxel tools (0.15.0): a voxel world, the Add tool, a real left drag
+#     in the viewport adds voxels as one undo step.
+ipc tilemap.tool '{"mode":false}' >/dev/null || true
+ipc view.set '{"mode_2d":false}' >/dev/null
+ipc voxel.create '{"name":"Blocks"}' >/dev/null
+vguid='Blocks'
+ipc selection.set "{\"nodes\":[\"${vguid}\"]}" >/dev/null
+ipc view.set '{"orthographic":false,"position":[0,18,11],"target":[0,0,0]}' >/dev/null
+check 'voxel.show picks the Add tool' "$(ipc voxel.show '{"tool":"add"}' | yq -p json '.active')" 'true'
+ipc voxel.brush "{\"node\":\"${vguid}\",\"block\":\"brick\",\"size\":0}" >/dev/null
+sleep 0.3
+edits_before="$(ipc voxel.info "{\"node\":\"${vguid}\"}" | yq -p json '.edits')"
+undo_before="$(ipc editor.info | yq -p json '.undo')"
+xdotool mousemove --window "${window}" "${vx}" "${vy}"
+sleep 0.2
+xdotool mousedown 1
+sleep 0.1
+ipc editor.info >/dev/null
+ipc editor.info >/dev/null
+for _ in $(seq 1 4)
+do
+	xdotool mousemove_relative -- "${step}" 0
+	sleep 0.03
+done
+xdotool mouseup 1
+sleep 0.3
+edits_after="$(ipc voxel.info "{\"node\":\"${vguid}\"}" | yq -p json '.edits')"
+check 'a voxel drag adds voxels' "$([[ "${edits_after}" -gt "${edits_before}" ]] && echo added || echo none)" 'added'
+check 'a voxel stroke is one undo step' "$(ipc editor.info | yq -p json '.undo')" "$((undo_before + 1))"
+if [[ -n "${LRG_SMOKE_SHOTS:-}" ]]
+then
+	ipc view.screenshot "{\"path\":\"${LRG_SMOKE_SHOTS}/voxel-paint.png\",\"window\":true}" >/dev/null
+	sleep 0.5
+fi
+
 ipc editor.quit '{"force":true}' >/dev/null || true
 wait "${editor_pid}" 2>/dev/null || true
 editor_pid=''

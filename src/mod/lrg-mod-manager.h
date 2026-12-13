@@ -335,6 +335,26 @@ LRG_AVAILABLE_IN_ALL
 GList *            lrg_mod_manager_collect_bt_node_types (LrgModManager *self);
 
 /**
+ * lrg_mod_manager_add_voxel_blocks:
+ * @self: a #LrgModManager
+ * @registry: the voxel block registry to append to
+ * @error: return location for a #GError
+ *
+ * Lets every loaded mod implementing #LrgVoxelBlockProvider append its
+ * blocks to @registry, in load order (so ids are stable for a given set
+ * and order of mods). Stops at the first failure; the message names the
+ * mod.
+ *
+ * Returns: %TRUE when every provider succeeded
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean           lrg_mod_manager_add_voxel_blocks (LrgModManager          *self,
+                                                     LrgVoxelBlockRegistry  *registry,
+                                                     GError                **error);
+
+/**
  * lrg_mod_manager_collect_commands:
  * @self: a #LrgModManager
  *

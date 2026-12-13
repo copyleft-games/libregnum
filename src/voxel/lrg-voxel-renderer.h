@@ -1,0 +1,421 @@
+/* lrg-voxel-renderer.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgVoxelRenderer - draws an #LrgVoxelWorld: one set of GPU meshes per
+ * chunk, re-meshed when the world reports changes (or fed meshes made
+ * elsewhere, e.g. by the streamer's workers), frustum and distance
+ * culled, opaque first and transparent chunks back to front, with any
+ * shader (an #LrgLightSet's for lighting, fog and shadows) and the
+ * registry's texture atlas.
+ */
+
+#pragma once
+
+#if !defined(LIBREGNUM_INSIDE) && !defined(LIBREGNUM_COMPILATION)
+#error "Only <libregnum.h> can be included directly."
+#endif
+
+#include <glib-object.h>
+#include <graylib.h>
+#include "../lrg-version.h"
+#include "../lrg-types.h"
+#include "lrg-voxel-types.h"
+#include "lrg-voxel-world.h"
+#include "lrg-voxel-mesher.h"
+#include "lrg-voxel-mesh-data.h"
+
+G_BEGIN_DECLS
+
+#define LRG_TYPE_VOXEL_RENDERER (lrg_voxel_renderer_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_FINAL_TYPE (LrgVoxelRenderer, lrg_voxel_renderer, LRG, VOXEL_RENDERER, GObject)
+
+/**
+ * LrgVoxelRendererStats:
+ * @chunks: chunks with a mesh
+ * @vertices: vertices over every chunk mesh
+ * @triangles: triangles over every chunk mesh
+ * @gpu_meshes: GPU mesh parts uploaded
+ * @pending: chunks waiting to be meshed by lrg_voxel_renderer_update()
+ * @drawn: chunk meshes drawn by the last draw
+ * @culled: chunks culled by the last draw
+ * @meshed_last_update: chunks meshed by the last update
+ *
+ * Renderer statistics (lrg_voxel_renderer_get_stats()).
+ *
+ * Since: 0.15
+ */
+typedef struct
+{
+	guint   chunks;
+	guint64 vertices;
+	guint64 triangles;
+	guint   gpu_meshes;
+	guint   pending;
+	guint   drawn;
+	guint   culled;
+	guint   meshed_last_update;
+} LrgVoxelRendererStats;
+
+/**
+ * lrg_voxel_renderer_new:
+ * @world: the #LrgVoxelWorld to draw (referenced)
+ *
+ * Creates a renderer with a mesher over the world's registry, automatic
+ * meshing of changed chunks (8 per update), no view-distance limit and
+ * raylib's default shader. It follows the world: unloaded chunks lose
+ * their meshes, changed chunks are queued.
+ *
+ * Returns: (transfer full): a new #LrgVoxelRenderer
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelRenderer *
+lrg_voxel_renderer_new (LrgVoxelWorld *world);
+
+/**
+ * lrg_voxel_renderer_get_world:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: (transfer none): the world
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelWorld *
+lrg_voxel_renderer_get_world (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_get_mesher:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: (transfer none): the mesher automatic meshing uses (change its
+ *   settings, then lrg_voxel_renderer_remesh_all())
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelMesher *
+lrg_voxel_renderer_get_mesher (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_set_auto_mesh:
+ * @self: an #LrgVoxelRenderer
+ * @auto_mesh: whether lrg_voxel_renderer_update() takes the world's dirty
+ *   chunks and meshes them
+ *
+ * Turn it off when something else meshes (the streamer does, on worker
+ * threads) and hands meshes over with lrg_voxel_renderer_set_chunk_mesh().
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_auto_mesh (LrgVoxelRenderer *self,
+                                  gboolean          auto_mesh);
+
+/**
+ * lrg_voxel_renderer_get_auto_mesh:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: whether automatic meshing is on
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_renderer_get_auto_mesh (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_set_mesh_budget:
+ * @self: an #LrgVoxelRenderer
+ * @chunks: the most chunks one update meshes (at least 1)
+ *
+ * Bounds the work of one update; the nearest pending chunks go first.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_mesh_budget (LrgVoxelRenderer *self,
+                                    guint             chunks);
+
+/**
+ * lrg_voxel_renderer_get_mesh_budget:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: the per-update meshing budget
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_renderer_get_mesh_budget (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_set_view_distance:
+ * @self: an #LrgVoxelRenderer
+ * @distance: the farthest chunk distance drawn in world units, or 0 for
+ *   no limit
+ *
+ * Chunks whose box is farther from the eye are not drawn.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_view_distance (LrgVoxelRenderer *self,
+                                      gfloat            distance);
+
+/**
+ * lrg_voxel_renderer_get_view_distance:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: the view distance (0 = unlimited)
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat
+lrg_voxel_renderer_get_view_distance (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_set_shader:
+ * @self: an #LrgVoxelRenderer
+ * @shader: (nullable): the shader every chunk draws with; %NULL for
+ *   raylib's default (unlit vertex colours)
+ *
+ * Pass lrg_light_set_get_shader() for lit drawing (sun, point and spot
+ * lights, fog, shadows); call lrg_light_set_apply() each frame as usual.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_shader (LrgVoxelRenderer *self,
+                               GrlShader        *shader);
+
+/**
+ * lrg_voxel_renderer_get_shader:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: (transfer none) (nullable): the shader
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+GrlShader *
+lrg_voxel_renderer_get_shader (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_update:
+ * @self: an #LrgVoxelRenderer
+ * @eye_x: camera X in world space (meshing priority)
+ * @eye_y: camera Y
+ * @eye_z: camera Z
+ *
+ * Takes the world's dirty chunks (with automatic meshing on) and meshes
+ * up to the budget, nearest to the eye first. Call once a frame on the
+ * world's thread. Headless (no GPU work).
+ *
+ * Returns: the number of chunks meshed
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_renderer_update (LrgVoxelRenderer *self,
+                           gfloat            eye_x,
+                           gfloat            eye_y,
+                           gfloat            eye_z);
+
+/**
+ * lrg_voxel_renderer_remesh_all:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Queues every loaded chunk for meshing (after mesher or registry
+ * changes).
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_remesh_all (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_set_chunk_mesh:
+ * @self: an #LrgVoxelRenderer
+ * @cx: chunk X
+ * @cy: chunk Y
+ * @cz: chunk Z
+ * @opaque: (nullable): opaque mesh in chunk-local voxel units
+ * @transparent: (nullable): transparent mesh
+ *
+ * Installs a chunk's meshes made elsewhere (both referenced, uploaded on
+ * the next draw). Two empty or %NULL meshes remove the chunk's meshes.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_chunk_mesh (LrgVoxelRenderer *self,
+                                   gint              cx,
+                                   gint              cy,
+                                   gint              cz,
+                                   LrgVoxelMeshData *opaque,
+                                   LrgVoxelMeshData *transparent);
+
+/**
+ * lrg_voxel_renderer_get_chunk_mesh:
+ * @self: an #LrgVoxelRenderer
+ * @cx: chunk X
+ * @cy: chunk Y
+ * @cz: chunk Z
+ * @out_opaque: (out) (transfer none) (optional) (nullable): opaque mesh
+ * @out_transparent: (out) (transfer none) (optional) (nullable):
+ *   transparent mesh
+ *
+ * Returns: %TRUE when the chunk has meshes
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_renderer_get_chunk_mesh (LrgVoxelRenderer  *self,
+                                   gint               cx,
+                                   gint               cy,
+                                   gint               cz,
+                                   LrgVoxelMeshData **out_opaque,
+                                   LrgVoxelMeshData **out_transparent);
+
+/**
+ * lrg_voxel_renderer_draw:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Draws the opaque pass then the transparent pass. Must be called inside
+ * a 3D mode (the view and projection are read from it for culling and
+ * sorting). Uploads meshes that changed. Draws nothing without a
+ * graphics context.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_draw (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_draw_opaque:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Draws only opaque and cutout geometry (and the smooth surface).
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_draw_transparent:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Draws transparent and liquid geometry, chunks back to front, with
+ * alpha blending and depth writes off.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_draw_casters:
+ * @self: an #LrgVoxelRenderer
+ * @shader: (nullable): the shader to draw with (a shadow pass's caster
+ *   shader); %NULL keeps the renderer's
+ *
+ * Draws the opaque geometry with another shader, culled by the current
+ * 3D mode's frustum (a shadow cascade's): call it between
+ * lrg_shadow_renderer_begin_pass() and end_pass().
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_draw_casters (LrgVoxelRenderer *self,
+                                 GrlShader        *shader);
+
+/**
+ * lrg_voxel_renderer_release_gpu:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Frees every GPU mesh and the atlas texture, keeping the CPU meshes
+ * (call before closing the window if the renderer outlives it).
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_release_gpu (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_get_stats:
+ * @self: an #LrgVoxelRenderer
+ * @out_stats: (out caller-allocates): the statistics
+ *
+ * Fills renderer statistics.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_get_stats (LrgVoxelRenderer      *self,
+                              LrgVoxelRendererStats *out_stats);
+
+/**
+ * LrgVoxelRendererMeshFunc:
+ * @mesh: (type GrlMesh): one uploaded part of a chunk's mesh, in the
+ *   chunk's own voxel units (place it with @matrix)
+ * @transparent: whether it is the chunk's transparent pass
+ * @matrix: (array fixed-size=16): the chunk's model matrix (column-major:
+ *   the voxel size as scale, the chunk's origin as translation)
+ * @lo: (array fixed-size=3): the chunk's world box minimum
+ * @hi: (array fixed-size=3): the chunk's world box maximum
+ * @user_data: data given to lrg_voxel_renderer_foreach_mesh()
+ *
+ * Called for each GPU mesh part.
+ *
+ * Since: 0.15
+ */
+typedef void (*LrgVoxelRendererMeshFunc) (gpointer      mesh,
+                                          gboolean      transparent,
+                                          const gfloat *matrix,
+                                          const gfloat *lo,
+                                          const gfloat *hi,
+                                          gpointer      user_data);
+
+/**
+ * lrg_voxel_renderer_foreach_mesh:
+ * @self: an #LrgVoxelRenderer
+ * @func: (scope call) (closure user_data): called per mesh part
+ * @user_data: data for @func
+ *
+ * Hands every chunk's GPU mesh parts (uploading changed chunks first) to
+ * another renderer, in chunk key order: #LrgVoxelWorldComponent submits
+ * them as world3d render items this way. Without a graphics context
+ * nothing is uploaded and nothing is called.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_foreach_mesh (LrgVoxelRenderer         *self,
+                                 LrgVoxelRendererMeshFunc  func,
+                                 gpointer                  user_data);
+
+G_END_DECLS

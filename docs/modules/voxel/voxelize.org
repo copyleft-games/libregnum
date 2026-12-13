@@ -1,0 +1,93 @@
+* Voxelizing Meshes
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxelizer
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Voxelizing meshes
+#+end_quote
+
+=LrgVoxelizer= turns triangle meshes into an =LrgVoxelModel=. Use it to bring glTF assets into a voxel game, make destructible versions of props, or build collision volumes. It works without a graphics context, so assets can be baked in a build step.
+
+- *Header* - =voxel/lrg-voxelizer.h=
+- *Type* - final =GObject=
+- *Since* - 0.15
+
+#+begin_src c
+g_autoptr(LrgVoxelizer)    vz = lrg_voxelizer_new ();
+g_autoptr(LrgGltfGeometry) gltf = lrg_gltf_geometry_new_from_file ("statue.glb", &error);
+g_autoptr(LrgVoxelModel)   model = NULL;
+
+lrg_voxelizer_set_voxel_size (vz, 1.0f / 16.0f);   /* 16 voxels a metre */
+lrg_voxelizer_add_gltf (vz, gltf, &error);         /* vertex colours, base colours, textures */
+model = lrg_voxelizer_voxelize (vz, &error);
+lrg_voxel_model_save_to_file (model, "statue.rvoxel", &error);
+#+end_src
+
+** Input
+:PROPERTIES:
+:CUSTOM_ID: voxelizer-input
+:END:
+- =lrg_voxelizer_add_triangles()= - takes positions, optional indices (otherwise consecutive triples), optional RGBA8 vertex colours, optional texture coordinates with a =GrlImage= texture, and an optional base colour multiplied into every sample. The arrays are copied. A bad index or a non-finite position rejects the whole call and queues nothing.
+- =lrg_voxelizer_add_gltf()= - queues every triangle primitive of an =LrgGltfGeometry= in scene space, with its vertex colours, its material's base colour factor and its base colour texture (decoded on the CPU, shared between primitives).
+- =clear()=, =get_triangle_count()=.
+
+Triangles should wind counter-clockwise seen from outside, as glTF requires.
+
+** Settings
+:PROPERTIES:
+:CUSTOM_ID: voxelizer-settings
+:END:
+| Setting | Default | Meaning |
+|---------+---------+---------|
+| =voxel-size= | 1/16 | mesh units per voxel. The model gets the same voxel size, so it draws at the mesh's scale |
+| =fill-interior= | on | closed meshes become solid; off gives a one-voxel shell |
+| =max-edge= | 256 | the most voxels on any axis (1..1024). Larger inputs fail instead of allocating |
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: voxelizer-algorithm
+:END:
+1. *Grid.* The bounds of every vertex in voxel units, plus a margin, give the grid. Its origin is a whole voxel, so model space times the voxel size is mesh space.
+2. *Surface.* Every triangle is tested against the cells its bounding box covers with the separating-axis triangle/box test (Akenine-Moller: 3 box axes, the triangle normal, 9 edge cross products).
+   - *Nudge:* first, each triangle is moved a thousandth of a voxel against its normal, and the boxes are shrunk by a ten-thousandth.
+   - *Why:* a face lying exactly on a cell boundary then fills the cell inside it only. A unit box at voxel size 1/4 gives exactly 4^3 voxels, not 6^3.
+   - *Thin geometry:* a quad in the middle of a cell, or a wall one triangle thick, still marks every cell it passes through.
+3. *Colour.* For each overlapping cell, the colour comes from the point of the triangle closest to the cell centre:
+   - its barycentric weights interpolate the vertex colours and texture coordinates,
+   - the texture is sampled at the nearest texel, wrapping (v = 0 is the top row, as in glTF),
+   - the result is multiplied by the base colour.
+   A cell's colour is the average over every triangle touching it. Fully transparent samples leave no voxel, so alpha-cut leaves and fences keep their holes.
+4. *Palette.* Up to 255 distinct colours become exact palette entries, in colour order. More are bucketed at 5 bits per channel, the 255 most used buckets become entries (their average colour), and every voxel takes the nearest. Translucent colours become glass.
+5. *Inside.* A flood fill from the grid's padded border marks everything the surface does not enclose as outside. A breadth-first pass then grows the surface's palette indices into the cells the flood did not reach, so the inside of a statue matches its skin. An open mesh has no inside, so the flood reaches everything behind it and nothing is filled.
+6. *Trim.* The volume is trimmed to its voxels and added as one part, ="voxelized"=, at its place in model space.
+
+The result is deterministic: the same input gives the same model, checksum for checksum.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: voxelizer-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxelizer_new()= | a voxelizer with the defaults above |
+| =lrg_voxelizer_set_voxel_size()=, =lrg_voxelizer_get_voxel_size()= | resolution |
+| =lrg_voxelizer_set_fill_interior()=, =lrg_voxelizer_get_fill_interior()= | solid or shell |
+| =lrg_voxelizer_set_max_edge()= | the size limit |
+| =lrg_voxelizer_add_triangles()=, =lrg_voxelizer_add_gltf()= | queue meshes |
+| =lrg_voxelizer_get_triangle_count()=, =lrg_voxelizer_clear()= | inspect or empty the queue |
+| =lrg_voxelizer_voxelize()= | build the model |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxelizer-tests
+:END:
+=tests/test-voxel-voxelize.c=:
+
+- *Exact boxes:* an aligned box (64 solid, 56 as a shell) and an unaligned, negative-origin box (exact count and bounds).
+- *Open surfaces:* a quad inside a cell and a quad on a boundary each give one layer.
+- *Colours:* vertex colour times base colour, and the inside matching the surface.
+- *Textures:* a two-texel image sampled left and right.
+- *Quantisation:* 400 colours become at most 255 entries, deterministically.
+- *Errors:* nothing queued, a bad index, NaN, a partial triangle, the edge limit.
+
+=voxel-model-viewer --view voxelize= voxelizes a vertex-coloured sphere wearing a cone.

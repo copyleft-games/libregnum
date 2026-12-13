@@ -1,0 +1,134 @@
+* Lighting
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-lighting
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Lighting
+#+end_quote
+
+=LrgVoxelLighting= gives a voxel world flood-fill light, the model block games use. Every cell stores two 4-bit levels in its chunk's light channel:
+
+- *sky light* falls straight down undimmed through open air, then spreads sideways and under overhangs, one level per step,
+- *block light* spreads from emissive blocks (torches, lamps, lava).
+
+Chunks are lit as they load and relit incrementally as voxels change, across chunk borders, within a per-frame budget.
+
+The meshers bake the light into vertex colours, so caves are dark and corners are soft without a shader. Global day and night comes from the =LrgLightSet= the renderer draws with (ambient and sun), and =lrg_voxel_lighting_sync_light_set()= turns nearby emitters into point lights so torches still glow at night.
+
+- *Header* - =voxel/lrg-voxel-lighting.h=
+- *Type* - final =GObject=
+- *Since* - 0.15
+
+** The model
+:PROPERTIES:
+:CUSTOM_ID: voxel-lighting-model
+:END:
+| Rule | Detail |
+|------+--------|
+| Storage | one byte per cell: =sky << 4 \vert block=, levels 0..15 (=LRG_VOXEL_LIGHT_MAX=); see [[file:chunk.org::#voxel-chunk-light][the light channel]] |
+| Spreading | a cell at level L gives each neighbour =L - 1 - opacity(neighbour)= when that is more than it has |
+| Sky shafts | sky light at 15 moving *down* into a cell of opacity 0 stays 15 |
+| Opacity | the block's light opacity (=lrg_voxel_block_registry_set_light_opacity()=): 15 blocks light, 0 lets it pass with the normal one-level step. Defaults: opaque 15, cutout and transparent 1, liquid 2 |
+| Emission | a block's emission (=lrg_voxel_block_registry_set_emission()=) is its own block light |
+| Unlit | a chunk without a light channel reads as full sky light (=lrg_voxel_world_get_light()= gives =0xf0=), so worlds without lighting stay bright |
+
+The result is the unique fixed point of the rules: each cell holds the brightest level any source can reach it with. It does not depend on the order chunks load or edits happen. The tests check this, and check that incremental relighting after random edits equals relighting from scratch byte for byte.
+
+** Using it
+:PROPERTIES:
+:CUSTOM_ID: voxel-lighting-use
+:END:
+#+begin_src c
+g_autoptr(LrgVoxelLighting) light = lrg_voxel_lighting_new (world);   /* queues the loaded chunks */
+
+/* with a streamer: it runs the lighting and meshes once light has settled */
+lrg_voxel_streamer_set_lighting (streamer, light);
+
+/* without one (a fixed level): run it before the renderer each frame */
+lrg_voxel_lighting_update (light);
+lrg_voxel_renderer_update (renderer, eye.x, eye.y, eye.z);
+
+/* torches at night: the eight nearest emitters as point lights */
+lrg_voxel_lighting_sync_light_set (light, lights, eye.x, eye.y, eye.z, 8, 1.4f);
+#+end_src
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_lighting_new(world)= | lighting for a world; loaded chunks are queued |
+| =lrg_voxel_lighting_get_world()= | the world |
+| =lrg_voxel_lighting_update()= | light waiting chunks (top rows first), then run the darkening and spreading queues within the budget |
+| =lrg_voxel_lighting_is_idle()= | nothing waits and the queues are empty |
+| =lrg_voxel_lighting_light_all()= | update until idle (loading screens, tools, tests) |
+| =lrg_voxel_lighting_relight_all()= | discard all light and relight every chunk (after changing opacities or emissions) |
+| =lrg_voxel_lighting_set_budget()= / =lrg_voxel_lighting_get_budget()= | the most cells visited per update (default 2^20, at least 1024); lighting a chunk counts 4096 |
+| =lrg_voxel_lighting_set_open_sky()= / =lrg_voxel_lighting_get_open_sky()= | whether space above a chunk with nothing loaded above it is open sky (default yes; no for dungeons) |
+| =lrg_voxel_lighting_get_emitters()= | emitting voxels near a point, nearest first (=LrgVoxelEmitter=: cell, id, level, distance) |
+| =lrg_voxel_lighting_sync_light_set()= | make the nearest emitters point lights of an =LrgLightSet=, replacing the ones it added last time |
+| =lrg_voxel_lighting_get_stats()= | =LrgVoxelLightingStats=: lit and waiting chunks, queued and processed updates, emitters |
+
+** How chunks are lit
+:PROPERTIES:
+:CUSTOM_ID: voxel-lighting-chunks
+:END:
+=lrg_voxel_lighting_new()= connects to the world's =chunk-loaded=, =chunk-unloaded= and =voxel-changed= signals. A loaded chunk drops any light it carried (a chunk from a save or a generator has none to trust) and waits.
+
+Lighting a chunk:
+
+1. *Sky from above.* It takes the sky levels of the bottom layer of the lit chunk above. With nothing loaded above, it assumes 15 (or 0 with open sky off).
+2. *Fast paths.* A chunk of one block is filled at once: all =0xf0= for an open, non-glowing, see-through block under open sky, all zero for an opaque one. Most generated chunks (sky, deep rock) take this path.
+3. *Columns.* Otherwise, full sky light runs down each column to the first cell that dims it.
+4. *Seeds.* Emitters are lit and queued, and sky cells next to darker open cells are queued to spread.
+5. *Borders.* For each lit face neighbour, both chunks' facing border layers are queued, so light crosses both ways. A neighbour lit later does the same, so nothing is pushed towards unlit ones.
+6. *The roof case.* Where this chunk blocks sky light that the lit chunk below had assumed was open, those columns go on the darkening queue.
+
+** Edits
+:PROPERTIES:
+:CUSTOM_ID: voxel-lighting-edits
+:END:
+Every changed voxel (=LrgVoxelWorld::voxel-changed=, so also every edit batch) is relit:
+
+1. The cell's old levels go on the darkening queue and the cell is zeroed.
+2. A glowing block puts its emission back.
+3. An open cell on the top layer under open sky gets 15.
+4. Its six neighbours are queued to spread back in.
+
+The darkening queue zeroes every cell whose light came from the removed source, and re-queues the brighter cells at its edge. Emitters re-light themselves. Darkening always finishes before spreading starts.
+
+** Re-meshing
+:PROPERTIES:
+:CUSTOM_ID: voxel-lighting-remesh
+:END:
+Lighting changes the colours meshes bake. When an update leaves the lighting idle, every chunk whose light changed, and its face neighbours (their border vertices read it), is marked dirty with =lrg_voxel_world_mark_dirty()=. A renderer or streamer then re-meshes it.
+
+A streamer with =lrg_voxel_streamer_set_lighting()= runs the lighting right after integrating loads, and queues meshes only when it is idle, so a chunk is not meshed twice on arrival.
+
+** Day, night and torches
+:PROPERTIES:
+:CUSTOM_ID: voxel-lighting-night
+:END:
+Baked light says how *exposed* a surface is: sky light 15 means open to the sky. It cannot know the time of day. A day and night cycle dims the =LrgLightSet='s ambient and sun (an =LrgSkyDome= gives matching colours and the sun's direction), and the whole world follows: open ground darkens, caves stay dark.
+
+Torches would darken with everything else, because their baked block light only says "lit". =lrg_voxel_lighting_sync_light_set()= therefore adds the nearest emitters as real point lights:
+
+- at the voxel centre, in the block's colour,
+- reaching =(level + 1)= voxels,
+- at the given intensity.
+
+Those lights are part of the forward light set, cast through =LrgLightSet='s light limit and grid, and work with fog and shadows.
+
+The example's =night= view shows it: [[file:../../examples/game-voxel-world.org][game-voxel-world]].
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-lighting-tests
+:END:
+=tests/test-voxel-lighting.c=:
+
+- *Spreading:* open sky, an overhang (exact levels from the edge to the middle), block light falloff along a tunnel across a chunk border, water, leaves and glass opacity.
+- *Load order:* a solid chunk loaded above a lit cave darkens it, then a shaft dug through lets light fall and spread.
+- *Settings and fast paths:* open sky off, both uniform chunks, the budget's floor.
+- *Determinism:* identical light for opposite chunk load orders.
+- *Darkening:* six rounds of random digging, building, torches and water relit incrementally, each byte-identical to relighting from scratch.
+- *Re-meshing:* changed chunks are marked dirty.
+- *Emitters:* listing, light set sync and replacement, removal.
+- *Streaming:* every streamed chunk lit, dark underground, bright sky.

@@ -1,0 +1,82 @@
+* Destruction
+:PROPERTIES:
+:CUSTOM_ID: voxel-destruction
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Destruction
+#+end_quote
+
+Blasting holes, finding what they cut loose, and dropping those pieces as rigid bodies that land on the world and become part of it again.
+
+- *Header* - =voxel/lrg-voxel-body.h=
+- *Type* - =LrgVoxelBody=, final =GObject=
+- *Since* - 0.15
+
+[[file:../../examples/images/game-voxel-world-explosion-falling.png]]
+
+** Carving and islands
+:PROPERTIES:
+:CUSTOM_ID: voxel-destruction-islands
+:END:
+#+begin_src c
+lrg_voxel_world_carve_sphere (world, x, y, z, 3.4, &undo);       /* voxel space */
+bodies = lrg_voxel_world_detach_islands (world, min, max, 20000, &error);
+#+end_src
+
+- *Carving:* =lrg_voxel_world_carve_sphere()= clears every cell whose centre lies within the radius (at most 64), in one batch.
+  - It returns how many solid voxels went.
+  - It can hand back the undo batch, to rebuild a wall or to send the edit over the network (=lrg_voxel_edit_batch_to_bytes()=).
+- *Islands:* =lrg_voxel_world_detach_islands()= labels the face-connected non-air voxels inside a box (at most 256 cells on an edge).
+  - *Which detach:* a group touching the box's faces is held by the world outside it and stays. Every other group is floating.
+  - *What happens to them:* each floating group is cleared from the world (one batch) and returned as an =LrgVoxelBody= holding its voxels.
+  - *Size limit:* groups larger than =max_voxels= stay put as if anchored, so a blast never detaches half a continent.
+  - *Order:* by their first cell (z, then y, then x).
+- *Choosing the box:* search a box a little larger than the hole on every side. Anything the blast cut loose is inside it, and the rest of the world touches its faces. The example searches 24 cells around the blast horizontally and from 8 below to 40 above, which takes a whole tower.
+
+** LrgVoxelBody
+:PROPERTIES:
+:CUSTOM_ID: voxel-destruction-body
+:END:
+A body is a copy of its voxels, the world cell its volume started at, and a pose.
+
+- *Body space:* centred on the volume (=get_center()=), in world units.
+- *Collision:* =add_to_dynamics (dynamics, kg_per_voxel)= adds a dynamic compound of boxes. The voxels are merged greedily (along X, then Y, then Z, =get_box_count()=), so a tower is a handful of boxes, not hundreds. It falls under gravity and lands on anything in that dynamics world, including the voxel collider's static chunk bodies ([[file:physics.org::#voxel-physics-collider][physics.org]]).
+- *Pose:* after each step, =sync()= reads the pose (it returns whether the body sleeps). =get_pose()= gives centre and quaternion, and =get_transform()= the column-major model matrix.
+- *Drawing:* =mesh (mesher, opaque, transparent)= meshes the voxels in body space, so drawing is that mesh under the transform.
+- *Settling:* =settle_into_world (world)= writes the voxels back at the current pose. Each voxel's centre is transformed and rounded to a cell, and written only where the world holds air, so rubble piles up and never replaces terrain. The example settles a body after it has slept for a second.
+
+#+begin_src c
+/* a frame */
+lrg_dynamics_world_step (dynamics, 1.0f / 60.0f, NULL, NULL);
+for each debris piece:
+	asleep = lrg_voxel_body_sync (body);
+	lrg_voxel_body_get_transform (body, m);   /* draw its mesh with m */
+	if (asleep for a second)
+		lrg_voxel_body_remove_from_dynamics (body), lrg_voxel_body_settle_into_world (body, world);
+#+end_src
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: voxel-destruction-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_world_carve_sphere()= | clear a ball of cells |
+| =lrg_voxel_world_detach_islands()= | take floating pieces out as bodies |
+| =lrg_voxel_body_new()= | a body from a volume at a world cell |
+| =lrg_voxel_body_get_volume()=, =lrg_voxel_body_get_voxel_count()=, =lrg_voxel_body_get_box_count()=, =lrg_voxel_body_get_center()= | what it holds |
+| =lrg_voxel_body_add_to_dynamics()=, =lrg_voxel_body_remove_from_dynamics()=, =lrg_voxel_body_get_body_id()= | its rigid body |
+| =lrg_voxel_body_sync()=, =lrg_voxel_body_get_pose()=, =lrg_voxel_body_get_transform()= | its pose |
+| =lrg_voxel_body_mesh()= | its mesh in body space |
+| =lrg_voxel_body_settle_into_world()= | back into the world |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-destruction-tests
+:END:
+=tests/test-voxel-physics.c=:
+
+- *Islands:* a pillar with a block on top, carved in the middle; the top half and the block become one body (32 voxels, two boxes, the right size), the slab stays, the undo restores the cell, oversized boxes are refused.
+- *Falling bodies:* a 2 x 2 x 2 body falls onto the voxel collider and sleeps one voxel above the slab, its transform matches its pose, its mesh is centred, it settles as 8 voxels and a second settle writes nothing.
+
+=game-voxel-world --scene island --view explosion= blows out a watchtower's base at frame 30; [[file:../../examples/game-voxel-world.org::#game-voxel-world-code-destruction][the example page]] shows the sequence.

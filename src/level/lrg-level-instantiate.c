@@ -47,6 +47,7 @@
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
 #include "../world3d/components/lrg-water-component.h"
+#include "../voxel/lrg-voxel-components.h"
 #include "../lrg-enums.h"
 #include "../ui/lrg-property-source.h"
 #include <graylib.h>
@@ -646,6 +647,12 @@ static const VisualMap visual_map[] = {
 	 * name */
 	{ LRG_NODE_VISUAL_TERRAIN,    MAP_ASSET,     NULL, 0, "asset-path", 1.0 },
 	{ LRG_NODE_VISUAL_WATER,      MAP_ASSET,     NULL, 0, "body-path", 1.0 },
+
+	/* voxel world -> LrgVoxelWorldComponent (.rvworld), voxel model ->
+	 * LrgVoxelModelComponent (.rvoxel, .vox, .qb); cast_shadows, physics
+	 * and fps map by name */
+	{ LRG_NODE_VISUAL_VOXEL_WORLD, MAP_ASSET,    NULL, 0, "asset-path", 1.0 },
+	{ LRG_NODE_VISUAL_VOXEL_MODEL, MAP_ASSET,    NULL, 0, "asset-path", 1.0 },
 };
 
 GType
@@ -674,6 +681,10 @@ lrg_level_visual_get_component_type (LrgNodeVisualKind kind)
 		return LRG_TYPE_TERRAIN_COMPONENT;
 	case LRG_NODE_VISUAL_WATER:
 		return LRG_TYPE_WATER_COMPONENT;
+	case LRG_NODE_VISUAL_VOXEL_WORLD:
+		return LRG_TYPE_VOXEL_WORLD_COMPONENT;
+	case LRG_NODE_VISUAL_VOXEL_MODEL:
+		return LRG_TYPE_VOXEL_MODEL_COMPONENT;
 	case LRG_NODE_VISUAL_NONE:
 	case LRG_NODE_VISUAL_PREFAB_INSTANCE:
 	case LRG_NODE_VISUAL_CAD_PART:
@@ -1198,14 +1209,15 @@ create_visual_component (LrgNodeVisual   *visual,
 		configure_tilemap (visual, comp);
 	else if (kind == LRG_NODE_VISUAL_DECAL)
 		resolve_decal_paths (comp, manager, base_dir);
-	else if (kind == LRG_NODE_VISUAL_TERRAIN || kind == LRG_NODE_VISUAL_WATER)
+	else if (kind == LRG_NODE_VISUAL_TERRAIN || kind == LRG_NODE_VISUAL_WATER ||
+	         kind == LRG_NODE_VISUAL_VOXEL_WORLD || kind == LRG_NODE_VISUAL_VOXEL_MODEL)
 	{
 		/* absolute paths, so the .rterrain sidecars resolve next to it */
 		g_autofree gchar *ref = NULL;
 		g_autofree gchar *path = NULL;
 		const gchar      *prop;
 
-		prop = kind == LRG_NODE_VISUAL_TERRAIN ? "asset-path" : "body-path";
+		prop = kind == LRG_NODE_VISUAL_WATER ? "body-path" : "asset-path";
 		g_object_get (comp, prop, &ref, NULL);
 		if (ref != NULL && (path = resolve_asset_ref (manager, base_dir, ref)) != NULL)
 			g_object_set (comp, prop, path, NULL);

@@ -97,6 +97,7 @@
 #include "../../level/lrg-component-desc.h"
 #include "lrg-editor-physics-panel.h"
 #include "lrg-editor-terrain-panel.h"
+#include "lrg-editor-voxel-panel.h"
 #include "lrg-editor-nav-panel.h"
 #include <math.h>
 #include <string.h>
@@ -276,6 +277,7 @@ struct _LrgEditorViewportPanel
 	/* Terrain / water tools (0.9.0 M6/M7): this panel took the press */
 	gboolean             terrain_drag;
 	guint                terrain_painted;
+	gboolean             voxel_drag;
 };
 
 G_DEFINE_FINAL_TYPE (LrgEditorViewportPanel, lrg_editor_viewport_panel, LRG_TYPE_CONTAINER)
@@ -294,6 +296,15 @@ static LrgEditorTerrainPanel *
 terrain_tools (LrgEditorViewportPanel *self)
 {
 	return (self->app != NULL) ? lrg_editor_terrain_panel_find (self->app) : NULL;
+}
+
+/* The app's Voxels panel when its tools edit the viewport. */
+static LrgEditorVoxelPanel *
+voxel_tools (LrgEditorViewportPanel *self)
+{
+	LrgEditorVoxelPanel *vp = (self->app != NULL) ? lrg_editor_voxel_panel_find (self->app) : NULL;
+
+	return (vp != NULL && lrg_editor_voxel_panel_get_active (vp)) ? vp : NULL;
 }
 
 /* Whether a terrain stroke or water point drag is running. */
@@ -1691,6 +1702,17 @@ on_pointer_press (LrgViewport       *viewport,
 			physics_finish (self, FALSE);
 		return;
 	}
+	/* ... a voxel stroke (another button cancels it) ... */
+	if (self->voxel_drag)
+	{
+		if (button != (gint) GRL_MOUSE_BUTTON_LEFT && lrg_editor_voxel_panel_find (app) != NULL)
+		{
+			lrg_editor_voxel_panel_viewport_release (lrg_editor_voxel_panel_find (app), FALSE);
+			self->voxel_drag = FALSE;
+			mark_dirty (self);
+		}
+		return;
+	}
 	/* ... and a terrain stroke or water point drag */
 	if (self->terrain_drag)
 	{
@@ -1732,6 +1754,18 @@ on_pointer_press (LrgViewport       *viewport,
 
 	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && tile_press (self, mods))
 		return;
+
+	/* Voxel tools (Alt navigates) */
+	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && !(mods & LRG_INPUT_MODIFIER_ALT) && voxel_tools (self) != NULL)
+	{
+		current_view (self, &view);
+		if (lrg_editor_voxel_panel_viewport_press (voxel_tools (self), &view, u, v, mods))
+		{
+			self->voxel_drag = TRUE;
+			mark_dirty (self);
+			return;
+		}
+	}
 
 	/* Terrain brush strokes and water outline handles (Alt navigates) */
 	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && !(mods & LRG_INPUT_MODIFIER_ALT) && terrain_tools (self) != NULL &&
@@ -1793,6 +1827,16 @@ on_pointer_move (LrgViewport *viewport,
 
 	if (lrg_editor_viewport_nav_pointer_move (app->nav, u, v, dx, dy, self->mods))
 		return;
+
+	/* The voxel cursor box follows the pointer; a stroke owns the motion */
+	if (voxel_tools (self) != NULL)
+	{
+		current_view (self, &view);
+		if (lrg_editor_voxel_panel_viewport_move (voxel_tools (self), &view, u, v))
+			mark_dirty (self);
+		if (self->voxel_drag)
+			return;
+	}
 
 	/* The terrain cursor ring follows the pointer; a stroke or a water
 	 * point drag owns the motion */
@@ -1905,6 +1949,14 @@ on_pointer_release (LrgViewport       *viewport,
 				lrg_editor_tile_painter_stroke_to (app->tile_painter, app->tile_hover_x, app->tile_hover_y);
 		}
 		tile_finish (self, node, TRUE);
+		return;
+	}
+	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && self->voxel_drag)
+	{
+		if (lrg_editor_voxel_panel_find (app) != NULL)
+			lrg_editor_voxel_panel_viewport_release (lrg_editor_voxel_panel_find (app), TRUE);
+		self->voxel_drag = FALSE;
+		mark_dirty (self);
 		return;
 	}
 	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && self->terrain_drag)
@@ -2061,6 +2113,8 @@ lrg_editor_viewport_panel_handle_event (LrgWidget        *widget,
 			lrg_editor_terrain_panel_viewport_leave (terrain_tools (self));
 			mark_dirty (self);
 		}
+		if (lrg_editor_voxel_panel_find (self->app) != NULL && !self->voxel_drag)
+			lrg_editor_voxel_panel_viewport_leave (lrg_editor_voxel_panel_find (self->app));
 		return FALSE;
 	default:
 		return FALSE;

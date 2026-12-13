@@ -34,6 +34,7 @@ The Mod System provides complete plugin infrastructure for extending Libregnum w
 - *LrgAIProvider* - Provides AI behavior tree nodes
 - *LrgCommandProvider* - Provides console commands
 - *LrgLocaleProvider* - Provides localization data
+- *LrgVoxelBlockProvider* - Adds voxel block types (0.15.0)
 - *LrgConsoleCommand* (boxed) - Console command definitions
 
 ** Architecture

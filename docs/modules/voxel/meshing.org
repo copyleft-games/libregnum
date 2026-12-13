@@ -1,0 +1,183 @@
+* Meshing
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Meshing
+#+end_quote
+
+=LrgVoxelMesher= turns voxels into triangles in =LrgVoxelMeshData=. It has two meshers behind one call, chosen per block by the registry's =smooth= flag:
+
+- *Greedy blocky meshing* for ordinary blocks. Hidden faces are culled, including across chunk borders. Coplanar faces with identical shading merge into larger quads. Each vertex gets ambient occlusion with the anisotropy fix, and baked flood-fill light is applied.
+- *Surface nets* for smooth blocks. It builds an organic surface from the density channel, and meets neighbouring chunks exactly.
+
+Meshing is pure CPU and deterministic: the same input gives the same bytes, and it never touches the world it was copied from. The streamer runs it on worker threads.
+
+- *Headers* - =voxel/lrg-voxel-mesher.h=, =voxel/lrg-voxel-mesh-data.h=
+- *Types* - final =GObject= each
+- *Since* - 0.15
+
+** LrgVoxelMeshData
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-mesh-data
+:END:
+Plain CPU buffers with these attributes:
+
+| Attribute | Layout |
+|-----------+--------|
+| Positions | 3 floats per vertex |
+| Unit normals | 3 floats per vertex |
+| Texture coordinates | 2 floats per vertex |
+| Colours | RGBA8: block colour x occlusion x light x face shade |
+| Indices | 32-bit triangle list, counter-clockwise front faces |
+
+Positions are in voxel units, relative to the meshed region's first cell.
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_mesh_data_new()=, =lrg_voxel_mesh_data_clear()=, =lrg_voxel_mesh_data_is_empty()= | create, reset, test |
+| =lrg_voxel_mesh_data_get_vertex_count()=, =lrg_voxel_mesh_data_get_index_count()= | sizes |
+| =lrg_voxel_mesh_data_get_positions()=, =lrg_voxel_mesh_data_get_normals()=, =lrg_voxel_mesh_data_get_texcoords()=, =lrg_voxel_mesh_data_get_colors()=, =lrg_voxel_mesh_data_get_indices()= | the buffers (borrowed) |
+| =lrg_voxel_mesh_data_add_vertex()=, =lrg_voxel_mesh_data_add_triangle()= | build by hand |
+| =lrg_voxel_mesh_data_append()= | merge another mesh at an offset |
+| =lrg_voxel_mesh_data_transform()= | scale then translate positions (voxel units to world units) |
+| =lrg_voxel_mesh_data_get_bounds()=, =lrg_voxel_mesh_data_checksum()= | box; hash for determinism checks |
+| =lrg_voxel_mesh_data_split()= | parts of at most N vertices (=LRG_VOXEL_MESH_MAX_PART_VERTICES= = 65535 for 16-bit GPU indices), triangle order kept, shared vertices duplicated |
+| =lrg_voxel_mesh_data_create_grl_mesh()= | upload one part as a =GrlMesh= with every attribute (needs a window) |
+| =lrg_voxel_mesh_data_add_to_static_batch()= | merge into an =LrgStaticBatch= (static voxel props in a level) |
+
+** LrgVoxelMesher
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-mesher
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_mesher_new(registry)= | a mesher over a block registry |
+| =lrg_voxel_mesher_get_registry()=, =lrg_voxel_mesher_set_registry()= | the registry. Worker threads get a copy: =lrg_voxel_block_registry_copy()= |
+| =lrg_voxel_mesher_mesh_padded()= | the core: padded ids (plus optional light and density) to opaque and transparent meshes |
+| =lrg_voxel_mesher_mesh_region()= | copy a padded box from any =LrgVoxelSource= (with the light of a world) and mesh it |
+| =lrg_voxel_mesher_mesh_chunk()= | one 32^3 chunk of a world |
+| =lrg_voxel_mesher_mesh_volume()= | a whole =LrgVoxelVolume= (model parts, at most 256 per edge) |
+
+| Setting | Default | Effect |
+|---------+---------+--------|
+| =lrg_voxel_mesher_set_greedy()= / =lrg_voxel_mesher_get_greedy()= | on | merge coplanar faces with identical shading |
+| =lrg_voxel_mesher_set_ambient_occlusion()= / =lrg_voxel_mesher_get_ambient_occlusion()= | on | darken vertices in corners |
+| =lrg_voxel_mesher_set_ao_strength()= / =lrg_voxel_mesher_get_ao_strength()= | 1 | 0..1 scale of the darkening |
+| =lrg_voxel_mesher_set_smooth_lighting()= / =lrg_voxel_mesher_get_smooth_lighting()= | on | average the light of the cells around each corner (off: light each face by the cell in front of it) |
+| =lrg_voxel_mesher_set_face_shading()= / =lrg_voxel_mesher_get_face_shading()= | off | fixed directional tint (top 1.0, X sides 0.8, Z sides 0.9, bottom 0.6), for drawing without a light set |
+| =lrg_voxel_mesher_set_min_light()= / =lrg_voxel_mesher_get_min_light()= | 0.08 | brightness of a completely unlit face |
+
+*** The padded box
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-padding
+:END:
+A region of =sx x sy x sz= cells is meshed from a box one cell larger on every side: =(sx+2)(sy+2)(sz+2)= ids, x fastest. The border cells never get faces of their own. They decide:
+
+- whether a region face is hidden,
+- the region's corner occlusion and light,
+- where the smooth surface runs.
+
+Two regions meshed this way meet without gaps and without doubled faces, which is what lets every chunk be meshed independently, in any order, on any thread.
+
+** Greedy blocky meshing
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-greedy
+:END:
+For each of the six face directions, and each slice of the region along that axis:
+
+1. *Mask.* Every visible face of the slice gets a 64-bit key: block id, the occlusion level (0-3) of its four corners and the packed light of its four corners. A face is visible when:
+   - the block is not invisible and not smooth, and
+   - the neighbour does not hide it. Only an opaque, non-smooth block hides a face. Transparent and liquid blocks also hide faces towards the same id, so glass panes and water bodies have no inner faces.
+2. *Cover.* Walk the mask and grow each face into the widest run of equal keys, then the tallest stack of such runs. Emit that rectangle as one quad and clear it from the mask.
+
+Merging never changes the picture: only faces whose block, occlusion and light agree at every corner merge. Faces with an atlas tile never merge, because a standard shader cannot repeat a tile across a larger quad.
+
+*** Ambient occlusion
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-ao
+:END:
+Each face corner looks at the three cells around it in the layer in front of the face: two sides and the diagonal. Only opaque blocks occlude. Smooth blocks count, so blocky ground darkens where a smooth rock meets it.
+
+- Level 0 (darkest) when both sides are solid.
+- Otherwise 3 minus the number of solid cells.
+
+The levels map to 0.50, 0.68, 0.84 and 1.0 of the colour, scaled by =ao-strength=.
+
+A quad is split along the diagonal joining its *brighter* pair of corners. A single dark corner then darkens one triangle, instead of stretching a dark band across the quad (the "anisotropy" fix).
+
+*** Light
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-light
+:END:
+With a light array (a lit =LrgVoxelWorld=; see [[file:lighting.org][Lighting]]), each corner's packed light is the rounded average over the non-opaque cells around it. A corner closed by two solid sides does not read the diagonal cell, so light does not leak round corners. With smooth lighting off, a face takes the light of the cell in front of it.
+
+Brightness is =max(sky, block)= mapped through =min-light + (1 - min-light) (level/15)^1.4=. Without a light array everything is fully lit. A world chunk that was never lit counts as full sky light.
+
+*** Texture coordinates
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-uvs
+:END:
+When the registry has an atlas of =tiles-x= by =tiles-y= tiles, UVs address a grid one row taller. =LrgVoxelRenderer= appends a white row below the atlas image, and faces without a tile (and the smooth surface) sample the centre of the first tile of that row. Every face can then share one texture and one draw.
+
+- Tiles are inset slightly so neighbouring tiles never bleed in.
+- Side faces keep world Y as the tile's "up".
+
+Without an atlas, UVs are the quad's size in voxels, which is useful for custom shaders.
+
+** Surface nets
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-surface-nets
+:END:
+Smooth blocks (=smooth: true= in the registry) are meshed from density samples at voxel centres:
+
+| Sample | Density |
+|--------+---------|
+| Smooth block | its stored density, at least =LRG_VOXEL_DENSITY_ISO=; 255 without a density channel |
+| Air | its stored density, at most =ISO - 1=; 0 without a channel |
+| Any other block | 0 (outside) |
+
+The surface is built in two steps:
+
+1. Every cell between eight samples that straddle the iso level gets one vertex: the mean of its edge crossings. Its normal is down the density gradient, and its colour comes from the densest corner's block.
+2. Every sample edge whose two ends lie on opposite sides gets a quad joining the four cells around it, wound so it faces out of the solid side.
+
+A region emits the edges whose lower end lies inside it. The cells those quads use reach one cell into the padding, and are computed from the same samples on both sides of a border, so neighbouring chunks share their seam vertices exactly.
+
+Surface nets can produce non-manifold edges where all four edges of a cell face change sign: two cells joined by four quads. The tests therefore check closure as "every edge used an even number of times", which still catches any hole, gap or doubled face.
+
+A smooth block never hides a neighbouring block's face, because its surface lies inside its cell. Blocky ground under a smooth outcrop is drawn complete, so no gap can open between the two.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-example
+:END:
+#+begin_src c
+g_autoptr(LrgVoxelMesher)   mesher = lrg_voxel_mesher_new (lrg_voxel_world_get_registry (world));
+g_autoptr(LrgVoxelMeshData) opaque = lrg_voxel_mesh_data_new ();
+g_autoptr(LrgVoxelMeshData) glass = lrg_voxel_mesh_data_new ();
+
+lrg_voxel_mesher_set_ao_strength (mesher, 0.8f);
+lrg_voxel_mesher_mesh_chunk (mesher, world, cx, cy, cz, opaque, glass);
+/* opaque: blocks, cutouts and the smooth surface; glass: transparent and liquid faces */
+#+end_src
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-tests
+:END:
+=tests/test-voxel-mesher.c= checks geometry through invariants that do not depend on how faces merge:
+
+- the signed volume of a closed mesh equals the solid voxel count (winding and closure),
+- the face area equals a brute-force count of exposed faces,
+- chunks meshed separately add up to the region meshed at once,
+- greedy output is never larger than plain output, and repeat runs are byte-identical.
+
+It also covers:
+
+- a single voxel (24 vertices) and a box (one quad per side),
+- the transparency and cutout rules, unknown ids,
+- the diagonal rule on every quad, corner darkening, flat and smooth light, face shading,
+- atlas UVs and unmerged textured faces,
+- a smooth sphere (radius error under half a voxel, outward normals, closed, volume within 10%), its seams across eight chunks, and smooth/blocky coexistence,
+- mesh splitting.

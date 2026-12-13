@@ -704,3 +704,35 @@ lrg_card_provider_get_character_defs (LrgCardProvider *self)
 
     return iface->get_character_defs (self);
 }
+
+/* ==========================================================================
+ * LrgVoxelBlockProvider Interface
+ * ========================================================================== */
+
+G_DEFINE_INTERFACE (LrgVoxelBlockProvider, lrg_voxel_block_provider, G_TYPE_OBJECT)
+
+static void
+lrg_voxel_block_provider_default_init (LrgVoxelBlockProviderInterface *iface)
+{
+    /* No default implementation */
+}
+
+gboolean
+lrg_voxel_block_provider_add_blocks (LrgVoxelBlockProvider  *self,
+                                     LrgVoxelBlockRegistry  *registry,
+                                     GError                **error)
+{
+    LrgVoxelBlockProviderInterface *iface;
+
+    g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_PROVIDER (self), FALSE);
+    g_return_val_if_fail (registry != NULL, FALSE);
+    g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+    iface = LRG_VOXEL_BLOCK_PROVIDER_GET_IFACE (self);
+
+    /* nothing to add is not a failure */
+    if (iface->add_blocks == NULL)
+        return TRUE;
+
+    return iface->add_blocks (self, registry, error);
+}

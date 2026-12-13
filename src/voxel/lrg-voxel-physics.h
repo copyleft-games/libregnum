@@ -1,0 +1,278 @@
+/* lrg-voxel-physics.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Collision for voxel worlds. LrgVoxelCollider keeps a collision
+ * triangle mesh per chunk of a world (greedy-merged faces of collidable
+ * blocks), placed in one LrgCollisionMesh that character controllers
+ * and sweeps use, and optionally as static bodies of an
+ * LrgDynamicsWorld. lrg_voxel_world_move_aabb() is the block-game
+ * mover: an axis-aligned box sliding over the voxel grid itself, with
+ * step-up, no meshes needed.
+ */
+
+#pragma once
+
+#if !defined(LIBREGNUM_INSIDE) && !defined(LIBREGNUM_COMPILATION)
+#error "Only <libregnum.h> can be included directly."
+#endif
+
+#include <glib-object.h>
+#include "../lrg-version.h"
+#include "../lrg-types.h"
+#include "../physics/lrg-collision-mesh.h"
+#include "../physics/lrg-dynamics.h"
+#include "lrg-voxel-world.h"
+
+G_BEGIN_DECLS
+
+/**
+ * lrg_voxel_world_build_collision_triangles:
+ * @world: an #LrgVoxelWorld
+ * @cx: chunk X
+ * @cy: chunk Y
+ * @cz: chunk Z
+ * @local: %TRUE for positions relative to the chunk's corner, %FALSE for
+ *   world positions
+ * @out_vertices: (element-type gfloat): receives nine floats per triangle
+ *   (appended), in world units
+ *
+ * Builds a chunk's collision surface: every face between a collidable
+ * block and a non-collidable cell (air, water, grass tufts, or an
+ * unloaded neighbour chunk), merged greedily into rectangles, two
+ * triangles each, wound counter-clockwise seen from outside the solid.
+ * Faces with the same orientation merge whatever their blocks, so a flat
+ * floor of mixed blocks is two triangles.
+ *
+ * Returns: the number of triangles appended (0 for an absent chunk)
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_world_build_collision_triangles (LrgVoxelWorld *world,
+                                           gint           cx,
+                                           gint           cy,
+                                           gint           cz,
+                                           gboolean       local,
+                                           GArray        *out_vertices);
+
+/**
+ * LrgVoxelMove:
+ * @position: (array fixed-size=3): where the box's feet (bottom centre)
+ *   ended up, world units
+ * @grounded: the box stands on a collidable block after the move
+ * @hit_x: X motion was blocked
+ * @hit_y: Y motion was blocked (a floor or a ceiling)
+ * @hit_z: Z motion was blocked
+ * @stepped: the box climbed a step to get here
+ *
+ * Result of lrg_voxel_world_move_aabb().
+ *
+ * Since: 0.15
+ */
+typedef struct
+{
+	gfloat   position[3];
+	gboolean grounded;
+	gboolean hit_x;
+	gboolean hit_y;
+	gboolean hit_z;
+	gboolean stepped;
+} LrgVoxelMove;
+
+/**
+ * lrg_voxel_world_move_aabb:
+ * @world: an #LrgVoxelWorld
+ * @feet: (array fixed-size=3): the box's bottom centre, world units
+ * @half_width: half the box's width on X and Z, world units (> 0)
+ * @height: the box's height, world units (> 0)
+ * @motion: (array fixed-size=3): the wanted displacement, world units
+ * @step_height: the highest ledge the box climbs on its own when it is
+ *   on the ground (0 for none), world units
+ * @out: (out caller-allocates): the result
+ *
+ * Moves a box through the voxel grid the way block games do: Y first,
+ * then X, then Z, each axis stopping at the first collidable block (with
+ * a 1e-4 voxel gap) and the others sliding on. A grounded box blocked
+ * sideways tries again raised by @step_height and keeps the raised move
+ * when it gets further, then settles down onto the step. Unloaded
+ * chunks read as air. Motion longer than 64 voxels on an axis is cut to
+ * 64. Deterministic: the same world and inputs give the same result.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_world_move_aabb (LrgVoxelWorld *world,
+                           const gfloat  *feet,
+                           gfloat         half_width,
+                           gfloat         height,
+                           const gfloat  *motion,
+                           gfloat         step_height,
+                           LrgVoxelMove  *out);
+
+/**
+ * lrg_voxel_world_box_is_clear:
+ * @world: an #LrgVoxelWorld
+ * @feet: (array fixed-size=3): the box's bottom centre, world units
+ * @half_width: half the box's width on X and Z, world units
+ * @height: the box's height, world units
+ *
+ * Returns: whether the box overlaps no collidable block (touching
+ *   faces do not count)
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_world_box_is_clear (LrgVoxelWorld *world,
+                              const gfloat  *feet,
+                              gfloat         half_width,
+                              gfloat         height);
+
+#define LRG_TYPE_VOXEL_COLLIDER (lrg_voxel_collider_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_FINAL_TYPE (LrgVoxelCollider, lrg_voxel_collider, LRG, VOXEL_COLLIDER, GObject)
+
+/**
+ * lrg_voxel_collider_new:
+ * @world: the world (referenced)
+ *
+ * Creates a collider over every loaded chunk. It follows the world's
+ * chunk signals: changed, loaded and unloaded chunks (and their six
+ * neighbours, whose border faces depend on them) are rebuilt by
+ * lrg_voxel_collider_update().
+ *
+ * Returns: (transfer full): a new #LrgVoxelCollider
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelCollider *
+lrg_voxel_collider_new (LrgVoxelWorld *world);
+
+/**
+ * lrg_voxel_collider_get_world:
+ * @self: an #LrgVoxelCollider
+ *
+ * Returns: (transfer none): the world
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelWorld *
+lrg_voxel_collider_get_world (LrgVoxelCollider *self);
+
+/**
+ * lrg_voxel_collider_get_mesh:
+ * @self: an #LrgVoxelCollider
+ *
+ * The scene: one instance per chunk with geometry, its instance id the
+ * packed chunk key (lrg_voxel_chunk_key()). Give it to
+ * lrg_character_controller_set_world() or query it directly.
+ *
+ * Returns: (transfer none): the collision mesh
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgCollisionMesh *
+lrg_voxel_collider_get_mesh (LrgVoxelCollider *self);
+
+/**
+ * lrg_voxel_collider_set_dynamics:
+ * @self: an #LrgVoxelCollider
+ * @dynamics: (nullable): a dynamics world, or %NULL to stop
+ *
+ * Also keeps one static triangle-mesh body per chunk with geometry in
+ * @dynamics (referenced), so rigid bodies (falling islands, debris,
+ * crates, ragdolls) land on the voxels. Setting it queues every chunk.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_collider_set_dynamics (LrgVoxelCollider *self,
+                                 LrgDynamicsWorld *dynamics);
+
+/**
+ * lrg_voxel_collider_get_dynamics:
+ * @self: an #LrgVoxelCollider
+ *
+ * Returns: (transfer none) (nullable): the dynamics world
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgDynamicsWorld *
+lrg_voxel_collider_get_dynamics (LrgVoxelCollider *self);
+
+/**
+ * lrg_voxel_collider_update:
+ * @self: an #LrgVoxelCollider
+ * @max_chunks: the most chunks to rebuild (0 for all pending)
+ *
+ * Rebuilds pending chunks, in chunk key order.
+ *
+ * Returns: the number of chunks rebuilt
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_collider_update (LrgVoxelCollider *self,
+                           guint             max_chunks);
+
+/**
+ * lrg_voxel_collider_rebuild_all:
+ * @self: an #LrgVoxelCollider
+ *
+ * Queues every loaded chunk and rebuilds them all.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_collider_rebuild_all (LrgVoxelCollider *self);
+
+/**
+ * lrg_voxel_collider_is_idle:
+ * @self: an #LrgVoxelCollider
+ *
+ * Returns: whether no chunk waits to be rebuilt
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_collider_is_idle (LrgVoxelCollider *self);
+
+/**
+ * lrg_voxel_collider_get_chunk_count:
+ * @self: an #LrgVoxelCollider
+ *
+ * Returns: the number of chunks with collision geometry
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_collider_get_chunk_count (LrgVoxelCollider *self);
+
+/**
+ * lrg_voxel_collider_get_triangle_count:
+ * @self: an #LrgVoxelCollider
+ *
+ * Returns: the triangles in every chunk
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_collider_get_triangle_count (LrgVoxelCollider *self);
+
+G_END_DECLS

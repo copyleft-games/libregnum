@@ -2305,6 +2305,7 @@ register_builtin (LrgEditorServer *self)
 
 	/* tilemap.* and timeline.* (lrg-editor-server-tools.c) */
 	editor_server_register_tools (self);
+	editor_server_register_voxel_tools (self);
 }
 
 /* ==========================================================================

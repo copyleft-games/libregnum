@@ -1,0 +1,96 @@
+* Voxel Navigation
+:PROPERTIES:
+:CUSTOM_ID: voxel-navigation
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Navigation
+#+end_quote
+
+Two ways to find paths on a voxel world:
+
+| | =LrgVoxelPathfinder= | =LrgNavPolyMesh= bake |
+|-+----------------------+------------------------|
+| Searches | the voxel grid itself | baked polygons |
+| After an edit | the next search sees it | add the chunks again and re-bake |
+| Paths | cell by cell (8 directions) | straightened (funnel) |
+| Best for | worlds players dig and build in, mobs, short and medium paths | large, mostly static maps, long paths, crowds |
+
+- *Header* - =voxel/lrg-voxel-nav.h=
+- *Since* - 0.15
+
+** LrgVoxelPathfinder
+:PROPERTIES:
+:CUSTOM_ID: voxel-navigation-pathfinder
+:END:
+#+begin_src c
+g_autoptr(LrgVoxelPathfinder) pf = lrg_voxel_pathfinder_new (world);
+g_autoptr(GArray)             path = NULL;
+gint from[3] = { 2, 1, 2 };     /* feet cells */
+gint to[3] = { 40, 6, 31 };
+
+lrg_voxel_pathfinder_set_agent (pf, 2, 1, 3);   /* 2 tall, climbs 1, drops 3 */
+path = lrg_voxel_pathfinder_find_path (pf, from, to, &error);
+/* three gints per cell, start to goal */
+#+end_src
+
+*** Rules
+:PROPERTIES:
+:CUSTOM_ID: voxel-navigation-rules
+:END:
+- *Standable* (=is_standable()=): the cell below is collidable, and =height= cells from the feet up hold no collidable block.
+- *Settling:* a start or goal that is not standable drops to the first standable cell within the drop below it, so a position in the air above the floor works.
+- *Moves:* to each of the eight neighbouring columns. The cell taken is the highest standable one from =step= above to =drop= below that the agent can reach:
+  - *Climbing:* needs headroom over the current column up to the new head height.
+  - *Dropping:* needs the target column open from the landing feet to the current head.
+  - *Diagonals:* also need both side columns open at the higher of the two levels, so they never cut corners.
+- *Costs:* 1 straight, sqrt 2 diagonal, plus 0.5 per cell climbed and 0.25 per cell dropped.
+- *Search:* the heuristic is the octile distance (admissible), so paths are the cheapest. Ties break by depth, then by cell, so the same world gives the same path every time.
+- *Bound:* =set_max_nodes()= (default 100 000) bounds the work. An unreachable goal costs at most that many expansions, and =get_last_expanded()= reports how many a search used.
+
+*** Errors
+:PROPERTIES:
+:CUSTOM_ID: voxel-navigation-errors
+:END:
+| Code | When |
+|------+------|
+| =LRG_VOXEL_ERROR_INVALID_ARGUMENT= | no standable cell at the start or the goal |
+| =LRG_VOXEL_ERROR_FAILED= | no path (unreachable, or not found within the node bound) |
+
+** Baking a nav poly mesh
+:PROPERTIES:
+:CUSTOM_ID: voxel-navigation-bake
+:END:
+#+begin_src c
+g_autoptr(LrgNavPolyMesh) nav = lrg_nav_poly_mesh_new ();
+
+lrg_voxel_world_add_to_nav_poly_mesh (world, nav, -4, -1, -4, 4, 2, 4);   /* a box of chunks */
+lrg_nav_poly_mesh_bake (nav, &error);
+#+end_src
+
+- =lrg_voxel_world_add_to_nav_poly_mesh()= adds the collision surfaces ([[file:physics.org::#voxel-physics-triangles][physics.org]]) of every loaded chunk in the box as walkable input, in world units.
+- The bake (agent size, slope, step and drop are =LrgNavPolyMesh= properties) keeps the upward faces an agent fits on.
+- After edits, =lrg_nav_poly_mesh_clear_input()=, add the chunks again and bake (=lrg_nav_poly_mesh_bake_cached()= skips unchanged input).
+- =LrgNavAgentComponent= and the rest of the pathfinding module then work as on any level.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: voxel-navigation-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_pathfinder_new()= | a pathfinder over a world |
+| =lrg_voxel_pathfinder_set_agent()=, =lrg_voxel_pathfinder_set_max_nodes()= | agent and bound |
+| =lrg_voxel_pathfinder_is_standable()= | the standing rule |
+| =lrg_voxel_pathfinder_find_path()=, =lrg_voxel_pathfinder_get_last_expanded()= | search and its cost |
+| =lrg_voxel_world_add_to_nav_poly_mesh()= | nav bake input from chunks |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-navigation-tests
+:END:
+=tests/test-voxel-nav.c=:
+
+- *Grid paths:* an open floor (exact octile length, deterministic), a wall with a gap (the path uses it; closed, it fails).
+- *Agent limits:* stairs with and without climbing, drops within and beyond the limit, a low ceiling against a two-cell and a one-cell agent.
+- *Edge cases:* settling from the air, a missing goal, a diagonal between two corners, the node bound.
+- *Nav bake:* a chunk baked into a nav poly mesh with a path through a gap.

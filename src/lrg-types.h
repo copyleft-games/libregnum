@@ -1437,6 +1437,7 @@ typedef struct _LrgEditor  LrgEditor;
 /* Editor tools: tilemap data, painter, timelines, thumbnails (final types) */
 typedef struct _LrgNodeTilemap        LrgNodeTilemap;
 typedef struct _LrgEditorTilePainter  LrgEditorTilePainter;
+typedef struct _LrgEditorVoxelBrush   LrgEditorVoxelBrush;
 typedef struct _LrgTimeline           LrgTimeline;
 typedef struct _LrgTimelineTrack      LrgTimelineTrack;
 typedef struct _LrgThumbnailCache     LrgThumbnailCache;
@@ -1594,5 +1595,33 @@ typedef struct _Lrg3DSurface                Lrg3DSurface;
 /* LrgTextRenderer is an interface */
 typedef struct _LrgTextRenderer             LrgTextRenderer;
 typedef struct _LrgTextRendererInterface    LrgTextRendererInterface;
+
+/* Voxel worlds and assets (0.15) */
+typedef struct _LrgVoxelChunk               LrgVoxelChunk;
+typedef struct _LrgVoxelVolume              LrgVoxelVolume;
+typedef struct _LrgVoxelSource              LrgVoxelSource;
+typedef struct _LrgVoxelSourceInterface     LrgVoxelSourceInterface;
+typedef struct _LrgVoxelBlockRegistry       LrgVoxelBlockRegistry;
+typedef struct _LrgVoxelPalette             LrgVoxelPalette;
+typedef struct _LrgVoxelWorld               LrgVoxelWorld;
+typedef struct _LrgVoxelEditBatch           LrgVoxelEditBatch;
+typedef struct _LrgVoxelRegionStore         LrgVoxelRegionStore;
+typedef struct _LrgVoxelMeshData            LrgVoxelMeshData;
+typedef struct _LrgVoxelMesher              LrgVoxelMesher;
+typedef struct _LrgVoxelRenderer            LrgVoxelRenderer;
+typedef struct _LrgVoxelGenerator           LrgVoxelGenerator;
+typedef struct _LrgVoxelGeneratorClass      LrgVoxelGeneratorClass;
+typedef struct _LrgVoxelNoiseGenerator      LrgVoxelNoiseGenerator;
+typedef struct _LrgVoxelStreamer            LrgVoxelStreamer;
+typedef struct _LrgVoxelLighting            LrgVoxelLighting;
+typedef struct _LrgVoxelModel               LrgVoxelModel;
+typedef struct _LrgVoxelizer                LrgVoxelizer;
+typedef struct _LrgVoxelRig                 LrgVoxelRig;
+typedef struct _LrgVoxelFrameAnimation      LrgVoxelFrameAnimation;
+typedef struct _LrgVoxelCollider            LrgVoxelCollider;
+typedef struct _LrgVoxelPathfinder          LrgVoxelPathfinder;
+typedef struct _LrgVoxelBody                LrgVoxelBody;
+typedef struct _LrgVoxelWorldComponent      LrgVoxelWorldComponent;
+typedef struct _LrgVoxelModelComponent      LrgVoxelModelComponent;
 
 G_END_DECLS

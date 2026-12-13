@@ -313,3 +313,9 @@ Measured by =tests/test-ragdoll.c= (=/ragdoll/performance=, release build, one c
 - [[file:dynamics.org][LrgDynamicsWorld]]
 - [[file:../animation/skeleton.org][LrgSkeleton]] (bind poses, world poses)
 - [[file:../../guides/physics.org::#ragdolls][Physics guide: ragdolls]]
+
+** Voxel characters
+:PROPERTIES:
+:CUSTOM_ID: ragdoll-voxel
+:END:
+A voxel character rigged with =LrgVoxelRig= has an ordinary =LrgSkeleton=, so =lrg_physics_asset_new_from_skeleton()= and =lrg_ragdoll_new()= work on it unchanged; write the pose back each step and apply it to the voxel skinned mesh. =examples/voxel-model-viewer.c= (=--view ragdoll=) knocks its knight over this way. See [[file:../voxel/rigging-animation.org][voxel rigging and animation]].

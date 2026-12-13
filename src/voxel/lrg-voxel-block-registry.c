@@ -1,0 +1,977 @@
+/* lrg-voxel-block-registry.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Block definitions by id and by name, their YAML document, and the
+ * dense entry table meshers and lighting read.
+ */
+
+#include "config.h"
+
+#define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_VOXEL
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-voxel-block-registry.h"
+#include "lrg-voxel-private.h"
+#include "lrg-voxel-yaml-private.h"
+#include "../lrg-log.h"
+
+struct _LrgVoxelBlockRegistry
+{
+	GObject     parent_instance;
+
+	GArray     *entries;   /* LrgVoxelBlockEntry, index = id */
+	GHashTable *by_name;   /* name -> id + 1 */
+	gchar      *atlas_path;
+	guint       atlas_tiles_x;
+	guint       atlas_tiles_y;
+	guint64     revision;
+};
+
+G_DEFINE_FINAL_TYPE (LrgVoxelBlockRegistry, lrg_voxel_block_registry, G_TYPE_OBJECT)
+
+/* entry_clear:
+ * GArray clear func for an entry. */
+static void
+entry_clear (gpointer data)
+{
+	LrgVoxelBlockEntry *e = data;
+
+	g_clear_pointer (&e->name, g_free);
+}
+
+/* mode_defaults:
+ * Applies the light opacity and collidability a render mode implies. */
+static void
+mode_defaults (LrgVoxelBlockEntry *e)
+{
+	switch (e->mode)
+	{
+	case LRG_VOXEL_RENDER_OPAQUE:
+		e->opacity = 15;
+		e->collidable = TRUE;
+		break;
+	case LRG_VOXEL_RENDER_CUTOUT:
+	case LRG_VOXEL_RENDER_TRANSPARENT:
+		e->opacity = 1;
+		e->collidable = TRUE;
+		break;
+	case LRG_VOXEL_RENDER_LIQUID:
+		e->opacity = 2;
+		e->collidable = FALSE;
+		break;
+	case LRG_VOXEL_RENDER_INVISIBLE:
+	default:
+		e->opacity = 0;
+		e->collidable = TRUE;
+		break;
+	}
+}
+
+/* entry_init:
+ * The defaults of a newly added block. */
+static void
+entry_init (LrgVoxelBlockEntry *e,
+            const gchar        *name)
+{
+	guint f;
+
+	memset (e, 0, sizeof (*e));
+	e->name = g_strdup (name);
+	e->color[0] = e->color[1] = e->color[2] = e->color[3] = 255;
+	e->mode = LRG_VOXEL_RENDER_OPAQUE;
+	for (f = 0; f < 6; f++)
+		e->tiles[f] = LRG_VOXEL_BLOCK_NO_TILE;
+	e->roughness = 0.9f;
+	e->metallic = 0.0f;
+	mode_defaults (e);
+}
+
+/* get_entry:
+ * The entry of @id, or NULL. */
+static LrgVoxelBlockEntry *
+get_entry (LrgVoxelBlockRegistry *self,
+           guint16                id)
+{
+	if (id >= self->entries->len)
+		return NULL;
+	return &g_array_index (self->entries, LrgVoxelBlockEntry, id);
+}
+
+/* ==========================================================================
+ * GObject
+ * ========================================================================== */
+
+static void
+lrg_voxel_block_registry_finalize (GObject *object)
+{
+	LrgVoxelBlockRegistry *self = LRG_VOXEL_BLOCK_REGISTRY (object);
+
+	g_clear_pointer (&self->entries, g_array_unref);
+	g_clear_pointer (&self->by_name, g_hash_table_unref);
+	g_free (self->atlas_path);
+
+	G_OBJECT_CLASS (lrg_voxel_block_registry_parent_class)->finalize (object);
+}
+
+static void
+lrg_voxel_block_registry_class_init (LrgVoxelBlockRegistryClass *klass)
+{
+	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+	object_class->finalize = lrg_voxel_block_registry_finalize;
+}
+
+static void
+lrg_voxel_block_registry_init (LrgVoxelBlockRegistry *self)
+{
+	LrgVoxelBlockEntry air;
+
+	self->entries = g_array_new (FALSE, FALSE, sizeof (LrgVoxelBlockEntry));
+	g_array_set_clear_func (self->entries, entry_clear);
+	self->by_name = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+
+	/* id 0: air */
+	entry_init (&air, "air");
+	air.mode = LRG_VOXEL_RENDER_INVISIBLE;
+	air.opacity = 0;
+	air.collidable = FALSE;
+	air.color[3] = 0;
+	g_array_append_val (self->entries, air);
+	g_hash_table_insert (self->by_name, g_strdup ("air"), GUINT_TO_POINTER (1));
+}
+
+/* ==========================================================================
+ * Public API
+ * ========================================================================== */
+
+LrgVoxelBlockRegistry *
+lrg_voxel_block_registry_new (void)
+{
+	return g_object_new (LRG_TYPE_VOXEL_BLOCK_REGISTRY, NULL);
+}
+
+LrgVoxelBlockRegistry *
+lrg_voxel_block_registry_copy (LrgVoxelBlockRegistry *self)
+{
+	LrgVoxelBlockRegistry *copy;
+	guint i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), NULL);
+
+	copy = lrg_voxel_block_registry_new ();
+	/* drop the default air and copy every entry verbatim */
+	g_array_set_size (copy->entries, 0);
+	g_hash_table_remove_all (copy->by_name);
+	for (i = 0; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry e = g_array_index (self->entries, LrgVoxelBlockEntry, i);
+
+		e.name = g_strdup (e.name);
+		g_array_append_val (copy->entries, e);
+		g_hash_table_insert (copy->by_name, g_strdup (e.name), GUINT_TO_POINTER (i + 1));
+	}
+	copy->atlas_path = g_strdup (self->atlas_path);
+	copy->atlas_tiles_x = self->atlas_tiles_x;
+	copy->atlas_tiles_y = self->atlas_tiles_y;
+	copy->revision = self->revision;
+	return copy;
+}
+
+guint16
+lrg_voxel_block_registry_add (LrgVoxelBlockRegistry  *self,
+                              const gchar            *name,
+                              GError                **error)
+{
+	LrgVoxelBlockEntry e;
+	guint16 id;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), LRG_VOXEL_AIR);
+	g_return_val_if_fail (error == NULL || *error == NULL, LRG_VOXEL_AIR);
+
+	if (name == NULL || *name == '\0' || !g_utf8_validate (name, -1, NULL))
+	{
+		g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_INVALID_ARGUMENT,
+		                     "A block needs a non-empty UTF-8 name");
+		return LRG_VOXEL_AIR;
+	}
+	if (g_hash_table_contains (self->by_name, name))
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_INVALID_ARGUMENT,
+		             "A block named '%s' is already registered", name);
+		return LRG_VOXEL_AIR;
+	}
+	if (self->entries->len > LRG_VOXEL_MAX_ID)
+	{
+		g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_INVALID_ARGUMENT,
+		                     "Every block id is in use");
+		return LRG_VOXEL_AIR;
+	}
+	id = (guint16) self->entries->len;
+	entry_init (&e, name);
+	g_array_append_val (self->entries, e);
+	g_hash_table_insert (self->by_name, g_strdup (name), GUINT_TO_POINTER ((guint) id + 1));
+	self->revision++;
+	return id;
+}
+
+guint16
+lrg_voxel_block_registry_lookup (LrgVoxelBlockRegistry *self,
+                                 const gchar           *name)
+{
+	gpointer v;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), LRG_VOXEL_AIR);
+
+	if (name == NULL)
+		return LRG_VOXEL_AIR;
+	v = g_hash_table_lookup (self->by_name, name);
+	return (v == NULL) ? LRG_VOXEL_AIR : (guint16) (GPOINTER_TO_UINT (v) - 1);
+}
+
+guint
+lrg_voxel_block_registry_get_count (LrgVoxelBlockRegistry *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), 0);
+
+	return self->entries->len;
+}
+
+guint64
+lrg_voxel_block_registry_get_revision (LrgVoxelBlockRegistry *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), 0);
+
+	return self->revision;
+}
+
+const gchar *
+lrg_voxel_block_registry_get_name (LrgVoxelBlockRegistry *self,
+                                   guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), NULL);
+
+	e = get_entry (self, id);
+	return (e != NULL) ? e->name : NULL;
+}
+
+void
+lrg_voxel_block_registry_set_color (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    guint8                 r,
+                                    guint8                 g,
+                                    guint8                 b,
+                                    guint8                 a)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+
+	e = get_entry (self, id);
+	if (e == NULL)
+		return;
+	e->color[0] = r;
+	e->color[1] = g;
+	e->color[2] = b;
+	e->color[3] = a;
+	self->revision++;
+}
+
+void
+lrg_voxel_block_registry_get_color (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    guint8                *out_rgba)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (out_rgba != NULL);
+
+	e = get_entry (self, id);
+	if (e == NULL)
+	{
+		out_rgba[0] = 255;
+		out_rgba[1] = 0;
+		out_rgba[2] = 255;
+		out_rgba[3] = 255;
+		return;
+	}
+	memcpy (out_rgba, e->color, 4);
+}
+
+void
+lrg_voxel_block_registry_set_render_mode (LrgVoxelBlockRegistry *self,
+                                          guint16                id,
+                                          LrgVoxelRenderMode     mode)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (mode <= LRG_VOXEL_RENDER_INVISIBLE);
+
+	e = get_entry (self, id);
+	if (e == NULL || id == LRG_VOXEL_AIR)
+		return;
+	e->mode = mode;
+	mode_defaults (e);
+	self->revision++;
+}
+
+LrgVoxelRenderMode
+lrg_voxel_block_registry_get_render_mode (LrgVoxelBlockRegistry *self,
+                                          guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), LRG_VOXEL_RENDER_INVISIBLE);
+
+	e = get_entry (self, id);
+	return (e != NULL) ? e->mode : LRG_VOXEL_RENDER_INVISIBLE;
+}
+
+void
+lrg_voxel_block_registry_set_tile (LrgVoxelBlockRegistry *self,
+                                   guint16                id,
+                                   LrgVoxelFace           face,
+                                   guint16                tile)
+{
+	LrgVoxelBlockEntry *e;
+	guint f;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (face <= LRG_VOXEL_FACE_NONE);
+
+	e = get_entry (self, id);
+	if (e == NULL)
+		return;
+	if (face == LRG_VOXEL_FACE_NONE)
+	{
+		for (f = 0; f < 6; f++)
+			e->tiles[f] = tile;
+	}
+	else
+		e->tiles[face] = tile;
+	self->revision++;
+}
+
+guint16
+lrg_voxel_block_registry_get_tile (LrgVoxelBlockRegistry *self,
+                                   guint16                id,
+                                   LrgVoxelFace           face)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), LRG_VOXEL_BLOCK_NO_TILE);
+
+	e = get_entry (self, id);
+	if (e == NULL || face >= LRG_VOXEL_FACE_NONE)
+		return LRG_VOXEL_BLOCK_NO_TILE;
+	return e->tiles[face];
+}
+
+void
+lrg_voxel_block_registry_set_emission (LrgVoxelBlockRegistry *self,
+                                       guint16                id,
+                                       guint                  level)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+
+	e = get_entry (self, id);
+	if (e == NULL)
+		return;
+	e->emission = (guint8) MIN (level, LRG_VOXEL_LIGHT_MAX);
+	self->revision++;
+}
+
+guint
+lrg_voxel_block_registry_get_emission (LrgVoxelBlockRegistry *self,
+                                       guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), 0);
+
+	e = get_entry (self, id);
+	return (e != NULL) ? e->emission : 0;
+}
+
+void
+lrg_voxel_block_registry_set_light_opacity (LrgVoxelBlockRegistry *self,
+                                            guint16                id,
+                                            guint                  opacity)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+
+	e = get_entry (self, id);
+	if (e == NULL)
+		return;
+	e->opacity = (guint8) MIN (opacity, LRG_VOXEL_LIGHT_MAX);
+	self->revision++;
+}
+
+guint
+lrg_voxel_block_registry_get_light_opacity (LrgVoxelBlockRegistry *self,
+                                            guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), LRG_VOXEL_LIGHT_MAX);
+
+	e = get_entry (self, id);
+	return (e != NULL) ? e->opacity : LRG_VOXEL_LIGHT_MAX;
+}
+
+void
+lrg_voxel_block_registry_set_collidable (LrgVoxelBlockRegistry *self,
+                                         guint16                id,
+                                         gboolean               collidable)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+
+	e = get_entry (self, id);
+	if (e == NULL || id == LRG_VOXEL_AIR)
+		return;
+	e->collidable = collidable ? TRUE : FALSE;
+	self->revision++;
+}
+
+gboolean
+lrg_voxel_block_registry_is_collidable (LrgVoxelBlockRegistry *self,
+                                        guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
+
+	e = get_entry (self, id);
+	return (e != NULL) ? e->collidable : FALSE;
+}
+
+gboolean
+lrg_voxel_block_registry_is_opaque (LrgVoxelBlockRegistry *self,
+                                    guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
+
+	e = get_entry (self, id);
+	return (e != NULL) && e->mode == LRG_VOXEL_RENDER_OPAQUE;
+}
+
+void
+lrg_voxel_block_registry_set_smooth (LrgVoxelBlockRegistry *self,
+                                     guint16                id,
+                                     gboolean               smooth)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+
+	e = get_entry (self, id);
+	if (e == NULL || id == LRG_VOXEL_AIR)
+		return;
+	e->smooth = smooth ? TRUE : FALSE;
+	self->revision++;
+}
+
+gboolean
+lrg_voxel_block_registry_is_smooth (LrgVoxelBlockRegistry *self,
+                                    guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
+
+	e = get_entry (self, id);
+	return (e != NULL) && e->smooth;
+}
+
+void
+lrg_voxel_block_registry_set_material (LrgVoxelBlockRegistry *self,
+                                       guint16                id,
+                                       gfloat                 roughness,
+                                       gfloat                 metallic)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+
+	e = get_entry (self, id);
+	if (e == NULL)
+		return;
+	e->roughness = isfinite (roughness) ? CLAMP (roughness, 0.0f, 1.0f) : 0.9f;
+	e->metallic = isfinite (metallic) ? CLAMP (metallic, 0.0f, 1.0f) : 0.0f;
+	self->revision++;
+}
+
+void
+lrg_voxel_block_registry_get_material (LrgVoxelBlockRegistry *self,
+                                       guint16                id,
+                                       gfloat                *out_roughness,
+                                       gfloat                *out_metallic)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+
+	e = get_entry (self, id);
+	if (out_roughness != NULL)
+		*out_roughness = (e != NULL) ? e->roughness : 0.9f;
+	if (out_metallic != NULL)
+		*out_metallic = (e != NULL) ? e->metallic : 0.0f;
+}
+
+void
+lrg_voxel_block_registry_set_atlas (LrgVoxelBlockRegistry *self,
+                                    const gchar           *path,
+                                    guint                  tiles_x,
+                                    guint                  tiles_y)
+{
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+
+	g_free (self->atlas_path);
+	self->atlas_path = g_strdup (path);
+	self->atlas_tiles_x = (path != NULL) ? MAX (tiles_x, 1u) : 0;
+	self->atlas_tiles_y = (path != NULL) ? MAX (tiles_y, 1u) : 0;
+	self->revision++;
+}
+
+const gchar *
+lrg_voxel_block_registry_get_atlas (LrgVoxelBlockRegistry *self,
+                                    guint                 *out_tiles_x,
+                                    guint                 *out_tiles_y)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), NULL);
+
+	if (out_tiles_x != NULL)
+		*out_tiles_x = self->atlas_tiles_x;
+	if (out_tiles_y != NULL)
+		*out_tiles_y = self->atlas_tiles_y;
+	return self->atlas_path;
+}
+
+const LrgVoxelBlockEntry *
+lrg_voxel_block_registry_peek_entries (LrgVoxelBlockRegistry *self,
+                                       guint                 *out_count)
+{
+	if (out_count != NULL)
+		*out_count = self->entries->len;
+	return (const LrgVoxelBlockEntry *) self->entries->data;
+}
+
+/* ==========================================================================
+ * YAML
+ * ========================================================================== */
+
+/* face_by_key:
+ * The faces a `tiles:` key names (bitmask over LrgVoxelFace), 0 if unknown. */
+static guint
+face_by_key (const gchar *key)
+{
+	if (g_strcmp0 (key, "all") == 0)
+		return 0x3f;
+	if (g_strcmp0 (key, "top") == 0 || g_strcmp0 (key, "pos-y") == 0)
+		return 1u << LRG_VOXEL_FACE_POS_Y;
+	if (g_strcmp0 (key, "bottom") == 0 || g_strcmp0 (key, "neg-y") == 0)
+		return 1u << LRG_VOXEL_FACE_NEG_Y;
+	if (g_strcmp0 (key, "side") == 0)
+		return (1u << LRG_VOXEL_FACE_POS_X) | (1u << LRG_VOXEL_FACE_NEG_X) |
+		       (1u << LRG_VOXEL_FACE_POS_Z) | (1u << LRG_VOXEL_FACE_NEG_Z);
+	if (g_strcmp0 (key, "pos-x") == 0)
+		return 1u << LRG_VOXEL_FACE_POS_X;
+	if (g_strcmp0 (key, "neg-x") == 0)
+		return 1u << LRG_VOXEL_FACE_NEG_X;
+	if (g_strcmp0 (key, "pos-z") == 0)
+		return 1u << LRG_VOXEL_FACE_POS_Z;
+	if (g_strcmp0 (key, "neg-z") == 0)
+		return 1u << LRG_VOXEL_FACE_NEG_Z;
+	return 0;
+}
+
+/* parse_block:
+ * Reads one `blocks:` item into @e (named), validating every key. */
+static gboolean
+parse_block (YamlMapping         *m,
+             LrgVoxelBlockEntry  *e,
+             GError             **error)
+{
+	static const gchar *const keys[] = {
+		"name", "color", "mode", "tile", "tiles", "emission", "light-opacity",
+		"collidable", "smooth", "roughness", "metallic", NULL
+	};
+	const gchar *name;
+
+	/* the caller clears @e on failure, so it must always be valid */
+	memset (e, 0, sizeof (*e));
+	if (!lrg_voxel_yaml_check_keys (m, keys, "blocks[]", error))
+		return FALSE;
+	name = lrg_voxel_yaml_scalar (yaml_mapping_get_member (m, "name"));
+	if (name == NULL || *name == '\0')
+	{
+		g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+		                     "blocks[].name: every block needs a name");
+		return FALSE;
+	}
+	entry_init (e, name);
+
+	/* the mode first: it sets the opacity/collision defaults */
+	if (yaml_mapping_has_member (m, "mode"))
+	{
+		gint mode;
+
+		if (!lrg_voxel_yaml_enum (yaml_mapping_get_member (m, "mode"), LRG_TYPE_VOXEL_RENDER_MODE,
+		                          "blocks[].mode", &mode, error))
+			return FALSE;
+		e->mode = (LrgVoxelRenderMode) mode;
+		mode_defaults (e);
+	}
+	if (yaml_mapping_has_member (m, "color") &&
+	    !lrg_voxel_yaml_color (yaml_mapping_get_member (m, "color"), "blocks[].color", e->color, error))
+		return FALSE;
+	if (yaml_mapping_has_member (m, "tile"))
+	{
+		guint64 t;
+		guint   f;
+
+		if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (m, "tile"), "blocks[].tile",
+		                          LRG_VOXEL_BLOCK_NO_TILE - 1, &t, error))
+			return FALSE;
+		for (f = 0; f < 6; f++)
+			e->tiles[f] = (guint16) t;
+	}
+	if (yaml_mapping_has_member (m, "tiles"))
+	{
+		YamlMapping *tm;
+		g_autoptr(GList) tkeys = NULL;
+		GList *l;
+		guint  pass;
+
+		tm = lrg_voxel_yaml_mapping (yaml_mapping_get_member (m, "tiles"), "blocks[].tiles", error);
+		if (tm == NULL)
+			return FALSE;
+		tkeys = yaml_mapping_get_members (tm);
+		/* "all" and "side" first, then single faces override them */
+		for (pass = 0; pass < 2; pass++)
+		{
+			for (l = tkeys; l != NULL; l = l->next)
+			{
+				const gchar *key = l->data;
+				guint        mask = face_by_key (key);
+				gboolean     broad = (mask == 0x3f) || g_strcmp0 (key, "side") == 0;
+				guint64      t;
+				guint        f;
+
+				if (mask == 0)
+				{
+					g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+					             "blocks[].tiles: unknown face '%s'", key);
+					return FALSE;
+				}
+				if ((pass == 0) != broad)
+					continue;
+				if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (tm, key), "blocks[].tiles",
+				                          LRG_VOXEL_BLOCK_NO_TILE - 1, &t, error))
+					return FALSE;
+				for (f = 0; f < 6; f++)
+					if (mask & (1u << f))
+						e->tiles[f] = (guint16) t;
+			}
+		}
+	}
+	if (yaml_mapping_has_member (m, "emission"))
+	{
+		guint64 v;
+
+		if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (m, "emission"), "blocks[].emission",
+		                          LRG_VOXEL_LIGHT_MAX, &v, error))
+			return FALSE;
+		e->emission = (guint8) v;
+	}
+	if (yaml_mapping_has_member (m, "light-opacity"))
+	{
+		guint64 v;
+
+		if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (m, "light-opacity"),
+		                          "blocks[].light-opacity", LRG_VOXEL_LIGHT_MAX, &v, error))
+			return FALSE;
+		e->opacity = (guint8) v;
+	}
+	if (yaml_mapping_has_member (m, "collidable") &&
+	    !lrg_voxel_yaml_bool (yaml_mapping_get_member (m, "collidable"), "blocks[].collidable",
+	                          &e->collidable, error))
+		return FALSE;
+	if (yaml_mapping_has_member (m, "smooth") &&
+	    !lrg_voxel_yaml_bool (yaml_mapping_get_member (m, "smooth"), "blocks[].smooth",
+	                          &e->smooth, error))
+		return FALSE;
+	if (yaml_mapping_has_member (m, "roughness"))
+	{
+		gdouble v;
+
+		if (!lrg_voxel_yaml_double (yaml_mapping_get_member (m, "roughness"), "blocks[].roughness",
+		                            0.0, 1.0, &v, error))
+			return FALSE;
+		e->roughness = (gfloat) v;
+	}
+	if (yaml_mapping_has_member (m, "metallic"))
+	{
+		gdouble v;
+
+		if (!lrg_voxel_yaml_double (yaml_mapping_get_member (m, "metallic"), "blocks[].metallic",
+		                            0.0, 1.0, &v, error))
+			return FALSE;
+		e->metallic = (gfloat) v;
+	}
+	return TRUE;
+}
+
+gboolean
+lrg_voxel_block_registry_load_from_data (LrgVoxelBlockRegistry  *self,
+                                         const gchar            *data,
+                                         gssize                  length,
+                                         const gchar            *base_dir,
+                                         GError                **error)
+{
+	static const gchar *const root_keys[] = { "atlas", "blocks", NULL };
+	static const gchar *const atlas_keys[] = { "path", "tiles-x", "tiles-y", NULL };
+	g_autoptr(YamlParser) parser = NULL;
+	g_autoptr(GArray)     parsed = NULL;
+	g_autoptr(GHashTable) names = NULL;
+	g_autofree gchar     *atlas_path = NULL;
+	guint64               atlas_x = 0;
+	guint64               atlas_y = 0;
+	gboolean              have_atlas = FALSE;
+	YamlMapping          *root;
+	guint                 i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
+	g_return_val_if_fail (data != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	parser = yaml_parser_new ();
+	root = lrg_voxel_yaml_load_root (parser, data, length, "block registry", error);
+	if (root == NULL || !lrg_voxel_yaml_check_keys (root, root_keys, "block registry", error))
+		return FALSE;
+
+	/* atlas */
+	if (yaml_mapping_has_member (root, "atlas"))
+	{
+		YamlMapping *am;
+		const gchar *path;
+
+		am = lrg_voxel_yaml_mapping (yaml_mapping_get_member (root, "atlas"), "atlas", error);
+		if (am == NULL || !lrg_voxel_yaml_check_keys (am, atlas_keys, "atlas", error))
+			return FALSE;
+		path = lrg_voxel_yaml_scalar (yaml_mapping_get_member (am, "path"));
+		if (path == NULL || *path == '\0')
+		{
+			g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			                     "atlas.path: missing");
+			return FALSE;
+		}
+		if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (am, "tiles-x"), "atlas.tiles-x", 4096,
+		                          &atlas_x, error) ||
+		    !lrg_voxel_yaml_uint (yaml_mapping_get_member (am, "tiles-y"), "atlas.tiles-y", 4096,
+		                          &atlas_y, error))
+			return FALSE;
+		if (atlas_x == 0 || atlas_y == 0)
+		{
+			g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			                     "atlas: tiles-x and tiles-y must be at least 1");
+			return FALSE;
+		}
+		if (base_dir != NULL && !g_path_is_absolute (path))
+			atlas_path = g_build_filename (base_dir, path, NULL);
+		else
+			atlas_path = g_strdup (path);
+		have_atlas = TRUE;
+	}
+
+	/* blocks: parse every entry before adding any */
+	parsed = g_array_new (FALSE, FALSE, sizeof (LrgVoxelBlockEntry));
+	g_array_set_clear_func (parsed, entry_clear);
+	names = g_hash_table_new (g_str_hash, g_str_equal);
+	if (yaml_mapping_has_member (root, "blocks"))
+	{
+		YamlSequence *seq;
+
+		seq = lrg_voxel_yaml_sequence (yaml_mapping_get_member (root, "blocks"), "blocks", error);
+		if (seq == NULL)
+			return FALSE;
+		for (i = 0; i < yaml_sequence_get_length (seq); i++)
+		{
+			LrgVoxelBlockEntry e;
+			YamlMapping       *m;
+
+			m = lrg_voxel_yaml_mapping (yaml_sequence_get_element (seq, i), "blocks[]", error);
+			if (m == NULL)
+				return FALSE;
+			if (!parse_block (m, &e, error))
+			{
+				entry_clear (&e);
+				return FALSE;
+			}
+			if (g_hash_table_contains (self->by_name, e.name) ||
+			    g_hash_table_contains (names, e.name))
+			{
+				g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+				             "blocks[].name: '%s' is defined twice", e.name);
+				entry_clear (&e);
+				return FALSE;
+			}
+			g_array_append_val (parsed, e);
+			g_hash_table_add (names, g_array_index (parsed, LrgVoxelBlockEntry, parsed->len - 1).name);
+		}
+	}
+	if (self->entries->len + parsed->len > (guint) LRG_VOXEL_MAX_ID + 1)
+	{
+		g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+		                     "blocks: more blocks than voxel ids");
+		return FALSE;
+	}
+
+	/* commit */
+	if (have_atlas)
+		lrg_voxel_block_registry_set_atlas (self, atlas_path, (guint) atlas_x, (guint) atlas_y);
+	for (i = 0; i < parsed->len; i++)
+	{
+		LrgVoxelBlockEntry *src = &g_array_index (parsed, LrgVoxelBlockEntry, i);
+		LrgVoxelBlockEntry  e = *src;
+		guint16             id;
+
+		e.name = g_strdup (src->name);
+		id = (guint16) self->entries->len;
+		g_array_append_val (self->entries, e);
+		g_hash_table_insert (self->by_name, g_strdup (e.name), GUINT_TO_POINTER ((guint) id + 1));
+	}
+	self->revision++;
+	return TRUE;
+}
+
+gboolean
+lrg_voxel_block_registry_load_from_file (LrgVoxelBlockRegistry  *self,
+                                         const gchar            *path,
+                                         GError                **error)
+{
+	g_autofree gchar *data = NULL;
+	g_autofree gchar *dir = NULL;
+	gsize             len;
+	g_autoptr(GError) local = NULL;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
+	g_return_val_if_fail (path != NULL, FALSE);
+
+	if (!g_file_get_contents (path, &data, &len, &local))
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_IO,
+		             "Cannot read block registry '%s': %s", path, local->message);
+		return FALSE;
+	}
+	dir = g_path_get_dirname (path);
+	return lrg_voxel_block_registry_load_from_data (self, data, (gssize) len, dir, error);
+}
+
+gchar *
+lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self)
+{
+	g_autoptr(GEnumClass) modes = NULL;
+	GString *out;
+	guint    i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), NULL);
+
+	modes = g_type_class_ref (LRG_TYPE_VOXEL_RENDER_MODE);
+	out = g_string_new ("# libregnum voxel block registry\n");
+	if (self->atlas_path != NULL)
+	{
+		g_autofree gchar *quoted = g_strescape (self->atlas_path, NULL);
+
+		g_string_append_printf (out, "atlas:\n  path: \"%s\"\n  tiles-x: %u\n  tiles-y: %u\n",
+		                        quoted, self->atlas_tiles_x, self->atlas_tiles_y);
+	}
+	g_string_append (out, "blocks:\n");
+	for (i = 1; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);
+		g_autofree gchar   *quoted = g_strescape (e->name, NULL);
+		gchar rough[G_ASCII_DTOSTR_BUF_SIZE];
+		gchar metal[G_ASCII_DTOSTR_BUF_SIZE];
+		guint f;
+
+		g_string_append_printf (out, "  - name: \"%s\"\n", quoted);
+		g_string_append_printf (out, "    mode: %s\n",
+		                        g_enum_get_value (modes, e->mode)->value_nick);
+		g_string_append_printf (out, "    color: \"#%02x%02x%02x%02x\"\n",
+		                        e->color[0], e->color[1], e->color[2], e->color[3]);
+		g_string_append (out, "    tiles:\n");
+		for (f = 0; f < 6; f++)
+		{
+			static const gchar *const face_keys[] = {
+				"pos-x", "neg-x", "pos-y", "neg-y", "pos-z", "neg-z"
+			};
+
+			if (e->tiles[f] != LRG_VOXEL_BLOCK_NO_TILE)
+				g_string_append_printf (out, "      %s: %u\n", face_keys[f], (guint) e->tiles[f]);
+		}
+		if (out->str[out->len - 2] == ':')
+			g_string_truncate (out, out->len - strlen ("    tiles:\n"));
+		g_string_append_printf (out, "    emission: %u\n", (guint) e->emission);
+		g_string_append_printf (out, "    light-opacity: %u\n", (guint) e->opacity);
+		g_string_append_printf (out, "    collidable: %s\n", e->collidable ? "true" : "false");
+		if (e->smooth)
+			g_string_append (out, "    smooth: true\n");
+		g_string_append_printf (out, "    roughness: %s\n",
+		                        g_ascii_dtostr (rough, sizeof (rough), (gdouble) e->roughness));
+		g_string_append_printf (out, "    metallic: %s\n",
+		                        g_ascii_dtostr (metal, sizeof (metal), (gdouble) e->metallic));
+	}
+	return g_string_free (out, FALSE);
+}
+
+guint64
+lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
+{
+	guint64 h;
+	guint   i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), 0);
+
+	h = LRG_VOXEL_FNV64_OFFSET;
+	for (i = 0; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);
+		guint8 b[24];
+		guint  f;
+
+		h = lrg_voxel_fnv64 (h, e->name, strlen (e->name) + 1);
+		memcpy (b, e->color, 4);
+		b[4] = (guint8) e->mode;
+		b[5] = e->emission;
+		b[6] = e->opacity;
+		b[7] = (guint8) (e->collidable ? 1 : 0);
+		for (f = 0; f < 6; f++)
+		{
+			b[8 + f * 2] = (guint8) (e->tiles[f] & 0xff);
+			b[9 + f * 2] = (guint8) (e->tiles[f] >> 8);
+		}
+		b[20] = (guint8) lrintf (e->roughness * 255.0f);
+		b[21] = (guint8) lrintf (e->metallic * 255.0f);
+		b[22] = (guint8) (e->smooth ? 1 : 0);
+		b[23] = 0;
+		h = lrg_voxel_fnv64 (h, b, sizeof (b));
+	}
+	return h;
+}

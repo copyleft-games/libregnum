@@ -1,0 +1,199 @@
+* World Generation
+:PROPERTIES:
+:CUSTOM_ID: voxel-generator
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > World generation
+#+end_quote
+
+A generator fills one chunk from its coordinate and a seed. Generators are pure functions of (settings, seed, chunk coordinate): they read nothing else and change nothing. That gives three guarantees:
+
+- chunks can be generated in any order, on any thread, as often as needed,
+- they always agree at their borders,
+- a saved world only has to store what the player changed.
+
+=LrgVoxelNoiseGenerator= is the stock generator. It builds terrain with mountains, biomes (blocky or smooth), seas, caves, ores, trees and stamped props, configured in code or by a YAML recipe (=.rvgen=).
+
+- *Headers* - =voxel/lrg-voxel-generator.h=, =voxel/lrg-voxel-noise-generator.h=
+- *Types* - =LrgVoxelGenerator= (derivable), =LrgVoxelNoiseGenerator= (final)
+- *Since* - 0.15
+
+** LrgVoxelGenerator
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-generator
+:END:
+| Member | Purpose |
+|--------+---------|
+| =generate_chunk= (class vfunc) | fill an all-air chunk for (cx, cy, cz). It must be thread safe and depend only on settings, seed and coordinate |
+| =lrg_voxel_generator_generate()= | a new chunk for a coordinate (all air when the class has no vfunc) |
+| =lrg_voxel_generator_get_seed()= / =lrg_voxel_generator_set_seed()= | the =seed= property. Change it only while nothing generates |
+| =lrg_voxel_hash3()= | a well-mixed 32-bit hash of an integer cell and a seed, identical on every platform: the source of every per-cell random decision (ores, decoration placement) |
+
+A custom generator subclasses =LrgVoxelGenerator= and fills a dense array, as the stock one does:
+
+#+begin_src c
+static void
+flat_generate_chunk (LrgVoxelGenerator *gen, gint cx, gint cy, gint cz, LrgVoxelChunk *chunk)
+{
+    MyFlat *self = MY_FLAT (gen);
+
+    if (cy < 0)
+        lrg_voxel_chunk_fill (chunk, self->stone);   /* uniform: no indices */
+    else if (cy == 0)
+    {
+        g_autofree guint16 *ids = g_new0 (guint16, LRG_VOXEL_CHUNK_VOLUME);
+        guint x, z;
+
+        for (z = 0; z < LRG_VOXEL_CHUNK_SIZE; z++)
+            for (x = 0; x < LRG_VOXEL_CHUNK_SIZE; x++)
+                ids[lrg_voxel_chunk_index (x, 0, z)] =
+                    (lrg_voxel_hash3 (cx * 32 + x, 0, cz * 32 + z, lrg_voxel_generator_get_seed (gen)) & 7)
+                        ? self->grass : self->flowers;
+        lrg_voxel_chunk_set_ids (chunk, ids);
+    }
+}
+#+end_src
+
+** LrgVoxelNoiseGenerator
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-noise-generator
+:END:
+*** Terrain
+:PROPERTIES:
+:CUSTOM_ID: voxel-generator-terrain
+:END:
+#+begin_example
+height(x, z) = base + amplitude * fbm(x * scale, z * scale)
+             + mountains * smoothstep(clamp(2 * mask(x, z), 0, 1))
+#+end_example
+
+=fbm= and the mountain =mask= are =lrg_noise_fbm2()= fields (see [[file:../shading/noise.org][Noise]]). A voxel at y is ground when =y <= floor(height)=.
+
+- The smoothstep bounds mountain ranges: no column rises more than =mountains= above the rolling terrain. That bound is what sizes a world's chunk rows: make the streamer's height range reach =base + amplitude + mountains=.
+- =lrg_voxel_noise_generator_height_at()= returns the continuous height. Use it for spawn points, cameras and placing things on the ground.
+
+| Setting | Code | Default |
+|---------+------+---------|
+| rolling terrain | =lrg_voxel_noise_generator_set_terrain(base, amplitude, scale, octaves)= | 24, 10, 0.012, 5 |
+| mountains | =lrg_voxel_noise_generator_set_mountains(amplitude, scale)= | none, 0.003 |
+| sea | =lrg_voxel_noise_generator_set_sea(level, water)= | none |
+| caves | =lrg_voxel_noise_generator_set_caves(enabled, scale, threshold, min_depth)= | off, 0.035, 0.07, 5 |
+| biome size | =lrg_voxel_noise_generator_set_biome_scale(scale)= | 0.0025 |
+
+*** Biomes
+:PROPERTIES:
+:CUSTOM_ID: voxel-generator-biomes
+:END:
+Each column has a temperature and a moisture in 0..1, from two more low-frequency noise fields. Temperature drops by =(height - base) / 120=, so peaks turn cold. The first biome whose ranges contain a column's values wins; otherwise the first biome does.
+
+A biome gives:
+
+- the column's surface block,
+- =filler-depth= filler blocks under it (the filler also replaces the surface below the sea),
+- the stone below.
+
+Biomes change blocks, never heights, so biome borders never become cliffs.
+
+- =lrg_voxel_noise_generator_add_biome()=, =lrg_voxel_noise_generator_clear_biomes()=, =lrg_voxel_noise_generator_get_biome_count()=, =lrg_voxel_noise_generator_get_biome_name()= and =lrg_voxel_noise_generator_biome_at()= manage and query them.
+- Without biomes, a default biome uses the registry's =grass=, =dirt= and =stone= (id 1 for a missing name).
+- =lrg_voxel_noise_generator_set_biome_trees()= grows trees: per 6 x 6 cell, a tree with the given probability, a 4-6 voxel trunk and a leaf ellipsoid of radius 2.6.
+
+A biome whose *surface block is smooth* (=lrg_voxel_block_registry_set_smooth()=) writes a density channel. The density is =128 + 64 d=, where d is the signed distance to the terrain (or to a cave), so its hills mesh as rolling surface-nets terrain (see [[file:meshing.org::#voxel-meshing-surface-nets][surface nets]]). Stored density and ids always agree about what is inside.
+
+*** Caves, the sea and ores
+:PROPERTIES:
+:CUSTOM_ID: voxel-generator-features
+:END:
+- *Caves* are "spaghetti" tunnels: a voxel is hollow where two 3D fBm fields are both within =threshold= of zero. Rock at least =min-depth= voxels thick is always kept above a tunnel. In smooth biomes, tunnel walls are smooth too.
+- *Sea:* every column whose surface is below =level= gets water from the surface up to =level=. Caves stay dry.
+- *Ores* (=lrg_voxel_noise_generator_add_ore()=) replace stone with a block, with a per-voxel probability and a Y range, using =lrg_voxel_hash3()=. The first matching ore wins.
+
+*** Stamps
+:PROPERTIES:
+:CUSTOM_ID: voxel-generator-stamps
+:END:
+=lrg_voxel_noise_generator_add_stamp(volume, chance, anchor_x, anchor_z, sink)= places any =LrgVoxelVolume= (a rock, a ruin, a statue, a model part) once per 16 x 16 cell, with probability =chance=:
+
+- at a hashed column of that cell, above the sea,
+- with the volume's =(anchor_x, anchor_z)= over the column, and its bottom =sink= voxels below the surface.
+
+Stamps only fill air, so they never cut terrain.
+
+*** Across chunk borders
+:PROPERTIES:
+:CUSTOM_ID: voxel-generator-borders
+:END:
+Trees and stamps belong to cells of the xz plane, not to chunks. When a chunk is generated:
+
+1. Every cell whose tree or stamp could reach the chunk is visited.
+2. Its placement is recomputed from the cell hash and =height_at()=.
+3. The part that falls inside the chunk is written: tree canopies first (air only), then trunks, then stamps.
+
+Each chunk therefore draws exactly its part of a canopy that spans four chunks, in any generation order.
+
+*** Recipes (.rvgen)
+:PROPERTIES:
+:CUSTOM_ID: voxel-generator-recipe
+:END:
+=lrg_voxel_noise_generator_new_from_file()= and =lrg_voxel_noise_generator_load_from_data()= read a recipe. Block names resolve through the generator's registry.
+
+#+begin_src yaml
+generator: noise                  # the only kind
+seed: 7
+terrain: { base: 34, amplitude: 11, scale: 0.011, octaves: 5 }
+mountains: { amplitude: 66, scale: 0.0035 }
+sea: { level: 30, block: water }
+caves: { scale: 0.032, threshold: 0.075, min-depth: 6 }   # "enabled: false" to keep settings but skip
+biome-scale: 0.0028
+biomes:
+  - name: tundra
+    temperature: [0.0, 0.32]      # optional, default [0, 1]
+    surface: snow
+    filler: stone
+    filler-depth: 1               # default 3
+    stone: stone
+  - name: highlands               # moss is "smooth: true" in the registry
+    temperature: [0.3, 0.7]
+    moisture: [0.56, 1.0]
+    surface: moss
+    filler: rock
+    stone: rock
+  - name: forest
+    moisture: [0.45, 1.0]
+    surface: grass
+    filler: dirt
+    stone: stone
+    trees: { density: 0.45, log: log, leaves: leaves }
+ores:
+  - { block: ore, chance: 0.012, min-y: -64, max-y: 26 }
+#+end_src
+
+Loading is all or nothing. The recipe is parsed into a scratch generator and copied over only when every key is valid: unknown keys, bad ranges, unknown blocks, wrong types and a generator other than =noise= all fail with =LRG_VOXEL_ERROR_PARSE=, leaving the settings as they were. An unreadable file fails with =LRG_VOXEL_ERROR_IO=. Stamps are code only (they are volumes), and loading a recipe keeps them.
+
+** Determinism
+:PROPERTIES:
+:CUSTOM_ID: voxel-generator-determinism
+:END:
+- Every decision is a function of integer world coordinates and the seed.
+- The noise is libregnum's own lattice hash.
+- The build's =-ffp-contract=off= keeps floating point identical on x86-64 and aarch64.
+
+=tests/golden/voxel-generator.golden= holds the checksums of fifteen chunks of a test recipe. A generator change that alters terrain must regenerate it (=LRG_UPDATE_GOLDEN=1=) and say so in the commit: every saved world built on the old output would now regenerate differently.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-generator-tests
+:END:
+=tests/test-voxel-generator.c=:
+
+- *Determinism:* identical chunks for a seed in any order and from four threads at once, and the golden file.
+- *Terrain:* heights against =height_at()=, sea filling, the default biome's layers.
+- *Biomes:* every biome appears over a wide area, and each column wears its biome's surface.
+- *Caves:* =min-depth= respected.
+- *Ores:* about 5% of eligible stone at a 5% chance, never above the range.
+- *Trees:* trunks on grass, and a chunk regenerated alone equals its part of a world assembled from neighbours.
+- *Stamps:* exactly one per cell.
+- *Smooth biomes:* density agrees with ids.
+- *Fast paths:* the empty-sky and solid-underground cases.
+- *Recipes:* thirteen malformed recipes that change nothing, and missing files.
+- *Hash:* distribution.

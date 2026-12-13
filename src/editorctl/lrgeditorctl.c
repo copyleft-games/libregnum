@@ -192,6 +192,9 @@ static const gchar *description =
 	"  terrain get|brush|stroke|sample|add-layer|remove-layer|set-layer|add-foliage|remove-foliage|\n"
 	"          set-foliage|rebake|save|create|show ... [key=value...]\n"
 	"                                   terrain (Terrain panel)\n"
+	"  voxel info|brush|apply|set|box|line|sphere|carve|fill|extrude|get|pick|raycast|import|export|\n"
+	"        save|create|show ... [key=value...]\n"
+	"                                   voxel worlds (Voxels panel; cells are [x,y,z] voxel coordinates)\n"
 	"  water get|set|set-wave|add-point|set-point|remove-point|save ... [key=value...]\n"
 	"                                   water (water editor)\n"
 	"  mixer show|open|create|set-default|get|effect-types|add-bus|remove-bus|set-bus|set-send|\n"
@@ -298,6 +301,7 @@ static const gchar *description =
 	"  lrgeditorctl particles add-module fx/sparks.rparticles 0 gravity; lrgeditorctl particles seek fx/sparks.rparticles 1.5\n"
 	"  lrgeditorctl weather preview fx/sky.rweather preset=clear transition_to=storm\n"
 	"  lrgeditorctl terrain stroke points=[[0,0],[4,0]] tool=raise radius=6 --node Island\n"
+	"  lrgeditorctl voxel create name=island; lrgeditorctl voxel box from=[0,0,0] to=[3,5,3] block=brick --node island\n"
 	"  lrgeditorctl water points-add 4 0 width=3 --node Lake\n"
 	"  lrgeditorctl mixer add-bus footsteps parent=sfx; lrgeditorctl audio set Speaker max_distance=30 bus=sfx\n"
 	"  lrgeditorctl tiles autopaint cells=[3,4,4,4] rule_tile=grass --node Ground\n"
@@ -3649,6 +3653,29 @@ static const M67Verb m67_weather_verbs[] = {
 	{ "render", "weather.render", { "@path", "file", NULL }, NULL, { NULL }, FALSE },
 };
 
+/* voxel info|brush|apply|set|box|line|sphere|carve|fill|extrude|get|pick|raycast|import|export|save|create|show
+ * (0.15.0; the voxel.* methods of lrg-editor-server-voxel.c and the Voxels panel) */
+static const M67Verb m67_voxel_verbs[] = {
+	{ "info", "voxel.info", { NULL }, NULL, { NULL }, TRUE },
+	{ "brush", "voxel.brush", { NULL }, NULL, { NULL }, FALSE },
+	{ "apply", "voxel.apply", { NULL }, NULL, { NULL }, TRUE },
+	{ "set", "voxel.set", { NULL }, NULL, { NULL }, TRUE },
+	{ "box", "voxel.box", { NULL }, NULL, { NULL }, TRUE },
+	{ "line", "voxel.line", { NULL }, NULL, { NULL }, TRUE },
+	{ "sphere", "voxel.sphere", { NULL }, NULL, { NULL }, TRUE },
+	{ "carve", "voxel.carve", { NULL }, NULL, { NULL }, TRUE },
+	{ "fill", "voxel.fill", { NULL }, NULL, { NULL }, TRUE },
+	{ "extrude", "voxel.extrude", { NULL }, NULL, { NULL }, TRUE },
+	{ "get", "voxel.get", { NULL }, NULL, { NULL }, TRUE },
+	{ "pick", "voxel.pick", { NULL }, NULL, { NULL }, TRUE },
+	{ "raycast", "voxel.raycast", { NULL }, NULL, { NULL }, TRUE },
+	{ "import", "voxel.import", { "@path", NULL }, NULL, { NULL }, TRUE },
+	{ "export", "voxel.export", { "@path", NULL }, NULL, { NULL }, TRUE },
+	{ "save", "voxel.save", { NULL }, NULL, { NULL }, FALSE },
+	{ "create", "voxel.create", { NULL }, NULL, { NULL }, FALSE },
+	{ "show", "voxel.show", { NULL }, NULL, { NULL }, FALSE },
+};
+
 /* terrain get|brush|stroke|sample|add-layer|remove-layer|set-layer|add-foliage|remove-foliage|set-foliage|rebake|save|create|show */
 static const M67Verb m67_terrain_verbs[] = {
 	{ "get", "terrain.get", { NULL }, NULL, { NULL }, TRUE },
@@ -3955,6 +3982,7 @@ static const struct
 	{ "particles", m67_particles_verbs, G_N_ELEMENTS (m67_particles_verbs) },
 	{ "weather", m67_weather_verbs, G_N_ELEMENTS (m67_weather_verbs) },
 	{ "terrain", m67_terrain_verbs, G_N_ELEMENTS (m67_terrain_verbs) },
+	{ "voxel", m67_voxel_verbs, G_N_ELEMENTS (m67_voxel_verbs) },
 	{ "water", m67_water_verbs, G_N_ELEMENTS (m67_water_verbs) },
 	{ "mixer", m67_mixer_verbs, G_N_ELEMENTS (m67_mixer_verbs) },
 	{ "audio", m67_audio_verbs, G_N_ELEMENTS (m67_audio_verbs) },
@@ -4276,7 +4304,7 @@ static const gchar *completion_script =
 	"\tesac\n"
 	"\tif [[ ${COMP_CWORD} -eq 1 ]]\n"
 	"\tthen\n"
-	"\t\tmapfile -t COMPREPLY < <(compgen -W 'sessions get describe create delete set rename move duplicate edit apply select run play stop game undo redo save reload validate open new view screenshot logs events call notify quit mcp completion version tiles timeline thumbnail meta vcs prefab code inspector hierarchy asset source profiler data palette preferences material shader shadergraph env post lod bake seq skel2d anim bonemap clip physics physasset nav bt fsm ai particles weather terrain water mixer audio tileset sprite debug lsp frame script vscript song foley memory network merge po collab scenes gizmo' -- \"${cur}\")\n"
+	"\t\tmapfile -t COMPREPLY < <(compgen -W 'sessions get describe create delete set rename move duplicate edit apply select run play stop game undo redo save reload validate open new view screenshot logs events call notify quit mcp completion version tiles timeline thumbnail meta vcs prefab code inspector hierarchy asset source profiler data palette preferences material shader shadergraph env post lod bake seq skel2d anim bonemap clip physics physasset nav bt fsm ai particles weather terrain voxel water mixer audio tileset sprite debug lsp frame script vscript song foley memory network merge po collab scenes gizmo' -- \"${cur}\")\n"
 	"\t\treturn\n"
 	"\tfi\n"
 	"\tcase \"${verb}\" in\n"
@@ -4327,6 +4355,7 @@ static const gchar *completion_script =
 	"\t\tparticles) mapfile -t COMPREPLY < <(compgen -W 'open create get kinds set add-emitter remove-emitter move-emitter duplicate-emitter add-module remove-module move-module select solo play restart seek preview stats save render' -- \"${cur}\") ;;\n"
 	"\t\tweather) mapfile -t COMPREPLY < <(compgen -W 'open create get kinds set add-preset remove-preset set-preset add-layer remove-layer move-layer set-layer set-param set-transition remove-transition select preview save render' -- \"${cur}\") ;;\n"
 	"\t\tterrain) mapfile -t COMPREPLY < <(compgen -W 'get brush stroke sample add-layer remove-layer set-layer add-foliage remove-foliage set-foliage rebake save create show' -- \"${cur}\") ;;\n"
+	"\t\tvoxel) mapfile -t COMPREPLY < <(compgen -W 'info brush apply set box line sphere carve fill extrude get pick raycast import export save create show' -- \"${cur}\") ;;\n"
 	"\t\twater) mapfile -t COMPREPLY < <(compgen -W 'get set set-wave add-point set-point remove-point save' -- \"${cur}\") ;;\n"
 	"\t\tmixer) mapfile -t COMPREPLY < <(compgen -W 'show open create set-default get effect-types add-bus remove-bus set-bus set-send remove-send add-effect remove-effect move-effect set-effect add-snapshot remove-snapshot set-snapshot capture-snapshot set-duck remove-duck preview meters save' -- \"${cur}\") ;;\n"
 	"\t\taudio) mapfile -t COMPREPLY < <(compgen -W 'get set curve buses formats' -- \"${cur}\") ;;\n"
@@ -4450,7 +4479,7 @@ dispatch (gchar  **argv,
 		const M67Verb *table = NULL;
 		gsize          n = 0;
 
-		/* nav bt fsm ai particles weather terrain water mixer audio tileset sprite */
+		/* nav bt fsm ai particles weather terrain voxel water mixer audio tileset sprite */
 		if (g_strcmp0 (verb, "tiles") != 0 && m67_lookup (verb, &table, &n))
 			return m67_run (verb, table, n, rest, error);
 	}
