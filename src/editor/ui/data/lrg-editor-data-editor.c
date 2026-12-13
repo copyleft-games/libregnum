@@ -1537,6 +1537,16 @@ chip (const gchar    *name,
 	return editor_chip_new (name, icon, label, func, data);
 }
 
+/* add_owned: add a widget made here; the container keeps it (the field
+ * that points at it borrows), so the creation reference is dropped */
+static void
+add_owned (LrgContainer *parent,
+           LrgWidget    *child)
+{
+	lrg_container_add_child (parent, child);
+	g_object_unref (child);
+}
+
 static void
 lrg_editor_data_editor_constructed (GObject *object)
 {
@@ -1571,21 +1581,21 @@ lrg_editor_data_editor_constructed (GObject *object)
 	lrg_widget_set_pointer_transparent (LRG_WIDGET (title), TRUE);
 	priv->title_widget = LRG_WIDGET (title);
 	lrg_widget_set_fill_weight (priv->title_widget, 1.0f);
-	lrg_container_add_child (LRG_CONTAINER (priv->toolbar), priv->title_widget);
+	add_owned (LRG_CONTAINER (priv->toolbar), priv->title_widget);
 	sep = LRG_WIDGET (lrg_custom_widget_new ());
 	lrg_widget_set_name (sep, "data-gap");
 	lrg_custom_widget_set_preferred_width (LRG_CUSTOM_WIDGET (sep), 10.0f);
 	lrg_custom_widget_set_preferred_height (LRG_CUSTOM_WIDGET (sep), 4.0f);
-	lrg_container_add_child (LRG_CONTAINER (priv->toolbar), sep);
+	add_owned (LRG_CONTAINER (priv->toolbar), sep);
 	priv->save_chip = chip ("data-save", LRG_ICON_DOWNLOAD, "Save", on_save_chip, self);
 	priv->revert_chip = chip ("data-revert", LRG_ICON_REFRESH, "Revert", on_revert_chip, self);
 	priv->validate_chip = chip ("data-validate", LRG_ICON_CHECK, "Validate", on_validate_chip, self);
 	priv->issues_chip = chip ("data-issues", LRG_ICON_CHECK, "Valid", on_issues_chip, self);
-	lrg_container_add_child (LRG_CONTAINER (priv->toolbar), priv->save_chip);
-	lrg_container_add_child (LRG_CONTAINER (priv->toolbar), priv->revert_chip);
-	lrg_container_add_child (LRG_CONTAINER (priv->toolbar), priv->validate_chip);
-	lrg_container_add_child (LRG_CONTAINER (priv->toolbar), priv->issues_chip);
-	lrg_container_add_child (LRG_CONTAINER (self), LRG_WIDGET (priv->toolbar));
+	add_owned (LRG_CONTAINER (priv->toolbar), priv->save_chip);
+	add_owned (LRG_CONTAINER (priv->toolbar), priv->revert_chip);
+	add_owned (LRG_CONTAINER (priv->toolbar), priv->validate_chip);
+	add_owned (LRG_CONTAINER (priv->toolbar), priv->issues_chip);
+	add_owned (LRG_CONTAINER (self), LRG_WIDGET (priv->toolbar));
 
 	/* banner: message | Reload | Keep mine */
 	priv->banner = lrg_hbox_new ();
@@ -1599,13 +1609,13 @@ lrg_editor_data_editor_constructed (GObject *object)
 	lrg_widget_set_name (priv->banner_label, "data-banner-text");
 	lrg_widget_set_fill_weight (priv->banner_label, 1.0f);
 	lrg_widget_set_pointer_transparent (priv->banner_label, TRUE);
-	lrg_container_add_child (LRG_CONTAINER (priv->banner), priv->banner_label);
-	lrg_container_add_child (LRG_CONTAINER (priv->banner),
+	add_owned (LRG_CONTAINER (priv->banner), priv->banner_label);
+	add_owned (LRG_CONTAINER (priv->banner),
 	                         chip ("data-banner-reload", LRG_ICON_REFRESH, "Reload", on_reload_chip, self));
-	lrg_container_add_child (LRG_CONTAINER (priv->banner),
+	add_owned (LRG_CONTAINER (priv->banner),
 	                         chip ("data-banner-keep", LRG_ICON_CHECK, "Keep mine", on_keep_chip, self));
 	lrg_widget_set_visible (LRG_WIDGET (priv->banner), FALSE);
-	lrg_container_add_child (LRG_CONTAINER (self), LRG_WIDGET (priv->banner));
+	add_owned (LRG_CONTAINER (self), LRG_WIDGET (priv->banner));
 
 	/* issues list */
 	priv->issues_model = g_list_store_new (DATA_TYPE_ISSUE_ROW);
@@ -1617,7 +1627,7 @@ lrg_editor_data_editor_constructed (GObject *object)
 	g_signal_connect_object (priv->issues_view, "selection-changed", G_CALLBACK (on_issue_selection), self, 0);
 	g_signal_connect_object (priv->issues_view, "row-activated", G_CALLBACK (on_issue_activated), self, 0);
 	lrg_widget_set_visible (LRG_WIDGET (priv->issues_view), FALSE);
-	lrg_container_add_child (LRG_CONTAINER (self), LRG_WIDGET (priv->issues_view));
+	add_owned (LRG_CONTAINER (self), LRG_WIDGET (priv->issues_view));
 
 	/* the document */
 	g_signal_connect_object (priv->document, "changed", G_CALLBACK (on_doc_changed), self, 0);

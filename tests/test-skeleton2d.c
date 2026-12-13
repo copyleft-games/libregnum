@@ -423,9 +423,13 @@ test_skinning (void)
 	{
 		g_autoptr(LrgSkinnedSprite) quad = lrg_skinned_sprite_new_quad (60, -5, 10, 10, -1);
 		const gfloat               *p;
+		const gfloat               *pal;
 		guint                       np;
 
-		lrg_skinned_sprite_deform (quad, lrg_skeleton2d_get_palette (skel, &np), np, 1);
+		/* np is written by get_palette: read it after that call, not as
+		 * a sibling argument (argument order is unspecified in C) */
+		pal = lrg_skeleton2d_get_palette (skel, &np);
+		lrg_skinned_sprite_deform (quad, pal, np, 1);
 		p = lrg_skinned_sprite_get_deformed (quad, NULL);
 		/* (60, -5) on fore -> (55, 10) */
 		g_assert_cmpfloat_with_epsilon (p[0], 55.0f, EPS);
@@ -1941,6 +1945,7 @@ test_gpu_world_arm (void)
 	comp = lrg_skeleton2d_component_new_with_skeleton (skel);
 	lrg_game_object_add_component (obj, LRG_COMPONENT (comp));
 	lrg_world_add_object (world, obj);
+	g_object_unref (obj);   /* the world holds its own reference */
 	g_assert_true (lrg_skeleton2d_component_play (comp, "bend", FALSE));
 	lrg_world_update (world, 1.0f);   /* the clip ends: forearm at 90 degrees */
 
@@ -2013,6 +2018,7 @@ test_gpu_figure (void)
 		g_object_set (c, "show-bones", i == 0, "flip-x", i == 1, "scale", i == 1 ? 1.2f : 1.0f, NULL);
 		lrg_game_object_add_component (objs[i], LRG_COMPONENT (c));
 		lrg_world_add_object (world, objs[i]);
+		g_object_unref (objs[i]);   /* the world holds its own reference */
 		lrg_skeleton2d_component_play (c, "walk", TRUE);
 		if (i == 2)
 		{

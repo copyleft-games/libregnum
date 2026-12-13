@@ -771,7 +771,7 @@ p_channels (JsonObject  *p,
 		return NULL;
 	}
 	arr = json_node_get_array (n);
-	out = g_ptr_array_new ();
+	out = g_ptr_array_new_with_free_func (g_free);  /* the error path frees the names */
 	for (i = 0; i < json_array_get_length (arr); i++)
 	{
 		JsonNode    *e = json_array_get_element (arr, i);
@@ -788,6 +788,7 @@ p_channels (JsonObject  *p,
 		g_ptr_array_add (out, g_strdup (s));
 	}
 	g_ptr_array_add (out, NULL);
+	g_ptr_array_set_free_func (out, NULL);  /* the strings go to the caller */
 	return (gchar **) g_ptr_array_free (out, FALSE);
 }
 

@@ -294,8 +294,8 @@ test_grids (EditorAppFixture *f,
 	g_assert_true (lrg_editor_mixer_editor_select (ed, "dialogue", NULL));
 	efx_frames (f, 2);
 	src = lrg_property_grid_get_source (lrg_editor_mixer_editor_get_bus_grid (ed), 0);
-	g_assert_nonnull (lrg_property_source_find_property (src, "volume"));
-	g_assert_nonnull (lrg_property_source_find_property (src, "parent"));
+	g_assert_true (efx_has_property (src, "volume"));
+	g_assert_true (efx_has_property (src, "parent"));
 	g_value_init (&v, G_TYPE_DOUBLE);
 	g_value_set_double (&v, -3.5);
 	g_assert_true (lrg_property_source_set_value (src, "volume", &v));
@@ -324,7 +324,7 @@ test_grids (EditorAppFixture *f,
 	g_assert_nonnull (lrg_editor_mixer_editor_get_selected_effect (ed));
 	efx_frames (f, 2);
 	src = lrg_property_grid_get_source (lrg_editor_mixer_editor_get_bus_grid (ed), 0);
-	g_assert_nonnull (lrg_property_source_find_property (src, "enabled"));
+	g_assert_true (efx_has_property (src, "enabled"));
 
 	/* the remove control removes the selected effect */
 	click_named (f, "mixer-remove");

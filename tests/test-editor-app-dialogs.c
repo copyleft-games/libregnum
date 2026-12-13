@@ -43,6 +43,15 @@ typedef EditorAppFixture Fixture;
  * Helpers
  * ========================================================================== */
 
+/* have_program: whether @name is on PATH (frees the found path) */
+static gboolean
+have_program (const gchar *name)
+{
+	g_autofree gchar *found = g_find_program_in_path (name);
+
+	return found != NULL;
+}
+
 static void
 new_project (Fixture *f)
 {
@@ -67,6 +76,16 @@ ui_dialog (Fixture *f)
 	JsonNode           *d = json_object_get_member (json_node_get_object (r), "dialog");
 
 	return JSON_NODE_HOLDS_NULL (d) ? NULL : g_strdup (json_node_get_string (d));
+}
+
+/* dialog_is: whether the open dialog is @id (NULL: none); frees the reply */
+static gboolean
+dialog_is (Fixture     *f,
+           const gchar *id)
+{
+	g_autofree gchar *d = ui_dialog (f);
+
+	return g_strcmp0 (d, id) == 0;
 }
 
 static gboolean
@@ -270,7 +289,7 @@ test_preferences_theme (Fixture       *f,
 	/* Escape closes and saves editor.yaml */
 	efx_key (f, GRL_KEY_ESCAPE, NOMOD);
 	efx_frames (f, 30);
-	g_assert_null (ui_dialog (f));
+	g_assert_true (dialog_is (f, NULL));
 	yaml = read_file (settings);
 	g_assert_nonnull (strstr (yaml, "catppuccin-macchiato"));
 }
@@ -317,7 +336,7 @@ test_preferences_keybinding (Fixture       *f,
 	/* Closing the dialog re-enables shortcuts: Ctrl+J toggles visibility */
 	efx_key (f, GRL_KEY_ESCAPE, NOMOD);
 	efx_frames (f, 30);
-	g_assert_null (ui_dialog (f));
+	g_assert_true (dialog_is (f, NULL));
 	ground = node_named (f, "Ground");
 	g_assert_nonnull (ground);
 	lrg_editor_select (f->editor, ground, FALSE);
@@ -377,7 +396,7 @@ test_preferences_reset_all (Fixture       *f,
 	g_assert_cmpstr (theme, !=, "daylight");
 	g_assert_cmpstr (layout_after, ==, layout_before);
 	g_assert_null (lrg_editor_settings_get_keybinding (lrg_editor_app_get_settings (f->app), "file.save"));
-	g_assert_cmpstr (ui_dialog (f), ==, "preferences");
+	g_assert_true (dialog_is (f, "preferences"));
 	(void) prefs;
 }
 
@@ -471,7 +490,7 @@ test_palette_quick_open (Fixture       *f,
 	text = read_file (main_level);
 	second = write_file (f, "levels/second.rlevel", text);
 	script = write_file (f, "scripts/quick.lua", "return 1\n");
-	write_file (f, ".hidden/secret.lua", "return 2\n");
+	g_free (write_file (f, ".hidden/secret.lua", "return 2\n"));
 
 	/* Ctrl+P: the file list arrives from the worker thread */
 	efx_key (f, GRL_KEY_P, CTRL);
@@ -535,7 +554,7 @@ test_project_settings (Fixture       *f,
 	efx_frames (f, 2);
 	click_dialog_button (f, "Save");
 	efx_frames (f, 30);
-	g_assert_null (ui_dialog (f));
+	g_assert_true (dialog_is (f, NULL));
 
 	reopened = lrg_project_open (f->project, &error);
 	g_assert_no_error (error);
@@ -573,7 +592,7 @@ test_new_script (Fixture       *f,
 	lrg_combo_box_set_selected (LRG_COMBO_BOX (popup_find (f, "script-language")), 1);
 	click_dialog_button (f, "Create");
 	efx_frames (f, 30);
-	g_assert_null (ui_dialog (f));
+	g_assert_true (dialog_is (f, NULL));
 
 	path = g_build_filename (f->project, "scripts", "mover.py", NULL);
 	g_assert_true (g_file_test (path, G_FILE_TEST_EXISTS));
@@ -909,7 +928,7 @@ test_plugin_dock (Fixture      *f,
 	const gchar *last;
 
 	(void) data;
-	if (g_find_program_in_path ("gcc") == NULL)
+	if (!have_program ("gcc"))
 	{
 		g_test_skip ("gcc is not on PATH");
 		return;

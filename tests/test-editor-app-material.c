@@ -809,6 +809,7 @@ test_assets_render_assets (EditorAppFixture *f,
 {
 	g_autofree gchar     *prefab = NULL;
 	g_autofree gchar     *mat = NULL;
+	g_autofree gchar     *mat_dir = NULL;
 	g_autofree gchar     *variant = NULL;
 	g_autofree gchar     *pvariant = NULL;
 	LrgEditorAssetsPanel *panel;
@@ -818,7 +819,8 @@ test_assets_render_assets (EditorAppFixture *f,
 	mat = write_project_file (f, "materials/base.rmat", BASE_RMAT);
 	efx_frame (f);
 	panel = assets_panel (f);
-	g_assert_true (lrg_editor_assets_panel_set_directory (panel, g_path_get_dirname (mat)));
+	mat_dir = g_path_get_dirname (mat);
+	g_assert_true (lrg_editor_assets_panel_set_directory (panel, mat_dir));
 	efx_frame (f);
 
 	lrg_widget_activate_action (LRG_WIDGET (panel), "assets.new-material", NULL);

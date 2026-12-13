@@ -978,7 +978,7 @@ test_rig_ipc (EditorAppFixture *f,
 	g_autofree gchar *reply = NULL;
 	JsonObject       *o;
 
-	write_project_file (f, "readme.txt", "x");
+	g_free (write_project_file (f, "readme.txt", "x"));
 	png = write_png (f, "art/body.png", 40, 60, 40, 120, 220);
 
 	{
@@ -1021,7 +1021,7 @@ test_rig_ipc (EditorAppFixture *f,
 		g_assert_cmpstr (json_object_get_string_member (o, "name"), ==, "body");
 		g_assert_cmpint (json_object_get_int_member (o, "vertices"), ==, 8);
 	}
-	efx_ipc_result (f, "{'id':8,'method':'skel2d.set_slot','params':{'path':'rigs/hero.rskel2d','slot':'body','attachment':'body','color':[1,0.9,0.9]}}");
+	efx_ipc_ok (f, "{'id':8,'method':'skel2d.set_slot','params':{'path':'rigs/hero.rskel2d','slot':'body','attachment':'body','color':[1,0.9,0.9]}}");
 	{
 		g_autoptr(JsonNode) r = efx_ipc_result (f, "{'id':9,'method':'skel2d.mesh','params':{'path':'rigs/hero.rskel2d','slot':'body','name':'body','add':[[0,-30]],'triangulate':true}}");
 
@@ -1037,13 +1037,13 @@ test_rig_ipc (EditorAppFixture *f,
 
 		g_assert_cmpint (json_object_get_int_member (result_object (r), "changed"), >, 0);
 	}
-	efx_ipc_result (f, "{'id':12,'method':'skel2d.skin','params':{'path':'rigs/hero.rskel2d','name':'armor','op':'add'}}");
+	efx_ipc_ok (f, "{'id':12,'method':'skel2d.skin','params':{'path':'rigs/hero.rskel2d','name':'armor','op':'add'}}");
 	{
 		g_autoptr(JsonNode) r = efx_ipc_result (f, "{'id':13,'method':'skel2d.skin','params':{'path':'rigs/hero.rskel2d','name':'default'}}");
 
 		g_assert_cmpstr (json_object_get_string_member (result_object (r), "active"), ==, "default");
 	}
-	efx_ipc_result (f, "{'id':14,'method':'skel2d.clip','params':{'path':'rigs/hero.rskel2d','name':'idle','op':'add','duration':2,'loop':true}}");
+	efx_ipc_ok (f, "{'id':14,'method':'skel2d.clip','params':{'path':'rigs/hero.rskel2d','name':'idle','op':'add','duration':2,'loop':true}}");
 	{
 		g_autoptr(JsonNode) r = efx_ipc_result (f, "{'id':15,'method':'skel2d.key','params':{'path':'rigs/hero.rskel2d','target':'spine','channel':'rotate','time':1,'values':[10],'curve':[0.42,0,0.58,1]}}");
 		JsonArray          *keys = json_object_get_array_member (result_object (r), "keys");
@@ -1051,7 +1051,7 @@ test_rig_ipc (EditorAppFixture *f,
 		g_assert_cmpuint (json_array_get_length (keys), ==, 1);
 		g_assert_cmpstr (json_object_get_string_member (json_array_get_object_element (keys, 0), "curve"), ==, "bezier");
 	}
-	efx_ipc_result (f, "{'id':16,'method':'skel2d.key','params':{'path':'rigs/hero.rskel2d','target':'body','channel':'attachment','time':0.5,'attachment':null}}");
+	efx_ipc_ok (f, "{'id':16,'method':'skel2d.key','params':{'path':'rigs/hero.rskel2d','target':'body','channel':'attachment','time':0.5,'attachment':null}}");
 	{
 		g_autoptr(JsonNode) r = efx_ipc_result (f, "{'id':17,'method':'skel2d.play','params':{'path':'rigs/hero.rskel2d','clip':'idle','time':0.5,'loop':true}}");
 
@@ -1067,14 +1067,14 @@ test_rig_ipc (EditorAppFixture *f,
 
 		g_assert_cmpstr (json_object_get_string_member (result_object (r), "bone"), ==, "spine");
 	}
-	efx_ipc_result (f, "{'id':20,'method':'skel2d.add_slot','params':{'path':'rigs/hero.rskel2d','name':'cape','bone':'root'}}");
+	efx_ipc_ok (f, "{'id':20,'method':'skel2d.add_slot','params':{'path':'rigs/hero.rskel2d','name':'cape','bone':'root'}}");
 	{
 		g_autoptr(JsonNode) r = efx_ipc_result (f, "{'id':21,'method':'skel2d.draw_order','params':{'path':'rigs/hero.rskel2d','order':['cape','body']}}");
 		JsonArray          *order = json_object_get_array_member (result_object (r), "order");
 
 		g_assert_cmpstr (json_array_get_string_element (order, 0), ==, "cape");
 	}
-	efx_ipc_result (f, "{'id':22,'method':'skel2d.remove_slot','params':{'path':'rigs/hero.rskel2d','slot':'cape'}}");
+	efx_ipc_ok (f, "{'id':22,'method':'skel2d.remove_slot','params':{'path':'rigs/hero.rskel2d','slot':'cape'}}");
 	{
 		g_autoptr(JsonNode) r = efx_ipc_result (f, "{'id':23,'method':'skel2d.get','params':{'path':'rigs/hero.rskel2d'}}");
 
@@ -1090,8 +1090,8 @@ test_rig_ipc (EditorAppFixture *f,
 
 		g_assert_cmpstr (json_object_get_string_member (result_object (r), "removed"), ==, "body");
 	}
-	efx_ipc_result (f, "{'id':25,'method':'skel2d.remove_bone','params':{'path':'rigs/hero.rskel2d','bone':'spine'}}");
-	efx_ipc_result (f, "{'id':26,'method':'skel2d.save','params':{'path':'rigs/hero.rskel2d'}}");
+	efx_ipc_ok (f, "{'id':25,'method':'skel2d.remove_bone','params':{'path':'rigs/hero.rskel2d','bone':'spine'}}");
+	efx_ipc_ok (f, "{'id':26,'method':'skel2d.save','params':{'path':'rigs/hero.rskel2d'}}");
 	{
 		g_autofree gchar       *abs = g_build_filename (f->project, "rigs/hero.rskel2d", NULL);
 		g_autoptr(GError)       error = NULL;

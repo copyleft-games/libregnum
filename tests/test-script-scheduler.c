@@ -158,6 +158,9 @@ test_condition_wait (void)
     Waiter wb = { NULL, 0, FALSE, 1.0 };
     guint i;
 
+    /* the frame budget is wall-clock time: lift it so a slow run
+     * (valgrind, a loaded machine) does not defer b to the next frame */
+    lrg_script_scheduler_set_frame_budget_us (scheduler, G_GINT64_CONSTANT (60000000));
     wa.flag = &flag;
     wb.flag = &never;
     a = lrg_script_task_callback_new (condition_step, &wa, NULL);

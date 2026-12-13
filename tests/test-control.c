@@ -936,6 +936,7 @@ test_server_events (Fixture       *fixture,
     g_free (reply);
     reply = raw_line (caller, "publish combat");
     g_assert_cmpstr (reply, ==, "OK null");
+    g_clear_pointer (&reply, g_free);
 
     event = lrg_control_client_read_event (watcher, 3000, &error);
     g_assert_no_error (error);

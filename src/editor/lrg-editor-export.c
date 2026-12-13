@@ -44,7 +44,13 @@ m_profiles (LrgEditorServer *server,
 	ids = lrg_pack_writer_profile_ids ();
 	for (i = 0; ids[i] != NULL; i++)
 		json_array_add_string_element (arr, ids[i]);
-	return json_node_init_array (json_node_new (JSON_NODE_ARRAY), arr);
+	{
+		JsonNode *node = json_node_new (JSON_NODE_ARRAY);
+
+		/* take: init_array would add a second reference */
+		json_node_take_array (node, arr);
+		return node;
+	}
 }
 
 static JsonNode *
@@ -84,7 +90,13 @@ m_run (LrgEditorServer *server,
 	json_object_set_string_member (obj, "profile", profile);
 	json_object_set_string_member (obj, "output", output);
 	json_object_set_string_member (obj, "log", lrg_pack_writer_get_log (writer));
-	return json_node_init_object (json_node_new (JSON_NODE_OBJECT), obj);
+	{
+		JsonNode *node = json_node_new (JSON_NODE_OBJECT);
+
+		/* take: init_object would add a second reference */
+		json_node_take_object (node, obj);
+		return node;
+	}
 }
 
 void

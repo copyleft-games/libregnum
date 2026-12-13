@@ -183,8 +183,10 @@ merge_deletions (Merge *merge)
 		parent = lrg_node_get_parent (result_n);
 		if (parent == NULL)
 			continue;
-		lrg_node_remove_child (parent, result_n);
+		/* drop the index entry first: @guid can be the removed node's own
+		 * string, freed when remove_child drops the last reference */
 		g_hash_table_remove (merge->result, guid);
+		lrg_node_remove_child (parent, result_n);
 	}
 }
 

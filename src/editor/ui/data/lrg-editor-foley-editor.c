@@ -933,8 +933,8 @@ enum_menu (GType        type,
 
 	for (i = 0; i < klass->n_values; i++)
 	{
-		g_autofree gchar *detailed = g_action_print_detailed_name (action,
-		                                                           g_variant_new_string (klass->values[i].value_nick));
+		g_autoptr(GVariant) target = g_variant_ref_sink (g_variant_new_string (klass->values[i].value_nick));
+		g_autofree gchar *detailed = g_action_print_detailed_name (action, target);
 		g_autofree gchar *label = pretty (klass->values[i].value_nick);
 
 		g_menu_append (menu, label, detailed);

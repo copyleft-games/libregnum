@@ -316,13 +316,14 @@ test_boxed (void)
 {
     g_autoptr(LrgByteReader) reader = NULL;
     LrgByteReader *copy;
+    g_autofree gchar *name = NULL;
 
     reader = lrg_byte_reader_new_from_data (NULL, 0, LRG_BYTE_ORDER_LITTLE_ENDIAN);
     copy = g_boxed_copy (LRG_TYPE_BYTE_READER, reader);
     g_assert_true (copy == reader);
     g_boxed_free (LRG_TYPE_BYTE_READER, copy);
-    g_assert_cmpstr (g_enum_to_string (LRG_TYPE_BYTE_ORDER, LRG_BYTE_ORDER_BIG_ENDIAN), ==,
-                     "LRG_BYTE_ORDER_BIG_ENDIAN");
+    name = g_enum_to_string (LRG_TYPE_BYTE_ORDER, LRG_BYTE_ORDER_BIG_ENDIAN);
+    g_assert_cmpstr (name, ==, "LRG_BYTE_ORDER_BIG_ENDIAN");
 }
 
 int

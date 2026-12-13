@@ -1353,7 +1353,12 @@ palette_model (void)
 			g_hash_table_insert (submenus, (gpointer) category, sub);
 			g_ptr_array_add (order, (gpointer) category);
 		}
-		detailed = g_action_print_detailed_name ("vscript.add-node", g_variant_new_string (types[i]));
+		{
+			/* print_detailed_name does not consume a floating target */
+			g_autoptr(GVariant) target = g_variant_ref_sink (g_variant_new_string (types[i]));
+
+			detailed = g_action_print_detailed_name ("vscript.add-node", target);
+		}
 		g_menu_append (sub, title != NULL ? title : types[i], detailed);
 	}
 	for (i = 0; i < order->len; i++)

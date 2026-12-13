@@ -5569,8 +5569,13 @@ m_clip_set_morph (LrgEditorServer *server, JsonObject *params, gpointer user_dat
 
 	if (self == NULL)
 		return NULL;
-	if (m_clip_preview (server, params, user_data, error) == NULL)
-		return NULL;
+	{
+		/* opens or updates the preview; only success matters here */
+		g_autoptr(JsonNode) preview = m_clip_preview (server, params, user_data, error);
+
+		if (preview == NULL)
+			return NULL;
+	}
 	cp = self->clip;
 	mesh = cp != NULL && cp->view != NULL ? editor_anim_view_get_mesh (cp->view) : NULL;
 	targets = mesh != NULL ? lrg_skinned_mesh_get_morph_targets (mesh) : NULL;

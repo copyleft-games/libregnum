@@ -366,7 +366,9 @@ test_field_state (void)
     g_clear_error (&error);
     assert_fields_equal (a, b);
 
-    g_assert_false (lrg_weather_field_restore_state (b, g_variant_new_int32 (4), &error));
+    g_clear_pointer (&bad, g_variant_unref);
+    bad = g_variant_ref_sink (g_variant_new_int32 (4));
+    g_assert_false (lrg_weather_field_restore_state (b, bad, &error));
     g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
 }
 

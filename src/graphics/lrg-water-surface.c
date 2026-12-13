@@ -29,6 +29,7 @@
 #include "lrg-log.h"
 #include "core/lrg-prewarm.h"
 #include "graphics/lrg-glsl-private.h"
+#include "graphics/lrg-raylib-free-private.h"
 
 /* the material map the scene copy is bound to (raylib binds every map
  * with a texture to its own unit); the albedo map stays the default */
@@ -235,11 +236,9 @@ patch_free (gpointer data)
         UnloadMesh (patch->mesh);
     else
     {
-        /* UnloadMesh() would free these; without GL free them here */
-        MemFree (patch->mesh.vertices);
-        MemFree (patch->mesh.texcoords);
-        MemFree (patch->mesh.colors);
-        MemFree (patch->mesh.indices);
+        /* UnloadMesh() would free these (and the vboId table of an
+         * uploaded mesh); without GL free them here */
+        lrg_mesh_free_cpu (&patch->mesh);
     }
     g_free (patch->positions);
     g_free (patch->foam);
@@ -254,6 +253,15 @@ lrg_water_surface_finalize (GObject *object)
 
     if (IsWindowReady ())
         lrg_water_surface_release_gpu (self);
+    else if (self->shader_ok)
+    {
+        /* the window went first: free what raylib allocated on the CPU
+         * for the shader and its material (patch_free does the meshes) */
+        MemFree (self->material.maps);
+        self->material.maps = NULL;
+        lrg_shader_free_cpu (&self->shader);
+        self->shader_ok = FALSE;
+    }
     g_clear_pointer (&self->patches, g_ptr_array_unref);
 
     G_OBJECT_CLASS (lrg_water_surface_parent_class)->finalize (object);

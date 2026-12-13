@@ -2181,13 +2181,14 @@ add_breakpoint_internal (LrgScriptDebugger *self,
 		            bp->line == line && same_path (bp->file, canon);
 		if (same_node || same_line)
 		{
-			g_object_ref (bp);
+			/* (transfer none): the debugger's array keeps it alive */
 			g_mutex_unlock (&self->mutex);
 			return bp;
 		}
 	}
+	/* the array takes the creation reference; the caller borrows */
 	created = breakpoint_new (self, self->next_bp_id++, canon, line, node_id);
-	g_ptr_array_add (self->breakpoints, g_object_ref (created));
+	g_ptr_array_add (self->breakpoints, created);
 	rebuild_lines_locked (self);
 	g_mutex_unlock (&self->mutex);
 	debug_update_all (self);

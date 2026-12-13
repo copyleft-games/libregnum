@@ -448,7 +448,16 @@ lrg_screenshot_new_from_render_texture (GrlRenderTexture *texture)
 
     g_return_val_if_fail (GRL_IS_RENDER_TEXTURE (texture), NULL);
 
-    image = grl_texture_to_image (grl_render_texture_get_texture (texture));
+    {
+
+    	/* get_texture is (transfer full) */
+
+    	g_autoptr(GrlTexture) color = grl_render_texture_get_texture (texture);
+
+
+    	image = grl_texture_to_image (color);
+
+    }
     if (image == NULL)
         return NULL;
     /* render textures are stored bottom up */

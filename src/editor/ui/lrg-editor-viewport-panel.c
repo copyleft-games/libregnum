@@ -3231,7 +3231,12 @@ editor_viewport_panel_screenshot (LrgEditorViewportPanel  *self,
 		             "No viewport image (the editor is headless or the viewport is hidden)");
 		return FALSE;
 	}
-	image = grl_texture_to_image (grl_render_texture_get_texture (target));
+	{
+		/* get_texture is (transfer full) */
+		g_autoptr(GrlTexture) color = grl_render_texture_get_texture (target);
+
+		image = grl_texture_to_image (color);
+	}
 	if (image == NULL)
 	{
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Could not read the viewport image back");
@@ -4007,7 +4012,11 @@ sync_anim_action (LrgEditorViewportPanel *self,
 	GAction *action = self->actions != NULL ? g_action_map_lookup_action (G_ACTION_MAP (self->actions), name) : NULL;
 
 	if (action != NULL)
-		g_simple_action_set_state (G_SIMPLE_ACTION (action), g_variant_new_boolean (value));
+	{
+		g_autoptr(GVariant) state = g_variant_ref_sink (g_variant_new_boolean (value));
+
+		g_simple_action_set_state (G_SIMPLE_ACTION (action), state);
+	}
 }
 
 void

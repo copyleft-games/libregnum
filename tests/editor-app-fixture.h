@@ -297,6 +297,26 @@ efx_ipc_result (EditorAppFixture *f,
 	return json_node_copy (json_object_get_member (o, "result"));
 }
 
+/* efx_has_property: whether @src lists @name (find_property returns a
+ * reference; this drops it) */
+G_GNUC_UNUSED static gboolean
+efx_has_property (LrgPropertySource *src,
+                  const gchar       *name)
+{
+	g_autoptr(LrgPropertyInfo) info = lrg_property_source_find_property (src, name);
+
+	return info != NULL;
+}
+
+/* efx_ipc_ok: an IPC call made for its effect: fails the test on an error
+ * reply, drops the result */
+G_GNUC_UNUSED static void
+efx_ipc_ok (EditorAppFixture *f,
+            const gchar      *request)
+{
+	json_node_unref (efx_ipc_result (f, request));
+}
+
 /* A named widget anywhere under the canvas (lrg_widget_set_name). */
 G_GNUC_UNUSED static LrgWidget *
 efx_find (EditorAppFixture *f,

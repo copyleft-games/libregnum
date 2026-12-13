@@ -3353,10 +3353,13 @@ lrg_canvas_update (LrgCanvas *self,
 
 	for (i = 0; i < self->popups->len; i++)
 	{
-		PopupEntry *e = &g_array_index (self->popups, PopupEntry, i);
+		g_autoptr(LrgWidget) popup = g_object_ref (g_array_index (self->popups, PopupEntry, i).popup);
 
-		busy |= lrg_widget_step (e->popup, delta_time);
-		busy |= lrg_spring_step (&e->veil, delta_time);
+		/* stepping a popup can open or close popups (a submenu timer),
+		 * which moves or shrinks the array: look the entry up again */
+		busy |= lrg_widget_step (popup, delta_time);
+		if (i < self->popups->len && g_array_index (self->popups, PopupEntry, i).popup == popup)
+			busy |= lrg_spring_step (&g_array_index (self->popups, PopupEntry, i).veil, delta_time);
 	}
 
 	for (i = 0; i < self->overlays->len; i++)

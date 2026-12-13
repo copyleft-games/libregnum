@@ -1314,7 +1314,14 @@ targets automate detection across the 85-file test suite:
   (`tests/test-run-tests-parallel.sh`). Never gate on a serial valgrind run.
 - `run-valgrind` sets `LRG_TEST_MEMCHECK=1`: a test that times itself or
   renders minutes of output does less under it (see `test-broadphase`,
-  `test-music-demo`), since valgrind is 30-50x slower.
+  `test-music-demo`), since valgrind is 30-50x slower. Only definite leaks
+  fail the run; llvmpipe JIT frames are suppressed with `obj:???` (object-less
+  frames only).
+- UI ownership: `lrg_container_add_child()` (and `insert_child_at`,
+  `lrg_tab_view_add_tab`) take their own reference; `LrgWidget` is a plain
+  GObject, not floating. Unref a widget you created after adding it.
+- `json_node_init_array/object()` add a reference to the container; for a
+  fresh array or object use `json_node_take_*()` or `json_object_set_*_member()`.
 
 Any ASan/UBSan report or valgrind "definite leak" is a real defect — file it;
 do not add a suppression to `tests/valgrind.supp` unless confirmed benign.

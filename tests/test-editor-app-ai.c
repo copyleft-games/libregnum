@@ -734,7 +734,11 @@ test_fsm_canvas (EditorAppFixture *f,
 	lrg_node_graph_select_node (canvas, lrg_node_graph_get_node (canvas, "dead"), FALSE);
 	lrg_node_graph_delete_selection (canvas);
 	efx_frames (f, 2);
-	g_assert_false (g_strv_contains ((const gchar * const *) lrg_editor_fsm_editor_dup_state_paths (fsm), "dead"));
+	{
+		g_auto(GStrv) paths = lrg_editor_fsm_editor_dup_state_paths (fsm);
+
+		g_assert_false (g_strv_contains ((const gchar * const *) paths, "dead"));
+	}
 	g_assert_cmpuint (lrg_editor_fsm_editor_get_transition_count (fsm, ""), ==, 0);
 
 	/* save: the engine reads the file */

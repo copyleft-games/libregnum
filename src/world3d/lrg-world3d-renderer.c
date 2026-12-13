@@ -67,6 +67,7 @@
 #include <raylib.h>
 #include <rlgl.h>
 #include "graphics/lrg-glsl-private.h"
+#include "graphics/lrg-raylib-free-private.h"
 
 #define RENDER_LOG_DOMAIN "Libregnum-World3D-Render"
 
@@ -1056,6 +1057,28 @@ release_resources (LrgWorld3DRenderer *self,
 			UnloadShader (self->overdraw);
 		if (self->has_uv)
 			UnloadShader (self->uv);
+	}
+	else
+	{
+		/* the window went first: the GPU objects went with the context,
+		 * the CPU arrays raylib made for them are still ours */
+		lrg_mesh_free_cpu (&self->cube);
+		lrg_mesh_free_cpu (&self->sphere);
+		lrg_mesh_free_cpu (&self->plane);
+		lrg_mesh_free_cpu (&self->cylinder);
+		lrg_mesh_free_cpu (&self->cone);
+		lrg_mesh_free_cpu (&self->torus);
+		lrg_mesh_free_cpu (&self->disc);
+		if (self->has_lit)
+			lrg_shader_free_cpu (&self->lit);
+		if (self->has_unlit)
+			lrg_shader_free_cpu (&self->unlit);
+		if (self->has_normals)
+			lrg_shader_free_cpu (&self->normals);
+		if (self->has_overdraw)
+			lrg_shader_free_cpu (&self->overdraw);
+		if (self->has_uv)
+			lrg_shader_free_cpu (&self->uv);
 	}
 	/* The default material's shader and texture belong to rlgl; only its
 	 * map array is ours (plain CPU memory). */

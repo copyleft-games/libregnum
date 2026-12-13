@@ -527,7 +527,7 @@ test_components_and_scripts (void)
 	g_autoptr(LrgScriptBinding)  off = lrg_script_binding_new (LRG_SCRIPT_LANGUAGE_LUA, "scripts/off.lua");
 	LrgNode                     *n;
 	LrgEntity3D                 *e;
-	GPtrArray                   *comps;
+	g_autoptr(GPtrArray)         comps = NULL;  /* (transfer container) */
 	TestSpin                    *spin;
 
 	n = add_node (level, NULL, "Spinner", "cccccccc-0000-0000-0000-000000000001");

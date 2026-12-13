@@ -16,12 +16,31 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
-** Unreleased
+** 0.15.1
 :PROPERTIES:
-:CUSTOM_ID: changelog-unreleased
+:CUSTOM_ID: changelog-0-15-1
 :END:
-- =make test-valgrind= and =make test-sanitize= run their binaries in parallel (=VALGRIND_JOBS= / =SANITIZE_JOBS=, default =nproc=) through =build-aux/run-tests-parallel.sh=, which works with GNU parallel, moreutils parallel or =xargs -P=; one log per binary under =tests/build/<mode>/tests/logs/= ([[file:building.org::#testing-memory-checking][Testing & Memory Checking]]). The serial valgrind run did not finish in four hours; in parallel the 362 binaries take about an hour.
-- Under valgrind (=LRG_TEST_MEMCHECK=1=) the broadphase benchmark drops its time ceiling and the music demo renders one song instead of all of them.
+The first complete valgrind run of the whole suite.  It had never finished one binary after another; in parallel it found these, all older than 0.15.0.
+
+Memory errors:
+- =LrgCanvas= stepped a popup and then wrote its veil spring through a pointer into the popup array, which the step can reallocate (a submenu opening): a read and write after free.
+- =lrg_editor_locale_editor_select()= freed the selected key before copying the new one, which callers pass back in from that same field.
+- =lrg_level_merge()= removed a deleted node from its parent and then looked its GUID up in the index, by then a freed string; the index entry goes first now.
+- =LrgNavPolyMesh= grew its per-triangle solid ids without clearing them, so triangles added outside a solid read garbage ids: a wrong rasterisation path and a bake checksum that was not deterministic.
+
+Leaks:
+- =lrg_script_debugger_add_breakpoint()= and =add_node_breakpoint()= returned an extra reference though documented =(transfer none)=; every DAP =setBreakpoints= leaked one.
+- =LrgGameTemplate= never freed its record path, initial state, playback replay, replay error or simulation.
+- =lrg_scripting_graph_dup_log()= and =dup_active()= leaked their =GStrvBuilder=.
+- The world3d renderer and =LrgWaterSurface=, finalized after the window closed, kept the CPU side of their meshes and shaders; =graphics/lrg-raylib-free-private.h= frees exactly what =UnloadMesh()= / =UnloadShader()= would.
+- =lrg_mmo_matchmaker_enqueue_party()=, =enqueue_roles()= and =lrg_mmo_store_commit*()= sink a floating variant on every path, errors included.
+- Editor: the inspector and play session leaked =lrg_entity3d_get_components()= containers; the FSM and BT editors, the export and script-API IPC methods built JSON nodes with =json_node_init_*()= (a second reference); =clip.set_morph=, timeline channel lists, the foley and vscript action menus, the viewport's animation toggles, the data editor's own widgets and the frame export / screenshot / viewport colour textures each leaked.
+- The PO importer leaked a string per quoted line.
+
+Tests:
+- =make test-valgrind= and =make test-sanitize= run their binaries in parallel (=VALGRIND_JOBS= / =SANITIZE_JOBS=, default =nproc=) through =build-aux/run-tests-parallel.sh=, which works with GNU parallel, moreutils parallel or =xargs -P=; one log per binary under =tests/build/<mode>/tests/logs/= ([[file:building.org::#testing-memory-checking][Testing & Memory Checking]]).  In parallel the 362 binaries take about an hour.
+- Under valgrind (=LRG_TEST_MEMCHECK=1=) timing checks and long renders do less, the Gjs suites find the debug typelib, Mesa's shader cache is off, and only definite leaks fail a run (the docs always said so).  =tests/valgrind.supp= covers GLib, ALSA, GJS, libproxy's Duktape, raylib's par_shapes, Mesa's NIR serialiser and llvmpipe's JIT code, each with its reason.  The TLS, analytics and cloth suites scale their deadlines instead of failing on time.  =make test-sanitize= sets the same flag, finds the release typelib for the Gjs suites, suppresses CPython and ALSA in =tests/lsan.supp= and skips =test-editor-app-toolscript= (Python-held objects; valgrind covers it).
+- Leaks fixed in about thirty tests; =test-skeleton2d= read an out-parameter as a sibling argument (unspecified order).
 
 ** 0.15.0
 :PROPERTIES:

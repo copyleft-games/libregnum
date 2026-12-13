@@ -1019,7 +1019,7 @@ test_manager_cycle_members_only (ManagerFixture *fixture,
     g_autofree gchar *dir_c = g_build_filename (fixture->test_dir, "1-c", NULL);
     g_autofree gchar *dir_a = g_build_filename (fixture->test_dir, "2-a", NULL);
     g_autofree gchar *dir_b = g_build_filename (fixture->test_dir, "3-b", NULL);
-    GPtrArray *order;
+    g_autoptr(GPtrArray) order = NULL;
 
     (void)user_data;
 

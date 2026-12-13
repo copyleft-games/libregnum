@@ -68,3 +68,139 @@
    fun:_dl_allocate_tls
    ...
 }
+# GLib's per-thread dispatch state (get_dispatch) and the GDBus shared
+# thread's main-context stack: allocated once on long-running GLib threads
+# (GDBus, the GLib worker, the GTask pool) that are never joined, so the
+# pointer is lost when the process exits with the thread still alive.
+{
+   glib-thread-dispatch
+   Memcheck:Leak
+   match-leak-kinds: definite
+   ...
+   fun:g_private_set_alloc0
+   fun:get_dispatch
+   ...
+}
+{
+   glib-gdbus-thread-default-context
+   Memcheck:Leak
+   match-leak-kinds: definite
+   ...
+   fun:g_main_context_push_thread_default
+   ...
+   fun:gdbus_shared_thread_func*
+   ...
+}
+
+# g_test_init (G_TEST_OPTION_ISOLATE_DIRS) and g_get_tmp_dir() replace
+# GLib's cached user/tmp directory strings; the old values are dropped on
+# purpose (other threads may still hold them).
+{
+   glib-test-isolate-dirs
+   Memcheck:Leak
+   match-leak-kinds: definite
+   ...
+   fun:g_set_user_dirs*
+   ...
+}
+{
+   glib-tmp-dir-cache
+   Memcheck:Leak
+   match-leak-kinds: definite
+   ...
+   fun:g_get_tmp_dir
+   ...
+}
+
+# alsa-lib keeps its parsed configuration (snd_config) for the process.
+{
+   alsa-pcm-open-conf
+   Memcheck:Leak
+   match-leak-kinds: definite
+   ...
+   fun:snd_pcm_open_conf
+   ...
+}
+
+# raylib's bundled par_shapes (GenMeshCylinder, used by the world3d
+# renderer's primitive meshes): par_shapes_weld normalises vectors it reads
+# from memory it did not initialise.  Third-party code inside raylib, not
+# libregnum; upstream par_shapes, not something to patch here.
+{
+   raylib-par-shapes-normalize
+   Memcheck:Cond
+   fun:par_shapes__normalize3
+   ...
+}
+
+# Mesa llvmpipe runs shaders as JIT-compiled machine code that belongs to
+# no object file; valgrind cannot see what it initialised and names those
+# frames "???".  obj:??? (three wildcard characters) matches only such
+# frames: every real object is a full path, so an error whose top frame
+# is in libregnum, GLib or Mesa's own library is never hidden.
+{
+   llvmpipe-jit-cond
+   Memcheck:Cond
+   obj:???
+}
+{
+   llvmpipe-jit-value8
+   Memcheck:Value8
+   obj:???
+}
+
+# GJS (the Gjs scripting backend) caches function argument tables for
+# every introspected method it defines; they live as long as the JS
+# runtime, which GJS does not tear down before exit.
+{
+   gjs-function-arg-cache
+   Memcheck:Leak
+   match-leak-kinds: definite
+   ...
+   fun:_ZN3Gjs8Function4init*
+   ...
+}
+
+# g_content_type_set_mime_dirs() replaces GLib's cached data directories;
+# the old lists are dropped on purpose (other threads may still use them).
+{
+   glib-content-type-mime-dirs
+   Memcheck:Leak
+   match-leak-kinds: definite
+   ...
+   fun:_g_content_type_set_mime_dirs_locked*
+   ...
+}
+
+# libproxy's PAC runner (loaded by GIO's proxy resolver for socket tests)
+# embeds Duktape, which shrinks buffers with realloc (p, 0); valgrind 3.21+
+# reports that call itself.  System library code, not ours.
+{
+   libproxy-duktape-realloc-zero
+   Memcheck:ReallocZero
+   ...
+   fun:duk_heap_mem_realloc*
+   ...
+}
+
+# Mesa serialises a linked program (its NIR, transform feedback info
+# and GLSL metadata) into its shader cache at link time; those structs
+# have padding bytes that blob_write_bytes hands to a client check
+# request. Inside the driver, whatever the cache settings.
+{
+   mesa-shader-cache-serialize-padding
+   Memcheck:User
+   fun:blob_write_bytes
+   ...
+   fun:link_program*
+}
+
+# The same nir_xfb_info padding, hashed into llvmpipe's draw-module
+# shader cache key at draw time (draw_get_ir_cache_key). Inside Mesa.
+{
+   mesa-nir-xfb-info-padding
+   Memcheck:User
+   fun:blob_write_bytes
+   ...
+   fun:write_xfb_info
+}

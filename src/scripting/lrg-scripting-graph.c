@@ -2829,13 +2829,16 @@ gchar **
 lrg_scripting_graph_dup_log (LrgScriptingGraph *self)
 {
 	GStrvBuilder *builder;
+	gchar       **result;
 	guint i;
 
 	g_return_val_if_fail (LRG_IS_SCRIPTING_GRAPH (self), NULL);
 	builder = g_strv_builder_new ();
 	for (i = 0; i < self->log->len; i++)
 		g_strv_builder_add (builder, (const gchar *) g_ptr_array_index (self->log, i));
-	return g_strv_builder_end (builder);
+	result = g_strv_builder_end (builder);
+	g_strv_builder_unref (builder);  /* end() does not free the builder */
+	return result;
 }
 
 guint
@@ -2861,6 +2864,7 @@ gchar **
 lrg_scripting_graph_dup_active (LrgScriptingGraph *self)
 {
 	GStrvBuilder *builder;
+	gchar       **result;
 	GPtrArray *src;
 	guint i;
 
@@ -2871,7 +2875,9 @@ lrg_scripting_graph_dup_active (LrgScriptingGraph *self)
 	builder = g_strv_builder_new ();
 	for (i = 0; src != NULL && i < src->len; i++)
 		g_strv_builder_add (builder, (const gchar *) g_ptr_array_index (src, i));
-	return g_strv_builder_end (builder);
+	result = g_strv_builder_end (builder);
+	g_strv_builder_unref (builder);  /* end() does not free the builder */
+	return result;
 }
 
 GPtrArray *

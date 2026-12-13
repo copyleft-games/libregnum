@@ -319,7 +319,11 @@ write_look_assets (const gchar *dir)
 	for (y = 0; y < 4; y++)
 		for (x = 0; x < 8; x++)
 			lrg_hdr_image_set_pixel (sky, x, y, rgb);
-	g_mkdir_with_parents (g_path_get_dirname (sky_path), 0755);
+	{
+		g_autofree gchar *sky_dir = g_path_get_dirname (sky_path);
+
+		g_mkdir_with_parents (sky_dir, 0755);
+	}
 	g_assert_true (lrg_hdr_image_save_to_file (sky, sky_path, &error));
 	g_assert_no_error (error);
 

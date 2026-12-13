@@ -166,6 +166,8 @@ commit_internal (LrgMmoStore  *self,
     sqlite3_stmt *receipt = NULL;
     g_autofree gchar *digest = NULL;
     g_autoptr(GVariant) canonical = NULL;
+    /* a floating @changes is consumed on every path, errors included */
+    g_autoptr(GVariant) owned = changes != NULL ? g_variant_ref_sink (changes) : NULL;
 
     g_return_val_if_fail (LRG_IS_MMO_STORE (self), FALSE);
     if (duplicate != NULL)

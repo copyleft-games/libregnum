@@ -375,10 +375,11 @@ test_bvh_matches_brute_force (void)
     g_test_message ("BVH build of %u triangles: %.2f ms (%u nodes)",
                     v->len / 9, (t1 - t0) / 1000.0, lrg_collision_mesh_get_node_count (mesh));
     /* the goal is well under 50 ms; checked strictly with -m perf, and
-     * loosely otherwise so busy machines and valgrind still pass */
+     * loosely otherwise so busy machines still pass; not at all under
+     * valgrind (run-valgrind sets LRG_TEST_MEMCHECK), 30-50x slower */
     if (g_test_perf ())
         g_assert_cmpint (t1 - t0, <, 50000);
-    else
+    else if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
         g_assert_cmpint (t1 - t0, <, 5000000);
     g_assert_cmpuint (lrg_collision_mesh_get_node_count (mesh), <, 2 * v->len / 9);
 

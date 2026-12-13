@@ -1005,6 +1005,18 @@ lrg_game_template_finalize (GObject *object)
     g_clear_pointer (&priv->base_font_path, g_free);
     g_clear_pointer (&priv->applied_args, g_strfreev);
 
+    /* Replay state: the recording target, the replay being played, a
+     * pending playback error and the deterministic simulation */
+    g_clear_pointer (&priv->record_path, g_free);
+    g_clear_pointer (&priv->record_initial_state, g_free);
+    g_clear_object (&priv->playback);
+    g_clear_error (&priv->replay_error);
+    if (priv->simulation != NULL)
+    {
+        g_clear_signal_handler (&priv->simulation_tick_id, priv->simulation);
+        g_clear_object (&priv->simulation);
+    }
+
     /* Free GBoxed types */
     g_clear_pointer (&priv->background_color, grl_color_free);
 

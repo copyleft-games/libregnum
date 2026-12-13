@@ -3,6 +3,14 @@
 #include "net/lrg-net-server.h"
 #include "net/lrg-net-client.h"
 
+/* Deadline multiplier: under valgrind (run-valgrind sets
+ * LRG_TEST_MEMCHECK) the TLS handshake runs 30-50x slower. */
+static gint64
+slowdown (void)
+{
+    return g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 20 : 1;
+}
+
 typedef struct
 {
     LrgNetClient *client;
@@ -63,7 +71,7 @@ run_tls (gboolean trusted)
     }
     attempt.client = client;
     thread = g_thread_new ("tls-test", connect_thread, &attempt);
-    deadline = g_get_monotonic_time () + 15 * G_TIME_SPAN_SECOND;
+    deadline = g_get_monotonic_time () + 15 * G_TIME_SPAN_SECOND * slowdown ();
     while (!g_atomic_int_get (&attempt.done) && g_get_monotonic_time () < deadline)
     {
         g_main_context_iteration (NULL, FALSE);
@@ -79,7 +87,7 @@ run_tls (gboolean trusted)
         g_signal_connect (server, "message-received", G_CALLBACK (count_message), &received);
         g_signal_connect (client, "message-received", G_CALLBACK (client_message), &echoed);
         g_assert_true (lrg_net_client_send (client, message, &error));
-        deadline = g_get_monotonic_time () + 3 * G_TIME_SPAN_SECOND;
+        deadline = g_get_monotonic_time () + 3 * G_TIME_SPAN_SECOND * slowdown ();
         while (echoed == 0 && g_get_monotonic_time () < deadline)
         {
             g_main_context_iteration (NULL, FALSE);
@@ -128,7 +136,7 @@ test_async_context (void)
     client = lrg_net_client_new ("127.0.0.1", lrg_net_server_get_port (server));
     future = lrg_net_client_connect_async (client);
     g_assert_true (dex_future_is_pending (future));
-    deadline = g_get_monotonic_time () + 3 * G_TIME_SPAN_SECOND;
+    deadline = g_get_monotonic_time () + 3 * G_TIME_SPAN_SECOND * slowdown ();
     while (dex_future_is_pending (future) && g_get_monotonic_time () < deadline)
     {
         g_main_context_iteration (context, FALSE);
@@ -141,7 +149,7 @@ test_async_context (void)
     lrg_net_client_disconnect (client);
     future = lrg_net_client_connect_async (client);
     lrg_net_client_disconnect (client);
-    deadline = g_get_monotonic_time () + 3 * G_TIME_SPAN_SECOND;
+    deadline = g_get_monotonic_time () + 3 * G_TIME_SPAN_SECOND * slowdown ();
     while (dex_future_is_pending (future) && g_get_monotonic_time () < deadline)
     {
         g_main_context_iteration (context, FALSE);

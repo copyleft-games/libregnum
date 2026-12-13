@@ -1064,7 +1064,7 @@ test_collection_appearance_kind (void)
     g_assert_true (lrg_collection_set_favorite (c, "g2.t100.m512.v0", TRUE, NULL));
     g_assert_true (lrg_collection_set_active (c, LRG_COLLECTIBLE_KIND_APPEARANCE, "g2.t100.m512.v0", NULL));
 
-    state = g_variant_ref_sink (lrg_collection_to_variant (c));
+    state = lrg_collection_to_variant (c);  /* already sunk (transfer full) */
     back = lrg_collection_new_from_variant (state, &error);
     g_assert_no_error (error);
     g_assert_nonnull (back);

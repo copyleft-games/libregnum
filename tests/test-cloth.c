@@ -583,8 +583,10 @@ test_cloth_perf (void)
 	per_ms = (gdouble) (120 * lrg_cloth_get_substeps (cloth)) / ((gdouble) (t1 - t0) / 1000.0);
 	g_test_message ("32x32 cloth: %.2f substeps/ms (%.3f ms per 8-substep step)",
 	                per_ms, (gdouble) (t1 - t0) / 1000.0 / 120.0);
-	/* A loose floor: sanitizer and debug builds run about ten times slower. */
-	g_assert_cmpfloat (per_ms, >, 0.1);
+	/* A loose floor: sanitizer and debug builds run about ten times slower;
+	 * valgrind (run-valgrind sets LRG_TEST_MEMCHECK) is slower still. */
+	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+		g_assert_cmpfloat (per_ms, >, 0.1);
 }
 
 /* The component: grid and pins from properties, follows its entity, renders one MESH item. */

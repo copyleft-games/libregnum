@@ -16,6 +16,15 @@
 #include <math.h>
 #include <string.h>
 
+/* have_program: whether @name is on PATH (frees the found path) */
+static gboolean
+have_program (const gchar *name)
+{
+	g_autofree gchar *found = g_find_program_in_path (name);
+
+	return found != NULL;
+}
+
 static gchar *
 make_tmpdir (void)
 {
@@ -997,7 +1006,7 @@ test_vcs_panel (void)
 	LrgWidget *commit;
 	LrgWidget *logw;
 
-	if (g_find_program_in_path ("git") == NULL)
+	if (!have_program ("git"))
 	{
 		g_test_skip ("git is not installed");
 		return;
@@ -1098,7 +1107,7 @@ test_merge_files (void)
 	g_assert_nonnull (find_guid (loaded, "a"));
 	assert_near (lrg_node_get_location (find_guid (loaded, "a"))->x, 1.0f);
 
-	if (g_find_program_in_path ("git") != NULL)
+	if (have_program ("git"))
 	{
 		g_assert_true (git_init (dir));
 		g_assert_true (lrg_level_merge_install_driver (dir, NULL, &error));

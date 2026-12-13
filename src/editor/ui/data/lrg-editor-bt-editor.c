@@ -3825,9 +3825,10 @@ m_bt_get (LrgEditorServer  *server,
 	else
 		json_object_set_null_member (o, "root");
 	json_object_set_array_member (o, "nodes", nodes);
-	json_object_set_member (o, "blackboard", lrg_editor_document_has_path (doc_of (self), "/blackboard")
-	                                         ? editor_ai_doc_to_json (doc_of (self), "/blackboard")
-	                                         : json_node_init_array (json_node_alloc (), json_array_new ()));
+	if (lrg_editor_document_has_path (doc_of (self), "/blackboard"))
+		json_object_set_member (o, "blackboard", editor_ai_doc_to_json (doc_of (self), "/blackboard"));
+	else
+		json_object_set_array_member (o, "blackboard", json_array_new ());  /* takes the array */
 	json_object_set_array_member (o, "subtrees", subs);
 	if (self->sel != NULL)
 		json_object_set_string_member (o, "selected", self->sel);

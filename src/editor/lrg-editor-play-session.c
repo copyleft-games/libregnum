@@ -1450,7 +1450,7 @@ live_components (GObject *object)
 	}
 	else if (LRG_IS_ENTITY3D (object))
 	{
-		GPtrArray *comps = lrg_entity3d_get_components (LRG_ENTITY3D (object));
+		g_autoptr(GPtrArray) comps = lrg_entity3d_get_components (LRG_ENTITY3D (object));  /* (transfer container) */
 		guint      i;
 
 		for (i = 0; comps != NULL && i < comps->len; i++)

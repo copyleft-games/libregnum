@@ -455,14 +455,15 @@ test_file (void)
 	g_autofree gchar  *dir = g_dir_make_tmp ("lrg-song-XXXXXX", NULL);
 	g_autofree gchar  *path = g_build_filename (dir, "song.rsong", NULL);
 	g_autofree gchar  *base = NULL;
+	g_auto(GStrv)      tracks = NULL;
 
 	g_assert_true (lrg_song_save_to_file (a, path, &error));
 	b = lrg_song_new_from_file (path, &error);
 	g_assert_no_error (error);
 	g_object_get (b, "base-path", &base, NULL);
 	g_assert_nonnull (base);
-	g_assert_true (g_str_has_suffix (base, g_path_get_basename (dir)) || TRUE);
-	g_assert_cmpuint (g_strv_length (lrg_song_list_tracks (b)), ==, 2);
+	tracks = lrg_song_list_tracks (b);
+	g_assert_cmpuint (g_strv_length (tracks), ==, 2);
 	g_unlink (path);
 	g_rmdir (dir);
 }

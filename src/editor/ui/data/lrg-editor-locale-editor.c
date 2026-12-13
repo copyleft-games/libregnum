@@ -1168,10 +1168,16 @@ lrg_editor_locale_editor_select (LrgEditorLocaleEditor *self,
 	row = row_of (self, key);
 	if (key != NULL && (row < 0 || lang_by_code (self, code) == NULL))
 		return FALSE;
-	g_free (self->sel_key);
-	self->sel_key = g_strdup (key);
-	g_free (self->sel_code);
-	self->sel_code = (key != NULL) ? g_strdup (code) : NULL;
+	/* copy before freeing: callers pass self->sel_key / sel_code back in */
+	{
+		gchar *new_key = g_strdup (key);
+		gchar *new_code = (key != NULL) ? g_strdup (code) : NULL;
+
+		g_free (self->sel_key);
+		self->sel_key = new_key;
+		g_free (self->sel_code);
+		self->sel_code = new_code;
+	}
 	if (row >= 0)
 		lrg_table_select (self->table, (guint) row);
 	else

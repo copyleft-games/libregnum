@@ -203,7 +203,7 @@ test_settings (EditorAppFixture *f,
 	g_clear_error (&error);
 
 	/* the grid shows the settings */
-	g_assert_nonnull (lrg_property_source_find_property (
+	g_assert_true (efx_has_property (
 		lrg_property_grid_get_source (lrg_editor_bake_panel_get_grid (panel), 0), "texels-per-unit"));
 
 	/* reset drops every key in one step */

@@ -2670,7 +2670,13 @@ ipc_script_run (LrgEditorServer *server,
 	json_set_string_or_null (obj, "result", result);
 	json_object_set_string_member (obj, "output", (output != NULL) ? output : "");
 	json_object_set_string_member (obj, "language", language_id (language));
-	return json_node_init_object (json_node_new (JSON_NODE_OBJECT), obj);
+	{
+		JsonNode *node = json_node_new (JSON_NODE_OBJECT);
+
+		/* take: init_object would add a second reference */
+		json_node_take_object (node, obj);
+		return node;
+	}
 }
 
 static JsonNode *
@@ -2703,7 +2709,13 @@ ipc_script_languages (LrgEditorServer *server,
 		                                lrg_editor_script_api_language_is_supported (langs[i]));
 		json_array_add_object_element (arr, obj);
 	}
-	return json_node_init_array (json_node_new (JSON_NODE_ARRAY), arr);
+	{
+		JsonNode *node = json_node_new (JSON_NODE_ARRAY);
+
+		/* take: init_array would add a second reference */
+		json_node_take_array (node, arr);
+		return node;
+	}
 }
 
 static JsonNode *
@@ -2753,7 +2765,13 @@ ipc_script_tools (LrgEditorServer *server,
 		json_set_string_or_null (obj, "shortcut", tool->shortcut);
 		json_array_add_object_element (arr, obj);
 	}
-	return json_node_init_array (json_node_new (JSON_NODE_ARRAY), arr);
+	{
+		JsonNode *node = json_node_new (JSON_NODE_ARRAY);
+
+		/* take: init_array would add a second reference */
+		json_node_take_array (node, arr);
+		return node;
+	}
 }
 
 static JsonNode *
@@ -2818,7 +2836,13 @@ ipc_script_reload (LrgEditorServer *server,
 		json_array_add_object_element (failed, one);
 	}
 	json_object_set_array_member (obj, "failed", failed);
-	return json_node_init_object (json_node_new (JSON_NODE_OBJECT), obj);
+	{
+		JsonNode *node = json_node_new (JSON_NODE_OBJECT);
+
+		/* take: init_object would add a second reference */
+		json_node_take_object (node, obj);
+		return node;
+	}
 }
 
 static JsonNode *
@@ -2923,7 +2947,13 @@ ipc_script_editor_running (LrgEditorServer *server,
 		json_set_string_or_null (obj, "error", run->error);
 		json_array_add_object_element (arr, obj);
 	}
-	return json_node_init_array (json_node_new (JSON_NODE_ARRAY), arr);
+	{
+		JsonNode *node = json_node_new (JSON_NODE_ARRAY);
+
+		/* take: init_array would add a second reference */
+		json_node_take_array (node, arr);
+		return node;
+	}
 }
 
 void

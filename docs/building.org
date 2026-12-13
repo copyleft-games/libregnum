@@ -250,8 +250,9 @@ Confirmed-benign leaks (process-lifetime singletons such as
 wired through =LSAN_OPTIONS=suppressions==. Leak suppressions go in
 =LSAN_OPTIONS= (the =leak:<regex>= format), *not* =ASAN_OPTIONS= -- ASan's
 =suppressions== accepts only interceptor types and rejects =leak:=. The
-=test-scripting*= binaries are excluded from the sanitize run by default
-(see =SANITIZE_BINARIES= in =tests/Makefile=) for the same reason as valgrind.
+=test-scripting*= binaries and =test-editor-app-toolscript= are excluded from the sanitize run by default (see =SANITIZE_BINARIES= in =tests/Makefile=): CPython keeps its objects in =mmap()=ed arenas that LeakSanitizer does not scan, so whatever only Python points at looks leaked. valgrind scans them and covers =test-editor-app-toolscript=. CPython's own allocations and ALSA's plugin configuration are suppressed in =lsan.supp= for the same reasons as in =valgrind.supp=.
+
+The sanitize run sets =LRG_TEST_MEMCHECK=1= like the valgrind run (self-timing tests skip their ceilings) and points =LRG_TYPELIB_PATH= at the release build's typelib for the Gjs suites: =g-ir-scanner= cannot run its dumper against the ASan library, and a typelib does not depend on build flags.
 
 **** =make test-valgrind=
 
@@ -271,9 +272,27 @@ CPython/GJS, whose runtimes emit large benign leak footprints. Override with
 
 Under valgrind the code runs 30-50x slower, so the target sets
 =LRG_TEST_MEMCHECK=1= for the tests: the broadphase benchmark runs a few
-frames and drops its time ceiling, and the music demo renders only its first
-song (rendering every song took about ten minutes each).  A test that times
-itself or renders minutes of output should check that variable the same way.
+frames and drops its time ceiling, the cloth benchmark drops its floor, the
+music demo renders only its first song (rendering every song took about ten
+minutes each), the sandbox skips installing seccomp filters (valgrind cannot)
+and the voxel streaming-light test waits longer.  A test that times itself or
+renders minutes of output should check that variable the same way.
+
+The run also:
+
+- fails on definite leaks only (=--errors-for-leak-kinds=definite=):
+  "possibly lost" blocks are almost all GLib's never-joined worker threads;
+- sets =MESA_SHADER_CACHE_DISABLE=true=: Mesa's shader disk cache compresses
+  with zstd, which reads uninitialised padding (noise, not ours);
+- builds the debug =gir= first, so the Gjs suites find =Libregnum-1.typelib=
+  beside the debug library;
+- turns core dumps off (an abort's stack is already in the test's log).
+
+Every entry in =tests/valgrind.supp= names what it hides and why it is not a
+libregnum defect.  llvmpipe runs shaders as JIT code that belongs to no
+object file; those frames are suppressed with =obj:???=, which matches only
+object-less frames (every real object is a full path), never an error whose
+top frame is in a library.
 
 **** Parallel runs (both targets)
 

@@ -1524,6 +1524,7 @@ test_world_mass_remove (void)
     g_autoptr(LrgWorld) world = lrg_world_new ();
     LrgGameObject      *objs[64];
     GList              *l;
+    GList              *all = NULL;
     guint               i;
     guint               n;
 
@@ -1540,7 +1541,8 @@ test_world_mass_remove (void)
     g_assert_cmpuint (lrg_world_get_object_count (world), ==, 40);
 
     /* Insertion order: the 32 survivors in order, then the 8 new ones */
-    l = lrg_world_get_objects (world);
+    all = lrg_world_get_objects (world);
+    l = all;
     for (i = 1; i < 64; i += 2, l = l->next)
         g_assert_true (l->data == objs[i]);
     g_assert_cmpuint (g_list_length (l), ==, 8);
@@ -1555,13 +1557,18 @@ test_world_mass_remove (void)
 
         g_assert_cmpint (za, <=, zb);
         if (za == zb)
-            g_assert_cmpint (g_list_index (lrg_world_get_objects (world), draw_log->pdata[n - 1]), <,
-                             g_list_index (lrg_world_get_objects (world), draw_log->pdata[n]));
+            g_assert_cmpint (g_list_index (all, draw_log->pdata[n - 1]), <,
+                             g_list_index (all, draw_log->pdata[n]));
     }
+    g_clear_pointer (&all, g_list_free);
 
     /* Removing the rest through the stored links empties the world */
-    while (lrg_world_get_objects (world) != NULL)
-        lrg_world_remove_object (world, lrg_world_get_objects (world)->data);
+    while (lrg_world_get_object_count (world) > 0)
+    {
+        all = lrg_world_get_objects (world);
+        lrg_world_remove_object (world, all->data);
+        g_clear_pointer (&all, g_list_free);
+    }
     g_assert_cmpuint (lrg_world_get_object_count (world), ==, 0);
 
     g_clear_pointer (&draw_log, g_ptr_array_unref);

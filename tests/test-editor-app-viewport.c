@@ -234,7 +234,7 @@ test_camera_independence (EditorAppFixture *f,
 	JsonArray              *pos;
 
 	(void) split;
-	efx_ipc_result (f, "{'id':1,'method':'view.layout','params':{'layout':'quad'}}");
+	efx_ipc_ok (f, "{'id':1,'method':'view.layout','params':{'layout':'quad'}}");
 	efx_frames (f, 2);
 	before = efx_ipc_result (f, "{'id':1,'method':'view.get','params':{'viewport':0}}");
 	json_node_unref (efx_ipc_result (f, "{'id':1,'method':'view.set','params':{'viewport':1,'position':[3,40,7],'target':[3,0,7]}}"));
@@ -267,7 +267,7 @@ test_render_mode_overlay_ipc (EditorAppFixture *f,
 	g_autoptr(JsonNode)     r = NULL;
 	JsonObject             *map;
 
-	efx_ipc_result (f, "{'id':1,'method':'view.layout','params':{'layout':'quad'}}");
+	efx_ipc_ok (f, "{'id':1,'method':'view.layout','params':{'layout':'quad'}}");
 	efx_frames (f, 2);
 
 	/* view.render_mode sets one viewport; the header follows */

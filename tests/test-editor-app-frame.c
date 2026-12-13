@@ -191,6 +191,7 @@ test_profiler_and_frame (EditorAppFixture *f,
 	g_assert_nonnull (efx_find (f, "profiler-lanes"));
 	g_assert_nonnull (efx_find (f, "profiler-mode-flame"));
 
+	g_free (save_req);
 	save_req = g_strdup_printf ("{'id':10,'method':'profiler.save','params':{'path':'%s'}}", prof_path);
 	saved = efx_ipc_result (f, save_req);
 	g_assert_cmpint (json_object_get_int_member (json_node_get_object (saved), "frames"), >=, 2);
@@ -261,10 +262,12 @@ test_profiler_and_frame (EditorAppFixture *f,
 	g_assert_cmpint (json_object_get_int_member (json_node_get_object (scrub), "calls"), ==, 2);
 	g_assert_cmpint (lrg_editor_frame_debugger_get_scrub (debugger), ==, 0);
 
+	g_free (save_req);
 	save_req = g_strdup_printf ("{'id':19,'method':'frame.save','params':{'path':'%s'}}", frame_path);
 	fsave = efx_ipc_result (f, save_req);
 	g_assert_cmpint (json_object_get_int_member (json_node_get_object (fsave), "calls"), ==, 2);
 
+	g_free (load_req);
 	load_req = g_strdup_printf ("{'id':20,'method':'frame.load','params':{'path':'%s'}}", frame_path);
 	fload = efx_ipc_result (f, load_req);
 	g_assert_true (json_object_get_boolean_member (json_node_get_object (fload), "captured"));

@@ -52,9 +52,9 @@ unescape (const gchar *body,
 static gchar *
 quoted (const gchar *line)
 {
-	const gchar *open;
-	const gchar *p;
-	GString     *raw;
+	const gchar        *open;
+	const gchar        *p;
+	g_autoptr(GString)  raw = NULL;  /* unescape copies out of it */
 
 	open = strchr (line, '"');
 	if (open == NULL)

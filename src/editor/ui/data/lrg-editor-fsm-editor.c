@@ -1697,9 +1697,14 @@ rebuild_grid (LrgEditorFsmEditor *self)
 		g_autofree gchar *ip = lyp != NULL ? pj (lyp, "initial") : NULL;
 		g_autoptr(GPtrArray) kids = child_names (self, self->shown);
 		g_autofree gchar *hint = NULL;
+		g_autofree gchar *joined = NULL;
 
 		g_ptr_array_add (kids, NULL);
-		hint = kids->len > 1 ? g_strconcat ("enum-strings:", g_strjoinv (",", (gchar **) kids->pdata), NULL) : NULL;
+		if (kids->len > 1)
+		{
+			joined = g_strjoinv (",", (gchar **) kids->pdata);
+			hint = g_strconcat ("enum-strings:", joined, NULL);
+		}
 		if (*self->shown == '\0')
 			add_field (self, "machine-name", "/name", G_TYPE_STRING, "Name", "Machine", NULL, "");
 		if (ip != NULL)
@@ -3427,7 +3432,13 @@ doc_json_or_empty (LrgEditorFsmEditor *self,
 
 	if (lrg_editor_document_get_kind (doc_of (self), p) == LRG_EDITOR_DOCUMENT_NODE_SEQUENCE)
 		return editor_ai_doc_to_json (doc_of (self), p);
-	return json_node_init_array (json_node_alloc (), json_array_new ());
+	/* take_array: init_array would add a second reference to the new array */
+	{
+		JsonNode *empty = json_node_new (JSON_NODE_ARRAY);
+
+		json_node_take_array (empty, json_array_new ());
+		return empty;
+	}
 }
 
 static void

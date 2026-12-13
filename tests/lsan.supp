@@ -19,3 +19,16 @@
 # lrg_crash_reporter_get_default(); it (and its init-time GHashTable) are
 # intentionally never released. test-crash exercises it directly.
 leak:lrg_crash_reporter_get_default
+
+# CPython is initialised once and never finalised (Py_Finalize would
+# break later contexts); its objects live in pymalloc arenas, which are
+# mmap()ed and which LeakSanitizer does not scan, so everything only
+# Python points at looks leaked (the interpreter's own allocations here;
+# test-editor-app-toolscript, whose objects Python holds, is excluded).
+# valgrind scans those arenas and reports none of these as definite.
+leak:libpython3
+
+# ALSA loads its PCM plugins with dlopen() and keeps configuration
+# strings for the process lifetime (valgrind: alsa-pcm-open-conf).
+leak:libasound
+leak:snd_pcm_open

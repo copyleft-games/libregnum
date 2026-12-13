@@ -328,36 +328,37 @@ test_stroke (EditorAppFixture *f,
 
 	/* several local points are still one step; invert (Ctrl) lowers */
 	undo = undo_count (f);
-	efx_ipc_result (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'raise','local':true,"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'raise','local':true,"
 	                   "'points':[[20,20],[24,20],[28,20]],'strength':2,'invert':true}}");
 	g_assert_cmpuint (undo_count (f), ==, undo + 1);
 	g_assert_cmpfloat (height_at (asset, 24.0f, 20.0f), <, -1.0f);
 
 	/* smooth (Shift) pulls the peak down */
-	efx_ipc_result (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'raise','points':[[0,0]],"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'raise','points':[[0,0]],"
 	                   "'smooth':true,'radius':4,'amount':4}}");
 	g_assert_cmpfloat (height_at (asset, 64.0f, 64.0f), <, h0);
 
 	/* flatten to a target */
-	efx_ipc_result (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'flatten','local':true,"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'flatten','local':true,"
 	                   "'points':[[100,100]],'target_height':3,'strength':100,'falloff':'constant','radius':3}}");
 	g_assert_cmpfloat_with_epsilon (height_at (asset, 100.0f, 100.0f), 3.0f, 0.01f);
 
 	/* paint layer 1 (rock) */
-	efx_ipc_result (f, "{'id':1,'method':'terrain.brush','params':{'layer':1}}");
-	efx_ipc_result (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'paint','local':true,"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.brush','params':{'layer':1}}");
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'paint','local':true,"
 	                   "'points':[[40,90]],'strength':100,'radius':3}}");
 	g_assert_cmpfloat (lrg_terrain_asset_get_weight (asset, 40, 90, 1), >, 0.9f);
 
 	/* holes and fill */
-	efx_ipc_result (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'hole','local':true,"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'hole','local':true,"
 	                   "'points':[[10,110]],'radius':2}}");
 	g_assert_cmpuint (lrg_terrain_asset_get_hole_count (asset), >, 0);
-	efx_ipc_result (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'hole','invert':true,'local':true,"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'hole','invert':true,'local':true,"
 	                   "'points':[[10,110]],'radius':3}}");
 	g_assert_cmpuint (lrg_terrain_asset_get_hole_count (asset), ==, 0);
 
 	/* terrain.sample */
+	g_clear_pointer (&r, json_node_unref);
 	r = efx_ipc_result (f, "{'id':1,'method':'terrain.sample','params':{'x':100,'z':100,'local':true}}");
 	g_assert_true (json_object_get_boolean_member (result_object (r), "hit"));
 	g_assert_cmpfloat_with_epsilon (json_object_get_double_member (result_object (r), "height"), 3.0, 0.01);
@@ -376,6 +377,7 @@ test_stroke (EditorAppFixture *f,
 	}
 
 	/* terrain.save writes the file; a fresh load matches */
+	g_clear_pointer (&r, json_node_unref);
 	r = efx_ipc_result (f, "{'id':1,'method':'terrain.save'}");
 	g_assert_false (lrg_editor_terrain_store_is_dirty (f->editor, path));
 	{
@@ -417,7 +419,7 @@ test_layers (EditorAppFixture *f,
 	g_assert_cmpint (index, ==, 2);
 	g_assert_cmpint (lrg_editor_terrain_panel_get_selected_layer (panel), ==, 2);
 	g_assert_cmpuint (undo_count (f), ==, undo + 1);
-	efx_ipc_result (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'paint','local':true,"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'paint','local':true,"
 	                   "'points':[[50,50]],'strength':100,'radius':3}}");
 	g_assert_cmpfloat (lrg_terrain_asset_get_weight (asset, 50, 50, 2), >, 0.9f);
 	g_assert_true (lrg_editor_terrain_panel_remove_layer (panel, NULL, 2));
@@ -458,7 +460,7 @@ test_layers (EditorAppFixture *f,
 	}
 
 	/* IPC: set_layer with a colour, add_layer with fields (one step) */
-	efx_ipc_result (f, "{'id':1,'method':'terrain.set_layer','params':{'index':0,'name':'meadow',"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.set_layer','params':{'index':0,'name':'meadow',"
 	                   "'color':[0.2,0.6,0.2,1]}}");
 	g_assert_cmpstr (lrg_terrain_layer_get_name (lrg_terrain_asset_get_layer (asset, 0)), ==, "meadow");
 	{
@@ -468,6 +470,7 @@ test_layers (EditorAppFixture *f,
 		g_assert_cmpfloat_with_epsilon (c[1], 0.6f, 0.01f);
 	}
 	undo = undo_count (f);
+	g_clear_pointer (&r, json_node_unref);
 	r = efx_ipc_result (f, "{'id':1,'method':'terrain.add_layer','params':{'name':'snow','tiling':3}}");
 	g_assert_cmpint (json_object_get_int_member (result_object (r), "index"), ==, 3);   /* sand is back */
 	g_assert_cmpuint (undo_count (f), ==, undo + 1);
@@ -484,10 +487,10 @@ test_layers (EditorAppFixture *f,
 	g_assert_cmpint (index, ==, 0);
 	g_assert_cmpint (lrg_editor_terrain_panel_get_selected_foliage (panel), ==, 0);
 	g_assert_cmpuint (undo_count (f), ==, undo + 1);
-	efx_ipc_result (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'foliage-erase','local':true,"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'foliage-erase','local':true,"
 	                   "'points':[[30,30]],'strength':100,'radius':4}}");
 	g_assert_cmpfloat (lrg_foliage_get_density (foliage, 0, 30, 30), <, 0.1f);
-	efx_ipc_result (f, "{'id':1,'method':'terrain.set_foliage','params':{'index':0,'density':0.05,"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.set_foliage','params':{'index':0,'density':0.05,"
 	                   "'slope':[0,30],'height':[-5,50],'seed':7}}");
 	{
 		gfloat a, b;
@@ -499,6 +502,7 @@ test_layers (EditorAppFixture *f,
 		g_assert_cmpuint (lrg_foliage_layer_get_seed (lrg_foliage_get_layer (foliage, 0)), ==, 7);
 	}
 	g_assert_cmpuint (lrg_editor_terrain_panel_rebake (panel, NULL), >, 0);
+	g_clear_pointer (&r, json_node_unref);
 	r = efx_ipc_result (f, "{'id':1,'method':'terrain.add_foliage','params':{'name':'grass','kind':'grass'}}");
 	g_assert_cmpint (json_object_get_int_member (result_object (r), "index"), ==, 1);
 	g_assert_true (lrg_editor_terrain_panel_remove_foliage (panel, NULL, 0));
@@ -992,9 +996,9 @@ test_gpu_render (EditorAppFixture *f,
 	node = terrain_level (f);
 	panel = lrg_editor_terrain_panel_find (f->app);
 	renderer = lrg_editor_app_get_scene_renderer (f->app);
-	efx_ipc_result (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'raise','points':[[0,0]],"
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.stroke','params':{'tool':'raise','points':[[0,0]],"
 	                   "'strength':10,'radius':20}}");
-	efx_ipc_result (f, "{'id':1,'method':'terrain.create','params':{'kind':'water','name':'Pond'}}");
+	efx_ipc_ok (f, "{'id':1,'method':'terrain.create','params':{'kind':'water','name':'Pond'}}");
 	lrg_editor_select (f->editor, node, FALSE);
 	lrg_editor_terrain_panel_set_tool (panel, LRG_EDITOR_TERRAIN_TOOL_RAISE);
 	camera_above (f, 90.0f);

@@ -2907,6 +2907,12 @@ else ifeq ($(BUILD_TESTS),1)
 	$(call print_status,"Building sanitized library (ASan+UBSan)...")
 	$(MAKE) SANITIZE=1 deps
 	$(MAKE) SANITIZE=1 lib
+ifeq ($(BUILD_GIR),1)
+	@# the Gjs suites need Libregnum-1.typelib; g-ir-scanner cannot run
+	@# its dumper against the ASan library, and a typelib does not depend
+	@# on build flags, so the plain release one is used (LRG_TYPELIB_PATH)
+	$(MAKE) gir
+endif
 	$(call print_status,"Running tests under ASan+UBSan...")
 	@$(MAKE) -C tests SANITIZE=1 run-sanitize
 else
@@ -2923,6 +2929,10 @@ else ifeq ($(BUILD_TESTS),1)
 	$(call print_status,"Building debug library for valgrind...")
 	$(MAKE) DEBUG=1 deps
 	$(MAKE) DEBUG=1 lib
+ifeq ($(BUILD_GIR),1)
+	@# the Gjs suites load Libregnum-1.typelib from beside the library
+	$(MAKE) DEBUG=1 gir
+endif
 	$(call print_status,"Running tests under valgrind...")
 	@$(MAKE) -C tests DEBUG=1 run-valgrind
 else

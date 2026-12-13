@@ -369,7 +369,7 @@ lrg_nav_poly_mesh_init (LrgNavPolyMesh *self)
     self->max_drop = 0.0f;
     self->triangles = g_array_new (FALSE, FALSE, sizeof (gfloat));
     self->walkable = g_array_new (FALSE, FALSE, sizeof (guint8));
-    self->solid_ids = g_array_new (FALSE, FALSE, sizeof (guint32));
+    self->solid_ids = g_array_new (FALSE, TRUE, sizeof (guint32));  /* zeroed: 0 = not in a solid */
     self->boxes = g_array_new (FALSE, FALSE, sizeof (AreaBox));
     self->links = g_array_new (FALSE, FALSE, sizeof (Link));
     self->disabled_tags = g_hash_table_new (g_direct_hash, g_direct_equal);

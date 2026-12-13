@@ -405,7 +405,12 @@ lrg_frame_export_end (LrgFrameExport  *self,
 	grl_render_texture_end (self->target);
 
 	/* GL textures are stored bottom row first */
-	image = grl_texture_to_image (grl_render_texture_get_texture (self->target));
+	{
+		/* get_texture is (transfer full) */
+		g_autoptr(GrlTexture) color = grl_render_texture_get_texture (self->target);
+
+		image = grl_texture_to_image (color);
+	}
 	if (image == NULL)
 	{
 		g_set_error (error, LRG_FRAME_ERROR, LRG_FRAME_ERROR_IO, "could not read the frame back");

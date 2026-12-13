@@ -545,7 +545,10 @@ SANITIZE_JOBS ?= $(NPROC)
 # -- the dlopen'd CPython/GJS runtimes leak heavily (observed ~840 KB and
 # ~2.4 MB) and drown any real libregnum finding. Override with SANITIZE_TESTS
 # to run a custom set (e.g. SANITIZE_TESTS="$(TEST_BINARIES)" for everything).
-SANITIZE_BINARIES ?= $(filter-out $(TEST_BUILDDIR)/test-scripting%,$(TEST_BINARIES))
+# test-editor-app-toolscript runs Python tool scripts: like test-scripting*
+# it keeps objects alive from CPython's mmap()ed arenas, which LeakSanitizer
+# does not scan (valgrind does, and covers it with no definite leak).
+SANITIZE_BINARIES ?= $(filter-out $(TEST_BUILDDIR)/test-scripting% $(TEST_BUILDDIR)/test-editor-app-toolscript,$(TEST_BINARIES))
 
 # What `make run' runs.  A cross target runs its binaries through its
 # profile's LRG_EXEC_WRAPPER (wine, qemu-aarch64) and may list suites that
@@ -689,9 +692,13 @@ run-minimal-features: $(MINIMAL_FEATURES_BINARIES)
 # via tests/lsan.supp (see LSAN_OPTIONS=suppressions= below). Note: leak
 # suppressions go in LSAN_OPTIONS (the `leak:` format), NOT ASAN_OPTIONS --
 # ASan's suppressions= only accepts interceptor types and rejects `leak:`.
+# LRG_TEST_MEMCHECK=1 makes the few self-timing tests skip their ceilings
+# (instrumented code runs several times slower).
 run-sanitize: check-build-config check-sanitize-exit all
 	$(call print_status,"Running tests under ASan+UBSan ($(SANITIZE_JOBS) at a time)...")
 	@ASAN_OPTIONS="detect_leaks=1:abort_on_error=0:print_summary=1" \
+	LRG_TEST_MEMCHECK=1 \
+	LRG_TYPELIB_PATH="$(abspath ../build/release/gir)" \
 	LSAN_OPTIONS="suppressions=$(CURDIR)/lsan.supp" \
 	UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
 	G_SLICE=always-malloc \
@@ -708,12 +715,15 @@ run-sanitize: check-build-config check-sanitize-exit all
 # test-scripting* binaries are excluded by default (see VALGRIND_BINARIES).
 # LRG_TEST_MEMCHECK tells the few tests that time themselves or render
 # minutes of audio to do less: valgrind is 30-50x slower.  Core dumps are off
-# (an abort's stack is in the log; vgcore files would land in tests/).
+# (an abort's stack is in the log; vgcore files would land in tests/), and
+# Mesa's shader disk cache too (its zstd compressor reads uninitialised
+# padding, noise that is not ours).
 run-valgrind: check-build-config all
 	$(call print_status,"Running tests under valgrind ($(VALGRIND_JOBS) at a time)...")
 	@command -v valgrind >/dev/null 2>&1 || { \
 		printf "\033[31m\033[1mERROR:\033[0m valgrind not found on PATH\n"; exit 1; }; \
 	ulimit -c 0; \
+	MESA_SHADER_CACHE_DISABLE=true \
 	LRG_TEST_MEMCHECK=1 \
 	G_SLICE=always-malloc \
 	G_DEBUG=gc-friendly \
@@ -722,7 +732,8 @@ run-valgrind: check-build-config all
 	$(RUN_TESTS_PARALLEL) -j $(VALGRIND_JOBS) -o $(TEST_BUILDDIR)/logs/valgrind \
 		$(VALGRIND_BINARIES) -- \
 		valgrind --error-exitcode=1 --leak-check=full \
-			--show-leak-kinds=definite --run-libc-freeres=yes --num-callers=30 \
+			--show-leak-kinds=definite --errors-for-leak-kinds=definite \
+			--run-libc-freeres=yes --num-callers=30 \
 			--suppressions=$(CURDIR)/valgrind.supp || { \
 		printf "\n\033[31m\033[1mERROR:\033[0m valgrind reported errors or definite leaks!\n"; exit 1; }; \
 	printf "\n\033[32m\033[1m==>\033[0m All valgrind runs clean!\n"

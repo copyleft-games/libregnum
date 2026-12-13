@@ -305,8 +305,8 @@ test_fields (EditorAppFixture *f,
 	grid = lrg_editor_physics_panel_get_body_grid (panel);
 	g_assert_cmpuint (lrg_property_grid_get_n_sources (grid), ==, 1);
 	src = lrg_property_grid_get_source (grid, 0);
-	g_assert_nonnull (lrg_property_source_find_property (src, "mass"));
-	g_assert_nonnull (lrg_property_source_find_property (src, "layer"));
+	g_assert_true (efx_has_property (src, "mass"));
+	g_assert_true (efx_has_property (src, "layer"));
 	g_assert_nonnull (lrg_property_grid_get_row (grid, "gravity-factor"));
 	g_assert_true (lrg_property_source_get_value (src, "mass", &out));
 	g_assert_cmpfloat_with_epsilon (g_value_get_float (&out), 20.0f, 1e-4f);
@@ -890,7 +890,11 @@ test_overlay (EditorAppFixture *f,
 		g_assert_nonnull (group);
 		g_action_group_activate_action (group, "physics-contacts", NULL);
 		g_assert_cmpuint (lrg_editor_viewport_panel_get_physics_overlay (vp), ==, LRG_DYNAMICS_DEBUG_CONTACTS);
-		g_assert_true (g_variant_get_boolean (g_action_group_get_action_state (group, "physics-contacts")));
+		{
+			g_autoptr(GVariant) state = g_action_group_get_action_state (group, "physics-contacts");
+
+			g_assert_true (g_variant_get_boolean (state));
+		}
 		g_action_group_activate_action (group, "physics-contacts", NULL);
 		g_assert_cmpuint (lrg_editor_viewport_panel_get_physics_overlay (vp), ==, 0);
 	}
@@ -1088,7 +1092,7 @@ test_gpu_overlay (EditorAppFixture *f,
 	g_assert_true (lrg_editor_physics_panel_add_body (panel, ground, LRG_DYNAMICS_BODY_STATIC, TRUE));
 	g_assert_cmpint (lrg_editor_physics_panel_add_joint (panel, cube, LRG_JOINT_HINGE, "Ground"), ==, 0);
 	frame_front (f);
-	efx_ipc_result (f, "{'id':1,'method':'physics.overlay','params':{'flags':['all']}}");
+	efx_ipc_ok (f, "{'id':1,'method':'physics.overlay','params':{'flags':['all']}}");
 	efx_frames (f, 3);
 
 	/* fit a mesh-asset-free node with a window: the bounds come from the

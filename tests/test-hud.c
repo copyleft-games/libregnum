@@ -176,6 +176,7 @@ test_hud_layout_file (void)
     g_autoptr(LrgHudLayout) layout = NULL;
     g_autoptr(LrgHudLayout) other = NULL;
     g_autoptr(GVariant) state = NULL;
+    g_autoptr(GVariant) bad_variant = NULL;
     g_autoptr(GError) error = NULL;
     g_autofree gchar *dir = NULL;
     g_autofree gchar *path = NULL;
@@ -251,7 +252,8 @@ test_hud_layout_file (void)
     g_assert_true (lrg_hud_layout_get_locked (other, "tracker"));
 
     /* a bad variant too */
-    g_assert_false (lrg_hud_layout_load_variant (other, g_variant_new_string ("x"), &error));
+    bad_variant = g_variant_ref_sink (g_variant_new_string ("x"));
+    g_assert_false (lrg_hud_layout_load_variant (other, bad_variant, &error));
     g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
     g_clear_error (&error);
 

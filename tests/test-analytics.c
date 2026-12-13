@@ -512,8 +512,10 @@ test_analytics_http_batch_does_not_block (void)
     }
     elapsed = g_get_monotonic_time () - start;
 
-    /* Two full batches were queued; nothing waited out a 300 ms reply. */
-    g_assert_cmpint (elapsed, <, 150 * G_TIME_SPAN_MILLISECOND);
+    /* Two full batches were queued; nothing waited out a 300 ms reply.
+     * Under valgrind (LRG_TEST_MEMCHECK) the queueing itself is slow. */
+    if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+        g_assert_cmpint (elapsed, <, 150 * G_TIME_SPAN_MILLISECOND);
     g_assert_cmpuint (lrg_analytics_backend_http_get_pending_count (backend), >, 0);
 
     g_assert_true (lrg_analytics_backend_flush (LRG_ANALYTICS_BACKEND (backend), &error));

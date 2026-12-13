@@ -88,6 +88,34 @@ press_key (LrgCanvas         *canvas,
 }
 
 /* fixed: a plain widget whose preferred size is @w x @h */
+/* adopt / adopt_at / adopt_tab: add a widget made by the test; the
+ * parent keeps its own reference, so the creation reference is dropped */
+static void
+adopt (LrgContainer *parent,
+       LrgWidget    *child)
+{
+	lrg_container_add_child (parent, child);
+	g_object_unref (child);
+}
+
+static void
+adopt_at (LrgContainer *parent,
+          LrgWidget    *child,
+          guint         index)
+{
+	lrg_container_insert_child_at (parent, child, index);
+	g_object_unref (child);
+}
+
+static void
+adopt_tab (LrgTabView  *tabs,
+           const gchar *label,
+           LrgWidget   *content)
+{
+	lrg_tab_view_add_tab (tabs, label, content);
+	g_object_unref (content);
+}
+
 static LrgWidget *
 fixed (gfloat w,
        gfloat h)
@@ -123,8 +151,8 @@ test_actions_scope (void)
 	LrgVBox                      *box = lrg_vbox_new ();
 	LrgWidget                    *leaf = fixed (10.0f, 10.0f);
 
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (box));
-	lrg_container_add_child (LRG_CONTAINER (box), leaf);
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (box));
+	adopt (LRG_CONTAINER (box), leaf);
 
 	/* Built-ins are on every canvas */
 	g_assert_nonnull (lrg_widget_get_action_group (LRG_WIDGET (canvas), "app"));
@@ -187,8 +215,8 @@ test_actions_popup_scope (void)
 	LrgVBox                      *box = lrg_vbox_new ();
 	LrgWidget                    *anchor = fixed (20.0f, 20.0f);
 
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (box));
-	lrg_container_add_child (LRG_CONTAINER (box), anchor);
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (box));
+	adopt (LRG_CONTAINER (box), anchor);
 	add_recorder (group, "go", NULL, &r);
 	lrg_widget_insert_action_group (LRG_WIDGET (box), "panel", G_ACTION_GROUP (group));
 
@@ -317,13 +345,13 @@ test_actions_builtins (void)
 	lrg_widget_set_name (LRG_WIDGET (button), "go");
 	lrg_widget_set_name (LRG_WIDGET (tabs), "tabs");
 	lrg_widget_set_name (LRG_WIDGET (stack), "stack");
-	lrg_tab_view_add_tab (tabs, "One", fixed (5.0f, 5.0f));
-	lrg_tab_view_add_tab (tabs, "Two", fixed (5.0f, 5.0f));
-	lrg_container_add_child (LRG_CONTAINER (box), details);
-	lrg_container_add_child (LRG_CONTAINER (box), LRG_WIDGET (button));
-	lrg_container_add_child (LRG_CONTAINER (box), LRG_WIDGET (tabs));
-	lrg_container_add_child (LRG_CONTAINER (box), LRG_WIDGET (stack));
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (box));
+	adopt_tab (tabs, "One", fixed (5.0f, 5.0f));
+	adopt_tab (tabs, "Two", fixed (5.0f, 5.0f));
+	adopt (LRG_CONTAINER (box), details);
+	adopt (LRG_CONTAINER (box), LRG_WIDGET (button));
+	adopt (LRG_CONTAINER (box), LRG_WIDGET (tabs));
+	adopt (LRG_CONTAINER (box), LRG_WIDGET (stack));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (box));
 
 	/* show / hide / toggle by name */
 	g_assert_true (lrg_widget_activate_action (w, "ui.hide", g_variant_new_string ("details")));
@@ -585,8 +613,8 @@ test_shortcuts_focus_scope (void)
 	LrgVBox                      *box = lrg_vbox_new ();
 	LrgButton                    *button = lrg_button_new ("x");
 
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (box));
-	lrg_container_add_child (LRG_CONTAINER (box), LRG_WIDGET (button));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (box));
+	adopt (LRG_CONTAINER (box), LRG_WIDGET (button));
 	add_recorder (outer, "del", NULL, &ro);
 	add_recorder (inner, "del", NULL, &ri);
 	lrg_widget_insert_action_group (LRG_WIDGET (canvas), "edit", G_ACTION_GROUP (outer));
@@ -616,7 +644,7 @@ test_shortcuts_text_input (void)
 	LrgTextInput                 *entry = lrg_text_input_new ();
 
 	lrg_widget_set_size (LRG_WIDGET (entry), 200.0f, 30.0f);
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (entry));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (entry));
 	add_recorder (group, "plain", NULL, &plain);
 	add_recorder (group, "quit", NULL, &quit);
 	add_recorder (group, "all", NULL, &all);
@@ -665,9 +693,9 @@ test_rtl_hbox (void)
 	for (i = 0; i < 3; i++)
 	{
 		c[i] = fixed (50.0f, 20.0f);
-		lrg_container_add_child (LRG_CONTAINER (box), c[i]);
+		adopt (LRG_CONTAINER (box), c[i]);
 	}
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (box));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (box));
 	lrg_widget_allocate (LRG_WIDGET (box), 0.0f, 0.0f, 200.0f, 20.0f);
 
 	g_assert_cmpfloat (lrg_widget_get_x (c[0]), ==, 0.0f);
@@ -700,10 +728,10 @@ test_rtl_halign (void)
 	lrg_widget_set_halign (end, LRG_ALIGN_END);
 	lrg_widget_set_halign (margin, LRG_ALIGN_START);
 	lrg_widget_set_margin (margin, &m);
-	lrg_container_add_child (LRG_CONTAINER (box), start);
-	lrg_container_add_child (LRG_CONTAINER (box), end);
-	lrg_container_add_child (LRG_CONTAINER (box), margin);
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (box));
+	adopt (LRG_CONTAINER (box), start);
+	adopt (LRG_CONTAINER (box), end);
+	adopt (LRG_CONTAINER (box), margin);
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (box));
 	lrg_widget_allocate (LRG_WIDGET (box), 0.0f, 0.0f, 200.0f, 100.0f);
 
 	g_assert_cmpfloat (lrg_widget_get_x (start), ==, 0.0f);
@@ -732,16 +760,16 @@ test_rtl_grid_and_wrap (void)
 	for (i = 0; i < 2; i++)
 	{
 		g[i] = fixed (10.0f, 10.0f);
-		lrg_container_add_child (LRG_CONTAINER (grid), g[i]);
+		adopt (LRG_CONTAINER (grid), g[i]);
 	}
 	lrg_container_set_spacing (LRG_CONTAINER (wrap), 0.0f);
 	for (i = 0; i < 3; i++)
 	{
 		wr[i] = fixed (40.0f, 10.0f);
-		lrg_container_add_child (LRG_CONTAINER (wrap), wr[i]);
+		adopt (LRG_CONTAINER (wrap), wr[i]);
 	}
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (grid));
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (wrap));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (grid));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (wrap));
 	lrg_widget_allocate (LRG_WIDGET (grid), 0.0f, 0.0f, 200.0f, 50.0f);
 	lrg_widget_allocate (LRG_WIDGET (wrap), 0.0f, 100.0f, 100.0f, 50.0f);
 
@@ -768,9 +796,9 @@ test_rtl_inheritance (void)
 	LrgHBox             *inner = lrg_hbox_new ();
 	LrgWidget           *leaf = fixed (5.0f, 5.0f);
 
-	lrg_container_add_child (LRG_CONTAINER (inner), leaf);
-	lrg_container_add_child (LRG_CONTAINER (outer), LRG_WIDGET (inner));
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (outer));
+	adopt (LRG_CONTAINER (inner), leaf);
+	adopt (LRG_CONTAINER (outer), LRG_WIDGET (inner));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (outer));
 
 	/* Detached widgets and fresh canvases are LTR */
 	g_assert_cmpint (lrg_widget_get_direction (leaf), ==, LRG_WIDGET_DIRECTION_INHERIT);
@@ -822,7 +850,7 @@ test_rtl_label (void)
 	g_autoptr(LrgPaintList) rtl = lrg_paint_list_new ();
 	LrgLabel               *label = lrg_label_new ("Hi");
 
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (label));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (label));
 	lrg_widget_allocate (LRG_WIDGET (label), 0.0f, 0.0f, 400.0f, 30.0f);
 	lrg_widget_paint (LRG_WIDGET (label), ltr);
 	if (lrg_paint_list_get_n_instances (ltr) == 0)
@@ -843,17 +871,17 @@ test_rtl_tabs_and_splitter (void)
 	g_autoptr(LrgCanvas) canvas = new_canvas ();
 	LrgTabView          *tabs = lrg_tab_view_new ();
 	LrgSplitter         *split = lrg_splitter_new (LRG_ORIENTATION_HORIZONTAL);
-	LrgWidget           *a = fixed (10.0f, 10.0f);
-	LrgWidget           *b = fixed (10.0f, 10.0f);
+	g_autoptr(LrgWidget) a = fixed (10.0f, 10.0f);   /* the splitter takes its own refs */
+	g_autoptr(LrgWidget) b = fixed (10.0f, 10.0f);
 	gfloat               rx;
 
-	lrg_tab_view_add_tab (tabs, "One", fixed (5.0f, 5.0f));
-	lrg_tab_view_add_tab (tabs, "Two", fixed (5.0f, 5.0f));
+	adopt_tab (tabs, "One", fixed (5.0f, 5.0f));
+	adopt_tab (tabs, "Two", fixed (5.0f, 5.0f));
 	lrg_splitter_set_start_child (split, a);
 	lrg_splitter_set_end_child (split, b);
 	lrg_splitter_set_position (split, 100.0f, FALSE);
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (tabs));
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (split));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (tabs));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (split));
 	lrg_widget_allocate (LRG_WIDGET (tabs), 0.0f, 0.0f, 200.0f, 100.0f);
 	lrg_widget_allocate (LRG_WIDGET (split), 0.0f, 200.0f, 400.0f, 100.0f);
 
@@ -1142,7 +1170,7 @@ test_core_capture_all_buttons (void)
 	guint                right = LRG_CANVAS_BUTTON_MASK (GRL_MOUSE_BUTTON_RIGHT);
 	guint                middle = LRG_CANVAS_BUTTON_MASK (GRL_MOUSE_BUTTON_MIDDLE);
 
-	lrg_container_add_child (LRG_CONTAINER (canvas), w);
+	adopt (LRG_CONTAINER (canvas), w);
 	lrg_widget_allocate (w, 10.0f, 10.0f, 50.0f, 50.0f);
 
 	/* Right drag starting on the widget, released far outside it */
@@ -1185,7 +1213,7 @@ test_core_key_up (void)
 	LrgWidget           *w = logger_new (&log);
 	LrgCanvasInput       input;
 
-	lrg_container_add_child (LRG_CONTAINER (canvas), w);
+	adopt (LRG_CONTAINER (canvas), w);
 	lrg_widget_allocate (w, 10.0f, 10.0f, 50.0f, 50.0f);
 	lrg_canvas_set_focused_widget (canvas, w);
 
@@ -1202,9 +1230,9 @@ test_core_overflow_hit_test (void)
 	LrgPanel            *panel = lrg_panel_new ();
 	LrgWidget           *outside = fixed (20.0f, 20.0f);
 
-	lrg_container_add_child (LRG_CONTAINER (canvas), LRG_WIDGET (panel));
+	adopt (LRG_CONTAINER (canvas), LRG_WIDGET (panel));
 	lrg_widget_allocate (LRG_WIDGET (panel), 100.0f, 100.0f, 50.0f, 50.0f);
-	lrg_container_add_child (LRG_CONTAINER (panel), outside);
+	adopt (LRG_CONTAINER (panel), outside);
 	lrg_widget_set_position (outside, 80.0f, 0.0f);   /* beyond the right edge */
 	lrg_widget_set_size (outside, 20.0f, 20.0f);
 
@@ -1225,9 +1253,9 @@ test_core_insert_reorder (void)
 	LrgWidget         *c = fixed (1.0f, 1.0f);
 	LrgContainer      *ct = LRG_CONTAINER (box);
 
-	lrg_container_add_child (ct, a);
-	lrg_container_insert_child_at (ct, b, 0);
-	lrg_container_insert_child_at (ct, c, G_MAXUINT);
+	adopt (ct, a);
+	adopt_at (ct, b, 0);
+	adopt_at (ct, c, G_MAXUINT);
 	g_assert_true (lrg_container_get_child (ct, 0) == b);
 	g_assert_true (lrg_container_get_child (ct, 1) == a);
 	g_assert_true (lrg_container_get_child (ct, 2) == c);

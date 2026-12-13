@@ -650,21 +650,37 @@ test_sandbox_network_client (void)
     run_forked (test_sandbox_network_client_child);
 }
 
+/* under valgrind (run-valgrind sets LRG_TEST_MEMCHECK) installing a
+ * seccomp filter fails with ENOSYS: valgrind does not emulate it */
+static void
+test_sandbox_apply_memcheck (void)
+{
+    g_test_skip ("valgrind cannot install seccomp filters");
+}
+
 int
 main (int   argc,
       char *argv[])
 {
+    gboolean memcheck;
+
     g_test_init (&argc, &argv, NULL);
+    memcheck = g_getenv ("LRG_TEST_MEMCHECK") != NULL;
 
     g_test_add_func ("/sandbox/abi", test_sandbox_abi);
     g_test_add_func ("/sandbox/policy", test_sandbox_policy);
     g_test_add_func ("/sandbox/enums", test_sandbox_enums);
     g_test_add_func ("/sandbox/bwrap-argv", test_sandbox_bwrap_argv);
-    g_test_add_func ("/sandbox/apply/filesystem", test_sandbox_apply_filesystem);
-    g_test_add_func ("/sandbox/apply/seccomp-only", test_sandbox_apply_seccomp_only);
-    g_test_add_func ("/sandbox/apply/allow-exec", test_sandbox_allow_exec);
-    g_test_add_func ("/sandbox/apply/network-server", test_sandbox_network_server);
-    g_test_add_func ("/sandbox/apply/network-client", test_sandbox_network_client);
+    g_test_add_func ("/sandbox/apply/filesystem",
+                     memcheck ? test_sandbox_apply_memcheck : test_sandbox_apply_filesystem);
+    g_test_add_func ("/sandbox/apply/seccomp-only",
+                     memcheck ? test_sandbox_apply_memcheck : test_sandbox_apply_seccomp_only);
+    g_test_add_func ("/sandbox/apply/allow-exec",
+                     memcheck ? test_sandbox_apply_memcheck : test_sandbox_allow_exec);
+    g_test_add_func ("/sandbox/apply/network-server",
+                     memcheck ? test_sandbox_apply_memcheck : test_sandbox_network_server);
+    g_test_add_func ("/sandbox/apply/network-client",
+                     memcheck ? test_sandbox_apply_memcheck : test_sandbox_network_client);
 
     return g_test_run ();
 }

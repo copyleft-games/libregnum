@@ -230,6 +230,8 @@ lrg_mmo_matchmaker_enqueue_party (LrgMmoMatchmaker *self, GVariant *members, con
                                   gint64 now_us, GError **error)
 {
     Ticket *ticket;
+    /* a floating @members is consumed on every path, errors included */
+    g_autoptr(GVariant) owned = members != NULL ? g_variant_ref_sink (members) : NULL;
     g_return_val_if_fail (LRG_IS_MMO_MATCHMAKER (self), FALSE);
     if (now_us < self->last_time)
         return _lrg_mmo_fail (error, G_IO_ERROR_INVALID_ARGUMENT, "Invalid party ticket or clock");
@@ -339,6 +341,8 @@ lrg_mmo_matchmaker_enqueue_roles (LrgMmoMatchmaker *self, GVariant *members, con
                                   gint64 since_us, gint64 now_us, GError **error)
 {
     Ticket *ticket;
+    /* a floating @members is consumed on every path, errors included */
+    g_autoptr(GVariant) owned = members != NULL ? g_variant_ref_sink (members) : NULL;
     g_return_val_if_fail (LRG_IS_MMO_MATCHMAKER (self), FALSE);
     if (now_us < self->last_time || since_us > now_us || since_us < 0)
         return _lrg_mmo_fail (error, G_IO_ERROR_INVALID_ARGUMENT, "Invalid party ticket or clock");
