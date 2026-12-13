@@ -484,7 +484,10 @@ test_streaming_lit (void)
 	lrg_voxel_streamer_set_load_radius (streamer, 2);
 	lrg_voxel_streamer_set_height_range (streamer, -1, 1);
 	lrg_voxel_streamer_add_viewer (streamer, 16.0, 16.0, 16.0);
-	g_assert_true (lrg_voxel_streamer_wait_idle (streamer, 120000));
+	/* two minutes is plenty normally; under valgrind on a loaded machine
+	 * (run-valgrind sets LRG_TEST_MEMCHECK) the jobs run 30-50x slower */
+	g_assert_true (lrg_voxel_streamer_wait_idle (streamer,
+	                                             g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 1800000 : 120000));
 	g_assert_true (lrg_voxel_lighting_is_idle (light));
 	lrg_voxel_lighting_get_stats (light, &st);
 	lrg_voxel_streamer_get_stats (streamer, &ss);

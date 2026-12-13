@@ -269,6 +269,51 @@ default (see =VALGRIND_BINARIES= in =tests/Makefile=) because they =dlopen=
 CPython/GJS, whose runtimes emit large benign leak footprints. Override with
 =VALGRIND_TESTS=...= to run a custom set.
 
+Under valgrind the code runs 30-50x slower, so the target sets
+=LRG_TEST_MEMCHECK=1= for the tests: the broadphase benchmark runs a few
+frames and drops its time ceiling, and the music demo renders only its first
+song (rendering every song took about ten minutes each).  A test that times
+itself or renders minutes of output should check that variable the same way.
+
+**** Parallel runs (both targets)
+
+Both targets run their binaries side by side through
+[[file:../build-aux/run-tests-parallel.sh][build-aux/run-tests-parallel.sh]],
+=nproc= at a time by default, each binary's output in its own log:
+=tests/build/<mode>/tests/logs/valgrind/<test>.log= (or =logs/sanitize/=),
+with its exit status beside it in =<test>.status=.  The summary at the end
+lists every failed binary with the tail of its log.  One binary after another,
+the valgrind run did not finish in four hours; with =VALGRIND_JOBS=12= on a
+20-thread machine the whole suite (362 binaries) takes about an hour, bounded
+by the editor suites, which run 10-25 minutes each under valgrind.
+
+#+begin_src sh
+make test-valgrind VALGRIND_JOBS=8     # fewer jobs: each editor suite can use 1-2 GB under valgrind
+make test-sanitize SANITIZE_JOBS=4
+build-aux/run-tests-parallel.sh --help
+#+end_src
+
+The runner works with whichever job runner is installed:
+
+| Runner | Found as | Invocation |
+|--------+----------+------------|
+| GNU parallel (Fedora: =parallel=) | =parallel --version= says "GNU parallel" | =parallel -q -j N SELF ::: BIN...= |
+| moreutils parallel (Fedora: =moreutils-parallel=) | any other =parallel= | =parallel -j N SELF -- BIN...= |
+| =xargs= (findutils) | no =parallel= on =PATH= | =xargs -0 -n 1 -P N SELF= |
+
+The two =parallel= programs share a name but not a syntax, so the script asks
+=--version= which one it found (=RUN_TESTS_PARALLEL_IMPL=gnu|moreutils|xargs=
+forces one, =RUN_TESTS_PARALLEL_BIN= picks the program).  It never passes a
+flag to its own jobs, since moreutils' getopt would take a flag after the
+command as its own, and it reads results from the status files rather than
+the runner's exit code, which means different things in each.
+=tests/test-run-tests-parallel.sh= (part of =make test-build-system=) runs
+the same checks against every =parallel= on =PATH= and against =xargs=.
+
+All jobs share the one Xvfb display =build-aux/xrun.sh= provides; GPU and
+editor suites open their own hidden windows and sockets, so they do not
+collide.
+
 Any ASan/UBSan report or valgrind "definite leak" is a *real* defect to file,
 not a tooling artifact. Only add a suppression to =tests/valgrind.supp= once
 the leak is confirmed to be benign library/tool noise; the starter file is

@@ -1306,6 +1306,15 @@ targets automate detection across the 85-file test suite:
   against a plain (non-instrumented) debug build, using
   `tests/valgrind.supp`. It excludes the `test-scripting*` binaries, which
   `dlopen` CPython/GJS and emit benign leak noise.
+- Both run their binaries in parallel (`VALGRIND_JOBS` / `SANITIZE_JOBS`,
+  default `nproc`) through `build-aux/run-tests-parallel.sh`, one log per
+  binary under `tests/build/<mode>/tests/logs/`. The runner supports GNU
+  parallel, moreutils parallel (different syntax, detected from `--version`)
+  and `xargs -P`; keep it working with all three
+  (`tests/test-run-tests-parallel.sh`). Never gate on a serial valgrind run.
+- `run-valgrind` sets `LRG_TEST_MEMCHECK=1`: a test that times itself or
+  renders minutes of output does less under it (see `test-broadphase`,
+  `test-music-demo`), since valgrind is 30-50x slower.
 
 Any ASan/UBSan report or valgrind "definite leak" is a real defect — file it;
 do not add a suppression to `tests/valgrind.supp` unless confirmed benign.

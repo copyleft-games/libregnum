@@ -1018,11 +1018,16 @@ test_perf (void)
 	gint64   t0;
 	gint64   t_update = 0;
 	gint64   t_pairs = 0;
-	guint    frames = 60;
+	guint    frames;
 	guint    pairs = 0;
 	guint    frame;
 	guint    i;
 	LrgBroadphaseStats st;
+
+	/* under valgrind (run-valgrind sets LRG_TEST_MEMCHECK) the code is
+	 * 30-50x slower: a few frames still exercise every path, and the time
+	 * ceiling below means nothing there */
+	frames = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 4 : 60;
 
 	/* 10k proxies in a 100 m cube, density close to a busy level */
 	scene_init (&s, 777u, 100.0f, TRUE);
@@ -1052,7 +1057,8 @@ test_perf (void)
 		            t_update / 1000.0 / frames, t_pairs / 1000.0 / frames, pairs);
 	/* generous ceiling so a loaded CI box does not flake; the documented
 	 * numbers come from a taskset run */
-	g_assert_cmpfloat ((t_update + t_pairs) / 1000.0 / frames, <, 100.0);
+	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+		g_assert_cmpfloat ((t_update + t_pairs) / 1000.0 / frames, <, 100.0);
 	g_assert_true (lrg_broadphase_validate (s.bp));
 	scene_clear (&s);
 }

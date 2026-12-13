@@ -530,6 +530,16 @@ FIXTURE_CFLAGS += -I$(GRAYLIB_DIR)/src -I$(GRAYLIB_DIR)/deps/raylib/src -I$(YAML
 # run a custom set (e.g. VALGRIND_TESTS="$(TEST_BINARIES)" for everything).
 VALGRIND_BINARIES ?= $(filter-out $(TEST_BUILDDIR)/test-scripting%,$(TEST_BINARIES))
 
+# run-valgrind and run-sanitize run their binaries side by side through
+# build-aux/run-tests-parallel.sh (GNU parallel, moreutils parallel or
+# xargs -P, whichever is installed), one log each under
+# $(TEST_BUILDDIR)/logs/.  Override the job counts to trade speed for memory
+# (each valgrind job of an editor suite can use 1-2 GB).
+RUN_TESTS_PARALLEL := ../build-aux/run-tests-parallel.sh
+NPROC := $(shell nproc 2>/dev/null || echo 2)
+VALGRIND_JOBS ?= $(NPROC)
+SANITIZE_JOBS ?= $(NPROC)
+
 # Binaries to run under ASan+UBSan (make test-sanitize / run-sanitize). The
 # test-scripting* binaries are excluded for the same reason as valgrind above
 # -- the dlopen'd CPython/GJS runtimes leak heavily (observed ~840 KB and
@@ -568,6 +578,8 @@ check-build-config:
 # shellcheck fails rather than skipping.  docs/cross-compile.org, "Testing
 # cross builds".
 BUILD_SYSTEM_SCRIPTS := \
+	$(PROJECT_ROOT)/build-aux/run-tests-parallel.sh \
+	$(CURDIR)/test-run-tests-parallel.sh \
 	$(CURDIR)/build-system-lib.sh \
 	$(CURDIR)/test-build-targets.sh \
 	$(CURDIR)/test-build-clean.sh \
@@ -598,6 +610,7 @@ check-build-system:
 	@bash $(CURDIR)/test-mkapk.sh
 	@bash $(CURDIR)/test-emulator-args.sh
 	@bash $(CURDIR)/test-pipefail-pipes.sh $(PROJECT_ROOT)
+	@bash $(CURDIR)/test-run-tests-parallel.sh
 
 # build-aux/check-glsl.sh, the shader checker consumers run on their own
 # shader files; its compile cases skip without glslangValidator
@@ -677,50 +690,42 @@ run-minimal-features: $(MINIMAL_FEATURES_BINARIES)
 # suppressions go in LSAN_OPTIONS (the `leak:` format), NOT ASAN_OPTIONS --
 # ASan's suppressions= only accepts interceptor types and rejects `leak:`.
 run-sanitize: check-build-config check-sanitize-exit all
-	$(call print_status,"Running tests under ASan+UBSan...")
-	@failed=0; \
-	for test in $(SANITIZE_BINARIES); do \
-		ASAN_OPTIONS="detect_leaks=1:abort_on_error=0:print_summary=1" \
-		LSAN_OPTIONS="suppressions=$(CURDIR)/lsan.supp" \
-		UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
-		G_SLICE=always-malloc \
-		G_DEBUG=gc-friendly \
-		LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
-		G_TEST_SRCDIR="$(shell pwd)" \
-		$$test --tap || failed=1; \
-	done; \
-	if [ $$failed -eq 0 ]; then \
-		printf "\033[32m\033[1m==>\033[0m All sanitized tests passed!\n"; \
-	else \
-		printf "\033[31m\033[1mERROR:\033[0m Some sanitized tests failed!\n"; \
-		exit 1; \
-	fi
+	$(call print_status,"Running tests under ASan+UBSan ($(SANITIZE_JOBS) at a time)...")
+	@ASAN_OPTIONS="detect_leaks=1:abort_on_error=0:print_summary=1" \
+	LSAN_OPTIONS="suppressions=$(CURDIR)/lsan.supp" \
+	UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+	G_SLICE=always-malloc \
+	G_DEBUG=gc-friendly \
+	LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
+	G_TEST_SRCDIR="$(shell pwd)" \
+	$(RUN_TESTS_PARALLEL) -j $(SANITIZE_JOBS) -o $(TEST_BUILDDIR)/logs/sanitize \
+		$(SANITIZE_BINARIES) || { \
+		printf "\033[31m\033[1mERROR:\033[0m Some sanitized tests failed!\n"; exit 1; }; \
+	printf "\033[32m\033[1m==>\033[0m All sanitized tests passed!\n"
 
 # Run the suite under valgrind. Expects a plain (non-sanitized) DEBUG=1
 # build -- ASan-instrumented binaries conflict with valgrind. The
 # test-scripting* binaries are excluded by default (see VALGRIND_BINARIES).
+# LRG_TEST_MEMCHECK tells the few tests that time themselves or render
+# minutes of audio to do less: valgrind is 30-50x slower.  Core dumps are off
+# (an abort's stack is in the log; vgcore files would land in tests/).
 run-valgrind: check-build-config all
-	$(call print_status,"Running tests under valgrind...")
+	$(call print_status,"Running tests under valgrind ($(VALGRIND_JOBS) at a time)...")
 	@command -v valgrind >/dev/null 2>&1 || { \
 		printf "\033[31m\033[1mERROR:\033[0m valgrind not found on PATH\n"; exit 1; }; \
-	failed=0; \
-	for test in $(VALGRIND_BINARIES); do \
-		printf "\n\033[1m==>\033[0m %s\n" "$$test"; \
-		G_SLICE=always-malloc \
-		G_DEBUG=gc-friendly \
-		LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
-		G_TEST_SRCDIR="$(shell pwd)" \
+	ulimit -c 0; \
+	LRG_TEST_MEMCHECK=1 \
+	G_SLICE=always-malloc \
+	G_DEBUG=gc-friendly \
+	LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
+	G_TEST_SRCDIR="$(shell pwd)" \
+	$(RUN_TESTS_PARALLEL) -j $(VALGRIND_JOBS) -o $(TEST_BUILDDIR)/logs/valgrind \
+		$(VALGRIND_BINARIES) -- \
 		valgrind --error-exitcode=1 --leak-check=full \
 			--show-leak-kinds=definite --run-libc-freeres=yes --num-callers=30 \
-			--suppressions=$(CURDIR)/valgrind.supp \
-			$$test --tap || failed=1; \
-	done; \
-	if [ $$failed -eq 0 ]; then \
-		printf "\n\033[32m\033[1m==>\033[0m All valgrind runs clean!\n"; \
-	else \
-		printf "\n\033[31m\033[1mERROR:\033[0m valgrind reported errors or definite leaks!\n"; \
-		exit 1; \
-	fi
+			--suppressions=$(CURDIR)/valgrind.supp || { \
+		printf "\n\033[31m\033[1mERROR:\033[0m valgrind reported errors or definite leaks!\n"; exit 1; }; \
+	printf "\n\033[32m\033[1m==>\033[0m All valgrind runs clean!\n"
 
 # Generated headers (produced by the root build). Test binaries bake in the
 # LRG_VERSION_* macros via <libregnum.h>, so a version/config bump must force a

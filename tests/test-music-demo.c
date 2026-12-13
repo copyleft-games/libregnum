@@ -123,9 +123,18 @@ test_song (gconstpointer data)
 	g_assert_cmpfloat (c->seconds, >=, 120.0);
 	g_assert_cmpfloat (c->seconds, <=, 360.0);
 
-	/* eight bars of the named section sound and do not clip */
+	/* eight bars of the named section sound and do not clip; under
+	 * valgrind (run-valgrind sets LRG_TEST_MEMCHECK) one render costs
+	 * about ten minutes, so only the first song renders there: every
+	 * song uses the same renderer, and /music-demo/render-chorus covers
+	 * it as well */
 	at = lrg_song_find_marker (song, c->marker);
 	g_assert_cmpfloat (at, >=, 0.0);
+	if (g_getenv ("LRG_TEST_MEMCHECK") != NULL && c != &songs[0])
+	{
+		g_test_message ("render skipped under memcheck");
+		return;
+	}
 	o->start_beat = at;
 	o->end_beat = at + 32.0;
 	o->tail = 0.0;

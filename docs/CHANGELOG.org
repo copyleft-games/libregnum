@@ -16,6 +16,13 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** Unreleased
+:PROPERTIES:
+:CUSTOM_ID: changelog-unreleased
+:END:
+- =make test-valgrind= and =make test-sanitize= run their binaries in parallel (=VALGRIND_JOBS= / =SANITIZE_JOBS=, default =nproc=) through =build-aux/run-tests-parallel.sh=, which works with GNU parallel, moreutils parallel or =xargs -P=; one log per binary under =tests/build/<mode>/tests/logs/= ([[file:building.org::#testing-memory-checking][Testing & Memory Checking]]). The serial valgrind run did not finish in four hours; in parallel the 362 binaries take about an hour.
+- Under valgrind (=LRG_TEST_MEMCHECK=1=) the broadphase benchmark drops its time ceiling and the music demo renders one song instead of all of them.
+
 ** 0.15.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-15-0
