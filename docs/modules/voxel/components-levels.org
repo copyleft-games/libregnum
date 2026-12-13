@@ -25,7 +25,7 @@ The component owns a world and everything around it:
 
 It plugs them into the scene:
 
-- *Drawing:* every chunk's GPU mesh parts become world3d render items (=LRG_RENDER_ITEM_MESH=, in world space whatever the entity's transform). World3d culls, lights, shadows and sorts them like any mesh: opaque chunks cast shadows (=cast-shadows=), transparent ones (glass, water) are blended. =lrg_voxel_renderer_foreach_mesh()= is the hook it uses.
+- *Drawing:* every chunk's GPU mesh parts become world3d render items (=LRG_RENDER_ITEM_MESH=, placed by each chunk's own matrix in world space whatever the entity's transform). World3d culls, lights, shadows and sorts them like any mesh: opaque chunks cast shadows (=cast-shadows=), transparent ones (glass, water) are blended. =lrg_voxel_renderer_foreach_mesh()= is the hook it uses.
 - *Streaming:* the render list's eye is the stream viewer. As the camera moves, chunks load, light and mesh around it.
 - *Physics:* the component registers with the world3d physics. Chunks become static bodies in it (=physics=, default on) and are rebuilt before each physics step. Rigid bodies, ragdolls and debris land on the voxels.
 - *Updates:* a fixed world lights its edits in =update()=; the collider rebuilds a few chunks a frame.
@@ -125,7 +125,8 @@ Draws an =LrgVoxelModel= at its entity:
 | =lrg_voxel_world_component_get_world()=, =lrg_voxel_world_component_get_renderer()=, =lrg_voxel_world_component_get_streamer()=, =lrg_voxel_world_component_get_lighting()=, =lrg_voxel_world_component_get_collider()= | its pieces |
 | =lrg_voxel_model_component_new()=, =lrg_voxel_model_component_get_model()=, =lrg_voxel_model_component_set_model()= | a model component |
 | =lrg_voxel_model_component_rig()=, =lrg_voxel_model_component_get_rig()=, =lrg_voxel_model_component_get_frame()= | animation |
-| =lrg_voxel_renderer_foreach_mesh()= | GPU mesh parts for other renderers |
+| =lrg_voxel_renderer_foreach_mesh()= | GPU mesh parts (chunk-local, with the chunk's model matrix) for other renderers |
+| =lrg_voxel_world_component_get_region_store()= / =lrg_voxel_world_component_set_region_store()= | where the world's modified chunks are stored (from the =.rvworld='s =regions:=, or set by hand); the editor saves through it |
 
 ** Tests
 :PROPERTIES:

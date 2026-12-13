@@ -27,6 +27,7 @@
 #include <gio/gio.h>
 
 #include "lrg-voxel-region-store.h"
+#include <stdio.h>
 #include "lrg-voxel-private.h"
 #include "../lrg-log.h"
 
@@ -732,3 +733,77 @@ lrg_voxel_region_store_get_stored_count (LrgVoxelRegionStore *self)
 	g_mutex_unlock (&self->lock);
 	return n;
 }
+
+static gint
+compare_triples (gconstpointer a,
+                 gconstpointer b)
+{
+	const gint *x = a;
+	const gint *y = b;
+	guint i;
+
+	/* (z, y, x) like the world's own ordering */
+	for (i = 3; i > 0; i--)
+		if (x[i - 1] != y[i - 1])
+			return (x[i - 1] > y[i - 1]) ? 1 : -1;
+	return 0;
+}
+
+GArray *
+lrg_voxel_region_store_list_chunks (LrgVoxelRegionStore  *self,
+                                    GError              **error)
+{
+	g_autoptr(GDir)   dir = NULL;
+	g_autoptr(GArray) triples = g_array_new (FALSE, FALSE, sizeof (gint) * 3);
+	GArray           *out;
+	GHashTableIter    it;
+	gpointer          value;
+	const gchar      *name;
+	guint             i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_REGION_STORE (self), NULL);
+
+	g_mutex_lock (&self->lock);
+	/* every region file on disk is loaded into the table */
+	dir = g_dir_open (self->directory, 0, NULL);
+	while (dir != NULL && (name = g_dir_read_name (dir)) != NULL)
+	{
+		gint  r[3];
+		gchar tail[8];
+
+		if (sscanf (name, "r.%d.%d.%d.%7s", &r[0], &r[1], &r[2], tail) != 4 || strcmp (tail, "rvreg") != 0)
+			continue;
+		if (get_region_locked (self, r[0], r[1], r[2], error) == NULL)
+		{
+			g_mutex_unlock (&self->lock);
+			return NULL;
+		}
+	}
+	/* then every record of every region, file or memory */
+	g_hash_table_iter_init (&it, self->regions);
+	while (g_hash_table_iter_next (&it, NULL, &value))
+	{
+		Region        *region = value;
+		GHashTableIter rit;
+		gpointer       key;
+
+		g_hash_table_iter_init (&rit, region->records);
+		while (g_hash_table_iter_next (&rit, &key, NULL))
+		{
+			guint local = GPOINTER_TO_UINT (key);
+			gint  c[3];
+
+			c[0] = region->rx * LRG_VOXEL_REGION_SIZE + (gint) (local % LRG_VOXEL_REGION_SIZE);
+			c[1] = region->ry * LRG_VOXEL_REGION_SIZE + (gint) ((local / LRG_VOXEL_REGION_SIZE) % LRG_VOXEL_REGION_SIZE);
+			c[2] = region->rz * LRG_VOXEL_REGION_SIZE + (gint) (local / (LRG_VOXEL_REGION_SIZE * LRG_VOXEL_REGION_SIZE));
+			g_array_append_val (triples, c);
+		}
+	}
+	g_mutex_unlock (&self->lock);
+	g_array_sort (triples, compare_triples);
+	out = g_array_sized_new (FALSE, FALSE, sizeof (gint), triples->len * 3);
+	for (i = 0; i < triples->len; i++)
+		g_array_append_vals (out, &g_array_index (triples, gint, i * 3), 3);
+	return out;
+}
+

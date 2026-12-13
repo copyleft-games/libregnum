@@ -1,0 +1,204 @@
+#+title: Voxel Worlds in the Editor: Create, the Voxels Panel, Viewport Tools and voxel.* IPC
+#+description: The lrgeditor tools for voxel worlds in 0.15.0: Create > Voxel World / Voxel Model, the shared voxel store and brush, the Voxels panel (tools, brush size, mirror planes, blocks, statistics, Save), the viewport tools with their cursor box and one undo step per stroke, saving to region files with the level, model import and export, the voxel.* IPC methods, lrgeditorctl voxel verbs, MCP tools and Emacs commands
+#+authors: Zach Podbielniak
+#+categories: libregnum editor voxel brush ipc mcp emacs
+#+created: 2026-12-12T19:30:00-05:00
+#+updated: 2026-12-12T19:30:00-05:00
+#+version: 0.15.0
+
+* Voxel Worlds in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor Module]]* > Voxel Worlds
+#+end_quote
+
+** Overview
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-overview
+:END:
+A voxel world in a level is a =voxel-world= node whose asset is a =.rvworld= ([[file:../modules/voxel/components-levels.org][world description]]: block registry, voxel size, optional generator recipe, region directory). A voxel prop or character is a =voxel-model= node whose asset is a model file (=.rvoxel=, MagicaVoxel =.vox=, Qubicle =.qb=; [[file:../modules/voxel/models.org][models]]). =lrg_level_instantiate_3d()= turns them into an =LrgVoxelWorldComponent= and an =LrgVoxelModelComponent=, so play-in-editor and the game draw, collide and light exactly what the editor authored.
+
+#+caption: The Voxels panel (bottom right) with the Add tool, mirrored in X, over a voxel world built over IPC (catppuccin-mocha)
+[[file:images/voxel-tools-mocha.png]]
+
+#+caption: The same scene in catppuccin-latte
+[[file:images/voxel-tools-latte.png]]
+
+The editor tools (0.15.0, M7):
+
+| Tool | Where | Edits | Source |
+|------+-------+-------+--------|
+| Create > Voxel World / Voxel Model | Create menu, hierarchy and viewport context menus, IPC =voxel.create= | a new node; a world also gets =voxels/blocks.yaml= (when missing) and =voxels/NAME.rvworld= with a 64 x 64 floor | =src/editor/ui/lrg-editor-voxel-panel.c= (=lrg_editor_voxel_init_node()=) |
+| Voxels panel | A dock tab beside Terrain (action =voxel.show=, dock id ="voxels"=) | the shared brush: tool, block, size, mirror planes; Save | =src/editor/ui/lrg-editor-voxel-panel.{h,c}= |
+| Viewport tools | Every viewport, while a tool other than Select is picked and a voxel-world node is selected | voxels | the viewport panel calls =lrg_editor_voxel_panel_viewport_*()= |
+| Brush | The panel, the viewport and IPC share one | voxels, one undo step per stroke or shape | =src/editor/lrg-editor-voxel-brush.{h,c}= |
+| Store | Loaded worlds and model stand-ins, one per file | saves worlds with the level | =src/editor/lrg-editor-voxel-store.{h,c}= |
+| IPC | =voxel.*= methods | everything the panel and the viewport do, plus import, export and queries | =src/editor/lrg-editor-server-voxel.c= |
+| Scene renderer | Viewports while authoring | nothing: draws voxel nodes through their stand-in components and the brush's cursor box | =src/editor/ui/lrg-editor-scene-renderer.c= |
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-concepts
+:END:
+*** The shared store
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-store
+:END:
+=lrg_editor_voxel_store_get_world (editor, path, error)= loads a =.rvworld= once per editor and keeps its =LrgVoxelWorldComponent= (physics off, held by a private entity). Every user of the file gets the same world: the scene renderer, the panel, the brush and the IPC methods, so an edit from =lrgeditorctl= shows in the viewport on the next frame.
+
+- =lrg_editor_voxel_node_path (editor, node)= resolves a node's asset the way the runtime does: absolute, else beside the level, else (when it is not there) under the directory given to =lrg_editor_voxel_store_set_base_dir()=. The editor application sets its project directory there; assets the UI creates are project-relative (=voxels/island.rvworld=).
+- =lrg_editor_voxel_node_world (editor, node)= is the world of a =voxel-world= node (and runs the component's update: lighting of edits, collider rebuild).
+- =lrg_editor_voxel_node_component (editor, node)= is the stand-in the scene renderer draws: the world component, or for a =voxel-model= node a model component placed at the node's world matrix. A model file that does not load gives =NULL= (the renderer draws a magenta wire cube) without a runtime warning.
+- =lrg_editor_voxel_store_is_dirty (editor, path)= compares each world's edit count with the count at its last save; =lrg_editor_voxel_store_save_all()= writes every dirty world's region files. The store connects to the editor's ="saved"= signal, so saving the level saves the worlds. A =.rvworld= without a =regions:= line gets =regions: NAME.regions= appended on the first save.
+- =lrg_editor_voxel_store_forget (editor, path)= drops loaded worlds (unsaved edits are lost); the next use reloads from disk.
+
+*** The brush
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-brush
+:END:
+=LrgEditorVoxelBrush= is the tool state and the edit engine. =lrg_editor_voxel_store_get_brush (editor)= is the one the panel, the viewport and IPC share. It edits through the editor's undo history: every change is recorded as a batch of (cell, old, new) and replayed by a private command, so =edit.undo= / =edit.redo= restore exactly.
+
+| Tool (=LrgEditorVoxelTool=) | A hit on voxel /v/, face /f/ |
+|------------------------------+-----------------------------|
+| =add= | fills the ball (radius =size=) centred on the cell in front of /f/ with the brush block |
+| =remove= | clears the ball centred on /v/ |
+| =paint= | recolours the solid voxels of the ball centred on /v/ |
+| =replace= | the ball's voxels of /v/'s block become the brush block |
+| =raise= | smooth surfaces: raises the density channel in the ball in front of /f/ (most at the centre, by up to 64 a dab); cells that cross the surface (=LRG_VOXEL_DENSITY_ISO=) get the brush block, so surface nets grow a smooth bump |
+| =lower= | smooth surfaces: lowers density in the ball around /v/; cells that fall below the surface become air (a blocky solid counts as fully inside) |
+| =box= | first click sets a corner (in front of /f/), the second fills the box |
+| =line= | first click sets an end, the second draws a one-voxel line |
+| =fill= | flood fill: the face-connected voxels of /v/'s block become the brush block |
+| =extrude= | the connected region of voxels sharing /v/'s exposed face /f/ grows one voxel along /f/ |
+| =pick= | the brush block becomes /v/'s block |
+
+- *Size* is the ball's radius in voxels: 0 is one voxel.
+- *Mirror* (=LrgEditorVoxelMirror= X / Y / Z, combinable for 2, 4 or 8 copies) repeats every edit across planes through an origin: a cell /c/ mirrors to /2 · origin − c/ on each chosen axis. The panel's mirror chips use the node's position in voxels as the origin.
+- *Strokes*: =lrg_editor_voxel_brush_begin_stroke()=, any number of =lrg_editor_voxel_brush_dab()=, =lrg_editor_voxel_brush_end_stroke()= are one undo step labelled after the tool; a dab joins the gap to the previous dab so fast drags leave no holes.
+- *Shapes* (=box=, =line=, =sphere=, =fill=, =extrude=) are single calls, one undo step each, mirrored like strokes; =pick= is not an edit.
+- *Hover*: =lrg_editor_voxel_brush_set_hover()= records the voxel under the pointer; =lrg_editor_voxel_brush_get_hover()= returns the cell the current tool would act on (in front of the face for =add=, =raise=, =box= and =line=), which the scene renderer outlines as a yellow box of the brush's size.
+
+** Creating voxel worlds and models
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-create
+:END:
+Create > *Voxel World* (or the hierarchy's and viewport's Create submenus, or IPC =voxel.create {name}=) adds a =voxel-world= node and calls =lrg_editor_voxel_init_node()=:
+
+1. =voxels/blocks.yaml= is written when the project has none: fifteen blocks (stone, dirt, grass, sand, wood, planks, brick, roof, glass, water, leaves, gold, lamp, snow, a smooth rock). Append blocks to it; do not reorder (ids are positions).
+2. =voxels/NAME.rvworld= is written (=NAME= from the node name, made unique with =-2=, =-3=, ...): =blocks: blocks.yaml=, =regions: NAME.regions=, voxel size 1.
+3. A 64 x 64 floor (stone at y = -2, grass at y = -1, x and z from -32 to 31) is built and saved, so the world has something to stand on and the region directory exists.
+4. The node moves to the origin and points at the file (project-relative).
+
+A fixed world (no generator) loads every stored chunk when it is opened. A =.rvworld= with a generator recipe streams around the editor camera like it does in the game; edits to it are stored as modified chunks.
+
+Create > *Voxel Model* adds a =voxel-model= node; set its asset in the Inspector, or use =voxel.create {name, model: "voxels/crate.vox"}=. Model nodes are drawn as authored (all parts, frame 0); rig and animate them in code (=lrg_voxel_model_component_rig()=, [[file:../modules/voxel/rigging-animation.org][rigging]]).
+
+** The Voxels panel
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-panel
+:END:
+The panel follows the selection: with a =voxel-world= node as the primary selection it shows, top to bottom:
+
+- *Header*: the node's name and *Save* (=voxel.save=), badged =*= while a loaded world has unsaved edits.
+- *Tools*: twelve chips. *Select* (the default) leaves the viewport alone; any other tool makes the viewport's left button edit the world. Each tool is also an action =voxel.tool-<id>= (=voxel.tool-add=, =voxel.tool-box=, ...) with a menu entry, a palette entry and a rebindable shortcut (none by default).
+- *Brush*: size − / + (0 .. 32) and the X / Y / Z mirror toggles.
+- *Blocks*: one chip per block of the world's registry (four a row); the painted block is checked. The list is rebuilt when the registry changes.
+- *Statistics*: loaded chunks, edited chunks, triangles drawn and the cursor cell.
+
+Without a voxel world selected the panel shows a hint instead, and the viewport is back to its normal tools.
+
+** The viewport
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-viewport
+:END:
+With a tool picked and a voxel world selected:
+
+| Input | Effect |
+|-------+--------|
+| Move | the cursor box follows the voxel under the pointer (a ray from =lrg_editor_view_get_ray()= into =lrg_voxel_world_raycast()=) |
+| Left press, drag, release | ball tools (=add= .. =lower=): one stroke, one undo step; a drag keeps building on what it just added |
+| Left click | =box= / =line=: first and second corner; =fill=, =extrude=, =pick=: act at once |
+| Ctrl + left click | picks the block under the pointer whatever the tool |
+| Right or middle button during a stroke | cancels it (the stroke is undone) |
+| Alt + drag | navigates as usual (Alt is never a voxel input) |
+
+Play-in-editor turns the tools off while it runs. Choosing *Select* (or deselecting the world) gives the viewport back to selection and gizmos.
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-save
+:END:
+Worlds are saved with the level (File > Save, =level.save=, =lrgeditorctl save=), by the panel's *Save*, by the =voxel.save= action and by the =voxel.save= method. Only modified chunks are written (region files =r.X.Y.Z.rvreg= under the world's =regions:= directory; [[file:../modules/voxel/region-format.org][format]]); a generated world regenerates the rest from its seed. Undoing past a save marks the world dirty again.
+
+** Import and export
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-import-export
+:END:
+- =voxel.import {node, path, at}= stamps a model file into the world with its minimum corner at =at=. Each palette colour becomes the registry block nearest in colour (solid blocks only); air stays air. One undo step.
+- =voxel.export {node, path, from, to}= writes the box =from= .. =to= as a model; the extension picks the format (=.rvoxel=, =.vox=, =.qb=). Block colours become palette entries.
+
+Relative paths resolve against the project directory. Use these to move builds between worlds, or to turn a corner of a world into a prop for a =voxel-model= node.
+
+** IPC, lrgeditorctl, MCP and Emacs
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-clients
+:END:
+Every =voxel.*= method is listed in [[file:ipc-protocol.org::#ipc-voxel][Voxel methods]]. The clients mirror them:
+
+- *lrgeditorctl*: =lrgeditorctl voxel VERB [key=value...] [--node N]= with one verb per method (=info brush apply set box line sphere carve fill extrude get pick raycast import export save create show=); cells are JSON arrays (='from=[0,0,0]'=). See [[file:lrgeditorctl.org::#verbs-voxel][voxel verbs]].
+- *MCP*: =voxel_info=, =voxel_brush=, =voxel_apply=, =voxel_set=, =voxel_box=, =voxel_line=, =voxel_sphere=, =voxel_carve= (destructive), =voxel_fill=, =voxel_extrude=, =voxel_get=, =voxel_pick=, =voxel_raycast=, =voxel_import=, =voxel_export=, =voxel_save=, =voxel_create=, =voxel_show=, in both =lrgeditorctl mcp= and =lrgeditor --mcp=.
+- *Emacs* (=libregnum.el=): =libregnum-voxel-create=, =libregnum-voxel-info= (=C-c L W=: counts, brush and blocks in a help buffer), =libregnum-voxel-tool= (=C-c L w=), =libregnum-voxel-box=, =libregnum-voxel-import=, =libregnum-voxel-save=. See [[file:emacs.org][Emacs]].
+
+A scripted build, end to end:
+
+#+begin_src bash
+lrgeditorctl voxel create name=Village
+lrgeditorctl voxel box 'from=[-4,0,-3]' 'to=[4,4,3]' block=brick --node Village   # walls
+lrgeditorctl voxel box 'from=[-3,1,-2]' 'to=[3,4,2]' block=air --node Village     # hollow
+lrgeditorctl voxel sphere 'center=[10,7,-6]' radius=2.6 block=leaves --node Village
+lrgeditorctl voxel export voxels/cottage.vox 'from=[-5,0,-4]' 'to=[5,8,4]' --node Village
+lrgeditorctl voxel save
+#+end_src
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-tests
+:END:
+| Suite | Covers |
+|-------+--------|
+| =tests/test-editor-app-voxel.c= | create (files, floor, store sharing, unique names), Create menu and model nodes (a missing model is no crash), every shape method with undo and redo, brush with mirroring, fill and extrude, save and reload through a runtime component, import and export round trip, the panel (empty state, tool, block, size and mirror chips, actions, =voxel.show=), the viewport (hover cell, a drag is one stroke, Ctrl+click picks, right click cancels, Select gives clicks back), headless render |
+| =tests/editorctl-smoke.sh= (=make test-editorctl=) | every =voxel= verb against a running editor, and the MCP tool list |
+| =tests/editor-x11-smoke.sh= (=make test-editor-x11=) | a real X drag with the Add tool adds voxels as one undo step |
+| =editors/emacs/libregnum-tests.el= (=make test-emacs=) | the Emacs commands' requests, the info text, and a world built in a headless editor |
+| =tests/test-voxel-render.c= | =lrg_voxel_renderer_foreach_mesh()= hands out chunk-local meshes with the chunk's matrix (what the editor and world3d draw) |
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_editor_voxel_brush_new()= | a brush over a world (editor optional: no undo without one) |
+| =lrg_editor_voxel_brush_get_world()= / =lrg_editor_voxel_brush_set_world()= | the world edited |
+| =lrg_editor_voxel_brush_get_tool()= / =lrg_editor_voxel_brush_set_tool()= | the tool |
+| =lrg_editor_voxel_brush_get_block()= / =lrg_editor_voxel_brush_set_block()= | the block written |
+| =lrg_editor_voxel_brush_get_size()= / =lrg_editor_voxel_brush_set_size()= | the ball radius |
+| =lrg_editor_voxel_brush_get_mirror()= / =lrg_editor_voxel_brush_set_mirror()= | mirror planes and origin |
+| =lrg_editor_voxel_brush_set_hover()= / =lrg_editor_voxel_brush_get_hover()= | the cursor cell |
+| =lrg_editor_voxel_brush_begin_stroke()=, =lrg_editor_voxel_brush_dab()=, =lrg_editor_voxel_brush_end_stroke()=, =lrg_editor_voxel_brush_is_stroking()= | a stroke of a ball tool: one undo step |
+| =lrg_editor_voxel_brush_get_anchor()= | the first corner of a pending =box= / =line= |
+| =lrg_editor_voxel_brush_box()=, =lrg_editor_voxel_brush_line()=, =lrg_editor_voxel_brush_sphere()= | shapes of a block (air clears), one undo step each, mirrored |
+| =lrg_editor_voxel_brush_fill()=, =lrg_editor_voxel_brush_extrude()= | flood fill and face extrusion, one undo step each |
+| =lrg_editor_voxel_brush_pick()= | the brush block from a cell |
+| =lrg_editor_voxel_tool_get_type()=, =lrg_editor_voxel_mirror_get_type()= | the =LrgEditorVoxelTool= enum and =LrgEditorVoxelMirror= flags GTypes (tool nicks are the IPC names) |
+| =lrg_editor_voxel_store_get_world()=, =lrg_editor_voxel_node_path()=, =lrg_editor_voxel_node_world()=, =lrg_editor_voxel_node_component()=, =lrg_editor_voxel_store_get_brush()=, =lrg_editor_voxel_store_is_dirty()=, =lrg_editor_voxel_store_save_all()=, =lrg_editor_voxel_store_forget()= | the shared store ([[#editor-voxel-store][above]]) |
+| =lrg_editor_voxel_panel_new()= / =lrg_editor_voxel_panel_find()= | the Voxels panel |
+| =lrg_editor_voxel_panel_get_node()= | the voxel-world node it edits |
+| =lrg_editor_voxel_panel_get_active()= / =lrg_editor_voxel_panel_set_active()= | whether the viewport edits voxels |
+| =lrg_editor_voxel_panel_viewport_press()=, =lrg_editor_voxel_panel_viewport_move()=, =lrg_editor_voxel_panel_viewport_release()=, =lrg_editor_voxel_panel_viewport_leave()= | the viewport hooks |
+| =lrg_editor_voxel_init_node()= | give a new voxel-world node its files and floor |
+| =lrg_editor_voxel_store_set_base_dir()= | where project-relative node assets are found |
+
+See also: [[file:../modules/voxel/index.org][Voxel module]], [[file:terrain.org][Terrain and Water in the Editor]], [[file:editor-tools.org][Editor tools]].

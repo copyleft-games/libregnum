@@ -379,8 +379,11 @@ lrg_voxel_renderer_get_stats (LrgVoxelRenderer      *self,
 
 /**
  * LrgVoxelRendererMeshFunc:
- * @mesh: (type GrlMesh): one uploaded part of a chunk's mesh (world units)
+ * @mesh: (type GrlMesh): one uploaded part of a chunk's mesh, in the
+ *   chunk's own voxel units (place it with @matrix)
  * @transparent: whether it is the chunk's transparent pass
+ * @matrix: (array fixed-size=16): the chunk's model matrix (column-major:
+ *   the voxel size as scale, the chunk's origin as translation)
  * @lo: (array fixed-size=3): the chunk's world box minimum
  * @hi: (array fixed-size=3): the chunk's world box maximum
  * @user_data: data given to lrg_voxel_renderer_foreach_mesh()
@@ -391,6 +394,7 @@ lrg_voxel_renderer_get_stats (LrgVoxelRenderer      *self,
  */
 typedef void (*LrgVoxelRendererMeshFunc) (gpointer      mesh,
                                           gboolean      transparent,
+                                          const gfloat *matrix,
                                           const gfloat *lo,
                                           const gfloat *hi,
                                           gpointer      user_data);

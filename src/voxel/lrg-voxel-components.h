@@ -33,6 +33,7 @@
 #include "lrg-voxel-physics.h"
 #include "lrg-voxel-model.h"
 #include "lrg-voxel-rig.h"
+#include "lrg-voxel-region-store.h"
 
 G_BEGIN_DECLS
 
@@ -155,6 +156,34 @@ lrg_voxel_world_component_get_lighting (LrgVoxelWorldComponent *self);
 LRG_AVAILABLE_IN_ALL
 LrgVoxelCollider *
 lrg_voxel_world_component_get_collider (LrgVoxelWorldComponent *self);
+
+/**
+ * lrg_voxel_world_component_get_region_store:
+ * @self: an #LrgVoxelWorldComponent
+ *
+ * Returns: (transfer none) (nullable): where the world's edits are saved
+ *   (the .rvworld's regions directory)
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelRegionStore *
+lrg_voxel_world_component_get_region_store (LrgVoxelWorldComponent *self);
+
+/**
+ * lrg_voxel_world_component_set_region_store:
+ * @self: an #LrgVoxelWorldComponent
+ * @store: (nullable): where to save edits (the streamer saves unloading
+ *   chunks there too)
+ *
+ * Sets the region store.
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_world_component_set_region_store (LrgVoxelWorldComponent *self,
+                                            LrgVoxelRegionStore    *store);
 
 #define LRG_TYPE_VOXEL_MODEL_COMPONENT (lrg_voxel_model_component_get_type ())
 

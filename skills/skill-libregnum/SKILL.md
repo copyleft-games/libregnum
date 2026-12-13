@@ -109,6 +109,7 @@ Step-by-step recipes live in `references/workflows.md` (music in `references/mus
 | Export packs, locales, merge, scenes, gizmo, VCS, collaboration | Packs, locales and level merge; Scenes, gizmo, locales, version control and collaboration | `export.run`, `po`, `merge`, `scenes`, `gizmo`, `vcs`, `collab` |
 | Songs and sound effects (`.rsong`, `.rfoley`) | `references/music.md` | `song.apply`, `song.render`, `song.export`, `foley.*` |
 | Voxel worlds, blocks, edits, saves, streaming, lighting, models, rigs | `references/voxel.md` | `LrgVoxelWorld`, `LrgVoxelModel`, `LrgVoxelRig` |
+| Building voxel worlds in the editor (Voxels panel, brush, import/export) | Voxel worlds (`references/workflows.md`) | `voxel.create`, `voxel.box`, `voxel.apply`, `voxel.save` |
 | New engine-backed asset of any kind | Engine-backed assets | `asset new KIND` |
 
 Common rules across these tools: every edit is one undo step (file documents: `data undo PATH`; level edits: `undo`); saves write the engine's canonical bytes (YAML comments in those files are not kept); textures, bakes that need GL, and screenshots need a windowed editor; never call `song.play` / `foley.play` / `play start` in CI unless asked. Play-in-editor uses the same runtime renderer games use (section "Play-in-editor" in `references/workflows.md`).

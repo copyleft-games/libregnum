@@ -1066,13 +1066,21 @@ lrg_voxel_renderer_foreach_mesh (LrgVoxelRenderer         *self,
 	for (i = 0; i < keys->len; i++)
 	{
 		ChunkEntry *e = g_hash_table_lookup (self->chunks, g_ptr_array_index (keys, i));
+		Matrix      m = chunk_matrix (self, e);
+		gfloat      mat[16];
 		guint       k;
 
+		/* raylib's Matrix by name into column-major order (never memcpy:
+		 * its fields are declared in row order) */
+		mat[0] = m.m0;   mat[1] = m.m1;   mat[2] = m.m2;   mat[3] = m.m3;
+		mat[4] = m.m4;   mat[5] = m.m5;   mat[6] = m.m6;   mat[7] = m.m7;
+		mat[8] = m.m8;   mat[9] = m.m9;   mat[10] = m.m10; mat[11] = m.m11;
+		mat[12] = m.m12; mat[13] = m.m13; mat[14] = m.m14; mat[15] = m.m15;
 		ensure_uploaded (e);
 		for (k = 0; e->gpu_opaque != NULL && k < e->gpu_opaque->len; k++)
-			func (g_ptr_array_index (e->gpu_opaque, k), FALSE, e->lo, e->hi, user_data);
+			func (g_ptr_array_index (e->gpu_opaque, k), FALSE, mat, e->lo, e->hi, user_data);
 		for (k = 0; e->gpu_transparent != NULL && k < e->gpu_transparent->len; k++)
-			func (g_ptr_array_index (e->gpu_transparent, k), TRUE, e->lo, e->hi, user_data);
+			func (g_ptr_array_index (e->gpu_transparent, k), TRUE, mat, e->lo, e->hi, user_data);
 	}
 }
 

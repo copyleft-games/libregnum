@@ -202,6 +202,30 @@ lrg_voxel_world_component_load_asset (LrgVoxelWorldComponent  *self,
 		self->regions = lrg_voxel_region_store_new (rd);
 	}
 
+	/* a fixed world is whatever its region files hold */
+	if (gen == NULL && self->regions != NULL)
+	{
+		g_autoptr(GArray) coords = lrg_voxel_region_store_list_chunks (self->regions, error);
+		guint i;
+
+		if (coords == NULL)
+			return FALSE;
+		lrg_voxel_world_begin_batch (world);
+		for (i = 0; i + 2 < coords->len; i += 3)
+		{
+			g_autoptr(LrgVoxelChunk) chunk = NULL;
+			gint *c = &g_array_index (coords, gint, i);
+
+			if (!lrg_voxel_region_store_load_chunk (self->regions, c[0], c[1], c[2], &chunk, error))
+			{
+				lrg_voxel_world_end_batch (world);
+				return FALSE;
+			}
+			if (chunk != NULL)
+				lrg_voxel_world_insert_chunk (world, c[0], c[1], c[2], chunk);
+		}
+		lrg_voxel_world_end_batch (world);
+	}
 	set_world (self, world, gen != NULL ? LRG_VOXEL_GENERATOR (gen) : NULL, light);
 
 	/* --- streaming settings --- */
@@ -258,6 +282,7 @@ typedef struct
 static void
 add_chunk_item (gpointer      mesh,
                 gboolean      transparent,
+                const gfloat *matrix,
                 const gfloat *lo,
                 const gfloat *hi,
                 gpointer      user_data)
@@ -268,9 +293,9 @@ add_chunk_item (gpointer      mesh,
 	guint            flags = LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW;
 
 	lrg_render_item_init_for_entity (&item, ctx->entity, LRG_COMPONENT (ctx->self));
-	/* chunks are in world space whatever the entity's transform */
-	memset (item.world_matrix, 0, sizeof item.world_matrix);
-	item.world_matrix[0] = item.world_matrix[5] = item.world_matrix[10] = item.world_matrix[15] = 1.0f;
+	/* chunks sit in world space whatever the entity's transform: the
+	 * item's matrix is the chunk's own (voxel size, chunk origin) */
+	memcpy (item.world_matrix, matrix, sizeof item.world_matrix);
 	item.kind = LRG_RENDER_ITEM_MESH;
 	item.mesh = mesh;
 	if (transparent)
@@ -278,12 +303,14 @@ add_chunk_item (gpointer      mesh,
 	else if (ctx->self->cast_shadows)
 		flags |= LRG_RENDER_ITEM_FLAG_CAST_SHADOW;
 	item.flags = (LrgRenderItemFlags) flags;
-	box.min.x = lo[0];
-	box.min.y = lo[1];
-	box.min.z = lo[2];
-	box.max.x = hi[0];
-	box.max.y = hi[1];
-	box.max.z = hi[2];
+	/* local bounds are in the mesh's units: the world box brought back
+	 * through the chunk's scale and translation */
+	box.min.x = (lo[0] - matrix[12]) / matrix[0];
+	box.min.y = (lo[1] - matrix[13]) / matrix[5];
+	box.min.z = (lo[2] - matrix[14]) / matrix[10];
+	box.max.x = (hi[0] - matrix[12]) / matrix[0];
+	box.max.y = (hi[1] - matrix[13]) / matrix[5];
+	box.max.z = (hi[2] - matrix[14]) / matrix[10];
 	lrg_render_item_set_local_bounds (&item, &box);
 	if (!lrg_render_list_accepts (ctx->list, &item))
 		return;
@@ -590,6 +617,25 @@ lrg_voxel_world_component_get_collider (LrgVoxelWorldComponent *self)
 	g_return_val_if_fail (LRG_IS_VOXEL_WORLD_COMPONENT (self), NULL);
 	ensure_asset (self);
 	return self->collider;
+}
+
+LrgVoxelRegionStore *
+lrg_voxel_world_component_get_region_store (LrgVoxelWorldComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD_COMPONENT (self), NULL);
+	ensure_asset (self);
+	return self->regions;
+}
+
+void
+lrg_voxel_world_component_set_region_store (LrgVoxelWorldComponent *self,
+                                            LrgVoxelRegionStore    *store)
+{
+	g_return_if_fail (LRG_IS_VOXEL_WORLD_COMPONENT (self));
+	g_return_if_fail (store == NULL || LRG_IS_VOXEL_REGION_STORE (store));
+	g_set_object (&self->regions, store);
+	if (self->streamer != NULL)
+		lrg_voxel_streamer_set_region_store (self->streamer, store);
 }
 
 /* ==========================================================================

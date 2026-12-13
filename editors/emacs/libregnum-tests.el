@@ -266,6 +266,22 @@
     (let ((key (seq-find (lambda (r) (equal (alist-get 'method r) "timeline.key")) libregnum-tests--requests)))
       (should (equal (alist-get 'channel (alist-get 'params key)) "location.x")))))
 
+(ert-deftest libregnum-test-voxel-requests ()
+  (should (equal (libregnum--format-voxel-info
+                  '((chunks . 4) (modified_chunks . 1) (triangles . 12) (dirty . t)
+                    (brush . ((tool . "add") (block . 3) (size . 0) (mirror . "")))
+                    (blocks . [((id . 1) (name . "stone") (color . "#8a8d91ff"))])))
+                 "4 chunks (1 edited), 12 triangles, unsaved\nbrush: add, block 3, size 0, mirror -\n  1 #8a8d91ff stone\n"))
+  (should (eq (lookup-key libregnum-command-map "w") #'libregnum-voxel-tool))
+  (libregnum-tests--with-fake-editor
+    (libregnum-voxel-box "g3" [0 0 0] [2 1 2] "brick")
+    (libregnum-voxel-save)
+    (let ((box (seq-find (lambda (r) (equal (alist-get 'method r) "voxel.box")) libregnum-tests--requests)))
+      (should box)
+      (should (equal (alist-get 'to (alist-get 'params box)) [2 1 2]))
+      (should (equal (alist-get 'block (alist-get 'params box)) "brick")))
+    (should (member "voxel.save" (mapcar (lambda (r) (alist-get 'method r)) libregnum-tests--requests)))))
+
 (ert-deftest libregnum-test-real-editor ()
   (let ((program (and (getenv "LRG_EDITOR") (expand-file-name (getenv "LRG_EDITOR")))))
     (skip-unless (and program (file-executable-p program)))
@@ -296,6 +312,14 @@
             (libregnum-tilemap-paint "Tiles" 1 1 4)
             (should (string-match-p "  0   4   0" (libregnum--format-tilemap
                                                     (libregnum-request "tilemap.get" '((node . "Tiles"))))))
+            ;; 0.15.0: a voxel world, a box, the info text.
+            (let ((methods (libregnum-request "methods")))
+              (when (seq-contains-p methods "voxel.create")
+                (let ((guid (alist-get 'guid (libregnum-voxel-create "Blocks"))))
+                  (should (equal (alist-get 'changed (libregnum-voxel-box guid [0 0 0] [1 1 1] "brick")) 8))
+                  (should (string-match-p "brush: " (libregnum--format-voxel-info
+                                                     (libregnum-request "voxel.info" `((node . ,guid))))))
+                  (libregnum-voxel-save))))
             (libregnum-timeline-key "Walk" "FromEmacs" 0.5)
             (should (member "Walk" (libregnum--timeline-names)))
             (libregnum-save)

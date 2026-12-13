@@ -926,6 +926,83 @@ files that change on disk when it has no unsaved changes of its own.
          (read-number "Tile: " 1)))
   (libregnum-request "tilemap.tool" `((tool . ,tool) (mode . t) ,@(when tile `((tile . ,tile))))))
 
+;;; Voxel worlds (0.15.0) ------------------------------------------------------
+
+(defconst libregnum--voxel-tools
+  '("select" "add" "remove" "paint" "replace" "raise" "lower" "box" "line" "fill" "extrude" "pick")
+  "Voxel tools of the editor's Voxels panel (voxel.show).")
+
+(defun libregnum--read-cell (prompt)
+  "Read a voxel cell [X Y Z] with PROMPT (three integers)."
+  (let ((parts (split-string (read-string (concat prompt "(x y z) ") "0 0 0") "[ ,]+" t)))
+    (unless (= (length parts) 3)
+      (user-error "A cell is three integers"))
+    (vconcat (mapcar #'string-to-number parts))))
+
+(defun libregnum--format-voxel-info (info)
+  "Describe the voxel world INFO (a voxel.info result) as text."
+  (concat (format "%s chunks (%s edited), %s triangles%s
+"
+                  (alist-get 'chunks info) (alist-get 'modified_chunks info)
+                  (alist-get 'triangles info) (if (eq (alist-get 'dirty info) t) ", unsaved" ""))
+          (let ((brush (alist-get 'brush info)))
+            (format "brush: %s, block %s, size %s, mirror %s
+"
+                    (alist-get 'tool brush) (alist-get 'block brush) (alist-get 'size brush)
+                    (let ((m (alist-get 'mirror brush))) (if (equal m "") "-" m))))
+          (mapconcat (lambda (b) (format "%3d %s %s" (alist-get 'id b) (alist-get 'color b) (alist-get 'name b)))
+                     (alist-get 'blocks info) "\n")
+          "\n"))
+
+(defun libregnum-voxel-create (name)
+  "Create a voxel-world node NAME (with voxels/NAME.rvworld and a floor)."
+  (interactive (list (read-string "Voxel world name: " "Voxel World")))
+  (libregnum-request "voxel.create" `((name . ,name))))
+
+(defun libregnum-voxel-info (guid)
+  "Show the voxel world of node GUID: counts, the brush and the blocks."
+  (interactive (list (libregnum--node-at-point-or-read "Voxel world: ")))
+  (let ((info (libregnum-request "voxel.info" `((node . ,guid)))))
+    (with-help-window "*libregnum voxels*"
+      (princ (libregnum--format-voxel-info info)))
+    info))
+
+(defun libregnum-voxel-tool (tool &optional block)
+  "Pick the viewport voxel TOOL (\"select\" stops editing), and BLOCK."
+  (interactive
+   (list (completing-read "Voxel tool: " libregnum--voxel-tools nil t nil nil "add")
+         (let ((b (read-string "Block (name or id, empty keeps): ")))
+           (unless (string-empty-p b) b))))
+  (when block
+    (libregnum-request "voxel.brush"
+                       `((block . ,(if (string-match-p "\\`[0-9]+\\'" block) (string-to-number block) block))
+                         ,@(when-let* ((node (libregnum-request "voxel.show"))
+                                       (guid (alist-get 'node node)))
+                             `((node . ,guid))))))
+  (libregnum-request "voxel.show" `((tool . ,tool))))
+
+(defun libregnum-voxel-box (guid from to block)
+  "Fill the box FROM..TO (cells) of the voxel world GUID with BLOCK.
+BLOCK \"air\" clears. One undo step in the editor."
+  (interactive
+   (list (libregnum--node-at-point-or-read "Voxel world: ")
+         (libregnum--read-cell "From ") (libregnum--read-cell "To ")
+         (read-string "Block: " "stone")))
+  (libregnum-request "voxel.box" `((node . ,guid) (from . ,from) (to . ,to) (block . ,block))))
+
+(defun libregnum-voxel-import (guid file at)
+  "Stamp the voxel model FILE (.rvoxel, .vox, .qb) into world GUID at cell AT."
+  (interactive
+   (list (libregnum--node-at-point-or-read "Voxel world: ")
+         (read-file-name "Model: " nil nil t)
+         (libregnum--read-cell "At ")))
+  (libregnum-request "voxel.import" `((node . ,guid) (path . ,(expand-file-name file)) (at . ,at))))
+
+(defun libregnum-voxel-save ()
+  "Write the edited voxel worlds' region files."
+  (interactive)
+  (libregnum-request "voxel.save"))
+
 (defun libregnum--timeline-names ()
   "Names of the level's timelines."
   (mapcar (lambda (tl) (alist-get 'name tl)) (libregnum-request "timeline.list")))
@@ -1187,6 +1264,8 @@ Returns the capture summary."
     (define-key map "!" #'libregnum-run-tool-script)
     (define-key map "T" #'libregnum-run-tool)
     (define-key map "R" #'libregnum-profiler-capture)
+    (define-key map "w" #'libregnum-voxel-tool)
+    (define-key map "W" #'libregnum-voxel-info)
     map)
   "Libregnum commands, under `libregnum-keymap-prefix'.")
 (fset 'libregnum-command-map libregnum-command-map)

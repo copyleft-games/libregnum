@@ -1437,6 +1437,7 @@ typedef struct _LrgEditor  LrgEditor;
 /* Editor tools: tilemap data, painter, timelines, thumbnails (final types) */
 typedef struct _LrgNodeTilemap        LrgNodeTilemap;
 typedef struct _LrgEditorTilePainter  LrgEditorTilePainter;
+typedef struct _LrgEditorVoxelBrush   LrgEditorVoxelBrush;
 typedef struct _LrgTimeline           LrgTimeline;
 typedef struct _LrgTimelineTrack      LrgTimelineTrack;
 typedef struct _LrgThumbnailCache     LrgThumbnailCache;

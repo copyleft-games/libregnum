@@ -23,6 +23,16 @@
 
 #define DATA_PATH_ARG \
 	"\"path\":{\"type\":\"string\",\"description\":\"Data file, absolute or relative to the project; omit for the focused data editor\"}"
+#define VOXEL_CELL(name, desc) \
+	"\"" name "\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"description\":\"" desc "\"}"
+#define CELL_ORIGIN VOXEL_CELL ("origin", "Mirror origin [x,y,z] in voxels")
+#define CELL_FROM VOXEL_CELL ("from", "First corner [x,y,z] in voxels")
+#define CELL_TO VOXEL_CELL ("to", "Second corner [x,y,z] in voxels")
+#define CELL_CENTER VOXEL_CELL ("center", "Centre [x,y,z] in voxels")
+#define CELL_SEED VOXEL_CELL ("seed", "Start cell [x,y,z] in voxels")
+#define CELL_CELL VOXEL_CELL ("cell", "A cell [x,y,z] in voxels")
+#define VOXEL_BLOCK_ARG \
+	"\"block\":{\"description\":\"A block id or name of the world's registry (0 or air clears)\"}"
 #define MAT_PATH_ARG \
 	"\"path\":{\"type\":\"string\",\"description\":\"File, absolute or relative to the project\"}"
 #define DATA_AT_ARG \
@@ -1251,6 +1261,61 @@ static const ToolSpec tools[] = {
 	{ "terrain_show", "terrain.show", TOOL_PASS, FALSE, FALSE,
 	  "Show and raise the Terrain panel.",
 	  "", NULL },
+	/* 0.15.0 voxel worlds: voxel methods */
+	{ "voxel_info", "voxel.info", TOOL_PASS, TRUE, FALSE,
+	  "A voxel-world node: voxel size, chunk / modified chunk / edit counts, streamed, dirty, meshed chunks and triangles, its blocks (id, name, colour) and the shared brush.",
+	  NODE_ARG, "[\"node\"]" },
+	{ "voxel_brush", "voxel.brush", TOOL_PASS, FALSE, FALSE,
+	  "Read or change the shared voxel brush (not undoable): tool (add remove paint replace raise lower box line fill extrude pick), block, size (radius in voxels, 0 = one voxel), mirror (a string of x, y, z) about origin [x,y,z]. A node is needed to name blocks.",
+	  NODE_ARG "," "\"tool\":{\"type\":\"string\"}" "," VOXEL_BLOCK_ARG "," "\"size\":{\"type\":\"integer\"}" "," "\"mirror\":{\"type\":\"string\"}" "," CELL_ORIGIN, NULL },
+	{ "voxel_apply", "voxel.apply", TOOL_PASS, FALSE, FALSE,
+	  "The brush's current tool at hits points [[x,y,z],...] (the voxels a ray hit) on face (pos-x .. neg-z) as ONE stroke and ONE undo step; returns changed.",
+	  NODE_ARG "," "\"points\":{\"type\":\"array\"}" "," "\"face\":{\"type\":\"string\"}" "," VOXEL_BLOCK_ARG, "[\"node\",\"points\"]" },
+	{ "voxel_set", "voxel.set", TOOL_PASS, FALSE, FALSE,
+	  "Set cells [[x,y,z],...] to block (the brush's block when absent), one undo step.",
+	  NODE_ARG "," "\"cells\":{\"type\":\"array\"}" "," VOXEL_BLOCK_ARG, "[\"node\",\"cells\"]" },
+	{ "voxel_box", "voxel.box", TOOL_PASS, FALSE, FALSE,
+	  "Fill the box between cells from and to (inclusive) with block (air clears), one undo step, mirrored like the brush.",
+	  NODE_ARG "," CELL_FROM "," CELL_TO "," VOXEL_BLOCK_ARG, "[\"node\",\"from\",\"to\"]" },
+	{ "voxel_line", "voxel.line", TOOL_PASS, FALSE, FALSE,
+	  "A one-voxel line from cell from to cell to with block, one undo step.",
+	  NODE_ARG "," CELL_FROM "," CELL_TO "," VOXEL_BLOCK_ARG, "[\"node\",\"from\",\"to\"]" },
+	{ "voxel_sphere", "voxel.sphere", TOOL_PASS, FALSE, FALSE,
+	  "A ball of radius voxels around cell center with block, one undo step.",
+	  NODE_ARG "," CELL_CENTER "," "\"radius\":{\"type\":\"number\"}" "," VOXEL_BLOCK_ARG, "[\"node\",\"center\",\"radius\"]" },
+	{ "voxel_carve", "voxel.carve", TOOL_PASS, FALSE, TRUE,
+	  "Clear a ball of radius voxels around cell center, one undo step.",
+	  NODE_ARG "," CELL_CENTER "," "\"radius\":{\"type\":\"number\"}", "[\"node\",\"center\",\"radius\"]" },
+	{ "voxel_fill", "voxel.fill", TOOL_PASS, FALSE, FALSE,
+	  "Flood fill: the face-connected voxels of seed's block become block (at most max, default 65536), one undo step.",
+	  NODE_ARG "," CELL_SEED "," VOXEL_BLOCK_ARG "," "\"max\":{\"type\":\"integer\"}", "[\"node\",\"seed\"]" },
+	{ "voxel_extrude", "voxel.extrude", TOOL_PASS, FALSE, FALSE,
+	  "Extrude the connected face region at seed one voxel along face (pos-x .. neg-z), one undo step.",
+	  NODE_ARG "," CELL_SEED "," "\"face\":{\"type\":\"string\"}" "," "\"max\":{\"type\":\"integer\"}", "[\"node\",\"seed\",\"face\"]" },
+	{ "voxel_get", "voxel.get", TOOL_PASS, TRUE, FALSE,
+	  "The block at cell [x,y,z]: id, name, density.",
+	  NODE_ARG "," CELL_CELL, "[\"node\",\"cell\"]" },
+	{ "voxel_pick", "voxel.pick", TOOL_PASS, FALSE, FALSE,
+	  "voxel_get that also makes the block the brush's block.",
+	  NODE_ARG "," CELL_CELL, "[\"node\",\"cell\"]" },
+	{ "voxel_raycast", "voxel.raycast", TOOL_PASS, TRUE, FALSE,
+	  "Cast a ray (origin, direction in world units) into the world: hit, cell, previous (the cell in front, where add builds), face, block, distance.",
+	  NODE_ARG "," "\"origin\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}" "," "\"direction\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}" "," "\"max\":{\"type\":\"number\"}", "[\"node\",\"origin\",\"direction\"]" },
+	{ "voxel_import", "voxel.import", TOOL_PASS, FALSE, FALSE,
+	  "Stamp a voxel model file (.rvoxel, .vox, .qb) into the world with its minimum corner at cell at; each palette colour becomes the nearest block. One undo step.",
+	  NODE_ARG "," MAT_PATH_ARG "," "\"at\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}}", "[\"node\",\"path\",\"at\"]" },
+	{ "voxel_export", "voxel.export", TOOL_PASS, FALSE, FALSE,
+	  "Write the box between cells from and to as a voxel model (.rvoxel, .vox or .qb by extension); block colours become the palette.",
+	  NODE_ARG "," MAT_PATH_ARG "," CELL_FROM "," CELL_TO, "[\"node\",\"path\",\"from\",\"to\"]" },
+	{ "voxel_save", "voxel.save", TOOL_PASS, FALSE, FALSE,
+	  "Write every edited voxel world's region files (also done on level save).",
+	  "", NULL },
+	{ "voxel_create", "voxel.create", TOOL_PASS, FALSE, FALSE,
+	  "Create a voxel-world node (writes <project>/voxels/blocks.yaml if missing and voxels/<name>.rvworld with a 64x64 stone and grass floor), or with model a voxel-model node on that model file.",
+	  "\"name\":{\"type\":\"string\"}" "," "\"model\":{\"type\":\"string\"}", NULL },
+	{ "voxel_show", "voxel.show", TOOL_PASS, FALSE, FALSE,
+	  "Show the Voxels panel; tool (select add remove paint replace raise lower box line fill extrude pick) picks the viewport tool.",
+	  "\"tool\":{\"type\":\"string\"}", NULL },
 	/* 0.9.0 M6/M7 water: water methods */
 	{ "water_get", "water.get", TOOL_PASS, TRUE, FALSE,
 	  "A water body: shape (plane, lake, river), level, size, points, waves, colours, optics, foam.",

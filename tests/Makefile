@@ -365,6 +365,7 @@ TEST_SOURCES := \
 	test-editor-app-ai.c \
 	test-editor-app-vfx.c \
 	test-editor-app-terrain.c \
+	test-editor-app-voxel.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \

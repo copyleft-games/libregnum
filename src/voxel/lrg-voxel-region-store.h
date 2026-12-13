@@ -234,4 +234,25 @@ lrg_voxel_region_store_region_path (LrgVoxelRegionStore *self,
                                     gint                 ry,
                                     gint                 rz);
 
+/**
+ * lrg_voxel_region_store_list_chunks:
+ * @self: an #LrgVoxelRegionStore
+ * @error: return location for a #GError
+ *
+ * Every stored chunk: the records of every region file in the directory
+ * and of the regions held in memory (saved but not yet flushed), sorted
+ * by (z, y, x). A fixed world loads its edits this way
+ * (lrg_voxel_world_component_load_asset() and the editor do).
+ *
+ * Returns: (transfer full) (element-type gint) (nullable): three #gint
+ *   per chunk, or %NULL with %LRG_VOXEL_ERROR set when a region file is
+ *   corrupt
+ *
+ * Since: 0.15
+ */
+LRG_AVAILABLE_IN_ALL
+GArray *
+lrg_voxel_region_store_list_chunks (LrgVoxelRegionStore  *self,
+                                    GError              **error);
+
 G_END_DECLS

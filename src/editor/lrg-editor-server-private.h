@@ -16,5 +16,6 @@ G_BEGIN_DECLS
 
 /* lrg-editor-server-tools.c: tilemap.* and timeline.* methods. */
 G_GNUC_INTERNAL void editor_server_register_tools (LrgEditorServer *self);
+G_GNUC_INTERNAL void editor_server_register_voxel_tools (LrgEditorServer *self);
 
 G_END_DECLS

@@ -28,6 +28,7 @@
 | =lrg_voxel_region_store_flush()= | write every changed region file |
 | =lrg_voxel_region_store_save_world()= | save every modified chunk of a world, clear their marks, flush |
 | =lrg_voxel_region_store_get_stored_count()= | chunks stored in the regions loaded so far |
+| =lrg_voxel_region_store_list_chunks()= | every stored chunk (region files on disk and regions in memory), sorted, as =(cx, cy, cz)= triples; fixed worlds load these at open |
 | =lrg_voxel_region_store_region_path()= | the file of a region coordinate |
 
 Regions load lazily on first use and stay cached; saves update the cache and mark the region dirty; =flush= writes dirty regions with =g_file_set_contents()=, which writes a temporary file and renames it over the old one, so a crash mid-save never leaves a half-written region. A region whose last chunk is forgotten is deleted on flush.

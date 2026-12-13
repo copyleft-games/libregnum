@@ -305,6 +305,79 @@ test_gpu_draw (void)
 	scene_clear (&s);
 }
 
+/* foreach_mesh hands out chunk-local meshes with each chunk's matrix:
+ * the translation is the chunk origin, the scale the voxel size, and the
+ * content box maps back inside the mesh's own 0..32 range. */
+typedef struct
+{
+	guint  calls;
+	guint  checked;
+} ForeachCheck;
+
+static void
+foreach_check (gpointer      mesh,
+               gboolean      transparent,
+               const gfloat *matrix,
+               const gfloat *lo,
+               const gfloat *hi,
+               gpointer      user_data)
+{
+	ForeachCheck *c = user_data;
+
+	c->calls++;
+	g_assert_nonnull (mesh);
+	g_assert_cmpfloat_with_epsilon (matrix[0], 0.5f, 1e-6f);
+	g_assert_cmpfloat_with_epsilon (matrix[5], 0.5f, 1e-6f);
+	g_assert_cmpfloat_with_epsilon (matrix[15], 1.0f, 1e-6f);
+	/* the chunk's content box lies inside the chunk: 0..32 in the mesh's
+	 * own units once brought back through the matrix */
+	{
+		guint k;
+
+		for (k = 0; k < 3; k++)
+		{
+			gfloat a = (lo[k] - matrix[12 + k]) / matrix[k * 5];
+			gfloat b = (hi[k] - matrix[12 + k]) / matrix[k * 5];
+
+			g_assert_cmpfloat (a, >=, -1e-3f);
+			g_assert_cmpfloat (b, <=, 32.0f + 1e-3f);
+			g_assert_cmpfloat (a, <, b);
+		}
+	}
+	/* the world box [-1, 1) cube spans chunks at -1 and 0 on every axis */
+	if (matrix[12] < 0.0f)
+		g_assert_cmpfloat_with_epsilon (matrix[12], -16.0f, 1e-4f);
+	else
+		g_assert_cmpfloat_with_epsilon (matrix[12], 0.0f, 1e-4f);
+	c->checked++;
+}
+
+static void
+test_gpu_foreach_mesh (void)
+{
+	Scene                       s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	ForeachCheck                c = { 0, 0 };
+
+	SKIP_WITHOUT_GL ();
+	scene_init (&s);
+	lrg_voxel_world_set_voxel_size (s.world, 0.5f);
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		lrg_voxel_edit_batch_fill_box (batch, -2, -2, -2, 1, 1, 1, s.red);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	r = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_update (r, 0, 0, 0);
+	lrg_voxel_renderer_foreach_mesh (r, foreach_check, &c);
+	/* eight chunks hold a corner of the cube each */
+	g_assert_cmpuint (c.calls, ==, 8);
+	g_assert_cmpuint (c.checked, ==, 8);
+	lrg_voxel_renderer_release_gpu (r);
+	scene_clear (&s);
+}
+
 static void
 test_gpu_light_set (void)
 {
@@ -399,6 +472,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/queue-budget", test_queue_budget);
 	g_test_add_func ("/voxel/render/external-meshes", test_external_meshes);
 	g_test_add_func ("/voxel/render/gpu-draw", test_gpu_draw);
+	g_test_add_func ("/voxel/render/gpu-foreach-mesh", test_gpu_foreach_mesh);
 	g_test_add_func ("/voxel/render/gpu-light-set", test_gpu_light_set);
 	g_test_add_func ("/voxel/render/gpu-atlas", test_gpu_atlas);
 

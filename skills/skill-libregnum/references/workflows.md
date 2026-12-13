@@ -116,6 +116,15 @@ Gameplay, effect and sound assets (.rbt .rfsm .rparticles .rweather .rmixer .rti
 - Water: `water.set {node|path, level, shape, colors}`, `water.set_wave`, `water.add_point`. Terrain and water files save with the level (or `terrain.save` / `water.save`).
 - GUI: Terrain panel tool strip, then left-drag in the viewport (Ctrl inverts, Shift smooths, `[` `]` radius, Escape cancels); select a lake/river to drag outline points (Ctrl+click adds, Shift+click removes).
 
+## Voxel worlds (0.15.0)
+- Create > Voxel World or `voxel.create '{"name":"Island"}'` writes `voxels/blocks.yaml` (if missing; 15 blocks, append only) and `voxels/<name>.rvworld` with a 64x64 stone+grass floor (top at y=0), node at the origin. `voxel.create {name, model: "voxels/x.vox"}` makes a `voxel-model` node.
+- Build: `voxel.box {node, from, to, block}` (`air` clears), `voxel.line`, `voxel.sphere {center, radius}`, `voxel.carve`, `voxel.set {cells}`, `voxel.fill {seed, block}` (connected region of the seed's block), `voxel.extrude {seed, face}`; one undo step each. Brush strokes: `voxel.brush {node, tool, block, size, mirror:"x", origin}` then `voxel.apply {node, points (hit voxels), face}` (tools add remove paint replace raise lower box line fill extrude pick; raise/lower move the density channel for smooth surfaces).
+- Query: `voxel.info`, `voxel.get {cell}`, `voxel.raycast {origin, direction}` (hit cell, `previous` = the cell in front, where add builds). Models: `voxel.export {from, to, path: .vox|.rvoxel|.qb}`, `voxel.import {path, at}` (colours -> nearest blocks).
+- Save: with the level (store listens to `saved`), or `voxel.save`; only modified chunks go to `<name>.regions/r.X.Y.Z.rvreg`.
+- GUI: Voxels panel (tab beside Terrain, `voxel.show`): pick a tool (or action `voxel.tool-<id>`), block chips, size, mirror X/Y/Z; left-drag in the viewport is one stroke (yellow cursor box), Ctrl+click picks, right click cancels, Alt navigates; Select hands the viewport back.
+- A new project's `Ground` plane sits at y=0 like the floor's top: delete or hide it for voxel levels.
+- Emacs: `libregnum-voxel-create`, `-box`, `-import`, `-save`, `-info` (`C-c L W`), `-tool` (`C-c L w`). Docs: `docs/editor/voxel-tools.org`.
+
 ## Mix and spatialise audio (0.9.0)
 1. `mixer.create '{"path":"audio/main.rmixer","buses":["music","sfx","dialogue"],"set_default":true}'` (writes project.ryaml `audio.mixer`; Tools > New Mixer does the same).
 2. Edit (one undo step each): `mixer.set_bus {name, volume, mute}`, `mixer.add_effect {bus, type, id}`, `mixer.set_effect {bus, id, params}` (`mixer.effect_types` lists params), `mixer.set_send {source, target, level}`, `mixer.set_duck {trigger, target, depth}`.

@@ -39,6 +39,7 @@ The voxel module is everything a game made of voxels needs: streamed, effectivel
 | [[file:destruction.org][Destruction]] | carving, floating islands, =LrgVoxelBody= rigid bodies that settle back into the world |
 | [[file:save-replay-net.org][Saves, replays and networking]] | =LrgSaveable=, =LrgSimStateful= with exact rollback, networked edit batches |
 | [[file:components-levels.org][Components and levels]] | =LrgVoxelWorldComponent=, =LrgVoxelModelComponent=, the =.rvworld= format, the =voxel-world= and =voxel-model= level kinds |
+| [[file:../../editor/voxel-tools.org][Editor tools]] | Create > Voxel World, the Voxels panel and viewport brush, saving with the level, import / export, =voxel.*= IPC, =lrgeditorctl voxel=, MCP and Emacs |
 | [[file:rendering.org][Rendering]] | =LrgVoxelRenderer=: per-chunk GPU meshes, culling, opaque and transparent passes, atlas, prewarm |
 
 ** Concepts

@@ -2004,6 +2004,8 @@ PUBLIC_HEADERS += \
 	src/editor/lrg-editor-selection.h \
 	src/editor/lrg-editor.h \
 	src/editor/lrg-editor-tile-painter.h \
+	src/editor/lrg-editor-voxel-brush.h \
+	src/editor/lrg-editor-voxel-store.h \
 	src/editor/lrg-editor-timeline.h \
 	src/editor/lrg-thumbnail-cache.h \
 	src/editor/lrg-editor-host.h \
@@ -2046,6 +2048,9 @@ SOURCES += \
 	src/editor/lrg-editor-selection.c \
 	src/editor/lrg-editor.c \
 	src/editor/lrg-editor-tile-painter.c \
+	src/editor/lrg-editor-voxel-brush.c \
+	src/editor/lrg-editor-voxel-store.c \
+	src/editor/lrg-editor-server-voxel.c \
 	src/editor/lrg-editor-timeline.c \
 	src/editor/lrg-thumbnail-cache.c \
 	src/editor/lrg-editor-host.c \
@@ -2117,6 +2122,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-nav-panel.h \
 	src/editor/ui/lrg-editor-ai-debug-panel.h \
 	src/editor/ui/lrg-editor-terrain-panel.h \
+	src/editor/ui/lrg-editor-voxel-panel.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
 	src/editor/ui/lrg-editor-debug-panel.h \
 	src/editor/ui/lrg-editor-frame-debugger.h \
@@ -2178,6 +2184,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-nav-panel.c \
 	src/editor/ui/lrg-editor-ai-debug-panel.c \
 	src/editor/ui/lrg-editor-terrain-panel.c \
+	src/editor/ui/lrg-editor-voxel-panel.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
 	src/editor/ui/lrg-editor-debug-panel.c \
 	src/editor/ui/lrg-editor-frame-debugger.c \

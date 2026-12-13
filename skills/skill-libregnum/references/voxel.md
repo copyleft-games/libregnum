@@ -162,6 +162,13 @@ lrg_voxel_body_add_to_dynamics (body, dynamics, 1.0f, &error); /* sync(), get_tr
 - Debris GrlModels drawn with the light set's shader: reset `materials[0].shader` to the default before unloading, or raylib unloads the shared shader.
 - Example: `game-voxel-world --scene island --view explosion` (watchtower blast at frame 30; E blasts, F5/F9 quick-save/rollback).
 
+## Editor (docs/editor/voxel-tools.org)
+
+- `LrgEditorVoxelBrush` (`src/editor/lrg-editor-voxel-brush.h`): tools, block, size, mirror planes (`2*origin - c`), strokes (`begin_stroke`/`dab`/`end_stroke` = one undo step, gaps between dabs filled), shapes `box`/`line`/`sphere`/`fill`/`extrude`, `pick`, hover cell. Undo replays recorded (cell, old, new) batches through a private command whose "applied" property toggles.
+- Store (`lrg-editor-voxel-store.h`): one `LrgVoxelWorldComponent` per `.rvworld` per editor; node assets resolve absolute, beside the level, then `set_base_dir()` (the project); saves on the editor's `saved` signal; model stand-ins load the file themselves (missing file = magenta box, no warning).
+- `lrg_voxel_renderer_foreach_mesh()` gives chunk-LOCAL meshes plus each chunk's column-major matrix (voxel size, chunk origin); a renderer that ignores the matrix stacks every chunk at the origin.
+- Clients: `voxel.*` IPC (`lrg-editor-server-voxel.c`), `lrgeditorctl voxel ...`, MCP `voxel_*`, Emacs `libregnum-voxel-*`. Tests: `tests/test-editor-app-voxel.c`, `make test-editorctl`, `make test-editor-x11`, `make test-emacs`.
+
 ## Tests
 
 `tests/test-voxel-{chunk,world,raycast,region,blocks,mesher,render,generator,streamer,lighting,model,formats,voxelize,rig,physics,nav,state}.c` (render: GPU cases need `build-aux/xrun.sh`). Run one suite: `make -C tests build/release/tests/test-voxel-world` then run it with `LD_LIBRARY_PATH=build/release/lib:...` (or `make test`). Sanitize just these: `make -C tests SANITIZE=1 run-sanitize TEST_SOURCES="test-voxel-chunk.c ..."` after `make SANITIZE=1 deps lib`.

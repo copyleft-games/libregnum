@@ -33,6 +33,7 @@
 #include "lrg-editor-mixer-panel.h"
 #include "lrg-editor-terrain-panel.h"
 #include "lrg-editor-nav-panel.h"
+#include "lrg-editor-voxel-panel.h"
 #include "lrg-editor-ai-debug-panel.h"
 #include "lrg-editor-sequencer-panel.h"
 #include "lrg-editor-timeline-panel.h"
@@ -244,6 +245,7 @@ create_panels (LrgEditorApp *self)
 	make_panel (self, LRG_EDITOR_MIXER_PANEL_ID, "Mixer", "chart", LRG_WIDGET (lrg_editor_mixer_panel_new (self)), TRUE);
 	make_panel (self, "environment", "Environment", "star", LRG_WIDGET (lrg_editor_environment_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_TERRAIN_PANEL_ID, "Terrain", "edit", LRG_WIDGET (lrg_editor_terrain_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_VOXEL_PANEL_ID, "Voxels", "star", LRG_WIDGET (lrg_editor_voxel_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_BAKE_PANEL_ID, "Lighting", "refresh", LRG_WIDGET (lrg_editor_bake_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_NAV_PANEL_ID, "Navigation", "arrow-right", LRG_WIDGET (lrg_editor_nav_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_PHYSICS_PANEL_ID, "Physics", "download", LRG_WIDGET (lrg_editor_physics_panel_new (self)), TRUE);
@@ -314,6 +316,7 @@ dock_default (LrgEditorApp *self,
 		{ "bake", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "physics", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "ai", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "voxels", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "sources", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "inspector-2", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "vcs", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
@@ -1641,6 +1644,8 @@ editor_create_items (guint *n_items)
 		{ "-", NULL, NULL, 0, 0 },
 		{ "terrain", "Terrain", "Terrain", LRG_NODE_VISUAL_TERRAIN, 0 },
 		{ "water", "Water", "Water", LRG_NODE_VISUAL_WATER, 0 },
+		{ "voxel-world", "Voxel World", "Voxel World", LRG_NODE_VISUAL_VOXEL_WORLD, 0 },
+		{ "voxel-model", "Voxel Model", "Voxel Model", LRG_NODE_VISUAL_VOXEL_MODEL, 0 },
 	};
 
 	*n_items = G_N_ELEMENTS (items);
@@ -1722,6 +1727,16 @@ editor_app_create_node_kind (LrgEditorApp *self,
 			g_autoptr(GError) error = NULL;
 
 			if (!lrg_editor_terrain_init_node (self, node, &error))
+				editor_app_notify (self, EDITOR_NOTIFY_ERROR, "%s: %s", items[i].label, error->message);
+			return node;
+		}
+
+		/* A voxel world gets a .rvworld and a floor under voxels/ */
+		if (node != NULL && items[i].kind == LRG_NODE_VISUAL_VOXEL_WORLD)
+		{
+			g_autoptr(GError) error = NULL;
+
+			if (!lrg_editor_voxel_init_node (self, node, &error))
 				editor_app_notify (self, EDITOR_NOTIFY_ERROR, "%s: %s", items[i].label, error->message);
 			return node;
 		}

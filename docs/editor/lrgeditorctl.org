@@ -596,6 +596,42 @@ lrgeditorctl weather set-param fx/sky.rweather storm 0 density 0.8
 lrgeditorctl weather preview fx/sky.rweather preset=clear transition_to=storm
 #+end_src
 
+**** voxel
+:PROPERTIES:
+:CUSTOM_ID: verbs-voxel
+:END:
+=voxel= (0.15.0) builds in voxel-world nodes through the editor's shared voxel brush, so every edit is one undo step. =--node= (or =node==) names the world node (required except for =brush=, =save=, =create= and =show=). Cells are =[x,y,z]= voxel coordinates written as JSON (='from=[0,0,0]'=); blocks are registry names or ids (=air= or 0 clears). =import= and =export= take the model file first (relative to the project). Methods: [[file:ipc-protocol.org::#ipc-voxel][Voxel methods]]; the tools: [[file:voxel-tools.org][Voxel Worlds in the Editor]].
+
+| Command | Method |
+|---------+--------|
+| =voxel info [key=value...]= | =voxel.info= |
+| =voxel brush [key=value...]= | =voxel.brush= |
+| =voxel apply [key=value...]= | =voxel.apply= |
+| =voxel set [key=value...]= | =voxel.set= |
+| =voxel box [key=value...]= | =voxel.box= |
+| =voxel line [key=value...]= | =voxel.line= |
+| =voxel sphere [key=value...]= | =voxel.sphere= |
+| =voxel carve [key=value...]= | =voxel.carve= |
+| =voxel fill [key=value...]= | =voxel.fill= |
+| =voxel extrude [key=value...]= | =voxel.extrude= |
+| =voxel get [key=value...]= | =voxel.get= |
+| =voxel pick [key=value...]= | =voxel.pick= |
+| =voxel raycast [key=value...]= | =voxel.raycast= |
+| =voxel import PATH [key=value...]= | =voxel.import= |
+| =voxel export PATH [key=value...]= | =voxel.export= |
+| =voxel save [key=value...]= | =voxel.save= |
+| =voxel create [key=value...]= | =voxel.create= |
+| =voxel show [key=value...]= | =voxel.show= |
+
+#+begin_src sh
+lrgeditorctl voxel create name=island
+lrgeditorctl voxel box 'from=[0,0,0]' 'to=[3,5,3]' block=brick --node island
+lrgeditorctl voxel brush tool=add size=1 mirror=x 'origin=[0,0,0]' block=gold --node island
+lrgeditorctl voxel apply 'points=[[2,5,2]]' face=pos-y --node island
+lrgeditorctl voxel export voxels/tower.vox 'from=[0,0,0]' 'to=[3,6,3]' --node island
+lrgeditorctl voxel save
+#+end_src
+
 **** terrain
 :PROPERTIES:
 :CUSTOM_ID: verbs-terrain
