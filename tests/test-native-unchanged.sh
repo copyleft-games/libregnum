@@ -189,10 +189,27 @@ exclude_added_files () {
 		# a test binary's link line is about that test alone
 		sed_args+=(-e "\\#-o [^ ]*/tests/$(basename -- "${stem}")\\b#d")
 		sed_args+=(-e "s#[^ \"']*/tests/$(basename -- "${stem}")\b##g")
+		# an example's link line is about that example alone (examples/
+		# compiles and links each program in one command, without -c)
+		sed_args+=(-e "\\#-o [^ ]*/examples/$(basename -- "${stem}")\\b#d")
 	done < <({
 		git -C "${root}" diff --name-only --diff-filter=A "${base}" -- '*.c' '*.h'
 		git -C "${root}" ls-files --others --exclude-standard -- '*.c' '*.h'
-	} | sed 's#^tests/##')
+	} | sed -E 's#^(tests|examples)/##')
+
+	# a source directory the base does not have (a new module): its
+	# object directory's mkdir is part of adding it
+	while IFS= read -r stem
+	do
+		[[ -n "${stem}" ]] || continue
+		if ! git -C "${root}" cat-file -e "${base}:${stem}" 2>/dev/null
+		then
+			sed_args+=(-e "\\#^mkdir -p [^ ]*/obj/${stem}/?\$#d")
+		fi
+	done < <({
+		git -C "${root}" diff --name-only --diff-filter=A "${base}" -- 'src/**.c' 'src/**.h'
+		git -C "${root}" ls-files --others --exclude-standard -- 'src/**.c' 'src/**.h'
+	} | xargs -r -n1 dirname | LC_ALL=C sort -u)
 
 	if [[ ${#sed_args[@]} -gt 0 ]]
 	then
