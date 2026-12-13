@@ -31,9 +31,10 @@ G_BEGIN_DECLS
 /**
  * LRG_FRACTURE_FORMAT_VERSION:
  *
- * Version written to and accepted from `.rfracture` files.
+ * Version written to `.rfracture` files (2 since 0.16: patterns, convex
+ * parts, bonds and child fractures). Version 1 files are still read.
  */
-#define LRG_FRACTURE_FORMAT_VERSION (1)
+#define LRG_FRACTURE_FORMAT_VERSION (2)
 
 /**
  * LRG_FRACTURE_MAX_CHUNKS:
@@ -55,12 +56,16 @@ G_BEGIN_DECLS
  *   vertices, an index out of range, a non-finite value)
  * @LRG_FRACTURE_ERROR_NOT_CLOSED: the source mesh has an edge that is not
  *   shared by exactly two triangles
- * @LRG_FRACTURE_ERROR_NOT_CONVEX: the source mesh is not convex (split it
- *   into convex parts and fracture each)
+ * @LRG_FRACTURE_ERROR_NOT_CONVEX: no longer returned since 0.16 (any
+ *   closed mesh is accepted); kept for compatibility
  * @LRG_FRACTURE_ERROR_NO_SOURCE: no source mesh was set
  * @LRG_FRACTURE_ERROR_PARSE: a `.rfracture` file is malformed or has an
  *   unsupported version
  * @LRG_FRACTURE_ERROR_NO_GPU: a graphics context is required
+ * @LRG_FRACTURE_ERROR_DEGENERATE: a cut could not be closed (degenerate or
+ *   self-intersecting geometry), since 0.16
+ * @LRG_FRACTURE_ERROR_CANCELLED: a background build was cancelled, since
+ *   0.16
  *
  * Errors of #LrgFracture.
  */
@@ -71,7 +76,9 @@ typedef enum
 	LRG_FRACTURE_ERROR_NOT_CONVEX = 3,
 	LRG_FRACTURE_ERROR_NO_SOURCE  = 4,
 	LRG_FRACTURE_ERROR_PARSE      = 5,
-	LRG_FRACTURE_ERROR_NO_GPU     = 6
+	LRG_FRACTURE_ERROR_NO_GPU     = 6,
+	LRG_FRACTURE_ERROR_DEGENERATE = 7,
+	LRG_FRACTURE_ERROR_CANCELLED  = 8
 } LrgFractureError;
 
 /**
@@ -358,15 +365,49 @@ void lrg_fracture_chunk_get_bounds (const LrgFractureChunk *self,
                                     gfloat                 *out_max);
 
 /**
+ * lrg_fracture_chunk_get_part_count:
+ * @self: a chunk
+ *
+ * A chunk of a non-convex source can itself be non-convex (an L-shaped
+ * corner piece); its collision is then a compound of convex parts, found
+ * by splitting it along its own face planes until every part is convex
+ * within 2 % of its size.
+ *
+ * Returns: the number of convex parts (1 for a convex chunk)
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_fracture_chunk_get_part_count (const LrgFractureChunk *self);
+
+/**
+ * lrg_fracture_chunk_get_part_points:
+ * @self: a chunk
+ * @part: a part index below lrg_fracture_chunk_get_part_count()
+ * @n_floats: (out) (optional): 3 * the number of points
+ *
+ * Returns: (array length=n_floats) (transfer none) (nullable): the
+ *   distinct corners of convex part @part in the source frame, or %NULL
+ *   for an out-of-range part
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+const gfloat * lrg_fracture_chunk_get_part_points (const LrgFractureChunk *self,
+                                                   guint                   part,
+                                                   guint                  *n_floats);
+
+/**
  * lrg_fracture_chunk_create_shape:
  * @self: a chunk
  * @error: (nullable): return location for an error
  *
- * Builds the chunk's collision shape: a convex hull of its points
- * relative to its centre of mass, so a body placed at
- * lrg_fracture_get_chunk_transform() lines up with the chunk.
+ * Builds the chunk's collision shape relative to its centre of mass, so a
+ * body placed at lrg_fracture_get_chunk_transform() lines up with the
+ * chunk: a convex hull of its points, or (since 0.16) for a chunk with
+ * several convex parts a compound of one hull per part.
  *
- * Returns: (transfer full) (nullable): a convex hull shape
+ * Returns: (transfer full) (nullable): a convex hull or compound shape
  */
 LRG_AVAILABLE_IN_ALL
 LrgPhysicsShape * lrg_fracture_chunk_create_shape (const LrgFractureChunk  *self,
@@ -427,9 +468,250 @@ LrgFracture * lrg_fracture_new_from_file (const gchar  *path,
                                           GError      **error);
 
 /**
+ * lrg_fracture_copy:
+ * @self: an #LrgFracture
+ *
+ * A copy with the same source, parameters, seeds, chunks (shared: chunks
+ * are immutable), bonds and children (shared).
+ *
+ * Returns: (transfer full): the copy
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+LrgFracture * lrg_fracture_copy (LrgFracture *self);
+
+/**
+ * lrg_fracture_set_grain_axis:
+ * @self: an #LrgFracture
+ * @axis: (array fixed-size=3): a non-zero direction in the source frame
+ *
+ * The axis %LRG_FRACTURE_PATTERN_SPLINTER chunks are stretched along and
+ * %LRG_FRACTURE_PATTERN_SLICE slices are cut across (normalised; zero
+ * and non-finite axes are ignored). Default +Y.
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_fracture_set_grain_axis (LrgFracture  *self,
+                                  const gfloat *axis);
+
+/**
+ * lrg_fracture_get_grain_axis:
+ * @self: an #LrgFracture
+ * @out: (out caller-allocates) (array fixed-size=3): the unit grain axis
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_fracture_get_grain_axis (LrgFracture *self,
+                                  gfloat      *out);
+
+/**
+ * lrg_fracture_get_bond_count:
+ * @self: a built #LrgFracture
+ *
+ * Bonds are the faces two chunks share: where a cut separated them.
+ *
+ * Returns: the number of bonds
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_fracture_get_bond_count (LrgFracture *self);
+
+/**
+ * lrg_fracture_get_bond:
+ * @self: a built #LrgFracture
+ * @index: a bond index
+ * @chunk_a: (out) (optional): the lower chunk index
+ * @chunk_b: (out) (optional): the higher chunk index
+ * @area: (out) (optional): the shared area in square source units
+ * @centroid: (out caller-allocates) (array fixed-size=3) (optional): the
+ *   centre of the shared area
+ * @normal: (out caller-allocates) (array fixed-size=3) (optional): the
+ *   unit normal from @chunk_a towards @chunk_b
+ *
+ * One bond, as the stress solver needs it. Bonds are sorted by
+ * (@chunk_a, @chunk_b).
+ *
+ * Returns: %TRUE when @index is a bond
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_fracture_get_bond (LrgFracture *self,
+                                guint        index,
+                                guint       *chunk_a,
+                                guint       *chunk_b,
+                                gfloat      *area,
+                                gfloat      *centroid,
+                                gfloat      *normal);
+
+/**
+ * lrg_fracture_get_child:
+ * @self: a built #LrgFracture
+ * @index: a chunk index
+ *
+ * The second-level fracture of chunk @index: how that chunk breaks when
+ * it is hit again.
+ *
+ * Returns: (transfer none) (nullable): the chunk's fracture, or %NULL
+ *   when none was built (or @index is out of range)
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+LrgFracture * lrg_fracture_get_child (LrgFracture *self,
+                                      guint        index);
+
+/**
+ * lrg_fracture_build_child:
+ * @self: a built #LrgFracture
+ * @index: a chunk index
+ * @error: (nullable): return location for an error
+ *
+ * Fractures chunk @index into #LrgFracture:child-chunk-count pieces with
+ * the same pattern, grain, interior material and density, a seed mixed
+ * from #LrgFracture:seed and @index, and the impact point (when set). The
+ * chunk's surface keeps its materials and texture coordinates. Replaces
+ * an existing child.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_fracture_build_child (LrgFracture  *self,
+                                   guint         index,
+                                   GError      **error);
+
+/**
+ * lrg_fracture_build_hierarchy:
+ * @self: a built #LrgFracture
+ * @depth: levels below this one (0 does nothing, at most 4)
+ * @error: (nullable): return location for an error
+ *
+ * Builds children for every chunk, and their children, @depth levels
+ * deep. Each level makes #LrgFracture:child-chunk-count pieces per
+ * chunk, so the total grows quickly: keep @depth at 1 or 2.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_fracture_build_hierarchy (LrgFracture  *self,
+                                       guint         depth,
+                                       GError      **error);
+
+/* ==========================================================================
+ * LrgFractureJob: a build on a worker thread
+ * ========================================================================== */
+
+/**
+ * LrgFractureJob:
+ *
+ * A fracture being built on a worker thread (lrg_fracture_build_start()).
+ * A reference-counted boxed handle. For determinism, wait for the result
+ * at a fixed simulation tick (lrg_fracture_job_wait()) instead of
+ * applying it whenever it happens to finish.
+ *
+ * Since: 0.16
+ */
+typedef struct _LrgFractureJob LrgFractureJob;
+
+#define LRG_TYPE_FRACTURE_JOB (lrg_fracture_job_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_fracture_job_get_type (void) G_GNUC_CONST;
+
+/**
+ * lrg_fracture_build_start:
+ * @self: an #LrgFracture with a source
+ *
+ * Starts building a copy of @self (lrg_fracture_copy()) on a worker
+ * thread and returns at once; @self is not touched. The copy's chunks are
+ * exactly what lrg_fracture_build() on @self would make.
+ *
+ * Returns: (transfer full): the job
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+LrgFractureJob * lrg_fracture_build_start (LrgFracture *self);
+
+/**
+ * lrg_fracture_job_ref:
+ * @self: a job
+ *
+ * Returns: (transfer full): @self with one more reference
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+LrgFractureJob * lrg_fracture_job_ref (LrgFractureJob *self);
+
+/**
+ * lrg_fracture_job_unref:
+ * @self: (transfer full): a job
+ *
+ * Drops a reference. The last one cancels a build still running (the
+ * worker stops at its next cell) and frees the job when the worker is
+ * done with it.
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_fracture_job_unref (LrgFractureJob *self);
+
+/**
+ * lrg_fracture_job_is_done:
+ * @self: a job
+ *
+ * Returns: %TRUE once the build finished, failed or was cancelled
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_fracture_job_is_done (LrgFractureJob *self);
+
+/**
+ * lrg_fracture_job_cancel:
+ * @self: a job
+ *
+ * Asks the worker to stop at its next cell. lrg_fracture_job_wait() then
+ * fails with %LRG_FRACTURE_ERROR_CANCELLED (unless the build had already
+ * finished).
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_fracture_job_cancel (LrgFractureJob *self);
+
+/**
+ * lrg_fracture_job_wait:
+ * @self: a job
+ * @error: (nullable): return location for an error
+ *
+ * Blocks until the build is done and returns the built fracture. Can be
+ * called again: each call returns another reference to the same object.
+ *
+ * Returns: (transfer full) (nullable): the built copy, or %NULL with the
+ *   build's error
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+LrgFracture * lrg_fracture_job_wait (LrgFractureJob  *self,
+                                     GError         **error);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgFractureJob, lrg_fracture_job_unref)
+
+/**
  * lrg_fracture_set_mesh:
  * @self: an #LrgFracture
- * @n_vertices: number of vertices (4 .. 65535)
+ * @n_vertices: number of vertices (4 .. 1048576; 65535 before 0.16)
  * @positions: (array) (element-type gfloat): 3 floats
  *   per vertex
  * @texcoords: (array) (element-type gfloat) (nullable): 2 floats per vertex
@@ -440,7 +722,11 @@ LrgFracture * lrg_fracture_new_from_file (const gchar  *path,
  * @error: (nullable): return location for an error
  *
  * Sets the source mesh: closed (every edge shared by exactly two
- * triangles, positions welded) and convex.  Clears the chunks.
+ * triangles once positions are welded by exact equality, so vertices may
+ * be split for texture seams) and wound outward. Since 0.16 it need not
+ * be convex: chunks of a non-convex source keep its concavities, are
+ * split into connected pieces and get convex parts for collision.
+ * Clears the chunks.
  *
  * Returns: %TRUE on success; on failure the fracture is unchanged
  */
@@ -531,7 +817,7 @@ gboolean lrg_fracture_get_impact_point (LrgFracture *self,
  *
  * Gives explicit seed points and switches #LrgFracture:seed-mode to
  * %LRG_FRACTURE_SEED_CUSTOM (%NULL clears them).  Seeds outside the mesh
- * produce no chunk.
+ * (and duplicates) produce no chunk and, since 0.16, cut no other cell.
  *
  * Returns: %TRUE when the points were accepted
  */

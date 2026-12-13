@@ -122,6 +122,7 @@ TEST_SOURCES := \
 	test-physics-bodies.c \
 	test-cloth.c \
 	test-fracture.c \
+	test-fracture-shapes.c \
 	test-nav-bake.c \
 	test-nav-agent.c \
 	test-bt-asset.c \

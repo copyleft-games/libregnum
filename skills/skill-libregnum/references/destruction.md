@@ -51,6 +51,24 @@ lrg_destruction_effects_preload_sounds (fx);              /* synthesize clips on
 - Every request goes through the `effect` signal (default handler runs last): stop the emission to replace one kind.
 - Sounds only play into an audio device the game already opened; new foley clips: `LRG_FOLEY_IMPACT_{STONE,WOOD,GLASS,METAL}`, `BREAK_{STONE,WOOD,METAL}`, `SHATTER_GLASS`, `EXPLOSION`, `COLLAPSE`.
 
+## Fracture (physics/fracture.org)
+
+```c
+LrgFracture *f = lrg_fracture_new ();
+lrg_fracture_set_mesh (f, nv, pos, uv, ni, idx, mats, &error);   /* any closed, outward mesh; convex or not */
+g_object_set (f, "pattern", LRG_FRACTURE_PATTERN_SPLINTER, "elongation", 6.0f, "chunk-count", 24, NULL);
+lrg_fracture_set_grain_axis (f, axis);
+LrgFractureJob *job = lrg_fracture_build_start (f);              /* worker; wait at a fixed tick */
+LrgFracture *built = lrg_fracture_job_wait (job, &error);
+lrg_fracture_build_hierarchy (built, 1, &error);                 /* second level per chunk */
+lrg_fracture_get_bond (built, i, &a, &b, &area, centroid, normal); /* stress-solver input */
+```
+
+- Patterns: voronoi (seed mode), brick (running bond), radial (glass rings round the impact), splinter (stretched along the grain), slice (slabs across it).
+- Chunk count != seed count: cells split into components, slivers (< 1e-9 volume) are dropped. Non-convex chunks have convex parts; `create_shape()` makes a compound.
+- `.rfracture` is v2 (parts, bonds, children); v1 loads with bonds recomputed. `NOT_CONVEX` is never returned since 0.16; inside-out is `INVALID`; `DEGENERATE` only after 8 perturbed/re-seeded retries (no known input reaches it).
+- Geometry is in `src/physics/lrg-fracture-geometry.c` (private): strict half-space clip, canonical crossings, leftmost-turn loop chaining, ear clipping with hole bridges plus diagonal checks. `tests/test-fracture-shapes.c` fuzzes it (`LRG_TEST_FUZZ_ROUNDS=6000`).
+
 ## Tests and gates
 
 - Suites: `tests/test-destruction-*.c`, `test-damage-event.c`, `test-destructible.c`, `test-debris-manager.c`; fixture `tests/destruction-fixture.h` (a box destructible).

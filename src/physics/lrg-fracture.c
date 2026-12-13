@@ -31,9 +31,10 @@
 #define LIBREGNUM_COMPILATION
 #endif
 #include "physics/lrg-fracture.h"
+#include "physics/lrg-fracture-geometry-private.h"
 #include "core/lrg-math3d.h"
 
-#define FRACTURE_MAX_SOURCE_VERTS (65535u)
+#define FRACTURE_MAX_SOURCE_VERTS (1048576u)
 #define FRACTURE_MESH_MAX_VERTS   (65535u)
 
 /* ==========================================================================
@@ -61,6 +62,9 @@ struct _LrgFractureChunk
 	gfloat    inertia[9];     /* unit density, about the COM */
 	gfloat    bmin[3];
 	gfloat    bmax[3];
+	guint     n_parts;        /* convex parts (0 = the hull is the only one) */
+	guint    *part_sizes;     /* floats per part */
+	gfloat   *parts;          /* the parts' points, concatenated */
 };
 
 G_DEFINE_BOXED_TYPE (LrgFractureChunk, lrg_fracture_chunk, lrg_fracture_chunk_ref, lrg_fracture_chunk_unref)
@@ -95,6 +99,8 @@ lrg_fracture_chunk_unref (LrgFractureChunk *self)
 	g_free (self->materials);
 	g_free (self->hull);
 	g_free (self->neighbors);
+	g_free (self->part_sizes);
+	g_free (self->parts);
 	g_free (self);
 }
 
@@ -259,6 +265,31 @@ lrg_fracture_chunk_create_shape (const LrgFractureChunk  *self,
 	guint              i;
 
 	g_return_val_if_fail (self != NULL, NULL);
+
+	/* a concave chunk: one hull per convex part, about the centre of mass */
+	if (self->n_parts > 1)
+	{
+		g_autoptr(LrgPhysicsShape) compound = lrg_physics_shape_new_compound ();
+		const gfloat               origin[3] = { 0.0f, 0.0f, 0.0f };
+		guint                      at = 0;
+		guint                      p;
+
+		for (p = 0; p < self->n_parts; p++)
+		{
+			g_autofree gfloat          *part = g_new (gfloat, MAX (self->part_sizes[p], 3u));
+			g_autoptr(LrgPhysicsShape)  hull = NULL;
+
+			for (i = 0; i < self->part_sizes[p]; i++)
+				part[i] = self->parts[at + i] - self->com[i % 3];
+			at += self->part_sizes[p];
+			hull = lrg_physics_shape_new_convex_hull (part, self->part_sizes[p], 0.0f, error);
+			if (hull == NULL)
+				return NULL;
+			lrg_physics_shape_compound_add_child (compound, hull, origin, NULL);
+		}
+		return g_steal_pointer (&compound);
+	}
+
 	pts = g_new (gfloat, 3 * (gsize) self->n_hull);
 	for (i = 0; i < self->n_hull; i++)
 	{
@@ -267,6 +298,42 @@ lrg_fracture_chunk_create_shape (const LrgFractureChunk  *self,
 		pts[3 * i + 2] = self->hull[3 * i + 2] - self->com[2];
 	}
 	return lrg_physics_shape_new_convex_hull (pts, 3 * self->n_hull, 0.0f, error);
+}
+
+guint
+lrg_fracture_chunk_get_part_count (const LrgFractureChunk *self)
+{
+	g_return_val_if_fail (self != NULL, 0);
+	return self->n_parts > 1 ? self->n_parts : 1;
+}
+
+const gfloat *
+lrg_fracture_chunk_get_part_points (const LrgFractureChunk *self,
+                                    guint                   part,
+                                    guint                  *n_floats)
+{
+	guint at = 0;
+	guint p;
+
+	g_return_val_if_fail (self != NULL, NULL);
+	if (n_floats != NULL)
+		*n_floats = 0;
+	if (self->n_parts <= 1)
+	{
+		/* one part: the whole hull */
+		if (part != 0)
+			return NULL;
+		if (n_floats != NULL)
+			*n_floats = 3 * self->n_hull;
+		return self->hull;
+	}
+	if (part >= self->n_parts)
+		return NULL;
+	for (p = 0; p < part; p++)
+		at += self->part_sizes[p];
+	if (n_floats != NULL)
+		*n_floats = self->part_sizes[part];
+	return self->parts + at;
 }
 
 GrlMesh *
@@ -361,10 +428,28 @@ struct _LrgFracture
 	gboolean   has_impact;
 	gfloat     impact[3];
 
+	/* 0.16 parameters */
+	LrgFracturePattern pattern;
+	gfloat     grain[3];
+	gfloat     elongation;
+	guint      child_count;
+
 	/* result */
 	GArray    *seeds;           /* gfloat triples */
 	GPtrArray *chunks;
+	GArray    *bonds;           /* Bond, sorted by (a, b) */
+	GPtrArray *children;        /* LrgFracture or NULL, one per chunk */
 };
+
+/* one shared face between two chunks */
+typedef struct
+{
+	guint  a;
+	guint  b;
+	gfloat area;
+	gfloat centroid[3];
+	gfloat normal[3];
+} Bond;
 
 enum
 {
@@ -377,6 +462,9 @@ enum
 	PROP_GRID_JITTER,
 	PROP_IMPULSE_THRESHOLD,
 	PROP_DENSITY,
+	PROP_PATTERN,
+	PROP_ELONGATION,
+	PROP_CHILD_CHUNK_COUNT,
 	N_PROPS
 };
 
@@ -452,6 +540,15 @@ lrg_fracture_seed_mode_get_type (void)
 	return (GType) type_id;
 }
 
+/* child_free:
+ * Frees a child slot (NULL for chunks without a child). */
+static void
+child_free (gpointer data)
+{
+	if (data != NULL)
+		g_object_unref (data);
+}
+
 static void
 lrg_fracture_finalize (GObject *object)
 {
@@ -463,6 +560,8 @@ lrg_fracture_finalize (GObject *object)
 	g_free (self->materials);
 	g_array_unref (self->seeds);
 	g_ptr_array_unref (self->chunks);
+	g_array_unref (self->bonds);
+	g_ptr_array_unref (self->children);
 
 	G_OBJECT_CLASS (lrg_fracture_parent_class)->finalize (object);
 }
@@ -533,6 +632,27 @@ lrg_fracture_set_property (GObject      *object,
 			g_object_notify_by_pspec (object, pspec);
 		}
 		break;
+	case PROP_PATTERN:
+		if (self->pattern != (LrgFracturePattern) g_value_get_enum (value))
+		{
+			self->pattern = (LrgFracturePattern) g_value_get_enum (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
+		break;
+	case PROP_ELONGATION:
+		if (self->elongation != g_value_get_float (value))
+		{
+			self->elongation = g_value_get_float (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
+		break;
+	case PROP_CHILD_CHUNK_COUNT:
+		if (self->child_count != g_value_get_uint (value))
+		{
+			self->child_count = g_value_get_uint (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -572,6 +692,15 @@ lrg_fracture_get_property (GObject    *object,
 		break;
 	case PROP_DENSITY:
 		g_value_set_float (value, self->density);
+		break;
+	case PROP_PATTERN:
+		g_value_set_enum (value, self->pattern);
+		break;
+	case PROP_ELONGATION:
+		g_value_set_float (value, self->elongation);
+		break;
+	case PROP_CHILD_CHUNK_COUNT:
+		g_value_set_uint (value, self->child_count);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -657,6 +786,41 @@ lrg_fracture_class_init (LrgFractureClass *klass)
 	properties[PROP_DENSITY] =
 		g_param_spec_float ("density", NULL, NULL, 0.001f, G_MAXFLOAT, 1000.0f, rw);
 
+	/**
+	 * LrgFracture:pattern:
+	 *
+	 * The shape language of the chunks (#LrgFracturePattern). Voronoi
+	 * places seeds by #LrgFracture:seed-mode; the other patterns place
+	 * their own (a custom seed mode with seed points always wins).
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_PATTERN] =
+		g_param_spec_enum ("pattern", NULL, NULL, LRG_TYPE_FRACTURE_PATTERN,
+		                   LRG_FRACTURE_PATTERN_VORONOI, rw);
+
+	/**
+	 * LrgFracture:elongation:
+	 *
+	 * How many times longer than wide %LRG_FRACTURE_PATTERN_SPLINTER
+	 * chunks are along the grain axis.
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_ELONGATION] =
+		g_param_spec_float ("elongation", NULL, NULL, 1.0f, 50.0f, 4.0f, rw);
+
+	/**
+	 * LrgFracture:child-chunk-count:
+	 *
+	 * Pieces per chunk for lrg_fracture_build_child() and
+	 * lrg_fracture_build_hierarchy().
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_CHILD_CHUNK_COUNT] =
+		g_param_spec_uint ("child-chunk-count", NULL, NULL, 2, 64, 6, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -672,6 +836,12 @@ lrg_fracture_init (LrgFracture *self)
 	self->grid_jitter = 0.3f;
 	self->impulse_threshold = 50.0f;
 	self->density = 1000.0f;
+	self->pattern = LRG_FRACTURE_PATTERN_VORONOI;
+	self->grain[1] = 1.0f;
+	self->elongation = 4.0f;
+	self->child_count = 6;
+	self->bonds = g_array_new (FALSE, FALSE, sizeof (Bond));
+	self->children = g_ptr_array_new_with_free_func (child_free);
 }
 
 LrgFracture *
@@ -714,254 +884,6 @@ static inline gfloat
 v3_len (const gfloat *a)
 {
 	return sqrtf (v3_dot (a, a));
-}
-
-/* ==========================================================================
- * Polyhedron clipping
- * ========================================================================== */
-
-/* A corner of a polygon: position and texture coordinate. */
-typedef struct
-{
-	gdouble p[3];
-	gdouble uv[2];
-} Corner;
-
-/* A convex polygon face of a cell. */
-typedef struct
-{
-	GArray  *corners;     /* Corner */
-	gdouble  normal[3];
-	guint32  material;
-	gboolean interior;
-} Face;
-
-static void
-face_clear (gpointer data)
-{
-	Face *f = data;
-
-	g_clear_pointer (&f->corners, g_array_unref);
-}
-
-static GArray *
-faces_new (void)
-{
-	GArray *a = g_array_new (FALSE, TRUE, sizeof (Face));
-
-	g_array_set_clear_func (a, face_clear);
-	return a;
-}
-
-static inline gdouble
-d3_dot (const gdouble *a, const gdouble *b)
-{
-	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-/*
- * Clips every face of @faces to dot (n, x) <= d and closes the cut with
- * one cap face.  @eps is the snapping distance.  Returns TRUE when the
- * plane cut something (the cell changed), *out_cap_area the cap's area.
- */
-static gboolean
-clip_cell (GArray        *faces,
-           const gdouble *n,
-           gdouble        d,
-           gdouble        eps,
-           guint32        material,
-           gdouble       *out_cap_area)
-{
-	g_autoptr(GArray) result = faces_new ();
-	g_autoptr(GArray) cut = g_array_new (FALSE, FALSE, sizeof (Corner));
-	gboolean          changed = FALSE;
-	guint             f;
-	guint             i;
-
-	*out_cap_area = 0.0;
-
-	/* Quick reject: nothing beyond the plane. */
-	for (f = 0; f < faces->len && !changed; f++)
-	{
-		const Face *face = &g_array_index (faces, Face, f);
-
-		for (i = 0; i < face->corners->len; i++)
-			if (d3_dot (n, g_array_index (face->corners, Corner, i).p) - d > eps)
-			{
-				changed = TRUE;
-				break;
-			}
-	}
-	if (!changed)
-		return FALSE;
-
-	for (f = 0; f < faces->len; f++)
-	{
-		Face   *face = &g_array_index (faces, Face, f);
-		guint   count = face->corners->len;
-		GArray *out = g_array_new (FALSE, FALSE, sizeof (Corner));
-		Face    nf;
-
-		/* Sutherland-Hodgman against one plane. */
-		for (i = 0; i < count; i++)
-		{
-			const Corner *a = &g_array_index (face->corners, Corner, i);
-			const Corner *b = &g_array_index (face->corners, Corner, (i + 1) % count);
-			gdouble       da = d3_dot (n, a->p) - d;
-			gdouble       db = d3_dot (n, b->p) - d;
-			gboolean      ina = da <= eps;
-
-			if (ina)
-			{
-				g_array_append_val (out, *a);
-				if (fabs (da) <= eps)
-					g_array_append_val (cut, *a);
-			}
-			if ((da < -eps && db > eps) || (da > eps && db < -eps))
-			{
-				Corner  c;
-				gdouble t = da / (da - db);
-				guint   k;
-
-				for (k = 0; k < 3; k++)
-					c.p[k] = a->p[k] + t * (b->p[k] - a->p[k]);
-				for (k = 0; k < 2; k++)
-					c.uv[k] = a->uv[k] + t * (b->uv[k] - a->uv[k]);
-				g_array_append_val (out, c);
-				g_array_append_val (cut, c);
-			}
-		}
-
-		if (out->len >= 3)
-		{
-			nf = *face;
-			nf.corners = out;
-			g_array_append_val (result, nf);
-		}
-		else
-		{
-			g_array_unref (out);
-		}
-	}
-
-	/* Cap: dedupe the cut points and sort them round their centroid. */
-	if (cut->len >= 3)
-	{
-		g_autoptr(GArray) uniq = g_array_new (FALSE, FALSE, sizeof (Corner));
-		gdouble           c[3] = { 0.0, 0.0, 0.0 };
-		gdouble           u[3];
-		gdouble           v[3];
-		gdouble           len;
-		g_autofree gdouble *angle = NULL;
-		guint             j;
-
-		for (i = 0; i < cut->len; i++)
-		{
-			const Corner *p = &g_array_index (cut, Corner, i);
-			gboolean      dup = FALSE;
-
-			for (j = 0; j < uniq->len; j++)
-			{
-				const Corner *q = &g_array_index (uniq, Corner, j);
-				gdouble       dx = p->p[0] - q->p[0];
-				gdouble       dy = p->p[1] - q->p[1];
-				gdouble       dz = p->p[2] - q->p[2];
-
-				if (dx * dx + dy * dy + dz * dz <= 4.0 * eps * eps)
-				{
-					dup = TRUE;
-					break;
-				}
-			}
-			if (!dup)
-				g_array_append_val (uniq, *p);
-		}
-
-		if (uniq->len >= 3)
-		{
-			Face face;
-
-			for (i = 0; i < uniq->len; i++)
-				for (j = 0; j < 3; j++)
-					c[j] += g_array_index (uniq, Corner, i).p[j] / (gdouble) uniq->len;
-
-			/* In-plane basis (u, v) with u x v = n. */
-			if (fabs (n[0]) < 0.9)
-			{
-				u[0] = 0.0; u[1] = n[2]; u[2] = -n[1];
-			}
-			else
-			{
-				u[0] = -n[2]; u[1] = 0.0; u[2] = n[0];
-			}
-			len = sqrt (d3_dot (u, u));
-			u[0] /= len; u[1] /= len; u[2] /= len;
-			v[0] = n[1] * u[2] - n[2] * u[1];
-			v[1] = n[2] * u[0] - n[0] * u[2];
-			v[2] = n[0] * u[1] - n[1] * u[0];
-
-			angle = g_new (gdouble, uniq->len);
-			for (i = 0; i < uniq->len; i++)
-			{
-				Corner *p = &g_array_index (uniq, Corner, i);
-				gdouble r[3] = { p->p[0] - c[0], p->p[1] - c[1], p->p[2] - c[2] };
-
-				angle[i] = atan2 (d3_dot (r, v), d3_dot (r, u));
-				/* Planar texture projection of the cut, 1 unit per metre. */
-				p->uv[0] = d3_dot (p->p, u);
-				p->uv[1] = d3_dot (p->p, v);
-			}
-			/* Insertion sort by angle (counter-clockwise seen from +n). */
-			for (i = 1; i < uniq->len; i++)
-			{
-				Corner  key = g_array_index (uniq, Corner, i);
-				gdouble ka = angle[i];
-				gint    k = (gint) i - 1;
-
-				while (k >= 0 && angle[k] > ka)
-				{
-					g_array_index (uniq, Corner, k + 1) = g_array_index (uniq, Corner, k);
-					angle[k + 1] = angle[k];
-					k--;
-				}
-				g_array_index (uniq, Corner, k + 1) = key;
-				angle[k + 1] = ka;
-			}
-
-			/* Area of the cap (fan from corner 0). */
-			for (i = 1; i + 1 < uniq->len; i++)
-			{
-				const gdouble *a = g_array_index (uniq, Corner, 0).p;
-				const gdouble *b = g_array_index (uniq, Corner, i).p;
-				const gdouble *e = g_array_index (uniq, Corner, i + 1).p;
-				gdouble        ab[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
-				gdouble        ae[3] = { e[0] - a[0], e[1] - a[1], e[2] - a[2] };
-				gdouble        cr[3] = { ab[1] * ae[2] - ab[2] * ae[1], ab[2] * ae[0] - ab[0] * ae[2],
-				                         ab[0] * ae[1] - ab[1] * ae[0] };
-
-				*out_cap_area += 0.5 * sqrt (d3_dot (cr, cr));
-			}
-
-			face.corners = g_array_ref (uniq);
-			face.normal[0] = n[0];
-			face.normal[1] = n[1];
-			face.normal[2] = n[2];
-			face.material = material;
-			face.interior = TRUE;
-			g_array_append_val (result, face);
-		}
-	}
-
-	/* Swap the result in. */
-	g_array_set_size (faces, 0);
-	for (f = 0; f < result->len; f++)
-	{
-		Face *face = &g_array_index (result, Face, f);
-
-		g_array_append_val (faces, *face);
-		face->corners = NULL;
-	}
-	return TRUE;
 }
 
 /* ==========================================================================
@@ -1084,33 +1006,98 @@ static void
 clear_chunks (LrgFracture *self)
 {
 	g_ptr_array_set_size (self->chunks, 0);
+	g_array_set_size (self->bonds, 0);
+	g_ptr_array_set_size (self->children, 0);
 }
 
-/* Checks that every directed edge has exactly one opposite (a closed 2-manifold). */
+/* weld_indices:
+ * The indices with every vertex replaced by the first vertex at exactly
+ * the same position (texture seams split vertices; closedness is about
+ * positions). */
+static guint32 *
+weld_indices (const gfloat   *positions,
+              guint           n_vertices,
+              const guint32  *indices,
+              guint           n_indices)
+{
+	g_autoptr(GHashTable) first = g_hash_table_new (g_bytes_hash, g_bytes_equal);
+	g_autoptr(GPtrArray)  keys = g_ptr_array_new_with_free_func ((GDestroyNotify) g_bytes_unref);
+	g_autofree guint32   *map = g_new (guint32, MAX (n_vertices, 1u));
+	guint32              *out = g_new (guint32, MAX (n_indices, 1u));
+	guint                 i;
+
+	for (i = 0; i < n_vertices; i++)
+	{
+		GBytes  *key = g_bytes_new (positions + 3 * i, 3 * sizeof (gfloat));
+		gpointer v;
+
+		if (g_hash_table_lookup_extended (first, key, NULL, &v))
+		{
+			map[i] = GPOINTER_TO_UINT (v);
+			g_bytes_unref (key);
+		}
+		else
+		{
+			map[i] = i;
+			g_hash_table_insert (first, key, GUINT_TO_POINTER (i));
+			g_ptr_array_add (keys, key);
+		}
+	}
+	for (i = 0; i < n_indices; i++)
+		out[i] = map[indices[i]];
+	return out;
+}
+
+/* check_closed_welded:
+ * check_closed() on the position-welded triangles. */
+static gboolean check_closed (guint          n_vertices,
+                              guint          n_indices,
+                              const guint32 *indices);
+
+static gboolean
+check_closed_welded (const gfloat   *positions,
+                     guint           n_vertices,
+                     guint           n_indices,
+                     const guint32  *indices)
+{
+	g_autofree guint32 *welded = weld_indices (positions, n_vertices, indices, n_indices);
+
+	return check_closed (n_vertices, n_indices, welded);
+}
+
+/* Checks that the triangles close up: every directed edge is matched by
+ * as many reverse edges (0.16: a watertight surface, possibly touching
+ * itself along an edge, as two cubes sharing an edge do; 0.15 and before
+ * demanded exactly one reverse each). */
 static gboolean
 check_closed (guint          n_vertices,
               guint          n_indices,
               const guint32 *indices)
 {
-	g_autoptr(GHashTable) edges = g_hash_table_new (g_int64_hash, g_int64_equal);
-	g_autofree gint64    *keys = g_new (gint64, n_indices);
+	g_autoptr(GHashTable) count = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	GHashTableIter        it;
+	gpointer              key;
+	gpointer              value;
 	guint                 i;
 
 	for (i = 0; i < n_indices; i++)
 	{
 		guint32 a = indices[i];
 		guint32 b = indices[i - i % 3 + (i % 3 + 1) % 3];
+		gint64 *k = g_new (gint64, 1);
+		gint    c;
 
-		keys[i] = ((gint64) a << 32) | (gint64) b;
-		if (g_hash_table_contains (edges, &keys[i]))
-			return FALSE;   /* the same directed edge twice: not manifold */
-		g_hash_table_add (edges, &keys[i]);
+		*k = ((gint64) a << 32) | (gint64) b;
+		c = GPOINTER_TO_INT (g_hash_table_lookup (count, k));
+		g_hash_table_replace (count, k, GINT_TO_POINTER (c + 1));
 	}
-	for (i = 0; i < n_indices; i++)
+	g_hash_table_iter_init (&it, count);
+	while (g_hash_table_iter_next (&it, &key, &value))
 	{
-		gint64 rev = ((keys[i] & 0xffffffff) << 32) | (keys[i] >> 32);
+		gint64 k = *(gint64 *) key;
+		gint64 rev = ((k & 0xffffffff) << 32) | (gint64) ((guint64) k >> 32);
 
-		if (!g_hash_table_contains (edges, &rev))
+		if (GPOINTER_TO_INT (g_hash_table_lookup (count, &rev)) != GPOINTER_TO_INT (value))
 			return FALSE;
 	}
 	(void) n_vertices;
@@ -1136,6 +1123,7 @@ lrg_fracture_set_mesh (LrgFracture    *self,
 	guint  i;
 	guint  t;
 	guint  k;
+	g_autofree gfloat *canon = NULL;
 
 	g_return_val_if_fail (LRG_IS_FRACTURE (self), FALSE);
 
@@ -1155,6 +1143,13 @@ lrg_fracture_set_mesh (LrgFracture    *self,
 			return FALSE;
 		}
 	}
+	/* -0.0 and 0.0 are one position: welding and the clipper compare
+	 * bit patterns, so fold the sign of zeros (x + 0.0f is +0.0f for
+	 * either zero and x otherwise) */
+	canon = g_new (gfloat, 3 * (gsize) n_vertices);
+	for (i = 0; i < 3 * n_vertices; i++)
+		canon[i] = positions[i] + 0.0f;
+	positions = canon;
 	for (i = 0; i < n_indices; i++)
 	{
 		if (indices[i] >= n_vertices)
@@ -1164,7 +1159,7 @@ lrg_fracture_set_mesh (LrgFracture    *self,
 			return FALSE;
 		}
 	}
-	if (!check_closed (n_vertices, n_indices, indices))
+	if (!check_closed_welded (positions, n_vertices, n_indices, indices))
 	{
 		g_set_error_literal (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_NOT_CLOSED,
 		                     "The fracture source is not a closed, welded triangle mesh");
@@ -1186,34 +1181,10 @@ lrg_fracture_set_mesh (LrgFracture    *self,
 		size = v3_len (diag);
 	}
 
-	/* Convex: every vertex on or behind every triangle's plane. */
-	for (t = 0; t < n_indices; t += 3)
-	{
-		const gfloat *a = positions + 3 * indices[t];
-		gfloat        e1[3];
-		gfloat        e2[3];
-		gfloat        nrm[3];
-		gfloat        len;
-
-		v3_sub (positions + 3 * indices[t + 1], a, e1);
-		v3_sub (positions + 3 * indices[t + 2], a, e2);
-		v3_cross (e1, e2, nrm);
-		len = v3_len (nrm);
-		if (len <= 1.0e-12f * size * size)
-			continue;
-		for (i = 0; i < n_vertices; i++)
-		{
-			gfloat r[3];
-
-			v3_sub (positions + 3 * i, a, r);
-			if (v3_dot (r, nrm) / len > 1.0e-4f * size)
-			{
-				g_set_error_literal (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_NOT_CONVEX,
-				                     "The fracture source is not convex (or is wound inside out)");
-				return FALSE;
-			}
-		}
-	}
+	/* Any closed solid works (0.16): convex or not, the clipper closes every
+	 * cut with caps built from its boundary loops. */
+	(void) t;
+	(void) size;
 
 	mesh_mass_properties (positions, indices, n_indices, &volume, com, inertia);
 	if (!(volume > 0.0f))
@@ -1454,35 +1425,211 @@ lrg_fracture_get_seed_points (LrgFracture *self,
  * Seeds
  * ========================================================================== */
 
-/* TRUE when @p is inside the convex source (behind every face plane). */
+/* inside_source:
+ * TRUE when @p is inside the source: its generalized winding number is
+ * over one half (exact for closed meshes, convex or not). */
 static gboolean
 inside_source (LrgFracture  *self,
                const gfloat *p)
 {
-	guint t;
+	gdouble q[3] = { p[0], p[1], p[2] };
+	guint   k;
 
-	for (t = 0; t < self->n_indices; t += 3)
-	{
-		const gfloat *a = self->positions + 3 * self->indices[t];
-		gfloat        e1[3];
-		gfloat        e2[3];
-		gfloat        n[3];
-		gfloat        r[3];
-
-		v3_sub (self->positions + 3 * self->indices[t + 1], a, e1);
-		v3_sub (self->positions + 3 * self->indices[t + 2], a, e2);
-		v3_cross (e1, e2, n);
-		v3_sub (p, a, r);
-		if (v3_dot (r, n) > 0.0f)
+	for (k = 0; k < 3; k++)
+		if (p[k] < self->bmin[k] || p[k] > self->bmax[k])
 			return FALSE;
+	return lrg_fx_winding_number (self->positions, self->indices, self->n_indices, q) > 0.5;
+}
+
+/* grid_dims:
+ * The grid whose cell count is closest to @target, ties to the one whose
+ * cells are closest to cubes (smallest summed log ratio of the per-axis
+ * counts to the ideal ones). */
+static void
+grid_dims (const gfloat *ext,
+           guint         target,
+           guint        *dims)
+{
+	gfloat vol = MAX (ext[0], 1e-6f) * MAX (ext[1], 1e-6f) * MAX (ext[2], 1e-6f);
+	gfloat cell = cbrtf (vol / (gfloat) target);
+	gfloat best_score = G_MAXFLOAT;
+	guint  best_diff = G_MAXUINT;
+	guint  nx;
+	guint  ny;
+	guint  nz;
+
+	dims[0] = dims[1] = dims[2] = 1;
+	for (nx = 1; nx <= target; nx++)
+	for (ny = 1; nx * ny <= target; ny++)
+	for (nz = 1; nx * ny * nz <= target + target / 2 + 1; nz++)
+	{
+		guint  prod = nx * ny * nz;
+		guint  diff = prod > target ? prod - target : target - prod;
+		gfloat score = fabsf (logf ((gfloat) nx * cell / MAX (ext[0], 1e-6f)))
+		               + fabsf (logf ((gfloat) ny * cell / MAX (ext[1], 1e-6f)))
+		               + fabsf (logf ((gfloat) nz * cell / MAX (ext[2], 1e-6f)));
+
+		if (diff < best_diff || (diff == best_diff && score < best_score))
+		{
+			best_diff = diff;
+			best_score = score;
+			dims[0] = nx;
+			dims[1] = ny;
+			dims[2] = nz;
+		}
 	}
-	return TRUE;
+}
+
+/* seeds_brick:
+ * A grid whose courses (layers along the axis closest to the grain) are
+ * offset by half a cell along the longest other axis: running bond. */
+static void
+seeds_brick (LrgFracture *self,
+             GRand       *rng,
+             const gfloat *ext)
+{
+	guint dims[3];
+	guint up = 0;
+	guint run = G_MAXUINT;
+	guint x;
+	guint y;
+	guint z;
+	guint k;
+
+	/* bricks are about twice as long as they are high */
+	{
+		gfloat stretched[3];
+
+		for (k = 0; k < 3; k++)
+		{
+			if (fabsf (self->grain[k]) > fabsf (self->grain[up]))
+				up = k;
+		}
+		for (k = 0; k < 3; k++)
+		{
+			if (k != up && (run == G_MAXUINT || ext[k] > ext[run]))
+				run = k;
+		}
+		memcpy (stretched, ext, sizeof (stretched));
+		stretched[run] *= 0.5f;
+		grid_dims (stretched, self->chunk_count, dims);
+	}
+	for (z = 0; z < dims[2]; z++)
+	for (y = 0; y < dims[1]; y++)
+	for (x = 0; x < dims[0]; x++)
+	{
+		guint  c[3] = { x, y, z };
+		gfloat p[3];
+
+		for (k = 0; k < 3; k++)
+		{
+			gfloat step = ext[k] / (gfloat) dims[k];
+			gfloat jitter = 0.3f * self->grid_jitter * ((gfloat) g_rand_double (rng) - 0.5f);
+			gfloat shift = (k == run && (c[up] & 1u)) ? 0.5f : 0.0f;
+
+			p[k] = self->bmin[k] + step * ((gfloat) c[k] + 0.5f + shift + jitter);
+		}
+		if (inside_source (self, p))
+			g_array_append_vals (self->seeds, p, 3);
+	}
+}
+
+/* seeds_radial:
+ * A centre seed and rings round the impact point in the plane of the two
+ * largest extents (a pane), ring k at radius R (k / K)^1.6 with 6 k
+ * seeds: long shards at the rim, fine ones at the hit. */
+static void
+seeds_radial (LrgFracture *self,
+              GRand       *rng,
+              const gfloat *ext)
+{
+	gfloat centre[3];
+	guint  thin = 0;
+	guint  a;
+	guint  b;
+	guint  rings = 1;
+	gfloat radius = 0.0f;
+	guint  k;
+	guint  i;
+
+	lrg_fracture_get_impact_point (self, centre);
+	for (k = 1; k < 3; k++)
+		if (ext[k] < ext[thin])
+			thin = k;
+	a = (thin + 1) % 3;
+	b = (thin + 2) % 3;
+	/* pane seeds sit mid-depth; the radius reaches the farthest corner */
+	centre[thin] = 0.5f * (self->bmin[thin] + self->bmax[thin]);
+	for (k = 0; k < 4; k++)
+	{
+		gfloat ca = (k & 1u) ? self->bmax[a] : self->bmin[a];
+		gfloat cb = (k & 2u) ? self->bmax[b] : self->bmin[b];
+
+		radius = MAX (radius, hypotf (ca - centre[a], cb - centre[b]));
+	}
+	while (1 + 3 * rings * (rings + 1) < self->chunk_count && rings < 32)
+		rings++;
+
+	if (inside_source (self, centre))
+		g_array_append_vals (self->seeds, centre, 3);
+	for (k = 1; k <= rings; k++)
+	{
+		gfloat r = radius * powf ((gfloat) k / (gfloat) rings, 1.6f);
+		guint  m = 6 * k;
+		gfloat offset = (gfloat) g_rand_double_range (rng, 0.0, 2.0 * G_PI);
+
+		for (i = 0; i < m; i++)
+		{
+			gfloat theta = offset + (gfloat) (2.0 * G_PI) * ((gfloat) i + 0.25f * self->grid_jitter *
+			                         ((gfloat) g_rand_double (rng) - 0.5f)) / (gfloat) m;
+			gfloat rr = r * (1.0f - 0.1f * self->grid_jitter * (gfloat) g_rand_double (rng));
+			gfloat p[3];
+
+			p[thin] = centre[thin];
+			p[a] = centre[a] + rr * cosf (theta);
+			p[b] = centre[b] + rr * sinf (theta);
+			if (inside_source (self, p))
+				g_array_append_vals (self->seeds, p, 3);
+		}
+	}
+}
+
+/* seeds_slice:
+ * Seeds on the grain line through the bounds centre: the Voronoi cells
+ * of collinear seeds are parallel slabs across the grain. */
+static void
+seeds_slice (LrgFracture *self,
+             GRand       *rng,
+             const gfloat *ext)
+{
+	gfloat centre[3];
+	gfloat length = 0.0f;
+	guint  i;
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		centre[k] = 0.5f * (self->bmin[k] + self->bmax[k]);
+		length += fabsf (self->grain[k]) * ext[k];
+	}
+	for (i = 0; i < self->chunk_count; i++)
+	{
+		gfloat t = length * (((gfloat) i + 0.5f + 0.4f * self->grid_jitter *
+		                     ((gfloat) g_rand_double (rng) - 0.5f)) / (gfloat) self->chunk_count - 0.5f);
+		gfloat p[3];
+
+		for (k = 0; k < 3; k++)
+			p[k] = centre[k] + self->grain[k] * t;
+		if (inside_source (self, p))
+			g_array_append_vals (self->seeds, p, 3);
+	}
 }
 
 static void
-generate_seeds (LrgFracture *self)
+generate_seeds (LrgFracture *self,
+                guint        seed)
 {
-	g_autoptr(GRand) rng = g_rand_new_with_seed (self->seed);
+	g_autoptr(GRand) rng = g_rand_new_with_seed (seed);
 	gfloat           ext[3];
 	guint            target = self->chunk_count;
 	guint            tries = 0;
@@ -1491,50 +1638,43 @@ generate_seeds (LrgFracture *self)
 	g_array_set_size (self->seeds, 0);
 	v3_sub (self->bmax, self->bmin, ext);
 
-	switch (self->seed_mode)
+	/* patterns other than Voronoi place their own seeds; a layout that
+	 * misses the solid entirely (a slice line through a hollow) falls
+	 * back to random seeds below */
+	switch (self->pattern)
+	{
+	case LRG_FRACTURE_PATTERN_BRICK:
+		seeds_brick (self, rng, ext);
+		if (self->seeds->len > 0)
+			return;
+		break;
+	case LRG_FRACTURE_PATTERN_RADIAL:
+		seeds_radial (self, rng, ext);
+		if (self->seeds->len > 0)
+			return;
+		break;
+	case LRG_FRACTURE_PATTERN_SLICE:
+		seeds_slice (self, rng, ext);
+		if (self->seeds->len > 0)
+			return;
+		break;
+	case LRG_FRACTURE_PATTERN_SPLINTER:
+	case LRG_FRACTURE_PATTERN_VORONOI:
+	default:
+		break;   /* the seed mode (splinter: stretched by the build's metric) */
+	}
+
+	switch (self->pattern == LRG_FRACTURE_PATTERN_VORONOI || self->pattern == LRG_FRACTURE_PATTERN_SPLINTER
+	        ? self->seed_mode : LRG_FRACTURE_SEED_RANDOM)
 	{
 	case LRG_FRACTURE_SEED_GRID:
 		{
-			gfloat vol = MAX (ext[0], 1e-6f) * MAX (ext[1], 1e-6f) * MAX (ext[2], 1e-6f);
-			gfloat cell = cbrtf (vol / (gfloat) target);
 			guint  dims[3];
 			guint  x;
 			guint  y;
 			guint  z;
 
-			/*
-			 * The grid whose cell count is closest to the target, ties to
-			 * the one whose cells are closest to cubes (smallest summed
-			 * log ratio of the per-axis counts to the ideal ones).
-			 */
-			{
-				gfloat best_score = G_MAXFLOAT;
-				guint  best_diff = G_MAXUINT;
-				guint  nx;
-				guint  ny;
-				guint  nz;
-
-				dims[0] = dims[1] = dims[2] = 1;
-				for (nx = 1; nx <= target; nx++)
-				for (ny = 1; nx * ny <= target; ny++)
-				for (nz = 1; nx * ny * nz <= target + target / 2 + 1; nz++)
-				{
-					guint  prod = nx * ny * nz;
-					guint  diff = prod > target ? prod - target : target - prod;
-					gfloat score = fabsf (logf ((gfloat) nx * cell / MAX (ext[0], 1e-6f)))
-					               + fabsf (logf ((gfloat) ny * cell / MAX (ext[1], 1e-6f)))
-					               + fabsf (logf ((gfloat) nz * cell / MAX (ext[2], 1e-6f)));
-
-					if (diff < best_diff || (diff == best_diff && score < best_score))
-					{
-						best_diff = diff;
-						best_score = score;
-						dims[0] = nx;
-						dims[1] = ny;
-						dims[2] = nz;
-					}
-				}
-			}
+			grid_dims (ext, target, dims);
 			for (z = 0; z < dims[2]; z++)
 			for (y = 0; y < dims[1]; y++)
 			for (x = 0; x < dims[0]; x++)
@@ -1622,170 +1762,128 @@ seed_distance_compare (gconstpointer a,
 	return x->index < y->index ? -1 : (x->index > y->index ? 1 : 0);
 }
 
-/* The source mesh as polygon faces (one triangle each). */
+/* source_faces:
+ * The source as one face per triangle, mapped through the row-major 3x3
+ * metric @m (NULL for none). */
 static GArray *
-source_faces (LrgFracture *self)
+source_faces (LrgFracture   *self,
+              const gdouble *m)
 {
-	GArray *faces = faces_new ();
+	GArray *faces = lrg_fx_faces_new ();
 	guint   t;
 
 	for (t = 0; t < self->n_indices; t += 3)
 	{
-		Face    f;
-		gdouble e1[3];
-		gdouble e2[3];
-		gdouble len;
-		guint   c;
-		guint   k;
+		LrgFxCorner c[3];
+		guint       k;
 
-		f.corners = g_array_new (FALSE, FALSE, sizeof (Corner));
-		for (c = 0; c < 3; c++)
-		{
-			Corner cr;
-			guint  v = self->indices[t + c];
-
-			for (k = 0; k < 3; k++)
-				cr.p[k] = self->positions[3 * v + k];
-			cr.uv[0] = self->texcoords[2 * v];
-			cr.uv[1] = self->texcoords[2 * v + 1];
-			g_array_append_val (f.corners, cr);
-		}
 		for (k = 0; k < 3; k++)
 		{
-			e1[k] = g_array_index (f.corners, Corner, 1).p[k] - g_array_index (f.corners, Corner, 0).p[k];
-			e2[k] = g_array_index (f.corners, Corner, 2).p[k] - g_array_index (f.corners, Corner, 0).p[k];
+			guint   v = self->indices[t + k];
+			gdouble p[3] = { self->positions[3 * v], self->positions[3 * v + 1], self->positions[3 * v + 2] };
+
+			if (m != NULL)
+			{
+				c[k].p[0] = m[0] * p[0] + m[1] * p[1] + m[2] * p[2];
+				c[k].p[1] = m[3] * p[0] + m[4] * p[1] + m[5] * p[2];
+				c[k].p[2] = m[6] * p[0] + m[7] * p[1] + m[8] * p[2];
+			}
+			else
+			{
+				memcpy (c[k].p, p, sizeof (p));
+			}
+			c[k].uv[0] = self->texcoords[2 * v];
+			c[k].uv[1] = self->texcoords[2 * v + 1];
 		}
-		f.normal[0] = e1[1] * e2[2] - e1[2] * e2[1];
-		f.normal[1] = e1[2] * e2[0] - e1[0] * e2[2];
-		f.normal[2] = e1[0] * e2[1] - e1[1] * e2[0];
-		len = sqrt (d3_dot (f.normal, f.normal));
-		if (len <= 0.0)
-		{
-			g_array_unref (f.corners);
-			continue;
-		}
-		for (k = 0; k < 3; k++)
-			f.normal[k] /= len;
-		f.material = self->materials[t / 3];
-		f.interior = FALSE;
-		g_array_append_val (faces, f);
+		lrg_fx_faces_add (faces, c, 3, self->materials[t / 3], FALSE);
 	}
 	return faces;
 }
 
-/*
- * Removes corners lying on the segment between their neighbours (cuts
- * through a triangulated face leave such points on the cap and on the
- * clipped faces); the fan triangulation would otherwise emit slivers.
- */
-static void
-drop_collinear (GArray  *corners,
-                gdouble  eps)
+/* float_point_hash / equal: distinct float corners for hulls */
+static guint
+float3_hash (gconstpointer key)
 {
-	gboolean again = TRUE;
+	const guint8 *b = key;
+	guint32       h = 2166136261u;
+	guint         i;
 
-	while (again && corners->len > 3)
+	for (i = 0; i < 3 * sizeof (gfloat); i++)
 	{
-		guint i;
-
-		again = FALSE;
-		for (i = 0; i < corners->len; i++)
-		{
-			const gdouble *a = g_array_index (corners, Corner, (i + corners->len - 1) % corners->len).p;
-			const gdouble *b = g_array_index (corners, Corner, i).p;
-			const gdouble *e = g_array_index (corners, Corner, (i + 1) % corners->len).p;
-			gdouble        ae[3] = { e[0] - a[0], e[1] - a[1], e[2] - a[2] };
-			gdouble        ab[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
-			gdouble        cr[3] = { ab[1] * ae[2] - ab[2] * ae[1], ab[2] * ae[0] - ab[0] * ae[2],
-			                         ab[0] * ae[1] - ab[1] * ae[0] };
-			gdouble        len = sqrt (d3_dot (ae, ae));
-
-			/* Distance of b from the line a-e: |ab x ae| / |ae|. */
-			if (len <= eps || sqrt (d3_dot (cr, cr)) <= eps * len)
-			{
-				g_array_remove_index (corners, i);
-				again = TRUE;
-				break;
-			}
-		}
+		h ^= b[i];
+		h *= 16777619u;
 	}
+	return h;
 }
 
-/* Triangulates a finished cell into a chunk and computes its properties. */
+static gboolean
+float3_equal (gconstpointer a,
+              gconstpointer b)
+{
+	return memcmp (a, b, 3 * sizeof (gfloat)) == 0;
+}
+
+/* chunk_from_faces:
+ * Triangulates a closed piece into a chunk: render corners (flat normals),
+ * materials, the distinct corners (its hull points), mass properties,
+ * bounds and convex parts for collision. */
 static LrgFractureChunk *
 chunk_from_faces (GArray       *faces,
-                  const gfloat *seed,
-                  GArray       *neighbors,
-                  gdouble       eps)
+                  const gfloat *seed)
 {
-	LrgFractureChunk *c = chunk_new ();
-	GArray           *pos = g_array_new (FALSE, FALSE, sizeof (gfloat));
-	GArray           *nrm = g_array_new (FALSE, FALSE, sizeof (gfloat));
-	GArray           *uv = g_array_new (FALSE, FALSE, sizeof (gfloat));
-	GArray           *idx = g_array_new (FALSE, FALSE, sizeof (guint32));
-	GArray           *mat = g_array_new (FALSE, FALSE, sizeof (guint32));
-	GArray           *hull = g_array_new (FALSE, FALSE, sizeof (gfloat));
-	guint             f;
-	guint             i;
-	guint             k;
+	LrgFractureChunk     *c = chunk_new ();
+	g_autoptr(GArray)     tris = lrg_fx_triangulate (faces);
+	g_autoptr(GHashTable) seen = g_hash_table_new (float3_hash, float3_equal);
+	g_autoptr(GPtrArray)  parts = NULL;
+	GArray               *hull = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	gfloat                diag[3];
+	guint                 f;
+	guint                 i;
+	guint                 k;
 
 	memcpy (c->seed, seed, 3 * sizeof (gfloat));
-	for (f = 0; f < faces->len; f++)
+	c->positions = g_new (gfloat, 9 * (gsize) MAX (tris->len, 1u));
+	c->normals = g_new (gfloat, 9 * (gsize) MAX (tris->len, 1u));
+	c->texcoords = g_new (gfloat, 6 * (gsize) MAX (tris->len, 1u));
+	c->indices = g_new (guint32, 3 * (gsize) MAX (tris->len, 1u));
+	c->materials = g_new (guint32, MAX (tris->len, 1u));
+	for (f = 0; f < tris->len; f++)
 	{
-		Face    *face = &g_array_index (faces, Face, f);
-		guint32  base = pos->len / 3;
+		const LrgFxFace *t = &g_array_index (tris, LrgFxFace, f);
+		guint            tri = c->n_indices / 3;
+		gfloat          *p = c->positions + 3 * c->n_vertices;
 
-		drop_collinear (face->corners, eps);
-		if (face->corners->len < 3)
+		for (i = 0; i < 3; i++)
+			for (k = 0; k < 3; k++)
+				p[3 * i + k] = (gfloat) g_array_index (t->corners, LrgFxCorner, i).p[k];
+		/* corners distinct in doubles can round to one float: such a
+		 * sliver is dropped (its two other edges cancel, so the surface
+		 * stays closed once welded) */
+		if (memcmp (p, p + 3, 3 * sizeof (gfloat)) == 0 || memcmp (p + 3, p + 6, 3 * sizeof (gfloat)) == 0 ||
+		    memcmp (p, p + 6, 3 * sizeof (gfloat)) == 0)
 			continue;
-
-		for (i = 0; i < face->corners->len; i++)
+		c->materials[tri] = t->material;
+		for (i = 0; i < 3; i++)
 		{
-			const Corner *cr = &g_array_index (face->corners, Corner, i);
-			gfloat        p[3] = { (gfloat) cr->p[0], (gfloat) cr->p[1], (gfloat) cr->p[2] };
-			gfloat        n[3] = { (gfloat) face->normal[0], (gfloat) face->normal[1], (gfloat) face->normal[2] };
-			gfloat        t[2] = { (gfloat) cr->uv[0], (gfloat) cr->uv[1] };
-			gboolean      dup = FALSE;
-			guint         j;
+			const LrgFxCorner *cr = &g_array_index (t->corners, LrgFxCorner, i);
+			guint              v = c->n_vertices + i;
 
-			g_array_append_vals (pos, p, 3);
-			g_array_append_vals (nrm, n, 3);
-			g_array_append_vals (uv, t, 2);
-			for (j = 0; j < hull->len; j += 3)
+			for (k = 0; k < 3; k++)
+				c->normals[3 * v + k] = (gfloat) t->normal[k];
+			c->texcoords[2 * v] = (gfloat) cr->uv[0];
+			c->texcoords[2 * v + 1] = (gfloat) cr->uv[1];
+			c->indices[c->n_indices + i] = v;
+			if (!g_hash_table_contains (seen, c->positions + 3 * v))
 			{
-				const gfloat *h = &g_array_index (hull, gfloat, j);
-				gfloat        d[3];
-
-				v3_sub (h, p, d);
-				if (v3_dot (d, d) <= (gfloat) (4.0 * eps * eps))
-				{
-					dup = TRUE;
-					break;
-				}
+				g_hash_table_add (seen, c->positions + 3 * v);
+				g_array_append_vals (hull, c->positions + 3 * v, 3);
 			}
-			if (!dup)
-				g_array_append_vals (hull, p, 3);
 		}
-		for (i = 1; i + 1 < face->corners->len; i++)
-		{
-			guint32 tri[3] = { base, base + i, base + i + 1 };
-
-			g_array_append_vals (idx, tri, 3);
-			g_array_append_val (mat, face->material);
-		}
+		c->n_vertices += 3;
+		c->n_indices += 3;
 	}
-
-	c->n_vertices = pos->len / 3;
-	c->n_indices = idx->len;
 	c->n_hull = hull->len / 3;
-	c->positions = (gfloat *) g_array_free (pos, FALSE);
-	c->normals = (gfloat *) g_array_free (nrm, FALSE);
-	c->texcoords = (gfloat *) g_array_free (uv, FALSE);
-	c->indices = (guint32 *) g_array_free (idx, FALSE);
-	c->materials = (guint32 *) g_array_free (mat, FALSE);
 	c->hull = (gfloat *) g_array_free (hull, FALSE);
-	c->n_neighbors = neighbors->len;
-	c->neighbors = g_memdup2 (neighbors->data, sizeof (guint32) * neighbors->len);
 
 	mesh_mass_properties (c->positions, c->indices, c->n_indices, &c->volume, c->com, c->inertia);
 	memcpy (c->bmin, c->hull, 3 * sizeof (gfloat));
@@ -1796,24 +1894,122 @@ chunk_from_faces (GArray       *faces,
 			c->bmin[k] = MIN (c->bmin[k], c->hull[3 * i + k]);
 			c->bmax[k] = MAX (c->bmax[k], c->hull[3 * i + k]);
 		}
+
+	/* collision: convex parts when the piece is concave beyond 2 % */
+	v3_sub (c->bmax, c->bmin, diag);
+	parts = lrg_fx_convex_parts (faces, 0.02 * (gdouble) v3_len (diag), 16);
+	if (parts->len > 1)
+	{
+		guint total = 0;
+		guint at = 0;
+
+		for (i = 0; i < parts->len; i++)
+			total += ((GArray *) g_ptr_array_index (parts, i))->len;
+		c->n_parts = parts->len;
+		c->part_sizes = g_new (guint, parts->len);
+		c->parts = g_new (gfloat, MAX (total, 1u));
+		for (i = 0; i < parts->len; i++)
+		{
+			GArray *pp = g_ptr_array_index (parts, i);
+
+			c->part_sizes[i] = pp->len;
+			for (k = 0; k < pp->len; k++)
+				c->parts[at++] = (gfloat) g_array_index (pp, gdouble, k);
+		}
+	}
 	return c;
 }
 
-gboolean
-lrg_fracture_build (LrgFracture  *self,
-                    GError      **error)
+/* bounds_touch:
+ * Whether two chunks' boxes overlap within @eps. */
+static gboolean
+bounds_touch (const LrgFractureChunk *a,
+              const LrgFractureChunk *b,
+              gfloat                  eps)
 {
+	guint k;
+
+	for (k = 0; k < 3; k++)
+		if (a->bmax[k] + eps < b->bmin[k] || b->bmax[k] + eps < a->bmin[k])
+			return FALSE;
+	return TRUE;
+}
+
+/* sort_uints:
+ * Insertion sort of a small guint32 array. */
+static void
+sort_uints (guint32 *v,
+            guint    n)
+{
+	guint a;
+
+	for (a = 1; a < n; a++)
+	{
+		guint32 key = v[a];
+		guint   b = a;
+
+		while (b > 0 && v[b - 1] > key)
+		{
+			v[b] = v[b - 1];
+			b--;
+		}
+		v[b] = key;
+	}
+}
+
+/* pair_offset:
+ * A deterministic value in [-1, 1] for (a, b) at perturbation level
+ * @level, the same for (a, b) and (b, a); (i, i) gives seed i's power
+ * weight. */
+static gdouble
+pair_offset (guint a,
+             guint b,
+             guint level)
+{
+	guint64 h = ((guint64) MIN (a, b) << 32) ^ (guint64) MAX (a, b);
+
+	h ^= (guint64) level * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+	h = (h ^ (h >> 30)) * G_GUINT64_CONSTANT (0xbf58476d1ce4e5b9);
+	h = (h ^ (h >> 27)) * G_GUINT64_CONSTANT (0x94d049bb133111eb);
+	h ^= h >> 31;
+	return (gdouble) (h >> 11) / (gdouble) (G_GUINT64_CONSTANT (1) << 53) * 2.0 - 1.0;
+}
+
+/* build_attempt:
+ * One build. At @level > 0 every seed gets a small power-diagram weight
+ * w_i (pair_offset (i, i) x 12.5 eps x the bounds diagonal), which moves
+ * the bisector of (i, j) by (w_i - w_j) / (2 |s_j - s_i|): a cut that
+ * coincides with source faces is moved off them, and since the planes
+ * are those of a power diagram the cells still tile the source exactly
+ * (three moved planes still meet on one line). */
+static gboolean
+build_attempt (LrgFracture  *self,
+               gint         *cancel,
+               guint         level,
+               GError      **error)
+{
+	g_autoptr(GPtrArray) pieces = NULL;
+	g_autoptr(GArray)    piece_seed = g_array_new (FALSE, FALSE, sizeof (guint));
+	g_autoptr(GHashTable) cut_pairs = g_hash_table_new (g_int64_hash, g_int64_equal);
+	g_autoptr(GArray)    pair_keys = g_array_new (FALSE, FALSE, sizeof (gint64));
 	g_autoptr(GPtrArray) chunks = NULL;
-	g_autoptr(GArray)    chunk_seed = g_array_new (FALSE, FALSE, sizeof (guint));
+	g_autoptr(GArray)    bonds = g_array_new (FALSE, FALSE, sizeof (Bond));
 	g_autofree SeedDistance *order = NULL;
+	g_autofree gdouble  *tseeds = NULL;
+	g_autofree gdouble  *weight = NULL;
+	g_autoptr(GArray)    live = g_array_new (FALSE, FALSE, sizeof (guint));
+	gdouble              wmax;
 	const gfloat        *seeds;
+	gdouble              metric[9];
+	gdouble              inverse[9];
+	gboolean             stretched = FALSE;
 	guint                n_seeds;
 	gfloat               ext[3];
 	gdouble              eps;
 	guint                i;
 	guint                j;
+	guint                k;
 
-	g_return_val_if_fail (LRG_IS_FRACTURE (self), FALSE);
 	if (self->positions == NULL)
 	{
 		g_set_error_literal (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_NO_SOURCE,
@@ -1828,64 +2024,127 @@ lrg_fracture_build (LrgFracture  *self,
 			                     "Custom seed mode without seed points");
 			return FALSE;
 		}
-		generate_seeds (self);
+		/* from level 4 on, a degenerate layout is replaced by another
+		 * one derived from the seed */
+		generate_seeds (self, level < 4 ? self->seed
+		                                : self->seed ^ (guint) (level * 0x9e3779b9u));
 	}
 
 	v3_sub (self->bmax, self->bmin, ext);
 	eps = 1.0e-5 * (gdouble) v3_len (ext);
 	seeds = (const gfloat *) self->seeds->data;
 	n_seeds = self->seeds->len / 3;
-	chunks = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_fracture_chunk_unref);
 	order = g_new (SeedDistance, MAX (n_seeds, 1u));
 
+	/* splinters: Voronoi under a metric that shortens the grain by the
+	 * elongation (cells come out that many times longer along it) */
+	if (self->pattern == LRG_FRACTURE_PATTERN_SPLINTER && self->elongation > 1.0f)
+	{
+		gdouble s = 1.0 / (gdouble) self->elongation;
+		guint   r;
+
+		for (r = 0; r < 3; r++)
+			for (k = 0; k < 3; k++)
+			{
+				gdouble gg = (gdouble) self->grain[r] * (gdouble) self->grain[k];
+
+				metric[3 * r + k] = (r == k ? 1.0 : 0.0) + (s - 1.0) * gg;
+				inverse[3 * r + k] = (r == k ? 1.0 : 0.0) + (1.0 / s - 1.0) * gg;
+			}
+		stretched = TRUE;
+	}
+	tseeds = g_new (gdouble, 3 * (gsize) MAX (n_seeds, 1u));
 	for (i = 0; i < n_seeds; i++)
 	{
-		g_autoptr(GArray) faces = NULL;
-		g_autoptr(GArray) neighbors = g_array_new (FALSE, FALSE, sizeof (guint32));
-		const gfloat     *si = seeds + 3 * i;
-		gboolean          coincident = FALSE;
+		const gfloat *p = seeds + 3 * i;
 
-		if (!inside_source (self, si))
+		for (k = 0; k < 3; k++)
+			tseeds[3 * i + k] = stretched ? metric[3 * k] * p[0] + metric[3 * k + 1] * p[1] + metric[3 * k + 2] * p[2]
+			                              : (gdouble) p[k];
+	}
+
+	/* the seeds that own cells: inside the source, not a duplicate of an
+	 * earlier one. Only they cut: a seed outside a non-convex source
+	 * would otherwise cut away a region no cell owns */
+	for (i = 0; i < n_seeds; i++)
+	{
+		gboolean dup = FALSE;
+
+		if (!inside_source (self, seeds + 3 * i))
 			continue;
-
-		/* Other seeds, nearest first. */
-		for (j = 0; j < n_seeds; j++)
+		for (j = 0; j < live->len && !dup; j++)
 		{
-			gfloat d[3];
+			const gdouble *a = tseeds + 3 * g_array_index (live, guint, j);
+			gdouble        d2 = 0.0;
 
-			v3_sub (seeds + 3 * j, si, d);
-			order[j].dist2 = v3_dot (d, d);
-			order[j].index = j;
-			if (j < i && order[j].dist2 <= (gfloat) (eps * eps))
-				coincident = TRUE;
+			for (k = 0; k < 3; k++)
+				d2 += (a[k] - tseeds[3 * i + k]) * (a[k] - tseeds[3 * i + k]);
+			dup = d2 <= eps * eps;
 		}
-		if (coincident)
-			continue;   /* a duplicate seed: the first copy owns the cell */
-		qsort (order, n_seeds, sizeof (SeedDistance), seed_distance_compare);
+		if (!dup)
+			g_array_append_val (live, i);
+	}
+	weight = g_new0 (gdouble, MAX (n_seeds, 1u));
+	wmax = level > 0 ? 12.5 * eps * (gdouble) v3_len (ext) : 0.0;
+	for (i = 0; level > 0 && i < n_seeds; i++)
+		weight[i] = wmax * pair_offset (i, i, level);
 
-		faces = source_faces (self);
-		for (j = 0; j < n_seeds && faces->len > 0; j++)
+	pieces = g_ptr_array_new_with_free_func ((GDestroyNotify) g_array_unref);
+	for (k = 0; k < live->len; k++)
+	{
+		g_autoptr(GArray)    faces = NULL;
+		g_autoptr(GPtrArray) comps = NULL;
+		const gdouble       *si;
+		guint                m;
+
+		i = g_array_index (live, guint, k);
+		si = tseeds + 3 * i;
+		if (cancel != NULL && g_atomic_int_get (cancel))
 		{
-			const gfloat *sj = seeds + 3 * order[j].index;
-			gdouble       n[3];
-			gdouble       mid[3];
-			gdouble       len;
-			gdouble       radius2 = 0.0;
-			gdouble       cap_area;
-			guint         f;
-			guint         k;
+			g_set_error_literal (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_CANCELLED,
+			                     "The fracture build was cancelled");
+			return FALSE;
+		}
 
-			if (order[j].index == i || order[j].dist2 <= (gfloat) (eps * eps))
+		/* the other live seeds, nearest first (in the metric) */
+		for (m = 0; m < live->len; m++)
+		{
+			guint   o = g_array_index (live, guint, m);
+			gdouble d2 = 0.0;
+			guint   c;
+
+			for (c = 0; c < 3; c++)
+				d2 += (tseeds[3 * o + c] - si[c]) * (tseeds[3 * o + c] - si[c]);
+			order[m].dist2 = (gfloat) d2;
+			order[m].index = o;
+		}
+		qsort (order, live->len, sizeof (SeedDistance), seed_distance_compare);
+
+		faces = source_faces (self, stretched ? metric : NULL);
+		for (j = 0; j < live->len && faces->len > 0; j++)
+		{
+			const gdouble *sj = tseeds + 3 * order[j].index;
+			gdouble        n[3];
+			gdouble        mid[3];
+			gdouble        len;
+			gdouble        radius2 = 0.0;
+			gdouble        cap_area;
+			gint           cut;
+			gdouble        dist;
+			guint          f;
+			guint          c;
+
+			if (order[j].index == i)
 				continue;
 
-			/* No bisector further than the cell's furthest corner can cut it. */
+			/* no bisector further than the cell's furthest corner can cut it */
 			for (f = 0; f < faces->len; f++)
 			{
-				const Face *face = &g_array_index (faces, Face, f);
+				const LrgFxFace *face = &g_array_index (faces, LrgFxFace, f);
 
-				for (k = 0; k < face->corners->len; k++)
+				for (c = 0; c < face->corners->len; c++)
 				{
-					const gdouble *p = g_array_index (face->corners, Corner, k).p;
+					const gdouble *p = g_array_index (face->corners, LrgFxCorner, c).p;
 					gdouble dx = p[0] - si[0];
 					gdouble dy = p[1] - si[1];
 					gdouble dz = p[2] - si[2];
@@ -1893,97 +2152,176 @@ lrg_fracture_build (LrgFracture  *self,
 					radius2 = MAX (radius2, dx * dx + dy * dy + dz * dz);
 				}
 			}
-			if ((gdouble) order[j].dist2 > 4.0 * radius2 + eps)
+			/* the plane lies at least len / 2 - wmax / len from the seed;
+			 * that grows with len, so once it is beyond the cell's furthest
+			 * corner no further seed can cut */
+			dist = sqrt ((gdouble) order[j].dist2);
+			if (dist > 0.0 && 0.5 * dist - wmax / dist > sqrt (radius2) + 2.0 * eps)
 				break;
 
-			for (k = 0; k < 3; k++)
+			for (c = 0; c < 3; c++)
 			{
-				n[k] = (gdouble) sj[k] - (gdouble) si[k];
-				mid[k] = 0.5 * ((gdouble) sj[k] + (gdouble) si[k]);
+				n[c] = sj[c] - si[c];
+				mid[c] = 0.5 * (sj[c] + si[c]);
 			}
-			len = sqrt (d3_dot (n, n));
-			for (k = 0; k < 3; k++)
-				n[k] /= len;
-			if (clip_cell (faces, n, d3_dot (n, mid), eps, self->interior_material, &cap_area)
-			    && cap_area > 100.0 * eps * eps)
+			len = sqrt (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+			for (c = 0; c < 3; c++)
+				n[c] /= len;
+			/* the power-diagram plane: the same plane from both seeds */
+			cut = lrg_fx_clip (faces, n, n[0] * mid[0] + n[1] * mid[1] + n[2] * mid[2] +
+			                   (weight[i] - weight[order[j].index]) / (2.0 * len),
+			                   eps, self->interior_material, &cap_area);
+			/* a pair whose bisector capped this cell may share a face */
+			if (cut > 0 && cap_area > 0.0)
 			{
-				guint32 nb = order[j].index;
+				gint64 key = ((gint64) MIN (i, order[j].index) << 32) | (gint64) MAX (i, order[j].index);
 
-				g_array_append_val (neighbors, nb);
+				g_array_append_val (pair_keys, key);
+			}
+			if (cut < 0)
+			{
+				g_set_error (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_DEGENERATE,
+				             "The cut between seeds %u and %u could not be closed (degenerate source?)",
+				             i, order[j].index);
+				return FALSE;
 			}
 		}
+		if (faces->len < 4)
+			continue;
 
-		if (faces->len >= 4)
+		/* a cell of a non-convex source can be in several pieces */
+		comps = lrg_fx_components (faces);
+		for (j = 0; j < comps->len; j++)
 		{
-			LrgFractureChunk *c;
+			GArray *piece = g_ptr_array_index (comps, j);
 
-			/* Neighbour list ascending (it was collected nearest first). */
-			{
-				guint a;
-				guint b;
-
-				for (a = 1; a < neighbors->len; a++)
-				{
-					guint32 key = g_array_index (neighbors, guint32, a);
-
-					b = a;
-					while (b > 0 && g_array_index (neighbors, guint32, b - 1) > key)
-					{
-						g_array_index (neighbors, guint32, b) = g_array_index (neighbors, guint32, b - 1);
-						b--;
-					}
-					g_array_index (neighbors, guint32, b) = key;
-				}
-			}
-			c = chunk_from_faces (faces, si, neighbors, eps);
-			if (c->volume > 0.0f)
-			{
-				/* Neighbours hold seed indices for now; remapped below. */
-				c->index = chunks->len;
-				g_ptr_array_add (chunks, c);
-				g_array_append_val (chunk_seed, i);
-			}
-			else
-			{
-				lrg_fracture_chunk_unref (c);
-			}
+			if (stretched)
+				lrg_fx_faces_transform (piece, inverse);
+			if (lrg_fx_volume (piece) <= 1.0e-9 * (gdouble) self->source_volume)
+				continue;
+			g_ptr_array_add (pieces, g_array_ref (piece));
+			g_array_append_val (piece_seed, i);
 		}
 	}
 
-	if (chunks->len == 0)
+	if (pieces->len == 0)
 	{
 		g_set_error_literal (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_INVALID,
 		                     "No seed point lies inside the source mesh");
 		return FALSE;
 	}
 
-	/* Neighbour lists hold seed indices: map them to chunk indices. */
+	/* chunks, in seed order */
+	chunks = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_fracture_chunk_unref);
+	for (i = 0; i < pieces->len; i++)
 	{
-		g_autofree gint *seed_to_chunk = g_new (gint, MAX (n_seeds, 1u));
+		LrgFractureChunk *c = chunk_from_faces (g_ptr_array_index (pieces, i),
+		                                        seeds + 3 * g_array_index (piece_seed, guint, i));
 
-		for (j = 0; j < n_seeds; j++)
-			seed_to_chunk[j] = -1;
-		for (i = 0; i < chunks->len; i++)
-			seed_to_chunk[g_array_index (chunk_seed, guint, i)] = (gint) i;
-		for (i = 0; i < chunks->len; i++)
+		c->index = i;
+		g_ptr_array_add (chunks, c);
+	}
+
+	/* bonds: interior faces two chunks share. Only pieces of two cells
+	 * whose bisector capped a cell can touch (pieces of one cell never do) */
+	for (i = 0; i < pair_keys->len; i++)
+		g_hash_table_add (cut_pairs, &g_array_index (pair_keys, gint64, i));
+	for (i = 0; i < chunks->len; i++)
+	{
+		for (j = i + 1; j < chunks->len; j++)
 		{
-			LrgFractureChunk *c = g_ptr_array_index (chunks, i);
-			guint             w = 0;
+			guint   si = g_array_index (piece_seed, guint, i);
+			guint   sj = g_array_index (piece_seed, guint, j);
+			gint64  key = ((gint64) MIN (si, sj) << 32) | (gint64) MAX (si, sj);
+			gdouble centroid[3];
+			gdouble normal[3];
+			gdouble area;
+			Bond    bond;
 
-			for (j = 0; j < c->n_neighbors; j++)
+			if (si == sj || !g_hash_table_contains (cut_pairs, &key))
+				continue;
+			if (!bounds_touch (g_ptr_array_index (chunks, i), g_ptr_array_index (chunks, j), (gfloat) (64.0 * eps)))
+				continue;
+			area = lrg_fx_shared_area (g_ptr_array_index (pieces, i), g_ptr_array_index (pieces, j),
+			                           64.0 * eps, centroid, normal);
+			if (area <= 100.0 * eps * eps)
+				continue;
+			bond.a = i;
+			bond.b = j;
+			bond.area = (gfloat) area;
+			for (k = 0; k < 3; k++)
 			{
-				gint m = seed_to_chunk[c->neighbors[j]];
-
-				if (m >= 0)
-					c->neighbors[w++] = (guint32) m;
+				bond.centroid[k] = (gfloat) centroid[k];
+				bond.normal[k] = (gfloat) normal[k];
 			}
-			c->n_neighbors = w;
+			g_array_append_val (bonds, bond);
 		}
+	}
+
+	/* neighbour lists from the bonds, ascending */
+	for (i = 0; i < chunks->len; i++)
+	{
+		LrgFractureChunk *c = g_ptr_array_index (chunks, i);
+		GArray           *nb = g_array_new (FALSE, FALSE, sizeof (guint32));
+
+		for (j = 0; j < bonds->len; j++)
+		{
+			const Bond *bd = &g_array_index (bonds, Bond, j);
+
+			if (bd->a == i)
+				g_array_append_val (nb, bd->b);
+			else if (bd->b == i)
+				g_array_append_val (nb, bd->a);
+		}
+		sort_uints ((guint32 *) nb->data, nb->len);
+		c->n_neighbors = nb->len;
+		c->neighbors = (guint32 *) g_array_free (nb, FALSE);
 	}
 
 	g_ptr_array_unref (self->chunks);
 	self->chunks = g_steal_pointer (&chunks);
+	g_array_set_size (self->bonds, 0);
+	g_array_append_vals (self->bonds, bonds->data, bonds->len);
+	g_ptr_array_set_size (self->children, 0);
+	g_ptr_array_set_size (self->children, self->chunks->len);
 	return TRUE;
+}
+
+/* build_internal:
+ * lrg_fracture_build (), stopping with LRG_FRACTURE_ERROR_CANCELLED when
+ * *@cancel becomes non-zero. A cut that cannot be closed restarts the
+ * build with all bisectors moved a little (up to three times). */
+static gboolean
+build_internal (LrgFracture  *self,
+                gint         *cancel,
+                GError      **error)
+{
+	/* levels 0 .. 3 move the cuts; 4 .. 7 (generated seeds only) also
+	 * try other seed layouts */
+	guint last = self->seed_mode == LRG_FRACTURE_SEED_CUSTOM ? 3 : 7;
+	guint level;
+
+	for (level = 0; level <= last; level++)
+	{
+		g_autoptr(GError) local = NULL;
+
+		if (build_attempt (self, cancel, level, &local))
+			return TRUE;
+		if (!g_error_matches (local, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_DEGENERATE) || level == last)
+		{
+			g_propagate_error (error, g_steal_pointer (&local));
+			return FALSE;
+		}
+	}
+	return FALSE;
+}
+
+gboolean
+lrg_fracture_build (LrgFracture  *self,
+                    GError      **error)
+{
+	g_return_val_if_fail (LRG_IS_FRACTURE (self), FALSE);
+	return build_internal (self, NULL, error);
 }
 
 gboolean
@@ -2023,6 +2361,371 @@ lrg_fracture_get_total_volume (LrgFracture *self)
 }
 
 /* ==========================================================================
+ * Copies, grain, bonds and hierarchy (0.16)
+ * ========================================================================== */
+
+LrgFracture *
+lrg_fracture_copy (LrgFracture *self)
+{
+	LrgFracture *copy;
+	guint        i;
+
+	g_return_val_if_fail (LRG_IS_FRACTURE (self), NULL);
+
+	copy = lrg_fracture_new ();
+	if (self->positions != NULL)
+	{
+		copy->n_vertices = self->n_vertices;
+		copy->n_indices = self->n_indices;
+		copy->positions = g_memdup2 (self->positions, 3 * sizeof (gfloat) * self->n_vertices);
+		copy->texcoords = g_memdup2 (self->texcoords, 2 * sizeof (gfloat) * self->n_vertices);
+		copy->indices = g_memdup2 (self->indices, sizeof (guint32) * self->n_indices);
+		copy->materials = g_memdup2 (self->materials, sizeof (guint32) * (self->n_indices / 3));
+		copy->source_volume = self->source_volume;
+		memcpy (copy->bmin, self->bmin, sizeof (copy->bmin));
+		memcpy (copy->bmax, self->bmax, sizeof (copy->bmax));
+	}
+	copy->chunk_count = self->chunk_count;
+	copy->seed = self->seed;
+	copy->seed_mode = self->seed_mode;
+	copy->interior_material = self->interior_material;
+	copy->impact_radius = self->impact_radius;
+	copy->grid_jitter = self->grid_jitter;
+	copy->impulse_threshold = self->impulse_threshold;
+	copy->density = self->density;
+	copy->has_impact = self->has_impact;
+	memcpy (copy->impact, self->impact, sizeof (copy->impact));
+	copy->pattern = self->pattern;
+	memcpy (copy->grain, self->grain, sizeof (copy->grain));
+	copy->elongation = self->elongation;
+	copy->child_count = self->child_count;
+	g_array_append_vals (copy->seeds, self->seeds->data, self->seeds->len);
+	for (i = 0; i < self->chunks->len; i++)
+		g_ptr_array_add (copy->chunks, lrg_fracture_chunk_ref (g_ptr_array_index (self->chunks, i)));
+	g_array_append_vals (copy->bonds, self->bonds->data, self->bonds->len);
+	for (i = 0; i < self->children->len; i++)
+	{
+		LrgFracture *child = g_ptr_array_index (self->children, i);
+
+		g_ptr_array_add (copy->children, child != NULL ? g_object_ref (child) : NULL);
+	}
+	return copy;
+}
+
+void
+lrg_fracture_set_grain_axis (LrgFracture  *self,
+                             const gfloat *axis)
+{
+	gfloat len;
+
+	g_return_if_fail (LRG_IS_FRACTURE (self));
+	g_return_if_fail (axis != NULL);
+
+	if (!isfinite (axis[0]) || !isfinite (axis[1]) || !isfinite (axis[2]))
+		return;
+	len = v3_len (axis);
+	if (!(len > 1.0e-12f))
+		return;
+	/* an axis that is already unit length (a loaded one) is kept bit for
+	 * bit: normalising again can change the last bit, and with it the
+	 * source hash */
+	if (fabsf (len - 1.0f) < 1.0e-6f)
+		len = 1.0f;
+	self->grain[0] = axis[0] / len;
+	self->grain[1] = axis[1] / len;
+	self->grain[2] = axis[2] / len;
+}
+
+void
+lrg_fracture_get_grain_axis (LrgFracture *self,
+                             gfloat      *out)
+{
+	g_return_if_fail (LRG_IS_FRACTURE (self));
+	g_return_if_fail (out != NULL);
+	memcpy (out, self->grain, sizeof (self->grain));
+}
+
+guint
+lrg_fracture_get_bond_count (LrgFracture *self)
+{
+	g_return_val_if_fail (LRG_IS_FRACTURE (self), 0);
+	return self->bonds->len;
+}
+
+gboolean
+lrg_fracture_get_bond (LrgFracture *self,
+                       guint        index,
+                       guint       *chunk_a,
+                       guint       *chunk_b,
+                       gfloat      *area,
+                       gfloat      *centroid,
+                       gfloat      *normal)
+{
+	const Bond *b;
+
+	g_return_val_if_fail (LRG_IS_FRACTURE (self), FALSE);
+	if (index >= self->bonds->len)
+		return FALSE;
+	b = &g_array_index (self->bonds, Bond, index);
+	if (chunk_a != NULL)
+		*chunk_a = b->a;
+	if (chunk_b != NULL)
+		*chunk_b = b->b;
+	if (area != NULL)
+		*area = b->area;
+	if (centroid != NULL)
+		memcpy (centroid, b->centroid, sizeof (b->centroid));
+	if (normal != NULL)
+		memcpy (normal, b->normal, sizeof (b->normal));
+	return TRUE;
+}
+
+LrgFracture *
+lrg_fracture_get_child (LrgFracture *self,
+                        guint        index)
+{
+	g_return_val_if_fail (LRG_IS_FRACTURE (self), NULL);
+	if (index >= self->children->len)
+		return NULL;
+	return g_ptr_array_index (self->children, index);
+}
+
+/* child_source:
+ * Gives @child the chunk's surface as its source (corners kept split so
+ * texture seams and materials survive). */
+static gboolean
+child_source (LrgFracture             *child,
+              const LrgFractureChunk  *c,
+              GError                 **error)
+{
+	return lrg_fracture_set_mesh (child, c->n_vertices, c->positions, c->texcoords,
+	                              c->n_indices, c->indices, c->materials, error);
+}
+
+gboolean
+lrg_fracture_build_child (LrgFracture  *self,
+                          guint         index,
+                          GError      **error)
+{
+	g_autoptr(LrgFracture) child = NULL;
+	const LrgFractureChunk *c;
+	guint64                 mixed;
+
+	g_return_val_if_fail (LRG_IS_FRACTURE (self), FALSE);
+	if (index >= self->chunks->len)
+	{
+		g_set_error (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_INVALID,
+		             "No chunk %u (the fracture has %u)", index, self->chunks->len);
+		return FALSE;
+	}
+	c = g_ptr_array_index (self->chunks, index);
+
+	child = lrg_fracture_new ();
+	if (!child_source (child, c, error))
+		return FALSE;
+	/* the parent's parameters, a seed of its own */
+	mixed = ((guint64) self->seed << 32) ^ ((guint64) index * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15));
+	mixed ^= mixed >> 29;
+	child->seed = (guint) (mixed ^ (mixed >> 32));
+	child->chunk_count = self->child_count;
+	child->child_count = self->child_count;
+	child->seed_mode = self->has_impact ? LRG_FRACTURE_SEED_IMPACT : LRG_FRACTURE_SEED_RANDOM;
+	child->interior_material = self->interior_material;
+	child->impact_radius = self->impact_radius;
+	child->grid_jitter = self->grid_jitter;
+	child->impulse_threshold = self->impulse_threshold;
+	child->density = self->density;
+	child->pattern = self->pattern;
+	memcpy (child->grain, self->grain, sizeof (child->grain));
+	child->elongation = self->elongation;
+	child->has_impact = self->has_impact;
+	memcpy (child->impact, self->impact, sizeof (child->impact));
+	if (!lrg_fracture_build (child, error))
+		return FALSE;
+	if (self->children->len < self->chunks->len)
+		g_ptr_array_set_size (self->children, self->chunks->len);
+	child_free (self->children->pdata[index]);
+	self->children->pdata[index] = g_steal_pointer (&child);
+	return TRUE;
+}
+
+gboolean
+lrg_fracture_build_hierarchy (LrgFracture  *self,
+                              guint         depth,
+                              GError      **error)
+{
+	guint i;
+
+	g_return_val_if_fail (LRG_IS_FRACTURE (self), FALSE);
+	if (depth == 0)
+		return TRUE;
+	if (depth > 4)
+	{
+		g_set_error_literal (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_INVALID,
+		                     "A fracture hierarchy is at most 4 levels deep");
+		return FALSE;
+	}
+	for (i = 0; i < self->chunks->len; i++)
+	{
+		if (!lrg_fracture_build_child (self, i, error))
+			return FALSE;
+		if (!lrg_fracture_build_hierarchy (g_ptr_array_index (self->children, i), depth - 1, error))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* ==========================================================================
+ * LrgFractureJob
+ * ========================================================================== */
+
+struct _LrgFractureJob
+{
+	gint         ref_count;
+	GMutex       lock;
+	GCond        cond;
+	gboolean     done;
+	gint         cancel;        /* atomic */
+	LrgFracture *fracture;      /* the copy being built; owned */
+	GError      *error;
+};
+
+G_DEFINE_BOXED_TYPE (LrgFractureJob, lrg_fracture_job, lrg_fracture_job_ref, lrg_fracture_job_unref)
+
+LrgFractureJob *
+lrg_fracture_job_ref (LrgFractureJob *self)
+{
+	g_return_val_if_fail (self != NULL, NULL);
+	g_mutex_lock (&self->lock);
+	self->ref_count++;
+	g_mutex_unlock (&self->lock);
+	return self;
+}
+
+void
+lrg_fracture_job_unref (LrgFractureJob *self)
+{
+	gboolean last;
+
+	g_return_if_fail (self != NULL);
+
+	/* under the lock, so the worker's own unref cannot free the job
+	 * between the decrement and the cancel below */
+	g_mutex_lock (&self->lock);
+	self->ref_count--;
+	last = self->ref_count == 0;
+	/* only the running worker's reference left: nobody wants the result */
+	if (self->ref_count == 1 && !self->done)
+		g_atomic_int_set (&self->cancel, 1);
+	g_mutex_unlock (&self->lock);
+	if (!last)
+		return;
+	g_clear_object (&self->fracture);
+	g_clear_error (&self->error);
+	g_cond_clear (&self->cond);
+	g_mutex_clear (&self->lock);
+	g_free (self);
+}
+
+/* job_worker:
+ * Builds the job's copy on a pool thread, then wakes the waiters. The
+ * pool holds its own job reference for the duration. */
+static void
+job_worker (gpointer data,
+            gpointer user_data)
+{
+	LrgFractureJob *job = data;
+	GError         *error = NULL;
+
+	/* a job dropped by everyone else is cancelled: do not build it */
+	if (!g_atomic_int_get (&job->cancel))
+		build_internal (job->fracture, &job->cancel, &error);
+	else
+		g_set_error_literal (&error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_CANCELLED,
+		                     "The fracture build was cancelled");
+	g_mutex_lock (&job->lock);
+	job->error = error;
+	job->done = TRUE;
+	g_cond_broadcast (&job->cond);
+	g_mutex_unlock (&job->lock);
+	lrg_fracture_job_unref (job);
+}
+
+/* job_pool:
+ * The shared worker pool (one thread less than the machine has, at
+ * least one). */
+static GThreadPool *
+job_pool (void)
+{
+	static gsize pool = 0;
+
+	if (g_once_init_enter (&pool))
+	{
+		gint         threads = MAX ((gint) g_get_num_processors () - 1, 1);
+		GThreadPool *p = g_thread_pool_new (job_worker, NULL, threads, FALSE, NULL);
+
+		g_once_init_leave (&pool, (gsize) p);
+	}
+	return (GThreadPool *) pool;
+}
+
+LrgFractureJob *
+lrg_fracture_build_start (LrgFracture *self)
+{
+	LrgFractureJob *job;
+
+	g_return_val_if_fail (LRG_IS_FRACTURE (self), NULL);
+
+	job = g_new0 (LrgFractureJob, 1);
+	job->ref_count = 1;
+	g_mutex_init (&job->lock);
+	g_cond_init (&job->cond);
+	/* only the copy crosses to the worker: @self stays the caller's */
+	job->fracture = lrg_fracture_copy (self);
+	g_thread_pool_push (job_pool (), lrg_fracture_job_ref (job), NULL);
+	return job;
+}
+
+gboolean
+lrg_fracture_job_is_done (LrgFractureJob *self)
+{
+	gboolean done;
+
+	g_return_val_if_fail (self != NULL, FALSE);
+	g_mutex_lock (&self->lock);
+	done = self->done;
+	g_mutex_unlock (&self->lock);
+	return done;
+}
+
+void
+lrg_fracture_job_cancel (LrgFractureJob *self)
+{
+	g_return_if_fail (self != NULL);
+	g_atomic_int_set (&self->cancel, 1);
+}
+
+LrgFracture *
+lrg_fracture_job_wait (LrgFractureJob  *self,
+                       GError         **error)
+{
+	g_return_val_if_fail (self != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	g_mutex_lock (&self->lock);
+	while (!self->done)
+		g_cond_wait (&self->cond, &self->lock);
+	g_mutex_unlock (&self->lock);
+	if (self->error != NULL)
+	{
+		if (error != NULL)
+			*error = g_error_copy (self->error);
+		return NULL;
+	}
+	return g_object_ref (self->fracture);
+}
+
+/* ==========================================================================
  * Cache file
  * ========================================================================== */
 
@@ -2057,6 +2760,15 @@ lrg_fracture_get_source_hash (LrgFracture *self)
 	g_checksum_update (sum, (const guchar *) fparams, sizeof (fparams));
 	if (self->seed_mode == LRG_FRACTURE_SEED_CUSTOM && self->seeds->len > 0)
 		g_checksum_update (sum, (const guchar *) self->seeds->data, sizeof (gfloat) * self->seeds->len);
+	/* 0.16: the pattern and its parameters shape the chunks too */
+	{
+		guint32 pattern = (guint32) self->pattern;
+		gfloat  extra[4] = { self->grain[0], self->grain[1], self->grain[2], self->elongation };
+
+		g_checksum_update (sum, (const guchar *) "rfracture-2", -1);
+		g_checksum_update (sum, (const guchar *) &pattern, sizeof (pattern));
+		g_checksum_update (sum, (const guchar *) extra, sizeof (extra));
+	}
 	return g_strdup (g_checksum_get_string (sum));
 }
 
@@ -2103,38 +2815,61 @@ seed_mode_nick (LrgFractureSeedMode mode)
 	return nick;
 }
 
-gchar *
-lrg_fracture_save_to_data (LrgFracture *self,
-                           gsize       *length)
+static const gchar *
+pattern_nick (LrgFracturePattern pattern)
 {
-	GString        *s;
-	g_autofree gchar *hash = NULL;
-	guint           i;
-	gchar           buf[G_ASCII_DTOSTR_BUF_SIZE];
+	GEnumClass  *klass = g_type_class_ref (LRG_TYPE_FRACTURE_PATTERN);
+	GEnumValue  *value = g_enum_get_value (klass, (gint) pattern);
+	const gchar *nick = value != NULL ? value->value_nick : "voronoi";
 
-	g_return_val_if_fail (LRG_IS_FRACTURE (self), NULL);
+	g_type_class_unref (klass);
+	return nick;
+}
 
-	s = g_string_new ("# libregnum pre-fractured mesh (Voronoi chunks)\n");
-	g_string_append (s, "format: rfracture\n");
-	g_string_append_printf (s, "version: %d\n", LRG_FRACTURE_FORMAT_VERSION);
-	hash = lrg_fracture_get_source_hash (self);
+/* append_scalar_f:
+ * "<ind><key>: <float>\n" with nine significant digits. */
+static void
+append_scalar_f (GString     *s,
+                 const gchar *ind,
+                 const gchar *key,
+                 gfloat       v)
+{
+	gchar buf[G_ASCII_DTOSTR_BUF_SIZE];
+
+	g_string_append_printf (s, "%s%s: %s\n", ind, key, g_ascii_formatd (buf, sizeof (buf), "%.9g", (gdouble) v));
+}
+
+/* append_fracture:
+ * Every key of one fracture, each line prefixed with @ind; children nest
+ * the same keys deeper. */
+static void
+append_fracture (GString     *s,
+                 LrgFracture *self,
+                 const gchar *ind)
+{
+	g_autofree gchar *hash = lrg_fracture_get_source_hash (self);
+	guint             i;
+	guint             j;
+
 	if (hash != NULL)
-		g_string_append_printf (s, "source_hash: \"%s\"\n", hash);
-	g_string_append_printf (s, "seed_mode: %s\n", seed_mode_nick (self->seed_mode));
-	g_string_append_printf (s, "chunk_count: %u\n", self->chunk_count);
-	g_string_append_printf (s, "seed: %u\n", self->seed);
-	g_string_append_printf (s, "interior_material: %u\n", self->interior_material);
-	g_string_append_printf (s, "impact_radius: %s\n",
-	                        g_ascii_formatd (buf, sizeof (buf), "%.9g", (gdouble) self->impact_radius));
-	g_string_append_printf (s, "grid_jitter: %s\n",
-	                        g_ascii_formatd (buf, sizeof (buf), "%.9g", (gdouble) self->grid_jitter));
-	g_string_append_printf (s, "impulse_threshold: %s\n",
-	                        g_ascii_formatd (buf, sizeof (buf), "%.9g", (gdouble) self->impulse_threshold));
-	g_string_append_printf (s, "density: %s\n",
-	                        g_ascii_formatd (buf, sizeof (buf), "%.9g", (gdouble) self->density));
+		g_string_append_printf (s, "%ssource_hash: \"%s\"\n", ind, hash);
+	g_string_append_printf (s, "%sseed_mode: %s\n", ind, seed_mode_nick (self->seed_mode));
+	g_string_append_printf (s, "%spattern: %s\n", ind, pattern_nick (self->pattern));
+	g_string_append_printf (s, "%schunk_count: %u\n", ind, self->chunk_count);
+	g_string_append_printf (s, "%schild_chunk_count: %u\n", ind, self->child_count);
+	g_string_append_printf (s, "%sseed: %u\n", ind, self->seed);
+	g_string_append_printf (s, "%sinterior_material: %u\n", ind, self->interior_material);
+	append_scalar_f (s, ind, "impact_radius", self->impact_radius);
+	append_scalar_f (s, ind, "grid_jitter", self->grid_jitter);
+	append_scalar_f (s, ind, "impulse_threshold", self->impulse_threshold);
+	append_scalar_f (s, ind, "density", self->density);
+	append_scalar_f (s, ind, "elongation", self->elongation);
+	g_string_append_printf (s, "%sgrain_axis: ", ind);
+	append_floats (s, self->grain, 3);
+	g_string_append_c (s, '\n');
 	if (self->has_impact)
 	{
-		g_string_append (s, "impact_point: ");
+		g_string_append_printf (s, "%simpact_point: ", ind);
 		append_floats (s, self->impact, 3);
 		g_string_append_c (s, '\n');
 	}
@@ -2143,45 +2878,101 @@ lrg_fracture_save_to_data (LrgFracture *self,
 		gfloat b[6] = { self->bmin[0], self->bmin[1], self->bmin[2],
 		                self->bmax[0], self->bmax[1], self->bmax[2] };
 
-		g_string_append_printf (s, "source_volume: %s\n",
-		                        g_ascii_formatd (buf, sizeof (buf), "%.9g", (gdouble) self->source_volume));
-		g_string_append (s, "source_bounds: ");
+		append_scalar_f (s, ind, "source_volume", self->source_volume);
+		g_string_append_printf (s, "%ssource_bounds: ", ind);
 		append_floats (s, b, 6);
 		g_string_append_c (s, '\n');
 	}
-	g_string_append (s, "seeds: ");
+	g_string_append_printf (s, "%sseeds: ", ind);
 	append_floats (s, (const gfloat *) self->seeds->data, self->seeds->len);
-	g_string_append (s, "\nchunks:\n");
+	g_string_append_printf (s, "\n%schunks:\n", ind);
 	for (i = 0; i < self->chunks->len; i++)
 	{
 		const LrgFractureChunk *c = g_ptr_array_index (self->chunks, i);
 		gfloat                  b[6] = { c->bmin[0], c->bmin[1], c->bmin[2], c->bmax[0], c->bmax[1], c->bmax[2] };
+		gchar                   buf[G_ASCII_DTOSTR_BUF_SIZE];
 
-		g_string_append (s, "  - seed: ");
+		g_string_append_printf (s, "%s  - seed: ", ind);
 		append_floats (s, c->seed, 3);
-		g_string_append_printf (s, "\n    volume: %s\n    center_of_mass: ",
-		                        g_ascii_formatd (buf, sizeof (buf), "%.9g", (gdouble) c->volume));
+		g_string_append_printf (s, "\n%s    volume: %s\n%s    center_of_mass: ", ind,
+		                        g_ascii_formatd (buf, sizeof (buf), "%.9g", (gdouble) c->volume), ind);
 		append_floats (s, c->com, 3);
-		g_string_append (s, "\n    inertia: ");
+		g_string_append_printf (s, "\n%s    inertia: ", ind);
 		append_floats (s, c->inertia, 9);
-		g_string_append (s, "\n    bounds: ");
+		g_string_append_printf (s, "\n%s    bounds: ", ind);
 		append_floats (s, b, 6);
-		g_string_append (s, "\n    neighbors: ");
+		g_string_append_printf (s, "\n%s    neighbors: ", ind);
 		append_uints (s, c->neighbors, c->n_neighbors);
-		g_string_append (s, "\n    positions: ");
+		g_string_append_printf (s, "\n%s    positions: ", ind);
 		append_floats (s, c->positions, 3 * c->n_vertices);
-		g_string_append (s, "\n    normals: ");
+		g_string_append_printf (s, "\n%s    normals: ", ind);
 		append_floats (s, c->normals, 3 * c->n_vertices);
-		g_string_append (s, "\n    texcoords: ");
+		g_string_append_printf (s, "\n%s    texcoords: ", ind);
 		append_floats (s, c->texcoords, 2 * c->n_vertices);
-		g_string_append (s, "\n    indices: ");
+		g_string_append_printf (s, "\n%s    indices: ", ind);
 		append_uints (s, c->indices, c->n_indices);
-		g_string_append (s, "\n    materials: ");
+		g_string_append_printf (s, "\n%s    materials: ", ind);
 		append_uints (s, c->materials, c->n_indices / 3);
-		g_string_append (s, "\n    hull: ");
+		g_string_append_printf (s, "\n%s    hull: ", ind);
 		append_floats (s, c->hull, 3 * c->n_hull);
+		if (c->n_parts > 1)
+		{
+			guint at = 0;
+
+			g_string_append_printf (s, "\n%s    parts: [", ind);
+			for (j = 0; j < c->n_parts; j++)
+			{
+				if (j > 0)
+					g_string_append (s, ", ");
+				append_floats (s, c->parts + at, c->part_sizes[j]);
+				at += c->part_sizes[j];
+			}
+			g_string_append_c (s, ']');
+		}
 		g_string_append_c (s, '\n');
 	}
+	g_string_append_printf (s, "%sbonds:%s\n", ind, self->bonds->len == 0 ? " []" : "");
+	for (i = 0; i < self->bonds->len; i++)
+	{
+		const Bond *bd = &g_array_index (self->bonds, Bond, i);
+		gfloat      v[7] = { bd->area, bd->centroid[0], bd->centroid[1], bd->centroid[2],
+		                     bd->normal[0], bd->normal[1], bd->normal[2] };
+
+		g_string_append_printf (s, "%s  - { chunks: [%u, %u], area_centroid_normal: ", ind, bd->a, bd->b);
+		append_floats (s, v, 7);
+		g_string_append (s, " }\n");
+	}
+	for (i = 0, j = 0; i < self->children->len; i++)
+		j += g_ptr_array_index (self->children, i) != NULL ? 1 : 0;
+	if (j > 0)
+	{
+		g_autofree gchar *deeper = g_strconcat (ind, "      ", NULL);
+
+		g_string_append_printf (s, "%schildren:\n", ind);
+		for (i = 0; i < self->children->len; i++)
+		{
+			LrgFracture *child = g_ptr_array_index (self->children, i);
+
+			if (child == NULL)
+				continue;
+			g_string_append_printf (s, "%s  - chunk: %u\n%s    fracture:\n", ind, i, ind);
+			append_fracture (s, child, deeper);
+		}
+	}
+}
+
+gchar *
+lrg_fracture_save_to_data (LrgFracture *self,
+                           gsize       *length)
+{
+	GString *s;
+
+	g_return_val_if_fail (LRG_IS_FRACTURE (self), NULL);
+
+	s = g_string_new ("# libregnum pre-fractured mesh (Voronoi chunks)\n");
+	g_string_append (s, "format: rfracture\n");
+	g_string_append_printf (s, "version: %d\n", LRG_FRACTURE_FORMAT_VERSION);
+	append_fracture (s, self, "");
 	if (length != NULL)
 		*length = s->len;
 	return g_string_free (s, FALSE);
@@ -2416,7 +3207,231 @@ parse_chunk (YamlNode *node,
 	if (!ok || n2 == 0 || n2 % 3 != 0)
 		return NULL;
 	c->n_hull = n2 / 3;
+
+	/* 0.16: convex parts of a concave chunk (a list of point lists) */
+	if (yaml_mapping_has_member (map, "parts"))
+	{
+		YamlNode     *pn = yaml_mapping_get_member (map, "parts");
+		YamlSequence *ps;
+		GArray       *all;
+		guint         p;
+
+		if (pn == NULL || yaml_node_get_node_type (pn) != YAML_NODE_SEQUENCE)
+			return NULL;
+		ps = yaml_node_get_sequence (pn);
+		if (yaml_sequence_get_length (ps) < 2 || yaml_sequence_get_length (ps) > 64)
+			return NULL;
+		c->n_parts = yaml_sequence_get_length (ps);
+		c->part_sizes = g_new (guint, c->n_parts);
+		all = g_array_new (FALSE, FALSE, sizeof (gfloat));
+		for (p = 0; p < c->n_parts; p++)
+		{
+			g_autoptr(YamlMapping) wrap = yaml_mapping_new ();
+			g_autofree gfloat     *v = NULL;
+			guint                  got = 0;
+
+			/* reuse the flat float reader through a one-key mapping */
+			yaml_mapping_set_member (wrap, "p", yaml_sequence_get_element (ps, p));
+			v = read_float_seq (wrap, "p", &got, FALSE, &ok);
+			if (!ok || got < 12 || got % 3 != 0)
+			{
+				g_array_unref (all);
+				return NULL;
+			}
+			c->part_sizes[p] = got;
+			g_array_append_vals (all, v, got);
+		}
+		c->parts = (gfloat *) g_array_free (all, FALSE);
+	}
 	return g_steal_pointer (&c);
+}
+
+/* chunk_faces:
+ * A chunk's triangles as faces, cut faces (the interior material) marked
+ * interior: the input lrg_fx_shared_area() needs. */
+static GArray *
+chunk_faces (const LrgFractureChunk *c,
+             guint                   interior)
+{
+	GArray *faces = lrg_fx_faces_new ();
+	guint   t;
+	guint   k;
+	guint   j;
+
+	for (t = 0; t + 2 < c->n_indices; t += 3)
+	{
+		LrgFxCorner cr[3];
+
+		for (k = 0; k < 3; k++)
+		{
+			guint v = c->indices[t + k];
+
+			for (j = 0; j < 3; j++)
+				cr[k].p[j] = c->positions[3 * v + j];
+			cr[k].uv[0] = c->texcoords[2 * v];
+			cr[k].uv[1] = c->texcoords[2 * v + 1];
+		}
+		lrg_fx_faces_add (faces, cr, 3, c->materials[t / 3], c->materials[t / 3] == interior);
+	}
+	return faces;
+}
+
+/* bonds_from_chunks:
+ * Recomputes the bonds and neighbour lists from the chunks' geometry
+ * (a version 1 file stores neither areas nor centroids). */
+static void
+bonds_from_chunks (LrgFracture *self,
+                   GPtrArray   *chunks,
+                   GArray      *bonds)
+{
+	g_autoptr(GPtrArray) faces = g_ptr_array_new_with_free_func ((GDestroyNotify) g_array_unref);
+	gfloat               lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+	gfloat               hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+	gfloat               ext[3];
+	gdouble              eps;
+	guint                i;
+	guint                j;
+	guint                k;
+
+	for (i = 0; i < chunks->len; i++)
+	{
+		const LrgFractureChunk *c = g_ptr_array_index (chunks, i);
+
+		g_ptr_array_add (faces, chunk_faces (c, self->interior_material));
+		for (k = 0; k < 3; k++)
+		{
+			lo[k] = MIN (lo[k], c->bmin[k]);
+			hi[k] = MAX (hi[k], c->bmax[k]);
+		}
+	}
+	v3_sub (hi, lo, ext);
+	eps = 1.0e-5 * (gdouble) v3_len (ext);
+	for (i = 0; i < chunks->len; i++)
+		for (j = i + 1; j < chunks->len; j++)
+		{
+			gdouble centroid[3];
+			gdouble normal[3];
+			gdouble area;
+			Bond    bond;
+
+			if (!bounds_touch (g_ptr_array_index (chunks, i), g_ptr_array_index (chunks, j), (gfloat) (64.0 * eps)))
+				continue;
+			area = lrg_fx_shared_area (g_ptr_array_index (faces, i), g_ptr_array_index (faces, j),
+			                           64.0 * eps, centroid, normal);
+			if (area <= 100.0 * eps * eps)
+				continue;
+			bond.a = i;
+			bond.b = j;
+			bond.area = (gfloat) area;
+			for (k = 0; k < 3; k++)
+			{
+				bond.centroid[k] = (gfloat) centroid[k];
+				bond.normal[k] = (gfloat) normal[k];
+			}
+			g_array_append_val (bonds, bond);
+		}
+}
+
+/* parse_bonds:
+ * The v2 bond list; FALSE when malformed. */
+static gboolean
+parse_bonds (YamlMapping *map,
+             guint        n_chunks,
+             GArray      *bonds)
+{
+	YamlNode     *node = yaml_mapping_get_member (map, "bonds");
+	YamlSequence *seq;
+	guint         i;
+
+	if (node == NULL || yaml_node_get_node_type (node) != YAML_NODE_SEQUENCE)
+		return FALSE;
+	seq = yaml_node_get_sequence (node);
+	for (i = 0; i < yaml_sequence_get_length (seq); i++)
+	{
+		YamlNode          *e = yaml_sequence_get_element (seq, i);
+		YamlMapping       *m;
+		g_autofree guint32 *ab = NULL;
+		gfloat             v[7];
+		guint              n = 0;
+		gboolean           ok;
+		Bond               bond;
+
+		if (e == NULL || yaml_node_get_node_type (e) != YAML_NODE_MAPPING)
+			return FALSE;
+		m = yaml_node_get_mapping (e);
+		ab = read_uint_seq (m, "chunks", &n, &ok);
+		if (!ok || n != 2 || ab[0] >= ab[1] || ab[1] >= n_chunks ||
+		    !read_fixed (m, "area_centroid_normal", v, 7) || !(v[0] > 0.0f))
+			return FALSE;
+		bond.a = ab[0];
+		bond.b = ab[1];
+		bond.area = v[0];
+		memcpy (bond.centroid, v + 1, sizeof (bond.centroid));
+		memcpy (bond.normal, v + 4, sizeof (bond.normal));
+		/* sorted by (a, b), no duplicates */
+		if (bonds->len > 0)
+		{
+			const Bond *prev = &g_array_index (bonds, Bond, bonds->len - 1);
+
+			if (prev->a > bond.a || (prev->a == bond.a && prev->b >= bond.b))
+				return FALSE;
+		}
+		g_array_append_val (bonds, bond);
+	}
+	return TRUE;
+}
+
+static gboolean load_mapping (LrgFracture  *self,
+                              YamlMapping  *map,
+                              guint         version,
+                              guint         depth,
+                              GError      **error);
+
+/* parse_children:
+ * The v2 child fractures: each gets its chunk's surface as its source,
+ * then its own keys. */
+static gboolean
+parse_children (LrgFracture  *self,
+                YamlMapping  *map,
+                GPtrArray    *chunks,
+                guint         depth,
+                GPtrArray    *children,
+                GError      **error)
+{
+	YamlNode     *node = yaml_mapping_get_member (map, "children");
+	YamlSequence *seq;
+	guint         i;
+
+	g_ptr_array_set_size (children, chunks->len);
+	if (node == NULL)
+		return TRUE;
+	if (yaml_node_get_node_type (node) != YAML_NODE_SEQUENCE || depth >= 4)
+		return parse_fail (error, "children");
+	seq = yaml_node_get_sequence (node);
+	for (i = 0; i < yaml_sequence_get_length (seq); i++)
+	{
+		YamlNode              *e = yaml_sequence_get_element (seq, i);
+		YamlMapping           *m;
+		YamlNode              *fn;
+		g_autoptr(LrgFracture) child = NULL;
+		guint                  index;
+
+		if (e == NULL || yaml_node_get_node_type (e) != YAML_NODE_MAPPING)
+			return parse_fail (error, "children");
+		m = yaml_node_get_mapping (e);
+		fn = yaml_mapping_get_member (m, "fracture");
+		if (!read_uint (m, "chunk", &index) || index >= chunks->len ||
+		    g_ptr_array_index (children, index) != NULL ||
+		    fn == NULL || yaml_node_get_node_type (fn) != YAML_NODE_MAPPING)
+			return parse_fail (error, "children");
+		child = lrg_fracture_new ();
+		if (!child_source (child, g_ptr_array_index (chunks, index), NULL))
+			return parse_fail (error, "a child's chunk is not a closed solid");
+		if (!load_mapping (child, yaml_node_get_mapping (fn), 2, depth + 1, error))
+			return FALSE;
+		children->pdata[index] = g_steal_pointer (&child);
+	}
+	return TRUE;
 }
 
 gboolean
@@ -2426,30 +3441,10 @@ lrg_fracture_load_from_data (LrgFracture  *self,
                              GError      **error)
 {
 	g_autoptr(YamlParser) parser = yaml_parser_new ();
-	g_autoptr(GPtrArray)  chunks = NULL;
-	g_autofree gfloat    *seeds = NULL;
 	YamlNode             *root;
 	YamlMapping          *map;
-	YamlNode             *list;
-	YamlSequence         *seq;
 	const gchar          *fmt;
-	const gchar          *mode_nick;
 	guint                 version = 0;
-	guint                 n_seeds;
-	guint                 chunk_count = self->chunk_count;
-	guint                 seed = self->seed;
-	guint                 interior = self->interior_material;
-	gfloat                impact_radius = self->impact_radius;
-	gfloat                grid_jitter = self->grid_jitter;
-	gfloat                threshold = self->impulse_threshold;
-	gfloat                density = self->density;
-	gfloat                impact[3];
-	gboolean              has_impact;
-	gboolean              ok;
-	GEnumClass           *klass;
-	GEnumValue           *mode_value;
-	LrgFractureSeedMode   mode;
-	guint                 i;
 
 	g_return_val_if_fail (LRG_IS_FRACTURE (self), FALSE);
 	g_return_val_if_fail (data != NULL, FALSE);
@@ -2463,13 +3458,56 @@ lrg_fracture_load_from_data (LrgFracture  *self,
 	fmt = scalar_of (map, "format");
 	if (fmt == NULL || g_strcmp0 (fmt, "rfracture") != 0)
 		return parse_fail (error, "format is not rfracture");
-	if (!read_uint (map, "version", &version) || version != LRG_FRACTURE_FORMAT_VERSION)
+	/* version 1 (0.9 .. 0.15) and version 2 (0.16) */
+	if (!read_uint (map, "version", &version) || version < 1 || version > LRG_FRACTURE_FORMAT_VERSION)
 	{
 		g_set_error (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_PARSE,
-		             "Unsupported .rfracture version (want %d)", LRG_FRACTURE_FORMAT_VERSION);
+		             "Unsupported .rfracture version (want 1 .. %d)", LRG_FRACTURE_FORMAT_VERSION);
 		return FALSE;
 	}
+	return load_mapping (self, map, version, 0, error);
+}
 
+/* load_mapping:
+ * Reads one fracture's keys (the whole document, or a child's mapping)
+ * and commits only when everything parsed. */
+static gboolean
+load_mapping (LrgFracture  *self,
+              YamlMapping  *map,
+              guint         version,
+              guint         depth,
+              GError      **error)
+{
+	g_autoptr(GPtrArray)  chunks = NULL;
+	g_autoptr(GArray)     bonds = g_array_new (FALSE, FALSE, sizeof (Bond));
+	g_autoptr(GPtrArray)  children = g_ptr_array_new_with_free_func (child_free);
+	g_autofree gfloat    *seeds = NULL;
+	YamlNode             *list;
+	YamlSequence         *seq;
+	const gchar          *mode_nick;
+	const gchar          *pattern_name;
+	guint                 n_seeds;
+	guint                 chunk_count = self->chunk_count;
+	guint                 child_count = self->child_count;
+	guint                 seed = self->seed;
+	guint                 interior = self->interior_material;
+	gfloat                impact_radius = self->impact_radius;
+	gfloat                grid_jitter = self->grid_jitter;
+	gfloat                threshold = self->impulse_threshold;
+	gfloat                density = self->density;
+	gfloat                elongation = self->elongation;
+	gfloat                grain[3];
+	gfloat                impact[3];
+	gboolean              has_impact;
+	gboolean              ok;
+	GEnumClass           *klass;
+	GEnumValue           *mode_value;
+	LrgFractureSeedMode   mode;
+	LrgFracturePattern    pattern;
+	guint                 i;
+	guint                 j;
+
+	memcpy (grain, self->grain, sizeof (grain));
 	/* Optional parameters keep the current values when missing. */
 	mode = self->seed_mode;
 	mode_nick = scalar_of (map, "seed_mode");
@@ -2497,6 +3535,28 @@ lrg_fracture_load_from_data (LrgFracture  *self,
 		return parse_fail (error, "impulse_threshold");
 	if (yaml_mapping_has_member (map, "density") && !read_float (map, "density", &density))
 		return parse_fail (error, "density");
+	/* 0.16 keys */
+	pattern = self->pattern;
+	pattern_name = scalar_of (map, "pattern");
+	if (pattern_name != NULL)
+	{
+		klass = g_type_class_ref (LRG_TYPE_FRACTURE_PATTERN);
+		mode_value = g_enum_get_value_by_nick (klass, pattern_name);
+		if (mode_value != NULL)
+			pattern = (LrgFracturePattern) mode_value->value;
+		g_type_class_unref (klass);
+		if (mode_value == NULL)
+			return parse_fail (error, "unknown pattern");
+	}
+	if (yaml_mapping_has_member (map, "child_chunk_count") &&
+	    (!read_uint (map, "child_chunk_count", &child_count) || child_count < 2 || child_count > 64))
+		return parse_fail (error, "child_chunk_count");
+	if (yaml_mapping_has_member (map, "elongation") &&
+	    (!read_float (map, "elongation", &elongation) || elongation < 1.0f || elongation > 50.0f))
+		return parse_fail (error, "elongation");
+	if (yaml_mapping_has_member (map, "grain_axis") &&
+	    (!read_fixed (map, "grain_axis", grain, 3) || !(v3_len (grain) > 1.0e-6f)))
+		return parse_fail (error, "grain_axis");
 	has_impact = yaml_mapping_has_member (map, "impact_point");
 	if (has_impact && !read_fixed (map, "impact_point", impact, 3))
 		return parse_fail (error, "impact_point");
@@ -2510,6 +3570,10 @@ lrg_fracture_load_from_data (LrgFracture  *self,
 	if (list == NULL || yaml_node_get_node_type (list) != YAML_NODE_SEQUENCE)
 		return parse_fail (error, "chunks is not a list");
 	seq = yaml_node_get_sequence (list);
+	/* a build makes at most a few chunks per seed (components); a longer
+	 * list is not ours, and v1 bond recovery is quadratic in it */
+	if (yaml_sequence_get_length (seq) > 16u * LRG_FRACTURE_MAX_CHUNKS)
+		return parse_fail (error, "too many chunks");
 	chunks = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_fracture_chunk_unref);
 	for (i = 0; i < yaml_sequence_get_length (seq); i++)
 	{
@@ -2525,6 +3589,39 @@ lrg_fracture_load_from_data (LrgFracture  *self,
 		g_ptr_array_add (chunks, c);
 	}
 
+	/* bonds: stored since version 2, recomputed from geometry before */
+	if (version >= 2 && yaml_mapping_has_member (map, "bonds"))
+	{
+		if (!parse_bonds (map, chunks->len, bonds))
+			return parse_fail (error, "bonds");
+	}
+	else
+	{
+		bonds_from_chunks (self, chunks, bonds);
+	}
+	/* neighbour lists follow the bonds */
+	for (i = 0; i < chunks->len; i++)
+	{
+		LrgFractureChunk *c = g_ptr_array_index (chunks, i);
+		GArray           *nb = g_array_new (FALSE, FALSE, sizeof (guint32));
+
+		for (j = 0; j < bonds->len; j++)
+		{
+			const Bond *bd = &g_array_index (bonds, Bond, j);
+
+			if (bd->a == i)
+				g_array_append_val (nb, bd->b);
+			else if (bd->b == i)
+				g_array_append_val (nb, bd->a);
+		}
+		sort_uints ((guint32 *) nb->data, nb->len);
+		g_free (c->neighbors);
+		c->n_neighbors = nb->len;
+		c->neighbors = (guint32 *) g_array_free (nb, FALSE);
+	}
+	if (!parse_children (self, map, chunks, depth, children, error))
+		return FALSE;
+
 	/* Commit. */
 	g_object_freeze_notify (G_OBJECT (self));
 	g_object_set (self, "seed-mode", mode, "chunk-count", chunk_count, "seed", seed,
@@ -2538,8 +3635,17 @@ lrg_fracture_load_from_data (LrgFracture  *self,
 		g_array_append_vals (self->seeds, seeds, n_seeds);
 	g_ptr_array_unref (self->chunks);
 	self->chunks = g_steal_pointer (&chunks);
+	self->pattern = pattern;
+	self->child_count = child_count;
+	self->elongation = elongation;
+	lrg_fracture_set_grain_axis (self, grain);
+	g_array_set_size (self->bonds, 0);
+	g_array_append_vals (self->bonds, bonds->data, bonds->len);
+	g_ptr_array_unref (self->children);
+	self->children = g_steal_pointer (&children);
 	return TRUE;
 }
+
 
 gboolean
 lrg_fracture_load_from_file (LrgFracture  *self,

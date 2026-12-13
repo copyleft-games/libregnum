@@ -1315,6 +1315,7 @@ SOURCES := \
 	src/physics/lrg-ragdoll.c \
 	src/physics/lrg-cloth.c \
 	src/physics/lrg-fracture.c \
+	src/physics/lrg-fracture-geometry.c \
 	src/debug/lrg-profiler.c \
 	src/debug/lrg-gpu-timer.c \
 	src/debug/lrg-frame-capture.c \
