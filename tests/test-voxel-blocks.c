@@ -506,6 +506,83 @@ test_volume_bytes (void)
 	}
 }
 
+/* ==========================================================================
+ * Mods: LrgVoxelBlockProvider
+ * ========================================================================== */
+
+/* A provider adding two blocks from YAML, or a broken document. */
+#define TEST_TYPE_BLOCK_MOD (test_block_mod_get_type ())
+G_DECLARE_FINAL_TYPE (TestBlockMod, test_block_mod, TEST, BLOCK_MOD, GObject)
+
+struct _TestBlockMod
+{
+	GObject  parent_instance;
+	gboolean broken;
+};
+
+static gboolean
+test_block_mod_add_blocks (LrgVoxelBlockProvider  *provider,
+                           LrgVoxelBlockRegistry  *registry,
+                           GError                **error)
+{
+	TestBlockMod *self = TEST_BLOCK_MOD (provider);
+	const gchar  *doc = self->broken ? "blocks:\n  - color: \"#ff0000\"\n"
+	                                 : "blocks:\n  - name: marble\n    color: \"#f0f0f0\"\n"
+	                                   "  - name: lava\n    color: \"#ff6020\"\n    emission: 15\n";
+
+	return lrg_voxel_block_registry_load_from_data (registry, doc, -1, NULL, error);
+}
+
+static void
+test_block_mod_provider_init (LrgVoxelBlockProviderInterface *iface)
+{
+	iface->add_blocks = test_block_mod_add_blocks;
+}
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (TestBlockMod, test_block_mod, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_VOXEL_BLOCK_PROVIDER, test_block_mod_provider_init))
+
+static void
+test_block_mod_class_init (TestBlockModClass *klass)
+{
+}
+
+static void
+test_block_mod_init (TestBlockMod *self)
+{
+}
+
+/* A provider appends after the game's blocks, in order; a broken one
+ * fails without adding anything; a mod manager with no mods succeeds and
+ * changes nothing. */
+static void
+test_block_provider (void)
+{
+	g_autoptr(LrgVoxelBlockRegistry) reg = lrg_voxel_block_registry_new ();
+	g_autoptr(TestBlockMod)          mod = g_object_new (TEST_TYPE_BLOCK_MOD, NULL);
+	g_autoptr(TestBlockMod)          bad = g_object_new (TEST_TYPE_BLOCK_MOD, NULL);
+	g_autoptr(LrgModManager)         manager = lrg_mod_manager_new ();
+	g_autoptr(GError)                error = NULL;
+	guint                            before;
+
+	g_assert_cmpuint (lrg_voxel_block_registry_add (reg, "stone", NULL), ==, 1);
+	g_assert_true (lrg_voxel_block_provider_add_blocks (LRG_VOXEL_BLOCK_PROVIDER (mod), reg, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_voxel_block_registry_lookup (reg, "marble"), ==, 2);
+	g_assert_cmpuint (lrg_voxel_block_registry_lookup (reg, "lava"), ==, 3);
+
+	before = lrg_voxel_block_registry_get_count (reg);
+	bad->broken = TRUE;
+	g_assert_false (lrg_voxel_block_provider_add_blocks (LRG_VOXEL_BLOCK_PROVIDER (bad), reg, &error));
+	g_assert_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE);
+	g_clear_error (&error);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_count (reg), ==, before);
+
+	g_assert_true (lrg_mod_manager_add_voxel_blocks (manager, reg, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_count (reg), ==, before);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -522,6 +599,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/volume/rotate-mirror", test_volume_rotate_mirror);
 	g_test_add_func ("/voxel/volume/paste", test_volume_paste);
 	g_test_add_func ("/voxel/volume/bytes", test_volume_bytes);
+	g_test_add_func ("/voxel/registry/mod-provider", test_block_provider);
 
 	return g_test_run ();
 }

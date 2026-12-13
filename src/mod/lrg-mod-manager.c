@@ -965,6 +965,34 @@ lrg_mod_manager_collect_item_defs (LrgModManager *self)
     return result;
 }
 
+gboolean
+lrg_mod_manager_add_voxel_blocks (LrgModManager          *self,
+                                  LrgVoxelBlockRegistry  *registry,
+                                  GError                **error)
+{
+    guint i;
+
+    g_return_val_if_fail (LRG_IS_MOD_MANAGER (self), FALSE);
+    g_return_val_if_fail (registry != NULL, FALSE);
+    g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+    /* load order: the same mods in the same order give the same ids */
+    for (i = 0; i < self->loaded_mods->len; i++)
+    {
+        LrgMod           *mod = g_ptr_array_index (self->loaded_mods, i);
+        g_autoptr(GError) local = NULL;
+
+        if (!LRG_IS_VOXEL_BLOCK_PROVIDER (mod))
+            continue;
+        if (!lrg_voxel_block_provider_add_blocks (LRG_VOXEL_BLOCK_PROVIDER (mod), registry, &local))
+        {
+            g_propagate_prefixed_error (error, g_steal_pointer (&local), "mod '%s': ", lrg_mod_get_id (mod));
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
 /*
  * lrg_mod_manager_collect_dialog_trees:
  * @self: a #LrgModManager

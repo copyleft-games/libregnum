@@ -3336,6 +3336,187 @@ sfx_teardown (gpointer state)
 	g_free (st);
 }
 
+/* --------------------------------------------------------------------------
+ * voxel-*: the voxel module's hot paths (0.15.0)
+ *   voxel-mesh      greedy meshing with ambient occlusion, 4 rough chunks a frame
+ *   voxel-generate  noise terrain, 4 new chunks a frame
+ *   voxel-light     a lamp placed and removed a frame, relit to idle
+ *   voxel-stream    a viewer walking 2 voxels a frame through a streamed world
+ * -------------------------------------------------------------------------- */
+
+typedef struct
+{
+	LrgVoxelWorld          *world;
+	LrgVoxelNoiseGenerator *generator;
+	LrgVoxelMesher         *mesher;
+	LrgVoxelLighting       *lighting;
+	LrgVoxelStreamer       *streamer;
+	LrgVoxelRenderer       *renderer;
+	guint                   viewer;
+	guint16                 lamp;
+	guint64                 sink;
+} VoxelBenchState;
+
+/* voxel_bench_world:
+ * A world whose registry has the noise generator's blocks and a lamp. */
+static VoxelBenchState *
+voxel_bench_world (void)
+{
+	VoxelBenchState       *st = g_new0 (VoxelBenchState, 1);
+	LrgVoxelBlockRegistry *reg;
+	guint16                id;
+
+	st->world = lrg_voxel_world_new ();
+	reg = lrg_voxel_world_get_registry (st->world);
+	id = lrg_voxel_block_registry_add (reg, "stone", NULL);
+	lrg_voxel_block_registry_set_color (reg, id, 138, 141, 145, 255);
+	id = lrg_voxel_block_registry_add (reg, "dirt", NULL);
+	lrg_voxel_block_registry_set_color (reg, id, 122, 84, 52, 255);
+	id = lrg_voxel_block_registry_add (reg, "grass", NULL);
+	lrg_voxel_block_registry_set_color (reg, id, 95, 158, 60, 255);
+	st->lamp = lrg_voxel_block_registry_add (reg, "lamp", NULL);
+	lrg_voxel_block_registry_set_emission (reg, st->lamp, 15);
+	st->generator = lrg_voxel_noise_generator_new (reg, 7);
+	return st;
+}
+
+static void
+voxel_bench_teardown (gpointer state)
+{
+	VoxelBenchState *st = state;
+
+	/* workers stop before the world goes; GPU meshes before the window */
+	g_clear_object (&st->streamer);
+	if (st->renderer != NULL)
+		lrg_voxel_renderer_release_gpu (st->renderer);
+	g_clear_object (&st->renderer);
+	g_clear_object (&st->lighting);
+	g_clear_object (&st->mesher);
+	g_clear_object (&st->generator);
+	g_clear_object (&st->world);
+	g_free (st);
+}
+
+/* voxel-mesh: 4 x 2 x 4 generated chunks, then 4 of them meshed a frame */
+static gpointer
+voxel_mesh_setup (void)
+{
+	VoxelBenchState *st = voxel_bench_world ();
+	gint             cx;
+	gint             cy;
+	gint             cz;
+
+	for (cz = 0; cz < 4; cz++)
+		for (cy = 0; cy < 2; cy++)
+			for (cx = 0; cx < 4; cx++)
+			{
+				g_autoptr(LrgVoxelChunk) c = lrg_voxel_generator_generate (LRG_VOXEL_GENERATOR (st->generator),
+				                                                           cx, cy, cz);
+
+				lrg_voxel_world_insert_chunk (st->world, cx, cy, cz, c);
+			}
+	st->mesher = lrg_voxel_mesher_new (lrg_voxel_world_get_registry (st->world));
+	return st;
+}
+
+static void
+voxel_mesh_frame (gpointer state,
+                  guint    frame_index)
+{
+	VoxelBenchState *st = state;
+	guint            i;
+
+	for (i = 0; i < 4; i++)
+	{
+		guint                       k = (frame_index * 4 + i) % 32;
+		g_autoptr(LrgVoxelMeshData) opaque = lrg_voxel_mesh_data_new ();
+		g_autoptr(LrgVoxelMeshData) transparent = lrg_voxel_mesh_data_new ();
+
+		lrg_voxel_mesher_mesh_chunk (st->mesher, st->world, (gint) (k % 4), (gint) ((k / 4) % 2),
+		                             (gint) (k / 8), opaque, transparent);
+		st->sink += lrg_voxel_mesh_data_get_vertex_count (opaque);
+	}
+}
+
+/* voxel-generate: 4 new chunks a frame from the default noise terrain */
+static gpointer
+voxel_generate_setup (void)
+{
+	return voxel_bench_world ();
+}
+
+static void
+voxel_generate_frame (gpointer state,
+                      guint    frame_index)
+{
+	VoxelBenchState *st = state;
+	guint            i;
+
+	for (i = 0; i < 4; i++)
+	{
+		g_autoptr(LrgVoxelChunk) c = lrg_voxel_generator_generate (LRG_VOXEL_GENERATOR (st->generator),
+		                                                           (gint) (frame_index * 4 + i), 0, 0);
+
+		st->sink += lrg_voxel_chunk_get_revision (c);
+	}
+}
+
+/* voxel-light: 3 x 1 x 3 lit chunks; a lamp in the middle comes and goes */
+static gpointer
+voxel_light_setup (void)
+{
+	VoxelBenchState *st = voxel_mesh_setup ();
+
+	st->lighting = lrg_voxel_lighting_new (st->world);
+	lrg_voxel_lighting_light_all (st->lighting);
+	return st;
+}
+
+static void
+voxel_light_frame (gpointer state,
+                   guint    frame_index)
+{
+	VoxelBenchState *st = state;
+
+	lrg_voxel_world_set_voxel (st->world, 64, 40, 64, (frame_index % 2 == 0) ? st->lamp : LRG_VOXEL_AIR);
+	while (!lrg_voxel_lighting_is_idle (st->lighting))
+		st->sink += lrg_voxel_lighting_update (st->lighting);
+}
+
+/* voxel-stream: a streamer (radius 6, workers) and a renderer follow a
+ * viewer walking along +X; the frame runs the main thread's share */
+static gpointer
+voxel_stream_setup (void)
+{
+	VoxelBenchState *st = voxel_bench_world ();
+
+	st->renderer = lrg_voxel_renderer_new (st->world);
+	st->lighting = lrg_voxel_lighting_new (st->world);
+	st->streamer = lrg_voxel_streamer_new (st->world, LRG_VOXEL_GENERATOR (st->generator));
+	lrg_voxel_streamer_set_renderer (st->streamer, st->renderer);
+	lrg_voxel_streamer_set_lighting (st->streamer, st->lighting);
+	lrg_voxel_streamer_set_load_radius (st->streamer, 6);
+	lrg_voxel_streamer_set_height_range (st->streamer, -1, 2);
+	st->viewer = lrg_voxel_streamer_add_viewer (st->streamer, 0.0, 30.0, 0.0);
+	/* start from a loaded neighbourhood, like a game after its loading screen */
+	lrg_voxel_streamer_wait_idle (st->streamer, 60000);
+	return st;
+}
+
+static void
+voxel_stream_frame (gpointer state,
+                    guint    frame_index)
+{
+	VoxelBenchState      *st = state;
+	LrgVoxelStreamerStats stats;
+
+	lrg_voxel_streamer_set_viewer (st->streamer, st->viewer, (gdouble) frame_index * 2.0, 30.0, 0.0);
+	lrg_voxel_streamer_update (st->streamer);
+	lrg_voxel_renderer_update (st->renderer, (gfloat) frame_index * 2.0f, 30.0f, 0.0f);
+	lrg_voxel_streamer_get_stats (st->streamer, &stats);
+	st->sink += stats.loaded;
+}
+
 /* ==========================================================================
  * Driver
  * ========================================================================== */
@@ -3397,6 +3578,14 @@ static const BenchScenario scenarios[] = {
 	  bus_setup, bus_frame, bus_teardown },
 	{ "procgen", "a 96x64 BSP dungeon recipe and a 96x64 cave map generated a frame",
 	  procgen_setup, procgen_frame, procgen_teardown },
+	{ "voxel-mesh", "4 rough 32^3 voxel chunks greedy-meshed with ambient occlusion a frame",
+	  voxel_mesh_setup, voxel_mesh_frame, voxel_bench_teardown },
+	{ "voxel-generate", "4 voxel chunks of noise terrain generated a frame",
+	  voxel_generate_setup, voxel_generate_frame, voxel_bench_teardown },
+	{ "voxel-light", "a lamp placed and removed a frame in 32 lit chunks, relit to idle",
+	  voxel_light_setup, voxel_light_frame, voxel_bench_teardown },
+	{ "voxel-stream", "a streamed voxel world (radius 6) following a viewer walking 2 voxels a frame",
+	  voxel_stream_setup, voxel_stream_frame, voxel_bench_teardown },
 	{ "transforms", "world position/rotation/scale of 128 transform chains 16 deep",
 	  xform_setup, xform_frame, xform_teardown },
 	{ "object-pool", "4000 pool acquisitions, 4 active walks, 4000 releases a frame",

@@ -44,6 +44,8 @@ blocks:
 
 Modes: `opaque` (hides neighbours), `cutout` (alpha test), `transparent`, `liquid` (not collidable), `invisible` (not meshed, collidable).
 
+Mods add blocks with `LrgVoxelBlockProvider` (`add_blocks (registry)`); the game calls `lrg_mod_manager_add_voxel_blocks (manager, registry, &error)` after its own registry, so ids follow mod load order.
+
 ## Picking and editing (raycast-editing.org)
 
 ```c
@@ -161,6 +163,8 @@ lrg_voxel_body_add_to_dynamics (body, dynamics, 1.0f, &error); /* sync(), get_tr
 - world3d: `LrgVoxelWorldComponent` (`asset-path` .rvworld, streams around the camera, chunks as render items via `lrg_voxel_renderer_foreach_mesh()`, static bodies in world3d physics; call `lrg_world3d_ensure_physics()` first in tests) and `LrgVoxelModelComponent` (static, flipbook, or `rig()` for an animator). Level kinds `voxel-world` and `voxel-model` (`asset:`).
 - Debris GrlModels drawn with the light set's shader: reset `materials[0].shader` to the default before unloading, or raylib unloads the shared shader.
 - Example: `game-voxel-world --scene island --view explosion` (watchtower blast at frame 30; E blasts, F5/F9 quick-save/rollback).
+- Playable knight: `game-voxel-world --play` (island; mouse look, WASD, Space jump, LMB dig, RMB build, 1-9 block, V first/third person, H free camera); `--tour DIR` writes 8 deterministic PNGs (overview, house, rock, knight, dig, build, night, explosion); `--self-test` also checks the knight (walk, jump, build, dig) into `voxel-knight-report.yaml`. Pattern to copy: `hero_init`/`hero_move`/`hero_aim`/`hero_dig`/`hero_place` in `examples/game-voxel-world.c`; tint the skinned mesh from `lrg_voxel_world_get_light()` since it draws with its own shader.
+- Benches: `lrg-bench -s voxel-mesh|voxel-generate|voxel-light|voxel-stream` (`docs/modules/voxel/performance.org`). Guide: `docs/guides/voxel-game.org`.
 
 ## Editor (docs/editor/voxel-tools.org)
 

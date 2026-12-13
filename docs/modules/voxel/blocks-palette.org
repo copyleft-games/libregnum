@@ -88,6 +88,20 @@ blocks:
 
 Loading is all or nothing: every block is parsed and checked (unknown keys, bad values, names defined twice or already registered) before any is added, and a failure (=LRG_VOXEL_ERROR_PARSE=; =LRG_VOXEL_ERROR_IO= for an unreadable file) leaves the registry exactly as it was.
 
+** Blocks from mods
+:PROPERTIES:
+:CUSTOM_ID: blocks-mods
+:END:
+A mod adds blocks by implementing =LrgVoxelBlockProvider= ([[file:../mod/providers.org::#voxel-block-provider][providers]]). Load the game's own registry first, then let the mods append:
+
+#+begin_src c
+lrg_voxel_block_registry_load_from_file (reg, "data/blocks.yaml", &error);
+if (!lrg_mod_manager_add_voxel_blocks (lrg_mod_manager_get_default (), reg, &error))
+    g_printerr ("%s\n", error->message);   /* "mod 'id': ..." */
+#+end_src
+
+Ids follow registration order, so they are stable for a given set of mods in a given load order; a world saved with mods should be loaded with the same mods. Mod blocks render, light and collide like any other.
+
 ** LrgVoxelPalette
 :PROPERTIES:
 :CUSTOM_ID: lrg-voxel-palette

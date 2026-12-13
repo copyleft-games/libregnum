@@ -149,3 +149,4 @@ Physics-world integration: =tests/test-physics-bodies.c= (=/physics-bodies/chara
 - [[file:collision-mesh.org][LrgCollisionMesh]] - the geometry queries underneath
 - [[file:dynamics.org][LrgDynamicsWorld]] - the physics world and its queries
 - [[file:../world3d/components.org::#physics-character][Character controllers in a 3D world]]
+- [[file:../voxel/physics.org][Voxel physics]] - =LrgVoxelCollider= collision meshes for voxel worlds, and the block-game box mover =lrg_voxel_world_move_aabb()=

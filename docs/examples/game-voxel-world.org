@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum examples
 #+created: 2026-12-12T16:00:00-05:00
-#+updated: 2026-12-12T21:30:00-05:00
-#+version: 0.4
+#+updated: 2026-12-12T23:00:00-05:00
+#+version: 0.5
 
 * Voxel world
 :PROPERTIES:
@@ -50,6 +50,8 @@ cd examples
 ./build/release/examples/game-voxel-world --scene island --view house --screenshot house.png
 ./build/release/examples/game-voxel-world --scene island --unlit --screenshot unlit.png
 ./build/release/examples/game-voxel-world --self-test --out /tmp/voxel
+./build/release/examples/game-voxel-world --play
+./build/release/examples/game-voxel-world --tour /tmp/voxel-tour
 #+end_src
 
 | Option | Meaning |
@@ -64,8 +66,12 @@ cd examples
 | =--blocks PATH= | block registry YAML (default =data/voxel/blocks.yaml=) |
 | =--unlit= | raylib's default shader with the mesher's face shading instead of the light set |
 | =--screenshot PATH=, =--frames N= | wait until the view has streamed in, save a PNG after N frames (fixed 1/60 s steps) and exit |
-| =--self-test=, =--out DIR= | headless: build the island, mesh it, pick the roof with a ray, save and reload every chunk through region files, stream a small radius of the recipe, and write =voxel-world-report.yaml= (=tests/test-examples-smoke.sh= runs it) |
+| =--self-test=, =--out DIR= | headless: build the island, mesh it, pick the roof with a ray, save and reload every chunk through region files, stream a small radius of the recipe, and write =voxel-world-report.yaml=; then rig the knight, walk it a second, jump, build a block and dig the one under its feet, and write =voxel-knight-report.yaml= (=tests/test-examples-smoke.sh= runs it) |
+| =--play= | island scene with the voxel knight under your control (see [[#game-voxel-world-knight][the knight]]) |
+| =--tour DIR= | island scene: play the scripted tour (eight stops: overview, house, rock, knight, dig, build, night, explosion) at fixed 1/60 s steps and write =DIR/voxel-tour-NN-name.png= for each, then exit |
 | =--width=, =--height= | window size (default 1920 x 1080) |
+
+Knight keys (=--play=, or H in the island scene): the mouse looks (the cursor is captured), W A S D walk relative to the view, Space jumps, left click digs, right click builds with the chosen block, 1 .. 9 pick the block (planks, brick, stone, glass, lamp, torch, gold, leaves, roof), V switches first and third person, the wheel sets the third-person distance, H gives the free camera back.
 
 Keys: arrows or right mouse drag to orbit, wheel or +/- to zoom, W A S D to walk the stream scene, T to run the clock (12 game hours a minute), N to flip between 10:00 and 22:00, and in the island scene E to blast where the camera looks, F5 to quick-save and F9 to roll back (=LrgSimStateful=), Space to toggle the automatic orbit, Esc to quit. In the stream scene the camera never dips below the ground under it.
 
@@ -129,6 +135,36 @@ build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view
 #+caption: The smooth rock: surface nets over a graded density field, meeting blocky ground without gaps.
 [[file:images/game-voxel-world-rock.png]]
 
+*** The tour
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-tour
+:END:
+=--tour DIR= plays these stops on the island and writes one picture each (the images below are its output at 1920 x 1080):
+
+#+caption: 1. Overview at 10:00.
+[[file:images/voxel-tour-01-overview.png]]
+
+#+caption: 2. The cottage.
+[[file:images/voxel-tour-02-house.png]]
+
+#+caption: 3. The smooth rock (surface nets).
+[[file:images/voxel-tour-03-rock.png]]
+
+#+caption: 4. The knight walking: a rigged LrgVoxelRig on an LrgSkinnedMesh, playing its walk clip while lrg_voxel_world_move_aabb() moves it.
+[[file:images/voxel-tour-04-knight.png]]
+
+#+caption: 5. First person: a tunnel dug into the hillside; the aimed block is outlined.
+[[file:images/voxel-tour-05-dig.png]]
+
+#+caption: 6. Building at dusk: a gate of planks and glass with a lamp on top; the lamp's block light reaches the knight.
+[[file:images/voxel-tour-06-build.png]]
+
+#+caption: 7. Night at the cottage.
+[[file:images/voxel-tour-07-night.png]]
+
+#+caption: 8. The watchtower toppling, 30 frames after the blast.
+[[file:images/voxel-tour-08-explosion.png]]
+
 ** How it is built
 :PROPERTIES:
 :CUSTOM_ID: game-voxel-world-code
@@ -187,4 +223,19 @@ build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view
 6. *Quick save:*
    - F5 saves the world's simulation state into an =LrgStateBuffer=.
    - F9 loads it back: every chunk edited since is restored from the world's pre-edit copies ([[file:../modules/voxel/save-replay-net.org::#voxel-save-rollback][rollback]]), then the lighting is redone.
+
+*** The knight (island scene)
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-knight
+:END:
+1. *Rig* (=hero_init()=):
+   - =lrg_voxel_model_new_from_file()= loads =data/voxel/knight.vox=; libregnum's =.vox= node attributes carry each part's bone, parent and pivot.
+   - =lrg_voxel_rig_build_skeleton()= makes one bone per part; =lrg_voxel_rig_build_skinned_mesh()= meshes the parts into one =LrgSkinnedMesh=.
+   - An =LrgAnimator= gets two keyframed clips, idle and walk (built bone by bone with hand-made quaternions, see =hero_key()=).
+   - The bind pose's bounds give the offset that stands the feet at the origin.
+2. *Movement* (=hero_move()=): input relative to the view's yaw, gravity and jumps, then =lrg_voxel_world_move_aabb()= with a 0.3 x 1.8 box and a 1.05 step height; the knight turns toward its motion and switches between idle and walk.
+3. *Camera* (=hero_eye()=): first person at eye height, or third person behind and above the head.
+4. *Digging and building* (=hero_aim()=, =hero_dig()=, =hero_place()=): a ray from the eye (=lrg_voxel_world_raycast()=, 7 blocks of reach); digging clears the voxel and its density (smooth rock dents); building goes in front of the hit face unless it would overlap the knight's box. Lighting, meshes and collision follow the world's signals.
+5. *Light* (=hero_light()=): the skinned mesh draws with its own shader, so it is tinted from the voxel light where it stands: sky light scaled by the sun's height, or warm block light near torches and lamps.
+6. *The tour* (=tour_stops=): a table of stops; each stop sets its scene on its first frame and scripts the knight per frame, and the frame loop writes a PNG at each stop's end.
 

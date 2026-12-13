@@ -35,7 +35,7 @@ CASES=(
 	'image-quality-showcase|--out OUT --size 320x160|image-quality-showcase.png'
 	'sdf-portrait|--out OUT --size 80x100 --samples 1|sdf-portrait.png'
 	'frame-layout-poster|--out OUT --size 480x270 --debug-boxes|frame-layout-poster.png frame-layout-poster-debug.png'
-	'game-voxel-world|--self-test --out OUT|voxel-world-report.yaml regions/r.0.0.0.rvreg'
+	'game-voxel-world|--self-test --out OUT|voxel-world-report.yaml regions/r.0.0.0.rvreg voxel-knight-report.yaml'
 	'voxel-model-viewer|--self-test --out OUT|voxel-model-viewer-report.yaml knight.vox knight.qb knight.rvoxel knight.rvoxel.bin'
 )
 

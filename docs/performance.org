@@ -55,6 +55,10 @@ bench/build/release/bench/lrg-bench -l           # list scenarios
 | =autosave-sync= | the same save made with =lrg_save_manager_save()= (on the frame)          |
 | =analytics=     | an analytics event a frame, HTTP backend, 20 ms localhost collector       |
 | =procgen=       | a 96x64 BSP =LrgProcgenDungeon= recipe (connect, start/exit, 32 spawns) and a 96x64 =LrgProcgenCaves= map generated a frame, new seed each frame (level-load cost, not per-frame; see [[#procgen-terrain-pass][the procgen and terrain pass]]) |
+| =voxel-mesh=    | 4 rough 32^3 voxel chunks greedy-meshed with ambient occlusion a frame (see [[file:modules/voxel/performance.org][voxel performance]]) |
+| =voxel-generate= | 4 voxel chunks of noise terrain generated a frame |
+| =voxel-light=   | a lamp placed and removed a frame in 32 lit voxel chunks, relit to idle |
+| =voxel-stream=  | a streamed voxel world (radius 6, worker threads) following a viewer walking 2 voxels a frame: the main thread's share |
 | =despawn=       | 4000 sprite objects, 1000 removed and 1000 spawned every 60 frames        |
 | =first-use=     | water, billboards, grass, clouds, lit batch, skinned actors, colour grade, heat haze, sharpen: built in setup, first drawn at measured frame 100 |
 | =first-use-queue= | =first-use= with the prewarm queue run to the end in setup             |

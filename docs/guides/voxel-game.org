@@ -1,0 +1,280 @@
+#+title: Making a voxel game
+#+description: From an empty project to a playable voxel world in libregnum 0.15.0: blocks, a fixed or streamed world, drawing and lighting, a player who walks, jumps, digs and builds, a rigged voxel character, saving, destruction, levels and the editor, networking, performance and tests
+#+authors: Zach Podbielniak
+#+categories: libregnum voxel guide tutorial
+#+created: 2026-12-12T20:00:00-05:00
+#+updated: 2026-12-12T20:00:00-05:00
+#+version: 0.15.0
+
+* Making a voxel game
+:PROPERTIES:
+:CUSTOM_ID: voxel-game-guide
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Making a voxel game
+#+end_quote
+
+This guide builds a block game step by step with the [[file:../modules/voxel/index.org][voxel module]]: a block registry, a world (hand-built or generated and streamed), drawing with the forward light set, flood-fill light, a player that walks, jumps, digs and builds, a rigged voxel knight, saving, explosions, levels and the editor, then networking, performance and tests. Every step is in the example [[file:../examples/game-voxel-world.org][game-voxel-world]] (=examples/game-voxel-world.c=); run =game-voxel-world --scene island --play= to try the result, or =--tour DIR= for the screenshots below.
+
+** Overview
+:PROPERTIES:
+:CUSTOM_ID: overview
+:END:
+| Piece | Type | File | Page |
+|-------+------+------+------|
+| Block types | =LrgVoxelBlockRegistry= | =blocks.yaml= | [[file:../modules/voxel/blocks-palette.org][Blocks and palettes]] |
+| The world | =LrgVoxelWorld= (32^3 chunks) | - | [[file:../modules/voxel/world.org][World]] |
+| Terrain from noise | =LrgVoxelNoiseGenerator= | =.rvgen= recipe | [[file:../modules/voxel/generator.org][Generation]] |
+| Loading around the player | =LrgVoxelStreamer= | - | [[file:../modules/voxel/streaming.org][Streaming]] |
+| Meshes and drawing | =LrgVoxelRenderer= | - | [[file:../modules/voxel/rendering.org][Rendering]] |
+| Sky and block light | =LrgVoxelLighting= | - | [[file:../modules/voxel/lighting.org][Lighting]] |
+| Picking, digging, building | =lrg_voxel_world_raycast()=, =LrgVoxelEditBatch= | - | [[file:../modules/voxel/raycast-editing.org][Ray casts and editing]] |
+| Walking | =lrg_voxel_world_move_aabb()= or =LrgVoxelCollider= | - | [[file:../modules/voxel/physics.org][Physics]] |
+| Characters and props | =LrgVoxelModel=, =LrgVoxelRig= | =.vox=, =.qb=, =.rvoxel= | [[file:../modules/voxel/models.org][Models]], [[file:../modules/voxel/rigging-animation.org][Rigging]] |
+| Saves | =LrgVoxelRegionStore= | =r.X.Y.Z.rvreg= | [[file:../modules/voxel/region-format.org][Region files]] |
+| Explosions | =lrg_voxel_world_carve_sphere()=, =LrgVoxelBody= | - | [[file:../modules/voxel/destruction.org][Destruction]] |
+| Levels, world3d | =LrgVoxelWorldComponent= | =.rvworld= | [[file:../modules/voxel/components-levels.org][Components and levels]] |
+| Editor | Voxels panel, =voxel.*= IPC | - | [[file:../editor/voxel-tools.org][Voxel tools]] |
+
+#+caption: The island at ten in the morning (=game-voxel-world --tour=, stop 1)
+[[file:../examples/images/voxel-tour-01-overview.png]]
+
+** Step 1: blocks
+:PROPERTIES:
+:CUSTOM_ID: step-blocks
+:END:
+A block is a name, a colour (or atlas tiles), a render mode and a few flags. The registry gives each a 16-bit id in file order; id 0 is air.
+
+#+begin_src yaml
+blocks:
+  - name: stone
+    color: "#8a8d91"
+    roughness: 0.95
+  - name: grass
+    color: "#5f9e3c"
+  - name: glass
+    color: "#c8e6ff66"
+    mode: transparent
+  - name: water
+    color: "#3a6fd066"
+    mode: liquid
+    collidable: false
+  - name: torch
+    color: "#ffb347"
+    emission: 14
+  - name: rock
+    color: "#7d766d"
+    smooth: true       # meshed with surface nets
+#+end_src
+
+#+begin_src C
+g_autoptr(LrgVoxelWorld) world = lrg_voxel_world_new ();
+LrgVoxelBlockRegistry   *reg = lrg_voxel_world_get_registry (world);
+
+if (!lrg_voxel_block_registry_load_from_file (reg, "data/voxel/blocks.yaml", &error))
+	return FALSE;
+stone = lrg_voxel_block_registry_lookup (reg, "stone");
+#+end_src
+
+Saved worlds store ids, so append new blocks at the end and never reorder. Mods add blocks through =LrgVoxelBlockProvider=.
+
+** Step 2: a world
+:PROPERTIES:
+:CUSTOM_ID: step-world
+:END:
+*A fixed world* is built in code (or in the editor) and saved whole. Batch the edits so neighbours re-mesh once:
+
+#+begin_src C
+g_autoptr(LrgVoxelEditBatch) b = lrg_voxel_edit_batch_new ();
+
+lrg_voxel_edit_batch_fill_box (b, -32, -2, -32, 31, -2, 31, stone);
+lrg_voxel_edit_batch_fill_box (b, -32, -1, -32, 31, -1, 31, grass);
+lrg_voxel_edit_batch_fill_sphere (b, 10.5, 2.5, -6.5, 3.0, rock);
+g_object_unref (lrg_voxel_edit_batch_apply (b, world));   /* the result is the undo batch */
+#+end_src
+
+*An endless world* comes from a generator recipe and a streamer that loads chunks around viewers on worker threads (libdex), nearest first, and unloads them behind:
+
+#+begin_src C
+g_autoptr(LrgVoxelNoiseGenerator) gen =
+	lrg_voxel_noise_generator_new_from_file (reg, "data/voxel/world.rvgen", &error);
+g_autoptr(LrgVoxelStreamer) streamer = lrg_voxel_streamer_new (world, LRG_VOXEL_GENERATOR (gen));
+
+lrg_voxel_streamer_set_load_radius (streamer, 12);         /* chunks */
+lrg_voxel_streamer_set_lod (streamer, 2, 6);               /* far rings at 2x and 4x */
+viewer = lrg_voxel_streamer_add_viewer (streamer, px, py, pz);
+/* every frame */
+lrg_voxel_streamer_set_viewer (streamer, viewer, px, py, pz);
+lrg_voxel_streamer_update (streamer);
+#+end_src
+
+The recipe holds the seed, biomes (height, surface blocks, trees), caves, ore veins and smooth regions; the same seed and coordinates always give the same chunk, in any order, so a save only needs the chunks players changed (step 8).
+
+** Step 3: drawing and light
+:PROPERTIES:
+:CUSTOM_ID: step-draw
+:END:
+The renderer keeps one GPU mesh per chunk (greedy quads with ambient occlusion; surface nets for smooth blocks), re-meshed after edits within a per-frame budget. Draw it with the light set's shader for the sun, fog, point lights and shadows:
+
+#+begin_src C
+renderer = lrg_voxel_renderer_new (world);
+lrg_voxel_streamer_set_renderer (streamer, renderer);        /* or update it yourself */
+lights = lrg_light_set_new ();
+lrg_voxel_renderer_set_shader (renderer, lrg_light_set_get_shader (lights));
+
+lighting = lrg_voxel_lighting_new (world);                   /* sky + block light, flood fill */
+lrg_voxel_streamer_set_lighting (streamer, lighting);        /* fixed worlds: lrg_voxel_lighting_light_all () */
+
+/* each frame, after the camera moved */
+lrg_voxel_lighting_update (lighting);                        /* fixed worlds; the streamer runs it otherwise */
+lrg_voxel_renderer_update (renderer, eye[0], eye[1], eye[2]);
+lrg_voxel_lighting_sync_light_set (lighting, lights, eye[0], eye[1], eye[2], 12, 1.6f);  /* torches */
+/* shadow maps first (lrg_shadow_renderer_*), then */
+lrg_light_set_apply (lights, eye[0], eye[1], eye[2]);
+lrg_camera_begin (LRG_CAMERA (camera));
+lrg_voxel_renderer_draw (renderer);
+lrg_camera_end (LRG_CAMERA (camera));
+#+end_src
+
+Flood-fill light is baked into the vertex colours, so caves are dark and the inside of a house is dim even at noon; =sync_light_set()= turns the nearest emitting blocks into real point lights so torches also light characters at night.
+
+#+caption: Night: emitting blocks become point lights (stop 7)
+[[file:../examples/images/voxel-tour-07-night.png]]
+
+** Step 4: a player that walks, digs and builds
+:PROPERTIES:
+:CUSTOM_ID: step-player
+:END:
+Block games move an axis-aligned box through the grid one axis at a time. =lrg_voxel_world_move_aabb()= does exactly that, with automatic step-up onto one-block ledges, and tells you whether the box stands on the ground:
+
+#+begin_src C
+gfloat       motion[3] = { dir_x * speed * dt, vy * dt, dir_z * speed * dt };
+LrgVoxelMove out;
+
+vy -= 26.0f * dt;                                     /* gravity */
+if (jump && grounded)
+	vy = 8.2f;
+lrg_voxel_world_move_aabb (world, feet, 0.3f, 1.8f, motion, 1.05f, &out);
+memcpy (feet, out.position, sizeof feet);
+grounded = out.grounded;
+if (out.hit_y)
+	vy = 0.0f;
+#+end_src
+
+Dig and build with a ray from the eye. The hit gives the voxel and the face it entered through; building goes in front of that face:
+
+#+begin_src C
+LrgVoxelRayHit hit;
+
+if (lrg_voxel_world_raycast (world, LRG_VOXEL_RAY_VISIBLE, eye[0], eye[1], eye[2],
+                             dir[0], dir[1], dir[2], 7.0, &hit))
+{
+	if (dig)
+		lrg_voxel_world_set_voxel (world, hit.x, hit.y, hit.z, LRG_VOXEL_AIR);
+	else
+	{
+		gint nx, ny, nz;
+
+		lrg_voxel_face_get_normal (hit.face, &nx, &ny, &nz);
+		/* skip when the new block would overlap the player's box */
+		lrg_voxel_world_set_voxel (world, hit.x + nx, hit.y + ny, hit.z + nz, planks);
+	}
+}
+#+end_src
+
+Lighting, meshes and collision follow the world's signals; nothing else has to be told. For capsule characters on slopes and stairs use =LrgVoxelCollider= with an =LrgCharacterController= instead (step 6), and for NPCs =LrgVoxelPathfinder= ([[file:../modules/voxel/navigation.org][navigation]]).
+
+#+caption: First person: digging down into the hill; the crosshair's block is outlined (stop 5)
+[[file:../examples/images/voxel-tour-05-dig.png]]
+
+** Step 5: a rigged voxel character
+:PROPERTIES:
+:CUSTOM_ID: step-character
+:END:
+Model the character in MagicaVoxel (or Qubicle) with one part per limb, or build it in code; libregnum's own =.vox= node attributes keep each part's bone, parent and pivot. =lrg_voxel_rig_build_skeleton()= makes one bone per part, =lrg_voxel_rig_build_skinned_mesh()= greedy-meshes each part in bind space into one =LrgSkinnedMesh=, and from there the whole animation system works unchanged: clips, the animator, state machines, IK, retargeted glTF clips, ragdolls.
+
+#+begin_src C
+model = lrg_voxel_model_new_from_file ("data/voxel/knight.vox", &error);
+skeleton = lrg_voxel_rig_build_skeleton (model);
+rig = lrg_voxel_rig_new (model, skeleton);
+mesh = lrg_voxel_rig_build_skinned_mesh (rig, 0, &error);
+animator = lrg_animator_new (skeleton);
+lrg_animator_add_clip (animator, "walk", walk);    /* keyframed per bone, or retargeted */
+lrg_animator_play (animator, moving ? "walk" : "idle");
+
+/* each frame */
+lrg_animator_update (animator, dt);
+lrg_skeleton_calculate_world_poses (skeleton);
+lrg_skinned_mesh_apply_skeleton (mesh, skeleton);
+lrg_skinned_mesh_draw (mesh, model_matrix);       /* GPU skinning */
+#+end_src
+
+Knight voxels are 1/16 of a block, so the knight stands 1.8 blocks tall; =voxel-model-viewer= shows the same rig with IK feet and a ragdoll. Static props are =LrgVoxelModel= too: mesh them once, or stamp them into the world (=voxel.import= in the editor, generator stamps for trees).
+
+#+caption: The knight walking past the cottage, third person (stop 4)
+[[file:../examples/images/voxel-tour-04-knight.png]]
+
+** Step 6: physics and explosions
+:PROPERTIES:
+:CUSTOM_ID: step-physics
+:END:
+=LrgVoxelCollider= keeps a collision mesh per chunk (greedy-merged faces of collidable blocks) for sweeps, character controllers and the dynamics world, rebuilt after edits. An explosion is a sphere carve plus a connectivity check: voxels that lost their support become =LrgVoxelBody= debris with mass and a box compound shape, and can be settled back into the world when they come to rest.
+
+#+begin_src C
+lrg_voxel_world_carve_sphere (world, x, y, z, 3.4, &undo);
+bodies = lrg_voxel_world_detach_islands (world, min, max, 20000, &error);
+for (i = 0; i < bodies->len; i++)
+	lrg_voxel_body_add_to_dynamics (g_ptr_array_index (bodies, i), dynamics, 1.0f, &error);
+#+end_src
+
+#+caption: The watchtower loses its base and topples (stop 8)
+[[file:../examples/images/voxel-tour-08-explosion.png]]
+
+** Step 7: building with the editor
+:PROPERTIES:
+:CUSTOM_ID: step-editor
+:END:
+Hand-built maps are easier in =lrgeditor=: Create > Voxel World writes =voxels/blocks.yaml= and =voxels/NAME.rvworld=, the Voxels panel gives add, remove, paint, box, line, fill, extrude and pick tools with mirroring, and saving the level writes the world's region files. Scripts and agents build through =lrgeditorctl voxel ...= or the =voxel_*= MCP tools. A level's =voxel-world= node becomes an =LrgVoxelWorldComponent= in the game (=lrg_level_instantiate_3d()=), which draws, lights, streams and collides on its own. See [[file:../editor/voxel-tools.org][Voxel worlds in the editor]].
+
+** Step 8: saving
+:PROPERTIES:
+:CUSTOM_ID: step-save
+:END:
+Only chunks a player changed are saved. A region store files them 16^3 chunks per compressed region file; the streamer loads stored chunks instead of generating them:
+
+#+begin_src C
+store = lrg_voxel_region_store_new ("saves/slot1/regions");
+lrg_voxel_streamer_set_region_store (streamer, store);       /* load stored chunks first */
+/* on save */
+if (!lrg_voxel_region_store_save_world (store, world, &error))
+	...
+#+end_src
+
+The world is also an =LrgSaveable= (one save id, flushes its store) and an =LrgSimStateful= for replays and rollback: quick-save with =lrg_sim_stateful_save_state()= into an =LrgStateBuffer= and roll back with =lrg_sim_stateful_load_state()= (F5 / F9 in the example). [[file:../modules/voxel/save-replay-net.org][Saves, replays and networking]].
+
+** Step 9: multiplayer edits
+:PROPERTIES:
+:CUSTOM_ID: step-net
+:END:
+Send edits, not chunks. Record the base revision of each chunk an edit touches (=lrg_voxel_edit_batch_record_revisions()=), serialize the batch (=lrg_voxel_edit_batch_to_bytes()=), and apply it on the other side with =lrg_voxel_edit_batch_apply_checked()=, which refuses a batch whose chunks changed since (=LRG_VOXEL_ERROR_STALE=): the server re-sends its truth. Late joiners get the region files of the modified chunks.
+
+** Step 10: performance
+:PROPERTIES:
+:CUSTOM_ID: step-performance
+:END:
+- *Budgets*: =lrg_voxel_renderer_set_mesh_budget()=, =lrg_voxel_streamer_set_integrate_budget()= and =lrg_voxel_lighting_set_budget()= cap the main thread's work per frame; workers do generation, lighting and meshing of loaded chunks.
+- *Batches*: one =LrgVoxelEditBatch= for a big edit re-meshes each chunk once.
+- *Load radius and LOD*: far rings at 2x and 4x cost a fraction of full chunks; keep the full-detail radius near the player.
+- *Measure*: =lrg-bench voxel-mesh=, =voxel-generate=, =voxel-stream= and =voxel-light= time the hot paths ([[file:../modules/voxel/performance.org][performance]]).
+
+** Step 11: tests
+:PROPERTIES:
+:CUSTOM_ID: step-tests
+:END:
+Everything but drawing runs headless, so game logic tests need no window: build a small world in a test, move the player box with =move_aabb()=, dig with =set_voxel()=, and assert on =get_voxel()= and the move result. Determinism checks compare =LrgSimStateful= checksums (=lrg_replay_check_golden()=). GPU checks go through =build-aux/xrun.sh=.
+
+** The example's tour
+:PROPERTIES:
+:CUSTOM_ID: tour
+:END:
+=game-voxel-world --scene island --tour DIR= plays a scripted tour and writes one 1920x1080 PNG per stop into =DIR=: overview, the cottage, the smooth rock, the knight walking, digging in first person, building at dusk, night, the explosion. It is deterministic (fixed time step), so the images double as a visual regression set. =--play= starts the same island with the knight under your control: W A S D walk, Space jumps, the mouse looks, left click digs, right click builds, 1 .. 9 pick a block, V switches first and third person, H returns to the free camera.
