@@ -1624,4 +1624,12 @@ typedef struct _LrgVoxelBody                LrgVoxelBody;
 typedef struct _LrgVoxelWorldComponent      LrgVoxelWorldComponent;
 typedef struct _LrgVoxelModelComponent      LrgVoxelModelComponent;
 
+/* Destructible environments (0.16) */
+typedef struct _LrgDestructionMaterial      LrgDestructionMaterial;
+typedef struct _LrgDestructible             LrgDestructible;
+typedef struct _LrgDestructibleInterface    LrgDestructibleInterface;
+typedef struct _LrgDestructionWorld         LrgDestructionWorld;
+typedef struct _LrgDebrisManager            LrgDebrisManager;
+typedef struct _LrgDestructionEffects       LrgDestructionEffects;
+
 G_END_DECLS

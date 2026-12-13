@@ -118,6 +118,7 @@ chunks:
 | =LRG_FRACTURE_MAX_CHUNKS= | 1024 seeds at most |
 | =LRG_FRACTURE_ERROR= / =lrg_fracture_error_quark()= | =LrgFractureError= (=lrg_fracture_error_get_type()=): =LRG_FRACTURE_ERROR_INVALID=, =LRG_FRACTURE_ERROR_NOT_CLOSED=, =LRG_FRACTURE_ERROR_NOT_CONVEX=, =LRG_FRACTURE_ERROR_NO_SOURCE=, =LRG_FRACTURE_ERROR_PARSE=, =LRG_FRACTURE_ERROR_NO_GPU= |
 | =LrgFractureSeedMode= (=lrg_fracture_seed_mode_get_type()=) | =LRG_FRACTURE_SEED_RANDOM=, =LRG_FRACTURE_SEED_IMPACT=, =LRG_FRACTURE_SEED_GRID=, =LRG_FRACTURE_SEED_CUSTOM= |
+| =LrgFracturePattern= (=lrg_fracture_pattern_get_type()=, 0.16) | =LRG_FRACTURE_PATTERN_VORONOI=, =LRG_FRACTURE_PATTERN_BRICK=, =LRG_FRACTURE_PATTERN_RADIAL=, =LRG_FRACTURE_PATTERN_SPLINTER=, =LRG_FRACTURE_PATTERN_SLICE=: the breaking style a [[file:../destruction/material.org][destruction material]] names |
 
 *** Properties
 :PROPERTIES:

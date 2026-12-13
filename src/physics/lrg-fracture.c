@@ -410,6 +410,28 @@ lrg_fracture_error_get_type (void)
 }
 
 GType
+lrg_fracture_pattern_get_type (void)
+{
+	static gsize type_id = 0;
+
+	if (g_once_init_enter (&type_id))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_FRACTURE_PATTERN_VORONOI, "LRG_FRACTURE_PATTERN_VORONOI", "voronoi" },
+			{ LRG_FRACTURE_PATTERN_BRICK, "LRG_FRACTURE_PATTERN_BRICK", "brick" },
+			{ LRG_FRACTURE_PATTERN_RADIAL, "LRG_FRACTURE_PATTERN_RADIAL", "radial" },
+			{ LRG_FRACTURE_PATTERN_SPLINTER, "LRG_FRACTURE_PATTERN_SPLINTER", "splinter" },
+			{ LRG_FRACTURE_PATTERN_SLICE, "LRG_FRACTURE_PATTERN_SLICE", "slice" },
+			{ 0, NULL, NULL }
+		};
+		GType t = g_enum_register_static (g_intern_static_string ("LrgFracturePattern"), values);
+
+		g_once_init_leave (&type_id, t);
+	}
+	return (GType) type_id;
+}
+
+GType
 lrg_fracture_seed_mode_get_type (void)
 {
 	static gsize type_id = 0;

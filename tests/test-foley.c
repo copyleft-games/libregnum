@@ -55,7 +55,7 @@ test_every_kind (void)
 {
     guint kind;
 
-    for (kind = LRG_FOLEY_FOOTSTEP_DIRT; kind <= LRG_FOLEY_RAIN_LOOP; kind++)
+    for (kind = LRG_FOLEY_FOOTSTEP_DIRT; kind <= LRG_FOLEY_COLLAPSE; kind++)
     {
         g_autoptr(GError) error = NULL;
         g_autoptr(GBytes) wav = lrg_foley_synthesize ((LrgFoleyKind)kind, 0, 0, &error);
@@ -92,7 +92,7 @@ test_determinism_and_variants (void)
 {
     guint kind;
 
-    for (kind = LRG_FOLEY_FOOTSTEP_DIRT; kind <= LRG_FOLEY_RAIN_LOOP; kind++)
+    for (kind = LRG_FOLEY_FOOTSTEP_DIRT; kind <= LRG_FOLEY_COLLAPSE; kind++)
     {
         g_autoptr(GBytes) a = lrg_foley_synthesize ((LrgFoleyKind)kind, 3, 0, NULL);
         g_autoptr(GBytes) b = lrg_foley_synthesize ((LrgFoleyKind)kind, 3, 0, NULL);
@@ -118,6 +118,56 @@ test_envelopes (void)
         /* the fade: the first and last samples are quiet */
         g_assert_cmpint (abs (sample_at (wav, 0)), <, 600);
         g_assert_cmpint (abs (sample_at (wav, n - 1)), <, 600);
+    }
+}
+
+/* zero_crossings:
+ * Sign changes per second: a rough brightness measure. */
+static gdouble
+zero_crossings (GBytes *wav)
+{
+    guint n = frame_count (wav);
+    guint count = 0;
+    guint i;
+
+    for (i = 1; i < n; i++)
+    {
+        if ((sample_at (wav, i - 1) < 0) != (sample_at (wav, i) < 0))
+            count++;
+    }
+    return (gdouble)count * LRG_FOLEY_DEFAULT_RATE / (gdouble)n;
+}
+
+static void
+test_destruction_sounds (void)
+{
+    g_autoptr(GBytes) glass = lrg_foley_synthesize (LRG_FOLEY_SHATTER_GLASS, 0, 0, NULL);
+    g_autoptr(GBytes) stone = lrg_foley_synthesize (LRG_FOLEY_BREAK_STONE, 0, 0, NULL);
+    g_autoptr(GBytes) boom = lrg_foley_synthesize (LRG_FOLEY_EXPLOSION, 0, 0, NULL);
+    g_autoptr(GBytes) ping = lrg_foley_synthesize (LRG_FOLEY_IMPACT_GLASS, 0, 0, NULL);
+    g_autoptr(GBytes) knock = lrg_foley_synthesize (LRG_FOLEY_IMPACT_WOOD, 0, 0, NULL);
+    guint kind;
+
+    /* glass is the brightest, the blast the darkest */
+    g_assert_cmpfloat (zero_crossings (glass), >, zero_crossings (stone));
+    g_assert_cmpfloat (zero_crossings (stone), >, zero_crossings (boom));
+    g_assert_cmpfloat (zero_crossings (ping), >, zero_crossings (knock) * 2.0);
+
+    /* every impact is front-loaded, like a footstep */
+    for (kind = LRG_FOLEY_IMPACT_STONE; kind <= LRG_FOLEY_IMPACT_METAL; kind++)
+    {
+        g_autoptr(GBytes) wav = lrg_foley_synthesize ((LrgFoleyKind)kind, 1, 0, NULL);
+        guint n = frame_count (wav);
+
+        g_assert_cmpfloat (rms (wav, 0, n / 4), >, rms (wav, n * 3 / 4, n) * 4.0);
+    }
+
+    /* a collapse keeps rumbling: its second half still carries energy */
+    {
+        g_autoptr(GBytes) wav = lrg_foley_synthesize (LRG_FOLEY_COLLAPSE, 0, 0, NULL);
+        guint n = frame_count (wav);
+
+        g_assert_cmpfloat (rms (wav, n / 2, n * 3 / 4), >, rms (wav, 0, n / 4) * 0.05);
     }
 }
 
@@ -195,6 +245,7 @@ main (int   argc,
     g_test_add_func ("/foley/determinism-and-variants", test_determinism_and_variants);
     g_test_add_func ("/foley/envelopes", test_envelopes);
     g_test_add_func ("/foley/rain-loops", test_rain_loops);
+    g_test_add_func ("/foley/destruction-sounds", test_destruction_sounds);
     g_test_add_func ("/foley/rates-and-errors", test_sample_rates_and_errors);
     g_test_add_func ("/foley/colour", test_kinds_differ_in_colour);
 

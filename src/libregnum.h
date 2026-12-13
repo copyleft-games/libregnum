@@ -553,6 +553,15 @@
 #include "world3d/components/lrg-joint-component.h"
 #include "world3d/components/lrg-cloth-component.h"
 #include "world3d/components/lrg-destructible-component.h"
+
+/* Destructible environments (0.16) */
+#include "destruction/lrg-destruction-types.h"
+#include "destruction/lrg-destruction-material.h"
+#include "destruction/lrg-damage-event.h"
+#include "destruction/lrg-destructible.h"
+#include "destruction/lrg-debris-manager.h"
+#include "destruction/lrg-destruction-world.h"
+#include "destruction/lrg-destruction-effects.h"
 #include "world3d/components/lrg-nav-agent-component.h"
 #include "world3d/components/lrg-ai-component.h"
 #include "world3d/components/lrg-particle-component.h"

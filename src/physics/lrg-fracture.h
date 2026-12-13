@@ -94,6 +94,34 @@ typedef enum
 	LRG_FRACTURE_SEED_CUSTOM = 3
 } LrgFractureSeedMode;
 
+/**
+ * LrgFracturePattern:
+ * @LRG_FRACTURE_PATTERN_VORONOI: irregular convex chunks of similar size
+ *   (stone, concrete, rock)
+ * @LRG_FRACTURE_PATTERN_BRICK: a jittered grid: brick or tile like
+ *   blocks (masonry, tiled floors)
+ * @LRG_FRACTURE_PATTERN_RADIAL: spokes and rings round the impact point:
+ *   long shards at the edge, fine ones at the hit (glass, ice, thin
+ *   panes)
+ * @LRG_FRACTURE_PATTERN_SPLINTER: chunks stretched along a grain axis:
+ *   long splinters (wood, bone)
+ * @LRG_FRACTURE_PATTERN_SLICE: parallel cuts across the grain axis:
+ *   planks, slabs and layers
+ *
+ * The shape language of a fracture. A material names its pattern; the
+ * fracture builder turns it into seed placement and a distance metric.
+ *
+ * Since: 0.16
+ */
+typedef enum
+{
+	LRG_FRACTURE_PATTERN_VORONOI  = 0,
+	LRG_FRACTURE_PATTERN_BRICK    = 1,
+	LRG_FRACTURE_PATTERN_RADIAL   = 2,
+	LRG_FRACTURE_PATTERN_SPLINTER = 3,
+	LRG_FRACTURE_PATTERN_SLICE    = 4
+} LrgFracturePattern;
+
 LRG_AVAILABLE_IN_ALL
 GQuark lrg_fracture_error_quark (void);
 
@@ -104,6 +132,10 @@ GType lrg_fracture_error_get_type (void) G_GNUC_CONST;
 LRG_AVAILABLE_IN_ALL
 GType lrg_fracture_seed_mode_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_FRACTURE_SEED_MODE (lrg_fracture_seed_mode_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_fracture_pattern_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_FRACTURE_PATTERN (lrg_fracture_pattern_get_type ())
 
 /* ==========================================================================
  * LrgFractureChunk

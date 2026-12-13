@@ -1,0 +1,231 @@
+#+title: LrgDamageEvent - Damage as Data
+#+description: Damage events for libregnum 0.16: the five kinds (impact, explosion, projectile, crush, slice) and their physics, damage types, falloff curves, distances, energy and impulse at a point, bounds, derived seeds, validation, the 128-byte wire record and LrgDamageResult.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgDamageEvent
+:PROPERTIES:
+:CUSTOM_ID: damage-event
+:END:
+=LrgDamageEvent= (=src/destruction/lrg-damage-event.h=, boxed, =LRG_TYPE_DAMAGE_EVENT=) is one piece of damage as plain data: where, which way, how far it reaches, how much energy and momentum it carries, what kind of harm it is and who caused it. The same event goes to every destructible it reaches, into the event log, over the network as a fixed 128-byte record and back into a replay. =LrgDamageResult= is what one destructible did with it.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Kinds
+:PROPERTIES:
+:CUSTOM_ID: concepts-kinds
+:END:
+| Kind (=LrgDamageKind=) | Geometry | Energy | Impulse | Default type, falloff |
+|------------------------+----------+--------+---------+-----------------------|
+| =LRG_DAMAGE_KIND_IMPACT= | a point; radius = how far the blow is felt | ½ x impulse x speed (kinetic energy of the blow) | the blow's momentum, along =direction= | blunt, quadratic |
+| =LRG_DAMAGE_KIND_EXPLOSION= | a sphere | the blast's energy at the centre | sqrt (2 x energy x 1 kg), radially out | blast, inverse-square |
+| =LRG_DAMAGE_KIND_PROJECTILE= | a segment of =length= from =position= along =direction=, thickened by =radius= | ½ m v² | m v, along =direction= | pierce, constant |
+| =LRG_DAMAGE_KIND_CRUSH= | a disc of load | 0 | 0; =force= (N) is the static load | crush, constant |
+| =LRG_DAMAGE_KIND_SLICE= | a thin disc on the plane through =position= with normal =direction= | the cutting energy | 0 | cut, constant |
+
+The constructors (=lrg_damage_event_new_impact()= and friends) apply these formulas and normalise directions; they return =NULL= for non-finite values, zero directions and non-positive magnitudes. =lrg_damage_event_new (kind, type)= gives a blank event (origin, direction -Y, radius 1, linear falloff, magnitudes 0) to fill by hand.
+
+*** Falloff
+:PROPERTIES:
+:CUSTOM_ID: concepts-falloff
+:END:
+Inside the radius r an event's energy and impulse are scaled by the falloff of the distance d (outside, they are 0):
+
+| Falloff (=LrgDamageFalloff=) | Factor at d, t = d / r |
+|------------------------------+------------------------|
+| =LRG_DAMAGE_FALLOFF_CONSTANT= | 1 |
+| =LRG_DAMAGE_FALLOFF_LINEAR= | 1 - t |
+| =LRG_DAMAGE_FALLOFF_QUADRATIC= | (1 - t)² |
+| =LRG_DAMAGE_FALLOFF_INVERSE_SQUARE= | 1 / (1 + 16 t²): a fifth at half the radius, 1/17 at the rim, then 0 |
+
+#+begin_example
+ factor
+ 1.0 ┤█▇▆▅▄▃▂▁                 linear
+     │████▇▆▅▄▃▂▁
+     │██▇▅▄▃▂▂▁▁               quadratic
+     │█▅▃▂▂▁▁▁▁▁▁▁▁▁▁          inverse-square (long tail, cut at r)
+ 0.0 └───────────────────▶ d
+     0                   r
+#+end_example
+
+*** Distance
+:PROPERTIES:
+:CUSTOM_ID: concepts-distance
+:END:
+=lrg_damage_event_distance_to (event, point)= is what the falloff is measured over:
+- impact, explosion, crush: the distance to =position=;
+- projectile: the distance to the flight segment (clamped at both ends);
+- slice: the larger of the in-plane distance from =position= and twenty times the distance to the plane, so a slice reaches the whole disc but only a sliver either side of the cut.
+
+=lrg_damage_event_energy_at()= = energy x falloff (distance); =lrg_damage_event_impulse_at()= is the push a loose piece at the point receives (radially outward for an explosion, straight up at its very centre; along =direction= otherwise). =lrg_damage_event_get_bounds()= is the box everything reachable lies in (the radius sphere; the swept sphere of the flight for a projectile): the [[file:destruction-world.org][world]] uses it to find targets.
+
+*** Seeds
+:PROPERTIES:
+:CUSTOM_ID: concepts-seeds
+:END:
+Anything random a destructible does with an event (fracture seed points, debris spin) draws from =lrg_damage_event_derive_seed (event, salt)=: a 64-bit seed from the event's =seed=, kind and position mixed with the caller's salt (a hash of the destructible's id, a chunk index). The tick is left out, so a replayed event breaks things exactly the same way. Give player-caused events a fresh =seed= (any value; 0 is fine) so two identical rockets at the same spot can still look different.
+
+*** Validation
+:PROPERTIES:
+:CUSTOM_ID: concepts-validation
+:END:
+=lrg_damage_event_validate()= checks: a known kind, type and falloff; finite position and direction; a unit direction (|d| within 1e-6 of 1), or zero for an explosion only; radius finite and > 0; =length= > 0 for a projectile and exactly 0 otherwise; energy, impulse and force finite and >= 0. Every entry point (=lrg_destructible_apply_damage()=, the world's apply and queue, the byte reader) validates, so destructibles never see a bad event. The error is =LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT= and names the field.
+
+** The wire record
+:PROPERTIES:
+:CUSTOM_ID: format
+:END:
+=lrg_damage_event_to_bytes()= writes exactly =LRG_DAMAGE_EVENT_BYTES= (128) bytes, little-endian, doubles as IEEE-754 bit patterns; =lrg_damage_event_new_from_bytes()= reads them back bit for bit.
+
+| Offset | Size | Field |
+|--------+------+-------|
+| 0 | 4 | magic ="LRDE"= |
+| 4 | 1 | format version (=LRG_DESTRUCTION_FORMAT_VERSION=, 1) |
+| 5 | 1 | kind |
+| 6 | 1 | type |
+| 7 | 1 | falloff |
+| 8 | 24 | position x, y, z (f64) |
+| 32 | 24 | direction x, y, z (f64) |
+| 56 | 8 | radius (f64) |
+| 64 | 8 | length (f64) |
+| 72 | 8 | energy (f64) |
+| 80 | 8 | impulse (f64) |
+| 88 | 8 | force (f64) |
+| 96 | 8 | instigator (u64) |
+| 104 | 8 | seed (u64) |
+| 112 | 8 | tick (u64) |
+| 120 | 8 | checksum: 64-bit FNV-1a of bytes 0 .. 119 (u64) |
+
+The reader checks, in order: the size (=LRG_DESTRUCTION_ERROR_CORRUPT=), the magic (=CORRUPT=), the checksum (=CORRUPT=; any single flipped bit is caught), the version (=LRG_DESTRUCTION_ERROR_VERSION=), then validates the fields (=INVALID_ARGUMENT=).
+
+** LrgDamageResult
+:PROPERTIES:
+:CUSTOM_ID: result
+:END:
+A plain boxed struct (=LRG_TYPE_DAMAGE_RESULT=) a destructible fills in =apply_damage=, passed to =LrgDestructionWorld::damaged=:
+
+| Field | Meaning |
+|-------+---------|
+| =state_before=, =state_after= | the coarse state around the event |
+| =energy_absorbed= | effective damage taken, J |
+| =pieces_damaged= | pieces that lost health but held |
+| =pieces_broken= | pieces whose health ran out |
+| =pieces_detached= | pieces that became debris bodies |
+| =volume_removed= | m³ (m² in 2D) that left the standing structure |
+| =hit=, =hit_point=, =hit_normal= | where the event met the surface, when known |
+
+=lrg_damage_result_init (result, state)= zeroes a result and sets both states; =lrg_damage_result_changed()= is true when anything happened (energy absorbed, a piece damaged, broken or detached, volume removed, or a state change).
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_damage_event_new (kind, type)= | a blank event |
+| =lrg_damage_event_new_impact (position, direction, impulse, speed, radius)= | a blow |
+| =lrg_damage_event_new_explosion (position, radius, energy)= | a blast |
+| =lrg_damage_event_new_projectile (origin, direction, mass, speed, radius, range)= | a shot |
+| =lrg_damage_event_new_crush (position, direction, force, radius)= | a static load |
+| =lrg_damage_event_new_slice (position, normal, radius, energy)= | a cut |
+| =lrg_damage_event_copy ()=, =lrg_damage_event_free ()=, =lrg_damage_event_equal ()=, =lrg_damage_event_get_type ()= | boxed helpers (equal is bit-for-bit, tick included) |
+| =lrg_damage_event_validate (self, error)= | range checks |
+| =lrg_damage_event_falloff_at (self, distance)= | 0 .. 1 |
+| =lrg_damage_event_distance_to (self, point)= | the falloff distance |
+| =lrg_damage_event_energy_at (self, point)= | J reaching a point |
+| =lrg_damage_event_impulse_at (self, point, out)= | N·s vector for a loose piece |
+| =lrg_damage_event_get_bounds (self, min, max)= | reachable box |
+| =lrg_damage_event_derive_seed (self, salt)= | deterministic seed |
+| =lrg_damage_event_to_bytes ()=, =lrg_damage_event_new_from_bytes (bytes, error)= | the wire record |
+| =lrg_damage_result_init ()=, =lrg_damage_result_changed ()=, =lrg_damage_result_copy ()=, =lrg_damage_result_free ()=, =lrg_damage_result_get_type ()= | results |
+| =LrgDamageKind= (=lrg_damage_kind_get_type()=), =LrgDamageType=, =LrgDamageFalloff= (=lrg_damage_falloff_get_type()=) | enums |
+
+** Worked examples
+:PROPERTIES:
+:CUSTOM_ID: examples
+:END:
+*** A rifle shot through a wall
+:PROPERTIES:
+:CUSTOM_ID: example-shot
+:END:
+#+begin_src c
+static void
+fire (LrgDestructionWorld *world,
+      const gdouble       *muzzle,
+      const gdouble       *aim,
+      guint64              shooter)
+{
+	/* 9.5 g at 900 m/s, 4 mm radius, 400 m range: 3.8 kJ, 8.6 N s */
+	g_autoptr(LrgDamageEvent) shot = lrg_damage_event_new_projectile (muzzle, aim, 0.0095, 900.0,
+	                                                                  0.004, 400.0);
+
+	if (shot == NULL)
+		return;   /* aim was zero or not finite */
+	shot->instigator = shooter;
+	shot->seed = g_random_int ();   /* cosmetic variety; replays keep it */
+	lrg_destruction_world_apply_damage (world, shot, NULL);
+}
+#+end_src
+
+*** Sending an event to a client
+:PROPERTIES:
+:CUSTOM_ID: example-net
+:END:
+#+begin_src c
+static void
+on_event_applied (LrgDestructionWorld  *world,
+                  const LrgDamageEvent *event,
+                  guint                 changed,
+                  gpointer              user_data)
+{
+	GOutputStream    *peer = user_data;
+	g_autoptr(GBytes) record = lrg_damage_event_to_bytes (event);
+	gsize             size = 0;
+	gconstpointer     data = g_bytes_get_data (record, &size);
+
+	/* 128 bytes, tick included: the client applies it at the same tick */
+	g_output_stream_write_all (peer, data, size, NULL, NULL, NULL);
+}
+
+static LrgDamageEvent *
+receive_event (GBytes *record)
+{
+	g_autoptr(GError) error = NULL;
+	LrgDamageEvent   *event = lrg_damage_event_new_from_bytes (record, &error);
+
+	if (event == NULL)
+		g_warning ("dropped a damage record: %s", error->message);
+	return event;
+}
+#+end_src
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+Events are 128-byte structs (on 64-bit targets) with no allocations beyond the box itself; the geometry helpers are a handful of floating-point operations; encoding or decoding a record hashes 120 bytes.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *Radius is reach, not size.* An impact's radius is how far the blow is felt (bigger for a sledgehammer than a bullet), not the hammer's head.
+- *Crush carries no energy.* It loads structures through their stress solver; it does not chip pieces. Pair it with an impact when a falling slab should also break what it lands on.
+- *Directions are unit vectors.* Filling the struct by hand, normalise the direction (or use a constructor); validation refuses anything else.
+- *The tick is overwritten.* The world stamps the tick when it applies an event; set it yourself only when replaying a log.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-damage-event.c=: blank events; each constructor's formulas (E = p v / 2, p = sqrt (2 E), E = m v² / 2, crush force, slice energy) and refusals (zero direction, zero or negative magnitudes, NaN, infinite positions); validation of every field one at a time, including the explosion's zero direction; all four falloff curves against their formulas at every quarter radius, zero at and past the radius, negatives clamped, unknown falloffs; distances for points, segments (both ends clamped) and slices (in-plane and stretched plane distance); energy and impulse at points (radial, centre, out of reach, along the direction); bounds (sphere and swept sphere); seeds (deterministic, sensitive to salt, seed and position, blind to the tick, 256 salts give 256 seeds); the record (documented header bytes and the tick's offset, bit-exact round trip of extreme values, wrong size, bad magic, bad checksum, other version, an out-of-range field behind a valid checksum); every one of the 1024 single-bit flips refused; boxed copies of events and results; every enum's values and nicks.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:destruction-world.org][The destruction world]], [[file:material.org][Materials]]
+- [[file:../replay/determinism.org][Determinism rules]]

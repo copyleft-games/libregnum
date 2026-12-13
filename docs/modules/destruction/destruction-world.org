@@ -1,0 +1,254 @@
+#+title: LrgDestructionWorld - Routing Damage
+#+description: The destruction world of libregnum 0.16: registering destructibles, the grid index, delivering an event to everything it reaches in registration order, queued events and the per-step budget, contact damage from LrgDynamicsWorld, the fixed step, the event log for replays and networking, restore, rollback state and save games.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgDestructionWorld
+:PROPERTIES:
+:CUSTOM_ID: destruction-world
+:END:
+=LrgDestructionWorld= (=src/destruction/lrg-destruction-world.h=, final GObject, implements =LrgSimStateful= and =LrgSaveable=) is the one object a game talks to about destruction. Destructibles of every kind register with it; damage events go in; signals, debris and a deterministic, saveable state come out.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Registration and order
+:PROPERTIES:
+:CUSTOM_ID: concepts-registration
+:END:
+=lrg_destruction_world_add()= takes a reference to a destructible, calls its =attach= hook and indexes its bounds. Ids must be non-empty and unique (=LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT=, =LRG_DESTRUCTION_ERROR_DUPLICATE=). /Registration order is the simulation order/: an event reaches its targets in the order they were added, and every step steps destructibles in that order. Build levels in a fixed order (the level loader does) and two machines agree on everything.
+
+*** The grid index
+:PROPERTIES:
+:CUSTOM_ID: concepts-grid
+:END:
+The world finds an event's targets through a loose uniform grid (=cell-size=, default 16 m: pick about the size of a typical destructible). Each destructible sits in every cell its bounds touch; 2D destructibles live in a separate XY grid so Z never separates them from a 2D event; one spanning more than 4096 cells (a whole terrain) goes in an always-checked list instead. A query spanning more than 4096 cells scans every destructible. Results are always exact (box overlap) and in registration order, whatever the grid does; changing =cell-size= rebuilds the index. Bounds are re-read after every change (damage, state change, step), so a collapsed building stops attracting events from its old footprint.
+
+*** Delivering an event
+:PROPERTIES:
+:CUSTOM_ID: concepts-delivery
+:END:
+#+begin_example
+ apply_damage (event)
+   │ validate ── invalid ─▶ 0, INVALID_ARGUMENT
+   │ stamp tick
+   │ targets = query_box (event bounds)        registration order, referenced
+   │ for each target still registered:
+   │     lrg_destructible_apply_damage ── error ─▶ remember the first, go on
+   │     result changed? ─▶ re-read bounds, emit ::damaged
+   │ recording? ─▶ append to the log
+   └ emit ::event-applied (event, changed) ─▶ return changed
+#+end_example
+
+A handler may add or remove destructibles during delivery (including the one being served): targets are held by reference, and removed ones are skipped. One destructible failing does not stop the others: =apply_damage()= then returns how many changed /and/ sets the error to the first failure, so check the error, not only the count.
+
+*** Queued events and the fixed step
+:PROPERTIES:
+:CUSTOM_ID: concepts-step
+:END:
+=lrg_destruction_world_queue_damage()= copies a validated event into a queue; =lrg_destruction_world_step (world, dt)= then, in this order:
+1. applies queued events oldest first, at most =event-budget= of them (0 = all; the rest wait for the next step, so a chain reaction cannot stall a frame);
+2. steps every destructible in registration order (stress solving, settling, recharging);
+3. updates the debris manager with the viewer position (=lrg_destruction_world_set_viewer()=);
+4. advances the tick.
+
+Queue from anywhere it is unsafe to change physics (inside =LrgDynamicsWorld= signal handlers above all); apply directly from game code outside physics callbacks.
+
+*** Contact damage
+:PROPERTIES:
+:CUSTOM_ID: concepts-contacts
+:END:
+With a dynamics world set and =contact-damage= on (the default), =lrg_destruction_world_bind_body (world, body, destructible)= makes that body's hard contacts count: when =LrgDynamicsWorld::contact-added= reports a manifold with a normal impulse of at least =contact-threshold= (50 N·s) on a bound body, the world queues one impact event at the contact point, aimed into body B when B is bound (along the contact normal), otherwise into A (against it); one event per contact even when both bodies are bound, since delivery by area reaches both, with the contact's impulse and closing speed (at least 0.1 m/s) and =contact-radius= (0.5 m). Its seed hashes the two body ids, the tick and the side. The world only connects to =contact-added= while at least one body is bound, because the dynamics world computes contact details only while someone listens.
+
+*** The event log, replays and networking
+:PROPERTIES:
+:CUSTOM_ID: concepts-log
+:END:
+With =recording= on, every applied event (queued or direct) is appended to the log with its tick. Applying the log to a fresh copy of the level, each event at its tick before that tick's step, reproduces the destruction exactly (=tests/test-destruction-world.c= checks the checksums match). For networking send each event's [[file:damage-event.org::#format][128-byte record]] from =event-applied=; =lrg_destruction_world_checksum()= is a cheap desync check.
+
+*** Rollback state and saves
+:PROPERTIES:
+:CUSTOM_ID: concepts-state
+:END:
+As =LrgSimStateful= (state id ="destruction-world"=) the world saves:
+
+| Field | Encoding |
+|-------+----------|
+| tick | u64 |
+| queued events | u32 count, then each 128-byte record as a data block |
+| debris manager | its state as one data block |
+| destructibles | u32 count, then per destructible in registration order: its id (string) and its own state as a data block |
+
+Loading checks everything first: the queue records (a missing or null block is =LRG_DESTRUCTION_ERROR_CORRUPT=), the count and every id against the registered destructibles (=LRG_DESTRUCTION_ERROR_CORRUPT= for another level). It then snapshots the debris manager and every destructible, loads them, and if any part fails puts every part back, so a failed load leaves the world exactly as it was. The event log is diagnostics, not state.
+
+As =LrgSaveable= (save id ="destruction-world"=) it writes =version= and the same state, base64-encoded, under =state=.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_destruction_world_new ()= | empty world |
+| =lrg_destruction_world_set_dynamics ()=, =lrg_destruction_world_get_dynamics ()= | the 3D physics world (also given to the debris manager) |
+| =lrg_destruction_world_get_debris_manager ()= | the world's [[file:debris.org][LrgDebrisManager]] |
+| =lrg_destruction_world_add (self, destructible, error)= | register |
+| =lrg_destruction_world_remove ()= | unregister (detach hook, body bindings dropped; debris stays) |
+| =lrg_destruction_world_get_count ()=, =lrg_destruction_world_get_nth ()=, =lrg_destruction_world_lookup (self, id)= | registry |
+| =lrg_destruction_world_query_box (self, min, max)= | overlapping destructibles, registration order |
+| =lrg_destruction_world_apply_damage (self, event, error)= | deliver now; returns how many changed |
+| =lrg_destruction_world_queue_damage (self, event, error)= | deliver at the next step |
+| =lrg_destruction_world_get_pending_count ()= | queue length |
+| =lrg_destruction_world_step (self, dt)= | one fixed step |
+| =lrg_destruction_world_get_tick ()= | completed steps |
+| =lrg_destruction_world_set_viewer (self, position)= | debris culling centre; =NULL= or non-finite for none (culling removes bodies: a per-player camera desyncs networked games) |
+| =lrg_destruction_world_bind_body ()=, =lrg_destruction_world_unbind_body ()=, =lrg_destruction_world_get_body_owner ()= | contact damage routing |
+| =lrg_destruction_world_set_recording ()=, =lrg_destruction_world_get_log ()=, =lrg_destruction_world_clear_log ()= | event log |
+| =lrg_destruction_world_restore_all ()= | restore everything, clear queue and debris, tick 0 |
+| =lrg_destruction_world_checksum ()= | 64-bit state checksum |
+
+*** Properties
+:PROPERTIES:
+:CUSTOM_ID: api-properties
+:END:
+| Property | Type | Default | Meaning |
+|----------+------+---------+---------|
+| =dynamics= | =LrgDynamicsWorld= | =NULL= | debris physics |
+| =contact-damage= | boolean | true | contacts on bound bodies become impacts |
+| =contact-threshold= | double | 50 | N·s for a contact to count |
+| =contact-radius= | double | 0.5 | m, radius of contact impacts |
+| =event-budget= | uint | 0 | queued events per step (0 = all) |
+| =recording= | boolean | false | log applied events |
+| =cell-size= | double | 16 | m, grid cell edge |
+
+*** Signals
+:PROPERTIES:
+:CUSTOM_ID: api-signals
+:END:
+| Signal | Arguments | When |
+|--------+-----------+------|
+| =damaged= | destructible, =LrgDamageEvent=, =LrgDamageResult= | an event changed a destructible |
+| =event-applied= | =LrgDamageEvent=, =guint= changed | after every delivery (also when nothing changed) |
+| =state-changed= | destructible, old, new =LrgDestructibleState= | forwarded from any registered destructible |
+| =debris-spawned= | destructible, =guint= body, =gdouble= volume, =guint= piece id | a debris body was registered with the debris manager |
+
+** Worked examples
+:PROPERTIES:
+:CUSTOM_ID: examples
+:END:
+*** Contacts from physics, safely
+:PROPERTIES:
+:CUSTOM_ID: example-contacts
+:END:
+#+begin_src c
+static void
+setup_contacts (LrgDestructionWorld *world,
+                LrgDynamicsWorld    *physics,
+                LrgDestructible     *crate,
+                guint                crate_body)
+{
+	lrg_destruction_world_set_dynamics (world, physics);
+	/* a 50 N s hit is a dropped crate; make it a thrown one */
+	g_object_set (world, "contact-threshold", 120.0, "event-budget", 32u, NULL);
+	lrg_destruction_world_bind_body (world, crate_body, crate);
+}
+
+static void
+fixed_step (LrgDestructionWorld *world,
+            LrgDynamicsWorld    *physics,
+            gdouble              dt)
+{
+	/* physics first: contact-added queues impacts ... */
+	lrg_dynamics_world_step (physics, (gfloat) dt, NULL, NULL);
+	/* ... which the destruction step applies */
+	lrg_destruction_world_step (world, dt);
+}
+#+end_src
+
+*** Replaying a recorded match
+:PROPERTIES:
+:CUSTOM_ID: example-replay
+:END:
+#+begin_src c
+static void
+replay (LrgDestructionWorld *fresh_level,
+        GPtrArray           *log,
+        guint64              ticks,
+        gdouble              dt)
+{
+	guint64 tick;
+	guint   i = 0;
+
+	for (tick = 0; tick < ticks; tick++)
+	{
+		/* every logged event at its own tick, before that tick's step */
+		while (i < log->len && ((LrgDamageEvent *) g_ptr_array_index (log, i))->tick == tick)
+			lrg_destruction_world_apply_damage (fresh_level, g_ptr_array_index (log, i++), NULL);
+		lrg_destruction_world_step (fresh_level, dt);
+	}
+}
+#+end_src
+
+*** Rollback
+:PROPERTIES:
+:CUSTOM_ID: example-rollback
+:END:
+#+begin_src c
+static GBytes *
+snapshot (LrgDestructionWorld *world)
+{
+	g_autoptr(LrgStateBuffer) b = lrg_state_buffer_new ();
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (world), b);
+	return lrg_state_buffer_to_bytes (b);
+}
+
+static gboolean
+roll_back (LrgDestructionWorld  *world,
+           GBytes               *saved,
+           GError              **error)
+{
+	g_autoptr(LrgStateBuffer) b = lrg_state_buffer_new_from_bytes (saved);
+
+	/* all or nothing: on failure the world is exactly as it was */
+	return lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (world), b, error);
+}
+#+end_src
+
+In a game built on =LrgSimulation=, register the world with the simulation's state objects instead; the dynamics world must be registered too, since debris bodies live there.
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+Delivery costs one grid query (the cells the event's box touches) plus the targets' own work; the index costs nothing per step for destructibles whose bounds did not move. The query fuzz test (300 destructibles of mixed sizes, 800 random queries, checked against a brute-force scan) takes under 0.1 s in a release build, process start included. Contact damage adds a hash lookup per contact while bodies are bound.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *Never apply from a physics signal.* Use =queue_damage()= inside =LrgDynamicsWorld= handlers; applying there would add and remove bodies while the dynamics world is emitting.
+- *Order is part of the simulation.* Adding destructibles in hash-table order (or in thread completion order) makes peers disagree.
+- *Remove keeps debris.* Removing a destructible leaves its loose pieces to the debris manager; call =lrg_destructible_restore()= first to clear them.
+- *Load needs the same level.* Rollback and saves match destructibles by position and id: load into a world built the same way.
+
+** Using it from the editor
+:PROPERTIES:
+:CUSTOM_ID: editor
+:END:
+Play-in-editor creates a destruction world for the level, and =restore_all()= runs when play stops; see [[file:../../editor/destruction-tools.org][destruction tools]] (0.16).
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-destruction-world.c=: registration (order, lookup, attach and detach hooks, duplicate and empty ids, removing a same-id stranger); the grid index against a brute-force reference: 300 boxes from 1 cm to 400 m (oversized ones included), a seventh of them flat, 800 random queries including level-wide ones, before and after a cell size change, same set and order every time; 2D destructibles hit by a box far away in Z; one blast reaching three of four boxes in registration order with =damaged= x3 and =event-applied= x1; invalid events refused by apply and queue; a failing destructible reported while the others still take the hit; a handler removing a later target during delivery (found as a use-after-free by this test and fixed); the queue with a budget of two per step, steps stepping destructibles, no budget, a negative =dt=; contact damage from a real dynamics world (a 200 kg ball dropped on a bound body queues an impact that damages it; unbinding; two bound bodies queue exactly one event per contact and none once unbound); a target removing itself from =damaged= and a state change during =restore_all()= removing a later destructible; debris forwarding (manager registration with the tag, the =debris-spawned= and =state-changed= signals) and =restore_all=; the event log of 60 random steps replayed into a fresh level with an equal checksum; the state round trip with queued events; failed loads (a destructible refusing its state, every 7th truncation, a null block as a queued event, the debris state or a destructible's state) leaving the checksum unchanged; loading another level's state refused; the =LrgSaveable= path through a real save document.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:destructible.org][The destructible interface]], [[file:damage-event.org][Damage events]], [[file:debris.org][Debris]], [[file:effects.org][Effects]]
+- [[file:../physics/dynamics.org][LrgDynamicsWorld]], [[file:../replay/rollback.org][Rollback]]

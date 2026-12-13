@@ -762,6 +762,18 @@ Everything a voxel game needs; the module index is `docs/modules/voxel/index.org
 - **Editor**: `src/editor/lrg-editor-voxel-{brush,store}.*`, `src/editor/lrg-editor-server-voxel.c` (IPC), `src/editor/ui/lrg-editor-voxel-panel.*` (dock id `voxels`, a tab beside Terrain; a dock panel without a `dock_default` entry would cover the viewport). Headless editor tests that drive the viewport need a viewport split installed (see `tests/test-editor-app-voxel.c`).
 - Tests: `tests/test-voxel-*.c` (GPU cases through `build-aux/xrun.sh`), `tests/test-editor-app-voxel.c`, the examples' `--self-test` in `tests/test-examples-smoke.sh`; benches `lrg-bench -s voxel-mesh|voxel-generate|voxel-light|voxel-stream`.
 
+### Destructible Environments (0.16.0, `src/destruction/`)
+
+One damage model for every environment; the module index is `docs/modules/destruction/index.org` (being built on `feat/destruction`, milestones M1..M8 in the plan).
+
+- **Core**: `LrgDestructionMaterial` (presets, `.rdmat`), `LrgDamageEvent` (boxed; 128-byte checksummed record), the `LrgDestructible` interface (prerequisite `LrgSimStateful`), `LrgDestructionWorld` (routes events, queue + budget, contact damage, log, rollback, saves), `LrgDebrisManager`, `LrgDestructionEffects`.
+- **Order is simulation**: destructibles are served in registration order; delivery and steps snapshot (and reference) the destructibles first because signal handlers may remove some (a use-after-free here was caught by `test-destruction-world`).
+- **Physics callbacks queue**: never apply damage inside an `LrgDynamicsWorld` signal; queue it. The world only listens to `contact-added` while bodies are bound (the dynamics world computes contact info only while someone listens).
+- **Implementations** call `lrg_destructible_emit_state_changed()` for changes outside `apply_damage` (the wrapper emits for `apply_damage` and `restore`), `lrg_destructible_emit_debris_spawned()` for each new body, keep bounds current and load all-or-nothing.
+- **Effects** never open the audio device (`IsAudioDeviceReady()`, not `grl_audio_device_get_default()`, which opens it); clips are synthesized by `lrg_destruction_effects_preload_sounds()` on a worker into a refcounted cache.
+- **Test gates** (in `make test`): `tests/test-api-coverage.sh` fails when a function documented `Since: 0.16` is not called by any test (`--since 0.15 --list` shows older gaps); `tests/test-doc-snippets.sh` compiles every C block of the destruction pages (statement lists are wrapped in a function; a column-0 `{` or `#include`/`typedef`/`G_DECLARE` makes a block a whole file; `:snippet no` skips one).
+- **Measure on an idle machine**: timings taken during a build were 10x off (foley synthesis looked like 80 ms a clip; it is 3-7 ms).
+
 ### Editor Application (`editor/ui/`, `gui/`, `launcher/lrgeditor.c`)
 
 - `lrgeditor` is built by default (`BUILD_EDITOR_UI=1`); the app is `LrgEditorApp`, split across `src/editor/ui/lrg-editor-*.c` with shared state in `lrg-editor-app-private.h` (internal functions are `G_GNUC_INTERNAL`, prefixed `editor_`).

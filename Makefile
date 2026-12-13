@@ -137,6 +137,13 @@ PUBLIC_HEADERS := \
 	src/voxel/lrg-voxel-nav.h \
 	src/voxel/lrg-voxel-body.h \
 	src/voxel/lrg-voxel-components.h \
+	src/destruction/lrg-destruction-types.h \
+	src/destruction/lrg-destruction-material.h \
+	src/destruction/lrg-damage-event.h \
+	src/destruction/lrg-destructible.h \
+	src/destruction/lrg-debris-manager.h \
+	src/destruction/lrg-destruction-world.h \
+	src/destruction/lrg-destruction-effects.h \
 	src/ecs/lrg-component.h \
 	src/ecs/lrg-game-object.h \
 	src/ecs/lrg-world.h \
@@ -1017,6 +1024,13 @@ SOURCES := \
 	src/voxel/lrg-voxel-nav.c \
 	src/voxel/lrg-voxel-body.c \
 	src/voxel/lrg-voxel-components.c \
+	src/destruction/lrg-destruction-types.c \
+	src/destruction/lrg-destruction-material.c \
+	src/destruction/lrg-damage-event.c \
+	src/destruction/lrg-destructible.c \
+	src/destruction/lrg-debris-manager.c \
+	src/destruction/lrg-destruction-world.c \
+	src/destruction/lrg-destruction-effects.c \
 	src/ecs/lrg-component.c \
 	src/ecs/lrg-game-object.c \
 	src/ecs/lrg-world.c \
@@ -3204,7 +3218,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/lighting/lrg-lightmap3d.h src/lighting/lrg-probe-grid.h src/lighting/lrg-lightmap-baker.h src/lighting/lrg-bake-bvh.h src/graphics/lrg-uv-unwrap.h src/graphics/lrg-skinned-sprite.h src/graphics/lrg-image-raster.h src/reel/lrg-reel-skeleton2d-clip.h src/animation/lrg-gltf-animation.h src/animation/lrg-retargeter.h src/animation/lrg-anim-graph.h src/animation/lrg-sequence.h src/animation/lrg-sequence-player.h src/animation/lrg-skeleton2d.h src/world3d/components/lrg-animator-component3d.h src/world3d/components/lrg-sequence-component.h src/ecs/components/lrg-skeleton2d-component.h \
 	src/graphics/lrg-material.h src/graphics/lrg-shader-asset.h src/graphics/lrg-shader-graph.h src/graphics/lrg-hdr-image.h src/graphics/lrg-hdr-canvas.h src/graphics/lrg-image-resample.h src/graphics/lrg-frame-layout.h src/graphics/lrg-depth-prepass.h src/graphics/lrg-ssao.h src/graphics/lrg-decal.h src/graphics/lrg-mesh-simplify.h src/graphics/lrg-lod-group.h src/lighting/lrg-environment.h src/lighting/lrg-reflection-probe.h src/lighting/lrg-volumetric-fog.h src/postprocess/lrg-post-stack.h src/world3d/components/lrg-decal-component.h src/world3d/components/lrg-lod-component.h \
 	src/shading/lrg-sdf.h src/shading/lrg-noise.h \
-	$(filter-out %-private.h,$(wildcard src/voxel/*.h))
+	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:
 	@build-aux/docs-check.sh -d docs $(DOCS_CHECK_HEADERS)

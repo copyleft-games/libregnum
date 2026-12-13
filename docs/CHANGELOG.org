@@ -16,6 +16,17 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.16.0 (in progress on feat/destruction)
+:PROPERTIES:
+:CUSTOM_ID: v0-16-0
+:END:
+Destructible environments: a new module, =src/destruction/= ([[file:modules/destruction/index.org][Destruction module]]), that makes any environment breakable out of the box, 3D and 2D, with voxel worlds joining in. Nothing existing was renamed or removed. This section grows as the milestones land.
+
+- *Core (M1)*: =LrgDestructionMaterial= (strength, toughness, hardness, blast resistance, breaking pattern, deformation, damage multipliers, debris and feedback settings; nine presets; =.rdmat= YAML), =LrgDamageEvent= (impact, explosion, projectile, crush, slice; falloff curves; derived seeds; a checksummed 128-byte wire record) and =LrgDamageResult=, the =LrgDestructible= interface (with =LrgSimStateful= as prerequisite), =LrgDestructionWorld= (grid index, delivery in registration order, queued events with a per-step budget, contact damage from =LrgDynamicsWorld=, event log, restore, all-or-nothing rollback state, saves), =LrgDebrisManager= (lifetimes and fading, settling and freezing, distance culling, budget, rollback state) and =LrgDestructionEffects= (dust, shards, crack and scorch decals with an =LrgDecalSet=, sounds with a threaded preload, screen shake; replaceable through the =effect= signal).
+- *Sounds*: ten new =LrgFoleyKind= clips: =IMPACT_STONE=, =IMPACT_WOOD=, =IMPACT_GLASS=, =IMPACT_METAL=, =BREAK_STONE=, =BREAK_WOOD=, =SHATTER_GLASS=, =BREAK_METAL=, =EXPLOSION=, =COLLAPSE= (pinned by SHA-256 like the older kinds).
+- *Fracture*: =LrgFracturePattern= (voronoi, brick, radial, splinter, slice), named by materials.
+- *Test gates*: =tests/test-api-coverage.sh= (every public function documented =Since: 0.16= is called by a test) and =tests/test-doc-snippets.sh= (every C block of the destruction pages compiles) run in =make test=.
+
 ** 0.15.1
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-15-1
