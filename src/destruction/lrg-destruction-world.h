@@ -56,7 +56,10 @@ lrg_destruction_world_new (void);
  * @dynamics: (nullable): the 3D physics world debris lives in
  *
  * Sets the dynamics world, also on the debris manager. Contact damage
- * listens to its #LrgDynamicsWorld::contact-added signal.
+ * listens to its #LrgDynamicsWorld::contact-added signal. Changing it
+ * detaches every destructible while the old world is current (they
+ * remove their bodies from it; pieces in flight are lost), clears the
+ * debris and attaches everything again to the new world.
  *
  * Since: 0.16
  */

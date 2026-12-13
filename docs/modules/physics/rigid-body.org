@@ -285,6 +285,35 @@ gfloat w, h;
 lrg_rigid_body_get_shape_bounds (body, &w, &h);  /* diameter x diameter */
 #+end_src
 
+*** Polygon Shape (0.16)
+:PROPERTIES:
+:CUSTOM_ID: polygon-shape
+:END:
+A convex polygon about the body's origin, 3 to 64 corners, counter-clockwise (in a y-down world that is clockwise on screen; the test is the sign of the cross product, the same either way the axes are drawn). =set_polygon_shape()= returns =FALSE= and changes nothing for a concave, clockwise, non-finite or too short list. The shape bounds become the box round the origin that holds every corner.
+
+#+begin_src C
+static const gfloat wedge[6] = { -0.5f, 0.5f, 0.5f, 0.5f, 0.0f, -0.5f };
+
+if (!lrg_rigid_body_set_polygon_shape (body, wedge, 6))
+    g_warning ("not convex and counter-clockwise");
+#+end_src
+
+=lrg_rigid_body_get_polygon_points (body, &n_floats)= gives the corners back (=NULL= for any other shape).
+
+*** Chain Shape (0.16)
+:PROPERTIES:
+:CUSTOM_ID: chain-shape
+:END:
+A polyline of segments (two or more points, optionally closed with =loop=) that collides from both sides: terrain outlines and cave walls. Chains never collide with chains; give them to static bodies.
+
+#+begin_src C
+static const gfloat hills[8] = { 0.0f, 10.0f, 4.0f, 9.0f, 8.0f, 9.5f, 12.0f, 10.0f };
+
+lrg_rigid_body_set_chain_shape (ground, hills, 8, FALSE);
+#+end_src
+
+Polygons and chains collide only with the world's [[file:physics-world.org#contact-solver-2d][contact-solver]] on; without it they report bounding-box overlaps like every other shape.
+
 *** Getting Shape Info
 :PROPERTIES:
 :CUSTOM_ID: getting-shape-info
@@ -299,6 +328,10 @@ if (shape == LRG_COLLISION_SHAPE_BOX)
 else if (shape == LRG_COLLISION_SHAPE_CIRCLE)
 {
     g_print ("Body is a circle\n");
+}
+else if (shape == LRG_COLLISION_SHAPE_POLYGON || shape == LRG_COLLISION_SHAPE_CHAIN)
+{
+    g_print ("Body has %s points\n", shape == LRG_COLLISION_SHAPE_POLYGON ? "polygon" : "chain");
 }
 #+end_src
 

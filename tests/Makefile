@@ -415,6 +415,11 @@ TEST_SOURCES := \
 	test-destruction-world.c \
 	test-debris-manager.c \
 	test-destruction-effects.c \
+	test-stress-solver.c \
+	test-destructible-mesh.c \
+	test-nav-rebaker.c \
+	test-destruction-terrain-deform.c \
+	test-physics2d-contacts.c \
 	test-voxel-chunk.c \
 	test-voxel-world.c \
 	test-voxel-raycast.c \

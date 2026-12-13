@@ -257,6 +257,75 @@ lrg_fracture_chunk_get_bounds (const LrgFractureChunk *self,
 	memcpy (out_max, self->bmax, 3 * sizeof (gfloat));
 }
 
+/* chunk_world_faces:
+ * One face per triangle of @c, mapped through @m (or not), all marked
+ * interior so lrg_fx_shared_area() considers them. */
+static GArray *
+chunk_world_faces (const LrgFractureChunk *c,
+                   const gfloat           *m)
+{
+	GArray *faces = lrg_fx_faces_new ();
+	guint   t;
+	guint   k;
+
+	for (t = 0; t + 2 < c->n_indices; t += 3)
+	{
+		LrgFxCorner corners[3];
+
+		memset (corners, 0, sizeof (corners));
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat *p = c->positions + 3 * c->indices[t + k];
+
+			if (m != NULL)
+			{
+				corners[k].p[0] = (gdouble) m[0] * p[0] + (gdouble) m[4] * p[1] + (gdouble) m[8] * p[2] + m[12];
+				corners[k].p[1] = (gdouble) m[1] * p[0] + (gdouble) m[5] * p[1] + (gdouble) m[9] * p[2] + m[13];
+				corners[k].p[2] = (gdouble) m[2] * p[0] + (gdouble) m[6] * p[1] + (gdouble) m[10] * p[2] + m[14];
+			}
+			else
+			{
+				corners[k].p[0] = p[0];
+				corners[k].p[1] = p[1];
+				corners[k].p[2] = p[2];
+			}
+		}
+		lrg_fx_faces_add (faces, corners, 3, 0, TRUE);
+	}
+	return faces;
+}
+
+gfloat
+lrg_fracture_chunk_get_contact (const LrgFractureChunk *a,
+                                const gfloat           *matrix_a,
+                                const LrgFractureChunk *b,
+                                const gfloat           *matrix_b,
+                                gfloat                  tolerance,
+                                gfloat                 *centroid,
+                                gfloat                 *normal)
+{
+	g_autoptr(GArray) fa = NULL;
+	g_autoptr(GArray) fb = NULL;
+	gdouble           c[3] = { 0.0, 0.0, 0.0 };
+	gdouble           n[3] = { 0.0, 0.0, 0.0 };
+	gdouble           area;
+	guint             k;
+
+	g_return_val_if_fail (a != NULL && b != NULL, 0.0f);
+
+	fa = chunk_world_faces (a, matrix_a);
+	fb = chunk_world_faces (b, matrix_b);
+	area = lrg_fx_shared_area (fa, fb, MAX ((gdouble) tolerance, 1.0e-9), c, n);
+	for (k = 0; k < 3; k++)
+	{
+		if (centroid != NULL)
+			centroid[k] = area > 0.0 ? (gfloat) c[k] : 0.0f;
+		if (normal != NULL)
+			normal[k] = area > 0.0 ? (gfloat) n[k] : 0.0f;
+	}
+	return area > 0.0 ? (gfloat) area : 0.0f;
+}
+
 LrgPhysicsShape *
 lrg_fracture_chunk_create_shape (const LrgFractureChunk  *self,
                                  GError                 **error)

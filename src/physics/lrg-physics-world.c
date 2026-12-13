@@ -9,12 +9,14 @@
 
 #include "config.h"
 #include "lrg-physics-world.h"
+#include "lrg-collide2d-private.h"
 #include "lrg-rigid-body-private.h"
 #include "lrg-collision-info-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include <gio/gio.h>
 #include "lrg-log.h"
 #include <math.h>
+#include <string.h>
 
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_PHYSICS
 
@@ -46,7 +48,33 @@ typedef struct
     GArray   *order;
     GArray   *pairs;
     guint     generation;
+
+    /* 0.16: contact resolution (opt-in) */
+    gboolean  contact_solver;
+    GArray   *manifolds;    /* LrgManifold2D scratch */
+    GArray   *contacts;     /* Contact scratch */
 } LrgPhysicsWorldPrivate;
+
+/* One contact point the solver resolves. */
+typedef struct
+{
+    LrgRigidBodyPrivate *a;
+    LrgRigidBodyPrivate *b;
+    gfloat               inv_mass_a;
+    gfloat               inv_mass_b;
+    gfloat               inv_i_a;
+    gfloat               inv_i_b;
+    gfloat               n[2];
+    gfloat               ra[2];
+    gfloat               rb[2];
+    gfloat               depth;
+    gfloat               normal_mass;
+    gfloat               tangent_mass;
+    gfloat               bias;
+    gfloat               friction;
+    gfloat               pn;
+    gfloat               pt;
+} Contact;
 
 /*
  * SweepEntry: one body of the broadphase snapshot. The interval is the
@@ -76,6 +104,7 @@ enum
 {
     PROP_0,
     PROP_PAUSED,
+    PROP_CONTACT_SOLVER,
     N_PROPS
 };
 
@@ -118,6 +147,8 @@ lrg_physics_world_dispose (GObject *object)
     g_clear_pointer (&priv->sweep, g_array_unref);
     g_clear_pointer (&priv->order, g_array_unref);
     g_clear_pointer (&priv->pairs, g_array_unref);
+    g_clear_pointer (&priv->manifolds, g_array_unref);
+    g_clear_pointer (&priv->contacts, g_array_unref);
 
     G_OBJECT_CLASS (lrg_physics_world_parent_class)->dispose (object);
 }
@@ -135,6 +166,9 @@ lrg_physics_world_get_property (GObject    *object,
     {
     case PROP_PAUSED:
         g_value_set_boolean (value, priv->paused);
+        break;
+    case PROP_CONTACT_SOLVER:
+        g_value_set_boolean (value, priv->contact_solver);
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
@@ -154,6 +188,10 @@ lrg_physics_world_set_property (GObject      *object,
     {
     case PROP_PAUSED:
         lrg_physics_world_set_paused (self, g_value_get_boolean (value));
+        break;
+    case PROP_CONTACT_SOLVER:
+        ((LrgPhysicsWorldPrivate *) lrg_physics_world_get_instance_private (self))->contact_solver =
+            g_value_get_boolean (value);
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
@@ -180,6 +218,22 @@ lrg_physics_world_class_init (LrgPhysicsWorldClass *klass)
                               "Paused",
                               "Whether simulation is paused",
                               FALSE,
+                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgPhysicsWorld:contact-solver:
+     *
+     * Resolves contacts (0.16): overlapping non-trigger bodies push each
+     * other apart with impulses (restitution, friction) on exact
+     * manifolds of boxes, circles, convex polygons and chains, and
+     * #LrgPhysicsWorld::collision reports the real normal, depth and
+     * contact point. Off (the default, and the behaviour before 0.16) the
+     * world only reports bounding-box overlaps.
+     *
+     * Since: 0.16
+     */
+    properties[PROP_CONTACT_SOLVER] =
+        g_param_spec_boolean ("contact-solver", NULL, NULL, FALSE,
                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
     g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -512,11 +566,10 @@ check_aabb_overlap (const LrgRigidBodyPrivate *a,
     gfloat a_w, a_h;
     gfloat b_w, b_h;
 
-    /* Half-widths */
-    a_w = a->shape_width * 0.5f;
-    a_h = a->shape_height * 0.5f;
-    b_w = b->shape_width * 0.5f;
-    b_h = b->shape_height * 0.5f;
+    /* Half-widths (rotation aware; polygons and chains by their farthest
+     * corner) */
+    lrg_collide2d_half_extents (a, &a_w, &a_h);
+    lrg_collide2d_half_extents (b, &b_w, &b_h);
 
     /* Check overlap */
     if (fabsf (a->pos_x - b->pos_x) > (a_w + b_w))
@@ -546,8 +599,14 @@ sweep_fill_entry (SweepEntry   *entry,
     entry->body = g_object_ref (body);
     entry->finite = isfinite (p->pos_x) && isfinite (p->pos_y) &&
                     isfinite (p->shape_width) && isfinite (p->shape_height);
-    hx = fabs ((gdouble) p->shape_width * 0.5);
-    hy = fabs ((gdouble) p->shape_height * 0.5);
+    {
+        gfloat fx;
+        gfloat fy;
+
+        lrg_collide2d_half_extents (p, &fx, &fy);
+        hx = fabs ((gdouble) fx);
+        hy = fabs ((gdouble) fy);
+    }
     pad_x = (fabs ((gdouble) p->pos_x) + hx) * 1e-5 + 1e-30;
     pad_y = (fabs ((gdouble) p->pos_y) + hy) * 1e-5 + 1e-30;
     entry->min_x = (gdouble) p->pos_x - hx - pad_x;
@@ -676,6 +735,229 @@ collect_candidate_pairs (GArray *sweep_arr,
  * a shifted array and could touch a freed body). Snapshot bodies are
  * referenced for the step.
  */
+/* body_inverses:
+ * Inverse mass and inertia of a body (0 for static, kinematic and
+ * sleeping bodies: they do not move). */
+static void
+body_inverses (const LrgRigidBodyPrivate *p,
+               gfloat                    *inv_mass,
+               gfloat                    *inv_i)
+{
+    gfloat inertia;
+
+    if (p->body_type != LRG_RIGID_BODY_DYNAMIC || !(p->mass > 0.0f))
+    {
+        *inv_mass = 0.0f;
+        *inv_i = 0.0f;
+        return;
+    }
+    *inv_mass = 1.0f / p->mass;
+    inertia = lrg_collide2d_inertia (p, p->mass);
+    *inv_i = inertia > 0.0f ? 1.0f / inertia : 0.0f;
+}
+
+/* add_contacts:
+ * Turns the manifolds of a pair into solver contacts: effective masses
+ * along the normal and the tangent, the restitution bias and friction. */
+static void
+add_contacts (LrgPhysicsWorldPrivate *priv,
+              LrgRigidBodyPrivate    *a,
+              LrgRigidBodyPrivate    *b,
+              gfloat                  dt)
+{
+    gfloat inv_ma;
+    gfloat inv_ia;
+    gfloat inv_mb;
+    gfloat inv_ib;
+    gfloat restitution = MAX (a->restitution, b->restitution);
+    gfloat friction = sqrtf (MAX (a->friction, 0.0f) * MAX (b->friction, 0.0f));
+    guint  m;
+    guint  k;
+
+    body_inverses (a, &inv_ma, &inv_ia);
+    body_inverses (b, &inv_mb, &inv_ib);
+    if (inv_ma == 0.0f && inv_mb == 0.0f)
+        return;
+    if (priv->contacts == NULL)
+        priv->contacts = g_array_new (FALSE, FALSE, sizeof (Contact));
+    for (m = 0; m < priv->manifolds->len; m++)
+    {
+        const LrgManifold2D *mf = &g_array_index (priv->manifolds, LrgManifold2D, m);
+
+        for (k = 0; k < mf->n_points; k++)
+        {
+            Contact c;
+            gfloat  t[2] = { -mf->normal[1], mf->normal[0] };
+            gfloat  rna;
+            gfloat  rnb;
+            gfloat  rta;
+            gfloat  rtb;
+            gfloat  k_n;
+            gfloat  k_t;
+            gfloat  vn;
+
+            memset (&c, 0, sizeof (c));
+            c.a = a;
+            c.b = b;
+            c.inv_mass_a = inv_ma;
+            c.inv_mass_b = inv_mb;
+            c.inv_i_a = inv_ia;
+            c.inv_i_b = inv_ib;
+            c.n[0] = mf->normal[0];
+            c.n[1] = mf->normal[1];
+            c.ra[0] = mf->points[k][0] - a->pos_x;
+            c.ra[1] = mf->points[k][1] - a->pos_y;
+            c.rb[0] = mf->points[k][0] - b->pos_x;
+            c.rb[1] = mf->points[k][1] - b->pos_y;
+            c.depth = mf->depths[k];
+            c.friction = friction;
+            rna = c.ra[0] * c.n[1] - c.ra[1] * c.n[0];
+            rnb = c.rb[0] * c.n[1] - c.rb[1] * c.n[0];
+            rta = c.ra[0] * t[1] - c.ra[1] * t[0];
+            rtb = c.rb[0] * t[1] - c.rb[1] * t[0];
+            k_n = inv_ma + inv_mb + inv_ia * rna * rna + inv_ib * rnb * rnb;
+            k_t = inv_ma + inv_mb + inv_ia * rta * rta + inv_ib * rtb * rtb;
+            c.normal_mass = k_n > 0.0f ? 1.0f / k_n : 0.0f;
+            c.tangent_mass = k_t > 0.0f ? 1.0f / k_t : 0.0f;
+            /* bounce: restitution of the approach speed above 1 m/s */
+            vn = (b->vel_x - b->angular_velocity * c.rb[1] - a->vel_x + a->angular_velocity * c.ra[1]) * c.n[0] +
+                 (b->vel_y + b->angular_velocity * c.rb[0] - a->vel_y - a->angular_velocity * c.ra[0]) * c.n[1];
+            c.bias = vn < -1.0f ? -restitution * vn : 0.0f;
+            g_array_append_val (priv->contacts, c);
+        }
+    }
+    (void) dt;
+}
+
+/* emit_manifold:
+ * The collision signals of a pair, with the deepest point's data. */
+static void
+emit_manifold (LrgPhysicsWorld        *self,
+               LrgPhysicsWorldPrivate *priv,
+               LrgRigidBody           *body_a,
+               LrgRigidBody           *body_b,
+               guint                   body_signal)
+{
+    const LrgManifold2D *best = NULL;
+    gfloat               depth = -G_MAXFLOAT;
+    guint                bi = 0;
+    guint                m;
+    guint                k;
+    LrgCollisionInfo     info;
+    LrgRigidBodyPrivate *pa = lrg_rigid_body_peek_private (body_a);
+    LrgRigidBodyPrivate *pb = lrg_rigid_body_peek_private (body_b);
+
+    for (m = 0; m < priv->manifolds->len; m++)
+    {
+        const LrgManifold2D *mf = &g_array_index (priv->manifolds, LrgManifold2D, m);
+
+        for (k = 0; k < mf->n_points; k++)
+            if (mf->depths[k] > depth)
+            {
+                depth = mf->depths[k];
+                best = mf;
+                bi = k;
+            }
+    }
+    if (best == NULL)
+        return;
+    if (!pa->is_trigger && !pb->is_trigger)
+    {
+        info.body_a = G_OBJECT (body_a);
+        info.body_b = G_OBJECT (body_b);
+        info.normal_x = best->normal[0];
+        info.normal_y = best->normal[1];
+        info.penetration = best->depths[bi];
+        info.contact_x = best->points[bi][0];
+        info.contact_y = best->points[bi][1];
+        g_signal_emit (self, signals[SIGNAL_COLLISION], 0, &info);
+    }
+    g_signal_emit (body_a, body_signal, 0, body_b, best->normal[0], best->normal[1]);
+    g_signal_emit (body_b, body_signal, 0, body_a, -best->normal[0], -best->normal[1]);
+}
+
+/* solve_contacts:
+ * Sequential impulses over the step's contacts (velocity iterations),
+ * friction clamped by the normal impulse, then a position correction
+ * that removes 40 % of the depth beyond a 1 cm slop. */
+static void
+solve_contacts (LrgPhysicsWorldPrivate *priv,
+                gfloat                  dt)
+{
+    guint it;
+    guint i;
+
+    if (priv->contacts == NULL || priv->contacts->len == 0)
+        return;
+    for (it = 0; it < MAX (priv->velocity_iterations, 1u); it++)
+    {
+        for (i = 0; i < priv->contacts->len; i++)
+        {
+            Contact             *c = &g_array_index (priv->contacts, Contact, i);
+            LrgRigidBodyPrivate *a = c->a;
+            LrgRigidBodyPrivate *b = c->b;
+            gfloat               t[2] = { -c->n[1], c->n[0] };
+            gfloat               dv[2];
+            gfloat               vn;
+            gfloat               vt;
+            gfloat               dp;
+            gfloat               old;
+            gfloat               p[2];
+
+            dv[0] = (b->vel_x - b->angular_velocity * c->rb[1]) - (a->vel_x - a->angular_velocity * c->ra[1]);
+            dv[1] = (b->vel_y + b->angular_velocity * c->rb[0]) - (a->vel_y + a->angular_velocity * c->ra[0]);
+            /* normal: no approach (plus the bounce) */
+            vn = dv[0] * c->n[0] + dv[1] * c->n[1];
+            dp = c->normal_mass * (-vn + c->bias);
+            old = c->pn;
+            c->pn = MAX (old + dp, 0.0f);
+            dp = c->pn - old;
+            p[0] = dp * c->n[0];
+            p[1] = dp * c->n[1];
+            a->vel_x -= c->inv_mass_a * p[0];
+            a->vel_y -= c->inv_mass_a * p[1];
+            a->angular_velocity -= c->inv_i_a * (c->ra[0] * p[1] - c->ra[1] * p[0]);
+            b->vel_x += c->inv_mass_b * p[0];
+            b->vel_y += c->inv_mass_b * p[1];
+            b->angular_velocity += c->inv_i_b * (c->rb[0] * p[1] - c->rb[1] * p[0]);
+
+            /* friction, at most mu times the normal impulse */
+            dv[0] = (b->vel_x - b->angular_velocity * c->rb[1]) - (a->vel_x - a->angular_velocity * c->ra[1]);
+            dv[1] = (b->vel_y + b->angular_velocity * c->rb[0]) - (a->vel_y + a->angular_velocity * c->ra[0]);
+            vt = dv[0] * t[0] + dv[1] * t[1];
+            dp = -c->tangent_mass * vt;
+            old = c->pt;
+            c->pt = CLAMP (old + dp, -c->friction * c->pn, c->friction * c->pn);
+            dp = c->pt - old;
+            p[0] = dp * t[0];
+            p[1] = dp * t[1];
+            a->vel_x -= c->inv_mass_a * p[0];
+            a->vel_y -= c->inv_mass_a * p[1];
+            a->angular_velocity -= c->inv_i_a * (c->ra[0] * p[1] - c->ra[1] * p[0]);
+            b->vel_x += c->inv_mass_b * p[0];
+            b->vel_y += c->inv_mass_b * p[1];
+            b->angular_velocity += c->inv_i_b * (c->rb[0] * p[1] - c->rb[1] * p[0]);
+        }
+    }
+    /* push the overlap out (split by inverse mass) */
+    for (i = 0; i < priv->contacts->len; i++)
+    {
+        Contact *c = &g_array_index (priv->contacts, Contact, i);
+        gfloat   sum = c->inv_mass_a + c->inv_mass_b;
+        gfloat   corr;
+
+        if (!(sum > 0.0f) || c->depth <= 0.01f)
+            continue;
+        corr = 0.4f * (c->depth - 0.01f) / sum;
+        c->a->pos_x -= c->inv_mass_a * corr * c->n[0];
+        c->a->pos_y -= c->inv_mass_a * corr * c->n[1];
+        c->b->pos_x += c->inv_mass_b * corr * c->n[0];
+        c->b->pos_y += c->inv_mass_b * corr * c->n[1];
+    }
+    g_array_set_size (priv->contacts, 0);
+    (void) dt;
+}
+
 static void
 do_physics_step (LrgPhysicsWorld *self,
                  gfloat           dt)
@@ -765,6 +1047,22 @@ do_physics_step (LrgPhysicsWorld *self,
             if (!check_aabb_overlap (pa, pb))
                 continue;
 
+            /* 0.16: exact manifolds and contact resolution */
+            if (priv->contact_solver)
+            {
+                if (pa->shape_type == LRG_COLLISION_SHAPE_CHAIN && pb->shape_type == LRG_COLLISION_SHAPE_CHAIN)
+                    continue;
+                if (priv->manifolds == NULL)
+                    priv->manifolds = g_array_new (FALSE, FALSE, sizeof (LrgManifold2D));
+                g_array_set_size (priv->manifolds, 0);
+                if (lrg_collide2d (pa, pb, priv->manifolds) == 0)
+                    continue;
+                if (!pa->is_trigger && !pb->is_trigger)
+                    add_contacts (priv, pa, pb, dt);
+                emit_manifold (self, priv, body_a, body_b, body_signal);
+                continue;
+            }
+
             /* Compute simple normal (from A to B) */
             dx = pb->pos_x - pa->pos_x;
             dy = pb->pos_y - pa->pos_y;
@@ -808,6 +1106,9 @@ do_physics_step (LrgPhysicsWorld *self,
                 g_signal_emit (body_b, body_signal, 0, body_a, -nx, -ny);
             }
         }
+
+        if (priv->contact_solver)
+            solve_contacts (priv, dt);
 
         /* Drop the snapshot and hand the scratch back for the next step
          * (unless a nested step already put its own back). */

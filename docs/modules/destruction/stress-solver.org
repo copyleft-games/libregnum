@@ -1,0 +1,264 @@
+#+title: LrgStressSolver - What a Structure Can Carry
+#+description: The structural solver of libregnum 0.16: a bond graph of nodes (chunks, tiles, bricks) and bonds (shared faces), gravity and loads, a preconditioned conjugate-gradient static solve with warm starting, stresses from force and moment, breaking overloaded bonds (progressively), islands and anchors, moving clusters, and the rollback state.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgStressSolver
+:PROPERTIES:
+:CUSTOM_ID: stress-solver
+:END:
+=LrgStressSolver= (=src/destruction/lrg-stress-solver.h=, final GObject) decides what a broken structure can still hold up. It works on a graph: *nodes* are the pieces (fracture chunks, tiles, voxel bricks) with a mass and a position, *bonds* are the faces two pieces share, with an area and the material's strengths. Gravity and external loads push the nodes; *anchored* nodes hold (they stand on the ground or on something that does not break). The solver finds the force and the moment every bond must carry for the structure to stand still, turns them into stresses, and breaks the bonds that cannot take them. Whatever is no longer connected to an anchor through unbroken bonds is an unsupported *island*: it falls.
+
+[[file:destructible-mesh.org][LrgDestructibleMesh]] builds one for every fractured structure; 2D tilemaps and voxel worlds (later milestones) use the same solver. It is also usable on its own for any game structure (a bridge of planks, a card house).
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** The static problem
+:PROPERTIES:
+:CUSTOM_ID: concepts-static
+:END:
+Every bond is a rigid joint at the centre of its shared face (its *centroid*). It can carry a linear force (three components) and a moment (three). The solver looks for the bond forces under which every free node is in equilibrium: its weight plus its external load plus the forces of its bonds add up to zero, and so do the moments.
+
+It finds them as impulses. Each free node starts with the velocity its weight and load would give it in one second (v0 = g + F / m); anchored nodes have infinite mass. Bond impulses x (six per bond) must bring every node to rest:
+
+#+begin_example
+    J M^-1 J^T x = -J v0          (A x = b)
+
+    J      bond Jacobian: the relative velocity of the two nodes at the
+           centroid (3 rows) and their relative spin (3 rows)
+    M^-1   inverse masses and inverse (scalar) inertias, 0 for anchors
+#+end_example
+
+One second of impulse is the static force. A statically determinate structure (a cantilever, a chain) has exactly one answer, and the solver reaches it: =tests/test-stress-solver.c= checks a cantilever's shear and bending moment at every bond against the textbook values. A statically indeterminate one (a slab on four walls) has many; the solver picks the one of least effective-mass-weighted impulse, which spreads the load over the stiffer paths like a real structure does.
+
+*** Conjugate gradients, warm started
+:PROPERTIES:
+:CUSTOM_ID: concepts-cg
+:END:
+=A= is symmetric positive semi-definite, so preconditioned conjugate gradients solve it. The preconditioner is block Jacobi: each bond's own 3x3 linear and 3x3 angular blocks inverted, which is exactly the local step Gauss-Seidel would take; conjugate gradients then reach in a few dozen iterations what Gauss-Seidel sweeps take thousands for (an eight-node cantilever: 64 iterations against about 16000 sweeps to the same four digits). A solve stops after #LrgStressSolver:iterations iterations or when the residual falls to 1e-12 of the load.
+
+The impulses of a solve start the next one (*warm starting*): after a chunk breaks off, the rest converges again in a few iterations. The arithmetic runs in a fixed order, so the same graph and the same loads always give bit-identical results.
+
+*** From forces to stresses
+:PROPERTIES:
+:CUSTOM_ID: concepts-stress
+:END:
+For a bond of area A with normal n (from node a to node b), force j and moment l received by node b:
+
+| Stress | Formula | Meaning |
+|--------+---------+---------|
+| tension | max (0, -j·n) / A + 6 abs(l_t) / A^1.5 | pulled apart, plus bending on the stretched side |
+| compression | max (0, j·n) / A + 6 abs(l_t) / A^1.5 | pushed together, plus bending on the squeezed side |
+| shear | abs(j_t) / A + 4.8 abs(l·n) / A^1.5 | sliding, plus twisting |
+
+j_t and l_t are the parts across the normal; 6 / A^1.5 is the section modulus of a square section of side sqrt (A), 4.8 / A^1.5 the torsion of the same. The bond's *load* is the largest stress / strength ratio (strengths times #LrgStressSolver:strength-scale): 1 or more means overloaded.
+
+*** Breaking, progressively
+:PROPERTIES:
+:CUSTOM_ID: concepts-breaking
+:END:
+=lrg_stress_solver_break_overloaded()= breaks the overloaded bonds, most loaded first (ties by index), at most #LrgStressSolver:max-breaks of them. With a small limit, a building fails like one: the weakest bond goes, the load moves to its neighbours, the next solve finds the next weakest, and the collapse spreads over several steps instead of everything snapping at once.
+
+*** Islands and anchors
+:PROPERTIES:
+:CUSTOM_ID: concepts-islands
+:END:
+=lrg_stress_solver_update_islands()= groups the present nodes into islands joined by unbroken bonds (numbered in order of their lowest node, union-find, cheap). An island with an anchored node is *supported*. A removed node (destroyed, or taken away by its owner) has no island and breaks all its bonds.
+
+*** Moving nodes
+:PROPERTIES:
+:CUSTOM_ID: concepts-moving
+:END:
+Nodes and bonds can move (=set_node_position()=, =set_bond_frame()=). [[file:destructible-mesh.org][LrgDestructibleMesh]] uses this for falling clusters: a part of a building that broke off keeps the bonds inside it, follows its rigid body, and is anchored where it touches something, so it breaks further where it lands or rests on too little (see [[file:destructible-mesh.org::#concepts-clusters][clusters]]).
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+*** Construction and the graph
+:PROPERTIES:
+:CUSTOM_ID: api-graph
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_stress_solver_new()= | empty solver: gravity (0, -9.81, 0), 32 iterations, strength scale 1, no break limit |
+| =lrg_stress_solver_clear (self)= | removes every node and bond |
+| =lrg_stress_solver_add_node (self, position, mass, inertia, anchored)= | a node; =LRG_STRESS_SOLVER_NONE= for a non-finite position or non-positive mass or inertia |
+| =lrg_stress_solver_get_node_count()=, =lrg_stress_solver_get_node_position()= | nodes (removed ones included) |
+| =lrg_stress_solver_set_node_position (self, node, position)= | move a node |
+| =lrg_stress_solver_set_node_anchored()=, =lrg_stress_solver_is_node_anchored()= | anchors |
+| =lrg_stress_solver_remove_node()=, =lrg_stress_solver_is_node_removed()= | take a node out (its bonds break) |
+| =lrg_stress_solver_set_node_force (self, node, force)=, =lrg_stress_solver_clear_forces()= | external loads in N, kept until changed |
+| =lrg_stress_solver_add_bond (self, a, b, centroid, normal, area, tensile, compressive, shear)= | a bond; a zero normal uses the direction between the nodes; =LRG_STRESS_SOLVER_NONE= for bad nodes or non-positive area or strengths |
+| =lrg_stress_solver_get_bond_count()=, =lrg_stress_solver_get_bond_nodes()= | bonds (broken ones included) |
+| =lrg_stress_solver_set_bond_frame (self, bond, centroid, normal)=, =lrg_stress_solver_get_bond_frame (self, bond, centroid, normal, area)= | move a bond / read it |
+| =lrg_stress_solver_set_gravity()=, =lrg_stress_solver_get_gravity()= | gravity in m/s² |
+
+*** Solving and breaking
+:PROPERTIES:
+:CUSTOM_ID: api-solve
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_stress_solver_solve (self)= | conjugate-gradient solve, warm started |
+| =lrg_stress_solver_get_bond_force (self, bond, force, moment)= | what node b receives, N and N m |
+| =lrg_stress_solver_get_bond_stress (self, bond, &tension, &compression, &shear)= | Pa |
+| =lrg_stress_solver_get_bond_load (self, bond)= | largest stress / strength (0 when broken) |
+| =lrg_stress_solver_break_overloaded (self, broken)= | breaks load > 1, most loaded first, up to =max-breaks=; returns the count, appends indices to =broken= (nullable) |
+| =lrg_stress_solver_break_bond()=, =lrg_stress_solver_is_bond_broken()=, =lrg_stress_solver_get_unbroken_count()= | bonds by hand |
+| =lrg_stress_solver_update_islands()=, =lrg_stress_solver_get_island()=, =lrg_stress_solver_is_island_supported()= | islands |
+| =lrg_stress_solver_reset()= | everything back as built: nodes present and in place, bonds whole and in their frames, no warm start, no loads |
+| =lrg_stress_solver_save_state (self, buffer)=, =lrg_stress_solver_load_state (self, buffer, error)= | rollback state (below) |
+| =LRG_STRESS_SOLVER_NONE= | =G_MAXUINT=: no node, no bond, no island |
+
+*** Properties
+:PROPERTIES:
+:CUSTOM_ID: api-properties
+:END:
+| Property | Type | Default | Meaning |
+|----------+------+---------+---------|
+| =iterations= | uint 1..100000 | 32 | most conjugate-gradient iterations a solve |
+| =strength-scale= | double | 1 | multiplies every strength |
+| =max-breaks= | uint | 0 | bonds broken per =break_overloaded()= (0: all) |
+
+*** Rollback state
+:PROPERTIES:
+:CUSTOM_ID: api-state
+:END:
+=lrg_stress_solver_save_state()= writes a magic number, the node and bond counts, per node a flag byte (removed, anchored), its external load and its position (3 + 3 doubles), per bond a broken byte, its warm-start impulses (6 doubles) and its frame (centroid and normal, 6 doubles). Positions and frames are state because falling clusters move them; =lrg_stress_solver_reset()= puts them back where they were added. The warm start is part of the state because it changes the next solve. =lrg_stress_solver_load_state()= reads everything first and changes nothing on failure (=LRG_DESTRUCTION_ERROR_CORRUPT= for another graph, truncated data or invalid values).
+
+** Worked examples
+:PROPERTIES:
+:CUSTOM_ID: examples
+:END:
+*** A plank bridge
+:PROPERTIES:
+:CUSTOM_ID: example-bridge
+:END:
+Ten planks between two banks; a load walks across and the bridge fails where it is weakest.
+
+#+begin_src c
+static void
+bridge_demo (void)
+{
+	g_autoptr(LrgStressSolver) bridge = lrg_stress_solver_new ();
+	const gdouble              along[3] = { 1.0, 0.0, 0.0 };
+	guint                      i;
+
+	for (i = 0; i < 10; i++)
+	{
+		gdouble p[3] = { i * 1.0, 0.0, 0.0 };
+
+		/* 40 kg planks; the end planks rest on the banks */
+		lrg_stress_solver_add_node (bridge, p, 40.0, 40.0 / 6.0, i == 0 || i == 9);
+	}
+	for (i = 1; i < 10; i++)
+	{
+		gdouble c[3] = { i - 0.5, 0.0, 0.0 };
+
+		/* rope lashings: 0.01 m², weak in bending */
+		lrg_stress_solver_add_bond (bridge, i - 1, i, c, along, 0.01, 2.0e5, 1.0e6, 1.0e5);
+	}
+	g_object_set (bridge, "max-breaks", 1u, NULL);
+
+	for (i = 1; i < 9; i++)
+	{
+		gdouble walker[3] = { 0.0, -900.0, 0.0 };     /* a 90 kg walker */
+		gdouble none[3] = { 0.0, 0.0, 0.0 };
+
+		lrg_stress_solver_set_node_force (bridge, i, walker);
+		lrg_stress_solver_solve (bridge);
+		if (lrg_stress_solver_break_overloaded (bridge, NULL) > 0)
+		{
+			g_print ("the bridge gave way under plank %u\n", i);
+			break;
+		}
+		lrg_stress_solver_set_node_force (bridge, i, none);
+	}
+}
+#+end_src
+
+*** Which pieces fall
+:PROPERTIES:
+:CUSTOM_ID: example-islands
+:END:
+#+begin_src c
+static void
+drop_unsupported (LrgStressSolver *solver)
+{
+	guint islands = lrg_stress_solver_update_islands (solver);
+	guint node;
+
+	for (node = 0; node < lrg_stress_solver_get_node_count (solver); node++)
+	{
+		guint island = lrg_stress_solver_get_island (solver, node);
+
+		if (island == LRG_STRESS_SOLVER_NONE || island >= islands)
+			continue;
+		if (!lrg_stress_solver_is_island_supported (solver, island))
+			g_print ("node %u falls with island %u\n", node, island);
+	}
+}
+#+end_src
+
+*** A stress overlay
+:PROPERTIES:
+:CUSTOM_ID: example-overlay
+:END:
+#+begin_src c
+static void
+draw_loads (LrgStressSolver *solver)
+{
+	guint bond;
+
+	for (bond = 0; bond < lrg_stress_solver_get_bond_count (solver); bond++)
+	{
+		guint   a;
+		guint   b;
+		gdouble pa[3];
+		gdouble pb[3];
+		gdouble load = lrg_stress_solver_get_bond_load (solver, bond);
+
+		if (lrg_stress_solver_is_bond_broken (solver, bond))
+			continue;
+		lrg_stress_solver_get_bond_nodes (solver, bond, &a, &b);
+		lrg_stress_solver_get_node_position (solver, a, pa);
+		lrg_stress_solver_get_node_position (solver, b, pb);
+		/* green (idle) .. red (at its limit): draw a line pa -> pb */
+		g_print ("%.2f %.2f %.2f -> %.2f %.2f %.2f load %.2f\n", pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], load);
+	}
+}
+#+end_src
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+A conjugate-gradient iteration costs two passes over the bonds and one over the nodes. =/stress-solver/perf= (a 20 x 20 wall, 760 bonds, 32 iterations, release build) takes under 50 ms by its assertion and about 1 ms on an idle machine; the town example's building (323 chunks, about 1000 bonds) solves in a few milliseconds a step while it settles. Structures are solved only while something changes ([[file:destructible-mesh.org::#api-properties][settle-steps]]).
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *Real strengths make real buildings.* A concrete wall carries its own weight many times over; it falls only when you take most of it away. Games that want buildings to come down after a few hits lower =strength-scale= (the town example uses 0.6).
+- *Anchors decide everything.* An island without an anchor falls even if it is strong; check anchors before tuning strengths.
+- *Inertia is a scalar.* Bending is modelled through the bond moment, not through a full inertia tensor of each node; that is accurate for compact pieces and approximate for long thin ones.
+- *Loads persist.* =set_node_force()= stays until changed; clear transient loads (an impulse) after the solve.
+- *Removing a node breaks its bonds for good*; =reset()= brings everything back.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-stress-solver.c=: cantilever shear and moment at every bond against closed-form statics (2 %); convergence is monotonic in the iteration count; warm starting reaches the long-solve answer; the tip load that breaks a cantilever, from both sides of the analytic value (±2 %); a slab on two pillars staying up on one and falling without; progressive failure breaking the most loaded (root) bond first and cutting the rest loose; bit-identical results of two solvers and an exact state round trip (the next solve after loading equals the one before saving); states of another graph and every truncation refused with nothing changed; argument checks; and a 760-bond solve under 50 ms.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:destructible-mesh.org][LrgDestructibleMesh]]: the structures built on it
+- [[file:material.org][LrgDestructionMaterial]]: the strengths
+- [[file:index.org][Destruction module]]

@@ -1326,6 +1326,32 @@ LRG_AVAILABLE_IN_ALL
 LrgDynamicsWorld * lrg_world3d_get_physics (LrgWorld3D *self);
 
 /**
+ * lrg_world3d_get_destruction:
+ * @self: a #LrgWorld3D
+ *
+ * The world's destruction world, made on first use. It uses the world's
+ * physics (lrg_world3d_get_physics()) and is stepped after every physics
+ * substep, after the components' post-step hooks.
+ *
+ * Returns: (transfer none): the destruction world
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+LrgDestructionWorld * lrg_world3d_get_destruction (LrgWorld3D *self);
+
+/**
+ * lrg_world3d_has_destruction:
+ * @self: a #LrgWorld3D
+ *
+ * Returns: %TRUE once lrg_world3d_get_destruction() made one
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_world3d_has_destruction (LrgWorld3D *self);
+
+/**
  * lrg_world3d_ensure_physics:
  * @self: a #LrgWorld3D
  *

@@ -19,10 +19,10 @@ The module is deterministic: the same events, applied at the same ticks to the s
 | Environment | Destructible | Status |
 |-------------+--------------+--------|
 | Any target you write | your own type implementing =LrgDestructible= | available |
-| Meshes (props, walls, pillars), any closed mesh | a fractured-mesh destructible on an upgraded [[file:../physics/fracture.org][LrgFracture]] | in progress for 0.16 |
-| Buildings: walls, floors, beams that hold each other up | a structure with a stress solver | in progress for 0.16 |
-| Metal props and vehicles that dent | a deformable mesh | in progress for 0.16 |
-| Heightfield terrain craters | a terrain destructible | in progress for 0.16 |
+| Meshes (props, walls, pillars), any closed mesh | [[file:destructible-mesh.org][LrgDestructibleMesh]] on [[file:../physics/fracture.org][LrgFracture]] (non-convex, patterns, hierarchies) | available |
+| Buildings: walls, floors, beams that hold each other up | a multi-part [[file:destructible-mesh.org][LrgDestructibleMesh]] carried by [[file:stress-solver.org][LrgStressSolver]] | available |
+| Metal props and vehicles that dent | [[file:deformation.org][LrgDeformableMesh]], the =deformable3d= component | available |
+| Heightfield terrain craters | [[file:terrain.org][LrgDestructibleTerrain]] on =LrgTerrain= | available |
 | 2D pixel terrain, tilemaps, sprites | 2D destructibles | in progress for 0.16 |
 | Voxel worlds and voxel props | a voxel destructible | in progress for 0.16 |
 
@@ -118,6 +118,10 @@ Register destructibles with =lrg_destruction_world_add()=; the guide [[file:../.
 - [[file:destruction-world.org][The destruction world]]: routing, queueing, contacts, the event log, rollback and saves.
 - [[file:debris.org][Debris]]: =LrgDebrisManager=, lifetimes, settling, budgets.
 - [[file:effects.org][Effects]]: =LrgDestructionEffects=, the effect requests, decals, sounds, shake.
+- [[file:stress-solver.org][The stress solver]]: =LrgStressSolver=, bonds, loads, breaking, islands.
+- [[file:destructible-mesh.org][Fractured meshes and structures]]: =LrgDestructibleMesh=, parts, anchors, clusters, shards, the =destructible-mesh3d= component.
+- [[file:deformation.org][Deformation]]: =LrgDeformableMesh=, dents from energy, shells, vehicles, tearing, the =deformable3d= component.
+- [[file:terrain.org][Terrain craters]]: =LrgDestructibleTerrain=, the crater formula, scorch, heightfield bodies.
 - Sounds: the destruction clips of [[file:../audio/foley.org][LrgFoley]] (impacts, breaks, shatter, explosion, collapse).
 
 ** Determinism rules

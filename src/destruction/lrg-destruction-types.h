@@ -226,6 +226,29 @@ GType lrg_destructible_state_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_DESTRUCTIBLE_STATE (lrg_destructible_state_get_type ())
 
 /**
+ * LrgDestructionChunkState:
+ * @LRG_DESTRUCTION_CHUNK_ATTACHED: part of the standing structure
+ * @LRG_DESTRUCTION_CHUNK_FALLING: broke off: a dynamic body (alone or in
+ *   a falling cluster of chunks)
+ * @LRG_DESTRUCTION_CHUNK_GONE: destroyed (turned to dust, or shattered
+ *   into smaller pieces), or its body was removed as debris
+ *
+ * What became of one piece of a fractured destructible.
+ *
+ * Since: 0.16
+ */
+typedef enum
+{
+	LRG_DESTRUCTION_CHUNK_ATTACHED,
+	LRG_DESTRUCTION_CHUNK_FALLING,
+	LRG_DESTRUCTION_CHUNK_GONE
+} LrgDestructionChunkState;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_destruction_chunk_state_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_DESTRUCTION_CHUNK_STATE (lrg_destruction_chunk_state_get_type ())
+
+/**
  * LrgDestructionEffectKind:
  * @LRG_DESTRUCTION_EFFECT_DUST: a puff of dust where a surface was hit or
  *   a piece broke off

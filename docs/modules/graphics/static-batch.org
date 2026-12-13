@@ -147,6 +147,21 @@ lrg_static_batch_draw (town, player_inside ? (1u << LAYER_GROUND) | (1u << LAYER
                                            : LRG_STATIC_BATCH_ALL_LAYERS);
 #+end_src
 
+** Items (0.16)
+:PROPERTIES:
+:CUSTOM_ID: items
+:END:
+Plain meshes are merged for good. An *item* is a mesh that may later be hidden or removed, such as a destructible batched with the level until it breaks:
+
+| Function | Description |
+|----------+-------------|
+| =lrg_static_batch_add_mesh_item (batch, positions, normals, texcoords, colors, n_vertices, indices, n_indices, transform, material, layer, error)= | like =lrg_static_batch_add_mesh()=; returns the item id (1, 2, ...), 0 on error |
+| =lrg_static_batch_remove_item (batch, item)= | removes it |
+| =lrg_static_batch_set_item_visible (batch, item, visible)=, =lrg_static_batch_get_item_visible()= | hides or shows it |
+| =lrg_static_batch_get_item_count()= | items, hidden ones included |
+
+Items keep their world-space geometry and are merged into chunks of their own per (material, layer), never mixed with plain meshes. Adding an item appends it to its group's item chunks (the newest item merges last in a fresh merge too); hiding, showing or removing one drops its group's item chunks and merges that group's visible items again in id order, so the result is exactly a fresh merge of the remaining items and the plain chunks are never touched (=/static-batch/items= checks both). Chunk indices can change when items change; call =lrg_static_batch_upload()= again afterwards (it uploads only the new chunks). =lrg_static_batch_clear()= removes the items too.
+
 ** Materials
 :PROPERTIES:
 :CUSTOM_ID: materials

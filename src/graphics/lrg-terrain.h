@@ -138,6 +138,87 @@ lrg_terrain_remove_chunk (LrgTerrain *self,
                           gint        cz);
 
 /**
+ * lrg_terrain_get_chunk_coords:
+ * @self: an #LrgTerrain
+ * @n_chunks: (out): the number of chunks
+ *
+ * Every loaded chunk's coordinates, sorted by (cz, cx).
+ *
+ * Returns: (array length=n_chunks) (transfer full) (nullable): 2 * n
+ *   values (cx, cz pairs); free with g_free()
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gint *
+lrg_terrain_get_chunk_coords (LrgTerrain *self,
+                              guint      *n_chunks);
+
+/**
+ * lrg_terrain_get_chunk_heights:
+ * @self: an #LrgTerrain
+ * @cx: chunk x
+ * @cz: chunk z
+ * @n_heights: (out) (optional): (resolution + 1)²
+ *
+ * The chunk's heights as given to lrg_terrain_set_chunk() (row major,
+ * i along +X). Valid until the chunk is set again or removed.
+ *
+ * Returns: (array length=n_heights) (transfer none) (nullable): the
+ *   heights, or %NULL for no such chunk
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+const gfloat *
+lrg_terrain_get_chunk_heights (LrgTerrain *self,
+                               gint        cx,
+                               gint        cz,
+                               guint      *n_heights);
+
+/**
+ * lrg_terrain_get_chunk_materials:
+ * @self: an #LrgTerrain
+ * @cx: chunk x
+ * @cz: chunk z
+ * @n_cells: (out) (optional): resolution²
+ *
+ * The chunk's per-cell material ids.
+ *
+ * Returns: (array length=n_cells) (transfer none) (nullable): the
+ *   materials, or %NULL for no such chunk
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+const guint *
+lrg_terrain_get_chunk_materials (LrgTerrain *self,
+                                 gint        cx,
+                                 gint        cz,
+                                 guint      *n_cells);
+
+/**
+ * lrg_terrain_get_chunk_variants:
+ * @self: an #LrgTerrain
+ * @cx: chunk x
+ * @cz: chunk z
+ * @n_cells: (out) (optional): resolution²
+ *
+ * The chunk's per-cell #LrgTerrainUvVariant values.
+ *
+ * Returns: (array length=n_cells) (transfer none) (nullable): the
+ *   variants, or %NULL for no such chunk
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+const guint8 *
+lrg_terrain_get_chunk_variants (LrgTerrain *self,
+                                gint        cx,
+                                gint        cz,
+                                guint      *n_cells);
+
+/**
  * lrg_terrain_has_chunk:
  * @self: an #LrgTerrain
  * @cx: chunk X coordinate

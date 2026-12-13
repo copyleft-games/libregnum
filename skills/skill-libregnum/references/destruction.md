@@ -69,6 +69,31 @@ lrg_fracture_get_bond (built, i, &a, &b, &area, centroid, normal); /* stress-sol
 - `.rfracture` is v2 (parts, bonds, children); v1 loads with bonds recomputed. `NOT_CONVEX` is never returned since 0.16; inside-out is `INVALID`; `DEGENERATE` only after 8 perturbed/re-seeded retries (no known input reaches it).
 - Geometry is in `src/physics/lrg-fracture-geometry.c` (private): strict half-space clip, canonical crossings, leftmost-turn loop chaining, ear clipping with hole bridges plus diagonal checks. `tests/test-fracture-shapes.c` fuzzes it (`LRG_TEST_FUZZ_ROUNDS=6000`).
 
+## Structures (stress-solver.org, destructible-mesh.org)
+
+```c
+LrgDestructibleMesh *house = lrg_destructible_mesh_new ("house");
+lrg_destructible_mesh_add_part (house, slab_fracture, concrete, slab_matrix, &error);  /* built fractures, rigid matrices */
+lrg_destructible_mesh_add_part (house, wall_fracture, brick, wall_matrix, &error);    /* bonded where faces touch */
+g_object_set (house, "strength-scale", 0.5, NULL);                                    /* real strengths rarely collapse */
+lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (house), &error);                  /* prepares: graph, anchors, statics */
+/* each fixed step */
+lrg_dynamics_world_step (physics, dt, NULL, NULL);
+lrg_destruction_world_step (world, dt);
+lrg_destructible_mesh_draw (house);                                                   /* inside a 3D mode */
+```
+
+- Chunk states: ATTACHED (static body, collision instance, nav solid) -> FALLING (cluster body; keeps breaking where it rests) -> GONE.
+- Anchors: ground (lowest point by default), `add_anchor_box`, `clear_anchors`. No anchor = it falls.
+- `LrgStressSolver` alone for any bond graph: `add_node`, `add_bond`, `solve`, `break_overloaded`, `update_islands`.
+- ECS: `destructible-mesh3d` component (material, pattern, chunk-count, hierarchy-depth, structure, strength-scale); `lrg_world3d_get_destruction()`.
+- `LrgNavRebaker` (`set_nav_rebaker`), `LrgStaticBatch` items (`add_mesh_item`/`remove_item`), `lrg_fracture_chunk_get_contact()`.
+
+## Dents and craters (deformation.org, terrain.org)
+
+- `LrgDeformableMesh`: `set_box (half, subdivisions)`, `thickness` for shells (2 mm car panel: 0.002), `set_body (body)` before adding to follow a car (its crashes dent it), `set_tear_fracture` to tear; `deformable3d` component.
+- `LrgDestructibleTerrain (id, terrain, material)`: craters from blasts/impacts, `scorch-material`, `max-depth`, heightfield body per chunk; call `lrg_terrain_upload()` each frame.
+
 ## Tests and gates
 
 - Suites: `tests/test-destruction-*.c`, `test-damage-event.c`, `test-destructible.c`, `test-debris-manager.c`; fixture `tests/destruction-fixture.h` (a box destructible).

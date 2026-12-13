@@ -430,6 +430,37 @@ GrlMesh * lrg_fracture_chunk_create_mesh (const LrgFractureChunk  *self,
                                           gboolean                 centered,
                                           GError                 **error);
 
+/**
+ * lrg_fracture_chunk_get_contact:
+ * @a: a chunk
+ * @matrix_a: (array fixed-size=16) (nullable): @a's source-to-world
+ *   matrix (column-major, rigid), %NULL for identity
+ * @b: another chunk (of any fracture)
+ * @matrix_b: (array fixed-size=16) (nullable): @b's matrix
+ * @tolerance: how far apart (in world units) two faces may be and still
+ *   touch, >= 0
+ * @centroid: (out caller-allocates) (array fixed-size=3) (optional): the
+ *   centre of the contact area
+ * @normal: (out caller-allocates) (array fixed-size=3) (optional): the
+ *   unit normal from @a towards @b
+ *
+ * The area where a face of @a lies on a face of @b, facing it (within
+ * @tolerance): how two separately fractured pieces placed against each
+ * other (a wall on a floor slab) would be bonded.
+ *
+ * Returns: the contact area (0 when they do not touch)
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_fracture_chunk_get_contact (const LrgFractureChunk *a,
+                                       const gfloat           *matrix_a,
+                                       const LrgFractureChunk *b,
+                                       const gfloat           *matrix_b,
+                                       gfloat                  tolerance,
+                                       gfloat                 *centroid,
+                                       gfloat                 *normal);
+
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgFractureChunk, lrg_fracture_chunk_unref)
 
 /* ==========================================================================

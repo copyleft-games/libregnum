@@ -850,11 +850,28 @@ lrg_destruction_world_set_dynamics (LrgDestructionWorld *self,
 
 	if (dynamics == self->dynamics)
 		return;
-	if (self->contact_handler != 0 && self->dynamics != NULL)
-		g_signal_handler_disconnect (self->dynamics, self->contact_handler);
-	self->contact_handler = 0;
-	g_set_object (&self->dynamics, dynamics);
-	lrg_debris_manager_set_dynamics (self->debris, dynamics);
+	/* every destructible lets go of its bodies while the old world is
+	 * still current (body ids belong to one dynamics world: kept, they
+	 * would name unrelated bodies of the new one), the debris goes with
+	 * the old world, then everything attaches again to the new one */
+	{
+		g_autoptr(GPtrArray) snap = g_ptr_array_new_with_free_func (g_object_unref);
+		guint                i;
+
+		for (i = 0; i < self->items->len; i++)
+			g_ptr_array_add (snap, g_object_ref (((Item *) g_ptr_array_index (self->items, i))->destructible));
+		for (i = 0; i < snap->len; i++)
+			lrg_destructible_detach_private (g_ptr_array_index (snap, i), self);
+		lrg_debris_manager_clear (self->debris);
+		if (self->contact_handler != 0 && self->dynamics != NULL)
+			g_signal_handler_disconnect (self->dynamics, self->contact_handler);
+		self->contact_handler = 0;
+		g_hash_table_remove_all (self->bodies);
+		g_set_object (&self->dynamics, dynamics);
+		lrg_debris_manager_set_dynamics (self->debris, dynamics);
+		for (i = 0; i < snap->len; i++)
+			lrg_destructible_attach_private (g_ptr_array_index (snap, i), self);
+	}
 	update_contact_handler (self);
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_DYNAMICS]);
 }

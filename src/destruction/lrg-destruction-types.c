@@ -267,3 +267,17 @@ lrg_destruction_mix64 (guint64 x)
 	x = (x ^ (x >> 27)) * G_GUINT64_CONSTANT (0x94d049bb133111eb);
 	return x ^ (x >> 31);
 }
+
+GType
+lrg_destruction_chunk_state_get_type (void)
+{
+	static gsize once = 0;
+	static const GEnumValue values[] = {
+		{ LRG_DESTRUCTION_CHUNK_ATTACHED, "LRG_DESTRUCTION_CHUNK_ATTACHED", "attached" },
+		{ LRG_DESTRUCTION_CHUNK_FALLING, "LRG_DESTRUCTION_CHUNK_FALLING", "falling" },
+		{ LRG_DESTRUCTION_CHUNK_GONE, "LRG_DESTRUCTION_CHUNK_GONE", "gone" },
+		{ 0, NULL, NULL }
+	};
+
+	return register_enum (&once, "LrgDestructionChunkState", values);
+}

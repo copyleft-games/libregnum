@@ -1,0 +1,97 @@
+#+title: LrgNavRebaker - Rebaking Navigation off the Main Thread
+#+description: Debounced navigation mesh rebakes for changing worlds in libregnum 0.16: static input, keyed dynamic solids, the debounce, worker bakes from a main-thread snapshot, swapping on the main thread, the rebaked signal, and how destructibles feed it.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgNavRebaker
+:PROPERTIES:
+:CUSTOM_ID: nav-rebaker
+:END:
+A destructible world changes where agents can walk: a blown wall opens a way, a collapsed floor closes one. =LrgNavRebaker= (=src/pathfinding/lrg-nav-rebaker.h=, final GObject) keeps [[file:nav-poly-mesh.org][LrgNavPolyMesh]] input that changes over time and rebakes it without stalling the game.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+- *Input*: static triangles (=lrg_nav_rebaker_add_triangles()=: the ground, the level) and *dynamic solids* keyed by a 64-bit key (=lrg_nav_rebaker_set_solid()=, =lrg_nav_rebaker_remove_solid()=). [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]] keeps one solid per standing chunk (=lrg_destructible_mesh_set_nav_rebaker()=).
+- *Debounce*: a collapse changes the input many times in a row. A bake starts only once the input has not changed for #LrgNavRebaker:debounce seconds (default 0.5) of =lrg_nav_rebaker_update()= time.
+- *Snapshot*: starting a bake builds a brand-new =LrgNavPolyMesh= on the main thread (the agent's properties copied from =lrg_nav_rebaker_set_agent()=, the static input in order of adding, then the solids by ascending key) and hands it to a worker thread that only bakes it; nothing the game touches is shared with the worker. The same input therefore always gives the same mesh, worker or not (=lrg_nav_rebaker_bake_now()= bakes on the calling thread; =/nav-rebaker/worker-equals-sync= compares input digests).
+- *Swap*: =lrg_nav_rebaker_update()= (main thread, once a frame) swaps a finished mesh in and emits =rebaked=; agents keep the previous mesh until then. A change during a bake starts another bake after it.
+- *Failure*: a bake that fails (an input with nothing walkable) keeps the previous mesh, and no bake starts again until the input changes (=/nav-rebaker/failure-waits=).
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_nav_rebaker_new()= | empty input, default agent, 0.5 s debounce |
+| =lrg_nav_rebaker_set_agent (self, settings)= | an =LrgNavPolyMesh= whose readable and writable properties every bake copies |
+| =lrg_nav_rebaker_add_triangles (self, vertices, n_floats, walkable)= | static input |
+| =lrg_nav_rebaker_set_solid (self, key, vertices, n_floats)=, =lrg_nav_rebaker_remove_solid (self, key)=, =lrg_nav_rebaker_get_solid_count()= | dynamic solids |
+| =lrg_nav_rebaker_update (self, dt)= | debounce, start and swap; =TRUE= when it swapped |
+| =lrg_nav_rebaker_bake_now (self, error)= | bake on this thread (after a running bake) and swap |
+| =lrg_nav_rebaker_wait (self)= | block until a running bake finished (tests, shutdown) |
+| =lrg_nav_rebaker_is_baking()=, =lrg_nav_rebaker_is_pending()= | a bake running or waiting to swap / the input changed since the mesh in use |
+| =lrg_nav_rebaker_get_nav_mesh()= | the mesh in use (=NULL= before the first bake); keep your own reference across updates |
+| =lrg_nav_rebaker_get_bake_count()= | meshes swapped in |
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =debounce= | 0.5 | quiet seconds before a bake |
+
+| Signal | Arguments | Emitted |
+|--------+-----------+---------|
+| =rebaked= | the new =LrgNavPolyMesh= | when a mesh is swapped in |
+
+** Worked example
+:PROPERTIES:
+:CUSTOM_ID: example
+:END:
+#+begin_src c
+static void
+on_rebaked (LrgNavRebaker  *rebaker,
+            LrgNavPolyMesh *mesh,
+            gpointer        user_data)
+{
+	/* re-path the agents on the new mesh */
+}
+
+static LrgNavRebaker *
+setup_navigation (const gfloat        *ground,
+                  guint                n_floats,
+                  LrgDestructibleMesh *building)
+{
+	LrgNavRebaker *rebaker = lrg_nav_rebaker_new ();
+
+	lrg_nav_rebaker_add_triangles (rebaker, ground, n_floats, TRUE);
+	lrg_destructible_mesh_set_nav_rebaker (building, rebaker);
+	g_signal_connect (rebaker, "rebaked", G_CALLBACK (on_rebaked), NULL);
+	lrg_nav_rebaker_bake_now (rebaker, NULL);       /* the first mesh, at load */
+	return rebaker;
+}
+
+/* every frame: lrg_nav_rebaker_update (rebaker, frame_seconds); */
+#+end_src
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *One thread owns the rebaker*: call everything from the main thread; only the bake itself runs on the worker.
+- *Hold a reference* to the mesh you path on if you keep it across updates: a swap drops the rebaker's.
+- *Drop it safely*: finalizing waits for a running bake.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-nav-rebaker.c=: a wall across a corridor blocks every path; removing its solid, the debounce, the worker bake and the swap open one (the old mesh stays in use meanwhile; =rebaked= fires once per swap); a worker bake has the same input digest as a synchronous bake and the agent's properties; a change during a bake leads to another bake; dropping the rebaker mid-bake is safe; bad input is ignored; a failing input bakes once and waits for a change. =tests/test-destructible-mesh.c= checks that a destructible's solids follow its standing chunks.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:nav-poly-mesh.org][LrgNavPolyMesh]], [[file:nav-agent.org][LrgNavAgent]]
+- [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]]

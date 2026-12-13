@@ -445,6 +445,7 @@
 #include "pathfinding/lrg-nav-mesh.h"
 #include "pathfinding/lrg-nav-poly-mesh.h"
 #include "pathfinding/lrg-nav-poly-mesh-cache.h"
+#include "pathfinding/lrg-nav-rebaker.h"
 #include "pathfinding/lrg-nav-level.h"
 #include "pathfinding/lrg-actor-mover.h"
 
@@ -553,6 +554,8 @@
 #include "world3d/components/lrg-joint-component.h"
 #include "world3d/components/lrg-cloth-component.h"
 #include "world3d/components/lrg-destructible-component.h"
+#include "world3d/components/lrg-destructible-mesh-component.h"
+#include "world3d/components/lrg-deformable-component.h"
 
 /* Destructible environments (0.16) */
 #include "destruction/lrg-destruction-types.h"
@@ -562,6 +565,10 @@
 #include "destruction/lrg-debris-manager.h"
 #include "destruction/lrg-destruction-world.h"
 #include "destruction/lrg-destruction-effects.h"
+#include "destruction/lrg-stress-solver.h"
+#include "destruction/lrg-destructible-mesh.h"
+#include "destruction/lrg-destructible-terrain.h"
+#include "destruction/lrg-deformable-mesh.h"
 #include "world3d/components/lrg-nav-agent-component.h"
 #include "world3d/components/lrg-ai-component.h"
 #include "world3d/components/lrg-particle-component.h"

@@ -144,6 +144,12 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-debris-manager.h \
 	src/destruction/lrg-destruction-world.h \
 	src/destruction/lrg-destruction-effects.h \
+	src/destruction/lrg-stress-solver.h \
+	src/destruction/lrg-destructible-mesh.h \
+	src/destruction/lrg-destructible-terrain.h \
+	src/destruction/lrg-deformable-mesh.h \
+	src/world3d/components/lrg-deformable-component.h \
+	src/world3d/components/lrg-destructible-mesh-component.h \
 	src/ecs/lrg-component.h \
 	src/ecs/lrg-game-object.h \
 	src/ecs/lrg-world.h \
@@ -377,6 +383,7 @@ PUBLIC_HEADERS := \
 	src/pathfinding/lrg-nav-mesh.h \
 	src/pathfinding/lrg-nav-poly-mesh.h \
 	src/pathfinding/lrg-nav-poly-mesh-cache.h \
+	src/pathfinding/lrg-nav-rebaker.h \
 	src/pathfinding/lrg-nav-level.h \
 	src/pathfinding/lrg-actor-mover.h \
 	src/procgen/lrg-procgen-grid.h \
@@ -1031,6 +1038,12 @@ SOURCES := \
 	src/destruction/lrg-debris-manager.c \
 	src/destruction/lrg-destruction-world.c \
 	src/destruction/lrg-destruction-effects.c \
+	src/destruction/lrg-stress-solver.c \
+	src/destruction/lrg-destructible-mesh.c \
+	src/destruction/lrg-destructible-terrain.c \
+	src/destruction/lrg-deformable-mesh.c \
+	src/world3d/components/lrg-deformable-component.c \
+	src/world3d/components/lrg-destructible-mesh-component.c \
 	src/ecs/lrg-component.c \
 	src/ecs/lrg-game-object.c \
 	src/ecs/lrg-world.c \
@@ -1272,6 +1285,7 @@ SOURCES := \
 	src/pathfinding/lrg-nav-mesh.c \
 	src/pathfinding/lrg-nav-poly-mesh.c \
 	src/pathfinding/lrg-nav-poly-mesh-cache.c \
+	src/pathfinding/lrg-nav-rebaker.c \
 	src/pathfinding/lrg-nav-level.c \
 	src/pathfinding/lrg-actor-mover.c \
 	src/procgen/lrg-procgen-grid.c \
@@ -1307,6 +1321,7 @@ SOURCES := \
 	src/physics/lrg-dynamics.c \
 	src/physics/lrg-physics-shape.c \
 	src/physics/lrg-collide.c \
+	src/physics/lrg-collide2d.c \
 	src/physics/lrg-broadphase.c \
 	src/physics/lrg-physics-layers.c \
 	src/physics/lrg-contact-solver.c \

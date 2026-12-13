@@ -415,6 +415,79 @@ void                lrg_rigid_body_set_box_shape         (LrgRigidBody *self,
                                                           gfloat        height);
 
 /**
+ * lrg_rigid_body_set_polygon_shape:
+ * @self: an #LrgRigidBody
+ * @points: (array length=n_floats): the corners in the body's frame,
+ *   counter-clockwise, 2 floats each
+ * @n_floats: 2 x the corner count (3 .. 64 corners)
+ *
+ * Sets the collision shape to a convex polygon about the body's origin.
+ * Collides with boxes, circles, polygons and chains when the world's
+ * #LrgPhysicsWorld:contact-solver is on.
+ *
+ * Returns: %TRUE when the polygon was accepted (convex, counter-
+ *   clockwise, finite, 3 .. 64 corners)
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean            lrg_rigid_body_set_polygon_shape     (LrgRigidBody *self,
+                                                          const gfloat *points,
+                                                          guint         n_floats);
+
+/**
+ * lrg_rigid_body_get_polygon_points:
+ * @self: an #LrgRigidBody
+ * @n_floats: (out) (optional): 2 x the corner count
+ *
+ * Returns: (array length=n_floats) (transfer none) (nullable): the
+ *   polygon's corners, or %NULL without a polygon shape
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+const gfloat *      lrg_rigid_body_get_polygon_points    (LrgRigidBody *self,
+                                                          guint        *n_floats);
+
+/**
+ * lrg_rigid_body_set_chain_shape:
+ * @self: an #LrgRigidBody (static)
+ * @points: (array length=n_floats): the chain's points in the body's
+ *   frame, 2 floats each
+ * @n_floats: 2 x the point count (>= 2 points)
+ * @loop: %TRUE to join the last point to the first
+ *
+ * Sets the collision shape to a chain of segments: a terrain outline or
+ * a cave wall, colliding from both sides. Chains never collide with each
+ * other; give them to static bodies.
+ *
+ * Returns: %TRUE when the chain was accepted
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean            lrg_rigid_body_set_chain_shape       (LrgRigidBody *self,
+                                                          const gfloat *points,
+                                                          guint         n_floats,
+                                                          gboolean      loop);
+
+/**
+ * lrg_rigid_body_get_chain_points:
+ * @self: an #LrgRigidBody
+ * @n_floats: (out) (optional): 2 x the point count
+ * @loop: (out) (optional): whether the chain closes
+ *
+ * Returns: (array length=n_floats) (transfer none) (nullable): the
+ *   chain's points, or %NULL without a chain shape
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+const gfloat *      lrg_rigid_body_get_chain_points      (LrgRigidBody *self,
+                                                          guint        *n_floats,
+                                                          gboolean     *loop);
+
+/**
  * lrg_rigid_body_set_circle_shape:
  * @self: an #LrgRigidBody
  * @radius: Circle radius
