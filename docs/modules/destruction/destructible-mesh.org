@@ -181,18 +181,32 @@ The =LrgSimStateful= state: a magic number, the chunk count, the overall state, 
 | =fracture-path= | none | =.rfracture= cache; a relative path is found through the mesh renderer's asset manager (else the working directory); an existing file is loaded as it is |
 | =anchors= | none | anchor boxes ="x0 y0 z0 x1 y1 z1; ..."= in metres in the entity's frame without its scale (position and rotation only); with any, only boxes hold (the ground anchor is off); the editor's Destruction panel paints them |
 
-=lrg_destructible_mesh_component_get_destructible()= and =lrg_destructible_mesh_component_get_part()= give the result. A member leaving the world takes the whole structure out of the destruction world and releases the other members (their mesh renderers and bodies come back); at their next fixed update they join a new structure without the part that left. A join that fails (no cube, an unknown material) is not retried until a property changes. The component draws its part's chunks and the shards they threw. The older =destructible3d= component (one break into free chunks on a hard hit, no stress) is unchanged. In a level, nodes use it like any component:
+=lrg_destructible_mesh_component_get_destructible()= and =lrg_destructible_mesh_component_get_part()= give the result. A member leaving the world takes the whole structure out of the destruction world and releases the other members (their mesh renderers and bodies come back); at their next fixed update they join a new structure without the part that left. A join that fails (no cube, an unknown material) is not retried until a property changes. The component draws its part's chunks and the shards they threw. The older =destructible3d= component (one break into free chunks on a hard hit, no stress) is unchanged. In a level, nodes use it like any component, with its properties under =props:=:
 
 #+begin_example
 nodes:
   - name: wall
-    visual: { primitive: cube, size: [4, 3, 0.3] }
+    visual: { kind: primitive, primitive: cube }
     components:
       - type: destructible-mesh3d
-        material: brick
-        pattern: brick
-        chunk-count: 40
-        structure: house
+        props:
+          material: brick
+          pattern: brick
+          chunk-count: 40
+          structure: house
+#+end_example
+
+or with the node's =destructible:= block (0.16.2), shorthand that loads as exactly that component (=kind= picks =mesh=, =terrain= or =deformable=; =_= in keys becomes =-=; =chunks=, =depth= and =fracture= stand for =chunk-count=, =hierarchy-depth= and =fracture-path=; saving writes the component form; a node listing the component explicitly keeps it and ignores the block). The format is in [[file:../../editor/yaml-format.org::#destructible][yaml-format.org]].
+
+#+begin_example
+nodes:
+  - name: wall
+    visual: { kind: primitive, primitive: cube }
+    destructible:
+      material: brick
+      pattern: brick
+      chunks: 40
+      structure: house
 #+end_example
 
 ** Worked examples
@@ -302,13 +316,13 @@ Preparing costs the inter-part contact search (box-rejected pairs, then face cli
 :PROPERTIES:
 :CUSTOM_ID: editor
 :END:
-Nodes take the =destructible-mesh3d= component in the inspector like any component; the destruction panel (bake, preview, stress overlay, detonate) arrives with milestone M7 of 0.16.
+Nodes take the =destructible-mesh3d= component in the inspector like any component (a level's =destructible:= block shows up there as that component); the Destruction panel bakes, previews, overlays stress and detonates ([[file:../../editor/destruction-tools.org][destruction-tools.org]]).
 
 ** Tests
 :PROPERTIES:
 :CUSTOM_ID: tests
 :END:
-=tests/test-destructible-mesh.c=: a destruction world's state saved mid-collapse and loaded after more steps (every standing and falling chunk has a live body, and removing the mesh leaves only the ground); restore putting the graph's nodes back where they stood; changing the dynamics world (the old world keeps only its own bodies, the new one's 30 unrelated bodies survive the mesh); shards thrown by a destroyed chunk with a child fracture; an empty mesh in a world's state; a structure whose first member leaves before it stands and one whose member leaves after (the others released and joined again); preparing (one node per chunk, the fracture's bonds, the bottom row anchored, parts refused after preparing, unbuilt fractures, skewed matrices, nothing to prepare); anchor boxes and a moved or disabled ground; blasts along a wall's foot destroying chunks, the rest falling as clusters with bodies that move down, debris registered, gone chunks not drawn, and restore bringing it all back; a strong wall losing only what was hit; a wall on a slab bonded through their contact with exactly the wall's footprint as contact area, and the wall supported through the slab; the state round trip and truncated states refused; two identical runs giving byte-identical states; collision-mesh holes (a ray through the wall blocked, then free, then blocked after restore); nav solids following attached chunks; headless drawing; the =destructible-mesh3d= component (a two-entity structure as one destructible with inter-part bonds and child fractures, a separate entity, leaving the world) and its errors.
+=tests/test-destructible-mesh.c=: a destruction world's state saved mid-collapse and loaded after more steps (every standing and falling chunk has a live body, and removing the mesh leaves only the ground); restore putting the graph's nodes back where they stood; changing the dynamics world (the old world keeps only its own bodies, the new one's 30 unrelated bodies survive the mesh); shards thrown by a destroyed chunk with a child fracture; an empty mesh in a world's state; a structure whose first member leaves before it stands and one whose member leaves after (the others released and joined again); preparing (one node per chunk, the fracture's bonds, the bottom row anchored, parts refused after preparing, unbuilt fractures, skewed matrices, nothing to prepare); anchor boxes and a moved or disabled ground; blasts along a wall's foot destroying chunks, the rest falling as clusters with bodies that move down, debris registered, gone chunks not drawn, and restore bringing it all back; a strong wall losing only what was hit; a wall on a slab bonded through their contact with exactly the wall's footprint as contact area, and the wall supported through the slab; the state round trip and truncated states refused; two identical runs giving byte-identical states; collision-mesh holes (a ray through the wall blocked, then free, then blocked after restore); nav solids following attached chunks; headless drawing; the =.rlevel= =destructible:= block (aliases, kinds, an unknown kind and an explicit component left alone, saved in component form, instantiated with its properties); the =destructible-mesh3d= component (a two-entity structure as one destructible with inter-part bonds and child fractures, a separate entity, leaving the world) and its errors.
 
 ** See also
 :PROPERTIES:

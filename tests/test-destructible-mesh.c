@@ -863,6 +863,167 @@ test_empty_state (void)
 /* A structure whose first member leaves before it stands, and a member
  * leaving a standing structure: the others are released and form a new
  * structure, never left invisible. */
+/* level_block_yaml:
+ * Four nodes for the destructible: shorthand: a mesh block with aliases,
+ * a terrain block, an unknown kind, and a block next to an explicit
+ * component of the same type. */
+static const gchar *level_block_yaml =
+	"type: level\n"
+	"name: blocks\n"
+	"default_view: 3d\n"
+	"nodes:\n"
+	"  - name: Wall\n"
+	"    guid: dddddddd-0000-0000-0000-000000000001\n"
+	"    transform:\n"
+	"      location: [0.0, 0.5, 0.0]\n"
+	"    visual:\n"
+	"      kind: primitive\n"
+	"      primitive: cube\n"
+	"    destructible:\n"
+	"      material: brick\n"
+	"      pattern: brick\n"
+	"      chunks: 12\n"
+	"      depth: 1\n"
+	"      seed: 7\n"
+	"      structure: house\n"
+	"      strength_scale: 0.25\n"
+	"  - name: Ground\n"
+	"    guid: dddddddd-0000-0000-0000-000000000002\n"
+	"    destructible:\n"
+	"      kind: terrain\n"
+	"      material: dirt\n"
+	"      crater_scale: 0.8\n"
+	"  - name: Odd\n"
+	"    guid: dddddddd-0000-0000-0000-000000000003\n"
+	"    destructible:\n"
+	"      kind: jelly\n"
+	"  - name: Both\n"
+	"    guid: dddddddd-0000-0000-0000-000000000004\n"
+	"    components:\n"
+	"      - type: destructible-mesh3d\n"
+	"        props:\n"
+	"          material: glass\n"
+	"    destructible:\n"
+	"      material: wood\n";
+
+/* find_node: the level's top node named @name. */
+static LrgNode *
+find_node (LrgLevel    *level,
+           const gchar *name)
+{
+	GPtrArray *children = lrg_node_get_children (lrg_level_get_root (level));
+	guint      i;
+
+	for (i = 0; children != NULL && i < children->len; i++)
+	{
+		LrgNode *node = g_ptr_array_index (children, i);
+
+		if (g_strcmp0 (lrg_node_get_name (node), name) == 0)
+			return node;
+	}
+	return NULL;
+}
+
+/* The .rlevel destructible: block (0.16.2) becomes one component
+ * description: aliases and snake_case keys map onto the component's
+ * properties, the kind picks the type, an unknown kind and a node that
+ * already has the component leave the block out, saving writes the
+ * component form, and instantiation builds the real component. */
+static void
+test_level_block (void)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)           level = NULL;
+	g_autoptr(LrgLevel)           again = NULL;
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(GError)             error = NULL;
+	g_autofree gchar             *saved = NULL;
+	g_autofree gchar             *material = NULL;
+	g_autofree gchar             *structure = NULL;
+	LrgComponentDesc             *desc;
+	GPtrArray                    *comps;
+	const GValue                 *v;
+	LrgEntity3D                  *entity;
+	LrgComponent                 *comp;
+	guint                         chunks = 0;
+	guint                         depth = 0;
+	guint                         seed = 0;
+	gdouble                       scale = 0.0;
+	LrgFracturePattern            pattern = LRG_FRACTURE_PATTERN_VORONOI;
+
+	/* loading: the unknown kind and the duplicate are logged and left out */
+	g_test_expect_message (NULL, G_LOG_LEVEL_MESSAGE, "*unknown destructible kind 'jelly'*");
+	g_test_expect_message (NULL, G_LOG_LEVEL_MESSAGE, "*has a destructible-mesh3d component and a destructible block*");
+	level = lrg_level_serializer_load_from_data (serializer, level_block_yaml, -1, &error);
+	g_test_assert_expected_messages ();
+	g_assert_no_error (error);
+	g_assert_nonnull (level);
+
+	/* the mesh block: one destructible-mesh3d description */
+	comps = lrg_node_get_components (find_node (level, "Wall"));
+	g_assert_cmpuint (comps->len, ==, 1);
+	desc = g_ptr_array_index (comps, 0);
+	g_assert_cmpstr (lrg_component_desc_get_type_name (desc), ==, "destructible-mesh3d");
+	g_assert_true (lrg_component_desc_has (desc, "chunk-count"));
+	g_assert_true (lrg_component_desc_has (desc, "hierarchy-depth"));
+	g_assert_true (lrg_component_desc_has (desc, "strength-scale"));
+	g_assert_false (lrg_component_desc_has (desc, "chunks"));
+	v = lrg_component_desc_get_value (desc, "material");
+	g_assert_nonnull (v);
+	g_assert_cmpstr (g_value_get_string (v), ==, "brick");
+
+	/* the terrain block, and the two that were left out */
+	comps = lrg_node_get_components (find_node (level, "Ground"));
+	g_assert_cmpuint (comps->len, ==, 1);
+	desc = g_ptr_array_index (comps, 0);
+	g_assert_cmpstr (lrg_component_desc_get_type_name (desc), ==, "destructible-terrain3d");
+	g_assert_true (lrg_component_desc_has (desc, "crater-scale"));
+	g_assert_false (lrg_component_desc_has (desc, "kind"));
+	comps = lrg_node_get_components (find_node (level, "Odd"));
+	g_assert_true (comps == NULL || comps->len == 0);
+	comps = lrg_node_get_components (find_node (level, "Both"));
+	g_assert_cmpuint (comps->len, ==, 1);
+	v = lrg_component_desc_get_value (g_ptr_array_index (comps, 0), "material");
+	g_assert_cmpstr (g_value_get_string (v), ==, "glass");
+
+	/* saving writes the component form, which loads back the same */
+	saved = lrg_level_serializer_save_to_data (serializer, level, NULL);
+	g_assert_nonnull (saved);
+	g_assert_null (strstr (saved, "destructible:"));
+	g_assert_nonnull (strstr (saved, "destructible-mesh3d"));
+	again = lrg_level_serializer_load_from_data (serializer, saved, -1, &error);
+	g_assert_no_error (error);
+	comps = lrg_node_get_components (find_node (again, "Wall"));
+	g_assert_cmpuint (comps->len, ==, 1);
+	g_assert_true (lrg_component_desc_equal (g_ptr_array_index (comps, 0),
+	                                         g_ptr_array_index (lrg_node_get_components (find_node (level, "Wall")), 0)));
+
+	/* instantiation builds the component with those properties; the
+	 * built-in component types are registered by the engine's startup */
+	if (lrg_engine_get_registry (lrg_engine_get_default ()) == NULL)
+		g_assert_true (lrg_engine_startup (lrg_engine_get_default (), &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_level_instantiate_3d (level, world, NULL, &error));
+	g_assert_no_error (error);
+	entity = lrg_world3d_find_by_name (world, "Wall");
+	g_assert_nonnull (entity);
+	comp = lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_MESH_COMPONENT);
+	g_assert_nonnull (comp);
+	g_object_get (comp, "material", &material, "pattern", &pattern, "chunk-count", &chunks,
+	              "hierarchy-depth", &depth, "seed", &seed, "structure", &structure,
+	              "strength-scale", &scale, NULL);
+	g_assert_cmpstr (material, ==, "brick");
+	g_assert_cmpint (pattern, ==, LRG_FRACTURE_PATTERN_BRICK);
+	g_assert_cmpuint (chunks, ==, 12);
+	g_assert_cmpuint (depth, ==, 1);
+	g_assert_cmpuint (seed, ==, 7);
+	g_assert_cmpstr (structure, ==, "house");
+	g_assert_cmpfloat_with_epsilon (scale, 0.25, 1e-9);
+	entity = lrg_world3d_find_by_name (world, "Ground");
+	g_assert_nonnull (entity);
+	g_assert_nonnull (lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_TERRAIN_COMPONENT));
+}
+
 static void
 test_component_structure_leaving (void)
 {
@@ -941,5 +1102,6 @@ main (int   argc,
 	g_test_add_func ("/destructible-mesh/shards", test_shards);
 	g_test_add_func ("/destructible-mesh/empty-state", test_empty_state);
 	g_test_add_func ("/destructible-mesh/component-structure-leaving", test_component_structure_leaving);
+	g_test_add_func ("/destructible-mesh/level-block", test_level_block);
 	return g_test_run ();
 }

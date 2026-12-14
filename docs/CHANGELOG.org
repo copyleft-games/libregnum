@@ -16,6 +16,13 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.16.2
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-16-2
+:END:
+- *Level =destructible:= block*: an =.rlevel= / =.rprefab= node can say =destructible: { material: brick, chunks: 40, structure: house }= instead of spelling out the component. =kind= picks =destructible-mesh3d= (default), =destructible-terrain3d= or =deformable3d=; snake_case keys become property names, and =chunks=, =depth= and =fracture= are short for =chunk-count=, =hierarchy-depth= and =fracture-path=. The block loads as that component and saves in component form; an explicit component of the same type wins ([[file:editor/yaml-format.org::#destructible][yaml-format.org]]).
+- *Docs*: the =destructible-mesh3d= level example in =destructible-mesh.org= put properties beside =type:=, where the loader ignores them; it now uses =props:=.
+
 ** 0.16.1
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-16-1
