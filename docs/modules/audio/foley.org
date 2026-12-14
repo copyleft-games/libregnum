@@ -30,6 +30,16 @@ g_autoptr(GBytes) wav = lrg_foley_synthesize (LRG_FOLEY_FOOTSTEP_STONE, variant,
 | =FOOTSTEP_WATER= | 0.42 s | a bright splash wash and 3 .. 5 rising bubble chirps |
 | =ARMOR_CLINK= | 0.60 s | a tick and four inharmonic partials of a struck plate (ratios 1, 2.76, 5.4, 8.93) |
 | =RAIN_LOOP= | 4.0 s | high-passed noise with a drifting level and droplet ticks; the last quarter second is mixed onto the first so the loop has no seam |
+| =IMPACT_STONE= (0.16) | 0.40 s | a click, a dull body (90 .. 140 Hz) with a faint ring, a short wash and 3 .. 5 falling grains |
+| =IMPACT_WOOD= (0.16) | 0.35 s | a hollow knock: a body (90 .. 140 Hz) with partials at 2.1x and 3.7x and a short dark wash |
+| =IMPACT_GLASS= (0.16) | 0.60 s | a bright tick and four glass partials (ratios 1, 2.32, 4.25, 6.63 over 2.2 .. 3.2 kHz) |
+| =IMPACT_METAL= (0.16) | 1.00 s | a tick, a low body and a long-ringing plate (420 .. 640 Hz base) |
+| =BREAK_STONE= (0.16) | 1.40 s | a crack, a deep body and dust wash, 24 .. 32 crumbling grains front-loaded over 1.1 s and 4 .. 6 chunks landing |
+| =BREAK_WOOD= (0.16) | 1.00 s | a long crack, a creak, 5 .. 8 splintering snaps in the first quarter second and 4 .. 6 pieces knocking |
+| =SHATTER_GLASS= (0.16) | 1.20 s | the break, then 30 .. 45 tinkling shards (2.5 .. 7 kHz pings with ticks), densest right after the break |
+| =BREAK_METAL= (0.16) | 1.40 s | a falling groan in two bodies, a screech, 10 .. 14 tearing grains and a clang at 0.45 s |
+| =EXPLOSION= (0.16) | 2.20 s | a 40 .. 55 Hz boom falling in pitch, a roar and a long low tail, then 20 .. 30 crackles of debris |
+| =COLLAPSE= (0.16) | 3.00 s | a long rumble and deep body, 40 .. 55 falling-debris grains over 2.6 s and 8 .. 12 big chunks landing |
 
 The /variant/ seeds the noise (and so the pitches, grains and gaps): the same kind and variant always give the same bytes, another variant a different take, which is how a game rolls several steps for a surface.  Clips fade in and out over 4 ms (the loop does not) and are peak-normalized to about 0.8.
 
@@ -37,7 +47,7 @@ The /variant/ seeds the noise (and so the pitches, grains and gaps): the same ki
 An unknown kind or a rate outside 8000 .. 96000 returns =NULL= with =G_IO_ERROR_INVALID_ARGUMENT=.
 
 ** Tests
-=tests/test-foley-patch.c= pins the SHA-256 of every kind (four variants, two rates) as 0.9.2 produced them. =tests/test-foley.c=: the WAV header of every kind, the lengths and the peak; determinism and variants; the decaying envelopes and quiet ends; the loop's steady level and its seam; other sample rates and the errors; snow against stone in zero crossings.
+=tests/test-foley-patch.c= pins the SHA-256 of every kind (the 0.9.2 kinds at four variants and two rates, the 0.16 destruction kinds at two variants) and checks the patch path renders the same bytes. =tests/test-foley.c=: the WAV header of every kind, the lengths and the peak; determinism and variants; the decaying envelopes and quiet ends; the loop's steady level and its seam; other sample rates and the errors; snow against stone in zero crossings; the destruction clips (shatter brighter than a stone break, a stone break brighter than an explosion, a glass ping more than twice as bright as a wood knock, every impact front-loaded, a collapse still rumbling in its second half). The destruction module plays these through [[file:../destruction/effects.org][LrgDestructionEffects]].
 
 * LrgFoleyPatch (0.10.0)
 :PROPERTIES:

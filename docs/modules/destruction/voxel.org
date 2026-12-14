@@ -1,0 +1,161 @@
+#+title: LrgVoxelDestructible - Destruction for Voxel Worlds
+#+description: Voxel destruction in libregnum 0.16: block materials and voxel health, crack stages, explosions carried by rays that walls absorb, a stress graph over bricks of voxels that drops spans, arms and undercut towers, LrgVoxelBody debris that settles back, rollback state and drawing.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgVoxelDestructible
+:PROPERTIES:
+:CUSTOM_ID: voxel
+:END:
+=LrgVoxelDestructible= (=src/destruction/lrg-voxel-destructible.h=, final GObject, implements [[file:destructible.org][LrgDestructible]] and =LrgSimStateful=) makes an [[file:../voxel/world.org][LrgVoxelWorld]] destructible. Add it to an [[file:destruction-world.org][LrgDestructionWorld]] that has a dynamics world, and every 3D event reaches it: blasts chip, crack and carve, structures that lose their support or are overloaded fall as [[file:../voxel/destruction.org][LrgVoxelBody]] pieces, and the pieces settle back into the world as voxels when they come to rest.
+
+[[file:../../examples/images/game-voxel-world-demolition.png]]
+
+=game-voxel-world --scene island --view demolition=: charges bring a bridge down, a wall of gold (metal) soaks one up and shields the hut behind it, and the watchtower tips over once its foot is gone.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Materials and health
+:PROPERTIES:
+:CUSTOM_ID: health
+:END:
+Each block id has a [[file:material.org][material]] (=set_block_material()=; the default is the destructible's, "stone"). A voxel's health is the material's toughness times the voxel's volume (stone, 1 m voxels: 500 kJ). Damage accumulates in a sparse map: 0 to 3 crack stages in quarters of the health, and at the health the voxel becomes air (its density too, so smooth blocks lose their surface). Blocks set =indestructible= (bedrock) never take damage, stop blast rays and hold what rests on them.
+
+*** Blasts carried by rays
+:PROPERTIES:
+:CUSTOM_ID: rays
+:END:
+An event sends rays from its position in an even spread of directions (a Fibonacci sphere; =rays= = 0 picks enough to cross every voxel on the reach sphere twice, 64 to 16384). Each ray walks voxel by voxel (Amanatides-Woo: every voxel it crosses, so no diagonal gap lets it through) with an intensity that starts at 1. At every solid voxel it first meets, it offers intensity x the event's energy there (=lrg_damage_event_energy_at()=), and the voxel keeps the largest offer of all rays: rays do not add up, so their number does not change the damage. The offer goes through the material's hardness and damage multipliers, then the ray loses the voxel's blast resistance (=blast-resistance= x the voxel's health, in joules). A thick or resistant wall ends the rays and shields what is behind it.
+
+#+begin_example
+ blast *  ->  stone stone stone stone  |  hut
+              (each takes its share, each absorbs 0.5 MJ: a 2 MJ charge dies in the wall)
+#+end_example
+
+*** Structure on bricks
+:PROPERTIES:
+:CUSTOM_ID: structure
+:END:
+After an edit, the next step checks a box round it (the edit's box plus =margin= voxels, at most =max-bricks= bricks a side). The box is cut into bricks of =brick-size=^3 voxels; a brick with solid voxels is an [[file:stress-solver.org][LrgStressSolver]] node at its voxels' mass centre (y up), and face-adjacent bricks are bonded over the solid voxel pairs straddling their face, at the middle of those pairs, with the weaker material's limits scaled by how sound the voxels are (damage weakens a face).
+
+Anchors decide what the graph judges:
+
+- bricks holding bedrock or a voxel at or below =floor-y= (the world's floor, 0 by default);
+- bricks holding a voxel that stands on an unbroken column of solid down to the floor or out of the box's bottom, except voxels over the edit (within one voxel of its footprint) and not below its lowest voxel. Load carried straight down is held in compression, so the ground round an edit never needs judging, while a tower standing on what is left of a blasted foot does;
+- bricks on the box's border whose structure goes on outside the box.
+
+The solver then breaks overloaded bonds (several rounds; each broken face gets cracks on both sides) and every island without an anchor comes loose: fewer than =min-debris= voxels turn to dust, others become an =LrgVoxelBody= in the destruction world's dynamics world, pushed and spun by the events that freed it (the near side of a piece gets a harder push than its middle, so a tower whose foot is blown out tips away from the blast).
+
+Bond stress follows the stress solver's kern rule: bending tension is offset by axial compression, so walls and towers under their own weight hold until their resultant leaves the middle of their base. A T whose arms are too long snaps at the arm roots while its tower stands; a tower cut down to a corner stub falls; one left on two opposite corners stands.
+
+*** Debris
+:PROPERTIES:
+:CUSTOM_ID: debris
+:END:
+Pieces live in the dynamics world (collide with the world through an [[file:../voxel/physics.org][LrgVoxelCollider]] on the same dynamics world). A piece at rest for =settle-time= seconds, or older than =debris-lifetime=, settles back into the world as voxels where it lies. Past =max-debris= pieces the oldest settles at once.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_destructible_new (id, world, material)= | the destructible (material default "stone") |
+| =lrg_voxel_destructible_get_world()= | the voxel world |
+| =lrg_voxel_destructible_set_block_material (block, material)=, =lrg_voxel_destructible_get_block_material (block)= | per-block materials |
+| =lrg_voxel_destructible_set_block_indestructible (block, flag)= | bedrock |
+| =lrg_voxel_destructible_get_health (x, y, z)=, =lrg_voxel_destructible_get_damage (x, y, z)=, =lrg_voxel_destructible_get_crack_stage (x, y, z)=, =lrg_voxel_destructible_get_damaged_count()= | the damage map |
+| =lrg_voxel_destructible_damage_voxel (x, y, z, amount)= | hurt one voxel (a pickaxe); =TRUE= when removed |
+| =lrg_voxel_destructible_check_structure (min, max)= | queue a structural check after edits made elsewhere |
+| =lrg_voxel_destructible_get_body_count()=, =lrg_voxel_destructible_get_body (i)=, =lrg_voxel_destructible_get_fallen_count()= | the pieces |
+| =lrg_voxel_destructible_set_debris_shader (shader)=, =lrg_voxel_destructible_draw_debris (mesher)=, =lrg_voxel_destructible_draw_cracks()=, =lrg_voxel_destructible_release_gpu()= | drawing (inside 3D mode) |
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =rays= | 0 | blast rays per event (0: automatic) |
+| =structural= | TRUE | check structure after edits |
+| =brick-size= | 4 | voxels along a brick edge |
+| =margin= | 16 | voxels round an edit's box |
+| =max-bricks= | 24 | bricks a side at most |
+| =strength-scale= | 1 | multiplies every bond limit |
+| =min-debris= | 8 | smaller pieces turn to dust |
+| =max-debris= | 32 | pieces in flight at most (0: loose pieces turn to dust) |
+| =debris-lifetime= | 30 | seconds before a piece settles where it is (0: none) |
+| =settle-time= | 1 | seconds at rest before it settles |
+| =floor-y= | 0 | voxels at or below hold (=G_MININT=: floating islands) |
+
+=restore()= drops the damage map, the queued checks and the pieces in flight; the voxels removed are the voxel world's own edits, restored with the world's own state or by reloading it. The state (=LrgSimStateful=) holds the damage map, the counters, every piece in flight (its voxels, pose, velocities and mass) and the structural checks still queued with their events; save the voxel world's state with it. Coordinates stay within +-1048576 voxels on each axis.
+
+** Worked example
+:PROPERTIES:
+:CUSTOM_ID: example
+:END:
+#+begin_src C
+static void
+demolish (LrgVoxelWorld    *world,
+          LrgDynamicsWorld *dynamics,
+          guint16           brick_block,
+          guint16           bedrock_block)
+{
+	g_autoptr(LrgDestructionWorld)    dw = lrg_destruction_world_new ();
+	g_autoptr(LrgVoxelDestructible)   vd = lrg_voxel_destructible_new ("world", world, NULL);
+	g_autoptr(LrgDestructionMaterial) brick = lrg_destruction_material_new_preset ("brick", NULL);
+	g_autoptr(LrgDamageEvent)         charge = NULL;
+	gdouble                           at[3] = { 10.5, 2.0, 4.5 };
+	guint                             i;
+
+	lrg_destruction_world_set_dynamics (dw, dynamics);
+	lrg_voxel_destructible_set_block_material (vd, brick_block, brick);
+	lrg_voxel_destructible_set_block_indestructible (vd, bedrock_block, TRUE);
+	/* game strength: real masonry shrugs most charges off */
+	g_object_set (vd, "strength-scale", 0.25, NULL);
+	lrg_destruction_world_add (dw, LRG_DESTRUCTIBLE (vd), NULL);
+
+	charge = lrg_damage_event_new_explosion (at, 4.0, 4.0e7);
+	lrg_destruction_world_apply_damage (dw, charge, NULL);
+	/* each fixed step: physics, then the destruction world (structure,
+	 * pieces settling back) */
+	for (i = 0; i < 120; i++)
+	{
+		lrg_dynamics_world_step (dynamics, 1.0f / 60.0f, NULL, NULL);
+		lrg_destruction_world_step (dw, 1.0 / 60.0);
+	}
+	g_print ("%u voxels came down\n", lrg_voxel_destructible_get_fallen_count (vd));
+}
+#+end_src
+
+Draw with =lrg_voxel_destructible_draw_debris (vd, mesher)= and =lrg_voxel_destructible_draw_cracks (vd)= after the voxel renderer, inside the camera; keep an =LrgVoxelCollider= on the same dynamics world updated (=lrg_voxel_collider_update()=) so pieces land on the edited world. [[file:../../../examples/game-voxel-world.c][examples/game-voxel-world.c]] (=destruction_enable_demolition()=) is the full setup.
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+- A blast walks rays x (voxels crossed): a 4 m blast in 1 m voxels sends about 400 rays of up to 7 voxels, 0.3 ms (one core, release build).
+- A structural check costs the box's voxels (bricks and columns) plus one conjugate-gradient solve over its bricks (iterations up to twice the node count, stopping when converged): the check after that blast on a solid 40 x 30 x 40 block (about 1100 bricks with the margin) takes 4.7 ms.
+- Checks run at the next step, one per edit; edits in one event share one check.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- No dynamics world on the destruction world: loose pieces vanish instead of falling.
+- Real strengths hold voxel buildings up after heavy damage; games lower =strength-scale=.
+- Soil (the "dirt" preset) has almost no tensile strength: dirt overhangs fall at once. That is right for sand; give grass and dirt blocks a sturdier material if your terrain has cliffs over edits.
+- A world of floating islands has no floor: set =floor-y= to =G_MININT= and make the island cores indestructible, or they all count as loose when checked.
+- Edits made without this object (a player removing blocks) are not checked until =lrg_voxel_destructible_check_structure()=.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-voxel-destructible.c=: health from toughness, crack stages, removal, block materials and bedrock; a 4-voxel wall shielding a column a 2 MJ blast reaches in the open; byte-identical worlds from the same blast; a T whose arms snap at a tenth of stone's strength while its tower stands (and holds at full strength); a tower whose foot goes falling as one 36-voxel body that settles back; an undercut tower falling on a corner stub but standing on two opposite stubs (the kern); the floor; dust; the state round trip with a piece in flight and a truncated state refused; drawing without a window. =tests/test-stress-solver.c= =/stress-solver/kern= checks the kern formula.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:../voxel/destruction.org][Voxel carving and LrgVoxelBody]], [[file:../voxel/physics.org][voxel physics]].
+- [[file:stress-solver.org][The stress solver]], [[file:destruction-world.org][the destruction world]], [[file:material.org][materials]].

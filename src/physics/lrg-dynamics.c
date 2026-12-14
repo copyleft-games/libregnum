@@ -4223,6 +4223,51 @@ lrg_dynamics_world_get_sleeping (LrgDynamicsWorld *self,
 }
 
 gboolean
+lrg_dyn_get_body_rest (LrgDynamicsWorld *self,
+                       guint             body_id,
+                       guint            *quiet,
+                       gboolean         *sleeping,
+                       gboolean         *frozen)
+{
+	DynBody *body = solid_known (self, body_id, NULL);
+
+	if (body == NULL)
+		return FALSE;
+	*quiet = body->quiet;
+	*sleeping = body->sleeping;
+	*frozen = body->frozen;
+	return TRUE;
+}
+
+gboolean
+lrg_dyn_set_body_rest (LrgDynamicsWorld *self,
+                       guint             body_id,
+                       guint             quiet,
+                       gboolean          sleeping,
+                       gboolean          frozen)
+{
+	DynBody *body = solid_known (self, body_id, NULL);
+
+	if (body == NULL)
+		return FALSE;
+	if (frozen != body->frozen)
+		lrg_dynamics_world_set_frozen (self, body_id, frozen, NULL);
+	body->quiet = quiet;
+	if (sleeping && !body->sleeping && body->kind == LRG_DYNAMICS_BODY_DYNAMIC)
+	{
+		/* asleep alone (its island's other members restore themselves) */
+		body->sleep_group = ++self->next_sleep_group;
+		if (body->sleep_group == 0)
+			body->sleep_group = ++self->next_sleep_group;
+		body->sleeping = TRUE;
+		memset (body->sb.linear_velocity, 0, sizeof (body->sb.linear_velocity));
+		memset (body->sb.angular_velocity, 0, sizeof (body->sb.angular_velocity));
+		sync_flags (self, body);
+	}
+	return TRUE;
+}
+
+gboolean
 lrg_dynamics_world_body_is_active (LrgDynamicsWorld *self,
                                    guint             body_id,
                                    gboolean         *active,

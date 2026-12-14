@@ -149,6 +149,30 @@ Each step snapshots the bodies' AABBs after integration and finds candidate pair
 
 Collision handlers may change the world mid-step. Bodies are referenced for the step, so removing one never frees it under the loop; pairs with a body removed earlier in the step are skipped; bodies added by a handler, and pairs that only start overlapping because a handler moved a body, are reported from the next step.
 
+**** Rollback state and transient bodies (0.16)
+:PROPERTIES:
+:CUSTOM_ID: transient-bodies
+:END:
+The world's =LrgSimStateful= state holds every body's motion in body order and refuses a state with a different body count. Bodies flagged with [[file:rigid-body.org#transient][lrg_rigid_body_set_transient()]] are left out of both; destruction debris uses this so its owners can save and recreate it. The layout for worlds without transient bodies is unchanged.
+
+**** Contact solver (0.16)
+:PROPERTIES:
+:CUSTOM_ID: contact-solver-2d
+:END:
+By default the world only reports overlaps: bodies pass through each other unless your collision handler moves them. Set =contact-solver= and it resolves them:
+
+#+begin_src C
+g_object_set (world, "contact-solver", TRUE, NULL);
+#+end_src
+
+- *Narrow phase* (=src/physics/lrg-collide2d.c=): exact manifolds for boxes and polygons (separating axes, then the incident edge clipped against the reference face's side planes: up to two points), circle against polygon and circle against circle (one point), and chains (each segment a two-point polygon, so both sides collide; chain against chain never). Box rotation is honoured, and the broadphase bounds now follow the rotated shape too.
+- *Response*: sequential impulses over every contact point, =velocity-iterations= rounds (8 by default) with accumulated, clamped impulses; friction is the geometric mean of the two bodies' friction, clamped by the normal impulse; restitution (the larger of the two) only above 1 m/s of approach, so resting contacts do not jitter; then 40 % of the depth beyond a 1 cm slop is pushed out, split by inverse mass. Static, kinematic and sleeping bodies do not move; triggers never get a response but still signal.
+- *Signals*: =collision= carries the real normal (from the first body to the second), the deepest point's depth and position; the bodies' own signals get the normal too.
+- *Mass*: polygon inertia is the exact area moment about the body origin; boxes and circles use their usual formulas.
+- *Units*: the slop and the 1 m/s bounce threshold are in world units, so a world in pixels wants restitution only for fast hits; scale your world to metres where you can.
+
+Not done: continuous collision (a fast, small body can pass a thin chain in one step: keep speed x step under the thinnest shape), warm starting across steps, and stacking taller than ten or so boxes settles slower than in the 3D [[file:dynamics.org][LrgDynamicsWorld]]. The state layout used by replays does not change.
+
 *** Pausing Simulation
 :PROPERTIES:
 :CUSTOM_ID: pausing-simulation

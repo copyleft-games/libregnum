@@ -919,6 +919,197 @@ make_clink (Synth *s)
 	}
 }
 
+/* ==========================================================================
+ * Destruction sounds (0.16)
+ * ========================================================================== */
+
+/* add_ticks:
+ * @n small debris grains spread over [@from, @to) seconds, denser and
+ * louder near the start (pieces landing after a break). */
+static void
+add_ticks (Synth  *s,
+           guint   n,
+           gdouble from,
+           gdouble to,
+           gfloat  low_hz,
+           gfloat  high_max,
+           gfloat  amp)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+	{
+		gfloat  u = unit (s);
+		gdouble at = from + (to - from) * (gdouble) (u * u);
+
+		add_grain (s, at, between (s, 0.004f, 0.018f), low_hz, between (s, high_max * 0.5f, high_max),
+		           between (s, 0.25f, 0.7f) * amp * (1.0f - 0.7f * u));
+	}
+}
+
+/* add_plate:
+ * The four inharmonic partials of a struck plate or bar at @base Hz. */
+static void
+add_plate (Synth  *s,
+           gdouble at,
+           gfloat  base,
+           gfloat  decay,
+           gfloat  amp)
+{
+	static const gfloat ratio[4] = { 1.0f, 2.76f, 5.4f, 8.93f };
+	guint partial;
+
+	for (partial = 0; partial < 4; partial++)
+		add_body (s, at, base * ratio[partial] * between (s, 0.98f, 1.02f), 1.0f,
+		          decay / (1.0f + 0.4f * (gfloat) partial), amp / (1.0f + (gfloat) partial));
+}
+
+static void
+make_impact_stone (Synth *s)
+{
+	add_grain (s, 0.0, 0.01f, 600.0f, 5000.0f, 1.0f);
+	add_body (s, 0.0, between (s, 90.0f, 140.0f), 0.6f, 0.06f, 1.0f);
+	add_body (s, 0.0, between (s, 700.0f, 1100.0f), 1.0f, 0.07f, 0.2f);
+	add_wash (s, 0.005, 0.05f, 1500.0f, 0.5f);
+	add_ticks (s, 3 + (guint) (unit (s) * 3.0f), 0.05, 0.3, 1500.0f, 6000.0f, 0.4f);
+}
+
+static void
+make_impact_wood (Synth *s)
+{
+	gfloat f = between (s, 90.0f, 140.0f);
+
+	add_grain (s, 0.0, 0.006f, 500.0f, 4000.0f, 0.6f);
+	add_body (s, 0.0, f, 0.85f, 0.07f, 1.0f);
+	add_body (s, 0.0, f * 2.1f, 0.9f, 0.05f, 0.5f);
+	add_body (s, 0.0, f * 3.7f, 1.0f, 0.03f, 0.25f);
+	add_wash (s, 0.0, 0.03f, 900.0f, 0.3f);
+}
+
+static void
+make_impact_glass (Synth *s)
+{
+	static const gfloat ratio[4] = { 1.0f, 2.32f, 4.25f, 6.63f };
+	gfloat base = between (s, 2200.0f, 3200.0f);
+	guint  partial;
+
+	add_grain (s, 0.0, 0.003f, 3000.0f, 12000.0f, 0.6f);
+	for (partial = 0; partial < 4; partial++)
+		add_body (s, 0.0, base * ratio[partial] * between (s, 0.99f, 1.01f), 1.0f,
+		          0.15f / (1.0f + 0.5f * (gfloat) partial), 0.6f / (1.0f + (gfloat) partial));
+}
+
+static void
+make_impact_metal (Synth *s)
+{
+	add_grain (s, 0.0, 0.004f, 1500.0f, 9000.0f, 0.6f);
+	add_body (s, 0.0, between (s, 180.0f, 260.0f), 0.95f, 0.12f, 0.8f);
+	add_plate (s, 0.0, between (s, 420.0f, 640.0f), between (s, 0.25f, 0.4f), 0.6f);
+}
+
+static void
+make_break_stone (Synth *s)
+{
+	guint i;
+	guint chunks = 4 + (guint) (unit (s) * 3.0f);
+
+	/* the crack, the body of the break and the dust */
+	add_grain (s, 0.0, 0.015f, 400.0f, 6000.0f, 1.0f);
+	add_body (s, 0.0, between (s, 60.0f, 90.0f), 0.5f, 0.12f, 1.0f);
+	add_wash (s, 0.0, 0.25f, 700.0f, 0.9f);
+	/* crumbling grains, then chunks landing */
+	add_ticks (s, 24 + (guint) (unit (s) * 9.0f), 0.0, 1.1, 800.0f, 7000.0f, 0.6f);
+	for (i = 0; i < chunks; i++)
+		add_body (s, between (s, 0.1f, 0.9f), between (s, 100.0f, 200.0f), 0.7f, 0.04f,
+		          between (s, 0.3f, 0.5f));
+}
+
+static void
+make_break_wood (Synth *s)
+{
+	guint i;
+	guint snaps = 5 + (guint) (unit (s) * 4.0f);
+	guint knocks = 4 + (guint) (unit (s) * 3.0f);
+
+	/* the main crack and its splintering snaps */
+	add_grain (s, 0.0, 0.02f, 1000.0f, 8000.0f, 1.0f);
+	add_body (s, 0.0, between (s, 80.0f, 120.0f), 0.8f, 0.08f, 0.8f);
+	add_body (s, 0.02, between (s, 300.0f, 500.0f), 0.9f, 0.05f, 0.3f);
+	for (i = 0; i < snaps; i++)
+		add_grain (s, between (s, 0.0f, 0.25f), between (s, 0.004f, 0.012f), 1500.0f,
+		           between (s, 5000.0f, 9000.0f), between (s, 0.4f, 0.9f));
+	/* pieces knocking as they land */
+	for (i = 0; i < knocks; i++)
+		add_body (s, between (s, 0.2f, 0.8f), between (s, 150.0f, 300.0f), 0.9f, 0.03f,
+		          between (s, 0.25f, 0.45f));
+}
+
+static void
+make_shatter_glass (Synth *s)
+{
+	guint i;
+	guint shards = 30 + (guint) (unit (s) * 16.0f);
+
+	/* the break */
+	add_grain (s, 0.0, 0.006f, 2500.0f, 14000.0f, 1.0f);
+	add_body (s, 0.0, between (s, 2500.0f, 3500.0f), 1.0f, 0.08f, 0.4f);
+	/* tinkling shards, densest right after the break */
+	for (i = 0; i < shards; i++)
+	{
+		gfloat  u = unit (s);
+		gdouble at = 1.0 * (gdouble) (u * u);
+
+		add_body (s, at, between (s, 2500.0f, 7000.0f), 1.0f, between (s, 0.01f, 0.04f),
+		          between (s, 0.1f, 0.35f) * (1.0f - 0.8f * u));
+		add_grain (s, at, 0.002f, 4000.0f, 12000.0f, between (s, 0.1f, 0.3f) * (1.0f - 0.8f * u));
+	}
+}
+
+static void
+make_break_metal (Synth *s)
+{
+	guint i;
+	guint tears = 10 + (guint) (unit (s) * 5.0f);
+
+	/* the groan of bending, a screech, the tearing grains */
+	add_body (s, 0.0, between (s, 90.0f, 140.0f), 0.7f, 0.5f, 0.7f);
+	add_body (s, 0.0, between (s, 220.0f, 300.0f), 0.8f, 0.4f, 0.4f);
+	add_body (s, 0.05, between (s, 900.0f, 1400.0f), 0.6f, 0.3f, 0.2f);
+	for (i = 0; i < tears; i++)
+		add_grain (s, between (s, 0.0f, 0.5f), between (s, 0.01f, 0.03f), 1500.0f,
+		           between (s, 4000.0f, 8000.0f), between (s, 0.3f, 0.6f));
+	/* and the clang when it gives */
+	add_plate (s, 0.45, between (s, 380.0f, 560.0f), between (s, 0.25f, 0.4f), 0.7f);
+}
+
+static void
+make_explosion (Synth *s)
+{
+	/* the boom, the roar of the blast and its long tail */
+	add_body (s, 0.0, between (s, 40.0f, 55.0f), 0.5f, 0.5f, 1.0f);
+	add_wash (s, 0.0, 0.35f, 400.0f, 1.0f);
+	add_wash (s, 0.0, 0.8f, 150.0f, 0.8f);
+	add_grain (s, 0.0, 0.05f, 200.0f, 8000.0f, 0.9f);
+	/* debris crackling down */
+	add_ticks (s, 20 + (guint) (unit (s) * 11.0f), 0.05, 1.6, 1000.0f, 6000.0f, 0.45f);
+}
+
+static void
+make_collapse (Synth *s)
+{
+	guint i;
+	guint chunks = 8 + (guint) (unit (s) * 5.0f);
+
+	/* the rumble of the whole thing going */
+	add_wash (s, 0.0, 1.2f, 120.0f, 1.0f);
+	add_body (s, 0.0, between (s, 35.0f, 50.0f), 0.7f, 0.9f, 0.8f);
+	/* everything falling, then the big chunks landing */
+	add_ticks (s, 40 + (guint) (unit (s) * 16.0f), 0.0, 2.6, 300.0f, 5000.0f, 0.6f);
+	for (i = 0; i < chunks; i++)
+		add_body (s, between (s, 0.2f, 2.4f), between (s, 70.0f, 160.0f), 0.7f, 0.06f,
+		          between (s, 0.3f, 0.6f));
+}
+
 LrgFoleyPatch *
 lrg_foley_patch_new_from_kind (LrgFoleyKind   kind,
                                guint          variant,
@@ -977,6 +1168,16 @@ lrg_foley_patch_new_from_kind (LrgFoleyKind   kind,
 	case LRG_FOLEY_FOOTSTEP_SNOW: make_snow (&synth); break;
 	case LRG_FOLEY_FOOTSTEP_WATER: make_water (&synth); break;
 	case LRG_FOLEY_ARMOR_CLINK: make_clink (&synth); break;
+	case LRG_FOLEY_IMPACT_STONE: make_impact_stone (&synth); break;
+	case LRG_FOLEY_IMPACT_WOOD: make_impact_wood (&synth); break;
+	case LRG_FOLEY_IMPACT_GLASS: make_impact_glass (&synth); break;
+	case LRG_FOLEY_IMPACT_METAL: make_impact_metal (&synth); break;
+	case LRG_FOLEY_BREAK_STONE: make_break_stone (&synth); break;
+	case LRG_FOLEY_BREAK_WOOD: make_break_wood (&synth); break;
+	case LRG_FOLEY_SHATTER_GLASS: make_shatter_glass (&synth); break;
+	case LRG_FOLEY_BREAK_METAL: make_break_metal (&synth); break;
+	case LRG_FOLEY_EXPLOSION: make_explosion (&synth); break;
+	case LRG_FOLEY_COLLAPSE: make_collapse (&synth); break;
 	case LRG_FOLEY_RAIN_LOOP:
 	default:
 		{

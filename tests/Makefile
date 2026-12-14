@@ -122,6 +122,7 @@ TEST_SOURCES := \
 	test-physics-bodies.c \
 	test-cloth.c \
 	test-fracture.c \
+	test-fracture-shapes.c \
 	test-nav-bake.c \
 	test-nav-agent.c \
 	test-bt-asset.c \
@@ -366,6 +367,7 @@ TEST_SOURCES := \
 	test-editor-app-vfx.c \
 	test-editor-app-terrain.c \
 	test-editor-app-voxel.c \
+	test-editor-app-destruction.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \
@@ -408,6 +410,21 @@ TEST_SOURCES := \
 	test-image-canvas.c \
 	test-sdf.c \
 	test-noise.c \
+	test-destruction-material.c \
+	test-damage-event.c \
+	test-destructible.c \
+	test-destruction-world.c \
+	test-debris-manager.c \
+	test-destruction-effects.c \
+	test-stress-solver.c \
+	test-destructible-mesh.c \
+	test-nav-rebaker.c \
+	test-destruction-terrain-deform.c \
+	test-destruction-2d.c \
+	test-voxel-destructible.c \
+	test-editor-destruction.c \
+	test-destruction-golden.c \
+	test-physics2d-contacts.c \
 	test-voxel-chunk.c \
 	test-voxel-world.c \
 	test-voxel-raycast.c \
@@ -568,7 +585,7 @@ LRG_TEST_ARGS := $(foreach path,$(LRG_TEST_SKIP_PATHS) $(LRG_TEST_KNOWN_FAILURES
 # Targets
 # =============================================================================
 
-.PHONY: all run run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-sanitize-exit clean
+.PHONY: all run run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-doc-snippets check-sanitize-exit clean
 
 all: $(TEST_BINARIES)
 
@@ -620,6 +637,19 @@ check-build-system:
 check-glsl-script:
 	@bash $(CURDIR)/test-check-glsl.sh $(CURDIR)/..
 
+# every public function new in this release is called by a test, and
+# every C example of the destruction pages compiles (docs/modules/
+# destruction, the destruction guides; 0.16 quality bar)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org)
+# `:snippet run` blocks (whole programs) are linked with these and run
+DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
+check-api-coverage:
+	@bash $(CURDIR)/test-api-coverage.sh $(CURDIR)/..
+
+check-doc-snippets: $(GENERATED_HEADERS)
+	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
+		--ldflags "$(DOC_SNIPPET_LDFLAGS)" $(DOC_SNIPPET_PAGES),true)
+
 # libregnum and the bundled graylib share MAJOR.MINOR (AGENTS.md, Versioning)
 check-version-lockstep:
 	@bash $(CURDIR)/test-version-lockstep.sh $(CURDIR)/..
@@ -644,7 +674,7 @@ endif
 
 # The build-system checks describe the host's make, not the target, so a
 # cross test run (in its container) leaves them to the native one
-run: check-build-config check-version-lockstep check-glsl-script $(if $(filter 1,$(LRG_IS_CROSS)),,check-build-system) all
+run: check-build-config check-version-lockstep check-api-coverage check-doc-snippets check-glsl-script $(if $(filter 1,$(LRG_IS_CROSS)),,check-build-system) all
 	$(call print_status,"Running tests...")
 	@failed=0; \
 	$(if $(LRG_TEST_SETUP),$(LRG_TEST_SETUP) || exit 1;) \

@@ -1,0 +1,171 @@
+#+title: LrgDebrisManager - Keeping Debris Under Control
+#+description: Debris management in libregnum 0.16: pieces with owners and tags, ageing, settling and freezing, lifetimes and the fade, distance culling, bodies that left the dynamics world, the piece budget (oldest first), signals for render data, and the rollback state.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgDebrisManager
+:PROPERTIES:
+:CUSTOM_ID: debris
+:END:
+Every destructible throws rigid bodies into the dynamics world when it breaks. Left alone they pile up: a collapsed building is hundreds of bodies, and a long fight leaves thousands. =LrgDebrisManager= (=src/destruction/lrg-debris-manager.h=, final GObject, =LrgSimStateful=) keeps them in check. Each [[file:destruction-world.org][LrgDestructionWorld]] owns one (=lrg_destruction_world_get_debris_manager()=) and registers every =debris-spawned= piece with it; it can also be used on its own.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Pieces
+:PROPERTIES:
+:CUSTOM_ID: concepts-pieces
+:END:
+A piece is a dynamics body plus bookkeeping: its volume, its lifetime, its age, how long it has slept, whether it settled, an /owner/ (the id of the destructible it came from) and a /tag/ (the owner's own index for it: a chunk, a tile, an island). Piece ids start at 1, only grow and are never reused, so =find_piece (owner, tag)= and =get_piece_ids()= (ascending) are stable. The manager removes the body from the dynamics world when it removes the piece.
+
+*** Life of a piece
+:PROPERTIES:
+:CUSTOM_ID: concepts-life
+:END:
+#+begin_example
+ add_piece ──▶ flying ──(asleep for freeze-delay)──▶ settled: frozen in place, ::piece-settled
+                 │                                          │
+                 └──────────────(age > lifetime)────────────┤
+                                                            ▼
+                                     fading: opacity 1 ─▶ 0 over fade-time
+                                                            │
+       budget exceeded (oldest first) / beyond cull         ▼
+       distance / body evicted / remove calls ────────▶ ::piece-removed, body removed
+#+end_example
+
+=lrg_debris_manager_update (manager, dt, viewer)= does it all once per fixed step (the world calls it in its step):
+1. every piece ages by =dt=;
+2. a piece whose body is gone or inactive (evicted by the dynamics world's bounds, removed by someone else) is dropped;
+3. a piece past lifetime + fade time is removed;
+4. with a viewer and a =cull-distance=, a piece farther away is removed;
+5. a piece asleep for =freeze-delay= seconds is frozen (=lrg_dynamics_world_set_frozen()=) and marked settled; =piece-settled= is emitted after the scan;
+6. while more than =max-pieces= remain, the oldest is removed.
+
+All decisions depend only on piece ids, simulated time and body state, so the same simulation removes the same pieces everywhere.
+
+*** Fading
+:PROPERTIES:
+:CUSTOM_ID: concepts-fade
+:END:
+=lrg_debris_manager_get_piece_fade()= is the opacity to draw a piece with: 1 until its lifetime ends, then (1 - (age - lifetime) / fade-time) down to 0, when the piece is removed. Pieces with a lifetime of 0 never fade (they leave through the budget or culling). The world gives each piece its material's =debris-lifetime=.
+
+*** Render data
+:PROPERTIES:
+:CUSTOM_ID: concepts-render
+:END:
+The manager knows bodies, not meshes. Owners keep a mesh per tag and drop it in =piece-removed= (emitted while the body still exists, so its last pose can be read); =piece-settled= is the moment to bake a resting piece into static geometry.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_debris_manager_new ()= | budget 256, fade 1 s, freeze delay 2 s, no culling |
+| =lrg_debris_manager_set_dynamics ()=, =lrg_debris_manager_get_dynamics ()= | the body world; without one the manager only keeps time |
+| =lrg_debris_manager_add_piece (self, body, volume, lifetime, owner, tag)= | start managing; returns the piece id |
+| =lrg_debris_manager_remove_piece (self, piece, remove_body)= | stop managing one |
+| =lrg_debris_manager_remove_owner (self, owner)= | remove every piece of a destructible (a restore) |
+| =lrg_debris_manager_clear ()= | remove everything |
+| =lrg_debris_manager_update (self, dt, viewer)= | one fixed step (above) |
+| =lrg_debris_manager_get_piece_count ()=, =lrg_debris_manager_get_piece_ids ()=, =lrg_debris_manager_has_piece ()= | the set |
+| =lrg_debris_manager_find_piece (self, owner, tag)= | id or 0 |
+| =lrg_debris_manager_get_piece_body ()=, =lrg_debris_manager_get_piece_owner ()=, =lrg_debris_manager_get_piece_tag ()=, =lrg_debris_manager_get_piece_volume ()=, =lrg_debris_manager_get_piece_age ()= | per piece (=G_MAXUINT=, =NULL=, =G_MAXUINT=, 0, -1 for unknown pieces) |
+| =lrg_debris_manager_get_piece_fade ()= | opacity 0 .. 1 |
+| =lrg_debris_manager_is_piece_settled ()= | frozen after resting |
+| =lrg_debris_manager_get_total_volume ()= | sum of piece volumes |
+
+| Property | Type | Default | Meaning |
+|----------+------+---------+---------|
+| =dynamics= | =LrgDynamicsWorld= | =NULL= | where the bodies live |
+| =max-pieces= | uint | 256 | budget (0 = none) |
+| =fade-time= | double | 1 | s from opaque to gone after the lifetime |
+| =freeze-delay= | double | 2 | s asleep before freezing (0 = never) |
+| =cull-distance= | double | 0 | m from the viewer (0 = off) |
+
+| Signal | Arguments | When |
+|--------+-----------+------|
+| =piece-removed= | =guint= piece, =guint= body | before a piece (and its body) is removed, for any reason |
+| =piece-settled= | =guint= piece, =guint= body | a piece was frozen after resting |
+
+*** Rollback state
+:PROPERTIES:
+:CUSTOM_ID: api-state
+:END:
+State id ="debris-manager"=: the next id (u32), the piece count (u32), then per piece id (u32), volume, lifetime, age, sleep time (f64), settled (bool), owner (string) and tag (u32). Body handles are not state: they are allocation details of the dynamics world, different between peers and after a rollback, and would make equal worlds checksum differently. A loaded piece keeps the body it already had (same id); any other piece has none until its owner hands over the rebuilt body, and a piece still without a body is dropped at the next update (with a dynamics world; without one it lives out its lifetime). Owners give the loaded piece its rebuilt body with =lrg_debris_manager_rebind_piece()= (=LrgDestructibleMesh= does), which keeps its id, age and sleep time, so a run that loaded goes on exactly as one that did not. Loading emits =piece-removed= for every piece the loaded state no longer has (so owners drop their meshes); owners then rebuild render data for pieces they do not know from =lrg_debris_manager_get_piece_ids()=. Loading refuses a zero next id, more than 2^20 pieces, ids not strictly ascending or not below the next id, and non-finite times, all without changing anything. Bodies are not created or removed by a load: their owners rebuild them (the dynamics world has no state of its own).
+
+** Worked examples
+:PROPERTIES:
+:CUSTOM_ID: examples
+:END:
+*** A budget for a big fight
+:PROPERTIES:
+:CUSTOM_ID: example-budget
+:END:
+#+begin_src c
+static void
+tune_debris (LrgDestructionWorld *world)
+{
+	LrgDebrisManager *debris = lrg_destruction_world_get_debris_manager (world);
+
+	/* 600 pieces at most; drop what the player cannot see past 80 m;
+	 * freeze resting pieces after one second so they cost nothing */
+	g_object_set (debris, "max-pieces", 600u, "cull-distance", 80.0, "freeze-delay", 1.0, NULL);
+}
+#+end_src
+
+*** Drawing pieces with their fade
+:PROPERTIES:
+:CUSTOM_ID: example-draw
+:END:
+#+begin_src c
+static void
+draw_debris (LrgDebrisManager *debris,
+             const gchar      *owner,
+             void            (*draw_piece) (guint tag, guint body, gdouble opacity))
+{
+	g_autoptr(GArray) ids = lrg_debris_manager_get_piece_ids (debris);
+	guint i;
+
+	for (i = 0; i < ids->len; i++)
+	{
+		guint piece = g_array_index (ids, guint, i);
+
+		if (g_strcmp0 (lrg_debris_manager_get_piece_owner (debris, piece), owner) != 0)
+			continue;
+		draw_piece (lrg_debris_manager_get_piece_tag (debris, piece),
+		            lrg_debris_manager_get_piece_body (debris, piece),
+		            lrg_debris_manager_get_piece_fade (debris, piece));
+	}
+}
+#+end_src
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+=update()= is linear in the number of pieces with one dynamics query each (two with culling); lookups by id are binary searches. Settled pieces are frozen, so a large settled pile costs the dynamics world almost nothing.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *The budget applies at the next update.* =add_piece()= never refuses; a burst of a thousand pieces is trimmed at the next step.
+- *Frozen is final.* A settled piece stays frozen; when something should knock it again (a second blast), the owner thaws it (=lrg_dynamics_world_set_frozen (dyn, body, FALSE, NULL)=).
+- *Culling is simulation state.* It removes bodies, so peers with different viewers (each player's camera) diverge: networked and replayed games keep =cull-distance= at 0, or cull from a position every peer agrees on.
+- *Owner ids, not pointers.* Pieces outlive destructibles that are removed from the world; they keep their owner's id.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-debris-manager.c= (real =LrgDynamicsWorld=): bookkeeping (ids from 1, never reused, owners, tags, volumes, unknown pieces, bad volumes and lifetimes zeroed, time without dynamics, NaN steps); the fade curve at exact points and removal after lifetime + fade with the body gone and =piece-removed= emitted once, a lifetime of 0 never fading; the budget removing exactly the oldest pieces and their bodies, no budget; settling (a ball dropped on a floor falls asleep, is frozen, ignores a push afterwards, is announced once); culling by distance from the viewer (none without one); a body thrown out of the world's bounds dropping its piece; owners and clearing (bodies gone, only the floor left); the state round trip including the id counter, a load that drops five pieces emitting five =piece-removed=, every truncation refused without changes, four inconsistent hand-made states refused without changes.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:destruction-world.org][The destruction world]], [[file:effects.org][Effects]]
+- [[file:../physics/dynamics.org][LrgDynamicsWorld]] (sleeping, freezing, bounds)

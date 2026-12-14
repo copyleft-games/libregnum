@@ -1,0 +1,869 @@
+/* lrg-destructible-mesh-component.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgDestructibleMeshComponent. Joining (first fixed update, or
+ * lrg_destructible_mesh_component_join()):
+ *
+ *   1. the fracture: the one set, the fracture-path cache, or one built
+ *      from the entity's cube mesh renderer (size x scale), in the
+ *      entity's rigid frame, with the material's pattern and the
+ *      component's chunk count and child level;
+ *   2. the destructible: without a structure, a new LrgDestructibleMesh
+ *      (id = the entity's GUID) added to the world's destruction world at
+ *      once; with one, the structure's record on the world (object data:
+ *      its mesh and members), which every entity naming it joins until
+ *      the first fixed update after the joining tick, when whichever
+ *      member runs first adds it to the world. A member leaving the world
+ *      takes the structure out and releases the other members, which join
+ *      a new structure without it at their next fixed update;
+ *   3. the entity's mesh renderer and rigid body are turned off: the
+ *      chunks draw (collect_render) and collide (the destructible's
+ *      static bodies) instead.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+#include <raylib.h>
+
+#include "lrg-destructible-mesh-component.h"
+#include "lrg-mesh-renderer-component.h"
+#include "lrg-rigid-body-component.h"
+#include "../lrg-entity3d.h"
+#include "../lrg-world3d.h"
+#include "../../core/lrg-math3d.h"
+#include "../../core/lrg-asset-manager.h"
+#include "../../destruction/lrg-destruction-world.h"
+#include "../../destruction/lrg-destruction-material.h"
+
+#define STRUCTURES_KEY "lrg-destruction-structures"
+
+struct _LrgDestructibleMeshComponent
+{
+	LrgComponent         parent_instance;
+
+	LrgFracture         *fracture;
+	gchar               *fracture_path;
+	gchar               *anchors;
+	gchar               *material;
+	gchar               *structure;
+	guint                chunk_count;
+	guint                seed;
+	guint                hierarchy_depth;
+	gboolean             has_pattern;
+	LrgFracturePattern   pattern;
+	gdouble              strength_scale;
+
+	LrgDestructibleMesh *mesh;            /* owned ref once joined */
+	guint                part;
+	gboolean             in_structure;    /* a member of its world's structure record */
+	gboolean             join_failed;     /* latched until a property changes */
+	LrgWorld3D          *world;           /* weak pointer */
+	GPtrArray           *gpu;             /* GrlMesh per chunk of the part */
+	GHashTable          *shard_gpu;       /* LrgFractureChunk* -> GrlMesh */
+	LrgComponent        *disabled[2];
+};
+
+enum
+{
+	PROP_0,
+	PROP_MATERIAL,
+	PROP_PATTERN,
+	PROP_CHUNK_COUNT,
+	PROP_SEED,
+	PROP_HIERARCHY_DEPTH,
+	PROP_STRUCTURE,
+	PROP_STRENGTH_SCALE,
+	PROP_FRACTURE_PATH,
+	PROP_ANCHORS,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
+G_DEFINE_FINAL_TYPE (LrgDestructibleMeshComponent, lrg_destructible_mesh_component, LRG_TYPE_COMPONENT)
+
+static void
+unref_nullable (gpointer object)
+{
+	if (object != NULL)
+		g_object_unref (object);
+}
+
+/* rigid_matrix:
+ * The entity's world matrix without scale, and the scale. */
+static void
+rigid_matrix (LrgEntity3D *entity,
+              gfloat      *rigid,
+              gfloat      *scale)
+{
+	const gfloat *m = lrg_entity3d_peek_world_matrix (entity);
+	guint         c;
+
+	memcpy (rigid, m, 16 * sizeof (gfloat));
+	for (c = 0; c < 3; c++)
+	{
+		gfloat len = sqrtf (m[4 * c] * m[4 * c] + m[4 * c + 1] * m[4 * c + 1] + m[4 * c + 2] * m[4 * c + 2]);
+
+		scale[c] = len;
+		if (len > 0.0f)
+		{
+			rigid[4 * c] /= len;
+			rigid[4 * c + 1] /= len;
+			rigid[4 * c + 2] /= len;
+		}
+	}
+}
+
+/* load_material:
+ * A preset name or a .rdmat path. */
+static LrgDestructionMaterial *
+load_material (const gchar  *name,
+               GError      **error)
+{
+	if (name == NULL)
+		name = "concrete";
+	if (g_str_has_suffix (name, ".rdmat"))
+		return lrg_destruction_material_new_from_file (name, error);
+	return lrg_destruction_material_new_preset (name, error);
+}
+
+/* A structure: the destructible every entity naming it joins, and its
+ * members (weak: they take themselves out). It stands (is added to the
+ * destruction world) from the first fixed update after the one its
+ * members joined in; until then more members can join. */
+typedef struct
+{
+	LrgDestructibleMesh *mesh;
+	GPtrArray           *members;   /* LrgDestructibleMeshComponent*, not owned */
+	gboolean             standing;
+} Structure;
+
+static void
+structure_free (gpointer data)
+{
+	Structure *st = data;
+
+	g_clear_object (&st->mesh);
+	g_ptr_array_unref (st->members);
+	g_free (st);
+}
+
+/* structures:
+ * @world's structure records by name (object data on the world). */
+static GHashTable *
+structures (LrgWorld3D *world)
+{
+	GHashTable *t = g_object_get_data (G_OBJECT (world), STRUCTURES_KEY);
+
+	if (t == NULL)
+	{
+		t = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, structure_free);
+		g_object_set_data_full (G_OBJECT (world), STRUCTURES_KEY, t, (GDestroyNotify) g_hash_table_unref);
+	}
+	return t;
+}
+
+/* build_fracture:
+ * The component's fracture, built from the cube when not given. */
+static LrgFracture *
+build_fracture (LrgDestructibleMeshComponent  *self,
+                LrgEntity3D                   *entity,
+                LrgDestructionMaterial        *material,
+                GError                       **error)
+{
+	g_autoptr(LrgFracture)    f = NULL;
+	LrgMeshRendererComponent *mesh;
+	g_autofree gchar         *resolved = NULL;
+	gfloat                    rigid[16];
+	gfloat                    scale[3];
+	gfloat                    size[3];
+	gfloat                    half[3];
+	gfloat                    grain[3];
+	guint                     k;
+
+	if (self->fracture != NULL && lrg_fracture_is_built (self->fracture))
+		return g_object_ref (self->fracture);
+	if (self->fracture != NULL)
+	{
+		if (!lrg_fracture_build (self->fracture, error))
+			return NULL;
+		return g_object_ref (self->fracture);
+	}
+	mesh = (LrgMeshRendererComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	/* a relative fracture-path is an asset name: found through the mesh
+	 * renderer's asset manager (the project's search paths), else
+	 * relative to the working directory */
+	if (self->fracture_path != NULL && !g_path_is_absolute (self->fracture_path) && mesh != NULL &&
+	    lrg_mesh_renderer_component_get_asset_manager (mesh) != NULL)
+		resolved = lrg_asset_manager_resolve_path (lrg_mesh_renderer_component_get_asset_manager (mesh),
+		                                           self->fracture_path);
+	if (resolved == NULL && self->fracture_path != NULL)
+		resolved = g_strdup (self->fracture_path);
+	if (resolved != NULL && g_file_test (resolved, G_FILE_TEST_EXISTS))
+		return lrg_fracture_new_from_file (resolved, error);
+
+	if (mesh == NULL || lrg_mesh_renderer_component_get_mesh_asset (mesh) != NULL ||
+	    lrg_mesh_renderer_component_get_primitive (mesh) != LRG_PRIMITIVE_CUBE)
+	{
+		g_set_error_literal (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_NO_SOURCE,
+		                     "destructible-mesh3d needs a fracture, a fracture-path or a cube mesh renderer");
+		return NULL;
+	}
+	rigid_matrix (entity, rigid, scale);
+	lrg_mesh_renderer_component_get_size (mesh, size);
+	for (k = 0; k < 3; k++)
+		half[k] = 0.5f * size[k] * scale[k];
+	f = lrg_fracture_new ();
+	{
+		gdouble g[3];
+
+		lrg_destruction_material_get_grain_axis (material, g);
+		for (k = 0; k < 3; k++)
+			grain[k] = (gfloat) g[k];
+	}
+	lrg_fracture_set_grain_axis (f, grain);
+	g_object_set (f, "chunk-count", self->chunk_count, "seed", self->seed, "seed-mode", LRG_FRACTURE_SEED_GRID,
+	              "grid-jitter", 0.35f, "pattern",
+	              self->has_pattern ? self->pattern : lrg_destruction_material_get_pattern (material),
+	              "density", (gfloat) lrg_destruction_material_get_density (material), NULL);
+	if (!lrg_fracture_set_box (f, half, error))
+		return NULL;
+	if (resolved != NULL)
+	{
+		if (!lrg_fracture_load_or_build (f, resolved, error))
+			return NULL;
+	}
+	else if (!lrg_fracture_build (f, error))
+		return NULL;
+	if (self->hierarchy_depth > 0 && !lrg_fracture_build_hierarchy (f, self->hierarchy_depth, error))
+		return NULL;
+	return g_steal_pointer (&f);
+}
+
+/* apply_anchors:
+ * The anchors value as world boxes round the entity's boxes. The first
+ * member with boxes turns the shared mesh's ground anchor off. */
+static void
+apply_anchors (LrgDestructibleMeshComponent *self,
+               const gfloat                 *rigid)
+{
+	g_auto(GStrv) parts = NULL;
+	guint         i;
+
+	if (self->anchors == NULL || *self->anchors == '\0')
+		return;
+	parts = g_strsplit (self->anchors, ";", -1);
+	for (i = 0; parts[i] != NULL; i++)
+	{
+		gdouble v[6];
+		gdouble lo[3] = { G_MAXDOUBLE, G_MAXDOUBLE, G_MAXDOUBLE };
+		gdouble hi[3] = { -G_MAXDOUBLE, -G_MAXDOUBLE, -G_MAXDOUBLE };
+		gchar  *p = parts[i];
+		guint   k;
+		guint   c;
+
+		for (k = 0; k < 6; k++)
+		{
+			gchar *end = NULL;
+
+			v[k] = g_ascii_strtod (p, &end);
+			if (end == p || !isfinite (v[k]))
+				break;
+			p = end;
+		}
+		if (k < 6)
+			continue;
+		for (c = 0; c < 8; c++)
+		{
+			gdouble q[3] = { (c & 1) ? v[3] : v[0], (c & 2) ? v[4] : v[1], (c & 4) ? v[5] : v[2] };
+
+			for (k = 0; k < 3; k++)
+			{
+				gdouble w = rigid[k] * q[0] + rigid[4 + k] * q[1] + rigid[8 + k] * q[2] + rigid[12 + k];
+
+				lo[k] = MIN (lo[k], w);
+				hi[k] = MAX (hi[k], w);
+			}
+		}
+		if (g_object_get_data (G_OBJECT (self->mesh), "lrg-anchor-boxes") == NULL)
+		{
+			lrg_destructible_mesh_clear_anchors (self->mesh);
+			g_object_set_data (G_OBJECT (self->mesh), "lrg-anchor-boxes", GINT_TO_POINTER (1));
+		}
+		lrg_destructible_mesh_add_anchor_box (self->mesh, lo, hi);
+	}
+}
+
+gboolean
+lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
+                                      GError                       **error)
+{
+	LrgEntity3D                      *entity;
+	LrgWorld3D                       *world;
+	LrgDestructionWorld              *dw;
+	g_autoptr(LrgDestructionMaterial) material = NULL;
+	g_autoptr(LrgFracture)            fracture = NULL;
+	gfloat                            rigid[16];
+	gfloat                            scale[3];
+	GType                             off[2];
+	gboolean                          shared = FALSE;
+	guint                             i;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH_COMPONENT (self), FALSE);
+
+	if (self->mesh != NULL)
+		return TRUE;
+	entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	if (entity == NULL || world == NULL)
+	{
+		g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT,
+		                     "destructible-mesh3d joins once its entity is in a world");
+		return FALSE;
+	}
+	if ((material = load_material (self->material, error)) == NULL ||
+	    (fracture = build_fracture (self, entity, material, error)) == NULL)
+		return FALSE;
+	rigid_matrix (entity, rigid, scale);
+	dw = lrg_world3d_get_destruction (world);
+
+	if (self->structure != NULL)
+	{
+		Structure *st = g_hash_table_lookup (structures (world), self->structure);
+
+		if (st == NULL)
+		{
+			/* the first of the structure */
+			st = g_new0 (Structure, 1);
+			st->mesh = lrg_destructible_mesh_new (self->structure);
+			st->members = g_ptr_array_new ();
+			g_hash_table_insert (structures (world), g_strdup (self->structure), st);
+		}
+		if (!st->standing)
+		{
+			self->mesh = g_object_ref (st->mesh);
+			shared = TRUE;
+		}
+	}
+	if (self->mesh == NULL)
+	{
+		/* alone, or a late joiner of a structure that already stands */
+		const gchar      *guid = lrg_entity3d_get_guid (entity);
+		g_autofree gchar *id = g_strdup_printf ("%s%s%s", self->structure != NULL ? self->structure : "",
+		                                        self->structure != NULL ? "/" : "", guid != NULL ? guid : "entity");
+
+		self->mesh = lrg_destructible_mesh_new (id);
+	}
+	self->part = lrg_destructible_mesh_add_part (self->mesh, fracture, material, rigid, error);
+	if (self->part == LRG_STRESS_SOLVER_NONE)
+	{
+		g_clear_object (&self->mesh);
+		return FALSE;
+	}
+	g_object_set (self->mesh, "strength-scale", self->strength_scale, NULL);
+	apply_anchors (self, rigid);
+	if (shared)
+	{
+		/* the structure stands from the next fixed update on (any member
+		 * adds it); until then more members can join */
+		Structure *st = g_hash_table_lookup (structures (world), self->structure);
+
+		g_ptr_array_add (st->members, self);
+		self->in_structure = TRUE;
+	}
+	else if (!lrg_destruction_world_add (dw, LRG_DESTRUCTIBLE (self->mesh), error))
+	{
+		g_clear_object (&self->mesh);
+		return FALSE;
+	}
+
+	/* the chunks draw and collide instead */
+	off[0] = LRG_TYPE_MESH_RENDERER_COMPONENT;
+	off[1] = LRG_TYPE_RIGID_BODY_COMPONENT;
+	for (i = 0; i < 2; i++)
+	{
+		LrgComponent *c = lrg_entity3d_get_component (entity, off[i]);
+
+		if (c != NULL && lrg_component_get_enabled (c))
+		{
+			lrg_component_set_enabled (c, FALSE);
+			self->disabled[i] = c;
+		}
+	}
+	self->world = world;
+	g_object_add_weak_pointer (G_OBJECT (world), (gpointer *) &self->world);
+	return TRUE;
+}
+
+/* release:
+ * Gives up the destructible: the entity's own renderer and body come
+ * back, and the next fixed update joins again. */
+static void
+release (LrgDestructibleMeshComponent *self)
+{
+	guint i;
+
+	g_clear_object (&self->mesh);
+	self->part = LRG_STRESS_SOLVER_NONE;
+	self->in_structure = FALSE;
+	g_ptr_array_set_size (self->gpu, 0);
+	g_hash_table_remove_all (self->shard_gpu);
+	for (i = 0; i < 2; i++)
+	{
+		if (self->disabled[i] != NULL)
+			lrg_component_set_enabled (self->disabled[i], TRUE);
+		self->disabled[i] = NULL;
+	}
+	if (self->world != NULL)
+		g_object_remove_weak_pointer (G_OBJECT (self->world), (gpointer *) &self->world);
+	self->world = NULL;
+}
+
+static void
+lrg_destructible_mesh_component_fixed_update (LrgComponent *component,
+                                              gfloat        delta)
+{
+	LrgDestructibleMeshComponent *self = LRG_DESTRUCTIBLE_MESH_COMPONENT (component);
+	g_autoptr(GError)             error = NULL;
+
+	if (self->mesh == NULL)
+	{
+		/* a failure stays failed until a property changes (no file read
+		 * and fracture build every tick) */
+		if (!self->join_failed && !lrg_destructible_mesh_component_join (self, &error))
+		{
+			self->join_failed = TRUE;
+			g_debug ("destructible-mesh3d: %s", error->message);
+		}
+		return;
+	}
+	if (self->in_structure && self->world != NULL)
+	{
+		Structure *st = g_hash_table_lookup (structures (self->world), self->structure);
+
+		/* the first member to run after the joining tick: it stands now */
+		if (st != NULL && st->mesh == self->mesh && !st->standing)
+		{
+			st->standing = TRUE;
+			if (!lrg_destruction_world_add (lrg_world3d_get_destruction (self->world), LRG_DESTRUCTIBLE (self->mesh),
+			                                &error))
+				g_debug ("destructible-mesh3d: %s", error->message);
+		}
+	}
+}
+
+static void
+lrg_destructible_mesh_component_collect_render (LrgComponent  *component,
+                                                LrgRenderList *list)
+{
+	LrgDestructibleMeshComponent *self = LRG_DESTRUCTIBLE_MESH_COMPONENT (component);
+	LrgEntity3D                  *entity = lrg_component_get_entity (component);
+	LrgMeshRendererComponent     *source;
+	guint                         i;
+
+	if (self->mesh == NULL || entity == NULL)
+		return;
+	source = (LrgMeshRendererComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	for (i = 0; i < lrg_destructible_mesh_get_chunk_count (self->mesh); i++)
+	{
+		guint                   part = 0;
+		const LrgFractureChunk *chunk = lrg_destructible_mesh_get_chunk (self->mesh, i, &part);
+		LrgRenderItem           item;
+		LrgBoundingBox3D        box;
+		gfloat                  lo[3];
+		gfloat                  hi[3];
+		gfloat                  com[3];
+		guint                   local;
+		guint                   k;
+
+		if (part != self->part || chunk == NULL)
+			continue;
+		lrg_render_item_init_for_entity (&item, entity, component);
+		if (!lrg_destructible_mesh_get_chunk_matrix (self->mesh, i, item.world_matrix))
+			continue;
+		local = lrg_fracture_chunk_get_index (chunk);
+		while (self->gpu->len <= local)
+			g_ptr_array_add (self->gpu, NULL);
+		if (g_ptr_array_index (self->gpu, local) == NULL && IsWindowReady ())
+			g_ptr_array_index (self->gpu, local) = lrg_fracture_chunk_create_mesh (chunk, TRUE, NULL);
+		if (g_ptr_array_index (self->gpu, local) == NULL)
+			continue;
+		item.kind = LRG_RENDER_ITEM_MESH;
+		item.mesh = g_ptr_array_index (self->gpu, local);
+		item.color[0] = item.color[1] = item.color[2] = item.color[3] = 1.0f;
+		if (source != NULL)
+		{
+			lrg_mesh_renderer_component_get_color (source, item.color);
+			item.material = lrg_mesh_renderer_component_get_effective_material (source);
+			item.flags = (LrgRenderItemFlags) lrg_mesh_renderer_component_get_flags (source);
+		}
+		else
+			item.flags = (LrgRenderItemFlags) (LRG_RENDER_ITEM_FLAG_CAST_SHADOW | LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW);
+		item.sort_key = ((guint64) item.kind << 56) | (guint64) i;
+		lrg_fracture_chunk_get_bounds (chunk, lo, hi);
+		lrg_fracture_chunk_get_center_of_mass (chunk, com);
+		for (k = 0; k < 3; k++)
+		{
+			lo[k] -= com[k];
+			hi[k] -= com[k];
+		}
+		box.min.x = lo[0]; box.min.y = lo[1]; box.min.z = lo[2];
+		box.max.x = hi[0]; box.max.y = hi[1]; box.max.z = hi[2];
+		lrg_render_item_set_local_bounds (&item, &box);
+		if (lrg_render_list_accepts (list, &item))
+			lrg_render_list_add (list, &item);
+	}
+
+	/* the shards of this part's chunks */
+	for (i = 0; i < lrg_destructible_mesh_get_shard_count (self->mesh); i++)
+	{
+		guint                   part = 0;
+		LrgRenderItem           item;
+		LrgBoundingBox3D        box;
+		gfloat                  lo[3];
+		gfloat                  hi[3];
+		gfloat                  com[3];
+		GrlMesh                *gpu;
+		const LrgFractureChunk *shard;
+		guint                   k;
+
+		lrg_render_item_init_for_entity (&item, entity, component);
+		shard = lrg_destructible_mesh_get_shard (self->mesh, i, &part, item.world_matrix);
+		if (shard == NULL || part != self->part)
+			continue;
+		gpu = g_hash_table_lookup (self->shard_gpu, shard);
+		if (gpu == NULL && IsWindowReady ())
+		{
+			gpu = lrg_fracture_chunk_create_mesh (shard, TRUE, NULL);
+			g_hash_table_insert (self->shard_gpu, (gpointer) shard, gpu);
+		}
+		if (gpu == NULL)
+			continue;
+		item.kind = LRG_RENDER_ITEM_MESH;
+		item.mesh = gpu;
+		item.color[0] = item.color[1] = item.color[2] = item.color[3] = 1.0f;
+		if (source != NULL)
+		{
+			lrg_mesh_renderer_component_get_color (source, item.color);
+			item.material = lrg_mesh_renderer_component_get_effective_material (source);
+			item.flags = (LrgRenderItemFlags) lrg_mesh_renderer_component_get_flags (source);
+		}
+		item.sort_key = ((guint64) item.kind << 56) | (guint64) (lrg_destructible_mesh_get_chunk_count (self->mesh) + i);
+		lrg_fracture_chunk_get_bounds (shard, lo, hi);
+		lrg_fracture_chunk_get_center_of_mass (shard, com);
+		for (k = 0; k < 3; k++)
+		{
+			lo[k] -= com[k];
+			hi[k] -= com[k];
+		}
+		box.min.x = lo[0]; box.min.y = lo[1]; box.min.z = lo[2];
+		box.max.x = hi[0]; box.max.y = hi[1]; box.max.z = hi[2];
+		lrg_render_item_set_local_bounds (&item, &box);
+		if (lrg_render_list_accepts (list, &item))
+			lrg_render_list_add (list, &item);
+	}
+}
+
+/* leave:
+ * Takes the component's destructible out of the world. A structure goes
+ * as a whole and every other member is released too (they join a new
+ * structure without this part at their next fixed update). */
+static void
+leave (LrgDestructibleMeshComponent *self,
+       LrgWorld3D                   *world)
+{
+	if (self->mesh != NULL && world != NULL && lrg_world3d_has_destruction (world))
+	{
+		LrgDestructionWorld *dw = lrg_world3d_get_destruction (world);
+
+		if (lrg_destruction_world_lookup (dw, lrg_destructible_get_destructible_id (LRG_DESTRUCTIBLE (self->mesh))) ==
+		    LRG_DESTRUCTIBLE (self->mesh))
+			lrg_destruction_world_remove (dw, LRG_DESTRUCTIBLE (self->mesh));
+	}
+	if (self->in_structure && world != NULL)
+	{
+		GHashTable *table = structures (world);
+		Structure  *st = g_hash_table_lookup (table, self->structure);
+
+		if (st != NULL && st->mesh == self->mesh)
+		{
+			g_autoptr(GPtrArray) members = g_ptr_array_copy (st->members, NULL, NULL);
+			guint                i;
+
+			g_hash_table_remove (table, self->structure);
+			for (i = 0; i < members->len; i++)
+			{
+				LrgDestructibleMeshComponent *m = g_ptr_array_index (members, i);
+
+				if (m != self)
+					release (m);
+			}
+		}
+	}
+	release (self);
+}
+
+static void
+lrg_destructible_mesh_component_world_exited (LrgComponent *component,
+                                              LrgWorld3D   *world)
+{
+	leave (LRG_DESTRUCTIBLE_MESH_COMPONENT (component), world);
+}
+
+static void
+lrg_destructible_mesh_component_finalize (GObject *object)
+{
+	LrgDestructibleMeshComponent *self = LRG_DESTRUCTIBLE_MESH_COMPONENT (object);
+
+	if (self->mesh != NULL)
+		leave (self, self->world);
+	g_clear_pointer (&self->shard_gpu, g_hash_table_unref);
+	g_clear_object (&self->fracture);
+	g_clear_pointer (&self->gpu, g_ptr_array_unref);
+	g_free (self->fracture_path);
+	g_free (self->anchors);
+	g_free (self->material);
+	g_free (self->structure);
+	G_OBJECT_CLASS (lrg_destructible_mesh_component_parent_class)->finalize (object);
+}
+
+static void
+lrg_destructible_mesh_component_get_property (GObject    *object,
+                                              guint       prop_id,
+                                              GValue     *value,
+                                              GParamSpec *pspec)
+{
+	LrgDestructibleMeshComponent *self = LRG_DESTRUCTIBLE_MESH_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_MATERIAL:
+		g_value_set_string (value, self->material);
+		break;
+	case PROP_PATTERN:
+		g_value_set_enum (value, self->pattern);
+		break;
+	case PROP_CHUNK_COUNT:
+		g_value_set_uint (value, self->chunk_count);
+		break;
+	case PROP_SEED:
+		g_value_set_uint (value, self->seed);
+		break;
+	case PROP_HIERARCHY_DEPTH:
+		g_value_set_uint (value, self->hierarchy_depth);
+		break;
+	case PROP_STRUCTURE:
+		g_value_set_string (value, self->structure);
+		break;
+	case PROP_STRENGTH_SCALE:
+		g_value_set_double (value, self->strength_scale);
+		break;
+	case PROP_FRACTURE_PATH:
+		g_value_set_string (value, self->fracture_path);
+		break;
+	case PROP_ANCHORS:
+		g_value_set_string (value, self->anchors);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_destructible_mesh_component_set_property (GObject      *object,
+                                              guint         prop_id,
+                                              const GValue *value,
+                                              GParamSpec   *pspec)
+{
+	LrgDestructibleMeshComponent *self = LRG_DESTRUCTIBLE_MESH_COMPONENT (object);
+
+	self->join_failed = FALSE;
+	switch (prop_id)
+	{
+	case PROP_MATERIAL:
+		g_free (self->material);
+		self->material = g_value_dup_string (value);
+		break;
+	case PROP_PATTERN:
+		self->pattern = (LrgFracturePattern) g_value_get_enum (value);
+		self->has_pattern = TRUE;
+		break;
+	case PROP_CHUNK_COUNT:
+		self->chunk_count = g_value_get_uint (value);
+		break;
+	case PROP_SEED:
+		self->seed = g_value_get_uint (value);
+		break;
+	case PROP_HIERARCHY_DEPTH:
+		self->hierarchy_depth = g_value_get_uint (value);
+		break;
+	case PROP_STRUCTURE:
+		g_free (self->structure);
+		self->structure = g_value_dup_string (value);
+		if (self->structure != NULL && *self->structure == '\0')
+			g_clear_pointer (&self->structure, g_free);
+		break;
+	case PROP_STRENGTH_SCALE:
+		self->strength_scale = g_value_get_double (value);
+		if (self->mesh != NULL)
+			g_object_set (self->mesh, "strength-scale", self->strength_scale, NULL);
+		break;
+	case PROP_FRACTURE_PATH:
+		g_free (self->fracture_path);
+		self->fracture_path = g_value_dup_string (value);
+		break;
+	case PROP_ANCHORS:
+		g_free (self->anchors);
+		self->anchors = g_value_dup_string (value);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_destructible_mesh_component_class_init (LrgDestructibleMeshComponentClass *klass)
+{
+	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
+	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
+	GParamFlags        rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY;
+
+	object_class->finalize = lrg_destructible_mesh_component_finalize;
+	object_class->get_property = lrg_destructible_mesh_component_get_property;
+	object_class->set_property = lrg_destructible_mesh_component_set_property;
+	component_class->fixed_update = lrg_destructible_mesh_component_fixed_update;
+	component_class->collect_render = lrg_destructible_mesh_component_collect_render;
+	component_class->world_exited = lrg_destructible_mesh_component_world_exited;
+
+	/**
+	 * LrgDestructibleMeshComponent:material:
+	 *
+	 * A destruction material preset name ("concrete", "brick", "wood",
+	 * ...) or a .rdmat path.
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "Destruction material", "concrete", rw);
+	/**
+	 * LrgDestructibleMeshComponent:pattern:
+	 *
+	 * The breaking pattern (default: the material's).
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_PATTERN] = g_param_spec_enum ("pattern", NULL, "Breaking pattern", LRG_TYPE_FRACTURE_PATTERN,
+	                                              LRG_FRACTURE_PATTERN_VORONOI, rw);
+	/**
+	 * LrgDestructibleMeshComponent:chunk-count:
+	 *
+	 * Seeds of the derived fracture.
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_CHUNK_COUNT] = g_param_spec_uint ("chunk-count", NULL, "Chunks", 1, LRG_FRACTURE_MAX_CHUNKS, 16, rw);
+	/**
+	 * LrgDestructibleMeshComponent:seed:
+	 *
+	 * Seed of the derived fracture.
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_SEED] = g_param_spec_uint ("seed", NULL, "Seed", 0, G_MAXUINT, 1, rw);
+	/**
+	 * LrgDestructibleMeshComponent:hierarchy-depth:
+	 *
+	 * Child fracture levels (0..4): how often a falling chunk can shatter
+	 * again.
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_HIERARCHY_DEPTH] = g_param_spec_uint ("hierarchy-depth", NULL, "Child levels", 0, 4, 0, rw);
+	/**
+	 * LrgDestructibleMeshComponent:structure:
+	 *
+	 * Entities with the same structure name (joining in the same tick)
+	 * are parts of one destructible with one stress graph.
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_STRUCTURE] = g_param_spec_string ("structure", NULL, "Structure", NULL, rw);
+	/**
+	 * LrgDestructibleMeshComponent:strength-scale:
+	 *
+	 * The destructible's #LrgDestructibleMesh:strength-scale.
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_STRENGTH_SCALE] = g_param_spec_double ("strength-scale", NULL, "Strength scale", 1.0e-9, 1.0e9,
+	                                                       1.0, rw);
+	/**
+	 * LrgDestructibleMeshComponent:fracture-path:
+	 *
+	 * A .rfracture cache: loaded when it exists, written by the first
+	 * derived build (lrg_fracture_load_or_build()).
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_FRACTURE_PATH] = g_param_spec_string ("fracture-path", NULL, "Fracture cache", NULL, rw);
+	/**
+	 * LrgDestructibleMeshComponent:anchors:
+	 *
+	 * Anchor boxes in metres in the entity's frame without its scale
+	 * (its position and rotation only):
+	 * "x0 y0 z0 x1 y1 z1" separated by ";". Chunks overlapping a box hold
+	 * what rests on them (a wall built into a cliff). Without boxes the
+	 * destructible is held at its lowest point; with any, only by the
+	 * boxes (of every member of its structure). The editor's Destruction
+	 * panel paints them.
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_ANCHORS] = g_param_spec_string ("anchors", NULL, "Anchor boxes", NULL, rw);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+}
+
+static void
+lrg_destructible_mesh_component_init (LrgDestructibleMeshComponent *self)
+{
+	self->material = g_strdup ("concrete");
+	self->chunk_count = 16;
+	self->seed = 1;
+	self->strength_scale = 1.0;
+	self->part = LRG_STRESS_SOLVER_NONE;
+	self->gpu = g_ptr_array_new_with_free_func (unref_nullable);
+	self->shard_gpu = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, unref_nullable);
+}
+
+LrgDestructibleMeshComponent *
+lrg_destructible_mesh_component_new (void)
+{
+	return g_object_new (LRG_TYPE_DESTRUCTIBLE_MESH_COMPONENT, NULL);
+}
+
+void
+lrg_destructible_mesh_component_set_fracture (LrgDestructibleMeshComponent *self,
+                                              LrgFracture                  *fracture)
+{
+	g_return_if_fail (LRG_IS_DESTRUCTIBLE_MESH_COMPONENT (self));
+	g_set_object (&self->fracture, fracture);
+	self->join_failed = FALSE;
+}
+
+LrgDestructibleMesh *
+lrg_destructible_mesh_component_get_destructible (LrgDestructibleMeshComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH_COMPONENT (self), NULL);
+	return self->mesh;
+}
+
+guint
+lrg_destructible_mesh_component_get_part (LrgDestructibleMeshComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH_COMPONENT (self), LRG_STRESS_SOLVER_NONE);
+	return self->part;
+}

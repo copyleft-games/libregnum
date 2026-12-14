@@ -30,6 +30,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 #include <gio/gio.h>
 #include <raylib.h>
 #include <rlgl.h>
@@ -844,6 +845,93 @@ lrg_terrain_has_chunk (LrgTerrain *self,
 {
     g_return_val_if_fail (LRG_IS_TERRAIN (self), FALSE);
     return lookup_chunk (self, cx, cz) != NULL;
+}
+
+static gint
+coord_compare (gconstpointer a,
+               gconstpointer b)
+{
+    const gint *x = a;
+    const gint *y = b;
+
+    if (x[1] != y[1])
+        return x[1] < y[1] ? -1 : 1;
+    return x[0] < y[0] ? -1 : (x[0] > y[0] ? 1 : 0);
+}
+
+gint *
+lrg_terrain_get_chunk_coords (LrgTerrain *self,
+                              guint      *n_chunks)
+{
+    GHashTableIter it;
+    gpointer       value;
+    gint          *out;
+    guint          n = 0;
+
+    g_return_val_if_fail (LRG_IS_TERRAIN (self), NULL);
+    g_return_val_if_fail (n_chunks != NULL, NULL);
+
+    *n_chunks = g_hash_table_size (self->chunks);
+    if (*n_chunks == 0)
+        return NULL;
+    out = g_new (gint, 2 * (gsize)*n_chunks);
+    g_hash_table_iter_init (&it, self->chunks);
+    while (g_hash_table_iter_next (&it, NULL, &value))
+    {
+        const TerrainChunk *chunk = value;
+
+        out[2 * n] = chunk->cx;
+        out[2 * n + 1] = chunk->cz;
+        n++;
+    }
+    /* hash order is not stable: sort */
+    qsort (out, n, 2 * sizeof (gint), coord_compare);
+    return out;
+}
+
+const gfloat *
+lrg_terrain_get_chunk_heights (LrgTerrain *self,
+                               gint        cx,
+                               gint        cz,
+                               guint      *n_heights)
+{
+    TerrainChunk *chunk;
+
+    g_return_val_if_fail (LRG_IS_TERRAIN (self), NULL);
+    chunk = lookup_chunk (self, cx, cz);
+    if (n_heights != NULL)
+        *n_heights = chunk != NULL ? (self->resolution + 1) * (self->resolution + 1) : 0;
+    return chunk != NULL ? chunk->heights : NULL;
+}
+
+const guint *
+lrg_terrain_get_chunk_materials (LrgTerrain *self,
+                                 gint        cx,
+                                 gint        cz,
+                                 guint      *n_cells)
+{
+    TerrainChunk *chunk;
+
+    g_return_val_if_fail (LRG_IS_TERRAIN (self), NULL);
+    chunk = lookup_chunk (self, cx, cz);
+    if (n_cells != NULL)
+        *n_cells = chunk != NULL ? self->resolution * self->resolution : 0;
+    return chunk != NULL ? chunk->materials : NULL;
+}
+
+const guint8 *
+lrg_terrain_get_chunk_variants (LrgTerrain *self,
+                                gint        cx,
+                                gint        cz,
+                                guint      *n_cells)
+{
+    TerrainChunk *chunk;
+
+    g_return_val_if_fail (LRG_IS_TERRAIN (self), NULL);
+    chunk = lookup_chunk (self, cx, cz);
+    if (n_cells != NULL)
+        *n_cells = chunk != NULL ? self->resolution * self->resolution : 0;
+    return chunk != NULL ? chunk->variants : NULL;
 }
 
 guint

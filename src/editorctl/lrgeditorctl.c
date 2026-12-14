@@ -195,6 +195,9 @@ static const gchar *description =
 	"  voxel info|brush|apply|set|box|line|sphere|carve|fill|extrude|get|pick|raycast|import|export|\n"
 	"        save|create|show ... [key=value...]\n"
 	"                                   voxel worlds (Voxels panel; cells are [x,y,z] voxel coordinates)\n"
+	"  destruction materials|material-save|make|preview|stop|stats|detonate|step|restore|view|anchor|\n"
+	"        bake|show ... [key=value...]\n"
+	"                                   destruction sandbox (Destruction panel; previews never touch the level)\n"
 	"  water get|set|set-wave|add-point|set-point|remove-point|save ... [key=value...]\n"
 	"                                   water (water editor)\n"
 	"  mixer show|open|create|set-default|get|effect-types|add-bus|remove-bus|set-bus|set-send|\n"
@@ -302,6 +305,8 @@ static const gchar *description =
 	"  lrgeditorctl weather preview fx/sky.rweather preset=clear transition_to=storm\n"
 	"  lrgeditorctl terrain stroke points=[[0,0],[4,0]] tool=raise radius=6 --node Island\n"
 	"  lrgeditorctl voxel create name=island; lrgeditorctl voxel box from=[0,0,0] to=[3,5,3] block=brick --node island\n"
+	"  lrgeditorctl destruction make material=brick --node Wall; lrgeditorctl destruction preview --node Wall\n"
+	"  lrgeditorctl destruction detonate position=[0,0.3,0] radius=1.5 energy=3e7; lrgeditorctl destruction step 60\n"
 	"  lrgeditorctl water points-add 4 0 width=3 --node Lake\n"
 	"  lrgeditorctl mixer add-bus footsteps parent=sfx; lrgeditorctl audio set Speaker max_distance=30 bus=sfx\n"
 	"  lrgeditorctl tiles autopaint cells=[3,4,4,4] rule_tile=grass --node Ground\n"
@@ -3676,6 +3681,25 @@ static const M67Verb m67_voxel_verbs[] = {
 	{ "show", "voxel.show", { NULL }, NULL, { NULL }, FALSE },
 };
 
+/* destruction materials|material-save|make|preview|stop|stats|detonate|step|restore|view|anchor|bake|show
+ * (bake takes a project-relative path as typed: it is stored in the level)
+ * (0.16.0; the destruction.* methods of lrg-editor-server-destruction.c and the Destruction panel) */
+static const M67Verb m67_destruction_verbs[] = {
+	{ "materials", "destruction.materials", { NULL }, NULL, { NULL }, FALSE },
+	{ "material-save", "destruction.material.save", { "@path", "preset", NULL }, NULL, { NULL }, FALSE },
+	{ "make", "destruction.make", { NULL }, NULL, { NULL }, TRUE },
+	{ "preview", "destruction.preview", { NULL }, NULL, { NULL }, TRUE },
+	{ "stop", "destruction.stop", { NULL }, NULL, { NULL }, FALSE },
+	{ "stats", "destruction.stats", { NULL }, NULL, { NULL }, FALSE },
+	{ "detonate", "destruction.detonate", { NULL }, NULL, { NULL }, FALSE },
+	{ "step", "destruction.step", { "~steps", NULL }, NULL, { NULL }, FALSE },
+	{ "restore", "destruction.restore", { NULL }, NULL, { NULL }, FALSE },
+	{ "view", "destruction.view", { NULL }, NULL, { NULL }, FALSE },
+	{ "anchor", "destruction.anchor", { NULL }, NULL, { NULL }, FALSE },
+	{ "bake", "destruction.bake", { "path", NULL }, NULL, { NULL }, FALSE },
+	{ "show", "destruction.show", { NULL }, NULL, { NULL }, FALSE },
+};
+
 /* terrain get|brush|stroke|sample|add-layer|remove-layer|set-layer|add-foliage|remove-foliage|set-foliage|rebake|save|create|show */
 static const M67Verb m67_terrain_verbs[] = {
 	{ "get", "terrain.get", { NULL }, NULL, { NULL }, TRUE },
@@ -3983,6 +4007,7 @@ static const struct
 	{ "weather", m67_weather_verbs, G_N_ELEMENTS (m67_weather_verbs) },
 	{ "terrain", m67_terrain_verbs, G_N_ELEMENTS (m67_terrain_verbs) },
 	{ "voxel", m67_voxel_verbs, G_N_ELEMENTS (m67_voxel_verbs) },
+	{ "destruction", m67_destruction_verbs, G_N_ELEMENTS (m67_destruction_verbs) },
 	{ "water", m67_water_verbs, G_N_ELEMENTS (m67_water_verbs) },
 	{ "mixer", m67_mixer_verbs, G_N_ELEMENTS (m67_mixer_verbs) },
 	{ "audio", m67_audio_verbs, G_N_ELEMENTS (m67_audio_verbs) },

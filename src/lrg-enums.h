@@ -1033,6 +1033,8 @@ GType lrg_force_mode_get_type (void) G_GNUC_CONST;
  * @LRG_COLLISION_SHAPE_CIRCLE: Circle/sphere collider
  * @LRG_COLLISION_SHAPE_CAPSULE: Capsule (cylinder with hemispherical ends)
  * @LRG_COLLISION_SHAPE_POLYGON: Convex polygon
+ * @LRG_COLLISION_SHAPE_CHAIN: A chain of segments (a terrain outline),
+ *   colliding from both sides; static bodies only (0.16)
  *
  * Shape type for collision detection.
  */
@@ -1041,7 +1043,8 @@ typedef enum
     LRG_COLLISION_SHAPE_BOX,
     LRG_COLLISION_SHAPE_CIRCLE,
     LRG_COLLISION_SHAPE_CAPSULE,
-    LRG_COLLISION_SHAPE_POLYGON
+    LRG_COLLISION_SHAPE_POLYGON,
+    LRG_COLLISION_SHAPE_CHAIN
 } LrgCollisionShape;
 
 LRG_AVAILABLE_IN_ALL

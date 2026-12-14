@@ -1,0 +1,401 @@
+#+title: Destructible environments
+#+description: Step by step through libregnum 0.16's destruction: a breakable crate, an anchored wall, a building that collapses, craters, a car that dents, a 2D fortress and pixel terrain, voxel demolition, destruction over the network, and the budgets that keep it fast. Ends with a complete headless program that the test suite runs.
+#+authors: Zach Podbielniak
+#+categories: libregnum destruction guide tutorial
+#+created: 2026-12-13T21:00:00-05:00
+#+updated: 2026-12-13T21:00:00-05:00
+#+version: 0.16.0
+
+* Destructible environments
+:PROPERTIES:
+:CUSTOM_ID: destruction-guide
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Destructible environments
+#+end_quote
+
+This guide adds destruction to a game one piece at a time with the [[file:../modules/destruction/index.org][destruction module]]. Every piece is an =LrgDestructible= in one =LrgDestructionWorld=: a damage event (an explosion, an impact, a projectile, a cut) goes to everything it reaches, whatever kind of environment that is. The C blocks on this page compile in the test suite (=tests/test-doc-snippets.sh=), and the last one is a whole program the suite also runs.
+
+** Overview
+:PROPERTIES:
+:CUSTOM_ID: overview
+:END:
+| Environment | Type | Page |
+|-------------+------+------|
+| Props, walls, buildings (meshes) | =LrgDestructibleMesh= + =LrgFracture= + =LrgStressSolver= | [[file:../modules/destruction/destructible-mesh.org][Destructible meshes]] |
+| Heightfield terrain | =LrgDestructibleTerrain= on =LrgTerrain= | [[file:../modules/destruction/terrain.org][Craters]] |
+| Metal | =LrgDeformableMesh= | [[file:../modules/destruction/deformation.org][Deformation]] |
+| 2D pixel terrain, tilemaps, sprites | =LrgDestructibleTerrain2D=, =LrgDestructibleTilemap=, =LrgSpriteShatter= | [[file:../modules/destruction/2d.org][2D]] |
+| Voxel worlds | =LrgVoxelDestructible= | [[file:../modules/destruction/voxel.org][Voxel]] |
+| Everything | =LrgDestructionWorld=, =LrgDamageEvent=, =LrgDestructionMaterial=, =LrgDebrisManager=, =LrgDestructionEffects= | [[file:../modules/destruction/index.org][Module index]] |
+
+The world steps after your physics step, at a fixed rate:
+
+#+begin_src C
+LrgDynamicsWorld    *dyn = lrg_dynamics_world_new ();
+LrgDestructionWorld *world = lrg_destruction_world_new ();
+const gfloat         up[3] = { 0.0f, 1.0f, 0.0f };
+guint                ground = 0;
+
+lrg_dynamics_world_add_plane (dyn, up, 0.0f, &ground, NULL);
+lrg_destruction_world_set_dynamics (world, dyn);
+
+/* every fixed tick */
+lrg_dynamics_world_step (dyn, 1.0f / 60.0f, NULL, NULL);
+lrg_destruction_world_step (world, 1.0 / 60.0);
+
+g_object_unref (world);
+g_object_unref (dyn);
+#+end_src
+
+** Step 1: a breakable crate
+:PROPERTIES:
+:CUSTOM_ID: step-crate
+:END:
+A destructible mesh is one or more fractured parts. The fracture cuts the shape into chunks (Voronoi cells for wood here; each material has its own pattern); the mesh stands as one piece until an event breaks bonds between chunks.
+
+#+begin_src C
+g_autoptr(LrgDestructionMaterial) wood = lrg_destruction_material_new_preset ("wood", NULL);
+g_autoptr(LrgFracture)            f = lrg_fracture_new ();
+g_autoptr(LrgDestructibleMesh)    crate = lrg_destructible_mesh_new ("crate");
+LrgDestructionWorld              *world = lrg_destruction_world_new ();
+const gfloat                      half[3] = { 0.5f, 0.5f, 0.5f };
+const gdouble                     hit[3] = { 0.0, 0.5, -0.6 };
+const gdouble                     dir[3] = { 0.0, 0.0, 1.0 };
+g_autoptr(LrgDamageEvent)         blow = NULL;
+gfloat                            at[16];
+
+lrg_fracture_set_box (f, half, NULL);
+g_object_set (f, "chunk-count", 12u, "seed", 7u, NULL);
+lrg_fracture_build (f, NULL);
+
+lrg_math3d_identity (at);
+at[13] = 0.5f; /* resting on the ground */
+lrg_destructible_mesh_add_part (crate, f, wood, at, NULL);
+lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (crate), NULL);
+
+/* a sledgehammer: 900 N s at 12 m/s on a 0.3 m face */
+blow = lrg_damage_event_new_impact (hit, dir, 900.0, 12.0, 0.3);
+lrg_destruction_world_apply_damage (world, blow, NULL);
+g_object_unref (world);
+#+end_src
+
+Draw it each frame with =lrg_destructible_mesh_draw()=; chunks that fall become bodies in the dynamics world, and the debris manager fades them later.
+
+** Step 2: a wall with anchors
+:PROPERTIES:
+:CUSTOM_ID: step-wall
+:END:
+Bonds carry loads to anchors. By default chunks resting on the ground hold; a wall built into a cliff needs anchor boxes instead, so it hangs from its ends when its middle goes.
+
+#+begin_src C
+g_autoptr(LrgDestructionMaterial) brick = lrg_destruction_material_new_preset ("brick", NULL);
+g_autoptr(LrgFracture)            f = lrg_fracture_new ();
+g_autoptr(LrgDestructibleMesh)    wall = lrg_destructible_mesh_new ("wall");
+const gfloat                      half[3] = { 3.0f, 1.5f, 0.15f };
+const gdouble                     left_min[3] = { -3.2, 0.0, -0.3 };
+const gdouble                     left_max[3] = { -2.8, 3.0, 0.3 };
+const gdouble                     right_min[3] = { 2.8, 0.0, -0.3 };
+const gdouble                     right_max[3] = { 3.2, 3.0, 0.3 };
+gfloat                            at[16];
+
+lrg_fracture_set_box (f, half, NULL);
+g_object_set (f, "chunk-count", 40u, "seed", 3u, NULL);
+lrg_fracture_build (f, NULL);
+lrg_math3d_identity (at);
+at[13] = 2.0f; /* its foot is 0.5 m off the ground: it hangs */
+lrg_destructible_mesh_add_part (wall, f, brick, at, NULL);
+
+lrg_destructible_mesh_clear_anchors (wall);
+lrg_destructible_mesh_add_anchor_box (wall, left_min, left_max);
+lrg_destructible_mesh_add_anchor_box (wall, right_min, right_max);
+lrg_destructible_mesh_prepare (wall, NULL);
+#+end_src
+
+Real strengths hold real walls up; a game usually wants things to fail sooner. =strength-scale= lowers every bond (the town example uses 0.2). In a level, the =destructible-mesh3d= component's =anchors= value holds the same boxes, and the editor paints them ([[file:../editor/destruction-tools.org::#editor-destruction-anchors][Anchors]]).
+
+** Step 3: a building that collapses
+:PROPERTIES:
+:CUSTOM_ID: step-building
+:END:
+Parts added to one mesh bond where their faces touch, so walls, floors and pillars become one stress graph. Blow out a ground-floor corner and the rest carries the load; blow out the whole front and the upper floor folds onto it. Bond tension is bending minus axial compression (the kern rule), so walls under their own weight do not crack at their foot ([[file:../modules/destruction/stress-solver.org][stress solver]]).
+
+#+begin_src C
+static LrgDestructibleMesh *
+build_house (void)
+{
+	g_autoptr(LrgDestructionMaterial) concrete = lrg_destruction_material_new_preset ("concrete", NULL);
+	g_autoptr(LrgDestructibleMesh)    house = lrg_destructible_mesh_new ("house");
+	const gfloat                      wall_half[3] = { 3.0f, 1.5f, 0.15f };
+	const gfloat                      slab_half[3] = { 3.0f, 0.1f, 2.0f };
+	gfloat                            at[16];
+	g_autoptr(LrgFracture)            roof = lrg_fracture_new ();
+	guint                             i;
+
+	g_object_set (house, "strength-scale", 0.2, NULL);
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgFracture) w = lrg_fracture_new ();
+
+		lrg_fracture_set_box (w, wall_half, NULL);
+		g_object_set (w, "chunk-count", 30u, "seed", 10u + i, NULL);
+		lrg_fracture_build (w, NULL);
+		lrg_math3d_identity (at);
+		at[13] = 1.5f;
+		at[14] = i == 0 ? -1.85f : 1.85f; /* front and back walls */
+		lrg_destructible_mesh_add_part (house, w, concrete, at, NULL);
+	}
+	lrg_fracture_set_box (roof, slab_half, NULL);
+	g_object_set (roof, "chunk-count", 24u, "seed", 20u, NULL);
+	lrg_fracture_build (roof, NULL);
+	lrg_math3d_identity (at);
+	at[13] = 3.1f; /* the roof slab lies on both walls */
+	lrg_destructible_mesh_add_part (house, roof, concrete, at, NULL);
+	lrg_destructible_mesh_prepare (house, NULL);
+	return g_steal_pointer (&house);
+}
+#+end_src
+
+#+caption: The town example's building after the front is blown out (=game-destruction --view collapse=)
+[[file:../examples/images/game-destruction-collapse.png]]
+
+The stress overlay (=--view stress=, the editor's Stress button) colours every bond by load: look at it when something stands that should fall, or falls that should stand.
+
+** Step 4: craters in terrain
+:PROPERTIES:
+:CUSTOM_ID: step-craters
+:END:
+=LrgDestructibleTerrain= digs bowl-and-rim craters into an =LrgTerrain= for every explosion that reaches the ground, scorches the cells (a material index) and refits the collision.
+
+#+begin_src C
+g_autoptr(LrgDestructionMaterial) dirt = lrg_destruction_material_new_preset ("dirt", NULL);
+LrgTerrain                       *terrain = lrg_terrain_new (16, 16.0f);
+gfloat                            heights[17 * 17];
+guint                             cells[16 * 16];
+LrgDestructibleTerrain           *ground;
+
+memset (heights, 0, sizeof (heights));
+memset (cells, 0, sizeof (cells));
+lrg_terrain_set_chunk (terrain, 0, 0, heights, G_N_ELEMENTS (heights), cells, NULL, NULL);
+ground = lrg_destructible_terrain_new ("ground", terrain, dirt);
+
+/* by hand: a 3 m bowl, 1.5 m deep; explosions do this themselves */
+lrg_destructible_terrain_crater (ground, 8.0, 8.0, 3.0, 1.5);
+
+g_object_unref (ground);
+g_object_unref (terrain);
+#+end_src
+
+#+caption: Craters in the town square (=game-destruction --view crater=)
+[[file:../examples/images/game-destruction-crater.png]]
+
+Heightfields have no overhangs or tunnels; for those use a voxel world (step 7).
+
+** Step 5: a car that dents
+:PROPERTIES:
+:CUSTOM_ID: step-dents
+:END:
+Metal bends before it breaks. =LrgDeformableMesh= moves vertices plastically under impacts (yield, a maximum dent, normals and collision refit) and follows a dynamics body.
+
+#+begin_src C
+g_autoptr(LrgDestructionMaterial) steel = lrg_destruction_material_new_preset ("metal", NULL);
+g_autoptr(LrgDeformableMesh)      car = lrg_deformable_mesh_new ("car", steel);
+const gfloat                      half[3] = { 2.0f, 0.7f, 0.9f };
+const gdouble                     at[3] = { 2.0, 0.0, 0.0 };
+const gdouble                     into[3] = { -1.0, 0.0, 0.0 };
+
+lrg_deformable_mesh_set_box (car, half, 8, NULL);
+/* a ram on the front: 0.4 m wide, at most 0.15 m deep */
+lrg_deformable_mesh_dent (car, at, into, 0.4, 0.15);
+#+end_src
+
+Bind it to the car's body with =lrg_deformable_mesh_set_body()= and add it to the world: impacts and contacts then dent it where they land.
+
+#+caption: The town example's car after a ram (=game-destruction --view deform=)
+[[file:../examples/images/game-destruction-deform.png]]
+
+** Step 6: 2D, a fortress and pixel terrain
+:PROPERTIES:
+:CUSTOM_ID: step-2d
+:END:
+The same world and events work in 2D (the z of an event is ignored). Turn the 2D physics world's contact solver on so pieces stack and rest.
+
+#+begin_src C
+LrgPhysicsWorld          *physics = lrg_physics_world_new ();
+LrgDestructibleTerrain2D *hills = lrg_destructible_terrain2d_new ("hills", 640, 240, 1.0f, NULL);
+LrgTileset               *tiles = lrg_tileset_new_empty (32, 32, 4, 8);
+LrgTilemap               *map = lrg_tilemap_new (tiles);
+LrgTilemapLayer          *layer = lrg_tilemap_layer_new (20, 12);
+LrgDestructibleTilemap   *fort;
+guint                     x;
+
+g_object_set (physics, "contact-solver", TRUE, NULL);
+
+/* pixel terrain: a solid band, then a crater */
+lrg_destructible_terrain2d_fill_rect (hills, 0, 160, 640, 80, 1);
+lrg_destructible_terrain2d_set_physics (hills, physics);
+lrg_destructible_terrain2d_carve_circle (hills, 320.0f, 160.0f, 24.0f);
+lrg_destructible_terrain2d_update (hills);
+
+/* a tile fortress: tile 0 is stone with stages, tile 3 the bedrock */
+lrg_tileset_set_tile_data (tiles, 0, "damaged_tile", "1");
+lrg_tileset_set_tile_data (tiles, 0, "destroyed_tile", "2");
+lrg_tileset_set_tile_data (tiles, 3, "anchor", "true");
+lrg_tileset_set_tile_data (tiles, 3, "indestructible", "true");
+lrg_tilemap_add_layer (map, layer);
+for (x = 0; x < 20; x++)
+	lrg_tilemap_layer_set_tile (layer, x, 11, 4); /* tile ids are 1-based in layers */
+fort = lrg_destructible_tilemap_new ("fort", map, 0, NULL);
+g_object_set (fort, "units-per-meter", 32.0, NULL);
+lrg_destructible_tilemap_set_physics (fort, physics);
+
+g_object_unref (fort);
+g_object_unref (layer);
+g_object_unref (map);
+g_object_unref (tiles);
+g_object_unref (hills);
+g_object_unref (physics);
+#+end_src
+
+#+caption: The 2D example: craters, a falling arch, the fortress, the windows (=destruction-2d=)
+[[file:../examples/images/destruction-2d-overview.png]]
+
+Unsupported tiles fall tile by tile; floating terrain islands become polygon bodies; =LrgSpriteShatter= breaks a sprite (a window, a crate) into textured pieces ([[file:../examples/destruction-2d.org][the 2D example]]).
+
+** Step 7: voxel demolition
+:PROPERTIES:
+:CUSTOM_ID: step-voxel
+:END:
+=LrgVoxelDestructible= gives a voxel world health per block, cracks, blasts carried by rays that thick or metal walls absorb, and a stress graph over bricks of voxels, so undercut towers and unsupported bridges fall as voxel bodies.
+
+#+begin_src C
+LrgVoxelWorld        *voxels = lrg_voxel_world_new ();
+LrgVoxelDestructible *vd;
+guint16               stone;
+gint                  y;
+
+stone = lrg_voxel_block_registry_add (lrg_voxel_world_get_registry (voxels), "stone", NULL);
+for (y = 0; y < 10; y++)
+	lrg_voxel_world_set_voxel (voxels, 0, y, 0, stone);
+vd = lrg_voxel_destructible_new ("voxels", voxels, NULL);
+g_object_set (vd, "strength-scale", 0.25, "floor-y", 0, NULL);
+lrg_voxel_destructible_set_block_material (vd, stone, NULL); /* NULL: the default material */
+
+g_object_unref (vd);
+g_object_unref (voxels);
+#+end_src
+
+#+caption: The voxel island's watchtower tipping over (=game-voxel-world --scene island --view demolition=)
+[[file:../examples/images/game-voxel-world-demolition.png]]
+
+** Step 8: destruction over the network
+:PROPERTIES:
+:CUSTOM_ID: step-network
+:END:
+Never send geometry. The server sends each event's 128-byte record; every peer applies it at the same tick and gets the same result, byte for byte ([[file:../modules/destruction/net-replay.org][network and replays]]):
+
+#+begin_src C
+const gdouble             p[3] = { 0.0, 1.0, 0.0 };
+g_autoptr(LrgDamageEvent) blast = lrg_damage_event_new_explosion (p, 2.0, 2.0e7);
+g_autoptr(GBytes)         record = lrg_damage_event_to_bytes (blast);
+LrgNetMessage            *msg = lrg_net_message_new (LRG_NET_MESSAGE_TYPE_DATA, 1, 0, record);
+
+/* ... lrg_net_message_serialize (msg) to the clients; on a client
+ * lrg_damage_event_new_from_bytes () and
+ * lrg_destruction_world_queue_damage () at the stamped tick */
+lrg_net_message_free (msg);
+#+end_src
+
+Register the destruction world in your =LrgSimulation= and replays and rollback work too.
+
+** Step 9: budgets
+:PROPERTIES:
+:CUSTOM_ID: step-budgets
+:END:
+A collapsed building is hundreds of bodies. Keep it bounded:
+
+| Knob | Where | Default | What |
+|------+-------+---------+------|
+| =max-pieces= | debris manager | 256 | the oldest pieces go first |
+| =fade-time=, =freeze-delay= | debris manager | 1 s, 2 s | resting pieces freeze, then fade |
+| =cull-distance= | debris manager | 0 (off) | pieces far from the viewer go |
+| =event-budget= | destruction world | 0 (all) | events applied per step (the rest wait) |
+| =max-breaks=, =solve-iterations= | destructible mesh | 4, 64 | bonds broken and solver work per step |
+| =max-debris=, =min-debris= | voxel destructible | 32, 8 | bodies per check; smaller islands become dust |
+| =max-islands=, =island-lifetime= | pixel terrain | 64, 20 | falling islands |
+
+#+begin_src C
+LrgDestructionWorld *world = lrg_destruction_world_new ();
+LrgDebrisManager    *debris = lrg_destruction_world_get_debris_manager (world);
+
+g_object_set (debris, "max-pieces", 256u, "cull-distance", 80.0, NULL);
+g_object_set (world, "event-budget", 8u, NULL);
+g_object_unref (world);
+#+end_src
+
+Measured costs are on [[file:../modules/destruction/performance.org][the performance page]]; =lrg-bench -s fracture-build|stress-solve|debris-500|crater|pixel-carve|voxel-blast= measures them on your machine.
+
+** The whole program
+:PROPERTIES:
+:CUSTOM_ID: whole-program
+:END:
+A headless program that builds a wall, blows a hole into it and lets it fall for two seconds; it exits 0 when the wall broke. =make test= builds and runs it.
+
+#+begin_src C :snippet run
+#include <libregnum.h>
+#include <stdio.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgDynamicsWorld)       dyn = lrg_dynamics_world_new ();
+	g_autoptr(LrgDestructionWorld)    world = lrg_destruction_world_new ();
+	g_autoptr(LrgDestructionMaterial) brick = lrg_destruction_material_new_preset ("brick", NULL);
+	g_autoptr(LrgFracture)            f = lrg_fracture_new ();
+	g_autoptr(LrgDestructibleMesh)    wall = lrg_destructible_mesh_new ("wall");
+	g_autoptr(LrgDamageEvent)         blast = NULL;
+	const gfloat                      up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                      half[3] = { 2.0f, 1.5f, 0.15f };
+	const gdouble                     at_blast[3] = { 0.0, 2.0, -0.4 };
+	gfloat                            at[16];
+	guint                             ground = 0;
+	guint                             total;
+	guint                             standing;
+	guint                             i;
+
+	lrg_dynamics_world_add_plane (dyn, up, 0.0f, &ground, NULL);
+	lrg_destruction_world_set_dynamics (world, dyn);
+
+	lrg_fracture_set_box (f, half, NULL);
+	g_object_set (f, "chunk-count", 24u, "seed", 5u, NULL);
+	if (!lrg_fracture_build (f, NULL))
+		return 1;
+	lrg_math3d_identity (at);
+	at[13] = 1.5f;
+	lrg_destructible_mesh_add_part (wall, f, brick, at, NULL);
+	g_object_set (wall, "strength-scale", 0.3, NULL);
+	if (!lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (wall), NULL))
+		return 1;
+
+	blast = lrg_damage_event_new_explosion (at_blast, 0.8, 3.0e6);
+	lrg_destruction_world_apply_damage (world, blast, NULL);
+	for (i = 0; i < 120; i++)
+	{
+		lrg_dynamics_world_step (dyn, 1.0f / 60.0f, NULL, NULL);
+		lrg_destruction_world_step (world, 1.0 / 60.0);
+	}
+
+	total = lrg_destructible_mesh_get_chunk_count (wall);
+	standing = lrg_destructible_mesh_count_chunks (wall, LRG_DESTRUCTION_CHUNK_ATTACHED);
+	printf ("%u of %u chunks still standing\n", standing, total);
+	return standing < total ? 0 : 1;
+}
+#+end_src
+
+** Where next
+:PROPERTIES:
+:CUSTOM_ID: where-next
+:END:
+- [[file:destruction-recipes.org][Recipes]]: custom materials, a custom destructible, your own effects, shipping prebaked fractures, debugging collapse, performance.
+- The examples: [[file:../examples/game-destruction.org][the town]], [[file:../examples/destruction-2d.org][2D]], [[file:../examples/game-voxel-world.org::#game-voxel-world-demolition][voxel demolition]].
+- [[file:../editor/destruction-tools.org][Destruction in the editor]].

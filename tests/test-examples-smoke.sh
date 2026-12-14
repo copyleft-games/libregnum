@@ -37,6 +37,8 @@ CASES=(
 	'frame-layout-poster|--out OUT --size 480x270 --debug-boxes|frame-layout-poster.png frame-layout-poster-debug.png'
 	'game-voxel-world|--self-test --out OUT|voxel-world-report.yaml regions/r.0.0.0.rvreg voxel-knight-report.yaml'
 	'voxel-model-viewer|--self-test --out OUT|voxel-model-viewer-report.yaml knight.vox knight.qb knight.rvoxel knight.rvoxel.bin'
+	'game-destruction|--self-test|'
+	'destruction-2d|--self-test|'
 )
 
 run_case () {

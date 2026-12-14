@@ -1252,6 +1252,18 @@ g_object_unref (flag);
 
 *Pitfalls:* the grid hangs from the entity origin (put the entity at the top of the pole, not its base); teleporting the entity drags the cloth along through its pins, call =lrg_cloth_component_reset()= to snap it; physics collision is one way (bodies do not feel the cloth).
 
+** Deformable (=deformable3d=, 0.16)
+:PROPERTIES:
+:CUSTOM_ID: deformable-component
+:END:
+=LrgDeformableComponent= (=src/world3d/components/lrg-deformable-component.h=) makes a cube entity an [[file:../destruction/deformation.org][LrgDeformableMesh]] that dents where it is hit (=material=, default "metal"; =subdivisions=, default 8); with an =LrgRigidBodyComponent= it follows that body (a car whose crashes dent it). See [[file:../destruction/deformation.org::#component][the deformation page]].
+
+** Destructible mesh (=destructible-mesh3d=, 0.16)
+:PROPERTIES:
+:CUSTOM_ID: destructible-mesh-component
+:END:
+=LrgDestructibleMeshComponent= (=src/world3d/components/lrg-destructible-mesh-component.h=) makes its entity a part of an [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]] in the world's destruction world (=lrg_world3d_get_destruction()=, made on first use and stepped after every physics substep; =lrg_world3d_has_destruction()= says whether one exists): fractured with a destruction material's pattern, carried by the stress solver, drawn chunk by chunk; entities naming the same =structure= become one building. Properties, joining and examples: [[file:../destruction/destructible-mesh.org::#component][the destructible-mesh page]].
+
 ** LrgDestructibleComponent
 :PROPERTIES:
 :CUSTOM_ID: destructible-component

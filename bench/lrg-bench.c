@@ -3521,6 +3521,286 @@ voxel_stream_frame (gpointer state,
  * Driver
  * ========================================================================== */
 
+/* --------------------------------------------------------------------------
+ * destruction: the destruction module's hot paths (0.16.0)
+ *   fracture-build  a 40-chunk box fracture built a frame (new seed each)
+ *   stress-solve    a 72 x 72 grid slab (5184 nodes, 10224 bonds) solved a frame
+ *   debris-500      a pile of 500 debris spheres settling: step + debris update a frame
+ *   crater          a crater a frame in 4 x 4 terrain chunks of 64 cells
+ *   pixel-carve     a 24 px carve and outline rebuild a frame in 2048 x 1024 pixels
+ *   voxel-blast     an explosion a frame in a generated 8 x 2 x 8 chunk voxel world
+ * -------------------------------------------------------------------------- */
+
+#define STRESS_SIDE (72)
+
+typedef struct
+{
+	LrgDynamicsWorld         *dyn;
+	LrgDestructionWorld      *world;
+	LrgStressSolver          *solver;
+	LrgDebrisManager         *debris;
+	LrgTerrain               *terrain;
+	LrgDestructibleTerrain   *craters;
+	LrgDestructibleTerrain2D *pixels;
+	VoxelBenchState          *voxels;
+	LrgVoxelDestructible     *blast;
+	guint64                   sink;
+} DestructionBenchState;
+
+static void
+destruction_bench_teardown (gpointer state)
+{
+	DestructionBenchState *st = state;
+
+	g_clear_object (&st->blast);
+	g_clear_object (&st->craters);
+	g_clear_object (&st->pixels);
+	g_clear_object (&st->world);
+	g_clear_object (&st->debris);
+	g_clear_object (&st->solver);
+	g_clear_object (&st->terrain);
+	g_clear_object (&st->dyn);
+	if (st->voxels != NULL)
+		voxel_bench_teardown (st->voxels);
+	g_free (st);
+}
+
+static gpointer
+fracture_build_setup (void)
+{
+	return g_new0 (DestructionBenchState, 1);
+}
+
+static void
+fracture_build_frame (gpointer state,
+                      guint    frame_index)
+{
+	DestructionBenchState *st = state;
+	g_autoptr(LrgFracture) f = lrg_fracture_new ();
+	const gfloat           half[3] = { 2.0f, 1.5f, 0.2f };
+
+	lrg_fracture_set_box (f, half, NULL);
+	g_object_set (f, "chunk-count", 40u, "seed", frame_index + 1, NULL);
+	if (lrg_fracture_build (f, NULL))
+		st->sink += lrg_fracture_get_chunk_count (f);
+}
+
+/* stress-solve: a concrete slab of 1 m cells anchored on its border,
+ * loaded by gravity; one full solve a frame */
+static gpointer
+stress_solve_setup (void)
+{
+	DestructionBenchState *st = g_new0 (DestructionBenchState, 1);
+	const gdouble          nx[3] = { 1.0, 0.0, 0.0 };
+	const gdouble          nz[3] = { 0.0, 0.0, 1.0 };
+	guint                  x;
+	guint                  z;
+
+	st->solver = lrg_stress_solver_new ();
+	g_object_set (st->solver, "strength-scale", 1e6, NULL); /* nothing breaks: same work every frame */
+	for (z = 0; z < STRESS_SIDE; z++)
+		for (x = 0; x < STRESS_SIDE; x++)
+		{
+			const gdouble p[3] = { (gdouble) x, 0.0, (gdouble) z };
+			gboolean      edge = x == 0 || z == 0 || x == STRESS_SIDE - 1 || z == STRESS_SIDE - 1;
+
+			lrg_stress_solver_add_node (st->solver, p, 2400.0, 400.0, edge);
+		}
+	for (z = 0; z < STRESS_SIDE; z++)
+		for (x = 0; x < STRESS_SIDE; x++)
+		{
+			guint i = z * STRESS_SIDE + x;
+
+			if (x + 1 < STRESS_SIDE)
+			{
+				const gdouble c[3] = { x + 0.5, 0.0, (gdouble) z };
+
+				lrg_stress_solver_add_bond (st->solver, i, i + 1, c, nx, 1.0, 3e6, 3e7, 6e6);
+			}
+			if (z + 1 < STRESS_SIDE)
+			{
+				const gdouble c[3] = { (gdouble) x, 0.0, z + 0.5 };
+
+				lrg_stress_solver_add_bond (st->solver, i, i + STRESS_SIDE, c, nz, 1.0, 3e6, 3e7, 6e6);
+			}
+		}
+	return st;
+}
+
+static void
+stress_solve_frame (gpointer state,
+                    guint    frame_index)
+{
+	DestructionBenchState *st = state;
+
+	lrg_stress_solver_solve (st->solver);
+	st->sink += (guint64) (lrg_stress_solver_get_bond_load (st->solver, frame_index % 100) * 1000.0);
+}
+
+/* debris-500: 500 spheres falling onto a floor and settling; the debris
+ * manager ages, freezes and budgets them; every 300 frames they respawn */
+static void
+debris_spawn (DestructionBenchState *st)
+{
+	g_autoptr(LrgPhysicsShape) ball = lrg_physics_shape_new_sphere (0.25f);
+	const gfloat               rot[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	guint                      i;
+
+	lrg_debris_manager_clear (st->debris);
+	for (i = 0; i < 500; i++)
+	{
+		/* a 10 x 10 x 5 stack of touching balls: they fall as a pile */
+		const gfloat pos[3] = { (gfloat) (i % 10) * 0.52f - 2.6f, 0.3f + (gfloat) (i / 100) * 0.52f,
+		                        (gfloat) ((i / 10) % 10) * 0.52f - 2.6f };
+		guint        body = 0;
+
+		if (lrg_dynamics_world_add_body (st->dyn, ball, LRG_DYNAMICS_BODY_DYNAMIC, 10.0f, pos, rot, &body, NULL))
+			lrg_debris_manager_add_piece (st->debris, body, 0.065, 30.0, "bench", i);
+	}
+}
+
+static gpointer
+debris_setup (void)
+{
+	DestructionBenchState *st = g_new0 (DestructionBenchState, 1);
+	const gfloat           up[3] = { 0.0f, 1.0f, 0.0f };
+	guint                  floor_id = 0;
+
+	st->dyn = lrg_dynamics_world_new ();
+	lrg_dynamics_world_add_plane (st->dyn, up, 0.0f, &floor_id, NULL);
+	st->debris = lrg_debris_manager_new ();
+	g_object_set (st->debris, "max-pieces", 600u, NULL);
+	lrg_debris_manager_set_dynamics (st->debris, st->dyn);
+	debris_spawn (st);
+	return st;
+}
+
+static void
+debris_frame (gpointer state,
+              guint    frame_index)
+{
+	DestructionBenchState *st = state;
+	const gdouble          viewer[3] = { 0.0, 2.0, 10.0 };
+
+	if (frame_index > 0 && frame_index % 300 == 0)
+		debris_spawn (st);
+	lrg_dynamics_world_step (st->dyn, 1.0f / 60.0f, NULL, NULL);
+	lrg_debris_manager_update (st->debris, 1.0 / 60.0, viewer);
+	st->sink += lrg_debris_manager_get_piece_count (st->debris);
+}
+
+/* crater: 4 x 4 chunks of 64 cells (64 m each); a 4 m crater a frame,
+ * walking over the terrain; restored every 256 frames */
+static gpointer
+crater_setup (void)
+{
+	DestructionBenchState *st = g_new0 (DestructionBenchState, 1);
+	gfloat                *heights = g_new0 (gfloat, 65 * 65);
+	guint                 *cells = g_new0 (guint, 64 * 64);
+	gint                   cx;
+	gint                   cz;
+
+	st->terrain = lrg_terrain_new (64, 64.0f);
+	for (cz = 0; cz < 4; cz++)
+		for (cx = 0; cx < 4; cx++)
+			lrg_terrain_set_chunk (st->terrain, cx, cz, heights, 65 * 65, cells, NULL, NULL);
+	g_free (heights);
+	g_free (cells);
+	st->craters = lrg_destructible_terrain_new ("ground", st->terrain, NULL);
+	return st;
+}
+
+static void
+crater_frame (gpointer state,
+              guint    frame_index)
+{
+	DestructionBenchState *st = state;
+	guint                  k = frame_index % 256;
+
+	if (k == 0 && frame_index > 0)
+		lrg_destructible_restore (LRG_DESTRUCTIBLE (st->craters));
+	st->sink += lrg_destructible_terrain_crater (st->craters, 8.0 + (gdouble) (k % 16) * 15.0,
+	                                             8.0 + (gdouble) (k / 16) * 15.0, 4.0, 1.5);
+}
+
+/* pixel-carve: 2048 x 1024 pixel terrain (the lower half solid), a
+ * 24 px carve and the outline rebuild a frame; restored every 512 */
+static gpointer
+pixel_carve_setup (void)
+{
+	DestructionBenchState *st = g_new0 (DestructionBenchState, 1);
+
+	st->pixels = lrg_destructible_terrain2d_new ("ground", 2048, 1024, 1.0f, NULL);
+	lrg_destructible_terrain2d_fill_rect (st->pixels, 0, 400, 2048, 624, 1);
+	lrg_destructible_terrain2d_update (st->pixels);
+	return st;
+}
+
+static void
+pixel_carve_frame (gpointer state,
+                   guint    frame_index)
+{
+	DestructionBenchState *st = state;
+	guint                  k = frame_index % 512;
+
+	if (k == 0 && frame_index > 0)
+		lrg_destructible_restore (LRG_DESTRUCTIBLE (st->pixels));
+	st->sink += lrg_destructible_terrain2d_carve_circle (st->pixels, 40.0f + (gfloat) (k % 32) * 62.0f,
+	                                                     420.0f + (gfloat) (k / 32) * 30.0f, 24.0f);
+	lrg_destructible_terrain2d_update (st->pixels);
+}
+
+/* voxel-blast: an 8 x 2 x 8 chunk noise world, an explosion a frame at
+ * one of 64 spots on the surface (rays, damage, the structure check);
+ * no dynamics world, so loose pieces count but do not fall */
+static gpointer
+voxel_blast_setup (void)
+{
+	DestructionBenchState *st = g_new0 (DestructionBenchState, 1);
+	gint                   cx;
+	gint                   cy;
+	gint                   cz;
+
+	st->voxels = voxel_bench_world ();
+	for (cz = 0; cz < 8; cz++)
+		for (cy = 0; cy < 2; cy++)
+			for (cx = 0; cx < 8; cx++)
+			{
+				g_autoptr(LrgVoxelChunk) c = lrg_voxel_generator_generate (LRG_VOXEL_GENERATOR (st->voxels->generator),
+				                                                           cx, cy, cz);
+
+				lrg_voxel_world_insert_chunk (st->voxels->world, cx, cy, cz, c);
+			}
+	st->world = lrg_destruction_world_new ();
+	st->blast = lrg_voxel_destructible_new ("voxels", st->voxels->world, NULL);
+	g_object_set (st->blast, "strength-scale", 0.25, NULL);   /* the floor (y 0) holds */
+	lrg_destruction_world_add (st->world, LRG_DESTRUCTIBLE (st->blast), NULL);
+	return st;
+}
+
+static void
+voxel_blast_frame (gpointer state,
+                   guint    frame_index)
+{
+	DestructionBenchState *st = state;
+	guint                  k = frame_index % 64;
+	gdouble                p[3];
+	gint                   y;
+	g_autoptr(LrgDamageEvent) e = NULL;
+
+	p[0] = 16.0 + (gdouble) (k % 8) * 28.0;
+	p[2] = 16.0 + (gdouble) (k / 8) * 28.0;
+	/* the surface under the spot */
+	for (y = 63; y > 0; y--)
+		if (lrg_voxel_world_get_voxel (st->voxels->world, (gint) p[0], y, (gint) p[2]) != LRG_VOXEL_AIR)
+			break;
+	p[1] = (gdouble) y + 1.0;
+	e = lrg_damage_event_new_explosion (p, 4.0, 4.0e7);
+	lrg_destruction_world_apply_damage (st->world, e, NULL);
+	lrg_destruction_world_step (st->world, 1.0 / 60.0);
+	st->sink += lrg_voxel_destructible_get_damaged_count (st->blast);
+}
+
 static const BenchScenario scenarios[] = {
 	{ "ecs-sprites", "4000 game objects with sprite components (world update + draw)",
 	  ecs_setup, ecs_frame, ecs_teardown },
@@ -3586,6 +3866,18 @@ static const BenchScenario scenarios[] = {
 	  voxel_light_setup, voxel_light_frame, voxel_bench_teardown },
 	{ "voxel-stream", "a streamed voxel world (radius 6) following a viewer walking 2 voxels a frame",
 	  voxel_stream_setup, voxel_stream_frame, voxel_bench_teardown },
+	{ "fracture-build", "a 40-chunk box fracture built a frame (a new seed each frame)",
+	  fracture_build_setup, fracture_build_frame, destruction_bench_teardown },
+	{ "stress-solve", "a 72x72 slab stress graph (5184 nodes, 10224 bonds) solved a frame",
+	  stress_solve_setup, stress_solve_frame, destruction_bench_teardown },
+	{ "debris-500", "a pile of 500 debris spheres settling: a dynamics step and the debris update a frame",
+	  debris_setup, debris_frame, destruction_bench_teardown },
+	{ "crater", "a 4 m crater a frame in 4x4 terrain chunks of 64 cells",
+	  crater_setup, crater_frame, destruction_bench_teardown },
+	{ "pixel-carve", "a 24 px carve and outline rebuild a frame in 2048x1024 pixel terrain",
+	  pixel_carve_setup, pixel_carve_frame, destruction_bench_teardown },
+	{ "voxel-blast", "an explosion a frame (rays, damage, structure) in an 8x2x8 chunk voxel world",
+	  voxel_blast_setup, voxel_blast_frame, destruction_bench_teardown },
 	{ "transforms", "world position/rotation/scale of 128 transform chains 16 deep",
 	  xform_setup, xform_frame, xform_teardown },
 	{ "object-pool", "4000 pool acquisitions, 4 active walks, 4000 releases a frame",

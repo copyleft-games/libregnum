@@ -1,0 +1,152 @@
+#+title: Destruction Module
+#+description: Destructible environments for libregnum 0.16: one damage model for every kind of world (fractured meshes, buildings with a stress solver, terrain, deformable metal, 2D pixel terrain, tilemaps, sprites and voxel worlds), the destruction world that routes damage, debris management and the default effects.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* Destruction Module
+:PROPERTIES:
+:CUSTOM_ID: destruction
+:END:
+=src/destruction/= (GIR =Libregnum.Destruction*=, =Libregnum.Damage*=, =Libregnum.Debris*=) makes any environment breakable out of the box. A game describes what things are made of (an [[file:material.org][LrgDestructionMaterial]]), registers what can break (anything implementing [[file:destructible.org][LrgDestructible]]) with one [[file:destruction-world.org][LrgDestructionWorld]], and feeds it [[file:damage-event.org][LrgDamageEvent]]s: a rocket, a sledgehammer, a cannonball, a falling slab, a cutting torch. The world hands each event to every destructible it reaches, in a fixed order, and keeps the loose pieces in check through its [[file:debris.org][LrgDebrisManager]]. [[file:effects.org][LrgDestructionEffects]] turns all of it into dust, shards, cracks, scorch marks, sounds and camera shake.
+
+The module is deterministic: the same events, applied at the same ticks to the same level, give the same result on every machine, so destruction works in replays, rollback netcode and lock-step multiplayer, and the whole state round-trips through =LrgSimStateful= and save games.
+
+** What it covers
+:PROPERTIES:
+:CUSTOM_ID: coverage
+:END:
+| Environment | Destructible | Status |
+|-------------+--------------+--------|
+| Any target you write | your own type implementing =LrgDestructible= | available |
+| Meshes (props, walls, pillars), any closed mesh | [[file:destructible-mesh.org][LrgDestructibleMesh]] on [[file:../physics/fracture.org][LrgFracture]] (non-convex, patterns, hierarchies) | available |
+| Buildings: walls, floors, beams that hold each other up | a multi-part [[file:destructible-mesh.org][LrgDestructibleMesh]] carried by [[file:stress-solver.org][LrgStressSolver]] | available |
+| Metal props and vehicles that dent | [[file:deformation.org][LrgDeformableMesh]], the =deformable3d= component | available |
+| Heightfield terrain craters | [[file:terrain.org][LrgDestructibleTerrain]] on =LrgTerrain= | available |
+| 2D pixel terrain, tilemaps, sprites | [[file:2d.org][LrgDestructibleTerrain2D, LrgDestructibleTilemap, LrgSpriteShatter]] on the 2D [[file:../physics/physics-world.org::#contact-solver-2d][contact solver]] | available |
+| Voxel worlds | [[file:voxel.org][LrgVoxelDestructible]] on =LrgVoxelWorld= | available |
+
+The core described on this page and its siblings (materials, events, the interface, the world, debris, effects) is the base every row builds on.
+
+** Architecture
+:PROPERTIES:
+:CUSTOM_ID: architecture
+:END:
+#+begin_example
+  game code / physics contacts / network
+                │  LrgDamageEvent (impact, explosion, projectile, crush, slice)
+                ▼
+  ┌──────────────────────────────────────────────────────────────┐
+  │ LrgDestructionWorld                                           │
+  │   queue ──(event budget per step)──▶ deliver                  │
+  │   grid index: which destructibles does the event's box reach? │
+  │   tick, event log, rollback / save state                      │
+  └───────┬──────────────────────────┬───────────────────────────┘
+          │ apply_damage (in registration order)
+          ▼                          │ signals: damaged, event-applied,
+  ┌───────────────┐ ┌───────────────┐│          state-changed, debris-spawned
+  │ mesh /        │ │ terrain /     ││
+  │ structure /   │ │ pixel / tile /││──────────────▶ LrgDestructionEffects
+  │ voxel / yours │ │ sprite        ││                 dust, shards, decals,
+  └──────┬────────┘ └──────┬────────┘│                 sounds, shake
+         │ debris-spawned   │        │
+         ▼                  ▼        ▼
+  ┌──────────────────────────────────────────┐
+  │ LrgDebrisManager: age, settle (freeze),  │──▶ LrgDynamicsWorld bodies
+  │ fade, cull, budget (oldest first)        │
+  └──────────────────────────────────────────┘
+#+end_example
+
+- Materials are data: nine presets, or =.rdmat= YAML files.
+- Events are plain boxed structs with a fixed 128-byte wire form.
+- Destructibles own their geometry and their physics bodies; the world only routes events and collects what falls off.
+- Effects listen to signals, so the simulation never depends on them (a dedicated server runs without).
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: quick-start
+:END:
+#+begin_src c
+static void
+on_rocket_hit (LrgDestructionWorld *world,
+               const gdouble       *where)
+{
+	g_autoptr(LrgDamageEvent) blast = NULL;
+	g_autoptr(GError)         error = NULL;
+
+	/* 4 m radius, 2 MJ: a wall-breaking rocket */
+	blast = lrg_damage_event_new_explosion (where, 4.0, 2.0e6);
+	if (lrg_destruction_world_apply_damage (world, blast, &error) == 0 && error != NULL)
+		g_warning ("blast: %s", error->message);
+}
+
+static LrgDestructionWorld *
+make_destruction (LrgDynamicsWorld  *physics,
+                  LrgParticleSystem *dust)
+{
+	LrgDestructionWorld   *world = lrg_destruction_world_new ();
+	LrgDestructionEffects *fx = lrg_destruction_effects_new ();
+
+	/* debris bodies live in the game's physics world */
+	lrg_destruction_world_set_dynamics (world, physics);
+	/* feedback: dust from the game's particle system */
+	lrg_destruction_effects_set_dust_particles (fx, dust);
+	lrg_destruction_effects_attach (fx, world);
+	/* the effects handler stays alive with the world that holds its signals */
+	g_object_set_data_full (G_OBJECT (world), "effects", fx, g_object_unref);
+	return world;
+}
+
+static void
+fixed_update (LrgDestructionWorld *world,
+              gdouble              dt)
+{
+	/* queued events (from contacts), stress solving, debris */
+	lrg_destruction_world_step (world, dt);
+}
+#+end_src
+
+Register destructibles with =lrg_destruction_world_add()=; the guide [[file:../../guides/destruction.org][Destructible environments]] builds a whole level step by step.
+
+** Pages
+:PROPERTIES:
+:CUSTOM_ID: pages
+:END:
+- [[file:material.org][Materials]]: =LrgDestructionMaterial=, presets, the =.rdmat= format, damage arithmetic.
+- [[file:damage-event.org][Damage events]]: =LrgDamageEvent=, =LrgDamageResult=, falloff, the wire record.
+- [[file:destructible.org][The destructible interface]]: =LrgDestructible=, writing your own target.
+- [[file:destruction-world.org][The destruction world]]: routing, queueing, contacts, the event log, rollback and saves.
+- [[file:debris.org][Debris]]: =LrgDebrisManager=, lifetimes, settling, budgets.
+- [[file:effects.org][Effects]]: =LrgDestructionEffects=, the effect requests, decals, sounds, shake.
+- [[file:stress-solver.org][The stress solver]]: =LrgStressSolver=, bonds, loads, breaking, islands.
+- [[file:destructible-mesh.org][Fractured meshes and structures]]: =LrgDestructibleMesh=, parts, anchors, clusters, shards, the =destructible-mesh3d= component.
+- [[file:deformation.org][Deformation]]: =LrgDeformableMesh=, dents from energy, shells, vehicles, tearing, the =deformable3d= component.
+- [[file:terrain.org][Terrain craters]]: =LrgDestructibleTerrain=, the crater formula, scorch, heightfield bodies.
+- [[file:performance.org][Performance]]: the =lrg-bench= scenarios, measured costs, what scales with what, the budgets.
+- [[file:net-replay.org][Network, replays and rollback]]: events as records, what is state, transient pieces, the golden.
+- [[file:voxel.org][Voxel destruction]]: =LrgVoxelDestructible=, block materials, crack stages, blast rays, brick stress, debris that settles back.
+- [[file:2d.org][2D destruction]]: pixel terrain with chain outlines and falling islands, breakable tilemaps on a stress graph, shattering sprites.
+- Sounds: the destruction clips of [[file:../audio/foley.org][LrgFoley]] (impacts, breaks, shatter, explosion, collapse).
+
+** Determinism rules
+:PROPERTIES:
+:CUSTOM_ID: determinism
+:END:
+- Everything that changes simulation state happens in =lrg_destruction_world_step()= or =lrg_destruction_world_apply_damage()=, in registration order, never in hash order or on a worker thread's schedule.
+- Randomness comes from the event: =lrg_damage_event_derive_seed (event, salt)= gives the same seed for the same event everywhere. Never use =g_random_*()= in a destructible.
+- Contacts become events through the queue, stamped with the tick they are applied at, so a replayed log reproduces them.
+- Effects are cosmetic: they may use any randomness and never feed back into the simulation.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-destruction-material.c=, =tests/test-damage-event.c=, =tests/test-destructible.c=, =tests/test-destruction-world.c=, =tests/test-debris-manager.c=, =tests/test-destruction-effects.c= (shared fixture: =tests/destruction-fixture.h=, a box destructible). Two gates guard the module as a whole: =tests/test-api-coverage.sh= fails when a public function new in 0.16 is not called by any test, and =tests/test-doc-snippets.sh= compiles every C block of these pages (both run in =make test=). Each page lists its own cases.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:../physics/fracture.org][LrgFracture]], [[file:../physics/dynamics.org][LrgDynamicsWorld]]
+- [[file:../replay/index.org][Replays and rollback]] (=LrgSimStateful=)
+- [[file:../voxel/destruction.org][Voxel carving and falling islands]]

@@ -1,0 +1,183 @@
+#+title: LrgDestructionEffects - Dust, Shards, Cracks, Sound and Shake
+#+description: The default destruction feedback of libregnum 0.16: which effect requests hits, breaks, blasts and collapses produce, the LrgDestructionEffect request, particles, crack and scorch decals (with a decal set), the synthesized foley sounds, screen shake, listener falloff, and replacing or extending the defaults through the effect signal.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgDestructionEffects
+:PROPERTIES:
+:CUSTOM_ID: effects
+:END:
+=LrgDestructionEffects= (=src/destruction/lrg-destruction-effects.h=, final GObject) is the default feedback for destruction. Attached to an [[file:destruction-world.org][LrgDestructionWorld]] it watches its signals and turns them into /effect requests/, picking colours and sounds from each destructible's [[file:material.org][material]], then performs them with the sinks it was given. The simulation never depends on it: a server leaves it out, a client attaches it.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** What happens when
+:PROPERTIES:
+:CUSTOM_ID: concepts-mapping
+:END:
+| World signal | Condition | Requests |
+|--------------+-----------+----------|
+| =damaged= | pieces broke, came off or volume left | dust and shards at the hit (size 0.3 + 2 x cube root of the volume removed), the material's break sound, a scorch mark for an explosion (not on glass) |
+| =damaged= | the hit held | a small dust puff, the material's hit sound, a crack decal when the material leaves cracks |
+| =event-applied= | an explosion | the explosion sound, a shake, a dust cloud at the centre (once per blast, whatever it hit) |
+| =state-changed= | to destroyed | the collapse sound, a shake scaled by the size, a dust cloud at the base |
+
+A request whose position is not finite (a destructible reporting empty or infinite bounds) is dropped uncounted; a non-finite intensity or size becomes 0 and a non-finite normal +Y. Requests are placed at the result's hit point and normal when the destructible reports one, otherwise at the event's centre pulled onto the destructible's bounds. Intensity runs from 0.05 to 1 on a log scale of the energy (10 J is a tap, 1 MJ a wall coming down). Restores are silent.
+
+*** The request
+:PROPERTIES:
+:CUSTOM_ID: concepts-request
+:END:
+=LrgDestructionEffect= is a plain boxed struct: =kind= (=LrgDestructionEffectKind=: dust, shards, crack, scorch, sound, shake), =position=, =normal=, =intensity= (0 .. 1), =size= (m), =color= (RGBA: the dust colour for dust, the debris colour otherwise) and =sound= (an =LrgFoleyKind=). Every request, from the world or from =lrg_destruction_effects_request()=, is counted (=lrg_destruction_effects_get_count()=) and emitted as =LrgDestructionEffects::effect=, whose default handler (run last) performs it:
+
+| Kind | Performed with |
+|------+----------------|
+| dust | the dust particle system: its first emitter is coloured for the burst (fading to clear) and gets its own colours back afterwards; 6 + 60 x intensity particles at the position |
+| shards | the shard particle system (the dust one when unset), 4 + 40 x intensity particles |
+| crack, scorch | an =LrgDecal= projected along the normal, 2 x size wide, tinted (scorch: near-black), opacity 0.4 + 0.6 x intensity, kept in a ring of =max-decals= (oldest dropped) and mirrored into a decal set |
+| sound | the clip, synthesized once per kind and variant (three variants, rotated), volume = intensity x distance gain x =sound-volume=; only when the game already opened the audio device |
+| shake | =lrg_screen_shake_add_trauma (intensity x distance gain)= |
+
+The distance gain is 1 at the listener (=lrg_destruction_effects_set_listener()=), falling linearly to 0 at =range= (60 m); without a listener everything is at full strength.
+
+*** Sounds
+:PROPERTIES:
+:CUSTOM_ID: concepts-sounds
+:END:
+=lrg_destruction_sound_for (family, breaking)= maps a material's sound family to a clip of [[file:../audio/foley.org][LrgFoley]]:
+
+| Family | Hit | Break |
+|--------+-----+-------|
+| stone (and none) | =LRG_FOLEY_IMPACT_STONE= | =LRG_FOLEY_BREAK_STONE= |
+| wood | =LRG_FOLEY_IMPACT_WOOD= | =LRG_FOLEY_BREAK_WOOD= |
+| glass | =LRG_FOLEY_IMPACT_GLASS= | =LRG_FOLEY_SHATTER_GLASS= |
+| metal | =LRG_FOLEY_IMPACT_METAL= | =LRG_FOLEY_BREAK_METAL= |
+| dirt | =LRG_FOLEY_FOOTSTEP_DIRT= | =LRG_FOLEY_BREAK_STONE= |
+
+Blasts use =LRG_FOLEY_EXPLOSION=, collapses =LRG_FOLEY_COLLAPSE=. The handler never opens the audio device itself, so tests, servers and headless tools stay silent.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_destruction_effects_new ()= | no sinks, sound on, 64 decals, 60 m range |
+| =lrg_destruction_effects_attach (self, world)=, =lrg_destruction_effects_detach ()=, =lrg_destruction_effects_get_world ()= | listen to a world (attaching to another detaches the first) |
+| =lrg_destruction_effects_set_dust_particles ()=, =lrg_destruction_effects_set_shard_particles ()= | particle sinks (=NULL= to unset) |
+| =lrg_destruction_effects_set_screen_shake ()= | the shake sink |
+| =lrg_destruction_effects_set_decal_set ()= | keep decals in the game's =LrgDecalSet= (existing decals move over) |
+| =lrg_destruction_effects_set_listener (self, position)= | the falloff centre; =NULL= for none |
+| =lrg_destruction_effects_preload_sounds ()=, =lrg_destruction_effects_get_sounds_ready ()= | synthesize every clip on a worker thread; poll for completion |
+| =lrg_destruction_effects_request (self, effect)= | request any effect yourself |
+| =lrg_destruction_effects_get_count (self, kind)= | requests per kind since creation or clear |
+| =lrg_destruction_effects_get_decal_count ()=, =lrg_destruction_effects_get_decal (self, index)= | live decals, oldest first |
+| =lrg_destruction_effects_clear ()= | drop decals, reset counters |
+| =lrg_destruction_sound_for (family, breaking)= | the clip table |
+| =lrg_destruction_effect_copy ()=, =lrg_destruction_effect_free ()=, =lrg_destruction_effect_get_type ()= | the boxed request |
+| =LrgDestructionEffectKind= (=lrg_destruction_effect_kind_get_type()=) | the request kinds |
+
+| Property | Type | Default | Meaning |
+|----------+------+---------+---------|
+| =sound-enabled= | boolean | true | play sound requests (always counted) |
+| =sound-volume= | double | 1 | master volume 0 .. 1 |
+| =range= | double | 60 | m from the listener to silence (0 = no falloff) |
+| =max-decals= | uint | 64 | decal ring size (0 = no decals) |
+
+| Signal | Arguments | Default handler |
+|--------+-----------+-----------------|
+| =effect= | =LrgDestructionEffect= | performs the request (run last) |
+
+** Worked examples
+:PROPERTIES:
+:CUSTOM_ID: examples
+:END:
+*** The full set of sinks
+:PROPERTIES:
+:CUSTOM_ID: example-sinks
+:END:
+#+begin_src c
+static LrgDestructionEffects *
+make_effects (LrgDestructionWorld *world,
+              LrgParticleSystem   *dust,
+              LrgParticleSystem   *sparks,
+              LrgScreenShake      *shake,
+              LrgDecalSet         *decals)
+{
+	LrgDestructionEffects *fx = lrg_destruction_effects_new ();
+
+	lrg_destruction_effects_set_dust_particles (fx, dust);
+	lrg_destruction_effects_set_shard_particles (fx, sparks);
+	lrg_destruction_effects_set_screen_shake (fx, shake);
+	/* the renderer's decal pass draws these with the rest */
+	lrg_destruction_effects_set_decal_set (fx, decals);
+	g_object_set (fx, "max-decals", 200u, "range", 120.0, NULL);
+	lrg_destruction_effects_attach (fx, world);
+	/* synthesize the clips now, not on the first explosion */
+	lrg_destruction_effects_preload_sounds (fx);
+	return fx;
+}
+
+static void
+per_frame (LrgDestructionEffects *fx,
+           const gdouble         *camera)
+{
+	lrg_destruction_effects_set_listener (fx, camera);
+}
+#+end_src
+
+*** Replacing one effect, keeping the rest
+:PROPERTIES:
+:CUSTOM_ID: example-replace
+:END:
+#+begin_src c
+static void
+my_sounds (LrgDestructionEffects      *fx,
+           const LrgDestructionEffect *e,
+           gpointer                    user_data)
+{
+	if (e->kind != LRG_DESTRUCTION_EFFECT_SOUND)
+		return;   /* everything else: the default handler */
+	/* play through the game's own spatial audio instead */
+	g_message ("play clip %d at %.1f %.1f %.1f, gain %.2f", (gint) e->sound,
+	           e->position[0], e->position[1], e->position[2], e->intensity);
+	g_signal_stop_emission_by_name (fx, "effect");
+}
+
+static void
+use_my_sounds (LrgDestructionEffects *fx)
+{
+	g_signal_connect (fx, "effect", G_CALLBACK (my_sounds), NULL);
+}
+#+end_src
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+A request is a struct copy and a signal emission. Synthesizing a clip takes 3 to 7 ms in a release build on an idle desktop (several times that on a busy or slow machine), about 0.1 s for all 33 clips. Call =lrg_destruction_effects_preload_sounds()= while the level loads: it synthesizes everything on a worker thread, most common clips first, and =lrg_destruction_effects_get_sounds_ready()= tells a loading screen when it is done. A clip played before the preload reached it is synthesized on the spot (a one-time hitch of that frame) and kept. Particle counts are bounded by the intensity formulas above and by the particle system's own capacity.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *Keep it alive.* The world does not own the effects handler; keep a reference as long as the world emits (or attach it with =g_object_set_data_full()= as in the [[file:index.org::#quick-start][quick start]]).
+- *Preload the sounds.* Without =lrg_destruction_effects_preload_sounds()= the first blast spends several milliseconds of its frame synthesizing its clips (more on slow machines).
+- *Sounds need an open device.* Open audio as games normally do (=grl_audio_device_get_default()= or the audio manager); the handler only plays into a device that is already open.
+- *Decals need a decal pass.* Without a decal set the decals exist but nothing draws them.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-destruction-effects.c=: the sound family table; a hit that holds on brick (one sound of the right clip, one dust puff at the hit point in the material's dust colour, one crack decal, no shards or shake, unknown kinds counted as 0); one blast destroying a glass pane and a wooden crate (shards x2, one scorch on the crate only, one explosion sound, one shatter sound, three shakes from the blast and two collapses, five sounds in all) and a silent restore; decals (capped at three oldest-first, facing a +X wall, mirrored into a decal set and moved to another, cap lowering, clear, a cap of 0); particles (the dust system emits in the request's colour; shards fall back to it); shake falling off with distance (0.5 at the listener, 0.25 at half range, 0 past it, full without a listener); sounds counted without an open device; the sound preload (disposing a handler mid-preload, repeat calls while running and when done, every clip ready within a minute; the wait is skipped under =LRG_TEST_MEMCHECK=); replacing the default by stopping the emission; non-finite requests (dropped, or cleaned to 0 and +Y) and every call after =g_object_run_dispose()=; the game's emitter colours restored after a burst; attach, reattach and detach; the boxed request.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:../audio/foley.org][LrgFoley]], [[file:../graphics/decal.org][LrgDecal]], [[file:../particles/index.org][Particles]], [[file:../postprocess/index.org][LrgScreenShake]]
+- [[file:destruction-world.org][The destruction world]]

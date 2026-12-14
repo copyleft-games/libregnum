@@ -1379,6 +1379,95 @@ test_batch_gl_models_match (void)
     g_remove (generated);
 }
 
+/* item_chunk:
+ * The index of the (first) chunk of @material, or G_MAXUINT. */
+static guint
+item_chunk (LrgStaticBatch *batch,
+            guint           material)
+{
+    guint i;
+
+    for (i = 0; i < lrg_static_batch_get_chunk_count (batch); i++)
+        if (lrg_static_batch_get_chunk_material (batch, i) == material)
+            return i;
+    return G_MAXUINT;
+}
+
+/* Items: removing or hiding one re-merges only its group, and the result
+ * equals a fresh merge of the remaining items; plain chunks never
+ * change. */
+static void
+test_batch_items (void)
+{
+    g_autoptr(LrgStaticBatch) batch = lrg_static_batch_new ();
+    g_autoptr(LrgStaticBatch) fresh = lrg_static_batch_new ();
+    g_autoptr(GError)         error = NULL;
+    GrlMatrix                 m[3];
+    guint                     id[3];
+    const gfloat             *pa;
+    const gfloat             *pb;
+    guint                     na;
+    guint                     nb;
+    guint                     i;
+
+    m[0] = matrix_trs (0, 0, 0, 1, 1, 1);
+    m[1] = matrix_trs (3, 0, 0, 1, 1, 1);
+    m[2] = matrix_trs (6, 0, 0, 1, 1, 1);
+    g_assert_true (add_quad (batch, NULL, 1, 0));
+    for (i = 0; i < 3; i++)
+    {
+        id[i] = lrg_static_batch_add_mesh_item (batch, quad_positions, quad_normals, quad_uvs, NULL, 4, quad_indices, 6,
+                                                &m[i], 7, 0, NULL);
+        g_assert_cmpuint (id[i], ==, i + 1);
+    }
+    g_assert_cmpuint (lrg_static_batch_get_item_count (batch), ==, 3);
+    /* the items have their own chunk; the plain quad keeps its */
+    g_assert_cmpuint (lrg_static_batch_get_chunk_count (batch), ==, 2);
+    g_assert_cmpuint (lrg_static_batch_get_chunk_vertex_count (batch, item_chunk (batch, 7)), ==, 12);
+    /* a plain mesh of the items' material does not join the item chunk */
+    g_assert_true (add_quad (batch, NULL, 7, 0));
+    g_assert_cmpuint (lrg_static_batch_get_chunk_count (batch), ==, 3);
+
+    /* remove the middle one */
+    g_assert_true (lrg_static_batch_remove_item (batch, id[1]));
+    g_assert_false (lrg_static_batch_remove_item (batch, id[1]));
+    g_assert_cmpuint (lrg_static_batch_get_item_count (batch), ==, 2);
+    lrg_static_batch_add_mesh (fresh, quad_positions, quad_normals, quad_uvs, NULL, 4, quad_indices, 6, &m[0], 7, 0, NULL);
+    lrg_static_batch_add_mesh (fresh, quad_positions, quad_normals, quad_uvs, NULL, 4, quad_indices, 6, &m[2], 7, 0, NULL);
+    for (i = 0; i < lrg_static_batch_get_chunk_count (batch); i++)
+    {
+        if (lrg_static_batch_get_chunk_material (batch, i) != 7 || lrg_static_batch_get_chunk_vertex_count (batch, i) != 8)
+            continue;
+        pa = lrg_static_batch_get_chunk_positions (batch, i, &na);
+        pb = lrg_static_batch_get_chunk_positions (fresh, 0, &nb);
+        g_assert_cmpmem (pa, na * sizeof (gfloat), pb, nb * sizeof (gfloat));
+        break;
+    }
+    g_assert_cmpuint (i, <, lrg_static_batch_get_chunk_count (batch));
+
+    /* hide and show */
+    g_assert_true (lrg_static_batch_get_item_visible (batch, id[0]));
+    g_assert_true (lrg_static_batch_set_item_visible (batch, id[0], FALSE));
+    g_assert_false (lrg_static_batch_get_item_visible (batch, id[0]));
+    g_assert_cmpuint (lrg_static_batch_get_vertex_count (batch), ==, 4 + 4 + 4);
+    g_assert_true (lrg_static_batch_set_item_visible (batch, id[0], TRUE));
+    g_assert_cmpuint (lrg_static_batch_get_vertex_count (batch), ==, 4 + 4 + 8);
+    g_assert_false (lrg_static_batch_set_item_visible (batch, 99, TRUE));
+    g_assert_false (lrg_static_batch_get_item_visible (batch, 99));
+
+    /* errors: nothing added */
+    g_assert_cmpuint (lrg_static_batch_add_mesh_item (batch, quad_positions, NULL, NULL, NULL, 4, quad_indices, 6, NULL,
+                                                      7, 99, &error), ==, 0);
+    g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+    g_clear_error (&error);
+    g_assert_cmpuint (lrg_static_batch_add_mesh_item (batch, NULL, NULL, NULL, NULL, 0, NULL, 0, NULL, 7, 0, &error), ==, 0);
+    g_clear_error (&error);
+    g_assert_cmpuint (lrg_static_batch_get_item_count (batch), ==, 2);
+
+    lrg_static_batch_clear (batch);
+    g_assert_cmpuint (lrg_static_batch_get_item_count (batch), ==, 0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1399,6 +1488,7 @@ main (int   argc,
     g_test_add_func ("/static-batch/split/triangles", test_batch_split_triangles);
     g_test_add_func ("/static-batch/split/u16-limit", test_batch_split_u16_limit);
     g_test_add_func ("/static-batch/invalid", test_batch_invalid);
+    g_test_add_func ("/static-batch/items", test_batch_items);
     g_test_add_func ("/static-batch/aux-uv", test_batch_aux_uv);
     g_test_add_func ("/static-batch/gl/aux-uv", test_batch_gl_aux_uv);
     g_test_add_func ("/static-batch/emission-color", test_batch_emission_color);

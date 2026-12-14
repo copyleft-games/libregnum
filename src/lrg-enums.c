@@ -1006,6 +1006,7 @@ lrg_collision_shape_get_type (void)
             { LRG_COLLISION_SHAPE_CIRCLE, "LRG_COLLISION_SHAPE_CIRCLE", "circle" },
             { LRG_COLLISION_SHAPE_CAPSULE, "LRG_COLLISION_SHAPE_CAPSULE", "capsule" },
             { LRG_COLLISION_SHAPE_POLYGON, "LRG_COLLISION_SHAPE_POLYGON", "polygon" },
+            { LRG_COLLISION_SHAPE_CHAIN, "LRG_COLLISION_SHAPE_CHAIN", "chain" },
             { 0, NULL, NULL }
         };
         GType g_define_type_id =

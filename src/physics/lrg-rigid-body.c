@@ -145,10 +145,21 @@ lrg_rigid_body_set_property (GObject      *object,
 }
 
 static void
+lrg_rigid_body_finalize (GObject *object)
+{
+    LrgRigidBodyPrivate *priv = lrg_rigid_body_get_instance_private (LRG_RIGID_BODY (object));
+
+    g_clear_pointer (&priv->poly, g_free);
+    g_clear_pointer (&priv->chain, g_free);
+    G_OBJECT_CLASS (lrg_rigid_body_parent_class)->finalize (object);
+}
+
+static void
 lrg_rigid_body_class_init (LrgRigidBodyClass *klass)
 {
     GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
+    object_class->finalize = lrg_rigid_body_finalize;
     object_class->get_property = lrg_rigid_body_get_property;
     object_class->set_property = lrg_rigid_body_set_property;
 
@@ -900,6 +911,145 @@ lrg_rigid_body_set_circle_shape (LrgRigidBody *self,
     priv->shape_radius = radius;
     priv->shape_width = radius * 2.0f;
     priv->shape_height = radius * 2.0f;
+}
+
+void
+lrg_rigid_body_set_transient (LrgRigidBody *self,
+                              gboolean      transient)
+{
+    g_return_if_fail (LRG_IS_RIGID_BODY (self));
+    ((LrgRigidBodyPrivate *) lrg_rigid_body_get_instance_private (self))->transient = transient;
+}
+
+gboolean
+lrg_rigid_body_get_transient (LrgRigidBody *self)
+{
+    g_return_val_if_fail (LRG_IS_RIGID_BODY (self), FALSE);
+    return ((LrgRigidBodyPrivate *) lrg_rigid_body_get_instance_private (self))->transient;
+}
+
+gboolean
+lrg_rigid_body_set_polygon_shape (LrgRigidBody *self,
+                                  const gfloat *points,
+                                  guint         n_floats)
+{
+    LrgRigidBodyPrivate *priv;
+    guint                n;
+    guint                i;
+    gfloat               hx = 0.0f;
+    gfloat               hy = 0.0f;
+
+    g_return_val_if_fail (LRG_IS_RIGID_BODY (self), FALSE);
+    g_return_val_if_fail (points != NULL || n_floats == 0, FALSE);
+
+    n = n_floats / 2;
+    if (n_floats % 2 != 0 || n < 3 || n > 64)
+        return FALSE;
+    for (i = 0; i < n_floats; i++)
+        if (!isfinite (points[i]))
+            return FALSE;
+    /* convex and counter-clockwise: every turn is to the left */
+    for (i = 0; i < n; i++)
+    {
+        const gfloat *a = points + 2 * i;
+        const gfloat *b = points + 2 * ((i + 1) % n);
+        const gfloat *c = points + 2 * ((i + 2) % n);
+
+        if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) <= 0.0f)
+            return FALSE;
+    }
+    priv = lrg_rigid_body_get_instance_private (self);
+    g_free (priv->poly);
+    priv->poly = g_memdup2 (points, sizeof (gfloat) * n_floats);
+    priv->n_poly = n;
+    priv->shape_type = LRG_COLLISION_SHAPE_POLYGON;
+    /* width and height: the box round the origin that holds it */
+    for (i = 0; i < n; i++)
+    {
+        hx = MAX (hx, fabsf (points[2 * i]));
+        hy = MAX (hy, fabsf (points[2 * i + 1]));
+    }
+    priv->shape_width = 2.0f * hx;
+    priv->shape_height = 2.0f * hy;
+    priv->shape_radius = sqrtf (hx * hx + hy * hy);
+    return TRUE;
+}
+
+const gfloat *
+lrg_rigid_body_get_polygon_points (LrgRigidBody *self,
+                                   guint        *n_floats)
+{
+    LrgRigidBodyPrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_RIGID_BODY (self), NULL);
+    priv = lrg_rigid_body_get_instance_private (self);
+    if (priv->shape_type != LRG_COLLISION_SHAPE_POLYGON || priv->poly == NULL)
+    {
+        if (n_floats != NULL)
+            *n_floats = 0;
+        return NULL;
+    }
+    if (n_floats != NULL)
+        *n_floats = 2 * priv->n_poly;
+    return priv->poly;
+}
+
+gboolean
+lrg_rigid_body_set_chain_shape (LrgRigidBody *self,
+                                const gfloat *points,
+                                guint         n_floats,
+                                gboolean      loop)
+{
+    LrgRigidBodyPrivate *priv;
+    guint                i;
+    gfloat               hx = 0.0f;
+    gfloat               hy = 0.0f;
+
+    g_return_val_if_fail (LRG_IS_RIGID_BODY (self), FALSE);
+    g_return_val_if_fail (points != NULL || n_floats == 0, FALSE);
+
+    if (n_floats % 2 != 0 || n_floats < 4)
+        return FALSE;
+    for (i = 0; i < n_floats; i++)
+        if (!isfinite (points[i]))
+            return FALSE;
+    priv = lrg_rigid_body_get_instance_private (self);
+    g_free (priv->chain);
+    priv->chain = g_memdup2 (points, sizeof (gfloat) * n_floats);
+    priv->n_chain = n_floats / 2;
+    priv->chain_loop = loop;
+    priv->shape_type = LRG_COLLISION_SHAPE_CHAIN;
+    for (i = 0; i < priv->n_chain; i++)
+    {
+        hx = MAX (hx, fabsf (points[2 * i]));
+        hy = MAX (hy, fabsf (points[2 * i + 1]));
+    }
+    priv->shape_width = 2.0f * hx;
+    priv->shape_height = 2.0f * hy;
+    priv->shape_radius = sqrtf (hx * hx + hy * hy);
+    return TRUE;
+}
+
+const gfloat *
+lrg_rigid_body_get_chain_points (LrgRigidBody *self,
+                                 guint        *n_floats,
+                                 gboolean     *loop)
+{
+    LrgRigidBodyPrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_RIGID_BODY (self), NULL);
+    priv = lrg_rigid_body_get_instance_private (self);
+    if (priv->shape_type != LRG_COLLISION_SHAPE_CHAIN || priv->chain == NULL)
+    {
+        if (n_floats != NULL)
+            *n_floats = 0;
+        return NULL;
+    }
+    if (n_floats != NULL)
+        *n_floats = 2 * priv->n_chain;
+    if (loop != NULL)
+        *loop = priv->chain_loop;
+    return priv->chain;
 }
 
 LrgCollisionShape

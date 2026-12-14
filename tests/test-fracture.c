@@ -4,7 +4,9 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Headless checks of LrgFracture: chunks are convex, their volumes sum
+ * Headless checks of LrgFracture (convex sources; non-convex ones, the
+ * patterns, bonds, hierarchies and jobs are in test-fracture-shapes.c):
+ * chunks are convex, their volumes sum
  * to the source's, they stay inside its bounds, cut faces carry the
  * interior material, neighbours are symmetric, mass properties match a
  * box in closed form, seed modes, determinism, the .rfracture round trip
@@ -34,7 +36,10 @@ make_wall (guint                chunks,
 	return f;
 }
 
-/* Every triangle plane of the chunk has all hull points behind it. */
+/* Every face plane of the chunk has all hull points behind it. The
+ * planes use the stored face normals (computed in doubles from whole
+ * faces): a sliver triangle's normal recomputed from float corners would
+ * be too noisy to judge convexity by. */
 static void
 assert_convex (const LrgFractureChunk *c)
 {
@@ -42,6 +47,7 @@ assert_convex (const LrgFractureChunk *c)
 	guint          n_hull;
 	const guint32 *idx = lrg_fracture_chunk_get_indices (c, &n_idx);
 	const gfloat  *pos = lrg_fracture_chunk_get_positions (c, NULL);
+	const gfloat  *nrm = lrg_fracture_chunk_get_normals (c, NULL);
 	const gfloat  *hull = lrg_fracture_chunk_get_hull_points (c, &n_hull);
 	guint          t;
 	guint          i;
@@ -50,20 +56,13 @@ assert_convex (const LrgFractureChunk *c)
 	for (t = 0; t < n_idx; t += 3)
 	{
 		const gfloat *a = pos + 3 * idx[t];
-		const gfloat *b = pos + 3 * idx[t + 1];
-		const gfloat *e = pos + 3 * idx[t + 2];
-		gfloat ab[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
-		gfloat ae[3] = { e[0] - a[0], e[1] - a[1], e[2] - a[2] };
-		gfloat n[3] = { ab[1] * ae[2] - ab[2] * ae[1], ab[2] * ae[0] - ab[0] * ae[2], ab[0] * ae[1] - ab[1] * ae[0] };
-		gfloat len = sqrtf (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+		const gfloat *n = nrm + 3 * idx[t];
 
-		if (len < 1e-9f)
-			continue;
 		for (i = 0; i < n_hull; i += 3)
 		{
 			gfloat r[3] = { hull[i] - a[0], hull[i + 1] - a[1], hull[i + 2] - a[2] };
 
-			g_assert_cmpfloat ((r[0] * n[0] + r[1] * n[1] + r[2] * n[2]) / len, <=, 1e-4f);
+			g_assert_cmpfloat (r[0] * n[0] + r[1] * n[1] + r[2] * n[2], <=, 1e-4f);
 		}
 	}
 }
@@ -179,6 +178,34 @@ test_fracture_mass_properties (void)
 	}
 }
 
+/* interior_area:
+ * The area of a chunk's triangles of @material. */
+static gdouble
+interior_area (const LrgFractureChunk *c,
+               guint32                 material)
+{
+	guint          n;
+	const guint32 *idx = lrg_fracture_chunk_get_indices (c, &n);
+	const gfloat  *p = lrg_fracture_chunk_get_positions (c, NULL);
+	const guint32 *m = lrg_fracture_chunk_get_triangle_materials (c, NULL);
+	gdouble        area = 0.0;
+	guint          t;
+
+	for (t = 0; t < n; t += 3)
+	{
+		const gfloat *a = p + 3 * idx[t];
+		const gfloat *b = p + 3 * idx[t + 1];
+		const gfloat *e = p + 3 * idx[t + 2];
+		gdouble ab[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+		gdouble ae[3] = { e[0] - a[0], e[1] - a[1], e[2] - a[2] };
+		gdouble cr[3] = { ab[1] * ae[2] - ab[2] * ae[1], ab[2] * ae[0] - ab[0] * ae[2], ab[0] * ae[1] - ab[1] * ae[0] };
+
+		if (m[t / 3] == material)
+			area += 0.5 * sqrt (cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+	}
+	return area;
+}
+
 /* Two seeds split a box down the middle: two exact halves. */
 static void
 test_fracture_halves (void)
@@ -201,8 +228,11 @@ test_fracture_halves (void)
 		g_assert_cmpfloat_with_epsilon (lrg_fracture_chunk_get_volume (c), 4.0f, 1e-5f);
 		lrg_fracture_chunk_get_center_of_mass (c, com);
 		g_assert_cmpfloat_with_epsilon (fabsf (com[0]), 0.5f, 1e-5f);
-		/* The cut is one quad: two interior triangles. */
-		g_assert_cmpuint (lrg_fracture_chunk_get_interior_triangle_count (c, 1), ==, 2);
+		/* The cut is the 2 x 2 cross-section (0.16 caps keep every
+		 * point where the box's triangles meet the cut, so the count of
+		 * cap triangles depends on the source's triangulation). */
+		g_assert_cmpuint (lrg_fracture_chunk_get_interior_triangle_count (c, 1), >=, 2);
+		g_assert_cmpfloat_with_epsilon (interior_area (c, 1), 4.0, 1e-5);
 		lrg_fracture_chunk_get_neighbors (c, &n_nb);
 		g_assert_cmpuint (n_nb, ==, 1);
 	}
@@ -268,12 +298,14 @@ test_fracture_errors (void)
 	g_assert_true (lrg_fracture_set_mesh (f, 4, pos, NULL, 12, closed, NULL, &error));
 	g_assert_no_error (error);
 	g_assert_cmpfloat_with_epsilon (lrg_fracture_get_source_volume (f), 1.0f / 6.0f, 1e-6f);
+	/* inside out: refused (0.16: as INVALID; any closed mesh is accepted) */
 	g_assert_false (lrg_fracture_set_mesh (f, 4, pos, NULL, 12, inside_out, NULL, &error));
-	g_assert_error (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_NOT_CONVEX);
+	g_assert_error (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_INVALID);
 	g_clear_error (&error);
-	g_assert_false (lrg_fracture_set_mesh (f, 8, dent, NULL, 36, box, NULL, &error));
-	g_assert_error (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_NOT_CONVEX);
-	g_clear_error (&error);
+	/* 0.16: a closed non-convex box (one corner pushed in) is accepted */
+	g_assert_true (lrg_fracture_set_mesh (f, 8, dent, NULL, 36, box, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_fracture_set_mesh (f, 4, pos, NULL, 12, closed, NULL, &error));
 	{
 		const guint32 broken[12] = { 0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 3, 2 };
 
@@ -322,9 +354,13 @@ test_fracture_seed_modes (void)
 	lrg_fracture_set_impact_point (hit, corner);
 	g_object_set (hit, "seed-mode", LRG_FRACTURE_SEED_IMPACT, "chunk-count", 24, "seed", 11, NULL);
 	g_assert_true (lrg_fracture_build (hit, NULL));
-	g_assert_cmpuint (lrg_fracture_get_chunk_count (hit), ==, 24);
+	/* impact seeds cluster at the hit: a cell smaller than a billionth of
+	 * the source (two seeds 3e-5 apart here) is dropped since 0.16, and
+	 * the volume still adds up */
+	g_assert_cmpuint (lrg_fracture_get_chunk_count (hit), >=, 22);
+	g_assert_cmpuint (lrg_fracture_get_chunk_count (hit), <=, 24);
 	g_assert_cmpfloat_with_epsilon (lrg_fracture_get_total_volume (hit), 0.4f, 1e-5f);
-	for (i = 0; i < 24; i++)
+	for (i = 0; i < lrg_fracture_get_chunk_count (hit); i++)
 	{
 		const LrgFractureChunk *c = lrg_fracture_get_chunk (hit, i);
 		gfloat                  com[3];

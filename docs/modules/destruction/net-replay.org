@@ -1,0 +1,86 @@
+#+title: Destruction over the Network, in Replays and Rollback
+#+description: How libregnum 0.16 keeps destruction deterministic: events as 128-byte records, what each destructible saves, transient pieces, body handles kept out of state, load order, mid-stream saves, and the golden test.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* Destruction over the network, in replays and rollback
+:PROPERTIES:
+:CUSTOM_ID: net-replay
+:END:
+Destruction in libregnum is a function of its event stream: the same scene, the same events at the same ticks, the same fixed steps give the same result, byte for byte, on every machine (the build uses =-ffp-contract=off=; runtime fractures are seeded from the event and the destructible's id; nothing reads clocks or hash-table order). So a game never sends fractured geometry or chunk poses: the server sends events.
+
+** Events on the wire
+:PROPERTIES:
+:CUSTOM_ID: net-replay-events
+:END:
+=lrg_damage_event_to_bytes()= gives an event's 128-byte record (kind, damage type, position, direction, radius, energy, impulse, falloff, instigator, seed, with a checksum); =lrg_damage_event_new_from_bytes()= refuses a record of the wrong size, magic or checksum. Carry it in an =LrgNetMessage= of type =LRG_NET_MESSAGE_TYPE_DATA=:
+
+#+begin_src C
+static void
+send_event (const LrgDamageEvent *event,
+            guint32               me,
+            guint32               peer)
+{
+	g_autoptr(GBytes) record = lrg_damage_event_to_bytes (event);
+	LrgNetMessage    *msg = lrg_net_message_new (LRG_NET_MESSAGE_TYPE_DATA, me, peer, record);
+	g_autoptr(GBytes) wire = lrg_net_message_serialize (msg);
+
+	/* ... hand wire to the transport ... */
+	lrg_net_message_free (msg);
+}
+
+static void
+receive_event (GBytes              *wire,
+               LrgDestructionWorld *world)
+{
+	LrgNetMessage *msg = lrg_net_message_deserialize (wire, NULL);
+
+	if (msg != NULL)
+	{
+		g_autoptr(LrgDamageEvent) e = lrg_damage_event_new_from_bytes (lrg_net_message_get_payload (msg), NULL);
+
+		/* apply at the tick it was stamped for */
+		if (e != NULL)
+			lrg_destruction_world_queue_damage (world, e, NULL);
+		lrg_net_message_free (msg);
+	}
+}
+#+end_src
+
+Queue events for the tick they belong to (=lrg_destruction_world_queue_damage()= applies them at the next step, never inside a physics callback); a rollback session replays inputs that produce the same events.
+
+** What is state
+:PROPERTIES:
+:CUSTOM_ID: net-replay-state
+:END:
+Every destructible is =LrgSimStateful=, and =LrgDestructionWorld='s own state holds the tick, the queued events (as records), the debris manager and every destructible in registration order. Register the destruction world (and the voxel world, the 2D physics world) in your =LrgSimulation=.
+
+| Destructible | Its state |
+|--------------+-----------|
+| =LrgDestructibleMesh= | chunk states and health, bond states, cluster membership, every falling body's pose, velocities, mass and rest (quiet substeps, asleep, frozen); bodies are rebuilt on load and take back their debris records (the dynamics world has no state of its own) |
+| =LrgDestructibleTerrain= | the changed chunks' heights and materials |
+| =LrgDeformableMesh= | vertex positions and damage |
+| =LrgDestructibleTerrain2D= | the pixels (run-length), the island check flag, every falling island (pixels, hull, motion, age) |
+| =LrgDestructibleTilemap= | changed cells (value, health), debris tiles (tile, size, motion, age), the stress graph |
+| =LrgSpriteShatter= | broken, the hit, every live piece (outline, motion, age) |
+| =LrgVoxelDestructible= | the damage map, counters, pieces in flight (voxels, pose, velocities, mass, rest), queued structural checks with their events |
+| =LrgDebrisManager= | pieces (id, volume, lifetime, age, sleep time, settled, owner, tag) without body handles |
+
+Two rules keep states comparable across machines and rollbacks:
+
+- *Transient bodies.* The 2D destructibles' pieces, outline chains and tile boxes are =lrg_rigid_body_set_transient()= bodies: the 2D physics world's own state leaves them out and each destructible saves and recreates its own, so the physics world and the destructibles load in either order.
+- *No handles in state.* Body ids of the dynamics world are allocation details (a rollback or a peer hands out different ones); the debris manager does not save them, and owners hand rebuilt bodies to their pieces with =lrg_debris_manager_rebind_piece()=.
+- *Rest is state.* How long a body has been still decides when it sleeps, and sleeping decides when debris settles: owners save each body's rest with its pose.
+
+** Mid-stream saves and goldens
+:PROPERTIES:
+:CUSTOM_ID: net-replay-golden
+:END:
+A replica loaded from a save made mid-stream goes on exactly as the run that made it, and exactly as a run that never loaded: a peer that rolls back never parts from one that did not. Rebuilt debris bodies take back their debris records (=lrg_debris_manager_rebind_piece()=) and the dynamics world's rest state (how long each body has been still, asleep, frozen), which the destructibles save with their bodies. =tests/test-destruction-golden.c= checks all of it: a server applies an event stream to a wall, a voxel tower and 2D terrain while a client gets the same events through =LrgNetMessage= records and must match the server's checksum every tick; a mid-stream save loaded into the run that made it and into a fresh replica must both track a third run that never loaded, tick by tick; and the final checksum is =tests/golden/destruction-stream.golden= (=LRG_UPDATE_GOLDEN=1= rewrites it; say so in the commit when a state layout changes).
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: net-replay-see-also
+:END:
+[[file:destruction-world.org][The destruction world]], [[file:../replay/index.org][replays and rollback]], [[file:debris.org][debris]], [[file:2d.org][2D destruction]], [[file:voxel.org][voxel destruction]].

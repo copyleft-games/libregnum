@@ -1,0 +1,121 @@
+#+title: Destruction in the Editor
+#+description: The editor's Destruction panel and sandbox (0.16): making nodes destructible, materials, previewing the fracture without touching the level, the Detonate viewport tool, playing it out, the exploded view, the stress overlay, anchors, baking fractures, and the same through IPC, lrgeditorctl, MCP and Emacs.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* Destruction in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-destruction
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor]]* > Destruction
+#+end_quote
+
+A destructible prop in a level is a node with a =destructible-mesh3d= component ([[file:../modules/destruction/destructible-mesh.org::#component][LrgDestructibleMeshComponent]]): at play time its cube is fractured with its material and carried by the stress solver. The editor lets you author that without playing the level: the *destruction sandbox* (=LrgEditorDestruction=, =src/editor/lrg-editor-destruction.h=) builds the destructible the component would build (its defaults, its material, a baked =fracture-path= loaded as the game loads it), in its own destruction and dynamics worlds on a ground plane under the node, and the viewport draws its chunks in place of the node. Like the component, it needs a cube primitive unless the node has a baked fracture. The preview follows the level: it ends when its node or component goes away or another level opens, and is rebuilt a quarter second after the node is moved or its component edited, undone or redone (=lrg_editor_destruction_refresh()=). Blasting, hammering and cutting it, letting it fall and putting it back never change the level; only the material, anchors and baked fracture are written, through the component and the undo history.
+
+[[file:images/destruction-stress.png]]
+
+** The Destruction panel
+:PROPERTIES:
+:CUSTOM_ID: editor-destruction-panel
+:END:
+Dock id =destruction=, a tab beside Terrain (View > Destruction Panel, action =destruction.show=). It follows the selection.
+
+| Section | What it does |
+|---------+--------------|
+| Make Destructible | shown for a node without the component: adds it (concrete, 24 chunks), one undo step |
+| Material | the nine presets as chips; a click writes the component's =material= (undoable) and rebuilds a live preview |
+| Preview | Preview / Stop builds or ends the sandbox for this node; Play steps it every frame; Step runs six fixed steps; Restore puts it back to intact |
+| Detonate | the Detonate Tool (left clicks in the viewport fire at the chunk under the cursor and start Play), the event kind (Blast = explosion, Hammer = impact along the view ray, Cut = a slice whose normal is the view ray), and its size: each step doubles or halves the energy and grows or shrinks the reach by a quarter (default 1.5 m, 2e7 J) |
+| View | the exploded view in quarters (each chunk pushed away from the middle; the simulation is unchanged) and the stress overlay (bonds green to red by load, drawn through walls) |
+| Anchors and baking | Anchor Base adds an anchor box over the bottom tenth of the cube; Clear Anchors removes them; Bake writes =fractures/<name>-<guid8>.rfracture= in the project (the node's name with anything but letters, digits, =-= and =_= as =_=, and the start of its guid, so nodes never share a file) and points the component's =fracture-path= at it |
+
+The panel's foot shows the preview's counts: chunks standing, falling and gone, and the clusters.
+
+[[file:images/destruction-blast.png]]
+
+[[file:images/destruction-exploded.png]]
+
+** Anchors
+:PROPERTIES:
+:CUSTOM_ID: editor-destruction-anchors
+:END:
+Without anchors a destructible is held at its lowest point (the chunks resting on the ground). Anchor boxes replace that: chunks overlapping a box hold what rests on them, so a wall built into a cliff or a beam set into a frame hangs from its ends. Boxes are stored in the component's =anchors= value as =x0 y0 z0 x1 y1 z1= groups separated by =;=, in metres in the node's frame without its scale (its position and rotation only: a wall scaled to 4 m wide spans -2 .. 2). =destruction.anchor= adds any box over IPC.
+
+** Baking
+:PROPERTIES:
+:CUSTOM_ID: editor-destruction-bake
+:END:
+A component without a =fracture-path= fractures its cube when the level starts. Bake stores the preview's fracture (with its child fractures when the hierarchy depth is above 0) as a =.rfracture= file and sets =fracture-path=, so games load it instead: the same chunks every run, and no fracture cost at start. Relative paths are the project's: the editor resolves them against the project directory, games through the mesh renderer's asset manager (its search paths), else the working directory. A baked file is loaded as it is, in the editor's preview too, and never rewritten by a preview: after changing the material, chunk count or seed, bake again (or clear =fracture-path=), or the old fracture stays.
+
+** Automation
+:PROPERTIES:
+:CUSTOM_ID: editor-destruction-automation
+:END:
+Every control is an action (menus, the command palette, rebindable shortcuts, =action.run=). The sandbox has its own IPC methods ([[file:ipc-protocol.org::#ipc-destruction][Destruction methods]]):
+
+#+begin_src sh
+lrgeditorctl create node Wall --primitive cube location=0,1.5,0
+lrgeditorctl call node.set '{"node":"Wall","scale":[4,3,0.4]}'
+lrgeditorctl destruction make material=brick --node Wall
+lrgeditorctl destruction preview --node Wall
+lrgeditorctl destruction detonate 'position=[-0.8,0.3,0]' radius=1.6 energy=3e7
+lrgeditorctl destruction step 60
+lrgeditorctl destruction stats
+lrgeditorctl destruction restore
+lrgeditorctl destruction bake fractures/wall.rfracture
+#+end_src
+
+The MCP server exposes the same as =destruction_*= tools (=destruction_preview=, =destruction_detonate=, =destruction_step=, ...). In Emacs, =C-c L z= previews the node at point and =C-c L Z= detonates ([[file:emacs.org][Emacs]]).
+
+** C API
+:PROPERTIES:
+:CUSTOM_ID: editor-destruction-api
+:END:
+=src/editor/lrg-editor-destruction.h=; the panel and the IPC methods are thin layers over it, and a tool or plugin can drive the same sandbox.
+
+| Function | What it does |
+|----------+--------------|
+| =lrg_editor_destruction_get()= | the editor's sandbox (made on first use, kept as object data on the =LrgEditor=) |
+| =lrg_editor_destruction_node_component()= | the index of a node's =destructible-mesh3d= component, or -1 |
+| =lrg_editor_destruction_make_destructible()= | adds the component with a material (one undo step) |
+| =lrg_editor_destruction_preview()= | builds the sandbox for a node (fracture, bonds, anchors, ground) |
+| =lrg_editor_destruction_stop()= | ends the preview |
+| =lrg_editor_destruction_is_active()=, =lrg_editor_destruction_get_node_guid()= | whether a preview runs, and of which node |
+| =lrg_editor_destruction_get_mesh()=, =lrg_editor_destruction_get_world()= | the previewed =LrgDestructibleMesh= and its =LrgDestructionWorld= |
+| =lrg_editor_destruction_detonate()= | applies an explosion, impact or slice (position, direction, radius, energy) |
+| =lrg_editor_destruction_step()= | runs fixed steps of the dynamics and destruction worlds |
+| =lrg_editor_destruction_restore()= | back to intact |
+| =lrg_editor_destruction_set_playing()=, =lrg_editor_destruction_get_playing()= | the app steps the sandbox one fixed step a frame while playing, whichever panel is shown |
+| =lrg_editor_destruction_set_exploded()=, =lrg_editor_destruction_get_exploded()= | exploded view, 0 .. 1 (drawing only) |
+| =lrg_editor_destruction_set_stress_overlay()=, =lrg_editor_destruction_get_stress_overlay()= | bonds drawn by load |
+| =lrg_editor_destruction_add_anchor()=, =lrg_editor_destruction_clear_anchors()= | edit the component's =anchors= (undoable) and rebuild the preview |
+| =lrg_editor_destruction_bake()= | writes the fracture to a =.rfracture= and sets =fracture-path= (undoable) |
+| =lrg_editor_destruction_refresh()= | rebuilds a preview the level changed under, once the level was still for a given time (lrgeditor: every frame, 0.25 s) |
+| =lrg_editor_destruction_set_project_dir()=, =lrg_editor_destruction_get_project_dir()= | where relative =fracture-path= values are read from |
+| =lrg_editor_destruction_pick()= | the first chunk a ray meets, for the Detonate tool |
+| =lrg_editor_destruction_get_revision()= | grows on every change; the viewport redraws when it moves |
+| =lrg_editor_destruction_draw()= | draws the preview inside the viewport's 3D pass (the scene renderer calls it and skips the node's own visual) |
+
+The panel itself (=src/editor/ui/lrg-editor-destruction-panel.h=, =LrgEditorDestructionPanel=, dock id =LRG_EDITOR_DESTRUCTION_PANEL_ID=):
+
+| Function | What it does |
+|----------+--------------|
+| =lrg_editor_destruction_panel_new()= | a panel for an =LrgEditorApp= (lrgeditor makes one in its default layout) |
+| =lrg_editor_destruction_panel_find()= | the app's panel, wherever it is docked, or NULL |
+| =lrg_editor_destruction_panel_set_detonate()=, =lrg_editor_destruction_panel_get_detonate()= | the Detonate tool on or off |
+| =lrg_editor_destruction_panel_viewport_press()= | a viewport press at (u, v): with the tool on and a preview, detonates at the chunk under it and plays; returns whether the press was the tool's (a miss still is) |
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: editor-destruction-tests
+:END:
+=tests/test-editor-app-destruction.c= (the panel following the selection, its actions, the Detonate tool by toggle, action and =destruction.show=, a press and a real click on the wall detonating and playing it out whichever tab is shown, the level untouched); =tests/test-editor-destruction.c= (the sandbox headless: making a node destructible and undoing it, previews that never touch the level, every event kind and bad ones, picking, the view settings, anchors and bakes written through the component and undone, every IPC method and its errors); =tests/editorctl-smoke.sh= (every =destruction= verb against a running editor and the MCP tool list); =tests/editor-x11-smoke.sh= (a real click on a previewed wall under Xvfb breaks it without an undo step); =editors/emacs/libregnum-tests.el= (=libregnum-test-destruction-requests=).
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: editor-destruction-see-also
+:END:
+- [[file:../modules/destruction/index.org][The destruction module]], [[file:../modules/destruction/destructible-mesh.org][fractured meshes and structures]].
+- [[file:../examples/game-destruction.org][The town example]].

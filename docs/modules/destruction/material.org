@@ -1,0 +1,325 @@
+#+title: LrgDestructionMaterial - What Things Are Made Of
+#+description: Destruction materials for libregnum 0.16: strength (bond limits, toughness, hardness, blast resistance), fracture style, deformation, damage multipliers per damage type, debris behaviour and feedback; the nine presets and their values; the .rdmat YAML format; the damage arithmetic.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgDestructionMaterial
+:PROPERTIES:
+:CUSTOM_ID: material
+:END:
+=LrgDestructionMaterial= (=src/destruction/lrg-destruction-material.h=, final GObject) answers every question a destructible asks about its substance: how much a blow hurts it, how strong its bonds are, how it breaks, whether it bends first, what its debris does and how it looks and sounds. Materials are plain data: build them in code, start from one of nine presets, or load =.rdmat= YAML documents shipped with the game or a mod.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Damage, health and hardness
+:PROPERTIES:
+:CUSTOM_ID: concepts-damage
+:END:
+Damage is measured in joules. An [[file:damage-event.org][event]] delivers some energy E to a point; the material turns it into /effective damage/:
+
+#+begin_example
+  effective = max (0, E x multiplier[event type] - hardness)
+#+end_example
+
+- The /multiplier/ of the event's =LrgDamageType= scales by cause: wood burns (thermal x2), glass shatters from blows (blunt x2), steel shrugs off bullets (pierce x0.5).
+- The /hardness/ is a per-event threshold: hits below it leave no mark at all (a pistol round on an armoured door). It is subtracted per event, so many weak hits never add up past it.
+
+A piece of material has /health/ = toughness x volume (=lrg_destruction_material_health_for_volume()=). Effective damage lowers a piece's health; at zero the piece breaks. Toughness is in J/m³ (J/m² for 2D, where "volume" is an area per metre of depth).
+
+*** Bonds and the stress solver
+:PROPERTIES:
+:CUSTOM_ID: concepts-bonds
+:END:
+Structures hold together through bonds between pieces. A bond of area A survives a pull of =tensile-strength= x A, a push of =compressive-strength= x A and a sideways load of =shear-strength= x A (all in pascals). Gravity and loads (a crush event, a vehicle parked on a floor) flow through the bonds to the anchors; an overloaded bond snaps, which is how a floor sags and falls when its pillars are shot away. Masonry is strong in compression and weak in tension (concrete 40 MPa against 3 MPa); steel is strong both ways.
+
+*** Breaking style
+:PROPERTIES:
+:CUSTOM_ID: concepts-pattern
+:END:
+| Pattern (=LrgFracturePattern=) | Looks like | Presets |
+|--------------------------------+------------+---------|
+| =LRG_FRACTURE_PATTERN_VORONOI= | irregular chunks of similar size | concrete, stone, ice, dirt, plaster |
+| =LRG_FRACTURE_PATTERN_BRICK= | a jittered grid: bricks, tiles | brick |
+| =LRG_FRACTURE_PATTERN_RADIAL= | spokes and rings round the hit, long shards at the edge | glass |
+| =LRG_FRACTURE_PATTERN_SPLINTER= | chunks stretched along the grain axis | wood |
+| =LRG_FRACTURE_PATTERN_SLICE= | parallel cuts across the grain axis | metal |
+
+=chunk-size= is the typical edge of a first-level chunk; =hierarchy-depth= is how many times a chunk may break again when hit hard (glass shatters twice: pane to shards to splinters). The /grain axis/ (local frame, default +Y) orients splinters and slices.
+
+*** Deformation
+:PROPERTIES:
+:CUSTOM_ID: concepts-deformation
+:END:
+A =deformable= material dents before it breaks: stress past =yield-strength= moves the surface in permanently, never deeper than =max-deformation= metres; past that it tears. Only the metal preset is deformable.
+
+*** Debris and feedback
+:PROPERTIES:
+:CUSTOM_ID: concepts-debris
+:END:
+- =debris-lifetime=: seconds a loose piece lives before it fades (0 = until the [[file:debris.org][debris budget]] needs its slot).
+- =min-debris-volume=: pieces smaller than this become dust particles instead of rigid bodies.
+- =friction= and =restitution=: the debris bodies' contact material.
+- Debris and dust colours, the sound family (=LrgDestructionSound=) and whether hits leave cracks drive [[file:effects.org][the effects]].
+- =blast-resistance=: how much blast energy one metre of the material soaks up, as a fraction of its toughness; ray-propagated explosions (voxel and pixel worlds) use it so a thick concrete wall shields what is behind it.
+
+** Presets
+:PROPERTIES:
+:CUSTOM_ID: presets
+:END:
+=lrg_destruction_material_new_preset (name, &error)=; =lrg_destruction_material_list_presets()= lists them in this order. Values are rounded engineering figures picked for play, not lab data.
+
+| Preset | Density kg/m³ | Tensile MPa | Compressive MPa | Shear MPa | Toughness kJ/m³ | Hardness J | Blast res. | Pattern | Chunk m | Depth | Sound | Lifetime s |
+|--------+---------------+-------------+-----------------+-----------+-----------------+------------+------------+---------+---------+-------+-------+------------|
+| =concrete= | 2400 | 3 | 40 | 6 | 300 | 200 | 0.8 | voronoi | 0.30 | 1 | stone | 20 |
+| =brick= | 1900 | 1.5 | 20 | 3 | 150 | 100 | 0.6 | brick | 0.22 | 1 | stone | 20 |
+| =stone= | 2600 | 5 | 100 | 10 | 500 | 400 | 1.0 | voronoi | 0.35 | 1 | stone | 25 |
+| =wood= | 600 | 40 | 30 | 6 | 80 | 30 | 0.3 | splinter | 0.15 | 1 | wood | 15 |
+| =glass= | 2500 | 30 | 300 | 20 | 5 | 2 | 0.05 | radial | 0.10 | 2 | glass | 8 |
+| =metal= | 7850 | 400 | 400 | 250 | 5000 | 2000 | 3.0 | slice | 0.30 | 0 | metal | 30 |
+| =ice= | 917 | 1 | 5 | 1 | 20 | 10 | 0.2 | voronoi | 0.20 | 1 | glass | 10 |
+| =dirt= | 1600 | 0.05 | 0.5 | 0.05 | 30 | 5 | 0.25 | voronoi | 0.30 | 0 | dirt | 10 |
+| =plaster= | 1100 | 0.5 | 5 | 0.8 | 30 | 15 | 0.15 | voronoi | 0.20 | 1 | stone | 15 |
+
+Damage multipliers (blunt, pierce, blast, cut, thermal, crush):
+
+| Preset | Multipliers | Notes |
+|--------+-------------+-------|
+| =concrete= | 1, 0.3, 1, 0.4, 0.1, 1 | bullets chip, fire does nothing |
+| =brick= | 1, 0.4, 1, 0.5, 0.1, 1 | |
+| =stone= | 1, 0.2, 1, 0.3, 0.05, 1 | |
+| =wood= | 1, 0.6, 1, 1.5, 2, 1 | saws and fire excel |
+| =glass= | 2, 1.5, 1.5, 1, 0.2, 2 | fragile to anything sudden |
+| =metal= | 1, 0.5, 1, 0.5, 0.3, 1 | deformable: yield 250 MPa, tears past 0.25 m |
+| =ice= | 1.5, 1, 1, 1, 4, 1.5 | melts |
+| =dirt= | 1, 0.5, 1.5, 0.8, 0.1, 1 | blasts throw it about |
+| =plaster= | 1, 0.8, 1, 0.8, 0.3, 1 | |
+
+=lrg_destruction_material_new (name)= gives the documented generic defaults: 2400 kg/m³, 2/30/4 MPa, 200 kJ/m³, hardness 50 J, blast resistance 1, Voronoi, 0.25 m chunks, depth 0, not deformable (yield 250 MPa, max dent 0.1 m), multipliers all 1, stone sound, 20 s lifetime, 1e-4 m³ smallest piece, cracks on, friction 0.7, restitution 0.1.
+
+** The .rdmat format
+:PROPERTIES:
+:CUSTOM_ID: format
+:END:
+A YAML mapping. =format=, =version= and =name= are required; a =preset= key fills every field from that preset before the document's own keys apply, so a variant needs only its differences. Unknown keys, values out of range and malformed colours are errors. Numbers are written with 17 significant digits by =lrg_destruction_material_to_data()=, so save then load gives an equal material (=lrg_destruction_material_equal()=).
+
+#+begin_src yaml
+# libregnum destruction material
+format: rdmat                 # required
+version: 1                    # required; LRG_DESTRUCTION_FORMAT_VERSION, others refused
+name: "reinforced concrete"   # required, non-empty UTF-8
+preset: concrete              # optional: start from a preset
+density: 2500                 # kg/m3, 1 .. 100000
+strength:                     # Pa, >= 0
+  tensile: 5.0e6
+  compressive: 50.0e6
+  shear: 8.0e6
+toughness: 450000             # J/m3, >= 0
+hardness: 300                 # J per event, >= 0
+blast_resistance: 1.2         # 0 .. 1000
+fracture:
+  pattern: voronoi            # voronoi | brick | radial | splinter | slice
+  chunk_size: 0.3             # m, 0.001 .. 1000
+  hierarchy_depth: 1          # 0 .. 4
+  grain_axis: [0, 1, 0]       # non-zero, normalised on load
+deformation:
+  deformable: false
+  yield_strength: 250.0e6     # Pa
+  max_deformation: 0.1        # m, 0 .. 1000
+damage_multipliers:           # each 0 .. 1e6; missing ones keep their value
+  blunt: 1
+  pierce: 0.2
+  blast: 0.9
+  cut: 0.3
+  thermal: 0.1
+  crush: 1
+debris:
+  lifetime: 25                # s, 0 = until the budget needs the slot
+  min_volume: 0.0002          # m3
+  color: "#96968fff"          # "#rgb", "#rrggbb", "#rrggbbaa" or [r, g, b(, a)]
+  friction: 0.8               # 0 .. 10
+  restitution: 0.05           # 0 .. 1
+effects:
+  dust_color: "#b4afa5a0"
+  sound: stone                # none | stone | wood | glass | metal | dirt
+  leaves_cracks: true
+#+end_src
+
+Errors: =LRG_DESTRUCTION_ERROR_PARSE= (malformed YAML, a missing or wrong =format=, no =name=, an unknown key, a value out of range), =LRG_DESTRUCTION_ERROR_VERSION= (another =version=), =LRG_DESTRUCTION_ERROR_NOT_FOUND= (an unknown =preset=), =LRG_DESTRUCTION_ERROR_IO= (files). A failed load creates nothing.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+*** Construction and files
+:PROPERTIES:
+:CUSTOM_ID: api-construction
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_destruction_material_new (name)= | generic defaults |
+| =lrg_destruction_material_new_preset (preset, error)= | one of the nine presets |
+| =lrg_destruction_material_list_presets ()= | the preset names, =NULL=-terminated |
+| =lrg_destruction_material_new_from_data (data, length, error)= | parse =.rdmat= text |
+| =lrg_destruction_material_new_from_file (path, error)= | load a =.rdmat= file |
+| =lrg_destruction_material_to_data (self)= | write =.rdmat= text |
+| =lrg_destruction_material_save_to_file (self, path, error)= | write a file |
+| =lrg_destruction_material_copy (self)= | independent copy |
+| =lrg_destruction_material_equal (a, b)= | every field equal |
+
+*** Getters and setters
+:PROPERTIES:
+:CUSTOM_ID: api-fields
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_destruction_material_get_name ()= | the name |
+| =lrg_destruction_material_get_density ()= | kg/m³ |
+| =lrg_destruction_material_get_tensile_strength ()=, =lrg_destruction_material_get_compressive_strength ()=, =lrg_destruction_material_get_shear_strength ()= | bond limits, Pa |
+| =lrg_destruction_material_get_toughness ()=, =lrg_destruction_material_get_hardness ()= | health density and per-event threshold |
+| =lrg_destruction_material_get_blast_resistance ()= | blast absorption factor |
+| =lrg_destruction_material_get_pattern ()=, =lrg_destruction_material_get_chunk_size ()=, =lrg_destruction_material_get_hierarchy_depth ()= | breaking style |
+| =lrg_destruction_material_get_grain_axis (self, out)=, =lrg_destruction_material_set_grain_axis (self, axis)= | grain; zero and non-finite axes are ignored |
+| =lrg_destruction_material_get_deformable ()=, =lrg_destruction_material_get_yield_strength ()=, =lrg_destruction_material_get_max_deformation ()= | denting |
+| =lrg_destruction_material_get_damage_multiplier (self, type)=, =lrg_destruction_material_set_damage_multiplier (self, type, m)= | per-type factor; negative, non-finite and unknown types ignored |
+| =lrg_destruction_material_get_debris_color ()=, =lrg_destruction_material_set_debris_color ()=, =lrg_destruction_material_get_dust_color ()=, =lrg_destruction_material_set_dust_color ()= | RGBA bytes |
+| =lrg_destruction_material_get_sound ()= | =LrgDestructionSound= |
+| =lrg_destruction_material_get_debris_lifetime ()=, =lrg_destruction_material_get_min_debris_volume ()= | debris |
+| =lrg_destruction_material_get_leaves_cracks ()= | crack decals |
+| =lrg_destruction_material_get_friction ()=, =lrg_destruction_material_get_restitution ()= | debris contact material |
+| =lrg_destruction_material_effective_damage (self, type, energy)= | energy x multiplier - hardness, at least 0 (0 for non-finite or negative energy) |
+| =lrg_destruction_material_health_for_volume (self, volume)= | toughness x volume |
+
+*** Properties
+:PROPERTIES:
+:CUSTOM_ID: api-properties
+:END:
+Every scalar is a read-write GObject property (notifies on set), so the editor inspector and scripts can change it:
+
+| Property | Type | Range | Default |
+|----------+------+-------+---------|
+| =name= | string | non-empty (empty is ignored) | "material" |
+| =density= | double | 1 .. 100000 | 2400 |
+| =tensile-strength=, =compressive-strength=, =shear-strength= | double | 0 .. 1e15 | 2e6, 30e6, 4e6 |
+| =toughness= | double | 0 .. 1e15 | 200e3 |
+| =hardness= | double | 0 .. 1e15 | 50 |
+| =blast-resistance= | double | 0 .. 1000 | 1 |
+| =pattern= | =LrgFracturePattern= | | voronoi |
+| =chunk-size= | double | 0.001 .. 1000 | 0.25 |
+| =hierarchy-depth= | uint | 0 .. 4 | 0 |
+| =deformable= | boolean | | false |
+| =yield-strength= | double | 0 .. 1e15 | 250e6 |
+| =max-deformation= | double | 0 .. 1000 | 0.1 |
+| =sound= | =LrgDestructionSound= | | stone |
+| =debris-lifetime= | double | 0 .. 1e6 | 20 |
+| =min-debris-volume= | double | 0 .. 1e6 | 1e-4 |
+| =leaves-cracks= | boolean | | true |
+| =friction= | double | 0 .. 10 | 0.7 |
+| =restitution= | double | 0 .. 1 | 0.1 |
+
+*** Types and enums (=lrg-destruction-types.h=)
+:PROPERTIES:
+:CUSTOM_ID: api-types
+:END:
+| Symbol | Meaning |
+|--------+---------|
+| =LRG_DESTRUCTION_FORMAT_VERSION= | 1: =.rdmat= and the event record |
+| =LRG_DAMAGE_TYPE_COUNT= | 6 |
+| =LRG_DESTRUCTION_ERROR=, =lrg_destruction_error_quark()=, =LrgDestructionError= (=lrg_destruction_error_get_type()=) | =FAILED=, =INVALID_ARGUMENT=, =PARSE=, =CORRUPT=, =VERSION=, =IO=, =NOT_FOUND=, =DUPLICATE= |
+| =LrgDamageType= (=lrg_damage_type_get_type()=) | blunt, pierce, blast, cut, thermal, crush |
+| =LrgDestructionSound= (=lrg_destruction_sound_get_type()=) | none, stone, wood, glass, metal, dirt |
+| =LrgFracturePattern= (=lrg_fracture_pattern_get_type()=, in =lrg-fracture.h=) | voronoi, brick, radial, splinter, slice |
+
+** Worked examples
+:PROPERTIES:
+:CUSTOM_ID: examples
+:END:
+*** A variant of a preset
+:PROPERTIES:
+:CUSTOM_ID: example-variant
+:END:
+#+begin_src c
+g_autoptr(GError)                 error = NULL;
+g_autoptr(LrgDestructionMaterial) armoured = NULL;
+
+/* bulletproof glass: the glass preset, much harder and tougher */
+armoured = lrg_destruction_material_new_preset ("glass", &error);
+g_object_set (armoured, "name", "armoured glass", "hardness", 3000.0, "toughness", 60.0e3, NULL);
+lrg_destruction_material_set_damage_multiplier (armoured, LRG_DAMAGE_TYPE_PIERCE, 0.2);
+#+end_src
+
+*** Loading a mod's material
+:PROPERTIES:
+:CUSTOM_ID: example-load
+:END:
+#+begin_src c
+static LrgDestructionMaterial *
+load_material (const gchar *mod_dir,
+               const gchar *name)
+{
+	g_autofree gchar *file = g_strconcat (name, ".rdmat", NULL);
+	g_autofree gchar *path = g_build_filename (mod_dir, "materials", file, NULL);
+	g_autoptr(GError) error = NULL;
+	LrgDestructionMaterial *m = lrg_destruction_material_new_from_file (path, &error);
+
+	if (m == NULL)
+	{
+		/* fall back to plain stone, but say why */
+		g_warning ("%s: %s", path, error->message);
+		m = lrg_destruction_material_new_preset ("stone", NULL);
+	}
+	return m;
+}
+#+end_src
+
+*** How much does a hit hurt?
+:PROPERTIES:
+:CUSTOM_ID: example-damage
+:END:
+#+begin_src c
+g_autoptr(LrgDestructionMaterial) concrete = lrg_destruction_material_new_preset ("concrete", NULL);
+gdouble per_shot;
+gdouble wall_health;
+
+/* a 3 kJ rifle round: x0.3 for pierce, minus 200 J hardness = 700 J */
+per_shot = lrg_destruction_material_effective_damage (concrete, LRG_DAMAGE_TYPE_PIERCE, 3000.0);
+/* a 30 cm cube of concrete: 300 kJ/m3 x 0.027 m3 = 8.1 kJ, about 12 shots */
+wall_health = lrg_destruction_material_health_for_volume (concrete, 0.3 * 0.3 * 0.3);
+#+end_src
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+Every getter is a field read; =effective_damage()= is three arithmetic operations. Parsing a full =.rdmat= takes about 0.2 ms (release build, measured over 2000 parses); load materials once at level load and share them (they are not copied by destructibles that reference them).
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *Hardness is per event.* A thousand 1 J taps never hurt a material of hardness 2: model abrasion with a lower hardness, not many tiny events.
+- *Toughness is per volume.* Doubling a wall's thickness doubles its health; tune toughness on a reference piece size, not on whole objects.
+- *Strength is in pascals.* A bond's limit is strength x bond area; tiny chunks have tiny bonds, so pick =chunk-size= first, then strengths.
+- *Materials are shared.* Destructibles keep a reference, not a copy: changing a material at run time changes every destructible made of it. Copy first for a one-off.
+- *Name is required in files.* A document without =name= fails, even with a =preset=.
+
+** Using it from the editor
+:PROPERTIES:
+:CUSTOM_ID: editor
+:END:
+Materials are inspector-editable GObjects; the destruction panel's material editor (0.16, see [[file:../../editor/destruction-tools.org][destruction tools]]) creates, edits and saves =.rdmat= files under the project's =materials/= folder.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-destruction-material.c=: the documented defaults; every preset (count, names, sane physics, the gameplay families: radial glass, deformable metal, splintering wood with thermal x2, brick pattern); unknown presets; every property set and read back, notify, empty names ignored; setters ignoring zero and non-finite axes, negative and unknown multipliers; the damage arithmetic (multiplier, hardness, clamping, non-finite energy) and health; copy and equal (colour, scalar and multiplier differences); the =.rdmat= round trip of every preset and of odd values (non-ASCII, quotes, backslashes, tabs and newlines in the name; values needing 17 digits; denormal-range numbers); the =preset= key; 25 parse errors, each with its error code; files (round trip, a missing file, an unwritable path); fuzz: every prefix of a document and 2000 random bit flips never crash and fail only with =LRG_DESTRUCTION_ERROR=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:damage-event.org][Damage events]], [[file:effects.org][Effects]]
+- [[file:../physics/fracture.org][LrgFracture]] (patterns)

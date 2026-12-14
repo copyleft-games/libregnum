@@ -23,6 +23,7 @@
 #include "../graphics/lrg-camera.h"
 #include "../graphics/lrg-camera3d.h"
 #include "../lrg-log.h"
+#include "../destruction/lrg-destruction-world.h"
 
 /* ==========================================================================
  * Internal cross-file hooks (see lrg-entity3d.c)
@@ -809,6 +810,9 @@ struct _LrgWorld3D
 	LrgPhysicsSettings *physics_settings;  /* owned or NULL (defaults) */
 	LrgPhysicsLayers   *physics_layers;    /* owned ref or NULL (default table) */
 
+	/* Destruction (0.16): made on first use, stepped with physics */
+	LrgDestructionWorld *destruction;
+
 	/* Navigation (0.9.0 M6) */
 	LrgNavPolyMesh *navigation;            /* owned ref or NULL */
 	LrgNavCrowd    *nav_crowd;             /* owned, made on first use */
@@ -1062,6 +1066,7 @@ lrg_world3d_dispose (GObject *object)
 	g_clear_object (&self->lightmap);
 	g_clear_pointer (&self->probe_grids, g_ptr_array_unref);
 	/* the tree left above, so every client has unregistered already */
+	g_clear_object (&self->destruction);
 	g_clear_object (&self->physics);
 	g_clear_object (&self->physics_layers);
 	g_clear_pointer (&self->physics_settings, lrg_physics_settings_free);
@@ -1813,6 +1818,32 @@ physics_substep (LrgWorld3D *self,
 	run_physics_hook (self, HOOK_POST, dt);
 	self->physics_syncing = FALSE;
 	flush_transforms (self);
+	if (self->destruction != NULL)
+	{
+		if (lrg_destruction_world_get_dynamics (self->destruction) != self->physics)
+			lrg_destruction_world_set_dynamics (self->destruction, self->physics);
+		lrg_destruction_world_step (self->destruction, dt);
+	}
+}
+
+LrgDestructionWorld *
+lrg_world3d_get_destruction (LrgWorld3D *self)
+{
+	g_return_val_if_fail (LRG_IS_WORLD3D (self), NULL);
+	if (self->destruction == NULL)
+	{
+		self->destruction = lrg_destruction_world_new ();
+		if (self->physics != NULL)
+			lrg_destruction_world_set_dynamics (self->destruction, self->physics);
+	}
+	return self->destruction;
+}
+
+gboolean
+lrg_world3d_has_destruction (LrgWorld3D *self)
+{
+	g_return_val_if_fail (LRG_IS_WORLD3D (self), FALSE);
+	return self->destruction != NULL;
 }
 
 static void
@@ -1849,6 +1880,10 @@ lrg_world3d_set_physics (LrgWorld3D       *self,
 	g_hash_table_remove_all (self->body_entities);
 	g_clear_pointer (&self->contact_index, g_hash_table_unref);
 	physics_apply_step_limits (self);
+	/* destructibles drop their bodies from the old world and rebuild them
+	 * in the new one now, not at the next substep */
+	if (self->destruction != NULL)
+		lrg_destruction_world_set_dynamics (self->destruction, self->physics);
 
 	/* Every client drops what it made in @old; new bodies come lazily. */
 	snap = snapshot_clients (self);

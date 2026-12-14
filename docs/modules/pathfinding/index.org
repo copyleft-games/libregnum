@@ -74,6 +74,7 @@ pathfinding/
 ├── lrg-nav-cell.h/.c       # Navigation cell boxed type
 ├── lrg-nav-grid.h/.c       # Navigation grid GObject
 ├── lrg-nav-poly-mesh.h/.c  # Voxel-baked polygon navigation mesh
+├── lrg-nav-rebaker.h/.c    # Debounced rebakes on a worker thread (0.16)
 ├── lrg-nav-level.h/.c      # Walk and sight queries of one level (doors)
 ├── lrg-nav-bake.h/.c       # .rnav bake settings, baking from an LrgWorld3D (0.9.0)
 ├── lrg-nav-agent.h/.c      # LrgNavAgent and LrgNavCrowd: paths, steering, ORCA (0.9.0)
@@ -113,6 +114,13 @@ See [[file:nav-level.org][Level walk and sight queries]]: =LrgNavLevel= bakes on
 :CUSTOM_ID: nav-bake
 :END:
 See [[file:nav-bake.org][Navigation bake settings]]: =LrgNavBake= is the =.rnav= file of a level (agent, voxels, region filtering, geometry sources and filters, area types with costs, off-mesh links) and bakes an =LrgNavPolyMesh= from an =LrgWorld3D='s mesh renderers and static colliders (closed shapes filled) or explicit triangles, through the bake cache.
+
+** LrgNavRebaker
+:PROPERTIES:
+:CUSTOM_ID: nav-rebaker
+:END:
+
+See [[file:nav-rebaker.org][Rebaking navigation off the main thread]]: =LrgNavRebaker= keeps a bake input of static triangles and keyed dynamic solids (destructible chunks), waits until changes stop, bakes a fresh =LrgNavPolyMesh= on a worker thread and swaps it in on the main thread.
 
 ** Agents, crowds and avoidance (0.9.0)
 :PROPERTIES:

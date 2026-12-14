@@ -58,7 +58,7 @@ cd examples
 |--------+---------|
 | =--scene NAME= | =stream= (default) or =island= |
 | =--seed N= | world seed (default: the recipe's; 7 for the island) |
-| =--view NAME= | camera preset. Stream: =overview=, =ground= (the nearest forest), =lod= (from high up), =highlands=, =desert=, =night= (the ground view at 22:00), =sunset= (the overview at 18:18). Island: =overview=, =house=, =rock=, =night=, =sunset=, =explosion= (the watchtower's base is blown out at frame 30) |
+| =--view NAME= | camera preset. Stream: =overview=, =ground= (the nearest forest), =lod= (from high up), =highlands=, =desert=, =night= (the ground view at 22:00), =sunset= (the overview at 18:18). Island: =overview=, =house=, =rock=, =night=, =sunset=, =explosion= (the watchtower's base is blown out at frame 30), =demolition= (a bridge, a blast wall and the watchtower brought down through =LrgVoxelDestructible=, 0.16) |
 | =--time HOURS= | time of day, 0 .. 24 (default 10). =night= and =sunset= views set 22 and 18.3 |
 | =--no-shadows= | skip the sun's shadow cascades |
 | =--radius N= | stream load radius in chunks (default 14) |
@@ -223,6 +223,20 @@ build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view
 6. *Quick save:*
    - F5 saves the world's simulation state into an =LrgStateBuffer=.
    - F9 loads it back: every chunk edited since is restored from the world's pre-edit copies ([[file:../modules/voxel/save-replay-net.org::#voxel-save-rollback][rollback]]), then the lighting is redone.
+
+*** Demolition (island scene)
+:PROPERTIES:
+:CUSTOM_ID: game-voxel-world-demolition
+:END:
+=--scene island --view demolition= levels a site by the watchtower and builds a stone bridge on two piers, a plank hut and a wall of gold in front of it. Destruction there goes through the engine's [[file:../modules/destruction/voxel.org][LrgVoxelDestructible]] (=destruction_enable_demolition()=): bricks, planks, glass, gold (as metal) and the ground get their materials, the game strength is a quarter of the real one, and pieces settle back after two seconds at rest. Three charges go off (=destruction_charge()=):
+
+1. frame 20, the bridge's left pier: the deck it held snaps and falls in pieces, the left pier with it;
+2. frame 45, in front of the gold wall: metal soaks the blast up (the rays lose its blast resistance), its face cracks, the hut behind it is untouched;
+3. frame 70, the watchtower's foot, a little off centre: the foot goes, and the tower, pushed harder at its base than its top, tips over onto the wall.
+
+[[file:images/game-voxel-world-demolition-before.png]]
+
+[[file:images/game-voxel-world-demolition.png]]
 
 *** The knight (island scene)
 :PROPERTIES:

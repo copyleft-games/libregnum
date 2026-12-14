@@ -1391,6 +1391,28 @@ Registered by =lrg_editor_water_editor_install()= (=src/editor/ui/data/lrg-edito
 | =voxel.create= | =name?=, =model?= (a model file: makes a =voxel-model= node) | ={guid, name, asset}= |
 | =voxel.show= | =tool?= | ={panel, shown, active, node?}= |
 
+** Destruction methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-destruction
+:END:
+0.16.0. Registered by the server (=src/editor/lrg-editor-server-destruction.c=), =destruction.show= by the Destruction panel. They drive the editor's destruction sandbox (=LrgEditorDestruction=): a preview fractures a node's =destructible-mesh3d= settings in its own destruction and dynamics worlds and never changes the level; =destruction.make=, =destruction.anchor= and =destruction.bake= edit the node's component (one undo step each). Most methods return the sandbox stats: ={active, playing, exploded, stress}= plus, with a preview, ={node, chunks, attached, falling, gone, clusters, shards, bonds, broken, max_load}=. Errors: missing or malformed parameters (coordinates that are not three finite numbers, values out of range, an unknown node for =destruction.make=) and =destruction.step= without a preview are =invalid-params=; whatever the sandbox refuses is =failed=: an unknown node or one without the component for =destruction.preview=, a node that is not a cube and has no baked fracture, no preview for =destruction.detonate=, =destruction.anchor= or =destruction.bake=, a material that does not exist, a fracture or file that cannot be read or written. =destruction.make= on a node that already has the component returns ={added: false}= and leaves its material as it is; a material name is checked by the next preview. Bake paths are project relative and stored as given. A preview ends when its node or component goes away or another level opens, and is rebuilt a quarter second after the level changes under it. Actions: =destruction.show=, =destruction.make=, =destruction.preview=, =destruction.play=, =destruction.restore=, =destruction.detonate-tool=, =destruction.stress=, =destruction.anchor-base=, =destruction.clear-anchors=, =destruction.bake=. Tools: [[file:destruction-tools.org][Destruction in the Editor]].
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =destruction.materials= |  | ={materials: [{name, density, tensile, compressive, shear, toughness, hardness, blast_resistance, pattern, deformable}]}= |
+| =destruction.material.save= | =path=, =preset?= (default concrete) | the material and its ={path}= (directories made) |
+| =destruction.make= | =node=, =material?= | ={component, added}= |
+| =destruction.preview= | =node= | stats |
+| =destruction.stop= |  | stats |
+| =destruction.stats= |  | stats |
+| =destruction.detonate= | =position=, =kind?= (explosion, impact, slice), =direction?=, =radius?= (2), =energy?= (5e6) | stats and ={hit}= |
+| =destruction.step= | =steps?= (60, at most 3600: a minute, run synchronously) | stats |
+| =destruction.restore= |  | stats |
+| =destruction.view= | =playing?=, =exploded?= (0 .. 1), =stress?= | stats |
+| =destruction.anchor= | =min=, =max= (metres in the node's frame without its scale), or =clear: true= | stats |
+| =destruction.bake= | =path= | stats and ={path}= |
+| =destruction.show= | =detonate?= | ={node, destructible, previewing, detonate, kind, energy, radius}= |
+
 ** Mixer methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-mixer

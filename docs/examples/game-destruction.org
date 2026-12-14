@@ -1,0 +1,69 @@
+#+title: Destructible town
+#+description: examples/game-destruction.c: a town block whose building, fence and ruined pillars are fractured, stress-carried structures, on diggable terrain, with a car that dents; rocket, sledgehammer, cannonball and cutter
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-13T12:00:00-05:00
+#+updated: 2026-12-13T20:00:00-05:00
+#+version: 0.16
+
+* Destructible town
+:PROPERTIES:
+:CUSTOM_ID: game-destruction
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Destructible town
+#+end_quote
+
+=examples/game-destruction.c= is the 3D side of the [[file:../modules/destruction/index.org][destruction module]]:
+
+- a two-storey building of 14 parts: brick walls with windows and a door, concrete floor slabs, glass panes, all one [[file:../modules/destruction/destructible-mesh.org][LrgDestructibleMesh]] carried by one stress graph (game strength 0.2 of real brick);
+- a wooden fence that splinters, a ruin of stone pillars under a lintel, a concrete barrier;
+- an [[file:../modules/destruction/terrain.org][LrgDestructibleTerrain]] town square that takes craters, with a scorch layer;
+- a car whose panels are an [[file:../modules/destruction/deformation.org][LrgDeformableMesh]] following its body (2 mm steel shell);
+- tools: rocket (explosion), sledgehammer (impact), cannonball (projectile), cutter (slice).
+
+[[file:images/game-destruction-collapse.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: game-destruction-build
+:END:
+=make examples=, then from =examples/=:
+
+#+begin_src sh
+./build/release/examples/game-destruction
+./build/release/examples/game-destruction --view collapse --frames 220 --screenshot collapse.png
+./build/release/examples/game-destruction --view stress --frames 30 --screenshot stress.png
+./build/release/examples/game-destruction --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--view NAME= | =overview=, =building=, =collapse= (the whole front blown out: the building topples), =glass=, =fence=, =pillars=, =stress= (the bond overlay), =debris=, =crater=, =deform= (the car rammed) |
+| =--screenshot FILE=, =--frames N= | fixed 1/60 s steps, save a PNG after N frames and exit |
+| =--width=, =--height= | window size (default 1920 x 1080) |
+| =--unlit= | draw without the light set |
+| =--self-test= | run the collapse headless, check that it broke, exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
+
+Keys: right mouse drag or arrows orbit, the wheel zooms, a left click fires the current tool where the mouse points, 1-4 pick the tool, Tab toggles the stress overlay, R restores everything.
+
+** What it shows
+:PROPERTIES:
+:CUSTOM_ID: game-destruction-shows
+:END:
+- *Structures fail where physics says*: walls under their own weight hold (axial compression keeps bent faces shut, the stress solver's kern rule); a ground floor with one corner blown out stands on the rest; take out the whole front and the building tips over onto it, then splits where it lands.
+- *Craters*: rockets on the square dig bowl-and-rim craters, scorched; [[file:images/game-destruction-crater.png]]
+- *Dents*: the car crumples where it is rammed and keeps the shape; [[file:images/game-destruction-deform.png]]
+- *Glass, splinters, pillars*: every material its own pattern (radial shards, grain-aligned splinters, Voronoi stone).
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: game-destruction-built
+:END:
+One =LrgDestructionWorld= on one =LrgDynamicsWorld= (ground plane, a safety plane below). Parts are boxes cut by window masks and fractured with the material's pattern (=fractured()=, =wall_with_windows()=); =add_part()= adds them to one mesh, whose =prepare()= bonds touching faces. Tools turn into =LrgDamageEvent=s (=fire()=) applied through the world; each frame steps the dynamics, then the destruction world, then draws terrain, the car and each mesh (=lrg_destructible_mesh_draw()=) with an =LrgLightSet=. The stress overlay draws every bond from its solver coloured by load.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: game-destruction-see-also
+:END:
+[[file:destruction-2d.org][2D destruction]], [[file:game-voxel-world.org::#game-voxel-world-demolition][voxel demolition]], [[file:../guides/destruction.org][the destruction guide]], [[file:../editor/destruction-tools.org][destruction in the editor]].

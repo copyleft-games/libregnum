@@ -91,12 +91,14 @@ All commands are under =libregnum-keymap-prefix= (default =C-c L=) in =libregnum
 | =C-c L b=   | =libregnum-tilemap-tool=    | Turn on viewport tile painting with a tool and tile |
 | =C-c L w=   | =libregnum-voxel-tool=      | Pick the viewport voxel tool (and block) of the Voxels panel (0.15.0) |
 | =C-c L W=   | =libregnum-voxel-info=      | A voxel world's counts, brush and blocks in =*libregnum voxels*= (0.15.0) |
+| =C-c L z=   | =libregnum-destruction-preview=  | Fracture the node at point in the editor's destruction sandbox (0.16.0) |
+| =C-c L Z=   | =libregnum-destruction-detonate= | Fire an explosion, impact or cut at a point in the preview and play it (0.16.0) |
 | =C-c L k=   | =libregnum-timeline-key=    | Key a node's transform (=C-u=: one channel + value) |
 | =C-c L a=   | =libregnum-timeline-play=   | Preview-play a timeline                             |
 | =C-c L A=   | =libregnum-timeline-stop=   | Stop the preview (nodes restored)                   |
 | =C-c L h=   | =libregnum-thumbnail=       | Open an asset's thumbnail                           |
 
-Also available: =libregnum-select-node=, =libregnum-rename-node=, =libregnum-create-node=, =libregnum-duplicate-node=, =libregnum-delete-node=, =libregnum-open-scripts=, =libregnum-screenshot=, =libregnum-tilemap-paint=, =libregnum-tilemap-fill=, =libregnum-timeline-ease=, =libregnum-timeline-seek= (see [[file:editor-tools.org][Editor Tools]]), and for voxel worlds =libregnum-voxel-create=, =libregnum-voxel-box=, =libregnum-voxel-import=, =libregnum-voxel-save= (see [[file:voxel-tools.org][Voxel Worlds in the Editor]]). Commands that take a node complete over slash-separated node paths, defaulting to the editor's selection; in the outline they act on the node at point.
+Also available: =libregnum-select-node=, =libregnum-rename-node=, =libregnum-create-node=, =libregnum-duplicate-node=, =libregnum-delete-node=, =libregnum-open-scripts=, =libregnum-screenshot=, =libregnum-tilemap-paint=, =libregnum-tilemap-fill=, =libregnum-timeline-ease=, =libregnum-timeline-seek= (see [[file:editor-tools.org][Editor Tools]]), and for voxel worlds =libregnum-voxel-create=, =libregnum-voxel-box=, =libregnum-voxel-import=, =libregnum-voxel-save= (see [[file:voxel-tools.org][Voxel Worlds in the Editor]]), and for destruction =libregnum-destruction-make=, =libregnum-destruction-stats=, =libregnum-destruction-step=, =libregnum-destruction-restore=, =libregnum-destruction-stop=, =libregnum-destruction-bake= (see [[file:destruction-tools.org][Destruction in the Editor]]). Commands that take a node complete over slash-separated node paths, defaulting to the editor's selection; in the outline they act on the node at point.
 
 ** The outline
 :PROPERTIES:

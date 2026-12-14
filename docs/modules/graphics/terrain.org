@@ -195,3 +195,9 @@ if (lrg_terrain_height_at (ground, player_x, player_z, &y))
 Accessors and helpers not covered above (the header holds the full GIR documentation):
 
 - =lrg_terrain_get_texture_repeat()= - Returns: cells covered by one texture repeat
+
+** Reading chunks back (0.16)
+:PROPERTIES:
+:CUSTOM_ID: reading-chunks
+:END:
+=lrg_terrain_get_chunk_heights (terrain, cx, cz, &n)=, =lrg_terrain_get_chunk_materials()= and =lrg_terrain_get_chunk_variants()= return a chunk's data as given to =lrg_terrain_set_chunk()= (borrowed, valid until the chunk is set again or removed; =NULL= for no such chunk); =lrg_terrain_get_chunk_coords (terrain, &n)= lists every loaded chunk's (cx, cz), sorted by z then x (=g_free()= it). [[file:../destruction/terrain.org][LrgDestructibleTerrain]] digs craters with them.

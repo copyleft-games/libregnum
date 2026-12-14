@@ -14,6 +14,10 @@ Blasting holes, finding what they cut loose, and dropping those pieces as rigid 
 
 [[file:../../examples/images/game-voxel-world-explosion-falling.png]]
 
+#+begin_note
+Since 0.16, [[file:../destruction/voxel.org][LrgVoxelDestructible]] builds on this page's pieces: block materials and health, crack stages, explosions that walls absorb, and a stress graph that drops spans, arms and undercut towers. The calls below stay for direct carving.
+#+end_note
+
 ** Carving and islands
 :PROPERTIES:
 :CUSTOM_ID: voxel-destruction-islands

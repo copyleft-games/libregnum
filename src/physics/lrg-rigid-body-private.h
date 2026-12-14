@@ -50,6 +50,12 @@ typedef struct
     gfloat            shape_width;
     gfloat            shape_height;
     gfloat            shape_radius;
+    gfloat           *poly;           /* POLYGON: local CCW corners, 2 floats each */
+    guint             n_poly;
+    gfloat           *chain;          /* CHAIN: local points, 2 floats each */
+    guint             n_chain;
+    gboolean          chain_loop;
+    gboolean          transient;      /* 0.16: not in the world's state */
 
     /* State */
     gboolean          sleeping;

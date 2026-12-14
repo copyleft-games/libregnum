@@ -40,6 +40,22 @@ G_BEGIN_DECLS
  * @LRG_FOLEY_FOOTSTEP_WATER: a splash with bubbles
  * @LRG_FOLEY_ARMOR_CLINK: a metallic clink of worn armour
  * @LRG_FOLEY_RAIN_LOOP: four seconds of steady rain that loops without a seam
+ * @LRG_FOLEY_IMPACT_STONE: a blow on stone or concrete: a dull knock with a
+ *   few grains falling (0.16)
+ * @LRG_FOLEY_IMPACT_WOOD: a blow on wood: a hollow knock (0.16)
+ * @LRG_FOLEY_IMPACT_GLASS: a tap on glass: a bright, ringing ping (0.16)
+ * @LRG_FOLEY_IMPACT_METAL: a blow on metal: a long clang (0.16)
+ * @LRG_FOLEY_BREAK_STONE: stone breaking: a crack, then crumbling debris
+ *   (0.16)
+ * @LRG_FOLEY_BREAK_WOOD: wood splintering: sharp snaps and falling pieces
+ *   (0.16)
+ * @LRG_FOLEY_SHATTER_GLASS: glass shattering into tinkling shards (0.16)
+ * @LRG_FOLEY_BREAK_METAL: metal tearing: a groan, a screech and a clang
+ *   (0.16)
+ * @LRG_FOLEY_EXPLOSION: a blast: a low boom, a roar and crackling debris
+ *   (0.16)
+ * @LRG_FOLEY_COLLAPSE: a structure coming down: a long rumble full of
+ *   falling chunks (0.16)
  *
  * What lrg_foley_synthesize() makes.
  */
@@ -54,7 +70,17 @@ typedef enum
     LRG_FOLEY_FOOTSTEP_SNOW,
     LRG_FOLEY_FOOTSTEP_WATER,
     LRG_FOLEY_ARMOR_CLINK,
-    LRG_FOLEY_RAIN_LOOP
+    LRG_FOLEY_RAIN_LOOP,
+    LRG_FOLEY_IMPACT_STONE,
+    LRG_FOLEY_IMPACT_WOOD,
+    LRG_FOLEY_IMPACT_GLASS,
+    LRG_FOLEY_IMPACT_METAL,
+    LRG_FOLEY_BREAK_STONE,
+    LRG_FOLEY_BREAK_WOOD,
+    LRG_FOLEY_SHATTER_GLASS,
+    LRG_FOLEY_BREAK_METAL,
+    LRG_FOLEY_EXPLOSION,
+    LRG_FOLEY_COLLAPSE
 } LrgFoleyKind;
 
 LRG_AVAILABLE_IN_ALL

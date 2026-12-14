@@ -1,0 +1,137 @@
+#+title: LrgDestructibleTerrain - Craters in Heightfield Terrain
+#+description: Craters for LrgTerrain in libregnum 0.16: the bowl-and-rim profile, depth from the energy and the ground material, seams between chunks, bedrock, scorched cells, heightfield bodies kept in step, restore and the rollback state.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgDestructibleTerrain
+:PROPERTIES:
+:CUSTOM_ID: terrain
+:END:
+=LrgDestructibleTerrain= (=src/destruction/lrg-destructible-terrain.h=, final GObject, implements [[file:destructible.org][LrgDestructible]] and =LrgSimStateful=) makes an [[file:../graphics/terrain.org][LrgTerrain]] destructible: blasts and heavy impacts dig craters into its heights, scorch the cells inside, and keep one static heightfield body per loaded chunk in step, so debris, characters and vehicles drive into and out of the holes. Overhangs and tunnels cannot exist in a heightfield; dig those in a [[file:../voxel/index.org][voxel world]].
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** The crater
+:PROPERTIES:
+:CUSTOM_ID: concepts-crater
+:END:
+A crater of radius R and depth D changes the height at horizontal distance r from its centre by
+
+#+begin_example
+    bowl(r) = -D (1 - (r / R)²)                 r < R, 0 beyond
+    rim(r)  = rim · D · exp (-((r - R) / (0.35 R))²)
+    change  = bowl(r) + rim(r)                  0 beyond 2 R
+
+        ___           ___
+    ___/   \         /   \___      rim: rim · D at r = R
+            \       /
+             \_____/               bowl: -D (plus a little rim) at r = 0
+#+end_example
+
+=lrg_destructible_terrain_crater_profile()= is the formula. The change is a pure function of the world position of each height sample, so the samples two chunks share on their common edge change alike and no seam opens. No sample goes below #LrgDestructibleTerrain:min-height (bedrock), and no crater is deeper than #LrgDestructibleTerrain:max-depth.
+
+*** Depth from energy
+:PROPERTIES:
+:CUSTOM_ID: concepts-energy
+:END:
+For a damage event, the crater sits under the event (on the terrain's height there). Its radius is the event's radius times #LrgDestructibleTerrain:crater-scale. Its depth makes the bowl hold what the energy can break of the ground:
+
+#+begin_example
+    E_eff  = effective damage of the energy reaching the ground point
+             (lrg_destruction_material_effective_damage: multipliers, hardness)
+    V      = E_eff / toughness             (m³ of ground broken)
+    D      = 2 V / (pi R²)                 (the bowl's volume is pi R² D / 2)
+#+end_example
+
+The default material is the "dirt" preset (toughness 30 kJ/m³): 200 kJ of blast at the ground digs a 0.7 m deep, 3 m wide crater (=/destruction/terrain/blast-crater= checks the centre against this). Slices dig nothing.
+
+*** Scorch and bodies
+:PROPERTIES:
+:CUSTOM_ID: concepts-scorch
+:END:
+With #LrgDestructibleTerrain:scorch-material set, the cells whose centre is within 0.9 R get that terrain material id (give it a texture with =lrg_terrain_set_material_texture()=). With #LrgDestructibleTerrain:collision on (the default) and a dynamics world on the destruction world, every loaded chunk has a static heightfield body (=lrg_physics_shape_new_heightfield()=, bound for contact damage); a crater gives the chunks it changed new shapes. =lrg_destructible_terrain_sync_bodies()= (called by every step) follows chunks the game adds or removes.
+
+*** Restore and state
+:PROPERTIES:
+:CUSTOM_ID: concepts-state
+:END:
+The first time a chunk changes its original heights, materials and variants are kept; =lrg_destructible_restore()= puts them back. The =LrgSimStateful= state is the list of changed chunks (sorted by z, then x) with their current heights and materials, plus the crater count and the state; a load restores the originals, then sets the saved chunks, and fails with =LRG_DESTRUCTION_ERROR_CORRUPT= (changing nothing) for a state of another resolution, unloaded chunks, truncated data or non-finite heights.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_destructible_terrain_new (id, terrain, material)= | the destructible (=material= =NULL=: "dirt") |
+| =lrg_destructible_terrain_get_terrain()= | the terrain |
+| =lrg_destructible_terrain_crater_profile (r, radius, depth, rim)= | the formula |
+| =lrg_destructible_terrain_crater (self, x, z, radius, depth)= | dig one by hand; returns the chunks changed |
+| =lrg_destructible_terrain_get_crater_count()= | craters since the last restore |
+| =lrg_destructible_terrain_get_chunk_body (self, cx, cz, &body)= | a chunk's heightfield body |
+| =lrg_destructible_terrain_sync_bodies()= | bodies for added chunks, none for removed ones |
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =crater-scale= | 0.6 | crater radius / event radius |
+| =max-depth= | 3 | deepest crater (m) |
+| =rim= | 0.25 | rim height / depth |
+| =min-height= | -1e6 | bedrock |
+| =scorch-material= | -1 | terrain material id inside craters (-1: keep) |
+| =collision= | TRUE | heightfield bodies |
+
+=LrgTerrain= gained the accessors it needs (0.16): =lrg_terrain_get_chunk_heights()=, =lrg_terrain_get_chunk_materials()=, =lrg_terrain_get_chunk_variants()= and =lrg_terrain_get_chunk_coords()= (every chunk, sorted).
+
+** Worked example
+:PROPERTIES:
+:CUSTOM_ID: example
+:END:
+#+begin_src c
+static LrgDestructibleTerrain *
+diggable_ground (LrgDestructionWorld *world,
+                 LrgTerrain          *terrain)
+{
+	LrgDestructibleTerrain *ground = lrg_destructible_terrain_new ("ground", terrain, NULL);
+
+	/* scorched earth is terrain material 1; no crater deeper than 1.2 m */
+	g_object_set (ground, "scorch-material", 1, "max-depth", 1.2, NULL);
+	lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (ground), NULL);
+	return ground;
+}
+
+/* every frame, before drawing: lrg_terrain_upload (terrain, NULL); the
+ * changed chunks upload again */
+#+end_src
+
+[[file:../../examples/images/game-destruction-crater.png]]
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+A crater touches the chunks within 2 R: it evaluates the formula per height sample, copies each changed chunk once (=lrg_terrain_set_chunk()= rebuilds its meshes lazily) and rebuilds one heightfield shape per changed chunk. Craters of a few metres in 32 x 32-cell chunks cost well under a millisecond plus the next upload.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *Upload after craters*: call =lrg_terrain_upload()= each frame (it uploads only changed chunks).
+- *Resolution*: a crater smaller than about four cells looks blocky; use finer chunks where craters matter.
+- *Anchors are not terrain*: a building standing over a crater does not lose its ground anchor; blast the building too.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-destruction-terrain-deform.c=: the profile's values; a crater over the corner of four chunks (bedrock clamp, the formula, identical seam samples, scorched cells, nothing where nothing is loaded) and restore; a blast's crater depth from energy against the dirt preset's toughness, a slice digging nothing; heightfield bodies (a ray down hits the crater floor), the state round trip (and truncation refused), a removed chunk losing its body, collision off; the terrain's new accessors.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:../graphics/terrain.org][LrgTerrain]]
+- [[file:destruction-world.org][LrgDestructionWorld]]
+- [[file:deformation.org][LrgDeformableMesh]]

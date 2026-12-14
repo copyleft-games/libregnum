@@ -13,7 +13,9 @@ description: >
   (.rfoley), generating still images (posters, portraits, thumbnails,
   reel frames) with the image or HDR canvas, building voxel worlds or
   voxel art (chunks, block registries, .vox/.qb models, rigged voxel
-  characters), controlling or scripting the editor, or hacking on the
+  characters), making environments destructible (breakable meshes,
+  collapsing buildings, craters, debris, .rdmat materials, damage
+  events), controlling or scripting the editor, or hacking on the
   libregnum codebase itself.
 ---
 
@@ -31,6 +33,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - `references/music.md`: composing songs and sound effects through the editor (song.*, foley.*): discovery, `song.apply` batches, mixing by render numbers, export
 - `references/cross-targets.md`: building and testing for Windows, Linux aarch64 and Android (build containers, profiles, APKs) and the rules that keep the native build unchanged
 - `references/voxel.md`: voxel worlds and voxel assets (0.15): chunks, worlds, block registries and palettes, ray casts, edit batches, region saves, meshing, rendering, generation, streaming, flood-fill lighting, models (.rvoxel/.vox/.qb), voxelizing, skeleton rigs, collision, pathfinding, destruction, saves/rollback, world3d components and level kinds; rules that keep them deterministic and thread safe
+- `references/destruction.md`: destructible environments (0.16): materials and `.rdmat`, damage events, the `LrgDestructible` interface, the destruction world (routing, queueing, contact damage, event log, rollback), debris budgets and the default effects; fracture, structures and the stress solver, dents and craters, 2D pixel terrain, tilemaps and sprite shatter, voxel destruction, network and replays, the editor Destruction panel and `lrgeditorctl destruction`; the determinism rules
 - `references/image-quality.md`: generating polished still images on the CPU (quality canvas and supersampling, HDR shading with SDFs and band-limited noise, the CPU post stack and tone maps, `LrgFrameLayout` checks), checklists and snippets; the reference scenes are `examples/cookbook/`
 
 ## When to Use
@@ -41,6 +44,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - The user wants to script the editor from bash, Emacs or another program (IPC socket).
 - The user wants to author a material, animation graph, cutscene, ragdoll, navmesh, behaviour tree, particle effect, terrain, mixer, tileset, visual script, song or sound effect for a libregnum game.
 - The user is building a voxel game or voxel assets (block worlds, digging/building, `.vox`/`.qb` models, voxel characters): read `references/voxel.md`.
+- The user wants things to break (walls, props, buildings, terrain, glass, metal, 2D terrain, voxel worlds), debris, damage, explosions or `.rdmat` materials: read `references/destruction.md`.
 - Building, testing or changing libregnum's C code (engine, editor, GUI toolkit, music/audio, tools).
 - Building libregnum for another platform (`make WINDOWS=1`, `ARM64=1`, `ANDROID=1`, an APK), or changing the build system.
 
@@ -110,6 +114,7 @@ Step-by-step recipes live in `references/workflows.md` (music in `references/mus
 | Songs and sound effects (`.rsong`, `.rfoley`) | `references/music.md` | `song.apply`, `song.render`, `song.export`, `foley.*` |
 | Voxel worlds, blocks, edits, saves, streaming, lighting, models, rigs | `references/voxel.md` | `LrgVoxelWorld`, `LrgVoxelModel`, `LrgVoxelRig` |
 | Building voxel worlds in the editor (Voxels panel, brush, import/export) | Voxel worlds (`references/workflows.md`) | `voxel.create`, `voxel.box`, `voxel.apply`, `voxel.save` |
+| Destruction: materials, damage events, destructibles, debris, effects | `references/destruction.md` | `LrgDestructionWorld`, `LrgDamageEvent`, `LrgDestructionMaterial` |
 | New engine-backed asset of any kind | Engine-backed assets | `asset new KIND` |
 
 Common rules across these tools: every edit is one undo step (file documents: `data undo PATH`; level edits: `undo`); saves write the engine's canonical bytes (YAML comments in those files are not kept); textures, bakes that need GL, and screenshots need a windowed editor; never call `song.play` / `foley.play` / `play start` in CI unless asked. Play-in-editor uses the same runtime renderer games use (section "Play-in-editor" in `references/workflows.md`).

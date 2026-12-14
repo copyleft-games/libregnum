@@ -1,0 +1,230 @@
+#+title: 2D Destruction - Pixel Terrain, Tilemaps and Shattering Sprites
+#+description: The 2D destructibles of libregnum 0.16: LrgDestructibleTerrain2D (carved pixel terrain, marching-squares chain outlines, falling islands), LrgDestructibleTilemap (tile health, damage stages, stress-driven collapse) and LrgSpriteShatter (Voronoi pieces as polygon bodies), all on the 2D contact solver.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* 2D destruction
+:PROPERTIES:
+:CUSTOM_ID: destruction-2d
+:END:
+Three [[file:destructible.org][LrgDestructible]] types cover the usual kinds of 2D game world. All three also implement =LrgSimStateful=, take events from the same [[file:destruction-world.org][LrgDestructionWorld]] as the 3D ones (one explosion can carve the ground, knock a tower down and shatter a window at once), and drop their pieces into an [[file:../physics/physics-world.org][LrgPhysicsWorld]] whose [[file:../physics/physics-world.org::#contact-solver-2d][contact solver]] is on.
+
+| Type | For | Pieces |
+|------+-----+--------|
+| =LrgDestructibleTerrain2D= | artillery and digging games: ground made of pixels | islands cut loose fall as polygon bodies with their own pixels |
+| =LrgDestructibleTilemap= | forts, castles, platformer levels made of tiles | broken and unsupported tiles fall as box bodies with their tile picture |
+| =LrgSpriteShatter= | windows, crates, statues, any single sprite | convex Voronoi pieces with their part of the texture |
+
+*Rollback*: the falling pieces (terrain islands, debris tiles, shards) and the outline and tile bodies are /transient/ bodies (=lrg_rigid_body_set_transient()=): the physics world's own state leaves them out and each destructible saves its pieces (outline, pixels, motion, age) and recreates them on load, so the world and its destructibles load in either order and a rolled-back run sees the same pieces. A destructible's own =lrg_rigid_body_set_transient()= bodies are its business; do not hold on to them across a load.
+
+2D events use =position[0]= and =position[1]= in world units; =position[2]= is 0 and the targets span z from -1 to 1. The y axis points down, like the 2D physics world's default gravity.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Pixel terrain
+:PROPERTIES:
+:CUSTOM_ID: pixel-terrain
+:END:
+The terrain is a grid of bytes, one per pixel: 0 is air, anything else an index into a 255-entry palette that gives the colour and whether the material is bedrock (never carved, and what touches it stays up). =fill_rect()= and =fill_heights()= paint it; painting is authoring, so it also becomes what =restore()= gives back. Carving (=carve_circle()=, =carve_polygon()=, or damage) removes the destructible pixels whose centres are inside.
+
+After a change the next =update()= (or the destruction world's step) does two things:
+
+1. *Islands.* A flood fill from the bottom row and from bedrock marks the supported pixels; every other connected group (4-neighbours) falls. A group smaller than =min-island= pixels turns to dust; a bigger one becomes a dynamic polygon body, the convex hull of its pixels cut down to at most 32 corners, drawn with its own pixels. The oldest go past =max-islands=, and each lives =island-lifetime= seconds.
+2. *Outlines.* The pixels are cut into 64 x 64 chunks. A changed chunk runs marching squares over the pixel centres (outside the terrain counts as air, so the border closes), stitches the segments into polylines, simplifies them (Douglas-Peucker, =simplify= pixels) and makes each a static chain body. A chunk owns the cells whose lower-right pixel it holds, so every segment belongs to exactly one chunk and polylines meet end to end at chunk borders: the outline is watertight.
+
+#+begin_example
+ pixels (# solid)      marching squares        chains, simplified
+ . . . . . .           . . . . . .
+ . . # # . .           . ./‾‾\. .               /‾‾\
+ . # # # # .    ->     ./      \.      ->      /    \
+ # # # # # #           /        \             /      \
+#+end_example
+
+A hit through the destruction world carves a disc whose area holds the damage the energy does to the ground: \(\pi r^2 = E_{eff} / toughness\) (one metre deep), scaled by =crater-scale= and capped at the event's radius. Falling pieces nearby get the event's impulse.
+
+*** Breakable tilemaps
+:PROPERTIES:
+:CUSTOM_ID: tilemap
+:END:
+=LrgDestructibleTilemap= takes one layer of an orthogonal [[file:../tilemap/index.org][LrgTilemap]] (other orientations are refused). Its tiles' behaviour comes from tileset data (tile ids are the 1-based ids layers store):
+
+| Key | Type | Meaning | Default |
+|-----+------+---------+---------|
+| =health= | double | hit points | the material's health for one cell of =depth= |
+| =material= | string | a [[file:material.org][material preset]] for this tile | the destructible's material ("stone") |
+| =damaged_tile= | int | shown at or below half health (flip bits kept) | none |
+| =destroyed_tile= | int | left behind when the tile is broken (rubble) | empty |
+| =anchor= | bool | holds what rests on it | false (the bottom row always anchors) |
+| =indestructible= | bool | never takes damage | false |
+
+Every solid tile of the intact picture is a node of an [[file:stress-solver.org][LrgStressSolver]] at the cell centre, in metres with y up (=units-per-meter= converts map units: 32 for 32-pixel tiles that are a metre), mass = density x cell area x =depth=. Edge neighbours are bonded with the weaker material's limits over an area of edge length x =depth=. When something changes, each later step solves once, breaks up to four of the most overloaded bonds, and drops every island without an anchor, tile by tile, so a fortress comes down over several frames, not at once. Broken tiles leave =destroyed_tile=; fallen tiles leave nothing.
+
+The graph sees statics: a T-shaped tower is a fair test of it. With 1 m stone tiles a five-tile arm puts 383 kN m on its root bond, 2.3 MPa of bending tension against stone's 5 MPa (load 0.46): it holds; at =strength-scale= 0.2 it snaps, while the tower's foot, pressed by 0.41 MPa against 100 MPa, stands. An L shape would load the tower as much as the arm: build symmetric if you want only the arms to go.
+
+*** Shattering sprites
+:PROPERTIES:
+:CUSTOM_ID: sprite-shatter
+:END:
+=LrgSpriteShatter= is a w x h rectangle (centred on its position, rotated) that breaks when an event's energy at its centre, after its material, reaches its health (=health_for_volume()= of w x h x =depth=). The pieces are a Voronoi diagram clipped to the rectangle: each cell starts as the rectangle and is cut by the bisector half-plane of its seed against every other seed, so cells are convex and their areas sum to the rectangle's exactly. Half of the =pieces= seeds are spread evenly, half gather round the hit, so the pieces are small there, like glass. An alpha mask drops pieces that cover under 5 % opaque texels (a round plate leaves no square corners). Each piece is a polygon body centred on its centroid, flying from the hit at the speed the event's impulse gives the whole sprite, less further away.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+*** LrgDestructibleTerrain2D
+| Function | Purpose |
+|----------+---------|
+| =lrg_destructible_terrain2d_new (id, w, h, pixel_size, material)= | all-air terrain (=NULL= for a bad size); material default "dirt" |
+| =lrg_destructible_terrain2d_get_width()=, =lrg_destructible_terrain2d_get_height()= | size in pixels |
+| =lrg_destructible_terrain2d_set_origin (x, y)= | world position of the top-left corner |
+| =lrg_destructible_terrain2d_set_palette (index, rgba, indestructible)= | colour and bedrock flag of a material index |
+| =lrg_destructible_terrain2d_get_pixel (x, y)= | the index at a pixel (0 = air, also outside) |
+| =lrg_destructible_terrain2d_fill_rect (x, y, w, h, index)=, =lrg_destructible_terrain2d_fill_heights (heights, n, index)= | paint (authoring) |
+| =lrg_destructible_terrain2d_carve_circle (x, y, r)=, =lrg_destructible_terrain2d_carve_polygon (points, n_floats)= | carve in world units; return pixels removed |
+| =lrg_destructible_terrain2d_get_solid_count()= | pixels that are not air |
+| =lrg_destructible_terrain2d_set_physics (world)= | where outlines and islands live |
+| =lrg_destructible_terrain2d_update()= | rebuild islands and dirty outlines now |
+| =lrg_destructible_terrain2d_get_outline_count()=, =lrg_destructible_terrain2d_get_outline (i, &n_floats, &loop)= | the chain polylines, world space |
+| =lrg_destructible_terrain2d_get_island_count()= | falling pieces with a body |
+| =lrg_destructible_terrain2d_draw()=, =lrg_destructible_terrain2d_release_gpu()= | textures per chunk and island, made on use |
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =simplify= | 0.75 | outline tolerance in pixels |
+| =min-island= | 12 | smaller falling groups turn to dust |
+| =island-lifetime= | 20 | seconds (0: forever) |
+| =max-islands= | 64 | oldest go first |
+| =crater-scale= | 1 | multiplies the carved radius |
+| =units-per-meter= | 1 | world units per metre (craters, masses, push speeds) |
+
+*** LrgDestructibleTilemap
+| Function | Purpose |
+|----------+---------|
+| =lrg_destructible_tilemap_new (id, tilemap, layer, material)= | =NULL= when the layer does not exist |
+| =lrg_destructible_tilemap_get_tilemap()= | the map |
+| =lrg_destructible_tilemap_rebuild()= | take the layer as the intact picture again |
+| =lrg_destructible_tilemap_get_health (x, y)=, =lrg_destructible_tilemap_damage_tile (x, y, amount)= | per-tile hit points; =TRUE= when it broke |
+| =lrg_destructible_tilemap_get_broken_count()= | tiles broken or fallen |
+| =lrg_destructible_tilemap_get_solver()=, =lrg_destructible_tilemap_get_node_cell (node, &x, &y)= | the stress graph, for overlays |
+| =lrg_destructible_tilemap_set_physics (world)=, =lrg_destructible_tilemap_get_debris_count()=, =lrg_destructible_tilemap_draw_debris()= | debris tiles |
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =units-per-meter= | 1 | map units per metre (rebuilds the graph) |
+| =depth= | 1 | tile thickness in metres (rebuilds the graph) |
+| =strength-scale= | 1 | multiplies every bond limit |
+| =debris-lifetime= | 10 | seconds (0: forever) |
+| =max-debris= | 256 | oldest go first |
+| =structural= | TRUE | run the stress graph |
+| =collision= | TRUE | a static box per standing tile in the physics world |
+
+*** LrgSpriteShatter
+| Function | Purpose |
+|----------+---------|
+| =lrg_sprite_shatter_new (id, w, h, material)= | material default "glass" |
+| =lrg_sprite_shatter_set_transform (x, y, rotation)= | place the intact sprite |
+| =lrg_sprite_shatter_set_texture (texture, source)=, =lrg_sprite_shatter_set_alpha_mask (alpha, n, w, h)= | look and shape |
+| =lrg_sprite_shatter_set_physics (world)= | where pieces live (moving them along when changed) |
+| =lrg_sprite_shatter_shatter (x, y, speed)= | break now; returns the piece count |
+| =lrg_sprite_shatter_is_broken()=, =lrg_sprite_shatter_get_piece_count()=, =lrg_sprite_shatter_get_piece (i, &n_floats)=, =lrg_sprite_shatter_get_piece_body (i)= | the pieces |
+| =lrg_sprite_shatter_draw()= | intact or in pieces, textured through rlgl |
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =pieces= | 16 | Voronoi seeds |
+| =seed= | 1 | same seed and hit, same pieces |
+| =depth= | 0.01 | thickness in metres (mass, health) |
+| =piece-lifetime= | 8 | seconds (0: forever) |
+| =units-per-meter= | 1 | world units per metre (area, mass, health, piece speeds) |
+
+** Worked example
+:PROPERTIES:
+:CUSTOM_ID: example
+:END:
+Rolling hills, a tile tower and a window in one destruction world; one explosion reaches all three.
+
+#+begin_src C
+static void
+build_2d_scene (LrgPhysicsWorld     *physics,
+                LrgDestructionWorld *world,
+                LrgTilemap          *map)
+{
+	g_autoptr(LrgDestructibleTerrain2D) ground = NULL;
+	g_autoptr(LrgDestructibleTilemap)   fort = NULL;
+	g_autoptr(LrgSpriteShatter)         window = NULL;
+	g_autoptr(LrgDamageEvent)           shell = NULL;
+	const guint8                        rock[4] = { 70, 70, 80, 255 };
+	gint                                heights[640];
+	gdouble                             at[3] = { 30.0, 22.0, 0.0 };
+	gint                                x;
+
+	g_object_set (physics, "contact-solver", TRUE, NULL);
+
+	/* 64 m of ground at 10 cm a pixel, bedrock at the bottom */
+	ground = lrg_destructible_terrain2d_new ("ground", 640, 320, 0.1f, NULL);
+	for (x = 0; x < 640; x++)
+		heights[x] = 200 + (gint) (30.0 * sin (x * 0.02));
+	lrg_destructible_terrain2d_fill_heights (ground, heights, 640, 1);
+	lrg_destructible_terrain2d_set_palette (ground, 2, rock, TRUE);
+	lrg_destructible_terrain2d_fill_rect (ground, 0, 300, 640, 20, 2);
+	lrg_destructible_terrain2d_set_physics (ground, physics);
+	lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (ground), NULL);
+
+	/* the fort: layer 0 of a map with 32-pixel tiles that are a metre */
+	fort = lrg_destructible_tilemap_new ("fort", map, 0, NULL);
+	if (fort != NULL)
+	{
+		g_object_set (fort, "units-per-meter", 32.0, NULL);
+		lrg_destructible_tilemap_set_physics (fort, physics);
+		lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (fort), NULL);
+	}
+
+	/* a 1.2 x 0.8 m pane */
+	window = lrg_sprite_shatter_new ("window", 1.2f, 0.8f, NULL);
+	lrg_sprite_shatter_set_transform (window, 31.0f, 21.0f, 0.0f);
+	lrg_sprite_shatter_set_physics (window, physics);
+	lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (window), NULL);
+
+	/* one shell: a crater, maybe some tiles, certainly the window */
+	shell = lrg_damage_event_new_explosion (at, 3.0, 2.0e5);
+	lrg_destruction_world_apply_damage (world, shell, NULL);
+}
+#+end_src
+
+Each frame step the physics world, then the destruction world (=lrg_destruction_world_step()=, which steps every destructible: outlines, islands, the tile structure, lifetimes), then draw: the map, =lrg_destructible_terrain2d_draw()=, =lrg_destructible_tilemap_draw_debris()= and =lrg_sprite_shatter_draw()= inside your 2D camera. [[file:../../../examples/destruction-2d.c][examples/destruction-2d.c]] is the full program.
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+- A carve rebuilds only the outline chunks it touched (and their neighbours: border cells read their pixels), but the island flood visits every pixel: about 9 ms per carve and update for a 2048 x 1024 terrain (2 M pixels, one core, release build). Several carves in one step share one update. Keep terrains near a million pixels for 60 Hz, or split very wide worlds into several terrains side by side.
+- Island bodies are convex hulls, so a C-shaped falling piece collides as its hull; its pixels still draw exactly.
+- A tilemap's graph has one node per intact tile; each step after a change costs one conjugate-gradient solve (64 iterations at most) over all of it: about 30 ms for a 100 x 60 map solid with tiles (6000 nodes), well under a millisecond for a fortress of a few hundred tiles. Give big maps a separate destructible layer for what can collapse, or turn =structural= off.
+- Sprite pieces cost n² clips to build (16 pieces: 240) once, at the shatter.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- Turn the physics world's =contact-solver= on, or islands, debris tiles and pieces fall through everything (the world only reports overlaps without it).
+- Pixel sizes, tile sizes and sprite sizes are world units; materials, energies and the stress graph are metres. All three types take =units-per-meter=; set it the same on each in a world that is not in metres, and give the physics world gravity in the same units (9.81 pixels/s² falls very slowly). Tilemaps draw tiles at their texture size, so a map of 32-pixel tiles lives naturally in a 32-units-a-metre world.
+- The tilemap reads tileset data of the *intact* tile; the =damaged_tile= stage does not need its own data.
+- A tile layer edited by hand needs =rebuild()= (it becomes the new intact picture). A terrain painted with =fill_rect()= becomes the new restore picture by itself; carving does not.
+- Fast small debris can pass a thin chain in one step: there is no continuous collision in the 2D world.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-destruction-2d.c=: carve counts against a brute-force pixel count (circle, concave polygon, bedrock spared), watertight outlines across chunk borders (every open end shared by exactly one other), one closed loop for a block, dust without physics, bedrock holding a ledge, an island falling and resting on the outline, crater size growing with energy, terrain state round trips byte for byte and refusing truncated or wrong-size data; tile health and stages, a T tower collapsing when its foot goes, arms snapping from overload at a fifth of stone's strength while the tower stands, explosions, tilemap state; sprite pieces tiling the sprite (convex, inside, areas summing to w x h), determinism by seed, alpha masks, bodies flying from the hit, the damage threshold and the shatter state. =tests/test-physics2d-contacts.c= covers the contact solver underneath.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:index.org][Destruction overview]], [[file:destruction-world.org][the destruction world]], [[file:stress-solver.org][the stress solver]].
+- [[file:../physics/physics-world.org::#contact-solver-2d][The 2D contact solver]], [[file:../physics/rigid-body.org::#polygon-shape][polygon]] and [[file:../physics/rigid-body.org::#chain-shape][chain]] shapes.
+- [[file:../tilemap/index.org][Tilemaps]].

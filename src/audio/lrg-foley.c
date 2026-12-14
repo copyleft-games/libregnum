@@ -30,14 +30,26 @@ G_DEFINE_ENUM_TYPE (LrgFoleyKind, lrg_foley_kind,
     G_DEFINE_ENUM_VALUE (LRG_FOLEY_FOOTSTEP_SNOW, "footstep-snow"),
     G_DEFINE_ENUM_VALUE (LRG_FOLEY_FOOTSTEP_WATER, "footstep-water"),
     G_DEFINE_ENUM_VALUE (LRG_FOLEY_ARMOR_CLINK, "armor-clink"),
-    G_DEFINE_ENUM_VALUE (LRG_FOLEY_RAIN_LOOP, "rain-loop"))
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_RAIN_LOOP, "rain-loop"),
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_IMPACT_STONE, "impact-stone"),
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_IMPACT_WOOD, "impact-wood"),
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_IMPACT_GLASS, "impact-glass"),
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_IMPACT_METAL, "impact-metal"),
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_BREAK_STONE, "break-stone"),
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_BREAK_WOOD, "break-wood"),
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_SHATTER_GLASS, "shatter-glass"),
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_BREAK_METAL, "break-metal"),
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_EXPLOSION, "explosion"),
+    G_DEFINE_ENUM_VALUE (LRG_FOLEY_COLLAPSE, "collapse"))
 
 /* ==========================================================================
  * The kinds
  * ========================================================================== */
 
 static const gdouble durations[] = {
-    0.24, 0.22, 0.24, 0.26, 0.32, 0.36, 0.30, 0.42, 0.60, 4.0
+    0.24, 0.22, 0.24, 0.26, 0.32, 0.36, 0.30, 0.42, 0.60, 4.0,
+    /* 0.16 destruction sounds */
+    0.40, 0.35, 0.60, 1.00, 1.40, 1.00, 1.20, 1.40, 2.20, 3.00
 };
 
 gdouble

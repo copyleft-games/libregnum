@@ -1,0 +1,138 @@
+#+title: LrgDeformableMesh - Metal That Dents
+#+description: Plastic deformation in libregnum 0.16: dents whose depth follows the energy against the material's yield strength (solids and thin shells), bounded by the maximum deformation, smooth normals, convex collision refit, following a body (vehicles), tearing along a fracture, the deformable3d component and the rollback state.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgDeformableMesh
+:PROPERTIES:
+:CUSTOM_ID: deformation
+:END:
+=LrgDeformableMesh= (=src/destruction/lrg-deformable-mesh.h=, final GObject, implements [[file:destructible.org][LrgDestructible]] and =LrgSimStateful=) is a mesh that deforms where it is hit instead of breaking: a car door, a steel drum, a shipping container, a lamp post. Its vertices move in by a depth the hit's energy buys against the material's yield strength, never further than the material's maximum deformation from where they started; normals and the convex collision shape follow. Past its tear energy it tears apart along a fracture.
+
+[[file:../../examples/images/game-destruction-deform.png]]
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** A dent
+:PROPERTIES:
+:CUSTOM_ID: concepts-dent
+:END:
+=lrg_deformable_mesh_dent (mesh, point, direction, radius, depth)= moves every vertex within =radius= of =point= by
+
+#+begin_example
+    depth · (1 - (d / r)²)²      along direction (a blast, direction NULL: away from point)
+#+end_example
+
+then pulls it back to within the material's maximum deformation (=lrg_destruction_material_get_max_deformation()=) of its rest position, so repeated hits flatten a panel but never push it through. Dents move vertices, so a mesh needs finely spaced vertices to dent smoothly: =lrg_deformable_mesh_set_box (mesh, half, subdivisions)= builds a box whose faces are grids of shared vertices (6 n² + 2 vertices).
+
+*** Depth from energy
+:PROPERTIES:
+:CUSTOM_ID: concepts-energy
+:END:
+For a damage event the dent sits at the point of the mesh's box nearest the event, with radius #LrgDeformableMesh:dent-radius (half the event radius for a blast when larger) and depth
+
+#+begin_example
+    E_eff = effective damage (multipliers, hardness) of the energy there
+    depth = min (max deformation, E_eff / (yield · pi r²))
+#+end_example
+
+energy per area against the stress the metal yields at. A solid block of steel (yield 250 MPa) barely dents. A *shell* (#LrgDeformableMesh:thickness t, e.g. a 2 mm car panel) bends instead of being crushed: its effective yield is yield · 3 (t / r)², so a 600 J blow on a 2 mm panel dents it 6.5 cm (=/destruction/deform/dent-from-energy=). Materials not marked deformable (=lrg_destruction_material_get_deformable()=) take damage but do not dent.
+
+*** Following a body
+:PROPERTIES:
+:CUSTOM_ID: concepts-body
+:END:
+=lrg_deformable_mesh_set_body()= makes the mesh follow a body of the destruction world's dynamics world (a car): the mesh's frame is the body's, every dent gives the body a new convex hull shape (=lrg_dynamics_world_set_shape()=), and the body's contacts become damage, so a car that crashes dents where it hit. Without a body the mesh stands at =lrg_deformable_mesh_set_transform()= and gets a static hull body of its own (#LrgDeformableMesh:static-body).
+
+*** Tearing
+:PROPERTIES:
+:CUSTOM_ID: concepts-tear
+:END:
+The effective damage adds up (=lrg_deformable_mesh_get_damage()=). Once it reaches #LrgDeformableMesh:tear-energy (0: the material's health for the mesh's volume) the mesh is destroyed; with a fracture of its shape (=lrg_deformable_mesh_set_tear_fracture()=) its chunks fly as debris bodies.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_deformable_mesh_new (id, material)= | =material= =NULL=: "metal" |
+| =lrg_deformable_mesh_set_mesh (self, n_vertices, positions, n_indices, indices, error)= | any mesh in its own frame |
+| =lrg_deformable_mesh_set_box (self, half_extents, subdivisions, error)= | a subdivided box |
+| =lrg_deformable_mesh_set_transform()=, =lrg_deformable_mesh_get_transform()= | placement (the body's when following one) |
+| =lrg_deformable_mesh_set_body()=, =lrg_deformable_mesh_get_body()= | follow a body (=G_MAXUINT=: none) |
+| =lrg_deformable_mesh_set_tear_fracture()= | what it tears into |
+| =lrg_deformable_mesh_dent (self, point, direction, radius, depth)= | a dent by hand; returns the vertices moved |
+| =lrg_deformable_mesh_get_positions()=, =lrg_deformable_mesh_get_normals()=, =lrg_deformable_mesh_get_indices()= | the deformed mesh |
+| =lrg_deformable_mesh_get_max_displacement()=, =lrg_deformable_mesh_get_damage()=, =lrg_deformable_mesh_get_volume()= | how bent it is |
+| =lrg_deformable_mesh_set_color()=, =lrg_deformable_mesh_set_shader()=, =lrg_deformable_mesh_get_gpu_mesh()=, =lrg_deformable_mesh_draw()=, =lrg_deformable_mesh_release_gpu()= | drawing (the GPU mesh is updated in place after dents) |
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =dent-radius= | 0.3 | smallest dent radius (m) |
+| =thickness= | 0 | 0: solid; > 0: shell wall thickness (m) |
+| =tear-energy= | 0 | J of damage that tears it (0: the material's health for its volume) |
+| =static-body= | TRUE | a static hull body when following none |
+
+The rollback state is the deformed vertices, the damage, the state and the torn pieces' bodies; a load fails with =LRG_DESTRUCTION_ERROR_CORRUPT= and changes nothing on a state of another mesh or truncated data.
+
+** The deformable3d component
+:PROPERTIES:
+:CUSTOM_ID: component
+:END:
+=LrgDeformableComponent= (=src/world3d/components/lrg-deformable-component.h=, registry name =deformable3d=, =lrg_deformable_component_new()=) turns a cube entity into a deformable box of its size (times its scale) with =subdivisions= (default 8) and =material= (default "metal"): with an =LrgRigidBodyComponent= it follows that body, otherwise it is static. It joins the world's destruction world on its first fixed update (=lrg_deformable_component_join()= to do it earlier), turns the mesh renderer off and draws the dented mesh. =lrg_deformable_component_get_deformable()= gives the mesh.
+
+** Worked example
+:PROPERTIES:
+:CUSTOM_ID: example
+:END:
+#+begin_src c
+static LrgDeformableMesh *
+make_car (LrgDestructionWorld *world,
+          LrgDynamicsWorld    *physics)
+{
+	g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (2.0f, 0.7f, 1.0f);
+	LrgDeformableMesh         *car = lrg_deformable_mesh_new ("car", NULL);
+	const gfloat               half[3] = { 2.0f, 0.7f, 1.0f };
+	const gfloat               at[3] = { 0.0f, 0.75f, 0.0f };
+	guint                      body;
+
+	lrg_deformable_mesh_set_box (car, half, 10, NULL);
+	g_object_set (car, "thickness", 0.002, "dent-radius", 0.5, NULL);   /* 2 mm steel panels */
+	lrg_dynamics_world_add_body (physics, box, LRG_DYNAMICS_BODY_DYNAMIC, 1200.0f, at, NULL, &body, NULL);
+	lrg_deformable_mesh_set_body (car, body);                           /* before adding: crashes dent */
+	lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (car), NULL);
+	return car;
+}
+#+end_src
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+A dent visits every vertex once and recomputes the normals (one pass over the triangles) and the hull (=lrg_physics_shape_new_convex_hull()= over the vertices): well under a millisecond for a 10 x 10-subdivided box (602 vertices). The GPU mesh uses dynamic buffers updated in place.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *Few vertices, no dent*: an 8-corner box can only pinch a corner; subdivide.
+- *Solid metal does not dent* under game-sized hits; set =thickness= for panels.
+- *Set the body before adding the mesh to a world*, or its contacts are not routed.
+- *The collision hull is convex*: a deep dent in a concave spot does not hollow the collision shape.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-destruction-terrain-deform.c=: the subdivided box (98 vertices for n = 4, the box's volume, unit normals, bad input refused); dents in reach only, capped at the maximum deformation, blasts pushing outward, restore; the dent depth of an impact against the formula (a shell, below the cap); following a dynamic body (its transform, a new hull after a dent) and tearing into five debris pieces, restored; a static prop's own body, the state round trip and truncation refused, headless drawing; the =deformable3d= component denting through the world's destruction world, its errors and leaving the world.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:material.org][LrgDestructionMaterial]]: yield strength, maximum deformation
+- [[file:destructible-mesh.org][LrgDestructibleMesh]], [[file:terrain.org][LrgDestructibleTerrain]]

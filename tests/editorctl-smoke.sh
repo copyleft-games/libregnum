@@ -555,6 +555,21 @@ check 'voxel export' "$(ctl voxel export "${work}/game/voxels/cube.vox" 'from=[0
 check 'voxel import' "$(ctl voxel import "${work}/game/voxels/cube.vox" 'at=[30,0,30]' --node blocks -o json)" '"changed" : 27'
 check 'voxel save' "$(ctl voxel save -o json)" '"saved" : true'
 check 'voxel show' "$(ctl voxel show tool=add -o json)" '"voxels"'
+# destruction.* (0.16.0): a wall made destructible, previewed, blasted, baked
+ctl create node Ruin --primitive cube location=0,1.5,0 >/dev/null
+check 'destruction materials' "$(ctl destruction materials -o json)" '"brick"'
+check 'destruction material-save' "$(ctl destruction material-save materials/mine.rdmat glass -o json)" '"glass"'
+check 'destruction make' "$(ctl destruction make material=brick --node Ruin -o json)" '"added" : true'
+check 'destruction preview' "$(ctl destruction preview --node Ruin -o json)" '"active" : true'
+check 'destruction stats' "$(ctl destruction stats -o json)" '"bonds"'
+check 'destruction view' "$(ctl destruction view exploded=0.5 stress=true -o json)" '"stress" : true'
+check 'destruction detonate' "$(ctl destruction detonate 'position=[0,0.3,0]' radius=1.5 energy=3e7 -o json)" '"hit" : 1'
+check 'destruction step' "$(ctl destruction step 30 -o json)" '"falling"'
+check 'destruction restore' "$(ctl destruction restore -o json)" '"gone" : 0'
+check 'destruction anchor' "$(ctl destruction anchor 'min=[-0.5,-0.5,-0.5]' 'max=[0.5,-0.4,0.5]' -o json)" '"active" : true'
+check 'destruction bake' "$(ctl destruction bake fractures/ruin.rfracture -o json)" 'ruin.rfracture'
+check 'destruction show' "$(ctl destruction show -o json)" '"previewing" : true'
+check 'destruction stop' "$(ctl destruction stop -o json)" '"active" : false'
 if has_method water.get
 then
 	check 'water set' "$(ctl water set level=1.5 --node lake -o json)" '1.5'
@@ -838,6 +853,7 @@ else
 	check 'mcp weather tools' "${out}" '"name":"weather_set_param"'
 	check 'mcp terrain tools' "${out}" '"name":"terrain_stroke"'
 	check 'mcp voxel tools' "${out}" '"name":"voxel_extrude"'
+	check 'mcp destruction tools' "${out}" '"name":"destruction_detonate"'
 	check 'mcp water tools' "${out}" '"name":"water_add_point"'
 	check 'mcp mixer tools' "${out}" '"name":"mixer_set_send"'
 	check 'mcp song tools' "${out}" '"name":"song_apply"'

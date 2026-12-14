@@ -15,6 +15,7 @@
 
 #include <glib-object.h>
 #include "lrg-contact-solver.h"
+#include "lrg-dynamics.h"
 
 G_BEGIN_DECLS
 
@@ -35,6 +36,14 @@ G_GNUC_INTERNAL void lrg_dyn_mat3_transpose (const gfloat *m, gfloat *out);
 G_GNUC_INTERNAL gboolean lrg_dyn_mat3_invert (const gfloat *m, gfloat *out);
 /* any unit vector perpendicular to the unit vector n (deterministic) */
 G_GNUC_INTERNAL void lrg_dyn_perpendicular (const gfloat *n, gfloat *out);
+
+/* A body's rest state (quiet substep count, asleep, frozen): not part of
+ * any public state, but a destructible that rebuilds its bodies after a
+ * state load restores it so a run that loaded matches one that did not. */
+G_GNUC_INTERNAL gboolean lrg_dyn_get_body_rest (LrgDynamicsWorld *self, guint body_id, guint *quiet,
+                                                gboolean *sleeping, gboolean *frozen);
+G_GNUC_INTERNAL gboolean lrg_dyn_set_body_rest (LrgDynamicsWorld *self, guint body_id, guint quiet,
+                                                gboolean sleeping, gboolean frozen);
 
 /* Refresh body->inv_inertia = R * inv_inertia_local * R^T. */
 G_GNUC_INTERNAL void lrg_dyn_solver_body_update_inertia (LrgSolverBody *body);

@@ -47,7 +47,26 @@ typedef struct
     Mesh     mesh;        /* GPU handles only */
     gboolean uploaded;
     gboolean dirty;
+    gboolean item_group;  /* holds items (0.16), never plain meshes */
 } Chunk;
+
+/* An item (0.16): a mesh kept in world space so its group can be
+ * re-merged without it. */
+typedef struct
+{
+    guint    id;
+    guint    material;
+    guint    layer;
+    gboolean mirror;
+    gboolean visible;
+    guint    n_vertices;
+    guint    n_indices;
+    gfloat  *positions;
+    gfloat  *normals;
+    gfloat  *texcoords;   /* nullable */
+    guint8  *colors;      /* nullable */
+    guint32 *indices;     /* nullable */
+} Item;
 
 typedef struct
 {
@@ -60,6 +79,9 @@ struct _LrgStaticBatch
     GObject     parent_instance;
 
     GPtrArray  *chunks;          /* Chunk* */
+    GPtrArray  *items;           /* Item*, ascending id */
+    guint       next_item;
+    gboolean    merging_items;   /* chunk_new / open_chunk work on item chunks */
     guint       max_vertices;
     GHashTable *textures;        /* GUINT_TO_POINTER (material) -> MaterialTexture* */
     GHashTable *emissions;       /* GUINT_TO_POINTER (material) -> MaterialTexture* */
@@ -144,6 +166,7 @@ chunk_new (LrgStaticBatch *self,
     chunk->min[0] = chunk->min[1] = chunk->min[2] = G_MAXFLOAT;
     chunk->max[0] = chunk->max[1] = chunk->max[2] = -G_MAXFLOAT;
     chunk->dirty = TRUE;
+    chunk->item_group = self->merging_items;
     g_ptr_array_add (self->chunks, chunk);
     return chunk;
 }
@@ -167,7 +190,7 @@ open_chunk (LrgStaticBatch *self,
     {
         Chunk *chunk = g_ptr_array_index (self->chunks, i - 1);
 
-        if (chunk->material == material && chunk->layer == layer)
+        if (chunk->material == material && chunk->layer == layer && chunk->item_group == self->merging_items)
             return chunk;
     }
     return NULL;
@@ -497,11 +520,25 @@ material_texture_free (gpointer data)
 }
 
 static void
+item_free (gpointer data)
+{
+    Item *item = data;
+
+    g_free (item->positions);
+    g_free (item->normals);
+    g_free (item->texcoords);
+    g_free (item->colors);
+    g_free (item->indices);
+    g_free (item);
+}
+
+static void
 lrg_static_batch_finalize (GObject *object)
 {
     LrgStaticBatch *self = LRG_STATIC_BATCH (object);
 
     g_clear_pointer (&self->chunks, g_ptr_array_unref);
+    g_clear_pointer (&self->items, g_ptr_array_unref);
     g_clear_pointer (&self->textures, g_hash_table_unref);
     g_clear_pointer (&self->emissions, g_hash_table_unref);
     g_clear_pointer (&self->normals, g_hash_table_unref);
@@ -531,6 +568,7 @@ lrg_static_batch_init (LrgStaticBatch *self)
     guint i;
 
     self->chunks = g_ptr_array_new_with_free_func (chunk_free);
+    self->items = g_ptr_array_new_with_free_func (item_free);
     self->textures = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL,
                                             material_texture_free);
     self->emissions = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL,
@@ -589,6 +627,7 @@ add_mesh_matrix (LrgStaticBatch  *self,
                  Matrix           matrix,
                  guint            material,
                  guint            layer,
+                 Item           **capture,
                  GError         **error)
 {
     BatchTransform      transform;
@@ -652,6 +691,24 @@ add_mesh_matrix (LrgStaticBatch  *self,
         transform_normal (&transform, normals != NULL ? normals + v * 3 : up, world_normals + v * 3);
     }
 
+    if (capture != NULL)
+    {
+        Item *item = g_new0 (Item, 1);
+
+        item->material = material;
+        item->layer = layer;
+        item->mirror = transform.mirror;
+        item->visible = TRUE;
+        item->n_vertices = n_vertices;
+        item->n_indices = n_indices;
+        item->positions = g_steal_pointer (&world_positions);
+        item->normals = g_steal_pointer (&world_normals);
+        item->texcoords = texcoords != NULL ? g_memdup2 (texcoords, sizeof (gfloat) * 2 * n_vertices) : NULL;
+        item->colors = colors != NULL ? g_memdup2 (colors, 4 * (gsize) n_vertices) : NULL;
+        item->indices = indices != NULL ? g_memdup2 (indices, sizeof (guint32) * n_indices) : NULL;
+        *capture = item;
+        return TRUE;
+    }
     source.positions = world_positions;
     source.normals = world_normals;
     source.texcoords = texcoords;
@@ -679,7 +736,7 @@ lrg_static_batch_add_mesh (LrgStaticBatch  *self,
 
     return add_mesh_matrix (self, positions, normals, texcoords, colors, n_vertices,
                             indices, n_indices, matrix_from_grl (transform),
-                            material, layer, error);
+                            material, layer, NULL, error);
 }
 
 /* add_raylib_mesh:
@@ -732,7 +789,7 @@ add_raylib_mesh (LrgStaticBatch  *self,
     return add_mesh_matrix (self, mesh->vertices, mesh->normals, mesh->texcoords,
                             colors != NULL ? colors : mesh->colors,
                             (guint)MAX (0, mesh->vertexCount),
-                            indices, n_indices, matrix, material, layer, error);
+                            indices, n_indices, matrix, material, layer, NULL, error);
 }
 
 gboolean
@@ -811,6 +868,169 @@ lrg_static_batch_clear (LrgStaticBatch *self)
     g_return_if_fail (LRG_IS_STATIC_BATCH (self));
 
     g_ptr_array_set_size (self->chunks, 0);
+    g_ptr_array_set_size (self->items, 0);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Items (0.16)                                                             */
+/* ------------------------------------------------------------------------ */
+
+/* remerge_group:
+ * Drops the item chunks of (material, layer) and merges that group's
+ * visible items again, in id order (plain chunks are untouched). */
+static void
+remerge_group (LrgStaticBatch *self,
+               guint           material,
+               guint           layer)
+{
+    guint i;
+
+    for (i = self->chunks->len; i > 0; i--)
+    {
+        Chunk *chunk = g_ptr_array_index (self->chunks, i - 1);
+
+        if (chunk->item_group && chunk->material == material && chunk->layer == layer)
+            g_ptr_array_remove_index (self->chunks, i - 1);
+    }
+    self->merging_items = TRUE;
+    for (i = 0; i < self->items->len; i++)
+    {
+        Item  *item = g_ptr_array_index (self->items, i);
+        Source source;
+
+        if (!item->visible || item->material != material || item->layer != layer)
+            continue;
+        source.positions = item->positions;
+        source.normals = item->normals;
+        source.texcoords = item->texcoords;
+        source.colors = item->colors;
+        merge (self, &source, item->n_vertices, item->indices, item->n_indices, item->mirror, material, layer);
+    }
+    self->merging_items = FALSE;
+}
+
+static Item *
+find_item (LrgStaticBatch *self,
+           guint           id,
+           guint          *index)
+{
+    guint i;
+
+    for (i = 0; i < self->items->len; i++)
+    {
+        Item *item = g_ptr_array_index (self->items, i);
+
+        if (item->id == id)
+        {
+            if (index != NULL)
+                *index = i;
+            return item;
+        }
+    }
+    return NULL;
+}
+
+guint
+lrg_static_batch_add_mesh_item (LrgStaticBatch  *self,
+                                const gfloat    *positions,
+                                const gfloat    *normals,
+                                const gfloat    *texcoords,
+                                const guint8    *colors,
+                                guint            n_vertices,
+                                const guint32   *indices,
+                                guint            n_indices,
+                                const GrlMatrix *transform,
+                                guint            material,
+                                guint            layer,
+                                GError         **error)
+{
+    Item *item = NULL;
+
+    g_return_val_if_fail (LRG_IS_STATIC_BATCH (self), 0);
+    g_return_val_if_fail (error == NULL || *error == NULL, 0);
+
+    if (n_vertices == 0)
+    {
+        g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "A batch item needs vertices");
+        return 0;
+    }
+    if (!add_mesh_matrix (self, positions, normals, texcoords, colors, n_vertices, indices, n_indices,
+                          matrix_from_grl (transform), material, layer, &item, error))
+        return 0;
+    item->id = ++self->next_item;
+    g_ptr_array_add (self->items, item);
+    /* the newest item merges last in a fresh merge too: append it to its
+     * group's item chunks instead of re-merging the whole group */
+    {
+        Source source;
+
+        source.positions = item->positions;
+        source.normals = item->normals;
+        source.texcoords = item->texcoords;
+        source.colors = item->colors;
+        self->merging_items = TRUE;
+        merge (self, &source, item->n_vertices, item->indices, item->n_indices, item->mirror, material, layer);
+        self->merging_items = FALSE;
+    }
+    return item->id;
+}
+
+gboolean
+lrg_static_batch_remove_item (LrgStaticBatch *self,
+                              guint           item)
+{
+    Item  *it;
+    guint  index;
+    guint  material;
+    guint  layer;
+
+    g_return_val_if_fail (LRG_IS_STATIC_BATCH (self), FALSE);
+
+    if ((it = find_item (self, item, &index)) == NULL)
+        return FALSE;
+    material = it->material;
+    layer = it->layer;
+    g_ptr_array_remove_index (self->items, index);
+    remerge_group (self, material, layer);
+    return TRUE;
+}
+
+gboolean
+lrg_static_batch_set_item_visible (LrgStaticBatch *self,
+                                   guint           item,
+                                   gboolean        visible)
+{
+    Item *it;
+
+    g_return_val_if_fail (LRG_IS_STATIC_BATCH (self), FALSE);
+
+    if ((it = find_item (self, item, NULL)) == NULL)
+        return FALSE;
+    visible = visible != FALSE;
+    if (it->visible != visible)
+    {
+        it->visible = visible;
+        remerge_group (self, it->material, it->layer);
+    }
+    return TRUE;
+}
+
+gboolean
+lrg_static_batch_get_item_visible (LrgStaticBatch *self,
+                                   guint           item)
+{
+    Item *it;
+
+    g_return_val_if_fail (LRG_IS_STATIC_BATCH (self), FALSE);
+    it = find_item (self, item, NULL);
+    return it != NULL && it->visible;
+}
+
+guint
+lrg_static_batch_get_item_count (LrgStaticBatch *self)
+{
+    g_return_val_if_fail (LRG_IS_STATIC_BATCH (self), 0);
+    return self->items->len;
 }
 
 /* ------------------------------------------------------------------------ */

@@ -192,6 +192,108 @@ lrg_static_batch_add_model (LrgStaticBatch  *self,
                             GError         **error);
 
 /**
+ * lrg_static_batch_add_mesh_item:
+ * @self: an #LrgStaticBatch
+ * @positions: (array) (element-type gfloat): 3 floats per vertex
+ * @normals: (array) (element-type gfloat) (nullable): 3 floats per vertex
+ * @texcoords: (array) (element-type gfloat) (nullable): 2 floats per vertex
+ * @colors: (array) (element-type guint8) (nullable): 4 bytes per vertex
+ * @n_vertices: number of vertices
+ * @indices: (array length=n_indices) (nullable): triangle indices
+ * @n_indices: number of indices
+ * @transform: (nullable): model to world matrix
+ * @material: material id
+ * @layer: layer 0..31
+ * @error: (nullable): return location for an error
+ *
+ * Adds a mesh as an *item*: merged like lrg_static_batch_add_mesh(),
+ * but remembered, so it can later be hidden or removed (a destructible
+ * that is batched with the level until it breaks). Items are merged into
+ * chunks of their own per (material, layer); changing one item re-merges
+ * only its group's item chunks, never the plain chunks. Chunk indices
+ * may change when items change.
+ *
+ * Returns: the item id (>= 1), or 0 with the errors of
+ *   lrg_static_batch_add_mesh()
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_static_batch_add_mesh_item (LrgStaticBatch  *self,
+                                const gfloat    *positions,
+                                const gfloat    *normals,
+                                const gfloat    *texcoords,
+                                const guint8    *colors,
+                                guint            n_vertices,
+                                const guint32   *indices,
+                                guint            n_indices,
+                                const GrlMatrix *transform,
+                                guint            material,
+                                guint            layer,
+                                GError         **error);
+
+/**
+ * lrg_static_batch_remove_item:
+ * @self: an #LrgStaticBatch
+ * @item: an item id
+ *
+ * Removes an item and re-merges its group.
+ *
+ * Returns: %TRUE when @item existed
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_static_batch_remove_item (LrgStaticBatch *self,
+                              guint           item);
+
+/**
+ * lrg_static_batch_set_item_visible:
+ * @self: an #LrgStaticBatch
+ * @item: an item id
+ * @visible: whether the item is part of the merged chunks
+ *
+ * Hides or shows an item (re-merging its group when that changes).
+ *
+ * Returns: %TRUE when @item exists
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_static_batch_set_item_visible (LrgStaticBatch *self,
+                                   guint           item,
+                                   gboolean        visible);
+
+/**
+ * lrg_static_batch_get_item_visible:
+ * @self: an #LrgStaticBatch
+ * @item: an item id
+ *
+ * Returns: %TRUE for a visible item (%FALSE for none)
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_static_batch_get_item_visible (LrgStaticBatch *self,
+                                   guint           item);
+
+/**
+ * lrg_static_batch_get_item_count:
+ * @self: an #LrgStaticBatch
+ *
+ * Returns: the number of items (hidden ones included)
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_static_batch_get_item_count (LrgStaticBatch *self);
+
+/**
  * lrg_static_batch_clear:
  * @self: an #LrgStaticBatch
  *

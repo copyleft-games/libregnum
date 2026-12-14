@@ -1,0 +1,333 @@
+#+title: LrgDestructible - The Destructible Interface
+#+description: The LrgDestructible interface of libregnum 0.16: its virtual methods, the checked wrappers, the state life cycle, the state-changed and debris-spawned signals, the LrgSimStateful prerequisite, and a complete custom destructible.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgDestructible
+:PROPERTIES:
+:CUSTOM_ID: destructible
+:END:
+=LrgDestructible= (=src/destruction/lrg-destructible.h=, =G_DECLARE_INTERFACE=, prerequisite =LrgSimStateful=) is what an [[file:destruction-world.org][LrgDestructionWorld]] talks to. Every breakable thing libregnum ships implements it, and so can a game's own: a breakable force field, a crumbling cliff made of sprites, a boss whose armour plates come off.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Responsibilities
+:PROPERTIES:
+:CUSTOM_ID: concepts-roles
+:END:
+A destructible owns its geometry, its health and its physics bodies. The world only finds it (by its bounds), hands it events and collects what falls off. In return the destructible must:
+- report a stable, unique id (it orders work, salts random seeds and matches saved state);
+- report its bounds in world space, and keep them current as it loses pieces;
+- turn an event into changes and describe them in an =LrgDamageResult=;
+- announce every new debris body with =lrg_destructible_emit_debris_spawned()=;
+- save and load all of its simulation state (=LrgSimStateful=), so rollback and saves capture it;
+- be deterministic: same events in, same state out.
+
+*** States
+:PROPERTIES:
+:CUSTOM_ID: concepts-states
+:END:
+#+begin_example
+            any damage            a piece comes off        nothing stands
+  INTACT ─────────────▶ DAMAGED ─────────────────▶ BROKEN ───────────────▶ DESTROYED
+     ▲                                                                       │
+     └───────────────────────────── restore / state load ────────────────────┘
+#+end_example
+
+=LrgDestructibleState= is coarse on purpose (effects, AI and game rules key off it); the detail (which chunk, which tile) lives in the implementation. States only move forward, except through =restore= and a state load. A destructible may skip states (a pane of glass goes straight from intact to destroyed).
+
+*** The checked wrappers
+:PROPERTIES:
+:CUSTOM_ID: concepts-wrappers
+:END:
+Call the =lrg_destructible_*()= functions, not the vtable: they do the bookkeeping every implementation would otherwise repeat.
+- =lrg_destructible_apply_damage()= initialises the result with the current state, validates the event (=LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT=), skips events that do not reach the bounds (=lrg_destructible_reaches()=), calls =apply_damage=, then sets =state_after= and emits =LrgDestructible::state-changed= when the state moved. Implementations never emit the signal for changes made inside =apply_damage=.
+- =lrg_destructible_restore()= emits =state-changed= when the restore changed the state.
+- =lrg_destructible_step()= ignores negative and non-finite time steps and implementations without a =step=.
+- =lrg_destructible_reaches()= compares the event's bounds with the destructible's, ignoring Z for 2D destructibles.
+
+*** Signals
+:PROPERTIES:
+:CUSTOM_ID: concepts-signals
+:END:
+| Signal | Arguments | Emitted by |
+|--------+-----------+------------|
+| =state-changed= | =LrgDestructibleState= old, new | the wrappers (apply, restore) and =lrg_destructible_emit_state_changed()= for changes elsewhere (a collapse during =step=, a state load) |
+| =debris-spawned= | =guint= body id, =gdouble= volume, =guint= tag | =lrg_destructible_emit_debris_spawned()=, after the body was added to the dynamics world |
+
+The world listens to both: it re-indexes the destructible, forwards the signals with the destructible as an argument, and registers debris with its [[file:debris.org][debris manager]] (lifetime from the material, owner = the destructible's id, tag as given).
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+*** Virtual methods (=LrgDestructibleInterface=)
+:PROPERTIES:
+:CUSTOM_ID: api-vfuncs
+:END:
+| Method | Required | Contract |
+|--------+----------+----------|
+| =get_destructible_id= | yes | stable, unique within its world, non-empty |
+| =get_dimension= | yes | =LRG_DESTRUCTION_DIMENSION_2D= or =_3D= (a missing method reads as 3D) |
+| =get_bounds (min, max)= | yes | world box of what still stands, doubles; 2D: Z 0 .. 0 |
+| =get_material= | no | the main material, or =NULL= |
+| =get_state= | yes | the coarse state |
+| =apply_damage (event, result, error)= | yes | event already validated and reaching; result already initialised; return =FALSE= only for failures |
+| =step (dt)= | no | fixed-step work (stress, settling) |
+| =restore= | yes | back to intact; remove your debris (=lrg_debris_manager_remove_owner()=) |
+| =attach (world)=, =detach (world)= | no | called by =lrg_destruction_world_add()= and =_remove()=: look up the world's dynamics and debris manager here |
+
+*** Functions
+:PROPERTIES:
+:CUSTOM_ID: api-functions
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_destructible_get_destructible_id ()= | the id |
+| =lrg_destructible_get_dimension ()= | 2D or 3D |
+| =lrg_destructible_get_bounds (self, min, max)= | world box |
+| =lrg_destructible_get_material ()= | main material or =NULL= |
+| =lrg_destructible_get_state ()= | coarse state |
+| =lrg_destructible_reaches (self, event)= | box overlap test |
+| =lrg_destructible_apply_damage (self, event, result, error)= | checked apply |
+| =lrg_destructible_step (self, dt)= | checked step |
+| =lrg_destructible_restore ()= | checked restore |
+| =lrg_destructible_emit_state_changed (self, old, new)= | for implementations: emits only when the states differ |
+| =lrg_destructible_emit_debris_spawned (self, body, volume, tag)= | for implementations |
+| =LrgDestructibleState= (=lrg_destructible_state_get_type()=), =LrgDestructionDimension= (=lrg_destruction_dimension_get_type()=) | enums |
+
+** Worked example: a breakable force field
+:PROPERTIES:
+:CUSTOM_ID: example
+:END:
+A spherical shield with energy: blasts and shots drain it, it collapses at zero and recharges over time (that is its =step=). It has no debris; everything it knows is saved for rollback.
+
+#+begin_src c
+#define MY_TYPE_SHIELD (my_shield_get_type ())
+G_DECLARE_FINAL_TYPE (MyShield, my_shield, MY, SHIELD, GObject)
+
+struct _MyShield
+{
+	GObject              parent_instance;
+	gchar               *id;
+	gdouble              centre[3];
+	gdouble              radius;
+	gdouble              energy;        /* J left */
+	gdouble              capacity;
+	LrgDestructibleState state;
+};
+
+static void my_shield_destructible_init (LrgDestructibleInterface *iface);
+static void my_shield_stateful_init (LrgSimStatefulInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (MyShield, my_shield, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, my_shield_stateful_init)
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_DESTRUCTIBLE, my_shield_destructible_init))
+
+static void
+my_shield_finalize (GObject *object)
+{
+	g_free (MY_SHIELD (object)->id);
+	G_OBJECT_CLASS (my_shield_parent_class)->finalize (object);
+}
+
+static void
+my_shield_class_init (MyShieldClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = my_shield_finalize;
+}
+
+static void
+my_shield_init (MyShield *self)
+{
+}
+
+static const gchar *
+shield_id (LrgDestructible *d)
+{
+	return MY_SHIELD (d)->id;
+}
+
+static LrgDestructionDimension
+shield_dimension (LrgDestructible *d)
+{
+	return LRG_DESTRUCTION_DIMENSION_3D;
+}
+
+static void
+shield_bounds (LrgDestructible *d,
+               gdouble         *min,
+               gdouble         *max)
+{
+	MyShield *self = MY_SHIELD (d);
+	guint     i;
+
+	for (i = 0; i < 3; i++)
+	{
+		min[i] = self->centre[i] - self->radius;
+		max[i] = self->centre[i] + self->radius;
+	}
+}
+
+static LrgDestructibleState
+shield_state (LrgDestructible *d)
+{
+	return MY_SHIELD (d)->state;
+}
+
+static gboolean
+shield_apply (LrgDestructible       *d,
+              const LrgDamageEvent  *event,
+              LrgDamageResult       *result,
+              GError               **error)
+{
+	MyShield *self = MY_SHIELD (d);
+	gdouble   hit;
+
+	if (self->state == LRG_DESTRUCTIBLE_STATE_DESTROYED)
+		return TRUE;
+	/* the energy that reaches the shield's centre drains it */
+	hit = lrg_damage_event_energy_at (event, self->centre);
+	if (hit <= 0.0)
+		return TRUE;
+	result->energy_absorbed = MIN (hit, self->energy);
+	self->energy -= hit;
+	if (self->energy <= 0.0)
+	{
+		self->energy = 0.0;
+		self->state = LRG_DESTRUCTIBLE_STATE_DESTROYED;
+		result->pieces_broken = 1;
+	}
+	else
+	{
+		self->state = LRG_DESTRUCTIBLE_STATE_DAMAGED;
+		result->pieces_damaged = 1;
+	}
+	return TRUE;
+}
+
+static void
+shield_step (LrgDestructible *d,
+             gdouble          dt)
+{
+	MyShield            *self = MY_SHIELD (d);
+	LrgDestructibleState before = self->state;
+
+	/* recharge 5 % of capacity per second, coming back up when half full */
+	self->energy = MIN (self->capacity, self->energy + 0.05 * self->capacity * dt);
+	if (self->state == LRG_DESTRUCTIBLE_STATE_DESTROYED && self->energy >= 0.5 * self->capacity)
+		self->state = LRG_DESTRUCTIBLE_STATE_DAMAGED;
+	if (self->state == LRG_DESTRUCTIBLE_STATE_DAMAGED && self->energy >= self->capacity)
+		self->state = LRG_DESTRUCTIBLE_STATE_INTACT;
+	/* changes outside apply_damage are announced by the implementation */
+	lrg_destructible_emit_state_changed (d, before, self->state);
+}
+
+static void
+shield_restore (LrgDestructible *d)
+{
+	MyShield *self = MY_SHIELD (d);
+
+	self->energy = self->capacity;
+	self->state = LRG_DESTRUCTIBLE_STATE_INTACT;
+}
+
+static void
+my_shield_destructible_init (LrgDestructibleInterface *iface)
+{
+	iface->get_destructible_id = shield_id;
+	iface->get_dimension = shield_dimension;
+	iface->get_bounds = shield_bounds;
+	iface->get_state = shield_state;
+	iface->apply_damage = shield_apply;
+	iface->step = shield_step;
+	iface->restore = shield_restore;
+}
+
+static const gchar *
+shield_state_id (LrgSimStateful *s)
+{
+	return MY_SHIELD (s)->id;
+}
+
+static void
+shield_save (LrgSimStateful *s,
+             LrgStateBuffer *b)
+{
+	lrg_state_buffer_write_double (b, MY_SHIELD (s)->energy);
+	lrg_state_buffer_write_uint32 (b, (guint32) MY_SHIELD (s)->state);
+}
+
+static gboolean
+shield_load (LrgSimStateful  *s,
+             LrgStateBuffer  *b,
+             GError         **error)
+{
+	gdouble energy = lrg_state_buffer_read_double (b);
+	guint32 state = lrg_state_buffer_read_uint32 (b);
+
+	/* validate everything before changing anything */
+	if (!lrg_state_buffer_check (b, error))
+		return FALSE;
+	if (state > LRG_DESTRUCTIBLE_STATE_DESTROYED || !(energy >= 0.0))
+	{
+		g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT, "bad shield state");
+		return FALSE;
+	}
+	MY_SHIELD (s)->energy = energy;
+	MY_SHIELD (s)->state = (LrgDestructibleState) state;
+	return TRUE;
+}
+
+static void
+my_shield_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = shield_state_id;
+	iface->save_state = shield_save;
+	iface->load_state = shield_load;
+}
+
+static MyShield *
+my_shield_new (const gchar   *id,
+               const gdouble *centre,
+               gdouble        radius,
+               gdouble        capacity)
+{
+	MyShield *self = g_object_new (MY_TYPE_SHIELD, NULL);
+
+	self->id = g_strdup (id);
+	memcpy (self->centre, centre, sizeof (self->centre));
+	self->radius = radius;
+	self->capacity = capacity;
+	self->energy = capacity;
+	return self;
+}
+#+end_src
+
+Register it like any other: =lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (shield), &error)=.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *Do not emit state-changed from apply_damage.* The wrapper does it; emitting it yourself sends it twice.
+- *Emit it everywhere else.* A collapse in =step= or a change in a load must be announced with =lrg_destructible_emit_state_changed()=, or the world keeps stale bounds and effects miss the collapse.
+- *Bounds must shrink.* When pieces fall off, report the bounds of what still stands; the world re-reads them after every change, and stale, oversized bounds make every nearby event visit you.
+- *Load all or nothing.* A failed =load_state= must leave the destructible untouched; read and check everything first (the world rolls back the other destructibles when one fails, but it cannot repair a half-loaded one).
+- *No hidden randomness.* Use =lrg_damage_event_derive_seed()=, never =g_random_*()= or the time.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-destructible.c= (with the box destructible of =tests/destruction-fixture.h=): ids, dimensions, bounds and materials through the wrappers; the =LrgSimStateful= prerequisite; reach tests in 3D (near, far, high) and 2D (Z ignored); =apply_damage= refusing an invalid event yet initialising the result, skipping out-of-reach events without calling the implementation, filling the result and emitting =state-changed= once per change, accepting a =NULL= result, passing an implementation's error on; =restore= emitting only on a change; =step= ignoring negative and NaN steps; both signal helpers; the world handing its viewer to debris culling. The force field above is compiled by =tests/test-doc-snippets.sh=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:destruction-world.org][The destruction world]], [[file:debris.org][Debris]]
+- [[file:../replay/rollback.org][Rollback]] (=LrgSimStateful=)

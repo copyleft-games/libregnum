@@ -1003,6 +1003,88 @@ BLOCK \"air\" clears. One undo step in the editor."
   (interactive)
   (libregnum-request "voxel.save"))
 
+;;; Destruction (0.16.0) -------------------------------------------------------
+
+(defconst libregnum--destruction-kinds '("explosion" "impact" "slice")
+  "Event kinds of the destruction sandbox (destruction.detonate).")
+
+(defun libregnum--format-destruction-stats (stats)
+  "Describe the destruction sandbox STATS (a destruction.* result) as text."
+  (if (not (eq (alist-get 'active stats) t))
+      "No destruction preview.\n"
+    (format "%s chunks: %s standing, %s falling, %s gone, %s clusters
+%s bonds, %s broken, worst load %.2f%s
+"
+            (alist-get 'chunks stats) (alist-get 'attached stats) (alist-get 'falling stats)
+            (alist-get 'gone stats) (alist-get 'clusters stats)
+            (alist-get 'bonds stats) (alist-get 'broken stats) (or (alist-get 'max_load stats) 0)
+            (if (eq (alist-get 'playing stats) t) ", playing" ""))))
+
+(defun libregnum--read-point (prompt default)
+  "Read a point [X Y Z] with PROMPT, DEFAULT a string."
+  (let ((parts (split-string (read-string (concat prompt "(x y z) ") default) "[ ,]+" t)))
+    (unless (= (length parts) 3)
+      (user-error "A point is three numbers"))
+    (vconcat (mapcar #'string-to-number parts))))
+
+(defun libregnum-destruction-make (guid material)
+  "Make node GUID destructible with MATERIAL (one undo step)."
+  (interactive
+   (list (libregnum--node-at-point-or-read "Node: ")
+         (completing-read "Material: "
+                          (mapcar (lambda (m) (alist-get 'name m))
+                                  (alist-get 'materials (libregnum-request "destruction.materials")))
+                          nil t nil nil "concrete")))
+  (libregnum-request "destruction.make" `((node . ,guid) (material . ,material))))
+
+(defun libregnum-destruction-stats ()
+  "Show the destruction sandbox: chunks, clusters, bonds, the worst load."
+  (interactive)
+  (let ((stats (libregnum-request "destruction.stats")))
+    (with-help-window "*libregnum destruction*"
+      (princ (libregnum--format-destruction-stats stats)))
+    stats))
+
+(defun libregnum-destruction-preview (guid)
+  "Fracture node GUID in the editor's sandbox (the level is not touched)."
+  (interactive (list (libregnum--node-at-point-or-read "Destructible node: ")))
+  (let ((stats (libregnum-request "destruction.preview" `((node . ,guid)))))
+    (message "%s" (string-trim (libregnum--format-destruction-stats stats)))
+    stats))
+
+(defun libregnum-destruction-detonate (position &optional kind radius energy)
+  "Fire KIND (explosion) at POSITION with RADIUS metres and ENERGY joules.
+The sandbox then plays the result."
+  (interactive
+   (list (libregnum--read-point "Position " "0 0.5 0")
+         (completing-read "Kind: " libregnum--destruction-kinds nil t nil nil "explosion")
+         (read-number "Radius (m): " 1.5)
+         (read-number "Energy (J): " 2e7)))
+  (prog1 (libregnum-request "destruction.detonate"
+                            `((position . ,position) (kind . ,(or kind "explosion"))
+                              (radius . ,(or radius 1.5)) (energy . ,(or energy 2e7))))
+    (libregnum-request "destruction.view" '((playing . t)))))
+
+(defun libregnum-destruction-step (steps)
+  "Run the sandbox STEPS fixed steps."
+  (interactive (list (read-number "Steps: " 60)))
+  (libregnum-request "destruction.step" `((steps . ,steps))))
+
+(defun libregnum-destruction-restore ()
+  "Put the destruction preview back to intact."
+  (interactive)
+  (libregnum-request "destruction.restore"))
+
+(defun libregnum-destruction-stop ()
+  "End the destruction preview."
+  (interactive)
+  (libregnum-request "destruction.stop"))
+
+(defun libregnum-destruction-bake (file)
+  "Bake the previewed fracture to FILE and point the node's component at it."
+  (interactive (list (read-string "Bake to (project relative): " "fractures/piece.rfracture")))
+  (libregnum-request "destruction.bake" `((path . ,file))))
+
 (defun libregnum--timeline-names ()
   "Names of the level's timelines."
   (mapcar (lambda (tl) (alist-get 'name tl)) (libregnum-request "timeline.list")))
@@ -1266,6 +1348,8 @@ Returns the capture summary."
     (define-key map "R" #'libregnum-profiler-capture)
     (define-key map "w" #'libregnum-voxel-tool)
     (define-key map "W" #'libregnum-voxel-info)
+    (define-key map "z" #'libregnum-destruction-preview)
+    (define-key map "Z" #'libregnum-destruction-detonate)
     map)
   "Libregnum commands, under `libregnum-keymap-prefix'.")
 (fset 'libregnum-command-map libregnum-command-map)

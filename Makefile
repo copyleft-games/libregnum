@@ -137,6 +137,23 @@ PUBLIC_HEADERS := \
 	src/voxel/lrg-voxel-nav.h \
 	src/voxel/lrg-voxel-body.h \
 	src/voxel/lrg-voxel-components.h \
+	src/destruction/lrg-destruction-types.h \
+	src/destruction/lrg-destruction-material.h \
+	src/destruction/lrg-damage-event.h \
+	src/destruction/lrg-destructible.h \
+	src/destruction/lrg-debris-manager.h \
+	src/destruction/lrg-destruction-world.h \
+	src/destruction/lrg-destruction-effects.h \
+	src/destruction/lrg-stress-solver.h \
+	src/destruction/lrg-destructible-mesh.h \
+	src/destruction/lrg-destructible-terrain.h \
+	src/destruction/lrg-destructible-terrain2d.h \
+	src/destruction/lrg-destructible-tilemap.h \
+	src/destruction/lrg-sprite-shatter.h \
+	src/destruction/lrg-voxel-destructible.h \
+	src/destruction/lrg-deformable-mesh.h \
+	src/world3d/components/lrg-deformable-component.h \
+	src/world3d/components/lrg-destructible-mesh-component.h \
 	src/ecs/lrg-component.h \
 	src/ecs/lrg-game-object.h \
 	src/ecs/lrg-world.h \
@@ -370,6 +387,7 @@ PUBLIC_HEADERS := \
 	src/pathfinding/lrg-nav-mesh.h \
 	src/pathfinding/lrg-nav-poly-mesh.h \
 	src/pathfinding/lrg-nav-poly-mesh-cache.h \
+	src/pathfinding/lrg-nav-rebaker.h \
 	src/pathfinding/lrg-nav-level.h \
 	src/pathfinding/lrg-actor-mover.h \
 	src/procgen/lrg-procgen-grid.h \
@@ -1017,6 +1035,23 @@ SOURCES := \
 	src/voxel/lrg-voxel-nav.c \
 	src/voxel/lrg-voxel-body.c \
 	src/voxel/lrg-voxel-components.c \
+	src/destruction/lrg-destruction-types.c \
+	src/destruction/lrg-destruction-material.c \
+	src/destruction/lrg-damage-event.c \
+	src/destruction/lrg-destructible.c \
+	src/destruction/lrg-debris-manager.c \
+	src/destruction/lrg-destruction-world.c \
+	src/destruction/lrg-destruction-effects.c \
+	src/destruction/lrg-stress-solver.c \
+	src/destruction/lrg-destructible-mesh.c \
+	src/destruction/lrg-destructible-terrain.c \
+	src/destruction/lrg-destructible-terrain2d.c \
+	src/destruction/lrg-destructible-tilemap.c \
+	src/destruction/lrg-sprite-shatter.c \
+	src/destruction/lrg-voxel-destructible.c \
+	src/destruction/lrg-deformable-mesh.c \
+	src/world3d/components/lrg-deformable-component.c \
+	src/world3d/components/lrg-destructible-mesh-component.c \
 	src/ecs/lrg-component.c \
 	src/ecs/lrg-game-object.c \
 	src/ecs/lrg-world.c \
@@ -1258,6 +1293,7 @@ SOURCES := \
 	src/pathfinding/lrg-nav-mesh.c \
 	src/pathfinding/lrg-nav-poly-mesh.c \
 	src/pathfinding/lrg-nav-poly-mesh-cache.c \
+	src/pathfinding/lrg-nav-rebaker.c \
 	src/pathfinding/lrg-nav-level.c \
 	src/pathfinding/lrg-actor-mover.c \
 	src/procgen/lrg-procgen-grid.c \
@@ -1293,6 +1329,7 @@ SOURCES := \
 	src/physics/lrg-dynamics.c \
 	src/physics/lrg-physics-shape.c \
 	src/physics/lrg-collide.c \
+	src/physics/lrg-collide2d.c \
 	src/physics/lrg-broadphase.c \
 	src/physics/lrg-physics-layers.c \
 	src/physics/lrg-contact-solver.c \
@@ -1301,6 +1338,7 @@ SOURCES := \
 	src/physics/lrg-ragdoll.c \
 	src/physics/lrg-cloth.c \
 	src/physics/lrg-fracture.c \
+	src/physics/lrg-fracture-geometry.c \
 	src/debug/lrg-profiler.c \
 	src/debug/lrg-gpu-timer.c \
 	src/debug/lrg-frame-capture.c \
@@ -2006,6 +2044,7 @@ PUBLIC_HEADERS += \
 	src/editor/lrg-editor-tile-painter.h \
 	src/editor/lrg-editor-voxel-brush.h \
 	src/editor/lrg-editor-voxel-store.h \
+	src/editor/lrg-editor-destruction.h \
 	src/editor/lrg-editor-timeline.h \
 	src/editor/lrg-thumbnail-cache.h \
 	src/editor/lrg-editor-host.h \
@@ -2051,6 +2090,8 @@ SOURCES += \
 	src/editor/lrg-editor-voxel-brush.c \
 	src/editor/lrg-editor-voxel-store.c \
 	src/editor/lrg-editor-server-voxel.c \
+	src/editor/lrg-editor-destruction.c \
+	src/editor/lrg-editor-server-destruction.c \
 	src/editor/lrg-editor-timeline.c \
 	src/editor/lrg-thumbnail-cache.c \
 	src/editor/lrg-editor-host.c \
@@ -2123,6 +2164,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-ai-debug-panel.h \
 	src/editor/ui/lrg-editor-terrain-panel.h \
 	src/editor/ui/lrg-editor-voxel-panel.h \
+	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
 	src/editor/ui/lrg-editor-debug-panel.h \
 	src/editor/ui/lrg-editor-frame-debugger.h \
@@ -2185,6 +2227,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-ai-debug-panel.c \
 	src/editor/ui/lrg-editor-terrain-panel.c \
 	src/editor/ui/lrg-editor-voxel-panel.c \
+	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
 	src/editor/ui/lrg-editor-debug-panel.c \
 	src/editor/ui/lrg-editor-frame-debugger.c \
@@ -3204,7 +3247,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/lighting/lrg-lightmap3d.h src/lighting/lrg-probe-grid.h src/lighting/lrg-lightmap-baker.h src/lighting/lrg-bake-bvh.h src/graphics/lrg-uv-unwrap.h src/graphics/lrg-skinned-sprite.h src/graphics/lrg-image-raster.h src/reel/lrg-reel-skeleton2d-clip.h src/animation/lrg-gltf-animation.h src/animation/lrg-retargeter.h src/animation/lrg-anim-graph.h src/animation/lrg-sequence.h src/animation/lrg-sequence-player.h src/animation/lrg-skeleton2d.h src/world3d/components/lrg-animator-component3d.h src/world3d/components/lrg-sequence-component.h src/ecs/components/lrg-skeleton2d-component.h \
 	src/graphics/lrg-material.h src/graphics/lrg-shader-asset.h src/graphics/lrg-shader-graph.h src/graphics/lrg-hdr-image.h src/graphics/lrg-hdr-canvas.h src/graphics/lrg-image-resample.h src/graphics/lrg-frame-layout.h src/graphics/lrg-depth-prepass.h src/graphics/lrg-ssao.h src/graphics/lrg-decal.h src/graphics/lrg-mesh-simplify.h src/graphics/lrg-lod-group.h src/lighting/lrg-environment.h src/lighting/lrg-reflection-probe.h src/lighting/lrg-volumetric-fog.h src/postprocess/lrg-post-stack.h src/world3d/components/lrg-decal-component.h src/world3d/components/lrg-lod-component.h \
 	src/shading/lrg-sdf.h src/shading/lrg-noise.h \
-	$(filter-out %-private.h,$(wildcard src/voxel/*.h))
+	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:
 	@build-aux/docs-check.sh -d docs $(DOCS_CHECK_HEADERS)

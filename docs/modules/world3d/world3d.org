@@ -380,6 +380,7 @@ Plain struct (no GType). Fields: =kind=, =flags=, =layer=, =primitive=, =params[
 | =lrg_world3d_add_probe_grid()= / =lrg_world3d_remove_probe_grid()= / =lrg_world3d_clear_probe_grids()= / =lrg_world3d_get_probe_grids()= | the probe grids (refs held) (0.9.0) |
 | =lrg_world3d_find_probe_grid()= | the grid lighting a point (transfer none, nullable) (0.9.0) |
 | =lrg_world3d_set_physics()= / =lrg_world3d_get_physics()= | the attached #LrgDynamicsWorld (ref held, nullable), see [[#physics][Physics]] (0.9.0) |
+| =lrg_world3d_get_destruction()= / =lrg_world3d_has_destruction()= | the world's #LrgDestructionWorld, made on first use, stepped after every physics substep (0.16), see [[file:../destruction/destructible-mesh.org::#component][destructible meshes]] |
 | =lrg_world3d_ensure_physics()= | attach a physics world if none (project settings or defaults); transfer none |
 | =lrg_world3d_set_physics_settings (world, settings, layers, &error)= | the project's =physics:= block for this world (copied / ref held; applied to an attached physics world at once); =NULL=, =NULL= forgets it |
 | =lrg_world3d_get_physics_settings()= / =lrg_world3d_get_physics_layers()= | what was given (transfer none, nullable) |

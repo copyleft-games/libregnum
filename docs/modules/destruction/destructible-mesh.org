@@ -1,0 +1,321 @@
+#+title: LrgDestructibleMesh - Fractured Meshes and Structures
+#+description: Fractured meshes and buildings in libregnum 0.16: parts and structures with automatic bonds between touching parts, anchors, chunk health and damage, the stress graph, falling clusters that keep breaking where they rest or land, shards from child fractures, collision-mesh holes, nav rebaker solids, static bodies with contact damage, drawing, the destructible-mesh3d component and the rollback state.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* LrgDestructibleMesh
+:PROPERTIES:
+:CUSTOM_ID: destructible-mesh
+:END:
+=LrgDestructibleMesh= (=src/destruction/lrg-destructible-mesh.h=, final GObject, implements [[file:destructible.org][LrgDestructible]] and =LrgSimStateful=) is the destructible for anything made of solid pieces: a crate, a wall, a pillar, a bridge, or a whole building. It is made of one or more *parts*, each a pre-fractured [[file:../physics/fracture.org][LrgFracture]] with a [[file:material.org][material]] and a place in the world. Every chunk of every part is a node of one [[file:stress-solver.org][LrgStressSolver]] graph: the fracture's bonds join the chunks of a part, and bonds where the faces of two parts touch join the parts (a wall standing on a floor slab, a beam resting on a pillar). Damage wears chunks down until they break; the solver decides what the rest can carry; whatever loses its support falls.
+
+In a [[file:../world3d/components.org][World3D]] scene the =destructible-mesh3d= component ([[#component][below]]) does all of it from a cube entity and a material name.
+
+[[file:../../examples/images/game-destruction-collapse.png]]
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Parts and structures
+:PROPERTIES:
+:CUSTOM_ID: concepts-parts
+:END:
+=lrg_destructible_mesh_add_part (mesh, fracture, material, matrix, error)= adds a built fracture under a rigid source-to-world matrix (rotation and translation; bake scale into the fracture). Parts are added before the mesh is *prepared*; preparing builds the graph:
+
+- one node per chunk (part 0's chunks first), at the chunk's world centre of mass, with mass = material density x chunk volume and a scalar inertia m s² / 6 (s = cube root of the volume);
+- the fracture's bonds, carried into world space, with the part material's tensile, compressive and shear strengths;
+- for every two chunks of *different* parts whose boxes come within #LrgDestructibleMesh:bond-tolerance, a bond where their faces lie on each other ([[file:../physics/fracture.org][lrg_fracture_chunk_get_contact()]]), with the weaker material's strengths;
+- the anchors.
+
+A destructible is prepared by =lrg_destruction_world_add()= (or =lrg_destructible_mesh_prepare()=); it then takes no more parts.
+
+*** Anchors
+:PROPERTIES:
+:CUSTOM_ID: concepts-anchors
+:END:
+By default every chunk whose bottom is within #LrgDestructibleMesh:anchor-tolerance of the lowest point of all parts is anchored: things stand on the ground. =lrg_destructible_mesh_set_ground_anchor (mesh, enabled, height)= moves (or turns off) that ground, =lrg_destructible_mesh_add_anchor_box (mesh, min, max)= anchors every chunk whose box overlaps a world box (a wall built into a cliff), =lrg_destructible_mesh_clear_anchors()= removes both. A structure without any anchor falls as soon as it is stepped.
+
+*** The life of a chunk
+:PROPERTIES:
+:CUSTOM_ID: concepts-chunk
+:END:
+#+begin_example
+ ATTACHED ──(health gone)──────────────────────────▶ GONE: dust, or shards of
+   │  a node of the graph; a static body              its child fracture
+   │  (contacts on it become damage); a collision
+   │  mesh instance; a nav rebaker solid
+   │
+   │ its island lost every anchor
+   ▼
+ FALLING: one dynamic body per island (a cluster)
+   │  keeps its bonds inside the cluster;
+   │  breaks further where it rests or lands  ──▶ smaller clusters
+   │  hard landing (impact-split-speed) ────────▶ one body per chunk
+   │  lone chunk lands hard (shatter-speed) ────▶ GONE + shards
+   │
+   │ the debris manager removed its body (lifetime, budget, culling)
+   ▼
+ GONE
+#+end_example
+
+Damage: an event reaches every attached chunk; at the point of the chunk's box nearest to the event it delivers =lrg_damage_event_energy_at()=, turned into damage by the material (=lrg_destruction_material_effective_damage()=, multipliers and hardness). A chunk's health is the material's toughness times its volume. The event's push (=lrg_damage_event_impulse_at()=) also loads the graph: impulse / #LrgDestructibleMesh:impulse-duration as a force on the chunk for the next solve, so a blast can tear bonds it did not destroy.
+
+Each step (=lrg_destructible_step()=, called by the destruction world) while something changed: islands cut off by destroyed chunks fall, the graph is solved, overloaded bonds break (#LrgDestructibleMesh:max-breaks a step), and what that cut off falls. The graph keeps solving for #LrgDestructibleMesh:settle-steps after the last change so the warm-started solve converges.
+
+*** Clusters
+:PROPERTIES:
+:CUSTOM_ID: concepts-clusters
+:END:
+An unsupported island falls as one dynamic body: a compound of its chunks' convex shapes. It keeps the bonds inside it, and for #LrgDestructibleMesh:cluster-eval-steps after it broke off (240) its structure is evaluated every step: its nodes and bonds are moved to where its body is, the chunk nearest to each of its contacts (with the ground, the standing remains, other debris) is anchored, and the graph is solved. Where the cluster cannot carry itself on those supports its bonds break, and every new island becomes a body of its own with the cluster's velocity.
+
+This is what makes a building that lost its corner fold: the part above the hole falls onto what remains, rests on too little, and breaks up where it is unsupported, instead of standing as one rigid block on a single support.
+
+Two simpler rules complete it: a cluster whose velocity changes by #LrgDestructibleMesh:impact-split-speed in one step (it hit the ground) comes apart into its chunks, and a lone chunk that does it by #LrgDestructibleMesh:shatter-speed shatters into the pieces of its child fracture (=lrg_fracture_build_hierarchy()=) when it has one.
+
+*** Shards
+:PROPERTIES:
+:CUSTOM_ID: concepts-shards
+:END:
+A destroyed chunk with a child fracture is replaced by its child's pieces (placed where the chunk was, moving with it plus a push away from the event); pieces smaller than the material's minimum debris volume become dust only. Shards are debris bodies the mesh draws; they are not part of the graph.
+
+*** Physics, collision and navigation
+:PROPERTIES:
+:CUSTOM_ID: concepts-physics
+:END:
+With a dynamics world (=lrg_destruction_world_set_dynamics()=), every attached chunk is a static body (its convex hull, or a compound of its convex parts) bound to the destruction world (=lrg_destruction_world_bind_body()=), so contacts on it become damage: a car rams the wall, a falling slab crushes the floor. Falling clusters, lone chunks and shards are dynamic bodies in #LrgDestructibleMesh:debris-layer, announced with =debris-spawned= so the [[file:debris.org][debris manager]] ages, freezes, fades and budgets them.
+
+=lrg_destructible_mesh_set_collision_mesh()= keeps one instance per attached chunk in an =LrgCollisionMesh= (a character controller walks on the structure and through its holes); =lrg_destructible_mesh_set_nav_rebaker()= keeps one solid per attached chunk in an [[file:../pathfinding/nav-rebaker.org][LrgNavRebaker]] (agents path round it, and through the hole after the next rebake).
+
+*** Drawing
+:PROPERTIES:
+:CUSTOM_ID: concepts-drawing
+:END:
+=lrg_destructible_mesh_get_chunk_matrix (mesh, chunk, out)= gives the world matrix of a chunk's centred mesh (=lrg_fracture_chunk_create_mesh (chunk, TRUE, ...)=) wherever it is; =FALSE= for a gone chunk. =lrg_destructible_mesh_draw()= does it all inside a 3D mode: vertex-coloured chunk meshes (the original surface in one colour, the cut faces in another; =lrg_destructible_mesh_set_colors()=, default the material's debris colour and the same 35 % darker), shards included, with =lrg_destructible_mesh_set_shader()= (pass =lrg_light_set_get_shader()= for lighting). Free the GPU meshes with =lrg_destructible_mesh_release_gpu()= before the window closes.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+*** Building
+:PROPERTIES:
+:CUSTOM_ID: api-building
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_destructible_mesh_new (id)= | empty; the id is unique in the destruction world |
+| =lrg_destructible_mesh_add_part (self, fracture, material, matrix, error)= | a part; =LRG_STRESS_SOLVER_NONE= + =LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT= for an unbuilt fracture, a non-rigid matrix or a prepared mesh |
+| =lrg_destructible_mesh_get_part_count()=, =lrg_destructible_mesh_get_part_fracture()=, =lrg_destructible_mesh_get_part_material()= | parts |
+| =lrg_destructible_mesh_set_ground_anchor (self, enabled, height)=, =lrg_destructible_mesh_add_anchor_box (self, min, max)=, =lrg_destructible_mesh_clear_anchors()= | anchors (before preparing) |
+| =lrg_destructible_mesh_prepare (self, error)=, =lrg_destructible_mesh_is_prepared()= | build the graph |
+| =lrg_destructible_mesh_get_stress_solver()= | the graph (node i = chunk i), for overlays |
+
+*** Chunks
+:PROPERTIES:
+:CUSTOM_ID: api-chunks
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_destructible_mesh_get_chunk_count()=, =lrg_destructible_mesh_get_chunk (self, chunk, &part)= | chunks of all parts |
+| =lrg_destructible_mesh_get_chunk_state()= | =LrgDestructionChunkState=: =LRG_DESTRUCTION_CHUNK_ATTACHED=, =LRG_DESTRUCTION_CHUNK_FALLING=, =LRG_DESTRUCTION_CHUNK_GONE= (=lrg_destruction_chunk_state_get_type()=) |
+| =lrg_destructible_mesh_get_chunk_health (self, chunk, &max)= | health |
+| =lrg_destructible_mesh_get_chunk_body (self, chunk, &body)= | its static body, or its cluster's body |
+| =lrg_destructible_mesh_get_chunk_matrix (self, chunk, out)= | where to draw it |
+| =lrg_destructible_mesh_count_chunks (self, state)=, =lrg_destructible_mesh_get_cluster_count()= | counts |
+| =lrg_destructible_mesh_get_shard_count()=, =lrg_destructible_mesh_get_shard (self, index, &part, matrix)= | shards with a body: their fracture chunk, part and centred-mesh matrix |
+
+*** Environment and drawing
+:PROPERTIES:
+:CUSTOM_ID: api-environment
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_destructible_mesh_set_collision_mesh (self, mesh)= | instances per attached chunk (=NULL= removes them) |
+| =lrg_destructible_mesh_set_nav_rebaker (self, rebaker)= | solids per attached chunk (=NULL= removes them) |
+| =lrg_destructible_mesh_set_colors (self, part, surface, interior)=, =lrg_destructible_mesh_set_shader()=, =lrg_destructible_mesh_draw()=, =lrg_destructible_mesh_release_gpu()= | drawing |
+
+*** Properties
+:PROPERTIES:
+:CUSTOM_ID: api-properties
+:END:
+| Property | Type | Default | Meaning |
+|----------+------+---------+---------|
+| =strength-scale= | double | 1 | the graph's strength scale (games: 0.3 .. 1) |
+| =solve-iterations= | uint | 64 | solver iterations per step |
+| =max-breaks= | uint | 4 | overloaded bonds broken per step (0: all) |
+| =settle-steps= | uint | 30 | steps the graph keeps solving after a change |
+| =cluster-eval-steps= | uint | 240 | steps a falling cluster's structure is evaluated (0: never) |
+| =impact-split-speed= | double | 3 | m/s change in one step that splits a falling cluster |
+| =shatter-speed= | double | 6 | m/s change that shatters a lone chunk with a child fracture |
+| =impulse-duration= | double | 0.05 | seconds an event's impulse acts as a force on the graph |
+| =anchor-tolerance= | double | 0.02 | m from the ground anchor |
+| =bond-tolerance= | double | 0.01 | m between touching faces of two parts |
+| =debris-layer= | uint | =LRG_PHYSICS_LAYER_DEBRIS= | object layer of falling bodies |
+
+*** Rollback state
+:PROPERTIES:
+:CUSTOM_ID: api-state
+:END:
+The =LrgSimStateful= state: a magic number, the chunk count, the overall state, the next debris tag, the solve flags, per chunk its state, health, cluster and place in its body (offset, rotation), per falling body whether it is alive, its pose and velocities (position, orientation, linear and angular velocity: 13 floats), its tag, previous velocity, evaluation steps left and its chunks (or for a shard its parent chunk and child index), then the [[file:stress-solver.org::#api-state][stress solver's state]]. =LrgDynamicsWorld= has no state of its own, so a load rebuilds the physics: it removes the mesh's current statics and falling bodies, builds a static body for every attached chunk, and builds every saved falling body again where it was, moving as it moved (a new body id, a new debris record with the same tag; the debris record's age starts again). Load the destruction world's state (which loads its debris manager first) rather than a mesh's alone. A load reads everything first and changes nothing on failure (=LRG_DESTRUCTION_ERROR_CORRUPT=); GPU meshes, collision instances and nav solids are not state (they follow the chunks).
+
+** The destructible-mesh3d component
+:PROPERTIES:
+:CUSTOM_ID: component
+:END:
+=LrgDestructibleMeshComponent= (=src/world3d/components/lrg-destructible-mesh-component.h=, registry name =destructible-mesh3d=) makes its entity a part of a destructible in the world's destruction world (=lrg_world3d_get_destruction()=, made on first use, stepped after every physics substep). On its first fixed update (or =lrg_destructible_mesh_component_join()=) it:
+
+1. builds the fracture: the one set with =lrg_destructible_mesh_component_set_fracture()= (any closed mesh), the =fracture-path= cache when it exists, or one from the entity's cube mesh renderer (size x scale) with the material's pattern and grain;
+2. adds it as a part: alone (id = the entity's GUID), or, with a =structure= name, to that structure's destructible, which every entity naming it joins until it stands: from the first fixed update after the joining tick, whichever member runs first adds it to the world (a member joining after that stands alone, id =structure/GUID=);
+3. turns off the entity's mesh renderer and rigid body: the chunks draw (=collect_render=, one render item per chunk of its part) and collide instead.
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =material= | concrete | a preset name or a =.rdmat= path |
+| =pattern= | the material's | =LrgFracturePattern= |
+| =chunk-count= | 16 | seeds |
+| =seed= | 1 | |
+| =hierarchy-depth= | 0 | child levels (0..4) |
+| =structure= | none | shared structure name |
+| =strength-scale= | 1 | the destructible's strength scale |
+| =fracture-path= | none | =.rfracture= cache; a relative path is found through the mesh renderer's asset manager (else the working directory); an existing file is loaded as it is |
+| =anchors= | none | anchor boxes ="x0 y0 z0 x1 y1 z1; ..."= in metres in the entity's frame without its scale (position and rotation only); with any, only boxes hold (the ground anchor is off); the editor's Destruction panel paints them |
+
+=lrg_destructible_mesh_component_get_destructible()= and =lrg_destructible_mesh_component_get_part()= give the result. A member leaving the world takes the whole structure out of the destruction world and releases the other members (their mesh renderers and bodies come back); at their next fixed update they join a new structure without the part that left. A join that fails (no cube, an unknown material) is not retried until a property changes. The component draws its part's chunks and the shards they threw. The older =destructible3d= component (one break into free chunks on a hard hit, no stress) is unchanged. In a level, nodes use it like any component:
+
+#+begin_example
+nodes:
+  - name: wall
+    visual: { primitive: cube, size: [4, 3, 0.3] }
+    components:
+      - type: destructible-mesh3d
+        material: brick
+        pattern: brick
+        chunk-count: 40
+        structure: house
+#+end_example
+
+** Worked examples
+:PROPERTIES:
+:CUSTOM_ID: examples
+:END:
+*** A wall on a slab
+:PROPERTIES:
+:CUSTOM_ID: example-house
+:END:
+#+begin_src c
+static LrgDestructibleMesh *
+make_house (LrgDestructionWorld  *world,
+            GError              **error)
+{
+	g_autoptr(LrgDestructibleMesh)    house = lrg_destructible_mesh_new ("house");
+	g_autoptr(LrgDestructionMaterial) brick = lrg_destruction_material_new_preset ("brick", NULL);
+	g_autoptr(LrgDestructionMaterial) concrete = lrg_destruction_material_new_preset ("concrete", NULL);
+	g_autoptr(LrgFracture)            slab = lrg_fracture_new ();
+	g_autoptr(LrgFracture)            wall = lrg_fracture_new ();
+	const gfloat                      slab_half[3] = { 3.0f, 0.2f, 2.0f };
+	const gfloat                      wall_half[3] = { 3.0f, 1.5f, 0.15f };
+	gfloat                            m[16];
+
+	lrg_fracture_set_box (slab, slab_half, NULL);
+	g_object_set (slab, "chunk-count", 12, NULL);
+	lrg_fracture_set_box (wall, wall_half, NULL);
+	g_object_set (wall, "chunk-count", 30, "pattern", LRG_FRACTURE_PATTERN_BRICK, NULL);
+	if (!lrg_fracture_build (slab, error) || !lrg_fracture_build (wall, error) ||
+	    !lrg_fracture_build_hierarchy (wall, 1, error))
+		return NULL;
+
+	lrg_math3d_identity (m);
+	m[13] = 0.2f;                                   /* slab: y 0 .. 0.4 */
+	lrg_destructible_mesh_add_part (house, slab, concrete, m, error);
+	m[13] = 0.4f + 1.5f;                            /* wall on top of it */
+	m[14] = -1.85f;
+	lrg_destructible_mesh_add_part (house, wall, brick, m, error);
+	g_object_set (house, "strength-scale", 0.5, NULL);
+	if (!lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (house), error))
+		return NULL;
+	return g_steal_pointer (&house);
+}
+#+end_src
+
+*** Stepping and drawing
+:PROPERTIES:
+:CUSTOM_ID: example-loop
+:END:
+#+begin_src c
+static void
+frame (LrgDynamicsWorld    *physics,
+       LrgDestructionWorld *destruction,
+       LrgDestructibleMesh *house,
+       LrgCamera3D         *camera)
+{
+	/* fixed step: physics first, then destruction (queued damage,
+	 * stress, falling clusters, debris) */
+	lrg_dynamics_world_step (physics, 1.0f / 60.0f, NULL, NULL);
+	lrg_destruction_world_step (destruction, 1.0 / 60.0);
+
+	lrg_camera_begin (LRG_CAMERA (camera));
+	lrg_destructible_mesh_draw (house);
+	lrg_camera_end (LRG_CAMERA (camera));
+}
+#+end_src
+
+*** In a World3D
+:PROPERTIES:
+:CUSTOM_ID: example-component
+:END:
+#+begin_src c
+static LrgEntity3D *
+add_crate (LrgWorld3D *world)
+{
+	LrgEntity3D                  *crate = lrg_entity3d_new_with_name ("crate");
+	LrgMeshRendererComponent     *cube = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	LrgDestructibleMeshComponent *breakable = lrg_destructible_mesh_component_new ();
+
+	g_object_set (breakable, "material", "wood", "chunk-count", 8, "hierarchy-depth", 1u, NULL);
+	lrg_entity3d_add_component (crate, LRG_COMPONENT (cube));
+	lrg_entity3d_add_component (crate, LRG_COMPONENT (breakable));
+	g_object_unref (cube);
+	g_object_unref (breakable);
+	lrg_world3d_add_entity (world, crate);
+	return crate;
+}
+#+end_src
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+Preparing costs the inter-part contact search (box-rejected pairs, then face clipping; a few milliseconds for the example's 14-part, 323-chunk building) and one static body per chunk. A step costs nothing while nothing changes; while settling it is one [[file:stress-solver.org::#performance][solve]] of the whole graph, plus one more per step while young clusters rest on something. =examples/game-destruction.c --self-test= runs 240 steps of the building's collapse in well under a second. Build fractures (and their hierarchies) at load time or on a [[file:../physics/fracture.org::#concepts-jobs][job]], or ship =.rfracture= caches.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *Parts must not overlap.* Two parts that interpenetrate are not bonded (their faces do not lie on each other) and their static bodies push debris apart; build walls between, not through, each other.
+- *Add parts before adding the mesh to a world*: adding prepares it.
+- *Strength scale.* Real material strengths hold real buildings up after heavy damage; lower =strength-scale= for game-like collapse (the town example uses 0.2). Axial compression holds bent faces shut (see the stress solver's kern rule), so walls under their own weight are strong; collapse comes from lost support and spans.
+- *Physics callbacks must not damage directly*: the destruction world queues contact damage for the next step.
+- *Release GPU meshes* (=lrg_destructible_mesh_release_gpu()=) before closing the window.
+
+** Using it from the editor
+:PROPERTIES:
+:CUSTOM_ID: editor
+:END:
+Nodes take the =destructible-mesh3d= component in the inspector like any component; the destruction panel (bake, preview, stress overlay, detonate) arrives with milestone M7 of 0.16.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-destructible-mesh.c=: a destruction world's state saved mid-collapse and loaded after more steps (every standing and falling chunk has a live body, and removing the mesh leaves only the ground); restore putting the graph's nodes back where they stood; changing the dynamics world (the old world keeps only its own bodies, the new one's 30 unrelated bodies survive the mesh); shards thrown by a destroyed chunk with a child fracture; an empty mesh in a world's state; a structure whose first member leaves before it stands and one whose member leaves after (the others released and joined again); preparing (one node per chunk, the fracture's bonds, the bottom row anchored, parts refused after preparing, unbuilt fractures, skewed matrices, nothing to prepare); anchor boxes and a moved or disabled ground; blasts along a wall's foot destroying chunks, the rest falling as clusters with bodies that move down, debris registered, gone chunks not drawn, and restore bringing it all back; a strong wall losing only what was hit; a wall on a slab bonded through their contact with exactly the wall's footprint as contact area, and the wall supported through the slab; the state round trip and truncated states refused; two identical runs giving byte-identical states; collision-mesh holes (a ray through the wall blocked, then free, then blocked after restore); nav solids following attached chunks; headless drawing; the =destructible-mesh3d= component (a two-entity structure as one destructible with inter-part bonds and child fractures, a separate entity, leaving the world) and its errors.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:stress-solver.org][LrgStressSolver]]
+- [[file:../physics/fracture.org][LrgFracture]]: patterns, bonds, hierarchies, jobs
+- [[file:destruction-world.org][LrgDestructionWorld]], [[file:debris.org][LrgDebrisManager]], [[file:effects.org][LrgDestructionEffects]]
+- [[file:../pathfinding/nav-rebaker.org][LrgNavRebaker]], [[file:../graphics/static-batch.org::#items][static batch items]]
+- =examples/game-destruction.c=

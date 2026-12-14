@@ -1,16 +1,17 @@
 #+title: LrgFracture - Voronoi Pre-Fracture
-#+description: Pre-fracturing convex meshes into convex Voronoi chunks for libregnum 0.9: seed modes, interior material tagging, exact mass properties, the .rfracture cache format, and swapping chunks into an LrgDynamicsWorld on impact.
+#+description: Fracturing closed meshes (convex or not) into Voronoi chunks: seed modes and breaking patterns, connected components and convex parts, bonds, multi-level hierarchies, worker-thread builds, interior material tagging, exact mass properties, the .rfracture v2 cache format, and swapping chunks into an LrgDynamicsWorld on impact.
 #+authors: Zach Podbielniak
 #+created: 2026-11-07
-#+version: 0.9.0
+#+updated: 2026-12-13
+#+version: 0.16.0
 
 * LrgFracture - Voronoi Pre-Fracture
 :PROPERTIES:
 :CUSTOM_ID: fracture
 :END:
-=LrgFracture= (=src/physics/lrg-fracture.h=, GIR =Libregnum.Fracture=) breaks a closed convex mesh (a wall, a crate, a pillar, a rock) into convex chunks ahead of time, so that at run time an object can be swapped for its pieces in one call. The pieces are the cells of a 3D Voronoi diagram of a set of seed points, clipped to the mesh. They keep the original surface (its material ids and texture coordinates) and gain flat *interior* faces where they were cut, tagged with an interior material id so a renderer can give the inside its own look (raw concrete, splintered wood).
+=LrgFracture= (=src/physics/lrg-fracture.h=, GIR =Libregnum.Fracture=) breaks a closed mesh (a wall, a crate, a pillar, an arch, a rock; convex or not since 0.16) into chunks ahead of time or on a worker thread, so that at run time an object can be swapped for its pieces in one call. The pieces are the cells of a 3D Voronoi diagram of a set of seed points, clipped to the mesh. They keep the original surface (its material ids and texture coordinates) and gain flat *interior* faces where they were cut, tagged with an interior material id so a renderer can give the inside its own look (raw concrete, splintered wood).
 
-Everything but =lrg_fracture_chunk_create_mesh()= is headless. Results are deterministic (seeds come from a seeded =GRand=, clipping runs in doubles in a fixed order) and can be cached in a =.rfracture= file. In a 3D world use [[file:../world3d/components.org::#destructible-component][LrgDestructibleComponent]], which derives the fracture from the entity's cube, listens for hard hits and does the swap.
+Since 0.16 it also gives the *bonds* between chunks (the faces they share: the input of the [[file:../destruction/index.org][destruction]] module's stress solver), breaking *patterns* (brick, radial glass, splinter, slice), a *hierarchy* (each chunk fractured again for the next hit) and *jobs* that build on a worker thread. Everything but =lrg_fracture_chunk_create_mesh()= is headless. Results are deterministic (seeds come from a seeded =GRand=, clipping runs in doubles in a fixed order) and can be cached in a =.rfracture= file. In a 3D world use [[file:../world3d/components.org::#destructible-component][LrgDestructibleComponent]], which derives the fracture from the entity's cube, listens for hard hits and does the swap.
 
 ** Concepts
 :PROPERTIES:
@@ -20,17 +21,77 @@ Everything but =lrg_fracture_chunk_create_mesh()= is headless. Results are deter
 :PROPERTIES:
 :CUSTOM_ID: concepts-voronoi
 :END:
-The cell of seed /i/ is every point closer to /i/ than to any other seed: the intersection of the half-spaces behind the bisector planes of (/i/, /j/) for all /j/. Intersected with a convex mesh it is a convex polyhedron, so every chunk is convex (and a cheap convex-hull collision shape).
+The cell of seed /i/ is every point closer to /i/ than to any other seed: the intersection of the half-spaces behind the bisector planes of (/i/, /j/) for all /j/. Intersected with a convex mesh it is a convex polyhedron; intersected with a non-convex one it can be non-convex and can fall apart into several pieces.
 
-The builder starts each cell as the source mesh's faces (as polygons) and clips them by the bisector planes, nearest seed first: each face is cut with Sutherland-Hodgman, the points created on the plane are deduplicated and sorted by angle round their centroid into one convex *cap* face (the new interior face), and points left collinear on any face are dropped. A seed further away than twice the cell's current radius cannot cut it, so the loop stops early: building is roughly O(seeds x neighbours) rather than O(seeds²).
+The builder starts each cell as the source mesh's faces (as polygons, in doubles) and clips them by the bisector planes, nearest seed first. A seed further away than twice the cell's current radius cannot cut it, so the loop stops early: building is roughly O(seeds x neighbours) rather than O(seeds²). One clip:
 
-Every cap records the seed that cut it: chunks that share a cap are *neighbours* (=lrg_fracture_chunk_get_neighbors()=), the connectivity a progressive or structural destruction model walks.
+1. *Split the faces.* Every face is cut by the plane with a strict rule (a corner within =eps= of the plane counts as outside), so a face touching the plane in one corner or one edge is never split into slivers. A face lying in the plane is dropped when it faces into the kept side, and kept unchanged (material and texture coordinates included) when it faces out of it: it is then already the cell's boundary, and its edges are added backwards to the cut so the cap leaves its area out (the inner wall of a U cut exactly along it stays a wall, not an interior face). A crossing point that falls within =eps= of a corner snaps to that corner, and every crossing is computed from the edge's two corners in a canonical order, so the two faces sharing an edge produce bit-identical points.
+2. *Chain the cut.* Every face that crossed leaves one or more segments on the plane, oriented from where the face enters the kept side to where it leaves. The segments are chained into closed loops; at a point where several continue (two parts of the solid meeting on the plane) the sharpest left turn is taken, which keeps loops from crossing.
+3. *Cap.* Loops are sorted by area into outer boundaries and holes (a hole lies inside an outer loop of opposite winding: the cut through a ring is an annulus). Each outer loop gets its holes bridged in (Eberly's method: the hole's rightmost corner is joined to a visible corner of the outer loop) and the result is ear-clipped into triangles: the *cap*, the new interior face. Corners the polygon visits twice (two holes bridged to the same corner) and corners lying on would-be diagonals (the collinear corners of block-like shapes) are handled by checking every ear's diagonal for crossings, and by splitting along a valid diagonal when no ear is left. A cap whose triangles do not cover exactly the loops' area is rejected (see /Degenerate cuts/ below).
+
+Every pair of seeds whose plane made a cap is recorded; bonds and neighbours are searched among those pairs only (below).
+
+*** Components and convex parts
+:PROPERTIES:
+:CUSTOM_ID: concepts-components
+:END:
+A cell of a non-convex source can be several solids: a cell straddling the gap of a U shape holds a piece of each arm. After clipping, the cell's faces are grouped into connected components (faces sharing an edge belong together); each component becomes its own chunk. A component of negative volume is the inside wall of a cavity (a hollow box): it is merged into the component that encloses it, found by winding number, instead of becoming a chunk.
+
+A chunk can itself be non-convex (the corner piece of an L). Its collision is then a *compound* of convex parts: the chunk is split along the plane of a face that another face's corners lie in front of, recursively, until every part is convex within 2 % of the chunk's diagonal (at most 16 parts). =lrg_fracture_chunk_get_part_count()= / =get_part_points()= give the parts; =lrg_fracture_chunk_create_shape()= builds one convex hull per part inside an =LrgPhysicsShape= compound (a convex chunk stays a single hull).
+
+Chunks whose volume is below 1e-9 of the source's (float-coincident slivers where three cells meet almost on a line) are dropped; the volume they held is lost (far below float precision of the source volume) and the seed count can therefore exceed the chunk count by a few.
+
+*** Bonds and neighbours
+:PROPERTIES:
+:CUSTOM_ID: concepts-bonds
+:END:
+Two chunks are *bonded* where an interior face of one lies on an interior face of the other, facing it: where a cut separated them. Bonds are found after the build by clipping each pair's coplanar, opposite interior faces against each other in 2D (only pairs whose bisector capped a cell are tried, then a bounds test). A bond records the two chunk indices (lower first), the shared area, the centroid of the shared area and the unit normal from the first chunk to the second (=lrg_fracture_get_bond()=), which is exactly what a stress solver needs. Bonds are sorted by (a, b). The neighbours of a chunk (=lrg_fracture_chunk_get_neighbors()=) are the chunks it has a bond with, so neighbour lists are symmetric.
+
+Two chunks that came from the same cell (components of one cell) never touch, so they never bond.
+
+*** Degenerate cuts
+:PROPERTIES:
+:CUSTOM_ID: concepts-degenerate
+:END:
+Rarely a bisector plane passes (within =eps=) through an edge or corner of the source in a way that leaves a cut loop open or a cap that cannot be triangulated: four seeds on one sphere, or a seed layout symmetric with a block-shaped source. The build then restarts with every seed given a tiny power-diagram weight w_i (a value hashed from the seed and the level, times 12.5 eps × the bounds diagonal), which moves the plane between /i/ and /j/ by (w_i - w_j) / (2 |s_j - s_i|). These are the planes of a power diagram: each is the same plane seen from both seeds, and three of them still meet on one line, so the cells still partition the solid exactly. Up to four such levels are tried; with generated seeds (every mode but custom) four more levels also re-place the seeds from a seed derived from =seed=. Only when all fail does the build fail with =LRG_FRACTURE_ERROR_DEGENERATE=. The fuzz test (=/fracture/shapes/fuzz-blobs=) builds thousands of random block solids under every pattern without reaching that error; no test reaches it, and there is no known input that does.
+
+*** Patterns
+:PROPERTIES:
+:CUSTOM_ID: concepts-patterns
+:END:
+The =pattern= property (=LrgFracturePattern=, the same enum a [[file:../destruction/material.org][destruction material]] names) chooses how the seeds are laid out and measured:
+
+| Pattern | Seeds | Look |
+|---------+-------+------|
+| =voronoi= | the seed mode (below) | irregular rubble |
+| =brick= | a grid whose courses (layers along the axis closest to the grain) are offset by half a cell along the longest other axis | running-bond bricks |
+| =radial= | one seed at the impact point (or the bounds centre) and rings round it in the plane of the two largest extents; ring k at radius R (k / K)^1.6 with 6k seeds | glass: fine shards at the hit, long splinters at the rim |
+| =splinter= | the seed mode, but distances are measured with the metric M = I + (s - 1) g gᵀ, s = 1 / =elongation=, g the grain axis | wood: pieces stretched =elongation= times along the grain |
+| =slice= | seeds on the grain line through the bounds centre | parallel slabs across the grain (planks, logs, cake) |
+
+Splinter is built by mapping the source into the metric space (shrinking it along g), building ordinary Voronoi cells there and mapping the chunks back, so it is exactly as robust as plain Voronoi. When a pattern places no seed inside the source (a thin, rotated solid), the build falls back to random seeds.
+
+The grain axis (=lrg_fracture_set_grain_axis()=, default +Y) is in the source frame.
+
+*** Hierarchy
+:PROPERTIES:
+:CUSTOM_ID: concepts-hierarchy
+:END:
+A chunk can have a fracture of its own, used when the chunk is hit again (multi-level breakage: a wall into blocks, a block into rubble). =lrg_fracture_build_child (self, i, error)= fractures chunk /i/ (its own geometry is the source, so surface materials and texture coordinates carry down) into =child-chunk-count= pieces with the parent's pattern, grain, elongation, interior material and density, and a seed mixed from =seed= and /i/; =lrg_fracture_build_hierarchy (self, depth, error)= does it for every chunk, =depth= levels deep (at most 4). Each level multiplies the piece count by =child-chunk-count=, so depth 1 or 2 is the practical range; children can also be built lazily, the first time a chunk is hit. =lrg_fracture_get_child()= returns a child (or NULL).
+
+*** Jobs
+:PROPERTIES:
+:CUSTOM_ID: concepts-jobs
+:END:
+=lrg_fracture_build_start()= copies the fracture (=lrg_fracture_copy()=: source, parameters and custom seeds) and builds the copy on a shared worker pool, returning a reference-counted =LrgFractureJob= at once. The result is bit-identical to =lrg_fracture_build()= on the original. =lrg_fracture_job_is_done()= polls, =lrg_fracture_job_wait()= blocks and returns the built copy (every call returns a new reference to the same object), =lrg_fracture_job_cancel()= asks the worker to stop at its next cell (then =wait()= fails with =LRG_FRACTURE_ERROR_CANCELLED=), and dropping the last reference of your own cancels a running build; the worker holds a reference of its own, so the job is freed by whichever side lets go last.
+
+Jobs are plain threads (a =GThreadPool=), not libdex futures: libdex is optional in some builds, and a deterministic simulation needs to pick up the result at a fixed tick anyway. In a replayed or networked game start the job when the hit happens and =wait()= for it N ticks later, never "whenever it finishes".
 
 *** Source mesh
 :PROPERTIES:
 :CUSTOM_ID: concepts-source
 :END:
-=lrg_fracture_set_mesh()= takes a closed (every directed edge has exactly one opposite), counter-clockwise (outward) wound, convex triangle mesh with optional per-vertex texture coordinates and per-triangle material ids. Non-convex meshes are refused with =LRG_FRACTURE_ERROR_NOT_CONVEX=: split them into convex parts (each a destructible of its own) or give a convex proxy. =lrg_fracture_set_box()= makes the common case (walls, crates, slabs) a one-liner with per-face 0..1 texture coordinates.
+=lrg_fracture_set_mesh()= takes a closed, counter-clockwise (outward) wound triangle mesh with optional per-vertex texture coordinates and per-triangle material ids. /Closed/ is checked on welded positions (triangles may use separate vertices for one point, to carry their own texture coordinates): every directed edge must be matched by as many reverse edges, which also admits solids that touch themselves along an edge (two blocks sharing an edge). /Outward/ is checked by the signed volume: an inside-out mesh fails with =LRG_FRACTURE_ERROR_INVALID=. Since 0.16 the mesh need not be convex (rings, arches, L and U shapes, hollow boxes); 0.15 and earlier refused such meshes with =LRG_FRACTURE_ERROR_NOT_CONVEX=, which is no longer returned. =lrg_fracture_set_box()= makes the common case (walls, crates, slabs) a one-liner with per-face 0..1 texture coordinates.
 
 *** Seeds
 :PROPERTIES:
@@ -43,13 +104,13 @@ Every cap records the seed that cut it: chunks that share a cap are *neighbours*
 | =LRG_FRACTURE_SEED_GRID= | a grid whose cell count is closest to =chunk-count= with cells as cubic as possible, each seed jittered by =grid-jitter= of a cell (0: regular bricks) |
 | =LRG_FRACTURE_SEED_CUSTOM= | the points of =lrg_fracture_set_seed_points()= |
 
-Seeds outside the mesh, and duplicates, make no chunk.
+Seeds outside the mesh (tested with the generalized winding number, so concave and holed sources work), and duplicates, make no chunk, and since 0.16 they do not cut either: a seed in the notch of an L no longer removes the part of the L nearest to it.
 
 *** Chunks
 :PROPERTIES:
 :CUSTOM_ID: concepts-chunks
 :END:
-An =LrgFractureChunk= is an immutable, reference-counted boxed record in the *source frame* (not centred): render geometry with one corner per face vertex (flat normals), triangles wound outward, a material id per triangle, its distinct corner points (its hull), neighbours, and exact mass properties computed from the polyhedron with Eberly's polyhedral integrals: volume, centre of mass and the inertia tensor about it (=lrg_fracture_chunk_get_mass_properties()= follows the =lrg_physics_shape_get_mass_properties()= contract). The chunk volumes sum to the source volume up to float rounding.
+An =LrgFractureChunk= is an immutable, reference-counted boxed record in the *source frame* (not centred): render geometry with one corner per face vertex (flat normals), triangles wound outward, a material id per triangle, its distinct corner points (its hull), its convex parts, neighbours, and exact mass properties computed from the polyhedron with Eberly's polyhedral integrals: volume, centre of mass and the inertia tensor about it (=lrg_fracture_chunk_get_mass_properties()= follows the =lrg_physics_shape_get_mass_properties()= contract). The chunk volumes sum to the source volume up to float rounding.
 
 *** Swap-in
 :PROPERTIES:
@@ -67,10 +128,12 @@ The break-up velocity model: every chunk gets the impulse divided by the object'
 :END:
 A YAML document (flow sequences for the arrays). Floats are written with nine significant digits, enough for an exact float round trip. Unknown keys are ignored; =format= and =version= are required, the parameters keep the loading object's values when missing, =chunks= is required.
 
+Version 2 (0.16) adds the pattern keys, per-chunk convex =parts=, =bonds= and nested =children=. Readers accept versions 1 and 2: a version 1 file has no bonds, so they are recomputed from the chunks on load (the chunk geometry is the same, so the bonds match a fresh build to float precision), and each chunk is one convex part. Version 2 files are refused by 0.15 and earlier (they check =version=).
+
 #+begin_src yaml
 # libregnum pre-fractured mesh (Voronoi chunks)
 format: rfracture            # required
-version: 1                   # LRG_FRACTURE_FORMAT_VERSION; others are refused
+version: 2                   # LRG_FRACTURE_FORMAT_VERSION; 1 and 2 are read
 source_hash: "9f2c...e1"     # SHA-256 of the source mesh and every build parameter
                              # (lrg_fracture_get_source_hash); absent when saved without a source
 seed_mode: random            # random | impact | grid | custom (LrgFractureSeedMode nick)
@@ -82,6 +145,10 @@ grid_jitter: 0.300000012
 impulse_threshold: 50        # N s
 density: 1000                # kg / m^3
 impact_point: [0.5, 0.35, 0.150000006]   # only when set
+pattern: voronoi             # v2: LrgFracturePattern nick (voronoi | brick | radial | splinter | slice)
+elongation: 4                # v2: splinter stretch along the grain
+grain_axis: [0, 1, 0]        # v2: unit grain axis, source frame
+child_chunk_count: 6         # v2: pieces per chunk in each child level
 source_volume: 0.400000006   # informational
 source_bounds: [-1, -0.5, -0.100000001, 1, 0.5, 0.100000001]   # min xyz, max xyz
 seeds: [0.12, -0.3, 0.02, ...]           # 3 floats per seed actually used
@@ -98,6 +165,18 @@ chunks:
     indices: [0, 1, 2, ...]              # triangles, outward winding
     materials: [0, 0, 1, ...]            # one id per triangle; interior_material = cut face
     hull: [ ... ]                        # distinct corner points (collision hull)
+    parts: [[ ... ], [ ... ]]            # v2, only when the chunk has 2+ convex parts:
+                                         # the corner points of each part (12+ floats each)
+bonds:                                   # v2, optional (absent: recomputed); sorted by chunks
+  - { chunks: [0, 3], area_centroid_normal: [0.25, 0.1, -0.2, 0.0, 1, 0, 0] }
+                                         # a < b; area > 0, centroid xyz, unit normal a -> b
+children:                                # v2, optional: second-level fractures
+  - chunk: 4                             # a chunk index, each at most once
+    fracture:                            # the same keys as the top level (no format/version),
+      seed_mode: random                  # indented; nested at most 4 levels
+      chunk_count: 6
+      chunks: [ ... ]
+      bonds: [ ... ]
 #+end_src
 
 =lrg_fracture_load_or_build()= is the cache workflow: when the file exists and its =source_hash= equals the hash of the current source and parameters it is loaded, otherwise the fracture is built and the file rewritten. A game can also ship only the =.rfracture= (=lrg_fracture_new_from_file()=): chunks and parameters load without a source mesh.
@@ -114,10 +193,12 @@ chunks:
 |--------+---------|
 | =LrgFracture= | final GObject, =LRG_TYPE_FRACTURE=, =lrg_fracture_get_type()= |
 | =LrgFractureChunk= | boxed, =LRG_TYPE_FRACTURE_CHUNK=, =lrg_fracture_chunk_get_type()=, =lrg_fracture_chunk_ref()= / =lrg_fracture_chunk_unref()= (g_autoptr) |
-| =LRG_FRACTURE_FORMAT_VERSION= | 1 |
+| =LrgFractureJob= (0.16) | boxed, =LRG_TYPE_FRACTURE_JOB=, =lrg_fracture_job_get_type()=, =lrg_fracture_job_ref()= / =lrg_fracture_job_unref()= (g_autoptr): a build on a worker thread |
+| =LRG_FRACTURE_FORMAT_VERSION= | 2 (0.16; was 1) |
 | =LRG_FRACTURE_MAX_CHUNKS= | 1024 seeds at most |
-| =LRG_FRACTURE_ERROR= / =lrg_fracture_error_quark()= | =LrgFractureError= (=lrg_fracture_error_get_type()=): =LRG_FRACTURE_ERROR_INVALID=, =LRG_FRACTURE_ERROR_NOT_CLOSED=, =LRG_FRACTURE_ERROR_NOT_CONVEX=, =LRG_FRACTURE_ERROR_NO_SOURCE=, =LRG_FRACTURE_ERROR_PARSE=, =LRG_FRACTURE_ERROR_NO_GPU= |
+| =LRG_FRACTURE_ERROR= / =lrg_fracture_error_quark()= | =LrgFractureError= (=lrg_fracture_error_get_type()=): =LRG_FRACTURE_ERROR_INVALID=, =LRG_FRACTURE_ERROR_NOT_CLOSED=, =LRG_FRACTURE_ERROR_NOT_CONVEX= (no longer returned since 0.16), =LRG_FRACTURE_ERROR_NO_SOURCE=, =LRG_FRACTURE_ERROR_PARSE=, =LRG_FRACTURE_ERROR_NO_GPU=, =LRG_FRACTURE_ERROR_DEGENERATE= (0.16: a cut could not be closed after every retry, see [[#concepts-degenerate][Degenerate cuts]]), =LRG_FRACTURE_ERROR_CANCELLED= (0.16: a job was cancelled) |
 | =LrgFractureSeedMode= (=lrg_fracture_seed_mode_get_type()=) | =LRG_FRACTURE_SEED_RANDOM=, =LRG_FRACTURE_SEED_IMPACT=, =LRG_FRACTURE_SEED_GRID=, =LRG_FRACTURE_SEED_CUSTOM= |
+| =LrgFracturePattern= (=lrg_fracture_pattern_get_type()=, 0.16) | =LRG_FRACTURE_PATTERN_VORONOI=, =LRG_FRACTURE_PATTERN_BRICK=, =LRG_FRACTURE_PATTERN_RADIAL=, =LRG_FRACTURE_PATTERN_SPLINTER=, =LRG_FRACTURE_PATTERN_SLICE=: the breaking style a [[file:../destruction/material.org][destruction material]] names |
 
 *** Properties
 :PROPERTIES:
@@ -133,6 +214,9 @@ chunks:
 | =grid-jitter= | float 0..1 | 0.3 | grid mode jitter |
 | =impulse-threshold= | float | 50 | N·s that break the object |
 | =density= | float | 1000 | kg/m³ for chunk masses |
+| =pattern= (0.16) | =LrgFracturePattern= | voronoi | breaking pattern ([[#concepts-patterns][Patterns]]) |
+| =elongation= (0.16) | float 1..50 | 4 | splinter stretch along the grain |
+| =child-chunk-count= (0.16) | uint 2..64 | 6 | pieces per chunk in each hierarchy level |
 
 *** LrgFracture
 :PROPERTIES:
@@ -142,14 +226,22 @@ chunks:
 |----------+-------------|
 | =lrg_fracture_new()= | empty |
 | =lrg_fracture_new_from_file (path, error)= | load a cache (no source) |
-| =lrg_fracture_set_mesh (self, n_vertices, positions, texcoords, n_indices, indices, materials, error)= | source mesh (4 .. 65535 vertices; validated; failure changes nothing; clears chunks) |
+| =lrg_fracture_copy (self)= (0.16) | same source, parameters, seeds; chunks, bonds and children shared (immutable) |
+| =lrg_fracture_set_grain_axis (self, axis)= / =lrg_fracture_get_grain_axis (self, out)= (0.16) | grain axis for splinter and slice (normalised; zero and non-finite ignored) |
+| =lrg_fracture_set_mesh (self, n_vertices, positions, texcoords, n_indices, indices, materials, error)= | source mesh (4 .. 1048576 vertices, 65535 before 0.16; -0.0 counts as 0.0; validated; failure changes nothing; clears chunks) |
 | =lrg_fracture_set_box (self, half_extents, error)= | box source |
 | =lrg_fracture_has_source()=, =lrg_fracture_get_source_volume()=, =lrg_fracture_get_source_bounds()= | the source |
 | =lrg_fracture_set_impact_point()= / =lrg_fracture_get_impact_point()= | impact point (source frame; NULL / FALSE: bounds centre) |
 | =lrg_fracture_set_seed_points()= / =lrg_fracture_get_seed_points()= | custom seeds (switches to custom mode) / the seeds of the last build |
 | =lrg_fracture_build (self, error)= | place seeds and clip the cells |
 | =lrg_fracture_is_built()=, =lrg_fracture_get_chunk_count()=, =lrg_fracture_get_chunk()= (transfer none), =lrg_fracture_get_total_volume()= | results |
-| =lrg_fracture_get_source_hash()= | SHA-256 hex of source + parameters |
+| =lrg_fracture_get_source_hash()= | SHA-256 hex of source + parameters (0.16: also pattern, grain and elongation, so 0.15 caches rebuild once) |
+| =lrg_fracture_get_bond_count (self)=, =lrg_fracture_get_bond (self, index, &a, &b, &area, centroid, normal)= (0.16) | bonds, sorted by (a, b) |
+| =lrg_fracture_get_child (self, index)= (0.16, transfer none) | chunk /index/'s fracture or NULL |
+| =lrg_fracture_build_child (self, index, error)= (0.16) | fracture one chunk (replaces its child) |
+| =lrg_fracture_build_hierarchy (self, depth, error)= (0.16) | children for every chunk, =depth= (0..4) levels |
+| =lrg_fracture_build_start (self)= (0.16) | start a worker build of a copy; returns an =LrgFractureJob= |
+| =lrg_fracture_job_is_done (job)=, =lrg_fracture_job_wait (job, error)=, =lrg_fracture_job_cancel (job)= (0.16) | poll, block for the built copy (transfer full), cancel |
 | =lrg_fracture_save_to_data()=, =lrg_fracture_save_to_file()= | write =.rfracture= |
 | =lrg_fracture_load_from_data()=, =lrg_fracture_load_from_file()= | read (keeps the source; failure changes nothing) |
 | =lrg_fracture_load_or_build (self, path, error)= | cache workflow |
@@ -167,9 +259,10 @@ chunks:
 | =lrg_fracture_chunk_get_index()=, =lrg_fracture_chunk_get_seed()= | identity |
 | =lrg_fracture_chunk_get_vertex_count()=, =lrg_fracture_chunk_get_positions()=, =lrg_fracture_chunk_get_normals()=, =lrg_fracture_chunk_get_texcoords()=, =lrg_fracture_chunk_get_indices()= | render geometry (source frame) |
 | =lrg_fracture_chunk_get_triangle_materials()=, =lrg_fracture_chunk_get_interior_triangle_count (self, interior_material)= | material tagging |
-| =lrg_fracture_chunk_get_hull_points()=, =lrg_fracture_chunk_get_neighbors()= | hull and connectivity |
+| =lrg_fracture_chunk_get_hull_points()=, =lrg_fracture_chunk_get_neighbors()= | hull and connectivity (neighbours = bonded chunks) |
+| =lrg_fracture_chunk_get_part_count()=, =lrg_fracture_chunk_get_part_points (self, part, &n_floats)= (0.16) | convex parts (1 for a convex chunk) |
 | =lrg_fracture_chunk_get_volume()=, =lrg_fracture_chunk_get_center_of_mass()=, =lrg_fracture_chunk_get_mass_properties (self, density, &mass, com, inertia)=, =lrg_fracture_chunk_get_bounds()= | mass and extent |
-| =lrg_fracture_chunk_create_shape (self, error)= | convex hull shape about the COM (=lrg_physics_shape_new_convex_hull()=) |
+| =lrg_fracture_chunk_create_shape (self, error)= | convex hull about the COM (=lrg_physics_shape_new_convex_hull()=), or a compound of one hull per convex part |
 | =lrg_fracture_chunk_create_mesh (self, centered, error)= | =GrlMesh= (needs GL) |
 
 ** Worked examples
@@ -221,6 +314,51 @@ if (w->hit_pending)
 }
 #+end_src
 
+*** A brick wall with two levels, built on a worker
+:PROPERTIES:
+:CUSTOM_ID: example-job
+:END:
+#+begin_src c
+g_autoptr(LrgFracture)    wall = lrg_fracture_new ();
+g_autoptr(LrgFractureJob) job = NULL;
+g_autoptr(LrgFracture)    built = NULL;
+g_autoptr(GError)         error = NULL;
+const gfloat              half[3] = { 2.0f, 1.25f, 0.15f };
+const gfloat              up[3] = { 0.0f, 1.0f, 0.0f };
+
+lrg_fracture_set_box (wall, half, NULL);
+lrg_fracture_set_grain_axis (wall, up);
+g_object_set (wall, "pattern", LRG_FRACTURE_PATTERN_BRICK, "chunk-count", 48,
+              "child-chunk-count", 6, NULL);
+
+job = lrg_fracture_build_start (wall);       /* returns at once */
+/* ... a fixed number of ticks later ... */
+built = lrg_fracture_job_wait (job, &error);
+if (built == NULL || !lrg_fracture_build_hierarchy (built, 1, &error))
+	g_warning ("fracture: %s", error->message);
+#+end_src
+
+*** Walk the bonds
+:PROPERTIES:
+:CUSTOM_ID: example-bonds
+:END:
+#+begin_src c
+guint i;
+
+for (i = 0; i < lrg_fracture_get_bond_count (built); i++)
+{
+	guint  a;
+	guint  b;
+	gfloat area;
+	gfloat centroid[3];
+	gfloat normal[3];
+
+	lrg_fracture_get_bond (built, i, &a, &b, &area, centroid, normal);
+	g_print ("chunk %u - chunk %u: %.3f m2 at (%.2f, %.2f, %.2f)\n",
+	         a, b, area, centroid[0], centroid[1], centroid[2]);
+}
+#+end_src
+
 *** Draw the chunks
 :PROPERTIES:
 :CUSTOM_ID: example-draw
@@ -241,18 +379,21 @@ for (i = 0; i < ids->len; i++)
 :PROPERTIES:
 :CUSTOM_ID: performance
 :END:
-=tests/test-fracture.c= (=/fracture/perf=, release build, one core): a 4 x 3 x 0.3 m wall into 64 random chunks builds in 5.7 .. 6.0 ms pinned with =taskset= (up to 9 ms unpinned on a loaded machine). A swap-in costs one convex hull build plus one body insertion per chunk (tens of microseconds each). =.rfracture= files take a few kilobytes per chunk; loading parses YAML (a few ms for 64 chunks). Build at load time (=lrg_destructible_component_prepare()=) or ship the cache; never build in the frame of the hit.
+=tests/test-fracture.c= (=/fracture/perf=, release build, one core): a 4 x 3 x 0.3 m wall into 64 random chunks builds in about 12 .. 16 ms (0.16; 0.9's convex-only builder took about 6 ms). The extra time goes to the work the general builder does that the convex one could skip: exact triangulated caps with diagonal checks, components, convex parts and the bond search; under callgrind clipping and the bond search take most of the time, triangulation, components and convex parts about a tenth each. A child level costs one such build per chunk, so build hierarchies at load time or on a job. The fuzz test's random 4 x 4 x 4 block solids take about 30 ms each. A swap-in costs one convex hull build plus one body insertion per chunk (tens of microseconds each). =.rfracture= files take a few kilobytes per chunk; loading parses YAML (a few ms for 64 chunks). Build at load time (=lrg_destructible_component_prepare()=) or ship the cache; never build in the frame of the hit.
 
 ** Pitfalls
 :PROPERTIES:
 :CUSTOM_ID: pitfalls
 :END:
-- *Convex only.* Non-convex sources are refused; fracture convex parts separately.
-- *Welded, outward wound.* Positions must be shared between triangles (texture coordinates may differ only through =set_box='s internal handling); inward winding reads as non-convex.
+- *Closed and outward wound.* Every edge must be matched (on welded positions); an inside-out mesh fails with =LRG_FRACTURE_ERROR_INVALID=.
+- *0.15 code checking =NOT_CONVEX=* never sees it again: non-convex meshes now build.
+- *Jobs and determinism.* Pick up a job's result at a fixed tick (=wait()=), never when =is_done()= first turns true.
+- *Hierarchies grow fast.* depth 2 with 6 children per chunk is 36 pieces per top-level chunk.
+- *Chunk count is not seed count.* Components add chunks, dropped slivers remove them; read =lrg_fracture_get_chunk_count()=.
 - *Scale is baked.* Chunks live in the source frame; the swap's object matrix must be rigid. Bake the entity's scale into the source (the component does).
 - *Impact seeds are small.* With few seeds most land near the hit; raise =chunk-count= or =impact-radius= for a more even break.
 - *Do not swap inside a physics signal.* Queue the break and swap in the next fixed step (adding bodies while the world emits is not supported).
-- *The hash covers the parameters,* not =impulse-threshold= or =density= (they do not change the geometry): changing those keeps the cache.
+- *The hash covers the parameters,* not =impulse-threshold=, =density= or =child-chunk-count= (they do not change the top-level geometry): changing those keeps the cache.
 - *One material per chunk mesh.* =lrg_fracture_chunk_create_mesh()= is one mesh; use the per-triangle material ids to build submeshes when the interior needs its own material.
 
 ** Using it from the editor
@@ -265,7 +406,9 @@ Destructibles are authored as [[file:../world3d/components.org::#destructible-co
 :PROPERTIES:
 :CUSTOM_ID: tests
 :END:
-=tests/test-fracture.c=: a wall into 12 chunks: every chunk convex, inside the source bounds, centre of mass inside its bounds, cut faces tagged, neighbours symmetric, volumes summing to the source within 1e-5; one seed reproduces the box's closed-form inertia; two seeds split a box into exact halves with one quad cap; a custom octahedron keeps its per-triangle materials; open, inside-out and dented (non-convex) sources fail with the right errors; grid and impact seed modes; determinism; =.rfracture= round trip (bit-exact geometry and mass properties); the cache loads on a matching hash and rebuilds on a changed one; swap-in helpers; swap-in creates one dynamic debris body per chunk with the right total mass and momentum, and they fall; the chunk hull shape matches the chunk volume; and =LrgDestructibleComponent= (a sphere breaking a wall, rendering, restore, lifetime, errors).
+=tests/test-fracture-shapes.c= (0.16): non-convex sources (an L, a ring with a hole, a U whose cells split into components) where every chunk is closed (each edge matched both ways) and outward, and the chunk volumes partition the source exactly; caps with holes; convex parts that are each convex and fill their chunk; seams and inside-out detection; every pattern's shape (slice slabs, splinter stretch, brick courses, radial rings); bonds checked against analytic areas and against the neighbour lists; a hierarchy; =.rfracture= v2 round trip and v1 files still loading with recomputed bonds; =copy()=; jobs (same result as a direct build, cancel, ref counting); determinism; and a fuzz over random 4 x 4 x 4 block solids under every pattern (40 rounds, 6 under memcheck, =LRG_TEST_FUZZ_ROUNDS= for more; the release was fuzzed with 6000). On failure it prints the solid's cells, chunk count, seed and pattern.
+
+=tests/test-fracture.c=: a wall into 12 chunks: every chunk convex, inside the source bounds, centre of mass inside its bounds, cut faces tagged, neighbours symmetric, volumes summing to the source within 1e-5; one seed reproduces the box's closed-form inertia; two seeds split a box into exact halves with one quad cap; a custom octahedron keeps its per-triangle materials; open and inside-out sources fail with the right errors and a dented (non-convex) one builds; grid and impact seed modes; determinism; =.rfracture= round trip (bit-exact geometry and mass properties); the cache loads on a matching hash and rebuilds on a changed one; swap-in helpers; swap-in creates one dynamic debris body per chunk with the right total mass and momentum, and they fall; the chunk hull shape matches the chunk volume; and =LrgDestructibleComponent= (a sphere breaking a wall, rendering, restore, lifetime, errors).
 
 ** See also
 :PROPERTIES:
