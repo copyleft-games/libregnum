@@ -46,6 +46,12 @@ Keys: left click fires a shell at the mouse, right click drops a bomb there, mid
 
 [[file:images/destruction-2d-collapse.png]]
 
+#+caption: fortress: the towers coming down (=--view fortress=)
+[[file:images/destruction-2d-fortress.png]]
+
+#+caption: shatter: both windows in pieces, close up (=--view shatter=)
+[[file:images/destruction-2d-shatter.png]]
+
 [[file:images/destruction-2d-artillery.png]]
 
 [[file:images/destruction-2d-stress.png]]

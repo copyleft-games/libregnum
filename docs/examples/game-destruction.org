@@ -58,6 +58,29 @@ Keys: right mouse drag or arrows orbit, the wheel zooms, a left click fires the 
 - *Dents*: the car crumples where it is rammed and keeps the shape; [[file:images/game-destruction-deform.png]]
 - *Glass, splinters, pillars*: every material its own pattern (radial shards, grain-aligned splinters, Voronoi stone).
 
+** Every view
+:PROPERTIES:
+:CUSTOM_ID: game-destruction-views
+:END:
+Each =--view= at =--frames 150= (the same shots the =--tour= passes through):
+
+#+caption: overview
+[[file:images/game-destruction-overview.png]]
+#+caption: building: one ground-floor corner blown out, the rest stands
+[[file:images/game-destruction-building.png]]
+#+caption: glass: a hammer through a window, radial shards
+[[file:images/game-destruction-glass.png]]
+#+caption: fence: a cannonball through the wooden fence, splinters along the grain
+[[file:images/game-destruction-fence.png]]
+#+caption: pillars: a rocket at the stone pillars' foot
+[[file:images/game-destruction-pillars.png]]
+#+caption: stress: the bond overlay after the first rocket (green = light load, red = near breaking)
+[[file:images/game-destruction-stress.png]]
+#+caption: debris: the pile the debris manager keeps within its budget
+[[file:images/game-destruction-debris.png]]
+#+caption: determinism: two runs from the same events, 0 pixels apart
+[[file:images/game-destruction-determinism.png]]
+
 ** How it is built
 :PROPERTIES:
 :CUSTOM_ID: game-destruction-built

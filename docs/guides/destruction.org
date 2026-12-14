@@ -80,6 +80,10 @@ lrg_destruction_world_apply_damage (world, blow, NULL);
 g_object_unref (world);
 #+end_src
 
+#+caption: Wood breaking along its grain: the town's fence after a cannonball (=game-destruction --view fence=)
+[[file:../examples/images/game-destruction-fence.png]]
+
+
 Draw it each frame with =lrg_destructible_mesh_draw()=; chunks that fall become bodies in the dynamics world, and the debris manager fades them later.
 
 ** Step 2: a wall with anchors
@@ -111,6 +115,10 @@ lrg_destructible_mesh_add_anchor_box (wall, left_min, left_max);
 lrg_destructible_mesh_add_anchor_box (wall, right_min, right_max);
 lrg_destructible_mesh_prepare (wall, NULL);
 #+end_src
+
+#+caption: Loads find their way round a hole: a ground-floor corner blown out, the walls above still standing on what is left (=game-destruction --view building=)
+[[file:../examples/images/game-destruction-building.png]]
+
 
 Real strengths hold real walls up; a game usually wants things to fail sooner. =strength-scale= lowers every bond (the town example uses 0.2). In a level, the =destructible-mesh3d= component's =anchors= value holds the same boxes, and the editor paints them ([[file:../editor/destruction-tools.org::#editor-destruction-anchors][Anchors]]).
 
@@ -306,6 +314,10 @@ LrgNetMessage            *msg = lrg_net_message_new (LRG_NET_MESSAGE_TYPE_DATA, 
 lrg_net_message_free (msg);
 #+end_src
 
+#+caption: The same events give the same frame: two separate runs of =game-destruction --view collapse=, 0 pixels apart at frame 150
+[[file:../examples/images/game-destruction-determinism.png]]
+
+
 Register the destruction world in your =LrgSimulation= and replays and rollback work too.
 
 ** Step 9: budgets
@@ -323,6 +335,9 @@ A collapsed building is hundreds of bodies. Keep it bounded:
 | =max-breaks=, =solve-iterations= | destructible mesh | 4, 64 | bonds broken and solver work per step |
 | =max-debris=, =min-debris= | voxel destructible | 32, 8 | bodies per check; smaller islands become dust |
 | =max-islands=, =island-lifetime= | pixel terrain | 64, 20 | falling islands |
+
+#+caption: What the budgets bound: a collapse's debris, counted in the overlay (=game-destruction --view debris=)
+[[file:../examples/images/game-destruction-debris.png]]
 
 #+begin_src C
 LrgDestructionWorld *world = lrg_destruction_world_new ();
