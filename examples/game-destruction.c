@@ -38,6 +38,8 @@ static const gchar *license_text =
 	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
 
 #define STEP (1.0 / 60.0)
+#define TOUR_FRAMES (300)  /* frames each view gets in --tour (5 s) */
+#define SELF_TEST_TOUR_FRAMES (90)  /* the self-test's shorter tour stops */
 
 typedef enum
 {
@@ -723,6 +725,7 @@ self_test (void)
 	Town  t;
 	guint frame;
 	guint attached;
+	guint v;
 
 	town_init (&t);
 	attached = lrg_destructible_mesh_count_chunks (t.building, LRG_DESTRUCTION_CHUNK_ATTACHED);
@@ -743,6 +746,25 @@ self_test (void)
 		town_clear (&t);
 		return 1;
 	}
+
+	/* the --tour sequence, shorter: every view's script from its frame 0
+	 * after a restore, which must stand the building up whole again */
+	for (v = 0; v < G_N_ELEMENTS (views); v++)
+	{
+		lrg_destruction_world_restore_all (t.destruction);
+		if (lrg_destructible_mesh_count_chunks (t.building, LRG_DESTRUCTION_CHUNK_ATTACHED) != attached)
+		{
+			g_printerr ("self-test: tour: the restore before %s left the building broken\n", views[v].name);
+			town_clear (&t);
+			return 1;
+		}
+		for (frame = 0; frame < SELF_TEST_TOUR_FRAMES; frame++)
+		{
+			script (&t, views[v].name, frame);
+			town_step (&t);
+		}
+	}
+	g_print ("tour: %u views, each restored whole\n", (guint) G_N_ELEMENTS (views));
 	town_clear (&t);
 	g_print ("self-test: ok\n");
 	return 0;
@@ -770,6 +792,7 @@ main (int   argc,
 	gboolean                  opt_self_test = FALSE;
 	gboolean                  opt_license = FALSE;
 	gboolean                  opt_unlit = FALSE;
+	gboolean                  opt_tour = FALSE;
 	Town                      town;
 	Tool                      tool = TOOL_ROCKET;
 	const View               *view;
@@ -778,16 +801,20 @@ main (int   argc,
 	gfloat                    pitch;
 	gfloat                    distance;
 	guint                     frame = 0;
+	guint                     view_frame = 0;  /* frames since the view started */
+	guint                     tour_index = 0;
 	guint                     i;
 	GOptionEntry entries[] = {
 		{ "view", 'v', 0, G_OPTION_ARG_STRING, &opt_view,
-		  "Camera and scripted events: overview, building, collapse, glass, fence, pillars, stress, debris", "NAME" },
+		  "Camera and scripted events: overview, building, collapse, glass, fence, pillars, stress, debris, crater, deform", "NAME" },
 		{ "screenshot", 's', 0, G_OPTION_ARG_FILENAME, &opt_screenshot,
 		  "Run fixed steps, save a PNG after --frames frames and exit", "PATH" },
 		{ "frames", 'f', 0, G_OPTION_ARG_INT, &opt_frames, "Frames before --screenshot (default 120)", "N" },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &opt_width, "Window width (default 1920)", "W" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &opt_height, "Window height (default 1080)", "H" },
 		{ "unlit", 0, 0, G_OPTION_ARG_NONE, &opt_unlit, "Draw without the light set", NULL },
+		{ "tour", 't', 0, G_OPTION_ARG_NONE, &opt_tour,
+		  "Visit every view in turn with its scripted events (5 s each, restored between views)", NULL },
 		{ "self-test", 0, 0, G_OPTION_ARG_NONE, &opt_self_test, "Run the collapse headless and check it", NULL },
 		{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license, "Print the license and exit", NULL },
 		{ NULL }
@@ -800,6 +827,8 @@ main (int   argc,
 		"  game-destruction\n"
 		"  game-destruction --view collapse --frames 150 --screenshot collapse.png\n"
 		"  game-destruction --view stress --frames 30 --screenshot stress.png\n"
+		"  game-destruction --tour\n"
+		"  game-destruction --tour --frames 1600 --screenshot tour.png\n"
 		"  game-destruction --self-test\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
@@ -814,7 +843,8 @@ main (int   argc,
 	if (opt_self_test)
 		return self_test ();
 
-	view = find_view (opt_view != NULL ? opt_view : "overview");
+	/* a tour starts at the first view (--view is ignored) */
+	view = opt_tour ? &views[0] : find_view (opt_view != NULL ? opt_view : "overview");
 	if (view == NULL)
 	{
 		g_printerr ("game-destruction: unknown view %s\n", opt_view);
@@ -876,8 +906,8 @@ main (int   argc,
 		GrlVector3 cam;
 		GrlColor   horizon;
 
-		/* input (interactive runs only) */
-		if (opt_screenshot == NULL)
+		/* input (interactive runs only; a tour is hands off) */
+		if (opt_screenshot == NULL && !opt_tour)
 		{
 			if (IsMouseButtonDown (MOUSE_BUTTON_RIGHT))
 			{
@@ -928,7 +958,7 @@ main (int   argc,
 			}
 		}
 		else
-			script (&town, view->name, frame);
+			script (&town, view->name, view_frame);
 
 		town_step (&town);
 
@@ -973,7 +1003,11 @@ main (int   argc,
 		                      lrg_debris_manager_get_piece_count (
 		                          lrg_destruction_world_get_debris_manager (town.destruction))),
 		          24, 22, 18, RAYWHITE);
-		DrawText ("click: fire   Tab: stress overlay   R: restore   right drag: orbit", 24, 46, 18, RAYWHITE);
+		if (opt_tour)
+			DrawText (TextFormat ("tour: %s (%u/%u)   Esc: quit", view->name, tour_index + 1,
+			                      (guint) G_N_ELEMENTS (views)), 24, 46, 18, RAYWHITE);
+		else
+			DrawText ("click: fire   Tab: stress overlay   R: restore   right drag: orbit", 24, 46, 18, RAYWHITE);
 
 		if (opt_screenshot != NULL && (gint) frame + 1 >= opt_frames)
 		{
@@ -989,6 +1023,22 @@ main (int   argc,
 		}
 		grl_window_end_drawing (window);
 		frame++;
+		view_frame++;
+
+		/* the tour: after TOUR_FRAMES the town is restored and the next
+		 * view starts its script from frame 0 with its own camera */
+		if (opt_tour && view_frame >= TOUR_FRAMES)
+		{
+			tour_index = (tour_index + 1) % G_N_ELEMENTS (views);
+			view = &views[tour_index];
+			lrg_destruction_world_restore_all (town.destruction);
+			memcpy (target, view->target, sizeof target);
+			yaw = view->yaw;
+			pitch = view->pitch;
+			distance = view->distance;
+			town.stress_overlay = view->stress;
+			view_frame = 0;
+		}
 	}
 
 	town_clear (&town);

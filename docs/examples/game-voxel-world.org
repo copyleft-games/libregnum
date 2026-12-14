@@ -234,9 +234,14 @@ build-aux/xrun.sh -t 300 examples/build/release/examples/game-voxel-world --view
 2. frame 45, in front of the gold wall: metal soaks the blast up (the rays lose its blast resistance), its face cracks, the hut behind it is untouched;
 3. frame 70, the watchtower's foot, a little off centre: the foot goes, and the tower, pushed harder at its base than its top, tips over onto the wall.
 
+The knight stands at the bridge's right pier and hammers it: from frame 90 it swings eight times, one blow every 36 frames. Each swing restarts its =swing= clip (=hero_swing_clip()=: wind up overhead, strike at 0.15 s, recover), and at the strike =destruction_blow()= sends an impact event (=lrg_damage_event_new_impact()=) through the destruction world 1 m in front of the knight along its facing. The blow is game strength, not a real arm: 50000 N·s at 80 m/s with a 1.5 m reach puts about 520 kJ into the stone voxel in front, a little more than the 500 kJ it holds, so each blow knocks one voxel out and the next reaches through the hole to the one behind; the voxels around it crack. Under =--play= the knight is yours and does not swing on its own.
+
 [[file:images/game-voxel-world-demolition-before.png]]
 
 [[file:images/game-voxel-world-demolition.png]]
+
+#+caption: Frame 400: the knight has hammered a notch through the right pier at chest height (=--frames 400=)
+[[file:images/game-voxel-world-demolition-knight.png]]
 
 *** The knight (island scene)
 :PROPERTIES:
