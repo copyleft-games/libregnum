@@ -570,6 +570,12 @@ check 'destruction anchor' "$(ctl destruction anchor 'min=[-0.5,-0.5,-0.5]' 'max
 check 'destruction bake' "$(ctl destruction bake fractures/ruin.rfracture -o json)" 'ruin.rfracture'
 check 'destruction show' "$(ctl destruction show -o json)" '"previewing" : true'
 check 'destruction stop' "$(ctl destruction stop -o json)" '"active" : false'
+# pixel terrain images (0.16.0): a 16 x 8 PNG with ground in its lower half
+printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAYAAADwdn+XAAAAFUlEQVR4nGNgGAUMFQEa/ynBw8AAAK+Ke8G/ihAhAAAAAElFTkSuQmCC' \
+	| base64 -d > "${work}/game/ground.png"
+check 'destruction terrain2d-info' "$(ctl destruction terrain2d-info ground.png -o json)" '"solid" : 64'
+check 'destruction terrain2d-carve' "$(ctl destruction terrain2d-carve ground.png 8 4 2 -o json)" '"changed"'
+check 'destruction terrain2d-fill' "$(ctl destruction terrain2d-fill ground.png 3 1 1 'color=[90,90,100]' -o json)" '"width" : 16'
 if has_method water.get
 then
 	check 'water set' "$(ctl water set level=1.5 --node lake -o json)" '1.5'

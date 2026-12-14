@@ -307,6 +307,7 @@ static const gchar *description =
 	"  lrgeditorctl voxel create name=island; lrgeditorctl voxel box from=[0,0,0] to=[3,5,3] block=brick --node island\n"
 	"  lrgeditorctl destruction make material=brick --node Wall; lrgeditorctl destruction preview --node Wall\n"
 	"  lrgeditorctl destruction detonate position=[0,0.3,0] radius=1.5 energy=3e7; lrgeditorctl destruction step 60\n"
+	"  lrgeditorctl destruction terrain2d-carve levels/ground.png 320 160 24; lrgeditorctl destruction terrain2d-fill levels/ground.png 80 60 10 color=[90,90,100]\n"
 	"  lrgeditorctl water points-add 4 0 width=3 --node Lake\n"
 	"  lrgeditorctl mixer add-bus footsteps parent=sfx; lrgeditorctl audio set Speaker max_distance=30 bus=sfx\n"
 	"  lrgeditorctl tiles autopaint cells=[3,4,4,4] rule_tile=grass --node Ground\n"
@@ -3681,7 +3682,8 @@ static const M67Verb m67_voxel_verbs[] = {
 	{ "show", "voxel.show", { NULL }, NULL, { NULL }, FALSE },
 };
 
-/* destruction materials|material-save|make|preview|stop|stats|detonate|step|restore|view|anchor|bake|show
+/* destruction materials|material-save|make|preview|stop|stats|detonate|step|restore|view|anchor|bake|show|
+ * terrain2d-info|terrain2d-carve|terrain2d-fill
  * (bake takes a project-relative path as typed: it is stored in the level)
  * (0.16.0; the destruction.* methods of lrg-editor-server-destruction.c and the Destruction panel) */
 static const M67Verb m67_destruction_verbs[] = {
@@ -3698,6 +3700,9 @@ static const M67Verb m67_destruction_verbs[] = {
 	{ "anchor", "destruction.anchor", { NULL }, NULL, { NULL }, FALSE },
 	{ "bake", "destruction.bake", { "path", NULL }, NULL, { NULL }, FALSE },
 	{ "show", "destruction.show", { NULL }, NULL, { NULL }, FALSE },
+	{ "terrain2d-info", "destruction.terrain2d.info", { "@path", NULL }, NULL, { NULL }, FALSE },
+	{ "terrain2d-carve", "destruction.terrain2d.carve", { "@path", "~x", "~y", "~radius", NULL }, NULL, { NULL }, FALSE },
+	{ "terrain2d-fill", "destruction.terrain2d.fill", { "@path", "~x", "~y", "~radius", NULL }, NULL, { NULL }, FALSE },
 };
 
 /* terrain get|brush|stroke|sample|add-layer|remove-layer|set-layer|add-foliage|remove-foliage|set-foliage|rebake|save|create|show */

@@ -1258,6 +1258,12 @@ g_object_unref (flag);
 :END:
 =LrgDeformableComponent= (=src/world3d/components/lrg-deformable-component.h=) makes a cube entity an [[file:../destruction/deformation.org][LrgDeformableMesh]] that dents where it is hit (=material=, default "metal"; =subdivisions=, default 8); with an =LrgRigidBodyComponent= it follows that body (a car whose crashes dent it). See [[file:../destruction/deformation.org::#component][the deformation page]].
 
+** Destructible terrain (=destructible-terrain3d=, 0.16)
+:PROPERTIES:
+:CUSTOM_ID: destructible-terrain-component
+:END:
+=LrgDestructibleTerrainComponent= (=src/world3d/components/lrg-destructible-terrain-component.h=) lets explosions dig craters into the entity's =terrain3d= asset (=material=, default "dirt"; =crater-scale= 0.6; =max-depth= 3 m; =scorch-material= -1): the terrain re-meshes and its collision follows. See [[file:../destruction/terrain.org::#heightfield][the terrain page]].
+
 ** Destructible mesh (=destructible-mesh3d=, 0.16)
 :PROPERTIES:
 :CUSTOM_ID: destructible-mesh-component

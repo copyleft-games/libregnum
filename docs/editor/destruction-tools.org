@@ -49,6 +49,29 @@ Without anchors a destructible is held at its lowest point (the chunks resting o
 :END:
 A component without a =fracture-path= fractures its cube when the level starts. Bake stores the preview's fracture (with its child fractures when the hierarchy depth is above 0) as a =.rfracture= file and sets =fracture-path=, so games load it instead: the same chunks every run, and no fracture cost at start. Relative paths are the project's: the editor resolves them against the project directory, games through the mesh renderer's asset manager (its search paths), else the working directory. A baked file is loaded as it is, in the editor's preview too, and never rewritten by a preview: after changing the material, chunk count or seed, bake again (or clear =fracture-path=), or the old fracture stays.
 
+** 2D: tile stages and pixel terrain
+:PROPERTIES:
+:CUSTOM_ID: editor-destruction-2d
+:END:
+*Tile damage stages* are tileset data, authored in the =.rtileset= editor's Tile page ([[file:2d-tools.org][2D tools]]): select a tile and add custom data rows. =LrgDestructibleTilemap= reads them as they are.
+
+| Key | Value |
+|-----+-------|
+| =health= | hit points of a tile of this kind (default: the material's health for one cell) |
+| =material= | a destruction material preset name (wood, stone, ...) |
+| =damaged_tile= | the layer value shown below half health |
+| =destroyed_tile= | the layer value left behind when it breaks (rubble; 0 or absent: empty) |
+| =anchor= | =true=: this tile holds the structure up (foundations) |
+| =indestructible= | =true=: never breaks (bedrock) |
+
+*Pixel terrain* (=LrgDestructibleTerrain2D=) is an image asset: a PNG whose transparent pixels are empty and whose opaque colours are its materials. Paint it in the editor's image editor (its brushes are the terrain brush: paint ground in a material's colour, erase to dig); a game loads it with =lrg_destructible_terrain2d_load_image()= after setting its palette (so bedrock and materials keep the indices the game gives them), or =lrg_destructible_terrain2d_new_from_image()= for a palette taken from the image's colours. Three IPC methods edit such an image from scripts and agents:
+
+#+begin_src sh
+lrgeditorctl destruction terrain2d-info levels/ground.png
+lrgeditorctl destruction terrain2d-carve levels/ground.png 320 160 24          # the game's carve, in pixels
+lrgeditorctl destruction terrain2d-fill levels/ground.png 80 60 10 'color=[90,90,100]'
+#+end_src
+
 ** Automation
 :PROPERTIES:
 :CUSTOM_ID: editor-destruction-automation
@@ -111,7 +134,7 @@ The panel itself (=src/editor/ui/lrg-editor-destruction-panel.h=, =LrgEditorDest
 :PROPERTIES:
 :CUSTOM_ID: editor-destruction-tests
 :END:
-=tests/test-editor-app-destruction.c= (the panel following the selection, its actions, the Detonate tool by toggle, action and =destruction.show=, a press and a real click on the wall detonating and playing it out whichever tab is shown, the level untouched); =tests/test-editor-destruction.c= (the sandbox headless: making a node destructible and undoing it, previews that never touch the level, every event kind and bad ones, picking, the view settings, anchors and bakes written through the component and undone, every IPC method and its errors); =tests/editorctl-smoke.sh= (every =destruction= verb against a running editor and the MCP tool list); =tests/editor-x11-smoke.sh= (a real click on a previewed wall under Xvfb breaks it without an undo step); =editors/emacs/libregnum-tests.el= (=libregnum-test-destruction-requests=).
+=tests/test-editor-app-destruction.c= (the panel following the selection, its actions, the Detonate tool by toggle, action and =destruction.show=, a press and a real click on the wall detonating and playing it out whichever tab is shown, the level untouched); =tests/test-editor-destruction.c= (the sandbox headless: making a node destructible and undoing it, previews that never touch the level, every event kind and bad ones, picking, the view settings, anchors and bakes written through the component and undone, every IPC method and its errors); =tests/editorctl-smoke.sh= (every =destruction= verb against a running editor and the MCP tool list); =tests/test-destruction-2d.c= (=/destruction-2d/tilemap/rtileset-stages=: stages from an =.rtileset= document; =/destruction-2d/terrain/image=: images to terrains and back); =tests/editor-x11-smoke.sh= (a real click on a previewed wall under Xvfb breaks it without an undo step); =editors/emacs/libregnum-tests.el= (=libregnum-test-destruction-requests=).
 
 ** See also
 :PROPERTIES:

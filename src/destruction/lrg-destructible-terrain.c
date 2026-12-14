@@ -27,6 +27,7 @@
 #include "../physics/lrg-physics-layers.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
+#include "../core/lrg-detmath-private.h"
 
 #define STATE_MAGIC (0x4c524454u)   /* "LRDT" */
 
@@ -470,7 +471,7 @@ lrg_destructible_terrain_crater_profile (gdouble r,
 	if (q < 1.0)
 		change -= depth * (1.0 - q * q);
 	w = (r - radius) / (0.35 * radius);
-	change += rim * depth * exp (-w * w);
+	change += rim * depth * lrg_det_exp (-w * w);
 	return change;
 }
 

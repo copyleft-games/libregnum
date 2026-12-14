@@ -42,6 +42,7 @@
 #include "../physics/lrg-physics-layers.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
+#include "../core/lrg-detmath-private.h"
 
 #define STATE_MAGIC  (0x4c52444du)   /* "LRDM" */
 #define NO_INDEX     (G_MAXUINT)
@@ -796,7 +797,7 @@ lrg_destructible_mesh_prepare (LrgDestructibleMesh  *self,
 			lowest = MIN (lowest, c.lo[1]);
 			for (k = 0; k < 3; k++)
 				pos[k] = c.com[k];
-			side = cbrt (MAX (c.volume, 1.0e-12));
+			side = lrg_det_cbrt (MAX (c.volume, 1.0e-12));
 			lrg_stress_solver_add_node (self->solver, pos, c.mass, c.mass * side * side / 6.0, FALSE);
 			g_array_append_val (self->chunks, c);
 		}

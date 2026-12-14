@@ -147,12 +147,14 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-stress-solver.h \
 	src/destruction/lrg-destructible-mesh.h \
 	src/destruction/lrg-destructible-terrain.h \
+	src/destruction/lrg-destructible-heightfield.h \
 	src/destruction/lrg-destructible-terrain2d.h \
 	src/destruction/lrg-destructible-tilemap.h \
 	src/destruction/lrg-sprite-shatter.h \
 	src/destruction/lrg-voxel-destructible.h \
 	src/destruction/lrg-deformable-mesh.h \
 	src/world3d/components/lrg-deformable-component.h \
+	src/world3d/components/lrg-destructible-terrain-component.h \
 	src/world3d/components/lrg-destructible-mesh-component.h \
 	src/ecs/lrg-component.h \
 	src/ecs/lrg-game-object.h \
@@ -1045,12 +1047,14 @@ SOURCES := \
 	src/destruction/lrg-stress-solver.c \
 	src/destruction/lrg-destructible-mesh.c \
 	src/destruction/lrg-destructible-terrain.c \
+	src/destruction/lrg-destructible-heightfield.c \
 	src/destruction/lrg-destructible-terrain2d.c \
 	src/destruction/lrg-destructible-tilemap.c \
 	src/destruction/lrg-sprite-shatter.c \
 	src/destruction/lrg-voxel-destructible.c \
 	src/destruction/lrg-deformable-mesh.c \
 	src/world3d/components/lrg-deformable-component.c \
+	src/world3d/components/lrg-destructible-terrain-component.c \
 	src/world3d/components/lrg-destructible-mesh-component.c \
 	src/ecs/lrg-component.c \
 	src/ecs/lrg-game-object.c \

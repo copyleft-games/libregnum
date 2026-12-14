@@ -12,7 +12,9 @@
 # `#include <libregnum.h>` comes first. Blocks headed
 # `#+begin_src c :snippet no` are skipped (pseudo-code, partial fragments).
 # Blocks headed `#+begin_src c :snippet run` are whole programs: with
-# --ldflags they are also linked and run, and must exit 0 within 300 s.
+# --ldflags they are also linked and run (through --exec, the cross
+# target's wrapper, when given), and must exit 0 within 300 s. The
+# program is named .exe so Wine runs it too.
 #
 # Usage: test-doc-snippets.sh [-h|--help] [--license] [--cc CC] [--cflags FLAGS] [--ldflags FLAGS] FILE.org...
 #   test-doc-snippets.sh --cc gcc --cflags "-I src ..." docs/modules/destruction/*.org
@@ -31,6 +33,7 @@ Options:
   --cc CC          compiler (default: $CC or gcc)
   --cflags FLAGS   compiler flags (include paths, defines)
   --ldflags FLAGS  link flags: also link and run `:snippet run` blocks
+  --exec WRAPPER   run those programs through WRAPPER (qemu, wine on cross targets)
   --keep DIR       keep the generated sources in DIR
   -h, --help       show this help
   --license        show the license
@@ -103,6 +106,7 @@ main () {
     local cc="${CC:-gcc}"
     local cflags=''
     local ldflags=''
+    local wrapper=''
     local ran=0
     local keep=''
     local files=()
@@ -115,6 +119,7 @@ main () {
             --cc) cc="${2:?--cc needs a compiler}"; shift 2 ;;
             --cflags) cflags="${2?--cflags needs flags}"; shift 2 ;;
             --ldflags) ldflags="${2?--ldflags needs flags}"; shift 2 ;;
+            --exec) wrapper="${2?--exec needs a command}"; shift 2 ;;
             --keep) keep="${2:?--keep needs a directory}"; shift 2 ;;
             -*) echo "test-doc-snippets: unknown option ${1}" >&2; exit 2 ;;
             *) files+=("${1}"); shift ;;
@@ -143,6 +148,8 @@ main () {
     read -r -a flags <<<"${cflags}"
     local -a lflags
     read -r -a lflags <<<"${ldflags}"
+    local -a runner
+    read -r -a runner <<<"${wrapper}"
 
     local total=0
     local failed=0
@@ -192,11 +199,11 @@ main () {
                 # a whole program: link it and run it
                 ran=$((ran + 1))
                 if ! "${cc}" -std=gnu89 -Wall -Wextra -Werror "${flags[@]}" \
-                        "${base}.c" -o "${base}.bin" "${lflags[@]}"
+                        "${base}.c" -o "${base}.exe" "${lflags[@]}"
                 then
                     echo "test-doc-snippets: the program at ${org}:${line} does not link" >&2
                     failed=$((failed + 1))
-                elif ! timeout 300 "${base}.bin"
+                elif ! timeout 300 "${runner[@]}" "${base}.exe"
                 then
                     echo "test-doc-snippets: the program at ${org}:${line} failed" >&2
                     failed=$((failed + 1))

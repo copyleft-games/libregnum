@@ -34,6 +34,7 @@
 #include "lrg-destructible-private.h"
 #include "lrg-destruction-world.h"
 #include "lrg-damage-event.h"
+#include <graylib.h>
 #include "../physics/lrg-rigid-body.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
@@ -1303,6 +1304,193 @@ lrg_destructible_terrain2d_get_island_count (LrgDestructibleTerrain2D *self)
 {
 	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_TERRAIN2D (self), 0);
 	return self->islands->len;
+}
+
+/* ==========================================================================
+ * Images
+ * ========================================================================== */
+
+/* the image, read whole as RGBA8 (NULL with an IO error) */
+static GrlImage *
+read_image (const gchar  *path,
+            GError      **error)
+{
+	GrlImage *img;
+
+	if (path == NULL || !g_file_test (path, G_FILE_TEST_IS_REGULAR) ||
+	    (img = grl_image_new_from_file (path)) == NULL || grl_image_get_width (img) <= 0 ||
+	    grl_image_get_height (img) <= 0)
+	{
+		g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_IO, "Cannot read the image %s",
+		             path != NULL ? path : "(null)");
+		return NULL;
+	}
+	return img;
+}
+
+LrgDestructibleTerrain2D *
+lrg_destructible_terrain2d_new_from_image (const gchar            *id,
+                                           const gchar            *path,
+                                           gfloat                  pixel_size,
+                                           LrgDestructionMaterial *material,
+                                           GError                **error)
+{
+	g_autoptr(GrlImage)                 img = NULL;
+	g_autoptr(LrgDestructibleTerrain2D) self = NULL;
+	const guint8                       *rgba;
+	guint                               colours = 0;
+	gint                                w;
+	gint                                h;
+	gint                                i;
+
+	g_return_val_if_fail (id != NULL && *id != '\0', NULL);
+	img = read_image (path, error);
+	if (img == NULL)
+		return NULL;
+	w = grl_image_get_width (img);
+	h = grl_image_get_height (img);
+	if (w > 16384 || h > 16384 || !(pixel_size > 0.0f))
+	{
+		g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT,
+		             "%s: %d x %d pixels (at most 16384 a side) or a bad pixel size", path, w, h);
+		return NULL;
+	}
+	rgba = grl_image_get_pixels (img, NULL);
+	self = lrg_destructible_terrain2d_new (id, (guint) w, (guint) h, pixel_size, material);
+	/* the palette: distinct opaque colours in raster order */
+	for (i = 0; i < w * h; i++)
+	{
+		const guint8 *c = rgba + 4 * i;
+		guint         k;
+		guint8        index = 0;
+
+		if (c[3] < 128)
+		{
+			self->pix[i] = 0;
+			continue;
+		}
+		for (k = 1; k <= colours; k++)
+			if (memcmp (self->palette[k], c, 3) == 0)
+			{
+				index = (guint8) k;
+				break;
+			}
+		if (index == 0)
+		{
+			guint8 col[4] = { c[0], c[1], c[2], 255 };
+
+			if (colours == 255)
+			{
+				g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT,
+				             "%s: more than 255 colours", path);
+				return NULL;
+			}
+			index = (guint8) ++colours;
+			memcpy (self->palette[index], col, 4);
+		}
+		self->pix[i] = index;
+	}
+	g_clear_pointer (&self->original, g_free);
+	mark_dirty (self, 0, 0, w, h);
+	return g_steal_pointer (&self);
+}
+
+gboolean
+lrg_destructible_terrain2d_load_image (LrgDestructibleTerrain2D  *self,
+                                       const gchar               *path,
+                                       GError                   **error)
+{
+	g_autoptr(GrlImage) img = NULL;
+	const guint8       *rgba;
+	gint                i;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_TERRAIN2D (self), FALSE);
+	img = read_image (path, error);
+	if (img == NULL)
+		return FALSE;
+	if (grl_image_get_width (img) != self->w || grl_image_get_height (img) != self->h)
+	{
+		g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT,
+		             "%s is %d x %d pixels, the terrain %d x %d", path, grl_image_get_width (img),
+		             grl_image_get_height (img), self->w, self->h);
+		return FALSE;
+	}
+	rgba = grl_image_get_pixels (img, NULL);
+	for (i = 0; i < self->w * self->h; i++)
+	{
+		const guint8 *c = rgba + 4 * i;
+		guint         best = 1;
+		gint          best_d = G_MAXINT;
+		guint         k;
+
+		if (c[3] < 128)
+		{
+			self->pix[i] = 0;
+			continue;
+		}
+		/* the nearest palette colour (the first of equals) */
+		for (k = 1; k < 256 && best_d > 0; k++)
+		{
+			gint dr = (gint) c[0] - self->palette[k][0];
+			gint dg = (gint) c[1] - self->palette[k][1];
+			gint db = (gint) c[2] - self->palette[k][2];
+			gint d = dr * dr + dg * dg + db * db;
+
+			if (d < best_d)
+			{
+				best_d = d;
+				best = k;
+			}
+		}
+		self->pix[i] = (guint8) best;
+	}
+	g_clear_pointer (&self->original, g_free);
+	mark_dirty (self, 0, 0, self->w, self->h);
+	return TRUE;
+}
+
+gboolean
+lrg_destructible_terrain2d_save_image (LrgDestructibleTerrain2D  *self,
+                                       const gchar               *path,
+                                       GError                   **error)
+{
+	g_autoptr(GrlColor) clear = grl_color_new (0, 0, 0, 0);
+	g_autoptr(GrlImage) img = NULL;
+	guint8             *rgba;
+	gint                i;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_TERRAIN2D (self), FALSE);
+	g_return_val_if_fail (path != NULL, FALSE);
+	{
+		g_autofree gchar *dir = g_path_get_dirname (path);
+
+		if (!g_file_test (dir, G_FILE_TEST_IS_DIR))
+		{
+			g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_IO, "Cannot write %s: no directory %s",
+			             path, dir);
+			return FALSE;
+		}
+	}
+	img = grl_image_new_color (self->w, self->h, clear);
+	rgba = img != NULL ? grl_image_get_pixels (img, NULL) : NULL;
+	if (rgba == NULL)
+	{
+		g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_IO, "Cannot make a %d x %d image",
+		             self->w, self->h);
+		return FALSE;
+	}
+	for (i = 0; i < self->w * self->h; i++)
+		if (self->pix[i] != 0)
+		{
+			memcpy (rgba + 4 * i, self->palette[self->pix[i]], 3);
+			rgba[4 * i + 3] = 255;
+		}
+	if (!grl_image_export (img, path))
+	{
+		g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_IO, "Cannot write %s", path);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 /* ==========================================================================

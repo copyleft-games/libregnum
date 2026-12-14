@@ -45,6 +45,8 @@ After a change the next =update()= (or the destruction world's step) does two th
 
 A hit through the destruction world carves a disc whose area holds the damage the energy does to the ground: \(\pi r^2 = E_{eff} / toughness\) (one metre deep), scaled by =crater-scale= and capped at the event's radius. Falling pieces nearby get the event's impulse.
 
+Terrains are authored as images: paint a PNG (the editor's image editor, or any paint program) with a colour per material and transparency for air, set the palette in code (=set_palette (index, colour, indestructible)=) and =load_image()= it, or let =new_from_image()= take the palette from the image. See [[file:../../editor/destruction-tools.org::#editor-destruction-2d][2D in the editor]].
+
 *** Breakable tilemaps
 :PROPERTIES:
 :CUSTOM_ID: tilemap
@@ -83,6 +85,9 @@ The graph sees statics: a T-shaped tower is a fair test of it. With 1 m stone ti
 | =lrg_destructible_terrain2d_set_palette (index, rgba, indestructible)= | colour and bedrock flag of a material index |
 | =lrg_destructible_terrain2d_get_pixel (x, y)= | the index at a pixel (0 = air, also outside) |
 | =lrg_destructible_terrain2d_fill_rect (x, y, w, h, index)=, =lrg_destructible_terrain2d_fill_heights (heights, n, index)= | paint (authoring) |
+| =lrg_destructible_terrain2d_new_from_image (id, path, pixel_size, material, &error)= | a terrain the size of an image; transparent = air, each distinct opaque colour a palette index in order of first appearance |
+| =lrg_destructible_terrain2d_load_image (path, &error)= | an image of the terrain's size onto its palette (nearest colour); authoring (restore gives it back) |
+| =lrg_destructible_terrain2d_save_image (path, &error)= | the terrain as an RGBA PNG in its palette colours |
 | =lrg_destructible_terrain2d_carve_circle (x, y, r)=, =lrg_destructible_terrain2d_carve_polygon (points, n_floats)= | carve in world units; return pixels removed |
 | =lrg_destructible_terrain2d_get_solid_count()= | pixels that are not air |
 | =lrg_destructible_terrain2d_set_physics (world)= | where outlines and islands live |
@@ -219,7 +224,7 @@ Each frame step the physics world, then the destruction world (=lrg_destruction_
 :PROPERTIES:
 :CUSTOM_ID: tests
 :END:
-=tests/test-destruction-2d.c=: carve counts against a brute-force pixel count (circle, concave polygon, bedrock spared), watertight outlines across chunk borders (every open end shared by exactly one other), one closed loop for a block, dust without physics, bedrock holding a ledge, an island falling and resting on the outline, crater size growing with energy, terrain state round trips byte for byte and refusing truncated or wrong-size data; tile health and stages, a T tower collapsing when its foot goes, arms snapping from overload at a fifth of stone's strength while the tower stands, explosions, tilemap state; sprite pieces tiling the sprite (convex, inside, areas summing to w x h), determinism by seed, alpha masks, bodies flying from the hit, the damage threshold and the shatter state. =tests/test-physics2d-contacts.c= covers the contact solver underneath.
+=tests/test-destruction-2d.c=: carve counts against a brute-force pixel count (circle, concave polygon, bedrock spared), watertight outlines across chunk borders (every open end shared by exactly one other), one closed loop for a block, dust without physics, bedrock holding a ledge, an island falling and resting on the outline, crater size growing with energy, terrain state round trips byte for byte and refusing truncated or wrong-size data; tile health and stages, a T tower collapsing when its foot goes, arms snapping from overload at a fifth of stone's strength while the tower stands, explosions, tilemap state; sprite pieces tiling the sprite (convex, inside, areas summing to w x h), determinism by seed, alpha masks, bodies flying from the hit, the damage threshold and the shatter state. =tests/test-physics2d-contacts.c= covers the contact solver underneath; images: a two-colour image with air becoming a terrain with a two-entry palette and saving back pixel for pixel, loading onto a game's palette by nearest colour (bedrock holding a carve), wrong sizes and missing files refused without change; damage stages read from an =.rtileset= document.
 
 ** See also
 :PROPERTIES:
