@@ -16,6 +16,15 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.16.3
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-16-3
+:END:
+The last two example items of the destruction plan.
+
+- *=--tour=* in =game-destruction= and =destruction-2d=: every view in turn with its scripted events, 5 s each, everything restored between views. Both =--self-test= runs now also play the tour's sequence headless and check every restore.
+- *The knight's hammer* in =game-voxel-world --view demolition=: a =swing= clip and an impact event per blow (=lrg_damage_event_new_impact()= through the destruction world); eight blows cut a notch through the bridge's right pier ([[file:examples/game-voxel-world.org::#game-voxel-world-demolition][the walkthrough]]).
+
 ** 0.16.2
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-16-2

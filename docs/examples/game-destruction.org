@@ -34,6 +34,7 @@
 ./build/release/examples/game-destruction
 ./build/release/examples/game-destruction --view collapse --frames 220 --screenshot collapse.png
 ./build/release/examples/game-destruction --view stress --frames 30 --screenshot stress.png
+./build/release/examples/game-destruction --tour
 ./build/release/examples/game-destruction --self-test
 #+end_src
 
@@ -43,7 +44,8 @@
 | =--screenshot FILE=, =--frames N= | fixed 1/60 s steps, save a PNG after N frames and exit |
 | =--width=, =--height= | window size (default 1920 x 1080) |
 | =--unlit= | draw without the light set |
-| =--self-test= | run the collapse headless, check that it broke, exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
+| =--tour= | visit every view in turn, each with its scripted events for 300 frames (5 s), the town restored between views; input is off and the overlay names the view; with =--screenshot= the shot is taken after =--frames= frames of the whole tour |
+| =--self-test= | run the collapse headless and check that it broke, then the tour's sequence (every view's script for 90 frames, a restore before each that must stand the building up whole), exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
 
 Keys: right mouse drag or arrows orbit, the wheel zooms, a left click fires the current tool where the mouse points, 1-4 pick the tool, Tab toggles the stress overlay, R restores everything.
 

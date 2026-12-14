@@ -925,6 +925,41 @@ destruction_charge (Destruction *ds,
 	lrg_destruction_world_apply_damage (ds->dw, e, NULL);
 }
 
+/* the knight's hammer in the demolition view: from frame
+ * KNIGHT_SWING_FIRST it swings KNIGHT_SWINGS times at the bridge's second
+ * pier, one blow every KNIGHT_SWING_EVERY frames, landing
+ * KNIGHT_HIT_FRAME frames into the swing (the clip's strike at 0.15 s) */
+#define KNIGHT_SWING_FIRST (90)
+#define KNIGHT_SWING_EVERY (36)
+#define KNIGHT_SWINGS      (8)
+#define KNIGHT_HIT_FRAME   (9)
+#define KNIGHT_PIER_X      (114.0f)   /* in front of the second pier's south face */
+#define KNIGHT_PIER_Z      (43.95f)
+
+/* destruction_blow:
+ * A hammer blow through the event API: an impact event at chest height,
+ * 1 m in front of whoever swings (the face of the block it stands at),
+ * along its facing @yaw (0 looks along +Z). Game strength, not a real
+ * arm: 50000 N·s at 80 m/s (2 MJ, a 1.5 m reach, quadratic falloff)
+ * puts about 520 kJ into the stone voxel in front, a little more than
+ * it holds (500 kJ), so each blow knocks one out and the next goes
+ * deeper. */
+static void
+destruction_blow (Destruction  *ds,
+                  const gfloat *feet,
+                  gfloat        yaw)
+{
+	g_autoptr(LrgDamageEvent) e = NULL;
+	gdouble                   dir[3] = { sin (yaw), 0.0, cos (yaw) };
+	gdouble                   at[3];
+
+	at[0] = feet[0] + dir[0] * 1.0;
+	at[1] = feet[1] + 1.2;
+	at[2] = feet[2] + dir[2] * 1.0;
+	e = lrg_damage_event_new_impact (at, dir, 50000.0, 80.0, 1.5);
+	lrg_destruction_world_apply_damage (ds->dw, e, NULL);
+}
+
 /* destruction_explode:
  * Carves a sphere, then every piece it cut loose becomes a falling body
  * thrown away from the blast. */
@@ -1209,6 +1244,33 @@ hero_walk_clip (LrgSkeleton *sk)
 	return c;
 }
 
+/* hero_swing_clip:
+ * One overhead blow with the weapon arm (0.6 s, held at the end): wind
+ * up over the head, strike down at 0.15 s (KNIGHT_HIT_FRAME), recover.
+ * The torso leans into the blow. */
+static LrgAnimationClip *
+hero_swing_clip (LrgSkeleton *sk)
+{
+	static const gfloat t[4] = { 0.0f, 0.15f, 0.3f, 0.6f };
+	static const gfloat arm[4] = { -2.8f, -0.9f, -0.6f, -0.35f };
+	static const gfloat elbow[4] = { -0.4f, -0.1f, -0.3f, -0.6f };
+	static const gfloat lean[4] = { -0.08f, 0.22f, 0.15f, 0.0f };
+	LrgAnimationClip   *c = lrg_animation_clip_new ("swing");
+	guint               i;
+
+	lrg_animation_clip_set_duration (c, 0.6f);
+	lrg_animation_clip_set_loop_mode (c, LRG_ANIMATION_LOOP_CLAMP_FOREVER);
+	for (i = 0; i < 4; i++)
+	{
+		hero_key (c, sk, "upper_arm.r", t[i], arm[i], 0.0f, -0.15f);
+		hero_key (c, sk, "lower_arm.r", t[i], elbow[i], 0.0f, 0.0f);
+		hero_key (c, sk, "upper_arm.l", t[i], -0.1f, 0.0f, 0.12f);
+		hero_key (c, sk, "lower_arm.l", t[i], -0.9f, 0.0f, 0.0f);
+		hero_key (c, sk, "torso", t[i], lean[i], 0.0f, 0.0f);
+	}
+	return c;
+}
+
 typedef struct
 {
 	LrgVoxelModel    *model;
@@ -1295,9 +1357,11 @@ hero_init (Hero          *h,
 	{
 		g_autoptr(LrgAnimationClip) idle = hero_idle_clip (h->skeleton);
 		g_autoptr(LrgAnimationClip) walk = hero_walk_clip (h->skeleton);
+		g_autoptr(LrgAnimationClip) swing = hero_swing_clip (h->skeleton);
 
 		lrg_animator_add_clip (h->animator, "idle", idle);
 		lrg_animator_add_clip (h->animator, "walk", walk);
+		lrg_animator_add_clip (h->animator, "swing", swing);
 	}
 	lrg_animator_play (h->animator, "idle");
 
@@ -2046,6 +2110,15 @@ main (int   argc,
 				return 1;
 			}
 		}
+		/* demolition: the knight stands at the bridge's second pier,
+		 * facing it (-Z), hammer ready */
+		if (demolition && !opt_play)
+		{
+			hero.feet[0] = KNIGHT_PIER_X;
+			hero.feet[1] = (gfloat) tower_base ((opt_seed >= 0) ? (guint32) opt_seed : 7);
+			hero.feet[2] = KNIGHT_PIER_Z;
+			hero.yaw = (gfloat) G_PI;
+		}
 		if (opt_play)
 		{
 			hero_mode = TRUE;
@@ -2203,6 +2276,23 @@ main (int   argc,
 					destruction_charge (&ds, 90.5, y0 + 1.5, 45.5, 6.0, 1.5e7);
 				if (frame == 70)
 					destruction_charge (&ds, (gdouble) TOWER_X - 1.0, y0 + 1.5, (gdouble) TOWER_Z, 4.5, 1.5e8);
+				/* the knight hammers the second pier: the swing clip
+				 * restarts each blow, the impact lands at its strike */
+				if (!hero_mode && frame >= KNIGHT_SWING_FIRST &&
+				    frame < KNIGHT_SWING_FIRST + KNIGHT_SWINGS * KNIGHT_SWING_EVERY)
+				{
+					gint k = (frame - KNIGHT_SWING_FIRST) % KNIGHT_SWING_EVERY;
+
+					if (k == 0)
+					{
+						lrg_animator_play (hero.animator, "swing");
+						lrg_animator_set_time (hero.animator, 0.0f);
+					}
+					if (k == KNIGHT_HIT_FRAME)
+						destruction_blow (&ds, hero.feet, hero.yaw);
+					if (k == KNIGHT_SWING_EVERY - 1)
+						lrg_animator_play (hero.animator, "idle");
+				}
 			}
 			if (frame == blast_frame)
 				/* off-centre, on the tower's far side: it topples toward the camera */

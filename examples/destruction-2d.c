@@ -40,6 +40,8 @@ static const gchar *license_text =
 	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
 
 #define UPM          (32.0f)            /* world units in a metre */
+#define TOUR_FRAMES  (300)              /* frames each view gets in --tour (5 s) */
+#define SELF_TEST_TOUR_FRAMES (120)      /* the self-test's shorter tour stops */
 #define WORLD_W      (2240)
 #define WORLD_H      (1088)
 #define PIXEL        (4.0f)             /* terrain pixel, world units */
@@ -816,6 +818,7 @@ self_test (void)
 	guint    solid;
 	guint    windows_broken = 0;
 	guint    i;
+	guint    v;
 	gboolean ok = TRUE;
 
 	scene_init (&s, FALSE);
@@ -859,6 +862,26 @@ self_test (void)
 		g_printerr ("self-test: restore did not put it back\n");
 		ok = FALSE;
 	}
+
+	/* the --tour sequence, shorter: every view's script from its frame 0,
+	 * then a restore, which must put everything back each time */
+	for (v = 0; ok && v < G_N_ELEMENTS (views); v++)
+	{
+		for (frame = 0; frame < SELF_TEST_TOUR_FRAMES; frame++)
+		{
+			script (&s, views[v].name, frame);
+			scene_step (&s);
+		}
+		restore_all (&s);
+		if (lrg_destructible_terrain2d_get_solid_count (s.ground) != solid ||
+		    lrg_destructible_tilemap_get_broken_count (s.fort) != 0)
+		{
+			g_printerr ("self-test: tour: the restore after %s did not put it back\n", views[v].name);
+			ok = FALSE;
+		}
+	}
+	if (ok)
+		g_print ("tour: %u views, each restored\n", (guint) G_N_ELEMENTS (views));
 	scene_clear (&s);
 	if (ok)
 		g_print ("self-test: ok\n");
@@ -883,10 +906,13 @@ main (int   argc,
 	gint                      opt_height = 1080;
 	gboolean                  opt_self_test = FALSE;
 	gboolean                  opt_license = FALSE;
+	gboolean                  opt_tour = FALSE;
 	Scene                     s;
 	const View               *view;
 	Camera2D                  cam;
 	guint                     frame = 0;
+	guint                     view_frame = 0;  /* frames since the view started */
+	guint                     tour_index = 0;
 	GOptionEntry entries[] = {
 		{ "view", 'v', 0, G_OPTION_ARG_STRING, &opt_view,
 		  "Camera and scripted shots: overview, artillery, fortress, collapse, shatter, stress", "NAME" },
@@ -895,6 +921,8 @@ main (int   argc,
 		{ "frames", 'f', 0, G_OPTION_ARG_INT, &opt_frames, "Frames before --screenshot (default 120)", "N" },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &opt_width, "Window width (default 1920)", "W" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &opt_height, "Window height (default 1080)", "H" },
+		{ "tour", 't', 0, G_OPTION_ARG_NONE, &opt_tour,
+		  "Visit every view in turn with its scripted shots (5 s each, restored between views)", NULL },
 		{ "self-test", 0, 0, G_OPTION_ARG_NONE, &opt_self_test, "Run every scripted shot headless and check them", NULL },
 		{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license, "Print the license and exit", NULL },
 		{ NULL }
@@ -907,6 +935,8 @@ main (int   argc,
 		"  destruction-2d\n"
 		"  destruction-2d --view collapse --frames 150 --screenshot collapse.png\n"
 		"  destruction-2d --view artillery --frames 140 --screenshot artillery.png\n"
+		"  destruction-2d --tour\n"
+		"  destruction-2d --tour --frames 1000 --screenshot tour.png\n"
 		"  destruction-2d --self-test\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
@@ -920,7 +950,8 @@ main (int   argc,
 	}
 	if (opt_self_test)
 		return self_test ();
-	view = find_view (opt_view != NULL ? opt_view : "overview");
+	/* a tour starts at the first view (--view is ignored) */
+	view = opt_tour ? &views[0] : find_view (opt_view != NULL ? opt_view : "overview");
 	if (view == NULL)
 	{
 		g_printerr ("destruction-2d: unknown view %s\n", opt_view);
@@ -941,8 +972,8 @@ main (int   argc,
 	{
 		Vector2 mouse = GetScreenToWorld2D (GetMousePosition (), cam);
 
-		/* input (interactive runs only) */
-		if (opt_screenshot == NULL)
+		/* input (interactive runs only; a tour is hands off) */
+		if (opt_screenshot == NULL && !opt_tour)
 		{
 			if (IsMouseButtonPressed (MOUSE_BUTTON_LEFT))
 			{
@@ -960,7 +991,7 @@ main (int   argc,
 				restore_all (&s);
 			cam.zoom = CLAMP (cam.zoom * (1.0f + GetMouseWheelMove () * 0.1f), 0.3f, 6.0f);
 		}
-		script (&s, view->name, frame);
+		script (&s, view->name, view_frame);
 		scene_step (&s);
 
 		grl_window_begin_drawing (window);
@@ -975,8 +1006,12 @@ main (int   argc,
 		                      lrg_destructible_tilemap_get_debris_count (s.fort),
 		                      lrg_destructible_terrain2d_get_island_count (s.ground)),
 		          24, 22, 18, RAYWHITE);
-		DrawText ("left: shell   right: bomb   middle: dig   Tab: stress   R: restore   wheel: zoom", 24, 46, 18,
-		          RAYWHITE);
+		if (opt_tour)
+			DrawText (TextFormat ("tour: %s (%u/%u)   Esc: quit", view->name, tour_index + 1,
+			                      (guint) G_N_ELEMENTS (views)), 24, 46, 18, RAYWHITE);
+		else
+			DrawText ("left: shell   right: bomb   middle: dig   Tab: stress   R: restore   wheel: zoom", 24, 46, 18,
+			          RAYWHITE);
 		if (opt_screenshot != NULL && (gint) frame + 1 >= opt_frames)
 		{
 			Image image;
@@ -991,6 +1026,20 @@ main (int   argc,
 		}
 		grl_window_end_drawing (window);
 		frame++;
+		view_frame++;
+
+		/* the tour: after TOUR_FRAMES the scene is restored and the next
+		 * view starts its script from frame 0 with its own camera */
+		if (opt_tour && view_frame >= TOUR_FRAMES)
+		{
+			tour_index = (tour_index + 1) % G_N_ELEMENTS (views);
+			view = &views[tour_index];
+			restore_all (&s);
+			s.stress_overlay = view->stress;
+			cam.target = (Vector2) { view->x, view->y };
+			cam.zoom = view->zoom * opt_height / 1088.0f;
+			view_frame = 0;
+		}
 	}
 	scene_clear (&s);
 	return 0;

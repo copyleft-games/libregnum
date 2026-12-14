@@ -31,6 +31,7 @@ The world is in 32 units a metre, the tiles' pixel size: every destructible gets
 #+begin_src sh
 ./build/release/examples/destruction-2d
 ./build/release/examples/destruction-2d --view collapse --frames 150 --screenshot collapse.png
+./build/release/examples/destruction-2d --tour
 ./build/release/examples/destruction-2d --self-test
 #+end_src
 
@@ -38,7 +39,8 @@ The world is in 32 units a metre, the tiles' pixel size: every destructible gets
 |--------+---------|
 | =--view NAME= | =overview= (every scripted shot), =artillery= (craters and the arch), =fortress= / =collapse= (the towers come down), =shatter= (the windows, close up), =stress= (the fortress's bonds coloured by load) |
 | =--screenshot FILE=, =--frames N= | fixed steps, a PNG after N frames, exit |
-| =--self-test= | every scripted shot headless, checking craters, the falling arch, at least 20 broken tiles, both windows broken and a full restore (in =tests/test-examples-smoke.sh=) |
+| =--tour= | visit every view in turn, each with its scripted shots for 300 frames (5 s), the scene restored between views; input is off and the overlay names the view |
+| =--self-test= | every scripted shot headless, checking craters, the falling arch, at least 20 broken tiles, both windows broken and a full restore, then the tour's sequence (every view's script for 120 frames, each followed by a restore that must put everything back) (in =tests/test-examples-smoke.sh=) |
 
 Keys: left click fires a shell at the mouse, right click drops a bomb there, middle drag digs, Tab toggles the stress overlay, R restores everything, the wheel zooms.
 
