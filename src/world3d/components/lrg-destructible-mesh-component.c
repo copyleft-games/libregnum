@@ -36,6 +36,7 @@
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
 #include "../../core/lrg-math3d.h"
+#include "../../core/lrg-asset-manager.h"
 #include "../../destruction/lrg-destruction-world.h"
 #include "../../destruction/lrg-destruction-material.h"
 
@@ -47,6 +48,7 @@ struct _LrgDestructibleMeshComponent
 
 	LrgFracture         *fracture;
 	gchar               *fracture_path;
+	gchar               *anchors;
 	gchar               *material;
 	gchar               *structure;
 	guint                chunk_count;
@@ -77,6 +79,7 @@ enum
 	PROP_STRUCTURE,
 	PROP_STRENGTH_SCALE,
 	PROP_FRACTURE_PATH,
+	PROP_ANCHORS,
 	N_PROPS
 };
 
@@ -175,6 +178,7 @@ build_fracture (LrgDestructibleMeshComponent  *self,
 {
 	g_autoptr(LrgFracture)    f = NULL;
 	LrgMeshRendererComponent *mesh;
+	g_autofree gchar         *resolved = NULL;
 	gfloat                    rigid[16];
 	gfloat                    scale[3];
 	gfloat                    size[3];
@@ -190,10 +194,19 @@ build_fracture (LrgDestructibleMeshComponent  *self,
 			return NULL;
 		return g_object_ref (self->fracture);
 	}
-	if (self->fracture_path != NULL && g_file_test (self->fracture_path, G_FILE_TEST_EXISTS))
-		return lrg_fracture_new_from_file (self->fracture_path, error);
-
 	mesh = (LrgMeshRendererComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	/* a relative fracture-path is an asset name: found through the mesh
+	 * renderer's asset manager (the project's search paths), else
+	 * relative to the working directory */
+	if (self->fracture_path != NULL && !g_path_is_absolute (self->fracture_path) && mesh != NULL &&
+	    lrg_mesh_renderer_component_get_asset_manager (mesh) != NULL)
+		resolved = lrg_asset_manager_resolve_path (lrg_mesh_renderer_component_get_asset_manager (mesh),
+		                                           self->fracture_path);
+	if (resolved == NULL && self->fracture_path != NULL)
+		resolved = g_strdup (self->fracture_path);
+	if (resolved != NULL && g_file_test (resolved, G_FILE_TEST_EXISTS))
+		return lrg_fracture_new_from_file (resolved, error);
+
 	if (mesh == NULL || lrg_mesh_renderer_component_get_mesh_asset (mesh) != NULL ||
 	    lrg_mesh_renderer_component_get_primitive (mesh) != LRG_PRIMITIVE_CUBE)
 	{
@@ -220,9 +233,9 @@ build_fracture (LrgDestructibleMeshComponent  *self,
 	              "density", (gfloat) lrg_destruction_material_get_density (material), NULL);
 	if (!lrg_fracture_set_box (f, half, error))
 		return NULL;
-	if (self->fracture_path != NULL)
+	if (resolved != NULL)
 	{
-		if (!lrg_fracture_load_or_build (f, self->fracture_path, error))
+		if (!lrg_fracture_load_or_build (f, resolved, error))
 			return NULL;
 	}
 	else if (!lrg_fracture_build (f, error))
@@ -230,6 +243,60 @@ build_fracture (LrgDestructibleMeshComponent  *self,
 	if (self->hierarchy_depth > 0 && !lrg_fracture_build_hierarchy (f, self->hierarchy_depth, error))
 		return NULL;
 	return g_steal_pointer (&f);
+}
+
+/* apply_anchors:
+ * The anchors value as world boxes round the entity's boxes. The first
+ * member with boxes turns the shared mesh's ground anchor off. */
+static void
+apply_anchors (LrgDestructibleMeshComponent *self,
+               const gfloat                 *rigid)
+{
+	g_auto(GStrv) parts = NULL;
+	guint         i;
+
+	if (self->anchors == NULL || *self->anchors == '\0')
+		return;
+	parts = g_strsplit (self->anchors, ";", -1);
+	for (i = 0; parts[i] != NULL; i++)
+	{
+		gdouble v[6];
+		gdouble lo[3] = { G_MAXDOUBLE, G_MAXDOUBLE, G_MAXDOUBLE };
+		gdouble hi[3] = { -G_MAXDOUBLE, -G_MAXDOUBLE, -G_MAXDOUBLE };
+		gchar  *p = parts[i];
+		guint   k;
+		guint   c;
+
+		for (k = 0; k < 6; k++)
+		{
+			gchar *end = NULL;
+
+			v[k] = g_ascii_strtod (p, &end);
+			if (end == p || !isfinite (v[k]))
+				break;
+			p = end;
+		}
+		if (k < 6)
+			continue;
+		for (c = 0; c < 8; c++)
+		{
+			gdouble q[3] = { (c & 1) ? v[3] : v[0], (c & 2) ? v[4] : v[1], (c & 4) ? v[5] : v[2] };
+
+			for (k = 0; k < 3; k++)
+			{
+				gdouble w = rigid[k] * q[0] + rigid[4 + k] * q[1] + rigid[8 + k] * q[2] + rigid[12 + k];
+
+				lo[k] = MIN (lo[k], w);
+				hi[k] = MAX (hi[k], w);
+			}
+		}
+		if (g_object_get_data (G_OBJECT (self->mesh), "lrg-anchor-boxes") == NULL)
+		{
+			lrg_destructible_mesh_clear_anchors (self->mesh);
+			g_object_set_data (G_OBJECT (self->mesh), "lrg-anchor-boxes", GINT_TO_POINTER (1));
+		}
+		lrg_destructible_mesh_add_anchor_box (self->mesh, lo, hi);
+	}
 }
 
 gboolean
@@ -299,6 +366,7 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 		return FALSE;
 	}
 	g_object_set (self->mesh, "strength-scale", self->strength_scale, NULL);
+	apply_anchors (self, rigid);
 	if (shared)
 	{
 		/* the structure stands from the next fixed update on (any member
@@ -558,6 +626,7 @@ lrg_destructible_mesh_component_finalize (GObject *object)
 	g_clear_object (&self->fracture);
 	g_clear_pointer (&self->gpu, g_ptr_array_unref);
 	g_free (self->fracture_path);
+	g_free (self->anchors);
 	g_free (self->material);
 	g_free (self->structure);
 	G_OBJECT_CLASS (lrg_destructible_mesh_component_parent_class)->finalize (object);
@@ -596,6 +665,9 @@ lrg_destructible_mesh_component_get_property (GObject    *object,
 		break;
 	case PROP_FRACTURE_PATH:
 		g_value_set_string (value, self->fracture_path);
+		break;
+	case PROP_ANCHORS:
+		g_value_set_string (value, self->anchors);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -644,6 +716,10 @@ lrg_destructible_mesh_component_set_property (GObject      *object,
 	case PROP_FRACTURE_PATH:
 		g_free (self->fracture_path);
 		self->fracture_path = g_value_dup_string (value);
+		break;
+	case PROP_ANCHORS:
+		g_free (self->anchors);
+		self->anchors = g_value_dup_string (value);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -734,6 +810,20 @@ lrg_destructible_mesh_component_class_init (LrgDestructibleMeshComponentClass *k
 	 * Since: 0.16
 	 */
 	properties[PROP_FRACTURE_PATH] = g_param_spec_string ("fracture-path", NULL, "Fracture cache", NULL, rw);
+	/**
+	 * LrgDestructibleMeshComponent:anchors:
+	 *
+	 * Anchor boxes in metres in the entity's frame without its scale
+	 * (its position and rotation only):
+	 * "x0 y0 z0 x1 y1 z1" separated by ";". Chunks overlapping a box hold
+	 * what rests on them (a wall built into a cliff). Without boxes the
+	 * destructible is held at its lowest point; with any, only by the
+	 * boxes (of every member of its structure). The editor's Destruction
+	 * panel paints them.
+	 *
+	 * Since: 0.16
+	 */
+	properties[PROP_ANCHORS] = g_param_spec_string ("anchors", NULL, "Anchor boxes", NULL, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

@@ -357,7 +357,7 @@ build_building (gfloat ox,
 				lrg_destructible_mesh_set_colors (b, p, roof, roof_in);
 		}
 	}
-	g_object_set (b, "strength-scale", 0.6, "max-breaks", 6u, NULL);
+	g_object_set (b, "strength-scale", 0.2, "max-breaks", 6u, NULL);
 	return b;
 }
 
@@ -671,6 +671,17 @@ script (Town        *t,
 		{
 			const gdouble p[3] = { -4.0, 1.2, 0.0 };
 			fire (t, TOOL_ROCKET, p, down);
+		}
+		/* the collapse view takes the rest of the front out: walls
+		 * under their own weight hold on what is left of a foot */
+		if (g_strcmp0 (view, "collapse") == 0)
+		{
+			const gdouble feet[3][3] = { { 0.0, 1.0, -3.2 }, { 3.8, 1.0, -3.0 }, { 4.0, 1.2, 0.0 } };
+			guint         k;
+
+			for (k = 0; k < 3; k++)
+				if (frame == 60 + 15 * k)
+					fire (t, TOOL_ROCKET, feet[k], down);
 		}
 	}
 	else if (g_strcmp0 (view, "glass") == 0 && frame == 10)

@@ -59,6 +59,12 @@ bench/build/release/bench/lrg-bench -l           # list scenarios
 | =voxel-generate= | 4 voxel chunks of noise terrain generated a frame |
 | =voxel-light=   | a lamp placed and removed a frame in 32 lit voxel chunks, relit to idle |
 | =voxel-stream=  | a streamed voxel world (radius 6, worker threads) following a viewer walking 2 voxels a frame: the main thread's share |
+| =fracture-build= | a 40-chunk box fracture built a frame, a new seed each (see [[file:modules/destruction/performance.org][destruction performance]]) |
+| =stress-solve= | a 72x72 slab stress graph (5184 nodes, 10224 bonds) solved a frame |
+| =debris-500= | a pile of 500 debris spheres settling: a dynamics step and the debris update a frame |
+| =crater= | a 4 m crater a frame in 4x4 terrain chunks of 64 cells |
+| =pixel-carve= | a 24 px carve and outline rebuild a frame in 2048x1024 pixel terrain |
+| =voxel-blast= | an explosion a frame (rays, damage, structure) in an 8x2x8 chunk voxel world |
 | =despawn=       | 4000 sprite objects, 1000 removed and 1000 spawned every 60 frames        |
 | =first-use=     | water, billboards, grass, clouds, lit batch, skinned actors, colour grade, heat haze, sharpen: built in setup, first drawn at measured frame 100 |
 | =first-use-queue= | =first-use= with the prewarm queue run to the end in setup             |

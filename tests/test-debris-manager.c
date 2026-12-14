@@ -336,6 +336,15 @@ test_state (void)
 	}
 	g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (m)), ==, sum);
 	g_assert_cmpfloat (lrg_debris_manager_get_piece_age (m, 3), ==, 0.75);
+	/* body ids are not state: a piece the manager already had keeps its
+	 * body; rebinding gives it a new one and keeps everything else */
+	g_assert_cmpuint (lrg_debris_manager_get_piece_body (m, 3), ==, 102);
+	g_assert_true (lrg_debris_manager_rebind_piece (m, 3, 555));
+	g_assert_cmpuint (lrg_debris_manager_get_piece_body (m, 3), ==, 555);
+	g_assert_cmpfloat (lrg_debris_manager_get_piece_age (m, 3), ==, 0.75);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_tag (m, 3), ==, 2);
+	g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (m)), ==, sum);
+	g_assert_false (lrg_debris_manager_rebind_piece (m, 99, 1));
 	/* the id counter came back too: the next piece is 6 */
 	g_assert_cmpuint (lrg_debris_manager_add_piece (m, 1, 1.0, 0.0, "o", 0), ==, 6);
 	lrg_debris_manager_remove_piece (m, 6, FALSE);

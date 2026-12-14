@@ -89,6 +89,7 @@ Libregnum is a GObject-based game engine library built on top of [[https://githu
 - *[[file:editor/skeleton2d-editor.org][2D Rig Editor]]* - =.rskel2d= 2D rigging and animation: bone tool, slots and image drops, mesh tool with triangulation, weight painting, skins, dope sheet, curves, play/loop (0.9.0)
 - *[[file:editor/gap-analysis.org][Gap Analysis]]* - the editor and engine against Godot 4, Unity 6 and Unreal 5, with the engine roadmap
 - *[[file:editor/editor-tools.org][Editor Tools]]* - tilemap painting, keyframe timelines, asset thumbnails
+- *[[file:editor/destruction-tools.org][Destruction in the Editor]]* - the Destruction panel and sandbox: materials, preview, the Detonate tool, exploded view, stress overlay, anchors, bake; =destruction.*= IPC (0.16.0)
 - *[[file:editor/emacs.org][Emacs Integration]]* - =libregnum.el=; [[file:editor/external-editor.org][External code editor]]; [[file:editor/ipc-protocol.org][IPC protocol]]
 - *[[file:editor/lrgeditorctl.org][lrgeditorctl and MCP]]* - =lrgeditorctl= (kubectl-style CLI for running editors) and the editor MCP server
 - *[[file:editor/level-model.org][Level Model]]* - =LrgLevel=, =LrgNode=, =LrgNodeVisual= authoring types
@@ -177,6 +178,8 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/physics-sandbox.org][Physics Sandbox]]* - 3D physics from components: stacks, ramps, a ragdoll, a joint chain, a breakable wall, a cloth flag, CCD shots, debug draw toggles
 - *[[file:examples/game-showcase-3d.org][3D Showcase]]* - One program for a 0.9.0 level plus physics, nav, a clip, streaming cells and a UI animation (=--self-test= is headless)
 - *[[file:examples/game-voxel-world.org][Voxel World]]* - An endless streamed voxel world from a generator recipe (biomes, smooth highlands, caves, level of detail) and a hand-built island with a playable rigged knight (walk, jump, dig, build; =--tour=): greedy meshes with ambient occlusion, surface nets, glass and water, lit by a light set
+- *[[file:examples/game-destruction.org][Destructible Town]]* - A building, fence, ruin and terrain that break as structures (stress solver, clusters, craters), a car that dents; rocket, hammer, cannonball, cutter (0.16)
+- *[[file:examples/destruction-2d.org][2D Destruction]]* - Pixel terrain artillery with falling islands, a tile fortress that collapses, shattering windows, on the 2D contact solver (0.16)
 - *[[file:examples/voxel-model-viewer.org][Voxel Model Viewer]]* - A voxel knight rigged from its parts and animated by clips, IK and a ragdoll; a flipbook torch; a voxelized mesh; .vox, .qb and .rvoxel files
 - *[[file:guides/image-cookbook.org][Image cookbook]]* - Twelve headless reference scenes (=examples/cookbook=): quality canvas, supersampling, HDR shading with SDFs and band-limited noise, the CPU post stack, tone maps and checked layouts
 - *[[file:examples/image-quality-showcase.org][Image Quality Showcase]]* - The same scene with a plain canvas and with the quality preset, 3x supersampling and the CPU post stack, side by side
@@ -270,6 +273,7 @@ User shaders are =.rshader= assets ([[file:modules/graphics/shader-asset.org][Lr
 - [[file:guides/ai.org][AI]] - .rbt behaviour trees, .rfsm logic state machines, LrgAiComponent and LLM decisions (0.9.0)
 - [[file:guides/visual-scripting.org][Visual scripting]] - .rvscript programs: events, flow, variables, GI calls, the graph and blocks editors (0.9.0)
 - [[file:guides/terrain.org][Terrain]] - .rterrain sculpt/paint/holes, foliage scattering, .rwater lakes and rivers (0.9.0)
+- [[file:guides/destruction.org][Destructible environments]] - A breakable crate, an anchored wall, a collapsing building, craters, dents, a 2D fortress, voxel demolition, destruction over the network, budgets (0.16.0); [[file:guides/destruction-recipes.org][recipes]]
 - [[file:guides/voxel-game.org][Making a voxel game]] - Blocks, streamed worlds, light, a player that digs and builds, rigged voxel characters, saves, explosions, the editor (0.15.0)
 - [[file:guides/migration-0-8-to-0-9.org][Migrating from 0.8 to 0.9]] - The runtime level module (=src/level/=), include paths, shared 3D math, and the 0.9.0 additions
 - [[file:CHANGELOG.org][Changelog]] - Release notes

@@ -79,6 +79,41 @@ test_cantilever_statics (void)
 	}
 }
 
+/* The kern: a block on a face of area A (side 1 m) whose weight W acts
+ * at an offset e from the face's middle sees axial compression W / A and
+ * bending 6 W e / A^1.5. The stretched fibre is in tension only once
+ * the resultant leaves the middle sixth: tension = W (6 e - 1), the
+ * squeezed fibre W (6 e + 1). */
+static void
+test_kern (void)
+{
+	const gdouble offsets[2] = { 0.1, 0.3 };
+	guint         i;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgStressSolver) s = lrg_stress_solver_new ();
+		const gdouble              e = offsets[i];
+		const gdouble              base[3] = { 0.0, -0.5, 0.0 };
+		gdouble                    top[3] = { e, 0.5, 0.0 };
+		const gdouble              c[3] = { 0.0, 0.0, 0.0 };
+		const gdouble              n[3] = { 0.0, 1.0, 0.0 };
+		const gdouble              w = 100.0 * G_ACC;
+		gdouble                    tension;
+		gdouble                    compression;
+		gdouble                    shear;
+
+		lrg_stress_solver_add_node (s, base, 100.0, 10.0, TRUE);
+		lrg_stress_solver_add_node (s, top, 100.0, 10.0, FALSE);
+		lrg_stress_solver_add_bond (s, 0, 1, c, n, 1.0, 1.0e9, 1.0e9, 1.0e9);
+		g_object_set (s, "iterations", 400, NULL);
+		lrg_stress_solver_solve (s);
+		g_assert_true (lrg_stress_solver_get_bond_stress (s, 0, &tension, &compression, &shear));
+		g_assert_cmpfloat (fabs (compression - w * (6.0 * e + 1.0)), <=, 0.02 * w);
+		g_assert_cmpfloat (fabs (tension - MAX (0.0, w * (6.0 * e - 1.0))), <=, 0.02 * w);
+	}
+}
+
 /* More sweeps never move the root bond further from the answer. */
 static void
 test_convergence (void)
@@ -452,6 +487,7 @@ main (int   argc,
 {
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/stress-solver/cantilever-statics", test_cantilever_statics);
+	g_test_add_func ("/stress-solver/kern", test_kern);
 	g_test_add_func ("/stress-solver/convergence", test_convergence);
 	g_test_add_func ("/stress-solver/warm-start", test_warm_start);
 	g_test_add_func ("/stress-solver/cantilever-break-load", test_cantilever_break_load);

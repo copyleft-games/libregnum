@@ -11,8 +11,10 @@
 # list of statements and is wrapped in `static void snippet (void) { ... }`. Either way
 # `#include <libregnum.h>` comes first. Blocks headed
 # `#+begin_src c :snippet no` are skipped (pseudo-code, partial fragments).
+# Blocks headed `#+begin_src c :snippet run` are whole programs: with
+# --ldflags they are also linked and run, and must exit 0 within 300 s.
 #
-# Usage: test-doc-snippets.sh [-h|--help] [--license] [--cc CC] [--cflags FLAGS] FILE.org...
+# Usage: test-doc-snippets.sh [-h|--help] [--license] [--cc CC] [--cflags FLAGS] [--ldflags FLAGS] FILE.org...
 #   test-doc-snippets.sh --cc gcc --cflags "-I src ..." docs/modules/destruction/*.org
 set -euo pipefail
 
@@ -28,6 +30,7 @@ Usage: test-doc-snippets.sh [options] FILE.org...
 Options:
   --cc CC          compiler (default: $CC or gcc)
   --cflags FLAGS   compiler flags (include paths, defines)
+  --ldflags FLAGS  link flags: also link and run `:snippet run` blocks
   --keep DIR       keep the generated sources in DIR
   -h, --help       show this help
   --license        show the license
@@ -72,6 +75,11 @@ extract_blocks () {
             file = out "/" n ".body"
             print NR + 1 > (out "/" n ".line")
             close (out "/" n ".line")
+            if ($0 ~ /:snippet[[:space:]]+run/)
+            {
+                printf "" > (out "/" n ".run")
+                close (out "/" n ".run")
+            }
             printf "" > file
             next
         }
@@ -94,6 +102,8 @@ is_unit () {
 main () {
     local cc="${CC:-gcc}"
     local cflags=''
+    local ldflags=''
+    local ran=0
     local keep=''
     local files=()
 
@@ -104,6 +114,7 @@ main () {
             --license) show_license; exit 0 ;;
             --cc) cc="${2:?--cc needs a compiler}"; shift 2 ;;
             --cflags) cflags="${2?--cflags needs flags}"; shift 2 ;;
+            --ldflags) ldflags="${2?--ldflags needs flags}"; shift 2 ;;
             --keep) keep="${2:?--keep needs a directory}"; shift 2 ;;
             -*) echo "test-doc-snippets: unknown option ${1}" >&2; exit 2 ;;
             *) files+=("${1}"); shift ;;
@@ -130,6 +141,8 @@ main () {
     # the flags are a word list on purpose
     local -a flags
     read -r -a flags <<<"${cflags}"
+    local -a lflags
+    read -r -a lflags <<<"${ldflags}"
 
     local total=0
     local failed=0
@@ -170,16 +183,34 @@ main () {
             then
                 echo "test-doc-snippets: the block at ${org}:${line} does not compile" >&2
                 failed=$((failed + 1))
+            elif [[ -e "${base}.run" ]] && ! is_unit "${body}"
+            then
+                echo "test-doc-snippets: the block at ${org}:${line} is marked run but is not a whole program" >&2
+                failed=$((failed + 1))
+            elif [[ -e "${base}.run" && -n "${ldflags}" ]]
+            then
+                # a whole program: link it and run it
+                ran=$((ran + 1))
+                if ! "${cc}" -std=gnu89 -Wall -Wextra -Werror "${flags[@]}" \
+                        "${base}.c" -o "${base}.bin" "${lflags[@]}"
+                then
+                    echo "test-doc-snippets: the program at ${org}:${line} does not link" >&2
+                    failed=$((failed + 1))
+                elif ! timeout 300 "${base}.bin"
+                then
+                    echo "test-doc-snippets: the program at ${org}:${line} failed" >&2
+                    failed=$((failed + 1))
+                fi
             fi
         done
     done
 
     if [[ "${failed}" -gt 0 ]]
     then
-        echo "test-doc-snippets: ${failed} of ${total} C blocks do not compile" >&2
+        echo "test-doc-snippets: ${failed} of ${total} C blocks failed (did not compile, or a program did not link or run)" >&2
         exit 1
     fi
-    echo "test-doc-snippets: all ${total} C blocks compile"
+    echo "test-doc-snippets: all ${total} C blocks compile, ${ran} programs ran"
 }
 
 main "$@"

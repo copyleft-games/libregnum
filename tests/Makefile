@@ -367,6 +367,7 @@ TEST_SOURCES := \
 	test-editor-app-vfx.c \
 	test-editor-app-terrain.c \
 	test-editor-app-voxel.c \
+	test-editor-app-destruction.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \
@@ -419,6 +420,10 @@ TEST_SOURCES := \
 	test-destructible-mesh.c \
 	test-nav-rebaker.c \
 	test-destruction-terrain-deform.c \
+	test-destruction-2d.c \
+	test-voxel-destructible.c \
+	test-editor-destruction.c \
+	test-destruction-golden.c \
 	test-physics2d-contacts.c \
 	test-voxel-chunk.c \
 	test-voxel-world.c \
@@ -636,11 +641,14 @@ check-glsl-script:
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
 DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org)
+# `:snippet run` blocks (whole programs) are linked with these and run
+DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
-	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" $(DOC_SNIPPET_PAGES),true)
+	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
+		--ldflags "$(DOC_SNIPPET_LDFLAGS)" $(DOC_SNIPPET_PAGES),true)
 
 # libregnum and the bundled graylib share MAJOR.MINOR (AGENTS.md, Versioning)
 check-version-lockstep:

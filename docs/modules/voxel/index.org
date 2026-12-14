@@ -36,7 +36,7 @@ The voxel module is everything a game made of voxels needs: streamed, effectivel
 | [[file:rigging-animation.org][Rigging and animation]] | =LrgVoxelRig= (skeletons from parts, binding, bone layers, skinned meshes for clips, IK and ragdolls) and =LrgVoxelFrameAnimation= (flipbooks) |
 | [[file:physics.org][Physics]] | collision surfaces, =LrgVoxelCollider= (collision mesh and static dynamics bodies), the grid AABB mover |
 | [[file:navigation.org][Navigation]] | =LrgVoxelPathfinder= (grid A* with step, drop and headroom) and nav poly mesh baking |
-| [[file:destruction.org][Destruction]] | carving, floating islands, =LrgVoxelBody= rigid bodies that settle back into the world |
+| [[file:destruction.org][Destruction]] | carving, floating islands, =LrgVoxelBody= rigid bodies that settle back into the world; the full model (materials, cracks, blast rays, structure) is [[file:../destruction/voxel.org][LrgVoxelDestructible]] |
 | [[file:save-replay-net.org][Saves, replays and networking]] | =LrgSaveable=, =LrgSimStateful= with exact rollback, networked edit batches |
 | [[file:components-levels.org][Components and levels]] | =LrgVoxelWorldComponent=, =LrgVoxelModelComponent=, the =.rvworld= format, the =voxel-world= and =voxel-model= level kinds |
 | [[file:performance.org][Performance]] | Threads and budgets, the =lrg-bench= voxel cases, rules of thumb |

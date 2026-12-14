@@ -94,8 +94,45 @@ lrg_destructible_mesh_draw (house);                                             
 - `LrgDeformableMesh`: `set_box (half, subdivisions)`, `thickness` for shells (2 mm car panel: 0.002), `set_body (body)` before adding to follow a car (its crashes dent it), `set_tear_fracture` to tear; `deformable3d` component.
 - `LrgDestructibleTerrain (id, terrain, material)`: craters from blasts/impacts, `scorch-material`, `max-depth`, heightfield body per chunk; call `lrg_terrain_upload()` each frame.
 
+## 2D (2d.org, physics-world.org#contact-solver-2d)
+
+- Turn `contact-solver` on in the `LrgPhysicsWorld` first; without it polygons, chains and debris pass through everything. Polygons: convex, counter-clockwise, 3-64 corners (`set_polygon_shape` returns FALSE otherwise). Chains are two-sided and only for static bodies.
+- `LrgDestructibleTerrain2D (id, w, h, pixel_size, material)`: `set_palette (index, rgba, bedrock)`, `fill_rect`/`fill_heights` (authoring: becomes the restore picture), `carve_circle`/`carve_polygon`, `set_physics`, `update()`; islands not joined to the bottom row or bedrock fall.
+- `LrgDestructibleTilemap (id, map, layer, material)`: tileset data `health`, `material`, `damaged_tile`, `destroyed_tile`, `anchor`, `indestructible` (1-based tile ids); `rebuild()` after editing the layer by hand. The stress graph sees statics: an L-shaped tower loads the tower as much as its arm.
+- `LrgSpriteShatter (id, w, h, material)`: `set_transform`, `set_texture`, `set_alpha_mask`, `set_physics`, `shatter (x, y, speed)` or damage past its health.
+- A world not in metres: set `units-per-meter` on all three and physics gravity in the same units (tiles draw at their texture size, so 32-pixel tiles = 32 units a metre).
+
+## Voxel worlds (voxel.org)
+
+- `LrgVoxelDestructible (id, world, material)`, added to an `LrgDestructionWorld` with a dynamics world (and an `LrgVoxelCollider` on it so pieces land). `set_block_material`, `set_block_indestructible` (bedrock), `damage_voxel`, `check_structure` after your own edits; `draw_debris (mesher)` and `draw_cracks ()` after the renderer.
+- Blasts: rays that lose `blast-resistance x health` per voxel: thick or metal walls shield. Games lower `strength-scale` (the demolition view uses 0.25). Floating-island worlds: `floor-y` = `G_MININT` and indestructible cores.
+- Stress (all destructibles): tension = bending - axial compression (kern rule); towers fall when their foot is cut to a stub off the middle, stand on opposite corners.
+
+## Network and replays (net-replay.org)
+
+- Send events, not geometry: `lrg_damage_event_to_bytes()` (128 bytes) in an `LrgNetMessage` DATA payload; peers `lrg_destruction_world_queue_damage()` at the stamped tick. Register the destruction world (plus voxel / 2D physics worlds) in the `LrgSimulation`.
+- Never put allocation handles (body ids) in state; 2D pieces are transient bodies their owners save.
+
+## Editor (docs/editor/destruction-tools.org)
+
+- Destruction panel (dock `destruction`): Make Destructible, material chips, Preview / Play / Step / Restore, Detonate tool (Blast, Hammer, Cut), exploded view, stress overlay, Anchor Base, Bake. The preview is a sandbox: the level never changes except the component's material, `anchors` and `fracture-path`.
+- CLI: `lrgeditorctl destruction materials|material-save|make|preview|stop|stats|detonate|step|restore|view|anchor|bake|show`; MCP `destruction_*`; IPC `destruction.*`.
+
+```sh
+lrgeditorctl destruction make material=brick --node Wall
+lrgeditorctl destruction preview --node Wall
+lrgeditorctl destruction detonate 'position=[0,1,0]' radius=1.5 energy=2e7
+lrgeditorctl destruction step 60 && lrgeditorctl destruction stats
+lrgeditorctl destruction bake fractures/wall.rfracture
+```
+
+## Guide, recipes, benches
+
+- Start from `docs/guides/destruction.org` (crate, anchored wall, building, craters, dents, 2D, voxel, network, budgets; its last block is a whole program `make test` runs) and `docs/guides/destruction-recipes.org` (custom `.rdmat`, custom destructible, own effects, prebaked fractures, debugging a collapse with `lrg_stress_solver_get_bond_load()`, performance).
+- Costs: `docs/modules/destruction/performance.org`; measure with `build-aux/xrun.sh bench/build/release/bench/lrg-bench -s fracture-build -s stress-solve -s debris-500 -s crater -s pixel-carve -s voxel-blast` on an idle machine.
+
 ## Tests and gates
 
 - Suites: `tests/test-destruction-*.c`, `test-damage-event.c`, `test-destructible.c`, `test-debris-manager.c`; fixture `tests/destruction-fixture.h` (a box destructible).
 - `tests/test-api-coverage.sh` (in `make test`): every function documented `Since: 0.16` must be called by a test. Add the test with the function.
-- `tests/test-doc-snippets.sh` (in `make test`): every C block of `docs/modules/destruction/*.org` compiles. Statement lists are wrapped in a function; blocks with a column-0 `{` or `#include`/`typedef`/`G_DECLARE` are whole files; `#+begin_src c :snippet no` skips one.
+- `tests/test-doc-snippets.sh` (in `make test`): every C block of `docs/modules/destruction/*.org` and `docs/guides/destruction*.org` compiles; `#+begin_src c :snippet run` blocks are whole programs that are also linked and run (exit 0). Statement lists are wrapped in a function; blocks with a column-0 `{` or `#include`/`typedef`/`G_DECLARE` are whole files; `#+begin_src c :snippet no` skips one.

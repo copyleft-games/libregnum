@@ -34,6 +34,8 @@
 #include "lrg-editor-terrain-panel.h"
 #include "lrg-editor-nav-panel.h"
 #include "lrg-editor-voxel-panel.h"
+#include "lrg-editor-destruction-panel.h"
+#include "../lrg-editor-destruction.h"
 #include "lrg-editor-ai-debug-panel.h"
 #include "lrg-editor-sequencer-panel.h"
 #include "lrg-editor-timeline-panel.h"
@@ -246,6 +248,8 @@ create_panels (LrgEditorApp *self)
 	make_panel (self, "environment", "Environment", "star", LRG_WIDGET (lrg_editor_environment_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_TERRAIN_PANEL_ID, "Terrain", "edit", LRG_WIDGET (lrg_editor_terrain_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_VOXEL_PANEL_ID, "Voxels", "star", LRG_WIDGET (lrg_editor_voxel_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_DESTRUCTION_PANEL_ID, "Destruction", "warning",
+	            LRG_WIDGET (lrg_editor_destruction_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_BAKE_PANEL_ID, "Lighting", "refresh", LRG_WIDGET (lrg_editor_bake_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_NAV_PANEL_ID, "Navigation", "arrow-right", LRG_WIDGET (lrg_editor_nav_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_PHYSICS_PANEL_ID, "Physics", "download", LRG_WIDGET (lrg_editor_physics_panel_new (self)), TRUE);
@@ -317,6 +321,7 @@ dock_default (LrgEditorApp *self,
 		{ "physics", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "ai", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "voxels", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "destruction", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "sources", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "inspector-2", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "vcs", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
@@ -355,7 +360,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 	static const gchar *order[] = {
 		"viewport", "hierarchy", "inspector", "assets", "console", "problems", "history",
 		"timeline", "sequencer", "profiler", "frame", "code", "debug", "memory", "network",
-		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "sources",
+		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "destruction", "sources",
 		"inspector-2", "vcs", "game-view", "scenes", NULL
 	};
 	LrgDockArea   *dock = lrg_editor_window_get_dock (self->window);
@@ -2136,6 +2141,21 @@ tick_timers (LrgEditorApp *self,
 {
 	lrg_editor_play_session_tick (self->play, delta);
 	editor_timeline_tick (self, delta);
+	/* a destruction preview (never makes the sandbox): rebuilt a quarter
+	 * second after the level changed under it, and while playing one
+	 * fixed step a frame, whichever panel is shown */
+	{
+		LrgEditorDestruction *d = g_object_get_data (G_OBJECT (self->editor), "lrg-editor-destruction");
+
+		if (d != NULL)
+		{
+			if (editor_app_base_dir (self) != NULL)
+				lrg_editor_destruction_set_project_dir (d, editor_app_base_dir (self));
+			lrg_editor_destruction_refresh (d, 0.25);
+			if (lrg_editor_destruction_get_playing (d))
+				lrg_editor_destruction_step (d, 1);
+		}
+	}
 	editor_thumbnails_pump (self);
 	autosave_tick (self);
 	if (self->problems_dirty && self->time - self->problems_time > PROBLEMS_DEBOUNCE)
@@ -2386,6 +2406,13 @@ lrg_editor_app_run (LrgEditorApp *self)
 	editor_dialog_close_all (self);
 	editor_thumbnails_window_closing (self);
 	lrg_editor_scene_renderer_release (self->renderer);
+	{
+		/* the destruction preview's chunk meshes */
+		LrgEditorDestruction *d = g_object_get_data (G_OBJECT (self->editor), "lrg-editor-destruction");
+
+		if (d != NULL)
+			lrg_editor_destruction_stop (d);
+	}
 	lrg_editor_viewport_split_set_gpu_enabled (self->viewport_split, FALSE);
 	lrg_canvas_input_detach_latch ();
 	grl_frame_sync_reset ();	/* its fences belong to the context closing */

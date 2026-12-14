@@ -913,6 +913,21 @@ lrg_rigid_body_set_circle_shape (LrgRigidBody *self,
     priv->shape_height = radius * 2.0f;
 }
 
+void
+lrg_rigid_body_set_transient (LrgRigidBody *self,
+                              gboolean      transient)
+{
+    g_return_if_fail (LRG_IS_RIGID_BODY (self));
+    ((LrgRigidBodyPrivate *) lrg_rigid_body_get_instance_private (self))->transient = transient;
+}
+
+gboolean
+lrg_rigid_body_get_transient (LrgRigidBody *self)
+{
+    g_return_val_if_fail (LRG_IS_RIGID_BODY (self), FALSE);
+    return ((LrgRigidBodyPrivate *) lrg_rigid_body_get_instance_private (self))->transient;
+}
+
 gboolean
 lrg_rigid_body_set_polygon_shape (LrgRigidBody *self,
                                   const gfloat *points,

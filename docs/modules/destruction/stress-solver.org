@@ -50,11 +50,11 @@ For a bond of area A with normal n (from node a to node b), force j and moment l
 
 | Stress | Formula | Meaning |
 |--------+---------+---------|
-| tension | max (0, -j·n) / A + 6 abs(l_t) / A^1.5 | pulled apart, plus bending on the stretched side |
-| compression | max (0, j·n) / A + 6 abs(l_t) / A^1.5 | pushed together, plus bending on the squeezed side |
+| tension | max (0, 6 abs(l_t) / A^1.5 - j·n / A) | the stretched fibre: bending less the axial compression (plus the axial tension when pulled) |
+| compression | max (0, 6 abs(l_t) / A^1.5 + j·n / A) | the squeezed fibre: axial compression plus bending |
 | shear | abs(j_t) / A + 4.8 abs(l·n) / A^1.5 | sliding, plus twisting |
 
-j_t and l_t are the parts across the normal; 6 / A^1.5 is the section modulus of a square section of side sqrt (A), 4.8 / A^1.5 the torsion of the same. The bond's *load* is the largest stress / strength ratio (strengths times #LrgStressSolver:strength-scale): 1 or more means overloaded.
+j·n is positive when the face is pushed together. Axial compression holds a bent face shut, so a wall or tower under its own weight only cracks in tension once its resultant leaves the middle sixth of its face (the kern), as masonry does; a cantilever with no axial load sees the full bending stress. j_t and l_t are the parts across the normal; 6 / A^1.5 is the section modulus of a square section of side sqrt (A), 4.8 / A^1.5 the torsion of the same. The bond's *load* is the largest stress / strength ratio (strengths times #LrgStressSolver:strength-scale): 1 or more means overloaded.
 
 *** Breaking, progressively
 :PROPERTIES:

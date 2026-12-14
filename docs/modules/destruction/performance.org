@@ -1,0 +1,59 @@
+#+title: Destruction performance
+#+description: What destruction costs in libregnum 0.16: the lrg-bench scenarios and their measured numbers, what each cost scales with, and the budgets that bound it.
+#+authors: Zach Podbielniak
+#+created: 2026-12-13
+#+version: 0.16.0
+
+* Destruction performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+Destruction is work at the moment something breaks and almost nothing otherwise: intact destructibles cost their bounds in the world's index, nothing per frame. This page lists what the expensive moments cost, how they scale and which knobs bound them.
+
+** Benchmarks
+:PROPERTIES:
+:CUSTOM_ID: benchmarks
+:END:
+=lrg-bench= (=bench/=, =make -C bench=) has one scenario per hot path. Run them under =build-aux/xrun.sh= (they open a window for the frame loop):
+
+#+begin_src sh
+build-aux/xrun.sh bench/build/release/bench/lrg-bench \
+	-s fracture-build -s stress-solve -s debris-500 -s crater -s pixel-carve -s voxel-blast --frames 300
+#+end_src
+
+| Scenario | What a frame does | Work median | p99 |
+|----------+-------------------+-------------+-----|
+| =fracture-build= | a 4 x 3 x 0.4 m box into 40 chunks (Voronoi, caps, bonds), a new seed each frame | 9.1 ms | 11.3 ms |
+| =stress-solve= | a full solve of a 72 x 72 slab graph (5184 nodes, 10224 bonds), anchored on its border | 13.5 ms | 16.0 ms |
+| =debris-500= | a dynamics step of a settling pile of 500 debris spheres and the debris manager's update | 0.16 ms | 1.9 ms |
+| =crater= | one 4 m crater (profile, scorch) in 4 x 4 terrain chunks of 64 cells | 0.03 ms | 0.09 ms |
+| =pixel-carve= | a 24 px carve and the outline and island rebuild in 2048 x 1024 pixels | 9.1 ms | 10.9 ms |
+| =voxel-blast= | a 4 m, 4e7 J blast in a generated 256 x 64 x 256 voxel world: rays, damage, the structural check | 6.8 ms | 8.5 ms |
+
+Measured 2026-12-13 on an idle machine, release build, pinned to one core by =lrg-bench= (its default), llvmpipe under Xvfb (the scenarios draw nothing, so the GL driver does not matter). Numbers on a loaded machine are several times higher; measure idle.
+
+Reading them: a fracture or a full stress solve of a big graph costs most of a 60 Hz frame, so build fractures at load (or ship them) and let structures solve only while they change (a building of a few hundred chunks solves in a few milliseconds); debris and craters are cheap; pixel carves pay for the island flood over the whole terrain (keep terrains near a million pixels); a voxel blast fits a frame, its cost following the blast's size.
+
+** What it scales with
+:PROPERTIES:
+:CUSTOM_ID: scaling
+:END:
+| Work | Scales with | Bound by |
+|------+-------------+----------|
+| Fracture build | chunks x their faces; children one build per chunk | build at load, prebake =.rfracture=, hierarchy depth |
+| Stress solve | bonds x iterations (conjugate gradients, warm started) | =solve-iterations=; structures solve only while something changes (=settle-steps=) |
+| Breaking | bonds broken this step; cluster re-evaluation | =max-breaks= per step, =cluster-eval-steps= |
+| Debris | live bodies in the dynamics world | =max-pieces=, =freeze-delay=, =fade-time=, =cull-distance= |
+| Craters | cells under the crater plus a chunk body refit | crater radius; chunk resolution |
+| Pixel terrain | the carved outline chunks, plus one flood over all pixels for islands | terrain size (about a million pixels for 60 Hz), =max-islands= |
+| Tilemap structure | intact tiles (one node each) per solve | a separate destructible layer, =structural= off |
+| Voxel blast | rays x voxels crossed; then the check box's voxels and bricks | blast radius, =margin=, =max-bricks=, =max-debris= |
+| Events | events this step | the world's =event-budget= (the rest wait a step) |
+
+Per-module details: [[file:../physics/fracture.org::#performance][fracture]], [[file:stress-solver.org][stress solver]], [[file:2d.org][2D]], [[file:voxel.org][voxel]].
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+[[file:../../guides/destruction-recipes.org::#recipe-performance][Performance recipe]], [[file:../../performance.org][engine performance]].

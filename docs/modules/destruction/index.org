@@ -23,8 +23,8 @@ The module is deterministic: the same events, applied at the same ticks to the s
 | Buildings: walls, floors, beams that hold each other up | a multi-part [[file:destructible-mesh.org][LrgDestructibleMesh]] carried by [[file:stress-solver.org][LrgStressSolver]] | available |
 | Metal props and vehicles that dent | [[file:deformation.org][LrgDeformableMesh]], the =deformable3d= component | available |
 | Heightfield terrain craters | [[file:terrain.org][LrgDestructibleTerrain]] on =LrgTerrain= | available |
-| 2D pixel terrain, tilemaps, sprites | 2D destructibles | in progress for 0.16 |
-| Voxel worlds and voxel props | a voxel destructible | in progress for 0.16 |
+| 2D pixel terrain, tilemaps, sprites | [[file:2d.org][LrgDestructibleTerrain2D, LrgDestructibleTilemap, LrgSpriteShatter]] on the 2D [[file:../physics/physics-world.org::#contact-solver-2d][contact solver]] | available |
+| Voxel worlds | [[file:voxel.org][LrgVoxelDestructible]] on =LrgVoxelWorld= | available |
 
 The core described on this page and its siblings (materials, events, the interface, the world, debris, effects) is the base every row builds on.
 
@@ -122,6 +122,10 @@ Register destructibles with =lrg_destruction_world_add()=; the guide [[file:../.
 - [[file:destructible-mesh.org][Fractured meshes and structures]]: =LrgDestructibleMesh=, parts, anchors, clusters, shards, the =destructible-mesh3d= component.
 - [[file:deformation.org][Deformation]]: =LrgDeformableMesh=, dents from energy, shells, vehicles, tearing, the =deformable3d= component.
 - [[file:terrain.org][Terrain craters]]: =LrgDestructibleTerrain=, the crater formula, scorch, heightfield bodies.
+- [[file:performance.org][Performance]]: the =lrg-bench= scenarios, measured costs, what scales with what, the budgets.
+- [[file:net-replay.org][Network, replays and rollback]]: events as records, what is state, transient pieces, the golden.
+- [[file:voxel.org][Voxel destruction]]: =LrgVoxelDestructible=, block materials, crack stages, blast rays, brick stress, debris that settles back.
+- [[file:2d.org][2D destruction]]: pixel terrain with chain outlines and falling islands, breakable tilemaps on a stress graph, shattering sprites.
 - Sounds: the destruction clips of [[file:../audio/foley.org][LrgFoley]] (impacts, breaks, shatter, explosion, collapse).
 
 ** Determinism rules

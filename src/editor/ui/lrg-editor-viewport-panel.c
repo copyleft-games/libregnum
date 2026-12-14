@@ -98,6 +98,8 @@
 #include "lrg-editor-physics-panel.h"
 #include "lrg-editor-terrain-panel.h"
 #include "lrg-editor-voxel-panel.h"
+#include "lrg-editor-destruction-panel.h"
+#include "../lrg-editor-destruction.h"
 #include "lrg-editor-nav-panel.h"
 #include <math.h>
 #include <string.h>
@@ -233,6 +235,7 @@ struct _LrgEditorViewportPanel
 	/* Render on demand */
 	gboolean             dirty;
 	guint                seen_generation;
+	guint64              seen_destruction;
 	gboolean             gpu_enabled;
 
 	/* Camera preview */
@@ -1754,6 +1757,19 @@ on_pointer_press (LrgViewport       *viewport,
 
 	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && tile_press (self, mods))
 		return;
+
+	/* The Detonate tool (Alt navigates) */
+	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && !(mods & LRG_INPUT_MODIFIER_ALT) && self->app != NULL &&
+	    lrg_editor_destruction_panel_find (self->app) != NULL &&
+	    lrg_editor_destruction_panel_get_detonate (lrg_editor_destruction_panel_find (self->app)))
+	{
+		current_view (self, &view);
+		if (lrg_editor_destruction_panel_viewport_press (lrg_editor_destruction_panel_find (self->app), &view, u, v))
+		{
+			mark_dirty (self);
+			return;
+		}
+	}
 
 	/* Voxel tools (Alt navigates) */
 	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && !(mods & LRG_INPUT_MODIFIER_ALT) && voxel_tools (self) != NULL)
@@ -3369,6 +3385,18 @@ lrg_editor_viewport_panel_step (LrgWidget *widget,
 	}
 
 	update_preview (self);
+
+	/* the destruction preview redraws when it changes, and runs while it
+	 * plays */
+	{
+		LrgEditorDestruction *d = g_object_get_data (G_OBJECT (app->editor), "lrg-editor-destruction");
+
+		if (d != NULL && lrg_editor_destruction_get_revision (d) != self->seen_destruction)
+		{
+			self->seen_destruction = lrg_editor_destruction_get_revision (d);
+			mark_dirty (self);
+		}
+	}
 
 	continuous = lrg_editor_play_session_is_playing (app->play) || self->gizmo_drag || self->tile_drag ||
 	             terrain_busy (self) ||

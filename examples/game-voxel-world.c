@@ -132,6 +132,14 @@ build_house (LrgVoxelEditBatch *b,
 	lrg_voxel_edit_batch_set (b, x0 + 3, y0 + 2, z0 + d, ids->torch);
 }
 
+/* demolition site (the demolition view): a stone bridge on two piers,
+ * a plank hut behind a wall of gold (metal: it soaks blasts up), all on
+ * the tower's levelled ground */
+#define SITE_X0 (72)
+#define SITE_X1 (123)
+#define SITE_Z0 (20)
+#define SITE_Z1 (54)
+
 /* tower placement (the explosion view blows its base out) */
 #define TOWER_X (94)
 #define TOWER_Z (34)
@@ -448,6 +456,15 @@ view_preset (const gchar            *name,
 		o->pitch = 0.32f;
 		o->distance = 30.0f;
 	}
+	else if (g_strcmp0 (name, "demolition") == 0)
+	{
+		o->target[0] = 96.0f;
+		o->target[1] = 18.0f;
+		o->target[2] = 40.0f;
+		o->yaw = 0.05f;
+		o->pitch = 0.42f;
+		o->distance = 58.0f;
+	}
 	else if (g_strcmp0 (name, "explosion") == 0)
 	{
 		o->target[0] = (gfloat) TOWER_X;
@@ -742,6 +759,37 @@ draw_shadows (LrgShadowRenderer *shadows,
 	}
 }
 
+/* build_demolition:
+ * The demolition view's site, on a pad at the tower's base height. */
+static void
+build_demolition (LrgVoxelWorld *world,
+                  const Ids     *ids,
+                  guint32        seed)
+{
+	g_autoptr(LrgVoxelEditBatch) b = lrg_voxel_edit_batch_new ();
+	g_autoptr(LrgVoxelEditBatch) undo = NULL;
+	gint                         y0 = tower_base (seed);
+
+	/* the pad: stone, a grass skin, air above (trees go) */
+	lrg_voxel_edit_batch_fill_box (b, SITE_X0, 0, SITE_Z0, SITE_X1, y0 - 2, SITE_Z1, ids->stone);
+	lrg_voxel_edit_batch_fill_box (b, SITE_X0, y0 - 1, SITE_Z0, SITE_X1, y0 - 1, SITE_Z1, ids->grass);
+	lrg_voxel_edit_batch_fill_box (b, SITE_X0, y0, SITE_Z0, SITE_X1, y0 + 30, SITE_Z1, LRG_VOXEL_AIR);
+	/* the bridge: two 2 x 3 piers, a 20-long deck with brick parapets */
+	lrg_voxel_edit_batch_fill_box (b, 101, y0, 40, 102, y0 + 8, 42, ids->stone);
+	lrg_voxel_edit_batch_fill_box (b, 113, y0, 40, 114, y0 + 8, 42, ids->stone);
+	lrg_voxel_edit_batch_fill_box (b, 98, y0 + 9, 40, 118, y0 + 9, 42, ids->stone);
+	lrg_voxel_edit_batch_fill_box (b, 98, y0 + 10, 40, 118, y0 + 10, 40, ids->brick);
+	lrg_voxel_edit_batch_fill_box (b, 98, y0 + 10, 42, 118, y0 + 10, 42, ids->brick);
+	/* the hut, then the gold wall between it and the blast */
+	lrg_voxel_edit_batch_fill_box (b, 78, y0, 42, 84, y0 + 4, 48, ids->planks);
+	lrg_voxel_edit_batch_fill_box (b, 79, y0, 43, 83, y0 + 3, 47, LRG_VOXEL_AIR);
+	lrg_voxel_edit_batch_fill_box (b, 78, y0 + 5, 42, 84, y0 + 5, 48, ids->roof);
+	lrg_voxel_edit_batch_fill_box (b, 84, y0 + 1, 44, 84, y0 + 2, 46, ids->glass);
+	lrg_voxel_edit_batch_fill_box (b, 86, y0, 40, 87, y0 + 6, 50, ids->gold);
+	build_tower (b, ids, seed);
+	undo = lrg_voxel_edit_batch_apply (b, world);
+}
+
 /* ==========================================================================
  * Destruction: blasts, falling islands, quick save
  * ========================================================================== */
@@ -762,6 +810,9 @@ typedef struct
 	LrgLightSet      *lights;
 	GArray           *debris;  /* Debris */
 	gfloat            clock;
+	/* the demolition view: destruction through LrgVoxelDestructible */
+	LrgDestructionWorld  *dw;
+	LrgVoxelDestructible *vd;
 } Destruction;
 
 /* debris_release:
@@ -810,11 +861,68 @@ destruction_clear (Destruction *ds)
 	for (i = 0; ds->debris != NULL && i < ds->debris->len; i++)
 		debris_release (&g_array_index (ds->debris, Debris, i));
 	g_clear_pointer (&ds->debris, g_array_unref);
+	if (ds->vd != NULL)
+		lrg_voxel_destructible_release_gpu (ds->vd);
+	g_clear_object (&ds->vd);
+	g_clear_object (&ds->dw);
 	if (ds->collider != NULL)
 		lrg_voxel_collider_set_dynamics (ds->collider, NULL);
 	g_clear_object (&ds->collider);
 	g_clear_object (&ds->dynamics);
 	g_clear_object (&ds->mesher);
+}
+
+/* destruction_enable_demolition:
+ * Destruction through the engine's module: block materials (gold is
+ * metal, so it soaks blasts up), blast rays, a stress graph over bricks
+ * of voxels, cracks and debris that settles back. */
+static void
+destruction_enable_demolition (Destruction *ds,
+                               const Ids   *ids)
+{
+	struct
+	{
+		guint16      block;
+		const gchar *preset;
+	} table[] = {
+		{ ids->brick, "brick" }, { ids->planks, "wood" }, { ids->log, "wood" }, { ids->roof, "wood" },
+		{ ids->glass, "glass" }, { ids->gold, "metal" }, { ids->dirt, "dirt" }, { ids->grass, "dirt" },
+		{ ids->sand, "dirt" },
+	};
+	guint i;
+
+	ds->dw = lrg_destruction_world_new ();
+	lrg_destruction_world_set_dynamics (ds->dw, ds->dynamics);
+	ds->vd = lrg_voxel_destructible_new ("island", ds->world, NULL);
+	for (i = 0; i < G_N_ELEMENTS (table); i++)
+	{
+		g_autoptr(LrgDestructionMaterial) m = lrg_destruction_material_new_preset (table[i].preset, NULL);
+
+		if (table[i].block != 0)
+			lrg_voxel_destructible_set_block_material (ds->vd, table[i].block, m);
+	}
+	/* game strength: real stone would shrug these charges off */
+	g_object_set (ds->vd, "strength-scale", 0.25, "settle-time", 2.0, NULL);
+	if (lrg_light_set_get_shader (ds->lights) != NULL)
+		lrg_voxel_destructible_set_debris_shader (ds->vd, lrg_light_set_get_shader (ds->lights));
+	lrg_destruction_world_add (ds->dw, LRG_DESTRUCTIBLE (ds->vd), NULL);
+}
+
+/* destruction_charge:
+ * A demolition charge through the destruction world. */
+static void
+destruction_charge (Destruction *ds,
+                    gdouble      x,
+                    gdouble      y,
+                    gdouble      z,
+                    gdouble      radius,
+                    gdouble      energy)
+{
+	g_autoptr(LrgDamageEvent) e = NULL;
+	gdouble                   at[3] = { x, y, z };
+
+	e = lrg_damage_event_new_explosion (at, radius, energy);
+	lrg_destruction_world_apply_damage (ds->dw, e, NULL);
 }
 
 /* destruction_explode:
@@ -922,6 +1030,8 @@ destruction_step (Destruction *ds,
 	while (ds->clock >= 1.0f / 60.0f)
 	{
 		lrg_dynamics_world_step (ds->dynamics, 1.0f / 60.0f, NULL, NULL);
+		if (ds->dw != NULL)
+			lrg_destruction_world_step (ds->dw, 1.0 / 60.0);
 		ds->clock -= 1.0f / 60.0f;
 	}
 	for (i = 0; i < ds->debris->len; )
@@ -967,6 +1077,12 @@ destruction_draw (Destruction *ds)
 		}
 		rlDrawRenderBatchActive ();
 		rlPopMatrix ();
+	}
+	/* the engine's pieces and cracks (demolition view) */
+	if (ds->vd != NULL)
+	{
+		lrg_voxel_destructible_draw_debris (ds->vd, ds->mesher);
+		lrg_voxel_destructible_draw_cracks (ds->vd);
 	}
 }
 
@@ -1662,6 +1778,7 @@ main (int   argc,
 	g_autoptr(LrgStateBuffer)         quick_save = NULL;
 	Destruction                       ds;
 	gint                              blast_frame = -1;
+	gboolean                          demolition = FALSE;
 	gfloat                            eye_prev[3] = { 0.0f, 0.0f, 0.0f };
 	const gchar                      *place;
 	g_autofree gchar                 *opt_screenshot = NULL;
@@ -1701,7 +1818,7 @@ main (int   argc,
 		{ "seed", 0, 0, G_OPTION_ARG_INT, &opt_seed, "World seed (default: the recipe's, 7 for the island)", "N" },
 		{ "view", 'v', 0, G_OPTION_ARG_STRING, &opt_view,
 		  "Camera preset. stream: overview, ground, lod, highlands, desert, night, sunset; island: overview, "
-		  "house, rock, night, sunset, explosion", "NAME" },
+		  "house, rock, night, sunset, explosion, demolition", "NAME" },
 		{ "radius", 'r', 0, G_OPTION_ARG_INT, &opt_radius, "Stream load radius in chunks (default 14)", "N" },
 		{ "time", 't', 0, G_OPTION_ARG_DOUBLE, &opt_time,
 		  "Time of day in hours, 0 .. 24 (default 10; night 22, sunset 18.3)", "HOURS" },
@@ -1745,6 +1862,7 @@ main (int   argc,
 		"  game-voxel-world --seed 42 --view highlands\n"
 		"  game-voxel-world --view night --screenshot night.png\n"
 		"  game-voxel-world --scene island --view explosion --frames 90 --screenshot falling.png\n"
+		"  game-voxel-world --scene island --view demolition --frames 160 --screenshot demolition.png\n"
 		"  game-voxel-world --time 18.3 --view overview\n"
 		"  game-voxel-world --scene island --view house --screenshot house.png\n"
 		"  game-voxel-world --scene island --unlit --screenshot unlit.png\n"
@@ -1827,6 +1945,16 @@ main (int   argc,
 	/* night and sunset reuse a placement at another time of day */
 	place = opt_view;
 	hours = 10.0f;
+	if (g_strcmp0 (opt_view, "demolition") == 0)
+	{
+		if (stream)
+		{
+			g_printerr ("game-voxel-world: the demolition view is in the island scene (--scene island)\n");
+			return 2;
+		}
+		build_demolition (world, &ids, (opt_seed >= 0) ? (guint32) opt_seed : 7);
+		demolition = TRUE;
+	}
 	if (g_strcmp0 (opt_view, "explosion") == 0)
 	{
 		/* the tower's base goes at frame 30 */
@@ -1906,6 +2034,8 @@ main (int   argc,
 		lrg_voxel_lighting_light_all (lighting);
 		/* the island is small enough to collide everywhere */
 		destruction_init (&ds, world, lights);
+		if (demolition)
+			destruction_enable_demolition (&ds, &ids);
 		/* the knight: always there, under control with --play or H */
 		{
 			g_autofree gchar *knight = default_data_path (argv[0], "data/voxel/knight.vox");
@@ -2061,6 +2191,19 @@ main (int   argc,
 		 * quick-save and roll back through LrgSimStateful */
 		if (!stream)
 		{
+			/* demolition: a pier of the bridge, a charge in front of the
+			 * gold wall (the hut behind it is spared), the tower's foot */
+			if (demolition)
+			{
+				gdouble y0 = (gdouble) tower_base ((opt_seed >= 0) ? (guint32) opt_seed : 7);
+
+				if (frame == 20)
+					destruction_charge (&ds, 102.0, y0 + 1.5, 41.5, 3.5, 4.0e7);
+				if (frame == 45)
+					destruction_charge (&ds, 90.5, y0 + 1.5, 45.5, 6.0, 1.5e7);
+				if (frame == 70)
+					destruction_charge (&ds, (gdouble) TOWER_X - 1.0, y0 + 1.5, (gdouble) TOWER_Z, 4.5, 1.5e8);
+			}
 			if (frame == blast_frame)
 				/* off-centre, on the tower's far side: it topples toward the camera */
 				destruction_explode (&ds, (gdouble) TOWER_X, (gdouble) tower_base (
@@ -2207,7 +2350,12 @@ main (int   argc,
 			          24, 94, 18, RAYWHITE);
 		}
 		else
-			DrawText (TextFormat ("greedy meshing + AO + surface nets + flood-fill light  falling pieces %u",
+			DrawText (demolition ?
+			          TextFormat ("demolition: %u voxels down, %u falling pieces, %u cracked",
+			                      lrg_voxel_destructible_get_fallen_count (ds.vd),
+			                      lrg_voxel_destructible_get_body_count (ds.vd),
+			                      lrg_voxel_destructible_get_damaged_count (ds.vd)) :
+			          TextFormat ("greedy meshing + AO + surface nets + flood-fill light  falling pieces %u",
 			                      ds.debris != NULL ? ds.debris->len : 0u), 24, 70, 18,
 			          RAYWHITE);
 

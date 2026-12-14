@@ -659,10 +659,14 @@ bond_stress (LrgStressSolver *self,
 		jt[k] = bd->j[k] - jn * bd->n[k];
 		lt[k] = bd->l[k] - ln * bd->n[k];
 	}
-	/* b pulled towards a (j against n) is tension */
+	/* the extreme fibres: axial stress (compression positive; b pulled
+	 * towards a, j against n, is tension) plus or minus the bending
+	 * stress 6 M / A^1.5. Compression holds a bent face shut, so a wall
+	 * under its own weight only cracks once its resultant leaves the
+	 * middle of its face (the kern) */
 	bending = 6.0 * sqrt (dot3 (lt, lt)) / a15;
-	bd->tension = MAX (0.0, -jn) / bd->area + bending;
-	bd->compression = MAX (0.0, jn) / bd->area + bending;
+	bd->tension = MAX (0.0, bending - jn / bd->area);
+	bd->compression = MAX (0.0, bending + jn / bd->area);
 	bd->shear_stress = sqrt (dot3 (jt, jt)) / bd->area + 4.8 * fabs (ln) / a15;
 	bd->load = MAX (bd->tension / (bd->tensile * scale),
 	                MAX (bd->compression / (bd->compressive * scale), bd->shear_stress / (bd->shear * scale)));

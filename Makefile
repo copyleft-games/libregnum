@@ -147,6 +147,10 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-stress-solver.h \
 	src/destruction/lrg-destructible-mesh.h \
 	src/destruction/lrg-destructible-terrain.h \
+	src/destruction/lrg-destructible-terrain2d.h \
+	src/destruction/lrg-destructible-tilemap.h \
+	src/destruction/lrg-sprite-shatter.h \
+	src/destruction/lrg-voxel-destructible.h \
 	src/destruction/lrg-deformable-mesh.h \
 	src/world3d/components/lrg-deformable-component.h \
 	src/world3d/components/lrg-destructible-mesh-component.h \
@@ -1041,6 +1045,10 @@ SOURCES := \
 	src/destruction/lrg-stress-solver.c \
 	src/destruction/lrg-destructible-mesh.c \
 	src/destruction/lrg-destructible-terrain.c \
+	src/destruction/lrg-destructible-terrain2d.c \
+	src/destruction/lrg-destructible-tilemap.c \
+	src/destruction/lrg-sprite-shatter.c \
+	src/destruction/lrg-voxel-destructible.c \
 	src/destruction/lrg-deformable-mesh.c \
 	src/world3d/components/lrg-deformable-component.c \
 	src/world3d/components/lrg-destructible-mesh-component.c \
@@ -2036,6 +2044,7 @@ PUBLIC_HEADERS += \
 	src/editor/lrg-editor-tile-painter.h \
 	src/editor/lrg-editor-voxel-brush.h \
 	src/editor/lrg-editor-voxel-store.h \
+	src/editor/lrg-editor-destruction.h \
 	src/editor/lrg-editor-timeline.h \
 	src/editor/lrg-thumbnail-cache.h \
 	src/editor/lrg-editor-host.h \
@@ -2081,6 +2090,8 @@ SOURCES += \
 	src/editor/lrg-editor-voxel-brush.c \
 	src/editor/lrg-editor-voxel-store.c \
 	src/editor/lrg-editor-server-voxel.c \
+	src/editor/lrg-editor-destruction.c \
+	src/editor/lrg-editor-server-destruction.c \
 	src/editor/lrg-editor-timeline.c \
 	src/editor/lrg-thumbnail-cache.c \
 	src/editor/lrg-editor-host.c \
@@ -2153,6 +2164,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-ai-debug-panel.h \
 	src/editor/ui/lrg-editor-terrain-panel.h \
 	src/editor/ui/lrg-editor-voxel-panel.h \
+	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
 	src/editor/ui/lrg-editor-debug-panel.h \
 	src/editor/ui/lrg-editor-frame-debugger.h \
@@ -2215,6 +2227,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-ai-debug-panel.c \
 	src/editor/ui/lrg-editor-terrain-panel.c \
 	src/editor/ui/lrg-editor-voxel-panel.c \
+	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
 	src/editor/ui/lrg-editor-debug-panel.c \
 	src/editor/ui/lrg-editor-frame-debugger.c \

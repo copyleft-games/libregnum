@@ -1,0 +1,64 @@
+#+title: 2D destruction
+#+description: examples/destruction-2d.c: a cannon shelling pixel terrain (craters, an arch that falls as one piece), a tile fortress whose towers come down tile by tile and whose rampart snaps, and glass windows that shatter, on the 2D contact solver
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-13T16:00:00-05:00
+#+updated: 2026-12-13T20:00:00-05:00
+#+version: 0.16
+
+* 2D destruction
+:PROPERTIES:
+:CUSTOM_ID: destruction-2d
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > 2D destruction
+#+end_quote
+
+=examples/destruction-2d.c= puts the three [[file:../modules/destruction/2d.org][2D destructibles]] into one destruction world over an =LrgPhysicsWorld= with its contact solver on:
+
+- *pixel terrain* (=LrgDestructibleTerrain2D=): hills of dirt, grass, a stone band and bedrock, with a rock arch; shells dig craters and charges on the arch's legs drop its slab as one falling piece;
+- *a fortress* (=LrgDestructibleTilemap=): two towers joined by a wooden rampart and a keep, on an anchored foundation; tiles crack (stage tiles), break to rubble, and whatever loses its support falls tile by tile;
+- *windows* (=LrgSpriteShatter=): textured glass panes that shatter into pieces where they are hit.
+
+The world is in 32 units a metre, the tiles' pixel size: every destructible gets =units-per-meter= 32 and gravity is 9.81 x 32.
+
+[[file:images/destruction-2d-overview.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: destruction-2d-build
+:END:
+#+begin_src sh
+./build/release/examples/destruction-2d
+./build/release/examples/destruction-2d --view collapse --frames 150 --screenshot collapse.png
+./build/release/examples/destruction-2d --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--view NAME= | =overview= (every scripted shot), =artillery= (craters and the arch), =fortress= / =collapse= (the towers come down), =shatter= (the windows, close up), =stress= (the fortress's bonds coloured by load) |
+| =--screenshot FILE=, =--frames N= | fixed steps, a PNG after N frames, exit |
+| =--self-test= | every scripted shot headless, checking craters, the falling arch, at least 20 broken tiles, both windows broken and a full restore (in =tests/test-examples-smoke.sh=) |
+
+Keys: left click fires a shell at the mouse, right click drops a bomb there, middle drag digs, Tab toggles the stress overlay, R restores everything, the wheel zooms.
+
+[[file:images/destruction-2d-collapse.png]]
+
+[[file:images/destruction-2d-artillery.png]]
+
+[[file:images/destruction-2d-stress.png]]
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: destruction-2d-built
+:END:
+- The art is generated: a tileset atlas with a 2-pixel extruded border round each tile (so a fractional camera zoom never samples the neighbouring tile) and a glass texture.
+- Tile behaviour is tileset data: =damaged_tile=, =destroyed_tile=, =material= (the rampart is wood), =anchor= and =indestructible= (the foundation).
+- Shells are simple ballistic points that blast where they meet terrain, a tile or a window; blasts are =LrgDamageEvent= explosions through the world.
+- Each frame: shells, the physics world, the destruction world (outlines, islands, the tile structure, lifetimes), then a 2D camera draws the backdrop, the terrain, the map, debris tiles and the windows.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: destruction-2d-see-also
+:END:
+[[file:game-destruction.org][The 3D town]], [[file:../modules/destruction/2d.org][2D destruction]], [[file:../modules/physics/physics-world.org::#contact-solver-2d][the 2D contact solver]].

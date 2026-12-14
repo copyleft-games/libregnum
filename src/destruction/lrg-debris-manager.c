@@ -581,6 +581,21 @@ lrg_debris_manager_find_piece (LrgDebrisManager *self,
 	return 0;
 }
 
+gboolean
+lrg_debris_manager_rebind_piece (LrgDebrisManager *self,
+                                 guint             piece_id,
+                                 guint             body_id)
+{
+	Piece *p;
+
+	g_return_val_if_fail (LRG_IS_DEBRIS_MANAGER (self), FALSE);
+	p = piece_at (self, piece_id);
+	if (p == NULL)
+		return FALSE;
+	p->body = body_id;
+	return TRUE;
+}
+
 guint
 lrg_debris_manager_get_piece_body (LrgDebrisManager *self,
                                    guint             piece_id)
@@ -702,8 +717,10 @@ debris_save_state (LrgSimStateful *stateful,
 	{
 		Piece *p = &g_array_index (self->pieces, Piece, i);
 
+		/* not the body: a handle is an allocation detail of the dynamics
+		 * world (peers and rollbacks hand out different ones); owners
+		 * re-register their pieces' bodies when they load */
 		lrg_state_buffer_write_uint32 (buffer, p->id);
-		lrg_state_buffer_write_uint32 (buffer, p->body);
 		lrg_state_buffer_write_double (buffer, p->volume);
 		lrg_state_buffer_write_double (buffer, p->lifetime);
 		lrg_state_buffer_write_double (buffer, p->age);
@@ -745,7 +762,7 @@ debris_load_state (LrgSimStateful  *stateful,
 
 		memset (&p, 0, sizeof (p));
 		p.id = lrg_state_buffer_read_uint32 (buffer);
-		p.body = lrg_state_buffer_read_uint32 (buffer);
+		p.body = G_MAXUINT;
 		p.volume = lrg_state_buffer_read_double (buffer);
 		p.lifetime = lrg_state_buffer_read_double (buffer);
 		p.age = lrg_state_buffer_read_double (buffer);
@@ -790,6 +807,16 @@ debris_load_state (LrgSimStateful  *stateful,
 			pair[0] = p->id;
 			pair[1] = p->body;
 			g_array_append_vals (gone, pair, 1);
+		}
+		/* a piece that lives on keeps its body */
+		for (i = 0, j = 0; i < loaded->len; i++)
+		{
+			Piece *lp = &g_array_index (loaded, Piece, i);
+
+			while (j < self->pieces->len && g_array_index (self->pieces, Piece, j).id < lp->id)
+				j++;
+			if (j < self->pieces->len && g_array_index (self->pieces, Piece, j).id == lp->id)
+				lp->body = g_array_index (self->pieces, Piece, j).body;
 		}
 		g_array_unref (self->pieces);
 		self->pieces = g_steal_pointer (&loaded);

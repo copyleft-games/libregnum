@@ -415,6 +415,34 @@ void                lrg_rigid_body_set_box_shape         (LrgRigidBody *self,
                                                           gfloat        height);
 
 /**
+ * lrg_rigid_body_set_transient:
+ * @self: an #LrgRigidBody
+ * @transient: %TRUE to leave the body out of its #LrgPhysicsWorld's
+ *   state
+ *
+ * A transient body is simulated like any other, but the world's
+ * #LrgSimStateful state neither saves nor expects it: its owner saves
+ * and recreates it (the 2D destructibles do this for their falling
+ * pieces), so worlds and owners load in either order.
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+void                lrg_rigid_body_set_transient         (LrgRigidBody *self,
+                                                          gboolean      transient);
+
+/**
+ * lrg_rigid_body_get_transient:
+ * @self: an #LrgRigidBody
+ *
+ * Returns: whether the body is left out of its world's state
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean            lrg_rigid_body_get_transient         (LrgRigidBody *self);
+
+/**
  * lrg_rigid_body_set_polygon_shape:
  * @self: an #LrgRigidBody
  * @points: (array length=n_floats): the corners in the body's frame,

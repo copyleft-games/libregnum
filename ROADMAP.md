@@ -1,6 +1,6 @@
 # Libregnum Roadmap
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## In Progress: v0.10.1
 
@@ -9,6 +9,15 @@ Last updated: 2026-12-12
 - **Skill**: the libregnum agent skill brought up to date with 0.9.x and 0.10.0.
 
 ## Recently Shipped
+
+### v0.16.0: destructible environments (`src/destruction/`)
+
+- One damage model for every environment: `LrgDestructionMaterial` (nine presets, `.rdmat`), `LrgDamageEvent` (explosion, impact, projectile, crush, slice; 128-byte records), the `LrgDestructible` interface and `LrgDestructionWorld` (routing, queueing, contact damage, event log, rollback state), debris budgets and default effects (dust, shards, decals, synthesized sound, shake).
+- Fracture of any closed mesh (Voronoi, brick, radial glass, splinter, slice patterns; hierarchies; worker builds; `.rfracture` v2); `LrgDestructibleMesh` buildings on `LrgStressSolver` (conjugate gradients, the kern rule), clusters that fall and fold, anchors, collision and nav updates, static-batch items; `destructible-mesh3d` components.
+- `LrgDeformableMesh` metal dents, `LrgDestructibleTerrain` craters; 2D: polygon and chain shapes with an opt-in contact solver, `LrgDestructibleTerrain2D` pixel terrain with falling islands, `LrgDestructibleTilemap` with stages and tile stress, `LrgSpriteShatter`.
+- Voxel: `LrgVoxelDestructible` (block materials, damage map and cracks, blasts by ray with blast resistance, brick stress, debris that settles back).
+- Determinism: the event stream reproduces every result; a golden test mirrors a server on a client over `LrgNetMessage`.
+- Editor: the Destruction panel and sandbox (preview, Detonate tool, exploded view, stress overlay, anchors, bake), `destruction.*` IPC, `lrgeditorctl destruction`, MCP tools, Emacs commands; examples `game-destruction`, `destruction-2d`, `game-voxel-world --view demolition`; the destruction guide and recipes; six `lrg-bench` scenarios.
 
 ### v0.15.0: voxel worlds and voxel assets (`src/voxel/`)
 

@@ -221,11 +221,39 @@ lrg_debris_manager_find_piece (LrgDebrisManager *self,
                                guint             tag);
 
 /**
+ * lrg_debris_manager_rebind_piece:
+ * @self: an #LrgDebrisManager
+ * @piece_id: a piece id
+ * @body_id: the piece's body now
+ *
+ * Gives a piece a new body and keeps everything else (id, age, sleep
+ * time, owner, tag). Owners call it when they recreate a piece's body
+ * after a state load: body ids are not state, and re-adding the piece
+ * would restart its age and give it a new id, so a run that loaded would
+ * no longer match one that did not.
+ *
+ * Returns: %TRUE if the piece exists
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_debris_manager_rebind_piece (LrgDebrisManager *self,
+                                          guint             piece_id,
+                                          guint             body_id);
+
+/**
  * lrg_debris_manager_get_piece_body:
  * @self: an #LrgDebrisManager
  * @piece_id: a piece id
  *
- * Returns: the piece's body id, or %G_MAXUINT for an unknown piece
+ * Body ids are not part of the manager's state: after a load a piece
+ * keeps the body it had (same id) or reads %G_MAXUINT until its owner
+ * rebuilds the body and hands it over with
+ * lrg_debris_manager_rebind_piece(). With a dynamics world a piece without a live body is dropped at
+ * the next lrg_debris_manager_update().
+ *
+ * Returns: the piece's body id, or %G_MAXUINT for an unknown piece or
+ *   one without a body
  *
  * Since: 0.16
  */

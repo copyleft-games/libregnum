@@ -59,6 +59,7 @@
 #include "../lrg-editor-voxel-store.h"
 #include "../../graphics/lrg-glsl-private.h"
 #include "../../world3d/components/lrg-terrain-component.h"
+#include "../lrg-editor-destruction.h"
 #include <math.h>
 #include <string.h>
 #include <raylib.h>
@@ -881,6 +882,27 @@ draw_probe_volume (LrgEditorSceneRenderer *self,
  * panel's brushes and the water editor), exactly what the game's
  * LrgTerrainComponent / LrgWaterComponent draw.
  */
+/* previewed:
+ * Whether @node is the one the destruction sandbox draws instead. */
+static gboolean
+previewed (LrgEditorSceneRenderer *self,
+           LrgNode                *node)
+{
+	LrgEditorDestruction *d;
+
+	if (self->editor == NULL)
+		return FALSE;
+	d = g_object_get_data (G_OBJECT (self->editor), "lrg-editor-destruction");
+	return d != NULL && lrg_editor_destruction_is_active (d) &&
+	       g_strcmp0 (lrg_editor_destruction_get_node_guid (d), lrg_node_get_guid (node)) == 0;
+}
+
+static LrgEditorSceneRenderer *
+self_of (NodeWalk *walk)
+{
+	return walk->self;
+}
+
 static void
 add_node_item (NodeWalk      *walk,
                LrgNode       *node,
@@ -1085,7 +1107,8 @@ walk_subtree (NodeWalk     *walk,
 	{
 		OverlayEntry entry;
 
-		if (visual != NULL)
+		/* a node under a destruction preview draws as its chunks */
+		if (visual != NULL && !previewed (self_of (walk), node))
 			add_node_item (walk, node, visual, world);
 		entry.node = node;
 		memcpy (entry.world, world, sizeof entry.world);
@@ -1966,6 +1989,14 @@ on_draw_overlay (LrgWorld3DRenderer   *runtime,
 	(void) view;
 	if (self->cur_view == NULL || !self->cur_nodes)
 		return;
+	/* the destruction preview's chunks and stress overlay */
+	if (self->editor != NULL)
+	{
+		LrgEditorDestruction *d = g_object_get_data (G_OBJECT (self->editor), "lrg-editor-destruction");
+
+		if (d != NULL)
+			lrg_editor_destruction_draw (d);
+	}
 	for (i = 0; i < self->overlay->len; i++)
 		draw_node_overlay (self, &g_array_index (self->overlay, OverlayEntry, i));
 }

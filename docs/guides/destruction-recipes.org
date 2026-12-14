@@ -1,0 +1,164 @@
+#+title: Destruction recipes
+#+description: Short how-tos for libregnum 0.16's destruction: a custom material, a custom destructible, your own effects, shipping prebaked fractures, debugging a collapse with the stress solver's loads, and performance tuning.
+#+authors: Zach Podbielniak
+#+categories: libregnum destruction guide howto
+#+created: 2026-12-13T22:00:00-05:00
+#+updated: 2026-12-13T22:00:00-05:00
+#+version: 0.16.0
+
+* Destruction recipes
+:PROPERTIES:
+:CUSTOM_ID: destruction-recipes
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > [[file:destruction.org][Destructible environments]] > Recipes
+#+end_quote
+
+Each recipe is one task. The C blocks compile in the test suite.
+
+** A custom material
+:PROPERTIES:
+:CUSTOM_ID: recipe-material
+:END:
+Start from a preset and write down only what differs. A =.rdmat= next to the game's data:
+
+#+begin_src yaml
+format: rdmat
+version: 1
+name: "old brick"
+preset: brick
+strength:
+  tensile: 1.2e5          # weaker mortar than new brick (Pa)
+damage:
+  blunt: 1.5              # hammers hurt it more
+debris:
+  color: "#8c5a44"
+#+end_src
+
+#+begin_src C
+static LrgDestructionMaterial *
+load_old_brick (void)
+{
+	g_autoptr(GError)       error = NULL;
+	LrgDestructionMaterial *m = lrg_destruction_material_new_from_file ("data/old-brick.rdmat", &error);
+
+	if (m == NULL)
+	{
+		g_printerr ("old brick: %s\n", error->message);
+		return lrg_destruction_material_new_preset ("brick", NULL);
+	}
+	return m;
+}
+#+end_src
+
+The format and every key: [[file:../modules/destruction/material.org::#format][the .rdmat format]]. The editor saves one from a preset (=destruction.material.save=).
+
+** A custom destructible
+:PROPERTIES:
+:CUSTOM_ID: recipe-destructible
+:END:
+Anything can be destroyed: implement =LrgDestructible= (and =LrgSimStateful=, its prerequisite) on your own type. The world routes events to it by its bounds and calls =apply_damage= with the event; you decide what the damage does, fill an =LrgDamageResult= and emit =lrg_destructible_emit_state_changed()= for changes made outside =apply_damage=. A complete, compiling example (a breakable force field) is on [[file:../modules/destruction/destructible.org][the destructible page]]; =tests/destruction-fixture.h= is the one the tests use.
+
+** Your own effects
+:PROPERTIES:
+:CUSTOM_ID: recipe-effects
+:END:
+=LrgDestructionEffects= (dust, shards, decals, sound, shake) is optional. Replace or extend it by listening to the world:
+
+#+begin_src C
+static void
+on_damaged (LrgDestructionWorld   *world,
+            LrgDestructible       *target,
+            const LrgDamageEvent  *event,
+            const LrgDamageResult *result,
+            gpointer               user_data)
+{
+	if (result->hit && result->pieces_broken > 0)
+		g_message ("%s: %u pieces broke at %.1f %.1f %.1f", lrg_destructible_get_destructible_id (target),
+		           result->pieces_broken, result->hit_point[0], result->hit_point[1], result->hit_point[2]);
+}
+
+static void
+on_debris (LrgDestructionWorld *world,
+           LrgDestructible     *source,
+           guint                body,
+           gdouble              volume,
+           guint                tag,
+           gpointer             user_data)
+{
+	/* a piece left: spawn your own sparks or sound at the body */
+}
+
+static void
+hook_effects (LrgDestructionWorld *world)
+{
+	g_signal_connect (world, "damaged", G_CALLBACK (on_damaged), NULL);
+	g_signal_connect (world, "debris-spawned", G_CALLBACK (on_debris), NULL);
+}
+#+end_src
+
+Signals run inside the world's step: queue work, never apply damage from a handler with =apply_damage= (use =lrg_destruction_world_queue_damage()=). [[file:../modules/destruction/effects.org][Effects]] lists what the default handler does, to copy the parts you keep.
+
+** Shipping prebaked fractures
+:PROPERTIES:
+:CUSTOM_ID: recipe-prebaked
+:END:
+Fracturing costs milliseconds per part at load. Bake once and ship the =.rfracture=; =lrg_fracture_load_or_build()= loads the file when it exists and matches the fracture's settings, and builds (and saves) it when it does not:
+
+#+begin_src C
+static LrgFracture *
+wall_fracture (void)
+{
+	LrgFracture   *f = lrg_fracture_new ();
+	const gfloat   half[3] = { 3.0f, 1.5f, 0.15f };
+
+	lrg_fracture_set_box (f, half, NULL);
+	g_object_set (f, "chunk-count", 40u, "seed", 3u, NULL);
+	if (!lrg_fracture_load_or_build (f, "data/fractures/wall.rfracture", NULL))
+		lrg_fracture_build (f, NULL);
+	return f;
+}
+#+end_src
+
+In levels, the editor's Bake button writes the file and the component's =fracture-path= ([[file:../editor/destruction-tools.org::#editor-destruction-bake][Baking]]). The same seed gives the same chunks on every machine, so a baked file is an optimization, never a requirement for determinism.
+
+** Debugging a collapse
+:PROPERTIES:
+:CUSTOM_ID: recipe-debug-collapse
+:END:
+Something stands that should fall, or falls that should stand. Look at the loads: every bond's load is its stress over its strength (1 breaks).
+
+#+begin_src C
+static void
+print_worst_bonds (LrgDestructibleMesh *mesh)
+{
+	LrgStressSolver *solver = lrg_destructible_mesh_get_stress_solver (mesh);
+	guint            n = lrg_stress_solver_get_bond_count (solver);
+	guint            i;
+
+	for (i = 0; i < n; i++)
+	{
+		gdouble load = lrg_stress_solver_get_bond_load (solver, i);
+
+		if (!lrg_stress_solver_is_bond_broken (solver, i) && load > 0.8)
+			g_message ("bond %u at %.0f%% of its strength", i, load * 100.0);
+	}
+}
+#+end_src
+
+- Everything at 0: no anchors (nothing carries load; check the ground anchor height or your anchor boxes).
+- A whole wall near 1 under its own weight: =strength-scale= too low for its size, or parts overlapping instead of touching (they bond only on shared faces).
+- A floor that never falls: it is anchored itself, or a part beside it still bonds to it through a face you did not expect.
+
+The visual version: =--view stress= in the examples, the editor's Stress button (bonds coloured green to red).
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: recipe-performance
+:END:
+- Prebake fractures (above); keep hierarchy depth at 0 for props nobody looks at closely.
+- Fewer, bigger chunks for buildings (24-40 a wall); detail lives in hierarchies that only break where they are hit.
+- Cap debris: =max-pieces= on the debris manager, =max-debris= on voxel destructibles, =max-islands= on pixel terrain; let resting pieces freeze (=freeze-delay=) and fade.
+- Spread events: =event-budget= on the world applies the rest next step.
+- 2D terrain: carve cost follows the chunks touched; keep =simplify= at its default (0.75 px).
+- Measure with =lrg-bench -s fracture-build|stress-solve|debris-500|crater|pixel-carve|voxel-blast=; the numbers on [[file:../modules/destruction/performance.org][the performance page]] were taken on an idle machine with =taskset=.

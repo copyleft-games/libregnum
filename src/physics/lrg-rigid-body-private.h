@@ -55,6 +55,7 @@ typedef struct
     gfloat           *chain;          /* CHAIN: local points, 2 floats each */
     guint             n_chain;
     gboolean          chain_loop;
+    gboolean          transient;      /* 0.16: not in the world's state */
 
     /* State */
     gboolean          sleeping;

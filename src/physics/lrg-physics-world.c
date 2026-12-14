@@ -1451,8 +1451,24 @@ lrg_physics_world_query_point (LrgPhysicsWorld *self,
  * LrgSimStateful: the dynamic state of the world and its bodies, in body
  * order. Body membership and shapes are structure, not state: a rollback
  * restores into the same set of bodies (add/remove bodies outside the
- * rolled-back window, or rebuild the world before loading).
+ * rolled-back window, or rebuild the world before loading). Transient
+ * bodies (lrg_rigid_body_set_transient(), 0.16) are left out: their
+ * owners save and recreate them.
  * ========================================================================== */
+
+/* count_persistent:
+ * The bodies the world's own state holds (not the transient ones). */
+static guint
+count_persistent (LrgPhysicsWorldPrivate *priv)
+{
+    guint i;
+    guint n = 0;
+
+    for (i = 0; i < priv->bodies->len; i++)
+        if (!lrg_rigid_body_peek_private (g_ptr_array_index (priv->bodies, i))->transient)
+            n++;
+    return n;
+}
 
 static void
 lrg_physics_world_save_state (LrgSimStateful *stateful,
@@ -1466,12 +1482,15 @@ lrg_physics_world_save_state (LrgSimStateful *stateful,
     lrg_state_buffer_write_float (buffer, priv->gravity_y);
     lrg_state_buffer_write_float (buffer, priv->accumulator);
     lrg_state_buffer_write_boolean (buffer, priv->paused);
-    lrg_state_buffer_write_uint32 (buffer, priv->bodies->len);
+    /* transient bodies (0.16: destruction debris) are their owners' state */
+    lrg_state_buffer_write_uint32 (buffer, count_persistent (priv));
     for (i = 0; i < priv->bodies->len; i++)
     {
         LrgRigidBodyPrivate *body;
 
         body = lrg_rigid_body_peek_private (g_ptr_array_index (priv->bodies, i));
+        if (body->transient)
+            continue;
         lrg_state_buffer_write_float (buffer, body->pos_x);
         lrg_state_buffer_write_float (buffer, body->pos_y);
         lrg_state_buffer_write_float (buffer, body->rotation);
@@ -1507,11 +1526,11 @@ lrg_physics_world_load_state (LrgSimStateful  *stateful,
     n_bodies = lrg_state_buffer_read_uint32 (buffer);
     if (!lrg_state_buffer_check (buffer, error))
         return FALSE;
-    if (n_bodies != priv->bodies->len)
+    if (n_bodies != count_persistent (priv))
     {
         g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
                      "Physics state has %u bodies, the world has %u",
-                     n_bodies, priv->bodies->len);
+                     n_bodies, count_persistent (priv));
         return FALSE;
     }
 
@@ -1519,10 +1538,13 @@ lrg_physics_world_load_state (LrgSimStateful  *stateful,
     priv->gravity_y = gravity_y;
     priv->accumulator = accumulator;
     priv->paused = paused;
-    for (i = 0; i < n_bodies; i++)
+    for (i = 0; i < priv->bodies->len; i++)
     {
         LrgRigidBody *rigid_body = g_ptr_array_index (priv->bodies, i);
         LrgRigidBodyPrivate *body = lrg_rigid_body_peek_private (rigid_body);
+
+        if (body->transient)
+            continue;
 
         body->pos_x = lrg_state_buffer_read_float (buffer);
         body->pos_y = lrg_state_buffer_read_float (buffer);

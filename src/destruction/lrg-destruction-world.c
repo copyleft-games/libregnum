@@ -1490,11 +1490,13 @@ world_load_state (LrgSimStateful  *stateful,
 		{
 			guint j;
 
+			/* roll back in the load order: the debris records first, so
+			 * owners that respawn bodies re-register them against it */
+			load_nested (debris_saved, LRG_SIM_STATEFUL (self->debris), NULL);
 			for (j = 0; j <= i; j++)
 				load_nested (g_ptr_array_index (saved, j),
 				             LRG_SIM_STATEFUL (((Item *) g_ptr_array_index (self->items, j))->destructible),
 				             NULL);
-			load_nested (debris_saved, LRG_SIM_STATEFUL (self->debris), NULL);
 			return FALSE;
 		}
 	}

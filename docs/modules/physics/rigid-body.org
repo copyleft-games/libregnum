@@ -298,13 +298,13 @@ if (!lrg_rigid_body_set_polygon_shape (body, wedge, 6))
     g_warning ("not convex and counter-clockwise");
 #+end_src
 
-=lrg_rigid_body_get_polygon_points (body, &n_floats)= gives the corners back (=NULL= for any other shape).
+=lrg_rigid_body_get_polygon_points (body, &n_floats)= gives the corners back (=NULL= for any other shape); =lrg_rigid_body_get_chain_points (body, &n_floats, &loop)= does the same for chains.
 
 *** Chain Shape (0.16)
 :PROPERTIES:
 :CUSTOM_ID: chain-shape
 :END:
-A polyline of segments (two or more points, optionally closed with =loop=) that collides from both sides: terrain outlines and cave walls. Chains never collide with chains; give them to static bodies.
+A polyline of segments (two or more points, optionally closed with =loop=) that collides from both sides: terrain outlines and cave walls. Chains never collide with chains; give them to static bodies. =LrgDestructibleTerrain2D= makes its outlines this way (see [[file:../destruction/2d.org][2D destruction]]).
 
 #+begin_src C
 static const gfloat hills[8] = { 0.0f, 10.0f, 4.0f, 9.0f, 8.0f, 9.5f, 12.0f, 10.0f };
@@ -313,6 +313,12 @@ lrg_rigid_body_set_chain_shape (ground, hills, 8, FALSE);
 #+end_src
 
 Polygons and chains collide only with the world's [[file:physics-world.org#contact-solver-2d][contact-solver]] on; without it they report bounding-box overlaps like every other shape.
+
+*** Transient bodies (0.16)
+:PROPERTIES:
+:CUSTOM_ID: transient
+:END:
+=lrg_rigid_body_set_transient (body, TRUE)= keeps a body out of its world's =LrgSimStateful= state: it is simulated like any other, but the world neither saves it nor counts it when loading. Its owner saves and recreates it; the 2D destructibles do this for their falling pieces, so a rollback restores them whether the world or the destructible loads first. =lrg_rigid_body_get_transient()= reads the flag.
 
 *** Getting Shape Info
 :PROPERTIES:
@@ -461,7 +467,8 @@ lrg_rigid_body_set_collision_layer (terrain, 2u);
 lrg_rigid_body_set_collision_mask (terrain, 1u);
 #+end_src
 
-The properties are writable through GObject and YAML after registering the
+=lrg_rigid_body_get_collision_layer()= and =lrg_rigid_body_get_collision_mask()=
+read them back. The properties are writable through GObject and YAML after registering the
 rigid-body type with the data loader. Setters notify only on actual changes.
 Changes apply to subsequent pair checks, including the next physics step.
 Use the simulation's owning thread for access.

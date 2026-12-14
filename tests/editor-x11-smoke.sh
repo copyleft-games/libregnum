@@ -316,6 +316,33 @@ then
 	sleep 0.5
 fi
 
+# 12. Destruction (0.16.0): a wall made destructible and previewed, the
+#     Detonate tool, a real left click on the wall in the viewport blows
+#     it apart in the sandbox without an undo step.
+ipc voxel.show '{"tool":"select"}' >/dev/null || true
+ipc node.create '{"name":"Wall","primitive":"cube","location":[30,1.5,0],"scale":[3,3,0.4]}' >/dev/null
+ipc selection.set '{"nodes":["Wall"]}' >/dev/null
+ipc view.set '{"orthographic":false,"position":[30,1.5,9],"target":[30,1.5,0]}' >/dev/null
+ipc destruction.make '{"node":"Wall","material":"brick"}' >/dev/null
+check 'destruction.preview starts the sandbox' "$(ipc destruction.preview '{"node":"Wall"}' | yq -p json '.active')" 'true'
+check 'destruction.show turns the Detonate tool on' "$(ipc destruction.show '{"detonate":true}' | yq -p json '.detonate')" 'true'
+chunks="$(ipc destruction.stats | yq -p json '.chunks')"
+undo_before="$(ipc editor.info | yq -p json '.undo')"
+sleep 0.3
+xdotool mousemove --window "${window}" "${vx}" "${vy}"
+sleep 0.2
+xdotool click 1
+sleep 1.5
+attached="$(ipc destruction.stats | yq -p json '.attached')"
+check 'a click on the wall breaks it' "$([[ "${chunks}" =~ ^[0-9]+$ && "${attached}" =~ ^[0-9]+$ && "${attached}" -lt "${chunks}" ]] && echo broke || echo intact)" 'broke'
+check 'detonating is not an undo step' "$(ipc editor.info | yq -p json '.undo')" "${undo_before}"
+if [[ -n "${LRG_SMOKE_SHOTS:-}" ]]
+then
+	ipc view.screenshot "{\"path\":\"${LRG_SMOKE_SHOTS}/destruction-detonate.png\",\"window\":true}" >/dev/null
+	sleep 0.5
+fi
+ipc destruction.stop >/dev/null || true
+
 ipc editor.quit '{"force":true}' >/dev/null || true
 wait "${editor_pid}" 2>/dev/null || true
 editor_pid=''

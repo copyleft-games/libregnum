@@ -178,7 +178,8 @@ The =LrgSimStateful= state: a magic number, the chunk count, the overall state, 
 | =hierarchy-depth= | 0 | child levels (0..4) |
 | =structure= | none | shared structure name |
 | =strength-scale= | 1 | the destructible's strength scale |
-| =fracture-path= | none | =.rfracture= cache |
+| =fracture-path= | none | =.rfracture= cache; a relative path is found through the mesh renderer's asset manager (else the working directory); an existing file is loaded as it is |
+| =anchors= | none | anchor boxes ="x0 y0 z0 x1 y1 z1; ..."= in metres in the entity's frame without its scale (position and rotation only); with any, only boxes hold (the ground anchor is off); the editor's Destruction panel paints them |
 
 =lrg_destructible_mesh_component_get_destructible()= and =lrg_destructible_mesh_component_get_part()= give the result. A member leaving the world takes the whole structure out of the destruction world and releases the other members (their mesh renderers and bodies come back); at their next fixed update they join a new structure without the part that left. A join that fails (no cube, an unknown material) is not retried until a property changes. The component draws its part's chunks and the shards they threw. The older =destructible3d= component (one break into free chunks on a hard hit, no stress) is unchanged. In a level, nodes use it like any component:
 
@@ -293,7 +294,7 @@ Preparing costs the inter-part contact search (box-rejected pairs, then face cli
 :END:
 - *Parts must not overlap.* Two parts that interpenetrate are not bonded (their faces do not lie on each other) and their static bodies push debris apart; build walls between, not through, each other.
 - *Add parts before adding the mesh to a world*: adding prepares it.
-- *Strength scale.* Real material strengths hold real buildings up after heavy damage; lower =strength-scale= for game-like collapse (the town example uses 0.6).
+- *Strength scale.* Real material strengths hold real buildings up after heavy damage; lower =strength-scale= for game-like collapse (the town example uses 0.2). Axial compression holds bent faces shut (see the stress solver's kern rule), so walls under their own weight are strong; collapse comes from lost support and spans.
 - *Physics callbacks must not damage directly*: the destruction world queues contact damage for the next step.
 - *Release GPU meshes* (=lrg_destructible_mesh_release_gpu()=) before closing the window.
 

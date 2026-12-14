@@ -149,6 +149,12 @@ Each step snapshots the bodies' AABBs after integration and finds candidate pair
 
 Collision handlers may change the world mid-step. Bodies are referenced for the step, so removing one never frees it under the loop; pairs with a body removed earlier in the step are skipped; bodies added by a handler, and pairs that only start overlapping because a handler moved a body, are reported from the next step.
 
+**** Rollback state and transient bodies (0.16)
+:PROPERTIES:
+:CUSTOM_ID: transient-bodies
+:END:
+The world's =LrgSimStateful= state holds every body's motion in body order and refuses a state with a different body count. Bodies flagged with [[file:rigid-body.org#transient][lrg_rigid_body_set_transient()]] are left out of both; destruction debris uses this so its owners can save and recreate it. The layout for worlds without transient bodies is unchanged.
+
 **** Contact solver (0.16)
 :PROPERTIES:
 :CUSTOM_ID: contact-solver-2d

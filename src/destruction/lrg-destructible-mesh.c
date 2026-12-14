@@ -38,6 +38,7 @@
 #include "lrg-damage-event.h"
 #include "../core/lrg-math3d.h"
 #include "../physics/lrg-dynamics.h"
+#include "../physics/lrg-dynamics-private.h"
 #include "../physics/lrg-physics-layers.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
@@ -2311,12 +2312,16 @@ respawn_body (LrgDestructibleMesh *self,
 	if (self->world != NULL)
 	{
 		LrgDebrisManager *debris = lrg_destruction_world_get_debris_manager (self->world);
-		guint             piece;
+		guint             piece = lrg_debris_manager_find_piece (debris, self->id, b->tag);
 
-		/* a record of the same tag from the loaded debris state names a
-		 * body of the time of the save: replace it */
-		while ((piece = lrg_debris_manager_find_piece (debris, self->id, b->tag)) != 0)
-			lrg_debris_manager_remove_piece (debris, piece, FALSE);
+		/* the loaded debris state has this piece (its id, age, sleep):
+		 * give it the new body instead of a new piece, or a run that
+		 * loaded would part from one that did not */
+		if (piece != 0)
+		{
+			lrg_debris_manager_rebind_piece (debris, piece, b->body);
+			return;
+		}
 	}
 	lrg_destructible_emit_debris_spawned (LRG_DESTRUCTIBLE (self), b->body, volume, b->tag);
 }
@@ -2363,6 +2368,9 @@ mesh_save_state (LrgSimStateful *s,
 		const Body       *b = g_ptr_array_index (self->bodies, i);
 		LrgDynamicsWorld *dyn = dynamics_of (self);
 		gfloat            pose[13];
+		guint             quiet = 0;
+		gboolean          sleeping = FALSE;
+		gboolean          frozen = FALSE;
 
 		/* the body's pose and velocities: a load builds it again */
 		memset (pose, 0, sizeof (pose));
@@ -2373,10 +2381,16 @@ mesh_save_state (LrgSimStateful *s,
 			lrg_dynamics_world_get_orientation (dyn, b->body, pose + 3, NULL);
 			lrg_dynamics_world_get_linear_velocity (dyn, b->body, pose + 7, NULL);
 			lrg_dynamics_world_get_angular_velocity (dyn, b->body, pose + 10, NULL);
+			lrg_dyn_get_body_rest (dyn, b->body, &quiet, &sleeping, &frozen);
 		}
 		lrg_state_buffer_write_boolean (buf, b->alive);
 		for (k = 0; k < 13; k++)
 			lrg_state_buffer_write_float (buf, pose[k]);
+		/* how long it has been still, asleep, frozen by the debris
+		 * manager: the rebuilt body rests as this one did */
+		lrg_state_buffer_write_uint32 (buf, quiet);
+		lrg_state_buffer_write_boolean (buf, sleeping);
+		lrg_state_buffer_write_boolean (buf, frozen);
 		lrg_state_buffer_write_uint32 (buf, b->tag);
 		lrg_state_buffer_write_boolean (buf, b->has_prev);
 		lrg_state_buffer_write_uint32 (buf, b->eval_left);
@@ -2410,6 +2424,7 @@ mesh_load_state (LrgSimStateful  *s,
 	g_autoptr(GArray)    chunks = NULL;
 	g_autoptr(GPtrArray) bodies = NULL;
 	g_autofree gfloat   *poses = NULL;
+	g_autofree guint    *rests = NULL;
 	guint32              magic;
 	guint32              n;
 	guint32              state;
@@ -2454,6 +2469,7 @@ mesh_load_state (LrgSimStateful  *s,
 		goto corrupt;
 	bodies = g_ptr_array_new_with_free_func (body_free);
 	poses = g_new0 (gfloat, 13 * (gsize) MAX (nb, 1u));
+	rests = g_new0 (guint, 3 * (gsize) MAX (nb, 1u));
 	for (i = 0; i < nb; i++)
 	{
 		Body *b = g_new0 (Body, 1);
@@ -2462,6 +2478,9 @@ mesh_load_state (LrgSimStateful  *s,
 		b->alive = lrg_state_buffer_read_boolean (buf);
 		for (k = 0; k < 13; k++)
 			poses[13 * i + k] = lrg_state_buffer_read_float (buf);
+		rests[3 * i] = lrg_state_buffer_read_uint32 (buf);
+		rests[3 * i + 1] = lrg_state_buffer_read_boolean (buf);
+		rests[3 * i + 2] = lrg_state_buffer_read_boolean (buf);
 		b->tag = lrg_state_buffer_read_uint32 (buf);
 		b->has_prev = lrg_state_buffer_read_boolean (buf);
 		b->eval_left = lrg_state_buffer_read_uint32 (buf);
@@ -2557,7 +2576,12 @@ mesh_load_state (LrgSimStateful  *s,
 		Body *b = g_ptr_array_index (self->bodies, i);
 
 		if (b->alive)
+		{
 			respawn_body (self, b, poses + 13 * i);
+			if (b->alive && dynamics_of (self) != NULL)
+				lrg_dyn_set_body_rest (dynamics_of (self), b->body, rests[3 * i], rests[3 * i + 1],
+				                       rests[3 * i + 2]);
+		}
 	}
 	ensure_statics (self);
 	sync_collision (self);

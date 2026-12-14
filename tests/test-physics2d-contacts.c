@@ -294,6 +294,52 @@ test_solver_off (void)
 	g_assert_cmpfloat (x, ==, 1.0f);
 }
 
+/* Transient bodies (0.16): the world's state leaves them out, so a
+ * world with one saves exactly as the world without it, and loading
+ * keeps the transient body as it is (its owner restores it). */
+static void
+test_transient (void)
+{
+	g_autoptr(LrgPhysicsWorld) w = lrg_physics_world_new ();
+	g_autoptr(LrgPhysicsWorld) plain = lrg_physics_world_new ();
+	g_autoptr(LrgRigidBody)    box = lrg_rigid_body_new (LRG_RIGID_BODY_DYNAMIC);
+	g_autoptr(LrgRigidBody)    box2 = lrg_rigid_body_new (LRG_RIGID_BODY_DYNAMIC);
+	g_autoptr(LrgRigidBody)    piece = lrg_rigid_body_new (LRG_RIGID_BODY_DYNAMIC);
+	g_autoptr(LrgStateBuffer)  a = lrg_state_buffer_new ();
+	g_autoptr(GError)          error = NULL;
+	gfloat                     x;
+	gfloat                     y;
+
+	lrg_rigid_body_set_position (box, 1.0f, 2.0f);
+	lrg_rigid_body_set_position (box2, 1.0f, 2.0f);
+	lrg_rigid_body_set_position (piece, 5.0f, 5.0f);
+	g_assert_false (lrg_rigid_body_get_transient (piece));
+	lrg_rigid_body_set_transient (piece, TRUE);
+	g_assert_true (lrg_rigid_body_get_transient (piece));
+	lrg_physics_world_add_body (w, box);
+	lrg_physics_world_add_body (w, piece);
+	lrg_physics_world_add_body (plain, box2);
+	g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (w)), ==,
+	                  lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (plain)));
+
+	/* move the piece, load the saved world: the piece stays put */
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (w), a);
+	lrg_rigid_body_set_position (piece, 9.0f, 9.0f);
+	{
+		g_autoptr(LrgStateBuffer) in = lrg_state_buffer_new_from_data (lrg_state_buffer_get_data (a, NULL),
+		                                                               lrg_state_buffer_get_size (a));
+
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (w), in, &error));
+		g_assert_no_error (error);
+	}
+	lrg_rigid_body_get_position (piece, &x, &y);
+	g_assert_cmpfloat (x, ==, 9.0f);
+	g_assert_cmpfloat (y, ==, 9.0f);
+	lrg_rigid_body_set_transient (piece, FALSE);
+	g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (w)), !=,
+	                  lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (plain)));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -306,5 +352,6 @@ main (int   argc,
 	g_test_add_func ("/physics2d/contacts/bounce-and-friction", test_bounce_and_friction);
 	g_test_add_func ("/physics2d/contacts/rotated-broadphase", test_rotated_broadphase);
 	g_test_add_func ("/physics2d/contacts/solver-off", test_solver_off);
+	g_test_add_func ("/physics2d/contacts/transient", test_transient);
 	return g_test_run ();
 }
