@@ -30,6 +30,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "lrg-destruction-body2d-private.h"
+#include "../core/lrg-detmath-private.h"
 
 #define STATE_MAGIC   (0x4c524453u)   /* "LRDS" */
 #define MAX_CORNERS   (260)   /* 4 rectangle corners + one per other seed (256) */
@@ -444,8 +445,8 @@ build (LrgSpriteShatter *self)
 	g_autofree gfloat *seeds = g_new (gfloat, 2 * (gsize) self->n_pieces);
 	gfloat             hw = self->w * 0.5f;
 	gfloat             hh = self->h * 0.5f;
-	gfloat             c = cosf (self->rot);
-	gfloat             s = sinf (self->rot);
+	gfloat             c = (gfloat) lrg_det_cos (self->rot);
+	gfloat             s = (gfloat) lrg_det_sin (self->rot);
 	guint              i;
 	guint              j;
 
@@ -462,8 +463,8 @@ build (LrgSpriteShatter *self)
 			gdouble a = g_rand_double_range (rng, 0.0, 2.0 * G_PI);
 			gdouble r = g_rand_double (rng) * g_rand_double (rng) * 0.5 * MIN (self->w, self->h);
 
-			seeds[2 * i] = CLAMP (self->hit[0] + (gfloat) (r * cos (a)), -hw * 0.999f, hw * 0.999f);
-			seeds[2 * i + 1] = CLAMP (self->hit[1] + (gfloat) (r * sin (a)), -hh * 0.999f, hh * 0.999f);
+			seeds[2 * i] = CLAMP (self->hit[0] + (gfloat) (r * lrg_det_cos (a)), -hw * 0.999f, hw * 0.999f);
+			seeds[2 * i + 1] = CLAMP (self->hit[1] + (gfloat) (r * lrg_det_sin (a)), -hh * 0.999f, hh * 0.999f);
 		}
 	}
 	for (i = 0; i < self->n_pieces; i++)
@@ -590,8 +591,8 @@ lrg_sprite_shatter_shatter (LrgSpriteShatter *self,
 	g_return_val_if_fail (LRG_IS_SPRITE_SHATTER (self), 0);
 	if (self->broken)
 		return 0;
-	c = cosf (self->rot);
-	s = sinf (self->rot);
+	c = (gfloat) lrg_det_cos (self->rot);
+	s = (gfloat) lrg_det_sin (self->rot);
 	dx = x - self->x;
 	dy = y - self->y;
 	/* into the sprite frame, clamped inside it */
@@ -659,8 +660,8 @@ draw_poly (LrgSpriteShatter *self,
            Texture2D        *tex,
            const guint8     *rgba)
 {
-	gfloat c = cosf (rot);
-	gfloat s = sinf (rot);
+	gfloat c = (gfloat) lrg_det_cos (rot);
+	gfloat s = (gfloat) lrg_det_sin (rot);
 	gfloat sx = 0.0f;
 	gfloat sy = 0.0f;
 	gfloat sw = 1.0f;
@@ -740,8 +741,8 @@ lrg_sprite_shatter_draw (LrgSpriteShatter *self)
 	for (i = 0; i < self->pieces->len; i++)
 	{
 		Piece *p = g_ptr_array_index (self->pieces, i);
-		gfloat c = cosf (self->rot);
-		gfloat s = sinf (self->rot);
+		gfloat c = (gfloat) lrg_det_cos (self->rot);
+		gfloat s = (gfloat) lrg_det_sin (self->rot);
 		gfloat x = self->x + c * p->cx - s * p->cy;
 		gfloat y = self->y + s * p->cx + c * p->cy;
 		gfloat r = self->rot;

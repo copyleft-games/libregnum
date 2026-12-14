@@ -108,6 +108,32 @@ diggable_ground (LrgDestructionWorld *world,
 
 [[file:../../examples/images/game-destruction-crater.png]]
 
+** Terrain assets and the destructible-terrain3d component
+:PROPERTIES:
+:CUSTOM_ID: heightfield
+:END:
+=LrgDestructibleTerrain= digs into the chunked =LrgTerrain= of streamed worlds. Levels made in the editor draw an =LrgTerrainAsset= (=.rterrain=) through the =terrain3d= component instead; =LrgDestructibleHeightfield= (=src/destruction/lrg-destructible-heightfield.h=, final, =LrgDestructible= + =LrgSimStateful=) digs the same craters into one: the same profile (=lrg_destructible_terrain_crater_profile()=), the same depth from energy (V = E / toughness, D = 2V / πR²), the same =crater-scale= (0.6), =max-depth= (3 m), =rim= (0.25) and =scorch-material= (-1: off, else the cell material a crater's floor becomes). The asset sits in the world through a matrix (=lrg_destructible_heightfield_set_transform()=: an entity's world matrix, translation, rotation about Y and scale); craters are measured in world metres and converted to the asset's samples. Changed samples go through =lrg_terrain_asset_set_height()=, so the asset's =region-changed= makes a =terrain3d= component re-mesh the chunks under the crater and rebuild its collision. Each changed sample and cell remembers its original value once: =lrg_destructible_restore()= puts them back, and the rollback state is the sparse list of changed samples and cells (index order), checked whole before anything changes.
+
+| Function | What it does |
+|----------+--------------|
+| =lrg_destructible_heightfield_new()= | a destructible over an asset (referenced, changed in place) with a material (=NULL=: dirt) |
+| =lrg_destructible_heightfield_get_asset()= | the asset |
+| =lrg_destructible_heightfield_set_transform()= | the asset's local-to-world matrix (a degenerate one is ignored) |
+| =lrg_destructible_heightfield_crater()= | a crater at world (x, z) by hand; returns the samples and cells changed (0 outside the asset, for a zero or non-finite size) |
+| =lrg_destructible_heightfield_get_crater_count()= | craters since creation or the last restore |
+
+The =destructible-terrain3d= component (=LrgDestructibleTerrainComponent=, =src/world3d/components/lrg-destructible-terrain-component.h=, made with =lrg_destructible_terrain_component_new()= or by the level from its type name) does the wiring: beside a =terrain3d= component it joins on its first fixed update (=lrg_destructible_terrain_component_join()=), adds the heightfield to the world's destruction world, keeps its placement in step with the entity, and leaves with the entity. Properties: =material= (a preset name or a =.rdmat= path, default ="dirt"=), =crater-scale=, =max-depth=, =scorch-material=. =lrg_destructible_terrain_component_get_heightfield()= gives the destructible once joined.
+
+#+begin_src yaml
+# a level node: the terrain and its craters
+components:
+  - type: terrain3d
+    asset: terrain/valley.rterrain
+  - type: destructible-terrain3d
+    material: dirt
+    scorch-material: 3
+#+end_src
+
 ** Performance
 :PROPERTIES:
 :CUSTOM_ID: performance
@@ -126,7 +152,7 @@ A crater touches the chunks within 2 R: it evaluates the formula per height samp
 :PROPERTIES:
 :CUSTOM_ID: tests
 :END:
-=tests/test-destruction-terrain-deform.c=: the profile's values; a crater over the corner of four chunks (bedrock clamp, the formula, identical seam samples, scorched cells, nothing where nothing is loaded) and restore; a blast's crater depth from energy against the dirt preset's toughness, a slice digging nothing; heightfield bodies (a ray down hits the crater floor), the state round trip (and truncation refused), a removed chunk losing its body, collision off; the terrain's new accessors.
+=tests/test-destruction-terrain-deform.c=: the profile's values; a crater over the corner of four chunks (bedrock clamp, the formula, identical seam samples, scorched cells, nothing where nothing is loaded) and restore; a blast's crater depth from energy against the dirt preset's toughness, a slice digging nothing; heightfield bodies (a ray down hits the crater floor), the state round trip (and truncation refused), a removed chunk losing its body, collision off; the terrain's new accessors. Terrain assets: a crater through a moved and scaled asset matching the profile sample by sample, nothing outside or for bad sizes, the rollback state (a later crater undone, truncation refused without change), restore, an explosion digging and a slice not; the =destructible-terrain3d= component joining beside =terrain3d=, a blast lowering what the component reports at that point, an entity without a terrain refused, leaving with the entity.
 
 ** See also
 :PROPERTIES:

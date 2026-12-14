@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "lrg-fracture-geometry-private.h"
+#include "../core/lrg-detmath-private.h"
 
 /* ==========================================================================
  * Small helpers
@@ -1023,7 +1024,7 @@ chain_loops (GArray        *segs,
 				/* the signed turn from din to dout in the plane */
 				x = dot3 (din, u) * dot3 (dout, u) + dot3 (din, v) * dot3 (dout, v);
 				y = dot3 (din, u) * dot3 (dout, v) - dot3 (din, v) * dot3 (dout, u);
-				ang = atan2 (y, x);
+				ang = lrg_det_atan2 (y, x);
 				if (ang > best_angle)
 				{
 					best_angle = ang;
@@ -1610,7 +1611,7 @@ faces_winding (GArray        *faces,
 			lb = sqrt (dot3 (b, b));
 			lc = sqrt (dot3 (c, c));
 			cross3 (b, c, bc);
-			total += 2.0 * atan2 (dot3 (a, bc),
+			total += 2.0 * lrg_det_atan2 (dot3 (a, bc),
 			                      la * lb * lc + dot3 (a, b) * lc + dot3 (a, c) * lb + dot3 (b, c) * la);
 		}
 	}
@@ -2114,7 +2115,7 @@ lrg_fx_winding_number (const gfloat  *positions,
 		cross3 (b, c, bc);
 		num = dot3 (a, bc);
 		den = la * lb * lc + dot3 (a, b) * lc + dot3 (a, c) * lb + dot3 (b, c) * la;
-		total += 2.0 * atan2 (num, den);
+		total += 2.0 * lrg_det_atan2 (num, den);
 	}
 	return total / (4.0 * G_PI);
 }

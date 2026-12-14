@@ -424,6 +424,7 @@ TEST_SOURCES := \
 	test-voxel-destructible.c \
 	test-editor-destruction.c \
 	test-destruction-golden.c \
+	test-detmath.c \
 	test-physics2d-contacts.c \
 	test-voxel-chunk.c \
 	test-voxel-world.c \
@@ -648,7 +649,7 @@ check-api-coverage:
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
-		--ldflags "$(DOC_SNIPPET_LDFLAGS)" $(DOC_SNIPPET_PAGES),true)
+		--ldflags "$(DOC_SNIPPET_LDFLAGS)" --exec "$(LRG_EXEC_WRAPPER)" $(DOC_SNIPPET_PAGES),true)
 
 # libregnum and the bundled graylib share MAJOR.MINOR (AGENTS.md, Versioning)
 check-version-lockstep:
@@ -672,9 +673,11 @@ else
 MCP_LD_PATH :=
 endif
 
-# The build-system checks describe the host's make, not the target, so a
-# cross test run (in its container) leaves them to the native one
-run: check-build-config check-version-lockstep check-api-coverage check-doc-snippets check-glsl-script $(if $(filter 1,$(LRG_IS_CROSS)),,check-build-system) all
+# The build-system checks describe the host's make, and the API coverage
+# check the source tree (it needs perl, which cross containers lack), not
+# the target, so a cross test run (in its container) leaves them to the
+# native one
+run: check-build-config check-version-lockstep check-doc-snippets check-glsl-script $(if $(filter 1,$(LRG_IS_CROSS)),,check-build-system check-api-coverage) all
 	$(call print_status,"Running tests...")
 	@failed=0; \
 	$(if $(LRG_TEST_SETUP),$(LRG_TEST_SETUP) || exit 1;) \

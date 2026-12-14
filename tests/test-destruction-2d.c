@@ -15,6 +15,7 @@
  */
 
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1132,6 +1133,126 @@ test_carve_nonsense (void)
 	g_assert_cmpuint (lrg_destructible_terrain2d_carve_polygon (t, bad, 6), ==, 0);
 }
 
+/* Damage stages authored in an .rtileset (the tileset editor's custom
+ * data rows): the keys the destructible tilemap reads come through the
+ * asset reader unchanged. */
+static void
+test_tilemap_rtileset_stages (void)
+{
+	static const gchar doc[] =
+		"version: 1\n"
+		"name: fort\n"
+		"image: fort.png\n"
+		"tile_size: [32, 32]\n"
+		"columns: 4\n"
+		"tile_count: 8\n"
+		"tiles:\n"
+		"  - id: 0\n"
+		"    data: {damaged_tile: \"2\", destroyed_tile: \"3\", health: \"100\", material: wood}\n"
+		"  - id: 3\n"
+		"    data: {anchor: \"true\", indestructible: \"true\"}\n";
+	g_autoptr(GError)                 error = NULL;
+	g_autoptr(LrgTileset)             ts = lrg_tileset_new_from_asset_data (doc, -1, NULL, "fort.rtileset", FALSE, &error);
+	g_autoptr(LrgTilemap)             map = NULL;
+	g_autoptr(LrgTilemapLayer)        layer = lrg_tilemap_layer_new (4, 4);
+	g_autoptr(LrgDestructibleTilemap) t = NULL;
+
+	g_assert_no_error (error);
+	g_assert_nonnull (ts);
+	g_assert_cmpstr (lrg_tileset_get_tile_data (ts, 0, "damaged_tile"), ==, "2");
+	map = lrg_tilemap_new (ts);
+	lrg_tilemap_add_layer (map, layer);
+	lrg_tilemap_layer_set_tile (layer, 1, 2, 1);   /* stone-like wall tile (id 0) */
+	lrg_tilemap_layer_set_tile (layer, 1, 3, 4);   /* bedrock (id 3) */
+	t = lrg_destructible_tilemap_new ("fort", map, 0, NULL);
+	g_assert_nonnull (t);
+	g_object_set (t, "units-per-meter", 32.0, NULL);
+	g_assert_cmpfloat (lrg_destructible_tilemap_get_health (t, 1, 2), ==, 100.0);
+	/* the cell's own material, wood: the stage tiles follow */
+	g_assert_false (lrg_destructible_tilemap_damage_tile (t, 1, 2, 60.0));
+	g_assert_cmpuint (lrg_tilemap_layer_get_tile (layer, 1, 2), ==, 2);   /* damaged_tile below half health */
+	g_assert_true (lrg_destructible_tilemap_damage_tile (t, 1, 2, 60.0));
+	g_assert_cmpuint (lrg_tilemap_layer_get_tile (layer, 1, 2), ==, 3);   /* destroyed_tile: the rubble */
+	/* bedrock does not break */
+	g_assert_false (lrg_destructible_tilemap_damage_tile (t, 1, 3, 1.0e12));
+	g_assert_cmpuint (lrg_tilemap_layer_get_tile (layer, 1, 3), ==, 4);
+}
+
+/* Pixel terrain as an image asset: an image with two colours and holes
+ * becomes a terrain with a two-entry palette, saves back to the same
+ * pixels, and loads onto a game's palette by nearest colour. */
+static void
+test_terrain_image (void)
+{
+	g_autofree gchar                    *dir = g_dir_make_tmp ("lrg-t2d-XXXXXX", NULL);
+	g_autofree gchar                    *a = g_build_filename (dir, "ground.png", NULL);
+	g_autofree gchar                    *b = g_build_filename (dir, "again.png", NULL);
+	g_autoptr(GrlColor)                  clear = grl_color_new (0, 0, 0, 0);
+	g_autoptr(GrlColor)                  dirt = grl_color_new (120, 80, 40, 255);
+	g_autoptr(GrlColor)                  rock = grl_color_new (90, 90, 100, 255);
+	g_autoptr(GrlImage)                  img = grl_image_new_color (20, 10, clear);
+	g_autoptr(LrgDestructibleTerrain2D)  t = NULL;
+	g_autoptr(LrgDestructibleTerrain2D)  game = lrg_destructible_terrain2d_new ("g", 20, 10, 1.0f, NULL);
+	g_autoptr(LrgDestructibleTerrain2D)  small = lrg_destructible_terrain2d_new ("s", 5, 5, 1.0f, NULL);
+	g_autoptr(GError)                    error = NULL;
+	const guint8                         game_rock[4] = { 92, 88, 104, 255 };
+	const guint8                         game_dirt[4] = { 118, 82, 38, 255 };
+	gint                                 x;
+	gint                                 y;
+
+	for (y = 5; y < 10; y++)
+		for (x = 0; x < 20; x++)
+			grl_image_draw_pixel (img, x, y, y < 8 ? dirt : rock);
+	g_assert_true (grl_image_export (img, a));
+
+	t = lrg_destructible_terrain2d_new_from_image ("t", a, 0.5f, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (lrg_destructible_terrain2d_get_width (t), ==, 20);
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_solid_count (t), ==, 100);
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_pixel (t, 3, 2), ==, 0);
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_pixel (t, 3, 6), ==, 1);   /* dirt came first */
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_pixel (t, 3, 9), ==, 2);
+	/* save, read again: the same picture */
+	g_assert_true (lrg_destructible_terrain2d_save_image (t, b, &error));
+	{
+		g_autoptr(LrgDestructibleTerrain2D) again = lrg_destructible_terrain2d_new_from_image ("a", b, 0.5f, NULL, &error);
+
+		g_assert_no_error (error);
+		for (y = 0; y < 10; y++)
+			for (x = 0; x < 20; x++)
+				g_assert_cmpuint (lrg_destructible_terrain2d_get_pixel (again, x, y), ==,
+				                  lrg_destructible_terrain2d_get_pixel (t, x, y));
+	}
+
+	/* onto a game's palette: rock is index 7 (bedrock), dirt 3 */
+	lrg_destructible_terrain2d_set_palette (game, 3, game_dirt, FALSE);
+	lrg_destructible_terrain2d_set_palette (game, 7, game_rock, TRUE);
+	g_assert_true (lrg_destructible_terrain2d_load_image (game, a, &error));
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_pixel (game, 3, 6), ==, 3);
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_pixel (game, 3, 9), ==, 7);
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_pixel (game, 3, 2), ==, 0);
+	/* bedrock holds a carve */
+	lrg_destructible_terrain2d_carve_circle (game, 10.0f, 9.0f, 3.0f);
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_pixel (game, 10, 9), ==, 7);
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_pixel (game, 10, 7), ==, 0);
+
+	/* errors: another size, no file */
+	g_assert_false (lrg_destructible_terrain2d_load_image (small, a, &error));
+	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT);
+	g_clear_error (&error);
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_solid_count (small), ==, 0);
+	g_assert_null (lrg_destructible_terrain2d_new_from_image ("n", "/nonexistent/x.png", 1.0f, NULL, &error));
+	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_IO);
+	g_clear_error (&error);
+	g_assert_false (lrg_destructible_terrain2d_save_image (t, "/nonexistent/dir/x.png", &error));
+	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_IO);
+	g_clear_error (&error);
+
+	g_unlink (a);
+	g_unlink (b);
+	g_rmdir (dir);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1157,5 +1278,7 @@ main (int   argc,
 	g_test_add_func ("/destruction-2d/tilemap/properties-keep-picture", test_tilemap_properties_keep_picture);
 	g_test_add_func ("/destruction-2d/tilemap/orthogonal-only", test_tilemap_orthogonal_only);
 	g_test_add_func ("/destruction-2d/terrain/carve-nonsense", test_carve_nonsense);
+	g_test_add_func ("/destruction-2d/tilemap/rtileset-stages", test_tilemap_rtileset_stages);
+	g_test_add_func ("/destruction-2d/terrain/image", test_terrain_image);
 	return g_test_run ();
 }

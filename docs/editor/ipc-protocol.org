@@ -1412,6 +1412,9 @@ Registered by =lrg_editor_water_editor_install()= (=src/editor/ui/data/lrg-edito
 | =destruction.anchor= | =min=, =max= (metres in the node's frame without its scale), or =clear: true= | stats |
 | =destruction.bake= | =path= | stats and ={path}= |
 | =destruction.show= | =detonate?= | ={node, destructible, previewing, detonate, kind, energy, radius}= |
+| =destruction.terrain2d.info= | =path= (a pixel-terrain PNG, project relative) | ={path, width, height, solid}= |
+| =destruction.terrain2d.carve= | =path=, =x=, =y=, =radius= (pixels, 0 .. 4096) | ={path, width, height, solid, changed}=; the image is written back |
+| =destruction.terrain2d.fill= | =path=, =x=, =y=, =radius=, =color= ([r, g, b], 0 .. 255) | ={path, width, height}=; a round patch of that colour |
 
 ** Mixer methods
 :PROPERTIES:

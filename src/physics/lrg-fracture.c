@@ -33,6 +33,7 @@
 #include "physics/lrg-fracture.h"
 #include "physics/lrg-fracture-geometry-private.h"
 #include "core/lrg-math3d.h"
+#include "core/lrg-detmath-private.h"
 
 #define FRACTURE_MAX_SOURCE_VERTS (1048576u)
 #define FRACTURE_MESH_MAX_VERTS   (65535u)
@@ -1520,7 +1521,7 @@ grid_dims (const gfloat *ext,
            guint        *dims)
 {
 	gfloat vol = MAX (ext[0], 1e-6f) * MAX (ext[1], 1e-6f) * MAX (ext[2], 1e-6f);
-	gfloat cell = cbrtf (vol / (gfloat) target);
+	gfloat cell = (gfloat) lrg_det_cbrt (vol / (gfloat) target);
 	gfloat best_score = G_MAXFLOAT;
 	guint  best_diff = G_MAXUINT;
 	guint  nx;
@@ -1534,9 +1535,9 @@ grid_dims (const gfloat *ext,
 	{
 		guint  prod = nx * ny * nz;
 		guint  diff = prod > target ? prod - target : target - prod;
-		gfloat score = fabsf (logf ((gfloat) nx * cell / MAX (ext[0], 1e-6f)))
-		               + fabsf (logf ((gfloat) ny * cell / MAX (ext[1], 1e-6f)))
-		               + fabsf (logf ((gfloat) nz * cell / MAX (ext[2], 1e-6f)));
+		gfloat score = fabsf ((gfloat) lrg_det_log ((gfloat) nx * cell / MAX (ext[0], 1e-6f)))
+		               + fabsf ((gfloat) lrg_det_log ((gfloat) ny * cell / MAX (ext[1], 1e-6f)))
+		               + fabsf ((gfloat) lrg_det_log ((gfloat) nz * cell / MAX (ext[2], 1e-6f)));
 
 		if (diff < best_diff || (diff == best_diff && score < best_score))
 		{
@@ -1643,7 +1644,7 @@ seeds_radial (LrgFracture *self,
 		g_array_append_vals (self->seeds, centre, 3);
 	for (k = 1; k <= rings; k++)
 	{
-		gfloat r = radius * powf ((gfloat) k / (gfloat) rings, 1.6f);
+		gfloat r = radius * (gfloat) lrg_det_pow ((gfloat) k / (gfloat) rings, 1.6f);
 		guint  m = 6 * k;
 		gfloat offset = (gfloat) g_rand_double_range (rng, 0.0, 2.0 * G_PI);
 
@@ -1655,8 +1656,8 @@ seeds_radial (LrgFracture *self,
 			gfloat p[3];
 
 			p[thin] = centre[thin];
-			p[a] = centre[a] + rr * cosf (theta);
-			p[b] = centre[b] + rr * sinf (theta);
+			p[a] = centre[a] + rr * (gfloat) lrg_det_cos (theta);
+			p[b] = centre[b] + rr * (gfloat) lrg_det_sin (theta);
 			if (inside_source (self, p))
 				g_array_append_vals (self->seeds, p, 3);
 		}

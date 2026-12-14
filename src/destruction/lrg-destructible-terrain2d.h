@@ -90,6 +90,76 @@ void lrg_destructible_terrain2d_set_origin (LrgDestructibleTerrain2D *self,
                                             gfloat                    y);
 
 /**
+ * lrg_destructible_terrain2d_new_from_image:
+ * @id: a stable id, unique within the #LrgDestructionWorld
+ * @path: (type filename): an image file (PNG and the other formats graylib reads)
+ * @pixel_size: world units per pixel (> 0)
+ * @material: (nullable): the ground's material (default "dirt")
+ * @error: (nullable): return location for an error
+ *
+ * Creates a terrain the size of the image: transparent pixels (alpha
+ * below 128) are empty, every distinct opaque colour becomes a palette
+ * index (1, 2, ... in the order the colours first appear, row by row
+ * from the top left), so the image comes back exactly from
+ * lrg_destructible_terrain2d_save_image(). To keep indices a game knows
+ * (bedrock, materials), create the terrain, set its palette and use
+ * lrg_destructible_terrain2d_load_image() instead.
+ *
+ * Returns: (transfer full) (nullable): the terrain, or %NULL with
+ *   %LRG_DESTRUCTION_ERROR_IO (unreadable) or
+ *   %LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT (too large, more than 255
+ *   colours)
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+LrgDestructibleTerrain2D * lrg_destructible_terrain2d_new_from_image (const gchar            *id,
+                                                                      const gchar            *path,
+                                                                      gfloat                  pixel_size,
+                                                                      LrgDestructionMaterial *material,
+                                                                      GError                **error);
+
+/**
+ * lrg_destructible_terrain2d_load_image:
+ * @self: an #LrgDestructibleTerrain2D
+ * @path: (type filename): an image of the terrain's size
+ * @error: (nullable): return location for an error
+ *
+ * Replaces every pixel from an image painted with the terrain's palette:
+ * transparent pixels are empty, an opaque one takes the index whose
+ * palette colour is nearest (exact colours map exactly). Like
+ * lrg_destructible_terrain2d_fill_rect() this is authoring: the loaded
+ * picture is what a restore gives back.
+ *
+ * Returns: %TRUE on success; %FALSE with %LRG_DESTRUCTION_ERROR_IO or
+ *   %LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT (another size), changing nothing
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_destructible_terrain2d_load_image (LrgDestructibleTerrain2D  *self,
+                                                const gchar               *path,
+                                                GError                   **error);
+
+/**
+ * lrg_destructible_terrain2d_save_image:
+ * @self: an #LrgDestructibleTerrain2D
+ * @path: (type filename): the PNG to write
+ * @error: (nullable): return location for an error
+ *
+ * Writes the terrain as an RGBA image: each solid pixel in its palette
+ * colour (opaque), empty pixels transparent.
+ *
+ * Returns: %TRUE on success; %FALSE with %LRG_DESTRUCTION_ERROR_IO
+ *
+ * Since: 0.16
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_destructible_terrain2d_save_image (LrgDestructibleTerrain2D  *self,
+                                                const gchar               *path,
+                                                GError                   **error);
+
+/**
  * lrg_destructible_terrain2d_set_palette:
  * @self: an #LrgDestructibleTerrain2D
  * @index: a material index (1 .. 255)

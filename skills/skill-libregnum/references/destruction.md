@@ -91,6 +91,7 @@ lrg_destructible_mesh_draw (house);                                             
 
 ## Dents and craters (deformation.org, terrain.org)
 
+- Editor terrains (`.rterrain`, `terrain3d`): add `destructible-terrain3d` beside it (material, crater-scale, max-depth, scorch-material); in code `LrgDestructibleHeightfield (id, asset, material)` + `set_transform (entity world matrix)`.
 - `LrgDeformableMesh`: `set_box (half, subdivisions)`, `thickness` for shells (2 mm car panel: 0.002), `set_body (body)` before adding to follow a car (its crashes dent it), `set_tear_fracture` to tear; `deformable3d` component.
 - `LrgDestructibleTerrain (id, terrain, material)`: craters from blasts/impacts, `scorch-material`, `max-depth`, heightfield body per chunk; call `lrg_terrain_upload()` each frame.
 
@@ -101,6 +102,8 @@ lrg_destructible_mesh_draw (house);                                             
 - `LrgDestructibleTilemap (id, map, layer, material)`: tileset data `health`, `material`, `damaged_tile`, `destroyed_tile`, `anchor`, `indestructible` (1-based tile ids); `rebuild()` after editing the layer by hand. The stress graph sees statics: an L-shaped tower loads the tower as much as its arm.
 - `LrgSpriteShatter (id, w, h, material)`: `set_transform`, `set_texture`, `set_alpha_mask`, `set_physics`, `shatter (x, y, speed)` or damage past its health.
 - A world not in metres: set `units-per-meter` on all three and physics gravity in the same units (tiles draw at their texture size, so 32-pixel tiles = 32 units a metre).
+
+- 2D authoring: pixel terrain is a PNG (transparent = air, colour = material): `new_from_image` / `load_image` (after `set_palette`) / `save_image`; `lrgeditorctl destruction terrain2d-info|terrain2d-carve|terrain2d-fill PATH ...`. Tile stages are `.rtileset` custom data (`health`, `material`, `damaged_tile`, `destroyed_tile`, `anchor`, `indestructible`).
 
 ## Voxel worlds (voxel.org)
 

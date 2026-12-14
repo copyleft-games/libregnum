@@ -516,6 +516,158 @@ test_component (void)
 	g_assert_true (lrg_component_get_enabled (LRG_COMPONENT (cube)));
 }
 
+/* LrgDestructibleHeightfield: craters in a terrain asset placed by a
+ * matrix (here moved and scaled), restore, events, rollback state. */
+static void
+test_heightfield (void)
+{
+	g_autoptr(LrgTerrainAsset)            asset = lrg_terrain_asset_new (16, 16.0f, 2, 2);
+	g_autoptr(LrgDestructibleHeightfield) hf = lrg_destructible_heightfield_new ("hf", asset, NULL);
+	g_autoptr(LrgDestructionWorld)        world = lrg_destruction_world_new ();
+	g_autoptr(LrgStateBuffer)             saved = lrg_state_buffer_new ();
+	g_autoptr(GError)                     error = NULL;
+	gfloat                                m[16];
+	gdouble                               lo[3];
+	gdouble                               hi[3];
+	guint                                 changed;
+	guint64                               sum;
+	gfloat                                h;
+
+	g_assert_true (lrg_destructible_heightfield_get_asset (hf) == asset);
+	g_assert_cmpstr (lrg_destructible_get_destructible_id (LRG_DESTRUCTIBLE (hf)), ==, "hf");
+	g_assert_cmpstr (lrg_destruction_material_get_name (lrg_destructible_get_material (LRG_DESTRUCTIBLE (hf))), ==,
+	                 "dirt");
+	/* moved to x = 100 and scaled 2x in X/Z: the asset covers 100 .. 164 */
+	lrg_math3d_identity (m);
+	m[0] = 2.0f;
+	m[10] = 2.0f;
+	m[12] = 100.0f;
+	lrg_destructible_heightfield_set_transform (hf, m);
+	lrg_destructible_get_bounds (LRG_DESTRUCTIBLE (hf), lo, hi);
+	g_assert_cmpfloat_with_epsilon (lo[0], 100.0, 1e-4);
+	g_assert_cmpfloat_with_epsilon (hi[0], 164.0, 1e-4);
+
+	/* outside, zero, NaN: nothing */
+	g_assert_cmpuint (lrg_destructible_heightfield_crater (hf, 0.0, 0.0, 3.0, 1.0), ==, 0);
+	g_assert_cmpuint (lrg_destructible_heightfield_crater (hf, 130.0, 30.0, 0.0, 1.0), ==, 0);
+	g_assert_cmpuint (lrg_destructible_heightfield_crater (hf, NAN, 30.0, 3.0, 1.0), ==, 0);
+
+	/* world (132, 32) is local (16, 16) = sample (16, 16) */
+	changed = lrg_destructible_heightfield_crater (hf, 132.0, 32.0, 4.0, 1.5);
+	g_assert_cmpuint (changed, >, 0);
+	g_assert_cmpuint (lrg_destructible_heightfield_get_crater_count (hf), ==, 1);
+	g_assert_cmpint (lrg_destructible_get_state (LRG_DESTRUCTIBLE (hf)), ==, LRG_DESTRUCTIBLE_STATE_DAMAGED);
+	h = lrg_terrain_asset_get_height (asset, 16, 16);
+	g_assert_cmpfloat_with_epsilon (h, (gfloat) lrg_destructible_terrain_crater_profile (0.0, 4.0, 1.5, 0.25), 1e-5);
+	/* a sample 2 world metres away (1 local cell) follows the profile at 2 m */
+	g_assert_cmpfloat_with_epsilon (lrg_terrain_asset_get_height (asset, 17, 16),
+	                                (gfloat) lrg_destructible_terrain_crater_profile (2.0, 4.0, 1.5, 0.25), 1e-5);
+	/* far away: untouched */
+	g_assert_cmpfloat (lrg_terrain_asset_get_height (asset, 0, 0), ==, 0.0f);
+
+	/* rollback: save, dig more, load: back to one crater */
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (hf), saved);
+	sum = lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (hf));
+	lrg_destructible_heightfield_crater (hf, 140.0, 40.0, 3.0, 1.0);
+	g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (hf)), !=, sum);
+	{
+		g_autoptr(LrgStateBuffer) in = lrg_state_buffer_new_from_data (lrg_state_buffer_get_data (saved, NULL),
+		                                                               lrg_state_buffer_get_size (saved));
+
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (hf), in, &error));
+		g_assert_no_error (error);
+	}
+	g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (hf)), ==, sum);
+	g_assert_cmpuint (lrg_destructible_heightfield_get_crater_count (hf), ==, 1);
+	g_assert_cmpfloat (lrg_terrain_asset_get_height (asset, 20, 20), ==, 0.0f);
+	/* a truncated state is refused and changes nothing */
+	{
+		gsize                     n = lrg_state_buffer_get_size (saved);
+		g_autoptr(LrgStateBuffer) cut = lrg_state_buffer_new_from_data (lrg_state_buffer_get_data (saved, NULL), n - 3);
+
+		g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (hf), cut, &error));
+		g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT);
+		g_clear_error (&error);
+		g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (hf)), ==, sum);
+	}
+
+	/* restore: flat again */
+	lrg_destructible_restore (LRG_DESTRUCTIBLE (hf));
+	g_assert_cmpfloat (lrg_terrain_asset_get_height (asset, 16, 16), ==, 0.0f);
+	g_assert_cmpuint (lrg_destructible_heightfield_get_crater_count (hf), ==, 0);
+
+	/* an explosion through a world digs, a slice does not */
+	g_assert_true (lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (hf), NULL));
+	{
+		const gdouble             p[3] = { 132.0, 0.5, 32.0 };
+		const gdouble             n[3] = { 1.0, 0.0, 0.0 };
+		g_autoptr(LrgDamageEvent) cut = lrg_damage_event_new_slice (p, n, 2.0, 1.0e6);
+		g_autoptr(LrgDamageEvent) blast = lrg_damage_event_new_explosion (p, 3.0, 5.0e6);
+
+		lrg_destruction_world_apply_damage (world, cut, NULL);
+		g_assert_cmpuint (lrg_destructible_heightfield_get_crater_count (hf), ==, 0);
+		lrg_destruction_world_apply_damage (world, blast, NULL);
+		g_assert_cmpuint (lrg_destructible_heightfield_get_crater_count (hf), ==, 1);
+		g_assert_cmpfloat (lrg_terrain_asset_get_height (asset, 16, 16), <, 0.0f);
+	}
+}
+
+/* destructible-terrain3d: beside a terrain3d component, explosions dig
+ * the terrain the component draws. */
+static void
+test_terrain_component (void)
+{
+	g_autoptr(LrgWorld3D)            world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)           ground = lrg_entity3d_new_with_name ("ground");
+	g_autoptr(LrgEntity3D)           bare = lrg_entity3d_new_with_name ("bare");
+	g_autoptr(LrgTerrainAsset)       asset = lrg_terrain_asset_new (16, 16.0f, 2, 2);
+	LrgTerrainComponent             *terrain = lrg_terrain_component_new_with_asset (asset);
+	LrgDestructibleTerrainComponent *d = lrg_destructible_terrain_component_new ();
+	LrgDestructibleTerrainComponent *d2 = lrg_destructible_terrain_component_new ();
+	g_autoptr(GError)                error = NULL;
+	gchar                           *material = NULL;
+	gint                             scorch = 0;
+	guint                            i;
+
+	g_object_get (d, "material", &material, "scorch-material", &scorch, NULL);
+	g_assert_cmpstr (material, ==, "dirt");
+	g_assert_cmpint (scorch, ==, -1);
+	g_free (material);
+	g_object_set (d, "crater-scale", 1.0, "max-depth", 2.0, NULL);
+	lrg_entity3d_set_position_xyz (ground, -16.0f, 0.0f, -16.0f);
+	lrg_entity3d_add_component (ground, LRG_COMPONENT (terrain));
+	lrg_entity3d_add_component (ground, LRG_COMPONENT (d));
+	g_object_unref (terrain);
+	g_object_unref (d);
+	lrg_world3d_add_entity (world, ground);
+	g_assert_null (lrg_destructible_terrain_component_get_heightfield (d));
+	for (i = 0; i < 3; i++)
+		lrg_world3d_step (world, (gfloat) STEP);
+	g_assert_nonnull (lrg_destructible_terrain_component_get_heightfield (d));
+	g_assert_true (lrg_destructible_terrain_component_join (d, NULL));
+	{
+		const gdouble             p[3] = { 0.0, 0.5, 0.0 };
+		g_autoptr(LrgDamageEvent) blast = lrg_damage_event_new_explosion (p, 3.0, 5.0e6);
+		gfloat                    h = 1.0f;
+
+		lrg_destruction_world_apply_damage (lrg_world3d_get_destruction (world), blast, NULL);
+		/* world (0, 0) is the asset's sample (16, 16): dug */
+		g_assert_cmpfloat (lrg_terrain_asset_get_height (asset, 16, 16), <, 0.0f);
+		g_assert_true (lrg_terrain_component_height_at (terrain, 0.0f, 0.0f, &h));
+		g_assert_cmpfloat (h, <, 0.0f);
+	}
+
+	/* without a terrain3d: an error */
+	lrg_entity3d_add_component (bare, LRG_COMPONENT (d2));
+	g_object_unref (d2);
+	lrg_world3d_add_entity (world, bare);
+	g_assert_false (lrg_destructible_terrain_component_join (d2, &error));
+	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT);
+
+	lrg_world3d_remove_entity (world, ground);
+	g_assert_null (lrg_destructible_terrain_component_get_heightfield (d));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -532,5 +684,7 @@ main (int   argc,
 	g_test_add_func ("/destruction/deform/body-and-tear", test_body_and_tear);
 	g_test_add_func ("/destruction/deform/static-and-state", test_static_and_state);
 	g_test_add_func ("/destruction/deform/component", test_component);
+	g_test_add_func ("/destruction/terrain/heightfield", test_heightfield);
+	g_test_add_func ("/destruction/terrain/component", test_terrain_component);
 	return g_test_run ();
 }

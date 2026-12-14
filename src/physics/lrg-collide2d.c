@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "lrg-collide2d-private.h"
+#include "../core/lrg-detmath-private.h"
 
 #define MAX_VERTS   (64)
 #define REF_BIAS    (0.0005f)
@@ -42,8 +43,8 @@ world (const LrgRigidBodyPrivate *p,
        const gfloat              *local,
        gfloat                    *out)
 {
-	gfloat c = cosf (p->rotation);
-	gfloat s = sinf (p->rotation);
+	gfloat c = (gfloat) lrg_det_cos (p->rotation);
+	gfloat s = (gfloat) lrg_det_sin (p->rotation);
 
 	out[0] = c * local[0] - s * local[1] + p->pos_x;
 	out[1] = s * local[0] + c * local[1] + p->pos_y;
@@ -496,8 +497,8 @@ lrg_collide2d_half_extents (const LrgRigidBodyPrivate *p,
 {
 	const gfloat *pts = NULL;
 	guint         n = 0;
-	gfloat        c = cosf (p->rotation);
-	gfloat        s = sinf (p->rotation);
+	gfloat        c = (gfloat) lrg_det_cos (p->rotation);
+	gfloat        s = (gfloat) lrg_det_sin (p->rotation);
 	guint         i;
 
 	if (p->shape_type == LRG_COLLISION_SHAPE_CIRCLE)

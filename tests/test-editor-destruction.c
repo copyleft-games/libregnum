@@ -361,6 +361,64 @@ test_follows_level (Fixture       *f,
 	g_assert_no_error (error);
 }
 
+/* Pixel terrain images over IPC: info, carve (the game's carve, written
+ * back), fill (a patch of a colour), and the errors. */
+static void
+test_terrain2d_ipc (Fixture       *f,
+                    gconstpointer  data)
+{
+	g_autofree gchar    *path = g_build_filename (f->dir, "ground.png", NULL);
+	g_autoptr(GrlColor)  clear = grl_color_new (0, 0, 0, 0);
+	g_autoptr(GrlColor)  dirt = grl_color_new (120, 80, 40, 255);
+	g_autoptr(GrlImage)  img = grl_image_new_color (64, 32, clear);
+	JsonObject          *r;
+	gint64               solid;
+	gint                 x;
+	gint                 y;
+
+	for (y = 16; y < 32; y++)
+		for (x = 0; x < 64; x++)
+			grl_image_draw_pixel (img, x, y, dirt);
+	g_assert_true (grl_image_export (img, path));
+
+	r = call (f, "{\"id\":1,\"method\":\"destruction.terrain2d.info\",\"params\":{\"path\":\"ground.png\"}}", NULL);
+	g_assert_cmpint (json_object_get_int_member (r, "width"), ==, 64);
+	g_assert_cmpint (json_object_get_int_member (r, "height"), ==, 32);
+	solid = json_object_get_int_member (r, "solid");
+	g_assert_cmpint (solid, ==, 64 * 16);
+	json_object_unref (r);
+
+	/* a crater at the surface */
+	r = call (f, "{\"id\":1,\"method\":\"destruction.terrain2d.carve\",\"params\":{\"path\":\"ground.png\","
+	             "\"x\":32,\"y\":16,\"radius\":6}}", NULL);
+	g_assert_cmpint (json_object_get_int_member (r, "changed"), >, 0);
+	g_assert_cmpint (json_object_get_int_member (r, "solid"), <, solid);
+	json_object_unref (r);
+	r = call (f, "{\"id\":1,\"method\":\"destruction.terrain2d.info\",\"params\":{\"path\":\"ground.png\"}}", NULL);
+	g_assert_cmpint (json_object_get_int_member (r, "solid"), <, solid);
+	solid = json_object_get_int_member (r, "solid");
+	json_object_unref (r);
+
+	/* a patch of rock in the air: more ground, a second colour */
+	r = call (f, "{\"id\":1,\"method\":\"destruction.terrain2d.fill\",\"params\":{\"path\":\"ground.png\","
+	             "\"x\":10,\"y\":6,\"radius\":3,\"color\":[90,90,100]}}", NULL);
+	json_object_unref (r);
+	r = call (f, "{\"id\":1,\"method\":\"destruction.terrain2d.info\",\"params\":{\"path\":\"ground.png\"}}", NULL);
+	g_assert_cmpint (json_object_get_int_member (r, "solid"), >, solid);
+	json_object_unref (r);
+
+	/* errors */
+	expect_error (f, "{\"id\":1,\"method\":\"destruction.terrain2d.info\"}");
+	expect_error (f, "{\"id\":1,\"method\":\"destruction.terrain2d.info\",\"params\":{\"path\":\"nope.png\"}}");
+	expect_error (f, "{\"id\":1,\"method\":\"destruction.terrain2d.carve\",\"params\":{\"path\":\"ground.png\"}}");
+	expect_error (f, "{\"id\":1,\"method\":\"destruction.terrain2d.carve\",\"params\":{\"path\":\"ground.png\","
+	                 "\"x\":1,\"y\":1,\"radius\":-2}}");
+	expect_error (f, "{\"id\":1,\"method\":\"destruction.terrain2d.fill\",\"params\":{\"path\":\"ground.png\","
+	                 "\"x\":1,\"y\":1,\"radius\":2,\"color\":[300,0,0]}}");
+	expect_error (f, "{\"id\":1,\"method\":\"destruction.terrain2d.fill\",\"params\":{\"path\":\"nope.png\","
+	                 "\"x\":1,\"y\":1,\"radius\":2,\"color\":[1,2,3]}}");
+}
+
 /* The IPC methods. */
 static void
 test_ipc (Fixture       *f,
@@ -457,5 +515,7 @@ main (int   argc,
 	g_test_add ("/editor-destruction/follows-level", Fixture, NULL, fixture_setup, test_follows_level,
 	            fixture_teardown);
 	g_test_add ("/editor-destruction/ipc", Fixture, NULL, fixture_setup, test_ipc, fixture_teardown);
+	g_test_add ("/editor-destruction/terrain2d-ipc", Fixture, NULL, fixture_setup, test_terrain2d_ipc,
+	            fixture_teardown);
 	return g_test_run ();
 }

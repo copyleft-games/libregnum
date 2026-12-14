@@ -556,6 +556,7 @@
 #include "world3d/components/lrg-destructible-component.h"
 #include "world3d/components/lrg-destructible-mesh-component.h"
 #include "world3d/components/lrg-deformable-component.h"
+#include "world3d/components/lrg-destructible-terrain-component.h"
 
 /* Destructible environments (0.16) */
 #include "destruction/lrg-destruction-types.h"
@@ -568,6 +569,7 @@
 #include "destruction/lrg-stress-solver.h"
 #include "destruction/lrg-destructible-mesh.h"
 #include "destruction/lrg-destructible-terrain.h"
+#include "destruction/lrg-destructible-heightfield.h"
 #include "destruction/lrg-destructible-terrain2d.h"
 #include "destruction/lrg-destructible-tilemap.h"
 #include "destruction/lrg-sprite-shatter.h"

@@ -16,6 +16,18 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.16.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-16-1
+:END:
+The rest of the destruction plan: what 0.16.0 left out.
+
+- *Editor terrains dig*: =LrgDestructibleHeightfield= digs 0.16 craters into an =LrgTerrainAsset= (=.rterrain=) placed by a matrix (sparse rollback state, restore), and the =destructible-terrain3d= component puts one beside a =terrain3d= component: explosions dig the terrain a level draws, and its collision follows.
+- *Pixel terrain as images*: =lrg_destructible_terrain2d_new_from_image()=, =lrg_destructible_terrain2d_load_image()= and =lrg_destructible_terrain2d_save_image()= (transparent = air, colour = material), so pixel terrain is painted in the editor's image editor; =destruction.terrain2d.info=, =.carve= and =.fill= IPC methods, =lrgeditorctl destruction terrain2d-*= verbs and MCP tools edit it from scripts.
+- *Tile damage stages* are documented as the =.rtileset= editor's custom data (=health=, =material=, =damaged_tile=, =destroyed_tile=, =anchor=, =indestructible=), with a test reading them from an =.rtileset= document.
+- *Cross-architecture determinism (fix)*: the cross-architecture golden found 0.16.0's destruction parting x86-64 from aarch64 at the first step: glibc's =cbrt()= (chunk inertia) rounds differently on the two. Simulation code in the destruction module, fracture and the 2D collision now uses deterministic math (=src/core/lrg-detmath-private.h=: cube root, exp, log, pow, sin, cos, atan2 and acos from =+ - * /= and =sqrt()=), pinned by =tests/test-detmath.c=. The destruction golden is checked on both architectures and was regenerated (=tests/golden/destruction-stream.golden=, =LRG_UPDATE_GOLDEN=1=); fractures and blasts can differ in the last bits from 0.16.0.
+- *Cross test runs*: =make ARM64=1 test= (and =WINDOWS=1=) failed in 0.16.0 at the API coverage gate, which needs perl and checks the source tree: cross runs leave it to the native one. Doc snippets marked =:snippet run= run through the target's wrapper (qemu, Wine).
+
 ** 0.16.0
 :PROPERTIES:
 :CUSTOM_ID: v0-16-0

@@ -63,6 +63,7 @@
 #include "../physics/lrg-dynamics-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
+#include "../core/lrg-detmath-private.h"
 
 #define STATE_MAGIC   (0x4c524456u)   /* "LRDV" */
 
@@ -1405,9 +1406,9 @@ fibonacci (guint    i,
 	gdouble r = sqrt (MAX (1.0 - y * y, 0.0));
 	gdouble t = golden * i;
 
-	dir[0] = cos (t) * r;
+	dir[0] = lrg_det_cos (t) * r;
 	dir[1] = y;
-	dir[2] = sin (t) * r;
+	dir[2] = lrg_det_sin (t) * r;
 }
 
 static gboolean

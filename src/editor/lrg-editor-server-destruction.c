@@ -21,6 +21,8 @@
 #include "../level/lrg-node.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-stress-solver.h"
+#include "../destruction/lrg-destructible-terrain2d.h"
+#include <graylib.h>
 
 /* ==========================================================================
  * Parameter helpers
@@ -504,6 +506,145 @@ m_bake (LrgEditorServer  *server,
 	return obj (o);
 }
 
+/* ==========================================================================
+ * Pixel terrain images (LrgDestructibleTerrain2D assets: a PNG whose
+ * opaque colours are the materials; painted in the image editor, carved
+ * and filled here)
+ * ========================================================================== */
+
+/* the circle parameters of terrain2d.carve / .fill */
+static gboolean
+p_circle (JsonObject  *params,
+          gdouble     *x,
+          gdouble     *y,
+          gdouble     *radius,
+          GError     **error)
+{
+	if (!p_number (params, "x", x) || !p_number (params, "y", y) || !p_number (params, "radius", radius) ||
+	    !(*radius > 0.0) || *radius > 4096.0)
+	{
+		bad (error, "needs x, y (pixels) and radius (0 .. 4096 pixels)");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+static JsonObject *
+terrain2d_info (LrgDestructibleTerrain2D *t,
+                const gchar              *full)
+{
+	JsonObject *o = json_object_new ();
+
+	json_object_set_string_member (o, "path", full);
+	json_object_set_int_member (o, "width", lrg_destructible_terrain2d_get_width (t));
+	json_object_set_int_member (o, "height", lrg_destructible_terrain2d_get_height (t));
+	json_object_set_int_member (o, "solid", lrg_destructible_terrain2d_get_solid_count (t));
+	return o;
+}
+
+/* destruction.terrain2d.info {path}: the image as a terrain */
+static JsonNode *
+m_t2d_info (LrgEditorServer  *server,
+            JsonObject       *params,
+            gpointer          user_data,
+            GError          **error)
+{
+	const gchar                        *path = p_str (params, "path");
+	g_autofree gchar                   *full = NULL;
+	g_autoptr(GError)                   local = NULL;
+	g_autoptr(LrgDestructibleTerrain2D) t = NULL;
+
+	if (path == NULL)
+		return nbad (error, "destruction.terrain2d.info needs path");
+	full = resolve (server, path);
+	t = lrg_destructible_terrain2d_new_from_image ("editor", full, 1.0f, NULL, &local);
+	if (t == NULL)
+		return fail (error, local);
+	return obj (terrain2d_info (t, full));
+}
+
+/* destruction.terrain2d.carve {path, x, y, radius}: a round hole, the
+ * game's carve, written back to the image */
+static JsonNode *
+m_t2d_carve (LrgEditorServer  *server,
+             JsonObject       *params,
+             gpointer          user_data,
+             GError          **error)
+{
+	const gchar                        *path = p_str (params, "path");
+	g_autofree gchar                   *full = NULL;
+	g_autoptr(GError)                   local = NULL;
+	g_autoptr(LrgDestructibleTerrain2D) t = NULL;
+	gdouble                             x;
+	gdouble                             y;
+	gdouble                             r;
+	guint                               removed;
+	JsonObject                         *o;
+
+	if (path == NULL)
+		return nbad (error, "destruction.terrain2d.carve needs path");
+	if (!p_circle (params, &x, &y, &r, error))
+		return NULL;
+	full = resolve (server, path);
+	t = lrg_destructible_terrain2d_new_from_image ("editor", full, 1.0f, NULL, &local);
+	if (t == NULL)
+		return fail (error, local);
+	removed = lrg_destructible_terrain2d_carve_circle (t, (gfloat) x, (gfloat) y, (gfloat) r);
+	if (removed > 0 && !lrg_destructible_terrain2d_save_image (t, full, &local))
+		return fail (error, local);
+	o = terrain2d_info (t, full);
+	json_object_set_int_member (o, "changed", removed);
+	return obj (o);
+}
+
+/* destruction.terrain2d.fill {path, x, y, radius, color: [r, g, b]}: a
+ * round patch of ground (the colour is the material) */
+static JsonNode *
+m_t2d_fill (LrgEditorServer  *server,
+            JsonObject       *params,
+            gpointer          user_data,
+            GError          **error)
+{
+	const gchar         *path = p_str (params, "path");
+	g_autofree gchar    *full = NULL;
+	g_autoptr(GrlImage)  img = NULL;
+	g_autoptr(GrlColor)  colour = NULL;
+	gdouble              x;
+	gdouble              y;
+	gdouble              r;
+	gdouble              c[3];
+	JsonObject          *o;
+
+	if (path == NULL)
+		return nbad (error, "destruction.terrain2d.fill needs path");
+	if (!p_circle (params, &x, &y, &r, error))
+		return NULL;
+	if (!p_vec (params, "color", c, error))
+		return NULL;
+	if (c[0] < 0.0 || c[0] > 255.0 || c[1] < 0.0 || c[1] > 255.0 || c[2] < 0.0 || c[2] > 255.0)
+		return nbad (error, "color is [r, g, b], each 0 .. 255");
+	full = resolve (server, path);
+	img = g_file_test (full, G_FILE_TEST_IS_REGULAR) ? grl_image_new_from_file (full) : NULL;
+	if (img == NULL || grl_image_get_width (img) <= 0)
+	{
+		g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "Cannot read the image %s",
+		             full);
+		return NULL;
+	}
+	colour = grl_color_new ((guint8) c[0], (guint8) c[1], (guint8) c[2], 255);
+	grl_image_draw_circle (img, (gint) floor (x), (gint) floor (y), (gint) ceil (r), colour);
+	if (!grl_image_export (img, full))
+	{
+		g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "Cannot write %s", full);
+		return NULL;
+	}
+	o = json_object_new ();
+	json_object_set_string_member (o, "path", full);
+	json_object_set_int_member (o, "width", grl_image_get_width (img));
+	json_object_set_int_member (o, "height", grl_image_get_height (img));
+	return obj (o);
+}
+
 void
 editor_server_register_destruction (LrgEditorServer *self)
 {
@@ -524,6 +665,9 @@ editor_server_register_destruction (LrgEditorServer *self)
 		{ "destruction.view", m_view },
 		{ "destruction.anchor", m_anchor },
 		{ "destruction.bake", m_bake },
+		{ "destruction.terrain2d.info", m_t2d_info },
+		{ "destruction.terrain2d.carve", m_t2d_carve },
+		{ "destruction.terrain2d.fill", m_t2d_fill },
 	};
 	gsize i;
 
