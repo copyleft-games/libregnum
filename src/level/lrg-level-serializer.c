@@ -2049,6 +2049,111 @@ parse_visual (YamlMapping *map)
 	return visual;
 }
 
+/*
+ * The node `destructible:` block (0.16.2)
+ *
+ * destructible:
+ *   kind: mesh            # mesh (default) | terrain | deformable
+ *   material: brick       # every other key is a component property;
+ *   pattern: brick        # snake_case keys become kebab-case names
+ *   chunks: 24            # aliases: chunks -> chunk-count,
+ *   depth: 1              #   depth -> hierarchy-depth,
+ *   structure: house      #   fracture -> fracture-path
+ *   strength_scale: 0.2
+ *
+ * The block is shorthand for one destruction component: it is read into a
+ * component description of the matching type (destructible-mesh3d,
+ * destructible-terrain3d, deformable3d), so the editor, the instantiation
+ * and the destruction sandbox see one model.  Saving writes the component
+ * form; the block is never written.  An unknown kind, or a node that
+ * already lists a component of that type, leaves the block out (an
+ * explicit component wins) and logs why.
+ */
+static const gchar *
+destructible_kind_type (const gchar *kind)
+{
+	if (kind == NULL || g_strcmp0 (kind, "mesh") == 0)
+		return "destructible-mesh3d";
+	if (g_strcmp0 (kind, "terrain") == 0)
+		return "destructible-terrain3d";
+	if (g_strcmp0 (kind, "deformable") == 0)
+		return "deformable3d";
+	return NULL;
+}
+
+/* A block key's component property name (caller frees). */
+static gchar *
+destructible_prop_name (const gchar *key)
+{
+	if (g_strcmp0 (key, "chunks") == 0)
+		return g_strdup ("chunk-count");
+	if (g_strcmp0 (key, "depth") == 0)
+		return g_strdup ("hierarchy-depth");
+	if (g_strcmp0 (key, "fracture") == 0)
+		return g_strdup ("fracture-path");
+	return g_strdelimit (g_strdup (key), "_", '-');
+}
+
+static void
+parse_destructible (YamlMapping *map,
+                    LrgNode     *node)
+{
+	g_autoptr(LrgComponentDesc)  desc = NULL;
+	const gchar                 *kind = NULL;
+	const gchar                 *type_name;
+	GPtrArray                   *components;
+	GList                       *keys;
+	GList                       *iter;
+	guint                        i;
+
+	/* which component the block stands for */
+	if (yaml_mapping_has_member (map, "kind"))
+		kind = yaml_mapping_get_string_member (map, "kind");
+	type_name = destructible_kind_type (kind);
+	if (type_name == NULL)
+	{
+		g_message ("Node '%s': unknown destructible kind '%s'; the block is ignored",
+		           lrg_node_get_name (node), kind != NULL ? kind : "(null)");
+		return;
+	}
+
+	/* an explicit component of the same type wins over the shorthand */
+	components = lrg_node_get_components (node);
+	for (i = 0; components != NULL && i < components->len; i++)
+	{
+		LrgComponentDesc *other = g_ptr_array_index (components, i);
+
+		if (g_strcmp0 (lrg_component_desc_get_type_name (other), type_name) == 0)
+		{
+			g_message ("Node '%s': has a %s component and a destructible block; the block is ignored",
+			           lrg_node_get_name (node), type_name);
+			return;
+		}
+	}
+
+	/* every other scalar key is a property, kebab-cased */
+	desc = lrg_component_desc_new (type_name);
+	keys = yaml_mapping_get_members (map);
+	for (iter = keys; iter != NULL; iter = iter->next)
+	{
+		const gchar      *key = iter->data;
+		YamlNode         *member = yaml_mapping_get_member (map, key);
+		g_autofree gchar *name = NULL;
+		GValue            value = G_VALUE_INIT;
+
+		if (g_strcmp0 (key, "kind") == 0 || member == NULL ||
+		    yaml_node_get_node_type (member) != YAML_NODE_SCALAR)
+			continue;
+		name = destructible_prop_name (key);
+		value_from_scalar (yaml_node_get_scalar (member), &value);
+		lrg_component_desc_set_value (desc, name, &value);
+		g_value_unset (&value);
+	}
+	g_list_free (keys);
+
+	lrg_node_add_component (node, desc);
+}
+
 static LrgComponentDesc *
 parse_component (YamlMapping *map)
 {
@@ -2298,6 +2403,7 @@ parse_node (YamlMapping *map,
 	YamlNode *visual_node;
 	YamlNode *components_node;
 	YamlNode *physics_node;
+	YamlNode *destructible_node;
 	YamlNode *scripts_node;
 	YamlNode *children_node;
 	YamlNode *prefab_node;
@@ -2404,6 +2510,12 @@ parse_node (YamlMapping *map,
 			}
 		}
 	}
+
+	/* the destructible: shorthand, after components: an explicit
+	 * component of the same type wins (see parse_destructible()) */
+	destructible_node = yaml_mapping_get_member (map, "destructible");
+	if (destructible_node != NULL && yaml_node_get_node_type (destructible_node) == YAML_NODE_MAPPING)
+		parse_destructible (yaml_node_get_mapping (destructible_node), node);
 
 	scripts_node = yaml_mapping_get_member (map, "scripts");
 	if (scripts_node != NULL && yaml_node_get_node_type (scripts_node) == YAML_NODE_SEQUENCE)

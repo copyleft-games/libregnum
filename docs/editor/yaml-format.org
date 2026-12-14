@@ -324,6 +324,34 @@ physics:
 
 Keys are written in the order above and defaults are left out where noted, so a load / save round trip is byte stable. Joint targets are node GUIDs; a joint to a node instantiated later is resolved once that node's entity exists. In prefab instances, targets inside the prefab are rewritten to the instance's GUIDs, and the whole block is one override path (=physics=). See [[file:../modules/world3d/components.org::#physics-components][the physics components]] for what each key does at runtime and [[file:../guides/physics.org::#levels][the physics guide]] for authoring.
 
+*** Destructible Block (0.16.2)
+:PROPERTIES:
+:CUSTOM_ID: destructible
+:END:
+A node's =destructible:= mapping is shorthand for one destruction component. The loader turns it into a component description of the type its =kind= names, so the editor, =lrg_level_instantiate_3d()= and the editor's destruction sandbox see an ordinary component; saving writes the component form (=components:= with =props:=), never the block. Prefabs use the same node format.
+
+#+begin_example
+nodes:
+  - name: wall
+    visual: { kind: primitive, primitive: cube }
+    destructible:
+      kind: mesh            # optional: mesh (default), terrain, deformable
+      material: brick
+      pattern: brick
+      chunks: 40
+      depth: 1
+      structure: house
+      strength_scale: 0.2
+#+end_example
+
+| =kind= | Component | Properties |
+|--------+-----------+------------|
+| =mesh= (default) | =destructible-mesh3d= | [[file:../modules/destruction/destructible-mesh.org::#component][destructible-mesh.org]] |
+| =terrain= | =destructible-terrain3d= | [[file:../modules/destruction/terrain.org::#heightfield][terrain.org]] |
+| =deformable= | =deformable3d= | [[file:../modules/destruction/deformation.org][deformation.org]] |
+
+Every other scalar key is a property of that component: =_= becomes =-= (=strength_scale= is =strength-scale=), and three short names are accepted: =chunks= (=chunk-count=), =depth= (=hierarchy-depth=), =fracture= (=fracture-path=). Values follow the =props= rules above. Mappings and sequences inside the block are skipped. An unknown =kind= leaves the block out, and so does a node whose =components:= already lists the same type (the explicit component wins); both are logged with =g_message()=. Tested by =/destructible-mesh/level-block= in =tests/test-destructible-mesh.c=.
+
 *** Scripts
 :PROPERTIES:
 :CUSTOM_ID: scripts

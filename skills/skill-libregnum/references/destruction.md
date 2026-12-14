@@ -87,6 +87,7 @@ lrg_destructible_mesh_draw (house);                                             
 - Anchors: ground (lowest point by default), `add_anchor_box`, `clear_anchors`. No anchor = it falls.
 - `LrgStressSolver` alone for any bond graph: `add_node`, `add_bond`, `solve`, `break_overloaded`, `update_islands`.
 - ECS: `destructible-mesh3d` component (material, pattern, chunk-count, hierarchy-depth, structure, strength-scale); `lrg_world3d_get_destruction()`.
+- Levels (0.16.2): a node's `destructible:` block (`kind: mesh|terrain|deformable`, then component properties; `chunks`/`depth`/`fracture` aliases, `_` -> `-`) loads as that component and saves as `components:` with `props:`. Component properties in a level always go under `props:`.
 - `LrgNavRebaker` (`set_nav_rebaker`), `LrgStaticBatch` items (`add_mesh_item`/`remove_item`), `lrg_fracture_chunk_get_contact()`.
 
 ## Dents and craters (deformation.org, terrain.org)
