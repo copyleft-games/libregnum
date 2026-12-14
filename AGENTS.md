@@ -764,7 +764,7 @@ Everything a voxel game needs; the module index is `docs/modules/voxel/index.org
 
 ### Destructible Environments (0.16.0, `src/destruction/`)
 
-One damage model for every environment; the module index is `docs/modules/destruction/index.org` (being built on `feat/destruction`, milestones M1..M8 in the plan).
+One damage model for every environment; the module index is `docs/modules/destruction/index.org`.
 
 - **Core**: `LrgDestructionMaterial` (presets, `.rdmat`), `LrgDamageEvent` (boxed; 128-byte checksummed record), the `LrgDestructible` interface (prerequisite `LrgSimStateful`), `LrgDestructionWorld` (routes events, queue + budget, contact damage, log, rollback, saves), `LrgDebrisManager`, `LrgDestructionEffects`.
 - **Order is simulation**: destructibles are served in registration order; delivery and steps snapshot (and reference) the destructibles first because signal handlers may remove some (a use-after-free here was caught by `test-destruction-world`).
