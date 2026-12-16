@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-13T15:00:00-05:00
+#+updated: 2026-12-16T09:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,18 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.16.4
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-16-4
+:END:
+Buildings that change while they stand.
+
+- *=LrgDestructibleStructure=*: named members (walls, floors, panes) over the parts of one =LrgDestructibleMesh=. Members join a standing structure and bond to what they touch at once, leave one at a time without tearing the rest down, and report how much of each still stands; =member-added= / =member-removed= signals ([[file:modules/destruction/destructible-structure.org][destructible-structure.org]]).
+- *=LrgDestructibleMesh=*: =add_part()= on a prepared mesh grows the standing graph (it used to fail); =remove_part()=, =is_part_removed()=, =get_part_chunks()=; =add_anchor_box()= after preparing anchors later parts. Restore undoes damage, not membership; a state from another membership is refused. The default ground ignores parts removed before preparing.
+- *=destructible-mesh3d=*: structures are =LrgDestructibleStructure=s. A member joining late bonds into the standing structure (it used to stand alone as =structure/GUID=); a member leaving takes only its part out (the whole structure used to be taken out and rebuilt). Members are named by GUID, else entity name; =get_destructible_structure()=, =get_member_name()=.
+- *Example*: =game-destruction='s house is a 14-member structure, the overlay names its worst member, and =--view annex= builds a pier and roof onto the standing house, then takes the pier away.
+- *Tests*: =tests/test-destructible-structure.c=; =tests/test-api-coverage.sh= counts =Since: 0.16.N= as 0.16.
 
 ** 0.16.3
 :PROPERTIES:

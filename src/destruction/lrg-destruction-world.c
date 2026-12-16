@@ -994,6 +994,18 @@ lrg_destruction_world_lookup (LrgDestructionWorld *self,
 	return item != NULL ? item->destructible : NULL;
 }
 
+void
+lrg_destruction_world_refresh_private (LrgDestructionWorld *world,
+                                       LrgDestructible     *destructible)
+{
+	Item *item;
+
+	g_return_if_fail (LRG_IS_DESTRUCTION_WORLD (world));
+	item = g_hash_table_lookup (world->by_id, lrg_destructible_get_destructible_id (destructible));
+	if (item != NULL && item->destructible == destructible)
+		refresh_bounds (world, item);
+}
+
 GPtrArray *
 lrg_destruction_world_query_box (LrgDestructionWorld *self,
                                  const gdouble       *min,

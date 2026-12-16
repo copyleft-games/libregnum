@@ -1,0 +1,297 @@
+#+title: LrgDestructibleStructure - Buildings of Named Members
+#+description: Buildings in libregnum 0.16.4: LrgDestructibleStructure names the parts of one LrgDestructibleMesh, lets members join while the structure stands (bonded to what they touch at once) and leave one at a time without tearing the rest down, and reports per member how much still stands; the destructible-mesh3d component's structures are built on it.
+#+authors: Zach Podbielniak
+#+created: 2026-12-16
+#+version: 0.16.4
+
+* LrgDestructibleStructure
+:PROPERTIES:
+:CUSTOM_ID: destructible-structure
+:END:
+=LrgDestructibleStructure= (=src/destruction/lrg-destructible-structure.h=, final GObject, 0.16.4) is a building made of *named members*: the walls, floors, pillars and panes of one [[file:destructible-mesh.org][LrgDestructibleMesh]]. Each member is one part of that mesh, so one [[file:stress-solver.org][stress graph]] carries them all: a wall stands on a slab, a slab rests on its walls, a roof hangs from the wall it is bonded to.
+
+The mesh alone already makes a structure out of parts (=lrg_destructible_mesh_add_part()=). The structure adds what a game needs once the building is more than a fixed prop:
+
+- *Names.* Members are found by name, not by part index: "the east wall", "pane-3". A chunk index from a pick or a body lookup tells which member was hit (=lrg_destructible_structure_get_chunk_member()=).
+- *Building while it stands.* A member added to a standing structure joins the graph at once, bonded to every attached chunk its faces lie on, anchored by the same ground and boxes. A player building an annex, a level streaming in the next room, a scripted repair: the new piece carries and is carried from the next step.
+- *Taking one member away.* =lrg_destructible_structure_remove_member()= takes one member out in place: its standing chunks go, the rest keeps its state, damage and bodies, and what hung only from the member falls at the next step.
+- *Per member reports.* =lrg_destructible_structure_count_member_chunks()= says how much of a member still stands ("the east wall is 40 % down"); the =member-added= and =member-removed= signals tell editors and scripts when the building changes.
+
+The structure is a handle, not a destructible: its mesh (=lrg_destructible_structure_get_mesh()=) is what goes into the [[file:destruction-world.org][LrgDestructionWorld]], what draws, and what saves its rollback state.
+
+#+caption: game-destruction --view annex: an annex built onto the standing house (left), and the same annex after its pier was taken away (right): the roof breaks off the house's wall and falls; the house stands.
+[[file:../../examples/images/game-destruction-annex.png]]
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Members and parts
+:PROPERTIES:
+:CUSTOM_ID: concepts-members
+:END:
+=lrg_destructible_structure_new (id)= makes a structure and its empty mesh; the mesh's destructible id is the structure's id (the destruction world, the debris manager and saved states know it by that). =lrg_destructible_structure_add_member (structure, name, fracture, material, matrix, error)= adds one part to the mesh ([[file:destructible-mesh.org::#concepts-parts][lrg_destructible_mesh_add_part()]]: a built fracture, its material, a rigid source-to-world matrix) and records its name. Part indices never move: a member that leaves keeps its part (removed) in the mesh, and a name that left may be used again (it gets a new part).
+
+#+begin_example
+ structure "house"                              its mesh (one stress graph)
+ ┌───────────────────────────────┐              ┌─────────────────────────────────┐
+ │ names   part -> member        │              │ part 0  chunks 0 .. 39   ATTACHED│
+ │   0  ground-front             │   add/remove │ part 1  chunks 40 .. 79  ATTACHED│
+ │   1  ground-back              │ ───────────▶ │ ...                              │
+ │   ...                         │              │ part 14 chunks 323 .. 325 GONE   │
+ │  14  (left: annex-pier)       │              │         (removed: never stands)  │
+ │  15  annex-roof               │              │ part 15 chunks 326 .. 333        │
+ └───────────────────────────────┘              └─────────────────────────────────┘
+#+end_example
+
+*** Standing
+:PROPERTIES:
+:CUSTOM_ID: concepts-standing
+:END:
+A structure *stands* once its mesh is prepared: =lrg_destruction_world_add()= with its mesh, or =lrg_destructible_mesh_prepare()=. Members added before that are bonded when it is prepared, all at once, exactly as a mesh built with =add_part()= alone (the same graph, bond for bond). =lrg_destructible_structure_is_standing()= says which.
+
+*** Joining a standing structure
+:PROPERTIES:
+:CUSTOM_ID: concepts-join
+:END:
+A member added while the structure stands is built into the standing graph at once (0.16.4, =lrg_destructible_mesh_add_part()= on a prepared mesh):
+
+1. its chunks and their stress nodes are appended (the chunks already there keep their indices);
+2. the bonds inside it, from its fracture;
+3. bonds between each of its chunks and every *attached* chunk of another part whose faces lie on it (within #LrgDestructibleMesh:bond-tolerance), with the weaker material's strengths; chunks that broke off or fell have left their rest place and do not bond;
+4. anchors: the ground height the mesh stood with (it does not move) and every anchor box, including boxes added after preparing ([[file:destructible-mesh.org::#concepts-anchors][anchors]]);
+5. static bodies, collision-mesh instances and nav-rebaker solids for its chunks; the destruction world's index takes the larger bounds at once (an event this tick reaches the new member); the graph is marked to solve again at the next step.
+
+A member bonds only to what stands when it joins: no bond to a chunk that is gone or falling at that moment, and restoring the structure later does not add one (the restored chunk stands beside the member, unbonded). Build onto undamaged parts, or restore before building. On an undamaged structure the bonds are the same pairs a structure built at once would have, in another order; a grown structure and one built at once are therefore not bit-identical (the solver sums in bond order). Peers in a networked game add the same members at the same tick in the same order, and get the same result (=tests/test-destructible-structure.c= checks a grown structure twice, byte for byte).
+
+A member must not be built into space that is already taken: a falling cluster that sagged into a gap is pushed out by the new member's static bodies, often violently. Build into free space, or restore first.
+
+*** Leaving
+:PROPERTIES:
+:CUSTOM_ID: concepts-leave
+:END:
+=lrg_destructible_structure_remove_member()= (=lrg_destructible_mesh_remove_part()= underneath) takes a member out in place:
+
+- its *attached* chunks become =LRG_DESTRUCTION_CHUNK_GONE= without dust or debris; their nodes leave the graph (and with them every bond to the rest), their static bodies, collision instances and nav solids go;
+- its chunks that were already *falling* stay debris: they are no longer the structure's, but they fall on;
+- the rest keeps its state, damage, bodies and chunk indices; whatever hung only from the member falls at the next step (the islands are found again);
+- the overall state (#LrgDestructibleState) counts only members: a structure whose remaining members all stand is =INTACT= again.
+
+Removing a member before the structure stands leaves it out: preparing still makes its chunks (indices stay stable) but drops them at once, and the default ground is the lowest point of the members that remain.
+
+*** Restore and rollback
+:PROPERTIES:
+:CUSTOM_ID: concepts-restore
+:END:
+Restoring (=lrg_destructible_restore()=, =lrg_destruction_world_restore_all()=) undoes *damage*, not *edits*: every member still in the structure stands whole again, members that left stay out, members that joined stay in. Membership is not simulation state: a state saved while a member stood does not load after it left (=LRG_DESTRUCTION_ERROR_CORRUPT=: a chunk of a removed part would stand again), and one saved before a member joined does not load after (the chunk count differs). A rollback session therefore changes membership only at ticks every peer has confirmed, or rebuilds the structure before loading.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+*** Functions
+:PROPERTIES:
+:CUSTOM_ID: api-functions
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_destructible_structure_new (id)= | a structure without members, and its mesh (id = the mesh's destructible id) |
+| =lrg_destructible_structure_get_id()= | the id |
+| =lrg_destructible_structure_get_mesh()= | the =LrgDestructibleMesh= (transfer none): add it to the world, set anchors and strength, draw it |
+| =lrg_destructible_structure_is_standing()= | the mesh is prepared |
+| =lrg_destructible_structure_add_member (self, name, fracture, material, matrix, error)= | a member; =FALSE= with =LRG_DESTRUCTION_ERROR_DUPLICATE= (name in use) or =LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT= (empty or invalid UTF-8 name, unbuilt fracture, non-rigid matrix); nothing changes on failure |
+| =lrg_destructible_structure_remove_member (self, name)= | takes it out in place; =FALSE= for no such member |
+| =lrg_destructible_structure_has_member (self, name)=, =lrg_destructible_structure_get_member_count()= | current members |
+| =lrg_destructible_structure_list_members()= | names in joining order (=g_strfreev()=) |
+| =lrg_destructible_structure_get_member_part (self, name)= | its part, or =LRG_STRESS_SOLVER_NONE= |
+| =lrg_destructible_structure_get_part_member (self, part)= | the member a part is, =NULL= for one that left |
+| =lrg_destructible_structure_get_chunk_member (self, chunk)= | the member a chunk came from (=NULL= before standing) |
+| =lrg_destructible_structure_count_member_chunks (self, name, state)= | the member's chunks in a state (0 before standing) |
+
+The mesh functions it builds on (0.16.4):
+
+| Function | Description |
+|----------+-------------|
+| =lrg_destructible_mesh_add_part()= | now also on a prepared mesh: grows the standing graph |
+| =lrg_destructible_mesh_remove_part (self, part)= | takes a part out in place |
+| =lrg_destructible_mesh_is_part_removed (self, part)= | |
+| =lrg_destructible_mesh_get_part_chunks (self, part, &first, &count)= | a part's chunk range (prepared meshes) |
+| =lrg_destructible_mesh_add_anchor_box()= | now also after preparing: anchors parts added later |
+
+*** Properties
+:PROPERTIES:
+:CUSTOM_ID: api-properties
+:END:
+| Property | Type | Access | Meaning |
+|----------+------+--------+---------|
+| =id= | string | construct-only | the structure's (and its mesh's) id |
+| =mesh= | =LrgDestructibleMesh= | read | the mesh |
+| =member-count= | uint | read, notifies | current members |
+
+*** Signals
+:PROPERTIES:
+:CUSTOM_ID: api-signals
+:END:
+| Signal | Arguments | When |
+|--------+-----------+------|
+| =member-added= | =name=, =part= | after a member joined (the graph has grown if it stands) |
+| =member-removed= | =name=, =part= | after a member left (its part is removed) |
+
+** The destructible-mesh3d component
+:PROPERTIES:
+:CUSTOM_ID: component
+:END:
+Entities whose =destructible-mesh3d= component names the same =structure= are members of one =LrgDestructibleStructure= per =LrgWorld3D= (object data on the world). Each joins as a member named by its entity's GUID (levels give every node one); without a GUID by its entity name while no member has it, else =member-<part>=. The members joining in the same tick stand together from the next fixed update, so a level's building is bonded at once, as before. Since 0.16.4:
+
+- an entity joining later *bonds into the standing structure* (before, it stood alone as =structure/GUID=); its =anchors= boxes anchor its own part, and the structure keeps the =strength-scale= it stood with;
+- a member leaving the world *takes only its own part out*; the other members stand on (before, the whole structure was taken out and rebuilt without it at the next fixed update); the last member out takes the structure out of the destruction world;
+- =lrg_destructible_mesh_component_get_destructible_structure()= gives the structure (=NULL= without one) and =lrg_destructible_mesh_component_get_member_name()= the entity's member name.
+
+** Worked examples
+:PROPERTIES:
+:CUSTOM_ID: examples
+:END:
+*** A house that grows
+:PROPERTIES:
+:CUSTOM_ID: example-grow
+:END:
+A slab stands; a wall is built onto it while it stands, and bonds to it at once.
+
+#+begin_src c
+static gboolean
+build_on (LrgDestructionWorld       *world,
+          LrgDestructibleStructure  *house,
+          GError                   **error)
+{
+	g_autoptr(LrgDestructionMaterial) concrete = lrg_destruction_material_new_preset ("concrete", NULL);
+	g_autoptr(LrgFracture)            slab = lrg_fracture_new ();
+	g_autoptr(LrgFracture)            wall = lrg_fracture_new ();
+	const gfloat                      slab_half[3] = { 3.0f, 0.2f, 1.0f };
+	const gfloat                      wall_half[3] = { 2.0f, 1.5f, 0.15f };
+	gfloat                            m[16];
+
+	lrg_fracture_set_box (slab, slab_half, NULL);
+	g_object_set (slab, "chunk-count", 6, NULL);
+	lrg_fracture_set_box (wall, wall_half, NULL);
+	g_object_set (wall, "chunk-count", 12, NULL);
+	if (!lrg_fracture_build (slab, error) || !lrg_fracture_build (wall, error))
+		return FALSE;
+
+	/* the floor stands on its own */
+	lrg_math3d_identity (m);
+	m[13] = 0.2f;
+	if (!lrg_destructible_structure_add_member (house, "floor", slab, concrete, m, error) ||
+	    !lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (lrg_destructible_structure_get_mesh (house)), error))
+		return FALSE;
+
+	/* later: a wall joins the standing house, bonded to the floor */
+	m[13] = 0.4f + 1.5f;
+	return lrg_destructible_structure_add_member (house, "wall", wall, concrete, m, error);
+}
+#+end_src
+
+*** What was hit, and how much is left
+:PROPERTIES:
+:CUSTOM_ID: example-report
+:END:
+#+begin_src c
+static void
+report_hit (LrgDestructibleStructure *house,
+            guint                     chunk)
+{
+	const gchar *member = lrg_destructible_structure_get_chunk_member (house, chunk);
+	guint        part;
+	guint        count = 0;
+	guint        standing;
+
+	if (member == NULL)
+		return;
+	part = lrg_destructible_structure_get_member_part (house, member);
+	lrg_destructible_mesh_get_part_chunks (lrg_destructible_structure_get_mesh (house), part, NULL, &count);
+	standing = lrg_destructible_structure_count_member_chunks (house, member, LRG_DESTRUCTION_CHUNK_ATTACHED);
+	g_print ("hit %s: %u of %u chunks still stand\n", member, standing, count);
+}
+#+end_src
+
+*** Demolishing one member
+:PROPERTIES:
+:CUSTOM_ID: example-remove
+:END:
+#+begin_src c
+static void
+on_member_removed (LrgDestructibleStructure *house,
+                   const gchar              *name,
+                   guint                     part,
+                   gpointer                  user_data)
+{
+	g_print ("%s left %s (part %u)\n", name, lrg_destructible_structure_get_id (house), part);
+}
+
+static void
+demolish (LrgDestructibleStructure *house)
+{
+	g_signal_connect (house, "member-removed", G_CALLBACK (on_member_removed), NULL);
+	/* the pier goes; what rested only on it falls at the next step */
+	lrg_destructible_structure_remove_member (house, "annex-pier");
+}
+#+end_src
+
+*** In the example
+:PROPERTIES:
+:CUSTOM_ID: example-annex
+:END:
+=examples/game-destruction.c= builds its house as a structure of 14 members (=ground-front= .. =roof=, =pane-1= .. =pane-4=); its HUD shows the most damaged member. =--view annex= builds a pier and then a roof slab onto the standing house (frames 20 and 40: the roof bonds to the house's east wall and to the pier's top), and takes the pier away at frame 120: the roof's bond to the wall cannot carry it alone, so it breaks off and falls, and the house stands. Its =--self-test= checks that the roof stood, that the pier left, that the house still stands and that a restore gives back the 14-member house.
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+Joining costs the new member's contact search against every chunk of the structure (box-rejected pairs first, then face clipping for the boxes that touch): about what preparing costs for that member, and a static body per new chunk. Leaving costs one pass over the member's chunks and the island search. Neither re-solves anything until the next step. Members that left keep their (gone) chunks and nodes: a structure that is edited for hours grows; rebuild it from its members if that matters.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *Do not build into occupied space.* A member placed where a falling cluster or another member is pushes it out with its static bodies; parts must not overlap ([[file:destructible-mesh.org::#pitfalls][mesh pitfalls]]).
+- *Membership is not rollback state.* Change members only at ticks every peer has confirmed; older states are refused, not merged.
+- *Restore does not undo edits*: a game that wants the original building back removes the members it added and adds the ones it removed (the example's =town_restore()= does).
+- *The ground does not move*: a structure prepared with its default ground keeps that height for members that join later; give members below it an anchor box.
+- *Strength scale is the structure's*: a member does not bring its own (the component ignores a late joiner's =strength-scale=).
+- *Members bond to what stands when they join*: built onto a damaged wall, a member is not bonded to the missing chunks, even after a restore.
+- *Signal handlers may change the structure*: =member-removed= and the world's =state-changed= run while a member leaves; the component copes with a handler despawning other members, and code of your own that holds a member name across the call should copy it first.
+
+** Using it from the editor
+:PROPERTIES:
+:CUSTOM_ID: editor
+:END:
+Nodes with the same =structure= name in their =destructible-mesh3d= component (or =destructible:= block) are members of one structure when the level plays; the Destruction panel's sandbox bakes and detonates them ([[file:../../editor/destruction-tools.org][destruction-tools.org]]).
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-destructible-structure.c=:
+
+- *members*: names, parts and lookups before and after standing; the signals and the =member-count= notification; properties; refused members (a duplicate, empty, missing or invalid UTF-8 name, an unbuilt fracture, a skewed matrix) leaving the mesh unchanged; a name used again after it left;
+- *late-join*: a wall joining a standing slab, with nodes, static bodies, nav solids and collision for its chunks at once, the slab's chunk indices unchanged, the same bond pairs as the structure built at once, and the wall standing on the slab;
+- *late-anchor*: an anchor box added after preparing anchoring a later member and leaving the standing chunks as they were;
+- *leave*: a wall leaving a standing three-member house (no debris, no nav solids), the roof it carried falling, the floor standing, a state from before it left refused and one from after round-tripping, restore keeping it out (and the house intact without it);
+- *leave-while-falling*: a member whose chunks are falling leaving (they fall on), and a new member joining the damaged structure;
+- *leave-before-standing*: a member removed before preparing never standing, and the ground moving to the members that remain;
+- *grow-determinism*: a structure grown member by member and blasted twice, byte-identical states;
+- *component-late-join*: entities joining a standing structure bonded into it (one destructible in the world), members named by entity name without GUIDs, a taken name falling back to =member-<part>=, and a member leaving taking only its part;
+- *component-reentrant-leave*: a =member-removed= handler despawning the other member while the first leaves (the record goes away under the outer leave), the structure leaving the world;
+- *component-refused-join*: a join refused for a GUID already a member changing nothing (the ground anchor, the strength scale, the part count).
+
+*late-join* also checks that the world's index finds the new member before the next step.
+
+=tests/test-destructible-mesh.c= covers a prepared mesh taking a part and the component's structure members leaving before and after it stands (the others stay members; the last one out takes it out of the world). =examples/game-destruction.c --self-test= runs the annex.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:destructible-mesh.org][LrgDestructibleMesh]]: parts, anchors, clusters, the rollback state
+- [[file:stress-solver.org][LrgStressSolver]]
+- [[file:destruction-world.org][LrgDestructionWorld]]
+- [[file:../../examples/game-destruction.org][game-destruction]]: the annex view

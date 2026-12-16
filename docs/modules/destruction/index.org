@@ -120,6 +120,7 @@ Register destructibles with =lrg_destruction_world_add()=; the guide [[file:../.
 - [[file:effects.org][Effects]]: =LrgDestructionEffects=, the effect requests, decals, sounds, shake.
 - [[file:stress-solver.org][The stress solver]]: =LrgStressSolver=, bonds, loads, breaking, islands.
 - [[file:destructible-mesh.org][Fractured meshes and structures]]: =LrgDestructibleMesh=, parts, anchors, clusters, shards, the =destructible-mesh3d= component.
+- [[file:destructible-structure.org][Structures of named members]]: =LrgDestructibleStructure= (0.16.4), members joining a standing building and leaving it one at a time, per member reports.
 - [[file:deformation.org][Deformation]]: =LrgDeformableMesh=, dents from energy, shells, vehicles, tearing, the =deformable3d= component.
 - [[file:terrain.org][Terrain craters]]: =LrgDestructibleTerrain=, the crater formula, scorch, heightfield bodies.
 - [[file:performance.org][Performance]]: the =lrg-bench= scenarios, measured costs, what scales with what, the budgets.

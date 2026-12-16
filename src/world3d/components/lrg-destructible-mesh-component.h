@@ -25,6 +25,7 @@
 #include "../../ecs/lrg-component.h"
 #include "../../physics/lrg-fracture.h"
 #include "../../destruction/lrg-destructible-mesh.h"
+#include "../../destruction/lrg-destructible-structure.h"
 
 G_BEGIN_DECLS
 
@@ -84,6 +85,36 @@ LrgDestructibleMesh * lrg_destructible_mesh_component_get_destructible (LrgDestr
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_destructible_mesh_component_get_part (LrgDestructibleMeshComponent *self);
+
+/**
+ * lrg_destructible_mesh_component_get_destructible_structure:
+ * @self: an #LrgDestructibleMeshComponent
+ *
+ * The structure this entity is a member of, when the component has a
+ * #LrgDestructibleMeshComponent:structure and has joined: ask it which
+ * member a chunk belongs to, how much of each member stands, or watch
+ * members join and leave.
+ *
+ * Returns: (transfer none) (nullable): the world's
+ *   #LrgDestructibleStructure of that name, or %NULL
+ *
+ * Since: 0.16.4
+ */
+LRG_AVAILABLE_IN_ALL
+LrgDestructibleStructure * lrg_destructible_mesh_component_get_destructible_structure (LrgDestructibleMeshComponent *self);
+
+/**
+ * lrg_destructible_mesh_component_get_member_name:
+ * @self: an #LrgDestructibleMeshComponent
+ *
+ * Returns: (transfer none) (nullable): this entity's member name in its
+ *   structure (its GUID; without one its name when that is free, else
+ *   "member-" and its part index), or %NULL when it is not a member
+ *
+ * Since: 0.16.4
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_destructible_mesh_component_get_member_name (LrgDestructibleMeshComponent *self);
 
 /**
  * lrg_destructible_mesh_component_join:

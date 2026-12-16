@@ -169,6 +169,26 @@ build_house (void)
 
 The stress overlay (=--view stress=, the editor's Stress button) colours every bond by load: look at it when something stands that should fall, or falls that should stand.
 
+When the building changes while it stands (a player adds a room, a script takes a wall away), give its parts names with an [[file:../modules/destruction/destructible-structure.org][LrgDestructibleStructure]] (0.16.4): a member added to the standing house bonds to what it touches at once, and a member removed takes only itself out; what hung from it falls.
+
+#+begin_src C
+static void
+add_porch (LrgDestructibleStructure *house,
+           LrgFracture              *porch_roof,
+           LrgDestructionMaterial   *concrete,
+           const gfloat             *at)
+{
+	g_autoptr(GError) error = NULL;
+
+	/* the house stands: the porch roof bonds to its wall now */
+	if (!lrg_destructible_structure_add_member (house, "porch-roof", porch_roof, concrete, at, &error))
+		g_warning ("porch: %s", error->message);
+}
+#+end_src
+
+#+caption: =game-destruction --view annex=: a pier and roof built onto the standing house; without the pier the roof breaks off
+[[file:../examples/images/game-destruction-annex.png]]
+
 ** Step 4: craters in terrain
 :PROPERTIES:
 :CUSTOM_ID: step-craters

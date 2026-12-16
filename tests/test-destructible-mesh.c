@@ -116,10 +116,18 @@ test_prepare (void)
 	g_assert_null (lrg_destructible_mesh_get_chunk (mesh, 999, NULL));
 	g_assert_cmpint (lrg_destructible_mesh_get_chunk_state (mesh, 999), ==, LRG_DESTRUCTION_CHUNK_GONE);
 
-	/* a prepared destructible takes no more parts */
-	g_assert_cmpuint (lrg_destructible_mesh_add_part (mesh, f, brick, NULL, &error), ==, LRG_STRESS_SOLVER_NONE);
-	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT);
-	g_clear_error (&error);
+	/* a prepared destructible takes more parts (0.16.4): they grow the
+	 * graph; the growth itself is tested in test-destructible-structure */
+	{
+		guint before = lrg_destructible_mesh_get_chunk_count (mesh);
+		gfloat away[16];
+
+		place (20.0f, 1.5f, 0.0f, away);
+		g_assert_cmpuint (lrg_destructible_mesh_add_part (mesh, f, brick, away, &error), ==, 1);
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_destructible_mesh_get_chunk_count (mesh), ==, before + lrg_fracture_get_chunk_count (f));
+		g_assert_cmpuint (lrg_stress_solver_get_node_count (s), ==, lrg_destructible_mesh_get_chunk_count (mesh));
+	}
 	/* nor unbuilt fractures or skewed matrices */
 	g_assert_cmpuint (lrg_destructible_mesh_add_part (empty, unbuilt, brick, NULL, &error), ==, LRG_STRESS_SOLVER_NONE);
 	g_clear_error (&error);
@@ -1034,6 +1042,7 @@ test_component_structure_leaving (void)
 	LrgEntity3D           *ents[3];
 	LrgDestructibleMeshComponent *dcs[3];
 	LrgMeshRendererComponent     *cubes[3];
+	LrgDestructibleMesh          *mesh;
 	guint                  i;
 
 	ents[0] = a;
@@ -1053,30 +1062,42 @@ test_component_structure_leaving (void)
 		lrg_world3d_add_entity (world, ents[i]);
 	}
 	/* all three join in the first tick; a leaves before the structure
-	 * stands */
+	 * stands: b and c stay members of the same structure */
 	lrg_world3d_step (world, (gfloat) STEP);
 	g_assert_nonnull (lrg_destructible_mesh_component_get_destructible (dcs[0]));
+	g_assert_nonnull (lrg_destructible_mesh_component_get_member_name (dcs[0]));
 	lrg_world3d_remove_entity (world, a);
-	g_assert_null (lrg_destructible_mesh_component_get_destructible (dcs[1]));
-	g_assert_true (lrg_component_get_enabled (LRG_COMPONENT (cubes[1])));
-	/* b and c form a new structure that stands */
+	g_assert_null (lrg_destructible_mesh_component_get_member_name (dcs[0]));
+	g_assert_nonnull (lrg_destructible_mesh_component_get_destructible (dcs[1]));
+	g_assert_false (lrg_component_get_enabled (LRG_COMPONENT (cubes[1])));
+	g_assert_cmpuint (lrg_destructible_structure_get_member_count (
+	                      lrg_destructible_mesh_component_get_destructible_structure (dcs[1])), ==, 2);
+	/* the structure stands without a's part */
 	for (i = 0; i < 4; i++)
 		lrg_world3d_step (world, (gfloat) STEP);
-	g_assert_nonnull (lrg_destructible_mesh_component_get_destructible (dcs[1]));
-	g_assert_true (lrg_destructible_mesh_component_get_destructible (dcs[1]) ==
-	               lrg_destructible_mesh_component_get_destructible (dcs[2]));
-	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (lrg_destructible_mesh_component_get_destructible (dcs[1])), ==, 2);
-	g_assert_true (lrg_destructible_mesh_is_prepared (lrg_destructible_mesh_component_get_destructible (dcs[1])));
+	mesh = lrg_destructible_mesh_component_get_destructible (dcs[1]);
+	g_assert_nonnull (mesh);
+	g_assert_true (mesh == lrg_destructible_mesh_component_get_destructible (dcs[2]));
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (mesh), ==, 3);
+	g_assert_true (lrg_destructible_mesh_is_part_removed (mesh, 0));
+	g_assert_true (lrg_destructible_mesh_is_prepared (mesh));
 	g_assert_false (lrg_component_get_enabled (LRG_COMPONENT (cubes[2])));
+	g_assert_cmpint (lrg_destructible_get_state (LRG_DESTRUCTIBLE (mesh)), ==, LRG_DESTRUCTIBLE_STATE_INTACT);
 
-	/* c leaves the standing structure: b is released and stands alone */
+	/* c leaves the standing structure: b stands on in the same mesh */
 	lrg_world3d_remove_entity (world, c);
+	g_assert_true (lrg_destructible_mesh_component_get_destructible (dcs[1]) == mesh);
+	g_assert_true (lrg_destructible_mesh_is_part_removed (mesh, 2));
+	g_assert_cmpuint (lrg_destruction_world_get_count (lrg_world3d_get_destruction (world)), ==, 1);
+	for (i = 0; i < 4; i++)
+		lrg_world3d_step (world, (gfloat) STEP);
+	g_assert_true (lrg_destructible_mesh_component_get_destructible (dcs[1]) == mesh);
+	g_assert_cmpuint (lrg_destructible_mesh_count_chunks (mesh, LRG_DESTRUCTION_CHUNK_ATTACHED), >, 0);
+
+	/* the last member out takes the structure out of the world */
+	lrg_world3d_remove_entity (world, b);
 	g_assert_null (lrg_destructible_mesh_component_get_destructible (dcs[1]));
 	g_assert_cmpuint (lrg_destruction_world_get_count (lrg_world3d_get_destruction (world)), ==, 0);
-	for (i = 0; i < 4; i++)
-		lrg_world3d_step (world, (gfloat) STEP);
-	g_assert_nonnull (lrg_destructible_mesh_component_get_destructible (dcs[1]));
-	g_assert_cmpuint (lrg_destruction_world_get_count (lrg_world3d_get_destruction (world)), ==, 1);
 }
 
 int

@@ -73,6 +73,12 @@ Two rules keep states comparable across machines and rollbacks:
 - *No handles in state.* Body ids of the dynamics world are allocation details (a rollback or a peer hands out different ones); the debris manager does not save them, and owners hand rebuilt bodies to their pieces with =lrg_debris_manager_rebind_piece()=.
 - *Rest is state.* How long a body has been still decides when it sleeps, and sleeping decides when debris settles: owners save each body's rest with its pose.
 
+*** Structure membership
+:PROPERTIES:
+:CUSTOM_ID: state-membership
+:END:
+Which parts a mesh has ([[file:destructible-structure.org][LrgDestructibleStructure]] members joining and leaving, =lrg_destructible_mesh_add_part()= and =remove_part()= on a standing mesh, 0.16.4) is not simulation state. A state saved before a part joined (another chunk count) or while a removed part stood fails to load with =LRG_DESTRUCTION_ERROR_CORRUPT=, so a rollback window cannot span a membership change: change members only at ticks every peer has confirmed, the same tick and order everywhere. The other direction is not detected: a state saved after a removal loads into a mesh that never removed the part, whose chunks then come back gone. Keep membership changes in your own message stream and replay them before loading.
+
 ** Mid-stream saves and goldens
 :PROPERTIES:
 :CUSTOM_ID: net-replay-golden

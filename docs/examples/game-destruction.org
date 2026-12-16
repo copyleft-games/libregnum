@@ -16,7 +16,7 @@
 
 =examples/game-destruction.c= is the 3D side of the [[file:../modules/destruction/index.org][destruction module]]:
 
-- a two-storey building of 14 parts: brick walls with windows and a door, concrete floor slabs, glass panes, all one [[file:../modules/destruction/destructible-mesh.org][LrgDestructibleMesh]] carried by one stress graph (game strength 0.2 of real brick);
+- a two-storey building of 14 named members (=ground-front= .. =roof=, =pane-1= .. =pane-4=): brick walls with windows and a door, concrete floor slabs, glass panes, all one [[file:../modules/destruction/destructible-structure.org][LrgDestructibleStructure]] whose [[file:../modules/destruction/destructible-mesh.org][LrgDestructibleMesh]] is carried by one stress graph (game strength 0.2 of real brick); the overlay names its most damaged member;
 - a wooden fence that splinters, a ruin of stone pillars under a lintel, a concrete barrier;
 - an [[file:../modules/destruction/terrain.org][LrgDestructibleTerrain]] town square that takes craters, with a scorch layer;
 - a car whose panels are an [[file:../modules/destruction/deformation.org][LrgDeformableMesh]] following its body (2 mm steel shell);
@@ -34,18 +34,19 @@
 ./build/release/examples/game-destruction
 ./build/release/examples/game-destruction --view collapse --frames 220 --screenshot collapse.png
 ./build/release/examples/game-destruction --view stress --frames 30 --screenshot stress.png
+./build/release/examples/game-destruction --view annex --frames 100 --screenshot annex.png
 ./build/release/examples/game-destruction --tour
 ./build/release/examples/game-destruction --self-test
 #+end_src
 
 | Option | Meaning |
 |--------+---------|
-| =--view NAME= | =overview=, =building=, =collapse= (the whole front blown out: the building topples), =glass=, =fence=, =pillars=, =stress= (the bond overlay), =debris=, =crater=, =deform= (the car rammed) |
+| =--view NAME= | =overview=, =building=, =collapse= (the whole front blown out: the building topples), =glass=, =fence=, =pillars=, =stress= (the bond overlay), =debris=, =crater=, =deform= (the car rammed), =annex= (a pier and a roof built onto the standing house, then the pier taken away) |
 | =--screenshot FILE=, =--frames N= | fixed 1/60 s steps, save a PNG after N frames and exit |
 | =--width=, =--height= | window size (default 1920 x 1080) |
 | =--unlit= | draw without the light set |
 | =--tour= | visit every view in turn, each with its scripted events for 300 frames (5 s), the town restored between views; input is off and the overlay names the view; with =--screenshot= the shot is taken after =--frames= frames of the whole tour |
-| =--self-test= | run the collapse headless and check that it broke, then the tour's sequence (every view's script for 90 frames, a restore before each that must stand the building up whole), exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
+| =--self-test= | run the collapse headless and check that it broke, then the tour's sequence (every view's script for 90 frames, a restore before each that must stand the building up whole), then the annex (the roof stands on the pier and the house, the pier leaves, the house stands, a restore gives back the 14-member house), exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
 
 Keys: right mouse drag or arrows orbit, the wheel zooms, a left click fires the current tool where the mouse points, 1-4 pick the tool, Tab toggles the stress overlay, R restores everything.
 
@@ -57,6 +58,7 @@ Keys: right mouse drag or arrows orbit, the wheel zooms, a left click fires the 
 - *Craters*: rockets on the square dig bowl-and-rim craters, scorched; [[file:images/game-destruction-crater.png]]
 - *Dents*: the car crumples where it is rammed and keeps the shape; [[file:images/game-destruction-deform.png]]
 - *Glass, splinters, pillars*: every material its own pattern (radial shards, grain-aligned splinters, Voronoi stone).
+- *Building onto a standing house*: the annex view adds a concrete pier and then a roof slab to the house while it stands; the roof bonds to the house's east wall and to the pier's top at once and stands on both. At frame 120 the pier leaves the structure: the roof's bond to the wall alone cannot carry it, so it breaks off and falls, and the house is untouched. Restoring takes the annex out again (a restore undoes damage, not edits).
 
 ** Every view
 :PROPERTIES:
@@ -80,12 +82,14 @@ Each =--view= at =--frames 150= (the same shots the =--tour= passes through):
 [[file:images/game-destruction-debris.png]]
 #+caption: determinism: two runs from the same events, 0 pixels apart
 [[file:images/game-destruction-determinism.png]]
+#+caption: annex at frames 100 and 170: built onto the standing house and standing on its pier (left); the pier taken away, the roof broken off and fallen, the house whole (right)
+[[file:images/game-destruction-annex.png]]
 
 ** How it is built
 :PROPERTIES:
 :CUSTOM_ID: game-destruction-built
 :END:
-One =LrgDestructionWorld= on one =LrgDynamicsWorld= (ground plane, a safety plane below). Parts are boxes cut by window masks and fractured with the material's pattern (=fractured()=, =wall_with_windows()=); =add_part()= adds them to one mesh, whose =prepare()= bonds touching faces. Tools turn into =LrgDamageEvent=s (=fire()=) applied through the world; each frame steps the dynamics, then the destruction world, then draws terrain, the car and each mesh (=lrg_destructible_mesh_draw()=) with an =LrgLightSet=. The stress overlay draws every bond from its solver coloured by load.
+One =LrgDestructionWorld= on one =LrgDynamicsWorld= (ground plane, a safety plane below). Parts are boxes cut by window masks and fractured with the material's pattern (=fractured()=, =wall_with_windows()=); the house's =add_member()= adds them as named members of one =LrgDestructibleStructure= (the fence, ruin and barrier use =add_part()= on plain meshes), and preparing bonds touching faces. =annex_add()= builds members onto the standing house, =town_restore()= takes them out again before restoring, and =worst_member()= feeds the overlay from =lrg_destructible_structure_count_member_chunks()=. Tools turn into =LrgDamageEvent=s (=fire()=) applied through the world; each frame steps the dynamics, then the destruction world, then draws terrain, the car and each mesh (=lrg_destructible_mesh_draw()=) with an =LrgLightSet=. The stress overlay draws every bond from its solver coloured by load.
 
 ** See also
 :PROPERTIES:

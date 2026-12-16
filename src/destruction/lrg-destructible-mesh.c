@@ -59,6 +59,7 @@ typedef struct
 	guint8                  surface[4];
 	guint8                  interior[4];
 	guint                   interior_material;
+	gboolean                removed;      /* taken out: its chunks never stand again */
 } Part;
 
 typedef struct
@@ -263,6 +264,13 @@ is_rigid (const gfloat *m)
  * ========================================================================== */
 
 static void remove_all_bodies (LrgDestructibleMesh *self);
+static void remove_static (LrgDestructibleMesh *self, Chunk *c);
+static void ensure_statics (LrgDestructibleMesh *self);
+static void sync_collision (LrgDestructibleMesh *self);
+static LrgDestructibleState compute_state (LrgDestructibleMesh *self);
+static void update_state (LrgDestructibleMesh *self, gboolean emit);
+static void grow (LrgDestructibleMesh *self, guint p);
+static guint drop_part_chunks (LrgDestructibleMesh *self, guint p);
 
 static void
 lrg_destructible_mesh_dispose (GObject *object)
@@ -594,12 +602,11 @@ lrg_destructible_mesh_add_part (LrgDestructibleMesh     *self,
 	g_return_val_if_fail (LRG_IS_FRACTURE (fracture), LRG_STRESS_SOLVER_NONE);
 	g_return_val_if_fail (LRG_IS_DESTRUCTION_MATERIAL (material), LRG_STRESS_SOLVER_NONE);
 
-	if (self->prepared || !lrg_fracture_is_built (fracture) || lrg_fracture_get_chunk_count (fracture) == 0 ||
+	if (!lrg_fracture_is_built (fracture) || lrg_fracture_get_chunk_count (fracture) == 0 ||
 	    (matrix != NULL && !is_rigid (matrix)))
 	{
 		g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT,
-		                     self->prepared ? "The destructible is already prepared"
-		                                    : "A part needs a built fracture and a rigid matrix");
+		                     "A part needs a built fracture and a rigid matrix");
 		return LRG_STRESS_SOLVER_NONE;
 	}
 	memset (&p, 0, sizeof (p));
@@ -617,7 +624,64 @@ lrg_destructible_mesh_add_part (LrgDestructibleMesh     *self,
 		p.interior[k] = (guint8) (c[k] * 0.65);
 	p.interior[3] = c[3];
 	g_array_append_val (self->parts, p);
+	/* a standing structure takes the part in at once (0.16.4) */
+	if (self->prepared)
+		grow (self, self->parts->len - 1);
 	return self->parts->len - 1;
+}
+
+gboolean
+lrg_destructible_mesh_remove_part (LrgDestructibleMesh *self,
+                                   guint                part)
+{
+	Part *p;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self), FALSE);
+
+	if (part >= self->parts->len || part_at (self, part)->removed)
+		return FALSE;
+	p = part_at (self, part);
+	p->removed = TRUE;
+	if (!self->prepared)
+		return TRUE;
+	/* the rest carries on without it: what hung from it falls at the
+	 * next step */
+	if (drop_part_chunks (self, part) > 0)
+	{
+		lrg_stress_solver_update_islands (self->solver);
+		self->dirty = TRUE;
+		self->settle = self->settle_steps;
+	}
+	sync_collision (self);
+	update_state (self, TRUE);
+	if (self->world != NULL)
+		lrg_destruction_world_refresh_private (self->world, LRG_DESTRUCTIBLE (self));
+	return TRUE;
+}
+
+gboolean
+lrg_destructible_mesh_is_part_removed (LrgDestructibleMesh *self,
+                                       guint                part)
+{
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self), FALSE);
+	return part < self->parts->len && part_at (self, part)->removed;
+}
+
+gboolean
+lrg_destructible_mesh_get_part_chunks (LrgDestructibleMesh *self,
+                                       guint                part,
+                                       guint               *first,
+                                       guint               *count)
+{
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self), FALSE);
+
+	if (!self->prepared || part >= self->parts->len)
+		return FALSE;
+	if (first != NULL)
+		*first = part_at (self, part)->first;
+	if (count != NULL)
+		*count = part_at (self, part)->count;
+	return TRUE;
 }
 
 guint
@@ -662,7 +726,7 @@ lrg_destructible_mesh_add_anchor_box (LrgDestructibleMesh *self,
 {
 	g_return_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self));
 	g_return_if_fail (min != NULL && max != NULL);
-	g_return_if_fail (!self->prepared);
+	/* after preparing, a box anchors the parts added from then on */
 	g_array_append_vals (self->anchor_boxes, min, 3);
 	g_array_append_vals (self->anchor_boxes, max, 3);
 }
@@ -739,103 +803,105 @@ rotate_vector (const gfloat *m,
 	out[2] = (gdouble) m[2] * v[0] + (gdouble) m[6] * v[1] + (gdouble) m[10] * v[2];
 }
 
-gboolean
-lrg_destructible_mesh_prepare (LrgDestructibleMesh  *self,
-                               GError              **error)
+/* add_part_chunks:
+ * Appends part @p's chunks and their stress nodes (mass from the part's
+ * material density). @lowest is lowered to the lowest chunk bottom. */
+static void
+add_part_chunks (LrgDestructibleMesh *self,
+                 guint                p,
+                 gdouble             *lowest)
 {
-	gdouble lowest = G_MAXDOUBLE;
-	guint   p;
+	Part   *part = part_at (self, p);
+	gdouble density = lrg_destruction_material_get_density (part->material);
 	guint   i;
-	guint   j;
 	guint   k;
 
-	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self), FALSE);
-
-	if (self->prepared)
-		return TRUE;
-	if (self->parts->len == 0)
+	part->first = self->chunks->len;
+	part->count = lrg_fracture_get_chunk_count (part->fracture);
+	for (i = 0; i < part->count; i++)
 	{
-		g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT,
-		                     "A destructible mesh needs at least one part");
-		return FALSE;
+		const LrgFractureChunk *fc = lrg_fracture_get_chunk (part->fracture, i);
+		Chunk                   c;
+		gfloat                  com[3];
+		gdouble                 pos[3];
+		gdouble                 side;
+
+		memset (&c, 0, sizeof (c));
+		c.part = p;
+		c.local = i;
+		c.state = LRG_DESTRUCTION_CHUNK_ATTACHED;
+		c.volume = lrg_fracture_chunk_get_volume (fc);
+		c.mass = MAX (density * c.volume, 1.0e-6);
+		c.max_health = lrg_destruction_material_health_for_volume (part->material, c.volume);
+		c.health = c.max_health;
+		c.instance = LRG_COLLISION_MESH_INVALID_INSTANCE;
+		c.cluster = NO_INDEX;
+		c.rot[3] = 1.0f;
+		lrg_fracture_chunk_get_center_of_mass (fc, com);
+		transform_point (part->m, com, c.com);
+		chunk_world_bounds (part, fc, c.lo, c.hi);
+		*lowest = MIN (*lowest, c.lo[1]);
+		for (k = 0; k < 3; k++)
+			pos[k] = c.com[k];
+		side = lrg_det_cbrt (MAX (c.volume, 1.0e-12));
+		lrg_stress_solver_add_node (self->solver, pos, c.mass, c.mass * side * side / 6.0, FALSE);
+		g_array_append_val (self->chunks, c);
 	}
+}
 
-	self->solver = lrg_stress_solver_new ();
-	g_object_set (self->solver, "iterations", self->iterations, "strength-scale", self->strength_scale,
-	              "max-breaks", self->max_breaks, NULL);
+/* bond_part:
+ * The bonds inside part @p: its fracture's bonds, moved into the world. */
+static void
+bond_part (LrgDestructibleMesh *self,
+           guint                p)
+{
+	Part   *part = part_at (self, p);
+	gdouble t = lrg_destruction_material_get_tensile_strength (part->material);
+	gdouble cs = lrg_destruction_material_get_compressive_strength (part->material);
+	gdouble sh = lrg_destruction_material_get_shear_strength (part->material);
+	guint   i;
+	guint   k;
 
-	/* chunks and nodes */
-	for (p = 0; p < self->parts->len; p++)
+	for (i = 0; i < lrg_fracture_get_bond_count (part->fracture); i++)
 	{
-		Part   *part = part_at (self, p);
-		gdouble density = lrg_destruction_material_get_density (part->material);
+		guint   a;
+		guint   b;
+		gfloat  area;
+		gfloat  centroid[3];
+		gfloat  normal[3];
+		gfloat  wc[3];
+		gdouble c[3];
+		gdouble n[3];
 
-		part->first = self->chunks->len;
-		part->count = lrg_fracture_get_chunk_count (part->fracture);
-		for (i = 0; i < part->count; i++)
-		{
-			const LrgFractureChunk *fc = lrg_fracture_get_chunk (part->fracture, i);
-			Chunk                   c;
-			gfloat                  com[3];
-			gdouble                 pos[3];
-			gdouble                 side;
-
-			memset (&c, 0, sizeof (c));
-			c.part = p;
-			c.local = i;
-			c.state = LRG_DESTRUCTION_CHUNK_ATTACHED;
-			c.volume = lrg_fracture_chunk_get_volume (fc);
-			c.mass = MAX (density * c.volume, 1.0e-6);
-			c.max_health = lrg_destruction_material_health_for_volume (part->material, c.volume);
-			c.health = c.max_health;
-			c.instance = LRG_COLLISION_MESH_INVALID_INSTANCE;
-			c.cluster = NO_INDEX;
-			c.rot[3] = 1.0f;
-			lrg_fracture_chunk_get_center_of_mass (fc, com);
-			transform_point (part->m, com, c.com);
-			chunk_world_bounds (part, fc, c.lo, c.hi);
-			lowest = MIN (lowest, c.lo[1]);
-			for (k = 0; k < 3; k++)
-				pos[k] = c.com[k];
-			side = lrg_det_cbrt (MAX (c.volume, 1.0e-12));
-			lrg_stress_solver_add_node (self->solver, pos, c.mass, c.mass * side * side / 6.0, FALSE);
-			g_array_append_val (self->chunks, c);
-		}
+		if (!lrg_fracture_get_bond (part->fracture, i, &a, &b, &area, centroid, normal))
+			continue;
+		transform_point (part->m, centroid, wc);
+		rotate_vector (part->m, normal, n);
+		for (k = 0; k < 3; k++)
+			c[k] = wc[k];
+		lrg_stress_solver_add_bond (self->solver, part->first + a, part->first + b, c, n, area, t, cs, sh);
 	}
+}
 
-	/* bonds inside each part */
-	for (p = 0; p < self->parts->len; p++)
-	{
-		Part   *part = part_at (self, p);
-		gdouble t = lrg_destruction_material_get_tensile_strength (part->material);
-		gdouble cs = lrg_destruction_material_get_compressive_strength (part->material);
-		gdouble sh = lrg_destruction_material_get_shear_strength (part->material);
+/* bond_touching:
+ * Bonds between chunks of different parts whose faces lie on each other,
+ * with the weaker material's strengths, for every pair (i, j), i < j,
+ * where j >= @start: @start 0 bonds everything (prepare), the first new
+ * chunk bonds a part added later to what stands. Only attached chunks
+ * bond (a chunk that broke off or fell has left its rest place). The
+ * pair order is the one prepare always used, so the graph of a structure
+ * built at once is unchanged. */
+static void
+bond_touching (LrgDestructibleMesh *self,
+               guint                start)
+{
+	guint i;
+	guint j;
+	guint k;
 
-		for (i = 0; i < lrg_fracture_get_bond_count (part->fracture); i++)
-		{
-			guint   a;
-			guint   b;
-			gfloat  area;
-			gfloat  centroid[3];
-			gfloat  normal[3];
-			gfloat  wc[3];
-			gdouble c[3];
-			gdouble n[3];
-
-			if (!lrg_fracture_get_bond (part->fracture, i, &a, &b, &area, centroid, normal))
-				continue;
-			transform_point (part->m, centroid, wc);
-			rotate_vector (part->m, normal, n);
-			for (k = 0; k < 3; k++)
-				c[k] = wc[k];
-			lrg_stress_solver_add_bond (self->solver, part->first + a, part->first + b, c, n, area, t, cs, sh);
-		}
-	}
-
-	/* bonds between touching parts: the weaker material's strengths */
 	for (i = 0; i < self->chunks->len; i++)
 	{
-		for (j = i + 1; j < self->chunks->len; j++)
+		for (j = MAX (i + 1, start); j < self->chunks->len; j++)
 		{
 			Chunk  *ci = chunk_at (self, i);
 			Chunk  *cj = chunk_at (self, j);
@@ -847,7 +913,9 @@ lrg_destructible_mesh_prepare (LrgDestructibleMesh  *self,
 			gdouble c[3];
 			gdouble n[3];
 
-			if (ci->part == cj->part || !boxes_touch (ci->lo, ci->hi, cj->lo, cj->hi, self->bond_tolerance))
+			if (ci->part == cj->part || ci->state != LRG_DESTRUCTION_CHUNK_ATTACHED ||
+			    cj->state != LRG_DESTRUCTION_CHUNK_ATTACHED ||
+			    !boxes_touch (ci->lo, ci->hi, cj->lo, cj->hi, self->bond_tolerance))
 				continue;
 			pi = part_at (self, ci->part);
 			pj = part_at (self, cj->part);
@@ -869,11 +937,18 @@ lrg_destructible_mesh_prepare (LrgDestructibleMesh  *self,
 			                                 lrg_destruction_material_get_shear_strength (pj->material)));
 		}
 	}
+}
 
-	/* anchors */
-	if (!self->ground_set)
-		self->ground_height = lowest;
-	for (i = 0; i < self->chunks->len; i++)
+/* anchor_chunks:
+ * Anchors chunks @start.. on the ground or in an anchor box. */
+static void
+anchor_chunks (LrgDestructibleMesh *self,
+               guint                start)
+{
+	guint i;
+	guint j;
+
+	for (i = start; i < self->chunks->len; i++)
 	{
 		Chunk   *c = chunk_at (self, i);
 		gboolean anchored = self->ground_anchor && c->lo[1] <= self->ground_height + self->anchor_tolerance;
@@ -886,17 +961,125 @@ lrg_destructible_mesh_prepare (LrgDestructibleMesh  *self,
 		}
 		lrg_stress_solver_set_node_anchored (self->solver, i, anchored);
 	}
-	/* the bonds' frames where the structure stands: falling clusters move
-	 * them with their bodies */
+}
+
+/* record_bond_rest:
+ * The frames of bonds @first.. where the structure stands: falling
+ * clusters move them with their bodies. */
+static void
+record_bond_rest (LrgDestructibleMesh *self,
+                  guint                first)
+{
+	guint i;
+
 	g_array_set_size (self->bond_rest, 6 * lrg_stress_solver_get_bond_count (self->solver));
-	for (i = 0; i < lrg_stress_solver_get_bond_count (self->solver); i++)
+	for (i = first; i < lrg_stress_solver_get_bond_count (self->solver); i++)
 		lrg_stress_solver_get_bond_frame (self->solver, i, &g_array_index (self->bond_rest, gdouble, 6 * i),
 		                                  &g_array_index (self->bond_rest, gdouble, 6 * i + 3), NULL);
+}
+
+/* drop_part_chunks:
+ * Takes a removed part's attached chunks out of the structure: gone
+ * without debris, their nodes (and so their bonds) out of the graph,
+ * their static bodies out of the world. Chunks already falling stay
+ * debris. */
+static guint
+drop_part_chunks (LrgDestructibleMesh *self,
+                  guint                p)
+{
+	Part  *part = part_at (self, p);
+	guint  i;
+	guint  dropped = 0;
+
+	for (i = part->first; i < part->first + part->count; i++)
+	{
+		Chunk *c = chunk_at (self, i);
+
+		if (c->state != LRG_DESTRUCTION_CHUNK_ATTACHED)
+			continue;
+		c->state = LRG_DESTRUCTION_CHUNK_GONE;
+		c->health = 0.0;
+		lrg_stress_solver_remove_node (self->solver, i);
+		remove_static (self, c);
+		dropped++;
+	}
+	return dropped;
+}
+
+gboolean
+lrg_destructible_mesh_prepare (LrgDestructibleMesh  *self,
+                               GError              **error)
+{
+	gdouble lowest = G_MAXDOUBLE;
+	gdouble ignored = G_MAXDOUBLE;
+	guint   p;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self), FALSE);
+
+	if (self->prepared)
+		return TRUE;
+	if (self->parts->len == 0)
+	{
+		g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT,
+		                     "A destructible mesh needs at least one part");
+		return FALSE;
+	}
+
+	self->solver = lrg_stress_solver_new ();
+	g_object_set (self->solver, "iterations", self->iterations, "strength-scale", self->strength_scale,
+	              "max-breaks", self->max_breaks, NULL);
+
+	/* chunks and nodes, bonds inside each part, bonds between touching
+	 * parts, anchors */
+	for (p = 0; p < self->parts->len; p++)
+		add_part_chunks (self, p, part_at (self, p)->removed ? &ignored : &lowest);
+	for (p = 0; p < self->parts->len; p++)
+		bond_part (self, p);
+	bond_touching (self, 0);
+	/* the default ground: the lowest point of the parts that stand */
+	if (!self->ground_set)
+		self->ground_height = lowest < G_MAXDOUBLE ? lowest : 0.0;
+	anchor_chunks (self, 0);
+	record_bond_rest (self, 0);
+	/* parts removed before preparing keep their indices but never stand */
+	for (p = 0; p < self->parts->len; p++)
+		if (part_at (self, p)->removed)
+			drop_part_chunks (self, p);
 	lrg_stress_solver_update_islands (self->solver);
 	self->prepared = TRUE;
 	self->dirty = TRUE;
 	self->settle = self->settle_steps;
+	self->state = compute_state (self);
 	return TRUE;
+}
+
+/* grow:
+ * Builds part @p (just added to a prepared destructible) into the
+ * standing structure: its chunks, nodes and bonds, bonds to the attached
+ * chunks it touches, anchors, then statics and collision. */
+static void
+grow (LrgDestructibleMesh *self,
+      guint                p)
+{
+	gdouble lowest = G_MAXDOUBLE;
+	guint   start = self->chunks->len;
+	guint   first_bond = lrg_stress_solver_get_bond_count (self->solver);
+
+	add_part_chunks (self, p, &lowest);
+	bond_part (self, p);
+	bond_touching (self, start);
+	anchor_chunks (self, start);
+	record_bond_rest (self, first_bond);
+	lrg_stress_solver_update_islands (self->solver);
+	self->dirty = TRUE;
+	self->settle = self->settle_steps;
+	ensure_statics (self);
+	sync_collision (self);
+	update_state (self, TRUE);
+	/* the bounds grew: the world's index sees the new part at once (an
+	 * event queued this tick must reach it), not after the next step */
+	if (self->world != NULL)
+		lrg_destruction_world_refresh_private (self->world, LRG_DESTRUCTIBLE (self));
 }
 
 gboolean
@@ -1609,6 +1792,8 @@ mesh_get_bounds (LrgDestructible *d,
 		Part  *p = part_at (self, i);
 		guint  j;
 
+		if (p->removed)
+			continue;
 		for (j = 0; j < lrg_fracture_get_chunk_count (p->fracture); j++)
 		{
 			gdouble lo[3];
@@ -1622,7 +1807,7 @@ mesh_get_bounds (LrgDestructible *d,
 			}
 		}
 	}
-	if (self->parts->len == 0)
+	if (min[0] > max[0])
 		for (k = 0; k < 3; k++)
 			min[k] = max[k] = 0.0;
 }
@@ -1631,7 +1816,12 @@ static LrgDestructionMaterial *
 mesh_get_material (LrgDestructible *d)
 {
 	LrgDestructibleMesh *self = LRG_DESTRUCTIBLE_MESH (d);
+	guint                i;
 
+	/* the first part still in it (part 0 when all were removed) */
+	for (i = 0; i < self->parts->len; i++)
+		if (!part_at (self, i)->removed)
+			return part_at (self, i)->material;
 	return self->parts->len > 0 ? part_at (self, 0)->material : NULL;
 }
 
@@ -1648,12 +1838,17 @@ compute_state (LrgDestructibleMesh *self)
 {
 	guint    i;
 	guint    attached = 0;
+	guint    members = 0;
 	gboolean damaged = FALSE;
 
+	/* a removed part's chunks are not the structure's any more */
 	for (i = 0; i < self->chunks->len; i++)
 	{
 		Chunk *c = chunk_at (self, i);
 
+		if (part_at (self, c->part)->removed)
+			continue;
+		members++;
 		if (c->state == LRG_DESTRUCTION_CHUNK_ATTACHED)
 		{
 			attached++;
@@ -1664,7 +1859,7 @@ compute_state (LrgDestructibleMesh *self)
 		return self->state;
 	if (attached == 0)
 		return LRG_DESTRUCTIBLE_STATE_DESTROYED;
-	if (attached < self->chunks->len)
+	if (attached < members)
 		return LRG_DESTRUCTIBLE_STATE_BROKEN;
 	return damaged ? LRG_DESTRUCTIBLE_STATE_DAMAGED : LRG_DESTRUCTIBLE_STATE_INTACT;
 }
@@ -2191,11 +2386,17 @@ mesh_restore (LrgDestructible *d)
 	}
 	if (self->solver != NULL)
 		lrg_stress_solver_reset (self->solver);
+	/* removed parts stay removed: restoring undoes damage, not edits */
+	for (i = 0; self->prepared && i < self->parts->len; i++)
+		if (part_at (self, i)->removed)
+			drop_part_chunks (self, i);
+	if (self->solver != NULL)
+		lrg_stress_solver_update_islands (self->solver);
 	ensure_statics (self);
 	sync_collision (self);
 	self->dirty = self->prepared;
 	self->settle = self->settle_steps;
-	self->state = LRG_DESTRUCTIBLE_STATE_INTACT;
+	self->state = self->prepared ? compute_state (self) : LRG_DESTRUCTIBLE_STATE_INTACT;
 }
 
 static void
@@ -2462,6 +2663,9 @@ mesh_load_state (LrgSimStateful  *s,
 			c->rot[k] = lrg_state_buffer_read_float (buf);
 		c->gpu = NULL;
 		if (st > LRG_DESTRUCTION_CHUNK_GONE || !isfinite (c->health))
+			goto corrupt;
+		/* saved before its part was removed: another membership */
+		if (part_at (self, c->part)->removed && st == LRG_DESTRUCTION_CHUNK_ATTACHED)
 			goto corrupt;
 		c->state = (LrgDestructionChunkState) st;
 	}
