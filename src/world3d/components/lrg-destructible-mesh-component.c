@@ -373,13 +373,21 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 			fresh = TRUE;
 		}
 		self->mesh = g_object_ref (lrg_destructible_structure_get_mesh (st->structure));
-		/* anchors before the part: a standing mesh anchors a new part as
-		 * it takes it */
-		apply_anchors (self, rigid, st->standing);
-		if (!st->standing)
-			g_object_set (self->mesh, "strength-scale", self->strength_scale, NULL);
 		g_free (self->member);
 		self->member = member_name (st->structure, entity, self->mesh);
+		/* refusals that change nothing first: a name in use */
+		if (lrg_destructible_structure_has_member (st->structure, self->member))
+		{
+			g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_DUPLICATE,
+			             "Structure '%s' already has a member '%s'", self->structure, self->member);
+			g_clear_pointer (&self->member, g_free);
+			g_clear_object (&self->mesh);
+			return FALSE;
+		}
+		/* a standing mesh anchors a new part as it takes it: its boxes go
+		 * in first (they only anchor parts added from now on) */
+		if (st->standing)
+			apply_anchors (self, rigid, TRUE);
 		if (!lrg_destructible_structure_add_member (st->structure, self->member, fracture, material, rigid, error))
 		{
 			g_clear_pointer (&self->member, g_free);
@@ -387,6 +395,13 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 			if (fresh)
 				g_hash_table_remove (structures (world), self->structure);
 			return FALSE;
+		}
+		/* before it stands: anchors and strength as for any part (the
+		 * structure keeps the strength it stood with) */
+		if (!st->standing)
+		{
+			apply_anchors (self, rigid, FALSE);
+			g_object_set (self->mesh, "strength-scale", self->strength_scale, NULL);
 		}
 		self->part = lrg_destructible_structure_get_member_part (st->structure, self->member);
 		g_ptr_array_add (st->members, self);
@@ -618,9 +633,11 @@ leave (LrgDestructibleMeshComponent *self,
 
 		if (st != NULL && lrg_destructible_structure_get_mesh (st->structure) == self->mesh)
 		{
+			/* decide before removing the member: its signals may run
+			 * handlers that make other members leave (and free @st) */
 			g_ptr_array_remove (st->members, self);
-			lrg_destructible_structure_remove_member (st->structure, self->member);
 			take_out = st->members->len == 0;
+			lrg_destructible_structure_remove_member (st->structure, self->member);
 		}
 	}
 	if (take_out && world != NULL && lrg_world3d_has_destruction (world))

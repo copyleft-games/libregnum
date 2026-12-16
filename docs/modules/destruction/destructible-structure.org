@@ -60,9 +60,9 @@ A member added while the structure stands is built into the standing graph at on
 2. the bonds inside it, from its fracture;
 3. bonds between each of its chunks and every *attached* chunk of another part whose faces lie on it (within #LrgDestructibleMesh:bond-tolerance), with the weaker material's strengths; chunks that broke off or fell have left their rest place and do not bond;
 4. anchors: the ground height the mesh stood with (it does not move) and every anchor box, including boxes added after preparing ([[file:destructible-mesh.org::#concepts-anchors][anchors]]);
-5. static bodies, collision-mesh instances and nav-rebaker solids for its chunks; the graph is marked to solve again at the next step.
+5. static bodies, collision-mesh instances and nav-rebaker solids for its chunks; the destruction world's index takes the larger bounds at once (an event this tick reaches the new member); the graph is marked to solve again at the next step.
 
-The bonds are the same pairs a structure built at once would have, in another order; a grown structure and one built at once are therefore not bit-identical (the solver sums in bond order). Peers in a networked game add the same members at the same tick in the same order, and get the same result (=tests/test-destructible-structure.c= checks a grown structure twice, byte for byte).
+A member bonds only to what stands when it joins: no bond to a chunk that is gone or falling at that moment, and restoring the structure later does not add one (the restored chunk stands beside the member, unbonded). Build onto undamaged parts, or restore before building. On an undamaged structure the bonds are the same pairs a structure built at once would have, in another order; a grown structure and one built at once are therefore not bit-identical (the solver sums in bond order). Peers in a networked game add the same members at the same tick in the same order, and get the same result (=tests/test-destructible-structure.c= checks a grown structure twice, byte for byte).
 
 A member must not be built into space that is already taken: a falling cluster that sagged into a gap is pushed out by the new member's static bodies, often violently. Build into free space, or restore first.
 
@@ -257,6 +257,8 @@ Joining costs the new member's contact search against every chunk of the structu
 - *Restore does not undo edits*: a game that wants the original building back removes the members it added and adds the ones it removed (the example's =town_restore()= does).
 - *The ground does not move*: a structure prepared with its default ground keeps that height for members that join later; give members below it an anchor box.
 - *Strength scale is the structure's*: a member does not bring its own (the component ignores a late joiner's =strength-scale=).
+- *Members bond to what stands when they join*: built onto a damaged wall, a member is not bonded to the missing chunks, even after a restore.
+- *Signal handlers may change the structure*: =member-removed= and the world's =state-changed= run while a member leaves; the component copes with a handler despawning other members, and code of your own that holds a member name across the call should copy it first.
 
 ** Using it from the editor
 :PROPERTIES:
@@ -277,7 +279,11 @@ Nodes with the same =structure= name in their =destructible-mesh3d= component (o
 - *leave-while-falling*: a member whose chunks are falling leaving (they fall on), and a new member joining the damaged structure;
 - *leave-before-standing*: a member removed before preparing never standing, and the ground moving to the members that remain;
 - *grow-determinism*: a structure grown member by member and blasted twice, byte-identical states;
-- *component-late-join*: entities joining a standing structure bonded into it (one destructible in the world), members named by entity name without GUIDs, a taken name falling back to =member-<part>=, and a member leaving taking only its part.
+- *component-late-join*: entities joining a standing structure bonded into it (one destructible in the world), members named by entity name without GUIDs, a taken name falling back to =member-<part>=, and a member leaving taking only its part;
+- *component-reentrant-leave*: a =member-removed= handler despawning the other member while the first leaves (the record goes away under the outer leave), the structure leaving the world;
+- *component-refused-join*: a join refused for a GUID already a member changing nothing (the ground anchor, the strength scale, the part count).
+
+*late-join* also checks that the world's index finds the new member before the next step.
 
 =tests/test-destructible-mesh.c= covers a prepared mesh taking a part and the component's structure members leaving before and after it stands (the others stay members; the last one out takes it out of the world). =examples/game-destruction.c --self-test= runs the annex.
 

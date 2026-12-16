@@ -25,4 +25,13 @@ void
 lrg_destructible_detach_private (LrgDestructible     *self,
                                  LrgDestructionWorld *world);
 
+/* lrg_destruction_world_refresh_private:
+ * Re-reads @destructible's bounds into @world's index now, for a
+ * destructible whose bounds grew outside a state change (a part joining
+ * a standing mesh): events and queries before the next step reach it. */
+G_GNUC_INTERNAL
+void
+lrg_destruction_world_refresh_private (LrgDestructionWorld *world,
+                                       LrgDestructible     *destructible);
+
 G_END_DECLS

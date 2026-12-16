@@ -654,6 +654,8 @@ lrg_destructible_mesh_remove_part (LrgDestructibleMesh *self,
 	}
 	sync_collision (self);
 	update_state (self, TRUE);
+	if (self->world != NULL)
+		lrg_destruction_world_refresh_private (self->world, LRG_DESTRUCTIBLE (self));
 	return TRUE;
 }
 
@@ -1074,6 +1076,10 @@ grow (LrgDestructibleMesh *self,
 	ensure_statics (self);
 	sync_collision (self);
 	update_state (self, TRUE);
+	/* the bounds grew: the world's index sees the new part at once (an
+	 * event queued this tick must reach it), not after the next step */
+	if (self->world != NULL)
+		lrg_destruction_world_refresh_private (self->world, LRG_DESTRUCTIBLE (self));
 }
 
 gboolean

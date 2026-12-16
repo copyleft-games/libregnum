@@ -70,10 +70,12 @@ LrgDestructibleMesh * lrg_destructible_mesh_new (const gchar *id);
  * to every attached chunk of another part its faces lie on, anchored by
  * the same ground height and anchor boxes, and the structure is solved
  * again at the next step. (Before 0.16.4 this failed.) Chunk indices of
- * the parts already there do not change. The graph of parts added one
- * by one after preparing has the same bonds as one prepared at once,
- * but in another order, so the two are not bit-identical: peers in a
- * networked game add parts at the same tick in the same order.
+ * the parts already there do not change. A part added to an undamaged
+ * structure gets the same bonds as one prepared at once, in another
+ * order, so the two are not bit-identical: peers in a networked game add
+ * parts at the same tick in the same order. A part bonds only to what
+ * stands when it joins: no bond to a chunk that is gone or falling then,
+ * and restoring the destructible later does not add one.
  *
  * Returns: the part index, or %LRG_STRESS_SOLVER_NONE with
  *   %LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT (an unbuilt fracture, a

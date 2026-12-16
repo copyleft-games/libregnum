@@ -365,7 +365,25 @@ test_late_join (void)
 	scene_step (&sc, 10);
 	g_assert_false (lrg_collision_mesh_raycast (col, from, dir, 10.0f, &hit));
 	g_assert_cmpuint (lrg_nav_rebaker_get_solid_count (rb), ==, slab_n);
+	{
+		const gdouble     lo[3] = { -1.0, 2.5, -0.5 };
+		const gdouble     hi[3] = { 1.0, 3.0, 0.5 };
+		g_autoptr(GPtrArray) before = lrg_destruction_world_query_box (sc.world, lo, hi);
+
+		/* the wall's height: nothing there yet */
+		g_assert_cmpuint (before->len, ==, 0);
+	}
 	g_assert_true (lrg_destructible_structure_add_member (grown, "wall", k.wall, k.concrete, k.m_wall, NULL));
+	{
+		const gdouble     lo[3] = { -1.0, 2.5, -0.5 };
+		const gdouble     hi[3] = { 1.0, 3.0, 0.5 };
+		g_autoptr(GPtrArray) after = lrg_destruction_world_query_box (sc.world, lo, hi);
+
+		/* the world's index knows the new member before the next step:
+		 * an event this tick reaches it */
+		g_assert_cmpuint (after->len, ==, 1);
+		g_assert_true (g_ptr_array_index (after, 0) == (gpointer) mesh);
+	}
 
 	/* the new chunks stand at once */
 	g_assert_cmpuint (lrg_destructible_mesh_get_chunk_count (mesh), ==, slab_n + lrg_fracture_get_chunk_count (k.wall));
@@ -774,6 +792,138 @@ test_component_late_join (void)
 	}
 }
 
+/* on_removed_drop_other:
+ * A game handler that despawns another member when one leaves. */
+static void
+on_removed_drop_other (LrgDestructibleStructure *st,
+                       const gchar              *name,
+                       guint                     part,
+                       gpointer                  data)
+{
+	gpointer *pair = data;
+
+	if (pair[1] != NULL)
+	{
+		LrgEntity3D *other = pair[1];
+
+		pair[1] = NULL;
+		lrg_world3d_remove_entity (LRG_WORLD3D (pair[0]), other);
+	}
+}
+
+/* add_cube_member:
+ * An entity at @y with a cube and a destructible-mesh3d of @structure. */
+static LrgDestructibleMeshComponent *
+add_cube_member (LrgWorld3D  *world,
+                 LrgEntity3D *e,
+                 const gchar *structure,
+                 gfloat       y)
+{
+	LrgMeshRendererComponent     *cube = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	LrgDestructibleMeshComponent *d = lrg_destructible_mesh_component_new ();
+
+	g_object_set (d, "structure", structure, "chunk-count", 4, NULL);
+	lrg_entity3d_set_position_xyz (e, 0.0f, y, 0.0f);
+	lrg_entity3d_add_component (e, LRG_COMPONENT (cube));
+	lrg_entity3d_add_component (e, LRG_COMPONENT (d));
+	g_object_unref (cube);
+	g_object_unref (d);
+	lrg_world3d_add_entity (world, e);
+	return d;
+}
+
+/* Component: a handler on member-removed that despawns the other
+ * member while the first is leaving (the structure record goes away
+ * under the outer leave): no use after free, and the structure leaves
+ * the world. */
+static void
+test_component_reentrant_leave (void)
+{
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)        a = lrg_entity3d_new_with_name ("a");
+	g_autoptr(LrgEntity3D)        b = lrg_entity3d_new_with_name ("b");
+	LrgDestructibleMeshComponent *da;
+	LrgDestructibleMeshComponent *db;
+	gpointer                      pair[2];
+	guint                         i;
+
+	lrg_world3d_ensure_physics (world);
+	da = add_cube_member (world, a, "hut", 0.5f);
+	db = add_cube_member (world, b, "hut", 1.5f);
+	for (i = 0; i < 3; i++)
+		lrg_world3d_step (world, (gfloat) STEP);
+	g_assert_nonnull (lrg_destructible_mesh_component_get_destructible_structure (da));
+	pair[0] = world;
+	pair[1] = b;
+	g_signal_connect (lrg_destructible_mesh_component_get_destructible_structure (da), "member-removed",
+	                  G_CALLBACK (on_removed_drop_other), pair);
+	lrg_world3d_remove_entity (world, a);
+	g_assert_null (pair[1]);
+	g_assert_null (lrg_destructible_mesh_component_get_destructible (da));
+	g_assert_null (lrg_destructible_mesh_component_get_destructible (db));
+	g_assert_cmpuint (lrg_destruction_world_get_count (lrg_world3d_get_destruction (world)), ==, 0);
+	lrg_world3d_step (world, (gfloat) STEP);
+}
+
+/* Component: a join refused for a member name in use (two entities with
+ * one GUID) changes nothing: the structure keeps its ground anchor and
+ * strength, and stands with the first member only. */
+static void
+test_component_refused_join (void)
+{
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)        a = lrg_entity3d_new_with_name ("a");
+	g_autoptr(LrgEntity3D)        b = lrg_entity3d_new_with_name ("b");
+	LrgDestructibleMeshComponent *da;
+	LrgDestructibleMeshComponent *db;
+	g_autoptr(GError)             error = NULL;
+	LrgDestructibleMesh          *mesh;
+	LrgStressSolver              *s;
+	gdouble                       scale = 0.0;
+	guint                         anchored = 0;
+	guint                         i;
+
+	lrg_world3d_ensure_physics (world);
+	g_assert_true (lrg_entity3d_set_guid (a, "same-guid"));
+	g_assert_true (lrg_entity3d_set_guid (b, "same-guid"));
+	da = add_cube_member (world, a, "shed", 0.5f);
+	g_assert_true (lrg_destructible_mesh_component_join (da, &error));
+	g_assert_no_error (error);
+	g_assert_cmpstr (lrg_destructible_mesh_component_get_member_name (da), ==, "same-guid");
+	db = lrg_destructible_mesh_component_new ();
+	g_object_set (db, "structure", "shed", "chunk-count", 4, "strength-scale", 0.01,
+	              "anchors", "-0.5 -0.5 -0.5 0.5 0.5 0.5", NULL);
+	{
+		LrgMeshRendererComponent *cube = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+
+		lrg_entity3d_set_position_xyz (b, 0.0f, 5.0f, 0.0f);
+		lrg_entity3d_add_component (b, LRG_COMPONENT (cube));
+		lrg_entity3d_add_component (b, LRG_COMPONENT (db));
+		g_object_unref (cube);
+		g_object_unref (db);
+		/* the world warns about the clash; the structure must refuse it */
+		g_test_expect_message ("Libregnum-World3D", G_LOG_LEVEL_WARNING, "Duplicate entity GUID*");
+		lrg_world3d_add_entity (world, b);
+		g_test_assert_expected_messages ();
+	}
+	g_assert_false (lrg_destructible_mesh_component_join (db, &error));
+	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_DUPLICATE);
+	g_assert_null (lrg_destructible_mesh_component_get_destructible (db));
+
+	for (i = 0; i < 3; i++)
+		lrg_world3d_step (world, (gfloat) STEP);
+	mesh = lrg_destructible_mesh_component_get_destructible (da);
+	g_assert_nonnull (mesh);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (mesh), ==, 1);
+	g_object_get (mesh, "strength-scale", &scale, NULL);
+	g_assert_cmpfloat (scale, ==, 1.0);
+	/* the ground anchor is still on: a's bottom chunks hold */
+	s = lrg_destructible_mesh_get_stress_solver (mesh);
+	for (i = 0; i < lrg_stress_solver_get_node_count (s); i++)
+		anchored += lrg_stress_solver_is_node_anchored (s, i) ? 1 : 0;
+	g_assert_cmpuint (anchored, >, 0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -787,5 +937,7 @@ main (int   argc,
 	g_test_add_func ("/destructible-structure/leave-before-standing", test_leave_before_standing);
 	g_test_add_func ("/destructible-structure/grow-determinism", test_grow_determinism);
 	g_test_add_func ("/destructible-structure/component-late-join", test_component_late_join);
+	g_test_add_func ("/destructible-structure/component-reentrant-leave", test_component_reentrant_leave);
+	g_test_add_func ("/destructible-structure/component-refused-join", test_component_refused_join);
 	return g_test_run ();
 }
