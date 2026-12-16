@@ -146,6 +146,7 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-destruction-effects.h \
 	src/destruction/lrg-stress-solver.h \
 	src/destruction/lrg-destructible-mesh.h \
+	src/destruction/lrg-destructible-structure.h \
 	src/destruction/lrg-destructible-terrain.h \
 	src/destruction/lrg-destructible-heightfield.h \
 	src/destruction/lrg-destructible-terrain2d.h \
@@ -1046,6 +1047,7 @@ SOURCES := \
 	src/destruction/lrg-destruction-effects.c \
 	src/destruction/lrg-stress-solver.c \
 	src/destruction/lrg-destructible-mesh.c \
+	src/destruction/lrg-destructible-structure.c \
 	src/destruction/lrg-destructible-terrain.c \
 	src/destruction/lrg-destructible-heightfield.c \
 	src/destruction/lrg-destructible-terrain2d.c \

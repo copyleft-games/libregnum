@@ -418,6 +418,7 @@ TEST_SOURCES := \
 	test-destruction-effects.c \
 	test-stress-solver.c \
 	test-destructible-mesh.c \
+	test-destructible-structure.c \
 	test-nav-rebaker.c \
 	test-destruction-terrain-deform.c \
 	test-destruction-2d.c \

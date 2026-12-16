@@ -54,7 +54,7 @@ LrgDestructibleMesh * lrg_destructible_mesh_new (const gchar *id);
 
 /**
  * lrg_destructible_mesh_add_part:
- * @self: an #LrgDestructibleMesh that is not prepared yet
+ * @self: an #LrgDestructibleMesh
  * @fracture: a built #LrgFracture (a reference is taken; it is not
  *   changed)
  * @material: the part's #LrgDestructionMaterial (a reference is taken)
@@ -65,9 +65,19 @@ LrgDestructibleMesh * lrg_destructible_mesh_new (const gchar *id);
  * Adds a part. Several parts make a structure: a building of walls,
  * floors and pillars carried by one stress graph.
  *
+ * Since 0.16.4 a prepared (standing) destructible takes parts too: the
+ * new part's chunks join the graph at once, bonded inside the part and
+ * to every attached chunk of another part its faces lie on, anchored by
+ * the same ground height and anchor boxes, and the structure is solved
+ * again at the next step. (Before 0.16.4 this failed.) Chunk indices of
+ * the parts already there do not change. The graph of parts added one
+ * by one after preparing has the same bonds as one prepared at once,
+ * but in another order, so the two are not bit-identical: peers in a
+ * networked game add parts at the same tick in the same order.
+ *
  * Returns: the part index, or %LRG_STRESS_SOLVER_NONE with
  *   %LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT (an unbuilt fracture, a
- *   non-finite or non-rigid matrix, a prepared destructible)
+ *   non-finite or non-rigid matrix)
  *
  * Since: 0.16
  */
@@ -77,6 +87,68 @@ guint lrg_destructible_mesh_add_part (LrgDestructibleMesh     *self,
                                       LrgDestructionMaterial  *material,
                                       const gfloat            *matrix,
                                       GError                 **error);
+
+/**
+ * lrg_destructible_mesh_remove_part:
+ * @self: an #LrgDestructibleMesh
+ * @part: a part index
+ *
+ * Takes a part out of the structure in place: its attached chunks go
+ * without debris, their nodes and bonds leave the stress graph and
+ * their bodies, collision instances and nav solids are removed. Chunks
+ * of the part that were already falling stay debris. Whatever hung only
+ * from the part falls at the next step; the other parts keep their
+ * state, bodies and chunk indices. The part keeps its index (it counts
+ * in lrg_destructible_mesh_get_part_count()) and never stands again,
+ * not even after lrg_destructible_restore() (which undoes damage, not
+ * edits). Removing a part before preparing leaves it out of the
+ * standing structure.
+ *
+ * A state saved while the part stood does not load afterwards
+ * (%LRG_DESTRUCTION_ERROR_CORRUPT): membership is not part of the
+ * simulation state, so peers remove parts at the same tick.
+ *
+ * Returns: %TRUE when the part was removed, %FALSE for an unknown or
+ *   already removed part
+ *
+ * Since: 0.16.4
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_destructible_mesh_remove_part (LrgDestructibleMesh *self,
+                                            guint                part);
+
+/**
+ * lrg_destructible_mesh_is_part_removed:
+ * @self: an #LrgDestructibleMesh
+ * @part: a part index
+ *
+ * Returns: %TRUE when @part was removed with
+ *   lrg_destructible_mesh_remove_part()
+ *
+ * Since: 0.16.4
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_destructible_mesh_is_part_removed (LrgDestructibleMesh *self,
+                                                guint                part);
+
+/**
+ * lrg_destructible_mesh_get_part_chunks:
+ * @self: a prepared #LrgDestructibleMesh
+ * @part: a part index
+ * @first: (out) (optional): the part's first chunk index
+ * @count: (out) (optional): the part's number of chunks
+ *
+ * The part's chunks are @first to @first + @count - 1.
+ *
+ * Returns: %FALSE before preparing or for an unknown part
+ *
+ * Since: 0.16.4
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_destructible_mesh_get_part_chunks (LrgDestructibleMesh *self,
+                                                guint                part,
+                                                guint               *first,
+                                                guint               *count);
 
 /**
  * lrg_destructible_mesh_get_part_count:
@@ -122,7 +194,7 @@ LrgDestructionMaterial * lrg_destructible_mesh_get_part_material (LrgDestructibl
  * @height: the ground's world height
  *
  * With the ground anchor on (the default, at the lowest point of all
- * parts) every chunk whose bottom lies within
+ * parts not removed when it is prepared) every chunk whose bottom lies within
  * #LrgDestructibleMesh:anchor-tolerance of @height holds.
  *
  * Since: 0.16
@@ -134,13 +206,15 @@ void lrg_destructible_mesh_set_ground_anchor (LrgDestructibleMesh *self,
 
 /**
  * lrg_destructible_mesh_add_anchor_box:
- * @self: an #LrgDestructibleMesh that is not prepared yet
+ * @self: an #LrgDestructibleMesh
  * @min: (array fixed-size=3): the box's world minimum
  * @max: (array fixed-size=3): the box's world maximum
  *
  * Anchors every chunk whose bounds overlap the box: where a wall is
  * built into something that does not break (a cliff, an indestructible
- * frame).
+ * frame). Since 0.16.4 a box added after preparing anchors the chunks of
+ * parts added from then on (lrg_destructible_mesh_add_part()); chunks
+ * already standing keep their anchoring.
  *
  * Since: 0.16
  */

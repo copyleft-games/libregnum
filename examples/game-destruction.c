@@ -58,7 +58,10 @@ typedef struct
 	LrgDynamicsWorld    *dynamics;
 	LrgDestructionWorld *destruction;
 	GPtrArray           *meshes;        /* LrgDestructibleMesh */
-	LrgDestructibleMesh *building;
+	LrgDestructibleStructure *house;    /* the building's named members */
+	LrgDestructibleMesh *building;      /* the house's mesh */
+	LrgDestructionMaterial *brick;
+	gdouble              east_x;        /* the house's east face (the annex is built on it) */
 	LrgDestructibleMesh *fence;
 	LrgDestructibleMesh *pillars;
 	LrgDestructibleMesh *barrier;
@@ -256,6 +259,22 @@ add_part (LrgDestructibleMesh    *mesh,
 	g_object_unref (f);
 }
 
+/* add_member:
+ * Adds a fractured, named member to a structure and drops our reference. */
+static void
+add_member (LrgDestructibleStructure *house,
+            const gchar              *name,
+            LrgFracture              *f,
+            LrgDestructionMaterial   *material,
+            const gfloat             *m)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (!lrg_destructible_structure_add_member (house, name, f, material, m, &error))
+		g_error ("member %s: %s", name, error->message);
+	g_object_unref (f);
+}
+
 /* ==========================================================================
  * The town
  * ========================================================================== */
@@ -268,15 +287,20 @@ add_part (LrgDestructibleMesh    *mesh,
 
 /* build_building:
  * Two storeys: four brick walls with windows (and a door) per storey,
- * a concrete slab over each, and glass in the upper windows. */
-static LrgDestructibleMesh *
-build_building (gfloat ox,
-                gfloat oz)
+ * a concrete slab over each, and glass in the upper windows: named
+ * members of one LrgDestructibleStructure ("ground-front" .. "roof",
+ * "pane-1" .. "pane-4"). */
+static LrgDestructibleStructure *
+build_building (Town   *t,
+                gfloat  ox,
+                gfloat  oz)
 {
-	g_autoptr(LrgDestructionMaterial) brick = lrg_destruction_material_new_preset ("brick", NULL);
+	static const gchar *const storeys[2] = { "ground", "upper" };
 	g_autoptr(LrgDestructionMaterial) concrete = lrg_destruction_material_new_preset ("concrete", NULL);
 	g_autoptr(LrgDestructionMaterial) glass = lrg_destruction_material_new_preset ("glass", NULL);
-	LrgDestructibleMesh              *b = lrg_destructible_mesh_new ("building");
+	LrgDestructionMaterial           *brick = t->brick;
+	LrgDestructibleStructure         *house = lrg_destructible_structure_new ("building");
+	LrgDestructibleMesh              *b = lrg_destructible_structure_get_mesh (house);
 	/* the long walls: 16 x 6 cells of 0.5 m (8 x 3 m); short ones 12 x 6 */
 	static const guint8 front_ground[16 * 6] = {
 		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -309,25 +333,29 @@ build_building (gfloat ox,
 	 * walls 6 - 2 * 0.3 m between them, so no two parts overlap */
 	for (s = 0; s < 2; s++)
 	{
-		gfloat y = s * (SH + SL);
+		gfloat            y = s * (SH + SL);
+		g_autofree gchar *front = g_strdup_printf ("%s-front", storeys[s]);
+		g_autofree gchar *back = g_strdup_printf ("%s-back", storeys[s]);
+		g_autofree gchar *west = g_strdup_printf ("%s-west", storeys[s]);
+		g_autofree gchar *east = g_strdup_printf ("%s-east", storeys[s]);
 
 		place (ox, y, oz, 0.0f, m);
-		add_part (b, fractured (wall_with_windows (16, 6, 0.5f, 0.5f, WT, s == 0 ? front_ground : front_upper),
-		                        LRG_FRACTURE_PATTERN_BRICK, 40, 11 + s, TRUE), brick, m);
+		add_member (house, front, fractured (wall_with_windows (16, 6, 0.5f, 0.5f, WT, s == 0 ? front_ground : front_upper),
+		                                     LRG_FRACTURE_PATTERN_BRICK, 40, 11 + s, TRUE), brick, m);
 		place (ox, y, oz + BD - WT, 0.0f, m);
-		add_part (b, fractured (wall_with_windows (16, 6, 0.5f, 0.5f, WT, front_upper), LRG_FRACTURE_PATTERN_BRICK,
-		                        40, 21 + s, TRUE), brick, m);
+		add_member (house, back, fractured (wall_with_windows (16, 6, 0.5f, 0.5f, WT, front_upper),
+		                                    LRG_FRACTURE_PATTERN_BRICK, 40, 21 + s, TRUE), brick, m);
 		/* the side walls: built along +x, turned to run along +z */
 		place (ox + WT, y, oz + WT, (gfloat) -G_PI_2, m);
-		add_part (b, fractured (wall_with_windows (12, 6, (BD - 2.0f * WT) / 12.0f, 0.5f, WT, side),
-		                        LRG_FRACTURE_PATTERN_BRICK, 28, 31 + s, TRUE), brick, m);
+		add_member (house, west, fractured (wall_with_windows (12, 6, (BD - 2.0f * WT) / 12.0f, 0.5f, WT, side),
+		                                    LRG_FRACTURE_PATTERN_BRICK, 28, 31 + s, TRUE), brick, m);
 		place (ox + BW, y, oz + WT, (gfloat) -G_PI_2, m);
-		add_part (b, fractured (wall_with_windows (12, 6, (BD - 2.0f * WT) / 12.0f, 0.5f, WT, side),
-		                        LRG_FRACTURE_PATTERN_BRICK, 28, 41 + s, TRUE), brick, m);
+		add_member (house, east, fractured (wall_with_windows (12, 6, (BD - 2.0f * WT) / 12.0f, 0.5f, WT, side),
+		                                    LRG_FRACTURE_PATTERN_BRICK, 28, 41 + s, TRUE), brick, m);
 		/* the slab over the storey */
 		place (ox, y + SH, oz, 0.0f, m);
-		add_part (b, fractured (box_solid (BW, SL, BD), LRG_FRACTURE_PATTERN_VORONOI, 36, 51 + s, TRUE),
-		          concrete, m);
+		add_member (house, s == 0 ? "first-floor" : "roof",
+		            fractured (box_solid (BW, SL, BD), LRG_FRACTURE_PATTERN_VORONOI, 36, 51 + s, TRUE), concrete, m);
 	}
 	/* glass in the upper front windows (thin panes centred in the wall) */
 	{
@@ -337,9 +365,11 @@ build_building (gfloat ox,
 
 		for (i = 0; i < 4; i++)
 		{
+			g_autofree gchar *pane = g_strdup_printf ("pane-%u", i + 1);
+
 			place (ox + wx[i], SH + SL + 1.0f, oz + 0.12f, 0.0f, m);
-			add_part (b, fractured (box_solid (ww[i], 1.0f, 0.06f), LRG_FRACTURE_PATTERN_RADIAL, 18, 61 + i, FALSE),
-			          glass, m);
+			add_member (house, pane, fractured (box_solid (ww[i], 1.0f, 0.06f), LRG_FRACTURE_PATTERN_RADIAL, 18,
+			                                    61 + i, FALSE), glass, m);
 		}
 	}
 	{
@@ -355,12 +385,91 @@ build_building (gfloat ox,
 
 			if (mat == glass)
 				lrg_destructible_mesh_set_colors (b, p, pane, pane_in);
-			else if (mat == concrete && p == lrg_destructible_mesh_get_part_count (b) - 5)
+			else if (p == lrg_destructible_structure_get_member_part (house, "roof"))
 				lrg_destructible_mesh_set_colors (b, p, roof, roof_in);
 		}
 	}
 	g_object_set (b, "strength-scale", 0.2, "max-breaks", 6u, NULL);
-	return b;
+	return house;
+}
+
+/* Annex: a pier beside the house and a roof slab from the house's
+ * east wall to the pier, built onto the standing house (the annex view). */
+#define ANNEX_LEN    (2.6f)   /* from the east face to the pier's far side */
+#define ANNEX_TOP    (2.6f)   /* the pier's top, the roof's underside */
+#define ANNEX_ROOF   (0.2f)  /* roof thickness */
+#define ANNEX_WIDTH  (1.6f)   /* roof width (z) */
+#define ANNEX_PIER   (0.6f)   /* pier side */
+
+/* annex_add:
+ * Adds the annex's pier ("annex-pier") or roof ("annex-roof") to the
+ * standing house: it joins the stress graph at once, bonded to what its
+ * faces lie on (the pier to the ground, the roof to the house's east
+ * wall and the pier's top). */
+static void
+annex_add (Town     *t,
+           gboolean  roof)
+{
+	g_autoptr(LrgDestructionMaterial) concrete = lrg_destruction_material_new_preset ("concrete", NULL);
+	gfloat                            x = (gfloat) t->east_x;
+	gfloat                            m[16];
+
+	if (!roof)
+	{
+		place (x + ANNEX_LEN - ANNEX_PIER, 0.0f, -0.5f * ANNEX_PIER, 0.0f, m);
+		add_member (t->house, "annex-pier", fractured (box_solid (ANNEX_PIER, ANNEX_TOP, ANNEX_PIER),
+		                                               LRG_FRACTURE_PATTERN_VORONOI, 3, 101, FALSE), concrete, m);
+	}
+	else
+	{
+		place (x, ANNEX_TOP, -0.5f * ANNEX_WIDTH, 0.0f, m);
+		add_member (t->house, "annex-roof", fractured (box_solid (ANNEX_LEN, ANNEX_ROOF, ANNEX_WIDTH),
+		                                               LRG_FRACTURE_PATTERN_VORONOI, 8, 102, FALSE), concrete, m);
+	}
+}
+
+/* town_restore:
+ * Every destructible whole again. Restoring undoes damage, not edits:
+ * the annex's members are taken out of the house here. */
+static void
+town_restore (Town *t)
+{
+	lrg_destructible_structure_remove_member (t->house, "annex-pier");
+	lrg_destructible_structure_remove_member (t->house, "annex-roof");
+	lrg_destruction_world_restore_all (t->destruction);
+}
+
+/* worst_member:
+ * The house member with the largest share of its chunks no longer
+ * standing; returns that share (0 .. 1). */
+static gdouble
+worst_member (Town         *t,
+              const gchar **name)
+{
+	g_auto(GStrv) members = lrg_destructible_structure_list_members (t->house);
+	gdouble       worst = 0.0;
+	guint         i;
+
+	*name = NULL;
+	for (i = 0; members[i] != NULL; i++)
+	{
+		guint   part = lrg_destructible_structure_get_member_part (t->house, members[i]);
+		guint   first = 0;
+		guint   count = 0;
+		gdouble down;
+
+		if (!lrg_destructible_mesh_get_part_chunks (t->building, part, &first, &count) || count == 0)
+			continue;
+		down = 1.0 - (gdouble) lrg_destructible_structure_count_member_chunks (t->house, members[i],
+		                                                                      LRG_DESTRUCTION_CHUNK_ATTACHED) / count;
+		if (down > worst)
+		{
+			worst = down;
+			/* the name lives as long as the member: look it up there */
+			*name = lrg_destructible_structure_get_part_member (t->house, part);
+		}
+	}
+	return worst;
 }
 
 /* build_fence:
@@ -492,7 +601,17 @@ town_init (Town *t)
 	lrg_destruction_world_set_dynamics (t->destruction, t->dynamics);
 	t->meshes = g_ptr_array_new_with_free_func (g_object_unref);
 
-	t->building = build_building (-4.0f, -3.0f);
+	t->brick = lrg_destruction_material_new_preset ("brick", NULL);
+	t->house = build_building (t, -4.0f, -3.0f);
+	t->building = g_object_ref (lrg_destructible_structure_get_mesh (t->house));
+	{
+		gdouble lo[3];
+		gdouble hi[3];
+
+		/* before it stands: the whole of every member */
+		lrg_destructible_get_bounds (LRG_DESTRUCTIBLE (t->building), lo, hi);
+		t->east_x = hi[0];
+	}
 	t->fence = build_fence (-5.0f, 6.0f);
 	t->pillars = build_pillars (8.0f, -1.0f);
 	t->barrier = build_barrier ();
@@ -532,6 +651,8 @@ town_clear (Town *t)
 	g_clear_object (&t->ground);
 	g_clear_object (&t->terrain);
 	g_clear_pointer (&t->meshes, g_ptr_array_unref);
+	g_clear_object (&t->house);
+	g_clear_object (&t->brick);
 	g_clear_object (&t->dynamics);
 }
 
@@ -636,6 +757,7 @@ static const View views[] = {
 	{ "debris",   { -2.5f, 0.8f, -3.0f }, 3.95f, 0.55f, 12.0f, FALSE },
 	{ "crater",   { 14.0f, 0.0f, 10.0f }, 3.6f, 0.62f, 14.0f, FALSE },
 	{ "deform",   { -12.0f, 0.8f, -9.0f }, 3.55f, 0.35f, 9.0f, FALSE },
+	{ "annex",    { 4.6f, 2.4f, 0.0f }, 0.90f, 0.20f, 14.0f, FALSE },
 };
 
 static const View *
@@ -706,6 +828,19 @@ script (Town        *t,
 		const gdouble p[3] = { 12.0 + 0.2 * frame, 0.2, 8.0 + 0.1 * frame };
 		fire (t, TOOL_ROCKET, p, down);
 	}
+	else if (g_strcmp0 (view, "annex") == 0)
+	{
+		/* an annex built onto the standing house: the pier, then the
+		 * roof (bonded to the house's east wall and the pier's top); then
+		 * the pier is taken away: the roof's bond to the wall cannot carry
+		 * it alone, it breaks off and falls, and the house stands */
+		if (frame == 20)
+			annex_add (t, FALSE);
+		else if (frame == 40)
+			annex_add (t, TRUE);
+		else if (frame == 120)
+			lrg_destructible_structure_remove_member (t->house, "annex-pier");
+	}
 	else if (g_strcmp0 (view, "deform") == 0 && frame == 10)
 	{
 		/* the car drives into the barrier at 50 km/h */
@@ -751,7 +886,7 @@ self_test (void)
 	 * after a restore, which must stand the building up whole again */
 	for (v = 0; v < G_N_ELEMENTS (views); v++)
 	{
-		lrg_destruction_world_restore_all (t.destruction);
+		town_restore (&t);
 		if (lrg_destructible_mesh_count_chunks (t.building, LRG_DESTRUCTION_CHUNK_ATTACHED) != attached)
 		{
 			g_printerr ("self-test: tour: the restore before %s left the building broken\n", views[v].name);
@@ -765,6 +900,43 @@ self_test (void)
 		}
 	}
 	g_print ("tour: %u views, each restored whole\n", (guint) G_N_ELEMENTS (views));
+
+	/* the house's members: the annex joins the standing house and its
+	 * roof stands on the pier and the house's wall; without the pier the
+	 * roof comes down and the house stands */
+	town_restore (&t);
+	for (frame = 0; frame < 200; frame++)
+	{
+		script (&t, "annex", frame);
+		town_step (&t);
+		if (frame == 100 &&
+		    lrg_destructible_structure_count_member_chunks (t.house, "annex-roof", LRG_DESTRUCTION_CHUNK_ATTACHED) == 0)
+		{
+			g_printerr ("self-test: annex: the roof did not stand on the pier and the house\n");
+			town_clear (&t);
+			return 1;
+		}
+	}
+	g_print ("annex: %u members, roof %u/%u chunks still up without the pier\n",
+	         lrg_destructible_structure_get_member_count (t.house),
+	         lrg_destructible_structure_count_member_chunks (t.house, "annex-roof", LRG_DESTRUCTION_CHUNK_ATTACHED),
+	         lrg_fracture_get_chunk_count (lrg_destructible_mesh_get_part_fracture (
+	             t.building, lrg_destructible_structure_get_member_part (t.house, "annex-roof"))));
+	if (lrg_destructible_structure_has_member (t.house, "annex-pier") ||
+	    lrg_destructible_structure_count_member_chunks (t.house, "ground-east", LRG_DESTRUCTION_CHUNK_ATTACHED) == 0)
+	{
+		g_printerr ("self-test: annex: the pier did not leave or the house fell\n");
+		town_clear (&t);
+		return 1;
+	}
+	town_restore (&t);
+	if (lrg_destructible_structure_get_member_count (t.house) != 14 ||
+	    lrg_destructible_mesh_count_chunks (t.building, LRG_DESTRUCTION_CHUNK_ATTACHED) != attached)
+	{
+		g_printerr ("self-test: annex: the restore did not give back the house\n");
+		town_clear (&t);
+		return 1;
+	}
 	town_clear (&t);
 	g_print ("self-test: ok\n");
 	return 0;
@@ -806,7 +978,7 @@ main (int   argc,
 	guint                     i;
 	GOptionEntry entries[] = {
 		{ "view", 'v', 0, G_OPTION_ARG_STRING, &opt_view,
-		  "Camera and scripted events: overview, building, collapse, glass, fence, pillars, stress, debris, crater, deform", "NAME" },
+		  "Camera and scripted events: overview, building, collapse, glass, fence, pillars, stress, debris, crater, deform, annex", "NAME" },
 		{ "screenshot", 's', 0, G_OPTION_ARG_FILENAME, &opt_screenshot,
 		  "Run fixed steps, save a PNG after --frames frames and exit", "PATH" },
 		{ "frames", 'f', 0, G_OPTION_ARG_INT, &opt_frames, "Frames before --screenshot (default 120)", "N" },
@@ -927,7 +1099,7 @@ main (int   argc,
 			if (IsKeyPressed (KEY_TAB))
 				town.stress_overlay = !town.stress_overlay;
 			if (IsKeyPressed (KEY_R))
-				lrg_destruction_world_restore_all (town.destruction);
+				town_restore (&town);
 			if (IsMouseButtonPressed (MOUSE_BUTTON_LEFT))
 			{
 				Camera3D  rc = { 0 };
@@ -1008,6 +1180,20 @@ main (int   argc,
 			                      (guint) G_N_ELEMENTS (views)), 24, 46, 18, RAYWHITE);
 		else
 			DrawText ("click: fire   Tab: stress overlay   R: restore   right drag: orbit", 24, 46, 18, RAYWHITE);
+		{
+			const gchar *worst = NULL;
+			gdouble      down = worst_member (&town, &worst);
+
+			/* the house's members (LrgDestructibleStructure) */
+			DrawRectangle (12, 80, 640, 28, (Color) { 0, 0, 0, 120 });
+			if (worst != NULL)
+				DrawText (TextFormat ("house: %u members   worst: %s %d%% down",
+				                      lrg_destructible_structure_get_member_count (town.house), worst,
+				                      (gint) (100.0 * down + 0.5)), 24, 86, 18, RAYWHITE);
+			else
+				DrawText (TextFormat ("house: %u members, all standing",
+				                      lrg_destructible_structure_get_member_count (town.house)), 24, 86, 18, RAYWHITE);
+		}
 
 		if (opt_screenshot != NULL && (gint) frame + 1 >= opt_frames)
 		{
@@ -1031,7 +1217,7 @@ main (int   argc,
 		{
 			tour_index = (tour_index + 1) % G_N_ELEMENTS (views);
 			view = &views[tour_index];
-			lrg_destruction_world_restore_all (town.destruction);
+			town_restore (&town);
 			memcpy (target, view->target, sizeof target);
 			yaw = view->yaw;
 			pitch = view->pitch;

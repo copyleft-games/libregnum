@@ -13,12 +13,15 @@
  *      component's chunk count and child level;
  *   2. the destructible: without a structure, a new LrgDestructibleMesh
  *      (id = the entity's GUID) added to the world's destruction world at
- *      once; with one, the structure's record on the world (object data:
- *      its mesh and members), which every entity naming it joins until
- *      the first fixed update after the joining tick, when whichever
- *      member runs first adds it to the world. A member leaving the world
- *      takes the structure out and releases the other members, which join
- *      a new structure without it at their next fixed update;
+ *      once; with one, the world's LrgDestructibleStructure of that name
+ *      (object data on the world: the structure and its member
+ *      components), which the entity joins as a member named by its GUID.
+ *      The structure stands from the first fixed update after the tick
+ *      its first members joined, when whichever member runs first adds
+ *      its mesh to the world; members joining later bond into it at once
+ *      (0.16.4). A member leaving the world leaves the structure in place
+ *      (its part is removed, the others stand on); the last one out takes
+ *      the structure out of the world;
  *   3. the entity's mesh renderer and rigid body are turned off: the
  *      chunks draw (collect_render) and collide (the destructible's
  *      static bodies) instead.
@@ -39,6 +42,7 @@
 #include "../../core/lrg-asset-manager.h"
 #include "../../destruction/lrg-destruction-world.h"
 #include "../../destruction/lrg-destruction-material.h"
+#include "../../destruction/lrg-destructible-structure.h"
 
 #define STRUCTURES_KEY "lrg-destruction-structures"
 
@@ -61,6 +65,7 @@ struct _LrgDestructibleMeshComponent
 	LrgDestructibleMesh *mesh;            /* owned ref once joined */
 	guint                part;
 	gboolean             in_structure;    /* a member of its world's structure record */
+	gchar               *member;          /* its member name in the structure */
 	gboolean             join_failed;     /* latched until a property changes */
 	LrgWorld3D          *world;           /* weak pointer */
 	GPtrArray           *gpu;             /* GrlMesh per chunk of the part */
@@ -132,15 +137,15 @@ load_material (const gchar  *name,
 	return lrg_destruction_material_new_preset (name, error);
 }
 
-/* A structure: the destructible every entity naming it joins, and its
- * members (weak: they take themselves out). It stands (is added to the
- * destruction world) from the first fixed update after the one its
- * members joined in; until then more members can join. */
+/* A structure record: the LrgDestructibleStructure every entity naming
+ * it joins, and its member components (weak: they take themselves out).
+ * It stands (its mesh is added to the destruction world) from the first
+ * fixed update after the one its first members joined in. */
 typedef struct
 {
-	LrgDestructibleMesh *mesh;
-	GPtrArray           *members;   /* LrgDestructibleMeshComponent*, not owned */
-	gboolean             standing;
+	LrgDestructibleStructure *structure;
+	GPtrArray                *members;   /* LrgDestructibleMeshComponent*, not owned */
+	gboolean                  standing;
 } Structure;
 
 static void
@@ -148,7 +153,7 @@ structure_free (gpointer data)
 {
 	Structure *st = data;
 
-	g_clear_object (&st->mesh);
+	g_clear_object (&st->structure);
 	g_ptr_array_unref (st->members);
 	g_free (st);
 }
@@ -166,6 +171,24 @@ structures (LrgWorld3D *world)
 		g_object_set_data_full (G_OBJECT (world), STRUCTURES_KEY, t, (GDestroyNotify) g_hash_table_unref);
 	}
 	return t;
+}
+
+/* member_name:
+ * The entity's member name: its GUID (levels give every node one), else
+ * its name when no member has it yet, else "member-<part>". */
+static gchar *
+member_name (LrgDestructibleStructure *structure,
+             LrgEntity3D              *entity,
+             LrgDestructibleMesh      *mesh)
+{
+	const gchar *guid = lrg_entity3d_get_guid (entity);
+	const gchar *name = lrg_entity3d_get_name (entity);
+
+	if (guid != NULL && *guid != '\0')
+		return g_strdup (guid);
+	if (name != NULL && *name != '\0' && !lrg_destructible_structure_has_member (structure, name))
+		return g_strdup (name);
+	return g_strdup_printf ("member-%u", lrg_destructible_mesh_get_part_count (mesh));
 }
 
 /* build_fracture:
@@ -250,7 +273,8 @@ build_fracture (LrgDestructibleMeshComponent  *self,
  * member with boxes turns the shared mesh's ground anchor off. */
 static void
 apply_anchors (LrgDestructibleMeshComponent *self,
-               const gfloat                 *rigid)
+               const gfloat                 *rigid,
+               gboolean                      standing)
 {
 	g_auto(GStrv) parts = NULL;
 	guint         i;
@@ -290,7 +314,9 @@ apply_anchors (LrgDestructibleMeshComponent *self,
 				hi[k] = MAX (hi[k], w);
 			}
 		}
-		if (g_object_get_data (G_OBJECT (self->mesh), "lrg-anchor-boxes") == NULL)
+		/* a late joiner's boxes anchor its own part only: the standing
+		 * structure keeps its ground anchor */
+		if (!standing && g_object_get_data (G_OBJECT (self->mesh), "lrg-anchor-boxes") == NULL)
 		{
 			lrg_destructible_mesh_clear_anchors (self->mesh);
 			g_object_set_data (G_OBJECT (self->mesh), "lrg-anchor-boxes", GINT_TO_POINTER (1));
@@ -311,7 +337,7 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 	gfloat                            rigid[16];
 	gfloat                            scale[3];
 	GType                             off[2];
-	gboolean                          shared = FALSE;
+	Structure                        *st = NULL;
 	guint                             i;
 
 	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH_COMPONENT (self), FALSE);
@@ -334,52 +360,56 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 
 	if (self->structure != NULL)
 	{
-		Structure *st = g_hash_table_lookup (structures (world), self->structure);
+		gboolean fresh = FALSE;
 
+		st = g_hash_table_lookup (structures (world), self->structure);
 		if (st == NULL)
 		{
 			/* the first of the structure */
 			st = g_new0 (Structure, 1);
-			st->mesh = lrg_destructible_mesh_new (self->structure);
+			st->structure = lrg_destructible_structure_new (self->structure);
 			st->members = g_ptr_array_new ();
 			g_hash_table_insert (structures (world), g_strdup (self->structure), st);
+			fresh = TRUE;
 		}
+		self->mesh = g_object_ref (lrg_destructible_structure_get_mesh (st->structure));
+		/* anchors before the part: a standing mesh anchors a new part as
+		 * it takes it */
+		apply_anchors (self, rigid, st->standing);
 		if (!st->standing)
+			g_object_set (self->mesh, "strength-scale", self->strength_scale, NULL);
+		g_free (self->member);
+		self->member = member_name (st->structure, entity, self->mesh);
+		if (!lrg_destructible_structure_add_member (st->structure, self->member, fracture, material, rigid, error))
 		{
-			self->mesh = g_object_ref (st->mesh);
-			shared = TRUE;
+			g_clear_pointer (&self->member, g_free);
+			g_clear_object (&self->mesh);
+			if (fresh)
+				g_hash_table_remove (structures (world), self->structure);
+			return FALSE;
 		}
-	}
-	if (self->mesh == NULL)
-	{
-		/* alone, or a late joiner of a structure that already stands */
-		const gchar      *guid = lrg_entity3d_get_guid (entity);
-		g_autofree gchar *id = g_strdup_printf ("%s%s%s", self->structure != NULL ? self->structure : "",
-		                                        self->structure != NULL ? "/" : "", guid != NULL ? guid : "entity");
-
-		self->mesh = lrg_destructible_mesh_new (id);
-	}
-	self->part = lrg_destructible_mesh_add_part (self->mesh, fracture, material, rigid, error);
-	if (self->part == LRG_STRESS_SOLVER_NONE)
-	{
-		g_clear_object (&self->mesh);
-		return FALSE;
-	}
-	g_object_set (self->mesh, "strength-scale", self->strength_scale, NULL);
-	apply_anchors (self, rigid);
-	if (shared)
-	{
-		/* the structure stands from the next fixed update on (any member
-		 * adds it); until then more members can join */
-		Structure *st = g_hash_table_lookup (structures (world), self->structure);
-
+		self->part = lrg_destructible_structure_get_member_part (st->structure, self->member);
 		g_ptr_array_add (st->members, self);
 		self->in_structure = TRUE;
 	}
-	else if (!lrg_destruction_world_add (dw, LRG_DESTRUCTIBLE (self->mesh), error))
+	else
 	{
-		g_clear_object (&self->mesh);
-		return FALSE;
+		const gchar *guid = lrg_entity3d_get_guid (entity);
+
+		self->mesh = lrg_destructible_mesh_new (guid != NULL ? guid : "entity");
+		self->part = lrg_destructible_mesh_add_part (self->mesh, fracture, material, rigid, error);
+		if (self->part == LRG_STRESS_SOLVER_NONE)
+		{
+			g_clear_object (&self->mesh);
+			return FALSE;
+		}
+		g_object_set (self->mesh, "strength-scale", self->strength_scale, NULL);
+		apply_anchors (self, rigid, FALSE);
+		if (!lrg_destruction_world_add (dw, LRG_DESTRUCTIBLE (self->mesh), error))
+		{
+			g_clear_object (&self->mesh);
+			return FALSE;
+		}
 	}
 
 	/* the chunks draw and collide instead */
@@ -411,6 +441,7 @@ release (LrgDestructibleMeshComponent *self)
 	g_clear_object (&self->mesh);
 	self->part = LRG_STRESS_SOLVER_NONE;
 	self->in_structure = FALSE;
+	g_clear_pointer (&self->member, g_free);
 	g_ptr_array_set_size (self->gpu, 0);
 	g_hash_table_remove_all (self->shard_gpu);
 	for (i = 0; i < 2; i++)
@@ -447,7 +478,7 @@ lrg_destructible_mesh_component_fixed_update (LrgComponent *component,
 		Structure *st = g_hash_table_lookup (structures (self->world), self->structure);
 
 		/* the first member to run after the joining tick: it stands now */
-		if (st != NULL && st->mesh == self->mesh && !st->standing)
+		if (st != NULL && lrg_destructible_structure_get_mesh (st->structure) == self->mesh && !st->standing)
 		{
 			st->standing = TRUE;
 			if (!lrg_destruction_world_add (lrg_world3d_get_destruction (self->world), LRG_DESTRUCTIBLE (self->mesh),
@@ -570,14 +601,29 @@ lrg_destructible_mesh_component_collect_render (LrgComponent  *component,
 }
 
 /* leave:
- * Takes the component's destructible out of the world. A structure goes
- * as a whole and every other member is released too (they join a new
- * structure without this part at their next fixed update). */
+ * Takes the component's destructible out of the world. A structure
+ * member leaves the structure in place (its part is removed; the other
+ * members stand on); the last one out takes the structure out of the
+ * world and drops the record. */
 static void
 leave (LrgDestructibleMeshComponent *self,
        LrgWorld3D                   *world)
 {
-	if (self->mesh != NULL && world != NULL && lrg_world3d_has_destruction (world))
+	gboolean take_out = self->mesh != NULL;
+
+	if (self->in_structure && world != NULL)
+	{
+		GHashTable *table = structures (world);
+		Structure  *st = g_hash_table_lookup (table, self->structure);
+
+		if (st != NULL && lrg_destructible_structure_get_mesh (st->structure) == self->mesh)
+		{
+			g_ptr_array_remove (st->members, self);
+			lrg_destructible_structure_remove_member (st->structure, self->member);
+			take_out = st->members->len == 0;
+		}
+	}
+	if (take_out && world != NULL && lrg_world3d_has_destruction (world))
 	{
 		LrgDestructionWorld *dw = lrg_world3d_get_destruction (world);
 
@@ -585,25 +631,12 @@ leave (LrgDestructibleMeshComponent *self,
 		    LRG_DESTRUCTIBLE (self->mesh))
 			lrg_destruction_world_remove (dw, LRG_DESTRUCTIBLE (self->mesh));
 	}
-	if (self->in_structure && world != NULL)
+	if (take_out && self->in_structure && world != NULL)
 	{
-		GHashTable *table = structures (world);
-		Structure  *st = g_hash_table_lookup (table, self->structure);
+		Structure *st = g_hash_table_lookup (structures (world), self->structure);
 
-		if (st != NULL && st->mesh == self->mesh)
-		{
-			g_autoptr(GPtrArray) members = g_ptr_array_copy (st->members, NULL, NULL);
-			guint                i;
-
-			g_hash_table_remove (table, self->structure);
-			for (i = 0; i < members->len; i++)
-			{
-				LrgDestructibleMeshComponent *m = g_ptr_array_index (members, i);
-
-				if (m != self)
-					release (m);
-			}
-		}
+		if (st != NULL && lrg_destructible_structure_get_mesh (st->structure) == self->mesh)
+			g_hash_table_remove (structures (world), self->structure);
 	}
 	release (self);
 }
@@ -629,6 +662,7 @@ lrg_destructible_mesh_component_finalize (GObject *object)
 	g_free (self->anchors);
 	g_free (self->material);
 	g_free (self->structure);
+	g_free (self->member);
 	G_OBJECT_CLASS (lrg_destructible_mesh_component_parent_class)->finalize (object);
 }
 
@@ -786,8 +820,13 @@ lrg_destructible_mesh_component_class_init (LrgDestructibleMeshComponentClass *k
 	/**
 	 * LrgDestructibleMeshComponent:structure:
 	 *
-	 * Entities with the same structure name (joining in the same tick)
-	 * are parts of one destructible with one stress graph.
+	 * Entities with the same structure name are members of one
+	 * #LrgDestructibleStructure: one destructible with one stress graph.
+	 * The members that join in the same tick stand together from the
+	 * next fixed update; since 0.16.4 an entity joining later bonds into
+	 * the standing structure (its anchors apply to its own part; the
+	 * structure keeps the strength scale it stood with), and a member
+	 * leaving the world takes only its own part out.
 	 *
 	 * Since: 0.16
 	 */
@@ -866,4 +905,26 @@ lrg_destructible_mesh_component_get_part (LrgDestructibleMeshComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH_COMPONENT (self), LRG_STRESS_SOLVER_NONE);
 	return self->part;
+}
+
+LrgDestructibleStructure *
+lrg_destructible_mesh_component_get_destructible_structure (LrgDestructibleMeshComponent *self)
+{
+	Structure *st;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH_COMPONENT (self), NULL);
+
+	if (!self->in_structure || self->world == NULL)
+		return NULL;
+	st = g_hash_table_lookup (structures (self->world), self->structure);
+	if (st == NULL || lrg_destructible_structure_get_mesh (st->structure) != self->mesh)
+		return NULL;
+	return st->structure;
+}
+
+const gchar *
+lrg_destructible_mesh_component_get_member_name (LrgDestructibleMeshComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH_COMPONENT (self), NULL);
+	return self->in_structure ? self->member : NULL;
 }

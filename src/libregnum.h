@@ -568,6 +568,7 @@
 #include "destruction/lrg-destruction-effects.h"
 #include "destruction/lrg-stress-solver.h"
 #include "destruction/lrg-destructible-mesh.h"
+#include "destruction/lrg-destructible-structure.h"
 #include "destruction/lrg-destructible-terrain.h"
 #include "destruction/lrg-destructible-heightfield.h"
 #include "destruction/lrg-destructible-terrain2d.h"

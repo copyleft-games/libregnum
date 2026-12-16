@@ -6,7 +6,8 @@
 # called by at least one test.
 #
 # Scans the public headers under src/ for gtk-doc blocks of functions that
-# carry "Since: <version>" and fails when a function name does not appear
+# carry "Since: <version>" (or "Since: <version>.N", a micro release of
+# it) and fails when a function name does not appear
 # (as a whole word) in any tests/*.c or tests/*.h file.
 #
 # Usage: test-api-coverage.sh [-h|--help] [--license] [--since VERSION] [PROJECT_ROOT]
@@ -22,7 +23,8 @@ test-api-coverage.sh - every public function added in a release is called by a t
 Usage: test-api-coverage.sh [options] [PROJECT_ROOT]
 
 Options:
-  --since VERSION   release whose functions to check (default: 0.16)
+  --since VERSION   release whose functions to check, its micro releases
+                    included (default: 0.16, so 0.16.4 too)
   --list            print the functions found and exit 0
   -h, --help        show this help
   --license         show the license
@@ -74,7 +76,8 @@ functions_since () {
                 v = $0
                 sub (/.*Since:[[:space:]]*/, "", v)
                 sub (/[[:space:]]*$/, "", v)
-                if (v == want)
+                # a release covers its micro releases: 0.16 is 0.16 and 0.16.N
+                if (v == want || index (v, want ".") == 1)
                     since = 1
             }
             in_block && /\*\// {
