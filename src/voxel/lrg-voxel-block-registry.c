@@ -26,6 +26,7 @@ struct _LrgVoxelBlockRegistry
 
 	GArray     *entries;   /* LrgVoxelBlockEntry, index = id */
 	GHashTable *by_name;   /* name -> id + 1 */
+	GHashTable *variants;  /* (id << 16 | state) -> visual id + 1 */
 	gchar      *atlas_path;
 	guint       atlas_tiles_x;
 	guint       atlas_tiles_y;
@@ -113,6 +114,7 @@ lrg_voxel_block_registry_finalize (GObject *object)
 
 	g_clear_pointer (&self->entries, g_array_unref);
 	g_clear_pointer (&self->by_name, g_hash_table_unref);
+	g_clear_pointer (&self->variants, g_hash_table_unref);
 	g_free (self->atlas_path);
 
 	G_OBJECT_CLASS (lrg_voxel_block_registry_parent_class)->finalize (object);
@@ -134,6 +136,7 @@ lrg_voxel_block_registry_init (LrgVoxelBlockRegistry *self)
 	self->entries = g_array_new (FALSE, FALSE, sizeof (LrgVoxelBlockEntry));
 	g_array_set_clear_func (self->entries, entry_clear);
 	self->by_name = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->variants = g_hash_table_new (g_direct_hash, g_direct_equal);
 
 	/* id 0: air */
 	entry_init (&air, "air");
@@ -174,6 +177,15 @@ lrg_voxel_block_registry_copy (LrgVoxelBlockRegistry *self)
 		e.name = g_strdup (e.name);
 		g_array_append_val (copy->entries, e);
 		g_hash_table_insert (copy->by_name, g_strdup (e.name), GUINT_TO_POINTER (i + 1));
+	}
+	{
+		GHashTableIter iter;
+		gpointer       k;
+		gpointer       v;
+
+		g_hash_table_iter_init (&iter, self->variants);
+		while (g_hash_table_iter_next (&iter, &k, &v))
+			g_hash_table_insert (copy->variants, k, v);
 	}
 	copy->atlas_path = g_strdup (self->atlas_path);
 	copy->atlas_tiles_x = self->atlas_tiles_x;
@@ -563,6 +575,84 @@ lrg_voxel_block_registry_get_atlas (LrgVoxelBlockRegistry *self,
 	return self->atlas_path;
 }
 
+/* variant_key:
+ * The variants table key of (@id, @state); never 0 since @id > 0. */
+static inline gpointer
+variant_key (guint16 id,
+             guint16 state)
+{
+	return GUINT_TO_POINTER (((guint) id << 16) | (guint) state);
+}
+
+void
+lrg_voxel_block_registry_set_variant (LrgVoxelBlockRegistry *self,
+                                      guint16                id,
+                                      guint16                state,
+                                      guint16                visual_id)
+{
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (id != LRG_VOXEL_AIR && id < self->entries->len);
+	g_return_if_fail (state != 0);
+	g_return_if_fail (visual_id < self->entries->len);
+
+	if (visual_id == id)
+	{
+		if (g_hash_table_remove (self->variants, variant_key (id, state)))
+			self->revision++;
+		return;
+	}
+	if (GPOINTER_TO_UINT (g_hash_table_lookup (self->variants, variant_key (id, state))) ==
+	    (guint) visual_id + 1)
+		return;
+	g_hash_table_insert (self->variants, variant_key (id, state),
+	                     GUINT_TO_POINTER ((guint) visual_id + 1));
+	self->revision++;
+}
+
+guint16
+lrg_voxel_block_registry_get_variant (LrgVoxelBlockRegistry *self,
+                                      guint16                id,
+                                      guint16                state)
+{
+	guint v;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), id);
+
+	if (state == 0 || id == LRG_VOXEL_AIR)
+		return id;
+	v = GPOINTER_TO_UINT (g_hash_table_lookup (self->variants, variant_key (id, state)));
+	return (v == 0) ? id : (guint16) (v - 1);
+}
+
+guint
+lrg_voxel_block_registry_get_variant_count (LrgVoxelBlockRegistry *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), 0);
+
+	return g_hash_table_size (self->variants);
+}
+
+/* compare_uint_keys:
+ * Orders variant keys (as pointers) numerically: by id, then state. */
+static gint
+compare_uint_keys (gconstpointer a,
+                   gconstpointer b)
+{
+	guint ua = GPOINTER_TO_UINT (a);
+	guint ub = GPOINTER_TO_UINT (b);
+
+	return (ua < ub) ? -1 : (ua > ub) ? 1 : 0;
+}
+
+/* sorted_variant_keys:
+ * The variant keys in (id, state) order, for output that must not
+ * depend on hash order. */
+static GList *
+sorted_variant_keys (LrgVoxelBlockRegistry *self)
+{
+	return g_list_sort (g_hash_table_get_keys (self->variants), compare_uint_keys);
+}
+
 const LrgVoxelBlockEntry *
 lrg_voxel_block_registry_peek_entries (LrgVoxelBlockRegistry *self,
                                        guint                 *out_count)
@@ -610,7 +700,7 @@ parse_block (YamlMapping         *m,
 {
 	static const gchar *const keys[] = {
 		"name", "color", "mode", "tile", "tiles", "emission", "light-opacity",
-		"collidable", "smooth", "roughness", "metallic", NULL
+		"collidable", "smooth", "roughness", "metallic", "variants", NULL
 	};
 	const gchar *name;
 
@@ -738,6 +828,61 @@ parse_block (YamlMapping         *m,
 	return TRUE;
 }
 
+/* PendingVariant:
+ * A `variants:` entry read before the blocks are committed: the block's
+ * index in the document, the state; the target name sits in a parallel
+ * array. */
+typedef struct
+{
+	guint   block;
+	guint16 state;
+} PendingVariant;
+
+/* parse_variants:
+ * Reads a block's `variants:` mapping (state -> block name) into
+ * @variants / @variant_names; the names are resolved by the caller. */
+static gboolean
+parse_variants (YamlNode   *node,
+                guint       block,
+                GArray     *variants,
+                GPtrArray  *variant_names,
+                GError    **error)
+{
+	YamlMapping      *vm;
+	g_autoptr(GList)  keys = NULL;
+	GList            *l;
+
+	vm = lrg_voxel_yaml_mapping (node, "blocks[].variants", error);
+	if (vm == NULL)
+		return FALSE;
+	keys = yaml_mapping_get_members (vm);
+	for (l = keys; l != NULL; l = l->next)
+	{
+		const gchar   *key = l->data;
+		const gchar   *target = lrg_voxel_yaml_scalar (yaml_mapping_get_member (vm, key));
+		guint64        state = 0;
+		PendingVariant pv;
+
+		if (!g_ascii_string_to_unsigned (key, 10, 1, G_MAXUINT16, &state, NULL))
+		{
+			g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			             "blocks[].variants: '%s' is not a block state (1..65535)", key);
+			return FALSE;
+		}
+		if (target == NULL || *target == '\0')
+		{
+			g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			             "blocks[].variants.%s: needs a block name", key);
+			return FALSE;
+		}
+		pv.block = block;
+		pv.state = (guint16) state;
+		g_array_append_val (variants, pv);
+		g_ptr_array_add (variant_names, g_strdup (target));
+	}
+	return TRUE;
+}
+
 gboolean
 lrg_voxel_block_registry_load_from_data (LrgVoxelBlockRegistry  *self,
                                          const gchar            *data,
@@ -750,11 +895,14 @@ lrg_voxel_block_registry_load_from_data (LrgVoxelBlockRegistry  *self,
 	g_autoptr(YamlParser) parser = NULL;
 	g_autoptr(GArray)     parsed = NULL;
 	g_autoptr(GHashTable) names = NULL;
+	g_autoptr(GArray)     variants = NULL;
+	g_autoptr(GPtrArray)  variant_names = NULL;
 	g_autofree gchar     *atlas_path = NULL;
 	guint64               atlas_x = 0;
 	guint64               atlas_y = 0;
 	gboolean              have_atlas = FALSE;
 	YamlMapping          *root;
+	guint                 first_new;
 	guint                 i;
 
 	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
@@ -804,6 +952,8 @@ lrg_voxel_block_registry_load_from_data (LrgVoxelBlockRegistry  *self,
 	parsed = g_array_new (FALSE, FALSE, sizeof (LrgVoxelBlockEntry));
 	g_array_set_clear_func (parsed, entry_clear);
 	names = g_hash_table_new (g_str_hash, g_str_equal);
+	variants = g_array_new (FALSE, FALSE, sizeof (PendingVariant));
+	variant_names = g_ptr_array_new_with_free_func (g_free);
 	if (yaml_mapping_has_member (root, "blocks"))
 	{
 		YamlSequence *seq;
@@ -834,6 +984,23 @@ lrg_voxel_block_registry_load_from_data (LrgVoxelBlockRegistry  *self,
 			}
 			g_array_append_val (parsed, e);
 			g_hash_table_add (names, g_array_index (parsed, LrgVoxelBlockEntry, parsed->len - 1).name);
+			if (yaml_mapping_has_member (m, "variants") &&
+			    !parse_variants (yaml_mapping_get_member (m, "variants"), parsed->len - 1,
+			                     variants, variant_names, error))
+				return FALSE;
+		}
+	}
+
+	/* variants name blocks of the registry or of this document */
+	for (i = 0; i < variants->len; i++)
+	{
+		const gchar *target = g_ptr_array_index (variant_names, i);
+
+		if (!g_hash_table_contains (self->by_name, target) && !g_hash_table_contains (names, target))
+		{
+			g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			             "blocks[].variants: no block named '%s'", target);
+			return FALSE;
 		}
 	}
 	if (self->entries->len + parsed->len > (guint) LRG_VOXEL_MAX_ID + 1)
@@ -844,6 +1011,7 @@ lrg_voxel_block_registry_load_from_data (LrgVoxelBlockRegistry  *self,
 	}
 
 	/* commit */
+	first_new = self->entries->len;
 	if (have_atlas)
 		lrg_voxel_block_registry_set_atlas (self, atlas_path, (guint) atlas_x, (guint) atlas_y);
 	for (i = 0; i < parsed->len; i++)
@@ -856,6 +1024,17 @@ lrg_voxel_block_registry_load_from_data (LrgVoxelBlockRegistry  *self,
 		id = (guint16) self->entries->len;
 		g_array_append_val (self->entries, e);
 		g_hash_table_insert (self->by_name, g_strdup (e.name), GUINT_TO_POINTER ((guint) id + 1));
+	}
+	/* the variants, once every block has its id */
+	for (i = 0; i < variants->len; i++)
+	{
+		const PendingVariant *pv = &g_array_index (variants, PendingVariant, i);
+		guint16 id = (guint16) (first_new + pv->block);
+		guint16 visual = lrg_voxel_block_registry_lookup (self, g_ptr_array_index (variant_names, i));
+
+		if (visual != id)
+			g_hash_table_insert (self->variants, variant_key (id, pv->state),
+			                     GUINT_TO_POINTER ((guint) visual + 1));
 	}
 	self->revision++;
 	return TRUE;
@@ -937,6 +1116,29 @@ lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self)
 		                        g_ascii_dtostr (rough, sizeof (rough), (gdouble) e->roughness));
 		g_string_append_printf (out, "    metallic: %s\n",
 		                        g_ascii_dtostr (metal, sizeof (metal), (gdouble) e->metallic));
+
+		/* this block's variants, by state */
+		{
+			g_autoptr(GList) vkeys = sorted_variant_keys (self);
+			GList           *l;
+			gboolean         first = TRUE;
+
+			for (l = vkeys; l != NULL; l = l->next)
+			{
+				guint             k = GPOINTER_TO_UINT (l->data);
+				guint             visual;
+				g_autofree gchar *vq = NULL;
+
+				if ((k >> 16) != i)
+					continue;
+				visual = GPOINTER_TO_UINT (g_hash_table_lookup (self->variants, l->data)) - 1;
+				if (first)
+					g_string_append (out, "    variants:\n");
+				first = FALSE;
+				vq = g_strescape (g_array_index (self->entries, LrgVoxelBlockEntry, visual).name, NULL);
+				g_string_append_printf (out, "      %u: \"%s\"\n", k & 0xffffu, vq);
+			}
+		}
 	}
 	return g_string_free (out, FALSE);
 }
@@ -972,6 +1174,28 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 		b[22] = (guint8) (e->smooth ? 1 : 0);
 		b[23] = 0;
 		h = lrg_voxel_fnv64 (h, b, sizeof (b));
+	}
+	/* variants only when there are any: registries without them hash as
+	 * they did before 0.19 */
+	if (g_hash_table_size (self->variants) > 0)
+	{
+		g_autoptr(GList) vkeys = sorted_variant_keys (self);
+		GList           *l;
+
+		for (l = vkeys; l != NULL; l = l->next)
+		{
+			guint  k = GPOINTER_TO_UINT (l->data);
+			guint  v = GPOINTER_TO_UINT (g_hash_table_lookup (self->variants, l->data)) - 1;
+			guint8 b[6];
+
+			b[0] = (guint8) ((k >> 16) & 0xff);
+			b[1] = (guint8) (k >> 24);
+			b[2] = (guint8) (k & 0xff);
+			b[3] = (guint8) ((k >> 8) & 0xff);
+			b[4] = (guint8) (v & 0xff);
+			b[5] = (guint8) (v >> 8);
+			h = lrg_voxel_fnv64 (h, b, sizeof (b));
+		}
 	}
 	return h;
 }

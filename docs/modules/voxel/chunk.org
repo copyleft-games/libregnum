@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Chunks
 #+end_quote
 
-=LrgVoxelChunk= stores a 32 x 32 x 32 block of voxel ids. Real worlds are mostly air or mostly one material, so a chunk keeps a small *local palette* of the ids it holds and stores, per voxel, an index into that palette packed 1, 2, 4, 8 or 16 bits wide. A chunk of a single id stores no indices at all (the *uniform* form): an all-air or all-stone chunk costs about a hundred bytes instead of 64 KiB. Two optional per-voxel byte channels ride along: *density* for smooth surfaces and *light* for flood-fill lighting.
+=LrgVoxelChunk= stores a 32 x 32 x 32 block of voxel ids. Real worlds are mostly air or mostly one material, so a chunk keeps a small *local palette* of the ids it holds and stores, per voxel, an index into that palette packed 1, 2, 4, 8 or 16 bits wide. A chunk of a single id stores no indices at all (the *uniform* form): an all-air or all-stone chunk costs about a hundred bytes instead of 64 KiB. Two optional per-voxel byte channels ride along: *density* for smooth surfaces and *light* for flood-fill lighting. Since 0.19 a second palette-compressed layer holds each voxel's 16-bit [[file:block-state.org][block state]]; it exists only while some voxel has a state other than 0.
 
 - *Header* - =voxel/lrg-voxel-chunk.h=
 - *Type* - final =GObject=
@@ -28,6 +28,8 @@
 
 The width only grows on writes; =lrg_voxel_chunk_compact()= drops palette entries no voxel uses any more and narrows the indices again. A write that makes every voxel the same id switches back to the uniform form immediately. Widths are powers of two, so no index ever straddles two 64-bit words and reads are one shift and one mask.
 
+The block-state layer uses the same palette scheme. It is allocated on the first non-zero state, freed as soon as every state is 0 again (so a chunk without states costs one pointer), and compacted with the ids; see [[file:block-state.org::#voxel-block-state-storage][block-state storage]] for why a palette layer rather than a dense or sparse array. Air never has a state.
+
 Voxels are laid out x fastest, then y, then z: =lrg_voxel_chunk_index(x, y, z)= is =x + 32 (y + 32 z)=. That is the layout of the dense arrays =lrg_voxel_chunk_copy_ids()= fills and =lrg_voxel_chunk_set_ids()= reads, the fast paths for meshers (unpack everything once) and generators (fill a dense array, pack once, building the smallest palette in first-occurrence order).
 
 ** API
@@ -38,15 +40,19 @@ Voxels are laid out x fastest, then y, then z: =lrg_voxel_chunk_index(x, y, z)= 
 |----------+---------|
 | =lrg_voxel_chunk_new()= | an all-air chunk |
 | =lrg_voxel_chunk_new_uniform(id)= | a chunk of one id (no indices) |
-| =lrg_voxel_chunk_copy()= | deep copy (ids and channels); the copy's revision is 0 |
-| =lrg_voxel_chunk_get()= / =lrg_voxel_chunk_set()= | one voxel by local coordinate; out-of-range reads air, out-of-range writes are ignored; =set= returns the previous id |
-| =lrg_voxel_chunk_fill()= | every voxel to one id (uniform form) |
-| =lrg_voxel_chunk_copy_ids()= / =lrg_voxel_chunk_set_ids()= | all 32768 ids at once |
-| =lrg_voxel_chunk_compact()= | shrink palette and width; content unchanged |
+| =lrg_voxel_chunk_copy()= | deep copy (ids, states and channels); the copy's revision is 0 |
+| =lrg_voxel_chunk_get()= / =lrg_voxel_chunk_set()= | one voxel by local coordinate; out-of-range reads air, out-of-range writes are ignored; =set= returns the previous id and resets the voxel's state to 0 |
+| =lrg_voxel_chunk_set_full()= | id and block state at once (0.19) |
+| =lrg_voxel_chunk_get_state()= / =lrg_voxel_chunk_set_state()= / =lrg_voxel_chunk_has_state()= | one voxel's block state; whether any voxel has one (0.19) |
+| =lrg_voxel_chunk_copy_states()= / =lrg_voxel_chunk_set_states()= | all 32768 states at once (0.19) |
+| =lrg_voxel_chunk_remap_ids()= | renumber ids through a map, keeping states (0.19) |
+| =lrg_voxel_chunk_fill()= | every voxel to one id (uniform form, no states) |
+| =lrg_voxel_chunk_copy_ids()= / =lrg_voxel_chunk_set_ids()= | all 32768 ids at once; =set_ids= drops every state |
+| =lrg_voxel_chunk_compact()= | shrink palette and width of the ids and the states; content unchanged |
 | =lrg_voxel_chunk_is_uniform()=, =lrg_voxel_chunk_is_empty()= | storage form; all air |
 | =lrg_voxel_chunk_count_non_air()=, =lrg_voxel_chunk_count_id()= | counts (kept up to date on every write) |
 | =lrg_voxel_chunk_get_bits_per_voxel()=, =lrg_voxel_chunk_get_palette_size()=, =lrg_voxel_chunk_get_memory_size()= | storage statistics |
-| =lrg_voxel_chunk_get_revision()= | bumps on every content change (ids, density); not serialized |
+| =lrg_voxel_chunk_get_revision()= | bumps on every content change (ids, states, density); not serialized |
 | =lrg_voxel_chunk_checksum()=, =lrg_voxel_chunk_equal()= | content hash and comparison, independent of palette layout |
 | =lrg_voxel_chunk_to_bytes()=, =lrg_voxel_chunk_new_from_bytes()= | the byte format below |
 
@@ -66,13 +72,13 @@ One byte per voxel: sky light in the high four bits, block light (torches, lava)
 :PROPERTIES:
 :CUSTOM_ID: voxel-chunk-bytes
 :END:
-=lrg_voxel_chunk_to_bytes()= writes the compact form (first-occurrence palette, narrowest width) whatever the live layout is, so equal content always serializes to equal bytes. All integers are little-endian.
+=lrg_voxel_chunk_to_bytes()= writes the compact form (first-occurrence palette, narrowest width) whatever the live layout is, so equal content always serializes to equal bytes. All integers are little-endian. A chunk without block states is written as version 1, exactly as before 0.19; a chunk with states as version 2, which is version 1 plus flag bit 2 and a state section at the end.
 
 | Offset | Size | Field |
 |--------+------+-------|
 | 0 | 4 | magic =LVCK= |
-| 4 | 1 | version (1) |
-| 5 | 1 | flags: bit 0 density present, bit 1 light present |
+| 4 | 1 | version (1, or 2 when the chunk has block states) |
+| 5 | 1 | flags: bit 0 density present, bit 1 light present, bit 2 states present (version 2 only) |
 | 6 | 2 | reserved, 0 |
 | 8 | 4 | palette count N (1..32768) |
 | 12 | 2N | palette ids |
@@ -81,8 +87,12 @@ One byte per voxel: sky light in the high four bits, block light (torches, lava)
 | 16+2N | 4096 x bits | packed indices as 64-bit words (absent for bits = 0) |
 | ... | 32768 | density channel when flagged |
 | ... | 32768 | light channel when flagged |
+| ... | 4 | state palette count S (1..32768), when flagged |
+| ... | 2S | state palette values |
+| ... | 1 + 3 | state bits per voxel (narrowest width for S), 3 reserved zero bytes |
+| ... | 4096 x bits | packed state indices as 64-bit words |
 
-=lrg_voxel_chunk_new_from_bytes()= validates everything before building the chunk: the magic, the version (=LRG_VOXEL_ERROR_VERSION=), unknown flags or non-zero reserved bytes, the palette count, duplicate palette ids, the width against the count, the exact total length, and every index against the palette (=LRG_VOXEL_ERROR_CORRUPT=). Truncated or hostile input fails cleanly; it never crashes.
+=lrg_voxel_chunk_new_from_bytes()= reads versions 1 and 2 (a version 1 chunk has every state 0) and validates everything before building the chunk: the magic, the version (=LRG_VOXEL_ERROR_VERSION=), unknown flags (the state flag in version 1 included) or non-zero reserved bytes, the state section like the id section, a state on an air voxel, the palette count, duplicate palette ids, the width against the count, the exact total length, and every index against the palette (=LRG_VOXEL_ERROR_CORRUPT=). Truncated or hostile input fails cleanly; it never crashes.
 
 ** Example
 :PROPERTIES:
@@ -108,4 +118,4 @@ g_assert_cmpuint (lrg_voxel_chunk_get_bits_per_voxel (chunk), ==, 2);
 :PROPERTIES:
 :CUSTOM_ID: voxel-chunk-tests
 :END:
-=tests/test-voxel-chunk.c=: every width transition, uniform round trips, compaction, a 96 000-write fuzz against a dense reference array with phases that grow and shrink the palette, density and light, byte round trips for every width and channel combination, and corruption (every truncation, trailing bytes, magic, version, flags, duplicate palette ids, out-of-range indices).
+=tests/test-voxel-chunk.c=: every width transition, uniform round trips, compaction, a 96 000-write fuzz against a dense reference array with phases that grow and shrink the palette, density and light, byte round trips for every width and channel combination, and corruption (every truncation, trailing bytes, magic, version, flags, duplicate palette ids, out-of-range indices). Block states: =tests/test-voxel-block-state.c= (see [[file:block-state.org::#voxel-block-state-tests][block state]]).

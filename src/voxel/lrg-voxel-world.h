@@ -131,6 +131,9 @@ lrg_voxel_world_get_voxel (LrgVoxelWorld *self,
  * face (their meshes see it). Inside lrg_voxel_world_begin_batch() the
  * signals are coalesced until lrg_voxel_world_end_batch().
  *
+ * This is lrg_voxel_world_set_voxel_full() with state 0: the voxel's
+ * block state is reset to 0, also when @id is the id already there.
+ *
  * Returns: the previous id
  *
  * Since: 0.15
@@ -142,6 +145,80 @@ lrg_voxel_world_set_voxel (LrgVoxelWorld *self,
                            gint           y,
                            gint           z,
                            guint16        id);
+
+/**
+ * lrg_voxel_world_set_voxel_full:
+ * @self: an #LrgVoxelWorld
+ * @x: voxel X
+ * @y: voxel Y
+ * @z: voxel Z
+ * @id: the new id
+ * @state: the new block state (stored as 0 for air)
+ *
+ * Writes one voxel's id and block state at once, with everything
+ * lrg_voxel_world_set_voxel() does for the id. A changed state alone
+ * marks the chunk modified and dirty (it re-meshes: the registry may
+ * draw the state as another block, see
+ * lrg_voxel_block_registry_set_variant()) and fires
+ * #LrgVoxelWorld::voxel-state-changed; neighbours are not reported,
+ * since a state changes neither culling nor light. Nothing happens when
+ * the voxel already holds both.
+ *
+ * Returns: the previous id
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_world_set_voxel_full (LrgVoxelWorld *self,
+                                gint           x,
+                                gint           y,
+                                gint           z,
+                                guint16        id,
+                                guint16        state);
+
+/**
+ * lrg_voxel_world_get_state:
+ * @self: an #LrgVoxelWorld
+ * @x: voxel X
+ * @y: voxel Y
+ * @z: voxel Z
+ *
+ * Returns: the block state at the cell (0 for air, a cell without a
+ *   state or where no chunk is loaded)
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_world_get_state (LrgVoxelWorld *self,
+                           gint           x,
+                           gint           y,
+                           gint           z);
+
+/**
+ * lrg_voxel_world_set_state:
+ * @self: an #LrgVoxelWorld
+ * @x: voxel X
+ * @y: voxel Y
+ * @z: voxel Z
+ * @state: the new block state
+ *
+ * Changes one voxel's block state and keeps its id, as
+ * lrg_voxel_world_set_voxel_full() does. Air (and unloaded cells) are
+ * ignored.
+ *
+ * Returns: the previous state (0 for an ignored cell)
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_world_set_state (LrgVoxelWorld *self,
+                           gint           x,
+                           gint           y,
+                           gint           z,
+                           guint16        state);
 
 /**
  * lrg_voxel_world_get_density:

@@ -24,10 +24,24 @@
  *                                 ids give: 255 solid, 0 air)
  *                      2 runs    (length varint, value byte)
  *                      3 raw     (32768 bytes)
- *                    bits 4-7: 0
+ *                    bits 4-5: how the block states are stored
+ *                      0 none    (every state is 0: nothing follows
+ *                                 the density)
+ *                      1 uniform, 2 rows, 3 packed: as the ids' modes
+ *                                 0, 1, 2, over the state palette
+ *                    bits 6-7: 0
  *   u16  palette length (1 .. 32768)
  *   u16  palette ids, in order of first use
  *   ...  the ids, then the density
+ *   then, when the states are stored:
+ *   u16  state palette length (1 .. 32768)
+ *   u16  state palette values, in order of first use
+ *   ...  the states, in the form bits 4-5 name
+ *
+ * The state part comes last and only when some state is not 0, so a
+ * block without states is byte for byte what 0.18 wrote, and a 0.18
+ * reader refuses (bits 4-5 set) a block it would read wrong. A state is
+ * never stored on air.
  *
  * Cells are in lrg_voxel_chunk_index() order (x fastest, then y, then z),
  * so rows follow each other upwards. What people build repeats upwards
@@ -88,6 +102,7 @@ lrg_voxel_chunk_content_read (LrgVoxelChunk        *chunk,
 		return;
 	}
 	lrg_voxel_chunk_copy_ids (chunk, out->ids);
+	lrg_voxel_chunk_copy_states (chunk, out->states);
 	density = lrg_voxel_chunk_peek_density_data (chunk);
 	out->has_density = density != NULL;
 	if (density != NULL)
@@ -179,43 +194,131 @@ index_bits (guint count)
 	return bits;
 }
 
+/* Values:
+ * One dense array (ids or states) planned for writing: its palette in
+ * order of first use, each cell's index in it, and the form chosen. */
+typedef struct
+{
+	guint16 *palette;
+	guint16 *indices;
+	guint    palette_len;
+	guint    bits;
+	guint    mode;      /* IDS_UNIFORM, IDS_ROWS or IDS_PACKED */
+} Values;
+
+/* values_plan:
+ * Builds @v for @values: one entry is uniform, else the shorter of rows
+ * and packed. */
+static void
+values_plan (Values        *v,
+             const guint16 *values)
+{
+	g_autofree guint16 *slot = g_new0 (guint16, LRG_VOXEL_MAX_ID + 1);   /* value -> palette index + 1 */
+	gsize               run_bytes;
+	gsize               packed_bytes;
+	guint               i;
+
+	v->palette = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
+	v->indices = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
+	v->palette_len = 0;
+	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
+	{
+		guint16 value = values[i];
+
+		if (slot[value] == 0)
+		{
+			v->palette[v->palette_len] = value;
+			v->palette_len++;
+			slot[value] = (guint16) v->palette_len;
+		}
+		v->indices[i] = (guint16) (slot[value] - 1);
+	}
+	v->bits = index_bits (v->palette_len);
+	packed_bytes = (gsize) LRG_VOXEL_CHUNK_VOLUME / 8 * v->bits;
+	run_bytes = put_rows (NULL, v->indices);
+	if (v->palette_len == 1)
+		v->mode = IDS_UNIFORM;
+	else
+		v->mode = (run_bytes <= packed_bytes) ? IDS_ROWS : IDS_PACKED;
+}
+
+/* values_clear:
+ * Frees what values_plan() allocated. */
+static void
+values_clear (Values *v)
+{
+	g_clear_pointer (&v->palette, g_free);
+	g_clear_pointer (&v->indices, g_free);
+}
+
+/* values_put_palette:
+ * The palette length and entries. */
+static void
+values_put_palette (GByteArray   *out,
+                    const Values *v)
+{
+	guint i;
+
+	lrg_voxel_put_u16 (out, (guint16) v->palette_len);
+	for (i = 0; i < v->palette_len; i++)
+		lrg_voxel_put_u16 (out, v->palette[i]);
+}
+
+/* values_put_cells:
+ * The cells, in the form values_plan() chose. */
+static void
+values_put_cells (GByteArray   *out,
+                  const Values *v)
+{
+	guint i;
+
+	if (v->mode == IDS_ROWS)
+		put_rows (out, v->indices);
+	else if (v->mode == IDS_PACKED)
+	{
+		/* a stream of @bits-wide fields, the lowest bit first; 32768
+		 * fields of any width end on a byte */
+		guint64 acc = 0;
+		guint   have = 0;
+
+		for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
+		{
+			acc |= (guint64) v->indices[i] << have;
+			have += v->bits;
+			while (have >= 8)
+			{
+				lrg_voxel_put_u8 (out, (guint8) (acc & 0xff));
+				acc >>= 8;
+				have -= 8;
+			}
+		}
+	}
+}
+
 GBytes *
 lrg_voxel_chunk_content_encode (const LrgVoxelChunkContent *content)
 {
-	g_autofree guint16 *slot = g_new0 (guint16, LRG_VOXEL_MAX_ID + 1);   /* id -> palette index + 1 */
-	g_autofree guint16 *palette = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
-	g_autofree guint16 *indices = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
-	GByteArray         *out = g_byte_array_new ();
-	guint               palette_len = 0;
-	guint               ids_mode;
-	guint               density_mode = DENSITY_NONE;
-	gsize               run_bytes = 0;
-	gsize               packed_bytes;
-	guint               bits;
-	guint               i;
-
-	/* the palette, in order of first use, and each cell's index in it */
-	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
-	{
-		guint16 id = content->ids[i];
-
-		if (slot[id] == 0)
-		{
-			palette[palette_len] = id;
-			palette_len++;
-			slot[id] = (guint16) palette_len;
-		}
-		indices[i] = (guint16) (slot[id] - 1);
-	}
+	GByteArray *out = g_byte_array_new ();
+	Values      ids;
+	Values      states;
+	gboolean    any_state = FALSE;
+	guint       state_mode = 0;
+	guint       density_mode = DENSITY_NONE;
+	guint       i;
 
 	/* ids: one entry is uniform; else the shorter of runs and packed */
-	bits = index_bits (palette_len);
-	packed_bytes = (gsize) LRG_VOXEL_CHUNK_VOLUME / 8 * bits;
-	run_bytes = put_rows (NULL, indices);
-	if (palette_len == 1)
-		ids_mode = IDS_UNIFORM;
-	else
-		ids_mode = (run_bytes <= packed_bytes) ? IDS_ROWS : IDS_PACKED;
+	values_plan (&ids, content->ids);
+
+	/* states: stored only when one is not 0 (the content decides, not a
+	 * flag, so equal contents keep giving equal bytes) */
+	memset (&states, 0, sizeof (states));
+	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME && !any_state; i++)
+		any_state = content->states[i] != 0;
+	if (any_state)
+	{
+		values_plan (&states, content->states);
+		state_mode = states.mode + 1;
+	}
 
 	/* density: nothing without a channel, nothing when it repeats the
 	 * ids, else the shorter of runs and raw */
@@ -248,32 +351,9 @@ lrg_voxel_chunk_content_encode (const LrgVoxelChunkContent *content)
 	}
 
 	lrg_voxel_put_u8 (out, CONTENT_FORMAT);
-	lrg_voxel_put_u8 (out, (guint8) (ids_mode | (density_mode << 2)));
-	lrg_voxel_put_u16 (out, (guint16) palette_len);
-	for (i = 0; i < palette_len; i++)
-		lrg_voxel_put_u16 (out, palette[i]);
-
-	if (ids_mode == IDS_ROWS)
-		put_rows (out, indices);
-	else if (ids_mode == IDS_PACKED)
-	{
-		/* a stream of @bits-wide fields, the lowest bit first; 32768
-		 * fields of any width end on a byte */
-		guint64 acc = 0;
-		guint   have = 0;
-
-		for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
-		{
-			acc |= (guint64) indices[i] << have;
-			have += bits;
-			while (have >= 8)
-			{
-				lrg_voxel_put_u8 (out, (guint8) (acc & 0xff));
-				acc >>= 8;
-				have -= 8;
-			}
-		}
-	}
+	lrg_voxel_put_u8 (out, (guint8) (ids.mode | (density_mode << 2) | (state_mode << 4)));
+	values_put_palette (out, &ids);
+	values_put_cells (out, &ids);
 
 	if (density_mode == DENSITY_RUNS)
 	{
@@ -290,6 +370,14 @@ lrg_voxel_chunk_content_encode (const LrgVoxelChunkContent *content)
 	else if (density_mode == DENSITY_RAW)
 		g_byte_array_append (out, content->density, LRG_VOXEL_CHUNK_VOLUME);
 
+	if (any_state)
+	{
+		values_put_palette (out, &states);
+		values_put_cells (out, &states);
+	}
+
+	values_clear (&ids);
+	values_clear (&states);
 	return g_byte_array_free_to_bytes (out);
 }
 
@@ -352,66 +440,54 @@ get_varint (Reader *r)
 	return 0;
 }
 
-gboolean
-lrg_voxel_chunk_content_decode (const guint8         *data,
-                                gsize                 size,
-                                guint                 block_count,
-                                LrgVoxelChunkContent *out)
+/* get_values:
+ * Reads a palette (values below @bound, each once) and the cells in
+ * @mode (IDS_UNIFORM, IDS_ROWS or IDS_PACKED; one palette entry and
+ * IDS_UNIFORM go together) into @out. %FALSE on anything malformed. */
+static gboolean
+get_values (Reader  *r,
+            guint    mode,
+            guint    bound,
+            guint16 *out)
 {
 	g_autofree guint16 *palette = NULL;
 	g_autofree guint8  *seen = NULL;
-	Reader              r;
-	guint               format;
-	guint               modes;
-	guint               ids_mode;
-	guint               density_mode;
 	guint               palette_len;
 	guint               i;
 
-	if (data == NULL || size < 6 || size > LRG_VOXEL_CHUNK_CONTENT_MAX_BYTES)
-		return FALSE;
-	r.data = data;
-	r.size = size;
-	r.at = 0;
-	r.bad = FALSE;
-
-	format = get_u8 (&r);
-	modes = get_u8 (&r);
-	palette_len = get_u16 (&r);
-	ids_mode = modes & 3u;
-	density_mode = (modes >> 2) & 3u;
-	if (format != CONTENT_FORMAT || (modes >> 4) != 0 || ids_mode > IDS_PACKED || palette_len == 0 ||
-	    palette_len > LRG_VOXEL_CHUNK_VOLUME || (gsize) palette_len * 2 > size - r.at)
+	palette_len = get_u16 (r);
+	if (r->bad || palette_len == 0 || palette_len > LRG_VOXEL_CHUNK_VOLUME ||
+	    (gsize) palette_len * 2 > r->size - r->at)
 		return FALSE;
 	/* one entry and "uniform" go together, in both directions */
-	if ((palette_len == 1) != (ids_mode == IDS_UNIFORM))
+	if ((palette_len == 1) != (mode == IDS_UNIFORM))
 		return FALSE;
 
-	/* the palette: ids the registry knows, each once */
+	/* the palette: values below the bound, each once */
 	palette = g_new (guint16, palette_len);
 	seen = g_new0 (guint8, (LRG_VOXEL_MAX_ID + 1) / 8);
 	for (i = 0; i < palette_len; i++)
 	{
-		guint id = get_u16 (&r);
+		guint value = get_u16 (r);
 
-		if (r.bad || id >= block_count || (seen[id >> 3] & (1u << (id & 7u))) != 0)
+		if (r->bad || value >= bound || (seen[value >> 3] & (1u << (value & 7u))) != 0)
 			return FALSE;
-		seen[id >> 3] |= (guint8) (1u << (id & 7u));
-		palette[i] = (guint16) id;
+		seen[value >> 3] |= (guint8) (1u << (value & 7u));
+		palette[i] = (guint16) value;
 	}
 
-	if (ids_mode == IDS_UNIFORM)
+	if (mode == IDS_UNIFORM)
 	{
 		for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
-			out->ids[i] = palette[0];
+			out[i] = palette[0];
 	}
-	else if (ids_mode == IDS_ROWS)
+	else if (mode == IDS_ROWS)
 	{
 		guint row = 0;
 
 		while (row < ROW_COUNT)
 		{
-			guint16 *cells = out->ids + (gsize) row * ROW_CELLS;
+			guint16 *cells = out + (gsize) row * ROW_CELLS;
 			guint    at = 0;
 			guint    same;
 			guint    k;
@@ -419,18 +495,18 @@ lrg_voxel_chunk_content_decode (const guint8         *data,
 			/* one row: runs that cover its 32 cells exactly */
 			while (at < ROW_CELLS)
 			{
-				guint run = get_u8 (&r);
-				guint index = get_varint (&r);
+				guint run = get_u8 (r);
+				guint index = get_varint (r);
 
-				if (r.bad || run == 0 || run > ROW_CELLS - at || index >= palette_len)
+				if (r->bad || run == 0 || run > ROW_CELLS - at || index >= palette_len)
 					return FALSE;
 				for (k = 0; k < run; k++)
 					cells[at + k] = palette[index];
 				at += run;
 			}
 			/* ... and how many rows it stands for */
-			same = get_varint (&r);
-			if (r.bad || same == 0 || same > ROW_COUNT - row)
+			same = get_varint (r);
+			if (r->bad || same == 0 || same > ROW_COUNT - row)
 				return FALSE;
 			for (k = 1; k < same; k++)
 				memcpy (cells + (gsize) k * ROW_CELLS, cells, sizeof (guint16) * ROW_CELLS);
@@ -444,7 +520,7 @@ lrg_voxel_chunk_content_decode (const guint8         *data,
 		guint64 acc = 0;
 		guint   have = 0;
 
-		if (need > size - r.at)
+		if (need > r->size - r->at)
 			return FALSE;
 		for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
 		{
@@ -452,7 +528,7 @@ lrg_voxel_chunk_content_decode (const guint8         *data,
 
 			while (have < bits)
 			{
-				acc |= (guint64) r.data[r.at++] << have;
+				acc |= (guint64) r->data[r->at++] << have;
 				have += 8;
 			}
 			index = (guint) (acc & ((1u << bits) - 1u));
@@ -460,9 +536,44 @@ lrg_voxel_chunk_content_decode (const guint8         *data,
 			have -= bits;
 			if (index >= palette_len)
 				return FALSE;
-			out->ids[i] = palette[index];
+			out[i] = palette[index];
 		}
 	}
+	return !r->bad;
+}
+
+gboolean
+lrg_voxel_chunk_content_decode (const guint8         *data,
+                                gsize                 size,
+                                guint                 block_count,
+                                LrgVoxelChunkContent *out)
+{
+	Reader r;
+	guint  format;
+	guint  modes;
+	guint  ids_mode;
+	guint  density_mode;
+	guint  state_mode;
+	guint  i;
+
+	if (data == NULL || size < 6 || size > LRG_VOXEL_CHUNK_CONTENT_MAX_BYTES)
+		return FALSE;
+	r.data = data;
+	r.size = size;
+	r.at = 0;
+	r.bad = FALSE;
+
+	format = get_u8 (&r);
+	modes = get_u8 (&r);
+	ids_mode = modes & 3u;
+	density_mode = (modes >> 2) & 3u;
+	state_mode = (modes >> 4) & 3u;
+	if (format != CONTENT_FORMAT || (modes >> 6) != 0 || ids_mode > IDS_PACKED)
+		return FALSE;
+
+	/* the ids: blocks the registry knows */
+	if (!get_values (&r, ids_mode, block_count, out->ids))
+		return FALSE;
 
 	out->has_density = density_mode != DENSITY_NONE;
 	if (density_mode == DENSITY_NONE || density_mode == DENSITY_DERIVED)
@@ -492,6 +603,28 @@ lrg_voxel_chunk_content_decode (const guint8         *data,
 		memcpy (out->density, r.data + r.at, LRG_VOXEL_CHUNK_VOLUME);
 		r.at += LRG_VOXEL_CHUNK_VOLUME;
 	}
+
+	/* the states: any value, never on air, and stored only when one is
+	 * not 0 (one spelling per content) */
+	if (state_mode == 0)
+		memset (out->states, 0, sizeof (out->states));
+	else
+	{
+		gboolean any = FALSE;
+
+		if (!get_values (&r, state_mode - 1, LRG_VOXEL_MAX_ID + 1, out->states))
+			return FALSE;
+		for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
+		{
+			if (out->states[i] == 0)
+				continue;
+			if (out->ids[i] == LRG_VOXEL_AIR)
+				return FALSE;
+			any = TRUE;
+		}
+		if (!any)
+			return FALSE;
+	}
 	/* nothing may follow */
 	return !r.bad && r.at == size;
 }
@@ -520,16 +653,17 @@ lrg_voxel_chunk_content_apply (LrgVoxelWorld              *world,
 
 	lrg_voxel_chunk_content_read (chunk, have);
 
-	/* the ids that differ, as edits (a missing chunk is created by the
-	 * first solid voxel) */
+	/* the ids and states that differ, as edits (a missing chunk is
+	 * created by the first solid voxel); an id write carries its state */
 	i = 0;
 	for (z = 0; z < LRG_VOXEL_CHUNK_SIZE; z++)
 		for (y = 0; y < LRG_VOXEL_CHUNK_SIZE; y++)
 			for (x = 0; x < LRG_VOXEL_CHUNK_SIZE; x++, i++)
 			{
-				if (have->ids[i] == want->ids[i])
+				if (have->ids[i] == want->ids[i] && have->states[i] == want->states[i])
 					continue;
-				lrg_voxel_world_set_voxel (world, bx + (gint) x, by + (gint) y, bz + (gint) z, want->ids[i]);
+				lrg_voxel_world_set_voxel_full (world, bx + (gint) x, by + (gint) y, bz + (gint) z,
+				                                want->ids[i], want->states[i]);
 				changed++;
 			}
 

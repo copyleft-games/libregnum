@@ -85,8 +85,27 @@ blocks:
 | =collidable= | boolean | from the mode |
 | =smooth= | boolean: meshed by the surface-nets mesher | false |
 | =roughness=, =metallic= | 0..1 | 0.9, 0 |
+| =variants= | mapping: block state (1..65535) to the name of the block drawn for it (0.19) | none |
 
 Loading is all or nothing: every block is parsed and checked (unknown keys, bad values, names defined twice or already registered) before any is added, and a failure (=LRG_VOXEL_ERROR_PARSE=; =LRG_VOXEL_ERROR_IO= for an unreadable file) leaves the registry exactly as it was.
+
+** Variants
+:PROPERTIES:
+:CUSTOM_ID: voxel-blocks-variants
+:END:
+Since 0.19 a voxel has a [[file:block-state.org][block state]] beside its id, and the registry can draw a state as another block: =lrg_voxel_block_registry_set_variant (reg, furnace, 1, furnace_lit)= makes a lit furnace (state 1) draw the tiles, colour and material of =furnace-lit= while it keeps the furnace's collision, light and culling. =lrg_voxel_block_registry_get_variant()= answers what is drawn (the id itself without a variant), =lrg_voxel_block_registry_get_variant_count()= how many there are. In YAML a block lists them under =variants:= by state; targets may come later in the document:
+
+#+begin_src yaml
+blocks:
+  - name: furnace
+    tiles: { all: 16, pos-z: 18 }
+    variants:
+      1: furnace-lit
+  - name: furnace-lit
+    tiles: { all: 16, pos-z: 19 }
+#+end_src
+
+A variant naming an unknown block, a state of 0 or above 65535, or a =variants:= that is not a mapping fails the load (=LRG_VOXEL_ERROR_PARSE=) and changes nothing.
 
 ** Blocks from mods
 :PROPERTIES:

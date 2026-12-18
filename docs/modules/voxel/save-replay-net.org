@@ -98,7 +98,7 @@ if (undo == NULL)
 	/* LRG_VOXEL_ERROR_STALE: someone edited those chunks first; resync */
 #+end_src
 
-See [[file:raycast-editing.org][raycast-editing.org]] for the batch format. Authoritative servers apply batches checked and broadcast what they applied. Clients joining late receive the modified chunks (the =LrgSaveable= or =LrgSimStateful= form) and generate the rest themselves.
+See [[file:raycast-editing.org][raycast-editing.org]] for the batch format. Block states (0.19) travel in all of these: chunk bytes carry them (version 2 chunks), and batches carry state writes and restore states on undo ([[file:block-state.org::#voxel-block-state-formats][formats]]). Authoritative servers apply batches checked and broadcast what they applied. Clients joining late receive the modified chunks (the =LrgSaveable= or =LrgSimStateful= form) and generate the rest themselves.
 
 ** API
 :PROPERTIES:

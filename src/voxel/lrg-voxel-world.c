@@ -59,6 +59,7 @@ enum
 	SIGNAL_CHUNK_LOADED,
 	SIGNAL_CHUNK_UNLOADED,
 	SIGNAL_VOXEL_CHANGED,
+	SIGNAL_VOXEL_STATE_CHANGED,
 	N_SIGNALS
 };
 
@@ -492,6 +493,29 @@ lrg_voxel_world_class_init (LrgVoxelWorldClass *klass)
 		g_signal_new ("voxel-changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
 		              0, NULL, NULL, NULL, G_TYPE_NONE, 5, G_TYPE_INT, G_TYPE_INT, G_TYPE_INT,
 		              G_TYPE_UINT, G_TYPE_UINT);
+
+	/**
+	 * LrgVoxelWorld::voxel-state-changed:
+	 * @self: the world
+	 * @x: voxel X
+	 * @y: voxel Y
+	 * @z: voxel Z
+	 * @old_state: the block state that was there
+	 * @new_state: the block state now there
+	 *
+	 * One voxel's block state changed, through
+	 * lrg_voxel_world_set_state(), lrg_voxel_world_set_voxel_full(), or
+	 * lrg_voxel_world_set_voxel() resetting a state to 0 (and so through
+	 * edit batches). Emitted immediately, also inside batches, and only
+	 * when a handler is connected. When the id changed too,
+	 * #LrgVoxelWorld::voxel-changed fires first.
+	 *
+	 * Since: 0.19
+	 */
+	signals[SIGNAL_VOXEL_STATE_CHANGED] =
+		g_signal_new ("voxel-state-changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
+		              0, NULL, NULL, NULL, G_TYPE_NONE, 5, G_TYPE_INT, G_TYPE_INT, G_TYPE_INT,
+		              G_TYPE_UINT, G_TYPE_UINT);
 }
 
 /* clear_pristine_value:
@@ -618,19 +642,24 @@ lrg_voxel_world_get_voxel (LrgVoxelWorld *self,
 }
 
 guint16
-lrg_voxel_world_set_voxel (LrgVoxelWorld *self,
-                           gint           x,
-                           gint           y,
-                           gint           z,
-                           guint16        id)
+lrg_voxel_world_set_voxel_full (LrgVoxelWorld *self,
+                                gint           x,
+                                gint           y,
+                                gint           z,
+                                guint16        id,
+                                guint16        state)
 {
 	LrgVoxelChunk *chunk;
-	guint16 old;
+	guint16 cur;
+	guint16 cur_state;
 	gint c[3];
 	gint l[3];
 
 	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (self), LRG_VOXEL_AIR);
 
+	/* air never carries a state (the chunk enforces it too) */
+	if (id == LRG_VOXEL_AIR)
+		state = 0;
 	chunk = chunk_at (self, x, y, z, c, l);
 	if (chunk == NULL)
 	{
@@ -639,25 +668,156 @@ lrg_voxel_world_set_voxel (LrgVoxelWorld *self,
 		/* after creating it: creating a chunk drops older history */
 		chunk = lrg_voxel_world_ensure_chunk (self, c[0], c[1], c[2]);
 		remember_pristine (self, lrg_voxel_chunk_key (c[0], c[1], c[2]), NULL);
+		cur = LRG_VOXEL_AIR;
+		cur_state = 0;
 	}
 	else
 	{
-		guint16 cur = lrg_voxel_chunk_get (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
-
-		if (cur == id)
+		cur = lrg_voxel_chunk_get (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
+		cur_state = lrg_voxel_chunk_get_state (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
+		if (cur == id && cur_state == state)
 			return cur;
 		remember_pristine (self, lrg_voxel_chunk_key (c[0], c[1], c[2]), chunk);
 	}
-	old = lrg_voxel_chunk_set (chunk, (guint) l[0], (guint) l[1], (guint) l[2], id);
-	if (old == id)
-		return old;
+	lrg_voxel_chunk_set_full (chunk, (guint) l[0], (guint) l[1], (guint) l[2], id, state);
 
 	self->edit_count++;
 	set_add (self->modified, lrg_voxel_chunk_key (c[0], c[1], c[2]));
-	if (g_signal_has_handler_pending (self, signals[SIGNAL_VOXEL_CHANGED], 0, TRUE))
-		g_signal_emit (self, signals[SIGNAL_VOXEL_CHANGED], 0, x, y, z, (guint) old, (guint) id);
-	notify_cell (self, c[0], c[1], c[2], l[0], l[1], l[2]);
+	if (cur != id && g_signal_has_handler_pending (self, signals[SIGNAL_VOXEL_CHANGED], 0, TRUE))
+		g_signal_emit (self, signals[SIGNAL_VOXEL_CHANGED], 0, x, y, z, (guint) cur, (guint) id);
+	if (cur_state != state &&
+	    g_signal_has_handler_pending (self, signals[SIGNAL_VOXEL_STATE_CHANGED], 0, TRUE))
+		g_signal_emit (self, signals[SIGNAL_VOXEL_STATE_CHANGED], 0, x, y, z,
+		               (guint) cur_state, (guint) state);
+
+	/* an id change reaches the neighbours' meshes (culling, AO); a state
+	 * only changes how this voxel is drawn */
+	if (cur != id)
+		notify_cell (self, c[0], c[1], c[2], l[0], l[1], l[2]);
+	else
+		notify_change (self, c[0], c[1], c[2]);
+	return cur;
+}
+
+guint16
+lrg_voxel_world_set_voxel (LrgVoxelWorld *self,
+                           gint           x,
+                           gint           y,
+                           gint           z,
+                           guint16        id)
+{
+	return lrg_voxel_world_set_voxel_full (self, x, y, z, id, 0);
+}
+
+guint16
+lrg_voxel_world_get_state (LrgVoxelWorld *self,
+                           gint           x,
+                           gint           y,
+                           gint           z)
+{
+	LrgVoxelChunk *chunk;
+	gint c[3];
+	gint l[3];
+
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (self), 0);
+
+	chunk = chunk_at (self, x, y, z, c, l);
+	if (chunk == NULL)
+		return 0;
+	return lrg_voxel_chunk_get_state (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
+}
+
+guint16
+lrg_voxel_world_set_state (LrgVoxelWorld *self,
+                           gint           x,
+                           gint           y,
+                           gint           z,
+                           guint16        state)
+{
+	LrgVoxelChunk *chunk;
+	guint16 id;
+	guint16 old;
+	gint c[3];
+	gint l[3];
+
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (self), 0);
+
+	chunk = chunk_at (self, x, y, z, c, l);
+	if (chunk == NULL)
+		return 0;
+	id = lrg_voxel_chunk_get (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
+	if (id == LRG_VOXEL_AIR)
+		return 0;
+	old = lrg_voxel_chunk_get_state (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
+	lrg_voxel_world_set_voxel_full (self, x, y, z, id, state);
 	return old;
+}
+
+gboolean
+lrg_voxel_world_copy_states (LrgVoxelWorld *self,
+                             gint           x0,
+                             gint           y0,
+                             gint           z0,
+                             guint          size_x,
+                             guint          size_y,
+                             guint          size_z,
+                             guint16       *out_states)
+{
+	g_autofree guint16 *states = NULL;
+	gboolean any = FALSE;
+	gint cx0;
+	gint cy0;
+	gint cz0;
+	gint cx1;
+	gint cy1;
+	gint cz1;
+	gint cx;
+	gint cy;
+	gint cz;
+
+	if (size_x == 0 || size_y == 0 || size_z == 0)
+		return FALSE;
+	memset (out_states, 0, sizeof (guint16) * size_x * size_y * size_z);
+
+	/* only chunks with a state layer have anything to copy */
+	lrg_voxel_world_to_chunk (x0, y0, z0, &cx0, &cy0, &cz0, NULL, NULL, NULL);
+	lrg_voxel_world_to_chunk (x0 + (gint) size_x - 1, y0 + (gint) size_y - 1,
+	                          z0 + (gint) size_z - 1, &cx1, &cy1, &cz1, NULL, NULL, NULL);
+	for (cz = cz0; cz <= cz1; cz++)
+		for (cy = cy0; cy <= cy1; cy++)
+			for (cx = cx0; cx <= cx1; cx++)
+			{
+				LrgVoxelChunk *chunk = lrg_voxel_world_get_chunk (self, cx, cy, cz);
+				gint bx = cx * LRG_VOXEL_CHUNK_SIZE;
+				gint by = cy * LRG_VOXEL_CHUNK_SIZE;
+				gint bz = cz * LRG_VOXEL_CHUNK_SIZE;
+				gint lo[3];
+				gint hi[3];
+				gint x;
+				gint y;
+				gint z;
+
+				if (chunk == NULL || !lrg_voxel_chunk_has_state (chunk))
+					continue;
+				if (states == NULL)
+					states = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
+				lrg_voxel_chunk_copy_states (chunk, states);
+				any = TRUE;
+				lo[0] = MAX (x0, bx);
+				lo[1] = MAX (y0, by);
+				lo[2] = MAX (z0, bz);
+				hi[0] = MIN (x0 + (gint) size_x, bx + LRG_VOXEL_CHUNK_SIZE);
+				hi[1] = MIN (y0 + (gint) size_y, by + LRG_VOXEL_CHUNK_SIZE);
+				hi[2] = MIN (z0 + (gint) size_z, bz + LRG_VOXEL_CHUNK_SIZE);
+				for (z = lo[2]; z < hi[2]; z++)
+					for (y = lo[1]; y < hi[1]; y++)
+						for (x = lo[0]; x < hi[0]; x++)
+							out_states[(gsize) (x - x0) +
+							           (gsize) size_x * ((gsize) (y - y0) + (gsize) size_y * (gsize) (z - z0))] =
+								states[lrg_voxel_chunk_index ((guint) (x - bx), (guint) (y - by),
+								                              (guint) (z - bz))];
+			}
+	return any;
 }
 
 guint8

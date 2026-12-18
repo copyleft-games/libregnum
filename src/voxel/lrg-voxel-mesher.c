@@ -73,6 +73,7 @@ typedef struct
 	const LrgVoxelBlockEntry *blocks;
 	guint                     n_blocks;
 	const guint16            *ids;
+	const guint16            *visual;   /* the block drawn per cell, or NULL: the ids */
 	const guint8             *light;
 	const guint8             *density;
 	gint                      S[3];
@@ -271,6 +272,17 @@ block_of (const Ctx *c,
           guint16    id)
 {
 	return (id < c->n_blocks) ? &c->blocks[id] : &unknown_block;
+}
+
+/* visual_at:
+ * The block whose looks padded cell @i is drawn with: a registry
+ * variant for its state, else its own id. Culling, AO and smoothness
+ * keep reading the ids. */
+static inline guint16
+visual_at (const Ctx *c,
+           gsize      i)
+{
+	return (c->visual != NULL) ? c->visual[i] : c->ids[i];
 }
 
 /* occluder:
@@ -622,6 +634,9 @@ mesh_blocky (const Ctx        *c,
 						b = c->ids[pidx3 (c, q)];
 						if (!face_visible (c, a, b))
 							continue;
+						/* the face looks like the cell's variant; the key
+						 * carries it so faces of different looks never merge */
+						a = visual_at (c, pidx3 (c, p));
 						e = block_of (c, a);
 						corner_data (c, p, d, s, &ao, &light);
 						textured = c->atlas && e->tiles[face] != LRG_VOXEL_BLOCK_NO_TILE;
@@ -833,8 +848,8 @@ mesh_smooth (const Ctx        *c,
 				}
 
 				/* colour of the uppermost inside corner, light of the emptiest */
-				e = block_of (c, c->ids[pidx (c, x + corner_off[best][0], y + corner_off[best][1],
-				                              z + corner_off[best][2])]);
+				e = block_of (c, visual_at (c, pidx (c, x + corner_off[best][0], y + corner_off[best][1],
+				                                     z + corner_off[best][2])));
 				lf = light_factor (c, light_at (c, pidx (c, x + corner_off[worst][0],
 				                                          y + corner_off[worst][1],
 				                                          z + corner_off[worst][2])));
@@ -929,23 +944,24 @@ mesh_smooth (const Ctx        *c,
  * Entry points
  * ========================================================================== */
 
-gboolean
-lrg_voxel_mesher_mesh_padded (LrgVoxelMesher   *self,
-                              const guint16    *ids,
-                              const guint8     *light,
-                              const guint8     *density,
-                              guint             size_x,
-                              guint             size_y,
-                              guint             size_z,
-                              LrgVoxelMeshData *opaque,
-                              LrgVoxelMeshData *transparent)
+/* mesh_padded:
+ * lrg_voxel_mesher_mesh_padded() with an optional padded array of the
+ * block drawn per cell (registry variants of block states). */
+static gboolean
+mesh_padded (LrgVoxelMesher   *self,
+             const guint16    *ids,
+             const guint16    *visual,
+             const guint8     *light,
+             const guint8     *density,
+             guint             size_x,
+             guint             size_y,
+             guint             size_z,
+             LrgVoxelMeshData *opaque,
+             LrgVoxelMeshData *transparent)
 {
 	Ctx   c;
 	guint tiles_y;
 	guint l;
-
-	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
-	g_return_val_if_fail (ids != NULL, FALSE);
 
 	if (size_x == 0 || size_y == 0 || size_z == 0 ||
 	    size_x > MAX_REGION_EDGE || size_y > MAX_REGION_EDGE || size_z > MAX_REGION_EDGE)
@@ -955,6 +971,7 @@ lrg_voxel_mesher_mesh_padded (LrgVoxelMesher   *self,
 	c.self = self;
 	c.blocks = lrg_voxel_block_registry_peek_entries (self->registry, &c.n_blocks);
 	c.ids = ids;
+	c.visual = visual;
 	c.light = light;
 	c.density = density;
 	c.S[0] = (gint) size_x;
@@ -978,6 +995,64 @@ lrg_voxel_mesher_mesh_padded (LrgVoxelMesher   *self,
 }
 
 gboolean
+lrg_voxel_mesher_mesh_padded (LrgVoxelMesher   *self,
+                              const guint16    *ids,
+                              const guint8     *light,
+                              const guint8     *density,
+                              guint             size_x,
+                              guint             size_y,
+                              guint             size_z,
+                              LrgVoxelMeshData *opaque,
+                              LrgVoxelMeshData *transparent)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+	g_return_val_if_fail (ids != NULL, FALSE);
+
+	return mesh_padded (self, ids, NULL, light, density, size_x, size_y, size_z, opaque, transparent);
+}
+
+/* visual_ids:
+ * The block drawn per cell of a padded box of @world, or %NULL when no
+ * cell's state has a variant (the common case: no allocation beyond the
+ * state copy, which itself is skipped without variants). */
+static guint16 *
+visual_ids (LrgVoxelMesher *self,
+            LrgVoxelWorld  *world,
+            const guint16  *ids,
+            gint            x0,
+            gint            y0,
+            gint            z0,
+            guint           px,
+            guint           py,
+            guint           pz)
+{
+	g_autofree guint16 *states = NULL;
+	guint16            *visual = NULL;
+	gsize               n = (gsize) px * py * pz;
+	gsize               i;
+
+	if (lrg_voxel_block_registry_get_variant_count (self->registry) == 0)
+		return NULL;
+	states = g_new (guint16, n);
+	if (!lrg_voxel_world_copy_states (world, x0, y0, z0, px, py, pz, states))
+		return NULL;
+	for (i = 0; i < n; i++)
+	{
+		guint16 v;
+
+		if (states[i] == 0)
+			continue;
+		v = lrg_voxel_block_registry_get_variant (self->registry, ids[i], states[i]);
+		if (v == ids[i])
+			continue;
+		if (visual == NULL)
+			visual = g_memdup2 (ids, sizeof (guint16) * n);
+		visual[i] = v;
+	}
+	return visual;
+}
+
+gboolean
 lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
                               LrgVoxelSource   *source,
                               gint              x0,
@@ -990,6 +1065,7 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
                               LrgVoxelMeshData *transparent)
 {
 	g_autofree guint16 *ids = NULL;
+	g_autofree guint16 *visual = NULL;
 	g_autofree guint8  *light = NULL;
 	g_autofree guint8  *density = NULL;
 	guint px;
@@ -1013,6 +1089,7 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 		light = g_new (guint8, (gsize) px * py * pz);
 		lrg_voxel_world_copy_channels (LRG_VOXEL_WORLD (source), x0 - 1, y0 - 1, z0 - 1,
 		                               px, py, pz, light, density);
+		visual = visual_ids (self, LRG_VOXEL_WORLD (source), ids, x0 - 1, y0 - 1, z0 - 1, px, py, pz);
 	}
 	else
 	{
@@ -1027,8 +1104,8 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 					density[i++] = lrg_voxel_source_get_density (source, x0 - 1 + (gint) x,
 					                                             y0 - 1 + (gint) y, z0 - 1 + (gint) z);
 	}
-	return lrg_voxel_mesher_mesh_padded (self, ids, light, density, size_x, size_y, size_z,
-	                                     opaque, transparent);
+	return mesh_padded (self, ids, visual, light, density, size_x, size_y, size_z,
+	                    opaque, transparent);
 }
 
 gboolean

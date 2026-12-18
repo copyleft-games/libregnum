@@ -463,6 +463,61 @@ lrg_voxel_block_registry_get_atlas (LrgVoxelBlockRegistry *self,
                                     guint                 *out_tiles_y);
 
 /**
+ * lrg_voxel_block_registry_set_variant:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: the block (not air)
+ * @state: the block state (not 0: state 0 is the block itself)
+ * @visual_id: the block whose looks a voxel of (@id, @state) is drawn
+ *   with; @id itself removes the variant
+ *
+ * Draws voxels of block @id in block state @state as block @visual_id:
+ * a furnace whose "lit" state draws the face tiles, colour and material
+ * of a "furnace-lit" block, while staying a furnace everywhere else.
+ * Only the looks are borrowed: collision, light opacity, emission,
+ * smoothness, face culling and ambient occlusion stay those of @id, and
+ * which mesh (opaque or transparent) a face goes to follows the visual
+ * block's render mode, so give a variant the base block's render mode.
+ * Both ids must be registered. Bumps the revision (meshes rebuild).
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_variant (LrgVoxelBlockRegistry *self,
+                                      guint16                id,
+                                      guint16                state,
+                                      guint16                visual_id);
+
+/**
+ * lrg_voxel_block_registry_get_variant:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @state: a block state
+ *
+ * Returns: the block a voxel of (@id, @state) is drawn as: the variant
+ *   set for it, else @id
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_block_registry_get_variant (LrgVoxelBlockRegistry *self,
+                                      guint16                id,
+                                      guint16                state);
+
+/**
+ * lrg_voxel_block_registry_get_variant_count:
+ * @self: an #LrgVoxelBlockRegistry
+ *
+ * Returns: how many (id, state) pairs have a variant
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_block_registry_get_variant_count (LrgVoxelBlockRegistry *self);
+
+/**
  * lrg_voxel_block_registry_load_from_data:
  * @self: an #LrgVoxelBlockRegistry
  * @data: YAML text (format in docs/modules/voxel/blocks-palette.org)
@@ -471,8 +526,11 @@ lrg_voxel_block_registry_get_atlas (LrgVoxelBlockRegistry *self,
  * @error: return location for a #GError
  *
  * Adds the blocks of a document (an `atlas:` mapping and a `blocks:`
- * sequence). Everything is validated before anything is added, so a
- * failure (%LRG_VOXEL_ERROR_PARSE) leaves the registry unchanged.
+ * sequence). A block may list `variants:`, a mapping from block state
+ * to the name of the block drawn for it (any block of the registry or
+ * of the document, see lrg_voxel_block_registry_set_variant()).
+ * Everything is validated before anything is added, so a failure
+ * (%LRG_VOXEL_ERROR_PARSE) leaves the registry unchanged.
  *
  * Returns: %TRUE on success
  *
@@ -525,7 +583,8 @@ lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self);
  * @self: an #LrgVoxelBlockRegistry
  *
  * Returns: a hash of every block's definition (names, modes, colours,
- *   tiles, light and collision); equal registries hash equally
+ *   tiles, light and collision) and of the variants when there are
+ *   any; equal registries hash equally
  *
  * Since: 0.15
  */

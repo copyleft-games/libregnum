@@ -76,7 +76,7 @@ if (!lrg_voxel_block_registry_load_from_file (reg, "data/voxel/blocks.yaml", &er
 stone = lrg_voxel_block_registry_lookup (reg, "stone");
 #+end_src
 
-Saved worlds store ids, so append new blocks at the end and never reorder. Mods add blocks through =LrgVoxelBlockProvider=.
+Saved worlds store ids, so append new blocks at the end and never reorder. Mods add blocks through =LrgVoxelBlockProvider=. A block that has a few looks (a lit furnace, a log on its side) is one block with a [[file:../modules/voxel/block-state.org][block state]] and registry variants, not several blocks.
 
 ** Step 2: a world
 :PROPERTIES:

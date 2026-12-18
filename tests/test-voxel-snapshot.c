@@ -20,7 +20,8 @@
  *   here as 0.18.0 wrote it, still loads as 0.18.0 loaded it;
  * - hostile bytes are refused and nothing changes;
  * - a late joiner through a real replicator and replica;
- * - determinism, and the sizes as messages with loose upper bounds.
+ * - determinism, and the sizes as messages with loose upper bounds;
+ * - block states (0.19) travel with the chunks they are in.
  */
 
 #include <glib.h>
@@ -547,6 +548,71 @@ test_scope (void)
 	g_assert_cmpuint (lrg_voxel_world_get_voxel (server.voxels, 98, 2, 100), ==, 0);
 	/* and the client now names the same chunks, in the same bytes */
 	g_clear_pointer (&again, g_bytes_unref);
+	again = snap (&client);
+	g_assert_true (g_bytes_equal (snapshot, again));
+
+	side_clear (&client);
+	side_clear (&server);
+}
+
+/* states_differ:
+ * How many voxels of a box have different block states in two
+ * worlds. */
+static guint
+states_differ (LrgVoxelWorld *a,
+               LrgVoxelWorld *b,
+               const gint    *lo,
+               const gint    *hi)
+{
+	guint n = 0;
+	gint  x;
+	gint  y;
+	gint  z;
+
+	for (x = lo[0]; x <= hi[0]; x++)
+		for (y = lo[1]; y <= hi[1]; y++)
+			for (z = lo[2]; z <= hi[2]; z++)
+				if (lrg_voxel_world_get_state (a, x, y, z) != lrg_voxel_world_get_state (b, x, y, z))
+					n++;
+	return n;
+}
+
+/* test_block_states:
+ * Block states (0.19) travel with the chunks a snapshot carries: the
+ * server's wall has lit blocks on both sides of the crater, the client
+ * has none, and after the snapshot the client's states are the
+ * server's, byte for byte. A chunk without states keeps its 0.18 bytes
+ * (the scope test compares snapshots of stateless chunks). */
+static void
+test_block_states (void)
+{
+	Side              server;
+	Side              client;
+	g_autoptr(GBytes) snapshot = NULL;
+	g_autoptr(GBytes) again = NULL;
+	g_autoptr(GError) error = NULL;
+
+	side_init (&server, TRUE);
+	side_init (&client, TRUE);
+
+	/* states on the bottom row of the wall, in chunks 0 and -1, away
+	 * from the crater; both sides of the wall are supported by bedrock */
+	lrg_voxel_world_set_state (server.voxels, 10, 1, 1, 3);
+	lrg_voxel_world_set_state (server.voxels, 11, 1, 1, 4);
+	lrg_voxel_world_set_state (server.voxels, -7, 1, 1, 5);
+	g_assert_cmpuint (states_differ (server.voxels, client.voxels, area_lo, area_hi), ==, 3);
+
+	blast (&server, 0.5, 4.5, 0.5, 3.0, 11);
+	side_step (&server, 30);
+	g_assert_cmpuint (lrg_voxel_world_get_state (server.voxels, 10, 1, 1), ==, 3);
+	g_assert_cmpuint (lrg_voxel_world_get_state (server.voxels, -7, 1, 1), ==, 5);
+
+	snapshot = snap (&server);
+	g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (client.vd), snapshot, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (differences (server.voxels, client.voxels, area_lo, area_hi), ==, 0);
+	g_assert_cmpuint (states_differ (server.voxels, client.voxels, area_lo, area_hi), ==, 0);
+	g_assert_cmpuint (lrg_voxel_world_get_state (client.voxels, 11, 1, 1), ==, 4);
 	again = snap (&client);
 	g_assert_true (g_bytes_equal (snapshot, again));
 
@@ -1584,6 +1650,7 @@ main (int   argc,
 {
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/voxel-snapshot/scope", test_scope);
+	g_test_add_func ("/voxel-snapshot/block-states", test_block_states);
 	g_test_add_func ("/voxel-snapshot/path/blast", test_path_blast);
 	g_test_add_func ("/voxel-snapshot/path/crack", test_path_crack);
 	g_test_add_func ("/voxel-snapshot/path/stress", test_path_stress);

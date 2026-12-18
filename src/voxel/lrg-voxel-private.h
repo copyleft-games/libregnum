@@ -70,6 +70,20 @@ lrg_voxel_world_copy_channels (struct _LrgVoxelWorld *world,
                                guint8                *light_out,
                                guint8                *density_out);
 
+/* Copies the block states of a box of an LrgVoxelWorld, x fastest (0
+ * where nothing is loaded). Returns whether any chunk in the box has a
+ * state layer (when not, @out_states is all 0). */
+G_GNUC_INTERNAL
+gboolean
+lrg_voxel_world_copy_states (struct _LrgVoxelWorld *world,
+                             gint                   x0,
+                             gint                   y0,
+                             gint                   z0,
+                             guint                  size_x,
+                             guint                  size_y,
+                             guint                  size_z,
+                             guint16               *out_states);
+
 /* How many chunks are marked dirty (without taking them). */
 G_GNUC_INTERNAL
 guint

@@ -80,7 +80,8 @@ lrg_voxel_chunk_new_uniform (guint16 id);
  * lrg_voxel_chunk_copy:
  * @self: an #LrgVoxelChunk
  *
- * Deep copy: ids, density and light. The copy's revision is 0.
+ * Deep copy: ids, block states, density and light. The copy's revision
+ * is 0.
  *
  * Returns: (transfer full): a new #LrgVoxelChunk
  *
@@ -120,6 +121,10 @@ lrg_voxel_chunk_get (LrgVoxelChunk *self,
  * writing the id already there changes nothing (the revision stays).
  * Coordinates outside 0..31 are ignored.
  *
+ * This is lrg_voxel_chunk_set_full() with state 0: the voxel's block
+ * state is reset to 0 as well, also when @id is the id already there
+ * (a voxel with id and state already (@id, 0) is left alone).
+ *
  * Returns: the id that was there before
  *
  * Since: 0.15
@@ -133,12 +138,154 @@ lrg_voxel_chunk_set (LrgVoxelChunk *self,
                      guint16        id);
 
 /**
+ * lrg_voxel_chunk_set_full:
+ * @self: an #LrgVoxelChunk
+ * @x: local X (0..31)
+ * @y: local Y (0..31)
+ * @z: local Z (0..31)
+ * @id: the new voxel id
+ * @state: the new block state (ignored, and stored as 0, for air)
+ *
+ * Writes one voxel's id and block state at once. A block state is a
+ * free 16-bit value per voxel that the game gives meaning to (lit,
+ * facing, open); the registry can map (id, state) to another block's
+ * visuals, see lrg_voxel_block_registry_set_variant(). Air never has a
+ * state. Nothing changes, and the revision stays, when the voxel
+ * already holds both. Coordinates outside 0..31 are ignored.
+ *
+ * Returns: the id that was there before
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_chunk_set_full (LrgVoxelChunk *self,
+                          guint          x,
+                          guint          y,
+                          guint          z,
+                          guint16        id,
+                          guint16        state);
+
+/**
+ * lrg_voxel_chunk_get_state:
+ * @self: an #LrgVoxelChunk
+ * @x: local X (0..31)
+ * @y: local Y (0..31)
+ * @z: local Z (0..31)
+ *
+ * Returns: the voxel's block state, 0 when it has none or outside
+ *   0..31
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_chunk_get_state (LrgVoxelChunk *self,
+                           guint          x,
+                           guint          y,
+                           guint          z);
+
+/**
+ * lrg_voxel_chunk_set_state:
+ * @self: an #LrgVoxelChunk
+ * @x: local X (0..31)
+ * @y: local Y (0..31)
+ * @z: local Z (0..31)
+ * @state: the new block state
+ *
+ * Changes one voxel's block state and keeps its id. The state layer is
+ * allocated on the first non-zero state and freed again when the last
+ * one returns to 0. A state change bumps the revision like an id change.
+ * Air voxels, and coordinates outside 0..31, are ignored.
+ *
+ * Returns: the state that was there before (0 for air)
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_chunk_set_state (LrgVoxelChunk *self,
+                           guint          x,
+                           guint          y,
+                           guint          z,
+                           guint16        state);
+
+/**
+ * lrg_voxel_chunk_has_state:
+ * @self: an #LrgVoxelChunk
+ *
+ * Returns: %TRUE when at least one voxel has a block state other than
+ *   0 (only then does the chunk store a state layer)
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_chunk_has_state (LrgVoxelChunk *self);
+
+/**
+ * lrg_voxel_chunk_copy_states:
+ * @self: an #LrgVoxelChunk
+ * @out_states: (array fixed-size=32768) (out caller-allocates): the
+ *   dense block states, laid out by lrg_voxel_chunk_index()
+ *
+ * Unpacks every voxel's block state at once (all 0 without a state
+ * layer).
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_chunk_copy_states (LrgVoxelChunk *self,
+                             guint16       *out_states);
+
+/**
+ * lrg_voxel_chunk_set_states:
+ * @self: an #LrgVoxelChunk
+ * @states: (array fixed-size=32768) (nullable): dense block states laid
+ *   out by lrg_voxel_chunk_index(), or %NULL for all 0
+ *
+ * Replaces every voxel's block state and keeps the ids. States given
+ * for air voxels are stored as 0. The revision bumps when a state
+ * changed.
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_chunk_set_states (LrgVoxelChunk *self,
+                            const guint16 *states);
+
+/**
+ * lrg_voxel_chunk_remap_ids:
+ * @self: an #LrgVoxelChunk
+ * @map: (array length=n_map) (nullable): the new id of each old id
+ * @n_map: entries in @map
+ *
+ * Renumbers the blocks of a chunk: every voxel holding id `i` below
+ * @n_map gets `map[i]`; ids from @n_map up are kept. Block states stay
+ * with their voxels, except on voxels that became air. Density and
+ * light are kept. Used when saved ids must follow a registry whose
+ * blocks moved.
+ *
+ * Returns: %TRUE when an id changed (the revision then bumps)
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_chunk_remap_ids (LrgVoxelChunk *self,
+                           const guint16 *map,
+                           guint          n_map);
+
+/**
  * lrg_voxel_chunk_fill:
  * @self: an #LrgVoxelChunk
  * @id: the voxel id
  *
  * Sets every voxel to @id and returns the chunk to the uniform (index
- * free) form. Density and light channels are kept.
+ * free) form. Density and light channels are kept; every block state
+ * becomes 0.
  *
  * Since: 0.15
  */
@@ -170,7 +317,9 @@ lrg_voxel_chunk_copy_ids (LrgVoxelChunk *self,
  *   lrg_voxel_chunk_index()
  *
  * Replaces every voxel and rebuilds the smallest palette for them (in
- * first-occurrence order). This is how generators fill a chunk.
+ * first-occurrence order). This is how generators fill a chunk. Every
+ * block state becomes 0 (the old states belonged to other blocks); call
+ * lrg_voxel_chunk_set_states() afterwards to give states.
  *
  * Since: 0.15
  */
@@ -184,8 +333,8 @@ lrg_voxel_chunk_set_ids (LrgVoxelChunk *self,
  * @self: an #LrgVoxelChunk
  *
  * Drops palette entries no voxel uses any more and narrows the indices
- * to the smallest width that fits (or none when one id is left). The
- * content does not change.
+ * to the smallest width that fits (or none when one id is left), and
+ * does the same for the block-state layer. The content does not change.
  *
  * Since: 0.15
  */
@@ -452,7 +601,9 @@ lrg_voxel_chunk_drop_light (LrgVoxelChunk *self);
  * @self: an #LrgVoxelChunk
  *
  * A 64-bit FNV-1a hash of the content (ids, then the density channel when
- * present). It does not depend on how the palette is laid out, so a
+ * present, then the block states when any is not 0; a chunk without
+ * states hashes as it did before 0.19). It does not depend on how the
+ * palette is laid out, so a
  * compacted or reloaded chunk hashes the same. Light is excluded
  * (derived data).
  *
@@ -469,8 +620,8 @@ lrg_voxel_chunk_checksum (LrgVoxelChunk *self);
  * @a: an #LrgVoxelChunk
  * @b: an #LrgVoxelChunk
  *
- * Returns: %TRUE when both chunks hold the same ids and density (light
- *   is ignored)
+ * Returns: %TRUE when both chunks hold the same ids, block states and
+ *   density (light is ignored)
  *
  * Since: 0.15
  */
@@ -486,8 +637,10 @@ lrg_voxel_chunk_equal (LrgVoxelChunk *a,
  *
  * Serializes the chunk in its compact form (format in
  * docs/modules/voxel/chunk.org): magic, version, flags, palette, packed
- * indices, then the density and light channels. Little-endian on every
- * platform.
+ * indices, then the density and light channels, then (version 2 only)
+ * the block states in the same palette form. A chunk without states is
+ * written as version 1, byte for byte as before 0.19. Little-endian on
+ * every platform.
  *
  * Returns: (transfer full): the bytes
  *
@@ -506,7 +659,8 @@ lrg_voxel_chunk_to_bytes (LrgVoxelChunk *self,
  * Restores a chunk, validating every field: the magic and version, the
  * exact length, the index width against the palette, unique palette ids
  * and every index. Fails with %LRG_VOXEL_ERROR_CORRUPT or
- * %LRG_VOXEL_ERROR_VERSION.
+ * %LRG_VOXEL_ERROR_VERSION. Versions 1 (no states: every state is 0)
+ * and 2 load.
  *
  * Returns: (transfer full) (nullable): a new #LrgVoxelChunk, or %NULL
  *

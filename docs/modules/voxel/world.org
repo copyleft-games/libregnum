@@ -11,7 +11,7 @@
 - *Headers* - =voxel/lrg-voxel-world.h=, =voxel/lrg-voxel-source.h=, =voxel/lrg-voxel-types.h=
 - *Type* - final =GObject=, implements =LrgVoxelSource=
 - *Properties* - =registry= (=LrgVoxelBlockRegistry=), =voxel-size= (float, default 1)
-- *Signals* - =chunk-changed=, =chunk-loaded=, =chunk-unloaded= (each =(gint cx, gint cy, gint cz)=)
+- *Signals* - =chunk-changed=, =chunk-loaded=, =chunk-unloaded= (each =(gint cx, gint cy, gint cz)=), =voxel-changed= and (0.19) =voxel-state-changed= (each =(gint x, gint y, gint z, guint old, guint new)=)
 - *Since* - 0.15
 
 ** Coordinates
@@ -38,7 +38,9 @@
 | =lrg_voxel_world_new()= | an empty world with an empty registry |
 | =lrg_voxel_world_get_registry()= / =lrg_voxel_world_set_registry()= | the block registry |
 | =lrg_voxel_world_get_voxel_size()= / =lrg_voxel_world_set_voxel_size()= | world units per voxel |
-| =lrg_voxel_world_get_voxel()= / =lrg_voxel_world_set_voxel()= | one voxel; writing a non-air id where no chunk is loaded creates the chunk |
+| =lrg_voxel_world_get_voxel()= / =lrg_voxel_world_set_voxel()= | one voxel; writing a non-air id where no chunk is loaded creates the chunk; =set_voxel= resets the voxel's block state to 0 |
+| =lrg_voxel_world_set_voxel_full()= | id and [[file:block-state.org][block state]] at once (0.19) |
+| =lrg_voxel_world_get_state()= / =lrg_voxel_world_set_state()= | one voxel's block state; =set_state= keeps the id and ignores air and unloaded cells (0.19) |
 | =lrg_voxel_world_get_density()= / =lrg_voxel_world_set_density()= | one voxel's smooth-surface density |
 | =lrg_voxel_world_get_light()= | packed light (=0xf0=, full sky light, where nothing is lit yet) |
 | =lrg_voxel_world_get_edit_count()= | writes that changed something since creation |
@@ -69,6 +71,7 @@ Large edits would emit thousands of signals. =lrg_voxel_world_begin_batch()= / =
 :CUSTOM_ID: voxel-world-dirty-modified
 :END:
 - =voxel-changed= (x, y, z, old id, new id) is emitted by =lrg_voxel_world_set_voxel()= for every cell whose id changes, only when a handler is connected (so bulk writes cost nothing otherwise). =LrgVoxelLighting= uses it to relight edits incrementally. Chunk-wide writes (=set_chunk=, loading) emit =chunk-loaded= instead.
+- =voxel-state-changed= (x, y, z, old state, new state), since 0.19, is its block-state counterpart: emitted by =set_state=, =set_voxel_full= and by =set_voxel= when it resets a state, after =voxel-changed= when both changed, only when connected. A state-only change marks its chunk dirty and modified and reports =chunk-changed= for that chunk alone: a state changes how a voxel is drawn (registry variants), never culling, occlusion or light.
 - *Dirty* means "re-mesh me". Renderers call =lrg_voxel_world_take_dirty_chunks()= once a frame (it returns and clears the set); =lrg_voxel_world_mark_dirty()= forces a chunk (after relighting it, say); =lrg_voxel_world_is_chunk_dirty()= asks.
 - *Modified* means "differs from what generation would produce, save me". Edits set it, =insert_chunk= clears it. =lrg_voxel_world_get_modified_chunks()= lists them, =lrg_voxel_world_is_chunk_modified()= asks, =lrg_voxel_world_set_chunk_modified()= sets or clears it (savers clear it; a loader that restores a saved chunk sets it so the chunk keeps being saved). =lrg_voxel_region_store_save_world()= does all of this.
 
