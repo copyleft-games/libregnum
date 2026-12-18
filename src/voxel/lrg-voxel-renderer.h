@@ -256,6 +256,47 @@ lrg_voxel_renderer_get_chunk_offset (LrgVoxelRenderer *self,
                                      gfloat           *out_offset);
 
 /**
+ * lrg_voxel_renderer_set_texture_array:
+ * @self: an #LrgVoxelRenderer
+ * @texture_array: whether chunks draw from a texture array
+ *
+ * Texture-array mode cuts the block registry's atlas into the layers of
+ * a `GL_TEXTURE_2D_ARRAY` (one per tile, plus a white one for untextured
+ * faces) and meshes with lrg_voxel_mesher_set_texture_array(), so
+ * textured faces greedy-merge with repeating UVs: far fewer vertices
+ * than one quad per textured block face.
+ *
+ * The array is bound to texture unit %LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT as
+ * the `sampler2DArray albedoArray`, and the layer rides
+ * `vertexTexCoord2.x`. With no shader set the renderer uses a built-in
+ * unlit one; lrg_light_set_get_shader() samples the array while the
+ * renderer sets its `albedoArrayOn` uniform. A custom shader must do the
+ * same (see the light set's library). When this GL has no texture arrays
+ * (or the atlas does not fit) the renderer warns once and keeps the
+ * atlas; lrg_voxel_renderer_get_texture_array() then returns %FALSE.
+ *
+ * Changing the mode re-meshes every chunk. Off by default.
+ *
+ * Since: 0.20
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_texture_array (LrgVoxelRenderer *self,
+                                      gboolean          texture_array);
+
+/**
+ * lrg_voxel_renderer_get_texture_array:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: whether texture-array mode is on and usable
+ *
+ * Since: 0.20
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_renderer_get_texture_array (LrgVoxelRenderer *self);
+
+/**
  * lrg_voxel_renderer_set_shader:
  * @self: an #LrgVoxelRenderer
  * @shader: (nullable): the shader every chunk draws with; %NULL for

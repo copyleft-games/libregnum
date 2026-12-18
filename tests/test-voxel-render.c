@@ -644,6 +644,102 @@ test_gpu_atlas (void)
 	scene_clear (&s);
 }
 
+/* test_gpu_texture_array:
+ * Texture-array mode draws the tile (green) on merged faces, untextured
+ * blocks keep their colour (the white layer x red), with both the
+ * built-in shader and the light set's; turning it off draws the atlas
+ * again. */
+static void
+test_gpu_texture_array (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	g_autoptr(LrgLightSet)      lights = lrg_light_set_new ();
+	g_autoptr(GrlColor)         amb = grl_color_new (200, 200, 200, 255);
+	g_autoptr(GrlColor)         sun = grl_color_new (255, 255, 255, 255);
+	g_autoptr(GrlVector3)       sdir = grl_vector3_new (0.0f, -0.5f, -1.0f);
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	LrgVoxelBlockRegistry *reg;
+	Counts c;
+
+	SKIP_WITHOUT_GL ();
+	scene_init (&s);
+	reg = lrg_voxel_world_get_registry (s.world);
+
+	/* a 2 x 1 atlas of 8 px tiles: tile 0 red, tile 1 green */
+	dir = g_dir_make_tmp ("lrg-voxel-array-XXXXXX", NULL);
+	path = g_build_filename (dir, "atlas.png", NULL);
+	{
+		Image img = GenImageColor (16, 8, (Color) { 230, 20, 20, 255 });
+
+		ImageDrawRectangle (&img, 8, 0, 8, 8, (Color) { 20, 230, 20, 255 });
+		g_assert_true (ExportImage (img, path));
+		UnloadImage (img);
+	}
+	lrg_voxel_block_registry_set_atlas (reg, path, 2, 1);
+	lrg_voxel_block_registry_set_tile (reg, s.tiled, LRG_VOXEL_FACE_NONE, 1);
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		/* a 2 x 2 x 2 tiled cube: its faces merge in array mode */
+		lrg_voxel_edit_batch_fill_box (batch, -1, -1, -1, 0, 0, 0, s.tiled);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	r = lrg_voxel_renderer_new (s.world);
+	g_assert_false (lrg_voxel_renderer_get_texture_array (r));
+	lrg_voxel_renderer_set_texture_array (r, TRUE);
+	g_assert_true (lrg_voxel_mesher_get_texture_array (lrg_voxel_renderer_get_mesher (r)));
+	lrg_voxel_renderer_update (r, 0, 0, 0);
+	render (r, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0.0f, &c);
+	/* the GL of the test display has texture arrays (GL 3.3) */
+	g_assert_true (lrg_voxel_renderer_get_texture_array (r));
+	g_assert_cmpuint (c.green, >, 1000);
+	g_assert_cmpuint (c.red, ==, 0);
+
+	/* an untextured block samples the white layer: its own red */
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		lrg_voxel_edit_batch_fill_box (batch, -1, -1, -1, 0, 0, 0, s.red);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	lrg_voxel_renderer_update (r, 0, 0, 0);
+	render (r, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0.0f, &c);
+	g_assert_cmpuint (c.red, >, 1000);
+	g_assert_cmpuint (c.green, ==, 0);
+
+	/* the light set's shader samples the array while the renderer draws */
+	if (lrg_light_set_get_shader (lights) != NULL)
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		lrg_voxel_edit_batch_fill_box (batch, -1, -1, -1, 0, 0, 0, s.tiled);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+		lrg_voxel_renderer_update (r, 0, 0, 0);
+		lrg_light_set_set_ambient (lights, amb);
+		lrg_light_set_set_directional (lights, sdir, sun);
+		lrg_voxel_renderer_set_shader (r, lrg_light_set_get_shader (lights));
+		lrg_light_set_apply (lights, 0.0, 0.0, 5.0);
+		render (r, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0.0f, &c);
+		g_assert_cmpuint (c.green, >, 1000);
+		g_assert_cmpuint (c.red, ==, 0);
+		lrg_voxel_renderer_set_shader (r, NULL);
+	}
+
+	/* off again: the atlas path draws the same tile */
+	lrg_voxel_renderer_set_texture_array (r, FALSE);
+	g_assert_false (lrg_voxel_renderer_get_texture_array (r));
+	lrg_voxel_renderer_update (r, 0, 0, 0);
+	render (r, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0.0f, &c);
+	g_assert_cmpuint (c.green, >, 1000);
+
+	lrg_voxel_renderer_release_gpu (r);
+	g_remove (path);
+	g_rmdir (dir);
+	scene_clear (&s);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -661,6 +757,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/gpu-far-origin", test_gpu_far_origin);
 	g_test_add_func ("/voxel/render/gpu-light-set", test_gpu_light_set);
 	g_test_add_func ("/voxel/render/gpu-atlas", test_gpu_atlas);
+	g_test_add_func ("/voxel/render/gpu-texture-array", test_gpu_texture_array);
 
 	ret = g_test_run ();
 	g_clear_object (&test_window);

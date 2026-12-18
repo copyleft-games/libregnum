@@ -179,6 +179,20 @@ typedef struct _LrgLight3DDesc LrgLight3DDesc;
 #define LRG_LIGHT_SET_ORM_UNIT (4)
 
 /**
+ * LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT:
+ *
+ * The texture unit of the lit shader's `sampler2DArray albedoArray`:
+ * the albedo of draws that set the `albedoArrayOn` uniform (voxel chunks
+ * in #LrgVoxelRenderer texture-array mode), at the layer in
+ * `fragTexCoord2.x`. raylib's roughness map slot, which the light set
+ * never binds. While `albedoArrayOn` is 0 (the default) the shader
+ * samples `texture0` and reads `fragTexCoord2` as the lightmap UV.
+ *
+ * Since: 0.20
+ */
+#define LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT (3)
+
+/**
  * LRG_LIGHT_SET_HOOK_UNIT:
  *
  * The first texture unit lrg_light_set_apply() hands the environment,

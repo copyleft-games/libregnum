@@ -16,6 +16,18 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.20.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-20-0
+:END:
+Voxel texture arrays.
+
+- *=LrgVoxelMeshData=*: per-vertex texture-array layers (=add_vertex_layered()=, =get_layers()=, =has_layers()=), kept through =append()=, =split()= and the checksum, uploaded as =vertexTexCoord2.x= ([[file:modules/voxel/meshing.org::#lrg-voxel-mesh-data][meshing.org]]).
+- *=LrgVoxelMesher=*: =set_texture_array()=: textured faces get tile-unit UVs and their tile as a layer, untextured faces the white layer, and textured faces greedy-merge ([[file:modules/voxel/meshing.org::#voxel-meshing-array][texture arrays]]).
+- *=LrgVoxelRenderer=*: =set_texture_array()= / =get_texture_array()=: the atlas cut into a =GL_TEXTURE_2D_ARRAY= on unit 3, a built-in unlit array shader, the light set's shader switched to the array around chunk draws, and a fallback to the atlas where GL has no arrays ([[file:modules/voxel/rendering.org::#voxel-renderer-array][rendering.org]]).
+- *=LrgLightSet=*: the lit library declares =albedoArray= (=LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT=), =albedoArrayOn= and =lrg_set_albedo_layer()=; off by default, so other draws are unchanged.
+- *Tests*: =/voxel/mesher/texture-array=, =/voxel/mesher/mesh-data-layers=, =/voxel/render/gpu-texture-array=.
+
 ** 0.16.4
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-16-4

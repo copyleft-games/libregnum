@@ -656,6 +656,164 @@ test_atlas (void)
 	blocks_clear (&b);
 }
 
+/* test_texture_array:
+ * In texture-array mode textured faces carry tile-unit UVs and their tile
+ * as the layer, untextured faces the white layer (tiles-x x tiles-y),
+ * and textured faces merge: a 3 x 3 dirt top is one quad whose UVs span
+ * 3 tiles. The mesh stays closed (volume = solid count). */
+static void
+test_texture_array (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelVolume)   vol = lrg_voxel_volume_new (4, 1, 3);
+	g_autoptr(LrgVoxelMeshData) atlas = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+	const gfloat *uv;
+	const gfloat *pos;
+	const gfloat *nrm;
+	const gfloat *layer;
+	guint n_layers;
+	guint tops = 0;
+	guint q;
+	gint  x;
+	gint  z;
+
+	blocks_init (&b);
+	lrg_voxel_block_registry_set_atlas (b.reg, "blocks.png", 4, 2);
+	lrg_voxel_block_registry_set_tile (b.reg, b.dirt, LRG_VOXEL_FACE_NONE, 5);
+	mesher = lrg_voxel_mesher_new (b.reg);
+	g_assert_false (lrg_voxel_mesher_get_texture_array (mesher));
+	for (z = 0; z < 3; z++)
+		for (x = 0; x < 4; x++)
+			lrg_voxel_volume_set (vol, x, 0, z, x < 3 ? b.dirt : b.stone);
+
+	/* the atlas mesh: no layers, one quad per textured face */
+	lrg_voxel_mesher_mesh_volume (mesher, vol, atlas, NULL);
+	g_assert_false (lrg_voxel_mesh_data_has_layers (atlas));
+
+	lrg_voxel_mesher_set_texture_array (mesher, TRUE);
+	g_assert_true (lrg_voxel_mesher_get_texture_array (mesher));
+	lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+	g_assert_true (lrg_voxel_mesh_data_has_layers (m));
+	g_assert_cmpfloat_with_epsilon (signed_volume (m), 12.0, 1e-4);
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (m), <,
+	                  lrg_voxel_mesh_data_get_vertex_count (atlas));
+
+	uv = lrg_voxel_mesh_data_get_texcoords (m, NULL);
+	pos = lrg_voxel_mesh_data_get_positions (m, NULL);
+	nrm = lrg_voxel_mesh_data_get_normals (m, NULL);
+	layer = lrg_voxel_mesh_data_get_layers (m, &n_layers);
+	g_assert_cmpuint (n_layers, ==, lrg_voxel_mesh_data_get_vertex_count (m));
+	for (q = 0; q < n_layers; q += 4)
+	{
+		gfloat cx = 0.0f;
+		gfloat umin = G_MAXFLOAT;
+		gfloat umax = -G_MAXFLOAT;
+		gfloat vmin = G_MAXFLOAT;
+		gfloat vmax = -G_MAXFLOAT;
+		guint  k;
+
+		for (k = 0; k < 4; k++)
+		{
+			cx += pos[(q + k) * 3] / 4.0f;
+			umin = MIN (umin, uv[(q + k) * 2]);
+			umax = MAX (umax, uv[(q + k) * 2]);
+			vmin = MIN (vmin, uv[(q + k) * 2 + 1]);
+			vmax = MAX (vmax, uv[(q + k) * 2 + 1]);
+			/* one layer per quad */
+			g_assert_cmpfloat (layer[q + k], ==, layer[q]);
+		}
+		cx -= nrm[q * 3] * 0.5f;
+		if (cx < 3.0f)
+		{
+			/* dirt: tile 5, UVs span the merged quad in tile units */
+			g_assert_cmpfloat (layer[q], ==, 5.0f);
+			if (nrm[q * 3 + 1] > 0.5f)
+			{
+				tops++;
+				g_assert_cmpfloat_with_epsilon (umax - umin, 3.0f, 1e-6);
+				g_assert_cmpfloat_with_epsilon (vmax - vmin, 3.0f, 1e-6);
+			}
+		}
+		else
+		{
+			/* stone has no tile: the white layer, 4 x 2 = 8 */
+			g_assert_cmpfloat (layer[q], ==, 8.0f);
+		}
+	}
+	g_assert_cmpuint (tops, ==, 1);
+	blocks_clear (&b);
+}
+
+/* test_mesh_data_layers:
+ * Layers appear with the first layered vertex (earlier ones read 0),
+ * survive append (padding unlayered parts) and split, and change the
+ * checksum. */
+static void
+test_mesh_data_layers (void)
+{
+	g_autoptr(LrgVoxelMeshData) a = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) plain = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) both = lrg_voxel_mesh_data_new ();
+	g_autoptr(GPtrArray) parts = NULL;
+	const gfloat *l;
+	guint n;
+	guint i;
+	guint total = 0;
+
+	lrg_voxel_mesh_data_add_vertex (a, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255);
+	g_assert_null (lrg_voxel_mesh_data_get_layers (a, &n));
+	g_assert_cmpuint (n, ==, 0);
+	lrg_voxel_mesh_data_add_vertex_layered (a, 1, 0, 0, 0, 1, 0, 1, 0, 7.0f, 255, 255, 255, 255);
+	lrg_voxel_mesh_data_add_vertex (a, 1, 0, 1, 0, 1, 0, 1, 1, 255, 255, 255, 255);
+	lrg_voxel_mesh_data_add_triangle (a, 0, 1, 2);
+	l = lrg_voxel_mesh_data_get_layers (a, &n);
+	g_assert_cmpuint (n, ==, 3);
+	g_assert_cmpfloat (l[0], ==, 0.0f);
+	g_assert_cmpfloat (l[1], ==, 7.0f);
+	g_assert_cmpfloat (l[2], ==, 0.0f);
+
+	/* same geometry without layers: a different checksum */
+	lrg_voxel_mesh_data_add_vertex (plain, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255);
+	lrg_voxel_mesh_data_add_vertex (plain, 1, 0, 0, 0, 1, 0, 1, 0, 255, 255, 255, 255);
+	lrg_voxel_mesh_data_add_vertex (plain, 1, 0, 1, 0, 1, 0, 1, 1, 255, 255, 255, 255);
+	lrg_voxel_mesh_data_add_triangle (plain, 0, 1, 2);
+	g_assert_cmpuint (lrg_voxel_mesh_data_checksum (plain), !=, lrg_voxel_mesh_data_checksum (a));
+
+	/* append: unlayered first, then layered: the first part pads with 0 */
+	lrg_voxel_mesh_data_append (both, plain, 0, 0, 0);
+	g_assert_false (lrg_voxel_mesh_data_has_layers (both));
+	lrg_voxel_mesh_data_append (both, a, 0, 0, 0);
+	l = lrg_voxel_mesh_data_get_layers (both, &n);
+	g_assert_cmpuint (n, ==, 6);
+	g_assert_cmpfloat (l[1], ==, 0.0f);
+	g_assert_cmpfloat (l[4], ==, 7.0f);
+	lrg_voxel_mesh_data_append (both, plain, 0, 0, 0);
+	l = lrg_voxel_mesh_data_get_layers (both, &n);
+	g_assert_cmpuint (n, ==, 9);
+	g_assert_cmpfloat (l[7], ==, 0.0f);
+
+	/* split keeps each vertex's layer */
+	parts = lrg_voxel_mesh_data_split (both, 3);
+	g_assert_cmpuint (parts->len, ==, 3);
+	for (i = 0; i < parts->len; i++)
+	{
+		LrgVoxelMeshData *p = g_ptr_array_index (parts, i);
+
+		l = lrg_voxel_mesh_data_get_layers (p, &n);
+		g_assert_cmpuint (n, ==, 3);
+		if (i == 1)
+			g_assert_cmpfloat (l[1], ==, 7.0f);
+		total += n;
+	}
+	g_assert_cmpuint (total, ==, 9);
+
+	/* clear drops the layers */
+	lrg_voxel_mesh_data_clear (both);
+	g_assert_false (lrg_voxel_mesh_data_has_layers (both));
+}
+
 /* ==========================================================================
  * Surface nets
  * ========================================================================== */
@@ -874,6 +1032,8 @@ main (int   argc,
 	g_test_add_func ("/voxel/mesher/ambient-occlusion", test_ambient_occlusion);
 	g_test_add_func ("/voxel/mesher/light-and-shading", test_light_and_shading);
 	g_test_add_func ("/voxel/mesher/atlas", test_atlas);
+	g_test_add_func ("/voxel/mesher/texture-array", test_texture_array);
+	g_test_add_func ("/voxel/mesher/mesh-data-layers", test_mesh_data_layers);
 	g_test_add_func ("/voxel/mesher/smooth-sphere", test_smooth_sphere);
 	g_test_add_func ("/voxel/mesher/smooth-seams", test_smooth_seams);
 	g_test_add_func ("/voxel/mesher/smooth-and-blocky", test_smooth_and_blocky);

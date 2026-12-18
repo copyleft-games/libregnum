@@ -31,6 +31,7 @@ struct _LrgVoxelMeshData
 	GArray  *texcoords;   /* gfloat x2 */
 	GArray  *colors;      /* guint8 x4 */
 	GArray  *indices;     /* guint32 */
+	GArray  *layers;      /* gfloat x1, NULL until a layered vertex */
 };
 
 G_DEFINE_FINAL_TYPE (LrgVoxelMeshData, lrg_voxel_mesh_data, G_TYPE_OBJECT)
@@ -45,6 +46,7 @@ lrg_voxel_mesh_data_finalize (GObject *object)
 	g_array_unref (self->texcoords);
 	g_array_unref (self->colors);
 	g_array_unref (self->indices);
+	g_clear_pointer (&self->layers, g_array_unref);
 
 	G_OBJECT_CLASS (lrg_voxel_mesh_data_parent_class)->finalize (object);
 }
@@ -81,6 +83,7 @@ lrg_voxel_mesh_data_clear (LrgVoxelMeshData *self)
 	g_array_set_size (self->texcoords, 0);
 	g_array_set_size (self->colors, 0);
 	g_array_set_size (self->indices, 0);
+	g_clear_pointer (&self->layers, g_array_unref);
 }
 
 gboolean
@@ -162,6 +165,36 @@ lrg_voxel_mesh_data_get_indices (LrgVoxelMeshData *self,
 	return (const guint32 *) self->indices->data;
 }
 
+/* append_vertex:
+ * Appends one vertex; @layer < 0 means "no layer" (0 once the mesh has
+ * layers). */
+static guint
+append_vertex (LrgVoxelMeshData *self,
+               const gfloat     *p,
+               const gfloat     *n,
+               const gfloat     *t,
+               const guint8     *c,
+               gfloat            layer)
+{
+	g_array_append_vals (self->positions, p, 3);
+	g_array_append_vals (self->normals, n, 3);
+	g_array_append_vals (self->texcoords, t, 2);
+	g_array_append_vals (self->colors, c, 4);
+	if (layer >= 0.0f && self->layers == NULL)
+	{
+		/* the first layered vertex: earlier vertices sample layer 0 */
+		self->layers = g_array_new (FALSE, TRUE, sizeof (gfloat));
+		g_array_set_size (self->layers, self->positions->len / 3 - 1);
+	}
+	if (self->layers != NULL)
+	{
+		gfloat l = MAX (layer, 0.0f);
+
+		g_array_append_val (self->layers, l);
+	}
+	return self->positions->len / 3 - 1;
+}
+
 guint
 lrg_voxel_mesh_data_add_vertex (LrgVoxelMeshData *self,
                                 gfloat            x,
@@ -188,11 +221,57 @@ lrg_voxel_mesh_data_add_vertex (LrgVoxelMeshData *self,
 	n[0] = nx; n[1] = ny; n[2] = nz;
 	t[0] = u; t[1] = v;
 	c[0] = r; c[1] = g; c[2] = b; c[3] = a;
-	g_array_append_vals (self->positions, p, 3);
-	g_array_append_vals (self->normals, n, 3);
-	g_array_append_vals (self->texcoords, t, 2);
-	g_array_append_vals (self->colors, c, 4);
-	return self->positions->len / 3 - 1;
+	return append_vertex (self, p, n, t, c, -1.0f);
+}
+
+guint
+lrg_voxel_mesh_data_add_vertex_layered (LrgVoxelMeshData *self,
+                                        gfloat            x,
+                                        gfloat            y,
+                                        gfloat            z,
+                                        gfloat            nx,
+                                        gfloat            ny,
+                                        gfloat            nz,
+                                        gfloat            u,
+                                        gfloat            v,
+                                        gfloat            layer,
+                                        guint8            r,
+                                        guint8            g,
+                                        guint8            b,
+                                        guint8            a)
+{
+	gfloat p[3];
+	gfloat n[3];
+	gfloat t[2];
+	guint8 c[4];
+
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), 0);
+	g_return_val_if_fail (isfinite (layer) && layer >= 0.0f, 0);
+
+	p[0] = x; p[1] = y; p[2] = z;
+	n[0] = nx; n[1] = ny; n[2] = nz;
+	t[0] = u; t[1] = v;
+	c[0] = r; c[1] = g; c[2] = b; c[3] = a;
+	return append_vertex (self, p, n, t, c, layer);
+}
+
+const gfloat *
+lrg_voxel_mesh_data_get_layers (LrgVoxelMeshData *self,
+                                guint            *out_n_floats)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), NULL);
+
+	if (out_n_floats != NULL)
+		*out_n_floats = (self->layers != NULL) ? self->layers->len : 0;
+	return (self->layers != NULL) ? (const gfloat *) self->layers->data : NULL;
+}
+
+gboolean
+lrg_voxel_mesh_data_has_layers (LrgVoxelMeshData *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), FALSE);
+
+	return self->layers != NULL;
 }
 
 void
@@ -238,6 +317,19 @@ lrg_voxel_mesh_data_append (LrgVoxelMeshData *self,
 	g_array_append_vals (self->normals, other->normals->data, other->normals->len);
 	g_array_append_vals (self->texcoords, other->texcoords->data, other->texcoords->len);
 	g_array_append_vals (self->colors, other->colors->data, other->colors->len);
+	/* layers: either side may lack them; missing ones read as layer 0 */
+	if (other->layers != NULL && self->layers == NULL)
+	{
+		self->layers = g_array_new (FALSE, TRUE, sizeof (gfloat));
+		g_array_set_size (self->layers, base);
+	}
+	if (self->layers != NULL)
+	{
+		if (other->layers != NULL)
+			g_array_append_vals (self->layers, other->layers->data, other->layers->len);
+		else
+			g_array_set_size (self->layers, self->positions->len / 3);
+	}
 	first = self->indices->len;
 	g_array_append_vals (self->indices, other->indices->data, other->indices->len);
 	for (i = first; i < self->indices->len; i++)
@@ -308,6 +400,9 @@ lrg_voxel_mesh_data_checksum (LrgVoxelMeshData *self)
 	h = lrg_voxel_fnv64 (h, self->texcoords->data, self->texcoords->len * sizeof (gfloat));
 	h = lrg_voxel_fnv64 (h, self->colors->data, self->colors->len);
 	h = lrg_voxel_fnv64 (h, self->indices->data, self->indices->len * sizeof (guint32));
+	/* unlayered meshes keep the checksums they had before 0.20 */
+	if (self->layers != NULL)
+		h = lrg_voxel_fnv64 (h, self->layers->data, self->layers->len * sizeof (gfloat));
 	return h;
 }
 
@@ -322,6 +417,15 @@ copy_vertex (LrgVoxelMeshData *dst,
 	g_array_append_vals (dst->normals, &g_array_index (src->normals, gfloat, i * 3), 3);
 	g_array_append_vals (dst->texcoords, &g_array_index (src->texcoords, gfloat, i * 2), 2);
 	g_array_append_vals (dst->colors, &g_array_index (src->colors, guint8, i * 4), 4);
+	if (src->layers != NULL)
+	{
+		if (dst->layers == NULL)
+		{
+			dst->layers = g_array_new (FALSE, TRUE, sizeof (gfloat));
+			g_array_set_size (dst->layers, dst->positions->len / 3 - 1);
+		}
+		g_array_append_vals (dst->layers, &g_array_index (src->layers, gfloat, i), 1);
+	}
 	return dst->positions->len / 3 - 1;
 }
 
@@ -421,6 +525,20 @@ lrg_voxel_mesh_data_create_grl_mesh (LrgVoxelMeshData *self)
 			rlLoadVertexBuffer (handle->colors, (gint) (4 * n_vertices), FALSE);
 		rlSetVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR, 4, RL_UNSIGNED_BYTE, 1, 0, 0);
 		rlEnableVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR);
+		if (self->layers != NULL)
+		{
+			/* the texture-array layer rides texcoord2.x (texcoord2.y is 0) */
+			handle->texcoords2 = MemAlloc ((unsigned int) (sizeof (gfloat) * 2 * n_vertices));
+			for (i = 0; i < n_vertices; i++)
+			{
+				handle->texcoords2[i * 2] = g_array_index (self->layers, gfloat, i);
+				handle->texcoords2[i * 2 + 1] = 0.0f;
+			}
+			handle->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD2] =
+				rlLoadVertexBuffer (handle->texcoords2, (gint) (sizeof (gfloat) * 2 * n_vertices), FALSE);
+			rlSetVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD2, 2, RL_FLOAT, 0, 0, 0);
+			rlEnableVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD2);
+		}
 		rlDisableVertexArray ();
 	}
 	return mesh;

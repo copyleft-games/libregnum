@@ -47,6 +47,7 @@ struct _LrgVoxelMesher
 
 	LrgVoxelBlockRegistry *registry;
 	gboolean               greedy;
+	gboolean               texture_array;
 	gboolean               ao;
 	gboolean               smooth_light;
 	gboolean               face_shading;
@@ -79,8 +80,10 @@ typedef struct
 	gint                      S[3];
 	gint                      P[3];
 	gboolean                  atlas;
+	gboolean                  array;    /* texture-array mode with an atlas */
 	guint                     tiles_x;
 	guint                     rows;
+	gfloat                    white_layer;
 	gfloat                    light_lut[16];
 } Ctx;
 
@@ -152,6 +155,23 @@ lrg_voxel_mesher_set_greedy (LrgVoxelMesher *self,
 	g_return_if_fail (LRG_IS_VOXEL_MESHER (self));
 
 	self->greedy = greedy ? TRUE : FALSE;
+}
+
+void
+lrg_voxel_mesher_set_texture_array (LrgVoxelMesher *self,
+                                    gboolean        texture_array)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESHER (self));
+
+	self->texture_array = texture_array ? TRUE : FALSE;
+}
+
+gboolean
+lrg_voxel_mesher_get_texture_array (LrgVoxelMesher *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+
+	return self->texture_array;
 }
 
 gboolean
@@ -527,6 +547,44 @@ emit_quad (const Ctx                *c,
 			rgb[ch] = (guint8) CLAMP ((gint) lrintf ((gfloat) e->color[ch] * f), 0, 255);
 
 		/* texture coordinates: side textures keep world Y as "up" */
+		if (c->array)
+		{
+			gfloat layer = c->white_layer;
+
+			tu = 0.5f;
+			tv = 0.5f;
+			if (textured)
+			{
+				gfloat fx;
+				gfloat fy;
+				gfloat span;
+
+				/*
+				 * Tile units across the merged quad: the layer repeats
+				 * once per block. V runs down the image (row 0 at the
+				 * top), so it counts from the quad's upper edge.
+				 */
+				if (d == 0)
+				{
+					fx = (gfloat) (cv * h);
+					fy = (gfloat) (cu * w);
+					span = (gfloat) w;
+				}
+				else
+				{
+					fx = (gfloat) (cu * w);
+					fy = (gfloat) (cv * h);
+					span = (gfloat) h;
+				}
+				tu = fx;
+				tv = span - fy;
+				layer = (gfloat) e->tiles[face];
+			}
+			a[j] = lrg_voxel_mesh_data_add_vertex_layered (out, pos[0], pos[1], pos[2],
+			                                               n[0], n[1], n[2], tu, tv, layer,
+			                                               rgb[0], rgb[1], rgb[2], e->color[3]);
+			continue;
+		}
 		if (textured)
 		{
 			gfloat fx;
@@ -669,7 +727,7 @@ mesh_blocky (const Ctx        *c,
 						textured = (key >> 56) & 1;
 						w = 1;
 						h = 1;
-						if (c->self->greedy && !textured)
+						if (c->self->greedy && (!textured || c->array))
 						{
 							while (iu + w < su && mask[iu + w + su * iv] == key)
 								w++;
@@ -860,19 +918,25 @@ mesh_smooth (const Ctx        *c,
 					gfloat tu = 0.0f;
 					gfloat tv = 0.0f;
 
-					/* smooth surfaces are untextured: the white tile */
-					if (c->atlas)
-						tile_uv (c, c->tiles_x * (c->rows - 1), 0.5f, 0.5f, &tu, &tv);
-					vert[ci] = lrg_voxel_mesh_data_add_vertex (
-						out,
-						(gfloat) x + 0.5f + sum[0] / (gfloat) n,
-						(gfloat) y + 0.5f + sum[1] / (gfloat) n,
-						(gfloat) z + 0.5f + sum[2] / (gfloat) n,
-						g[0], g[1], g[2], tu, tv,
-						(guint8) CLAMP ((gint) lrintf (e->color[0] * lf), 0, 255),
-						(guint8) CLAMP ((gint) lrintf (e->color[1] * lf), 0, 255),
-						(guint8) CLAMP ((gint) lrintf (e->color[2] * lf), 0, 255),
-						255);
+					/* smooth surfaces are untextured: the white tile (layer) */
+					gfloat px = (gfloat) x + 0.5f + sum[0] / (gfloat) n;
+					gfloat py = (gfloat) y + 0.5f + sum[1] / (gfloat) n;
+					gfloat pz = (gfloat) z + 0.5f + sum[2] / (gfloat) n;
+					guint8 cr = (guint8) CLAMP ((gint) lrintf (e->color[0] * lf), 0, 255);
+					guint8 cg = (guint8) CLAMP ((gint) lrintf (e->color[1] * lf), 0, 255);
+					guint8 cb = (guint8) CLAMP ((gint) lrintf (e->color[2] * lf), 0, 255);
+
+					if (c->array)
+						vert[ci] = lrg_voxel_mesh_data_add_vertex_layered (out, px, py, pz, g[0], g[1], g[2],
+						                                                   0.5f, 0.5f, c->white_layer,
+						                                                   cr, cg, cb, 255);
+					else
+					{
+						if (c->atlas)
+							tile_uv (c, c->tiles_x * (c->rows - 1), 0.5f, 0.5f, &tu, &tv);
+						vert[ci] = lrg_voxel_mesh_data_add_vertex (out, px, py, pz, g[0], g[1], g[2],
+						                                           tu, tv, cr, cg, cb, 255);
+					}
 				}
 			}
 
@@ -982,6 +1046,8 @@ mesh_padded (LrgVoxelMesher   *self,
 	c.P[2] = c.S[2] + 2;
 	c.atlas = lrg_voxel_block_registry_get_atlas (self->registry, &c.tiles_x, &tiles_y) != NULL;
 	c.rows = tiles_y + 1;
+	c.array = c.atlas && self->texture_array;
+	c.white_layer = (gfloat) (c.tiles_x * tiles_y);
 
 	/* brightness of light levels 0..15: a gentle curve above the floor */
 	for (l = 0; l < 16; l++)

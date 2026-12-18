@@ -130,6 +130,23 @@ When the registry names an atlas image, the renderer loads it on the first draw:
 
 A different atlas path is noticed and reloaded. Without an atlas, raylib's 1x1 white texture is bound.
 
+** Texture arrays
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-array
+:END:
+=lrg_voxel_renderer_set_texture_array()= (0.20) draws chunks from a =GL_TEXTURE_2D_ARRAY= instead of the atlas, so textured faces can [[file:meshing.org::#voxel-meshing-array][merge]]:
+
+- *The array.* On the first draw the registry's atlas is cut into layers: layer =i= is tile =i= (row-major, =tiles-x= across), and one extra white layer serves untextured faces. Point filtered, =GL_REPEAT=, no mipmaps. A changed atlas path is noticed and reloaded. The GL entry points come from =rlGetProcAddress()= (rlgl has no 3D textures).
+- *The binding.* The array sits on texture unit =LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT= (3, raylib's roughness slot) as the =sampler2DArray albedoArray=; meshes carry the layer in =vertexTexCoord2.x=. =texture0= is raylib's white texture, so a shader without the array reads plain vertex colours.
+- *Shaders.*
+  - No shader set: a built-in unlit shader (vertex colour x layer texel), the array counterpart of raylib's default.
+  - =lrg_light_set_get_shader()=: the lit library samples =albedoArray= at =lrgAlbedoLayer= while its =albedoArrayOn= uniform is 1. The renderer sets it to 1 around its own draws and back to 0, so models drawn with the same shader keep =texture0= and their lightmap UV2.
+  - A custom shader declares =uniform sampler2DArray albedoArray;= and reads the layer from =vertexTexCoord2.x= (built on the light set's library: call =lrg_set_albedo_layer(fragTexCoord2.x)= when =albedoArrayOn= is set). Without the sampler the renderer warns once.
+- *Fallback.* Without texture arrays (no =glTexImage3D=), with more tiles than =GL_MAX_ARRAY_TEXTURE_LAYERS= or when the built-in shader fails, the renderer warns once, meshes in atlas mode again and =lrg_voxel_renderer_get_texture_array()= returns =FALSE=.
+- *Switching* either way re-meshes every chunk. =release_gpu()= frees the array and the built-in shader; the next draw makes them again.
+
+Static batches (=lrg_voxel_mesh_data_add_to_static_batch()=) ignore layers: bake voxel props in atlas mode.
+
 ** GPU lifetime and prewarm
 :PROPERTIES:
 :CUSTOM_ID: voxel-renderer-gpu
@@ -173,6 +190,7 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
   - glass blending over an opaque block,
   - drawing with the light set's shader,
   - an atlas tile reaching the screen,
+  - texture-array mode: the tile on a merged cube with the built-in shader and the light set's, an untextured block in its own colour through the white layer, and the atlas again once it is off,
   - a cube one million voxels out drawn with the origin at its centre: the same pixels as at the world origin, a fractional origin with the camera moved along, culling in render space, the default origin back to world space, =foreach_mesh()= in render space.
 
 The visual check is the example: [[file:../../examples/game-voxel-world.org][game-voxel-world]].
