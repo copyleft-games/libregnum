@@ -39,11 +39,13 @@ Positions are in voxel units, relative to the meshed region's first cell.
 | =lrg_voxel_mesh_data_get_vertex_count()=, =lrg_voxel_mesh_data_get_index_count()= | sizes |
 | =lrg_voxel_mesh_data_get_positions()=, =lrg_voxel_mesh_data_get_normals()=, =lrg_voxel_mesh_data_get_texcoords()=, =lrg_voxel_mesh_data_get_colors()=, =lrg_voxel_mesh_data_get_indices()= | the buffers (borrowed) |
 | =lrg_voxel_mesh_data_add_vertex()=, =lrg_voxel_mesh_data_add_triangle()= | build by hand |
+| =lrg_voxel_mesh_data_add_vertex_layered()= | a vertex with a texture-array layer (0.20); the mesh gains layers and earlier vertices read layer 0 |
+| =lrg_voxel_mesh_data_get_layers()=, =lrg_voxel_mesh_data_has_layers()= | one layer per vertex, or =NULL= for an unlayered mesh (0.20) |
 | =lrg_voxel_mesh_data_append()= | merge another mesh at an offset |
 | =lrg_voxel_mesh_data_transform()= | scale then translate positions (voxel units to world units) |
 | =lrg_voxel_mesh_data_get_bounds()=, =lrg_voxel_mesh_data_checksum()= | box; hash for determinism checks |
 | =lrg_voxel_mesh_data_split()= | parts of at most N vertices (=LRG_VOXEL_MESH_MAX_PART_VERTICES= = 65535 for 16-bit GPU indices), triangle order kept, shared vertices duplicated |
-| =lrg_voxel_mesh_data_create_grl_mesh()= | upload one part as a =GrlMesh= with every attribute (needs a window) |
+| =lrg_voxel_mesh_data_create_grl_mesh()= | upload one part as a =GrlMesh= with every attribute (needs a window); layers ride =vertexTexCoord2.x= |
 | =lrg_voxel_mesh_data_add_to_static_batch()= | merge into an =LrgStaticBatch= (static voxel props in a level) |
 
 ** LrgVoxelMesher
@@ -62,6 +64,7 @@ Positions are in voxel units, relative to the meshed region's first cell.
 | Setting | Default | Effect |
 |---------+---------+--------|
 | =lrg_voxel_mesher_set_greedy()= / =lrg_voxel_mesher_get_greedy()= | on | merge coplanar faces with identical shading |
+| =lrg_voxel_mesher_set_texture_array()= / =lrg_voxel_mesher_get_texture_array()= | off | textured faces get tile-unit UVs and their tile as a layer, and merge (see [[#voxel-meshing-array][texture arrays]]); 0.20 |
 | =lrg_voxel_mesher_set_ambient_occlusion()= / =lrg_voxel_mesher_get_ambient_occlusion()= | on | darken vertices in corners |
 | =lrg_voxel_mesher_set_ao_strength()= / =lrg_voxel_mesher_get_ao_strength()= | 1 | 0..1 scale of the darkening |
 | =lrg_voxel_mesher_set_smooth_lighting()= / =lrg_voxel_mesher_get_smooth_lighting()= | on | average the light of the cells around each corner (off: light each face by the cell in front of it) |
@@ -93,7 +96,7 @@ For each of the six face directions, and each slice of the region along that axi
 
 *Variants.* When the registry has [[file:block-state.org::#voxel-block-state-variants][variants]] and the region holds block states, a face is drawn with the looks (colour, tiles, material) of the block its (id, state) maps to; visibility, occlusion and smoothness still come from the id, and the face's key holds the drawn block. The mesher fetches states only in that case (=lrg_voxel_mesher_mesh_region()= and =mesh_chunk()= over a world); =lrg_voxel_mesher_mesh_padded()= takes ids only.
 
-Merging never changes the picture: only faces whose block, occlusion and light agree at every corner merge. Faces with an atlas tile never merge, because a standard shader cannot repeat a tile across a larger quad.
+Merging never changes the picture: only faces whose block, occlusion and light agree at every corner merge. In atlas mode faces with an atlas tile never merge, because a tile cannot repeat across a larger quad of an atlas. In [[#voxel-meshing-array][texture-array mode]] they merge like any other face: the key already holds the drawn block, and one block draws one tile per face direction.
 
 *** Ambient occlusion
 :PROPERTIES:
@@ -126,6 +129,18 @@ When the registry has an atlas of =tiles-x= by =tiles-y= tiles, UVs address a gr
 - Side faces keep world Y as the tile's "up".
 
 Without an atlas, UVs are the quad's size in voxels, which is useful for custom shaders.
+
+*** Texture arrays
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-array
+:END:
+=lrg_voxel_mesher_set_texture_array()= (0.20) changes what a textured face carries, when the registry has an atlas:
+
+- *UVs in tile units.* A merged quad of =w= by =h= blocks gets UVs from 0 to =w= and 0 to =h=; a repeating texture draws the tile once per block. Side faces keep world Y as "up"; V counts down from the quad's upper edge, as image rows do.
+- *A layer per vertex* (=lrg_voxel_mesh_data_add_vertex_layered()=): the face's tile index. Untextured faces and the smooth surface get the white layer, =tiles-x * tiles-y=, at UV (0.5, 0.5).
+- *Merging.* Textured faces merge like untextured ones. A flat field of grass is one quad per merged run instead of one per block, which cuts textured meshes several times over.
+
+Such meshes need a =sampler2DArray= in the shader: =LrgVoxelRenderer= in [[file:rendering.org::#voxel-renderer-array][texture-array mode]] builds the array and binds it. Without an atlas the mode changes nothing and meshes stay unlayered.
 
 ** Surface nets
 :PROPERTIES:
@@ -181,5 +196,7 @@ It also covers:
 - the transparency and cutout rules, unknown ids,
 - the diagonal rule on every quad, corner darkening, flat and smooth light, face shading,
 - atlas UVs and unmerged textured faces,
+- texture-array mode: one layer per quad, the tile on dirt and the white layer on stone, a 3x3 textured top merged into one quad spanning 3 tiles, a closed mesh with fewer vertices than atlas mode,
+- layered mesh data: layers appearing with the first layered vertex, padding through =append()=, kept through =split()=, the checksum, =clear()=,
 - a smooth sphere (radius error under half a voxel, outward normals, closed, volume within 10%), its seams across eight chunks, and smooth/blocky coexistence,
 - mesh splitting.

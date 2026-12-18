@@ -31,6 +31,8 @@
 
 #include "lrg-voxel-renderer.h"
 #include "lrg-voxel-private.h"
+#include "../graphics/lrg-glsl-private.h"
+#include "../graphics/lrg-light-set.h"
 #include "../core/lrg-prewarmable.h"
 #include "../core/lrg-prewarm.h"
 #include "../debug/lrg-profiler.h"
@@ -71,6 +73,16 @@ struct _LrgVoxelRenderer
 	Shader            default_shader;
 	GrlTexture       *atlas;
 	gchar            *atlas_path;
+
+	/* texture-array mode (0.20): the atlas cut into GL_TEXTURE_2D_ARRAY
+	 * layers, one per tile plus a white one; array_id 0 = not loaded */
+	gboolean          texture_array;
+	guint             array_id;
+	gchar            *array_path;
+	gboolean          array_failed;     /* this GL cannot: atlas mode */
+	gboolean          array_shader_ready;
+	Shader            array_shader;     /* used while no shader is set */
+	gboolean          array_warned;     /* a set shader lacks albedoArray */
 
 	LrgVoxelRendererStats stats;
 };
@@ -283,6 +295,304 @@ ensure_atlas (LrgVoxelRenderer *self)
 	}
 }
 
+/* ==========================================================================
+ * Texture arrays (0.20)
+ * ========================================================================== */
+
+/* GL entry points and enums the array path needs; raylib's rlgl does not
+ * wrap 3D textures, so they are resolved with rlGetProcAddress() as
+ * lrg-gpu-timer.c does. */
+#define VOX_GL_TEXTURE_2D_ARRAY         (0x8C1A)
+#define VOX_GL_TEXTURE0                 (0x84C0)
+#define VOX_GL_RGBA8                    (0x8058)
+#define VOX_GL_RGBA                     (0x1908)
+#define VOX_GL_UNSIGNED_BYTE            (0x1401)
+#define VOX_GL_TEXTURE_MAG_FILTER       (0x2800)
+#define VOX_GL_TEXTURE_MIN_FILTER       (0x2801)
+#define VOX_GL_TEXTURE_WRAP_S           (0x2802)
+#define VOX_GL_TEXTURE_WRAP_T           (0x2803)
+#define VOX_GL_NEAREST                  (0x2600)
+#define VOX_GL_REPEAT                   (0x2901)
+#define VOX_GL_TEXTURE_MAX_LEVEL        (0x813D)
+#define VOX_GL_UNPACK_ALIGNMENT         (0x0CF5)
+#define VOX_GL_MAX_ARRAY_TEXTURE_LAYERS (0x88FF)
+
+typedef void (*VoxGenTextures)    (gint n, guint *ids);
+typedef void (*VoxDeleteTextures) (gint n, const guint *ids);
+typedef void (*VoxBindTexture)    (guint target, guint id);
+typedef void (*VoxActiveTexture)  (guint unit);
+typedef void (*VoxTexParameteri)  (guint target, guint pname, gint value);
+typedef void (*VoxPixelStorei)    (guint pname, gint value);
+typedef void (*VoxGetIntegerv)    (guint pname, gint *value);
+typedef void (*VoxTexImage3D)     (guint target, gint level, gint internal_format, gint width,
+                                   gint height, gint depth, gint border, guint format, guint type,
+                                   const void *pixels);
+
+typedef struct
+{
+	gboolean          resolved;
+	VoxGenTextures    gen_textures;
+	VoxDeleteTextures delete_textures;
+	VoxBindTexture    bind_texture;
+	VoxActiveTexture  active_texture;
+	VoxTexParameteri  tex_parameteri;
+	VoxPixelStorei    pixel_storei;
+	VoxGetIntegerv    get_integerv;
+	VoxTexImage3D     tex_image_3d;
+} VoxGl;
+
+static VoxGl vox_gl;
+
+/* vox_gl_resolve:
+ * Resolves the entry points once (main thread, with a context).
+ * Returns FALSE when any is missing (GL without texture arrays). */
+static gboolean
+vox_gl_resolve (void)
+{
+	if (!vox_gl.resolved)
+	{
+		vox_gl.gen_textures = (VoxGenTextures) rlGetProcAddress ("glGenTextures");
+		vox_gl.delete_textures = (VoxDeleteTextures) rlGetProcAddress ("glDeleteTextures");
+		vox_gl.bind_texture = (VoxBindTexture) rlGetProcAddress ("glBindTexture");
+		vox_gl.active_texture = (VoxActiveTexture) rlGetProcAddress ("glActiveTexture");
+		vox_gl.tex_parameteri = (VoxTexParameteri) rlGetProcAddress ("glTexParameteri");
+		vox_gl.pixel_storei = (VoxPixelStorei) rlGetProcAddress ("glPixelStorei");
+		vox_gl.get_integerv = (VoxGetIntegerv) rlGetProcAddress ("glGetIntegerv");
+		vox_gl.tex_image_3d = (VoxTexImage3D) rlGetProcAddress ("glTexImage3D");
+		vox_gl.resolved = TRUE;
+	}
+	return vox_gl.gen_textures != NULL && vox_gl.delete_textures != NULL &&
+	       vox_gl.bind_texture != NULL && vox_gl.active_texture != NULL &&
+	       vox_gl.tex_parameteri != NULL && vox_gl.pixel_storei != NULL &&
+	       vox_gl.get_integerv != NULL && vox_gl.tex_image_3d != NULL;
+}
+
+/* the built-in array shader: raylib's default (vertex colour x texture)
+ * with the layer from texcoord2.x */
+static const gchar array_vs[] =
+	LRG_GLSL_HEADER
+	"in vec3 vertexPosition;\n"
+	"in vec2 vertexTexCoord;\n"
+	"in vec2 vertexTexCoord2;\n"
+	"in vec4 vertexColor;\n"
+	"uniform mat4 mvp;\n"
+	"out vec2 fragTexCoord;\n"
+	"out float fragLayer;\n"
+	"out vec4 fragColor;\n"
+	"void main() {\n"
+	"    fragTexCoord = vertexTexCoord;\n"
+	"    fragLayer = vertexTexCoord2.x;\n"
+	"    fragColor = vertexColor;\n"
+	"    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
+	"}\n";
+
+static const gchar array_fs[] =
+	LRG_GLSL_HEADER
+	"in vec2 fragTexCoord;\n"
+	"in float fragLayer;\n"
+	"in vec4 fragColor;\n"
+	"uniform sampler2DArray albedoArray;\n"
+	"uniform vec4 colDiffuse;\n"
+	"out vec4 finalColor;\n"
+	"void main() {\n"
+	"    finalColor = texture(albedoArray, vec3(fragTexCoord, floor(fragLayer + 0.5)))\n"
+	"                 * colDiffuse * fragColor;\n"
+	"}\n";
+
+/* release_array:
+ * Drops the array texture and the built-in array shader (main thread). */
+static void
+release_array (LrgVoxelRenderer *self)
+{
+	if (self->array_id != 0 && vox_gl_resolve () && IsWindowReady ())
+		vox_gl.delete_textures (1, &self->array_id);
+	self->array_id = 0;
+	g_clear_pointer (&self->array_path, g_free);
+	if (self->array_shader_ready)
+	{
+		if (IsWindowReady ())
+			UnloadShader (self->array_shader);
+		self->array_shader_ready = FALSE;
+	}
+}
+
+/* array_fail:
+ * This GL cannot draw the array (or the atlas cannot be cut into one):
+ * mesh with atlas tiles again, once. */
+static void
+array_fail (LrgVoxelRenderer *self,
+            const gchar      *why)
+{
+	lrg_warning (LRG_LOG_DOMAIN_VOXEL, "voxel texture array unavailable (%s); drawing with the atlas", why);
+	self->array_failed = TRUE;
+	lrg_voxel_mesher_set_texture_array (self->mesher, FALSE);
+	lrg_voxel_renderer_remesh_all (self);
+}
+
+/* ensure_array:
+ * In texture-array mode, cuts the registry's atlas into a
+ * GL_TEXTURE_2D_ARRAY: layer i is tile i (row-major, tiles-x across),
+ * the last layer is white for untextured faces. Point filtered and
+ * repeating, so a merged face of w blocks repeats its tile w times.
+ * Reloaded when the atlas path changes. */
+static void
+ensure_array (LrgVoxelRenderer *self)
+{
+	LrgVoxelBlockRegistry *reg;
+	const gchar *path;
+	guint tx;
+	guint ty;
+
+	if (!self->texture_array || self->array_failed)
+		return;
+	reg = lrg_voxel_world_get_registry (self->world);
+	path = lrg_voxel_block_registry_get_atlas (reg, &tx, &ty);
+	if (g_strcmp0 (path, self->array_path) == 0 && (path == NULL || self->array_id != 0))
+		return;
+	if (self->array_id != 0 && vox_gl_resolve ())
+		vox_gl.delete_textures (1, &self->array_id);
+	self->array_id = 0;
+	g_free (self->array_path);
+	self->array_path = g_strdup (path);
+	if (path == NULL)
+		return;
+	if (!vox_gl_resolve ())
+	{
+		array_fail (self, "no glTexImage3D");
+		return;
+	}
+	{
+		g_autoptr(GrlImage) image = grl_image_new_from_file (path);
+		g_autofree guint8 *layers = NULL;
+		Image   *img;
+		guint8  *px;
+		gint     max_layers = 0;
+		gint     tw;
+		gint     th;
+		guint    n;
+		guint    t;
+		gint     row;
+
+		if (image == NULL || !grl_image_is_valid (image))
+		{
+			array_fail (self, "atlas could not be loaded");
+			return;
+		}
+		img = (Image *) grl_image_get_handle (image);
+		ImageFormat (img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+		tw = img->width / (gint) MAX (tx, 1u);
+		th = img->height / (gint) MAX (ty, 1u);
+		n = tx * ty + 1;
+		vox_gl.get_integerv (VOX_GL_MAX_ARRAY_TEXTURE_LAYERS, &max_layers);
+		if (tw <= 0 || th <= 0 || (gint) n > max_layers)
+		{
+			array_fail (self, "too many tiles for this GL");
+			return;
+		}
+
+		/* tile t -> layer t, rows copied top-down as the image stores them */
+		px = (guint8 *) img->data;
+		layers = g_malloc ((gsize) tw * (gsize) th * 4 * n);
+		for (t = 0; t + 1 < n; t++)
+		{
+			gint ox = (gint) (t % tx) * tw;
+			gint oy = (gint) (t / tx) * th;
+
+			for (row = 0; row < th; row++)
+				memcpy (layers + ((gsize) t * (gsize) th + (gsize) row) * (gsize) tw * 4,
+				        px + ((gsize) (oy + row) * (gsize) img->width + (gsize) ox) * 4,
+				        (gsize) tw * 4);
+		}
+		memset (layers + (gsize) (n - 1) * (gsize) tw * (gsize) th * 4, 255, (gsize) tw * (gsize) th * 4);
+
+		vox_gl.gen_textures (1, &self->array_id);
+		vox_gl.active_texture (VOX_GL_TEXTURE0 + LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT);
+		vox_gl.bind_texture (VOX_GL_TEXTURE_2D_ARRAY, self->array_id);
+		vox_gl.pixel_storei (VOX_GL_UNPACK_ALIGNMENT, 1);
+		vox_gl.tex_image_3d (VOX_GL_TEXTURE_2D_ARRAY, 0, VOX_GL_RGBA8, tw, th, (gint) n, 0,
+		                     VOX_GL_RGBA, VOX_GL_UNSIGNED_BYTE, layers);
+		vox_gl.pixel_storei (VOX_GL_UNPACK_ALIGNMENT, 4);
+		vox_gl.tex_parameteri (VOX_GL_TEXTURE_2D_ARRAY, VOX_GL_TEXTURE_MIN_FILTER, VOX_GL_NEAREST);
+		vox_gl.tex_parameteri (VOX_GL_TEXTURE_2D_ARRAY, VOX_GL_TEXTURE_MAG_FILTER, VOX_GL_NEAREST);
+		vox_gl.tex_parameteri (VOX_GL_TEXTURE_2D_ARRAY, VOX_GL_TEXTURE_WRAP_S, VOX_GL_REPEAT);
+		vox_gl.tex_parameteri (VOX_GL_TEXTURE_2D_ARRAY, VOX_GL_TEXTURE_WRAP_T, VOX_GL_REPEAT);
+		vox_gl.tex_parameteri (VOX_GL_TEXTURE_2D_ARRAY, VOX_GL_TEXTURE_MAX_LEVEL, 0);
+		vox_gl.active_texture (VOX_GL_TEXTURE0);
+		lrg_debug (LRG_LOG_DOMAIN_VOXEL, "voxel texture array: %u layers of %dx%d", n, tw, th);
+	}
+	if (!self->array_shader_ready)
+	{
+		self->array_shader = lrg_glsl_load_shader (array_vs, array_fs);
+		self->array_shader_ready = self->array_shader.id != 0 &&
+		                           self->array_shader.id != rlGetShaderIdDefault ();
+		if (!self->array_shader_ready)
+			array_fail (self, "array shader did not compile");
+		else
+		{
+			gint unit = LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT;
+
+			/* never unit 0: texture0 (a sampler2D) lives there */
+			SetShaderValue (self->array_shader, GetShaderLocation (self->array_shader, "albedoArray"),
+			                &unit, SHADER_UNIFORM_INT);
+		}
+	}
+}
+
+/* array_active:
+ * Whether this draw samples the texture array. */
+static gboolean
+array_active (LrgVoxelRenderer *self)
+{
+	return self->texture_array && !self->array_failed && self->array_id != 0;
+}
+
+/* array_begin:
+ * Binds the array to its unit and points the shader at it; the light
+ * set's shader also gets albedoArrayOn = 1 (its other draws keep 0). */
+static void
+array_begin (LrgVoxelRenderer *self,
+             Shader            shader)
+{
+	gint unit = LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT;
+	gint on = 1;
+	gint loc_sampler;
+	gint loc_on;
+
+	loc_sampler = GetShaderLocation (shader, "albedoArray");
+	loc_on = GetShaderLocation (shader, "albedoArrayOn");
+	if (loc_sampler < 0 && !self->array_warned)
+	{
+		lrg_warning (LRG_LOG_DOMAIN_VOXEL,
+		             "voxel texture array: the shader has no 'albedoArray' sampler; tiles draw wrong");
+		self->array_warned = TRUE;
+	}
+	rlDrawRenderBatchActive ();
+	vox_gl.active_texture (VOX_GL_TEXTURE0 + LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT);
+	vox_gl.bind_texture (VOX_GL_TEXTURE_2D_ARRAY, self->array_id);
+	vox_gl.active_texture (VOX_GL_TEXTURE0);
+	if (loc_sampler >= 0)
+		SetShaderValue (shader, loc_sampler, &unit, SHADER_UNIFORM_INT);
+	if (loc_on >= 0)
+		SetShaderValue (shader, loc_on, &on, SHADER_UNIFORM_INT);
+}
+
+/* array_end:
+ * Turns albedoArrayOn back off so the shader's other draws sample
+ * texture0 again. */
+static void
+array_end (LrgVoxelRenderer *self,
+           Shader            shader)
+{
+	gint off = 0;
+	gint loc_on;
+
+	(void) self;
+	loc_on = GetShaderLocation (shader, "albedoArrayOn");
+	rlDrawRenderBatchActive ();
+	if (loc_on >= 0)
+		SetShaderValue (shader, loc_on, &off, SHADER_UNIFORM_INT);
+}
+
 /* upload_parts:
  * GPU parts of one CPU mesh. */
 static GPtrArray *
@@ -485,9 +795,12 @@ bind_material (LrgVoxelRenderer *self,
 {
 	if (shader != NULL)
 		self->material.shader = *(Shader *) grl_shader_get_handle (shader);
+	else if (array_active (self))
+		self->material.shader = self->array_shader;
 	else
 		self->material.shader = self->default_shader;
-	if (self->atlas != NULL)
+	/* array meshes carry tile-unit UVs: texture0 must read white */
+	if (self->atlas != NULL && !array_active (self))
 		self->material.maps[MATERIAL_MAP_ALBEDO].texture = *(Texture2D *) grl_texture_get_handle (self->atlas);
 	else
 	{
@@ -594,6 +907,7 @@ renderer_prewarm (LrgPrewarmable *prewarmable)
 	if (!ensure_material (self))
 		return FALSE;
 	ensure_atlas (self);
+	ensure_array (self);
 	g_hash_table_iter_init (&iter, self->chunks);
 	while (g_hash_table_iter_next (&iter, NULL, &value))
 		ensure_uploaded (value);
@@ -634,6 +948,7 @@ lrg_voxel_renderer_finalize (GObject *object)
 	g_clear_pointer (&self->chunks, g_hash_table_unref);
 	g_clear_pointer (&self->pending, g_hash_table_unref);
 	g_free (self->atlas_path);
+	g_free (self->array_path);
 
 	G_OBJECT_CLASS (lrg_voxel_renderer_parent_class)->finalize (object);
 }
@@ -801,6 +1116,33 @@ lrg_voxel_renderer_set_shader (LrgVoxelRenderer *self,
 	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
 
 	g_set_object (&self->shader, shader);
+}
+
+void
+lrg_voxel_renderer_set_texture_array (LrgVoxelRenderer *self,
+                                      gboolean          texture_array)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	texture_array = texture_array ? TRUE : FALSE;
+	if (texture_array == self->texture_array)
+		return;
+	self->texture_array = texture_array;
+	self->array_failed = FALSE;
+	self->array_warned = FALSE;
+	if (!texture_array)
+		release_array (self);
+	/* the meshes change shape (UV units, layers, merging): mesh again */
+	lrg_voxel_mesher_set_texture_array (self->mesher, texture_array);
+	lrg_voxel_renderer_remesh_all (self);
+}
+
+gboolean
+lrg_voxel_renderer_get_texture_array (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), FALSE);
+
+	return self->texture_array && !self->array_failed;
 }
 
 GrlShader *
@@ -990,10 +1332,13 @@ lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self)
 	if (!ensure_material (self))
 		return;
 	ensure_atlas (self);
+	ensure_array (self);
 	current_view (&v);
 	list = collect_visible (self, &v, FALSE);
 	g_ptr_array_sort (list, compare_coord);
 	bind_material (self, self->shader);
+	if (array_active (self))
+		array_begin (self, self->material.shader);
 	for (i = 0; i < list->len; i++)
 	{
 		ChunkEntry *e = g_ptr_array_index (list, i);
@@ -1001,6 +1346,8 @@ lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self)
 		ensure_uploaded (e);
 		draw_parts (self, e, e->gpu_opaque);
 	}
+	if (array_active (self))
+		array_end (self, self->material.shader);
 }
 
 void
@@ -1015,6 +1362,7 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self)
 	if (!ensure_material (self))
 		return;
 	ensure_atlas (self);
+	ensure_array (self);
 	current_view (&v);
 	list = collect_visible (self, &v, TRUE);
 	if (list->len == 0)
@@ -1039,6 +1387,8 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self)
 	}
 	g_ptr_array_sort (list, compare_depth_far_first);
 	bind_material (self, self->shader);
+	if (array_active (self))
+		array_begin (self, self->material.shader);
 
 	/* blended, depth tested but not written */
 	rlDrawRenderBatchActive ();
@@ -1052,6 +1402,8 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self)
 	}
 	rlDrawRenderBatchActive ();
 	rlEnableDepthMask ();
+	if (array_active (self))
+		array_end (self, self->material.shader);
 }
 
 void
@@ -1111,6 +1463,7 @@ lrg_voxel_renderer_release_gpu (LrgVoxelRenderer *self)
 	}
 	g_clear_object (&self->atlas);
 	g_clear_pointer (&self->atlas_path, g_free);
+	release_array (self);
 	if (self->material_ready)
 	{
 		/* the maps array only: the shader and textures are borrowed */

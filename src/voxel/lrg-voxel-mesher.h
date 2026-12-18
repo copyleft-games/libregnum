@@ -84,8 +84,10 @@ lrg_voxel_mesher_set_registry (LrgVoxelMesher        *self,
  *   larger quads
  *
  * Greedy merging never changes the picture: faces only merge when their
- * block, ambient occlusion and light match at every corner, and faces
- * with an atlas tile never merge (a tile does not repeat across a quad).
+ * block, ambient occlusion and light match at every corner. Faces with
+ * an atlas tile merge only in texture-array mode
+ * (lrg_voxel_mesher_set_texture_array()): an atlas tile cannot repeat
+ * across a quad, a texture-array layer can.
  *
  * Since: 0.15
  */
@@ -93,6 +95,39 @@ LRG_AVAILABLE_IN_ALL
 void
 lrg_voxel_mesher_set_greedy (LrgVoxelMesher *self,
                              gboolean        greedy);
+
+/**
+ * lrg_voxel_mesher_set_texture_array:
+ * @self: an #LrgVoxelMesher
+ * @texture_array: whether textured faces sample a texture array
+ *
+ * In texture-array mode a face with an atlas tile gets texture
+ * coordinates in tile units (0..width of the merged quad, repeating) and
+ * the tile index as its layer (lrg_voxel_mesh_data_add_vertex_layered());
+ * untextured faces get the white layer, one past the last tile
+ * (tiles-x x tiles-y). Textured faces then greedy-merge like untextured
+ * ones, which cuts textured meshes several times over. Draw such meshes
+ * with a `sampler2DArray` (#LrgVoxelRenderer does in texture-array mode).
+ * Off by default; it has no effect while the registry has no atlas.
+ *
+ * Since: 0.20
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_mesher_set_texture_array (LrgVoxelMesher *self,
+                                    gboolean        texture_array);
+
+/**
+ * lrg_voxel_mesher_get_texture_array:
+ * @self: an #LrgVoxelMesher
+ *
+ * Returns: whether texture-array mode is on
+ *
+ * Since: 0.20
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_mesher_get_texture_array (LrgVoxelMesher *self);
 
 /**
  * lrg_voxel_mesher_get_greedy:

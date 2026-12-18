@@ -291,6 +291,10 @@ static const gchar light_vs[] =
  */
 #define LIGHT_LIBRARY \
     "uniform sampler2D texture0;\n" \
+    "uniform sampler2DArray albedoArray;\n" \
+    "uniform int albedoArrayOn;\n" \
+    "float lrgAlbedoLayer;\n" \
+    "void lrg_set_albedo_layer(float layer) { lrgAlbedoLayer = floor(layer + 0.5); }\n" \
     "uniform vec4 colDiffuse;\n" \
     "uniform vec3 ambientColor;\n" \
     "uniform vec3 sunDirection;\n" \
@@ -505,7 +509,9 @@ static const gchar light_vs[] =
     "        rough *= orm.g;\n" \
     "        metal *= orm.b;\n" \
     "    }\n" \
-    "    vec4 texel = texture(texture0, uv) * colDiffuse * vcol;\n" \
+    "    vec4 base = albedoArrayOn != 0 ? texture(albedoArray, vec3(uv, lrgAlbedoLayer))\n" \
+    "                                   : texture(texture0, uv);\n" \
+    "    vec4 texel = base * colDiffuse * vcol;\n" \
     "    s.albedo = vec4(lrg_to_linear(texel.rgb), texel.a);\n" \
     "    s.normal = n;\n" \
     "    s.metallic = clamp(metal, 0.0, 1.0);\n" \
@@ -554,7 +560,8 @@ static const gchar light_fs[] =
     "out vec4 finalColor;\n"
     LIGHT_LIBRARY
     "void main() {\n"
-    "    lrg_baked_set_uv2(fragTexCoord2);\n"
+    "    if (albedoArrayOn != 0) lrg_set_albedo_layer(fragTexCoord2.x);\n"
+    "    else lrg_baked_set_uv2(fragTexCoord2);\n"
     "    finalColor = lrg_light_shade(fragPosition, fragNormal, fragTexCoord, fragColor);\n"
     "}\n";
 
@@ -1459,6 +1466,12 @@ lit_locations (Shader       *handle,
     unit = LRG_LIGHT_SET_ORM_UNIT;
     handle->locs[SHADER_LOC_MAP_OCCLUSION] = GetShaderLocation (*handle, "ormMap");
     SetShaderValue (*handle, handle->locs[SHADER_LOC_MAP_OCCLUSION], &unit, SHADER_UNIFORM_INT);
+
+    /* 0.20: the voxel texture array; off until a voxel renderer turns
+     * it on for its own draws, and never on unit 0 (texture0's) */
+    unit = LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT;
+    SetShaderValue (*handle, GetShaderLocation (*handle, "albedoArray"), &unit, SHADER_UNIFORM_INT);
+    SetShaderValue (*handle, GetShaderLocation (*handle, "albedoArrayOn"), &off, SHADER_UNIFORM_INT);
 
     /* the material defaults a draw without a material gets */
     SetShaderValue (*handle, GetShaderLocation (*handle, "heightScale"), &scale, SHADER_UNIFORM_FLOAT);
