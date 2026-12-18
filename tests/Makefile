@@ -266,6 +266,8 @@ TEST_SOURCES := \
 	test-i18n.c \
 	test-pathfinding.c \
 	test-procgen.c \
+	test-procgen-structure.c \
+	test-weapon-damage.c \
 	test-ai.c \
 	test-physics.c \
 	test-debug.c \
@@ -276,6 +278,7 @@ TEST_SOURCES := \
 	test-mmo-holdings.c \
 	test-mmo-completion.c \
 	test-mmo-replicator.c \
+	test-mmo-destruction-replicator.c \
 	test-mmo-datagram.c \
 	test-mmo-runtime.c \
 	test-mmo-finder.c \
@@ -299,6 +302,7 @@ TEST_SOURCES := \
 	test-idle.c \
 	test-building.c \
 	test-vehicle.c \
+	test-vehicle-damage.c \
 	test-particles.c \
 	test-particle-billboard-renderer.c \
 	test-postprocess.c \
@@ -414,11 +418,14 @@ TEST_SOURCES := \
 	test-damage-event.c \
 	test-destructible.c \
 	test-destruction-world.c \
+	test-fire-system.c \
 	test-debris-manager.c \
 	test-destruction-effects.c \
 	test-stress-solver.c \
 	test-destructible-mesh.c \
 	test-destructible-structure.c \
+	test-building-destruction.c \
+	test-ai-destruction.c \
 	test-nav-rebaker.c \
 	test-destruction-terrain-deform.c \
 	test-destruction-2d.c \
@@ -647,6 +654,7 @@ DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.17 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \

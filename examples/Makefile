@@ -154,6 +154,12 @@ EXAMPLES += game-voxel-world
 EXAMPLES += voxel-model-viewer
 EXAMPLES += game-destruction
 EXAMPLES += destruction-2d
+EXAMPLES += destruction-builder
+EXAMPLES += vehicle-damage
+EXAMPLES += destruction-procgen
+EXAMPLES += destruction-replication
+EXAMPLES += destruction-fire
+EXAMPLES += destruction-ai
 
 # Editor standalone (only built when BUILD_EDITOR_UI=1)
 ifeq ($(BUILD_EDITOR_UI),1)
@@ -617,3 +623,27 @@ check-mmo-failover: $(EXAMPLES_BUILDDIR)/mmo-zone-worker$(EXE_EXT)
 	python3 ../tests/check-mmo-failover.py $<
 check-mmo-load: $(EXAMPLES_BUILDDIR)/mmo-server$(EXE_EXT)
 	python3 ../tests/check-mmo-load.py $<
+
+$(EXAMPLES_BUILDDIR)/destruction-builder$(EXE_EXT): destruction-builder.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/destruction-ai$(EXE_EXT): destruction-ai.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/destruction-fire$(EXE_EXT): destruction-fire.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/destruction-replication$(EXE_EXT): destruction-replication.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/destruction-procgen$(EXE_EXT): destruction-procgen.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/vehicle-damage$(EXE_EXT): vehicle-damage.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)

@@ -2288,3 +2288,7 @@ my_puzzle_template_class_init (MyPuzzleTemplateClass *klass)
 - *[[../deckbuilder/index.md][Deckbuilder Module]]* - Card, deck, and combat systems
 - *[[../idle/index.md][Idle Module]]* - BigNumber, prestige, and automation
 - *[[../economy/index.md][Economy Module]]* - Resource production and consumption
+
+* Weapon damage (0.17)
+
+[[file:weapon-damage.org][Weapon damage]]: =LrgWeaponDamage= presets and the =destruction-world= property of the FPS, third-person and 2D shooter templates, so default weapons damage destructible environments.

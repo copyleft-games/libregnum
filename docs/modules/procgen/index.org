@@ -130,3 +130,7 @@ Each step is a public function on =LrgProcgenGrid=, so a game can build its own 
 - Wave function collapse holds at most 64 tiles (=LRG_PROCGEN_WFC_MAX_TILES=) and implements the simple tiled model (N = 1 adjacency); overlapping N x N patterns are not implemented.
 - Regions, distances and connection are 4-connected.
 - The noise generator thresholds one heightmap; it does not erode or place rivers.
+
+* Destructible structures (0.17)
+
+[[file:destructible-structures.org][destructible-structures.org]]: =lrg_procgen_structure_build()= and =lrg_procgen_building_generate()= turn grids and seeded buildings into standing destructible meshes.

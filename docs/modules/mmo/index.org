@@ -89,6 +89,8 @@ TLS/TCP and DTLS/UDP are implemented alternatives; QUIC is not implemented.
 
 =LrgMmoLockout= (per-account lockouts that end at a reset boundary) and =LrgMmoTagBoard= (who contributed to a shared target) are described in [[file:raids.org][raids.org]].
 
+Destruction for server-owned worlds (0.17) is in [[file:destruction-replication.org][Authoritative destruction replication]]: =LrgMmoDestructionReplicator= and =LrgMmoDestructionReplica=, per-viewer pages of damage events or state snapshots under a byte budget.
+
 * Threading and ownership
 
 Include =<libregnum.h>=. Realm, replicator, group and net objects are owned by

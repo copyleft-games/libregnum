@@ -752,6 +752,8 @@ typedef struct _LrgBuildGrid  LrgBuildGrid;
 
 /* LrgPlacementSystem is a final type - no Class forward declaration needed */
 typedef struct _LrgPlacementSystem  LrgPlacementSystem;
+typedef struct _LrgBuildingDestruction LrgBuildingDestruction;
+typedef struct _LrgBuildingPiece LrgBuildingPiece;
 
 /* LrgPlacementGhost is a final type (implements LrgDrawable) - no Class forward declaration needed */
 typedef struct _LrgPlacementGhost  LrgPlacementGhost;
@@ -1629,6 +1631,10 @@ typedef struct _LrgDestructionMaterial      LrgDestructionMaterial;
 typedef struct _LrgDestructible             LrgDestructible;
 typedef struct _LrgDestructibleInterface    LrgDestructibleInterface;
 typedef struct _LrgDestructionWorld         LrgDestructionWorld;
+typedef struct _LrgFireSystem               LrgFireSystem;
+typedef struct _LrgVehicleDamage            LrgVehicleDamage;
+typedef struct _LrgMmoDestructionReplicator LrgMmoDestructionReplicator;
+typedef struct _LrgMmoDestructionReplica    LrgMmoDestructionReplica;
 typedef struct _LrgDebrisManager            LrgDebrisManager;
 typedef struct _LrgDestructionEffects       LrgDestructionEffects;
 
