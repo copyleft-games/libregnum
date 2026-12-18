@@ -138,6 +138,46 @@ Joints are =LrgPhysicsConstraint= subclasses ([[file:contact-solver.org][the con
 :END:
 Render at the interpolated pose to hide the fixed-step stutter: =lrg_dynamics_world_get_interpolation_alpha()= is the leftover time as a fraction of a substep, and =lrg_dynamics_world_get_interpolated_pose()= blends each body's pose before and after the last substep with it (lerp and normalised lerp). A teleport resets the blend.
 
+*** Contact state: the solver's memory, for another world (internal, 0.18.1)
+:PROPERTIES:
+:CUSTOM_ID: contact-state
+:END:
+A body made again in another world from its stored pose, its velocities and its rest (=lrg_dyn_set_body_exact_pose()=, the public velocity setters, =lrg_dyn_set_body_rest()=, all in =src/physics/lrg-dynamics-private.h=) is the same body. The pile it lies in is not the same pile: the next substep reads more than poses and velocities. This is everything it reads that they do not rebuild:
+
+| Memory | Why the next step depends on it |
+|--------+---------------------------------|
+| the persistent manifolds of the body's pairs | new contact points are matched against the old ones and take their accumulated normal, friction and twist impulses (the warm start); a pair whose relative pose barely changed is not collided again at all but refreshed from the stored local points (the body pair cache); friction and restitution are mixed when a manifold is first made |
+| which body of a pair is A | it is the body in the lower slot, and collide (a, b) and collide (b, a) agree only up to rounding |
+| the order the pairs are narrowphased and solved in | slot order. Gauss-Seidel rows see the impulses of the rows before them; and a pair can wake a sleeper, which decides whether a later pair is looked at in this substep |
+| the slot allocator (a LIFO free list and a counter) | it decides the two rows above for every body made later |
+| sleep groups | the bodies that fell asleep as one island wake as one |
+| the broadphase box of a body that no longer moves | it is the box of its last moving substep, not of where it came to lie |
+| the remainder of the fixed-step clock | whether the next =step (dt)= takes one substep more or less |
+
+Two internal functions carry all of it for a list of bodies:
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_dyn_save_contact_state (world, bodies, n, name, user_data, out)= | appends the contact state of the listed bodies to a =GByteArray= |
+| =lrg_dyn_check_contact_state (data, size, n)= | whether the bytes are a well-formed contact state for =n= bodies; touches no world |
+| =lrg_dyn_load_contact_state (world, bodies, n, data, size, find, user_data, &dropped, &error)= | puts it into another world for that world's bodies of the same list |
+
+Both sides pass the same bodies in the same order, each with its own ids. Call load after the bodies have their exact poses, velocities and rest.
+
+*Slots are not copied; order is.* Ids are the caller's handles, so the loading world keeps its slots. Instead every body has a rank, and the pipeline orders by rank wherever it ordered by slot: which body of a pair is A, the order pairs are narrowphased in, the order manifolds are solved in, the order CCD sweeps run in, the order islands are numbered in. In a world that never loaded a contact state the rank is the slot and none of the extra paths is taken: it computes exactly what it computed before the functions existed (the 0.8 suite, the solver tests and the destruction golden are unchanged). A load gives the listed bodies the ranks they have in the saving world and gives the loading world the saving world's allocator state, so a body made on both sides afterwards gets the same rank although its slots differ; removing a body returns its rank as the saving world returns its slot. The other way to remove the slot dependence, ordering pairs by something slot-free in every world, would have changed every existing result (a reused slot sorts early, a creation counter would sort late), so it was not taken.
+
+*Bodies outside the list.* A manifold's other body may not be the caller's: the ground, another owner's rubble. It is written as a name, a 64-bit value from the caller's =name= function or, when that returns 0 or is =NULL=, the built-in name: a hash of the body's kind, primitive shape numbers, mass, stored pose and velocities. On the loading side the caller's =find= function resolves a caller's name, and a built-in name is looked up among the world's other bodies: the ground and every body that is in step there are found. A manifold whose other body is not found (or matches two bodies) is dropped and counted in =dropped=; that pair starts cold, like a new contact, and can differ in its low bits until it rests. A found partner takes the rank it has in the saving world.
+
+*Untrusted bytes.* Load parses and checks everything first (magic, version, counts against the bytes left, finite floats, ranks distinct and below the counter, body references inside the list, unit normals, impulses that push, nothing after the last manifold), then the list (known ids, none twice), and only then changes the world. When it returns =FALSE= nothing changed.
+
+*Layout* (little-endian): magic ="LRCS"=, version 1; the world: clock remainder (=f32=), sleep group counter, rank counter, free ranks (=u32= count, =u32= each); the bodies: =u32= count, then per body its rank, its sleep group (0: awake), a flag and its broadphase box (6 =f32=); the manifolds: =u32= count, then per manifold two body references (a kind byte: listed + index, or named + name and rank), flags, kind, point count, sub shapes, normal, friction, restitution, closing speed, the pair cache (flag, relative position and rotation, normal in A's frame), tangent and twist impulses, and per point its position on both bodies in their frames and in the world, depth, feature and normal impulse. About 110 bytes a manifold plus 60 a point.
+
+*Not carried.* Warm starts of joints and other constraints (they are the caller's objects), sensor overlaps (a rebuilt body inside a trigger enters it again), forces and torques applied since the last step, the previous pose that render interpolation reads, queued contact events. In a world that loaded a contact state the contact events of one step are still reported in slot-key order, which differs between two worlds that hold the same bodies in other slots.
+
+*Limits.* The ranks and the sleep group numbers are the saving world's. A body the loading world holds outside every loaded list keeps its own rank (its slot) and its own group number, which can coincide with a loaded one: equal ranks are ordered by slot (so that pair can be the other way round than in the saving world), and sleepers that share a number wake together. A loading world that mirrors the saving one (the same static bodies made in the same order, every dynamic body loaded) has neither.
+
+Users: [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]] and [[file:../destruction/vehicle.org::#vehicle-snapshot][LrgVehicleDamage]] put their bodies' contact state into their snapshots ([[file:../mmo/destruction-replication.org][replication]]).
+
 *** Debug drawing
 :PROPERTIES:
 :CUSTOM_ID: debug-draw
@@ -369,6 +409,7 @@ Everything is single-threaded; islands are independent, so a later parallel solv
 - *Sleep thresholds.* Very light or very slow bodies (a feather, a slowly creeping platform pushed by forces) may fall asleep: raise the threshold's precision with =lrg_dynamics_world_set_sleep()= or use =lrg_dynamics_world_set_allow_sleep()=.
 - *Behaviour changes since 0.8* (see the [[file:../../guides/migration-0-8-to-0-9.org][migration guide]]): contacts are now solved before positions integrate (0.8 integrated positions first and let a body tunnel through a touching neighbour); the default sleep threshold is 9e-4 for 30 substeps (was 1e-4 for 8); default velocity iterations are 10 (were 8); the world material still defaults to zero friction for the 0.8 primitives, but shape bodies carry their own 0.5 friction and 0.05 damping; there is no body or joint cap; a touching (depth 0) contact counts as a contact; position correction is NGS with a 0.02 m slop (0.8 used a one-shot 0.6 correction with a 0.005 m slop; the 0.8 limit joint keeps its own one-shot correction).
 - *Debugging.* =LRG_DYNAMICS_DEBUG=match= prints manifolds whose points could not be warm started; =LRG_DYNAMICS_DEBUG=time= prints the substep phase times at finalize.
+- *A copy of a moving pile needs more than poses.* Two worlds with the same bodies in the same places and the same velocities part in the low bits at the first step when the bodies touch: the manifolds, their impulses and the pair order are solver memory. See [[#contact-state][contact state]].
 
 ** Using it from the editor
 :PROPERTIES:
@@ -381,6 +422,8 @@ The editor tools (collider gizmos, body/shape/joint inspector, layer matrix, phy
 :CUSTOM_ID: tests
 :END:
 =tests/test-dynamics.c= (the 0.8 suite, unchanged except that the eviction case moves its staying sphere off the leaving sphere's path) checks box inertia and spin, the limit joint, sphere and sphyl contacts, contactless bodies, the substep cap, sleep and freeze, eviction and bone poses. =tests/test-physics-solver.c= checks a 10-box stack over 10 s (stays within 5 cm and sleeps), a 36-box pyramid over 5 s, restitution 0, 0.5 and 0.8 (rebound height e²h within 8 %), friction on a 30 degree incline (slide distance g(sin - mu cos)t²/2 within 10 %, and no slide when mu > tan 30), sleep and wake on contact and impulse, a 400 m/s CCD bullet against a 10 cm wall (tunnels without CCD, stops with it), kinematic pushing, sensor enter/exit, contact signals with the impact speed, ray / ray-all / shape-cast / overlap queries with layer masks and ignore, the layer matrix, determinism (two runs of a 100-box pile are bit-identical), the constraint hook with a test rod constraint (call counts and length error), ids and slot reuse, interpolation, debug drawing, and the 1000-box performance figure (=-m perf=).
+
+=tests/test-dynamics-contact-state.c= (0.18.1; links the static library because the functions are internal): a pile of sixteen boxes landing on a ground plane and a static ledge is copied into a second world that holds the bodies in other slots (added in reverse order, after another number of earlier bodies), the contact state is loaded, and both worlds are stepped 600 times: every body's stored pose, velocities and rest are compared bit for bit after every step, and so is the contact state each world would save (=same-bodies-other-slots=; a body is removed and two are added on both sides on the way, and the pile ends asleep). The same copy without the contact state parts at step 1 (=without-it-they-part=), and so does a copy in equal slots (=same-slots-without-it-part=). Saving changes nothing (=saving-changes-nothing=); partners named and found by the caller, not found (dropped and counted) or out of step (=partners=, =partner-out-of-step=); every truncation and fifteen damaged fields refused with the world unchanged (=bad-bytes=); a copy of a copy in yet other slots (=copy-of-a-copy=); sleepers that wake together when one is hit (=sleepers-wake-together=).
 
 ** See also
 :PROPERTIES:

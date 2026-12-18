@@ -42,6 +42,11 @@
  * become LrgVoxelBody debris pushed by the events that freed them. A
  * piece at rest for settle-time seconds goes back into the world as
  * voxels.
+ *
+ * Snapshots (0.18.1): the object keeps the set of chunks it has edited
+ * itself, each with its content from before the first edit, and a
+ * snapshot carries those chunks and no others (see "Edited chunks" and
+ * the snapshot block at the end of the file).
  */
 
 #include "config.h"
@@ -58,6 +63,7 @@
 #include "lrg-damage-event.h"
 #include "lrg-stress-solver.h"
 #include "../voxel/lrg-voxel-volume.h"
+#include "../voxel/lrg-voxel-chunk-snapshot-private.h"
 #include "../voxel/lrg-voxel-mesh-data.h"
 #include "../physics/lrg-dynamics.h"
 #include "../physics/lrg-dynamics-private.h"
@@ -83,6 +89,20 @@ typedef struct
 	LrgDamageEvent *event;     /* nullable: what pushes the pieces */
 } Check;
 
+/* Edited:
+ * One chunk this destructible has changed (0.18.1; see "Edited chunks"
+ * below). */
+typedef struct
+{
+	GBytes        *baseline;        /* the chunk's content before this object's first edit
+	                                 * of it, encoded; NULL: not known */
+	LrgVoxelChunk *cache_chunk;     /* the chunk @cache_bytes was encoded from (a reference,
+	                                 * so the pointer cannot come back as another chunk);
+	                                 * NULL: there was no chunk */
+	guint64        cache_revision;  /* ... and its revision then */
+	GBytes        *cache_bytes;     /* its content then, encoded; NULL: nothing cached */
+} Edited;
+
 struct _LrgVoxelDestructible
 {
 	GObject                 parent_instance;
@@ -99,6 +119,13 @@ struct _LrgVoxelDestructible
 	GrlShader              *shader;
 	LrgDestructibleState    state;
 	guint                   fallen;
+
+	/* the chunks this object has edited (0.18.1): chunk key -> Edited.
+	 * Not rollback state; a snapshot carries it */
+	GHashTable             *edited;           /* gint64* key -> Edited* */
+	gint64                  edited_last;      /* the key track_voxel() saw last ... */
+	gboolean                edited_last_valid; /* ... when this is set */
+	gboolean                widen;            /* the next snapshot adopts the world's modified chunks */
 
 	guint                   rays;
 	gboolean                structural;
@@ -230,6 +257,247 @@ wear (LrgVoxelDestructible *self,
 	return MIN (damage_of (self, vkey (v[0], v[1], v[2])) / hp, 1.0);
 }
 
+/* ==========================================================================
+ * Edited chunks (0.18.1)
+ *
+ * The holes are edits of the LrgVoxelWorld, and a voxel world is edited
+ * by more than this object (the level's own construction, a player
+ * digging, another system). What a snapshot must carry is what THIS
+ * object changed, so it keeps the set of chunks it has edited, through
+ * every path it edits by:
+ *
+ *   - remove_voxel(): blasts, cracks that reach a voxel's health, the
+ *     faces a structural check breaks and the islands it lets go;
+ *   - settle_body(): a piece that comes to rest writes its voxels back,
+ *     wherever it lies by then;
+ *   - lrg_voxel_destructible_restore_voxels(): the chunks stay in the
+ *     set, at their baseline, so that a snapshot says "whole again";
+ *   - loading a snapshot (the set becomes the snapshot's).
+ *
+ * With each chunk goes its baseline: its content just before this
+ * object's first edit of it, in the compact form of
+ * lrg-voxel-chunk-snapshot-private.h (a few hundred bytes for a chunk of
+ * a level). The baseline is what "back to baseline" means, on both
+ * sides: a snapshot names a chunk that is at its baseline without its
+ * content, and the receiver puts its own baseline back.
+ *
+ * The set is not part of the LrgSimStateful state (its layout and
+ * checksum are 0.16's). A rollback keeps the set: it may then name
+ * chunks the rolled-back world no longer shows edited, which costs a
+ * "baseline" record each and is otherwise harmless. A state loaded into
+ * an object that has edited nothing (a saved game loaded into a new
+ * process) cannot say which of the world's edits were this object's:
+ * @widen then makes the next snapshot adopt every chunk the world marks
+ * modified, with no baseline, which is exactly what a 0.18.0 snapshot
+ * carried.
+ * ========================================================================== */
+
+static void
+edited_free (gpointer data)
+{
+	Edited *e = data;
+
+	g_clear_pointer (&e->baseline, g_bytes_unref);
+	g_clear_pointer (&e->cache_bytes, g_bytes_unref);
+	g_clear_object (&e->cache_chunk);
+	g_free (e);
+}
+
+/* compare_chunk_keys:
+ * Orders packed chunk keys by (z, y, x), as the voxel world lists its
+ * chunks. */
+static gint
+compare_chunk_keys (gconstpointer a,
+                    gconstpointer b)
+{
+	gint p[3];
+	gint q[3];
+	gint k;
+
+	lrg_voxel_chunk_key_unpack (*(const gint64 *) a, &p[0], &p[1], &p[2]);
+	lrg_voxel_chunk_key_unpack (*(const gint64 *) b, &q[0], &q[1], &q[2]);
+	for (k = 2; k >= 0; k--)
+		if (p[k] != q[k])
+			return p[k] < q[k] ? -1 : 1;
+	return 0;
+}
+
+/* edited_keys:
+ * The edited chunks' keys, sorted. */
+static GArray *
+edited_keys (LrgVoxelDestructible *self)
+{
+	GArray        *keys = g_array_sized_new (FALSE, FALSE, sizeof (gint64), g_hash_table_size (self->edited));
+	GHashTableIter it;
+	gpointer       k;
+
+	g_hash_table_iter_init (&it, self->edited);
+	while (g_hash_table_iter_next (&it, &k, NULL))
+		g_array_append_val (keys, *(gint64 *) k);
+	g_array_sort (keys, compare_chunk_keys);
+	return keys;
+}
+
+/* edited_add:
+ * Puts a chunk into the set with @baseline (transfer full, nullable). */
+static Edited *
+edited_add (LrgVoxelDestructible *self,
+            gint64                key,
+            GBytes               *baseline)
+{
+	Edited *e = g_new0 (Edited, 1);
+	gint64 *k = g_new (gint64, 1);
+
+	*k = key;
+	e->baseline = baseline;
+	g_hash_table_insert (self->edited, k, e);
+	return e;
+}
+
+/* chunk_bytes:
+ * The content of a chunk as it is now, encoded (%NULL @chunk: air). */
+static GBytes *
+chunk_bytes (LrgVoxelChunk *chunk)
+{
+	g_autofree LrgVoxelChunkContent *content = g_new (LrgVoxelChunkContent, 1);
+
+	lrg_voxel_chunk_content_read (chunk, content);
+	return lrg_voxel_chunk_content_encode (content);
+}
+
+/* edited_now:
+ * The content of an edited chunk as it is now, encoded. Kept until the
+ * chunk changes (its revision moves, or the world holds another chunk
+ * there), so that snapshot after snapshot of a quiet world encodes
+ * nothing. Returns: (transfer none). */
+static GBytes *
+edited_now (LrgVoxelDestructible *self,
+            gint64                key,
+            Edited               *e)
+{
+	LrgVoxelChunk *chunk;
+	gint           c[3];
+
+	lrg_voxel_chunk_key_unpack (key, &c[0], &c[1], &c[2]);
+	chunk = lrg_voxel_world_get_chunk (self->world, c[0], c[1], c[2]);
+	if (e->cache_bytes != NULL && e->cache_chunk == chunk &&
+	    (chunk == NULL || e->cache_revision == lrg_voxel_chunk_get_revision (chunk)))
+		return e->cache_bytes;
+	g_clear_pointer (&e->cache_bytes, g_bytes_unref);
+	g_set_object (&e->cache_chunk, chunk);
+	e->cache_revision = chunk != NULL ? lrg_voxel_chunk_get_revision (chunk) : 0;
+	e->cache_bytes = chunk_bytes (chunk);
+	return e->cache_bytes;
+}
+
+/* track_chunk:
+ * Called BEFORE this object edits a chunk: the first time, the chunk
+ * joins the set with what it holds now as its baseline. */
+static Edited *
+track_chunk (LrgVoxelDestructible *self,
+             gint64                key)
+{
+	Edited *e = g_hash_table_lookup (self->edited, &key);
+	gint    c[3];
+
+	if (e != NULL)
+		return e;
+	lrg_voxel_chunk_key_unpack (key, &c[0], &c[1], &c[2]);
+	return edited_add (self, key, chunk_bytes (lrg_voxel_world_get_chunk (self->world, c[0], c[1], c[2])));
+}
+
+/* track_voxel:
+ * track_chunk() for the chunk of a voxel about to be edited. A blast
+ * edits thousands of voxels of a few chunks: the last chunk seen is
+ * remembered, so most calls are one comparison. */
+static void
+track_voxel (LrgVoxelDestructible *self,
+             gint                  x,
+             gint                  y,
+             gint                  z)
+{
+	gint   c[3];
+	gint64 key;
+
+	lrg_voxel_world_to_chunk (x, y, z, &c[0], &c[1], &c[2], NULL, NULL, NULL);
+	key = lrg_voxel_chunk_key (c[0], c[1], c[2]);
+	if (self->edited_last_valid && self->edited_last == key)
+		return;
+	track_chunk (self, key);
+	self->edited_last = key;
+	self->edited_last_valid = TRUE;
+}
+
+/* on_settle_voxel:
+ * The world's voxel-changed while a piece settles (see settle_body()).
+ * The voxel has already changed, so a chunk seen for the first time gets
+ * its baseline from its content of now with this one cell put back. */
+static void
+on_settle_voxel (LrgVoxelWorld *world,
+                 gint           x,
+                 gint           y,
+                 gint           z,
+                 guint          old_id,
+                 guint          new_id,
+                 gpointer       user_data)
+{
+	LrgVoxelDestructible            *self = user_data;
+	g_autofree LrgVoxelChunkContent *content = NULL;
+	gint                             c[3];
+	gint                             l[3];
+	gint64                           key;
+	guint                            i;
+
+	lrg_voxel_world_to_chunk (x, y, z, &c[0], &c[1], &c[2], &l[0], &l[1], &l[2]);
+	key = lrg_voxel_chunk_key (c[0], c[1], c[2]);
+	if (g_hash_table_contains (self->edited, &key))
+		return;
+	content = g_new (LrgVoxelChunkContent, 1);
+	lrg_voxel_chunk_content_read (lrg_voxel_world_get_chunk (world, c[0], c[1], c[2]), content);
+	i = lrg_voxel_chunk_index ((guint) l[0], (guint) l[1], (guint) l[2]);
+	content->ids[i] = (guint16) old_id;
+	/* without a channel the density follows the id; a channel is not
+	 * touched by an id edit */
+	if (!content->has_density)
+		content->density[i] = old_id != 0 ? 255 : 0;
+	edited_add (self, key, lrg_voxel_chunk_content_encode (content));
+}
+
+/* settle_body:
+ * A piece goes back into the world as voxels. Where it writes depends on
+ * where it came to rest, so the chunks are learnt from the world's
+ * voxel-changed signal, which is only emitted (and only costs) while a
+ * handler is connected. */
+static void
+settle_body (LrgVoxelDestructible *self,
+             LrgVoxelBody         *body)
+{
+	gulong handler = g_signal_connect (self->world, "voxel-changed", G_CALLBACK (on_settle_voxel), self);
+
+	lrg_voxel_body_settle_into_world (body, self->world);
+	g_signal_handler_disconnect (self->world, handler);
+}
+
+/* apply_bytes:
+ * Puts encoded content (our own: a baseline) into a chunk. */
+static guint
+apply_bytes (LrgVoxelDestructible *self,
+             gint64                key,
+             GBytes               *bytes)
+{
+	g_autofree LrgVoxelChunkContent *content = g_new (LrgVoxelChunkContent, 1);
+	gsize                            size = 0;
+	const guint8                    *data = g_bytes_get_data (bytes, &size);
+	gint                             c[3];
+
+	/* ids are not checked against the registry: these bytes were made
+	 * here, from this world */
+	if (!lrg_voxel_chunk_content_decode (data, size, LRG_VOXEL_MAX_ID + 1, content))
+		return 0;
+	lrg_voxel_chunk_key_unpack (key, &c[0], &c[1], &c[2]);
+	return lrg_voxel_chunk_content_apply (self->world, c[0], c[1], c[2], content);
+}
+
 /* remove_voxel:
  * A voxel goes to air (density too); its damage entry goes with it. */
 static void
@@ -240,6 +508,7 @@ remove_voxel (LrgVoxelDestructible *self,
 {
 	gint64 k = vkey (x, y, z);
 
+	track_voxel (self, x, y, z);
 	lrg_voxel_world_set_voxel (self->world, x, y, z, 0);
 	lrg_voxel_world_set_density (self->world, x, y, z, 0);
 	g_hash_table_remove (self->damage, &k);
@@ -420,7 +689,7 @@ spawn_body (LrgVoxelDestructible *self,
 		Debris *old = &g_array_index (self->debris, Debris, 0);
 
 		lrg_voxel_body_remove_from_dynamics (old->body);
-		lrg_voxel_body_settle_into_world (old->body, self->world);
+		settle_body (self, old->body);
 		debris_release (self, old);
 		g_array_remove_index (self->debris, 0);
 	}
@@ -800,6 +1069,7 @@ lrg_voxel_destructible_finalize (GObject *object)
 	g_clear_pointer (&self->debris, g_array_unref);
 	g_clear_pointer (&self->checks, g_array_unref);
 	g_clear_pointer (&self->damage, g_hash_table_unref);
+	g_clear_pointer (&self->edited, g_hash_table_unref);
 	g_clear_pointer (&self->bedrock, g_hash_table_unref);
 	g_clear_pointer (&self->block_material, g_hash_table_unref);
 	g_clear_object (&self->material);
@@ -1017,6 +1287,7 @@ lrg_voxel_destructible_init (LrgVoxelDestructible *self)
 	self->block_material = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_object_unref);
 	self->bedrock = g_hash_table_new (g_direct_hash, g_direct_equal);
 	self->damage = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
+	self->edited = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, edited_free);
 	self->checks = g_array_new (FALSE, FALSE, sizeof (Check));
 	g_array_set_clear_func (self->checks, check_clear);
 	self->debris = g_array_new (FALSE, FALSE, sizeof (Debris));
@@ -1599,7 +1870,7 @@ vd_step (LrgDestructible *d,
 		if (db->rest >= self->settle_time || (self->debris_lifetime > 0.0 && db->age >= self->debris_lifetime))
 		{
 			lrg_voxel_body_remove_from_dynamics (db->body);
-			lrg_voxel_body_settle_into_world (db->body, self->world);
+			settle_body (self, db->body);
 			debris_release (self, db);
 			g_array_remove_index (self->debris, i);
 			continue;
@@ -1609,9 +1880,11 @@ vd_step (LrgDestructible *d,
 }
 
 /* restore: the damage map, the queued checks and the pieces in flight
- * are dropped. The voxels removed are the voxel world's own edits:
- * restore the world with its own state (LrgVoxelWorld is
- * LrgSimStateful) or by reloading it. */
+ * are dropped. The voxels removed are the voxel world's own edits and
+ * are left alone here (as since 0.16): put them back with
+ * lrg_voxel_destructible_restore_voxels(), with the world's own state
+ * (LrgVoxelWorld is LrgSimStateful) or by reloading it. The edited set
+ * stays, so that the next snapshot says which chunks are whole again. */
 static void
 vd_restore (LrgDestructible *d)
 {
@@ -1643,7 +1916,7 @@ vd_detach (LrgDestructible     *d,
 	g_clear_object (&self->dynamics);
 }
 
-/* --- snapshot (0.17): defined in the snapshot block at the end of the file --- */
+/* --- snapshot (0.17; version 2 in 0.18.1): defined in the snapshot block at the end of the file --- */
 static GBytes  *vd_save_snapshot (LrgDestructible *d);
 static gboolean vd_load_snapshot (LrgDestructible *d, GBytes *bytes, GError **error);
 
@@ -1965,12 +2238,13 @@ vd_save_state (LrgSimStateful *s,
 	}
 }
 
+/* load_state_core:
+ * The state loader itself (also the own-state part of a snapshot). */
 static gboolean
-vd_load_state (LrgSimStateful  *s,
-               LrgStateBuffer  *buf,
-               GError         **error)
+load_state_core (LrgVoxelDestructible  *self,
+                 LrgStateBuffer        *buf,
+                 GError               **error)
 {
-	LrgVoxelDestructible *self = LRG_VOXEL_DESTRUCTIBLE (s);
 	g_autoptr(GHashTable) damage = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
 	g_autoptr(GPtrArray)  volumes = g_ptr_array_new_with_free_func (g_object_unref);
 	g_autoptr(GArray)     poses = g_array_new (FALSE, FALSE, sizeof (gfloat));
@@ -2160,6 +2434,26 @@ corrupt:
 	return FALSE;
 }
 
+/* vd_load_state:
+ * LrgSimStateful::load_state. The bytes do not say which chunks this
+ * object has edited (see "Edited chunks"): an object that has edited
+ * some keeps its set (a rollback); one that has edited none is being
+ * given a state from elsewhere and adopts the world's modified chunks
+ * at its next snapshot. */
+static gboolean
+vd_load_state (LrgSimStateful  *s,
+               LrgStateBuffer  *buf,
+               GError         **error)
+{
+	LrgVoxelDestructible *self = LRG_VOXEL_DESTRUCTIBLE (s);
+
+	if (!load_state_core (self, buf, error))
+		return FALSE;
+	if (g_hash_table_size (self->edited) == 0)
+		self->widen = TRUE;
+	return TRUE;
+}
+
 static void
 lrg_voxel_destructible_sim_stateful_init (LrgSimStatefulInterface *iface)
 {
@@ -2169,7 +2463,7 @@ lrg_voxel_destructible_sim_stateful_init (LrgSimStatefulInterface *iface)
 }
 
 /* ==========================================================================
- * Snapshot (0.17): LrgDestructible::save_snapshot / load_snapshot
+ * Snapshot: LrgDestructible::save_snapshot / load_snapshot
  *
  * The destructible's own state (above) says which voxels are cracked and
  * which pieces fly; the holes themselves are edits of the LrgVoxelWorld.
@@ -2177,32 +2471,83 @@ lrg_voxel_destructible_sim_stateful_init (LrgSimStatefulInterface *iface)
  * would show the wall whole. The snapshot therefore carries both, and
  * the flying pieces' poses to the bit (the own state holds their public
  * pose, from which a body can be rebuilt one ulp beside the original,
- * see lrg_dyn_get_body_exact_pose()):
+ * see lrg_dyn_get_body_exact_pose()).
  *
- *   magic "LRVS" (u32), version (u32),
+ * Version 2 (0.18.1), what is written:
+ *
+ *   magic "LRVS" (u32), version 2 (u32),
  *   own state    (u32 length + the LrgSimStateful bytes of this object),
- *   voxel state  (u32 length + the LrgSimStateful bytes of the voxel
- *                 world: its edit counter and every chunk marked
- *                 modified, sorted, ids and density, no light),
+ *   chunks       (u32 length + a block:
+ *                   u32 count, then per chunk THIS OBJECT has edited,
+ *                   sorted by (z, y, x):
+ *                     i32 x, i32 y, i32 z (chunk coordinates),
+ *                     u8 kind:
+ *                       0 "baseline": the chunk is as it was before this
+ *                         object's first edit of it; nothing follows
+ *                       1 "content":  u32 length + its content now
+ *                       2 "content, no baseline": the same, for a chunk
+ *                         adopted from the world's modified marks after
+ *                         a state load),
  *   exact poses  (u32 count, then per piece in flight, in order, its
  *                 centre of mass (3 f32) and orientation (4 f32) as the
  *                 dynamics world stores them),
  *   FNV-1a 64 of everything before it.
  *
- * The destructible's bounds are the whole voxel world (see
- * vd_get_bounds), so "the modified chunks inside its bounds" are all of
- * the world's modified chunks. Size: a chunk costs what
- * lrg_voxel_chunk_to_bytes() gives (palette-compressed: a few hundred
- * bytes for a chunk of few block kinds, at most about 100 KiB for 32^3
- * voxels of noise with density), times the chunks edited since the level
- * was loaded. A level built with set_voxel() should clear the modified
- * marks once built (lrg_voxel_world_set_chunk_modified (FALSE) and
- * lrg_voxel_world_forget_history()), or the snapshot carries the level.
+ * Content is the block of lrg-voxel-chunk-snapshot-private.h: runs of
+ * palette indices (or bit-packed indices where runs would be longer),
+ * and the density channel only where it says more than the ids do. A
+ * chunk of a built level with a crater in it is some hundreds of bytes
+ * to a few KiB; the storage form 0.18.0 sent is 4 KiB at best and over
+ * 36 KiB once a chunk has a density channel, which every chunk this
+ * object removes a voxel from gets.
+ *
+ * Why whole chunks and not the changed voxels against the baseline: a
+ * difference is only right on a receiver whose baseline is the sender's,
+ * and nothing in the block could prove that; content is right whatever
+ * the receiver held. Runs make it nearly as small.
+ *
+ * Loading (version 2) touches the chunks this object has edited on the
+ * two sides and no others:
+ *
+ *   - a chunk the snapshot names with content gets that content;
+ *   - a chunk it names "baseline" goes back to the receiver's own
+ *     baseline, when the receiver had edited it (else it is whole
+ *     already);
+ *   - a chunk the receiver had edited and the snapshot does not name
+ *     goes back to its baseline and leaves the set (this is what makes
+ *     a snapshot taken before an edit a rollback of that edit);
+ *   - every other chunk of the world is left alone: the level as it was
+ *     built (its modified marks need not be cleared any more) and
+ *     whatever other code has edited.
+ *
+ * Chunks get their content cell by cell, as edits inside one batch: the
+ * world keeps its first-edit copies, voxel-changed reaches the lighting
+ * and each touched chunk (and the neighbours of an edited border cell)
+ * is reported once at the end, exactly as after an LrgVoxelEditBatch. A
+ * chunk that already holds the content is not touched at all. The
+ * world's edit counter counts these edits; it is not set to the
+ * sender's (the two worlds differ outside the set anyway).
+ *
+ * Version 1 (0.18.0) carried the whole LrgSimStateful state of the voxel
+ * world in place of the chunk block (its edit counter and every chunk
+ * marked modified, whoever edited it) and loaded it as such; it still
+ * loads exactly so. After it the edits of the world cannot be told
+ * apart, so the next snapshot adopts the world's modified chunks (kind
+ * 2).
  * ========================================================================== */
 
-#define SNAPSHOT_MAGIC      (0x5356524cu)   /* "LRVS", little-endian */
-#define SNAPSHOT_VERSION    (1u)
-#define SNAPSHOT_POSE_BYTES (28u)           /* 7 floats */
+#define SNAPSHOT_MAGIC       (0x5356524cu)   /* "LRVS", little-endian */
+#define SNAPSHOT_VERSION_1   (1u)            /* 0.18.0: the whole voxel world state */
+#define SNAPSHOT_VERSION     (2u)            /* 0.18.1: the chunks this object edited */
+#define SNAPSHOT_POSE_BYTES  (28u)           /* 7 floats */
+/* the most chunks a snapshot may name (2^31 voxels of edited world) */
+#define SNAPSHOT_MAX_CHUNKS  (65536u)
+/* a chunk record is at least its coordinates and its kind */
+#define SNAPSHOT_CHUNK_MIN_BYTES (13u)
+
+#define CHUNK_KIND_BASELINE     (0u)
+#define CHUNK_KIND_CONTENT      (1u)
+#define CHUNK_KIND_NO_BASELINE  (2u)
 
 /* snapshot_fnv1a:
  * 64-bit FNV-1a: catches truncation and damage, not forgery. */
@@ -2232,25 +2577,18 @@ stateful_bytes (LrgSimStateful *stateful)
 	return lrg_state_buffer_to_bytes (buffer);
 }
 
-static GBytes *
-vd_save_snapshot (LrgDestructible *d)
+/* snapshot_write_tail:
+ * The pieces in flight, in the order the own state lists them, and the
+ * checksum that ends every version of the block. */
+static void
+snapshot_write_tail (LrgVoxelDestructible *self,
+                     LrgStateBuffer       *buffer)
 {
-	LrgVoxelDestructible      *self = LRG_VOXEL_DESTRUCTIBLE (d);
-	g_autoptr(LrgStateBuffer)  buffer = lrg_state_buffer_new ();
-	g_autoptr(GBytes)          own = stateful_bytes (LRG_SIM_STATEFUL (self));
-	g_autoptr(GBytes)          voxels = stateful_bytes (LRG_SIM_STATEFUL (self->world));
-	const guint8              *data;
-	gsize                      size = 0;
-	guint                      i;
-	guint                      k;
+	const guint8 *data;
+	gsize         size = 0;
+	guint         i;
+	guint         k;
 
-	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_MAGIC);
-	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_VERSION);
-	data = g_bytes_get_data (own, &size);
-	lrg_state_buffer_write_data (buffer, data, size);
-	data = g_bytes_get_data (voxels, &size);
-	lrg_state_buffer_write_data (buffer, data, size);
-	/* the pieces in flight, in the order the own state lists them */
 	lrg_state_buffer_write_uint32 (buffer, self->dynamics != NULL ? self->debris->len : 0);
 	for (i = 0; self->dynamics != NULL && i < self->debris->len; i++)
 	{
@@ -2263,7 +2601,540 @@ vd_save_snapshot (LrgDestructible *d)
 	}
 	data = lrg_state_buffer_get_data (buffer, &size);
 	lrg_state_buffer_write_uint64 (buffer, snapshot_fnv1a (data, size));
+}
+
+/* snapshot_save_v1:
+ * The 0.18.0 block: the own state and the voxel world's whole state.
+ * Only written now to undo a refused version 1 load, which replaces
+ * chunks all over the world. */
+static GBytes *
+snapshot_save_v1 (LrgVoxelDestructible *self)
+{
+	g_autoptr(LrgStateBuffer)  buffer = lrg_state_buffer_new ();
+	g_autoptr(GBytes)          own = stateful_bytes (LRG_SIM_STATEFUL (self));
+	g_autoptr(GBytes)          voxels = stateful_bytes (LRG_SIM_STATEFUL (self->world));
+	const guint8              *data;
+	gsize                      size = 0;
+
+	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_MAGIC);
+	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_VERSION_1);
+	data = g_bytes_get_data (own, &size);
+	lrg_state_buffer_write_data (buffer, data, size);
+	data = g_bytes_get_data (voxels, &size);
+	lrg_state_buffer_write_data (buffer, data, size);
+	snapshot_write_tail (self, buffer);
 	return lrg_state_buffer_to_bytes (buffer);
+}
+
+/* adopt_modified:
+ * After a state load the world's edits cannot be told apart (see "Edited
+ * chunks"): every chunk the world marks modified joins the set, without
+ * a baseline. Once, at the next snapshot, when the world's state is
+ * surely loaded too (the two are loaded in no fixed order). */
+static void
+adopt_modified (LrgVoxelDestructible *self)
+{
+	g_autoptr(GArray) coords = NULL;
+	guint             i;
+
+	if (!self->widen)
+		return;
+	self->widen = FALSE;
+	coords = lrg_voxel_world_get_modified_chunks (self->world);
+	for (i = 0; i + 2 < coords->len; i += 3)
+	{
+		gint64 key = lrg_voxel_chunk_key (g_array_index (coords, gint, i), g_array_index (coords, gint, i + 1),
+		                                  g_array_index (coords, gint, i + 2));
+
+		if (!g_hash_table_contains (self->edited, &key))
+			edited_add (self, key, NULL);
+	}
+	self->edited_last_valid = FALSE;
+}
+
+static GBytes *
+vd_save_snapshot (LrgDestructible *d)
+{
+	LrgVoxelDestructible      *self = LRG_VOXEL_DESTRUCTIBLE (d);
+	g_autoptr(LrgStateBuffer)  buffer = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer)  chunks = lrg_state_buffer_new ();
+	g_autoptr(GBytes)          own = stateful_bytes (LRG_SIM_STATEFUL (self));
+	g_autoptr(GArray)          keys = NULL;
+	const guint8              *data;
+	gsize                      size = 0;
+	guint                      i;
+
+	adopt_modified (self);
+	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_MAGIC);
+	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_VERSION);
+	data = g_bytes_get_data (own, &size);
+	lrg_state_buffer_write_data (buffer, data, size);
+
+	/* the chunks this object has edited: at their baseline, or as they
+	 * are now */
+	keys = edited_keys (self);
+	lrg_state_buffer_write_uint32 (chunks, keys->len);
+	for (i = 0; i < keys->len; i++)
+	{
+		gint64  key = g_array_index (keys, gint64, i);
+		Edited *e = g_hash_table_lookup (self->edited, &key);
+		GBytes *now = edited_now (self, key, e);
+		gint    c[3];
+
+		lrg_voxel_chunk_key_unpack (key, &c[0], &c[1], &c[2]);
+		lrg_state_buffer_write_int32 (chunks, c[0]);
+		lrg_state_buffer_write_int32 (chunks, c[1]);
+		lrg_state_buffer_write_int32 (chunks, c[2]);
+		if (e->baseline != NULL && g_bytes_equal (e->baseline, now))
+			lrg_state_buffer_write_uint8 (chunks, CHUNK_KIND_BASELINE);
+		else
+		{
+			lrg_state_buffer_write_uint8 (chunks, e->baseline != NULL ? CHUNK_KIND_CONTENT : CHUNK_KIND_NO_BASELINE);
+			data = g_bytes_get_data (now, &size);
+			lrg_state_buffer_write_data (chunks, data, size);
+		}
+	}
+	data = lrg_state_buffer_get_data (chunks, &size);
+	lrg_state_buffer_write_data (buffer, data, size);
+	snapshot_write_tail (self, buffer);
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+/* SetCopy:
+ * The edited set as it was before a load, to put back exactly when the
+ * load is refused after it began (baselines are shared, not copied). */
+typedef struct
+{
+	GArray    *keys;        /* gint64 */
+	GPtrArray *baselines;   /* GBytes* or NULL */
+	gboolean   widen;
+} SetCopy;
+
+static SetCopy *
+set_copy_new (LrgVoxelDestructible *self)
+{
+	SetCopy *copy = g_new0 (SetCopy, 1);
+	guint    i;
+
+	copy->keys = edited_keys (self);
+	copy->baselines = g_ptr_array_new ();
+	copy->widen = self->widen;
+	for (i = 0; i < copy->keys->len; i++)
+	{
+		Edited *e = g_hash_table_lookup (self->edited, &g_array_index (copy->keys, gint64, i));
+
+		g_ptr_array_add (copy->baselines, e->baseline != NULL ? g_bytes_ref (e->baseline) : NULL);
+	}
+	return copy;
+}
+
+static void
+set_copy_free (SetCopy *copy)
+{
+	guint i;
+
+	if (copy == NULL)
+		return;
+	for (i = 0; i < copy->baselines->len; i++)
+		if (g_ptr_array_index (copy->baselines, i) != NULL)
+			g_bytes_unref (g_ptr_array_index (copy->baselines, i));
+	g_ptr_array_unref (copy->baselines);
+	g_array_unref (copy->keys);
+	g_free (copy);
+}
+
+/* set_copy_restore:
+ * The set is again what it was (the chunks' content is the undo
+ * snapshot's business). */
+static void
+set_copy_restore (LrgVoxelDestructible *self,
+                  SetCopy              *copy)
+{
+	guint i;
+
+	g_hash_table_remove_all (self->edited);
+	for (i = 0; i < copy->keys->len; i++)
+	{
+		GBytes *baseline = g_ptr_array_index (copy->baselines, i);
+
+		edited_add (self, g_array_index (copy->keys, gint64, i), baseline != NULL ? g_bytes_ref (baseline) : NULL);
+	}
+	self->widen = copy->widen;
+	self->edited_last_valid = FALSE;
+}
+
+static gboolean snapshot_load (LrgVoxelDestructible *self, GBytes *bytes, gboolean guarded, GError **error);
+
+/* snapshot_undo:
+ * Puts back what a refused load changed: the voxels, state and poses
+ * from the snapshot taken before it (loaded unguarded), then the set. */
+static void
+snapshot_undo (LrgVoxelDestructible *self,
+               GBytes               *undo,
+               SetCopy              *copy)
+{
+	if (undo == NULL)
+		return;
+	snapshot_load (self, undo, FALSE, NULL);
+	set_copy_restore (self, copy);
+}
+
+/* snapshot_read_poses:
+ * The pose list and the checksum field after it: a count that fits what
+ * is left exactly, finite centres, rotations up to rounding. Returns the
+ * poses (7 floats each; never %NULL on success). */
+static gfloat *
+snapshot_read_poses (LrgStateBuffer *buffer,
+                     guint32        *n_poses)
+{
+	g_autofree gfloat *poses = NULL;
+	guint              i;
+	guint              k;
+
+	*n_poses = lrg_state_buffer_read_uint32 (buffer);
+	if (!lrg_state_buffer_check (buffer, NULL) ||
+	    lrg_state_buffer_get_remaining (buffer) != (gsize) *n_poses * SNAPSHOT_POSE_BYTES + 8)
+		return NULL;
+	poses = g_new0 (gfloat, 7 * (gsize) MAX (*n_poses, 1u));
+	for (i = 0; i < *n_poses; i++)
+	{
+		gdouble length2 = 0.0;
+
+		for (k = 0; k < 7; k++)
+			poses[7 * i + k] = lrg_state_buffer_read_float (buffer);
+		for (k = 3; k < 7; k++)
+			length2 += (gdouble) poses[7 * i + k] * poses[7 * i + k];
+		/* finite, and a rotation up to rounding (NaN fails both tests) */
+		if (!isfinite (poses[7 * i]) || !isfinite (poses[7 * i + 1]) || !isfinite (poses[7 * i + 2]) ||
+		    !(length2 > 0.9995 && length2 < 1.0005))
+			return NULL;
+	}
+	(void) lrg_state_buffer_read_uint64 (buffer);
+	if (!lrg_state_buffer_check (buffer, NULL) || lrg_state_buffer_get_remaining (buffer) != 0)
+		return NULL;
+	return g_steal_pointer (&poses);
+}
+
+/* snapshot_apply_poses:
+ * The exact poses: one per rebuilt piece, in order, within rounding of
+ * the pose the state just gave it (a pose list that does not belong to
+ * this state is refused). */
+static gboolean
+snapshot_apply_poses (LrgVoxelDestructible *self,
+                      const gfloat         *poses,
+                      guint32               n_poses)
+{
+	guint i;
+	guint k;
+
+	if (self->dynamics == NULL)
+		return TRUE;
+	if (n_poses != self->debris->len)
+		return FALSE;
+	for (i = 0; i < n_poses; i++)
+	{
+		Debris       *db = &g_array_index (self->debris, Debris, i);
+		guint         id = lrg_voxel_body_get_body_id (db->body);
+		const gfloat *want = poses + 7 * i;
+		gfloat        now[7];
+		gfloat        tolerance;
+		guint         quiet = 0;
+		gboolean      sleeping = FALSE;
+		gboolean      frozen = FALSE;
+
+		if (!lrg_dyn_get_body_exact_pose (self->dynamics, id, now, now + 3))
+			return FALSE;
+		tolerance = 1.0e-3f * (1.0f + fabsf (now[0]) + fabsf (now[1]) + fabsf (now[2]));
+		for (k = 0; k < 3; k++)
+			if (!(fabsf (want[k] - now[k]) <= tolerance))
+				return FALSE;
+		for (k = 3; k < 7; k++)
+			if (!(fabsf (want[k] - now[k]) <= 1.0e-3f))
+				return FALSE;
+		/* the rest the state gave the body survives the exact pose */
+		lrg_dyn_get_body_rest (self->dynamics, id, &quiet, &sleeping, &frozen);
+		if (!lrg_dyn_set_body_exact_pose (self->dynamics, id, want, want + 3))
+			return FALSE;
+		lrg_dyn_set_body_rest (self->dynamics, id, quiet, sleeping, frozen);
+		lrg_voxel_body_sync (db->body);
+	}
+	return TRUE;
+}
+
+/* snapshot_load_v1:
+ * A 0.18.0 block, loaded as 0.18.0 loaded it: the voxel world's whole
+ * state through the world's own loader (which puts every chunk this
+ * side edited and the block does not have back to its original), then
+ * the own state, then the poses. @buffer stands after the version. */
+static gboolean
+snapshot_load_v1 (LrgVoxelDestructible  *self,
+                  LrgStateBuffer        *buffer,
+                  gboolean               guarded,
+                  GError               **error)
+{
+	g_autoptr(LrgStateBuffer)  own_buffer = NULL;
+	g_autoptr(LrgStateBuffer)  voxel_buffer = NULL;
+	g_autoptr(GBytes)          own = NULL;
+	g_autoptr(GBytes)          voxels = NULL;
+	g_autoptr(GBytes)          undo = NULL;
+	g_autofree gfloat         *poses = NULL;
+	SetCopy                   *copy = NULL;
+	guint32                    n_poses = 0;
+
+	own = lrg_state_buffer_read_data (buffer);
+	voxels = lrg_state_buffer_read_data (buffer);
+	if (own == NULL || voxels == NULL)
+		goto corrupt;
+	poses = snapshot_read_poses (buffer, &n_poses);
+	if (poses == NULL)
+		goto corrupt;
+
+	if (guarded)
+	{
+		undo = snapshot_save_v1 (self);
+		copy = set_copy_new (self);
+	}
+	voxel_buffer = lrg_state_buffer_new_from_bytes (voxels);
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->world), voxel_buffer, error))
+	{
+		set_copy_free (copy);
+		return FALSE;
+	}
+	own_buffer = lrg_state_buffer_new_from_bytes (own);
+	if (!load_state_core (self, own_buffer, error))
+	{
+		snapshot_undo (self, undo, copy);
+		set_copy_free (copy);
+		return FALSE;
+	}
+	if (!snapshot_apply_poses (self, poses, n_poses))
+	{
+		snapshot_undo (self, undo, copy);
+		set_copy_free (copy);
+		goto corrupt;
+	}
+	/* whose edits the world's chunks are is no longer known */
+	self->widen = TRUE;
+	set_copy_free (copy);
+	return TRUE;
+
+corrupt:
+	g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT,
+	                     "voxel destruction snapshot is invalid or truncated");
+	return FALSE;
+}
+
+/* ChunkRecord:
+ * One validated record of a version 2 chunk block. */
+typedef struct
+{
+	gint64  key;
+	guint   kind;
+	GBytes *content;   /* kinds 1 and 2 */
+} ChunkRecord;
+
+static void
+chunk_record_clear (gpointer data)
+{
+	ChunkRecord *record = data;
+
+	g_clear_pointer (&record->content, g_bytes_unref);
+}
+
+/* snapshot_read_chunks:
+ * Reads and validates a whole chunk block before anything is touched:
+ * a count that the block can hold, chunk coordinates the world can key,
+ * in strictly rising (z, y, x) order (so none twice), a known kind, and
+ * content that decodes against this world's block registry and fills a
+ * chunk exactly. Nothing may follow the last record. */
+static GArray *
+snapshot_read_chunks (LrgVoxelDestructible *self,
+                      GBytes               *block)
+{
+	g_autoptr(LrgStateBuffer)        buffer = lrg_state_buffer_new_from_bytes (block);
+	g_autoptr(GArray)                records = g_array_new (FALSE, TRUE, sizeof (ChunkRecord));
+	g_autofree LrgVoxelChunkContent *scratch = g_new (LrgVoxelChunkContent, 1);
+	guint                            blocks = lrg_voxel_block_registry_get_count (lrg_voxel_world_get_registry (self->world));
+	guint32                          count = lrg_state_buffer_read_uint32 (buffer);
+	guint32                          i;
+
+	g_array_set_clear_func (records, chunk_record_clear);
+	if (!lrg_state_buffer_check (buffer, NULL) || count > SNAPSHOT_MAX_CHUNKS ||
+	    (gsize) count * SNAPSHOT_CHUNK_MIN_BYTES > lrg_state_buffer_get_remaining (buffer))
+		return NULL;
+	for (i = 0; i < count; i++)
+	{
+		ChunkRecord record;
+		gint32      c[3];
+
+		memset (&record, 0, sizeof record);
+		c[0] = lrg_state_buffer_read_int32 (buffer);
+		c[1] = lrg_state_buffer_read_int32 (buffer);
+		c[2] = lrg_state_buffer_read_int32 (buffer);
+		record.kind = lrg_state_buffer_read_uint8 (buffer);
+		if (!lrg_state_buffer_check (buffer, NULL) || !lrg_voxel_chunk_coord_is_valid (c[0], c[1], c[2]) ||
+		    record.kind > CHUNK_KIND_NO_BASELINE)
+			return NULL;
+		record.key = lrg_voxel_chunk_key (c[0], c[1], c[2]);
+		if (i > 0 && compare_chunk_keys (&g_array_index (records, ChunkRecord, i - 1).key, &record.key) >= 0)
+			return NULL;
+		if (record.kind != CHUNK_KIND_BASELINE)
+		{
+			g_autoptr(GBytes) content = lrg_state_buffer_read_data (buffer);
+			const guint8     *data;
+			gsize             size = 0;
+
+			if (content == NULL || !lrg_state_buffer_check (buffer, NULL))
+				return NULL;
+			data = g_bytes_get_data (content, &size);
+			if (!lrg_voxel_chunk_content_decode (data, size, blocks, scratch))
+				return NULL;
+			record.content = g_steal_pointer (&content);
+		}
+		g_array_append_val (records, record);
+	}
+	if (lrg_state_buffer_get_remaining (buffer) != 0)
+		return NULL;
+	return g_steal_pointer (&records);
+}
+
+/* snapshot_apply_chunks:
+ * The validated records go into the world, as one batch of edits (see
+ * the block comment for the four cases). Returns the cells changed. */
+static guint
+snapshot_apply_chunks (LrgVoxelDestructible *self,
+                       GArray               *records)
+{
+	g_autoptr(GHashTable) named = g_hash_table_new (g_int64_hash, g_int64_equal);
+	g_autoptr(GArray)     mine = edited_keys (self);
+	guint                 changed = 0;
+	guint                 i;
+
+	for (i = 0; i < records->len; i++)
+		g_hash_table_add (named, &g_array_index (records, ChunkRecord, i).key);
+
+	lrg_voxel_world_begin_batch (self->world);
+	/* edited here, not named there: back to the baseline and out of the
+	 * set (a chunk adopted without a baseline can only leave the set) */
+	for (i = 0; i < mine->len; i++)
+	{
+		gint64  key = g_array_index (mine, gint64, i);
+		Edited *e;
+
+		if (g_hash_table_contains (named, &key))
+			continue;
+		e = g_hash_table_lookup (self->edited, &key);
+		if (e->baseline != NULL)
+			changed += apply_bytes (self, key, e->baseline);
+		g_hash_table_remove (self->edited, &key);
+	}
+	/* the named chunks, in order */
+	for (i = 0; i < records->len; i++)
+	{
+		ChunkRecord *record = &g_array_index (records, ChunkRecord, i);
+		Edited      *e = g_hash_table_lookup (self->edited, &record->key);
+		gboolean     had = e != NULL;
+
+		if (!had)
+		{
+			/* joins the set as the sender has it: with what the chunk
+			 * holds here as its baseline, or without one */
+			if (record->kind == CHUNK_KIND_NO_BASELINE)
+				e = edited_add (self, record->key, NULL);
+			else
+				e = track_chunk (self, record->key);
+		}
+		if (record->kind == CHUNK_KIND_BASELINE)
+		{
+			/* whole again; a chunk this side never edited already is */
+			if (had && e->baseline != NULL)
+				changed += apply_bytes (self, record->key, e->baseline);
+		}
+		else
+		{
+			g_autofree LrgVoxelChunkContent *content = g_new (LrgVoxelChunkContent, 1);
+			gsize                            size = 0;
+			const guint8                    *data = g_bytes_get_data (record->content, &size);
+			gint                             c[3];
+
+			/* validated by snapshot_read_chunks(); the registry bound was
+			 * checked there */
+			if (lrg_voxel_chunk_content_decode (data, size, LRG_VOXEL_MAX_ID + 1, content))
+			{
+				lrg_voxel_chunk_key_unpack (record->key, &c[0], &c[1], &c[2]);
+				changed += lrg_voxel_chunk_content_apply (self->world, c[0], c[1], c[2], content);
+			}
+		}
+	}
+	lrg_voxel_world_end_batch (self->world);
+	self->edited_last_valid = FALSE;
+	return changed;
+}
+
+/* snapshot_load_v2:
+ * A 0.18.1 block. @buffer stands after the version. */
+static gboolean
+snapshot_load_v2 (LrgVoxelDestructible  *self,
+                  LrgStateBuffer        *buffer,
+                  gboolean               guarded,
+                  GError               **error)
+{
+	g_autoptr(LrgStateBuffer)  own_buffer = NULL;
+	g_autoptr(GBytes)          own = NULL;
+	g_autoptr(GBytes)          block = NULL;
+	g_autoptr(GBytes)          undo = NULL;
+	g_autoptr(GArray)          records = NULL;
+	g_autofree gfloat         *poses = NULL;
+	SetCopy                   *copy = NULL;
+	guint32                    n_poses = 0;
+
+	/* 1. everything is read and validated; nothing is touched yet */
+	own = lrg_state_buffer_read_data (buffer);
+	block = lrg_state_buffer_read_data (buffer);
+	if (own == NULL || block == NULL)
+		goto corrupt;
+	poses = snapshot_read_poses (buffer, &n_poses);
+	if (poses == NULL)
+		goto corrupt;
+	records = snapshot_read_chunks (self, block);
+	if (records == NULL)
+		goto corrupt;
+
+	/* 2. the voxels first (the pieces in flight are already out of the
+	 *    world in the chunks about to go in) */
+	if (guarded)
+	{
+		undo = vd_save_snapshot (LRG_DESTRUCTIBLE (self));
+		copy = set_copy_new (self);
+	}
+	snapshot_apply_chunks (self, records);
+
+	/* 3. then the own state (damage map, pieces in flight). It is
+	 *    all-or-nothing itself; when it refuses, everything goes back */
+	own_buffer = lrg_state_buffer_new_from_bytes (own);
+	if (!load_state_core (self, own_buffer, error))
+	{
+		snapshot_undo (self, undo, copy);
+		set_copy_free (copy);
+		return FALSE;
+	}
+
+	/* 4. the exact poses */
+	if (!snapshot_apply_poses (self, poses, n_poses))
+	{
+		snapshot_undo (self, undo, copy);
+		set_copy_free (copy);
+		goto corrupt;
+	}
+	/* the set is the snapshot's now: nothing is left to adopt */
+	self->widen = FALSE;
+	set_copy_free (copy);
+	return TRUE;
+
+corrupt:
+	g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT,
+	                     "voxel destruction snapshot is invalid or truncated");
+	return FALSE;
 }
 
 /* snapshot_load:
@@ -2278,123 +3149,32 @@ snapshot_load (LrgVoxelDestructible  *self,
                GError               **error)
 {
 	g_autoptr(LrgStateBuffer)  buffer = NULL;
-	g_autoptr(LrgStateBuffer)  own_buffer = NULL;
-	g_autoptr(LrgStateBuffer)  voxel_buffer = NULL;
-	g_autoptr(GBytes)          own = NULL;
-	g_autoptr(GBytes)          voxels = NULL;
-	g_autoptr(GBytes)          undo = NULL;
-	g_autofree gfloat         *poses = NULL;
 	const guint8              *data;
 	gsize                      size = 0;
 	guint32                    magic;
 	guint32                    version;
-	guint32                    n_poses;
-	guint64                    sum;
+	guint64                    sum = 0;
 	guint                      i;
-	guint                      k;
 
-	/* 1. the container: magic, version, two blocks, a pose list whose
-	 *    count fits what is left exactly, and the checksum over all of
-	 *    it; nothing is touched yet */
+	/* the checksum over all of it first: damage and truncation stop
+	 * here, before a single field is believed */
 	data = g_bytes_get_data (bytes, &size);
 	if (data == NULL || size < 28)
+		goto corrupt;
+	for (i = 0; i < 8; i++)
+		sum |= (guint64) data[size - 8 + i] << (8 * i);
+	if (sum != snapshot_fnv1a (data, size - 8))
 		goto corrupt;
 	buffer = lrg_state_buffer_new_from_bytes (bytes);
 	magic = lrg_state_buffer_read_uint32 (buffer);
 	version = lrg_state_buffer_read_uint32 (buffer);
-	if (magic != SNAPSHOT_MAGIC || version != SNAPSHOT_VERSION)
+	if (magic != SNAPSHOT_MAGIC)
 		goto corrupt;
-	own = lrg_state_buffer_read_data (buffer);
-	voxels = lrg_state_buffer_read_data (buffer);
-	n_poses = lrg_state_buffer_read_uint32 (buffer);
-	if (own == NULL || voxels == NULL || !lrg_state_buffer_check (buffer, NULL) ||
-	    lrg_state_buffer_get_remaining (buffer) != (gsize) n_poses * SNAPSHOT_POSE_BYTES + 8)
-		goto corrupt;
-	poses = g_new0 (gfloat, 7 * (gsize) MAX (n_poses, 1u));
-	for (i = 0; i < n_poses; i++)
-	{
-		gdouble length2 = 0.0;
+	if (version == SNAPSHOT_VERSION)
+		return snapshot_load_v2 (self, buffer, guarded, error);
+	if (version == SNAPSHOT_VERSION_1)
+		return snapshot_load_v1 (self, buffer, guarded, error);
 
-		for (k = 0; k < 7; k++)
-			poses[7 * i + k] = lrg_state_buffer_read_float (buffer);
-		for (k = 3; k < 7; k++)
-			length2 += (gdouble) poses[7 * i + k] * poses[7 * i + k];
-		/* finite, and a rotation up to rounding (NaN fails both tests) */
-		if (!isfinite (poses[7 * i]) || !isfinite (poses[7 * i + 1]) || !isfinite (poses[7 * i + 2]) ||
-		    !(length2 > 0.9995 && length2 < 1.0005))
-			goto corrupt;
-	}
-	sum = lrg_state_buffer_read_uint64 (buffer);
-	if (!lrg_state_buffer_check (buffer, NULL) || lrg_state_buffer_get_remaining (buffer) != 0 ||
-	    sum != snapshot_fnv1a (data, size - 8))
-		goto corrupt;
-
-	/* 2. the voxels first. The world's loader reads and validates every
-	 *    chunk before it changes one, puts chunks this side edited but
-	 *    the snapshot does not have back to their originals, and skips
-	 *    chunks that are already equal. Every chunk it does replace goes
-	 *    through the world's own insert path (chunk-loaded, then
-	 *    chunk-changed for it and its face neighbours, all marked
-	 *    dirty), which is what lighting and the mesher listen to: the
-	 *    same notifications an edit gives, once per chunk. */
-	if (guarded)
-		undo = vd_save_snapshot (LRG_DESTRUCTIBLE (self));
-	voxel_buffer = lrg_state_buffer_new_from_bytes (voxels);
-	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->world), voxel_buffer, error))
-		return FALSE;
-
-	/* 3. then the own state (damage map, pieces in flight: their voxels
-	 *    are already out of the world in the chunks just loaded). It is
-	 *    all-or-nothing itself; when it refuses, everything goes back */
-	own_buffer = lrg_state_buffer_new_from_bytes (own);
-	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), own_buffer, error))
-	{
-		if (undo != NULL)
-			snapshot_load (self, undo, FALSE, NULL);
-		return FALSE;
-	}
-
-	/* 4. the exact poses: one per rebuilt piece, in order, within
-	 *    rounding of the pose the state just gave it (a pose list that
-	 *    does not belong to this state is refused) */
-	if (self->dynamics != NULL)
-	{
-		if (n_poses != self->debris->len)
-			goto mismatch;
-		for (i = 0; i < n_poses; i++)
-		{
-			Debris       *db = &g_array_index (self->debris, Debris, i);
-			guint         id = lrg_voxel_body_get_body_id (db->body);
-			const gfloat *want = poses + 7 * i;
-			gfloat        now[7];
-			gfloat        tolerance;
-			guint         quiet = 0;
-			gboolean      sleeping = FALSE;
-			gboolean      frozen = FALSE;
-
-			if (!lrg_dyn_get_body_exact_pose (self->dynamics, id, now, now + 3))
-				goto mismatch;
-			tolerance = 1.0e-3f * (1.0f + fabsf (now[0]) + fabsf (now[1]) + fabsf (now[2]));
-			for (k = 0; k < 3; k++)
-				if (!(fabsf (want[k] - now[k]) <= tolerance))
-					goto mismatch;
-			for (k = 3; k < 7; k++)
-				if (!(fabsf (want[k] - now[k]) <= 1.0e-3f))
-					goto mismatch;
-			/* the rest the state gave the body survives the exact pose */
-			lrg_dyn_get_body_rest (self->dynamics, id, &quiet, &sleeping, &frozen);
-			if (!lrg_dyn_set_body_exact_pose (self->dynamics, id, want, want + 3))
-				goto mismatch;
-			lrg_dyn_set_body_rest (self->dynamics, id, quiet, sleeping, frozen);
-			lrg_voxel_body_sync (db->body);
-		}
-	}
-	return TRUE;
-
-mismatch:
-	if (undo != NULL)
-		snapshot_load (self, undo, FALSE, NULL);
-	/* fall through */
 corrupt:
 	g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT,
 	                     "voxel destruction snapshot is invalid or truncated");
@@ -2407,4 +3187,57 @@ vd_load_snapshot (LrgDestructible  *d,
                   GError          **error)
 {
 	return snapshot_load (LRG_VOXEL_DESTRUCTIBLE (d), bytes, TRUE, error);
+}
+
+/* ==========================================================================
+ * Edited chunks: public
+ * ========================================================================== */
+
+guint
+lrg_voxel_destructible_get_edited_chunk_count (LrgVoxelDestructible *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_DESTRUCTIBLE (self), 0);
+	return g_hash_table_size (self->edited);
+}
+
+GArray *
+lrg_voxel_destructible_get_edited_chunks (LrgVoxelDestructible *self)
+{
+	g_autoptr(GArray) keys = NULL;
+	GArray           *coords;
+	guint             i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_DESTRUCTIBLE (self), NULL);
+	keys = edited_keys (self);
+	coords = g_array_sized_new (FALSE, FALSE, sizeof (gint), keys->len * 3);
+	for (i = 0; i < keys->len; i++)
+	{
+		gint c[3];
+
+		lrg_voxel_chunk_key_unpack (g_array_index (keys, gint64, i), &c[0], &c[1], &c[2]);
+		g_array_append_vals (coords, c, 3);
+	}
+	return coords;
+}
+
+guint
+lrg_voxel_destructible_restore_voxels (LrgVoxelDestructible *self)
+{
+	g_autoptr(GArray) keys = NULL;
+	guint             restored = 0;
+	guint             i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_DESTRUCTIBLE (self), 0);
+	keys = edited_keys (self);
+	lrg_voxel_world_begin_batch (self->world);
+	for (i = 0; i < keys->len; i++)
+	{
+		gint64  key = g_array_index (keys, gint64, i);
+		Edited *e = g_hash_table_lookup (self->edited, &key);
+
+		if (e->baseline != NULL && apply_bytes (self, key, e->baseline) > 0)
+			restored++;
+	}
+	lrg_voxel_world_end_batch (self->world);
+	return restored;
 }

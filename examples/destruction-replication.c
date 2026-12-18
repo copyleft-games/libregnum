@@ -21,6 +21,12 @@
  * chunks, a fractured mesh's its rubble's debris records and exact
  * poses, so the late joiner equals the server as soon as its snapshots
  * are in, while the rubble still lies there.
+ * A third client, C, shows the stronger property (0.18.1): a snapshot of
+ * a fractured mesh also carries the dynamics world's contact state of
+ * its rubble. C joins over a local link (M, or --mirror-frame) while the
+ * rubble is still tumbling, takes the snapshots of that frame and no
+ * page after them, and is the server's copy on every frame from its join
+ * on: in flight, sliding, coming to rest, frozen and removed.
  *
  * Each side lists every destructible's revision and whether its state
  * checksum equals the server's, the pages and bytes that flowed, and
@@ -171,12 +177,13 @@ scene_init (Scene *scene)
 	}
 
 	/* the bunker: stone voxels on a strip of bedrock just under the
-	 * ground. Its holes are edits of the voxel world; the level as built
-	 * is the baseline (no chunk counts as modified yet), so a snapshot
-	 * carries only what the shells changed */
+	 * ground. Its holes are edits of the voxel world. The level is built
+	 * with set_voxel() and left like that (every chunk of it is marked
+	 * modified): a snapshot carries the chunks the bunker's destructible
+	 * edited and no others (0.18.1; 0.18.0 sent every modified chunk and
+	 * the marks had to be cleared here) */
 	{
 		LrgVoxelBlockRegistry *registry;
-		g_autoptr(GArray)      coords = NULL;
 		g_autoptr(GError)      error = NULL;
 		guint16                bedrock;
 		gint                   x;
@@ -203,12 +210,6 @@ scene_init (Scene *scene)
 					if (shell && !door)
 						lrg_voxel_world_set_voxel (scene->voxels, x, y, z, scene->block_stone);
 				}
-		coords = lrg_voxel_world_get_modified_chunks (scene->voxels);
-		for (i = 0; i + 2 < coords->len; i += 3)
-			lrg_voxel_world_set_chunk_modified (scene->voxels, g_array_index (coords, gint, i),
-			                                    g_array_index (coords, gint, i + 1),
-			                                    g_array_index (coords, gint, i + 2), FALSE);
-		lrg_voxel_world_forget_history (scene->voxels);
 
 		scene->bunker = lrg_voxel_destructible_new (BUNKER_ID, scene->voxels, stone);
 		lrg_voxel_destructible_set_block_indestructible (scene->bunker, bedrock, TRUE);
@@ -266,6 +267,59 @@ bunker_equal (Scene *a,
 	       lrg_voxel_world_checksum (a->voxels) == lrg_voxel_world_checksum (b->voxels);
 }
 
+/* bunker_u32:
+ * A little-endian u32 of a snapshot. */
+static guint32
+bunker_u32 (const guint8 *data,
+            gsize         at)
+{
+	return (guint32) data[at] | ((guint32) data[at + 1] << 8) | ((guint32) data[at + 2] << 16) |
+	       ((guint32) data[at + 3] << 24);
+}
+
+/* bunker_snapshot:
+ * What the bunker's snapshot weighs now (the block a late joiner is
+ * sent): all of it, the destructible's own state in it (the damage map
+ * and the pieces in flight) and its chunk block, which names @chunks
+ * edited chunks. @old_bytes is the same snapshot as 0.18.0 wrote it:
+ * the voxel world's whole state in place of the chunk block, that is
+ * every one of its @old_chunks modified chunks in the chunk's storage
+ * form (lrg_voxel_chunk_to_bytes()). */
+static void
+bunker_snapshot (Scene *scene,
+                 gsize *bytes,
+                 gsize *state_bytes,
+                 gsize *chunk_bytes,
+                 guint *chunks,
+                 gsize *old_bytes,
+                 guint *old_chunks)
+{
+	g_autoptr(GBytes) snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (scene->bunker));
+	g_autoptr(GArray) modified = lrg_voxel_world_get_modified_chunks (scene->voxels);
+	gsize             size = 0;
+	const guint8     *data = g_bytes_get_data (snapshot, &size);
+	gsize             world = 8 + 4;   /* the world state's edit counter and chunk count */
+	guint             i;
+
+	/* magic, version, then two length-prefixed blocks */
+	*bytes = size;
+	*state_bytes = bunker_u32 (data, 8);
+	*chunk_bytes = bunker_u32 (data, 12 + *state_bytes);
+	*chunks = lrg_voxel_destructible_get_edited_chunk_count (scene->bunker);
+	for (i = 0; i + 2 < modified->len; i += 3)
+	{
+		LrgVoxelChunk    *chunk = lrg_voxel_world_get_chunk (scene->voxels, g_array_index (modified, gint, i),
+		                                                     g_array_index (modified, gint, i + 1),
+		                                                     g_array_index (modified, gint, i + 2));
+		g_autoptr(GBytes) form = lrg_voxel_chunk_to_bytes (chunk, FALSE);
+
+		/* three coordinates, a length, the chunk */
+		world += 12 + 4 + g_bytes_get_size (form);
+	}
+	*old_bytes = size - *chunk_bytes + world;
+	*old_chunks = modified->len / 3;
+}
+
 /* bunker_voxels:
  * How many stone voxels stand (or lie) in the bunker's view box. */
 static guint
@@ -290,6 +344,29 @@ static guint
 debris_alive (Scene *scene)
 {
 	return lrg_debris_manager_get_piece_count (lrg_destruction_world_get_debris_manager (scene->world));
+}
+
+/* debris_moving:
+ * Loose pieces whose bodies are awake: rubble in flight, sliding or
+ * rocking. */
+static guint
+debris_moving (Scene *scene)
+{
+	LrgDebrisManager  *debris = lrg_destruction_world_get_debris_manager (scene->world);
+	g_autoptr(GArray)  ids = lrg_debris_manager_get_piece_ids (debris);
+	guint              n = 0;
+	guint              i;
+
+	for (i = 0; i < ids->len; i++)
+	{
+		gboolean sleeping = TRUE;
+
+		if (lrg_dynamics_world_get_sleeping (scene->dynamics,
+		                                     lrg_debris_manager_get_piece_body (debris, g_array_index (ids, guint, i)),
+		                                     &sleeping, NULL) && !sleeping)
+			n++;
+	}
+	return n;
 }
 
 /* ==========================================================================
@@ -326,8 +403,17 @@ typedef struct
 {
 	Scene                        scene;      /* the authoritative world */
 	LrgMmoDestructionReplicator *replicator;
-	Client                       clients[2]; /* A (from the start), B (joins late) */
+	Client                       clients[3]; /* A (from the start), B (joins late), C (joins mid-collapse) */
 	guint                        frame;
+	/* C, the mirror: joins at mirror_frame (0: only on request) over a
+	 * local link and never asks for a page again */
+	guint                        mirror_frame;
+	gboolean                     mirror_joined;
+	guint                        mirror_joined_at;   /* the frame of its snapshots */
+	guint                        mirror_moving_at_join;
+	guint                        mirror_frames;      /* frames since, all compared */
+	guint                        mirror_moving_frames; /* of those: with rubble moving */
+	guint                        mirror_parted_at;   /* first frame it differed (0: never) */
 	guint                        latency;    /* frames, each way */
 	guint                        loss;       /* percent */
 	guint                        budget;     /* bytes a page */
@@ -416,6 +502,8 @@ session_init (Session *s,
 	 * tower, not the garden wall. B stands further west and sees 40 m */
 	client_init (&s->clients[0], "client A", 1, 2.0, 6.0, 9.0);
 	client_init (&s->clients[1], "client B (joined late)", 2, -10.0, 9.5, 40.0);
+	/* C stands where B does and sees everything */
+	client_init (&s->clients[2], "client C (joined mid-collapse)", 3, -10.0, 9.5, 40.0);
 	client_connect (&s->clients[0]);
 	lrg_mmo_destruction_replicator_set_focus (s->replicator, 1, "house");
 	lrg_mmo_destruction_replicator_set_focus (s->replicator, 2, "house");
@@ -427,6 +515,7 @@ session_clear (Session  *s,
 {
 	client_clear (&s->clients[0], gpu);
 	client_clear (&s->clients[1], gpu);
+	client_clear (&s->clients[2], gpu);
 	g_clear_object (&s->replicator);
 	scene_clear (&s->scene, gpu);
 }
@@ -558,6 +647,75 @@ serve_client (Session *s,
 	}
 }
 
+static guint in_sync (Session *s,
+                      Client  *client,
+                      guint   *in_range);
+
+/* mirror_join:
+ * C connects over a local link: no latency, no loss, no budget to speak
+ * of. It is handed pages until one carries nothing, which is this very
+ * frame, and from then on it asks for none. What it holds is the
+ * server's world of this frame: every destructible's state, the rubble's
+ * debris records and exact poses, and the dynamics world's contact state
+ * of the rubble that is still moving. */
+static void
+mirror_join (Session *s)
+{
+	Client *c = &s->clients[2];
+	guint   grace = 0;
+	guint   guard;
+
+	if (s->mirror_joined)
+		return;
+	client_connect (c);
+	/* a joiner is to get states, not the last hits: for a short while
+	 * after a hit (the event grace) the replicator would still send a new
+	 * viewer the hit's events, to be applied to a copy that never saw the
+	 * collapse begin. The grace is switched off for C's pages only */
+	g_object_get (s->replicator, "event-grace", &grace, NULL);
+	g_object_set (s->replicator, "event-grace", 0u, NULL);
+	for (guard = 0; guard < 64; guard++)
+	{
+		g_autoptr(GError)   error = NULL;
+		g_autoptr(GVariant) page = NULL;
+		g_autoptr(GBytes)   wire = NULL;
+		gboolean            more = FALSE;
+		guint64             sequence = 0;
+		guint64             snapshots_before = 0;
+		guint64             snapshots_after = 0;
+		guint64             events_before = 0;
+		guint64             events_after = 0;
+
+		page = lrg_mmo_destruction_replicator_build_page (s->replicator, c->viewer, c->position[0], c->position[1],
+		                                                  c->position[2], c->radius, LRG_MMO_DESTRUCTION_MAX_BUDGET,
+		                                                  &more, &error);
+		if (page == NULL)
+		{
+			g_printerr ("build_page: %s\n", error->message);
+			break;
+		}
+		wire = g_variant_get_data_as_bytes (page);
+		lrg_mmo_destruction_replica_get_counters (c->replica, NULL, &events_before, &snapshots_before, NULL);
+		if (!lrg_mmo_destruction_replica_apply_bytes (c->replica, wire, &sequence, &error))
+		{
+			g_printerr ("%s refused a page: %s\n", c->name, error->message);
+			break;
+		}
+		lrg_mmo_destruction_replica_get_counters (c->replica, NULL, &events_after, &snapshots_after, NULL);
+		c->pages_received++;
+		c->bytes_received += g_bytes_get_size (wire);
+		c->last_page_bytes = g_bytes_get_size (wire);
+		c->last_page_frame = s->frame;
+		lrg_mmo_destruction_replicator_acknowledge (s->replicator, c->viewer, sequence, NULL);
+		if (!more && events_after == events_before && snapshots_after == snapshots_before)
+			break;
+	}
+	g_object_set (s->replicator, "event-grace", grace, NULL);
+	s->mirror_joined = TRUE;
+	s->mirror_joined_at = s->frame;
+	s->mirror_moving_at_join = debris_moving (&s->scene);
+}
+
 /* session_step:
  * One frame of the whole session: the server simulates and notes what
  * moved; the line carries pages and acknowledgements; every client
@@ -582,6 +740,25 @@ session_step (Session *s)
 		serve_client (s, &s->clients[i]);
 		if (s->clients[i].connected)
 			scene_step (&s->clients[i].scene);
+	}
+
+	/* C: once it has joined it only simulates, frame for frame with the
+	 * server, and is compared with it every frame. The frame it joins it
+	 * takes the server's world as it is after this frame's step */
+	if (s->mirror_joined)
+	{
+		guint in_range = 0;
+
+		scene_step (&s->clients[2].scene);
+		s->mirror_frames++;
+		if (debris_moving (&s->scene) > 0)
+			s->mirror_moving_frames++;
+		if (s->mirror_parted_at == 0 && in_sync (s, &s->clients[2], &in_range) != in_range)
+			s->mirror_parted_at = s->frame;
+	}
+	else if (s->mirror_frame > 0 && s->frame == s->mirror_frame)
+	{
+		mirror_join (s);
 	}
 	s->frame++;
 }
@@ -658,9 +835,28 @@ self_test (void)
 
 	/* a bad line: 0.2 s each way, one packet in five lost, 16 KiB pages */
 	session_init (&s, 12, 20, 16384);
+	/* C joins at frame 262: the last shell burst 12 frames ago and what
+	 * it broke off the house is in the air */
+	s.mirror_frame = 262;
 	intact = bunker_voxels (&s.scene);
 	for (i = 0; i < 300; i++)
 		session_step (&s);
+	/* C took snapshots only, of rubble that was moving, and holds the
+	 * server's world on the frame it joined and on every frame since */
+	{
+		guint64 c_events = 99;
+		guint64 c_snapshots = 0;
+
+		CHECK (s.mirror_joined && s.mirror_joined_at == 262);
+		CHECK (s.mirror_moving_at_join >= 4);
+		lrg_mmo_destruction_replica_get_counters (s.clients[2].replica, NULL, &c_events, &c_snapshots, NULL);
+		CHECK (c_events == 0);
+		CHECK (c_snapshots == N_THINGS + 1);
+		CHECK (in_sync (&s, &s.clients[2], &in_range) == in_range);
+		CHECK (in_range == 4);
+		CHECK (s.mirror_parted_at == 0);
+		CHECK (debris_alive (&s.clients[2].scene) == debris_alive (&s.scene));
+	}
 	/* the shelling did something, and the client saw it happen */
 	CHECK (lrg_mmo_destruction_replicator_get_revision (s.replicator, "house") > 0);
 	CHECK (lrg_mmo_destruction_replica_get_revision (s.clients[0].replica, "house") > 0);
@@ -721,12 +917,31 @@ self_test (void)
 	lrg_mmo_destruction_replica_get_counters (s.clients[1].replica, NULL, &applied_events, &applied_snapshots, NULL);
 	CHECK (applied_snapshots >= 4);
 
+	/* C, all the while: not one page after its join, and never a frame
+	 * off the server, through the rubble's motion (a second and more of
+	 * it) and its rest */
+	{
+		guint64 c_events = 99;
+		guint64 c_snapshots = 0;
+
+		lrg_mmo_destruction_replica_get_counters (s.clients[2].replica, NULL, &c_events, &c_snapshots, NULL);
+		CHECK (c_events == 0 && c_snapshots == N_THINGS + 1);
+		CHECK (s.mirror_parted_at == 0);
+		CHECK (s.mirror_frames >= 600);
+		CHECK (s.mirror_moving_frames >= 60);
+		CHECK (in_sync (&s, &s.clients[2], &in_range) == in_range && in_range == 4);
+		CHECK (debris_alive (&s.clients[2].scene) == debris_alive (&s.scene));
+	}
+
 	lrg_mmo_destruction_replicator_get_counters (s.replicator, &pages, &events, &snapshots, &encodings, &bytes);
 	CHECK (pages > 0 && events > 0 && snapshots > 0 && encodings > 0 && bytes > 0);
 	g_print ("self-test: %" G_GUINT64_FORMAT " pages, %" G_GUINT64_FORMAT " bytes, %" G_GUINT64_FORMAT
 	         " events, %" G_GUINT64_FORMAT " snapshots (%" G_GUINT64_FORMAT " encodings); the late joiner was in sync "
 	         "%u frames after it connected, with %u pieces of rubble alive\n",
 	         pages, bytes, events, snapshots, encodings, caught, debris_alive (&s.scene));
+	g_print ("self-test: client C joined at frame %u with %u pieces of rubble moving, got no page after that and was "
+	         "in sync on every one of the %u frames since (%u of them with rubble moving)\n",
+	         s.mirror_joined_at, s.mirror_moving_at_join, s.mirror_frames, s.mirror_moving_frames);
 	session_clear (&s, FALSE);
 	g_print ("self-test: ok\n");
 	return 0;
@@ -858,6 +1073,7 @@ main (int   argc,
 	gint                      opt_loss = 15;
 	gint                      opt_budget = 16384;
 	gint                      opt_join = 760;
+	gint                      opt_mirror = 0;
 	gboolean                  opt_self_test = FALSE;
 	gboolean                  opt_license = FALSE;
 	gboolean                  opt_bunker = FALSE;
@@ -882,6 +1098,9 @@ main (int   argc,
 		{ "budget", 'b', 0, G_OPTION_ARG_INT, &opt_budget, "Byte budget of a page (default 16384)", "BYTES" },
 		{ "join-frame", 'j', 0, G_OPTION_ARG_INT, &opt_join,
 		  "Frame at which client B joins and the right view switches to it (default 760; 0: only with J)", "N" },
+		{ "mirror-frame", 'm', 0, G_OPTION_ARG_INT, &opt_mirror,
+		  "Frame at which client C joins over a local link, takes its snapshots and no page after them, and the right "
+		  "view switches to it (default 0: only with M; 262 is mid-collapse)", "N" },
 		{ "bunker-view", 0, 0, G_OPTION_ARG_NONE, &opt_bunker, "Start with the camera close on the voxel bunker (B toggles)", NULL },
 		{ "self-test", 0, 0, G_OPTION_ARG_NONE, &opt_self_test, "Run the session headless and check it", NULL },
 		{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license, "Print the license and exit", NULL },
@@ -894,6 +1113,8 @@ main (int   argc,
 		"Left: the server's world. Right: a client's copy, fed through budgeted pages\n"
 		"over a line with latency and loss. Space: fire a shell at the house.\n"
 		"J: switch the right view between client A and the late joiner B.\n"
+		"M: client C joins now, mid-collapse, over a local link (snapshots once, no page\n"
+		"after them) and is shown: in sync on every frame since, rubble moving or not.\n"
 		"B: move the camera to the voxel bunker and back. Left/Right/Up/Down: orbit.\n\n"
 		"Examples:\n"
 		"  destruction-replication\n"
@@ -901,6 +1122,7 @@ main (int   argc,
 		"  destruction-replication --frames 112 --screenshot lagging.png\n"
 		"  destruction-replication --frames 740 --screenshot converged.png\n"
 		"  destruction-replication --frames 900 --screenshot late-joiner.png\n"
+		"  destruction-replication --mirror-frame 262 --frames 272 --screenshot moving.png\n"
 		"  destruction-replication --frames 900 --bunker-view --screenshot voxel.png\n"
 		"  destruction-replication --self-test\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
@@ -920,6 +1142,7 @@ main (int   argc,
 	opt_latency = CLAMP (opt_latency, 0, 5000);
 
 	session_init (&s, (guint) (opt_latency * 60 / 1000), (guint) opt_loss, (guint) opt_budget);
+	s.mirror_frame = (guint) MAX (opt_mirror, 0);
 
 	window = grl_window_new (opt_width, opt_height, "libregnum - destruction replication");
 	grl_window_set_target_fps (window, 60);
@@ -962,7 +1185,13 @@ main (int   argc,
 			if (IsKeyPressed (KEY_SPACE))
 				shell (&s, -3.0 + 0.06 * line_roll (&s), 1.0 + 0.04 * line_roll (&s), 3.1, 2.2, 6.0e6);
 			if (IsKeyPressed (KEY_J))
-				shown = 1 - shown;
+				shown = (shown == 1) ? 0 : 1;
+			if (IsKeyPressed (KEY_M))
+			{
+				/* C joins now if it has not, and is shown */
+				mirror_join (&s);
+				shown = (shown == 2) ? 0 : 2;
+			}
 			if (IsKeyPressed (KEY_B))
 				opt_bunker = !opt_bunker;
 		}
@@ -985,9 +1214,12 @@ main (int   argc,
 			shown = 1;
 		if (shown == 1)
 			client_connect (&s.clients[1]);
-		client = &s.clients[shown];
 
 		session_step (&s);
+		/* C is shown from the frame it joined (the step above) */
+		if (s.mirror_frame > 0 && s.mirror_joined && s.mirror_joined_at + 1 == s.frame)
+			shown = 2;
+		client = &s.clients[shown];
 
 		/* meshes of a scene that has just been created get the light
 		 * shader (setting it again costs nothing) */
@@ -998,7 +1230,7 @@ main (int   argc,
 			for (i = 0; i < N_THINGS; i++)
 			{
 				lrg_destructible_mesh_set_shader (s.scene.things[i], lrg_light_set_get_shader (lights));
-				for (c = 0; c < 2; c++)
+				for (c = 0; c < 3; c++)
 					if (s.clients[c].connected)
 						lrg_destructible_mesh_set_shader (s.clients[c].scene.things[i],
 						                                  lrg_light_set_get_shader (lights));
@@ -1044,6 +1276,26 @@ main (int   argc,
 		          28, 26 + 26 * 5, 20, RAYWHITE);
 		DrawText (TextFormat ("sent: %u events, %u snapshots (%u encoded)", (guint) events, (guint) snapshots,
 		                      (guint) encodings), 28, 26 + 26 * 6, 20, RAYWHITE);
+		/* the bunker's snapshot, in the bunker view: what a late joiner
+		 * is sent for it now, against what 0.18.0 sent */
+		if (opt_bunker)
+		{
+			gsize snap_bytes = 0;
+			gsize snap_state = 0;
+			gsize snap_chunks = 0;
+			gsize snap_old = 0;
+			guint n_chunks = 0;
+			guint n_old = 0;
+
+			bunker_snapshot (&s.scene, &snap_bytes, &snap_state, &snap_chunks, &n_chunks, &snap_old, &n_old);
+			DrawRectangle (16, 16 + 16 + 26 * 7 + 8, 700, 16 + 26 * 3, (Color) { 0, 0, 0, 150 });
+			DrawText (TextFormat ("BUNKER SNAPSHOT   %u bytes", (guint) snap_bytes), 28, 232 + 8, 20,
+			          (Color) { 255, 214, 102, 255 });
+			DrawText (TextFormat ("state %u B + edited chunks: %u, %u B", (guint) snap_state, n_chunks,
+			                      (guint) snap_chunks), 28, 232 + 8 + 26, 20, RAYWHITE);
+			DrawText (TextFormat ("as 0.18.0 wrote it (all %u modified chunks): %u bytes", n_old, (guint) snap_old),
+			          28, 232 + 8 + 26 * 2, 20, RAYWHITE);
+		}
 
 		/* --- the client's side --- */
 		{
@@ -1054,9 +1306,13 @@ main (int   argc,
 
 			synced = in_sync (&s, client, &in_range);
 			lrg_mmo_destruction_replica_get_counters (client->replica, &c_pages, &c_events, &c_snapshots, NULL);
-			DrawRectangle (x0, 16, 800, 16 + 26 * 8, (Color) { 0, 0, 0, 150 });
-			DrawText (TextFormat ("%s   line: %d ms each way, %d%% loss, %d-byte pages", client->name, opt_latency,
-			                      opt_loss, opt_budget), x0 + 12, 26, 20, (Color) { 255, 214, 102, 255 });
+			DrawRectangle (x0, 16, shown == 2 ? 928 : 800, 16 + 26 * 8, (Color) { 0, 0, 0, 150 });
+			if (shown == 2)
+				DrawText (TextFormat ("%s   local link: the snapshots of frame %u, no page since", client->name,
+				                      s.mirror_joined_at), x0 + 12, 26, 20, (Color) { 255, 214, 102, 255 });
+			else
+				DrawText (TextFormat ("%s   line: %d ms each way, %d%% loss, %d-byte pages", client->name, opt_latency,
+				                      opt_loss, opt_budget), x0 + 12, 26, 20, (Color) { 255, 214, 102, 255 });
 			for (i = 0; i < N_THINGS; i++)
 			{
 				guint64  have = lrg_mmo_destruction_replica_get_revision (client->replica, thing_ids[i]);
@@ -1101,10 +1357,32 @@ main (int   argc,
 			          x0 + 12, 26 + 26 * 5, 20, RAYWHITE);
 			DrawText (TextFormat ("applied: %u events, %u snapshots", (guint) c_events, (guint) c_snapshots),
 			          x0 + 12, 26 + 26 * 6, 20, RAYWHITE);
-			DrawText (synced == in_range ? TextFormat ("IN SYNC: all %u destructibles in range equal the server", in_range)
-			                             : TextFormat ("CATCHING UP: %u of %u in range equal the server", synced, in_range),
-			          x0 + 12, 26 + 26 * 7, 20,
-			          synced == in_range ? (Color) { 120, 230, 130, 255 } : (Color) { 255, 120, 100, 255 });
+			if (shown == 2)
+			{
+				/* the stronger property: not "equal once it rests" but
+				 * equal on every frame since the join, rubble moving */
+				gboolean never = s.mirror_parted_at == 0 && synced == in_range;
+
+				DrawRectangle (x0, 16 + 16 + 26 * 8, 928, 26 * 2 + 8, (Color) { 0, 0, 0, 150 });
+				DrawText (never ? TextFormat ("IN SYNC ON EVERY FRAME SINCE THE JOIN: %u frames, %u with rubble moving",
+				                              s.mirror_frames, s.mirror_moving_frames)
+				                : TextFormat ("PARTED from the server at frame %u", s.mirror_parted_at),
+				          x0 + 12, 26 + 26 * 7, 20,
+				          never ? (Color) { 120, 230, 130, 255 } : (Color) { 255, 120, 100, 255 });
+				DrawText (TextFormat ("rubble moving: %u pieces at the join, %u now (server %u)", s.mirror_moving_at_join,
+				                      debris_moving (&client->scene), debris_moving (&s.scene)),
+				          x0 + 12, 26 + 26 * 8 + 6, 20, RAYWHITE);
+				DrawText ("the snapshots carried the rubble's contact state: nothing to correct",
+				          x0 + 12, 26 + 26 * 9 + 6, 20, (Color) { 200, 200, 200, 255 });
+			}
+			else
+			{
+				DrawText (synced == in_range
+				          ? TextFormat ("IN SYNC: all %u destructibles in range equal the server", in_range)
+				          : TextFormat ("CATCHING UP: %u of %u in range equal the server", synced, in_range),
+				          x0 + 12, 26 + 26 * 7, 20,
+				          synced == in_range ? (Color) { 120, 230, 130, 255 } : (Color) { 255, 120, 100, 255 });
+			}
 		}
 
 		/* the caption */
@@ -1112,9 +1390,12 @@ main (int   argc,
 		DrawText ("Authoritative destruction replication. Left: the server shells a town. Right: a client's own copy, "
 		          "fed only by budgeted pages over a slow, lossy line.",
 		          16, opt_height - 66, 20, RAYWHITE);
-		DrawText (opt_screenshot == NULL
+		DrawText (shown == 2
+		          ? "Client C took one frame's snapshots while the rubble was falling and no page since: they carry the "
+		            "rubble's contact state, so C's own simulation is the server's."
+		          : opt_screenshot == NULL
 		          ? "A page carries damage events or state snapshots for what lies in the client's interest range "
-		            "(yellow circle).   Space: shell   J: late joiner   B: bunker   arrows: orbit"
+		            "(yellow circle).   Space: shell   J: late joiner   M: mid-collapse joiner   B: bunker   arrows: orbit"
 		          : "A page carries damage events or state snapshots for what lies in the client's interest range "
 		            "(yellow circle); the rest stays as the level shipped.",
 		          16, opt_height - 36, 20, (Color) { 200, 200, 200, 255 });

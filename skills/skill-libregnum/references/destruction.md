@@ -319,7 +319,7 @@ if (lrg_mmo_destruction_replica_apply_bytes (replica, wire, &sequence, &error))
 - Membership is the host's: a destructible added at run time must be created on clients by the game's own message first (an unknown id refuses the page). Do not reuse a removed id.
 - Damage applied past the world (`lrg_destructible_apply_damage()` directly on the server) needs `mark_changed()`.
 - A refused page changes nothing (world, revisions, sequence). Ids over 255 bytes are not replicated.
-- Snapshot payloads are the destructible's `lrg_destructible_save_snapshot()` block and `LRG_MMO_DESTRUCTION_PROTOCOL_VERSION` is 2 (0.18.0; version 1 sent the bare `LrgSimStateful` bytes). Any wire change is documented in the module page in the same change.
+- Snapshot payloads are the destructible's `lrg_destructible_save_snapshot()` block and `LRG_MMO_DESTRUCTION_PROTOCOL_VERSION` is 2 (0.18.0; version 1 sent the bare `LrgSimStateful` bytes). Any wire change is documented in the module page in the same change. Since 0.18.1 mesh and vehicle snapshots also carry the dynamics contact state (a late joiner stays equal while rubble moves) and a voxel snapshot carries only the chunks that destructible edited; 0.18.0 blocks still load.
 - Copy from `examples/destruction-replication.c` (`client_connect()`, `serve_client()`, `session_step()`).
 
 ### Generated structures (`docs/modules/procgen/destructible-structures.org`)

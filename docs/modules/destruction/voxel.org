@@ -63,48 +63,69 @@ Pieces live in the dynamics world (collide with the world through an [[file:../v
 :END:
 The bounds of a voxel destructible are "everywhere" (the world streams), so the interface's [[file:destructible.org::#concepts-occupancy][occupancy query]] (=lrg_destructible_get_occupancy()=, 0.17) is the only thing that says where it is: solid voxels (id not 0, bedrock included) of loaded chunks. A box of at most 64 voxels a side is exact (every voxel it touches counts by the part inside the box); a larger box is sampled at 32 x 32 x 32 points. The material is the block material with the most volume in the box (=lrg_voxel_destructible_set_block_material()=; at most 8 block ids are told apart per box). Pieces in flight are bodies and are not counted until they settle back into the world. Before 0.17 [[file:fire.org][fire]] and the [[file:../ai/destruction.org][AI pieces]] took a voxel world for one solid box filling space (fire needed a fuel function, every line of sight was blocked); now fire burns the voxels that are there and a tunnel is a clear line. Segments are marched in at most 128 probes over their whole length (there is no bounds box to clip to): keep lines of sight through voxels short enough that length / 128 is below the smallest opening that matters.
 
-*** Snapshot: the voxels travel with it (0.17)
+*** Snapshot: the voxels travel with it (0.17; scoped in 0.18.1)
 :PROPERTIES:
 :CUSTOM_ID: voxel-snapshot
 :END:
-The destructible's own =LrgSimStateful= state is its damage map, its counters, the queued structural checks and the pieces in flight. The holes are edits of the =LrgVoxelWorld=, which has its own state: in a save or a rollback both are loaded side by side. A process that is handed this one destructible alone (a late joiner of [[file:../mmo/destruction-replication.org][authoritative replication]]) would load the damage map and keep its wall whole. So =LrgVoxelDestructible= implements the [[file:destructible.org::#destructible-snapshot][snapshot pair]]: =lrg_destructible_save_snapshot()= returns
+The destructible's own =LrgSimStateful= state is its damage map, its counters, the queued structural checks and the pieces in flight. The holes are edits of the =LrgVoxelWorld=, which has its own state: in a save or a rollback both are loaded side by side. A process that is handed this one destructible alone (a late joiner of [[file:../mmo/destruction-replication.org][authoritative replication]]) would load the damage map and keep its wall whole. So =LrgVoxelDestructible= implements the [[file:destructible.org::#destructible-snapshot][snapshot pair]], and the snapshot carries the voxels: *the chunks this destructible has edited, and no others*.
+
+*The edited set.* A voxel world is edited by more than the destructible: the level's own construction, a player digging, another system. The destructible therefore keeps the set of chunks it has changed itself, through every way it changes voxels: a blast, a crack that reaches a voxel's health, the faces a structural check breaks and the islands it lets go, a piece that comes to rest and is written back as voxels (wherever it lies by then), =lrg_voxel_destructible_restore_voxels()=, and a loaded snapshot (the set becomes the snapshot's). =lrg_voxel_destructible_get_edited_chunks()= lists it. With each chunk it keeps the chunk's *baseline*: its content just before the destructible's first edit of it, in the compact form below (a few hundred bytes for a chunk of a built level). A chunk never leaves the set by itself; one that is whole again costs 13 bytes in a snapshot.
+
+The set is not part of the =LrgSimStateful= state: its layout and checksum are unchanged since 0.16. A rollback keeps the set (it may then name chunks the rolled-back world no longer shows edited, each a 13-byte "baseline" record). A destructible that has edited nothing and is given a state (a saved game loaded into a new process) cannot tell which of the world's edits were its own: its next snapshot adopts every chunk the world marks modified, without a baseline, which is what a 0.18.0 snapshot carried.
+
+*The block* (version 2, 0.18.1; all little-endian):
 
 | Part | Bytes |
 |------+-------|
-| magic, version | ="LRVS"= (u32 0x5356524c), 1 (u32) |
+| magic, version | ="LRVS"= (u32 0x5356524c), 2 (u32) |
 | own state | u32 length, then the =LrgSimStateful= bytes of the destructible |
-| voxel state | u32 length, then the =LrgSimStateful= bytes of the voxel world: the edit counter and every chunk marked modified, sorted by key, each with its coordinates and =lrg_voxel_chunk_to_bytes()= (ids and density, no light) |
+| chunks | u32 length, then: u32 count, and per edited chunk, sorted by (z, y, x): i32 x, i32 y, i32 z (chunk coordinates), u8 kind, and for kinds 1 and 2 a u32 length and the chunk's content |
 | exact poses | u32 count, then 7 f32 per piece in flight, in order: the body's centre of mass and orientation as the dynamics world stores them (a body rebuilt from the public pose in the own state can sit one ulp beside the original) |
 | checksum | 64-bit FNV-1a of everything before it |
 
-all little-endian. =lrg_destructible_load_snapshot()= treats it as untrusted input and is all or nothing:
+| Kind | Meaning |
+|------+---------|
+| 0 baseline | the chunk is as it was before the destructible's first edit; nothing follows |
+| 1 content | the chunk as it is now |
+| 2 content, no baseline | the same, for a chunk adopted from the world's modified marks after a state load |
 
-1. The container is checked whole: magic, version, lengths that fill it exactly, finite poses whose quaternions are rotations, the checksum.
-2. The voxel world's loader reads and validates every chunk before it changes one, puts chunks this side edited but the snapshot does not have back to their originals, skips chunks that are already equal, and replaces the others through the world's own insert path: =chunk-loaded=, then =chunk-changed= for the chunk and its face neighbours, all marked dirty. Lighting and the mesher see what they see after an edit, once per chunk; a snapshot that changes nothing touches no chunk.
+*Chunk content* is made for size (=src/voxel/lrg-voxel-chunk-snapshot.c=): u8 format (1), u8 modes, u16 palette length, the palette (u16 ids in order of first use), the ids, the density. Ids are stored as /rows/: each distinct row of 32 cells along x once, as runs of (length byte, palette index), followed by the number of consecutive rows that equal it. What people build repeats upwards (walls, pillars, the inside of the ground), so a chunk of a fortress is a few dozen rows with their counts and a crater costs the rows it cuts. Where rows would be longer than bit-packed indices (noise) the indices are bit-packed instead, and one block kind is the palette alone. The density channel costs nothing when the chunk has none or when it only repeats the ids (255 solid, 0 air: the case for every chunk the destructible removes a voxel from); otherwise runs, or raw bytes if shorter. The storage form 0.18.0 sent (=lrg_voxel_chunk_to_bytes()=) is 4 KiB a chunk at best and 36 KiB or more once a chunk has a density channel.
+
+Whole chunks, not the changed voxels against the baseline: a difference is only right on a receiver whose baseline is the sender's, and nothing in the block could prove that; content is right whatever the receiver held.
+
+*Loading.* =lrg_destructible_load_snapshot()= treats the block as untrusted input and is all or nothing:
+
+1. The checksum is verified first, over the whole block. Then everything is read and validated before anything is touched: magic and version, lengths that fill the block exactly, finite poses whose quaternions are rotations, at most 65536 chunks and no more than the block can hold, chunk coordinates the world can key, in strictly rising order (none twice), a known kind, and content that decodes exactly: every length bounded, every block id below the count of the world's block registry, rows and runs that fill the chunk and use the content up to its last byte.
+2. The chunks go into the world, as one batch of voxel edits:
+   - a chunk named with content gets that content;
+   - a chunk named "baseline" goes back to the receiver's own baseline when the receiver had edited it (otherwise it is whole already);
+   - a chunk the receiver had edited and the snapshot does not name goes back to its baseline and leaves the set. That is what makes a snapshot taken before an edit the rollback of that edit;
+   - every other chunk of the world is left alone: the level as it was built and whatever other code has edited.
+   Cells that differ are set with =lrg_voxel_world_set_voxel()= / =set_density()=, so the world keeps its first-edit copies, =voxel-changed= reaches the lighting, and each touched chunk (and the neighbours of an edited border cell) is reported once when the batch ends: re-lit and re-meshed exactly as after an =LrgVoxelEditBatch=. A chunk that already holds the content is not touched; loading the same snapshot twice notifies nobody. The world's edit counter counts these edits and is not set to the sender's.
 3. The own state is loaded (the pieces' voxels are already out of the world in the chunks of step 2), then each piece gets its exact pose, which must lie within rounding of the pose the state gave it.
-4. When step 3 refuses, the voxels of step 2 go back: a refused snapshot leaves the voxel world, the damage map and the pieces exactly as they were.
+4. When step 3 refuses, the voxels and the set of step 2 go back: a refused snapshot leaves the voxel world, the damage map, the pieces and the edited set exactly as they were (the next snapshot of the receiver is byte for byte what it was before).
 
-*What it costs.* The destructible's bounds are the whole voxel world, so the snapshot carries every chunk the world marks modified, wherever the reader stands. A chunk costs a few hundred bytes when it holds few block kinds and about 100 KiB at worst (32³ voxels of noise with density). Two rules keep it small:
+*Version 1* (0.18.0) carried, in place of the chunk block, the whole =LrgSimStateful= state of the voxel world: its edit counter and every chunk marked modified, whoever edited it, each as =lrg_voxel_chunk_to_bytes()=. A version 1 block still loads, exactly as 0.18.0 loaded it (through the voxel world's own state loader, which also puts chunks the receiver's other code edited back to their originals and sets the edit counter). Afterwards the world's edits cannot be told apart, so the receiver's next snapshot adopts the world's modified chunks (kind 2). Only version 2 is written.
 
-- *Clear the modified marks once the level is built.* A level made with =lrg_voxel_world_set_voxel()= has every chunk marked modified, and every snapshot would carry the level. After building it (on every side, the same way):
+*What it costs* (measured by =tests/test-voxel-snapshot.c=, which prints these and asserts loose upper bounds):
 
-#+begin_src c
-static void
-level_is_the_baseline (LrgVoxelWorld *world)
-{
-	g_autoptr(GArray) coords = lrg_voxel_world_get_modified_chunks (world);
-	guint             i;
+| Case | 0.18.0 | 0.18.1 |
+|------+--------+--------|
+| one shell into a wall, in a level of 10 chunks built with =set_voxel()= (marks not cleared) | 123312 bytes (the level) | 638 bytes (2 chunks) |
+| the same after the server restored the voxels (3 chunks, 977 bytes with the holes) | | 95 bytes |
+| a fortress of 4 x 4 x 4 chunks (128³ voxels: shell walls, floors, inner walls, pillars, three materials) after 264 shells into all 64 chunks, 13114 voxels removed, 1990 cracked: the chunk part | 2623904 bytes | 60532 bytes (945 a chunk, the largest 1415) |
+| ... the whole snapshot (the damage map in the own state is 16 bytes a cracked voxel: 31864 bytes) | | 92424 bytes |
+| the copy a replica takes before an events page, in a world where other code modified 200 chunks | 908460 bytes | 638 bytes |
 
-	/* three ints a chunk: from here on only edits count as modified */
-	for (i = 0; i + 2 < coords->len; i += 3)
-		lrg_voxel_world_set_chunk_modified (world, g_array_index (coords, gint, i), g_array_index (coords, gint, i + 1),
-		                                    g_array_index (coords, gint, i + 2), FALSE);
-	lrg_voxel_world_forget_history (world);
-}
-#+end_src
+The snapshot no longer grows with edits made elsewhere in the world, and a level built with =lrg_voxel_world_set_voxel()= needs nothing cleared: 0.18.0's advice to clear the modified marks (=lrg_voxel_world_set_chunk_modified (..., FALSE)= and =lrg_voxel_world_forget_history()=) is not needed for snapshots any more.
 
-  Chunks that come from a generator or a region store through =lrg_voxel_world_insert_chunk()= are unmodified already.
-- *One voxel world per replicated region.* Replication sends a snapshot whole or not at all (=LrgMmoDestructionReplicator:max-snapshot-bytes=, 8 MiB by default): a widely edited world outgrows it and is then never sent. Regions with their own voxel world and destructible each stay small.
+*Limits that remain.*
+
+- The scope is the chunk. Edits other code made inside a chunk the destructible also edited travel with that chunk, and the receiver's own edits inside such a chunk are replaced.
+- Both sides must hold the same level where the destructible has not edited: "baseline" means each side's own baseline.
+- Block ids must be in the world's block registry: content with an id at or above =lrg_voxel_block_registry_get_count()= is refused.
+- Replication sends a snapshot whole or not at all (=LrgMmoDestructionReplicator:max-snapshot-bytes=, 8 MiB by default). It is not split over pages: a page record is one destructible's whole state at one revision, which the replica applies atomically, and a partial record would be a change of the wire protocol. With the numbers above 8 MiB is on the order of several thousand heavily shelled chunks of a built level; a chunk of noise costs what bit-packing costs (4 KiB for two block kinds, 16 KiB for sixteen, plus 32 KiB if its density says more than its ids). The other part that grows is the damage map, 16 bytes a cracked voxel in the own state (whose layout is fixed): half a million cracked voxels are 8 MiB by themselves. Worlds beyond that need a higher limit on both ends or one voxel world and destructible per region.
+- At most 65536 chunks in one snapshot.
 
 ** API reference
 :PROPERTIES:
@@ -120,6 +141,8 @@ level_is_the_baseline (LrgVoxelWorld *world)
 | =lrg_voxel_destructible_damage_voxel (x, y, z, amount)= | hurt one voxel (a pickaxe); =TRUE= when removed |
 | =lrg_voxel_destructible_check_structure (min, max)= | queue a structural check after edits made elsewhere |
 | =lrg_voxel_destructible_get_body_count()=, =lrg_voxel_destructible_get_body (i)=, =lrg_voxel_destructible_get_fallen_count()= | the pieces |
+| =lrg_voxel_destructible_get_edited_chunk_count()=, =lrg_voxel_destructible_get_edited_chunks()= | the chunks this destructible has edited (what a snapshot carries), as x, y, z triples sorted by (z, y, x) (0.18.1) |
+| =lrg_voxel_destructible_restore_voxels()= | every edited chunk back to its baseline, as one batch of edits; returns the chunks that changed (0.18.1) |
 | =lrg_voxel_destructible_set_debris_shader (shader)=, =lrg_voxel_destructible_draw_debris (mesher)=, =lrg_voxel_destructible_draw_cracks()=, =lrg_voxel_destructible_release_gpu()= | drawing (inside 3D mode) |
 
 | Property | Default | Meaning |
@@ -136,7 +159,7 @@ level_is_the_baseline (LrgVoxelWorld *world)
 | =settle-time= | 1 | seconds at rest before it settles |
 | =floor-y= | 0 | voxels at or below hold (=G_MININT=: floating islands) |
 
-=restore()= drops the damage map, the queued checks and the pieces in flight; the voxels removed are the voxel world's own edits, restored with the world's own state or by reloading it. The state (=LrgSimStateful=) holds the damage map, the counters, every piece in flight (its voxels, pose, velocities and mass) and the structural checks still queued with their events; save the voxel world's state with it. Coordinates stay within +-1048576 voxels on each axis.
+=restore()= drops the damage map, the queued checks and the pieces in flight; the voxels removed are the voxel world's own edits and stay as they are. To make the level whole again call =lrg_destructible_restore()= and then =lrg_voxel_destructible_restore_voxels()= (0.18.1), which puts every chunk the destructible edited back to its baseline (also undoing what other code changed in those chunks since); or restore the voxel world with its own state or by reloading it. Either way the chunks stay in the edited set and the next snapshot carries them as "baseline", so a client that had the holes closes them; on a replicating server follow it with =lrg_mmo_destruction_replicator_mark_changed()=. The state (=LrgSimStateful=) holds the damage map, the counters, every piece in flight (its voxels, pose, velocities and mass) and the structural checks still queued with their events; save the voxel world's state with it. Coordinates stay within +-1048576 voxels on each axis.
 
 ** Worked example
 :PROPERTIES:
@@ -201,6 +224,8 @@ Draw with =lrg_voxel_destructible_draw_debris (vd, mesher)= and =lrg_voxel_destr
 :CUSTOM_ID: tests
 :END:
 =tests/test-voxel-destructible.c=: health from toughness, crack stages, removal, block materials and bedrock; a 4-voxel wall shielding a column a 2 MJ blast reaches in the open; byte-identical worlds from the same blast; a T whose arms snap at a tenth of stone's strength while its tower stands (and holds at full strength); a tower whose foot goes falling as one 36-voxel body that settles back; an undercut tower falling on a corner stub but standing on two opposite stubs (the kern); the floor; dust; the state round trip with a piece in flight and a truncated state refused; drawing without a window. =tests/test-stress-solver.c= =/stress-solver/kern= checks the kern formula.
+
+=tests/test-voxel-snapshot.c= (0.18.1, the scoped snapshot): the snapshot names the destructible's chunks only, a level with every chunk marked modified adds nothing, more digging elsewhere changes not a byte, and loading leaves the receiver's edits elsewhere alone (=scope=); one case per edit path: a blast, a crack (no chunk until the voxel goes), a structural failure that empties a chunk no hit touched, a slab that settles into a chunk nothing else edited, after which =restore_voxels()= gives the level back exactly (=path/*=); a restore carried as "baseline" records closes a client's holes (=restore-carried=); a snapshot taken before an edit rolls it back (=rollback=); a version 1 block crafted as 0.18.0 wrote it loads as 0.18.0 loaded it, a damaged one changes nothing (=version-1=); a state load adopts the world's modified chunks (=state-load-adopts=); hostile bytes: truncation at every 7th byte, flipped checksum bytes, bad chunk keys, chunks twice or out of order, unknown block ids, kinds and formats, oversized counts and lengths, a bad own state and a pose that is far away (both found after the voxels went in), and every byte of a chunk's content flipped and resealed, each refused with the receiver's snapshot and world checksum unchanged or, where the flip made other valid content, loaded and put back (=hostile=); a late joiner through a real replicator and replica equals the server voxel by voxel in the destructible's part and keeps its own hut, then follows a server restore (=late-joiner=); the same edits give the same bytes (=determinism=); and the sizes above (=size/fortress=, =size/events-page=). =tests/test-destructible-snapshot.c= keeps the container's round trip and its own hostile cases.
 
 ** See also
 :PROPERTIES:

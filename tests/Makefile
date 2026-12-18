@@ -420,6 +420,8 @@ TEST_SOURCES := \
 	test-destruction-world.c \
 	test-destructible-occupancy.c \
 	test-destructible-snapshot.c \
+	test-dynamics-contact-state.c \
+	test-voxel-snapshot.c \
 	test-fire-system.c \
 	test-debris-manager.c \
 	test-destruction-effects.c \
@@ -801,6 +803,14 @@ $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDD
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_LDFLAGS) $(TEST_LIBS)
 
 -include $(wildcard $(TEST_BUILDDIR)/*.d)
+
+# The contact-state test calls G_GNUC_INTERNAL functions of lrg-dynamics.c
+# (lrg_dyn_save/check/load_contact_state), which the shared library hides:
+# it links the static library instead, and never the shared one, so the
+# process holds one copy of every GType.
+$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT): test-dynamics-contact-state.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_GUARD_OBJ) -Wl,--allow-multiple-definition $(LIBREGNUM_STATIC) $(DEP_LIBS) $(PLATFORM_LIBS) $(filter-out -l$(LIB_NAME),$(TEST_LIBS))
 
 # The talking-character test builds the demo character shared with the
 # skeleton2d examples (examples/skeleton2d/) into the test binary.

@@ -296,4 +296,62 @@ void lrg_voxel_destructible_draw_cracks (LrgVoxelDestructible *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_voxel_destructible_release_gpu (LrgVoxelDestructible *self);
 
+/**
+ * lrg_voxel_destructible_get_edited_chunk_count:
+ * @self: an #LrgVoxelDestructible
+ *
+ * The chunks of the voxel world this destructible has changed itself
+ * (voxels it removed, pieces that settled back as voxels) since it was
+ * created, plus those a loaded snapshot named. These, and no other
+ * chunk of the world, are what lrg_destructible_save_snapshot() carries.
+ * A chunk stays in the set once edited, also when it is whole again.
+ *
+ * Returns: the number of edited chunks
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_voxel_destructible_get_edited_chunk_count (LrgVoxelDestructible *self);
+
+/**
+ * lrg_voxel_destructible_get_edited_chunks:
+ * @self: an #LrgVoxelDestructible
+ *
+ * The chunk coordinates of lrg_voxel_destructible_get_edited_chunk_count(),
+ * as x, y, z triples sorted by (z, y, x) like
+ * lrg_voxel_world_get_modified_chunks().
+ *
+ * Returns: (transfer full) (element-type gint): the coordinates
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+GArray * lrg_voxel_destructible_get_edited_chunks (LrgVoxelDestructible *self);
+
+/**
+ * lrg_voxel_destructible_restore_voxels:
+ * @self: an #LrgVoxelDestructible
+ *
+ * Puts every chunk this destructible has edited back to what it held
+ * just before the destructible's first edit of it, as one batch of
+ * voxel edits (chunks are re-lit and re-meshed like after any edit).
+ * lrg_destructible_restore() drops the damage, the queued checks and the
+ * pieces in flight but leaves the voxels alone, because they are the
+ * voxel world's; call both to make a level whole again:
+ * lrg_destructible_restore() first, so that no piece settles afterwards.
+ *
+ * The chunks stay in the edited set, so the next snapshot tells a
+ * client that had the holes to close them. Edits other code made to
+ * these chunks after the destructible's first edit are undone with
+ * them. On a replicating server follow it with
+ * lrg_mmo_destruction_replicator_mark_changed(). Chunks adopted after a
+ * state load have no baseline and are left as they are.
+ *
+ * Returns: the number of chunks that changed
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_voxel_destructible_restore_voxels (LrgVoxelDestructible *self);
+
 G_END_DECLS

@@ -2321,8 +2321,12 @@ test_voxel_snapshot_limit (void)
 	lrg_mmo_destruction_replicator_refresh (server);
 	snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (server_side.vd));
 	size = g_bytes_get_size (snapshot);
-	/* the edited chunks make it far larger than the damage map alone */
-	g_assert_cmpuint (size, >, 512);
+	/* it carries the chunks the blast edited besides the destructible's
+	 * own state (0.18.1: those chunks only, as runs, a few hundred bytes
+	 * here; 0.18.0 sent every modified chunk of the world in its storage
+	 * form and this was over 512 bytes) */
+	g_assert_cmpuint (lrg_voxel_destructible_get_edited_chunk_count (server_side.vd), >, 0);
+	g_assert_cmpuint (size, >, 28 + 13 * lrg_voxel_destructible_get_edited_chunk_count (server_side.vd));
 
 	/* one byte too small: not sent, the late joiner's wall stays whole */
 	g_object_set (server, "max-snapshot-bytes", (guint) size - 1, NULL);
@@ -2547,33 +2551,33 @@ mesh_sides_equal (MeshSide *a,
 	return TRUE;
 }
 
-/* The property that was missing before 0.18.0. A fractured mesh's
- * snapshot now carries its pieces' debris records (age, sleep time,
- * settled, lifetime), so:
+/* The property that was missing before 0.18.0, and the one that was
+ * still missing in it. A fractured mesh's snapshot carries its pieces'
+ * debris records (age, sleep time, settled, lifetime; 0.18.0) and the
+ * dynamics world's contact state of its bodies (the persistent manifolds
+ * and their warm-start impulses, which body of a pair is A, the solve
+ * order, sleep groups; 0.18.1), so:
  *
- * 1. a late joiner that loads the snapshots while rubble is still in the
- *    air holds the server's state on that very tick: the destructibles'
- *    checksums and the debris records beside them;
- * 2. while the rubble moves, each page makes it equal again (pieces in
- *    contact are re-solved by each side's own dynamics world, whose
- *    contact cache is no state: the server sees the motion as drift and
- *    sends the state);
- * 3. from the moment the server's rubble sleeps, the client needs no
- *    further page: it stays equal step for step while the pieces are
- *    frozen by the debris manager, fade and are removed. Before, the
- *    rebuilt pieces started a new debris life on the client, which froze
- *    and removed them seconds after the server did, so the checksums
- *    parted at the server's first freeze and met again only once the
- *    client's own debris had expired (the old test and the example
- *    waited for that). */
+ * 1. a late joiner that loads the snapshots while rubble is in the air
+ *    and landing holds the server's state on that very tick: the
+ *    destructibles' checksums and the debris records beside them;
+ * 2. from that tick on it needs NO further page. It stays equal step for
+ *    step while the rubble is still moving in contact (0.18.0 parted
+ *    here in the low bits, and the server sent a page every step until
+ *    the pile slept), while it comes to rest, while the pieces are
+ *    frozen by the debris manager, fade and are removed;
+ * 3. the same holds for a viewer that joins later, mid-motion, and for
+ *    one that joins at rest; a page that does arrive changes nothing. */
 static void
 test_mesh_late_joiner (void)
 {
 	MeshSide                               server_side;
 	MeshSide                               late_side;
+	MeshSide                               mid_side;
 	MeshSide                               later_side;
 	g_autoptr(LrgMmoDestructionReplicator) server = NULL;
 	g_autoptr(LrgMmoDestructionReplica)    late = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    mid = NULL;
 	g_autoptr(LrgMmoDestructionReplica)    later = NULL;
 	LrgDebrisManager                      *server_debris;
 	LrgDebrisManager                      *late_debris;
@@ -2582,6 +2586,7 @@ test_mesh_late_joiner (void)
 	PumpStats                              stats;
 	guint                                  pieces_at_join;
 	guint                                  pieces_at_rest;
+	guint                                  steps_moving = 0;
 	guint                                  steps_with_debris = 0;
 	guint                                  most_settled = 0;
 	guint                                  i;
@@ -2590,6 +2595,7 @@ test_mesh_late_joiner (void)
 	 * is frozen after 2 s asleep */
 	mesh_side_init (&server_side, 8.0);
 	mesh_side_init (&late_side, 8.0);
+	mesh_side_init (&mid_side, 8.0);
 	mesh_side_init (&later_side, 8.0);
 	server_debris = lrg_destruction_world_get_debris_manager (server_side.world);
 	late_debris = lrg_destruction_world_get_debris_manager (late_side.world);
@@ -2611,6 +2617,9 @@ test_mesh_late_joiner (void)
 	pieces_at_join = lrg_debris_manager_get_piece_count (server_debris);
 	g_assert_cmpuint (pieces_at_join, >=, 8);
 	g_assert_false (mesh_all_asleep (&server_side));
+	/* the rubble is in contact, not only in flight: the server's dynamics
+	 * world holds manifolds, which is what 0.18.0 did not carry */
+	g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (server_side.dynamics), >=, 4);
 	/* pieces of different ages are in play (the tower's fell first) */
 	{
 		g_autoptr(GArray) ids = lrg_debris_manager_get_piece_ids (server_debris);
@@ -2651,28 +2660,67 @@ test_mesh_late_joiner (void)
 			g_assert_true (active);
 		}
 	}
+	/* and its dynamics world holds the server's contacts */
+	g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (late_side.dynamics), ==,
+	                  lrg_dynamics_world_get_manifold_count (server_side.dynamics));
 
-	/* --- 2. while the rubble moves: both simulate, the server's drift
-	 *        becomes pages, and after each page the client is exact --- */
+	/* --- 2. while the rubble moves: both simulate, NO page goes to the
+	 *        client, and it is the server's copy after every step. A
+	 *        second viewer joins 25 steps in, mid-motion, and is as
+	 *        exact from its own join on --- */
 	for (i = 0; i < 900 && !mesh_all_asleep (&server_side); i++)
 	{
+		if (i == 25)
+		{
+			guint64 mid_snapshots = 0;
+
+			g_assert_false (mesh_all_asleep (&server_side));
+			mid = lrg_mmo_destruction_replica_new (mid_side.world, ZONE);
+			pump (server, mid, 11, 0.0, 100.0, 1 << 20, &stats);
+			lrg_mmo_destruction_replica_get_counters (mid, NULL, NULL, &mid_snapshots, NULL);
+			g_assert_cmpuint (mid_snapshots, ==, MESH_THINGS);
+			g_assert_true (mesh_sides_equal (&server_side, &mid_side));
+		}
 		mesh_side_step (&server_side);
 		lrg_mmo_destruction_replicator_refresh (server);
 		mesh_side_step (&late_side);
-		pump (server, late, 9, 0.0, 100.0, 1 << 20, &stats);
 		if (!mesh_sides_equal (&server_side, &late_side))
-			g_error ("the client is not the server's copy after the page of step %u", i + 1);
+			g_error ("the client parted from the server %u steps after it joined, the rubble still moving", i + 1);
+		if (mid != NULL)
+		{
+			mesh_side_step (&mid_side);
+			if (!mesh_sides_equal (&server_side, &mid_side))
+				g_error ("the second client parted from the server %u steps after it joined, the rubble still moving",
+				         i - 24);
+		}
+		steps_moving++;
 	}
 	g_assert_true (mesh_all_asleep (&server_side));
+	g_assert_true (mesh_all_asleep (&late_side));
+	g_assert_nonnull (mid);
+	/* the comparison did cover rubble in motion, for a good while */
+	g_assert_cmpuint (steps_moving, >=, 60);
 	pieces_at_rest = lrg_debris_manager_get_piece_count (server_debris);
 	g_assert_cmpuint (pieces_at_rest, >=, 8);
 	g_assert_cmpuint (mesh_settled (&server_side), ==, 0);
+	/* the first client saw no page since it joined */
+	lrg_mmo_destruction_replica_get_counters (late, NULL, &events, &snapshots, NULL);
+	g_assert_cmpuint (events, ==, 0);
+	g_assert_cmpuint (snapshots, ==, MESH_THINGS);
 
-	/* --- 3. at rest: no page any more. Ten seconds of both worlds on
-	 *        their own, through freezing, fading and removal --- */
+	/* the server did see its rubble move (its state changed every step):
+	 * the page it now has for the client is a snapshot of a state the
+	 * client already holds, and applying it changes nothing */
+	pump (server, late, 9, 0.0, 100.0, 1 << 20, &stats);
+	lrg_mmo_destruction_replica_get_counters (late, NULL, NULL, &snapshots, NULL);
+	g_assert_cmpuint (snapshots, >, MESH_THINGS);
+	g_assert_true (mesh_sides_equal (&server_side, &late_side));
+
+	/* --- 3. at rest: ten seconds of the worlds on their own, through
+	 *        freezing, fading and removal --- */
 	for (i = 0; i < 600; i++)
 	{
-		/* a second viewer joins a second into the rest, at a revision
+		/* a third viewer joins a second into the rest, at a revision
 		 * the first was already sent: it must get the rubble's ages as
 		 * they are now, not the bytes serialized for the first (the
 		 * record is shared within a tick, never across ticks) */
@@ -2692,14 +2740,15 @@ test_mesh_late_joiner (void)
 		}
 		mesh_side_step (&server_side);
 		mesh_side_step (&late_side);
+		mesh_side_step (&mid_side);
 		if (later != NULL)
 		{
 			mesh_side_step (&later_side);
 			if (!mesh_sides_equal (&server_side, &later_side))
-				g_error ("the second late joiner parted from the server %u steps after it joined", i - 59);
+				g_error ("the third late joiner parted from the server %u steps after it joined", i - 59);
 		}
-		if (!mesh_sides_equal (&server_side, &late_side))
-			g_error ("the client parted from the server %u steps after the last page (%u of %u pieces left, %u frozen)",
+		if (!mesh_sides_equal (&server_side, &late_side) || !mesh_sides_equal (&server_side, &mid_side))
+			g_error ("a client parted from the server %u steps into the rest (%u of %u pieces left, %u frozen)",
 			         i + 1, lrg_debris_manager_get_piece_count (server_debris), pieces_at_rest,
 			         mesh_settled (&server_side));
 		g_assert_cmpuint (lrg_debris_manager_get_piece_count (server_debris), ==,
@@ -2715,14 +2764,411 @@ test_mesh_late_joiner (void)
 	g_assert_cmpuint (most_settled, ==, pieces_at_rest);
 	g_assert_cmpuint (lrg_debris_manager_get_piece_count (server_debris), ==, 0);
 	g_assert_true (worlds_equal (server_side.world, late_side.world));
+	g_assert_true (worlds_equal (server_side.world, mid_side.world));
 	g_assert_true (worlds_equal (server_side.world, later_side.world));
 
 	g_clear_object (&later);
+	g_clear_object (&mid);
 	g_clear_object (&late);
 	g_clear_object (&server);
 	mesh_side_clear (&later_side);
+	mesh_side_clear (&mid_side);
 	mesh_side_clear (&late_side);
 	mesh_side_clear (&server_side);
+}
+
+/* mesh_fnv1a:
+ * The checksum that ends a mesh snapshot (64-bit FNV-1a). */
+static guint64
+mesh_fnv1a (const guint8 *data,
+            gsize         size)
+{
+	guint64 h = G_GUINT64_CONSTANT (0xcbf29ce484222325);
+	gsize   i;
+
+	for (i = 0; i < size; i++)
+	{
+		h ^= data[i];
+		h *= G_GUINT64_CONSTANT (0x100000001b3);
+	}
+	return h;
+}
+
+/* mesh_snapshot_as_0_18_0:
+ * The snapshot 0.18.0 would have written for the state @snapshot holds:
+ * magic, version 1, own state, debris records, exact poses, checksum;
+ * no contacts block. Made from the fields of a snapshot of now. */
+static GBytes *
+mesh_snapshot_as_0_18_0 (GBytes *snapshot)
+{
+	g_autoptr(LrgStateBuffer) in = lrg_state_buffer_new_from_bytes (snapshot);
+	g_autoptr(LrgStateBuffer) out = lrg_state_buffer_new ();
+	g_autoptr(GBytes)         own = NULL;
+	g_autoptr(GBytes)         records = NULL;
+	const guint8             *data;
+	gsize                     size = 0;
+	guint32                   n_poses;
+	guint                     i;
+
+	g_assert_cmpuint (lrg_state_buffer_read_uint32 (in), ==, 0x534d524cu);   /* "LRMS" */
+	g_assert_cmpuint (lrg_state_buffer_read_uint32 (in), ==, 2);
+	own = lrg_state_buffer_read_data (in);
+	records = lrg_state_buffer_read_data (in);
+	n_poses = lrg_state_buffer_read_uint32 (in);
+	g_assert_nonnull (own);
+	g_assert_nonnull (records);
+
+	lrg_state_buffer_write_uint32 (out, 0x534d524cu);
+	lrg_state_buffer_write_uint32 (out, 1);
+	data = g_bytes_get_data (own, &size);
+	lrg_state_buffer_write_data (out, data, size);
+	data = g_bytes_get_data (records, &size);
+	lrg_state_buffer_write_data (out, data, size);
+	lrg_state_buffer_write_uint32 (out, n_poses);
+	for (i = 0; i < n_poses; i++)
+	{
+		guint k;
+
+		lrg_state_buffer_write_uint32 (out, lrg_state_buffer_read_uint32 (in));
+		for (k = 0; k < 7; k++)
+			lrg_state_buffer_write_float (out, lrg_state_buffer_read_float (in));
+	}
+	g_assert_true (lrg_state_buffer_check (in, NULL));
+	data = lrg_state_buffer_get_data (out, &size);
+	lrg_state_buffer_write_uint64 (out, mesh_fnv1a (data, size));
+	return lrg_state_buffer_to_bytes (out);
+}
+
+/* A mesh snapshot in the form 0.18.0 wrote (no contacts block) still
+ * loads, and does what it did in 0.18.0: the client holds the server's
+ * state on that tick, and parts from it in the low bits while the rubble
+ * moves in contact. (That it parts is the reason for the contacts block;
+ * that it loads is what a micro release owes.) A snapshot of now with a
+ * damaged contacts block is refused whole and changes nothing. */
+static void
+test_mesh_snapshot_0_18_0 (void)
+{
+	MeshSide          server_side;
+	MeshSide          old_side;
+	MeshSide          new_side;
+	g_autoptr(GError) error = NULL;
+	guint             parted = 0;
+	guint             i;
+	guint             k;
+
+	mesh_side_init (&server_side, 8.0);
+	mesh_side_init (&old_side, 8.0);
+	mesh_side_init (&new_side, 8.0);
+	mesh_blast (&server_side, 8.0, 1.0, 1.8, 5.0e5, 71);
+	for (i = 0; i < 50; i++)
+		mesh_side_step (&server_side);
+	mesh_blast (&server_side, 0.0, 0.8, 1.5, 2.0e5, 72);
+	for (i = 0; i < 40; i++)
+		mesh_side_step (&server_side);
+	g_assert_false (mesh_all_asleep (&server_side));
+
+	for (k = 0; k < MESH_THINGS; k++)
+	{
+		g_autoptr(GBytes)  now = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (server_side.things[k]));
+		g_autoptr(GBytes)  old = mesh_snapshot_as_0_18_0 (now);
+		g_autofree guint8 *damaged = NULL;
+		gsize              size = 0;
+		const guint8      *data = g_bytes_get_data (now, &size);
+		guint64            before = checksum_of (new_side.world, mesh_ids[k]);
+		guint              pieces_before =
+			lrg_debris_manager_get_piece_count (lrg_destruction_world_get_debris_manager (new_side.world));
+		guint              bodies_before = lrg_dynamics_world_get_body_count (new_side.dynamics);
+		gsize              cut;
+
+		/* the old form is the new one without its contacts block */
+		g_assert_cmpuint (g_bytes_get_size (old), <, size);
+		g_test_message ("%s: snapshot %u bytes, %u of them the contacts block", mesh_ids[k], (guint) size,
+		                (guint) (size - g_bytes_get_size (old)));
+
+		/* the new form, damaged: a flipped bit inside the contacts block
+		 * (the last bytes before the checksum), a truncated end, and a
+		 * block cut out with the checksum made right again (so only the
+		 * block's own checks can refuse it) */
+		damaged = g_memdup2 (data, size);
+		damaged[size - 12] ^= 0x10;
+		{
+			g_autoptr(GBytes) bad = g_bytes_new (damaged, size);
+
+			g_assert_false (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (new_side.things[k]), bad, &error));
+			g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT);
+			g_clear_error (&error);
+		}
+		for (cut = 1; cut <= 64 && cut < size; cut += 7)
+		{
+			g_autoptr(GBytes) bad = g_bytes_new (data, size - cut);
+
+			g_assert_false (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (new_side.things[k]), bad, &error));
+			g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT);
+			g_clear_error (&error);
+		}
+		for (cut = 4; cut <= 40; cut += 12)
+		{
+			g_autofree guint8 *shorter = g_memdup2 (data, size - cut);
+			guint64            sum = GUINT64_TO_LE (mesh_fnv1a (shorter, size - cut - 8));
+			g_autoptr(GBytes)  bad = NULL;
+
+			memcpy (shorter + size - cut - 8, &sum, 8);
+			bad = g_bytes_new (shorter, size - cut);
+			g_assert_false (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (new_side.things[k]), bad, &error));
+			g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT);
+			g_clear_error (&error);
+		}
+		g_assert_cmpuint (checksum_of (new_side.world, mesh_ids[k]), ==, before);
+		g_assert_cmpuint (lrg_debris_manager_get_piece_count (lrg_destruction_world_get_debris_manager (new_side.world)),
+		                  ==, pieces_before);
+		g_assert_cmpuint (lrg_dynamics_world_get_body_count (new_side.dynamics), ==, bodies_before);
+
+		/* both forms load */
+		g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (old_side.things[k]), old, &error));
+		g_assert_no_error (error);
+		g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (new_side.things[k]), now, &error));
+		g_assert_no_error (error);
+	}
+	/* on the tick of the snapshot both clients are the server's copy */
+	g_assert_true (mesh_sides_equal (&server_side, &old_side));
+	g_assert_true (mesh_sides_equal (&server_side, &new_side));
+	/* the 0.18.0 form brought no contacts: that pile starts cold */
+	g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (old_side.dynamics), ==, 0);
+	g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (new_side.dynamics), ==,
+	                  lrg_dynamics_world_get_manifold_count (server_side.dynamics));
+
+	for (i = 0; i < 900 && !mesh_all_asleep (&server_side); i++)
+	{
+		mesh_side_step (&server_side);
+		mesh_side_step (&old_side);
+		mesh_side_step (&new_side);
+		g_assert_true (mesh_sides_equal (&server_side, &new_side));
+		if (parted == 0 && !mesh_sides_equal (&server_side, &old_side))
+			parted = i + 1;
+	}
+	g_assert_true (mesh_all_asleep (&server_side));
+	/* as in 0.18.0: without the contacts the moving rubble parts */
+	g_assert_cmpuint (parted, >, 0);
+	g_test_message ("a 0.18.0 snapshot parts from the server %u steps after it loaded", parted);
+
+	mesh_side_clear (&new_side);
+	mesh_side_clear (&old_side);
+	mesh_side_clear (&server_side);
+}
+
+/* ==========================================================================
+ * Vehicles: the loose parts travel with the snapshot (0.18.1)
+ * ========================================================================== */
+
+/* one side's road: a car on rough ground */
+typedef struct
+{
+	LrgDynamicsWorld    *dynamics;
+	LrgDestructionWorld *world;
+	LrgVehicle          *vehicle;   /* borrowed from the damage model */
+	LrgVehicleDamage    *damage;
+} CarSide;
+
+static void
+car_side_init (CarSide *side)
+{
+	g_autoptr(LrgDestructionMaterial) metal = lrg_destruction_material_new_preset ("metal", NULL);
+	g_autoptr(LrgVehicle)             vehicle = lrg_vehicle_new ();
+	g_autoptr(GError)                 error = NULL;
+	const gfloat                      up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                      gravity[3] = { 0.0f, -9.81f, 0.0f };
+	guint                             plane = 0;
+
+	memset (side, 0, sizeof (*side));
+	/* loose parts live 8 s and fade for 1 s */
+	g_object_set (metal, "debris-lifetime", 8.0, NULL);
+	side->dynamics = lrg_dynamics_world_new ();
+	lrg_dynamics_world_set_gravity (side->dynamics, gravity, NULL);
+	g_assert_true (lrg_dynamics_world_set_material (side->dynamics, 0.0f, 0.9f, NULL));
+	lrg_dynamics_world_add_plane (side->dynamics, up, 0.0f, &plane, NULL);
+	side->world = lrg_destruction_world_new ();
+	lrg_destruction_world_set_dynamics (side->world, side->dynamics);
+	g_object_set (side->world, "contact-damage", FALSE, NULL);
+
+	lrg_vehicle_setup_standard_wheels (vehicle, 2.5f, 1.6f, 0.35f);
+	side->damage = lrg_vehicle_damage_new_box_body ("car", vehicle, metal, NULL, 10, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (side->damage);
+	side->vehicle = vehicle;
+	lrg_vehicle_set_position (side->vehicle, 0.0f, 0.35f, 0.0f);
+	lrg_vehicle_damage_sync_pose (side->damage);
+	g_assert_true (lrg_destruction_world_add (side->world, LRG_DESTRUCTIBLE (side->damage), &error));
+	g_assert_no_error (error);
+}
+
+static void
+car_side_clear (CarSide *side)
+{
+	lrg_destruction_world_remove (side->world, LRG_DESTRUCTIBLE (side->damage));
+	g_clear_object (&side->damage);
+	g_clear_object (&side->world);
+	g_clear_object (&side->dynamics);
+}
+
+static void
+car_side_step (CarSide *side)
+{
+	lrg_vehicle_damage_sync_pose (side->damage);
+	lrg_dynamics_world_step (side->dynamics, 1.0f / 60.0f, NULL, NULL);
+	lrg_destruction_world_step (side->world, 1.0 / 60.0);
+}
+
+/* car_sides_equal:
+ * The car's state checksum (health, flags, dents, every loose part's
+ * pose, velocity and rest), its parts' debris records, and each loose
+ * part where the other side has it: the same transform, bit for bit. */
+static gboolean
+car_sides_equal (CarSide *a,
+                 CarSide *b)
+{
+	g_autoptr(GBytes) theirs =
+		lrg_debris_manager_save_owner (lrg_destruction_world_get_debris_manager (a->world), "car");
+	g_autoptr(GBytes) ours = lrg_debris_manager_save_owner (lrg_destruction_world_get_debris_manager (b->world), "car");
+	guint             i;
+
+	if (checksum_of (a->world, "car") != checksum_of (b->world, "car") || !g_bytes_equal (theirs, ours))
+		return FALSE;
+	for (i = 0; i < lrg_vehicle_damage_get_n_parts (a->damage); i++)
+	{
+		gfloat ma[16];
+		gfloat mb[16];
+		gfloat ha[3];
+		gfloat hb[3];
+
+		if (lrg_vehicle_damage_is_part_detached (a->damage, i) != lrg_vehicle_damage_is_part_detached (b->damage, i))
+			return FALSE;
+		g_assert_true (lrg_vehicle_damage_get_part_transform (a->damage, i, ma, ha));
+		g_assert_true (lrg_vehicle_damage_get_part_transform (b->damage, i, mb, hb));
+		if (memcmp (ma, mb, sizeof (ma)) != 0)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* A crashed car, replicated. Before 0.18.1 a vehicle's snapshot was its
+ * state alone: the late joiner's loose parts started a new debris life
+ * and were solved from a cold contact cache. Now the viewer that joins
+ * while the parts are tumbling on the road sees every detached part where
+ * the server has it, and stays the server's copy after every step with
+ * no further page, until the parts are frozen, fade and are removed. */
+static void
+test_vehicle_late_joiner (void)
+{
+	CarSide                                server_side;
+	CarSide                                late_side;
+	g_autoptr(LrgMmoDestructionReplicator) server = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    late = NULL;
+	LrgDebrisManager                      *server_debris;
+	LrgDebrisManager                      *late_debris;
+	const gdouble                          front[3] = { 0.0, 0.9, 2.3 };
+	const gdouble                          inward[3] = { 0.0, 0.0, -1.0 };
+	const gdouble                          beside[3] = { -1.8, 0.8, -0.3 };
+	guint64                                snapshots = 0;
+	guint64                                events = 0;
+	PumpStats                              stats;
+	guint                                  loose_at_join = 0;
+	guint                                  awake_at_join = 0;
+	guint                                  steps_with_parts = 0;
+	guint                                  most_settled = 0;
+	guint                                  i;
+
+	car_side_init (&server_side);
+	car_side_init (&late_side);
+	server_debris = lrg_destruction_world_get_debris_manager (server_side.world);
+	late_debris = lrg_destruction_world_get_debris_manager (late_side.world);
+	server = lrg_mmo_destruction_replicator_new (server_side.world, ZONE);
+	g_object_set (server, "max-events-per-destructible", 0u, NULL);
+
+	/* two head-on crashes, then a blast beside the car: bumper, doors
+	 * and more leave it. Half a second later they are on the road, moving */
+	for (i = 0; i < 72; i++)
+	{
+		if (i == 3)
+			lrg_vehicle_damage_report_collision (server_side.damage, front, inward, 9.0, 0.0);
+		if (i == 20)
+			lrg_vehicle_damage_report_collision (server_side.damage, front, inward, 14.0, 0.0);
+		if (i == 40)
+		{
+			g_autoptr(LrgDamageEvent) blast = lrg_damage_event_new_explosion (beside, 3.0, 250.0e3);
+
+			lrg_destruction_world_queue_damage (server_side.world, blast, NULL);
+		}
+		car_side_step (&server_side);
+		lrg_mmo_destruction_replicator_refresh (server);
+	}
+	{
+		g_autoptr(GArray) ids = lrg_debris_manager_get_piece_ids (server_debris);
+
+		loose_at_join = ids->len;
+		for (i = 0; i < ids->len; i++)
+		{
+			gboolean sleeping = TRUE;
+
+			if (lrg_dynamics_world_get_sleeping (server_side.dynamics,
+			                                     lrg_debris_manager_get_piece_body (server_debris,
+			                                                                        g_array_index (ids, guint, i)),
+			                                     &sleeping, NULL) && !sleeping)
+				awake_at_join++;
+		}
+	}
+	g_assert_cmpuint (loose_at_join, >=, 3);
+	g_assert_cmpuint (awake_at_join, >=, 2);
+	g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (server_side.dynamics), >=, 2);
+	g_assert_false (car_sides_equal (&server_side, &late_side));
+
+	/* the late joiner: one snapshot, and the parts are where the server
+	 * has them */
+	late = lrg_mmo_destruction_replica_new (late_side.world, ZONE);
+	pump (server, late, 12, 0.0, 100.0, 1 << 20, &stats);
+	lrg_mmo_destruction_replica_get_counters (late, NULL, &events, &snapshots, NULL);
+	g_assert_cmpuint (events, ==, 0);
+	g_assert_cmpuint (snapshots, ==, 1);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_count (late_debris), ==, loose_at_join);
+	g_assert_true (car_sides_equal (&server_side, &late_side));
+	g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (late_side.dynamics), ==,
+	                  lrg_dynamics_world_get_manifold_count (server_side.dynamics));
+
+	/* eleven seconds of both on their own: no page */
+	for (i = 0; i < 660; i++)
+	{
+		guint settled = 0;
+		guint k;
+
+		car_side_step (&server_side);
+		car_side_step (&late_side);
+		if (!car_sides_equal (&server_side, &late_side))
+			g_error ("the client's car parted from the server's %u steps after it joined (%u of %u parts left)", i + 1,
+			         lrg_debris_manager_get_piece_count (server_debris), loose_at_join);
+		g_assert_cmpuint (lrg_debris_manager_get_piece_count (server_debris), ==,
+		                  lrg_debris_manager_get_piece_count (late_debris));
+		{
+			g_autoptr(GArray) ids = lrg_debris_manager_get_piece_ids (server_debris);
+
+			for (k = 0; k < ids->len; k++)
+				if (lrg_debris_manager_is_piece_settled (server_debris, g_array_index (ids, guint, k)))
+					settled++;
+			if (ids->len > 0)
+				steps_with_parts++;
+		}
+		most_settled = MAX (most_settled, settled);
+	}
+	lrg_mmo_destruction_replica_get_counters (late, NULL, &events, &snapshots, NULL);
+	g_assert_cmpuint (events, ==, 0);
+	g_assert_cmpuint (snapshots, ==, 1);
+	/* the comparison covered moving parts, frozen parts and their removal */
+	g_assert_cmpuint (steps_with_parts, >=, 300);
+	g_assert_cmpuint (most_settled, >=, 3);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_count (server_debris), ==, 0);
+
+	g_clear_object (&late);
+	g_clear_object (&server);
+	car_side_clear (&late_side);
+	car_side_clear (&server_side);
 }
 
 /* ==========================================================================
@@ -3413,6 +3859,8 @@ main (int   argc,
 	g_test_add_func ("/mmo-destruction/voxel-late-joiner", test_voxel_late_joiner);
 	g_test_add_func ("/mmo-destruction/voxel-snapshot-limit", test_voxel_snapshot_limit);
 	g_test_add_func ("/mmo-destruction/mesh-late-joiner", test_mesh_late_joiner);
+	g_test_add_func ("/mmo-destruction/mesh-snapshot-0-18-0", test_mesh_snapshot_0_18_0);
+	g_test_add_func ("/mmo-destruction/vehicle-late-joiner", test_vehicle_late_joiner);
 	g_test_add_func ("/mmo-destruction/flat-types", test_flat_types);
 	g_test_add_func ("/mmo-destruction/heightfield", test_heightfield);
 	g_test_add_func ("/mmo-destruction/determinism", test_determinism);
