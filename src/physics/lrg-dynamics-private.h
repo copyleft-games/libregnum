@@ -45,6 +45,19 @@ G_GNUC_INTERNAL gboolean lrg_dyn_get_body_rest (LrgDynamicsWorld *self, guint bo
 G_GNUC_INTERNAL gboolean lrg_dyn_set_body_rest (LrgDynamicsWorld *self, guint body_id, guint quiet,
                                                 gboolean sleeping, gboolean frozen);
 
+/* A body's pose exactly as stored: the centre of mass (not the origin
+ * the public getters derive from it) and the orientation without the
+ * normalisation every public setter applies. A body rebuilt from the
+ * public pose can differ from the saved one by an ulp; a destructible
+ * that must hand another process its bodies bit for bit (a replication
+ * snapshot) carries these too. The setter refuses values that are not
+ * finite or a quaternion that is not a rotation up to rounding, wakes
+ * nobody and leaves velocities and rest alone. */
+G_GNUC_INTERNAL gboolean lrg_dyn_get_body_exact_pose (LrgDynamicsWorld *self, guint body_id, gfloat *center,
+                                                      gfloat *orientation);
+G_GNUC_INTERNAL gboolean lrg_dyn_set_body_exact_pose (LrgDynamicsWorld *self, guint body_id, const gfloat *center,
+                                                      const gfloat *orientation);
+
 /* Refresh body->inv_inertia = R * inv_inertia_local * R^T. */
 G_GNUC_INTERNAL void lrg_dyn_solver_body_update_inertia (LrgSolverBody *body);
 

@@ -12,6 +12,12 @@
  * restore keeps them out, older states are refused), members removed
  * before the structure stands, determinism of a grown structure, and the
  * destructible-mesh3d component's late joiners.
+ *
+ * 0.17: one member restored in place (undamaged, damaged, partly and
+ * fully fallen; bonded like a member joining at that moment; the other
+ * members untouched; an ordinary state for save, load and rollback; two
+ * peers equal; refusals), the per-member state and integrity, and
+ * member-state-changed (order, never inside damage or a step).
  */
 
 #include <glib.h>
@@ -924,6 +930,1122 @@ test_component_refused_join (void)
 	g_assert_cmpuint (anchored, >, 0);
 }
 
+/* ==========================================================================
+ * Restoring one member in place (0.17): lrg_destructible_mesh_restore_part(),
+ * lrg_destructible_structure_restore_member(), the per-member state and
+ * integrity, member-state-changed.
+ * ========================================================================== */
+
+/* A house of the kit, standing in a scene. */
+typedef struct
+{
+	Kit                       k;
+	Scene                     sc;
+	LrgDestructibleStructure *st;
+	LrgDestructibleMesh      *mesh;
+} House;
+
+static void
+house_init (House   *h,
+            gdouble  strength_scale)
+{
+	kit_init (&h->k);
+	scene_init (&h->sc);
+	h->st = lrg_destructible_structure_new ("house");
+	g_assert_true (lrg_destructible_structure_add_member (h->st, "floor", h->k.slab, h->k.concrete, h->k.m_slab, NULL));
+	g_assert_true (lrg_destructible_structure_add_member (h->st, "wall", h->k.wall, h->k.concrete, h->k.m_wall, NULL));
+	g_assert_true (lrg_destructible_structure_add_member (h->st, "roof", h->k.roof, h->k.concrete, h->k.m_roof, NULL));
+	h->mesh = lrg_destructible_structure_get_mesh (h->st);
+	g_object_set (h->mesh, "strength-scale", strength_scale, NULL);
+	g_assert_true (lrg_destruction_world_add (h->sc.world, LRG_DESTRUCTIBLE (h->mesh), NULL));
+	scene_step (&h->sc, 20);
+}
+
+static void
+house_clear (House *h)
+{
+	lrg_destruction_world_remove (h->sc.world, LRG_DESTRUCTIBLE (h->mesh));
+	g_clear_object (&h->st);
+	scene_clear (&h->sc);
+	kit_clear (&h->k);
+}
+
+static void
+house_blast (House   *h,
+             gdouble  x,
+             gdouble  y,
+             gdouble  z,
+             gdouble  radius,
+             gdouble  energy)
+{
+	gdouble                   at[3];
+	g_autoptr(LrgDamageEvent) ev = NULL;
+
+	at[0] = x;
+	at[1] = y;
+	at[2] = z;
+	ev = lrg_damage_event_new_explosion (at, radius, energy);
+	g_assert_true (lrg_destruction_world_apply_damage (h->sc.world, ev, NULL));
+}
+
+/* The three ways the wall is brought down in these tests. */
+static void
+house_damage_wall (House *h)
+{
+	/* real strengths: nine of the wall's twelve chunks are shot away,
+	 * nothing has fallen yet */
+	house_blast (h, 0.0, 1.9, 0.3, 0.8, 2.0e6);
+}
+
+static void
+house_drop_part_of_wall (House *h)
+{
+	/* the same shot, then time: what is left of the wall's top falls
+	 * in one cluster with the roof on it */
+	house_damage_wall (h);
+	scene_step (&h->sc, 30);
+}
+
+/* part_range:
+ * The chunks of a member. */
+static void
+part_range (House       *h,
+            const gchar *name,
+            guint       *first,
+            guint       *count)
+{
+	guint part = lrg_destructible_structure_get_member_part (h->st, name);
+
+	g_assert_cmpuint (part, !=, LRG_STRESS_SOLVER_NONE);
+	g_assert_true (lrg_destructible_mesh_get_part_chunks (h->mesh, part, first, count));
+}
+
+/* picture_of:
+ * Everything the public API tells about the chunks @first .. @first +
+ * @count - 1 and about the nodes and bonds of the stress graph that do
+ * not touch the chunks @skip_first .. @skip_first + @skip_count - 1, as
+ * bytes: two pictures are equal when nothing of it changed. */
+static GByteArray *
+picture_of (LrgDestructibleMesh *mesh,
+            guint                first,
+            guint                count,
+            guint                skip_first,
+            guint                skip_count)
+{
+	LrgStressSolver *s = lrg_destructible_mesh_get_stress_solver (mesh);
+	GByteArray      *out = g_byte_array_new ();
+	guint            i;
+
+	for (i = first; i < first + count; i++)
+	{
+		guint8   state = (guint8) lrg_destructible_mesh_get_chunk_state (mesh, i);
+		gdouble  health[2] = { 0.0, 0.0 };
+		gfloat   m[16];
+		guint    body = 0;
+		guint8   has_body = lrg_destructible_mesh_get_chunk_body (mesh, i, &body) ? 1 : 0;
+		gdouble  x[3] = { 0.0, 0.0, 0.0 };
+		guint8   flags = (guint8) ((lrg_stress_solver_is_node_removed (s, i) ? 1 : 0) |
+		                           (lrg_stress_solver_is_node_anchored (s, i) ? 2 : 0));
+
+		memset (m, 0, sizeof (m));
+		health[0] = lrg_destructible_mesh_get_chunk_health (mesh, i, &health[1]);
+		lrg_destructible_mesh_get_chunk_matrix (mesh, i, m);
+		lrg_stress_solver_get_node_position (s, i, x);
+		g_byte_array_append (out, &state, 1);
+		g_byte_array_append (out, (const guint8 *) health, sizeof (health));
+		g_byte_array_append (out, (const guint8 *) m, sizeof (m));
+		g_byte_array_append (out, &has_body, 1);
+		g_byte_array_append (out, (const guint8 *) &body, sizeof (body));
+		g_byte_array_append (out, (const guint8 *) x, sizeof (x));
+		g_byte_array_append (out, &flags, 1);
+	}
+	for (i = 0; i < lrg_stress_solver_get_bond_count (s); i++)
+	{
+		guint   a = 0;
+		guint   b = 0;
+		gdouble v[13];
+		guint8  broken = lrg_stress_solver_is_bond_broken (s, i) ? 1 : 0;
+
+		g_assert_true (lrg_stress_solver_get_bond_nodes (s, i, &a, &b));
+		if ((a >= skip_first && a < skip_first + skip_count) || (b >= skip_first && b < skip_first + skip_count))
+			continue;
+		memset (v, 0, sizeof (v));
+		lrg_stress_solver_get_bond_frame (s, i, v, v + 3, v + 6);
+		lrg_stress_solver_get_bond_force (s, i, v + 7, v + 10);
+		g_byte_array_append (out, &broken, 1);
+		g_byte_array_append (out, (const guint8 *) v, sizeof (v));
+	}
+	return out;
+}
+
+/* live_bonds_of:
+ * The whole (unbroken) bonds that end at a chunk of @first .. @first +
+ * @count - 1, as sorted strings: each end named by its index inside the
+ * range ("p3") or its chunk index outside it ("c17"), then the bond's
+ * area and where it is. A part restored in place and a new part joined
+ * at the same place give the same list when they are bonded alike. */
+static GPtrArray *
+live_bonds_of (LrgDestructibleMesh *mesh,
+               guint                first,
+               guint                count)
+{
+	LrgStressSolver *s = lrg_destructible_mesh_get_stress_solver (mesh);
+	GPtrArray       *out = g_ptr_array_new_with_free_func (g_free);
+	guint            i;
+
+	for (i = 0; i < lrg_stress_solver_get_bond_count (s); i++)
+	{
+		g_autofree gchar *ea = NULL;
+		g_autofree gchar *eb = NULL;
+		guint             a = 0;
+		guint             b = 0;
+		gboolean          a_in;
+		gboolean          b_in;
+		gdouble           c[3];
+		gdouble           area = 0.0;
+		gdouble           force[3];
+		gdouble           moment[3];
+
+		g_assert_true (lrg_stress_solver_get_bond_nodes (s, i, &a, &b));
+		a_in = a >= first && a < first + count;
+		b_in = b >= first && b < first + count;
+		if ((!a_in && !b_in) || lrg_stress_solver_is_bond_broken (s, i))
+			continue;
+		ea = a_in ? g_strdup_printf ("p%04u", a - first) : g_strdup_printf ("c%04u", a);
+		eb = b_in ? g_strdup_printf ("p%04u", b - first) : g_strdup_printf ("c%04u", b);
+		g_assert_true (lrg_stress_solver_get_bond_frame (s, i, c, NULL, &area));
+		/* a bond made or mended this moment carries nothing yet */
+		g_assert_true (lrg_stress_solver_get_bond_force (s, i, force, moment));
+		g_assert_cmpfloat (force[0], ==, 0.0);
+		g_assert_cmpfloat (force[1], ==, 0.0);
+		g_assert_cmpfloat (force[2], ==, 0.0);
+		g_assert_cmpfloat (moment[0], ==, 0.0);
+		g_ptr_array_add (out, g_strdup_printf ("%s %s %.6f @ %.5f %.5f %.5f", strcmp (ea, eb) < 0 ? ea : eb,
+		                                       strcmp (ea, eb) < 0 ? eb : ea, area, c[0], c[1], c[2]));
+	}
+	g_ptr_array_sort_values (out, (GCompareFunc) g_strcmp0);
+	return out;
+}
+
+/* expect_integrity:
+ * A member's integrity, worked out here from its chunks: the health of
+ * the attached ones over the full health of all. */
+static gdouble
+expect_integrity (House       *h,
+                  const gchar *name)
+{
+	guint   first;
+	guint   count;
+	guint   i;
+	gdouble have = 0.0;
+	gdouble whole = 0.0;
+
+	part_range (h, name, &first, &count);
+	for (i = first; i < first + count; i++)
+	{
+		gdouble full = 0.0;
+		gdouble health = lrg_destructible_mesh_get_chunk_health (h->mesh, i, &full);
+
+		whole += full;
+		if (lrg_destructible_mesh_get_chunk_state (h->mesh, i) == LRG_DESTRUCTION_CHUNK_ATTACHED)
+			have += CLAMP (health, 0.0, full);
+	}
+	return have / whole;
+}
+
+/* assert_member_whole:
+ * Every chunk of the member stands at its rest place with full health
+ * and a static body, and its node is in the graph. */
+static void
+assert_member_whole (House       *h,
+                     const gchar *name)
+{
+	LrgStressSolver *s = lrg_destructible_mesh_get_stress_solver (h->mesh);
+	guint            part = lrg_destructible_structure_get_member_part (h->st, name);
+	guint            first;
+	guint            count;
+	guint            i;
+
+	part_range (h, name, &first, &count);
+	for (i = first; i < first + count; i++)
+	{
+		gdouble full = 0.0;
+		gfloat  m[16];
+		gfloat  com[3];
+		guint   body = 0;
+		LrgDynamicsBodyKind type = LRG_DYNAMICS_BODY_DYNAMIC;
+
+		g_assert_cmpint (lrg_destructible_mesh_get_chunk_state (h->mesh, i), ==, LRG_DESTRUCTION_CHUNK_ATTACHED);
+		g_assert_cmpfloat (lrg_destructible_mesh_get_chunk_health (h->mesh, i, &full), ==, full);
+		g_assert_false (lrg_stress_solver_is_node_removed (s, i));
+		g_assert_true (lrg_destructible_mesh_get_chunk_body (h->mesh, i, &body));
+		g_assert_true (lrg_dynamics_world_get_body_kind (h->sc.dyn, body, &type, NULL));
+		g_assert_cmpint (type, ==, LRG_DYNAMICS_BODY_STATIC);
+		/* at rest: the part's matrix moved to the chunk's centre */
+		g_assert_true (lrg_destructible_mesh_get_chunk_matrix (h->mesh, i, m));
+		lrg_fracture_chunk_get_center_of_mass (lrg_destructible_mesh_get_chunk (h->mesh, i, NULL), com);
+		g_assert_cmpfloat_with_epsilon (m[13], com[1] + (g_str_equal (name, "wall") ? h->k.m_wall[13]
+		                                                 : g_str_equal (name, "roof") ? h->k.m_roof[13]
+		                                                 : h->k.m_slab[13]), 1.0e-4);
+	}
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h->st, name, LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  count);
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h->st, name), ==, 1.0);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (h->st, name), ==, LRG_DESTRUCTIBLE_STATE_INTACT);
+	g_assert_false (lrg_destructible_mesh_is_part_removed (h->mesh, part));
+}
+
+/* state_bytes / state_load:
+ * The saved state of a mesh or of a destruction world. */
+static GBytes *
+state_bytes (gpointer stateful)
+{
+	g_autoptr(LrgStateBuffer) buf = lrg_state_buffer_new ();
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (stateful), buf);
+	return lrg_state_buffer_to_bytes (buf);
+}
+
+static gboolean
+state_load (gpointer   stateful,
+            GBytes    *bytes,
+            GError   **error)
+{
+	g_autoptr(LrgStateBuffer) buf = lrg_state_buffer_new_from_bytes (bytes);
+
+	return lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (stateful), buf, error);
+}
+
+/* An undamaged member: restoring it changes no chunk, no part, no
+ * bond's being; the structure stands as before. */
+static void
+test_restore_undamaged (void)
+{
+	House                h;
+	g_autoptr(GError)    error = NULL;
+	g_autoptr(GPtrArray) before = NULL;
+	g_autoptr(GPtrArray) after = NULL;
+	guint                parts;
+	guint                chunks;
+	guint                bonds;
+	guint                whole;
+	guint                pieces;
+	guint                i;
+
+	house_init (&h, 1.0);
+	parts = lrg_destructible_mesh_get_part_count (h.mesh);
+	chunks = lrg_destructible_mesh_get_chunk_count (h.mesh);
+	bonds = lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (h.mesh));
+	whole = lrg_stress_solver_get_unbroken_count (lrg_destructible_mesh_get_stress_solver (h.mesh));
+	pieces = lrg_debris_manager_get_piece_count (lrg_destruction_world_get_debris_manager (h.sc.world));
+	before = bond_pairs (h.mesh);
+
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (h.mesh), ==, parts);
+	g_assert_cmpuint (lrg_destructible_mesh_get_chunk_count (h.mesh), ==, chunks);
+	g_assert_cmpuint (lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (h.mesh)), ==, bonds);
+	/* bonds of the wall that gave under load while it settled are
+	 * whole again (a wall joining now would have them whole); no other
+	 * bond changed */
+	g_assert_cmpuint (lrg_stress_solver_get_unbroken_count (lrg_destructible_mesh_get_stress_solver (h.mesh)), >=,
+	                  whole);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_count (lrg_destruction_world_get_debris_manager (h.sc.world)), ==,
+	                  pieces);
+	after = bond_pairs (h.mesh);
+	g_assert_cmpuint (before->len, ==, after->len);
+	for (i = 0; i < before->len; i++)
+		g_assert_cmpstr (g_ptr_array_index (before, i), ==, g_ptr_array_index (after, i));
+	assert_member_whole (&h, "floor");
+	assert_member_whole (&h, "wall");
+	assert_member_whole (&h, "roof");
+	g_assert_cmpint (lrg_destructible_get_state (LRG_DESTRUCTIBLE (h.mesh)), ==, LRG_DESTRUCTIBLE_STATE_INTACT);
+
+	/* it settles again and stands; nothing to report */
+	scene_step (&h.sc, 60);
+	g_assert_cmpuint (lrg_destructible_mesh_count_chunks (h.mesh, LRG_DESTRUCTION_CHUNK_ATTACHED), ==, chunks);
+	g_assert_cmpuint (lrg_destructible_structure_update (h.st), ==, 0);
+	house_clear (&h);
+}
+
+/* A damaged member (chunks shot away, the rest worn): whole again in
+ * place, no new part, and nothing of the other members has changed. */
+static void
+test_restore_damaged (void)
+{
+	House                 h;
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(GByteArray) floor_before = NULL;
+	g_autoptr(GByteArray) floor_after = NULL;
+	g_autoptr(GByteArray) roof_before = NULL;
+	g_autoptr(GByteArray) roof_after = NULL;
+	guint                 wf;
+	guint                 wn;
+	guint                 ff;
+	guint                 fn;
+	guint                 rf;
+	guint                 rn;
+	guint                 parts;
+	guint                 chunks;
+	guint                 bonds;
+	guint                 revision_wall;
+	guint                 revision_floor;
+	LrgDestructibleState  overall;
+
+	house_init (&h, 1.0);
+	part_range (&h, "floor", &ff, &fn);
+	part_range (&h, "wall", &wf, &wn);
+	part_range (&h, "roof", &rf, &rn);
+	house_damage_wall (&h);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_GONE), >, 0);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_ATTACHED), >,
+	                  0);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (h.st, "wall"), ==, LRG_DESTRUCTIBLE_STATE_BROKEN);
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "wall"), <, 1.0);
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "wall"), ==,
+	                   expect_integrity (&h, "wall"));
+
+	parts = lrg_destructible_mesh_get_part_count (h.mesh);
+	chunks = lrg_destructible_mesh_get_chunk_count (h.mesh);
+	bonds = lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (h.mesh));
+	floor_before = picture_of (h.mesh, ff, fn, wf, wn);
+	roof_before = picture_of (h.mesh, rf, rn, wf, wn);
+	revision_wall = lrg_destructible_mesh_get_part_revision (h.mesh, 1);
+	revision_floor = lrg_destructible_mesh_get_part_revision (h.mesh, 0);
+	overall = lrg_destructible_get_state (LRG_DESTRUCTIBLE (h.mesh));
+	g_assert_cmpint (overall, ==, LRG_DESTRUCTIBLE_STATE_BROKEN);
+
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", &error));
+	g_assert_no_error (error);
+
+	/* the same parts, chunks and graph; the wall whole */
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (h.mesh), ==, parts);
+	g_assert_cmpuint (lrg_destructible_mesh_get_chunk_count (h.mesh), ==, chunks);
+	g_assert_cmpuint (lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (h.mesh)), ==, bonds);
+	g_assert_cmpuint (lrg_destructible_structure_get_member_part (h.st, "wall"), ==, 1);
+	g_assert_cmpuint (lrg_destructible_structure_get_member_count (h.st), ==, 3);
+	assert_member_whole (&h, "wall");
+	g_assert_cmpuint (lrg_destructible_mesh_get_shard_count (h.mesh), ==, 0);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_count (lrg_destruction_world_get_debris_manager (h.sc.world)), ==,
+	                  0);
+	/* the part's revision moved, the others' did not */
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_revision (h.mesh, 1), !=, revision_wall);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_revision (h.mesh, 0), ==, revision_floor);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_revision (h.mesh, 99), ==, 0);
+
+	/* floor and roof: byte for byte what they were, with every bond
+	 * that does not end at the wall */
+	floor_after = picture_of (h.mesh, ff, fn, wf, wn);
+	roof_after = picture_of (h.mesh, rf, rn, wf, wn);
+	g_assert_cmpmem (floor_before->data, floor_before->len, floor_after->data, floor_after->len);
+	g_assert_cmpmem (roof_before->data, roof_before->len, roof_after->data, roof_after->len);
+
+	/* the overall state follows */
+	g_assert_cmpint (lrg_destructible_get_state (LRG_DESTRUCTIBLE (h.mesh)), ==, LRG_DESTRUCTIBLE_STATE_INTACT);
+
+	/* and it stands */
+	scene_step (&h.sc, 90);
+	assert_member_whole (&h, "wall");
+	assert_member_whole (&h, "roof");
+	assert_member_whole (&h, "floor");
+	house_clear (&h);
+}
+
+/* A member part of which fell in a cluster shared with another member:
+ * its own chunks stand again and its debris is gone; the other member's
+ * chunks keep falling where they were. */
+static void
+test_restore_partly_fallen (void)
+{
+	House                 h;
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(GByteArray) floor_before = NULL;
+	g_autoptr(GByteArray) floor_after = NULL;
+	g_autofree gfloat    *roof_at = NULL;
+	guint                 wf;
+	guint                 wn;
+	guint                 ff;
+	guint                 fn;
+	guint                 rf;
+	guint                 rn;
+	guint                 parts;
+	guint                 bonds;
+	guint                 i;
+	guint                 k;
+
+	house_init (&h, 1.0);
+	part_range (&h, "floor", &ff, &fn);
+	part_range (&h, "wall", &wf, &wn);
+	part_range (&h, "roof", &rf, &rn);
+	house_drop_part_of_wall (&h);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_FALLING), >,
+	                  0);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "roof", LRG_DESTRUCTION_CHUNK_FALLING), ==,
+	                  rn);
+	/* one cluster holds the wall's top and the roof */
+	g_assert_cmpuint (lrg_destructible_mesh_get_cluster_count (h.mesh), ==, 1);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (h.st, "roof"), ==, LRG_DESTRUCTIBLE_STATE_DESTROYED);
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "roof"), ==, 0.0);
+
+	parts = lrg_destructible_mesh_get_part_count (h.mesh);
+	bonds = lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (h.mesh));
+	floor_before = picture_of (h.mesh, ff, fn, wf, wn);
+	roof_at = g_new0 (gfloat, 16 * rn);
+	for (i = 0; i < rn; i++)
+		g_assert_true (lrg_destructible_mesh_get_chunk_matrix (h.mesh, rf + i, roof_at + 16 * i));
+
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (h.mesh), ==, parts);
+	g_assert_cmpuint (lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (h.mesh)), ==, bonds);
+	assert_member_whole (&h, "wall");
+
+	/* the floor: untouched byte for byte */
+	floor_after = picture_of (h.mesh, ff, fn, wf, wn);
+	g_assert_cmpmem (floor_before->data, floor_before->len, floor_after->data, floor_after->len);
+
+	/* the roof: still falling, each chunk where it was (the cluster
+	 * was formed again without the wall's chunks), on a dynamic body,
+	 * not bonded to the wall that stands again */
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "roof", LRG_DESTRUCTION_CHUNK_FALLING), ==,
+	                  rn);
+	g_assert_cmpuint (lrg_destructible_mesh_get_cluster_count (h.mesh), ==, 1);
+	for (i = 0; i < rn; i++)
+	{
+		gfloat              m[16];
+		guint               body = 0;
+		LrgDynamicsBodyKind type = LRG_DYNAMICS_BODY_STATIC;
+
+		g_assert_true (lrg_destructible_mesh_get_chunk_matrix (h.mesh, rf + i, m));
+		for (k = 0; k < 16; k++)
+			g_assert_cmpfloat_with_epsilon (m[k], roof_at[16 * i + k], 1.0e-4);
+		g_assert_true (lrg_destructible_mesh_get_chunk_body (h.mesh, rf + i, &body));
+		g_assert_true (lrg_dynamics_world_get_body_kind (h.sc.dyn, body, &type, NULL));
+		g_assert_cmpint (type, ==, LRG_DYNAMICS_BODY_DYNAMIC);
+	}
+	{
+		LrgStressSolver *s = lrg_destructible_mesh_get_stress_solver (h.mesh);
+
+		for (i = 0; i < lrg_stress_solver_get_bond_count (s); i++)
+		{
+			guint a = 0;
+			guint b = 0;
+
+			lrg_stress_solver_get_bond_nodes (s, i, &a, &b);
+			if (((a >= wf && a < wf + wn) && (b >= rf && b < rf + rn)) ||
+			    ((b >= wf && b < wf + wn) && (a >= rf && a < rf + rn)))
+				g_assert_true (lrg_stress_solver_is_bond_broken (s, i));
+		}
+	}
+	/* the debris manager holds the roof's one cluster and nothing of
+	 * the wall */
+	g_assert_cmpuint (lrg_debris_manager_get_piece_count (lrg_destruction_world_get_debris_manager (h.sc.world)), ==,
+	                  1);
+	g_assert_cmpuint (lrg_destructible_mesh_get_shard_count (h.mesh), ==, 0);
+
+	/* the simulation goes on: the roof comes down on the wall, nothing
+	 * of the wall is debris unless the roof breaks it */
+	scene_step (&h.sc, 120);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  wn);
+	house_clear (&h);
+}
+
+/* A member none of whose chunks stands: destroyed, integrity 0; the
+ * restore gives all of it back, bonded to what is left of the floor. */
+static void
+test_restore_fully_fallen (void)
+{
+	House             h;
+	g_autoptr(GError) error = NULL;
+	guint             wf;
+	guint             wn;
+	guint             floor_standing;
+	guint             parts;
+
+	house_init (&h, 0.05);
+	part_range (&h, "wall", &wf, &wn);
+	house_blast (&h, 1.0, 1.0, 0.3, 1.0, 6.0e6);
+	scene_step (&h.sc, 45);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  0);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_FALLING), >,
+	                  0);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_GONE), >, 0);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (h.st, "wall"), ==, LRG_DESTRUCTIBLE_STATE_DESTROYED);
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "wall"), ==, 0.0);
+	floor_standing = lrg_destructible_structure_count_member_chunks (h.st, "floor", LRG_DESTRUCTION_CHUNK_ATTACHED);
+	g_assert_cmpuint (floor_standing, >, 0);
+	g_assert_cmpuint (floor_standing, <, lrg_fracture_get_chunk_count (h.k.slab));
+	parts = lrg_destructible_mesh_get_part_count (h.mesh);
+
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (h.mesh), ==, parts);
+	assert_member_whole (&h, "wall");
+	/* the floor's damage is still there */
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "floor", LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  floor_standing);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (h.st, "floor"), ==, LRG_DESTRUCTIBLE_STATE_BROKEN);
+	{
+		/* bonded to floor chunks that stand, to none that are gone */
+		LrgStressSolver *s = lrg_destructible_mesh_get_stress_solver (h.mesh);
+		guint            to_standing = 0;
+		guint            i;
+
+		for (i = 0; i < lrg_stress_solver_get_bond_count (s); i++)
+		{
+			guint a = 0;
+			guint b = 0;
+			guint other;
+
+			lrg_stress_solver_get_bond_nodes (s, i, &a, &b);
+			if ((a >= wf && a < wf + wn) == (b >= wf && b < wf + wn))
+				continue;
+			other = (a >= wf && a < wf + wn) ? b : a;
+			if (lrg_destructible_mesh_get_chunk_state (h.mesh, other) == LRG_DESTRUCTION_CHUNK_ATTACHED)
+			{
+				g_assert_false (lrg_stress_solver_is_bond_broken (s, i));
+				to_standing++;
+			}
+			else
+				g_assert_true (lrg_stress_solver_is_bond_broken (s, i));
+		}
+		g_assert_cmpuint (to_standing, >, 0);
+	}
+	/* restoring the floor too gives the house its foot back */
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "floor", &error));
+	assert_member_whole (&h, "floor");
+	g_object_set (h.mesh, "strength-scale", 1.0, NULL);
+	/* (debris still lying about may scratch it: only that it stands) */
+	scene_step (&h.sc, 60);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "floor", LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  lrg_fracture_get_chunk_count (h.k.slab));
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  wn);
+	house_clear (&h);
+}
+
+/* bonds_like_a_join:
+ * The same history twice; then one house restores its wall, the other
+ * takes the wall out and joins a new one at the same place. The live
+ * bonds of the restored wall are the live bonds of the joined wall. */
+static void
+bonds_like_a_join (void (*damage) (House *h))
+{
+	House                restored;
+	House                joined;
+	g_autoptr(GError)    error = NULL;
+	g_autoptr(GPtrArray) a = NULL;
+	g_autoptr(GPtrArray) b = NULL;
+	guint                wf;
+	guint                wn;
+	guint                nf;
+	guint                nn;
+	guint                parts;
+	guint                i;
+
+	house_init (&restored, 1.0);
+	house_init (&joined, 1.0);
+	damage (&restored);
+	damage (&joined);
+	part_range (&restored, "wall", &wf, &wn);
+	parts = lrg_destructible_mesh_get_part_count (restored.mesh);
+
+	g_assert_true (lrg_destructible_structure_restore_member (restored.st, "wall", &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_destructible_structure_remove_member (joined.st, "wall"));
+	g_assert_true (lrg_destructible_structure_add_member (joined.st, "wall", joined.k.wall, joined.k.concrete,
+	                                                      joined.k.m_wall, &error));
+	g_assert_no_error (error);
+	part_range (&joined, "wall", &nf, &nn);
+	g_assert_cmpuint (nn, ==, wn);
+
+	/* the join made a part; the restore did not */
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (restored.mesh), ==, parts);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (joined.mesh), ==, parts + 1);
+
+	a = live_bonds_of (restored.mesh, wf, wn);
+	b = live_bonds_of (joined.mesh, nf, nn);
+	g_test_message ("live bonds of the wall: %u restored, %u joined", a->len, b->len);
+	g_assert_cmpuint (a->len, >, lrg_fracture_get_bond_count (restored.k.wall));
+	g_assert_cmpuint (a->len, ==, b->len);
+	for (i = 0; i < a->len; i++)
+		g_assert_cmpstr (g_ptr_array_index (a, i), ==, g_ptr_array_index (b, i));
+
+	/* and the same anchoring (none: the wall stands on the floor) */
+	for (i = 0; i < wn; i++)
+		g_assert_cmpint (lrg_stress_solver_is_node_anchored (lrg_destructible_mesh_get_stress_solver (restored.mesh),
+		                                                     wf + i), ==,
+		                 lrg_stress_solver_is_node_anchored (lrg_destructible_mesh_get_stress_solver (joined.mesh),
+		                                                     nf + i));
+	house_clear (&restored);
+	house_clear (&joined);
+}
+
+static void
+test_restore_bonds_like_join (void)
+{
+	bonds_like_a_join (house_damage_wall);
+	bonds_like_a_join (house_drop_part_of_wall);
+}
+
+/* An anchored member is anchored again as a join would anchor it, and a
+ * member that joined beside damage is bonded to its neighbour once the
+ * neighbour is restored, without the graph growing. */
+static void
+test_restore_beside_damage (void)
+{
+	Kit                                 k;
+	Scene                               sc;
+	g_autoptr(LrgDestructibleStructure) st = lrg_destructible_structure_new ("grown");
+	g_autoptr(LrgDestructibleStructure) built = lrg_destructible_structure_new ("built");
+	g_autoptr(LrgDamageEvent)           ev = NULL;
+	g_autoptr(GPtrArray)                pg = NULL;
+	g_autoptr(GPtrArray)                pb = NULL;
+	g_autoptr(GError)                   error = NULL;
+	const gdouble                       at[3] = { 0.0, 0.5, 0.0 };
+	LrgDestructibleMesh                *mesh;
+	LrgStressSolver                    *s;
+	LrgStressSolver                    *sb;
+	guint                               slab_n;
+	guint                               anchored_before = 0;
+	guint                               anchored_after = 0;
+	guint                               bonds;
+	guint                               whole_damaged;
+	guint                               latent = 0;
+	guint                               i;
+
+	kit_init (&k);
+	scene_init (&sc);
+	slab_n = lrg_fracture_get_chunk_count (k.slab);
+
+	/* the floor alone; its middle is shot away */
+	g_assert_true (lrg_destructible_structure_add_member (st, "floor", k.slab, k.concrete, k.m_slab, NULL));
+	mesh = lrg_destructible_structure_get_mesh (st);
+	g_assert_true (lrg_destruction_world_add (sc.world, LRG_DESTRUCTIBLE (mesh), NULL));
+	s = lrg_destructible_mesh_get_stress_solver (mesh);
+	for (i = 0; i < slab_n; i++)
+		anchored_before += lrg_stress_solver_is_node_anchored (s, i) ? 1 : 0;
+	g_assert_cmpuint (anchored_before, ==, slab_n);
+	ev = lrg_damage_event_new_explosion (at, 0.9, 4.0e6);
+	g_assert_true (lrg_destruction_world_apply_damage (sc.world, ev, NULL));
+	scene_step (&sc, 5);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (st, "floor", LRG_DESTRUCTION_CHUNK_GONE), >, 0);
+
+	/* the wall joins beside the damage: bonded only to floor chunks
+	 * that stand */
+	g_assert_true (lrg_destructible_structure_add_member (st, "wall", k.wall, k.concrete, k.m_wall, NULL));
+	bonds = lrg_stress_solver_get_bond_count (s);
+	whole_damaged = lrg_stress_solver_get_unbroken_count (s);
+	for (i = 0; i < bonds; i++)
+	{
+		guint a = 0;
+		guint b = 0;
+
+		lrg_stress_solver_get_bond_nodes (s, i, &a, &b);
+		if (lrg_destructible_mesh_get_chunk_state (mesh, a) != LRG_DESTRUCTION_CHUNK_ATTACHED ||
+		    lrg_destructible_mesh_get_chunk_state (mesh, b) != LRG_DESTRUCTION_CHUNK_ATTACHED)
+		{
+			g_assert_true (lrg_stress_solver_is_bond_broken (s, i));
+			/* a wall chunk over a floor chunk that is gone: the pair
+			 * has its (broken) place in the graph */
+			latent += (a < slab_n) != (b < slab_n) ? 1 : 0;
+		}
+	}
+	g_test_message ("wall chunks over missing floor chunks: %u", latent);
+	g_assert_cmpuint (latent, >, 0);
+
+	/* the floor is repaired: anchored again, bonded to the wall that
+	 * joined while it was down, and the graph is the one of a house
+	 * built whole: same bonds, none added, all of them whole */
+	g_assert_true (lrg_destructible_structure_restore_member (st, "floor", &error));
+	g_assert_no_error (error);
+	for (i = 0; i < slab_n; i++)
+		anchored_after += lrg_stress_solver_is_node_anchored (s, i) ? 1 : 0;
+	g_assert_cmpuint (anchored_after, ==, slab_n);
+	g_assert_cmpuint (lrg_stress_solver_get_bond_count (s), ==, bonds);
+	g_assert_cmpuint (lrg_stress_solver_get_unbroken_count (s), >, whole_damaged);
+
+	g_assert_true (lrg_destructible_structure_add_member (built, "floor", k.slab, k.concrete, k.m_slab, NULL));
+	g_assert_true (lrg_destructible_structure_add_member (built, "wall", k.wall, k.concrete, k.m_wall, NULL));
+	g_assert_true (lrg_destructible_mesh_prepare (lrg_destructible_structure_get_mesh (built), NULL));
+	sb = lrg_destructible_mesh_get_stress_solver (lrg_destructible_structure_get_mesh (built));
+	g_assert_cmpuint (lrg_stress_solver_get_bond_count (s), ==, lrg_stress_solver_get_bond_count (sb));
+	g_assert_cmpuint (lrg_stress_solver_get_unbroken_count (s), ==, lrg_stress_solver_get_unbroken_count (sb));
+	pg = bond_pairs (mesh);
+	pb = bond_pairs (lrg_destructible_structure_get_mesh (built));
+	g_assert_cmpuint (pg->len, ==, pb->len);
+	for (i = 0; i < pg->len; i++)
+		g_assert_cmpstr (g_ptr_array_index (pg, i), ==, g_ptr_array_index (pb, i));
+	/* bond for bond, in the same order: a state of the one fits the
+	 * other */
+	for (i = 0; i < bonds; i++)
+	{
+		guint a = 0;
+		guint b = 0;
+		guint c = 0;
+		guint d = 0;
+
+		lrg_stress_solver_get_bond_nodes (s, i, &a, &b);
+		lrg_stress_solver_get_bond_nodes (sb, i, &c, &d);
+		g_assert_cmpuint (a, ==, c);
+		g_assert_cmpuint (b, ==, d);
+	}
+
+	scene_step (&sc, 60);
+	g_assert_cmpuint (lrg_destructible_mesh_count_chunks (mesh, LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  lrg_destructible_mesh_get_chunk_count (mesh));
+	lrg_destruction_world_remove (sc.world, LRG_DESTRUCTIBLE (mesh));
+	scene_clear (&sc);
+	kit_clear (&k);
+}
+
+/* A restore is an ordinary state change: a state from before it loads
+ * after it (the damage is back, byte for byte), a state from after it
+ * loads over the damage (whole again, byte for byte), in the object and
+ * in the world (rollback). */
+static void
+test_restore_state_round_trip (void)
+{
+	House             h;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) damaged = NULL;
+	g_autoptr(GBytes) repaired = NULL;
+	g_autoptr(GBytes) again = NULL;
+	g_autoptr(GBytes) world_damaged = NULL;
+	g_autoptr(GBytes) world_now = NULL;
+	guint64           sum_damaged;
+	guint64           sum_repaired;
+	gdouble           integrity;
+	guint             wall_standing;
+
+	house_init (&h, 1.0);
+	house_drop_part_of_wall (&h);
+	damaged = state_bytes (h.mesh);
+	world_damaged = state_bytes (h.sc.world);
+	sum_damaged = lrg_destruction_world_checksum (h.sc.world);
+	integrity = lrg_destructible_structure_get_member_integrity (h.st, "wall");
+	wall_standing = lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_ATTACHED);
+
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", &error));
+	g_assert_no_error (error);
+	repaired = state_bytes (h.mesh);
+	sum_repaired = lrg_destruction_world_checksum (h.sc.world);
+	g_assert_false (g_bytes_equal (repaired, damaged));
+	g_assert_cmpuint (sum_repaired, !=, sum_damaged);
+
+	/* back before the repair: the object alone */
+	g_assert_true (state_load (h.mesh, damaged, &error));
+	g_assert_no_error (error);
+	again = state_bytes (h.mesh);
+	g_assert_cmpmem (g_bytes_get_data (again, NULL), g_bytes_get_size (again), g_bytes_get_data (damaged, NULL),
+	                 g_bytes_get_size (damaged));
+	g_clear_pointer (&again, g_bytes_unref);
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "wall"), ==, integrity);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  wall_standing);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (h.st, "wall"), ==, LRG_DESTRUCTIBLE_STATE_BROKEN);
+
+	/* forward again: the repaired state over the damage */
+	g_assert_true (state_load (h.mesh, repaired, &error));
+	g_assert_no_error (error);
+	again = state_bytes (h.mesh);
+	g_assert_cmpmem (g_bytes_get_data (again, NULL), g_bytes_get_size (again), g_bytes_get_data (repaired, NULL),
+	                 g_bytes_get_size (repaired));
+	g_clear_pointer (&again, g_bytes_unref);
+	assert_member_whole (&h, "wall");
+
+	/* a rollback of the whole world across the repair, and the repair
+	 * done again at the same tick: the same world */
+	g_assert_true (state_load (h.sc.world, world_damaged, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_destruction_world_checksum (h.sc.world), ==, sum_damaged);
+	world_now = state_bytes (h.sc.world);
+	g_assert_cmpmem (g_bytes_get_data (world_now, NULL), g_bytes_get_size (world_now),
+	                 g_bytes_get_data (world_damaged, NULL), g_bytes_get_size (world_damaged));
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  wall_standing);
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_destruction_world_checksum (h.sc.world), ==, sum_repaired);
+	again = state_bytes (h.mesh);
+	g_assert_cmpmem (g_bytes_get_data (again, NULL), g_bytes_get_size (again), g_bytes_get_data (repaired, NULL),
+	                 g_bytes_get_size (repaired));
+	scene_step (&h.sc, 30);
+	house_clear (&h);
+}
+
+/* peer_run:
+ * One peer: a house, a shot, a repair at a fixed tick, more ticks.
+ * Returns the mesh state and the world checksum at the end. */
+static GBytes *
+peer_run (guint64 *checksum)
+{
+	House   h;
+	GBytes *out;
+
+	house_init (&h, 1.0);
+	house_drop_part_of_wall (&h);
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", NULL));
+	lrg_destructible_structure_update (h.st);
+	scene_step (&h.sc, 40);
+	house_blast (&h, 1.5, 1.0, 0.3, 0.7, 1.0e6);
+	scene_step (&h.sc, 10);
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "roof", NULL));
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", NULL));
+	scene_step (&h.sc, 25);
+	out = state_bytes (h.mesh);
+	*checksum = lrg_destruction_world_checksum (h.sc.world);
+	house_clear (&h);
+	return out;
+}
+
+/* Two peers that repair at the same ticks hold the same bytes. */
+static void
+test_restore_two_peers (void)
+{
+	guint64           sum_a = 0;
+	guint64           sum_b = 1;
+	g_autoptr(GBytes) a = peer_run (&sum_a);
+	g_autoptr(GBytes) b = peer_run (&sum_b);
+
+	g_assert_cmpmem (g_bytes_get_data (a, NULL), g_bytes_get_size (a), g_bytes_get_data (b, NULL),
+	                 g_bytes_get_size (b));
+	g_assert_cmpuint (sum_a, ==, sum_b);
+}
+
+/* Refusals change nothing: an unknown member, a member that left, an
+ * unknown and a removed part; before the structure stands there is
+ * nothing to restore. */
+static void
+test_restore_refused (void)
+{
+	House                               h;
+	Kit                                 k;
+	g_autoptr(LrgDestructibleStructure) lying = lrg_destructible_structure_new ("unbuilt");
+	g_autoptr(GError)                   error = NULL;
+	g_autoptr(GBytes)                   before = NULL;
+	g_autoptr(GBytes)                   after = NULL;
+	guint                               wall_part;
+
+	house_init (&h, 1.0);
+	house_damage_wall (&h);
+	wall_part = lrg_destructible_structure_get_member_part (h.st, "wall");
+	before = state_bytes (h.mesh);
+
+	g_assert_false (lrg_destructible_structure_restore_member (h.st, "tower", &error));
+	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_NOT_FOUND);
+	g_clear_error (&error);
+	g_assert_false (lrg_destructible_structure_restore_member (h.st, NULL, &error));
+	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_NOT_FOUND);
+	g_clear_error (&error);
+	g_assert_false (lrg_destructible_mesh_restore_part (h.mesh, 99, &error));
+	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_NOT_FOUND);
+	g_clear_error (&error);
+	g_assert_false (lrg_destructible_mesh_restore_part (h.mesh, 99, NULL));
+	after = state_bytes (h.mesh);
+	g_assert_true (g_bytes_equal (before, after));
+	g_clear_pointer (&after, g_bytes_unref);
+	g_clear_pointer (&before, g_bytes_unref);
+
+	/* the wall leaves: no member of that name, and its part never
+	 * stands again */
+	g_assert_true (lrg_destructible_structure_remove_member (h.st, "wall"));
+	before = state_bytes (h.mesh);
+	g_assert_false (lrg_destructible_structure_restore_member (h.st, "wall", &error));
+	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_NOT_FOUND);
+	g_clear_error (&error);
+	g_assert_false (lrg_destructible_mesh_restore_part (h.mesh, wall_part, &error));
+	g_assert_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT);
+	g_clear_error (&error);
+	after = state_bytes (h.mesh);
+	g_assert_true (g_bytes_equal (before, after));
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "wall", LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  0);
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "wall"), ==, 0.0);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (h.st, "wall"), ==, LRG_DESTRUCTIBLE_STATE_DESTROYED);
+	house_clear (&h);
+
+	/* before it stands: whole by definition, a restore does nothing */
+	kit_init (&k);
+	g_assert_true (lrg_destructible_structure_add_member (lying, "floor", k.slab, k.concrete, k.m_slab, NULL));
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (lying, "floor"), ==, 1.0);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (lying, "floor"), ==, LRG_DESTRUCTIBLE_STATE_INTACT);
+	g_assert_true (lrg_destructible_structure_restore_member (lying, "floor", &error));
+	g_assert_no_error (error);
+	g_assert_false (lrg_destructible_structure_is_standing (lying));
+	g_assert_cmpuint (lrg_destructible_structure_update (lying), ==, 0);
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (lying, "nobody"), ==, 0.0);
+	kit_clear (&k);
+}
+
+/* What member-state-changed said, and whether it was said at a moment
+ * it must not be. */
+typedef struct
+{
+	GString                  *log;        /* "name:old>new " per emission */
+	gboolean                  forbidden;  /* set while damage, a step or a restore runs */
+	guint                     violations;
+	LrgDestructibleStructure *drop_from;  /* a handler that removes a member */
+	const gchar              *drop_when;
+	const gchar              *drop_name;
+} Heard;
+
+static void
+on_member_state (LrgDestructibleStructure *st,
+                 const gchar              *name,
+                 LrgDestructibleState      old_state,
+                 LrgDestructibleState      new_state,
+                 gpointer                  data)
+{
+	Heard *heard = data;
+
+	if (heard->forbidden)
+		heard->violations++;
+	g_string_append_printf (heard->log, "%s:%d>%d ", name, (gint) old_state, (gint) new_state);
+	/* the state the signal names is the state the getter gives */
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (st, name), ==, new_state);
+	if (heard->drop_from != NULL && g_str_equal (name, heard->drop_when))
+		g_assert_true (lrg_destructible_structure_remove_member (heard->drop_from, heard->drop_name));
+}
+
+/* member-state-changed: only from update (), never while damage is
+ * applied, a step runs or a member is restored; in the order the
+ * members joined; once per change; a member a handler removed is
+ * skipped. The integrity getter is right at every moment. */
+static void
+test_member_state_signal (void)
+{
+	House             h;
+	Heard             heard;
+	g_autoptr(GError) error = NULL;
+	guint             revision;
+	guint             i;
+
+	memset (&heard, 0, sizeof (heard));
+	heard.log = g_string_new (NULL);
+	house_init (&h, 1.0);
+	g_signal_connect (h.st, "member-state-changed", G_CALLBACK (on_member_state), &heard);
+
+	/* nothing happened: nothing to say, and the revision stands still */
+	revision = lrg_destructible_mesh_get_part_revision (h.mesh, 1);
+	g_assert_cmpuint (lrg_destructible_structure_update (h.st), ==, 0);
+	scene_step (&h.sc, 5);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_revision (h.mesh, 1), ==, revision);
+	g_assert_cmpstr (heard.log->str, ==, "");
+
+	/* damage and steps: silent while they run */
+	heard.forbidden = TRUE;
+	house_damage_wall (&h);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_revision (h.mesh, 1), !=, revision);
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "wall"), ==, expect_integrity (&h, "wall"));
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "floor"), ==, 1.0);
+	for (i = 0; i < 30; i++)
+	{
+		scene_step (&h.sc, 1);
+		/* current after every step, for every member */
+		g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "wall"), ==,
+		                   expect_integrity (&h, "wall"));
+		g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "roof"), ==,
+		                   expect_integrity (&h, "roof"));
+		g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "floor"), ==,
+		                   expect_integrity (&h, "floor"));
+	}
+	heard.forbidden = FALSE;
+	g_assert_cmpstr (heard.log->str, ==, "");
+
+	/* one update: wall then roof (the order they joined), each from
+	 * intact to what it is now; the floor did not change */
+	g_assert_cmpuint (lrg_destructible_structure_update (h.st), ==, 2);
+	g_assert_cmpstr (heard.log->str, ==, "wall:0>2 roof:0>3 ");
+	g_assert_cmpuint (heard.violations, ==, 0);
+	/* said once */
+	g_assert_cmpuint (lrg_destructible_structure_update (h.st), ==, 0);
+	g_string_truncate (heard.log, 0);
+
+	/* a restore says nothing by itself; the next update does */
+	heard.forbidden = TRUE;
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", &error));
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "roof", &error));
+	heard.forbidden = FALSE;
+	g_assert_cmpstr (heard.log->str, ==, "");
+	g_assert_cmpuint (lrg_destructible_structure_update (h.st), ==, 2);
+	g_assert_cmpstr (heard.log->str, ==, "wall:2>0 roof:3>0 ");
+	g_string_truncate (heard.log, 0);
+
+	/* a state passed through between two updates is not reported */
+	house_damage_wall (&h);
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", &error));
+	g_assert_cmpuint (lrg_destructible_structure_update (h.st), ==, 0);
+
+	/* a handler that removes a later member: that member's change is
+	 * not reported (it is no member any more) */
+	scene_step (&h.sc, 60);
+	house_drop_part_of_wall (&h);
+	heard.drop_from = h.st;
+	heard.drop_when = "wall";
+	heard.drop_name = "roof";
+	g_assert_cmpuint (lrg_destructible_structure_update (h.st), ==, 1);
+	g_assert_cmpstr (heard.log->str, ==, "wall:0>2 ");
+	g_assert_false (lrg_destructible_structure_has_member (h.st, "roof"));
+	g_assert_cmpuint (heard.violations, ==, 0);
+	heard.drop_from = NULL;
+
+	/* a loaded state is reported like any change */
+	g_string_truncate (heard.log, 0);
+	{
+		g_autoptr(GBytes) broken = state_bytes (h.mesh);
+
+		g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", &error));
+		g_assert_cmpuint (lrg_destructible_structure_update (h.st), ==, 1);
+		g_assert_cmpstr (heard.log->str, ==, "wall:2>0 ");
+		g_assert_true (state_load (h.mesh, broken, &error));
+		g_assert_no_error (error);
+		g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "wall"), ==,
+		                   expect_integrity (&h, "wall"));
+		g_assert_cmpuint (lrg_destructible_structure_update (h.st), ==, 1);
+		g_assert_cmpstr (heard.log->str, ==, "wall:2>0 wall:0>2 ");
+	}
+	/* and so is lrg_destructible_restore () of the whole structure */
+	g_string_truncate (heard.log, 0);
+	lrg_destructible_restore (LRG_DESTRUCTIBLE (h.mesh));
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "wall"), ==, 1.0);
+	g_assert_cmpuint (lrg_destructible_structure_update (h.st), ==, 1);
+	g_assert_cmpstr (heard.log->str, ==, "wall:2>0 ");
+
+	g_string_free (heard.log, TRUE);
+	house_clear (&h);
+}
+
+/* A worn member (no chunk lost) is damaged, with an integrity between 0
+ * and 1 that is the worn health over the full health. */
+static void
+test_member_integrity_values (void)
+{
+	House   h;
+	gdouble integrity;
+
+	house_init (&h, 1.0);
+	/* a weak shot at the roof: worn, nothing breaks */
+	house_blast (&h, 0.0, 4.2, 0.0, 1.5, 2.0e4);
+	integrity = lrg_destructible_structure_get_member_integrity (h.st, "roof");
+	g_test_message ("worn roof: %.4f", integrity);
+	g_assert_cmpuint (lrg_destructible_structure_count_member_chunks (h.st, "roof", LRG_DESTRUCTION_CHUNK_ATTACHED), ==,
+	                  lrg_fracture_get_chunk_count (h.k.roof));
+	g_assert_cmpfloat (integrity, <, 1.0);
+	g_assert_cmpfloat (integrity, >, 0.0);
+	g_assert_cmpfloat (integrity, ==, expect_integrity (&h, "roof"));
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (h.st, "roof"), ==, LRG_DESTRUCTIBLE_STATE_DAMAGED);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (h.st, "floor"), ==, LRG_DESTRUCTIBLE_STATE_INTACT);
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "floor"), ==, 1.0);
+	/* asked twice without a change: the same figure (the cached one) */
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "roof"), ==, integrity);
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "roof", NULL));
+	g_assert_cmpfloat (lrg_destructible_structure_get_member_integrity (h.st, "roof"), ==, 1.0);
+	house_clear (&h);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -939,5 +2061,16 @@ main (int   argc,
 	g_test_add_func ("/destructible-structure/component-late-join", test_component_late_join);
 	g_test_add_func ("/destructible-structure/component-reentrant-leave", test_component_reentrant_leave);
 	g_test_add_func ("/destructible-structure/component-refused-join", test_component_refused_join);
+	g_test_add_func ("/destructible-structure/restore/undamaged", test_restore_undamaged);
+	g_test_add_func ("/destructible-structure/restore/damaged", test_restore_damaged);
+	g_test_add_func ("/destructible-structure/restore/partly-fallen", test_restore_partly_fallen);
+	g_test_add_func ("/destructible-structure/restore/fully-fallen", test_restore_fully_fallen);
+	g_test_add_func ("/destructible-structure/restore/bonds-like-join", test_restore_bonds_like_join);
+	g_test_add_func ("/destructible-structure/restore/beside-damage", test_restore_beside_damage);
+	g_test_add_func ("/destructible-structure/restore/state-round-trip", test_restore_state_round_trip);
+	g_test_add_func ("/destructible-structure/restore/two-peers", test_restore_two_peers);
+	g_test_add_func ("/destructible-structure/restore/refused", test_restore_refused);
+	g_test_add_func ("/destructible-structure/member-state-signal", test_member_state_signal);
+	g_test_add_func ("/destructible-structure/member-integrity", test_member_integrity_values);
 	return g_test_run ();
 }

@@ -1136,6 +1136,71 @@ tm_detach (LrgDestructible     *d,
 {
 }
 
+/* tm_occupancy:
+ * The matter of a tilemap is its standing tiles: cells of the layer that
+ * hold a tile and have health left. Broken tiles are flying debris
+ * bodies and are not counted. Exact for an orthogonal map: the share of
+ * the box's XY rectangle covered by standing cells (Z is ignored). The
+ * material is that of the cell covering most of the rectangle (the
+ * first such cell in row order on ties). Cells are found by division,
+ * as apply_damage does, so only orthogonal maps are answered exactly;
+ * for the other orientations each cell counts by its bounding box. */
+static gdouble
+tm_occupancy (LrgDestructible         *d,
+              const gdouble           *min,
+              const gdouble           *max,
+              LrgDestructionMaterial **material)
+{
+	LrgDestructibleTilemap *self = LRG_DESTRUCTIBLE_TILEMAP (d);
+	GrlRectangle            origin;
+	gdouble                 cw = (gdouble) lrg_tilemap_get_cell_width (self->tilemap);
+	gdouble                 ch = (gdouble) lrg_tilemap_get_cell_height (self->tilemap);
+	gdouble                 area = (max[0] - min[0]) * (max[1] - min[1]);
+	gdouble                 covered = 0.0;
+	gdouble                 best = 0.0;
+	gint                    x0;
+	gint                    x1;
+	gint                    y0;
+	gint                    y1;
+	gint                    x;
+	gint                    y;
+
+	*material = NULL;
+	if (self->w <= 0 || self->h <= 0 || !(cw > 0.0) || !(ch > 0.0) || !(area > 0.0))
+		return 0.0;
+
+	/* the cells the rectangle can reach, one more on every side for the
+	 * orientations whose rows are shifted, clamped to the map */
+	lrg_tilemap_get_cell_bounds (self->tilemap, 0, 0, &origin);
+	x0 = (gint) CLAMP (floor ((min[0] - (gdouble) origin.x) / cw) - 1.0, 0.0, (gdouble) (self->w - 1));
+	x1 = (gint) CLAMP (floor ((max[0] - (gdouble) origin.x) / cw) + 1.0, 0.0, (gdouble) (self->w - 1));
+	y0 = (gint) CLAMP (floor ((min[1] - (gdouble) origin.y) / ch) - 1.0, 0.0, (gdouble) (self->h - 1));
+	y1 = (gint) CLAMP (floor ((max[1] - (gdouble) origin.y) / ch) + 1.0, 0.0, (gdouble) (self->h - 1));
+	for (y = y0; y <= y1; y++)
+		for (x = x0; x <= x1; x++)
+		{
+			guint        cell = (guint) (y * self->w + x);
+			GrlRectangle r;
+			gdouble      sx;
+			gdouble      sy;
+
+			if (self->health[cell] <= 0.0 || cell_tile (self, x, y) == 0)
+				continue;
+			lrg_tilemap_get_cell_bounds (self->tilemap, x, y, &r);
+			sx = MIN (max[0], (gdouble) r.x + (gdouble) r.width) - MAX (min[0], (gdouble) r.x);
+			sy = MIN (max[1], (gdouble) r.y + (gdouble) r.height) - MAX (min[1], (gdouble) r.y);
+			if (!(sx > 0.0) || !(sy > 0.0))
+				continue;
+			covered += sx * sy;
+			if (sx * sy > best)
+			{
+				best = sx * sy;
+				*material = cell_material (self, cell);
+			}
+		}
+	return covered / area;
+}
+
 static void
 lrg_destructible_tilemap_destructible_init (LrgDestructibleInterface *iface)
 {
@@ -1149,6 +1214,7 @@ lrg_destructible_tilemap_destructible_init (LrgDestructibleInterface *iface)
 	iface->restore = tm_restore;
 	iface->attach = tm_attach;
 	iface->detach = tm_detach;
+	iface->occupancy = tm_occupancy;
 }
 
 /* ==========================================================================

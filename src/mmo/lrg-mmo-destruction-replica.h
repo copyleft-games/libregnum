@@ -89,7 +89,7 @@ lrg_mmo_destruction_replica_get_zone (LrgMmoDestructionReplica *self);
  * record (size, magic, checksum, field ranges). Then removals are
  * applied, then the updates in page order: events go to their one
  * destructible with lrg_destructible_apply_damage(), in order;
- * snapshots are loaded with lrg_sim_stateful_load_state(). When an
+ * snapshots are loaded with lrg_destructible_load_snapshot(). When an
  * event or a load fails, every destructible the page touched is put
  * back as it was. A refused page changes nothing: not the world, not
  * the revisions, not the sequence.

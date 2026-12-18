@@ -4267,6 +4267,69 @@ lrg_dyn_set_body_rest (LrgDynamicsWorld *self,
 	return TRUE;
 }
 
+/* --- exact pose (0.18.0, destruction snapshots) ---------------------------
+ * The public pose is the body's origin and a quaternion that every setter
+ * normalises: origin = centre of mass - R * com_local on the way out,
+ * centre of mass = origin + R * com_local on the way in. Neither round
+ * trip is exact in floats (a quaternion that is already normalised can
+ * change by an ulp when divided by its computed length, and (p - r) + r
+ * need not be p), so a body rebuilt from its public pose can sit one ulp
+ * beside the body it was saved from. That is invisible, but it is another
+ * state: a checksum over it differs and the two simulations part.
+ * These two copy the stored values themselves. */
+
+gboolean
+lrg_dyn_get_body_exact_pose (LrgDynamicsWorld *self,
+                             guint             body_id,
+                             gfloat           *center,
+                             gfloat           *orientation)
+{
+	DynBody *body = solid_known (self, body_id, NULL);
+
+	if (body == NULL)
+		return FALSE;
+	copy3 (center, body->sb.position);
+	copy4 (orientation, body->sb.orientation);
+	return TRUE;
+}
+
+gboolean
+lrg_dyn_set_body_exact_pose (LrgDynamicsWorld *self,
+                             guint             body_id,
+                             const gfloat     *center,
+                             const gfloat     *orientation)
+{
+	DynBody *body = solid_known (self, body_id, NULL);
+	gfloat   origin[3];
+	gfloat   length2;
+
+	if (body == NULL || !body->alive)
+		return FALSE;
+	/* the values may come from a snapshot off the network: finite, and a
+	 * quaternion that is a rotation up to rounding (not re-normalised:
+	 * that is the point) */
+	if (!finite3 (center) || !finite1 (orientation[0]) || !finite1 (orientation[1]) ||
+	    !finite1 (orientation[2]) || !finite1 (orientation[3]))
+		return FALSE;
+	length2 = orientation[0] * orientation[0] + orientation[1] * orientation[1] +
+	          orientation[2] * orientation[2] + orientation[3] * orientation[3];
+	if (!(length2 > 0.999f && length2 < 1.001f))
+		return FALSE;
+
+	copy3 (body->sb.position, center);
+	copy4 (body->sb.orientation, orientation);
+	lrg_dyn_solver_body_update_inertia (&body->sb);
+	/* as a teleport does: no interpolation or sweep from the old pose.
+	 * Unlike set_pose() nobody is woken: the body's rest is restored by
+	 * lrg_dyn_set_body_rest() */
+	body_origin (body, origin);
+	copy3 (body->prev_origin, origin);
+	copy4 (body->prev_orientation, orientation);
+	if (body->shape != NULL && !body->is_plane)
+		sync_proxy (self, body, 0.0f);
+	return TRUE;
+}
+
 gboolean
 lrg_dynamics_world_body_is_active (LrgDynamicsWorld *self,
                                    guint             body_id,

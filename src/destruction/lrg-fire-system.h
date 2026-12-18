@@ -69,8 +69,12 @@ typedef void (*LrgFireCellFunc) (const gdouble *position,
  * @user_data: the data given to lrg_fire_system_set_fuel_func()
  *
  * Answers "what is in this cell" for matter the built-in discovery does
- * not see well (a voxel world, a tilemap, scenery that is not a
- * destructible). It must be a pure function of the simulation state.
+ * not see (scenery that is not a destructible), or to overrule it. The
+ * built-in discovery reads a prepared #LrgDestructibleMesh chunk by
+ * chunk and asks every other destructible where its matter is
+ * (lrg_destructible_get_occupancy(): solid voxels, standing tiles, solid
+ * pixels, ground, the inside of a mesh), so voxel worlds and tilemaps
+ * need no function. It must be a pure function of the simulation state.
  *
  * Returns: %TRUE when it answered; %FALSE to use the built-in discovery
  *   for this cell

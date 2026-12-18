@@ -15,9 +15,16 @@
  * forget; a blast on three destructibles is applied once to each; drift
  * and unexplained state changes become snapshots; hostile pages are
  * refused with the client untouched; a failing destructible rolls the
- * page back; a real LrgDeformableMesh; determinism; and a fuzz loop of
- * random damage, moves, lost acknowledgements, steps and removals that
- * must end in equal checksums (LRG_TEST_FUZZ_ROUNDS for a deeper run).
+ * page back; a real LrgDeformableMesh; a voxel destructible whose late
+ * joiner gets the holes (the snapshot carries the edited chunks) within
+ * the snapshot size limits; fractured meshes whose late joiner equals
+ * the server on the tick its snapshots are applied and stays equal
+ * through the rubble's freezing, fading and removal (the snapshot carries
+ * the debris records and the bodies' exact poses); the 2D destructibles
+ * and the heightfield end to end; determinism; and a fuzz loop of random
+ * damage, moves, lost acknowledgements, steps and removals, over boxes
+ * and a voxel hedge, that must end in equal checksums and equal voxels
+ * (LRG_TEST_FUZZ_ROUNDS for a deeper run).
  */
 
 #include <math.h>
@@ -1859,26 +1866,30 @@ test_hostile_pages (void)
 	raw = g_bytes_get_data (state, &state_size);
 	{
 		/* (what, page, expected code) */
-		g_autoptr(GVariant) p_version = craft (2, ZONE, 900, "b0", 0, 2, 3, rec, 128, TRUE, NULL);
-		g_autoptr(GVariant) p_zone = craft (1, "other", 900, "b0", 0, 2, 3, rec, 128, TRUE, NULL);
-		g_autoptr(GVariant) p_sequence = craft (1, ZONE, 0, "b0", 0, 2, 3, rec, 128, TRUE, NULL);
-		g_autoptr(GVariant) p_unknown = craft (1, ZONE, 900, "nobody", 0, 0, 1, rec, 128, TRUE, NULL);
-		g_autoptr(GVariant) p_empty_id = craft (1, ZONE, 900, "", 0, 0, 1, rec, 128, TRUE, NULL);
-		g_autoptr(GVariant) p_gap = craft (1, ZONE, 900, "b0", 0, 1, 3, rec, 128, TRUE, NULL);
-		g_autoptr(GVariant) p_ahead = craft (1, ZONE, 900, "b0", 0, 5, 6, rec, 128, TRUE, NULL);
-		g_autoptr(GVariant) p_backward = craft (1, ZONE, 900, "b0", 0, 2, 2, rec, 128, TRUE, NULL);
-		g_autoptr(GVariant) p_too_many = craft (1, ZONE, 900, "b0", 0, 2, 3, two, 256, TRUE, NULL);
-		g_autoptr(GVariant) p_check = craft (1, ZONE, 900, "b0", 0, 2, 3, rec, 128, FALSE, NULL);
-		g_autoptr(GVariant) p_size = craft (1, ZONE, 900, "b0", 0, 2, 3, rec, 127, TRUE, NULL);
-		g_autoptr(GVariant) p_none = craft (1, ZONE, 900, "b0", 0, 2, 3, rec, 0, TRUE, NULL);
-		g_autoptr(GVariant) p_kind = craft (1, ZONE, 900, "b0", 7, 2, 3, rec, 128, TRUE, NULL);
-		g_autoptr(GVariant) p_old_snap = craft (1, ZONE, 900, "b0", 1, 0, 2, raw, state_size, TRUE, NULL);
-		g_autoptr(GVariant) p_snap_base = craft (1, ZONE, 900, "b0", 1, 2, 9, raw, state_size, TRUE, NULL);
-		g_autoptr(GVariant) p_snap_cut = craft (1, ZONE, 900, "b0", 1, 0, 9, raw, state_size - 3, TRUE, NULL);
-		g_autoptr(GVariant) p_snap_junk = craft (1, ZONE, 900, "b0", 1, 0, 9, rec, 128, TRUE, NULL);
-		g_autoptr(GVariant) p_both = craft (1, ZONE, 900, "b0", 0, 2, 3, rec, 128, TRUE, "b0");
-		g_autoptr(GVariant) p_bad_removal = craft (1, ZONE, 900, NULL, 0, 0, 0, NULL, 0, TRUE, "");
-
+		g_autoptr(GVariant) p_version = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION + 1, ZONE, 900, "b0", 0, 2, 3, rec,
+		                                       128, TRUE, NULL);
+		/* protocol 1: the same layout, but its snapshots are not ours */
+		g_autoptr(GVariant) p_version_old = craft (1, ZONE, 900, "b0", 0, 2, 3, rec, 128, TRUE, NULL);
+		g_autoptr(GVariant) p_zone = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, "other", 900, "b0", 0, 2, 3, rec, 128, TRUE, NULL);
+		g_autoptr(GVariant) p_sequence = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 0, "b0", 0, 2, 3, rec, 128, TRUE, NULL);
+		g_autoptr(GVariant) p_unknown = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "nobody", 0, 0, 1, rec, 128, TRUE, NULL);
+		g_autoptr(GVariant) p_empty_id = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "", 0, 0, 1, rec, 128, TRUE, NULL);
+		g_autoptr(GVariant) p_gap = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 0, 1, 3, rec, 128, TRUE, NULL);
+		g_autoptr(GVariant) p_ahead = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 0, 5, 6, rec, 128, TRUE, NULL);
+		g_autoptr(GVariant) p_backward = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 0, 2, 2, rec, 128, TRUE, NULL);
+		g_autoptr(GVariant) p_too_many = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 0, 2, 3, two, 256, TRUE, NULL);
+		g_autoptr(GVariant) p_check = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 0, 2, 3, rec, 128, FALSE, NULL);
+		g_autoptr(GVariant) p_size = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 0, 2, 3, rec, 127, TRUE, NULL);
+		g_autoptr(GVariant) p_none = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 0, 2, 3, rec, 0, TRUE, NULL);
+		g_autoptr(GVariant) p_kind = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 7, 2, 3, rec, 128, TRUE, NULL);
+		g_autoptr(GVariant) p_old_snap = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 1, 0, 2, raw, state_size, TRUE, NULL);
+		g_autoptr(GVariant) p_snap_base = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 1, 2, 9, raw, state_size, TRUE, NULL);
+		g_autoptr(GVariant) p_snap_cut = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 1, 0, 9, raw, state_size - 3, TRUE, NULL);
+		g_autoptr(GVariant) p_snap_junk = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 1, 0, 9, rec, 128, TRUE, NULL);
+		g_autoptr(GVariant) p_both = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 0, 2, 3, rec, 128, TRUE, "b0");
+		g_autoptr(GVariant) p_bad_removal = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, NULL, 0, 0, 0, NULL, 0, TRUE, "");
+		expect_refused (client, p_version, G_IO_ERROR_INVALID_DATA);
+		expect_refused (client, p_version_old, G_IO_ERROR_INVALID_DATA);
 		expect_refused (client, p_version, G_IO_ERROR_INVALID_DATA);
 		expect_refused (client, p_zone, G_IO_ERROR_INVALID_DATA);
 		expect_refused (client, p_sequence, G_IO_ERROR_INVALID_DATA);
@@ -1914,13 +1925,13 @@ test_hostile_pages (void)
 
 		memcpy (bad, rec, LRG_DAMAGE_EVENT_BYTES);
 		bad[i] ^= 0x41;
-		page = craft (1, ZONE, 900, "b0", 0, 2, 3, bad, 128, TRUE, NULL);
+		page = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 0, 2, 3, bad, 128, TRUE, NULL);
 		expect_refused (client, page, G_IO_ERROR_INVALID_DATA);
 	}
 
 	/* --- a snapshot over the client's limit --- */
 	{
-		g_autoptr(GVariant) page = craft (1, ZONE, 900, "b0", 1, 0, 9, raw, state_size, TRUE, NULL);
+		g_autoptr(GVariant) page = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 900, "b0", 1, 0, 9, raw, state_size, TRUE, NULL);
 
 		g_object_set (client, "max-snapshot-bytes", (guint) (state_size - 1), NULL);
 		expect_refused (client, page, G_IO_ERROR_INVALID_DATA);
@@ -2071,6 +2082,978 @@ test_deformable_mesh (void)
 }
 
 /* ==========================================================================
+ * Voxels: LrgVoxelDestructible keeps its voxels in an LrgVoxelWorld, so a
+ * snapshot must carry the edited chunks too
+ * ========================================================================== */
+
+/* one side's voxel level: a bedrock floor, a stone wall and a tower */
+typedef struct
+{
+	LrgVoxelWorld        *voxels;
+	LrgDynamicsWorld     *dynamics;
+	LrgDestructionWorld  *world;
+	LrgVoxelDestructible *vd;
+} VoxelSide;
+
+#define VOXEL_ID "ground"
+/* the box every voxel comparison walks */
+#define VOXEL_LO (-14)
+#define VOXEL_HI (14)
+#define VOXEL_TOP (14)
+
+static void
+voxel_side_init (VoxelSide *side)
+{
+	LrgVoxelBlockRegistry *registry;
+	guint16                stone;
+	guint16                bedrock;
+	gint                   x;
+	gint                   y;
+	gint                   z;
+
+	memset (side, 0, sizeof (*side));
+	side->voxels = lrg_voxel_world_new ();
+	registry = lrg_voxel_world_get_registry (side->voxels);
+	stone = lrg_voxel_block_registry_add (registry, "stone", NULL);
+	bedrock = lrg_voxel_block_registry_add (registry, "bedrock", NULL);
+	for (x = -12; x <= 12; x++)
+		for (z = -12; z <= 12; z++)
+			lrg_voxel_world_set_voxel (side->voxels, x, 0, z, bedrock);
+	/* a wall along X, two thick, and a tower beside it */
+	for (x = -8; x <= 8; x++)
+		for (y = 1; y <= 6; y++)
+			for (z = 0; z <= 1; z++)
+				lrg_voxel_world_set_voxel (side->voxels, x, y, z, stone);
+	for (x = 4; x <= 6; x++)
+		for (y = 1; y <= 10; y++)
+			for (z = 5; z <= 7; z++)
+				lrg_voxel_world_set_voxel (side->voxels, x, y, z, stone);
+	/* the level as loaded is the baseline: only later edits are
+	 * "modified" chunks */
+	{
+		g_autoptr(GArray) coords = lrg_voxel_world_get_modified_chunks (side->voxels);
+		guint             i;
+
+		for (i = 0; i + 2 < coords->len; i += 3)
+			lrg_voxel_world_set_chunk_modified (side->voxels, g_array_index (coords, gint, i),
+			                                    g_array_index (coords, gint, i + 1),
+			                                    g_array_index (coords, gint, i + 2), FALSE);
+		lrg_voxel_world_forget_history (side->voxels);
+	}
+	side->dynamics = lrg_dynamics_world_new ();
+	side->world = lrg_destruction_world_new ();
+	lrg_destruction_world_set_dynamics (side->world, side->dynamics);
+	side->vd = lrg_voxel_destructible_new (VOXEL_ID, side->voxels, NULL);
+	lrg_voxel_destructible_set_block_indestructible (side->vd, bedrock, TRUE);
+	g_assert_true (lrg_destruction_world_add (side->world, LRG_DESTRUCTIBLE (side->vd), NULL));
+}
+
+static void
+voxel_side_clear (VoxelSide *side)
+{
+	g_clear_object (&side->vd);
+	g_clear_object (&side->world);
+	g_clear_object (&side->dynamics);
+	g_clear_object (&side->voxels);
+}
+
+static void
+voxel_side_step (VoxelSide *side,
+                 guint      n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+	{
+		lrg_dynamics_world_step (side->dynamics, 1.0f / 60.0f, NULL, NULL);
+		lrg_destruction_world_step (side->world, 1.0 / 60.0);
+	}
+}
+
+/* voxel_differences:
+ * How many voxels (ids or densities) of the compared box differ. */
+static guint
+voxel_differences (LrgVoxelWorld *a,
+                   LrgVoxelWorld *b)
+{
+	guint differences = 0;
+	gint  x;
+	gint  y;
+	gint  z;
+
+	for (x = VOXEL_LO; x <= VOXEL_HI; x++)
+		for (y = 0; y <= VOXEL_TOP; y++)
+			for (z = VOXEL_LO; z <= VOXEL_HI; z++)
+				if (lrg_voxel_world_get_voxel (a, x, y, z) != lrg_voxel_world_get_voxel (b, x, y, z) ||
+				    lrg_voxel_world_get_density (a, x, y, z) != lrg_voxel_world_get_density (b, x, y, z))
+					differences++;
+	return differences;
+}
+
+static guint
+voxel_count (LrgVoxelWorld *world)
+{
+	guint count = 0;
+	gint  x;
+	gint  y;
+	gint  z;
+
+	for (x = VOXEL_LO; x <= VOXEL_HI; x++)
+		for (y = 0; y <= VOXEL_TOP; y++)
+			for (z = VOXEL_LO; z <= VOXEL_HI; z++)
+				if (lrg_voxel_world_get_voxel (world, x, y, z) != 0)
+					count++;
+	return count;
+}
+
+static void
+voxel_blast (VoxelSide *side,
+             gdouble    x,
+             gdouble    y,
+             gdouble    z,
+             guint64    seed)
+{
+	const gdouble             p[3] = { x, y, z };
+	g_autoptr(LrgDamageEvent) event = lrg_damage_event_new_explosion (p, 3.0, 4.0e7);
+	g_autoptr(GError)         error = NULL;
+
+	event->seed = seed;
+	lrg_destruction_world_apply_damage (side->world, event, &error);
+	g_assert_no_error (error);
+}
+
+/* A viewer that joins after the holes were blown gets them: one snapshot
+ * and its voxel world equals the server's, voxel by voxel and by
+ * checksum. (Before 0.18.0 the snapshot was the destructible's own state
+ * only and the late joiner's wall stayed whole.) */
+static void
+test_voxel_late_joiner (void)
+{
+	VoxelSide                              server_side;
+	VoxelSide                              late_side;
+	g_autoptr(LrgMmoDestructionReplicator) server = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    late = NULL;
+	guint64                                snapshots = 0;
+	guint64                                events = 0;
+	guint                                  intact;
+	PumpStats                              stats;
+	guint                                  i;
+
+	voxel_side_init (&server_side);
+	voxel_side_init (&late_side);
+	g_object_set (late_side.world, "contact-damage", FALSE, NULL);
+	intact = voxel_count (server_side.voxels);
+	g_assert_cmpuint (voxel_differences (server_side.voxels, late_side.voxels), ==, 0);
+	server = lrg_mmo_destruction_replicator_new (server_side.world, ZONE);
+	/* nothing retained: whoever comes later needs the snapshot */
+	g_object_set (server, "max-events-per-destructible", 0u, NULL);
+
+	/* holes in the wall and the tower's foot; the server lives on */
+	voxel_blast (&server_side, -4.0, 3.5, 0.5, 11);
+	voxel_side_step (&server_side, 4);
+	voxel_blast (&server_side, 5.5, 1.5, 6.5, 12);
+	for (i = 0; i < 30; i++)
+	{
+		voxel_side_step (&server_side, 1);
+		lrg_mmo_destruction_replicator_refresh (server);
+	}
+	g_assert_cmpuint (voxel_count (server_side.voxels), <, intact);
+	g_assert_cmpuint (voxel_differences (server_side.voxels, late_side.voxels), >, 0);
+	/* the tower is in flight: a piece the snapshot has to carry too */
+	g_assert_cmpuint (lrg_voxel_destructible_get_body_count (server_side.vd), >, 0);
+
+	late = lrg_mmo_destruction_replica_new (late_side.world, ZONE);
+	pump (server, late, 7, 0.0, 100.0, 1 << 20, &stats);
+	lrg_mmo_destruction_replica_get_counters (late, NULL, &events, &snapshots, NULL);
+	g_assert_cmpuint (events, ==, 0);
+	g_assert_cmpuint (snapshots, ==, 1);
+
+	/* the destructible's own state, and the voxels it stands for */
+	g_assert_cmpuint (checksum_of (server_side.world, VOXEL_ID), ==, checksum_of (late_side.world, VOXEL_ID));
+	g_assert_cmpuint (voxel_differences (server_side.voxels, late_side.voxels), ==, 0);
+	g_assert_cmpuint (lrg_voxel_world_checksum (server_side.voxels), ==, lrg_voxel_world_checksum (late_side.voxels));
+	g_assert_cmpuint (lrg_voxel_destructible_get_body_count (server_side.vd), ==,
+	                  lrg_voxel_destructible_get_body_count (late_side.vd));
+
+	/* and both go on alike: pieces fall, settle back as voxels */
+	for (i = 0; i < 240; i++)
+	{
+		voxel_side_step (&server_side, 1);
+		voxel_side_step (&late_side, 1);
+		g_assert_cmpuint (checksum_of (server_side.world, VOXEL_ID), ==, checksum_of (late_side.world, VOXEL_ID));
+		g_assert_cmpuint (lrg_voxel_world_checksum (server_side.voxels), ==,
+		                  lrg_voxel_world_checksum (late_side.voxels));
+	}
+	g_assert_cmpuint (voxel_differences (server_side.voxels, late_side.voxels), ==, 0);
+
+	g_clear_object (&late);
+	g_clear_object (&server);
+	voxel_side_clear (&late_side);
+	voxel_side_clear (&server_side);
+}
+
+/* The voxel snapshot is bounded like every other: one larger than
+ * max-snapshot-bytes is never sent (the viewer keeps its wall), and is
+ * sent once the limit allows it; the replica's own limit refuses a page
+ * that carries more. */
+static void
+test_voxel_snapshot_limit (void)
+{
+	VoxelSide                              server_side;
+	VoxelSide                              late_side;
+	g_autoptr(LrgMmoDestructionReplicator) server = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    late = NULL;
+	g_autoptr(GBytes)                      snapshot = NULL;
+	g_autoptr(GVariant)                    page = NULL;
+	g_autoptr(GError)                      error = NULL;
+	guint64                                snapshots = 0;
+	guint64                                rejected = 0;
+	guint64                                sequence = 0;
+	PumpStats                              stats;
+	gsize                                  size;
+
+	voxel_side_init (&server_side);
+	voxel_side_init (&late_side);
+	server = lrg_mmo_destruction_replicator_new (server_side.world, ZONE);
+	g_object_set (server, "max-events-per-destructible", 0u, NULL);
+	voxel_blast (&server_side, -4.0, 3.5, 0.5, 11);
+	voxel_side_step (&server_side, 30);
+	lrg_mmo_destruction_replicator_refresh (server);
+	snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (server_side.vd));
+	size = g_bytes_get_size (snapshot);
+	/* the edited chunks make it far larger than the damage map alone */
+	g_assert_cmpuint (size, >, 512);
+
+	/* one byte too small: not sent, the late joiner's wall stays whole */
+	g_object_set (server, "max-snapshot-bytes", (guint) size - 1, NULL);
+	late = lrg_mmo_destruction_replica_new (late_side.world, ZONE);
+	pump (server, late, 5, 0.0, 100.0, 1 << 20, &stats);
+	lrg_mmo_destruction_replica_get_counters (late, NULL, NULL, &snapshots, NULL);
+	g_assert_cmpuint (snapshots, ==, 0);
+	g_assert_cmpuint (voxel_differences (server_side.voxels, late_side.voxels), >, 0);
+
+	/* the replica's own limit: the page that carries it is refused whole
+	 * and the voxels are untouched */
+	g_object_set (server, "max-snapshot-bytes", (guint) size, NULL);
+	g_object_set (late, "max-snapshot-bytes", (guint) size - 1, NULL);
+	page = lrg_mmo_destruction_replicator_build_page (server, 5, 0.0, 0.0, 0.0, 100.0, 1 << 20, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_false (lrg_mmo_destruction_replica_apply_page (late, page, &sequence, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+	lrg_mmo_destruction_replica_get_counters (late, NULL, NULL, &snapshots, &rejected);
+	g_assert_cmpuint (snapshots, ==, 0);
+	g_assert_cmpuint (rejected, ==, 1);
+	g_assert_cmpuint (voxel_differences (server_side.voxels, late_side.voxels), >, 0);
+
+	/* both limits at its size: it arrives */
+	g_object_set (late, "max-snapshot-bytes", (guint) size, NULL);
+	pump (server, late, 5, 0.0, 100.0, 1 << 20, &stats);
+	lrg_mmo_destruction_replica_get_counters (late, NULL, NULL, &snapshots, NULL);
+	g_assert_cmpuint (snapshots, ==, 1);
+	g_assert_cmpuint (voxel_differences (server_side.voxels, late_side.voxels), ==, 0);
+	g_assert_cmpuint (lrg_voxel_world_checksum (server_side.voxels), ==, lrg_voxel_world_checksum (late_side.voxels));
+
+	g_clear_object (&late);
+	g_clear_object (&server);
+	voxel_side_clear (&late_side);
+	voxel_side_clear (&server_side);
+}
+
+/* ==========================================================================
+ * Fractured meshes: the pieces' debris records travel with the snapshot
+ * ========================================================================== */
+
+#define MESH_THINGS (2)
+static const gchar *const mesh_ids[MESH_THINGS] = { "pillar", "tower" };
+
+/* one side's level: a brick pillar and a stone tower on a ground plane */
+typedef struct
+{
+	LrgDynamicsWorld    *dynamics;
+	LrgDestructionWorld *world;
+	LrgDestructibleMesh *things[MESH_THINGS];
+} MeshSide;
+
+static void
+mesh_add_box (LrgDestructibleMesh    *mesh,
+              LrgDestructionMaterial *material,
+              gfloat                  hx,
+              gfloat                  hy,
+              gfloat                  hz,
+              gfloat                  x,
+              gfloat                  y,
+              guint                   chunks,
+              guint                   seed)
+{
+	g_autoptr(LrgFracture) fracture = lrg_fracture_new ();
+	g_autoptr(GError)      error = NULL;
+	const gfloat           half[3] = { hx, hy, hz };
+	gfloat                 m[16];
+
+	g_assert_true (lrg_fracture_set_box (fracture, half, &error));
+	g_object_set (fracture, "pattern", LRG_FRACTURE_PATTERN_VORONOI, "chunk-count", chunks, "seed", seed,
+	              "seed-mode", LRG_FRACTURE_SEED_GRID, "grid-jitter", 0.35f, NULL);
+	g_assert_true (lrg_fracture_build (fracture, &error));
+	g_assert_no_error (error);
+	lrg_math3d_identity (m);
+	m[12] = x;
+	m[13] = y;
+	g_assert_cmpuint (lrg_destructible_mesh_add_part (mesh, fracture, material, m, &error), !=, LRG_STRESS_SOLVER_NONE);
+	g_assert_no_error (error);
+}
+
+/* mesh_side_init:
+ * @lifetime: seconds a loose piece lives before it fades (the debris
+ * manager then removes it over one more second). */
+static void
+mesh_side_init (MeshSide *side,
+                gdouble   lifetime)
+{
+	g_autoptr(LrgDestructionMaterial) brick = lrg_destruction_material_new_preset ("brick", NULL);
+	g_autoptr(LrgDestructionMaterial) stone = lrg_destruction_material_new_preset ("stone", NULL);
+	const gfloat                      up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                      gravity[3] = { 0.0f, -9.81f, 0.0f };
+	guint                             plane = 0;
+	guint                             i;
+
+	memset (side, 0, sizeof (*side));
+	g_object_set (brick, "debris-lifetime", lifetime, NULL);
+	g_object_set (stone, "debris-lifetime", lifetime, NULL);
+	side->dynamics = lrg_dynamics_world_new ();
+	lrg_dynamics_world_set_gravity (side->dynamics, gravity, NULL);
+	/* rough ground: the rubble comes to rest within a second or two */
+	g_assert_true (lrg_dynamics_world_set_material (side->dynamics, 0.0f, 0.9f, NULL));
+	lrg_dynamics_world_add_plane (side->dynamics, up, 0.0f, &plane, NULL);
+	side->world = lrg_destruction_world_new ();
+	lrg_destruction_world_set_dynamics (side->world, side->dynamics);
+	/* neither side originates damage after the shells: what is compared
+	 * is the simulation that follows a snapshot, not new events */
+	g_object_set (side->world, "contact-damage", FALSE, NULL);
+
+	side->things[0] = lrg_destructible_mesh_new (mesh_ids[0]);
+	mesh_add_box (side->things[0], brick, 0.5f, 2.0f, 0.5f, 0.0f, 2.0f, 12, 41);
+	g_object_set (side->things[0], "strength-scale", 0.2, NULL);
+	side->things[1] = lrg_destructible_mesh_new (mesh_ids[1]);
+	mesh_add_box (side->things[1], stone, 0.6f, 3.0f, 0.6f, 8.0f, 3.0f, 16, 42);
+	g_object_set (side->things[1], "strength-scale", 0.1, NULL);
+	for (i = 0; i < MESH_THINGS; i++)
+	{
+		g_autoptr(GError) error = NULL;
+
+		g_assert_true (lrg_destruction_world_add (side->world, LRG_DESTRUCTIBLE (side->things[i]), &error));
+		g_assert_no_error (error);
+	}
+}
+
+static void
+mesh_side_clear (MeshSide *side)
+{
+	guint i;
+
+	g_clear_object (&side->world);
+	for (i = 0; i < MESH_THINGS; i++)
+		g_clear_object (&side->things[i]);
+	g_clear_object (&side->dynamics);
+}
+
+static void
+mesh_side_step (MeshSide *side)
+{
+	lrg_dynamics_world_step (side->dynamics, 1.0f / 60.0f, NULL, NULL);
+	lrg_destruction_world_step (side->world, 1.0 / 60.0);
+}
+
+static void
+mesh_blast (MeshSide *side,
+            gdouble   x,
+            gdouble   y,
+            gdouble   radius,
+            gdouble   energy,
+            guint64   seed)
+{
+	const gdouble             p[3] = { x, y, 0.3 };
+	g_autoptr(LrgDamageEvent) event = lrg_damage_event_new_explosion (p, radius, energy);
+	g_autoptr(GError)         error = NULL;
+
+	event->seed = seed;
+	lrg_destruction_world_apply_damage (side->world, event, &error);
+	g_assert_no_error (error);
+}
+
+/* mesh_owner_records:
+ * The debris manager's records of one mesh's pieces. */
+static GBytes *
+mesh_owner_records (MeshSide *side,
+                    guint     i)
+{
+	return lrg_debris_manager_save_owner (lrg_destruction_world_get_debris_manager (side->world), mesh_ids[i]);
+}
+
+/* mesh_settled:
+ * How many of a side's debris pieces were frozen after resting. */
+static guint
+mesh_settled (MeshSide *side)
+{
+	LrgDebrisManager  *debris = lrg_destruction_world_get_debris_manager (side->world);
+	g_autoptr(GArray)  ids = lrg_debris_manager_get_piece_ids (debris);
+	guint              n = 0;
+	guint              i;
+
+	for (i = 0; i < ids->len; i++)
+		if (lrg_debris_manager_is_piece_settled (debris, g_array_index (ids, guint, i)))
+			n++;
+	return n;
+}
+
+/* mesh_all_asleep:
+ * Whether every debris piece's body sleeps (or is frozen): nothing of
+ * this side moves any more. */
+static gboolean
+mesh_all_asleep (MeshSide *side)
+{
+	LrgDebrisManager  *debris = lrg_destruction_world_get_debris_manager (side->world);
+	g_autoptr(GArray)  ids = lrg_debris_manager_get_piece_ids (debris);
+	guint              i;
+
+	for (i = 0; i < ids->len; i++)
+	{
+		guint    body = lrg_debris_manager_get_piece_body (debris, g_array_index (ids, guint, i));
+		gboolean sleeping = FALSE;
+
+		if (!lrg_dynamics_world_get_sleeping (side->dynamics, body, &sleeping, NULL) || !sleeping)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* mesh_sides_equal:
+ * Both meshes' state checksums and both owners' debris records. */
+static gboolean
+mesh_sides_equal (MeshSide *a,
+                  MeshSide *b)
+{
+	guint k;
+
+	for (k = 0; k < MESH_THINGS; k++)
+	{
+		g_autoptr(GBytes) theirs = mesh_owner_records (a, k);
+		g_autoptr(GBytes) ours = mesh_owner_records (b, k);
+
+		if (checksum_of (a->world, mesh_ids[k]) != checksum_of (b->world, mesh_ids[k]) ||
+		    !g_bytes_equal (theirs, ours))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* The property that was missing before 0.18.0. A fractured mesh's
+ * snapshot now carries its pieces' debris records (age, sleep time,
+ * settled, lifetime), so:
+ *
+ * 1. a late joiner that loads the snapshots while rubble is still in the
+ *    air holds the server's state on that very tick: the destructibles'
+ *    checksums and the debris records beside them;
+ * 2. while the rubble moves, each page makes it equal again (pieces in
+ *    contact are re-solved by each side's own dynamics world, whose
+ *    contact cache is no state: the server sees the motion as drift and
+ *    sends the state);
+ * 3. from the moment the server's rubble sleeps, the client needs no
+ *    further page: it stays equal step for step while the pieces are
+ *    frozen by the debris manager, fade and are removed. Before, the
+ *    rebuilt pieces started a new debris life on the client, which froze
+ *    and removed them seconds after the server did, so the checksums
+ *    parted at the server's first freeze and met again only once the
+ *    client's own debris had expired (the old test and the example
+ *    waited for that). */
+static void
+test_mesh_late_joiner (void)
+{
+	MeshSide                               server_side;
+	MeshSide                               late_side;
+	MeshSide                               later_side;
+	g_autoptr(LrgMmoDestructionReplicator) server = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    late = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    later = NULL;
+	LrgDebrisManager                      *server_debris;
+	LrgDebrisManager                      *late_debris;
+	guint64                                snapshots = 0;
+	guint64                                events = 0;
+	PumpStats                              stats;
+	guint                                  pieces_at_join;
+	guint                                  pieces_at_rest;
+	guint                                  steps_with_debris = 0;
+	guint                                  most_settled = 0;
+	guint                                  i;
+
+	/* pieces live 8 s and fade for 1 s (the manager's default); a piece
+	 * is frozen after 2 s asleep */
+	mesh_side_init (&server_side, 8.0);
+	mesh_side_init (&late_side, 8.0);
+	mesh_side_init (&later_side, 8.0);
+	server_debris = lrg_destruction_world_get_debris_manager (server_side.world);
+	late_debris = lrg_destruction_world_get_debris_manager (late_side.world);
+	server = lrg_mmo_destruction_replicator_new (server_side.world, ZONE);
+	g_object_set (server, "max-events-per-destructible", 0u, NULL);
+
+	/* the tower loses its foot, topples and breaks up on the ground;
+	 * then the pillar's foot goes. Two thirds of a second later rubble
+	 * of both is in the air and on the ground */
+	mesh_blast (&server_side, 8.0, 1.0, 1.8, 5.0e5, 71);
+	for (i = 0; i < 50; i++)
+		mesh_side_step (&server_side);
+	mesh_blast (&server_side, 0.0, 0.8, 1.5, 2.0e5, 72);
+	for (i = 0; i < 40; i++)
+	{
+		mesh_side_step (&server_side);
+		lrg_mmo_destruction_replicator_refresh (server);
+	}
+	pieces_at_join = lrg_debris_manager_get_piece_count (server_debris);
+	g_assert_cmpuint (pieces_at_join, >=, 8);
+	g_assert_false (mesh_all_asleep (&server_side));
+	/* pieces of different ages are in play (the tower's fell first) */
+	{
+		g_autoptr(GArray) ids = lrg_debris_manager_get_piece_ids (server_debris);
+		gdouble           youngest = G_MAXDOUBLE;
+		gdouble           oldest = 0.0;
+
+		for (i = 0; i < ids->len; i++)
+		{
+			gdouble age = lrg_debris_manager_get_piece_age (server_debris, g_array_index (ids, guint, i));
+
+			youngest = MIN (youngest, age);
+			oldest = MAX (oldest, age);
+		}
+		g_assert_cmpfloat (youngest, >, 0.0);
+		g_assert_cmpfloat (oldest - youngest, >, 0.2);
+	}
+
+	/* --- 1. the late joiner: two snapshots, and it holds the server's
+	 *        state on this tick, debris records included --- */
+	late = lrg_mmo_destruction_replica_new (late_side.world, ZONE);
+	pump (server, late, 9, 0.0, 100.0, 1 << 20, &stats);
+	lrg_mmo_destruction_replica_get_counters (late, NULL, &events, &snapshots, NULL);
+	g_assert_cmpuint (events, ==, 0);
+	g_assert_cmpuint (snapshots, ==, MESH_THINGS);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_count (late_debris), ==, pieces_at_join);
+	g_assert_true (mesh_sides_equal (&server_side, &late_side));
+	/* every rebuilt piece has a live body in the client's dynamics world */
+	{
+		g_autoptr(GArray) ids = lrg_debris_manager_get_piece_ids (late_debris);
+
+		for (i = 0; i < ids->len; i++)
+		{
+			guint    body = lrg_debris_manager_get_piece_body (late_debris, g_array_index (ids, guint, i));
+			gboolean active = FALSE;
+
+			g_assert_cmpuint (body, !=, G_MAXUINT);
+			g_assert_true (lrg_dynamics_world_body_is_active (late_side.dynamics, body, &active, NULL));
+			g_assert_true (active);
+		}
+	}
+
+	/* --- 2. while the rubble moves: both simulate, the server's drift
+	 *        becomes pages, and after each page the client is exact --- */
+	for (i = 0; i < 900 && !mesh_all_asleep (&server_side); i++)
+	{
+		mesh_side_step (&server_side);
+		lrg_mmo_destruction_replicator_refresh (server);
+		mesh_side_step (&late_side);
+		pump (server, late, 9, 0.0, 100.0, 1 << 20, &stats);
+		if (!mesh_sides_equal (&server_side, &late_side))
+			g_error ("the client is not the server's copy after the page of step %u", i + 1);
+	}
+	g_assert_true (mesh_all_asleep (&server_side));
+	pieces_at_rest = lrg_debris_manager_get_piece_count (server_debris);
+	g_assert_cmpuint (pieces_at_rest, >=, 8);
+	g_assert_cmpuint (mesh_settled (&server_side), ==, 0);
+
+	/* --- 3. at rest: no page any more. Ten seconds of both worlds on
+	 *        their own, through freezing, fading and removal --- */
+	for (i = 0; i < 600; i++)
+	{
+		/* a second viewer joins a second into the rest, at a revision
+		 * the first was already sent: it must get the rubble's ages as
+		 * they are now, not the bytes serialized for the first (the
+		 * record is shared within a tick, never across ticks) */
+		if (i == 60)
+		{
+			guint64 encodings_before = 0;
+			guint64 encodings_after = 0;
+
+			lrg_mmo_destruction_replicator_get_counters (server, NULL, NULL, NULL, &encodings_before, NULL);
+			later = lrg_mmo_destruction_replica_new (later_side.world, ZONE);
+			pump (server, later, 10, 0.0, 100.0, 1 << 20, &stats);
+			lrg_mmo_destruction_replicator_get_counters (server, NULL, NULL, NULL, &encodings_after, NULL);
+			g_assert_cmpuint (encodings_after - encodings_before, ==, MESH_THINGS);
+			g_assert_cmpuint (lrg_mmo_destruction_replica_get_revision (later, mesh_ids[0]), ==,
+			                  lrg_mmo_destruction_replica_get_revision (late, mesh_ids[0]));
+			g_assert_true (mesh_sides_equal (&server_side, &later_side));
+		}
+		mesh_side_step (&server_side);
+		mesh_side_step (&late_side);
+		if (later != NULL)
+		{
+			mesh_side_step (&later_side);
+			if (!mesh_sides_equal (&server_side, &later_side))
+				g_error ("the second late joiner parted from the server %u steps after it joined", i - 59);
+		}
+		if (!mesh_sides_equal (&server_side, &late_side))
+			g_error ("the client parted from the server %u steps after the last page (%u of %u pieces left, %u frozen)",
+			         i + 1, lrg_debris_manager_get_piece_count (server_debris), pieces_at_rest,
+			         mesh_settled (&server_side));
+		g_assert_cmpuint (lrg_debris_manager_get_piece_count (server_debris), ==,
+		                  lrg_debris_manager_get_piece_count (late_debris));
+		g_assert_cmpuint (mesh_settled (&server_side), ==, mesh_settled (&late_side));
+		if (lrg_debris_manager_get_piece_count (server_debris) > 0)
+			steps_with_debris++;
+		most_settled = MAX (most_settled, mesh_settled (&server_side));
+	}
+	/* the comparison did cover living debris, every piece frozen, and
+	 * all of them removed at the end of their lives */
+	g_assert_cmpuint (steps_with_debris, >=, 240);
+	g_assert_cmpuint (most_settled, ==, pieces_at_rest);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_count (server_debris), ==, 0);
+	g_assert_true (worlds_equal (server_side.world, late_side.world));
+	g_assert_true (worlds_equal (server_side.world, later_side.world));
+
+	g_clear_object (&later);
+	g_clear_object (&late);
+	g_clear_object (&server);
+	mesh_side_clear (&later_side);
+	mesh_side_clear (&late_side);
+	mesh_side_clear (&server_side);
+}
+
+/* ==========================================================================
+ * The 2D destructibles and the heightfield, end to end
+ * ========================================================================== */
+
+/* one side's flat level: pixel terrain, a tile fortress and a pane of
+ * glass in one 2D physics world, 32 units to the metre for the tiles */
+typedef struct
+{
+	LrgPhysicsWorld          *physics;
+	LrgDestructionWorld      *world;
+	LrgDestructibleTerrain2D *ground;
+	LrgTilemap               *map;
+	LrgTilemapLayer          *layer;
+	LrgDestructibleTilemap   *fortress;
+	LrgSpriteShatter         *pane;
+} FlatSide;
+
+#define FLAT_TILES_X (12)
+#define FLAT_TILES_Y (10)
+
+static void
+flat_side_init (FlatSide *side)
+{
+	LrgTileset *tileset = lrg_tileset_new_empty (32, 32, 4, 8);
+	guint       x;
+	guint       y;
+
+	memset (side, 0, sizeof (*side));
+	side->physics = lrg_physics_world_new ();
+	g_object_set (side->physics, "contact-solver", TRUE, NULL);
+	side->world = lrg_destruction_world_new ();
+
+	/* pixel terrain far to the left: 16 m x 8 m of 0.1 m pixels, the
+	 * lower half solid, a pillar holding a slab above it */
+	side->ground = lrg_destructible_terrain2d_new ("ground", 160, 80, 0.1f, NULL);
+	lrg_destructible_terrain2d_fill_rect (side->ground, 0, 40, 160, 40, 1);
+	lrg_destructible_terrain2d_fill_rect (side->ground, 78, 20, 4, 20, 1);
+	lrg_destructible_terrain2d_fill_rect (side->ground, 60, 12, 40, 8, 1);
+	lrg_destructible_terrain2d_set_physics (side->ground, side->physics);
+
+	/* the tile fortress: a T (tower on the ground, an arm each side) */
+	lrg_tileset_set_tile_data (tileset, 0, "damaged_tile", "2");
+	lrg_tileset_set_tile_data (tileset, 0, "destroyed_tile", "3");
+	lrg_tileset_set_tile_data (tileset, 0, "health", "100");
+	side->map = lrg_tilemap_new (tileset);
+	side->layer = lrg_tilemap_layer_new (FLAT_TILES_X, FLAT_TILES_Y);
+	lrg_tilemap_add_layer (side->map, side->layer);
+	g_object_unref (tileset);
+	for (y = 4; y < FLAT_TILES_Y; y++)
+		lrg_tilemap_layer_set_tile (side->layer, 5, y, 1);
+	for (x = 0; x < 11; x++)
+		lrg_tilemap_layer_set_tile (side->layer, x, 4, 1);
+	side->fortress = lrg_destructible_tilemap_new ("fortress", side->map, 0, NULL);
+	g_object_set (side->fortress, "units-per-meter", 32.0, NULL);
+	lrg_destructible_tilemap_set_physics (side->fortress, side->physics);
+
+	/* the pane, off to the right of everything */
+	side->pane = lrg_sprite_shatter_new ("pane", 2.0f, 1.5f, NULL);
+	lrg_sprite_shatter_set_transform (side->pane, 900.0f, 5.0f, 0.3f);
+	lrg_sprite_shatter_set_physics (side->pane, side->physics);
+
+	g_assert_true (lrg_destruction_world_add (side->world, LRG_DESTRUCTIBLE (side->ground), NULL));
+	g_assert_true (lrg_destruction_world_add (side->world, LRG_DESTRUCTIBLE (side->fortress), NULL));
+	g_assert_true (lrg_destruction_world_add (side->world, LRG_DESTRUCTIBLE (side->pane), NULL));
+}
+
+static void
+flat_side_clear (FlatSide *side)
+{
+	g_clear_object (&side->world);
+	g_clear_object (&side->pane);
+	g_clear_object (&side->fortress);
+	g_clear_object (&side->layer);
+	g_clear_object (&side->map);
+	g_clear_object (&side->ground);
+	g_clear_object (&side->physics);
+}
+
+static void
+flat_side_step (FlatSide *side)
+{
+	lrg_physics_world_step (side->physics, 1.0f / 60.0f);
+	lrg_destruction_world_step (side->world, 1.0 / 60.0);
+}
+
+static void
+flat_blast (FlatSide *side,
+            gdouble   x,
+            gdouble   y,
+            gdouble   radius,
+            gdouble   energy,
+            guint64   seed)
+{
+	const gdouble             p[3] = { x, y, 0.0 };
+	g_autoptr(LrgDamageEvent) event = lrg_damage_event_new_explosion (p, radius, energy);
+	g_autoptr(GError)         error = NULL;
+
+	event->seed = seed;
+	lrg_destruction_world_apply_damage (side->world, event, &error);
+	g_assert_no_error (error);
+}
+
+/* flat_sides_equal:
+ * The three state checksums and what they stand for: every pixel, every
+ * tile, the shards. */
+static gboolean
+flat_sides_equal (FlatSide *a,
+                  FlatSide *b)
+{
+	gint  x;
+	gint  y;
+
+	if (!worlds_equal (a->world, b->world))
+		return FALSE;
+	for (y = 0; y < 80; y++)
+		for (x = 0; x < 160; x++)
+			if (lrg_destructible_terrain2d_get_pixel (a->ground, x, y) !=
+			    lrg_destructible_terrain2d_get_pixel (b->ground, x, y))
+				return FALSE;
+	for (y = 0; y < FLAT_TILES_Y; y++)
+		for (x = 0; x < FLAT_TILES_X; x++)
+			if (lrg_tilemap_layer_get_tile (a->layer, (guint) x, (guint) y) !=
+			    lrg_tilemap_layer_get_tile (b->layer, (guint) x, (guint) y))
+				return FALSE;
+	return lrg_destructible_terrain2d_get_island_count (a->ground) ==
+	       lrg_destructible_terrain2d_get_island_count (b->ground) &&
+	       lrg_destructible_tilemap_get_debris_count (a->fortress) ==
+	       lrg_destructible_tilemap_get_debris_count (b->fortress) &&
+	       lrg_sprite_shatter_is_broken (a->pane) == lrg_sprite_shatter_is_broken (b->pane) &&
+	       lrg_sprite_shatter_get_piece_count (a->pane) == lrg_sprite_shatter_get_piece_count (b->pane);
+}
+
+/* LrgDestructibleTerrain2D, LrgDestructibleTilemap and LrgSpriteShatter
+ * keep their loose pieces themselves (their state holds each piece's
+ * body, age and pose), so their default snapshot, the LrgSimStateful
+ * bytes, is complete. A follower gets them by events and stays exact
+ * page by page; a late joiner gets them as three snapshots while pieces
+ * are in the air, equals the server on that tick, pixel for pixel and
+ * tile for tile, and then runs on with it. */
+static void
+test_flat_types (void)
+{
+	FlatSide                               server_side;
+	FlatSide                               near_side;
+	FlatSide                               late_side;
+	g_autoptr(LrgMmoDestructionReplicator) server = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    near_client = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    late = NULL;
+	guint64                                events = 0;
+	guint64                                snapshots = 0;
+	PumpStats                              stats;
+	guint                                  i;
+
+	flat_side_init (&server_side);
+	flat_side_init (&near_side);
+	flat_side_init (&late_side);
+	g_object_set (near_side.world, "contact-damage", FALSE, NULL);
+	g_object_set (late_side.world, "contact-damage", FALSE, NULL);
+	server = lrg_mmo_destruction_replicator_new (server_side.world, ZONE);
+	near_client = lrg_mmo_destruction_replica_new (near_side.world, ZONE);
+	late = lrg_mmo_destruction_replica_new (late_side.world, ZONE);
+
+	/* the pillar under the slab is blown out (the slab becomes a falling
+	 * island), the fortress loses the tile under its left arm's root,
+	 * the pane is shattered; the follower is served after every step */
+	for (i = 0; i < 40; i++)
+	{
+		if (i == 2)
+			flat_blast (&server_side, 8.0, 3.0, 1.2, 4.0e5, 301);
+		if (i == 6)
+			flat_blast (&server_side, 32.0 * 4.5, 32.0 * 4.5, 40.0, 1.0e3, 302);
+		if (i == 9)
+			flat_blast (&server_side, 900.2, 5.1, 1.0, 5.0e4, 303);
+		flat_side_step (&server_side);
+		lrg_mmo_destruction_replicator_refresh (server);
+		flat_side_step (&near_side);
+		pump (server, near_client, 1, 0.0, 5000.0, 1 << 20, &stats);
+		g_assert_true (flat_sides_equal (&server_side, &near_side));
+	}
+	/* all three did break, and things are loose */
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_solid_count (server_side.ground), <,
+	                  lrg_destructible_terrain2d_get_solid_count (late_side.ground));
+	g_assert_cmpuint (lrg_destructible_tilemap_get_broken_count (server_side.fortress), >, 0);
+	g_assert_true (lrg_sprite_shatter_is_broken (server_side.pane));
+	g_assert_cmpuint (lrg_sprite_shatter_get_piece_count (server_side.pane), >, 1);
+	g_assert_cmpuint (lrg_destructible_terrain2d_get_island_count (server_side.ground), >, 0);
+	g_assert_cmpuint (lrg_destructible_tilemap_get_debris_count (server_side.fortress), >, 0);
+	lrg_mmo_destruction_replica_get_counters (near_client, NULL, &events, &snapshots, NULL);
+	g_assert_cmpuint (events, >=, 3);
+
+	/* the late joiner: one snapshot each */
+	g_assert_false (flat_sides_equal (&server_side, &late_side));
+	g_object_set (server, "max-events-per-destructible", 0u, NULL);
+	lrg_mmo_destruction_replicator_mark_changed (server, "ground");
+	lrg_mmo_destruction_replicator_mark_changed (server, "fortress");
+	lrg_mmo_destruction_replicator_mark_changed (server, "pane");
+	pump (server, late, 2, 0.0, 5000.0, 1 << 20, &stats);
+	lrg_mmo_destruction_replica_get_counters (late, NULL, &events, &snapshots, NULL);
+	g_assert_cmpuint (events, ==, 0);
+	g_assert_cmpuint (snapshots, ==, 3);
+	g_assert_true (flat_sides_equal (&server_side, &late_side));
+
+	/* and page by page afterwards, while the pieces fall and expire */
+	for (i = 0; i < 120; i++)
+	{
+		flat_side_step (&server_side);
+		lrg_mmo_destruction_replicator_refresh (server);
+		flat_side_step (&late_side);
+		pump (server, late, 2, 0.0, 5000.0, 1 << 20, &stats);
+		g_assert_true (flat_sides_equal (&server_side, &late_side));
+	}
+
+	g_clear_object (&late);
+	g_clear_object (&near_client);
+	g_clear_object (&server);
+	flat_side_clear (&late_side);
+	flat_side_clear (&near_side);
+	flat_side_clear (&server_side);
+}
+
+/* one side's hill: a heightfield terrain asset */
+typedef struct
+{
+	LrgTerrainAsset            *asset;
+	LrgDestructibleHeightfield *field;
+	LrgDestructionWorld        *world;
+} HillSide;
+
+static void
+hill_side_init (HillSide *side)
+{
+	side->asset = lrg_terrain_asset_new (16, 16.0f, 2, 2);
+	side->field = lrg_destructible_heightfield_new ("hill", side->asset, NULL);
+	side->world = lrg_destruction_world_new ();
+	g_assert_true (lrg_destruction_world_add (side->world, LRG_DESTRUCTIBLE (side->field), NULL));
+}
+
+static void
+hill_side_clear (HillSide *side)
+{
+	g_clear_object (&side->world);
+	g_clear_object (&side->field);
+	g_clear_object (&side->asset);
+}
+
+/* hill_differences:
+ * How many height samples of the two assets differ. */
+static guint
+hill_differences (HillSide *a,
+                  HillSide *b)
+{
+	guint differences = 0;
+	guint x;
+	guint z;
+
+	for (z = 0; z <= 32; z++)
+		for (x = 0; x <= 32; x++)
+			if (lrg_terrain_asset_get_height (a->asset, x, z) != lrg_terrain_asset_get_height (b->asset, x, z))
+				differences++;
+	return differences;
+}
+
+/* LrgDestructibleHeightfield: the heights live in the LrgTerrainAsset,
+ * and the destructible's state carries every height it changed, so its
+ * default snapshot is complete too. A follower digs the same craters
+ * from the events; a late joiner gets them in one snapshot, sample for
+ * sample. */
+static void
+test_heightfield (void)
+{
+	HillSide                               server_side;
+	HillSide                               near_side;
+	HillSide                               late_side;
+	g_autoptr(LrgMmoDestructionReplicator) server = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    near_client = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    late = NULL;
+	guint64                                events = 0;
+	guint64                                snapshots = 0;
+	PumpStats                              stats;
+	guint                                  i;
+
+	hill_side_init (&server_side);
+	hill_side_init (&near_side);
+	hill_side_init (&late_side);
+	server = lrg_mmo_destruction_replicator_new (server_side.world, ZONE);
+	g_object_set (server, "max-events-per-destructible", 2u, NULL);
+	near_client = lrg_mmo_destruction_replica_new (near_side.world, ZONE);
+	late = lrg_mmo_destruction_replica_new (late_side.world, ZONE);
+
+	for (i = 0; i < 5; i++)
+	{
+		const gdouble             p[3] = { 6.0 + 5.0 * i, 0.5, 10.0 + 3.0 * i };
+		g_autoptr(LrgDamageEvent) blast = lrg_damage_event_new_explosion (p, 3.0, 5.0e6);
+		g_autoptr(GError)         error = NULL;
+
+		blast->seed = 500 + i;
+		g_assert_cmpuint (lrg_destruction_world_apply_damage (server_side.world, blast, &error), ==, 1);
+		g_assert_no_error (error);
+		lrg_destruction_world_step (server_side.world, 1.0 / 60.0);
+		lrg_mmo_destruction_replicator_refresh (server);
+		pump (server, near_client, 1, 16.0, 200.0, 1 << 20, &stats);
+		g_assert_cmpuint (checksum_of (server_side.world, "hill"), ==, checksum_of (near_side.world, "hill"));
+		g_assert_cmpuint (hill_differences (&server_side, &near_side), ==, 0);
+	}
+	g_assert_cmpuint (lrg_destructible_heightfield_get_crater_count (server_side.field), ==, 5);
+	g_assert_cmpuint (lrg_destructible_heightfield_get_crater_count (near_side.field), ==, 5);
+	lrg_mmo_destruction_replica_get_counters (near_client, NULL, &events, &snapshots, NULL);
+	g_assert_cmpuint (events, ==, 5);
+	g_assert_cmpuint (snapshots, ==, 0);
+
+	/* the late joiner: the run kept two events, it needs five */
+	g_assert_cmpuint (hill_differences (&server_side, &late_side), >, 0);
+	pump (server, late, 2, 16.0, 200.0, 1 << 20, &stats);
+	lrg_mmo_destruction_replica_get_counters (late, NULL, &events, &snapshots, NULL);
+	g_assert_cmpuint (events, ==, 0);
+	g_assert_cmpuint (snapshots, ==, 1);
+	g_assert_cmpuint (checksum_of (server_side.world, "hill"), ==, checksum_of (late_side.world, "hill"));
+	g_assert_cmpuint (hill_differences (&server_side, &late_side), ==, 0);
+	g_assert_cmpfloat (lrg_terrain_asset_get_height (late_side.asset, 6, 10), <, 0.0f);
+
+	g_clear_object (&late);
+	g_clear_object (&near_client);
+	g_clear_object (&server);
+	hill_side_clear (&late_side);
+	hill_side_clear (&near_side);
+	hill_side_clear (&server_side);
+}
+
+/* ==========================================================================
  * Determinism and the fuzz loop
  * ========================================================================== */
 
@@ -2078,11 +3061,69 @@ test_deformable_mesh (void)
 typedef struct
 {
 	LrgDestructionWorld      *world;
+	LrgVoxelWorld            *voxels;     /* the voxel hedge's world */
+	LrgDynamicsWorld         *dynamics;   /* where its loose pieces fall */
 	LrgMmoDestructionReplica *replica;
 	guint64                   viewer;
 	gdouble                   x;
 	gboolean                  connected;
 } Peer;
+
+#define HEDGE_ID "hedge"
+
+/* add_hedge:
+ * Adds a voxel destructible to a session world: a soft hedge three
+ * voxels high along the first boxes, one voxel behind them, over a
+ * bedrock strip, so the session's small blasts at (x, 0, 0) eat into
+ * it, and its loose pieces fall in @dynamics. Its snapshot carries
+ * voxel chunks and pieces in flight, the page budget of the session is
+ * smaller than it (the lone-snapshot path), and the session restores
+ * and removes it like any box. */
+static void
+add_hedge (LrgDestructionWorld  *world,
+           LrgVoxelWorld       **out_voxels,
+           LrgDynamicsWorld    **out_dynamics)
+{
+	g_autoptr(LrgDestructionMaterial) leaves = lrg_destruction_material_new ("leaves");
+	g_autoptr(LrgVoxelDestructible)   hedge = NULL;
+	LrgVoxelWorld                    *voxels = lrg_voxel_world_new ();
+	LrgDynamicsWorld                 *dynamics = lrg_dynamics_world_new ();
+	LrgVoxelBlockRegistry            *registry = lrg_voxel_world_get_registry (voxels);
+	const gfloat                      up[3] = { 0.0f, 1.0f, 0.0f };
+	g_autoptr(GArray)                 coords = NULL;
+	guint16                           leaf;
+	guint16                           bedrock;
+	guint                             plane = 0;
+	guint                             i;
+	gint                              x;
+	gint                              y;
+
+	/* a few joules a voxel: the session's 5 .. 120 J blasts break some */
+	g_object_set (leaves, "toughness", 4.0, "density", 50.0, NULL);
+	leaf = lrg_voxel_block_registry_add (registry, "leaf", NULL);
+	bedrock = lrg_voxel_block_registry_add (registry, "bedrock", NULL);
+	for (x = -4; x < 100; x++)
+	{
+		lrg_voxel_world_set_voxel (voxels, x, -2, 1, bedrock);
+		for (y = -1; y <= 1; y++)
+			lrg_voxel_world_set_voxel (voxels, x, y, 1, leaf);
+	}
+	coords = lrg_voxel_world_get_modified_chunks (voxels);
+	for (i = 0; i + 2 < coords->len; i += 3)
+		lrg_voxel_world_set_chunk_modified (voxels, g_array_index (coords, gint, i), g_array_index (coords, gint, i + 1),
+		                                    g_array_index (coords, gint, i + 2), FALSE);
+	lrg_voxel_world_forget_history (voxels);
+
+	lrg_dynamics_world_add_plane (dynamics, up, -1.5f, &plane, NULL);
+	lrg_destruction_world_set_dynamics (world, dynamics);
+	hedge = lrg_voxel_destructible_new (HEDGE_ID, voxels, leaves);
+	/* few rays: the session's wide blasts stay cheap */
+	g_object_set (hedge, "rays", 48u, NULL);
+	lrg_voxel_destructible_set_block_indestructible (hedge, bedrock, TRUE);
+	g_assert_true (lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (hedge), NULL));
+	*out_voxels = voxels;
+	*out_dynamics = dynamics;
+}
 
 static void
 on_peer_removed (LrgMmoDestructionReplica *replica,
@@ -2095,6 +3136,10 @@ on_peer_removed (LrgMmoDestructionReplica *replica,
 	if (d != NULL)
 		lrg_destruction_world_remove (world, d);
 }
+
+/* sessions in which the server's hedge lost voxels (so the fuzz can say
+ * it did exercise voxel replication) */
+static guint session_hedges_changed;
 
 #define SESSION_BOXES (24)
 #define SESSION_PEERS (4)
@@ -2113,6 +3158,8 @@ peer_connect (Peer    *peer,
 		box_of (peer->world, id)->settle_steps = i % 3 == 0 ? 3 : 0;
 		box_of (peer->world, id)->pad = (i * 53) % 700;
 	}
+	add_hedge (peer->world, &peer->voxels, &peer->dynamics);
+	g_object_set (peer->world, "contact-damage", FALSE, NULL);
 	peer->replica = lrg_mmo_destruction_replica_new (peer->world, ZONE);
 	g_signal_connect (peer->replica, "removed", G_CALLBACK (on_peer_removed), NULL);
 	peer->viewer = viewer;
@@ -2124,6 +3171,8 @@ peer_disconnect (Peer *peer)
 {
 	g_clear_object (&peer->replica);
 	g_clear_object (&peer->world);
+	g_clear_object (&peer->voxels);
+	g_clear_object (&peer->dynamics);
 	peer->connected = FALSE;
 }
 
@@ -2140,15 +3189,23 @@ run_session (guint32 seed,
              guint   rounds)
 {
 	g_autoptr(LrgDestructionWorld)         world = make_world (SESSION_BOXES);
-	g_autoptr(LrgMmoDestructionReplicator) server = lrg_mmo_destruction_replicator_new (world, ZONE);
+	g_autoptr(LrgMmoDestructionReplicator) server = NULL;
+	g_autoptr(LrgVoxelWorld)               voxels = NULL;
+	g_autoptr(LrgDynamicsWorld)            dynamics = NULL;
 	GRand                                 *rng = g_rand_new_with_seed (seed);
 	Peer                                   peers[SESSION_PEERS];
+	guint                                  hedge_voxels;
 	guint64                                digest = G_GUINT64_CONSTANT (0xcbf29ce484222325);
 	guint64                                next_viewer = 1;
 	guint64                                next_seed = 1;
 	guint                                  round;
 	guint                                  i;
 
+	/* the hedge joins before the replicator is made: it is part of the
+	 * level, like the boxes */
+	add_hedge (world, &voxels, &dynamics);
+	hedge_voxels = (guint) lrg_voxel_world_checksum (voxels);
+	server = lrg_mmo_destruction_replicator_new (world, ZONE);
 	g_object_set (server, "max-events-per-destructible", 6u, NULL);
 	for (i = 0; i < SESSION_BOXES; i++)
 	{
@@ -2178,6 +3235,7 @@ run_session (guint32 seed,
 		}
 		else if (what < 70)
 		{
+			lrg_dynamics_world_step (dynamics, 1.0f / 60.0f, NULL, NULL);
 			lrg_destruction_world_step (world, 1.0 / 60.0);
 			lrg_mmo_destruction_replicator_refresh (server);
 		}
@@ -2258,8 +3316,16 @@ run_session (guint32 seed,
 	 * world in range: every client must hold the server's world */
 	for (i = 0; i < 8; i++)
 	{
+		lrg_dynamics_world_step (dynamics, 1.0f / 60.0f, NULL, NULL);
 		lrg_destruction_world_step (world, 1.0 / 60.0);
 		lrg_mmo_destruction_replicator_refresh (server);
+	}
+	/* the hedge's loose pieces may still be falling (they settle back
+	 * into the voxels after seconds): step until nothing moves */
+	for (i = 0; i < 2000 && lrg_mmo_destruction_replicator_refresh (server) != 0; i++)
+	{
+		lrg_dynamics_world_step (dynamics, 1.0f / 60.0f, NULL, NULL);
+		lrg_destruction_world_step (world, 1.0 / 60.0);
 	}
 	g_assert_cmpuint (lrg_mmo_destruction_replicator_refresh (server), ==, 0);
 	for (i = 0; i < SESSION_PEERS; i++)
@@ -2270,9 +3336,17 @@ run_session (guint32 seed,
 			continue;
 		pump (server, peers[i].replica, peers[i].viewer, 100.0, 10000.0, 2048, &stats);
 		g_assert_true (worlds_equal (world, peers[i].world));
+		/* the hedge, when the session did not remove it: the same
+		 * voxels as the server's, not only the same damage map */
+		if (lrg_destruction_world_lookup (world, HEDGE_ID) != NULL)
+			g_assert_cmpuint (lrg_voxel_world_checksum (voxels), ==, lrg_voxel_world_checksum (peers[i].voxels));
+		digest = (digest ^ lrg_voxel_world_checksum (peers[i].voxels)) * G_GUINT64_CONSTANT (0x100000001b3);
 		digest = (digest ^ lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (peers[i].world))) * G_GUINT64_CONSTANT (0x100000001b3);
 		peer_disconnect (&peers[i]);
 	}
+	/* how many sessions ate into the hedge is checked by the callers */
+	if (hedge_voxels != (guint) lrg_voxel_world_checksum (voxels))
+		session_hedges_changed++;
 	g_rand_free (rng);
 	return digest;
 }
@@ -2302,8 +3376,11 @@ test_fuzz (void)
 		sessions = (guint) g_ascii_strtoull (g_getenv ("LRG_TEST_FUZZ_ROUNDS"), NULL, 10);
 	else if (g_getenv ("LRG_TEST_MEMCHECK") != NULL)
 		sessions = 4;
+	session_hedges_changed = 0;
 	for (i = 0; i < sessions; i++)
 		run_session (7000 + i, rounds);
+	/* the voxel hedge was hit, replicated and compared in most sessions */
+	g_assert_cmpuint (session_hedges_changed, >=, sessions / 2);
 }
 
 int
@@ -2333,6 +3410,11 @@ main (int   argc,
 	g_test_add_func ("/mmo-destruction/hostile-pages", test_hostile_pages);
 	g_test_add_func ("/mmo-destruction/rollback", test_rollback);
 	g_test_add_func ("/mmo-destruction/deformable-mesh", test_deformable_mesh);
+	g_test_add_func ("/mmo-destruction/voxel-late-joiner", test_voxel_late_joiner);
+	g_test_add_func ("/mmo-destruction/voxel-snapshot-limit", test_voxel_snapshot_limit);
+	g_test_add_func ("/mmo-destruction/mesh-late-joiner", test_mesh_late_joiner);
+	g_test_add_func ("/mmo-destruction/flat-types", test_flat_types);
+	g_test_add_func ("/mmo-destruction/heightfield", test_heightfield);
 	g_test_add_func ("/mmo-destruction/determinism", test_determinism);
 	g_test_add_func ("/mmo-destruction/fuzz", test_fuzz);
 	return g_test_run ();

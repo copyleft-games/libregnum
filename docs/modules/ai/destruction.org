@@ -110,8 +110,12 @@ An event is heard when its loudness is above 0: inside the hearing radius, with 
 
 Two pure helpers judge positions:
 
-- =lrg_destruction_sense_line_blocked (sense, from, to)=: is a standing destructible between two points. Tested exactly: the straight segment against the *bounds box* of every destructible whose state is not destroyed. The box is all the =LrgDestructible= interface knows, so a wall with a hole still blocks until it is destroyed or its box no longer reaches the line.
-- =lrg_destruction_sense_evaluate_cover (sense, position, threat_position, &cover_id, &error)=: a score 0 .. 1. Every standing destructible on the line adds toughness (J/m³) x thickness on the line (m) x the state factor (1 intact, 0.75 damaged, 0.5 broken; =lrg_breach_state_factor()=), the energy per m² of hole it takes to punch through; the sum is divided by =cover-reference= and capped at 1. 0 is exposed. =cover_id= receives the destructible nearest to the position.
+- =lrg_destruction_sense_line_blocked (sense, from, to)=: is matter of a standing destructible between two points. The straight segment is marched through the *matter* of every destructible whose state is not destroyed ([[file:../destruction/destructible.org::#concepts-occupancy][lrg_destructible_segment_blocked()]], which asks the destructible's occupancy; resolution: 1/128 of the way through its bounds). A line through a hole blown in a wall is clear although the wall still stands round it and its bounds still span the line. A destructible that does not implement the occupancy query blocks with its whole bounds box until it is destroyed.
+
+[[file:../../examples/images/destruction-ai-hole.png]]
+
+The picture is =examples/destruction-ai --hole=: a real =LrgDestructibleMesh= wall, its bounds as the yellow frame, and two sight lines after a charge went off on the first. Line 1 is clear and the position behind the hole scores no cover; line 2 still meets the wall where the red dot sits.
+- =lrg_destruction_sense_evaluate_cover (sense, position, threat_position, &cover_id, &error)=: a score 0 .. 1. Every standing destructible with matter on the line adds toughness (J/m³) x thickness of its matter on the line (m; a position behind a hole is exposed) x the state factor (1 intact, 0.75 damaged, 0.5 broken; =lrg_breach_state_factor()=), the energy per m² of hole it takes to punch through; the sum is divided by =cover-reference= and capped at 1. 0 is exposed. =cover_id= receives the destructible nearest to the position.
 
 ** Signals, memory, state
 :PROPERTIES:
@@ -146,7 +150,7 @@ No object, no state: functions over a destruction world. =LrgBreachAttacker= say
 :PROPERTIES:
 :CUSTOM_ID: breach-planner-model
 :END:
-=lrg_breach_planner_trace (world, from, to, radius, crossings, max)= lists the standing destructibles a corridor crosses, nearest first: the segment against each bounds box grown by the radius (2D destructibles in XY only), skipping destroyed ones. Each =LrgBreachCrossing= has the entry point, the travel direction, the distance and the thickness in the way.
+=lrg_breach_planner_trace (world, from, to, radius, crossings, max)= lists the standing destructibles whose matter a corridor crosses, nearest first: =lrg_destructible_segment_blocked()= with the radius for each (cubes as wide as the corridor marched along the line; 2D destructibles in XY only), skipping destroyed ones. Each =LrgBreachCrossing= has the point where the centre line enters matter, the travel direction, the distance and the thickness of the matter on the centre line, holes left out (=lrg_destructible_segment_matter()= with radius 0; for a graze, where only the corridor's width meets matter, the matter averaged over the corridor). A corridor that fits through a hole crosses nothing there, so a plan through a wall with an existing hole costs nothing at that wall. A destructible without the occupancy query is traced as its bounds box grown by the radius, as before 0.17.
 
 For each obstacle on a route:
 
@@ -180,8 +184,8 @@ An obstacle without a material, or one whose material the hit cannot mark (below
 :END:
 - A one-piece destructible that the hole covers whole (the plug is capped at its box): the hits are *exact* (=/ai-destruction/planner/hits-match= checks five materials and three kinds of weapon against really applying the events).
 - A one-piece destructible larger than the hole: it only breaks whole, so it takes more than planned, at most box volume / plug volume times as many.
-- A fractured mesh: every chunk in reach gets a hit's full energy, so chunks smaller than the plug fall sooner than planned; the estimate is on the safe side.
-- Damaged and broken obstacles use fixed shares of their toughness (=LRG_BREACH_STATE_FACTOR_DAMAGED=, =_BROKEN=): the interface reports no remaining health.
+- A fractured mesh (a prepared =LrgDestructibleMesh=) is *counted*, not estimated (0.17): its rule for a hit is public (every standing chunk takes the event's energy at the nearest point of its box, through its part's material, off its own health), so the planner applies that rule to every standing chunk whose box reaches the corridor through the wall and takes the most hits any of them needs. =energy_needed= is then the health those chunks have left and =damage_per_hit= what the first hit takes off them; =plug_volume= still reports the hole asked for. The stated margin, checked by =/ai-destruction/planner/hits-real-mesh= over 108 combinations of material, weapon, hole radius, chunk count and energy: the hits that really open the corridor are never more than the plan and at least half of it (chunks that lose their support fall unhit); in the test's sweep every plan was exact. (Costed with the plug model, as before, the same walls were off by a factor of 0.14 to 9.6, because energy is not shared out between chunks.)
+- Damaged and broken obstacles other than meshes use fixed shares of their toughness (=LRG_BREACH_STATE_FACTOR_DAMAGED=, =_BROKEN=): the interface reports no remaining health. The plug's material is the one found round the hit point (a voxel world's block material, a tile's), else the destructible's main material.
 
 * The leaves
 :PROPERTIES:
@@ -215,7 +219,7 @@ On its first tick it plans and writes =breach.decision=, =breach.target-id=, =br
 
 - nothing in the way: success at once;
 - walking round is no slower, nothing can be opened, or an input is missing or invalid: failure (logged at debug level), so a selector's next branch can walk;
-- otherwise it is running: every 1 / rate seconds it queues one event with =lrg_destruction_world_queue_damage()= (never more than one a tick, never applied directly) until the obstacle is *through*: destroyed or gone from the world, or its bounds left the corridor, or it lost at least the plan's plug volume since the action started (summed from the world's =damaged= signal, so a hole in a large fractured wall counts). Then success.
+- otherwise it is running: every 1 / rate seconds it queues one event with =lrg_destruction_world_queue_damage()= (never more than one a tick, never applied directly) until the obstacle is *through*: destroyed or gone from the world, or the corridor where the plan goes through it is open: none of its matter is left there (=lrg_breach_planner_trace()= over the plan's point and thickness, which asks the obstacle where its matter is, so a hole in a large fractured wall counts as soon as the corridor fits through it). Only for an obstacle that does not implement the occupancy query, and so is one solid box to the trace, the older estimate stays as a fallback: it also counts as through once it lost at least the plan's plug volume since the action started (summed from the world's =damaged= signal). Then success.
 
 It fails after =max_hits_factor= x the planned hits without getting through. One run opens one obstacle. =abort()= and =reset()= stop the shooting. =lrg_bt_breach_get_plan()= and =lrg_bt_breach_get_hits_fired()= feed overlays.
 
@@ -355,7 +359,7 @@ root:
 :PROPERTIES:
 :CUSTOM_ID: ai-destruction-limits
 :END:
-- Obstacles are bounds boxes. A door-sized hole in a long fractured wall does not unblock =lrg_breach_planner_trace()= or =lrg_destruction_sense_line_blocked()=; =LrgBTBreach= copes through its removed-volume rule, and a game that needs exact openings asks its navigation ([[file:../pathfinding/index.org][LrgNavRebaker]]) or collision instead.
+- Obstacles are their matter, sampled: lines and corridors are marched through each destructible's occupancy (at most 128 probes a destructible, see [[file:../destruction/destructible.org::#concepts-occupancy][the step rule]]), so a hole unblocks them, but an opening narrower than a probe is missed: a line of sight resolves 1/128 of its way through a wall's bounds, and through a voxel world (whose bounds are everywhere) 1/128 of the whole segment. A corridor is probed with cubes, so it needs the hole to be as wide as the cube, corners included. Loose debris is not an obstacle (it is bodies; ask collision). Only a destructible that does not implement the occupancy query is still one solid bounds box. A game that needs walkable openings exactly still asks its navigation ([[file:../pathfinding/index.org][LrgNavRebaker]]) or collision.
 - The planner knows walls, not floors: routes are straight legs at the attacker's height (Y is up; 2D destructibles are tested in XY).
 - A detour goes through an obstacle's middle, one obstacle per route; it is not a pathfinder. The way round comes from the caller.
 - Sound ignores walls.
@@ -384,6 +388,9 @@ root:
 | =/ai-destruction/planner/wood-over-concrete= | the numbers of both routes, the wooden wall chosen, candidates, damaged walls cheaper |
 | =/ai-destruction/planner/decisions= | go round, breach, the tie, impossible, clear, the event made, bad arguments |
 | =/ai-destruction/planner/hits-match= | planned hits = hits really needed (5 materials x 3 weapons); the bound for a hole smaller than the piece |
+| =/ai-destruction/planner/real-wall-hole= | a real =LrgDestructibleMesh= wall: blocked, covered and to be breached while intact; after a blast the line through the hole is open both ways, the position behind it exposed and the route through it clear (0 hits) although the bounds still span it; what still stands still blocks |
+| =/ai-destruction/planner/hits-real-mesh= | planned hits against real fractured walls (3 materials x 3 chunk counts x 2 hole radii x 3 energies x 2 weapons): never fewer than it takes, at most twice as many |
+| =/ai-destruction/leaves/breach-real-mesh= | =LrgBTBreach= opens a real wall within the planned hits; the wall still stands round the hole (broken, not destroyed), the corridor and the line of sight are open, a second run has nothing to do |
 | =/ai-destruction/leaves/conditions= | the three conditions with and without a sense |
 | =/ai-destruction/leaves/breach= | planning, the rate of fire, queued not applied, success with the wall through, abort, go-round failure, nothing in the way |
 | =/ai-destruction/leaves/breach-failures= | no world, wrong object, no weapon, bad weapon, no goal, impossible, giving up after the limit, the wall removed mid-run |

@@ -60,6 +60,7 @@ typedef struct
 	guint8                  interior[4];
 	guint                   interior_material;
 	gboolean                removed;      /* taken out: its chunks never stand again */
+	guint                   revision;     /* restore-part: moves when its standing picture changes */
 } Part;
 
 typedef struct
@@ -146,6 +147,7 @@ struct _LrgDestructibleMesh
 	gdouble              anchor_tolerance;
 	gdouble              bond_tolerance;
 	guint                debris_layer;
+	guint                parts_epoch;      /* restore-part: added to every part's revision */
 };
 
 enum
@@ -890,7 +892,19 @@ bond_part (LrgDestructibleMesh *self,
  * chunk bonds a part added later to what stands. Only attached chunks
  * bond (a chunk that broke off or fell has left its rest place). The
  * pair order is the one prepare always used, so the graph of a structure
- * built at once is unchanged. */
+ * built at once is unchanged.
+ *
+ * restore-part (0.17): a pair one of whose chunks is down while its part
+ * still belongs to the structure (damage, not an edit) gets its bond
+ * record all the same, broken from the start (a latent bond). It carries
+ * nothing, so the structure behaves as before, but the graph of a part
+ * that joined beside damage is now the graph it would have had joining
+ * beside whole neighbours: lrg_destructible_mesh_restore_part() and
+ * lrg_destructible_restore() can bond the pair when the chunk stands
+ * again without growing the graph (which would refuse every state saved
+ * before), and a structure rebuilt from its member list has the bonds of
+ * the original whatever was damaged when a member joined. Chunks of a
+ * removed part never stand again and get no record, as before. */
 static void
 bond_touching (LrgDestructibleMesh *self,
                guint                start)
@@ -912,13 +926,18 @@ bond_touching (LrgDestructibleMesh *self,
 			gfloat  normal[3];
 			gdouble c[3];
 			gdouble n[3];
+			guint   bond;
 
-			if (ci->part == cj->part || ci->state != LRG_DESTRUCTION_CHUNK_ATTACHED ||
-			    cj->state != LRG_DESTRUCTION_CHUNK_ATTACHED ||
+			if (ci->part == cj->part ||
 			    !boxes_touch (ci->lo, ci->hi, cj->lo, cj->hi, self->bond_tolerance))
 				continue;
 			pi = part_at (self, ci->part);
 			pj = part_at (self, cj->part);
+			/* restore-part: a chunk that is down bonds (latently) only
+			 * while its part belongs */
+			if ((ci->state != LRG_DESTRUCTION_CHUNK_ATTACHED && pi->removed) ||
+			    (cj->state != LRG_DESTRUCTION_CHUNK_ATTACHED && pj->removed))
+				continue;
 			area = lrg_fracture_chunk_get_contact (fchunk (self, ci), pi->m, fchunk (self, cj), pj->m,
 			                                       (gfloat) self->bond_tolerance, centroid, normal);
 			if (!(area > 1.0e-6f))
@@ -928,13 +947,17 @@ bond_touching (LrgDestructibleMesh *self,
 				c[k] = centroid[k];
 				n[k] = normal[k];
 			}
-			lrg_stress_solver_add_bond (self->solver, i, j, c, n, area,
-			                            MIN (lrg_destruction_material_get_tensile_strength (pi->material),
-			                                 lrg_destruction_material_get_tensile_strength (pj->material)),
-			                            MIN (lrg_destruction_material_get_compressive_strength (pi->material),
-			                                 lrg_destruction_material_get_compressive_strength (pj->material)),
-			                            MIN (lrg_destruction_material_get_shear_strength (pi->material),
-			                                 lrg_destruction_material_get_shear_strength (pj->material)));
+			bond = lrg_stress_solver_add_bond (self->solver, i, j, c, n, area,
+			                                   MIN (lrg_destruction_material_get_tensile_strength (pi->material),
+			                                        lrg_destruction_material_get_tensile_strength (pj->material)),
+			                                   MIN (lrg_destruction_material_get_compressive_strength (pi->material),
+			                                        lrg_destruction_material_get_compressive_strength (pj->material)),
+			                                   MIN (lrg_destruction_material_get_shear_strength (pi->material),
+			                                        lrg_destruction_material_get_shear_strength (pj->material)));
+			/* restore-part: latent while one of the two is down */
+			if (bond != LRG_STRESS_SOLVER_NONE && (ci->state != LRG_DESTRUCTION_CHUNK_ATTACHED ||
+			                                       cj->state != LRG_DESTRUCTION_CHUNK_ATTACHED))
+				lrg_stress_solver_break_bond (self->solver, bond);
 		}
 	}
 }
@@ -999,6 +1022,7 @@ drop_part_chunks (LrgDestructibleMesh *self,
 			continue;
 		c->state = LRG_DESTRUCTION_CHUNK_GONE;
 		c->health = 0.0;
+		part->revision++;
 		lrg_stress_solver_remove_node (self->solver, i);
 		remove_static (self, c);
 		dropped++;
@@ -1603,6 +1627,7 @@ spawn_cluster (LrgDestructibleMesh *self,
 
 		c->state = LRG_DESTRUCTION_CHUNK_FALLING;
 		c->cluster = idx;
+		part_at (self, c->part)->revision++;
 		/* the node stays in the graph with its bonds to the rest of the
 		 * cluster: the cluster still carries itself, and breaks where it
 		 * cannot (see evaluate_clusters ()) */
@@ -1952,6 +1977,7 @@ mesh_apply_damage (LrgDestructible       *d,
 		}
 		result->energy_absorbed += MIN (dmg, c->health);
 		c->health -= dmg;
+		p->revision++;
 		self->dirty = TRUE;
 		self->settle = self->settle_steps;
 		if (c->health > 0.0)
@@ -2376,6 +2402,7 @@ mesh_restore (LrgDestructible *d)
 		lrg_debris_manager_remove_owner (lrg_destruction_world_get_debris_manager (self->world), self->id);
 	g_ptr_array_set_size (self->bodies, 0);
 	self->next_tag = 0;
+	self->parts_epoch++;
 	for (i = 0; i < self->chunks->len; i++)
 	{
 		Chunk *c = chunk_at (self, i);
@@ -2440,6 +2467,290 @@ mesh_detach (LrgDestructible     *d,
 	self->world = NULL;
 }
 
+/* --- occupancy (0.17) --- */
+
+/* point_in_chunk:
+ * Whether the point @p (in the fracture's source frame) lies inside the
+ * closed surface of @fc: the parity of the triangles a ray from @p
+ * crosses (Moeller-Trumbore). The ray's direction is fixed, and its
+ * components have no simple ratio to each other: sample points on a
+ * regular grid would send a ray along (1, 1, 0) or (3, 2, 1) exactly
+ * through the edges of an axis-aligned chunk, where parity is lost. The
+ * length of the direction does not matter. */
+static gboolean
+point_in_chunk (const LrgFractureChunk *fc,
+                const gdouble          *p)
+{
+	static const gdouble dir[3] = { 0.6180339887498949, 0.5235987755982988, 0.5864142135623731 };
+	const gfloat        *pos;
+	const guint32       *idx;
+	guint                n_idx = 0;
+	guint                crossings = 0;
+	guint                t;
+
+	pos = lrg_fracture_chunk_get_positions (fc, NULL);
+	idx = lrg_fracture_chunk_get_indices (fc, &n_idx);
+	if (pos == NULL || idx == NULL)
+		return FALSE;
+	for (t = 0; t + 2 < n_idx; t += 3)
+	{
+		const gfloat *a = pos + 3 * idx[t];
+		const gfloat *b = pos + 3 * idx[t + 1];
+		const gfloat *c = pos + 3 * idx[t + 2];
+		gdouble       e1[3];
+		gdouble       e2[3];
+		gdouble       h[3];
+		gdouble       s[3];
+		gdouble       q[3];
+		gdouble       det;
+		gdouble       u;
+		gdouble       v;
+		gdouble       dist;
+		guint         k;
+
+		for (k = 0; k < 3; k++)
+		{
+			e1[k] = (gdouble) b[k] - (gdouble) a[k];
+			e2[k] = (gdouble) c[k] - (gdouble) a[k];
+			s[k] = p[k] - (gdouble) a[k];
+		}
+		/* h = dir x e2; det = e1 . h (0: the ray is parallel to the face) */
+		h[0] = dir[1] * e2[2] - dir[2] * e2[1];
+		h[1] = dir[2] * e2[0] - dir[0] * e2[2];
+		h[2] = dir[0] * e2[1] - dir[1] * e2[0];
+		det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+		if (det == 0.0)
+			continue;
+		u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det;
+		if (u < 0.0 || u >= 1.0)
+			continue;
+		/* q = s x e1 */
+		q[0] = s[1] * e1[2] - s[2] * e1[1];
+		q[1] = s[2] * e1[0] - s[0] * e1[2];
+		q[2] = s[0] * e1[1] - s[1] * e1[0];
+		v = (dir[0] * q[0] + dir[1] * q[1] + dir[2] * q[2]) / det;
+		if (v < 0.0 || u + v >= 1.0)
+			continue;
+		dist = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+		if (dist > 0.0)
+			crossings++;
+	}
+	return (crossings & 1u) != 0;
+}
+
+/* a chunk within this of the asked box on every side lies inside it */
+#define OCCUPANCY_INSIDE_TOLERANCE (1.0e-5)
+/* cells a side of the grid laid over a chunk's box */
+#define OCCUPANCY_GRID             (4)
+
+/* chunk_point_inside:
+ * Whether the world point @w lies inside chunk @fc of part @p. The part
+ * matrix is rigid, so its inverse is the transposed rotation. */
+static gboolean
+chunk_point_inside (const Part             *p,
+                    const LrgFractureChunk *fc,
+                    const gdouble          *w)
+{
+	gdouble d[3];
+	gdouble s[3];
+	guint   k;
+
+	for (k = 0; k < 3; k++)
+		d[k] = w[k] - (gdouble) p->m[12 + k];
+	for (k = 0; k < 3; k++)
+		s[k] = (gdouble) p->m[4 * k] * d[0] + (gdouble) p->m[4 * k + 1] * d[1] + (gdouble) p->m[4 * k + 2] * d[2];
+	return point_in_chunk (fc, s);
+}
+
+/* mesh_occupancy:
+ * The matter of a fractured mesh is its standing (attached) chunks;
+ * pieces that came loose are debris bodies and are not counted (they
+ * move, and LrgFireSystem, which wants them as fuel, reads them itself).
+ *
+ * Per standing chunk whose rest box meets the asked box, one of three
+ * ways, by how the two compare:
+ *
+ *   - the chunk lies inside the asked box: its exact volume;
+ *   - the part the boxes share is smaller than one cell of a 4 x 4 x 4
+ *     grid over the chunk's box (a probe on a line of sight): that part,
+ *     times the share of 1 to 3 points a side in it that lie inside the
+ *     chunk's own closed surface. For a small probe this is a true
+ *     inside/outside test at its middle, where "the chunk's bounding box
+ *     is here" would close a hole again, the boxes of the irregular
+ *     chunks round it reaching into it;
+ *   - otherwise the chunk's volume, times the share of it in the asked
+ *     box: over the cells of that grid whose middle lies inside the
+ *     chunk, the part of each cell inside the asked box, divided by the
+ *     number of such cells. Normalising by the chunk's own cells keeps
+ *     the sum over a wall equal to the wall's volume.
+ *
+ * The material is that of the part with the most volume in the box (the
+ * lowest part on ties). */
+static gdouble
+mesh_occupancy (LrgDestructible         *d,
+                const gdouble           *min,
+                const gdouble           *max,
+                LrgDestructionMaterial **material)
+{
+	LrgDestructibleMesh *self = LRG_DESTRUCTIBLE_MESH (d);
+	gdouble              box_volume = (max[0] - min[0]) * (max[1] - min[1]) * (max[2] - min[2]);
+	gdouble              total = 0.0;
+	gdouble              best = 0.0;
+	gdouble              run = 0.0;
+	guint                run_part = NO_INDEX;
+	guint                best_part = NO_INDEX;
+	guint                i;
+	guint                k;
+
+	*material = NULL;
+	if (!self->prepared)
+	{
+		/* not fractured into the world yet: the whole of every part, as
+		 * its bounds say */
+		gdouble lo[3];
+		gdouble hi[3];
+		gdouble f = 1.0;
+
+		mesh_get_bounds (d, lo, hi);
+		for (k = 0; k < 3; k++)
+		{
+			gdouble shared = MIN (max[k], hi[k]) - MAX (min[k], lo[k]);
+
+			if (!(shared > 0.0))
+				return 0.0;
+			f *= shared / (max[k] - min[k]);
+		}
+		*material = mesh_get_material (d);
+		return f;
+	}
+
+	for (i = 0; i <= self->chunks->len; i++)
+	{
+		const Chunk            *c = i < self->chunks->len ? chunk_at (self, i) : NULL;
+		const Part             *p;
+		const LrgFractureChunk *fc;
+		gdouble                 olo[3];
+		gdouble                 ohi[3];
+		gdouble                 shared = 1.0;
+		gdouble                 chunk_box = 1.0;
+		gdouble                 amount;
+		gboolean                inside_box = TRUE;
+		guint                   ix;
+		guint                   iy;
+		guint                   iz;
+
+		/* chunks of one part are stored together: close a part's run when
+		 * the part changes (and after the last chunk) */
+		if (c == NULL || c->part != run_part)
+		{
+			if (run > best)
+			{
+				best = run;
+				best_part = run_part;
+			}
+			run = 0.0;
+			if (c == NULL)
+				break;
+			run_part = c->part;
+		}
+		if (c->state != LRG_DESTRUCTION_CHUNK_ATTACHED)
+			continue;
+
+		for (k = 0; k < 3; k++)
+		{
+			olo[k] = MAX (min[k], c->lo[k]);
+			ohi[k] = MIN (max[k], c->hi[k]);
+			if (!(ohi[k] > olo[k]))
+				break;
+			shared *= ohi[k] - olo[k];
+			chunk_box *= c->hi[k] - c->lo[k];
+			if (c->lo[k] < min[k] - OCCUPANCY_INSIDE_TOLERANCE || c->hi[k] > max[k] + OCCUPANCY_INSIDE_TOLERANCE)
+				inside_box = FALSE;
+		}
+		if (k < 3)
+			continue;
+		p = part_at (self, c->part);
+		fc = fchunk (self, c);
+
+		if (inside_box)
+			amount = c->volume;
+		else if (shared * (gdouble) (OCCUPANCY_GRID * OCCUPANCY_GRID * OCCUPANCY_GRID) < chunk_box)
+		{
+			/* a small probe: points in the shared part */
+			guint n[3];
+			guint hits = 0;
+
+			for (k = 0; k < 3; k++)
+			{
+				gdouble extent = c->hi[k] - c->lo[k];
+				gdouble part_of = extent > 0.0 ? (ohi[k] - olo[k]) / extent : 1.0;
+
+				n[k] = part_of < 0.25 ? 1 : (part_of < 0.5 ? 2 : 3);
+			}
+			for (iz = 0; iz < n[2]; iz++)
+				for (iy = 0; iy < n[1]; iy++)
+					for (ix = 0; ix < n[0]; ix++)
+					{
+						gdouble w[3];
+
+						w[0] = olo[0] + (ohi[0] - olo[0]) * ((gdouble) ix + 0.5) / (gdouble) n[0];
+						w[1] = olo[1] + (ohi[1] - olo[1]) * ((gdouble) iy + 0.5) / (gdouble) n[1];
+						w[2] = olo[2] + (ohi[2] - olo[2]) * ((gdouble) iz + 0.5) / (gdouble) n[2];
+						if (chunk_point_inside (p, fc, w))
+							hits++;
+					}
+			amount = shared * (gdouble) hits / (gdouble) (n[0] * n[1] * n[2]);
+		}
+		else
+		{
+			/* the chunk's own cells, each by its part in the asked box */
+			gdouble cell[3];
+			gdouble in_box = 0.0;
+			guint   in_chunk = 0;
+
+			for (k = 0; k < 3; k++)
+				cell[k] = (c->hi[k] - c->lo[k]) / (gdouble) OCCUPANCY_GRID;
+			for (iz = 0; iz < OCCUPANCY_GRID; iz++)
+				for (iy = 0; iy < OCCUPANCY_GRID; iy++)
+					for (ix = 0; ix < OCCUPANCY_GRID; ix++)
+					{
+						guint   at[3];
+						gdouble w[3];
+						gdouble part_in = 1.0;
+
+						at[0] = ix;
+						at[1] = iy;
+						at[2] = iz;
+						for (k = 0; k < 3; k++)
+						{
+							gdouble lo = c->lo[k] + cell[k] * (gdouble) at[k];
+							gdouble overlap = MIN (max[k], lo + cell[k]) - MAX (min[k], lo);
+
+							w[k] = lo + 0.5 * cell[k];
+							part_in *= cell[k] > 0.0 ? CLAMP (overlap / cell[k], 0.0, 1.0) : 0.0;
+						}
+						if (!chunk_point_inside (p, fc, w))
+							continue;
+						in_chunk++;
+						in_box += part_in;
+					}
+			amount = in_chunk > 0 ? c->volume * in_box / (gdouble) in_chunk : 0.0;
+		}
+		total += amount;
+		run += amount;
+	}
+
+	if (best_part != NO_INDEX && best > 0.0)
+		*material = part_at (self, best_part)->material;
+	return box_volume > 0.0 ? total / box_volume : 0.0;
+}
+
+/* the snapshot pair is defined with the state code further down */
+static GBytes  *mesh_save_snapshot (LrgDestructible  *d);
+static gboolean mesh_load_snapshot (LrgDestructible  *d,
+                                    GBytes           *bytes,
+                                    GError          **error);
+
 static void
 lrg_destructible_mesh_destructible_init (LrgDestructibleInterface *iface)
 {
@@ -2453,6 +2764,9 @@ lrg_destructible_mesh_destructible_init (LrgDestructibleInterface *iface)
 	iface->restore = mesh_restore;
 	iface->attach = mesh_attach;
 	iface->detach = mesh_detach;
+	iface->save_snapshot = mesh_save_snapshot;
+	iface->load_snapshot = mesh_load_snapshot;
+	iface->occupancy = mesh_occupancy;
 }
 
 /* respawn_body:
@@ -2773,6 +3087,7 @@ mesh_load_state (LrgSimStateful  *s,
 	self->next_tag = next_tag;
 	self->dirty = dirty;
 	self->settle = settle;
+	self->parts_epoch++;
 
 	/* the bodies of then, built again where they were, moving as they
 	 * moved; statics for the attached chunks */
@@ -2804,6 +3119,280 @@ lrg_destructible_mesh_sim_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = mesh_state_id;
 	iface->save_state = mesh_save_state;
 	iface->load_state = mesh_load_state;
+}
+
+/* ==========================================================================
+ * Snapshot (0.17): LrgDestructible::save_snapshot / load_snapshot
+ *
+ * The state above rebuilds every falling body where it was, moving and
+ * resting as it did. For a rollback or a save that is the whole story:
+ * the debris manager's own state is loaded beside it. A snapshot goes to
+ * another process alone (a late joiner in an MMO), and there two things
+ * are missing:
+ *
+ * - each piece's record in the world's LrgDebrisManager (age, sleep
+ *   time, settled flag, lifetime). The receiver's manager never saw
+ *   these pieces: without the records they would start a new life and
+ *   be frozen, fade and vanish later than the sender's;
+ * - the bodies' poses to the bit. The state holds the public pose
+ *   (origin and quaternion), and a body built from it can sit one ulp
+ *   beside the original (see lrg_dyn_get_body_exact_pose()): invisible,
+ *   but another checksum and the start of a slightly different run.
+ *
+ * The snapshot therefore is
+ *
+ *   magic "LRMS" (u32), version (u32),
+ *   own state      (u32 length + the LrgSimStateful bytes above),
+ *   debris records (u32 length + lrg_debris_manager_save_owner() of this
+ *                   mesh's id; length 0 when the mesh is in no world),
+ *   exact poses    (u32 count, then per living body in body order its
+ *                   tag (u32), centre of mass (3 f32) and orientation
+ *                   (4 f32) exactly as the dynamics world stores them),
+ *   FNV-1a 64 of everything before it.
+ * ========================================================================== */
+
+#define SNAPSHOT_MAGIC       (0x534d524cu)   /* "LRMS", little-endian */
+#define SNAPSHOT_VERSION     (1u)
+#define SNAPSHOT_POSE_BYTES  (32u)           /* tag + 7 floats */
+
+/* one living body's exact pose, as read from a snapshot */
+typedef struct
+{
+	guint32 tag;
+	gfloat  center[3];
+	gfloat  orientation[4];
+} SnapshotPose;
+
+/* snapshot_fnv1a:
+ * 64-bit FNV-1a: catches truncation and damage, not forgery. */
+static guint64
+snapshot_fnv1a (const guint8 *data,
+                gsize         size)
+{
+	guint64 h = G_GUINT64_CONSTANT (0xcbf29ce484222325);
+	gsize   i;
+
+	for (i = 0; i < size; i++)
+	{
+		h ^= data[i];
+		h *= G_GUINT64_CONSTANT (0x100000001b3);
+	}
+	return h;
+}
+
+static GBytes *
+mesh_save_snapshot (LrgDestructible *d)
+{
+	LrgDestructibleMesh       *self = LRG_DESTRUCTIBLE_MESH (d);
+	LrgDynamicsWorld          *dyn = dynamics_of (self);
+	g_autoptr(LrgStateBuffer)  buffer = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer)  own = lrg_state_buffer_new ();
+	g_autoptr(GBytes)          records = NULL;
+	const guint8              *data;
+	gsize                      size = 0;
+	guint32                    living = 0;
+	guint                      i;
+	guint                      k;
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self), own);
+	if (self->world != NULL)
+		records = lrg_debris_manager_save_owner (lrg_destruction_world_get_debris_manager (self->world), self->id);
+
+	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_MAGIC);
+	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_VERSION);
+	data = lrg_state_buffer_get_data (own, &size);
+	lrg_state_buffer_write_data (buffer, data, size);
+	data = records != NULL ? g_bytes_get_data (records, &size) : NULL;
+	lrg_state_buffer_write_data (buffer, data, data != NULL ? size : 0);
+
+	/* the living bodies' poses as stored, in body order (the order the
+	 * own state lists them in and a load rebuilds them in) */
+	for (i = 0; dyn != NULL && i < self->bodies->len; i++)
+		if (((const Body *) g_ptr_array_index (self->bodies, i))->alive)
+			living++;
+	lrg_state_buffer_write_uint32 (buffer, living);
+	for (i = 0; dyn != NULL && i < self->bodies->len; i++)
+	{
+		const Body *b = g_ptr_array_index (self->bodies, i);
+		gfloat      pose[7] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+
+		if (!b->alive)
+			continue;
+		lrg_dyn_get_body_exact_pose (dyn, b->body, pose, pose + 3);
+		lrg_state_buffer_write_uint32 (buffer, b->tag);
+		for (k = 0; k < 7; k++)
+			lrg_state_buffer_write_float (buffer, pose[k]);
+	}
+	data = lrg_state_buffer_get_data (buffer, &size);
+	lrg_state_buffer_write_uint64 (buffer, snapshot_fnv1a (data, size));
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+/* snapshot_load:
+ * The loader. With @guarded the state of now is kept as a snapshot of
+ * its own first and put back when the load fails after it began to
+ * change things, so that a refused snapshot changes nothing; the undo
+ * itself runs unguarded. */
+static gboolean
+snapshot_load (LrgDestructibleMesh  *self,
+               GBytes               *bytes,
+               gboolean              guarded,
+               GError              **error)
+{
+	LrgDynamicsWorld          *dyn = dynamics_of (self);
+	g_autoptr(LrgStateBuffer)  buffer = NULL;
+	g_autoptr(LrgStateBuffer)  own_buffer = NULL;
+	g_autoptr(GBytes)          own = NULL;
+	g_autoptr(GBytes)          records = NULL;
+	g_autoptr(GBytes)          undo = NULL;
+	g_autofree SnapshotPose   *poses = NULL;
+	const guint8              *data;
+	gsize                      size = 0;
+	guint32                    magic;
+	guint32                    version;
+	guint32                    n_poses;
+	guint64                    sum;
+	gboolean                   has_records;
+	guint                      next = 0;
+	guint                      i;
+	guint                      k;
+
+	/* 1. the container, before anything changes: magic, version, the two
+	 *    blocks, a pose list whose count fits what is left exactly, and
+	 *    the checksum over all of it */
+	data = g_bytes_get_data (bytes, &size);
+	if (data == NULL || size < 28)
+		goto corrupt;
+	buffer = lrg_state_buffer_new_from_bytes (bytes);
+	magic = lrg_state_buffer_read_uint32 (buffer);
+	version = lrg_state_buffer_read_uint32 (buffer);
+	if (magic != SNAPSHOT_MAGIC || version != SNAPSHOT_VERSION)
+		goto corrupt;
+	own = lrg_state_buffer_read_data (buffer);
+	records = lrg_state_buffer_read_data (buffer);
+	n_poses = lrg_state_buffer_read_uint32 (buffer);
+	if (own == NULL || records == NULL || !lrg_state_buffer_check (buffer, NULL) ||
+	    lrg_state_buffer_get_remaining (buffer) != (gsize) n_poses * SNAPSHOT_POSE_BYTES + 8)
+		goto corrupt;
+	poses = g_new0 (SnapshotPose, MAX (n_poses, 1u));
+	for (i = 0; i < n_poses; i++)
+	{
+		gdouble length2 = 0.0;
+
+		poses[i].tag = lrg_state_buffer_read_uint32 (buffer);
+		for (k = 0; k < 3; k++)
+			poses[i].center[k] = lrg_state_buffer_read_float (buffer);
+		for (k = 0; k < 4; k++)
+		{
+			poses[i].orientation[k] = lrg_state_buffer_read_float (buffer);
+			length2 += (gdouble) poses[i].orientation[k] * poses[i].orientation[k];
+		}
+		/* finite, and a rotation up to rounding (NaN fails both tests) */
+		if (!isfinite (poses[i].center[0]) || !isfinite (poses[i].center[1]) || !isfinite (poses[i].center[2]) ||
+		    !(length2 > 0.9995 && length2 < 1.0005))
+			goto corrupt;
+	}
+	sum = lrg_state_buffer_read_uint64 (buffer);
+	if (!lrg_state_buffer_check (buffer, NULL) || lrg_state_buffer_get_remaining (buffer) != 0 ||
+	    sum != snapshot_fnv1a (data, size - 8))
+		goto corrupt;
+
+	/* 2. the debris records are checked now too: a block that passes
+	 *    cannot fail to load in step 5 */
+	has_records = g_bytes_get_size (records) > 0;
+	if (has_records && !lrg_debris_manager_check_owner_state (records, NULL, error))
+		return FALSE;
+
+	/* 3. the own state, all or nothing by itself. It removes this mesh's
+	 *    bodies of now and builds the snapshot's; each rebuilt body is
+	 *    handed to the debris piece with its tag when this side has one,
+	 *    or makes a new piece (debris-spawned) when it does not */
+	if (guarded)
+		undo = mesh_save_snapshot (LRG_DESTRUCTIBLE (self));
+	own_buffer = lrg_state_buffer_new_from_bytes (own);
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), own_buffer, error))
+		return FALSE;
+
+	/* 4. the exact poses: one per living body, in order, same tag, and
+	 *    within rounding of the pose the state just gave that body (a
+	 *    pose list that does not belong to this state is refused) */
+	for (i = 0; dyn != NULL && i < self->bodies->len; i++)
+	{
+		Body   *b = g_ptr_array_index (self->bodies, i);
+		gfloat    now[7];
+		gfloat    tolerance;
+		guint     quiet = 0;
+		gboolean  sleeping = FALSE;
+		gboolean  frozen = FALSE;
+
+		if (!b->alive)
+			continue;
+		if (next >= n_poses || poses[next].tag != b->tag ||
+		    !lrg_dyn_get_body_exact_pose (dyn, b->body, now, now + 3))
+			goto mismatch;
+		tolerance = 1.0e-3f * (1.0f + fabsf (now[0]) + fabsf (now[1]) + fabsf (now[2]));
+		for (k = 0; k < 3; k++)
+			if (!(fabsf (poses[next].center[k] - now[k]) <= tolerance))
+				goto mismatch;
+		for (k = 0; k < 4; k++)
+			if (!(fabsf (poses[next].orientation[k] - now[3 + k]) <= 1.0e-3f))
+				goto mismatch;
+		/* the rest the state gave the body survives the exact pose */
+		lrg_dyn_get_body_rest (dyn, b->body, &quiet, &sleeping, &frozen);
+		if (!lrg_dyn_set_body_exact_pose (dyn, b->body, poses[next].center, poses[next].orientation))
+			goto mismatch;
+		lrg_dyn_set_body_rest (dyn, b->body, quiet, sleeping, frozen);
+		next++;
+	}
+	if (dyn != NULL && next != n_poses)
+		goto mismatch;
+
+	/* 5. the records, matched to the pieces by tag: every piece gets the
+	 *    sender's age, sleep time, settled flag and lifetime and keeps the
+	 *    body step 3 gave it; pieces of tags the snapshot does not have
+	 *    (bodies step 3 removed) are dropped */
+	if (has_records && self->world != NULL &&
+	    !lrg_debris_manager_load_owner (lrg_destruction_world_get_debris_manager (self->world), self->id, records,
+	                                    error))
+	{
+		if (undo != NULL)
+			snapshot_load (self, undo, FALSE, NULL);
+		return FALSE;
+	}
+
+	/* 6. a body the state calls living whose piece the sender's manager
+	 *    had already removed (it faded in the sender's last step; the
+	 *    sender's mesh notes that in its next one): the sender's dynamics
+	 *    world no longer has that body, so this one's must not either.
+	 *    The record stays "alive" until the next step, as the sender's */
+	for (i = 0; has_records && dyn != NULL && self->world != NULL && i < self->bodies->len; i++)
+	{
+		Body *b = g_ptr_array_index (self->bodies, i);
+
+		if (b->alive &&
+		    lrg_debris_manager_find_piece (lrg_destruction_world_get_debris_manager (self->world), self->id, b->tag) == 0)
+			lrg_dynamics_world_remove_body (dyn, b->body, NULL);
+	}
+	return TRUE;
+
+mismatch:
+	/* the state went in before the pose list proved wrong: back to what
+	 * it was */
+	if (undo != NULL)
+		snapshot_load (self, undo, FALSE, NULL);
+	/* fall through */
+corrupt:
+	g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT,
+	                     "Destructible mesh snapshot is invalid or truncated");
+	return FALSE;
+}
+
+static gboolean
+mesh_load_snapshot (LrgDestructible  *d,
+                    GBytes           *bytes,
+                    GError          **error)
+{
+	return snapshot_load (LRG_DESTRUCTIBLE_MESH (d), bytes, TRUE, error);
 }
 
 /* ==========================================================================
@@ -2995,3 +3584,325 @@ lrg_destructible_mesh_release_gpu (LrgDestructibleMesh *self)
 	}
 	self->material_ready = FALSE;
 }
+
+/* ==========================================================================
+ * restore-part (0.17): one part back to intact, in place
+ *
+ * This block belongs to lrg_destructible_mesh_restore_part() and
+ * lrg_destructible_mesh_get_part_revision(). Outside it the feature has
+ * three kinds of lines, each marked "restore-part": the latent bonds in
+ * bond_touching(), Part.revision / LrgDestructibleMesh.parts_epoch, and
+ * the places that move them.
+ * ========================================================================== */
+
+/* chunk_rest_anchored:
+ * Whether a chunk standing at its rest place is anchored: on the ground
+ * or in an anchor box. The rule of anchor_chunks(), for one chunk. */
+static gboolean
+chunk_rest_anchored (LrgDestructibleMesh *self,
+                     const Chunk         *c)
+{
+	gboolean anchored = self->ground_anchor && c->lo[1] <= self->ground_height + self->anchor_tolerance;
+	guint    j;
+
+	for (j = 0; !anchored && j + 5 < self->anchor_boxes->len; j += 6)
+	{
+		const gdouble *box = &g_array_index (self->anchor_boxes, gdouble, j);
+
+		anchored = boxes_touch (c->lo, c->hi, box, box + 3, 0.0);
+	}
+	return anchored;
+}
+
+/* restore_part_solver:
+ * Puts the nodes of chunks @first .. @end - 1 and every bond that ends
+ * at one of them back into the stress graph as a part joining now would
+ * have them:
+ *
+ *   node  not removed, at its rest place, no pending push, anchored by
+ *         the rule of anchor_chunks();
+ *   bond  at its rest frame without accumulated impulse; whole when the
+ *         chunk at its other end is attached (or is of the part too),
+ *         broken when that chunk is gone or falling.
+ *
+ * The solver has no call that takes a node back or mends a bond, but its
+ * saved state holds exactly these flags and values. So the state is
+ * saved, copied field by field with the part's nodes and bonds replaced,
+ * and loaded again. The copy follows lrg_stress_solver_save_state():
+ * magic, node count, bond count; per node a flag byte (1 removed,
+ * 2 anchored), force (3 doubles), position (3); per bond a broken byte,
+ * linear and angular impulse (3 + 3), centroid and normal (3 + 3). The
+ * load checks counts and values and changes nothing when it refuses.
+ * Doubles are copied bit for bit, so nothing outside the part moves. */
+static gboolean
+restore_part_solver (LrgDestructibleMesh  *self,
+                     guint                 first,
+                     guint                 end,
+                     GError              **error)
+{
+	g_autoptr(LrgStateBuffer) in = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) out = lrg_state_buffer_new ();
+	guint32                   nn;
+	guint32                   nb;
+	guint                     i;
+	guint                     k;
+
+	lrg_stress_solver_save_state (self->solver, in);
+	lrg_state_buffer_rewind (in);
+	lrg_state_buffer_write_uint32 (out, lrg_state_buffer_read_uint32 (in));
+	nn = lrg_state_buffer_read_uint32 (in);
+	nb = lrg_state_buffer_read_uint32 (in);
+	lrg_state_buffer_write_uint32 (out, nn);
+	lrg_state_buffer_write_uint32 (out, nb);
+	if (nn != self->chunks->len || nb != lrg_stress_solver_get_bond_count (self->solver) ||
+	    6 * (gsize) nb != self->bond_rest->len)
+	{
+		g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_FAILED,
+		                     "The stress graph does not match the destructible's chunks");
+		return FALSE;
+	}
+
+	for (i = 0; i < nn; i++)
+	{
+		const Chunk *c = chunk_at (self, i);
+		gboolean     mine = i >= first && i < end;
+		guint8       flags = lrg_state_buffer_read_uint8 (in);
+		gdouble      v[6];
+
+		for (k = 0; k < 6; k++)
+			v[k] = lrg_state_buffer_read_double (in);
+		if (mine)
+		{
+			flags = chunk_rest_anchored (self, c) ? 2 : 0;
+			for (k = 0; k < 3; k++)
+			{
+				v[k] = 0.0;
+				/* the place add_part_chunks() gave the node */
+				v[3 + k] = c->com[k];
+			}
+		}
+		lrg_state_buffer_write_uint8 (out, flags);
+		for (k = 0; k < 6; k++)
+			lrg_state_buffer_write_double (out, v[k]);
+	}
+	for (i = 0; i < nb; i++)
+	{
+		guint8   broken = lrg_state_buffer_read_uint8 (in);
+		gdouble  v[12];
+		guint    a = 0;
+		guint    b = 0;
+		gboolean a_mine;
+		gboolean b_mine;
+
+		for (k = 0; k < 12; k++)
+			v[k] = lrg_state_buffer_read_double (in);
+		lrg_stress_solver_get_bond_nodes (self->solver, i, &a, &b);
+		a_mine = a >= first && a < end;
+		b_mine = b >= first && b < end;
+		if (a_mine || b_mine)
+		{
+			const gdouble *rest = &g_array_index (self->bond_rest, gdouble, 6 * i);
+
+			/* the part's chunks all stand after this call; the other
+			 * end as it is now */
+			broken = ((a_mine || chunk_at (self, a)->state == LRG_DESTRUCTION_CHUNK_ATTACHED) &&
+			          (b_mine || chunk_at (self, b)->state == LRG_DESTRUCTION_CHUNK_ATTACHED)) ? 0 : 1;
+			for (k = 0; k < 6; k++)
+			{
+				v[k] = 0.0;
+				v[6 + k] = rest[k];
+			}
+		}
+		lrg_state_buffer_write_uint8 (out, broken);
+		for (k = 0; k < 12; k++)
+			lrg_state_buffer_write_double (out, v[k]);
+	}
+	if (!lrg_state_buffer_check (in, error))
+		return FALSE;
+	return lrg_stress_solver_load_state (self->solver, out, error);
+}
+
+gboolean
+lrg_destructible_mesh_restore_part (LrgDestructibleMesh  *self,
+                                    guint                 part,
+                                    GError              **error)
+{
+	g_autoptr(GPtrArray) regroup = NULL;   /* GArray of guint: chunks of clusters to form again */
+	g_autoptr(GArray)    regroup_mats = NULL;
+	g_autoptr(GArray)    regroup_v = NULL;
+	Part                *p;
+	guint                first;
+	guint                end;
+	guint                n_bodies;
+	guint                i;
+	guint                j;
+	guint                k;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self), FALSE);
+
+	if (part >= self->parts->len)
+	{
+		g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_NOT_FOUND,
+		             "Destructible '%s' has no part %u", self->id, part);
+		return FALSE;
+	}
+	p = part_at (self, part);
+	if (p->removed)
+	{
+		g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT,
+		             "Part %u of '%s' was removed: a removed part never stands again", part, self->id);
+		return FALSE;
+	}
+	/* nothing is built yet: every part is whole */
+	if (!self->prepared)
+		return TRUE;
+	first = p->first;
+	end = first + p->count;
+
+	/* 1. the stress graph, first: it is the one step that can refuse,
+	 * and nothing else has changed yet. It reads the other chunks'
+	 * states, which the steps below leave alone. */
+	if (!restore_part_solver (self, first, end, error))
+		return FALSE;
+
+	/* 2. the part's debris goes, in body order. A shard of one of its
+	 * chunks and a body made only of its chunks are removed through the
+	 * debris manager. A cluster that also holds chunks of other parts
+	 * cannot lose some of its chunks (a body's shape and mass are fixed),
+	 * so it is removed and the others' chunks are formed again below,
+	 * where they are and moving as the cluster moved. Bodies spawned by
+	 * this call are not looked at (n_bodies). */
+	regroup = g_ptr_array_new_with_free_func ((GDestroyNotify) g_array_unref);
+	regroup_mats = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	regroup_v = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	n_bodies = self->bodies->len;
+	for (i = 0; i < n_bodies; i++)
+	{
+		Body             *b = g_ptr_array_index (self->bodies, i);
+		g_autoptr(GArray) others = NULL;
+		guint             own = 0;
+
+		if (b->shard != NULL)
+		{
+			if (b->shard_part == part)
+				remove_body (self, b);
+			continue;
+		}
+		if (b->chunks == NULL)
+			continue;
+		others = g_array_new (FALSE, FALSE, sizeof (guint));
+		for (k = 0; k < b->chunks->len; k++)
+		{
+			guint ci = g_array_index (b->chunks, guint, k);
+
+			/* a record that was split keeps its list: only chunks that
+			 * still fall with this body count */
+			if (chunk_at (self, ci)->cluster != i || chunk_at (self, ci)->state != LRG_DESTRUCTION_CHUNK_FALLING)
+				continue;
+			if (ci >= first && ci < end)
+				own++;
+			else
+				g_array_append_val (others, ci);
+		}
+		if (own == 0)
+			continue;
+		if (others->len > 0 && b->alive)
+		{
+			gfloat v[3] = { 0.0f, 0.0f, 0.0f };
+
+			for (k = 0; k < others->len; k++)
+			{
+				Chunk *c = chunk_at (self, g_array_index (others, guint, k));
+				gfloat m[16];
+
+				if (!body_matrix (self, b, c->offset, c->rot, m))
+					rest_matrix (self, c, m);
+				g_array_append_vals (regroup_mats, m, 16);
+			}
+			if (dynamics_of (self) != NULL)
+				lrg_dynamics_world_get_linear_velocity (dynamics_of (self), b->body, v, NULL);
+			g_array_append_vals (regroup_v, v, 3);
+			g_ptr_array_add (regroup, g_steal_pointer (&others));
+		}
+		/* a body without physics (no dynamics world) has nothing to
+		 * remove: its other chunks stay marked falling with it */
+		remove_body (self, b);
+	}
+
+	/* 3. the part's chunks stand again, whole, as add_part_chunks()
+	 * made them */
+	for (i = first; i < end; i++)
+	{
+		Chunk *c = chunk_at (self, i);
+
+		c->state = LRG_DESTRUCTION_CHUNK_ATTACHED;
+		c->health = c->max_health;
+		c->cluster = NO_INDEX;
+		memset (c->offset, 0, sizeof (c->offset));
+		c->rot[0] = c->rot[1] = c->rot[2] = 0.0f;
+		c->rot[3] = 1.0f;
+	}
+	p->revision++;
+
+	/* 4. what is left of the mixed clusters: one body per island of the
+	 * graph (the bonds to the restored chunks are broken now, so a
+	 * cluster they held together comes apart), in the order the islands
+	 * appear in the cluster */
+	for (i = 0, k = 0; i < regroup->len; i++)
+	{
+		GArray           *members = g_ptr_array_index (regroup, i);
+		const gfloat     *mats = &g_array_index (regroup_mats, gfloat, 16 * k);
+		const gfloat     *v = &g_array_index (regroup_v, gfloat, 3 * i);
+		g_autoptr(GArray) islands = g_array_new (FALSE, FALSE, sizeof (guint));
+		guint             m;
+
+		for (m = 0; m < members->len; m++)
+		{
+			guint    is = lrg_stress_solver_get_island (self->solver, g_array_index (members, guint, m));
+			gboolean seen = FALSE;
+
+			for (j = 0; j < islands->len && !seen; j++)
+				seen = g_array_index (islands, guint, j) == is;
+			if (!seen)
+				g_array_append_val (islands, is);
+		}
+		for (j = 0; j < islands->len; j++)
+		{
+			g_autoptr(GArray) list = g_array_new (FALSE, FALSE, sizeof (guint));
+			g_autoptr(GArray) lm = g_array_new (FALSE, FALSE, sizeof (gfloat));
+
+			for (m = 0; m < members->len; m++)
+			{
+				guint ci = g_array_index (members, guint, m);
+
+				if (lrg_stress_solver_get_island (self->solver, ci) != g_array_index (islands, guint, j))
+					continue;
+				g_array_append_val (list, ci);
+				g_array_append_vals (lm, mats + 16 * m, 16);
+			}
+			spawn_cluster (self, list, (const gfloat *) lm->data, v);
+		}
+		k += members->len;
+	}
+
+	/* 5. bodies, collision, the overall state; the structure settles
+	 * again as after any change */
+	self->dirty = TRUE;
+	self->settle = self->settle_steps;
+	ensure_statics (self);
+	sync_collision (self);
+	update_state (self, TRUE);
+	if (self->world != NULL)
+		lrg_destruction_world_refresh_private (self->world, LRG_DESTRUCTIBLE (self));
+	return TRUE;
+}
+
+guint
+lrg_destructible_mesh_get_part_revision (LrgDestructibleMesh *self,
+                                         guint                part)
+{
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self), 0);
+	return part < self->parts->len ? part_at (self, part)->revision + self->parts_epoch : 0;
+}
+
+/* end of restore-part */

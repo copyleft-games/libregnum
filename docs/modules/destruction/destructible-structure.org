@@ -2,7 +2,8 @@
 #+description: Buildings in libregnum 0.16.4: LrgDestructibleStructure names the parts of one LrgDestructibleMesh, lets members join while the structure stands (bonded to what they touch at once) and leave one at a time without tearing the rest down, and reports per member how much still stands; the destructible-mesh3d component's structures are built on it.
 #+authors: Zach Podbielniak
 #+created: 2026-12-16
-#+version: 0.16.4
+#+updated: 2026-12-18
+#+version: 0.18.0
 
 * LrgDestructibleStructure
 :PROPERTIES:
@@ -15,7 +16,8 @@ The mesh alone already makes a structure out of parts (=lrg_destructible_mesh_ad
 - *Names.* Members are found by name, not by part index: "the east wall", "pane-3". A chunk index from a pick or a body lookup tells which member was hit (=lrg_destructible_structure_get_chunk_member()=).
 - *Building while it stands.* A member added to a standing structure joins the graph at once, bonded to every attached chunk its faces lie on, anchored by the same ground and boxes. A player building an annex, a level streaming in the next room, a scripted repair: the new piece carries and is carried from the next step.
 - *Taking one member away.* =lrg_destructible_structure_remove_member()= takes one member out in place: its standing chunks go, the rest keeps its state, damage and bodies, and what hung only from the member falls at the next step.
-- *Per member reports.* =lrg_destructible_structure_count_member_chunks()= says how much of a member still stands ("the east wall is 40 % down"); the =member-added= and =member-removed= signals tell editors and scripts when the building changes.
+- *Repairing one member.* =lrg_destructible_structure_restore_member()= (0.17) puts one member back to whole in place: the same part, the same chunks, bonded to what stands around it now. Nothing else changes and nothing grows.
+- *Per member reports.* =lrg_destructible_structure_get_member_integrity()= and =lrg_destructible_structure_get_member_state()= (0.17) say how whole a member is ("the east wall is 40 % down"), =member-state-changed= says when that changed, and =lrg_destructible_structure_count_member_chunks()= counts its chunks by state; the =member-added= and =member-removed= signals tell editors and scripts when the building changes.
 
 The structure is a handle, not a destructible: its mesh (=lrg_destructible_structure_get_mesh()=) is what goes into the [[file:destruction-world.org][LrgDestructionWorld]], what draws, and what saves its rollback state.
 
@@ -58,13 +60,15 @@ A member added while the structure stands is built into the standing graph at on
 
 1. its chunks and their stress nodes are appended (the chunks already there keep their indices);
 2. the bonds inside it, from its fracture;
-3. bonds between each of its chunks and every *attached* chunk of another part whose faces lie on it (within #LrgDestructibleMesh:bond-tolerance), with the weaker material's strengths; chunks that broke off or fell have left their rest place and do not bond;
+3. bonds between each of its chunks and every *attached* chunk of another part whose faces lie on it (within #LrgDestructibleMesh:bond-tolerance), with the weaker material's strengths; chunks that broke off or fell have left their rest place and do not bond (the pair gets a /latent/ bond: a broken one that carries nothing, see below);
 4. anchors: the ground height the mesh stood with (it does not move) and every anchor box, including boxes added after preparing ([[file:destructible-mesh.org::#concepts-anchors][anchors]]);
 5. static bodies, collision-mesh instances and nav-rebaker solids for its chunks; the destruction world's index takes the larger bounds at once (an event this tick reaches the new member); the graph is marked to solve again at the next step.
 
-A member bonds only to what stands when it joins: no bond to a chunk that is gone or falling at that moment, and restoring the structure later does not add one (the restored chunk stands beside the member, unbonded). Build onto undamaged parts, or restore before building. On an undamaged structure the bonds are the same pairs a structure built at once would have, in another order; a grown structure and one built at once are therefore not bit-identical (the solver sums in bond order). Peers in a networked game add the same members at the same tick in the same order, and get the same result (=tests/test-destructible-structure.c= checks a grown structure twice, byte for byte).
+A member bonds only to what stands when it joins: nothing carries between it and a chunk that is gone or falling at that moment. Since 0.17 such a pair still gets its place in the stress graph, as a bond that is broken from the start (a *latent* bond; chunks of members that left get none). It behaves like no bond at all until the chunk stands again: then =lrg_destructible_structure_restore_member()= or =lrg_destructible_restore()= mends it, so a member built onto a damaged wall is bonded to the whole wall once the wall is repaired. In 0.16.4 and 0.17.0 the restored chunk stood beside the member unbonded. The graph of a member that joined beside damage is therefore the graph it would have had joining beside whole neighbours: restoring never grows the graph, and a structure rebuilt from its member list takes the state of the original. On an undamaged structure the bonds are the same pairs a structure built at once would have, in another order; a grown structure and one built at once are therefore not bit-identical (the solver sums in bond order). Peers in a networked game add the same members at the same tick in the same order, and get the same result (=tests/test-destructible-structure.c= checks a grown structure twice, byte for byte).
 
 A member must not be built into space that is already taken: a falling cluster that sagged into a gap is pushed out by the new member's static bodies, often violently. Build into free space, or restore first.
+
+States saved by 0.17.0 in a run where a member joined beside damage do not load into this version's graph of that run (it has the latent bonds, they do not): the load is refused with =LRG_DESTRUCTION_ERROR_CORRUPT=, as a state of another graph always is. A replay recorded with 0.17.0 that has such a join gives other checksums from that tick on. Runs without such a join are unchanged, bit for bit (the golden of =tests/test-destruction-golden.c= is).
 
 *** Leaving
 :PROPERTIES:
@@ -79,11 +83,47 @@ A member must not be built into space that is already taken: a falling cluster t
 
 Removing a member before the structure stands leaves it out: preparing still makes its chunks (indices stay stable) but drops them at once, and the default ground is the lowest point of the members that remain.
 
+*** Repairing one member
+:PROPERTIES:
+:CUSTOM_ID: concepts-restore-member
+:END:
+=lrg_destructible_structure_restore_member (structure, name, error)= (0.17; =lrg_destructible_mesh_restore_part()= underneath, [[file:destructible-mesh.org::#concepts-restore-part][details there]]) repairs one member where it stands:
+
+- every chunk of the member is attached again with full health, at its rest place, with its static body, collision instance and nav solid;
+- the member's debris goes through the debris manager: falling chunks, clusters made of its chunks, shards of its chunks. A falling cluster that also holds chunks of other members is formed again from those chunks alone (one body per group still bonded), where they are and with the cluster's linear velocity;
+- the member is bonded as a member joining *at this moment* would be: whole inside, bonded to every attached chunk of another member its faces lie on, not bonded to chunks that are gone or falling, every bond without load; and anchored like a joining member (the ground, the anchor boxes);
+- every other member keeps its chunks, health, bodies and bonds as they are. No member is added, no part, no chunk, no bond: all indices stay.
+
+The call is deterministic, and its result is an ordinary state of the mesh (see [[#concepts-restore][below]]). Call it between steps. It emits nothing itself; the next =lrg_destructible_structure_update()= reports the member's new state. A name that is no current member (it left, or never joined) is refused with =LRG_DESTRUCTION_ERROR_NOT_FOUND= and nothing changes; before the structure stands every member is whole and the call does nothing.
+
+What a repair does *not* do: it does not repair what the member carries or stands on (repair those too, lowest first), and it does not clear debris of other members out of the way (the physics pushes it out).
+
+*** Member state, integrity and the member-state-changed signal
+:PROPERTIES:
+:CUSTOM_ID: concepts-member-state
+:END:
+=lrg_destructible_structure_get_member_integrity (structure, name)= is the health of the member's chunks that stand (attached) over the health of all its chunks when whole: 0 .. 1. A chunk's full health is its material's toughness times its volume, so the figure is the *standing, undamaged share of the member by volume*: 1 untouched, lower as chunks are worn down, break off or fall, 0 when none stands. It says nothing about bonds. Before the structure stands it is 1; for a name that is no member 0.
+
+=lrg_destructible_structure_get_member_state (structure, name)= is the member's =LrgDestructibleState= by the rule the whole destructible uses: =INTACT= (every chunk stands with full health), =DAMAGED= (every chunk stands, some worn), =BROKEN= (some gone or falling), =DESTROYED= (none stands; also the answer for a name that is no member).
+
+Both are current whenever they are asked, and neither scans the structure: the structure keeps the two figures per member and reads a member's chunks again only when the mesh reports another revision for that part ([[file:destructible-mesh.org::#concepts-revision][=lrg_destructible_mesh_get_part_revision()=]]). Asking about a member nothing happened to costs one comparison; a member that changed costs one pass over its own chunks, once.
+
+=member-state-changed (name, old_state, new_state)= tells when a member's state is no longer the one last reported. It is emitted *only* by =lrg_destructible_structure_update()=, which the structure's owner calls once per fixed step after =lrg_destruction_world_step()=:
+
+- never while damage is applied, a step runs, a member is restored or a dynamics callback is on the stack: handlers may damage, restore, add and remove members;
+- all changes of one update are found first (a snapshot) and emitted afterwards in the order the members joined; a member that an earlier handler removed is skipped;
+- a member starts =INTACT=; states it passed through between two updates are not reported (shot and repaired within one step: nothing);
+- a loaded state and =lrg_destructible_restore()= are reported like any other change, at the next update.
+
+Nobody calls =update()= for you except [[file:building.org][LrgBuildingDestruction]] (in its step) for its own structure. The =destructible-mesh3d= component does not: a game that wants the signal for a level's structures calls =lrg_destructible_structure_update()= on them after the world's step.
+
 *** Restore and rollback
 :PROPERTIES:
 :CUSTOM_ID: concepts-restore
 :END:
-Restoring (=lrg_destructible_restore()=, =lrg_destruction_world_restore_all()=) undoes *damage*, not *edits*: every member still in the structure stands whole again, members that left stay out, members that joined stay in. Membership is not simulation state: a state saved while a member stood does not load after it left (=LRG_DESTRUCTION_ERROR_CORRUPT=: a chunk of a removed part would stand again), and one saved before a member joined does not load after (the chunk count differs). A rollback session therefore changes membership only at ticks every peer has confirmed, or rebuilds the structure before loading.
+Restoring the whole structure (=lrg_destructible_restore()=, =lrg_destruction_world_restore_all()=) undoes *damage*, not *edits*: every member still in the structure stands whole again, members that left stay out, members that joined stay in. Membership is not simulation state: a state saved while a member stood does not load after it left (=LRG_DESTRUCTION_ERROR_CORRUPT=: a chunk of a removed part would stand again), and one saved before a member joined does not load after (the chunk count differs). A rollback session therefore changes membership only at ticks every peer has confirmed, or rebuilds the structure before loading.
+
+Repairing one member (=lrg_destructible_structure_restore_member()=) *is* simulation state: it changes chunk states, health, bodies and bond flags, never the size of anything. A state saved before a repair loads after it and takes the damage back; a state saved after it loads over the damage; a rollback across a repair, with the repair done again at the same tick, ends in the same checksum (=tests/test-destructible-structure.c=, /restore/state-round-trip/). The =LrgSimStateful= layout of the mesh is the one of 0.16.4.
 
 ** API reference
 :PROPERTIES:
@@ -107,6 +147,10 @@ Restoring (=lrg_destructible_restore()=, =lrg_destruction_world_restore_all()=) 
 | =lrg_destructible_structure_get_part_member (self, part)= | the member a part is, =NULL= for one that left |
 | =lrg_destructible_structure_get_chunk_member (self, chunk)= | the member a chunk came from (=NULL= before standing) |
 | =lrg_destructible_structure_count_member_chunks (self, name, state)= | the member's chunks in a state (0 before standing) |
+| =lrg_destructible_structure_restore_member (self, name, error)= | 0.17: repairs a member in place; =FALSE= with =LRG_DESTRUCTION_ERROR_NOT_FOUND= for a name that is no current member |
+| =lrg_destructible_structure_get_member_integrity (self, name)= | 0.17: standing, undamaged share 0 .. 1 (1 before standing, 0 for no member) |
+| =lrg_destructible_structure_get_member_state (self, name)= | 0.17: =INTACT=, =DAMAGED=, =BROKEN= or =DESTROYED= (=INTACT= before standing, =DESTROYED= for no member) |
+| =lrg_destructible_structure_update()= | 0.17: once per fixed step after the world's step; emits =member-state-changed= for the members that changed, returns how many |
 
 The mesh functions it builds on (0.16.4):
 
@@ -117,6 +161,8 @@ The mesh functions it builds on (0.16.4):
 | =lrg_destructible_mesh_is_part_removed (self, part)= | |
 | =lrg_destructible_mesh_get_part_chunks (self, part, &first, &count)= | a part's chunk range (prepared meshes) |
 | =lrg_destructible_mesh_add_anchor_box()= | now also after preparing: anchors parts added later |
+| =lrg_destructible_mesh_restore_part (self, part, error)= | 0.17: one part back to whole in place; =NOT_FOUND= (unknown part), =INVALID_ARGUMENT= (removed part) |
+| =lrg_destructible_mesh_get_part_revision (self, part)= | 0.17: a counter that moves when the part's standing picture changes |
 
 *** Properties
 :PROPERTIES:
@@ -136,6 +182,7 @@ The mesh functions it builds on (0.16.4):
 |--------+-----------+------|
 | =member-added= | =name=, =part= | after a member joined (the graph has grown if it stands) |
 | =member-removed= | =name=, =part= | after a member left (its part is removed) |
+| =member-state-changed= | =name=, =old_state=, =new_state= (=LrgDestructibleState=) | 0.17: from =lrg_destructible_structure_update()= only, for each member whose state is not the one last reported, in joining order |
 
 ** The destructible-mesh3d component
 :PROPERTIES:
@@ -213,6 +260,67 @@ report_hit (LrgDestructibleStructure *house,
 }
 #+end_src
 
+*** Repairing what was hit, and hearing about members
+:PROPERTIES:
+:CUSTOM_ID: example-repair
+:END:
+#+begin_src c
+static void
+on_member_state_changed (LrgDestructibleStructure *house,
+                         const gchar              *name,
+                         LrgDestructibleState      old_state,
+                         LrgDestructibleState      new_state,
+                         gpointer                  user_data)
+{
+	/* runs inside lrg_destructible_structure_update (): safe to change
+	 * the structure here */
+	if (new_state == LRG_DESTRUCTIBLE_STATE_DESTROYED)
+		g_print ("%s is down\n", name);
+	else if (new_state == LRG_DESTRUCTIBLE_STATE_INTACT)
+		g_print ("%s is whole again\n", name);
+}
+
+static void
+house_watch (LrgDestructibleStructure *house)
+{
+	g_signal_connect (house, "member-state-changed", G_CALLBACK (on_member_state_changed), NULL);
+}
+
+/* the fixed step: physics, destruction, then the report */
+static void
+house_step (LrgDynamicsWorld         *dynamics,
+            LrgDestructionWorld      *world,
+            LrgDestructibleStructure *house,
+            gdouble                   dt)
+{
+	lrg_dynamics_world_step (dynamics, (gfloat) dt, NULL, NULL);
+	lrg_destruction_world_step (world, dt);
+	lrg_destructible_structure_update (house);
+}
+
+/* a repair crew: every member below 80 % is put back, in place */
+static guint
+house_repair (LrgDestructibleStructure *house)
+{
+	g_auto(GStrv) members = lrg_destructible_structure_list_members (house);
+	guint         repaired = 0;
+	guint         i;
+
+	for (i = 0; members[i] != NULL; i++)
+	{
+		g_autoptr(GError) error = NULL;
+
+		if (lrg_destructible_structure_get_member_integrity (house, members[i]) >= 0.8)
+			continue;
+		if (lrg_destructible_structure_restore_member (house, members[i], &error))
+			repaired++;
+		else
+			g_printerr ("%s: %s\n", members[i], error->message);
+	}
+	return repaired;
+}
+#+end_src
+
 *** Demolishing one member
 :PROPERTIES:
 :CUSTOM_ID: example-remove
@@ -246,7 +354,11 @@ demolish (LrgDestructibleStructure *house)
 :PROPERTIES:
 :CUSTOM_ID: performance
 :END:
-Joining costs the new member's contact search against every chunk of the structure (box-rejected pairs first, then face clipping for the boxes that touch): about what preparing costs for that member, and a static body per new chunk. Leaving costs one pass over the member's chunks and the island search. Neither re-solves anything until the next step. Members that left keep their (gone) chunks and nodes: a structure that is edited for hours grows; rebuild it from its members if that matters.
+Joining costs the new member's contact search against every chunk of the structure (box-rejected pairs first, then face clipping for the boxes that touch): about what preparing costs for that member, and a static body per new chunk. Leaving costs one pass over the member's chunks and the island search. Neither re-solves anything until the next step. Members that left keep their (gone) chunks and nodes: a structure whose members are removed and added for hours grows; rebuild it from its members if that matters.
+
+Repairing a member (=lrg_destructible_structure_restore_member()=) costs one pass over the stress graph (every node and bond is copied once; those of the member are reset), one over the falling bodies, and a static body and collision instance per chunk that stands again. It adds nothing: a structure that is damaged and repaired for hours has the parts, chunks, nodes and bonds it started with.
+
+The per member figures cost nothing per step by themselves. =lrg_destructible_structure_update()= costs one comparison per member (the part's revision against the one seen), plus one pass over the chunks of each member that changed since it was last looked at; =lrg_destructible_structure_get_member_integrity()= and =get_member_state()= cost a hash lookup and that comparison. =lrg_destructible_structure_count_member_chunks()= still walks the member's chunks on every call.
 
 ** Pitfalls
 :PROPERTIES:
@@ -257,7 +369,9 @@ Joining costs the new member's contact search against every chunk of the structu
 - *Restore does not undo edits*: a game that wants the original building back removes the members it added and adds the ones it removed (the example's =town_restore()= does).
 - *The ground does not move*: a structure prepared with its default ground keeps that height for members that join later; give members below it an anchor box.
 - *Strength scale is the structure's*: a member does not bring its own (the component ignores a late joiner's =strength-scale=).
-- *Members bond to what stands when they join*: built onto a damaged wall, a member is not bonded to the missing chunks, even after a restore.
+- *Members bond to what stands when they join*: built onto a damaged wall, a member is not bonded to the missing chunks until they stand again (a restore of the wall or of the whole structure mends those bonds, 0.17).
+- *=member-state-changed= needs =lrg_destructible_structure_update()=*: nothing is emitted without it, and nothing between two calls is remembered but the last state.
+- *A repaired member is not safe from what is falling*: debris and clusters of other members come down on it as on anything else.
 - *Signal handlers may change the structure*: =member-removed= and the world's =state-changed= run while a member leaves; the component copes with a handler despawning other members, and code of your own that holds a member name across the call should copy it first.
 
 ** Using it from the editor
@@ -281,7 +395,18 @@ Nodes with the same =structure= name in their =destructible-mesh3d= component (o
 - *grow-determinism*: a structure grown member by member and blasted twice, byte-identical states;
 - *component-late-join*: entities joining a standing structure bonded into it (one destructible in the world), members named by entity name without GUIDs, a taken name falling back to =member-<part>=, and a member leaving taking only its part;
 - *component-reentrant-leave*: a =member-removed= handler despawning the other member while the first leaves (the record goes away under the outer leave), the structure leaving the world;
-- *component-refused-join*: a join refused for a GUID already a member changing nothing (the ground anchor, the strength scale, the part count).
+- *component-refused-join*: a join refused for a GUID already a member changing nothing (the ground anchor, the strength scale, the part count);
+- *restore/undamaged*: restoring a whole member changes no part, chunk or bond record and leaves no debris; the house stands and nothing is reported;
+- *restore/damaged*: a wall with nine of twelve chunks shot away is whole again in place (same part, chunks and graph size, static bodies, rest poses, no shards, no debris pieces), its revision moved and the others' did not, and floor and roof are byte for byte what they were (chunk state, health, pose, body, node, and every bond that does not end at the wall);
+- *restore/partly-fallen*: the wall's top fell in one cluster with the roof: the wall stands again, the floor is untouched byte for byte, the roof keeps falling with every chunk where it was on a new dynamic body, no bond joins wall and roof, and the debris manager holds exactly the roof's cluster;
+- *restore/fully-fallen*: a wall none of whose chunks stands (destroyed, integrity 0) comes back whole, bonded to the floor chunks that stand and to none that are gone; then the floor is restored too and the house stands;
+- *restore/bonds-like-join*: the same history twice, once restoring the wall and once removing it and joining a new wall at the same place: the wall's live bonds (ends, area, place, no load) and its anchoring are the same list, for a wall that was shot and for one whose top had fallen;
+- *restore/beside-damage*: a wall joins a floor whose middle is shot away (five wall-over-missing-floor pairs get latent bonds); restoring the floor anchors it again and gives the graph of a house built whole, bond for bond in the same order, without a bond added;
+- *restore/state-round-trip*: a state from before a repair loads after it and saves the same bytes again, the state from after it likewise, and a rollback of the whole destruction world across the repair followed by the same repair ends in the same world checksum and mesh bytes;
+- *restore/two-peers*: two runs with shots and repairs at the same ticks end with the same mesh bytes and world checksum;
+- *restore/refused*: an unknown member, a =NULL= name, an unknown part (=NOT_FOUND=), a member that left (=NOT_FOUND= by name, =INVALID_ARGUMENT= by part) leave the state bytes unchanged; before the structure stands a restore does nothing and the figures say whole;
+- *member-state-signal*: nothing is emitted while damage is applied, 30 steps run or members are restored; one update then reports wall and roof in joining order with the states the getters give, once; a state passed through between two updates is not reported; a handler that removes a later member suppresses that member's report; a loaded state and a whole-structure restore are reported; the integrity getter equals the figure worked out from the chunks after every step;
+- *member-integrity*: a worn roof (no chunk lost) is =DAMAGED= with an integrity between 0 and 1 equal to the worn health over the full health; a restore makes it 1.
 
 *late-join* also checks that the world's index finds the new member before the next step.
 

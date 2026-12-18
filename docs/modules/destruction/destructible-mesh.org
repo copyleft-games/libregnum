@@ -2,7 +2,8 @@
 #+description: Fractured meshes and buildings in libregnum 0.16: parts and structures with automatic bonds between touching parts, anchors, chunk health and damage, the stress graph, falling clusters that keep breaking where they rest or land, shards from child fractures, collision-mesh holes, nav rebaker solids, static bodies with contact damage, drawing, the destructible-mesh3d component and the rollback state.
 #+authors: Zach Podbielniak
 #+created: 2026-12-13
-#+version: 0.16.4
+#+updated: 2026-12-18
+#+version: 0.18.0
 
 * LrgDestructibleMesh
 :PROPERTIES:
@@ -30,6 +31,31 @@ In a [[file:../world3d/components.org][World3D]] scene the =destructible-mesh3d=
 - the anchors.
 
 A destructible is prepared by =lrg_destruction_world_add()= (or =lrg_destructible_mesh_prepare()=). Since 0.16.4 a prepared mesh still takes parts: each is built into the standing graph at once (its chunks appended, its bonds, bonds to the attached chunks its faces lie on, anchors, bodies), and =lrg_destructible_mesh_remove_part()= takes one out in place. Named members over these calls are [[file:destructible-structure.org][LrgDestructibleStructure]], which explains joining and leaving in full.
+
+*Latent bonds* (0.17). A part that joins a standing destructible is bonded to the *attached* chunks its faces lie on. A pair one of whose chunks is down at that moment (gone or falling, while its part still belongs to the destructible) gets its bond record all the same, broken from the start: it carries nothing and breaks nothing, so the structure behaves exactly as if the pair had no bond, but the pair has its place in the graph. That is what lets a chunk be bonded to such a neighbour when it stands again (=lrg_destructible_mesh_restore_part()=, =lrg_destructible_restore()=) without the graph growing, which would refuse every state saved before; and it makes the graph of a part that joined beside damage the graph it would have had joining beside whole neighbours, pair for pair in the same order. Chunks of a removed part never stand again and get no record. A destructible prepared at once, and one whose parts all joined beside whole neighbours, have no latent bonds and are bit for bit what they were in 0.16.4.
+
+*** Restoring one part
+:PROPERTIES:
+:CUSTOM_ID: concepts-restore-part
+:END:
+=lrg_destructible_mesh_restore_part (mesh, part, error)= (0.17) puts one part back to intact where it stands and leaves every other part alone: the repair of one wall. In this order:
+
+1. *The stress graph.* Every node of the part is taken back into the graph at its rest place, without a pending push, anchored by the rule a joining part is anchored by (the ground, the anchor boxes that exist now). Every bond that ends at one of its chunks is put back to its rest frame without accumulated load, and is whole when the chunk at its other end is attached (or is of the part too) and broken when that chunk is gone or falling. That is the set of live bonds a part joining at this moment would have: its fracture's bonds inside, and a bond to every attached chunk of another part its faces lie on (=tests/test-destructible-structure.c= compares the two, bond for bond). Bonds of the part that had broken under load are whole again. This step is the only one that can fail, and it runs first: a refusal changes nothing.
+2. *Debris.* A shard of one of the part's chunks and a falling body made only of its chunks are removed through the [[file:debris.org][debris manager]] (=piece-removed= is emitted for each). A cluster that also holds chunks of other parts cannot lose chunks (a body's shape and mass are fixed): it is removed and the others' chunks are formed again, one body per group of them that is still bonded, each chunk at the pose it had, with the cluster's linear velocity. The cluster's spin is not carried over, and the new bodies are new debris pieces (their age starts again).
+3. *Chunks.* Every chunk of the part is attached with full health, without a cluster, at its rest place.
+4. *Bodies and the rest.* Static bodies, collision-mesh instances and nav solids for the chunks that stand again; the overall state follows (=state-changed= when it changed); the world's index takes the bounds at once; the graph settles again from the next step, as after any change.
+
+Nothing is added: the part count, the chunk count, the node count and the bond count are what they were, and every index stays. The result is therefore an ordinary =LrgSimStateful= state in the layout of 0.16.4: a state saved before the call loads after it, a state saved after it loads into any peer with the same parts. The call is deterministic (everything runs in index order): peers that call it at the same tick hold the same bytes. Call it between steps, never from a dynamics or damage signal handler.
+
+Refused, with nothing changed: an unknown part (=LRG_DESTRUCTION_ERROR_NOT_FOUND=) and a removed part (=LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT=: a removed part never stands again; add a part instead). Before the destructible is prepared every part is whole and the call does nothing.
+
+The stress solver has no call that takes a node back or mends a bond, so the mesh does step 1 through the solver's own state: it saves it, copies it field by field with the part's nodes and bonds replaced, and loads it again (doubles are copied bit for bit, so nothing outside the part moves). The cost is one pass over all nodes and bonds.
+
+*** Part revisions
+:PROPERTIES:
+:CUSTOM_ID: concepts-revision
+:END:
+=lrg_destructible_mesh_get_part_revision (mesh, part)= (0.17) is a counter that moves whenever the standing picture of a part changes: a chunk of it took damage, left the structure (gone or falling) or stands again (a restore of the part or of everything, a loaded state). Code that keeps a figure per part reads the part's chunks again only when the number differs from the one it saw; [[file:destructible-structure.org::#concepts-member-state][LrgDestructibleStructure]] keeps each member's integrity and state that way. The counter is bookkeeping of one object, not simulation state: it is not saved, two peers in the same state may hold different values, it may wrap, and a chunk going from falling to gone does not move it. Compare it for equality with a value read earlier from the same object, nothing else.
 
 *** Anchors
 :PROPERTIES:
@@ -94,6 +120,12 @@ With a dynamics world (=lrg_destruction_world_set_dynamics()=), every attached c
 :END:
 =lrg_destructible_mesh_get_chunk_matrix (mesh, chunk, out)= gives the world matrix of a chunk's centred mesh (=lrg_fracture_chunk_create_mesh (chunk, TRUE, ...)=) wherever it is; =FALSE= for a gone chunk. =lrg_destructible_mesh_draw()= does it all inside a 3D mode: vertex-coloured chunk meshes (the original surface in one colour, the cut faces in another; =lrg_destructible_mesh_set_colors()=, default the material's debris colour and the same 35 % darker), shards included, with =lrg_destructible_mesh_set_shader()= (pass =lrg_light_set_get_shader()= for lighting). Free the GPU meshes with =lrg_destructible_mesh_release_gpu()= before the window closes.
 
+*** Matter: what the occupancy query sees (0.17)
+:PROPERTIES:
+:CUSTOM_ID: concepts-matter
+:END:
+The [[file:destructible.org::#concepts-occupancy][occupancy query]] of the interface (=lrg_destructible_get_occupancy()=, 0.17: how much of a world box is filled, and by what) answers from the *standing* chunks: fire elsewhere than in meshes, lines of sight, cover and breach plans see a hole as a hole although the mesh's bounds still span it. Per attached chunk whose rest box meets the asked box: a chunk inside the box counts with its exact volume; when the shared part is smaller than a cell of a 4 x 4 x 4 grid over the chunk's box (a probe on a line of sight), 1 to 3 points a side in it are tested against the chunk's own closed surface (ray parity), so the boxes of the irregular chunks round a hole do not close it again; otherwise the chunk's volume times the share of that grid's in-chunk cells that lie in the box (a few percent off for boxes that cut chunks; a whole wall sums to its volume). The material is that of the part with the most volume in the box. Falling and gone chunks are not counted: they are debris bodies ([[file:fire.org][LrgFireSystem]] reads a mesh chunk by chunk itself and does count fallen chunks as fuel). Before =prepare()= the answer is the bounds box of the parts. The [[file:../ai/destruction.org][breach planner]] also reads chunk health through the public chunk API, so its hit counts against a mesh are counted rather than estimated.
+
 ** API reference
 :PROPERTIES:
 :CUSTOM_ID: api
@@ -107,6 +139,8 @@ With a dynamics world (=lrg_destruction_world_set_dynamics()=), every attached c
 | =lrg_destructible_mesh_new (id)= | empty; the id is unique in the destruction world |
 | =lrg_destructible_mesh_add_part (self, fracture, material, matrix, error)= | a part; on a prepared mesh it joins the standing graph (0.16.4); =LRG_STRESS_SOLVER_NONE= + =LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT= for an unbuilt fracture or a non-rigid matrix |
 | =lrg_destructible_mesh_remove_part (self, part)=, =lrg_destructible_mesh_is_part_removed()= | take a part out in place (0.16.4) |
+| =lrg_destructible_mesh_restore_part (self, part, error)= | one part back to intact in place: chunks, debris, bonds and anchors as a part joining now, nothing added (0.17); =FALSE= with =LRG_DESTRUCTION_ERROR_NOT_FOUND= (unknown part) or =LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT= (removed part) |
+| =lrg_destructible_mesh_get_part_revision (self, part)= | a counter that moves when the part's standing picture changes (0.17); 0 for an unknown part |
 | =lrg_destructible_mesh_get_part_count()=, =lrg_destructible_mesh_get_part_fracture()=, =lrg_destructible_mesh_get_part_material()=, =lrg_destructible_mesh_get_part_chunks (self, part, &first, &count)= | parts (removed ones count; =get_part_chunks()= after preparing, 0.16.4) |
 | =lrg_destructible_mesh_set_ground_anchor (self, enabled, height)=, =lrg_destructible_mesh_clear_anchors()=, =lrg_destructible_mesh_add_anchor_box (self, min, max)= | anchors (before preparing; boxes also after, for later parts) |
 | =lrg_destructible_mesh_prepare (self, error)=, =lrg_destructible_mesh_is_prepared()= | build the graph |
@@ -158,7 +192,7 @@ With a dynamics world (=lrg_destruction_world_set_dynamics()=), every attached c
 :PROPERTIES:
 :CUSTOM_ID: api-state
 :END:
-Membership is not state: a state saved while a removed part stood, or before a part was added, does not load (=LRG_DESTRUCTION_ERROR_CORRUPT=). The =LrgSimStateful= state: a magic number, the chunk count, the overall state, the next debris tag, the solve flags, per chunk its state, health, cluster and place in its body (offset, rotation), per falling body whether it is alive, its pose and velocities (position, orientation, linear and angular velocity: 13 floats), its tag, previous velocity, evaluation steps left and its chunks (or for a shard its parent chunk and child index), then the [[file:stress-solver.org::#api-state][stress solver's state]]. =LrgDynamicsWorld= has no state of its own, so a load rebuilds the physics: it removes the mesh's current statics and falling bodies, builds a static body for every attached chunk, and builds every saved falling body again where it was, moving as it moved (a new body id, a new debris record with the same tag; the debris record's age starts again). Load the destruction world's state (which loads its debris manager first) rather than a mesh's alone. A load reads everything first and changes nothing on failure (=LRG_DESTRUCTION_ERROR_CORRUPT=); GPU meshes, collision instances and nav solids are not state (they follow the chunks).
+Membership is not state: a state saved while a removed part stood, or before a part was added, does not load (=LRG_DESTRUCTION_ERROR_CORRUPT=). Restoring a part (=lrg_destructible_mesh_restore_part()=, 0.17) is state: it changes no count, so states from before and after it load into each other's graph. The =LrgSimStateful= state: a magic number, the chunk count, the overall state, the next debris tag, the solve flags, per chunk its state, health, cluster and place in its body (offset, rotation), per falling body whether it is alive, its pose and velocities (position, orientation, linear and angular velocity: 13 floats), its tag, previous velocity, evaluation steps left and its chunks (or for a shard its parent chunk and child index), then the [[file:stress-solver.org::#api-state][stress solver's state]]. =LrgDynamicsWorld= has no state of its own, so a load rebuilds the physics: it removes the mesh's current statics and falling bodies, builds a static body for every attached chunk, and builds every saved falling body again where it was, moving as it moved (a new body id, a new debris record with the same tag; the debris record's age starts again). Load the destruction world's state (which loads its debris manager first) rather than a mesh's alone. A load reads everything first and changes nothing on failure (=LRG_DESTRUCTION_ERROR_CORRUPT=); GPU meshes, collision instances and nav solids are not state (they follow the chunks).
 
 ** The destructible-mesh3d component
 :PROPERTIES:
@@ -301,7 +335,7 @@ add_crate (LrgWorld3D *world)
 :PROPERTIES:
 :CUSTOM_ID: performance
 :END:
-Preparing costs the inter-part contact search (box-rejected pairs, then face clipping; a few milliseconds for the example's 14-part, 323-chunk building) and one static body per chunk. A step costs nothing while nothing changes; while settling it is one [[file:stress-solver.org::#performance][solve]] of the whole graph, plus one more per step while young clusters rest on something. =examples/game-destruction.c --self-test= runs 240 steps of the building's collapse in well under a second. Build fractures (and their hierarchies) at load time or on a [[file:../physics/fracture.org::#concepts-jobs][job]], or ship =.rfracture= caches.
+Preparing costs the inter-part contact search (box-rejected pairs, then face clipping; a few milliseconds for the example's 14-part, 323-chunk building) and one static body per chunk. A step costs nothing while nothing changes; while settling it is one [[file:stress-solver.org::#performance][solve]] of the whole graph, plus one more per step while young clusters rest on something. =lrg_destructible_mesh_restore_part()= costs one pass over the graph's nodes and bonds and over the falling bodies, plus a static body and a collision instance per chunk that stands again; it adds nothing, so a destructible that is damaged and repaired for hours stays the size it was. =examples/game-destruction.c --self-test= runs 240 steps of the building's collapse in well under a second. Build fractures (and their hierarchies) at load time or on a [[file:../physics/fracture.org::#concepts-jobs][job]], or ship =.rfracture= caches.
 
 ** Pitfalls
 :PROPERTIES:
@@ -310,7 +344,9 @@ Preparing costs the inter-part contact search (box-rejected pairs, then face cli
 - *Parts must not overlap.* Two parts that interpenetrate are not bonded (their faces do not lie on each other) and their static bodies push debris apart; build walls between, not through, each other.
 - *Add parts before adding the mesh to a world when you can*: adding prepares it, and parts added afterwards grow the standing graph with the same bonds in another order (not bit-identical to one built at once), and must not go where falling pieces are.
 - *Strength scale.* Real material strengths hold real buildings up after heavy damage; lower =strength-scale= for game-like collapse (the town example uses 0.2). Axial compression holds bent faces shut (see the stress solver's kern rule), so walls under their own weight are strong; collapse comes from lost support and spans.
-- *Physics callbacks must not damage directly*: the destruction world queues contact damage for the next step.
+- *Physics callbacks must not damage directly*: the destruction world queues contact damage for the next step. =lrg_destructible_mesh_restore_part()= removes and adds bodies: call it between steps, not from a callback either.
+- *A restored part does not clear its place*: debris of other parts lying where its chunks stand again is pushed out by the new static bodies. Clusters that held chunks of the part and of others are formed again without spin.
+- *States across versions*: a state saved by 0.17.0 in a run where a part joined beside damaged neighbours does not fit this version's graph of that run (the latent bonds are extra records) and is refused; runs without such a join are unchanged.
 - *Release GPU meshes* (=lrg_destructible_mesh_release_gpu()=) before closing the window.
 
 ** Using it from the editor
@@ -324,6 +360,8 @@ Nodes take the =destructible-mesh3d= component in the inspector like any compone
 :CUSTOM_ID: tests
 :END:
 =tests/test-destructible-mesh.c=: a destruction world's state saved mid-collapse and loaded after more steps (every standing and falling chunk has a live body, and removing the mesh leaves only the ground); restore putting the graph's nodes back where they stood; changing the dynamics world (the old world keeps only its own bodies, the new one's 30 unrelated bodies survive the mesh); shards thrown by a destroyed chunk with a child fracture; an empty mesh in a world's state; a structure whose first member leaves before it stands and one whose member leaves after (the others stay members of the same mesh; the last one out takes it out of the world); preparing (one node per chunk, the fracture's bonds, the bottom row anchored, a part taken after preparing, unbuilt fractures, skewed matrices, nothing to prepare); anchor boxes and a moved or disabled ground; blasts along a wall's foot destroying chunks, the rest falling as clusters with bodies that move down, debris registered, gone chunks not drawn, and restore bringing it all back; a strong wall losing only what was hit; a wall on a slab bonded through their contact with exactly the wall's footprint as contact area, and the wall supported through the slab; the state round trip and truncated states refused; two identical runs giving byte-identical states; collision-mesh holes (a ray through the wall blocked, then free, then blocked after restore); nav solids following attached chunks; headless drawing; the =.rlevel= =destructible:= block (aliases, kinds, an unknown kind and an explicit component left alone, saved in component form, instantiated with its properties); the =destructible-mesh3d= component (a two-entity structure as one destructible with inter-part bonds and child fractures, a separate entity, leaving the world) and its errors.
+
+=tests/test-destructible-structure.c= (/restore/.../) covers =lrg_destructible_mesh_restore_part()= and =lrg_destructible_mesh_get_part_revision()=: undamaged, damaged, partly and fully fallen parts, the bonds of a restored part against those of a part joined at that moment, the other parts untouched byte for byte, latent bonds mended without the graph growing, states round-tripping across a restore, two peers, and the refusals.
 
 ** See also
 :PROPERTIES:

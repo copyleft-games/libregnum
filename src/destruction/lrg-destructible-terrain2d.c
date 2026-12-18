@@ -1652,6 +1652,62 @@ t2_detach (LrgDestructible     *d,
 {
 }
 
+/* t2_occupancy:
+ * The matter of a pixel terrain is its solid pixels (index != 0) that
+ * are still part of the terrain; islands that came loose are bodies and
+ * are not counted (their pixels were cleared when they left). Exact: the
+ * share of the box's XY rectangle covered by solid pixels, each pixel
+ * counted by the part of it inside the rectangle (Z is ignored). One
+ * material for the whole terrain. */
+static gdouble
+t2_occupancy (LrgDestructible         *d,
+              const gdouble           *min,
+              const gdouble           *max,
+              LrgDestructionMaterial **material)
+{
+	LrgDestructibleTerrain2D *self = LRG_DESTRUCTIBLE_TERRAIN2D (d);
+	gdouble                   ps = (gdouble) self->ps;
+	gdouble                   area = (max[0] - min[0]) * (max[1] - min[1]);
+	gdouble                   covered = 0.0;
+	gint                      x0;
+	gint                      x1;
+	gint                      y0;
+	gint                      y1;
+	gint                      x;
+	gint                      y;
+
+	*material = NULL;
+	if (self->w <= 0 || self->h <= 0 || !(ps > 0.0) || !(area > 0.0))
+		return 0.0;
+	x0 = (gint) CLAMP (floor ((min[0] - (gdouble) self->ox) / ps), 0.0, (gdouble) (self->w - 1));
+	x1 = (gint) CLAMP (floor ((max[0] - (gdouble) self->ox) / ps), 0.0, (gdouble) (self->w - 1));
+	y0 = (gint) CLAMP (floor ((min[1] - (gdouble) self->oy) / ps), 0.0, (gdouble) (self->h - 1));
+	y1 = (gint) CLAMP (floor ((max[1] - (gdouble) self->oy) / ps), 0.0, (gdouble) (self->h - 1));
+	for (y = y0; y <= y1; y++)
+	{
+		gdouble py = (gdouble) self->oy + (gdouble) y * ps;
+		gdouble sy = MIN (max[1], py + ps) - MAX (min[1], py);
+
+		if (!(sy > 0.0))
+			continue;
+		for (x = x0; x <= x1; x++)
+		{
+			gdouble pxl;
+			gdouble sx;
+
+			if (self->pix[y * self->w + x] == 0)
+				continue;
+			pxl = (gdouble) self->ox + (gdouble) x * ps;
+			sx = MIN (max[0], pxl + ps) - MAX (min[0], pxl);
+			if (sx > 0.0)
+				covered += sx * sy;
+		}
+	}
+	if (covered > 0.0)
+		*material = self->material;
+	return covered / area;
+}
+
 static void
 lrg_destructible_terrain2d_destructible_init (LrgDestructibleInterface *iface)
 {
@@ -1665,6 +1721,7 @@ lrg_destructible_terrain2d_destructible_init (LrgDestructibleInterface *iface)
 	iface->restore = t2_restore;
 	iface->attach = t2_attach;
 	iface->detach = t2_detach;
+	iface->occupancy = t2_occupancy;
 }
 
 /* ==========================================================================

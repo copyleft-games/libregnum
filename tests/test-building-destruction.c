@@ -14,6 +14,12 @@
  * save and load (the same structure, the same checksum after the same
  * events), failure paths and determinism.
  *
+ * 0.18.0: a repair restores the piece's member in place (no new part:
+ * 200 repair cycles leave parts, pieces, names and saved bytes as they
+ * were), a piece list written by 0.17.0 (whose repairs were a leave and
+ * a join) still loads, and the support rule plugged into a placement
+ * system.
+ *
  * Headless: no window, no GPU.
  */
 
@@ -43,6 +49,7 @@ typedef struct
 	LrgBuildingInstance    *r;
 	guint                   joined;
 	guint                   destroyed;
+	guint                   repaired;
 	GString                *order;     /* member names in joining order */
 	LrgBuildingInstance    *last_destroyed;
 	guint                   last_level;
@@ -72,6 +79,18 @@ on_destroyed (LrgBuildingDestruction *bridge,
 	g_set_object (&s->last_destroyed, instance);
 	/* it is no piece any more when the signal runs */
 	g_assert_false (lrg_building_destruction_has_instance (bridge, instance));
+}
+
+static void
+on_repaired (LrgBuildingDestruction *bridge,
+             LrgBuildingInstance    *instance,
+             gpointer                user_data)
+{
+	Site *s = user_data;
+
+	s->repaired++;
+	/* the piece is whole when the signal runs */
+	g_assert_cmpfloat (lrg_building_destruction_get_integrity (bridge, instance), ==, 1.0);
 }
 
 /* site_configure:
@@ -120,6 +139,7 @@ site_init (Site *s)
 	s->order = g_string_new (NULL);
 	g_signal_connect (s->bridge, "piece-joined", G_CALLBACK (on_joined), s);
 	g_signal_connect (s->bridge, "piece-destroyed", G_CALLBACK (on_destroyed), s);
+	g_signal_connect (s->bridge, "piece-repaired", G_CALLBACK (on_repaired), s);
 	site_configure (s);
 }
 
@@ -793,6 +813,9 @@ test_blast_and_repair (void)
 	guint                         part_before;
 	guint                         part_after;
 	guint                         joined_before;
+	guint                         parts_before;
+	g_autoptr(GBytes)             saved_before = NULL;
+	g_autoptr(GBytes)             saved_after = NULL;
 
 	site_init (&s);
 	placement = lrg_placement_system_new (s.grid[1]);
@@ -829,21 +852,30 @@ test_blast_and_repair (void)
 	g_assert_false (lrg_building_destruction_repair (s.bridge, NULL, NULL));
 	g_object_unref (s.w[2]);
 
-	/* repair: the damaged east wall is whole again, a new part of the
-	 * same name, bonded to the floor it stands on */
+	/* repair: the damaged east wall is whole again in place: the same
+	 * member, the same part of the mesh, bonded to the floor it stands
+	 * on. No part is added and nothing "joins". */
 	before = lrg_building_destruction_get_integrity (s.bridge, s.w[1]);
 	g_assert_cmpfloat (before, <, 1.0);
 	part_before = lrg_destructible_structure_get_member_part (lrg_building_destruction_get_structure (s.bridge),
 	                                                          "L1:3,0:wall");
 	joined_before = s.joined;
+	parts_before = lrg_destructible_mesh_get_part_count (site_mesh (&s));
+	saved_before = lrg_building_destruction_save (s.bridge);
+	g_assert_cmpuint (s.repaired, ==, 0);
 	g_assert_true (lrg_building_destruction_repair (s.bridge, s.w[1], &error));
 	g_assert_no_error (error);
-	/* the new part is announced */
-	g_assert_cmpuint (s.joined, ==, joined_before + 1);
+	/* announced as a repair, not as a join */
+	g_assert_cmpuint (s.joined, ==, joined_before);
+	g_assert_cmpuint (s.repaired, ==, 1);
 	part_after = lrg_destructible_structure_get_member_part (lrg_building_destruction_get_structure (s.bridge),
 	                                                         "L1:3,0:wall");
-	g_assert_cmpuint (part_after, !=, LRG_STRESS_SOLVER_NONE);
-	g_assert_cmpuint (part_after, !=, part_before);
+	g_assert_cmpuint (part_after, ==, part_before);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (site_mesh (&s)), ==, parts_before);
+	g_assert_cmpuint (lrg_building_destruction_get_piece_count (s.bridge), ==, 5);
+	/* the piece list does not know of repairs */
+	saved_after = lrg_building_destruction_save (s.bridge);
+	g_assert_true (g_bytes_equal (saved_before, saved_after));
 	g_assert_true (lrg_building_destruction_is_joined (s.bridge, s.w[1]));
 	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, s.w[1]), ==, 1.0);
 	g_assert_cmpuint (cross_bonds (&s, s.w[1], s.f), >, 0);
@@ -855,8 +887,8 @@ test_blast_and_repair (void)
 	g_assert_cmpuint (s.destroyed, ==, 1);
 
 	/* repairing a piece that carries others: the floor's member is
-	 * replaced, and the walls standing on it are bonded to the new one
-	 * in the same call, so nothing falls */
+	 * restored under the walls standing on it, which stay bonded to
+	 * it, so nothing falls */
 	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, s.f), <, 1.0);
 	g_assert_true (lrg_building_destruction_repair (s.bridge, s.f, NULL));
 	g_assert_true (lrg_building_destruction_repair (s.bridge, s.r, NULL));
@@ -864,6 +896,8 @@ test_blast_and_repair (void)
 	g_assert_cmpuint (cross_bonds (&s, s.f, s.w[0]), >, 0);
 	g_assert_cmpuint (cross_bonds (&s, s.f, s.w[1]), >, 0);
 	g_assert_cmpuint (cross_bonds (&s, s.r, s.w[0]), >, 0);
+	g_assert_cmpuint (s.repaired, ==, 3);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (site_mesh (&s)), ==, parts_before);
 	site_step (&s, 120);
 	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, s.w[0]), ==, 1.0);
 	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, s.r), ==, 1.0);
@@ -885,6 +919,7 @@ test_blast_and_repair (void)
 	/* repairing a queued piece: whole already, still queued */
 	g_assert_true (lrg_building_destruction_repair (s.bridge, again, NULL));
 	g_assert_false (lrg_building_destruction_is_joined (s.bridge, again));
+	g_assert_cmpuint (s.repaired, ==, 3);
 	site_step (&s, 120);
 	g_assert_true (lrg_building_destruction_is_joined (s.bridge, again));
 	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, again), ==, 1.0);
@@ -1073,9 +1108,8 @@ test_collapse_threshold (void)
 }
 
 /* history:
- * A base with a history: the hut, the north wall demolished, the blast,
- * the east wall repaired, and a wall still queued. Returns the saved
- * pieces. */
+ * A base with a history: the hut, the north wall demolished, the east
+ * wall repaired, and a wall still queued. Returns the saved pieces. */
 static GBytes *
 history (Site *s)
 {
@@ -1143,11 +1177,12 @@ test_save_load (void)
 	names_a = lrg_destructible_structure_list_members (lrg_building_destruction_get_structure (a.bridge));
 	names_b = lrg_destructible_structure_list_members (lrg_building_destruction_get_structure (b.bridge));
 	g_assert_true (g_strv_equal ((const gchar * const *) names_a, (const gchar * const *) names_b));
-	/* 6 + the repaired wall + the queued one; two of them left */
-	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (ma), ==, 8);
-	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (mb), ==, 8);
+	/* 6 + the queued one; the demolished wall left. The repair made no
+	 * part: it is in the mesh state, not in the piece list. */
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (ma), ==, 7);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (mb), ==, 7);
 	g_assert_true (lrg_destructible_mesh_is_part_removed (mb, 1));
-	g_assert_true (lrg_destructible_mesh_is_part_removed (mb, 2));
+	g_assert_false (lrg_destructible_mesh_is_part_removed (mb, 2));
 	g_assert_false (lrg_destructible_mesh_is_part_removed (mb, 6));
 	g_assert_cmpuint (lrg_destructible_mesh_get_chunk_count (ma), ==, lrg_destructible_mesh_get_chunk_count (mb));
 	g_assert_cmpuint (lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (ma)), ==,
@@ -1510,6 +1545,446 @@ test_dispose (void)
 	site_clear (&s);
 }
 
+/* ==========================================================================
+ * 0.18.0: repair in place, old piece lists, the placement binding
+ * ========================================================================== */
+
+/* scratch_walls:
+ * A charge that wears and breaks chunks of the east and south walls and
+ * of what they touch without taking a whole piece. */
+static void
+scratch_walls (Site  *s,
+               guint  round)
+{
+	/* three spots in turn, so that different pieces are hit */
+	static const gdouble      spots[3][3] = { { 4.4, 1.4, 1.5 }, { 2.5, 1.4, 4.4 }, { 4.2, 2.6, 4.2 } };
+	g_autoptr(LrgDamageEvent) ev = lrg_damage_event_new_explosion (spots[round % 3], 1.6, 6.0e4);
+
+	lrg_destruction_world_apply_damage (s->world, ev, NULL);
+}
+
+/* A base that is damaged and repaired 200 times is the base it was:
+ * the same pieces and member names, the same parts, chunks and bonds in
+ * the mesh, the same saved bytes, and no debris left behind. */
+static void
+test_repair_cycles (void)
+{
+	Site                      s;
+	LrgBuildingInstance      *all[6];
+	LrgDestructibleStructure *st;
+	LrgDestructibleMesh      *mesh;
+	LrgDebrisManager         *debris;
+	g_autoptr(GBytes)         saved = NULL;
+	g_auto(GStrv)             names = NULL;
+	guint                     parts;
+	guint                     chunks;
+	guint                     bonds;
+	guint                     pieces;
+	guint                     repairs = 0;
+	guint                     damaged_rounds = 0;
+	guint                     round;
+	guint                     i;
+
+	site_init (&s);
+	site_build_hut (&s);
+	site_step (&s, 30);
+	all[0] = s.f;
+	for (i = 0; i < 4; i++)
+		all[1 + i] = s.w[i];
+	all[5] = s.r;
+	st = lrg_building_destruction_get_structure (s.bridge);
+	mesh = site_mesh (&s);
+	debris = lrg_destruction_world_get_debris_manager (s.world);
+	parts = lrg_destructible_mesh_get_part_count (mesh);
+	chunks = lrg_destructible_mesh_get_chunk_count (mesh);
+	bonds = lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (mesh));
+	pieces = lrg_building_destruction_get_piece_count (s.bridge);
+	names = lrg_destructible_structure_list_members (st);
+	saved = lrg_building_destruction_save (s.bridge);
+	g_assert_cmpuint (parts, ==, 6);
+	g_assert_cmpuint (pieces, ==, 6);
+
+	for (round = 0; round < 200; round++)
+	{
+		g_autoptr(GBytes) now = NULL;
+		g_auto(GStrv)     names_now = NULL;
+		guint             hurt = 0;
+
+		scratch_walls (&s, round);
+		site_step (&s, 2);
+		/* the shot never takes a whole piece: every piece is there */
+		g_assert_cmpuint (s.destroyed, ==, 0);
+		for (i = 0; i < 6; i++)
+		{
+			if (lrg_building_destruction_get_integrity (s.bridge, all[i]) < 1.0)
+			{
+				hurt++;
+				g_assert_true (lrg_building_destruction_repair (s.bridge, all[i], NULL));
+				repairs++;
+			}
+			g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, all[i]), ==, 1.0);
+		}
+		damaged_rounds += hurt > 0 ? 1 : 0;
+
+		/* flat: nothing grew, nothing was renamed, nothing was logged */
+		g_assert_cmpuint (lrg_destructible_mesh_get_part_count (mesh), ==, parts);
+		g_assert_cmpuint (lrg_destructible_mesh_get_chunk_count (mesh), ==, chunks);
+		g_assert_cmpuint (lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (mesh)), ==,
+		                  bonds);
+		g_assert_cmpuint (lrg_building_destruction_get_piece_count (s.bridge), ==, pieces);
+		g_assert_cmpuint (lrg_destructible_structure_get_member_count (st), ==, pieces);
+		names_now = lrg_destructible_structure_list_members (st);
+		g_assert_true (g_strv_equal ((const gchar * const *) names, (const gchar * const *) names_now));
+		now = lrg_building_destruction_save (s.bridge);
+		g_assert_true (g_bytes_equal (saved, now));
+		/* every piece was repaired, so no debris is left */
+		g_assert_cmpuint (lrg_debris_manager_get_piece_count (debris), ==, 0);
+		g_assert_cmpuint (lrg_destructible_mesh_get_shard_count (mesh), ==, 0);
+		g_assert_cmpuint (lrg_destructible_mesh_count_chunks (mesh, LRG_DESTRUCTION_CHUNK_ATTACHED), ==, chunks);
+		site_step (&s, 1);
+	}
+	g_test_message ("%u repairs in %u damaged rounds", repairs, damaged_rounds);
+	g_assert_cmpuint (damaged_rounds, ==, 200);
+	g_assert_cmpuint (s.repaired, ==, repairs);
+	g_assert_cmpuint (s.joined, ==, 6);
+	g_assert_cmpuint (s.destroyed, ==, 0);
+	for (i = 0; i < 6; i++)
+		g_assert_cmpuint (lrg_destructible_structure_get_member_part (
+		                      st, lrg_building_destruction_get_member_name (s.bridge, all[i])), ==, i);
+
+	/* and it stands as on the first day */
+	site_step (&s, 120);
+	g_assert_cmpuint (lrg_destructible_mesh_count_chunks (mesh, LRG_DESTRUCTION_CHUNK_ATTACHED), ==, chunks);
+	g_assert_cmpuint (s.destroyed, ==, 0);
+	site_clear (&s);
+}
+
+/* A piece all of whose chunks are down is repaired before the step
+ * takes it out: it stays a piece. Then one that the step saw first: it
+ * is destroyed, once. */
+static void
+test_repair_before_destroyed (void)
+{
+	Site s;
+
+	site_init (&s);
+	site_build_hut (&s);
+	site_step (&s, 30);
+	g_object_ref (s.w[2]);
+
+	blast_south_wall (&s);
+	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, s.w[2]), ==, 0.0);
+	g_assert_true (lrg_building_destruction_repair (s.bridge, s.w[2], NULL));
+	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, s.w[2]), ==, 1.0);
+	site_step (&s, 5);
+	g_assert_cmpuint (s.destroyed, ==, 0);
+	g_assert_true (lrg_building_destruction_has_instance (s.bridge, s.w[2]));
+	g_assert_true (lrg_build_grid_get_building_at (s.grid[1], 2, 3) == s.w[2]);
+
+	blast_south_wall (&s);
+	site_step (&s, 1);
+	g_assert_cmpuint (s.destroyed, ==, 1);
+	g_assert_true (s.last_destroyed == s.w[2]);
+	g_assert_false (lrg_building_destruction_has_instance (s.bridge, s.w[2]));
+	site_step (&s, 30);
+	g_assert_cmpuint (s.destroyed, ==, 1);
+	g_object_unref (s.w[2]);
+	site_clear (&s);
+}
+
+/* little-endian writers for a hand-made piece list */
+static void
+old_u32 (GByteArray *out,
+         guint32     v)
+{
+	guint8 b[4];
+
+	b[0] = (guint8) (v & 0xff);
+	b[1] = (guint8) ((v >> 8) & 0xff);
+	b[2] = (guint8) ((v >> 16) & 0xff);
+	b[3] = (guint8) ((v >> 24) & 0xff);
+	g_byte_array_append (out, b, 4);
+}
+
+static void
+old_add (GByteArray  *out,
+         guint32      level,
+         gint32       x,
+         gint32       y,
+         guint32      rotation,
+         const gchar *def_id)
+{
+	const guint8 kind = 1;
+
+	g_byte_array_append (out, &kind, 1);
+	old_u32 (out, level);
+	old_u32 (out, (guint32) x);
+	old_u32 (out, (guint32) y);
+	old_u32 (out, rotation);
+	old_u32 (out, (guint32) strlen (def_id));
+	g_byte_array_append (out, (const guint8 *) def_id, (guint) strlen (def_id));
+}
+
+static void
+old_remove (GByteArray *out,
+            guint32     target)
+{
+	const guint8 kind = 2;
+
+	g_byte_array_append (out, &kind, 1);
+	old_u32 (out, target);
+}
+
+/* A piece list as 0.17.0 wrote it for a hut whose east wall and floor
+ * were repaired: in 0.17.0 a repair was a leave and a join, so the list
+ * has a REMOVE and a second ADD for each. The bytes are made here by
+ * hand ("LBD1", version 1, the operations), not by today's save(): this
+ * is what is on players' disks. It loads; the rebuilt base has the
+ * parts the old run had (the replaced ones removed), stands, saves the
+ * same bytes again, and a repair made now adds nothing to them. */
+static void
+test_old_piece_list (void)
+{
+	Site                      s;
+	GByteArray               *raw = g_byte_array_new ();
+	g_autoptr(GBytes)         old = NULL;
+	g_autoptr(GBytes)         again = NULL;
+	g_autoptr(GError)         error = NULL;
+	LrgDestructibleStructure *st;
+	LrgDestructibleMesh      *mesh;
+	LrgBuildingInstance      *east;
+	LrgBuildingInstance      *ground;
+	guint                     i;
+
+	old_u32 (raw, 0x3144424cu);          /* "LBD1" */
+	old_u32 (raw, 1);                    /* format version */
+	old_u32 (raw, 10);                   /* operations */
+	old_add (raw, 0, 0, 0, 0, "floor");                    /* 0 */
+	for (i = 0; i < 4; i++)                                /* 1 .. 4 */
+		old_add (raw, 1, wall_x[i], wall_y[i], (guint32) wall_rot[i], "wall");
+	old_add (raw, 2, 0, 0, 0, "floor");                    /* 5: the roof */
+	old_remove (raw, 2);                                   /* the east wall, repaired: */
+	old_add (raw, 1, wall_x[1], wall_y[1], (guint32) wall_rot[1], "wall");   /* 7 */
+	old_remove (raw, 0);                                   /* the floor, repaired: */
+	old_add (raw, 0, 0, 0, 0, "floor");                    /* 9 */
+	old = g_byte_array_free_to_bytes (raw);
+
+	site_init (&s);
+	g_assert_true (lrg_building_destruction_load (s.bridge, old, &error));
+	g_assert_no_error (error);
+	st = lrg_building_destruction_get_structure (s.bridge);
+	mesh = site_mesh (&s);
+
+	/* eight parts, as in the run that saved: the two replaced ones are
+	 * removed, their successors are parts 6 and 7 */
+	g_assert_cmpuint (lrg_building_destruction_get_piece_count (s.bridge), ==, 6);
+	g_assert_cmpuint (lrg_building_destruction_get_pending_count (s.bridge), ==, 0);
+	g_assert_cmpuint (s.joined, ==, 6);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (mesh), ==, 8);
+	g_assert_true (lrg_destructible_mesh_is_part_removed (mesh, 0));
+	g_assert_true (lrg_destructible_mesh_is_part_removed (mesh, 2));
+	g_assert_false (lrg_destructible_mesh_is_part_removed (mesh, 1));
+	g_assert_cmpuint (lrg_destructible_structure_get_member_part (st, "L1:3,0:wall"), ==, 6);
+	g_assert_cmpuint (lrg_destructible_structure_get_member_part (st, "L0:0,0:floor"), ==, 7);
+	g_assert_cmpuint (lrg_destructible_structure_get_member_count (st), ==, 6);
+	east = lrg_build_grid_get_building_at (s.grid[1], 3, 1);
+	ground = lrg_build_grid_get_building_at (s.grid[0], 1, 1);
+	g_assert_nonnull (east);
+	g_assert_nonnull (ground);
+	g_assert_true (lrg_building_destruction_is_joined (s.bridge, east));
+	g_assert_cmpstr (lrg_building_destruction_get_member_name (s.bridge, east), ==, "L1:3,0:wall");
+
+	/* it stands */
+	site_step (&s, 120);
+	g_assert_cmpuint (s.destroyed, ==, 0);
+	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, east), ==, 1.0);
+	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, ground), ==, 1.0);
+
+	/* the same bytes come out again: the format did not change */
+	again = lrg_building_destruction_save (s.bridge);
+	g_assert_cmpmem (g_bytes_get_data (again, NULL), g_bytes_get_size (again), g_bytes_get_data (old, NULL),
+	                 g_bytes_get_size (old));
+	g_clear_pointer (&again, g_bytes_unref);
+
+	/* a repair made by this build: in place, nothing new in the list */
+	blast_south_wall (&s);
+	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, east), <, 1.0);
+	g_assert_true (lrg_building_destruction_repair (s.bridge, east, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_destructible_mesh_get_part_count (mesh), ==, 8);
+	g_assert_cmpuint (lrg_destructible_structure_get_member_part (st, "L1:3,0:wall"), ==, 6);
+	g_assert_cmpuint (s.repaired, ==, 1);
+	g_assert_cmpuint (s.joined, ==, 6);
+	again = lrg_building_destruction_save (s.bridge);
+	g_assert_cmpuint (g_bytes_get_size (again), ==, g_bytes_get_size (old));
+
+	site_clear (&s);
+}
+
+static void
+count_validity (LrgPlacementSystem *system,
+                gboolean            is_valid,
+                gpointer            user_data)
+{
+	(*(guint *) user_data)++;
+}
+
+/* The support rule in a placement system: a wall with nothing under it
+ * is refused, the same wall over a floor is taken; the ghost follows
+ * the base at the next step; unbinding and a bridge that is gone give
+ * the grid's own answer back. */
+static void
+test_placement_binding (void)
+{
+	Site                           s;
+	g_autoptr(LrgPlacementSystem)  walls = NULL;
+	g_autoptr(LrgPlacementSystem)  other = NULL;
+	g_autoptr(LrgBuildingInstance) built = NULL;
+	guint                          changes = 0;
+
+	site_init (&s);
+	walls = lrg_placement_system_new (s.grid[1]);
+	other = lrg_placement_system_new (s.grid[1]);
+	g_signal_connect (walls, "validity-changed", G_CALLBACK (count_validity), &changes);
+
+	/* unbound: the grid takes a wall in the air */
+	g_assert_true (lrg_placement_system_start_placement (walls, s.wall));
+	lrg_placement_system_set_grid_position (walls, 0, 0);
+	g_assert_true (lrg_placement_system_is_valid (walls));
+	g_assert_false (lrg_building_destruction_unbind_placement (s.bridge, walls));
+
+	/* bound to level 1: nothing is under the wall, so it would float */
+	changes = 0;
+	lrg_building_destruction_bind_placement (s.bridge, walls, 1);
+	g_assert_false (lrg_placement_system_is_valid (walls));
+	g_assert_cmpuint (changes, ==, 1);
+	g_assert_false (lrg_building_destruction_can_place_supported (s.bridge, s.wall, 0, 0, LRG_ROTATION_0, 1));
+	g_test_expect_message ("Libregnum-Building", G_LOG_LEVEL_WARNING, "Current placement is not valid");
+	g_assert_null (lrg_placement_system_confirm (walls));
+	g_test_assert_expected_messages ();
+	g_assert_cmpuint (grid_count (s.grid[1]), ==, 0);
+
+	/* a floor is placed under it: the ghost stands still and turns
+	 * valid at the bridge's next step */
+	s.f = put (&s, 0, s.floor, 0, 0, LRG_ROTATION_0);
+	g_assert_false (lrg_placement_system_is_valid (walls));
+	site_step (&s, 1);
+	g_assert_true (lrg_placement_system_is_valid (walls));
+	g_assert_cmpuint (changes, ==, 2);
+
+	/* the cursor decides at once: beside the floor nothing carries */
+	lrg_placement_system_set_rotation (walls, LRG_ROTATION_90);
+	lrg_placement_system_set_grid_position (walls, 4, 0);
+	g_assert_true (lrg_build_grid_can_place (s.grid[1], s.wall, 4, 0, LRG_ROTATION_90));
+	g_assert_false (lrg_placement_system_is_valid (walls));
+	lrg_placement_system_set_rotation (walls, LRG_ROTATION_0);
+	lrg_placement_system_set_grid_position (walls, 0, 0);
+	g_assert_true (lrg_placement_system_is_valid (walls));
+
+	/* a supported position confirms, and the piece joins and stands */
+	built = lrg_placement_system_confirm (walls);
+	g_assert_nonnull (built);
+	g_assert_true (lrg_building_destruction_has_instance (s.bridge, built));
+	site_step (&s, 30);
+	g_assert_true (lrg_building_destruction_is_joined (s.bridge, built));
+	g_assert_cmpfloat (lrg_building_destruction_get_integrity (s.bridge, built), ==, 1.0);
+
+	/* the floor is demolished under a ghost that stands still: invalid
+	 * at the next step (the wall that stood on it is over the ground
+	 * and carries nothing at level 1 for a wall beside it) */
+	g_assert_true (lrg_placement_system_start_placement (walls, s.wall));
+	lrg_placement_system_set_rotation (walls, LRG_ROTATION_270);
+	lrg_placement_system_set_grid_position (walls, 0, 1);
+	g_assert_true (lrg_placement_system_is_valid (walls));
+	g_assert_true (lrg_build_grid_remove_building (s.grid[1], built));
+	g_assert_true (lrg_build_grid_remove_building (s.grid[0], s.f));
+	g_assert_true (lrg_placement_system_is_valid (walls));
+	site_step (&s, 1);
+	g_assert_false (lrg_placement_system_is_valid (walls));
+
+	/* binding again changes the level: at level 0 the ground carries */
+	lrg_building_destruction_bind_placement (s.bridge, walls, 0);
+	g_assert_true (lrg_placement_system_is_valid (walls));
+	lrg_building_destruction_bind_placement (s.bridge, walls, 1);
+	g_assert_false (lrg_placement_system_is_valid (walls));
+
+	/* unbound: the grid alone again */
+	g_assert_true (lrg_building_destruction_unbind_placement (s.bridge, walls));
+	g_assert_true (lrg_placement_system_is_valid (walls));
+	g_assert_false (lrg_building_destruction_unbind_placement (s.bridge, walls));
+
+	/* a system that outlives the bridge accepts every position, and a
+	 * system that goes before the bridge is forgotten by it */
+	lrg_building_destruction_bind_placement (s.bridge, walls, 1);
+	lrg_building_destruction_bind_placement (s.bridge, other, 1);
+	g_assert_false (lrg_placement_system_is_valid (walls));
+	g_clear_object (&other);
+	put (&s, 0, s.floor, 4, 4, LRG_ROTATION_0);
+	site_step (&s, 1);
+	g_assert_false (lrg_placement_system_is_valid (walls));
+	g_clear_object (&s.bridge);
+	lrg_placement_system_revalidate (walls);
+	g_assert_true (lrg_placement_system_is_valid (walls));
+	lrg_placement_system_set_grid_position (walls, 4, 0);
+	g_assert_true (lrg_placement_system_is_valid (walls));
+
+	site_clear (&s);
+}
+
+/* A piece that joined beside damaged neighbours: the rebuilt base (made
+ * whole, from the piece list) has the same stress graph as the original
+ * that was lived in, so the original's mesh state loads into it. In
+ * 0.17.0 the original had fewer bonds there and the state was refused. */
+static void
+test_rebuild_after_join_beside_damage (void)
+{
+	Site                      a;
+	Site                      b;
+	g_autoptr(GBytes)         pieces = NULL;
+	g_autoptr(LrgStateBuffer) state = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) in = NULL;
+	g_autoptr(LrgStateBuffer) out = lrg_state_buffer_new ();
+	g_autoptr(GError)         error = NULL;
+	LrgBuildingInstance      *again;
+	gsize                     na = 0;
+	gsize                     nb = 0;
+	const guint8             *da;
+	const guint8             *db;
+
+	site_init (&a);
+	site_build_hut (&a);
+	site_step (&a, 30);
+	/* the south wall is shot away, the floor and the east wall are
+	 * damaged; a new south wall joins beside that damage */
+	blast_south_wall (&a);
+	site_step (&a, 60);
+	g_assert_cmpuint (a.destroyed, ==, 1);
+	g_assert_cmpfloat (lrg_building_destruction_get_integrity (a.bridge, a.f), <, 1.0);
+	again = put (&a, 1, a.wall, 1, 3, LRG_ROTATION_180);
+	site_step (&a, 30);
+	g_assert_true (lrg_building_destruction_is_joined (a.bridge, again));
+	pieces = lrg_building_destruction_save (a.bridge);
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (site_mesh (&a)), state);
+
+	site_init (&b);
+	g_assert_true (lrg_building_destruction_load (b.bridge, pieces, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (site_mesh (&a))), ==,
+	                  lrg_stress_solver_get_bond_count (lrg_destructible_mesh_get_stress_solver (site_mesh (&b))));
+	in = lrg_state_buffer_new_from_data (lrg_state_buffer_get_data (state, NULL), lrg_state_buffer_get_size (state));
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (site_mesh (&b)), in, &error));
+	g_assert_no_error (error);
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (site_mesh (&b)), out);
+	da = lrg_state_buffer_get_data (state, &na);
+	db = lrg_state_buffer_get_data (out, &nb);
+	g_assert_cmpmem (da, na, db, nb);
+	g_assert_cmpfloat (lrg_building_destruction_get_integrity (b.bridge, lrg_build_grid_get_building_at (b.grid[0], 1, 1)),
+	                   ==, lrg_building_destruction_get_integrity (a.bridge, a.f));
+
+	site_clear (&b);
+	site_clear (&a);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1531,6 +2006,12 @@ main (int   argc,
 	g_test_add_func ("/building-destruction/load-failures", test_load_failures);
 	g_test_add_func ("/building-destruction/determinism", test_determinism);
 	g_test_add_func ("/building-destruction/dispose", test_dispose);
+	g_test_add_func ("/building-destruction/repair-cycles", test_repair_cycles);
+	g_test_add_func ("/building-destruction/repair-before-destroyed", test_repair_before_destroyed);
+	g_test_add_func ("/building-destruction/old-piece-list", test_old_piece_list);
+	g_test_add_func ("/building-destruction/placement-binding", test_placement_binding);
+	g_test_add_func ("/building-destruction/rebuild-after-join-beside-damage",
+	                 test_rebuild_after_join_beside_damage);
 
 	return g_test_run ();
 }

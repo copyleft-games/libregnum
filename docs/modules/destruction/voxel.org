@@ -2,7 +2,7 @@
 #+description: Voxel destruction in libregnum 0.16: block materials and voxel health, crack stages, explosions carried by rays that walls absorb, a stress graph over bricks of voxels that drops spans, arms and undercut towers, LrgVoxelBody debris that settles back, rollback state and drawing.
 #+authors: Zach Podbielniak
 #+created: 2026-12-13
-#+version: 0.16.0
+#+version: 0.18.0
 
 * LrgVoxelDestructible
 :PROPERTIES:
@@ -56,6 +56,55 @@ Bond stress follows the stress solver's kern rule: bending tension is offset by 
 :CUSTOM_ID: debris
 :END:
 Pieces live in the dynamics world (collide with the world through an [[file:../voxel/physics.org][LrgVoxelCollider]] on the same dynamics world). A piece at rest for =settle-time= seconds, or older than =debris-lifetime=, settles back into the world as voxels where it lies. Past =max-debris= pieces the oldest settles at once.
+
+*** Matter: what the occupancy query sees (0.17)
+:PROPERTIES:
+:CUSTOM_ID: concepts-matter
+:END:
+The bounds of a voxel destructible are "everywhere" (the world streams), so the interface's [[file:destructible.org::#concepts-occupancy][occupancy query]] (=lrg_destructible_get_occupancy()=, 0.17) is the only thing that says where it is: solid voxels (id not 0, bedrock included) of loaded chunks. A box of at most 64 voxels a side is exact (every voxel it touches counts by the part inside the box); a larger box is sampled at 32 x 32 x 32 points. The material is the block material with the most volume in the box (=lrg_voxel_destructible_set_block_material()=; at most 8 block ids are told apart per box). Pieces in flight are bodies and are not counted until they settle back into the world. Before 0.17 [[file:fire.org][fire]] and the [[file:../ai/destruction.org][AI pieces]] took a voxel world for one solid box filling space (fire needed a fuel function, every line of sight was blocked); now fire burns the voxels that are there and a tunnel is a clear line. Segments are marched in at most 128 probes over their whole length (there is no bounds box to clip to): keep lines of sight through voxels short enough that length / 128 is below the smallest opening that matters.
+
+*** Snapshot: the voxels travel with it (0.17)
+:PROPERTIES:
+:CUSTOM_ID: voxel-snapshot
+:END:
+The destructible's own =LrgSimStateful= state is its damage map, its counters, the queued structural checks and the pieces in flight. The holes are edits of the =LrgVoxelWorld=, which has its own state: in a save or a rollback both are loaded side by side. A process that is handed this one destructible alone (a late joiner of [[file:../mmo/destruction-replication.org][authoritative replication]]) would load the damage map and keep its wall whole. So =LrgVoxelDestructible= implements the [[file:destructible.org::#destructible-snapshot][snapshot pair]]: =lrg_destructible_save_snapshot()= returns
+
+| Part | Bytes |
+|------+-------|
+| magic, version | ="LRVS"= (u32 0x5356524c), 1 (u32) |
+| own state | u32 length, then the =LrgSimStateful= bytes of the destructible |
+| voxel state | u32 length, then the =LrgSimStateful= bytes of the voxel world: the edit counter and every chunk marked modified, sorted by key, each with its coordinates and =lrg_voxel_chunk_to_bytes()= (ids and density, no light) |
+| exact poses | u32 count, then 7 f32 per piece in flight, in order: the body's centre of mass and orientation as the dynamics world stores them (a body rebuilt from the public pose in the own state can sit one ulp beside the original) |
+| checksum | 64-bit FNV-1a of everything before it |
+
+all little-endian. =lrg_destructible_load_snapshot()= treats it as untrusted input and is all or nothing:
+
+1. The container is checked whole: magic, version, lengths that fill it exactly, finite poses whose quaternions are rotations, the checksum.
+2. The voxel world's loader reads and validates every chunk before it changes one, puts chunks this side edited but the snapshot does not have back to their originals, skips chunks that are already equal, and replaces the others through the world's own insert path: =chunk-loaded=, then =chunk-changed= for the chunk and its face neighbours, all marked dirty. Lighting and the mesher see what they see after an edit, once per chunk; a snapshot that changes nothing touches no chunk.
+3. The own state is loaded (the pieces' voxels are already out of the world in the chunks of step 2), then each piece gets its exact pose, which must lie within rounding of the pose the state gave it.
+4. When step 3 refuses, the voxels of step 2 go back: a refused snapshot leaves the voxel world, the damage map and the pieces exactly as they were.
+
+*What it costs.* The destructible's bounds are the whole voxel world, so the snapshot carries every chunk the world marks modified, wherever the reader stands. A chunk costs a few hundred bytes when it holds few block kinds and about 100 KiB at worst (32³ voxels of noise with density). Two rules keep it small:
+
+- *Clear the modified marks once the level is built.* A level made with =lrg_voxel_world_set_voxel()= has every chunk marked modified, and every snapshot would carry the level. After building it (on every side, the same way):
+
+#+begin_src c
+static void
+level_is_the_baseline (LrgVoxelWorld *world)
+{
+	g_autoptr(GArray) coords = lrg_voxel_world_get_modified_chunks (world);
+	guint             i;
+
+	/* three ints a chunk: from here on only edits count as modified */
+	for (i = 0; i + 2 < coords->len; i += 3)
+		lrg_voxel_world_set_chunk_modified (world, g_array_index (coords, gint, i), g_array_index (coords, gint, i + 1),
+		                                    g_array_index (coords, gint, i + 2), FALSE);
+	lrg_voxel_world_forget_history (world);
+}
+#+end_src
+
+  Chunks that come from a generator or a region store through =lrg_voxel_world_insert_chunk()= are unmodified already.
+- *One voxel world per replicated region.* Replication sends a snapshot whole or not at all (=LrgMmoDestructionReplicator:max-snapshot-bytes=, 8 MiB by default): a widely edited world outgrows it and is then never sent. Regions with their own voxel world and destructible each stay small.
 
 ** API reference
 :PROPERTIES:

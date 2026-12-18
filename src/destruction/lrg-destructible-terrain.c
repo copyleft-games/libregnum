@@ -801,6 +801,48 @@ terrain_detach (LrgDestructible     *d,
 	self->world = NULL;
 }
 
+/* how many columns a side terrain_occupancy() samples */
+#define OCCUPANCY_COLUMNS (4)
+
+/* terrain_occupancy:
+ * The matter of a terrain is the ground: everything under the height
+ * surface of a loaded chunk, craters included (they lower the surface).
+ * The box is cut into 4 x 4 columns; each column is filled from its
+ * bottom up to the bilinear height at its middle, so along Y the answer
+ * is exact and across X and Z it is the 16-point mean. Columns over no
+ * loaded chunk are air. One material for the whole terrain (the cells'
+ * draw materials are looks, not substances). */
+static gdouble
+terrain_occupancy (LrgDestructible         *d,
+                   const gdouble           *min,
+                   const gdouble           *max,
+                   LrgDestructionMaterial **material)
+{
+	LrgDestructibleTerrain *self = LRG_DESTRUCTIBLE_TERRAIN (d);
+	gdouble                 height = max[1] - min[1];
+	gdouble                 filled = 0.0;
+	guint                   ix;
+	guint                   iz;
+
+	*material = NULL;
+	if (!(height > 0.0))
+		return 0.0;
+	for (iz = 0; iz < OCCUPANCY_COLUMNS; iz++)
+		for (ix = 0; ix < OCCUPANCY_COLUMNS; ix++)
+		{
+			gdouble x = min[0] + (max[0] - min[0]) * ((gdouble) ix + 0.5) / (gdouble) OCCUPANCY_COLUMNS;
+			gdouble z = min[2] + (max[2] - min[2]) * ((gdouble) iz + 0.5) / (gdouble) OCCUPANCY_COLUMNS;
+			gfloat  h = 0.0f;
+
+			if (!lrg_terrain_height_at (self->terrain, x, z, &h))
+				continue;
+			filled += CLAMP (((gdouble) h - min[1]) / height, 0.0, 1.0);
+		}
+	if (filled > 0.0)
+		*material = self->material;
+	return filled / (gdouble) (OCCUPANCY_COLUMNS * OCCUPANCY_COLUMNS);
+}
+
 static void
 lrg_destructible_terrain_destructible_init (LrgDestructibleInterface *iface)
 {
@@ -814,6 +856,7 @@ lrg_destructible_terrain_destructible_init (LrgDestructibleInterface *iface)
 	iface->restore = terrain_restore;
 	iface->attach = terrain_attach;
 	iface->detach = terrain_detach;
+	iface->occupancy = terrain_occupancy;
 }
 
 /* ==========================================================================

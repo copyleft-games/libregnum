@@ -10,6 +10,13 @@ Last updated: 2026-12-13
 
 ## Recently Shipped
 
+### v0.18.0: the 0.17.0 gaps closed
+
+- **Occupancy**: optional `LrgDestructible` vfunc implemented by all nine destructible types, `lrg_destructible_get_occupancy()`, `segment_matter()`, `segment_blocked()`; fire fuel, AI sight lines, cover and the breach planner follow real matter (a hole unblocks a line; voxel worlds no longer read as solid everywhere); the planner costs fractured meshes chunk by chunk.
+- **Snapshots**: optional `save_snapshot` / `load_snapshot` vfuncs; voxel destructibles carry their voxels, meshes carry their debris records (`lrg_debris_manager_save_owner()` / `load_owner()`) and exact body poses; replication protocol 2; a late joiner matches the server on the tick its snapshots apply.
+- **Restore in place**: `lrg_destructible_mesh_restore_part()`, `lrg_destructible_structure_restore_member()`, `member-state-changed`, member integrity; building repair no longer adds a mesh part; `lrg_placement_system_set_placement_check()` and `lrg_building_destruction_bind_placement()` refuse unsupported pieces. A part joining beside a downed chunk now records a broken bond for that pair: structure states saved by 0.17.0 from a run with such a join are refused.
+- **Docs**: a page per 0.17 example, the 0.17 systems in the agent skill.
+
 ### v0.17.0: systems on top of destruction
 
 - **Fire and heat** (`src/destruction/lrg-fire-*`): `LrgFireSystem`, a sparse heat grid over a destruction world; fuel from `LrgFireProfile` presets per material; burning cells queue thermal damage through the normal damage path; wind, extinguishing, budgets, `LrgSimStateful`; flame and smoke drawing. Example `destruction-fire`.
@@ -18,7 +25,7 @@ Last updated: 2026-12-13
 - **Vehicles** (`src/vehicle/lrg-vehicle-damage.*`): `LrgVehicleDamage`, an `LrgDestructible` with a denting shell, parts with health that detach as debris, fuel tank explosion, handling derived from part health, exact repair. Example `vehicle-damage`.
 - **MMO** (`src/mmo/lrg-mmo-destruction-replica*`): `LrgMmoDestructionReplicator` / `LrgMmoDestructionReplica`, per-viewer pages of damage events or state snapshots under a byte budget, validated as untrusted input on the client. Example `destruction-replication`.
 - **Procgen and templates** (`src/procgen/lrg-procgen-structure.*`, `src/template/lrg-weapon-damage.*`): grids and seeded multi-storey buildings as standing destructible meshes; `LrgWeaponDamage` presets and a `destruction-world` property on the FPS, third-person and 2D shooter templates. Example `destruction-procgen`.
-- **Known gaps**: obstacles and fuel outside meshes are bounding boxes (the `LrgDestructible` interface has no occupancy query); voxel destructibles do not replicate their voxels; snapshots carry no debris records; no per-member restore on `LrgDestructibleStructure` (repair re-adds the part).
+- **Known gaps**: vehicle loose parts have no replication snapshot; rubble still moving in contact parts in the low bits after a snapshot (the dynamics contact cache is not state); a voxel snapshot carries every modified chunk of its world.
 
 ### v0.16.0: destructible environments (`src/destruction/`)
 

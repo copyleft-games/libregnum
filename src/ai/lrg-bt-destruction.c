@@ -613,11 +613,18 @@ breach_through (LrgBTBreach *self)
 	target = lrg_destruction_world_lookup (self->world, plan->obstacle_id);
 	if (target == NULL || lrg_destructible_get_state (target) == LRG_DESTRUCTIBLE_STATE_DESTROYED)
 		return TRUE;
-	/* a hole of the planned size was made, wherever the rest still stands */
-	if (plan->plug_volume > 0.0 && self->removed >= plan->plug_volume)
+	/* a destructible that cannot say where its matter is (no occupancy
+	 * query: it is only a bounds box) would block the trace below until
+	 * the whole of it is gone; for those, and only those, the old
+	 * estimate stands in: a hole of the planned size was made, wherever
+	 * the rest still stands */
+	if (LRG_DESTRUCTIBLE_GET_IFACE (target)->occupancy == NULL &&
+	    plan->plug_volume > 0.0 && self->removed >= plan->plug_volume)
 		return TRUE;
 
-	/* is its box still across the corridor where the plan goes through? */
+	/* is its matter still across the corridor where the plan goes
+	 * through? The trace marches the corridor through what really
+	 * stands, so this is "the hole is open", not "enough was removed" */
 	for (k = 0; k < 3; k++)
 	{
 		from[k] = plan->point[k] - plan->direction[k] * THROUGH_MARGIN;

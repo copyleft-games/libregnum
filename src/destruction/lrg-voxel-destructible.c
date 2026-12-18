@@ -1643,6 +1643,170 @@ vd_detach (LrgDestructible     *d,
 	g_clear_object (&self->dynamics);
 }
 
+/* --- snapshot (0.17): defined in the snapshot block at the end of the file --- */
+static GBytes  *vd_save_snapshot (LrgDestructible *d);
+static gboolean vd_load_snapshot (LrgDestructible *d, GBytes *bytes, GError **error);
+
+/* --- occupancy (0.17) --- */
+
+/* a box up to this many voxels a side is read voxel by voxel */
+#define OCCUPANCY_EXACT_SPAN   (64)
+/* a larger one at this many points a side */
+#define OCCUPANCY_SAMPLE_SPAN  (32)
+/* block ids told apart when choosing the material */
+#define OCCUPANCY_MATERIALS    (8)
+
+/* occupancy_tally:
+ * Adds @amount of block @id to a small table of the ids seen. */
+static void
+occupancy_tally (guint16 *ids,
+                 gdouble *amounts,
+                 guint   *n,
+                 guint16  id,
+                 gdouble  amount)
+{
+	guint i;
+
+	for (i = 0; i < *n; i++)
+	{
+		if (ids[i] == id)
+		{
+			amounts[i] += amount;
+			return;
+		}
+	}
+	if (*n < OCCUPANCY_MATERIALS)
+	{
+		ids[*n] = id;
+		amounts[*n] = amount;
+		(*n)++;
+	}
+}
+
+/* vd_occupancy:
+ * The matter of a voxel world is its solid voxels (id != 0, bedrock
+ * included) in loaded chunks. Pieces in flight are bodies and are not
+ * counted; they count again once they settle back into the world.
+ *
+ * The bounds of a voxel world are "everywhere", so this is the only
+ * thing that says where it really is. A box of at most 64 voxels a side
+ * is exact: every voxel it touches counts by the part of it inside the
+ * box. A larger box is sampled at 32 x 32 x 32 points (the middles of
+ * its cells). The material is the block material with the most volume
+ * in the box (the first seen on ties; at most 8 block ids are told
+ * apart, enough for a probe). */
+static gdouble
+vd_occupancy (LrgDestructible         *d,
+              const gdouble           *min,
+              const gdouble           *max,
+              LrgDestructionMaterial **material)
+{
+	LrgVoxelDestructible *self = LRG_VOXEL_DESTRUCTIBLE (d);
+	gdouble               vs = lrg_voxel_world_get_voxel_size (self->world);
+	gdouble               filled = 0.0;
+	gdouble               whole;
+	gdouble               amounts[OCCUPANCY_MATERIALS];
+	guint16               ids[OCCUPANCY_MATERIALS];
+	guint                 n_ids = 0;
+	gdouble               span[3];
+	gint                  lo[3];
+	gint                  hi[3];
+	gboolean              exact = TRUE;
+	guint                 best = 0;
+	guint                 i;
+	guint                 k;
+
+	*material = NULL;
+	if (!(vs > 0.0))
+		return 0.0;
+	for (k = 0; k < 3; k++)
+	{
+		/* the voxels the box touches; far-off boxes cannot overflow */
+		gdouble a = CLAMP (floor (min[k] / vs), -2.0e9, 2.0e9);
+		gdouble b = CLAMP (floor (max[k] / vs), -2.0e9, 2.0e9);
+
+		lo[k] = (gint) a;
+		hi[k] = (gint) b;
+		span[k] = b - a + 1.0;
+		if (span[k] > (gdouble) OCCUPANCY_EXACT_SPAN)
+			exact = FALSE;
+	}
+
+	if (exact)
+	{
+		gint x;
+		gint y;
+		gint z;
+
+		whole = (max[0] - min[0]) * (max[1] - min[1]) * (max[2] - min[2]);
+		for (y = lo[1]; y <= hi[1]; y++)
+		{
+			gdouble sy = MIN (max[1], ((gdouble) y + 1.0) * vs) - MAX (min[1], (gdouble) y * vs);
+
+			if (!(sy > 0.0))
+				continue;
+			for (z = lo[2]; z <= hi[2]; z++)
+			{
+				gdouble sz = MIN (max[2], ((gdouble) z + 1.0) * vs) - MAX (min[2], (gdouble) z * vs);
+
+				if (!(sz > 0.0))
+					continue;
+				for (x = lo[0]; x <= hi[0]; x++)
+				{
+					guint16 id = lrg_voxel_world_get_voxel (self->world, x, y, z);
+					gdouble sx;
+
+					if (id == 0)
+						continue;
+					sx = MIN (max[0], ((gdouble) x + 1.0) * vs) - MAX (min[0], (gdouble) x * vs);
+					if (!(sx > 0.0))
+						continue;
+					filled += sx * sy * sz;
+					occupancy_tally (ids, amounts, &n_ids, id, sx * sy * sz);
+				}
+			}
+		}
+	}
+	else
+	{
+		guint ix;
+		guint iy;
+		guint iz;
+
+		whole = (gdouble) OCCUPANCY_SAMPLE_SPAN * OCCUPANCY_SAMPLE_SPAN * OCCUPANCY_SAMPLE_SPAN;
+		for (iy = 0; iy < OCCUPANCY_SAMPLE_SPAN; iy++)
+			for (iz = 0; iz < OCCUPANCY_SAMPLE_SPAN; iz++)
+				for (ix = 0; ix < OCCUPANCY_SAMPLE_SPAN; ix++)
+				{
+					gdouble p[3];
+					gint    v[3];
+					guint16 id;
+
+					p[0] = min[0] + (max[0] - min[0]) * ((gdouble) ix + 0.5) / (gdouble) OCCUPANCY_SAMPLE_SPAN;
+					p[1] = min[1] + (max[1] - min[1]) * ((gdouble) iy + 0.5) / (gdouble) OCCUPANCY_SAMPLE_SPAN;
+					p[2] = min[2] + (max[2] - min[2]) * ((gdouble) iz + 0.5) / (gdouble) OCCUPANCY_SAMPLE_SPAN;
+					for (k = 0; k < 3; k++)
+						v[k] = (gint) CLAMP (floor (p[k] / vs), -2.0e9, 2.0e9);
+					id = lrg_voxel_world_get_voxel (self->world, v[0], v[1], v[2]);
+					if (id == 0)
+						continue;
+					filled += 1.0;
+					occupancy_tally (ids, amounts, &n_ids, id, 1.0);
+				}
+	}
+
+	if (!(filled > 0.0) || !(whole > 0.0))
+		return 0.0;
+	for (i = 1; i < n_ids; i++)
+	{
+		if (amounts[i] > amounts[best])
+			best = i;
+	}
+	if (n_ids > 0)
+		*material = mat_of (self, ids[best]);
+	return filled / whole;
+}
+
 static void
 lrg_voxel_destructible_destructible_init (LrgDestructibleInterface *iface)
 {
@@ -1656,6 +1820,9 @@ lrg_voxel_destructible_destructible_init (LrgDestructibleInterface *iface)
 	iface->restore = vd_restore;
 	iface->attach = vd_attach;
 	iface->detach = vd_detach;
+	iface->save_snapshot = vd_save_snapshot;
+	iface->load_snapshot = vd_load_snapshot;
+	iface->occupancy = vd_occupancy;
 }
 
 /* ==========================================================================
@@ -1999,4 +2166,245 @@ lrg_voxel_destructible_sim_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = vd_state_id;
 	iface->save_state = vd_save_state;
 	iface->load_state = vd_load_state;
+}
+
+/* ==========================================================================
+ * Snapshot (0.17): LrgDestructible::save_snapshot / load_snapshot
+ *
+ * The destructible's own state (above) says which voxels are cracked and
+ * which pieces fly; the holes themselves are edits of the LrgVoxelWorld.
+ * A process that only loaded the own state (a late joiner in an MMO)
+ * would show the wall whole. The snapshot therefore carries both, and
+ * the flying pieces' poses to the bit (the own state holds their public
+ * pose, from which a body can be rebuilt one ulp beside the original,
+ * see lrg_dyn_get_body_exact_pose()):
+ *
+ *   magic "LRVS" (u32), version (u32),
+ *   own state    (u32 length + the LrgSimStateful bytes of this object),
+ *   voxel state  (u32 length + the LrgSimStateful bytes of the voxel
+ *                 world: its edit counter and every chunk marked
+ *                 modified, sorted, ids and density, no light),
+ *   exact poses  (u32 count, then per piece in flight, in order, its
+ *                 centre of mass (3 f32) and orientation (4 f32) as the
+ *                 dynamics world stores them),
+ *   FNV-1a 64 of everything before it.
+ *
+ * The destructible's bounds are the whole voxel world (see
+ * vd_get_bounds), so "the modified chunks inside its bounds" are all of
+ * the world's modified chunks. Size: a chunk costs what
+ * lrg_voxel_chunk_to_bytes() gives (palette-compressed: a few hundred
+ * bytes for a chunk of few block kinds, at most about 100 KiB for 32^3
+ * voxels of noise with density), times the chunks edited since the level
+ * was loaded. A level built with set_voxel() should clear the modified
+ * marks once built (lrg_voxel_world_set_chunk_modified (FALSE) and
+ * lrg_voxel_world_forget_history()), or the snapshot carries the level.
+ * ========================================================================== */
+
+#define SNAPSHOT_MAGIC      (0x5356524cu)   /* "LRVS", little-endian */
+#define SNAPSHOT_VERSION    (1u)
+#define SNAPSHOT_POSE_BYTES (28u)           /* 7 floats */
+
+/* snapshot_fnv1a:
+ * 64-bit FNV-1a: catches truncation and damage, not forgery. */
+static guint64
+snapshot_fnv1a (const guint8 *data,
+                gsize         size)
+{
+	guint64 h = G_GUINT64_CONSTANT (0xcbf29ce484222325);
+	gsize   i;
+
+	for (i = 0; i < size; i++)
+	{
+		h ^= data[i];
+		h *= G_GUINT64_CONSTANT (0x100000001b3);
+	}
+	return h;
+}
+
+/* stateful_bytes:
+ * An object's LrgSimStateful state as bytes. */
+static GBytes *
+stateful_bytes (LrgSimStateful *stateful)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+
+	lrg_sim_stateful_save_state (stateful, buffer);
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+static GBytes *
+vd_save_snapshot (LrgDestructible *d)
+{
+	LrgVoxelDestructible      *self = LRG_VOXEL_DESTRUCTIBLE (d);
+	g_autoptr(LrgStateBuffer)  buffer = lrg_state_buffer_new ();
+	g_autoptr(GBytes)          own = stateful_bytes (LRG_SIM_STATEFUL (self));
+	g_autoptr(GBytes)          voxels = stateful_bytes (LRG_SIM_STATEFUL (self->world));
+	const guint8              *data;
+	gsize                      size = 0;
+	guint                      i;
+	guint                      k;
+
+	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_MAGIC);
+	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_VERSION);
+	data = g_bytes_get_data (own, &size);
+	lrg_state_buffer_write_data (buffer, data, size);
+	data = g_bytes_get_data (voxels, &size);
+	lrg_state_buffer_write_data (buffer, data, size);
+	/* the pieces in flight, in the order the own state lists them */
+	lrg_state_buffer_write_uint32 (buffer, self->dynamics != NULL ? self->debris->len : 0);
+	for (i = 0; self->dynamics != NULL && i < self->debris->len; i++)
+	{
+		Debris *db = &g_array_index (self->debris, Debris, i);
+		gfloat  pose[7] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+
+		lrg_dyn_get_body_exact_pose (self->dynamics, lrg_voxel_body_get_body_id (db->body), pose, pose + 3);
+		for (k = 0; k < 7; k++)
+			lrg_state_buffer_write_float (buffer, pose[k]);
+	}
+	data = lrg_state_buffer_get_data (buffer, &size);
+	lrg_state_buffer_write_uint64 (buffer, snapshot_fnv1a (data, size));
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+/* snapshot_load:
+ * The loader. With @guarded the state of now is kept as a snapshot of
+ * its own first and put back when the load fails after it began to
+ * change things, so that a refused snapshot changes nothing; the undo
+ * itself runs unguarded. */
+static gboolean
+snapshot_load (LrgVoxelDestructible  *self,
+               GBytes                *bytes,
+               gboolean               guarded,
+               GError               **error)
+{
+	g_autoptr(LrgStateBuffer)  buffer = NULL;
+	g_autoptr(LrgStateBuffer)  own_buffer = NULL;
+	g_autoptr(LrgStateBuffer)  voxel_buffer = NULL;
+	g_autoptr(GBytes)          own = NULL;
+	g_autoptr(GBytes)          voxels = NULL;
+	g_autoptr(GBytes)          undo = NULL;
+	g_autofree gfloat         *poses = NULL;
+	const guint8              *data;
+	gsize                      size = 0;
+	guint32                    magic;
+	guint32                    version;
+	guint32                    n_poses;
+	guint64                    sum;
+	guint                      i;
+	guint                      k;
+
+	/* 1. the container: magic, version, two blocks, a pose list whose
+	 *    count fits what is left exactly, and the checksum over all of
+	 *    it; nothing is touched yet */
+	data = g_bytes_get_data (bytes, &size);
+	if (data == NULL || size < 28)
+		goto corrupt;
+	buffer = lrg_state_buffer_new_from_bytes (bytes);
+	magic = lrg_state_buffer_read_uint32 (buffer);
+	version = lrg_state_buffer_read_uint32 (buffer);
+	if (magic != SNAPSHOT_MAGIC || version != SNAPSHOT_VERSION)
+		goto corrupt;
+	own = lrg_state_buffer_read_data (buffer);
+	voxels = lrg_state_buffer_read_data (buffer);
+	n_poses = lrg_state_buffer_read_uint32 (buffer);
+	if (own == NULL || voxels == NULL || !lrg_state_buffer_check (buffer, NULL) ||
+	    lrg_state_buffer_get_remaining (buffer) != (gsize) n_poses * SNAPSHOT_POSE_BYTES + 8)
+		goto corrupt;
+	poses = g_new0 (gfloat, 7 * (gsize) MAX (n_poses, 1u));
+	for (i = 0; i < n_poses; i++)
+	{
+		gdouble length2 = 0.0;
+
+		for (k = 0; k < 7; k++)
+			poses[7 * i + k] = lrg_state_buffer_read_float (buffer);
+		for (k = 3; k < 7; k++)
+			length2 += (gdouble) poses[7 * i + k] * poses[7 * i + k];
+		/* finite, and a rotation up to rounding (NaN fails both tests) */
+		if (!isfinite (poses[7 * i]) || !isfinite (poses[7 * i + 1]) || !isfinite (poses[7 * i + 2]) ||
+		    !(length2 > 0.9995 && length2 < 1.0005))
+			goto corrupt;
+	}
+	sum = lrg_state_buffer_read_uint64 (buffer);
+	if (!lrg_state_buffer_check (buffer, NULL) || lrg_state_buffer_get_remaining (buffer) != 0 ||
+	    sum != snapshot_fnv1a (data, size - 8))
+		goto corrupt;
+
+	/* 2. the voxels first. The world's loader reads and validates every
+	 *    chunk before it changes one, puts chunks this side edited but
+	 *    the snapshot does not have back to their originals, and skips
+	 *    chunks that are already equal. Every chunk it does replace goes
+	 *    through the world's own insert path (chunk-loaded, then
+	 *    chunk-changed for it and its face neighbours, all marked
+	 *    dirty), which is what lighting and the mesher listen to: the
+	 *    same notifications an edit gives, once per chunk. */
+	if (guarded)
+		undo = vd_save_snapshot (LRG_DESTRUCTIBLE (self));
+	voxel_buffer = lrg_state_buffer_new_from_bytes (voxels);
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->world), voxel_buffer, error))
+		return FALSE;
+
+	/* 3. then the own state (damage map, pieces in flight: their voxels
+	 *    are already out of the world in the chunks just loaded). It is
+	 *    all-or-nothing itself; when it refuses, everything goes back */
+	own_buffer = lrg_state_buffer_new_from_bytes (own);
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), own_buffer, error))
+	{
+		if (undo != NULL)
+			snapshot_load (self, undo, FALSE, NULL);
+		return FALSE;
+	}
+
+	/* 4. the exact poses: one per rebuilt piece, in order, within
+	 *    rounding of the pose the state just gave it (a pose list that
+	 *    does not belong to this state is refused) */
+	if (self->dynamics != NULL)
+	{
+		if (n_poses != self->debris->len)
+			goto mismatch;
+		for (i = 0; i < n_poses; i++)
+		{
+			Debris       *db = &g_array_index (self->debris, Debris, i);
+			guint         id = lrg_voxel_body_get_body_id (db->body);
+			const gfloat *want = poses + 7 * i;
+			gfloat        now[7];
+			gfloat        tolerance;
+			guint         quiet = 0;
+			gboolean      sleeping = FALSE;
+			gboolean      frozen = FALSE;
+
+			if (!lrg_dyn_get_body_exact_pose (self->dynamics, id, now, now + 3))
+				goto mismatch;
+			tolerance = 1.0e-3f * (1.0f + fabsf (now[0]) + fabsf (now[1]) + fabsf (now[2]));
+			for (k = 0; k < 3; k++)
+				if (!(fabsf (want[k] - now[k]) <= tolerance))
+					goto mismatch;
+			for (k = 3; k < 7; k++)
+				if (!(fabsf (want[k] - now[k]) <= 1.0e-3f))
+					goto mismatch;
+			/* the rest the state gave the body survives the exact pose */
+			lrg_dyn_get_body_rest (self->dynamics, id, &quiet, &sleeping, &frozen);
+			if (!lrg_dyn_set_body_exact_pose (self->dynamics, id, want, want + 3))
+				goto mismatch;
+			lrg_dyn_set_body_rest (self->dynamics, id, quiet, sleeping, frozen);
+			lrg_voxel_body_sync (db->body);
+		}
+	}
+	return TRUE;
+
+mismatch:
+	if (undo != NULL)
+		snapshot_load (self, undo, FALSE, NULL);
+	/* fall through */
+corrupt:
+	g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT,
+	                     "voxel destruction snapshot is invalid or truncated");
+	return FALSE;
+}
+
+static gboolean
+vd_load_snapshot (LrgDestructible  *d,
+                  GBytes           *bytes,
+                  GError          **error)
+{
+	return snapshot_load (LRG_VOXEL_DESTRUCTIBLE (d), bytes, TRUE, error);
 }

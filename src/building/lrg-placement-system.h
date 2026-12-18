@@ -474,4 +474,75 @@ lrg_placement_system_set_resource_check (LrgPlacementSystem        *self,
                                          gpointer                   user_data,
                                          GDestroyNotify             destroy);
 
+/* Position-aware validation callback */
+
+/**
+ * LrgPlacementCheck:
+ * @definition: the building definition being placed
+ * @grid_x: the cursor's grid X: where the building would go
+ * @grid_y: the cursor's grid Y
+ * @rotation: the rotation the building would have
+ * @user_data: user data
+ *
+ * Callback that says whether a building may be placed at a position,
+ * for rules the grid does not know: a piece that would float, a tile
+ * out of the player's reach, a zone of another faction.
+ *
+ * Returns: %TRUE when the position is acceptable
+ *
+ * Since: 0.18
+ */
+typedef gboolean (*LrgPlacementCheck) (LrgBuildingDef *definition,
+                                       gint            grid_x,
+                                       gint            grid_y,
+                                       LrgRotation     rotation,
+                                       gpointer        user_data);
+
+/**
+ * lrg_placement_system_set_placement_check:
+ * @self: an #LrgPlacementSystem
+ * @check: (nullable) (scope notified) (closure user_data) (destroy destroy): position check callback
+ * @user_data: (nullable): user data for @check
+ * @destroy: (nullable): destroy function for @user_data
+ *
+ * Sets a callback that validates the position of a placement. It is
+ * consulted whenever validity is worked out (the cursor moved, the
+ * building was rotated, placement started,
+ * lrg_placement_system_revalidate()), after the grid's own check and the
+ * resource check and only when both passed, with the cursor's cell and
+ * the current rotation. When it returns %FALSE the placement is invalid:
+ * #LrgPlacementSystem:is-valid is %FALSE and
+ * lrg_placement_system_confirm() refuses.
+ *
+ * %NULL (the default) removes the check: validity is the grid's and the
+ * resource check's, as before 0.17. The previous callback's @user_data
+ * is released with its destroy function when the callback is replaced
+ * or the system is disposed. While placing, validity is worked out
+ * again at once.
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_placement_system_set_placement_check (LrgPlacementSystem *self,
+                                          LrgPlacementCheck   check,
+                                          gpointer            user_data,
+                                          GDestroyNotify      destroy);
+
+/**
+ * lrg_placement_system_revalidate:
+ * @self: an #LrgPlacementSystem
+ *
+ * Works out validity again for the current cursor position and
+ * rotation, for when what a check callback looks at changed while the
+ * cursor stood still (resources arrived, the structure under the ghost
+ * grew or fell). Emits #LrgPlacementSystem::validity-changed when the
+ * answer changed. Does nothing outside placement mode.
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_placement_system_revalidate (LrgPlacementSystem *self);
+
 G_END_DECLS

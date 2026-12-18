@@ -585,6 +585,51 @@ hf_restore (LrgDestructible *d)
 	self->state = LRG_DESTRUCTIBLE_STATE_INTACT;
 }
 
+/* how many points a side hf_occupancy() samples */
+#define OCCUPANCY_POINTS (4)
+
+/* hf_occupancy:
+ * The matter of a heightfield is the ground under the asset's surface,
+ * craters included. The asset may be placed by any transform (turned,
+ * tilted, scaled), so the box is sampled at a 4 x 4 x 4 grid of points
+ * (the middles of its 64 cells): each is taken into the asset's frame
+ * and is ground when it lies on the grid, not in a hole, at or below the
+ * bilinear height there. The answer moves in steps of 1/64; a probe
+ * small against the surface's slope is in effect a point test. One
+ * material for the whole field. */
+static gdouble
+hf_occupancy (LrgDestructible         *d,
+              const gdouble           *min,
+              const gdouble           *max,
+              LrgDestructionMaterial **material)
+{
+	LrgDestructibleHeightfield *self = LRG_DESTRUCTIBLE_HEIGHTFIELD (d);
+	guint                       inside = 0;
+	guint                       ix;
+	guint                       iy;
+	guint                       iz;
+
+	*material = NULL;
+	for (iz = 0; iz < OCCUPANCY_POINTS; iz++)
+		for (iy = 0; iy < OCCUPANCY_POINTS; iy++)
+			for (ix = 0; ix < OCCUPANCY_POINTS; ix++)
+			{
+				gfloat w[3];
+				gfloat l[3];
+				gfloat h = 0.0f;
+
+				w[0] = (gfloat) (min[0] + (max[0] - min[0]) * ((gdouble) ix + 0.5) / (gdouble) OCCUPANCY_POINTS);
+				w[1] = (gfloat) (min[1] + (max[1] - min[1]) * ((gdouble) iy + 0.5) / (gdouble) OCCUPANCY_POINTS);
+				w[2] = (gfloat) (min[2] + (max[2] - min[2]) * ((gdouble) iz + 0.5) / (gdouble) OCCUPANCY_POINTS);
+				lrg_math3d_transform_point (self->inverse, w, l);
+				if (lrg_terrain_asset_sample_height (self->asset, l[0], l[2], &h) && l[1] <= h)
+					inside++;
+			}
+	if (inside > 0)
+		*material = self->material;
+	return (gdouble) inside / (gdouble) (OCCUPANCY_POINTS * OCCUPANCY_POINTS * OCCUPANCY_POINTS);
+}
+
 static void
 lrg_destructible_heightfield_destructible_init (LrgDestructibleInterface *iface)
 {
@@ -595,6 +640,7 @@ lrg_destructible_heightfield_destructible_init (LrgDestructibleInterface *iface)
 	iface->get_state = hf_get_state;
 	iface->apply_damage = hf_apply_damage;
 	iface->restore = hf_restore;
+	iface->occupancy = hf_occupancy;
 }
 
 /* ==========================================================================

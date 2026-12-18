@@ -1,0 +1,126 @@
+#+title: AI that reacts to destruction
+#+description: examples/destruction-ai.c: attackers plan the cheapest breach into a walled compound and blow a wooden door-wall open; defenders hear the charges, leave cover that was lost and a hut that became unsafe; a second attacker takes the opening when its path changes
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-18T12:00:00-05:00
+#+updated: 2026-12-18T12:00:00-05:00
+#+version: 0.17
+
+* AI that reacts to destruction
+:PROPERTIES:
+:CUSTOM_ID: destruction-ai
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > AI that reacts to destruction
+#+end_quote
+
+=examples/destruction-ai.c= is the example of the [[file:../modules/ai/destruction.org][AI pieces on destruction]]: =LrgDestructionSense= (blackboard facts from a destruction world), the breach planner and the four behaviour-tree leaves.
+
+- a walled compound, about 16 x 12 m, walls 0.4 m thick and 2.5 m high: concrete sections all round, one wooden =door-wall= in the south side, an open gate in the north side;
+- inside, three pieces of cover (=block-a=, =block-b=, a wooden =crate=) and a guard =hut= agents can stand in;
+- two attackers outside to the south, three defenders inside: one behind the door-wall, one behind =block-b=, one in the hut;
+- the attackers' weapon: 60 kJ blast charges with a 2.5 m reach, two a second; the planner may look 8 m to either side of the straight line.
+
+The walls are one-piece box destructibles defined in the example itself (=DemoPanel=: health = toughness x volume), so the file stays short; every decision comes from the library's sense, planner and leaves.
+
+[[file:images/destruction-ai-planning.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: destruction-ai-build
+:END:
+=make examples=, then from =examples/=:
+
+#+begin_src sh
+./build/release/examples/destruction-ai
+./build/release/examples/destruction-ai --frames 90 --screenshot planning.png
+./build/release/examples/destruction-ai --frames 215 --screenshot breach.png
+./build/release/examples/destruction-ai --frames 620 --screenshot after.png
+./build/release/examples/destruction-ai --hole
+./build/release/examples/destruction-ai --hole --frames 150 --screenshot hole.png
+./build/release/examples/destruction-ai --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--screenshot FILE=, =-s= | run fixed 1/60 s steps, save a PNG after =--frames= frames and exit (drawn into a render texture of the requested size) |
+| =--frames N=, =-f= | frames before the screenshot (default 120) |
+| =--width=, =--height= | window size (default 1920 x 1080) |
+| =--self-test= | run the whole scene twice without a window, check what the agents did and that both runs agree, exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
+| =--hole= | show the small second scene instead: sight lines through a real fractured wall, before and after a hole (=--screenshot= and =--frames= work with it) |
+| =--license= | print the license and exit |
+
+The main scene always plays the same way from a fixed camera above and behind the attackers; =--hole= shows the second scene. Keys: R restarts, Space pauses, Esc quits.
+
+** What happens
+:PROPERTIES:
+:CUSTOM_ID: destruction-ai-happens
+:END:
+1. *Planning (the first two seconds).* The first attacker's tree waits 2 s, then its =LrgBTBreach= leaf plans. While it waits, the overlay asks the planner the same question the leaf will ask and labels every candidate with its cost: the straight line crosses the concrete =south-mid= wall (26 charges), the route through the wooden =door-wall= a few metres to the side costs 6, and the walking path round through the back gate is slower than both.
+2. *The breach.* The leaf queues one charge into the destruction world every half second until the door-wall is through, then succeeds; the attacker walks through the opening (the plan's =via= point) to the goal.
+3. *Defenders hear it.* The sense turns every applied event into facts on the blackboards of the agents in hearing range (30 m): where the blast was, how loud, and a threat level that fades with time. =LrgBTHeardBlast= raises the alert mark.
+4. *The hut becomes unsafe.* The first charge damages the hut. The defender standing in it gets the =unsafe= fact (=LrgBTIsUnsafe=) and leaves for the best cover that is free, =block-a=.
+5. *Cover is lost.* The last charge destroys the door-wall. The defender behind it gets =cover-lost= (=LrgBTCoverIntact= fails) and relocates: every free spot whose cover still stands is scored against where the last blast came from with =lrg_destruction_sense_evaluate_cover()=; it ends up behind the crate. The defender behind =block-b= never moves: its cover stands.
+6. *The second attacker follows.* It waits on a line to the goal that runs through the door-wall. When the wall changes state the sense raises its =path-changed= fact; it checks the opening with two =lrg_breach_planner_trace()= calls (to the opening, and on to the goal) and goes in.
+
+The legend on the left names the colours: attackers red, defenders blue, the chosen route and breach point yellow, the rejected walking path round light blue, a line from each defender to the cover it holds cyan, a damaged structure that is unsafe to stand in orange. Under it each defender's threat level and cover are listed.
+
+** Screenshots
+:PROPERTIES:
+:CUSTOM_ID: destruction-ai-screenshots
+:END:
+#+caption: planning (frame 90): the straight line crosses the concrete south-mid wall, 26 charges; the route through the wooden door-wall costs 6 and wins; the path round through the back gate is slower than both
+[[file:images/destruction-ai-planning.png]]
+#+caption: breach (frame 215): the fourth charge goes off, the ring is the bang travelling outwards; defenders 1 and 2 are alert, defender 3 was told the hut is unsafe and is on its way to block-a
+[[file:images/destruction-ai-breach.png]]
+#+caption: after (frame 620): the door-wall is rubble, defender 1 went to the crate, defender 3 holds block-a, defender 2 never moved, both attackers are inside
+[[file:images/destruction-ai-after.png]]
+
+** The hole scene (=--hole=)
+:PROPERTIES:
+:CUSTOM_ID: destruction-ai-hole
+:END:
+The compound's walls are one-piece boxes. The second scene shows what the same AI calls see of a *real* fractured wall, an =LrgDestructibleMesh= of 72 brick chunks, 6 x 3 x 0.3 m: a watcher in front of it, two targets behind it, a sight line to each, and the wall's bounds box as a yellow wire frame. After 1.5 s (step 90) a charge on the first line blows a hole.
+
+Every step =hole_look()= asks, per line, =lrg_destruction_sense_line_blocked()=, =lrg_destruction_sense_evaluate_cover()= for the target's position, and =lrg_destructible_segment_blocked()= on the wall for the point where the line meets matter (the red dot). Before the charge both lines are blocked. After it the first line is clear and the position behind the hole scores no cover, while the bounds box has not changed and the second line still ends in the wall: the answers come from [[file:../modules/destruction/destructible.org::#concepts-occupancy][the wall's matter]], not from its box.
+
+#+caption: the hole scene before the charge (frame 60): both lines end at the wall's face
+[[file:images/destruction-ai-hole-before.png]]
+#+caption: the hole scene after the charge (frame 150): line 1 passes through the hole, cover behind it 0.00; line 2 is still blocked; the yellow bounds still span the hole
+[[file:images/destruction-ai-hole.png]]
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: destruction-ai-built
+:END:
+- =DemoPanel= (=panel_apply_damage()=, =panel_save_state()=, =panel_load_state()= and their neighbours) is a minimal =LrgDestructible= plus =LrgSimStateful=: a box with a material and a health. It is also a compact example of writing a destructible of your own.
+- =game_init()= builds the compound with =add_panel()=, creates the sense (=reference-energy= 6e4 so one charge is as loud as it gets, =threat-decay= 0.2), fills the =LrgBreachAttacker=, registers every agent with =lrg_destruction_sense_add_agent()= and tells the sense each defender's cover (=lrg_destruction_sense_set_cover()=) and each attacker's goal (=lrg_destruction_sense_set_agent_goal()=). For the breacher it writes everything =LrgBTBreach= reads onto the blackboard: the world, start and goal (=lrg_bt_destruction_set_vector()=), the weapon (=lrg_bt_destruction_set_attacker()=) and the walking path's length. A first =lrg_destruction_sense_step (sense, 0.0)= publishes the baseline facts before any tree ticks.
+- =defender_tree()= is a selector of three condition-action pairs: =is_unsafe= then flee, not =cover_intact= then relocate, =heard_blast= (threshold 0.2) then alert. =defender_relocate()= is the cover choice.
+- =breacher_tree()= is a selector: already walking; or wait, =LrgBTBreach=, =breacher_advance()=; or =breacher_walk_round()= when the breach leaf fails (walking is quicker, or the weapon cannot open anything).
+- =follower_tree()= is one pair: =path_changed()= then =follower_take_opening()=, which sets the goal again to re-arm the fact.
+- =game_step()= is the loop the module asks for, always in this order: the trees think (and may queue damage), =lrg_destruction_world_step()= applies it, =lrg_destruction_sense_step()= turns what happened into facts for the next tick, then the agents move and the sense is told where they are (=lrg_destruction_sense_set_agent_position()=).
+- =draw_world()= and =draw_hud()= draw the overlay from =lrg_breach_planner_candidates()=, =lrg_breach_planner_plan()= and, once the leaf has planned, =lrg_bt_breach_get_plan()=.
+
+** The self-test
+:PROPERTIES:
+:CUSTOM_ID: destruction-ai-self-test
+:END:
+=self_test()= steps two games for 1500 frames and compares =game_checksum()= (the world's checksum, the sense's =LrgSimStateful= checksum and every agent's position) after every step. Then it checks the story: the plan's decision is a breach of =door-wall=; the door-wall is destroyed and =south-mid= is not; the leaf fired exactly the planned number of hits; both attackers arrived; the defender behind =block-b= heard a blast (threat above 0.2) and never relocated; the door-wall's defender stands at the crate and no longer counts its cover as lost; the hut's defender was told it is unsafe, holds =block-a= and is safe again.
+
+The self-test also runs the hole scene twice (=hole_self_test()=): both lines blocked and covered before the charge; after it the wall is broken, not destroyed, its bounds still span the hole, the first line is clear with cover 0, the second still blocked with cover above 0; and both runs agree at every step.
+
+** Things to try
+:PROPERTIES:
+:CUSTOM_ID: destruction-ai-try
+:END:
+- Make =door-wall= concrete in =game_init()=: every way through costs the same kind of wall and the planner weighs breaching against the walk round.
+- Shorten the path round (move the =around= points) or lower the weapon's =hits_per_second= until walking wins and the breach leaf fails into =breacher_walk_round()=.
+- Set the weapon's =detour= to 0: only the straight line is considered.
+- Lower =HEARING= below the distance to =block-b= and its defender stops raising the alert.
+- Change the charge's energy: the hit counts on the overlay follow, since they are computed from the materials.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: destruction-ai-see-also
+:END:
+[[file:../modules/ai/destruction.org][AI that reacts to destruction]] (the sense, the planner, the leaves and their limits), [[file:behavior-trees.org][behaviour trees]], [[file:game-destruction.org][the destructible town]].

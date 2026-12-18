@@ -29,6 +29,14 @@
  * (health = toughness x volume), so the example stays short; every
  * decision comes from the library's sense, planner and leaves.
  *
+ * A second, small scene (--hole) shows what the AI sees of a real
+ * fractured wall (LrgDestructibleMesh): two sight lines from a watcher
+ * through the wall, a charge that blows a hole on one of them, and the
+ * line through the hole turning clear while the wall's bounds box (drawn
+ * as a wire frame) still spans it. The answers come from the wall's own
+ * matter (lrg_destructible_get_occupancy() behind
+ * lrg_destruction_sense_line_blocked() and _evaluate_cover()).
+ *
  * Keys: R restarts, Space pauses, Esc quits.
  */
 
@@ -956,6 +964,9 @@ game_checksum (Game *g)
 		} \
 	} G_STMT_END
 
+/* the hole scene's own checks, defined with that scene below */
+static gboolean hole_self_test (void);
+
 static gint
 self_test (void)
 {
@@ -1014,10 +1025,160 @@ self_test (void)
 
 	game_clear (&one);
 	game_clear (&two);
+	if (!hole_self_test ())
+		failed = TRUE;
 	if (failed)
 		return 1;
 	g_print ("self-test: ok\n");
 	return 0;
+}
+
+/* ==========================================================================
+ * The hole scene: lines of sight through a real fractured wall
+ * ========================================================================== */
+
+#define HOLE_BLAST_STEP (90)    /* the charge goes off after 1.5 s */
+#define HOLE_LINES      (2)
+
+typedef struct
+{
+	LrgDestructionWorld *world;
+	LrgDestructionSense *sense;
+	LrgDestructibleMesh *wall;      /* owned by the world */
+	gdouble              watcher[3];
+	gdouble              targets[HOLE_LINES][3];
+	gdouble              charge[3];
+	guint                step;
+	gboolean             blown;
+	/* what the sense says now, per line */
+	gboolean             blocked[HOLE_LINES];
+	gdouble              hit_t[HOLE_LINES];
+	gdouble              cover[HOLE_LINES];
+} HoleScene;
+
+/* hole_look:
+ * Asks the sense about every line: blocked or clear, how good the cover
+ * at the target is, and (from the wall itself) where the line meets
+ * matter. */
+static void
+hole_look (HoleScene *h)
+{
+	guint i;
+
+	for (i = 0; i < HOLE_LINES; i++)
+	{
+		h->blocked[i] = lrg_destruction_sense_line_blocked (h->sense, h->watcher, h->targets[i]);
+		h->cover[i] = lrg_destruction_sense_evaluate_cover (h->sense, h->targets[i], h->watcher, NULL, NULL);
+		h->hit_t[i] = 0.0;
+		lrg_destructible_segment_blocked (LRG_DESTRUCTIBLE (h->wall), h->watcher, h->targets[i], 0.0, &h->hit_t[i]);
+	}
+}
+
+static void
+hole_init (HoleScene *h)
+{
+	g_autoptr(LrgDestructionMaterial) brick = lrg_destruction_material_new_preset ("brick", NULL);
+	g_autoptr(LrgFracture)            f = lrg_fracture_new ();
+	const gfloat                      half[3] = { 3.0f, 1.5f, 0.15f };
+	const guint8                      face[4] = { 168, 92, 70, 255 };
+	const guint8                      inside[4] = { 110, 58, 46, 255 };
+	gfloat                            at[16];
+
+	memset (h, 0, sizeof (*h));
+	h->world = lrg_destruction_world_new ();
+	h->sense = lrg_destruction_sense_new (h->world);
+
+	/* a brick wall 6 m wide, 3 m high and 0.3 m thick along X at z = 0 */
+	lrg_fracture_set_box (f, half, NULL);
+	g_object_set (f, "chunk-count", 72u, "seed", 7u, "seed-mode", LRG_FRACTURE_SEED_GRID, "grid-jitter", 0.35f, NULL);
+	lrg_fracture_build (f, NULL);
+	h->wall = lrg_destructible_mesh_new ("wall");
+	lrg_math3d_identity (at);
+	at[13] = 1.5f;
+	lrg_destructible_mesh_add_part (h->wall, f, brick, at, NULL);
+	lrg_destructible_mesh_set_colors (h->wall, 0, face, inside);
+	lrg_destructible_mesh_prepare (h->wall, NULL);
+	lrg_destruction_world_add (h->world, LRG_DESTRUCTIBLE (h->wall), NULL);
+	g_object_unref (h->wall);
+
+	/* the watcher in front, one target straight behind the wall's middle
+	 * and one behind its right part */
+	set3 (h->watcher, 0.0, 1.5, 5.0);
+	set3 (h->targets[0], 0.0, 1.5, -5.0);
+	set3 (h->targets[1], 4.2, 1.5, -5.0);
+	set3 (h->charge, 0.0, 1.5, 0.0);
+	hole_look (h);
+}
+
+static void
+hole_clear (HoleScene *h)
+{
+	g_clear_object (&h->sense);
+	g_clear_object (&h->world);
+}
+
+/* hole_step:
+ * One fixed step: the charge at its time (queued, applied by the world's
+ * step), then the sense and the lines. */
+static void
+hole_step (HoleScene *h)
+{
+	if (h->step == HOLE_BLAST_STEP)
+	{
+		g_autoptr(LrgDamageEvent) e = lrg_damage_event_new_explosion (h->charge, 0.9, 1.0e8);
+
+		lrg_destruction_world_queue_damage (h->world, e, NULL);
+		h->blown = TRUE;
+	}
+	lrg_destruction_world_step (h->world, STEP);
+	lrg_destruction_sense_step (h->sense, STEP);
+	hole_look (h);
+	h->step++;
+}
+
+/* hole_self_test:
+ * The scene headless, twice: both lines blocked before the charge, the
+ * line through the hole clear after it though the bounds still span it,
+ * the other line still blocked, and both runs agree. */
+static gboolean
+hole_self_test (void)
+{
+	HoleScene one;
+	HoleScene two;
+	gboolean  failed = FALSE;
+	gdouble   lo[3];
+	gdouble   hi[3];
+	guint     t;
+
+	hole_init (&one);
+	hole_init (&two);
+	CHECK (one.blocked[0] && one.blocked[1], "hole scene: a line through the intact wall is not blocked");
+	CHECK (one.cover[0] > 0.0 && one.cover[1] > 0.0, "hole scene: the intact wall is no cover");
+	for (t = 0; t < HOLE_BLAST_STEP + 30; t++)
+	{
+		hole_step (&one);
+		hole_step (&two);
+		if (one.blocked[0] != two.blocked[0] || one.blocked[1] != two.blocked[1] ||
+		    one.hit_t[0] != two.hit_t[0] || one.hit_t[1] != two.hit_t[1] ||
+		    one.cover[0] != two.cover[0] || one.cover[1] != two.cover[1])
+		{
+			g_printerr ("self-test: hole scene: two runs differ at step %u\n", t);
+			failed = TRUE;
+			break;
+		}
+	}
+	lrg_destructible_get_bounds (LRG_DESTRUCTIBLE (one.wall), lo, hi);
+	CHECK (lo[0] < -1.0 && hi[0] > 1.0 && lo[1] < 1.0 && hi[1] > 2.0,
+	       "hole scene: the wall's bounds no longer span the hole");
+	CHECK (lrg_destructible_get_state (LRG_DESTRUCTIBLE (one.wall)) == LRG_DESTRUCTIBLE_STATE_BROKEN,
+	       "hole scene: the wall is not broken (or is gone)");
+	CHECK (!one.blocked[0], "hole scene: the line through the hole is still blocked");
+	CHECK (one.cover[0] == 0.0, "hole scene: the position behind the hole still counts as covered");
+	CHECK (one.blocked[1], "hole scene: the line through the standing wall is clear");
+	CHECK (one.cover[1] > 0.0, "hole scene: the standing wall is no cover");
+	hole_clear (&one);
+	hole_clear (&two);
+	return !failed;
 }
 
 /* ==========================================================================
@@ -1420,6 +1581,179 @@ draw_hud (Game                *g,
 }
 
 /* ==========================================================================
+ * Drawing the hole scene
+ * ========================================================================== */
+
+static const Color col_blocked = { 235, 70, 60, 255 };
+static const Color col_clear   = { 90, 220, 110, 255 };
+
+static void
+hole_draw_world (HoleScene *h)
+{
+	gdouble lo[3];
+	gdouble hi[3];
+	guint   i;
+
+	DrawPlane ((Vector3) { 0.0f, 0.0f, 0.0f }, (Vector2) { 30.0f, 30.0f }, (Color) { 92, 110, 88, 255 });
+	lrg_destructible_mesh_draw (h->wall);
+
+	/* the wall's bounds: what an obstacle was before the AI could ask
+	 * where the matter is */
+	lrg_destructible_get_bounds (LRG_DESTRUCTIBLE (h->wall), lo, hi);
+	DrawCubeWiresV ((Vector3) { (float) (0.5 * (lo[0] + hi[0])), (float) (0.5 * (lo[1] + hi[1])),
+	                            (float) (0.5 * (lo[2] + hi[2])) },
+	                (Vector3) { (float) (hi[0] - lo[0]) + 0.06f, (float) (hi[1] - lo[1]) + 0.06f,
+	                            (float) (hi[2] - lo[2]) + 0.06f },
+	                col_plan);
+
+	draw_agent (h->watcher, col_attacker);
+	for (i = 0; i < HOLE_LINES; i++)
+	{
+		draw_agent (h->targets[i], col_defender);
+		if (h->blocked[i])
+		{
+			/* up to where the line meets matter, then a faint rest */
+			gdouble hit[3];
+			guint   k;
+
+			for (k = 0; k < 3; k++)
+				hit[k] = h->watcher[k] + (h->targets[i][k] - h->watcher[k]) * h->hit_t[i];
+			draw_tube (h->watcher, hit, 0.05f, col_blocked);
+			draw_tube (hit, h->targets[i], 0.02f, Fade (col_blocked, 0.35f));
+			DrawSphere (v3 (hit), 0.14f, col_blocked);
+		}
+		else
+			draw_tube (h->watcher, h->targets[i], 0.05f, col_clear);
+	}
+	/* the charge: a satchel on the wall, thicker than the wall so it
+	 * shows on both faces */
+	if (!h->blown)
+		DrawCubeV (v3 (h->charge), (Vector3) { 0.5f, 0.5f, 0.5f }, col_unsafe);
+}
+
+static void
+hole_draw_hud (HoleScene *h,
+               Camera3D   camera,
+               gint       width,
+               gint       height)
+{
+	guint i;
+
+	DrawRectangle (16, 16, 760, 250, (Color) { 0, 0, 0, 170 });
+	DrawText ("Line of sight through a real fractured wall", 32, 28, 28, RAYWHITE);
+	DrawText (h->blown ? "The charge blew a hole. The bounds box (yellow) still spans it:"
+	                   : "A charge sits on the wall (orange). Both lines cross the wall:",
+	          32, 72, 22, RAYWHITE);
+	for (i = 0; i < HOLE_LINES; i++)
+	{
+		DrawText (TextFormat ("line %u: %s   cover behind it %.2f", i + 1, h->blocked[i] ? "BLOCKED" : "CLEAR",
+		                      h->cover[i]),
+		          32, 108 + (gint) i * 32, 24, h->blocked[i] ? col_blocked : col_clear);
+	}
+	DrawText ("The sense asks the wall where its matter is,", 32, 184, 22, RAYWHITE);
+	DrawText ("not whether its bounds box is in the way.", 32, 216, 22, RAYWHITE);
+
+	for (i = 0; i < HOLE_LINES; i++)
+	{
+		gdouble head[3];
+		Vector2 at;
+
+		set3 (head, h->targets[i][0], 2.3, h->targets[i][2]);
+		at = GetWorldToScreenEx (v3 (head), camera, width, height);
+		label (at, TextFormat ("target %u", i + 1), 22, RAYWHITE);
+	}
+	{
+		gdouble head[3];
+
+		set3 (head, h->watcher[0], 2.3, h->watcher[2]);
+		label (GetWorldToScreenEx (v3 (head), camera, width, height), "watcher", 22, RAYWHITE);
+	}
+}
+
+/* hole_run:
+ * The window loop of the hole scene. */
+static gint
+hole_run (const gchar *screenshot,
+          gint         frames,
+          gint         width,
+          gint         height)
+{
+	g_autoptr(GrlWindow) window = NULL;
+	RenderTexture2D      target = { 0 };
+	Camera3D             camera = { 0 };
+	HoleScene            scene;
+	gboolean             paused = FALSE;
+	guint                frame = 0;
+
+	hole_init (&scene);
+	SetConfigFlags (FLAG_MSAA_4X_HINT);
+	window = grl_window_new (width, height, "libregnum - line of sight through a hole");
+	grl_window_set_target_fps (window, 60);
+
+	/* from the watcher's side, off to the right and above */
+	camera.position = (Vector3) { 12.0f, 9.5f, 5.5f };
+	camera.target = (Vector3) { 0.6f, 0.8f, -0.8f };
+	camera.up = (Vector3) { 0.0f, 1.0f, 0.0f };
+	camera.fovy = 45.0f;
+	camera.projection = CAMERA_PERSPECTIVE;
+	if (screenshot != NULL)
+		target = LoadRenderTexture (width, height);
+
+	while (!grl_window_should_close (window))
+	{
+		gint view_width = screenshot != NULL ? width : GetScreenWidth ();
+		gint view_height = screenshot != NULL ? height : GetScreenHeight ();
+
+		if (screenshot == NULL)
+		{
+			if (IsKeyPressed (KEY_SPACE))
+				paused = !paused;
+			if (IsKeyPressed (KEY_R))
+			{
+				lrg_destructible_mesh_release_gpu (scene.wall);
+				hole_clear (&scene);
+				hole_init (&scene);
+			}
+		}
+		if (!paused)
+			hole_step (&scene);
+
+		grl_window_begin_drawing (window);
+		if (screenshot != NULL)
+			BeginTextureMode (target);
+		ClearBackground ((Color) { 60, 74, 60, 255 });
+		BeginMode3D (camera);
+		hole_draw_world (&scene);
+		EndMode3D ();
+		hole_draw_hud (&scene, camera, view_width, view_height);
+		if (screenshot != NULL)
+			EndTextureMode ();
+
+		if (screenshot != NULL && (gint) frame + 1 >= frames)
+		{
+			/* a render texture is stored bottom row first */
+			Image image = LoadImageFromTexture (target.texture);
+
+			ImageFlipVertical (&image);
+			if (!ExportImage (image, screenshot))
+				g_printerr ("destruction-ai: could not write %s\n", screenshot);
+			UnloadImage (image);
+			grl_window_end_drawing (window);
+			break;
+		}
+		grl_window_end_drawing (window);
+		frame++;
+	}
+
+	if (screenshot != NULL)
+		UnloadRenderTexture (target);
+	/* GPU meshes go before the window does */
+	lrg_destructible_mesh_release_gpu (scene.wall);
+	hole_clear (&scene);
+	return 0;
+}
+
+/* ==========================================================================
  * main
  * ========================================================================== */
 
@@ -1436,6 +1770,7 @@ main (int   argc,
 	gint                      opt_height = 1080;
 	gboolean                  opt_self_test = FALSE;
 	gboolean                  opt_license = FALSE;
+	gboolean                  opt_hole = FALSE;
 	gboolean                  paused = FALSE;
 	Camera3D                  camera = { 0 };
 	RenderTexture2D           target = { 0 };
@@ -1449,6 +1784,9 @@ main (int   argc,
 		{ "height", 0, 0, G_OPTION_ARG_INT, &opt_height, "Window height (default 1080)", "H" },
 		{ "self-test", 0, 0, G_OPTION_ARG_NONE, &opt_self_test,
 		  "Run the whole scene twice headless, check what the agents did and that both runs agree", NULL },
+		{ "hole", 0, 0, G_OPTION_ARG_NONE, &opt_hole,
+		  "Show the small scene instead: lines of sight through a real fractured wall, before and after a hole",
+		  NULL },
 		{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license, "Print the license and exit", NULL },
 		{ NULL }
 	};
@@ -1461,6 +1799,8 @@ main (int   argc,
 		"  destruction-ai --frames 90 --screenshot planning.png    (the planning overlay)\n"
 		"  destruction-ai --frames 215 --screenshot breach.png     (charges going off)\n"
 		"  destruction-ai --frames 620 --screenshot after.png      (defenders relocated)\n"
+		"  destruction-ai --hole                                   (sight lines through a real wall)\n"
+		"  destruction-ai --hole --frames 150 --screenshot hole.png\n"
 		"  destruction-ai --self-test\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
@@ -1474,6 +1814,8 @@ main (int   argc,
 	}
 	if (opt_self_test)
 		return self_test ();
+	if (opt_hole)
+		return hole_run (opt_screenshot, opt_frames, opt_width, opt_height);
 
 	game_init (&game);
 

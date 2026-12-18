@@ -12,6 +12,7 @@
 #include "config.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "lrg-debris-manager.h"
@@ -692,6 +693,286 @@ lrg_debris_manager_get_total_volume (LrgDebrisManager *self)
 	for (i = 0; i < self->pieces->len; i++)
 		total += g_array_index (self->pieces, Piece, i).volume;
 	return total;
+}
+
+/* ==========================================================================
+ * Per-owner records (0.17): what a destructible's snapshot carries so a
+ * late joiner's pieces age, settle and fade with the server's. Separate
+ * from the LrgSimStateful state below, whose layout it does not touch.
+ * ========================================================================== */
+
+#define OWNER_MAGIC        (0x4f44524cu)   /* "LRDO", little-endian */
+#define OWNER_HEADER_BYTES (12u)           /* magic, version, count */
+#define OWNER_RECORD_BYTES (37u)           /* tag, 4 doubles, settled */
+#define OWNER_TAIL_BYTES   (8u)            /* FNV-1a 64 */
+
+/* one validated record of an owner block */
+typedef struct
+{
+	guint    tag;
+	gdouble  volume;
+	gdouble  lifetime;
+	gdouble  age;
+	gdouble  sleep_time;
+	gboolean settled;
+} OwnerRecord;
+
+/* owner_fnv1a:
+ * 64-bit FNV-1a: detects truncation and damage, not forgery. */
+static guint64
+owner_fnv1a (const guint8 *data,
+             gsize         size)
+{
+	guint64 h = G_GUINT64_CONSTANT (0xcbf29ce484222325);
+	gsize   i;
+
+	for (i = 0; i < size; i++)
+	{
+		h ^= data[i];
+		h *= G_GUINT64_CONSTANT (0x100000001b3);
+	}
+	return h;
+}
+
+static gint
+compare_guint (gconstpointer a,
+               gconstpointer b)
+{
+	guint x = *(const guint *) a;
+	guint y = *(const guint *) b;
+
+	return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+/* owner_parse:
+ * Reads and validates a whole owner block. Returns the records (in the
+ * block's order, oldest first) or NULL with an error; nothing else is
+ * touched. */
+static GArray *
+owner_parse (GBytes  *bytes,
+             GError **error)
+{
+	g_autoptr(LrgStateBuffer) buffer = NULL;
+	g_autoptr(GArray)         records = NULL;
+	g_autofree guint         *tags = NULL;
+	const guint8             *data;
+	gsize                     size = 0;
+	guint32                   magic;
+	guint32                   version;
+	guint32                   n;
+	guint64                   sum;
+	guint                     i;
+
+	data = bytes != NULL ? g_bytes_get_data (bytes, &size) : NULL;
+	if (data == NULL || size < OWNER_HEADER_BYTES + OWNER_TAIL_BYTES)
+		goto corrupt;
+	buffer = lrg_state_buffer_new_from_bytes (bytes);
+	magic = lrg_state_buffer_read_uint32 (buffer);
+	version = lrg_state_buffer_read_uint32 (buffer);
+	n = lrg_state_buffer_read_uint32 (buffer);
+	if (magic != OWNER_MAGIC || version != LRG_DEBRIS_OWNER_STATE_VERSION || n > MAX_LOADED_PIECES)
+		goto corrupt;
+	/* the count decides the length exactly: checked before anything is
+	 * allocated for it */
+	if (size != OWNER_HEADER_BYTES + (gsize) n * OWNER_RECORD_BYTES + OWNER_TAIL_BYTES)
+		goto corrupt;
+
+	records = g_array_sized_new (FALSE, FALSE, sizeof (OwnerRecord), n);
+	tags = g_new (guint, MAX (n, 1u));
+	for (i = 0; i < n; i++)
+	{
+		OwnerRecord r;
+		guint8      settled;
+
+		r.tag = lrg_state_buffer_read_uint32 (buffer);
+		r.volume = lrg_state_buffer_read_double (buffer);
+		r.lifetime = lrg_state_buffer_read_double (buffer);
+		r.age = lrg_state_buffer_read_double (buffer);
+		r.sleep_time = lrg_state_buffer_read_double (buffer);
+		settled = lrg_state_buffer_read_uint8 (buffer);
+		/* what add_piece() and update() can produce: finite, never
+		 * negative; the flag is exactly 0 or 1 */
+		if (!isfinite (r.volume) || r.volume < 0.0 || !isfinite (r.lifetime) || r.lifetime < 0.0 ||
+		    !isfinite (r.age) || r.age < 0.0 || !isfinite (r.sleep_time) || r.sleep_time < 0.0 || settled > 1)
+			goto corrupt;
+		r.settled = settled != 0;
+		tags[i] = r.tag;
+		g_array_append_val (records, r);
+	}
+	sum = lrg_state_buffer_read_uint64 (buffer);
+	if (!lrg_state_buffer_check (buffer, NULL) || lrg_state_buffer_get_remaining (buffer) != 0 ||
+	    sum != owner_fnv1a (data, size - OWNER_TAIL_BYTES))
+		goto corrupt;
+
+	/* find_piece() looks pieces up by (owner, tag): a tag twice would
+	 * make two records fight over one piece */
+	qsort (tags, n, sizeof (guint), compare_guint);
+	for (i = 1; i < n; i++)
+		if (tags[i] == tags[i - 1])
+			goto corrupt;
+	return g_steal_pointer (&records);
+
+corrupt:
+	g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+	                     "debris owner records are truncated, garbled or of another version");
+	return NULL;
+}
+
+GBytes *
+lrg_debris_manager_save_owner (LrgDebrisManager *self,
+                               const gchar      *owner_id)
+{
+	g_autoptr(LrgStateBuffer) buffer = NULL;
+	const guint8             *data;
+	gsize                     size = 0;
+	guint                     count = 0;
+	guint                     i;
+
+	g_return_val_if_fail (LRG_IS_DEBRIS_MANAGER (self), NULL);
+	g_return_val_if_fail (owner_id != NULL, NULL);
+
+	for (i = 0; i < self->pieces->len; i++)
+		if (g_strcmp0 (g_array_index (self->pieces, Piece, i).owner, owner_id) == 0)
+			count++;
+
+	buffer = lrg_state_buffer_new ();
+	lrg_state_buffer_write_uint32 (buffer, OWNER_MAGIC);
+	lrg_state_buffer_write_uint32 (buffer, LRG_DEBRIS_OWNER_STATE_VERSION);
+	lrg_state_buffer_write_uint32 (buffer, count);
+	/* ascending id = oldest first: a loader that has to create the
+	 * pieces creates them in the same age order */
+	for (i = 0; i < self->pieces->len; i++)
+	{
+		const Piece *p = &g_array_index (self->pieces, Piece, i);
+
+		if (g_strcmp0 (p->owner, owner_id) != 0)
+			continue;
+		lrg_state_buffer_write_uint32 (buffer, p->tag);
+		lrg_state_buffer_write_double (buffer, p->volume);
+		lrg_state_buffer_write_double (buffer, p->lifetime);
+		lrg_state_buffer_write_double (buffer, p->age);
+		lrg_state_buffer_write_double (buffer, p->sleep_time);
+		lrg_state_buffer_write_uint8 (buffer, p->settled ? 1 : 0);
+	}
+	data = lrg_state_buffer_get_data (buffer, &size);
+	lrg_state_buffer_write_uint64 (buffer, owner_fnv1a (data, size));
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+gboolean
+lrg_debris_manager_check_owner_state (GBytes  *bytes,
+                                      guint   *n_pieces,
+                                      GError **error)
+{
+	g_autoptr(GArray) records = NULL;
+
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (n_pieces != NULL)
+		*n_pieces = 0;
+	records = owner_parse (bytes, error);
+	if (records == NULL)
+		return FALSE;
+	if (n_pieces != NULL)
+		*n_pieces = records->len;
+	return TRUE;
+}
+
+gboolean
+lrg_debris_manager_load_owner (LrgDebrisManager  *self,
+                               const gchar       *owner_id,
+                               GBytes            *bytes,
+                               GError           **error)
+{
+	g_autoptr(GArray)     records = NULL;
+	g_autoptr(GArray)     gone = NULL;
+	g_autoptr(GHashTable) wanted = NULL;
+	guint                 i;
+
+	g_return_val_if_fail (LRG_IS_DEBRIS_MANAGER (self), FALSE);
+	g_return_val_if_fail (owner_id != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	/* everything is checked before the first piece changes */
+	records = owner_parse (bytes, error);
+	if (records == NULL)
+		return FALSE;
+	/* ids only grow: refuse rather than wrap when the block cannot fit */
+	if (records->len > G_MAXUINT - self->next_id)
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+		                     "debris owner records: the manager has no piece ids left");
+		return FALSE;
+	}
+
+	/* tag -> record index + 1; only looked up, never iterated */
+	wanted = g_hash_table_new (g_direct_hash, g_direct_equal);
+	for (i = 0; i < records->len; i++)
+		g_hash_table_insert (wanted, GUINT_TO_POINTER (g_array_index (records, OwnerRecord, i).tag),
+		                     GUINT_TO_POINTER (i + 1));
+
+	/* 1. the owner's pieces of now: those the block has take its record
+	 *    (id and body kept), the others are noted to be dropped */
+	gone = g_array_new (FALSE, FALSE, sizeof (guint));
+	for (i = 0; i < self->pieces->len; i++)
+	{
+		Piece *p = &g_array_index (self->pieces, Piece, i);
+		guint  at;
+
+		if (g_strcmp0 (p->owner, owner_id) != 0)
+			continue;
+		at = GPOINTER_TO_UINT (g_hash_table_lookup (wanted, GUINT_TO_POINTER (p->tag)));
+		if (at == 0)
+		{
+			g_array_append_val (gone, p->id);
+			continue;
+		}
+		{
+			const OwnerRecord *r = &g_array_index (records, OwnerRecord, at - 1);
+
+			p->volume = r->volume;
+			p->lifetime = r->lifetime;
+			p->age = r->age;
+			p->sleep_time = r->sleep_time;
+			p->settled = r->settled;
+		}
+		/* served: what is left in the table afterwards is new */
+		g_hash_table_remove (wanted, GUINT_TO_POINTER (p->tag));
+	}
+
+	/* 2. records without a piece, in the block's order (oldest first);
+	 *    no body yet: the owner rebinds the one it rebuilds */
+	for (i = 0; i < records->len; i++)
+	{
+		const OwnerRecord *r = &g_array_index (records, OwnerRecord, i);
+		Piece              p;
+
+		if (!g_hash_table_contains (wanted, GUINT_TO_POINTER (r->tag)))
+			continue;
+		memset (&p, 0, sizeof (p));
+		p.id = self->next_id++;
+		p.body = G_MAXUINT;
+		p.volume = r->volume;
+		p.lifetime = r->lifetime;
+		p.age = r->age;
+		p.sleep_time = r->sleep_time;
+		p.settled = r->settled;
+		p.owner = g_strdup (owner_id);
+		p.tag = r->tag;
+		g_array_append_val (self->pieces, p);
+	}
+
+	/* 3. the dropped ones, last: handlers may change the array. The
+	 *    bodies stay (remove_body FALSE): the owner removes its own, and
+	 *    a handle it already freed may name another body by now */
+	for (i = 0; i < gone->len; i++)
+	{
+		guint index = find_index (self, g_array_index (gone, guint, i));
+
+		if (index != G_MAXUINT)
+			remove_index (self, index, FALSE);
+	}
+	return TRUE;
 }
 
 /* ==========================================================================

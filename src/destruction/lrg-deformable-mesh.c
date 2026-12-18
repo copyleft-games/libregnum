@@ -964,6 +964,138 @@ deform_detach (LrgDestructible     *d,
 	self->world = NULL;
 }
 
+/* how many points a side deform_occupancy() samples */
+#define OCCUPANCY_POINTS (4)
+
+/* point_inside:
+ * Whether the local point @p lies inside the mesh's closed surface as it
+ * is dented now: the parity of the triangles a ray from @p crosses
+ * (Moeller-Trumbore), along a fixed direction whose components have no
+ * simple ratio to each other, so a regular grid of points does not send
+ * it exactly through the edges of a regular mesh (where parity is lost).
+ * The length of the direction does not matter. */
+static gboolean
+point_inside (LrgDeformableMesh *self,
+              const gdouble     *p)
+{
+	static const gdouble dir[3] = { 0.6180339887498949, 0.5235987755982988, 0.5864142135623731 };
+	guint                crossings = 0;
+	guint                t;
+
+	for (t = 0; t + 2 < self->n_indices; t += 3)
+	{
+		const gfloat *a = self->positions + 3 * self->indices[t];
+		const gfloat *b = self->positions + 3 * self->indices[t + 1];
+		const gfloat *c = self->positions + 3 * self->indices[t + 2];
+		gdouble       e1[3];
+		gdouble       e2[3];
+		gdouble       h[3];
+		gdouble       s[3];
+		gdouble       q[3];
+		gdouble       det;
+		gdouble       u;
+		gdouble       v;
+		guint         k;
+
+		for (k = 0; k < 3; k++)
+		{
+			e1[k] = (gdouble) b[k] - (gdouble) a[k];
+			e2[k] = (gdouble) c[k] - (gdouble) a[k];
+			s[k] = p[k] - (gdouble) a[k];
+		}
+		h[0] = dir[1] * e2[2] - dir[2] * e2[1];
+		h[1] = dir[2] * e2[0] - dir[0] * e2[2];
+		h[2] = dir[0] * e2[1] - dir[1] * e2[0];
+		det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+		if (det == 0.0)
+			continue;   /* parallel to the face */
+		u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det;
+		if (u < 0.0 || u >= 1.0)
+			continue;
+		q[0] = s[1] * e1[2] - s[2] * e1[1];
+		q[1] = s[2] * e1[0] - s[0] * e1[2];
+		q[2] = s[0] * e1[1] - s[1] * e1[0];
+		v = (dir[0] * q[0] + dir[1] * q[1] + dir[2] * q[2]) / det;
+		if (v < 0.0 || u + v >= 1.0)
+			continue;
+		if ((e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det > 0.0)
+			crossings++;
+	}
+	return (crossings & 1u) != 0;
+}
+
+/* deform_occupancy:
+ * The matter of a deformable mesh is what its surface encloses, dents
+ * included, where it is now (its matrix or the body it follows). A
+ * shell (thickness > 0) counts as the whole enclosed volume: a car body
+ * blocks a line and fills a cell like a solid of its shape. A torn mesh
+ * (destroyed) is nothing: its pieces are debris bodies. The surface must
+ * be closed for "inside" to mean anything; an open sheet reads as air or
+ * matter by the parity of what a ray happens to cross.
+ *
+ * The part of the box inside the bounds is sampled at 4 x 4 x 4 points
+ * (the middles of its cells), each taken into the mesh's frame and
+ * tested against every triangle. */
+static gdouble
+deform_occupancy (LrgDestructible         *d,
+                  const gdouble           *min,
+                  const gdouble           *max,
+                  LrgDestructionMaterial **material)
+{
+	LrgDeformableMesh *self = LRG_DEFORMABLE_MESH (d);
+	gfloat             m[16];
+	gfloat             inv[16];
+	gdouble            blo[3];
+	gdouble            bhi[3];
+	gdouble            lo[3];
+	gdouble            hi[3];
+	gdouble            share = 1.0;
+	guint              inside = 0;
+	guint              ix;
+	guint              iy;
+	guint              iz;
+	guint              k;
+
+	*material = NULL;
+	if (self->state == LRG_DESTRUCTIBLE_STATE_DESTROYED || self->n_vertices == 0 || self->n_indices < 3)
+		return 0.0;
+	lrg_deformable_mesh_get_transform (self, m);
+	if (!lrg_math3d_invert (m, inv))
+		return 0.0;
+
+	/* only the part of the box the mesh can be in is sampled, so a big
+	 * box round a small mesh still finds it */
+	deform_get_bounds (d, blo, bhi);
+	for (k = 0; k < 3; k++)
+	{
+		lo[k] = MAX (min[k], blo[k]);
+		hi[k] = MIN (max[k], bhi[k]);
+		if (!(hi[k] > lo[k]))
+			return 0.0;
+		share *= (hi[k] - lo[k]) / (max[k] - min[k]);
+	}
+	for (iz = 0; iz < OCCUPANCY_POINTS; iz++)
+		for (iy = 0; iy < OCCUPANCY_POINTS; iy++)
+			for (ix = 0; ix < OCCUPANCY_POINTS; ix++)
+			{
+				gdouble w[3];
+				gdouble l[3];
+
+				w[0] = lo[0] + (hi[0] - lo[0]) * ((gdouble) ix + 0.5) / (gdouble) OCCUPANCY_POINTS;
+				w[1] = lo[1] + (hi[1] - lo[1]) * ((gdouble) iy + 0.5) / (gdouble) OCCUPANCY_POINTS;
+				w[2] = lo[2] + (hi[2] - lo[2]) * ((gdouble) iz + 0.5) / (gdouble) OCCUPANCY_POINTS;
+				/* column-major: element (row k, column j) is inv[4 * j + k] */
+				for (k = 0; k < 3; k++)
+					l[k] = (gdouble) inv[k] * w[0] + (gdouble) inv[4 + k] * w[1] +
+					       (gdouble) inv[8 + k] * w[2] + (gdouble) inv[12 + k];
+				if (point_inside (self, l))
+					inside++;
+			}
+	if (inside > 0)
+		*material = self->material;
+	return share * (gdouble) inside / (gdouble) (OCCUPANCY_POINTS * OCCUPANCY_POINTS * OCCUPANCY_POINTS);
+}
+
 static void
 lrg_deformable_mesh_destructible_init (LrgDestructibleInterface *iface)
 {
@@ -977,6 +1109,7 @@ lrg_deformable_mesh_destructible_init (LrgDestructibleInterface *iface)
 	iface->restore = deform_restore;
 	iface->attach = deform_attach;
 	iface->detach = deform_detach;
+	iface->occupancy = deform_occupancy;
 }
 
 /* ==========================================================================

@@ -1,10 +1,10 @@
 #+title: Authoritative Destruction Replication
-#+description: LrgMmoDestructionReplicator and LrgMmoDestructionReplica: an MMO server owns the destructible world and sends each viewer budgeted pages of damage events or state snapshots for what is near it, so late joiners and far viewers get the destroyed world they should see at a bounded cost. Concepts, API, wire format and bounds, stepping contract, limits, tests.
+#+description: LrgMmoDestructionReplicator and LrgMmoDestructionReplica: an MMO server owns the destructible world and sends each viewer budgeted pages of damage events or self-contained snapshots (state, edited voxel chunks, debris records, exact body poses) for what is near it, so late joiners and far viewers get the destroyed world they should see at a bounded cost. Concepts, API, wire format and bounds, snapshot formats, stepping contract, limits, tests.
 #+authors: Zach Podbielniak
 #+categories: mmo destruction networking
 #+created: 2026-12-18T04:40:00-06:00
-#+updated: 2026-12-18T04:40:00-06:00
-#+version: 0.17.0
+#+updated: 2026-12-18T06:40:00-06:00
+#+version: 0.18.0
 
 * Authoritative destruction replication
 :PROPERTIES:
@@ -12,7 +12,7 @@
 :END:
 [[file:../destruction/net-replay.org][Destruction over the network]] describes deterministic peers: every peer simulates everything from the same events. An MMO server works the other way round. It owns the world, and each client is sent only what is near its player. =LrgMmoDestructionReplicator= does for destructibles what [[file:index.org][LrgMmoReplicator]] does for entities: per-viewer acknowledged baselines, budgeted pages as =GVariant= values, the same pending page until it is acknowledged, counters. =LrgMmoDestructionReplica= is the client side: it takes those pages as untrusted network input and applies them to the client's own =LrgDestructionWorld=.
 
-Both worlds are built from the same level, so they hold the same destructibles under the same ids. The server never sends geometry: it sends, per destructible, either the damage events the viewer lacks (128 bytes each) or the destructible's whole =LrgSimStateful= state (a snapshot).
+Both worlds are built from the same level, so they hold the same destructibles under the same ids. The server never sends geometry: it sends, per destructible, either the damage events the viewer lacks (128 bytes each) or a snapshot: everything a client that holds the destructible intact needs to show it as it is on the server now (=lrg_destructible_save_snapshot()=: its state, and what it keeps elsewhere, such as edited voxel chunks or the debris manager's records of its rubble).
 
 [[file:../../examples/images/destruction-replication-lagging.png]]
 
@@ -23,7 +23,7 @@ Both worlds are built from the same level, so they hold the same destructibles u
 - *Revision.* Every change of a destructible gives it the next value of the replicator's change counter. Revision 0 is "as the level loaded it". Only destructibles that ever changed have a record on the server; ten thousand intact walls cost nothing.
 - *Run.* The replicator keeps, per destructible, the damage events that changed it, in order, with the revision each one produced. The run starts at a base revision. A viewer whose acknowledged revision is the base or the revision of one of the events lies /on the run/ and can be sent the events after it. =max-events-per-destructible= (default 64) bounds a run: when it overflows, the older half is dropped and the base moves up.
 - *Unexplained change.* A change no event explains ends the run: a state change during a step (a collapse), a restore, a host edit announced with =lrg_mmo_destruction_replicator_mark_changed()=, or state that moved with time and was found by =lrg_mmo_destruction_replicator_refresh()=. The destructible gets a new revision that only a snapshot reaches.
-- *Snapshot.* The destructible's =LrgSimStateful= bytes at its current revision, serialized once per revision and shared by every page that carries it.
+- *Snapshot.* The destructible's self-contained state at its current revision: the bytes of [[file:../destruction/destructible.org::#destructible-snapshot][lrg_destructible_save_snapshot()]]. For most types that is their =LrgSimStateful= state; =LrgVoxelDestructible= adds the edited chunks of its voxel world and =LrgDestructibleMesh= the debris records and exact poses of its rubble ([[#destruction-replication-snapshots][formats below]]). It is serialized once per revision and world tick and shared by every page built in that tick. Not across ticks: a snapshot holds values that move with time while the revision stands still (the ages of rubble), and a viewer served later must get them as they are then.
 - *Baseline.* Per viewer, a flat table of (destructible, acknowledged revision). A page changes it only when the viewer acknowledges that page's sequence.
 - *Interest.* A destructible is in a viewer's range when its bounds box lies within the viewer's radius (2D destructibles are measured in XY). What is out of range is not sent and stays on the client as it last was.
 
@@ -51,9 +51,11 @@ An event applied to the same state gives the same state on both sides (seeds com
 - *Event-determined* destructibles (=LrgDeformableMesh=, heightfield terrain, anything whose state changes only in =apply_damage=): the client is exact after every page, from events alone.
 - *Time-dependent* destructibles (=LrgDestructibleMesh=: stress solving, clusters falling, pieces in flight; anything with a =step= that changes state): the state moves in the steps after a hit. The server finds that with =lrg_mmo_destruction_replicator_refresh()=, which compares each recently changed destructible's state checksum with the one taken right after its last event (on the world's =event-applied= signal, before any destructible steps). A difference is an unexplained change: new revision, snapshot.
 
-The server's loop is therefore: apply or queue damage, =lrg_destruction_world_step()=, =lrg_mmo_destruction_replicator_refresh()=, then build pages. A destructible whose checksum stood still over a step is at rest and is not checked again until its next change. Until a refresh has found it at rest, a new hit on it in a later tick does not continue its run (something may have moved in between, and a client that replayed both events back to back would hit a structure that has not moved yet): viewers get a snapshot.
+The server's loop is therefore: apply or queue damage, =lrg_destruction_world_step()=, =lrg_mmo_destruction_replicator_refresh()=, then build pages. A destructible whose checksum stood still over a step is at rest and is not checked again until its next change. What happens to resting rubble afterwards (the debris manager freezes it after two seconds asleep and removes it at the end of its lifetime, which changes the mesh's state) therefore gets no new revision: every client that holds the resting revision does the same to its own pieces in the same step, from the debris records its snapshot carried. Until a refresh has found it at rest, a new hit on it in a later tick does not continue its run (something may have moved in between, and a client that replayed both events back to back would hit a structure that has not moved yet): viewers get a snapshot.
 
-*How the client steps.* The replica applies a page when it arrives: events go to their one destructible with =lrg_destructible_apply_damage()=, snapshots are loaded with =lrg_sim_stateful_load_state()=. The client steps its own world and dynamics as it likes; no tick alignment with the server is needed. Right after a page, every destructible the page updated by snapshot (or by events, when the viewer's copy was exact before) holds exactly the server's state of the revision the page names. Between pages a time-dependent destructible runs ahead on its own simulation, which is the same code from the same state, so it looks right; the next snapshot corrects it, and when the server's copy rests the last snapshot makes the checksums equal.
+*How the client steps.* The replica applies a page when it arrives: events go to their one destructible with =lrg_destructible_apply_damage()=, snapshots are loaded with =lrg_destructible_load_snapshot()=. The client steps its own world and dynamics as it likes; no tick alignment with the server is needed. Right after a page, every destructible the page updated by snapshot (or by events, when the viewer's copy was exact before) holds exactly the server's state of the moment the page was built: the same =LrgSimStateful= bytes (bodies' poses to the bit), the same voxels, the same debris records. Between pages a time-dependent destructible runs on its own simulation, which is the same code from the same state.
+
+*What "the same from then on" means.* Rubble that lies asleep or frozen stays bit for bit the server's: it is frozen by the debris manager, fades and is removed in the same step on both sides, and no further page is needed (before 0.18.0 a client's rebuilt pieces started a new debris life, and the checksums met only after the client's own rubble had expired). Rubble that still moves is simulated by each side's own =LrgDynamicsWorld=, whose contact cache and body order are not part of any state: where pieces touch (grinding to a halt in a pile) the low bits part within a step or two, the server sees its own motion as drift, and snapshots keep correcting the client until the pile rests. A snapshot taken at rest is final. The one thing a snapshot cannot carry is the time it spent on the line: a client that applies it =L= ticks after it was built is =L= ticks behind in its rubble's ages, so it freezes and removes a piece =L= ticks after the server (the checksums differ for those ticks and meet again by themselves).
 
 *Event grace.* A snapshot of a collapsing building is tens of kilobytes; its cause is 128 bytes. With =event-grace= (default 30 ticks) the events of a run that has just been ended by drift are still sent to viewers that lack them, for that many ticks after the last event; the page says more remains, and the snapshot follows. The viewer sees the hit one round trip after it happened and simulates the collapse itself until the snapshot corrects it. =event-grace= 0 sends only what is exact.
 
@@ -86,13 +88,13 @@ Because events bypass the client world's delivery, the client world's own =damag
 | =_acknowledge (viewer, sequence, &error)= | Advances the baseline by the pending page |
 | =_forget (viewer)= | Drops a disconnected viewer |
 | =_get_viewer_revision (viewer, id)= | What a viewer acknowledged |
-| =_get_counters (&pages, &events, &snapshots, &encodings, &bytes)= | Work since creation; =snapshots - encodings= snapshots were shared |
+| =_get_counters (&pages, &events, &snapshots, &encodings, &bytes)= | Work since creation; =snapshots - encodings= snapshots were shared (within a tick) |
 
 | Property | Default | Meaning |
 |----------+---------+---------|
 | =world=, =zone= | | construct-only |
 | =max-events-per-destructible= | 64 | Run length; 0 retains nothing (snapshots only) |
-| =max-snapshot-bytes= | 8 MiB | Larger states are never sent |
+| =max-snapshot-bytes= | 8 MiB | Larger snapshots are never sent (the debug log names the destructible) |
 | =max-viewers= | 4096 | Viewers with a baseline |
 | =track-drift= | =TRUE= | Checksums after events and in =_refresh()=; turn off for worlds that are never stepped or only hold event-determined destructibles |
 | =event-grace= | 30 | Ticks a run's events are still sent after drift ended it; 0: exact only |
@@ -119,7 +121,7 @@ A page is a =GVariant= of type =LRG_MMO_DESTRUCTION_PAGE_TYPE=, ="(ustta(sytttay
 
 | Field | Type | Meaning |
 |-------+------+---------|
-| version | =u= | =LRG_MMO_DESTRUCTION_PROTOCOL_VERSION=, 1. Any change of layout or meaning bumps it; a replica refuses other versions |
+| version | =u= | =LRG_MMO_DESTRUCTION_PROTOCOL_VERSION=, 2. Any change of layout or meaning bumps it; a replica refuses other versions. Version 1 (0.17.0) had the same layout, but its snapshot payload was the bare =LrgSimStateful= state |
 | zone | =s= | The replicator's zone id (1 to 128 bytes); a replica refuses other zones |
 | sequence | =t= | Unique and increasing per replicator, never 0 |
 | server tick | =t= | The server world's tick when the page was built (information only) |
@@ -135,14 +137,32 @@ One update:
 | base | =t= | Events: the revision the client must hold. Snapshot: 0 |
 | revision | =t= | The revision the client holds after applying the update |
 | check | =t= | 64-bit FNV-1a of the payload |
-| payload | =ay= | Events: n × 128-byte records of =lrg_damage_event_to_bytes()= (each with its own magic, version and checksum, [[file:../destruction/damage-event.org][layout]]). Snapshot: the destructible's =LrgSimStateful= bytes, in the format of its type (and of =LRG_DESTRUCTION_FORMAT_VERSION=) |
+| payload | =ay= | Events: n × 128-byte records of =lrg_damage_event_to_bytes()= (each with its own magic, version and checksum, [[file:../destruction/damage-event.org][layout]]). Snapshot: the bytes of =lrg_destructible_save_snapshot()=, in the format of the destructible's type ([[#destruction-replication-snapshots][below]]) |
 
 The payload checksums detect damage on the wire; they are not authentication. Run pages over a transport that authenticates the server (a byte flipped in a sequence, tick or revision field yields another valid page).
+
+*** Snapshot payloads
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-snapshots
+:END:
+All integers and floats are little-endian; "block" is a =u32= length followed by that many bytes. A loader checks everything before it changes anything, and a refused snapshot leaves the destructible, its voxels, its bodies and its debris records as they were.
+
+| Type | Snapshot |
+|------+----------|
+| every type without the two vfuncs (=LrgDeformableMesh=, =LrgDestructibleTerrain=, =LrgDestructibleHeightfield=, =LrgDestructibleTerrain2D=, =LrgDestructibleTilemap=, =LrgSpriteShatter=, =LrgVehicleDamage=, a game's own) | Its =LrgSimStateful= state, byte for byte (the format of its type and of =LRG_DESTRUCTION_FORMAT_VERSION=) |
+| =LrgVoxelDestructible= | magic ="LRVS"= (=u32= 0x5356524c), version (=u32= 1), block: its own state, block: the voxel world's =LrgSimStateful= state (edit counter, then every modified chunk sorted by key: coordinates and =lrg_voxel_chunk_to_bytes()= without light), exact poses (=u32= count, then 7 × =f32= per piece in flight: centre of mass and orientation as the dynamics world stores them), 64-bit FNV-1a of all before it |
+| =LrgDestructibleMesh= | magic ="LRMS"= (=u32= 0x534d524c), version (=u32= 1), block: its own state, block: its debris records (=lrg_debris_manager_save_owner()=, [[file:../destruction/debris.org::#debris-owner-records][layout]]; empty for a mesh in no world), exact poses (=u32= count, then per living body its tag =u32= and 7 × =f32=), 64-bit FNV-1a of all before it |
+
+Why the extra parts:
+
+- *Voxel chunks.* An =LrgVoxelDestructible='s own state is its damage map, counters and pieces in flight; the holes are edits of the =LrgVoxelWorld=. Its bounds are the whole voxel world, so the snapshot carries every chunk the world marks modified. A level built with =lrg_voxel_world_set_voxel()= should clear those marks once it is built (=lrg_voxel_world_set_chunk_modified (..., FALSE)= for each of =lrg_voxel_world_get_modified_chunks()=, then =lrg_voxel_world_forget_history()=), or every snapshot carries the level. A chunk costs what =lrg_voxel_chunk_to_bytes()= gives: a few hundred bytes for a chunk of few block kinds, about 100 KiB at worst. The loader replaces only chunks that differ, through the world's own insert path, so lighting and meshing hear =chunk-loaded= / =chunk-changed= and the chunks are dirty exactly as after an edit; chunks the client edited that the snapshot does not have go back to their originals.
+- *Debris records.* A mesh's state rebuilds each falling body where it was; the piece's age, sleep time, settled flag and lifetime live in the world's =LrgDebrisManager=. The records travel with the snapshot and are matched to the rebuilt pieces by tag.
+- *Exact poses.* A state holds a body's public pose (origin and quaternion). A body built from it can sit one ulp beside the original, because the dynamics world stores the centre of mass and normalises every quaternion it is given: invisible, but another checksum and the start of a slightly different run. The snapshot adds the stored values themselves; the loader accepts them only when they are finite, the quaternion is a rotation up to rounding, and they lie within rounding of the pose the state gave that body.
 
 *** Bounds
 - Budget: =LRG_MMO_DESTRUCTION_MIN_BUDGET= (1024) to =LRG_MMO_DESTRUCTION_MAX_BUDGET= (64 MiB) bytes. The serialized page never exceeds the budget except for the lone snapshot, whose page is at most =max-snapshot-bytes= + 512 bytes.
 - Budget accounting is conservative: 48 bytes + the zone for the page, 64 bytes + id + payload per update, 8 bytes + id per removal (GVariant alignment and framing offsets never need more).
-- A replica refuses pages with more than 65536 updates, removals or events in one update, and snapshots over its =max-snapshot-bytes=.
+- A replica refuses pages with more than 65536 updates, removals or events in one update, and snapshots over its =max-snapshot-bytes=. The limit covers the whole snapshot: a voxel destructible's edited chunks count. One whose snapshot is larger is never sent (viewers that need it keep their old voxels); raise both limits for voxel worlds that are edited widely, and keep the level's chunks unmodified as described above.
 - Ids longer than 255 bytes are not replicated.
 - The removal list grows by one entry per removed destructible for the replicator's life (every future viewer is told). Do not register another destructible under a removed id.
 
@@ -152,9 +172,9 @@ The payload checksums detect damage on the wire; they are not authentication. Ru
 :END:
 Before anything changes: the variant's type and normal form; version; zone; a nonzero sequence; counts; every id (length, known to the client's world for updates, no id twice in a page, no id both removed and updated); every payload's FNV-1a; kinds; for events the size (a multiple of 128), =base= equal to the revision the replica holds, =revision= beyond it by at least the number of events, and every record (=lrg_damage_event_new_from_bytes()=: size, magic, version, checksum, field ranges); for snapshots a zero base, a revision newer than the replica's and the size limit.
 
-Then the updates are applied in page order. The state of every destructible the page touches is saved first; when an event or a snapshot load fails (the destructible's own loader validates the snapshot bytes), every touched destructible is put back and the page is refused. A refused page changes nothing: not the world, not the revisions, not the sequence. A page whose sequence was already applied succeeds without doing anything and asks for the same acknowledgement (the acknowledgement was lost).
+Then the updates are applied in page order. A snapshot of every destructible the page touches is taken first (=lrg_destructible_save_snapshot()=: its voxels and debris records are in it); when an event or a snapshot load fails (the destructible's own loader validates the snapshot bytes: container checksum, lengths, counts, versions, every inner state, the debris records, the poses), every touched destructible is put back from it and the page is refused. A refused page changes nothing: not the world, not the voxels, not the debris records, not the revisions, not the sequence. A page whose sequence was already applied succeeds without doing anything and asks for the same acknowledgement (the acknowledgement was lost).
 
-The cost of this all-or-nothing rule is one state save per destructible a page touches.
+The cost of this all-or-nothing rule is one snapshot per destructible a page touches (for a voxel destructible: its modified chunks, also for an events page).
 
 ** A worked example
 :PROPERTIES:
@@ -263,15 +283,19 @@ client_reconnect (LrgMmoDestructionReplica *replica)
 }
 #+end_src
 
-=examples/destruction-replication.c= runs both in one process with a simulated line (latency, loss, a byte budget): =destruction-replication --self-test= checks that the client converges, that what is out of its range stays untouched and that a late joiner catches up.
+=examples/destruction-replication.c= runs both in one process with a simulated line (latency, loss, a byte budget): =destruction-replication --self-test= checks that the client converges while the rubble still lies there, that what is out of its range stays untouched, and that a late joiner holds the server's world (checksums, voxels, as much rubble) on the frame its last snapshot is in and keeps holding it.
 
 [[file:../../examples/images/destruction-replication-converged.png]]
 
-Client A converged on the house and the tower; the garden wall, out of its 9 m interest range, is still whole on its screen.
+Client A converged on the house, the tower and the voxel bunker; the garden wall, out of its 9 m interest range, is still whole on its screen.
 
 [[file:../../examples/images/destruction-replication-late-joiner.png]]
 
-Client B joined long after the last shell, with a 40 m range: three snapshots, and it holds the server's world.
+Client B joined long after the last shell, with a 40 m range: four snapshots, and it holds the server's world with all 34 pieces of rubble alive, their debris records included.
+
+[[file:../../examples/images/destruction-replication-voxel.png]]
+
+The bunker is an =LrgVoxelDestructible=: its holes are edits of a voxel world, and the late joiner has them because the snapshot carried the edited chunks.
 
 ** Cost
 :PROPERTIES:
@@ -279,7 +303,8 @@ Client B joined long after the last shell, with a 40 m range: three snapshots, a
 :END:
 - An event costs the server one 128-byte record per destructible it changed and, with =track-drift=, one state checksum per destructible it changed.
 - =_refresh()= costs one state checksum per destructible that is not at rest, plus one id lookup per destructible that ever changed (to find removals).
-- A build costs the world's grid query for the viewer's box, one bounds read and one baseline lookup per changed destructible in it, a sort of the candidates, and the bytes of the page. It serializes a snapshot only when a page is about to carry it and none exists for that revision; a snapshot that did not fit last time is not serialized again just to find that out.
+- A build costs the world's grid query for the viewer's box, one bounds read and one baseline lookup per changed destructible in it, a sort of the candidates, and the bytes of the page. It serializes a snapshot only when a page is about to carry it and none exists for that revision and tick; a snapshot that did not fit last time is not serialized again just to find that out. Viewers that need the same snapshot in the same tick share one serialization; a viewer that needs it in a later tick costs another.
+- A voxel destructible's snapshot costs its world's modified chunks, on the server per serialization and on the client per page that touches it (the rollback copy).
 - An acknowledgement costs the page's own entries.
 - Memory: per changed destructible at most =max-events-per-destructible= × 136 bytes and one cached snapshot; per viewer about 26 bytes per changed destructible it acknowledged (16-byte entries in a table kept at most 5/8 full), plus its pending page.
 
@@ -296,16 +321,19 @@ One thread owns a replicator and its world; one thread owns a replica and its wo
 - *The level's membership is the host's.* The replicator replicates state and removals, not creation: a destructible added to the server's world at run time must be created on the clients by the game's own message before pages mention it (an unknown id refuses the page).
 - *Damage applied past the world* (=lrg_destructible_apply_damage()= called directly on the server) is seen only when it changes the coarse state, and then as an unexplained change. Use the world, or call =_mark_changed()=.
 - *An event that changes a destructible's state without its result saying so* (no energy absorbed, no pieces, no state change) is not recorded as an event; with =track-drift= the next refresh sees the changed checksum and sends a snapshot.
-- *Debris records are not part of a destructible's state.* The =LrgDebrisManager= keeps each loose piece's age, sleep time and settled flag in its own state, which is saved with the world, not with the destructible. After a snapshot of an =LrgDestructibleMesh= the client's rebuilt pieces keep the debris records the client already had (matched by owner and tag) or start a new debris life. Their motion is the server's at that instant; their lifetime clock is the client's. A late joiner's checksum for such a destructible therefore equals the server's only once the client's own debris manager has settled or removed those pieces (seconds), without any further page.
-- *=LrgVoxelDestructible=*: its =LrgSimStateful= state is the damage map, the counters and the pieces in flight; the voxels themselves live in the =LrgVoxelWorld=, which has its own state. Events should replicate like any other destructible's (the client's voxel world is edited by applying them; not exercised by this module's tests); a snapshot does not carry the voxel edits, so a late joiner or a viewer that fell off the run does not get the holes. Replicating voxel worlds needs the changed chunks sent with the snapshot; there is no per-destructible API for that yet.
-- *Checked types.* =LrgDeformableMesh= (events and snapshots, exact) and =LrgDestructibleMesh= (events with grace, snapshots, exact at rest) are exercised by the test and the example. The 2D destructibles and the heightfield terrain save self-contained state and should behave like them, but are not covered by this module's tests.
+- *Rubble in motion is each side's own.* A snapshot gives the client every loose piece where the server has it, to the bit, with its debris record. From there the two =LrgDynamicsWorld= instances run on their own: the contact cache (warm-start impulses, which bodies touch), the bodies' slot order and the sleep groups are not state, so pieces that move in contact part in their low bits within a step or two, and wake-ups that spread through touching pieces can differ. The server's drift tracking sends snapshots while its rubble moves; exact, lasting equality starts with the first snapshot taken while it rests (asleep or frozen). Making moving piles equal without pages needs the dynamics world's contact state in the snapshot (=src/physics=), which is not done.
+- *A snapshot is as old as its trip.* Debris ages and sleep times in a snapshot are the server's at the tick the page was built. A client that applies it =L= ticks later (latency, a retransmitted pending page) is =L= ticks behind and freezes, fades and removes each piece =L= ticks after the server; for those ticks the checksums differ, then they meet again without a page. The replica does not compensate (it has no clock in common with the server).
+- *The debris budget is per manager.* =LrgDebrisManager:max-pieces= counts all owners' pieces and evicts the oldest ids first. Two worlds that hold the same rubble of one destructible but a different mix of others (a client that sees part of the level) can evict differently; keep the budget above what the scene produces.
+- *Vehicles' loose parts.* =LrgVehicleDamage= registers its detached parts with the debris manager too but does not implement the snapshot vfuncs yet (its state is its default snapshot): a late joiner's detached parts start a new debris life and sit within an ulp of the server's, as fractured meshes' did before 0.18.0.
+- *One voxel world, one snapshot.* An =LrgVoxelDestructible='s snapshot carries every modified chunk of its voxel world, whatever part of it the viewer stands in, and two voxel destructibles on one world each carry all of them. Large edited worlds need per-region destructibles on separate voxel worlds, or a larger =max-snapshot-bytes=.
+- *Checked types.* Exercised end to end by this module's tests and the example: =LrgDeformableMesh=, =LrgDestructibleMesh=, =LrgVoxelDestructible=, =LrgDestructibleTerrain2D=, =LrgDestructibleTilemap=, =LrgSpriteShatter= and =LrgDestructibleHeightfield= (events, snapshots, late joiners; the 2D types and the heightfield keep everything, their loose pieces and changed heights included, in their own state). =LrgDestructibleTerrain= (the streamed chunk terrain) and =LrgVehicleDamage= are not covered here.
 - *Stop and wait.* One page is in flight per viewer; the next is built when the acknowledgement arrives. The update rate of a viewer is at most one page per round trip.
 
 ** Tests
 :PROPERTIES:
 :CUSTOM_ID: destruction-replication-tests
 :END:
-=tests/test-mmo-destruction-replicator.c= (headless):
+=tests/test-mmo-destruction-replicator.c= (headless); the snapshot formats themselves (round trips, every truncation, flipped bytes, hand-made blocks with a valid checksum and a wrong inside, all refused with nothing changed) are in =tests/test-destructible-snapshot.c=, the debris records in =tests/test-debris-manager.c=:
 
 | Test | What it checks |
 |------+----------------|
@@ -323,7 +351,12 @@ One thread owns a replicator and its world; one thread owns a replica and its wo
 | =hostile-pages= | Wrong types, every truncation, every single-byte flip, 19 forged pages, corrupted event records behind a fixed checksum, an oversized snapshot: refused with the client unchanged |
 | =rollback= | A destructible that refuses its event or its snapshot: the page's earlier updates are undone |
 | =deformable-mesh= | A real =LrgDeformableMesh= followed blow by blow, and by a late joiner |
-| =determinism=, =fuzz= | A seeded session (damage, wide blasts, steps, restores, removals, moves, late joins, reconnects, lost pages, lost acknowledgements) twice gives the same pages; 40 sessions end in equal worlds (=LRG_TEST_FUZZ_ROUNDS= sets the number of sessions) |
+| =voxel-late-joiner= | Holes blown into an =LrgVoxelDestructible= with a piece in flight: one snapshot and the late joiner's voxels equal the server's voxel by voxel and by checksum, and both go on alike for 240 steps (fails on 0.17.0: 142 voxels differ) |
+| =voxel-snapshot-limit= | A voxel snapshot one byte over =max-snapshot-bytes= is not sent; the replica's own limit refuses the page; at the limit it arrives |
+| =mesh-late-joiner= | Two fractured meshes with rubble of different ages in the air: the late joiner equals the server (state checksums and debris records) on the tick its snapshots are applied; after every page while the rubble moves; and from the server's rest on for 600 steps without any page, through freezing, fading and removal. A second viewer joining 60 ticks later at the same revision gets the ages of then |
+| =flat-types= | =LrgDestructibleTerrain2D= (a falling island), =LrgDestructibleTilemap= (tile debris) and =LrgSpriteShatter= (16 shards) in one 2D physics world: a follower exact after every page, a late joiner from three snapshots, pixel for pixel and tile for tile, then page by page while the pieces fall |
+| =heightfield= | =LrgDestructibleHeightfield=: five craters followed by events, a late joiner from one snapshot, height sample for height sample |
+| =determinism=, =fuzz= | A seeded session (damage, wide blasts, steps, restores, removals, moves, late joins, reconnects, lost pages, lost acknowledgements) over 24 boxes and a voxel hedge whose snapshot is larger than the session's pages, twice gives the same pages; 40 sessions end in equal worlds and equal voxels (=LRG_TEST_FUZZ_ROUNDS= sets the number of sessions) |
 
 ** See also
 :PROPERTIES:

@@ -35,9 +35,14 @@ G_BEGIN_DECLS
  * layout or of the meaning of a field bumps it; a replica refuses pages
  * of another version.
  *
+ * Version 2 (0.18.0): a snapshot payload is the destructible's
+ * lrg_destructible_save_snapshot() block (its state plus what it keeps
+ * elsewhere: voxel chunks, debris records) instead of its bare
+ * #LrgSimStateful bytes. The page layout did not change.
+ *
  * Since: 0.17
  */
-#define LRG_MMO_DESTRUCTION_PROTOCOL_VERSION (1)
+#define LRG_MMO_DESTRUCTION_PROTOCOL_VERSION (2)
 
 /**
  * LRG_MMO_DESTRUCTION_PAGE_TYPE:
@@ -64,8 +69,9 @@ G_BEGIN_DECLS
 /**
  * LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT:
  *
- * Update kind: the payload is the destructible's whole #LrgSimStateful
- * state at the update's revision; it replaces whatever the client has.
+ * Update kind: the payload is the destructible's self-contained
+ * snapshot (lrg_destructible_save_snapshot()) at the update's revision;
+ * it replaces whatever the client has.
  *
  * Since: 0.17
  */
@@ -405,7 +411,9 @@ lrg_mmo_destruction_replicator_get_viewer_revision (LrgMmoDestructionReplicator 
  * @bytes: (out) (optional): the serialized size of those pages
  *
  * The work done since creation. A destructible's snapshot is serialized
- * once per revision and shared by every page that carries it, so
+ * once per revision and world tick and shared by every page built in
+ * that tick (a snapshot holds values that move with time, such as the
+ * ages of a mesh's rubble, so a later tick's page gets a fresh one), so
  * @snapshots minus @encodings snapshots were reused. The counters only
  * grow.
  *

@@ -17,6 +17,15 @@
  *            replaying it gives a structure with the same part and chunk
  *            indices, which a list of the living pieces alone would not
  *            (members that left keep their part index in the mesh).
+ *            A repair is no member operation (0.18.0): the member is
+ *            restored in place, which is damage state of the mesh, so
+ *            the log does not see it. Logs written by 0.17.0, where a
+ *            repair was a REMOVE and an ADD, replay as they always did.
+ *
+ * What happens to the pieces is not looked up chunk by chunk: the
+ * structure reports it (member-state-changed, from
+ * lrg_destructible_structure_update() in the step) and keeps each
+ * member's integrity.
  *
  * Everything that is iterated is an array in placement order; the hash
  * tables are only looked up, never walked, so nothing depends on hash
@@ -75,7 +84,18 @@ typedef struct
 	gdouble              max[3];
 	gboolean             joined;    /* a member of the structure */
 	guint                op;        /* its ADD in the log, when joined */
+	gboolean             fallen;    /* its member was reported destroyed; the step takes it out */
 } Piece;
+
+/* The user data of the placement check installed by
+ * lrg_building_destruction_bind_placement(): which bridge and level a
+ * placement system asks about. The bridge is held weakly: a system that
+ * outlives the bridge accepts every position again. */
+typedef struct
+{
+	GWeakRef bridge;
+	guint    level;
+} PlacementBinding;
 
 /* One member operation. */
 typedef struct
@@ -117,6 +137,11 @@ struct _LrgBuildingDestruction
 	GHashTable       *fractures;      /* size/chunks/seed key -> LrgFracture* */
 
 	gboolean loading;                 /* lrg_building_destruction_load() places buildings itself */
+
+	gulong     member_state_id;       /* the structure's member-state-changed */
+	guint      fallen_count;          /* pieces marked fallen, not yet taken out */
+	GPtrArray *placements;            /* GWeakRef*: the bound placement systems, in binding order */
+	gboolean   placements_stale;      /* the pieces changed: bound systems work validity out again */
 };
 
 enum
@@ -136,6 +161,7 @@ enum
 {
 	SIGNAL_PIECE_JOINED,
 	SIGNAL_PIECE_DESTROYED,
+	SIGNAL_PIECE_REPAIRED,
 	N_SIGNALS
 };
 
@@ -608,8 +634,8 @@ check_piece (LrgBuildingDestruction  *self,
 
 /* join_member:
  * Builds a piece's box and makes it a member of the structure: the one
- * place members are added (placement, repair and loading all come
- * here). The first member makes the structure stand: the mesh gets its
+ * place members are added (placement and loading both come here; a
+ * repair restores the member it has). The first member makes the structure stand: the mesh gets its
  * ground anchor at the origin's height and joins the destruction world
  * (which prepares it); every later member grows the standing graph and
  * bonds to the attached chunks its faces lie on. */
@@ -742,53 +768,65 @@ forget_piece (LrgBuildingDestruction *self,
 {
 	g_hash_table_remove (self->by_instance, piece->instance);
 	g_hash_table_remove (self->by_name, piece->name);
+	if (piece->fallen)
+		self->fallen_count--;
+	/* a spot it took or held up is judged anew */
+	self->placements_stale = TRUE;
 	/* ordered: the rest keeps its placement order */
 	g_ptr_array_remove (self->pieces, piece);
 }
 
-/* piece_health:
- * The integrity of a joined piece and how many of its chunks stand.
- * Integrity is the health of the attached chunks over the health of
- * all chunks when whole; a chunk's full health is toughness x volume,
- * so the sum weighs chunks by volume. */
-static gdouble
-piece_health (LrgBuildingDestruction *self,
-              Piece                  *piece,
-              guint                  *attached)
+/* on_member_state_changed:
+ * The structure reports a member whose state changed (from
+ * lrg_destructible_structure_update(), which the step calls: never
+ * inside a damage or dynamics callback). A piece none of whose chunks
+ * stands is marked; the step takes the marked pieces out afterwards, in
+ * placement order. Nothing else happens here, so the structure's other
+ * handlers see the piece as it was. */
+static void
+on_member_state_changed (LrgDestructibleStructure *structure,
+                         const gchar              *name,
+                         LrgDestructibleState      old_state,
+                         LrgDestructibleState      new_state,
+                         gpointer                  user_data)
 {
-	LrgDestructibleMesh *mesh = lrg_destructible_structure_get_mesh (self->structure);
-	guint                part;
-	guint                first = 0;
-	guint                count = 0;
-	guint                standing = 0;
-	gdouble              have = 0.0;
-	gdouble              whole = 0.0;
-	guint                i;
+	LrgBuildingDestruction *self = LRG_BUILDING_DESTRUCTION (user_data);
+	Piece                  *piece;
 
-	if (attached != NULL)
-		*attached = 0;
-	part = lrg_destructible_structure_get_member_part (self->structure, piece->name);
-	if (part == LRG_STRESS_SOLVER_NONE || !lrg_destructible_mesh_get_part_chunks (mesh, part, &first, &count) ||
-	    count == 0)
-		return 1.0;
+	if (new_state != LRG_DESTRUCTIBLE_STATE_DESTROYED || self->by_name == NULL)
+		return;
+	piece = g_hash_table_lookup (self->by_name, name);
+	if (piece == NULL || !piece->joined || piece->fallen)
+		return;
+	piece->fallen = TRUE;
+	self->fallen_count++;
+}
 
-	for (i = first; i < first + count; i++)
+/* revalidate_placements:
+ * The bound placement systems work validity out again when the pieces
+ * changed since the last time: a ghost standing still over a spot that
+ * just gained or lost its support changes colour. Systems that are gone
+ * are dropped from the list. */
+static void
+revalidate_placements (LrgBuildingDestruction *self)
+{
+	guint i;
+
+	if (!self->placements_stale)
+		return;
+	self->placements_stale = FALSE;
+	for (i = 0; i < self->placements->len; )
 	{
-		gdouble full = 0.0;
-		gdouble health = lrg_destructible_mesh_get_chunk_health (mesh, i, &full);
+		g_autoptr(LrgPlacementSystem) system = g_weak_ref_get (g_ptr_array_index (self->placements, i));
 
-		whole += full;
-		if (lrg_destructible_mesh_get_chunk_state (mesh, i) == LRG_DESTRUCTION_CHUNK_ATTACHED)
+		if (system == NULL)
 		{
-			standing++;
-			have += CLAMP (health, 0.0, full);
+			g_ptr_array_remove_index (self->placements, i);
+			continue;
 		}
+		lrg_placement_system_revalidate (system);
+		i++;
 	}
-	if (attached != NULL)
-		*attached = standing;
-	if (!(whole > 0.0))
-		return standing == count ? 1.0 : (gdouble) standing / (gdouble) count;
-	return CLAMP (have / whole, 0.0, 1.0);
 }
 
 /* destroy_piece:
@@ -872,6 +910,9 @@ lrg_building_destruction_dispose (GObject *object)
 	if (self->levels != NULL)
 		for (i = 0; i < self->levels->len; i++)
 			level_unfollow (&g_array_index (self->levels, Level, i));
+	if (self->structure != NULL && self->member_state_id != 0)
+		g_signal_handler_disconnect (self->structure, self->member_state_id);
+	self->member_state_id = 0;
 
 	/* the structure leaves the world with the bridge */
 	if (self->in_world && self->world != NULL && self->structure != NULL)
@@ -899,6 +940,7 @@ lrg_building_destruction_finalize (GObject *object)
 	g_clear_pointer (&self->defs, g_hash_table_unref);
 	g_clear_pointer (&self->materials, g_hash_table_unref);
 	g_clear_pointer (&self->fractures, g_hash_table_unref);
+	g_clear_pointer (&self->placements, g_ptr_array_unref);
 	g_clear_pointer (&self->default_piece, lrg_building_piece_free);
 	g_free (self->structure_id);
 
@@ -914,6 +956,8 @@ lrg_building_destruction_constructed (GObject *object)
 	if (self->structure_id == NULL)
 		self->structure_id = g_strdup ("base");
 	self->structure = lrg_destructible_structure_new (self->structure_id);
+	self->member_state_id = g_signal_connect (self->structure, "member-state-changed",
+	                                          G_CALLBACK (on_member_state_changed), self);
 }
 
 static void
@@ -1083,8 +1127,9 @@ lrg_building_destruction_class_init (LrgBuildingDestructionClass *klass)
 	 * A piece joined the structure as a new part (it bonds and carries
 	 * from the next destruction step): a queued piece in
 	 * lrg_building_destruction_step() or lrg_building_destruction_flush(),
-	 * a repaired piece in lrg_building_destruction_repair(), every piece
-	 * of a loaded base.
+	 * every piece of a loaded base. A repair does not emit it any more
+	 * (0.18.0): the piece keeps its part; see
+	 * #LrgBuildingDestruction::piece-repaired.
 	 *
 	 * Since: 0.17
 	 */
@@ -1107,6 +1152,29 @@ lrg_building_destruction_class_init (LrgBuildingDestructionClass *klass)
 	signals[SIGNAL_PIECE_DESTROYED] = g_signal_new ("piece-destroyed", G_TYPE_FROM_CLASS (klass),
 	                                                G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2,
 	                                                LRG_TYPE_BUILDING_INSTANCE, G_TYPE_UINT);
+
+	/**
+	 * LrgBuildingDestruction::piece-repaired:
+	 * @self: the bridge
+	 * @instance: the building
+	 *
+	 * A joined piece was repaired in place by
+	 * lrg_building_destruction_repair(): the same member, the same part
+	 * of the mesh, whole again. Emitted from that call.
+	 *
+	 * Since: 0.18
+	 */
+	signals[SIGNAL_PIECE_REPAIRED] = g_signal_new ("piece-repaired", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
+	                                               0, NULL, NULL, NULL, G_TYPE_NONE, 1, LRG_TYPE_BUILDING_INSTANCE);
+}
+
+static void
+weak_ref_free (gpointer data)
+{
+	GWeakRef *ref = data;
+
+	g_weak_ref_clear (ref);
+	g_free (ref);
 }
 
 static void
@@ -1127,6 +1195,7 @@ lrg_building_destruction_init (LrgBuildingDestruction *self)
 	self->materials = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->fractures = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->default_piece = lrg_building_piece_new (LRG_BUILDING_PIECE_BLOCK);
+	self->placements = g_ptr_array_new_with_free_func (weak_ref_free);
 }
 
 /* ==========================================================================
@@ -1479,6 +1548,8 @@ lrg_building_destruction_add_instance (LrgBuildingDestruction  *self,
 	g_hash_table_insert (self->by_instance, instance, piece);
 	g_hash_table_insert (self->by_name, piece->name, piece);
 	lrg_building_destruction_add_def (self, def);
+	/* the spot is taken, and what it can hold up is there */
+	self->placements_stale = TRUE;
 	return TRUE;
 }
 
@@ -1674,51 +1745,76 @@ guint
 lrg_building_destruction_step (LrgBuildingDestruction *self)
 {
 	g_autoptr(GPtrArray) fallen = NULL;
+	guint                joined;
 	guint                i;
 
 	g_return_val_if_fail (LRG_IS_BUILDING_DESTRUCTION (self), 0);
 
-	/* 1. what was destroyed since the last step. The destroyed pieces
-	 * are collected first (with a reference each) and handled after:
-	 * a piece-destroyed handler may place or remove pieces. */
+	/* 1. what was destroyed since the last step. The structure says
+	 * which members changed (its update emits member-state-changed; the
+	 * handler above marks the pieces none of whose chunks stands), so
+	 * no chunk is read here for a piece nothing happened to. With a
+	 * collapse threshold the integrity of every joined piece is asked
+	 * as well: the structure keeps it per member, so that costs a
+	 * lookup per piece and a pass over the chunks of the pieces that
+	 * changed. The destroyed pieces are collected first (with a
+	 * reference each), in placement order, and handled after: a
+	 * piece-destroyed handler may place, remove or repair pieces. */
 	if (self->in_world)
 	{
-		for (i = 0; i < self->pieces->len; i++)
+		lrg_destructible_structure_update (self->structure);
+		if (self->fallen_count > 0 || self->collapse_threshold > 0.0)
 		{
-			Piece  *piece = g_ptr_array_index (self->pieces, i);
-			guint   attached = 0;
-			gdouble integrity;
-
-			if (!piece->joined)
-				continue;
-			integrity = piece_health (self, piece, &attached);
-			if (attached == 0 || (self->collapse_threshold > 0.0 && integrity <= self->collapse_threshold))
+			for (i = 0; i < self->pieces->len; i++)
 			{
-				if (fallen == NULL)
-					fallen = g_ptr_array_new_with_free_func (g_object_unref);
-				g_ptr_array_add (fallen, g_object_ref (piece->instance));
+				Piece *piece = g_ptr_array_index (self->pieces, i);
+
+				if (!piece->joined)
+					continue;
+				if (piece->fallen ||
+				    (self->collapse_threshold > 0.0 &&
+				     lrg_destructible_structure_get_member_integrity (self->structure, piece->name) <=
+				     self->collapse_threshold))
+				{
+					if (fallen == NULL)
+						fallen = g_ptr_array_new_with_free_func (g_object_unref);
+					g_ptr_array_add (fallen, g_object_ref (piece->instance));
+				}
 			}
 		}
 		for (i = 0; fallen != NULL && i < fallen->len; i++)
 		{
 			Piece *piece = g_hash_table_lookup (self->by_instance, g_ptr_array_index (fallen, i));
 
-			/* still a joined piece (an earlier handler may have
-			 * removed or repaired it) */
-			if (piece != NULL && piece->joined)
+			/* still a joined piece that is down (an earlier handler
+			 * may have removed or repaired it) */
+			if (piece != NULL && piece->joined &&
+			    (piece->fallen ||
+			     (self->collapse_threshold > 0.0 &&
+			      lrg_destructible_structure_get_member_integrity (self->structure, piece->name) <=
+			      self->collapse_threshold)))
 				destroy_piece (self, piece);
 		}
 	}
 
 	/* 2. the join queue, within the budget */
-	return join_queued (self, self->max_joins);
+	joined = join_queued (self, self->max_joins);
+
+	/* 3. placement ghosts over spots whose support changed */
+	revalidate_placements (self);
+	return joined;
 }
 
 guint
 lrg_building_destruction_flush (LrgBuildingDestruction *self)
 {
+	guint joined;
+
 	g_return_val_if_fail (LRG_IS_BUILDING_DESTRUCTION (self), 0);
-	return join_queued (self, 0);
+
+	joined = join_queued (self, 0);
+	revalidate_placements (self);
+	return joined;
 }
 
 /* ==========================================================================
@@ -1739,7 +1835,9 @@ lrg_building_destruction_get_integrity (LrgBuildingDestruction *self,
 	/* a queued piece has not been built yet: whole */
 	if (!piece->joined)
 		return 1.0;
-	return piece_health (self, piece, NULL);
+	/* the structure keeps it per member: no chunk is read unless the
+	 * piece changed since it was last asked */
+	return lrg_destructible_structure_get_member_integrity (self->structure, piece->name);
 }
 
 gboolean
@@ -1761,18 +1859,109 @@ lrg_building_destruction_repair (LrgBuildingDestruction  *self,
 	if (!piece->joined)
 		return TRUE;
 
-	/* the old member leaves in place and a new one of the same name
-	 * joins at once: whole chunks, new bonds to what stands now. The
-	 * name is free again as soon as the old member left. */
-	leave_piece (self, piece);
-	if (!join_piece (self, piece, error))
-	{
-		/* it could not be rebuilt: it is queued again, and the next
-		 * step drops it if it still cannot join */
+	/* the member is restored in place: the same part and chunks, whole,
+	 * its debris removed, bonded to what stands now. No member joins or
+	 * leaves, so the log (and with it the saved piece list) does not
+	 * change and the mesh gains no part, however often a base is
+	 * repaired. */
+	if (!lrg_destructible_structure_restore_member (self->structure, piece->name, error))
 		return FALSE;
+	/* a piece that was down but not taken out yet stands again */
+	if (piece->fallen)
+	{
+		piece->fallen = FALSE;
+		self->fallen_count--;
 	}
-	/* a new part: whoever paints or tracks parts hears of it */
-	g_signal_emit (self, signals[SIGNAL_PIECE_JOINED], 0, instance);
+	g_signal_emit (self, signals[SIGNAL_PIECE_REPAIRED], 0, instance);
+	return TRUE;
+}
+
+/* placement_check:
+ * The LrgPlacementCheck of a bound placement system: the support rule
+ * for the system's level. */
+static gboolean
+placement_check (LrgBuildingDef *definition,
+                 gint            grid_x,
+                 gint            grid_y,
+                 LrgRotation     rotation,
+                 gpointer        user_data)
+{
+	PlacementBinding                 *binding = user_data;
+	g_autoptr(LrgBuildingDestruction) self = g_weak_ref_get (&binding->bridge);
+
+	/* the bridge is gone: no rule */
+	if (self == NULL)
+		return TRUE;
+	return lrg_building_destruction_can_place_supported (self, definition, grid_x, grid_y, rotation, binding->level);
+}
+
+static void
+placement_binding_free (gpointer data)
+{
+	PlacementBinding *binding = data;
+
+	g_weak_ref_clear (&binding->bridge);
+	g_free (binding);
+}
+
+/* find_placement:
+ * The index of @system in the bound list, or the list's length. */
+static guint
+find_placement (LrgBuildingDestruction *self,
+                LrgPlacementSystem     *system)
+{
+	guint i;
+
+	for (i = 0; i < self->placements->len; i++)
+	{
+		g_autoptr(LrgPlacementSystem) bound = g_weak_ref_get (g_ptr_array_index (self->placements, i));
+
+		if (bound == system)
+			break;
+	}
+	return i;
+}
+
+void
+lrg_building_destruction_bind_placement (LrgBuildingDestruction *self,
+                                         LrgPlacementSystem     *system,
+                                         guint                   level)
+{
+	PlacementBinding *binding;
+
+	g_return_if_fail (LRG_IS_BUILDING_DESTRUCTION (self));
+	g_return_if_fail (LRG_IS_PLACEMENT_SYSTEM (system));
+
+	binding = g_new0 (PlacementBinding, 1);
+	g_weak_ref_init (&binding->bridge, self);
+	binding->level = level;
+	/* replaces a check the system had (also an earlier binding: its
+	 * data is freed by the system) and works validity out at once */
+	lrg_placement_system_set_placement_check (system, placement_check, binding, placement_binding_free);
+
+	if (find_placement (self, system) == self->placements->len)
+	{
+		GWeakRef *ref = g_new0 (GWeakRef, 1);
+
+		g_weak_ref_init (ref, system);
+		g_ptr_array_add (self->placements, ref);
+	}
+}
+
+gboolean
+lrg_building_destruction_unbind_placement (LrgBuildingDestruction *self,
+                                           LrgPlacementSystem     *system)
+{
+	guint i;
+
+	g_return_val_if_fail (LRG_IS_BUILDING_DESTRUCTION (self), FALSE);
+	g_return_val_if_fail (LRG_IS_PLACEMENT_SYSTEM (system), FALSE);
+
+	i = find_placement (self, system);
+	if (i == self->placements->len)
+		return FALSE;
+	g_ptr_array_remove_index (self->placements, i);
+	lrg_placement_system_set_placement_check (system, NULL, NULL, NULL);
 	return TRUE;
 }
 
@@ -2343,5 +2532,7 @@ lrg_building_destruction_load (LrgBuildingDestruction  *self,
 		for (i = 0; i < joined->len; i++)
 			g_signal_emit (self, signals[SIGNAL_PIECE_JOINED], 0, g_ptr_array_index (joined, i));
 	}
+	self->placements_stale = TRUE;
+	revalidate_placements (self);
 	return TRUE;
 }

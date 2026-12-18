@@ -31,6 +31,11 @@ struct _LrgPlacementSystem
     gpointer                  resource_check_data;
     GDestroyNotify            resource_check_destroy;
 
+    /* Position-aware check callback (0.17) */
+    LrgPlacementCheck         placement_check;
+    gpointer                  placement_check_data;
+    GDestroyNotify            placement_check_destroy;
+
     /*
      * The building lrg_placement_system_demolish_at() returned last, kept
      * alive so that (transfer none) pointer stays valid after the grid let
@@ -87,6 +92,20 @@ update_validity (LrgPlacementSystem *self)
             new_valid = self->resource_check (self->current_def, 1,
                                               self->resource_check_data);
         }
+
+        /*
+         * The position-aware check last: it is asked only about a spot
+         * the grid takes and the player can pay for, and it sees the
+         * cursor cell and rotation the ghost has right now.
+         */
+        if (new_valid && self->placement_check != NULL)
+        {
+            new_valid = self->placement_check (self->current_def,
+                                               self->grid_x,
+                                               self->grid_y,
+                                               self->rotation,
+                                               self->placement_check_data);
+        }
     }
 
     if (self->is_valid != new_valid)
@@ -111,6 +130,15 @@ lrg_placement_system_dispose (GObject *object)
         self->resource_check_destroy (self->resource_check_data);
         self->resource_check_data = NULL;
     }
+
+    /* the check goes before its data: nothing can call it any more */
+    self->placement_check = NULL;
+    if (self->placement_check_destroy != NULL && self->placement_check_data != NULL)
+    {
+        self->placement_check_destroy (self->placement_check_data);
+    }
+    self->placement_check_data = NULL;
+    self->placement_check_destroy = NULL;
 
     G_OBJECT_CLASS (lrg_placement_system_parent_class)->dispose (object);
 }
@@ -759,6 +787,52 @@ lrg_placement_system_set_resource_check (LrgPlacementSystem        *self,
     self->resource_check_destroy = destroy;
 
     /* Revalidate if currently placing */
+    if (self->state == LRG_PLACEMENT_STATE_PLACING)
+    {
+        update_validity (self);
+    }
+}
+
+void
+lrg_placement_system_set_placement_check (LrgPlacementSystem *self,
+                                          LrgPlacementCheck   check,
+                                          gpointer            user_data,
+                                          GDestroyNotify      destroy)
+{
+    GDestroyNotify old_destroy;
+    gpointer       old_data;
+
+    g_return_if_fail (LRG_IS_PLACEMENT_SYSTEM (self));
+
+    /*
+     * The new callback is in place before the old data is released: a
+     * destroy notify that looks at the system sees a consistent one.
+     */
+    old_destroy = self->placement_check_destroy;
+    old_data = self->placement_check_data;
+
+    self->placement_check = check;
+    self->placement_check_data = user_data;
+    self->placement_check_destroy = destroy;
+
+    if (old_destroy != NULL && old_data != NULL)
+    {
+        old_destroy (old_data);
+    }
+
+    /* Revalidate if currently placing */
+    if (self->state == LRG_PLACEMENT_STATE_PLACING)
+    {
+        update_validity (self);
+    }
+}
+
+void
+lrg_placement_system_revalidate (LrgPlacementSystem *self)
+{
+    g_return_if_fail (LRG_IS_PLACEMENT_SYSTEM (self));
+
+    /* outside placement mode validity is FALSE and stays so */
     if (self->state == LRG_PLACEMENT_STATE_PLACING)
     {
         update_validity (self);
