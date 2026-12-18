@@ -30,6 +30,13 @@ struct _LrgPlacementSystem
     LrgPlacementResourceCheck resource_check;
     gpointer                  resource_check_data;
     GDestroyNotify            resource_check_destroy;
+
+    /*
+     * The building lrg_placement_system_demolish_at() returned last, kept
+     * alive so that (transfer none) pointer stays valid after the grid let
+     * go of it; replaced by the next demolition, released on dispose.
+     */
+    LrgBuildingInstance      *last_demolished;
 };
 
 enum
@@ -97,6 +104,7 @@ lrg_placement_system_dispose (GObject *object)
 
     g_clear_object (&self->grid);
     g_clear_object (&self->current_def);
+    g_clear_object (&self->last_demolished);
 
     if (self->resource_check_destroy != NULL && self->resource_check_data != NULL)
     {
@@ -709,8 +717,15 @@ lrg_placement_system_demolish_at (LrgPlacementSystem *self,
 
     g_signal_emit (self, signals[SIGNAL_BUILDING_DEMOLISHED], 0, building);
 
-    /* We still return the building (caller may want to refund resources) */
-    g_object_unref (building);
+    /*
+     * We still return the building (caller may want to refund resources).
+     * The grid dropped its reference, so park ours in last_demolished: the
+     * returned pointer is valid until the next demolition or until the
+     * system is disposed. Returning it after a plain unref left it
+     * dangling whenever the grid held the last reference.
+     */
+    g_clear_object (&self->last_demolished);
+    self->last_demolished = building;
     return building;
 }
 

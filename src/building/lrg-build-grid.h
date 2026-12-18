@@ -573,6 +573,8 @@ lrg_build_grid_get_buildings_in_area (LrgBuildGrid *self,
  * @self: an #LrgBuildGrid
  *
  * Removes all buildings from the grid.
+ * #LrgBuildGrid::building-removed is emitted for each one, in placement
+ * order, once the grid is empty (since 0.17; a clear used to be silent).
  *
  * Since: 1.0
  */
