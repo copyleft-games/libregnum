@@ -10,6 +10,14 @@ Last updated: 2026-12-13
 
 ## Recently Shipped
 
+### v0.18.1: snapshots that stay exact, smaller voxel snapshots
+
+- **Contact state**: mesh and vehicle snapshots carry the dynamics world's contact memory (manifolds and impulses, pair order, allocator state, sleep groups) through internal `lrg_dyn_save/check/load_contact_state()`; a late joiner equals the server on every step from the snapshot tick on while rubble is still moving. `LrgVehicleDamage` gained `save_snapshot` / `load_snapshot`.
+- **Voxel snapshots**: only the chunks the destructible edited, as rows of runs (a shelled 4x4x4-chunk fortress: about 92 KB; the demo bunker: 194 bytes against 45 KB); `lrg_voxel_destructible_get_edited_chunks()`, `restore_voxels()`; levels built with `set_voxel()` no longer need their modified marks cleared.
+- **Stress solver**: `lrg_stress_solver_restore_node()`, `reset_bond()`, `mend_bond()`; `lrg_destructible_mesh_restore_part()` uses them (about 3x faster, same bytes as 0.18.0).
+- **Level structures**: the `destructible-mesh3d` component updates its structure each fixed step and emits `member-state-changed` per member.
+- Every 0.18.0 snapshot block still loads; no state layout, golden or protocol number changed.
+
 ### v0.18.0: the 0.17.0 gaps closed
 
 - **Occupancy**: optional `LrgDestructible` vfunc implemented by all nine destructible types, `lrg_destructible_get_occupancy()`, `segment_matter()`, `segment_blocked()`; fire fuel, AI sight lines, cover and the breach planner follow real matter (a hole unblocks a line; voxel worlds no longer read as solid everywhere); the planner costs fractured meshes chunk by chunk.
@@ -25,7 +33,7 @@ Last updated: 2026-12-13
 - **Vehicles** (`src/vehicle/lrg-vehicle-damage.*`): `LrgVehicleDamage`, an `LrgDestructible` with a denting shell, parts with health that detach as debris, fuel tank explosion, handling derived from part health, exact repair. Example `vehicle-damage`.
 - **MMO** (`src/mmo/lrg-mmo-destruction-replica*`): `LrgMmoDestructionReplicator` / `LrgMmoDestructionReplica`, per-viewer pages of damage events or state snapshots under a byte budget, validated as untrusted input on the client. Example `destruction-replication`.
 - **Procgen and templates** (`src/procgen/lrg-procgen-structure.*`, `src/template/lrg-weapon-damage.*`): grids and seeded multi-storey buildings as standing destructible meshes; `LrgWeaponDamage` presets and a `destruction-world` property on the FPS, third-person and 2D shooter templates. Example `destruction-procgen`.
-- **Known gaps**: vehicle loose parts have no replication snapshot; rubble still moving in contact parts in the low bits after a snapshot (the dynamics contact cache is not state); a voxel snapshot carries every modified chunk of its world.
+- **Known gaps**: voxel debris moving in contact carries no contact state in its snapshot; the debris manager keeps different owners' pieces in arrival order, so same-step removals of two owners' bodies can rank later bodies differently on a late joiner; a voxel snapshot is sent whole or not at all above `max-snapshot-bytes` (chunked transfer needs a wire change).
 
 ### v0.16.0: destructible environments (`src/destruction/`)
 

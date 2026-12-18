@@ -204,3 +204,18 @@
    ...
    fun:write_xfb_info
 }
+
+# alsa-lib's sequencer asks the kernel for the next client with a
+# snd_seq_client_info that lives on snd_seq_parse_address()'s own stack and
+# is only partly filled in; valgrind does not know this ioctl and reports
+# the unset bytes. The struct never comes from libregnum
+# (lrg-midi-output-alsa.c only passes the address string). Inside alsa-lib.
+{
+   alsa-seq-query-next-client-ioctl
+   Memcheck:Param
+   ioctl(generic)
+   fun:ioctl
+   fun:snd_seq_hw_query_next_client
+   ...
+   fun:snd_seq_parse_address
+}

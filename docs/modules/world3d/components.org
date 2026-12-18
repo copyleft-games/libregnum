@@ -1270,6 +1270,8 @@ g_object_unref (flag);
 :END:
 =LrgDestructibleMeshComponent= (=src/world3d/components/lrg-destructible-mesh-component.h=) makes its entity a part of an [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]] in the world's destruction world (=lrg_world3d_get_destruction()=, made on first use and stepped after every physics substep; =lrg_world3d_has_destruction()= says whether one exists): fractured with a destruction material's pattern, carried by the stress solver, drawn chunk by chunk; entities naming the same =structure= become one building. Properties, joining and examples: [[file:../destruction/destructible-mesh.org::#component][the destructible-mesh page]].
 
+*Signals:* =member-state-changed (LrgDestructibleMeshComponent *self, LrgDestructibleState old_state, LrgDestructibleState new_state)=, =G_SIGNAL_RUN_LAST= (0.18.1): the entity's member of its structure went from one state to another (intact, damaged, broken, destroyed). Emitted in the component phase of the fixed step after the one whose damage caused it, once per change; only by components with a =structure= ([[file:../destruction/destructible-structure.org::#component-member-state][member states from the component]]).
+
 ** LrgDestructibleComponent
 :PROPERTIES:
 :CUSTOM_ID: destructible-component

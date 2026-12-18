@@ -338,6 +338,86 @@ void lrg_stress_solver_break_bond (LrgStressSolver *self,
                                    guint            bond);
 
 /**
+ * lrg_stress_solver_restore_node:
+ * @self: an #LrgStressSolver
+ * @node: a node index
+ * @anchored: whether the node holds what it carries from now on
+ *
+ * Puts one node back as lrg_stress_solver_add_node() made it: present
+ * (not removed), at the position it was added with, without external
+ * load, with its mass and inertia, anchored or not as @anchored says.
+ * It works on a removed node and on one that only moved (a node of a
+ * falling island).
+ *
+ * The node's bonds are not touched: a removed node's bonds stay broken
+ * until lrg_stress_solver_mend_bond() mends them, and a bond that moved
+ * with the node goes back with lrg_stress_solver_reset_bond(). Islands
+ * are as stale as after any other change to the graph: call
+ * lrg_stress_solver_update_islands() when the repair is complete, and
+ * lrg_stress_solver_solve() for the new loads.
+ *
+ * Together with lrg_stress_solver_reset_bond() and
+ * lrg_stress_solver_mend_bond() this leaves exactly what loading a
+ * saved state with these fields rewritten leaves, at the cost of the
+ * nodes and bonds named instead of the whole graph. Like such a load,
+ * the first of these calls after a frame or
+ * #LrgStressSolver:strength-scale changed without a solve works the
+ * cached stresses of the whole bonds out again.
+ *
+ * Returns: %FALSE (and nothing changed) for a node index out of range
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_stress_solver_restore_node (LrgStressSolver *self,
+                                         guint            node,
+                                         gboolean         anchored);
+
+/**
+ * lrg_stress_solver_reset_bond:
+ * @self: an #LrgStressSolver
+ * @bond: a bond index
+ *
+ * Puts one bond's frame back to the centroid and normal it was added
+ * with and clears its accumulated impulse (its warm start) and its
+ * stresses: one bond's share of lrg_stress_solver_reset(), except that
+ * a broken bond stays broken and a whole one whole. Use it for the
+ * bonds of nodes that lrg_stress_solver_restore_node() moved back.
+ *
+ * Returns: %FALSE (and nothing changed) for a bond index out of range
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_stress_solver_reset_bond (LrgStressSolver *self,
+                                       guint            bond);
+
+/**
+ * lrg_stress_solver_mend_bond:
+ * @self: an #LrgStressSolver
+ * @bond: a bond index
+ *
+ * Makes a broken bond whole again: in the frame it was added with,
+ * without impulse (lrg_stress_solver_reset_bond()), holding from the
+ * next lrg_stress_solver_solve() on. The opposite of
+ * lrg_stress_solver_break_bond(). A bond that is whole is left exactly
+ * as it is (its impulse and frame included).
+ *
+ * A bond cannot hold on to a removed node: restore the node first
+ * (lrg_stress_solver_restore_node()). Islands are not updated; call
+ * lrg_stress_solver_update_islands() after the last change.
+ *
+ * Returns: %TRUE when the bond is whole now; %FALSE (and nothing
+ *   changed) for a bond index out of range or a bond one of whose
+ *   nodes is removed
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_stress_solver_mend_bond (LrgStressSolver *self,
+                                      guint            bond);
+
+/**
  * lrg_stress_solver_get_unbroken_count:
  * @self: an #LrgStressSolver
  *

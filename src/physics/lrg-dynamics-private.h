@@ -58,6 +58,44 @@ G_GNUC_INTERNAL gboolean lrg_dyn_get_body_exact_pose (LrgDynamicsWorld *self, gu
 G_GNUC_INTERNAL gboolean lrg_dyn_set_body_exact_pose (LrgDynamicsWorld *self, guint body_id, const gfloat *center,
                                                       const gfloat *orientation);
 
+/* Contact state (0.18.1): the solver memory of a set of bodies, for a
+ * destructible that hands its moving rubble to another process (a
+ * replication snapshot). Poses, velocities and rest make the same
+ * bodies; this makes the same pile: the persistent manifolds of the
+ * bodies' pairs (matched points, warm-start impulses, the body pair
+ * cache), which body of each pair is A and the order the solver walks
+ * the pairs in (both are slot order in the saving world; the loading
+ * world reproduces them with ranks and keeps its own slots and ids),
+ * the allocator state that decides the same for bodies made later,
+ * sleep groups, the broadphase boxes of resting bodies and the
+ * remainder of the fixed-step clock. The layout and what is not carried
+ * are described at the functions in lrg-dynamics.c and in
+ * docs/modules/physics/dynamics.org.
+ *
+ * @bodies is the caller's list; both sides pass the same bodies in the
+ * same order (each side's own ids). A manifold's other body, when it is
+ * not in the list, is named by @name (0: by the built-in name, a hash of
+ * the body's kind, exact pose and velocities, which finds the ground
+ * and any body that is in step on the other side) and found again by
+ * @find (LRG_DYNAMICS_WORLD_BODY: not here). A manifold whose other
+ * body is not found is dropped and counted in @dropped; that pair
+ * starts cold.
+ *
+ * Call load after the bodies have their exact poses, velocities and
+ * rest. The bytes are untrusted: load checks all of them (and the list)
+ * first and changes nothing when it returns FALSE. A world that never
+ * loads one computes exactly what it did before these existed. */
+typedef guint64 (*LrgDynPartnerNameFunc) (LrgDynamicsWorld *world, guint body_id, gpointer user_data);
+typedef guint   (*LrgDynPartnerFindFunc) (LrgDynamicsWorld *world, guint64 name, gpointer user_data);
+
+G_GNUC_INTERNAL gboolean lrg_dyn_save_contact_state (LrgDynamicsWorld *self, const guint *bodies, guint n_bodies,
+                                                     LrgDynPartnerNameFunc name, gpointer user_data,
+                                                     GByteArray *out);
+G_GNUC_INTERNAL gboolean lrg_dyn_check_contact_state (const guint8 *data, gsize size, guint n_bodies);
+G_GNUC_INTERNAL gboolean lrg_dyn_load_contact_state (LrgDynamicsWorld *self, const guint *bodies, guint n_bodies,
+                                                     const guint8 *data, gsize size, LrgDynPartnerFindFunc find,
+                                                     gpointer user_data, guint *dropped, GError **error);
+
 /* Refresh body->inv_inertia = R * inv_inertia_local * R^T. */
 G_GNUC_INTERNAL void lrg_dyn_solver_body_update_inertia (LrgSolverBody *body);
 

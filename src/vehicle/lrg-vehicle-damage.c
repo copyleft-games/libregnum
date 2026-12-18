@@ -1976,6 +1976,12 @@ vd_occupancy (LrgDestructible         *d,
 	return MAX (shell, parts);
 }
 
+/* the snapshot pair is defined after the state code it wraps */
+static GBytes  *vd_save_snapshot (LrgDestructible  *d);
+static gboolean vd_load_snapshot (LrgDestructible  *d,
+                                  GBytes           *bytes,
+                                  GError          **error);
+
 static void
 lrg_vehicle_damage_destructible_init (LrgDestructibleInterface *iface)
 {
@@ -1990,6 +1996,8 @@ lrg_vehicle_damage_destructible_init (LrgDestructibleInterface *iface)
 	iface->attach = vd_attach;
 	iface->detach = vd_detach;
 	iface->occupancy = vd_occupancy;
+	iface->save_snapshot = vd_save_snapshot;
+	iface->load_snapshot = vd_load_snapshot;
 }
 
 /* ==========================================================================
@@ -2217,4 +2225,320 @@ lrg_vehicle_damage_sim_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = vd_state_id;
 	iface->save_state = vd_save_state;
 	iface->load_state = vd_load_state;
+}
+
+/* ==========================================================================
+ * Snapshot (0.18.1): LrgDestructible::save_snapshot / load_snapshot
+ *
+ * The state above is enough for a rollback or a save in one process: the
+ * debris manager's state is loaded beside it and the bodies are built
+ * again in their old slots. A snapshot goes to another process alone (a
+ * late joiner), and there three things are missing, the same three a
+ * fractured mesh's snapshot carries:
+ *
+ * - each loose part's record in the world's LrgDebrisManager (age, sleep
+ *   time, settled, lifetime): without it the part starts a new debris
+ *   life on the receiver and is frozen and removed later than the
+ *   sender's;
+ * - the bodies' poses to the bit (the state holds the public pose; see
+ *   lrg_dyn_get_body_exact_pose());
+ * - the dynamics world's contact state of the bodies (see
+ *   lrg_dyn_save_contact_state()): parts sliding and tumbling on the
+ *   ground and on each other are solved from the sender's manifolds, in
+ *   the sender's order, although the receiver holds them in other slots.
+ *
+ *   magic "LRVP" (u32), version (u32),
+ *   own state      (u32 length + the LrgSimStateful bytes above),
+ *   debris records (u32 length + lrg_debris_manager_save_owner() of this
+ *                   vehicle's id; length 0 outside a world),
+ *   exact poses    (u32 count, then per loose part with a body, part
+ *                   order: its index (u32), centre of mass (3 f32) and
+ *                   orientation (4 f32) as the dynamics world stores them),
+ *   contact state  (u32 length + lrg_dyn_save_contact_state() for the
+ *                   bodies of the pose list in its order; length 0
+ *                   without a dynamics world),
+ *   FNV-1a 64 of everything before it.
+ *
+ * The vehicle's own pose is not in it (it is the LrgVehicle's, which the
+ * game replicates as it replicates any vehicle), nor is the handling.
+ * ========================================================================== */
+
+#define VD_SNAPSHOT_MAGIC       (0x5056524cu)   /* "LRVP", little-endian */
+#define VD_SNAPSHOT_VERSION     (1u)
+#define VD_SNAPSHOT_POSE_BYTES  (32u)           /* part index + 7 floats */
+
+/* one loose part's exact pose, as read from a snapshot */
+typedef struct
+{
+	guint32 part;
+	gfloat  center[3];
+	gfloat  orientation[4];
+} VdSnapshotPose;
+
+/* 64-bit FNV-1a: catches truncation and damage, not forgery. */
+static guint64
+vd_snapshot_fnv1a (const guint8 *data,
+                   gsize         size)
+{
+	guint64 h = G_GUINT64_CONSTANT (0xcbf29ce484222325);
+	gsize   i;
+
+	for (i = 0; i < size; i++)
+	{
+		h ^= data[i];
+		h *= G_GUINT64_CONSTANT (0x100000001b3);
+	}
+	return h;
+}
+
+/* vd_loose_bodies:
+ * The dynamics ids of the loose parts that have a body, in part order
+ * (the order both sides list them in); their part indices go to @parts. */
+static GArray *
+vd_loose_bodies (LrgVehicleDamage *self,
+                 GArray           *parts)
+{
+	GArray *ids = g_array_new (FALSE, FALSE, sizeof (guint));
+	guint   i;
+
+	for (i = 0; i < self->parts->len; i++)
+	{
+		guint   body = part_at (self, i)->detached ? part_body (self, i) : NO_BODY;
+		guint32 index = i;
+
+		if (body == NO_BODY)
+			continue;
+		g_array_append_val (ids, body);
+		g_array_append_val (parts, index);
+	}
+	return ids;
+}
+
+static GBytes *
+vd_save_snapshot (LrgDestructible *d)
+{
+	LrgVehicleDamage          *self = LRG_VEHICLE_DAMAGE (d);
+	LrgDynamicsWorld          *dyn = dynamics_of (self);
+	g_autoptr(LrgStateBuffer)  buffer = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer)  own = lrg_state_buffer_new ();
+	g_autoptr(GBytes)          records = NULL;
+	g_autoptr(GArray)          parts = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(GArray)          ids = NULL;
+	g_autoptr(GByteArray)      contacts = g_byte_array_new ();
+	const guint8              *data;
+	gsize                      size = 0;
+	guint                      i;
+	guint                      k;
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self), own);
+	if (self->world != NULL)
+		records = lrg_debris_manager_save_owner (lrg_destruction_world_get_debris_manager (self->world), self->id);
+
+	lrg_state_buffer_write_uint32 (buffer, VD_SNAPSHOT_MAGIC);
+	lrg_state_buffer_write_uint32 (buffer, VD_SNAPSHOT_VERSION);
+	data = lrg_state_buffer_get_data (own, &size);
+	lrg_state_buffer_write_data (buffer, data, size);
+	data = records != NULL ? g_bytes_get_data (records, &size) : NULL;
+	lrg_state_buffer_write_data (buffer, data, data != NULL ? size : 0);
+
+	/* the loose bodies' poses as stored, in part order (the order the own
+	 * state lists them in and a load rebuilds them in) */
+	ids = vd_loose_bodies (self, parts);
+	lrg_state_buffer_write_uint32 (buffer, ids->len);
+	for (i = 0; i < ids->len; i++)
+	{
+		gfloat pose[7] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+
+		lrg_dyn_get_body_exact_pose (dyn, g_array_index (ids, guint, i), pose, pose + 3);
+		lrg_state_buffer_write_uint32 (buffer, g_array_index (parts, guint32, i));
+		for (k = 0; k < 7; k++)
+			lrg_state_buffer_write_float (buffer, pose[k]);
+	}
+
+	/* and their contact state */
+	if (dyn == NULL ||
+	    !lrg_dyn_save_contact_state (dyn, (const guint *) (gpointer) ids->data, ids->len, NULL, NULL, contacts))
+		g_byte_array_set_size (contacts, 0);
+	lrg_state_buffer_write_data (buffer, contacts->data, contacts->len);
+
+	data = lrg_state_buffer_get_data (buffer, &size);
+	lrg_state_buffer_write_uint64 (buffer, vd_snapshot_fnv1a (data, size));
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+/* vd_snapshot_load:
+ * The loader. With @guarded the state of now is kept as a snapshot of
+ * its own first and put back when the load fails after it began to
+ * change things, so that a refused snapshot changes nothing; the undo
+ * itself runs unguarded. */
+static gboolean
+vd_snapshot_load (LrgVehicleDamage  *self,
+                  GBytes            *bytes,
+                  gboolean           guarded,
+                  GError           **error)
+{
+	LrgDynamicsWorld           *dyn = dynamics_of (self);
+	g_autoptr(LrgStateBuffer)   buffer = NULL;
+	g_autoptr(LrgStateBuffer)   own_buffer = NULL;
+	g_autoptr(GBytes)           own = NULL;
+	g_autoptr(GBytes)           records = NULL;
+	g_autoptr(GBytes)           contacts = NULL;
+	g_autoptr(GBytes)           undo = NULL;
+	g_autoptr(GArray)           parts = NULL;
+	g_autoptr(GArray)           ids = NULL;
+	g_autofree VdSnapshotPose  *poses = NULL;
+	const guint8               *data;
+	gsize                       size = 0;
+	guint32                     magic;
+	guint32                     version;
+	guint32                     n_poses;
+	guint64                     sum;
+	gboolean                    has_records;
+	guint                       i;
+	guint                       k;
+
+	/* 1. the container, before anything changes: magic, version, the
+	 *    blocks, a pose list that fits, parts of this vehicle in rising
+	 *    order, and the checksum over all of it */
+	data = g_bytes_get_data (bytes, &size);
+	if (data == NULL || size < 32)
+		goto corrupt;
+	buffer = lrg_state_buffer_new_from_bytes (bytes);
+	magic = lrg_state_buffer_read_uint32 (buffer);
+	version = lrg_state_buffer_read_uint32 (buffer);
+	if (magic != VD_SNAPSHOT_MAGIC || version != VD_SNAPSHOT_VERSION)
+		goto corrupt;
+	own = lrg_state_buffer_read_data (buffer);
+	records = lrg_state_buffer_read_data (buffer);
+	n_poses = lrg_state_buffer_read_uint32 (buffer);
+	if (own == NULL || records == NULL || !lrg_state_buffer_check (buffer, NULL) || n_poses > self->parts->len ||
+	    lrg_state_buffer_get_remaining (buffer) < (gsize) n_poses * VD_SNAPSHOT_POSE_BYTES + 4 + 8)
+		goto corrupt;
+	poses = g_new0 (VdSnapshotPose, MAX (n_poses, 1u));
+	for (i = 0; i < n_poses; i++)
+	{
+		gdouble length2 = 0.0;
+
+		poses[i].part = lrg_state_buffer_read_uint32 (buffer);
+		for (k = 0; k < 3; k++)
+			poses[i].center[k] = lrg_state_buffer_read_float (buffer);
+		for (k = 0; k < 4; k++)
+		{
+			poses[i].orientation[k] = lrg_state_buffer_read_float (buffer);
+			length2 += (gdouble) poses[i].orientation[k] * poses[i].orientation[k];
+		}
+		/* a part of this vehicle, after the one before it; finite, and a
+		 * rotation up to rounding (NaN fails both tests) */
+		if (poses[i].part >= self->parts->len || (i > 0 && poses[i].part <= poses[i - 1].part) ||
+		    !isfinite (poses[i].center[0]) || !isfinite (poses[i].center[1]) || !isfinite (poses[i].center[2]) ||
+		    !(length2 > 0.9995 && length2 < 1.0005))
+			goto corrupt;
+	}
+	contacts = lrg_state_buffer_read_data (buffer);
+	sum = lrg_state_buffer_read_uint64 (buffer);
+	if (contacts == NULL || !lrg_state_buffer_check (buffer, NULL) || lrg_state_buffer_get_remaining (buffer) != 0 ||
+	    sum != vd_snapshot_fnv1a (data, size - 8))
+		goto corrupt;
+
+	/* 2. the two foreign blocks are checked by their owners now: a block
+	 *    that passes cannot fail to load later */
+	has_records = g_bytes_get_size (records) > 0;
+	if (has_records && !lrg_debris_manager_check_owner_state (records, NULL, error))
+		return FALSE;
+	if (g_bytes_get_size (contacts) > 0)
+	{
+		gsize         contacts_size = 0;
+		const guint8 *contacts_data = g_bytes_get_data (contacts, &contacts_size);
+
+		if (!lrg_dyn_check_contact_state (contacts_data, contacts_size, n_poses))
+			goto corrupt;
+	}
+
+	/* 3. the own state, all or nothing by itself. It removes the loose
+	 *    bodies of now (last part first) and builds the snapshot's (first
+	 *    part first); each is handed to the debris piece of its part when
+	 *    this side has one, or makes a new piece (debris-spawned) */
+	if (guarded)
+		undo = vd_save_snapshot (LRG_DESTRUCTIBLE (self));
+	own_buffer = lrg_state_buffer_new_from_bytes (own);
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), own_buffer, error))
+		return FALSE;
+
+	/* 4. the exact poses: one per loose body, same parts, and within
+	 *    rounding of the pose the state just gave that body (a pose list
+	 *    that does not belong to this state is refused) */
+	parts = g_array_new (FALSE, FALSE, sizeof (guint32));
+	ids = vd_loose_bodies (self, parts);
+	if (dyn != NULL)
+	{
+		if (ids->len != n_poses)
+			goto mismatch;
+		for (i = 0; i < n_poses; i++)
+		{
+			guint     body = g_array_index (ids, guint, i);
+			gfloat    now[7];
+			gfloat    tolerance;
+			guint     quiet = 0;
+			gboolean  sleeping = FALSE;
+			gboolean  frozen = FALSE;
+
+			if (g_array_index (parts, guint32, i) != poses[i].part || !lrg_dyn_get_body_exact_pose (dyn, body, now, now + 3))
+				goto mismatch;
+			tolerance = 1.0e-3f * (1.0f + fabsf (now[0]) + fabsf (now[1]) + fabsf (now[2]));
+			for (k = 0; k < 3; k++)
+				if (!(fabsf (poses[i].center[k] - now[k]) <= tolerance))
+					goto mismatch;
+			for (k = 0; k < 4; k++)
+				if (!(fabsf (poses[i].orientation[k] - now[3 + k]) <= 1.0e-3f))
+					goto mismatch;
+			/* the rest the state gave the body survives the exact pose */
+			lrg_dyn_get_body_rest (dyn, body, &quiet, &sleeping, &frozen);
+			if (!lrg_dyn_set_body_exact_pose (dyn, body, poses[i].center, poses[i].orientation))
+				goto mismatch;
+			lrg_dyn_set_body_rest (dyn, body, quiet, sleeping, frozen);
+		}
+	}
+
+	/* 5. the records, matched to the pieces by part index: every piece
+	 *    gets the sender's age, sleep time, settled flag and lifetime and
+	 *    keeps the body step 3 gave it */
+	if (has_records && self->world != NULL &&
+	    !lrg_debris_manager_load_owner (lrg_destruction_world_get_debris_manager (self->world), self->id, records, error))
+	{
+		if (undo != NULL)
+			vd_snapshot_load (self, undo, FALSE, NULL);
+		return FALSE;
+	}
+
+	/* 6. the contact state, last: every body is where it was and rests
+	 *    as it did, so the manifolds find the bodies they were saved with */
+	if (dyn != NULL && g_bytes_get_size (contacts) > 0)
+	{
+		gsize         contacts_size = 0;
+		const guint8 *contacts_data = g_bytes_get_data (contacts, &contacts_size);
+
+		if (!lrg_dyn_load_contact_state (dyn, (const guint *) (gpointer) ids->data, ids->len, contacts_data, contacts_size,
+		                                 NULL, NULL, NULL, NULL))
+			goto mismatch;
+	}
+	return TRUE;
+
+mismatch:
+	/* the state went in before a later block proved wrong: back to what
+	 * it was */
+	if (undo != NULL)
+		vd_snapshot_load (self, undo, FALSE, NULL);
+	/* fall through */
+corrupt:
+	g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT,
+	                     "Vehicle damage snapshot is invalid or truncated");
+	return FALSE;
+}
+
+static gboolean
+vd_load_snapshot (LrgDestructible  *d,
+                  GBytes           *bytes,
+                  GError          **error)
+{
+	return vd_snapshot_load (LRG_VEHICLE_DAMAGE (d), bytes, TRUE, error);
 }

@@ -81,6 +81,7 @@ typedef struct
 	gboolean             is_plane;
 	guint                quiet;
 	guint                sleep_group;
+	guint                order;           /* canonical rank; the slot until a contact state is imported */
 	LrgDynamicsBodyKind  kind;
 	DynShape             skind;
 	LrgPhysicsShape     *shape;
@@ -133,6 +134,14 @@ struct _LrgDynamicsWorld
 	guint              capacity;
 	GArray            *free_slots;       /* guint, LIFO */
 	guint              n_bodies;         /* used slots */
+
+	/* Canonical body order (0.18.1, see "Contact state" below). FALSE in a
+	 * world that never imported a contact state: a body's rank is its slot
+	 * and none of the three is read. */
+	gboolean           ordered;
+	GArray            *order_free;       /* guint ranks, LIFO: the exporting world's free slots */
+	guint              order_next;       /* the exporting world's slot count */
+	GArray            *solve_seq;        /* guint manifold indices in rank order */
 
 	GPtrArray         *constraints;      /* LrgPhysicsConstraint, insertion order */
 	guint              next_constraint_id;
@@ -896,7 +905,88 @@ alloc_slot (LrgDynamicsWorld *self)
 	}
 	memset (&self->bodies[slot], 0, sizeof (DynBody));
 	self->bodies[slot].generation = generation;
+	/* The body's rank. A world that imported a contact state hands ranks
+	 * out the way the exporting world hands out slots (same LIFO free list,
+	 * same counter), so a body made on both sides after the import gets
+	 * the same rank although its slots differ. */
+	if (G_UNLIKELY (self->ordered))
+	{
+		if (self->order_free->len > 0)
+		{
+			self->bodies[slot].order = g_array_index (self->order_free, guint, self->order_free->len - 1u);
+			g_array_set_size (self->order_free, self->order_free->len - 1u);
+		}
+		else
+		{
+			self->bodies[slot].order = self->order_next;
+			if (self->order_next < DYN_SLOT_MASK)
+				self->order_next++;
+		}
+	}
 	return slot;
+}
+
+/* Returns a rank to the free list when its slot goes back to its own
+ * (the two lists move in step, as one list does in the exporting world). */
+static void
+release_order (LrgDynamicsWorld *self,
+               const DynBody    *body)
+{
+	guint order;
+
+	if (G_LIKELY (!self->ordered))
+		return;
+	order = body->order;
+	g_array_append_val (self->order_free, order);
+}
+
+/* Rank comparison of two slots: by rank, and by slot where two bodies
+ * hold the same rank (possible only in a world that holds bodies the
+ * exporting world did not). In a world that never imported, the slot. */
+static gint
+compare_rank (const LrgDynamicsWorld *self,
+              guint                   i,
+              guint                   j)
+{
+	if (G_UNLIKELY (self->ordered))
+	{
+		guint oi;
+		guint oj;
+
+		oi = self->bodies[i].order;
+		oj = self->bodies[j].order;
+		if (oi != oj)
+			return (oi < oj) ? -1 : 1;
+	}
+	return (i < j) ? -1 : ((i > j) ? 1 : 0);
+}
+
+/* Rank comparison of two slot pairs, each taken lower rank first: the
+ * order the exporting world's (min slot, max slot) keys sort in. */
+static gint
+compare_rank_pairs (const LrgDynamicsWorld *self,
+                    guint                   a1,
+                    guint                   b1,
+                    guint                   a2,
+                    guint                   b2)
+{
+	guint t;
+	gint c;
+
+	if (compare_rank (self, a1, b1) > 0)
+	{
+		t = a1;
+		a1 = b1;
+		b1 = t;
+	}
+	if (compare_rank (self, a2, b2) > 0)
+	{
+		t = a2;
+		a2 = b2;
+		b2 = t;
+	}
+	c = compare_rank (self, a1, a2);
+	return (c != 0) ? c : compare_rank (self, b1, b2);
 }
 
 /* Common defaults of a new body in @slot. */
@@ -1758,6 +1848,22 @@ narrow_pair (LrgDynamicsWorld *self,
 		return;
 	}
 
+	/* A is the body of lower rank. In a world that never imported a
+	 * contact state that is the lower slot, as the caller passes them;
+	 * after an import it is the body the exporting world calls A, so both
+	 * collide the pair the same way round (collide (a, b) and collide (b, a)
+	 * agree only up to rounding). */
+	if (G_UNLIKELY (self->ordered) && compare_rank (self, i, j) > 0)
+	{
+		guint t;
+
+		t = i;
+		i = j;
+		j = t;
+		a = &self->bodies[i];
+		b = &self->bodies[j];
+	}
+
 	if (collide_primitives (self, i, j, spec, &m, &made))
 	{
 		if (made)
@@ -1927,6 +2033,122 @@ sorted_contains (GArray  *array,
 	return FALSE;
 }
 
+/* --- rank order (only in a world that imported a contact state) -----------
+ * Everything below sorts by rank what the plain world has sorted by slot
+ * for free: the pairs before they are narrowphased (a pair can wake a
+ * sleeper, which decides whether a later pair is looked at), the new
+ * manifolds back into key order (lookups are by slot key), and the order
+ * the solver walks the manifolds in (Gauss-Seidel: order is result). */
+
+static gint
+compare_pairs_ranked (gconstpointer a,
+                      gconstpointer b,
+                      gpointer      data)
+{
+	const LrgDynamicsWorld *self;
+	guint64 x;
+	guint64 y;
+	gint c;
+
+	self = (const LrgDynamicsWorld *) data;
+	x = *(const guint64 *) a;
+	y = *(const guint64 *) b;
+	c = compare_rank_pairs (self, (guint) (x >> 32), (guint) (x & 0xffffffffu),
+	                        (guint) (y >> 32), (guint) (y & 0xffffffffu));
+	if (c != 0)
+		return c;
+	return (x < y) ? -1 : ((x > y) ? 1 : 0);
+}
+
+static gint
+compare_slots_ranked (gconstpointer a,
+                      gconstpointer b,
+                      gpointer      data)
+{
+	return compare_rank ((const LrgDynamicsWorld *) data, *(const guint *) a, *(const guint *) b);
+}
+
+/* manifold indices by (key, index): a stable sort by key */
+static gint
+compare_manifold_keys (gconstpointer a,
+                       gconstpointer b,
+                       gpointer      data)
+{
+	const GArray *manifolds;
+	guint x;
+	guint y;
+	guint64 kx;
+	guint64 ky;
+
+	manifolds = (const GArray *) data;
+	x = *(const guint *) a;
+	y = *(const guint *) b;
+	kx = g_array_index (manifolds, LrgDynManifold, x).key;
+	ky = g_array_index (manifolds, LrgDynManifold, y).key;
+	if (kx != ky)
+		return (kx < ky) ? -1 : 1;
+	return (x < y) ? -1 : ((x > y) ? 1 : 0);
+}
+
+/* manifold indices by (rank of its pair, index): the solve order */
+static gint
+compare_manifold_ranks (gconstpointer a,
+                        gconstpointer b,
+                        gpointer      data)
+{
+	const LrgDynamicsWorld *self;
+	const LrgDynManifold *mx;
+	const LrgDynManifold *my;
+	guint x;
+	guint y;
+	gint c;
+
+	self = (const LrgDynamicsWorld *) data;
+	x = *(const guint *) a;
+	y = *(const guint *) b;
+	mx = &g_array_index (self->manifolds, LrgDynManifold, x);
+	my = &g_array_index (self->manifolds, LrgDynManifold, y);
+	c = compare_rank_pairs (self, mx->a, mx->b, my->a, my->b);
+	if (c != 0)
+		return c;
+	return (x < y) ? -1 : ((x > y) ? 1 : 0);
+}
+
+/* Put a manifold array back into key order, keeping the manifolds of one
+ * pair in the order they were made. */
+static void
+sort_manifolds_by_key (GArray **manifolds)
+{
+	GArray *index;
+	GArray *sorted;
+	guint i;
+
+	if ((*manifolds)->len < 2)
+		return;
+	index = g_array_sized_new (FALSE, FALSE, sizeof (guint), (*manifolds)->len);
+	for (i = 0; i < (*manifolds)->len; i++)
+		g_array_append_val (index, i);
+	g_array_sort_with_data (index, compare_manifold_keys, *manifolds);
+	sorted = g_array_sized_new (FALSE, FALSE, sizeof (LrgDynManifold), (*manifolds)->len);
+	for (i = 0; i < index->len; i++)
+		g_array_append_val (sorted, g_array_index (*manifolds, LrgDynManifold, g_array_index (index, guint, i)));
+	g_array_unref (index);
+	g_array_unref (*manifolds);
+	*manifolds = sorted;
+}
+
+/* The order the solver walks this substep's manifolds in. */
+static void
+build_solve_seq (LrgDynamicsWorld *self)
+{
+	guint i;
+
+	g_array_set_size (self->solve_seq, 0);
+	for (i = 0; i < self->manifolds->len; i++)
+		g_array_append_val (self->solve_seq, i);
+	g_array_sort_with_data (self->solve_seq, compare_manifold_ranks, self);
+}
+
 /* Build this substep's manifolds and sensor overlaps from the pairs. */
 static void
 narrowphase (LrgDynamicsWorld *self)
@@ -1950,6 +2172,8 @@ narrowphase (LrgDynamicsWorld *self)
 	g_array_set_size (self->sensor_pairs, 0);
 
 	done = g_array_new (FALSE, FALSE, sizeof (guint64));
+	if (G_UNLIKELY (self->ordered))
+		g_array_sort_with_data (self->pairs, compare_pairs_ranked, self);
 	for (k = 0; k < self->pairs->len; k++)
 	{
 		guint64 key;
@@ -1965,6 +2189,12 @@ narrowphase (LrgDynamicsWorld *self)
 			continue;
 		g_array_append_val (done, key);
 		narrow_pair (self, i, j, spec);
+	}
+	if (G_UNLIKELY (self->ordered))
+	{
+		/* the pairs were walked by rank: back to key order for the lookups */
+		g_array_sort (done, compare_u64);
+		sort_manifolds_by_key (&self->manifolds);
 	}
 
 	/* Carry the manifolds of resting pairs that were not narrowphased
@@ -2399,6 +2629,8 @@ build_islands (LrgDynamicsWorld *self)
 static void
 update_sleep (LrgDynamicsWorld *self)
 {
+	g_autoptr(GArray) by_rank = NULL;
+	guint turn;
 	guint isl;
 	guint i;
 
@@ -2424,14 +2656,42 @@ update_sleep (LrgDynamicsWorld *self)
 		}
 	}
 
+	/* The builder numbers the islands by their lowest slot. After a
+	 * contact state was imported they are taken by their lowest rank
+	 * instead, so the sleep groups get the numbers the exporting world
+	 * gives them (the numbers only say who sleeps with whom, but they are
+	 * part of the next contact state). */
+	if (G_UNLIKELY (self->ordered) && self->n_islands > 1)
+	{
+		by_rank = g_array_sized_new (FALSE, FALSE, sizeof (guint), self->n_islands);
+		for (isl = 0; isl < self->n_islands; isl++)
+		{
+			const guint *members;
+			guint n;
+			guint lowest;
+
+			members = lrg_island_builder_get_island (self->islands, isl, &n);
+			lowest = members[0];
+			for (i = 1; i < n; i++)
+				if (compare_rank (self, members[i], lowest) < 0)
+					lowest = members[i];
+			g_array_append_val (by_rank, lowest);
+		}
+		/* sorting the lowest members sorts the islands; each is then
+		 * found again through its member */
+		g_array_sort_with_data (by_rank, compare_slots_ranked, self);
+	}
+
 	/* An island sleeps when all its bodies have been quiet long enough. */
-	for (isl = 0; isl < self->n_islands; isl++)
+	for (turn = 0; turn < self->n_islands; turn++)
 	{
 		const guint *members;
 		guint n;
 		gboolean can;
 		guint group;
 
+		isl = (by_rank != NULL) ? lrg_island_builder_get_island_of (self->islands, g_array_index (by_rank, guint, turn))
+		                        : turn;
 		members = lrg_island_builder_get_island (self->islands, isl, &n);
 		can = TRUE;
 		for (i = 0; i < n && can; i++)
@@ -2783,6 +3043,10 @@ integrate_positions (LrgDynamicsWorld *self,
 		} \
 	} G_STMT_END
 
+/* The i-th manifold the solver visits. */
+#define MANIFOLD_AT(i) \
+	(G_UNLIKELY (self->ordered) ? g_array_index (self->solve_seq, guint, (i)) : (i))
+
 static void
 substep (LrgDynamicsWorld *self,
          gfloat            dt)
@@ -2824,12 +3088,16 @@ substep (LrgDynamicsWorld *self,
 	PHASE (3);
 
 	/* 5. Setup and warm start. A manifold is solved when one of its bodies
-	 * is an awake dynamic body; constraints likewise. */
+	 * is an awake dynamic body; constraints likewise. The manifolds are
+	 * walked in array (key) order, or by rank after a contact state was
+	 * imported. */
+	if (G_UNLIKELY (self->ordered))
+		build_solve_seq (self);
 	for (i = 0; i < self->manifolds->len; i++)
 	{
 		LrgDynManifold *m;
 
-		m = &g_array_index (self->manifolds, LrgDynManifold, i);
+		m = &g_array_index (self->manifolds, LrgDynManifold, MANIFOLD_AT (i));
 		m->body_a = &self->bodies[m->a].sb;
 		m->body_b = &self->bodies[m->b].sb;
 		m->flags &= ~LRG_DYN_MANIFOLD_ACTIVE;
@@ -2886,7 +3154,7 @@ substep (LrgDynamicsWorld *self,
 		{
 			LrgDynManifold *m;
 
-			m = &g_array_index (self->manifolds, LrgDynManifold, i);
+			m = &g_array_index (self->manifolds, LrgDynManifold, MANIFOLD_AT (i));
 			if (m->flags & LRG_DYN_MANIFOLD_ACTIVE)
 				lrg_dyn_manifold_solve_velocity (m, (it & 1u) != 0u);
 		}
@@ -2907,13 +3175,46 @@ substep (LrgDynamicsWorld *self,
 
 	/* 6. Integrate positions, then sweep fast CCD bodies. */
 	integrate_positions (self, dt);
-	for (i = 0; i < self->n_slots; i++)
+	if (G_UNLIKELY (self->ordered))
 	{
-		DynBody *body;
+		/* a sweep moves its body and can push its target: by rank, as the
+		 * exporting world sweeps by slot */
+		GArray *fast;
 
-		body = &self->bodies[i];
-		if (body->used && body->ccd && body->shape != NULL && body_dynamic (body) && !body->sleeping)
-			ccd_body (self, i);
+		fast = g_array_new (FALSE, FALSE, sizeof (guint));
+		for (i = 0; i < self->n_slots; i++)
+		{
+			DynBody *body;
+
+			body = &self->bodies[i];
+			if (body->used && body->ccd && body->shape != NULL && body_dynamic (body) && !body->sleeping)
+				g_array_append_val (fast, i);
+		}
+		g_array_sort_with_data (fast, compare_slots_ranked, self);
+		for (i = 0; i < fast->len; i++)
+		{
+			DynBody *body;
+			guint slot;
+
+			/* an earlier sweep may have changed nothing about these flags,
+			 * but check as the plain loop does at its turn */
+			slot = g_array_index (fast, guint, i);
+			body = &self->bodies[slot];
+			if (body->used && body->ccd && body->shape != NULL && body_dynamic (body) && !body->sleeping)
+				ccd_body (self, slot);
+		}
+		g_array_unref (fast);
+	}
+	else
+	{
+		for (i = 0; i < self->n_slots; i++)
+		{
+			DynBody *body;
+
+			body = &self->bodies[i];
+			if (body->used && body->ccd && body->shape != NULL && body_dynamic (body) && !body->sleeping)
+				ccd_body (self, i);
+		}
 	}
 
 	PHASE (6);
@@ -2925,7 +3226,7 @@ substep (LrgDynamicsWorld *self,
 		{
 			LrgDynManifold *m;
 
-			m = &g_array_index (self->manifolds, LrgDynManifold, i);
+			m = &g_array_index (self->manifolds, LrgDynManifold, MANIFOLD_AT (i));
 			if (m->flags & LRG_DYN_MANIFOLD_ACTIVE)
 				lrg_dyn_manifold_solve_position (m, st);
 		}
@@ -3342,6 +3643,8 @@ lrg_dynamics_world_finalize (GObject *object)
 	g_free (self->bodies);
 	g_free (self->island_active);
 	g_array_unref (self->free_slots);
+	g_array_unref (self->order_free);
+	g_array_unref (self->solve_seq);
 	g_array_unref (self->manifolds);
 	g_array_unref (self->old_manifolds);
 	g_array_unref (self->pairs);
@@ -3456,6 +3759,8 @@ lrg_dynamics_world_init (LrgDynamicsWorld *self)
 	self->sleep_speed2 = 9.0e-4f;
 	self->sleep_after = 30;
 	self->free_slots = g_array_new (FALSE, FALSE, sizeof (guint));
+	self->order_free = g_array_new (FALSE, FALSE, sizeof (guint));
+	self->solve_seq = g_array_new (FALSE, FALSE, sizeof (guint));
 	self->constraints = g_ptr_array_new_with_free_func (g_object_unref);
 	self->manifolds = g_array_new (FALSE, FALSE, sizeof (LrgDynManifold));
 	self->old_manifolds = g_array_new (FALSE, FALSE, sizeof (LrgDynManifold));
@@ -4330,6 +4635,924 @@ lrg_dyn_set_body_exact_pose (LrgDynamicsWorld *self,
 	return TRUE;
 }
 
+/* --- contact state (0.18.1, destruction snapshots) ------------------------
+ * What the next substep reads that poses, velocities and rest do not
+ * rebuild. A body made again from its exact pose (above) in another world
+ * is the same body; the pile it lies in is not the same pile:
+ *
+ * - the persistent manifolds of its pairs: the points the narrowphase
+ *   matches new points against, the impulses the solver warm-starts
+ *   with, the relative pose the body pair cache compares to decide
+ *   whether to collide the pair again at all, the friction and
+ *   restitution mixed when the manifold was first made;
+ * - which body of a pair is A. It is the body in the lower slot, and
+ *   collide (a, b) and collide (b, a) agree only up to rounding;
+ * - the order the solver visits the manifolds in (Gauss-Seidel: each row
+ *   sees the impulses of the rows before it) and the order the pairs are
+ *   narrowphased in (a pair can wake a sleeper, which decides whether a
+ *   later pair is looked at this substep). Both are slot order;
+ * - which slot the next new body gets (the LIFO free list): slots decide
+ *   the two points above for every body made later;
+ * - sleep groups: the bodies that fell asleep as one island wake as one;
+ * - the box the broadphase holds for a body that no longer moves (it is
+ *   the box of its last moving substep, not of where it came to lie);
+ * - the remainder of the fixed-step clock.
+ *
+ * lrg_dyn_save_contact_state() writes all of that for a list of bodies,
+ * lrg_dyn_load_contact_state() puts it into another world for that
+ * world's bodies of the same list. Slots are not copied (ids are the
+ * caller's handles and stay); instead every body has a rank, the pipeline
+ * orders by rank wherever it ordered by slot, and the importing world
+ * hands new bodies ranks the way the exporting world hands out slots.
+ * A world that never imports has rank == slot and takes none of the
+ * extra paths: it computes exactly what it computed before.
+ *
+ * Not carried (documented in docs/modules/physics/dynamics.org):
+ * constraint warm starts, sensor overlaps, forces applied since the last
+ * step, the previous pose render interpolation reads, queued events.
+ *
+ *   magic "LRCS" (u32), version (u32)
+ *   world:  step remainder (f32), sleep group counter (u32),
+ *           rank counter (u32), free ranks (u32 count, u32 each, LIFO)
+ *   bodies: count (u32), then per listed body its rank (u32), sleep
+ *           group (u32, 0 awake), has-box (u8), box min and max (6 f32)
+ *   manifolds: count (u32), then per manifold with a listed body
+ *           two body references, flags, kind, point count, sub shapes
+ *           (5 u32), normal (3 f32), friction, restitution, closing
+ *           speed (3 f32), cacheable (u8), cached relative position
+ *           (3 f32) and rotation (4 f32), normal in A's frame (3 f32),
+ *           tangent impulses (2 f32), twist impulse (f32), then per
+ *           point: point on A and on B in each body's frame and in the
+ *           world (12 f32), depth (f32), feature (u32), normal impulse
+ *           (f32)
+ *   a body reference is a kind (u8): 0 = listed, then its index (u32);
+ *           1 = named by its state, 2 = named by the caller, then the
+ *           name (u64) and the body's rank (u32)
+ * All little-endian. */
+
+#define CS_MAGIC       (0x5343524cu)   /* "LRCS" */
+#define CS_VERSION     (1u)
+#define CS_REF_LISTED  (0u)
+#define CS_REF_STATE   (1u)
+#define CS_REF_NAMED   (2u)
+#define CS_FLAGS       (LRG_DYN_MANIFOLD_SENSOR | LRG_DYN_MANIFOLD_TOUCHING | LRG_DYN_MANIFOLD_ACTIVE)
+
+static void
+cs_put_u8 (GByteArray *out,
+           guint8      value)
+{
+	g_byte_array_append (out, &value, 1);
+}
+
+static void
+cs_put_u32 (GByteArray *out,
+            guint32     value)
+{
+	guint32 le;
+
+	le = GUINT32_TO_LE (value);
+	g_byte_array_append (out, (const guint8 *) &le, 4);
+}
+
+static void
+cs_put_u64 (GByteArray *out,
+            guint64     value)
+{
+	guint64 le;
+
+	le = GUINT64_TO_LE (value);
+	g_byte_array_append (out, (const guint8 *) &le, 8);
+}
+
+/* a float as its bits: the point is that not one of them changes */
+static void
+cs_put_f32 (GByteArray *out,
+            gfloat      value)
+{
+	guint32 bits;
+
+	memcpy (&bits, &value, 4);
+	cs_put_u32 (out, bits);
+}
+
+static void
+cs_put_vec (GByteArray   *out,
+            const gfloat *v,
+            guint         n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		cs_put_f32 (out, v[i]);
+}
+
+/* a reader that never runs past its bytes: after a short read every
+ * value is 0 and ok is FALSE */
+typedef struct
+{
+	const guint8 *p;
+	gsize         left;
+	gboolean      ok;
+} CsReader;
+
+static gboolean
+cs_take (CsReader *r,
+         gpointer  out,
+         gsize     n)
+{
+	if (!r->ok || r->left < n)
+	{
+		r->ok = FALSE;
+		memset (out, 0, n);
+		return FALSE;
+	}
+	memcpy (out, r->p, n);
+	r->p += n;
+	r->left -= n;
+	return TRUE;
+}
+
+static guint8
+cs_get_u8 (CsReader *r)
+{
+	guint8 v;
+
+	cs_take (r, &v, 1);
+	return v;
+}
+
+static guint32
+cs_get_u32 (CsReader *r)
+{
+	guint32 v;
+
+	cs_take (r, &v, 4);
+	return GUINT32_FROM_LE (v);
+}
+
+static guint64
+cs_get_u64 (CsReader *r)
+{
+	guint64 v;
+
+	cs_take (r, &v, 8);
+	return GUINT64_FROM_LE (v);
+}
+
+/* a float that must be finite */
+static gfloat
+cs_get_f32 (CsReader *r)
+{
+	guint32 bits;
+	gfloat v;
+
+	bits = cs_get_u32 (r);
+	memcpy (&v, &bits, 4);
+	if (!finite1 (v))
+	{
+		r->ok = FALSE;
+		return 0.0f;
+	}
+	return v;
+}
+
+static void
+cs_get_vec (CsReader *r,
+            gfloat   *v,
+            guint     n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		v[i] = cs_get_f32 (r);
+}
+
+static guint64
+cs_hash (guint64       h,
+         gconstpointer data,
+         gsize         n)
+{
+	const guint8 *bytes;
+	gsize i;
+
+	bytes = (const guint8 *) data;
+	for (i = 0; i < n; i++)
+	{
+		h ^= bytes[i];
+		h *= G_GUINT64_CONSTANT (0x100000001b3);
+	}
+	return h;
+}
+
+/* The name of a body by what it is and where it is: kind, primitive
+ * shape numbers, mass, the stored pose and both velocities, bit for bit
+ * (FNV-1a 64, never 0). Two worlds in step hold the same body under the
+ * same name; a body that is elsewhere on the other side is not found,
+ * and that is the right answer: its contacts are not the ones saved. */
+static guint64
+cs_state_name (const DynBody *body)
+{
+	guint64 h;
+	guint32 word;
+	guint k;
+	gfloat f[20];
+
+	h = G_GUINT64_CONSTANT (0xcbf29ce484222325);
+	word = GUINT32_TO_LE ((guint32) body->kind | ((guint32) body->skind << 8) |
+	                      (body->is_plane ? (1u << 16) : 0u));
+	h = cs_hash (h, &word, 4);
+	copy3 (f, body->sb.position);
+	copy4 (f + 3, body->sb.orientation);
+	copy3 (f + 7, body->sb.linear_velocity);
+	copy3 (f + 10, body->sb.angular_velocity);
+	copy3 (f + 13, body->plane_normal);
+	f[16] = body->plane_offset;
+	f[17] = body->radius;
+	f[18] = body->half_length;
+	f[19] = body->mass;
+	for (k = 0; k < 20u; k++)
+	{
+		memcpy (&word, &f[k], 4);
+		word = GUINT32_TO_LE (word);
+		h = cs_hash (h, &word, 4);
+	}
+	return (h != 0) ? h : 1;
+}
+
+static guint
+cs_rank_of (const LrgDynamicsWorld *self,
+            guint                   slot)
+{
+	return self->ordered ? self->bodies[slot].order : slot;
+}
+
+/* Slot -> index in the caller's list (G_MAXUINT: not listed), or NULL
+ * when an id is unknown or listed twice. */
+static guint *
+cs_index_list (LrgDynamicsWorld *self,
+               const guint      *bodies,
+               guint             n_bodies)
+{
+	guint *index_of;
+	guint i;
+
+	index_of = g_new (guint, MAX (self->n_slots, 1u));
+	for (i = 0; i < self->n_slots; i++)
+		index_of[i] = G_MAXUINT;
+	for (i = 0; i < n_bodies; i++)
+	{
+		guint slot;
+
+		slot = slot_of (self, bodies[i]);
+		if (slot == DYN_NO_SLOT || index_of[slot] != G_MAXUINT)
+		{
+			g_free (index_of);
+			return NULL;
+		}
+		index_of[slot] = i;
+	}
+	return index_of;
+}
+
+static void
+cs_put_ref (LrgDynamicsWorld      *self,
+            const guint           *index_of,
+            guint                  slot,
+            LrgDynPartnerNameFunc  name,
+            gpointer               user_data,
+            GByteArray            *out)
+{
+	guint64 named;
+
+	if (index_of[slot] != G_MAXUINT)
+	{
+		cs_put_u8 (out, CS_REF_LISTED);
+		cs_put_u32 (out, index_of[slot]);
+		return;
+	}
+	named = (name != NULL) ? name (self, body_id_of (self, slot), user_data) : 0;
+	if (named != 0)
+	{
+		cs_put_u8 (out, CS_REF_NAMED);
+		cs_put_u64 (out, named);
+	}
+	else
+	{
+		cs_put_u8 (out, CS_REF_STATE);
+		cs_put_u64 (out, cs_state_name (&self->bodies[slot]));
+	}
+	cs_put_u32 (out, cs_rank_of (self, slot));
+}
+
+gboolean
+lrg_dyn_save_contact_state (LrgDynamicsWorld      *self,
+                            const guint           *bodies,
+                            guint                  n_bodies,
+                            LrgDynPartnerNameFunc  name,
+                            gpointer               user_data,
+                            GByteArray            *out)
+{
+	g_autofree guint *index_of = NULL;
+	g_autoptr(GArray) sequence = NULL;
+	const GArray *free_ranks;
+	guint n_manifolds;
+	guint i;
+	guint k;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	g_return_val_if_fail (bodies != NULL || n_bodies == 0, FALSE);
+	g_return_val_if_fail (out != NULL, FALSE);
+
+	index_of = cs_index_list (self, bodies, n_bodies);
+	if (index_of == NULL)
+		return FALSE;
+
+	cs_put_u32 (out, CS_MAGIC);
+	cs_put_u32 (out, CS_VERSION);
+
+	/* the world: clock remainder, the counters and the free list new
+	 * bodies will be ranked from (this world's own slots while it never
+	 * imported) */
+	cs_put_f32 (out, self->accumulator);
+	cs_put_u32 (out, self->next_sleep_group);
+	cs_put_u32 (out, self->ordered ? self->order_next : self->n_slots);
+	free_ranks = self->ordered ? self->order_free : self->free_slots;
+	cs_put_u32 (out, free_ranks->len);
+	for (i = 0; i < free_ranks->len; i++)
+		cs_put_u32 (out, g_array_index (free_ranks, guint, i));
+
+	/* the listed bodies */
+	cs_put_u32 (out, n_bodies);
+	for (i = 0; i < n_bodies; i++)
+	{
+		const DynBody *body;
+		gfloat mn[3];
+		gfloat mx[3];
+		gboolean has_box;
+
+		body = &self->bodies[slot_of (self, bodies[i])];
+		has_box = body->proxy != LRG_BROADPHASE_NULL_PROXY &&
+		          lrg_broadphase_get_proxy_aabb (self->broadphase, body->proxy, mn, mx) &&
+		          finite3 (mn) && finite3 (mx);
+		if (!has_box)
+		{
+			memset (mn, 0, sizeof (mn));
+			memset (mx, 0, sizeof (mx));
+		}
+		cs_put_u32 (out, cs_rank_of (self, slot_index (self, body)));
+		cs_put_u32 (out, body->sleeping ? body->sleep_group : 0u);
+		cs_put_u8 (out, has_box ? 1u : 0u);
+		cs_put_vec (out, mn, 3);
+		cs_put_vec (out, mx, 3);
+	}
+
+	/* their manifolds in rank order: the array's own order in a world
+	 * that never imported (rank is slot, the array is sorted by slot key),
+	 * and the same sequence in one that did, whatever its slots are */
+	sequence = g_array_sized_new (FALSE, FALSE, sizeof (guint), self->manifolds->len);
+	for (i = 0; i < self->manifolds->len; i++)
+		g_array_append_val (sequence, i);
+	if (self->ordered)
+		g_array_sort_with_data (sequence, compare_manifold_ranks, self);
+	n_manifolds = 0;
+	for (i = 0; i < self->manifolds->len; i++)
+	{
+		const LrgDynManifold *m;
+
+		m = &g_array_index (self->manifolds, LrgDynManifold, i);
+		if (index_of[m->a] != G_MAXUINT || index_of[m->b] != G_MAXUINT)
+			n_manifolds++;
+	}
+	cs_put_u32 (out, n_manifolds);
+	for (i = 0; i < self->manifolds->len; i++)
+	{
+		const LrgDynManifold *m;
+
+		m = &g_array_index (self->manifolds, LrgDynManifold, g_array_index (sequence, guint, i));
+		if (index_of[m->a] == G_MAXUINT && index_of[m->b] == G_MAXUINT)
+			continue;
+		cs_put_ref (self, index_of, m->a, name, user_data, out);
+		cs_put_ref (self, index_of, m->b, name, user_data, out);
+		cs_put_u32 (out, m->flags & CS_FLAGS);
+		cs_put_u32 (out, (guint32) m->kind);
+		cs_put_u32 (out, m->n_points);
+		cs_put_u32 (out, m->sub_shape_a);
+		cs_put_u32 (out, m->sub_shape_b);
+		cs_put_vec (out, m->normal, 3);
+		cs_put_f32 (out, m->friction);
+		cs_put_f32 (out, m->restitution);
+		cs_put_f32 (out, m->closing_speed);
+		cs_put_u8 (out, m->cacheable ? 1u : 0u);
+		cs_put_vec (out, m->cache_rel_pos, 3);
+		cs_put_vec (out, m->cache_rel_rot, 4);
+		cs_put_vec (out, m->normal_local_a, 3);
+		cs_put_vec (out, m->tangent_impulse, 2);
+		cs_put_f32 (out, m->twist_impulse);
+		for (k = 0; k < m->n_points && k < LRG_DYN_MAX_POINTS; k++)
+		{
+			const LrgDynContactPoint *p;
+
+			p = &m->points[k];
+			cs_put_vec (out, p->local_a, 3);
+			cs_put_vec (out, p->local_b, 3);
+			cs_put_vec (out, p->world_a, 3);
+			cs_put_vec (out, p->world_b, 3);
+			cs_put_f32 (out, p->depth);
+			cs_put_u32 (out, p->feature);
+			cs_put_f32 (out, p->normal_impulse);
+		}
+	}
+	return TRUE;
+}
+
+/* one side of a saved manifold */
+typedef struct
+{
+	guint8  kind;    /* CS_REF_* */
+	guint   index;   /* listed: index in the list */
+	guint64 name;    /* otherwise: its name */
+	guint   rank;    /* otherwise: its rank in the exporting world */
+} CsRef;
+
+typedef struct
+{
+	CsRef          a;
+	CsRef          b;
+	LrgDynManifold m;   /* body slots and pointers unset */
+} CsManifold;
+
+typedef struct
+{
+	guint    rank;
+	guint    sleep_group;
+	gboolean has_box;
+	gfloat   mn[3];
+	gfloat   mx[3];
+} CsBody;
+
+/* a contact state, read and checked, not applied */
+typedef struct
+{
+	gfloat  accumulator;
+	guint   next_sleep_group;
+	guint   order_next;
+	GArray *free_ranks;   /* guint */
+	GArray *bodies;       /* CsBody */
+	GArray *manifolds;    /* CsManifold */
+} CsParsed;
+
+static void
+cs_parsed_clear (CsParsed *parsed)
+{
+	g_clear_pointer (&parsed->free_ranks, g_array_unref);
+	g_clear_pointer (&parsed->bodies, g_array_unref);
+	g_clear_pointer (&parsed->manifolds, g_array_unref);
+}
+
+static gint
+cs_compare_uint (gconstpointer a,
+                 gconstpointer b)
+{
+	guint x;
+	guint y;
+
+	x = *(const guint *) a;
+	y = *(const guint *) b;
+	return (x < y) ? -1 : ((x > y) ? 1 : 0);
+}
+
+static gboolean
+cs_get_ref (CsReader *r,
+            CsRef    *ref,
+            guint     n_bodies,
+            guint     order_next)
+{
+	memset (ref, 0, sizeof (*ref));
+	ref->kind = cs_get_u8 (r);
+	if (ref->kind == CS_REF_LISTED)
+	{
+		ref->index = cs_get_u32 (r);
+		return r->ok && ref->index < n_bodies;
+	}
+	if (ref->kind != CS_REF_STATE && ref->kind != CS_REF_NAMED)
+		return FALSE;
+	ref->name = cs_get_u64 (r);
+	ref->rank = cs_get_u32 (r);
+	return r->ok && ref->name != 0 && ref->rank < order_next;
+}
+
+/* Reads and checks every field; nothing of any world is touched. The
+ * bytes may come off a network: counts are checked against the bytes
+ * left before anything is allocated for them, floats must be finite,
+ * ranks must be distinct and below the counter, a manifold must name at
+ * least one listed body and two different bodies, and nothing may
+ * follow the last manifold. */
+static gboolean
+cs_parse (const guint8 *data,
+          gsize         size,
+          guint         n_bodies,
+          CsParsed     *parsed)
+{
+	CsReader r;
+	g_autoptr(GArray) ranks = NULL;
+	guint n_free;
+	guint n_listed;
+	guint n_manifolds;
+	guint i;
+	guint k;
+
+	memset (parsed, 0, sizeof (*parsed));
+	if (data == NULL)
+		return FALSE;
+	r.p = data;
+	r.left = size;
+	r.ok = TRUE;
+	if (cs_get_u32 (&r) != CS_MAGIC || cs_get_u32 (&r) != CS_VERSION)
+		return FALSE;
+
+	parsed->accumulator = cs_get_f32 (&r);
+	parsed->next_sleep_group = cs_get_u32 (&r);
+	parsed->order_next = cs_get_u32 (&r);
+	n_free = cs_get_u32 (&r);
+	if (!r.ok || !(parsed->accumulator >= 0.0f) || parsed->accumulator > 1.0e3f ||
+	    parsed->order_next > DYN_SLOT_MASK || n_free > parsed->order_next || (gsize) n_free * 4u > r.left)
+		return FALSE;
+	parsed->free_ranks = g_array_sized_new (FALSE, FALSE, sizeof (guint), n_free);
+	ranks = g_array_new (FALSE, FALSE, sizeof (guint));
+	for (i = 0; i < n_free; i++)
+	{
+		guint rank;
+
+		rank = cs_get_u32 (&r);
+		if (rank >= parsed->order_next)
+			goto fail;
+		g_array_append_val (parsed->free_ranks, rank);
+		g_array_append_val (ranks, rank);
+	}
+
+	n_listed = cs_get_u32 (&r);
+	if (!r.ok || n_listed != n_bodies || (gsize) n_listed * 33u > r.left)
+		goto fail;
+	parsed->bodies = g_array_sized_new (FALSE, FALSE, sizeof (CsBody), n_listed);
+	for (i = 0; i < n_listed; i++)
+	{
+		CsBody body;
+		guint8 has_box;
+
+		memset (&body, 0, sizeof (body));
+		body.rank = cs_get_u32 (&r);
+		body.sleep_group = cs_get_u32 (&r);
+		has_box = cs_get_u8 (&r);
+		cs_get_vec (&r, body.mn, 3);
+		cs_get_vec (&r, body.mx, 3);
+		if (!r.ok || body.rank >= parsed->order_next || has_box > 1u)
+			goto fail;
+		body.has_box = (has_box == 1u);
+		if (body.has_box && (body.mn[0] > body.mx[0] || body.mn[1] > body.mx[1] || body.mn[2] > body.mx[2]))
+			goto fail;
+		g_array_append_val (parsed->bodies, body);
+		g_array_append_val (ranks, body.rank);
+	}
+	/* a rank is free or one body's, never both and never two bodies' */
+	g_array_sort (ranks, cs_compare_uint);
+	for (i = 1; i < ranks->len; i++)
+		if (g_array_index (ranks, guint, i) == g_array_index (ranks, guint, i - 1u))
+			goto fail;
+
+	n_manifolds = cs_get_u32 (&r);
+	/* the smallest manifold: two listed references and no point */
+	if (!r.ok || (gsize) n_manifolds * 107u > r.left)
+		goto fail;
+	parsed->manifolds = g_array_sized_new (FALSE, FALSE, sizeof (CsManifold), n_manifolds);
+	for (i = 0; i < n_manifolds; i++)
+	{
+		CsManifold cm;
+		LrgDynManifold *m;
+		guint32 flags;
+		guint32 kind;
+		guint8 cacheable;
+		gfloat length2;
+
+		memset (&cm, 0, sizeof (cm));
+		m = &cm.m;
+		if (!cs_get_ref (&r, &cm.a, n_bodies, parsed->order_next) ||
+		    !cs_get_ref (&r, &cm.b, n_bodies, parsed->order_next))
+			goto fail;
+		if (cm.a.kind != CS_REF_LISTED && cm.b.kind != CS_REF_LISTED)
+			goto fail;
+		if (cm.a.kind == CS_REF_LISTED && cm.b.kind == CS_REF_LISTED && cm.a.index == cm.b.index)
+			goto fail;
+		flags = cs_get_u32 (&r);
+		kind = cs_get_u32 (&r);
+		m->n_points = cs_get_u32 (&r);
+		m->sub_shape_a = cs_get_u32 (&r);
+		m->sub_shape_b = cs_get_u32 (&r);
+		cs_get_vec (&r, m->normal, 3);
+		m->friction = cs_get_f32 (&r);
+		m->restitution = cs_get_f32 (&r);
+		m->closing_speed = cs_get_f32 (&r);
+		cacheable = cs_get_u8 (&r);
+		cs_get_vec (&r, m->cache_rel_pos, 3);
+		cs_get_vec (&r, m->cache_rel_rot, 4);
+		cs_get_vec (&r, m->normal_local_a, 3);
+		cs_get_vec (&r, m->tangent_impulse, 2);
+		m->twist_impulse = cs_get_f32 (&r);
+		length2 = dot3 (m->normal, m->normal);
+		if (!r.ok || (flags & ~CS_FLAGS) != 0u ||
+		    kind < (guint32) LRG_DYNAMICS_CONTACT_SPHERE_SPHERE || kind > (guint32) LRG_DYNAMICS_CONTACT_SHAPES ||
+		    m->n_points > LRG_DYN_MAX_POINTS || cacheable > 1u ||
+		    !(length2 > 0.98f && length2 < 1.02f) ||
+		    !(m->friction >= 0.0f) || !(m->restitution >= 0.0f))
+			goto fail;
+		m->flags = flags;
+		m->kind = (gint) kind;
+		m->cacheable = (cacheable == 1u);
+		for (k = 0; k < m->n_points; k++)
+		{
+			LrgDynContactPoint *p;
+
+			p = &m->points[k];
+			cs_get_vec (&r, p->local_a, 3);
+			cs_get_vec (&r, p->local_b, 3);
+			cs_get_vec (&r, p->world_a, 3);
+			cs_get_vec (&r, p->world_b, 3);
+			p->depth = cs_get_f32 (&r);
+			p->feature = cs_get_u32 (&r);
+			p->normal_impulse = cs_get_f32 (&r);
+			/* a contact pushes, it never pulls */
+			if (!r.ok || !(p->normal_impulse >= 0.0f))
+				goto fail;
+		}
+		g_array_append_val (parsed->manifolds, cm);
+	}
+	if (!r.ok || r.left != 0)
+		goto fail;
+	return TRUE;
+
+fail:
+	cs_parsed_clear (parsed);
+	return FALSE;
+}
+
+gboolean
+lrg_dyn_check_contact_state (const guint8 *data,
+                             gsize         size,
+                             guint         n_bodies)
+{
+	CsParsed parsed;
+
+	if (!cs_parse (data, size, n_bodies, &parsed))
+		return FALSE;
+	cs_parsed_clear (&parsed);
+	return TRUE;
+}
+
+/* (state name, slot) of a body outside the list */
+typedef struct
+{
+	guint64 name;
+	guint   slot;
+} CsNamed;
+
+static gint
+cs_compare_named (gconstpointer a,
+                  gconstpointer b)
+{
+	const CsNamed *x;
+	const CsNamed *y;
+
+	x = (const CsNamed *) a;
+	y = (const CsNamed *) b;
+	if (x->name != y->name)
+		return (x->name < y->name) ? -1 : 1;
+	return (x->slot < y->slot) ? -1 : ((x->slot > y->slot) ? 1 : 0);
+}
+
+/* The slot of the one body outside the list whose state has that name,
+ * or DYN_NO_SLOT when there is none or more than one. */
+static guint
+cs_find_by_state (const GArray *named,
+                  guint64       name)
+{
+	guint lo;
+	guint hi;
+
+	lo = 0;
+	hi = named->len;
+	while (lo < hi)
+	{
+		guint mid;
+
+		mid = lo + (hi - lo) / 2u;
+		if (g_array_index (named, CsNamed, mid).name < name)
+			lo = mid + 1u;
+		else
+			hi = mid;
+	}
+	if (lo >= named->len || g_array_index (named, CsNamed, lo).name != name)
+		return DYN_NO_SLOT;
+	if (lo + 1u < named->len && g_array_index (named, CsNamed, lo + 1u).name == name)
+		return DYN_NO_SLOT;
+	return g_array_index (named, CsNamed, lo).slot;
+}
+
+/* The slot a reference stands for in this world, or DYN_NO_SLOT. */
+static guint
+cs_resolve (LrgDynamicsWorld      *self,
+            const CsRef           *ref,
+            const guint           *bodies,
+            const guint           *index_of,
+            LrgDynPartnerFindFunc  find,
+            gpointer               user_data,
+            GArray               **named)
+{
+	guint slot;
+
+	if (ref->kind == CS_REF_LISTED)
+		return slot_of (self, bodies[ref->index]);
+	if (ref->kind == CS_REF_NAMED)
+	{
+		/* the caller's answer is checked like any id: a live body that
+		 * is not one of the listed ones */
+		if (find == NULL)
+			return DYN_NO_SLOT;
+		slot = slot_of (self, find (self, ref->name, user_data));
+		return (slot != DYN_NO_SLOT && index_of[slot] == G_MAXUINT) ? slot : DYN_NO_SLOT;
+	}
+	if (*named == NULL)
+	{
+		guint i;
+
+		*named = g_array_new (FALSE, FALSE, sizeof (CsNamed));
+		for (i = 0; i < self->n_slots; i++)
+		{
+			CsNamed entry;
+
+			if (!self->bodies[i].used || index_of[i] != G_MAXUINT)
+				continue;
+			entry.name = cs_state_name (&self->bodies[i]);
+			entry.slot = i;
+			g_array_append_val (*named, entry);
+		}
+		g_array_sort (*named, cs_compare_named);
+	}
+	return cs_find_by_state (*named, ref->name);
+}
+
+gboolean
+lrg_dyn_load_contact_state (LrgDynamicsWorld      *self,
+                            const guint           *bodies,
+                            guint                  n_bodies,
+                            const guint8          *data,
+                            gsize                  size,
+                            LrgDynPartnerFindFunc  find,
+                            gpointer               user_data,
+                            guint                 *dropped,
+                            GError               **error)
+{
+	g_autofree guint *index_of = NULL;
+	g_autoptr(GArray) named = NULL;
+	g_autoptr(GArray) fresh = NULL;
+	CsParsed parsed;
+	guint n_dropped;
+	guint i;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	g_return_val_if_fail (bodies != NULL || n_bodies == 0, FALSE);
+	if (dropped != NULL)
+		*dropped = 0;
+	if (self->in_substep)
+		return dyn_error (error, LRG_DYNAMICS_ERROR_STATE, "dynamics contact state cannot be loaded during a substep");
+
+	/* 1. everything that can fail, before anything changes */
+	if (!cs_parse (data, size, n_bodies, &parsed))
+		return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics contact state is invalid or truncated");
+	index_of = cs_index_list (self, bodies, n_bodies);
+	if (index_of == NULL)
+	{
+		cs_parsed_clear (&parsed);
+		return dyn_error (error, LRG_DYNAMICS_ERROR_MISSING, "dynamics contact state names an unknown body or one twice");
+	}
+
+	/* 2. the saved manifolds as manifolds of this world. One whose other
+	 *    body is not here (or cannot be told from another) is dropped:
+	 *    that pair starts cold, as a new contact does. Names are looked
+	 *    up while the world is as the caller left it. */
+	fresh = g_array_sized_new (FALSE, FALSE, sizeof (LrgDynManifold), parsed.manifolds->len);
+	n_dropped = 0;
+	for (i = 0; i < parsed.manifolds->len; i++)
+	{
+		CsManifold *cm;
+		guint sa;
+		guint sb;
+
+		cm = &g_array_index (parsed.manifolds, CsManifold, i);
+		sa = cs_resolve (self, &cm->a, bodies, index_of, find, user_data, &named);
+		sb = cs_resolve (self, &cm->b, bodies, index_of, find, user_data, &named);
+		if (sa == DYN_NO_SLOT || sb == DYN_NO_SLOT || sa == sb)
+		{
+			n_dropped++;
+			continue;
+		}
+		cm->m.a = sa;
+		cm->m.b = sb;
+		cm->m.key = pair_key (sa, sb);
+		cm->m.body_a = &self->bodies[sa].sb;
+		cm->m.body_b = &self->bodies[sb].sb;
+		g_array_append_val (fresh, cm->m);
+	}
+
+	/* 3. ranks. The first import gives every body the rank it always had
+	 *    (its slot) and the rank allocator the slot allocator's state;
+	 *    from here on the two are separate. */
+	if (!self->ordered)
+	{
+		for (i = 0; i < self->n_slots; i++)
+			self->bodies[i].order = i;
+		g_array_set_size (self->order_free, 0);
+		g_array_append_vals (self->order_free, self->free_slots->data, self->free_slots->len);
+		self->order_next = self->n_slots;
+		self->ordered = TRUE;
+	}
+	/* the allocator of the exporting world: the next body made here gets
+	 * the rank the next body made there gets */
+	g_array_set_size (self->order_free, 0);
+	g_array_append_vals (self->order_free, parsed.free_ranks->data, parsed.free_ranks->len);
+	self->order_next = parsed.order_next;
+	for (i = 0; i < n_bodies; i++)
+	{
+		const CsBody *saved;
+		DynBody *body;
+
+		saved = &g_array_index (parsed.bodies, CsBody, i);
+		body = &self->bodies[slot_of (self, bodies[i])];
+		body->order = saved->rank;
+		/* asleep with the bodies it fell asleep with; the flag itself is
+		 * rest, restored by lrg_dyn_set_body_rest() before this */
+		if (body->sleeping && saved->sleep_group != 0)
+			body->sleep_group = saved->sleep_group;
+		if (saved->has_box && body->proxy != LRG_BROADPHASE_NULL_PROXY)
+		{
+			const gfloat still[3] = { 0.0f, 0.0f, 0.0f };
+
+			lrg_broadphase_move_proxy (self->broadphase, body->proxy, saved->mn, saved->mx, still);
+		}
+	}
+	/* a partner takes the rank it has over there too: it decides which of
+	 * the two is A the next time the pair is collided */
+	for (i = 0; i < parsed.manifolds->len; i++)
+	{
+		const CsManifold *cm;
+		guint slot;
+
+		cm = &g_array_index (parsed.manifolds, CsManifold, i);
+		if (cm->m.body_a == NULL)
+			continue;   /* dropped */
+		if (cm->a.kind != CS_REF_LISTED)
+		{
+			slot = cm->m.a;
+			self->bodies[slot].order = cm->a.rank;
+		}
+		if (cm->b.kind != CS_REF_LISTED)
+		{
+			slot = cm->m.b;
+			self->bodies[slot].order = cm->b.rank;
+		}
+	}
+	/* the counters of the exporting world. The sleep group counter is
+	 * taken as it is, not as a maximum: restoring the listed sleepers'
+	 * rest numbered a group for each (lrg_dyn_set_body_rest()), numbers
+	 * the exporting world never used, and the next island to fall asleep
+	 * must get the same number on both sides. A sleeper this world holds
+	 * outside any imported list can thereby share a number with an
+	 * imported group and be woken with it; such a body is not the
+	 * exporting world's anyway. */
+	self->next_sleep_group = parsed.next_sleep_group;
+	self->accumulator = parsed.accumulator;
+
+	/* 4. the manifolds: those this world holds for the listed bodies go
+	 *    (without events: nothing parted), the saved ones come, and the
+	 *    array is back in key order with each pair's manifolds in the
+	 *    order they were saved in */
+	for (i = self->manifolds->len; i > 0; i--)
+	{
+		const LrgDynManifold *m;
+
+		m = &g_array_index (self->manifolds, LrgDynManifold, i - 1u);
+		if (index_of[m->a] != G_MAXUINT || index_of[m->b] != G_MAXUINT)
+			g_array_remove_index (self->manifolds, i - 1u);
+	}
+	g_array_append_vals (self->manifolds, fresh->data, fresh->len);
+	sort_manifolds_by_key (&self->manifolds);
+	/* the report of the last step indexed the old array */
+	g_array_set_size (self->touching, 0);
+
+	if (dropped != NULL)
+		*dropped = n_dropped;
+	cs_parsed_clear (&parsed);
+	return TRUE;
+}
+
 gboolean
 lrg_dynamics_world_body_is_active (LrgDynamicsWorld *self,
                                    guint             body_id,
@@ -4932,6 +6155,7 @@ lrg_dynamics_world_add_body (LrgDynamicsWorld     *self,
 		body->used = FALSE;
 		body->generation++;
 		g_array_append_val (self->free_slots, slot);
+		release_order (self, body);
 		self->n_bodies--;
 		return FALSE;
 	}
@@ -5002,6 +6226,7 @@ lrg_dynamics_world_remove_body (LrgDynamicsWorld *self,
 	body->alive = FALSE;
 	body->generation++;
 	g_array_append_val (self->free_slots, slot);
+	release_order (self, body);
 	self->n_bodies--;
 	return TRUE;
 }

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+created: 2026-12-16
 #+updated: 2026-12-18
-#+version: 0.18.0
+#+version: 0.18.1
 
 * LrgDestructibleStructure
 :PROPERTIES:
@@ -115,7 +115,7 @@ Both are current whenever they are asked, and neither scans the structure: the s
 - a member starts =INTACT=; states it passed through between two updates are not reported (shot and repaired within one step: nothing);
 - a loaded state and =lrg_destructible_restore()= are reported like any other change, at the next update.
 
-Nobody calls =update()= for you except [[file:building.org][LrgBuildingDestruction]] (in its step) for its own structure. The =destructible-mesh3d= component does not: a game that wants the signal for a level's structures calls =lrg_destructible_structure_update()= on them after the world's step.
+Two owners call =update()= for you: [[file:building.org][LrgBuildingDestruction]] (in its step) for its own structure, and since 0.18.1 the =destructible-mesh3d= component for a level's structures ([[#component-member-state][below]]: once per structure per fixed step, in the component phase). A structure you made yourself is yours to update. Calling it more often is harmless: a second call in the same step finds nothing to report.
 
 *** Restore and rollback
 :PROPERTIES:
@@ -183,6 +183,7 @@ The mesh functions it builds on (0.16.4):
 | =member-added= | =name=, =part= | after a member joined (the graph has grown if it stands) |
 | =member-removed= | =name=, =part= | after a member left (its part is removed) |
 | =member-state-changed= | =name=, =old_state=, =new_state= (=LrgDestructibleState=) | 0.17: from =lrg_destructible_structure_update()= only, for each member whose state is not the one last reported, in joining order |
+| =LrgDestructibleMeshComponent::member-state-changed= | =old_state=, =new_state= | 0.18.1, on the component: the same report for the entity's own member ([[#component-member-state][below]]) |
 
 ** The destructible-mesh3d component
 :PROPERTIES:
@@ -193,6 +194,46 @@ Entities whose =destructible-mesh3d= component names the same =structure= are me
 - an entity joining later *bonds into the standing structure* (before, it stood alone as =structure/GUID=); its =anchors= boxes anchor its own part, and the structure keeps the =strength-scale= it stood with;
 - a member leaving the world *takes only its own part out*; the other members stand on (before, the whole structure was taken out and rebuilt without it at the next fixed update); the last member out takes the structure out of the destruction world;
 - =lrg_destructible_mesh_component_get_destructible_structure()= gives the structure (=NULL= without one) and =lrg_destructible_mesh_component_get_member_name()= the entity's member name.
+
+*** Member states from the component
+:PROPERTIES:
+:CUSTOM_ID: component-member-state
+:END:
+Since 0.18.1 the component steps its structure's reports and passes its own member's on:
+
+- *Who asks, and when.* In every fixed step, the first member component of a standing structure to run its fixed update calls =lrg_destructible_structure_update()= for it; the others see that the step is served (the world's fixed time is the stamp) and do nothing. Components run before the step's physics and before the world's destruction step, so what one fixed step's damage did is reported *at the start of the next fixed step*: no damage is being applied, neither the destruction nor the dynamics world is stepping, and no physics callback is on the stack. Damage that game code applies in the component phase after the structure was served is reported one step later too. Before 0.18.1 nothing asked, and a level's structures never emitted =member-state-changed=.
+- *Order.* Structures are served in the order the entity tree reaches their first active member (the fixed-update order of the world), the members of one structure in the order they joined. Two worlds given the same inputs report the same changes in the same steps.
+- *The component's signal.* =LrgDestructibleMeshComponent::member-state-changed (old_state, new_state)= is this entity's member's share of the structure's signal: connect to the component of the wall you care about, at any time (before it joined too), and read =lrg_destructible_mesh_component_get_member_name()= and the structure's =get_member_integrity()= in the handler for more. A component without a =structure= has a destructible of its own and does not emit it; watch that destructible's =state-changed=.
+- *Entities coming and going.* Whichever member runs first serves the structure, so despawning the one that did so far changes nothing. A handler may despawn any member, its own entity included, damage or restore members; the component reads nothing of the structure after the call returns.
+- *Limits.* A structure none of whose member entities is active (or whose world is paused) is not asked until one is; the last state reached is then reported once. A repair made between two steps is reported by the next step.
+
+#+begin_src c
+static void
+on_wall_state (LrgDestructibleMeshComponent *wall,
+               LrgDestructibleState          old_state,
+               LrgDestructibleState          new_state,
+               gpointer                      user_data)
+{
+	LrgDestructibleStructure *house = lrg_destructible_mesh_component_get_destructible_structure (wall);
+	const gchar              *name = lrg_destructible_mesh_component_get_member_name (wall);
+
+	if (new_state == LRG_DESTRUCTIBLE_STATE_DESTROYED)
+		g_print ("%s is down\n", name);
+	else
+		g_print ("%s: %.0f %% stands\n", name, 100.0 * lrg_destructible_structure_get_member_integrity (house, name));
+}
+
+/* @entity came from a level; its node has a destructible: block with a
+ * structure name */
+static void
+watch_wall (LrgEntity3D *entity)
+{
+	LrgComponent *wall = lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_MESH_COMPONENT);
+
+	if (wall != NULL)
+		g_signal_connect (wall, "member-state-changed", G_CALLBACK (on_wall_state), NULL);
+}
+#+end_src
 
 ** Worked examples
 :PROPERTIES:
@@ -370,7 +411,8 @@ The per member figures cost nothing per step by themselves. =lrg_destructible_st
 - *The ground does not move*: a structure prepared with its default ground keeps that height for members that join later; give members below it an anchor box.
 - *Strength scale is the structure's*: a member does not bring its own (the component ignores a late joiner's =strength-scale=).
 - *Members bond to what stands when they join*: built onto a damaged wall, a member is not bonded to the missing chunks until they stand again (a restore of the wall or of the whole structure mends those bonds, 0.17).
-- *=member-state-changed= needs =lrg_destructible_structure_update()=*: nothing is emitted without it, and nothing between two calls is remembered but the last state.
+- *=member-state-changed= needs =lrg_destructible_structure_update()=*: nothing is emitted without it, and nothing between two calls is remembered but the last state. The building bridge and (0.18.1) the =destructible-mesh3d= component call it for their structures; for one of your own, call it once per fixed step after the world's step.
+- *A level's reports come one fixed step after the damage*: the component asks in the component phase, which runs before that step's destruction step.
 - *A repaired member is not safe from what is falling*: debris and clusters of other members come down on it as on anything else.
 - *Signal handlers may change the structure*: =member-removed= and the world's =state-changed= run while a member leaves; the component copes with a handler despawning other members, and code of your own that holds a member name across the call should copy it first.
 
@@ -396,6 +438,10 @@ Nodes with the same =structure= name in their =destructible-mesh3d= component (o
 - *component-late-join*: entities joining a standing structure bonded into it (one destructible in the world), members named by entity name without GUIDs, a taken name falling back to =member-<part>=, and a member leaving taking only its part;
 - *component-reentrant-leave*: a =member-removed= handler despawning the other member while the first leaves (the record goes away under the outer leave), the structure leaving the world;
 - *component-refused-join*: a join refused for a GUID already a member changing nothing (the ground anchor, the strength scale, the part count);
+- *component-member-state* (0.18.1): a level description's two-entity tower; a queued blast on the upper member is delivered by fixed step k and its component reports once in step k + 1 (intact to the state the getter gives), the lower member's component says nothing, later reports chain from the last state named, the structure itself emitted exactly as often, and a repair between two steps is reported by the next step and not by the call;
+- *component-member-state/two-worlds*: the same script in two worlds: the same reports at the same steps and the same mesh bytes;
+- *component-member-state/once-per-step*: a component between the two members in the tree blasts the upper one in its fixed update of step T (after the structure was served for that step): reported in step T + 1, not by the upper member's fixed update of step T;
+- *component-member-state/removal*: the member that served the structure despawned between steps (the other one serves it); a handler despawning the other member while the structure reports, then a repair reported by the member left; a handler despawning its own entity;
 - *restore/undamaged*: restoring a whole member changes no part, chunk or bond record and leaves no debris; the house stands and nothing is reported;
 - *restore/damaged*: a wall with nine of twelve chunks shot away is whole again in place (same part, chunks and graph size, static bodies, rest poses, no shards, no debris pieces), its revision moved and the others' did not, and floor and roof are byte for byte what they were (chunk state, health, pose, body, node, and every bond that does not end at the wall);
 - *restore/partly-fallen*: the wall's top fell in one cluster with the roof: the wall stands again, the floor is untouched byte for byte, the roof keeps falling with every chunk where it was on a new dynamic body, no bond joins wall and roof, and the debris manager holds exactly the roof's cluster;
@@ -404,6 +450,8 @@ Nodes with the same =structure= name in their =destructible-mesh3d= component (o
 - *restore/beside-damage*: a wall joins a floor whose middle is shot away (five wall-over-missing-floor pairs get latent bonds); restoring the floor anchors it again and gives the graph of a house built whole, bond for bond in the same order, without a bond added;
 - *restore/state-round-trip*: a state from before a repair loads after it and saves the same bytes again, the state from after it likewise, and a rollback of the whole destruction world across the repair followed by the same repair ends in the same world checksum and mesh bytes;
 - *restore/two-peers*: two runs with shots and repairs at the same ticks end with the same mesh bytes and world checksum;
+- *restore/same-as-0.18.0* (0.18.1): a script of five repairs (a damaged wall, a wall out of a cluster it shared with the roof, the roof while it falls, both again after another shot) and 25 more steps: the SHA-256 of the mesh's state after each repair and of mesh and world at the end equal those printed by the same test linked against the 0.18.0 library (x86-64; skipped elsewhere), and the solver's islands are current after each repair;
+- *restore/perf* (0.18.1): one 100-chunk member of a 2000-chunk, 10144-bond structure shot and restored twelve times, the time printed (about 2 ms; 0.18.0: about 7 ms) and asserted under 250 ms;
 - *restore/refused*: an unknown member, a =NULL= name, an unknown part (=NOT_FOUND=), a member that left (=NOT_FOUND= by name, =INVALID_ARGUMENT= by part) leave the state bytes unchanged; before the structure stands a restore does nothing and the figures say whole;
 - *member-state-signal*: nothing is emitted while damage is applied, 30 steps run or members are restored; one update then reports wall and roof in joining order with the states the getters give, once; a state passed through between two updates is not reported; a handler that removes a later member suppresses that member's report; a loaded state and a whole-structure restore are reported; the integrity getter equals the figure worked out from the chunks after every step;
 - *member-integrity*: a worn roof (no chunk lost) is =DAMAGED= with an integrity between 0 and 1 equal to the worn health over the full health; a restore makes it 1.

@@ -79,6 +79,13 @@ struct _LrgStressSolver
 	guint    iterations;
 	gdouble  strength_scale;
 	guint    max_breaks;
+	/* TRUE while the cached stress of some whole bond may differ from
+	 * what bond_stress() gives for its present impulse, frame and the
+	 * present strength scale: a frame or the scale changed after the
+	 * last solve. Loading a state recomputes every whole bond's stress,
+	 * and so do the calls that put nodes and bonds back
+	 * (refresh_stale_stress()), which must leave what a load leaves. */
+	gboolean stress_stale;
 };
 
 enum
@@ -220,6 +227,8 @@ lrg_stress_solver_set_property (GObject      *object,
 		self->iterations = g_value_get_uint (value);
 		break;
 	case PROP_STRENGTH_SCALE:
+		if (self->strength_scale != g_value_get_double (value))
+			self->stress_stale = TRUE;
 		self->strength_scale = g_value_get_double (value);
 		break;
 	case PROP_MAX_BREAKS:
@@ -304,6 +313,7 @@ lrg_stress_solver_clear (LrgStressSolver *self)
 	g_array_set_size (self->nodes, 0);
 	g_array_set_size (self->bonds, 0);
 	g_array_set_size (self->island_support, 0);
+	self->stress_stale = FALSE;
 }
 
 /* ==========================================================================
@@ -546,6 +556,9 @@ lrg_stress_solver_set_bond_frame (LrgStressSolver *self,
 	memcpy (bd->c, centroid, sizeof (bd->c));
 	for (k = 0; k < 3; k++)
 		bd->n[k] = normal[k] / len;
+	/* a whole bond's stresses were worked out for its old normal */
+	if (!bd->broken)
+		self->stress_stale = TRUE;
 }
 
 gboolean
@@ -947,6 +960,7 @@ lrg_stress_solver_solve (LrgStressSolver *self)
 		memcpy (bd->l, x + 6 * i + 3, 3 * sizeof (gdouble));
 		bond_stress (self, bd);
 	}
+	self->stress_stale = FALSE;
 }
 
 gboolean
@@ -1174,7 +1188,109 @@ lrg_stress_solver_reset (LrgStressSolver *self)
 		memcpy (b->c, b->rest_c, sizeof (b->c));
 		memcpy (b->n, b->rest_n, sizeof (b->n));
 	}
+	self->stress_stale = FALSE;
 	lrg_stress_solver_update_islands (self);
+}
+
+/* ==========================================================================
+ * Putting nodes and bonds back (0.18)
+ *
+ * What a repair needs: a node present again where it was added, a bond
+ * back in its frame without impulse, a broken bond whole again. Each
+ * call leaves the solver as loading a saved state with exactly these
+ * fields rewritten would (tests/test-stress-solver.c keeps that rewrite
+ * as its reference and compares bytes, stresses, islands and the next
+ * hundred solves), but touches only its own node or bond.
+ * ========================================================================== */
+
+/* refresh_stale_stress:
+ * Loading a state works every whole bond's stresses out again from its
+ * impulse and its present frame. They equal the cached ones unless a
+ * frame or the strength scale changed since the last solve; only then is
+ * there anything to do, and it is done once (the first call of a repair
+ * pays for it, the others find the flag clear). */
+static void
+refresh_stale_stress (LrgStressSolver *self)
+{
+	guint i;
+
+	if (!self->stress_stale)
+		return;
+	for (i = 0; i < self->bonds->len; i++)
+	{
+		Bond *bd = &g_array_index (self->bonds, Bond, i);
+
+		if (!bd->broken)
+			bond_stress (self, bd);
+	}
+	self->stress_stale = FALSE;
+}
+
+gboolean
+lrg_stress_solver_restore_node (LrgStressSolver *self,
+                                guint            node,
+                                gboolean         anchored)
+{
+	Node *n;
+
+	g_return_val_if_fail (LRG_IS_STRESS_SOLVER (self), FALSE);
+	if ((n = get_node (self, node)) == NULL)
+		return FALSE;
+	refresh_stale_stress (self);
+	/* present, where it was added, carrying its own weight only; mass
+	 * and inertia never changed. Its bonds are the caller's to mend. */
+	n->removed = FALSE;
+	n->anchored = anchored;
+	memset (n->force, 0, sizeof (n->force));
+	memcpy (n->x, n->rest_x, sizeof (n->x));
+	node_refresh (n);
+	return TRUE;
+}
+
+gboolean
+lrg_stress_solver_reset_bond (LrgStressSolver *self,
+                              guint            bond)
+{
+	Bond *bd;
+
+	g_return_val_if_fail (LRG_IS_STRESS_SOLVER (self), FALSE);
+	if (bond >= self->bonds->len)
+		return FALSE;
+	refresh_stale_stress (self);
+	bd = &g_array_index (self->bonds, Bond, bond);
+	/* the frame it was added with, nothing accumulated: without impulse
+	 * every stress is zero, whole or broken */
+	memcpy (bd->c, bd->rest_c, sizeof (bd->c));
+	memcpy (bd->n, bd->rest_n, sizeof (bd->n));
+	memset (bd->j, 0, sizeof (bd->j));
+	memset (bd->l, 0, sizeof (bd->l));
+	bd->load = 0.0;
+	bd->tension = 0.0;
+	bd->compression = 0.0;
+	bd->shear_stress = 0.0;
+	return TRUE;
+}
+
+gboolean
+lrg_stress_solver_mend_bond (LrgStressSolver *self,
+                             guint            bond)
+{
+	Bond *bd;
+
+	g_return_val_if_fail (LRG_IS_STRESS_SOLVER (self), FALSE);
+	if (bond >= self->bonds->len)
+		return FALSE;
+	bd = &g_array_index (self->bonds, Bond, bond);
+	/* a whole bond keeps what it carries */
+	if (!bd->broken)
+		return TRUE;
+	/* a bond holds nothing to a node that is not there (a removed node
+	 * has no mass in the solve: it would act as an anchor) */
+	if (g_array_index (self->nodes, Node, bd->a).removed || g_array_index (self->nodes, Node, bd->b).removed)
+		return FALSE;
+	lrg_stress_solver_reset_bond (self, bond);
+	bd->broken = FALSE;
+	return TRUE;
 }
 
 void
@@ -1308,6 +1424,7 @@ lrg_stress_solver_load_state (LrgStressSolver  *self,
 		else
 			bond_stress (self, b);
 	}
+	self->stress_stale = FALSE;
 	lrg_stress_solver_update_islands (self);
 	return TRUE;
 

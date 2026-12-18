@@ -166,6 +166,30 @@ What a load guarantees:
 - Peers that load the same state go on alike tick for tick, whatever each did before the load (loose bodies are removed last part first and rebuilt first part first, so they get the same dynamics slots).
 - A run that loaded goes on exactly like one that never loaded while the loose parts are in the air or asleep. A loose part that is still rocking on the ground at the moment of the load is rebuilt with the same pose, velocity and rest counters, but the dynamics world's contact cache for it is no part of any state and starts empty: that part's pose can differ in the last bits afterwards. The vehicle's own state (health, flags, dents) is exact either way.
 
+*** Snapshot: the loose parts for another process (0.18.1)
+:PROPERTIES:
+:CUSTOM_ID: vehicle-snapshot
+:END:
+A state is loaded beside the debris manager's state, into the world it came from. A late joiner in a replicated game gets the vehicle alone, in another process: =LrgVehicleDamage= implements =LrgDestructible::save_snapshot= / =load_snapshot= for that ([[file:destructible.org::#destructible-snapshot][the interface]]; [[file:../mmo/destruction-replication.org][replication]] sends these blocks). A snapshot is
+
+| Field | Content |
+|-------+---------|
+| magic, version | ="LRVP"= (=u32= 0x5056524c), =u32= 1 |
+| own state | =u32= length + the =LrgSimStateful= bytes described above |
+| debris records | =u32= length + =lrg_debris_manager_save_owner()= of the vehicle's id ([[file:debris.org::#debris-owner-records][layout]]): each loose part's age, sleep time, settled flag and lifetime; length 0 outside a world |
+| exact poses | =u32= count, then per loose part with a body, in part order: its index (=u32=), centre of mass (3 =f32=) and orientation (4 =f32=) exactly as the dynamics world stores them |
+| contact state | =u32= length + the dynamics world's [[file:../physics/dynamics.org::#contact-state][contact state]] of those bodies in that order; length 0 without a dynamics world |
+| checksum | 64-bit FNV-1a of everything before it |
+
+What a snapshot load guarantees:
+
+- A client that loads it holds the sender's vehicle on that tick: health, flags, dents, every detached part where the sender has it (=lrg_vehicle_damage_get_part_transform()= bit for bit), each part's debris record.
+- From that tick on it steps like the sender with no further data, whatever the parts are doing when the snapshot is taken: in the air, tumbling on the road and on each other (the contact state: manifolds, warm-start impulses, pair and solve order), or asleep; through freezing, fading and removal by the debris manager. The client's dynamics world may hold the bodies in other slots than the sender's.
+- The bytes are untrusted: container, counts, part indices (rising, of this vehicle), poses (finite, a rotation, within rounding of the state's pose), the debris records and the contact state are all checked before anything changes, and a load that fails later puts back what was there. A refused snapshot changes nothing, a pile of loose parts in contact included.
+- The existing slot rule of the state code is kept: the loose bodies of now are removed last part first, the snapshot's are built first part first.
+
+Not in it: the vehicle's own pose and speed (they belong to the =LrgVehicle=; replicate them like any vehicle and call =lrg_vehicle_damage_sync_pose()=), and the handling (it follows from the state when a baseline was captured).
+
 One thread owns a damage model, its vehicle and its world.
 
 ** A worked example
@@ -310,7 +334,8 @@ truck_new (LrgVehicle        *vehicle,
 - One event reaches every vehicle within its radius with its full energy at each one's nearest point: two cars in a crash each take the reduced-mass energy.
 - The steering pull is added to the input, not to the physics; =LrgVehicle= does not use wheel friction for its motion.
 - At most 64 parts and 8 wheel parts; parts cannot be removed.
-- A loose part still in contact and awake at the moment of a state load can differ in the last bits from a run that never loaded (see [[#determinism][above]]).
+- A loose part still in contact and awake at the moment of a *state* load can differ in the last bits from a run that never loaded (see [[#determinism][above]]): states do not carry the dynamics world's contact state. A [[#vehicle-snapshot][snapshot]] does (0.18.1), and a client that loads one stays exact.
+- A snapshot does not carry the vehicle's pose; and a loose part's contact with a body of another destructible is carried only when that body is in step on the receiving side at the moment of loading.
 
 ** Tests
 :PROPERTIES:
@@ -338,6 +363,9 @@ truck_new (LrgVehicle        *vehicle,
 | =/vehicle-damage/state/loaded-like-unloaded= | a run that loaded (parts in the air, parts asleep) equals one that never did |
 | =/vehicle-damage/state/handling-follows= | a load pushes the loaded handling |
 | =/vehicle-damage/state/refused= | every truncation, a wrong magic, an impossible health, another part list and another shell are refused and change nothing |
+| =/vehicle-damage/snapshot/late-joiner= | three clients (each with bodies of its own, so every part's body sits in another slot) load the server's snapshot mid-crash: parts in flight (tick 41), all down and tumbling in contact (tick 70), asleep (tick 199). Each equals the server on that tick (state checksum, debris records, transforms bit for bit, the same snapshot back) and after every tick to 900, when the debris manager has removed every part |
+| =/vehicle-damage/snapshot/refused= | every truncation, flipped bytes, a shortened contact state with the checksum made right, another version, state bytes: refused; the client (which has a pile of its own parts in contact) saves what it saved before, holds the bodies it held and steps like its twin; the real bytes still load |
+| =/vehicle-damage/snapshot/bare= | without a world: the snapshot is the state and round trips |
 
 =vehicle-damage --self-test= runs the example's script headless twice (equal checksums every frame) and checks its outcome.
 

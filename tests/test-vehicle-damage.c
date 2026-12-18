@@ -1609,6 +1609,401 @@ test_state_refused (void)
 	                   lrg_vehicle_damage_get_part_max_health (damage, "roof"));
 }
 
+/* ==========================================================================
+ * Snapshot (0.18.1): the loose parts for another process
+ * ========================================================================== */
+
+/* snap_init:
+ * A run on rough ground (parts that slide come to rest), the derby
+ * script of run_tick(). */
+static void
+snap_init (Run *r)
+{
+	g_autoptr(LrgDestructionMaterial) metal = lrg_destruction_material_new_preset ("metal", NULL);
+	g_autoptr(LrgVehicle)             vehicle = lrg_vehicle_new ();
+	g_autoptr(GError)                 error = NULL;
+
+	/* loose parts live 8 s and fade for 1 s (the manager's default): the
+	 * run covers their removal */
+	g_assert_nonnull (metal);
+	g_object_set (metal, "debris-lifetime", 8.0, NULL);
+	scene_init (&r->scene, TRUE);
+	g_assert_true (lrg_dynamics_world_set_material (r->scene.dynamics, 0.0f, 0.9f, NULL));
+	lrg_vehicle_setup_standard_wheels (vehicle, 2.5f, 1.6f, 0.35f);
+	r->damage = lrg_vehicle_damage_new_box_body ("car", vehicle, metal, NULL, 10, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (r->damage);
+	r->vehicle = vehicle;   /* borrowed: the damage model holds it */
+	lrg_vehicle_set_position (r->vehicle, 0.0f, 0.35f, 0.0f);
+	g_assert_true (lrg_destruction_world_add (r->scene.world, LRG_DESTRUCTIBLE (r->damage), NULL));
+}
+
+/* snap_tick:
+ * A tick of a side that only follows: no crash, no blast. */
+static void
+snap_tick (Run *r)
+{
+	lrg_vehicle_damage_sync_pose (r->damage);
+	scene_step (&r->scene);
+}
+
+static GBytes *
+snap_records (Run *r)
+{
+	return lrg_debris_manager_save_owner (lrg_destruction_world_get_debris_manager (r->scene.world), "car");
+}
+
+/* snap_equal:
+ * The vehicle's state (health, flags, dents, every loose part's pose,
+ * velocity and rest), its pieces' debris records, and the loose bodies'
+ * stored poses bit for bit. */
+static gboolean
+snap_equal (Run *a,
+            Run *b)
+{
+	g_autoptr(GBytes) ra = snap_records (a);
+	g_autoptr(GBytes) rb = snap_records (b);
+	LrgDebrisManager *da = lrg_destruction_world_get_debris_manager (a->scene.world);
+	LrgDebrisManager *db = lrg_destruction_world_get_debris_manager (b->scene.world);
+	guint             i;
+
+	if (checksum_of (a->damage) != checksum_of (b->damage) || !g_bytes_equal (ra, rb))
+		return FALSE;
+	for (i = 0; i < lrg_vehicle_damage_get_n_parts (a->damage); i++)
+	{
+		guint  pa = lrg_debris_manager_find_piece (da, "car", i);
+		guint  pb = lrg_debris_manager_find_piece (db, "car", i);
+		gfloat ma[16];
+		gfloat mb[16];
+
+		if ((pa == 0) != (pb == 0))
+			return FALSE;
+		if (pa == 0)
+			continue;
+		if (!lrg_dynamics_world_get_transform (a->scene.dynamics, lrg_debris_manager_get_piece_body (da, pa), ma, NULL) ||
+		    !lrg_dynamics_world_get_transform (b->scene.dynamics, lrg_debris_manager_get_piece_body (db, pb), mb, NULL) ||
+		    memcmp (ma, mb, sizeof (ma)) != 0)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* What the loose parts are doing. */
+typedef enum
+{
+	SNAP_AIRBORNE,   /* parts in flight, well above the ground */
+	SNAP_CONTACT,    /* all down, touching and still moving */
+	SNAP_REST        /* all asleep */
+} SnapMoment;
+
+static gboolean
+snap_moment_is (Run        *r,
+                SnapMoment  moment)
+{
+	LrgDebrisManager  *debris = lrg_destruction_world_get_debris_manager (r->scene.world);
+	g_autoptr(GArray)  ids = lrg_debris_manager_get_piece_ids (debris);
+	guint              awake = 0;
+	guint              flying = 0;
+	guint              i;
+
+	if (ids->len < 2)
+		return FALSE;
+	for (i = 0; i < ids->len; i++)
+	{
+		guint    body = lrg_debris_manager_get_piece_body (debris, g_array_index (ids, guint, i));
+		gboolean sleeping = FALSE;
+		gfloat   at[3] = { 0.0f, 0.0f, 0.0f };
+
+		if (lrg_dynamics_world_get_sleeping (r->scene.dynamics, body, &sleeping, NULL) && !sleeping)
+			awake++;
+		/* no part lying or standing on the ground has its middle this
+		 * high: this one is off the ground */
+		if (lrg_dynamics_world_get_position (r->scene.dynamics, body, at, NULL) && at[1] > 0.9f)
+			flying++;
+	}
+	switch (moment)
+	{
+	case SNAP_AIRBORNE:
+		return flying >= 2;
+	case SNAP_CONTACT:
+		return flying == 0 && awake >= 2 && lrg_dynamics_world_get_manifold_count (r->scene.dynamics) >= 2;
+	case SNAP_REST:
+	default:
+		return awake == 0;
+	}
+}
+
+/* A client that loads a vehicle's snapshot mid-crash is the server's copy
+ * on that tick and after every step that follows, to the end of the
+ * parts' debris lives, with no further data: taken with the parts in the
+ * air, with them tumbling on the ground and on each other (the dynamics
+ * world's contact state travels), and with them asleep. Each client
+ * holds the bodies in other slots than the server (its world never saw
+ * the parts leave one by one). */
+static void
+test_snapshot_late_joiner (void)
+{
+	Run               server;
+	Run               clients[3];
+	gboolean          joined[3] = { FALSE, FALSE, FALSE };
+	guint             joined_at[3] = { 0, 0, 0 };
+	g_autoptr(GError) error = NULL;
+	guint             most_pieces = 0;
+	guint             t;
+	guint             k;
+
+	snap_init (&server);
+	for (k = 0; k < 3; k++)
+	{
+		g_autoptr(LrgPhysicsShape) pebble = lrg_physics_shape_new_sphere (0.1f);
+		const gfloat               far_away[3] = { 300.0f, 0.5f, 300.0f };
+		guint                      j;
+
+		/* bodies of the client's own in the slots the server's parts
+		 * have: every part's body gets another slot there */
+		snap_init (&clients[k]);
+		for (j = 0; j <= k; j++)
+		{
+			guint own = 0;
+
+			g_assert_true (lrg_dynamics_world_add_body (clients[k].scene.dynamics, pebble, LRG_DYNAMICS_BODY_STATIC, 0.0f,
+			                                            far_away, NULL, &own, NULL));
+		}
+	}
+
+	for (t = 0; t < 900; t++)
+	{
+		run_tick (&server, t);
+		most_pieces = MAX (most_pieces,
+		                   lrg_debris_manager_get_piece_count (lrg_destruction_world_get_debris_manager (server.scene.world)));
+		for (k = 0; k < 3; k++)
+		{
+			if (joined[k])
+			{
+				snap_tick (&clients[k]);
+				if (!snap_equal (&server, &clients[k]))
+					g_error ("client %u (joined at tick %u) parted from the server at tick %u", k, joined_at[k], t);
+				continue;
+			}
+			/* after the last scripted event, at the first tick the parts
+			 * are doing what this client waits for */
+			if (t > 40 && snap_moment_is (&server, (SnapMoment) k))
+			{
+				g_autoptr(GBytes) snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (server.damage));
+				guint             body_s;
+				guint             body_c;
+
+				g_assert_false (snap_equal (&server, &clients[k]));
+				g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (clients[k].damage), snapshot, &error));
+				g_assert_no_error (error);
+				g_assert_true (snap_equal (&server, &clients[k]));
+				g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (clients[k].scene.dynamics), ==,
+				                  lrg_dynamics_world_get_manifold_count (server.scene.dynamics));
+				/* what it would send on is what it was sent */
+				{
+					g_autoptr(GBytes) again = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (clients[k].damage));
+
+					g_assert_true (g_bytes_equal (snapshot, again));
+				}
+				/* same parts, other bodies */
+				body_s = lrg_debris_manager_get_piece_body (
+					lrg_destruction_world_get_debris_manager (server.scene.world),
+					lrg_debris_manager_find_piece (lrg_destruction_world_get_debris_manager (server.scene.world), "car",
+					                               0));
+				body_c = lrg_debris_manager_get_piece_body (
+					lrg_destruction_world_get_debris_manager (clients[k].scene.world),
+					lrg_debris_manager_find_piece (lrg_destruction_world_get_debris_manager (clients[k].scene.world),
+					                               "car", 0));
+				g_assert_cmpuint (body_s, !=, body_c);
+				joined[k] = TRUE;
+				joined_at[k] = t;
+				g_test_message ("client %u joined at tick %u", k, t);
+			}
+		}
+	}
+	/* all three moments came, in that order, and the run went on until
+	 * the debris manager had removed every part */
+	g_assert_true (joined[SNAP_AIRBORNE] && joined[SNAP_CONTACT] && joined[SNAP_REST]);
+	g_assert_cmpuint (joined_at[SNAP_AIRBORNE], <, joined_at[SNAP_CONTACT]);
+	g_assert_cmpuint (joined_at[SNAP_CONTACT], <, joined_at[SNAP_REST]);
+	g_assert_cmpuint (most_pieces, >=, 3);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_count (lrg_destruction_world_get_debris_manager (server.scene.world)),
+	                  ==, 0);
+	for (k = 0; k < 3; k++)
+	{
+		g_assert_true (snap_equal (&server, &clients[k]));
+		g_assert_cmpuint (lrg_debris_manager_get_piece_count (
+		                      lrg_destruction_world_get_debris_manager (clients[k].scene.world)), ==, 0);
+		run_clear (&clients[k]);
+	}
+	run_clear (&server);
+}
+
+static guint64
+snap_fnv1a (const guint8 *data,
+            gsize         size)
+{
+	guint64 h = G_GUINT64_CONSTANT (0xcbf29ce484222325);
+	gsize   i;
+
+	for (i = 0; i < size; i++)
+	{
+		h ^= data[i];
+		h *= G_GUINT64_CONSTANT (0x100000001b3);
+	}
+	return h;
+}
+
+/* Untrusted bytes: every truncation, flipped bytes, a block cut out with
+ * the checksum made right again, another vehicle's snapshot: all refused,
+ * and the client (state, debris records, bodies, what it would save)
+ * is as it was. The client has loose parts of its own in contact when
+ * the bad bytes come, so "as it was" includes a pile. */
+static void
+test_snapshot_refused (void)
+{
+	Run                server;
+	Run                client;
+	Run                twin;
+	g_autoptr(GBytes)  snapshot = NULL;
+	g_autoptr(GBytes)  before = NULL;
+	g_autoptr(GBytes)  after = NULL;
+	g_autoptr(GError)  error = NULL;
+	g_autofree guint8 *work = NULL;
+	const guint8      *data;
+	gsize              size = 0;
+	gsize              cut;
+	guint              bodies_before;
+	guint              t;
+
+	snap_init (&server);
+	snap_init (&client);
+	snap_init (&twin);
+	for (t = 0; t < 60 || !snap_moment_is (&server, SNAP_CONTACT); t++)
+	{
+		g_assert_cmpuint (t, <, 400);
+		run_tick (&server, t);
+	}
+	/* the client and its twin: the same crash, cut short (other parts
+	 * loose, elsewhere) */
+	for (t = 0; t < 30; t++)
+	{
+		run_tick (&client, t);
+		run_tick (&twin, t);
+	}
+	g_assert_true (snap_equal (&client, &twin));
+	g_assert_false (snap_equal (&server, &client));
+
+	snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (server.damage));
+	data = g_bytes_get_data (snapshot, &size);
+	before = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (client.damage));
+	bodies_before = lrg_dynamics_world_get_body_count (client.scene.dynamics);
+
+#define REFUSED(bytes_, what) \
+	G_STMT_START { \
+		if (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (client.damage), (bytes_), &error)) \
+			g_error ("a vehicle snapshot with %s was accepted", (what)); \
+		g_assert_nonnull (error); \
+		g_clear_error (&error); \
+	} G_STMT_END
+
+	/* every shorter length */
+	for (cut = 1; cut <= size; cut++)
+	{
+		g_autoptr(GBytes) bad = g_bytes_new (data, size - cut);
+
+		REFUSED (bad, "a truncated end");
+	}
+	/* a flipped byte every 23 bytes, and each of the last 64 */
+	work = g_malloc (size);
+	for (cut = 0; cut < size; cut += (cut + 64 >= size) ? 1 : 23)
+	{
+		g_autoptr(GBytes) bad = NULL;
+
+		memcpy (work, data, size);
+		work[cut] ^= 0x5a;
+		bad = g_bytes_new (work, size);
+		REFUSED (bad, "a flipped byte");
+	}
+	/* bytes cut out before the checksum (the end of the contact state),
+	 * the checksum made right: the blocks' own checks refuse it */
+	for (cut = 4; cut <= 44; cut += 8)
+	{
+		guint64           sum;
+		g_autoptr(GBytes) bad = NULL;
+
+		memcpy (work, data, size - cut - 8);
+		sum = GUINT64_TO_LE (snap_fnv1a (work, size - cut - 8));
+		memcpy (work + size - cut - 8, &sum, 8);
+		bad = g_bytes_new (work, size - cut);
+		REFUSED (bad, "a shortened contact state");
+	}
+	/* another version, the checksum made right */
+	{
+		guint32           version = GUINT32_TO_LE (2);
+		guint64           sum;
+		g_autoptr(GBytes) bad = NULL;
+
+		memcpy (work, data, size);
+		memcpy (work + 4, &version, 4);
+		sum = GUINT64_TO_LE (snap_fnv1a (work, size - 8));
+		memcpy (work + size - 8, &sum, 8);
+		bad = g_bytes_new (work, size);
+		REFUSED (bad, "another version");
+	}
+	/* a fractured mesh's kind of bytes: not a vehicle snapshot at all */
+	{
+		g_autoptr(GBytes) bad = state_of (server.damage);
+
+		REFUSED (bad, "state bytes instead");
+	}
+#undef REFUSED
+
+	/* nothing changed: the client would save what it would have saved,
+	 * holds the bodies it held, and goes on like its twin */
+	after = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (client.damage));
+	g_assert_true (g_bytes_equal (before, after));
+	g_assert_cmpuint (lrg_dynamics_world_get_body_count (client.scene.dynamics), ==, bodies_before);
+	g_assert_true (snap_equal (&client, &twin));
+	for (t = 30; t < 200; t++)
+	{
+		run_tick (&client, t);
+		run_tick (&twin, t);
+		g_assert_true (snap_equal (&client, &twin));
+	}
+
+	/* and the real bytes still load into it */
+	g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (client.damage), snapshot, &error));
+	g_assert_no_error (error);
+	g_assert_true (snap_equal (&server, &client));
+
+	run_clear (&twin);
+	run_clear (&client);
+	run_clear (&server);
+}
+
+/* Without a world, and without a dynamics world: the snapshot is the
+ * state (no records, no poses, no contacts) and round trips. */
+static void
+test_snapshot_bare (void)
+{
+	LrgVehicleDamage  *a = new_car ("car", NULL);
+	LrgVehicleDamage  *b = new_car ("car", NULL);
+	g_autoptr(GBytes)  snapshot = NULL;
+	g_autoptr(GError)  error = NULL;
+
+	lrg_vehicle_damage_damage_part (a, "front_bumper", 1.0e9);
+	lrg_vehicle_damage_damage_part (a, "engine", 40.0);
+	g_assert_cmpuint (checksum_of (a), !=, checksum_of (b));
+	snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (a));
+	g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (b), snapshot, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (checksum_of (a), ==, checksum_of (b));
+	g_assert_true (lrg_vehicle_damage_is_part_detached (b, 0));
+	g_object_unref (a);
+	g_object_unref (b);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1633,6 +2028,9 @@ main (int   argc,
 	g_test_add_func ("/vehicle-damage/state/loaded-like-unloaded", test_state_loaded_like_unloaded);
 	g_test_add_func ("/vehicle-damage/state/handling-follows", test_state_handling_follows);
 	g_test_add_func ("/vehicle-damage/state/refused", test_state_refused);
+	g_test_add_func ("/vehicle-damage/snapshot/late-joiner", test_snapshot_late_joiner);
+	g_test_add_func ("/vehicle-damage/snapshot/refused", test_snapshot_refused);
+	g_test_add_func ("/vehicle-damage/snapshot/bare", test_snapshot_bare);
 
 	return g_test_run ();
 }

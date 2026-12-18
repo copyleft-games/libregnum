@@ -1023,6 +1023,7 @@ SOURCES := \
 	src/shading/lrg-noise.c \
 	src/voxel/lrg-voxel-types.c \
 	src/voxel/lrg-voxel-chunk.c \
+	src/voxel/lrg-voxel-chunk-snapshot.c \
 	src/voxel/lrg-voxel-source.c \
 	src/voxel/lrg-voxel-volume.c \
 	src/voxel/lrg-voxel-block-registry.c \

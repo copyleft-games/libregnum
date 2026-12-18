@@ -148,6 +148,8 @@ rubble_records_arrived (LrgDestructionWorld  *world,
 }
 #+end_src
 
+Since 0.18.1 two owners put their records into their snapshots: =LrgDestructibleMesh= (tag = the body's tag) and =LrgVehicleDamage= (tag = the part index). Both also put the dynamics world's contact state of the pieces' bodies beside them, so the pieces a receiver rebuilds not only age like the sender's but move like them (see [[file:net-replay.org][net and replay]]). The records themselves are unchanged.
+
 ** Worked examples
 :PROPERTIES:
 :CUSTOM_ID: examples
@@ -209,6 +211,7 @@ draw_debris (LrgDebrisManager *debris,
 - *Culling is simulation state.* It removes bodies, so peers with different viewers (each player's camera) diverge: networked and replayed games keep =cull-distance= at 0, or cull from a position every peer agrees on.
 - *Owner ids, not pointers.* Pieces outlive destructibles that are removed from the world; they keep their owner's id.
 - *The budget is the manager's, not an owner's.* =max-pieces= counts every owner's pieces and evicts the lowest ids first. Two managers that hold the same pieces of one owner (after =load_owner()=) but a different mix of others can evict differently: where runs must stay equal, keep the budget above what the scene produces.
+- *Piece order is each manager's own history.* Pieces are held, aged and removed in id order, and ids are local. A manager that received its pieces through =load_owner()= holds one owner's pieces in the sender's order, but different owners' pieces in the order their records arrived, not the order the sender made them in. Within one owner nothing differs. Across owners it shows in two places: the budget (above), and the order in which bodies of two owners that expire in the same step are removed from the dynamics world, which decides the slots (and, after a [[file:../physics/dynamics.org::#contact-state][contact state]] import, the ranks) of bodies made later. Owner records carry no order across owners (the layout is the one 0.18.0 wrote).
 - *A piece from =load_owner()= has no body until its owner rebinds it.* Left alone it is removed by the next =update()= (with a dynamics world set).
 
 ** Tests

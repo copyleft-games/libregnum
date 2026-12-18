@@ -3148,11 +3148,39 @@ lrg_destructible_mesh_sim_stateful_init (LrgSimStatefulInterface *iface)
  *   exact poses    (u32 count, then per living body in body order its
  *                   tag (u32), centre of mass (3 f32) and orientation
  *                   (4 f32) exactly as the dynamics world stores them),
+ *   contacts       (version 2 only, see below),
  *   FNV-1a 64 of everything before it.
+ *
+ * Version 2 (0.18.1) adds what was still missing for rubble that is
+ * moving in contact when the snapshot is taken: the dynamics world's
+ * contact state of this mesh's bodies (lrg_dyn_save_contact_state():
+ * the persistent manifolds with their warm-start impulses, which body of
+ * a pair is A, the order the pairs are solved in, sleep groups). Without
+ * it the receiver's pile is the same bodies in the same places, solved
+ * from a cold start in another order: equal on the tick of the snapshot,
+ * off in the low bits from the next step until everything sleeps. The
+ * contacts block is
+ *
+ *   falling bodies (u32 count, then the tag (u32) of each living body
+ *                   the dynamics world still holds, in body order),
+ *   static bodies  (u32 count, then the chunk index (u32) of each chunk
+ *                   that has a static body, ascending),
+ *   contact state  (u32 length + lrg_dyn_save_contact_state() for those
+ *                   bodies in that order: falling, then static; length 0
+ *                   when the mesh is in no dynamics world).
+ *
+ * Bodies of other owners that this mesh's pieces touch are named by
+ * their state (the built-in name): the ground and every body that is in
+ * step on the receiving side are found, the contacts with others start
+ * cold there.
+ *
+ * A version 1 snapshot (what 0.18.0 writes) still loads, exactly as
+ * 0.18.0 loaded it.
  * ========================================================================== */
 
 #define SNAPSHOT_MAGIC       (0x534d524cu)   /* "LRMS", little-endian */
-#define SNAPSHOT_VERSION     (1u)
+#define SNAPSHOT_VERSION_1   (1u)            /* 0.18.0: no contacts block */
+#define SNAPSHOT_VERSION     (2u)
 #define SNAPSHOT_POSE_BYTES  (32u)           /* tag + 7 floats */
 
 /* one living body's exact pose, as read from a snapshot */
@@ -3180,6 +3208,47 @@ snapshot_fnv1a (const guint8 *data,
 	return h;
 }
 
+/* snapshot_contact_bodies:
+ * The bodies whose contact state travels, in the order both sides list
+ * them: every living falling body the dynamics world still holds (its
+ * tag goes to @tags), then every chunk's static body (its chunk index
+ * goes to @statics). Returns the dynamics ids in that order. */
+static GArray *
+snapshot_contact_bodies (LrgDestructibleMesh *self,
+                         GArray              *tags,
+                         GArray              *statics)
+{
+	LrgDynamicsWorld *dyn = dynamics_of (self);
+	GArray           *ids = g_array_new (FALSE, FALSE, sizeof (guint));
+	guint             i;
+
+	for (i = 0; dyn != NULL && i < self->bodies->len; i++)
+	{
+		const Body *b = g_ptr_array_index (self->bodies, i);
+		gfloat      pose[7];
+		guint32     tag = b->tag;
+
+		/* a body the debris manager removed in the last step is still
+		 * "alive" here until this mesh's next step, but it is in no
+		 * dynamics world any more */
+		if (!b->alive || !lrg_dyn_get_body_exact_pose (dyn, b->body, pose, pose + 3))
+			continue;
+		g_array_append_val (ids, b->body);
+		g_array_append_val (tags, tag);
+	}
+	for (i = 0; dyn != NULL && i < self->chunks->len; i++)
+	{
+		const Chunk *c = chunk_at (self, i);
+		guint32      index = i;
+
+		if (!c->has_static)
+			continue;
+		g_array_append_val (ids, c->static_body);
+		g_array_append_val (statics, index);
+	}
+	return ids;
+}
+
 static GBytes *
 mesh_save_snapshot (LrgDestructible *d)
 {
@@ -3188,6 +3257,10 @@ mesh_save_snapshot (LrgDestructible *d)
 	g_autoptr(LrgStateBuffer)  buffer = lrg_state_buffer_new ();
 	g_autoptr(LrgStateBuffer)  own = lrg_state_buffer_new ();
 	g_autoptr(GBytes)          records = NULL;
+	g_autoptr(GArray)          contact_tags = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(GArray)          contact_statics = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(GArray)          contact_ids = NULL;
+	g_autoptr(GByteArray)      contacts = g_byte_array_new ();
 	const guint8              *data;
 	gsize                      size = 0;
 	guint32                    living = 0;
@@ -3223,6 +3296,22 @@ mesh_save_snapshot (LrgDestructible *d)
 		for (k = 0; k < 7; k++)
 			lrg_state_buffer_write_float (buffer, pose[k]);
 	}
+
+	/* the contacts block (version 2): whose contact state it is, then
+	 * the dynamics world's bytes */
+	contact_ids = snapshot_contact_bodies (self, contact_tags, contact_statics);
+	if (dyn == NULL ||
+	    !lrg_dyn_save_contact_state (dyn, (const guint *) (gpointer) contact_ids->data, contact_ids->len, NULL, NULL,
+	                                 contacts))
+		g_byte_array_set_size (contacts, 0);
+	lrg_state_buffer_write_uint32 (buffer, contact_tags->len);
+	for (i = 0; i < contact_tags->len; i++)
+		lrg_state_buffer_write_uint32 (buffer, g_array_index (contact_tags, guint32, i));
+	lrg_state_buffer_write_uint32 (buffer, contact_statics->len);
+	for (i = 0; i < contact_statics->len; i++)
+		lrg_state_buffer_write_uint32 (buffer, g_array_index (contact_statics, guint32, i));
+	lrg_state_buffer_write_data (buffer, contacts->data, contacts->len);
+
 	data = lrg_state_buffer_get_data (buffer, &size);
 	lrg_state_buffer_write_uint64 (buffer, snapshot_fnv1a (data, size));
 	return lrg_state_buffer_to_bytes (buffer);
@@ -3246,6 +3335,9 @@ snapshot_load (LrgDestructibleMesh  *self,
 	g_autoptr(GBytes)          records = NULL;
 	g_autoptr(GBytes)          undo = NULL;
 	g_autofree SnapshotPose   *poses = NULL;
+	g_autoptr(GArray)          contact_tags = NULL;
+	g_autoptr(GArray)          contact_statics = NULL;
+	g_autoptr(GBytes)          contacts = NULL;
 	const guint8              *data;
 	gsize                      size = 0;
 	guint32                    magic;
@@ -3266,13 +3358,17 @@ snapshot_load (LrgDestructibleMesh  *self,
 	buffer = lrg_state_buffer_new_from_bytes (bytes);
 	magic = lrg_state_buffer_read_uint32 (buffer);
 	version = lrg_state_buffer_read_uint32 (buffer);
-	if (magic != SNAPSHOT_MAGIC || version != SNAPSHOT_VERSION)
+	if (magic != SNAPSHOT_MAGIC || (version != SNAPSHOT_VERSION_1 && version != SNAPSHOT_VERSION))
 		goto corrupt;
 	own = lrg_state_buffer_read_data (buffer);
 	records = lrg_state_buffer_read_data (buffer);
 	n_poses = lrg_state_buffer_read_uint32 (buffer);
+	/* version 1 ends with the pose list; version 2 has at least the
+	 * three counts of an empty contacts block after it */
 	if (own == NULL || records == NULL || !lrg_state_buffer_check (buffer, NULL) ||
-	    lrg_state_buffer_get_remaining (buffer) != (gsize) n_poses * SNAPSHOT_POSE_BYTES + 8)
+	    (version == SNAPSHOT_VERSION_1
+	         ? lrg_state_buffer_get_remaining (buffer) != (gsize) n_poses * SNAPSHOT_POSE_BYTES + 8
+	         : lrg_state_buffer_get_remaining (buffer) < (gsize) n_poses * SNAPSHOT_POSE_BYTES + 12 + 8))
 		goto corrupt;
 	poses = g_new0 (SnapshotPose, MAX (n_poses, 1u));
 	for (i = 0; i < n_poses; i++)
@@ -3291,6 +3387,59 @@ snapshot_load (LrgDestructibleMesh  *self,
 		if (!isfinite (poses[i].center[0]) || !isfinite (poses[i].center[1]) || !isfinite (poses[i].center[2]) ||
 		    !(length2 > 0.9995 && length2 < 1.0005))
 			goto corrupt;
+	}
+	if (version != SNAPSHOT_VERSION_1)
+	{
+		guint32 n_tags;
+		guint32 n_statics;
+		guint   at = 0;
+
+		/* the falling bodies named are living bodies of the pose list, in
+		 * its order, none twice (the list is in body order on both sides) */
+		n_tags = lrg_state_buffer_read_uint32 (buffer);
+		if (!lrg_state_buffer_check (buffer, NULL) || n_tags > n_poses ||
+		    lrg_state_buffer_get_remaining (buffer) < (gsize) n_tags * 4 + 8 + 8)
+			goto corrupt;
+		contact_tags = g_array_sized_new (FALSE, FALSE, sizeof (guint32), n_tags);
+		for (i = 0; i < n_tags; i++)
+		{
+			guint32 tag = lrg_state_buffer_read_uint32 (buffer);
+
+			while (at < n_poses && poses[at].tag != tag)
+				at++;
+			if (at == n_poses)
+				goto corrupt;
+			at++;
+			g_array_append_val (contact_tags, tag);
+		}
+		/* the chunks with a static body: of this mesh, ascending */
+		n_statics = lrg_state_buffer_read_uint32 (buffer);
+		if (!lrg_state_buffer_check (buffer, NULL) || n_statics > self->chunks->len ||
+		    lrg_state_buffer_get_remaining (buffer) < (gsize) n_statics * 4 + 4 + 8)
+			goto corrupt;
+		contact_statics = g_array_sized_new (FALSE, FALSE, sizeof (guint32), n_statics);
+		for (i = 0; i < n_statics; i++)
+		{
+			guint32 index = lrg_state_buffer_read_uint32 (buffer);
+
+			if (index >= self->chunks->len ||
+			    (i > 0 && index <= g_array_index (contact_statics, guint32, i - 1)))
+				goto corrupt;
+			g_array_append_val (contact_statics, index);
+		}
+		/* the dynamics world's own bytes, checked by it now (for that
+		 * many bodies): a block that passes cannot fail to load later */
+		contacts = lrg_state_buffer_read_data (buffer);
+		if (contacts == NULL || !lrg_state_buffer_check (buffer, NULL))
+			goto corrupt;
+		if (g_bytes_get_size (contacts) > 0)
+		{
+			gsize         contacts_size = 0;
+			const guint8 *contacts_data = g_bytes_get_data (contacts, &contacts_size);
+
+			if (!lrg_dyn_check_contact_state (contacts_data, contacts_size, n_tags + n_statics))
+				goto corrupt;
+		}
 	}
 	sum = lrg_state_buffer_read_uint64 (buffer);
 	if (!lrg_state_buffer_check (buffer, NULL) || lrg_state_buffer_get_remaining (buffer) != 0 ||
@@ -3372,6 +3521,32 @@ snapshot_load (LrgDestructibleMesh  *self,
 		if (b->alive &&
 		    lrg_debris_manager_find_piece (lrg_destruction_world_get_debris_manager (self->world), self->id, b->tag) == 0)
 			lrg_dynamics_world_remove_body (dyn, b->body, NULL);
+	}
+
+	/* 7. the contact state (version 2), last: every body is where it was
+	 *    and rests as it did, so the manifolds find the bodies they were
+	 *    saved with. This side's list is made the way the sender made
+	 *    its own; when the two do not name the same bodies (the sender's
+	 *    world held a body this one does not, or the other way round) the
+	 *    snapshot is still good and the pile starts cold, as a version 1
+	 *    snapshot's does */
+	if (dyn != NULL && contacts != NULL && g_bytes_get_size (contacts) > 0)
+	{
+		g_autoptr(GArray)  my_tags = g_array_new (FALSE, FALSE, sizeof (guint32));
+		g_autoptr(GArray)  my_statics = g_array_new (FALSE, FALSE, sizeof (guint32));
+		g_autoptr(GArray)  ids = snapshot_contact_bodies (self, my_tags, my_statics);
+		gsize              contacts_size = 0;
+		const guint8      *contacts_data = g_bytes_get_data (contacts, &contacts_size);
+		gboolean           same;
+
+		same = my_tags->len == contact_tags->len && my_statics->len == contact_statics->len &&
+		       (my_tags->len == 0 ||
+		        memcmp (my_tags->data, contact_tags->data, (gsize) my_tags->len * sizeof (guint32)) == 0) &&
+		       (my_statics->len == 0 ||
+		        memcmp (my_statics->data, contact_statics->data, (gsize) my_statics->len * sizeof (guint32)) == 0);
+		if (same && !lrg_dyn_load_contact_state (dyn, (const guint *) (gpointer) ids->data, ids->len, contacts_data,
+		                                         contacts_size, NULL, NULL, NULL, NULL))
+			goto mismatch;
 	}
 	return TRUE;
 
@@ -3625,101 +3800,60 @@ chunk_rest_anchored (LrgDestructibleMesh *self,
  *         chunk at its other end is attached (or is of the part too),
  *         broken when that chunk is gone or falling.
  *
- * The solver has no call that takes a node back or mends a bond, but its
- * saved state holds exactly these flags and values. So the state is
- * saved, copied field by field with the part's nodes and bonds replaced,
- * and loaded again. The copy follows lrg_stress_solver_save_state():
- * magic, node count, bond count; per node a flag byte (1 removed,
- * 2 anchored), force (3 doubles), position (3); per bond a broken byte,
- * linear and angular impulse (3 + 3), centroid and normal (3 + 3). The
- * load checks counts and values and changes nothing when it refuses.
- * Doubles are copied bit for bit, so nothing outside the part moves. */
+ * 0.18.0 did this by saving the solver's state, rewriting these fields
+ * in the bytes and loading them. 0.18.1 asks the solver: restore_node()
+ * for each node, then per bond reset_bond() and mend_bond() or
+ * break_bond(), then the islands, as a load computes them. The result
+ * is the same bit for bit (tests/test-stress-solver.c keeps the rewrite
+ * as its reference; tests/test-destructible-structure.c compares the
+ * mesh's bytes with 0.18.0's), and the mesh no longer depends on the
+ * layout of the solver's state. The solver's rest position and frame are
+ * what add_part_chunks() and the bond builders gave it (the node at the
+ * chunk's centre of mass, the frame that record_bond_rest() copied).
+ * Nothing changes when it refuses. */
 static gboolean
 restore_part_solver (LrgDestructibleMesh  *self,
                      guint                 first,
                      guint                 end,
                      GError              **error)
 {
-	g_autoptr(LrgStateBuffer) in = lrg_state_buffer_new ();
-	g_autoptr(LrgStateBuffer) out = lrg_state_buffer_new ();
-	guint32                   nn;
-	guint32                   nb;
-	guint                     i;
-	guint                     k;
+	guint nb = lrg_stress_solver_get_bond_count (self->solver);
+	guint i;
 
-	lrg_stress_solver_save_state (self->solver, in);
-	lrg_state_buffer_rewind (in);
-	lrg_state_buffer_write_uint32 (out, lrg_state_buffer_read_uint32 (in));
-	nn = lrg_state_buffer_read_uint32 (in);
-	nb = lrg_state_buffer_read_uint32 (in);
-	lrg_state_buffer_write_uint32 (out, nn);
-	lrg_state_buffer_write_uint32 (out, nb);
-	if (nn != self->chunks->len || nb != lrg_stress_solver_get_bond_count (self->solver) ||
-	    6 * (gsize) nb != self->bond_rest->len)
+	if (lrg_stress_solver_get_node_count (self->solver) != self->chunks->len || 6 * (gsize) nb != self->bond_rest->len)
 	{
 		g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_FAILED,
 		                     "The stress graph does not match the destructible's chunks");
 		return FALSE;
 	}
 
-	for (i = 0; i < nn; i++)
-	{
-		const Chunk *c = chunk_at (self, i);
-		gboolean     mine = i >= first && i < end;
-		guint8       flags = lrg_state_buffer_read_uint8 (in);
-		gdouble      v[6];
-
-		for (k = 0; k < 6; k++)
-			v[k] = lrg_state_buffer_read_double (in);
-		if (mine)
-		{
-			flags = chunk_rest_anchored (self, c) ? 2 : 0;
-			for (k = 0; k < 3; k++)
-			{
-				v[k] = 0.0;
-				/* the place add_part_chunks() gave the node */
-				v[3 + k] = c->com[k];
-			}
-		}
-		lrg_state_buffer_write_uint8 (out, flags);
-		for (k = 0; k < 6; k++)
-			lrg_state_buffer_write_double (out, v[k]);
-	}
+	/* the nodes first: a bond is mended only between present nodes */
+	for (i = first; i < end; i++)
+		lrg_stress_solver_restore_node (self->solver, i, chunk_rest_anchored (self, chunk_at (self, i)));
 	for (i = 0; i < nb; i++)
 	{
-		guint8   broken = lrg_state_buffer_read_uint8 (in);
-		gdouble  v[12];
 		guint    a = 0;
 		guint    b = 0;
 		gboolean a_mine;
 		gboolean b_mine;
 
-		for (k = 0; k < 12; k++)
-			v[k] = lrg_state_buffer_read_double (in);
 		lrg_stress_solver_get_bond_nodes (self->solver, i, &a, &b);
 		a_mine = a >= first && a < end;
 		b_mine = b >= first && b < end;
-		if (a_mine || b_mine)
-		{
-			const gdouble *rest = &g_array_index (self->bond_rest, gdouble, 6 * i);
-
-			/* the part's chunks all stand after this call; the other
-			 * end as it is now */
-			broken = ((a_mine || chunk_at (self, a)->state == LRG_DESTRUCTION_CHUNK_ATTACHED) &&
-			          (b_mine || chunk_at (self, b)->state == LRG_DESTRUCTION_CHUNK_ATTACHED)) ? 0 : 1;
-			for (k = 0; k < 6; k++)
-			{
-				v[k] = 0.0;
-				v[6 + k] = rest[k];
-			}
-		}
-		lrg_state_buffer_write_uint8 (out, broken);
-		for (k = 0; k < 12; k++)
-			lrg_state_buffer_write_double (out, v[k]);
+		if (!a_mine && !b_mine)
+			continue;
+		lrg_stress_solver_reset_bond (self->solver, i);
+		/* the part's chunks all stand after this call; the other end as
+		 * it is now. A bond the solver will not mend (its other node is
+		 * out of the graph, which an attached chunk's never is) stays
+		 * broken. */
+		if (!((a_mine || chunk_at (self, a)->state == LRG_DESTRUCTION_CHUNK_ATTACHED) &&
+		      (b_mine || chunk_at (self, b)->state == LRG_DESTRUCTION_CHUNK_ATTACHED)) ||
+		    !lrg_stress_solver_mend_bond (self->solver, i))
+			lrg_stress_solver_break_bond (self->solver, i);
 	}
-	if (!lrg_state_buffer_check (in, error))
-		return FALSE;
-	return lrg_stress_solver_load_state (self->solver, out, error);
+	lrg_stress_solver_update_islands (self->solver);
+	return TRUE;
 }
 
 gboolean

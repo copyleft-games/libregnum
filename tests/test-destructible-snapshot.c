@@ -319,17 +319,20 @@ test_voxel_round_trip (void)
 	g_assert_cmpuint (lrg_voxel_destructible_get_body_count (a.vd), >, 0);
 	g_assert_cmpuint (voxel_differences (a.voxels, b.voxels), >, 0);
 
-	/* layout: magic "LRVS", version 1, the own state, the voxel world's
-	 * state, one exact pose (28 bytes) per piece, the checksum */
+	/* layout (version 2, 0.18.1): magic "LRVS", version, the own state,
+	 * the block of the chunks this destructible edited (smaller than the
+	 * voxel world's state, which 0.18.0 carried there), one exact pose
+	 * (28 bytes) per piece, the checksum */
 	snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (a.vd));
 	own = state_bytes (a.vd);
 	world_state = state_bytes (a.voxels);
 	own_len = g_bytes_get_size (own);
-	world_len = g_bytes_get_size (world_state);
 	g_assert_cmpuint (read_u32 (snapshot, 0), ==, 0x5356524cu);
-	g_assert_cmpuint (read_u32 (snapshot, 4), ==, 1);
+	g_assert_cmpuint (read_u32 (snapshot, 4), ==, 2);
 	g_assert_cmpuint (read_u32 (snapshot, 8), ==, own_len);
-	g_assert_cmpuint (read_u32 (snapshot, 12 + own_len), ==, world_len);
+	world_len = read_u32 (snapshot, 12 + own_len);
+	g_assert_cmpuint (world_len, <, g_bytes_get_size (world_state));
+	g_assert_cmpuint (read_u32 (snapshot, 16 + own_len), ==, lrg_voxel_destructible_get_edited_chunk_count (a.vd));
 	g_assert_cmpuint (read_u32 (snapshot, 16 + own_len + world_len), ==, lrg_voxel_destructible_get_body_count (a.vd));
 	g_assert_cmpuint (g_bytes_get_size (snapshot), ==,
 	                  20 + own_len + world_len + 28 * lrg_voxel_destructible_get_body_count (a.vd) + 8);
@@ -493,10 +496,10 @@ test_voxel_hostile (void)
 
 		REFUSED (bad_own);
 	}
-	/* ... the voxel world's state (its chunk count): refused by its
-	 * loader before anything changed */
+	/* ... the chunk block (its chunk count): refused before anything
+	 * changed */
 	{
-		g_autoptr(GBytes) bad_world = reseal (snapshot, 16 + own_len + 8, 0x40);
+		g_autoptr(GBytes) bad_world = reseal (snapshot, 16 + own_len, 0x40);
 
 		REFUSED (bad_world);
 	}
@@ -605,6 +608,26 @@ mesh_records (MeshSide *side)
 	return lrg_debris_manager_save_owner (lrg_destruction_world_get_debris_manager (side->world), "tower");
 }
 
+/* mesh_contacts_size:
+ * The size of a version 2 mesh snapshot's contacts block that starts at
+ * @at: the falling bodies' tags (count, u32 each), the chunks with a
+ * static body (count, u32 each), the dynamics world's contact state
+ * (length, bytes). The two counts are returned. */
+static gsize
+mesh_contacts_size (GBytes *snapshot,
+                    gsize   at,
+                    guint  *n_falling,
+                    guint  *n_static)
+{
+	guint32 tags = read_u32 (snapshot, at);
+	guint32 statics = read_u32 (snapshot, at + 4 + 4 * (gsize) tags);
+	guint32 length = read_u32 (snapshot, at + 4 + 4 * (gsize) tags + 4 + 4 * (gsize) statics);
+
+	*n_falling = tags;
+	*n_static = statics;
+	return 4 + 4 * (gsize) tags + 4 + 4 * (gsize) statics + 4 + (gsize) length;
+}
+
 /* The mesh snapshot's layout; a load into an intact copy and into the
  * sender itself gives the very same snapshot back (state, debris
  * records, poses to the bit); a load onto a side with other pieces
@@ -635,12 +658,20 @@ test_mesh_round_trip (void)
 	g_assert_nonnull (LRG_DESTRUCTIBLE_GET_IFACE (a.tower)->save_snapshot);
 	g_assert_nonnull (LRG_DESTRUCTIBLE_GET_IFACE (a.tower)->load_snapshot);
 
-	/* an intact mesh: its state, an empty record block, no poses */
+	/* an intact mesh: its state, an empty record block, no poses, and
+	 * (0.18.1) the contact state of its chunks' static bodies: nothing
+	 * falls, every chunk stands */
 	{
 		g_autoptr(GBytes) intact = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (a.tower));
 		g_autoptr(GBytes) state = state_bytes (a.tower);
+		gsize             contacts_at = 8 + 4 + g_bytes_get_size (state) + 4 + 20 + 4;
+		guint             n_falling = 99;
+		guint             n_static = 0;
+		gsize             contacts = mesh_contacts_size (intact, contacts_at, &n_falling, &n_static);
 
-		g_assert_cmpuint (g_bytes_get_size (intact), ==, 8 + 4 + g_bytes_get_size (state) + 4 + 20 + 4 + 8);
+		g_assert_cmpuint (n_falling, ==, 0);
+		g_assert_cmpuint (n_static, ==, lrg_destructible_mesh_get_chunk_count (a.tower));
+		g_assert_cmpuint (g_bytes_get_size (intact), ==, contacts_at + contacts + 8);
 		g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (b.tower), intact, &error));
 		g_assert_no_error (error);
 	}
@@ -651,8 +682,10 @@ test_mesh_round_trip (void)
 	pieces = lrg_debris_manager_get_piece_count (a_debris);
 	g_assert_cmpuint (pieces, >=, 4);
 
-	/* layout: magic "LRMS", version 1, own state, debris records, one
-	 * exact pose (tag + 7 floats) per living body, the checksum */
+	/* layout: magic "LRMS", version 2 (0.18.1), own state, debris
+	 * records, one exact pose (tag + 7 floats) per living body, the
+	 * contacts block (every piece is a falling body the dynamics world
+	 * holds, and it has a contact state), the checksum */
 	snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (a.tower));
 	own = state_bytes (a.tower);
 	records = mesh_records (&a);
@@ -660,11 +693,22 @@ test_mesh_round_trip (void)
 	records_len = g_bytes_get_size (records);
 	g_assert_cmpuint (records_len, ==, 12 + 37 * pieces + 8);
 	g_assert_cmpuint (read_u32 (snapshot, 0), ==, 0x534d524cu);
-	g_assert_cmpuint (read_u32 (snapshot, 4), ==, 1);
+	g_assert_cmpuint (read_u32 (snapshot, 4), ==, 2);
 	g_assert_cmpuint (read_u32 (snapshot, 8), ==, own_len);
 	g_assert_cmpuint (read_u32 (snapshot, 12 + own_len), ==, records_len);
 	g_assert_cmpuint (read_u32 (snapshot, 16 + own_len + records_len), ==, pieces);
-	g_assert_cmpuint (g_bytes_get_size (snapshot), ==, 20 + own_len + records_len + 32 * pieces + 8);
+	{
+		gsize contacts_at = 20 + own_len + records_len + 32 * pieces;
+		guint n_falling = 0;
+		guint n_static = 0;
+		gsize contacts = mesh_contacts_size (snapshot, contacts_at, &n_falling, &n_static);
+
+		g_assert_cmpuint (n_falling, ==, pieces);
+		g_assert_cmpuint (n_static, <, lrg_destructible_mesh_get_chunk_count (a.tower));
+		/* more than the three counts: the dynamics world's bytes are there */
+		g_assert_cmpuint (contacts, >, 12 + 4 * (gsize) (n_falling + n_static));
+		g_assert_cmpuint (g_bytes_get_size (snapshot), ==, contacts_at + contacts + 8);
+	}
 
 	/* into the intact copy: the same snapshot comes back, to the bit */
 	bodies_before = lrg_dynamics_world_get_body_count (b.dynamics);
@@ -849,8 +893,10 @@ test_mesh_without_world (void)
 
 	snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (a));
 	state = state_bytes (a);
-	/* magic, version, state, empty records, zero poses, checksum */
-	g_assert_cmpuint (g_bytes_get_size (snapshot), ==, 8 + 4 + g_bytes_get_size (state) + 4 + 4 + 8);
+	/* magic, version, state, empty records, zero poses, an empty
+	 * contacts block (no falling body, no static body, no contact
+	 * state: three zero counts), checksum */
+	g_assert_cmpuint (g_bytes_get_size (snapshot), ==, 8 + 4 + g_bytes_get_size (state) + 4 + 4 + 12 + 8);
 	g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (b), snapshot, &error));
 	g_assert_no_error (error);
 	back = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (b));
