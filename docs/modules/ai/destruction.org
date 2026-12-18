@@ -1,0 +1,410 @@
+#+title: AI that reacts to destruction
+#+description: LrgDestructionSense (what an agent notices when the world breaks: blasts heard, threat, lost cover, unsafe structures, changed paths, written to its blackboard), the breach planner (walk round or go through, and where) and the behaviour-tree leaves LrgBTHeardBlast, LrgBTCoverIntact, LrgBTIsUnsafe and LrgBTBreach.
+#+authors: Zach Podbielniak
+#+categories: libregnum ai destruction behavior-tree
+#+created: 2026-12-18T00:00:00-05:00
+#+updated: 2026-12-18T00:00:00-05:00
+#+version: 1.0
+
+* AI that reacts to destruction
+:PROPERTIES:
+:CUSTOM_ID: ai-destruction
+:END:
+The [[file:../destruction/index.org][destruction module]] changes the world; nothing in it tells an agent that the world changed. Three pieces in =src/ai/= (0.17) close that gap. They only use the public interface of [[file:../destruction/destruction-world.org][LrgDestructionWorld]] and [[file:../destruction/destructible.org][LrgDestructible]], so they work with every kind of destructible: fractured meshes, structures, terrain, tilemaps, voxel worlds and a game's own.
+
+| Piece | Header | What it does |
+|-------+--------+--------------|
+| =LrgDestructionSense= | =ai/lrg-destruction-sense.h= | listens to one destruction world and writes what each registered agent would notice to that agent's [[file:blackboard.org][blackboard]]: the last blast heard, a threat level that decays, cover lost, standing somewhere unsafe, something on its path changed; also scores cover |
+| breach planner | =ai/lrg-breach-planner.h= | pure functions: which obstacles does a corridor cross, what does it cost to open each with a given weapon, is walking round quicker |
+| leaves | =ai/lrg-bt-destruction.h= | =LrgBTHeardBlast=, =LrgBTCoverIntact=, =LrgBTIsUnsafe= (conditions on the sense's facts) and =LrgBTBreach= (plans, then shoots the obstacle open with queued damage events) |
+
+[[file:../../examples/images/destruction-ai-planning.png]]
+
+The example =examples/destruction-ai.c= (pictures on this page) puts all three to work: attackers breach a compound through its one wooden wall, defenders hear it, lose their cover and move, and one leaves a hut the blasts damaged.
+
+** The loop
+:PROPERTIES:
+:CUSTOM_ID: ai-destruction-loop
+:END:
+Everything runs on the fixed step, in this order:
+
+1. the trees think (=lrg_bt_node_tick()=); =LrgBTBreach= may *queue* a damage event;
+2. =lrg_destruction_world_step()= applies queued events; its signals reach the sense, which only queues what it heard;
+3. =lrg_destruction_sense_step()= turns the queue into blackboard facts, in the order things happened, agents in registration order;
+4. the game moves its agents and tells the sense where they are (=lrg_destruction_sense_set_agent_position()=).
+
+So a fact appears one step after its cause and never from inside a signal handler, and a tree's decision at tick /n/ depends only on state from tick /n - 1/: the same on every machine.
+
+* LrgDestructionSense
+:PROPERTIES:
+:CUSTOM_ID: destruction-sense
+:END:
+A final GObject bound to one destruction world (=lrg_destruction_sense_new (world)=; it keeps a reference). It connects to the world's =event-applied= and =state-changed= signals; the world's =damaged= and =debris-spawned= signals are not needed (=event-applied= already carries how many destructibles an event changed).
+
+** Agents
+:PROPERTIES:
+:CUSTOM_ID: destruction-sense-agents
+:END:
+| Function | What |
+|----------+------|
+| =lrg_destruction_sense_add_agent (sense, id, blackboard, hearing_radius, &error)= | registers an agent (any =guint64= id); =DUPLICATE= for a taken id, =INVALID_ARGUMENT= for a radius that is not above 0. Nothing is written before the next step |
+| =lrg_destruction_sense_remove_agent (sense, id)= | unregisters; safe inside the sense's own signal handlers |
+| =lrg_destruction_sense_has_agent()=, =lrg_destruction_sense_get_agent_count()= | queries |
+| =lrg_destruction_sense_set_agent_position (sense, id, position)= | where the agent is; call it whenever the agent moved |
+| =lrg_destruction_sense_set_agent_goal (sense, id, goal)= | where it is heading (=NULL= for nowhere); clears its path-changed fact |
+| =lrg_destruction_sense_set_cover (sense, id, destructible_id, cover_position)= | what it hides behind (=NULL= for nothing) and where it stands then |
+| =lrg_destruction_sense_get_cover()=, =lrg_destruction_sense_get_threat()= | read back |
+
+Agents are served in the order they were added. Positions are world units; a 2D game leaves Z at 0.
+
+** The facts (blackboard keys)
+:PROPERTIES:
+:CUSTOM_ID: destruction-sense-keys
+:END:
+Every key is a constant in the header. All are written on an agent's first step and afterwards only when their value changes (a blackboard write allocates): a step in which nothing happened and no threat is fading touches no blackboard and allocates nothing.
+
+| Constant | Key | Type | Meaning |
+|----------+-----+------+---------|
+| =LRG_DESTRUCTION_KEY_HEARD= | =destruction.heard= | bool | heard at least one damage event in this step |
+| =LRG_DESTRUCTION_KEY_BLAST_X= / =_Y= / =_Z= | =destruction.blast.x= ... | float | where the last heard event happened; kept until the next one |
+| =LRG_DESTRUCTION_KEY_BLAST_ENERGY= | =destruction.blast.energy= | float | its energy in J |
+| =LRG_DESTRUCTION_KEY_BLAST_LOUDNESS= | =destruction.blast.loudness= | float | how loud it was at the agent, 0 .. 1 |
+| =LRG_DESTRUCTION_KEY_BLAST_TICK= | =destruction.blast.tick= | int | the world tick it was applied at (low 31 bits) |
+| =LRG_DESTRUCTION_KEY_BLAST_KIND= | =destruction.blast.kind= | int | its =LrgDamageKind=; -1 before the first |
+| =LRG_DESTRUCTION_KEY_THREAT= | =destruction.threat= | float | 0 .. 1; each heard event adds its loudness, time takes it away |
+| =LRG_DESTRUCTION_KEY_COVER_LOST= | =destruction.cover-lost= | bool | the registered cover is destroyed, or not in the world |
+| =LRG_DESTRUCTION_KEY_COVER_STATE= | =destruction.cover-state= | int | the cover's =LrgDestructibleState=; -1 without cover |
+| =LRG_DESTRUCTION_KEY_UNSAFE= | =destruction.unsafe= | bool | the agent stands in a damaged or broken destructible's bounds |
+| =LRG_DESTRUCTION_KEY_UNSAFE_ID= | =destruction.unsafe-id= | string | which one (the smallest id when several); "" when safe |
+| =LRG_DESTRUCTION_KEY_PATH_CHANGED= | =destruction.path-changed= | bool | a destructible across the line to the goal changed state; stays until the goal is set again |
+| =LRG_DESTRUCTION_KEY_PATH_CHANGED_ID= | =destruction.path-changed-id= | string | the last one that did |
+
+** Hearing and threat
+:PROPERTIES:
+:CUSTOM_ID: destruction-sense-hearing
+:END:
+#+begin_example
+source   = kind_loudness * min (1, energy / reference-energy)
+loudness = source * max (0, 1 - distance / hearing_radius)
+threat   = min (1, threat + loudness)           for every event heard
+threat   = max (0, threat - threat-decay * dt)  every step, first
+#+end_example
+
+An event is heard when its loudness is above 0: inside the hearing radius, with energy (a pure crush load has none). =lrg_destruction_sense_loudness()= is that formula as a function. The per-kind loudness (=lrg_destruction_sense_set_kind_loudness()=) defaults to 1 for explosions, 0.6 impacts, 0.5 projectiles, 0.3 crush, 0.2 slices. Sound is not blocked by walls. The decay is linear on purpose: no =exp()= in simulation code, and a fixed time to calm down.
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =world= | (construct) | the destruction world |
+| =memory-size= | 32 (construct) | events remembered |
+| =threat-decay= | 0.25 | threat lost per second |
+| =reference-energy= | 1e6 J | the energy that sounds at a kind's full loudness |
+| =unsafe-margin= | 0.5 | how far outside a damaged destructible's bounds still counts as in it |
+| =path-radius= | 0.5 | half the width of the agent-to-goal corridor |
+| =cover-reference= | 9e4 J/m² | the areal toughness that scores 1 as cover (30 cm of the concrete preset) |
+
+** Cover
+:PROPERTIES:
+:CUSTOM_ID: destruction-sense-cover
+:END:
+=lrg_destruction_sense_set_cover()= registers the destructible an agent hides behind. The step publishes its state; when it reaches =LRG_DESTRUCTIBLE_STATE_DESTROYED= (or the id is not in the world) =destruction.cover-lost= becomes true and =LrgDestructionSense::cover-lost (agent_id, destructible_id)= is emitted once. Registering cover again re-evaluates. A destructible *removed* from the world emits no signal: call =lrg_destruction_sense_resync()= after removing one.
+
+Two pure helpers judge positions:
+
+- =lrg_destruction_sense_line_blocked (sense, from, to)=: is a standing destructible between two points. Tested exactly: the straight segment against the *bounds box* of every destructible whose state is not destroyed. The box is all the =LrgDestructible= interface knows, so a wall with a hole still blocks until it is destroyed or its box no longer reaches the line.
+- =lrg_destruction_sense_evaluate_cover (sense, position, threat_position, &cover_id, &error)=: a score 0 .. 1. Every standing destructible on the line adds toughness (J/m³) x thickness on the line (m) x the state factor (1 intact, 0.75 damaged, 0.5 broken; =lrg_breach_state_factor()=), the energy per m² of hole it takes to punch through; the sum is divided by =cover-reference= and capped at 1. 0 is exposed. =cover_id= receives the destructible nearest to the position.
+
+** Signals, memory, state
+:PROPERTIES:
+:CUSTOM_ID: destruction-sense-state
+:END:
+=LrgDestructionSense::heard (agent_id, loudness)= and =::cover-lost= are emitted from the step after every blackboard was written. Handlers may add and remove agents: a removed agent gets no further signals in that step, an added one is served from the next step.
+
+=lrg_destruction_sense_get_recent (sense, events, max)= copies the remembered damage events, newest first (=LrgDestructionSenseEvent=: tick, kind, position, energy, source loudness, destructibles changed): one ring per sense, for debug views and UI. =lrg_destruction_sense_clear_memory()= empties it.
+
+The sense is =LrgSimStateful= (state id =destruction-sense=). Its bytes hold the queue, the memory and, per agent, position, goal, cover, threat and every fact. Loading is all-or-nothing, validates everything, requires the same agents in the same order (the bytes hold no blackboards) and *writes the facts back to the blackboards*, so a rollback only has to load the world and then the sense. The per-kind loudness and the properties are configuration, not state.
+
+* The breach planner
+:PROPERTIES:
+:CUSTOM_ID: breach-planner
+:END:
+[[file:../../examples/images/destruction-ai-breach.png]]
+
+No object, no state: functions over a destruction world. =LrgBreachAttacker= says what the agent can do (boxed; =lrg_breach_attacker_new (kind, type, energy, radius, hits_per_second)= fills the rest with defaults, =lrg_breach_attacker_validate()= checks it):
+
+| Field | Unit | Meaning |
+|-------+------+---------|
+| =kind=, =type=, =falloff= | | the =LrgDamageEvent= one hit makes |
+| =energy=, =impulse= | J, N·s | per hit |
+| =radius= | m | the reach of a hit, and the radius of the hole wanted |
+| =hits_per_second= | 1/s | rate of fire |
+| =walk_speed= | m/s | default 1.4 |
+| =corridor_radius= | m | half the corridor's width; default 0.4 |
+| =detour= | m | how far beside the straight line to look for a weaker place; default 0 |
+| =instigator= | | stamped on the events |
+
+** What is computed
+:PROPERTIES:
+:CUSTOM_ID: breach-planner-model
+:END:
+=lrg_breach_planner_trace (world, from, to, radius, crossings, max)= lists the standing destructibles a corridor crosses, nearest first: the segment against each bounds box grown by the radius (2D destructibles in XY only), skipping destroyed ones. Each =LrgBreachCrossing= has the entry point, the travel direction, the distance and the thickness in the way.
+
+For each obstacle on a route:
+
+#+begin_example
+plug    = pi * radius² * thickness        (2D: 2 * radius * thickness), at most the whole box
+need    = toughness * plug * state factor  lrg_destruction_material_health_for_volume()
+per hit = effective damage of one hit placed on the surface
+          lrg_damage_event_energy_at() then lrg_destruction_material_effective_damage()
+hits    = ceil (need / per hit), at least 1
+time    = hits / hits_per_second
+#+end_example
+
+An obstacle without a material, or one whose material the hit cannot mark (below the hardness, or immune to the type), cannot be opened. A route's time is its length / =walk_speed= plus the time of every obstacle on it; a route crossing more than =LRG_BREACH_MAX_OBSTACLES= (16) is impassable.
+
+=lrg_breach_planner_plan (world, start, goal, attacker, around_length, &error)= considers the straight line and, with a detour, start -> middle of an obstacle -> goal for every standing obstacle within the detour of the line. The quickest route that can be opened wins (the straight line on ties, then registration order). =around_length= is the caller's pathfinder result in metres, negative for "no path"; walking round wins when it is no slower. The =LrgBreachPlan= (boxed) holds:
+
+| Field | Meaning |
+|-------+---------|
+| =decision= | =LRG_BREACH_DECISION_CLEAR= (nothing in the way), =_GO_AROUND=, =_BREACH=, =_IMPOSSIBLE= (no path, nothing can be opened) |
+| =obstacle_id=, =point=, =direction=, =thickness= | the first obstacle on the chosen route and where to hit it |
+| =via= | the point to walk through afterwards (the obstacle's middle; the goal on the straight line) |
+| =plug_volume=, =energy_needed=, =damage_per_hit=, =hits= | the estimate for that obstacle |
+| =route_obstacles=, =total_hits=, =breach_time= | the whole route |
+| =around_time=, =straight_length= | the alternative |
+
+=lrg_breach_plan_make_event (plan, attacker, shot, &event)= builds the event the planner costed (a projectile starts just in front of the surface and flies through; other kinds sit on the point; =shot= seeds it). =lrg_breach_planner_candidates()= returns every obstacle near the corridor as an =LrgBreachCandidate= with its own cost and its route's (=passable=, =hits=, =time=, =route_time=, =on_direct_line=): what the picture above labels.
+
+** How good the estimate is
+:PROPERTIES:
+:CUSTOM_ID: breach-planner-accuracy
+:END:
+- A one-piece destructible that the hole covers whole (the plug is capped at its box): the hits are *exact* (=/ai-destruction/planner/hits-match= checks five materials and three kinds of weapon against really applying the events).
+- A one-piece destructible larger than the hole: it only breaks whole, so it takes more than planned, at most box volume / plug volume times as many.
+- A fractured mesh: every chunk in reach gets a hit's full energy, so chunks smaller than the plug fall sooner than planned; the estimate is on the safe side.
+- Damaged and broken obstacles use fixed shares of their toughness (=LRG_BREACH_STATE_FACTOR_DAMAGED=, =_BROKEN=): the interface reports no remaining health.
+
+* The leaves
+:PROPERTIES:
+:CUSTOM_ID: bt-destruction
+:END:
+All four are =LrgBTNode= subclasses that take everything about the agent from the blackboard they are ticked with, like the module's other leaves, so one tree serves any number of agents. =lrg_bt_destruction_register_node_types()= makes them available to [[file:bt-asset.org][.rbt files]].
+
+| Type | =.rbt= type | Keys / properties | Succeeds |
+|------+------------+-------------------+----------|
+| =LrgBTHeardBlast= | =heard_blast= | =threshold= (0.1) | while =destruction.threat= >= threshold |
+| =LrgBTCoverIntact= | =cover_intact= | =max_state= (2: broken) | while the agent has cover, it is not lost and its state is at most =max_state= |
+| =LrgBTIsUnsafe= | =is_unsafe= | | while =destruction.unsafe= is true |
+| =LrgBTBreach= | =breach= | =max_hits_factor= (3) | when the obstacle is through (see below) |
+
+A blackboard no sense writes to makes all three conditions fail, without warnings.
+
+** LrgBTBreach
+:PROPERTIES:
+:CUSTOM_ID: bt-breach
+:END:
+Inputs, on the blackboard:
+
+| Key | Type | |
+|-----+------+-|
+| =LRG_BREACH_KEY_WORLD= (=breach.world=) | object | the =LrgDestructionWorld= |
+| =LRG_BREACH_KEY_START=, =LRG_BREACH_KEY_GOAL= | vector | three floats =.x .y .z=; =lrg_bt_destruction_set_vector()= |
+| =LRG_BREACH_KEY_WEAPON= (=breach.weapon.*=) | ints, floats | the attacker; =lrg_bt_destruction_set_attacker()= |
+| =LRG_BREACH_KEY_AROUND_LENGTH= | float | optional: the walking path's length; missing or negative = none |
+
+On its first tick it plans and writes =breach.decision=, =breach.target-id=, =breach.target= and =breach.via= (vectors), =breach.time=, =breach.around-time=, =breach.hits-fired= and =breach.hits-left=. Then:
+
+- nothing in the way: success at once;
+- walking round is no slower, nothing can be opened, or an input is missing or invalid: failure (logged at debug level), so a selector's next branch can walk;
+- otherwise it is running: every 1 / rate seconds it queues one event with =lrg_destruction_world_queue_damage()= (never more than one a tick, never applied directly) until the obstacle is *through*: destroyed or gone from the world, or its bounds left the corridor, or it lost at least the plan's plug volume since the action started (summed from the world's =damaged= signal, so a hole in a large fractured wall counts). Then success.
+
+It fails after =max_hits_factor= x the planned hits without getting through. One run opens one obstacle. =abort()= and =reset()= stop the shooting. =lrg_bt_breach_get_plan()= and =lrg_bt_breach_get_hits_fired()= feed overlays.
+
+* A worked example
+:PROPERTIES:
+:CUSTOM_ID: ai-destruction-example
+:END:
+A guard that leaves unsafe places and lost cover, and an attacker that breaches when that beats walking. Both trees are built in code here; the same shapes load from =.rbt= after =lrg_bt_destruction_register_node_types()=.
+
+#+begin_src c
+#include <libregnum.h>
+
+/* the game's own actions: move the agent somewhere better, walk the path */
+static LrgBTStatus
+find_cover (LrgBlackboard *blackboard,
+            gfloat         delta_time,
+            gpointer       user_data)
+{
+	LrgDestructionSense *sense = user_data;
+	const gdouble spot[3] = { -4.0, 1.0, 0.0 };
+	gdouble threat[3];
+
+	threat[0] = lrg_blackboard_get_float (blackboard, LRG_DESTRUCTION_KEY_BLAST_X, 0.0f);
+	threat[1] = 1.0;
+	threat[2] = lrg_blackboard_get_float (blackboard, LRG_DESTRUCTION_KEY_BLAST_Z, 0.0f);
+	/* a real game scores every candidate spot and takes the best */
+	if (lrg_destruction_sense_evaluate_cover (sense, spot, threat, NULL, NULL) <= 0.0)
+		return LRG_BT_STATUS_FAILURE;
+	lrg_destruction_sense_set_cover (sense, 1, "block-a", spot);
+	return LRG_BT_STATUS_SUCCESS;
+}
+
+static LrgBTStatus
+walk_round (LrgBlackboard *blackboard,
+            gfloat         delta_time,
+            gpointer       user_data)
+{
+	return LRG_BT_STATUS_SUCCESS;
+}
+
+/* sequence [condition, action], references dropped */
+static LrgBTNode *
+when (gpointer condition,
+      gpointer action)
+{
+	LrgBTSequence *sequence = lrg_bt_sequence_new ();
+
+	lrg_bt_composite_add_child (LRG_BT_COMPOSITE (sequence), LRG_BT_NODE (condition));
+	lrg_bt_composite_add_child (LRG_BT_COMPOSITE (sequence), LRG_BT_NODE (action));
+	g_object_unref (condition);
+	g_object_unref (action);
+	return LRG_BT_NODE (sequence);
+}
+
+void
+ai_destruction_example (LrgDestructionWorld *world)
+{
+	g_autoptr(LrgDestructionSense) sense = lrg_destruction_sense_new (world);
+	g_autoptr(LrgBlackboard)       guard_bb = lrg_blackboard_new ();
+	g_autoptr(LrgBlackboard)       attacker_bb = lrg_blackboard_new ();
+	g_autoptr(LrgBTSelector)       guard = lrg_bt_selector_new ();
+	g_autoptr(LrgBTSelector)       attacker = lrg_bt_selector_new ();
+	g_autoptr(LrgBreachAttacker)   weapon = NULL;
+	g_autoptr(LrgBTCoverIntact)    intact = lrg_bt_cover_intact_new ();
+	g_autoptr(LrgBTNode)           leave = NULL;
+	g_autoptr(LrgBTNode)           hide = NULL;
+	g_autoptr(LrgBTBreach)         breach = lrg_bt_breach_new ();
+	g_autoptr(LrgBTAction)         walk = lrg_bt_action_new (walk_round, NULL, NULL);
+	const gdouble guard_position[3] = { 4.0, 1.0, 5.0 };
+	const gdouble start[3] = { -2.0, 1.0, 13.0 };
+	const gdouble goal[3] = { -2.0, 1.0, 0.0 };
+	guint tick;
+
+	/* the guard: registered with the sense, hiding behind "door-wall" */
+	lrg_destruction_sense_add_agent (sense, 1, guard_bb, 30.0, NULL);
+	lrg_destruction_sense_set_agent_position (sense, 1, guard_position);
+	lrg_destruction_sense_set_cover (sense, 1, "door-wall", guard_position);
+	leave = when (lrg_bt_is_unsafe_new (), lrg_bt_action_new (find_cover, sense, NULL));
+	hide = when (lrg_bt_inverter_new (LRG_BT_NODE (intact)), lrg_bt_action_new (find_cover, sense, NULL));
+	lrg_bt_composite_add_child (LRG_BT_COMPOSITE (guard), leave);
+	lrg_bt_composite_add_child (LRG_BT_COMPOSITE (guard), hide);
+
+	/* the attacker: 60 kJ charges, two a second, may look 8 m to the side */
+	weapon = lrg_breach_attacker_new (LRG_DAMAGE_KIND_EXPLOSION, LRG_DAMAGE_TYPE_BLAST, 6.0e4, 2.5, 2.0);
+	weapon->detour = 8.0;
+	lrg_blackboard_set_object (attacker_bb, LRG_BREACH_KEY_WORLD, G_OBJECT (world));
+	lrg_bt_destruction_set_vector (attacker_bb, LRG_BREACH_KEY_START, start);
+	lrg_bt_destruction_set_vector (attacker_bb, LRG_BREACH_KEY_GOAL, goal);
+	lrg_bt_destruction_set_attacker (attacker_bb, weapon);
+	lrg_blackboard_set_float (attacker_bb, LRG_BREACH_KEY_AROUND_LENGTH, 50.0f);
+	lrg_bt_composite_add_child (LRG_BT_COMPOSITE (attacker), LRG_BT_NODE (breach));
+	lrg_bt_composite_add_child (LRG_BT_COMPOSITE (attacker), LRG_BT_NODE (walk));
+
+	/* the fixed step: think, apply, sense */
+	for (tick = 0; tick < 600; tick++)
+	{
+		lrg_bt_node_tick (LRG_BT_NODE (attacker), attacker_bb, 1.0f / 60.0f);
+		lrg_bt_node_tick (LRG_BT_NODE (guard), guard_bb, 1.0f / 60.0f);
+		lrg_destruction_world_step (world, 1.0 / 60.0);
+		lrg_destruction_sense_step (sense, 1.0 / 60.0);
+	}
+}
+#+end_src
+
+The same guard as an =.rbt= document:
+
+#+begin_src yaml
+root:
+  type: selector
+  children:
+  - type: sequence
+    children:
+    - {type: is_unsafe}
+    - {type: action, action: find_cover}
+  - type: sequence
+    children:
+    - type: inverter
+      child: {type: cover_intact, max_state: 1}
+    - {type: action, action: find_cover}
+  - type: sequence
+    children:
+    - {type: heard_blast, threshold: 0.2}
+    - {type: action, action: raise_alarm}
+#+end_src
+
+* Determinism and threads
+:PROPERTIES:
+:CUSTOM_ID: ai-destruction-determinism
+:END:
+- No wall clock, no random numbers, no hash-table iteration, no libm transcendentals (only =sqrt= and =ceil=, which are exactly rounded): the same inputs give the same facts and plans on x86-64 and aarch64.
+- Work is served in registration order (agents; obstacles through =lrg_destruction_world_query_box()=); the unsafe id is chosen by id, not by the order things broke in, so a loaded run and one that never loaded agree.
+- Blackboard floats are single precision. Positions and energies written there are rounded to =float=; the sense keeps the threat in double precision and publishes its =float=.
+- One thread owns a sense, its world and the blackboards. The planner functions only read the world.
+- The planner allocates its results and nothing else; each trace asks the world for one query array.
+
+* Limits
+:PROPERTIES:
+:CUSTOM_ID: ai-destruction-limits
+:END:
+- Obstacles are bounds boxes. A door-sized hole in a long fractured wall does not unblock =lrg_breach_planner_trace()= or =lrg_destruction_sense_line_blocked()=; =LrgBTBreach= copes through its removed-volume rule, and a game that needs exact openings asks its navigation ([[file:../pathfinding/index.org][LrgNavRebaker]]) or collision instead.
+- The planner knows walls, not floors: routes are straight legs at the attacker's height (Y is up; 2D destructibles are tested in XY).
+- A detour goes through an obstacle's middle, one obstacle per route; it is not a pathfinder. The way round comes from the caller.
+- Sound ignores walls.
+- Removing a destructible from the world emits no signal: call =lrg_destruction_sense_resync()=.
+- Agents are found by a linear scan (with a hint for in-order access): fine for hundreds, not for tens of thousands.
+
+* Tests
+:PROPERTIES:
+:CUSTOM_ID: ai-destruction-tests
+:END:
+=tests/test-ai-destruction.c= (headless, real destructibles in a real world):
+
+| Test | Checks |
+|------+--------|
+| =/ai-destruction/sense/hearing= | the loudness formula, the radius, per-kind loudness, nothing written before a step, decay to 0, idle steps touching no blackboard, the cap at 1, argument failures |
+| =/ai-destruction/sense/order-and-reentrancy= | agents served in registration order; agents removed and added from a =heard= handler, an agent removing itself |
+| =/ai-destruction/sense/cover-lost= | lost for the destroyed cover only, signalled once, re-registering, unknown ids, no cover, resync after a removal |
+| =/ai-destruction/sense/unsafe= | inside a damaged structure, the margin, walking out, two at once, repair, a sense created late |
+| =/ai-destruction/sense/path-changed= | only walls on the line, latching, re-arming, no goal |
+| =/ai-destruction/sense/evaluate-cover= | concrete = 1, wood by the formula, open ground, damaged cover, destroyed cover, the reference, bad input |
+| =/ai-destruction/sense/memory= | the ring, newest first, short buffers, clearing |
+| =/ai-destruction/sense/determinism= | two runs: equal blackboards and checksums at every step |
+| =/ai-destruction/sense/state-roundtrip= | rollback restores blackboards, queue and memory and replays the same future; truncated, damaged and mismatched state refused without touching anything |
+| =/ai-destruction/planner/attacker= | defaults, copies, every validation failure, state factors |
+| =/ai-destruction/planner/trace= | entry point, thickness, order, short buffers, grazes, destroyed and 2D obstacles |
+| =/ai-destruction/planner/wood-over-concrete= | the numbers of both routes, the wooden wall chosen, candidates, damaged walls cheaper |
+| =/ai-destruction/planner/decisions= | go round, breach, the tie, impossible, clear, the event made, bad arguments |
+| =/ai-destruction/planner/hits-match= | planned hits = hits really needed (5 materials x 3 weapons); the bound for a hole smaller than the piece |
+| =/ai-destruction/leaves/conditions= | the three conditions with and without a sense |
+| =/ai-destruction/leaves/breach= | planning, the rate of fire, queued not applied, success with the wall through, abort, go-round failure, nothing in the way |
+| =/ai-destruction/leaves/breach-failures= | no world, wrong object, no weapon, bad weapon, no goal, impossible, giving up after the limit, the wall removed mid-run |
+| =/ai-destruction/leaves/tree-asset= | the four types in an =.rbt= document, keys reaching properties, the tree breaching a wall |
+
+=examples/destruction-ai --self-test= runs the whole example twice headless and checks what every agent did and that both runs have equal checksums at every step.
+
+* The example
+:PROPERTIES:
+:CUSTOM_ID: ai-destruction-pictures
+:END:
+#+begin_src sh
+destruction-ai                                           # watch it; R restarts, Space pauses
+destruction-ai --frames 90 --screenshot planning.png     # the planning overlay
+destruction-ai --frames 215 --screenshot breach.png      # charges going off
+destruction-ai --frames 620 --screenshot after.png       # defenders relocated
+destruction-ai --self-test
+#+end_src
+
+Planning (first picture): the straight line (grey) crosses the concrete =south-mid= wall, 26 charges; the route through the wooden =door-wall= costs 6 and wins; the path round through the back gate (blue) is slower than both. During the breach (second picture): the fourth charge goes off, the ring is the bang travelling outwards, defenders 1 and 2 are alert, defender 3 was told the hut is unsafe and is on its way to =block-a=. Afterwards:
+
+[[file:../../examples/images/destruction-ai-after.png]]
+
+The door-wall is rubble, defender 1 lost its cover and went to the crate, defender 3 holds =block-a=, defender 2 never moved (its cover stands), and both attackers are inside: the first through the breach it made, the second because the sense told it that something on its line had changed and a trace showed the opening clear. The example's walls are simple one-piece box destructibles defined in the example itself.
