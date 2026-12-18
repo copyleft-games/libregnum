@@ -102,7 +102,7 @@ The float functions are thin wrappers: they widen their arguments, call the doub
 |----------+---------|
 | =lrg_voxel_world_build_collision_triangles()= | one chunk's greedy collision surface |
 | =lrg_voxel_world_move_aabb()=, =lrg_voxel_world_box_is_clear()= | the grid mover and box test |
-| =lrg_voxel_world_move_aabb_d()=, =lrg_voxel_world_box_is_clear_d()=, =LrgVoxelMoveD= | the same in double precision (since 0.18) |
+| =lrg_voxel_world_move_aabb_d()=, =lrg_voxel_world_box_is_clear_d()=, =LrgVoxelMoveD= | the same in double precision (since 0.19) |
 | =lrg_voxel_collider_new()=, =lrg_voxel_collider_get_world()= | a collider following a world |
 | =lrg_voxel_collider_get_mesh()= | the collision scene |
 | =lrg_voxel_collider_set_dynamics()=, =lrg_voxel_collider_get_dynamics()= | static bodies in a dynamics world |

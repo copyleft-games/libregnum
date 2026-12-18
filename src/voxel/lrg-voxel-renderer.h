@@ -205,7 +205,7 @@ lrg_voxel_renderer_get_view_distance (LrgVoxelRenderer *self);
  * wandered some distance from it; the default (0, 0, 0) is plain
  * world-space drawing.
  *
- * Since: 0.18
+ * Since: 0.19
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -223,7 +223,7 @@ lrg_voxel_renderer_set_origin (LrgVoxelRenderer *self,
  *
  * Gets the render origin set by lrg_voxel_renderer_set_origin().
  *
- * Since: 0.18
+ * Since: 0.19
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -245,7 +245,7 @@ lrg_voxel_renderer_get_origin (LrgVoxelRenderer *self,
  * world units minus the render origin, computed in double and rounded to
  * float once. The chunk need not be loaded. Headless (no GPU work).
  *
- * Since: 0.18
+ * Since: 0.19
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -319,7 +319,7 @@ lrg_voxel_renderer_update (LrgVoxelRenderer *self,
  *
  * Returns: the number of chunks meshed
  *
- * Since: 0.18
+ * Since: 0.19
  */
 LRG_AVAILABLE_IN_ALL
 guint

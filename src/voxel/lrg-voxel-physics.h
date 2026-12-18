@@ -150,7 +150,7 @@ lrg_voxel_world_box_is_clear (LrgVoxelWorld *world,
  * Result of lrg_voxel_world_move_aabb_d(): #LrgVoxelMove with a
  * double-precision position.
  *
- * Since: 0.18
+ * Since: 0.19
  */
 typedef struct
 {
@@ -181,7 +181,7 @@ typedef struct
  * Keep player positions in doubles and call this one; the float
  * function converts and calls it.
  *
- * Since: 0.18
+ * Since: 0.19
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -205,7 +205,7 @@ lrg_voxel_world_move_aabb_d (LrgVoxelWorld *world,
  * Returns: whether the box overlaps no collidable block (touching
  *   faces do not count)
  *
- * Since: 0.18
+ * Since: 0.19
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
