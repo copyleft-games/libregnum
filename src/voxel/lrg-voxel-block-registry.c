@@ -618,6 +618,14 @@ lrg_voxel_block_registry_get_variant (LrgVoxelBlockRegistry *self,
 
 	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), id);
 
+	if (id < self->entries->len)
+	{
+		const LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, id);
+
+		/* the facing bits turn the block; they do not pick a variant */
+		if (e->facing)
+			state &= (guint16) ~(3u << e->facing_shift);
+	}
 	if (state == 0 || id == LRG_VOXEL_AIR)
 		return id;
 	v = GPOINTER_TO_UINT (g_hash_table_lookup (self->variants, variant_key (id, state)));
@@ -630,6 +638,107 @@ lrg_voxel_block_registry_get_variant_count (LrgVoxelBlockRegistry *self)
 	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), 0);
 
 	return g_hash_table_size (self->variants);
+}
+
+void
+lrg_voxel_block_registry_set_facing (LrgVoxelBlockRegistry *self,
+                                     guint16                id,
+                                     gboolean               facing,
+                                     guint                  shift)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (id != LRG_VOXEL_AIR && id < self->entries->len);
+	g_return_if_fail (shift <= 14);
+
+	e = &g_array_index (self->entries, LrgVoxelBlockEntry, id);
+	facing = facing ? TRUE : FALSE;
+	if (!facing)
+		shift = 0;
+	if (e->facing == facing && e->facing_shift == shift)
+		return;
+	e->facing = facing;
+	e->facing_shift = (guint8) shift;
+	self->revision++;
+}
+
+gboolean
+lrg_voxel_block_registry_get_facing (LrgVoxelBlockRegistry *self,
+                                     guint16                id,
+                                     guint                 *out_shift)
+{
+	const LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
+
+	if (out_shift != NULL)
+		*out_shift = 0;
+	if (id >= self->entries->len)
+		return FALSE;
+	e = &g_array_index (self->entries, LrgVoxelBlockEntry, id);
+	if (out_shift != NULL)
+		*out_shift = e->facing_shift;
+	return e->facing;
+}
+
+guint
+lrg_voxel_block_registry_facing_of (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    guint16                state)
+{
+	const LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), 0);
+
+	if (id >= self->entries->len)
+		return 0;
+	e = &g_array_index (self->entries, LrgVoxelBlockEntry, id);
+	return e->facing ? ((guint) state >> e->facing_shift) & 3u : 0;
+}
+
+guint16
+lrg_voxel_block_registry_state_with_facing (LrgVoxelBlockRegistry *self,
+                                            guint16                id,
+                                            guint16                state,
+                                            guint                  facing)
+{
+	const LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), state);
+
+	if (id >= self->entries->len)
+		return state;
+	e = &g_array_index (self->entries, LrgVoxelBlockEntry, id);
+	if (!e->facing)
+		return state;
+	return (guint16) (((guint) state & ~(3u << e->facing_shift)) | ((facing & 3u) << e->facing_shift));
+}
+
+guint
+lrg_voxel_facing_toward (gdouble dx,
+                         gdouble dz)
+{
+	if (fabs (dx) >= fabs (dz))
+		return (dx >= 0.0) ? LRG_VOXEL_FACING_EAST : LRG_VOXEL_FACING_WEST;
+	return (dz >= 0.0) ? LRG_VOXEL_FACING_SOUTH : LRG_VOXEL_FACING_NORTH;
+}
+
+LrgVoxelFace
+lrg_voxel_facing_source_face (guint        facing,
+                              LrgVoxelFace face)
+{
+	/* the side faces in facing order (clockwise from above): the face a
+	 * facing-f front looks out of is ring[f] */
+	static const LrgVoxelFace ring[4] = {
+		LRG_VOXEL_FACE_NEG_Z, LRG_VOXEL_FACE_POS_X, LRG_VOXEL_FACE_POS_Z, LRG_VOXEL_FACE_NEG_X
+	};
+	guint w;
+
+	for (w = 0; w < 4; w++)
+		if (ring[w] == face)
+			return ring[(w + 4 - (facing & 3u)) & 3u];
+	return face;
 }
 
 /* compare_uint_keys:
@@ -686,8 +795,11 @@ face_by_key (const gchar *key)
 		return 1u << LRG_VOXEL_FACE_NEG_X;
 	if (g_strcmp0 (key, "pos-z") == 0)
 		return 1u << LRG_VOXEL_FACE_POS_Z;
-	if (g_strcmp0 (key, "neg-z") == 0)
+	/* front/back: the faces a facing block shows at facing 0 */
+	if (g_strcmp0 (key, "neg-z") == 0 || g_strcmp0 (key, "front") == 0)
 		return 1u << LRG_VOXEL_FACE_NEG_Z;
+	if (g_strcmp0 (key, "back") == 0)
+		return 1u << LRG_VOXEL_FACE_POS_Z;
 	return 0;
 }
 
@@ -700,7 +812,7 @@ parse_block (YamlMapping         *m,
 {
 	static const gchar *const keys[] = {
 		"name", "color", "mode", "tile", "tiles", "emission", "light-opacity",
-		"collidable", "smooth", "roughness", "metallic", "variants", NULL
+		"collidable", "smooth", "roughness", "metallic", "variants", "facing", "facing-shift", NULL
 	};
 	const gchar *name;
 
@@ -825,6 +937,31 @@ parse_block (YamlMapping         *m,
 			return FALSE;
 		e->metallic = (gfloat) v;
 	}
+	/* 0.20: facing: none | horizontal, facing-shift: the state bits */
+	if (yaml_mapping_has_member (m, "facing"))
+	{
+		const gchar *f = lrg_voxel_yaml_scalar (yaml_mapping_get_member (m, "facing"));
+
+		if (g_strcmp0 (f, "horizontal") == 0)
+			e->facing = TRUE;
+		else if (g_strcmp0 (f, "none") != 0)
+		{
+			g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			             "blocks[].facing: '%s' is not none or horizontal", f != NULL ? f : "");
+			return FALSE;
+		}
+	}
+	if (yaml_mapping_has_member (m, "facing-shift"))
+	{
+		guint64 v;
+
+		if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (m, "facing-shift"), "blocks[].facing-shift",
+		                          14, &v, error))
+			return FALSE;
+		e->facing_shift = (guint8) v;
+	}
+	if (!e->facing)
+		e->facing_shift = 0;
 	return TRUE;
 }
 
@@ -1116,6 +1253,9 @@ lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self)
 		                        g_ascii_dtostr (rough, sizeof (rough), (gdouble) e->roughness));
 		g_string_append_printf (out, "    metallic: %s\n",
 		                        g_ascii_dtostr (metal, sizeof (metal), (gdouble) e->metallic));
+		if (e->facing)
+			g_string_append_printf (out, "    facing: horizontal\n    facing-shift: %u\n",
+			                        (guint) e->facing_shift);
 
 		/* this block's variants, by state */
 		{
@@ -1174,6 +1314,23 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 		b[22] = (guint8) (e->smooth ? 1 : 0);
 		b[23] = 0;
 		h = lrg_voxel_fnv64 (h, b, sizeof (b));
+	}
+	/* facing blocks only when there are any (registries without hash as
+	 * they did before 0.20) */
+	for (i = 0; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);
+
+		if (e->facing)
+		{
+			guint8 b[4];
+
+			b[0] = (guint8) (i & 0xff);
+			b[1] = (guint8) (i >> 8);
+			b[2] = 1;
+			b[3] = e->facing_shift;
+			h = lrg_voxel_fnv64 (h, b, sizeof (b));
+		}
 	}
 	/* variants only when there are any: registries without them hash as
 	 * they did before 0.19 */

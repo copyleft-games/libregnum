@@ -79,13 +79,15 @@ blocks:
 | =mode= | render mode nick | =opaque= |
 | =color= | colour | white |
 | =tile= | tile index for every face | none |
-| =tiles= | mapping: =all=, =side=, =top= / =pos-y=, =bottom= / =neg-y=, =pos-x=, =neg-x=, =pos-z=, =neg-z= (=all= and =side= first, single faces override) | none |
+| =tiles= | mapping: =all=, =side=, =top= / =pos-y=, =bottom= / =neg-y=, =pos-x=, =neg-x=, =pos-z= / =back=, =neg-z= / =front= (=all= and =side= first, single faces override; =front= and =back= since 0.20) | none |
 | =emission= | 0..15 | 0 |
 | =light-opacity= | 0..15 | from the mode |
 | =collidable= | boolean | from the mode |
 | =smooth= | boolean: meshed by the surface-nets mesher | false |
 | =roughness=, =metallic= | 0..1 | 0.9, 0 |
 | =variants= | mapping: block state (1..65535) to the name of the block drawn for it (0.19) | none |
+| =facing= | =none= or =horizontal=: the side tiles turn with the state ([[file:block-state.org::#voxel-block-state-facing][facing]], 0.20) | none |
+| =facing-shift= | 0..14: where the two facing bits sit in the state (0.20) | 0 |
 
 Loading is all or nothing: every block is parsed and checked (unknown keys, bad values, names defined twice or already registered) before any is added, and a failure (=LRG_VOXEL_ERROR_PARSE=; =LRG_VOXEL_ERROR_IO= for an unreadable file) leaves the registry exactly as it was.
 
