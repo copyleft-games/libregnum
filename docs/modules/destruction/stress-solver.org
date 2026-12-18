@@ -74,6 +74,49 @@ j·n is positive when the face is pushed together. Axial compression holds a ben
 :END:
 Nodes and bonds can move (=set_node_position()=, =set_bond_frame()=). [[file:destructible-mesh.org][LrgDestructibleMesh]] uses this for falling clusters: a part of a building that broke off keeps the bonds inside it, follows its rigid body, and is anchored where it touches something, so it breaks further where it lands or rests on too little (see [[file:destructible-mesh.org::#concepts-clusters][clusters]]).
 
+*** Putting nodes and bonds back
+:PROPERTIES:
+:CUSTOM_ID: concepts-repair
+:END:
+A repair (one wall of a building stands again) is three calls (0.18), each touching only the node or bond it names:
+
+- =lrg_stress_solver_restore_node (solver, node, anchored)= puts a node back as =add_node()= made it: present, at the position it was added with, without external load, with its mass and inertia, anchored or not as told. It works on a removed node and on one that only moved (a node of a falling island). It does not touch the node's bonds.
+- =lrg_stress_solver_reset_bond (solver, bond)= puts a bond back to the frame it was added with and clears its impulse (its warm start) and stresses. Whole stays whole, broken stays broken.
+- =lrg_stress_solver_mend_bond (solver, bond)= makes a broken bond whole again, in its added frame, without impulse: the opposite of =break_bond()=. A whole bond is left exactly as it is, impulse included. A bond is not mended to a removed node (=FALSE=): restore the node first.
+
+All three return =FALSE= and change nothing for an index out of range. As after =break_bond()= or =remove_node()=, islands are not updated and nothing is solved: call =lrg_stress_solver_update_islands()= once the repair is complete and =lrg_stress_solver_solve()= for the new loads (a mended bond carries nothing until then).
+
+*Equal to a rewritten state.* Before these calls existed (0.18.0), [[file:destructible-mesh.org::#concepts-restore-part][=lrg_destructible_mesh_restore_part()=]] repaired by saving the solver's state, rewriting the part's fields in the bytes and loading them. The calls leave exactly what that load left: the same state bytes, the same cached stresses and loads, the same islands after =update_islands()=, and so the same later solves, bit for bit. One detail follows from that: loading a state works out the stress of every whole bond again from its present frame, so the first =restore_node()= or =reset_bond()= after a frame (=set_bond_frame()=) or =strength-scale= changed without a solve does the same (one pass over the bonds, no allocation); otherwise the calls cost only their own node or bond. =tests/test-stress-solver.c= keeps the rewrite as a reference and compares the two after forty different histories and for a hundred solves each.
+
+#+begin_src c
+/* A destroyed node comes back with its bonds: the node, each bond that
+ * ends at it (when the node at its other end is there), the islands. */
+static void
+put_node_back (LrgStressSolver *solver,
+               guint            node,
+               gboolean         on_the_ground)
+{
+	guint bond;
+
+	if (!lrg_stress_solver_restore_node (solver, node, on_the_ground))
+		return;
+	for (bond = 0; bond < lrg_stress_solver_get_bond_count (solver); bond++)
+	{
+		guint a;
+		guint b;
+
+		if (!lrg_stress_solver_get_bond_nodes (solver, bond, &a, &b) || (a != node && b != node))
+			continue;
+		lrg_stress_solver_reset_bond (solver, bond);
+		/* FALSE when the other node is still destroyed: the bond stays
+		 * broken */
+		lrg_stress_solver_mend_bond (solver, bond);
+	}
+	lrg_stress_solver_update_islands (solver);
+	lrg_stress_solver_solve (solver);
+}
+#+end_src
+
 ** API reference
 :PROPERTIES:
 :CUSTOM_ID: api
@@ -91,6 +134,7 @@ Nodes and bonds can move (=set_node_position()=, =set_bond_frame()=). [[file:des
 | =lrg_stress_solver_set_node_position (self, node, position)= | move a node |
 | =lrg_stress_solver_set_node_anchored()=, =lrg_stress_solver_is_node_anchored()= | anchors |
 | =lrg_stress_solver_remove_node()=, =lrg_stress_solver_is_node_removed()= | take a node out (its bonds break) |
+| =lrg_stress_solver_restore_node (self, node, anchored)= | 0.18: a node back as added (present, in place, no load), anchored or not; its bonds untouched; =FALSE= for a bad index |
 | =lrg_stress_solver_set_node_force (self, node, force)=, =lrg_stress_solver_clear_forces()= | external loads in N, kept until changed |
 | =lrg_stress_solver_add_bond (self, a, b, centroid, normal, area, tensile, compressive, shear)= | a bond; a zero normal uses the direction between the nodes; =LRG_STRESS_SOLVER_NONE= for bad nodes or non-positive area or strengths |
 | =lrg_stress_solver_get_bond_count()=, =lrg_stress_solver_get_bond_nodes()= | bonds (broken ones included) |
@@ -109,6 +153,8 @@ Nodes and bonds can move (=set_node_position()=, =set_bond_frame()=). [[file:des
 | =lrg_stress_solver_get_bond_load (self, bond)= | largest stress / strength (0 when broken) |
 | =lrg_stress_solver_break_overloaded (self, broken)= | breaks load > 1, most loaded first, up to =max-breaks=; returns the count, appends indices to =broken= (nullable) |
 | =lrg_stress_solver_break_bond()=, =lrg_stress_solver_is_bond_broken()=, =lrg_stress_solver_get_unbroken_count()= | bonds by hand |
+| =lrg_stress_solver_mend_bond (self, bond)= | 0.18: a broken bond whole again at its added frame, no impulse; a whole bond untouched; =FALSE= for a bad index or a removed node at either end |
+| =lrg_stress_solver_reset_bond (self, bond)= | 0.18: a bond's frame back as added, impulse and stresses cleared, broken or whole as it was; =FALSE= for a bad index |
 | =lrg_stress_solver_update_islands()=, =lrg_stress_solver_get_island()=, =lrg_stress_solver_is_island_supported()= | islands |
 | =lrg_stress_solver_reset()= | everything back as built: nodes present and in place, bonds whole and in their frames, no warm start, no loads |
 | =lrg_stress_solver_save_state (self, buffer)=, =lrg_stress_solver_load_state (self, buffer, error)= | rollback state (below) |
@@ -247,13 +293,14 @@ A conjugate-gradient iteration costs two passes over the bonds and one over the 
 - *Anchors decide everything.* An island without an anchor falls even if it is strong; check anchors before tuning strengths.
 - *Inertia is a scalar.* Bending is modelled through the bond moment, not through a full inertia tensor of each node; that is accurate for compact pieces and approximate for long thin ones.
 - *Loads persist.* =set_node_force()= stays until changed; clear transient loads (an impulse) after the solve.
-- *Removing a node breaks its bonds for good*; =reset()= brings everything back.
+- *Removing a node breaks its bonds*, and restoring the node does not mend them: =restore_node()= then =mend_bond()= for each bond that should hold again ([[#concepts-repair][above]]); =reset()= brings everything back at once.
+- *Repairs do not update islands or solve*: like every other change to the graph, =restore_node()=, =reset_bond()= and =mend_bond()= leave =update_islands()= and =solve()= to the caller.
 
 ** Tests
 :PROPERTIES:
 :CUSTOM_ID: tests
 :END:
-=tests/test-stress-solver.c=: cantilever shear and moment at every bond against closed-form statics (2 %); convergence is monotonic in the iteration count; warm starting reaches the long-solve answer; the tip load that breaks a cantilever, from both sides of the analytic value (±2 %); a slab on two pillars staying up on one and falling without; progressive failure breaking the most loaded (root) bond first and cutting the rest loose; bit-identical results of two solvers and an exact state round trip (the next solve after loading equals the one before saving); states of another graph and every truncation refused with nothing changed; argument checks; and a 760-bond solve under 50 ms.
+=tests/test-stress-solver.c=: cantilever shear and moment at every bond against closed-form statics (2 %); convergence is monotonic in the iteration count; warm starting reaches the long-solve answer; the tip load that breaks a cantilever, from both sides of the analytic value (±2 %); a slab on two pillars staying up on one and falling without; progressive failure breaking the most loaded (root) bond first and cutting the rest loose; bit-identical results of two solvers and an exact state round trip (the next solve after loading equals the one before saving); states of another graph and every truncation refused with nothing changed; argument checks; and a 760-bond solve under 50 ms. The repair calls (/restore/.../): a chain whose destroyed node and its two bonds come back; a grid wall after forty histories (loads, breaks, destroyed nodes, a block that fell with moved frames, a changed strength scale) with a block of it restored beside destroyed and fallen neighbours; a node of a fallen island going back alone. In each, one solver is repaired by the calls and an equal one by the rewritten saved state of 0.18.0 (kept in the test, through the public save and load), and state bytes, stresses, loads, forces, flags and islands are compared at once and after each of a hundred further solves with loads and breaks. Also: indices out of range refused with the bytes unchanged, mending a whole bond a no-op, no mending to a removed node, =reset_bond()= keeping the broken flag; and the time of both ways on 2000 nodes and 3910 bonds (about 17 µs against 1.9 ms for a 16-node part on the development machine).
 
 ** See also
 :PROPERTIES:

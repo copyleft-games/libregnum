@@ -25,6 +25,16 @@
  *   3. the entity's mesh renderer and rigid body are turned off: the
  *      chunks draw (collect_render) and collide (the destructible's
  *      static bodies) instead.
+ *
+ * Member states (0.18.1). A standing structure is asked once per fixed
+ * step which members changed state (lrg_destructible_structure_update()):
+ * by the first of its member components to run in that step, in the
+ * component phase, which comes before the step's physics and destruction
+ * step. So what one fixed step's damage did is reported at the start of
+ * the next, with no step, damage delivery or dynamics callback on the
+ * stack, and structures are served in the order the entity tree reaches
+ * their first member. Each member component listens to its structure and
+ * passes its own member's change on as its member-state-changed signal.
  */
 
 #include "config.h"
@@ -66,6 +76,8 @@ struct _LrgDestructibleMeshComponent
 	guint                part;
 	gboolean             in_structure;    /* a member of its world's structure record */
 	gchar               *member;          /* its member name in the structure */
+	LrgDestructibleStructure *watched;    /* owned ref: the structure state_handler is on */
+	gulong               state_handler;   /* its member-state-changed handler, 0 = none */
 	gboolean             join_failed;     /* latched until a property changes */
 	LrgWorld3D          *world;           /* weak pointer */
 	GPtrArray           *gpu;             /* GrlMesh per chunk of the part */
@@ -88,7 +100,14 @@ enum
 	N_PROPS
 };
 
+enum
+{
+	SIGNAL_MEMBER_STATE_CHANGED,
+	N_SIGNALS
+};
+
 static GParamSpec *properties[N_PROPS];
+static guint       signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE (LrgDestructibleMeshComponent, lrg_destructible_mesh_component, LRG_TYPE_COMPONENT)
 
@@ -146,6 +165,8 @@ typedef struct
 	LrgDestructibleStructure *structure;
 	GPtrArray                *members;   /* LrgDestructibleMeshComponent*, not owned */
 	gboolean                  standing;
+	gboolean                  updated;     /* lrg_destructible_structure_update() ran at least once */
+	gdouble                   updated_at;  /* the world's fixed time of the step it last ran in */
 } Structure;
 
 static void
@@ -189,6 +210,24 @@ member_name (LrgDestructibleStructure *structure,
 	if (name != NULL && *name != '\0' && !lrg_destructible_structure_has_member (structure, name))
 		return g_strdup (name);
 	return g_strdup_printf ("member-%u", lrg_destructible_mesh_get_part_count (mesh));
+}
+
+/* on_member_state_changed:
+ * The structure reports a member: the component whose member it is tells
+ * its own listeners. Every member component of the structure gets the
+ * call; all but one return here. */
+static void
+on_member_state_changed (LrgDestructibleStructure *structure,
+                         const gchar              *name,
+                         LrgDestructibleState      old_state,
+                         LrgDestructibleState      new_state,
+                         gpointer                  user_data)
+{
+	LrgDestructibleMeshComponent *self = LRG_DESTRUCTIBLE_MESH_COMPONENT (user_data);
+
+	if (!self->in_structure || g_strcmp0 (self->member, name) != 0)
+		return;
+	g_signal_emit (self, signals[SIGNAL_MEMBER_STATE_CHANGED], 0, old_state, new_state);
 }
 
 /* build_fracture:
@@ -406,6 +445,11 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 		self->part = lrg_destructible_structure_get_member_part (st->structure, self->member);
 		g_ptr_array_add (st->members, self);
 		self->in_structure = TRUE;
+		/* its member's state changes, passed on by the component; the
+		 * reference keeps the structure for the disconnect in release() */
+		self->watched = g_object_ref (st->structure);
+		self->state_handler = g_signal_connect (self->watched, "member-state-changed",
+		                                        G_CALLBACK (on_member_state_changed), self);
 	}
 	else
 	{
@@ -453,6 +497,10 @@ release (LrgDestructibleMeshComponent *self)
 {
 	guint i;
 
+	if (self->watched != NULL && self->state_handler != 0)
+		g_signal_handler_disconnect (self->watched, self->state_handler);
+	self->state_handler = 0;
+	g_clear_object (&self->watched);
 	g_clear_object (&self->mesh);
 	self->part = LRG_STRESS_SOLVER_NONE;
 	self->in_structure = FALSE;
@@ -499,6 +547,26 @@ lrg_destructible_mesh_component_fixed_update (LrgComponent *component,
 			if (!lrg_destruction_world_add (lrg_world3d_get_destruction (self->world), LRG_DESTRUCTIBLE (self->mesh),
 			                                &error))
 				g_debug ("destructible-mesh3d: %s", error->message);
+		}
+		/* member states, once per structure per fixed step: the first
+		 * member to run in the step asks (the world's fixed time is the
+		 * step's stamp; it moves after every step's physics). The
+		 * world's destruction step of the previous fixed step is over
+		 * and this step's has not begun, so no damage is being applied.
+		 * Handlers may despawn members, this one included, and free the
+		 * record: nothing of @st or @self is read after the call. */
+		if (st != NULL && lrg_destructible_structure_get_mesh (st->structure) == self->mesh && st->standing)
+		{
+			gdouble now = lrg_world3d_get_fixed_time (self->world);
+
+			if (!st->updated || st->updated_at != now)
+			{
+				g_autoptr(LrgDestructibleStructure) structure = g_object_ref (st->structure);
+
+				st->updated = TRUE;
+				st->updated_at = now;
+				lrg_destructible_structure_update (structure);
+			}
 		}
 	}
 }
@@ -881,6 +949,36 @@ lrg_destructible_mesh_component_class_init (LrgDestructibleMeshComponentClass *k
 	 */
 	properties[PROP_ANCHORS] = g_param_spec_string ("anchors", NULL, "Anchor boxes", NULL, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
+
+	/**
+	 * LrgDestructibleMeshComponent::member-state-changed:
+	 * @self: the component
+	 * @old_state: the state last reported for this entity's member
+	 * @new_state: its state now
+	 *
+	 * This entity's member of its #LrgDestructibleStructure changed state
+	 * (#LrgDestructibleStructure::member-state-changed for the member
+	 * lrg_destructible_mesh_component_get_member_name() names): intact,
+	 * damaged, broken (some of its chunks are down) or destroyed (none
+	 * stands), and back when it is restored. Only components with a
+	 * #LrgDestructibleMeshComponent:structure emit it; a component with
+	 * a destructible of its own watches that destructible's
+	 * #LrgDestructible::state-changed.
+	 *
+	 * The world asks each standing structure once per fixed step, in the
+	 * component phase: a change made by one fixed step's damage is
+	 * reported at the start of the next fixed step, never while damage is
+	 * applied or the destruction or dynamics world steps. Structures are
+	 * served in the order the entity tree reaches their first active
+	 * member, members in the order they joined. A handler may despawn
+	 * entities, damage or restore members. A structure none of whose
+	 * member entities is active is not asked until one is.
+	 *
+	 * Since: 0.18
+	 */
+	signals[SIGNAL_MEMBER_STATE_CHANGED] =
+		g_signal_new ("member-state-changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		              G_TYPE_NONE, 2, LRG_TYPE_DESTRUCTIBLE_STATE, LRG_TYPE_DESTRUCTIBLE_STATE);
 }
 
 static void

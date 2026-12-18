@@ -18,10 +18,18 @@
  * members untouched; an ordinary state for save, load and rollback; two
  * peers equal; refusals), the per-member state and integrity, and
  * member-state-changed (order, never inside damage or a step).
+ *
+ * 0.18.1: the repairs leave the bytes 0.18.0's left (which rewrote the
+ * stress solver's saved state; now the solver is asked), a repair in a
+ * 2000-chunk structure timed, and the destructible-mesh3d component
+ * reporting its member's state changes (a level's two-entity structure:
+ * once, in the fixed step after the damage, once per structure per step,
+ * entities leaving mid-run, two worlds equal).
  */
 
 #include <glib.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include <libregnum.h>
 
@@ -2046,6 +2054,645 @@ test_member_integrity_values (void)
 	house_clear (&h);
 }
 
+/* ==========================================================================
+ * 0.18.1: restore_part through the stress solver's calls, and the
+ * destructible-mesh3d component reporting member states
+ * ========================================================================== */
+
+/* sha_of:
+ * The SHA-256 of a mesh's (or world's) saved state, as text. */
+static gchar *
+sha_of (gpointer stateful)
+{
+	g_autoptr(GBytes) bytes = state_bytes (stateful);
+
+	return g_compute_checksum_for_bytes (G_CHECKSUM_SHA256, bytes);
+}
+
+/* assert_islands_current:
+ * The islands the mesh's stress solver reports are those of the graph
+ * as it is: working them out again changes none (loading a state, which
+ * is how 0.18.0 repaired, always left them current; they are not in the
+ * state bytes). */
+static void
+assert_islands_current (LrgDestructibleMesh *mesh)
+{
+	LrgStressSolver  *s = lrg_destructible_mesh_get_stress_solver (mesh);
+	guint             n = lrg_stress_solver_get_node_count (s);
+	g_autofree guint *was = g_new0 (guint, n + 1);
+	guint             i;
+
+	for (i = 0; i < n; i++)
+		was[i] = lrg_stress_solver_get_island (s, i);
+	lrg_stress_solver_update_islands (s);
+	for (i = 0; i < n; i++)
+		g_assert_cmpuint (lrg_stress_solver_get_island (s, i), ==, was[i]);
+}
+
+/* What libregnum 0.18.0 produced for the script of
+ * test_restore_same_as_0_18_0() on x86-64: the SHA-256 of the mesh's
+ * state right after each of five repairs, and of the mesh and the
+ * destruction world 25 steps after the last. Printed by this very test
+ * linked against the unmodified 0.18.0 library (run it with
+ * LRG_TEST_PRINT_RESTORE=1 to see the present ones). 0.18.0 put a part
+ * back by rewriting the stress solver's saved state; 0.18.1 asks the
+ * solver (restore_node, reset_bond, mend_bond). */
+static const gchar *restore_0_18_0[] = {
+	"b720fee97031427c5fe2deeff4214f54e97faf867e87fd27650cf351771889f3",
+	"80479cb9e013f855f712c79fd5c1a6009d848e7cb9234223f46885c910744b86",
+	"e2df97910a7554f6a44c92a4d935bb7243da157eadfe6e0955a9361c264c9f9c",
+	"66580faf1b2b01629122ed83cd35949a3064316b3479c97fd727f08fb8a2da2e",
+	"bc1f149e3ffbfdd740d9c5f64fefa18d4e2824e86b70fe0414631c2c560d0f72",
+	"a4a489cfa4a7fb662956706b07aeee1d2d02c0e0db78b1e759b018556924779b",
+	"eba482436ea4bcd3cefd544df8e3cf5fb10104e93ef2fe8fda36f720298574f8",
+};
+
+/* The repairs of 0.18.0 and of this version leave the same bytes: a
+ * damaged member, a partly fallen one (its cluster shared with the
+ * roof), the roof while it falls, both again after another shot, and
+ * the run that follows. */
+static void
+test_restore_same_as_0_18_0 (void)
+{
+	House    h;
+	gchar   *got[G_N_ELEMENTS (restore_0_18_0)];
+	gboolean print = g_getenv ("LRG_TEST_PRINT_RESTORE") != NULL;
+	guint    n = 0;
+	guint    i;
+
+	house_init (&h, 1.0);
+	/* 1. shot, nothing fell yet */
+	house_damage_wall (&h);
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", NULL));
+	got[n++] = sha_of (h.mesh);
+	assert_islands_current (h.mesh);
+	scene_step (&h.sc, 5);
+	/* 2. shot, the wall's top and the roof fall as one cluster: the
+	 * wall comes back out of it, 3. then the roof while it is falling */
+	house_drop_part_of_wall (&h);
+	g_assert_cmpuint (lrg_destructible_mesh_get_cluster_count (h.mesh), ==, 1);
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", NULL));
+	got[n++] = sha_of (h.mesh);
+	assert_islands_current (h.mesh);
+	scene_step (&h.sc, 3);
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "roof", NULL));
+	got[n++] = sha_of (h.mesh);
+	assert_islands_current (h.mesh);
+	/* 4. and 5. time, another shot lower down, both again */
+	scene_step (&h.sc, 40);
+	house_blast (&h, 1.5, 1.0, 0.3, 0.7, 1.0e6);
+	scene_step (&h.sc, 10);
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "roof", NULL));
+	got[n++] = sha_of (h.mesh);
+	assert_islands_current (h.mesh);
+	g_assert_true (lrg_destructible_structure_restore_member (h.st, "wall", NULL));
+	got[n++] = sha_of (h.mesh);
+	assert_islands_current (h.mesh);
+	scene_step (&h.sc, 25);
+	got[n++] = sha_of (h.mesh);
+	assert_islands_current (h.mesh);
+	got[n++] = sha_of (h.sc.world);
+	g_assert_cmpuint (n, ==, G_N_ELEMENTS (restore_0_18_0));
+	house_clear (&h);
+
+	for (i = 0; i < n; i++)
+	{
+		if (print)
+			g_print ("restore-sha %u %s\n", i, got[i]);
+#if defined(__x86_64__)
+		else
+			g_assert_cmpstr (got[i], ==, restore_0_18_0[i]);
+#endif
+		g_free (got[i]);
+	}
+#if !defined(__x86_64__)
+	if (!print)
+		g_test_skip ("the 0.18.0 bytes were taken on x86-64");
+#endif
+}
+
+/* A structure of 2000 chunks (twenty panels of a hundred, side by side
+ * on the ground): one panel shot and restored, timed. The figure is for
+ * the whole of lrg_destructible_mesh_restore_part(): the stress graph
+ * (which 0.18.0 saved, rewrote and loaded), the bodies and the collision.
+ * Run against 0.18.0's library this same test gives the "before". */
+static void
+test_restore_perf (void)
+{
+	Scene                               sc;
+	g_autoptr(LrgDestructibleStructure) st = lrg_destructible_structure_new ("rampart");
+	g_autoptr(LrgFracture)              panel = box_fracture (1.0f, 1.0f, 0.2f, 100, 3);
+	g_autoptr(LrgDestructionMaterial)   concrete = lrg_destruction_material_new_preset ("concrete", NULL);
+	g_autoptr(LrgDamageEvent)           ev = NULL;
+	LrgDestructibleMesh                *mesh = lrg_destructible_structure_get_mesh (st);
+	LrgStressSolver                    *solver;
+	gdouble                             at[3] = { 10.0, 1.0, 0.3 };
+	gint64                              best = G_MAXINT64;
+	gint64                              total = 0;
+	guint                               rounds = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 1 : 12;
+	guint                               r;
+	guint                               i;
+
+	scene_init (&sc);
+	for (i = 0; i < 20; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("panel-%u", i);
+		gfloat            m[16];
+
+		place (2.0f * (gfloat) i, 1.0f, 0.0f, m);
+		g_assert_true (lrg_destructible_structure_add_member (st, name, panel, concrete, m, NULL));
+	}
+	g_assert_true (lrg_destruction_world_add (sc.world, LRG_DESTRUCTIBLE (mesh), NULL));
+	scene_step (&sc, 2);
+	g_assert_cmpuint (lrg_destructible_mesh_get_chunk_count (mesh), ==, 2000);
+	solver = lrg_destructible_mesh_get_stress_solver (mesh);
+
+	ev = lrg_damage_event_new_explosion (at, 0.6, 2.0e6);
+	for (r = 0; r < rounds; r++)
+	{
+		gint64 t0;
+		gint64 t1;
+
+		g_assert_true (lrg_destruction_world_apply_damage (sc.world, ev, NULL));
+		g_assert_cmpint (lrg_destructible_structure_get_member_state (st, "panel-5"), !=,
+		                 LRG_DESTRUCTIBLE_STATE_INTACT);
+		t0 = g_get_monotonic_time ();
+		g_assert_true (lrg_destructible_structure_restore_member (st, "panel-5", NULL));
+		t1 = g_get_monotonic_time ();
+		best = MIN (best, t1 - t0);
+		total += t1 - t0;
+		g_assert_cmpint (lrg_destructible_structure_get_member_state (st, "panel-5"), ==,
+		                 LRG_DESTRUCTIBLE_STATE_INTACT);
+	}
+	g_test_message ("restore of a 100-chunk member in a structure of %u chunks and %u bonds: best %.1f us, mean %.1f us of %u",
+	                lrg_destructible_mesh_get_chunk_count (mesh), lrg_stress_solver_get_bond_count (solver),
+	                (gdouble) best, (gdouble) total / rounds, rounds);
+	/* loose: far above what an idle machine needs */
+	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+		g_assert_cmpint (best, <, 250000);
+	lrg_destruction_world_remove (sc.world, LRG_DESTRUCTIBLE (mesh));
+	scene_clear (&sc);
+}
+
+/* --- the component reports member states ---------------------------------- */
+
+/* A level's tower: two cubes of one structure, Low on the ground and
+ * High on it, and a node between them in the tree that has no
+ * destructible (the tests hang a component of their own on it). */
+static const gchar *tower_yaml =
+	"type: level\n"
+	"name: tower\n"
+	"default_view: 3d\n"
+	"nodes:\n"
+	"  - name: Low\n"
+	"    guid: eeeeeeee-0000-0000-0000-000000000001\n"
+	"    transform:\n"
+	"      location: [0.0, 0.5, 0.0]\n"
+	"    visual:\n"
+	"      kind: primitive\n"
+	"      primitive: cube\n"
+	"    destructible:\n"
+	"      material: concrete\n"
+	"      chunks: 8\n"
+	"      structure: tower\n"
+	"  - name: Mid\n"
+	"    guid: eeeeeeee-0000-0000-0000-000000000002\n"
+	"    transform:\n"
+	"      location: [5.0, 0.5, 0.0]\n"
+	"  - name: High\n"
+	"    guid: eeeeeeee-0000-0000-0000-000000000003\n"
+	"    transform:\n"
+	"      location: [0.0, 1.5, 0.0]\n"
+	"    visual:\n"
+	"      kind: primitive\n"
+	"      primitive: cube\n"
+	"    destructible:\n"
+	"      material: concrete\n"
+	"      chunks: 8\n"
+	"      structure: tower\n";
+
+#define TOWER_LOW  "eeeeeeee-0000-0000-0000-000000000001"
+#define TOWER_HIGH "eeeeeeee-0000-0000-0000-000000000003"
+
+/* TestBlaster: a component that applies an explosion in its fixed
+ * update of one chosen fixed step (game logic that damages a structure
+ * in the component phase, between two members' fixed updates). */
+#define TEST_TYPE_BLASTER (test_blaster_get_type ())
+G_DECLARE_FINAL_TYPE (TestBlaster, test_blaster, TEST, BLASTER, LrgComponent)
+
+struct _TestBlaster
+{
+	LrgComponent parent_instance;
+
+	glong        fire_at;     /* fixed step index, -1 = never */
+	gdouble      at[3];
+	glong        fired_at;
+};
+
+G_DEFINE_FINAL_TYPE (TestBlaster, test_blaster, LRG_TYPE_COMPONENT)
+
+/* step_index:
+ * The number of the world's fixed step that is running (or the next). */
+static glong
+step_index (LrgWorld3D *world)
+{
+	return lround (lrg_world3d_get_fixed_time (world) / (gdouble) lrg_world3d_get_fixed_step (world));
+}
+
+static void
+test_blaster_fixed_update (LrgComponent *component,
+                           gfloat        delta)
+{
+	TestBlaster *self = TEST_BLASTER (component);
+	LrgWorld3D  *world = lrg_component_get_world3d (component);
+
+	if (world != NULL && self->fire_at >= 0 && step_index (world) == self->fire_at)
+	{
+		g_autoptr(LrgDamageEvent) ev = lrg_damage_event_new_explosion (self->at, 0.45, 2.0e6);
+
+		lrg_destruction_world_apply_damage (lrg_world3d_get_destruction (world), ev, NULL);
+		self->fired_at = step_index (world);
+	}
+}
+
+static void
+test_blaster_class_init (TestBlasterClass *klass)
+{
+	LRG_COMPONENT_CLASS (klass)->fixed_update = test_blaster_fixed_update;
+}
+
+static void
+test_blaster_init (TestBlaster *self)
+{
+	self->fire_at = -1;
+	self->fired_at = -1;
+}
+
+/* A tower in a world, and what its components said. */
+typedef struct
+{
+	LrgWorld3D                   *world;
+	LrgEntity3D                  *low;        /* borrowed while in the world */
+	LrgEntity3D                  *high;
+	LrgDestructibleMeshComponent *dlow;
+	LrgDestructibleMeshComponent *dhigh;
+	TestBlaster                  *blaster;
+	LrgDestructibleStructure     *st;         /* owned */
+	GString                      *log;        /* "L:old>new@step " / "H:..." per component emission */
+	guint                         from_structure;   /* the structure's own emissions */
+	glong                         damaged_at;       /* fixed step of the last damage delivery */
+	gboolean                      applying;         /* TRUE while the test applies damage or restores */
+	guint                         violations;
+	LrgEntity3D                  *drop_on_high;     /* despawned by High's handler, once */
+} Tower;
+
+static void
+on_tower_member (LrgDestructibleMeshComponent *component,
+                 LrgDestructibleState          old_state,
+                 LrgDestructibleState          new_state,
+                 gpointer                      data)
+{
+	Tower *t = data;
+
+	if (t->applying)
+		t->violations++;
+	g_string_append_printf (t->log, "%s:%d>%d@%ld ", component == t->dlow ? "L" : "H", (gint) old_state,
+	                        (gint) new_state, step_index (t->world));
+	/* the structure and the member name are there to ask more */
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (
+				 lrg_destructible_mesh_component_get_destructible_structure (component),
+				 lrg_destructible_mesh_component_get_member_name (component)), ==, new_state);
+	if (component == t->dhigh && t->drop_on_high != NULL)
+	{
+		LrgEntity3D *gone = t->drop_on_high;
+
+		t->drop_on_high = NULL;
+		g_assert_true (lrg_world3d_remove_entity (t->world, gone));
+	}
+}
+
+static void
+on_tower_structure (LrgDestructibleStructure *st,
+                    const gchar              *name,
+                    LrgDestructibleState      old_state,
+                    LrgDestructibleState      new_state,
+                    gpointer                  data)
+{
+	((Tower *) data)->from_structure++;
+}
+
+/* connected swapped: the tower comes first, the signal's own arguments
+ * are not needed */
+static void
+on_tower_damaged (Tower *t)
+{
+	t->damaged_at = step_index (t->world);
+}
+
+/* tower_init:
+ * The level loaded and instantiated, stepped until the tower stands. */
+static void
+tower_init (Tower *t)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)           level = NULL;
+	g_autoptr(GError)             error = NULL;
+	LrgEntity3D                  *mid;
+	guint                         i;
+
+	memset (t, 0, sizeof (*t));
+	t->log = g_string_new (NULL);
+	t->damaged_at = -1;
+	level = lrg_level_serializer_load_from_data (serializer, tower_yaml, -1, &error);
+	g_assert_no_error (error);
+	/* the built-in component types are registered by the engine's startup */
+	if (lrg_engine_get_registry (lrg_engine_get_default ()) == NULL)
+		g_assert_true (lrg_engine_startup (lrg_engine_get_default (), &error));
+	g_assert_no_error (error);
+	t->world = lrg_world3d_new ();
+	lrg_world3d_ensure_physics (t->world);
+	g_assert_true (lrg_level_instantiate_3d (level, t->world, NULL, &error));
+	g_assert_no_error (error);
+	/* falling rubble does not damage what it lands on: only the test's
+	 * own explosions change the tower */
+	g_object_set (lrg_world3d_get_destruction (t->world), "contact-damage", FALSE, NULL);
+
+	t->low = lrg_world3d_find_by_name (t->world, "Low");
+	t->high = lrg_world3d_find_by_name (t->world, "High");
+	mid = lrg_world3d_find_by_name (t->world, "Mid");
+	g_assert_true (t->low != NULL && t->high != NULL && mid != NULL);
+	t->dlow = LRG_DESTRUCTIBLE_MESH_COMPONENT (lrg_entity3d_get_component (t->low, LRG_TYPE_DESTRUCTIBLE_MESH_COMPONENT));
+	t->dhigh = LRG_DESTRUCTIBLE_MESH_COMPONENT (lrg_entity3d_get_component (t->high, LRG_TYPE_DESTRUCTIBLE_MESH_COMPONENT));
+	t->blaster = g_object_new (TEST_TYPE_BLASTER, NULL);
+	lrg_entity3d_add_component (mid, LRG_COMPONENT (t->blaster));
+	g_object_unref (t->blaster);
+
+	/* connected before the components join: the signal is the
+	 * component's, there from the start */
+	g_signal_connect (t->dlow, "member-state-changed", G_CALLBACK (on_tower_member), t);
+	g_signal_connect (t->dhigh, "member-state-changed", G_CALLBACK (on_tower_member), t);
+	g_signal_connect_swapped (lrg_world3d_get_destruction (t->world), "damaged", G_CALLBACK (on_tower_damaged), t);
+	for (i = 0; i < 4; i++)
+		lrg_world3d_step (t->world, (gfloat) STEP);
+	t->st = g_object_ref (lrg_destructible_mesh_component_get_destructible_structure (t->dhigh));
+	g_assert_true (t->st == lrg_destructible_mesh_component_get_destructible_structure (t->dlow));
+	g_assert_true (lrg_destructible_structure_is_standing (t->st));
+	g_assert_cmpstr (lrg_destructible_mesh_component_get_member_name (t->dlow), ==, TOWER_LOW);
+	g_assert_cmpstr (lrg_destructible_mesh_component_get_member_name (t->dhigh), ==, TOWER_HIGH);
+	g_signal_connect (t->st, "member-state-changed", G_CALLBACK (on_tower_structure), t);
+	/* whole members say nothing */
+	g_assert_cmpstr (t->log->str, ==, "");
+}
+
+static void
+tower_clear (Tower *t)
+{
+	g_signal_handlers_disconnect_by_data (t->st, t);
+	g_clear_object (&t->st);
+	g_clear_object (&t->world);
+	g_string_free (t->log, TRUE);
+}
+
+/* tower_queue_blast:
+ * An explosion in the middle of High, queued: the world's destruction
+ * step delivers it. It does not reach Low. */
+static void
+tower_queue_blast (Tower *t)
+{
+	const gdouble             at[3] = { 0.0, 1.6, 0.0 };
+	g_autoptr(LrgDamageEvent) ev = lrg_damage_event_new_explosion (at, 0.45, 2.0e6);
+
+	g_assert_true (lrg_destruction_world_queue_damage (lrg_world3d_get_destruction (t->world), ev, NULL));
+}
+
+/* tower_script:
+ * One run: a queued blast on High, the report, a repair, its report.
+ * Returns the mesh's state at the end. */
+static GBytes *
+tower_script (Tower *t)
+{
+	g_autofree gchar *expect = NULL;
+	glong             k;
+	gint              broken;
+	guint             i;
+
+	tower_init (t);
+
+	/* the blast is delivered by fixed step k's destruction step, after
+	 * that step's components ran: nothing is said in step k */
+	k = step_index (t->world);
+	tower_queue_blast (t);
+	lrg_world3d_step (t->world, (gfloat) STEP);
+	g_assert_cmpint (t->damaged_at, ==, k);
+	g_assert_cmpstr (t->log->str, ==, "");
+	broken = (gint) lrg_destructible_structure_get_member_state (t->st, TOWER_HIGH);
+	g_assert_cmpint (broken, !=, LRG_DESTRUCTIBLE_STATE_INTACT);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (t->st, TOWER_LOW), ==, LRG_DESTRUCTIBLE_STATE_INTACT);
+
+	/* step k + 1: once, for High, from intact to what it is; nothing
+	 * for Low */
+	lrg_world3d_step (t->world, (gfloat) STEP);
+	expect = g_strdup_printf ("H:%d>%d@%ld ", (gint) LRG_DESTRUCTIBLE_STATE_INTACT, broken, k + 1);
+	g_assert_cmpstr (t->log->str, ==, expect);
+	g_assert_cmpuint (t->from_structure, ==, 1);
+	/* asking again finds nothing new */
+	g_assert_cmpuint (lrg_destructible_structure_update (t->st), ==, 0);
+
+	/* while what is left of High settles, each report starts from the
+	 * state the last one named, and Low stays silent */
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (t->world, (gfloat) STEP);
+	g_assert_null (strstr (t->log->str, "L:"));
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (t->st, TOWER_LOW), ==, LRG_DESTRUCTIBLE_STATE_INTACT);
+	{
+		g_auto(GStrv) said = g_strsplit (t->log->str, " ", -1);
+		gint          last = (gint) LRG_DESTRUCTIBLE_STATE_INTACT;
+
+		for (i = 0; said[i] != NULL && *said[i] != '\0'; i++)
+		{
+			gint  from = -1;
+			gint  to = -1;
+			glong at = -1;
+
+			g_assert_cmpint (sscanf (said[i], "H:%d>%d@%ld", &from, &to, &at), ==, 3);
+			g_assert_cmpint (from, ==, last);
+			g_assert_cmpint (to, !=, from);
+			last = to;
+		}
+		g_assert_cmpuint (t->from_structure, ==, i);
+		g_assert_cmpint (last, ==, (gint) lrg_destructible_structure_get_member_state (t->st, TOWER_HIGH));
+		broken = last;
+	}
+
+	/* a repair between two steps is reported by the next step, not by
+	 * the call */
+	g_string_truncate (t->log, 0);
+	k = step_index (t->world);
+	t->applying = TRUE;
+	g_assert_true (lrg_destructible_structure_restore_member (t->st, TOWER_HIGH, NULL));
+	t->applying = FALSE;
+	g_assert_cmpstr (t->log->str, ==, "");
+	lrg_world3d_step (t->world, (gfloat) STEP);
+	g_free (expect);
+	expect = g_strdup_printf ("H:%d>%d@%ld ", broken, (gint) LRG_DESTRUCTIBLE_STATE_INTACT, k);
+	g_assert_cmpstr (t->log->str, ==, expect);
+	g_assert_cmpuint (t->violations, ==, 0);
+	for (i = 0; i < 5; i++)
+		lrg_world3d_step (t->world, (gfloat) STEP);
+	g_assert_cmpstr (t->log->str, ==, expect);
+	return state_bytes (lrg_destructible_structure_get_mesh (t->st));
+}
+
+/* A two-entity structure from a level description: the blasted
+ * member's component reports once, with the right states, in the fixed
+ * step after the one that delivered the damage; the other member's
+ * component says nothing; a repair is reported the same way. */
+static void
+test_component_member_state (void)
+{
+	Tower             t;
+	g_autoptr(GBytes) state = tower_script (&t);
+
+	g_assert_nonnull (state);
+	tower_clear (&t);
+}
+
+/* Two worlds running the same script say the same things at the same
+ * steps and hold the same bytes. */
+static void
+test_component_member_state_two_worlds (void)
+{
+	Tower             a;
+	Tower             b;
+	g_autoptr(GBytes) sa = tower_script (&a);
+	g_autoptr(GBytes) sb = tower_script (&b);
+
+	g_assert_cmpstr (a.log->str, ==, b.log->str);
+	g_assert_cmpuint (a.from_structure, ==, b.from_structure);
+	g_assert_cmpmem (g_bytes_get_data (sa, NULL), g_bytes_get_size (sa), g_bytes_get_data (sb, NULL),
+	                 g_bytes_get_size (sb));
+	tower_clear (&a);
+	tower_clear (&b);
+}
+
+/* Once per structure per fixed step: damage applied in the component
+ * phase of step T, after Low's fixed update (which asked the structure
+ * for this step) and before High's, is not reported by High's fixed
+ * update of the same step but by step T + 1. */
+static void
+test_component_member_state_once_per_step (void)
+{
+	Tower             t;
+	g_autofree gchar *expect = NULL;
+	glong             fire;
+
+	tower_init (&t);
+	fire = step_index (t.world) + 2;
+	t.blaster->fire_at = fire;
+	t.blaster->at[0] = 0.0;
+	t.blaster->at[1] = 1.6;
+	t.blaster->at[2] = 0.0;
+	while (step_index (t.world) <= fire)
+		lrg_world3d_step (t.world, (gfloat) STEP);
+	/* step T ran: the blast went off in it, High is not intact, and
+	 * nothing was said */
+	g_assert_cmpint (t.blaster->fired_at, ==, fire);
+	g_assert_cmpint (t.damaged_at, ==, fire);
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (t.st, TOWER_HIGH), !=, LRG_DESTRUCTIBLE_STATE_INTACT);
+	g_assert_cmpstr (t.log->str, ==, "");
+	expect = g_strdup_printf ("H:%d>%d@%ld ", (gint) LRG_DESTRUCTIBLE_STATE_INTACT,
+	                          (gint) lrg_destructible_structure_get_member_state (t.st, TOWER_HIGH), fire + 1);
+	lrg_world3d_step (t.world, (gfloat) STEP);
+	g_assert_cmpstr (t.log->str, ==, expect);
+	g_assert_cmpuint (t.from_structure, ==, 1);
+	tower_clear (&t);
+}
+
+/* Entities leaving mid-run: with the member that asked so far gone, the
+ * other member's component asks; a handler that despawns the other
+ * member while the structure is reporting, and one that despawns its
+ * own entity, break nothing. */
+static void
+test_component_member_state_removal (void)
+{
+	Tower             t;
+	g_autofree gchar *expect = NULL;
+	glong             k;
+	gint              was;
+	guint             i;
+
+	/* 1. Low (first in the tree, the one that asked) is removed between
+	 * two steps: High stands on nothing, falls, and its component
+	 * reports it */
+	tower_init (&t);
+	g_assert_true (lrg_world3d_remove_entity (t.world, t.low));
+	t.low = NULL;
+	g_assert_cmpuint (lrg_destructible_structure_get_member_count (t.st), ==, 1);
+	k = step_index (t.world);
+	tower_queue_blast (&t);
+	lrg_world3d_step (t.world, (gfloat) STEP);
+	g_assert_cmpint (t.damaged_at, ==, k);
+	g_assert_cmpstr (t.log->str, ==, "");
+	lrg_world3d_step (t.world, (gfloat) STEP);
+	was = (gint) lrg_destructible_structure_get_member_state (t.st, TOWER_HIGH);
+	expect = g_strdup_printf ("H:%d>%d@%ld ", (gint) LRG_DESTRUCTIBLE_STATE_INTACT, was, k + 1);
+	g_assert_cmpstr (t.log->str, ==, expect);
+	for (i = 0; i < 10; i++)
+		lrg_world3d_step (t.world, (gfloat) STEP);
+	tower_clear (&t);
+
+	/* 2. High's handler despawns Low, whose fixed update is the one
+	 * running the structure's update: the record lives on with High, the
+	 * steps go on, and High's repair is reported by High's component */
+	tower_init (&t);
+	t.drop_on_high = t.low;
+	/* Low's component is looked at after its entity is gone */
+	g_object_ref (t.dlow);
+	tower_queue_blast (&t);
+	lrg_world3d_step (t.world, (gfloat) STEP);
+	lrg_world3d_step (t.world, (gfloat) STEP);
+	g_assert_null (t.drop_on_high);
+	t.low = NULL;
+	g_assert_true (g_str_has_prefix (t.log->str, "H:0>"));
+	g_assert_cmpuint (lrg_destructible_structure_get_member_count (t.st), ==, 1);
+	g_assert_null (lrg_destructible_mesh_component_get_destructible (t.dlow));
+	g_assert_null (lrg_destructible_mesh_component_get_destructible_structure (t.dlow));
+	g_signal_handlers_disconnect_by_data (t.dlow, &t);
+	g_clear_object (&t.dlow);
+	for (i = 0; i < 10; i++)
+		lrg_world3d_step (t.world, (gfloat) STEP);
+	g_string_truncate (t.log, 0);
+	was = (gint) lrg_destructible_structure_get_member_state (t.st, TOWER_HIGH);
+	g_assert_cmpint (was, !=, LRG_DESTRUCTIBLE_STATE_INTACT);
+	k = step_index (t.world);
+	g_assert_true (lrg_destructible_structure_restore_member (t.st, TOWER_HIGH, NULL));
+	lrg_world3d_step (t.world, (gfloat) STEP);
+	g_free (expect);
+	expect = g_strdup_printf ("H:%d>%d@%ld ", was, (gint) LRG_DESTRUCTIBLE_STATE_INTACT, k);
+	g_assert_cmpstr (t.log->str, ==, expect);
+	tower_clear (&t);
+
+	/* 3. High's handler despawns High itself (the member being reported):
+	 * its component leaves the structure inside the emission; Low stands
+	 * on and the world keeps stepping */
+	tower_init (&t);
+	t.drop_on_high = t.high;
+	tower_queue_blast (&t);
+	lrg_world3d_step (t.world, (gfloat) STEP);
+	lrg_world3d_step (t.world, (gfloat) STEP);
+	g_assert_null (t.drop_on_high);
+	t.high = NULL;
+	g_assert_true (g_str_has_prefix (t.log->str, "H:0>"));
+	g_assert_false (lrg_destructible_structure_has_member (t.st, TOWER_HIGH));
+	g_assert_true (lrg_destructible_structure_has_member (t.st, TOWER_LOW));
+	g_string_truncate (t.log, 0);
+	for (i = 0; i < 10; i++)
+		lrg_world3d_step (t.world, (gfloat) STEP);
+	g_assert_cmpstr (t.log->str, ==, "");
+	g_assert_cmpint (lrg_destructible_structure_get_member_state (t.st, TOWER_LOW), ==, LRG_DESTRUCTIBLE_STATE_INTACT);
+	tower_clear (&t);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -2072,5 +2719,12 @@ main (int   argc,
 	g_test_add_func ("/destructible-structure/restore/refused", test_restore_refused);
 	g_test_add_func ("/destructible-structure/member-state-signal", test_member_state_signal);
 	g_test_add_func ("/destructible-structure/member-integrity", test_member_integrity_values);
+	g_test_add_func ("/destructible-structure/restore/same-as-0.18.0", test_restore_same_as_0_18_0);
+	g_test_add_func ("/destructible-structure/restore/perf", test_restore_perf);
+	g_test_add_func ("/destructible-structure/component-member-state", test_component_member_state);
+	g_test_add_func ("/destructible-structure/component-member-state/two-worlds", test_component_member_state_two_worlds);
+	g_test_add_func ("/destructible-structure/component-member-state/once-per-step",
+	                 test_component_member_state_once_per_step);
+	g_test_add_func ("/destructible-structure/component-member-state/removal", test_component_member_state_removal);
 	return g_test_run ();
 }
