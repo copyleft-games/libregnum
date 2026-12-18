@@ -2,7 +2,7 @@
 #+description: How libregnum 0.16 keeps destruction deterministic: events as 128-byte records, what each destructible saves, transient pieces, body handles kept out of state, load order, mid-stream saves, and the golden test.
 #+authors: Zach Podbielniak
 #+created: 2026-12-13
-#+version: 0.16.0
+#+version: 0.18.0
 
 * Destruction over the network, in replays and rollback
 :PROPERTIES:
@@ -72,6 +72,22 @@ Two rules keep states comparable across machines and rollbacks:
 - *Transient bodies.* The 2D destructibles' pieces, outline chains and tile boxes are =lrg_rigid_body_set_transient()= bodies: the 2D physics world's own state leaves them out and each destructible saves and recreates its own, so the physics world and the destructibles load in either order.
 - *No handles in state.* Body ids of the dynamics world are allocation details (a rollback or a peer hands out different ones); the debris manager does not save them, and owners hand rebuilt bodies to their pieces with =lrg_debris_manager_rebind_piece()=.
 - *Rest is state.* How long a body has been still decides when it sleeps, and sleeping decides when debris settles: owners save each body's rest with its pose.
+
+*** State for another process: snapshots (0.17)
+:PROPERTIES:
+:CUSTOM_ID: state-snapshots
+:END:
+Everything above is for peers and rollbacks that load the /whole/ registered state: the destruction world with its debris manager, the voxel world, the physics worlds. An authoritative server ([[file:../mmo/destruction-replication.org][destruction replication]]) hands a client one destructible at a time, and some of what that needs lives outside the destructible's own state:
+
+| Destructible | Outside its state | In its snapshot (0.17) |
+|--------------+-------------------+------------------------|
+| =LrgVoxelDestructible= | the voxels (the =LrgVoxelWorld='s state) | the voxel world's modified chunks ([[file:voxel.org::#voxel-snapshot][format]]) |
+| =LrgDestructibleMesh= | its rubble's age, sleep time, settled flag and lifetime (the =LrgDebrisManager='s state) | its owner records ([[file:debris.org::#debris-owner-records][format]]) |
+| both | nothing, but: a body rebuilt from the saved public pose can sit one ulp beside the original (the dynamics world stores the centre of mass and normalises quaternions) | each loose body's pose as stored |
+
+=lrg_destructible_save_snapshot()= / =lrg_destructible_load_snapshot()= ([[file:destructible.org::#destructible-snapshot][the interface]]) give and take that self-contained form; for every other type it is the state itself. Snapshots are separate from the states in the table further up: no layout there changed, the goldens are what they were, and a rollback still loads states, not snapshots.
+
+What a snapshot does not carry is the dynamics world's own memory: the contact cache (warm-start impulses, who touches whom), the bodies' slot order and the sleep groups. A copy made from a snapshot is bit for bit the sender on that tick and stays so while its loose bodies lie asleep or frozen (they are frozen, fade and are removed in the same steps); bodies that move in contact are re-solved from an empty cache in another body order and part in their low bits. The same limit applies to a state loaded into a fresh world.
 
 *** Structure membership
 :PROPERTIES:

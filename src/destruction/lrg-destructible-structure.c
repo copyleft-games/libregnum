@@ -14,11 +14,23 @@
  *   by_name  member name -> part index + 1 (current members only)
  *
  * Every change to the graph itself is the mesh's (add_part grows a
- * standing mesh, remove_part drops one in place); the structure only
- * names them and reports per member.
+ * standing mesh, remove_part drops one in place, restore_part repairs
+ * one in place); the structure only names them and reports per member.
+ *
+ * Per member figures (0.17): how much of a member stands and its state
+ * are kept in a third table, info (one record per part). A record is
+ * computed from the member's chunks and then reused for as long as the
+ * mesh reports the same revision for the part
+ * (lrg_destructible_mesh_get_part_revision()), so asking costs one
+ * comparison for a member nothing happened to and one pass over that
+ * member's chunks otherwise. lrg_destructible_structure_update() walks
+ * the members once per step and emits member-state-changed for those
+ * whose state is not the one last reported.
  */
 
 #include "config.h"
+
+#include <string.h>
 
 #include "lrg-destructible-structure.h"
 #include "lrg-stress-solver.h"
@@ -31,7 +43,27 @@ struct _LrgDestructibleStructure
 	LrgDestructibleMesh *mesh;
 	GPtrArray           *names;     /* gchar* per part, NULL when removed */
 	GHashTable          *by_name;   /* name -> GUINT_TO_POINTER (part + 1) */
+	GArray              *info;      /* MemberInfo per part */
 };
+
+/* What is known of one member's chunks. */
+typedef struct
+{
+	gboolean             valid;      /* computed at @revision */
+	guint                revision;   /* the part's revision it was computed at */
+	gdouble              integrity;  /* standing, undamaged share, 0 .. 1 */
+	LrgDestructibleState state;      /* from the chunks */
+	LrgDestructibleState reported;   /* what member-state-changed last said */
+} MemberInfo;
+
+/* One pending member-state-changed emission. */
+typedef struct
+{
+	gchar               *name;
+	guint                part;
+	LrgDestructibleState old_state;
+	LrgDestructibleState new_state;
+} MemberChange;
 
 enum
 {
@@ -46,6 +78,7 @@ enum
 {
 	SIGNAL_MEMBER_ADDED,
 	SIGNAL_MEMBER_REMOVED,
+	SIGNAL_MEMBER_STATE_CHANGED,
 	N_SIGNALS
 };
 
@@ -62,6 +95,7 @@ lrg_destructible_structure_finalize (GObject *object)
 	g_clear_object (&self->mesh);
 	g_clear_pointer (&self->names, g_ptr_array_unref);
 	g_clear_pointer (&self->by_name, g_hash_table_unref);
+	g_clear_pointer (&self->info, g_array_unref);
 	g_free (self->id);
 	G_OBJECT_CLASS (lrg_destructible_structure_parent_class)->finalize (object);
 }
@@ -191,6 +225,31 @@ lrg_destructible_structure_class_init (LrgDestructibleStructureClass *klass)
 	 */
 	signals[SIGNAL_MEMBER_REMOVED] = g_signal_new ("member-removed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0,
 	                                               NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_UINT);
+
+	/**
+	 * LrgDestructibleStructure::member-state-changed:
+	 * @self: the structure
+	 * @name: the member's name
+	 * @old_state: the state last reported for the member
+	 * @new_state: its state now
+	 *
+	 * A member's state (lrg_destructible_structure_get_member_state())
+	 * is no longer the one last reported. Emitted only by
+	 * lrg_destructible_structure_update(), which the owner calls once
+	 * per fixed step after lrg_destruction_world_step(): never while
+	 * damage is being applied, a step is running or a dynamics callback
+	 * is on the stack. All changes of one update are found first and
+	 * emitted afterwards, in the order the members joined, so a handler
+	 * may add, remove, damage or restore members (a member that left in
+	 * an earlier handler is skipped). A member starts
+	 * %LRG_DESTRUCTIBLE_STATE_INTACT; states passed through between two
+	 * updates are not reported.
+	 *
+	 * Since: 0.18
+	 */
+	signals[SIGNAL_MEMBER_STATE_CHANGED] =
+		g_signal_new ("member-state-changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		              G_TYPE_NONE, 3, G_TYPE_STRING, LRG_TYPE_DESTRUCTIBLE_STATE, LRG_TYPE_DESTRUCTIBLE_STATE);
 }
 
 static void
@@ -198,6 +257,78 @@ lrg_destructible_structure_init (LrgDestructibleStructure *self)
 {
 	self->names = g_ptr_array_new_with_free_func (g_free);
 	self->by_name = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->info = g_array_new (FALSE, TRUE, sizeof (MemberInfo));
+}
+
+/* member_info:
+ * The record of part @part, current: computed again from the member's
+ * chunks when the mesh's revision of the part moved (or it never was),
+ * otherwise as it is. Before the structure stands there are no chunks:
+ * the member is whole. */
+static MemberInfo *
+member_info (LrgDestructibleStructure *self,
+             guint                     part)
+{
+	MemberInfo *info;
+	guint       revision;
+	guint       first = 0;
+	guint       count = 0;
+	guint       standing = 0;
+	gboolean    damaged = FALSE;
+	gdouble     have = 0.0;
+	gdouble     whole = 0.0;
+	guint       i;
+
+	if (self->info->len <= part)
+		g_array_set_size (self->info, part + 1);
+	info = &g_array_index (self->info, MemberInfo, part);
+
+	if (!lrg_destructible_mesh_get_part_chunks (self->mesh, part, &first, &count) || count == 0)
+	{
+		info->valid = FALSE;
+		info->integrity = 1.0;
+		info->state = LRG_DESTRUCTIBLE_STATE_INTACT;
+		return info;
+	}
+	revision = lrg_destructible_mesh_get_part_revision (self->mesh, part);
+	if (info->valid && info->revision == revision)
+		return info;
+
+	/* the health of the chunks that stand over the health of all of
+	 * them when whole. A chunk's full health is toughness x volume, so
+	 * the sums weigh chunks by volume. */
+	for (i = first; i < first + count; i++)
+	{
+		gdouble full = 0.0;
+		gdouble health = lrg_destructible_mesh_get_chunk_health (self->mesh, i, &full);
+
+		whole += full;
+		if (lrg_destructible_mesh_get_chunk_state (self->mesh, i) != LRG_DESTRUCTION_CHUNK_ATTACHED)
+			continue;
+		standing++;
+		have += CLAMP (health, 0.0, full);
+		damaged = damaged || health < full;
+	}
+	info->valid = TRUE;
+	info->revision = revision;
+	if (whole > 0.0)
+		info->integrity = CLAMP (have / whole, 0.0, 1.0);
+	else
+		info->integrity = (gdouble) standing / (gdouble) count;
+	/* the mesh's own rule (compute_state ()), for one part */
+	if (standing == 0)
+		info->state = LRG_DESTRUCTIBLE_STATE_DESTROYED;
+	else if (standing < count)
+		info->state = LRG_DESTRUCTIBLE_STATE_BROKEN;
+	else
+		info->state = damaged ? LRG_DESTRUCTIBLE_STATE_DAMAGED : LRG_DESTRUCTIBLE_STATE_INTACT;
+	return info;
+}
+
+static void
+member_change_clear (MemberChange *change)
+{
+	g_free (change->name);
 }
 
 /* ==========================================================================
@@ -269,6 +400,11 @@ lrg_destructible_structure_add_member (LrgDestructibleStructure  *self,
 	g_free (g_ptr_array_index (self->names, part));
 	g_ptr_array_index (self->names, part) = g_strdup (name);
 	g_hash_table_insert (self->by_name, g_strdup (name), GUINT_TO_POINTER (part + 1));
+	/* a new member is whole, and that is what was last "reported" */
+	if (self->info->len <= part)
+		g_array_set_size (self->info, part + 1);
+	memset (&g_array_index (self->info, MemberInfo, part), 0, sizeof (MemberInfo));
+	g_array_index (self->info, MemberInfo, part).integrity = 1.0;
 
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_MEMBER_COUNT]);
 	g_signal_emit (self, signals[SIGNAL_MEMBER_ADDED], 0, name, part);
@@ -386,4 +522,109 @@ lrg_destructible_structure_count_member_chunks (LrgDestructibleStructure *self,
 		if (lrg_destructible_mesh_get_chunk_state (self->mesh, i) == state)
 			n++;
 	return n;
+}
+
+gboolean
+lrg_destructible_structure_restore_member (LrgDestructibleStructure  *self,
+                                           const gchar               *name,
+                                           GError                   **error)
+{
+	guint part;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_STRUCTURE (self), FALSE);
+
+	part = lrg_destructible_structure_get_member_part (self, name);
+	if (part == LRG_STRESS_SOLVER_NONE)
+	{
+		g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_NOT_FOUND,
+		             "Structure '%s' has no member '%s'", self->id, name != NULL ? name : "(null)");
+		return FALSE;
+	}
+	/* the mesh does all of it; the member's figures follow through the
+	 * part's revision, and the state change is reported by the next
+	 * lrg_destructible_structure_update () */
+	return lrg_destructible_mesh_restore_part (self->mesh, part, error);
+}
+
+gdouble
+lrg_destructible_structure_get_member_integrity (LrgDestructibleStructure *self,
+                                                 const gchar              *name)
+{
+	guint part;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_STRUCTURE (self), 0.0);
+
+	part = lrg_destructible_structure_get_member_part (self, name);
+	return part != LRG_STRESS_SOLVER_NONE ? member_info (self, part)->integrity : 0.0;
+}
+
+LrgDestructibleState
+lrg_destructible_structure_get_member_state (LrgDestructibleStructure *self,
+                                             const gchar              *name)
+{
+	guint part;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_STRUCTURE (self), LRG_DESTRUCTIBLE_STATE_DESTROYED);
+
+	part = lrg_destructible_structure_get_member_part (self, name);
+	return part != LRG_STRESS_SOLVER_NONE ? member_info (self, part)->state : LRG_DESTRUCTIBLE_STATE_DESTROYED;
+}
+
+guint
+lrg_destructible_structure_update (LrgDestructibleStructure *self)
+{
+	g_autoptr(GArray) changes = NULL;
+	guint             emitted = 0;
+	guint             part;
+	guint             i;
+
+	g_return_val_if_fail (LRG_IS_DESTRUCTIBLE_STRUCTURE (self), 0);
+
+	/* 1. find every change, in part order (the order the members
+	 * joined), and note it as reported. Nothing is emitted yet: the
+	 * list is a snapshot, so what handlers do cannot change which
+	 * members are reported or in what order. */
+	for (part = 0; part < self->names->len; part++)
+	{
+		const gchar *name = g_ptr_array_index (self->names, part);
+		MemberInfo  *info;
+		MemberChange change;
+
+		if (name == NULL)
+			continue;
+		info = member_info (self, part);
+		if (info->state == info->reported)
+			continue;
+		if (changes == NULL)
+		{
+			changes = g_array_new (FALSE, FALSE, sizeof (MemberChange));
+			g_array_set_clear_func (changes, (GDestroyNotify) member_change_clear);
+		}
+		change.name = g_strdup (name);
+		change.part = part;
+		change.old_state = info->reported;
+		change.new_state = info->state;
+		g_array_append_val (changes, change);
+		info->reported = info->state;
+	}
+	if (changes == NULL)
+		return 0;
+
+	/* 2. tell. A handler may drop the last reference to the structure
+	 * or remove members: a member that is no longer this part is
+	 * skipped. */
+	g_object_ref (self);
+	for (i = 0; i < changes->len; i++)
+	{
+		const MemberChange *change = &g_array_index (changes, MemberChange, i);
+
+		if (change->part >= self->names->len ||
+		    g_strcmp0 (g_ptr_array_index (self->names, change->part), change->name) != 0)
+			continue;
+		g_signal_emit (self, signals[SIGNAL_MEMBER_STATE_CHANGED], 0, change->name, change->old_state,
+		               change->new_state);
+		emitted++;
+	}
+	g_object_unref (self);
+	return emitted;
 }

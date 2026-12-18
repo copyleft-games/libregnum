@@ -568,12 +568,15 @@ lrg_destruction_sense_resync (LrgDestructionSense *self);
  * @from: (array fixed-size=3): one end
  * @to: (array fixed-size=3): the other end
  *
- * Whether a standing destructible is between two points: the straight
- * segment is tested against the bounds box of every destructible of the
- * world that is not destroyed (lrg_breach_planner_trace() with radius
- * 0).
+ * Whether matter of a standing destructible is between two points: the
+ * straight segment is marched through the matter of every destructible
+ * of the world that is not destroyed (lrg_breach_planner_trace() with
+ * radius 0, which asks lrg_destructible_segment_blocked()). A line
+ * through a hole blown in a wall is not blocked, although the wall still
+ * stands round it. A destructible that does not implement the occupancy
+ * query blocks with its whole bounds box.
  *
- * Returns: %TRUE when at least one stands in between
+ * Returns: %TRUE when matter of at least one lies in between
  *
  * Since: 0.17
  */
@@ -594,19 +597,20 @@ lrg_destruction_sense_line_blocked (LrgDestructionSense *self,
  *
  * Scores a position as cover from a threat, without changing anything.
  * The line from @threat_position to @position is traced as in
- * lrg_destruction_sense_line_blocked(); every standing destructible on
- * it adds
+ * lrg_destruction_sense_line_blocked(); every standing destructible
+ * with matter on it adds
  *
  * |[
- * toughness (J/m³) * thickness on the line (m) * state factor
+ * toughness (J/m³) * thickness of its matter on the line (m) * state factor
  * ]|
  *
  * (the energy per m² of hole it takes to punch through it; the state
  * factor is lrg_breach_state_factor()), and the sum is divided by
  * #LrgDestructionSense:cover-reference and capped at 1. So 0 means
  * exposed, 1 means at least as good as the reference (30 cm of intact
- * concrete by default). A destructible without a material blocks the
- * line but adds nothing.
+ * concrete by default). The thickness is the matter the line really
+ * crosses: a position behind a hole in a wall is exposed (0). A
+ * destructible without a material blocks the line but adds nothing.
  *
  * Returns: the score 0 .. 1, or -1 with
  *   %LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT for positions that are not

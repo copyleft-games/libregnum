@@ -1903,6 +1903,79 @@ vd_detach (LrgDestructible     *d,
 	self->world = NULL;
 }
 
+/* how many points a side vd_occupancy() samples the part boxes at */
+#define OCCUPANCY_POINTS (4)
+
+/* vd_occupancy:
+ * The matter of a vehicle is its shell plus the parts still on it:
+ *
+ *   - the shell, when there is one and it is not torn, as the deformable
+ *     mesh answers (the volume its dented surface encloses);
+ *   - every part that is not detached, as its box in the vehicle's frame
+ *     where the vehicle is now. A detached part is a loose body and is
+ *     not counted: a car that lost its doors has holes there.
+ *
+ * The parts are sampled at 4 x 4 x 4 points of the box (the middles of
+ * its cells), each taken into the vehicle's frame. Shell and parts
+ * overlap (a door is part of the shell's shape), so the two answers are
+ * not added: the larger one is returned, which is exact when one
+ * contains the other and a lower bound otherwise. One material. */
+static gdouble
+vd_occupancy (LrgDestructible         *d,
+              const gdouble           *min,
+              const gdouble           *max,
+              LrgDestructionMaterial **material)
+{
+	LrgVehicleDamage *self = LRG_VEHICLE_DAMAGE (d);
+	gdouble           rot[9];
+	gdouble           origin[3];
+	gdouble           shell = 0.0;
+	gdouble           parts;
+	guint             inside = 0;
+	guint             ix;
+	guint             iy;
+	guint             iz;
+
+	*material = NULL;
+	if (self->body != NULL && shell_state (self) != LRG_DESTRUCTIBLE_STATE_DESTROYED)
+	{
+		lrg_vehicle_damage_sync_pose (self);
+		shell = lrg_destructible_get_occupancy (LRG_DESTRUCTIBLE (self->body), min, max, NULL);
+	}
+
+	pose_of (self, rot, origin);
+	for (iz = 0; iz < OCCUPANCY_POINTS; iz++)
+		for (iy = 0; iy < OCCUPANCY_POINTS; iy++)
+			for (ix = 0; ix < OCCUPANCY_POINTS; ix++)
+			{
+				gdouble w[3];
+				gdouble l[3];
+				guint   i;
+
+				w[0] = min[0] + (max[0] - min[0]) * ((gdouble) ix + 0.5) / (gdouble) OCCUPANCY_POINTS;
+				w[1] = min[1] + (max[1] - min[1]) * ((gdouble) iy + 0.5) / (gdouble) OCCUPANCY_POINTS;
+				w[2] = min[2] + (max[2] - min[2]) * ((gdouble) iz + 0.5) / (gdouble) OCCUPANCY_POINTS;
+				to_body (rot, origin, w, 1.0, l);
+				for (i = 0; i < self->parts->len; i++)
+				{
+					const Part *p = part_at (self, i);
+
+					if (!p->detached &&
+					    l[0] >= p->min[0] && l[0] <= p->max[0] &&
+					    l[1] >= p->min[1] && l[1] <= p->max[1] &&
+					    l[2] >= p->min[2] && l[2] <= p->max[2])
+					{
+						inside++;
+						break;
+					}
+				}
+			}
+	parts = (gdouble) inside / (gdouble) (OCCUPANCY_POINTS * OCCUPANCY_POINTS * OCCUPANCY_POINTS);
+	if (shell > 0.0 || parts > 0.0)
+		*material = self->material;
+	return MAX (shell, parts);
+}
+
 static void
 lrg_vehicle_damage_destructible_init (LrgDestructibleInterface *iface)
 {
@@ -1916,6 +1989,7 @@ lrg_vehicle_damage_destructible_init (LrgDestructibleInterface *iface)
 	iface->restore = vd_restore;
 	iface->attach = vd_attach;
 	iface->detach = vd_detach;
+	iface->occupancy = vd_occupancy;
 }
 
 /* ==========================================================================

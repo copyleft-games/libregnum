@@ -890,6 +890,62 @@ ss_detach (LrgDestructible     *d,
 {
 }
 
+/* how many points a side ss_occupancy() samples */
+#define OCCUPANCY_POINTS (8)
+
+/* ss_occupancy:
+ * The matter of a sprite is its rectangle while it is whole: the turned
+ * width x height quad round its position, less the texels of the alpha
+ * mask that are transparent (below 128) when a mask is set. Once it
+ * shattered nothing is left: the pieces are bodies of the physics world.
+ * The bounds are the circle round the quad, so the corners of the bounds
+ * box are air here. The box's XY rectangle is sampled at 8 x 8 points
+ * (the middles of its cells), each taken into the sprite's frame; Z is
+ * ignored. */
+static gdouble
+ss_occupancy (LrgDestructible         *d,
+              const gdouble           *min,
+              const gdouble           *max,
+              LrgDestructionMaterial **material)
+{
+	LrgSpriteShatter *self = LRG_SPRITE_SHATTER (d);
+	gdouble           c;
+	gdouble           s;
+	guint             inside = 0;
+	guint             ix;
+	guint             iy;
+
+	*material = NULL;
+	if (self->broken || !(self->w > 0.0f) || !(self->h > 0.0f))
+		return 0.0;
+	c = lrg_det_cos ((gdouble) self->rot);
+	s = lrg_det_sin ((gdouble) self->rot);
+	for (iy = 0; iy < OCCUPANCY_POINTS; iy++)
+		for (ix = 0; ix < OCCUPANCY_POINTS; ix++)
+		{
+			gdouble dx = min[0] + (max[0] - min[0]) * ((gdouble) ix + 0.5) / (gdouble) OCCUPANCY_POINTS - (gdouble) self->x;
+			gdouble dy = min[1] + (max[1] - min[1]) * ((gdouble) iy + 0.5) / (gdouble) OCCUPANCY_POINTS - (gdouble) self->y;
+			/* the inverse of the sprite's rotation: its transpose */
+			gdouble u = (c * dx + s * dy) / (gdouble) self->w + 0.5;
+			gdouble v = (c * dy - s * dx) / (gdouble) self->h + 0.5;
+
+			if (u < 0.0 || u >= 1.0 || v < 0.0 || v >= 1.0)
+				continue;
+			if (self->alpha != NULL)
+			{
+				guint tx = MIN ((guint) (u * (gdouble) self->aw), self->aw - 1);
+				guint ty = MIN ((guint) (v * (gdouble) self->ah), self->ah - 1);
+
+				if (self->alpha[ty * self->aw + tx] < 128)
+					continue;
+			}
+			inside++;
+		}
+	if (inside > 0)
+		*material = self->material;
+	return (gdouble) inside / (gdouble) (OCCUPANCY_POINTS * OCCUPANCY_POINTS);
+}
+
 static void
 lrg_sprite_shatter_destructible_init (LrgDestructibleInterface *iface)
 {
@@ -903,6 +959,7 @@ lrg_sprite_shatter_destructible_init (LrgDestructibleInterface *iface)
 	iface->restore = ss_restore;
 	iface->attach = ss_attach;
 	iface->detach = ss_detach;
+	iface->occupancy = ss_occupancy;
 }
 
 /* ==========================================================================

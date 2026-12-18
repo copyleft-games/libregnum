@@ -552,6 +552,105 @@ test_stone_gap_stops_fire (void)
 	scene_clear (&s);
 }
 
+/* what test_voxel_fuel_follows_matter() collects about the grid */
+typedef struct
+{
+	guint   fuelled;        /* cells that hold fuel (or held it) */
+	guint   outside;        /* of those, cells not inside a voxel of the beam */
+	guint   in_hole;        /* of those, cells inside the hole */
+	gdouble hottest_far;    /* the hottest cell beyond the hole */
+} VoxelCells;
+
+static void
+voxel_cells (const gdouble *position,
+             gdouble        temperature,
+             gdouble        fuel_fraction,
+             gboolean       burning,
+             gpointer       user_data)
+{
+	VoxelCells *v = user_data;
+	gboolean    in_beam = position[0] > 0.0 && position[0] < 10.0 &&
+	                      position[1] > 0.0 && position[1] < 1.0 &&
+	                      position[2] > 0.0 && position[2] < 1.0;
+	gboolean    in_hole = in_beam && position[0] > 4.0 && position[0] < 6.0;
+
+	if (position[0] > 6.0)
+		v->hottest_far = MAX (v->hottest_far, temperature);
+	if (!(fuel_fraction > 0.0) && !burning)
+		return;
+	v->fuelled++;
+	if (!in_beam)
+		v->outside++;
+	if (in_hole)
+		v->in_hole++;
+}
+
+/* Fuel is where the matter is (0.17: the occupancy query). A voxel world
+ * reports bounds of "everywhere"; a row of wooden voxels in it with a
+ * two-voxel hole must give fuel in the voxels only, not in the hole and
+ * not in the air round the row, and a fire lit at one end burns up to
+ * the hole and does not cross it. (When every destructible but a mesh
+ * was its bounds box, the whole of space was this world's wood: the
+ * torch lit a ball of air, and the hole burnt like the rest.) */
+static void
+test_voxel_fuel_follows_matter (void)
+{
+	g_autoptr(LrgVoxelWorld)          voxels = lrg_voxel_world_new ();
+	g_autoptr(LrgDestructionMaterial) wood = lrg_destruction_material_new_preset ("wood", NULL);
+	g_autoptr(LrgVoxelDestructible)   vd = NULL;
+	LrgVoxelBlockRegistry            *reg = lrg_voxel_world_get_registry (voxels);
+	guint16                           planks = lrg_voxel_block_registry_add (reg, "planks", NULL);
+	const gdouble                     in_hole[3] = { 5.0, 0.25, 0.25 };
+	const gdouble                     in_air[3] = { 0.25, 2.25, 0.25 };
+	Scene                             s;
+	VoxelCells                        cells;
+	gdouble                           hottest_near = 0.0;
+	gdouble                           t;
+	gint                              x;
+
+	/* 1 m voxels along x = 0 .. 10 at y, z = 0 .. 1, none at x = 4, 5 */
+	for (x = 0; x < 10; x++)
+	{
+		if (x != 4 && x != 5)
+			lrg_voxel_world_set_voxel (voxels, x, 0, 0, planks);
+	}
+	scene_init (&s);
+	vd = lrg_voxel_destructible_new ("voxels", voxels, wood);
+	g_assert_true (lrg_destruction_world_add (s.world, LRG_DESTRUCTIBLE (vd), NULL));
+
+	/* a torch in the hole and one in the air above the row light nothing:
+	 * there is no fuel there */
+	lrg_fire_system_ignite (s.fire, in_hole, 0.3, 1200.0);
+	lrg_fire_system_ignite (s.fire, in_air, 0.3, 1200.0);
+	scene_run (&s, 1.0);
+	g_assert_cmpuint (s.ignited, ==, 0);
+	g_assert_cmpuint (lrg_fire_system_get_burning_count (s.fire), ==, 0);
+	/* one at the near end lights the wood */
+	torch (&s, 0.25);
+	scene_run (&s, 1.0);
+	g_assert_cmpuint (s.ignited, >, 0);
+
+	memset (&cells, 0, sizeof (cells));
+	for (t = 0.0; t < 240.0; t += STEP)
+	{
+		scene_step (&s);
+		hottest_near = MAX (hottest_near, temperature_at (&s, 3.25));
+		lrg_fire_system_foreach_cell (s.fire, voxel_cells, &cells);
+	}
+	g_test_message ("voxel row: hottest before the hole %.0f K, beyond it %.0f K, %u fuelled cell visits",
+	                hottest_near, cells.hottest_far, cells.fuelled);
+	/* the fire walked the near part up to the hole ... */
+	g_assert_cmpfloat (hottest_near, >=, WOOD_IGNITION);
+	g_assert_cmpuint (cells.fuelled, >, 0);
+	/* ... every cell that ever held fuel was inside a voxel of the row ... */
+	g_assert_cmpuint (cells.outside, ==, 0);
+	g_assert_cmpuint (cells.in_hole, ==, 0);
+	/* ... and nothing beyond the hole caught fire */
+	g_assert_cmpfloat (cells.hottest_far, <, WOOD_IGNITION);
+	g_assert_null (strstr (s.ids->str, "-;"));
+	scene_clear (&s);
+}
+
 /* counts burning cells on each side of x = 0 */
 typedef struct
 {
@@ -1356,6 +1455,7 @@ main (int   argc,
 	g_test_add_func ("/fire/system/ignite-wood-not-concrete", test_ignite_wood_not_concrete);
 	g_test_add_func ("/fire/system/spread-along-beam", test_spread_along_beam);
 	g_test_add_func ("/fire/system/stone-gap", test_stone_gap_stops_fire);
+	g_test_add_func ("/fire/system/voxel-fuel", test_voxel_fuel_follows_matter);
 	g_test_add_func ("/fire/system/wind", test_wind_bias);
 	g_test_add_func ("/fire/system/extinguish", test_extinguish);
 	g_test_add_func ("/fire/system/fuel-exhaustion", test_fuel_exhaustion);

@@ -241,4 +241,104 @@ guint lrg_destructible_structure_count_member_chunks (LrgDestructibleStructure *
                                                       const gchar              *name,
                                                       LrgDestructionChunkState  state);
 
+/**
+ * lrg_destructible_structure_restore_member:
+ * @self: an #LrgDestructibleStructure
+ * @name: a member's name
+ * @error: (nullable): return location for an error
+ *
+ * Repairs a member in place (lrg_destructible_mesh_restore_part()): its
+ * chunks stand again, whole; its debris is removed; it is bonded to
+ * what stands around it now and anchored, exactly as a member joining
+ * at this moment would be. The member keeps its name, its part index
+ * and its chunk indices, no part is added, and every other member is
+ * left as it is. The result is an ordinary simulation state: a state
+ * saved before the repair loads after it and the other way round.
+ * Deterministic; call it between steps. The member's new state is
+ * reported by the next lrg_destructible_structure_update().
+ *
+ * A member that left (lrg_destructible_structure_remove_member()) is no
+ * member and cannot be restored: add it again.
+ *
+ * Returns: %TRUE on success; %FALSE with %LRG_DESTRUCTION_ERROR_NOT_FOUND
+ *   when @name is not a current member
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_destructible_structure_restore_member (LrgDestructibleStructure  *self,
+                                                    const gchar               *name,
+                                                    GError                   **error);
+
+/**
+ * lrg_destructible_structure_get_member_integrity:
+ * @self: an #LrgDestructibleStructure
+ * @name: a member's name
+ *
+ * How whole a member is: the health of its chunks that stand (attached)
+ * over the health of all its chunks when whole. A chunk's full health
+ * is its material's toughness times its volume, so this is the
+ * standing, undamaged share of the member by volume: 1 untouched, lower
+ * as chunks are worn down, break off or fall, 0 when none stands. It
+ * says nothing about bonds.
+ *
+ * The figure is always current and is kept per member: asking costs
+ * one comparison (lrg_destructible_mesh_get_part_revision()) for a
+ * member nothing happened to since it was last asked, and one pass over
+ * that member's chunks otherwise.
+ *
+ * Returns: 0 .. 1; 1 before the structure stands; 0 when @name is not a
+ *   current member
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_destructible_structure_get_member_integrity (LrgDestructibleStructure *self,
+                                                         const gchar              *name);
+
+/**
+ * lrg_destructible_structure_get_member_state:
+ * @self: an #LrgDestructibleStructure
+ * @name: a member's name
+ *
+ * The member's state by the rule the whole destructible uses:
+ * %LRG_DESTRUCTIBLE_STATE_INTACT (every chunk stands with full health),
+ * %LRG_DESTRUCTIBLE_STATE_DAMAGED (every chunk stands, some worn),
+ * %LRG_DESTRUCTIBLE_STATE_BROKEN (some chunks gone or falling) or
+ * %LRG_DESTRUCTIBLE_STATE_DESTROYED (none stands). Always current, at
+ * the cost of lrg_destructible_structure_get_member_integrity().
+ *
+ * Returns: the state; %LRG_DESTRUCTIBLE_STATE_INTACT before the
+ *   structure stands; %LRG_DESTRUCTIBLE_STATE_DESTROYED when @name is
+ *   not a current member
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+LrgDestructibleState lrg_destructible_structure_get_member_state (LrgDestructibleStructure *self,
+                                                                  const gchar              *name);
+
+/**
+ * lrg_destructible_structure_update:
+ * @self: an #LrgDestructibleStructure
+ *
+ * Reports what happened to the members since the last call: emits
+ * #LrgDestructibleStructure::member-state-changed for every member
+ * whose state differs from the one last reported, in the order the
+ * members joined. Call it once per fixed step, after
+ * lrg_destruction_world_step() (and never from a damage or dynamics
+ * handler); whoever owns the structure calls it (#LrgBuildingDestruction
+ * does for its structure). Without the call nothing is emitted; the
+ * getters are current all the same.
+ *
+ * Cost: one comparison per member, plus one pass over the chunks of
+ * each member that changed.
+ *
+ * Returns: the number of signals emitted
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_destructible_structure_update (LrgDestructibleStructure *self);
+
 G_END_DECLS

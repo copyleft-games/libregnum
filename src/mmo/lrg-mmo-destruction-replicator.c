@@ -18,8 +18,10 @@
  * - A viewer's baseline is a flat open-addressing table of (track
  *   serial, revision) pairs, like LrgMmoReplicator's; a page remembers
  *   only its own changes, so an acknowledgement costs the page.
- * - A snapshot is serialized once per revision into a shared wire
- *   record that every page carrying it references.
+ * - A snapshot is serialized once per revision and world tick into a
+ *   shared wire record that every page built in that tick references
+ *   (a snapshot holds values that move with time, such as the ages of
+ *   a mesh's rubble: a later tick's viewer gets them as they are then).
  * - A build visits the destructibles the world's grid index returns for
  *   the viewer's box, never the whole world.
  */
@@ -63,6 +65,7 @@ typedef struct
 
 	GVariant        *snapshot;        /* shared (sytttay) record, or NULL */
 	guint64          snapshot_revision;
+	guint64          snapshot_tick;   /* world tick the record was serialized at */
 	gsize            snapshot_size;   /* state bytes of the last snapshot; 0 = never taken */
 	gboolean         measured;        /* snapshot_size is the size at snapshot_revision */
 
@@ -577,31 +580,46 @@ known_oversize (LrgMmoDestructionReplicator *self,
 	       (track->snapshot_size == 0 || track->snapshot_size > self->max_snapshot_bytes);
 }
 
+/* snapshot_is_current:
+ * Whether the track's serialized record can go on a page built now: it
+ * is of the current revision and was taken at the world's current tick.
+ * A snapshot holds values that move with time while the revision stands
+ * still (the ages and sleep times of a mesh's rubble, pieces the debris
+ * manager froze or removed after the replicator saw the mesh at rest):
+ * every viewer that already holds the revision moves them along itself,
+ * step by step, but a viewer that gets the snapshot now must get them
+ * as they are now, not as they were when another viewer was served. */
+static gboolean
+snapshot_is_current (LrgMmoDestructionReplicator *self,
+                     const Track                 *track)
+{
+	return track->snapshot != NULL && track->snapshot_revision == track->revision &&
+	       (self->world == NULL || track->snapshot_tick == lrg_destruction_world_get_tick (self->world));
+}
+
 /* track_snapshot:
  * The shared wire record of a track's state at its current revision,
- * serialized on first use. NULL when the state is larger than
- * max-snapshot-bytes. */
+ * serialized on first use in a tick and shared by every page built in
+ * that tick. NULL when the state is larger than max-snapshot-bytes. */
 static GVariant *
 track_snapshot (LrgMmoDestructionReplicator *self,
                 Track                       *track)
 {
-	g_autoptr(LrgStateBuffer) buffer = NULL;
-	g_autoptr(GBytes)         state = NULL;
-	gsize                     size = 0;
-	const guint8             *data;
+	g_autoptr(GBytes)  state = NULL;
+	gsize              size = 0;
+	const guint8      *data;
 
-	if (track->snapshot_revision == track->revision)
-	{
-		if (track->snapshot != NULL)
-			return track->snapshot;
-		if (known_oversize (self, track))
-			return NULL;
-	}
-	buffer = lrg_state_buffer_new ();
-	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (track->destructible), buffer);
-	state = lrg_state_buffer_to_bytes (buffer);
+	if (snapshot_is_current (self, track))
+		return track->snapshot;
+	if (track->snapshot_revision == track->revision && track->snapshot == NULL && known_oversize (self, track))
+		return NULL;
+	/* the destructible's self-contained snapshot (protocol 2): its own
+	 * state plus what it keeps elsewhere (voxel chunks, debris records);
+	 * for most types exactly its LrgSimStateful bytes */
+	state = lrg_destructible_save_snapshot (track->destructible);
 	data = g_bytes_get_data (state, &size);
 	track->snapshot_revision = track->revision;
+	track->snapshot_tick = self->world != NULL ? lrg_destruction_world_get_tick (self->world) : 0;
 	track->snapshot_size = size;
 	track->measured = TRUE;
 	g_clear_pointer (&track->snapshot, g_variant_unref);
@@ -906,9 +924,11 @@ lrg_mmo_destruction_replicator_class_init (LrgMmoDestructionReplicatorClass *kla
 	/**
 	 * LrgMmoDestructionReplicator:max-snapshot-bytes:
 	 *
-	 * The largest state in bytes sent as a snapshot. A destructible
-	 * whose state is larger is not sent as a snapshot at all (viewers
-	 * that need one never converge on it; the debug log names it).
+	 * The largest snapshot in bytes that is sent
+	 * (lrg_destructible_save_snapshot(): for a voxel destructible that
+	 * includes its voxel world's modified chunks). A destructible whose
+	 * snapshot is larger is not sent as a snapshot at all (viewers that
+	 * need one never converge on it; the debug log names it).
 	 *
 	 * Since: 0.17
 	 */
@@ -1304,7 +1324,7 @@ try_place (LrgMmoDestructionReplicator *self,
 
 	if (cand->want_snapshot || !cand->events_valid)
 	{
-		gboolean encoded = track->snapshot != NULL && track->snapshot_revision == track->revision;
+		gboolean encoded = snapshot_is_current (self, track);
 		gboolean must = !cand->events_valid && page_empty;
 
 		if (!encoded && !must && track->snapshot_size > 0 && fixed + track->snapshot_size > room)

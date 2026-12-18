@@ -60,6 +60,12 @@ With #LrgDestructibleTerrain:scorch-material set, the cells whose centre is with
 :END:
 The first time a chunk changes its original heights, materials and variants are kept; =lrg_destructible_restore()= puts them back. The =LrgSimStateful= state is the list of changed chunks (sorted by z, then x) with their current heights and materials, plus the crater count and the state; a load restores the originals, then sets the saved chunks, and fails with =LRG_DESTRUCTION_ERROR_CORRUPT= (changing nothing) for a state of another resolution, unloaded chunks, truncated data or non-finite heights.
 
+*** Matter: what the occupancy query sees (0.17)
+:PROPERTIES:
+:CUSTOM_ID: concepts-matter
+:END:
+Both terrain destructibles answer the interface's [[file:destructible.org::#concepts-occupancy][occupancy query]] (=lrg_destructible_get_occupancy()=, 0.17) with the ground: everything under the height surface, craters included, so a box in a crater's bowl reads as air although the bounds reach down to =max-depth= below the lowest sample. =LrgDestructibleTerrain= cuts the box into 4 x 4 columns and fills each from its bottom to the bilinear height at its middle (exact along Y; columns over no loaded chunk are air). =LrgDestructibleHeightfield=, whose asset may be turned, tilted or scaled, samples 4 x 4 x 4 points of the box in the asset's frame (steps of 1/64; holes of the asset are air). One material for the whole terrain. Matter is only reported inside the bounds: a box wholly below =max-depth= under the lowest sample reads 0.
+
 ** API reference
 :PROPERTIES:
 :CUSTOM_ID: api

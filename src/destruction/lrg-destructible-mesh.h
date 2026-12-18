@@ -134,6 +134,84 @@ gboolean lrg_destructible_mesh_is_part_removed (LrgDestructibleMesh *self,
                                                 guint                part);
 
 /**
+ * lrg_destructible_mesh_restore_part:
+ * @self: an #LrgDestructibleMesh
+ * @part: a part index
+ * @error: (nullable): return location for an error
+ *
+ * Puts one part back to intact where it stands, without touching any
+ * other part: a repair.
+ *
+ * - Every chunk of the part is attached again with full health, at its
+ *   rest place.
+ * - The part's debris goes: falling chunks, clusters made of its chunks
+ *   and shards of its chunks are removed through the
+ *   #LrgDebrisManager. A falling cluster that also holds chunks of other
+ *   parts is formed again from those chunks alone (one body per group
+ *   that is still bonded), where they are and with the cluster's linear
+ *   velocity; the cluster's spin is not carried over.
+ * - The part is bonded as a part joining at this moment would be
+ *   (lrg_destructible_mesh_add_part() on a prepared destructible): whole
+ *   inside, bonded to every *attached* chunk of another part its faces
+ *   lie on, not bonded to chunks that are gone or falling. Every bond of
+ *   the part starts without load; bonds that broke under load are whole
+ *   again.
+ * - Its chunks are anchored as a join would anchor them: on the ground
+ *   or inside an anchor box.
+ *
+ * No part is added and no index moves: the part count, the chunk count
+ * and the size of the stress graph are what they were, so the result is
+ * an ordinary state for #LrgSimStateful. A state saved before the call
+ * loads after it (and takes the damage back), a state saved after it
+ * loads into any peer with the same parts. The call is deterministic:
+ * peers that call it at the same tick hold the same bytes afterwards.
+ * Call it between steps, never from a dynamics or damage signal handler.
+ *
+ * Before the destructible is prepared every part is whole and the call
+ * does nothing. Cost: one pass over the stress graph (nodes and bonds)
+ * and over the falling bodies, plus a static body and a collision
+ * instance per chunk that stands again.
+ *
+ * Returns: %TRUE on success; %FALSE with
+ *   %LRG_DESTRUCTION_ERROR_NOT_FOUND for an unknown part and
+ *   %LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT for a removed one (a removed
+ *   part never stands again: add a part instead); nothing has changed
+ *   then
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_destructible_mesh_restore_part (LrgDestructibleMesh  *self,
+                                             guint                 part,
+                                             GError              **error);
+
+/**
+ * lrg_destructible_mesh_get_part_revision:
+ * @self: an #LrgDestructibleMesh
+ * @part: a part index
+ *
+ * A counter that moves whenever the standing picture of @part changes:
+ * a chunk of it took damage, left the structure (gone or falling) or
+ * stands again (lrg_destructible_mesh_restore_part(),
+ * lrg_destructible_restore(), a loaded state). Code that keeps a figure
+ * per part (how much of it stands) reads the chunks again only when the
+ * number differs from the one it saw, instead of every step.
+ *
+ * The counter is bookkeeping of this object, not simulation state: it
+ * is not saved, two peers in the same state may hold different values,
+ * and it may wrap. Compare it for equality with a value read earlier
+ * from the same object, nothing else. A chunk that goes from falling to
+ * gone does not move it (it stood in neither state).
+ *
+ * Returns: the part's revision, 0 for an unknown part
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_destructible_mesh_get_part_revision (LrgDestructibleMesh *self,
+                                               guint                part);
+
+/**
  * lrg_destructible_mesh_get_part_chunks:
  * @self: a prepared #LrgDestructibleMesh
  * @part: a part index

@@ -336,26 +336,24 @@ refuse (LrgMmoDestructionReplica  *self,
 }
 
 /* save_destructible:
- * A destructible's whole state as bytes. */
+ * A destructible's whole snapshot as bytes: its own state and what it
+ * keeps elsewhere (voxels, debris records), so a rollback puts those
+ * back too. */
 static GBytes *
 save_destructible (LrgDestructible *destructible)
 {
-	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
-
-	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (destructible), buffer);
-	return lrg_state_buffer_to_bytes (buffer);
+	return lrg_destructible_save_snapshot (destructible);
 }
 
 /* load_destructible:
- * Replaces a destructible's state. */
+ * Replaces a destructible's state with a snapshot (the destructible's
+ * loader validates the bytes and changes nothing when it refuses). */
 static gboolean
 load_destructible (LrgDestructible  *destructible,
                    GBytes           *state,
                    GError          **error)
 {
-	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (state);
-
-	return lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (destructible), buffer, error);
+	return lrg_destructible_load_snapshot (destructible, state, error);
 }
 
 /* roll_back:

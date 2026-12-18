@@ -638,30 +638,29 @@ matter_from_mesh (Matter              *m,
 	}
 }
 
-/* matter_from_bounds:
- * Any other destructible: its bounds and its main material are all the
- * interface tells. A 2D destructible has no depth: it fills the cell's
- * whole Z range. */
+/* matter_from_occupancy:
+ * Any other destructible: what it says stands in the box
+ * (lrg_destructible_get_occupancy(): solid tiles, pixels and voxels, the
+ * ground under a height surface, the inside of a closed mesh) and the
+ * material most of that is made of. A hole reads as air, so fire has no
+ * fuel there and does not cross it as if the wall were whole. A 2D
+ * destructible has no depth: the share of the box's XY rectangle it
+ * covers fills the cell's whole Z range. A destructible that does not
+ * implement the query is its bounds box, as before. */
 static void
-matter_from_bounds (Matter          *m,
-                    LrgDestructible *d,
-                    const gchar     *owner,
-                    const gdouble   *lo,
-                    const gdouble   *hi)
+matter_from_occupancy (Matter          *m,
+                       LrgDestructible *d,
+                       const gchar     *owner,
+                       const gdouble   *lo,
+                       const gdouble   *hi)
 {
-	LrgDestructionMaterial *material = lrg_destructible_get_material (d);
-	gdouble                 dlo[3];
-	gdouble                 dhi[3];
+	LrgDestructionMaterial *material = NULL;
+	gdouble                 fraction = lrg_destructible_get_occupancy (d, lo, hi, &material);
 
 	if (material == NULL)
 		return;
-	lrg_destructible_get_bounds (d, dlo, dhi);
-	if (lrg_destructible_get_dimension (d) == LRG_DESTRUCTION_DIMENSION_2D)
-	{
-		dlo[2] = lo[2];
-		dhi[2] = hi[2];
-	}
-	matter_add (m, lrg_destruction_material_get_name (material), owner, box_overlap (dlo, dhi, lo, hi));
+	matter_add (m, lrg_destruction_material_get_name (material), owner,
+	            fraction * (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]));
 }
 
 /* discover:
@@ -717,14 +716,15 @@ discover (LrgFireSystem *self,
 				LrgDestructible *d = g_ptr_array_index (found, i);
 				const gchar     *id = lrg_destructible_get_destructible_id (d);
 
-				if (lrg_destructible_get_state (d) == LRG_DESTRUCTIBLE_STATE_DESTROYED &&
-				    !LRG_IS_DESTRUCTIBLE_MESH (d))
-					continue;
+				/* a prepared mesh is read chunk by chunk here: unlike the
+				 * interface's one material for a box, that keeps every
+				 * part's own material and counts fallen chunks where
+				 * they lie; everything else answers for itself */
 				if (LRG_IS_DESTRUCTIBLE_MESH (d) &&
 				    lrg_destructible_mesh_is_prepared (LRG_DESTRUCTIBLE_MESH (d)))
 					matter_from_mesh (&m, LRG_DESTRUCTIBLE_MESH (d), id, lo, hi);
 				else
-					matter_from_bounds (&m, d, id, lo, hi);
+					matter_from_occupancy (&m, d, id, lo, hi);
 			}
 		}
 	}

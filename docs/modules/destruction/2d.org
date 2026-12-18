@@ -72,6 +72,12 @@ The graph sees statics: a T-shaped tower is a fair test of it. With 1 m stone ti
 :END:
 =LrgSpriteShatter= is a w x h rectangle (centred on its position, rotated) that breaks when an event's energy at its centre, after its material, reaches its health (=health_for_volume()= of w x h x =depth=). The pieces are a Voronoi diagram clipped to the rectangle: each cell starts as the rectangle and is cut by the bisector half-plane of its seed against every other seed, so cells are convex and their areas sum to the rectangle's exactly. Half of the =pieces= seeds are spread evenly, half gather round the hit, so the pieces are small there, like glass. An alpha mask drops pieces that cover under 5 % opaque texels (a round plate leaves no square corners). Each piece is a polygon body centred on its centroid, flying from the hit at the speed the event's impulse gives the whole sprite, less further away.
 
+*** Matter: what the occupancy query sees (0.17)
+:PROPERTIES:
+:CUSTOM_ID: concepts-matter
+:END:
+All three answer the interface's [[file:destructible.org::#concepts-occupancy][occupancy query]] (=lrg_destructible_get_occupancy()=, 0.17), ignoring the asked box's Z range: the answer is the covered share of its XY rectangle. The pixel terrain counts its solid pixels exactly (a pixel cut by the box counts by its part; loose islands are bodies and are not counted, their pixels left the terrain). The tilemap counts cells that hold a tile and have health left, exactly for orthogonal maps (other orientations by each cell's bounding box), and reports the material of the cell covering most of the box, so a wooden door tile in a stone wall is told apart; broken tiles are debris and are not counted. The sprite is its turned quad while whole (the bounds are the circle round it, so their corners read as air), less the transparent texels of an alpha mask, sampled at 8 x 8 points; a shattered sprite is nothing. Fire finds fuel only where these say matter is, and AI lines of sight pass through carved craters and missing tiles.
+
 ** API reference
 :PROPERTIES:
 :CUSTOM_ID: api

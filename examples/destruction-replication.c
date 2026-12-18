@@ -6,8 +6,9 @@
  *
  * Authoritative destruction replication in one process, split screen.
  *
- * Left: the server's world. A house, a tower and a garden wall are
- * shelled there; an LrgMmoDestructionReplicator watches that world.
+ * Left: the server's world. A house, a tower, a garden wall and a voxel
+ * bunker are shelled there; an LrgMmoDestructionReplicator watches that
+ * world.
  * Right: a client's own copy of the same level, fed only through the
  * pages the replicator builds for it, over a simulated line with
  * latency, loss and a byte budget (a page is simply asked for again
@@ -15,7 +16,11 @@
  * later. Client A stands by the house and has a small interest radius:
  * the garden wall is out of its range and stays whole on its screen.
  * A second client joins late (J, or automatically at --join-frame): the
- * right view switches to it, and it catches up from snapshots.
+ * right view switches to it, and it catches up from snapshots. A
+ * snapshot is self-contained: the bunker's carries its edited voxel
+ * chunks, a fractured mesh's its rubble's debris records and exact
+ * poses, so the late joiner equals the server as soon as its snapshots
+ * are in, while the rubble still lies there.
  *
  * Each side lists every destructible's revision and whether its state
  * checksum equals the server's, the pages and bytes that flowed, and
@@ -47,7 +52,19 @@ static const gchar *license_text =
 #define N_THINGS    (3)
 #define REQUEST_EVERY (6)     /* frames between a client's page requests (10 Hz) */
 
+#define BUNKER_ID   "bunker"
+#define VOXEL_SIZE  (0.5f)    /* metres a voxel */
+
 static const gchar *const thing_ids[N_THINGS] = { "house", "tower", "garden-wall" };
+
+/* the bunker's voxel box (voxel coordinates): 8 x 6 x 4 voxels of half a
+ * metre in front of the house's left half */
+static const gint bunker_lo[3] = { -14, 0, 13 };
+static const gint bunker_hi[3] = { -7, 5, 16 };
+/* the box that is drawn and compared: the bunker and where its pieces
+ * can come to lie */
+static const gint bunker_view_lo[3] = { -22, 0, 5 };
+static const gint bunker_view_hi[3] = { 1, 9, 24 };
 
 /* ==========================================================================
  * The level: built the same way on the server and on every client
@@ -55,9 +72,12 @@ static const gchar *const thing_ids[N_THINGS] = { "house", "tower", "garden-wall
 
 typedef struct
 {
-	LrgDynamicsWorld    *dynamics;
-	LrgDestructionWorld *world;
-	LrgDestructibleMesh *things[N_THINGS];
+	LrgDynamicsWorld     *dynamics;
+	LrgDestructionWorld  *world;
+	LrgDestructibleMesh  *things[N_THINGS];
+	LrgVoxelWorld        *voxels;      /* the bunker's voxels */
+	LrgVoxelDestructible *bunker;
+	guint16               block_stone;
 } Scene;
 
 /* add_box:
@@ -95,8 +115,9 @@ add_box (LrgDestructibleMesh    *mesh,
 
 /* scene_init:
  * A brick house (four walls and a concrete roof, 8 x 6 x 6 m), a stone
- * tower east of it and a garden wall to the west, on a ground plane.
- * Every seed is fixed, so two scenes are the same level. */
+ * tower east of it, a garden wall to the west and a voxel bunker in
+ * front, on a ground plane. Every seed is fixed, so two scenes are the
+ * same level. */
 static void
 scene_init (Scene *scene)
 {
@@ -111,13 +132,13 @@ scene_init (Scene *scene)
 	guint                             i;
 
 	memset (scene, 0, sizeof (*scene));
-	/* rubble is cleared 6 s after it fell, so the worlds come to rest
-	 * (and their checksums stand still) soon after the last shell */
-	g_object_set (brick, "debris-lifetime", 6.0, NULL);
-	g_object_set (concrete, "debris-lifetime", 6.0, NULL);
-	g_object_set (stone, "debris-lifetime", 6.0, NULL);
+	/* the rubble lies for the materials' own 20 s: a snapshot carries
+	 * each piece's debris record, so a client that joins while it lies
+	 * there holds the server's state at once */
 	scene->dynamics = lrg_dynamics_world_new ();
 	lrg_dynamics_world_set_gravity (scene->dynamics, gravity, NULL);
+	/* rough ground: rubble comes to rest instead of sliding on */
+	lrg_dynamics_world_set_material (scene->dynamics, 0.0f, 0.9f, NULL);
 	lrg_dynamics_world_add_plane (scene->dynamics, up, 0.0f, &plane, NULL);
 	scene->world = lrg_destruction_world_new ();
 	lrg_destruction_world_set_dynamics (scene->world, scene->dynamics);
@@ -148,6 +169,52 @@ scene_init (Scene *scene)
 		if (!lrg_destruction_world_add (scene->world, LRG_DESTRUCTIBLE (scene->things[i]), &error))
 			g_error ("add: %s", error->message);
 	}
+
+	/* the bunker: stone voxels on a strip of bedrock just under the
+	 * ground. Its holes are edits of the voxel world; the level as built
+	 * is the baseline (no chunk counts as modified yet), so a snapshot
+	 * carries only what the shells changed */
+	{
+		LrgVoxelBlockRegistry *registry;
+		g_autoptr(GArray)      coords = NULL;
+		g_autoptr(GError)      error = NULL;
+		guint16                bedrock;
+		gint                   x;
+		gint                   y;
+		gint                   z;
+
+		scene->voxels = lrg_voxel_world_new ();
+		lrg_voxel_world_set_voxel_size (scene->voxels, VOXEL_SIZE);
+		registry = lrg_voxel_world_get_registry (scene->voxels);
+		scene->block_stone = lrg_voxel_block_registry_add (registry, "stone", NULL);
+		bedrock = lrg_voxel_block_registry_add (registry, "bedrock", NULL);
+		for (x = bunker_view_lo[0]; x <= bunker_view_hi[0]; x++)
+			for (z = bunker_view_lo[2]; z <= bunker_view_hi[2]; z++)
+				lrg_voxel_world_set_voxel (scene->voxels, x, -1, z, bedrock);
+		for (x = bunker_lo[0]; x <= bunker_hi[0]; x++)
+			for (y = bunker_lo[1]; y <= bunker_hi[1]; y++)
+				for (z = bunker_lo[2]; z <= bunker_hi[2]; z++)
+				{
+					/* hollow, with a doorway in its front wall */
+					gboolean shell = x == bunker_lo[0] || x == bunker_hi[0] || z == bunker_lo[2] ||
+					                 z == bunker_hi[2] || y == bunker_hi[1];
+					gboolean door = z == bunker_hi[2] && y <= 3 && x >= -12 && x <= -11;
+
+					if (shell && !door)
+						lrg_voxel_world_set_voxel (scene->voxels, x, y, z, scene->block_stone);
+				}
+		coords = lrg_voxel_world_get_modified_chunks (scene->voxels);
+		for (i = 0; i + 2 < coords->len; i += 3)
+			lrg_voxel_world_set_chunk_modified (scene->voxels, g_array_index (coords, gint, i),
+			                                    g_array_index (coords, gint, i + 1),
+			                                    g_array_index (coords, gint, i + 2), FALSE);
+		lrg_voxel_world_forget_history (scene->voxels);
+
+		scene->bunker = lrg_voxel_destructible_new (BUNKER_ID, scene->voxels, stone);
+		lrg_voxel_destructible_set_block_indestructible (scene->bunker, bedrock, TRUE);
+		if (!lrg_destruction_world_add (scene->world, LRG_DESTRUCTIBLE (scene->bunker), &error))
+			g_error ("add: %s", error->message);
+	}
 }
 
 static void
@@ -161,9 +228,13 @@ scene_clear (Scene    *scene,
 		if (scene->things[i] != NULL && gpu)
 			lrg_destructible_mesh_release_gpu (scene->things[i]);
 	}
+	if (scene->bunker != NULL && gpu)
+		lrg_voxel_destructible_release_gpu (scene->bunker);
 	g_clear_object (&scene->world);
 	for (i = 0; i < N_THINGS; i++)
 		g_clear_object (&scene->things[i]);
+	g_clear_object (&scene->bunker);
+	g_clear_object (&scene->voxels);
 	g_clear_object (&scene->dynamics);
 }
 
@@ -181,6 +252,44 @@ thing_checksum (Scene *scene,
                 guint  i)
 {
 	return lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (scene->things[i]));
+}
+
+/* bunker_equal:
+ * Whether two scenes hold the same bunker: the destructible's own state
+ * (damage map, pieces in flight) and the voxels it stands for. */
+static gboolean
+bunker_equal (Scene *a,
+              Scene *b)
+{
+	return lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (a->bunker)) ==
+	       lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (b->bunker)) &&
+	       lrg_voxel_world_checksum (a->voxels) == lrg_voxel_world_checksum (b->voxels);
+}
+
+/* bunker_voxels:
+ * How many stone voxels stand (or lie) in the bunker's view box. */
+static guint
+bunker_voxels (Scene *scene)
+{
+	guint n = 0;
+	gint  x;
+	gint  y;
+	gint  z;
+
+	for (x = bunker_view_lo[0]; x <= bunker_view_hi[0]; x++)
+		for (y = bunker_view_lo[1]; y <= bunker_view_hi[1]; y++)
+			for (z = bunker_view_lo[2]; z <= bunker_view_hi[2]; z++)
+				if (lrg_voxel_world_get_voxel (scene->voxels, x, y, z) != 0)
+					n++;
+	return n;
+}
+
+/* debris_alive:
+ * Loose pieces of the fractured meshes still managed in a scene. */
+static guint
+debris_alive (Scene *scene)
+{
+	return lrg_debris_manager_get_piece_count (lrg_destruction_world_get_debris_manager (scene->world));
 }
 
 /* ==========================================================================
@@ -306,7 +415,7 @@ session_init (Session *s,
 	/* A stands in front of the house and sees 9 m: the house and the
 	 * tower, not the garden wall. B stands further west and sees 40 m */
 	client_init (&s->clients[0], "client A", 1, 2.0, 6.0, 9.0);
-	client_init (&s->clients[1], "client B (joined late)", 2, -5.0, 7.0, 40.0);
+	client_init (&s->clients[1], "client B (joined late)", 2, -10.0, 9.5, 40.0);
 	client_connect (&s->clients[0]);
 	lrg_mmo_destruction_replicator_set_focus (s->replicator, 1, "house");
 	lrg_mmo_destruction_replicator_set_focus (s->replicator, 2, "house");
@@ -344,7 +453,7 @@ shell (Session *s,
 
 /* script:
  * The scripted bombardment: the house's front, its corner, the tower,
- * the garden wall, the house again. */
+ * the bunker, the garden wall, the house again. */
 static void
 script (Session *s)
 {
@@ -353,6 +462,7 @@ script (Session *s)
 	case 40:  shell (s, -2.0, 1.4, 3.1, 2.2, 6.0e6); break;
 	case 100: shell (s, 3.4, 2.0, 3.1, 2.4, 7.0e6); break;
 	case 150: shell (s, 8.0, 5.6, 0.9, 1.8, 4.0e6); break;
+	case 175: shell (s, -3.9, 1.7, 8.4, 1.7, 3.0e6); break;
 	case 200: shell (s, -11.8, 1.0, 0.5, 2.0, 5.0e6); break;
 	case 250: shell (s, 0.5, 4.6, 3.1, 2.4, 7.0e6); break;
 	default:
@@ -478,7 +588,7 @@ session_step (Session *s)
 
 /* in_sync:
  * How many of the destructibles in a client's range have the server's
- * state checksum. */
+ * state checksum (the bunker: and the server's voxels). */
 static guint
 in_sync (Session *s,
          Client  *client,
@@ -509,6 +619,10 @@ in_sync (Session *s,
 		if (thing_checksum (&s->scene, i) == thing_checksum (&client->scene, i))
 			n++;
 	}
+	/* the bunker's bounds are its whole voxel world: always in range */
+	(*in_range)++;
+	if (bunker_equal (&s->scene, &client->scene))
+		n++;
 	return n;
 }
 
@@ -538,10 +652,13 @@ self_test (void)
 	guint64 applied_events = 0;
 	guint64 applied_snapshots = 0;
 	guint   in_range = 0;
+	guint   intact;
+	guint   caught = 0;
 	guint   i;
 
 	/* a bad line: 0.2 s each way, one packet in five lost, 16 KiB pages */
 	session_init (&s, 12, 20, 16384);
+	intact = bunker_voxels (&s.scene);
 	for (i = 0; i < 300; i++)
 		session_step (&s);
 	/* the shelling did something, and the client saw it happen */
@@ -549,39 +666,67 @@ self_test (void)
 	CHECK (lrg_mmo_destruction_replica_get_revision (s.clients[0].replica, "house") > 0);
 	CHECK (lrg_destructible_mesh_count_chunks (s.clients[0].scene.things[0], LRG_DESTRUCTION_CHUNK_ATTACHED) <
 	       lrg_destructible_mesh_get_chunk_count (s.clients[0].scene.things[0]));
+	CHECK (bunker_voxels (&s.scene) < intact);
+	CHECK (lrg_mmo_destruction_replica_get_revision (s.clients[0].replica, BUNKER_ID) > 0);
 
-	/* everything comes to rest; the client converges on what it can see */
-	for (i = 0; i < 900; i++)
+	/* everything comes to rest; the client converges on what it can see
+	 * while the rubble still lies there (it is cleared after 20 s) */
+	for (i = 0; i < 400; i++)
 		session_step (&s);
+	CHECK (debris_alive (&s.scene) > 0);
 	CHECK (in_sync (&s, &s.clients[0], &in_range) == in_range);
-	CHECK (in_range == 2);
+	CHECK (in_range == 3);
+	CHECK (bunker_voxels (&s.clients[0].scene) == bunker_voxels (&s.scene));
 	/* the garden wall is out of A's range: broken on the server, whole here */
 	CHECK (thing_checksum (&s.scene, 2) != thing_checksum (&s.clients[0].scene, 2));
 	CHECK (lrg_mmo_destruction_replica_get_revision (s.clients[0].replica, "garden-wall") == 0);
 
-	/* B joins now, long after the last shell, and catches up: the
-	 * snapshots arrive within a second or two; pieces rebuilt from a
-	 * snapshot start their debris life anew on the client (the debris
-	 * manager's records are not part of a destructible's state), so its
-	 * checksums stand still, equal to the server's, a few seconds later */
+	/* B joins now, long after the last shell, into a town full of
+	 * rubble. Its snapshots arrive within a second or two over the bad
+	 * line, and the frame the last one is in, B holds the server's world:
+	 * every state checksum, the bunker's voxels, and as much rubble with
+	 * the same ages (a snapshot carries the debris records and the edited
+	 * voxel chunks) */
 	client_connect (&s.clients[1]);
-	for (i = 0; i < 120; i++)
+	for (i = 0; i < 240 && caught == 0; i++)
+	{
+		guint k;
+		guint have = 0;
+
 		session_step (&s);
-	for (i = 0; i < N_THINGS; i++)
-		CHECK (lrg_mmo_destruction_replica_get_revision (s.clients[1].replica, thing_ids[i]) ==
-		       lrg_mmo_destruction_replicator_get_revision (s.replicator, thing_ids[i]));
-	for (i = 0; i < 600; i++)
-		session_step (&s);
+		for (k = 0; k < N_THINGS; k++)
+			if (lrg_mmo_destruction_replica_get_revision (s.clients[1].replica, thing_ids[k]) ==
+			    lrg_mmo_destruction_replicator_get_revision (s.replicator, thing_ids[k]))
+				have++;
+		if (lrg_mmo_destruction_replica_get_revision (s.clients[1].replica, BUNKER_ID) ==
+		    lrg_mmo_destruction_replicator_get_revision (s.replicator, BUNKER_ID))
+			have++;
+		if (have == N_THINGS + 1)
+			caught = i + 1;
+	}
+	CHECK (caught > 0);
 	CHECK (in_sync (&s, &s.clients[1], &in_range) == in_range);
-	CHECK (in_range == 3);
+	CHECK (in_range == 4);
+	CHECK (bunker_voxels (&s.clients[1].scene) == bunker_voxels (&s.scene));
+	CHECK (bunker_voxels (&s.clients[1].scene) < intact);
+	CHECK (debris_alive (&s.scene) > 0);
+	CHECK (debris_alive (&s.clients[1].scene) == debris_alive (&s.scene));
+	/* and it stays that way without waiting for the rubble to go */
+	for (i = 0; i < 200; i++)
+	{
+		session_step (&s);
+		CHECK (in_sync (&s, &s.clients[1], &in_range) == in_range);
+	}
+	CHECK (debris_alive (&s.scene) > 0);
 	lrg_mmo_destruction_replica_get_counters (s.clients[1].replica, NULL, &applied_events, &applied_snapshots, NULL);
-	CHECK (applied_snapshots >= 3);
+	CHECK (applied_snapshots >= 4);
 
 	lrg_mmo_destruction_replicator_get_counters (s.replicator, &pages, &events, &snapshots, &encodings, &bytes);
 	CHECK (pages > 0 && events > 0 && snapshots > 0 && encodings > 0 && bytes > 0);
 	g_print ("self-test: %" G_GUINT64_FORMAT " pages, %" G_GUINT64_FORMAT " bytes, %" G_GUINT64_FORMAT
-	         " events, %" G_GUINT64_FORMAT " snapshots (%" G_GUINT64_FORMAT " encodings)\n",
-	         pages, bytes, events, snapshots, encodings);
+	         " events, %" G_GUINT64_FORMAT " snapshots (%" G_GUINT64_FORMAT " encodings); the late joiner was in sync "
+	         "%u frames after it connected, with %u pieces of rubble alive\n",
+	         pages, bytes, events, snapshots, encodings, caught, debris_alive (&s.scene));
 	session_clear (&s, FALSE);
 	g_print ("self-test: ok\n");
 	return 0;
@@ -591,6 +736,71 @@ self_test (void)
  * Drawing
  * ========================================================================== */
 
+/* draw_bunker:
+ * The bunker's voxels as cubes (it is a few hundred of them: no mesher
+ * needed), then its pieces in flight, each voxel of a piece through the
+ * piece's body transform. */
+static void
+draw_bunker (Scene *scene)
+{
+	const Color stone = { 150, 148, 142, 255 };
+	const Color edge = { 92, 90, 86, 255 };
+	const Color loose = { 178, 150, 112, 255 };
+	guint       n = lrg_voxel_destructible_get_body_count (scene->bunker);
+	guint       i;
+	gint        x;
+	gint        y;
+	gint        z;
+
+	rlDrawRenderBatchActive ();
+	for (x = bunker_view_lo[0]; x <= bunker_view_hi[0]; x++)
+		for (y = bunker_view_lo[1]; y <= bunker_view_hi[1]; y++)
+			for (z = bunker_view_lo[2]; z <= bunker_view_hi[2]; z++)
+			{
+				Vector3 at = { ((gfloat) x + 0.5f) * VOXEL_SIZE, ((gfloat) y + 0.5f) * VOXEL_SIZE,
+				               ((gfloat) z + 0.5f) * VOXEL_SIZE };
+
+				if (lrg_voxel_world_get_voxel (scene->voxels, x, y, z) == 0)
+					continue;
+				DrawCube (at, VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE, stone);
+				DrawCubeWires (at, VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE, edge);
+			}
+	for (i = 0; i < n; i++)
+	{
+		LrgVoxelBody   *body = lrg_voxel_destructible_get_body (scene->bunker, i);
+		LrgVoxelVolume *volume = lrg_voxel_body_get_volume (body);
+		gfloat          m[16];
+		gfloat          center[3];
+		guint           sx;
+		guint           sy;
+		guint           sz;
+
+		/* body space is in world units, centred on the volume's centre */
+		lrg_voxel_body_get_transform (body, m);
+		lrg_voxel_body_get_center (body, center);
+		lrg_voxel_volume_get_size (volume, &sx, &sy, &sz);
+		rlDrawRenderBatchActive ();
+		rlPushMatrix ();
+		rlMultMatrixf (m);
+		for (x = 0; x < (gint) sx; x++)
+			for (y = 0; y < (gint) sy; y++)
+				for (z = 0; z < (gint) sz; z++)
+				{
+					Vector3 at = { ((gfloat) x + 0.5f - center[0]) * VOXEL_SIZE,
+					               ((gfloat) y + 0.5f - center[1]) * VOXEL_SIZE,
+					               ((gfloat) z + 0.5f - center[2]) * VOXEL_SIZE };
+
+					if (lrg_voxel_volume_get (volume, x, y, z) == 0)
+						continue;
+					DrawCube (at, VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE, loose);
+					DrawCubeWires (at, VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE, edge);
+				}
+		rlDrawRenderBatchActive ();
+		rlPopMatrix ();
+	}
+	rlDrawRenderBatchActive ();
+}
+
 /* draw_scene:
  * One world into the current render target, seen from an orbit camera. */
 static void
@@ -599,15 +809,16 @@ draw_scene (Scene        *scene,
             gfloat        yaw,
             gfloat        pitch,
             gfloat        distance,
+            const gfloat *target,
             const Client *client)
 {
 	Camera3D camera = { 0 };
 	guint    i;
 
-	camera.target = (Vector3) { 0.0f, 2.5f, 0.0f };
-	camera.position = (Vector3) { distance * cosf (pitch) * sinf (yaw),
-	                              2.5f + distance * sinf (pitch),
-	                              distance * cosf (pitch) * cosf (yaw) };
+	camera.target = (Vector3) { target[0], target[1], target[2] };
+	camera.position = (Vector3) { target[0] + distance * cosf (pitch) * sinf (yaw),
+	                              target[1] + distance * sinf (pitch),
+	                              target[2] + distance * cosf (pitch) * cosf (yaw) };
 	camera.up = (Vector3) { 0.0f, 1.0f, 0.0f };
 	camera.fovy = 50.0f;
 	camera.projection = CAMERA_PERSPECTIVE;
@@ -618,6 +829,7 @@ draw_scene (Scene        *scene,
 	DrawPlane ((Vector3) { 0.0f, -0.01f, 0.0f }, (Vector2) { 120.0f, 120.0f }, (Color) { 104, 128, 84, 255 });
 	for (i = 0; i < N_THINGS; i++)
 		lrg_destructible_mesh_draw (scene->things[i]);
+	draw_bunker (scene);
 	if (client != NULL)
 	{
 		/* where the player stands and how far the server lets it see */
@@ -648,6 +860,8 @@ main (int   argc,
 	gint                      opt_join = 760;
 	gboolean                  opt_self_test = FALSE;
 	gboolean                  opt_license = FALSE;
+	gboolean                  opt_bunker = FALSE;
+	gfloat                    target[3] = { 0.0f, 2.5f, 0.0f };
 	RenderTexture2D           left;
 	RenderTexture2D           right;
 	RenderTexture2D           canvas;
@@ -668,6 +882,7 @@ main (int   argc,
 		{ "budget", 'b', 0, G_OPTION_ARG_INT, &opt_budget, "Byte budget of a page (default 16384)", "BYTES" },
 		{ "join-frame", 'j', 0, G_OPTION_ARG_INT, &opt_join,
 		  "Frame at which client B joins and the right view switches to it (default 760; 0: only with J)", "N" },
+		{ "bunker-view", 0, 0, G_OPTION_ARG_NONE, &opt_bunker, "Start with the camera close on the voxel bunker (B toggles)", NULL },
 		{ "self-test", 0, 0, G_OPTION_ARG_NONE, &opt_self_test, "Run the session headless and check it", NULL },
 		{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license, "Print the license and exit", NULL },
 		{ NULL }
@@ -679,13 +894,14 @@ main (int   argc,
 		"Left: the server's world. Right: a client's copy, fed through budgeted pages\n"
 		"over a line with latency and loss. Space: fire a shell at the house.\n"
 		"J: switch the right view between client A and the late joiner B.\n"
-		"Left/Right/Up/Down: orbit.\n\n"
+		"B: move the camera to the voxel bunker and back. Left/Right/Up/Down: orbit.\n\n"
 		"Examples:\n"
 		"  destruction-replication\n"
 		"  destruction-replication --latency 500 --loss 30 --budget 4096\n"
 		"  destruction-replication --frames 112 --screenshot lagging.png\n"
 		"  destruction-replication --frames 740 --screenshot converged.png\n"
-		"  destruction-replication --frames 1300 --screenshot late-joiner.png\n"
+		"  destruction-replication --frames 900 --screenshot late-joiner.png\n"
+		"  destruction-replication --frames 900 --bunker-view --screenshot voxel.png\n"
 		"  destruction-replication --self-test\n");
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
@@ -747,6 +963,23 @@ main (int   argc,
 				shell (&s, -3.0 + 0.06 * line_roll (&s), 1.0 + 0.04 * line_roll (&s), 3.1, 2.2, 6.0e6);
 			if (IsKeyPressed (KEY_J))
 				shown = 1 - shown;
+			if (IsKeyPressed (KEY_B))
+				opt_bunker = !opt_bunker;
+		}
+		/* the camera's target: the town, or the bunker from close by */
+		if (opt_bunker)
+		{
+			target[0] = -5.25f;
+			target[1] = 1.2f;
+			target[2] = 7.25f;
+			distance = 11.0f;
+		}
+		else
+		{
+			target[0] = 0.0f;
+			target[1] = 2.5f;
+			target[2] = 0.0f;
+			distance = 24.0f;
 		}
 		if (opt_join > 0 && s.frame == (guint) opt_join)
 			shown = 1;
@@ -773,10 +1006,10 @@ main (int   argc,
 		}
 
 		BeginTextureMode (left);
-		draw_scene (&s.scene, lights, yaw, pitch, distance, NULL);
+		draw_scene (&s.scene, lights, yaw, pitch, distance, target, NULL);
 		EndTextureMode ();
 		BeginTextureMode (right);
-		draw_scene (&client->scene, lights, yaw, pitch, distance, client);
+		draw_scene (&client->scene, lights, yaw, pitch, distance, target, client);
 		EndTextureMode ();
 
 		/* everything is composed on a canvas of the requested size and
@@ -794,7 +1027,7 @@ main (int   argc,
 
 		/* --- the server's side --- */
 		lrg_mmo_destruction_replicator_get_counters (s.replicator, &pages, &events, &snapshots, &encodings, &bytes);
-		DrawRectangle (16, 16, 700, 16 + 26 * 6, (Color) { 0, 0, 0, 150 });
+		DrawRectangle (16, 16, 700, 16 + 26 * 7, (Color) { 0, 0, 0, 150 });
 		DrawText ("SERVER   the authoritative world", 28, 26, 20, (Color) { 255, 214, 102, 255 });
 		for (i = 0; i < N_THINGS; i++)
 			DrawText (TextFormat ("%-12s revision %4u   %3u of %3u chunks standing", thing_ids[i],
@@ -802,10 +1035,15 @@ main (int   argc,
 			                      lrg_destructible_mesh_count_chunks (s.scene.things[i], LRG_DESTRUCTION_CHUNK_ATTACHED),
 			                      lrg_destructible_mesh_get_chunk_count (s.scene.things[i])),
 			          28, 26 + 26 * (gint) (i + 1), 20, RAYWHITE);
-		DrawText (TextFormat ("pages built %u   %u KiB   shells fired %u", (guint) pages, (guint) (bytes / 1024), s.shells),
+		DrawText (TextFormat ("%-12s revision %4u   %3u voxels, %u in flight", BUNKER_ID,
+		                      (guint) lrg_mmo_destruction_replicator_get_revision (s.replicator, BUNKER_ID),
+		                      bunker_voxels (&s.scene), lrg_voxel_destructible_get_body_count (s.scene.bunker)),
 		          28, 26 + 26 * 4, 20, RAYWHITE);
+		DrawText (TextFormat ("pages built %u   %u KiB   shells fired %u   rubble alive %u", (guint) pages,
+		                      (guint) (bytes / 1024), s.shells, debris_alive (&s.scene)),
+		          28, 26 + 26 * 5, 20, RAYWHITE);
 		DrawText (TextFormat ("sent: %u events, %u snapshots (%u encoded)", (guint) events, (guint) snapshots,
-		                      (guint) encodings), 28, 26 + 26 * 5, 20, RAYWHITE);
+		                      (guint) encodings), 28, 26 + 26 * 6, 20, RAYWHITE);
 
 		/* --- the client's side --- */
 		{
@@ -816,7 +1054,7 @@ main (int   argc,
 
 			synced = in_sync (&s, client, &in_range);
 			lrg_mmo_destruction_replica_get_counters (client->replica, &c_pages, &c_events, &c_snapshots, NULL);
-			DrawRectangle (x0, 16, 800, 16 + 26 * 7, (Color) { 0, 0, 0, 150 });
+			DrawRectangle (x0, 16, 800, 16 + 26 * 8, (Color) { 0, 0, 0, 150 });
 			DrawText (TextFormat ("%s   line: %d ms each way, %d%% loss, %d-byte pages", client->name, opt_latency,
 			                      opt_loss, opt_budget), x0 + 12, 26, 20, (Color) { 255, 214, 102, 255 });
 			for (i = 0; i < N_THINGS; i++)
@@ -847,14 +1085,25 @@ main (int   argc,
 					          x0 + 12, 26 + 26 * (gint) (i + 1), 20,
 					          same ? (Color) { 120, 230, 130, 255 } : (Color) { 255, 120, 100, 255 });
 			}
-			DrawText (TextFormat ("pages received %u (%u lost)   %u KiB   last page %u bytes",
+			{
+				gboolean same = bunker_equal (&s.scene, &client->scene);
+
+				DrawText (TextFormat ("%-12s revision %4u of %4u   voxels %s (%u)", BUNKER_ID,
+				                      (guint) lrg_mmo_destruction_replica_get_revision (client->replica, BUNKER_ID),
+				                      (guint) lrg_mmo_destruction_replicator_get_revision (s.replicator, BUNKER_ID),
+				                      same ? "EQUAL" : "behind", bunker_voxels (&client->scene)),
+				          x0 + 12, 26 + 26 * 4, 20,
+				          same ? (Color) { 120, 230, 130, 255 } : (Color) { 255, 120, 100, 255 });
+			}
+			DrawText (TextFormat ("pages received %u (%u lost)   %u KiB   last page %u bytes   rubble %u",
 			                      client->pages_received, client->pages_lost, (guint) (client->bytes_received / 1024),
-			                      (guint) client->last_page_bytes), x0 + 12, 26 + 26 * 4, 20, RAYWHITE);
-			DrawText (TextFormat ("applied: %u events, %u snapshots", (guint) c_events, (guint) c_snapshots),
+			                      (guint) client->last_page_bytes, debris_alive (&client->scene)),
 			          x0 + 12, 26 + 26 * 5, 20, RAYWHITE);
+			DrawText (TextFormat ("applied: %u events, %u snapshots", (guint) c_events, (guint) c_snapshots),
+			          x0 + 12, 26 + 26 * 6, 20, RAYWHITE);
 			DrawText (synced == in_range ? TextFormat ("IN SYNC: all %u destructibles in range equal the server", in_range)
 			                             : TextFormat ("CATCHING UP: %u of %u in range equal the server", synced, in_range),
-			          x0 + 12, 26 + 26 * 6, 20,
+			          x0 + 12, 26 + 26 * 7, 20,
 			          synced == in_range ? (Color) { 120, 230, 130, 255 } : (Color) { 255, 120, 100, 255 });
 		}
 
@@ -865,7 +1114,7 @@ main (int   argc,
 		          16, opt_height - 66, 20, RAYWHITE);
 		DrawText (opt_screenshot == NULL
 		          ? "A page carries damage events or state snapshots for what lies in the client's interest range "
-		            "(yellow circle).   Space: shell   J: late joiner   arrows: orbit"
+		            "(yellow circle).   Space: shell   J: late joiner   B: bunker   arrows: orbit"
 		          : "A page carries damage events or state snapshots for what lies in the client's interest range "
 		            "(yellow circle); the rest stays as the level shipped.",
 		          16, opt_height - 36, 20, (Color) { 200, 200, 200, 255 });

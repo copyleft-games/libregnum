@@ -362,4 +362,117 @@ LRG_AVAILABLE_IN_ALL
 gdouble
 lrg_debris_manager_get_total_volume (LrgDebrisManager *self);
 
+/**
+ * LRG_DEBRIS_OWNER_STATE_VERSION:
+ *
+ * The version written into the block of
+ * lrg_debris_manager_save_owner(). A change of its layout bumps it;
+ * lrg_debris_manager_load_owner() refuses other versions.
+ *
+ * Since: 0.18
+ */
+#define LRG_DEBRIS_OWNER_STATE_VERSION (1)
+
+/**
+ * lrg_debris_manager_save_owner:
+ * @self: an #LrgDebrisManager
+ * @owner_id: an owner (a destructible id)
+ *
+ * The records of one owner's pieces, oldest first, as a self-contained
+ * block: per piece its tag, volume, lifetime, age, sleep time and
+ * settled flag. No piece ids and no body handles are written (both are
+ * allocation details that differ between two managers holding the same
+ * pieces); the pose and velocities of a piece's body are the owner's to
+ * save. An owner without pieces gives a valid, empty block.
+ *
+ * This is what a destructible puts into its snapshot
+ * (lrg_destructible_save_snapshot()) so that another process continues
+ * its debris where this one is. It is separate from the manager's
+ * #LrgSimStateful state, whose layout and checksum it does not change.
+ *
+ * Layout (little-endian): magic "LRDO" (u32), version (u32), count
+ * (u32), then per piece tag (u32), volume, lifetime, age, sleep time
+ * (f64 each), settled (u8); last a 64-bit FNV-1a of everything before
+ * it. 20 bytes plus 37 a piece.
+ *
+ * Returns: (transfer full): the block
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+GBytes *
+lrg_debris_manager_save_owner (LrgDebrisManager *self,
+                               const gchar      *owner_id);
+
+/**
+ * lrg_debris_manager_check_owner_state:
+ * @bytes: (nullable): a block from lrg_debris_manager_save_owner(),
+ *   untrusted (%NULL is refused like an empty block)
+ * @n_pieces: (out) (optional): how many piece records it holds
+ * @error: (nullable): return location for a #GError
+ *
+ * Validates a block without loading it: the exact length for its count,
+ * magic, version, checksum, finite non-negative times and volumes, and
+ * no tag twice. A block that passes cannot make
+ * lrg_debris_manager_load_owner() fail, which lets an owner check the
+ * debris part of its snapshot before it changes anything else.
+ *
+ * Returns: %TRUE for a valid block, %FALSE with
+ *   %G_IO_ERROR_INVALID_DATA
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_debris_manager_check_owner_state (GBytes  *bytes,
+                                      guint   *n_pieces,
+                                      GError **error);
+
+/**
+ * lrg_debris_manager_load_owner:
+ * @self: an #LrgDebrisManager
+ * @owner_id: the owner the records are loaded for
+ * @bytes: a block from lrg_debris_manager_save_owner(), untrusted
+ * @error: (nullable): return location for a #GError
+ *
+ * Makes the manager's pieces of @owner_id those of the block. The block
+ * is validated first (lrg_debris_manager_check_owner_state()); a
+ * refused block changes nothing. Then, matching by tag:
+ *
+ * - a piece the manager already has for (@owner_id, tag) keeps its id
+ *   and its body and takes the record's volume, lifetime, age, sleep
+ *   time and settled flag;
+ * - a record without a piece becomes a new piece with no body
+ *   (lrg_debris_manager_get_piece_body() gives %G_MAXUINT): the owner
+ *   hands it the rebuilt body with lrg_debris_manager_rebind_piece()
+ *   before the next lrg_debris_manager_update(), which removes pieces
+ *   whose body is not in the dynamics world;
+ * - a piece of @owner_id the block does not have is dropped with
+ *   #LrgDebrisManager::piece-removed. Its body is not removed from the
+ *   dynamics world: bodies are the owner's, which rebuilds them when it
+ *   loads its own state.
+ *
+ * Other owners' pieces are not touched. Bodies are never created,
+ * removed or frozen here; a rebuilt body's rest (asleep, frozen) is
+ * part of the owner's state.
+ *
+ * The piece budget (#LrgDebrisManager:max-pieces) counts every owner's
+ * pieces and removes the oldest ids first, so two managers that hold
+ * the same pieces of one owner but a different mix of others can still
+ * evict differently: keep the budget above what a scene produces where
+ * runs must stay equal.
+ *
+ * Returns: %TRUE when the records were loaded, %FALSE with
+ *   %G_IO_ERROR_INVALID_DATA for a block that is truncated, garbled, of
+ *   another version or inconsistent
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_debris_manager_load_owner (LrgDebrisManager  *self,
+                               const gchar       *owner_id,
+                               GBytes            *bytes,
+                               GError           **error);
+
 G_END_DECLS

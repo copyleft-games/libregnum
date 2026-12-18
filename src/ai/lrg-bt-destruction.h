@@ -411,9 +411,15 @@ G_DECLARE_FINAL_TYPE (LrgBTBreach, lrg_bt_breach, LRG, BT_BREACH, LrgBTNode)
  *   (lrg_breach_plan_make_event(), lrg_destruction_world_queue_damage();
  *   never more than one a tick) until the obstacle is through, then
  *   succeeds. Through means: the obstacle is destroyed or gone from the
- *   world, or its bounds left the corridor, or it lost at least the
- *   plan's plug volume since the action started (counted from the
- *   world's `damaged` signal, so a hole in a large wall counts).
+ *   world, or the corridor where the plan goes through it is open: none
+ *   of its matter is left there (lrg_breach_planner_trace() over the
+ *   plan's point and thickness, which asks the obstacle where its matter
+ *   is, so a hole in a large wall counts as soon as the corridor fits
+ *   through it). Only for an obstacle that does not implement the
+ *   occupancy query, and so is one solid box to the trace, the older
+ *   estimate is kept as a fallback: it also counts as through once it
+ *   lost at least the plan's plug volume since the action started
+ *   (counted from the world's `damaged` signal).
  *
  * It fails when the `max-hits-factor` property (default 3) times the
  * planned hits were fired without getting through. One run opens one

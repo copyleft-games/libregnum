@@ -109,6 +109,12 @@ A disabled vehicle keeps a top speed (it rolls out) and has no acceleration. =Lr
 :END:
 =lrg_vehicle_damage_repair_part()= gives one part its health back and puts it back on (its debris piece and body are removed; a repaired fuel tank is armed again). =lrg_vehicle_damage_repair_all()= is =lrg_destructible_restore()= (every part, the shell straightened, loose parts removed) plus the handling applied again when it was applied before. =lrg_vehicle_damage_damage_part()= damages one part directly, with everything a failing part does.
 
+*** Matter: what the occupancy query sees (0.17)
+:PROPERTIES:
+:CUSTOM_ID: concepts-matter
+:END:
+The interface's [[file:destructible.org::#concepts-occupancy][occupancy query]] (=lrg_destructible_get_occupancy()=, 0.17) answers with the shell, when there is one and it is not torn (what the deformable mesh says its dented surface encloses), and with the boxes of the parts still attached, in the body frame where the vehicle is now (4 x 4 x 4 points of the asked box). Shell and parts overlap, so the two are not added: the larger is returned (exact when one contains the other, a lower bound otherwise). A detached part is a loose body and is not counted: a line of sight passes where a door used to be. One material.
+
 ** API reference
 :PROPERTIES:
 :CUSTOM_ID: api

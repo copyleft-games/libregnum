@@ -21,6 +21,7 @@
 A destructible owns its geometry, its health and its physics bodies. The world only finds it (by its bounds), hands it events and collects what falls off. In return the destructible must:
 - report a stable, unique id (it orders work, salts random seeds and matches saved state);
 - report its bounds in world space, and keep them current as it loses pieces;
+- say where its matter is (=occupancy=, optional since 0.17): the bounds are one box round everything that stands, so they still span a hole blown through a wall; fire and AI ask the matter itself;
 - turn an event into changes and describe them in an =LrgDamageResult=;
 - announce every new debris body with =lrg_destructible_emit_debris_spawned()=;
 - save and load all of its simulation state (=LrgSimStateful=), so rollback and saves capture it;
@@ -48,6 +49,153 @@ Call the =lrg_destructible_*()= functions, not the vtable: they do the bookkeepi
 - =lrg_destructible_restore()= emits =state-changed= when the restore changed the state.
 - =lrg_destructible_step()= ignores negative and non-finite time steps and implementations without a =step=.
 - =lrg_destructible_reaches()= compares the event's bounds with the destructible's, ignoring Z for 2D destructibles.
+- =lrg_destructible_get_occupancy()= (0.17) refuses boxes that are inside out or not finite (they hold nothing), widens an axis of zero extent by 1e-9 on both sides so a point can be asked about, answers 0 for a box outside the bounds without calling the implementation (XY only for 2D), clamps the answer to 0 .. 1, and stands in for an implementation without the method: its bounds box, solid, of its main material, until it is destroyed.
+
+*** Occupancy: where the matter is (0.17)
+:PROPERTIES:
+:CUSTOM_ID: concepts-occupancy
+:END:
+=lrg_destructible_get_occupancy (self, min, max, &material)= returns the fraction 0 .. 1 of a world box that is filled by the destructible's matter as it is now, and the material most of that matter is made of. It is a pure read (deterministic, changes nothing, safe in simulation code). A box inside a hole reads 0 although the bounds still cover it; that is the difference to =get_bounds=, and it is what [[file:fire.org][fire]] uses to find fuel and the [[file:../ai/destruction.org][AI pieces]] use for lines of sight, cover and breach planning.
+
+What counts as matter, per implementation:
+
+| Type | Matter | Method and accuracy | Loose debris |
+|------+--------+---------------------+--------------|
+| [[file:destructible-mesh.org][LrgDestructibleMesh]] (and an =LrgDestructibleStructure='s mesh: the structure is a view, it needs nothing of its own) | standing (attached) chunks | a chunk inside the box: its exact volume; a probe smaller than 1/64 of a chunk's box: points tested against the chunk's closed surface (a true inside/outside test); otherwise the chunk's volume times the share of a 4 x 4 x 4 grid over it that lies in the box (a few percent). Before =prepare()=: the bounds box | not counted (bodies) |
+| [[file:2d.org][LrgDestructibleTilemap]] | cells with a tile and health left | exact for orthogonal maps (covered share of the XY rectangle); the cell's own material | not counted |
+| [[file:2d.org][LrgDestructibleTerrain2D]] | solid pixels | exact, pixels cut by the box count by their part | islands are bodies: not counted |
+| [[file:terrain.org][LrgDestructibleTerrain]] | the ground under the height surface of loaded chunks | 4 x 4 columns, each exact along Y | none |
+| [[file:terrain.org][LrgDestructibleHeightfield]] | the ground under the asset's surface, any transform | 4 x 4 x 4 points (steps of 1/64) | none |
+| [[file:voxel.org][LrgVoxelDestructible]] | solid voxels of loaded chunks (bedrock too) | exact up to 64 voxels a side, 32^3 points beyond; the block's own material | pieces in flight are not counted until they settle back |
+| [[file:2d.org][LrgSpriteShatter]] | the turned sprite quad while whole, less transparent texels of the alpha mask | 8 x 8 points | shattered: nothing |
+| [[file:deformation.org][LrgDeformableMesh]] | the volume its (dented) closed surface encloses; a shell counts as solid | 4 x 4 x 4 points in the part of the box inside the bounds | torn: nothing |
+| [[file:vehicle.org][LrgVehicleDamage]] | the shell (as above) and the boxes of the parts still attached | the larger of shell and parts (they overlap) | detached parts are not counted |
+| no =occupancy= method | the bounds box, of the main material | exact | destroyed: nothing |
+
+2D destructibles ignore the box's Z range: the answer is the covered share of its XY rectangle.
+
+Two functions build on it:
+
+- =lrg_destructible_segment_blocked (self, from, to, radius, &hit_t)=: is matter in the way of a segment (radius 0: a line of sight or a shot; with a radius: a body of that half width walking)?
+- =lrg_destructible_segment_matter (self, from, to, radius, &hit_t, &thickness)=: the same, and how much matter lies on the segment (a length in world units, holes left out).
+
+Both march the segment over the occupancy; there is deliberately no second "raycast" method: every storage answers a small box exactly or nearly so, a march needs nothing else from an implementation, and a corridor wider than a line needs the box form anyway. The step rule is all that decides a result:
+
+1. Clip the segment to the bounds grown by the radius (no overlap: not blocked). L is the clipped length.
+2. The probe half size is h = max (radius, L / 256, 1e-6).
+3. n = ceil (L / 2h) probes (1 .. =LRG_DESTRUCTIBLE_SEGMENT_STEPS=, 128): cubes of half size h on the middles of the clipped part's n pieces.
+4. A probe filled by more than =LRG_DESTRUCTIBLE_BLOCKING_FRACTION= (0.001) is blocked. =hit_t= is where the first blocked probe's piece starts; the thickness is the sum of occupancy x piece length over blocked probes.
+
+So a line of sight resolves matter and holes down to L / 128 (L is the short way through a wall's bounds; for a voxel world, whose bounds are "everywhere", it is the whole segment, so keep those segments short), and the thickness of a wall crossed head on is exact whatever the resolution, because partly filled probes count by their share. With a radius the probes are cubes, not a cylinder, and the thickness is averaged over the corridor's square section: measure thickness with radius 0. A destructible without the method is answered exactly from its bounds box, as before 0.17. Only +, -, *, /, sqrt and ceil are used: the same answer on every machine.
+
+#+begin_src c
+/* Can the guard see the player, and how thick is what is between them? */
+static gboolean
+guard_sees (LrgDestructible *wall,
+            const gdouble   *guard,
+            const gdouble   *player,
+            gdouble         *thickness)
+{
+	gdouble where = 0.0;
+
+	if (!lrg_destructible_segment_matter (wall, guard, player, 0.0, &where, thickness))
+		return TRUE;   /* nothing of the wall on the line: perhaps a hole */
+	return FALSE;
+}
+
+/* How much of a 1 m cube at a point is filled, and by what? */
+static const gchar *
+matter_at (LrgDestructible *d,
+           const gdouble   *centre,
+           gdouble         *fraction)
+{
+	LrgDestructionMaterial *material = NULL;
+	gdouble                 lo[3];
+	gdouble                 hi[3];
+	guint                   i;
+
+	for (i = 0; i < 3; i++)
+	{
+		lo[i] = centre[i] - 0.5;
+		hi[i] = centre[i] + 0.5;
+	}
+	*fraction = lrg_destructible_get_occupancy (d, lo, hi, &material);
+	return material != NULL ? lrg_destruction_material_get_name (material) : NULL;
+}
+#+end_src
+
+A custom destructible implements =occupancy= when its matter is not its bounds box; the method gets a box with a positive extent on every axis that overlaps its bounds, and must not change state, read a clock or draw random numbers. The shield of the worked example below is a sphere: it would answer the share of the box inside the sphere while it is up, and 0 while it is down.
+
+*** Snapshots: the state another process needs (0.17)
+:PROPERTIES:
+:CUSTOM_ID: destructible-snapshot
+:END:
+A destructible's =LrgSimStateful= state is what a rollback or a save of /its own world/ needs: the world loads its other parts (the debris manager, a voxel world) beside it. A process that gets one destructible alone, such as a client of [[file:../mmo/destruction-replication.org][authoritative replication]] that joins late, needs more: everything that turns its own intact copy into this one as it is now. That is the snapshot.
+
+- =lrg_destructible_save_snapshot (self)= returns it as one self-contained block of bytes; =lrg_destructible_load_snapshot (self, bytes, &error)= replaces the destructible's state with one.
+- *The default is the state.* A type that leaves the two vfuncs =NULL= gets its =LrgSimStateful= bytes as its snapshot, byte for byte, and =lrg_sim_stateful_load_state()= as its loader. That is right for every type whose state is self-contained: =LrgDeformableMesh=, the terrains, the 2D types (they keep their loose pieces and changed pixels, tiles and heights in their own state).
+- *Types with state elsewhere add it.* =LrgVoxelDestructible= adds the edited chunks of its =LrgVoxelWorld= ([[file:voxel.org::#voxel-snapshot][format]]); =LrgDestructibleMesh= adds its rubble's records in the =LrgDebrisManager= ([[file:debris.org::#debris-owner-records][per-owner records]]). Both add their loose bodies' poses exactly as the dynamics world stores them, because a body rebuilt from the public pose in the state can sit one ulp beside the original.
+- *A snapshot is not the rollback state.* It is in no checksum and no golden, its layout belongs to the type, and implementing it never changes =save_state=. It holds no pointers and no body handles.
+- *Loads treat the bytes as untrusted.* Lengths, counts, versions, checksums and values are checked before anything changes, and a refused snapshot leaves the destructible and what it owns elsewhere (voxels, debris records, bodies) as it was. Where a part can only be judged after another went in, the implementation keeps a snapshot of the state of now and puts it back.
+
+Implementing the pair for a type of your own (both or neither):
+
+#+begin_src c
+/* a destructible whose pieces' records live in the world's debris
+ * manager: its snapshot is its state plus those records */
+static GBytes *
+crate_save_snapshot (LrgDestructible     *self,
+                     LrgDestructionWorld *world)
+{
+	g_autoptr(LrgStateBuffer) out = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) own = lrg_state_buffer_new ();
+	g_autoptr(GBytes)         records = NULL;
+	const guint8             *data;
+	gsize                     size = 0;
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self), own);
+	records = lrg_debris_manager_save_owner (lrg_destruction_world_get_debris_manager (world),
+	                                         lrg_destructible_get_destructible_id (self));
+	/* two length-prefixed blocks */
+	data = lrg_state_buffer_get_data (own, &size);
+	lrg_state_buffer_write_data (out, data, size);
+	data = g_bytes_get_data (records, &size);
+	lrg_state_buffer_write_data (out, data, size);
+	return lrg_state_buffer_to_bytes (out);
+}
+
+static gboolean
+crate_load_snapshot (LrgDestructible      *self,
+                     LrgDestructionWorld  *world,
+                     GBytes               *bytes,
+                     GError              **error)
+{
+	g_autoptr(LrgStateBuffer) in = lrg_state_buffer_new_from_bytes (bytes);
+	g_autoptr(LrgStateBuffer) own_in = NULL;
+	g_autoptr(GBytes)         own = lrg_state_buffer_read_data (in);
+	g_autoptr(GBytes)         records = lrg_state_buffer_read_data (in);
+
+	/* 1. the container: two blocks that fill it exactly */
+	if (own == NULL || records == NULL || !lrg_state_buffer_check (in, NULL) || lrg_state_buffer_get_remaining (in) != 0)
+	{
+		g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_CORRUPT, "crate snapshot is invalid");
+		return FALSE;
+	}
+	/* 2. the records, while nothing has changed */
+	if (!lrg_debris_manager_check_owner_state (records, NULL, error))
+		return FALSE;
+	/* 3. the own state: all or nothing by itself; it rebuilds the bodies
+	 *    and registers each under its tag again */
+	own_in = lrg_state_buffer_new_from_bytes (own);
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), own_in, error))
+		return FALSE;
+	/* 4. the records: checked in step 2, so this cannot fail any more */
+	return lrg_debris_manager_load_owner (lrg_destruction_world_get_debris_manager (world),
+	                                      lrg_destructible_get_destructible_id (self), records, error);
+}
+#+end_src
+
+(The real vfuncs take only =self= and the bytes; an implementation remembers its world in =attach=.)
 
 *** Signals
 :PROPERTIES:
@@ -79,6 +227,9 @@ The world listens to both: it re-indexes the destructible, forwards the signals 
 | =step (dt)= | no | fixed-step work (stress, settling) |
 | =restore= | yes | back to intact; remove your debris (=lrg_debris_manager_remove_owner()=) |
 | =attach (world)=, =detach (world)= | no | called by =lrg_destruction_world_add()= and =_remove()=: look up the world's dynamics and debris manager here |
+| =occupancy (min, max, &material)= (0.17) | no | the fraction 0 .. 1 of the world box filled by matter that stands, and its main material (transfer none, =NULL= for none); a pure read; missing: the bounds box, solid |
+| =save_snapshot ()= (0.17) | no | one self-contained block: the state plus what the destructible keeps elsewhere; no pointers, no body handles; a pure read; missing: the =LrgSimStateful= bytes |
+| =load_snapshot (bytes, error)= (0.17) | no (with =save_snapshot=: both or neither) | untrusted bytes: validate everything first, change nothing when refusing; missing: =lrg_sim_stateful_load_state()= |
 
 *** Functions
 :PROPERTIES:
@@ -92,9 +243,15 @@ The world listens to both: it re-indexes the destructible, forwards the signals 
 | =lrg_destructible_get_material ()= | main material or =NULL= |
 | =lrg_destructible_get_state ()= | coarse state |
 | =lrg_destructible_reaches (self, event)= | box overlap test |
+| =lrg_destructible_get_occupancy (self, min, max, &material)= | filled fraction of a world box and the material there (0.17) |
+| =lrg_destructible_segment_blocked (self, from, to, radius, &hit_t)= | is matter in the way of a segment or corridor (0.17) |
+| =lrg_destructible_segment_matter (self, from, to, radius, &hit_t, &thickness)= | the same, with the length of matter on it (0.17) |
+| =LRG_DESTRUCTIBLE_SEGMENT_STEPS= (128), =LRG_DESTRUCTIBLE_BLOCKING_FRACTION= (0.001) | the march's limits (0.17) |
 | =lrg_destructible_apply_damage (self, event, result, error)= | checked apply |
 | =lrg_destructible_step (self, dt)= | checked step |
 | =lrg_destructible_restore ()= | checked restore |
+| =lrg_destructible_save_snapshot ()= | the self-contained state another process needs (0.17); transfer full |
+| =lrg_destructible_load_snapshot (self, bytes, error)= | replaces the state with a snapshot, all or nothing (0.17) |
 | =lrg_destructible_emit_state_changed (self, old, new)= | for implementations: emits only when the states differ |
 | =lrg_destructible_emit_debris_spawned (self, body, volume, tag)= | for implementations |
 | =LrgDestructibleState= (=lrg_destructible_state_get_type()=), =LrgDestructionDimension= (=lrg_destruction_dimension_get_type()=) | enums |
@@ -315,6 +472,7 @@ Register it like any other: =lrg_destruction_world_add (world, LRG_DESTRUCTIBLE 
 :END:
 - *Do not emit state-changed from apply_damage.* The wrapper does it; emitting it yourself sends it twice.
 - *Emit it everywhere else.* A collapse in =step= or a change in a load must be announced with =lrg_destructible_emit_state_changed()=, or the world keeps stale bounds and effects miss the collapse.
+- *Bounds are not matter.* The bounds are one box; a wall with a hole in it still has the bounds of the whole wall. Ask =lrg_destructible_get_occupancy()= or the segment functions where the matter is, and implement =occupancy= for a custom destructible that is not a solid box, or fire will find fuel in its holes and AI will not see through them.
 - *Bounds must shrink.* When pieces fall off, report the bounds of what still stands; the world re-reads them after every change, and stale, oversized bounds make every nearby event visit you.
 - *Load all or nothing.* A failed =load_state= must leave the destructible untouched; read and check everything first (the world rolls back the other destructibles when one fails, but it cannot repair a half-loaded one).
 - *No hidden randomness.* Use =lrg_damage_event_derive_seed()=, never =g_random_*()= or the time.
@@ -324,6 +482,10 @@ Register it like any other: =lrg_destruction_world_add (world, LRG_DESTRUCTIBLE 
 :CUSTOM_ID: tests
 :END:
 =tests/test-destructible.c= (with the box destructible of =tests/destruction-fixture.h=): ids, dimensions, bounds and materials through the wrappers; the =LrgSimStateful= prerequisite; reach tests in 3D (near, far, high) and 2D (Z ignored); =apply_damage= refusing an invalid event yet initialising the result, skipping out-of-reach events without calling the implementation, filling the result and emitting =state-changed= once per change, accepting a =NULL= result, passing an implementation's error on; =restore= emitting only on a change; =step= ignoring negative and NaN steps; both signal helpers; the world handing its viewer to debris culling. The force field above is compiled by =tests/test-doc-snippets.sh=.
+
+=tests/test-destructible-occupancy.c= (0.17): the occupancy query and both segment functions for a destructible without the method (the bounds box: empty, full, half, corner, touching, a point, inside-out and NaN boxes, 2D ignoring Z, the exact segment answers, destroyed) and for every implementation in the library (mesh, tilemap, pixel terrain, terrain, heightfield, voxel world, sprite, deformable mesh, vehicle): an empty, a full and a half box, the material found, a hole that reads 0 while the bounds still cover it, a segment through the hole (clear) and through what stands (blocked, with its thickness), corridors that fit or do not fit through a gap, every answer asked twice; and the step rule in numbers on a voxel slab.
+
+=tests/test-destructible-snapshot.c= (0.17): a type without the snapshot vfuncs gives its =LrgSimStateful= bytes byte for byte and loads like =lrg_sim_stateful_load_state()= (same result, same error); the voxel and the fractured-mesh snapshots' layouts, round trips into an intact copy, into the sender itself and onto a side that went its own way (the same snapshot comes back bit for bit, bodies and debris records replaced, voxel chunks re-meshed only where they differ); and hostile blocks for both: every truncation, flipped bytes, the bare state, and hand-made blocks with a valid checksum but a wrong magic, version, length, inner state, debris record, pose count, pose tag, a pose that is no rotation or lies far from the state's: each refused with the receiver's snapshot, voxels and body count exactly as before.
 
 ** See also
 :PROPERTIES:

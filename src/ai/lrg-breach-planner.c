@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * The breach planner: corridor tracing against destructible bounds, the
+ * The breach planner: corridor tracing against the destructibles' matter, the
  * cost of opening each obstacle and the choice between walking round and
  * going through. See lrg-breach-planner.h for the model.
  *
@@ -20,6 +20,8 @@
 #include <string.h>
 
 #include "lrg-breach-planner.h"
+#include "../destruction/lrg-destructible-mesh.h"
+#include "../physics/lrg-fracture.h"
 
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_AI
 #include "../lrg-log.h"
@@ -404,7 +406,14 @@ lrg_breach_plan_make_event (const LrgBreachPlan     *self,
 
 /* cross_one:
  * Whether the corridor @from -> @from + @delta (length @len, half width
- * @radius) crosses @d, and where. */
+ * @radius) meets matter of @d, and where.
+ *
+ * The matter is asked of the destructible itself
+ * (lrg_destructible_segment_blocked() and _matter(): a march over its
+ * occupancy), so a hole in a wall lets the corridor through although the
+ * wall's bounds still span it. A destructible that cannot say where its
+ * matter is answers as its bounds box, exactly as this function did
+ * before the interface could be asked. */
 static gboolean
 cross_one (LrgDestructible   *d,
            const gdouble     *from,
@@ -415,49 +424,49 @@ cross_one (LrgDestructible   *d,
 {
 	gdouble lo[3];
 	gdouble hi[3];
-	gdouble t0;
-	gdouble t1;
-	gdouble u0;
-	gdouble u1;
+	gdouble to[3];
+	gdouble t0 = 0.0;
+	gdouble u0 = 0.0;
+	gdouble thickness = 0.0;
 	guint   axes;
 	guint   k;
 
 	if (!standing_box (d, lo, hi, &axes))
 		return FALSE;
-	/* the corridor: the centre line against the box grown by the radius */
-	if (!segment_box (from, delta, lo, hi, axes, radius, &t0, &t1))
+	for (k = 0; k < 3; k++)
+		to[k] = from[k] + delta[k];
+	/* the corridor: anything of it within the radius of the centre line */
+	if (!lrg_destructible_segment_blocked (d, from, to, radius, &t0))
 		return FALSE;
 
 	out->destructible = d;
 	for (k = 0; k < 3; k++)
 		out->direction[k] = len > TINY_LENGTH ? delta[k] / len : 0.0;
 
-	if (segment_box (from, delta, lo, hi, axes, 0.0, &u0, &u1))
+	if (lrg_destructible_segment_matter (d, from, to, 0.0, &u0, &thickness))
 	{
-		/* the centre line itself goes through: enter at u0, leave at u1 */
+		/* the centre line itself goes through matter: enter at u0; the
+		 * thickness is the matter on the line, holes left out */
 		for (k = 0; k < 3; k++)
 			out->point[k] = from[k] + delta[k] * u0;
 		out->distance = u0 * len;
-		out->thickness = (u1 - u0) * len;
+		out->thickness = thickness;
 	}
 	else
 	{
-		/* a graze: only the corridor's width touches the box. The place
-		 * to hit is the box point nearest to where the corridor reaches
-		 * it; what is in the way is at least the box's thinnest side */
-		gdouble thin = G_MAXDOUBLE;
-
+		/* a graze: only the corridor's width touches matter. The place
+		 * to hit is the point of the box nearest to where the corridor
+		 * reaches it; what is in the way is the matter in the corridor
+		 * (for a destructible that is only a box: its thinnest side) */
+		lrg_destructible_segment_matter (d, from, to, radius, &t0, &thickness);
 		for (k = 0; k < 3; k++)
 		{
 			out->point[k] = from[k] + delta[k] * t0;
 			if (k < axes)
-			{
 				out->point[k] = CLAMP (out->point[k], lo[k], hi[k]);
-				thin = MIN (thin, hi[k] - lo[k]);
-			}
 		}
 		out->distance = t0 * len;
-		out->thickness = thin;
+		out->thickness = thickness;
 	}
 	return TRUE;
 }
@@ -519,6 +528,131 @@ lrg_breach_planner_trace (LrgDestructionWorld *world,
  * Costs
  * ========================================================================== */
 
+/* cost_mesh:
+ * A prepared fractured mesh can be counted instead of estimated, because
+ * its rule for a hit is public: every standing chunk takes the event's
+ * energy at the point of its box nearest to the event, turned into
+ * effective damage by its part's material, off its own health
+ * (mesh_apply_damage()). Energy is not shared out between chunks, so
+ * "toughness of the plug against one hit's energy" (the model of
+ * cost_obstacle()) is wrong by about the number of chunks in the plug.
+ *
+ * The chunks that have to go are the standing ones whose box reaches the
+ * attacker's corridor through the obstacle (the centre line from the hit
+ * point over the crossed thickness, grown by the corridor radius). Each
+ * needs ceil (health left / damage per hit) hits; the obstacle needs the
+ * most any of them needs. The need reported is the health those chunks
+ * have left, the per-hit damage what the first hit takes off them.
+ *
+ * Returns 0 when this cannot be used (no chunk in the corridor: the
+ * caller estimates), 1 when counted, 2 when a chunk in the way cannot be
+ * marked by the weapon (impassable). */
+static guint
+cost_mesh (RouteObstacle           *o,
+           const LrgBreachAttacker *attacker,
+           const LrgDamageEvent    *event)
+{
+	LrgDestructibleMesh *mesh = LRG_DESTRUCTIBLE_MESH (o->destructible);
+	gdouble              clo[3];
+	gdouble              chi[3];
+	gdouble              need = 0.0;
+	gdouble              first = 0.0;
+	gdouble              most = 0.0;
+	gboolean             any = FALSE;
+	guint                n = lrg_destructible_mesh_get_chunk_count (mesh);
+	guint                i;
+	guint                k;
+
+	for (k = 0; k < 3; k++)
+	{
+		gdouble far_end = o->point[k] + o->direction[k] * o->thickness;
+
+		clo[k] = MIN (o->point[k], far_end) - attacker->corridor_radius;
+		chi[k] = MAX (o->point[k], far_end) + attacker->corridor_radius;
+	}
+
+	for (i = 0; i < n; i++)
+	{
+		const LrgFractureChunk *chunk;
+		LrgDestructionMaterial *material;
+		gfloat                  mat[16];
+		gfloat                  bmin[3];
+		gfloat                  bmax[3];
+		gfloat                  com[3];
+		gdouble                 wlo[3];
+		gdouble                 whi[3];
+		gdouble                 pt[3];
+		gdouble                 health;
+		gdouble                 damage;
+		guint                   part = 0;
+		guint                   corner;
+
+		if (lrg_destructible_mesh_get_chunk_state (mesh, i) != LRG_DESTRUCTION_CHUNK_ATTACHED ||
+		    !lrg_destructible_mesh_get_chunk_matrix (mesh, i, mat))
+			continue;
+		chunk = lrg_destructible_mesh_get_chunk (mesh, i, &part);
+		material = lrg_destructible_mesh_get_part_material (mesh, part);
+		if (chunk == NULL || material == NULL)
+			continue;
+
+		/* the chunk's world box: its source box, moved by the matrix that
+		 * places its centred mesh (column-major) */
+		lrg_fracture_chunk_get_bounds (chunk, bmin, bmax);
+		lrg_fracture_chunk_get_center_of_mass (chunk, com);
+		for (k = 0; k < 3; k++)
+		{
+			wlo[k] = G_MAXDOUBLE;
+			whi[k] = -G_MAXDOUBLE;
+		}
+		for (corner = 0; corner < 8; corner++)
+		{
+			gdouble p[3];
+
+			p[0] = (gdouble) ((corner & 1) ? bmax[0] : bmin[0]) - (gdouble) com[0];
+			p[1] = (gdouble) ((corner & 2) ? bmax[1] : bmin[1]) - (gdouble) com[1];
+			p[2] = (gdouble) ((corner & 4) ? bmax[2] : bmin[2]) - (gdouble) com[2];
+			for (k = 0; k < 3; k++)
+			{
+				gdouble w = (gdouble) mat[k] * p[0] + (gdouble) mat[4 + k] * p[1] +
+				            (gdouble) mat[8 + k] * p[2] + (gdouble) mat[12 + k];
+
+				wlo[k] = MIN (wlo[k], w);
+				whi[k] = MAX (whi[k], w);
+			}
+		}
+		for (k = 0; k < 3; k++)
+		{
+			if (whi[k] <= clo[k] || wlo[k] >= chi[k])
+				break;
+		}
+		if (k < 3)
+			continue;   /* not in the corridor */
+
+		health = lrg_destructible_mesh_get_chunk_health (mesh, i, NULL);
+		if (!(health > 0.0))
+			continue;
+		/* what one hit does to it, by the mesh's own rule */
+		for (k = 0; k < 3; k++)
+			pt[k] = CLAMP (event->position[k], wlo[k], whi[k]);
+		damage = lrg_destruction_material_effective_damage (material, attacker->type,
+		                                                     lrg_damage_event_energy_at (event, pt));
+		any = TRUE;
+		need += health;
+		if (!(damage > 0.0))
+			return 2;   /* out of reach, below its hardness or immune */
+		first += MIN (damage, health);
+		most = MAX (most, health / damage);
+	}
+	if (!any)
+		return 0;
+	if (!isfinite (most) || most > MAX_HITS)
+		return 2;
+	o->need = need;
+	o->per_hit = first;
+	o->hits = MAX (1u, (guint) ceil (most));
+	return 1;
+}
+
 /* cost_obstacle:
  * Fills the plug, need, per-hit damage and hits of one obstacle on a
  * route. Returns FALSE when the attacker cannot open it.
@@ -533,17 +667,35 @@ lrg_breach_planner_trace (LrgDestructionWorld *world,
  * its energy there (lrg_damage_event_energy_at() at the hit point: the
  * falloff at distance 0), which the material turns into effective damage
  * (lrg_destruction_material_effective_damage(): the type's multiplier,
- * minus the hardness). Hits = need / per hit, rounded up. */
+ * minus the hardness). Hits = need / per hit, rounded up.
+ *
+ * That is exact for a destructible that is one piece the hole covers. A
+ * prepared #LrgDestructibleMesh is many pieces with a health each, and is
+ * counted piece by piece instead (cost_mesh()); the plug is still
+ * reported. */
 static gboolean
 cost_obstacle (RouteObstacle           *o,
                const LrgBreachAttacker *attacker)
 {
-	LrgDestructionMaterial *material = lrg_destructible_get_material (o->destructible);
+	LrgDestructionMaterial *material = NULL;
 	LrgDamageEvent          event;
 	gdouble                 lo[3];
 	gdouble                 hi[3];
 	gdouble                 whole;
 	gdouble                 ratio;
+	guint                   k;
+
+	/* what the plug is made of: the matter round the place to hit (a
+	 * voxel world or a tilemap is not one material), else the
+	 * destructible's main material */
+	for (k = 0; k < 3; k++)
+	{
+		lo[k] = o->point[k] - attacker->radius;
+		hi[k] = o->point[k] + attacker->radius;
+	}
+	lrg_destructible_get_occupancy (o->destructible, lo, hi, &material);
+	if (material == NULL)
+		material = lrg_destructible_get_material (o->destructible);
 
 	o->plug = 0.0;
 	o->need = 0.0;
@@ -572,6 +724,19 @@ cost_obstacle (RouteObstacle           *o,
 
 	if (!build_event (attacker, o->point, o->direction, o->thickness, 0, &event))
 		return FALSE;
+	if (LRG_IS_DESTRUCTIBLE_MESH (o->destructible) &&
+	    lrg_destructible_mesh_is_prepared (LRG_DESTRUCTIBLE_MESH (o->destructible)))
+	{
+		guint counted = cost_mesh (o, attacker, &event);
+
+		if (counted == 1)
+			return TRUE;
+		if (counted == 2)
+		{
+			o->need = 0.0;
+			return FALSE;
+		}
+	}
 	o->per_hit = lrg_destruction_material_effective_damage (material, attacker->type,
 	                                                         lrg_damage_event_energy_at (&event, o->point));
 	if (o->per_hit <= 0.0)

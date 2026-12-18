@@ -53,10 +53,12 @@ The formula is a backward-Euler step: a weighted mean of the old temperature and
 :END:
 When a cell is made, the system asks what stands in its box, through public API only:
 
-1. the game's own =LrgFireFuelFunc=, when one is set and it answers (voxel worlds, tilemaps, scenery that is no destructible);
+1. the game's own =LrgFireFuelFunc=, when one is set and it answers (scenery that is no destructible, or a game that wants to overrule what the destructibles say);
 2. otherwise every destructible whose bounds meet the box (=lrg_destruction_world_query_box()=, registration order):
    - an =LrgDestructibleMesh= (and with it an [[file:destructible-structure.org][LrgDestructibleStructure]]'s mesh) is asked chunk by chunk: every chunk that is not gone counts where it is /now/, standing or fallen, with its own part's material. A house whose parts are timber and stone gives wood cells and stone cells, and rubble that fell burns where it lies;
-   - any other destructible counts with its bounds and its main material (=lrg_destructible_get_material()=). A 2D destructible has no depth and fills the cell's whole Z range.
+   - any other destructible is asked where its matter is: [[file:destructible.org::#concepts-occupancy][lrg_destructible_get_occupancy()]] for the cell's box gives the filled fraction and the material there (solid voxels with their block's material, standing tiles with their tile's material, solid pixels, the ground under a terrain, the inside of a deformable mesh, a vehicle's shell and attached parts). A hole reads as air: no fuel there, and the fire does not cross it as if the wall were whole. A 2D destructible has no depth: the share of the cell's XY rectangle it covers fills the cell's whole Z range. A destructible that does not implement the query (a game's own) counts with its bounds box and main material, as every non-mesh did before 0.17.
+
+A prepared mesh keeps its own path because it is more precise for fire than the interface's answer: one box can hold timber and stone chunks (the interface names one material), and fallen chunks are fuel where they lie (the interface counts what stands).
 
 Matter whose profile burns becomes fuel: volume x the profile's =fuel_density=. The cell remembers the destructible with the largest share as its owner. Matter that does not burn makes the cell conduct like that material when it fills at least a quarter of it. Every damage tick a burning cell asks again: when its matter broke away or turned to dust, it has nothing left to burn and goes out. A cell whose fuel is used up is remembered as burnt out until =lrg_fire_system_clear()=, so the charred remains standing there do not burn twice.
 
@@ -418,7 +420,8 @@ Rubble and stubs; the stone wall took the same heat (the stone beside the cabin'
 :CUSTOM_ID: limits
 :END:
 - Heat moves through faces only: wood that touches another piece only along an edge of the grid, or across an air gap, catches late or not at all. Raise =air-conductivity= for fires that leap.
-- A destructible that is neither a mesh nor a structure burns as its bounding box with its main material. Give voxel worlds and tilemaps a fuel function.
+- Fuel is found per cell from what the destructibles say stands in it (the occupancy query); only a destructible that does not implement the query burns as its bounding box with its main material. A voxel world or a tilemap needs no fuel function any more.
+- Loose pieces of non-mesh destructibles (tilemap debris, pixel-terrain islands, voxel pieces in flight, detached vehicle parts) are not fuel while they fly; voxel pieces are again once they settle back into the world.
 - The grid is world-aligned: fuel is tracked per cell, not per chunk. A piece that falls out of a burning cell takes no fire with it; it burns again where it lands only if that place gets hot.
 - Burnt-out cells are remembered by position, not by destructible: something new built where another thing burnt down does not burn until =lrg_fire_system_clear()=.
 - No oxygen, no smoke simulation, no water as a material: =lrg_fire_system_extinguish()= is the whole of firefighting.

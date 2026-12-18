@@ -418,6 +418,8 @@ TEST_SOURCES := \
 	test-damage-event.c \
 	test-destructible.c \
 	test-destruction-world.c \
+	test-destructible-occupancy.c \
+	test-destructible-snapshot.c \
 	test-fire-system.c \
 	test-debris-manager.c \
 	test-destruction-effects.c \
@@ -655,6 +657,7 @@ DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBO
 check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.17 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.18 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \

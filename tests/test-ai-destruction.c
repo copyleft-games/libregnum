@@ -1300,6 +1300,226 @@ test_plan_hits_match (void)
 }
 
 /* ==========================================================================
+ * Real matter: a fractured wall instead of a box (0.17 occupancy query)
+ * ========================================================================== */
+
+/* add_real_wall:
+ * A real LrgDestructibleMesh across the planner's line: 0.3 m thick
+ * (x = 4.85 .. 5.15), 3 m high, 4 m wide (z = -2 .. 2), fractured into
+ * @chunks pieces of @material, prepared, in @w. */
+static LrgDestructibleMesh *
+add_real_wall (LrgDestructionWorld *w,
+               const gchar         *id,
+               const gchar         *material,
+               guint                chunks)
+{
+	g_autoptr(LrgDestructionMaterial) m = lrg_destruction_material_new_preset (material, NULL);
+	g_autoptr(LrgFracture)            f = lrg_fracture_new ();
+	g_autoptr(GError)                 error = NULL;
+	LrgDestructibleMesh              *mesh = lrg_destructible_mesh_new (id);
+	const gfloat                      half[3] = { 0.15f, 1.5f, 2.0f };
+	gfloat                            at[16];
+
+	g_assert_true (lrg_fracture_set_box (f, half, NULL));
+	g_object_set (f, "chunk-count", chunks, "seed", 11u, "seed-mode", LRG_FRACTURE_SEED_GRID, "grid-jitter", 0.3f,
+	              NULL);
+	g_assert_true (lrg_fracture_build (f, NULL));
+	lrg_math3d_identity (at);
+	at[12] = 5.0f;
+	at[13] = 1.5f;
+	g_assert_cmpuint (lrg_destructible_mesh_add_part (mesh, f, m, at, NULL), ==, 0);
+	g_assert_true (lrg_destructible_mesh_prepare (mesh, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_destruction_world_add (w, LRG_DESTRUCTIBLE (mesh), &error));
+	g_assert_no_error (error);
+	g_object_unref (mesh);
+	return mesh;
+}
+
+/* A hole blown in a real wall opens the line of sight, exposes the
+ * position behind it and clears the planner's route there, although the
+ * wall still stands round the hole and its bounds still span the line.
+ * (With bounds boxes for obstacles, all three stayed blocked until the
+ * whole wall was gone.) */
+static void
+test_real_wall_hole (void)
+{
+	g_autoptr(LrgDestructionWorld) w = lrg_destruction_world_new ();
+	g_autoptr(LrgDestructionSense) sense = lrg_destruction_sense_new (w);
+	g_autoptr(LrgBreachAttacker)   a = lrg_breach_attacker_new (LRG_DAMAGE_KIND_EXPLOSION, LRG_DAMAGE_TYPE_BLAST,
+	                                                            5.0e4, 0.6, 2.0);
+	g_autoptr(GError)              error = NULL;
+	LrgDestructibleMesh           *wall = add_real_wall (w, "wall", "brick", 48);
+	LrgBreachCrossing              crossing;
+	LrgBreachPlan                 *plan;
+	const gdouble                  near_side[3] = { 0.0, 1.5, 0.0 };
+	const gdouble                  far_side[3] = { 10.0, 1.5, 0.0 };
+	const gdouble                  behind[3] = { 6.0, 1.5, 0.0 };
+	const gdouble                  low_near[3] = { 0.0, 0.3, 1.7 };
+	const gdouble                  low_far[3] = { 10.0, 0.3, 1.7 };
+	const gdouble                  low_behind[3] = { 6.0, 0.3, 1.7 };
+	const gchar                   *cover = NULL;
+	gdouble                        lo[3];
+	gdouble                        hi[3];
+	gdouble                        score;
+
+	/* intact: blocked, and the position behind it is covered */
+	g_assert_true (lrg_destruction_sense_line_blocked (sense, near_side, far_side));
+	g_assert_true (lrg_destruction_sense_line_blocked (sense, low_near, low_far));
+	score = lrg_destruction_sense_evaluate_cover (sense, behind, near_side, &cover, &error);
+	g_assert_no_error (error);
+	g_assert_cmpfloat (score, >, 0.0);
+	g_assert_cmpstr (cover, ==, "wall");
+	/* the crossing is the wall's real front face and real thickness */
+	g_assert_cmpuint (lrg_breach_planner_trace (w, near_side, far_side, 0.0, &crossing, 1), ==, 1);
+	g_assert_true (crossing.destructible == LRG_DESTRUCTIBLE (wall));
+	g_assert_cmpfloat_with_epsilon (crossing.point[0], 4.85, 1e-3);
+	g_assert_cmpfloat_with_epsilon (crossing.distance, 4.85, 1e-3);
+	g_assert_cmpfloat_with_epsilon (crossing.thickness, 0.3, 0.01);
+	g_assert_cmpfloat (crossing.direction[0], ==, 1.0);
+	plan = lrg_breach_planner_plan (w, near_side, far_side, a, -1.0, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (plan->decision, ==, LRG_BREACH_DECISION_BREACH);
+	g_assert_cmpstr (plan->obstacle_id, ==, "wall");
+	g_assert_cmpfloat_with_epsilon (plan->thickness, 0.3, 0.01);
+	lrg_breach_plan_free (plan);
+
+	/* a blast in its middle */
+	blast (w, 5.0, 1.5, 0.0, 0.8, 1.0e8);
+	g_assert_cmpint (lrg_destructible_get_state (LRG_DESTRUCTIBLE (wall)), ==, LRG_DESTRUCTIBLE_STATE_BROKEN);
+	lrg_destructible_get_bounds (LRG_DESTRUCTIBLE (wall), lo, hi);
+	/* the bounds still span the line ... */
+	g_assert_cmpfloat (lo[1], <, 1.0);
+	g_assert_cmpfloat (hi[1], >, 2.0);
+	g_assert_cmpfloat (lo[2], <, -1.0);
+	g_assert_cmpfloat (hi[2], >, 1.0);
+	/* ... but the line through the hole is open, both ways */
+	g_assert_false (lrg_destruction_sense_line_blocked (sense, near_side, far_side));
+	g_assert_false (lrg_destruction_sense_line_blocked (sense, far_side, near_side));
+	g_assert_cmpuint (lrg_breach_planner_trace (w, near_side, far_side, 0.0, NULL, 0), ==, 0);
+	/* the position behind the hole is exposed */
+	cover = "unset";
+	score = lrg_destruction_sense_evaluate_cover (sense, behind, near_side, &cover, &error);
+	g_assert_no_error (error);
+	g_assert_cmpfloat (score, ==, 0.0);
+	g_assert_null (cover);
+	/* a route through the hole costs nothing: nothing to open there */
+	a->corridor_radius = 0.2;
+	plan = lrg_breach_planner_plan (w, near_side, far_side, a, -1.0, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (plan->decision, ==, LRG_BREACH_DECISION_CLEAR);
+	g_assert_cmpuint (plan->total_hits, ==, 0);
+	lrg_breach_plan_free (plan);
+
+	/* what still stands still blocks, covers and has to be opened */
+	g_assert_true (lrg_destruction_sense_line_blocked (sense, low_near, low_far));
+	score = lrg_destruction_sense_evaluate_cover (sense, low_behind, low_near, &cover, &error);
+	g_assert_cmpfloat (score, >, 0.0);
+	g_assert_cmpstr (cover, ==, "wall");
+	plan = lrg_breach_planner_plan (w, low_near, low_far, a, -1.0, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (plan->decision, ==, LRG_BREACH_DECISION_BREACH);
+	g_assert_cmpstr (plan->obstacle_id, ==, "wall");
+	lrg_breach_plan_free (plan);
+}
+
+/* hits_to_open:
+ * Applies the plan's events to the world, one a step, until the
+ * attacker's corridor from @start to @goal is open (at most @limit
+ * hits); returns how many it took. */
+static guint
+hits_to_open (LrgDestructionWorld     *w,
+              const LrgBreachPlan     *plan,
+              const LrgBreachAttacker *a,
+              const gdouble           *start,
+              const gdouble           *goal,
+              guint                    limit)
+{
+	guint n = 0;
+
+	while (n < limit && lrg_breach_planner_trace (w, start, goal, a->corridor_radius, NULL, 0) > 0)
+	{
+		g_autoptr(GError) error = NULL;
+		LrgDamageEvent    event;
+
+		g_assert_true (lrg_breach_plan_make_event (plan, a, n, &event));
+		lrg_destruction_world_apply_damage (w, &event, &error);
+		g_assert_no_error (error);
+		lrg_destruction_world_step (w, STEP);
+		n++;
+	}
+	return n;
+}
+
+/* The planner's hits against a real fractured wall. A prepared
+ * LrgDestructibleMesh is counted chunk by chunk with the mesh's own rule
+ * for a hit (every standing chunk in the corridor takes the event's
+ * energy at its nearest point off its own health), so the stated margin
+ * is tight: the hits it really takes to open the attacker's corridor are
+ * never more than the plan and never less than half of it (chunks that
+ * lose their support fall without being hit, which can only save hits).
+ * Checked for three materials, two weapons, two hole sizes, three chunk
+ * counts and weak to strong hits (1 to some hundred hits). */
+static void
+test_plan_hits_real_mesh (void)
+{
+	static const gchar * const materials[] = { "wood", "brick", "concrete" };
+	static const guint         chunk_counts[] = { 24, 48, 96 };
+	static const gdouble       radii[] = { 0.6, 0.9 };
+	static const gdouble       energies[] = { 5.0e3, 2.0e4, 4.0e4 };
+	guint                      exact = 0;
+	guint                      cases = 0;
+	guint                      m;
+	guint                      c;
+	guint                      r;
+	guint                      e;
+	guint                      k;
+
+	for (m = 0; m < G_N_ELEMENTS (materials); m++)
+		for (c = 0; c < G_N_ELEMENTS (chunk_counts); c++)
+			for (r = 0; r < G_N_ELEMENTS (radii); r++)
+				for (e = 0; e < G_N_ELEMENTS (energies); e++)
+					for (k = 0; k < 2; k++)
+					{
+						g_autoptr(LrgDestructionWorld) w = lrg_destruction_world_new ();
+						g_autoptr(LrgBreachAttacker)   a = NULL;
+						g_autoptr(LrgBreachPlan)       plan = NULL;
+						guint                          real;
+
+						add_real_wall (w, "wall", materials[m], chunk_counts[c]);
+						if (k == 0)
+							a = lrg_breach_attacker_new (LRG_DAMAGE_KIND_EXPLOSION, LRG_DAMAGE_TYPE_BLAST,
+							                             energies[e], radii[r], 2.0);
+						else
+							a = lrg_breach_attacker_new (LRG_DAMAGE_KIND_IMPACT, LRG_DAMAGE_TYPE_BLUNT,
+							                             energies[e], radii[r], 1.0);
+						plan = lrg_breach_planner_plan (w, plan_start, plan_goal, a, -1.0, NULL);
+						g_assert_nonnull (plan);
+						g_assert_cmpint (plan->decision, ==, LRG_BREACH_DECISION_BREACH);
+						g_assert_cmpfloat_with_epsilon (plan->thickness, 0.3, 0.01);
+						/* the hole asked for is still reported */
+						g_assert_cmpfloat_with_epsilon (plan->plug_volume,
+						                                G_PI * radii[r] * radii[r] * plan->thickness, 1e-9);
+						g_assert_cmpfloat (plan->energy_needed, >, 0.0);
+						g_assert_cmpfloat (plan->damage_per_hit, >, 0.0);
+						g_assert_cmpuint (plan->hits, >=, 1);
+						real = hits_to_open (w, plan, a, plan_start, plan_goal, plan->hits + 10);
+						g_assert_cmpuint (lrg_breach_planner_trace (w, plan_start, plan_goal, a->corridor_radius,
+						                                            NULL, 0), ==, 0);
+						/* the stated margin */
+						g_assert_cmpuint (real, >=, 1);
+						g_assert_cmpuint (real, <=, plan->hits);
+						g_assert_cmpuint (2 * real, >=, plan->hits);
+						cases++;
+						if (real == plan->hits)
+							exact++;
+					}
+	g_test_message ("hits against a real wall: %u of %u plans were exact", exact, cases);
+	/* most are exact: the margin is for collapses */
+	g_assert_cmpuint (4 * exact, >=, 3 * cases);
+}
+
+/* ==========================================================================
  * Leaves
  * ========================================================================== */
 
@@ -1506,6 +1726,45 @@ test_breach_leaf (void)
 	}
 }
 
+/* LrgBTBreach against a real wall: "through" is the corridor being open
+ * where the plan goes, not a volume count. */
+static void
+test_breach_leaf_real_mesh (void)
+{
+	g_autoptr(LrgDestructionWorld) w = lrg_destruction_world_new ();
+	g_autoptr(LrgDestructionSense) sense = lrg_destruction_sense_new (w);
+	g_autoptr(LrgBTBreach)         leaf = lrg_bt_breach_new ();
+	g_autoptr(LrgBTBreach)         again = lrg_bt_breach_new ();
+	g_autoptr(LrgBreachAttacker)   a = lrg_breach_attacker_new (LRG_DAMAGE_KIND_EXPLOSION, LRG_DAMAGE_TYPE_BLAST,
+	                                                            1.0e4, 0.9, 2.0);
+	g_autoptr(LrgBlackboard)       bb = NULL;
+	LrgDestructibleMesh           *wall = add_real_wall (w, "wall", "brick", 48);
+	const LrgBreachPlan           *plan;
+	guint                          ticks = 0;
+
+	bb = breach_blackboard (w, a);
+	g_assert_true (lrg_destruction_sense_line_blocked (sense, plan_start, plan_goal));
+	g_assert_cmpint (run_breach (leaf, bb, w, &ticks), ==, LRG_BT_STATUS_SUCCESS);
+	plan = lrg_bt_breach_get_plan (leaf);
+	g_test_message ("breach of a real wall: planned %u hits, fired %u in %u ticks", plan->hits,
+	                lrg_bt_breach_get_hits_fired (leaf), ticks);
+	g_assert_cmpstr (plan->obstacle_id, ==, "wall");
+	g_assert_cmpuint (plan->hits, >, 1);
+	g_assert_cmpuint (lrg_bt_breach_get_hits_fired (leaf), >=, 1);
+	g_assert_cmpuint (lrg_bt_breach_get_hits_fired (leaf), <=, plan->hits);
+	/* the wall still stands round the hole: it was not "destroyed" */
+	g_assert_cmpint (lrg_destructible_get_state (LRG_DESTRUCTIBLE (wall)), ==, LRG_DESTRUCTIBLE_STATE_BROKEN);
+	g_assert_cmpuint (lrg_destructible_mesh_count_chunks (wall, LRG_DESTRUCTION_CHUNK_ATTACHED), >, 0);
+	/* and the way is open: the corridor, and so the line of sight */
+	g_assert_cmpuint (lrg_breach_planner_trace (w, plan_start, plan_goal, a->corridor_radius, NULL, 0), ==, 0);
+	g_assert_false (lrg_destruction_sense_line_blocked (sense, plan_start, plan_goal));
+
+	/* asked again, there is nothing to do: success at once, nothing fired */
+	g_assert_cmpint (lrg_bt_node_tick (LRG_BT_NODE (again), bb, (gfloat) STEP), ==, LRG_BT_STATUS_SUCCESS);
+	g_assert_cmpuint (lrg_bt_breach_get_hits_fired (again), ==, 0);
+	g_assert_cmpint (lrg_blackboard_get_int (bb, LRG_BREACH_KEY_DECISION, -1), ==, LRG_BREACH_DECISION_CLEAR);
+}
+
 static void
 test_breach_leaf_failures (void)
 {
@@ -1667,8 +1926,11 @@ main (int   argc,
 	g_test_add_func ("/ai-destruction/planner/wood-over-concrete", test_plan_wood_over_concrete);
 	g_test_add_func ("/ai-destruction/planner/decisions", test_plan_decisions);
 	g_test_add_func ("/ai-destruction/planner/hits-match", test_plan_hits_match);
+	g_test_add_func ("/ai-destruction/planner/real-wall-hole", test_real_wall_hole);
+	g_test_add_func ("/ai-destruction/planner/hits-real-mesh", test_plan_hits_real_mesh);
 	g_test_add_func ("/ai-destruction/leaves/conditions", test_conditions);
 	g_test_add_func ("/ai-destruction/leaves/breach", test_breach_leaf);
+	g_test_add_func ("/ai-destruction/leaves/breach-real-mesh", test_breach_leaf_real_mesh);
 	g_test_add_func ("/ai-destruction/leaves/breach-failures", test_breach_leaf_failures);
 	g_test_add_func ("/ai-destruction/leaves/tree-asset", test_tree_asset);
 

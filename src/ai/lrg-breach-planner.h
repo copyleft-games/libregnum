@@ -7,7 +7,7 @@
  * Breach planning: should an agent walk round an obstacle or go through
  * it, and where is it cheapest to go through? Pure functions over an
  * #LrgDestructionWorld: they trace a corridor from a start to a goal,
- * list the standing destructibles it crosses, estimate for each the
+ * list the standing destructibles whose matter it crosses, estimate for each the
  * damage it takes to open a hole (material toughness for the plug of
  * wall in the way, against what one hit of the attacker's weapon does to
  * that material) and turn that into seconds. Nothing here keeps state,
@@ -200,12 +200,15 @@ lrg_breach_attacker_validate (const LrgBreachAttacker  *self,
 /**
  * LrgBreachCrossing:
  * @destructible: the standing destructible crossed (borrowed)
- * @point: where the centre line enters it (for a graze inside the
- *   corridor radius: the nearest point of its box)
+ * @point: where the centre line enters its matter (for a graze inside
+ *   the corridor radius: the point of its box nearest to where the
+ *   corridor first meets matter)
  * @direction: the unit travel direction there
  * @distance: the distance in m from the start of the segment to @point
- * @thickness: how much of it lies in the way, in m, measured along the
- *   centre line (for a graze: its thinnest side)
+ * @thickness: how much of its matter lies in the way, in m, measured
+ *   along the centre line with holes left out (for a graze: the matter
+ *   in the corridor averaged over its width; for a destructible without
+ *   the occupancy query: its box's thinnest side)
  *
  * One obstacle on a traced segment. Filled by lrg_breach_planner_trace();
  * the destructible is borrowed and only valid while the world keeps it.
@@ -428,12 +431,18 @@ lrg_breach_state_factor (LrgDestructibleState state);
  *
  * Lists the standing destructibles a corridor crosses, nearest first
  * (ties in registration order). What is tested, exactly: the segment
- * against each destructible's bounds box
- * (lrg_destructible_get_bounds(), grown by @radius on every side; a 2D
- * destructible is tested in XY only), for destructibles whose state is
- * not %LRG_DESTRUCTIBLE_STATE_DESTROYED. The box is all the interface
- * knows: a wall with a hole in it still blocks until its box no longer
- * reaches the corridor or it is destroyed.
+ * against each destructible's matter, by
+ * lrg_destructible_segment_blocked() with @radius (a march over
+ * lrg_destructible_get_occupancy(); a 2D destructible is tested in XY
+ * only), for destructibles whose state is not
+ * %LRG_DESTRUCTIBLE_STATE_DESTROYED. A wall with a hole in it does not
+ * block a corridor that fits through the hole, although its bounds still
+ * span it; the crossing's thickness is the matter on the centre line
+ * (lrg_destructible_segment_matter() with radius 0), holes left out. A
+ * destructible that does not implement the occupancy query is its bounds
+ * box (lrg_destructible_get_bounds(), grown by @radius on every side)
+ * and blocks until that box no longer reaches the corridor or it is
+ * destroyed.
  *
  * Returns: the number of obstacles crossed, which may be more than
  *   @max_crossings (only the nearest @max_crossings are stored)
@@ -493,6 +502,20 @@ lrg_breach_planner_candidates (LrgDestructionWorld      *world,
  * hits it takes at the rate of fire. The quickest route that can be
  * opened wins (the straight line on ties, then registration order);
  * walking round wins when it takes no longer.
+ *
+ * How hits are found. In general: the toughness of the plug of matter in
+ * the way (the hole of the weapon's radius through the crossed
+ * thickness) against the effective damage of one hit at the surface,
+ * rounded up; exact for an obstacle that is one piece the hole covers.
+ * A prepared #LrgDestructibleMesh is counted instead: every standing
+ * chunk whose box reaches the attacker's corridor through the wall needs
+ * its remaining health divided by what one hit does to it (the mesh's
+ * own rule: the event's energy at the chunk's nearest point), and the
+ * wall needs the most any of them needs. Against such a wall the hits it
+ * really takes to open the corridor are never more than the plan and at
+ * least half of it (chunks that lose their support fall unhit); for it
+ * @energy_needed is the health those chunks have left and
+ * @damage_per_hit what the first hit takes off them.
  *
  * Returns: (transfer full) (nullable): the plan, or %NULL with
  *   %LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT

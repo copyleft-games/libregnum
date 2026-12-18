@@ -53,6 +53,12 @@ energy per area against the stress the metal yields at. A solid block of steel (
 :END:
 The effective damage adds up (=lrg_deformable_mesh_get_damage()=). Once it reaches #LrgDeformableMesh:tear-energy (0: the material's health for the mesh's volume) the mesh is destroyed; with a fracture of its shape (=lrg_deformable_mesh_set_tear_fracture()=) its chunks fly as debris bodies.
 
+*** Matter: what the occupancy query sees (0.17)
+:PROPERTIES:
+:CUSTOM_ID: concepts-matter
+:END:
+The interface's [[file:destructible.org::#concepts-occupancy][occupancy query]] (=lrg_destructible_get_occupancy()=, 0.17) answers with the volume the mesh's surface encloses where it is now (its matrix or the body it follows), dents included: the part of the asked box inside the bounds is sampled at 4 x 4 x 4 points, each tested against every triangle (ray parity). A shell (=thickness= > 0) counts as its whole enclosed volume: a car body blocks a line and fills a fire cell like a solid of its shape. A torn mesh is nothing (its pieces are debris bodies). The surface must be closed for "inside" to mean anything; an open sheet reads as air or matter by what a ray happens to cross.
+
 ** API reference
 :PROPERTIES:
 :CUSTOM_ID: api
