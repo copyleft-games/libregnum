@@ -1,0 +1,343 @@
+#+title: Destructible Structures from Procgen Grids
+#+description: Generated levels that break in libregnum 0.17: lrg_procgen_structure_build() turns an LrgProcgenGrid into a standing LrgDestructibleMesh (wall cells merged greedily into boxes, openings, floor and roof slabs, materials per cell tag), lrg_procgen_building_generate() makes seeded multi-storey buildings, parts map back to grid cells and destroyed walls are written back into the grid; a 2D tilemap variant.
+#+authors: Zach Podbielniak
+#+created: 2026-12-18
+#+version: 0.17.0
+
+* Destructible structures from procgen grids
+:PROPERTIES:
+:CUSTOM_ID: destructible-structures
+:END:
+=src/procgen/lrg-procgen-structure.h= joins the procedural generators to the [[file:../destruction/index.org][destruction module]]. A grid of cell tags (from any [[file:generators.org][generator]], a [[file:yaml.org][dungeon recipe]] or your own code) becomes one [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]]: walls, openings, floors and a roof as fractured boxes on one stress graph, standing on the ground. A seeded generator builds whole multi-storey buildings the same way. Every part remembers the cells it came from, so the game's grid and navigation follow the damage.
+
+[[file:../../examples/images/destruction-procgen-overview.png]]
+
+The compound above is =examples/destruction-procgen.c=: three generated buildings and a yard wall from a grid, shot at through the FPS template's own weapon ([[file:../template/weapon-damage.org][weapon damage]]).
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** From cells to boxes
+:PROPERTIES:
+:CUSTOM_ID: concepts-cells
+:END:
+Columns of the grid run along world +X, rows along +Z, walls rise along +Y; cell (0, 0) has its corner at =origin=, which is also the ground height. A cell is =cell_size= metres square. What is built on a cell depends on its tag's *rule* in the options' cell table:
+
+| Role | Built | Set with |
+|------+-------+----------|
+| wall | a box over the full =wall_height= | =lrg_procgen_structure_options_set_wall (o, tag, material)= |
+| opening | wall from the ground to the sill and from the lintel to the wall height, open between: a window; a doorway with a sill of 0 | =lrg_procgen_structure_options_set_opening (o, tag, material, sill, lintel)= (fractions of the wall height) |
+| open | nothing; a floor slab below when =floor= is on, the roof above when =roof= is on | =lrg_procgen_structure_options_set_open (o, tag)= |
+| none | nothing at all (no floor, no roof) | =lrg_procgen_structure_options_clear_tag (o, tag)=, or no rule |
+
+The defaults (=lrg_procgen_structure_options_init()=) make =LRG_PROCGEN_CELL_WALL= a concrete wall, =LRG_PROCGEN_CELL_DOOR= a wooden wall (a closed door that can be broken down; make it an opening for an open doorway) and =LRG_PROCGEN_CELL_FLOOR= and =LRG_PROCGEN_CELL_CORRIDOR= open space. Water, void and custom tags have no rule. Materials are [[file:../destruction/material.org][material preset]] names.
+
+*** The merge and the part order
+:PROPERTIES:
+:CUSTOM_ID: concepts-merge
+:END:
+One box per cell would make thousands of parts. Cells are merged greedily into rectangles instead, in an order that is fixed because it decides the part indices (and with them the fracture seeds and the simulation state):
+
+1. *Walls.* The cells are visited row by row (row 0 first), left to right. An unclaimed cell with a wall or opening rule starts a rectangle: it grows to the right over unclaimed cells *of the same tag* (at most =max_run= cells), then downwards row by row while the whole next row is unclaimed cells of that tag (at most =max_run= rows). A wall rectangle is one part; an opening is its sill (when it has one), then its lintel (when it has one).
+2. *Floors* (with =floor=): the same pass over the open cells and the doorways (openings without a sill), capped at =max_slab_run=.
+3. *The roof* (with =roof=): the same pass over every cell that has a rule other than none, or, with =roof_rooms_only= on a grid that has rooms, over the rooms and the ring of cells round each.
+
+A wall of one cell's width therefore becomes a run along the row it is first met in, a wall running down the grid becomes a column (and takes the cell of the bottom wall under it, as parts 3, 5 and 7 do below: that cell was still unclaimed when the column grew), and a thick block becomes rectangles as large as the caps allow (part 8). Only cells of one tag merge, so a door (6) or a cell of a custom tag (A) is always a part of its own.
+
+#+begin_example
+ the grid            walls (part index)        with floor and roof
+ ############        0 0 0 0 0 1 1 1 1 1 2 2   floors: under the '.' cells,
+ #....#.....#        3 . . . . 4 . . . . . 5            between the walls
+ #....+.....#        3 . . . . 6 . . . . . 5   roof:   over everything,
+ #....#..##.#        3 . . . . 7 . . 8 8 . 5            on the wall tops
+ #....#..##.#        3 . . . . 7 . . 8 8 . 5
+ ###a########        3 9 9 A B 7 C C 8 8 D 5   (max_run 5; 'a' is a custom tag)
+#+end_example
+
+Boxes never overlap (a claimed cell is never claimed again), so every two boxes that touch share a face, and [[file:../destruction/destructible-mesh.org::#concepts-parts][parts bond where their faces lie on each other]]: walls stand on the ground *between* the floor slabs (their sides touch), sills and lintels sit between the piers beside them, the roof lies on the wall tops, and in a building every storey stands on the slab below. Box corners are computed from cell indices, never accumulated, so two boxes that share a cell boundary have bit-identical coordinates for it.
+
+*** Fracture
+:PROPERTIES:
+:CUSTOM_ID: concepts-fracture
+:END:
+Each box is an [[file:../physics/fracture.org][LrgFracture]] with its material's pattern and grain (a jittered grid of seeds, as the =destructible-mesh3d= component uses): =round (volume / chunk_size³)= chunks, between 1 and =max_chunks=; =chunk_size= 0 takes each material's own chunk size. The fracture seed of part n is the options' =seed= mixed with n. =hierarchy_depth= adds child fractures (shards) at a build-time cost.
+
+*** Buildings
+:PROPERTIES:
+:CUSTOM_ID: concepts-buildings
+:END:
+=lrg_procgen_building_generate (id, seed, options, error)= plans one grid per storey and builds them on top of each other into one mesh. All randomness comes from one =LrgRandomStream= seeded with =seed=. A storey's plan (=lrg_procgen_building_generate_grid()= returns the same grid):
+
+1. the ring of outer =LRG_PROCGEN_CELL_WALL= cells round a floor of =LRG_PROCGEN_CELL_FLOOR=;
+2. a binary split of the floor: a partition wall (=LRG_PROCGEN_BUILDING_CELL_PARTITION=) across the longer side at a random place that leaves =min_room= cells on both sides, a doorway (=LRG_PROCGEN_BUILDING_CELL_DOORWAY=, =door_width= cells) cut into it, then the same for both halves, at most six levels deep; small rooms stop early now and then. A wall never ends on a doorway of the wall it meets, so every room stays reachable (the tests check =lrg_procgen_grid_is_connected()= on every plan). The rooms are recorded on the grid;
+3. pillars (=LRG_PROCGEN_BUILDING_CELL_PILLAR=) in rooms wider than =max_span= cells: the room is cut into =ceil (side / max_span)= bays and a pillar stands at every bay corner;
+4. on the ground storey, =doors= outside doorways at random places of the outer wall with floor behind them;
+5. windows (=LRG_PROCGEN_BUILDING_CELL_WINDOW=, =window_width= cells): every place of the outer wall where one fits, with a pier left on both sides and floor behind it, gets one with =window_chance=.
+
+Storey s stands at =s x (storey_height + slab_thickness)=; the slab over each storey (a roof part) is the floor of the next, and the top one is left out with =roof= off. Outer walls, sills and lintels are =wall_material= (brick), partitions =partition_material= (plaster), slabs =slab_material= and pillars =pillar_material= (concrete). There are no stairs: the plans are per storey.
+
+*** Following the damage
+:PROPERTIES:
+:CUSTOM_ID: concepts-write-back
+:END:
+The mesh keeps a copy of each storey's grid (=lrg_procgen_structure_get_grid()=) and, per part, an =LrgProcgenStructurePart=: kind (wall, sill, lintel, floor, roof), storey, tag, the rectangle of cells and the world box (=lrg_procgen_structure_get_part_cells()=). With a chunk's part from =lrg_destructible_mesh_get_chunk()= that answers "which cells did this hit belong to".
+
+=lrg_procgen_structure_write_back (mesh, storey, grid, floor_tag)= writes what was destroyed into a grid: every cell of a wall part over which no chunk of the part still stands, and that still holds the part's tag, becomes =floor_tag=. It returns the number of cells changed; rebuild the navigation (=lrg_procgen_grid_to_nav_grid()=) when that is not 0. Call it from =LrgDestructionWorld::damaged=, or once a second while things fall. A cell counts as standing while any attached chunk reaches more than a tenth of a cell into it, whatever its height: a wall with a hole above head height stays a wall. Openings and slabs are not written.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+*** Structure options (=LrgProcgenStructureOptions=, boxed plain struct)
+:PROPERTIES:
+:CUSTOM_ID: api-structure-options
+:END:
+| Field | Default | Meaning |
+|-------+---------+---------|
+| =cell_size= | 1 | side of a cell in m |
+| =wall_height= | 3 | wall height in m |
+| =origin[3]= | 0, 0, 0 | world position of the grid's corner at ground level |
+| =floor=, =floor_thickness=, =floor_material= | off, 0.2, concrete | floor slabs under open cells |
+| =roof=, =roof_rooms_only=, =roof_thickness=, =roof_material= | off, off, 0.25, concrete | roof slabs on the wall tops |
+| =max_run=, =max_slab_run= | 8, 12 | longest side of a merged wall box / slab in cells |
+| =chunk_size=, =max_chunks= | 0.75, 48 | chunk edge to aim for in m (0: the material's), most chunks a part |
+| =hierarchy_depth= | 0 | child fracture levels (0..4) |
+| =seed= | 1 | seed of the parts' fractures |
+| =ground_anchor= | on | chunks on the ground (the origin's height) hold |
+| =strength_scale= | 1 | the mesh's [[file:../destruction/destructible-mesh.org::#api-properties][strength scale]] (games: 0.3 .. 1) |
+| =prepare= | on | return it prepared (standing); off leaves it open for anchor boxes or parts of your own |
+| =n_rules=, =rules[32]= | 4 rules | the cell table (=LrgProcgenStructureRule=: tag, role, material, sill, lintel) |
+
+| Function | Description |
+|----------+-------------|
+| =lrg_procgen_structure_options_new()=, =lrg_procgen_structure_options_init (o)=, =lrg_procgen_structure_options_copy()=, =lrg_procgen_structure_options_free()= | the defaults, on the heap or in place |
+| =lrg_procgen_structure_options_set_wall (o, tag, material)=, =lrg_procgen_structure_options_set_opening (o, tag, material, sill, lintel)=, =lrg_procgen_structure_options_set_open (o, tag)=, =lrg_procgen_structure_options_clear_tag (o, tag)= | the cell table; =FALSE= for a full table (32 tags), a name that is empty or longer than 31 bytes, fractions out of =0 <= sill < lintel <= 1= |
+| =lrg_procgen_structure_options_get_rule (o, tag)= | a tag's rule, =NULL= without one |
+| =lrg_procgen_structure_options_validate (o, error)= | every field; =LRG_PROCGEN_ERROR_INVALID_CONFIG= naming the field |
+
+*** Building options (=LrgProcgenBuildingOptions=, boxed plain struct)
+:PROPERTIES:
+:CUSTOM_ID: api-building-options
+:END:
+| Field | Default | Meaning |
+|-------+---------+---------|
+| =width=, =depth= | 16, 12 | footprint in cells, outer walls included (5 .. 256) |
+| =storeys= | 2 | 1 .. =LRG_PROCGEN_STRUCTURE_MAX_STOREYS= (16) |
+| =cell_size= | 0.5 | side of a cell in m: the wall thickness |
+| =storey_height=, =slab_thickness= | 3, 0.25 | clear height and slab thickness in m |
+| =origin[3]= | 0, 0, 0 | world position of the footprint's corner at ground level |
+| =window_chance=, =window_width=, =window_sill=, =window_lintel= | 0.6, 2, 0.3, 0.8 | windows: chance per slot, cells, fractions of the storey height |
+| =doors=, =door_width=, =door_lintel= | 1, 2, 0.75 | outside doors of the ground storey; doorway width and height (1: no lintel) |
+| =min_room=, =max_span= | 4, 10 | smallest room side; rooms wider than =max_span= get pillars |
+| =roof= | on | a slab over the top storey |
+| =wall_material=, =partition_material=, =slab_material=, =pillar_material= | brick, plaster, concrete, concrete | material presets |
+| =chunk_size=, =max_chunks=, =hierarchy_depth=, =ground_anchor=, =strength_scale=, =prepare= | as above | passed to the structure builder |
+
+=lrg_procgen_building_options_new()=, =lrg_procgen_building_options_init()=, =lrg_procgen_building_options_copy()=, =lrg_procgen_building_options_free()= and =lrg_procgen_building_options_validate()= (=LRG_PROCGEN_ERROR_TOO_SMALL= for a footprint under 5 x 5, else =LRG_PROCGEN_ERROR_INVALID_CONFIG=).
+
+*** Building and reading
+:PROPERTIES:
+:CUSTOM_ID: api-build
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_procgen_structure_build (grid, id, options, error)= | the grid as a destructible (one storey); =NULL= options are the defaults. =LRG_PROCGEN_ERROR_INVALID_CONFIG= for bad options or an empty id, =LRG_PROCGEN_ERROR_FAILED= when no cell builds anything |
+| =lrg_procgen_building_generate (id, seed, options, error)= | a seeded multi-storey building |
+| =lrg_procgen_building_generate_grid (seed, options, storey, error)= | the floor plan of one storey of that building |
+| =lrg_procgen_structure_get_storey_count (mesh)=, =lrg_procgen_structure_get_grid (mesh, storey)=, =lrg_procgen_structure_get_cell_size (mesh, origin)= | what the mesh was built from (0 / =NULL= for a mesh that was not generated) |
+| =lrg_procgen_structure_get_part_cells (mesh, part, &out)= | a part's =LrgProcgenStructurePart= |
+| =lrg_procgen_structure_write_back (mesh, storey, grid, floor_tag)= | destroyed wall cells into a grid; returns the cells changed |
+| =lrg_procgen_structure_hash (mesh)= | FNV-1a over every part (kind, storey, tag, cells, box, material) and every chunk (volume, centre of mass); damage does not change it |
+| =lrg_procgen_structure_build_tilemap (grid, id, rules, tileset, material, units_per_meter, error)= | the 2D variant, [[#tilemap][below]] |
+
+The result is a plain =LrgDestructibleMesh=: add it to an =LrgDestructionWorld= (=lrg_destruction_world_add()=), draw it with =lrg_destructible_mesh_draw()=, give it a collision mesh or a nav rebaker, save it with the world. Its id is the =id= argument. The bookkeeping above lives with the mesh object and is freed with it; it is not simulation state (a mesh restored from a save keeps it because the same mesh object is loaded into).
+
+** Units
+:PROPERTIES:
+:CUSTOM_ID: units
+:END:
+Metres, kilograms and seconds, like the rest of the 3D destruction module. Sills and lintels are fractions of the wall (storey) height. Grid coordinates are cells; =LrgProcgenStructurePart.min/max= are world metres.
+
+** Determinism and threads
+:PROPERTIES:
+:CUSTOM_ID: determinism
+:END:
+- The same grid and options give the same structure, and the same seed and options the same building, on every run and machine: cells are visited in a fixed order, the only randomness is the seeded =LrgRandomStream= and the seeded fractures, and no C library transcendental is used. =lrg_procgen_structure_hash()= is the check: equal hashes mean equal parts and chunks. Storey n's plan does not depend on how many storeys follow it.
+- Two peers that generate the same building and apply the same damage events have the same =lrg_destruction_world_checksum()= (=tests/test-procgen-structure.c= runs each scenario twice).
+- Changing the merge order, the fracture seeds or the plan generator changes every generated structure: treat them as a format.
+- Building is synchronous and touches only the objects it makes: generate on a worker thread if you like, then add the mesh to the world on the simulation thread at a fixed tick.
+
+** Worked examples
+:PROPERTIES:
+:CUSTOM_ID: examples
+:END:
+*** A dungeon that breaks
+:PROPERTIES:
+:CUSTOM_ID: example-dungeon
+:END:
+#+begin_src c
+static LrgDestructibleMesh *
+build_dungeon (LrgDestructionWorld  *world,
+               LrgProcgenGrid       *grid,
+               GError              **error)
+{
+	LrgProcgenStructureOptions     o;
+	g_autoptr(LrgDestructibleMesh) dungeon = NULL;
+
+	lrg_procgen_structure_options_init (&o);
+	o.cell_size = 1.0f;
+	o.wall_height = 3.0f;
+	o.floor = TRUE;
+	o.roof = TRUE;
+	o.roof_rooms_only = TRUE;                      /* corridors stay open to the sky */
+	o.strength_scale = 0.4;                        /* game-like collapse */
+	/* stone walls, and doors as open doorways with a wooden lintel */
+	lrg_procgen_structure_options_set_wall (&o, LRG_PROCGEN_CELL_WALL, "stone");
+	lrg_procgen_structure_options_set_opening (&o, LRG_PROCGEN_CELL_DOOR, "wood", 0.0f, 0.75f);
+
+	dungeon = lrg_procgen_structure_build (grid, "dungeon", &o, error);
+	if (dungeon == NULL || !lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (dungeon), error))
+		return NULL;
+	return g_steal_pointer (&dungeon);
+}
+#+end_src
+
+*** A building, and a grid that follows the damage
+:PROPERTIES:
+:CUSTOM_ID: example-building
+:END:
+#+begin_src c
+static LrgDestructibleMesh *
+build_house (LrgDestructionWorld  *world,
+             guint64               seed,
+             GError              **error)
+{
+	LrgProcgenBuildingOptions      o;
+	g_autoptr(LrgDestructibleMesh) house = NULL;
+
+	lrg_procgen_building_options_init (&o);
+	o.width = 20;                                  /* 10 x 7 m, three storeys */
+	o.depth = 14;
+	o.storeys = 3;
+	o.origin[0] = -5.0f;
+	o.origin[2] = -3.5f;
+	o.strength_scale = 0.3;
+	house = lrg_procgen_building_generate ("house", seed, &o, error);
+	if (house == NULL || !lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (house), error))
+		return NULL;
+	return g_steal_pointer (&house);
+}
+
+/* once a second, or from LrgDestructionWorld::damaged */
+static void
+follow_damage (LrgDestructibleMesh *house,
+               LrgNavGrid         **nav)
+{
+	LrgProcgenGrid *ground = lrg_procgen_structure_get_grid (house, 0);
+
+	if (lrg_procgen_structure_write_back (house, 0, ground, LRG_PROCGEN_CELL_FLOOR) > 0)
+	{
+		/* a wall of the ground storey is breached: agents may go through */
+		g_clear_object (nav);
+		*nav = lrg_procgen_grid_to_nav_grid (ground);
+	}
+}
+#+end_src
+
+*** Which cells did that hit belong to
+:PROPERTIES:
+:CUSTOM_ID: example-part
+:END:
+#+begin_src c
+static void
+describe_chunk (LrgDestructibleMesh *mesh,
+                guint                chunk)
+{
+	LrgProcgenStructurePart part;
+	guint                   index = 0;
+
+	if (lrg_destructible_mesh_get_chunk (mesh, chunk, &index) != NULL &&
+	    lrg_procgen_structure_get_part_cells (mesh, index, &part))
+		g_print ("chunk %u: part %u (kind %d) of storey %u, cells (%d, %d) %d x %d\n", chunk, index, (gint) part.kind,
+		         part.storey, part.x, part.y, part.width, part.height);
+}
+#+end_src
+
+** The 2D variant
+:PROPERTIES:
+:CUSTOM_ID: tilemap
+:END:
+=lrg_procgen_structure_build_tilemap (grid, id, rules, tileset, material, units_per_meter, error)= is the same idea for side-view games: it builds the grid's tilemap with [[file:tile-rules.org][tile rules]] (=lrg_procgen_tile_rules_build_tilemap()=) and makes layer 0 an [[file:../destruction/2d.org][LrgDestructibleTilemap]] with the given scale (32 for 32-pixel tiles that are a metre). Row 0 is the top; the bottom row holds the rest up. Map empty space to tile 0 in the rules, or it becomes solid tiles. =lrg_tileset_new_empty()= works headless. Get the map back with =lrg_destructible_tilemap_get_tilemap()=.
+
+#+begin_src c
+static LrgDestructibleTilemap *
+build_fort (LrgDestructionWorld  *world,
+            LrgProcgenGrid       *side_view,
+            LrgTileset           *tileset,
+            GError              **error)
+{
+	g_autoptr(LrgProcgenTileRules)    rules = lrg_procgen_tile_rules_new ();
+	g_autoptr(LrgDestructibleTilemap) fort = NULL;
+
+	lrg_procgen_tile_rules_set_rule (rules, LRG_PROCGEN_CELL_FLOOR, 0, LRG_PROCGEN_AUTOTILE_NONE);
+	lrg_procgen_tile_rules_set_rule (rules, LRG_PROCGEN_CELL_WALL, 1, LRG_PROCGEN_AUTOTILE_NONE);
+	fort = lrg_procgen_structure_build_tilemap (side_view, "fort", rules, tileset, NULL, 32.0, error);
+	if (fort == NULL || !lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (fort), error))
+		return NULL;
+	return g_steal_pointer (&fort);
+}
+#+end_src
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+Measured on an x86-64 desktop, release build: the default two-storey building (16 x 12 cells: 87 parts, 246 chunks) generates in 30 to 40 ms, is added to a world in about 3 ms and costs nothing a step while nothing changes (300 idle steps of the physics and destruction worlds together: 40 to 70 ms); the three seconds of its collapse after a rocket at a strength scale of 0.3 take about half a second in all. The example's whole self-test (the compound of three buildings and 144 m of wall generated three times, about 850 chunks each, 480 steps and six rockets) runs in about 1.2 s. Cost grows with chunks, so with =chunk_size= cubed: 0.5 instead of 0.75 is three times the chunks. Keep one mesh per building rather than one for a town: each mesh has its own stress graph, and only the graphs that changed are solved.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: limits
+:END:
+- Boxes only, axis-aligned to the grid: no diagonal walls, no rotation (generate at the origin of your choice; a rotated compound needs your own parts).
+- Walls are a cell thick. Use a small =cell_size= (the building generator's default is 0.5 m) rather than thin walls in big cells.
+- Real strengths hold buildings up after heavy damage; lower =strength_scale= for game-like collapse (the example uses 0.3). Slabs span rooms through their fracture bonds, so a long span at a low strength scale may not carry itself: that is what =max_span= and the pillars are for.
+- Buildings have no stairs and no glass; add panes or stairs as parts of your own with =prepare= off (=lrg_destructible_mesh_add_part()=), then prepare.
+- =lrg_procgen_structure_write_back()= looks at walls only and does not tell a low hole from a high one.
+- A grid's heightmap, start/exit and spawns are not used.
+- At most 32 cell rules and 16 storeys.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-procgen-structure.c= (headless): the option structs (defaults, the cell table filling up, every invalid field refused); the merge checked cell by cell against the grid (every wall cell in exactly one wall box of its own tag, no other cell in one, boxes exactly their cells, no two boxes overlapping, neighbouring cells of different boxes sharing a face, more bonds in the graph than the fractures brought, runs capped, the documented part order); sills, lintels, floors under exactly the open cells and doorways, roofs over everything or over rooms only, and such a house standing for 240 steps; a one-cell grid, a grid that builds nothing, bad ids, an unprepared result, and meshes that were not generated; floor plans of 12 seeds x 3 storeys (ring, corners, door on the ground storey only, rooms of at least the smallest size, all reachable, pillars, the same plan for the same seed); a building mapped part by part to its storeys' plans, standing for 300 steps, with equal hashes and world checksums for equal seeds and another hash for another seed; rockets along a wall's foot bringing part of a building down, twice with equal checksums; a breach written back into the grid (the cell that was hit becomes floor, the wall's ends stay, the two halves of the grid join, a second call changes nothing, a grid of the game's own takes the same cells); the tilemap variant and its errors.
+
+=examples/destruction-procgen.c --self-test= generates the compound, fires six rockets through the FPS template and checks the damage and the hashes.
+
+** Screenshots
+:PROPERTIES:
+:CUSTOM_ID: screenshots
+:END:
+The compound of seed 1 from above, and from the gate before a shot is fired:
+
+[[file:../../examples/images/destruction-procgen-overview.png]]
+
+[[file:../../examples/images/destruction-procgen-first-person.png]]
+
+After six rockets, seen from where they were fired (the east building, on the left, is down; the north one is opened up; the west one, on the right, is holed and has lost part of its roof):
+
+[[file:../../examples/images/destruction-procgen-rockets.png]]
+
+Seed 2: other footprints, storeys, plans and barricades:
+
+[[file:../../examples/images/destruction-procgen-seed2.png]]
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:grid.org][LrgProcgenGrid]], [[file:generators.org][the generators]], [[file:yaml.org][dungeon recipes]]
+- [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]], [[file:../destruction/destructible-structure.org][LrgDestructibleStructure]], [[file:../destruction/stress-solver.org][LrgStressSolver]], [[file:../destruction/material.org][materials]]
+- [[file:../destruction/2d.org][2D destruction]]
+- [[file:../template/weapon-damage.org][Weapon damage and the templates' weapon hooks]]

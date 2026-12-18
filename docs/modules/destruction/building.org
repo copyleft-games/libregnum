@@ -1,0 +1,516 @@
+#+title: LrgBuildingDestruction - Building, Destroying and Repairing a Base
+#+description: The build-and-destroy loop in libregnum 0.17: LrgBuildingDestruction makes every building placed with the building module (LrgBuildGrid, LrgPlacementSystem) a load-bearing member of one LrgDestructibleStructure, so placed pieces bond to what they touch, can be damaged, fall when they lose their support, free their grid cells when destroyed, and can be repaired; with the grid-to-world mapping, the join budget, the support rule and save/load.
+#+authors: Zach Podbielniak
+#+created: 2026-12-18
+#+version: 0.17.0
+
+* LrgBuildingDestruction
+:PROPERTIES:
+:CUSTOM_ID: building-destruction
+:END:
+=LrgBuildingDestruction= (=src/building/lrg-building-destruction.h=, final GObject, 0.17) is the bridge between the building module and the destruction module. The building module (=LrgBuildingDef=, =LrgBuildingInstance=, =LrgBuildGrid=, =LrgPlacementSystem=) knows where a player placed what on a 2D grid; [[file:destructible-structure.org][LrgDestructibleStructure]] knows how a building of named members stands, breaks and falls. The bridge joins the two:
+
+- *A placed building is a piece.* Every =LrgBuildingInstance= placed on a grid the bridge follows becomes a member of one structure: a pre-fractured box that bonds to the pieces it touches and stands on the ground or on them.
+- *Pieces carry load.* One [[file:stress-solver.org][stress graph]] carries the whole base. Take the walls away and the roof falls.
+- *Damage feeds back into the grid.* A piece that is shot away or falls is removed from its build grid (the cells are free again) and reported with =piece-destroyed=; =lrg_building_destruction_get_integrity()= says how whole a standing piece is.
+- *Repair.* =lrg_building_destruction_repair()= rebuilds a damaged piece in place.
+- *No hitches.* Placements are queued and join the structure a few per fixed step, in the order they were placed.
+- *Saved bases.* =lrg_building_destruction_save()= writes the piece list; loading it rebuilds the same structure, part for part.
+
+#+caption: destruction-builder: a hut being built piece by piece; the green ghost is the next wall, drawn from lrg_building_destruction_get_piece_bounds().
+[[file:../../examples/images/destruction-builder-build.png]]
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Levels: giving a 2D grid its third dimension
+:PROPERTIES:
+:CUSTOM_ID: concepts-levels
+:END:
+An =LrgBuildGrid= holds *one building per cell*. A floor slab and the wall standing on it would need the same cell, so the bridge works with *levels*: build layers, each with a grid of its own (=lrg_building_destruction_add_grid (bridge, grid, level, error)=) and a base height (=lrg_building_destruction_set_level_base (bridge, level, metres)=). A level is not necessarily a storey. The usual layout gives every storey two levels:
+
+| Level | Holds | Base |
+|-------+-------+------|
+| 0 | ground floor slabs | 0 |
+| 1 | walls and posts on them | slab thickness (0.2) |
+| 2 | the next floor, or the roof | slab + wall height (2.6) |
+| 3 | walls on that floor | 2.8 |
+| ... | | |
+
+A level without a base of its own lies at =level x level-height= (property, default 3 m).
+
+*** The mapping
+:PROPERTIES:
+:CUSTOM_ID: concepts-mapping
+:END:
+Grid cell =(x, y)= on a level maps to the world like this (metres, Y up):
+
+#+begin_example
+ world X = origin X + x * cell-size          grid x runs along world +X
+ world Y = origin Y + base (level)           the level decides the height
+ world Z = origin Z + y * cell-size          grid y runs along world +Z
+#+end_example
+
+That point is the cell's lowest corner; the cell covers one =cell-size= from there along +X and +Z (=lrg_building_destruction_cell_to_world()=; the inverse on the ground plane is =lrg_building_destruction_world_to_cell()=, a floor division). =cell-size= is the bridge's (default 1 m), not the grid's: =lrg_build_grid_get_cell_size()= is in the game's 2D units and plays no part. Set the origin (=lrg_building_destruction_set_origin()=), the cell size and the level bases *before the first piece is placed*: pieces already placed do not move, and the ground keeps the height the structure first stood with (origin Y).
+
+A building's *footprint* is its definition's width x height cells from its cell =(x, y)= towards +X and +Z, swapped at 90 and 270 degrees (as =lrg_building_instance_get_effective_width()=).
+
+*** Pieces
+:PROPERTIES:
+:CUSTOM_ID: concepts-pieces
+:END:
+An =LrgBuildingPiece= (boxed) says how a building definition is built: =lrg_building_destruction_set_piece (bridge, def_id, piece, error)=. Definitions without one use the default piece (=lrg_building_destruction_set_default_piece()=; a concrete block 1 m high unless changed).
+
+| Field | Meaning |
+|-------+---------|
+| =kind= | the shape, see below |
+| =height= | vertical size in metres: a slab's thickness, a wall's or post's height |
+| =thickness= | a wall's thickness, a pillar's side (limited to the footprint); floors and blocks ignore it |
+| =material=, =material_object= | a [[file:material.org][destruction material]] preset name (=lrg_building_piece_set_material()=), or a material of your own that overrides it (=lrg_building_piece_set_material_object()=) |
+| =chunks= | the fracture chunk hint: how many chunks the piece breaks into (1 .. 1024) |
+| =seed= | the fracture seed |
+| =anchored= | =TRUE= holds the piece where it is whatever it touches (a foundation, a beam built into a cliff) |
+
+Every kind is an axis-aligned box that starts at its level's base and is =height= tall:
+
+| Kind | Horizontal extent |
+|------+-------------------|
+| =LRG_BUILDING_PIECE_FLOOR= | the whole footprint (a floor, a deck, a roof) |
+| =LRG_BUILDING_PIECE_BLOCK= | the whole footprint (the same box; the kinds differ in their defaults) |
+| =LRG_BUILDING_PIECE_WALL= | a strip =thickness= wide *inside* the footprint on one edge: the low Z edge at 0 degrees, the high X edge at 90, the high Z edge at 180, the low X edge at 270 (clockwise seen from above with +Z towards the viewer) |
+| =LRG_BUILDING_PIECE_PILLAR= | a square of side =thickness= in the middle of the footprint |
+
+=lrg_building_destruction_get_piece_bounds()= gives the box a building would be built as: what a placement ghost draws.
+
+Pieces of the same size, chunk hint and seed share one =LrgFracture= (fracturing is the expensive part of a join, and a base is built from a handful of sizes).
+
+*Corners.* Because a cell holds one building, two thin walls cannot share a corner cell. Walls that are a full cell thick (=LRG_BUILDING_PIECE_BLOCK= of a 3 x 1 definition) close a rectangle as a pinwheel: each wall covers all but the last cell of its side and the next wall's end closes the corner; their end faces meet and bond. Thin =WALL= pieces are for fences, parapets and partitions that end on a pillar or a block.
+
+*** Placing: the join queue
+:PROPERTIES:
+:CUSTOM_ID: concepts-placing
+:END:
+A building placed on a followed grid (the grid's =building-placed= signal; =lrg_placement_system_confirm()= and =lrg_build_grid_place_building()= both end there) is queued. =lrg_building_destruction_step()=, called once per fixed step after =lrg_destruction_world_step()=, lets up to =max-joins-per-step= (default 4; 0 = no limit) queued pieces join, *in the order they were placed*:
+
+1. the piece's box is fractured (or its fracture reused) and becomes a member named =L<level>:<x>,<y>:<definition id>=, a stable name from the grid position, never a pointer;
+2. the first member makes the structure stand: its mesh gets the ground anchor at origin Y and joins the destruction world; every later member grows the standing graph ([[file:destructible-structure.org::#concepts-join][joining a standing structure]]): it bonds to every attached chunk its faces lie on;
+3. chunks resting on the ground (within the mesh's =anchor-tolerance= of origin Y) are anchored, and so is every chunk of an =anchored= piece;
+4. =piece-joined= is emitted.
+
+=lrg_building_destruction_flush()= joins everything that is queued at once (after building a base from code). =lrg_building_destruction_add_instance (bridge, instance, level, error)= queues a building by hand: for buildings that were on a grid before the bridge followed it, and for levels without a grid.
+
+*** Removing
+:PROPERTIES:
+:CUSTOM_ID: concepts-removing
+:END:
+A building removed from a followed grid (=building-removed=; =lrg_placement_system_demolish_at()= ends there), or =lrg_building_destruction_remove_instance()=, takes its member out in place ([[file:destructible-structure.org::#concepts-leave][leaving]]): its standing chunks go without debris, and what hung only from it falls at the next step. A queued piece just leaves the queue. =lrg_build_grid_clear()= emits nothing: remove a grid's pieces by hand before clearing it.
+
+*** Damage, integrity and destroyed pieces
+:PROPERTIES:
+:CUSTOM_ID: concepts-damage
+:END:
+Damage reaches the pieces as it reaches any destructible: [[file:damage-event.org][damage events]] applied to (or queued in) the destruction world.
+
+=lrg_building_destruction_get_integrity (bridge, instance)= is the health of the piece's chunks that still stand (attached to the structure) over the health of all its chunks when whole. A chunk's full health is its material's toughness times its volume, so the number is the *standing, undamaged share of the piece by volume*: 1 for an untouched piece, lower as chunks are worn down, break off or fall, 0 when none stands. It says nothing about bonds: a whole piece whose support is failing reports 1 until it falls. A queued piece reports 1; a building that is no piece reports 0.
+
+=lrg_building_destruction_step()= looks at every joined piece, in placement order. A piece none of whose chunks stands (shot away, or fallen with what carried it), or whose integrity is at or below =collapse-threshold= when that is above 0, is *destroyed*:
+
+- its member leaves the structure (chunks that are falling stay debris; with a threshold above 0 the chunks that still stood vanish);
+- its building is removed from its level's grid, so the cells are free and the placement system accepts a new piece there;
+- =piece-destroyed (instance, level)= is emitted, once. The building is no piece any more but still knows its cell and rotation.
+
+Destroyed pieces are found by the step, not at the moment of the blast, and all of a step's destroyed pieces are collected before the first signal runs (handlers may place and remove pieces).
+
+*** Repair
+:PROPERTIES:
+:CUSTOM_ID: concepts-repair
+:END:
+=lrg_building_destruction_repair (bridge, instance, error)= rebuilds a piece that still stands. The structure has no per-member restore, so the member leaves and joins again in the same call: a new part of the same name, whole, bonded to every standing chunk it touches *now*. Pieces that stood on the repaired piece are bonded to the new member in that call, so nothing falls in between. Chunks of the old member that are falling stay debris. =piece-joined= is emitted (the member is a new part; an example repaints it there). A destroyed piece is no piece and cannot be repaired: place it again.
+
+*** The support rule
+:PROPERTIES:
+:CUSTOM_ID: concepts-support
+:END:
+=lrg_building_destruction_can_place_supported (bridge, def, x, y, rotation, level)= answers whether a new piece would rest on something: =TRUE= when its box stands on the ground, when its piece is =anchored=, or when a face of its box lies on a face of a placed piece (joined or queued) with some area; =FALSE= when it would float, when it only meets its neighbours along an edge or at a corner, or when its box overlaps a placed piece. It compares the pieces' *boxes*, not their chunks: a neighbour that is half shot away still counts.
+
+The placement system has no position-aware validation hook (its resource check gets the definition only), so the rule is a function: call it before confirming a placement, or from an =LrgBuildingDefClass.can_build()= override.
+
+*** Saving and loading
+:PROPERTIES:
+:CUSTOM_ID: concepts-save
+:END:
+=lrg_building_destruction_save()= returns the piece list as bytes (little-endian, no pointers): every member the structure ever took, in order, with level, cell, rotation and definition id; every member that left (demolished, destroyed, repaired); then the queued pieces. The history is saved, not just the living pieces, because members that left keep their part index in the mesh: only a replay gives the rebuilt structure the same parts and chunks.
+
+=lrg_building_destruction_load (bridge, bytes, error)= rebuilds a base in a *fresh* bridge that is configured like the one that saved (origin, cell size, level bases, pieces, grids) and knows the definitions (=lrg_building_destruction_add_def()=). It creates the buildings, places the ones that stand on their grids and replays every join and leave at once. It is all or nothing: the bytes are checked completely (format, version, known definitions and levels, cells inside their grid, free and buildable, no piece twice, no leave without a join) before anything changes, and when a grid refuses a building (one of the game's own on the cell, a definition's =can_build()=) the placements made are undone.
+
+The damage is not in these bytes: it is the structure mesh's own =LrgSimStateful= state, which the game saves and loads as for any [[file:destructible-mesh.org][LrgDestructibleMesh]]. Load the pieces first, then the mesh state.
+
+#+begin_example
+ save:  bytes = lrg_building_destruction_save (bridge)           the piece list
+        lrg_sim_stateful_save_state (mesh, buffer)                the damage
+ load:  configure a fresh bridge, add its grids and definitions
+        lrg_building_destruction_load (bridge, bytes, &error)     same parts and chunks
+        lrg_sim_stateful_load_state (mesh, buffer, &error)        same damage
+#+end_example
+
+Bytes layout (version 1): =u32= magic "LBD1", =u32= version, =u32= operation count, then per operation one kind byte: 1 (join) followed by =u32= level, =i32= x, =i32= y, =u32= rotation in degrees, =u32= id length and the id's UTF-8 bytes; or 2 (leave) followed by the =u32= index of the join that left.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+*** LrgBuildingPiece
+:PROPERTIES:
+:CUSTOM_ID: api-piece
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_building_piece_new (kind)= | a piece with the kind's defaults: floor 0.2 m / 6 chunks, wall 2.4 x 0.2 m / 8, pillar 2.4 x 0.3 m / 3, block 1 m / 4; "concrete", seed 1 |
+| =lrg_building_piece_copy()=, =lrg_building_piece_free()= | boxed copy and free (=g_autoptr= works) |
+| =lrg_building_piece_set_material (piece, preset)= | a preset name (=NULL=: "concrete"); clears a material object |
+| =lrg_building_piece_set_material_object (piece, material)= | a material of your own (=NULL=: back to the name) |
+
+*** Construction and mapping
+:PROPERTIES:
+:CUSTOM_ID: api-mapping
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_building_destruction_new (world, structure_id)= | a bridge; its structure joins =world= with the first piece |
+| =lrg_building_destruction_get_world()=, =lrg_building_destruction_get_structure()= | the destruction world; the structure (draw its mesh, set the mesh's =strength-scale=, save its state) |
+| =lrg_building_destruction_set_origin (self, x, y, z)=, =lrg_building_destruction_get_origin()= | the world position of cell (0, 0)'s corner; Y is the ground |
+| =lrg_building_destruction_set_cell_size()=, =lrg_building_destruction_get_cell_size()= | metres per cell (default 1) |
+| =lrg_building_destruction_set_level_height()=, =lrg_building_destruction_get_level_height()= | metres between levels without a base of their own (default 3) |
+| =lrg_building_destruction_set_level_base (self, level, base)=, =lrg_building_destruction_get_level_base()= | a level's base above the origin |
+| =lrg_building_destruction_cell_to_world (self, x, y, level, out)= | the cell's lowest corner |
+| =lrg_building_destruction_world_to_cell (self, world_x, world_z, &x, &y)= | the cell that holds a ground point |
+| =lrg_building_destruction_get_piece_bounds (self, def, x, y, rotation, level, min, max)= | the world box a building would be built as |
+
+*** Pieces, definitions, grids
+:PROPERTIES:
+:CUSTOM_ID: api-setup
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_building_destruction_set_piece (self, def_id, piece, error)= | the piece of a definition (copied; =NULL=: back to the default); =FALSE= with =INVALID_ARGUMENT= (a size that is not positive and finite, chunks out of range) or =NOT_FOUND= (an unknown preset) |
+| =lrg_building_destruction_get_piece (self, def_id)= | the piece a definition is built as (its own or the default) |
+| =lrg_building_destruction_set_default_piece()=, =lrg_building_destruction_get_default_piece()= | the piece for definitions without one |
+| =lrg_building_destruction_add_def (self, def)=, =lrg_building_destruction_lookup_def (self, id)= | definitions by id, for loading (placed buildings add theirs) |
+| =lrg_building_destruction_add_grid (self, grid, level, error)= | follow a grid; =FALSE= with =DUPLICATE= when the level has a grid or the grid a level |
+| =lrg_building_destruction_get_grid (self, level)=, =lrg_building_destruction_remove_grid (self, level)= | the level's grid; stop following it (its pieces stay) |
+
+*** Pieces of the structure
+:PROPERTIES:
+:CUSTOM_ID: api-pieces
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_building_destruction_add_instance (self, instance, level, error)= | queue a building by hand; =FALSE= with =DUPLICATE= for a building that is a piece or a second piece of the same definition on the same cell and level |
+| =lrg_building_destruction_remove_instance (self, instance)= | take a piece out in place (no =piece-destroyed=) |
+| =lrg_building_destruction_has_instance()=, =lrg_building_destruction_is_joined()= | a piece (joined or queued); a member already |
+| =lrg_building_destruction_get_instance_level (self, instance, &level)= | the level a piece stands on |
+| =lrg_building_destruction_get_member_name (self, instance)= | its member name in the structure |
+| =lrg_building_destruction_lookup_instance (self, member_name)= | the building that is a member: with =lrg_destructible_structure_get_chunk_member()=, the building a hit chunk belongs to |
+| =lrg_building_destruction_get_piece_count()=, =lrg_building_destruction_get_pending_count()= | pieces (joined and queued); queued |
+| =lrg_building_destruction_set_max_joins_per_step()=, =lrg_building_destruction_get_max_joins_per_step()= | the join budget (0: none) |
+| =lrg_building_destruction_set_collapse_threshold()=, =lrg_building_destruction_get_collapse_threshold()= | the integrity at or below which a piece is destroyed (default 0) |
+| =lrg_building_destruction_step()= | destroyed pieces leave, queued pieces join; returns the joins |
+| =lrg_building_destruction_flush()= | join everything queued now |
+| =lrg_building_destruction_get_integrity (self, instance)= | 0 .. 1, see [[#concepts-damage][above]] |
+| =lrg_building_destruction_repair (self, instance, error)= | rebuild a standing piece; =FALSE= with =NOT_FOUND= for a building that is no piece |
+| =lrg_building_destruction_can_place_supported (self, def, x, y, rotation, level)= | the support rule |
+| =lrg_building_destruction_save()= | the piece list (=GBytes=) |
+| =lrg_building_destruction_load (self, bytes, error)= | rebuild a saved base; =FALSE= with =INVALID_ARGUMENT= (not a fresh bridge), =CORRUPT=, =VERSION=, =NOT_FOUND= (unknown definition, level without a grid), =DUPLICATE= (the world has a destructible of the structure's id) or =FAILED= (a cell that is not free) |
+
+Errors are in =LRG_DESTRUCTION_ERROR=.
+
+*** Properties
+:PROPERTIES:
+:CUSTOM_ID: api-properties
+:END:
+| Property | Type | Access | Meaning |
+|----------+------+--------+---------|
+| =world= | =LrgDestructionWorld= | construct-only | the destruction world |
+| =structure-id= | string | construct-only | the structure's (and its mesh's) destructible id |
+| =structure= | =LrgDestructibleStructure= | read | the structure |
+| =cell-size= | double | read/write | metres per cell (1) |
+| =level-height= | double | read/write | metres between levels without a base (3) |
+| =max-joins-per-step= | uint | read/write | the join budget (4; 0: none) |
+| =collapse-threshold= | double | read/write | 0 .. 1 (0) |
+
+*** Signals
+:PROPERTIES:
+:CUSTOM_ID: api-signals
+:END:
+| Signal | Arguments | When |
+|--------+-----------+------|
+| =piece-joined= | =instance= | a piece joined the structure as a new part: from the queue, after a repair, for every piece of a loaded base |
+| =piece-destroyed= | =instance=, =level= | a piece was destroyed; it is no piece any more and its cells are free |
+
+** Units
+:PROPERTIES:
+:CUSTOM_ID: units
+:END:
+Metres, kilograms and seconds, as the rest of the destruction module. Grid coordinates are cells; levels are indices; rotations are the building module's =LrgRotation= (degrees). Materials are real ([[file:material.org][material.org]]): a base of real concrete and stone is strong, and a game that wants buildings to come down more readily lowers the mesh's =strength-scale= (=g_object_set (lrg_destructible_structure_get_mesh (structure), "strength-scale", 0.2, NULL)=) before the first piece joins.
+
+** Determinism and threads
+:PROPERTIES:
+:CUSTOM_ID: determinism
+:END:
+- One thread owns a bridge: the one that steps the destruction world.
+- Nothing in the bridge reads a clock or a random number, and nothing depends on hash-table order: pieces are joined, checked and destroyed in placement order. The same placements, damage events and repairs at the same ticks give the same structure, the same checksum and the same saved bytes (=tests/test-building-destruction.c=, /determinism/).
+- *Membership is not rollback state* ([[file:destructible-structure.org::#concepts-restore][restore and rollback]]): joins, leaves, repairs and destroyed pieces change the structure's parts, and a mesh state saved before such a change does not load after it. Peers of a networked game place, demolish and repair at the same tick in the same order (the join queue keeps the order; give every peer the same =max-joins-per-step=), and a rollback session changes pieces only at ticks every peer has confirmed.
+- A rebuilt base and the one that saved it have the same parts, chunks and bonds. After the original's mesh state is loaded, the same events leave both structures in the same state, byte for byte. Their destruction worlds differ in age (the tick counter), so the *world* checksums of an original and a rebuild differ, while two rebuilds agree.
+- A piece bonds to what stands when it joins: pieces that joined beside damaged neighbours have fewer bonds in the original than in a rebuild made before the damage is loaded. Save bases at quiet moments, or repair before saving.
+
+** Worked example
+:PROPERTIES:
+:CUSTOM_ID: example
+:END:
+*** Setting up a site
+:PROPERTIES:
+:CUSTOM_ID: example-setup
+:END:
+A bridge with three levels: floors on the ground, walls on the floors, a roof on the walls.
+
+#+begin_src c
+static LrgBuildingDestruction *
+site_new (LrgDestructionWorld  *world,
+          LrgBuildGrid        **grids,
+          LrgBuildingDef       *floor,
+          LrgBuildingDef       *wall,
+          GError              **error)
+{
+	g_autoptr(LrgBuildingDestruction) bridge = lrg_building_destruction_new (world, "base");
+	g_autoptr(LrgBuildingPiece)       slab = lrg_building_piece_new (LRG_BUILDING_PIECE_FLOOR);
+	g_autoptr(LrgBuildingPiece)       block = lrg_building_piece_new (LRG_BUILDING_PIECE_BLOCK);
+	guint                             level;
+
+	/* 1 m cells from the world origin; slabs 0.2 m thick, walls 2.4 m high */
+	lrg_building_destruction_set_origin (bridge, 0.0, 0.0, 0.0);
+	lrg_building_destruction_set_cell_size (bridge, 1.0);
+	lrg_building_destruction_set_level_base (bridge, 0, 0.0);
+	lrg_building_destruction_set_level_base (bridge, 1, 0.2);
+	lrg_building_destruction_set_level_base (bridge, 2, 2.6);
+
+	/* how each definition is built */
+	slab->height = 0.2;
+	block->height = 2.4;
+	block->chunks = 12;
+	lrg_building_piece_set_material (block, "brick");
+	if (!lrg_building_destruction_set_piece (bridge, lrg_building_def_get_id (floor), slab, error) ||
+	    !lrg_building_destruction_set_piece (bridge, lrg_building_def_get_id (wall), block, error))
+		return NULL;
+
+	/* one grid per level: what is placed on them becomes a piece */
+	for (level = 0; level < 3; level++)
+		if (!lrg_building_destruction_add_grid (bridge, grids[level], level, error))
+			return NULL;
+	return g_steal_pointer (&bridge);
+}
+#+end_src
+
+*** Placing with the support rule
+:PROPERTIES:
+:CUSTOM_ID: example-place
+:END:
+The placement system says whether the grid takes the piece; the bridge whether it would rest on something.
+
+#+begin_src c
+static gboolean
+try_place (LrgBuildingDestruction *bridge,
+           LrgPlacementSystem     *placement,
+           LrgBuildingDef         *def,
+           gint                    x,
+           gint                    y,
+           LrgRotation             rotation,
+           guint                   level)
+{
+	LrgBuildGrid                  *grid = lrg_building_destruction_get_grid (bridge, level);
+	g_autoptr(LrgBuildingInstance) building = NULL;
+	gboolean                       ok;
+
+	if (grid == NULL)
+		return FALSE;
+	lrg_placement_system_set_grid (placement, grid);
+	if (!lrg_placement_system_start_placement (placement, def))
+		return FALSE;
+	lrg_placement_system_set_rotation (placement, rotation);
+	lrg_placement_system_set_grid_position (placement, x, y);
+	ok = lrg_placement_system_is_valid (placement) &&
+	     lrg_building_destruction_can_place_supported (bridge, def, x, y, rotation, level);
+	lrg_placement_system_cancel (placement);
+	if (!ok)
+		return FALSE;
+
+	/* onto the grid: the bridge hears building-placed and queues the piece */
+	building = lrg_building_instance_new (def, x, y);
+	lrg_building_instance_set_rotation (building, rotation);
+	return lrg_build_grid_place_building (grid, building);
+}
+#+end_src
+
+*** The fixed step, and what was destroyed
+:PROPERTIES:
+:CUSTOM_ID: example-step
+:END:
+#+begin_src c
+static void
+on_piece_destroyed (LrgBuildingDestruction *bridge,
+                    LrgBuildingInstance    *building,
+                    guint                   level,
+                    gpointer                user_data)
+{
+	/* its cells are free again; the building still knows where it stood */
+	g_print ("lost %s at (%d, %d) on level %u\n",
+	         lrg_building_def_get_id (lrg_building_instance_get_definition (building)),
+	         lrg_building_instance_get_grid_x (building), lrg_building_instance_get_grid_y (building), level);
+}
+
+static void
+fixed_step (LrgDynamicsWorld       *dynamics,
+            LrgDestructionWorld    *world,
+            LrgBuildingDestruction *bridge)
+{
+	lrg_dynamics_world_step (dynamics, 1.0f / 60.0f, NULL, NULL);
+	lrg_destruction_world_step (world, 1.0 / 60.0);
+	/* destroyed pieces leave (piece-destroyed), queued pieces join */
+	lrg_building_destruction_step (bridge);
+}
+
+static void
+watch (LrgBuildingDestruction *bridge)
+{
+	g_signal_connect (bridge, "piece-destroyed", G_CALLBACK (on_piece_destroyed), NULL);
+}
+#+end_src
+
+*** Which building was hit, and repairing it
+:PROPERTIES:
+:CUSTOM_ID: example-repair
+:END:
+#+begin_src c
+static void
+repair_hit (LrgBuildingDestruction *bridge,
+            guint                   chunk)
+{
+	LrgDestructibleStructure *structure = lrg_building_destruction_get_structure (bridge);
+	const gchar              *member = lrg_destructible_structure_get_chunk_member (structure, chunk);
+	LrgBuildingInstance      *building = lrg_building_destruction_lookup_instance (bridge, member);
+	g_autoptr(GError)         error = NULL;
+
+	if (building == NULL)
+		return;
+	g_print ("%s is %d%% whole\n", member, (gint) (100.0 * lrg_building_destruction_get_integrity (bridge, building)));
+	if (lrg_building_destruction_get_integrity (bridge, building) < 1.0 &&
+	    !lrg_building_destruction_repair (bridge, building, &error))
+		g_printerr ("repair: %s\n", error->message);
+}
+#+end_src
+
+*** Saving and loading a base
+:PROPERTIES:
+:CUSTOM_ID: example-save
+:END:
+#+begin_src c
+static GBytes *
+base_save (LrgBuildingDestruction *bridge,
+           LrgStateBuffer         *damage)
+{
+	LrgDestructibleMesh *mesh = lrg_destructible_structure_get_mesh (lrg_building_destruction_get_structure (bridge));
+
+	/* the damage is the mesh's state; the pieces are the bridge's */
+	if (lrg_destructible_mesh_is_prepared (mesh))
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (mesh), damage);
+	return lrg_building_destruction_save (bridge);
+}
+
+static gboolean
+base_load (LrgBuildingDestruction  *fresh,
+           GBytes                  *pieces,
+           LrgStateBuffer          *damage,
+           GError                 **error)
+{
+	LrgDestructibleMesh *mesh = lrg_destructible_structure_get_mesh (lrg_building_destruction_get_structure (fresh));
+
+	/* fresh: configured like the bridge that saved, its grids and
+	 * definitions added, no pieces yet */
+	if (!lrg_building_destruction_load (fresh, pieces, error))
+		return FALSE;
+	if (lrg_state_buffer_get_size (damage) == 0)
+		return TRUE;
+	return lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (mesh), damage, error);
+}
+#+end_src
+
+** The example
+:PROPERTIES:
+:CUSTOM_ID: example-program
+:END:
+=examples/destruction-builder.c= is a small build mode: a grid on the ground, a build menu of five pieces (floor, wall, roof, deck, post), a placement ghost that is green where the grid takes the piece and the piece is supported, a cannon and a repair key. =--demo= plays a script (also what =--screenshot= and =--self-test= run): a hut and a three-storey watchtower are placed piece by piece, a cannon shot takes the hut's south wall, the roof and floor round it break, and the repair rebuilds the damaged pieces and places the destroyed wall again.
+
+#+caption: Built: 22 pieces on seven levels, one destructible structure.
+[[file:../../examples/images/destruction-builder-built.png]]
+
+#+caption: After the cannon shot: the south wall is destroyed (its grid cells are free, "to rebuild 1"), the roof it carried has partly come down, the pieces round it are damaged.
+[[file:../../examples/images/destruction-builder-hit.png]]
+
+#+caption: Repaired: the damaged pieces were rebuilt in place and the wall was placed again.
+[[file:../../examples/images/destruction-builder-repaired.png]]
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+A join costs what a member joining a standing structure costs ([[file:destructible-structure.org::#performance][structure performance]]): a contact search of the new piece against the structure's chunks and a static body per chunk; the fracture is built once per piece size. =max-joins-per-step= bounds that per fixed step. The step's check for destroyed pieces reads the state and health of every chunk of every joined piece: linear in the structure's chunks. Members that left keep their (gone) chunks and nodes in the mesh, and every repair adds a part: a base that is edited and repaired for hours grows (and so does its saved history). When that matters, rebuild it from the living pieces: a fresh bridge, the buildings placed again in order.
+
+** Limits and pitfalls
+:PROPERTIES:
+:CUSTOM_ID: pitfalls
+:END:
+- *One building per cell and level.* Floors and walls need different levels; thin walls cannot share a corner cell ([[#concepts-pieces][corners]]).
+- *Boxes only.* Every piece is an axis-aligned box; there is no ramp or stair piece, and rotation swaps the footprint and picks a wall's edge but never turns a box.
+- *Do not let levels overlap in height.* The bridge does not refuse a piece whose box overlaps one on another level; parts of a structure must not overlap ([[file:destructible-mesh.org::#pitfalls][mesh pitfalls]]). =lrg_building_destruction_can_place_supported()= refuses such placements.
+- *The mapping is fixed once pieces stand*: origin, cell size and level bases are read when a piece is placed.
+- *An anchored piece leaves its anchor box behind* when it is removed: a piece built into the same space later is anchored too.
+- *Integrity is not stability*: it measures standing, undamaged volume, not whether the piece's support will hold.
+- *A piece with stubs is not destroyed*: with =collapse-threshold= 0 a wall of which one chunk stands keeps its cells. Raise the threshold, repair it, or demolish it.
+- *=lrg_build_grid_clear()= is silent*: the bridge keeps the cleared grid's pieces until they are removed by hand.
+- *A piece that cannot be built is dropped* at its join (a material or size changed under it, a world that has a destructible of the structure's id): its building stays on its grid, no signal is emitted; the reason is logged at debug level in the =Libregnum-Building= domain.
+- *Repair is a membership change*: not rollback state, and it adds a part to the mesh.
+- *=lrg_placement_system_confirm()= returns a reference the caller owns* (transfer full; the grid holds its own): unref it when done, or the building is never freed. The example and the tests place the building on the grid themselves after asking the placement system whether the placement is valid.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-building-destruction.c= (headless):
+
+- *piece*: the boxed type and the kind enum, the defaults of each kind, preset and object materials, copies;
+- *mapping*: properties; origin, cell size and level bases; cell to world and back (floor division for negative cells); the box of a floor, a block at 90 degrees, a thin wall on each of its four edges, a wall thicker than its cell, a pillar;
+- *pieces-and-defs*: a definition without a piece uses the default; pieces are copied; refused pieces (zero, NaN and negative sizes, chunk hints out of range, an unknown preset) change nothing; a new default; definitions by id;
+- *grids*: one grid per level and one level per grid; a building placed on a followed grid is a piece; a grid no longer followed;
+- *hut*: a floor, four walls and a roof are one standing structure of six members and 36 chunks in one world destructible; every wall is bonded to the floor, the roof and its neighbours; after 300 steps everything stands;
+- *join-budget*: two joins a step in placement order, a queued piece removed before it joined, a piece placed while others wait, =flush()=;
+- *remove-walls*: two walls demolished with the placement system (the roof holds on the other two), then the last two (the roof falls, is destroyed once, its cells are free);
+- *blast-and-repair*: integrity falls at once with the damage; the destroyed wall frees its cells and is reported once; a destroyed piece and a stranger cannot be repaired; a repaired wall is a new part, whole, bonded and announced; repairing the floor keeps the walls on it standing; the wall is placed again, joins and bonds;
+- *supported*: on the ground, in the air, on a queued floor, a roof on a wall, edge contact, face contact, occupied space, an anchored piece;
+- *add-instance*: pieces added by hand on levels without a grid, duplicates refused, the default piece's chunks, a floating piece falling and reported with its level, an anchored piece standing in the air, removal by hand;
+- *collapse-threshold*: a damaged wall destroyed at 0.9;
+- *save-load*: a base with a history (a demolition, a repair, a queued piece) rebuilt with the same members, parts, chunks and bonds and its buildings on their grids; the rebuilt bridge saves the same bytes; the original's mesh state loads into it; two rebuilds end the same events with the same world checksum, and original and rebuild with byte-identical structure states; an empty base;
+- *load-failures*: a bridge that is not fresh, every truncation, trailing bytes, a wrong magic, version and count, a level without a grid, cells outside the grid, a bad rotation, bad and unknown definition ids, an unknown operation, a leave without a join, a blocked cell, a cell taken by a building of the game's (placements undone, then the same bridge loads), a world that has the structure's id (and a piece that cannot join being dropped); nothing changes on a refusal;
+- *determinism*: the same session twice gives the same world checksum and the same saved bytes;
+- *dispose*: the bridge takes its structure out of the world and stops following its grids.
+
+=examples/destruction-builder.c --self-test= runs the scripted demo headless: 22 pieces built whole, the shot destroying and damaging pieces, the repair giving the whole base back.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:destructible-structure.org][LrgDestructibleStructure]]: members joining and leaving a standing structure
+- [[file:destructible-mesh.org][LrgDestructibleMesh]]: parts, anchors, chunk states, the rollback state
+- [[file:destruction-world.org][LrgDestructionWorld]]: damage events, the fixed step
+- [[file:material.org][LrgDestructionMaterial]]: the presets
+- [[file:net-replay.org][Networking and replays]]

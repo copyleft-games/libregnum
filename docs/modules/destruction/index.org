@@ -121,6 +121,10 @@ Register destructibles with =lrg_destruction_world_add()=; the guide [[file:../.
 - [[file:stress-solver.org][The stress solver]]: =LrgStressSolver=, bonds, loads, breaking, islands.
 - [[file:destructible-mesh.org][Fractured meshes and structures]]: =LrgDestructibleMesh=, parts, anchors, clusters, shards, the =destructible-mesh3d= component.
 - [[file:destructible-structure.org][Structures of named members]]: =LrgDestructibleStructure= (0.16.4), members joining a standing building and leaving it one at a time, per member reports.
+- [[file:building.org][Building, destroying and repairing a base]]: =LrgBuildingDestruction= (0.17), placed buildings as load-bearing members of one structure: join queue, integrity, repair, support rule, save/load.
+- [[file:fire.org][Fire and heat]]: =LrgFireSystem=, =LrgFireProfile= (0.17), spreading fire that damages through the destruction world.
+- [[file:vehicle.org][Vehicle damage]]: =LrgVehicleDamage= (0.17), a shell that dents, parts with health that come off, handling from what is left.
+- Elsewhere: [[file:../ai/destruction.org][AI that reacts to destruction]], [[file:../mmo/destruction-replication.org][authoritative replication]], [[file:../procgen/destructible-structures.org][generated structures]], [[file:../template/weapon-damage.org][template weapon damage]].
 - [[file:deformation.org][Deformation]]: =LrgDeformableMesh=, dents from energy, shells, vehicles, tearing, the =deformable3d= component.
 - [[file:terrain.org][Terrain craters]]: =LrgDestructibleTerrain=, the crater formula, scorch, heightfield bodies.
 - [[file:performance.org][Performance]]: the =lrg-bench= scenarios, measured costs, what scales with what, the budgets.

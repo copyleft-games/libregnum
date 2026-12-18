@@ -1,0 +1,462 @@
+#+title: LrgFireSystem - Fire and Heat in Destructible Environments
+#+description: Fire in libregnum 0.17: a sparse heat grid over a destruction world, fuel found through the destructibles' public API, material fire profiles (LrgFireProfile, the rfire text form), ignition, spread with updraft and wind, extinguishing, thermal damage queued into the destruction world, heat from explosions and thermal events, the step budget, rollback state, drawing flames and smoke, and lighting.
+#+authors: Zach Podbielniak
+#+created: 2026-12-18
+#+version: 0.17.0
+
+* LrgFireSystem
+:PROPERTIES:
+:CUSTOM_ID: fire
+:END:
+The destruction module has a thermal damage type and every [[file:material.org][LrgDestructionMaterial]] scales it (wood takes double, stone a twentieth), but a single event is a single blow. =LrgFireSystem= (=src/destruction/lrg-fire-system.h=, final GObject, =LrgSimStateful=) makes fire that lasts and spreads: a wooden house catches, burns, weakens and comes down; the stone wall beside it gets hot and stays. It is bound to one [[file:destruction-world.org][LrgDestructionWorld]] and changes no destructible directly: all it does to the world is queue ordinary [[file:damage-event.org][LrgDamageEvent]]s, so meshes, structures, terrain, tilemaps and voxel worlds are damaged through the same path as by a rocket. =LrgFireProfile= (=src/destruction/lrg-fire-profile.h=, a plain boxed struct) says how one material burns.
+
+[[file:../../examples/images/destruction-fire-involved.png]]
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** The heat grid
+:PROPERTIES:
+:CUSTOM_ID: concepts-grid
+:END:
+Space is cut into cubic cells (=cell-size=, 0.5 m by default). Only cells near heat exist: a cell is made when a heat source touches it or when a neighbour is more than =spread-threshold= K over ambient, and it is dropped when it is cold again. A level without fire costs nothing. Cells are kept in one array sorted by a packed integer key (X, then Y, then Z cell coordinate), so every pass visits them in the same order on every machine. A cell has a temperature (K), fuel (J), a burning flag, the time it has burnt and the destructible its fuel belongs to.
+
+#+begin_example
+ heat source ──▶ cell made ──▶ matter found in its box ──┬─ nothing: air      (passes heat, cools fast)
+ (torch, blast,                                          ├─ stone, metal...   (passes or blocks heat)
+  hot neighbour)                                         └─ wood: fuel ──(T >= ignition)──▶ burning
+                                                                                              │
+      cold again: dropped ◀── cools ◀── fuel used up, or matter gone ◀── burns fuel, heats, ──┘
+      (burnt-out cells are remembered)                                   queues thermal damage
+#+end_example
+
+*** Heat
+:PROPERTIES:
+:CUSTOM_ID: concepts-heat
+:END:
+Each step a cell's temperature moves towards the equilibrium its six face neighbours, the ambient air and its own flames give it:
+
+#+begin_example
+ T' = (T + dt (Σ r_n T_n + c T_ambient + q)) / (1 + dt (Σ r_n + c))
+#+end_example
+
+- =r_n= is the exchange rate through one face: the smaller conductivity of the two cells (a material's =conductivity=, or =air-conductivity=), times a direction weight. Heat moving upward is weighted =1 + updraft=, downward =1 - updraft=; each m/s of wind along a direction adds =wind-gain= to it. Weights stay within 0.1 .. 3. A neighbour without a cell counts as air at ambient temperature.
+- =c= is the cooling rate towards ambient: =cooling-rate= for cells of matter, =air-cooling-rate= for air.
+- =q= is the heating of a burning cell in K/s: heat release x burn rate x flammability x fuel density / =heat-capacity=.
+
+The formula is a backward-Euler step: a weighted mean of the old temperature and the equilibrium. It cannot overshoot, so the step is stable for any =dt= without sub-stepping; and because every cell reads its neighbours' temperatures of the step before, the result does not depend on the order cells are visited in. Matter that is not burning changes temperature =solid-inertia= times slower than air: that is what makes a fire front take seconds per cell instead of running through a house in a blink. No cell gets hotter than =max-temperature=.
+
+*** Fuel: what stands in a cell
+:PROPERTIES:
+:CUSTOM_ID: concepts-fuel
+:END:
+When a cell is made, the system asks what stands in its box, through public API only:
+
+1. the game's own =LrgFireFuelFunc=, when one is set and it answers (voxel worlds, tilemaps, scenery that is no destructible);
+2. otherwise every destructible whose bounds meet the box (=lrg_destruction_world_query_box()=, registration order):
+   - an =LrgDestructibleMesh= (and with it an [[file:destructible-structure.org][LrgDestructibleStructure]]'s mesh) is asked chunk by chunk: every chunk that is not gone counts where it is /now/, standing or fallen, with its own part's material. A house whose parts are timber and stone gives wood cells and stone cells, and rubble that fell burns where it lies;
+   - any other destructible counts with its bounds and its main material (=lrg_destructible_get_material()=). A 2D destructible has no depth and fills the cell's whole Z range.
+
+Matter whose profile burns becomes fuel: volume x the profile's =fuel_density=. The cell remembers the destructible with the largest share as its owner. Matter that does not burn makes the cell conduct like that material when it fills at least a quarter of it. Every damage tick a burning cell asks again: when its matter broke away or turned to dust, it has nothing left to burn and goes out. A cell whose fuel is used up is remembered as burnt out until =lrg_fire_system_clear()=, so the charred remains standing there do not burn twice.
+
+*** Burning
+:PROPERTIES:
+:CUSTOM_ID: concepts-burning
+:END:
+A cell with fuel starts to burn when its temperature reaches the profile's =ignition_temperature=. While it burns it uses =burn_rate x flammability= of its original fuel each second (the wood preset: 25 s a cell) and heats at =q=. The heating is an intensity, not an amount: a thin beam crossing a cell burns as hot as a solid block; only its fuel energy, and with it the damage it does, is smaller. It stops when the fuel is used up (=burned-out=), when its matter is gone (=burned-out=) or when it is cooled below its smoulder limit, half-way between ambient and ignition (no signal: what is left can burn again).
+
+*** Damage
+:PROPERTIES:
+:CUSTOM_ID: concepts-damage
+:END:
+Every =damage-interval= seconds (0.5) each cell that burnt fuel since the last tick queues one event with =lrg_destruction_world_queue_damage()=: kind explosion, type thermal, linear falloff, at the cell's centre, radius one cell, no impulse, energy = the energy burnt since the last tick x =damage-fraction=, instigator = the =instigator= property, and a seed derived from the cell and the tick count. The world applies it on its next step like any other event: each destructible in reach takes it through its own =apply_damage= with its material's thermal multiplier and hardness. That is why stone survives a fire that eats timber: the stone preset multiplies thermal energy by 0.05 and subtracts 400 J of hardness; wood multiplies by 2 and subtracts 30 J.
+
+A chunk's health is its material's toughness x its volume, so how long a member lasts depends on how it was fractured: raise =damage-fraction= for fires that eat faster, lower it for members that burn a long time before they fail.
+
+*** Heat from the world's events
+:PROPERTIES:
+:CUSTOM_ID: concepts-events
+:END:
+The system listens to =LrgDestructionWorld::event-applied=. A thermal event (a flamethrower tick, a fire spell) heats the cells in its radius by =thermal-heat= K per J at the centre, an explosion (kind explosion or type blast) by =explosion-heat= K per J, both falling linearly to nothing at the radius. =heat-from-thermal= and =heat-from-explosions= switch each off. The system's own damage events come back through the same signal; they are recognised (a tag in the seed's top 16 bits plus the instigator) and skipped, or every fire would feed itself.
+
+** Units
+:PROPERTIES:
+:CUSTOM_ID: units
+:END:
+| Quantity | Unit | Notes |
+|----------+------+-------|
+| Temperature | K | ambient 293.15 by default; wood ignites at 573 |
+| Position, radius, cell size | world units = m | |
+| Fuel, event energy | J | game-scale: see =fuel_density= below |
+| Conductivity, cooling, burn rate | 1/s | the share that evens out, or burns, each second |
+| Wind | m/s | a vector |
+| Heat capacity | J/(m³·K) | of a burning cell |
+| Time | s | the fixed step's =dt=; the animation time of drawing is separate |
+
+** LrgFireProfile
+:PROPERTIES:
+:CUSTOM_ID: profile
+:END:
+| Field | Meaning | Wood preset |
+|-------+---------+-------------|
+| =flammability= | 0 .. 1; 0 never burns, otherwise scales the burn rate | 0.8 |
+| =ignition_temperature= | K at which a cell starts to burn | 573 |
+| =fuel_density= | J a cubic metre releases /into the grid/ (about a hundredth of the real heat of combustion: most of a fire's heat leaves with the smoke) | 2e8 |
+| =burn_rate= | share of a cell's fuel burnt each second at flammability 1 | 0.05 |
+| =heat_release= | 0 .. 1; share of the burnt energy that heats the cell | 0.3 |
+| =conductivity= | 1/s; how fast heat moves through the material | 1.0 |
+| =flame_color=, =smoke_color= | RGBA for drawing | orange, dark grey |
+
+=lrg_fire_profile_new_preset (name)= knows the nine material presets: =wood= burns; =concrete= and =brick= (0.15), =stone= (0.12), =dirt= (0.1), =plaster= (0.2), =glass= and =ice= (0.3) and =metal= (3.0) do not burn and differ in conductivity (ice melts through its material's 4x thermal multiplier, which is the destruction side). Any other name gives "does not burn" (=lrg_fire_profile_new()=). A game adds its own with =lrg_fire_system_set_profile()=: thatch, hay, oil.
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_fire_profile_new()=, =_new_preset()= | the plain profile, a material's built-in one |
+| =_copy()=, =_free()=, =_equal()= | boxed type plumbing (=equal= is bit for bit) |
+| =_validate()= | every field in range; =INVALID_ARGUMENT= names the field |
+| =_burns()= | flammability, fuel density and burn rate all above 0 |
+| =_to_data()=, =_new_from_data()= | the =rfire= YAML text form |
+
+The text form (numbers are written with 17 digits and read back bit for bit; =format= and =version= are required, =preset:= seeds the fields a document leaves out, unknown keys are errors):
+
+#+begin_example
+# libregnum fire profile
+format: rfire
+version: 1
+preset: wood
+flammability: 1
+burn_rate: 0.2
+flame_color: "#ffc850ff"
+#+end_example
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_fire_system_new (world)= | a system bound to a destruction world (it holds a reference on the world; the world holds none on it) |
+| =_get_world()= | the world |
+| =_set_profile()=, =_get_profile()= | override or read how a material burns (=NULL= profile: back to the preset) |
+| =_set_fuel_func()= | the game's own answer to "what is in this cell" |
+| =_set_ambient_temperature()=, =_get_...()= | what everything cools towards |
+| =_set_wind()=, =_get_wind()= | wind vector in m/s (=NULL=: calm) |
+| =_set_budget()=, =_get_budget()= | most cells advanced per step, round-robin |
+| =_ignite (position, radius, temperature)= | a heat source: cells in reach are raised to at least that temperature; returns the cells heated |
+| =_extinguish (position, radius, cooling)= | water: cools cells in reach by that many K; returns the burning cells put out |
+| =_step (dt)= | one fixed step |
+| =_get_cell_count()=, =_get_burning_count()=, =_get_burnt_count()= | live cells, burning cells, remembered burnt-out cells |
+| =_foreach_cell (func, data)= | every live cell in sorted order: position, temperature, fuel fraction, burning |
+| =_sample_temperature (position)= | the temperature of the cell there (ambient without one) |
+| =_get_hottest (max, positions, temperatures)= | the hottest burning cells, for point lights |
+| =_clear()= | no cells, nothing remembered as burnt (a level restart) |
+| =_set_time()=, =_draw (camera_position)=, =_release_gpu()= | flames and smoke |
+
+Signals, emitted at the end of =lrg_fire_system_step()= in sorted cell order over a snapshot (a handler may ignite, extinguish or clear):
+
+| Signal | Arguments | When |
+|--------+-----------+------|
+| =ignited= | x, y, z (cell centre), destructible id (nullable) | a cell started to burn |
+| =burned-out= | the same | a cell's fuel is used up or its matter is gone |
+
+Properties (all but =world= are simulation settings and part of the saved state):
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =world= | | the destruction world (construct only) |
+| =cell-size= | 0.5 | m; changing it clears the grid |
+| =ambient-temperature= | 293.15 | K |
+| =updraft= | 0.4 | 0 .. 1: heat moves 1.4x up, 0.6x down |
+| =wind-gain= | 0.2 | rate added per m/s of wind along a direction |
+| =air-conductivity= | 0.3 | 1/s through cells without matter; higher lets flames leap wider gaps |
+| =cooling-rate=, =air-cooling-rate= | 0.1, 0.5 | 1/s towards ambient, matter and air |
+| =heat-capacity= | 400 | J/(m³·K) of a burning cell (sets how hot fires get) |
+| =solid-inertia= | 4 | how many times slower than air unburnt matter warms: the speed of the fire front |
+| =max-temperature= | 1500 | K |
+| =spread-threshold= | 40 | K over ambient at which a cell makes its neighbours |
+| =damage-interval= | 0.5 | s between a cell's damage events (0: every step) |
+| =damage-fraction= | 0.001 | share of the burnt energy an event carries as damage |
+| =thermal-heat=, =explosion-heat= | 0.5, 0.01 | K per J of foreign thermal events and of explosions |
+| =heat-from-thermal=, =heat-from-explosions= | TRUE | whether those events heat the grid |
+| =instigator= | 0 | the instigator of the fire's damage events |
+| =budget= | 0 | cells per step; 0 = all |
+| =max-cells= | 65536 | the grid stops growing there |
+
+** Determinism, threads and state
+:PROPERTIES:
+:CUSTOM_ID: determinism
+:END:
+- The simulation uses only =+ - * /=, comparisons, =floor()= and =sqrt()= on doubles (exact IEEE operations; the build keeps =-ffp-contract=off=): no libm transcendentals, no wall clock, no random numbers, no hash-table order. Two peers that make the same calls have the same checksum after every step. (Built that way for x86-64 and aarch64 alike; the tests have run on x86-64 only so far.)
+- One thread owns a fire system: the thread that steps the destruction world. Call =lrg_fire_system_ignite()=, =_extinguish()= and =_step()= on the fixed step, never from the render loop's variable time.
+- Step order: =lrg_fire_system_step()= /before/ =lrg_destruction_world_step()=. The fire queues its damage, the world applies it in the same tick.
+- Drawing never touches simulation state: =lrg_fire_system_set_time()= is drawing state only and may run from the render clock.
+- The step budget is fair: cells are served round-robin in sorted order from where the last step stopped, and a cell that waited is advanced by all the time since its last turn. A budgeted fire burns as long as an unbudgeted one, in coarser steps.
+- =LrgSimStateful=: the state holds every setting, the profile overrides (sorted by name), the clocks, the damage tick counter, the budget cursor, every cell and the burnt-out set; owners are destructible /ids/, never pointers or registration indices. A load reads everything, checks everything (finite numbers, ranges, strictly ascending keys, indices inside their tables, UTF-8 names) and only then replaces the state: a truncated, foreign or inconsistent state fails with =G_IO_ERROR_INVALID_DATA= (or the buffer's overrun error) and changes nothing. The fuel function is code, not state: set the same one on every peer.
+
+Registering with a deterministic simulation: the world first, then the fire (registration order is serialization order):
+
+#+begin_src c
+static void
+register_fire (LrgSimulation       *simulation,
+               LrgDestructionWorld *world,
+               LrgFireSystem       *fire)
+{
+	lrg_simulation_add_object (simulation, G_OBJECT (world));
+	lrg_simulation_add_object (simulation, G_OBJECT (fire));
+}
+#+end_src
+
+A game without =LrgSimulation= saves and loads the two the same way round with =lrg_sim_stateful_save_state()= / =_load_state()=.
+
+** Worked examples
+:PROPERTIES:
+:CUSTOM_ID: examples
+:END:
+*** A fire in a level
+:PROPERTIES:
+:CUSTOM_ID: example-setup
+:END:
+#+begin_src c
+/* called once: the level's destructibles are registered with @world */
+static LrgFireSystem *
+fire_setup (LrgDestructionWorld *world,
+            guint64              player_id)
+{
+	LrgFireSystem *fire = lrg_fire_system_new (world);
+	const gdouble  breeze[3] = { 2.0, 0.0, 0.5 };
+
+	/* fires here are the player's doing; a light wind from the west */
+	g_object_set (fire, "instigator", player_id, NULL);
+	lrg_fire_system_set_wind (fire, breeze);
+	return fire;
+}
+
+/* the fixed step: the fire first, so its damage lands in this tick */
+static void
+fire_fixed_update (LrgDynamicsWorld    *dynamics,
+                   LrgDestructionWorld *world,
+                   LrgFireSystem       *fire,
+                   gdouble              dt)
+{
+	lrg_dynamics_world_step (dynamics, (gfloat) dt, NULL, NULL);
+	lrg_fire_system_step (fire, dt);
+	lrg_destruction_world_step (world, dt);
+}
+
+/* a torch held to something, and a bucket of water */
+static void
+fire_tools (LrgFireSystem *fire,
+            const gdouble *where,
+            gboolean       torch)
+{
+	if (torch)
+		lrg_fire_system_ignite (fire, where, 0.3, 1300.0);
+	else
+		lrg_fire_system_extinguish (fire, where, 1.5, 900.0);
+}
+#+end_src
+
+*** A material of the game's own
+:PROPERTIES:
+:CUSTOM_ID: example-profile
+:END:
+The profile is looked up by the /name/ of the destructible's material, so a thatched roof needs a material called "thatch" and a profile for that name:
+
+#+begin_src c
+static gboolean
+add_thatch (LrgFireSystem  *fire,
+            GError        **error)
+{
+	g_autoptr(LrgFireProfile) thatch = lrg_fire_profile_new_preset ("wood");
+
+	/* catches at 250 °C and is gone in five seconds */
+	thatch->flammability = 1.0;
+	thatch->ignition_temperature = 523.0;
+	thatch->burn_rate = 0.2;
+	thatch->flame_color[1] = 200;
+	return lrg_fire_system_set_profile (fire, "thatch", thatch, error);
+}
+#+end_src
+
+*** Fuel that is no destructible
+:PROPERTIES:
+:CUSTOM_ID: example-fuel-func
+:END:
+#+begin_src c
+/* a hay field: everything below 0.5 m between x = 0 and x = 40 */
+static gboolean
+hay_field (LrgFireSystem  *fire,
+           const gdouble  *min,
+           const gdouble  *max,
+           const gchar   **material,
+           gdouble        *fraction,
+           const gchar   **owner_id,
+           gpointer        user_data)
+{
+	if (min[1] != 0.0 || min[0] < 0.0 || max[0] > 40.0)
+		return FALSE;          /* not ours: the built-in discovery answers */
+	*material = "hay";
+	*fraction = 0.3;
+	*owner_id = "hay-field";
+	return TRUE;
+}
+
+static void
+add_hay (LrgFireSystem *fire)
+{
+	g_autoptr(LrgFireProfile) hay = lrg_fire_profile_new_preset ("wood");
+
+	hay->burn_rate = 0.3;
+	lrg_fire_system_set_profile (fire, "hay", hay, NULL);
+	lrg_fire_system_set_fuel_func (fire, hay_field, NULL, NULL);
+}
+#+end_src
+
+*** Reacting to the fire
+:PROPERTIES:
+:CUSTOM_ID: example-signals
+:END:
+#+begin_src c
+static void
+on_ignited (LrgFireSystem *fire,
+            gdouble        x,
+            gdouble        y,
+            gdouble        z,
+            const gchar   *destructible_id,
+            gpointer       user_data)
+{
+	guint *burning_houses = user_data;
+
+	/* an alarm, a quest objective, an AI stimulus */
+	if (destructible_id != NULL && g_str_has_prefix (destructible_id, "house-"))
+		(*burning_houses)++;
+}
+
+static void
+watch_fire (LrgFireSystem *fire,
+            guint         *burning_houses)
+{
+	g_signal_connect (fire, "ignited", G_CALLBACK (on_ignited), burning_houses);
+}
+
+/* does the player stand in the heat? */
+static gboolean
+too_hot (LrgFireSystem *fire,
+         const gdouble *player_position)
+{
+	return lrg_fire_system_sample_temperature (fire, player_position) > 350.0;
+}
+#+end_src
+
+*** Drawing and lighting
+:PROPERTIES:
+:CUSTOM_ID: example-draw
+:END:
+=lrg_fire_system_draw()= draws three flickering camera-facing flame quads per burning cell (additive) and two smoke puffs rising above it (alpha, far to near when the camera position is given), in the profile's colours, through rlgl like [[file:../graphics/billboard-batch.org][LrgBillboardBatch]]. Call it inside the camera pass after the opaque geometry; depth is tested, not written. The flicker comes from the animation time and a hash of the cell, never from simulation state. =lrg_fire_system_get_hottest()= gives the cells to hang point lights on.
+
+#+begin_src c
+static void
+draw_fire (LrgFireSystem    *fire,
+           LrgLightSet      *lights,
+           const GrlVector3 *camera_position,
+           gdouble           render_time)
+{
+	gdouble  positions[3 * 6];
+	GrlColor glow = { 255, 150, 60, 255 };
+	guint    n;
+	guint    i;
+
+	/* before lrg_light_set_apply(): the six hottest cells light the scene */
+	lrg_light_set_clear_point_lights (lights);
+	n = lrg_fire_system_get_hottest (fire, 6, positions, NULL);
+	for (i = 0; i < n; i++)
+		lrg_light_set_add_point_light (lights, positions[3 * i], positions[3 * i + 1] + 0.4,
+		                               positions[3 * i + 2], &glow, 7.0f);
+
+	/* inside the camera pass, after the opaque geometry */
+	lrg_fire_system_set_time (fire, render_time);
+	lrg_fire_system_draw (fire, camera_position);
+}
+#+end_src
+
+Call =lrg_fire_system_release_gpu()= before the window closes (it unloads the one small texture the flames use).
+
+** The example
+:PROPERTIES:
+:CUSTOM_ID: example-program
+:END:
+=examples/destruction-fire.c= builds a timber cabin (posts, plank walls, top plates and a stepped plank roof: two dozen wooden parts of one =LrgDestructibleMesh=) against a stone wall and holds a torch to one corner post. Left click holds a torch where the mouse points, middle click throws water, =W= toggles a wind, =R= restores. =--view ignition|involved|collapse|burnt-out --screenshot FILE= takes the pictures below; =--self-test= burns the cabin for a simulated minute headless, the first 35 seconds twice side by side, comparing the two runs' checksums three times a second.
+
+[[file:../../examples/images/destruction-fire-ignition.png]]
+
+Nine seconds in: the fire has climbed the corner post and is taking the side wall.
+
+[[file:../../examples/images/destruction-fire-involved.png]]
+
+Fully involved: walls, plates and roof burn.
+
+[[file:../../examples/images/destruction-fire-collapse.png]]
+
+The walls that were lit first no longer carry the roof: the stress solver lets it go and the cabin comes down.
+
+[[file:../../examples/images/destruction-fire-burnt-out.png]]
+
+Rubble and stubs; the stone wall took the same heat (the stone beside the cabin's east wall reached about 500 K) and lost nothing.
+
+** Performance
+:PROPERTIES:
+:CUSTOM_ID: performance
+:END:
+- A step costs the cells it advances: six binary searches and a handful of multiplications each. The burning cabin of the example peaks near 2000 cells (130 of them burning): over its 100 simulated seconds a step took 0.5 ms on average and 2.6 ms at worst (the damage ticks, which ask the cabin's 184 chunks again for every burning cell), measured on a development machine that was busy with other work, so read them as upper bounds.
+- Most cells of a fire are warm air around it. A higher =spread-threshold= trims that halo; =budget= caps the work of a step outright; =max-cells= caps memory.
+- Discovery asks the destruction world's grid index and, for a mesh, walks its chunks: it runs once when a cell is made and once per damage tick per /burning/ cell.
+- Each burning cell queues one event per =damage-interval=. With hundreds of burning cells set the destruction world's own event budget if the events must be spread over steps.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: limits
+:END:
+- Heat moves through faces only: wood that touches another piece only along an edge of the grid, or across an air gap, catches late or not at all. Raise =air-conductivity= for fires that leap.
+- A destructible that is neither a mesh nor a structure burns as its bounding box with its main material. Give voxel worlds and tilemaps a fuel function.
+- The grid is world-aligned: fuel is tracked per cell, not per chunk. A piece that falls out of a burning cell takes no fire with it; it burns again where it lands only if that place gets hot.
+- Burnt-out cells are remembered by position, not by destructible: something new built where another thing burnt down does not burn until =lrg_fire_system_clear()=.
+- No oxygen, no smoke simulation, no water as a material: =lrg_fire_system_extinguish()= is the whole of firefighting.
+- Cell coordinates fit 21 signed bits: about a million cells (500 km at the default size) from the origin; heat sources outside are ignored. A heat source reaches at most 32 cells from its centre.
+- After =lrg_destruction_world_restore_all()= call =lrg_fire_system_clear()=: the fire does not know the level was reset.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-fire-system.c= (headless, real =LrgDestructibleMesh= beams):
+
+- =/fire/profile/presets=, =validate=, =round-trip=: the nine presets, every field's range, the =rfire= text form bit for bit and its error paths.
+- =/fire/system/settings=: defaults, setters, properties, profile overrides and their errors.
+- =ignite-wood-not-concrete=: a torch lights a wooden beam; the same torch on concrete heats it, nothing burns, the cells are gone later.
+- =spread-along-beam=: the front reaches the far end of a 6 m beam, as a front (seconds), igniting every cell.
+- =stone-gap=: a stone block between two beams gets warm, the beam beyond never ignites.
+- =wind=: lit in the middle, the fire runs downwind and creeps upwind.
+- =extinguish=: a weak splash changes nothing, a dousing puts everything out; the partly burnt cells stay and burn again when lit.
+- =fuel-exhaustion=: the fire ends on its own, the cell count returns to 0, burnt cells do not catch twice, =clear()= forgets them.
+- =damage=: the queued thermal events arrive through the world (kind, impulse, instigator), the wooden beam loses its chunks, the concrete beside it stays intact.
+- =matter-gone=: a beam blown to dust under a fire ends the burning at the next damage tick.
+- =explosion-ignites=: an explosion and a foreign thermal event light wood; with both sources off they heat nothing.
+- =fuel-func=: virtual fuel burns; a run that listens to thermal events equals one that does not, bit for bit (the fire does not feed on its own events).
+- =budget=: seven cells a step out of 200 and more: the fire still burns everything and ends in comparable time.
+- =determinism=: two identical scenes (two beams, a stone block, wind, a budget, an extinguish) have equal checksums after each of 600 steps.
+- =state-round-trip=: a run saved mid-fire, run on, changed and rolled back continues like one that never loaded; a fresh system loads the state byte for byte.
+- =state-refused=: every truncation, another object's state and tampered bytes are refused without change (or load into a consistent state), never a crash.
+- =hottest-headless-draw=: the hottest cells in order; drawing without a window is a no-op that leaves the checksum alone.
+
+=examples/destruction-fire --self-test= burns the cabin for a minute and checks that two runs agree through ignition, spread and the roof coming down, that the cabin collapsed and is mostly gone, that the fire is dying for lack of fuel, that the stone wall is whole and that a restore gives everything back.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:destruction-world.org][LrgDestructionWorld]]: the queue the fire's damage goes through.
+- [[file:material.org][LrgDestructionMaterial]]: thermal multipliers and hardness decide what a fire can destroy.
+- [[file:damage-event.org][LrgDamageEvent]]: the events the fire queues and the ones that heat it.
+- [[file:destructible-mesh.org][LrgDestructibleMesh]] and [[file:destructible-structure.org][LrgDestructibleStructure]]: what burns down.
+- [[file:net-replay.org][Networking and replays]]: registering simulation state.

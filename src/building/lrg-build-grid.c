@@ -868,11 +868,21 @@ lrg_build_grid_get_buildings_in_area (LrgBuildGrid *self,
 void
 lrg_build_grid_clear (LrgBuildGrid *self)
 {
-    gint          i;
-    gint          count;
-    LrgBuildCell *cell;
+    g_autoptr(GPtrArray) removed = NULL;
+    gint                 i;
+    gint                 count;
+    guint                n;
+    LrgBuildCell        *cell;
 
     g_return_if_fail (LRG_IS_BUILD_GRID (self));
+
+    /*
+     * Take over the building list (with its references) before touching
+     * the cells, so the grid is already empty when the signals below run
+     * and a handler may place or query freely.
+     */
+    removed = g_steal_pointer (&self->buildings);
+    self->buildings = g_ptr_array_new_with_free_func (g_object_unref);
 
     /* Clear all cell building references */
     count = self->width * self->height;
@@ -882,8 +892,14 @@ lrg_build_grid_clear (LrgBuildGrid *self)
         cell->building = NULL;
     }
 
-    /* Clear building list */
-    g_ptr_array_set_size (self->buildings, 0);
+    /*
+     * Tell listeners about every building that left, in placement order,
+     * exactly as lrg_build_grid_remove_building() would have. Before this
+     * a clear was silent and anything mirroring the grid went stale.
+     */
+    for (n = 0; n < removed->len; n++)
+        g_signal_emit (self, signals[SIGNAL_BUILDING_REMOVED], 0,
+                       g_ptr_array_index (removed, n));
 
     lrg_debug (LRG_LOG_DOMAIN_BUILDING, "Cleared all buildings from grid");
 }

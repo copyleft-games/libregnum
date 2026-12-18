@@ -58,7 +58,7 @@ libregnum/
 │   │
 │   │ # Genre-Specific
 │   ├── economy/              # Resource, ResourcePool, Producer, Consumer, Market, EconomyManager
-│   ├── building/             # BuildingDef, BuildingInstance, PlacementSystem, BuildGrid
+│   ├── building/             # BuildingDef, BuildingInstance, PlacementSystem, BuildGrid, BuildingDestruction
 │   ├── vehicle/              # Vehicle, VehicleController, Wheel, TrafficAgent, Road, RoadNetwork
 │   ├── idle/                 # IdleCalculator, BigNumber, Prestige, UnlockTree, Automation
 │   │
@@ -779,6 +779,18 @@ One damage model for every environment; the module index is `docs/modules/destru
 - **Net and editor (M7)**: no allocation handles in state (body ids differ between equal worlds; the debris manager dropped them, owners hand rebuilt bodies back with `lrg_debris_manager_rebind_piece()`, never re-add them: a new piece restarts its age and parts a run that loaded from one that did not); body rest (quiet substeps, asleep, frozen; `lrg_dyn_get/set_body_rest()` in `lrg-dynamics-private.h`) is saved with each rebuilt body. The golden test compares a loaded run against one that never loaded: keep it that way; the 2D pieces are transient bodies saved by their owners. Golden: `tests/golden/destruction-stream.golden` (`tests/test-destruction-golden.c`; regenerate with `LRG_UPDATE_GOLDEN=1` and say so). Editor: `LrgEditorDestruction` sandbox (object data on `LrgEditor`, its own destruction and dynamics worlds; never writes the level except material/anchors/bake through `lrg_editor_set_component_value`, which replaces the component desc: re-fetch it after each edit), IPC in `src/editor/lrg-editor-server-destruction.c`, panel `src/editor/ui/lrg-editor-destruction-panel.c` (dock id `destruction`, tab beside Terrain); the viewport redraws on `lrg_editor_destruction_get_revision()` changes. Docs: `docs/editor/destruction-tools.org`, `docs/modules/destruction/net-replay.org`.
 - **No libm transcendentals in simulation code** (0.16.1): glibc's `cbrt`/`pow`/`exp`/`sin`/`cos`/`atan2` differ between x86-64 and aarch64 (a `cbrt` in chunk inertia broke the cross-arch golden). Use `src/core/lrg-detmath-private.h` (`lrg_det_*`); drawing code may keep libm. Check goldens under ARM64: `make ARM64=1 test RUN_BINARIES='$(TEST_BUILDDIR)/test-destruction-golden $(TEST_BUILDDIR)/test-detmath'`.
 - **Measure on an idle machine**: timings taken during a build were 10x off (foley synthesis looked like 80 ms a clip; it is 3-7 ms).
+
+### Systems on Destruction (0.17.0)
+
+Six pieces built on the destruction module without changing it; each has a page, a test and an example with `--self-test` and `--screenshot FILE --frames N`.
+
+- **Fire** (`src/destruction/lrg-fire-system.h`, `docs/modules/destruction/fire.org`): `LrgFireSystem` steps a sparse, sorted heat grid and only ever QUEUES thermal damage into the world. Its own events are recognised by a 16-bit tag in the seed plus the instigator; keep both when changing event construction. Fuel is read chunk by chunk for meshes; every other destructible is its bounding box unless the game sets `lrg_fire_system_set_fuel_func()`. Energies are game-scale (`damage-fraction`), not physical. Call `lrg_fire_system_release_gpu()` before the window closes.
+- **Building** (`src/building/lrg-building-destruction.h`, `docs/modules/destruction/building.org`): one bridge per structure, one `LrgBuildGrid` per level (a grid holds one building per cell). The save form is the member operation log, because members that left keep their part index; never save only the living pieces. Repair is leave plus rejoin and adds a mesh part.
+- **AI** (`src/ai/lrg-destruction-sense.h`, `docs/modules/ai/destruction.org`): facts are written in `lrg_destruction_sense_step()`, never in the world's signal handlers. Obstacles are bounds boxes. The world emits nothing when a destructible is removed: call `lrg_destruction_sense_resync()`. `lrg_bt_destruction_register_node_types()` registers the `.rbt` types.
+- **Vehicles** (`src/vehicle/lrg-vehicle-damage.h`, `docs/modules/destruction/vehicle.org`): report a car-against-car crash once, not from both cars (the world delivers by area). Loose parts are removed last part first and rebuilt first part first so they keep their dynamics slots; changing that order breaks peers that load state. LrgVehicle calls -X "left".
+- **MMO** (`src/mmo/lrg-mmo-destruction-replicator.h`, `docs/modules/mmo/destruction-replication.org`): the replica applies events to one destructible directly, never through the client world. The server calls `refresh()` after each step and `remove (id)` after removing a destructible. Client worlds set `contact-damage` FALSE. Any wire change is documented in the page in the same change.
+- **Procgen and weapons** (`src/procgen/lrg-procgen-structure.h`, `src/template/lrg-weapon-damage.h`): the wall merge order (per tag, row-major, grow right then down) decides part ids; changing it changes every generated structure's checksum. Templates with a NULL `destruction-world` behave exactly as before; keep it that way.
+- Screenshots: examples draw `--screenshot` runs into a render texture of the requested size, since the private display may be smaller than 1920x1080.
 
 ### Editor Application (`editor/ui/`, `gui/`, `launcher/lrgeditor.c`)
 

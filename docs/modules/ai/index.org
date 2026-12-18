@@ -180,6 +180,7 @@ Modify child behavior:
 - [[file:bt-asset.org][Behaviour tree assets (.rbt)]] - LrgBtAsset, LrgBtAssetNode, LrgBtRunner, the action/condition registry (0.9.0)
 - [[file:logic-machine.org][Logic state machines (.rfsm)]] - LrgLogicMachine and its states, transitions, actions, conditions (0.9.0)
 - [[file:ai-component.org][LrgAiComponent]] - Runs a tree and/or a machine on an entity (0.9.0)
+- [[file:destruction.org][AI that reacts to destruction]] - LrgDestructionSense, the breach planner, LrgBTHeardBlast/CoverIntact/IsUnsafe/Breach (0.17)
 - [[file:decision.org][Decisions]] - LLM-backed judgments: LrgDecisionRequest, LrgDecider, LrgDecisionBrain, inspector hooks
 - [[file:../../guides/ai.org][AI guide]] - Trees, state machines and decisions together
 

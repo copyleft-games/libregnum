@@ -1,0 +1,358 @@
+#+title: LrgVehicleDamage - Dents, Parts That Come Off, Handling From What Is Left
+#+description: Vehicle damage in libregnum 0.17: one LrgDestructible per LrgVehicle with a denting shell (LrgDeformableMesh), named part zones with health that detach, disable the vehicle or blow up, the handling the damage leaves pushed into the vehicle against exact baselines, crash reports, repair and the rollback state.
+#+authors: Zach Podbielniak
+#+created: 2026-12-18
+#+version: 0.17.0
+
+* LrgVehicleDamage
+:PROPERTIES:
+:CUSTOM_ID: vehicle-damage
+:END:
+=LrgVehicleDamage= (=src/vehicle/lrg-vehicle-damage.h=, final GObject, implements [[file:destructible.org][LrgDestructible]] and =LrgSimStateful=) is the damage model of one =LrgVehicle=. Add it to an [[file:destruction-world.org][LrgDestructionWorld]] and blasts, shots and crashes reach the vehicle like they reach a wall. One event does two things: the body shell, an [[file:deformation.org][LrgDeformableMesh]], dents where it was hit, and every named part whose box the event's energy reaches loses health. A part without health fails by its flags: it comes off as a debris body, disables the vehicle, or blows up. What is left of the parts decides how the vehicle drives.
+
+[[file:../../examples/images/vehicle-damage-wrecked.png]]
+
+The example is =examples/vehicle-damage.c= (=vehicle-damage --script=); the tests are =tests/test-vehicle-damage.c=.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** Frames
+:PROPERTIES:
+:CUSTOM_ID: concepts-frames
+:END:
+The vehicle's frame has its origin at =lrg_vehicle_get_position()=, Y up and Z forward; its rotation is yaw about Y, then pitch about X, then roll about Z (=lrg_vehicle_get_rotation()=), so +Z is =lrg_vehicle_get_forward_vector()=. The *body frame* is that frame moved by the body offset (=lrg_vehicle_damage_set_body_offset()=): it is the frame of the shell mesh and of every part box. =lrg_vehicle_damage_get_transform()= gives the body-to-world matrix (column-major, 16 floats).
+
+Events arrive in world space. The damage model reads the vehicle's pose at that moment, hands the shell its matrix (the shell converts the event itself) and tests each part at the point of its box nearest the event, found in the body frame. =lrg_vehicle_damage_sync_pose()= moves the shell under the vehicle between events; call it once per fixed step after =lrg_vehicle_update()= so that the drawn shell and the bounds the world finds the vehicle by follow it (inside a world the step calls it too).
+
+The X axis follows =LrgVehicle=: wheel 0 of =lrg_vehicle_setup_standard_wheels()=, which that function calls front left, is at -X, negative steering turns towards -X, and =left_door= is the door at -X. Drawn in a right-handed world with Y up and +Z forward (raylib's), -X is on the driver's right. The names are the vehicle's, not the renderer's; =examples/vehicle-damage.c= labels by what is seen.
+
+*** The shell
+:PROPERTIES:
+:CUSTOM_ID: concepts-shell
+:END:
+The game supplies its own =LrgDeformableMesh= (=lrg_vehicle_damage_new()=), or =lrg_vehicle_damage_new_box_body()= builds one for a game without art: a subdivided box derived from the wheels' footprint (or from explicit half extents), standing on the vehicle's position, denting like sheet metal on its frame (an effective 6 mm plate, dent radius 0.5 m) and never tearing. Do not add the shell to a destruction world yourself: the damage model feeds it.
+
+A crash reaches both vehicles through one event (the world delivers by area), so for one of them the event points away from its body. A blow can only push a shell in: an impact whose direction points away from the middle of the body is handed to the shell turned round.
+
+Draw the shell with =lrg_deformable_mesh_draw (lrg_vehicle_damage_get_body (damage))= or from its arrays. It is one mesh and cannot hide the region of a part that came off; a game that wants a hole there draws from the arrays and skips the triangles inside the boxes of detached parts, as the example does.
+
+*** Parts
+:PROPERTIES:
+:CUSTOM_ID: concepts-parts
+:END:
+A part is a named box in the body frame with a health in joules (=lrg_vehicle_damage_add_part()=). For every event, the energy that reaches the box's nearest point (=lrg_damage_event_energy_at()=; for a projectile, the point of the flight line nearest the box's centre), after the material's multiplier and hardness (=lrg_destruction_material_effective_damage()=), is taken from the part's health. Parts are served in the order they were added.
+
+| Flag | At 0 health |
+|------+-------------|
+| =LRG_VEHICLE_PART_DETACHABLE= | the part leaves: =part-detached=, a debris body when the world has a dynamics world |
+| =LRG_VEHICLE_PART_CRITICAL= | the vehicle is disabled: =disabled=, engine power 0 |
+| =LRG_VEHICLE_PART_FUEL= | an explosion is queued into the world, once: =fuel-exploded= |
+| =LRG_VEHICLE_PART_WHEEL= | (with a wheel index) the wheel's grip is gone; its health drives that wheel's grip all along |
+
+=lrg_vehicle_damage_add_default_parts()= lays the usual zones out in the shell's bounding box:
+
+| Part | Health | Flags | Box (fractions of the shell's half extents; X, Y, Z) |
+|------+--------+-------+------------------------------------------------------|
+| =front_bumper= | 60 kJ | detachable | -1 .. 1, -1 .. -0.2, 0.9 .. 1 |
+| =rear_bumper= | 60 kJ | detachable | -1 .. 1, -1 .. -0.2, -1 .. -0.9 |
+| =hood= | 90 kJ | detachable | -0.9 .. 0.9, 0.6 .. 1, 0.4 .. 0.9 |
+| =left_door= | 80 kJ | detachable | -1 .. -0.8, -0.6 .. 0.6, -0.35 .. 0.35 |
+| =right_door= | 80 kJ | detachable | 0.8 .. 1, -0.6 .. 0.6, -0.35 .. 0.35 |
+| =roof= | 120 kJ | none | -0.9 .. 0.9, 0.6 .. 1, -0.6 .. 0.4 |
+| =engine= | 250 kJ | critical | -0.6 .. 0.6, -0.6 .. 0.5, 0.4 .. 0.85 |
+| =fuel_tank= | 150 kJ | fuel | -0.5 .. 0.5, -0.9 .. -0.3, -0.85 .. -0.5 |
+| =wheel_0= .. | 70 kJ | detachable, wheel | round each wheel's offset: half width + 5 cm, the radius, the radius |
+
+For scale: a 1200 kg car into a wall at 10 m/s is a 60 kJ blow; the "metal" preset takes blunt energy at 1.0 and has a hardness of 2 kJ (weaker shares do nothing).
+
+*** Loose parts
+:PROPERTIES:
+:CUSTOM_ID: concepts-loose
+:END:
+A detachable part that fails becomes a dynamic box of its own size in the destruction world's dynamics world (layer =LRG_PHYSICS_LAYER_DEBRIS=, 5 % of the box's volume in metal, 2 .. 150 kg), turned like the vehicle, moving with it plus the push of the event that broke it (at most 8 m/s) and a small pop upwards. It is announced with =LrgDestructible::debris-spawned=, so the world's [[file:debris.org][debris manager]] owns it from then on (lifetime, budget, settling) under the vehicle's id and the part's index as its tag. =lrg_vehicle_damage_get_part_transform()= follows it while its body lives.
+
+Without a dynamics world (or outside a world) nothing is spawned: =part-detached= carries =G_MAXUINT= as the body and the game spawns its own loose part from =lrg_vehicle_damage_get_part_transform()= and =lrg_vehicle_get_velocity()=.
+
+*** Handling
+:PROPERTIES:
+:CUSTOM_ID: concepts-handling
+:END:
+=lrg_vehicle_damage_get_handling()= fills an =LrgVehicleHandling=, a pure function of the parts' health and detached flags. With f the health fraction of a part and loss = 1 - f:
+
+| Field | Value |
+|-------+-------|
+| =engine_power= | 1 - 0.6 loss of the weakest critical part; 0 when disabled |
+| =top_speed= | (1 - 0.5 engine loss) (1 - 0.5 mean wheel loss), at least 0.3 |
+| =brake= | 1 - 0.75 mean wheel loss |
+| =steering_range= | 1 - 0.4 mean loss of the steering wheels |
+| =wheel_grip[i]= | 1 - 0.5 loss of wheel i's part; 0.15 once it failed |
+| =steering_pull= | sum over parts of side x loss x weight (front wheel 0.3, rear wheel 0.12, other parts off the centre line 0.05), side = -1 at -X, +1 at +X; within -0.8 .. 0.8 |
+| =drag= | 0.08 per detached panel + 0.15 per failed wheel |
+
+Every factor is written 1 - k loss, so an undamaged vehicle has factors of exactly 1 and a pull and drag of exactly 0.
+
+=lrg_vehicle_damage_apply_handling()= pushes them through the vehicle's public setters: acceleration x engine power, maximum speed x top speed / (1 + drag), braking x brake, maximum steering angle x steering range, each wheel's friction x its grip. Each value is the *baseline* times the factor (the baseline is remembered by the first apply or by =lrg_vehicle_damage_capture_baseline()=), computed in double and rounded once, so applying any number of times gives the same vehicle and a repaired one has its old values bit for bit. The steering pull has no setter to go to: steer through =lrg_vehicle_damage_set_steering()=, which adds it to the driver's input. =LrgVehicle='s arcade model does not read wheel friction for its motion; the grip is there for games (and wheel models) that do.
+
+A disabled vehicle keeps a top speed (it rolls out) and has no acceleration. =LrgVehicleDamage= does not touch =lrg_vehicle_damage()= / =lrg_vehicle_is_destroyed()= (a destroyed =LrgVehicle= stops updating at once); connect =disabled= if the game wants that.
+
+*** Crashes
+:PROPERTIES:
+:CUSTOM_ID: concepts-crashes
+:END:
+=LrgVehicle= has no collision detection; the game finds the crash and calls =lrg_vehicle_damage_report_collision (damage, point, normal, speed, other_mass)=. It becomes an impact event with momentum mu v and energy mu v² / 2, mu = m M / (m + M) the reduced mass (the vehicle's own mass against something that does not move, =other_mass= 0), reaching #LrgVehicleDamage:impact-radius (1.2 m) from the hit point with quadratic falloff. Crashes below #LrgVehicleDamage:min-collision-speed (2 m/s) are ignored. In a world the event is queued and delivered at the next =lrg_destruction_world_step()= (to everything within its reach: report a crash between two vehicles of one world once, on either); outside a world it is applied at once.
+
+*** Repair
+:PROPERTIES:
+:CUSTOM_ID: concepts-repair
+:END:
+=lrg_vehicle_damage_repair_part()= gives one part its health back and puts it back on (its debris piece and body are removed; a repaired fuel tank is armed again). =lrg_vehicle_damage_repair_all()= is =lrg_destructible_restore()= (every part, the shell straightened, loose parts removed) plus the handling applied again when it was applied before. =lrg_vehicle_damage_damage_part()= damages one part directly, with everything a failing part does.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_vehicle_damage_new (id, vehicle, body, material)= | Damage model with the game's shell (or none); no parts yet |
+| =lrg_vehicle_damage_new_box_body (id, vehicle, material, half_extents, subdivisions, error)= | Box shell, body offset and default parts |
+| =lrg_vehicle_damage_get_vehicle()=, =_get_body()= | The vehicle; the shell for drawing |
+| =lrg_vehicle_damage_set_body_offset()=, =_get_body_offset()= | The body frame's origin in the vehicle's frame |
+| =lrg_vehicle_damage_sync_pose()=, =_get_transform()= | Move the shell under the vehicle; the body-to-world matrix |
+| =lrg_vehicle_damage_add_part (name, min, max, health, flags, wheel_index, error)= | A zone; returns its index or -1 |
+| =lrg_vehicle_damage_add_default_parts()= | The usual zones; returns how many were added |
+| =lrg_vehicle_damage_get_n_parts()=, =_get_part_name()=, =_find_part()= | The part list |
+| =lrg_vehicle_damage_get_part_health (name)=, =_get_part_max_health (name)=, =_get_part_fraction (index)= | Health in J (-1 unknown); 0 .. 1 |
+| =lrg_vehicle_damage_get_part_flags()=, =_get_part_box()=, =_is_part_detached()= | By index |
+| =lrg_vehicle_damage_get_part_transform (index, matrix, half_extents)= | Where the part is now (its loose body, else on the vehicle) |
+| =lrg_vehicle_damage_damage_part (name, joules)= | Direct damage |
+| =lrg_vehicle_damage_get_total_integrity()= | Summed health / summed maximum |
+| =lrg_vehicle_damage_is_disabled()=, =_is_fuel_exploded()= | Flags |
+| =lrg_vehicle_damage_get_handling (out)= | The multipliers |
+| =lrg_vehicle_damage_capture_baseline()=, =_apply_handling()=, =_reset_handling()= | Baselines; push; write the baselines back and forget them |
+| =lrg_vehicle_damage_set_steering (steering)= | =lrg_vehicle_set_steering()= plus the pull |
+| =lrg_vehicle_damage_report_collision (point, normal, speed, other_mass)= | A crash as an impact event |
+| =lrg_vehicle_damage_repair_part (name)=, =_repair_all()= | Repair |
+| =lrg_vehicle_handling_copy()=, =_free()= | The boxed struct |
+
+Properties: =min-collision-speed= (2 m/s), =impact-radius= (1.2 m), =fuel-explosion-radius= (6 m), =fuel-explosion-energy= (400 kJ). Signals: =part-detached (index, body_id)=, =fuel-exploded (event)=, =disabled=; plus =state-changed= and =debris-spawned= of the interface. Limits: =LRG_VEHICLE_DAMAGE_MAX_PARTS= (64), =LRG_VEHICLE_DAMAGE_MAX_WHEELS= (8).
+
+The coarse state (=lrg_destructible_get_state()=): intact; damaged (a part lost health or the shell is dented); broken (a part failed); destroyed (disabled).
+
+** Units
+:PROPERTIES:
+:CUSTOM_ID: units
+:END:
+Metres, kilograms, seconds, joules. Part health is effective damage in J. =LrgVehicle= speeds are "units per second": treat a unit as a metre, or scale the speed you report.
+
+** Determinism, state and threads
+:PROPERTIES:
+:CUSTOM_ID: determinism
+:END:
+Nothing reads a clock or a random number; the pose's trigonometry uses the deterministic =lrg_det_sin()= / =lrg_det_cos()=; parts are served in the order they were added. The fuel blast's seed derives from the event that broke the tank (=lrg_damage_event_derive_seed()=), a reported crash's from its own numbers.
+
+The state (=LrgSimStateful=, saved by the world with every destructible) holds each part's health and detached flag, the fuel flag, for every loose part with a body its pose, velocities and rest state (never its id), and the shell's own state. A load checks everything first (magic, version, part count, each health within its part's range, only failed detachable parts loose, finite poses) and loads the shell before touching anything, so a refused state leaves the vehicle as it was (=LRG_DESTRUCTION_ERROR_CORRUPT=). Then the loose bodies are built again where they were and handed to the debris pieces the manager kept (=lrg_debris_manager_rebind_piece()=), and the handling is applied again when it was applied before. Parts, baselines, properties and the vehicle itself are configuration, not state: add the parts before the first save, and save the vehicle's own pose and velocity with the game.
+
+What a load guarantees:
+
+- The state round-trips byte for byte (loose parts' orientations included: the dynamics world renormalises orientations, and the input that normalises to the saved bits is searched for).
+- Peers that load the same state go on alike tick for tick, whatever each did before the load (loose bodies are removed last part first and rebuilt first part first, so they get the same dynamics slots).
+- A run that loaded goes on exactly like one that never loaded while the loose parts are in the air or asleep. A loose part that is still rocking on the ground at the moment of the load is rebuilt with the same pose, velocity and rest counters, but the dynamics world's contact cache for it is no part of any state and starts empty: that part's pose can differ in the last bits afterwards. The vehicle's own state (health, flags, dents) is exact either way.
+
+One thread owns a damage model, its vehicle and its world.
+
+** A worked example
+:PROPERTIES:
+:CUSTOM_ID: example
+:END:
+A car with the box shell in a world, one fixed step, and a crash report. =examples/vehicle-damage.c= is the whole program.
+
+#+begin_src c
+/* a vehicle with four wheels, its damage model with a box shell and the
+ * default parts, in @world */
+static LrgVehicleDamage *
+car_new (LrgDestructionWorld *world,
+         LrgVehicle         **vehicle_out)
+{
+	g_autoptr(LrgVehicle) vehicle = lrg_vehicle_new ();
+	g_autoptr(GError)     error = NULL;
+	LrgVehicleDamage     *damage;
+
+	lrg_vehicle_setup_standard_wheels (vehicle, 2.5f, 1.6f, 0.35f);
+	lrg_vehicle_set_position (vehicle, 0.0f, 0.35f, 0.0f);
+	damage = lrg_vehicle_damage_new_box_body ("car", vehicle, NULL, NULL, 12, &error);
+	if (damage == NULL || !lrg_destruction_world_add (world, LRG_DESTRUCTIBLE (damage), &error))
+		g_error ("%s", error->message);
+	/* remember the undamaged acceleration, top speed, brakes, grip */
+	lrg_vehicle_damage_apply_handling (damage);
+	*vehicle_out = vehicle;   /* the damage model holds the reference */
+	return damage;
+}
+
+/* one fixed step of the game */
+static void
+car_step (LrgDestructionWorld *world,
+          LrgDynamicsWorld    *dynamics,
+          LrgVehicleDamage    *damage,
+          gfloat               throttle,
+          gdouble              steering,
+          gdouble              dt)
+{
+	LrgVehicle *vehicle = lrg_vehicle_damage_get_vehicle (damage);
+
+	lrg_vehicle_set_throttle (vehicle, throttle);
+	lrg_vehicle_damage_set_steering (damage, steering);   /* adds the pull */
+	lrg_vehicle_update (vehicle, (gfloat) dt);
+	lrg_vehicle_damage_sync_pose (damage);
+
+	lrg_dynamics_world_step (dynamics, (gfloat) dt, NULL, NULL);   /* loose parts */
+	lrg_destruction_world_step (world, dt);                        /* queued crashes and blasts */
+	lrg_vehicle_damage_apply_handling (damage);                    /* what the damage leaves */
+}
+
+/* the game found a head-on crash into a wall at @speed */
+static void
+car_hit_wall (LrgVehicleDamage *damage,
+              gdouble           speed)
+{
+	gfloat  m[16];
+	gdouble point[3];
+	gdouble into[3];
+	guint   k;
+
+	/* the middle of the nose: 2 m along the body frame's Z axis */
+	lrg_vehicle_damage_get_transform (damage, m);
+	for (k = 0; k < 3; k++)
+	{
+		point[k] = (gdouble) (m[12 + k] + 2.0f * m[8 + k]);
+		into[k] = -(gdouble) m[8 + k];
+	}
+	lrg_vehicle_damage_report_collision (damage, point, into, speed, 0.0);
+}
+#+end_src
+
+Reacting to what fails, and a HUD line:
+
+#+begin_src c
+static void
+on_part_detached (LrgVehicleDamage *damage,
+                  guint             index,
+                  guint             body_id,
+                  gpointer          user_data)
+{
+	g_message ("%s came off%s", lrg_vehicle_damage_get_part_name (damage, index),
+	           body_id == G_MAXUINT ? " (no dynamics world: spawn it yourself)" : "");
+}
+
+static void
+on_disabled (LrgVehicleDamage *damage,
+             gpointer          user_data)
+{
+	g_message ("the engine is dead");
+}
+
+static void
+car_watch (LrgVehicleDamage *damage)
+{
+	g_signal_connect (damage, "part-detached", G_CALLBACK (on_part_detached), NULL);
+	g_signal_connect (damage, "disabled", G_CALLBACK (on_disabled), NULL);
+}
+
+static gchar *
+car_hud_line (LrgVehicleDamage *damage)
+{
+	LrgVehicleHandling h;
+
+	lrg_vehicle_damage_get_handling (damage, &h);
+	return g_strdup_printf ("integrity %.0f %%  engine %.0f %%  pull %+.2f",
+	                        100.0 * lrg_vehicle_damage_get_total_integrity (damage), 100.0 * h.engine_power,
+	                        h.steering_pull);
+}
+#+end_src
+
+A vehicle with its own zones instead of the defaults (a truck's cab and a tank trailer):
+
+#+begin_src c
+static LrgVehicleDamage *
+truck_new (LrgVehicle        *vehicle,
+           LrgDeformableMesh *cab_mesh)
+{
+	const gdouble     cab_lo[3] = { -1.2, 0.0, 2.0 };
+	const gdouble     cab_hi[3] = { 1.2, 2.4, 4.0 };
+	const gdouble     motor_lo[3] = { -0.8, 0.2, 3.0 };
+	const gdouble     motor_hi[3] = { 0.8, 1.2, 3.9 };
+	const gdouble     tank_lo[3] = { -1.2, 0.8, -5.0 };
+	const gdouble     tank_hi[3] = { 1.2, 3.0, 1.5 };
+	LrgVehicleDamage *damage = lrg_vehicle_damage_new ("truck", vehicle, cab_mesh, NULL);
+
+	lrg_vehicle_damage_add_part (damage, "cab", cab_lo, cab_hi, 300.0e3, LRG_VEHICLE_PART_NONE, 0, NULL);
+	lrg_vehicle_damage_add_part (damage, "motor", motor_lo, motor_hi, 400.0e3, LRG_VEHICLE_PART_CRITICAL, 0, NULL);
+	lrg_vehicle_damage_add_part (damage, "tank", tank_lo, tank_hi, 500.0e3, LRG_VEHICLE_PART_FUEL, 0, NULL);
+	g_object_set (damage, "fuel-explosion-radius", 15.0, "fuel-explosion-energy", 5.0e6, NULL);
+	return damage;
+}
+#+end_src
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: limits
+:END:
+- Crashes are the game's to detect; =LrgVehicle= has no collision shape. The damage model is not a dynamics body either (loose parts are, the vehicle is not), and a vehicle that is itself a dynamics body bound to the damage model (=lrg_destruction_world_bind_body()=, contact damage) has not been tried.
+- The shell is one mesh: no per-part hiding (draw from the arrays to cut holes). A shell that tears (a custom shell with a tear fracture) disables the vehicle.
+- A part is one axis-aligned box in the body frame; a projectile is tested at one point per part (the flight line's point nearest the box's centre).
+- One event reaches every vehicle within its radius with its full energy at each one's nearest point: two cars in a crash each take the reduced-mass energy.
+- The steering pull is added to the input, not to the physics; =LrgVehicle= does not use wheel friction for its motion.
+- At most 64 parts and 8 wheel parts; parts cannot be removed.
+- A loose part still in contact and awake at the moment of a state load can differ in the last bits from a run that never loaded (see [[#determinism][above]]).
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-vehicle-damage.c= (headless):
+
+| Test | Checks |
+|------+--------|
+| =/vehicle-damage/default-parts= | the twelve default parts, their flags and boxes; an undamaged vehicle's handling is exactly 1 |
+| =/vehicle-damage/add-part= | parts-only vehicles, the body offset, bounds, duplicate and invalid parts, the part limit, explicit box shells |
+| =/vehicle-damage/front-impact= | a front crash dents the front and not the rear, lowers the bumper more than the hood, then detaches the bumper |
+| =/vehicle-damage/local-frame= | a moved, turned, pitched vehicle takes the same damage in its own frame; the matrix; a shot through one door |
+| =/vehicle-damage/detach= | a detachable part leaves once, without a world; repair puts it back |
+| =/vehicle-damage/detach-debris= | one debris piece per loose part (owner, tag, body), it falls and lies; repair and world restore remove it |
+| =/vehicle-damage/engine-disable= | engine power falls, then the vehicle is disabled once; pushed into the vehicle |
+| =/vehicle-damage/fuel-explosion= | the blast is queued once, reaches a neighbour and not a bystander; a repaired tank is armed again |
+| =/vehicle-damage/steering-pull= | the pull's sign for either front wheel, rear wheels and doors; the car turns that way on the road |
+| =/vehicle-damage/wheel-loss= | grip, brakes, top speed and drag after losing a wheel; the boxed handling |
+| =/vehicle-damage/handling-baselines= | apply is idempotent (1000 times), 50 damage/repair rounds restore exact baselines, reset, a new baseline |
+| =/vehicle-damage/collision-threshold= | the speed threshold, the reduced mass, a missing normal, the impact radius, queueing in a world |
+| =/vehicle-damage/shared-crash= | one report damages both vehicles and both shells go in |
+| =/vehicle-damage/world-routing= | a near blast damages, a far one does not; the world follows a vehicle that drove off; restore |
+| =/vehicle-damage/state/round-trip= | two runs agree tick by tick; a byte-exact round trip mid-damage; peers that load the same state agree; a fresh vehicle loads a save |
+| =/vehicle-damage/state/loaded-like-unloaded= | a run that loaded (parts in the air, parts asleep) equals one that never did |
+| =/vehicle-damage/state/handling-follows= | a load pushes the loaded handling |
+| =/vehicle-damage/state/refused= | every truncation, a wrong magic, an impossible health, another part list and another shell are refused and change nothing |
+
+=vehicle-damage --self-test= runs the example's script headless twice (equal checksums every frame) and checks its outcome.
+
+** Screenshots
+:PROPERTIES:
+:CUSTOM_ID: screenshots
+:END:
+Taken with =vehicle-damage --frames N --screenshot FILE= (the scripted sequence, fixed steps).
+
+Before the first crash (frame 40):
+
+[[file:../../examples/images/vehicle-damage-before.png]]
+
+After the first crash (frame 112): both shells dented, the zones near the hit have lost health, nothing has come off yet:
+
+[[file:../../examples/images/vehicle-damage-impact.png]]
+
+After five crashes (frame 800): the red car's bumper and hood and the blue car's door lie on the ground, the HUD shows the failed zones:
+
+[[file:../../examples/images/vehicle-damage-wrecked.png]]
+
+After a mine took a front wheel (frame 1160): the car leans on the missing corner and, with the steering held straight, turns away from straight ahead (the dashed line):
+
+[[file:../../examples/images/vehicle-damage-limp.png]]

@@ -1,0 +1,332 @@
+#+title: Authoritative Destruction Replication
+#+description: LrgMmoDestructionReplicator and LrgMmoDestructionReplica: an MMO server owns the destructible world and sends each viewer budgeted pages of damage events or state snapshots for what is near it, so late joiners and far viewers get the destroyed world they should see at a bounded cost. Concepts, API, wire format and bounds, stepping contract, limits, tests.
+#+authors: Zach Podbielniak
+#+categories: mmo destruction networking
+#+created: 2026-12-18T04:40:00-06:00
+#+updated: 2026-12-18T04:40:00-06:00
+#+version: 0.17.0
+
+* Authoritative destruction replication
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication
+:END:
+[[file:../destruction/net-replay.org][Destruction over the network]] describes deterministic peers: every peer simulates everything from the same events. An MMO server works the other way round. It owns the world, and each client is sent only what is near its player. =LrgMmoDestructionReplicator= does for destructibles what [[file:index.org][LrgMmoReplicator]] does for entities: per-viewer acknowledged baselines, budgeted pages as =GVariant= values, the same pending page until it is acknowledged, counters. =LrgMmoDestructionReplica= is the client side: it takes those pages as untrusted network input and applies them to the client's own =LrgDestructionWorld=.
+
+Both worlds are built from the same level, so they hold the same destructibles under the same ids. The server never sends geometry: it sends, per destructible, either the damage events the viewer lacks (128 bytes each) or the destructible's whole =LrgSimStateful= state (a snapshot).
+
+[[file:../../examples/images/destruction-replication-lagging.png]]
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-concepts
+:END:
+- *Revision.* Every change of a destructible gives it the next value of the replicator's change counter. Revision 0 is "as the level loaded it". Only destructibles that ever changed have a record on the server; ten thousand intact walls cost nothing.
+- *Run.* The replicator keeps, per destructible, the damage events that changed it, in order, with the revision each one produced. The run starts at a base revision. A viewer whose acknowledged revision is the base or the revision of one of the events lies /on the run/ and can be sent the events after it. =max-events-per-destructible= (default 64) bounds a run: when it overflows, the older half is dropped and the base moves up.
+- *Unexplained change.* A change no event explains ends the run: a state change during a step (a collapse), a restore, a host edit announced with =lrg_mmo_destruction_replicator_mark_changed()=, or state that moved with time and was found by =lrg_mmo_destruction_replicator_refresh()=. The destructible gets a new revision that only a snapshot reaches.
+- *Snapshot.* The destructible's =LrgSimStateful= bytes at its current revision, serialized once per revision and shared by every page that carries it.
+- *Baseline.* Per viewer, a flat table of (destructible, acknowledged revision). A page changes it only when the viewer acknowledges that page's sequence.
+- *Interest.* A destructible is in a viewer's range when its bounds box lies within the viewer's radius (2D destructibles are measured in XY). What is out of range is not sent and stays on the client as it last was.
+
+** What a page holds, and in which order
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-page-order
+:END:
+=lrg_mmo_destruction_replicator_build_page (viewer, x, y, z, radius, budget, &more, &error)= returns the viewer's next page:
+
+1. *Removals* first: the ids of destructibles that left the server's world since the viewer's last acknowledged page, whatever the radius, as many as fit. A page still full of removals carries no updates.
+2. The *focus* (=lrg_mmo_destruction_replicator_set_focus()=), when it changed, is in range and fits.
+3. The *round-robin head*: the changed destructible in range that comes next after the last head served (in order of first change). This is what makes the paging fair: every changed destructible becomes head within as many pages as there are candidates. When the head was crowded off a page by the focus or by removals, it goes before the focus on the next page.
+4. The *rest, nearest first* (among equally near ones the most changed first), while they fit.
+
+For each destructible the update is the missing events when the viewer lies on the run and the events are not larger than the last snapshot taken of that destructible; otherwise it is a snapshot. A run longer than the page is split: the page carries a prefix and =more= is set. A snapshot that does not fit is skipped for a later page, with one exception that keeps a huge state from starving forever: *a snapshot that fits no page of this budget is sent alone*, in a page as large as it needs (the lone-snapshot case, only on an otherwise empty page). A state larger than =max-snapshot-bytes= is never sent; the debug log names it.
+
+The same page is returned until =lrg_mmo_destruction_replicator_acknowledge (viewer, sequence)=; position and budget are ignored for a pending page. A page that carries nothing is not kept pending (acknowledging it succeeds and does nothing), so the next request is answered with what happened since.
+
+** Time: events, drift and the stepping contract
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-stepping
+:END:
+An event applied to the same state gives the same state on both sides (seeds come from the event and the destructible's id). What differs between destructible types is whether the state also moves /between/ events.
+
+- *Event-determined* destructibles (=LrgDeformableMesh=, heightfield terrain, anything whose state changes only in =apply_damage=): the client is exact after every page, from events alone.
+- *Time-dependent* destructibles (=LrgDestructibleMesh=: stress solving, clusters falling, pieces in flight; anything with a =step= that changes state): the state moves in the steps after a hit. The server finds that with =lrg_mmo_destruction_replicator_refresh()=, which compares each recently changed destructible's state checksum with the one taken right after its last event (on the world's =event-applied= signal, before any destructible steps). A difference is an unexplained change: new revision, snapshot.
+
+The server's loop is therefore: apply or queue damage, =lrg_destruction_world_step()=, =lrg_mmo_destruction_replicator_refresh()=, then build pages. A destructible whose checksum stood still over a step is at rest and is not checked again until its next change. Until a refresh has found it at rest, a new hit on it in a later tick does not continue its run (something may have moved in between, and a client that replayed both events back to back would hit a structure that has not moved yet): viewers get a snapshot.
+
+*How the client steps.* The replica applies a page when it arrives: events go to their one destructible with =lrg_destructible_apply_damage()=, snapshots are loaded with =lrg_sim_stateful_load_state()=. The client steps its own world and dynamics as it likes; no tick alignment with the server is needed. Right after a page, every destructible the page updated by snapshot (or by events, when the viewer's copy was exact before) holds exactly the server's state of the revision the page names. Between pages a time-dependent destructible runs ahead on its own simulation, which is the same code from the same state, so it looks right; the next snapshot corrects it, and when the server's copy rests the last snapshot makes the checksums equal.
+
+*Event grace.* A snapshot of a collapsing building is tens of kilobytes; its cause is 128 bytes. With =event-grace= (default 30 ticks) the events of a run that has just been ended by drift are still sent to viewers that lack them, for that many ticks after the last event; the page says more remains, and the snapshot follows. The viewer sees the hit one round trip after it happened and simulates the collapse itself until the snapshot corrects it. =event-grace= 0 sends only what is exact.
+
+*The client never originates damage.* Set the client world's =contact-damage= to =FALSE= and do not call =lrg_destruction_world_apply_damage()= on it for replicated destructibles: the server's contact damage arrives as events and snapshots like all other damage.
+
+** One event, several destructibles
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-multi-target
+:END:
+=LrgDestructionWorld= delivers one event to every destructible it reaches and emits =damaged= once per destructible it changed. The replicator records the event in each of those destructibles' runs, and the replica applies each copy to that one destructible only (never through the client world, which would deliver it to all of them again). A blast on three walls is three 128-byte records on the wire, one per wall, and a viewer that sees only one of the walls gets only that wall's copy.
+
+Because events bypass the client world's delivery, the client world's own =damaged= signal is not emitted for them. Connect effects to =LrgMmoDestructionReplica::damaged= (destructible, event, result) and rebuild derived data on =LrgMmoDestructionReplica::snapshot-applied=. The world's grid index picks up changed bounds on a state change and on every =lrg_destruction_world_step()=.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-api
+:END:
+*** Server: =LrgMmoDestructionReplicator= (=src/mmo/lrg-mmo-destruction-replicator.h=)
+| Function | What it does |
+|----------+--------------|
+| =lrg_mmo_destruction_replicator_new (world, zone)= | Binds to the authoritative world; create it before the first damage |
+| =_get_world()=, =_get_zone()= | The world and the zone id written into every page |
+| =_get_revision (id)= | A destructible's revision (0: unchanged or unknown) |
+| =_get_retained_events (id)= | The length of its run |
+| =_mark_changed (id)= | A change no event explains: new revision, snapshot |
+| =_remove (id)= | Announces a destructible that left the world (after =lrg_destruction_world_remove()=) |
+| =_refresh()= | After each step: finds changed destructibles that left without =_remove()= and state that moved with time; returns how many |
+| =_set_focus (viewer, id)= | The destructible sent first to a viewer; =NULL= clears |
+| =_build_page (viewer, x, y, z, radius, budget, &more, &error)= | The viewer's next page (or its pending one) |
+| =_acknowledge (viewer, sequence, &error)= | Advances the baseline by the pending page |
+| =_forget (viewer)= | Drops a disconnected viewer |
+| =_get_viewer_revision (viewer, id)= | What a viewer acknowledged |
+| =_get_counters (&pages, &events, &snapshots, &encodings, &bytes)= | Work since creation; =snapshots - encodings= snapshots were shared |
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =world=, =zone= | | construct-only |
+| =max-events-per-destructible= | 64 | Run length; 0 retains nothing (snapshots only) |
+| =max-snapshot-bytes= | 8 MiB | Larger states are never sent |
+| =max-viewers= | 4096 | Viewers with a baseline |
+| =track-drift= | =TRUE= | Checksums after events and in =_refresh()=; turn off for worlds that are never stepped or only hold event-determined destructibles |
+| =event-grace= | 30 | Ticks a run's events are still sent after drift ended it; 0: exact only |
+
+*** Client: =LrgMmoDestructionReplica= (=src/mmo/lrg-mmo-destruction-replica.h=)
+| Function | What it does |
+|----------+--------------|
+| =lrg_mmo_destruction_replica_new (world, zone)= | Binds to the client's world |
+| =_get_world()=, =_get_zone()= | |
+| =_apply_page (page, &sequence, &error)= | Validates everything, then applies all or nothing; returns the sequence to acknowledge |
+| =_apply_bytes (bytes, &sequence, &error)= | The same for the bytes as received |
+| =_get_revision (id)= | The server revision this copy is at |
+| =_get_last_sequence()=, =_get_server_tick()= | Of the last page applied |
+| =_reset()= | Forgets revisions and sequence (reconnect, server restart); restore the world first |
+| =_get_counters (&pages, &events, &snapshots, &rejected)= | |
+
+Signals: =damaged (destructible, event, result)=, =snapshot-applied (destructible, revision)=, =removed (id)=; all emitted after the whole page is in. Property =max-snapshot-bytes= (default 8 MiB): keep it at least the server's.
+
+** Wire format
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-wire
+:END:
+A page is a =GVariant= of type =LRG_MMO_DESTRUCTION_PAGE_TYPE=, ="(ustta(sytttay)as)"=, sent as its serialized bytes (=g_variant_get_data_as_bytes()=; GVariant's serialization is little-endian here and its normal form is checked on receipt).
+
+| Field | Type | Meaning |
+|-------+------+---------|
+| version | =u= | =LRG_MMO_DESTRUCTION_PROTOCOL_VERSION=, 1. Any change of layout or meaning bumps it; a replica refuses other versions |
+| zone | =s= | The replicator's zone id (1 to 128 bytes); a replica refuses other zones |
+| sequence | =t= | Unique and increasing per replicator, never 0 |
+| server tick | =t= | The server world's tick when the page was built (information only) |
+| updates | =a(sytttay)= | In the order to apply |
+| removals | =as= | Ids of destructibles that left the server's world |
+
+One update:
+
+| Field | Type | Meaning |
+|-------+------+---------|
+| id | =s= | Destructible id, 1 to =LRG_MMO_DESTRUCTION_MAX_ID_LENGTH= (255) bytes |
+| kind | =y= | =LRG_MMO_DESTRUCTION_UPDATE_EVENTS= (0) or =LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT= (1) |
+| base | =t= | Events: the revision the client must hold. Snapshot: 0 |
+| revision | =t= | The revision the client holds after applying the update |
+| check | =t= | 64-bit FNV-1a of the payload |
+| payload | =ay= | Events: n × 128-byte records of =lrg_damage_event_to_bytes()= (each with its own magic, version and checksum, [[file:../destruction/damage-event.org][layout]]). Snapshot: the destructible's =LrgSimStateful= bytes, in the format of its type (and of =LRG_DESTRUCTION_FORMAT_VERSION=) |
+
+The payload checksums detect damage on the wire; they are not authentication. Run pages over a transport that authenticates the server (a byte flipped in a sequence, tick or revision field yields another valid page).
+
+*** Bounds
+- Budget: =LRG_MMO_DESTRUCTION_MIN_BUDGET= (1024) to =LRG_MMO_DESTRUCTION_MAX_BUDGET= (64 MiB) bytes. The serialized page never exceeds the budget except for the lone snapshot, whose page is at most =max-snapshot-bytes= + 512 bytes.
+- Budget accounting is conservative: 48 bytes + the zone for the page, 64 bytes + id + payload per update, 8 bytes + id per removal (GVariant alignment and framing offsets never need more).
+- A replica refuses pages with more than 65536 updates, removals or events in one update, and snapshots over its =max-snapshot-bytes=.
+- Ids longer than 255 bytes are not replicated.
+- The removal list grows by one entry per removed destructible for the replicator's life (every future viewer is told). Do not register another destructible under a removed id.
+
+** What the replica checks
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-validation
+:END:
+Before anything changes: the variant's type and normal form; version; zone; a nonzero sequence; counts; every id (length, known to the client's world for updates, no id twice in a page, no id both removed and updated); every payload's FNV-1a; kinds; for events the size (a multiple of 128), =base= equal to the revision the replica holds, =revision= beyond it by at least the number of events, and every record (=lrg_damage_event_new_from_bytes()=: size, magic, version, checksum, field ranges); for snapshots a zero base, a revision newer than the replica's and the size limit.
+
+Then the updates are applied in page order. The state of every destructible the page touches is saved first; when an event or a snapshot load fails (the destructible's own loader validates the snapshot bytes), every touched destructible is put back and the page is refused. A refused page changes nothing: not the world, not the revisions, not the sequence. A page whose sequence was already applied succeeds without doing anything and asks for the same acknowledgement (the acknowledgement was lost).
+
+The cost of this all-or-nothing rule is one state save per destructible a page touches.
+
+** A worked example
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-example
+:END:
+The server: one replicator per zone, refreshed after every step.
+
+#+begin_src c
+static LrgMmoDestructionReplicator *replicator;
+
+static void
+zone_start (LrgDestructionWorld *world)
+{
+	/* before the first damage: everything is at revision 0 now */
+	replicator = lrg_mmo_destruction_replicator_new (world, "stormhold");
+}
+
+static void
+zone_tick (LrgDestructionWorld *world,
+           LrgDynamicsWorld    *dynamics)
+{
+	lrg_dynamics_world_step (dynamics, 1.0f / 60.0f, NULL, NULL);
+	lrg_destruction_world_step (world, 1.0 / 60.0);
+	/* what moved without being hit gets a new revision */
+	lrg_mmo_destruction_replicator_refresh (replicator);
+}
+
+/* called at the viewer's send rate (10 Hz, say), with its bandwidth budget */
+static GBytes *
+zone_page_for (guint64       viewer,
+               const gdouble position[3],
+               guint         budget)
+{
+	g_autoptr(GError)   error = NULL;
+	g_autoptr(GVariant) page = NULL;
+
+	page = lrg_mmo_destruction_replicator_build_page (replicator, viewer, position[0], position[1], position[2],
+	                                                  150.0, budget, NULL, &error);
+	if (page == NULL)
+	{
+		g_printerr ("page: %s\n", error->message);
+		return NULL;
+	}
+	/* the same page comes back until the viewer's acknowledgement arrives */
+	return g_variant_get_data_as_bytes (page);
+}
+
+static void
+zone_ack_from (guint64 viewer,
+               guint64 sequence)
+{
+	/* a late or repeated acknowledgement is refused, harmlessly */
+	lrg_mmo_destruction_replicator_acknowledge (replicator, viewer, sequence, NULL);
+}
+
+static void
+zone_viewer_left (guint64 viewer)
+{
+	lrg_mmo_destruction_replicator_forget (replicator, viewer);
+}
+#+end_src
+
+The client: its own copy of the level, a replica, effects on the replica's signals.
+
+#+begin_src c
+static void
+on_replicated_damage (LrgMmoDestructionReplica *replica,
+                      LrgDestructible          *destructible,
+                      const LrgDamageEvent     *event,
+                      const LrgDamageResult    *result,
+                      gpointer                  user_data)
+{
+	/* dust, sound, decals: what the world's own damaged signal would drive */
+}
+
+static LrgMmoDestructionReplica *
+client_start (LrgDestructionWorld *world)
+{
+	LrgMmoDestructionReplica *replica = lrg_mmo_destruction_replica_new (world, "stormhold");
+
+	/* a replica never originates damage */
+	g_object_set (world, "contact-damage", FALSE, NULL);
+	g_signal_connect (replica, "damaged", G_CALLBACK (on_replicated_damage), NULL);
+	return replica;
+}
+
+/* returns the sequence to send back, 0 when the page was refused */
+static guint64
+client_received (LrgMmoDestructionReplica *replica,
+                 GBytes                   *wire)
+{
+	g_autoptr(GError) error = NULL;
+	guint64           sequence = 0;
+
+	if (!lrg_mmo_destruction_replica_apply_bytes (replica, wire, &sequence, &error))
+		g_debug ("page refused: %s", error->message);
+	return sequence;
+}
+
+static void
+client_reconnect (LrgMmoDestructionReplica *replica)
+{
+	/* the server forgot this viewer: start from the level again */
+	lrg_destruction_world_restore_all (lrg_mmo_destruction_replica_get_world (replica));
+	lrg_mmo_destruction_replica_reset (replica);
+}
+#+end_src
+
+=examples/destruction-replication.c= runs both in one process with a simulated line (latency, loss, a byte budget): =destruction-replication --self-test= checks that the client converges, that what is out of its range stays untouched and that a late joiner catches up.
+
+[[file:../../examples/images/destruction-replication-converged.png]]
+
+Client A converged on the house and the tower; the garden wall, out of its 9 m interest range, is still whole on its screen.
+
+[[file:../../examples/images/destruction-replication-late-joiner.png]]
+
+Client B joined long after the last shell, with a 40 m range: three snapshots, and it holds the server's world.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-cost
+:END:
+- An event costs the server one 128-byte record per destructible it changed and, with =track-drift=, one state checksum per destructible it changed.
+- =_refresh()= costs one state checksum per destructible that is not at rest, plus one id lookup per destructible that ever changed (to find removals).
+- A build costs the world's grid query for the viewer's box, one bounds read and one baseline lookup per changed destructible in it, a sort of the candidates, and the bytes of the page. It serializes a snapshot only when a page is about to carry it and none exists for that revision; a snapshot that did not fit last time is not serialized again just to find that out.
+- An acknowledgement costs the page's own entries.
+- Memory: per changed destructible at most =max-events-per-destructible= × 136 bytes and one cached snapshot; per viewer about 26 bytes per changed destructible it acknowledged (16-byte entries in a table kept at most 5/8 full), plus its pending page.
+
+** Determinism and threads
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-determinism
+:END:
+One thread owns a replicator and its world; one thread owns a replica and its world. Page contents depend only on the order of calls: candidates are ordered by distance, change count and order of first change, never by memory layout or hash-table order, and removals found by =_refresh()= are recorded in order of first change. The same session twice gives the same pages byte for byte (=/mmo-destruction/determinism=). Do not build pages from inside a handler of the world's destruction signals: a delivery is then half recorded.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-limits
+:END:
+- *The level's membership is the host's.* The replicator replicates state and removals, not creation: a destructible added to the server's world at run time must be created on the clients by the game's own message before pages mention it (an unknown id refuses the page).
+- *Damage applied past the world* (=lrg_destructible_apply_damage()= called directly on the server) is seen only when it changes the coarse state, and then as an unexplained change. Use the world, or call =_mark_changed()=.
+- *An event that changes a destructible's state without its result saying so* (no energy absorbed, no pieces, no state change) is not recorded as an event; with =track-drift= the next refresh sees the changed checksum and sends a snapshot.
+- *Debris records are not part of a destructible's state.* The =LrgDebrisManager= keeps each loose piece's age, sleep time and settled flag in its own state, which is saved with the world, not with the destructible. After a snapshot of an =LrgDestructibleMesh= the client's rebuilt pieces keep the debris records the client already had (matched by owner and tag) or start a new debris life. Their motion is the server's at that instant; their lifetime clock is the client's. A late joiner's checksum for such a destructible therefore equals the server's only once the client's own debris manager has settled or removed those pieces (seconds), without any further page.
+- *=LrgVoxelDestructible=*: its =LrgSimStateful= state is the damage map, the counters and the pieces in flight; the voxels themselves live in the =LrgVoxelWorld=, which has its own state. Events should replicate like any other destructible's (the client's voxel world is edited by applying them; not exercised by this module's tests); a snapshot does not carry the voxel edits, so a late joiner or a viewer that fell off the run does not get the holes. Replicating voxel worlds needs the changed chunks sent with the snapshot; there is no per-destructible API for that yet.
+- *Checked types.* =LrgDeformableMesh= (events and snapshots, exact) and =LrgDestructibleMesh= (events with grace, snapshots, exact at rest) are exercised by the test and the example. The 2D destructibles and the heightfield terrain save self-contained state and should behave like them, but are not covered by this module's tests.
+- *Stop and wait.* One page is in flight per viewer; the next is built when the acknowledgement arrives. The update rate of a viewer is at most one page per round trip.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-tests
+:END:
+=tests/test-mmo-destruction-replicator.c= (headless):
+
+| Test | What it checks |
+|------+----------------|
+| =basics=, =viewer-limit= | Construction, getters, properties, argument errors, =max-viewers= |
+| =near-viewer-gets-events= | Events for what is near, nothing for what is far, counters, the empty page |
+| =far-viewer-then-near= | Nothing while far; events while retained, a snapshot after the run moved on |
+| =late-joiner= | 400 hits replaced by 27 snapshots; quiet destructibles as their events |
+| =pending-until-ack= | The same page until acknowledged, wrong acknowledgements, duplicates on the client |
+| =budget=, =oversized-state=, =split-events= | Pages within the budget, the lone snapshot, =max-snapshot-bytes=, a run split over pages |
+| =order-and-focus=, =fairness= | Head, nearest first, focus first; a huge focus that changes every page starves nobody |
+| =shared-encodings= | 40 snapshots sent, 4 serialized |
+| =removal=, =forget= | Removals first and to late viewers; reconnecting without and with a reset |
+| =multi-target= | One blast, three destructibles, each hit once; a narrow viewer gets one copy |
+| =drift=, =event-grace=, =unexplained-change= | Settling found by refresh, at rest again, the conservative new run, fresh events before the snapshot, restore, =mark_changed=, damage past the world |
+| =hostile-pages= | Wrong types, every truncation, every single-byte flip, 19 forged pages, corrupted event records behind a fixed checksum, an oversized snapshot: refused with the client unchanged |
+| =rollback= | A destructible that refuses its event or its snapshot: the page's earlier updates are undone |
+| =deformable-mesh= | A real =LrgDeformableMesh= followed blow by blow, and by a late joiner |
+| =determinism=, =fuzz= | A seeded session (damage, wide blasts, steps, restores, removals, moves, late joins, reconnects, lost pages, lost acknowledgements) twice gives the same pages; 40 sessions end in equal worlds (=LRG_TEST_FUZZ_ROUNDS= sets the number of sessions) |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-see-also
+:END:
+[[file:index.org][The MMO module]] (entity replication, "Replication contract and bounds"), [[file:../destruction/net-replay.org][destruction over the network]] (deterministic peers), [[file:../destruction/destruction-world.org][the destruction world]], [[file:../destruction/damage-event.org][damage events]].

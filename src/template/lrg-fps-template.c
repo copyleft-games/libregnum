@@ -8,6 +8,8 @@
 #include "config.h"
 
 #include "lrg-fps-template.h"
+#include "lrg-weapon-damage.h"
+#include "../core/lrg-detmath-private.h"
 #include "../lrg-log.h"
 
 #include <graylib.h>
@@ -84,6 +86,12 @@ typedef struct
     gboolean fire_pressed;
     gboolean fire_secondary;
     gboolean reload_pressed;
+
+    /* Environment damage (0.17): all unused while destruction_world is NULL */
+    LrgDestructionWorld *destruction_world;
+    LrgWeaponDamage     *weapon_damage;     /* never NULL */
+    gboolean             step_destruction;
+    guint64              shot_count;        /* shots fired at a world: the shot seed */
 } LrgFPSTemplatePrivate;
 
 G_DEFINE_TYPE_WITH_PRIVATE (LrgFPSTemplate, lrg_fps_template,
@@ -106,6 +114,9 @@ enum
     PROP_HEAD_BOB_ENABLED,
     PROP_HEAD_BOB_INTENSITY,
     PROP_CROSSHAIR_VISIBLE,
+    PROP_DESTRUCTION_WORLD,
+    PROP_WEAPON_DAMAGE,
+    PROP_STEP_DESTRUCTION,
     N_PROPS
 };
 
@@ -122,6 +133,7 @@ enum
     SIGNAL_DAMAGED,
     SIGNAL_DIED,
     SIGNAL_POSTURE_CHANGED,
+    SIGNAL_ENVIRONMENT_HIT,
     N_SIGNALS
 };
 
@@ -158,6 +170,11 @@ lrg_fps_template_real_on_fire (LrgFPSTemplate *self,
 
     priv->ammo--;
     g_signal_emit (self, signals[SIGNAL_FIRED], 0, is_primary);
+
+    /* The primary fire also damages the environment when a destruction
+     * world is set (nothing happens without one) */
+    if (is_primary && priv->destruction_world != NULL)
+        lrg_fps_template_shoot_environment (self);
 
     return TRUE;
 }
@@ -663,9 +680,56 @@ lrg_fps_template_draw_ui (LrgGame3DTemplate *template)
     LRG_GAME_3D_TEMPLATE_CLASS (lrg_fps_template_parent_class)->draw_ui (template);
 }
 
+/*
+ * The fixed step: the parent's, then one step of the destruction world
+ * (queued damage, stress, falling pieces) when the template owns its
+ * stepping. A game that steps its dynamics world does so before chaining
+ * up, so physics runs before destruction as the destruction world expects.
+ */
+static void
+lrg_fps_template_fixed_update (LrgGameTemplate *template,
+                               gdouble          fixed_delta)
+{
+    LrgFPSTemplate *self;
+    LrgFPSTemplatePrivate *priv;
+    LrgGameTemplateClass *parent_class;
+
+    self = LRG_FPS_TEMPLATE (template);
+    priv = lrg_fps_template_get_instance_private (self);
+    parent_class = LRG_GAME_TEMPLATE_CLASS (lrg_fps_template_parent_class);
+
+    if (parent_class->fixed_update != NULL)
+        parent_class->fixed_update (template, fixed_delta);
+
+    if (priv->destruction_world != NULL && priv->step_destruction)
+        lrg_destruction_world_step (priv->destruction_world, fixed_delta);
+}
+
 /* ==========================================================================
  * GObject Implementation
  * ========================================================================== */
+
+static void
+lrg_fps_template_dispose (GObject *object)
+{
+    LrgFPSTemplate *self = LRG_FPS_TEMPLATE (object);
+    LrgFPSTemplatePrivate *priv = lrg_fps_template_get_instance_private (self);
+
+    g_clear_object (&priv->destruction_world);
+
+    G_OBJECT_CLASS (lrg_fps_template_parent_class)->dispose (object);
+}
+
+static void
+lrg_fps_template_finalize (GObject *object)
+{
+    LrgFPSTemplate *self = LRG_FPS_TEMPLATE (object);
+    LrgFPSTemplatePrivate *priv = lrg_fps_template_get_instance_private (self);
+
+    g_clear_pointer (&priv->weapon_damage, lrg_weapon_damage_free);
+
+    G_OBJECT_CLASS (lrg_fps_template_parent_class)->finalize (object);
+}
 
 static void
 lrg_fps_template_set_property (GObject      *object,
@@ -715,6 +779,37 @@ lrg_fps_template_set_property (GObject      *object,
             break;
         case PROP_CROSSHAIR_VISIBLE:
             lrg_fps_template_set_crosshair_visible (self, g_value_get_boolean (value));
+            break;
+        case PROP_DESTRUCTION_WORLD:
+            {
+                LrgFPSTemplatePrivate *priv = lrg_fps_template_get_instance_private (self);
+
+                g_set_object (&priv->destruction_world, g_value_get_object (value));
+            }
+            break;
+        case PROP_WEAPON_DAMAGE:
+            {
+                LrgFPSTemplatePrivate *priv = lrg_fps_template_get_instance_private (self);
+                const LrgWeaponDamage *damage = g_value_get_boxed (value);
+
+                /* NULL or an invalid weapon keeps the current one */
+                if (damage != NULL && lrg_weapon_damage_validate (damage, NULL))
+                {
+                    lrg_weapon_damage_free (priv->weapon_damage);
+                    priv->weapon_damage = lrg_weapon_damage_copy (damage);
+                }
+                else
+                {
+                    lrg_debug (LRG_LOG_DOMAIN_TEMPLATE, "weapon-damage: invalid value ignored");
+                }
+            }
+            break;
+        case PROP_STEP_DESTRUCTION:
+            {
+                LrgFPSTemplatePrivate *priv = lrg_fps_template_get_instance_private (self);
+
+                priv->step_destruction = g_value_get_boolean (value);
+            }
             break;
         default:
             G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -771,6 +866,15 @@ lrg_fps_template_get_property (GObject    *object,
         case PROP_CROSSHAIR_VISIBLE:
             g_value_set_boolean (value, priv->crosshair_visible);
             break;
+        case PROP_DESTRUCTION_WORLD:
+            g_value_set_object (value, priv->destruction_world);
+            break;
+        case PROP_WEAPON_DAMAGE:
+            g_value_set_boxed (value, priv->weapon_damage);
+            break;
+        case PROP_STEP_DESTRUCTION:
+            g_value_set_boolean (value, priv->step_destruction);
+            break;
         default:
             G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -797,9 +901,12 @@ lrg_fps_template_class_init (LrgFPSTemplateClass *klass)
     object_class->set_property = lrg_fps_template_set_property;
     object_class->get_property = lrg_fps_template_get_property;
     object_class->constructed = lrg_fps_template_constructed;
+    object_class->dispose = lrg_fps_template_dispose;
+    object_class->finalize = lrg_fps_template_finalize;
 
     /* Override parent virtuals */
     template_class->pre_update = lrg_fps_template_pre_update;
+    template_class->fixed_update = lrg_fps_template_fixed_update;
     template_3d_class->draw_ui = lrg_fps_template_draw_ui;
 
     /* Set up class virtuals */
@@ -883,6 +990,48 @@ lrg_fps_template_class_init (LrgFPSTemplateClass *klass)
                               TRUE,
                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
+    /**
+     * LrgFPSTemplate:destruction-world:
+     *
+     * The destruction world the weapon damages. %NULL (the default)
+     * turns environment damage off: the template then behaves exactly
+     * as it did before 0.17.
+     *
+     * Since: 0.17
+     */
+    properties[PROP_DESTRUCTION_WORLD] =
+        g_param_spec_object ("destruction-world", NULL, NULL,
+                             LRG_TYPE_DESTRUCTION_WORLD,
+                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgFPSTemplate:weapon-damage:
+     *
+     * What one primary shot does to the environment (default: the
+     * "rifle" preset). Setting %NULL or an invalid value keeps the
+     * current one.
+     *
+     * Since: 0.17
+     */
+    properties[PROP_WEAPON_DAMAGE] =
+        g_param_spec_boxed ("weapon-damage", NULL, NULL,
+                            LRG_TYPE_WEAPON_DAMAGE,
+                            G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgFPSTemplate:step-destruction:
+     *
+     * Whether the template steps #LrgFPSTemplate:destruction-world once
+     * per fixed update (after the parent's fixed update). Turn it off
+     * when the game steps the world itself.
+     *
+     * Since: 0.17
+     */
+    properties[PROP_STEP_DESTRUCTION] =
+        g_param_spec_boolean ("step-destruction", NULL, NULL,
+                              TRUE,
+                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
     g_object_class_install_properties (object_class, N_PROPS, properties);
 
     /* Signals */
@@ -941,6 +1090,26 @@ lrg_fps_template_class_init (LrgFPSTemplateClass *klass)
                       G_SIGNAL_RUN_LAST,
                       0, NULL, NULL, NULL,
                       G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_INT);
+
+    /**
+     * LrgFPSTemplate::environment-hit:
+     * @self: the template
+     * @event: the damage event that was queued
+     *
+     * Emitted once for every damage event a shot queued on
+     * #LrgFPSTemplate:destruction-world, after it was queued (the
+     * damage is applied at the world's next step): tracers, muzzle
+     * flashes, impact effects at the event's position.
+     *
+     * Since: 0.17
+     */
+    signals[SIGNAL_ENVIRONMENT_HIT] =
+        g_signal_new ("environment-hit",
+                      G_TYPE_FROM_CLASS (klass),
+                      G_SIGNAL_RUN_LAST,
+                      0, NULL, NULL, NULL,
+                      G_TYPE_NONE, 1,
+                      LRG_TYPE_DAMAGE_EVENT | G_SIGNAL_TYPE_STATIC_SCOPE);
 }
 
 static void
@@ -985,6 +1154,11 @@ lrg_fps_template_init (LrgFPSTemplate *self)
     priv->head_bob_timer = 0.0f;
 
     priv->crosshair_visible = TRUE;
+
+    priv->destruction_world = NULL;
+    priv->weapon_damage = lrg_weapon_damage_new ();
+    priv->step_destruction = TRUE;
+    priv->shot_count = 0;
 }
 
 /* ==========================================================================
@@ -1372,4 +1546,58 @@ void lrg_fps_template_set_crosshair_visible (LrgFPSTemplate *self, gboolean visi
     g_return_if_fail (LRG_IS_FPS_TEMPLATE (self));
     priv = lrg_fps_template_get_instance_private (self);
     priv->crosshair_visible = visible;
+}
+
+/* ==========================================================================
+ * Environment damage
+ * ========================================================================== */
+
+guint
+lrg_fps_template_shoot_environment (LrgFPSTemplate *self)
+{
+    LrgFPSTemplatePrivate *priv;
+    g_autoptr(GPtrArray) events = NULL;
+    gdouble origin[3];
+    gdouble direction[3];
+    gdouble yaw;
+    gdouble pitch;
+    gdouble cos_pitch;
+    guint64 seed;
+    guint i;
+
+    g_return_val_if_fail (LRG_IS_FPS_TEMPLATE (self), 0);
+
+    priv = lrg_fps_template_get_instance_private (self);
+    if (priv->destruction_world == NULL)
+        return 0;
+
+    /* The muzzle is the eye: the feet plus the current eye height
+     * (without head bob, which is only a camera effect) */
+    origin[0] = (gdouble)priv->pos_x;
+    origin[1] = (gdouble)priv->pos_y + (gdouble)priv->current_height;
+    origin[2] = (gdouble)priv->pos_z;
+
+    /* The aim line is the camera's forward vector: the same yaw/pitch
+     * convention as LrgGame3DTemplate's camera, with trigonometry that
+     * gives the same bits on every machine */
+    yaw = (gdouble)lrg_game_3d_template_get_yaw (LRG_GAME_3D_TEMPLATE (self)) * (LRG_DET_PI / 180.0);
+    pitch = (gdouble)lrg_game_3d_template_get_pitch (LRG_GAME_3D_TEMPLATE (self)) * (LRG_DET_PI / 180.0);
+    cos_pitch = lrg_det_cos (pitch);
+    direction[0] = cos_pitch * lrg_det_sin (yaw);
+    direction[1] = lrg_det_sin (pitch);
+    direction[2] = cos_pitch * lrg_det_cos (yaw);
+
+    /* One seed per shot: Weyl sequence of the shot counter */
+    priv->shot_count++;
+    seed = priv->shot_count * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+
+    events = lrg_weapon_damage_fire (priv->weapon_damage, priv->destruction_world,
+                                     origin, direction, 1.0, seed, 0, NULL);
+    if (events == NULL)
+        return 0;
+
+    for (i = 0; i < events->len; i++)
+        g_signal_emit (self, signals[SIGNAL_ENVIRONMENT_HIT], 0, g_ptr_array_index (events, i));
+
+    return events->len;
 }

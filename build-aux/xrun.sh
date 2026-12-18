@@ -123,7 +123,11 @@ main () {
 		set -- timeout "${timeout_s}" "$@"
 	fi
 
-	if command -v xvfb-run >/dev/null 2>&1
+	# xvfb-run alone proves nothing: a same-named wrapper for another
+	# display server (a headless Wayland compositor, say) sets no DISPLAY,
+	# and with WAYLAND_DISPLAY unset below GLFW then finds no display at
+	# all. Take this branch only when the Xvfb server itself is installed.
+	if command -v xvfb-run >/dev/null 2>&1 && command -v Xvfb >/dev/null 2>&1
 	then
 		xvfb-run -a -s "-screen 0 ${size}x24 -noreset" \
 			env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 "${xdg_env[@]}" "$@"

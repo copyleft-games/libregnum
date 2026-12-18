@@ -10,6 +10,16 @@ Last updated: 2026-12-13
 
 ## Recently Shipped
 
+### v0.17.0: systems on top of destruction
+
+- **Fire and heat** (`src/destruction/lrg-fire-*`): `LrgFireSystem`, a sparse heat grid over a destruction world; fuel from `LrgFireProfile` presets per material; burning cells queue thermal damage through the normal damage path; wind, extinguishing, budgets, `LrgSimStateful`; flame and smoke drawing. Example `destruction-fire`.
+- **Build and destroy** (`src/building/lrg-building-destruction.*`): placed buildings become load-bearing members of one `LrgDestructibleStructure`; join queue, integrity, repair, support rule, save/load. Example `destruction-builder`. Fixed in passing: `lrg_placement_system_confirm()` was annotated (transfer none) while it returns a caller-owned reference (now transfer full, as its test always assumed), `lrg_placement_system_demolish_at()` could return a freed pointer, `lrg_build_grid_clear()` emitted no `building-removed`.
+- **AI** (`src/ai/lrg-destruction-sense.*`, `lrg-breach-planner.*`, `lrg-bt-destruction.*`): blackboard facts from a destruction world (heard blasts, lost cover, unsafe structures, changed paths), a breach planner that prices obstacles by material, four behaviour-tree leaves (`.rbt` types `heard_blast`, `cover_intact`, `is_unsafe`, `breach`). Example `destruction-ai`.
+- **Vehicles** (`src/vehicle/lrg-vehicle-damage.*`): `LrgVehicleDamage`, an `LrgDestructible` with a denting shell, parts with health that detach as debris, fuel tank explosion, handling derived from part health, exact repair. Example `vehicle-damage`.
+- **MMO** (`src/mmo/lrg-mmo-destruction-replica*`): `LrgMmoDestructionReplicator` / `LrgMmoDestructionReplica`, per-viewer pages of damage events or state snapshots under a byte budget, validated as untrusted input on the client. Example `destruction-replication`.
+- **Procgen and templates** (`src/procgen/lrg-procgen-structure.*`, `src/template/lrg-weapon-damage.*`): grids and seeded multi-storey buildings as standing destructible meshes; `LrgWeaponDamage` presets and a `destruction-world` property on the FPS, third-person and 2D shooter templates. Example `destruction-procgen`.
+- **Known gaps**: obstacles and fuel outside meshes are bounding boxes (the `LrgDestructible` interface has no occupancy query); voxel destructibles do not replicate their voxels; snapshots carry no debris records; no per-member restore on `LrgDestructibleStructure` (repair re-adds the part).
+
 ### v0.16.0: destructible environments (`src/destruction/`)
 
 - One damage model for every environment: `LrgDestructionMaterial` (nine presets, `.rdmat`), `LrgDamageEvent` (explosion, impact, projectile, crush, slice; 128-byte records), the `LrgDestructible` interface and `LrgDestructionWorld` (routing, queueing, contact damage, event log, rollback state), debris budgets and default effects (dust, shards, decals, synthesized sound, shake).

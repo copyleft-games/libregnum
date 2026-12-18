@@ -363,7 +363,8 @@ lrg_placement_system_get_current_definition (LrgPlacementSystem *self);
  * Does NOT deduct resources - that should be handled by the caller
  * after receiving the placement-confirmed signal.
  *
- * Returns: (transfer none) (nullable): The placed building, or %NULL on failure
+ * Returns: (transfer full) (nullable): The placed building (the grid holds
+ *   its own reference; unref this one), or %NULL on failure
  *
  * Since: 1.0
  */
@@ -378,7 +379,8 @@ lrg_placement_system_confirm (LrgPlacementSystem *self);
  * Confirms placement and stays in placement mode for the same building.
  * Useful for placing multiple of the same building type.
  *
- * Returns: (transfer none) (nullable): The placed building, or %NULL on failure
+ * Returns: (transfer full) (nullable): The placed building (the grid holds
+ *   its own reference; unref this one), or %NULL on failure
  *
  * Since: 1.0
  */
@@ -409,6 +411,10 @@ lrg_placement_system_start_demolition (LrgPlacementSystem *self);
  * Demolishes the building at the given grid position.
  *
  * Returns: (transfer none) (nullable): The demolished building, or %NULL
+ *
+ * The grid no longer holds the building; the system keeps it alive until
+ * the next demolition (or until it is disposed), so take a reference to
+ * keep it longer.
  *
  * Since: 1.0
  */

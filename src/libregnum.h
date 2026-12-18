@@ -459,6 +459,7 @@
 #include "procgen/lrg-procgen-drunkard.h"
 #include "procgen/lrg-procgen-noise.h"
 #include "procgen/lrg-procgen-dungeon.h"
+#include "procgen/lrg-procgen-structure.h"
 
 /* AI module */
 #include "ai/lrg-blackboard.h"
@@ -473,6 +474,9 @@
 #include "ai/lrg-decider.h"
 #include "ai/lrg-decision-brain.h"
 #include "ai/lrg-bt-judgment.h"
+#include "ai/lrg-breach-planner.h"
+#include "ai/lrg-destruction-sense.h"
+#include "ai/lrg-bt-destruction.h"
 
 /* Physics module */
 #include "physics/lrg-collision-info.h"
@@ -565,6 +569,10 @@
 #include "destruction/lrg-destructible.h"
 #include "destruction/lrg-debris-manager.h"
 #include "destruction/lrg-destruction-world.h"
+#include "destruction/lrg-fire-profile.h"
+#include "destruction/lrg-fire-system.h"
+#include "mmo/lrg-mmo-destruction-replicator.h"
+#include "mmo/lrg-mmo-destruction-replica.h"
 #include "destruction/lrg-destruction-effects.h"
 #include "destruction/lrg-stress-solver.h"
 #include "destruction/lrg-destructible-mesh.h"
@@ -865,6 +873,7 @@
 #include "building/lrg-building-instance.h"
 #include "building/lrg-build-grid.h"
 #include "building/lrg-placement-system.h"
+#include "building/lrg-building-destruction.h"
 #include "building/lrg-placement-ghost.h"
 #include "building/lrg-building-ui.h"
 
@@ -877,6 +886,7 @@
 #include "vehicle/lrg-road.h"
 #include "vehicle/lrg-road-network.h"
 #include "vehicle/lrg-traffic-agent.h"
+#include "vehicle/lrg-vehicle-damage.h"
 
 /* Particles module (Phase 3) */
 #include "particles/lrg-particle.h"
@@ -1146,6 +1156,7 @@
 #include "template/lrg-top-down-template.h"
 #include "template/lrg-tycoon-template.h"
 #include "template/lrg-racing-2d-template.h"
+#include "template/lrg-weapon-damage.h"
 #include "template/lrg-fps-template.h"
 #include "template/lrg-third-person-template.h"
 #include "template/lrg-racing-3d-template.h"

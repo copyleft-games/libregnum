@@ -39,6 +39,12 @@ CASES=(
 	'voxel-model-viewer|--self-test --out OUT|voxel-model-viewer-report.yaml knight.vox knight.qb knight.rvoxel knight.rvoxel.bin'
 	'game-destruction|--self-test|'
 	'destruction-2d|--self-test|'
+	'destruction-builder|--self-test|'
+	'vehicle-damage|--self-test|'
+	'destruction-procgen|--self-test|'
+	'destruction-replication|--self-test|'
+	'destruction-fire|--self-test|'
+	'destruction-ai|--self-test|'
 )
 
 run_case () {

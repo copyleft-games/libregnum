@@ -142,6 +142,8 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-damage-event.h \
 	src/destruction/lrg-destructible.h \
 	src/destruction/lrg-debris-manager.h \
+	src/destruction/lrg-fire-profile.h \
+	src/destruction/lrg-fire-system.h \
 	src/destruction/lrg-destruction-world.h \
 	src/destruction/lrg-destruction-effects.h \
 	src/destruction/lrg-stress-solver.h \
@@ -402,6 +404,7 @@ PUBLIC_HEADERS := \
 	src/procgen/lrg-procgen-drunkard.h \
 	src/procgen/lrg-procgen-noise.h \
 	src/procgen/lrg-procgen-dungeon.h \
+	src/procgen/lrg-procgen-structure.h \
 	src/ai/lrg-blackboard.h \
 	src/ai/lrg-bt-node.h \
 	src/ai/lrg-bt-composite.h \
@@ -414,6 +417,9 @@ PUBLIC_HEADERS := \
 	src/ai/lrg-decider.h \
 	src/ai/lrg-decision-brain.h \
 	src/ai/lrg-bt-judgment.h \
+	src/ai/lrg-breach-planner.h \
+	src/ai/lrg-destruction-sense.h \
+	src/ai/lrg-bt-destruction.h \
 	src/physics/lrg-collision-info.h \
 	src/physics/lrg-rigid-body.h \
 	src/physics/lrg-rope.h \
@@ -467,6 +473,8 @@ PUBLIC_HEADERS := \
 	src/dlc/lrg-map-pack.h \
 	src/mmo/lrg-mmo-realm.h \
 	src/mmo/lrg-mmo-replicator.h \
+	src/mmo/lrg-mmo-destruction-replicator.h \
+	src/mmo/lrg-mmo-destruction-replica.h \
 	src/mmo/lrg-mmo-group.h \
 	src/mmo/lrg-mmo-simulation.h \
 	src/mmo/lrg-mmo-content.h \
@@ -610,6 +618,7 @@ PUBLIC_HEADERS := \
 	src/building/lrg-building-instance.h \
 	src/building/lrg-build-grid.h \
 	src/building/lrg-placement-system.h \
+	src/building/lrg-building-destruction.h \
 	src/building/lrg-placement-ghost.h \
 	src/building/lrg-building-ui.h \
 	src/vehicle/lrg-wheel.h \
@@ -620,6 +629,7 @@ PUBLIC_HEADERS := \
 	src/vehicle/lrg-road.h \
 	src/vehicle/lrg-road-network.h \
 	src/vehicle/lrg-traffic-agent.h \
+	src/vehicle/lrg-vehicle-damage.h \
 	src/particles/lrg-particle.h \
 	src/particles/lrg-particle-pool.h \
 	src/particles/lrg-particle-emitter.h \
@@ -853,6 +863,7 @@ PUBLIC_HEADERS := \
 	src/template/lrg-top-down-template.h \
 	src/template/lrg-tycoon-template.h \
 	src/template/lrg-racing-2d-template.h \
+	src/template/lrg-weapon-damage.h \
 	src/template/lrg-fps-template.h \
 	src/template/lrg-third-person-template.h \
 	src/template/lrg-racing-3d-template.h \
@@ -1043,6 +1054,8 @@ SOURCES := \
 	src/destruction/lrg-damage-event.c \
 	src/destruction/lrg-destructible.c \
 	src/destruction/lrg-debris-manager.c \
+	src/destruction/lrg-fire-profile.c \
+	src/destruction/lrg-fire-system.c \
 	src/destruction/lrg-destruction-world.c \
 	src/destruction/lrg-destruction-effects.c \
 	src/destruction/lrg-stress-solver.c \
@@ -1311,6 +1324,7 @@ SOURCES := \
 	src/procgen/lrg-procgen-drunkard.c \
 	src/procgen/lrg-procgen-noise.c \
 	src/procgen/lrg-procgen-dungeon.c \
+	src/procgen/lrg-procgen-structure.c \
 	src/ai/lrg-blackboard.c \
 	src/ai/lrg-bt-node.c \
 	src/ai/lrg-bt-composite.c \
@@ -1323,6 +1337,9 @@ SOURCES := \
 	src/ai/lrg-decider.c \
 	src/ai/lrg-decision-brain.c \
 	src/ai/lrg-bt-judgment.c \
+	src/ai/lrg-breach-planner.c \
+	src/ai/lrg-destruction-sense.c \
+	src/ai/lrg-bt-destruction.c \
 	src/physics/lrg-collision-info.c \
 	src/physics/lrg-rigid-body.c \
 	src/physics/lrg-rope.c \
@@ -1378,6 +1395,8 @@ SOURCES := \
 	src/net/lrg-net-buffer.c \
 	src/mmo/lrg-mmo-realm.c \
 	src/mmo/lrg-mmo-replicator.c \
+	src/mmo/lrg-mmo-destruction-replicator.c \
+	src/mmo/lrg-mmo-destruction-replica.c \
 	src/mmo/lrg-mmo-group.c \
 	src/mmo/lrg-mmo-simulation.c \
 	src/mmo/lrg-mmo-content.c \
@@ -1523,6 +1542,7 @@ SOURCES := \
 	src/building/lrg-building-instance.c \
 	src/building/lrg-build-grid.c \
 	src/building/lrg-placement-system.c \
+	src/building/lrg-building-destruction.c \
 	src/building/lrg-placement-ghost.c \
 	src/building/lrg-building-ui.c \
 	src/vehicle/lrg-wheel.c \
@@ -1533,6 +1553,7 @@ SOURCES := \
 	src/vehicle/lrg-road.c \
 	src/vehicle/lrg-road-network.c \
 	src/vehicle/lrg-traffic-agent.c \
+	src/vehicle/lrg-vehicle-damage.c \
 	src/particles/lrg-particle.c \
 	src/particles/lrg-particle-pool.c \
 	src/particles/lrg-particle-emitter.c \
@@ -1766,6 +1787,7 @@ SOURCES := \
 	src/template/lrg-top-down-template.c \
 	src/template/lrg-tycoon-template.c \
 	src/template/lrg-racing-2d-template.c \
+	src/template/lrg-weapon-damage.c \
 	src/template/lrg-fps-template.c \
 	src/template/lrg-third-person-template.c \
 	src/template/lrg-racing-3d-template.c \
