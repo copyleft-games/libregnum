@@ -463,6 +463,156 @@ lrg_voxel_block_registry_get_atlas (LrgVoxelBlockRegistry *self,
                                     guint                 *out_tiles_y);
 
 /**
+ * LRG_VOXEL_FACING_NORTH:
+ *
+ * Facing 0: the block's front (its `neg-z` tiles, `front:` in YAML)
+ * looks towards -Z. Facings turn clockwise seen from above (+X east,
+ * +Z south): 1 looks towards +X, 2 towards +Z, 3 towards -X.
+ *
+ * Since: 0.20
+ */
+#define LRG_VOXEL_FACING_NORTH (0)
+
+/**
+ * LRG_VOXEL_FACING_EAST:
+ *
+ * Facing 1: the front looks towards +X.
+ *
+ * Since: 0.20
+ */
+#define LRG_VOXEL_FACING_EAST (1)
+
+/**
+ * LRG_VOXEL_FACING_SOUTH:
+ *
+ * Facing 2: the front looks towards +Z.
+ *
+ * Since: 0.20
+ */
+#define LRG_VOXEL_FACING_SOUTH (2)
+
+/**
+ * LRG_VOXEL_FACING_WEST:
+ *
+ * Facing 3: the front looks towards -X.
+ *
+ * Since: 0.20
+ */
+#define LRG_VOXEL_FACING_WEST (3)
+
+/**
+ * lrg_voxel_block_registry_set_facing:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: the block (not air)
+ * @facing: whether the block turns its side tiles with its state
+ * @shift: where the two facing bits sit in the block state (0..14)
+ *
+ * A facing block reads a facing (#LRG_VOXEL_FACING_NORTH ..
+ * #LRG_VOXEL_FACING_WEST) from bits @shift and @shift + 1 of each
+ * voxel's block state and draws its four side tiles turned by it: its
+ * tiles describe facing 0, front (`neg-z`) towards -Z. Top and bottom
+ * tiles stay. Facing bits are not part of the state a variant is looked
+ * up by (lrg_voxel_block_registry_get_variant() masks them), so a "lit"
+ * variant keeps turning with its block. Bumps the revision.
+ *
+ * Since: 0.20
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_facing (LrgVoxelBlockRegistry *self,
+                                     guint16                id,
+                                     gboolean               facing,
+                                     guint                  shift);
+
+/**
+ * lrg_voxel_block_registry_get_facing:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @out_shift: (out) (optional): the facing bits' position in the state
+ *
+ * Returns: whether block @id is a facing block
+ *
+ * Since: 0.20
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_block_registry_get_facing (LrgVoxelBlockRegistry *self,
+                                     guint16                id,
+                                     guint                 *out_shift);
+
+/**
+ * lrg_voxel_block_registry_facing_of:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @state: a block state of @id
+ *
+ * Returns: the facing (0..3) a voxel of (@id, @state) is drawn with; 0
+ *   for blocks that do not face
+ *
+ * Since: 0.20
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_block_registry_facing_of (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    guint16                state);
+
+/**
+ * lrg_voxel_block_registry_state_with_facing:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @state: a block state of @id
+ * @facing: the facing to store (0..3)
+ *
+ * Returns: @state with its facing bits replaced by @facing, or @state
+ *   unchanged for blocks that do not face
+ *
+ * Since: 0.20
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_block_registry_state_with_facing (LrgVoxelBlockRegistry *self,
+                                            guint16                id,
+                                            guint16                state,
+                                            guint                  facing);
+
+/**
+ * lrg_voxel_facing_toward:
+ * @dx: X of a horizontal direction
+ * @dz: Z of a horizontal direction
+ *
+ * The facing whose front looks along (@dx, @dz), the larger component
+ * winning (ties go to X). A block placed by someone looking along
+ * (lx, lz) usually faces them: lrg_voxel_facing_toward (-lx, -lz).
+ *
+ * Returns: a facing, 0..3
+ *
+ * Since: 0.20
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_facing_toward (gdouble dx,
+                         gdouble dz);
+
+/**
+ * lrg_voxel_facing_source_face:
+ * @facing: a facing, 0..3
+ * @face: the face of the voxel in the world
+ *
+ * Which of the block's own faces (as its tiles describe facing 0) shows
+ * on world face @face when the block has @facing: the four side faces
+ * turn, top, bottom and %LRG_VOXEL_FACE_NONE stay.
+ *
+ * Returns: the block face drawn there
+ *
+ * Since: 0.20
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelFace
+lrg_voxel_facing_source_face (guint        facing,
+                              LrgVoxelFace face);
+
+/**
  * lrg_voxel_block_registry_set_variant:
  * @self: an #LrgVoxelBlockRegistry
  * @id: the block (not air)
@@ -478,6 +628,8 @@ lrg_voxel_block_registry_get_atlas (LrgVoxelBlockRegistry *self,
  * which mesh (opaque or transparent) a face goes to follows the visual
  * block's render mode, so give a variant the base block's render mode.
  * Both ids must be registered. Bumps the revision (meshes rebuild).
+ * For a facing block (lrg_voxel_block_registry_set_facing()) @state is
+ * the state without its facing bits.
  *
  * Since: 0.19
  */

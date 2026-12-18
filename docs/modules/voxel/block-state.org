@@ -61,6 +61,9 @@ An id-only chunk is byte for byte what it was before: its ids stay uniform when 
 | =lrg_voxel_edit_batch_set_full()= / =lrg_voxel_edit_batch_set_state()= | batch operations; =set_state= keeps whatever id is there when applied and skips air |
 | =lrg_voxel_block_registry_set_variant(reg, id, state, visual_id)= | draw (id, state) as =visual_id= (=visual_id = id= removes it) |
 | =lrg_voxel_block_registry_get_variant()= / =lrg_voxel_block_registry_get_variant_count()= | the block drawn for (id, state); how many variants there are |
+| =lrg_voxel_block_registry_set_facing(reg, id, facing, shift)= / =get_facing()= | whether a block turns its side tiles with two state bits at =shift= (0.20) |
+| =lrg_voxel_block_registry_facing_of()= / =state_with_facing()= | read or replace the facing of a state (0.20) |
+| =lrg_voxel_facing_toward(dx, dz)= / =lrg_voxel_facing_source_face(facing, face)= | the facing looking along a direction; which of the block's faces shows on a world face (0.20) |
 
 ** Variants: drawing a state
 :PROPERTIES:
@@ -81,6 +84,37 @@ blocks:
 Variant targets may be any block of the registry or of the same document, before or after the base. =lrg_voxel_block_registry_to_data()= writes the variants back, =lrg_voxel_block_registry_copy()= copies them and =lrg_voxel_block_registry_checksum()= covers them (only when there are any). Setting or removing a variant bumps the registry revision.
 
 The mesher reads states only when the registry has variants and the region being meshed has a chunk with a state layer, so worlds without either pay nothing. Faces of different looks never merge in greedy meshing. The face goes to the opaque or transparent mesh by the *visual* block's render mode while culling uses the base's, so give a variant the base block's render mode. Bodies and debris (=LrgVoxelVolume= content) and the streamer's far level-of-detail meshes carry ids only: a lit furnace knocked loose, or seen from far away, draws as a furnace.
+
+** Facing: turning a block
+:PROPERTIES:
+:CUSTOM_ID: voxel-block-state-facing
+:END:
+Since 0.20 a block can face one of four directions: a furnace whose front looks at whoever placed it. Facing is two bits of the block state at a per-block position (=facing-shift=), so a game keeps its other state bits (a lit flag, a fill level) below or above them:
+
+#+begin_src yaml
+blocks:
+  - name: furnace
+    tiles: { side: 16, top: 17, front: 18 }
+    facing: horizontal
+    facing-shift: 8           # bits 8-9; bit 0 stays "lit"
+    variants:
+      1: furnace-lit
+  - name: furnace-lit
+    tiles: { side: 16, top: 17, front: 19 }
+#+end_src
+
+| Facing | Macro | The front (=neg-z= / =front= tiles) looks towards |
+|-+-+-|
+| 0 | =LRG_VOXEL_FACING_NORTH= | -Z (the tiles as written) |
+| 1 | =LRG_VOXEL_FACING_EAST= | +X |
+| 2 | =LRG_VOXEL_FACING_SOUTH= | +Z |
+| 3 | =LRG_VOXEL_FACING_WEST= | -X |
+
+- *Drawing.* The four side faces turn clockwise (seen from above) by the facing: on world face =W= the mesher draws the block's own face =lrg_voxel_facing_source_face (facing, W)=. Top and bottom stay. A variant turns with its block: the facing is read from the base block's state and applied to the visual block's tiles.
+- *Variants ignore the facing bits.* =lrg_voxel_block_registry_get_variant()= masks them, so =variants: {1: furnace-lit}= covers a lit furnace facing any way (state =0x101=, =0x301=, ...).
+- *Placing.* =lrg_voxel_facing_toward (-look_x, -look_z)= gives the facing towards the player; =lrg_voxel_block_registry_state_with_facing()= writes it into a state, leaving the other bits, and returns the state unchanged for blocks that do not face.
+- *Cost.* The mesher copies states when the registry has variants or facing blocks; facing joins the greedy key, so differently turned faces never merge. Volumes (bodies, debris, far LOD meshes) carry no states and draw facing 0.
+- *Formats.* Facing is ordinary state: chunk bytes, region files, edit batches and snapshots carry it unchanged. =to_data()= writes =facing:= and =facing-shift:=; the checksum covers them only when a block faces, so registries without facing hash as before.
 
 ** Formats
 :PROPERTIES:
@@ -123,6 +157,6 @@ undo = lrg_voxel_edit_batch_apply (batch, world);    /* undo relights it */
 :PROPERTIES:
 :CUSTOM_ID: voxel-block-state-tests
 :END:
-- =tests/test-voxel-block-state.c=: chunk state rules (reset on =set=, air, lazy layer freed again, uniform ids, revisions, storage sizes), copies, compaction, bulk copy and set, equality and checksums (unchanged without states), =remap_ids=; chunk bytes for every state palette width, version 1 written for stateless chunks, a hand-made 0.18 blob, truncations and a state on air; world state, marks, signals and =LrgSimStateful= rollback; edit batches with state operations, undo of a state clobbered by an id write, version 1 and 2 bytes, a round trip applied checked on a peer, and a stale revision caused by a state-only change; variants through the API and YAML (forward references, errors, =to_data= round trip); a lit furnace meshed with its variant's colour.
+- =tests/test-voxel-block-state.c=: chunk state rules (reset on =set=, air, lazy layer freed again, uniform ids, revisions, storage sizes), copies, compaction, bulk copy and set, equality and checksums (unchanged without states), =remap_ids=; chunk bytes for every state palette width, version 1 written for stateless chunks, a hand-made 0.18 blob, truncations and a state on air; world state, marks, signals and =LrgSimStateful= rollback; edit batches with state operations, undo of a state clobbered by an id write, version 1 and 2 bytes, a round trip applied checked on a peer, and a stale revision caused by a state-only change; variants through the API and YAML (forward references, errors, =to_data= round trip); a lit furnace meshed with its variant's colour; facing through the API (state bits, variant masking, directions, the face ring) and YAML (=front= / =back=, =facing-shift=, errors, round trip); a furnace meshed facing each way (front, back, sides, top), lit and turned, and two furnaces turned differently.
 - =tests/test-voxel-snapshot.c= (=/voxel-snapshot/block-states=): states travel with the chunks a destruction snapshot carries.
 - =tests/test-voxel-region.c=: a state survives a block-name remap.

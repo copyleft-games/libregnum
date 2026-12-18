@@ -62,7 +62,7 @@ static const LrgVoxelBlockEntry unknown_block = {
 	(gchar *) "unknown", { 255, 0, 255, 255 }, LRG_VOXEL_RENDER_OPAQUE,
 	{ LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE,
 	  LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE },
-	0, 15, TRUE, FALSE, 0.9f, 0.0f
+	0, 15, TRUE, FALSE, 0.9f, 0.0f, FALSE, 0
 };
 
 /* ambient occlusion levels 0 (fully occluded) .. 3 (open) */
@@ -75,6 +75,7 @@ typedef struct
 	guint                     n_blocks;
 	const guint16            *ids;
 	const guint16            *visual;   /* the block drawn per cell, or NULL: the ids */
+	const guint8             *facing;   /* each cell's facing (0..3), or NULL: all 0 */
 	const guint8             *light;
 	const guint8             *density;
 	gint                      S[3];
@@ -505,7 +506,8 @@ emit_quad (const Ctx                *c,
            gint                      h,
            guint                     ao,
            guint32                   light,
-           gboolean                  textured)
+           gboolean                  textured,
+           guint                     tile)
 {
 	static const gint cu_of[4] = { 0, 1, 1, 0 };
 	static const gint cv_of[4] = { 0, 0, 1, 1 };
@@ -514,7 +516,6 @@ emit_quad (const Ctx                *c,
 	const gint *order = (s > 0) ? order_pos : order_neg;
 	gint   u = (d + 1) % 3;
 	gint   v = (d + 2) % 3;
-	gint   face = d * 2 + ((s > 0) ? 0 : 1);
 	guint  base;
 	guint  a[4];
 	gfloat n[3] = { 0.0f, 0.0f, 0.0f };
@@ -578,7 +579,7 @@ emit_quad (const Ctx                *c,
 				}
 				tu = fx;
 				tv = span - fy;
-				layer = (gfloat) e->tiles[face];
+				layer = (gfloat) tile;
 			}
 			a[j] = lrg_voxel_mesh_data_add_vertex_layered (out, pos[0], pos[1], pos[2],
 			                                               n[0], n[1], n[2], tu, tv, layer,
@@ -600,7 +601,7 @@ emit_quad (const Ctx                *c,
 				fx = (gfloat) cu;
 				fy = (gfloat) cv;
 			}
-			tile_uv (c, e->tiles[face], fx, fy, &tu, &tv);
+			tile_uv (c, tile, fx, fy, &tu, &tv);
 		}
 		else if (c->atlas)
 			/* the white tile the renderer appends below the atlas */
@@ -681,6 +682,8 @@ mesh_blocky (const Ctx        *c,
 						guint    ao;
 						guint32  light;
 						gboolean textured;
+						guint    fc;
+						gint     tf;
 						const LrgVoxelBlockEntry *e;
 
 						p[d] = k;
@@ -697,10 +700,16 @@ mesh_blocky (const Ctx        *c,
 						a = visual_at (c, pidx3 (c, p));
 						e = block_of (c, a);
 						corner_data (c, p, d, s, &ao, &light);
-						textured = c->atlas && e->tiles[face] != LRG_VOXEL_BLOCK_NO_TILE;
+						/* a facing block shows a turned side tile here; the
+						 * facing joins the key so turned faces never merge
+						 * with unturned ones */
+						fc = (c->facing != NULL) ? c->facing[pidx3 (c, p)] : 0;
+						tf = (fc != 0) ? (gint) lrg_voxel_facing_source_face (fc, (LrgVoxelFace) face) : face;
+						textured = c->atlas && e->tiles[tf] != LRG_VOXEL_BLOCK_NO_TILE;
 						mask[iu + su * iv] = (((guint64) 1) << 63) | (guint64) a |
 						                     ((guint64) ao << 16) | ((guint64) light << 24) |
-						                     ((guint64) (textured ? 1 : 0) << 56);
+						                     ((guint64) (textured ? 1 : 0) << 56) |
+						                     ((guint64) (fc & 3u) << 57);
 						any = TRUE;
 					}
 				if (!any)
@@ -712,6 +721,8 @@ mesh_blocky (const Ctx        *c,
 					{
 						guint64  key = mask[iu + su * iv];
 						gboolean textured;
+						guint    fc;
+						gint     tf;
 						gint     w;
 						gint     h;
 						gint     x;
@@ -747,12 +758,15 @@ mesh_blocky (const Ctx        *c,
 							}
 						}
 						e = block_of (c, (guint16) (key & 0xffff));
+						fc = (guint) ((key >> 57) & 3u);
+						tf = (fc != 0) ? (gint) lrg_voxel_facing_source_face (fc, (LrgVoxelFace) face) : face;
 						out = (e->mode == LRG_VOXEL_RENDER_TRANSPARENT || e->mode == LRG_VOXEL_RENDER_LIQUID)
 						      ? transparent : opaque;
 						if (out != NULL)
 							emit_quad (c, out, e, d, s, k, iu, iv, w, h,
 							           (guint) ((key >> 16) & 0xff),
-							           (guint32) ((key >> 24) & 0xffffffffu), textured);
+							           (guint32) ((key >> 24) & 0xffffffffu), textured,
+							           e->tiles[tf]);
 						for (y = 0; y < h; y++)
 							for (x = 0; x < w; x++)
 								mask[iu + x + su * (iv + y)] = 0;
@@ -1015,6 +1029,7 @@ static gboolean
 mesh_padded (LrgVoxelMesher   *self,
              const guint16    *ids,
              const guint16    *visual,
+             const guint8     *facing,
              const guint8     *light,
              const guint8     *density,
              guint             size_x,
@@ -1036,6 +1051,7 @@ mesh_padded (LrgVoxelMesher   *self,
 	c.blocks = lrg_voxel_block_registry_peek_entries (self->registry, &c.n_blocks);
 	c.ids = ids;
 	c.visual = visual;
+	c.facing = facing;
 	c.light = light;
 	c.density = density;
 	c.S[0] = (gint) size_x;
@@ -1074,13 +1090,30 @@ lrg_voxel_mesher_mesh_padded (LrgVoxelMesher   *self,
 	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
 	g_return_val_if_fail (ids != NULL, FALSE);
 
-	return mesh_padded (self, ids, NULL, light, density, size_x, size_y, size_z, opaque, transparent);
+	return mesh_padded (self, ids, NULL, NULL, light, density, size_x, size_y, size_z, opaque, transparent);
+}
+
+/* any_facing:
+ * Whether any registered block turns with its state. */
+static gboolean
+any_facing (LrgVoxelMesher *self)
+{
+	const LrgVoxelBlockEntry *blocks;
+	guint n;
+	guint i;
+
+	blocks = lrg_voxel_block_registry_peek_entries (self->registry, &n);
+	for (i = 0; i < n; i++)
+		if (blocks[i].facing)
+			return TRUE;
+	return FALSE;
 }
 
 /* visual_ids:
  * The block drawn per cell of a padded box of @world, or %NULL when no
- * cell's state has a variant (the common case: no allocation beyond the
- * state copy, which itself is skipped without variants). */
+ * cell's state has a variant, and (0.20) each cell's facing in
+ * @out_facing, or %NULL when every cell faces 0. The common case (no
+ * variants, no facing blocks) copies no states at all. */
 static guint16 *
 visual_ids (LrgVoxelMesher *self,
             LrgVoxelWorld  *world,
@@ -1090,14 +1123,21 @@ visual_ids (LrgVoxelMesher *self,
             gint            z0,
             guint           px,
             guint           py,
-            guint           pz)
+            guint           pz,
+            guint8        **out_facing)
 {
 	g_autofree guint16 *states = NULL;
 	guint16            *visual = NULL;
+	guint8             *facing = NULL;
 	gsize               n = (gsize) px * py * pz;
+	gboolean            variants;
+	gboolean            facings;
 	gsize               i;
 
-	if (lrg_voxel_block_registry_get_variant_count (self->registry) == 0)
+	*out_facing = NULL;
+	variants = lrg_voxel_block_registry_get_variant_count (self->registry) > 0;
+	facings = any_facing (self);
+	if (!variants && !facings)
 		return NULL;
 	states = g_new (guint16, n);
 	if (!lrg_voxel_world_copy_states (world, x0, y0, z0, px, py, pz, states))
@@ -1108,6 +1148,19 @@ visual_ids (LrgVoxelMesher *self,
 
 		if (states[i] == 0)
 			continue;
+		if (facings)
+		{
+			guint f = lrg_voxel_block_registry_facing_of (self->registry, ids[i], states[i]);
+
+			if (f != 0)
+			{
+				if (facing == NULL)
+					facing = g_new0 (guint8, n);
+				facing[i] = (guint8) f;
+			}
+		}
+		if (!variants)
+			continue;
 		v = lrg_voxel_block_registry_get_variant (self->registry, ids[i], states[i]);
 		if (v == ids[i])
 			continue;
@@ -1115,6 +1168,7 @@ visual_ids (LrgVoxelMesher *self,
 			visual = g_memdup2 (ids, sizeof (guint16) * n);
 		visual[i] = v;
 	}
+	*out_facing = facing;
 	return visual;
 }
 
@@ -1132,6 +1186,7 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 {
 	g_autofree guint16 *ids = NULL;
 	g_autofree guint16 *visual = NULL;
+	g_autofree guint8  *facing = NULL;
 	g_autofree guint8  *light = NULL;
 	g_autofree guint8  *density = NULL;
 	guint px;
@@ -1155,7 +1210,8 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 		light = g_new (guint8, (gsize) px * py * pz);
 		lrg_voxel_world_copy_channels (LRG_VOXEL_WORLD (source), x0 - 1, y0 - 1, z0 - 1,
 		                               px, py, pz, light, density);
-		visual = visual_ids (self, LRG_VOXEL_WORLD (source), ids, x0 - 1, y0 - 1, z0 - 1, px, py, pz);
+		visual = visual_ids (self, LRG_VOXEL_WORLD (source), ids, x0 - 1, y0 - 1, z0 - 1, px, py, pz,
+		                     &facing);
 	}
 	else
 	{
@@ -1170,7 +1226,7 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 					density[i++] = lrg_voxel_source_get_density (source, x0 - 1 + (gint) x,
 					                                             y0 - 1 + (gint) y, z0 - 1 + (gint) z);
 	}
-	return mesh_padded (self, ids, visual, light, density, size_x, size_y, size_z,
+	return mesh_padded (self, ids, visual, facing, light, density, size_x, size_y, size_z,
 	                    opaque, transparent);
 }
 

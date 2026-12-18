@@ -26,6 +26,7 @@
  *   variant, re-meshed after a state-only change.
  */
 
+#include <math.h>
 #include <string.h>
 #include <libregnum.h>
 
@@ -832,6 +833,235 @@ test_mesher_variant (void)
 	}
 }
 
+/* ==========================================================================
+ * Facing (0.20)
+ * ========================================================================== */
+
+static void
+test_facing_api (void)
+{
+	g_autoptr(LrgVoxelBlockRegistry) reg = lrg_voxel_block_registry_new ();
+	guint16 furnace;
+	guint16 lit;
+	guint16 stone;
+	guint64 before;
+	guint   shift = 99;
+	guint16 st;
+
+	furnace = lrg_voxel_block_registry_add (reg, "furnace", NULL);
+	lit = lrg_voxel_block_registry_add (reg, "furnace-lit", NULL);
+	stone = lrg_voxel_block_registry_add (reg, "stone", NULL);
+	lrg_voxel_block_registry_set_variant (reg, furnace, 1, lit);
+	before = lrg_voxel_block_registry_checksum (reg);
+	g_assert_false (lrg_voxel_block_registry_get_facing (reg, furnace, &shift));
+	g_assert_cmpuint (shift, ==, 0);
+
+	lrg_voxel_block_registry_set_facing (reg, furnace, TRUE, 8);
+	g_assert_true (lrg_voxel_block_registry_get_facing (reg, furnace, &shift));
+	g_assert_cmpuint (shift, ==, 8);
+	g_assert_cmpuint (lrg_voxel_block_registry_checksum (reg), !=, before);
+
+	/* facing bits 8-9; the low byte (lit) is untouched */
+	st = lrg_voxel_block_registry_state_with_facing (reg, furnace, 1, LRG_VOXEL_FACING_WEST);
+	g_assert_cmpuint (st, ==, 0x301);
+	g_assert_cmpuint (lrg_voxel_block_registry_facing_of (reg, furnace, st), ==, LRG_VOXEL_FACING_WEST);
+	st = lrg_voxel_block_registry_state_with_facing (reg, furnace, st, LRG_VOXEL_FACING_EAST);
+	g_assert_cmpuint (st, ==, 0x101);
+	/* a lit furnace facing anywhere is still the lit variant */
+	g_assert_cmpuint (lrg_voxel_block_registry_get_variant (reg, furnace, 0x301), ==, lit);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_variant (reg, furnace, 0x300), ==, furnace);
+	/* blocks that do not face keep their state */
+	g_assert_cmpuint (lrg_voxel_block_registry_state_with_facing (reg, stone, 5, 2), ==, 5);
+	g_assert_cmpuint (lrg_voxel_block_registry_facing_of (reg, stone, 0x300), ==, 0);
+	g_assert_cmpuint (lrg_voxel_block_registry_facing_of (reg, 999, 0x300), ==, 0);
+
+	/* off again: the old checksum */
+	lrg_voxel_block_registry_set_facing (reg, furnace, FALSE, 8);
+	g_assert_false (lrg_voxel_block_registry_get_facing (reg, furnace, NULL));
+	g_assert_cmpuint (lrg_voxel_block_registry_checksum (reg), ==, before);
+
+	/* directions: the larger component wins */
+	g_assert_cmpuint (lrg_voxel_facing_toward (0.0, -1.0), ==, LRG_VOXEL_FACING_NORTH);
+	g_assert_cmpuint (lrg_voxel_facing_toward (1.0, 0.2), ==, LRG_VOXEL_FACING_EAST);
+	g_assert_cmpuint (lrg_voxel_facing_toward (0.3, 0.9), ==, LRG_VOXEL_FACING_SOUTH);
+	g_assert_cmpuint (lrg_voxel_facing_toward (-2.0, 1.0), ==, LRG_VOXEL_FACING_WEST);
+
+	/* the front (neg-z) shows where the block looks; top/bottom stay */
+	g_assert_cmpint (lrg_voxel_facing_source_face (0, LRG_VOXEL_FACE_NEG_Z), ==, LRG_VOXEL_FACE_NEG_Z);
+	g_assert_cmpint (lrg_voxel_facing_source_face (1, LRG_VOXEL_FACE_POS_X), ==, LRG_VOXEL_FACE_NEG_Z);
+	g_assert_cmpint (lrg_voxel_facing_source_face (2, LRG_VOXEL_FACE_POS_Z), ==, LRG_VOXEL_FACE_NEG_Z);
+	g_assert_cmpint (lrg_voxel_facing_source_face (3, LRG_VOXEL_FACE_NEG_X), ==, LRG_VOXEL_FACE_NEG_Z);
+	g_assert_cmpint (lrg_voxel_facing_source_face (1, LRG_VOXEL_FACE_NEG_Z), ==, LRG_VOXEL_FACE_NEG_X);
+	g_assert_cmpint (lrg_voxel_facing_source_face (2, LRG_VOXEL_FACE_NEG_Z), ==, LRG_VOXEL_FACE_POS_Z);
+	g_assert_cmpint (lrg_voxel_facing_source_face (3, LRG_VOXEL_FACE_POS_Y), ==, LRG_VOXEL_FACE_POS_Y);
+	g_assert_cmpint (lrg_voxel_facing_source_face (1, LRG_VOXEL_FACE_NEG_Y), ==, LRG_VOXEL_FACE_NEG_Y);
+}
+
+static void
+test_facing_yaml (void)
+{
+	static const gchar *doc =
+		"blocks:\n"
+		"  - name: furnace\n"
+		"    tiles: {side: 1, front: 2, back: 3, top: 4}\n"
+		"    facing: horizontal\n"
+		"    facing-shift: 8\n"
+		"  - name: stone\n"
+		"    facing: none\n";
+	g_autoptr(LrgVoxelBlockRegistry) reg = lrg_voxel_block_registry_new ();
+	g_autoptr(LrgVoxelBlockRegistry) back = lrg_voxel_block_registry_new ();
+	g_autoptr(GError)                error = NULL;
+	g_autofree gchar                *text = NULL;
+	guint16                          furnace;
+	guint                            shift = 0;
+
+	g_assert_true (lrg_voxel_block_registry_load_from_data (reg, doc, -1, NULL, &error));
+	g_assert_no_error (error);
+	furnace = lrg_voxel_block_registry_lookup (reg, "furnace");
+	g_assert_true (lrg_voxel_block_registry_get_facing (reg, furnace, &shift));
+	g_assert_cmpuint (shift, ==, 8);
+	g_assert_false (lrg_voxel_block_registry_get_facing (reg, lrg_voxel_block_registry_lookup (reg, "stone"), NULL));
+	g_assert_cmpuint (lrg_voxel_block_registry_get_tile (reg, furnace, LRG_VOXEL_FACE_NEG_Z), ==, 2);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_tile (reg, furnace, LRG_VOXEL_FACE_POS_Z), ==, 3);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_tile (reg, furnace, LRG_VOXEL_FACE_POS_X), ==, 1);
+
+	/* to_data and back */
+	text = lrg_voxel_block_registry_to_data (reg);
+	g_assert_nonnull (strstr (text, "facing: horizontal"));
+	g_assert_true (lrg_voxel_block_registry_load_from_data (back, text, -1, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_voxel_block_registry_checksum (back), ==, lrg_voxel_block_registry_checksum (reg));
+
+	/* errors */
+	{
+		static const gchar *bad[] = {
+			"blocks:\n  - name: a\n    facing: diagonal\n",
+			"blocks:\n  - name: a\n    facing: horizontal\n    facing-shift: 15\n",
+		};
+		guint i;
+
+		for (i = 0; i < G_N_ELEMENTS (bad); i++)
+		{
+			g_autoptr(LrgVoxelBlockRegistry) r = lrg_voxel_block_registry_new ();
+			g_autoptr(GError)                e = NULL;
+
+			g_assert_false (lrg_voxel_block_registry_load_from_data (r, bad[i], -1, NULL, &e));
+			g_assert_error (e, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE);
+		}
+	}
+}
+
+/* face_layers:
+ * The layer of the first quad of @mesh whose normal is (@nx, @ny, @nz)
+ * and whose centre is inside cell (@x, @y, @z); -1 when there is none. */
+static gint
+face_layer (LrgVoxelMeshData *mesh,
+            gint              x,
+            gint              y,
+            gint              z,
+            gint              nx,
+            gint              ny,
+            gint              nz)
+{
+	const gfloat *pos = lrg_voxel_mesh_data_get_positions (mesh, NULL);
+	const gfloat *nrm = lrg_voxel_mesh_data_get_normals (mesh, NULL);
+	guint         n = 0;
+	const gfloat *layer = lrg_voxel_mesh_data_get_layers (mesh, &n);
+	guint         q;
+
+	for (q = 0; q + 3 < n; q += 4)
+	{
+		gfloat c[3] = { 0.0f, 0.0f, 0.0f };
+		guint  k;
+		guint  a;
+
+		if (lrintf (nrm[q * 3]) != nx || lrintf (nrm[q * 3 + 1]) != ny || lrintf (nrm[q * 3 + 2]) != nz)
+			continue;
+		for (k = 0; k < 4; k++)
+			for (a = 0; a < 3; a++)
+				c[a] += pos[(q + k) * 3 + a] / 4.0f;
+		/* the cell behind the face */
+		c[0] -= (gfloat) nx * 0.5f;
+		c[1] -= (gfloat) ny * 0.5f;
+		c[2] -= (gfloat) nz * 0.5f;
+		if ((gint) floorf (c[0]) == x && (gint) floorf (c[1]) == y && (gint) floorf (c[2]) == z)
+			return (gint) lrintf (layer[q]);
+	}
+	return -1;
+}
+
+/* test_mesher_facing:
+ * A furnace (side 1, front 2, back 3, top 4) shows its front where its
+ * facing looks, keeps its top, and a lit one turns too. */
+static void
+test_mesher_facing (void)
+{
+	g_autoptr(LrgVoxelWorld)  world = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMesher) mesher = NULL;
+	LrgVoxelBlockRegistry    *reg = lrg_voxel_world_get_registry (world);
+	guint16                   furnace;
+	guint16                   lit;
+	guint                     f;
+
+	furnace = lrg_voxel_block_registry_add (reg, "furnace", NULL);
+	lit = lrg_voxel_block_registry_add (reg, "furnace-lit", NULL);
+	lrg_voxel_block_registry_set_atlas (reg, "atlas.png", 4, 4);
+	lrg_voxel_block_registry_set_tile (reg, furnace, LRG_VOXEL_FACE_NONE, 1);
+	lrg_voxel_block_registry_set_tile (reg, furnace, LRG_VOXEL_FACE_NEG_Z, 2);
+	lrg_voxel_block_registry_set_tile (reg, furnace, LRG_VOXEL_FACE_POS_Z, 3);
+	lrg_voxel_block_registry_set_tile (reg, furnace, LRG_VOXEL_FACE_POS_Y, 4);
+	lrg_voxel_block_registry_set_tile (reg, lit, LRG_VOXEL_FACE_NONE, 1);
+	lrg_voxel_block_registry_set_tile (reg, lit, LRG_VOXEL_FACE_NEG_Z, 5);
+	lrg_voxel_block_registry_set_variant (reg, furnace, 1, lit);
+	lrg_voxel_block_registry_set_facing (reg, furnace, TRUE, 8);
+	mesher = lrg_voxel_mesher_new (reg);
+	lrg_voxel_mesher_set_texture_array (mesher, TRUE);
+	lrg_voxel_world_set_voxel (world, 4, 4, 4, furnace);
+
+	/* each facing: front, back, the two sides and the top */
+	for (f = 0; f < 4; f++)
+	{
+		static const gint dir[4][2] = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } };
+		g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+
+		lrg_voxel_world_set_state (world, 4, 4, 4,
+		                           lrg_voxel_block_registry_state_with_facing (reg, furnace, 0, f));
+		g_assert_true (lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, m, NULL));
+		g_assert_cmpint (face_layer (m, 4, 4, 4, dir[f][0], 0, dir[f][1]), ==, 2);
+		g_assert_cmpint (face_layer (m, 4, 4, 4, -dir[f][0], 0, -dir[f][1]), ==, 3);
+		g_assert_cmpint (face_layer (m, 4, 4, 4, dir[f][1], 0, -dir[f][0]), ==, 1);
+		g_assert_cmpint (face_layer (m, 4, 4, 4, -dir[f][1], 0, dir[f][0]), ==, 1);
+		g_assert_cmpint (face_layer (m, 4, 4, 4, 0, 1, 0), ==, 4);
+	}
+
+	/* lit and facing east: the lit front on +X */
+	{
+		g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+
+		lrg_voxel_world_set_state (world, 4, 4, 4,
+		                           lrg_voxel_block_registry_state_with_facing (reg, furnace, 1,
+		                                                                       LRG_VOXEL_FACING_EAST));
+		g_assert_true (lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, m, NULL));
+		g_assert_cmpint (face_layer (m, 4, 4, 4, 1, 0, 0), ==, 5);
+		g_assert_cmpint (face_layer (m, 4, 4, 4, 0, 0, -1), ==, 1);
+	}
+
+	/* two furnaces facing different ways never merge their fronts */
+	{
+		g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+
+		lrg_voxel_world_set_voxel (world, 5, 4, 4, furnace);
+		lrg_voxel_world_set_state (world, 4, 4, 4, 0);
+		lrg_voxel_world_set_state (world, 5, 4, 4,
+		                           lrg_voxel_block_registry_state_with_facing (reg, furnace, 0,
+		                                                                       LRG_VOXEL_FACING_SOUTH));
+		g_assert_true (lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, m, NULL));
+		g_assert_cmpint (face_layer (m, 4, 4, 4, 0, 0, -1), ==, 2);
+		g_assert_cmpint (face_layer (m, 5, 4, 4, 0, 0, -1), ==, 3);
+		g_assert_cmpint (face_layer (m, 5, 4, 4, 0, 0, 1), ==, 2);
+	}
+}
+
 gint
 main (gint   argc,
       gchar *argv[])
@@ -853,6 +1083,9 @@ main (gint   argc,
 	g_test_add_func ("/voxel/block-state/variants/api", test_variants_api);
 	g_test_add_func ("/voxel/block-state/variants/yaml", test_variants_yaml);
 	g_test_add_func ("/voxel/block-state/mesher/variant", test_mesher_variant);
+	g_test_add_func ("/voxel/block-state/facing/api", test_facing_api);
+	g_test_add_func ("/voxel/block-state/facing/yaml", test_facing_yaml);
+	g_test_add_func ("/voxel/block-state/mesher/facing", test_mesher_facing);
 
 	return g_test_run ();
 }
