@@ -1,0 +1,115 @@
+#+title: Generated destructible compound
+#+description: examples/destruction-procgen.c: a first-person game in a compound generated from one seed (three multi-storey buildings, a perimeter wall with a gate, barricades), all standing destructible meshes, shot at through the FPS template's own fire path with weapon-damage presets
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-18T12:00:00-05:00
+#+updated: 2026-12-18T12:00:00-05:00
+#+version: 0.17
+
+* Generated destructible compound
+:PROPERTIES:
+:CUSTOM_ID: destruction-procgen
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Generated destructible compound
+#+end_quote
+
+=examples/destruction-procgen.c= is the example of two 0.17 pieces at once: [[file:../modules/procgen/destructible-structures.org][destructible structures from procgen grids]] and [[file:../modules/template/weapon-damage.org][weapon damage in the shooter templates]].
+
+- three buildings from =lrg_procgen_building_generate()=: 6 to 9 m wide, 5 to 8 m deep, one to three storeys, with windows, doors, partitions and slabs, each one [[file:../modules/destruction/destructible-mesh.org][LrgDestructibleMesh]] (strength scale 0.3);
+- a yard of 40 x 32 m as an =LrgProcgenGrid= of 0.5 m cells: a ring wall 2.2 m high, a 2 m gate in the south side and a few barricades of 2 to 4 m kept clear of the buildings and of the lane from the gate, turned into one more mesh by =lrg_procgen_structure_build()=;
+- the game is an =LrgFPSTemplate= subclass whose =destruction-world= and =weapon-damage= properties are set: the template's own fire path queues the weapon's damage events and steps the destruction world, so the only game code about shooting is a fire rate;
+- four weapons from =lrg_weapon_damage_new_preset()=: rocket, rifle, shotgun, grenade. The rifle's and the shotgun's energies are multiplied by 60, because real bullets hardly mark a brick wall.
+
+Everything comes from one seed: building sizes, storeys and plans, window chances, positions inside their slots and the barricades.
+
+[[file:images/destruction-procgen-overview.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: destruction-procgen-build
+:END:
+=make examples=, then from =examples/=:
+
+#+begin_src sh
+./build/release/examples/destruction-procgen
+./build/release/examples/destruction-procgen --seed 7
+./build/release/examples/destruction-procgen --view overview --frames 30 --screenshot overview.png
+./build/release/examples/destruction-procgen --view rockets --frames 330 --screenshot rockets.png
+./build/release/examples/destruction-procgen --seed 2 --view aftermath --frames 400 --screenshot aftermath.png
+./build/release/examples/destruction-procgen --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--seed N=, =-S= | seed of the compound (default 1) |
+| =--view NAME=, =-v= | camera and script: =overview= (a raised camera above the gate looking down into the compound, no shots), =first-person= (the default: the player's eyes, no script), =rockets= (the player's eyes, the six scripted rockets), =aftermath= (the raised camera, the same six rockets) |
+| =--screenshot FILE=, =-s= | run fixed steps, save a PNG after =--frames= steps and exit; the world is frozen at that step, mouse look is off, and the frame is drawn into a render texture of the requested size |
+| =--frames N=, =-f= | steps before the screenshot (default 240) |
+| =--width=, =--height= | window size (default 1920 x 1080) |
+| =--self-test= | generate, shoot and check without a window, exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
+| =--license= | print the license and exit |
+
+Keys: WASD move, the mouse looks, a left click fires, 1-4 pick the weapon (rocket, rifle, shotgun, grenade), Esc quits. The player starts just inside the gate looking north at the middle building, cannot walk through what still stands and can walk through the holes.
+
+** What happens
+:PROPERTIES:
+:CUSTOM_ID: destruction-procgen-happens
+:END:
+1. *Generation* (=post_startup=): the three buildings are generated and added to the destruction world, then the yard grid is filled (wall everywhere, floor inside the ring, the gate, the barricades) and built into walls. Everything stands on a ground plane in a dynamics world.
+2. *Playing*: a primary shot that goes off runs the template's default fire handler, which traces the shot from the eye along the camera's forward vector and queues the weapon's events into the destruction world; the template steps that world once per fixed update. A rocket is a blast where the shot lands; the rifle and the shotgun are projectiles (nine pellets for the shotgun).
+3. *The scripted rockets* (=rockets= and =aftermath= views): at ticks 20, 55 and 90 the player turns to the north building (two rockets at its ground storey, one upstairs), at 125 and 160 to the east building, at 195 to the west one, and fires through the same fire path. Ten ticks after the last shot the view turns back to the middle of the compound.
+
+The overlay shows the seed, the chunks of all structures standing, falling and gone, the current weapon and the number of damage events queued so far (counted from the template's =environment-hit= signal, which also places the flashes).
+
+** Screenshots
+:PROPERTIES:
+:CUSTOM_ID: destruction-procgen-screenshots
+:END:
+#+caption: overview: the compound of seed 1 from above the gate
+[[file:images/destruction-procgen-overview.png]]
+#+caption: first-person: the same compound from the gate before a shot is fired
+[[file:images/destruction-procgen-first-person.png]]
+#+caption: rockets (frame 330): after six rockets, seen from where they were fired; the east building (left) is down, the north one is opened up, the west one (right) is holed and has lost part of its roof
+[[file:images/destruction-procgen-rockets.png]]
+#+caption: seed 2 from above: other footprints, storeys, plans and barricades (1250 chunks standing)
+[[file:images/destruction-procgen-seed2.png]]
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: destruction-procgen-built
+:END:
+The file has two halves: the compound, which knows nothing about the game, and the game.
+
+- =compound_init()= is the generation. Per building it fills an =LrgProcgenBuildingOptions= (=lrg_procgen_building_options_init()=, then width, depth, storeys, window chance, =max_span=, origin, =strength_scale=) from an =LrgRandomStream= and calls =lrg_procgen_building_generate (id, seed, &options, error)=. For the yard it fills the grid with =lrg_procgen_grid_fill()= and =lrg_procgen_grid_fill_rect()=, sets an =LrgProcgenStructureOptions= (cell size, wall height, origin, =max_run=, strength scale, seed) and calls =lrg_procgen_structure_build()=.
+- =compound_paint()= reads what each part of a generated mesh is with =lrg_procgen_structure_get_part_cells()= and =lrg_procgen_structure_get_storey_count()= and colours roofs, slabs between storeys and partitions.
+- =compound_hash()= folds =lrg_procgen_grid_hash()= and every mesh's =lrg_procgen_structure_hash()= into one number for everything that was generated.
+- =game_build()= hands the compound's destruction world to the template (=g_object_set (self, "destruction-world", ...)=); =game_set_weapon()= sets =weapon-damage= from a preset and is where the energy is scaled.
+- =game_on_fire()= is the only shooting code: a cooldown per weapon and endless ammunition, then the parent's =on_fire=.
+- =game_fixed_update()= shows who steps what: the script, =lrg_dynamics_world_step()=, then the parent's fixed update, in which the template steps the destruction world (=step-destruction= is on by default).
+- =game_update_movement()= lets the template move the player and takes the step back when a ray through the dynamics world along it hits something within the step plus the player's radius.
+- =game_script()= aims by setting the template's yaw and pitch and calls the class's =on_fire=; =game_on_environment_hit()= is the =environment-hit= handler.
+- =game_shutdown()= clears =destruction-world= and releases the meshes' GPU data (=compound_clear()=) before the window goes.
+
+** The self-test
+:PROPERTIES:
+:CUSTOM_ID: destruction-procgen-self-test
+:END:
+=self_test()= builds the compound of seed 1 without a window and drives the class's =fixed_update= directly. It expects four destructibles (three buildings and the yard walls) with more than 300 chunks, all still standing after 60 steps and a world tick of 60 (the template stepped the world). Then it plays the =rockets= script for 420 steps: six events queued, none pending, chunks gone, and at least 40 fewer chunks standing. It generates seed 1 again (the same hash) and seed 2 (another hash), and checks that a weapon change reaches the template's =weapon-damage= property (the rifle is a projectile).
+
+** Things to try
+:PROPERTIES:
+:CUSTOM_ID: destruction-procgen-try
+:END:
+- =--seed N= with other numbers; =--view overview= shows what a seed gave.
+- Set an =energy_scale= of 1 for the rifle in =weapons[]= to see what a real 3.3 kJ round does to brick.
+- Raise =bo.strength_scale= towards 1 in =compound_init()=: real masonry shrugs off a lost corner; the example's 0.3 is game-like.
+- Make the gate wider or add a second one with another =lrg_procgen_grid_fill_rect()= of floor cells in the ring.
+- Fill the yard grid from one of the [[file:../modules/procgen/generators.org][generators]] instead of by hand: any grid of cell tags works.
+- Call =lrg_procgen_structure_write_back()= once a second and rebuild a nav grid from the yard, as the module page's "A building, and a grid that follows the damage" does.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: destruction-procgen-see-also
+:END:
+[[file:../modules/procgen/destructible-structures.org][Destructible structures from procgen grids]], [[file:../modules/template/weapon-damage.org][weapon damage]], [[file:../modules/template/index.org][the game templates]], [[file:game-destruction.org][the destructible town]].

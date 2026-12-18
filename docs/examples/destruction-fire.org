@@ -1,0 +1,110 @@
+#+title: Fire and heat
+#+description: examples/destruction-fire.c: a timber cabin beside a stone wall, lit at one corner post; the fire climbs, spreads, eats the wood until the stress solver lets the roof go, and burns out; the stone takes the same heat and stands
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-18T12:00:00-05:00
+#+updated: 2026-12-18T12:00:00-05:00
+#+version: 0.17
+
+* Fire and heat
+:PROPERTIES:
+:CUSTOM_ID: destruction-fire
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Fire and heat
+#+end_quote
+
+=examples/destruction-fire.c= is the example of [[file:../modules/destruction/fire.org][LrgFireSystem]], the heat grid that sits on a [[file:../modules/destruction/destruction-world.org][destruction world]]:
+
+- a timber cabin, 5 x 4 m with 2.4 m walls: six posts, plank walls with a door and a window, four top plates and a stepped roof of three plank decks, every one a wooden part of one [[file:../modules/destruction/destructible-mesh.org][LrgDestructibleMesh]] carried by one stress graph (=strength-scale= 0.01);
+- a stone wall against the cabin's east side, a destructible of its own (not bonded to the timber);
+- one =LrgFireSystem= bound to the world with the default wood and stone profiles, =damage-fraction= 3e-4 and =solid-inertia= 12 so that the corner lit first is eaten away while the rest still stands;
+- a torch (1300 K, 0.3 m) at the foot of the front-left corner post, water (a 1.5 m cooling of 900 K) and a wind from the west (4 m/s along +X).
+
+[[file:images/destruction-fire-involved.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: destruction-fire-build
+:END:
+=make examples=, then from =examples/=:
+
+#+begin_src sh
+./build/release/examples/destruction-fire
+./build/release/examples/destruction-fire --view ignition --screenshot ignition.png
+./build/release/examples/destruction-fire --view involved --screenshot involved.png
+./build/release/examples/destruction-fire --view collapse --screenshot collapse.png
+./build/release/examples/destruction-fire --view burnt-out --frames 3240 --screenshot burnt-out.png
+./build/release/examples/destruction-fire --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--view NAME=, =-v= | a camera and a moment: =ignition= (frame 540, 9 s), =involved= (2040, 34 s), =collapse= (2580, 43 s), =burnt-out= (3240, 54 s). Naming a view also plays the scripted torch; without =--view= the camera is the =ignition= one and nothing is lit until you light it |
+| =--screenshot FILE=, =-s= | simulate the fixed 1/60 s steps without drawing, draw the last one into a render texture of the requested size, save a PNG and exit |
+| =--frames N=, =-f= | steps before the screenshot (default: the view's own moment) |
+| =--width=, =--height= | window size (default 1920 x 1080) |
+| =--self-test= | burn the cabin for a simulated minute without a window and check the result, exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
+| =--license= | print the license and exit |
+
+Keys (not in a =--screenshot= run): right mouse drag or the left and right arrows orbit, the wheel zooms, holding the left button holds a torch where the mouse points, a middle click throws water there, W toggles the wind from the west, R restores everything (the cabin whole, the grid cold), Esc quits.
+
+** What happens
+:PROPERTIES:
+:CUSTOM_ID: destruction-fire-happens
+:END:
+The scripted run (=--view= or =--screenshot=) holds the torch to the corner post from frame 10 to frame 70, one second, and then only watches:
+
+1. *Ignition.* The post's cells reach wood's ignition temperature and burn. Heat rises faster than it spreads sideways, so the fire climbs the post first and then takes the side wall.
+2. *Spread.* Walls, top plates and the roof decks catch cell by cell. Every burning cell queues thermal damage into the destruction world twice a second; wood takes it doubled, stone at a twentieth.
+3. *Collapse.* The parts lit first lose their chunks. When what is left no longer carries the plates and the roof, the stress solver breaks the bonds and the cabin comes down, still burning where it lies.
+4. *Burn-out.* Cells whose fuel is used up go out and stay burnt out; the fire dies for lack of fuel. The stone wall got hot and lost nothing.
+
+The overlay shows the simulated time, the cells burning now, the cells that ever caught fire (counted from the system's =ignited= signal), the cabin's chunks standing, falling and gone, and the stone wall's standing chunks.
+
+** Screenshots
+:PROPERTIES:
+:CUSTOM_ID: destruction-fire-screenshots
+:END:
+#+caption: ignition (frame 540): nine seconds in, the fire has climbed the corner post and is taking the side wall
+[[file:images/destruction-fire-ignition.png]]
+#+caption: involved (frame 2040): walls, plates and roof burn; the stone wall behind only gets hot
+[[file:images/destruction-fire-involved.png]]
+#+caption: collapse (frame 2580): the burnt walls no longer carry the roof and the cabin comes down burning
+[[file:images/destruction-fire-collapse.png]]
+#+caption: burnt-out (frame 3240): rubble and a few charred stubs, the fire running out of fuel, the stone wall whole
+[[file:images/destruction-fire-burnt-out.png]]
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: destruction-fire-built
+:END:
+- =add_box()= fractures one box (Voronoi on a jittered grid of seeds) and adds it to a mesh as a part; =build_cabin()= lays the two dozen wooden boxes out so that neighbours touch face to face and bond, and =build_wall()= makes the stone wall.
+- =scene_init()= makes the dynamics world (gravity, a ground plane), the destruction world, adds the two meshes and creates the fire system with =lrg_fire_system_new (destruction)=; =on_ignited()= counts the =ignited= signal.
+- =scene_step()= is the whole simulation and shows the order that matters: =lrg_dynamics_world_step()=, then =lrg_fire_system_step()= (which queues its thermal damage), then =lrg_destruction_world_step()= (which applies it, solves the stress and moves what fell). The scripted torch is one =lrg_fire_system_ignite()= call a step.
+- =scene_restore()= shows the pair a level reset needs: =lrg_destruction_world_restore_all()= and then =lrg_fire_system_clear()=, because the fire does not know the level was reset.
+- =scene_checksum()= mixes the fire system's =LrgSimStateful= checksum with the world's; =self_test()= compares it between two scenes.
+- In =main()=: the mouse ray is cast through the dynamics world to find where the torch or the water goes (=lrg_fire_system_ignite()=, =lrg_fire_system_extinguish()=); =lrg_fire_system_set_time()= drives the flicker from the frame count so screenshots repeat; =lrg_fire_system_get_hottest()= gives the six hottest cells, which become the light set's point lights; =lrg_fire_system_draw()= comes last inside the camera pass because flames and smoke blend over what is behind them.
+- =scene_clear()= calls =lrg_fire_system_release_gpu()= and the meshes' =release_gpu= before the window goes.
+
+** The self-test
+:PROPERTIES:
+:CUSTOM_ID: destruction-fire-self-test
+:END:
+=self_test()= steps two identical scenes side by side for 2100 frames (35 s: ignition, spread, the roof coming down) and compares their checksums every 20 frames, then runs the first alone to 3600 frames. It fails when the two runs differ, when fewer than 40 cells ever burnt at once, when more than half of the cabin's chunks still stand, when fewer than 20 chunks were ever falling at once (the wood only wore away instead of collapsing), when the stone wall lost a chunk, when the fire is not down to a quarter of its peak after a minute, or when a restore leaves damage or a cell behind.
+
+** Things to try
+:PROPERTIES:
+:CUSTOM_ID: destruction-fire-try
+:END:
+- Raise =damage-fraction= in =scene_init()= for a fire that eats faster, lower =solid-inertia= for a front that runs through the cabin sooner.
+- Raise the cabin's =strength-scale= in =build_cabin()= (it is 0.01 because real timber is far stronger than a game wants) and see how much still falls once the walls are burnt through; the self-test's falling-chunks check is there to catch a cabin that only wears away.
+- Give =build_wall()= the wood preset: the same heat on timber instead of stone.
+- Light the downwind and the upwind corner with W on and compare how fast each spreads.
+- Give a material a profile of its own with =lrg_fire_system_set_profile()= (see [[file:../modules/destruction/fire.org][the module page]], "A material of the game's own").
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: destruction-fire-see-also
+:END:
+[[file:../modules/destruction/fire.org][LrgFireSystem]], [[file:game-destruction.org][the destructible town]], [[file:destruction-builder.org][build and destroy]], [[file:../guides/destruction.org][the destruction guide]].

@@ -1,0 +1,116 @@
+#+title: Build, destroy, repair
+#+description: examples/destruction-builder.c: a hut and a watchtower placed piece by piece on build grids, every piece a load-bearing member of one destructible structure; a cannon shot takes a wall out, what it carried falls, and a repair gives the base back
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-18T12:00:00-05:00
+#+updated: 2026-12-18T12:00:00-05:00
+#+version: 0.17
+
+* Build, destroy, repair
+:PROPERTIES:
+:CUSTOM_ID: destruction-builder
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Build, destroy, repair
+#+end_quote
+
+=examples/destruction-builder.c= joins the building module to the destruction module with [[file:../modules/destruction/building.org][LrgBuildingDestruction]]: every building placed on an =LrgBuildGrid= becomes a member of one [[file:../modules/destruction/destructible-structure.org][LrgDestructibleStructure]] and bonds to what it touches.
+
+- a site of 16 x 12 cells of 1 m and seven build levels, each with a grid of its own (a grid holds one building per cell): slabs on the even levels, what stands on them on the odd ones;
+- a build menu of five pieces: =floor= (4 x 4 cells, concrete slab 0.2 m), =wall= (3 x 1, brick block 2.4 m high), =roof= (4 x 4, wood), =deck= (3 x 3, wood) and =post= (1 x 1, a stone pillar 0.5 m thick);
+- a scripted plan of 22 placements: a hut (a floor, four walls laid as a pinwheel so the corners close, a roof) and a watchtower (three storeys of a deck on four posts, and a deck on top);
+- a cannon south of the hut whose ball is one explosion event (2.5 m, 1 MJ) on the middle of the hut's south wall.
+
+[[file:images/destruction-builder-built.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: destruction-builder-build
+:END:
+=make examples=, then from =examples/=:
+
+#+begin_src sh
+./build/release/examples/destruction-builder
+./build/release/examples/destruction-builder --demo
+./build/release/examples/destruction-builder --frames 32 --screenshot build.png
+./build/release/examples/destruction-builder --frames 146 --screenshot built.png
+./build/release/examples/destruction-builder --frames 180 --screenshot unsupported.png
+./build/release/examples/destruction-builder --frames 300 --screenshot hit.png
+./build/release/examples/destruction-builder --frames 440 --screenshot repaired.png
+./build/release/examples/destruction-builder --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| (none) | build by hand on an empty site |
+| =--demo=, =-d= | play the scripted demo (build, shot, repair), then hand over to the keys at frame 341 |
+| =--screenshot FILE=, =-s= | play the scripted demo in fixed 1/60 s steps, save a PNG after =--frames= frames and exit (implies =--demo=; drawn into a render texture of the requested size) |
+| =--frames N=, =-f= | frames before the screenshot (default 120) |
+| =--width=, =--height= | window size (default 1920 x 1080) |
+| =--unlit= | draw without the light set |
+| =--self-test= | run the scripted demo without a window and check it, exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
+| =--license= | print the license and exit |
+
+Keys: the mouse moves the placement ghost over the current level (green when the piece could be placed there), a left click places it, 1-5 pick the piece (floor, wall, roof, deck, post), Q and E rotate it, =[= and =]= change the level, X demolishes the piece under the ghost, F fires the cannon where the mouse points, R repairs damaged pieces and rebuilds destroyed ones, right mouse drag or the left and right arrows orbit, the wheel zooms, Esc quits.
+
+** What happens
+:PROPERTIES:
+:CUSTOM_ID: destruction-builder-happens
+:END:
+The scripted demo, by frame:
+
+1. *10 to 136: building.* One piece of the plan is placed every 6 frames; the next one shows as the ghost. A placed building is queued by the bridge and joins the structure in a bridge step, at most two a step (=max-joins-per-step= 2): the overlay's "joining" counts the queue. The first member makes the structure stand and puts its mesh into the destruction world.
+2. *To 199: built.* 22 pieces on seven levels, one destructible structure, every piece at 100 %.
+3. *200 to 219: the shot.* The ball flies from the cannon to the hut's south wall along a small arc (drawn only).
+4. *220: the hit.* The blast destroys the wall. At the next bridge step the destroyed piece leaves the structure, its building is taken off its grid so the cells are free again, =piece-destroyed= is emitted and the example remembers the placement in its "to rebuild" list. The roof the wall carried partly comes down and the pieces round it are damaged ("weakest piece" drops below 100 %).
+5. *340: the repair.* Every piece that still stands with an integrity below 1 is repaired, lowest level first; then the remembered placements are tried again and again until no more can be placed (a wall needs its floor back before it can stand on it).
+
+** Screenshots
+:PROPERTIES:
+:CUSTOM_ID: destruction-builder-screenshots
+:END:
+#+caption: build (frame 32): the hut going up piece by piece; the green ghost is the next wall, its box from lrg_building_destruction_get_piece_bounds()
+[[file:images/destruction-builder-build.png]]
+#+caption: built (frame 190): 22 pieces on seven levels, one destructible structure
+[[file:images/destruction-builder-built.png]]
+#+caption: hit (frame 300): the south wall is destroyed and its grid cells are free ("to rebuild 1"), the roof it carried has partly come down, the pieces round it are damaged
+[[file:images/destruction-builder-hit.png]]
+#+caption: repaired (frame 440): the damaged pieces rebuilt in place, the wall placed again
+[[file:images/destruction-builder-repaired.png]]
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: destruction-builder-built
+:END:
+- =game_init()= is the setup worth copying: the bridge (=lrg_building_destruction_new (world, "base")=, origin, cell size, join budget), one =LrgBuildGrid= per level with =lrg_building_destruction_add_grid()= and its base height with =lrg_building_destruction_set_level_base()=, then per menu entry an =LrgBuildingDef= (the footprint in cells) and an =LrgBuildingPiece= (kind, height, thickness, material, chunk hint, seed) tied together with =lrg_building_destruction_set_piece()= and =lrg_building_destruction_add_def()=.
+- =game_can_place()= asks both rules: the placement system (is the grid free and buildable there) and =lrg_building_destruction_can_place_supported()= (would the piece rest on the ground or on a face of a placed piece).
+- =game_place()= puts the building on its level's grid with =lrg_build_grid_place_building()=; the bridge follows the grid and queues it. It does not use =lrg_placement_system_confirm()=, which returns a reference of its own that the caller would have to drop.
+- =game_demolish()= goes through =lrg_placement_system_demolish_at()=; the bridge sees the grid's signal and drops the member in place.
+- =game_fire()= is one =lrg_damage_event_new_explosion()= applied through the world: damage reaches placed pieces like any other destructible.
+- =game_repair()= uses =lrg_building_destruction_is_joined()=, =lrg_building_destruction_get_integrity()= and =lrg_building_destruction_repair()=, then replays the lost placements.
+- =game_step()= shows the step order: dynamics, destruction world, then =lrg_building_destruction_step()= (destroyed pieces leave, queued pieces join).
+- =on_piece_joined()= looks the new member's mesh part up (=lrg_building_destruction_get_member_name()=, =lrg_destructible_structure_get_member_part()=) and paints it; it also runs after a repair, because a repaired piece is a new part. =on_piece_destroyed()= reads the cell and rotation the building still knows and the level the signal carries.
+- =draw_ghost()= draws the box a piece would be built as; =worst_integrity()= feeds the overlay.
+
+** The self-test
+:PROPERTIES:
+:CUSTOM_ID: destruction-builder-self-test
+:END:
+=self_test()= runs the script for 460 frames. Just before the shot it expects all 22 pieces joined, nothing queued, nothing destroyed and every piece whole; just before the repair, at least one piece destroyed, fewer pieces than were built and a weakest piece below 100 %; at the end 22 pieces again, an empty rebuild list, an empty join queue and every piece whole.
+
+** Things to try
+:PROPERTIES:
+:CUSTOM_ID: destruction-builder-try
+:END:
+- Build a deck without posts under it: the ghost stays red, because =lrg_building_destruction_can_place_supported()= refuses a piece that would float.
+- Take a post out from under the tower with X and watch what hung only from it fall at the next step.
+- Raise =lrg_building_destruction_set_max_joins_per_step()= in =game_init()= (0 is no limit) and the base stands the moment it is placed; lower it to 1 to see the queue.
+- Set a =collapse-threshold= on the bridge so that a wall of which only stubs stand counts as destroyed and frees its cells.
+- Lower the structure mesh's =strength-scale= before the first piece joins for a base that comes down more readily.
+- Change the plan: a second storey on the hut needs a level-3 wall ring standing on the level-2 slab.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: destruction-builder-see-also
+:END:
+[[file:../modules/destruction/building.org][LrgBuildingDestruction]], [[file:../modules/destruction/destructible-structure.org][LrgDestructibleStructure]], [[file:game-destruction.org][the destructible town]] (its annex view builds onto a standing house by hand), [[file:destruction-fire.org][fire and heat]].

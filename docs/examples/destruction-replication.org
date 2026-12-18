@@ -1,0 +1,118 @@
+#+title: Destruction replication
+#+description: examples/destruction-replication.c: a server shells a house, a tower, a garden wall and a voxel bunker; a client's own copy follows through budgeted pages over a slow, lossy line, sees only what is in its interest range, and a late joiner holds the server's world, rubble and voxels included, as soon as its snapshots are in; split screen in one process
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-18T12:00:00-05:00
+#+updated: 2026-12-18T12:00:00-05:00
+#+version: 0.17
+
+* Destruction replication
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Destruction replication
+#+end_quote
+
+=examples/destruction-replication.c= is the example of [[file:../modules/mmo/destruction-replication.org][authoritative destruction replication]]: an =LrgMmoDestructionReplicator= on the server's world, an =LrgMmoDestructionReplica= on each client's, both in one process with a simulated line between them.
+
+- *Left: the server.* A brick house (four walls and a concrete roof, 8 x 6 x 6 m), a stone tower east of it and a brick garden wall to the west, each an [[file:../modules/destruction/destructible-mesh.org][LrgDestructibleMesh]] with fixed seeds, and in front of the house a hollow bunker of half-metre stone voxels, an [[file:../modules/destruction/voxel.org][LrgVoxelDestructible]] on its own voxel world; every copy of the scene is the same level. The server shells them.
+- *Right: a client.* Its own copy of the same level, changed only by the pages the replicator builds for it. Pages and acknowledgements cross a line with latency each way, loss and a byte budget per page; a page is simply asked for again until its acknowledgement arrives.
+- *Client A* stands in front of the house and sees 9 m: the house, the tower and the bunker (a voxel destructible's bounds are its whole voxel world, so it is in everybody's range) are in range, the garden wall is not and stays whole on its screen.
+- *Client B* joins late, further west with a 40 m range, and catches up from snapshots: one per destructible, each self-contained (the bunker's carries its edited voxel chunks, a mesh's the debris records and exact poses of its rubble), so B reads "IN SYNC" as soon as the last one is in, with the rubble still lying there.
+
+Each side lists every destructible's revision; the client's side also says whether each state checksum (for the bunker: and its voxels) equals the server's, and both show how much rubble is alive. Below that are the pages and bytes that flowed and how many events and snapshots they carried. The yellow marker and circle on the right are the client's position and interest range.
+
+[[file:images/destruction-replication-lagging.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-build
+:END:
+=make examples=, then from =examples/=:
+
+#+begin_src sh
+./build/release/examples/destruction-replication
+./build/release/examples/destruction-replication --latency 500 --loss 30 --budget 4096
+./build/release/examples/destruction-replication --frames 112 --screenshot lagging.png
+./build/release/examples/destruction-replication --frames 740 --screenshot converged.png
+./build/release/examples/destruction-replication --frames 900 --screenshot late-joiner.png
+./build/release/examples/destruction-replication --frames 900 --bunker-view --screenshot voxel.png
+./build/release/examples/destruction-replication --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--latency MS=, =-l= | one-way latency of the line in ms (default 300; 0 to 5000) |
+| =--loss PCT= | packets lost, percent (default 15; 0 to 90) |
+| =--budget BYTES=, =-b= | byte budget of a page (default 16384; kept between =LRG_MMO_DESTRUCTION_MIN_BUDGET= and =LRG_MMO_DESTRUCTION_MAX_BUDGET=) |
+| =--join-frame N=, =-j= | frame at which client B joins and the right view switches to it (default 760; 0: only with J) |
+| =--bunker-view= | start with the camera close on the voxel bunker (B toggles) |
+| =--screenshot FILE=, =-s= | run fixed 1/60 s steps, save a PNG after =--frames= frames and exit |
+| =--frames N=, =-f= | frames before the screenshot (default 120) |
+| =--width=, =--height= | window size (default 1920 x 1080); the picture is composed on a canvas of this size and fitted into the window |
+| =--self-test= | run the session without a window and check it, exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
+| =--license= | print the license and exit |
+
+The two halves share one orbit camera, on the town or (=--bunker-view=, B) close on the bunker. Keys: Space fires a shell at the house, J switches the right view between client A and the late joiner B (B connects the first time it is shown), B moves the camera to the bunker and back, the arrow keys orbit, Esc quits.
+
+** What happens
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-happens
+:END:
+The scripted bombardment queues six shells on the server: the house's front at frame 40, its corner at 100, the tower at 150, the bunker at 175, the garden wall at 200, the house again at 250.
+
+1. *The hit travels first.* A hit on something at rest reaches the client as its 128-byte damage event; the client applies it to that one destructible and simulates the collapse on its own copy.
+2. *Snapshots correct.* While pieces are in flight on the server, =lrg_mmo_destruction_replicator_refresh()= finds that the state moved without a new event, gives the destructible a new revision, and viewers are sent its whole state. The client's line says "CATCHING UP" and the destructible "behind" until its checksum equals the server's.
+3. *Lost packets cost a round trip.* A lost page or a lost acknowledgement means the same pending page is handed out again at the next request (a client asks every 6 frames); a page seen before is applied as a no-op.
+4. *Convergence.* The ground is rough (the dynamics world's friction is 0.9), so the rubble comes to rest within a second or two of the last shell, and the snapshot taken then is final: client A reads "IN SYNC" for the three destructibles in its range while all the rubble still lies there (it is cleared after the materials' 20 s =debris-lifetime=, in the same steps on both sides, because the snapshots carried its debris records). The garden wall, broken on the server, is still at revision 0 and whole on A's screen, marked "out of interest range".
+5. *The late joiner.* At frame 760 client B loads the level intact and starts asking for pages. Everything it lacks arrives as four snapshots within about a second over the bad line, and on the frame the last one is applied B holds the server's world: every state checksum, the bunker's voxels, and the same 34 pieces of rubble with the server's ages. (Before 0.18.0 the bunker's holes did not arrive at all, and the meshes' checksums met the server's only after the client's own rubble had expired.)
+
+** Screenshots
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-screenshots
+:END:
+#+caption: lagging (frame 112): two shells in, the server's house is at revision 50 while client A has applied one event and one snapshot and holds revision 36: "CATCHING UP: 2 of 3 in range equal the server"
+[[file:images/destruction-replication-lagging.png]]
+#+caption: converged (frame 740): client A converged on the house, the tower and the bunker with 34 pieces of rubble alive on both sides; the garden wall, out of its 9 m interest range, is still whole on its screen
+[[file:images/destruction-replication-converged.png]]
+#+caption: late-joiner (frame 900): client B joined at frame 760 with a 40 m range and holds the server's world from four snapshots, its rubble as old as the server's
+[[file:images/destruction-replication-late-joiner.png]]
+#+caption: voxel (frame 900, =--bunker-view=): the bunker's holes on the server and on the late joiner, 82 voxels each: the snapshot carried the edited voxel chunks
+[[file:images/destruction-replication-voxel.png]]
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-built
+:END:
+- =scene_init()= builds one copy of the level (=add_box()= per fractured part); the server and each client call it, which is the contract: both worlds hold the same destructibles under the same ids. =scene_step()= is physics, then the destruction world.
+- =session_init()= creates the replicator with =lrg_mmo_destruction_replicator_new (world, "town")= and gives both viewers the house as their focus with =lrg_mmo_destruction_replicator_set_focus()=.
+- =client_connect()= is the client side's setup: its own scene, =contact-damage= set to =FALSE= on its world (a replica never originates damage: debris landing on the client must not hurt anything there) and =lrg_mmo_destruction_replica_new (world, "town")=.
+- =shell()= builds an explosion event, gives it a seed and an instigator and queues it with =lrg_destruction_world_queue_damage()= on the server only.
+- =serve_client()= is the protocol in one function: acknowledgements that reached the server go to =lrg_mmo_destruction_replicator_acknowledge()=; pages that reached the client go to =lrg_mmo_destruction_replica_apply_bytes()=, which returns the sequence to acknowledge; every 6 frames the client's request is answered with =lrg_mmo_destruction_replicator_build_page()= (viewer, position, radius, budget), serialized with =g_variant_get_data_as_bytes()=. =Packet=, =line_roll()= (a fixed LCG, so the run repeats) and the =down= / =up= arrays are the simulated line.
+- =session_step()= is the server's loop in the order the module asks for: queue damage, step the world, =lrg_mmo_destruction_replicator_refresh()=, then serve the clients, each of which steps its own copy.
+- =in_sync()= compares each destructible's =LrgSimStateful= checksum (=thing_checksum()=) between the server and a client for what lies in the client's range; for the bunker =bunker_equal()= also compares =lrg_voxel_world_checksum()= of the two voxel worlds.
+- =draw_bunker()= draws the bunker's voxels as cubes (a few hundred: no mesher needed) and its pieces in flight through each piece's =lrg_voxel_body_get_transform()=.
+- The overlay's numbers come from =lrg_mmo_destruction_replicator_get_revision()=, =lrg_mmo_destruction_replica_get_revision()= and the two =get_counters()= functions.
+
+** The self-test
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-self-test
+:END:
+=self_test()= uses a worse line than the default: 12 frames (0.2 s) each way, one packet in five lost, 16 KiB pages. After 300 frames the house has a revision on both sides, the client's copy has lost chunks and the bunker has lost voxels. After 400 more the rubble rests but is still there (=debris_alive()= > 0): client A's three destructibles in range equal the server's, its bunker has the server's voxels, the garden wall's checksums differ and A's revision of it is still 0. Then B connects. The test steps until B's revisions equal the server's for all four (about 65 frames on this line) and checks on that very frame that all four are in sync, that B's bunker has the server's voxels (fewer than the intact one), and that B holds as many pieces of rubble as the server; then for 200 more frames that it stays in sync, with the rubble still alive at the end. Last it checks the counters (at least four snapshots applied by B) and prints them.
+
+** Things to try
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-try
+:END:
+- =--latency 500 --loss 30 --budget 4096=: the house's snapshots are larger than the budget even at the default (the last page in the lagging picture is 51169 bytes against 16384) and travel alone, one to a page; watch the last page's size and how long "CATCHING UP" lasts on a worse line.
+- =--join-frame 0= and press J in the middle of the bombardment: B joins while pieces are in flight.
+- Give client A a radius of 40 in =session_init()= and the garden wall replicates to it as well.
+- Remove the =contact-damage= line in =client_connect()= to see why the module asks for it: the client's own falling debris may then damage its copy, which the server never did.
+- Press Space again and again: a new hit on a destructible the server has not yet found at rest does not continue its run of events, so viewers get snapshots.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: destruction-replication-see-also
+:END:
+[[file:../modules/mmo/destruction-replication.org][Authoritative destruction replication]] (the page format, what the replica checks, the limits), [[file:../modules/destruction/net-replay.org][network and replays]] (the lockstep alternative: send events, simulate everywhere), [[file:game-destruction.org][the destructible town]].

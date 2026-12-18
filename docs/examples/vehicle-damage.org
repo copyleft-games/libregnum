@@ -1,0 +1,118 @@
+#+title: Vehicle damage
+#+description: examples/vehicle-damage.c: a red car rams a parked blue one; both shells dent, parts lose health and come off as debris, a mine takes a front wheel and the car limps away pulling towards the lost wheel; a top-down health diagram for each car
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-18T12:00:00-05:00
+#+updated: 2026-12-18T12:00:00-05:00
+#+version: 0.17
+
+* Vehicle damage
+:PROPERTIES:
+:CUSTOM_ID: vehicle-damage
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Vehicle damage
+#+end_quote
+
+=examples/vehicle-damage.c= is the example of [[file:../modules/destruction/vehicle.org][LrgVehicleDamage]], the damage model of one =LrgVehicle=:
+
+- two cars on a flat arena, each an =LrgVehicle= with standard wheels and an =LrgVehicleDamage= made with =lrg_vehicle_damage_new_box_body()=: a box shell (an [[file:../modules/destruction/deformation.org][LrgDeformableMesh]]) derived from the wheels, with the default parts (bumpers, hood, doors, roof, engine, fuel tank, one part per wheel);
+- both damage models in one destruction world that has a dynamics world with a ground plane, so parts that come off fall as debris bodies;
+- the red car is the player's; the blue one is parked broadside 12 m ahead with its handbrake on; a barrier stands at the north end of the arena;
+- a mine: a small blast (1.2 m, 150 kJ) on the ground under the red car's wheel 0.
+
+=LrgVehicle= has neither collision detection nor a reverse gear, so the example does both itself: each car is two circles on the ground, the barrier is a line, reverse is a slow push backwards from a standstill. Every crash is reported once with =lrg_vehicle_damage_report_collision()=.
+
+[[file:images/vehicle-damage-wrecked.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: vehicle-damage-build
+:END:
+=make examples=, then from =examples/=:
+
+#+begin_src sh
+./build/release/examples/vehicle-damage
+./build/release/examples/vehicle-damage --script
+./build/release/examples/vehicle-damage --frames 40 --screenshot before.png
+./build/release/examples/vehicle-damage --frames 112 --screenshot dented.png
+./build/release/examples/vehicle-damage --frames 800 --screenshot wrecked.png
+./build/release/examples/vehicle-damage --frames 1160 --screenshot limp.png
+./build/release/examples/vehicle-damage --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| (none) | drive the red car yourself |
+| =--script= | play the scripted sequence instead of driving; the camera follows the script |
+| =--screenshot FILE=, =-s= | play the script in fixed 1/60 s steps, save a PNG after =--frames= frames and exit (implies =--script=; drawn into a render texture of the requested size) |
+| =--frames N=, =-f= | frames before the screenshot (default 120) |
+| =--width=, =--height= | window size (default 1920 x 1080) |
+| =--self-test= | run the script without a window and check it, exit 0 or 1 (in =tests/test-examples-smoke.sh=) |
+| =--license= | print the license and exit |
+
+Keys when driving: W or Up is the throttle, S or Down the brake (held at a standstill: reverse), A or Left and D or Right steer, M sets off a mine under a front wheel, R repairs both cars, right mouse drag orbits, the wheel zooms, Esc quits.
+
+*Left and right.* =LrgVehicle= calls its -X side "left" (wheel 0, negative steering). Drawn in raylib's right-handed world with +Z forward, -X is on the driver's right. The example goes by what is seen: A steers to the left of the screen (positive steering), and the HUD's cars are drawn as seen from above.
+
+** What happens
+:PROPERTIES:
+:CUSTOM_ID: vehicle-damage-happens
+:END:
+The script is a function of the frame count and the simulation only, so the same frame always shows the same picture:
+
+1. *Ram.* Full throttle at the middle of the blue car, the driver steering against whatever pull the damage has given the car by now. The crash is one impact event that the world hands to both cars: both shells dent and the parts near the hit lose health. The red car stops.
+2. *Back off.* It reverses for 95 frames and rams again, five times in all. Parts whose health ran out come off as debris bodies: by the end the red car has lost its front bumper and hood and the blue car the door that was hit.
+3. *The mine.* After the fifth crash and a longer reverse the mine goes off under wheel 0. The wheel comes off; the car leans on the missing corner.
+4. *Turn away.* 95 frames at 0.6 throttle with the steering hard over: slower, on three wheels.
+5. *Limp.* 180 frames at 0.3 throttle with the steering held straight. The handling derived from the parts has a steering pull towards the lost wheel, so the car's track curves away from the dashed yellow line that shows where straight ahead pointed.
+
+On the right the HUD draws each car from above, every part coloured by its health (green healthy, red failing, a crossed outline for a part that came off), and under it the numbers of its =LrgVehicleHandling=: integrity, engine, top speed, brakes, steering range and the steering pull. The bar at the bottom counts loose parts and crashes.
+
+** Screenshots
+:PROPERTIES:
+:CUSTOM_ID: vehicle-damage-screenshots
+:END:
+#+caption: before (frame 40): the red car on its first run at the parked blue one, before the first crash
+[[file:images/vehicle-damage-before.png]]
+#+caption: impact (frame 112): after the first crash both shells are dented and the zones near the hit have lost health; nothing has come off yet
+[[file:images/vehicle-damage-impact.png]]
+#+caption: wrecked (frame 800): after five crashes the red car's bumper and hood and the blue car's door lie on the ground, the HUD shows the failed zones
+[[file:images/vehicle-damage-wrecked.png]]
+#+caption: limp (frame 1160): a mine took a front wheel; the car leans on the missing corner and, steering held straight, has turned away from straight ahead (the dashed yellow line)
+[[file:images/vehicle-damage-limp.png]]
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: vehicle-damage-built
+:END:
+- =car_init()= is the setup: =lrg_vehicle_setup_standard_wheels()=, =lrg_vehicle_damage_new_box_body (id, vehicle, NULL, NULL, 12, &error)=, =lrg_destruction_world_add()=, an =impact-radius= of 0.9 m so a hit on the nose stays in the nose, and a first =lrg_vehicle_damage_apply_handling()= that captures the baselines the damage scales.
+- =collide()= is the example's own collision detection and the place to read for crash reporting: circle pairs that overlap while closing are averaged into one point and normal, and the crash is reported once, on the player's car, with the other car's mass (0 for the barrier, which does not move). A 20-frame cooldown keeps one crash from being reported twice.
+- =mine()= finds the wheel part (=lrg_vehicle_damage_find_part (damage, "wheel_0")=), takes its position from =lrg_vehicle_damage_get_part_transform()= and queues an explosion there.
+- =lean()= rolls and pitches the vehicle towards detached wheels; the damage model reads the vehicle's whole rotation, so the shell and the part boxes lean with it.
+- =arena_step()= is the step order: inputs (steering through =lrg_vehicle_damage_set_steering()=, which adds the pull), =lrg_vehicle_update()=, the collisions, =lrg_vehicle_damage_sync_pose()=, the dynamics world, the destruction world, then =lrg_vehicle_damage_apply_handling()= again (idempotent: baseline x what the parts' health leaves).
+- =script_step()= is the phase machine of the scripted sequence.
+- =car_mesh_update()= and =panel_gone()= rebuild the drawn shell from the deformable mesh's arrays without the triangles inside detached parts' boxes (the shell is one mesh and cannot hide a part by itself); =car_draw()= draws the shell, then every wheel and every loose part where =lrg_vehicle_damage_get_part_transform()= says it is.
+- =draw_diagram()= is the HUD, from =lrg_vehicle_damage_get_part_fraction()=, =lrg_vehicle_damage_is_part_detached()=, =lrg_vehicle_damage_get_total_integrity()= and =lrg_vehicle_damage_get_handling()=.
+
+** The self-test
+:PROPERTIES:
+:CUSTOM_ID: vehicle-damage-self-test
+:END:
+=self_test()= plays the script in two arenas for 1400 frames and fails as soon as their world checksums differ. Then it prints the crash log and every part's health for both cars and checks: at least five crashes; the red car lost its front bumper and hood; the blue car lost its =right_door= and its shell is dented by at least 0.1 m; the mine took =wheel_0=; the handling changed (a steering pull below -0.1, wheel 0's grip below 0.2, top speed below 0.9) and was pushed into the vehicle (a lower maximum speed); the car's heading turned by more than 0.3 rad during the limp; at least four loose parts lie about; the engine still runs; and =lrg_vehicle_damage_repair_all()= gives back the exact maximum speed and an integrity of exactly 1.
+
+** Things to try
+:PROPERTIES:
+:CUSTOM_ID: vehicle-damage-try
+:END:
+- Drive into the barrier at the north end: a crash against something that does not move takes the car's whole mass (=other_mass= 0).
+- Set off the mine with M, then hold the wheel straight and feel the pull; press R and it is gone, bit for bit.
+- Put the =impact-radius= back to its default (1.2 m) in =car_init()= and the front wheels take more of every nose-on crash.
+- Raise =SCRIPT_RAMS= and watch the engine's health go; when a critical part fails the car is disabled (the HUD says ENGINE DEAD).
+- Add a part of your own with =lrg_vehicle_damage_add_part()= (a spoiler, a trailer hitch) before the first step and give it the detachable flag.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: vehicle-damage-see-also
+:END:
+[[file:../modules/destruction/vehicle.org][LrgVehicleDamage]], [[file:../modules/destruction/deformation.org][LrgDeformableMesh]], [[file:game-destruction.org][the destructible town]] (its car is a plain deformable mesh following a body).
