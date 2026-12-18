@@ -259,8 +259,12 @@ lrg_voxel_world_build_collision_triangles (LrgVoxelWorld *world,
  * The AABB mover
  * ========================================================================== */
 
-#define MOVE_GAP  (1e-4f)
-#define MOVE_MAX  (64.0f)
+/* The mover works in double precision throughout. A float has a step of
+ * 0.0625 at one million, larger than MOVE_GAP and enough to make a
+ * walking box jitter and sink into floors; a double keeps ~1e-10 of a
+ * voxel there. The float entry points convert at the edges only. */
+#define MOVE_GAP  (1e-4)
+#define MOVE_MAX  (64.0)
 
 typedef struct
 {
@@ -281,9 +285,9 @@ grid_solid (const Grid *g,
 /* box_clear:
  * Whether the box [mn, mx) (voxel units) overlaps no solid cell. */
 static gboolean
-box_clear (const Grid   *g,
-           const gfloat *mn,
-           const gfloat *mx)
+box_clear (const Grid    *g,
+           const gdouble *mn,
+           const gdouble *mx)
 {
 	gint lo[3];
 	gint hi[3];
@@ -294,8 +298,8 @@ box_clear (const Grid   *g,
 
 	for (a = 0; a < 3; a++)
 	{
-		lo[a] = (gint) floorf (mn[a] + MOVE_GAP * 0.5f);
-		hi[a] = (gint) ceilf (mx[a] - MOVE_GAP * 0.5f) - 1;
+		lo[a] = (gint) floor (mn[a] + MOVE_GAP * 0.5);
+		hi[a] = (gint) ceil (mx[a] - MOVE_GAP * 0.5) - 1;
 	}
 	for (z = lo[2]; z <= hi[2]; z++)
 		for (y = lo[1]; y <= hi[1]; y++)
@@ -309,43 +313,43 @@ box_clear (const Grid   *g,
  * Moves the box along axis @a by up to @d (voxel units), stopping
  * MOVE_GAP short of the first solid cell it would enter. Returns the
  * distance moved; *blocked says whether it stopped early. */
-static gfloat
+static gdouble
 sweep_axis (const Grid *g,
-            gfloat     *mn,
-            gfloat     *mx,
+            gdouble    *mn,
+            gdouble    *mx,
             guint       a,
-            gfloat      d,
+            gdouble     d,
             gboolean   *blocked)
 {
-	gint   lo[3];
-	gint   hi[3];
-	gfloat allowed = d;
-	guint  b;
-	gint   layer;
-	gint   first;
-	gint   last;
-	gint   step;
+	gint    lo[3];
+	gint    hi[3];
+	gdouble allowed = d;
+	guint   b;
+	gint    layer;
+	gint    first;
+	gint    last;
+	gint    step;
 
 	*blocked = FALSE;
-	if (d == 0.0f)
-		return 0.0f;
+	if (d == 0.0)
+		return 0.0;
 	/* the cross-section the box occupies on the other two axes */
 	for (b = 0; b < 3; b++)
 	{
-		lo[b] = (gint) floorf (mn[b] + MOVE_GAP * 0.5f);
-		hi[b] = (gint) ceilf (mx[b] - MOVE_GAP * 0.5f) - 1;
+		lo[b] = (gint) floor (mn[b] + MOVE_GAP * 0.5);
+		hi[b] = (gint) ceil (mx[b] - MOVE_GAP * 0.5) - 1;
 	}
 	/* the cell layers the leading face crosses, nearest first */
-	if (d > 0.0f)
+	if (d > 0.0)
 	{
-		first = (gint) floorf (mx[a] - MOVE_GAP * 0.5f) + 1;
-		last = (gint) floorf (mx[a] + d);
+		first = (gint) floor (mx[a] - MOVE_GAP * 0.5) + 1;
+		last = (gint) floor (mx[a] + d);
 		step = 1;
 	}
 	else
 	{
-		first = (gint) ceilf (mn[a] + MOVE_GAP * 0.5f) - 1;
-		last = (gint) floorf (mn[a] + d);
+		first = (gint) ceil (mn[a] + MOVE_GAP * 0.5) - 1;
+		last = (gint) floor (mn[a] + d);
 		step = -1;
 	}
 	for (layer = first; (step > 0) ? layer <= last : layer >= last; layer += step)
@@ -368,8 +372,8 @@ sweep_axis (const Grid *g,
 			}
 		if (hit)
 		{
-			allowed = (step > 0) ? MAX ((gfloat) layer - MOVE_GAP - mx[a], 0.0f)
-			                     : MIN ((gfloat) (layer + 1) + MOVE_GAP - mn[a], 0.0f);
+			allowed = (step > 0) ? MAX ((gdouble) layer - MOVE_GAP - mx[a], 0.0)
+			                     : MIN ((gdouble) (layer + 1) + MOVE_GAP - mn[a], 0.0);
 			*blocked = TRUE;
 			break;
 		}
@@ -382,17 +386,146 @@ sweep_axis (const Grid *g,
 /* move_box:
  * Y, then X, then Z. */
 static void
-move_box (const Grid   *g,
-          gfloat       *mn,
-          gfloat       *mx,
-          const gfloat *m,
-          gboolean     *hit)
+move_box (const Grid    *g,
+          gdouble       *mn,
+          gdouble       *mx,
+          const gdouble *m,
+          gboolean      *hit)
 {
 	static const guint order[3] = { 1, 0, 2 };
 	guint i;
 
 	for (i = 0; i < 3; i++)
 		sweep_axis (g, mn, mx, order[i], m[order[i]], &hit[order[i]]);
+}
+
+/* feet_to_box:
+ * The box [mn, mx) in voxel units from its feet (bottom centre) in world
+ * units. The division by the voxel size happens in double, so a far
+ * position keeps its fraction. */
+static void
+feet_to_box (const gdouble *feet,
+             gdouble        half_width,
+             gdouble        height,
+             gdouble        s,
+             gdouble       *mn,
+             gdouble       *mx)
+{
+	mn[0] = (feet[0] - half_width) / s;
+	mx[0] = (feet[0] + half_width) / s;
+	mn[1] = feet[1] / s;
+	mx[1] = (feet[1] + height) / s;
+	mn[2] = (feet[2] - half_width) / s;
+	mx[2] = (feet[2] + half_width) / s;
+}
+
+void
+lrg_voxel_world_move_aabb_d (LrgVoxelWorld *world,
+                             const gdouble *feet,
+                             gdouble        half_width,
+                             gdouble        height,
+                             const gdouble *motion,
+                             gdouble        step_height,
+                             LrgVoxelMoveD *out)
+{
+	g_autofree guint8 *table = NULL;
+	Grid     g;
+	gdouble  s;
+	gdouble  mn[3];
+	gdouble  mx[3];
+	gdouble  m[3];
+	gboolean hit[3] = { FALSE, FALSE, FALSE };
+	gboolean was_grounded;
+	guint    a;
+
+	g_return_if_fail (LRG_IS_VOXEL_WORLD (world));
+	g_return_if_fail (feet != NULL && motion != NULL && out != NULL);
+	g_return_if_fail (half_width > 0.0 && height > 0.0);
+
+	memset (out, 0, sizeof *out);
+	table = collidable_table (world, &g.n);
+	g.world = world;
+	g.table = table;
+	s = (gdouble) lrg_voxel_world_get_voxel_size (world);
+
+	/* --- to voxel units --- */
+	feet_to_box (feet, half_width, height, s, mn, mx);
+	for (a = 0; a < 3; a++)
+		m[a] = CLAMP (motion[a] / s, -MOVE_MAX, MOVE_MAX);
+
+	/* on the ground before moving: a probe just below the feet is solid */
+	{
+		gdouble pmn[3] = { mn[0], mn[1] - 2.0 * MOVE_GAP, mn[2] };
+		gdouble pmx[3] = { mx[0], mn[1], mx[2] };
+
+		was_grounded = !box_clear (&g, pmn, pmx);
+	}
+
+	/* --- the plain move --- */
+	{
+		gdouble bmn[3];
+		gdouble bmx[3];
+
+		memcpy (bmn, mn, sizeof bmn);
+		memcpy (bmx, mx, sizeof bmx);
+		move_box (&g, bmn, bmx, m, hit);
+
+		/* --- step-up: blocked sideways on the ground; try raised --- */
+		if (step_height > 0.0 && was_grounded && (hit[0] || hit[2]))
+		{
+			gdouble  smn[3];
+			gdouble  smx[3];
+			gdouble  up[3];
+			gdouble  side[3];
+			gdouble  down[3];
+			gboolean shit[3];
+			gdouble  plain;
+			gdouble  raised;
+
+			up[0] = 0.0;
+			up[1] = step_height / s;
+			up[2] = 0.0;
+			side[0] = m[0];
+			side[1] = 0.0;
+			side[2] = m[2];
+			memcpy (smn, mn, sizeof smn);
+			memcpy (smx, mx, sizeof smx);
+			move_box (&g, smn, smx, up, shit);
+			move_box (&g, smn, smx, side, shit);
+			down[0] = 0.0;
+			down[1] = -(smn[1] - mn[1]) + MIN (m[1], 0.0);
+			down[2] = 0.0;
+			move_box (&g, smn, smx, down, shit);
+			/* compare displacements, not positions: both are small even
+			 * far from the origin */
+			plain = (bmn[0] - mn[0]) * (bmn[0] - mn[0]) + (bmn[2] - mn[2]) * (bmn[2] - mn[2]);
+			raised = (smn[0] - mn[0]) * (smn[0] - mn[0]) + (smn[2] - mn[2]) * (smn[2] - mn[2]);
+			if (raised > plain + 1e-6)
+			{
+				memcpy (bmn, smn, sizeof bmn);
+				memcpy (bmx, smx, sizeof bmx);
+				hit[0] = (fabs (smn[0] - mn[0] - m[0]) > 1e-4);
+				hit[2] = (fabs (smn[2] - mn[2] - m[2]) > 1e-4);
+				out->stepped = smn[1] > mn[1] + 1e-4;
+			}
+		}
+		memcpy (mn, bmn, sizeof mn);
+		memcpy (mx, bmx, sizeof mx);
+	}
+
+	/* --- result --- */
+	out->position[0] = (mn[0] + mx[0]) * 0.5 * s;
+	out->position[1] = mn[1] * s;
+	out->position[2] = (mn[2] + mx[2]) * 0.5 * s;
+	out->hit_x = hit[0];
+	out->hit_y = hit[1];
+	out->hit_z = hit[2];
+	{
+		gdouble pmn[3] = { mn[0], mn[1] - 2.0 * MOVE_GAP, mn[2] };
+		gdouble pmx[3] = { mx[0], mn[1], mx[2] };
+
+		out->grounded = !box_clear (&g, pmn, pmx);
+	}
 }
 
 void
@@ -404,101 +537,51 @@ lrg_voxel_world_move_aabb (LrgVoxelWorld *world,
                            gfloat         step_height,
                            LrgVoxelMove  *out)
 {
-	g_autofree guint8 *table = NULL;
-	Grid     g;
-	gfloat   s;
-	gfloat   mn[3];
-	gfloat   mx[3];
-	gfloat   m[3];
-	gboolean hit[3] = { FALSE, FALSE, FALSE };
-	gboolean was_grounded;
-	guint    a;
+	LrgVoxelMoveD r;
+	gdouble       f[3];
+	gdouble       m[3];
+	guint         a;
 
 	g_return_if_fail (LRG_IS_VOXEL_WORLD (world));
 	g_return_if_fail (feet != NULL && motion != NULL && out != NULL);
 	g_return_if_fail (half_width > 0.0f && height > 0.0f);
 
-	memset (out, 0, sizeof *out);
+	/* the double mover does the work; floats only at the edges */
+	for (a = 0; a < 3; a++)
+	{
+		f[a] = (gdouble) feet[a];
+		m[a] = (gdouble) motion[a];
+	}
+	lrg_voxel_world_move_aabb_d (world, f, (gdouble) half_width, (gdouble) height, m,
+	                             (gdouble) step_height, &r);
+	for (a = 0; a < 3; a++)
+		out->position[a] = (gfloat) r.position[a];
+	out->grounded = r.grounded;
+	out->hit_x = r.hit_x;
+	out->hit_y = r.hit_y;
+	out->hit_z = r.hit_z;
+	out->stepped = r.stepped;
+}
+
+gboolean
+lrg_voxel_world_box_is_clear_d (LrgVoxelWorld *world,
+                                const gdouble *feet,
+                                gdouble        half_width,
+                                gdouble        height)
+{
+	g_autofree guint8 *table = NULL;
+	Grid    g;
+	gdouble mn[3];
+	gdouble mx[3];
+
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (world), FALSE);
+	g_return_val_if_fail (feet != NULL, FALSE);
+
 	table = collidable_table (world, &g.n);
 	g.world = world;
 	g.table = table;
-	s = lrg_voxel_world_get_voxel_size (world);
-
-	/* --- to voxel units --- */
-	mn[0] = (feet[0] - half_width) / s;
-	mx[0] = (feet[0] + half_width) / s;
-	mn[1] = feet[1] / s;
-	mx[1] = (feet[1] + height) / s;
-	mn[2] = (feet[2] - half_width) / s;
-	mx[2] = (feet[2] + half_width) / s;
-	for (a = 0; a < 3; a++)
-		m[a] = CLAMP (motion[a] / s, -MOVE_MAX, MOVE_MAX);
-
-	/* on the ground before moving: a probe just below the feet is solid */
-	{
-		gfloat pmn[3] = { mn[0], mn[1] - 2.0f * MOVE_GAP, mn[2] };
-		gfloat pmx[3] = { mx[0], mn[1], mx[2] };
-
-		was_grounded = !box_clear (&g, pmn, pmx);
-	}
-
-	/* --- the plain move --- */
-	{
-		gfloat bmn[3];
-		gfloat bmx[3];
-
-		memcpy (bmn, mn, sizeof bmn);
-		memcpy (bmx, mx, sizeof bmx);
-		move_box (&g, bmn, bmx, m, hit);
-
-		/* --- step-up: blocked sideways on the ground; try raised --- */
-		if (step_height > 0.0f && was_grounded && (hit[0] || hit[2]))
-		{
-			gfloat   smn[3];
-			gfloat   smx[3];
-			gfloat   up[3] = { 0.0f, step_height / s, 0.0f };
-			gfloat   side[3] = { m[0], 0.0f, m[2] };
-			gfloat   down[3];
-			gboolean shit[3];
-			gfloat   plain;
-			gfloat   raised;
-
-			memcpy (smn, mn, sizeof smn);
-			memcpy (smx, mx, sizeof smx);
-			move_box (&g, smn, smx, up, shit);
-			move_box (&g, smn, smx, side, shit);
-			down[0] = 0.0f;
-			down[1] = -(smn[1] - mn[1]) + MIN (m[1], 0.0f);
-			down[2] = 0.0f;
-			move_box (&g, smn, smx, down, shit);
-			plain = (bmn[0] - mn[0]) * (bmn[0] - mn[0]) + (bmn[2] - mn[2]) * (bmn[2] - mn[2]);
-			raised = (smn[0] - mn[0]) * (smn[0] - mn[0]) + (smn[2] - mn[2]) * (smn[2] - mn[2]);
-			if (raised > plain + 1e-6f)
-			{
-				memcpy (bmn, smn, sizeof bmn);
-				memcpy (bmx, smx, sizeof bmx);
-				hit[0] = (fabsf (smn[0] - mn[0] - m[0]) > 1e-4f);
-				hit[2] = (fabsf (smn[2] - mn[2] - m[2]) > 1e-4f);
-				out->stepped = smn[1] > mn[1] + 1e-4f;
-			}
-		}
-		memcpy (mn, bmn, sizeof mn);
-		memcpy (mx, bmx, sizeof mx);
-	}
-
-	/* --- result --- */
-	out->position[0] = (mn[0] + mx[0]) * 0.5f * s;
-	out->position[1] = mn[1] * s;
-	out->position[2] = (mn[2] + mx[2]) * 0.5f * s;
-	out->hit_x = hit[0];
-	out->hit_y = hit[1];
-	out->hit_z = hit[2];
-	{
-		gfloat pmn[3] = { mn[0], mn[1] - 2.0f * MOVE_GAP, mn[2] };
-		gfloat pmx[3] = { mx[0], mn[1], mx[2] };
-
-		out->grounded = !box_clear (&g, pmn, pmx);
-	}
+	feet_to_box (feet, half_width, height, (gdouble) lrg_voxel_world_get_voxel_size (world), mn, mx);
+	return box_clear (&g, mn, mx);
 }
 
 gboolean
@@ -507,26 +590,15 @@ lrg_voxel_world_box_is_clear (LrgVoxelWorld *world,
                               gfloat         half_width,
                               gfloat         height)
 {
-	g_autofree guint8 *table = NULL;
-	Grid   g;
-	gfloat s;
-	gfloat mn[3];
-	gfloat mx[3];
+	gdouble f[3];
 
 	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (world), FALSE);
 	g_return_val_if_fail (feet != NULL, FALSE);
 
-	table = collidable_table (world, &g.n);
-	g.world = world;
-	g.table = table;
-	s = lrg_voxel_world_get_voxel_size (world);
-	mn[0] = (feet[0] - half_width) / s;
-	mx[0] = (feet[0] + half_width) / s;
-	mn[1] = feet[1] / s;
-	mx[1] = (feet[1] + height) / s;
-	mn[2] = (feet[2] - half_width) / s;
-	mx[2] = (feet[2] + half_width) / s;
-	return box_clear (&g, mn, mx);
+	f[0] = (gdouble) feet[0];
+	f[1] = (gdouble) feet[1];
+	f[2] = (gdouble) feet[2];
+	return lrg_voxel_world_box_is_clear_d (world, f, (gdouble) half_width, (gdouble) height);
 }
 
 /* ==========================================================================

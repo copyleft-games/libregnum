@@ -185,6 +185,77 @@ gfloat
 lrg_voxel_renderer_get_view_distance (LrgVoxelRenderer *self);
 
 /**
+ * lrg_voxel_renderer_set_origin:
+ * @self: an #LrgVoxelRenderer
+ * @x: render origin X in world units
+ * @y: render origin Y
+ * @z: render origin Z
+ *
+ * Sets the world position that maps to (0, 0, 0) in render space, for
+ * camera-relative rendering far from the world origin. Each chunk is
+ * drawn with the translation (chunk corner - origin), computed in double
+ * and only then rounded to float, so vertices stay precise wherever the
+ * camera is; culling, the view distance and transparent sorting use
+ * the same shifted boxes.
+ *
+ * The caller places its 3D camera (position and target) at
+ * (camera - origin) and gives everything else drawn in the same 3D mode
+ * (lights, shadow cascades, other models) in render space too. Move the
+ * origin to the camera every frame, or only when the camera has
+ * wandered some distance from it; the default (0, 0, 0) is plain
+ * world-space drawing.
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_origin (LrgVoxelRenderer *self,
+                               gdouble           x,
+                               gdouble           y,
+                               gdouble           z);
+
+/**
+ * lrg_voxel_renderer_get_origin:
+ * @self: an #LrgVoxelRenderer
+ * @out_x: (out) (optional): render origin X
+ * @out_y: (out) (optional): render origin Y
+ * @out_z: (out) (optional): render origin Z
+ *
+ * Gets the render origin set by lrg_voxel_renderer_set_origin().
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_get_origin (LrgVoxelRenderer *self,
+                               gdouble          *out_x,
+                               gdouble          *out_y,
+                               gdouble          *out_z);
+
+/**
+ * lrg_voxel_renderer_get_chunk_offset:
+ * @self: an #LrgVoxelRenderer
+ * @cx: chunk X
+ * @cy: chunk Y
+ * @cz: chunk Z
+ * @out_offset: (out caller-allocates) (array fixed-size=3): the
+ *   translation in render space
+ *
+ * The translation of chunk (@cx, @cy, @cz)'s model matrix: its corner in
+ * world units minus the render origin, computed in double and rounded to
+ * float once. The chunk need not be loaded. Headless (no GPU work).
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_get_chunk_offset (LrgVoxelRenderer *self,
+                                     gint              cx,
+                                     gint              cy,
+                                     gint              cz,
+                                     gfloat           *out_offset);
+
+/**
  * lrg_voxel_renderer_set_shader:
  * @self: an #LrgVoxelRenderer
  * @shader: (nullable): the shader every chunk draws with; %NULL for
@@ -221,7 +292,9 @@ lrg_voxel_renderer_get_shader (LrgVoxelRenderer *self);
  *
  * Takes the world's dirty chunks (with automatic meshing on) and meshes
  * up to the budget, nearest to the eye first. Call once a frame on the
- * world's thread. Headless (no GPU work).
+ * world's thread. Headless (no GPU work). The eye is in world space
+ * (not render space); far from the origin prefer
+ * lrg_voxel_renderer_update_d(), which this wraps.
  *
  * Returns: the number of chunks meshed
  *
@@ -233,6 +306,27 @@ lrg_voxel_renderer_update (LrgVoxelRenderer *self,
                            gfloat            eye_x,
                            gfloat            eye_y,
                            gfloat            eye_z);
+
+/**
+ * lrg_voxel_renderer_update_d:
+ * @self: an #LrgVoxelRenderer
+ * @eye_x: camera X in world space (meshing priority)
+ * @eye_y: camera Y
+ * @eye_z: camera Z
+ *
+ * lrg_voxel_renderer_update() with a double-precision eye. The eye is in
+ * world space, not render space.
+ *
+ * Returns: the number of chunks meshed
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_renderer_update_d (LrgVoxelRenderer *self,
+                             gdouble           eye_x,
+                             gdouble           eye_y,
+                             gdouble           eye_z);
 
 /**
  * lrg_voxel_renderer_remesh_all:
@@ -341,7 +435,9 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self);
  *
  * Draws the opaque geometry with another shader, culled by the current
  * 3D mode's frustum (a shadow cascade's): call it between
- * lrg_shadow_renderer_begin_pass() and end_pass().
+ * lrg_shadow_renderer_begin_pass() and end_pass(). Chunks are placed
+ * relative to the render origin (lrg_voxel_renderer_set_origin()), so
+ * the cascade's light camera must be in render space too.
  *
  * Since: 0.15
  */
@@ -383,9 +479,11 @@ lrg_voxel_renderer_get_stats (LrgVoxelRenderer      *self,
  *   chunk's own voxel units (place it with @matrix)
  * @transparent: whether it is the chunk's transparent pass
  * @matrix: (array fixed-size=16): the chunk's model matrix (column-major:
- *   the voxel size as scale, the chunk's origin as translation)
- * @lo: (array fixed-size=3): the chunk's world box minimum
- * @hi: (array fixed-size=3): the chunk's world box maximum
+ *   the voxel size as scale, the chunk's corner minus the render origin
+ *   as translation)
+ * @lo: (array fixed-size=3): the chunk's box minimum in render space
+ *   (world space while the render origin is 0)
+ * @hi: (array fixed-size=3): the chunk's box maximum in render space
  * @user_data: data given to lrg_voxel_renderer_foreach_mesh()
  *
  * Called for each GPU mesh part.

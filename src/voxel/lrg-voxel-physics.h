@@ -102,6 +102,10 @@ typedef struct
  * chunks read as air. Motion longer than 64 voxels on an axis is cut to
  * 64. Deterministic: the same world and inputs give the same result.
  *
+ * The positions are floats, which lose sub-voxel precision far from the
+ * origin (a step of 0.0625 at one million); use
+ * lrg_voxel_world_move_aabb_d() there. This function wraps it.
+ *
  * Since: 0.15
  */
 LRG_AVAILABLE_IN_ALL
@@ -132,6 +136,83 @@ lrg_voxel_world_box_is_clear (LrgVoxelWorld *world,
                               const gfloat  *feet,
                               gfloat         half_width,
                               gfloat         height);
+
+/**
+ * LrgVoxelMoveD:
+ * @position: (array fixed-size=3): where the box's feet (bottom centre)
+ *   ended up, world units
+ * @grounded: the box stands on a collidable block after the move
+ * @hit_x: X motion was blocked
+ * @hit_y: Y motion was blocked (a floor or a ceiling)
+ * @hit_z: Z motion was blocked
+ * @stepped: the box climbed a step to get here
+ *
+ * Result of lrg_voxel_world_move_aabb_d(): #LrgVoxelMove with a
+ * double-precision position.
+ *
+ * Since: 0.18
+ */
+typedef struct
+{
+	gdouble  position[3];
+	gboolean grounded;
+	gboolean hit_x;
+	gboolean hit_y;
+	gboolean hit_z;
+	gboolean stepped;
+} LrgVoxelMoveD;
+
+/**
+ * lrg_voxel_world_move_aabb_d:
+ * @world: an #LrgVoxelWorld
+ * @feet: (array fixed-size=3): the box's bottom centre, world units
+ * @half_width: half the box's width on X and Z, world units (> 0)
+ * @height: the box's height, world units (> 0)
+ * @motion: (array fixed-size=3): the wanted displacement, world units
+ * @step_height: the highest ledge the box climbs on its own when it is
+ *   on the ground (0 for none), world units
+ * @out: (out caller-allocates): the result
+ *
+ * lrg_voxel_world_move_aabb() with double-precision positions and
+ * motion. The sweep runs in double throughout, so it is exact to well
+ * under the 1e-4 voxel gap anywhere a 32-bit block coordinate reaches:
+ * a single-precision float has a step of 0.0625 at one million, which
+ * makes a float mover jitter and sink into floors far from the origin.
+ * Keep player positions in doubles and call this one; the float
+ * function converts and calls it.
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_world_move_aabb_d (LrgVoxelWorld *world,
+                             const gdouble *feet,
+                             gdouble        half_width,
+                             gdouble        height,
+                             const gdouble *motion,
+                             gdouble        step_height,
+                             LrgVoxelMoveD *out);
+
+/**
+ * lrg_voxel_world_box_is_clear_d:
+ * @world: an #LrgVoxelWorld
+ * @feet: (array fixed-size=3): the box's bottom centre, world units
+ * @half_width: half the box's width on X and Z, world units
+ * @height: the box's height, world units
+ *
+ * lrg_voxel_world_box_is_clear() with a double-precision position.
+ *
+ * Returns: whether the box overlaps no collidable block (touching
+ *   faces do not count)
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_world_box_is_clear_d (LrgVoxelWorld *world,
+                                const gdouble *feet,
+                                gdouble        half_width,
+                                gdouble        height);
 
 #define LRG_TYPE_VOXEL_COLLIDER (lrg_voxel_collider_get_type ())
 

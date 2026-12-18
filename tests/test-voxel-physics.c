@@ -7,8 +7,8 @@
  * Voxel collision and destruction: collision surfaces (counts, merging,
  * chunk borders, non-collidable blocks, winding), the collider (ray
  * casts, edits, unloads, character controllers, static dynamics
- * bodies), the grid AABB mover (falls, walls, steps, ceilings, scale),
- * carving, island detection and falling voxel bodies.
+ * bodies), the grid AABB mover (falls, walls, steps, ceilings, scale,
+ * double precision one million blocks out), carving, island detection and falling voxel bodies.
  */
 
 #include <math.h>
@@ -354,6 +354,114 @@ test_move_aabb_scaled (void)
 	fixture_clear (&f);
 }
 
+/* test_move_aabb_far:
+ * The double mover one million blocks out on both signs of X and Z:
+ * landing on a floor puts the feet exactly MOVE_GAP (1e-4) above the
+ * block top, three hundred 1 cm steps add up to exactly 3 m, a wall
+ * stops the face exactly 1e-4 short, and a step lands exactly on top of
+ * the ledge. Each of those is beyond a float there (its step is 0.0625:
+ * a 1 cm step would be lost and the gap rounded away). */
+static void
+test_move_aabb_far (void)
+{
+	static const gint signs[2] = { 1, -1 };
+	guint si;
+
+	for (si = 0; si < G_N_ELEMENTS (signs); si++)
+	{
+		Fixture       f;
+		LrgVoxelMoveD m;
+		gint          X0 = signs[si] * 1000000;
+		gint          Z0 = -signs[si] * 999999;
+		gdouble       feet[3];
+		gdouble       fall[3] = { 0.0, -10.0, 0.0 };
+		gdouble       walk[3] = { 0.01, 0.0, 0.0 };
+		gdouble       east[3] = { 20.0, 0.0, 0.0 };
+		gdouble       start_x;
+		gint          i;
+
+		fixture_init (&f);
+		floor_slab (&f, X0 - 4, X0 + 24, Z0 - 4, Z0 + 4);
+
+		/* --- fall and land exactly on the block top (+ the gap) --- */
+		feet[0] = (gdouble) X0 + 0.5;
+		feet[1] = 5.0;
+		feet[2] = (gdouble) Z0 + 0.5;
+		lrg_voxel_world_move_aabb_d (f.world, feet, 0.3, 1.8, fall, 0.0, &m);
+		g_assert_true (m.hit_y);
+		g_assert_true (m.grounded);
+		g_assert_cmpfloat_with_epsilon (m.position[1], 1.0 + 1e-4, 1e-9);
+		g_assert_cmpfloat_with_epsilon (m.position[0], (gdouble) X0 + 0.5, 1e-9);
+		g_assert_cmpfloat_with_epsilon (m.position[2], (gdouble) Z0 + 0.5, 1e-9);
+		memcpy (feet, m.position, sizeof feet);
+
+		/* --- walk 300 steps of 1 cm along the floor --- */
+		start_x = feet[0];
+		for (i = 0; i < 300; i++)
+		{
+			lrg_voxel_world_move_aabb_d (f.world, feet, 0.3, 1.8, walk, 0.0, &m);
+			g_assert_false (m.hit_x);
+			g_assert_true (m.grounded);
+			memcpy (feet, m.position, sizeof feet);
+		}
+		g_assert_cmpfloat_with_epsilon (feet[0] - start_x, 3.0, 1e-8);
+		g_assert_cmpfloat_with_epsilon (feet[1], 1.0 + 1e-4, 1e-9);
+
+		/* --- a wall at X0 + 10 stops the face 1e-4 short of it --- */
+		lrg_voxel_world_set_voxel (f.world, X0 + 10, 1, Z0, f.stone);
+		lrg_voxel_world_set_voxel (f.world, X0 + 10, 2, Z0, f.stone);
+		lrg_voxel_world_move_aabb_d (f.world, feet, 0.3, 1.8, east, 0.0, &m);
+		g_assert_true (m.hit_x);
+		g_assert_false (m.hit_z);
+		g_assert_cmpfloat_with_epsilon (m.position[0] + 0.3, (gdouble) (X0 + 10) - 1e-4, 1e-8);
+		memcpy (feet, m.position, sizeof feet);
+		g_assert_true (lrg_voxel_world_box_is_clear_d (f.world, feet, 0.3, 1.8));
+
+		/* --- a one-high ledge from X0 + 10 on: stepped onto exactly --- */
+		lrg_voxel_world_set_voxel (f.world, X0 + 10, 2, Z0, LRG_VOXEL_AIR);
+		for (i = X0 + 10; i < X0 + 24; i++)
+			lrg_voxel_world_set_voxel (f.world, i, 1, Z0, f.stone);
+		walk[0] = 0.5;
+		lrg_voxel_world_move_aabb_d (f.world, feet, 0.3, 1.8, walk, 1.0, &m);
+		g_assert_true (m.stepped);
+		g_assert_true (m.grounded);
+		g_assert_cmpfloat_with_epsilon (m.position[1], 2.0 + 1e-4, 1e-9);
+		g_assert_cmpfloat_with_epsilon (m.position[0], feet[0] + 0.5, 1e-8);
+
+		/* --- box tests far out --- */
+		feet[1] = 0.5;
+		g_assert_false (lrg_voxel_world_box_is_clear_d (f.world, feet, 0.3, 1.8));
+		fixture_clear (&f);
+	}
+}
+
+/* test_move_aabb_float_wraps_double:
+ * The float mover is a wrapper: near the origin it gives the double
+ * mover's result rounded to float. */
+static void
+test_move_aabb_float_wraps_double (void)
+{
+	Fixture       f;
+	LrgVoxelMove  mf;
+	LrgVoxelMoveD md;
+	gfloat        feet_f[3] = { 5.5f, 5.0f, 5.5f };
+	gfloat        fall_f[3] = { 0.25f, -10.0f, -0.125f };
+	gdouble       feet_d[3] = { 5.5, 5.0, 5.5 };
+	gdouble       fall_d[3] = { 0.25, -10.0, -0.125 };
+	guint         a;
+
+	fixture_init (&f);
+	floor_slab (&f, 0, 20, 0, 20);
+	lrg_voxel_world_move_aabb (f.world, feet_f, 0.3f, 1.8f, fall_f, 0.5f, &mf);
+	lrg_voxel_world_move_aabb_d (f.world, feet_d, (gdouble) 0.3f, (gdouble) 1.8f, fall_d,
+	                             (gdouble) 0.5f, &md);
+	for (a = 0; a < 3; a++)
+		g_assert_cmpfloat (mf.position[a], ==, (gfloat) md.position[a]);
+	g_assert_cmpint (mf.grounded, ==, md.grounded);
+	g_assert_cmpint (mf.hit_y, ==, md.hit_y);
+	fixture_clear (&f);
+}
+
 /* ==========================================================================
  * Destruction
  * ========================================================================== */
@@ -509,6 +617,8 @@ main (int   argc,
 	g_test_add_func ("/voxel/physics/dynamics", test_collider_dynamics);
 	g_test_add_func ("/voxel/physics/move-aabb", test_move_aabb);
 	g_test_add_func ("/voxel/physics/move-aabb-scaled", test_move_aabb_scaled);
+	g_test_add_func ("/voxel/physics/move-aabb-far", test_move_aabb_far);
+	g_test_add_func ("/voxel/physics/move-aabb-float-wraps-double", test_move_aabb_float_wraps_double);
 	g_test_add_func ("/voxel/physics/carve-islands", test_carve_and_islands);
 	g_test_add_func ("/voxel/physics/body-falls-settles", test_body_falls_and_settles);
 

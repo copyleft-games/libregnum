@@ -71,12 +71,53 @@ All four read the view and projection of the active 3D mode (=rlGetMatrixModelvi
 
 The same calls therefore work for any camera and for shadow cascades.
 
-Each chunk draws with a model matrix that scales by the world's =voxel-size= and moves to the chunk's origin.
+Each chunk draws with a model matrix that scales by the world's =voxel-size= and moves to the chunk's corner minus the render origin (0 unless set, see below).
 
 | Setting | Purpose |
 |---------+---------|
 | =lrg_voxel_renderer_set_shader()= / =lrg_voxel_renderer_get_shader()= | the shader. =NULL= is raylib's default, unlit vertex colours: turn on the mesher's face shading for a readable picture |
 | =lrg_voxel_renderer_set_view_distance()= / =lrg_voxel_renderer_get_view_distance()= | skip chunks whose box is farther from the eye (0 = no limit) |
+
+** Camera-relative rendering
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-origin
+:END:
+Chunk meshes are chunk-local (vertices in 0..32 voxel units); only the model matrix places them. Far from the world origin, a world-space matrix and camera would put million-sized floats on the GPU, where a float's step is 0.0625: vertices snap to that grid and the picture shakes as the camera moves. The renderer therefore draws relative to a double-precision *render origin*:
+
+- =lrg_voxel_renderer_set_origin (renderer, x, y, z)= (=gdouble=, world units) and =lrg_voxel_renderer_get_origin()=. The default, (0, 0, 0), is plain world-space drawing: chunk matrices are bit-identical to earlier versions.
+- Each chunk's translation is (chunk corner - origin), computed in double and rounded to float once: the GPU sees small, precise numbers. =lrg_voxel_renderer_get_chunk_offset (renderer, cx, cy, cz, out)= returns it (headless; the chunk need not be loaded).
+- Every draw path uses it: =draw()=, =draw_opaque()=, =draw_transparent()=, =draw_casters()= and =foreach_mesh()= (whose matrix and box are then in render space). Frustum culling, the view distance and the transparent back-to-front sort compare the active 3D mode's view (render space) with chunk boxes shifted by the origin; the boxes themselves are kept in double.
+- Meshing priority stays in world space: =lrg_voxel_renderer_update_d()= takes a =gdouble= eye (=update()= wraps it).
+
+The caller keeps its camera in doubles and gives raylib the camera minus the origin:
+
+#+begin_src c
+/* the player's eye and look target, world units, doubles */
+gdouble eye[3];
+gdouble look[3];
+gdouble origin[3];
+
+/* rebase: move the origin to the eye (every frame is fine; it is cheap) */
+origin[0] = floor (eye[0]);
+origin[1] = floor (eye[1]);
+origin[2] = floor (eye[2]);
+lrg_voxel_renderer_set_origin (renderer, origin[0], origin[1], origin[2]);
+lrg_voxel_renderer_update_d (renderer, eye[0], eye[1], eye[2]);     /* world space */
+
+camera.position = (Vector3) { (gfloat) (eye[0] - origin[0]), (gfloat) (eye[1] - origin[1]), (gfloat) (eye[2] - origin[2]) };
+camera.target   = (Vector3) { (gfloat) (look[0] - origin[0]), (gfloat) (look[1] - origin[1]), (gfloat) (look[2] - origin[2]) };
+lrg_light_set_apply (lights, camera.position.x, camera.position.y, camera.position.z); /* render space */
+
+BeginMode3D (camera);
+lrg_voxel_renderer_draw (renderer);
+/* everything else drawn here (entities, particles, block outlines) at (world - origin) */
+EndMode3D ();
+#+end_src
+
+- *Everything in the pass shares the origin:* entity and model transforms, the selection outline, point and spot light positions and the camera given to =lrg_light_set_apply()= (light selection and fog), and shadow cascades (the light camera for =draw_casters()=) must all be in render space.
+- *When to rebase:* the origin can follow the eye every frame. If anything else caches render-space positions (registered lights, for example), move it in coarse steps instead (e.g. snap to a multiple of 1024 blocks when the eye is more than 512 from it) and shift those caches when it moves. Snapping to whole blocks, as above, also keeps the chunk offsets exact.
+- *Shaders* receive render-space positions. A shader that needs world positions (world-anchored noise, for example) must be given the origin as a uniform.
+- *Picking and physics* stay in world space: =lrg_voxel_world_raycast()= and =lrg_voxel_world_move_aabb_d()= take double world positions.
 
 ** The atlas
 :PROPERTIES:
@@ -123,13 +164,15 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
 
 - *Headless:*
   - the queue: the budget, nearest-first ordering, emptied and unloaded chunks, totals, registry edits triggering re-meshing,
-  - external meshes with automatic meshing off.
+  - external meshes with automatic meshing off,
+  - the render origin: default offsets identical to the float product, exact small offsets one million out where a float subtraction is 1 cm off, nearest-first meshing with a double eye.
 - *GPU (hidden window, skipped without a display; run with =build-aux/xrun.sh=):*
   - a cube's pixel coverage,
   - frustum and distance culling,
   - identical pixels after release and re-upload and after prewarm,
   - glass blending over an opaque block,
   - drawing with the light set's shader,
-  - an atlas tile reaching the screen.
+  - an atlas tile reaching the screen,
+  - a cube one million voxels out drawn with the origin at its centre: the same pixels as at the world origin, a fractional origin with the camera moved along, culling in render space, the default origin back to world space, =foreach_mesh()= in render space.
 
 The visual check is the example: [[file:../../examples/game-voxel-world.org][game-voxel-world]].
