@@ -6,12 +6,14 @@
  *
  * LrgVoxelRenderer. The headless half checks the meshing queue (budget,
  * nearest first, unloads, external meshes, registry changes). The GPU
+ * half also checks the render-origin math. The GPU
  * half opens a hidden window (skipped without a display; run under
  * build-aux/xrun.sh) and reads back pixels: a block covers the pixels it
  * should, culling and the view distance drop chunks, transparent blocks
  * blend over opaque ones, GPU release and re-upload give identical
- * pixels, prewarm is harmless, the light set's shader draws, and atlas
- * tiles reach the screen.
+ * pixels, prewarm is harmless, the light set's shader draws, atlas
+ * tiles reach the screen, and a cube one million voxels out drawn with
+ * a render origin looks exactly like one at the world origin.
  */
 
 #include <math.h>
@@ -171,6 +173,67 @@ test_external_meshes (void)
 	scene_clear (&s);
 }
 
+/* test_origin_offsets:
+ * The render origin math, headless: with the default origin a chunk's
+ * translation is the old float product bit for bit; with a far origin it
+ * is the small exact difference (computed in double), not the difference
+ * of two rounded floats; update_d meshes nearest first one million out. */
+static void
+test_origin_offsets (void)
+{
+	Scene  s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	gfloat  t[3];
+	gdouble ox;
+	gdouble oy;
+	gdouble oz;
+	gint    c;
+
+	scene_init (&s);
+	lrg_voxel_world_set_voxel_size (s.world, 0.1f);
+	r = lrg_voxel_renderer_new (s.world);
+
+	/* --- default origin: unchanged from plain world-space drawing --- */
+	lrg_voxel_renderer_get_origin (r, &ox, &oy, &oz);
+	g_assert_cmpfloat (ox, ==, 0.0);
+	g_assert_cmpfloat (oy, ==, 0.0);
+	g_assert_cmpfloat (oz, ==, 0.0);
+	for (c = -300; c <= 300; c += 7)
+	{
+		lrg_voxel_renderer_get_chunk_offset (r, c, -c, c * 3, t);
+		g_assert_cmpfloat (t[0], ==, (gfloat) (c * LRG_VOXEL_CHUNK_SIZE) * 0.1f);
+		g_assert_cmpfloat (t[1], ==, (gfloat) (-c * LRG_VOXEL_CHUNK_SIZE) * 0.1f);
+		g_assert_cmpfloat (t[2], ==, (gfloat) (c * 3 * LRG_VOXEL_CHUNK_SIZE) * 0.1f);
+	}
+
+	/* --- a far origin: exact small offsets --- */
+	lrg_voxel_world_set_voxel_size (s.world, 1.0f);
+	lrg_voxel_renderer_set_origin (r, 1000000.3, 64.0, -1000000.7);
+	lrg_voxel_renderer_get_origin (r, &ox, NULL, &oz);
+	g_assert_cmpfloat (ox, ==, 1000000.3);
+	g_assert_cmpfloat (oz, ==, -1000000.7);
+	/* chunk 31250 starts at x = 1000000; chunk -31251 at z = -1000032 */
+	lrg_voxel_renderer_get_chunk_offset (r, 31250, 2, -31251, t);
+	g_assert_cmpfloat_with_epsilon (t[0], -0.3f, 1e-7f);
+	g_assert_cmpfloat (t[1], ==, 0.0f);
+	g_assert_cmpfloat_with_epsilon (t[2], -31.3f, 4e-6f);
+	/* a float subtraction would have been off by 0.0125 */
+	g_assert_cmpfloat (fabsf ((1000000.0f - (gfloat) 1000000.3) - (-0.3f)), >, 0.01f);
+	lrg_voxel_renderer_get_chunk_offset (r, 31251, 0, -31250, t);
+	g_assert_cmpfloat_with_epsilon (t[0], 31.7f, 4e-6f);
+	g_assert_cmpfloat_with_epsilon (t[1], -64.0f, 1e-7f);
+	g_assert_cmpfloat_with_epsilon (t[2], 0.7f, 1e-7f);
+
+	/* --- meshing priority with a double eye one million out --- */
+	lrg_voxel_world_set_voxel (s.world, 1000001, 1, 1, s.red);
+	lrg_voxel_world_set_voxel (s.world, 1000100, 1, 1, s.red);
+	lrg_voxel_renderer_set_mesh_budget (r, 1);
+	g_assert_cmpuint (lrg_voxel_renderer_update_d (r, 1000090.0, 0.0, 0.0), ==, 1);
+	g_assert_true (lrg_voxel_renderer_get_chunk_mesh (r, 1000100 / LRG_VOXEL_CHUNK_SIZE, 0, 0, NULL, NULL));
+	g_assert_false (lrg_voxel_renderer_get_chunk_mesh (r, 1000001 / LRG_VOXEL_CHUNK_SIZE, 0, 0, NULL, NULL));
+	scene_clear (&s);
+}
+
 /* ==========================================================================
  * GPU
  * ========================================================================== */
@@ -302,6 +365,127 @@ test_gpu_draw (void)
 	g_assert_cmpuint (b.red, <, a.red);
 
 	lrg_voxel_renderer_release_gpu (r);
+	scene_clear (&s);
+}
+
+/* test_gpu_far_origin:
+ * The cube of test_gpu_draw moved one million voxels out on X and Z and
+ * drawn with the render origin at the cube's centre: the camera at the
+ * same render-space spot sees the same pixels as near the origin, the
+ * opaque, transparent and caster paths cull and draw in render space,
+ * and foreach_mesh hands out render-space matrices and boxes. */
+typedef struct
+{
+	guint  near_origin;
+	guint  far_away;
+} FarCheck;
+
+static void
+far_foreach_check (gpointer      mesh,
+                   gboolean      transparent,
+                   const gfloat *matrix,
+                   const gfloat *lo,
+                   const gfloat *hi,
+                   gpointer      user_data)
+{
+	FarCheck *c = user_data;
+	guint     k;
+
+	/* the far cube's chunks sit around the render origin; the cube at the
+	 * world origin is half a million units away on X and Z */
+	if (fabsf (matrix[12]) <= 16.0f)
+	{
+		c->near_origin++;
+		for (k = 0; k < 3; k++)
+		{
+			g_assert_cmpfloat (fabsf (matrix[12 + k]), <=, 16.0f);
+			g_assert_cmpfloat (lo[k], >=, -16.0f);
+			g_assert_cmpfloat (hi[k], <=, 16.0f);
+		}
+	}
+	else
+	{
+		c->far_away++;
+		g_assert_cmpfloat_with_epsilon (fabsf (matrix[12]), 500000.0f, 32.0f);
+		g_assert_cmpfloat_with_epsilon (fabsf (matrix[14]), 500000.0f, 32.0f);
+	}
+}
+
+static void
+test_gpu_far_origin (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) near = NULL;
+	g_autoptr(LrgVoxelRenderer) far = NULL;
+	Counts   a;
+	Counts   b;
+	FarCheck fc = { 0, 0 };
+	LrgVoxelRendererStats st;
+	gint     X0 = 1000000;  /* a multiple of the chunk size */
+	gint     Z0 = -1000000;
+
+	SKIP_WITHOUT_GL ();
+	scene_init (&s);
+	lrg_voxel_world_set_voxel_size (s.world, 0.5f);
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		lrg_voxel_edit_batch_fill_box (batch, -2, -2, -2, 1, 1, 1, s.red);
+		lrg_voxel_edit_batch_fill_box (batch, X0 - 2, -2, Z0 - 2, X0 + 1, 1, Z0 + 1, s.red);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	near = lrg_voxel_renderer_new (s.world);
+	far = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_mesh_budget (near, 64);
+	lrg_voxel_renderer_set_mesh_budget (far, 64);
+	lrg_voxel_renderer_set_view_distance (near, 100.0f);
+	lrg_voxel_renderer_set_view_distance (far, 100.0f);
+	lrg_voxel_renderer_update_d (near, 0.0, 0.0, 0.0);
+	/* the first renderer took the world's dirty list: queue everything */
+	lrg_voxel_renderer_remesh_all (far);
+	lrg_voxel_renderer_update_d (far, (gdouble) X0 * 0.5, 0.0, (gdouble) Z0 * 0.5);
+
+	/* the near cube from (0, 0, 6) */
+	render (near, 0.0f, 0.0f, 6.0f, 0.0f, 0.0f, 0.0f, &a);
+	g_assert_cmpuint (a.red, >, 1500);
+
+	/* the far cube, origin at its centre: the same picture */
+	lrg_voxel_renderer_set_origin (far, (gdouble) X0 * 0.5, 0.0, (gdouble) Z0 * 0.5);
+	render (far, 0.0f, 0.0f, 6.0f, 0.0f, 0.0f, 0.0f, &b);
+	g_assert_cmpuint (b.red, ==, a.red);
+	lrg_voxel_renderer_get_stats (far, &st);
+	g_assert_cmpuint (st.drawn, >=, 1);
+
+	/* a fractional origin: the camera moves with it, so the cube is
+	 * still in the middle of the view */
+	lrg_voxel_renderer_set_origin (far, (gdouble) X0 * 0.5 + 0.37, 0.0, (gdouble) Z0 * 0.5 - 0.21);
+	render (far, -0.37f, 0.0f, 6.21f, -0.37f, 0.0f, 0.21f, &b);
+	g_assert_cmpuint (b.red, >, a.red - a.red / 20);
+	g_assert_cmpuint (b.red, <, a.red + a.red / 20);
+
+	/* looking away culls the far chunks in render space */
+	lrg_voxel_renderer_set_origin (far, (gdouble) X0 * 0.5, 0.0, (gdouble) Z0 * 0.5);
+	render (far, 0.0f, 0.0f, 6.0f, 0.0f, 0.0f, 12.0f, &b);
+	g_assert_cmpuint (b.red, ==, 0);
+	lrg_voxel_renderer_get_stats (far, &st);
+	g_assert_cmpuint (st.drawn, ==, 0);
+	g_assert_cmpuint (st.culled, >, 0);
+
+	/* back at the default origin the same renderer draws plainly in
+	 * world space: the near cube, and the far one is culled (the view
+	 * distance is measured in render space) */
+	lrg_voxel_renderer_set_origin (far, 0.0, 0.0, 0.0);
+	render (far, 0.0f, 0.0f, 6.0f, 0.0f, 0.0f, 0.0f, &b);
+	g_assert_cmpuint (b.red, ==, a.red);
+	lrg_voxel_renderer_set_origin (far, (gdouble) X0 * 0.5, 0.0, (gdouble) Z0 * 0.5);
+
+	/* foreach_mesh: render-space matrices and boxes */
+	lrg_voxel_renderer_foreach_mesh (far, far_foreach_check, &fc);
+	g_assert_cmpuint (fc.near_origin, ==, 8);
+	g_assert_cmpuint (fc.far_away, ==, 8);
+
+	lrg_voxel_renderer_release_gpu (near);
+	lrg_voxel_renderer_release_gpu (far);
 	scene_clear (&s);
 }
 
@@ -471,8 +655,10 @@ main (int   argc,
 
 	g_test_add_func ("/voxel/render/queue-budget", test_queue_budget);
 	g_test_add_func ("/voxel/render/external-meshes", test_external_meshes);
+	g_test_add_func ("/voxel/render/origin-offsets", test_origin_offsets);
 	g_test_add_func ("/voxel/render/gpu-draw", test_gpu_draw);
 	g_test_add_func ("/voxel/render/gpu-foreach-mesh", test_gpu_foreach_mesh);
+	g_test_add_func ("/voxel/render/gpu-far-origin", test_gpu_far_origin);
 	g_test_add_func ("/voxel/render/gpu-light-set", test_gpu_light_set);
 	g_test_add_func ("/voxel/render/gpu-atlas", test_gpu_atlas);
 

@@ -6,7 +6,8 @@
  *
  * lrg_voxel_raycast(): exact hits (cell, face, previous cell, distance)
  * on every axis and sign, rays starting inside, misses past the maximum
- * distance, registry filters, world-space scaling, and a fuzz against a
+ * distance, registry filters, world-space scaling, precision one
+ * million blocks from the origin, and a fuzz against a
  * brute-force reference that intersects the ray with every solid cell.
  */
 
@@ -98,6 +99,48 @@ test_negative_world (void)
 	g_assert_cmpint (hit.z, ==, -100);
 	g_assert_cmpfloat_with_epsilon (hit.distance, 49.25, 1e-9);
 	g_assert_cmpfloat_with_epsilon (hit.point[2], -49.5, 1e-9);
+}
+
+/* test_far_world:
+ * lrg_voxel_world_raycast() takes a double origin and runs in double:
+ * one million blocks out a hit's distance and entry point are exact to
+ * well under a millimetre (a float origin there is off by up to 3 cm). */
+static void
+test_far_world (void)
+{
+	g_autoptr(LrgVoxelWorld) world = lrg_voxel_world_new ();
+	LrgVoxelRayHit hit;
+	gint           X0 = 1000000;
+	gint           Z0 = -1000000;
+
+	lrg_voxel_world_set_voxel (world, X0 + 3, 7, Z0, 2);
+
+	/* along +X from a fraction that a float cannot hold at X0 */
+	g_assert_true (lrg_voxel_world_raycast (world, LRG_VOXEL_RAY_ANY, (gdouble) X0 + 0.3, 7.5,
+	                                        (gdouble) Z0 + 0.5, 1, 0, 0, 10, &hit));
+	g_assert_cmpint (hit.x, ==, X0 + 3);
+	g_assert_cmpint (hit.z, ==, Z0);
+	g_assert_cmpint (hit.prev_x, ==, X0 + 2);
+	g_assert_cmpint (hit.face, ==, LRG_VOXEL_FACE_NEG_X);
+	g_assert_cmpfloat_with_epsilon (hit.distance, 2.7, 1e-9);
+	g_assert_cmpfloat_with_epsilon (hit.point[0], (gdouble) (X0 + 3), 1e-9);
+
+	/* diagonally down onto the top face, 1 cm off the edge */
+	g_assert_true (lrg_voxel_world_raycast (world, LRG_VOXEL_RAY_ANY, (gdouble) (X0 + 3) + 0.01,
+	                                        10.0, (gdouble) Z0 + 0.5 - 2.0, 0, -1, 1, 10, &hit));
+	g_assert_cmpint (hit.y, ==, 7);
+	g_assert_cmpint (hit.face, ==, LRG_VOXEL_FACE_POS_Y);
+	g_assert_cmpfloat_with_epsilon (hit.point[1], 8.0, 1e-9);
+	g_assert_cmpfloat_with_epsilon (hit.point[0], (gdouble) (X0 + 3) + 0.01, 1e-9);
+	g_assert_cmpfloat_with_epsilon (hit.point[2], (gdouble) Z0 + 0.5, 1e-9);
+	g_assert_cmpfloat_with_epsilon (hit.distance, 2.0 * G_SQRT2, 1e-9);
+
+	/* half-size voxels far out: the same cell at half the coordinates */
+	lrg_voxel_world_set_voxel_size (world, 0.5f);
+	g_assert_true (lrg_voxel_world_raycast (world, LRG_VOXEL_RAY_ANY, (gdouble) X0 * 0.5 + 0.15,
+	                                        3.75, (gdouble) Z0 * 0.5 + 0.25, 1, 0, 0, 10, &hit));
+	g_assert_cmpint (hit.x, ==, X0 + 3);
+	g_assert_cmpfloat_with_epsilon (hit.distance, 1.35, 1e-9);
 }
 
 static void
@@ -256,6 +299,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/raycast/axis-hits", test_axis_hits);
 	g_test_add_func ("/voxel/raycast/inside-and-miss", test_inside_and_miss);
 	g_test_add_func ("/voxel/raycast/negative-world", test_negative_world);
+	g_test_add_func ("/voxel/raycast/far-world", test_far_world);
 	g_test_add_func ("/voxel/raycast/filters", test_filters);
 	g_test_add_func ("/voxel/raycast/fuzz-brute-force", test_fuzz_brute_force);
 

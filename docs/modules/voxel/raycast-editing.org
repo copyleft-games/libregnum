@@ -47,6 +47,8 @@ Without a registry every filter behaves like =ANY=.
 
 =lrg_voxel_world_raycast()= is the world-space form: origin, direction and =max_distance= in world units, divided by the world's =voxel-size= internally, and =distance= and =point= scaled back.
 
+*Precision:* both functions take =gdouble= origins and directions and traverse in double, and the hit's =distance= and =point= are doubles. One million blocks from the origin a hit is still exact to well under a millimetre, so a player kept in double precision (see [[file:physics.org::#voxel-physics-precision][the double mover]]) picks blocks correctly there. Pass the eye's world position, not a render-space one.
+
 #+begin_src c
 LrgVoxelRayHit hit;
 
@@ -94,5 +96,5 @@ A batch holds at most =LRG_VOXEL_EDIT_BATCH_MAX_OPS= (16M) operations; a shape t
 :PROPERTIES:
 :CUSTOM_ID: voxel-raycast-editing-tests
 :END:
-- =tests/test-voxel-raycast.c=: exact hits on every axis and sign (cell, previous cell, face, distance, entry point), starting inside, the distance limit on both sides, pointing away, zero and NaN input, negative world coordinates and voxel-size scaling, all three filters, and 4000 random rays against a brute-force slab intersection with every solid cell.
+- =tests/test-voxel-raycast.c=: exact hits on every axis and sign (cell, previous cell, face, distance, entry point), starting inside, the distance limit on both sides, pointing away, zero and NaN input, negative world coordinates and voxel-size scaling, exact hits one million blocks out (axis, diagonal, half-size voxels), all three filters, and 4000 random rays against a brute-force slab intersection with every solid cell.
 - =tests/test-voxel-world.c=: undo and redo restore checksums exactly, one signal per chunk, empty undo for no-op batches, sphere cell counts against a reference loop, line lengths, ends and 26-connectivity, conditional replacement, density undo, byte round trips that reproduce the same world, truncation, stale revisions, and overflow.

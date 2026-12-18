@@ -9,6 +9,15 @@
  * the first draw after a change. Culling reads the current 3D mode's
  * view and projection, so the same calls work for the main camera and
  * for shadow cascades.
+ *
+ * Camera-relative rendering: meshes are chunk-local, so a chunk is placed
+ * by its model matrix alone. The renderer keeps a double-precision render
+ * origin and translates each chunk by (chunk corner - origin), computed
+ * in double and only then cast to float. The 3D mode's view (and so the
+ * eye recovered from it) is in that same render space, so culling, the
+ * view distance and depth sorting use chunk boxes shifted by the origin.
+ * Far from the world origin the floats the GPU sees stay small and keep
+ * their precision; the default origin (0, 0, 0) draws exactly as before.
  */
 
 #include "config.h"
@@ -35,8 +44,8 @@ typedef struct
 	GPtrArray        *gpu_opaque;       /* GrlMesh parts */
 	GPtrArray        *gpu_transparent;
 	gboolean          gpu_stale;
-	gfloat            lo[3];            /* world-space box */
-	gfloat            hi[3];
+	gdouble           lo[3];            /* world-space box (double: far chunks) */
+	gdouble           hi[3];
 	gfloat            sort_depth;
 } ChunkEntry;
 
@@ -52,6 +61,7 @@ struct _LrgVoxelRenderer
 	gboolean          auto_mesh;
 	guint             budget;
 	gfloat            view_distance;
+	gdouble           origin[3];        /* render origin, world units */
 	GrlShader        *shader;
 	guint64           registry_revision;
 
@@ -100,7 +110,7 @@ static void
 entry_bounds (LrgVoxelRenderer *self,
               ChunkEntry       *e)
 {
-	gfloat s = lrg_voxel_world_get_voxel_size (self->world);
+	gdouble s = (gdouble) lrg_voxel_world_get_voxel_size (self->world);
 	gfloat lo[3];
 	gfloat hi[3];
 	gfloat tlo[3];
@@ -133,15 +143,15 @@ entry_bounds (LrgVoxelRenderer *self,
 	}
 	for (a = 0; a < 3; a++)
 	{
-		gfloat base = (gfloat) (e->c[a] * LRG_VOXEL_CHUNK_SIZE);
+		gdouble base = (gdouble) e->c[a] * (gdouble) LRG_VOXEL_CHUNK_SIZE;
 
 		if (!any)
 		{
 			lo[a] = 0.0f;
 			hi[a] = (gfloat) LRG_VOXEL_CHUNK_SIZE;
 		}
-		e->lo[a] = (base + lo[a]) * s;
-		e->hi[a] = (base + hi[a]) * s;
+		e->lo[a] = (base + (gdouble) lo[a]) * s;
+		e->hi[a] = (base + (gdouble) hi[a]) * s;
 	}
 }
 
@@ -348,16 +358,40 @@ current_view (View *v)
 	v->eye[2] = -(m->m8 * m->m12 + m->m9 * m->m13 + m->m10 * m->m14);
 }
 
+/* entry_render_box:
+ * A chunk's box in render space (world minus the render origin). The
+ * subtraction is done in double so a far chunk's box is exact before it
+ * becomes the small float the view matrix works with. */
+static void
+entry_render_box (LrgVoxelRenderer *self,
+                  const ChunkEntry *e,
+                  gfloat           *lo,
+                  gfloat           *hi)
+{
+	guint a;
+
+	for (a = 0; a < 3; a++)
+	{
+		lo[a] = (gfloat) (e->lo[a] - self->origin[a]);
+		hi[a] = (gfloat) (e->hi[a] - self->origin[a]);
+	}
+}
+
 /* box_visible:
- * Whether a world box survives the frustum and distance tests. */
+ * Whether a chunk's box survives the frustum and distance tests. The
+ * view (and the eye) are in render space, so the box is shifted by the
+ * render origin first. */
 static gboolean
 box_visible (LrgVoxelRenderer *self,
              const View       *v,
              const ChunkEntry *e)
 {
-	guint outside[6] = { 0, 0, 0, 0, 0, 0 };
-	guint k;
+	guint  outside[6] = { 0, 0, 0, 0, 0, 0 };
+	guint  k;
+	gfloat lo[3];
+	gfloat hi[3];
 
+	entry_render_box (self, e, lo, hi);
 	if (self->view_distance > 0.0f)
 	{
 		gfloat d2 = 0.0f;
@@ -365,7 +399,7 @@ box_visible (LrgVoxelRenderer *self,
 
 		for (a = 0; a < 3; a++)
 		{
-			gfloat q = CLAMP (v->eye[a], e->lo[a], e->hi[a]) - v->eye[a];
+			gfloat q = CLAMP (v->eye[a], lo[a], hi[a]) - v->eye[a];
 
 			d2 += q * q;
 		}
@@ -380,9 +414,9 @@ box_visible (LrgVoxelRenderer *self,
 		gfloat ve[4];
 		gfloat c[4];
 
-		w[0] = (k & 1) ? e->hi[0] : e->lo[0];
-		w[1] = (k & 2) ? e->hi[1] : e->lo[1];
-		w[2] = (k & 4) ? e->hi[2] : e->lo[2];
+		w[0] = (k & 1) ? hi[0] : lo[0];
+		w[1] = (k & 2) ? hi[1] : lo[1];
+		w[2] = (k & 4) ? hi[2] : lo[2];
 		w[3] = 1.0f;
 		xform (&v->mv, w, ve);
 		xform (&v->p, ve, c);
@@ -399,23 +433,47 @@ box_visible (LrgVoxelRenderer *self,
 	return TRUE;
 }
 
+/* chunk_offset:
+ * The translation that places chunk (cx, cy, cz) in render space: its
+ * corner in world units minus the render origin. Everything is double
+ * until the final cast, so the float is the correctly rounded small
+ * difference rather than the difference of two rounded large numbers.
+ * With the origin at 0 this is bit-identical to the old float product
+ * (gfloat) (c * CHUNK_SIZE) * s wherever that integer was exact in a
+ * float: the double product of two 24-bit mantissas is exact and rounds
+ * once, to the same float. */
+static void
+chunk_offset (LrgVoxelRenderer *self,
+              const gint       *c,
+              gfloat           *out)
+{
+	gdouble s = (gdouble) lrg_voxel_world_get_voxel_size (self->world);
+	guint   a;
+
+	for (a = 0; a < 3; a++)
+		out[a] = (gfloat) ((gdouble) c[a] * (gdouble) LRG_VOXEL_CHUNK_SIZE * s - self->origin[a]);
+}
+
 /* chunk_matrix:
- * Scale by the voxel size, translate to the chunk's origin. */
+ * Scale by the voxel size, translate to the chunk's corner in render
+ * space. */
 static Matrix
 chunk_matrix (LrgVoxelRenderer *self,
               const ChunkEntry *e)
 {
 	gfloat s = lrg_voxel_world_get_voxel_size (self->world);
+	gfloat t[3];
 	Matrix m;
 
+	chunk_offset (self, e->c, t);
 	memset (&m, 0, sizeof (m));
 	m.m0 = s;
 	m.m5 = s;
 	m.m10 = s;
 	m.m15 = 1.0f;
-	m.m12 = (gfloat) (e->c[0] * LRG_VOXEL_CHUNK_SIZE) * s;
-	m.m13 = (gfloat) (e->c[1] * LRG_VOXEL_CHUNK_SIZE) * s;
-	m.m14 = (gfloat) (e->c[2] * LRG_VOXEL_CHUNK_SIZE) * s;
+	m.m12 = t[0];
+	m.m13 = t[1];
+	m.m14 = t[2];
 	return m;
 }
 
@@ -687,6 +745,56 @@ lrg_voxel_renderer_get_view_distance (LrgVoxelRenderer *self)
 }
 
 void
+lrg_voxel_renderer_set_origin (LrgVoxelRenderer *self,
+                               gdouble           x,
+                               gdouble           y,
+                               gdouble           z)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+	g_return_if_fail (isfinite (x) && isfinite (y) && isfinite (z));
+
+	/* nothing cached depends on it: matrices and render-space boxes are
+	 * derived from it on every draw */
+	self->origin[0] = x;
+	self->origin[1] = y;
+	self->origin[2] = z;
+}
+
+void
+lrg_voxel_renderer_get_origin (LrgVoxelRenderer *self,
+                               gdouble          *out_x,
+                               gdouble          *out_y,
+                               gdouble          *out_z)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	if (out_x != NULL)
+		*out_x = self->origin[0];
+	if (out_y != NULL)
+		*out_y = self->origin[1];
+	if (out_z != NULL)
+		*out_z = self->origin[2];
+}
+
+void
+lrg_voxel_renderer_get_chunk_offset (LrgVoxelRenderer *self,
+                                     gint              cx,
+                                     gint              cy,
+                                     gint              cz,
+                                     gfloat           *out_offset)
+{
+	gint c[3];
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+	g_return_if_fail (out_offset != NULL);
+
+	c[0] = cx;
+	c[1] = cy;
+	c[2] = cz;
+	chunk_offset (self, c, out_offset);
+}
+
+void
 lrg_voxel_renderer_set_shader (LrgVoxelRenderer *self,
                                GrlShader        *shader)
 {
@@ -720,8 +828,8 @@ lrg_voxel_renderer_remesh_all (LrgVoxelRenderer *self)
 
 typedef struct
 {
-	gint64 key;
-	gfloat dist;
+	gint64  key;
+	gdouble dist;
 } Candidate;
 
 static gint
@@ -742,11 +850,22 @@ lrg_voxel_renderer_update (LrgVoxelRenderer *self,
                            gfloat            eye_y,
                            gfloat            eye_z)
 {
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0);
+
+	return lrg_voxel_renderer_update_d (self, (gdouble) eye_x, (gdouble) eye_y, (gdouble) eye_z);
+}
+
+guint
+lrg_voxel_renderer_update_d (LrgVoxelRenderer *self,
+                             gdouble           eye_x,
+                             gdouble           eye_y,
+                             gdouble           eye_z)
+{
 	g_autoptr(GArray) candidates = NULL;
 	LrgVoxelBlockRegistry *reg;
 	GHashTableIter iter;
 	gpointer       k;
-	gfloat         s;
+	gdouble        s;
 	guint          meshed = 0;
 	guint          i;
 
@@ -774,22 +893,22 @@ lrg_voxel_renderer_update (LrgVoxelRenderer *self,
 	}
 
 	/* nearest pending chunks first, up to the budget */
-	s = lrg_voxel_world_get_voxel_size (self->world);
+	s = (gdouble) lrg_voxel_world_get_voxel_size (self->world);
 	candidates = g_array_new (FALSE, FALSE, sizeof (Candidate));
 	g_hash_table_iter_init (&iter, self->pending);
 	while (g_hash_table_iter_next (&iter, &k, NULL))
 	{
 		Candidate cand;
 		gint c[3];
-		gfloat d[3];
+		gdouble d[3];
 		guint a;
 
 		cand.key = *(gint64 *) k;
 		lrg_voxel_chunk_key_unpack (cand.key, &c[0], &c[1], &c[2]);
-		cand.dist = 0.0f;
+		cand.dist = 0.0;
 		for (a = 0; a < 3; a++)
 		{
-			gfloat centre = ((gfloat) c[a] + 0.5f) * LRG_VOXEL_CHUNK_SIZE * s;
+			gdouble centre = ((gdouble) c[a] + 0.5) * LRG_VOXEL_CHUNK_SIZE * s;
 
 			d[a] = centre - ((a == 0) ? eye_x : (a == 1) ? eye_y : eye_z);
 			cand.dist += d[a] * d[a];
@@ -904,11 +1023,15 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self)
 	{
 		ChunkEntry *e = g_ptr_array_index (list, i);
 		gfloat d2 = 0.0f;
+		gfloat lo[3];
+		gfloat hi[3];
 		guint  a;
 
+		/* the eye is in render space: compare with the shifted box */
+		entry_render_box (self, e, lo, hi);
 		for (a = 0; a < 3; a++)
 		{
-			gfloat q = 0.5f * (e->lo[a] + e->hi[a]) - v.eye[a];
+			gfloat q = 0.5f * (lo[a] + hi[a]) - v.eye[a];
 
 			d2 += q * q;
 		}
@@ -1068,6 +1191,8 @@ lrg_voxel_renderer_foreach_mesh (LrgVoxelRenderer         *self,
 		ChunkEntry *e = g_hash_table_lookup (self->chunks, g_ptr_array_index (keys, i));
 		Matrix      m = chunk_matrix (self, e);
 		gfloat      mat[16];
+		gfloat      lo[3];
+		gfloat      hi[3];
 		guint       k;
 
 		/* raylib's Matrix by name into column-major order (never memcpy:
@@ -1076,11 +1201,13 @@ lrg_voxel_renderer_foreach_mesh (LrgVoxelRenderer         *self,
 		mat[4] = m.m4;   mat[5] = m.m5;   mat[6] = m.m6;   mat[7] = m.m7;
 		mat[8] = m.m8;   mat[9] = m.m9;   mat[10] = m.m10; mat[11] = m.m11;
 		mat[12] = m.m12; mat[13] = m.m13; mat[14] = m.m14; mat[15] = m.m15;
+		/* the box and the matrix both in render space */
+		entry_render_box (self, e, lo, hi);
 		ensure_uploaded (e);
 		for (k = 0; e->gpu_opaque != NULL && k < e->gpu_opaque->len; k++)
-			func (g_ptr_array_index (e->gpu_opaque, k), FALSE, mat, e->lo, e->hi, user_data);
+			func (g_ptr_array_index (e->gpu_opaque, k), FALSE, mat, lo, hi, user_data);
 		for (k = 0; e->gpu_transparent != NULL && k < e->gpu_transparent->len; k++)
-			func (g_ptr_array_index (e->gpu_transparent, k), TRUE, mat, e->lo, e->hi, user_data);
+			func (g_ptr_array_index (e->gpu_transparent, k), TRUE, mat, lo, hi, user_data);
 	}
 }
 

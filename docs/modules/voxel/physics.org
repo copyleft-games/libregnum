@@ -73,6 +73,27 @@ lrg_voxel_world_move_aabb (world, feet, 0.3f, 1.8f, motion, 0.6f, &m);
 
 The mover needs no collider. A capsule character on a mixed world (voxels plus meshes) uses =LrgCharacterController= on the collider instead.
 
+*** Precision far from the origin
+:PROPERTIES:
+:CUSTOM_ID: voxel-physics-precision
+:END:
+A 32-bit float has 24 bits of mantissa: at x = 1,000,000 consecutive floats are 0.0625 apart, at 100,000 they are 0.0078 apart. A float player position out there cannot hold a 1 cm step (it is rounded away, or to 6 cm), the 1e-4 gap the mover keeps from walls and floors disappears, and the box jitters and sinks into the ground. Block games whose worlds reach a million blocks keep positions in doubles.
+
+=lrg_voxel_world_move_aabb_d()= and =lrg_voxel_world_box_is_clear_d()= take =gdouble= feet, sizes and motion and return an =LrgVoxelMoveD= (=LrgVoxelMove= with a =gdouble position[3]=). The whole sweep runs in double: anywhere a 32-bit block coordinate reaches, landing, wall stops and steps are exact to about 1e-10 of a voxel.
+
+#+begin_src c
+LrgVoxelMoveD m;
+gdouble feet[3] = { player->x, player->y, player->z };   /* doubles, world units */
+gdouble motion[3] = { vx * dt, vy * dt, vz * dt };
+
+lrg_voxel_world_move_aabb_d (world, feet, 0.3, 1.8, motion, 0.6, &m);
+player->x = m.position[0];
+player->y = m.position[1];
+player->z = m.position[2];
+#+end_src
+
+The float functions are thin wrappers: they widen their arguments, call the double ones and round the position back. Near the origin they behave as before; only the internal arithmetic is wider. =lrg_voxel_world_raycast()= already takes a double origin and works in double ([[file:raycast-editing.org::#lrg-voxel-raycast][ray casts]]). Rendering such a world without jitter needs a render origin: see [[file:rendering.org::#voxel-renderer-origin][camera-relative rendering]].
+
 ** API
 :PROPERTIES:
 :CUSTOM_ID: voxel-physics-api
@@ -81,6 +102,7 @@ The mover needs no collider. A capsule character on a mixed world (voxels plus m
 |----------+---------|
 | =lrg_voxel_world_build_collision_triangles()= | one chunk's greedy collision surface |
 | =lrg_voxel_world_move_aabb()=, =lrg_voxel_world_box_is_clear()= | the grid mover and box test |
+| =lrg_voxel_world_move_aabb_d()=, =lrg_voxel_world_box_is_clear_d()=, =LrgVoxelMoveD= | the same in double precision (since 0.18) |
 | =lrg_voxel_collider_new()=, =lrg_voxel_collider_get_world()= | a collider following a world |
 | =lrg_voxel_collider_get_mesh()= | the collision scene |
 | =lrg_voxel_collider_set_dynamics()=, =lrg_voxel_collider_get_dynamics()= | static bodies in a dynamics world |
@@ -98,3 +120,4 @@ The mover needs no collider. A capsule character on a mixed world (voxels plus m
 - *Character controller:* walks onto a one-voxel step and stops at a wall.
 - *Dynamics:* a box dropped onto the voxels rests on top; removing the bodies.
 - *Mover:* falls, walls, ledges climbed, two-high ledges refused, ceilings, box tests, half-size voxels.
+- *Far mover:* one million blocks out on both signs, the double mover lands exactly 1e-4 above a block top, adds three hundred 1 cm steps up to exactly 3 m, stops exactly 1e-4 short of a wall and steps exactly onto a ledge; the float mover gives the double result rounded.
