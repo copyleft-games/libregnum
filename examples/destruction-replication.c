@@ -1,0 +1,906 @@
+/* destruction-replication.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Authoritative destruction replication in one process, split screen.
+ *
+ * Left: the server's world. A house, a tower and a garden wall are
+ * shelled there; an LrgMmoDestructionReplicator watches that world.
+ * Right: a client's own copy of the same level, fed only through the
+ * pages the replicator builds for it, over a simulated line with
+ * latency, loss and a byte budget (a page is simply asked for again
+ * until its acknowledgement arrives). The client's copy follows a moment
+ * later. Client A stands by the house and has a small interest radius:
+ * the garden wall is out of its range and stays whole on its screen.
+ * A second client joins late (J, or automatically at --join-frame): the
+ * right view switches to it, and it catches up from snapshots.
+ *
+ * Each side lists every destructible's revision and whether its state
+ * checksum equals the server's, the pages and bytes that flowed, and
+ * how many events and snapshots they carried.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+#include <raylib.h>
+#include <rlgl.h>
+
+static const gchar *license_text =
+	"destruction-replication - libregnum authoritative destruction replication example\n"
+	"Copyright (C) 2026  Zach Podbielniak\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
+#define STEP        (1.0 / 60.0)
+#define ZONE        "town"
+#define N_THINGS    (3)
+#define REQUEST_EVERY (6)     /* frames between a client's page requests (10 Hz) */
+
+static const gchar *const thing_ids[N_THINGS] = { "house", "tower", "garden-wall" };
+
+/* ==========================================================================
+ * The level: built the same way on the server and on every client
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgDynamicsWorld    *dynamics;
+	LrgDestructionWorld *world;
+	LrgDestructibleMesh *things[N_THINGS];
+} Scene;
+
+/* add_box:
+ * One fractured box part: @half extents, centred at (x, y, z). */
+static void
+add_box (LrgDestructibleMesh    *mesh,
+         LrgDestructionMaterial *material,
+         gfloat                  hx,
+         gfloat                  hy,
+         gfloat                  hz,
+         gfloat                  x,
+         gfloat                  y,
+         gfloat                  z,
+         guint                   chunks,
+         guint                   seed)
+{
+	g_autoptr(LrgFracture) f = lrg_fracture_new ();
+	g_autoptr(GError)      error = NULL;
+	const gfloat           half[3] = { hx, hy, hz };
+	gfloat                 m[16];
+
+	if (!lrg_fracture_set_box (f, half, &error))
+		g_error ("box: %s", error->message);
+	g_object_set (f, "pattern", LRG_FRACTURE_PATTERN_VORONOI, "chunk-count", chunks, "seed", seed,
+	              "seed-mode", LRG_FRACTURE_SEED_GRID, "grid-jitter", 0.35f, NULL);
+	if (!lrg_fracture_build (f, &error))
+		g_error ("fracture: %s", error->message);
+	lrg_math3d_identity (m);
+	m[12] = x;
+	m[13] = y;
+	m[14] = z;
+	if (lrg_destructible_mesh_add_part (mesh, f, material, m, &error) == LRG_STRESS_SOLVER_NONE)
+		g_error ("part: %s", error->message);
+}
+
+/* scene_init:
+ * A brick house (four walls and a concrete roof, 8 x 6 x 6 m), a stone
+ * tower east of it and a garden wall to the west, on a ground plane.
+ * Every seed is fixed, so two scenes are the same level. */
+static void
+scene_init (Scene *scene)
+{
+	g_autoptr(LrgDestructionMaterial) brick = lrg_destruction_material_new_preset ("brick", NULL);
+	g_autoptr(LrgDestructionMaterial) concrete = lrg_destruction_material_new_preset ("concrete", NULL);
+	g_autoptr(LrgDestructionMaterial) stone = lrg_destruction_material_new_preset ("stone", NULL);
+	const gfloat                      up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                      gravity[3] = { 0.0f, -9.81f, 0.0f };
+	const guint8                      roof[4] = { 0xb4, 0x5a, 0x46, 0xff };
+	const guint8                      roof_in[4] = { 0x8a, 0x80, 0x78, 0xff };
+	guint                             plane = 0;
+	guint                             i;
+
+	memset (scene, 0, sizeof (*scene));
+	/* rubble is cleared 6 s after it fell, so the worlds come to rest
+	 * (and their checksums stand still) soon after the last shell */
+	g_object_set (brick, "debris-lifetime", 6.0, NULL);
+	g_object_set (concrete, "debris-lifetime", 6.0, NULL);
+	g_object_set (stone, "debris-lifetime", 6.0, NULL);
+	scene->dynamics = lrg_dynamics_world_new ();
+	lrg_dynamics_world_set_gravity (scene->dynamics, gravity, NULL);
+	lrg_dynamics_world_add_plane (scene->dynamics, up, 0.0f, &plane, NULL);
+	scene->world = lrg_destruction_world_new ();
+	lrg_destruction_world_set_dynamics (scene->world, scene->dynamics);
+
+	/* the house: walls 0.3 m thick whose faces lie on each other, so the
+	 * parts bond; the roof rests on the wall tops */
+	scene->things[0] = lrg_destructible_mesh_new (thing_ids[0]);
+	add_box (scene->things[0], brick, 4.0f, 3.0f, 0.15f, 0.0f, 3.0f, 2.85f, 36, 11);
+	add_box (scene->things[0], brick, 4.0f, 3.0f, 0.15f, 0.0f, 3.0f, -2.85f, 36, 12);
+	add_box (scene->things[0], brick, 0.15f, 3.0f, 2.7f, -3.85f, 3.0f, 0.0f, 24, 13);
+	add_box (scene->things[0], brick, 0.15f, 3.0f, 2.7f, 3.85f, 3.0f, 0.0f, 24, 14);
+	add_box (scene->things[0], concrete, 4.0f, 0.125f, 3.0f, 0.0f, 6.125f, 0.0f, 20, 15);
+	lrg_destructible_mesh_set_colors (scene->things[0], 4, roof, roof_in);
+	g_object_set (scene->things[0], "strength-scale", 0.5, "max-breaks", 6u, NULL);
+
+	scene->things[1] = lrg_destructible_mesh_new (thing_ids[1]);
+	add_box (scene->things[1], stone, 0.8f, 4.0f, 0.8f, 8.0f, 4.0f, 0.0f, 22, 21);
+	g_object_set (scene->things[1], "strength-scale", 0.1, NULL);
+
+	scene->things[2] = lrg_destructible_mesh_new (thing_ids[2]);
+	add_box (scene->things[2], brick, 0.15f, 1.2f, 3.0f, -12.0f, 1.2f, 0.0f, 24, 31);
+	g_object_set (scene->things[2], "strength-scale", 0.2, NULL);
+
+	for (i = 0; i < N_THINGS; i++)
+	{
+		g_autoptr(GError) error = NULL;
+
+		if (!lrg_destruction_world_add (scene->world, LRG_DESTRUCTIBLE (scene->things[i]), &error))
+			g_error ("add: %s", error->message);
+	}
+}
+
+static void
+scene_clear (Scene    *scene,
+             gboolean  gpu)
+{
+	guint i;
+
+	for (i = 0; i < N_THINGS; i++)
+	{
+		if (scene->things[i] != NULL && gpu)
+			lrg_destructible_mesh_release_gpu (scene->things[i]);
+	}
+	g_clear_object (&scene->world);
+	for (i = 0; i < N_THINGS; i++)
+		g_clear_object (&scene->things[i]);
+	g_clear_object (&scene->dynamics);
+}
+
+/* scene_step:
+ * One fixed step: physics, then the destruction world. */
+static void
+scene_step (Scene *scene)
+{
+	lrg_dynamics_world_step (scene->dynamics, (gfloat) STEP, NULL, NULL);
+	lrg_destruction_world_step (scene->world, STEP);
+}
+
+static guint64
+thing_checksum (Scene *scene,
+                guint  i)
+{
+	return lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (scene->things[i]));
+}
+
+/* ==========================================================================
+ * The line: latency, loss, a budget
+ * ========================================================================== */
+
+/* one message in flight */
+typedef struct
+{
+	guint    due;          /* the frame it arrives at */
+	GBytes  *page;         /* server -> client: a page; NULL for an acknowledgement */
+	guint64  sequence;     /* client -> server: the acknowledged sequence */
+} Packet;
+
+typedef struct
+{
+	const gchar              *name;
+	Scene                     scene;
+	LrgMmoDestructionReplica *replica;
+	guint64                   viewer;
+	gdouble                   position[3];   /* where the player stands */
+	gdouble                   radius;        /* interest radius */
+	gboolean                  connected;
+	GArray                   *down;          /* Packet: pages on their way */
+	GArray                   *up;            /* Packet: acknowledgements on their way */
+	guint                     pages_received;
+	guint                     pages_lost;
+	gsize                     bytes_received;
+	gsize                     last_page_bytes;
+	guint                     last_page_frame;
+} Client;
+
+typedef struct
+{
+	Scene                        scene;      /* the authoritative world */
+	LrgMmoDestructionReplicator *replicator;
+	Client                       clients[2]; /* A (from the start), B (joins late) */
+	guint                        frame;
+	guint                        latency;    /* frames, each way */
+	guint                        loss;       /* percent */
+	guint                        budget;     /* bytes a page */
+	guint32                      rng;        /* the line's own generator */
+	guint                        shells;
+} Session;
+
+static void
+packet_clear (gpointer data)
+{
+	g_clear_pointer (&((Packet *) data)->page, g_bytes_unref);
+}
+
+/* line_roll:
+ * A number 0 .. 99 from the line's generator (an LCG: the run is the
+ * same every time). */
+static guint
+line_roll (Session *s)
+{
+	s->rng = s->rng * 1664525u + 1013904223u;
+	return (s->rng >> 16) % 100u;
+}
+
+static void
+client_init (Client      *client,
+             const gchar *name,
+             guint64      viewer,
+             gdouble      x,
+             gdouble      z,
+             gdouble      radius)
+{
+	memset (client, 0, sizeof (*client));
+	client->name = name;
+	client->viewer = viewer;
+	client->position[0] = x;
+	client->position[2] = z;
+	client->radius = radius;
+	client->down = g_array_new (FALSE, TRUE, sizeof (Packet));
+	client->up = g_array_new (FALSE, TRUE, sizeof (Packet));
+	g_array_set_clear_func (client->down, packet_clear);
+}
+
+/* client_connect:
+ * The client loads the level (its own copy, intact) and starts asking
+ * for pages. */
+static void
+client_connect (Client *client)
+{
+	if (client->connected)
+		return;
+	scene_init (&client->scene);
+	/* a replica never originates damage: debris landing on the client
+	 * must not hurt anything there. The server's contact damage reaches
+	 * it as events and snapshots like every other damage */
+	g_object_set (client->scene.world, "contact-damage", FALSE, NULL);
+	client->replica = lrg_mmo_destruction_replica_new (client->scene.world, ZONE);
+	client->connected = TRUE;
+}
+
+static void
+client_clear (Client   *client,
+              gboolean  gpu)
+{
+	g_clear_object (&client->replica);
+	if (client->connected)
+		scene_clear (&client->scene, gpu);
+	g_clear_pointer (&client->down, g_array_unref);
+	g_clear_pointer (&client->up, g_array_unref);
+	client->connected = FALSE;
+}
+
+static void
+session_init (Session *s,
+              guint    latency,
+              guint    loss,
+              guint    budget)
+{
+	memset (s, 0, sizeof (*s));
+	scene_init (&s->scene);
+	s->replicator = lrg_mmo_destruction_replicator_new (s->scene.world, ZONE);
+	s->latency = latency;
+	s->loss = loss;
+	s->budget = budget;
+	s->rng = 20261218u;
+	/* A stands in front of the house and sees 9 m: the house and the
+	 * tower, not the garden wall. B stands further west and sees 40 m */
+	client_init (&s->clients[0], "client A", 1, 2.0, 6.0, 9.0);
+	client_init (&s->clients[1], "client B (joined late)", 2, -5.0, 7.0, 40.0);
+	client_connect (&s->clients[0]);
+	lrg_mmo_destruction_replicator_set_focus (s->replicator, 1, "house");
+	lrg_mmo_destruction_replicator_set_focus (s->replicator, 2, "house");
+}
+
+static void
+session_clear (Session  *s,
+               gboolean  gpu)
+{
+	client_clear (&s->clients[0], gpu);
+	client_clear (&s->clients[1], gpu);
+	g_clear_object (&s->replicator);
+	scene_clear (&s->scene, gpu);
+}
+
+/* shell:
+ * A shell bursts on the server: queued, applied by the next step. */
+static void
+shell (Session *s,
+       gdouble  x,
+       gdouble  y,
+       gdouble  z,
+       gdouble  radius,
+       gdouble  energy)
+{
+	const gdouble             p[3] = { x, y, z };
+	g_autoptr(LrgDamageEvent) event = lrg_damage_event_new_explosion (p, radius, energy);
+
+	if (event == NULL)
+		return;
+	event->seed = 0x5eed0000u + s->shells++;
+	event->instigator = 77;
+	lrg_destruction_world_queue_damage (s->scene.world, event, NULL);
+}
+
+/* script:
+ * The scripted bombardment: the house's front, its corner, the tower,
+ * the garden wall, the house again. */
+static void
+script (Session *s)
+{
+	switch (s->frame)
+	{
+	case 40:  shell (s, -2.0, 1.4, 3.1, 2.2, 6.0e6); break;
+	case 100: shell (s, 3.4, 2.0, 3.1, 2.4, 7.0e6); break;
+	case 150: shell (s, 8.0, 5.6, 0.9, 1.8, 4.0e6); break;
+	case 200: shell (s, -11.8, 1.0, 0.5, 2.0, 5.0e6); break;
+	case 250: shell (s, 0.5, 4.6, 3.1, 2.4, 7.0e6); break;
+	default:
+		break;
+	}
+}
+
+/* serve_client:
+ * One client's share of a frame: deliver what is due on the line, ask
+ * for a page every REQUEST_EVERY frames. */
+static void
+serve_client (Session *s,
+              Client  *client)
+{
+	guint i;
+
+	if (!client->connected)
+		return;
+
+	/* acknowledgements that reached the server (an acknowledgement of a
+	 * page that is no longer pending is refused, harmlessly) */
+	for (i = 0; i < client->up->len;)
+	{
+		Packet *packet = &g_array_index (client->up, Packet, i);
+
+		if (packet->due > s->frame)
+		{
+			i++;
+			continue;
+		}
+		lrg_mmo_destruction_replicator_acknowledge (s->replicator, client->viewer, packet->sequence, NULL);
+		g_array_remove_index (client->up, i);
+	}
+
+	/* pages that reached the client: apply (a page seen before is a
+	 * no-op), then acknowledge over the same bad line */
+	for (i = 0; i < client->down->len;)
+	{
+		Packet           *packet = &g_array_index (client->down, Packet, i);
+		g_autoptr(GError) error = NULL;
+		guint64           sequence = 0;
+
+		if (packet->due > s->frame)
+		{
+			i++;
+			continue;
+		}
+		client->pages_received++;
+		client->bytes_received += g_bytes_get_size (packet->page);
+		client->last_page_bytes = g_bytes_get_size (packet->page);
+		client->last_page_frame = s->frame;
+		if (!lrg_mmo_destruction_replica_apply_bytes (client->replica, packet->page, &sequence, &error))
+			g_printerr ("%s refused a page: %s\n", client->name, error->message);
+		else if (line_roll (s) >= s->loss)
+		{
+			Packet ack = { 0, NULL, 0 };
+
+			ack.due = s->frame + s->latency;
+			ack.sequence = sequence;
+			g_array_append_val (client->up, ack);
+		}
+		g_array_remove_index (client->down, i);
+	}
+
+	/* the request: the server builds the viewer's next page, or hands
+	 * out the pending one again when its acknowledgement has not come */
+	if (s->frame % REQUEST_EVERY == (guint) (client->viewer % REQUEST_EVERY))
+	{
+		g_autoptr(GError)   error = NULL;
+		g_autoptr(GVariant) page = NULL;
+
+		page = lrg_mmo_destruction_replicator_build_page (s->replicator, client->viewer,
+		                                                  client->position[0], client->position[1],
+		                                                  client->position[2], client->radius,
+		                                                  s->budget, NULL, &error);
+		if (page == NULL)
+		{
+			g_printerr ("build_page: %s\n", error->message);
+			return;
+		}
+		if (line_roll (s) < s->loss)
+		{
+			client->pages_lost++;
+			return;
+		}
+		{
+			Packet packet = { 0, NULL, 0 };
+
+			packet.due = s->frame + s->latency;
+			packet.page = g_variant_get_data_as_bytes (page);
+			g_array_append_val (client->down, packet);
+		}
+	}
+}
+
+/* session_step:
+ * One frame of the whole session: the server simulates and notes what
+ * moved; the line carries pages and acknowledgements; every client
+ * simulates its own copy (pieces fall there too, between corrections). */
+static void
+session_step (Session *s)
+{
+	guint i;
+
+	script (s);
+	scene_step (&s->scene);
+	/* after every step the server notes what moved without being hit:
+	 * a destructible whose pieces are in flight gets a new revision, and
+	 * viewers are sent its state as it is now. A hit on something at
+	 * rest still travels first as its 128-byte event (the replicator's
+	 * event grace): the client sees the hit at once and simulates the
+	 * collapse on its own copy until a snapshot corrects it */
+	lrg_mmo_destruction_replicator_refresh (s->replicator);
+
+	for (i = 0; i < 2; i++)
+	{
+		serve_client (s, &s->clients[i]);
+		if (s->clients[i].connected)
+			scene_step (&s->clients[i].scene);
+	}
+	s->frame++;
+}
+
+/* in_sync:
+ * How many of the destructibles in a client's range have the server's
+ * state checksum. */
+static guint
+in_sync (Session *s,
+         Client  *client,
+         guint   *in_range)
+{
+	guint n = 0;
+	guint i;
+
+	*in_range = 0;
+	for (i = 0; i < N_THINGS; i++)
+	{
+		gdouble lo[3];
+		gdouble hi[3];
+		gdouble d2 = 0.0;
+		guint   k;
+
+		lrg_destructible_get_bounds (LRG_DESTRUCTIBLE (s->scene.things[i]), lo, hi);
+		for (k = 0; k < 3; k++)
+		{
+			gdouble d = client->position[k] < lo[k] ? lo[k] - client->position[k]
+			            : (client->position[k] > hi[k] ? client->position[k] - hi[k] : 0.0);
+
+			d2 += d * d;
+		}
+		if (d2 > client->radius * client->radius)
+			continue;
+		(*in_range)++;
+		if (thing_checksum (&s->scene, i) == thing_checksum (&client->scene, i))
+			n++;
+	}
+	return n;
+}
+
+/* ==========================================================================
+ * Self-test: the session without a window
+ * ========================================================================== */
+
+#define CHECK(cond) \
+	G_STMT_START { \
+		if (!(cond)) \
+		{ \
+			g_printerr ("self-test: failed: %s (line %d)\n", #cond, __LINE__); \
+			session_clear (&s, FALSE); \
+			return 1; \
+		} \
+	} G_STMT_END
+
+static gint
+self_test (void)
+{
+	Session s;
+	guint64 pages = 0;
+	guint64 events = 0;
+	guint64 snapshots = 0;
+	guint64 encodings = 0;
+	guint64 bytes = 0;
+	guint64 applied_events = 0;
+	guint64 applied_snapshots = 0;
+	guint   in_range = 0;
+	guint   i;
+
+	/* a bad line: 0.2 s each way, one packet in five lost, 16 KiB pages */
+	session_init (&s, 12, 20, 16384);
+	for (i = 0; i < 300; i++)
+		session_step (&s);
+	/* the shelling did something, and the client saw it happen */
+	CHECK (lrg_mmo_destruction_replicator_get_revision (s.replicator, "house") > 0);
+	CHECK (lrg_mmo_destruction_replica_get_revision (s.clients[0].replica, "house") > 0);
+	CHECK (lrg_destructible_mesh_count_chunks (s.clients[0].scene.things[0], LRG_DESTRUCTION_CHUNK_ATTACHED) <
+	       lrg_destructible_mesh_get_chunk_count (s.clients[0].scene.things[0]));
+
+	/* everything comes to rest; the client converges on what it can see */
+	for (i = 0; i < 900; i++)
+		session_step (&s);
+	CHECK (in_sync (&s, &s.clients[0], &in_range) == in_range);
+	CHECK (in_range == 2);
+	/* the garden wall is out of A's range: broken on the server, whole here */
+	CHECK (thing_checksum (&s.scene, 2) != thing_checksum (&s.clients[0].scene, 2));
+	CHECK (lrg_mmo_destruction_replica_get_revision (s.clients[0].replica, "garden-wall") == 0);
+
+	/* B joins now, long after the last shell, and catches up: the
+	 * snapshots arrive within a second or two; pieces rebuilt from a
+	 * snapshot start their debris life anew on the client (the debris
+	 * manager's records are not part of a destructible's state), so its
+	 * checksums stand still, equal to the server's, a few seconds later */
+	client_connect (&s.clients[1]);
+	for (i = 0; i < 120; i++)
+		session_step (&s);
+	for (i = 0; i < N_THINGS; i++)
+		CHECK (lrg_mmo_destruction_replica_get_revision (s.clients[1].replica, thing_ids[i]) ==
+		       lrg_mmo_destruction_replicator_get_revision (s.replicator, thing_ids[i]));
+	for (i = 0; i < 600; i++)
+		session_step (&s);
+	CHECK (in_sync (&s, &s.clients[1], &in_range) == in_range);
+	CHECK (in_range == 3);
+	lrg_mmo_destruction_replica_get_counters (s.clients[1].replica, NULL, &applied_events, &applied_snapshots, NULL);
+	CHECK (applied_snapshots >= 3);
+
+	lrg_mmo_destruction_replicator_get_counters (s.replicator, &pages, &events, &snapshots, &encodings, &bytes);
+	CHECK (pages > 0 && events > 0 && snapshots > 0 && encodings > 0 && bytes > 0);
+	g_print ("self-test: %" G_GUINT64_FORMAT " pages, %" G_GUINT64_FORMAT " bytes, %" G_GUINT64_FORMAT
+	         " events, %" G_GUINT64_FORMAT " snapshots (%" G_GUINT64_FORMAT " encodings)\n",
+	         pages, bytes, events, snapshots, encodings);
+	session_clear (&s, FALSE);
+	g_print ("self-test: ok\n");
+	return 0;
+}
+
+/* ==========================================================================
+ * Drawing
+ * ========================================================================== */
+
+/* draw_scene:
+ * One world into the current render target, seen from an orbit camera. */
+static void
+draw_scene (Scene        *scene,
+            LrgLightSet  *lights,
+            gfloat        yaw,
+            gfloat        pitch,
+            gfloat        distance,
+            const Client *client)
+{
+	Camera3D camera = { 0 };
+	guint    i;
+
+	camera.target = (Vector3) { 0.0f, 2.5f, 0.0f };
+	camera.position = (Vector3) { distance * cosf (pitch) * sinf (yaw),
+	                              2.5f + distance * sinf (pitch),
+	                              distance * cosf (pitch) * cosf (yaw) };
+	camera.up = (Vector3) { 0.0f, 1.0f, 0.0f };
+	camera.fovy = 50.0f;
+	camera.projection = CAMERA_PERSPECTIVE;
+
+	ClearBackground ((Color) { 168, 196, 222, 255 });
+	lrg_light_set_apply (lights, camera.position.x, camera.position.y, camera.position.z);
+	BeginMode3D (camera);
+	DrawPlane ((Vector3) { 0.0f, -0.01f, 0.0f }, (Vector2) { 120.0f, 120.0f }, (Color) { 104, 128, 84, 255 });
+	for (i = 0; i < N_THINGS; i++)
+		lrg_destructible_mesh_draw (scene->things[i]);
+	if (client != NULL)
+	{
+		/* where the player stands and how far the server lets it see */
+		Vector3 at = { (gfloat) client->position[0], 0.03f, (gfloat) client->position[2] };
+
+		rlDrawRenderBatchActive ();
+		DrawCircle3D (at, (gfloat) client->radius, (Vector3) { 1.0f, 0.0f, 0.0f }, 90.0f, (Color) { 250, 220, 90, 255 });
+		DrawCylinder (at, 0.25f, 0.25f, 1.8f, 12, (Color) { 250, 220, 90, 255 });
+	}
+	EndMode3D ();
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_autoptr(GOptionContext) context = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(GrlWindow)      window = NULL;
+	g_autoptr(LrgLightSet)    lights = NULL;
+	g_autofree gchar         *opt_screenshot = NULL;
+	gint                      opt_frames = 120;
+	gint                      opt_width = 1920;
+	gint                      opt_height = 1080;
+	gint                      opt_latency = 300;
+	gint                      opt_loss = 15;
+	gint                      opt_budget = 16384;
+	gint                      opt_join = 760;
+	gboolean                  opt_self_test = FALSE;
+	gboolean                  opt_license = FALSE;
+	RenderTexture2D           left;
+	RenderTexture2D           right;
+	RenderTexture2D           canvas;
+	Session                   s;
+	guint                     shown = 0;        /* the client on the right */
+	gfloat                    yaw = 0.55f;
+	gfloat                    pitch = 0.32f;
+	gfloat                    distance = 24.0f;
+	guint                     i;
+	GOptionEntry entries[] = {
+		{ "screenshot", 's', 0, G_OPTION_ARG_FILENAME, &opt_screenshot,
+		  "Run fixed steps, save a PNG after --frames frames and exit", "PATH" },
+		{ "frames", 'f', 0, G_OPTION_ARG_INT, &opt_frames, "Frames before --screenshot (default 120)", "N" },
+		{ "width", 0, 0, G_OPTION_ARG_INT, &opt_width, "Window width (default 1920)", "W" },
+		{ "height", 0, 0, G_OPTION_ARG_INT, &opt_height, "Window height (default 1080)", "H" },
+		{ "latency", 'l', 0, G_OPTION_ARG_INT, &opt_latency, "One-way latency of the line in ms (default 300)", "MS" },
+		{ "loss", 0, 0, G_OPTION_ARG_INT, &opt_loss, "Packets lost, percent (default 15)", "PCT" },
+		{ "budget", 'b', 0, G_OPTION_ARG_INT, &opt_budget, "Byte budget of a page (default 16384)", "BYTES" },
+		{ "join-frame", 'j', 0, G_OPTION_ARG_INT, &opt_join,
+		  "Frame at which client B joins and the right view switches to it (default 760; 0: only with J)", "N" },
+		{ "self-test", 0, 0, G_OPTION_ARG_NONE, &opt_self_test, "Run the session headless and check it", NULL },
+		{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license, "Print the license and exit", NULL },
+		{ NULL }
+	};
+
+	context = g_option_context_new ("- authoritative destruction replication");
+	g_option_context_add_main_entries (context, entries, NULL);
+	g_option_context_set_description (context,
+		"Left: the server's world. Right: a client's copy, fed through budgeted pages\n"
+		"over a line with latency and loss. Space: fire a shell at the house.\n"
+		"J: switch the right view between client A and the late joiner B.\n"
+		"Left/Right/Up/Down: orbit.\n\n"
+		"Examples:\n"
+		"  destruction-replication\n"
+		"  destruction-replication --latency 500 --loss 30 --budget 4096\n"
+		"  destruction-replication --frames 112 --screenshot lagging.png\n"
+		"  destruction-replication --frames 740 --screenshot converged.png\n"
+		"  destruction-replication --frames 1300 --screenshot late-joiner.png\n"
+		"  destruction-replication --self-test\n");
+	if (!g_option_context_parse (context, &argc, &argv, &error))
+	{
+		g_printerr ("%s\n", error->message);
+		return 1;
+	}
+	if (opt_license)
+	{
+		g_print ("%s", license_text);
+		return 0;
+	}
+	if (opt_self_test)
+		return self_test ();
+	opt_budget = CLAMP (opt_budget, LRG_MMO_DESTRUCTION_MIN_BUDGET, LRG_MMO_DESTRUCTION_MAX_BUDGET);
+	opt_loss = CLAMP (opt_loss, 0, 90);
+	opt_latency = CLAMP (opt_latency, 0, 5000);
+
+	session_init (&s, (guint) (opt_latency * 60 / 1000), (guint) opt_loss, (guint) opt_budget);
+
+	window = grl_window_new (opt_width, opt_height, "libregnum - destruction replication");
+	grl_window_set_target_fps (window, 60);
+	left = LoadRenderTexture (opt_width / 2, opt_height);
+	right = LoadRenderTexture (opt_width / 2, opt_height);
+	canvas = LoadRenderTexture (opt_width, opt_height);
+	SetTextureFilter (canvas.texture, TEXTURE_FILTER_BILINEAR);
+	lights = lrg_light_set_new ();
+	{
+		GrlColor   amb = { 104, 108, 120, 255 };
+		GrlColor   sun = { 255, 244, 224, 255 };
+		GrlVector3 dir = { -0.45f, -0.8f, -0.4f };
+
+		lrg_light_set_set_ambient (lights, &amb);
+		lrg_light_set_set_directional (lights, &dir, &sun);
+	}
+
+	while (!grl_window_should_close (window))
+	{
+		Client       *client;
+		guint         in_range = 0;
+		guint         synced;
+		guint64       pages = 0;
+		guint64       events = 0;
+		guint64       snapshots = 0;
+		guint64       encodings = 0;
+		guint64       bytes = 0;
+
+		/* input (interactive runs only) */
+		if (opt_screenshot == NULL)
+		{
+			if (IsKeyDown (KEY_LEFT))
+				yaw -= 0.02f;
+			if (IsKeyDown (KEY_RIGHT))
+				yaw += 0.02f;
+			if (IsKeyDown (KEY_UP))
+				pitch = MIN (pitch + 0.01f, 1.3f);
+			if (IsKeyDown (KEY_DOWN))
+				pitch = MAX (pitch - 0.01f, 0.08f);
+			if (IsKeyPressed (KEY_SPACE))
+				shell (&s, -3.0 + 0.06 * line_roll (&s), 1.0 + 0.04 * line_roll (&s), 3.1, 2.2, 6.0e6);
+			if (IsKeyPressed (KEY_J))
+				shown = 1 - shown;
+		}
+		if (opt_join > 0 && s.frame == (guint) opt_join)
+			shown = 1;
+		if (shown == 1)
+			client_connect (&s.clients[1]);
+		client = &s.clients[shown];
+
+		session_step (&s);
+
+		/* meshes of a scene that has just been created get the light
+		 * shader (setting it again costs nothing) */
+		if (lrg_light_set_get_shader (lights) != NULL)
+		{
+			guint c;
+
+			for (i = 0; i < N_THINGS; i++)
+			{
+				lrg_destructible_mesh_set_shader (s.scene.things[i], lrg_light_set_get_shader (lights));
+				for (c = 0; c < 2; c++)
+					if (s.clients[c].connected)
+						lrg_destructible_mesh_set_shader (s.clients[c].scene.things[i],
+						                                  lrg_light_set_get_shader (lights));
+			}
+		}
+
+		BeginTextureMode (left);
+		draw_scene (&s.scene, lights, yaw, pitch, distance, NULL);
+		EndTextureMode ();
+		BeginTextureMode (right);
+		draw_scene (&client->scene, lights, yaw, pitch, distance, client);
+		EndTextureMode ();
+
+		/* everything is composed on a canvas of the requested size and
+		 * the canvas is fitted into the window, so the picture (and a
+		 * --screenshot) is the same whatever size the window manager
+		 * gives the window */
+		BeginTextureMode (canvas);
+		ClearBackground (BLACK);
+		/* render textures are upside down: draw them flipped */
+		DrawTextureRec (left.texture, (Rectangle) { 0, 0, (gfloat) left.texture.width, -(gfloat) left.texture.height },
+		                (Vector2) { 0, 0 }, WHITE);
+		DrawTextureRec (right.texture, (Rectangle) { 0, 0, (gfloat) right.texture.width, -(gfloat) right.texture.height },
+		                (Vector2) { (gfloat) (opt_width / 2), 0 }, WHITE);
+		DrawRectangle (opt_width / 2 - 2, 0, 4, opt_height, (Color) { 20, 20, 20, 255 });
+
+		/* --- the server's side --- */
+		lrg_mmo_destruction_replicator_get_counters (s.replicator, &pages, &events, &snapshots, &encodings, &bytes);
+		DrawRectangle (16, 16, 700, 16 + 26 * 6, (Color) { 0, 0, 0, 150 });
+		DrawText ("SERVER   the authoritative world", 28, 26, 20, (Color) { 255, 214, 102, 255 });
+		for (i = 0; i < N_THINGS; i++)
+			DrawText (TextFormat ("%-12s revision %4u   %3u of %3u chunks standing", thing_ids[i],
+			                      (guint) lrg_mmo_destruction_replicator_get_revision (s.replicator, thing_ids[i]),
+			                      lrg_destructible_mesh_count_chunks (s.scene.things[i], LRG_DESTRUCTION_CHUNK_ATTACHED),
+			                      lrg_destructible_mesh_get_chunk_count (s.scene.things[i])),
+			          28, 26 + 26 * (gint) (i + 1), 20, RAYWHITE);
+		DrawText (TextFormat ("pages built %u   %u KiB   shells fired %u", (guint) pages, (guint) (bytes / 1024), s.shells),
+		          28, 26 + 26 * 4, 20, RAYWHITE);
+		DrawText (TextFormat ("sent: %u events, %u snapshots (%u encoded)", (guint) events, (guint) snapshots,
+		                      (guint) encodings), 28, 26 + 26 * 5, 20, RAYWHITE);
+
+		/* --- the client's side --- */
+		{
+			gint    x0 = opt_width / 2 + 16;
+			guint64 c_pages = 0;
+			guint64 c_events = 0;
+			guint64 c_snapshots = 0;
+
+			synced = in_sync (&s, client, &in_range);
+			lrg_mmo_destruction_replica_get_counters (client->replica, &c_pages, &c_events, &c_snapshots, NULL);
+			DrawRectangle (x0, 16, 800, 16 + 26 * 7, (Color) { 0, 0, 0, 150 });
+			DrawText (TextFormat ("%s   line: %d ms each way, %d%% loss, %d-byte pages", client->name, opt_latency,
+			                      opt_loss, opt_budget), x0 + 12, 26, 20, (Color) { 255, 214, 102, 255 });
+			for (i = 0; i < N_THINGS; i++)
+			{
+				guint64  have = lrg_mmo_destruction_replica_get_revision (client->replica, thing_ids[i]);
+				guint64  want = lrg_mmo_destruction_replicator_get_revision (s.replicator, thing_ids[i]);
+				gboolean same = thing_checksum (&s.scene, i) == thing_checksum (&client->scene, i);
+				gdouble  lo[3];
+				gdouble  hi[3];
+				gdouble  d2 = 0.0;
+				guint    k;
+
+				lrg_destructible_get_bounds (LRG_DESTRUCTIBLE (s.scene.things[i]), lo, hi);
+				for (k = 0; k < 3; k++)
+				{
+					gdouble d = client->position[k] < lo[k] ? lo[k] - client->position[k]
+					            : (client->position[k] > hi[k] ? client->position[k] - hi[k] : 0.0);
+
+					d2 += d * d;
+				}
+				if (d2 > client->radius * client->radius)
+					DrawText (TextFormat ("%-12s revision %4u of %4u   out of interest range", thing_ids[i],
+					                      (guint) have, (guint) want),
+					          x0 + 12, 26 + 26 * (gint) (i + 1), 20, (Color) { 170, 170, 170, 255 });
+				else
+					DrawText (TextFormat ("%-12s revision %4u of %4u   checksum %s", thing_ids[i], (guint) have,
+					                      (guint) want, same ? "EQUAL" : "behind"),
+					          x0 + 12, 26 + 26 * (gint) (i + 1), 20,
+					          same ? (Color) { 120, 230, 130, 255 } : (Color) { 255, 120, 100, 255 });
+			}
+			DrawText (TextFormat ("pages received %u (%u lost)   %u KiB   last page %u bytes",
+			                      client->pages_received, client->pages_lost, (guint) (client->bytes_received / 1024),
+			                      (guint) client->last_page_bytes), x0 + 12, 26 + 26 * 4, 20, RAYWHITE);
+			DrawText (TextFormat ("applied: %u events, %u snapshots", (guint) c_events, (guint) c_snapshots),
+			          x0 + 12, 26 + 26 * 5, 20, RAYWHITE);
+			DrawText (synced == in_range ? TextFormat ("IN SYNC: all %u destructibles in range equal the server", in_range)
+			                             : TextFormat ("CATCHING UP: %u of %u in range equal the server", synced, in_range),
+			          x0 + 12, 26 + 26 * 6, 20,
+			          synced == in_range ? (Color) { 120, 230, 130, 255 } : (Color) { 255, 120, 100, 255 });
+		}
+
+		/* the caption */
+		DrawRectangle (0, opt_height - 76, opt_width, 76, (Color) { 0, 0, 0, 170 });
+		DrawText ("Authoritative destruction replication. Left: the server shells a town. Right: a client's own copy, "
+		          "fed only by budgeted pages over a slow, lossy line.",
+		          16, opt_height - 66, 20, RAYWHITE);
+		DrawText (opt_screenshot == NULL
+		          ? "A page carries damage events or state snapshots for what lies in the client's interest range "
+		            "(yellow circle).   Space: shell   J: late joiner   arrows: orbit"
+		          : "A page carries damage events or state snapshots for what lies in the client's interest range "
+		            "(yellow circle); the rest stays as the level shipped.",
+		          16, opt_height - 36, 20, (Color) { 200, 200, 200, 255 });
+		EndTextureMode ();
+
+		grl_window_begin_drawing (window);
+		ClearBackground (BLACK);
+		{
+			gfloat sw = (gfloat) GetScreenWidth ();
+			gfloat sh = (gfloat) GetScreenHeight ();
+			gfloat scale = MIN (sw / (gfloat) opt_width, sh / (gfloat) opt_height);
+			gfloat w = (gfloat) opt_width * scale;
+			gfloat h = (gfloat) opt_height * scale;
+
+			DrawTexturePro (canvas.texture,
+			                (Rectangle) { 0, 0, (gfloat) canvas.texture.width, -(gfloat) canvas.texture.height },
+			                (Rectangle) { (sw - w) * 0.5f, (sh - h) * 0.5f, w, h }, (Vector2) { 0, 0 }, 0.0f, WHITE);
+		}
+		grl_window_end_drawing (window);
+
+		if (opt_screenshot != NULL && (gint) s.frame >= opt_frames)
+		{
+			Image image = LoadImageFromTexture (canvas.texture);
+
+			ImageFlipVertical (&image);
+			if (!ExportImage (image, opt_screenshot))
+				g_printerr ("destruction-replication: could not write %s\n", opt_screenshot);
+			UnloadImage (image);
+			break;
+		}
+	}
+
+	UnloadRenderTexture (left);
+	UnloadRenderTexture (right);
+	UnloadRenderTexture (canvas);
+	session_clear (&s, TRUE);
+	return 0;
+}
