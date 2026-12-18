@@ -13,6 +13,7 @@
 
 #include "lrg-shooter-2d-template.h"
 #include "lrg-shooter-2d-template-private.h"
+#include "lrg-weapon-damage.h"
 #include "../lrg-log.h"
 
 #include <graylib.h>
@@ -47,6 +48,10 @@ enum
     PROP_HIGH_SCORE,
     PROP_SCORE_MULTIPLIER,
     PROP_AUTO_FIRE,
+    PROP_DESTRUCTION_WORLD,
+    PROP_WEAPON_DAMAGE,
+    PROP_STEP_DESTRUCTION,
+    PROP_UNITS_PER_METER,
     N_PROPERTIES
 };
 
@@ -63,6 +68,7 @@ enum
     SIGNAL_ENEMY_DESTROYED,
     SIGNAL_SCORE_CHANGED,
     SIGNAL_WEAPON_CHANGED,
+    SIGNAL_ENVIRONMENT_HIT,
     N_SIGNALS
 };
 
@@ -100,6 +106,60 @@ lrg_shooter_2d_template_get_projectile (LrgShooter2DTemplate *self,
         return NULL;
 
     return &priv->projectiles[index];
+}
+
+/* ==========================================================================
+ * Environment damage state (0.17)
+ * ========================================================================== */
+
+/*
+ * What the template needs to damage a destruction world. It lives in
+ * object data rather than in LrgShooter2DTemplatePrivate, whose layout
+ * the subclasses (shmup, twin-stick) share through the private header.
+ * All of it is unused while the world is NULL.
+ */
+typedef struct
+{
+    LrgDestructionWorld *world;
+    LrgWeaponDamage     *weapon;            /* never NULL */
+    gboolean             step;
+    gdouble              units_per_meter;
+    guint64              shot_count;        /* shots fired at a world: the shot seed */
+} LrgShooter2DEnvironment;
+
+static void
+lrg_shooter_2d_environment_free (gpointer data)
+{
+    LrgShooter2DEnvironment *env = data;
+
+    g_clear_object (&env->world);
+    g_clear_pointer (&env->weapon, lrg_weapon_damage_free);
+    g_free (env);
+}
+
+/* The template's environment state, made with its defaults on first use */
+static LrgShooter2DEnvironment *
+lrg_shooter_2d_template_get_environment (LrgShooter2DTemplate *self)
+{
+    static GQuark quark = 0;
+    LrgShooter2DEnvironment *env;
+
+    if (G_UNLIKELY (quark == 0))
+        quark = g_quark_from_static_string ("lrg-shooter-2d-environment");
+
+    env = g_object_get_qdata (G_OBJECT (self), quark);
+    if (env == NULL)
+    {
+        env = g_new0 (LrgShooter2DEnvironment, 1);
+        env->world = NULL;
+        env->weapon = lrg_weapon_damage_new ();
+        env->step = TRUE;
+        env->units_per_meter = 1.0;
+        env->shot_count = 0;
+        g_object_set_qdata_full (G_OBJECT (self), quark, env, lrg_shooter_2d_environment_free);
+    }
+
+    return env;
 }
 
 /* ==========================================================================
@@ -163,6 +223,11 @@ lrg_shooter_2d_template_real_spawn_projectile (LrgShooter2DTemplate *self,
 
     g_signal_emit (self, signals[SIGNAL_PROJECTILE_SPAWNED], 0,
                    projectile->id, x, y, direction_x, direction_y);
+
+    /* The player's shots also damage the environment when a destruction
+     * world is set (nothing happens without one) */
+    if (owner_id == 0 && lrg_shooter_2d_template_get_environment (self)->world != NULL)
+        lrg_shooter_2d_template_shoot_environment (self, x, y, direction_x, direction_y);
 
     return TRUE;
 }
@@ -350,6 +415,29 @@ lrg_shooter_2d_template_pre_update (LrgGameTemplate *template,
  * LrgGame2DTemplate Overrides
  * ========================================================================== */
 
+/*
+ * The fixed step: the parent's, then one step of the destruction world
+ * (queued damage, stress, falling tiles) when the template owns its
+ * stepping. A game that steps its physics world does so before chaining
+ * up, so physics runs before destruction.
+ */
+static void
+lrg_shooter_2d_template_fixed_update (LrgGameTemplate *template,
+                                      gdouble          fixed_delta)
+{
+    LrgShooter2DEnvironment *env;
+    LrgGameTemplateClass *parent_class;
+
+    env = lrg_shooter_2d_template_get_environment (LRG_SHOOTER_2D_TEMPLATE (template));
+    parent_class = LRG_GAME_TEMPLATE_CLASS (lrg_shooter_2d_template_parent_class);
+
+    if (parent_class->fixed_update != NULL)
+        parent_class->fixed_update (template, fixed_delta);
+
+    if (env->world != NULL && env->step)
+        lrg_destruction_world_step (env->world, fixed_delta);
+}
+
 static void
 lrg_shooter_2d_template_draw_world (LrgGame2DTemplate *template)
 {
@@ -452,6 +540,37 @@ lrg_shooter_2d_template_set_property (GObject      *object,
             priv->auto_fire = g_value_get_boolean (value);
             break;
 
+        case PROP_DESTRUCTION_WORLD:
+            g_set_object (&lrg_shooter_2d_template_get_environment (self)->world,
+                          g_value_get_object (value));
+            break;
+
+        case PROP_WEAPON_DAMAGE:
+            {
+                LrgShooter2DEnvironment *env = lrg_shooter_2d_template_get_environment (self);
+                const LrgWeaponDamage *damage = g_value_get_boxed (value);
+
+                /* NULL or an invalid weapon keeps the current one */
+                if (damage != NULL && lrg_weapon_damage_validate (damage, NULL))
+                {
+                    lrg_weapon_damage_free (env->weapon);
+                    env->weapon = lrg_weapon_damage_copy (damage);
+                }
+                else
+                {
+                    lrg_debug (LRG_LOG_DOMAIN_TEMPLATE, "weapon-damage: invalid value ignored");
+                }
+            }
+            break;
+
+        case PROP_STEP_DESTRUCTION:
+            lrg_shooter_2d_template_get_environment (self)->step = g_value_get_boolean (value);
+            break;
+
+        case PROP_UNITS_PER_METER:
+            lrg_shooter_2d_template_get_environment (self)->units_per_meter = g_value_get_double (value);
+            break;
+
         default:
             G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
             break;
@@ -518,6 +637,22 @@ lrg_shooter_2d_template_get_property (GObject    *object,
 
         case PROP_AUTO_FIRE:
             g_value_set_boolean (value, priv->auto_fire);
+            break;
+
+        case PROP_DESTRUCTION_WORLD:
+            g_value_set_object (value, lrg_shooter_2d_template_get_environment (self)->world);
+            break;
+
+        case PROP_WEAPON_DAMAGE:
+            g_value_set_boxed (value, lrg_shooter_2d_template_get_environment (self)->weapon);
+            break;
+
+        case PROP_STEP_DESTRUCTION:
+            g_value_set_boolean (value, lrg_shooter_2d_template_get_environment (self)->step);
+            break;
+
+        case PROP_UNITS_PER_METER:
+            g_value_set_double (value, lrg_shooter_2d_template_get_environment (self)->units_per_meter);
             break;
 
         default:
@@ -612,6 +747,7 @@ lrg_shooter_2d_template_class_init (LrgShooter2DTemplateClass *klass)
 
     /* LrgGameTemplate overrides */
     template_class->pre_update = lrg_shooter_2d_template_pre_update;
+    template_class->fixed_update = lrg_shooter_2d_template_fixed_update;
 
     /* LrgGame2DTemplate overrides */
     template_2d_class->draw_world = lrg_shooter_2d_template_draw_world;
@@ -714,6 +850,64 @@ lrg_shooter_2d_template_class_init (LrgShooter2DTemplateClass *klass)
                               FALSE,
                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
+    /**
+     * LrgShooter2DTemplate:destruction-world:
+     *
+     * The destruction world the player's shots damage. %NULL (the
+     * default) turns environment damage off: the template then behaves
+     * exactly as it did before 0.17.
+     *
+     * Since: 0.17
+     */
+    properties[PROP_DESTRUCTION_WORLD] =
+        g_param_spec_object ("destruction-world", NULL, NULL,
+                             LRG_TYPE_DESTRUCTION_WORLD,
+                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgShooter2DTemplate:weapon-damage:
+     *
+     * What one of the player's shots does to the environment (default:
+     * the "rifle" preset). Setting %NULL or an invalid value keeps the
+     * current one.
+     *
+     * Since: 0.17
+     */
+    properties[PROP_WEAPON_DAMAGE] =
+        g_param_spec_boxed ("weapon-damage", NULL, NULL,
+                            LRG_TYPE_WEAPON_DAMAGE,
+                            G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgShooter2DTemplate:step-destruction:
+     *
+     * Whether the template steps
+     * #LrgShooter2DTemplate:destruction-world once per fixed update
+     * (after the parent's fixed update). Turn it off when the game steps
+     * the world itself.
+     *
+     * Since: 0.17
+     */
+    properties[PROP_STEP_DESTRUCTION] =
+        g_param_spec_boolean ("step-destruction", NULL, NULL,
+                              TRUE,
+                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgShooter2DTemplate:units-per-meter:
+     *
+     * World units per metre: the weapon's radius and range (metres) are
+     * multiplied by it in the damage events. Use the value of the 2D
+     * destructibles' `units-per-meter` (32 for 32-pixel tiles that are a
+     * metre).
+     *
+     * Since: 0.17
+     */
+    properties[PROP_UNITS_PER_METER] =
+        g_param_spec_double ("units-per-meter", NULL, NULL,
+                             1e-6, G_MAXDOUBLE, 1.0,
+                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
     g_object_class_install_properties (object_class, N_PROPERTIES, properties);
 
     /* Signals */
@@ -800,6 +994,25 @@ lrg_shooter_2d_template_class_init (LrgShooter2DTemplateClass *klass)
                       G_SIGNAL_RUN_LAST,
                       0, NULL, NULL, NULL,
                       G_TYPE_NONE, 1, G_TYPE_UINT);
+
+    /**
+     * LrgShooter2DTemplate::environment-hit:
+     * @self: the template
+     * @event: the damage event that was queued
+     *
+     * Emitted once for every damage event a shot queued on
+     * #LrgShooter2DTemplate:destruction-world, after it was queued (the
+     * damage is applied at the world's next step).
+     *
+     * Since: 0.17
+     */
+    signals[SIGNAL_ENVIRONMENT_HIT] =
+        g_signal_new ("environment-hit",
+                      G_TYPE_FROM_CLASS (klass),
+                      G_SIGNAL_RUN_LAST,
+                      0, NULL, NULL, NULL,
+                      G_TYPE_NONE, 1,
+                      LRG_TYPE_DAMAGE_EVENT | G_SIGNAL_TYPE_STATIC_SCOPE);
 }
 
 /* ==========================================================================
@@ -1173,4 +1386,52 @@ lrg_shooter_2d_template_clear_projectiles (LrgShooter2DTemplate *self)
         priv->projectiles[i].active = FALSE;
 
     priv->projectile_count = 0;
+}
+
+/* ==========================================================================
+ * Environment damage
+ * ========================================================================== */
+
+guint
+lrg_shooter_2d_template_shoot_environment (LrgShooter2DTemplate *self,
+                                           gfloat                x,
+                                           gfloat                y,
+                                           gfloat                direction_x,
+                                           gfloat                direction_y)
+{
+    LrgShooter2DEnvironment *env;
+    g_autoptr(GPtrArray) events = NULL;
+    gdouble origin[3];
+    gdouble direction[3];
+    guint64 seed;
+    guint i;
+
+    g_return_val_if_fail (LRG_IS_SHOOTER_2D_TEMPLATE (self), 0);
+
+    env = lrg_shooter_2d_template_get_environment (self);
+    if (env->world == NULL)
+        return 0;
+
+    /* 2D destructibles live in the XY plane (z from -1 to 1): the shot
+     * starts at z = 0 and stays there */
+    origin[0] = (gdouble) x;
+    origin[1] = (gdouble) y;
+    origin[2] = 0.0;
+    direction[0] = (gdouble) direction_x;
+    direction[1] = (gdouble) direction_y;
+    direction[2] = 0.0;
+
+    /* One seed per shot: Weyl sequence of the shot counter */
+    env->shot_count++;
+    seed = env->shot_count * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+
+    events = lrg_weapon_damage_fire (env->weapon, env->world, origin, direction,
+                                     env->units_per_meter, seed, 0, NULL);
+    if (events == NULL)
+        return 0;
+
+    for (i = 0; i < events->len; i++)
+        g_signal_emit (self, signals[SIGNAL_ENVIRONMENT_HIT], 0, g_ptr_array_index (events, i));
+
+    return events->len;
 }

@@ -1,0 +1,261 @@
+#+title: Weapon Damage - Template Weapons that Break the Environment
+#+description: LrgWeaponDamage in libregnum 0.17: what one shot does to destructibles (kind, type, energy, impulse, radius, range, pellets, spread), presets with real muzzle energies, deterministic pellet spread, tracing where a shot lands, queueing its damage events, and the destruction-world, weapon-damage, step-destruction and units-per-meter properties and environment-hit signal of LrgFPSTemplate, LrgThirdPersonTemplate and LrgShooter2DTemplate.
+#+authors: Zach Podbielniak
+#+created: 2026-12-18
+#+version: 0.17.0
+
+* Weapon damage
+:PROPERTIES:
+:CUSTOM_ID: weapon-damage
+:END:
+The shooter templates fire weapons; the [[file:../destruction/index.org][destruction module]] breaks things when it is handed [[file:../destruction/damage-event.org][damage events]]. =LrgWeaponDamage= (=src/template/lrg-weapon-damage.h=) is the piece between them: a description of what one shot does to the environment, which turns a muzzle position and an aim direction into damage events and queues them on an [[file:../destruction/destruction-world.org][LrgDestructionWorld]]. [[file:templates/fps-template.org][LrgFPSTemplate]], [[file:templates/third-person-template.org][LrgThirdPersonTemplate]] and [[file:templates/shooter-template.org][LrgShooter2DTemplate]] each carry one. Set a template's =destruction-world= property and its existing fire path damages the world: no glue code.
+
+[[file:../../examples/images/destruction-procgen-rockets.png]]
+
+#+begin_src c
+static void
+arm (LrgFPSTemplate      *game,
+     LrgDestructionWorld *world)
+{
+	g_autoptr(LrgWeaponDamage) rocket = lrg_weapon_damage_new_preset ("rocket", NULL);
+
+	g_object_set (game, "destruction-world", world, "weapon-damage", rocket, NULL);
+}
+#+end_src
+
+From then on every primary shot of the template queues the rocket's blast where the shot lands, and the template steps the destruction world in its fixed update.
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: concepts
+:END:
+*** One shot
+:PROPERTIES:
+:CUSTOM_ID: concepts-shot
+:END:
+An =LrgWeaponDamage= is a plain boxed struct:
+
+| Field | Meaning |
+|-------+---------|
+| =kind= | =LRG_DAMAGE_KIND_PROJECTILE= (a bullet along the aim line), =LRG_DAMAGE_KIND_EXPLOSION= (a blast where the shot lands) or =LRG_DAMAGE_KIND_IMPACT= (a blow where it lands) |
+| =type= | =LrgDamageType=: materials scale each type (pierce, blast, blunt...) |
+| =falloff= | =LrgDamageFalloff= inside the radius |
+| =energy= | J per pellet: muzzle energy, warhead energy, the kinetic energy of a blow |
+| =impulse= | N·s per pellet, handed to loose pieces |
+| =radius= | m: reach round a bullet's flight line, blast radius, reach of a blow |
+| =range= | m the shot goes |
+| =penetration= | m a projectile goes on after it first hits something |
+| =pellets= | damage events per shot (1 .. 64) |
+| =spread= | half angle of the pellet cone in radians (0 .. 1.5) |
+
+*** Presets
+:PROPERTIES:
+:CUSTOM_ID: concepts-presets
+:END:
+=lrg_weapon_damage_new_preset (name, error)= (names from =lrg_weapon_damage_list_presets()=; =lrg_weapon_damage_new()= is the rifle). Energies are muzzle energies E = m v² / 2, impulses the momentum m v; explosives use their TNT equivalent at 4.184 MJ/kg and the impulse a 1 kg piece takes from that energy, as =lrg_damage_event_new_explosion()= does. The sources are in the comment over the table in =lrg-weapon-damage.c=.
+
+| Preset | Kind | Load | Energy | Impulse | Radius | Range | Other |
+|--------+------+------+--------+---------+--------+-------+-------|
+| =pistol= | projectile, pierce | 9 x 19 mm, 8 g at 360 m/s | 518 J | 2.9 N·s | 0.05 m | 50 m | penetration 0.1 m |
+| =rifle= | projectile, pierce | 7.62 x 51 mm NATO, 9.5 g at 833 m/s | 3300 J | 7.9 N·s | 0.06 m | 800 m | penetration 0.5 m |
+| =shotgun= | projectile, pierce | 12 gauge 00 buck, 9 x 3.5 g at 400 m/s | 280 J each | 1.4 N·s each | 0.04 m | 40 m | 9 pellets, 2.5 degree cone |
+| =rocket= | explosion, blast | warhead worth 1 kg of TNT | 4.184 MJ | 2893 N·s | 3 m | 300 m | inverse-square falloff |
+| =grenade= | explosion, blast | 180 g Composition B (0.24 kg TNT) | 1.0 MJ | 1414 N·s | 2.5 m | 30 m | inverse-square falloff |
+| =melee= | impact, blunt | 4.5 kg sledgehammer at 9 m/s | 182 J | 40.5 N·s | 0.4 m | 2 m | quadratic falloff |
+
+The bullets' radii are not calibres: they are how far from the flight line the event reaches. Real bullets do very little to masonry: a concrete chunk of 0.4 m³ has a health of about 120 kJ, a rifle round carries 3.3 kJ. That is physics, and usually not the game you want: scale =energy= (the example multiplies its rifle and shotgun by 60) and say so in your design.
+
+*** Where a shot lands
+:PROPERTIES:
+:CUSTOM_ID: concepts-trace
+:END:
+=lrg_weapon_damage_trace (world, origin, direction, max_distance, &distance)= finds the first thing along a ray:
+
+- with a dynamics world (=lrg_destruction_world_set_dynamics()=): its nearest body (=lrg_dynamics_world_raycast()=), the ground and debris included;
+- without one, the destructibles in registration order, the nearest winning: an =LrgDestructibleMesh= by the boxes of its standing and falling chunks, an =LrgDestructibleTilemap= by its solid tiles (a march in quarter-tile steps in the XY plane), any other destructible by its bounds (ignored while the ray starts inside them).
+
+=lrg_weapon_damage_fire()= traces every pellet and queues its event (=lrg_destruction_world_queue_damage()=: applied at the world's next step, safe from anywhere, physics callbacks included):
+
+| Kind | Hits something | Hits nothing |
+|------+----------------+--------------|
+| projectile | the event starts one radius before the surface and goes on for =penetration= behind it | it covers the whole range from the muzzle |
+| explosion | the blast is centred where the pellet hit | it goes off at the end of the range |
+| impact | the blow lands where the pellet hit | no event |
+
+A bullet's event starts at the surface rather than at the muzzle so that it damages what it hits and nothing it merely flew past (the destructible tilemap looks only at the tiles round an event's position).
+
+*** Pellets
+:PROPERTIES:
+:CUSTOM_ID: concepts-pellets
+:END:
+Pellet p of a shot flies along =lrg_weapon_damage_get_pellet_direction (weapon, aim, seed, p, out)=: the aim direction tilted by a point drawn uniformly from a disc of radius tan (spread) one unit down the aim line. The point comes from an =LrgRandomStream= of (seed, p) by rejection sampling, and the tangent from the engine's deterministic sine and cosine, so the same shot has the same pellets, bit for bit, on every machine. Each pellet's event gets its own seed (derived from the shot's), so two pellets break things differently.
+
+*** The templates
+:PROPERTIES:
+:CUSTOM_ID: concepts-templates
+:END:
+All three templates gain the same properties and signal (0.17):
+
+| Property | Type | Default | Meaning |
+|----------+------+---------+---------|
+| =destruction-world= | =LrgDestructionWorld= | =NULL= | the world the weapon damages; =NULL= turns all of it off and the template behaves exactly as before 0.17 |
+| =weapon-damage= | =LrgWeaponDamage= (boxed) | the rifle | what one shot does; setting =NULL= or an invalid value keeps the current one |
+| =step-destruction= | boolean | =TRUE= | the template calls =lrg_destruction_world_step()= once per fixed update (after its parent's fixed update); turn it off when the game steps the world itself |
+| =units-per-meter= (=LrgShooter2DTemplate= only) | double | 1 | world units per metre, as on the [[file:../destruction/2d.org][2D destructibles]] |
+
+| Signal | Meaning |
+|--------+---------|
+| =environment-hit (LrgDamageEvent *event)= | emitted once for every event a shot queued, after it was queued: tracers, muzzle flashes, an effect at =event->position= |
+
+Where each template fires:
+
+| Template | Fire path | Muzzle | Aim |
+|----------+-----------+--------+-----|
+| =LrgFPSTemplate= | the default =on_fire= handler, for primary shots that went off (not reloading, alive, ammunition left), after =fired= | the player's position plus the current eye height (no head bob) | the camera's forward vector from yaw and pitch |
+| =LrgThirdPersonTemplate= | the default =on_attack= handler (which returned =FALSE=, "no attack system", and still does without a world; with one it returns whether anything was queued) | 1.3 m above the player's position | the lock-on target when locked on; the orbit camera's look direction in aim mode; otherwise level, the way the character faces |
+| =LrgShooter2DTemplate= | the default =spawn_projectile= handler, for projectiles of the player (owner 0), after =projectile-spawned= | the projectile's start (x, y), z = 0 | the projectile's direction, in the XY plane |
+
+Each has a function that does just the environment part, for subclasses that replace the handler without chaining up and for scripted shots: =lrg_fps_template_shoot_environment (self)=, =lrg_third_person_template_shoot_environment (self)=, =lrg_shooter_2d_template_shoot_environment (self, x, y, direction_x, direction_y)=. They return the number of events queued (0 without a world) and use no ammunition. Every shot gets the next seed of a per-template counter.
+
+In the 2D shooter the damage lands at once where the shot is aimed (a hit scan); the projectile the template draws is its picture. Aim directions use the engine's deterministic trigonometry.
+
+*** Who steps what
+:PROPERTIES:
+:CUSTOM_ID: concepts-stepping
+:END:
+The destruction world wants the physics stepped first, then itself. The templates step only the destruction world. A game with an =LrgDynamicsWorld= (3D) or =LrgPhysicsWorld= (2D) steps it in its own =fixed_update= and then chains up:
+
+#+begin_src c :snippet no
+static void
+my_game_fixed_update (LrgGameTemplate *template,
+                      gdouble          delta)
+{
+	MyGame *self = MY_GAME (template);
+
+	lrg_dynamics_world_step (self->dynamics, (gfloat) delta, NULL, NULL);
+	/* the template steps its destruction world in here */
+	LRG_GAME_TEMPLATE_CLASS (my_game_parent_class)->fixed_update (template, delta);
+}
+#+end_src
+
+A game that already steps its destruction world (a =World3D= does, for the world of =lrg_world3d_get_destruction()=) sets =step-destruction= to =FALSE=.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_weapon_damage_new()=, =lrg_weapon_damage_new_preset (name, error)=, =lrg_weapon_damage_list_presets()= | the rifle; a preset (=LRG_DESTRUCTION_ERROR_NOT_FOUND= for an unknown name); the names |
+| =lrg_weapon_damage_copy()=, =lrg_weapon_damage_free()=, =lrg_weapon_damage_equal (a, b)= | boxed type =LRG_TYPE_WEAPON_DAMAGE= |
+| =lrg_weapon_damage_validate (self, error)= | every field in range; =LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT= naming it |
+| =lrg_weapon_damage_get_pellet_direction (self, direction, seed, pellet, out)= | one pellet's unit direction; =FALSE= for a zero direction |
+| =lrg_weapon_damage_make_events (self, origin, direction, seed, instigator)= | the shot's events without looking at a world: a projectile from =origin= over its whole range, a blast or blow centred on =origin=; =NULL= for an invalid weapon or direction |
+| =lrg_weapon_damage_trace (world, origin, direction, max_distance, &distance)= | the first thing along a ray |
+| =lrg_weapon_damage_fire (self, world, origin, direction, units_per_meter, seed, instigator, error)= | trace every pellet, queue its event, return the events queued (possibly none); =NULL= with =LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT= for an invalid weapon, direction or scale |
+| =lrg_fps_template_shoot_environment()=, =lrg_third_person_template_shoot_environment()=, =lrg_shooter_2d_template_shoot_environment()= | the templates' environment shot |
+
+Event arrays are =GPtrArray= of =LrgDamageEvent= that free their events; free them with =g_ptr_array_unref()=.
+
+** Units
+:PROPERTIES:
+:CUSTOM_ID: units
+:END:
+A weapon is in metres, joules and newton seconds. =lrg_weapon_damage_fire()= takes origins in world units and multiplies the radius, the range and the penetration by =units_per_meter= in the events; energies and impulses stay as they are. That is what the 2D destructibles expect ([[file:../destruction/2d.org][2d.org]]: positions and radii in world units, materials and energies in metres): set the shooter's =units-per-meter= to the same value as theirs (32 for 32-pixel tiles that are a metre). 3D worlds are in metres: the 3D templates pass 1.
+
+** Determinism and threads
+:PROPERTIES:
+:CUSTOM_ID: determinism
+:END:
+- The same weapon, muzzle, aim, seed and world give the same events on every machine: no wall clock, no global randomness, no C library trigonometry. Events are queued in pellet order.
+- A template's shot counter is not saved state and the templates are not =LrgSimStateful=: a game that rolls back or replays records the events (=lrg_destruction_world_set_recording()=) or calls =lrg_weapon_damage_fire()= itself with seeds from its simulation.
+- Tracing through the dynamics world depends on the bodies in it, debris included: peers must be in the same state when they fire, as for everything else they simulate.
+- Fire from the thread that owns the destruction world.
+
+** A weapon of your own
+:PROPERTIES:
+:CUSTOM_ID: example
+:END:
+#+begin_src c
+/* A breaching charge thrown 8 m: 2 kg of TNT, and a game-sized
+ * anti-materiel rifle. */
+static void
+give_weapons (LrgThirdPersonTemplate *game,
+              gboolean                charge)
+{
+	g_autoptr(LrgWeaponDamage) weapon = NULL;
+
+	if (charge)
+	{
+		weapon = lrg_weapon_damage_new_preset ("grenade", NULL);
+		weapon->energy = 2.0 * 4.184e6;
+		weapon->impulse = 4091.0;                  /* sqrt (2 E · 1 kg) */
+		weapon->radius = 4.0;
+		weapon->range = 8.0;
+	}
+	else
+	{
+		weapon = lrg_weapon_damage_new_preset ("rifle", NULL);
+		weapon->energy = 18.0e3 * 20.0;            /* .50 BMG, times 20 for play */
+		weapon->radius = 0.25;
+		weapon->penetration = 1.5;
+	}
+	g_object_set (game, "weapon-damage", weapon, NULL);
+}
+
+/* Without a template: fire a shotgun at a world and draw its tracers. */
+static void
+fire_shotgun (LrgDestructionWorld *world,
+              const gdouble       *muzzle,
+              const gdouble       *aim,
+              guint64              shot_number)
+{
+	g_autoptr(LrgWeaponDamage) shotgun = lrg_weapon_damage_new_preset ("shotgun", NULL);
+	g_autoptr(GPtrArray)       events = lrg_weapon_damage_fire (shotgun, world, muzzle, aim, 1.0, shot_number, 0, NULL);
+	guint                      i;
+
+	for (i = 0; events != NULL && i < events->len; i++)
+	{
+		const LrgDamageEvent *event = g_ptr_array_index (events, i);
+
+		g_print ("pellet %u strikes at %.2f %.2f %.2f\n", i, event->position[0], event->position[1], event->position[2]);
+	}
+}
+#+end_src
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: limits
+:END:
+- Shots are hit scans: no flight time, no drop, no ricochet. A thrown grenade goes off where its straight line ends.
+- One weapon a template: switch it by setting =weapon-damage= (the FPS template's =weapon-switched= signal is a good place).
+- Without a dynamics world, destructibles other than meshes and tilemaps are traced by their bounds only; a ray that starts inside such bounds does not see them.
+- The third-person muzzle height (1.3 m) is fixed; call =lrg_weapon_damage_fire()= yourself for another muzzle.
+- The shooter's hook is in the default =spawn_projectile=: the twin-stick template (which calls it for its shots) and the shmup template (which inherits the default fire path) get it for every projectile of the player, one shot of the weapon per projectile spawned.
+- Environment damage only: enemies, health and scores stay the game's.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-weapon-damage.c= (headless): the presets against their loads' energies and momenta, copies and equality, unknown names; every invalid field refused; pellets (unit length, inside the cone, the same bits for the same seed, other directions for other seeds and pellets, a zero aim); events made without a world (fields, nine pellets with their own seeds, equal bytes for equal seeds); tracing a wall with and without physics, misses and the ground; firing each kind (a rocket on the wall's face and at the end of its range, a bullet from one radius before the surface, a blow in and out of reach, nine pellets), the queue count and the errors; two worlds shot the same way ending with the same checksum; the FPS template (no world: fired, ammunition used, nothing else; a world: one blast queued on the wall 4.85 m ahead of the eye, the secondary fire not shooting, step-destruction off leaving the world unstepped and on applying the rocket, the aim following yaw and pitch, a new seed every shot, no shot without ammunition); the third-person template (the default attack unchanged without a world, the facing, aim and lock-on directions, stepping); the 2D shooter over a generated destructible tilemap (tiles traced rather than the map's bounds, the player's projectile queuing a blast scaled by units-per-meter, an enemy's projectile not, the tile overhead losing health after one step); the properties of all three (defaults, round trips, invalid and =NULL= weapons ignored).
+
+=tests/test-template-3d.c=, =tests/test-template-2d.c= and =tests/test-template.c= pass unchanged.
+
+** Screenshots
+:PROPERTIES:
+:CUSTOM_ID: screenshots
+:END:
+=examples/destruction-procgen.c= is an =LrgFPSTemplate= with the two properties set; its only shooting code is a fire rate. Before the first shot and after six rockets:
+
+[[file:../../examples/images/destruction-procgen-first-person.png]]
+
+[[file:../../examples/images/destruction-procgen-rockets.png]]
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:../destruction/damage-event.org][LrgDamageEvent]], [[file:../destruction/destruction-world.org][LrgDestructionWorld]], [[file:../destruction/material.org][materials and damage types]]
+- [[file:../procgen/destructible-structures.org][Destructible structures from procgen grids]]
+- [[file:templates/fps-template.org][LrgFPSTemplate]], [[file:templates/third-person-template.org][LrgThirdPersonTemplate]], [[file:templates/shooter-template.org][the 2D shooters]]

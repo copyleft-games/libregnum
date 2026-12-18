@@ -12,6 +12,8 @@
 
 #include "lrg-third-person-template.h"
 #include "lrg-game-3d-template-private.h"
+#include "lrg-weapon-damage.h"
+#include "../core/lrg-detmath-private.h"
 #include "../lrg-log.h"
 #include "../graphics/lrg-window.h"
 
@@ -22,6 +24,9 @@
 /* ==========================================================================
  * Default Constants
  * ========================================================================== */
+
+/* Height of the weapon above the player's feet in metres (0.17) */
+#define ENVIRONMENT_MUZZLE_HEIGHT   1.3
 
 #define DEFAULT_MOVE_SPEED          5.0f
 #define DEFAULT_RUN_MULTIPLIER      1.8f
@@ -87,6 +92,11 @@ enum
     /* Crosshair */
     PROP_CROSSHAIR_VISIBLE,
 
+    /* Environment damage */
+    PROP_DESTRUCTION_WORLD,
+    PROP_WEAPON_DAMAGE,
+    PROP_STEP_DESTRUCTION,
+
     N_PROPS
 };
 
@@ -104,6 +114,7 @@ enum
     SIGNAL_ATTACKED,
     SIGNAL_DAMAGED,
     SIGNAL_DIED,
+    SIGNAL_ENVIRONMENT_HIT,
 
     N_SIGNALS
 };
@@ -182,6 +193,12 @@ typedef struct _LrgThirdPersonTemplatePrivate
 
     /* UI */
     gboolean crosshair_visible;
+
+    /* Environment damage (0.17): all unused while destruction_world is NULL */
+    LrgDestructionWorld *destruction_world;
+    LrgWeaponDamage     *weapon_damage;     /* never NULL */
+    gboolean             step_destruction;
+    guint64              shot_count;        /* shots fired at a world: the shot seed */
 
 } LrgThirdPersonTemplatePrivate;
 
@@ -283,7 +300,15 @@ static gboolean
 lrg_third_person_template_real_on_attack (LrgThirdPersonTemplate *self,
                                           gint                    attack_type)
 {
-    /* Default: no attack system */
+    LrgThirdPersonTemplatePrivate *priv;
+
+    priv = lrg_third_person_template_get_instance_private (self);
+
+    /* Default: no attack system. With a destruction world every attack
+     * fires the weapon at the environment (0.17) */
+    if (priv->destruction_world != NULL && !priv->is_dead)
+        return lrg_third_person_template_shoot_environment (self) > 0;
+
     return FALSE;
 }
 
@@ -886,6 +911,53 @@ lrg_third_person_template_real_draw_hud (LrgThirdPersonTemplate *self)
  * Overridden Parent Virtual Methods
  * ========================================================================== */
 
+/*
+ * The fixed step: the parent's, then one step of the destruction world
+ * (queued damage, stress, falling pieces) when the template owns its
+ * stepping. A game that steps its dynamics world does so before chaining
+ * up, so physics runs before destruction as the destruction world expects.
+ */
+static void
+lrg_third_person_template_fixed_update (LrgGameTemplate *template,
+                                        gdouble          fixed_delta)
+{
+    LrgThirdPersonTemplate *self;
+    LrgThirdPersonTemplatePrivate *priv;
+    LrgGameTemplateClass *parent_class;
+
+    self = LRG_THIRD_PERSON_TEMPLATE (template);
+    priv = lrg_third_person_template_get_instance_private (self);
+    parent_class = LRG_GAME_TEMPLATE_CLASS (lrg_third_person_template_parent_class);
+
+    if (parent_class->fixed_update != NULL)
+        parent_class->fixed_update (template, fixed_delta);
+
+    if (priv->destruction_world != NULL && priv->step_destruction)
+        lrg_destruction_world_step (priv->destruction_world, fixed_delta);
+}
+
+static void
+lrg_third_person_template_dispose (GObject *object)
+{
+    LrgThirdPersonTemplate *self = LRG_THIRD_PERSON_TEMPLATE (object);
+    LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (self);
+
+    g_clear_object (&priv->destruction_world);
+
+    G_OBJECT_CLASS (lrg_third_person_template_parent_class)->dispose (object);
+}
+
+static void
+lrg_third_person_template_finalize (GObject *object)
+{
+    LrgThirdPersonTemplate *self = LRG_THIRD_PERSON_TEMPLATE (object);
+    LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (self);
+
+    g_clear_pointer (&priv->weapon_damage, lrg_weapon_damage_free);
+
+    G_OBJECT_CLASS (lrg_third_person_template_parent_class)->finalize (object);
+}
+
 static void
 lrg_third_person_template_update_camera (LrgGame3DTemplate *self,
                                          gdouble            delta)
@@ -1050,6 +1122,18 @@ lrg_third_person_template_get_property (GObject    *object,
             g_value_set_boolean (value, priv->crosshair_visible);
             break;
 
+        case PROP_DESTRUCTION_WORLD:
+            g_value_set_object (value, priv->destruction_world);
+            break;
+
+        case PROP_WEAPON_DAMAGE:
+            g_value_set_boxed (value, priv->weapon_damage);
+            break;
+
+        case PROP_STEP_DESTRUCTION:
+            g_value_set_boolean (value, priv->step_destruction);
+            break;
+
         default:
             G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -1137,6 +1221,31 @@ lrg_third_person_template_set_property (GObject      *object,
             priv->crosshair_visible = g_value_get_boolean (value);
             break;
 
+        case PROP_DESTRUCTION_WORLD:
+            g_set_object (&priv->destruction_world, g_value_get_object (value));
+            break;
+
+        case PROP_WEAPON_DAMAGE:
+            {
+                const LrgWeaponDamage *damage = g_value_get_boxed (value);
+
+                /* NULL or an invalid weapon keeps the current one */
+                if (damage != NULL && lrg_weapon_damage_validate (damage, NULL))
+                {
+                    lrg_weapon_damage_free (priv->weapon_damage);
+                    priv->weapon_damage = lrg_weapon_damage_copy (damage);
+                }
+                else
+                {
+                    lrg_debug (LRG_LOG_DOMAIN_TEMPLATE, "weapon-damage: invalid value ignored");
+                }
+            }
+            break;
+
+        case PROP_STEP_DESTRUCTION:
+            priv->step_destruction = g_value_get_boolean (value);
+            break;
+
         default:
             G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -1156,6 +1265,9 @@ lrg_third_person_template_class_init (LrgThirdPersonTemplateClass *klass)
     template_class = LRG_GAME_3D_TEMPLATE_CLASS (klass);
 
     object_class->constructed = lrg_third_person_template_constructed;
+    object_class->dispose = lrg_third_person_template_dispose;
+    object_class->finalize = lrg_third_person_template_finalize;
+    LRG_GAME_TEMPLATE_CLASS (klass)->fixed_update = lrg_third_person_template_fixed_update;
     object_class->get_property = lrg_third_person_template_get_property;
     object_class->set_property = lrg_third_person_template_set_property;
 
@@ -1285,6 +1397,48 @@ lrg_third_person_template_class_init (LrgThirdPersonTemplateClass *klass)
                               TRUE,
                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
+    /**
+     * LrgThirdPersonTemplate:destruction-world:
+     *
+     * The destruction world attacks damage. %NULL (the default) turns
+     * environment damage off: the template then behaves exactly as it
+     * did before 0.17.
+     *
+     * Since: 0.17
+     */
+    properties[PROP_DESTRUCTION_WORLD] =
+        g_param_spec_object ("destruction-world", NULL, NULL,
+                             LRG_TYPE_DESTRUCTION_WORLD,
+                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgThirdPersonTemplate:weapon-damage:
+     *
+     * What one attack does to the environment (default: the "rifle"
+     * preset). Setting %NULL or an invalid value keeps the current one.
+     *
+     * Since: 0.17
+     */
+    properties[PROP_WEAPON_DAMAGE] =
+        g_param_spec_boxed ("weapon-damage", NULL, NULL,
+                            LRG_TYPE_WEAPON_DAMAGE,
+                            G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgThirdPersonTemplate:step-destruction:
+     *
+     * Whether the template steps
+     * #LrgThirdPersonTemplate:destruction-world once per fixed update
+     * (after the parent's fixed update). Turn it off when the game steps
+     * the world itself.
+     *
+     * Since: 0.17
+     */
+    properties[PROP_STEP_DESTRUCTION] =
+        g_param_spec_boolean ("step-destruction", NULL, NULL,
+                              TRUE,
+                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
     g_object_class_install_properties (object_class, N_PROPS, properties);
 
     /* Signals */
@@ -1330,6 +1484,25 @@ lrg_third_person_template_class_init (LrgThirdPersonTemplateClass *klass)
                       G_SIGNAL_RUN_LAST,
                       0, NULL, NULL, NULL,
                       G_TYPE_NONE, 0);
+
+    /**
+     * LrgThirdPersonTemplate::environment-hit:
+     * @self: the template
+     * @event: the damage event that was queued
+     *
+     * Emitted once for every damage event an attack queued on
+     * #LrgThirdPersonTemplate:destruction-world, after it was queued
+     * (the damage is applied at the world's next step).
+     *
+     * Since: 0.17
+     */
+    signals[SIGNAL_ENVIRONMENT_HIT] =
+        g_signal_new ("environment-hit",
+                      G_TYPE_FROM_CLASS (klass),
+                      G_SIGNAL_RUN_LAST,
+                      0, NULL, NULL, NULL,
+                      G_TYPE_NONE, 1,
+                      LRG_TYPE_DAMAGE_EVENT | G_SIGNAL_TYPE_STATIC_SCOPE);
 }
 
 static void
@@ -1404,6 +1577,12 @@ lrg_third_person_template_init (LrgThirdPersonTemplate *self)
 
     /* UI */
     priv->crosshair_visible = TRUE;
+
+    /* Environment damage */
+    priv->destruction_world = NULL;
+    priv->weapon_damage = lrg_weapon_damage_new ();
+    priv->step_destruction = TRUE;
+    priv->shot_count = 0;
 }
 
 /* ==========================================================================
@@ -2172,4 +2351,79 @@ lrg_third_person_template_set_crosshair_visible (LrgThirdPersonTemplate *self,
 
     priv = lrg_third_person_template_get_instance_private (self);
     priv->crosshair_visible = visible;
+}
+
+/* ==========================================================================
+ * Environment damage
+ * ========================================================================== */
+
+guint
+lrg_third_person_template_shoot_environment (LrgThirdPersonTemplate *self)
+{
+    LrgThirdPersonTemplatePrivate *priv;
+    g_autoptr(GPtrArray) events = NULL;
+    gdouble origin[3];
+    gdouble direction[3];
+    guint64 seed;
+    guint i;
+
+    g_return_val_if_fail (LRG_IS_THIRD_PERSON_TEMPLATE (self), 0);
+
+    priv = lrg_third_person_template_get_instance_private (self);
+    if (priv->destruction_world == NULL)
+        return 0;
+
+    /* The muzzle: the weapon held at chest height over the player */
+    origin[0] = (gdouble)priv->player_x;
+    origin[1] = (gdouble)priv->player_y + ENVIRONMENT_MUZZLE_HEIGHT;
+    origin[2] = (gdouble)priv->player_z;
+
+    if (priv->aim_mode == LRG_THIRD_PERSON_AIM_MODE_LOCK_ON && priv->has_lock_on_target)
+    {
+        /* Locked on: at the target */
+        direction[0] = (gdouble)priv->lock_on_x - origin[0];
+        direction[1] = (gdouble)priv->lock_on_y - origin[1];
+        direction[2] = (gdouble)priv->lock_on_z - origin[2];
+    }
+    else if (priv->aim_mode == LRG_THIRD_PERSON_AIM_MODE_AIM ||
+             priv->aim_mode == LRG_THIRD_PERSON_AIM_MODE_LOCK_ON)
+    {
+        /* Aiming: where the orbit camera looks. The orbit camera rises
+         * with a positive pitch and so looks down: the look direction's
+         * Y is minus the sine (see update_camera_orbit) */
+        gdouble yaw;
+        gdouble pitch;
+        gdouble cos_pitch;
+
+        yaw = (gdouble)lrg_game_3d_template_get_yaw (LRG_GAME_3D_TEMPLATE (self)) * (LRG_DET_PI / 180.0);
+        pitch = (gdouble)lrg_game_3d_template_get_pitch (LRG_GAME_3D_TEMPLATE (self)) * (LRG_DET_PI / 180.0);
+        cos_pitch = lrg_det_cos (pitch);
+        direction[0] = cos_pitch * lrg_det_sin (yaw);
+        direction[1] = -lrg_det_sin (pitch);
+        direction[2] = cos_pitch * lrg_det_cos (yaw);
+    }
+    else
+    {
+        /* Free and strafe modes: the way the character faces, level */
+        gdouble facing;
+
+        facing = (gdouble)priv->player_rotation * (LRG_DET_PI / 180.0);
+        direction[0] = lrg_det_sin (facing);
+        direction[1] = 0.0;
+        direction[2] = lrg_det_cos (facing);
+    }
+
+    /* One seed per shot: Weyl sequence of the shot counter */
+    priv->shot_count++;
+    seed = priv->shot_count * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+
+    events = lrg_weapon_damage_fire (priv->weapon_damage, priv->destruction_world,
+                                     origin, direction, 1.0, seed, 0, NULL);
+    if (events == NULL)
+        return 0;
+
+    for (i = 0; i < events->len; i++)
+        g_signal_emit (self, signals[SIGNAL_ENVIRONMENT_HIT], 0, g_ptr_array_index (events, i));
+
+    return events->len;
 }

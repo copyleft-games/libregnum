@@ -718,4 +718,29 @@ LRG_AVAILABLE_IN_ALL
 void lrg_fps_template_set_crosshair_visible (LrgFPSTemplate *self,
                                              gboolean        visible);
 
+/* ==========================================================================
+ * Environment damage
+ * ========================================================================== */
+
+/**
+ * lrg_fps_template_shoot_environment:
+ * @self: a #LrgFPSTemplate
+ *
+ * Fires #LrgFPSTemplate:weapon-damage at
+ * #LrgFPSTemplate:destruction-world from the eye (the player's position
+ * plus the current eye height) along the camera's aim direction: every
+ * pellet's damage event is queued on the world
+ * (lrg_weapon_damage_fire()) and #LrgFPSTemplate::environment-hit is
+ * emitted for each. The default `on_fire` handler calls this for every
+ * primary shot; a subclass that replaces `on_fire` without chaining up,
+ * or a scripted shot, calls it directly. It does not use ammunition.
+ *
+ * Returns: the number of damage events queued (0 without a destruction
+ *   world)
+ *
+ * Since: 0.17
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_fps_template_shoot_environment (LrgFPSTemplate *self);
+
 G_END_DECLS

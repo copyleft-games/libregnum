@@ -925,4 +925,32 @@ LRG_AVAILABLE_IN_ALL
 void lrg_third_person_template_set_crosshair_visible (LrgThirdPersonTemplate *self,
                                                       gboolean                visible);
 
+/* ==========================================================================
+ * Environment damage
+ * ========================================================================== */
+
+/**
+ * lrg_third_person_template_shoot_environment:
+ * @self: a #LrgThirdPersonTemplate
+ *
+ * Fires #LrgThirdPersonTemplate:weapon-damage at
+ * #LrgThirdPersonTemplate:destruction-world from 1.3 m above the
+ * player's position: at the lock-on target when locked on, along the
+ * camera's look direction in aim mode, otherwise level along the way
+ * the character faces. Every pellet's damage event is queued on the
+ * world (lrg_weapon_damage_fire()) and
+ * #LrgThirdPersonTemplate::environment-hit is emitted for each. The
+ * default `on_attack` handler calls this for every attack while a
+ * destruction world is set (and then returns whether anything was
+ * queued); a subclass that replaces `on_attack`, or a scripted shot,
+ * calls it directly.
+ *
+ * Returns: the number of damage events queued (0 without a destruction
+ *   world)
+ *
+ * Since: 0.17
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_third_person_template_shoot_environment (LrgThirdPersonTemplate *self);
+
 G_END_DECLS

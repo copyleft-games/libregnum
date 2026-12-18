@@ -496,4 +496,35 @@ gboolean lrg_shooter_2d_template_fire (LrgShooter2DTemplate *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_shooter_2d_template_clear_projectiles (LrgShooter2DTemplate *self);
 
+/**
+ * lrg_shooter_2d_template_shoot_environment:
+ * @self: a #LrgShooter2DTemplate
+ * @x: the muzzle's X position in world units
+ * @y: the muzzle's Y position in world units
+ * @direction_x: X component of the shot's direction
+ * @direction_y: Y component of the shot's direction
+ *
+ * Fires #LrgShooter2DTemplate:weapon-damage at
+ * #LrgShooter2DTemplate:destruction-world from (@x, @y) along the
+ * direction, in the XY plane: every pellet's damage event is queued on
+ * the world (lrg_weapon_damage_fire() with
+ * #LrgShooter2DTemplate:units-per-meter) and
+ * #LrgShooter2DTemplate::environment-hit is emitted for each. The
+ * default `spawn_projectile` handler calls this for every projectile of
+ * the player (owner 0) it spawns, so the damage lands where the shot is
+ * aimed at once (the drawn projectile is only its picture); a subclass
+ * that replaces `spawn_projectile` without chaining up calls it itself.
+ *
+ * Returns: the number of damage events queued (0 without a destruction
+ *   world)
+ *
+ * Since: 0.17
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_shooter_2d_template_shoot_environment (LrgShooter2DTemplate *self,
+                                                 gfloat                x,
+                                                 gfloat                y,
+                                                 gfloat                direction_x,
+                                                 gfloat                direction_y);
+
 G_END_DECLS
