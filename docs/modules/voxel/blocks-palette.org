@@ -119,7 +119,7 @@ if (!lrg_mod_manager_add_voxel_blocks (lrg_mod_manager_get_default (), reg, &err
     g_printerr ("%s\n", error->message);   /* "mod 'id': ..." */
 #+end_src
 
-Ids follow registration order, so they are stable for a given set of mods in a given load order; a world saved with mods should be loaded with the same mods. Mod blocks render, light and collide like any other.
+Ids follow registration order, so they are stable for a given set of mods in a given load order; a world saved with mods should be loaded with the same mods, or saved through a region store with the registry set (0.19), which stores block names and renumbers saved chunks by name when the set of blocks changed ([[file:region-format.org::#voxel-region-names][block names]]). Mod blocks render, light and collide like any other.
 
 ** LrgVoxelPalette
 :PROPERTIES:

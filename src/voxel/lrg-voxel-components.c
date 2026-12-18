@@ -214,15 +214,22 @@ lrg_voxel_world_component_load_asset (LrgVoxelWorldComponent  *self,
 		for (i = 0; i + 2 < coords->len; i += 3)
 		{
 			g_autoptr(LrgVoxelChunk) chunk = NULL;
-			gint *c = &g_array_index (coords, gint, i);
+			gint    *c = &g_array_index (coords, gint, i);
+			gboolean remapped = FALSE;
 
-			if (!lrg_voxel_region_store_load_chunk (self->regions, c[0], c[1], c[2], &chunk, error))
+			if (!lrg_voxel_region_store_load_chunk_full (self->regions, c[0], c[1], c[2], &chunk,
+			                                             &remapped, error))
 			{
 				lrg_voxel_world_end_batch (world);
 				return FALSE;
 			}
 			if (chunk != NULL)
+			{
 				lrg_voxel_world_insert_chunk (world, c[0], c[1], c[2], chunk);
+				/* renumbered from an older block table: save the new ids */
+				if (remapped)
+					lrg_voxel_world_set_chunk_modified (world, c[0], c[1], c[2], TRUE);
+			}
 		}
 		lrg_voxel_world_end_batch (world);
 	}

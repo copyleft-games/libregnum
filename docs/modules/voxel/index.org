@@ -76,7 +76,7 @@ Every iteration the module exposes is in a defined order (chunks sorted by z, th
 :PROPERTIES:
 :CUSTOM_ID: voxel-errors-types
 :END:
-Every fallible call reports =LRG_VOXEL_ERROR= (=lrg_voxel_error_quark()=) with an =LrgVoxelError= code: =FAILED=, =INVALID_ARGUMENT=, =CORRUPT= (serialized data truncated, inconsistent or failing a checksum), =VERSION= (a format version this build does not read), =PARSE= (a YAML document; the message names the key), =IO=, =UNSUPPORTED= (a feature of an imported file this reader does not implement) and =STALE= (an edit made against an older chunk revision).
+Every fallible call reports =LRG_VOXEL_ERROR= (=lrg_voxel_error_quark()=) with an =LrgVoxelError= code: =FAILED=, =INVALID_ARGUMENT=, =CORRUPT= (serialized data truncated, inconsistent or failing a checksum), =VERSION= (a format version this build does not read), =PARSE= (a YAML document; the message names the key), =IO=, =UNSUPPORTED= (a feature of an imported file this reader does not implement), =STALE= (an edit made against an older chunk revision) and, since 0.19, =UNKNOWN_BLOCK= (a region file names a block the registry lacks, in strict mode).
 
 The enums are registered GTypes for introspection and property specs: =lrg_voxel_error_get_type()=, =lrg_voxel_face_get_type()=, =lrg_voxel_render_mode_get_type()=, =lrg_voxel_material_kind_get_type()= and =lrg_voxel_ray_filter_get_type()=; =lrg_voxel_ray_hit_get_type()= is the boxed type of =LrgVoxelRayHit=.
 

@@ -54,7 +54,7 @@ An id-only chunk is byte for byte what it was before: its ids stay uniform when 
 | =lrg_voxel_chunk_get_state()= / =lrg_voxel_chunk_set_state()= | one voxel's state; =set_state= keeps the id, ignores air and returns the previous state |
 | =lrg_voxel_chunk_has_state()= | whether any voxel has a state (whether the layer exists) |
 | =lrg_voxel_chunk_copy_states()= / =lrg_voxel_chunk_set_states()= | all 32768 states at once (=NULL= clears); states on air are stored as 0 |
-| =lrg_voxel_chunk_remap_ids()= | renumber ids through a map; states stay with their voxels |
+| =lrg_voxel_chunk_remap_ids()= | renumber ids through a map; states stay with their voxels (see [[file:region-format.org::#voxel-region-names][block names]]) |
 | =lrg_voxel_world_set_voxel_full()= | id and state, creating the chunk like =set_voxel= |
 | =lrg_voxel_world_get_state()= / =lrg_voxel_world_set_state()= | one voxel's state; unloaded cells and air ignore =set_state= |
 | =LrgVoxelWorld::voxel-state-changed= | =(x, y, z, old_state, new_state)=, immediately (also inside batches), only when connected; after =voxel-changed= when both changed |
@@ -125,3 +125,4 @@ undo = lrg_voxel_edit_batch_apply (batch, world);    /* undo relights it */
 :END:
 - =tests/test-voxel-block-state.c=: chunk state rules (reset on =set=, air, lazy layer freed again, uniform ids, revisions, storage sizes), copies, compaction, bulk copy and set, equality and checksums (unchanged without states), =remap_ids=; chunk bytes for every state palette width, version 1 written for stateless chunks, a hand-made 0.18 blob, truncations and a state on air; world state, marks, signals and =LrgSimStateful= rollback; edit batches with state operations, undo of a state clobbered by an id write, version 1 and 2 bytes, a round trip applied checked on a peer, and a stale revision caused by a state-only change; variants through the API and YAML (forward references, errors, =to_data= round trip); a lit furnace meshed with its variant's colour.
 - =tests/test-voxel-snapshot.c= (=/voxel-snapshot/block-states=): states travel with the chunks a destruction snapshot carries.
+- =tests/test-voxel-region.c=: a state survives a block-name remap.

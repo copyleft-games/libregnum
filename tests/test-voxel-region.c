@@ -7,8 +7,11 @@
  * LrgVoxelRegionStore: round trips across region borders and negative
  * coordinates, saving only modified chunks, forgetting chunks, empty
  * regions removed, deterministic files, every kind of corruption
- * (garbage, truncation, flipped bytes, wrong coordinate, version), and
- * concurrent loads while the main thread saves.
+ * (garbage, truncation, flipped bytes, wrong coordinate, version),
+ * concurrent loads while the main thread saves, and (0.19) block-name
+ * tables: a save under one registry read under a reordered one with a
+ * block removed and one added, fallback and strict modes, version 1
+ * files, damaged tables, and a world's remapped chunks marked modified.
  */
 
 #include <string.h>
@@ -337,6 +340,372 @@ test_threads (Fixture       *f,
 	g_assert_cmpint (job.failures, ==, 0);
 }
 
+/* ==========================================================================
+ * Block names (0.19)
+ * ========================================================================== */
+
+/* registry_of:
+ * A registry holding air and then @names, in order. */
+static LrgVoxelBlockRegistry *
+registry_of (const gchar * const *names)
+{
+	LrgVoxelBlockRegistry *reg = lrg_voxel_block_registry_new ();
+	guint i;
+
+	for (i = 0; names[i] != NULL; i++)
+		lrg_voxel_block_registry_add (reg, names[i], NULL);
+	return reg;
+}
+
+/* named_chunk:
+ * A chunk with one voxel of each block of @reg (but air) along x, a
+ * lit (state 6) stone at x 20, and a row of stone at z 9. */
+static LrgVoxelChunk *
+named_chunk (LrgVoxelBlockRegistry *reg)
+{
+	LrgVoxelChunk *chunk = lrg_voxel_chunk_new ();
+	guint i;
+
+	for (i = 1; i < lrg_voxel_block_registry_get_count (reg); i++)
+		lrg_voxel_chunk_set (chunk, i, 5, 5, (guint16) i);
+	for (i = 0; i < 32; i++)
+		lrg_voxel_chunk_set (chunk, i, 0, 9, lrg_voxel_block_registry_lookup (reg, "stone"));
+	lrg_voxel_chunk_set_full (chunk, 20, 5, 5, lrg_voxel_block_registry_lookup (reg, "stone"), 6);
+	return chunk;
+}
+
+/* file_version:
+ * The version field of a region file. */
+static guint
+file_version (const gchar *path)
+{
+	g_autofree gchar *data = NULL;
+	gsize             n = 0;
+
+	g_assert_true (g_file_get_contents (path, &data, &n, NULL));
+	g_assert_cmpuint (n, >=, 8);
+	return (guint) (guint8) data[4];
+}
+
+static void
+test_names_remap (Fixture       *f,
+                  gconstpointer  data)
+{
+	static const gchar *const a_names[] = { "stone", "dirt", "grass", "ore", NULL };
+	/* reordered, dirt removed, sand added */
+	static const gchar *const b_names[] = { "ore", "sand", "grass", "stone", NULL };
+	g_autoptr(LrgVoxelBlockRegistry) a = registry_of (a_names);
+	g_autoptr(LrgVoxelBlockRegistry) b = registry_of (b_names);
+	g_autoptr(LrgVoxelChunk)         chunk = named_chunk (a);
+	g_autoptr(LrgVoxelChunk)         back = NULL;
+	g_autoptr(LrgVoxelChunk)         again = NULL;
+	g_autoptr(GError)                error = NULL;
+	g_autofree gchar                *path = NULL;
+	gboolean                         remapped = FALSE;
+
+	/* write with registry A: a version 2 file with A's names */
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+
+		lrg_voxel_region_store_set_registry (store, a);
+		g_assert_true (lrg_voxel_region_store_save_chunk (store, 1, 2, 3, chunk, &error));
+		g_assert_true (lrg_voxel_region_store_save_chunk (store, 4, 2, 3, chunk, &error));
+		g_assert_true (lrg_voxel_region_store_flush (store, &error));
+		g_assert_no_error (error);
+		path = lrg_voxel_region_store_region_path (store, 0, 0, 0);
+	}
+	g_assert_cmpuint (file_version (path), ==, 2);
+
+	/* load with registry B: ids by name, dirt becomes air with a warning,
+	 * the state stays with its stone */
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+
+		lrg_voxel_region_store_set_registry (store, b);
+		g_assert_cmpuint (lrg_voxel_region_store_get_fallback_block (store), ==, LRG_VOXEL_AIR);
+		g_assert_false (lrg_voxel_region_store_get_strict_names (store));
+		g_test_expect_message ("Libregnum-Voxel", G_LOG_LEVEL_WARNING, "*'dirt'*");
+		g_assert_true (lrg_voxel_region_store_load_chunk_full (store, 1, 2, 3, &back, &remapped, &error));
+		g_test_assert_expected_messages ();
+		g_assert_no_error (error);
+		g_assert_nonnull (back);
+		g_assert_true (remapped);
+		g_assert_cmpuint (lrg_voxel_chunk_get (back, 1, 5, 5), ==, lrg_voxel_block_registry_lookup (b, "stone"));
+		g_assert_cmpuint (lrg_voxel_chunk_get (back, 2, 5, 5), ==, LRG_VOXEL_AIR);
+		g_assert_cmpuint (lrg_voxel_chunk_get (back, 3, 5, 5), ==, lrg_voxel_block_registry_lookup (b, "grass"));
+		g_assert_cmpuint (lrg_voxel_chunk_get (back, 4, 5, 5), ==, lrg_voxel_block_registry_lookup (b, "ore"));
+		g_assert_cmpuint (lrg_voxel_chunk_get (back, 7, 0, 9), ==, lrg_voxel_block_registry_lookup (b, "stone"));
+		g_assert_cmpuint (lrg_voxel_chunk_get (back, 20, 5, 5), ==, lrg_voxel_block_registry_lookup (b, "stone"));
+		g_assert_cmpuint (lrg_voxel_chunk_get_state (back, 20, 5, 5), ==, 6);
+		g_assert_cmpuint (lrg_voxel_chunk_count_id (back, lrg_voxel_block_registry_lookup (b, "sand")), ==, 0);
+
+		/* the store rewrites the file with B's table on the next flush,
+		 * remapping the record nobody loaded too */
+		g_assert_true (lrg_voxel_region_store_flush (store, &error));
+		g_assert_no_error (error);
+	}
+
+	/* now the file is in B's ids: no remap, the same content */
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+
+		lrg_voxel_region_store_set_registry (store, b);
+		g_assert_true (lrg_voxel_region_store_load_chunk_full (store, 1, 2, 3, &again, &remapped, &error));
+		g_assert_no_error (error);
+		g_assert_false (remapped);
+		g_assert_true (lrg_voxel_chunk_equal (back, again));
+		g_clear_object (&again);
+		g_assert_true (lrg_voxel_region_store_load_chunk_full (store, 4, 2, 3, &again, &remapped, &error));
+		g_assert_no_error (error);
+		g_assert_false (remapped);
+		g_assert_true (lrg_voxel_chunk_equal (back, again));
+	}
+}
+
+static void
+test_names_fallback_strict (Fixture       *f,
+                            gconstpointer  data)
+{
+	static const gchar *const a_names[] = { "stone", "dirt", NULL };
+	static const gchar *const b_names[] = { "dirt-new", "stone", NULL };
+	g_autoptr(LrgVoxelBlockRegistry) a = registry_of (a_names);
+	g_autoptr(LrgVoxelBlockRegistry) b = registry_of (b_names);
+	g_autoptr(LrgVoxelChunk)         chunk = named_chunk (a);
+	g_autoptr(GError)                error = NULL;
+
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+
+		lrg_voxel_region_store_set_registry (store, a);
+		/* two regions: a world unloaded across them */
+		g_assert_true (lrg_voxel_region_store_save_chunk (store, 0, 0, 0, chunk, &error));
+		g_assert_true (lrg_voxel_region_store_save_chunk (store, 16, 0, 0, chunk, &error));
+		g_assert_true (lrg_voxel_region_store_flush (store, &error));
+		g_assert_no_error (error);
+	}
+
+	/* strict: the region does not load, nothing is returned */
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+		g_autoptr(LrgVoxelChunk)       back = NULL;
+
+		lrg_voxel_region_store_set_registry (store, b);
+		lrg_voxel_region_store_set_strict_names (store, TRUE);
+		g_assert_true (lrg_voxel_region_store_get_strict_names (store));
+		g_assert_false (lrg_voxel_region_store_load_chunk (store, 0, 0, 0, &back, &error));
+		g_assert_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_UNKNOWN_BLOCK);
+		g_assert_nonnull (strstr (error->message, "dirt"));
+		g_assert_null (back);
+		g_clear_error (&error);
+	}
+
+	/* a fallback: dirt becomes stone */
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+		g_autoptr(LrgVoxelChunk)       back = NULL;
+		guint16                        stone = lrg_voxel_block_registry_lookup (b, "stone");
+
+		lrg_voxel_region_store_set_registry (store, b);
+		lrg_voxel_region_store_set_fallback_block (store, stone);
+		g_assert_cmpuint (lrg_voxel_region_store_get_fallback_block (store), ==, stone);
+		g_test_expect_message ("Libregnum-Voxel", G_LOG_LEVEL_WARNING, "*'dirt'*");
+		g_assert_true (lrg_voxel_region_store_load_chunk (store, 16, 0, 0, &back, &error));
+		g_test_assert_expected_messages ();
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_voxel_chunk_get (back, 1, 5, 5), ==, stone);
+		g_assert_cmpuint (lrg_voxel_chunk_get (back, 2, 5, 5), ==, stone);
+	}
+}
+
+static void
+test_names_version_1 (Fixture       *f,
+                      gconstpointer  data)
+{
+	static const gchar *const a_names[] = { "stone", "dirt", NULL };
+	static const gchar *const b_names[] = { "dirt", "stone", NULL };
+	g_autoptr(LrgVoxelBlockRegistry) a = registry_of (a_names);
+	g_autoptr(LrgVoxelBlockRegistry) b = registry_of (b_names);
+	g_autoptr(LrgVoxelChunk)         chunk = named_chunk (a);
+	g_autoptr(LrgVoxelChunk)         other = lrg_voxel_chunk_new_uniform (2);
+	g_autoptr(GError)                error = NULL;
+	g_autofree gchar                *path = NULL;
+
+	/* no registry: version 1, as before 0.19 */
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+
+		g_assert_true (lrg_voxel_region_store_save_chunk (store, 0, 0, 0, chunk, &error));
+		g_assert_true (lrg_voxel_region_store_flush (store, &error));
+		g_assert_no_error (error);
+		path = lrg_voxel_region_store_region_path (store, 0, 0, 0);
+	}
+	g_assert_cmpuint (file_version (path), ==, 1);
+
+	/* a version 1 file loads as it is under any registry: no table, no
+	 * remap */
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+		g_autoptr(LrgVoxelChunk)       back = NULL;
+		gboolean                       remapped = TRUE;
+
+		lrg_voxel_region_store_set_registry (store, b);
+		g_assert_true (lrg_voxel_region_store_load_chunk_full (store, 0, 0, 0, &back, &remapped, &error));
+		g_assert_no_error (error);
+		g_assert_false (remapped);
+		g_assert_true (lrg_voxel_chunk_equal (chunk, back));
+
+		/* saving into it under a registry writes version 2 with B's table */
+		g_assert_true (lrg_voxel_region_store_save_chunk (store, 1, 0, 0, other, &error));
+		g_assert_true (lrg_voxel_region_store_flush (store, &error));
+		g_assert_no_error (error);
+	}
+	g_assert_cmpuint (file_version (path), ==, 2);
+
+	/* the registry only gained a block at the end: same ids, no remap */
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+		g_autoptr(LrgVoxelChunk)       back = NULL;
+		gboolean                       remapped = TRUE;
+
+		lrg_voxel_block_registry_add (b, "gravel", NULL);
+		lrg_voxel_region_store_set_registry (store, b);
+		g_assert_true (lrg_voxel_region_store_load_chunk_full (store, 1, 0, 0, &back, &remapped, &error));
+		g_assert_no_error (error);
+		g_assert_false (remapped);
+		g_assert_true (lrg_voxel_chunk_equal (other, back));
+	}
+
+	/* a store without a registry keeps the table it read */
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+
+		g_assert_true (lrg_voxel_region_store_save_chunk (store, 2, 0, 0, other, &error));
+		g_assert_true (lrg_voxel_region_store_flush (store, &error));
+		g_assert_no_error (error);
+	}
+	g_assert_cmpuint (file_version (path), ==, 2);
+}
+
+static void
+test_names_corrupt (Fixture       *f,
+                    gconstpointer  data)
+{
+	static const gchar *const names[] = { "aa", "ab", NULL };
+	g_autoptr(LrgVoxelBlockRegistry) reg = registry_of (names);
+	g_autoptr(LrgVoxelChunk)         chunk = lrg_voxel_chunk_new_uniform (1);
+	g_autoptr(GError)                error = NULL;
+	g_autofree gchar                *path = NULL;
+	g_autofree gchar                *bytes = NULL;
+	gsize                            n = 0;
+	gchar                           *at;
+	gsize                            cut;
+
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+
+		lrg_voxel_region_store_set_registry (store, reg);
+		g_assert_true (lrg_voxel_region_store_save_chunk (store, 0, 0, 0, chunk, &error));
+		g_assert_true (lrg_voxel_region_store_flush (store, &error));
+		g_assert_no_error (error);
+		path = lrg_voxel_region_store_region_path (store, 0, 0, 0);
+	}
+
+	/* "ab" -> "aa": a name twice */
+	g_assert_true (g_file_get_contents (path, &bytes, &n, NULL));
+	/* the table holds NUL-free names but the header has zeros: search
+	 * byte by byte */
+	at = NULL;
+	for (cut = 0; cut + 1 < n && at == NULL; cut++)
+		if (bytes[cut] == 'a' && bytes[cut + 1] == 'b')
+			at = bytes + cut;
+	g_assert_nonnull (at);
+	at[1] = 'a';
+	g_assert_true (g_file_set_contents (path, bytes, (gssize) n, NULL));
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+		g_autoptr(LrgVoxelChunk)       back = NULL;
+
+		g_assert_false (lrg_voxel_region_store_load_chunk (store, 0, 0, 0, &back, &error));
+		g_assert_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT);
+		g_clear_error (&error);
+	}
+
+	/* a name of zero bytes: the length field of "air", just after the
+	 * u32 name count at offset 24 */
+	at[1] = 'b';
+	g_assert_cmpint (bytes[28], ==, 3);
+	bytes[28] = 0;
+	g_assert_true (g_file_set_contents (path, bytes, (gssize) n, NULL));
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+		g_autoptr(LrgVoxelChunk)       back = NULL;
+
+		g_assert_false (lrg_voxel_region_store_load_chunk (store, 0, 0, 0, &back, &error));
+		g_assert_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT);
+		g_clear_error (&error);
+	}
+
+	/* every truncation inside the table fails cleanly */
+	bytes[28] = 3;
+	for (cut = 24; cut < 44; cut++)
+	{
+		g_autoptr(LrgVoxelRegionStore) store = NULL;
+		g_autoptr(LrgVoxelChunk)       back = NULL;
+
+		g_assert_true (g_file_set_contents (path, bytes, (gssize) cut, NULL));
+		store = lrg_voxel_region_store_new (f->dir);
+		g_assert_false (lrg_voxel_region_store_load_chunk (store, 0, 0, 0, &back, &error));
+		g_assert_nonnull (error);
+		g_clear_error (&error);
+	}
+}
+
+/* test_names_world:
+ * A world saved through a store with registry A and read back under
+ * registry B: B's ids, and the remapped chunk marked modified (as the
+ * streamer and LrgVoxelWorldComponent do) so the next save writes it. */
+static void
+test_names_world (Fixture       *f,
+                  gconstpointer  data)
+{
+	static const gchar *const a_names[] = { "stone", "dirt", NULL };
+	static const gchar *const b_names[] = { "dirt", "stone", NULL };
+	g_autoptr(LrgVoxelBlockRegistry) a = registry_of (a_names);
+	g_autoptr(LrgVoxelBlockRegistry) b = registry_of (b_names);
+	g_autoptr(LrgVoxelWorld)         world = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelWorld)         loaded = lrg_voxel_world_new ();
+	g_autoptr(GError)                error = NULL;
+	g_autoptr(LrgVoxelChunk)         chunk = NULL;
+	gboolean                         remapped = FALSE;
+
+	lrg_voxel_world_set_registry (world, a);
+	lrg_voxel_world_set_voxel (world, 3, 3, 3, lrg_voxel_block_registry_lookup (a, "dirt"));
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+
+		lrg_voxel_region_store_set_registry (store, a);
+		g_assert_true (lrg_voxel_region_store_save_world (store, world, &error));
+		g_assert_no_error (error);
+	}
+
+	lrg_voxel_world_set_registry (loaded, b);
+	{
+		g_autoptr(LrgVoxelRegionStore) store = lrg_voxel_region_store_new (f->dir);
+
+		lrg_voxel_region_store_set_registry (store, b);
+		g_assert_true (lrg_voxel_region_store_load_chunk_full (store, 0, 0, 0, &chunk, &remapped, &error));
+		g_assert_no_error (error);
+		g_assert_true (remapped);
+		lrg_voxel_world_insert_chunk (loaded, 0, 0, 0, chunk);
+		lrg_voxel_world_set_chunk_modified (loaded, 0, 0, 0, remapped);
+		g_assert_cmpuint (lrg_voxel_world_get_voxel (loaded, 3, 3, 3), ==, lrg_voxel_block_registry_lookup (b, "dirt"));
+		g_assert_true (lrg_voxel_world_is_chunk_modified (loaded, 0, 0, 0));
+		g_assert_true (lrg_voxel_region_store_save_world (store, loaded, &error));
+		g_assert_no_error (error);
+		g_assert_false (lrg_voxel_world_is_chunk_modified (loaded, 0, 0, 0));
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -349,6 +718,12 @@ main (int   argc,
 	g_test_add ("/voxel/region/deterministic", Fixture, NULL, fixture_set_up, test_deterministic, fixture_tear_down);
 	g_test_add ("/voxel/region/corrupt", Fixture, NULL, fixture_set_up, test_corrupt, fixture_tear_down);
 	g_test_add ("/voxel/region/threads", Fixture, NULL, fixture_set_up, test_threads, fixture_tear_down);
+	g_test_add ("/voxel/region/names/remap", Fixture, NULL, fixture_set_up, test_names_remap, fixture_tear_down);
+	g_test_add ("/voxel/region/names/fallback-strict", Fixture, NULL, fixture_set_up, test_names_fallback_strict,
+	            fixture_tear_down);
+	g_test_add ("/voxel/region/names/version-1", Fixture, NULL, fixture_set_up, test_names_version_1, fixture_tear_down);
+	g_test_add ("/voxel/region/names/corrupt", Fixture, NULL, fixture_set_up, test_names_corrupt, fixture_tear_down);
+	g_test_add ("/voxel/region/names/world", Fixture, NULL, fixture_set_up, test_names_world, fixture_tear_down);
 
 	return g_test_run ();
 }

@@ -122,6 +122,8 @@ GQuark lrg_voxel_error_quark (void);
  *   does not implement
  * @LRG_VOXEL_ERROR_STALE: an edit was made against an older revision of
  *   a chunk than the current one
+ * @LRG_VOXEL_ERROR_UNKNOWN_BLOCK: saved data names a block the running
+ *   registry does not have (strict name remapping, since 0.19)
  *
  * Error codes of %LRG_VOXEL_ERROR.
  *
@@ -136,7 +138,8 @@ typedef enum
 	LRG_VOXEL_ERROR_PARSE,
 	LRG_VOXEL_ERROR_IO,
 	LRG_VOXEL_ERROR_UNSUPPORTED,
-	LRG_VOXEL_ERROR_STALE
+	LRG_VOXEL_ERROR_STALE,
+	LRG_VOXEL_ERROR_UNKNOWN_BLOCK
 } LrgVoxelError;
 
 LRG_AVAILABLE_IN_ALL

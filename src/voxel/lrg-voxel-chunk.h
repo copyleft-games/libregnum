@@ -265,8 +265,8 @@ lrg_voxel_chunk_set_states (LrgVoxelChunk *self,
  * Renumbers the blocks of a chunk: every voxel holding id `i` below
  * @n_map gets `map[i]`; ids from @n_map up are kept. Block states stay
  * with their voxels, except on voxels that became air. Density and
- * light are kept. Used when saved ids must follow a registry whose
- * blocks moved.
+ * light are kept. Used when a save's block table differs from the
+ * running registry (see lrg_voxel_region_store_set_registry()).
  *
  * Returns: %TRUE when an id changed (the revision then bumps)
  *

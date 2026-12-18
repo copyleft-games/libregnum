@@ -8,7 +8,9 @@
  * #LrgVoxelWorld. Chunks are grouped 16 x 16 x 16 into region files
  * (`r.X.Y.Z.rvreg`) of zlib-compressed chunk records; only chunks that
  * differ from what generation produces need to be stored. Thread safe:
- * streaming workers load while the main thread saves.
+ * streaming workers load while the main thread saves. With a block
+ * registry set, region files carry the registry's block names and are
+ * renumbered by name when the registry changed between save and load.
  */
 
 #pragma once
@@ -23,6 +25,7 @@
 #include "lrg-voxel-types.h"
 #include "lrg-voxel-chunk.h"
 #include "lrg-voxel-world.h"
+#include "lrg-voxel-block-registry.h"
 
 G_BEGIN_DECLS
 
@@ -148,6 +151,124 @@ lrg_voxel_region_store_load_chunk (LrgVoxelRegionStore  *self,
                                    gint                  cz,
                                    LrgVoxelChunk       **out_chunk,
                                    GError              **error);
+
+/**
+ * lrg_voxel_region_store_load_chunk_full:
+ * @self: an #LrgVoxelRegionStore
+ * @cx: chunk X
+ * @cy: chunk Y
+ * @cz: chunk Z
+ * @out_chunk: (out) (transfer full) (nullable): the stored chunk, or
+ *   %NULL when none is stored
+ * @out_remapped: (out) (optional): whether the chunk's ids were
+ *   renumbered from the region file's block table to the registry's
+ * @error: return location for a #GError
+ *
+ * lrg_voxel_region_store_load_chunk() that also says whether the chunk
+ * was remapped (see lrg_voxel_region_store_set_registry()). A remapped
+ * chunk differs from its file: mark it modified in the world
+ * (lrg_voxel_world_set_chunk_modified()) so the next save writes the
+ * new ids; the store already replaced its record and marked the region
+ * for the next flush.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_region_store_load_chunk_full (LrgVoxelRegionStore  *self,
+                                        gint                  cx,
+                                        gint                  cy,
+                                        gint                  cz,
+                                        LrgVoxelChunk       **out_chunk,
+                                        gboolean             *out_remapped,
+                                        GError              **error);
+
+/**
+ * lrg_voxel_region_store_set_registry:
+ * @self: an #LrgVoxelRegionStore
+ * @registry: (nullable): the block registry the world uses, or %NULL
+ *
+ * Makes region files carry block names. While a registry is set, every
+ * region file written holds its id -> name table (format version 2).
+ * A file read back whose table differs from the registry's is remapped
+ * by name: each chunk's ids become the registry's ids of the same names
+ * as it loads (lrg_voxel_region_store_load_chunk_full() reports it).
+ * Names the registry lacks become the fallback block
+ * (lrg_voxel_region_store_set_fallback_block(), air by default) with a
+ * warning naming the block, or fail the read with
+ * %LRG_VOXEL_ERROR_UNKNOWN_BLOCK in strict mode
+ * (lrg_voxel_region_store_set_strict_names()). Version 1 files, which
+ * have no table, load unchanged.
+ *
+ * The names are copied: set the registry again after adding blocks.
+ * Regions already read and not modified since are read again under the
+ * new table; set it before streaming starts.
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_region_store_set_registry (LrgVoxelRegionStore   *self,
+                                     LrgVoxelBlockRegistry *registry);
+
+/**
+ * lrg_voxel_region_store_set_fallback_block:
+ * @self: an #LrgVoxelRegionStore
+ * @id: the block that stands in for names the registry lacks
+ *
+ * Sets the id a remapped chunk gets for blocks whose names the registry
+ * does not have (default %LRG_VOXEL_AIR: they vanish). Takes effect for
+ * regions read afterwards.
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_region_store_set_fallback_block (LrgVoxelRegionStore *self,
+                                           guint16              id);
+
+/**
+ * lrg_voxel_region_store_get_fallback_block:
+ * @self: an #LrgVoxelRegionStore
+ *
+ * Returns: the fallback block id
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+guint16
+lrg_voxel_region_store_get_fallback_block (LrgVoxelRegionStore *self);
+
+/**
+ * lrg_voxel_region_store_set_strict_names:
+ * @self: an #LrgVoxelRegionStore
+ * @strict: %TRUE to refuse unknown block names
+ *
+ * In strict mode a region file naming a block the registry lacks fails
+ * to load with %LRG_VOXEL_ERROR_UNKNOWN_BLOCK instead of mapping it to
+ * the fallback block (a server that must not lose blocks silently).
+ * Default %FALSE.
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_region_store_set_strict_names (LrgVoxelRegionStore *self,
+                                         gboolean             strict);
+
+/**
+ * lrg_voxel_region_store_get_strict_names:
+ * @self: an #LrgVoxelRegionStore
+ *
+ * Returns: whether unknown block names fail
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_region_store_get_strict_names (LrgVoxelRegionStore *self);
 
 /**
  * lrg_voxel_region_store_has_chunk:

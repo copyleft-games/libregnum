@@ -53,6 +53,7 @@ lrg_voxel_error_get_type (void)
 		{ LRG_VOXEL_ERROR_IO, "LRG_VOXEL_ERROR_IO", "io" },
 		{ LRG_VOXEL_ERROR_UNSUPPORTED, "LRG_VOXEL_ERROR_UNSUPPORTED", "unsupported" },
 		{ LRG_VOXEL_ERROR_STALE, "LRG_VOXEL_ERROR_STALE", "stale" },
+		{ LRG_VOXEL_ERROR_UNKNOWN_BLOCK, "LRG_VOXEL_ERROR_UNKNOWN_BLOCK", "unknown-block" },
 		{ 0, NULL, NULL }
 	};
 
