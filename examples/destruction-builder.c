@@ -8,8 +8,12 @@
  * modules joined by LrgBuildingDestruction: every piece placed on a
  * build grid becomes a load-bearing member of one destructible
  * structure. The demo builds a hut (floor, four walls, roof) and a
- * watchtower (decks on posts) piece by piece, fires a cannon at the
- * hut, lets what lost its support fall, and repairs the damage.
+ * watchtower (decks on posts) piece by piece, tries a deck where it
+ * would float (the bridge's support rule, plugged into the placement
+ * system, refuses it: the ghost is red), fires a cannon at the hut,
+ * lets what lost its support fall, and repairs the damage in place: a
+ * repaired piece keeps its part of the mesh, so the "mesh parts" figure
+ * on screen grows only by the destroyed pieces that are placed again.
  *
  * The build grid holds one building per cell, so every build layer has
  * a grid of its own: floors and decks on the even levels, walls and
@@ -52,6 +56,7 @@ static const gchar *license_text =
 /* the scripted demo, in fixed-step frames */
 #define FRAME_BUILD (10)       /* the first piece is placed */
 #define FRAMES_PER_PIECE (6)   /* one piece every tenth of a second */
+#define FRAME_PROBE (150)      /* the ghost tries a spot where a piece would float */
 #define FRAME_SHOT (200)       /* the cannon fires */
 #define FRAME_HIT (220)        /* the ball arrives */
 #define FRAME_REPAIR (340)     /* the player repairs and rebuilds */
@@ -126,6 +131,12 @@ static const Placement plan[] = {
 	{ 6, DEF_DECK, 10, 5, LRG_ROTATION_0 }
 };
 
+/* a deck one storey up in front of the gap between hut and tower,
+ * touching nothing (it meets the tower's deck along an edge only): what
+ * the demo's ghost tries after the base is built. The grid would take
+ * it (free cells); the support rule refuses it. */
+static const Placement floating = { 2, DEF_DECK, 7, 8, LRG_ROTATION_0 };
+
 /* where the cannon stands and what it aims at: the middle of the hut's
  * south wall (cells 3..5 of row 7, 1.4 m up, its outer face) */
 static const gdouble cannon_at[3] = { 4.5, 1.2, 15.0 };
@@ -142,6 +153,7 @@ typedef struct
 	LrgBuildingDef         *defs[N_DEFS];
 	GArray                 *lost;          /* Placement: destroyed pieces, to rebuild */
 	guint                   destroyed;     /* pieces destroyed so far */
+	guint                   repaired;      /* pieces repaired in place so far */
 	guint                   placed;        /* script: placements made */
 	gboolean                ball;          /* the cannonball is in the air */
 	gdouble                 ball_pos[3];
@@ -204,6 +216,27 @@ on_piece_destroyed (LrgBuildingDestruction *bridge,
 	g->destroyed++;
 }
 
+/* on_piece_repaired:
+ * A piece was repaired in place: the same part of the mesh, whole again
+ * (it keeps its colours, nothing has to be painted). */
+static void
+on_piece_repaired (LrgBuildingDestruction *bridge,
+                   LrgBuildingInstance    *instance,
+                   gpointer                user_data)
+{
+	((Game *) user_data)->repaired++;
+}
+
+/* mesh_parts:
+ * The parts of the structure's mesh: one per member that ever joined.
+ * A repair does not add one. */
+static guint
+mesh_parts (Game *g)
+{
+	return lrg_destructible_mesh_get_part_count (
+		lrg_destructible_structure_get_mesh (lrg_building_destruction_get_structure (g->bridge)));
+}
+
 static void
 game_init (Game *g)
 {
@@ -230,6 +263,7 @@ game_init (Game *g)
 	lrg_building_destruction_set_max_joins_per_step (g->bridge, 2);
 	g_signal_connect (g->bridge, "piece-joined", G_CALLBACK (on_piece_joined), g);
 	g_signal_connect (g->bridge, "piece-destroyed", G_CALLBACK (on_piece_destroyed), g);
+	g_signal_connect (g->bridge, "piece-repaired", G_CALLBACK (on_piece_repaired), g);
 
 	/* one grid per build layer. Even levels hold slabs, odd levels what
 	 * stands on them: a slab level's base is the top of the walls
@@ -287,8 +321,12 @@ game_init (Game *g)
 	}
 
 	/* the placement system keeps the build cursor: definition, cell,
-	 * rotation and whether the grid would take the piece */
+	 * rotation and whether the piece may go there. The bridge plugs its
+	 * support rule into it (game_can_place () binds the level the
+	 * cursor is on), so "valid" means: the grid takes the piece and the
+	 * piece would rest on something. */
 	g->placement = lrg_placement_system_new (g->grids[0]);
+	lrg_building_destruction_bind_placement (g->bridge, g->placement, 0);
 }
 
 static void
@@ -311,20 +349,23 @@ game_clear (Game *g)
 }
 
 /* game_can_place:
- * The two rules of a placement: the level's grid takes the piece (free
- * cells, inside the grid) and the piece would rest on something. */
+ * The two rules of a placement, both answered by the placement system:
+ * the level's grid takes the piece (free cells, inside the grid) and,
+ * through the bridge's binding, the piece would rest on something. One
+ * placement system serves every level: its grid and the level the
+ * support rule asks about follow the cursor. Leaves the system in
+ * placement mode. */
 static gboolean
 game_can_place (Game            *g,
                 const Placement *p)
 {
 	lrg_placement_system_set_grid (g->placement, g->grids[p->level]);
+	lrg_building_destruction_bind_placement (g->bridge, g->placement, p->level);
 	if (!lrg_placement_system_start_placement (g->placement, g->defs[p->def]))
 		return FALSE;
 	lrg_placement_system_set_rotation (g->placement, p->rotation);
 	lrg_placement_system_set_grid_position (g->placement, p->x, p->y);
-	return lrg_placement_system_is_valid (g->placement) &&
-	       lrg_building_destruction_can_place_supported (g->bridge, g->defs[p->def], p->x, p->y, p->rotation,
-	                                                     p->level);
+	return lrg_placement_system_is_valid (g->placement);
 }
 
 /* game_place:
@@ -373,8 +414,9 @@ game_fire (Game          *g,
 }
 
 /* game_repair:
- * Repairs every damaged piece that stands, lowest level first, then
- * builds the destroyed pieces again, in the order they were lost
+ * Repairs every damaged piece that stands, lowest level first (in
+ * place: the piece keeps its part of the mesh, so the mesh does not
+ * grow), then builds the destroyed pieces again, in the order they were lost
  * (supporting pieces fall last, so the list is tried until nothing
  * more can be placed). Returns the pieces repaired or rebuilt. */
 static guint
@@ -455,8 +497,14 @@ game_script (Game  *g,
 		return ghost;
 	}
 
-	if (frame < FRAME_SHOT)
+	if (frame < FRAME_PROBE)
 		g->caption = "built: a hut and a watchtower, one destructible structure";
+	else if (frame < FRAME_SHOT)
+	{
+		/* the cursor tries a deck in mid-air */
+		g->caption = "a deck that would float: the grid has room, the support rule says no (red ghost)";
+		ghost = &floating;
+	}
 	else if (frame < FRAME_HIT)
 	{
 		/* the ball flies from the cannon to the wall */
@@ -479,7 +527,7 @@ game_script (Game  *g,
 	else if (frame == FRAME_REPAIR)
 	{
 		game_repair (g);
-		g->caption = "repaired: damaged pieces rebuilt in place, destroyed pieces placed again";
+		g->caption = "repaired: damaged pieces restored in place (no new mesh part), destroyed pieces placed again";
 	}
 	return ghost;
 }
@@ -519,14 +567,39 @@ self_test (void)
 	guint   frame;
 	guint   pieces_built = 0;
 	guint   pieces_hit = 0;
+	guint   parts_hit = 0;
+	guint   lost_hit = 0;
 	gdouble worst_hit = 1.0;
 	gint    result = 0;
 
 	game_init (&g);
 	for (frame = 0; frame < FRAME_END; frame++)
 	{
-		game_script (&g, frame);
+		const Placement *ghost = game_script (&g, frame);
+
 		game_step (&g);
+		if (frame == FRAME_PROBE)
+		{
+			/* the floating deck: the grid alone would take it, the
+			 * placement system (with the bridge's rule) refuses it,
+			 * and a piece of the plan is still accepted where it is
+			 * supported */
+			gboolean grid_ok = lrg_build_grid_can_place (g.grids[floating.level], g.defs[floating.def], floating.x,
+			                                             floating.y, floating.rotation);
+			gboolean valid = ghost != NULL && game_can_place (&g, ghost);
+			Placement beside = { 0, DEF_POST, 14, 1, LRG_ROTATION_0 };
+			gboolean  ground_ok;
+
+			lrg_placement_system_cancel (g.placement);
+			ground_ok = game_can_place (&g, &beside);
+			lrg_placement_system_cancel (g.placement);
+			if (ghost != &floating || !grid_ok || valid || !ground_ok)
+			{
+				g_printerr ("self-test: the floating deck was not refused (grid %d, valid %d, ground %d)\n", grid_ok,
+				            valid, ground_ok);
+				result = 1;
+			}
+		}
 		if (frame == FRAME_SHOT - 1)
 		{
 			/* everything was built, joined and stands whole */
@@ -543,6 +616,8 @@ self_test (void)
 		{
 			pieces_hit = lrg_building_destruction_get_piece_count (g.bridge);
 			worst_hit = worst_integrity (&g);
+			parts_hit = mesh_parts (&g);
+			lost_hit = g.lost->len;
 		}
 	}
 
@@ -560,6 +635,15 @@ self_test (void)
 	{
 		g_printerr ("self-test: the repair did not give the base back (%u pieces, %u lost, worst %.2f)\n",
 		            lrg_building_destruction_get_piece_count (g.bridge), g.lost->len, worst_integrity (&g));
+		result = 1;
+	}
+	/* the repair restored pieces in place: the mesh has one part more
+	 * for every destroyed piece that was placed again, none for the
+	 * repaired ones */
+	if (g.repaired == 0 || mesh_parts (&g) != parts_hit + lost_hit)
+	{
+		g_printerr ("self-test: the repair grew the mesh (%u repaired, %u parts before, %u after, %u rebuilt)\n",
+		            g.repaired, parts_hit, mesh_parts (&g), lost_hit);
 		result = 1;
 	}
 	game_clear (&g);
@@ -602,7 +686,7 @@ draw_ghost (Game            *g,
 	gdouble hi[3];
 	Vector3 centre;
 	Vector3 size;
-	Color   fill = allowed ? (Color) { 90, 220, 120, 110 } : (Color) { 230, 80, 70, 110 };
+	Color   fill = allowed ? (Color) { 90, 220, 120, 110 } : (Color) { 235, 60, 50, 150 };
 	Color   edge = allowed ? (Color) { 200, 255, 210, 255 } : (Color) { 255, 190, 180, 255 };
 
 	lrg_building_destruction_get_piece_bounds (g->bridge, g->defs[p->def], p->x, p->y, p->rotation, p->level, lo, hi);
@@ -680,7 +764,8 @@ main (int   argc,
 		"  destruction-builder                  build by hand on an empty site\n"
 		"  destruction-builder --demo           watch the hut and the tower being built, shot and repaired\n"
 		"  destruction-builder --frames 32 --screenshot build.png\n"
-		"  destruction-builder --frames 190 --screenshot built.png\n"
+		"  destruction-builder --frames 146 --screenshot built.png\n"
+		"  destruction-builder --frames 180 --screenshot unsupported.png\n"
 		"  destruction-builder --frames 300 --screenshot hit.png\n"
 		"  destruction-builder --frames 440 --screenshot repaired.png\n"
 		"  destruction-builder --self-test\n");
@@ -868,16 +953,25 @@ main (int   argc,
 		}
 		lrg_camera_end (LRG_CAMERA (camera));
 
-		/* the caption and the numbers */
-		DrawRectangle (12, 12, 1180, 96, (Color) { 0, 0, 0, 140 });
-		DrawText (game.caption, 24, 20, 22, RAYWHITE);
-		DrawText (TextFormat ("pieces %u   joining %u   destroyed %u   to rebuild %u   weakest piece %d%%",
-		                      lrg_building_destruction_get_piece_count (game.bridge),
-		                      lrg_building_destruction_get_pending_count (game.bridge), game.destroyed,
-		                      game.lost->len, (gint) (100.0 * worst_integrity (&game) + 0.5)),
-		          24, 50, 20, RAYWHITE);
+		/* the caption and the numbers. "mesh parts" is what a repair
+		 * must not grow: one part per member that ever joined. */
+		{
+			const gchar *numbers = TextFormat ("pieces %u   joining %u   destroyed %u   to rebuild %u   "
+			                                   "weakest piece %d%%   repaired in place %u   mesh parts %u",
+			                                   lrg_building_destruction_get_piece_count (game.bridge),
+			                                   lrg_building_destruction_get_pending_count (game.bridge),
+			                                   game.destroyed, game.lost->len,
+			                                   (gint) (100.0 * worst_integrity (&game) + 0.5), game.repaired,
+			                                   mesh_parts (&game));
+			gint         wide = MAX (MAX (MeasureText (game.caption, 22), MeasureText (numbers, 20)), 1100);
+
+			DrawRectangle (12, 12, wide + 24, 96, (Color) { 0, 0, 0, 140 });
+			DrawText (game.caption, 24, 20, 22, RAYWHITE);
+			DrawText (numbers, 24, 50, 20, RAYWHITE);
+		}
 		if (scripted || opt_screenshot != NULL)
-			DrawText ("scripted demo: build, cannon shot, repair", 24, 78, 18, (Color) { 200, 200, 200, 255 });
+			DrawText ("scripted demo: build, a placement that is refused, cannon shot, repair", 24, 78, 18,
+			          (Color) { 200, 200, 200, 255 });
 		else
 			DrawText (TextFormat ("%s  level %u  rot %d   click: place  1-5: piece  Q/E: rotate  [ ]: level  "
 			                      "X: demolish  F: fire  R: repair",

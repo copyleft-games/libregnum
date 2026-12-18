@@ -2,7 +2,8 @@
 #+description: The build-and-destroy loop in libregnum 0.17: LrgBuildingDestruction makes every building placed with the building module (LrgBuildGrid, LrgPlacementSystem) a load-bearing member of one LrgDestructibleStructure, so placed pieces bond to what they touch, can be damaged, fall when they lose their support, free their grid cells when destroyed, and can be repaired; with the grid-to-world mapping, the join budget, the support rule and save/load.
 #+authors: Zach Podbielniak
 #+created: 2026-12-18
-#+version: 0.17.0
+#+updated: 2026-12-18
+#+version: 0.18.0
 
 * LrgBuildingDestruction
 :PROPERTIES:
@@ -13,7 +14,8 @@
 - *A placed building is a piece.* Every =LrgBuildingInstance= placed on a grid the bridge follows becomes a member of one structure: a pre-fractured box that bonds to the pieces it touches and stands on the ground or on them.
 - *Pieces carry load.* One [[file:stress-solver.org][stress graph]] carries the whole base. Take the walls away and the roof falls.
 - *Damage feeds back into the grid.* A piece that is shot away or falls is removed from its build grid (the cells are free again) and reported with =piece-destroyed=; =lrg_building_destruction_get_integrity()= says how whole a standing piece is.
-- *Repair.* =lrg_building_destruction_repair()= rebuilds a damaged piece in place.
+- *Repair.* =lrg_building_destruction_repair()= restores a damaged piece in place: the same member and the same part of the mesh, whole again. A base that is repaired for hours does not grow.
+- *Placement knows about support.* =lrg_building_destruction_bind_placement()= plugs the support rule into an =LrgPlacementSystem=: the ghost is invalid where a piece would float.
 - *No hitches.* Placements are queued and join the structure a few per fixed step, in the order they were placed.
 - *Saved bases.* =lrg_building_destruction_save()= writes the piece list; loading it rebuilds the same structure, part for part.
 
@@ -104,7 +106,7 @@ A building placed on a followed grid (the grid's =building-placed= signal; =lrg_
 :PROPERTIES:
 :CUSTOM_ID: concepts-removing
 :END:
-A building removed from a followed grid (=building-removed=; =lrg_placement_system_demolish_at()= ends there), or =lrg_building_destruction_remove_instance()=, takes its member out in place ([[file:destructible-structure.org::#concepts-leave][leaving]]): its standing chunks go without debris, and what hung only from it falls at the next step. A queued piece just leaves the queue. =lrg_build_grid_clear()= emits nothing: remove a grid's pieces by hand before clearing it.
+A building removed from a followed grid (=building-removed=; =lrg_placement_system_demolish_at()= ends there), or =lrg_building_destruction_remove_instance()=, takes its member out in place ([[file:destructible-structure.org::#concepts-leave][leaving]]): its standing chunks go without debris, and what hung only from it falls at the next step. A queued piece just leaves the queue. =lrg_build_grid_clear()= emits =building-removed= for every building (0.17), so a cleared grid's pieces leave the same way.
 
 *** Damage, integrity and destroyed pieces
 :PROPERTIES:
@@ -114,19 +116,32 @@ Damage reaches the pieces as it reaches any destructible: [[file:damage-event.or
 
 =lrg_building_destruction_get_integrity (bridge, instance)= is the health of the piece's chunks that still stand (attached to the structure) over the health of all its chunks when whole. A chunk's full health is its material's toughness times its volume, so the number is the *standing, undamaged share of the piece by volume*: 1 for an untouched piece, lower as chunks are worn down, break off or fall, 0 when none stands. It says nothing about bonds: a whole piece whose support is failing reports 1 until it falls. A queued piece reports 1; a building that is no piece reports 0.
 
-=lrg_building_destruction_step()= looks at every joined piece, in placement order. A piece none of whose chunks stands (shot away, or fallen with what carried it), or whose integrity is at or below =collapse-threshold= when that is above 0, is *destroyed*:
+The figure is the structure's ([[file:destructible-structure.org::#concepts-member-state][=lrg_destructible_structure_get_member_integrity()=]]): always current, and kept per member, so asking about a piece nothing happened to reads no chunk.
+
+=lrg_building_destruction_step()= first lets the structure report its members (=lrg_destructible_structure_update()=, which emits the structure's =member-state-changed=); the bridge hears which members have no chunk standing any more. A piece none of whose chunks stands (shot away, or fallen with what carried it), or whose integrity is at or below =collapse-threshold= when that is above 0, is *destroyed*, in placement order:
 
 - its member leaves the structure (chunks that are falling stay debris; with a threshold above 0 the chunks that still stood vanish);
 - its building is removed from its level's grid, so the cells are free and the placement system accepts a new piece there;
 - =piece-destroyed (instance, level)= is emitted, once. The building is no piece any more but still knows its cell and rotation.
 
-Destroyed pieces are found by the step, not at the moment of the blast, and all of a step's destroyed pieces are collected before the first signal runs (handlers may place and remove pieces).
+Destroyed pieces are found by the step, not at the moment of the blast, and all of a step's destroyed pieces are collected before the first signal runs (handlers may place, remove and repair pieces; a piece repaired by an earlier handler is not destroyed). The step reads no chunk of a piece nothing happened to: see [[#performance][Performance]].
 
 *** Repair
 :PROPERTIES:
 :CUSTOM_ID: concepts-repair
 :END:
-=lrg_building_destruction_repair (bridge, instance, error)= rebuilds a piece that still stands. The structure has no per-member restore, so the member leaves and joins again in the same call: a new part of the same name, whole, bonded to every standing chunk it touches *now*. Pieces that stood on the repaired piece are bonded to the new member in that call, so nothing falls in between. Chunks of the old member that are falling stay debris. =piece-joined= is emitted (the member is a new part; an example repaints it there). A destroyed piece is no piece and cannot be repaired: place it again.
+=lrg_building_destruction_repair (bridge, instance, error)= repairs a piece in place with [[file:destructible-structure.org::#concepts-restore-member][=lrg_destructible_structure_restore_member()=]]:
+
+- every chunk of the piece stands again with full health, where it was built;
+- the piece's debris (falling chunks, shards) is removed;
+- the piece is bonded to every standing chunk it touches *now*, as a piece joining at this moment would be, and anchored like one; bonds to chunks that are gone or falling stay open until those are repaired too;
+- nothing else changes: the piece keeps its member name, its part of the mesh and its chunk indices, the pieces standing on it stay bonded to it, and no other piece is touched.
+
+No member joins or leaves, so the mesh's part count, the piece count and the member names are what they were, however often a base is repaired (=tests/test-building-destruction.c= repairs a hut 868 times in 200 damage rounds: parts, chunks, bonds, names and the saved piece list do not change, and no debris is left). =piece-repaired (instance)= is emitted. =piece-joined= is not: in 0.17.0 a repair was a leave and a join that made a new part, and code that repainted the new part there can drop that (the part keeps its colours).
+
+A repair is *damage state*, like the damage it undoes: it lives in the structure mesh's =LrgSimStateful= state, not in the piece list. A mesh state saved before a repair loads after it (and takes the damage back); peers repair at the same tick and hold the same bytes.
+
+A piece all of whose chunks are down can be repaired until the next =lrg_building_destruction_step()= takes it out. A destroyed piece is no piece and cannot be repaired (=NOT_FOUND=): place it again. A queued piece is whole and stays queued.
 
 *** The support rule
 :PROPERTIES:
@@ -134,13 +149,20 @@ Destroyed pieces are found by the step, not at the moment of the blast, and all 
 :END:
 =lrg_building_destruction_can_place_supported (bridge, def, x, y, rotation, level)= answers whether a new piece would rest on something: =TRUE= when its box stands on the ground, when its piece is =anchored=, or when a face of its box lies on a face of a placed piece (joined or queued) with some area; =FALSE= when it would float, when it only meets its neighbours along an edge or at a corner, or when its box overlaps a placed piece. It compares the pieces' *boxes*, not their chunks: a neighbour that is half shot away still counts.
 
-The placement system has no position-aware validation hook (its resource check gets the definition only), so the rule is a function: call it before confirming a placement, or from an =LrgBuildingDefClass.can_build()= override.
+=lrg_building_destruction_bind_placement (bridge, system, level)= plugs the rule into an =LrgPlacementSystem=: it installs the rule for =level= as the system's position check (=lrg_placement_system_set_placement_check()=, 0.17). From then on =lrg_placement_system_is_valid()= is =TRUE= only where the grid takes the building, the player can pay (the resource check) *and* the piece would rest on something, and =lrg_placement_system_confirm()= refuses anywhere else. A build mode draws its ghost red when the system is not valid and needs no call of its own.
+
+- Validity follows the cursor at once (every move and rotation asks the rule) and the base at the next =lrg_building_destruction_step()= or =flush()=: a ghost standing still over a spot that just gained or lost its support changes then (the bridge calls =lrg_placement_system_revalidate()= when pieces were placed, removed or destroyed).
+- One placement system per level's grid is bound to that level. A build mode with a single system moves it between grids with =lrg_placement_system_set_grid()= and binds it again with the new level (binding a bound system changes its level); the example does that.
+- Neither object keeps the other alive. A system that outlives the bridge accepts every position again; =lrg_building_destruction_unbind_placement()= takes the rule out.
+
+#+caption: The support rule in the placement system: a deck one storey up that touches nothing. The grid has room for it; the ghost is red and the placement is refused.
+[[file:../../examples/images/destruction-builder-unsupported.png]]
 
 *** Saving and loading
 :PROPERTIES:
 :CUSTOM_ID: concepts-save
 :END:
-=lrg_building_destruction_save()= returns the piece list as bytes (little-endian, no pointers): every member the structure ever took, in order, with level, cell, rotation and definition id; every member that left (demolished, destroyed, repaired); then the queued pieces. The history is saved, not just the living pieces, because members that left keep their part index in the mesh: only a replay gives the rebuilt structure the same parts and chunks.
+=lrg_building_destruction_save()= returns the piece list as bytes (little-endian, no pointers): every member the structure ever took, in order, with level, cell, rotation and definition id; every member that left (demolished or destroyed); then the queued pieces. The history is saved, not just the living pieces, because members that left keep their part index in the mesh: only a replay gives the rebuilt structure the same parts and chunks.
 
 =lrg_building_destruction_load (bridge, bytes, error)= rebuilds a base in a *fresh* bridge that is configured like the one that saved (origin, cell size, level bases, pieces, grids) and knows the definitions (=lrg_building_destruction_add_def()=). It creates the buildings, places the ones that stand on their grids and replays every join and leave at once. It is all or nothing: the bytes are checked completely (format, version, known definitions and levels, cells inside their grid, free and buildable, no piece twice, no leave without a join) before anything changes, and when a grid refuses a building (one of the game's own on the cell, a definition's =can_build()=) the placements made are undone.
 
@@ -153,6 +175,8 @@ The damage is not in these bytes: it is the structure mesh's own =LrgSimStateful
         lrg_building_destruction_load (bridge, bytes, &error)     same parts and chunks
         lrg_sim_stateful_load_state (mesh, buffer, &error)        same damage
 #+end_example
+
+A repair is not in the list: it changes no member. The format is the one 0.17.0 wrote, and a list written by 0.17.0 loads unchanged. There a repair was a leave and a join, so such a list holds a leave and a second join for every repair made back then; they replay as that (the rebuilt mesh has the removed parts the old run had), and the same bytes are saved again (=tests/test-building-destruction.c=, /old-piece-list/, loads a list made by hand in that form).
 
 Bytes layout (version 1): =u32= magic "LBD1", =u32= version, =u32= operation count, then per operation one kind byte: 1 (join) followed by =u32= level, =i32= x, =i32= y, =u32= rotation in degrees, =u32= id length and the id's UTF-8 bytes; or 2 (leave) followed by the =u32= index of the join that left.
 
@@ -215,11 +239,13 @@ Bytes layout (version 1): =u32= magic "LBD1", =u32= version, =u32= operation cou
 | =lrg_building_destruction_get_piece_count()=, =lrg_building_destruction_get_pending_count()= | pieces (joined and queued); queued |
 | =lrg_building_destruction_set_max_joins_per_step()=, =lrg_building_destruction_get_max_joins_per_step()= | the join budget (0: none) |
 | =lrg_building_destruction_set_collapse_threshold()=, =lrg_building_destruction_get_collapse_threshold()= | the integrity at or below which a piece is destroyed (default 0) |
-| =lrg_building_destruction_step()= | destroyed pieces leave, queued pieces join; returns the joins |
+| =lrg_building_destruction_step()= | the structure reports its members, destroyed pieces leave, queued pieces join, bound placement systems are revalidated; returns the joins |
 | =lrg_building_destruction_flush()= | join everything queued now |
 | =lrg_building_destruction_get_integrity (self, instance)= | 0 .. 1, see [[#concepts-damage][above]] |
-| =lrg_building_destruction_repair (self, instance, error)= | rebuild a standing piece; =FALSE= with =NOT_FOUND= for a building that is no piece |
+| =lrg_building_destruction_repair (self, instance, error)= | restore a piece in place (no new part); =FALSE= with =NOT_FOUND= for a building that is no piece |
 | =lrg_building_destruction_can_place_supported (self, def, x, y, rotation, level)= | the support rule |
+| =lrg_building_destruction_bind_placement (self, system, level)= | make a placement system ask the support rule for =level= (replaces the system's position check) |
+| =lrg_building_destruction_unbind_placement (self, system)= | take the rule out again; =FALSE= when the system was not bound |
 | =lrg_building_destruction_save()= | the piece list (=GBytes=) |
 | =lrg_building_destruction_load (self, bytes, error)= | rebuild a saved base; =FALSE= with =INVALID_ARGUMENT= (not a fresh bridge), =CORRUPT=, =VERSION=, =NOT_FOUND= (unknown definition, level without a grid), =DUPLICATE= (the world has a destructible of the structure's id) or =FAILED= (a cell that is not free) |
 
@@ -245,7 +271,8 @@ Errors are in =LRG_DESTRUCTION_ERROR=.
 :END:
 | Signal | Arguments | When |
 |--------+-----------+------|
-| =piece-joined= | =instance= | a piece joined the structure as a new part: from the queue, after a repair, for every piece of a loaded base |
+| =piece-joined= | =instance= | a piece joined the structure as a new part: from the queue, for every piece of a loaded base (not for a repair any more) |
+| =piece-repaired= | =instance= | a joined piece was repaired in place by =lrg_building_destruction_repair()=: the same part, whole again |
 | =piece-destroyed= | =instance=, =level= | a piece was destroyed; it is no piece any more and its cells are free |
 
 ** Units
@@ -259,10 +286,11 @@ Metres, kilograms and seconds, as the rest of the destruction module. Grid coord
 :CUSTOM_ID: determinism
 :END:
 - One thread owns a bridge: the one that steps the destruction world.
-- Nothing in the bridge reads a clock or a random number, and nothing depends on hash-table order: pieces are joined, checked and destroyed in placement order. The same placements, damage events and repairs at the same ticks give the same structure, the same checksum and the same saved bytes (=tests/test-building-destruction.c=, /determinism/).
-- *Membership is not rollback state* ([[file:destructible-structure.org::#concepts-restore][restore and rollback]]): joins, leaves, repairs and destroyed pieces change the structure's parts, and a mesh state saved before such a change does not load after it. Peers of a networked game place, demolish and repair at the same tick in the same order (the join queue keeps the order; give every peer the same =max-joins-per-step=), and a rollback session changes pieces only at ticks every peer has confirmed.
+- Nothing in the bridge reads a clock or a random number, and nothing depends on hash-table order: pieces are joined and destroyed in placement order, and the structure reports its members in the order they joined. The same placements, damage events and repairs at the same ticks give the same structure, the same checksum and the same saved bytes (=tests/test-building-destruction.c=, /determinism/).
+- *Membership is not rollback state* ([[file:destructible-structure.org::#concepts-restore][restore and rollback]]): joins, leaves and destroyed pieces change the structure's parts, and a mesh state saved before such a change does not load after it. Peers of a networked game place and demolish at the same tick in the same order (the join queue keeps the order; give every peer the same =max-joins-per-step=), and a rollback session changes pieces only at ticks every peer has confirmed.
+- *A repair is rollback state*: it changes no part, so a mesh state from before a repair loads after it and the other way round, and a rollback session may repair at any tick. Like every input it happens at the same tick on every peer.
 - A rebuilt base and the one that saved it have the same parts, chunks and bonds. After the original's mesh state is loaded, the same events leave both structures in the same state, byte for byte. Their destruction worlds differ in age (the tick counter), so the *world* checksums of an original and a rebuild differ, while two rebuilds agree.
-- A piece bonds to what stands when it joins: pieces that joined beside damaged neighbours have fewer bonds in the original than in a rebuild made before the damage is loaded. Save bases at quiet moments, or repair before saving.
+- A base may be saved at any moment. A piece that joins beside damaged neighbours is bonded to what stands, but the pairs it would form with chunks that are down get their (broken) place in the stress graph all the same ([[file:destructible-mesh.org::#concepts-parts][latent bonds]]), so the original that was lived in and a rebuild made whole from the piece list have the same graph, and the original's mesh state loads into the rebuild (/rebuild-after-join-beside-damage/). In 0.17.0 the original had fewer bonds there and the state was refused.
 
 ** Worked example
 :PROPERTIES:
@@ -403,9 +431,45 @@ repair_hit (LrgBuildingDestruction *bridge,
 	if (building == NULL)
 		return;
 	g_print ("%s is %d%% whole\n", member, (gint) (100.0 * lrg_building_destruction_get_integrity (bridge, building)));
+	/* in place: the building keeps its member and its part of the mesh */
 	if (lrg_building_destruction_get_integrity (bridge, building) < 1.0 &&
 	    !lrg_building_destruction_repair (bridge, building, &error))
 		g_printerr ("repair: %s\n", error->message);
+}
+#+end_src
+
+*** A build cursor that knows about support
+:PROPERTIES:
+:CUSTOM_ID: example-placement
+:END:
+#+begin_src c
+/* one placement system for the walls' level (1): bound once */
+static LrgPlacementSystem *
+wall_cursor_new (LrgBuildingDestruction *bridge)
+{
+	LrgPlacementSystem *cursor = lrg_placement_system_new (lrg_building_destruction_get_grid (bridge, 1));
+
+	lrg_building_destruction_bind_placement (bridge, cursor, 1);
+	return cursor;
+}
+
+/* each frame: move the ghost, colour it, place on a click */
+static gboolean
+wall_cursor_frame (LrgPlacementSystem *cursor,
+                   gint                cell_x,
+                   gint                cell_y,
+                   gboolean            clicked)
+{
+	g_autoptr(LrgBuildingInstance) placed = NULL;
+
+	lrg_placement_system_set_grid_position (cursor, cell_x, cell_y);
+	/* FALSE where the grid refuses, where the player cannot pay, and
+	 * where the wall would float: draw the ghost red */
+	if (!lrg_placement_system_is_valid (cursor) || !clicked)
+		return FALSE;
+	/* the grid's building-placed signal queues the piece in the bridge */
+	placed = lrg_placement_system_confirm (cursor);
+	return placed != NULL;
 }
 #+end_src
 
@@ -448,7 +512,7 @@ base_load (LrgBuildingDestruction  *fresh,
 :PROPERTIES:
 :CUSTOM_ID: example-program
 :END:
-=examples/destruction-builder.c= is a small build mode: a grid on the ground, a build menu of five pieces (floor, wall, roof, deck, post), a placement ghost that is green where the grid takes the piece and the piece is supported, a cannon and a repair key. =--demo= plays a script (also what =--screenshot= and =--self-test= run): a hut and a three-storey watchtower are placed piece by piece, a cannon shot takes the hut's south wall, the roof and floor round it break, and the repair rebuilds the damaged pieces and places the destroyed wall again.
+=examples/destruction-builder.c= is a small build mode: a grid on the ground, a build menu of five pieces (floor, wall, roof, deck, post), a placement ghost that is green where the placement system is valid (the grid takes the piece and, through =lrg_building_destruction_bind_placement()=, the piece is supported) and red elsewhere, a cannon and a repair key. =--demo= plays a script (also what =--screenshot= and =--self-test= run): a hut and a three-storey watchtower are placed piece by piece, the ghost tries a deck that would float and is refused, a cannon shot takes the hut's south wall, the roof and floor round it break, and the repair restores the damaged pieces in place and places the destroyed wall again. The numbers on screen include the mesh's part count: 22 after building and after the shot, 23 after the repair (four pieces repaired in place, one destroyed wall placed again as a new part).
 
 #+caption: Built: 22 pieces on seven levels, one destructible structure.
 [[file:../../examples/images/destruction-builder-built.png]]
@@ -456,14 +520,21 @@ base_load (LrgBuildingDestruction  *fresh,
 #+caption: After the cannon shot: the south wall is destroyed (its grid cells are free, "to rebuild 1"), the roof it carried has partly come down, the pieces round it are damaged.
 [[file:../../examples/images/destruction-builder-hit.png]]
 
-#+caption: Repaired: the damaged pieces were rebuilt in place and the wall was placed again.
+#+caption: Refused: a deck that would float. The grid has room; the bound support rule makes the placement system invalid, so the ghost is red.
+[[file:../../examples/images/destruction-builder-unsupported.png]]
+
+#+caption: Repaired: four damaged pieces were restored in place ("repaired in place 4") and the wall was placed again; the mesh has 23 parts, one more than before, for the wall that was built anew.
 [[file:../../examples/images/destruction-builder-repaired.png]]
 
 ** Performance
 :PROPERTIES:
 :CUSTOM_ID: performance
 :END:
-A join costs what a member joining a standing structure costs ([[file:destructible-structure.org::#performance][structure performance]]): a contact search of the new piece against the structure's chunks and a static body per chunk; the fracture is built once per piece size. =max-joins-per-step= bounds that per fixed step. The step's check for destroyed pieces reads the state and health of every chunk of every joined piece: linear in the structure's chunks. Members that left keep their (gone) chunks and nodes in the mesh, and every repair adds a part: a base that is edited and repaired for hours grows (and so does its saved history). When that matters, rebuild it from the living pieces: a fresh bridge, the buildings placed again in order.
+A join costs what a member joining a standing structure costs ([[file:destructible-structure.org::#performance][structure performance]]): a contact search of the new piece against the structure's chunks and a static body per chunk; the fracture is built once per piece size. =max-joins-per-step= bounds that per fixed step. What the step costs when nothing happens: one comparison per member (the structure compares each part's revision with the one it saw, [[file:destructible-structure.org::#performance][structure performance]]) and, while =collapse-threshold= is above 0, one lookup per joined piece. No chunk is read. A member whose chunks changed (damage, a fall, a repair, a loaded state) costs one pass over its own chunks, once. 0.17.0 read the state and health of every chunk of every joined piece every step.
+
+A repair costs one pass over the stress graph (nodes and bonds) and the falling bodies, plus a static body per chunk that stands again ([[file:destructible-mesh.org::#concepts-restore-part][restore_part]]). It adds nothing to the mesh and nothing to the saved piece list.
+
+Members that left (demolished or destroyed pieces) keep their (gone) chunks and nodes in the mesh and their two entries in the piece list: a base in which pieces are demolished and placed again for hours still grows by those. When that matters, rebuild it from the living pieces: a fresh bridge, the buildings placed again in order.
 
 ** Limits and pitfalls
 :PROPERTIES:
@@ -476,9 +547,10 @@ A join costs what a member joining a standing structure costs ([[file:destructib
 - *An anchored piece leaves its anchor box behind* when it is removed: a piece built into the same space later is anchored too.
 - *Integrity is not stability*: it measures standing, undamaged volume, not whether the piece's support will hold.
 - *A piece with stubs is not destroyed*: with =collapse-threshold= 0 a wall of which one chunk stands keeps its cells. Raise the threshold, repair it, or demolish it.
-- *=lrg_build_grid_clear()= is silent*: the bridge keeps the cleared grid's pieces until they are removed by hand.
 - *A piece that cannot be built is dropped* at its join (a material or size changed under it, a world that has a destructible of the structure's id): its building stays on its grid, no signal is emitted; the reason is logged at debug level in the =Libregnum-Building= domain.
-- *Repair is a membership change*: not rollback state, and it adds a part to the mesh.
+- *A repaired piece is rebuilt as it was built*: with the fracture, material and box it joined with, even when =lrg_building_destruction_set_piece()= changed the definition's piece since. Demolish and place it again for the new piece.
+- *A repair does not clear the way*: debris of other pieces lying where the repaired chunks stand again is pushed out by the physics (and may scratch what it hits); a falling cluster that held chunks of the repaired piece and of others is formed again from the others' chunks alone and keeps falling.
+- *The ghost follows the base one step late*: a bound placement system is revalidated in =lrg_building_destruction_step()=, not in the call that placed or removed a piece.
 - *=lrg_placement_system_confirm()= returns a reference the caller owns* (transfer full; the grid holds its own): unref it when done, or the building is never freed. The example and the tests place the building on the grid themselves after asking the placement system whether the placement is valid.
 
 ** Tests
@@ -494,16 +566,23 @@ A join costs what a member joining a standing structure costs ([[file:destructib
 - *hut*: a floor, four walls and a roof are one standing structure of six members and 36 chunks in one world destructible; every wall is bonded to the floor, the roof and its neighbours; after 300 steps everything stands;
 - *join-budget*: two joins a step in placement order, a queued piece removed before it joined, a piece placed while others wait, =flush()=;
 - *remove-walls*: two walls demolished with the placement system (the roof holds on the other two), then the last two (the roof falls, is destroyed once, its cells are free);
-- *blast-and-repair*: integrity falls at once with the damage; the destroyed wall frees its cells and is reported once; a destroyed piece and a stranger cannot be repaired; a repaired wall is a new part, whole, bonded and announced; repairing the floor keeps the walls on it standing; the wall is placed again, joins and bonds;
+- *blast-and-repair*: integrity falls at once with the damage; the destroyed wall frees its cells and is reported once; a destroyed piece and a stranger cannot be repaired; a repaired wall is the same part, whole and bonded, announced with =piece-repaired= and not with =piece-joined=, and the saved piece list is unchanged; repairing the floor keeps the walls on it standing; the wall is placed again, joins and bonds;
 - *supported*: on the ground, in the air, on a queued floor, a roof on a wall, edge contact, face contact, occupied space, an anchored piece;
 - *add-instance*: pieces added by hand on levels without a grid, duplicates refused, the default piece's chunks, a floating piece falling and reported with its level, an anchored piece standing in the air, removal by hand;
 - *collapse-threshold*: a damaged wall destroyed at 0.9;
 - *save-load*: a base with a history (a demolition, a repair, a queued piece) rebuilt with the same members, parts, chunks and bonds and its buildings on their grids; the rebuilt bridge saves the same bytes; the original's mesh state loads into it; two rebuilds end the same events with the same world checksum, and original and rebuild with byte-identical structure states; an empty base;
 - *load-failures*: a bridge that is not fresh, every truncation, trailing bytes, a wrong magic, version and count, a level without a grid, cells outside the grid, a bad rotation, bad and unknown definition ids, an unknown operation, a leave without a join, a blocked cell, a cell taken by a building of the game's (placements undone, then the same bridge loads), a world that has the structure's id (and a piece that cannot join being dropped); nothing changes on a refusal;
 - *determinism*: the same session twice gives the same world checksum and the same saved bytes;
-- *dispose*: the bridge takes its structure out of the world and stops following its grids.
+- *dispose*: the bridge takes its structure out of the world and stops following its grids;
+- *repair-cycles*: 200 rounds of damage and repair (868 repairs): the mesh's parts, chunks and bonds, the pieces, the member names and the saved bytes never change, every part keeps its index, and no debris is left;
+- *repair-before-destroyed*: a piece all of whose chunks are down is repaired before the step and stays a piece; shot again it is destroyed, once;
+- *old-piece-list*: a piece list in the form 0.17.0 wrote, made by hand, with two old-style repairs (a leave and a second join each): it loads, the rebuilt mesh has the eight parts of the old run, it stands, the same bytes are saved again, and a repair made now changes neither the parts nor the list's size;
+- *placement-binding*: a wall in the air is valid for the grid and invalid for the bound system (confirm refuses); a floor placed under a ghost that stands still makes it valid at the next step and demolishing it makes it invalid again; the cursor decides at once; binding again changes the level; unbinding and a bridge that is gone give the grid's answer back; a system that is gone is forgotten;
+- *rebuild-after-join-beside-damage*: a wall joins beside a damaged floor; the base rebuilt from the piece list has the same number of bonds and takes the original's mesh state, byte for byte.
 
-=examples/destruction-builder.c --self-test= runs the scripted demo headless: 22 pieces built whole, the shot destroying and damaging pieces, the repair giving the whole base back.
+=tests/test-building.c= /placement/position-check/ covers =lrg_placement_system_set_placement_check()= and =lrg_placement_system_revalidate()= by themselves: the callback gets the definition, the cursor's cell and the rotation; it is not asked where the grid or the resource check refuse; a refusal makes the system invalid and =confirm()= fail; the destroy notify runs when the check is replaced, cleared and when the system goes; =NULL= gives the default back.
+
+=examples/destruction-builder.c --self-test= runs the scripted demo headless: 22 pieces built whole, the floating deck refused by the placement system although its grid has room, the shot destroying and damaging pieces, the repair giving the whole base back with one mesh part more for the wall placed again and none for the pieces repaired in place.
 
 ** See also
 :PROPERTIES:

@@ -800,6 +800,183 @@ test_placement_demolish (PlacementFixture *fixture,
 }
 
 /* ============================================================================
+ * Position-aware placement check (0.17)
+ * ============================================================================ */
+
+/* What a placement check was asked, and what it answers. */
+typedef struct
+{
+    guint           calls;
+    LrgBuildingDef *def;
+    gint            x;
+    gint            y;
+    LrgRotation     rotation;
+    gboolean        answer;
+    guint           destroyed;
+} CheckLog;
+
+static gboolean
+check_position (LrgBuildingDef *definition,
+                gint            grid_x,
+                gint            grid_y,
+                LrgRotation     rotation,
+                gpointer        user_data)
+{
+    CheckLog *log = user_data;
+
+    log->calls++;
+    log->def = definition;
+    log->x = grid_x;
+    log->y = grid_y;
+    log->rotation = rotation;
+    return log->answer;
+}
+
+static void
+check_destroy (gpointer user_data)
+{
+    ((CheckLog *) user_data)->destroyed++;
+}
+
+static gboolean
+no_resources (LrgBuildingDef *definition,
+              gint            level,
+              gpointer        user_data)
+{
+    (void)definition;
+    (void)level;
+    (void)user_data;
+
+    return FALSE;
+}
+
+static void
+count_validity (LrgPlacementSystem *system,
+                gboolean            is_valid,
+                gpointer            user_data)
+{
+    (void)system;
+    (void)is_valid;
+
+    (*(guint *) user_data)++;
+}
+
+static void
+test_placement_check (PlacementFixture *fixture,
+                      gconstpointer     user_data)
+{
+    CheckLog             first = { 0, NULL, 0, 0, LRG_ROTATION_0, TRUE, 0 };
+    CheckLog             second = { 0, NULL, 0, 0, LRG_ROTATION_0, FALSE, 0 };
+    LrgBuildingInstance *building;
+    guint                changes = 0;
+    guint                calls;
+
+    (void)user_data;
+
+    g_signal_connect (fixture->system, "validity-changed", G_CALLBACK (count_validity), &changes);
+
+    /* Outside placement mode nothing is asked, with or without a check */
+    lrg_placement_system_set_placement_check (fixture->system, check_position, &first, check_destroy);
+    lrg_placement_system_revalidate (fixture->system);
+    g_assert_cmpuint (first.calls, ==, 0);
+    g_assert_false (lrg_placement_system_is_valid (fixture->system));
+
+    /* Asked with the definition, the cursor's cell and the rotation */
+    lrg_placement_system_start_placement (fixture->system, fixture->def);
+    lrg_placement_system_set_grid_position (fixture->system, 5, 7);
+    g_assert_cmpuint (first.calls, >, 0);
+    g_assert_true (first.def == fixture->def);
+    g_assert_cmpint (first.x, ==, 5);
+    g_assert_cmpint (first.y, ==, 7);
+    g_assert_cmpint (first.rotation, ==, LRG_ROTATION_0);
+    g_assert_true (lrg_placement_system_is_valid (fixture->system));
+
+    calls = first.calls;
+    lrg_placement_system_rotate_cw (fixture->system);
+    g_assert_cmpuint (first.calls, ==, calls + 1);
+    g_assert_cmpint (first.rotation, ==, LRG_ROTATION_90);
+    g_assert_cmpint (first.x, ==, 5);
+    g_assert_cmpint (first.y, ==, 7);
+    lrg_placement_system_set_rotation (fixture->system, LRG_ROTATION_270);
+    g_assert_cmpint (first.rotation, ==, LRG_ROTATION_270);
+    lrg_placement_system_update_position (fixture->system, 100.0, 140.0);
+    g_assert_cmpint (first.x, ==, 3);
+    g_assert_cmpint (first.y, ==, 4);
+    g_assert_true (lrg_placement_system_is_valid (fixture->system));
+
+    /* A refusal makes the placement invalid; confirming is refused */
+    first.answer = FALSE;
+    changes = 0;
+    lrg_placement_system_set_grid_position (fixture->system, 8, 8);
+    g_assert_false (lrg_placement_system_is_valid (fixture->system));
+    g_assert_cmpuint (changes, ==, 1);
+    g_test_expect_message ("Libregnum-Building", G_LOG_LEVEL_WARNING, "Current placement is not valid");
+    building = lrg_placement_system_confirm (fixture->system);
+    g_test_assert_expected_messages ();
+    g_assert_null (building);
+    g_assert_true (lrg_build_grid_is_area_free (fixture->grid, 8, 8, 2, 2));
+    g_assert_true (lrg_placement_system_is_placing (fixture->system));
+
+    /* What the check looks at changed while the cursor stood still */
+    first.answer = TRUE;
+    g_assert_false (lrg_placement_system_is_valid (fixture->system));
+    calls = first.calls;
+    lrg_placement_system_revalidate (fixture->system);
+    g_assert_cmpuint (first.calls, ==, calls + 1);
+    g_assert_cmpint (first.x, ==, 8);
+    g_assert_cmpint (first.y, ==, 8);
+    g_assert_true (lrg_placement_system_is_valid (fixture->system));
+    g_assert_cmpuint (changes, ==, 2);
+
+    /* Not asked about a spot the grid refuses ... */
+    calls = first.calls;
+    lrg_placement_system_set_grid_position (fixture->system, 15, 15);
+    g_assert_false (lrg_placement_system_is_valid (fixture->system));
+    g_assert_cmpuint (first.calls, ==, calls);
+    /* ... nor when the resources are missing */
+    lrg_placement_system_set_resource_check (fixture->system, no_resources, NULL, NULL);
+    lrg_placement_system_set_grid_position (fixture->system, 2, 2);
+    g_assert_false (lrg_placement_system_is_valid (fixture->system));
+    g_assert_cmpuint (first.calls, ==, calls);
+    lrg_placement_system_set_resource_check (fixture->system, NULL, NULL, NULL);
+    g_assert_cmpuint (first.calls, ==, calls + 1);
+    g_assert_true (lrg_placement_system_is_valid (fixture->system));
+
+    /* Replacing the check releases the old data, once, and asks the new
+     * one at once */
+    g_assert_cmpuint (first.destroyed, ==, 0);
+    lrg_placement_system_set_placement_check (fixture->system, check_position, &second, check_destroy);
+    g_assert_cmpuint (first.destroyed, ==, 1);
+    g_assert_cmpuint (second.calls, ==, 1);
+    g_assert_cmpint (second.x, ==, 2);
+    g_assert_cmpint (second.y, ==, 2);
+    g_assert_false (lrg_placement_system_is_valid (fixture->system));
+
+    /* NULL: the default again, the grid alone decides */
+    lrg_placement_system_set_placement_check (fixture->system, NULL, NULL, NULL);
+    g_assert_cmpuint (second.destroyed, ==, 1);
+    g_assert_true (lrg_placement_system_is_valid (fixture->system));
+    calls = second.calls;
+    lrg_placement_system_set_grid_position (fixture->system, 6, 6);
+    g_assert_cmpuint (second.calls, ==, calls);
+    g_assert_cmpuint (first.destroyed, ==, 1);
+
+    /* A valid placement confirms as ever */
+    lrg_placement_system_set_placement_check (fixture->system, check_position, &first, check_destroy);
+    g_assert_true (lrg_placement_system_is_valid (fixture->system));
+    building = lrg_placement_system_confirm (fixture->system);
+    g_assert_nonnull (building);
+    g_assert_cmpint (lrg_building_instance_get_grid_x (building), ==, 6);
+    g_object_unref (building);
+
+    /* The system releases the data it still holds when it goes */
+    g_assert_cmpuint (first.destroyed, ==, 1);
+    g_clear_object (&fixture->system);
+    g_assert_cmpuint (first.destroyed, ==, 2);
+    g_assert_cmpuint (second.destroyed, ==, 1);
+}
+
+/* ============================================================================
  * LrgBuildCell Tests
  * ============================================================================ */
 
@@ -1004,6 +1181,10 @@ main (int   argc,
     g_test_add ("/building/placement/demolish", PlacementFixture, NULL,
                 placement_fixture_set_up,
                 test_placement_demolish,
+                placement_fixture_tear_down);
+    g_test_add ("/building/placement/position-check", PlacementFixture, NULL,
+                placement_fixture_set_up,
+                test_placement_check,
                 placement_fixture_tear_down);
 
     /* LrgBuildCell tests */

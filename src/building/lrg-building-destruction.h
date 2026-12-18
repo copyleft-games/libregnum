@@ -30,6 +30,7 @@
 #include "lrg-building-def.h"
 #include "lrg-building-instance.h"
 #include "lrg-build-grid.h"
+#include "lrg-placement-system.h"
 #include "../destruction/lrg-destruction-types.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
@@ -442,7 +443,8 @@ void lrg_building_destruction_get_piece_bounds (LrgBuildingDestruction *self,
  * @error: (nullable): return location for an error
  *
  * Sets how buildings of a definition are built. Buildings already
- * placed keep the piece they were built with until they are repaired.
+ * placed keep the piece they were built with (also through a repair,
+ * which restores the part they have) until they are placed again.
  *
  * Returns: %TRUE on success; %FALSE with
  *   %LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT (a size that is not
@@ -785,13 +787,24 @@ gdouble lrg_building_destruction_get_collapse_threshold (LrgBuildingDestruction 
  * @self: an #LrgBuildingDestruction
  *
  * Call once per fixed step, after lrg_destruction_world_step(). First
- * every joined piece whose integrity fell to the collapse threshold is
+ * the structure reports its members
+ * (lrg_destructible_structure_update(): this is where
+ * #LrgDestructibleStructure::member-state-changed is emitted for the
+ * bridge's structure), and every joined piece none of whose chunks
+ * stands, or whose integrity fell to the collapse threshold, is
  * destroyed, in the order the pieces were placed: its member leaves the
  * structure (chunks that are falling stay debris), its building is
  * removed from its grid (the cells are free again) and
  * #LrgBuildingDestruction::piece-destroyed is emitted. Then up to
  * max-joins-per-step queued pieces join the structure, in the order
  * they were placed, each emitting #LrgBuildingDestruction::piece-joined.
+ * Last, the placement systems bound with
+ * lrg_building_destruction_bind_placement() work validity out again
+ * when pieces were placed, removed or destroyed since the last step.
+ *
+ * The step reads no chunk of a piece nothing happened to: a step in
+ * which nothing changed costs one comparison per member (plus one
+ * lookup per piece while the collapse threshold is above 0).
  *
  * Returns: the pieces that joined in this step
  *
@@ -828,7 +841,10 @@ guint lrg_building_destruction_flush (LrgBuildingDestruction *self);
  * for an untouched piece, lower as chunks are worn down, break off or
  * fall, 0 when none stands. It says nothing about the piece's bonds: a
  * whole piece whose support is failing still reports 1 until it falls.
- * A queued piece reports 1.
+ * A queued piece reports 1. The figure is the structure's
+ * (lrg_destructible_structure_get_member_integrity()): always current,
+ * and kept per member, so asking for a piece nothing happened to reads
+ * no chunk.
  *
  * Returns: the integrity in 0 .. 1 (0 when @instance is no piece)
  *
@@ -844,14 +860,19 @@ gdouble lrg_building_destruction_get_integrity (LrgBuildingDestruction *self,
  * @instance: a building that is a piece
  * @error: (nullable): return location for an error
  *
- * Rebuilds a damaged piece that still stands: its member leaves the
- * structure and joins again at once, whole, bonded to every standing
- * chunk it touches now (the structure has no per-member restore).
- * Chunks of the old member that are falling stay debris. Like every
- * change of members it is not rollback state: peers repair at the same
- * tick in the same order. Emits #LrgBuildingDestruction::piece-joined
- * (the member is a new part of the mesh). A queued piece is whole and
- * stays queued.
+ * Repairs a piece in place
+ * (lrg_destructible_structure_restore_member()): its chunks stand
+ * again, whole; its debris (falling chunks and shards) is removed; it
+ * is bonded to every standing chunk it touches now. The piece keeps its
+ * member, its part of the mesh and its chunk indices: nothing joins or
+ * leaves, the part count does not grow however often a base is
+ * repaired, and the saved piece list does not change. A repair is
+ * damage state of the structure's mesh, like the damage it undoes: a
+ * mesh state saved before it loads after it. Deterministic: peers
+ * repair at the same tick. Emits
+ * #LrgBuildingDestruction::piece-repaired (not
+ * #LrgBuildingDestruction::piece-joined, which 0.17.0 emitted when a
+ * repair made a new part). A queued piece is whole and stays queued.
  *
  * Returns: %TRUE on success; %FALSE with
  *   %LRG_DESTRUCTION_ERROR_NOT_FOUND when @instance is no piece (a
@@ -880,9 +901,8 @@ gboolean lrg_building_destruction_repair (LrgBuildingDestruction  *self,
  * overlaps a placed piece. The test uses the pieces' boxes, not their
  * chunks: a neighbour that is half shot away still counts.
  *
- * The placement system has no position-aware validation hook; call this
- * from an #LrgBuildingDefClass.can_build() override or before
- * lrg_placement_system_confirm().
+ * lrg_building_destruction_bind_placement() makes an
+ * #LrgPlacementSystem ask this for its ghost.
  *
  * Returns: %TRUE when the piece would be supported
  *
@@ -896,6 +916,50 @@ gboolean lrg_building_destruction_can_place_supported (LrgBuildingDestruction *s
                                                        LrgRotation             rotation,
                                                        guint                   level);
 
+/**
+ * lrg_building_destruction_bind_placement:
+ * @self: an #LrgBuildingDestruction
+ * @system: the placement system of one level's grid
+ * @level: the level @system places on
+ *
+ * Plugs the support rule into a placement system: installs
+ * lrg_building_destruction_can_place_supported() for @level as the
+ * system's position check (lrg_placement_system_set_placement_check(),
+ * replacing a check the system had). From then on the system is valid
+ * only where the grid takes the building, the player can pay and the
+ * piece would rest on something, so the ghost is invalid where a piece
+ * would float and lrg_placement_system_confirm() refuses there.
+ *
+ * Validity follows the cursor at once and the base at the next
+ * lrg_building_destruction_step() (or lrg_building_destruction_flush()):
+ * a ghost standing still over a spot that gained or lost its support
+ * changes there. The bridge does not keep the system alive, nor the
+ * system the bridge: a system that outlives the bridge accepts every
+ * position again. Binding a bound system again changes its level.
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_building_destruction_bind_placement (LrgBuildingDestruction *self,
+                                              LrgPlacementSystem     *system,
+                                              guint                   level);
+
+/**
+ * lrg_building_destruction_unbind_placement:
+ * @self: an #LrgBuildingDestruction
+ * @system: a placement system
+ *
+ * Takes the support rule out of a bound placement system (its position
+ * check is cleared).
+ *
+ * Returns: %TRUE when @system was bound to this bridge
+ *
+ * Since: 0.18
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_building_destruction_unbind_placement (LrgBuildingDestruction *self,
+                                                    LrgPlacementSystem     *system);
+
 /* ---- state ---- */
 
 /**
@@ -904,8 +968,10 @@ gboolean lrg_building_destruction_can_place_supported (LrgBuildingDestruction *s
  *
  * The piece list: every member the structure ever took, in order, with
  * its level, cell, rotation and definition id, every member that left
- * (demolished, destroyed, repaired), then the queued pieces. No
- * pointers, little-endian. Loading it into a fresh bridge rebuilds the
+ * (demolished or destroyed; in lists written by 0.17.0 also repaired,
+ * which was a leave and a join then and still loads as that), then the
+ * queued pieces. A repair is not in the list (it is damage state of the
+ * mesh), so the format is unchanged. No pointers, little-endian. Loading it into a fresh bridge rebuilds the
  * structure with the same part and chunk indices; the damage is the
  * structure mesh's own #LrgSimStateful state, saved and loaded by the
  * game.
