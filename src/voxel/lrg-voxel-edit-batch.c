@@ -4,7 +4,10 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Ordered, undoable, serializable voxel edits.
+ * Ordered, undoable, serializable voxel edits. Operations write an id
+ * (which resets the block state, as lrg_voxel_world_set_voxel() does),
+ * an id with a block state, a block state alone, or a density; the undo
+ * batch puts back ids and states together.
  */
 
 #include "config.h"
@@ -20,18 +23,26 @@
 #include "../lrg-log.h"
 
 #define BATCH_MAGIC    "LVEB"
-#define BATCH_VERSION  (1)
+/* version 2 adds a u16 block state to every operation and the FULL and
+ * STATE kinds; batches without them are still written as version 1 */
+#define BATCH_VERSION_1 (1)
+#define BATCH_VERSION  (2)
 #define OP_KIND_ID     (0)
 #define OP_KIND_DENSITY (1)
+#define OP_KIND_FULL   (2)   /* id and state */
+#define OP_KIND_STATE  (3)   /* state only, the id stays */
+#define OP_SIZE_V1     (19)
+#define OP_SIZE_V2     (21)
 
 typedef struct
 {
 	gint32  x;
 	gint32  y;
 	gint32  z;
-	guint16 value;
+	guint16 value;   /* id, density or (STATE) the state */
 	guint8  kind;
 	guint32 match;   /* LRG_VOXEL_EDIT_ANY or the id that must be there */
+	guint16 state;   /* FULL: the state written with the id */
 } EditOp;
 
 typedef struct
@@ -95,6 +106,7 @@ push (LrgVoxelEditBatch *self,
 	op.value = value;
 	op.kind = kind;
 	op.match = match;
+	op.state = 0;
 	g_array_append_val (self->ops, op);
 }
 
@@ -142,6 +154,39 @@ lrg_voxel_edit_batch_set (LrgVoxelEditBatch *self,
 	if (!room_for (self, 1))
 		return FALSE;
 	push (self, x, y, z, id, OP_KIND_ID, LRG_VOXEL_EDIT_ANY);
+	return TRUE;
+}
+
+gboolean
+lrg_voxel_edit_batch_set_full (LrgVoxelEditBatch *self,
+                               gint               x,
+                               gint               y,
+                               gint               z,
+                               guint16            id,
+                               guint16            state)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_EDIT_BATCH (self), FALSE);
+
+	if (!room_for (self, 1))
+		return FALSE;
+	push (self, x, y, z, id, OP_KIND_FULL, LRG_VOXEL_EDIT_ANY);
+	g_array_index (self->ops, EditOp, self->ops->len - 1).state =
+		(id == LRG_VOXEL_AIR) ? 0 : state;
+	return TRUE;
+}
+
+gboolean
+lrg_voxel_edit_batch_set_state (LrgVoxelEditBatch *self,
+                                gint               x,
+                                gint               y,
+                                gint               z,
+                                guint16            state)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_EDIT_BATCH (self), FALSE);
+
+	if (!room_for (self, 1))
+		return FALSE;
+	push (self, x, y, z, state, OP_KIND_STATE, LRG_VOXEL_EDIT_ANY);
 	return TRUE;
 }
 
@@ -365,6 +410,30 @@ lrg_voxel_edit_batch_line (LrgVoxelEditBatch *self,
 	return TRUE;
 }
 
+/* record_cell_undo:
+ * Appends the operation that puts back id @old_id with @old_state: a
+ * plain id write when the state was 0 (so undo batches of stateless
+ * worlds stay version 1), else an id-and-state write. */
+static void
+record_cell_undo (GArray  *recorded,
+                  gint32   x,
+                  gint32   y,
+                  gint32   z,
+                  guint16  old_id,
+                  guint16  old_state)
+{
+	EditOp u;
+
+	u.x = x;
+	u.y = y;
+	u.z = z;
+	u.value = old_id;
+	u.kind = (old_state != 0) ? OP_KIND_FULL : OP_KIND_ID;
+	u.match = LRG_VOXEL_EDIT_ANY;
+	u.state = old_state;
+	g_array_append_val (recorded, u);
+}
+
 LrgVoxelEditBatch *
 lrg_voxel_edit_batch_apply (LrgVoxelEditBatch *self,
                             LrgVoxelWorld     *world)
@@ -384,20 +453,34 @@ lrg_voxel_edit_batch_apply (LrgVoxelEditBatch *self,
 	{
 		const EditOp *op = &g_array_index (self->ops, EditOp, i);
 
-		if (op->kind == OP_KIND_ID)
+		if (op->kind == OP_KIND_ID || op->kind == OP_KIND_FULL)
 		{
 			guint16 old = lrg_voxel_world_get_voxel (world, op->x, op->y, op->z);
+			guint16 old_state = lrg_voxel_world_get_state (world, op->x, op->y, op->z);
+			guint16 state = (op->kind == OP_KIND_FULL && op->value != LRG_VOXEL_AIR) ? op->state : 0;
 
 			if (op->match != LRG_VOXEL_EDIT_ANY && old != (guint16) op->match)
 				continue;
-			if (old == op->value)
+			if (old == op->value && old_state == state)
 				continue;
-			lrg_voxel_world_set_voxel (world, op->x, op->y, op->z, op->value);
+			lrg_voxel_world_set_voxel_full (world, op->x, op->y, op->z, op->value, state);
 			/* a write into an unloadable coordinate changes nothing */
-			if (lrg_voxel_world_get_voxel (world, op->x, op->y, op->z) == old)
+			if (lrg_voxel_world_get_voxel (world, op->x, op->y, op->z) == old &&
+			    lrg_voxel_world_get_state (world, op->x, op->y, op->z) == old_state)
 				continue;
+			record_cell_undo (recorded, op->x, op->y, op->z, old, old_state);
+		}
+		else if (op->kind == OP_KIND_STATE)
+		{
+			guint16 id = lrg_voxel_world_get_voxel (world, op->x, op->y, op->z);
+			guint16 old_state = lrg_voxel_world_get_state (world, op->x, op->y, op->z);
+
+			/* air has no state; nothing to change */
+			if (id == LRG_VOXEL_AIR || old_state == op->value)
+				continue;
+			lrg_voxel_world_set_state (world, op->x, op->y, op->z, op->value);
 			{
-				EditOp u = { op->x, op->y, op->z, old, OP_KIND_ID, LRG_VOXEL_EDIT_ANY };
+				EditOp u = { op->x, op->y, op->z, old_state, OP_KIND_STATE, LRG_VOXEL_EDIT_ANY, 0 };
 
 				g_array_append_val (recorded, u);
 			}
@@ -412,7 +495,7 @@ lrg_voxel_edit_batch_apply (LrgVoxelEditBatch *self,
 			if (lrg_voxel_world_get_density (world, op->x, op->y, op->z) == old)
 				continue;
 			{
-				EditOp u = { op->x, op->y, op->z, old, OP_KIND_DENSITY, LRG_VOXEL_EDIT_ANY };
+				EditOp u = { op->x, op->y, op->z, old, OP_KIND_DENSITY, LRG_VOXEL_EDIT_ANY, 0 };
 
 				g_array_append_val (recorded, u);
 			}
@@ -543,13 +626,27 @@ GBytes *
 lrg_voxel_edit_batch_to_bytes (LrgVoxelEditBatch *self)
 {
 	GByteArray *out;
+	guint32     version;
 	guint       i;
 
 	g_return_val_if_fail (LRG_IS_VOXEL_EDIT_BATCH (self), NULL);
 
+	/* the oldest version that holds every operation */
+	version = BATCH_VERSION_1;
+	for (i = 0; i < self->ops->len; i++)
+	{
+		guint8 kind = g_array_index (self->ops, EditOp, i).kind;
+
+		if (kind == OP_KIND_FULL || kind == OP_KIND_STATE)
+		{
+			version = BATCH_VERSION;
+			break;
+		}
+	}
+
 	out = g_byte_array_new ();
 	g_byte_array_append (out, (const guint8 *) BATCH_MAGIC, 4);
-	lrg_voxel_put_u32 (out, BATCH_VERSION);
+	lrg_voxel_put_u32 (out, version);
 	lrg_voxel_put_u32 (out, self->ops->len);
 	lrg_voxel_put_u32 (out, self->revisions->len);
 	for (i = 0; i < self->ops->len; i++)
@@ -562,6 +659,8 @@ lrg_voxel_edit_batch_to_bytes (LrgVoxelEditBatch *self)
 		lrg_voxel_put_u16 (out, op->value);
 		lrg_voxel_put_u8 (out, op->kind);
 		lrg_voxel_put_u32 (out, op->match);
+		if (version >= BATCH_VERSION)
+			lrg_voxel_put_u16 (out, op->state);
 	}
 	for (i = 0; i < self->revisions->len; i++)
 	{
@@ -587,6 +686,7 @@ lrg_voxel_edit_batch_new_from_bytes (GBytes  *bytes,
 	guint32        version;
 	guint32        n_ops;
 	guint32        n_revs;
+	gsize          op_size;
 	guint32        i;
 
 	g_return_val_if_fail (bytes != NULL, NULL);
@@ -604,15 +704,16 @@ lrg_voxel_edit_batch_new_from_bytes (GBytes  *bytes,
 		                     "Voxel edit batch is corrupt: bad header");
 		return NULL;
 	}
-	if (version != BATCH_VERSION)
+	if (version != BATCH_VERSION_1 && version != BATCH_VERSION)
 	{
 		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_VERSION,
 		             "Unsupported voxel edit batch version %u", version);
 		return NULL;
 	}
-	/* exact length: 19 bytes per op, 20 per revision */
+	/* exact length: 19 (version 1) or 21 bytes per op, 20 per revision */
+	op_size = (version == BATCH_VERSION_1) ? OP_SIZE_V1 : OP_SIZE_V2;
 	if (n_ops > LRG_VOXEL_EDIT_BATCH_MAX_OPS ||
-	    size - r.pos != (gsize) n_ops * 19 + (gsize) n_revs * 20)
+	    size - r.pos != (gsize) n_ops * op_size + (gsize) n_revs * 20)
 	{
 		g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT,
 		                     "Voxel edit batch is corrupt: length does not match the counts");
@@ -629,8 +730,14 @@ lrg_voxel_edit_batch_new_from_bytes (GBytes  *bytes,
 		op.value = lrg_voxel_get_u16 (&r);
 		op.kind = lrg_voxel_get_u8 (&r);
 		op.match = lrg_voxel_get_u32 (&r);
-		if (op.kind > OP_KIND_DENSITY ||
+		op.state = (version == BATCH_VERSION_1) ? 0 : lrg_voxel_get_u16 (&r);
+		/* version 1 knows ids and densities; only FULL carries a state
+		 * (none on air), STATE and DENSITY match anything */
+		if (op.kind > ((version == BATCH_VERSION_1) ? OP_KIND_DENSITY : OP_KIND_STATE) ||
 		    (op.kind == OP_KIND_DENSITY && (op.value > 255 || op.match != LRG_VOXEL_EDIT_ANY)) ||
+		    (op.kind == OP_KIND_STATE && op.match != LRG_VOXEL_EDIT_ANY) ||
+		    (op.kind != OP_KIND_FULL && op.state != 0) ||
+		    (op.kind == OP_KIND_FULL && op.value == LRG_VOXEL_AIR && op.state != 0) ||
 		    (op.match != LRG_VOXEL_EDIT_ANY && op.match > LRG_VOXEL_MAX_ID))
 		{
 			g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_CORRUPT,

@@ -91,6 +91,8 @@ For each of the six face directions, and each slice of the region along that axi
    - the neighbour does not hide it. Only an opaque, non-smooth block hides a face. Transparent and liquid blocks also hide faces towards the same id, so glass panes and water bodies have no inner faces.
 2. *Cover.* Walk the mask and grow each face into the widest run of equal keys, then the tallest stack of such runs. Emit that rectangle as one quad and clear it from the mask.
 
+*Variants.* When the registry has [[file:block-state.org::#voxel-block-state-variants][variants]] and the region holds block states, a face is drawn with the looks (colour, tiles, material) of the block its (id, state) maps to; visibility, occlusion and smoothness still come from the id, and the face's key holds the drawn block. The mesher fetches states only in that case (=lrg_voxel_mesher_mesh_region()= and =mesh_chunk()= over a world); =lrg_voxel_mesher_mesh_padded()= takes ids only.
+
 Merging never changes the picture: only faces whose block, occlusion and light agree at every corner merge. Faces with an atlas tile never merge, because a standard shader cannot repeat a tile across a larger quad.
 
 *** Ambient occlusion

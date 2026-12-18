@@ -24,6 +24,10 @@
 | =lrg_voxel_region_store_save_chunk()= | store a chunk (serialized and compressed at once; light is not stored) |
 | =lrg_voxel_region_store_forget_chunk()= | drop a stored chunk so it regenerates |
 | =lrg_voxel_region_store_load_chunk()= | load a stored chunk, or succeed with =NULL= when none is stored |
+| =lrg_voxel_region_store_load_chunk_full()= | the same, also saying whether the chunk was renumbered by block name (0.19) |
+| =lrg_voxel_region_store_set_registry()= | store block names in region files and remap saves by name (0.19; =NULL= turns it off) |
+| =lrg_voxel_region_store_set_fallback_block()= / =lrg_voxel_region_store_get_fallback_block()= | the id names the registry lacks become (default air; 0.19) |
+| =lrg_voxel_region_store_set_strict_names()= / =lrg_voxel_region_store_get_strict_names()= | fail with =LRG_VOXEL_ERROR_UNKNOWN_BLOCK= on such names instead (0.19) |
 | =lrg_voxel_region_store_has_chunk()= | whether a chunk is stored |
 | =lrg_voxel_region_store_flush()= | write every changed region file |
 | =lrg_voxel_region_store_save_world()= | save every modified chunk of a world, clear their marks, flush |
@@ -59,6 +63,24 @@ else if (chunk != NULL)
 
 Mark restored chunks modified: a chunk that came from the store differs from generation, so it must stay in the save. Unloading it later and saving again would otherwise be harmless, but the world could no longer tell it apart from a generated chunk. The streamer does this for you.
 
+** Block names
+:PROPERTIES:
+:CUSTOM_ID: voxel-region-names
+:END:
+Chunks store positional block ids, and ids follow registration order. A game that adds a block in the middle of its =blocks.yaml=, drops one, or loads mods in another order would read every old save scrambled. Since 0.19 a store can carry names:
+
+#+begin_src c
+lrg_voxel_region_store_set_registry (store, lrg_voxel_world_get_registry (world));
+lrg_voxel_region_store_set_fallback_block (store, lrg_voxel_block_registry_lookup (reg, "stone"));
+#+end_src
+
+- *Writing.* Every region file written while a registry is set holds the registry's id -> name table (format version 2). A store without a registry writes version 1 files, byte for byte as before, unless the region came from a version 2 file, whose table it keeps.
+- *Reading.* When a version 2 file's table matches the registry (every file id names the same block; a registry that only gained blocks at the end matches), nothing happens. Otherwise the region gets a map from file ids to registry ids by name, and every chunk read from it is renumbered with =lrg_voxel_chunk_remap_ids()= (block states stay with their voxels). =lrg_voxel_region_store_load_chunk_full()= reports it; the streamer and =LrgVoxelWorldComponent= mark such chunks modified, and a loader of its own should too, so the world keeps saving them.
+- *The file follows.* The store replaces a remapped chunk's record with the new ids and marks the region dirty, and writing a region remaps every record still in the old ids first: after the next flush the whole file is in the registry's ids under the registry's table, whether or not each chunk was loaded.
+- *Missing names.* A name the registry does not have maps to the fallback block (=lrg_voxel_region_store_set_fallback_block()=, default =LRG_VOXEL_AIR=), with a warning in the =Libregnum-Voxel= domain that names the block and the file, once per region read. In strict mode (=lrg_voxel_region_store_set_strict_names (store, TRUE)=, for servers that must never lose blocks silently) reading the region fails with =LRG_VOXEL_ERROR_UNKNOWN_BLOCK= instead, and nothing of it is loaded.
+- *Version 1 files* have no table and load unchanged: their ids are taken to be the registry's. They become version 2 the first time the store writes them with a registry set.
+- *Threads.* The store copies the registry's names when it is set and never touches the registry object again, so streaming workers may load while the game thread runs. Set the registry again after adding blocks; regions already read and not changed since are read again under the new table. Set it before streaming starts.
+
 ** File format
 :PROPERTIES:
 :CUSTOM_ID: voxel-region-format
@@ -68,11 +90,13 @@ A region =(rx, ry, rz)= holds chunks =16 rx .. 16 rx + 15= (and so on) and lives
 | Offset | Size | Field |
 |--------+------+-------|
 | 0 | 4 | magic =LVRG= |
-| 4 | 4 | version (1) |
+| 4 | 4 | version (1, or 2 with a block-name table) |
 | 8 | 12 | region coordinate (three =i32=; must match the file name) |
 | 20 | 4 | record count R (<= 4096) |
-| 24 | 24 R | records |
-| 24 + 24 R | ... | blob: the compressed chunks |
+| 24 | 4 | version 2 only: name count N (0..65536; 0 means no table) |
+| 28 | ... | version 2 only: N names, each a =u16= byte length (1..1024) and that many UTF-8 bytes (no NUL), the name of id 0, 1, ... N-1; every name once |
+| T | 24 R | records (T is 24 in version 1, after the names in version 2) |
+| T + 24 R | ... | blob: the compressed chunks |
 
 Each record:
 
@@ -91,7 +115,7 @@ A record's bytes are a zlib stream (=GZlibCompressor=, level 6) of the chunk's [
 :PROPERTIES:
 :CUSTOM_ID: voxel-region-damage
 :END:
-Reading checks the magic, version (=LRG_VOXEL_ERROR_VERSION=), the coordinate against the file name, the record count, every offset and length against the blob, duplicate indices, each record's checksum, the decompressed size (a record cannot inflate past its stated size, which bounds hostile input), and finally the chunk format itself. Any failure is =LRG_VOXEL_ERROR_CORRUPT= (=LRG_VOXEL_ERROR_IO= for an unreadable file); a damaged region is not cached, nothing crashes, and a game can regenerate the chunk and carry on.
+Reading checks the magic, version (=LRG_VOXEL_ERROR_VERSION=; 1 and 2 are read), the coordinate against the file name, the name table (count, every length, UTF-8, duplicates), the record count, every offset and length against the blob, duplicate indices, each record's checksum, the decompressed size (a record cannot inflate past its stated size, which bounds hostile input), and finally the chunk format itself. Any failure is =LRG_VOXEL_ERROR_CORRUPT= (=LRG_VOXEL_ERROR_IO= for an unreadable file); a damaged region is not cached, nothing crashes, and a game can regenerate the chunk and carry on.
 
 ** Threads
 :PROPERTIES:
@@ -103,4 +127,4 @@ All methods take an internal lock; compression and decompression happen outside 
 :PROPERTIES:
 :CUSTOM_ID: voxel-region-tests
 :END:
-=tests/test-voxel-region.c=: round trips across region borders and negative coordinates through a fresh store, empty lookups, saving only modified chunks, forgetting and empty-region deletion, byte-identical files regardless of save order, damage (garbage, every truncation, a flipped blob byte, a coordinate that does not match the name, a future version) and recovery, and four threads loading while the main thread saves and flushes.
+=tests/test-voxel-region.c=: round trips across region borders and negative coordinates through a fresh store, empty lookups, saving only modified chunks, forgetting and empty-region deletion, byte-identical files regardless of save order, damage (garbage, every truncation, a flipped blob byte, a coordinate that does not match the name, a future version) and recovery, and four threads loading while the main thread saves and flushes. Block names (0.19): a chunk saved under registry A (stone, dirt, grass, ore) and read under registry B (reordered, dirt removed, sand added) gets B's ids by name, dirt the fallback with the expected warning, its block state kept; after a flush the file, the chunk nobody loaded included, is in B's ids; strict mode fails with =UNKNOWN_BLOCK=; a fallback block; version 1 files load unchanged and become version 2 when written with a registry; a registry that only grew does not remap; a duplicate name, an empty name and every truncation of the table are =CORRUPT=; a world's remapped chunk marked modified and saved.

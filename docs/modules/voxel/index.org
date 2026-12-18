@@ -21,6 +21,7 @@ The voxel module is everything a game made of voxels needs: streamed, effectivel
 | Page | What it covers |
 |------+----------------|
 | [[file:chunk.org][Chunks]] | =LrgVoxelChunk=: 32^3 palette-compressed storage, density and light channels, the byte format |
+| [[file:block-state.org][Block state]] | Per-voxel 16-bit block states (lit, facing, open): storage, rules, registry variants that draw them, formats (0.19) |
 | [[file:world.org][Worlds]] | =LrgVoxelWorld=: the unbounded chunk map, signals, batching, dirty and modified tracking; =LrgVoxelSource=; coordinate helpers |
 | [[file:blocks-palette.org][Blocks and palettes]] | =LrgVoxelBlockRegistry= (what an id means, YAML) and =LrgVoxelPalette= (256-colour art palettes) |
 | [[file:volume.org][Volumes]] | =LrgVoxelVolume=: finite dense boxes for model parts, stamps and selections |
@@ -51,7 +52,7 @@ The voxel module is everything a game made of voxels needs: streamed, effectivel
 :PROPERTIES:
 :CUSTOM_ID: voxel-concepts-ids
 :END:
-A voxel is a 16-bit id. Id 0 (=LRG_VOXEL_AIR=) is empty space; every other id means whatever the world's =LrgVoxelBlockRegistry= says: a name, a colour, per-face atlas tiles, a render mode (opaque, cutout, transparent, liquid, invisible), the block light it emits and absorbs, whether it collides, and PBR roughness and metalness. Voxel art made in MagicaVoxel or Qubicle uses a 256-entry =LrgVoxelPalette= instead; =lrg_voxel_palette_to_registry()= turns a palette into a registry whose id N is palette entry N, so every algorithm only ever deals with registries.
+A voxel is a 16-bit id, plus (since 0.19) a 16-bit [[file:block-state.org][block state]] the game gives meaning to. Id 0 (=LRG_VOXEL_AIR=) is empty space; every other id means whatever the world's =LrgVoxelBlockRegistry= says: a name, a colour, per-face atlas tiles, a render mode (opaque, cutout, transparent, liquid, invisible), the block light it emits and absorbs, whether it collides, and PBR roughness and metalness. Voxel art made in MagicaVoxel or Qubicle uses a 256-entry =LrgVoxelPalette= instead; =lrg_voxel_palette_to_registry()= turns a palette into a registry whose id N is palette entry N, so every algorithm only ever deals with registries.
 
 *** Coordinates
 :PROPERTIES:
@@ -75,7 +76,7 @@ Every iteration the module exposes is in a defined order (chunks sorted by z, th
 :PROPERTIES:
 :CUSTOM_ID: voxel-errors-types
 :END:
-Every fallible call reports =LRG_VOXEL_ERROR= (=lrg_voxel_error_quark()=) with an =LrgVoxelError= code: =FAILED=, =INVALID_ARGUMENT=, =CORRUPT= (serialized data truncated, inconsistent or failing a checksum), =VERSION= (a format version this build does not read), =PARSE= (a YAML document; the message names the key), =IO=, =UNSUPPORTED= (a feature of an imported file this reader does not implement) and =STALE= (an edit made against an older chunk revision).
+Every fallible call reports =LRG_VOXEL_ERROR= (=lrg_voxel_error_quark()=) with an =LrgVoxelError= code: =FAILED=, =INVALID_ARGUMENT=, =CORRUPT= (serialized data truncated, inconsistent or failing a checksum), =VERSION= (a format version this build does not read), =PARSE= (a YAML document; the message names the key), =IO=, =UNSUPPORTED= (a feature of an imported file this reader does not implement), =STALE= (an edit made against an older chunk revision) and, since 0.19, =UNKNOWN_BLOCK= (a region file names a block the registry lacks, in strict mode).
 
 The enums are registered GTypes for introspection and property specs: =lrg_voxel_error_get_type()=, =lrg_voxel_face_get_type()=, =lrg_voxel_render_mode_get_type()=, =lrg_voxel_material_kind_get_type()= and =lrg_voxel_ray_filter_get_type()=; =lrg_voxel_ray_hit_get_type()= is the boxed type of =LrgVoxelRayHit=.
 

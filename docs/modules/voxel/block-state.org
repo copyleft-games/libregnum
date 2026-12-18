@@ -1,0 +1,128 @@
+* Block State
+:PROPERTIES:
+:CUSTOM_ID: lrg-voxel-block-state
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Block state
+#+end_quote
+
+A voxel id says /what/ a block is; its *block state* says /how/ it is: a furnace that is lit, a log lying along X, a door that is open, a crop at growth stage 3. Since 0.19 every voxel carries a 16-bit state next to its 16-bit id. The state is a free number the game gives meaning to; the engine stores it, saves it, sends it, undoes it and, through registry *variants*, draws it.
+
+- *Headers* - =voxel/lrg-voxel-chunk.h=, =voxel/lrg-voxel-world.h=, =voxel/lrg-voxel-edit-batch.h=, =voxel/lrg-voxel-block-registry.h=
+- *Since* - 0.19
+- *Compatibility* - additive: the id API is unchanged, chunks, worlds and batches without states write the bytes 0.18 wrote
+
+** Rules
+:PROPERTIES:
+:CUSTOM_ID: voxel-block-state-rules
+:END:
+- *State 0 is "no state"*. Every voxel starts with it, and a chunk in which every state is 0 stores nothing for states.
+- *Air never has a state.* Writing air clears the voxel's state; =set_state= on air is ignored; =set_full (air, s)= stores state 0. So "empty" keeps meaning "nothing to store, draw or save" everywhere in the module (=lrg_voxel_chunk_is_empty()=, the world checksum, the renderer).
+- *Writing an id resets the state.* =lrg_voxel_chunk_set()=, =lrg_voxel_world_set_voxel()= and =lrg_voxel_edit_batch_set()= are the =_full= forms with state 0: they reset the voxel's state to 0, also when the id written is the id already there. A game that wants to keep a state across an id change writes both with =_full=.
+- *Bulk id writes drop all states.* =lrg_voxel_chunk_set_ids()= (generators) and =lrg_voxel_chunk_fill()= describe new content, so the old states (which belonged to other blocks) go; give states afterwards with =lrg_voxel_chunk_set_states()=.
+- *A state is content.* Changing one bumps the chunk revision, marks the chunk modified and dirty, enters the checksum (only when a chunk has states, so stateless chunks hash as before), and travels with every copy, save, snapshot and edit.
+- *A state changes looks only.* Collision, light opacity, emission, smoothness, face culling and ambient occlusion are always those of the id. A state-only change therefore re-meshes its own chunk but no neighbour, and does not relight (=voxel-changed= does not fire; =voxel-state-changed= does).
+
+** Storage
+:PROPERTIES:
+:CUSTOM_ID: voxel-block-state-storage
+:END:
+A chunk keeps its states in a second palette-compressed layer, the same scheme as its ids ([[file:chunk.org::#voxel-chunk-storage][chunk storage]]): a local palette of the distinct states, per-voxel indices packed 1, 2, 4, 8 or 16 bits wide, and a uniform form with no indices at all. The layer is allocated on the first non-zero state and freed the moment the last state returns to 0; =lrg_voxel_chunk_compact()= compacts it with the ids.
+
+| Chunk | State storage |
+|-------+---------------|
+| no state anywhere (almost every chunk) | one =NULL= pointer |
+| one furnace, lit | 1 bit per voxel: 4 KiB |
+| a handful of states (lit/unlit, 4 facings, open/closed) | 2-4 bits per voxel: 8-16 KiB |
+| every voxel the same state (a wall of logs along X) | uniform: a few bytes |
+| hundreds of distinct states | 16 bits per voxel: 64 KiB |
+
+Why not the alternatives:
+- A dense =guint16[32768]= is 64 KiB for a single lit furnace, and most chunks that have any state have very few distinct values.
+- A sparse hash (index to state) is cheap for a few voxels but costs 40+ bytes per entry, has no deterministic iteration order without sorting, and degrades badly for blocks that are placed in bulk with a state (logs, stairs, rails).
+- The palette layer costs nothing without states, little with few distinct values whatever their number of voxels, and reuses code already tested by every chunk.
+
+An id-only chunk is byte for byte what it was before: its ids stay uniform when every state is 0, and =lrg_voxel_chunk_is_uniform()= still describes the ids alone.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: voxel-block-state-api
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_voxel_chunk_set_full(chunk, x, y, z, id, state)= | id and state at once; returns the previous id |
+| =lrg_voxel_chunk_get_state()= / =lrg_voxel_chunk_set_state()= | one voxel's state; =set_state= keeps the id, ignores air and returns the previous state |
+| =lrg_voxel_chunk_has_state()= | whether any voxel has a state (whether the layer exists) |
+| =lrg_voxel_chunk_copy_states()= / =lrg_voxel_chunk_set_states()= | all 32768 states at once (=NULL= clears); states on air are stored as 0 |
+| =lrg_voxel_chunk_remap_ids()= | renumber ids through a map; states stay with their voxels (see [[file:region-format.org::#voxel-region-names][block names]]) |
+| =lrg_voxel_world_set_voxel_full()= | id and state, creating the chunk like =set_voxel= |
+| =lrg_voxel_world_get_state()= / =lrg_voxel_world_set_state()= | one voxel's state; unloaded cells and air ignore =set_state= |
+| =LrgVoxelWorld::voxel-state-changed= | =(x, y, z, old_state, new_state)=, immediately (also inside batches), only when connected; after =voxel-changed= when both changed |
+| =lrg_voxel_edit_batch_set_full()= / =lrg_voxel_edit_batch_set_state()= | batch operations; =set_state= keeps whatever id is there when applied and skips air |
+| =lrg_voxel_block_registry_set_variant(reg, id, state, visual_id)= | draw (id, state) as =visual_id= (=visual_id = id= removes it) |
+| =lrg_voxel_block_registry_get_variant()= / =lrg_voxel_block_registry_get_variant_count()= | the block drawn for (id, state); how many variants there are |
+
+** Variants: drawing a state
+:PROPERTIES:
+:CUSTOM_ID: voxel-block-state-variants
+:END:
+A variant maps (id, state) to another registered block whose /looks/ are drawn: face tiles, colour, roughness and metalness. Everything else stays the base block's, so a lit furnace collides, blocks light and occludes exactly like an unlit one.
+
+#+begin_src yaml
+blocks:
+  - name: furnace
+    tiles: { side: 16, top: 17, pos-z: 18 }
+    variants:
+      1: furnace-lit          # state 1 draws furnace-lit's tiles
+  - name: furnace-lit         # a visual-only block; never placed itself
+    tiles: { side: 16, top: 17, pos-z: 19 }
+#+end_src
+
+Variant targets may be any block of the registry or of the same document, before or after the base. =lrg_voxel_block_registry_to_data()= writes the variants back, =lrg_voxel_block_registry_copy()= copies them and =lrg_voxel_block_registry_checksum()= covers them (only when there are any). Setting or removing a variant bumps the registry revision.
+
+The mesher reads states only when the registry has variants and the region being meshed has a chunk with a state layer, so worlds without either pay nothing. Faces of different looks never merge in greedy meshing. The face goes to the opaque or transparent mesh by the *visual* block's render mode while culling uses the base's, so give a variant the base block's render mode. Bodies and debris (=LrgVoxelVolume= content) and the streamer's far level-of-detail meshes carry ids only: a lit furnace knocked loose, or seen from far away, draws as a furnace.
+
+** Formats
+:PROPERTIES:
+:CUSTOM_ID: voxel-block-state-formats
+:END:
+Every format that holds voxels carries states, and writes the oldest version that can hold its content, so data without states is unchanged and older libregnum keeps reading it:
+
+| Format | Without states | With states |
+|--------+----------------+-------------|
+| chunk bytes (=LVCK=, [[file:chunk.org::#voxel-chunk-bytes][format]]) | version 1 | version 2: flag bit 2 and a state section after the channels |
+| region files (=LVRG=) | records are chunk bytes | the same, records are version 2 chunks |
+| =LrgSaveable=, =LrgSimStateful= | chunk bytes | chunk bytes |
+| edit batches (=LVEB=, [[file:raycast-editing.org::#voxel-edit-batch-net][format]]) | version 1, 19-byte operations | version 2, 21-byte operations (a trailing =u16= state; =FULL= and =STATE= kinds) |
+| destruction snapshots (scoped voxel blocks) | as 0.18.1 | modes bits 4-5 and a state part after the density |
+
+Readers accept both versions; version 1 data loads with every state 0. A version 1 chunk that claims a state section, a state on an air voxel, or a batch operation with a state where none belongs is =LRG_VOXEL_ERROR_CORRUPT=.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: voxel-block-state-example
+:END:
+#+begin_src c
+#define FURNACE_LIT (1)
+
+guint16 furnace = lrg_voxel_block_registry_lookup (reg, "furnace");
+
+/* place it unlit, light it later: the chunk re-meshes with the lit tiles */
+lrg_voxel_world_set_voxel (world, x, y, z, furnace);
+lrg_voxel_world_set_state (world, x, y, z, FURNACE_LIT);
+
+/* as one undoable, networkable edit */
+g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+g_autoptr(LrgVoxelEditBatch) undo = NULL;
+
+lrg_voxel_edit_batch_set_state (batch, x, y, z, 0);   /* put it out */
+undo = lrg_voxel_edit_batch_apply (batch, world);    /* undo relights it */
+#+end_src
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-block-state-tests
+:END:
+- =tests/test-voxel-block-state.c=: chunk state rules (reset on =set=, air, lazy layer freed again, uniform ids, revisions, storage sizes), copies, compaction, bulk copy and set, equality and checksums (unchanged without states), =remap_ids=; chunk bytes for every state palette width, version 1 written for stateless chunks, a hand-made 0.18 blob, truncations and a state on air; world state, marks, signals and =LrgSimStateful= rollback; edit batches with state operations, undo of a state clobbered by an id write, version 1 and 2 bytes, a round trip applied checked on a peer, and a stale revision caused by a state-only change; variants through the API and YAML (forward references, errors, =to_data= round trip); a lit furnace meshed with its variant's colour.
+- =tests/test-voxel-snapshot.c= (=/voxel-snapshot/block-states=): states travel with the chunks a destruction snapshot carries.
+- =tests/test-voxel-region.c=: a state survives a block-name remap.

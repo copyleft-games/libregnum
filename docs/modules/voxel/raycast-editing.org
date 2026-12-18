@@ -71,7 +71,9 @@ if (lrg_voxel_world_raycast (world, LRG_VOXEL_RAY_VISIBLE,
 
 | Function | Adds |
 |----------+------|
-| =lrg_voxel_edit_batch_set()= | one voxel |
+| =lrg_voxel_edit_batch_set()= | one voxel (its block state becomes 0) |
+| =lrg_voxel_edit_batch_set_full()= | one voxel's id and [[file:block-state.org][block state]] (0.19) |
+| =lrg_voxel_edit_batch_set_state()= | one voxel's block state, keeping its id; skipped on air (0.19) |
 | =lrg_voxel_edit_batch_set_density()= | one density (smooth sculpting) |
 | =lrg_voxel_edit_batch_fill_box()= | every cell of a box (corners inclusive, any order) |
 | =lrg_voxel_edit_batch_fill_sphere()= | every cell whose centre (=x + 0.5=, ...) is within the radius |
@@ -84,17 +86,18 @@ A batch holds at most =LRG_VOXEL_EDIT_BATCH_MAX_OPS= (16M) operations; a shape t
 :PROPERTIES:
 :CUSTOM_ID: voxel-edit-batch-undo
 :END:
-=lrg_voxel_edit_batch_apply()= runs the operations inside a world batch (each touched chunk reports =chunk-changed= once) and returns a new batch that restores everything it changed, in reverse order. Applying that batch undoes the edit exactly; applying /its/ result redoes it. Operations that changed nothing are not recorded, so an undo is no larger than the change. The editor's undo stack and the game's "undo last placement" are both just stacks of these batches.
+=lrg_voxel_edit_batch_apply()= runs the operations inside a world batch (each touched chunk reports =chunk-changed= once) and returns a new batch that restores everything it changed, in reverse order. Applying that batch undoes the edit exactly, block states included (an id write that reset a state is undone by an id-and-state write); applying /its/ result redoes it. Operations that changed nothing are not recorded, so an undo is no larger than the change. The editor's undo stack and the game's "undo last placement" are both just stacks of these batches.
 
 *** Networked edits
 :PROPERTIES:
 :CUSTOM_ID: voxel-edit-batch-net
 :END:
-=lrg_voxel_edit_batch_to_bytes()= and =lrg_voxel_edit_batch_new_from_bytes()= serialize a batch (magic =LVEB=, version, counts, 19-byte operations, 20-byte revisions; little-endian; every field validated on read). Before sending, =lrg_voxel_edit_batch_record_revisions()= stores the revision of every chunk the batch touches; the receiver applies it with =lrg_voxel_edit_batch_apply_checked()=, which refuses with =LRG_VOXEL_ERROR_STALE= (writing nothing) when any of those chunks has moved on. Revisions are per-session counters, so this check is meaningful between worlds that evolve in lockstep (a server and its clients that received the same edits); the format is described further in [[file:save-replay-net.org][Save, replay and networking]].
+=lrg_voxel_edit_batch_to_bytes()= and =lrg_voxel_edit_batch_new_from_bytes()= serialize a batch (magic =LVEB=, version, counts, operations, 20-byte revisions; little-endian; every field validated on read). An operation is =i32 x, y, z=, =u16= value (id, density, or for a state write the state), =u8= kind (0 id, 1 density, 2 id and state, 3 state), =u32= match (=LRG_VOXEL_EDIT_ANY= or the id that must be there); version 2 (0.19) appends a =u16= state (the state of kind 2, 0 otherwise), so operations are 19 bytes in version 1 and 21 in version 2. A batch is written as version 2 only when it holds kind 2 or 3, so batches without states keep their 0.15 bytes; both versions are read. Before sending, =lrg_voxel_edit_batch_record_revisions()= stores the revision of every chunk the batch touches; the receiver applies it with =lrg_voxel_edit_batch_apply_checked()=, which refuses with =LRG_VOXEL_ERROR_STALE= (writing nothing) when any of those chunks has moved on. Revisions are per-session counters, so this check is meaningful between worlds that evolve in lockstep (a server and its clients that received the same edits); the format is described further in [[file:save-replay-net.org][Save, replay and networking]].
 
 ** Tests
 :PROPERTIES:
 :CUSTOM_ID: voxel-raycast-editing-tests
 :END:
 - =tests/test-voxel-raycast.c=: exact hits on every axis and sign (cell, previous cell, face, distance, entry point), starting inside, the distance limit on both sides, pointing away, zero and NaN input, negative world coordinates and voxel-size scaling, exact hits one million blocks out (axis, diagonal, half-size voxels), all three filters, and 4000 random rays against a brute-force slab intersection with every solid cell.
+- =tests/test-voxel-block-state.c=: state operations, their undo, version 1 and 2 bytes, a stale revision caused by a state-only change.
 - =tests/test-voxel-world.c=: undo and redo restore checksums exactly, one signal per chunk, empty undo for no-op batches, sphere cell counts against a reference loop, line lengths, ends and 26-connectivity, conditional replacement, density undo, byte round trips that reproduce the same world, truncation, stale revisions, and overflow.

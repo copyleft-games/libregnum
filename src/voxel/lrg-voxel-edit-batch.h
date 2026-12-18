@@ -92,7 +92,8 @@ lrg_voxel_edit_batch_clear (LrgVoxelEditBatch *self);
  * @z: voxel Z
  * @id: the id to write
  *
- * Adds one voxel write.
+ * Adds one voxel write. Like lrg_voxel_world_set_voxel(), it resets the
+ * voxel's block state to 0; the undo batch restores the old state.
  *
  * Returns: %FALSE when the batch is full
  *
@@ -105,6 +106,56 @@ lrg_voxel_edit_batch_set (LrgVoxelEditBatch *self,
                           gint               y,
                           gint               z,
                           guint16            id);
+
+/**
+ * lrg_voxel_edit_batch_set_full:
+ * @self: an #LrgVoxelEditBatch
+ * @x: voxel X
+ * @y: voxel Y
+ * @z: voxel Z
+ * @id: the id to write
+ * @state: the block state to write (0 for air)
+ *
+ * Adds one write of a voxel's id and block state
+ * (lrg_voxel_world_set_voxel_full()). A batch holding one serializes as
+ * format version 2.
+ *
+ * Returns: %FALSE when the batch is full
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_edit_batch_set_full (LrgVoxelEditBatch *self,
+                               gint               x,
+                               gint               y,
+                               gint               z,
+                               guint16            id,
+                               guint16            state);
+
+/**
+ * lrg_voxel_edit_batch_set_state:
+ * @self: an #LrgVoxelEditBatch
+ * @x: voxel X
+ * @y: voxel Y
+ * @z: voxel Z
+ * @state: the block state to write
+ *
+ * Adds one block-state write that keeps whatever id is there when the
+ * batch is applied (lrg_voxel_world_set_state(); air is skipped). A
+ * batch holding one serializes as format version 2.
+ *
+ * Returns: %FALSE when the batch is full
+ *
+ * Since: 0.19
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_edit_batch_set_state (LrgVoxelEditBatch *self,
+                                gint               x,
+                                gint               y,
+                                gint               z,
+                                guint16            state);
 
 /**
  * lrg_voxel_edit_batch_set_density:
@@ -250,7 +301,8 @@ lrg_voxel_edit_batch_replace_box (LrgVoxelEditBatch *self,
  *
  * Applies every operation in order (later writes win) inside one world
  * batch, so each touched chunk is reported once. Operations that change
- * nothing are not recorded.
+ * nothing are not recorded. The undo batch restores ids and block
+ * states.
  *
  * Returns: (transfer full): the batch that restores what this one
  *   changed (apply it to undo); empty when nothing changed
@@ -318,7 +370,9 @@ lrg_voxel_edit_batch_get_bounds (LrgVoxelEditBatch *self,
  * @self: an #LrgVoxelEditBatch
  *
  * Serializes the operations and recorded revisions (format in
- * docs/modules/voxel/save-replay-net.org), little-endian.
+ * docs/modules/voxel/save-replay-net.org), little-endian. A batch with
+ * block-state operations is written as version 2, any other as
+ * version 1 (the 0.15 bytes).
  *
  * Returns: (transfer full): the bytes
  *
@@ -333,7 +387,8 @@ lrg_voxel_edit_batch_to_bytes (LrgVoxelEditBatch *self);
  * @bytes: bytes from lrg_voxel_edit_batch_to_bytes()
  * @error: return location for a #GError
  *
- * Restores a batch, validating the header and every count.
+ * Restores a batch, validating the header and every count. Versions 1
+ * and 2 load.
  *
  * Returns: (transfer full) (nullable): the batch, or %NULL
  *
