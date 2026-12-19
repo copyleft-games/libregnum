@@ -176,7 +176,7 @@ Both sides pass the same bodies in the same order, each with its own ids. Call l
 
 *Limits.* The ranks and the sleep group numbers are the saving world's. A body the loading world holds outside every loaded list keeps its own rank (its slot) and its own group number, which can coincide with a loaded one: equal ranks are ordered by slot (so that pair can be the other way round than in the saving world), and sleepers that share a number wake together. A loading world that mirrors the saving one (the same static bodies made in the same order, every dynamic body loaded) has neither.
 
-Users: [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]] and [[file:../destruction/vehicle.org::#vehicle-snapshot][LrgVehicleDamage]] put their bodies' contact state into their snapshots ([[file:../mmo/destruction-replication.org][replication]]).
+Users: [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]], [[file:../destruction/vehicle.org::#vehicle-snapshot][LrgVehicleDamage]] and (0.24.1) [[file:../destruction/voxel.org::#voxel-snapshot][LrgVoxelDestructible]] put their bodies' contact state into their snapshots ([[file:../mmo/destruction-replication.org][replication]]).
 
 *** Debug drawing
 :PROPERTIES:

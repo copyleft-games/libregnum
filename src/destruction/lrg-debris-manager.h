@@ -366,12 +366,14 @@ lrg_debris_manager_get_total_volume (LrgDebrisManager *self);
  * LRG_DEBRIS_OWNER_STATE_VERSION:
  *
  * The version written into the block of
- * lrg_debris_manager_save_owner(). A change of its layout bumps it;
- * lrg_debris_manager_load_owner() refuses other versions.
+ * lrg_debris_manager_save_owner(). A change of its layout bumps it.
+ * It is 2 since 0.24.1 (piece ids and the id counter were added);
+ * lrg_debris_manager_load_owner() loads versions 1 (0.18.0 to 0.24.0)
+ * and 2 and refuses every other.
  *
  * Since: 0.18
  */
-#define LRG_DEBRIS_OWNER_STATE_VERSION (1)
+#define LRG_DEBRIS_OWNER_STATE_VERSION (2)
 
 /**
  * lrg_debris_manager_save_owner:
@@ -379,21 +381,28 @@ lrg_debris_manager_get_total_volume (LrgDebrisManager *self);
  * @owner_id: an owner (a destructible id)
  *
  * The records of one owner's pieces, oldest first, as a self-contained
- * block: per piece its tag, volume, lifetime, age, sleep time and
- * settled flag. No piece ids and no body handles are written (both are
- * allocation details that differ between two managers holding the same
- * pieces); the pose and velocities of a piece's body are the owner's to
- * save. An owner without pieces gives a valid, empty block.
+ * block: the manager's id counter, then per piece its id, tag, volume,
+ * lifetime, age, sleep time and settled flag. The id is the piece's
+ * place among the pieces of ALL owners: the manager works in id order
+ * (settling, removals, the budget), so a manager that loads the blocks
+ * of every owner, in any order, holds the pieces in the sender's order
+ * and numbers later pieces as the sender does (0.24.1; blocks of 0.18.0
+ * to 0.24.0 had neither ids nor the counter). No body handles are
+ * written (allocation details of a dynamics world); the pose and
+ * velocities of a piece's body are the owner's to save. An owner
+ * without pieces gives a valid, empty block.
  *
  * This is what a destructible puts into its snapshot
  * (lrg_destructible_save_snapshot()) so that another process continues
  * its debris where this one is. It is separate from the manager's
  * #LrgSimStateful state, whose layout and checksum it does not change.
  *
- * Layout (little-endian): magic "LRDO" (u32), version (u32), count
- * (u32), then per piece tag (u32), volume, lifetime, age, sleep time
- * (f64 each), settled (u8); last a 64-bit FNV-1a of everything before
- * it. 20 bytes plus 37 a piece.
+ * Layout (little-endian): magic "LRDO" (u32), version (u32, 2), count
+ * (u32), the id the manager's next piece gets (u32), then per piece, in
+ * ascending id order, id (u32), tag (u32), volume, lifetime, age, sleep
+ * time (f64 each), settled (u8); last a 64-bit FNV-1a of everything
+ * before it. 24 bytes plus 41 a piece. Version 1 is the same without
+ * the next id and the ids: 20 bytes plus 37 a piece.
  *
  * Returns: (transfer full): the block
  *
@@ -411,9 +420,11 @@ lrg_debris_manager_save_owner (LrgDebrisManager *self,
  * @n_pieces: (out) (optional): how many piece records it holds
  * @error: (nullable): return location for a #GError
  *
- * Validates a block without loading it: the exact length for its count,
- * magic, version, checksum, finite non-negative times and volumes, and
- * no tag twice. A block that passes cannot make
+ * Validates a block (version 1 or 2) without loading it: the exact
+ * length for its count, magic, version, checksum, finite non-negative
+ * times and volumes, no tag twice and, in version 2, a non-zero id
+ * counter and ids that are non-zero, strictly ascending and below it.
+ * A block that passes cannot make
  * lrg_debris_manager_load_owner() fail, which lets an owner check the
  * debris part of its snapshot before it changes anything else.
  *
@@ -439,28 +450,45 @@ lrg_debris_manager_check_owner_state (GBytes  *bytes,
  * is validated first (lrg_debris_manager_check_owner_state()); a
  * refused block changes nothing. Then, matching by tag:
  *
- * - a piece the manager already has for (@owner_id, tag) keeps its id
- *   and its body and takes the record's volume, lifetime, age, sleep
- *   time and settled flag;
- * - a record without a piece becomes a new piece with no body
- *   (lrg_debris_manager_get_piece_body() gives %G_MAXUINT): the owner
- *   hands it the rebuilt body with lrg_debris_manager_rebind_piece()
- *   before the next lrg_debris_manager_update(), which removes pieces
- *   whose body is not in the dynamics world;
- * - a piece of @owner_id the block does not have is dropped with
- *   #LrgDebrisManager::piece-removed. Its body is not removed from the
- *   dynamics world: bodies are the owner's, which rebuilds them when it
- *   loads its own state.
+ * - a piece the manager already has for (@owner_id, tag) keeps its body
+ *   and takes the record's id, volume, lifetime, age, sleep time and
+ *   settled flag;
+ * - a record without a piece becomes a new piece under the record's id
+ *   with no body (lrg_debris_manager_get_piece_body() gives
+ *   %G_MAXUINT): the owner hands it the rebuilt body with
+ *   lrg_debris_manager_rebind_piece() before the next
+ *   lrg_debris_manager_update(), which removes pieces whose body is not
+ *   in the dynamics world;
+ * - a piece of @owner_id the block does not have is dropped. Its body
+ *   is not removed from the dynamics world: bodies are the owner's,
+ *   which rebuilds them when it loads its own state.
  *
- * Other owners' pieces are not touched. Bodies are never created,
- * removed or frozen here; a rebuilt body's rest (asleep, frozen) is
- * part of the owner's state.
+ * The ids are the sender's (0.24.1), and so is the id counter: the next
+ * piece gets the id the sender's next piece gets, unless a piece of
+ * another owner is above that. A piece of another owner that holds an
+ * id the block gives to @owner_id is renumbered above every id in use
+ * (the sender says the id is not that piece's; the block of its own
+ * owner gives it the right one). Nothing else of other owners' pieces
+ * changes. After the blocks of all owners of one moment are loaded, in
+ * any order, the manager holds the sender's pieces under the sender's
+ * ids: its #LrgSimStateful state is the sender's byte for byte, and its
+ * updates freeze, remove and evict in the sender's order.
  *
- * The piece budget (#LrgDebrisManager:max-pieces) counts every owner's
- * pieces and removes the oldest ids first, so two managers that hold
- * the same pieces of one owner but a different mix of others can still
- * evict differently: keep the budget above what a scene produces where
- * runs must stay equal.
+ * #LrgDebrisManager::piece-removed is emitted, after the whole load,
+ * for every id that no longer names the piece it named: dropped pieces
+ * and renumbered ones (whose bodies live on). Look a piece up again
+ * with lrg_debris_manager_find_piece(), not by an id from before the
+ * load.
+ *
+ * A version 1 block (0.18.0 to 0.24.0) has no ids and is loaded as
+ * those versions loaded it: a piece the manager has keeps its id, new
+ * pieces take the manager's next ids in the block's order, dropped
+ * pieces are announced one by one while they are still held, and the
+ * order among different owners' pieces is the order the blocks were
+ * loaded in.
+ *
+ * Bodies are never created, removed or frozen here; a rebuilt body's
+ * rest (asleep, frozen) is part of the owner's state.
  *
  * Returns: %TRUE when the records were loaded, %FALSE with
  *   %G_IO_ERROR_INVALID_DATA for a block that is truncated, garbled, of

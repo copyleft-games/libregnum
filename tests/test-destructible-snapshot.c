@@ -664,7 +664,7 @@ test_mesh_round_trip (void)
 	{
 		g_autoptr(GBytes) intact = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (a.tower));
 		g_autoptr(GBytes) state = state_bytes (a.tower);
-		gsize             contacts_at = 8 + 4 + g_bytes_get_size (state) + 4 + 20 + 4;
+		gsize             contacts_at = 8 + 4 + g_bytes_get_size (state) + 4 + 24 + 4;
 		guint             n_falling = 99;
 		guint             n_static = 0;
 		gsize             contacts = mesh_contacts_size (intact, contacts_at, &n_falling, &n_static);
@@ -691,7 +691,7 @@ test_mesh_round_trip (void)
 	records = mesh_records (&a);
 	own_len = g_bytes_get_size (own);
 	records_len = g_bytes_get_size (records);
-	g_assert_cmpuint (records_len, ==, 12 + 37 * pieces + 8);
+	g_assert_cmpuint (records_len, ==, 16 + 41 * pieces + 8);
 	g_assert_cmpuint (read_u32 (snapshot, 0), ==, 0x534d524cu);
 	g_assert_cmpuint (read_u32 (snapshot, 4), ==, 2);
 	g_assert_cmpuint (read_u32 (snapshot, 8), ==, own_len);

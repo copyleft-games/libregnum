@@ -448,10 +448,11 @@ fnv64 (const guint8 *data,
 }
 
 /* owner_block:
- * A hand-made owner block of @n records (tag, volume, lifetime, age,
- * sleep time, settled per record in @v, six doubles each) with a
- * correct checksum: for records that are well-formed but make no
- * sense. */
+ * A hand-made owner block in the version 1 layout (0.18.0 to 0.24.0: no
+ * ids) of @n records (tag, volume, lifetime, age, sleep time, settled
+ * per record in @v, six doubles each) with a correct checksum: for
+ * records that are well-formed but make no sense. Version 2's own
+ * hostile blocks are in tests/test-debris-order.c. */
 static GBytes *
 owner_block (guint32        magic,
              guint32        version,
@@ -483,13 +484,47 @@ owner_block (guint32        magic,
 
 #define OWNER_MAGIC (0x4f44524cu)
 
-/* The records of one owner travel from a manager to another: ages,
- * sleep times, settled flags, lifetimes and volumes arrive, ids and
- * bodies stay local, other owners are left alone, and the rollback
- * state's layout does not change. */
-static void
-test_owner_round_trip (void)
+/* owner_plain:
+ * The block 0.18.0 to 0.24.0 wrote for the same pieces: a version 2
+ * block (16 bytes, 41 a piece, checksum) without its id counter and its
+ * ids, as version 1 (12 bytes, 37 a piece, checksum). */
+static GBytes *
+owner_plain (GBytes *block)
 {
+	GByteArray   *out = g_byte_array_new ();
+	gsize         n = 0;
+	const guint8 *d = g_bytes_get_data (block, &n);
+	guint32       count;
+	guint64       sum;
+	guint8        tail[8];
+	guint         i;
+
+	g_assert_cmpuint (n, >=, 24);
+	g_assert_cmpuint (d[4], ==, 2);
+	count = (guint32) d[8] | ((guint32) d[9] << 8) | ((guint32) d[10] << 16) | ((guint32) d[11] << 24);
+	g_assert_cmpuint (n, ==, 16 + 41 * (gsize) count + 8);
+	g_byte_array_append (out, d, 12);
+	out->data[4] = 1;
+	for (i = 0; i < count; i++)
+		g_byte_array_append (out, d + 16 + 41 * (gsize) i + 4, 37);
+	sum = fnv64 (out->data, out->len);
+	for (i = 0; i < 8; i++)
+		tail[i] = (guint8) (sum >> (8 * i));
+	g_byte_array_append (out, tail, 8);
+	return g_byte_array_free_to_bytes (out);
+}
+
+/* The records of one owner travel from a manager to another: ages,
+ * sleep times, settled flags, lifetimes and volumes arrive, bodies stay
+ * local, and the rollback state's layout does not change. With a
+ * version 2 block (0.24.1) the pieces arrive under the sender's ids and
+ * another owner's piece on one of those ids is renumbered; with a
+ * version 1 block (@data non-NULL: what 0.18.0 to 0.24.0 wrote) ids stay
+ * local and other owners are left alone, as it was. */
+static void
+test_owner_round_trip (gconstpointer data)
+{
+	gboolean                    plain = data != NULL;
 	g_autoptr(LrgDebrisManager) a = lrg_debris_manager_new ();
 	g_autoptr(LrgDebrisManager) b = lrg_debris_manager_new ();
 	g_autoptr(GBytes)           block = NULL;
@@ -517,14 +552,30 @@ test_owner_round_trip (void)
 	block = lrg_debris_manager_save_owner (a, "wall");
 	state_after = save (a);
 	g_assert_true (g_bytes_equal (state_before, state_after));
-	/* header 12 + 3 records of 37 + checksum 8 */
-	g_assert_cmpuint (g_bytes_get_size (block), ==, 12 + 3 * 37 + 8);
+	/* header 16 + 3 records of 41 + checksum 8 */
+	g_assert_cmpuint (g_bytes_get_size (block), ==, 16 + 3 * 41 + 8);
+	if (plain)
+	{
+		GBytes *old = owner_plain (block);
+
+		g_bytes_unref (block);
+		block = old;
+		/* header 12 + 3 records of 37 + checksum 8 */
+		g_assert_cmpuint (g_bytes_get_size (block), ==, 12 + 3 * 37 + 8);
+	}
 	g_assert_true (lrg_debris_manager_check_owner_state (block, &count, &error));
 	g_assert_no_error (error);
 	g_assert_cmpuint (count, ==, 3);
 	g_assert_true (lrg_debris_manager_check_owner_state (block, NULL, NULL));
 	/* the same pieces twice give the same bytes */
 	again = lrg_debris_manager_save_owner (a, "wall");
+	if (plain)
+	{
+		GBytes *old = owner_plain (again);
+
+		g_bytes_unref (again);
+		again = old;
+	}
 	g_assert_true (g_bytes_equal (block, again));
 
 	/* b: another history (other ids), nothing of "wall" yet */
@@ -540,8 +591,9 @@ test_owner_round_trip (void)
 
 		piece = lrg_debris_manager_find_piece (b, "wall", 10 + i);
 		g_assert_cmpuint (piece, !=, 0);
-		/* new pieces: after everything b had, oldest first, no body */
-		g_assert_cmpuint (piece, ==, 8 + i);
+		/* new pieces, no body. Version 1: after everything b had, oldest
+		 * first. Version 2: under a's ids (1, 3, 4) */
+		g_assert_cmpuint (piece, ==, plain ? 8 + i : in_a);
 		g_assert_cmpuint (lrg_debris_manager_get_piece_body (b, piece), ==, G_MAXUINT);
 		g_assert_cmpstr (lrg_debris_manager_get_piece_owner (b, piece), ==, "wall");
 		g_assert_cmpfloat (lrg_debris_manager_get_piece_age (b, piece), ==,
@@ -551,19 +603,47 @@ test_owner_round_trip (void)
 		g_assert_cmpfloat (lrg_debris_manager_get_piece_fade (b, piece), ==,
 		                   lrg_debris_manager_get_piece_fade (a, in_a));
 	}
-	g_assert_cmpfloat (lrg_debris_manager_get_piece_age (b, 8), ==, 0.875);
-	g_assert_cmpfloat (lrg_debris_manager_get_piece_age (b, 10), ==, 0.125);
+	g_assert_cmpfloat (lrg_debris_manager_get_piece_age (b, plain ? 8 : 1), ==, 0.875);
+	g_assert_cmpfloat (lrg_debris_manager_get_piece_age (b, plain ? 10 : 4), ==, 0.125);
 	/* the owner hands each piece its rebuilt body */
-	g_assert_true (lrg_debris_manager_rebind_piece (b, 8, 41));
-	g_assert_cmpuint (lrg_debris_manager_get_piece_body (b, 8), ==, 41);
-	/* the other owner's pieces were not touched, and what b now holds
-	 * for "wall" is what a holds */
+	g_assert_true (lrg_debris_manager_rebind_piece (b, plain ? 8 : 1, 41));
+	g_assert_cmpuint (lrg_debris_manager_get_piece_body (b, plain ? 8 : 1), ==, 41);
+	/* the other owner's records and bodies were not touched, and what b
+	 * now holds for "wall" is what a holds. Version 1: the other owner's
+	 * ids neither. Version 2: its pieces on the ids the block gave to
+	 * "wall" (1, 3, 4: tags 0, 2, 3) moved above every id in use (8, 9,
+	 * 10), and the next piece comes after them */
 	{
 		g_autoptr(GBytes) other_after = lrg_debris_manager_save_owner (b, "tower");
 		g_autoptr(GBytes) arrived = lrg_debris_manager_save_owner (b, "wall");
+		g_autoptr(GBytes) other_plain = owner_plain (other);
+		g_autoptr(GBytes) other_after_plain = owner_plain (other_after);
+		g_autoptr(GBytes) arrived_plain = owner_plain (arrived);
+		g_autoptr(GBytes) sent = lrg_debris_manager_save_owner (a, "wall");
+		g_autoptr(GBytes) sent_plain = owner_plain (sent);
+		static const guint moved[7] = { 8, 2, 9, 10, 5, 6, 7 };
 
-		g_assert_true (g_bytes_equal (other, other_after));
-		g_assert_true (g_bytes_equal (block, arrived));
+		/* (version 1 terms: the blocks now carry the manager's counter,
+		 * which the three new pieces moved) */
+		g_assert_true (g_bytes_equal (other_plain, other_after_plain) == plain);
+		g_assert_false (g_bytes_equal (other, other_after));
+		g_assert_true (g_bytes_equal (sent_plain, arrived_plain));
+		for (i = 0; i < 7; i++)
+		{
+			piece = lrg_debris_manager_find_piece (b, "tower", i);
+			g_assert_cmpuint (piece, ==, plain ? i + 1 : moved[i]);
+			g_assert_cmpuint (lrg_debris_manager_get_piece_body (b, piece), ==, 900 + i);
+		}
+		if (!plain)
+		{
+			/* the same records for the three that moved, apart from
+			 * their ids: tags 1, 4, 5, 6 come first now (ids 2, 5, 6, 7) */
+			g_assert_cmpuint (g_bytes_get_size (other_plain), ==, g_bytes_get_size (other_after_plain));
+			g_assert_cmpfloat (lrg_debris_manager_get_piece_volume (b, 8), ==, 1.0);
+			g_assert_cmpfloat (lrg_debris_manager_get_piece_age (b, 9), ==, 0.0);
+		}
+		g_assert_cmpuint (lrg_debris_manager_add_piece (b, 7, 1.0, 1.0, "next", 0), ==, 11);
+		g_assert_true (lrg_debris_manager_remove_piece (b, 11, FALSE));
 	}
 	/* and both age alike from here */
 	lrg_debris_manager_update (a, 0.5, NULL);
@@ -571,8 +651,10 @@ test_owner_round_trip (void)
 	{
 		g_autoptr(GBytes) in_a = lrg_debris_manager_save_owner (a, "wall");
 		g_autoptr(GBytes) in_b = lrg_debris_manager_save_owner (b, "wall");
+		g_autoptr(GBytes) plain_a = owner_plain (in_a);
+		g_autoptr(GBytes) plain_b = owner_plain (in_b);
 
-		g_assert_true (g_bytes_equal (in_a, in_b));
+		g_assert_true (g_bytes_equal (plain_a, plain_b));
 	}
 }
 
@@ -597,7 +679,7 @@ test_owner_unknown (void)
 	lrg_debris_manager_add_piece (m, add_ball (dyn, 2.0f, 1.0f), 1.0, 0.0, "barrel", 0);
 
 	empty = lrg_debris_manager_save_owner (m, "nobody");
-	g_assert_cmpuint (g_bytes_get_size (empty), ==, 12 + 8);
+	g_assert_cmpuint (g_bytes_get_size (empty), ==, 16 + 8);
 	g_assert_true (lrg_debris_manager_check_owner_state (empty, &count, &error));
 	g_assert_no_error (error);
 	g_assert_cmpuint (count, ==, 0);
@@ -620,11 +702,13 @@ test_owner_unknown (void)
 	g_assert_true (body_exists (dyn, body));
 	g_assert_cmpuint (lrg_debris_manager_find_piece (m, "barrel", 0), !=, 0);
 
-	/* crate's old records for an owner the manager does not know */
+	/* crate's old records for an owner the manager does not know: a new
+	 * piece under the id the block names (crate's, 1), no body */
 	g_assert_true (lrg_debris_manager_load_owner (m, "stranger", full, &error));
 	g_assert_no_error (error);
-	g_assert_cmpuint (lrg_debris_manager_find_piece (m, "stranger", 0), ==, 3);
-	g_assert_cmpuint (lrg_debris_manager_get_piece_body (m, 3), ==, G_MAXUINT);
+	g_assert_cmpuint (lrg_debris_manager_find_piece (m, "stranger", 0), ==, 1);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_body (m, 1), ==, G_MAXUINT);
+	g_assert_cmpuint (lrg_debris_manager_find_piece (m, "barrel", 0), ==, 2);
 	/* nobody rebinds it: the next update finds no body and removes it */
 	lrg_debris_manager_update (m, 1.0 / 60.0, NULL);
 	g_assert_cmpuint (lrg_debris_manager_find_piece (m, "stranger", 0), ==, 0);
@@ -633,11 +717,16 @@ test_owner_unknown (void)
 }
 
 /* A load onto a manager that already has pieces for that owner: the
- * same tags keep their id and body and take the record; tags the block
- * does not have are dropped; tags only the block has are created. */
+ * same tags keep their body and take the record; tags the block does
+ * not have are dropped; tags only the block has are created. Version 2:
+ * every piece ends up under the block's id, and the other owner's piece
+ * that sat on one of them is renumbered. Version 1 (@data non-NULL):
+ * the same tags keep their id, new pieces take the next ids, the other
+ * owner's piece is as it was. */
 static void
-test_owner_merge (void)
+test_owner_merge (gconstpointer data)
 {
+	gboolean                    plain = data != NULL;
 	g_autoptr(LrgDebrisManager) src = lrg_debris_manager_new ();
 	g_autoptr(LrgDebrisManager) dst = lrg_debris_manager_new ();
 	g_autoptr(GBytes)           block = NULL;
@@ -652,6 +741,13 @@ test_owner_merge (void)
 	lrg_debris_manager_add_piece (src, 12, 3.0, 6.0, "house", 2);
 	lrg_debris_manager_update (src, 1.0, NULL);
 	block = lrg_debris_manager_save_owner (src, "house");
+	if (plain)
+	{
+		GBytes *old = owner_plain (block);
+
+		g_bytes_unref (block);
+		block = old;
+	}
 
 	/* the receiver: tags 0 and 3 of "house" (new), another owner between */
 	g_assert_cmpuint (lrg_debris_manager_add_piece (dst, 70, 9.0, 1.0, "house", 0), ==, 1);
@@ -662,21 +758,56 @@ test_owner_merge (void)
 	g_assert_no_error (error);
 	g_signal_handlers_disconnect_by_func (dst, G_CALLBACK (count_removed), &removed);
 
-	/* tag 0 is gone; tag 3 kept id 3 and body 71 with the sender's record */
-	g_assert_cmpuint (removed, ==, 1);
-	g_assert_false (lrg_debris_manager_has_piece (dst, 1));
-	g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "house", 3), ==, 3);
-	g_assert_cmpuint (lrg_debris_manager_get_piece_body (dst, 3), ==, 71);
-	g_assert_cmpfloat (lrg_debris_manager_get_piece_age (dst, 3), ==, 2.0);
-	g_assert_cmpfloat (lrg_debris_manager_get_piece_volume (dst, 3), ==, 2.0);
-	/* tags 1 and 2 are new, in the block's order, without bodies */
-	g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "house", 1), ==, 4);
-	g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "house", 2), ==, 5);
-	g_assert_cmpuint (lrg_debris_manager_get_piece_body (dst, 4), ==, G_MAXUINT);
-	g_assert_cmpfloat (lrg_debris_manager_get_piece_age (dst, 5), ==, 1.0);
-	/* the shed's piece is as it was */
-	g_assert_cmpuint (lrg_debris_manager_get_piece_body (dst, 2), ==, 80);
-	g_assert_cmpfloat (lrg_debris_manager_get_piece_volume (dst, 2), ==, 9.0);
+	if (plain)
+	{
+		/* tag 0 is gone; tag 3 kept id 3 and body 71 with the sender's record */
+		g_assert_cmpuint (removed, ==, 1);
+		g_assert_false (lrg_debris_manager_has_piece (dst, 1));
+		g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "house", 3), ==, 3);
+		g_assert_cmpuint (lrg_debris_manager_get_piece_body (dst, 3), ==, 71);
+		g_assert_cmpfloat (lrg_debris_manager_get_piece_age (dst, 3), ==, 2.0);
+		g_assert_cmpfloat (lrg_debris_manager_get_piece_volume (dst, 3), ==, 2.0);
+		/* tags 1 and 2 are new, in the block's order, without bodies */
+		g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "house", 1), ==, 4);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "house", 2), ==, 5);
+		g_assert_cmpuint (lrg_debris_manager_get_piece_body (dst, 4), ==, G_MAXUINT);
+		g_assert_cmpfloat (lrg_debris_manager_get_piece_age (dst, 5), ==, 1.0);
+		/* the shed's piece is as it was */
+		g_assert_cmpuint (lrg_debris_manager_get_piece_body (dst, 2), ==, 80);
+		g_assert_cmpfloat (lrg_debris_manager_get_piece_volume (dst, 2), ==, 9.0);
+	}
+	else
+	{
+		/* the sender's ids: tag 1 is 1, tag 3 is 2, tag 2 is 3. Announced:
+		 * tag 0 (dropped), the shed's piece (it sat on 2: now 4, past the
+		 * sender's counter) and tag 3 (renumbered 3 -> 2) */
+		g_assert_cmpuint (removed, ==, 3);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "house", 0), ==, 0);
+		/* tag 3 kept body 71 and took the sender's record and id */
+		g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "house", 3), ==, 2);
+		g_assert_cmpuint (lrg_debris_manager_get_piece_body (dst, 2), ==, 71);
+		g_assert_cmpfloat (lrg_debris_manager_get_piece_age (dst, 2), ==, 2.0);
+		g_assert_cmpfloat (lrg_debris_manager_get_piece_volume (dst, 2), ==, 2.0);
+		/* tags 1 and 2 are new, without bodies */
+		g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "house", 1), ==, 1);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "house", 2), ==, 3);
+		g_assert_cmpuint (lrg_debris_manager_get_piece_body (dst, 1), ==, G_MAXUINT);
+		g_assert_cmpfloat (lrg_debris_manager_get_piece_age (dst, 3), ==, 1.0);
+		/* the shed's piece: another id, nothing else */
+		g_assert_cmpuint (lrg_debris_manager_find_piece (dst, "shed", 3), ==, 4);
+		g_assert_cmpuint (lrg_debris_manager_get_piece_body (dst, 4), ==, 80);
+		g_assert_cmpfloat (lrg_debris_manager_get_piece_volume (dst, 4), ==, 9.0);
+		/* what "house" holds is the sender's block, id for id (the
+		 * counter aside, which is past the shed's piece here) */
+		{
+			g_autoptr(GBytes) got = lrg_debris_manager_save_owner (dst, "house");
+			gsize             n = g_bytes_get_size (block);
+
+			g_assert_cmpuint (g_bytes_get_size (got), ==, n);
+			g_assert_cmpmem ((const guint8 *) g_bytes_get_data (got, NULL) + 16, n - 24,
+			                 (const guint8 *) g_bytes_get_data (block, NULL) + 16, n - 24);
+		}
+	}
 	g_assert_cmpuint (lrg_debris_manager_get_piece_count (dst), ==, 4);
 
 	/* the same records as the sender's, whatever the id order here; a
@@ -690,6 +821,13 @@ test_owner_merge (void)
 		g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (dst)), ==, sum);
 	}
 	arrived = lrg_debris_manager_save_owner (dst, "house");
+	if (plain)
+	{
+		GBytes *old = owner_plain (arrived);
+
+		g_bytes_unref (arrived);
+		arrived = old;
+	}
 	g_assert_cmpuint (g_bytes_get_size (arrived), ==, g_bytes_get_size (block));
 }
 
@@ -778,14 +916,14 @@ test_owner_hostile (void)
 		/* tag, volume, lifetime, age, sleep time, settled */
 		gdouble           v[12] = { 4, 1.0, 5.0, 0.5, 0.0, 0,   5, 2.0, 5.0, 0.5, 0.25, 1 };
 		guint32           magic = OWNER_MAGIC;
-		guint32           version = LRG_DEBRIS_OWNER_STATE_VERSION;
+		guint32           version = 1;
 		guint32           claimed = 2;
 		g_autoptr(GBytes) bad = NULL;
 
 		switch (variant)
 		{
 		case 0: magic ^= 1; break;                 /* another magic */
-		case 1: version++; break;                  /* a later version */
+		case 1: version = LRG_DEBRIS_OWNER_STATE_VERSION + 1; break;   /* a later version */
 		case 2: claimed = 3; break;                /* more than it holds */
 		case 3: claimed = 0xffffffffu; break;      /* an impossible count */
 		case 4: v[6] = 4; break;                   /* a tag twice */
@@ -804,7 +942,7 @@ test_owner_hostile (void)
 	/* the control: the hand-made block without a fault loads */
 	{
 		const gdouble     v[12] = { 4, 1.0, 5.0, 0.5, 0.0, 0,   5, 2.0, 5.0, 0.5, 0.25, 1 };
-		g_autoptr(GBytes) good = owner_block (OWNER_MAGIC, LRG_DEBRIS_OWNER_STATE_VERSION, 2, 2, v);
+		g_autoptr(GBytes) good = owner_block (OWNER_MAGIC, 1, 2, 2, v);
 
 		g_assert_true (lrg_debris_manager_load_owner (m, "w", good, &error));
 		g_assert_no_error (error);
@@ -828,9 +966,11 @@ main (int   argc,
 	g_test_add_func ("/destruction/debris/owner-and-clear", test_owner_and_clear);
 	g_test_add_func ("/destruction/debris/state", test_state);
 	g_test_add_func ("/destruction/debris/state-inconsistent", test_state_inconsistent);
-	g_test_add_func ("/destruction/debris/owner-round-trip", test_owner_round_trip);
+	g_test_add_data_func ("/destruction/debris/owner-round-trip", NULL, test_owner_round_trip);
+	g_test_add_data_func ("/destruction/debris/owner-round-trip-version-1", GINT_TO_POINTER (1), test_owner_round_trip);
 	g_test_add_func ("/destruction/debris/owner-unknown", test_owner_unknown);
-	g_test_add_func ("/destruction/debris/owner-merge", test_owner_merge);
+	g_test_add_data_func ("/destruction/debris/owner-merge", NULL, test_owner_merge);
+	g_test_add_data_func ("/destruction/debris/owner-merge-version-1", GINT_TO_POINTER (1), test_owner_merge);
 	g_test_add_func ("/destruction/debris/owner-hostile", test_owner_hostile);
 
 	return g_test_run ();

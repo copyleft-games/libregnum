@@ -94,6 +94,18 @@ lrg_mmo_destruction_replica_get_zone (LrgMmoDestructionReplica *self);
  * back as it was. A refused page changes nothing: not the world, not
  * the revisions, not the sequence.
  *
+ * A page of version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS may
+ * carry one part of a snapshot sent in parts (0.24.1). A part at offset
+ * 0 starts a transfer and drops the one that was open (the replica
+ * holds one at a time); a later part must continue the open transfer
+ * exactly (same destructible, revision, tick, total size and checksum,
+ * at the offset reached), or the page is refused. The parts are only
+ * kept; with the last one the snapshot is checked against its checksum
+ * and loaded like any snapshot. Until then the destructible, its
+ * revision and what may be applied to it are unchanged. A removal or
+ * any other update of that destructible, and
+ * lrg_mmo_destruction_replica_reset(), drop the open transfer.
+ *
  * A page whose sequence was already applied (the acknowledgement was
  * lost and the server sent it again) succeeds without doing anything
  * and reports its sequence again.
@@ -183,7 +195,8 @@ lrg_mmo_destruction_replica_get_server_tick (LrgMmoDestructionReplica *self);
  * lrg_mmo_destruction_replica_reset:
  * @self: a replica
  *
- * Forgets every revision and the last sequence (a reconnect, a server
+ * Forgets every revision, the last sequence and the parts of a snapshot
+ * transfer that was not complete (a reconnect, a server
  * restart, a new stream). The world is not touched: put it back to the
  * level-load state first, with lrg_destruction_world_restore_all() or
  * by loading the level again.
@@ -213,5 +226,29 @@ lrg_mmo_destruction_replica_get_counters (LrgMmoDestructionReplica *self,
                                           guint64                  *events,
                                           guint64                  *snapshots,
                                           guint64                  *rejected);
+
+/**
+ * lrg_mmo_destruction_replica_get_transfer:
+ * @self: a replica
+ * @id: (out) (optional) (transfer none) (nullable): the destructible
+ *   whose snapshot is arriving in parts (owned by the replica, valid
+ *   until the next page or reset), or %NULL
+ * @received: (out) (optional): the bytes kept so far
+ * @total: (out) (optional): the snapshot's size
+ *
+ * Reports the snapshot transfer in parts that is open, if any (for a
+ * progress display, and to see that a reset dropped it). Nothing of an
+ * open transfer has been applied to the world.
+ *
+ * Returns: %TRUE while a transfer is open
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_mmo_destruction_replica_get_transfer (LrgMmoDestructionReplica  *self,
+                                          const gchar              **id,
+                                          guint64                   *received,
+                                          guint64                   *total);
 
 G_END_DECLS

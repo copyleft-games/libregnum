@@ -272,6 +272,188 @@ test_collider_dynamics (void)
 	fixture_clear (&f);
 }
 
+/* same_ids:
+ * Whether two lists of dynamics body ids are the same bodies. */
+static gboolean
+same_ids (GArray *a,
+          GArray *b)
+{
+	return a->len == b->len && (a->len == 0 || memcmp (a->data, b->data, (gsize) a->len * sizeof (guint)) == 0);
+}
+
+static void
+count_notify (GObject    *object,
+              GParamSpec *pspec,
+              gpointer    user_data)
+{
+	(*(guint *) user_data)++;
+}
+
+/* Immediate mode (0.24): a change is collision by the time the edit
+ * returns, without update() and without a budget; and a chunk's body is
+ * replaced exactly when its triangles changed, so what rests on the
+ * voxels is not woken by a notification that changes nothing. */
+static void
+test_collider_immediate (void)
+{
+	Fixture f;
+	g_autoptr(LrgVoxelCollider)  c = NULL;
+	g_autoptr(LrgDynamicsWorld)  dyn = lrg_dynamics_world_new ();
+	g_autoptr(LrgPhysicsShape)   box = lrg_physics_shape_new_box (0.5f, 0.5f, 0.5f);
+	g_autoptr(GArray)            before = NULL;
+	g_autoptr(GArray)            after = NULL;
+	gfloat    g[3] = { 0.0f, -9.81f, 0.0f };
+	gfloat    at[3] = { 5.0f, 2.0f, 5.0f };
+	gboolean  flag = TRUE;
+	gboolean  asleep = FALSE;
+	guint     notified = 0;
+	guint     body;
+	guint     triangles;
+	gint      i;
+
+	fixture_init (&f);
+	floor_slab (&f, 0, 40, 0, 16);
+	c = lrg_voxel_collider_new (f.world);
+	lrg_dynamics_world_set_gravity (dyn, g, NULL);
+
+	/* off by default; the property and the functions are one thing */
+	g_assert_false (lrg_voxel_collider_get_immediate (c));
+	g_object_get (c, "immediate", &flag, NULL);
+	g_assert_false (flag);
+	g_signal_connect (c, "notify::immediate", G_CALLBACK (count_notify), &notified);
+	g_assert_false (lrg_voxel_collider_is_idle (c));
+	/* turning it on builds what waits */
+	lrg_voxel_collider_set_immediate (c, TRUE);
+	g_assert_cmpuint (notified, ==, 1);
+	lrg_voxel_collider_set_immediate (c, TRUE);
+	g_assert_cmpuint (notified, ==, 1);
+	g_assert_true (lrg_voxel_collider_get_immediate (c));
+	g_object_get (c, "immediate", &flag, NULL);
+	g_assert_true (flag);
+	g_assert_true (lrg_voxel_collider_is_idle (c));
+	g_assert_cmpuint (lrg_voxel_collider_get_chunk_count (c), ==, 2);
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 8.5f, 8.5f), 1.0f, 1e-4);
+	g_assert_cmpuint (lrg_voxel_collider_update (c, 0), ==, 0);
+
+	/* a dynamics world: its bodies are there at once too */
+	lrg_voxel_collider_set_dynamics (c, dyn);
+	g_assert_true (lrg_voxel_collider_is_idle (c));
+	g_assert_cmpuint (lrg_dynamics_world_get_body_count (dyn), ==, 2);
+
+	/* an edit is collision when set_voxel() returns */
+	lrg_voxel_world_set_voxel (f.world, 8, 1, 8, f.stone);
+	g_assert_true (lrg_voxel_collider_is_idle (c));
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 8.5f, 8.5f), 2.0f, 1e-4);
+	g_assert_cmpuint (lrg_dynamics_world_get_body_count (dyn), ==, 2);
+
+	/* a box comes to rest and falls asleep on chunk 0 */
+	g_assert_true (lrg_dynamics_world_add_body (dyn, box, LRG_DYNAMICS_BODY_DYNAMIC, 1.0f, at, NULL, &body, NULL));
+	for (i = 0; i < 600 && !asleep; i++)
+	{
+		lrg_dynamics_world_step (dyn, 1.0f / 60.0f, NULL, NULL);
+		g_assert_true (lrg_dynamics_world_get_sleeping (dyn, body, &asleep, NULL));
+	}
+	g_assert_true (asleep);
+	before = lrg_dynamics_world_get_body_ids (dyn);
+	triangles = lrg_voxel_collider_get_triangle_count (c);
+
+	/* reports that change no triangle leave every body alone and the box
+	 * asleep: a chunk marked dirty (what the lighting does), a voxel that
+	 * is written as it is, an edit that touches only the other chunk and
+	 * reports this one as its neighbour, a non-collidable block */
+	lrg_voxel_world_mark_dirty (f.world, 0, 0, 0);
+	lrg_voxel_world_set_voxel (f.world, 3, 0, 3, f.stone);
+	lrg_voxel_world_set_voxel (f.world, 20, 5, 8, f.water);
+	g_assert_true (lrg_voxel_collider_is_idle (c));
+	g_assert_cmpuint (lrg_voxel_collider_get_triangle_count (c), ==, triangles);
+	after = lrg_dynamics_world_get_body_ids (dyn);
+	g_assert_true (same_ids (before, after));
+	g_assert_true (lrg_dynamics_world_get_sleeping (dyn, body, &asleep, NULL));
+	g_assert_true (asleep);
+	g_clear_pointer (&after, g_array_unref);
+
+	/* an edit of the other chunk, away from the border, replaces that
+	 * chunk's body and no other: the box sleeps on */
+	lrg_voxel_world_set_voxel (f.world, 36, 1, 8, f.stone);
+	after = lrg_dynamics_world_get_body_ids (dyn);
+	g_assert_false (same_ids (before, after));
+	g_assert_cmpuint (after->len, ==, before->len);
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 36.5f, 8.5f), 2.0f, 1e-4);
+	g_assert_true (lrg_dynamics_world_get_sleeping (dyn, body, &asleep, NULL));
+	g_assert_true (asleep);
+	g_clear_pointer (&after, g_array_unref);
+	g_clear_pointer (&before, g_array_unref);
+
+	/* an edit of the chunk it lies on replaces that body: it wakes */
+	lrg_voxel_world_set_voxel (f.world, 12, 1, 12, f.stone);
+	g_assert_true (lrg_dynamics_world_get_sleeping (dyn, body, &asleep, NULL));
+	g_assert_false (asleep);
+
+	/* a batch over both chunks and a new one: all there when it ends,
+	 * nothing while it is open */
+	lrg_voxel_world_begin_batch (f.world);
+	lrg_voxel_world_set_voxel (f.world, 2, 1, 2, f.stone);
+	lrg_voxel_world_set_voxel (f.world, 34, 1, 2, f.stone);
+	lrg_voxel_world_set_voxel (f.world, 70, 0, 2, f.stone);
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 2.5f, 2.5f), 1.0f, 1e-4);
+	lrg_voxel_world_end_batch (f.world);
+	g_assert_true (lrg_voxel_collider_is_idle (c));
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 2.5f, 2.5f), 2.0f, 1e-4);
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 34.5f, 2.5f), 2.0f, 1e-4);
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 70.5f, 2.5f), 1.0f, 1e-4);
+	g_assert_cmpuint (lrg_voxel_collider_get_chunk_count (c), ==, 3);
+	g_assert_cmpuint (lrg_dynamics_world_get_body_count (dyn), ==, 4);
+
+	/* unloading a chunk drops its geometry and its body at once; a chunk
+	 * put there again (another object, whose revisions start anew) is
+	 * collision at once */
+	{
+		g_autoptr(LrgVoxelChunk) chunk = g_object_ref (lrg_voxel_world_get_chunk (f.world, 1, 0, 0));
+		g_autoptr(LrgVoxelChunk) copy = lrg_voxel_chunk_copy (chunk);
+
+		g_assert_true (lrg_voxel_world_remove_chunk (f.world, 1, 0, 0));
+		g_assert_true (lrg_voxel_collider_is_idle (c));
+		g_assert_cmpfloat (ray_down (c, 35.5f, 8.5f), <, 0.0f);
+		g_assert_cmpuint (lrg_voxel_collider_get_chunk_count (c), ==, 2);
+		g_assert_cmpuint (lrg_dynamics_world_get_body_count (dyn), ==, 3);
+		lrg_voxel_chunk_set (copy, 3, 1, 8, f.stone);
+		g_assert_true (lrg_voxel_world_insert_chunk (f.world, 1, 0, 0, copy));
+		g_assert_true (lrg_voxel_collider_is_idle (c));
+		g_assert_cmpfloat_with_epsilon (ray_down (c, 35.5f, 8.5f), 2.0f, 1e-4);
+		g_assert_cmpuint (lrg_voxel_collider_get_chunk_count (c), ==, 3);
+		g_assert_cmpuint (lrg_dynamics_world_get_body_count (dyn), ==, 4);
+	}
+
+	/* everything again (a block's collidable flag is no chunk change) */
+	lrg_voxel_block_registry_set_collidable (lrg_voxel_world_get_registry (f.world), f.stone, FALSE);
+	lrg_voxel_collider_rebuild_all (c);
+	g_assert_cmpuint (lrg_voxel_collider_get_chunk_count (c), ==, 0);
+	lrg_voxel_block_registry_set_collidable (lrg_voxel_world_get_registry (f.world), f.stone, TRUE);
+	lrg_voxel_collider_rebuild_all (c);
+	g_assert_cmpuint (lrg_voxel_collider_get_chunk_count (c), ==, 3);
+
+	/* off again (through the property): changes wait for update() */
+	g_object_set (c, "immediate", FALSE, NULL);
+	g_assert_cmpuint (notified, ==, 2);
+	g_assert_false (lrg_voxel_collider_get_immediate (c));
+	lrg_voxel_world_set_voxel (f.world, 8, 2, 8, f.stone);
+	g_assert_false (lrg_voxel_collider_is_idle (c));
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 8.5f, 8.5f), 2.0f, 1e-4);
+	lrg_voxel_collider_update (c, 0);
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 8.5f, 8.5f), 3.0f, 1e-4);
+	/* ... and in that mode a report replaces the body whatever it holds */
+	before = lrg_dynamics_world_get_body_ids (dyn);
+	lrg_voxel_world_mark_dirty (f.world, 0, 0, 0);
+	lrg_voxel_collider_update (c, 0);
+	after = lrg_dynamics_world_get_body_ids (dyn);
+	g_assert_false (same_ids (before, after));
+
+	lrg_voxel_collider_set_dynamics (c, NULL);
+	g_assert_cmpuint (lrg_dynamics_world_get_body_count (dyn), ==, 1);
+	g_clear_object (&c);
+	fixture_clear (&f);
+}
+
 /* ==========================================================================
  * AABB mover
  * ========================================================================== */
@@ -615,6 +797,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/physics/collider", test_collider);
 	g_test_add_func ("/voxel/physics/character-controller", test_collider_character_controller);
 	g_test_add_func ("/voxel/physics/dynamics", test_collider_dynamics);
+	g_test_add_func ("/voxel/physics/collider-immediate", test_collider_immediate);
 	g_test_add_func ("/voxel/physics/move-aabb", test_move_aabb);
 	g_test_add_func ("/voxel/physics/move-aabb-scaled", test_move_aabb_scaled);
 	g_test_add_func ("/voxel/physics/move-aabb-far", test_move_aabb_far);
