@@ -4,12 +4,14 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Base class of chunk generators.
+ * Base class of chunk generators, and the process-wide registry of named
+ * generator factories (`generator: NAME` in a .rvworld).
  */
 
 #include "config.h"
 
 #include "lrg-voxel-generator.h"
+#include "lrg-voxel-block-registry.h"
 
 typedef struct
 {
@@ -154,4 +156,149 @@ lrg_voxel_hash3 (gint    x,
 	h *= 0x846ca68bu;
 	h ^= h >> 16;
 	return h;
+}
+
+/* ==========================================================================
+ * Named generator factories
+ * ========================================================================== */
+
+/* FactoryEntry:
+ * One registered factory. Entries are refcounted (GAtomicRcBox) so a
+ * caller can drop the registry lock while the factory runs: replacing or
+ * unregistering the name only drops the registry's reference, and the
+ * destroy notify runs when the last running call returns. */
+typedef struct
+{
+	LrgVoxelGeneratorFactory factory;
+	gpointer                 user_data;
+	GDestroyNotify           destroy;
+} FactoryEntry;
+
+/* the registry: name -> FactoryEntry (one reference each); created on
+ * first use under the lock */
+static GMutex      factories_lock;
+static GHashTable *factories = NULL;
+
+/* factory_entry_clear:
+ * Runs the destroy notify of an entry's user data (the rc box frees the
+ * entry itself). */
+static void
+factory_entry_clear (gpointer data)
+{
+	FactoryEntry *entry = (FactoryEntry *) data;
+
+	if (entry->destroy != NULL)
+		entry->destroy (entry->user_data);
+}
+
+/* factory_entry_unref:
+ * Drops one reference; the hash table's value destroy function. */
+static void
+factory_entry_unref (gpointer data)
+{
+	g_atomic_rc_box_release_full (data, factory_entry_clear);
+}
+
+void
+lrg_voxel_generator_register_factory (const gchar              *name,
+                                      LrgVoxelGeneratorFactory  factory,
+                                      gpointer                  user_data,
+                                      GDestroyNotify            destroy)
+{
+	FactoryEntry *entry;
+	FactoryEntry *old = NULL;
+
+	g_return_if_fail (name != NULL && *name != '\0');
+	g_return_if_fail (factory != NULL);
+
+	entry = g_atomic_rc_box_new0 (FactoryEntry);
+	entry->factory = factory;
+	entry->user_data = user_data;
+	entry->destroy = destroy;
+
+	/* swap the entry in under the lock, but release the old one after
+	 * unlocking: its destroy notify is user code and may call back in */
+	g_mutex_lock (&factories_lock);
+	if (factories == NULL)
+		factories = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	old = (FactoryEntry *) g_hash_table_lookup (factories, name);
+	g_hash_table_replace (factories, g_strdup (name), entry);
+	g_mutex_unlock (&factories_lock);
+
+	if (old != NULL)
+		factory_entry_unref (old);
+}
+
+gboolean
+lrg_voxel_generator_unregister_factory (const gchar *name)
+{
+	gpointer key = NULL;
+	gpointer value = NULL;
+	gboolean found = FALSE;
+
+	g_return_val_if_fail (name != NULL, FALSE);
+
+	g_mutex_lock (&factories_lock);
+	if (factories != NULL)
+		found = g_hash_table_steal_extended (factories, name, &key, &value);
+	g_mutex_unlock (&factories_lock);
+
+	/* as in register: user code runs outside the lock */
+	if (found)
+	{
+		g_free (key);
+		factory_entry_unref (value);
+	}
+	return found;
+}
+
+LrgVoxelGenerator *
+lrg_voxel_generator_new_from_factory (const gchar            *name,
+                                      LrgVoxelBlockRegistry  *registry,
+                                      const gchar            *recipe,
+                                      guint32                 seed,
+                                      const gchar            *base_dir,
+                                      GError                **error)
+{
+	FactoryEntry      *entry = NULL;
+	LrgVoxelGenerator *gen;
+	GError            *local = NULL;
+
+	g_return_val_if_fail (name != NULL, NULL);
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (registry), NULL);
+	g_return_val_if_fail (base_dir != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	/* --- look the name up and hold a reference to its entry --- */
+	g_mutex_lock (&factories_lock);
+	if (factories != NULL)
+		entry = (FactoryEntry *) g_hash_table_lookup (factories, name);
+	if (entry != NULL)
+		g_atomic_rc_box_acquire (entry);
+	g_mutex_unlock (&factories_lock);
+
+	if (entry == NULL)
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_UNSUPPORTED,
+		             "no voxel generator factory named '%s' is registered "
+		             "(the game module that defines it may need to be loaded, e.g. lrgeditor --module)",
+		             name);
+		return NULL;
+	}
+
+	/* --- run the factory without the lock (it may be slow or reenter) --- */
+	gen = entry->factory (registry, recipe, seed, base_dir, entry->user_data, &local);
+	factory_entry_unref (entry);
+
+	if (gen == NULL)
+	{
+		if (local == NULL)
+			g_set_error (&local, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_FAILED,
+			             "voxel generator factory '%s' returned no generator", name);
+		g_propagate_error (error, local);
+		return NULL;
+	}
+	/* a factory that also set an error while succeeding: keep the result */
+	g_clear_error (&local);
+	return gen;
 }

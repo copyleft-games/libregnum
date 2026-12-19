@@ -170,6 +170,40 @@ ores:
 
 Loading is all or nothing. The recipe is parsed into a scratch generator and copied over only when every key is valid: unknown keys, bad ranges, unknown blocks, wrong types and a generator other than =noise= all fail with =LRG_VOXEL_ERROR_PARSE=, leaving the settings as they were. An unreadable file fails with =LRG_VOXEL_ERROR_IO=. Stamps are code only (they are volumes), and loading a recipe keeps them.
 
+** Generator factories
+:PROPERTIES:
+:CUSTOM_ID: voxel-generator-factories
+:END:
+Since 0.24 a generator class that lives outside libregnum (a game's own =LrgVoxelGenerator= subclass) can be named from a =.rvworld= with =generator: NAME= ([[file:components-levels.org::#voxel-rvworld][.rvworld format]]). Code registers a factory under that name in a process-wide, thread-safe registry:
+
+| Function / type | Use |
+|-----------------+-----|
+| =LrgVoxelGeneratorFactory= | =LrgVoxelGenerator *(*) (LrgVoxelBlockRegistry *registry, const gchar *recipe, guint32 seed, const gchar *base_dir, gpointer user_data, GError **error)=: returns a new generator (transfer full) or %NULL with =error= set |
+| =lrg_voxel_generator_register_factory (name, factory, user_data, destroy)= | registers =name=; registering a name again replaces the earlier factory (its =destroy= runs) |
+| =lrg_voxel_generator_unregister_factory (name)= | removes it; %TRUE when it was registered |
+| =lrg_voxel_generator_new_from_factory (name, registry, recipe, seed, base_dir, error)= | runs the factory of =name=; an unknown name fails with =LRG_VOXEL_ERROR_UNSUPPORTED=, a factory returning %NULL without an error with =LRG_VOXEL_ERROR_FAILED= |
+
+- *Arguments:* =registry= is the world's block registry (already filled from the =.rvworld='s =blocks:=); =recipe= the resolved =recipe:= path or %NULL (a factory may read its own recipe format there, or ignore it); =seed= the =.rvworld='s =seed:= or 0; =base_dir= the =.rvworld='s directory, for any other file the factory wants to find beside it.
+- *Seeding:* the factory applies the seed (=lrg_voxel_generator_set_seed()= or its own seeding). The loader does not touch the returned generator.
+- *Threads:* the registry is guarded by a mutex. Entries are reference counted: a factory runs without the lock held, and replacing or unregistering its name while it runs delays the =destroy= notify until the call returns. A factory may itself register or unregister factories.
+- *Who registers:* a game registers its factories before it loads levels; a game module registers them from its editor hook too (=LRG_DEFINE_GAME_MODULE_EDITOR=, run by =lrgeditor --module SO= before any project or level is opened), so the editor can open the game's worlds ([[file:../../editor/voxel-tools.org::#editor-voxel-generator-modules][Voxel tools: worlds with a game's generator]]).
+
+#+begin_src c
+static LrgVoxelGenerator *
+my_terrain_factory (LrgVoxelBlockRegistry  *registry,
+                    const gchar            *recipe,
+                    guint32                 seed,
+                    const gchar            *base_dir,
+                    gpointer                user_data,
+                    GError                **error)
+{
+	/* MY_TYPE_TERRAIN derives LrgVoxelGenerator */
+	return LRG_VOXEL_GENERATOR (g_object_new (MY_TYPE_TERRAIN, "seed", seed, NULL));
+}
+
+lrg_voxel_generator_register_factory ("my-terrain", my_terrain_factory, NULL, NULL);
+#+end_src
+
 ** Determinism
 :PROPERTIES:
 :CUSTOM_ID: voxel-generator-determinism
@@ -197,3 +231,4 @@ Loading is all or nothing. The recipe is parsed into a scratch generator and cop
 - *Fast paths:* the empty-sky and solid-underground cases.
 - *Recipes:* thirteen malformed recipes that change nothing, and missing files.
 - *Hash:* distribution.
+- *Generator factories:* a =.rvworld= with =generator: test-flat= and =seed: 5= streams chunks from the factory's generator, and the factory sees the seed, the resolved recipe and the file's directory (seed 0 and no recipe when absent); unknown names, re-registering (old data freed), unregistering, a factory failing without an error, and =lrg_voxel_generator_new_from_factory()= called directly (=/voxel/generator/factory-rvworld=, =/voxel/generator/factory-direct=).
