@@ -727,15 +727,19 @@ make_snapshot (LrgVoxelRenderer *self,
 }
 
 /* stop_workers:
- * Waits for the pool (jobs not started are dropped), frees every result
- * and queues the chunks that were in flight again. */
+ * Waits for the pool to finish every job it was given, frees every result
+ * and queues the chunks that were in flight again. The pool is not freed
+ * with immediate TRUE: GLib then drops jobs without running or freeing
+ * them (the queued ones, and one a thread took just before the stop, which
+ * no item free function sees), and each job owns its snapshot. At most two
+ * jobs per worker are in flight, so the wait is short. */
 static void
 stop_workers (LrgVoxelRenderer *self)
 {
 	MeshJob *job;
 
 	if (self->pool != NULL)
-		g_thread_pool_free (g_steal_pointer (&self->pool), TRUE, TRUE);
+		g_thread_pool_free (g_steal_pointer (&self->pool), FALSE, TRUE);
 	if (self->results != NULL)
 	{
 		while ((job = g_async_queue_try_pop (self->results)) != NULL)

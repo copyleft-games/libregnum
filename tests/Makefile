@@ -424,6 +424,7 @@ TEST_SOURCES := \
 	test-voxel-snapshot.c \
 	test-fire-system.c \
 	test-debris-manager.c \
+	test-debris-order.c \
 	test-destruction-effects.c \
 	test-stress-solver.c \
 	test-destructible-mesh.c \

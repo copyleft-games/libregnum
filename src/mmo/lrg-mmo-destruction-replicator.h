@@ -78,6 +78,59 @@ G_BEGIN_DECLS
 #define LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT (1)
 
 /**
+ * LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS:
+ *
+ * The version number of a page that carries a part of a snapshot (an
+ * update of kind %LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART). The page
+ * layout is that of version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION; the
+ * other number makes a replica older than 0.24.1 refuse the page whole
+ * instead of misreading it. A replicator writes it only with
+ * #LrgMmoDestructionReplicator:split-snapshots on, and only on the pages
+ * that carry a part; every other page stays version 2, byte for byte.
+ * A replica of 0.24.1 or later accepts both.
+ *
+ * Since: 0.24
+ */
+#define LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS (3)
+
+/**
+ * LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART:
+ *
+ * Update kind, only in pages of version
+ * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS: the payload is a header
+ * of %LRG_MMO_DESTRUCTION_PART_HEADER_BYTES bytes followed by a slice of
+ * a destructible's snapshot that is too large for one page. The update's
+ * base is 0 and its revision is the snapshot's. The replica keeps the
+ * slices and loads the snapshot, whole, when the last one arrives.
+ *
+ * Since: 0.24
+ */
+#define LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART (2)
+
+/**
+ * LRG_MMO_DESTRUCTION_PART_HEADER_BYTES:
+ *
+ * The size of the header a snapshot part's payload starts with, all
+ * little-endian: magic `LRSP` (u32 0x5053524c), flags (u32, 0), the
+ * server tick the snapshot was taken at (u64), the offset of this slice
+ * in the snapshot (u64), the snapshot's total size (u64) and the 64-bit
+ * FNV-1a of the whole snapshot (u64).
+ *
+ * Since: 0.24
+ */
+#define LRG_MMO_DESTRUCTION_PART_HEADER_BYTES (40)
+
+/**
+ * LRG_MMO_DESTRUCTION_PART_MAGIC:
+ *
+ * The first four bytes of a snapshot part's header, `LRSP`, as a
+ * little-endian u32.
+ *
+ * Since: 0.24
+ */
+#define LRG_MMO_DESTRUCTION_PART_MAGIC (0x5053524cu)
+
+/**
  * LRG_MMO_DESTRUCTION_MIN_BUDGET:
  *
  * The smallest page budget in bytes lrg_mmo_destruction_replicator_build_page()
@@ -322,6 +375,19 @@ lrg_mmo_destruction_replicator_set_focus (LrgMmoDestructionReplicator *self,
  * most #LrgMmoDestructionReplicator:max-snapshot-bytes plus 512 bytes).
  * A new viewer is taken to hold every destructible at revision 0.
  *
+ * With #LrgMmoDestructionReplicator:split-snapshots (0.24.1) there is no
+ * such exception: a snapshot that fits no page of this budget, or is
+ * larger than #LrgMmoDestructionReplicator:max-snapshot-bytes, travels
+ * as parts (%LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART) on consecutive
+ * pages, none over @budget. One transfer runs per viewer at a time; the
+ * bytes are those of the snapshot taken when the transfer started,
+ * whatever happens to the destructible meanwhile, and the viewer's
+ * baseline takes that snapshot's revision when the page with the last
+ * part is acknowledged. While it runs nothing else is sent for that
+ * destructible, and every second page serves the other destructibles
+ * first. The transfer ends early when the destructible leaves the
+ * world or the viewer's range, or the viewer is forgotten.
+ *
  * Do not call this from a handler of the world's destruction signals.
  *
  * Returns: (transfer full) (nullable): the page, or %NULL with
@@ -406,7 +472,8 @@ lrg_mmo_destruction_replicator_get_viewer_revision (LrgMmoDestructionReplicator 
  * @pages: (out) (optional): pages built (a pending page returned again
  *   is not counted)
  * @events: (out) (optional): damage event records placed on those pages
- * @snapshots: (out) (optional): snapshots placed on those pages
+ * @snapshots: (out) (optional): snapshots placed on those pages (one
+ *   sent in parts counts once, when its first part is placed)
  * @encodings: (out) (optional): snapshots serialized
  * @bytes: (out) (optional): the serialized size of those pages
  *

@@ -48,6 +48,25 @@ lrg_character_controller_set_world (controller, lrg_voxel_collider_get_mesh (col
 - *Dynamics:* with =set_dynamics()=, every chunk with geometry is also a static triangle-mesh body at the chunk's corner. Crates, ragdolls and voxel debris land on the voxels. Setting another world (or =NULL=) moves or removes the bodies.
 - *Queries:* =is_idle()=, =get_chunk_count()=, =get_triangle_count()=, =rebuild_all()=.
 
+*** Immediate mode (0.24.1)
+:PROPERTIES:
+:CUSTOM_ID: voxel-physics-collider-immediate
+:END:
+#+begin_src c
+g_autoptr(LrgVoxelCollider) collider = lrg_voxel_collider_new (world);
+lrg_voxel_collider_set_dynamics (collider, dynamics);
+lrg_voxel_collider_set_immediate (collider, TRUE);       /* or g_object_set (collider, "immediate", TRUE, NULL) */
+/* no lrg_voxel_collider_update() anywhere: is_idle() is always TRUE */
+#+end_src
+
+With =LrgVoxelCollider:immediate= (default =FALSE=) the collider rebuilds a changed, loaded or unloaded chunk and its six neighbours inside the world's notification, with no budget. When =lrg_voxel_world_set_voxel()= (outside a batch), =lrg_voxel_world_end_batch()=, =lrg_voxel_world_insert_chunk()= or =lrg_voxel_world_remove_chunk()= returns, the collision is current. Turning it on rebuilds what is pending; =update()= then finds nothing to do.
+
+- *A body is replaced exactly when its triangles changed.* In the default mode every queued chunk gets a new instance and a new static body, whatever it holds. A new body drops the contacts on the old one and wakes what rested there, so there the pile on the voxels depends on who reported a chunk and when: an edit reports its chunk's six neighbours, and the lighting reports (=lrg_voxel_world_mark_dirty()=) chunks whose light changed, at a moment its worker threads decide. In immediate mode a report that changes no triangle leaves the body, its contacts and its sleepers alone (it compares the content revisions of the chunk and its six neighbours with those the surface was last built from, and if they moved, the new triangles with the old ones). What lies on the voxels then depends on the voxels alone.
+- *Why:* two processes that hold the same voxels hold the same chunk bodies with the same history. That is what lets the receiver of an =LrgVoxelDestructible= replication snapshot continue a pile of rubble to the bit ([[file:../destruction/voxel.org::#voxel-snapshot][pieces in contact]]): set it on the server and on every client. The snapshot loader changes voxels, the collider rebuilds the chunks inside that, and the contact state goes onto bodies that stay.
+- *Cost:* the work happens at the edit instead of in a budgeted =update()=: one triangle build per reported chunk or neighbour whose content changed since it was last built (a batch over many chunks builds each once), and the triangles kept a second time to compare with (36 bytes each). *Edit in batches*: every =set_voxel()= outside a batch is a rebuild, and a level filled voxel by voxel with the mode already on is rebuilt once per voxel (turn it on after building, or build inside =lrg_voxel_world_begin_batch()= / =end_batch()=). A streamed world pays for each chunk as the streamer inserts it, on the main thread; such worlds usually want the default mode and a budget.
+- *Safety:* the rebuild reads the voxel world and never writes it, so no notification comes out of it and it cannot recurse; inside an open batch nothing is reported, so nothing is rebuilt until the batch ends. Notifications come on the thread that edits the world (the streamer integrates chunks and the lighting applies its results on the main thread; their workers only ever see snapshots), so the collider's thread is the world's. As with =update()=, do not edit voxels from inside a dynamics substep (a custom constraint's solver callbacks): bodies cannot be removed there. =pre-substep= and =post-substep= handlers are outside it and fine.
+- A block's =collidable= flag is not chunk content: after changing one call =rebuild_all()=, in either mode.
+
 =LrgVoxelWorldComponent= owns a collider and hands it the world3d physics ([[file:components-levels.org][components-levels.org]]).
 
 ** The AABB mover
@@ -107,6 +126,7 @@ The float functions are thin wrappers: they widen their arguments, call the doub
 | =lrg_voxel_collider_get_mesh()= | the collision scene |
 | =lrg_voxel_collider_set_dynamics()=, =lrg_voxel_collider_get_dynamics()= | static bodies in a dynamics world |
 | =lrg_voxel_collider_update()=, =lrg_voxel_collider_rebuild_all()=, =lrg_voxel_collider_is_idle()= | rebuilding |
+| =lrg_voxel_collider_set_immediate()=, =lrg_voxel_collider_get_immediate()=, property =immediate= | rebuild inside the world's notifications; bodies replaced only when their triangles changed (since 0.24.1) |
 | =lrg_voxel_collider_get_chunk_count()=, =lrg_voxel_collider_get_triangle_count()= | statistics |
 
 ** Tests
@@ -117,6 +137,7 @@ The float functions are thin wrappers: they widen their arguments, call the doub
 
 - *Surfaces:* counts (a voxel, a merged bar, water beside stone, absent chunks), outward winding, faces across a chunk border, scale and local coordinates.
 - *Collider:* ray casts before and after edits, budgets, unloading.
+- *Immediate mode* (=collider-immediate=): the property and its functions; idle and current after turning it on, after =set_dynamics()=, an edit, a batch over three chunks (nothing while the batch is open), an unload and a chunk inserted again; a box asleep on a chunk stays asleep, and every body keeps its id, through a chunk marked dirty, a voxel written as it is, a non-collidable block and an edit of the neighbouring chunk, and wakes when its own chunk's surface changes; =rebuild_all()= after a =collidable= flag change; off again, changes wait for =update()= and a report replaces the body.
 - *Character controller:* walks onto a one-voxel step and stops at a wall.
 - *Dynamics:* a box dropped onto the voxels rests on top; removing the bodies.
 - *Mover:* falls, walls, ledges climbed, two-high ledges refused, ceilings, box tests, half-size voxels.

@@ -701,14 +701,21 @@ lrg_debris_manager_get_total_volume (LrgDebrisManager *self)
  * from the LrgSimStateful state below, whose layout it does not touch.
  * ========================================================================== */
 
-#define OWNER_MAGIC        (0x4f44524cu)   /* "LRDO", little-endian */
-#define OWNER_HEADER_BYTES (12u)           /* magic, version, count */
-#define OWNER_RECORD_BYTES (37u)           /* tag, 4 doubles, settled */
-#define OWNER_TAIL_BYTES   (8u)            /* FNV-1a 64 */
+#define OWNER_MAGIC           (0x4f44524cu)   /* "LRDO", little-endian */
+#define OWNER_VERSION_PLAIN   (1u)            /* 0.18.0 .. 0.24.0: no ids */
+#define OWNER_VERSION_IDS     (2u)            /* 0.24.1: ids and the id counter */
+#define OWNER_HEADER_BYTES    (12u)           /* magic, version, count */
+#define OWNER_COUNTER_BYTES   (4u)            /* version 2: the next id */
+#define OWNER_RECORD_BYTES    (37u)           /* tag, 4 doubles, settled */
+#define OWNER_ID_BYTES        (4u)            /* version 2: the piece id, per record */
+#define OWNER_TAIL_BYTES      (8u)            /* FNV-1a 64 */
+
+G_STATIC_ASSERT (LRG_DEBRIS_OWNER_STATE_VERSION == 2);
 
 /* one validated record of an owner block */
 typedef struct
 {
+	guint    id;          /* version 2 only; 0 in a version 1 block */
 	guint    tag;
 	gdouble  volume;
 	gdouble  lifetime;
@@ -716,6 +723,14 @@ typedef struct
 	gdouble  sleep_time;
 	gboolean settled;
 } OwnerRecord;
+
+/* a piece's id before a load changed or dropped it, and its body: what
+ * piece-removed is emitted with once the load is complete */
+typedef struct
+{
+	guint id;
+	guint body;
+} OwnerNotice;
 
 /* owner_fnv1a:
  * 64-bit FNV-1a: detects truncation and damage, not forgery. */
@@ -744,12 +759,28 @@ compare_guint (gconstpointer a,
 	return x < y ? -1 : (x > y ? 1 : 0);
 }
 
+/* compare_piece_ids:
+ * Array order of two pieces: ascending id. */
+static gint
+compare_piece_ids (gconstpointer a,
+                   gconstpointer b)
+{
+	const Piece *x = a;
+	const Piece *y = b;
+
+	return x->id < y->id ? -1 : (x->id > y->id ? 1 : 0);
+}
+
 /* owner_parse:
- * Reads and validates a whole owner block. Returns the records (in the
- * block's order, oldest first) or NULL with an error; nothing else is
- * touched. */
+ * Reads and validates a whole owner block of either version. Returns the
+ * records (in the block's order, oldest first) or NULL with an error;
+ * nothing else is touched. @version_out gets the block's version and
+ * @next_id_out the sender's id counter (0 for a version 1 block, which
+ * has none). */
 static GArray *
 owner_parse (GBytes  *bytes,
+             guint   *version_out,
+             guint   *next_id_out,
              GError **error)
 {
 	g_autoptr(LrgStateBuffer) buffer = NULL;
@@ -757,9 +788,12 @@ owner_parse (GBytes  *bytes,
 	g_autofree guint         *tags = NULL;
 	const guint8             *data;
 	gsize                     size = 0;
+	gsize                     header;
+	gsize                     record;
 	guint32                   magic;
 	guint32                   version;
 	guint32                   n;
+	guint32                   next_id = 0;
 	guint64                   sum;
 	guint                     i;
 
@@ -770,12 +804,24 @@ owner_parse (GBytes  *bytes,
 	magic = lrg_state_buffer_read_uint32 (buffer);
 	version = lrg_state_buffer_read_uint32 (buffer);
 	n = lrg_state_buffer_read_uint32 (buffer);
-	if (magic != OWNER_MAGIC || version != LRG_DEBRIS_OWNER_STATE_VERSION || n > MAX_LOADED_PIECES)
+	if (magic != OWNER_MAGIC || (version != OWNER_VERSION_PLAIN && version != OWNER_VERSION_IDS) ||
+	    n > MAX_LOADED_PIECES)
 		goto corrupt;
+	/* version 2 has the id counter after the count and an id in front of
+	 * every record; the rest is version 1's, field for field */
+	header = OWNER_HEADER_BYTES + (version == OWNER_VERSION_IDS ? OWNER_COUNTER_BYTES : 0u);
+	record = OWNER_RECORD_BYTES + (version == OWNER_VERSION_IDS ? OWNER_ID_BYTES : 0u);
 	/* the count decides the length exactly: checked before anything is
 	 * allocated for it */
-	if (size != OWNER_HEADER_BYTES + (gsize) n * OWNER_RECORD_BYTES + OWNER_TAIL_BYTES)
+	if (size != header + (gsize) n * record + OWNER_TAIL_BYTES)
 		goto corrupt;
+	if (version == OWNER_VERSION_IDS)
+	{
+		/* a manager's counter starts at 1 and only grows */
+		next_id = lrg_state_buffer_read_uint32 (buffer);
+		if (next_id == 0)
+			goto corrupt;
+	}
 
 	records = g_array_sized_new (FALSE, FALSE, sizeof (OwnerRecord), n);
 	tags = g_new (guint, MAX (n, 1u));
@@ -784,6 +830,16 @@ owner_parse (GBytes  *bytes,
 		OwnerRecord r;
 		guint8      settled;
 
+		r.id = 0;
+		if (version == OWNER_VERSION_IDS)
+		{
+			r.id = lrg_state_buffer_read_uint32 (buffer);
+			/* what a manager holds: ids from 1, below its counter, and
+			 * the array (so the block) in strictly ascending id order */
+			if (r.id == 0 || r.id >= next_id ||
+			    (i > 0 && r.id <= g_array_index (records, OwnerRecord, i - 1).id))
+				goto corrupt;
+		}
 		r.tag = lrg_state_buffer_read_uint32 (buffer);
 		r.volume = lrg_state_buffer_read_double (buffer);
 		r.lifetime = lrg_state_buffer_read_double (buffer);
@@ -810,6 +866,10 @@ owner_parse (GBytes  *bytes,
 	for (i = 1; i < n; i++)
 		if (tags[i] == tags[i - 1])
 			goto corrupt;
+	if (version_out != NULL)
+		*version_out = version;
+	if (next_id_out != NULL)
+		*next_id_out = next_id;
 	return g_steal_pointer (&records);
 
 corrupt:
@@ -837,16 +897,21 @@ lrg_debris_manager_save_owner (LrgDebrisManager *self,
 
 	buffer = lrg_state_buffer_new ();
 	lrg_state_buffer_write_uint32 (buffer, OWNER_MAGIC);
-	lrg_state_buffer_write_uint32 (buffer, LRG_DEBRIS_OWNER_STATE_VERSION);
+	lrg_state_buffer_write_uint32 (buffer, OWNER_VERSION_IDS);
 	lrg_state_buffer_write_uint32 (buffer, count);
-	/* ascending id = oldest first: a loader that has to create the
-	 * pieces creates them in the same age order */
+	/* the id the next piece of ANY owner gets: a manager that loaded
+	 * every owner's block numbers its later pieces as this one does */
+	lrg_state_buffer_write_uint32 (buffer, self->next_id);
+	/* ascending id = oldest first. The id is the piece's place among the
+	 * pieces of all owners: everything the manager does in piece order
+	 * (settling, removals, the budget) follows it */
 	for (i = 0; i < self->pieces->len; i++)
 	{
 		const Piece *p = &g_array_index (self->pieces, Piece, i);
 
 		if (g_strcmp0 (p->owner, owner_id) != 0)
 			continue;
+		lrg_state_buffer_write_uint32 (buffer, p->id);
 		lrg_state_buffer_write_uint32 (buffer, p->tag);
 		lrg_state_buffer_write_double (buffer, p->volume);
 		lrg_state_buffer_write_double (buffer, p->lifetime);
@@ -870,7 +935,7 @@ lrg_debris_manager_check_owner_state (GBytes  *bytes,
 
 	if (n_pieces != NULL)
 		*n_pieces = 0;
-	records = owner_parse (bytes, error);
+	records = owner_parse (bytes, NULL, NULL, error);
 	if (records == NULL)
 		return FALSE;
 	if (n_pieces != NULL)
@@ -878,25 +943,20 @@ lrg_debris_manager_check_owner_state (GBytes  *bytes,
 	return TRUE;
 }
 
-gboolean
-lrg_debris_manager_load_owner (LrgDebrisManager  *self,
-                               const gchar       *owner_id,
-                               GBytes            *bytes,
-                               GError           **error)
+/* owner_load_plain:
+ * A version 1 block (0.18.0 .. 0.24.0), loaded exactly as those versions
+ * loaded it: pieces the manager has keep their ids, new ones take the
+ * manager's next ids in the block's order. */
+static gboolean
+owner_load_plain (LrgDebrisManager  *self,
+                  const gchar       *owner_id,
+                  GArray            *records,
+                  GError           **error)
 {
-	g_autoptr(GArray)     records = NULL;
 	g_autoptr(GArray)     gone = NULL;
 	g_autoptr(GHashTable) wanted = NULL;
 	guint                 i;
 
-	g_return_val_if_fail (LRG_IS_DEBRIS_MANAGER (self), FALSE);
-	g_return_val_if_fail (owner_id != NULL, FALSE);
-	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
-
-	/* everything is checked before the first piece changes */
-	records = owner_parse (bytes, error);
-	if (records == NULL)
-		return FALSE;
 	/* ids only grow: refuse rather than wrap when the block cannot fit */
 	if (records->len > G_MAXUINT - self->next_id)
 	{
@@ -973,6 +1033,202 @@ lrg_debris_manager_load_owner (LrgDebrisManager  *self,
 			remove_index (self, index, FALSE);
 	}
 	return TRUE;
+}
+
+/* owner_load_ids:
+ * A version 2 block: the owner's pieces become the block's, under the
+ * SENDER'S ids, and the id counter follows the sender's.
+ *
+ * Why ids: the array is in id order and everything update() does goes in
+ * array order (which body is frozen first, which is removed first, which
+ * piece the budget evicts). Bodies removed in another order leave the
+ * dynamics world's free list in another order, so the bodies made next
+ * are numbered differently: a manager whose ids are not the sender's
+ * parts from it at the first step that removes two owners' pieces. With
+ * the sender's ids the array is a function of the blocks loaded, not of
+ * the order they were loaded in.
+ *
+ * An id the block gives this owner may be held here by a piece of
+ * ANOTHER owner (a manager that loads the owners one by one is, between
+ * two loads, a mix of old numbering and new). The sender says the id is
+ * this owner's, so the other piece is renumbered above every id either
+ * manager uses; its own owner's block puts it where it belongs.
+ *
+ * Nothing changes before everything is known to fit; signals are emitted
+ * last, once the array is whole again. */
+static gboolean
+owner_load_ids (LrgDebrisManager  *self,
+                const gchar       *owner_id,
+                GArray            *records,
+                guint              sender_next_id,
+                GError           **error)
+{
+	g_autoptr(GArray)     notices = NULL;
+	g_autoptr(GArray)     doomed = NULL;
+	g_autoptr(GHashTable) by_tag = NULL;
+	g_autoptr(GHashTable) taken = NULL;
+	g_autofree guint8    *served = NULL;
+	guint                 top;
+	guint                 n_displaced = 0;
+	guint                 highest = 0;
+	guint                 i;
+
+	/* tag -> record index + 1, and the set of ids the block claims; both
+	 * only looked up, never iterated */
+	by_tag = g_hash_table_new (g_direct_hash, g_direct_equal);
+	taken = g_hash_table_new (g_direct_hash, g_direct_equal);
+	for (i = 0; i < records->len; i++)
+	{
+		const OwnerRecord *r = &g_array_index (records, OwnerRecord, i);
+
+		g_hash_table_insert (by_tag, GUINT_TO_POINTER (r->tag), GUINT_TO_POINTER (i + 1));
+		g_hash_table_add (taken, GUINT_TO_POINTER (r->id));
+	}
+
+	/* 1. dry run: count the other owners' pieces that sit on a claimed id
+	 *    and find the highest id that stays where it is. Every record id
+	 *    is below the sender's counter, so only others' pieces can be
+	 *    above it */
+	for (i = 0; i < self->pieces->len; i++)
+	{
+		const Piece *p = &g_array_index (self->pieces, Piece, i);
+
+		if (g_strcmp0 (p->owner, owner_id) == 0)
+			continue;
+		if (g_hash_table_contains (taken, GUINT_TO_POINTER (p->id)))
+			n_displaced++;
+		else if (p->id > highest)
+			highest = p->id;
+	}
+	/* displaced pieces go above the sender's counter and above every id
+	 * that stays; refuse rather than wrap when they cannot fit */
+	top = MAX (sender_next_id, highest < G_MAXUINT ? highest + 1u : G_MAXUINT);
+	if (n_displaced >= G_MAXUINT - top)
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+		                     "debris owner records: the manager has no piece ids left");
+		return FALSE;
+	}
+
+	/* 2. the pieces of now, in place. The owner's: one the block has
+	 *    takes its record and the sender's id (its body stays), one it
+	 *    does not have is marked to go. Another owner's piece on a
+	 *    claimed id moves to the top, in the order they were in */
+	notices = g_array_new (FALSE, FALSE, sizeof (OwnerNotice));
+	doomed = g_array_new (FALSE, FALSE, sizeof (guint));
+	served = g_new0 (guint8, MAX (records->len, 1u));
+	for (i = 0; i < self->pieces->len; i++)
+	{
+		Piece       *p = &g_array_index (self->pieces, Piece, i);
+		OwnerNotice  notice;
+		guint        at;
+
+		notice.id = p->id;
+		notice.body = p->body;
+		if (g_strcmp0 (p->owner, owner_id) != 0)
+		{
+			if (g_hash_table_contains (taken, GUINT_TO_POINTER (p->id)))
+			{
+				p->id = top++;
+				g_array_append_val (notices, notice);
+			}
+			continue;
+		}
+		at = GPOINTER_TO_UINT (g_hash_table_lookup (by_tag, GUINT_TO_POINTER (p->tag)));
+		if (at == 0 || served[at - 1])
+		{
+			/* not in the block (or a second piece of a tag, which
+			 * find_piece() never sees): dropped */
+			g_array_append_val (doomed, i);
+			g_array_append_val (notices, notice);
+			continue;
+		}
+		{
+			const OwnerRecord *r = &g_array_index (records, OwnerRecord, at - 1);
+
+			served[at - 1] = 1;
+			p->volume = r->volume;
+			p->lifetime = r->lifetime;
+			p->age = r->age;
+			p->sleep_time = r->sleep_time;
+			p->settled = r->settled;
+			if (p->id != r->id)
+			{
+				p->id = r->id;
+				g_array_append_val (notices, notice);
+			}
+		}
+	}
+
+	/* 3. the dropped ones leave, from the back so the indices hold. The
+	 *    bodies stay: the owner removes its own, and a handle it already
+	 *    freed may name another body by now */
+	for (i = doomed->len; i > 0; i--)
+		g_array_remove_index (self->pieces, g_array_index (doomed, guint, i - 1));
+
+	/* 4. records without a piece: new pieces under the sender's ids, no
+	 *    body yet (the owner rebinds the one it rebuilds) */
+	for (i = 0; i < records->len; i++)
+	{
+		const OwnerRecord *r = &g_array_index (records, OwnerRecord, i);
+		Piece              p;
+
+		if (served[i])
+			continue;
+		memset (&p, 0, sizeof (p));
+		p.id = r->id;
+		p.body = G_MAXUINT;
+		p.volume = r->volume;
+		p.lifetime = r->lifetime;
+		p.age = r->age;
+		p.sleep_time = r->sleep_time;
+		p.settled = r->settled;
+		p.owner = g_strdup (owner_id);
+		p.tag = r->tag;
+		g_array_append_val (self->pieces, p);
+	}
+
+	/* 5. back in id order (ids are distinct: the block's are, the ones
+	 *    that stayed are not claimed, the displaced ones are above both),
+	 *    and the counter: the sender's, or past a piece of another owner
+	 *    that is above it. Not this manager's old counter: pieces the
+	 *    owner made while it rebuilt its bodies took ids from it, and
+	 *    those are renumbered now */
+	g_array_sort (self->pieces, compare_piece_ids);
+	self->next_id = top;
+
+	/* 6. piece-removed for every id that no longer names what it named:
+	 *    dropped pieces and renumbered ones, in the old id order */
+	for (i = 0; i < notices->len; i++)
+	{
+		const OwnerNotice *notice = &g_array_index (notices, OwnerNotice, i);
+
+		g_signal_emit (self, signals[SIGNAL_PIECE_REMOVED], 0, notice->id, notice->body);
+	}
+	return TRUE;
+}
+
+gboolean
+lrg_debris_manager_load_owner (LrgDebrisManager  *self,
+                               const gchar       *owner_id,
+                               GBytes            *bytes,
+                               GError           **error)
+{
+	g_autoptr(GArray) records = NULL;
+	guint             version = 0;
+	guint             sender_next_id = 0;
+
+	g_return_val_if_fail (LRG_IS_DEBRIS_MANAGER (self), FALSE);
+	g_return_val_if_fail (owner_id != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	/* everything is checked before the first piece changes */
+	records = owner_parse (bytes, &version, &sender_next_id, error);
+	if (records == NULL)
+		return FALSE;
+	if (version == OWNER_VERSION_PLAIN)
+		return owner_load_plain (self, owner_id, records, error);
+	return owner_load_ids (self, owner_id, records, sender_next_id, error);
 }
 
 /* ==========================================================================

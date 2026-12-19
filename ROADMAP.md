@@ -10,6 +10,14 @@ Last updated: 2026-12-13
 
 ## Recently Shipped
 
+### v0.24.1: the last destruction replication gaps
+
+- **Voxel rubble in contact**: `LrgVoxelDestructible` snapshots carry the dynamics world's contact state of their pieces in flight (inner version 3, written only when there is one to carry; versions 1 and 2 still load, and a snapshot with nothing in flight is byte for byte the 0.24.0 block). New `LrgVoxelCollider:immediate` (default off): chunk bodies are rebuilt inside the world's change notification and replaced only when their triangles changed. With it set on both ends a late joiner that loads one snapshot equals the server on every step while pieces fall, land, sleep and settle back, including on chunks that got their first geometry late.
+- **Debris order**: debris owner records carry each piece's id and the manager's id counter (block version 2; version 1 still loads as before): a late joiner that loads every owner's snapshot of a tick, in any order, holds the server's pieces under the server's ids, so removals, freezing and budget evictions happen in the server's order (`tests/test-debris-order.c`). Piece ids are not stable across `lrg_debris_manager_load_owner()`.
+- **Snapshots in parts**: with `LrgMmoDestructionReplicator:split-snapshots` (off by default; needs every client at 0.24.1 or later) a snapshot that fits no page, or exceeds `max-snapshot-bytes`, travels as parts on consecutive pages within the budget (up to `max-split-snapshot-bytes`, 64 MiB) and is applied whole with its last part; `lrg_mmo_destruction_replica_get_transfer()` reports progress. Off, every page is byte for byte what 0.24.0 built.
+- **Compatibility**: 0.24.1 reads everything 0.18.0 to 0.24.0 wrote; no state layout, golden or protocol number changed. The other way round does not hold: a 0.24.0 client refuses a 0.24.1 server's mesh and vehicle snapshots (debris records version 2), voxel snapshots with pieces in contact (version 3) and part pages.
+- **Remaining**: one snapshot transfer per viewer at a time, no resume after a transfer ends early, no version negotiation (an old client refuses part pages and stalls); snapshots of different ticks applied while the client steps keep the client's own cross-owner order; a voxel snapshot with nothing in flight carries no solver order; without `immediate` voxel exactness needs the manual conditions in `docs/modules/destruction/voxel.org`.
+
 ### v0.18.1: snapshots that stay exact, smaller voxel snapshots
 
 - **Contact state**: mesh and vehicle snapshots carry the dynamics world's contact memory (manifolds and impulses, pair order, allocator state, sleep groups) through internal `lrg_dyn_save/check/load_contact_state()`; a late joiner equals the server on every step from the snapshot tick on while rubble is still moving. `LrgVehicleDamage` gained `save_snapshot` / `load_snapshot`.
@@ -33,7 +41,7 @@ Last updated: 2026-12-13
 - **Vehicles** (`src/vehicle/lrg-vehicle-damage.*`): `LrgVehicleDamage`, an `LrgDestructible` with a denting shell, parts with health that detach as debris, fuel tank explosion, handling derived from part health, exact repair. Example `vehicle-damage`.
 - **MMO** (`src/mmo/lrg-mmo-destruction-replica*`): `LrgMmoDestructionReplicator` / `LrgMmoDestructionReplica`, per-viewer pages of damage events or state snapshots under a byte budget, validated as untrusted input on the client. Example `destruction-replication`.
 - **Procgen and templates** (`src/procgen/lrg-procgen-structure.*`, `src/template/lrg-weapon-damage.*`): grids and seeded multi-storey buildings as standing destructible meshes; `LrgWeaponDamage` presets and a `destruction-world` property on the FPS, third-person and 2D shooter templates. Example `destruction-procgen`.
-- **Known gaps**: voxel debris moving in contact carries no contact state in its snapshot; the debris manager keeps different owners' pieces in arrival order, so same-step removals of two owners' bodies can rank later bodies differently on a late joiner; a voxel snapshot is sent whole or not at all above `max-snapshot-bytes` (chunked transfer needs a wire change).
+- **Known gaps**: closed in v0.24.1 (see that entry for what remains).
 
 ### v0.16.0: destructible environments (`src/destruction/`)
 

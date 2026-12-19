@@ -293,6 +293,57 @@ LrgDynamicsWorld *
 lrg_voxel_collider_get_dynamics (LrgVoxelCollider *self);
 
 /**
+ * lrg_voxel_collider_set_immediate:
+ * @self: an #LrgVoxelCollider
+ * @immediate: %TRUE to rebuild at once
+ *
+ * In immediate mode a changed, loaded or unloaded chunk and its six
+ * neighbours are rebuilt inside the world's notification
+ * (#LrgVoxelWorld::chunk-changed and friends), with no budget, so the
+ * collider is idle whenever control is back with the caller of the
+ * edit: lrg_voxel_collider_update() has nothing left to do. Turning it
+ * on rebuilds what is pending.
+ *
+ * A chunk's collision instance and static body are then replaced
+ * exactly when its triangles changed. A notification that changes
+ * nothing for the collider (new light, an edit in the middle of a
+ * neighbour) leaves the body, the contacts on it and the bodies asleep
+ * on it alone. What lies on the voxels therefore depends on the voxels
+ * only, not on when a chunk was reported: this is what lets a
+ * replication snapshot of an #LrgVoxelDestructible with pieces on the
+ * ground be continued to the bit by its receiver (set it on both ends).
+ *
+ * The price is the work at the edit: one triangle build per reported
+ * chunk and neighbour whose content changed since it was last built,
+ * and the triangles kept a second time (36 bytes each) to compare with.
+ * A streamed world that loads many chunks a frame pays for each as it
+ * is inserted; such worlds usually want the default (%FALSE) and
+ * lrg_voxel_collider_update() with a budget.
+ *
+ * The world is only read. Notifications come on the thread that edits
+ * the world; edit it (and so rebuild) outside the dynamics world's
+ * substeps, as lrg_voxel_collider_update() must be called outside them.
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_collider_set_immediate (LrgVoxelCollider *self,
+                                  gboolean          immediate);
+
+/**
+ * lrg_voxel_collider_get_immediate:
+ * @self: an #LrgVoxelCollider
+ *
+ * Returns: whether changes are rebuilt at once
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_collider_get_immediate (LrgVoxelCollider *self);
+
+/**
  * lrg_voxel_collider_update:
  * @self: an #LrgVoxelCollider
  * @max_chunks: the most chunks to rebuild (0 for all pending)

@@ -24,7 +24,11 @@
  * and the heightfield end to end; determinism; and a fuzz loop of random
  * damage, moves, lost acknowledgements, steps and removals, over boxes
  * and a voxel hedge, that must end in equal checksums and equal voxels
- * (LRG_TEST_FUZZ_ROUNDS for a deeper run).
+ * (LRG_TEST_FUZZ_ROUNDS for a deeper run). With split-snapshots
+ * (0.24.1): a voxel snapshot several pages big reaches a late joiner in
+ * parts within the budget, pinned while the destructible changes, fair
+ * to the others, dropped cleanly when interrupted, every forged part
+ * refused, and off is byte for byte what it was.
  */
 
 #include <math.h>
@@ -3590,6 +3594,14 @@ static guint session_hedges_changed;
 #define SESSION_BOXES (24)
 #define SESSION_PEERS (4)
 
+static guint    session_part_pages = 0;
+static gboolean part_of (GVariant *page, const gchar **id, guint64 *revision, guint64 *offset, guint64 *total,
+                         gsize *len);
+
+/* set by the parts-fuzz test: the session's server sends snapshots in
+ * parts (split-snapshots) and may send none whole above 300 bytes */
+static gboolean session_split = FALSE;
+
 static void
 peer_connect (Peer    *peer,
               guint64  viewer)
@@ -3653,6 +3665,8 @@ run_session (guint32 seed,
 	hedge_voxels = (guint) lrg_voxel_world_checksum (voxels);
 	server = lrg_mmo_destruction_replicator_new (world, ZONE);
 	g_object_set (server, "max-events-per-destructible", 6u, NULL);
+	if (session_split)
+		g_object_set (server, "split-snapshots", TRUE, "max-snapshot-bytes", 300u, NULL);
 	for (i = 0; i < SESSION_BOXES; i++)
 	{
 		g_autofree gchar *id = g_strdup_printf ("b%u", i);
@@ -3747,6 +3761,14 @@ run_session (guint32 seed,
 			g_assert_no_error (error);
 			wire = g_variant_get_data_as_bytes (page);
 			digest = (digest ^ g_bytes_hash (wire)) * G_GUINT64_CONSTANT (0x100000001b3);
+			if (session_split)
+			{
+				/* no page over the budget (a pending page was built for an
+				 * earlier request's budget: at most the session's largest) */
+				g_assert_cmpuint (g_bytes_get_size (wire), <=, 3000);
+				if (part_of (page, NULL, NULL, NULL, NULL, NULL))
+					session_part_pages++;
+			}
 			if (fate < 2)
 				continue;                       /* the page is lost */
 			g_assert_true (lrg_mmo_destruction_replica_apply_bytes (peer->replica, wire, &sequence, &error));
@@ -3781,6 +3803,8 @@ run_session (guint32 seed,
 		if (!peers[i].connected)
 			continue;
 		pump (server, peers[i].replica, peers[i].viewer, 100.0, 10000.0, 2048, &stats);
+		if (session_split)
+			g_assert_cmpuint (stats.over_budget, ==, 0);
 		g_assert_true (worlds_equal (world, peers[i].world));
 		/* the hedge, when the session did not remove it: the same
 		 * voxels as the server's, not only the same damage map */
@@ -3829,6 +3853,1306 @@ test_fuzz (void)
 	g_assert_cmpuint (session_hedges_changed, >=, sessions / 2);
 }
 
+/* ==========================================================================
+ * Snapshots in parts (split-snapshots, 0.24.1)
+ * ========================================================================== */
+
+/* page_version:
+ * The protocol version a page carries. */
+static guint32
+page_version (GVariant *page)
+{
+	guint32 version = 0;
+
+	g_variant_get_child (page, 0, "u", &version);
+	return version;
+}
+
+/* part_of:
+ * Whether a page carries a snapshot part, and the part's fields. A page
+ * with a part must be version 3 and carry exactly one; a page without
+ * one must be version 2. */
+static gboolean
+part_of (GVariant     *page,
+         const gchar **id,
+         guint64      *revision,
+         guint64      *offset,
+         guint64      *total,
+         gsize        *len)
+{
+	g_autoptr(GVariant) updates = g_variant_get_child_value (page, 4);
+	gsize               n = g_variant_n_children (updates);
+	guint               parts = 0;
+	gsize               i;
+
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(GVariant) payload = NULL;
+		const gchar        *the_id = NULL;
+		const guint8       *data;
+		guchar              kind = 0;
+		guint64             base = 0;
+		guint64             the_revision = 0;
+		guint64             check = 0;
+		guint64             field;
+		guint32             magic;
+		gsize               size;
+
+		g_variant_get_child (updates, i, "(&syttt@ay)", &the_id, &kind, &base, &the_revision, &check, &payload);
+		if (kind != LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART)
+			continue;
+		parts++;
+		data = g_variant_get_fixed_array (payload, &size, 1);
+		g_assert_cmpuint (size, >, LRG_MMO_DESTRUCTION_PART_HEADER_BYTES);
+		g_assert_cmpuint (base, ==, 0);
+		g_assert_cmpuint (check, ==, fnv (data, size));
+		memcpy (&magic, data, 4);
+		g_assert_cmpuint (GUINT32_FROM_LE (magic), ==, LRG_MMO_DESTRUCTION_PART_MAGIC);
+		if (id != NULL)
+			*id = the_id;
+		if (revision != NULL)
+			*revision = the_revision;
+		memcpy (&field, data + 16, 8);
+		if (offset != NULL)
+			*offset = GUINT64_FROM_LE (field);
+		memcpy (&field, data + 24, 8);
+		if (total != NULL)
+			*total = GUINT64_FROM_LE (field);
+		if (len != NULL)
+			*len = size - LRG_MMO_DESTRUCTION_PART_HEADER_BYTES;
+	}
+	g_assert_cmpuint (parts, <=, 1);
+	g_assert_cmpuint (page_version (page), ==,
+	                  parts == 1 ? LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS : LRG_MMO_DESTRUCTION_PROTOCOL_VERSION);
+	return parts == 1;
+}
+
+/* one_page:
+ * One round trip: build (the page must be within the budget), send as
+ * bytes, apply, acknowledge. Returns the page. */
+static GVariant *
+one_page (LrgMmoDestructionReplicator *server,
+          LrgMmoDestructionReplica    *client,
+          guint64                      viewer,
+          gdouble                      x,
+          gdouble                      radius,
+          guint                        budget,
+          gboolean                    *more)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) wire = NULL;
+	GVariant         *page;
+	guint64           sequence = 0;
+
+	page = lrg_mmo_destruction_replicator_build_page (server, viewer, x, 0.0, 0.0, radius, budget, more, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (page);
+	g_assert_cmpuint (g_variant_get_size (page), <=, budget);
+	wire = g_variant_get_data_as_bytes (page);
+	g_assert_true (lrg_mmo_destruction_replica_apply_bytes (client, wire, &sequence, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_mmo_destruction_replicator_acknowledge (server, viewer, sequence, &error));
+	g_assert_no_error (error);
+	return page;
+}
+
+/* craft_part:
+ * A page with one snapshot part, every field chosen by the test. */
+static GVariant *
+craft_part (guint32       version,
+            guint64       sequence,
+            const gchar  *id,
+            guint64       base,
+            guint64       revision,
+            guint32       magic,
+            guint32       flags,
+            guint64       tick,
+            guint64       offset,
+            guint64       total,
+            guint64       whole,
+            const guint8 *data,
+            gsize         len)
+{
+	g_autofree guint8 *payload = g_malloc (LRG_MMO_DESTRUCTION_PART_HEADER_BYTES + len);
+	guint64            field;
+
+	magic = GUINT32_TO_LE (magic);
+	flags = GUINT32_TO_LE (flags);
+	memcpy (payload, &magic, 4);
+	memcpy (payload + 4, &flags, 4);
+	field = GUINT64_TO_LE (tick);
+	memcpy (payload + 8, &field, 8);
+	field = GUINT64_TO_LE (offset);
+	memcpy (payload + 16, &field, 8);
+	field = GUINT64_TO_LE (total);
+	memcpy (payload + 24, &field, 8);
+	field = GUINT64_TO_LE (whole);
+	memcpy (payload + 32, &field, 8);
+	if (len > 0)
+		memcpy (payload + LRG_MMO_DESTRUCTION_PART_HEADER_BYTES, data, len);
+	return craft (version, ZONE, sequence, id, LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART, base, revision, payload,
+	              LRG_MMO_DESTRUCTION_PART_HEADER_BYTES + len, TRUE, NULL);
+}
+
+/* rough_side_init:
+ * A voxel level whose chunks do not compress: a bedrock floor and a
+ * thick wall of three kinds of block mixed like noise. A voxel
+ * snapshot carries the edited chunks as rows of runs, or bit-packed
+ * where that is shorter, so a few shells into this wall make it several
+ * kilobytes (the plain wall of voxel_side_init() is a few hundred bytes
+ * however it is shelled). */
+static void
+rough_side_init (VoxelSide *side)
+{
+	LrgVoxelBlockRegistry *registry;
+	guint16                blocks[3];
+	guint16                bedrock;
+	gint                   x;
+	gint                   y;
+	gint                   z;
+
+	memset (side, 0, sizeof (*side));
+	side->voxels = lrg_voxel_world_new ();
+	registry = lrg_voxel_world_get_registry (side->voxels);
+	blocks[0] = lrg_voxel_block_registry_add (registry, "stone", NULL);
+	bedrock = lrg_voxel_block_registry_add (registry, "bedrock", NULL);
+	blocks[1] = lrg_voxel_block_registry_add (registry, "brick", NULL);
+	blocks[2] = lrg_voxel_block_registry_add (registry, "slate", NULL);
+	for (x = -12; x <= 12; x++)
+		for (z = -12; z <= 12; z++)
+			lrg_voxel_world_set_voxel (side->voxels, x, 0, z, bedrock);
+	for (x = -12; x <= 12; x++)
+		for (y = 1; y <= 12; y++)
+			for (z = -6; z <= 11; z++)
+			{
+				/* an integer hash of the cell: the same on every side,
+				 * and no two rows alike */
+				guint32 h = (guint32) (x + 64) * 73856093u ^ (guint32) y * 19349663u ^ (guint32) (z + 64) * 83492791u;
+
+				h ^= h >> 13;
+				h *= 0x5bd1e995u;
+				h ^= h >> 15;
+				lrg_voxel_world_set_voxel (side->voxels, x, y, z, blocks[h % 3u]);
+			}
+	{
+		g_autoptr(GArray) coords = lrg_voxel_world_get_modified_chunks (side->voxels);
+		guint             i;
+
+		for (i = 0; i + 2 < coords->len; i += 3)
+			lrg_voxel_world_set_chunk_modified (side->voxels, g_array_index (coords, gint, i),
+			                                    g_array_index (coords, gint, i + 1),
+			                                    g_array_index (coords, gint, i + 2), FALSE);
+		lrg_voxel_world_forget_history (side->voxels);
+	}
+	side->dynamics = lrg_dynamics_world_new ();
+	side->world = lrg_destruction_world_new ();
+	lrg_destruction_world_set_dynamics (side->world, side->dynamics);
+	side->vd = lrg_voxel_destructible_new (VOXEL_ID, side->voxels, NULL);
+	lrg_voxel_destructible_set_block_indestructible (side->vd, bedrock, TRUE);
+	g_assert_true (lrg_destruction_world_add (side->world, LRG_DESTRUCTIBLE (side->vd), NULL));
+}
+
+/* The gap this closes: a voxel destructible whose snapshot is several
+ * pages big and larger than max-snapshot-bytes. Without split-snapshots
+ * a late joiner never gets it; with it the snapshot arrives in parts,
+ * no page over the budget, and the joiner's voxels equal the server's
+ * after the last part. A second joiner's transfer is overtaken by new
+ * damage and still ends equal. */
+static void
+test_parts_voxel_late_joiner (void)
+{
+	VoxelSide                              server_side;
+	VoxelSide                              off_side;
+	VoxelSide                              late_side;
+	VoxelSide                              busy_side;
+	g_autoptr(LrgMmoDestructionReplicator) server = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    off = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    late = NULL;
+	g_autoptr(LrgMmoDestructionReplica)    busy = NULL;
+	g_autoptr(GBytes)                      snapshot = NULL;
+	const guint                            budget = LRG_MMO_DESTRUCTION_MIN_BUDGET;
+	guint64                                snapshots = 0;
+	guint64                                events = 0;
+	guint64                                sent_before = 0;
+	guint64                                sent_after = 0;
+	guint64                                encodings_before = 0;
+	guint64                                encodings_after = 0;
+	guint64                                received = 0;
+	guint64                                total = 0;
+	gboolean                               more = TRUE;
+	gboolean                               split = TRUE;
+	guint                                  max_split = 0;
+	guint                                  part_pages = 0;
+	PumpStats                              stats;
+	gsize                                  size;
+	guint                                  i;
+
+	rough_side_init (&server_side);
+	rough_side_init (&off_side);
+	rough_side_init (&late_side);
+	rough_side_init (&busy_side);
+	g_object_set (late_side.world, "contact-damage", FALSE, NULL);
+	g_object_set (busy_side.world, "contact-damage", FALSE, NULL);
+	server = lrg_mmo_destruction_replicator_new (server_side.world, ZONE);
+	g_object_set (server, "max-events-per-destructible", 0u, NULL);
+
+	/* shell the wall on both sides of the chunk border and let it all
+	 * come to rest */
+	voxel_blast (&server_side, -7.0, 12.0, 6.5, 40);
+	voxel_side_step (&server_side, 3);
+	voxel_blast (&server_side, 7.0, 12.0, 5.5, 41);
+	voxel_side_step (&server_side, 3);
+	voxel_blast (&server_side, 6.0, 11.0, -5.5, 42);
+	voxel_blast (&server_side, -8.0, 12.0, -4.5, 43);
+	for (i = 0; i < 400; i++)
+	{
+		voxel_side_step (&server_side, 1);
+		lrg_mmo_destruction_replicator_refresh (server);
+	}
+	snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (server_side.vd));
+	size = g_bytes_get_size (snapshot);
+	g_test_message ("the shelled level's snapshot: %" G_GSIZE_FORMAT " bytes, %u-byte pages", size, budget);
+	/* several times the page budget, and over the snapshot limit */
+	g_assert_cmpuint (size, >, 4 * budget);
+	g_object_set (server, "max-snapshot-bytes", 2u * budget, NULL);
+
+	/* the properties: off by default, 64 MiB */
+	g_object_get (server, "split-snapshots", &split, "max-split-snapshot-bytes", &max_split, NULL);
+	g_assert_false (split);
+	g_assert_cmpuint (max_split, ==, 64u * 1024u * 1024u);
+
+	/* off: as before, it is never sent */
+	off = lrg_mmo_destruction_replica_new (off_side.world, ZONE);
+	pump (server, off, 5, 0.0, 100.0, budget, &stats);
+	lrg_mmo_destruction_replica_get_counters (off, NULL, NULL, &snapshots, NULL);
+	g_assert_cmpuint (snapshots, ==, 0);
+	g_assert_cmpuint (voxel_differences (server_side.voxels, off_side.voxels), >, 0);
+	g_assert_false (lrg_mmo_destruction_replica_get_transfer (off, NULL, NULL, NULL));
+
+	/* on, but the split limit below its size: still never sent */
+	g_object_set (server, "split-snapshots", TRUE, "max-split-snapshot-bytes", (guint) size - 1, NULL);
+	g_object_get (server, "split-snapshots", &split, "max-split-snapshot-bytes", &max_split, NULL);
+	g_assert_true (split);
+	g_assert_cmpuint (max_split, ==, size - 1);
+	pump (server, off, 5, 0.0, 100.0, budget, &stats);
+	lrg_mmo_destruction_replica_get_counters (off, NULL, NULL, &snapshots, NULL);
+	g_assert_cmpuint (snapshots, ==, 0);
+	g_assert_cmpuint (stats.pages, ==, 0);
+
+	/* at its size: in parts, page by page */
+	g_object_set (server, "max-split-snapshot-bytes", (guint) size, NULL);
+	late = lrg_mmo_destruction_replica_new (late_side.world, ZONE);
+	g_object_get (late, "max-split-snapshot-bytes", &max_split, NULL);
+	g_assert_cmpuint (max_split, ==, 64u * 1024u * 1024u);
+	lrg_mmo_destruction_replicator_get_counters (server, NULL, NULL, &sent_before, &encodings_before, NULL);
+	for (i = 0; more; i++)
+	{
+		g_autoptr(GVariant) page = one_page (server, late, 7, 0.0, 100.0, budget, &more);
+		const gchar        *id = NULL;
+		guint64             offset = 0;
+		guint64             part_total = 0;
+		gsize               len = 0;
+
+		g_assert_cmpuint (i, <, 1000);
+		g_assert_true (part_of (page, &id, NULL, &offset, &part_total, &len));
+		g_assert_cmpstr (id, ==, VOXEL_ID);
+		g_assert_cmpuint (part_total, ==, size);
+		g_assert_cmpuint (offset, ==, received);
+		part_pages++;
+		received += len;
+		if (received < size)
+		{
+			const gchar *open_id = NULL;
+			guint64      have = 0;
+
+			/* still on its way: kept, nothing applied */
+			g_assert_true (more);
+			g_assert_true (lrg_mmo_destruction_replica_get_transfer (late, &open_id, &have, &total));
+			g_assert_cmpstr (open_id, ==, VOXEL_ID);
+			g_assert_cmpuint (have, ==, received);
+			g_assert_cmpuint (total, ==, size);
+			g_assert_cmpuint (lrg_mmo_destruction_replica_get_revision (late, VOXEL_ID), ==, 0);
+			g_assert_cmpuint (voxel_differences (off_side.voxels, late_side.voxels), ==, 0);
+			lrg_mmo_destruction_replica_get_counters (late, NULL, NULL, &snapshots, NULL);
+			g_assert_cmpuint (snapshots, ==, 0);
+		}
+	}
+	g_assert_cmpuint (received, ==, size);
+	g_assert_cmpuint (part_pages, >=, 5);
+	g_assert_false (lrg_mmo_destruction_replica_get_transfer (late, NULL, NULL, NULL));
+	lrg_mmo_destruction_replica_get_counters (late, NULL, &events, &snapshots, NULL);
+	g_assert_cmpuint (events, ==, 0);
+	g_assert_cmpuint (snapshots, ==, 1);
+	/* one snapshot sent, one serialization, however many parts */
+	lrg_mmo_destruction_replicator_get_counters (server, NULL, NULL, &sent_after, &encodings_after, NULL);
+	g_assert_cmpuint (sent_after, ==, sent_before + 1);
+	g_assert_cmpuint (encodings_after, ==, encodings_before + 1);
+	g_assert_cmpuint (lrg_mmo_destruction_replicator_get_viewer_revision (server, 7, VOXEL_ID), ==,
+	                  lrg_mmo_destruction_replicator_get_revision (server, VOXEL_ID));
+
+	/* the joiner holds the server's level */
+	g_assert_cmpuint (checksum_of (server_side.world, VOXEL_ID), ==, checksum_of (late_side.world, VOXEL_ID));
+	g_assert_cmpuint (voxel_differences (server_side.voxels, late_side.voxels), ==, 0);
+	g_assert_cmpuint (lrg_voxel_world_checksum (server_side.voxels), ==, lrg_voxel_world_checksum (late_side.voxels));
+	for (i = 0; i < 60; i++)
+	{
+		voxel_side_step (&server_side, 1);
+		voxel_side_step (&late_side, 1);
+		g_assert_cmpuint (checksum_of (server_side.world, VOXEL_ID), ==, checksum_of (late_side.world, VOXEL_ID));
+	}
+	g_assert_cmpuint (lrg_voxel_world_checksum (server_side.voxels), ==, lrg_voxel_world_checksum (late_side.voxels));
+	lrg_mmo_destruction_replicator_refresh (server);
+
+	/* another joiner; three parts in, the server's level is shelled
+	 * again and steps on. The transfer in flight stays the snapshot it
+	 * started as (same total, consecutive offsets), is applied, and the
+	 * newer state follows in a second transfer */
+	g_object_set (server, "max-split-snapshot-bytes", 64u * 1024u * 1024u, NULL);
+	busy = lrg_mmo_destruction_replica_new (busy_side.world, ZONE);
+	snapshot_signals = 0;
+	g_signal_connect (busy, "snapshot-applied", G_CALLBACK (on_snapshot_applied), NULL);
+	received = 0;
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(GVariant) page = one_page (server, busy, 9, 0.0, 100.0, budget, &more);
+		guint64             offset = 0;
+		gsize               len = 0;
+
+		g_assert_true (part_of (page, NULL, NULL, &offset, &total, &len));
+		g_assert_cmpuint (offset, ==, received);
+		received += len;
+	}
+	g_assert_cmpuint (snapshot_signals, ==, 0);
+	voxel_blast (&server_side, -3.0, 12.0, 0.5, 70);
+	voxel_blast (&server_side, 12.0, 7.0, 2.5, 71);
+	for (i = 0; i < 200; i++)
+	{
+		voxel_side_step (&server_side, 1);
+		lrg_mmo_destruction_replicator_refresh (server);
+	}
+	g_assert_cmpuint (voxel_differences (server_side.voxels, late_side.voxels), >, 0);
+	while (snapshot_signals == 0)
+	{
+		g_autoptr(GVariant) page = one_page (server, busy, 9, 0.0, 100.0, budget, &more);
+		guint64             offset = 0;
+		guint64             part_total = 0;
+		gsize               len = 0;
+
+		g_assert_true (part_of (page, NULL, NULL, &offset, &part_total, &len));
+		g_assert_cmpuint (part_total, ==, total);
+		g_assert_cmpuint (offset, ==, received);
+		received += len;
+	}
+	/* what arrived is the level as it was when the transfer started:
+	 * the first joiner's, which was not sent the new shells yet */
+	g_assert_cmpuint (received, ==, total);
+	g_assert_cmpuint (voxel_differences (late_side.voxels, busy_side.voxels), ==, 0);
+	g_assert_cmpuint (voxel_differences (server_side.voxels, busy_side.voxels), >, 0);
+	g_assert_true (more);
+	pump (server, busy, 9, 0.0, 100.0, budget, &stats);
+	g_assert_cmpuint (stats.over_budget, ==, 0);
+	g_assert_cmpuint (snapshot_signals, ==, 2);
+	g_assert_cmpuint (checksum_of (server_side.world, VOXEL_ID), ==, checksum_of (busy_side.world, VOXEL_ID));
+	g_assert_cmpuint (voxel_differences (server_side.voxels, busy_side.voxels), ==, 0);
+	g_assert_cmpuint (lrg_voxel_world_checksum (server_side.voxels), ==, lrg_voxel_world_checksum (busy_side.voxels));
+	/* and the first joiner catches up the same way */
+	pump (server, late, 7, 0.0, 100.0, budget, &stats);
+	g_assert_cmpuint (stats.over_budget, ==, 0);
+	g_assert_cmpuint (voxel_differences (server_side.voxels, late_side.voxels), ==, 0);
+
+	g_clear_object (&busy);
+	g_clear_object (&late);
+	g_clear_object (&off);
+	g_clear_object (&server);
+	voxel_side_clear (&busy_side);
+	voxel_side_clear (&late_side);
+	voxel_side_clear (&off_side);
+	voxel_side_clear (&server_side);
+}
+
+/* parts_world:
+ * make_world() with b0's state @pad bytes larger. */
+static LrgDestructionWorld *
+parts_world (guint   n,
+             guint32 pad)
+{
+	LrgDestructionWorld *world = make_world (n);
+
+	box_of (world, "b0")->pad = pad;
+	box_of (world, "b0")->max_health = box_of (world, "b0")->health = 1.0e9;
+	return world;
+}
+
+/* The bytes in flight are pinned. Events that hit the destructible
+ * during the transfer do not reach the client before the last part
+ * (it has no baseline they could continue), the last part gives it the
+ * state the transfer started from, and then the events follow, from
+ * exactly that revision. An unexplained change is followed by a newer
+ * snapshot instead. */
+static void
+test_parts_change_during_transfer (void)
+{
+	g_autoptr(LrgDestructionWorld)         world = parts_world (3, 6000);
+	g_autoptr(LrgDestructionWorld)         cworld = parts_world (3, 6000);
+	g_autoptr(LrgMmoDestructionReplicator) server = lrg_mmo_destruction_replicator_new (world, ZONE);
+	g_autoptr(LrgMmoDestructionReplica)    client = lrg_mmo_destruction_replica_new (cworld, ZONE);
+	guint64                                intact = checksum_of (cworld, "b0");
+	guint64                                pinned_sum;
+	guint64                                pinned_revision;
+	guint64                                held = 0;
+	guint64                                snapshots = 0;
+	guint64                                events = 0;
+	gboolean                               more = TRUE;
+	gboolean                               done = FALSE;
+	guint                                  pages = 0;
+	guint                                  round;
+
+	/* (boxes that only change when hit: without drift tracking a hit
+	 * after an unexplained change continues the run from it) */
+	g_object_set (server, "split-snapshots", TRUE, "event-grace", 0u, "track-drift", FALSE, NULL);
+	hit (world, 0, 1);
+	hit (world, 0, 2);
+	/* an unexplained change: only a snapshot reaches this revision */
+	g_assert_true (lrg_mmo_destruction_replicator_mark_changed (server, "b0"));
+	pinned_sum = checksum_of (world, "b0");
+	pinned_revision = lrg_mmo_destruction_replicator_get_revision (server, "b0");
+
+	for (round = 0; round < 2; round++)
+	{
+		/* two parts, then the box is hit (and its neighbour) */
+		while (!done)
+		{
+			g_autoptr(GVariant) page = one_page (server, client, 1, 0.0, 100.0, 1024, &more);
+			gsize               n_updates = 0;
+			gsize               k;
+			guint64             revision = 0;
+			guint64             offset = 0;
+			guint64             total = 0;
+			gsize               len = 0;
+
+			pages++;
+			g_assert_cmpuint (pages, <, 100);
+			/* nothing else is sent for b0 while its snapshot is on the way */
+			page_counts (page, &n_updates, NULL);
+			for (k = 0; k < n_updates; k++)
+			{
+				const gchar *id = NULL;
+				guchar       kind = 0;
+
+				update_at (page, k, &id, &kind, NULL, NULL, NULL);
+				if (strcmp (id, "b0") == 0)
+					g_assert_cmpuint (kind, ==, LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART);
+			}
+			if (!part_of (page, NULL, &revision, &offset, &total, &len))
+				continue;
+			g_assert_cmpuint (revision, ==, pinned_revision);
+			g_assert_cmpuint (total, ==, 6040);
+			if (offset + len == total)
+				done = TRUE;
+			else
+			{
+				g_assert_cmpuint (checksum_of (cworld, "b0"), ==, intact);
+				g_assert_cmpuint (lrg_mmo_destruction_replica_get_revision (client, "b0"), ==, held);
+				g_assert_cmpuint (lrg_mmo_destruction_replicator_get_viewer_revision (server, 1, "b0"), ==, held);
+			}
+			if (pages == 2 && round == 0)
+			{
+				hit (world, 0, 3);
+				hit (world, 1, 4);
+				hit (world, 0, 5);
+			}
+			if (pages == 2 && round == 1)
+			{
+				hit (world, 0, 6);
+				g_assert_true (lrg_mmo_destruction_replicator_mark_changed (server, "b0"));
+			}
+		}
+		/* the last part is in: the client holds the pinned state, not
+		 * the server's of now */
+		g_assert_cmpuint (checksum_of (cworld, "b0"), ==, pinned_sum);
+		g_assert_cmpuint (checksum_of (world, "b0"), !=, pinned_sum);
+		g_assert_cmpuint (lrg_mmo_destruction_replica_get_revision (client, "b0"), ==, pinned_revision);
+		g_assert_cmpuint (lrg_mmo_destruction_replicator_get_viewer_revision (server, 1, "b0"), ==, pinned_revision);
+		g_assert_true (more);
+		lrg_mmo_destruction_replica_get_counters (client, NULL, &events, &snapshots, NULL);
+		if (round == 0)
+		{
+			g_autoptr(GVariant) page = NULL;
+			const gchar        *id = NULL;
+			guchar              kind = 9;
+			guint64             base = 0;
+			gsize               n_updates = 0;
+			gsize               k;
+			gboolean            found = FALSE;
+
+			/* the two hits since: as events, continuing the pinned revision */
+			page = one_page (server, client, 1, 0.0, 100.0, 1024, &more);
+			page_counts (page, &n_updates, NULL);
+			for (k = 0; k < n_updates; k++)
+			{
+				update_at (page, k, &id, &kind, &base, NULL, NULL);
+				if (strcmp (id, "b0") != 0)
+					continue;
+				found = TRUE;
+				g_assert_cmpuint (kind, ==, LRG_MMO_DESTRUCTION_UPDATE_EVENTS);
+				g_assert_cmpuint (base, ==, pinned_revision);
+			}
+			g_assert_true (found);
+			g_assert_true (worlds_equal (world, cworld));
+			lrg_mmo_destruction_replica_get_counters (client, NULL, &events, NULL, NULL);
+			g_assert_cmpuint (events, >=, 2);
+
+			/* second round: a new unexplained change, a new transfer,
+			 * overtaken by another one */
+			g_assert_true (lrg_mmo_destruction_replicator_mark_changed (server, "b0"));
+			pinned_sum = checksum_of (world, "b0");
+			pinned_revision = lrg_mmo_destruction_replicator_get_revision (server, "b0");
+			intact = checksum_of (cworld, "b0");
+			held = lrg_mmo_destruction_replica_get_revision (client, "b0");
+			pages = 0;
+			done = FALSE;
+		}
+	}
+	/* the newer snapshot follows, again in parts */
+	{
+		PumpStats stats;
+		guint64   before = snapshots;
+
+		pump (server, client, 1, 0.0, 100.0, 1024, &stats);
+		g_assert_cmpuint (stats.over_budget, ==, 0);
+		lrg_mmo_destruction_replica_get_counters (client, NULL, NULL, &snapshots, NULL);
+		g_assert_cmpuint (snapshots, ==, before + 1);
+	}
+	g_assert_true (worlds_equal (world, cworld));
+}
+
+/* A long transfer starves nobody, and nobody starves it: one box's
+ * state is twenty pages big, is the viewer's focus and changes before
+ * every page, and five other boxes keep changing, one of them with a
+ * snapshot that needs most of a page. No page is over the budget, none
+ * of the five waits more than ten pages (twice their number), and the
+ * big one's snapshot arrives. */
+static void
+test_parts_fairness (void)
+{
+	g_autoptr(LrgDestructionWorld)         world = parts_world (6, 20000);
+	g_autoptr(LrgDestructionWorld)         cworld = parts_world (6, 20000);
+	g_autoptr(LrgMmoDestructionReplicator) server = lrg_mmo_destruction_replicator_new (world, ZONE);
+	g_autoptr(LrgMmoDestructionReplica)    client = lrg_mmo_destruction_replica_new (cworld, ZONE);
+	guint                                  served[6] = { 0, 0, 0, 0, 0, 0 };
+	guint                                  waited[6] = { 0, 0, 0, 0, 0, 0 };
+	guint                                  longest_wait = 0;
+	guint                                  longest_wide = 0;
+	guint                                  part_pages = 0;
+	guint                                  first_done = 0;
+	guint                                  round;
+	guint                                  i;
+
+	g_object_set (server, "split-snapshots", TRUE, "max-events-per-destructible", 0u, NULL);
+	lrg_mmo_destruction_replicator_set_focus (server, 1, "b0");
+	/* b5's snapshot needs most of a page for itself: it only fits a page
+	 * that serves the others before the part */
+	box_of (world, "b5")->pad = 760;
+	box_of (cworld, "b5")->pad = 760;
+
+	for (round = 0; round < 120; round++)
+	{
+		g_autoptr(GVariant) page = NULL;
+		gsize               n_updates = 0;
+		gsize               k;
+
+		hit (world, 0, 900 + round);
+		hit (world, 1 + round % 5, 1100 + round);
+		page = one_page (server, client, 1, 0.0, 100.0, 1024, NULL);
+		if (part_of (page, NULL, NULL, NULL, NULL, NULL))
+			part_pages++;
+		page_counts (page, &n_updates, NULL);
+		for (k = 0; k < n_updates; k++)
+		{
+			const gchar *id = NULL;
+			guchar       kind = 0;
+
+			update_at (page, k, &id, &kind, NULL, NULL, NULL);
+			if (kind != LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART)
+				served[g_ascii_strtoull (id + 1, NULL, 10)]++;
+		}
+		/* how long each small box has been behind */
+		for (i = 1; i < 6; i++)
+		{
+			g_autofree gchar *id = g_strdup_printf ("b%u", i);
+
+			if (checksum_of (world, id) == checksum_of (cworld, id))
+				waited[i] = 0;
+			else
+				waited[i]++;
+			if (i == 5)
+				longest_wide = MAX (longest_wide, waited[i]);
+			else
+				longest_wait = MAX (longest_wait, waited[i]);
+		}
+		if (first_done == 0 && lrg_mmo_destruction_replica_get_revision (client, "b0") != 0)
+			first_done = round + 1;
+	}
+	g_test_message ("parts fairness: %u part pages of 120, first transfer done after %u pages, longest wait %u, "
+	                "of the page-wide one %u", part_pages, first_done, longest_wait, longest_wide);
+	/* the others: each was hit 24 times. Every second page serves the
+	 * round-robin head first with the whole page, so none of the five
+	 * waits longer than ten pages, the page-wide one included (measured:
+	 * 3 pages for the small ones, 7 for the wide one) */
+	g_assert_cmpuint (longest_wait, <=, 10);
+	g_assert_cmpuint (longest_wide, <=, 10);
+	for (i = 1; i < 6; i++)
+		g_assert_cmpuint (served[i], >=, 12);
+	/* the big one: 20040 bytes in parts of at most 861 need 24 pages
+	 * alone; leaving every second page to the others first it still
+	 * arrives within 60 */
+	g_assert_cmpuint (first_done, >, 0);
+	g_assert_cmpuint (first_done, <=, 60);
+	g_assert_cmpuint (part_pages, >=, 60);
+	g_assert_cmpuint (served[0], ==, 0);
+}
+
+/* What ends a transfer early: the viewer forgotten, the destructible
+ * removed, the viewer out of range, split-snapshots turned off, the
+ * replica reset. Nothing of it is applied, both ends drop what they
+ * hold, and what follows works. */
+static void
+test_parts_interrupted (void)
+{
+	g_autoptr(LrgDestructionWorld)         world = parts_world (3, 5000);
+	g_autoptr(LrgDestructionWorld)         cworld = parts_world (3, 5000);
+	g_autoptr(LrgMmoDestructionReplicator) server = lrg_mmo_destruction_replicator_new (world, ZONE);
+	g_autoptr(LrgMmoDestructionReplica)    client = lrg_mmo_destruction_replica_new (cworld, ZONE);
+	g_autoptr(GVariant)                    kept = NULL;
+	g_autoptr(GError)                      error = NULL;
+	const guint64                          intact = checksum_of (cworld, "b0");
+	guint64                                offset = 0;
+	guint64                                received = 0;
+	guint64                                sequence = 0;
+	guint64                                rejected = 0;
+	gsize                                  n_removals = 0;
+	gboolean                               more = FALSE;
+	PumpStats                              stats;
+	guint                                  i;
+
+	g_object_set (server, "split-snapshots", TRUE, "max-events-per-destructible", 0u, NULL);
+	hit (world, 0, 1);
+
+	/* --- the viewer moves out of range and comes back --- */
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(GVariant) page = one_page (server, client, 1, 0.0, 30.0, 1024, &more);
+
+		g_assert_true (part_of (page, NULL, NULL, &offset, NULL, NULL));
+	}
+	g_assert_cmpuint (offset, >, 0);
+	{
+		/* far away: no part, nothing remains for it there */
+		g_autoptr(GVariant) page = one_page (server, client, 1, 5000.0, 30.0, 1024, &more);
+
+		g_assert_false (part_of (page, NULL, NULL, NULL, NULL, NULL));
+		g_assert_false (more);
+		/* the client still holds what it got, applied nothing */
+		g_assert_true (lrg_mmo_destruction_replica_get_transfer (client, NULL, &received, NULL));
+		g_assert_cmpuint (received, >, 0);
+		g_assert_cmpuint (checksum_of (cworld, "b0"), ==, intact);
+	}
+	{
+		/* back: the transfer starts over, and the client's old parts go */
+		g_autoptr(GVariant) page = one_page (server, client, 1, 0.0, 30.0, 1024, &more);
+		gsize               len = 0;
+
+		g_assert_true (part_of (page, NULL, NULL, &offset, NULL, &len));
+		g_assert_cmpuint (offset, ==, 0);
+		g_assert_true (lrg_mmo_destruction_replica_get_transfer (client, NULL, &received, NULL));
+		g_assert_cmpuint (received, ==, len);
+	}
+
+	/* --- the server forgets the viewer mid-transfer --- */
+	kept = lrg_mmo_destruction_replicator_build_page (server, 1, 0, 0, 0, 30, 1024, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_true (part_of (kept, NULL, NULL, &offset, NULL, NULL));
+	g_assert_cmpuint (offset, >, 0);
+	lrg_mmo_destruction_replicator_forget (server, 1);
+	g_assert_false (lrg_mmo_destruction_replicator_acknowledge (server, 1, page_counts (kept, NULL, NULL), NULL));
+	/* the client starts over, as a reconnect does: its parts are gone,
+	 * and the page of the old connection no longer continues anything */
+	lrg_destruction_world_restore_all (cworld);
+	lrg_mmo_destruction_replica_reset (client);
+	g_assert_false (lrg_mmo_destruction_replica_get_transfer (client, NULL, &received, NULL));
+	g_assert_cmpuint (received, ==, 0);
+	lrg_mmo_destruction_replica_get_counters (client, NULL, NULL, NULL, &rejected);
+	g_assert_false (lrg_mmo_destruction_replica_apply_page (client, kept, &sequence, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+	g_assert_false (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+	g_assert_cmpuint (checksum_of (cworld, "b0"), ==, intact);
+	{
+		guint64 after = 0;
+
+		lrg_mmo_destruction_replica_get_counters (client, NULL, NULL, NULL, &after);
+		g_assert_cmpuint (after, ==, rejected + 1);
+	}
+	/* the new connection's transfer starts at 0 and completes */
+	pump (server, client, 1, 0.0, 30.0, 1024, &stats);
+	g_assert_cmpuint (stats.over_budget, ==, 0);
+	g_assert_true (worlds_equal (world, cworld));
+
+	/* --- split-snapshots turned off mid-transfer: the rest of it is not
+	 * sent; the snapshot goes the old way, alone in its page --- */
+	hit (world, 0, 2);
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(GVariant) page = one_page (server, client, 1, 0.0, 30.0, 1024, &more);
+
+		g_assert_true (part_of (page, NULL, NULL, NULL, NULL, NULL));
+	}
+	g_assert_true (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+	g_object_set (server, "split-snapshots", FALSE, NULL);
+	pump (server, client, 1, 0.0, 30.0, 1024, &stats);
+	g_assert_cmpuint (stats.lone_snapshots, ==, 1);
+	g_assert_false (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+	g_assert_true (worlds_equal (world, cworld));
+	g_object_set (server, "split-snapshots", TRUE, NULL);
+
+	/* --- the destructible leaves the world mid-transfer --- */
+	hit (world, 0, 3);
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(GVariant) page = one_page (server, client, 1, 0.0, 30.0, 1024, &more);
+
+		g_assert_true (part_of (page, NULL, NULL, NULL, NULL, NULL));
+	}
+	g_assert_true (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+	hit (world, 1, 4);
+	{
+		const guint64       before = checksum_of (cworld, "b0");
+		g_autoptr(GVariant) pending = NULL;
+		g_autoptr(GVariant) page = NULL;
+
+		/* (a page with the next part is already built and unacknowledged
+		 * when it leaves: its acknowledgement must find nothing to advance) */
+		pending = lrg_mmo_destruction_replicator_build_page (server, 1, 0, 0, 0, 30, 1024, NULL, &error);
+		g_assert_no_error (error);
+		g_assert_true (part_of (pending, NULL, NULL, NULL, NULL, NULL));
+		g_assert_true (lrg_destruction_world_remove (world, lrg_destruction_world_lookup (world, "b0")));
+		g_assert_true (lrg_mmo_destruction_replicator_remove (server, "b0"));
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (client, pending, &sequence, &error));
+		g_assert_no_error (error);
+		g_assert_true (lrg_mmo_destruction_replicator_acknowledge (server, 1, sequence, &error));
+		g_assert_no_error (error);
+
+		/* the removal, no part; the client drops its parts */
+		page = one_page (server, client, 1, 0.0, 30.0, 1024, &more);
+		g_assert_false (part_of (page, NULL, NULL, NULL, NULL, NULL));
+		page_counts (page, NULL, &n_removals);
+		g_assert_cmpuint (n_removals, ==, 1);
+		g_assert_false (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+		g_assert_cmpuint (lrg_mmo_destruction_replica_get_revision (client, "b0"), ==, 0);
+		g_assert_cmpuint (checksum_of (cworld, "b0"), ==, before);
+	}
+	pump (server, client, 1, 0.0, 30.0, 1024, &stats);
+	g_assert_cmpuint (checksum_of (world, "b1"), ==, checksum_of (cworld, "b1"));
+	g_assert_cmpuint (lrg_mmo_destruction_replicator_get_viewer_revision (server, 1, "b0"), ==, 0);
+
+	/* --- both ends are finalized with a transfer open (valgrind) --- */
+	box_of (world, "b2")->pad = 4000;
+	box_of (cworld, "b2")->pad = 4000;
+	hit (world, 2, 5);
+	{
+		g_autoptr(GVariant) page = one_page (server, client, 1, 0.0, 30.0, 1024, &more);
+		g_autoptr(GVariant) pending = NULL;
+
+		g_assert_true (part_of (page, NULL, NULL, NULL, NULL, NULL));
+		g_assert_true (more);
+		pending = lrg_mmo_destruction_replicator_build_page (server, 1, 0, 0, 0, 30, 1024, NULL, NULL);
+		g_assert_true (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+	}
+}
+
+static guint parts_scenario_over;
+
+/* parts_scenario:
+ * A fixed session (hits, unexplained changes, a far and a near viewer,
+ * a late joiner, small pages) with split-snapshots on or off; with
+ * @big one box's state is larger than a page. Returns the pages, each
+ * as its serialized bytes. */
+static GPtrArray *
+parts_scenario (gboolean split,
+                gboolean big)
+{
+	g_autoptr(LrgDestructionWorld)         world = parts_world (12, big ? 3000 : 300);
+	g_autoptr(LrgDestructionWorld)         cworld = parts_world (12, big ? 3000 : 300);
+	g_autoptr(LrgDestructionWorld)         lworld = parts_world (12, big ? 3000 : 300);
+	g_autoptr(LrgMmoDestructionReplicator) server = lrg_mmo_destruction_replicator_new (world, ZONE);
+	g_autoptr(LrgMmoDestructionReplica)    client = lrg_mmo_destruction_replica_new (cworld, ZONE);
+	g_autoptr(LrgMmoDestructionReplica)    late = lrg_mmo_destruction_replica_new (lworld, ZONE);
+	GPtrArray                             *pages = g_ptr_array_new_with_free_func ((GDestroyNotify) g_bytes_unref);
+	guint                                  round;
+
+	g_object_set (server, "max-events-per-destructible", 4u, NULL);
+	if (split)
+		g_object_set (server, "split-snapshots", TRUE, NULL);
+	lrg_mmo_destruction_replicator_set_focus (server, 1, "b3");
+	for (round = 0; round < 200; round++)
+	{
+		LrgMmoDestructionReplica *replica = round % 3 == 2 && round > 60 ? late : client;
+		guint64                   viewer = replica == late ? 2 : 1;
+		g_autoptr(GVariant)       page = NULL;
+		g_autoptr(GError)         error = NULL;
+		guint64                   sequence = 0;
+
+		hit (world, (round * 7) % 12, 2000 + round);
+		if (round % 9 == 4)
+			hit (world, 0, 3000 + round);
+		if (round % 17 == 5)
+			lrg_mmo_destruction_replicator_mark_changed (server, round % 2 ? "b0" : "b5");
+		page = lrg_mmo_destruction_replicator_build_page (server, viewer, (round / 40) * 20.0, 0, 0, 60.0, 1024,
+		                                                  NULL, &error);
+		g_assert_no_error (error);
+		if (g_variant_get_size (page) > 1024)
+			parts_scenario_over++;
+		g_ptr_array_add (pages, g_variant_get_data_as_bytes (page));
+		/* every seventh page is lost on the way */
+		if (round % 7 == 3)
+			continue;
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (replica, page, &sequence, &error));
+		g_assert_no_error (error);
+		/* every eleventh acknowledgement too */
+		if (round % 11 != 6)
+			g_assert_true (lrg_mmo_destruction_replicator_acknowledge (server, viewer, sequence, NULL));
+	}
+	return pages;
+}
+
+/* Off is 0.24.0, and on changes nothing where nothing needs parts: a
+ * session whose snapshots all fit a page gives the same pages, byte for
+ * byte, with split-snapshots on and off; one with a state larger than a
+ * page has pages over the budget off and none on. (That "off" builds
+ * what 0.24.0 built is what every test above this section checks, none
+ * of them changed.) */
+static void
+test_parts_off_is_unchanged (void)
+{
+	g_autoptr(GPtrArray) off = NULL;
+	g_autoptr(GPtrArray) on = NULL;
+	g_autoptr(GPtrArray) big_off = NULL;
+	g_autoptr(GPtrArray) big_on = NULL;
+	guint                version3 = 0;
+	guint                i;
+
+	parts_scenario_over = 0;
+	off = parts_scenario (FALSE, FALSE);
+	on = parts_scenario (TRUE, FALSE);
+	g_assert_cmpuint (parts_scenario_over, ==, 0);
+	g_assert_cmpuint (off->len, ==, on->len);
+	for (i = 0; i < off->len; i++)
+	{
+		const guint8 *bytes = g_bytes_get_data (g_ptr_array_index (on, i), NULL);
+		guint32       version;
+
+		g_assert_true (g_bytes_equal (g_ptr_array_index (off, i), g_ptr_array_index (on, i)));
+		/* a page's first field is its version */
+		memcpy (&version, bytes, 4);
+		g_assert_cmpuint (GUINT32_FROM_LE (version), ==, LRG_MMO_DESTRUCTION_PROTOCOL_VERSION);
+	}
+
+	big_off = parts_scenario (FALSE, TRUE);
+	g_assert_cmpuint (parts_scenario_over, >, 0);
+	parts_scenario_over = 0;
+	big_on = parts_scenario (TRUE, TRUE);
+	g_assert_cmpuint (parts_scenario_over, ==, 0);
+	for (i = 0; i < big_off->len; i++)
+	{
+		guint32 version;
+
+		memcpy (&version, g_bytes_get_data (g_ptr_array_index (big_off, i), NULL), 4);
+		g_assert_cmpuint (GUINT32_FROM_LE (version), ==, LRG_MMO_DESTRUCTION_PROTOCOL_VERSION);
+		memcpy (&version, g_bytes_get_data (g_ptr_array_index (big_on, i), NULL), 4);
+		if (GUINT32_FROM_LE (version) == LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS)
+			version3++;
+		else
+			g_assert_cmpuint (GUINT32_FROM_LE (version), ==, LRG_MMO_DESTRUCTION_PROTOCOL_VERSION);
+	}
+	g_assert_cmpuint (version3, >, 0);
+	/* the two runs are the same session until the first snapshot that
+	 * needs parts */
+	for (i = 0; i < big_off->len; i++)
+		if (!g_bytes_equal (g_ptr_array_index (big_off, i), g_ptr_array_index (big_on, i)))
+			break;
+	g_assert_cmpuint (i, >, 0);
+	g_assert_cmpuint (i, <, big_off->len);
+	g_assert_cmpuint (g_bytes_get_size (g_ptr_array_index (big_off, i)), >, 1024);
+}
+
+/* expect_part_refused:
+ * expect_refused(), and the open transfer is exactly as it was. */
+static void
+expect_part_refused (LrgMmoDestructionReplica *client,
+                     GVariant                 *page)
+{
+	const gchar      *id = NULL;
+	g_autofree gchar *id_before = NULL;
+	guint64           received = 0;
+	guint64           total = 0;
+	guint64           received_after = 0;
+	guint64           total_after = 0;
+	gboolean          open = lrg_mmo_destruction_replica_get_transfer (client, &id, &received, &total);
+
+	id_before = g_strdup (id);
+	expect_refused (client, page, G_IO_ERROR_INVALID_DATA);
+	g_assert_true (lrg_mmo_destruction_replica_get_transfer (client, &id, &received_after, &total_after) == open);
+	g_assert_cmpstr (id, ==, id_before);
+	g_assert_cmpuint (received_after, ==, received);
+	g_assert_cmpuint (total_after, ==, total);
+}
+
+/* Every way a page with a snapshot part can be wrong: refused, with the
+ * world, the revisions, the sequence and the open transfer unchanged.
+ * Then the same snapshot, sent right, is applied. */
+static void
+test_parts_hostile (void)
+{
+	g_autoptr(LrgDestructionWorld)      world = parts_world (3, 260);
+	g_autoptr(LrgDestructionWorld)      cworld = parts_world (3, 260);
+	g_autoptr(LrgMmoDestructionReplica) client = lrg_mmo_destruction_replica_new (cworld, ZONE);
+	g_autoptr(GBytes)                   state = NULL;
+	g_autoptr(GBytes)                   other = NULL;
+	g_autoptr(GError)                   error = NULL;
+	const guint8                       *raw;
+	const guint8                       *raw1;
+	guint8                              junk[300];
+	guint64                             sum;
+	guint64                             junk_sum;
+	guint64                             sequence = 0;
+	guint64                             received = 0;
+	guint64                             total = 0;
+	guint64                             snapshots = 0;
+	const gchar                        *open_id = NULL;
+	gsize                               size = 0;
+	gsize                               size1 = 0;
+	const guint32                       v3 = LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS;
+	const guint32                       magic = LRG_MMO_DESTRUCTION_PART_MAGIC;
+	guint                               limit = 0;
+
+	/* the server's b0 and b1 after a hit each; the client's are intact */
+	hit (world, 0, 1);
+	hit (world, 1, 2);
+	state = lrg_destructible_save_snapshot (lrg_destruction_world_lookup (world, "b0"));
+	other = lrg_destructible_save_snapshot (lrg_destruction_world_lookup (world, "b1"));
+	raw = g_bytes_get_data (state, &size);
+	raw1 = g_bytes_get_data (other, &size1);
+	g_assert_cmpuint (size, ==, 300);
+	g_assert_cmpuint (size1, ==, 40);
+	sum = fnv (raw, size);
+	memset (junk, 0x5a, sizeof (junk));
+	junk_sum = fnv (junk, sizeof (junk));
+	snapshot_signals = 0;
+	g_signal_connect (client, "snapshot-applied", G_CALLBACK (on_snapshot_applied), NULL);
+
+	/* the replica's own bound: 300 bytes in parts, no more */
+	g_object_set (client, "max-snapshot-bytes", 100u, "max-split-snapshot-bytes", 300u, NULL);
+	g_object_get (client, "max-split-snapshot-bytes", &limit, NULL);
+	g_assert_cmpuint (limit, ==, 300);
+
+	/* --- with no transfer open --- */
+	{
+		/* a part in a version 2 page, and a version 3 page without one */
+		g_autoptr(GVariant) p_v2 = craft_part (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, 10, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
+		g_autoptr(GVariant) p_v3_snapshot = craft (v3, ZONE, 10, "b0", LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT, 0, 5, raw, 100, TRUE, NULL);
+		g_autoptr(GVariant) p_v3_empty = craft (v3, ZONE, 10, NULL, 0, 0, 0, NULL, 0, TRUE, NULL);
+		g_autoptr(GVariant) p_v4 = craft_part (v3 + 1, 10, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
+		/* the header */
+		g_autoptr(GVariant) p_magic = craft_part (v3, 10, "b0", 0, 5, magic + 1, 0, 9, 0, size, sum, raw, 100);
+		g_autoptr(GVariant) p_flags = craft_part (v3, 10, "b0", 0, 5, magic, 1, 9, 0, size, sum, raw, 100);
+		g_autoptr(GVariant) p_no_data = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 0);
+		g_autoptr(GVariant) p_short = craft (v3, ZONE, 10, "b0", LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART, 0, 5, raw, 39, TRUE, NULL);
+		g_autoptr(GVariant) p_check = NULL;
+		/* the declared size */
+		g_autoptr(GVariant) p_total_0 = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, 0, 0, sum, raw, 100);
+		g_autoptr(GVariant) p_total_big = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, 0, size + 1, sum, raw, 100);
+		g_autoptr(GVariant) p_total_huge = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, 0, G_MAXUINT64, sum, raw, 100);
+		g_autoptr(GVariant) p_past_end = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, 0, 99, sum, raw, 100);
+		g_autoptr(GVariant) p_offset_end = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, size, size, sum, raw, 1);
+		g_autoptr(GVariant) p_offset_wrap = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, G_MAXUINT64 - 10, size, sum, raw, 100);
+		/* the revisions */
+		g_autoptr(GVariant) p_base = craft_part (v3, 10, "b0", 1, 5, magic, 0, 9, 0, size, sum, raw, 100);
+		g_autoptr(GVariant) p_revision_0 = craft_part (v3, 10, "b0", 0, 0, magic, 0, 9, 0, size, sum, raw, 100);
+		/* the destructible */
+		g_autoptr(GVariant) p_unknown = craft_part (v3, 10, "nobody", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
+		/* nothing is open to continue */
+		g_autoptr(GVariant) p_orphan = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, 100, size, sum, raw + 100, 100);
+		/* complete in one part, but not what its checksum says, or not a
+		 * state the destructible takes */
+		g_autoptr(GVariant) p_one_bad_sum = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, 0, size, sum + 1, raw, size);
+		g_autoptr(GVariant) p_one_junk = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, 0, sizeof (junk), junk_sum, junk, sizeof (junk));
+
+		{
+			/* a payload whose own checksum is wrong */
+			guint8 payload[LRG_MMO_DESTRUCTION_PART_HEADER_BYTES + 100];
+			g_autoptr(GVariant) ok = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
+			g_autoptr(GVariant) updates = g_variant_get_child_value (ok, 4);
+			g_autoptr(GVariant) payload_v = NULL;
+			gsize               n = 0;
+
+			g_variant_get_child (updates, 0, "(&syttt@ay)", NULL, NULL, NULL, NULL, NULL, &payload_v);
+			memcpy (payload, g_variant_get_fixed_array (payload_v, &n, 1), sizeof (payload));
+			g_assert_cmpuint (n, ==, sizeof (payload));
+			p_check = craft (v3, ZONE, 10, "b0", LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART, 0, 5, payload,
+			                 sizeof (payload), FALSE, NULL);
+		}
+		expect_part_refused (client, p_v2);
+		expect_part_refused (client, p_v3_snapshot);
+		expect_part_refused (client, p_v3_empty);
+		expect_part_refused (client, p_v4);
+		expect_part_refused (client, p_magic);
+		expect_part_refused (client, p_flags);
+		expect_part_refused (client, p_no_data);
+		expect_part_refused (client, p_short);
+		expect_part_refused (client, p_check);
+		expect_part_refused (client, p_total_0);
+		expect_part_refused (client, p_total_big);
+		expect_part_refused (client, p_total_huge);
+		expect_part_refused (client, p_past_end);
+		expect_part_refused (client, p_offset_end);
+		expect_part_refused (client, p_offset_wrap);
+		expect_part_refused (client, p_base);
+		expect_part_refused (client, p_revision_0);
+		expect_refused (client, p_unknown, G_IO_ERROR_NOT_FOUND);
+		expect_part_refused (client, p_orphan);
+		expect_part_refused (client, p_one_bad_sum);
+		/* the destructible's own loader refuses it: its error, rolled back */
+		expect_refused (client, p_one_junk, -1);
+		g_assert_false (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+	}
+	{
+		/* two parts in one page */
+		GVariantBuilder     updates;
+		g_autoptr(GVariant) one = craft_part (v3, 10, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
+		g_autoptr(GVariant) two = craft_part (v3, 10, "b1", 0, 6, magic, 0, 9, 0, size1, fnv (raw1, size1), raw1, 20);
+		g_autoptr(GVariant) u1 = g_variant_get_child_value (one, 4);
+		g_autoptr(GVariant) u2 = g_variant_get_child_value (two, 4);
+		g_autoptr(GVariant) c1 = g_variant_get_child_value (u1, 0);
+		g_autoptr(GVariant) c2 = g_variant_get_child_value (u2, 0);
+		g_autoptr(GVariant) page = NULL;
+
+		g_variant_builder_init (&updates, G_VARIANT_TYPE ("a(sytttay)"));
+		g_variant_builder_add_value (&updates, c1);
+		g_variant_builder_add_value (&updates, c2);
+		page = g_variant_ref_sink (g_variant_new ("(ustt@a(sytttay)@as)", v3, ZONE, (guint64) 10, (guint64) 0,
+		                                          g_variant_builder_end (&updates),
+		                                          g_variant_new_strv (NULL, 0)));
+		expect_part_refused (client, page);
+		g_assert_false (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+	}
+
+	/* --- a transfer of b0 (revision 5, tick 9) opened by its first 100 bytes --- */
+	{
+		g_autoptr(GVariant) p_first = craft_part (v3, 11, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
+
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (client, p_first, &sequence, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (sequence, ==, 11);
+	}
+	g_assert_true (lrg_mmo_destruction_replica_get_transfer (client, &open_id, &received, &total));
+	g_assert_cmpstr (open_id, ==, "b0");
+	g_assert_cmpuint (received, ==, 100);
+	g_assert_cmpuint (total, ==, 300);
+	/* kept, not applied */
+	g_assert_cmpuint (lrg_mmo_destruction_replica_get_revision (client, "b0"), ==, 0);
+	g_assert_cmpuint (checksum_of (cworld, "b0"), !=, checksum_of (world, "b0"));
+	{
+		/* out of order, overlapping, the same part again under a new sequence */
+		g_autoptr(GVariant) p_gap = craft_part (v3, 12, "b0", 0, 5, magic, 0, 9, 200, size, sum, raw + 200, 100);
+		g_autoptr(GVariant) p_overlap = craft_part (v3, 12, "b0", 0, 5, magic, 0, 9, 50, size, sum, raw + 50, 100);
+		g_autoptr(GVariant) p_behind = craft_part (v3, 12, "b0", 0, 5, magic, 0, 9, 1, size, sum, raw + 1, 100);
+		/* another revision, tick, size, checksum, destructible */
+		g_autoptr(GVariant) p_revision = craft_part (v3, 12, "b0", 0, 6, magic, 0, 9, 100, size, sum, raw + 100, 100);
+		g_autoptr(GVariant) p_tick = craft_part (v3, 12, "b0", 0, 5, magic, 0, 10, 100, size, sum, raw + 100, 100);
+		g_autoptr(GVariant) p_total = craft_part (v3, 12, "b0", 0, 5, magic, 0, 9, 100, size - 1, sum, raw + 100, 100);
+		g_autoptr(GVariant) p_sum = craft_part (v3, 12, "b0", 0, 5, magic, 0, 9, 100, size, sum + 1, raw + 100, 100);
+		g_autoptr(GVariant) p_other = craft_part (v3, 12, "b1", 0, 5, magic, 0, 9, 100, size, sum, raw + 100, 100);
+		/* the rest in one part, one byte of it wrong: every part passes
+		 * its own checksum, the whole does not */
+		g_autoptr(GVariant) p_mixed = NULL;
+		/* events for a destructible this replica has no baseline for:
+		 * they would continue revision 5, it holds revision 0 */
+		g_autoptr(LrgDamageEvent) event = NULL;
+		g_autoptr(GBytes)         record = NULL;
+		g_autoptr(GVariant)       p_events = NULL;
+		const gdouble             at[3] = { 0.0, 0.0, 0.0 };
+		guint8                    rest[200];
+
+		memcpy (rest, raw + 100, 200);
+		rest[77] ^= 0x10;
+		p_mixed = craft_part (v3, 12, "b0", 0, 5, magic, 0, 9, 100, size, sum, rest, 200);
+		event = lrg_damage_event_new_explosion (at, 3.0, 50.0);
+		record = lrg_damage_event_to_bytes (event);
+		p_events = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 12, "b0", LRG_MMO_DESTRUCTION_UPDATE_EVENTS, 5, 6,
+		                  g_bytes_get_data (record, NULL), 128, TRUE, NULL);
+
+		expect_part_refused (client, p_gap);
+		expect_part_refused (client, p_overlap);
+		expect_part_refused (client, p_behind);
+		expect_part_refused (client, p_revision);
+		expect_part_refused (client, p_tick);
+		expect_part_refused (client, p_total);
+		expect_part_refused (client, p_sum);
+		expect_part_refused (client, p_other);
+		expect_part_refused (client, p_mixed);
+		expect_part_refused (client, p_events);
+	}
+	{
+		/* the page already applied, sent again (its acknowledgement was
+		 * lost): nothing is kept twice */
+		g_autoptr(GVariant) p_first = craft_part (v3, 11, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
+
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (client, p_first, &sequence, &error));
+		g_assert_cmpuint (sequence, ==, 11);
+		g_assert_true (lrg_mmo_destruction_replica_get_transfer (client, NULL, &received, NULL));
+		g_assert_cmpuint (received, ==, 100);
+	}
+	{
+		/* a first part of another destructible: the server gave the open
+		 * transfer up. One transfer is open at a time */
+		g_autoptr(GVariant) p_b1 = craft_part (v3, 13, "b1", 0, 7, magic, 0, 9, 0, size1, fnv (raw1, size1), raw1, 25);
+		g_autoptr(GVariant) p_b0_rest = craft_part (v3, 14, "b0", 0, 5, magic, 0, 9, 100, size, sum, raw + 100, 200);
+
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (client, p_b1, &sequence, &error));
+		g_assert_no_error (error);
+		g_assert_true (lrg_mmo_destruction_replica_get_transfer (client, &open_id, &received, &total));
+		g_assert_cmpstr (open_id, ==, "b1");
+		g_assert_cmpuint (received, ==, 25);
+		g_assert_cmpuint (total, ==, size1);
+		/* b0's rest no longer continues anything */
+		expect_part_refused (client, p_b0_rest);
+	}
+	{
+		/* a removal of the destructible drops its parts */
+		g_autoptr(GVariant) p_removed = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 15, NULL, 0, 0, 0, NULL, 0, TRUE, "b1");
+
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (client, p_removed, &sequence, &error));
+		g_assert_no_error (error);
+		g_assert_false (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+	}
+
+	/* --- the same snapshot, sent right: three parts, then it is b0's state --- */
+	{
+		g_autoptr(GVariant) p1 = craft_part (v3, 20, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
+		g_autoptr(GVariant) p2 = craft_part (v3, 21, "b0", 0, 5, magic, 0, 9, 100, size, sum, raw + 100, 150);
+		g_autoptr(GVariant) p3 = craft_part (v3, 22, "b0", 0, 5, magic, 0, 9, 250, size, sum, raw + 250, 50);
+		g_autoptr(GVariant) p3_again = craft_part (v3, 23, "b0", 0, 5, magic, 0, 9, 250, size, sum, raw + 250, 50);
+		g_autoptr(GVariant) p_restart = craft_part (v3, 24, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
+
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (client, p1, &sequence, &error));
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (client, p2, &sequence, &error));
+		g_assert_cmpuint (snapshot_signals, ==, 0);
+		g_assert_cmpuint (checksum_of (cworld, "b0"), !=, checksum_of (world, "b0"));
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (client, p3, &sequence, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (sequence, ==, 22);
+		g_assert_cmpuint (snapshot_signals, ==, 1);
+		g_assert_cmpuint (checksum_of (cworld, "b0"), ==, checksum_of (world, "b0"));
+		g_assert_cmpuint (lrg_mmo_destruction_replica_get_revision (client, "b0"), ==, 5);
+		g_assert_false (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+		lrg_mmo_destruction_replica_get_counters (client, NULL, NULL, &snapshots, NULL);
+		g_assert_cmpuint (snapshots, ==, 1);
+		/* after it: its last part again, or the same snapshot from the
+		 * start, is not newer than what the replica holds */
+		expect_part_refused (client, p3_again);
+		expect_part_refused (client, p_restart);
+	}
+	{
+		/* a whole snapshot of a destructible ends a transfer of it */
+		g_autoptr(GVariant) p1 = craft_part (v3, 30, "b1", 0, 8, magic, 0, 9, 0, size1, fnv (raw1, size1), raw1, 20);
+		g_autoptr(GVariant) p_whole = craft (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ZONE, 31, "b1", LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT, 0, 9, raw1, size1, TRUE, NULL);
+
+		g_assert_cmpuint (size1, <=, 100);
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (client, p1, &sequence, &error));
+		g_assert_true (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+		g_assert_true (lrg_mmo_destruction_replica_apply_page (client, p_whole, &sequence, &error));
+		g_assert_no_error (error);
+		g_assert_false (lrg_mmo_destruction_replica_get_transfer (client, NULL, NULL, NULL));
+		g_assert_cmpuint (checksum_of (cworld, "b1"), ==, checksum_of (world, "b1"));
+	}
+}
+
+/* The session of the determinism and fuzz tests (random damage, steps,
+ * restores, removals, viewers that move, join late, drop and come back,
+ * lost pages, lost acknowledgements, over boxes and a voxel hedge) with
+ * split-snapshots on and nothing over 300 bytes sent whole: every
+ * session ends in equal worlds and equal voxels, no page is over the
+ * budget, and the same session twice gives the same pages. */
+static void
+test_parts_fuzz (void)
+{
+	guint   sessions = 40;
+	guint64 a;
+	guint64 b;
+	guint64 off;
+	guint   i;
+
+	if (g_getenv ("LRG_TEST_FUZZ_ROUNDS") != NULL)
+		sessions = (guint) g_ascii_strtoull (g_getenv ("LRG_TEST_FUZZ_ROUNDS"), NULL, 10);
+	else if (g_getenv ("LRG_TEST_MEMCHECK") != NULL)
+		sessions = 4;
+	off = run_session (1234, 600);
+	session_split = TRUE;
+	session_part_pages = 0;
+	a = run_session (1234, 600);
+	b = run_session (1234, 600);
+	g_assert_cmpuint (a, ==, b);
+	g_assert_cmpuint (a, !=, off);
+	for (i = 0; i < sessions; i++)
+		run_session (9000 + i, 800);
+	session_split = FALSE;
+	g_test_message ("parts fuzz: %u pages carried a part", session_part_pages);
+	g_assert_cmpuint (session_part_pages, >, 10 * sessions);
+}
+
+/* A replica as 0.24.0 had it refuses the pages that carry a part and
+ * misreads none: what it checked is the version number, then the update
+ * kind. The pages of a transfer are version 3 and their update is kind
+ * 2, in the layout 0.24.0 knew; pages without a part are version 2. */
+static void
+test_parts_old_replica (void)
+{
+	g_autoptr(LrgDestructionWorld)         world = parts_world (2, 3000);
+	g_autoptr(LrgDestructionWorld)         cworld = parts_world (2, 3000);
+	g_autoptr(LrgMmoDestructionReplicator) server = lrg_mmo_destruction_replicator_new (world, ZONE);
+	g_autoptr(LrgMmoDestructionReplica)    client = lrg_mmo_destruction_replica_new (cworld, ZONE);
+	g_autoptr(GVariant)                    page = NULL;
+	g_autoptr(GVariant)                    as_v2 = NULL;
+	g_autoptr(GVariant)                    updates = NULL;
+	g_autoptr(GVariant)                    removals = NULL;
+	g_autoptr(GError)                      error = NULL;
+	const gchar                           *zone = NULL;
+	guint32                                version = 0;
+	guint64                                sequence = 0;
+	guint64                                tick = 0;
+	guchar                                 kind = 0;
+
+	g_assert_cmpuint (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, ==, 2);
+	g_assert_cmpuint (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS, ==, 3);
+	g_assert_cmpuint (LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART, ==, 2);
+	g_object_set (server, "split-snapshots", TRUE, "max-events-per-destructible", 0u, NULL);
+	hit (world, 0, 1);
+	page = lrg_mmo_destruction_replicator_build_page (server, 1, 0, 0, 0, 30, 1024, NULL, &error);
+	g_assert_no_error (error);
+	/* the page type did not change, the version did, the kind is new */
+	g_assert_true (g_variant_is_of_type (page, G_VARIANT_TYPE ("(ustta(sytttay)as)")));
+	g_variant_get (page, "(u&stt@a(sytttay)@as)", &version, &zone, &sequence, &tick, &updates, &removals);
+	g_assert_cmpuint (version, ==, 3);
+	g_assert_cmpuint (g_variant_n_children (updates), ==, 1);
+	update_at (page, 0, NULL, &kind, NULL, NULL, NULL);
+	g_assert_cmpuint (kind, ==, 2);
+	/* and even with the version an old replica accepts, the kind is one
+	 * it refuses (as this one does: a part belongs in a version 3 page) */
+	as_v2 = g_variant_ref_sink (g_variant_new ("(ustt@a(sytttay)@as)", (guint32) 2, zone, sequence, tick, updates,
+	                                           removals));
+	expect_refused (client, as_v2, G_IO_ERROR_INVALID_DATA);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -3863,6 +5187,14 @@ main (int   argc,
 	g_test_add_func ("/mmo-destruction/vehicle-late-joiner", test_vehicle_late_joiner);
 	g_test_add_func ("/mmo-destruction/flat-types", test_flat_types);
 	g_test_add_func ("/mmo-destruction/heightfield", test_heightfield);
+	g_test_add_func ("/mmo-destruction/parts-voxel-late-joiner", test_parts_voxel_late_joiner);
+	g_test_add_func ("/mmo-destruction/parts-change-during-transfer", test_parts_change_during_transfer);
+	g_test_add_func ("/mmo-destruction/parts-fairness", test_parts_fairness);
+	g_test_add_func ("/mmo-destruction/parts-interrupted", test_parts_interrupted);
+	g_test_add_func ("/mmo-destruction/parts-off-is-unchanged", test_parts_off_is_unchanged);
+	g_test_add_func ("/mmo-destruction/parts-hostile", test_parts_hostile);
+	g_test_add_func ("/mmo-destruction/parts-old-replica", test_parts_old_replica);
+	g_test_add_func ("/mmo-destruction/parts-fuzz", test_parts_fuzz);
 	g_test_add_func ("/mmo-destruction/determinism", test_determinism);
 	g_test_add_func ("/mmo-destruction/fuzz", test_fuzz);
 	return g_test_run ();
