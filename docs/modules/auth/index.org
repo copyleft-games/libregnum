@@ -78,7 +78,7 @@ name="alice" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHwHAhIh... alice@laptop
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPvrx5ohB8kS... bot
 #+end_example
 
-=lrg_auth_authorized_keys_load_file()= remembers the path; a missing file is an empty list that is read once it appears, and =lrg_auth_authorized_keys_reload_if_changed()= reads it again when its time or size changed (=lrg_auth_policy_check_key()= calls it before every check, so an operator's edit takes effect for the next attempt). =lrg_auth_authorized_keys_add()= and =_to_data()= build and write lists.
+=lrg_auth_authorized_keys_load_file()= remembers the path; a missing file is an empty list that is read once it appears, and =lrg_auth_authorized_keys_reload_if_changed()= reads it again when its modification time (to the nanosecond), size or inode changed (=lrg_auth_policy_check_key()= calls it before every check, so an operator's edit takes effect for the next attempt). =lrg_auth_authorized_keys_add()= and =_to_data()= build and write lists. A file that cannot be read on a reload (too large, unreadable) empties the list instead of keeping the old one, so a revoked key is never still admitted; an entry with an empty =name=""= is skipped rather than listed for every name; a key line over 16 KiB is refused.
 
 * Policies
 :PROPERTIES:
@@ -92,7 +92,14 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPvrx5ohB8kS... bot
 | =LRG_AUTH_METHOD_ADDRESS= | the client's address is in the list (=lrg_auth_policy_add_address()=: =10.0.0.5=, =192.168.1.0/24=, =::1=) |
 | =LRG_AUTH_METHOD_KEY= | the client signs the challenge with a key in the authorized keys for its identity |
 
-=lrg_auth_methods_from_string()= parses =none=, =key=, =address= separated by commas or spaces (for configuration files). =lrg_auth_policy_allows_address()= understands addresses in brackets, with a port, and IPv4 written as IPv6 (=::ffff:1.2.3.4=, matched as IPv4). =lrg_auth_policy_wants_key()= says whether to send a challenge (keys are taken and the address alone did not let the client in). A policy is not thread-safe: configure it, then use it from one thread.
+=lrg_auth_methods_from_string()= parses =none=, =key=, =address= separated by commas or spaces (for configuration files). =lrg_auth_policy_allows_address()= understands addresses in brackets, with a port, and IPv4 written as IPv6 (=::ffff:1.2.3.4= or =::ffff:102:304=, matched as IPv4). =lrg_auth_policy_wants_key()= says whether to send a challenge (keys are taken and the address alone did not let the client in). A policy is not thread-safe: configure it, then use it from one thread.
+
+* Security notes
+:PROPERTIES:
+:CUSTOM_ID: auth-security
+:END:
+- The signature covers a fixed prefix, the context, the server's nonce and the identity, so it cannot be replayed for another name, context or challenge. It is *not* bound to the connection: a malicious server can relay another server's challenge to a client (the same exposure as any challenge-response without channel binding). A game that cares should put the server's own name in the context it sends and check it on the client.
+- Private key files must be regular files (a FIFO is refused, not read).
 
 * Tests
 :PROPERTIES:

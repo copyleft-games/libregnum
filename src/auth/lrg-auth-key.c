@@ -31,6 +31,7 @@
 #include "lrg-auth-key.h"
 
 #include <string.h>
+#include <sys/stat.h>
 #include <glib/gstdio.h>
 #include <gio/gio.h>
 #include <openssl/evp.h>
@@ -45,6 +46,7 @@
 #define KEY_BYTES        (32)
 #define MAX_FILE_BYTES   (64 * 1024)
 #define MAX_COMMENT      (1024)
+#define MAX_PUBLIC_LINE  (16 * 1024)
 
 struct _LrgAuthKey
 {
@@ -223,7 +225,9 @@ base64_decode_strict (const gchar  *text,
     {
         gchar c = text[i];
 
-        if (!g_ascii_isalnum (c) && c != '+' && c != '/' && !(c == '=' && i >= text_len - 2))
+        /* Fix: CWE-20 — '=' only as the final padding ("AB=C" is not base64) */
+        if (!g_ascii_isalnum (c) && c != '+' && c != '/' &&
+            !(c == '=' && i >= text_len - 2 && (i == text_len - 1 || text[text_len - 1] == '=')))
             return NULL;
     }
     copy = g_strndup (text, text_len);
@@ -314,6 +318,13 @@ lrg_auth_key_new_from_public_line (const gchar  *line,
     gsize blob_len = 0;
 
     g_return_val_if_fail (line != NULL, NULL);
+
+    /* Fix: CWE-400 — a key line is ~100 bytes (plus a comment); do not copy and decode megabytes from the network */
+    if (strnlen (line, MAX_PUBLIC_LINE + 1) > MAX_PUBLIC_LINE)
+    {
+        g_set_error_literal (error, LRG_AUTH_ERROR, LRG_AUTH_ERROR_PARSE, "the key line is too long");
+        return NULL;
+    }
 
     /* "TYPE BASE64 [comment]", fields separated by spaces or tabs */
     p = line;
@@ -526,6 +537,15 @@ lrg_auth_key_new_from_private_file (const gchar  *path,
 
     g_return_val_if_fail (path != NULL, NULL);
 
+    /*
+     * Fix: CWE-400 / CWE-67 — a FIFO or device has st_size 0 and g_file_get_contents()
+     * would block on it (or read without end); only regular files are keys.
+     */
+    if (g_stat (path, &st) == 0 && !S_ISREG (st.st_mode))
+    {
+        g_set_error (error, LRG_AUTH_ERROR, LRG_AUTH_ERROR_PARSE, "%s: not a regular file", path);
+        return NULL;
+    }
     if (g_stat (path, &st) == 0 && st.st_size > MAX_FILE_BYTES)
     {
         g_set_error (error, LRG_AUTH_ERROR, LRG_AUTH_ERROR_PARSE, "%s: too large for a key", path);
