@@ -52,3 +52,6 @@ examples/data/**/*.meta
 
 # core dumps qemu-user writes when an emulated test aborts
 qemu_*.core
+
+# git worktrees for feature and bugfix work
+/trees/
