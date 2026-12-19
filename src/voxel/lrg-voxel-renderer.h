@@ -197,6 +197,79 @@ guint
 lrg_voxel_renderer_get_mesh_workers (LrgVoxelRenderer *self);
 
 /**
+ * lrg_voxel_renderer_set_occlusion_culling:
+ * @self: an #LrgVoxelRenderer
+ * @culling: skip chunks the eye cannot see through open cells
+ *
+ * Visibility culling for caves and terrain: when a chunk is meshed the
+ * renderer also records which of its six faces see each other through
+ * cells that are not opaque (opaque blocks are the ones that hide a
+ * neighbour's face). Each draw then walks from the eye's chunk outwards,
+ * never back towards the eye, leaving a chunk only through a face that the
+ * face it came in by can see, within the frustum and the view distance.
+ * Chunks the walk does not reach are not drawn: the caves under a
+ * mountain, the inside of a hill seen from outside. The test is
+ * conservative (chunks not meshed yet and unloaded ones count as open),
+ * so it hides nothing that could be seen. Shadow casters are not culled
+ * (the sun sees other chunks than the eye). Turning it on with no mesh
+ * workers re-meshes everything to learn the connectivity; with workers it
+ * is learnt as chunks are meshed. Off by default.
+ *
+ * Since: 0.22
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_occlusion_culling (LrgVoxelRenderer *self,
+                                          gboolean          culling);
+
+/**
+ * lrg_voxel_renderer_get_drawn_triangles:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: the triangles the last lrg_voxel_renderer_draw() submitted
+ *   (opaque and transparent; shadow casters are not counted)
+ *
+ * Since: 0.22
+ */
+LRG_AVAILABLE_IN_ALL
+guint64
+lrg_voxel_renderer_get_drawn_triangles (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_get_occlusion_culling:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: whether visibility culling is on
+ *
+ * Since: 0.22
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_renderer_get_occlusion_culling (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_is_chunk_visible:
+ * @self: an #LrgVoxelRenderer
+ * @cx: chunk X
+ * @cy: chunk Y
+ * @cz: chunk Z
+ *
+ * Whether the last colour pass's visibility walk reached a chunk (always
+ * %TRUE with culling off or before the first draw). Games can skip their
+ * own drawing (entities, effects) in chunks the eye cannot see.
+ *
+ * Returns: whether the chunk may be visible
+ *
+ * Since: 0.22
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_renderer_is_chunk_visible (LrgVoxelRenderer *self,
+                                     gint              cx,
+                                     gint              cy,
+                                     gint              cz);
+
+/**
  * lrg_voxel_renderer_is_meshing_idle:
  * @self: an #LrgVoxelRenderer
  *

@@ -860,6 +860,73 @@ test_gpu_texture_array (void)
 	scene_clear (&s);
 }
 
+/* test_gpu_occlusion_culling:
+ * A cave sealed inside solid ground is not drawn for an eye above the
+ * ground (the walk cannot pass the solid chunks), is drawn for an eye
+ * inside it, and everything is drawn with culling off. Meshes the same
+ * either way. */
+static void
+test_gpu_occlusion_culling (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	LrgVoxelRendererStats st;
+	guint64 tris_off;
+	guint64 tris_on;
+	Counts c;
+
+	SKIP_WITHOUT_GL ();
+	scene_init (&s);
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		/* 3 x 3 x 3 chunks of solid ground under y = 0 ... */
+		lrg_voxel_edit_batch_fill_box (batch, -32, -96, -32, 63, -1, 63, s.red);
+		/* ... with a cave in the middle chunk, walls one voxel thick */
+		lrg_voxel_edit_batch_fill_box (batch, 1, -63, 1, 30, -34, 30, LRG_VOXEL_AIR);
+		/* and glass pillars in it, so the cave has its own faces */
+		lrg_voxel_edit_batch_fill_box (batch, 10, -63, 10, 12, -40, 12, s.glass);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	r = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_mesh_budget (r, 256);
+	lrg_voxel_renderer_set_view_distance (r, 300.0f);
+	g_assert_false (lrg_voxel_renderer_get_occlusion_culling (r));
+	lrg_voxel_renderer_update (r, 16.0f, 40.0f, 16.0f);
+
+	/* off: the cave chunk is drawn too */
+	render (r, 16.0f, 40.0f, 16.0f, 16.0f, -100.0f, 16.5f, &c);
+	tris_off = lrg_voxel_renderer_get_drawn_triangles (r);
+	g_assert_true (lrg_voxel_renderer_is_chunk_visible (r, 0, -2, 0));
+	g_assert_cmpuint (tris_off, >, 0);
+
+	/* on: the solid chunks seal the cave off */
+	lrg_voxel_renderer_set_occlusion_culling (r, TRUE);
+	g_assert_true (lrg_voxel_renderer_get_occlusion_culling (r));
+	lrg_voxel_renderer_update (r, 16.0f, 40.0f, 16.0f);
+	render (r, 16.0f, 40.0f, 16.0f, 16.0f, -100.0f, 16.5f, &c);
+	tris_on = lrg_voxel_renderer_get_drawn_triangles (r);
+	g_assert_false (lrg_voxel_renderer_is_chunk_visible (r, 0, -2, 0));
+	g_assert_true (lrg_voxel_renderer_is_chunk_visible (r, 0, -1, 0));
+	g_assert_cmpuint (tris_on, <, tris_off);
+	lrg_voxel_renderer_get_stats (r, &st);
+	g_assert_cmpuint (st.culled, >, 0);
+	/* the ground's top is still there */
+	g_assert_cmpuint (c.red, >, 1000);
+
+	/* from inside the cave: the cave is drawn */
+	render (r, 20.0f, -50.0f, 20.0f, 11.0f, -50.0f, 11.0f, &c);
+	g_assert_true (lrg_voxel_renderer_is_chunk_visible (r, 0, -2, 0));
+	g_assert_cmpuint (c.blue_tint + c.red, >, 1000);
+
+	/* off again: everything */
+	lrg_voxel_renderer_set_occlusion_culling (r, FALSE);
+	render (r, 16.0f, 40.0f, 16.0f, 16.0f, -100.0f, 16.5f, &c);
+	g_assert_cmpuint (lrg_voxel_renderer_get_drawn_triangles (r), ==, tris_off);
+	lrg_voxel_renderer_release_gpu (r);
+	scene_clear (&s);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -879,6 +946,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/gpu-light-set", test_gpu_light_set);
 	g_test_add_func ("/voxel/render/gpu-atlas", test_gpu_atlas);
 	g_test_add_func ("/voxel/render/gpu-texture-array", test_gpu_texture_array);
+	g_test_add_func ("/voxel/render/gpu-occlusion-culling", test_gpu_occlusion_culling);
 
 	ret = g_test_run ();
 	g_clear_object (&test_window);

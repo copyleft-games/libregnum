@@ -102,6 +102,18 @@ Lighting changes the colours meshes bake. When an update leaves the lighting idl
 
 A streamer with =lrg_voxel_streamer_set_lighting()= runs the lighting right after integrating loads, and queues meshes only when it is idle, so a chunk is not meshed twice on arrival.
 
+** On a thread of its own
+:PROPERTIES:
+:CUSTOM_ID: voxel-lighting-threaded
+:END:
+=lrg_voxel_lighting_set_threaded()= (0.22) moves the flood fill off the world's thread:
+
+- *A mirror.* A light thread owns an =LrgVoxelWorld= of its own and an inner =LrgVoxelLighting= on it. The world's signals become commands: a loaded chunk is copied without its light under a new serial, an unloaded one is removed, an edit sets the voxel, a changed registry is copied over.
+- *The same algorithm.* The inner lighting lights the mirror exactly as the world's thread would (the test compares every byte), in slices so new commands are taken between them.
+- *Back.* When the inner lighting settles, each mirror chunk it marked (relit chunks and their neighbours) goes back with its light array and emitter list. =lrg_voxel_lighting_update()= copies the light into the world's chunk, keeps the emitters for =get_emitters()= and =sync_light_set()=, and marks the chunk dirty for meshing; a result for a chunk replaced since (another serial) or unloaded is dropped.
+- *Cost on the world's thread:* a chunk copy per load and a 32 KiB memcpy per relit chunk. The budget no longer applies.
+- =is_idle()= is true once the thread settled and its light was applied; =light_all()= waits for that. Light seen on the world's thread lags the latest edit by the thread's time. Turning it off stops the thread and lights everything again on the world's thread.
+
 ** Day, night and torches
 :PROPERTIES:
 :CUSTOM_ID: voxel-lighting-night
@@ -128,6 +140,7 @@ The example's =night= view shows it: [[file:../../examples/game-voxel-world.org]
 - *Load order:* a solid chunk loaded above a lit cave darkens it, then a shaft dug through lets light fall and spread.
 - *Settings and fast paths:* open sky off, both uniform chunks, the budget's floor.
 - *Determinism:* identical light for opposite chunk load orders.
+- *Threaded:* the light thread's light equals the world thread's byte for byte after loading, after rounds of edits made while it works, after a chunk is replaced and another unloaded with light on its way; the emitters match; switching back and forth.
 - *Darkening:* six rounds of random digging, building, torches and water relit incrementally, each byte-identical to relighting from scratch.
 - *Re-meshing:* changed chunks are marked dirty.
 - *Emitters:* listing, light set sync and replacement, removal.

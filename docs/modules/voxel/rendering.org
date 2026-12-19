@@ -136,13 +136,26 @@ A different atlas path is noticed and reloaded. Without an atlas, raylib's 1x1 w
 :END:
 =lrg_voxel_renderer_set_mesh_workers()= (0.21) moves meshing off the thread that calls =update()=:
 
-- *Snapshot.* For each pending chunk, nearest first, the update copies the chunk and its 26 neighbours (ids, states, light, density: =lrg_voxel_chunk_copy()=) into a private world. That copy is the only per-chunk work left on the calling thread.
+- *Snapshot.* For each pending chunk, nearest first, the update copies the chunk and its 26 neighbours (ids, states, light, density: =lrg_voxel_chunk_copy()=) into a private world. One update copies each chunk once and shares the copy among its snapshots (since 0.22: they are never written). That copying is the only per-chunk work left on the calling thread.
 - *Workers.* A =GThreadPool= of that many threads meshes each snapshot with a mesher of its own: a copy of the world's registry with the renderer's mesher settings (greedy, ambient occlusion, smooth light, face shading, minimum light, texture array), rebuilt when the registry's revision or a setting changes. At most two chunks per worker are in flight.
 - *Install.* Later updates install finished meshes, at most the mesh budget per update (each costs a GPU upload at the next draw). A chunk edited while its mesh was on its way is meshed again under a newer generation and the older result is dropped; a result for an unloaded chunk is dropped.
 - *Same picture.* The meshes are byte-identical to those meshed in =update()= (=/voxel/render/async-meshing= compares checksums chunk by chunk).
 - =lrg_voxel_renderer_is_meshing_idle()= says when nothing is pending, in flight or waiting to be installed (scripted screenshots wait for it). Changing the worker count waits for running jobs and queues their chunks again; disposing the renderer waits too.
 
 =LrgVoxelStreamer= meshes on its own pool and calls =set_chunk_mesh()=; use worker meshing when the game fills the world itself (a network client, an editor).
+
+** Visibility culling
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-visibility
+:END:
+=lrg_voxel_renderer_set_occlusion_culling()= (0.22) skips chunks the eye cannot see through open cells, the classic block-game cave culling:
+
+- *Connectivity.* Whenever a chunk is meshed (on a mesh worker, or in =update()=) the renderer records which of its six faces see each other through it: a flood fill over its cells that are not opaque (opaque and not smooth: what hides a neighbour's face), each region adding every pair of faces it touches. A uniform chunk is all open or all closed at once. 36 bits per chunk.
+- *The walk.* Each colour pass walks breadth-first from the eye's chunk. A step leaves a chunk through face /d/ only when the face it came in by sees /d/ inside it, never in the direction opposite one already taken (so it moves away from the eye), and only into chunks inside the frustum and the view distance (16 chunks without one). Chunks not meshed yet and unloaded ones count as open, so the walk is conservative.
+- *Drawing.* Only chunks the walk reached are drawn; =lrg_voxel_renderer_is_chunk_visible()= answers for games' own drawing. Shadow casters are not culled: the sun sees chunks the eye does not.
+- *Cost.* The walk visits the chunks in view (a few thousand at most) per pass; connectivity costs a flood fill per meshed chunk, off the main thread with workers.
+
+=lrg_voxel_renderer_get_drawn_triangles()= (0.22) gives the triangles the last =draw()= submitted.
 
 ** Texture arrays
 :PROPERTIES:
@@ -197,7 +210,7 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
   - the queue: the budget, nearest-first ordering, emptied and unloaded chunks, totals, registry edits triggering re-meshing,
   - external meshes with automatic meshing off,
   - the render origin: default offsets identical to the float product, exact small offsets one million out where a float subtraction is 1 cm off, nearest-first meshing with a double eye,
-  - worker meshing: meshes identical to synchronous ones, edits while meshes are in flight, unloads, fewer and no workers, disposal with jobs in flight.
+  - worker meshing: meshes identical to synchronous ones, edits while meshes are in flight, unloads, fewer and no workers, disposal with jobs in flight,
 - *GPU (hidden window, skipped without a display; run with =build-aux/xrun.sh=):*
   - a cube's pixel coverage,
   - frustum and distance culling,
@@ -206,6 +219,7 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
   - drawing with the light set's shader,
   - an atlas tile reaching the screen,
   - texture-array mode: the tile on a merged cube with the built-in shader and the light set's, an untextured block in its own colour through the white layer, and the atlas again once it is off,
+  - visibility culling: a cave sealed in solid ground hidden from an eye above it (fewer triangles, culled chunks), drawn from inside it, everything drawn again with culling off,
   - a cube one million voxels out drawn with the origin at its centre: the same pixels as at the world origin, a fractional origin with the camera moved along, culling in render space, the default origin back to world space, =foreach_mesh()= in render space.
 
 The visual check is the example: [[file:../../examples/game-voxel-world.org][game-voxel-world]].
