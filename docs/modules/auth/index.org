@@ -1,0 +1,101 @@
+#+title: Player authentication (LrgAuthKey, LrgAuthKeyring, LrgAuthAuthorizedKeys, LrgAuthPolicy)
+#+description: SSH-style key authentication (Ed25519 in OpenSSH formats), client keyrings, authorized-keys lists and a server policy of none, key and address methods
+
+* Player authentication
+:PROPERTIES:
+:CUSTOM_ID: auth
+:END:
+A server that wants to know who connects, without passwords, can do what SSH does: each player holds a private key, the server keeps a list of public keys it accepts, and a player proves they hold one by signing a fresh challenge. This module gives games the pieces, transport-agnostic (a game carries the exchange in its own packets), and the two other common answers beside it: let everyone in, or let in listed addresses.
+
+| Type | Header | What |
+|------+--------+------|
+| =LrgAuthKey= | =src/auth/lrg-auth-key.h= | One Ed25519 key, read and written in OpenSSH's formats; sign, verify, fingerprint |
+| =LrgAuthKeyring= | =src/auth/lrg-auth-keyring.h= | A client's private keys in the order they are offered, usually a directory |
+| =LrgAuthAuthorizedKeys= | =src/auth/lrg-auth-policy.h= | The public keys a server accepts (=authorized_keys= format), optionally tied to names; reloaded when the file changes |
+| =LrgAuthPolicy= | =src/auth/lrg-auth-policy.h= | Which methods let a connection in (=LrgAuthMethods=: none, key, address), the address list, and the key check |
+| =lrg_auth_new_nonce()=, =lrg_auth_build_message()= | =src/auth/lrg-auth-key.h= | The challenge and the bytes that are signed |
+| =LRG_AUTH_ERROR= | =src/auth/lrg-auth-key.h= | =PARSE=, =UNSUPPORTED=, =NO_PRIVATE_KEY=, =EXISTS=, =IO=, =CRYPTO= |
+
+Cryptography is OpenSSL's (EVP Ed25519, =RAND_bytes()=), which libregnum already links; nothing of OpenSSL appears in the headers. =LrgAuthMethods= is a registered flags type and =LrgAuthResult= and =LrgAuthError= registered enums, so all of it is visible through GObject Introspection.
+
+* The exchange
+:PROPERTIES:
+:CUSTOM_ID: auth-exchange
+:END:
+#+begin_example
+client                                         server
+  hello (identity, e.g. a player name)  ──▶   lrg_auth_policy_allows_address(): in? done.
+                                              lrg_auth_policy_wants_key(): else refuse
+                                        ◀──   nonce = lrg_auth_new_nonce()
+  for each key of the keyring, in order:
+    msg = lrg_auth_build_message(CONTEXT, nonce, identity)
+    sig = lrg_auth_key_sign(key, msg)
+    public line + sig                   ──▶   lrg_auth_policy_check_key(CONTEXT, nonce, identity, line, sig)
+                                        ◀──   accepted: in; otherwise "refused", the client tries its next key
+#+end_example
+
+- *CONTEXT* names what is being joined (a game, a server): a signature is worthless anywhere else.
+- *The nonce* is fresh for every connection (32 bytes from the system), so a recorded signature cannot be replayed.
+- *The message* is a fixed prefix (=LRG-AUTH-V1=, NUL) and each field length-prefixed (big-endian 32-bit), so no two field sets give the same bytes.
+- *What the client is told*: only that a key was refused. =LrgAuthResult= says why (=UNKNOWN_KEY=, =WRONG_IDENTITY=, =BAD_SIGNATURE=, =MALFORMED=, =NOT_ALLOWED=) for the server's log.
+- *The server caps attempts* per connection; the module keeps no state between calls.
+- *No channel binding*: without TLS a man in the middle can relay the whole exchange to the real server (as with any challenge over a plain connection). Run the game over TLS or a tunnel where that matters.
+
+* Keys
+:PROPERTIES:
+:CUSTOM_ID: auth-keys
+:END:
+=LrgAuthKey= is one Ed25519 key, the public half only or both halves.
+
+| Function | Notes |
+|----------+-------|
+| =lrg_auth_key_generate()= | A new key pair from =EVP_PKEY_keygen()= |
+| =lrg_auth_key_new_from_public_line()= | =ssh-ed25519 BASE64 [comment]= as in a =.pub= file; other types are =UNSUPPORTED=; the base64 is checked strictly |
+| =lrg_auth_key_new_from_private_data()=, =_from_private_file()= | OpenSSH's =openssh-key-v1= format, unencrypted (an encrypted key is =UNSUPPORTED=: remove the passphrase with =ssh-keygen -p=); the check words, the padding, both copies of the public key and that the seed derives it are all checked; files over 64 KiB are refused unread |
+| =lrg_auth_key_to_private_data()=, =lrg_auth_key_save()= | Writes the same formats: the private key mode 0600 and =PATH.pub= mode 0644, created exclusively (never overwriting: =EXISTS=) |
+| =lrg_auth_key_get_public_line()=, =_get_public_bytes()=, =_get_fingerprint()= | The fingerprint is OpenSSH's: =SHA256:= and the unpadded base64 SHA-256 of the key blob |
+| =lrg_auth_key_sign()=, =lrg_auth_key_verify()= | 64-byte Ed25519 signatures; a public-only key cannot sign (=NO_PRIVATE_KEY=) |
+| =lrg_auth_key_equal()= | Same public key, comments ignored |
+
+Keys made here are read by =ssh-keygen= (=ssh-keygen -y -f KEY= prints the same public line), and an unencrypted =~/.ssh/id_ed25519= works here, so a player can reuse the key they have. Private material (the seed, decoded files, serialised sections) is wiped (=OPENSSL_cleanse()=) before it is freed. Comments are kept to one printable line.
+
+* Keyrings
+:PROPERTIES:
+:CUSTOM_ID: auth-keyrings
+:END:
+A client may hold several keys and offers them in order until one is accepted, as an SSH client does. =lrg_auth_keyring_load_directory()= adds every private key file in a directory, sorted by file name, skipping hidden files, =.pub= files, symbolic links, anything not a regular file, and files that are not unencrypted Ed25519 keys; each skipped file is listed with its reason (=lrg_auth_keyring_get_skipped()=), never fatal. A missing directory is empty. The same public key is offered once. =lrg_auth_keyring_generate()= makes a key and saves it in a directory (created mode 0700) under a plain file name.
+
+* Authorized keys
+:PROPERTIES:
+:CUSTOM_ID: auth-authorized-keys
+:END:
+=LrgAuthAuthorizedKeys= reads OpenSSH's =authorized_keys= format: one key per line, =#= comments and blank lines ignored, options before the key type. The option =name="alice"= ties the key to that identity (compared without regard to ASCII case); a key without it may claim any identity; other options are ignored; a key may appear on several lines with different names. Lines that are not Ed25519 keys are skipped and listed (=lrg_auth_authorized_keys_get_skipped()=).
+
+#+begin_example
+# alice may only be alice
+name="alice" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHwHAhIh... alice@laptop
+# the build bot may be anyone
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPvrx5ohB8kS... bot
+#+end_example
+
+=lrg_auth_authorized_keys_load_file()= remembers the path; a missing file is an empty list that is read once it appears, and =lrg_auth_authorized_keys_reload_if_changed()= reads it again when its time or size changed (=lrg_auth_policy_check_key()= calls it before every check, so an operator's edit takes effect for the next attempt). =lrg_auth_authorized_keys_add()= and =_to_data()= build and write lists.
+
+* Policies
+:PROPERTIES:
+:CUSTOM_ID: auth-policies
+:END:
+=LrgAuthPolicy= combines the methods (a connection is in if any lets it in):
+
+| Method | In when |
+|--------+---------|
+| =LRG_AUTH_METHOD_NONE= | always |
+| =LRG_AUTH_METHOD_ADDRESS= | the client's address is in the list (=lrg_auth_policy_add_address()=: =10.0.0.5=, =192.168.1.0/24=, =::1=) |
+| =LRG_AUTH_METHOD_KEY= | the client signs the challenge with a key in the authorized keys for its identity |
+
+=lrg_auth_methods_from_string()= parses =none=, =key=, =address= separated by commas or spaces (for configuration files). =lrg_auth_policy_allows_address()= understands addresses in brackets, with a port, and IPv4 written as IPv6 (=::ffff:1.2.3.4=, matched as IPv4). =lrg_auth_policy_wants_key()= says whether to send a challenge (keys are taken and the address alone did not let the client in). A policy is not thread-safe: configure it, then use it from one thread.
+
+* Tests
+:PROPERTIES:
+:CUSTOM_ID: auth-tests
+:END:
+=tests/test-auth.c=: an =ssh-keygen= key read with its exact public line and fingerprint; generate, write and read back; signatures bound to context, nonce and identity; malformed, encrypted, truncated, tampered and non-Ed25519 keys refused with the right error; files written 0600/0644 and never overwritten; a keyring directory in name order with skipped files reported; authorized keys with names, quoted options, bad lines, writing back and reading a changed file; the address list (networks, ports, brackets, mapped IPv4); the whole exchange with a two-key keyring where the first key is refused.

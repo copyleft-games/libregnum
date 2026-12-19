@@ -16,6 +16,19 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.25.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-25-0
+:END:
+Player authentication, SSH-style ([[file:modules/auth/index.org][auth]]).
+
+- *=LrgAuthKey=*: Ed25519 keys (OpenSSL) in OpenSSH's formats: =ssh-ed25519= public lines, unencrypted =openssh-key-v1= private keys (=ssh-keygen= reads the keys written here and an unencrypted =~/.ssh/id_ed25519= is read here), =SHA256:= fingerprints, signing and verifying; files written 0600/0644 and never overwritten.
+- *=LrgAuthKeyring=*: a client's private keys from a directory in file-name order, offered one after another; unusable files skipped with their reasons; =lrg_auth_keyring_generate()=.
+- *=LrgAuthAuthorizedKeys=*: OpenSSH =authorized_keys= lists with =name="..."= tying a key to an identity, reloaded when the file changes.
+- *=LrgAuthPolicy=*: =LrgAuthMethods= (none, key, address), address and network lists (mapped IPv4, brackets and ports understood), and the challenge check (=lrg_auth_new_nonce()=, =lrg_auth_build_message()=, =LrgAuthResult=).
+- *Tests*: =/auth/...= in =tests/test-auth.c=.
+- graylib 0.25.0 (version lockstep).
+
 ** 0.24.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-24-0

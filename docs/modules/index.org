@@ -65,6 +65,13 @@ loaded module.
 
 =LrgBigNum=: immutable, reference-counted non-negative big integers over OpenSSL (bytes in either order, hex, random, modular arithmetic with a constant-time =mod_exp=, wiped on free).  =LrgSrp6Client=: the client side of SRP-6a with an =LrgSrp6Style= selecting RFC 5054 encodings or the World of Warcraft login variant (little-endian, k = 3, upper-cased credentials, interleaved-hash session key).  =LrgArc4=: the ARC4 stream cipher with drop-N, for legacy protocols.
 
+*** [[file:auth/index.org][Player Authentication Module]] - SSH-style keys, authorized keys, address lists (0.25.0)
+:PROPERTIES:
+:CUSTOM_ID: auth-module
+:END:
+
+=LrgAuthKey=: Ed25519 keys read and written in OpenSSH's formats (=.pub= lines, =openssh-key-v1= private keys, fingerprints), signing and verifying.  =LrgAuthKeyring=: a client's keys from a directory, offered in order.  =LrgAuthAuthorizedKeys=: =authorized_keys= lists with =name="..."= ties, reloaded when edited.  =LrgAuthPolicy=: let a connection in with none, key or address methods (=LrgAuthMethods=), and check a signed challenge (=lrg_auth_new_nonce()=, =lrg_auth_build_message()=).
+
 *** [[file:music/index.org][Music Module]] - Instruments, Songs and Rendering (0.10.0)
 - *[[file:music/instruments.org][Instruments]]* - LrgSynth, LrgDrumMachine, LrgSampler, LrgSoundFontInstrument, LrgFoleyInstrument, sample-accurate notes
 - *[[file:music/song.org][LrgSong]]* - multitrack =.rsong= arrangements, offline render, stems, loudness, MIDI import/export
