@@ -18,6 +18,13 @@
  * in the slice's (u, v) axes, where (d, u, v) is a cyclic permutation of
  * (x, y, z) so u x v = d and c0..c3 run counter-clockwise seen from +d.
  *
+ * Cross blocks (0.23, LRG_VOXEL_SHAPE_CROSS): plants. They get no cube
+ * faces, count as open for every neighbour (no face culling, ambient
+ * occlusion or corner light), and are drawn by their own pass as two
+ * vertical quads along the cell's diagonals, each emitted once per side
+ * with that side's normal, lit by the cell's own light. They never enter
+ * the greedy mask, so they never merge.
+ *
  * Surface nets: density samples sit at voxel centres. Each cell between
  * eight samples that straddle the iso level gets one vertex, the mean of
  * its edge crossings. Each sample edge with a sign change gets a quad
@@ -62,7 +69,7 @@ static const LrgVoxelBlockEntry unknown_block = {
 	(gchar *) "unknown", { 255, 0, 255, 255 }, LRG_VOXEL_RENDER_OPAQUE,
 	{ LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE,
 	  LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE },
-	0, 15, TRUE, FALSE, 0.9f, 0.0f, FALSE, 0
+	0, 15, TRUE, FALSE, 0.9f, 0.0f, FALSE, 0, LRG_VOXEL_SHAPE_CUBE
 };
 
 /* ambient occlusion levels 0 (fully occluded) .. 3 (open) */
@@ -311,7 +318,8 @@ visual_at (const Ctx *c,
 static inline gboolean
 occluder (const LrgVoxelBlockEntry *e)
 {
-	return e->mode == LRG_VOXEL_RENDER_OPAQUE;
+	/* a cross block is a plant: open, whatever its mode says */
+	return e->mode == LRG_VOXEL_RENDER_OPAQUE && e->shape != LRG_VOXEL_SHAPE_CROSS;
 }
 
 /* face_visible:
@@ -324,7 +332,8 @@ face_visible (const Ctx *c,
 	const LrgVoxelBlockEntry *ea = block_of (c, a);
 	const LrgVoxelBlockEntry *eb = block_of (c, b);
 
-	if (ea->mode == LRG_VOXEL_RENDER_INVISIBLE || ea->smooth)
+	/* cross blocks draw their own quads (mesh_cross), never cube faces */
+	if (ea->mode == LRG_VOXEL_RENDER_INVISIBLE || ea->smooth || ea->shape == LRG_VOXEL_SHAPE_CROSS)
 		return FALSE;
 	/* a smooth neighbour's surface sits inside its cell, so it cannot
 	 * hide a blocky face: the face would leave a gap */
@@ -778,6 +787,166 @@ mesh_blocky (const Ctx        *c,
 }
 
 /* ==========================================================================
+ * Cross blocks (0.23)
+ * ========================================================================== */
+
+/* cross_tile:
+ * The tile a cross block shows: its first side tile (YAML `side:` and
+ * `all:` set all four), or LRG_VOXEL_BLOCK_NO_TILE to draw its colour. */
+static guint16
+cross_tile (const LrgVoxelBlockEntry *e)
+{
+	static const LrgVoxelFace sides[4] = {
+		LRG_VOXEL_FACE_POS_X, LRG_VOXEL_FACE_NEG_X, LRG_VOXEL_FACE_POS_Z, LRG_VOXEL_FACE_NEG_Z
+	};
+	guint i;
+
+	for (i = 0; i < 4; i++)
+		if (e->tiles[sides[i]] != LRG_VOXEL_BLOCK_NO_TILE)
+			return e->tiles[sides[i]];
+	return LRG_VOXEL_BLOCK_NO_TILE;
+}
+
+/* emit_cross:
+ * The two diagonal planes of the cross block in cell (@x, @y, @z), each
+ * as two quads (one per side, opposite windings and normals): 8
+ * triangles, 16 vertices. Plane 0 runs from the cell's (x0, z0) corner
+ * to (x1, z1), plane 1 from (x0, z1) to (x1, z0). Corners are listed
+ * counter-clockwise seen from the side the normal points to, as
+ * emit_quad() does. The texture's U runs along the plane, its V down
+ * from the top; the back side shows it mirrored, as a sheet would. */
+static void
+emit_cross (const Ctx                *c,
+            LrgVoxelMeshData         *out,
+            const LrgVoxelBlockEntry *e,
+            gint                      x,
+            gint                      y,
+            gint                      z,
+            guint8                    light)
+{
+	/* per plane: the horizontal start and end corner (x, z) in the cell */
+	static const gfloat ends[2][4] = {
+		{ 0.0f, 0.0f, 1.0f, 1.0f },
+		{ 0.0f, 1.0f, 1.0f, 0.0f }
+	};
+	static const gint cu_of[4] = { 0, 1, 1, 0 };
+	static const gint cv_of[4] = { 0, 0, 1, 1 };
+	guint16  tile = cross_tile (e);
+	gboolean textured = c->atlas && tile != LRG_VOXEL_BLOCK_NO_TILE;
+	gfloat   f = light_factor (c, light);
+	guint8   rgb[3];
+	guint    ch;
+	gint     plane;
+
+	for (ch = 0; ch < 3; ch++)
+		rgb[ch] = (guint8) CLAMP ((gint) lrintf ((gfloat) e->color[ch] * f), 0, 255);
+
+	for (plane = 0; plane < 2; plane++)
+	{
+		gfloat dx = ends[plane][2] - ends[plane][0];
+		gfloat dz = ends[plane][3] - ends[plane][1];
+		gint   side;
+
+		for (side = 0; side < 2; side++)
+		{
+			/* front: corners c0 c1 c2 c3, normal (along x up); back:
+			 * the same corners reversed and the normal negated */
+			static const gint order_front[4] = { 0, 1, 2, 3 };
+			static const gint order_back[4] = { 0, 3, 2, 1 };
+			const gint *order = (side == 0) ? order_front : order_back;
+			gfloat sign = (side == 0) ? 1.0f : -1.0f;
+			gfloat n[3];
+			guint  a[4];
+			gint   j;
+
+			/* (dx, 0, dz) x (0, 1, 0) = (-dz, 0, dx), normalised */
+			n[0] = sign * -dz * (gfloat) G_SQRT2 * 0.5f;
+			n[1] = 0.0f;
+			n[2] = sign * dx * (gfloat) G_SQRT2 * 0.5f;
+			for (j = 0; j < 4; j++)
+			{
+				gint   corner = order[j];
+				gfloat fu = (gfloat) cu_of[corner];
+				gfloat fv = (gfloat) cv_of[corner];
+				gfloat px = (gfloat) x + ends[plane][0] + fu * dx;
+				gfloat py = (gfloat) y + fv;
+				gfloat pz = (gfloat) z + ends[plane][1] + fu * dz;
+				gfloat tu;
+				gfloat tv;
+
+				if (c->array)
+				{
+					gfloat layer = textured ? (gfloat) tile : c->white_layer;
+
+					/* one tile per quad; V runs down the image */
+					tu = textured ? fu : 0.5f;
+					tv = textured ? 1.0f - fv : 0.5f;
+					a[j] = lrg_voxel_mesh_data_add_vertex_layered (out, px, py, pz, n[0], n[1], n[2],
+					                                               tu, tv, layer,
+					                                               rgb[0], rgb[1], rgb[2], e->color[3]);
+					continue;
+				}
+				if (textured)
+					tile_uv (c, tile, fu, fv, &tu, &tv);
+				else if (c->atlas)
+					tile_uv (c, c->tiles_x * (c->rows - 1), 0.5f, 0.5f, &tu, &tv);
+				else
+				{
+					tu = fu;
+					tv = fv;
+				}
+				a[j] = lrg_voxel_mesh_data_add_vertex (out, px, py, pz, n[0], n[1], n[2], tu, tv,
+				                                       rgb[0], rgb[1], rgb[2], e->color[3]);
+			}
+			lrg_voxel_mesh_data_add_triangle (out, a[0], a[1], a[2]);
+			lrg_voxel_mesh_data_add_triangle (out, a[0], a[2], a[3]);
+		}
+	}
+}
+
+/* mesh_cross:
+ * Every cross block of the region. The shape comes from the cell's id
+ * (what the block is), the looks from its visual (a state's variant),
+ * as cube faces do. Opaque and cutout crosses go to @opaque (the
+ * alpha-tested pass), transparent and liquid ones to @transparent,
+ * invisible ones nowhere. */
+static void
+mesh_cross (const Ctx        *c,
+            LrgVoxelMeshData *opaque,
+            LrgVoxelMeshData *transparent)
+{
+	gboolean any = FALSE;
+	guint    i;
+	gint     x;
+	gint     y;
+	gint     z;
+
+	/* most regions hold no cross block at all: skip them early */
+	for (i = 0; i < c->n_blocks && !any; i++)
+		any = c->blocks[i].shape == LRG_VOXEL_SHAPE_CROSS;
+	if (!any)
+		return;
+	for (z = 0; z < c->S[2]; z++)
+		for (y = 0; y < c->S[1]; y++)
+			for (x = 0; x < c->S[0]; x++)
+			{
+				gsize i3 = pidx (c, x, y, z);
+				const LrgVoxelBlockEntry *e = block_of (c, c->ids[i3]);
+				LrgVoxelMeshData *out;
+
+				if (e->shape != LRG_VOXEL_SHAPE_CROSS)
+					continue;
+				e = block_of (c, visual_at (c, i3));
+				if (e->mode == LRG_VOXEL_RENDER_INVISIBLE)
+					continue;
+				out = (e->mode == LRG_VOXEL_RENDER_TRANSPARENT || e->mode == LRG_VOXEL_RENDER_LIQUID)
+				      ? transparent : opaque;
+				if (out != NULL)
+					emit_cross (c, out, e, x, y, z, light_at (c, i3));
+			}
+}
+
+/* ==========================================================================
  * Surface nets
  * ========================================================================== */
 
@@ -796,7 +965,8 @@ sample_density (const Ctx *c,
 	if (id == LRG_VOXEL_AIR)
 		return (c->density != NULL) ? MIN (c->density[i], LRG_VOXEL_DENSITY_ISO - 1) : 0;
 	e = block_of (c, id);
-	if (!e->smooth)
+	/* a cross block is never part of the smooth surface */
+	if (!e->smooth || e->shape == LRG_VOXEL_SHAPE_CROSS)
 		return 0;
 	return (c->density != NULL) ? MAX (c->density[i], LRG_VOXEL_DENSITY_ISO) : 255;
 }
@@ -1071,6 +1241,7 @@ mesh_padded (LrgVoxelMesher   *self,
 		                 (1.0f - self->min_light) * powf ((gfloat) l / 15.0f, 1.4f);
 
 	mesh_blocky (&c, opaque, transparent);
+	mesh_cross (&c, opaque, transparent);
 	if (opaque != NULL)
 		mesh_smooth (&c, opaque);
 	return TRUE;

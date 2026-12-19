@@ -672,7 +672,10 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self);
  * 3D mode's frustum (a shadow cascade's): call it between
  * lrg_shadow_renderer_begin_pass() and end_pass(). Chunks are placed
  * relative to the render origin (lrg_voxel_renderer_set_origin()), so
- * the cascade's light camera must be in render space too.
+ * the cascade's light camera must be in render space too. Visibility
+ * culling does not apply here; with shadow sky culling on
+ * (lrg_voxel_renderer_set_shadow_sky_culling()), chunks no sky light
+ * reaches are skipped (counted as culled in the statistics).
  *
  * Since: 0.15
  */
@@ -680,6 +683,68 @@ LRG_AVAILABLE_IN_ALL
 void
 lrg_voxel_renderer_draw_casters (LrgVoxelRenderer *self,
                                  GrlShader        *shader);
+
+/**
+ * lrg_voxel_renderer_set_shadow_sky_culling:
+ * @self: an #LrgVoxelRenderer
+ * @enabled: whether lrg_voxel_renderer_draw_casters() skips chunks no
+ *   sky light reaches
+ *
+ * Deep underground chunks cannot cast a shadow onto anything sunlit, yet
+ * a shadow pass draws them once per cascade. With this on,
+ * lrg_voxel_renderer_draw_casters() skips every chunk for which
+ * lrg_voxel_renderer_is_chunk_sky_dark() is %TRUE. Off by default.
+ *
+ * The sky light of each chunk is read from the world's light channel
+ * (an #LrgVoxelLighting writes it) whenever the renderer meshes the
+ * chunk; relighting marks chunks dirty, so the knowledge follows light
+ * changes. Turning it on needs no remeshing: every mesh pass records it.
+ *
+ * Since: 0.23
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_shadow_sky_culling (LrgVoxelRenderer *self,
+                                           gboolean          enabled);
+
+/**
+ * lrg_voxel_renderer_get_shadow_sky_culling:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: whether shadow casters are culled by sky light
+ *
+ * Since: 0.23
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_renderer_get_shadow_sky_culling (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_is_chunk_sky_dark:
+ * @self: an #LrgVoxelRenderer
+ * @cx: chunk X
+ * @cy: chunk Y
+ * @cz: chunk Z
+ *
+ * Whether no sky light reaches near a chunk, the test shadow sky
+ * culling skips casters by (whether or not it is on): the chunk and its
+ * six face neighbours were all meshed with light data in which no cell
+ * has sky light. A chunk that is not loaded, not meshed yet or has no
+ * light data counts as lit, so a solid chunk at a cliff face (its side
+ * neighbour holds sunlit air) still casts. A world in which no chunk
+ * has sky light at all (no lighting attached, not computed yet, or no
+ * sun) reports no chunk as dark.
+ *
+ * Returns: %TRUE when the chunk would be skipped as a shadow caster
+ *
+ * Since: 0.23
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_renderer_is_chunk_sky_dark (LrgVoxelRenderer *self,
+                                      gint              cx,
+                                      gint              cy,
+                                      gint              cz);
 
 /**
  * lrg_voxel_renderer_release_gpu:

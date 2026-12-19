@@ -293,6 +293,171 @@ test_lod (void)
 	scene_clear (&s);
 }
 
+/* sky_scene:
+ * Ground for shadow sky culling, chunks x and z -2..2, y -5..0, all
+ * loaded: solid red rock below y = 0 (chunks y -5..-1) under open air
+ * (chunks y 0), a pit open to the sky in chunks (2, -2..-1, 0) (a cliff
+ * for chunk (1, -2, 0)), and a sealed cave inside chunk (-1, -3, -1).
+ * Lit by an LrgVoxelLighting when @light is TRUE. */
+static void
+sky_scene (Scene    *s,
+           gboolean  light)
+{
+	g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+	gint cx;
+	gint cy;
+	gint cz;
+
+	scene_init (s);
+	for (cz = -2; cz <= 2; cz++)
+		for (cy = -5; cy <= 0; cy++)
+			for (cx = -2; cx <= 2; cx++)
+				lrg_voxel_world_ensure_chunk (s->world, cx, cy, cz);
+	lrg_voxel_edit_batch_fill_box (batch, -64, -160, -64, 95, -1, 95, s->red);
+	lrg_voxel_edit_batch_fill_box (batch, 64, -64, 0, 95, -1, 31, LRG_VOXEL_AIR);
+	lrg_voxel_edit_batch_fill_box (batch, -31, -95, -31, -2, -66, -2, LRG_VOXEL_AIR);
+	g_object_unref (lrg_voxel_edit_batch_apply (batch, s->world));
+	if (light)
+	{
+		g_autoptr(LrgVoxelLighting) lighting = lrg_voxel_lighting_new (s->world);
+
+		lrg_voxel_lighting_light_all (lighting);
+		g_assert_true (lrg_voxel_lighting_is_idle (lighting));
+		/* the pit is sunlit, the cave is not */
+		g_assert_cmpuint (lrg_voxel_world_get_light (s->world, 80, -40, 16) >> 4, ==, 15);
+		g_assert_cmpuint (lrg_voxel_world_get_light (s->world, -16, -80, -16) >> 4, ==, 0);
+	}
+}
+
+/* test_shadow_sky_culling:
+ * The caster test (0.23): chunks deep in the rock and the sealed cave
+ * are sky dark; the chunk under open air, the cliff chunk next to the
+ * sunlit pit, chunks at the edge of the loaded area and chunks next to
+ * one without light data are not; nothing is dark without lighting.
+ * The same with mesh workers and for level-of-detail meshes. */
+static void
+test_shadow_sky_culling (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	g_autoptr(LrgVoxelRenderer) async = NULL;
+	g_autoptr(LrgVoxelRenderer) lod = NULL;
+
+	/* no lighting: no sky data, nothing is dark */
+	sky_scene (&s, FALSE);
+	r = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_mesh_budget (r, 1024);
+	lrg_voxel_renderer_update (r, 16.0f, 40.0f, 16.0f);
+	g_assert_true (lrg_voxel_renderer_is_meshing_idle (r));
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, 0, -3, 0));
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, -1, -3, -1));
+	g_clear_object (&r);
+	scene_clear (&s);
+
+	sky_scene (&s, TRUE);
+	r = lrg_voxel_renderer_new (s.world);
+	g_assert_false (lrg_voxel_renderer_get_shadow_sky_culling (r));
+	lrg_voxel_renderer_set_shadow_sky_culling (r, TRUE);
+	g_assert_true (lrg_voxel_renderer_get_shadow_sky_culling (r));
+	lrg_voxel_renderer_set_shadow_sky_culling (r, FALSE);
+	g_assert_false (lrg_voxel_renderer_get_shadow_sky_culling (r));
+	/* not meshed yet: unknown, so lit */
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, 0, -3, 0));
+	lrg_voxel_renderer_set_mesh_budget (r, 1024);
+	lrg_voxel_renderer_update (r, 16.0f, 40.0f, 16.0f);
+	g_assert_true (lrg_voxel_renderer_is_meshing_idle (r));
+
+	/* deep rock and the sealed cave (it has meshes: its walls) */
+	g_assert_true (lrg_voxel_renderer_is_chunk_sky_dark (r, 0, -3, 0));
+	g_assert_true (lrg_voxel_renderer_is_chunk_sky_dark (r, 0, -4, 0));
+	g_assert_true (lrg_voxel_renderer_is_chunk_sky_dark (r, -1, -3, -1));
+	g_assert_true (lrg_voxel_renderer_get_chunk_mesh (r, -1, -3, -1, NULL, NULL));
+	/* rock under the open air, the cliff by the pit, the pit itself */
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, 0, -1, 0));
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, 1, -2, 0));
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, 2, -2, 0));
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, 0, 0, 0));
+	/* next to chunks that are not loaded: unknown counts as lit */
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, -2, -3, 0));
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, 0, -5, 0));
+
+	/* with workers: the same answers */
+	async = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_mesh_workers (async, 2);
+	lrg_voxel_renderer_remesh_all (async);
+	pump_async (async);
+	g_assert_true (lrg_voxel_renderer_is_chunk_sky_dark (async, 0, -3, 0));
+	g_assert_true (lrg_voxel_renderer_is_chunk_sky_dark (async, -1, -3, -1));
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (async, 1, -2, 0));
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (async, -2, -3, 0));
+
+	/* level-of-detail meshes learn it too */
+	lod = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_mesh_budget (lod, 1024);
+	lrg_voxel_renderer_set_lod (lod, 2, 1);
+	lrg_voxel_renderer_remesh_all (lod);
+	lrg_voxel_renderer_update (lod, 16.0f, 40.0f, 16.0f);
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (lod, -1, -3, -1), ==, 1);
+	g_assert_true (lrg_voxel_renderer_is_chunk_sky_dark (lod, -1, -3, -1));
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (lod, 1, -2, 0));
+
+	/* a neighbour without light data (dropped, re-meshed) counts as lit */
+	lrg_voxel_chunk_drop_light (lrg_voxel_world_get_chunk (s.world, 0, -4, 0));
+	lrg_voxel_world_mark_dirty (s.world, 0, -4, 0);
+	lrg_voxel_renderer_update (r, 16.0f, 40.0f, 16.0f);
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, 0, -3, 0));
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, 0, -4, 0));
+	g_assert_true (lrg_voxel_renderer_is_chunk_sky_dark (r, -1, -3, -1));
+	/* an unloaded neighbour as well */
+	lrg_voxel_world_remove_chunk (s.world, -1, -3, 0);
+	g_assert_false (lrg_voxel_renderer_is_chunk_sky_dark (r, -1, -3, -1));
+	scene_clear (&s);
+}
+
+/* test_lod_drops_crosses:
+ * Level-of-detail meshes (0.23) leave cross blocks (plants) out instead
+ * of turning a bed of them into cubes; full-detail meshes keep them. */
+static void
+test_lod_drops_crosses (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	LrgVoxelMeshData *m = NULL;
+	guint16 grass;
+	gfloat  lo[3];
+	gfloat  hi[3];
+
+	scene_init (&s);
+	grass = lrg_voxel_block_registry_add (lrg_voxel_world_get_registry (s.world), "tall_grass", NULL);
+	lrg_voxel_block_registry_set_render_mode (lrg_voxel_world_get_registry (s.world), grass, LRG_VOXEL_RENDER_CUTOUT);
+	lrg_voxel_block_registry_set_shape (lrg_voxel_world_get_registry (s.world), grass, LRG_VOXEL_SHAPE_CROSS);
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		/* ground 4 high along four chunks of X, two layers of grass on chunk 3 */
+		lrg_voxel_edit_batch_fill_box (batch, 0, 0, 0, 127, 3, 31, s.red);
+		lrg_voxel_edit_batch_fill_box (batch, 96, 4, 0, 127, 5, 31, grass);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	r = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_mesh_budget (r, 64);
+
+	/* full detail: the grass reaches y = 6 */
+	lrg_voxel_renderer_update (r, 16.0f, 10.0f, 16.0f);
+	g_assert_true (lrg_voxel_renderer_get_chunk_mesh (r, 3, 0, 0, &m, NULL));
+	g_assert_true (lrg_voxel_mesh_data_get_bounds (m, lo, hi));
+	g_assert_cmpfloat (hi[1], ==, 6.0f);
+
+	/* level 1: only the ground is left */
+	lrg_voxel_renderer_set_lod (r, 1, 1);
+	lrg_voxel_renderer_update (r, 16.0f, 10.0f, 16.0f);
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, 3, 0, 0), ==, 1);
+	g_assert_true (lrg_voxel_renderer_get_chunk_mesh (r, 3, 0, 0, &m, NULL));
+	g_assert_true (lrg_voxel_mesh_data_get_bounds (m, lo, hi));
+	g_assert_cmpfloat (hi[1], ==, 4.0f);
+	scene_clear (&s);
+}
+
 static void
 test_queue_budget (void)
 {
@@ -1006,7 +1171,169 @@ test_gpu_occlusion_culling (void)
 	lrg_voxel_renderer_set_occlusion_culling (r, FALSE);
 	render (r, 16.0f, 40.0f, 16.0f, 16.0f, -100.0f, 16.5f, &c);
 	g_assert_cmpuint (lrg_voxel_renderer_get_drawn_triangles (r), ==, tris_off);
+
+	/* 0.23: a chunk of cross blocks (plants) is open even in opaque mode:
+	 * the walk passes it and reaches the cave */
+	{
+		LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (s.world);
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+		guint16 reeds = lrg_voxel_block_registry_add (reg, "reeds", NULL);
+
+		lrg_voxel_block_registry_set_shape (reg, reeds, LRG_VOXEL_SHAPE_CROSS);
+		g_assert_cmpint (lrg_voxel_block_registry_get_render_mode (reg, reeds), ==, LRG_VOXEL_RENDER_OPAQUE);
+		lrg_voxel_edit_batch_fill_box (batch, 0, -32, 0, 31, -1, 31, reeds);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+		lrg_voxel_renderer_set_occlusion_culling (r, TRUE);
+		lrg_voxel_renderer_update (r, 16.0f, 40.0f, 16.0f);
+		render (r, 16.0f, 40.0f, 16.0f, 16.0f, -100.0f, 16.5f, &c);
+		g_assert_true (lrg_voxel_renderer_is_chunk_visible (r, 0, -2, 0));
+		lrg_voxel_renderer_set_occlusion_culling (r, FALSE);
+	}
 	lrg_voxel_renderer_release_gpu (r);
+	scene_clear (&s);
+}
+
+/* test_gpu_shadow_sky_culling:
+ * draw_casters() with shadow sky culling on (0.23) skips exactly the
+ * sealed cave's chunk (the only sky-dark chunk with meshes) and counts
+ * it as culled; off, it draws it. */
+static void
+test_gpu_shadow_sky_culling (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	LrgVoxelMeshData *cave = NULL;
+	LrgVoxelRendererStats st;
+	RenderTexture2D target;
+	Camera3D cam;
+	guint64 t0;
+	guint64 off;
+	guint64 on;
+	guint   culled;
+
+	SKIP_WITHOUT_GL ();
+	sky_scene (&s, TRUE);
+	r = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_mesh_budget (r, 1024);
+	lrg_voxel_renderer_set_view_distance (r, 2000.0f);
+	lrg_voxel_renderer_update (r, 16.0f, 300.0f, 16.0f);
+	g_assert_true (lrg_voxel_renderer_get_chunk_mesh (r, -1, -3, -1, &cave, NULL));
+
+	memset (&cam, 0, sizeof (cam));
+	cam.position = (Vector3) { 16.0f, 300.0f, 16.0f };
+	cam.target = (Vector3) { 16.0f, -100.0f, 16.5f };
+	cam.up = (Vector3) { 0.0f, 1.0f, 0.0f };
+	cam.fovy = 100.0f;
+	cam.projection = CAMERA_PERSPECTIVE;
+	target = LoadRenderTexture (TARGET_W, TARGET_H);
+	BeginTextureMode (target);
+	ClearBackground ((Color) { 0, 0, 0, 255 });
+	BeginMode3D (cam);
+
+	t0 = lrg_voxel_renderer_get_drawn_triangles (r);
+	lrg_voxel_renderer_draw_casters (r, NULL);
+	off = lrg_voxel_renderer_get_drawn_triangles (r) - t0;
+	lrg_voxel_renderer_get_stats (r, &st);
+	culled = st.culled;
+
+	lrg_voxel_renderer_set_shadow_sky_culling (r, TRUE);
+	t0 = lrg_voxel_renderer_get_drawn_triangles (r);
+	lrg_voxel_renderer_draw_casters (r, NULL);
+	on = lrg_voxel_renderer_get_drawn_triangles (r) - t0;
+	lrg_voxel_renderer_get_stats (r, &st);
+
+	EndMode3D ();
+	EndTextureMode ();
+	UnloadRenderTexture (target);
+
+	g_assert_cmpuint (off, >, 0);
+	g_assert_cmpuint (off - on, ==, lrg_voxel_mesh_data_get_index_count (cave) / 3);
+	g_assert_cmpuint (st.culled, ==, culled + 1);
+	lrg_voxel_renderer_release_gpu (r);
+	scene_clear (&s);
+}
+
+/* test_gpu_tall_atlas:
+ * An 8 x 16 atlas (128 tiles, as librecraft's): tile 100 (row 12, past
+ * the first 64) reaches the screen in texture-array mode (129 layers)
+ * and in atlas mode, on cubes and on cross blocks (0.23). */
+static void
+test_gpu_tall_atlas (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	LrgVoxelBlockRegistry *reg;
+	guint16 fern;
+	Counts c;
+
+	SKIP_WITHOUT_GL ();
+	scene_init (&s);
+	reg = lrg_voxel_world_get_registry (s.world);
+
+	/* 8 px tiles, all red but tile 100 (column 4, row 12) green */
+	dir = g_dir_make_tmp ("lrg-voxel-tall-XXXXXX", NULL);
+	path = g_build_filename (dir, "atlas.png", NULL);
+	{
+		Image img = GenImageColor (64, 128, (Color) { 230, 20, 20, 255 });
+
+		ImageDrawRectangle (&img, 32, 96, 8, 8, (Color) { 20, 230, 20, 255 });
+		g_assert_true (ExportImage (img, path));
+		UnloadImage (img);
+	}
+	lrg_voxel_block_registry_set_atlas (reg, path, 8, 16);
+	lrg_voxel_block_registry_set_tile (reg, s.tiled, LRG_VOXEL_FACE_NONE, 100);
+	fern = lrg_voxel_block_registry_add (reg, "fern", NULL);
+	lrg_voxel_block_registry_set_render_mode (reg, fern, LRG_VOXEL_RENDER_CUTOUT);
+	lrg_voxel_block_registry_set_shape (reg, fern, LRG_VOXEL_SHAPE_CROSS);
+	lrg_voxel_block_registry_set_tile (reg, fern, LRG_VOXEL_FACE_NONE, 100);
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		lrg_voxel_edit_batch_fill_box (batch, -1, -1, -1, 0, 0, 0, s.tiled);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	r = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_texture_array (r, TRUE);
+	lrg_voxel_renderer_update (r, 0, 0, 0);
+	render (r, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0.0f, &c);
+	g_assert_true (lrg_voxel_renderer_get_texture_array (r));
+	g_assert_cmpuint (c.green, >, 1000);
+	g_assert_cmpuint (c.red, ==, 0);
+
+	/* ferns instead of the cube: the same tile on the crossed quads */
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		lrg_voxel_edit_batch_fill_box (batch, -1, -1, -1, 0, 0, 0, fern);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	lrg_voxel_renderer_update (r, 0, 0, 0);
+	render (r, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0.0f, &c);
+	g_assert_cmpuint (c.green, >, 200);
+	g_assert_cmpuint (c.red, ==, 0);
+
+	/* atlas mode: the same tile */
+	lrg_voxel_renderer_set_texture_array (r, FALSE);
+	lrg_voxel_renderer_update (r, 0, 0, 0);
+	render (r, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0.0f, &c);
+	g_assert_cmpuint (c.green, >, 200);
+	g_assert_cmpuint (c.red, ==, 0);
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		lrg_voxel_edit_batch_fill_box (batch, -1, -1, -1, 0, 0, 0, s.tiled);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	lrg_voxel_renderer_update (r, 0, 0, 0);
+	render (r, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0.0f, &c);
+	g_assert_cmpuint (c.green, >, 1000);
+	g_assert_cmpuint (c.red, ==, 0);
+
+	lrg_voxel_renderer_release_gpu (r);
+	g_remove (path);
+	g_rmdir (dir);
 	scene_clear (&s);
 }
 
@@ -1022,6 +1349,8 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/queue-budget", test_queue_budget);
 	g_test_add_func ("/voxel/render/async-meshing", test_async_meshing);
 	g_test_add_func ("/voxel/render/lod", test_lod);
+	g_test_add_func ("/voxel/render/lod-drops-crosses", test_lod_drops_crosses);
+	g_test_add_func ("/voxel/render/shadow-sky-culling", test_shadow_sky_culling);
 	g_test_add_func ("/voxel/render/external-meshes", test_external_meshes);
 	g_test_add_func ("/voxel/render/origin-offsets", test_origin_offsets);
 	g_test_add_func ("/voxel/render/gpu-draw", test_gpu_draw);
@@ -1031,6 +1360,8 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/gpu-atlas", test_gpu_atlas);
 	g_test_add_func ("/voxel/render/gpu-texture-array", test_gpu_texture_array);
 	g_test_add_func ("/voxel/render/gpu-occlusion-culling", test_gpu_occlusion_culling);
+	g_test_add_func ("/voxel/render/gpu-shadow-sky-culling", test_gpu_shadow_sky_culling);
+	g_test_add_func ("/voxel/render/gpu-tall-atlas", test_gpu_tall_atlas);
 
 	ret = g_test_run ();
 	g_clear_object (&test_window);

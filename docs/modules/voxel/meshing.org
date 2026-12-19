@@ -91,12 +91,25 @@ For each of the six face directions, and each slice of the region along that axi
 
 1. *Mask.* Every visible face of the slice gets a 64-bit key: block id, the occlusion level (0-3) of its four corners and the packed light of its four corners. A face is visible when:
    - the block is not invisible and not smooth, and
-   - the neighbour does not hide it. Only an opaque, non-smooth block hides a face. Transparent and liquid blocks also hide faces towards the same id, so glass panes and water bodies have no inner faces.
+   - the neighbour does not hide it. Only an opaque, non-smooth, non-cross block hides a face. Transparent and liquid blocks also hide faces towards the same id, so glass panes and water bodies have no inner faces.
 2. *Cover.* Walk the mask and grow each face into the widest run of equal keys, then the tallest stack of such runs. Emit that rectangle as one quad and clear it from the mask.
 
 *Variants.* When the registry has [[file:block-state.org::#voxel-block-state-variants][variants]] and the region holds block states, a face is drawn with the looks (colour, tiles, material) of the block its (id, state) maps to; visibility, occlusion and smoothness still come from the id, and the face's key holds the drawn block. The mesher fetches states only in that case (=lrg_voxel_mesher_mesh_region()= and =mesh_chunk()= over a world); =lrg_voxel_mesher_mesh_padded()= takes ids only.
 
 Merging never changes the picture: only faces whose block, occlusion and light agree at every corner merge. In atlas mode faces with an atlas tile never merge, because a tile cannot repeat across a larger quad of an atlas. In [[#voxel-meshing-array][texture-array mode]] they merge like any other face: the key already holds the drawn block, and one block draws one tile per face direction.
+
+*** Cross blocks
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-cross
+:END:
+A block whose shape is =LRG_VOXEL_SHAPE_CROSS= (0.23, [[file:blocks-palette.org::#voxel-blocks-cross][cross blocks]]) gets no cube faces. A pass after the greedy one draws each as:
+
+- *Geometry.* Two vertical quads along the cell's diagonals, (0, 0)-(1, 1) and (0, 1)-(1, 0) in X and Z, full height. Each is emitted twice, once per side, with opposite windings and that side's horizontal unit normal: 8 triangles and 16 vertices per block, never merged.
+- *Texture.* The block's first side tile (=side:= and =all:= set them all), else its colour on the white tile. In atlas mode the UVs span the tile; in [[#voxel-meshing-array][texture-array mode]] they run 0..1 along the quad and 0..1 down from its top, with the tile as the layer (the white layer without one). The back side shows the tile mirrored, as a sheet would.
+- *Light.* The colour times the brightness of the cell's own packed light; no ambient occlusion, no face shading.
+- *Pass.* Opaque and cutout crosses go to the opaque mesh (the alpha-tested pass), transparent and liquid ones to the transparent mesh, invisible ones nowhere.
+- *Neighbours.* A cross is open to its neighbours in every mode: it hides none of their faces, darkens none of their corners and does not block corner light. It is never part of the smooth surface.
+- *Variants.* The shape is read from the cell's id, the looks from the block its state draws, as for cubes.
 
 *** Ambient occlusion
 :PROPERTIES:
@@ -199,4 +212,5 @@ It also covers:
 - texture-array mode: one layer per quad, the tile on dirt and the white layer on stone, a 3x3 textured top merged into one quad spanning 3 tiles, a closed mesh with fewer vertices than atlas mode,
 - layered mesh data: layers appearing with the first layered vertex, padding through =append()=, kept through =split()=, the checksum, =clear()=,
 - a smooth sphere (radius error under half a voxel, outward normals, closed, volume within 10%), its seams across eight chunks, and smooth/blocky coexistence,
+- cross blocks (0.23): 8 front-facing triangles on the cell's diagonals with horizontal unit normals and full colour, a stone neighbour keeping six faces and its colour (cutout and opaque mode), no merging, transparent and invisible modes, the side tile of an 8x16 atlas (tile 100) in atlas UVs and as the layer in texture-array mode, the white layer (128) without a tile, a state variant picking the looks, the cell's own light,
 - mesh splitting.

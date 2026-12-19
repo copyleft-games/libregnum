@@ -192,6 +192,85 @@ test_registry_yaml (void)
 	g_assert_cmpuint (lrg_voxel_block_registry_checksum (back), ==, lrg_voxel_block_registry_checksum (reg));
 }
 
+/* test_registry_shape:
+ * Shapes (0.23): the enum type, the default, the setter (air ignored,
+ * the revision bumps only on a change), the YAML key, the writer round
+ * trip, copies and the checksum. */
+static void
+test_registry_shape (void)
+{
+	static const gchar *doc =
+		"atlas:\n  path: blocks.png\n  tiles-x: 8\n  tiles-y: 16\n"
+		"blocks:\n"
+		"  - name: stone\n"
+		"  - name: poppy\n    mode: cutout\n    shape: cross\n    tiles: { side: 100 }\n"
+		"  - name: wheat\n    mode: cutout\n    shape: cross\n    tile: 101\n"
+		"    variants: { 7: wheat_ripe }\n"
+		"  - name: wheat_ripe\n    mode: cutout\n    shape: cross\n    tile: 102\n"
+		"  - name: brick\n    shape: cube\n";
+	g_autoptr(LrgVoxelBlockRegistry) reg = lrg_voxel_block_registry_new ();
+	g_autoptr(LrgVoxelBlockRegistry) back = lrg_voxel_block_registry_new ();
+	g_autoptr(LrgVoxelBlockRegistry) copy = NULL;
+	g_autoptr(GEnumClass) klass = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	guint16 stone;
+	guint16 poppy;
+	guint16 wheat;
+	guint64 rev;
+	guint64 sum;
+
+	klass = g_type_class_ref (LRG_TYPE_VOXEL_SHAPE);
+	g_assert_cmpint (g_enum_get_value_by_nick (klass, "cube")->value, ==, LRG_VOXEL_SHAPE_CUBE);
+	g_assert_cmpint (g_enum_get_value_by_nick (klass, "cross")->value, ==, LRG_VOXEL_SHAPE_CROSS);
+	g_assert_cmpint (LRG_VOXEL_SHAPE_CUBE, ==, 0);
+
+	g_assert_true (lrg_voxel_block_registry_load_from_data (reg, doc, -1, NULL, &error));
+	g_assert_no_error (error);
+	stone = lrg_voxel_block_registry_lookup (reg, "stone");
+	poppy = lrg_voxel_block_registry_lookup (reg, "poppy");
+	wheat = lrg_voxel_block_registry_lookup (reg, "wheat");
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (reg, stone), ==, LRG_VOXEL_SHAPE_CUBE);
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (reg, poppy), ==, LRG_VOXEL_SHAPE_CROSS);
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (reg, wheat), ==, LRG_VOXEL_SHAPE_CROSS);
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (reg, lrg_voxel_block_registry_lookup (reg, "brick")), ==,
+	                 LRG_VOXEL_SHAPE_CUBE);
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (reg, LRG_VOXEL_AIR), ==, LRG_VOXEL_SHAPE_CUBE);
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (reg, 999), ==, LRG_VOXEL_SHAPE_CUBE);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_tile (reg, poppy, LRG_VOXEL_FACE_NEG_Z), ==, 100);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_variant (reg, wheat, 7), ==,
+	                  lrg_voxel_block_registry_lookup (reg, "wheat_ripe"));
+
+	/* the writer: only crosses carry the key, and it reads back the same */
+	text = lrg_voxel_block_registry_to_data (reg);
+	g_assert_nonnull (strstr (text, "shape: cross"));
+	g_assert_null (strstr (text, "shape: cube"));
+	g_assert_true (lrg_voxel_block_registry_load_from_data (back, text, -1, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (back, lrg_voxel_block_registry_lookup (back, "poppy")), ==,
+	                 LRG_VOXEL_SHAPE_CROSS);
+	g_assert_cmpuint (lrg_voxel_block_registry_checksum (back), ==, lrg_voxel_block_registry_checksum (reg));
+
+	/* copies keep it */
+	copy = lrg_voxel_block_registry_copy (reg);
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (copy, poppy), ==, LRG_VOXEL_SHAPE_CROSS);
+
+	/* the setter: a change bumps the revision and the checksum */
+	rev = lrg_voxel_block_registry_get_revision (reg);
+	sum = lrg_voxel_block_registry_checksum (reg);
+	lrg_voxel_block_registry_set_shape (reg, poppy, LRG_VOXEL_SHAPE_CROSS);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_revision (reg), ==, rev);
+	lrg_voxel_block_registry_set_shape (reg, poppy, LRG_VOXEL_SHAPE_CUBE);
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (reg, poppy), ==, LRG_VOXEL_SHAPE_CUBE);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_revision (reg), >, rev);
+	g_assert_cmpuint (lrg_voxel_block_registry_checksum (reg), !=, sum);
+	lrg_voxel_block_registry_set_shape (reg, stone, LRG_VOXEL_SHAPE_CROSS);
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (reg, stone), ==, LRG_VOXEL_SHAPE_CROSS);
+	/* air never changes shape */
+	lrg_voxel_block_registry_set_shape (reg, LRG_VOXEL_AIR, LRG_VOXEL_SHAPE_CROSS);
+	g_assert_cmpint (lrg_voxel_block_registry_get_shape (reg, LRG_VOXEL_AIR), ==, LRG_VOXEL_SHAPE_CUBE);
+}
+
 static void
 test_registry_yaml_errors (void)
 {
@@ -208,7 +287,8 @@ test_registry_yaml_errors (void)
 		"weather: sunny\n",
 		"blocks: notalist\n",
 		"- just\n- a list\n",
-		"blocks:\n  - name: ok\n  - name: broken\n    collidable: maybe\n"
+		"blocks:\n  - name: ok\n  - name: broken\n    collidable: maybe\n",
+		"blocks:\n  - name: a\n    shape: sphere\n"
 	};
 	guint i;
 
@@ -593,6 +673,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/registry/copy", test_registry_copy);
 	g_test_add_func ("/voxel/registry/yaml", test_registry_yaml);
 	g_test_add_func ("/voxel/registry/yaml-errors", test_registry_yaml_errors);
+	g_test_add_func ("/voxel/registry/shape", test_registry_shape);
 	g_test_add_func ("/voxel/palette/basics", test_palette);
 	g_test_add_func ("/voxel/volume/basics", test_volume_basics);
 	g_test_add_func ("/voxel/volume/trim-crop", test_volume_trim_crop);

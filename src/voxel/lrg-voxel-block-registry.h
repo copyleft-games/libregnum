@@ -391,6 +391,46 @@ lrg_voxel_block_registry_is_smooth (LrgVoxelBlockRegistry *self,
                                     guint16                id);
 
 /**
+ * lrg_voxel_block_registry_set_shape:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id (air and unknown ids are ignored)
+ * @shape: the #LrgVoxelShape
+ *
+ * Sets the geometry the blocky mesher builds for the block: a cube
+ * (the default) or a cross of two double-sided diagonal quads for
+ * plants. A cross block shows its `side` tile (else any side tile, else
+ * its colour) lit by its own cell's light, never hides or darkens a
+ * neighbour, and is drawn in the opaque (alpha-tested) pass unless its
+ * render mode is transparent or liquid; give it %LRG_VOXEL_RENDER_CUTOUT
+ * so the tile's transparent pixels are cut out and light passes. Block
+ * state variants pick its looks as they do for cubes. Collision and ray
+ * casts are unchanged (see lrg_voxel_block_registry_set_collidable()).
+ * Bumps the revision when the shape changes.
+ *
+ * Since: 0.23
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_shape (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    LrgVoxelShape          shape);
+
+/**
+ * lrg_voxel_block_registry_get_shape:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: the block's #LrgVoxelShape (%LRG_VOXEL_SHAPE_CUBE for air,
+ *   unknown ids and blocks that never set one)
+ *
+ * Since: 0.23
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelShape
+lrg_voxel_block_registry_get_shape (LrgVoxelBlockRegistry *self,
+                                    guint16                id);
+
+/**
  * lrg_voxel_block_registry_set_material:
  * @self: an #LrgVoxelBlockRegistry
  * @id: a block id

@@ -512,6 +512,35 @@ lrg_voxel_block_registry_is_smooth (LrgVoxelBlockRegistry *self,
 }
 
 void
+lrg_voxel_block_registry_set_shape (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    LrgVoxelShape          shape)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (shape == LRG_VOXEL_SHAPE_CUBE || shape == LRG_VOXEL_SHAPE_CROSS);
+
+	e = get_entry (self, id);
+	if (e == NULL || id == LRG_VOXEL_AIR || e->shape == shape)
+		return;
+	e->shape = shape;
+	self->revision++;
+}
+
+LrgVoxelShape
+lrg_voxel_block_registry_get_shape (LrgVoxelBlockRegistry *self,
+                                    guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), LRG_VOXEL_SHAPE_CUBE);
+
+	e = get_entry (self, id);
+	return (e != NULL) ? e->shape : LRG_VOXEL_SHAPE_CUBE;
+}
+
+void
 lrg_voxel_block_registry_set_material (LrgVoxelBlockRegistry *self,
                                        guint16                id,
                                        gfloat                 roughness,
@@ -812,7 +841,8 @@ parse_block (YamlMapping         *m,
 {
 	static const gchar *const keys[] = {
 		"name", "color", "mode", "tile", "tiles", "emission", "light-opacity",
-		"collidable", "smooth", "roughness", "metallic", "variants", "facing", "facing-shift", NULL
+		"collidable", "smooth", "roughness", "metallic", "variants", "facing", "facing-shift", "shape",
+		NULL
 	};
 	const gchar *name;
 
@@ -962,6 +992,16 @@ parse_block (YamlMapping         *m,
 	}
 	if (!e->facing)
 		e->facing_shift = 0;
+	/* 0.23: shape: cube | cross */
+	if (yaml_mapping_has_member (m, "shape"))
+	{
+		gint shape;
+
+		if (!lrg_voxel_yaml_enum (yaml_mapping_get_member (m, "shape"), LRG_TYPE_VOXEL_SHAPE,
+		                          "blocks[].shape", &shape, error))
+			return FALSE;
+		e->shape = (LrgVoxelShape) shape;
+	}
 	return TRUE;
 }
 
@@ -1256,6 +1296,8 @@ lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self)
 		if (e->facing)
 			g_string_append_printf (out, "    facing: horizontal\n    facing-shift: %u\n",
 			                        (guint) e->facing_shift);
+		if (e->shape == LRG_VOXEL_SHAPE_CROSS)
+			g_string_append (out, "    shape: cross\n");
 
 		/* this block's variants, by state */
 		{
@@ -1329,6 +1371,23 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 			b[1] = (guint8) (i >> 8);
 			b[2] = 1;
 			b[3] = e->facing_shift;
+			h = lrg_voxel_fnv64 (h, b, sizeof (b));
+		}
+	}
+	/* cross blocks only when there are any (registries without hash as
+	 * they did before 0.23) */
+	for (i = 0; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);
+
+		if (e->shape != LRG_VOXEL_SHAPE_CUBE)
+		{
+			guint8 b[4];
+
+			b[0] = (guint8) (i & 0xff);
+			b[1] = (guint8) (i >> 8);
+			b[2] = 2;
+			b[3] = (guint8) e->shape;
 			h = lrg_voxel_fnv64 (h, b, sizeof (b));
 		}
 	}
