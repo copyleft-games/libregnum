@@ -392,6 +392,122 @@ test_incremental_matches_scratch (void)
 	scene_clear (&s);
 }
 
+/* test_threaded_matches:
+ * The light thread lights a world exactly as the world's thread does:
+ * chunks arriving one by one, then rounds of edits, then a chunk replaced
+ * and one unloaded while light is on its way; emitters come back too. */
+static void
+test_threaded_matches (void)
+{
+	Scene a;
+	Scene b;
+	g_autoptr(GRand) rand = g_rand_new_with_seed (7);
+	guint round;
+
+	scene_init (&a);
+	scene_init (&b);
+	{
+		g_autoptr(LrgVoxelLighting) sync = lrg_voxel_lighting_new (a.world);
+		g_autoptr(LrgVoxelLighting) thr = lrg_voxel_lighting_new (b.world);
+		LrgVoxelLightingStats st;
+
+		g_assert_false (lrg_voxel_lighting_get_threaded (thr));
+		lrg_voxel_lighting_set_threaded (thr, TRUE);
+		g_assert_true (lrg_voxel_lighting_get_threaded (thr));
+		random_scene (&a, 21, FALSE);
+		random_scene (&b, 21, FALSE);
+		lrg_voxel_lighting_light_all (sync);
+		lrg_voxel_lighting_light_all (thr);
+		g_assert_true (lrg_voxel_lighting_is_idle (thr));
+		{
+			g_autoptr(GByteArray) la = light_snapshot (a.world);
+			g_autoptr(GByteArray) lb = light_snapshot (b.world);
+
+			g_assert_cmpmem (la->data, la->len, lb->data, lb->len);
+		}
+		{
+			g_autoptr(GArray) ea = lrg_voxel_lighting_get_emitters (sync, 32.0, 20.0, 32.0, 200.0, 1000);
+			g_autoptr(GArray) eb = lrg_voxel_lighting_get_emitters (thr, 32.0, 20.0, 32.0, 200.0, 1000);
+
+			g_assert_cmpuint (ea->len, ==, eb->len);
+			g_assert_cmpuint (ea->len, >, 0);
+		}
+
+		for (round = 0; round < 4; round++)
+		{
+			guint i;
+
+			for (i = 0; i < 50; i++)
+			{
+				gint    x = g_rand_int_range (rand, 0, 64);
+				gint    y = g_rand_int_range (rand, -10, 40);
+				gint    z = g_rand_int_range (rand, 0, 64);
+				guint   k = (guint) g_rand_int_range (rand, 0, 8);
+				guint16 id = (k < 3) ? LRG_VOXEL_AIR : (k < 4) ? a.torch : (k < 5) ? a.water :
+				             (k < 6) ? a.glass : a.stone;
+
+				lrg_voxel_world_set_voxel (a.world, x, y, z, id);
+				lrg_voxel_world_set_voxel (b.world, x, y, z, id);
+				/* the world's thread keeps going while the light thread works */
+				if (i % 10 == 0)
+					lrg_voxel_lighting_update (thr);
+			}
+			lrg_voxel_lighting_light_all (sync);
+			lrg_voxel_lighting_light_all (thr);
+			{
+				g_autoptr(GByteArray) la = light_snapshot (a.world);
+				g_autoptr(GByteArray) lb = light_snapshot (b.world);
+
+				g_assert_cmpmem (la->data, la->len, lb->data, lb->len);
+			}
+		}
+
+		/* a chunk replaced and one unloaded with light on its way */
+		{
+			g_autoptr(LrgVoxelChunk) ca = lrg_voxel_chunk_copy (lrg_voxel_world_get_chunk (a.world, 0, 0, 0));
+			g_autoptr(LrgVoxelChunk) cb = lrg_voxel_chunk_copy (lrg_voxel_world_get_chunk (b.world, 0, 0, 0));
+
+			lrg_voxel_chunk_set (ca, 5, 5, 5, a.torch);
+			lrg_voxel_chunk_set (cb, 5, 5, 5, b.torch);
+			lrg_voxel_world_insert_chunk (a.world, 0, 0, 0, ca);
+			lrg_voxel_world_insert_chunk (b.world, 0, 0, 0, cb);
+			lrg_voxel_lighting_update (thr);
+			lrg_voxel_world_remove_chunk (a.world, 1, 0, 1);
+			lrg_voxel_world_remove_chunk (b.world, 1, 0, 1);
+			lrg_voxel_lighting_light_all (sync);
+			lrg_voxel_lighting_light_all (thr);
+			{
+				g_autoptr(GByteArray) la = light_snapshot (a.world);
+				g_autoptr(GByteArray) lb = light_snapshot (b.world);
+
+				g_assert_cmpmem (la->data, la->len, lb->data, lb->len);
+			}
+		}
+		lrg_voxel_lighting_get_stats (thr, &st);
+		g_assert_cmpuint (st.pending_chunks, ==, 0);
+		g_assert_cmpuint (st.lit_chunks, >, 0);
+
+		/* back on this thread: lit from scratch, like the other world lit
+		 * from scratch (incremental light keeps what came through the
+		 * unloaded chunk, scratch light does not) */
+		lrg_voxel_lighting_set_threaded (thr, FALSE);
+		lrg_voxel_lighting_light_all (thr);
+		lrg_voxel_lighting_relight_all (sync);
+		lrg_voxel_lighting_light_all (sync);
+		{
+			g_autoptr(GByteArray) la = light_snapshot (a.world);
+			g_autoptr(GByteArray) lb = light_snapshot (b.world);
+
+			g_assert_cmpmem (la->data, la->len, lb->data, lb->len);
+		}
+		/* and threaded again, dropped with work in flight */
+		lrg_voxel_lighting_set_threaded (thr, TRUE);
+		lrg_voxel_world_set_voxel (b.world, 3, 3, 3, b.torch);
+	}
+	scene_clear (&a);
+	scene_clear (&b);
+}
+
 static void
 test_marks_dirty (void)
 {
@@ -511,6 +627,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/lighting/closed-sky-and-fast-paths", test_closed_sky_and_fast_paths);
 	g_test_add_func ("/voxel/lighting/order-independent", test_order_independent);
 	g_test_add_func ("/voxel/lighting/incremental-matches-scratch", test_incremental_matches_scratch);
+	g_test_add_func ("/voxel/lighting/threaded-matches", test_threaded_matches);
 	g_test_add_func ("/voxel/lighting/marks-dirty", test_marks_dirty);
 	g_test_add_func ("/voxel/lighting/emitters-and-light-set", test_emitters_and_light_set);
 	g_test_add_func ("/voxel/lighting/streaming-lit", test_streaming_lit);

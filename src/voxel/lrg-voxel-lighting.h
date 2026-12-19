@@ -136,6 +136,46 @@ guint
 lrg_voxel_lighting_get_budget (LrgVoxelLighting *self);
 
 /**
+ * lrg_voxel_lighting_set_threaded:
+ * @self: an #LrgVoxelLighting
+ * @threaded: light on a thread of its own
+ *
+ * Threaded mode moves the flood fill off the world's thread. A light
+ * thread owns a mirror of the world: chunk loads (copies without light),
+ * unloads and voxel edits are forwarded to it, it lights them exactly as
+ * the world's thread would, and lrg_voxel_lighting_update() copies the
+ * light of every relit chunk (and its emitter list) back into the world,
+ * marking it dirty for meshing. A chunk replaced since its light was
+ * computed drops that light. The budget does not apply (the light thread
+ * runs as fast as it can); update() costs a memcpy per relit chunk.
+ *
+ * lrg_voxel_lighting_is_idle() is %TRUE once the thread settled and its
+ * light was applied; lrg_voxel_lighting_light_all() waits for that. Light
+ * read on the world's thread (lrg_voxel_world_get_light(), meshes) lags
+ * the latest edits by the time the thread takes. Turning it off stops the
+ * thread and lights everything again on the world's thread. Off by
+ * default.
+ *
+ * Since: 0.22
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_lighting_set_threaded (LrgVoxelLighting *self,
+                                 gboolean          threaded);
+
+/**
+ * lrg_voxel_lighting_get_threaded:
+ * @self: an #LrgVoxelLighting
+ *
+ * Returns: whether the lighting runs on its own thread
+ *
+ * Since: 0.22
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_lighting_get_threaded (LrgVoxelLighting *self);
+
+/**
  * lrg_voxel_lighting_set_open_sky:
  * @self: an #LrgVoxelLighting
  * @open: whether the space above a chunk with nothing loaded above it is
