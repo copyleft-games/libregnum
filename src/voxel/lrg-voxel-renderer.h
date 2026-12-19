@@ -158,6 +158,58 @@ guint
 lrg_voxel_renderer_get_mesh_budget (LrgVoxelRenderer *self);
 
 /**
+ * lrg_voxel_renderer_set_mesh_workers:
+ * @self: an #LrgVoxelRenderer
+ * @workers: threads that mesh chunks; 0 meshes inside update (the default)
+ *
+ * With workers, an update no longer meshes on the calling thread: it
+ * copies each pending chunk and its 26 neighbours into a private snapshot
+ * (ids, states, light, density), hands it to a thread pool that meshes it
+ * with a copy of the registry and the renderer's mesher settings, and
+ * installs finished meshes at the next updates, nearest chunks first.
+ * The calling thread then only copies chunks and uploads meshes, so a
+ * burst of new chunks no longer stalls the frame. At most two chunks per
+ * worker are in flight; the mesh budget bounds how many results one
+ * update installs.
+ *
+ * A chunk edited while its mesh is on its way is meshed again and the
+ * older result is dropped; an unloaded chunk's result is dropped. Meshes
+ * are identical to the synchronous ones. Changing the count waits for
+ * the running jobs and queues their chunks again.
+ *
+ * Since: 0.21
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_mesh_workers (LrgVoxelRenderer *self,
+                                     guint             workers);
+
+/**
+ * lrg_voxel_renderer_get_mesh_workers:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: the mesh worker count (0: synchronous)
+ *
+ * Since: 0.21
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_renderer_get_mesh_workers (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_is_meshing_idle:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: %TRUE when no chunk waits to be meshed, is being meshed or
+ *   has a mesh waiting to be installed, and the world has no dirty chunk
+ *
+ * Since: 0.21
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_renderer_is_meshing_idle (LrgVoxelRenderer *self);
+
+/**
  * lrg_voxel_renderer_set_view_distance:
  * @self: an #LrgVoxelRenderer
  * @distance: the farthest chunk distance drawn in world units, or 0 for

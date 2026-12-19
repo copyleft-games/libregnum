@@ -51,6 +51,31 @@ typedef struct
 	gfloat            sort_depth;
 } ChunkEntry;
 
+/* the mesher settings a worker mesher mirrors */
+typedef struct
+{
+	gboolean greedy;
+	gboolean ao;
+	gfloat   ao_strength;
+	gboolean smooth;
+	gboolean face_shading;
+	gfloat   min_light;
+	gboolean texture_array;
+} MesherSettings;
+
+/* one chunk meshed off the world's thread */
+typedef struct
+{
+	gint64            key;
+	gint              c[3];
+	guint             generation;
+	LrgVoxelWorld    *snapshot;     /* the chunk and its 26 neighbours, copied */
+	LrgVoxelMesher   *mesher;       /* (owned ref) shared, read-only while meshing */
+	LrgVoxelMeshData *opaque;
+	LrgVoxelMeshData *transparent;
+	GAsyncQueue      *results;      /* (owned ref) */
+} MeshJob;
+
 struct _LrgVoxelRenderer
 {
 	GObject           parent_instance;
@@ -83,6 +108,17 @@ struct _LrgVoxelRenderer
 	gboolean          array_shader_ready;
 	Shader            array_shader;     /* used while no shader is set */
 	gboolean          array_warned;     /* a set shader lacks albedoArray */
+
+	/* async meshing (0.21): snapshots meshed on a pool, applied in update */
+	guint             workers;          /* 0: mesh inside update */
+	GThreadPool      *pool;
+	GAsyncQueue      *results;          /* MeshJob*, finished */
+	GHashTable       *inflight;         /* gint64* key -> GUINT generation */
+	guint             generation;
+	LrgVoxelMesher   *worker_mesher;    /* registry copy + self->mesher's settings */
+	MesherSettings    worker_settings;
+	LrgVoxelBlockRegistry *worker_registry_source;
+	guint64           worker_registry_revision;
 
 	LrgVoxelRendererStats stats;
 };
@@ -223,6 +259,147 @@ queue (LrgVoxelRenderer *self,
 	g_hash_table_add (self->pending, k);
 }
 
+/* ==========================================================================
+ * Async meshing (0.21)
+ * ========================================================================== */
+
+static void
+mesh_job_free (MeshJob *job)
+{
+	g_clear_object (&job->snapshot);
+	g_clear_object (&job->mesher);
+	g_clear_object (&job->opaque);
+	g_clear_object (&job->transparent);
+	g_clear_pointer (&job->results, g_async_queue_unref);
+	g_free (job);
+}
+
+/* mesh_worker:
+ * A pool thread meshes one snapshot. Everything it touches is its own:
+ * the snapshot world, and a mesher whose registry copy and settings no
+ * thread changes while jobs use it. */
+static void
+mesh_worker (gpointer data,
+             gpointer user_data)
+{
+	MeshJob *job = data;
+
+	(void) user_data;
+	job->opaque = lrg_voxel_mesh_data_new ();
+	job->transparent = lrg_voxel_mesh_data_new ();
+	lrg_voxel_mesher_mesh_chunk (job->mesher, job->snapshot, job->c[0], job->c[1], job->c[2],
+	                             job->opaque, job->transparent);
+	/* the copies are not needed any more: free them on this thread */
+	g_clear_object (&job->snapshot);
+	g_async_queue_push (job->results, job);
+}
+
+/* settings_of:
+ * The settings of @mesher that change what a mesh looks like. */
+static void
+settings_of (LrgVoxelMesher *mesher,
+             MesherSettings *out)
+{
+	memset (out, 0, sizeof (*out));
+	out->greedy = lrg_voxel_mesher_get_greedy (mesher);
+	out->ao = lrg_voxel_mesher_get_ambient_occlusion (mesher);
+	out->ao_strength = lrg_voxel_mesher_get_ao_strength (mesher);
+	out->smooth = lrg_voxel_mesher_get_smooth_lighting (mesher);
+	out->face_shading = lrg_voxel_mesher_get_face_shading (mesher);
+	out->min_light = lrg_voxel_mesher_get_min_light (mesher);
+	out->texture_array = lrg_voxel_mesher_get_texture_array (mesher);
+}
+
+/* ensure_worker_mesher:
+ * The mesher jobs use: a copy of the world's registry (the world's own
+ * may change on this thread at any time) with the renderer's mesher
+ * settings. Rebuilt when either changes; jobs in flight keep the old one
+ * alive through their reference. */
+static void
+ensure_worker_mesher (LrgVoxelRenderer *self)
+{
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (self->world);
+	MesherSettings now;
+
+	settings_of (self->mesher, &now);
+	if (self->worker_mesher != NULL && reg == self->worker_registry_source &&
+	    lrg_voxel_block_registry_get_revision (reg) == self->worker_registry_revision &&
+	    memcmp (&now, &self->worker_settings, sizeof (now)) == 0)
+		return;
+	{
+		g_autoptr(LrgVoxelBlockRegistry) copy = lrg_voxel_block_registry_copy (reg);
+
+		g_clear_object (&self->worker_mesher);
+		self->worker_mesher = lrg_voxel_mesher_new (copy);
+	}
+	lrg_voxel_mesher_set_greedy (self->worker_mesher, now.greedy);
+	lrg_voxel_mesher_set_ambient_occlusion (self->worker_mesher, now.ao);
+	lrg_voxel_mesher_set_ao_strength (self->worker_mesher, now.ao_strength);
+	lrg_voxel_mesher_set_smooth_lighting (self->worker_mesher, now.smooth);
+	lrg_voxel_mesher_set_face_shading (self->worker_mesher, now.face_shading);
+	lrg_voxel_mesher_set_min_light (self->worker_mesher, now.min_light);
+	lrg_voxel_mesher_set_texture_array (self->worker_mesher, now.texture_array);
+	self->worker_settings = now;
+	self->worker_registry_source = reg;
+	self->worker_registry_revision = lrg_voxel_block_registry_get_revision (reg);
+}
+
+/* make_snapshot:
+ * A private world holding copies of a chunk and its 26 neighbours (exact
+ * borders, light and states included). */
+static LrgVoxelWorld *
+make_snapshot (LrgVoxelRenderer *self,
+               const gint       *c)
+{
+	LrgVoxelWorld *snap = lrg_voxel_world_new ();
+	gint dx;
+	gint dy;
+	gint dz;
+
+	for (dz = -1; dz <= 1; dz++)
+		for (dy = -1; dy <= 1; dy++)
+			for (dx = -1; dx <= 1; dx++)
+			{
+				LrgVoxelChunk *src = lrg_voxel_world_get_chunk (self->world, c[0] + dx, c[1] + dy, c[2] + dz);
+
+				if (src != NULL)
+				{
+					g_autoptr(LrgVoxelChunk) copy = lrg_voxel_chunk_copy (src);
+
+					lrg_voxel_world_insert_chunk (snap, c[0] + dx, c[1] + dy, c[2] + dz, copy);
+				}
+			}
+	return snap;
+}
+
+/* stop_workers:
+ * Waits for the pool (jobs not started are dropped), frees every result
+ * and queues the chunks that were in flight again. */
+static void
+stop_workers (LrgVoxelRenderer *self)
+{
+	MeshJob *job;
+
+	if (self->pool != NULL)
+		g_thread_pool_free (g_steal_pointer (&self->pool), TRUE, TRUE);
+	if (self->results != NULL)
+	{
+		while ((job = g_async_queue_try_pop (self->results)) != NULL)
+			mesh_job_free (job);
+	}
+	if (self->inflight != NULL)
+	{
+		GHashTableIter iter;
+		gpointer       k;
+
+		g_hash_table_iter_init (&iter, self->inflight);
+		while (g_hash_table_iter_next (&iter, &k, NULL))
+			if (self->pending != NULL)
+				queue (self, *(gint64 *) k);
+		g_hash_table_remove_all (self->inflight);
+	}
+}
+
 static void
 on_chunk_unloaded (LrgVoxelWorld *world,
                    gint           cx,
@@ -235,6 +412,9 @@ on_chunk_unloaded (LrgVoxelWorld *world,
 
 	g_hash_table_remove (self->chunks, &key);
 	g_hash_table_remove (self->pending, &key);
+	/* a result still on its way is dropped when it lands */
+	if (self->inflight != NULL)
+		g_hash_table_remove (self->inflight, &key);
 }
 
 /* ==========================================================================
@@ -932,9 +1112,11 @@ lrg_voxel_renderer_dispose (GObject *object)
 	if (self->world != NULL && self->unloaded_id != 0)
 		g_signal_handler_disconnect (self->world, self->unloaded_id);
 	self->unloaded_id = 0;
+	stop_workers (self);
 	lrg_voxel_renderer_release_gpu (self);
 	g_clear_object (&self->world);
 	g_clear_object (&self->mesher);
+	g_clear_object (&self->worker_mesher);
 	g_clear_object (&self->shader);
 
 	G_OBJECT_CLASS (lrg_voxel_renderer_parent_class)->dispose (object);
@@ -947,6 +1129,8 @@ lrg_voxel_renderer_finalize (GObject *object)
 
 	g_clear_pointer (&self->chunks, g_hash_table_unref);
 	g_clear_pointer (&self->pending, g_hash_table_unref);
+	g_clear_pointer (&self->inflight, g_hash_table_unref);
+	g_clear_pointer (&self->results, g_async_queue_unref);
 	g_free (self->atlas_path);
 	g_free (self->array_path);
 
@@ -967,6 +1151,8 @@ lrg_voxel_renderer_init (LrgVoxelRenderer *self)
 {
 	self->chunks = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, entry_free);
 	self->pending = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	self->inflight = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	self->results = g_async_queue_new ();
 	self->auto_mesh = TRUE;
 	self->budget = 8;
 	/* GPU work (material, atlas, uploads) can run in the loading screen */
@@ -1197,6 +1383,68 @@ lrg_voxel_renderer_update (LrgVoxelRenderer *self,
 	return lrg_voxel_renderer_update_d (self, (gdouble) eye_x, (gdouble) eye_y, (gdouble) eye_z);
 }
 
+/* update_async:
+ * Applies finished meshes (up to the budget: each costs a GPU upload at
+ * the next draw), then hands the nearest pending chunks to the pool, at
+ * most two per worker in flight. A chunk edited again while its mesh is
+ * on its way is dispatched again with a newer generation; the older
+ * result is dropped when it lands. Returns the meshes applied. */
+static guint
+update_async (LrgVoxelRenderer *self,
+              GArray           *candidates)
+{
+	MeshJob *job;
+	guint    applied = 0;
+	guint    cap = self->workers * 2;
+	guint    i;
+
+	while (applied < self->budget && (job = g_async_queue_try_pop (self->results)) != NULL)
+	{
+		gpointer gen = g_hash_table_lookup (self->inflight, &job->key);
+
+		if (gen != NULL && GPOINTER_TO_UINT (gen) == job->generation &&
+		    lrg_voxel_world_has_chunk (self->world, job->c[0], job->c[1], job->c[2]))
+		{
+			g_hash_table_remove (self->inflight, &job->key);
+			store_mesh (self, job->c[0], job->c[1], job->c[2], job->opaque, job->transparent);
+			applied++;
+		}
+		mesh_job_free (job);
+	}
+
+	if (candidates->len > 0)
+		ensure_worker_mesher (self);
+	for (i = 0; i < candidates->len && g_hash_table_size (self->inflight) < cap; i++)
+	{
+		gint64 key = g_array_index (candidates, Candidate, i).key;
+		gint64 *k;
+
+		g_hash_table_remove (self->pending, &key);
+		job = g_new0 (MeshJob, 1);
+		job->key = key;
+		lrg_voxel_chunk_key_unpack (key, &job->c[0], &job->c[1], &job->c[2]);
+		if (!lrg_voxel_world_has_chunk (self->world, job->c[0], job->c[1], job->c[2]))
+		{
+			g_hash_table_remove (self->chunks, &key);
+			g_free (job);
+			continue;
+		}
+		/* generation 0 is "none" in the table: skip it on wrap-around */
+		if (++self->generation == 0)
+			self->generation = 1;
+		job->generation = self->generation;
+		job->snapshot = make_snapshot (self, job->c);
+		job->mesher = g_object_ref (self->worker_mesher);
+		job->results = g_async_queue_ref (self->results);
+		k = g_new (gint64, 1);
+		*k = key;
+		g_hash_table_replace (self->inflight, k, GUINT_TO_POINTER (job->generation));
+		g_thread_pool_push (self->pool, job, NULL);
+	}
+	self->stats.meshed_last_update = applied;
+	return applied;
+}
+
 guint
 lrg_voxel_renderer_update_d (LrgVoxelRenderer *self,
                              gdouble           eye_x,
@@ -1258,6 +1506,8 @@ lrg_voxel_renderer_update_d (LrgVoxelRenderer *self,
 		g_array_append_val (candidates, cand);
 	}
 	g_array_sort (candidates, compare_candidate);
+	if (self->workers > 0)
+		return update_async (self, candidates);
 	for (i = 0; i < candidates->len && meshed < self->budget; i++)
 	{
 		gint64 key = g_array_index (candidates, Candidate, i).key;
@@ -1281,6 +1531,39 @@ lrg_voxel_renderer_update_d (LrgVoxelRenderer *self,
 	}
 	self->stats.meshed_last_update = meshed;
 	return meshed;
+}
+
+void
+lrg_voxel_renderer_set_mesh_workers (LrgVoxelRenderer *self,
+                                     guint             workers)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	workers = MIN (workers, 64u);
+	if (workers == self->workers)
+		return;
+	stop_workers (self);
+	self->workers = workers;
+	if (workers > 0)
+		self->pool = g_thread_pool_new (mesh_worker, NULL, (gint) workers, FALSE, NULL);
+}
+
+guint
+lrg_voxel_renderer_get_mesh_workers (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0);
+
+	return self->workers;
+}
+
+gboolean
+lrg_voxel_renderer_is_meshing_idle (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), TRUE);
+
+	return g_hash_table_size (self->pending) == 0 && g_hash_table_size (self->inflight) == 0 &&
+	       g_async_queue_length (self->results) <= 0 &&
+	       lrg_voxel_world_get_dirty_count (self->world) == 0;
 }
 
 void
