@@ -834,6 +834,11 @@
 #include "crypto/lrg-srp6-client.h"
 #include "crypto/lrg-arc4.h"
 
+/* Player authentication: Ed25519 keys (OpenSSH formats), keyrings, authorized keys, policies */
+#include "auth/lrg-auth-key.h"
+#include "auth/lrg-auth-keyring.h"
+#include "auth/lrg-auth-policy.h"
+
 /* Accessibility module (Phase 1) */
 #include "accessibility/lrg-color-filter.h"
 #include "accessibility/lrg-accessibility-settings.h"
