@@ -613,9 +613,10 @@ typedef struct
 	guint             body;
 	gboolean          has_body;
 	guint             triangles;
-	GBytes           *geometry;   /* immediate mode: the triangles the mesh and the body were
-	                               * made from (nine floats each), to tell a rebuild that
-	                               * changes nothing; NULL otherwise */
+	GBytes           *geometry;   /* immediate mode (and a queued collider that keeps its
+	                               * bodies, see collider_keep()): the triangles the mesh
+	                               * and the body were made from (nine floats each), to
+	                               * tell a rebuild that changes nothing; NULL otherwise */
 } ChunkCollision;
 
 /* Stamp:
@@ -649,8 +650,12 @@ struct _LrgVoxelCollider
 	LrgDynamicsWorld *dynamics;
 	GHashTable       *chunks;    /* gint64 key -> ChunkCollision */
 	GHashTable       *pending;   /* gint64 key set */
-	GHashTable       *stamps;    /* immediate mode: gint64 key -> Stamp */
+	GHashTable       *stamps;    /* immediate mode or @keep: gint64 key -> Stamp */
 	gboolean          immediate;
+	gboolean          keep;      /* queued mode: bodies are replaced only when their triangles
+	                              * changed, as in immediate mode; set for good by the first
+	                              * snapshot that needs this collider's bodies current
+	                              * (collider_keep()) */
 	gboolean          flushing;  /* inside flush(): a change reported now is only queued */
 	gulong            sig_changed;
 	gulong            sig_loaded;
@@ -670,25 +675,26 @@ chunk_collision_free (gpointer data)
 }
 
 /* ==========================================================================
- * Who collides for a dynamics world (immediate mode)
+ * Who collides for a dynamics world
  *
- * The immediate-mode colliders that keep bodies in a dynamics world are
- * listed on that world (object data, unowned pointers: a collider takes
- * itself off the list before it lets go of the world), so that library
- * code that holds the dynamics world and the voxel world can find a
- * chunk's body: lrg_voxel_collider_find_chunk_body().
+ * The colliders that keep bodies in a dynamics world are listed on that
+ * world (object data, unowned pointers: a collider takes itself off the
+ * list before it lets go of the world), so that library code that holds
+ * the dynamics world and the voxel world can find a chunk's body
+ * (lrg_voxel_collider_find_chunk_body(), immediate-mode colliders only,
+ * and lrg_voxel_collider_find_queued_chunk_body()) and bring queued
+ * colliders up to date (lrg_voxel_collider_prepare_snapshot()).
  * ========================================================================== */
 
 static GQuark
 registry_quark (void)
 {
-	return g_quark_from_static_string ("lrg-voxel-collider-immediate");
+	return g_quark_from_static_string ("lrg-voxel-collider-list");
 }
 
 /* registry_sync:
- * On the list exactly while the collider is immediate and has a
- * dynamics world. Call before the dynamics world is let go and after
- * either changes. */
+ * On the list exactly while the collider has a dynamics world. Call
+ * before the dynamics world is let go (@leaving) and after it was set. */
 static void
 registry_sync (LrgVoxelCollider *self,
                gboolean          leaving)
@@ -700,7 +706,7 @@ registry_sync (LrgVoxelCollider *self,
 	list = g_object_get_qdata (G_OBJECT (self->dynamics), registry_quark ());
 	if (list != NULL)
 		g_ptr_array_remove (list, self);
-	if (leaving || !self->immediate)
+	if (leaving)
 		return;
 	if (list == NULL)
 	{
@@ -730,7 +736,42 @@ lrg_voxel_collider_find_chunk_body (LrgDynamicsWorld *dynamics,
 		LrgVoxelCollider *self = g_ptr_array_index (list, i);
 		ChunkCollision   *c;
 
-		if (self->world != world)
+		if (self->world != world || !self->immediate)
+			continue;
+		c = g_hash_table_lookup (self->chunks, &key);
+		if (c == NULL || !c->has_body)
+			continue;
+		if (found)
+			return FALSE;
+		found = TRUE;
+		*body = c->body;
+	}
+	return found;
+}
+
+gboolean
+lrg_voxel_collider_find_queued_chunk_body (LrgDynamicsWorld *dynamics,
+                                           LrgVoxelWorld    *world,
+                                           gint64            key,
+                                           guint            *body)
+{
+	GPtrArray *list;
+	gboolean   found = FALSE;
+	guint      i;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (dynamics), FALSE);
+	g_return_val_if_fail (body != NULL, FALSE);
+
+	list = g_object_get_qdata (G_OBJECT (dynamics), registry_quark ());
+	for (i = 0; list != NULL && i < list->len; i++)
+	{
+		LrgVoxelCollider *self = g_ptr_array_index (list, i);
+		ChunkCollision   *c;
+
+		/* only a queued collider that was brought up to date and keeps
+		 * its bodies: before that its bodies say nothing about the
+		 * voxels */
+		if (self->world != world || self->immediate || !self->keep)
 			continue;
 		c = g_hash_table_lookup (self->chunks, &key);
 		if (c == NULL || !c->has_body)
@@ -1111,8 +1152,11 @@ rebuild (LrgVoxelCollider *self,
 	guint  n;
 	gfloat s = lrg_voxel_world_get_voxel_size (self->world);
 	gfloat m[16];
+	/* replace only what changed: immediate mode, and a queued collider
+	 * after its first snapshot (collider_keep()) */
+	gboolean tracked = self->immediate || self->keep;
 
-	if (self->immediate)
+	if (tracked)
 	{
 		/* Immediate mode replaces a chunk's instance and body exactly
 		 * when its triangles changed. A body that is replaced drops the
@@ -1142,11 +1186,11 @@ rebuild (LrgVoxelCollider *self,
 	}
 	lrg_voxel_chunk_key_unpack (key, &cx, &cy, &cz);
 	n = lrg_voxel_world_build_collision_triangles (self->world, cx, cy, cz, TRUE, tri);
-	if (self->immediate)
+	c = g_hash_table_lookup (self->chunks, &key);
+	if (tracked)
 	{
 		/* then the exact one: the same triangles (and a body where one
 		 * is wanted) */
-		c = g_hash_table_lookup (self->chunks, &key);
 		if (c != NULL && c->geometry != NULL && c->triangles == n && c->has_body == (self->dynamics != NULL) &&
 		    g_bytes_get_size (c->geometry) == (gsize) tri->len * sizeof (gfloat) &&
 		    memcmp (g_bytes_get_data (c->geometry, NULL), tri->data, (gsize) tri->len * sizeof (gfloat)) == 0)
@@ -1159,7 +1203,7 @@ rebuild (LrgVoxelCollider *self,
 	c = g_new0 (ChunkCollision, 1);
 	c->mesh = lrg_collision_mesh_new ();
 	c->triangles = n;
-	if (self->immediate)
+	if (tracked)
 		c->geometry = g_bytes_new (tri->data, (gsize) tri->len * sizeof (gfloat));
 	if (!lrg_collision_mesh_set_triangles (c->mesh, (const gfloat *) tri->data, tri->len, NULL, NULL))
 	{
@@ -1225,13 +1269,16 @@ lrg_voxel_collider_set_immediate (LrgVoxelCollider *self,
 	if (self->immediate == immediate)
 		return;
 	self->immediate = immediate;
-	registry_sync (self, FALSE);
 	/* what was built in the other mode has nothing to compare with (or
-	 * needs it no longer) */
-	g_hash_table_remove_all (self->stamps);
-	g_hash_table_iter_init (&it, self->chunks);
-	while (g_hash_table_iter_next (&it, NULL, &value))
-		g_clear_pointer (&((ChunkCollision *) value)->geometry, g_bytes_unref);
+	 * needs it no longer); a collider that keeps its bodies in queued
+	 * mode too (collider_keep()) has its records in both and keeps them */
+	if (!self->keep)
+	{
+		g_hash_table_remove_all (self->stamps);
+		g_hash_table_iter_init (&it, self->chunks);
+		while (g_hash_table_iter_next (&it, NULL, &value))
+			g_clear_pointer (&((ChunkCollision *) value)->geometry, g_bytes_unref);
+	}
 	/* idle from now on: what waits is built */
 	flush (self);
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_IMMEDIATE]);
@@ -1273,6 +1320,101 @@ lrg_voxel_collider_update (LrgVoxelCollider *self,
 		done++;
 	}
 	return done;
+}
+
+/* collider_keep:
+ * A queued collider is brought up to date for a snapshot and from now
+ * on replaces a body only when its triangles changed.
+ *
+ * What is pending is rebuilt now, without a budget (the first time as
+ * the queued mode always did: every pending chunk gets a new body).
+ * Then, once, every chunk that was not pending gets the record a later
+ * rebuild compares with: its triangles as they are built from the
+ * voxels now, which are the triangles its body was made from (a change
+ * since would have queued it). The body itself stays. */
+static void
+collider_keep (LrgVoxelCollider *self)
+{
+	GHashTableIter it;
+	gpointer       k;
+	gpointer       value;
+
+	guint          waiting;
+
+	if (self->immediate)
+		return;
+	/* A process that is in step with this one and takes no snapshot now
+	 * rebuilds these chunks at its next update(): the same thing a
+	 * moment later when it has no budget, later still when it has one.
+	 * Worth a line for whoever wonders why two such hosts parted. */
+	waiting = g_hash_table_size (self->pending);
+	if (waiting > 0)
+		lrg_debug (LRG_LOG_DOMAIN_VOXEL, "voxel collider: a snapshot rebuilds %u waiting chunk(s) now, ahead of update()",
+		           waiting);
+	if (self->keep)
+	{
+		lrg_voxel_collider_update (self, 0);
+		return;
+	}
+	lrg_voxel_collider_update (self, 0);
+	self->keep = TRUE;
+	g_hash_table_iter_init (&it, self->chunks);
+	while (g_hash_table_iter_next (&it, &k, &value))
+	{
+		g_autoptr(GArray) tri = g_array_new (FALSE, FALSE, sizeof (gfloat));
+		ChunkCollision   *c = value;
+		gint64            key = *(gint64 *) k;
+		Stamp            *stamp;
+		gint64           *stamp_key;
+		gint              cx;
+		gint              cy;
+		gint              cz;
+
+		lrg_voxel_chunk_key_unpack (key, &cx, &cy, &cz);
+		/* not what the body was made from (a block's collidable flag
+		 * changed and nobody called rebuild_all()): no record, the next
+		 * report replaces the body */
+		if (lrg_voxel_world_build_collision_triangles (self->world, cx, cy, cz, TRUE, tri) != c->triangles)
+			continue;
+		g_clear_pointer (&c->geometry, g_bytes_unref);
+		c->geometry = g_bytes_new (tri->data, (gsize) tri->len * sizeof (gfloat));
+		stamp = g_new (Stamp, 1);
+		stamp_read (self, key, stamp);
+		stamp_key = g_new (gint64, 1);
+		*stamp_key = key;
+		g_hash_table_insert (self->stamps, stamp_key, stamp);
+	}
+}
+
+LrgVoxelColliderBodies
+lrg_voxel_collider_prepare_snapshot (LrgDynamicsWorld *dynamics,
+                                     LrgVoxelWorld    *world,
+                                     gboolean          flush_queued)
+{
+	LrgVoxelColliderBodies  mode = LRG_VOXEL_COLLIDER_BODIES_NONE;
+	GPtrArray              *list;
+	guint                   i;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (dynamics), LRG_VOXEL_COLLIDER_BODIES_NONE);
+
+	list = g_object_get_qdata (G_OBJECT (dynamics), registry_quark ());
+	for (i = 0; list != NULL && i < list->len; i++)
+	{
+		LrgVoxelCollider *self = g_ptr_array_index (list, i);
+
+		if (self->world != world)
+			continue;
+		if (self->immediate)
+		{
+			if (mode == LRG_VOXEL_COLLIDER_BODIES_NONE)
+				mode = LRG_VOXEL_COLLIDER_BODIES_IMMEDIATE;
+			continue;
+		}
+		mode = LRG_VOXEL_COLLIDER_BODIES_QUEUED;
+		if (flush_queued)
+			collider_keep (self);
+	}
+	return mode;
 }
 
 void

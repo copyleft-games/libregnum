@@ -7,7 +7,7 @@
  * Voxel collision and destruction: collision surfaces (counts, merging,
  * chunk borders, non-collidable blocks, winding), the collider (ray
  * casts, edits, unloads, character controllers, static dynamics
- * bodies), the grid AABB mover (falls, walls, steps, ceilings, scale,
+ * bodies; the default mode before and after a replication snapshot), the grid AABB mover (falls, walls, steps, ceilings, scale,
  * double precision one million blocks out), carving, island detection and falling voxel bodies.
  */
 
@@ -454,6 +454,224 @@ test_collider_immediate (void)
 	fixture_clear (&f);
 }
 
+/* sleep_box:
+ * Steps until the box sleeps. */
+static void
+sleep_box (LrgDynamicsWorld *dyn,
+           guint             body)
+{
+	gboolean asleep = FALSE;
+	gint     i;
+
+	for (i = 0; i < 600 && !asleep; i++)
+	{
+		lrg_dynamics_world_step (dyn, 1.0f / 60.0f, NULL, NULL);
+		g_assert_true (lrg_dynamics_world_get_sleeping (dyn, body, &asleep, NULL));
+	}
+	g_assert_true (asleep);
+}
+
+static gboolean
+is_asleep (LrgDynamicsWorld *dyn,
+           guint             body)
+{
+	gboolean asleep = FALSE;
+
+	g_assert_true (lrg_dynamics_world_get_sleeping (dyn, body, &asleep, NULL));
+	return asleep;
+}
+
+/* The default (queued) mode and replication snapshots (0.24.2).
+ *
+ * A world whose LrgVoxelDestructible has exact-snapshots off (the
+ * default) replaces chunk bodies when it always did, whether it saves
+ * snapshots or not: in update(), within the budget, in key order, and
+ * whatever the chunk holds (first block: once without a snapshot, once
+ * with one saved while chunks wait).
+ *
+ * With exact-snapshots on, a snapshot brings the collider up to date
+ * and, from then on, a body is replaced only when its triangles
+ * changed; when is still update()'s business (second block). */
+static void
+test_collider_queued_snapshots (void)
+{
+	Fixture f;
+	g_autoptr(LrgVoxelCollider)     c = NULL;
+	g_autoptr(LrgVoxelCollider)     elsewhere = NULL;
+	g_autoptr(LrgDynamicsWorld)     dyn = lrg_dynamics_world_new ();
+	g_autoptr(LrgDestructionWorld)  dw = lrg_destruction_world_new ();
+	g_autoptr(LrgVoxelDestructible) vd = NULL;
+	g_autoptr(LrgPhysicsShape)      box = lrg_physics_shape_new_box (0.5f, 0.5f, 0.5f);
+	g_autoptr(GArray)               before = NULL;
+	g_autoptr(GArray)               after = NULL;
+	g_autoptr(GBytes)               first = NULL;
+	g_autoptr(GBytes)               second = NULL;
+	gfloat  g[3] = { 0.0f, -9.81f, 0.0f };
+	gfloat  at[3] = { 5.0f, 2.0f, 5.0f };
+	guint   body;
+	guint   round;
+	gboolean flag = TRUE;
+
+	fixture_init (&f);
+	floor_slab (&f, 0, 40, 0, 16);
+	lrg_dynamics_world_set_gravity (dyn, g, NULL);
+	lrg_destruction_world_set_dynamics (dw, dyn);
+	vd = lrg_voxel_destructible_new ("ground", f.world, NULL);
+	/* off by default */
+	g_object_get (vd, "exact-snapshots", &flag, NULL);
+	g_assert_false (flag);
+	g_assert_true (lrg_destruction_world_add (dw, LRG_DESTRUCTIBLE (vd), NULL));
+	c = lrg_voxel_collider_new (f.world);
+	lrg_voxel_collider_set_dynamics (c, dyn);
+	/* a collider of the same voxels that keeps no bodies in that world:
+	 * no snapshot has any business with it */
+	elsewhere = lrg_voxel_collider_new (f.world);
+	g_assert_cmpuint (lrg_voxel_collider_update (c, 0), >, 0);
+	g_assert_cmpuint (lrg_dynamics_world_get_body_count (dyn), ==, 2);
+	g_assert_true (lrg_dynamics_world_add_body (dyn, box, LRG_DYNAMICS_BODY_DYNAMIC, 1.0f, at, NULL, &body, NULL));
+
+	/* --- no snapshot, ever: twice the same, to show nothing wears off --- */
+	for (round = 0; round < 2; round++)
+	{
+		sleep_box (dyn, body);
+		before = lrg_dynamics_world_get_body_ids (dyn);
+		/* a report that changes nothing: the chunk and its six neighbours
+		 * wait, nothing has happened yet */
+		lrg_voxel_world_mark_dirty (f.world, 0, 0, 0);
+		g_assert_false (lrg_voxel_collider_is_idle (c));
+		/* the second time round a snapshot is saved here, with the
+		 * property as it is by default: it does nothing to the collider */
+		if (round == 1)
+		{
+			g_autoptr(GBytes) plain = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (vd));
+
+			g_assert_nonnull (plain);
+			g_assert_false (lrg_voxel_collider_is_idle (c));
+		}
+		after = lrg_dynamics_world_get_body_ids (dyn);
+		g_assert_true (same_ids (before, after));
+		g_clear_pointer (&after, g_array_unref);
+		lrg_dynamics_world_step (dyn, 1.0f / 60.0f, NULL, NULL);
+		g_assert_true (is_asleep (dyn, body));
+		/* the budget: one chunk a call, lowest key first; seven wait */
+		g_assert_cmpuint (lrg_voxel_collider_update (c, 1), ==, 1);
+		g_assert_false (lrg_voxel_collider_is_idle (c));
+		g_assert_cmpuint (lrg_voxel_collider_update (c, 0), ==, 6);
+		g_assert_true (lrg_voxel_collider_is_idle (c));
+		/* both chunks' bodies are new (chunk 1 is a neighbour), and the
+		 * box was woken: every reported chunk is replaced */
+		after = lrg_dynamics_world_get_body_ids (dyn);
+		g_assert_cmpuint (after->len, ==, before->len);
+		g_assert_false (same_ids (before, after));
+		g_assert_false (is_asleep (dyn, body));
+		g_clear_pointer (&after, g_array_unref);
+		g_clear_pointer (&before, g_array_unref);
+		/* an edit waits for update() too */
+		lrg_voxel_world_set_voxel (f.world, 36, 1 + (gint) round, 8, f.stone);
+		g_assert_cmpfloat_with_epsilon (ray_down (c, 36.5f, 8.5f), 1.0f + (gfloat) round, 1e-4);
+		lrg_voxel_collider_update (c, 0);
+		g_assert_cmpfloat_with_epsilon (ray_down (c, 36.5f, 8.5f), 2.0f + (gfloat) round, 1e-4);
+	}
+
+	/* --- the first snapshot: what waits is built, by the save itself --- */
+	sleep_box (dyn, body);
+	lrg_voxel_world_set_voxel (f.world, 37, 1, 8, f.stone);
+	g_assert_false (lrg_voxel_collider_is_idle (c));
+	g_assert_false (lrg_voxel_collider_is_idle (elsewhere));
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 37.5f, 8.5f), 1.0f, 1e-4);
+	g_object_set (vd, "exact-snapshots", TRUE, NULL);
+	g_object_get (vd, "exact-snapshots", &flag, NULL);
+	g_assert_true (flag);
+	first = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (vd));
+	g_assert_nonnull (first);
+	g_assert_true (lrg_voxel_collider_is_idle (c));
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 37.5f, 8.5f), 2.0f, 1e-4);
+	g_assert_false (lrg_voxel_collider_is_idle (elsewhere));
+	g_assert_false (lrg_voxel_collider_get_immediate (c));
+
+	/* --- from then on: a report that changes nothing replaces nothing,
+	 * and still nothing happens before update() --- */
+	sleep_box (dyn, body);
+	before = lrg_dynamics_world_get_body_ids (dyn);
+	lrg_voxel_world_mark_dirty (f.world, 0, 0, 0);
+	lrg_voxel_world_set_voxel (f.world, 3, 0, 3, f.stone);
+	lrg_voxel_world_set_voxel (f.world, 20, 5, 8, f.water);
+	g_assert_false (lrg_voxel_collider_is_idle (c));
+	g_assert_cmpuint (lrg_voxel_collider_update (c, 1), ==, 1);
+	g_assert_false (lrg_voxel_collider_is_idle (c));
+	g_assert_cmpuint (lrg_voxel_collider_update (c, 0), >, 0);
+	g_assert_true (lrg_voxel_collider_is_idle (c));
+	after = lrg_dynamics_world_get_body_ids (dyn);
+	g_assert_true (same_ids (before, after));
+	g_assert_true (is_asleep (dyn, body));
+	g_clear_pointer (&after, g_array_unref);
+
+	/* a real edit of the other chunk waits for update(), then replaces
+	 * that chunk's body and no other: the box sleeps on */
+	lrg_voxel_world_set_voxel (f.world, 36, 3, 8, f.stone);
+	g_assert_false (lrg_voxel_collider_is_idle (c));
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 36.5f, 8.5f), 3.0f, 1e-4);
+	after = lrg_dynamics_world_get_body_ids (dyn);
+	g_assert_true (same_ids (before, after));
+	g_clear_pointer (&after, g_array_unref);
+	lrg_voxel_collider_update (c, 0);
+	g_assert_cmpfloat_with_epsilon (ray_down (c, 36.5f, 8.5f), 4.0f, 1e-4);
+	after = lrg_dynamics_world_get_body_ids (dyn);
+	g_assert_false (same_ids (before, after));
+	g_assert_cmpuint (after->len, ==, before->len);
+	g_assert_true (is_asleep (dyn, body));
+	g_clear_pointer (&after, g_array_unref);
+	g_clear_pointer (&before, g_array_unref);
+
+	/* an edit of the chunk it lies on: after update() it is awake */
+	lrg_voxel_world_set_voxel (f.world, 12, 1, 12, f.stone);
+	g_assert_true (is_asleep (dyn, body));
+	lrg_voxel_collider_update (c, 0);
+	g_assert_false (is_asleep (dyn, body));
+
+	/* a second snapshot with nothing waiting changes no body, and is the
+	 * first one's bytes when nothing happened in between */
+	sleep_box (dyn, body);
+	first = (g_bytes_unref (first), lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (vd)));
+	before = lrg_dynamics_world_get_body_ids (dyn);
+	second = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (vd));
+	after = lrg_dynamics_world_get_body_ids (dyn);
+	g_assert_true (same_ids (before, after));
+	g_assert_true (g_bytes_equal (first, second));
+	g_assert_true (is_asleep (dyn, body));
+	g_clear_pointer (&after, g_array_unref);
+
+	/* through immediate mode and back: the records are kept */
+	lrg_voxel_collider_set_immediate (c, TRUE);
+	lrg_voxel_world_mark_dirty (f.world, 0, 0, 0);
+	lrg_voxel_collider_set_immediate (c, FALSE);
+	lrg_voxel_world_mark_dirty (f.world, 0, 0, 0);
+	lrg_voxel_collider_update (c, 0);
+	after = lrg_dynamics_world_get_body_ids (dyn);
+	g_assert_true (same_ids (before, after));
+	g_assert_true (is_asleep (dyn, body));
+	g_clear_pointer (&after, g_array_unref);
+	g_clear_pointer (&before, g_array_unref);
+
+	/* rebuild_all() after a collidable flag change, as in every mode */
+	lrg_voxel_block_registry_set_collidable (lrg_voxel_world_get_registry (f.world), f.stone, FALSE);
+	lrg_voxel_collider_rebuild_all (c);
+	g_assert_cmpuint (lrg_voxel_collider_get_chunk_count (c), ==, 0);
+	g_assert_cmpuint (lrg_dynamics_world_get_body_count (dyn), ==, 1);
+	lrg_voxel_block_registry_set_collidable (lrg_voxel_world_get_registry (f.world), f.stone, TRUE);
+	lrg_voxel_collider_rebuild_all (c);
+	g_assert_cmpuint (lrg_voxel_collider_get_chunk_count (c), ==, 2);
+	g_assert_cmpuint (lrg_dynamics_world_get_body_count (dyn), ==, 3);
+
+	lrg_destruction_world_remove (dw, LRG_DESTRUCTIBLE (vd));
+	lrg_voxel_collider_set_dynamics (c, NULL);
+	g_assert_cmpuint (lrg_dynamics_world_get_body_count (dyn), ==, 1);
+	g_clear_object (&elsewhere);
+	g_clear_object (&c);
+	g_clear_object (&vd);
+	fixture_clear (&f);
+}
+
 /* ==========================================================================
  * AABB mover
  * ========================================================================== */
@@ -798,6 +1016,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/physics/character-controller", test_collider_character_controller);
 	g_test_add_func ("/voxel/physics/dynamics", test_collider_dynamics);
 	g_test_add_func ("/voxel/physics/collider-immediate", test_collider_immediate);
+	g_test_add_func ("/voxel/physics/collider-queued-snapshots", test_collider_queued_snapshots);
 	g_test_add_func ("/voxel/physics/move-aabb", test_move_aabb);
 	g_test_add_func ("/voxel/physics/move-aabb-scaled", test_move_aabb_scaled);
 	g_test_add_func ("/voxel/physics/move-aabb-far", test_move_aabb_far);

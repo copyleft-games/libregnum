@@ -25,10 +25,17 @@
  * - A build visits the destructibles the world's grid index returns for
  *   the viewer's box, never the whole world.
  * - With split-snapshots a snapshot too large for one page is pinned in
- *   a per-viewer Transfer and sent as parts on consecutive pages; one
- *   transfer runs per viewer, so a viewer pins at most
+ *   a per-viewer Transfer and sent as parts on consecutive pages, to the
+ *   viewers whose host declared that their client reads parts
+ *   (set_viewer_protocol(); every other viewer is served as if the
+ *   property were off). At most max-open-transfers run per viewer (1 by
+ *   default), so a viewer pins at most that many times
  *   max-split-snapshot-bytes, and viewers that start in the same tick
  *   share the bytes.
+ * - The bytes a destructible's last transfer pinned stay referenced by
+ *   its track until it changes (0.24.2), so a viewer that comes back
+ *   with part of them (resume_transfer()) gets the rest instead of
+ *   everything again.
  */
 
 #include <math.h>
@@ -50,6 +57,12 @@
 /* the fewest snapshot bytes a part carries unless it is the last one: a
  * part is not squeezed into a corner of a page that is nearly full */
 #define PART_MIN_DATA    (256)
+/* the most transfers in parts one viewer can have open (the range of
+ * max-open-transfers and of what a host may declare for a client); also
+ * the most resume claims kept for a viewer */
+#define MAX_OPEN_TRANSFERS (32)
+/* how many start ticks are remembered for one pinned snapshot */
+#define PINNED_TICKS (8)
 /* initial capacity of a baseline table (a power of two) */
 #define ID_MAP_MIN_CAPACITY (64u)
 /* 64-bit FNV-1a */
@@ -76,6 +89,7 @@ typedef struct
 	guint64          snapshot_tick;   /* world tick the record was serialized at */
 	gsize            snapshot_size;   /* state bytes of the last snapshot; 0 = never taken */
 	gboolean         measured;        /* snapshot_size is the size at snapshot_revision */
+	guint64          snapshot_stamp;  /* the replicator's change counter when it was taken */
 
 	/* split-snapshots only: the snapshot bytes of a state larger than
 	 * max-snapshot-bytes (which has no shared record), kept for the
@@ -84,6 +98,21 @@ typedef struct
 	guint64          whole_revision;
 	guint64          whole_tick;
 	guint64          whole_checksum;  /* FNV-1a of the bytes */
+
+	/* split-snapshots only: the bytes the last transfer of this track
+	 * pinned (the same buffer, referenced), kept while the revision
+	 * stands so that a viewer that lost its connection mid-transfer can
+	 * be sent the rest (resume_transfer()). Unlike @whole and @snapshot
+	 * they are not replaced when a later tick's snapshot is serialized:
+	 * only by a transfer that starts with other bytes, or by a change.
+	 * @pinned_ticks are the ticks transfers of exactly these bytes
+	 * started at (a state that stands still serializes to the same
+	 * bytes tick after tick): the ticks a client may name them by */
+	GBytes          *pinned;
+	guint64          pinned_revision;
+	guint64          pinned_checksum;
+	guint64          pinned_ticks[PINNED_TICKS];
+	guint            n_pinned_ticks;
 
 	/* a state-changed not yet matched with a damaged */
 	gboolean             pending;
@@ -146,7 +175,39 @@ typedef struct
 	guint64       checksum;           /* FNV-1a of all of it */
 	gsize         offset;             /* bytes the viewer acknowledged */
 	gsize         pending;            /* bytes on the page being built or pending */
+	guint         slot;               /* which of the viewer's transfers it is, on the wire */
+	/* valid during one build only */
+	Track        *track;              /* its track, when in range */
+	gboolean      in_range;
 } Transfer;
+
+/*
+ * Claim: what a client said it still holds of a transfer that ended
+ * early (resume_transfer()): the identity of the snapshot and how many
+ * of its bytes arrived. Used once, when the replicator would start a
+ * transfer of that destructible for that viewer.
+ */
+typedef struct
+{
+	gchar   *id;
+	guint64  revision;
+	guint64  tick;
+	guint64  total;
+	guint64  checksum;
+	guint64  received;
+} Claim;
+
+/*
+ * Hello: what the host declared for a viewer from its client's hello
+ * (set_viewer_protocol(), resume_transfer()). Kept apart from the Viewer
+ * because it is set before the viewer's first page; forget() drops it.
+ */
+typedef struct
+{
+	guint      version;               /* highest page version the client reads */
+	guint      max_transfers;         /* transfers the client keeps open at once */
+	GPtrArray *claims;                /* Claim*, or NULL */
+} Hello;
 
 typedef struct
 {
@@ -162,9 +223,15 @@ typedef struct
 	gboolean  pending_owed;
 	guint     removed_cursor;         /* removals before this index are acknowledged */
 	guint     pending_removed_cursor;
-	Transfer *transfer;               /* the snapshot being sent in parts, or NULL */
-	gboolean  others_first;           /* the next page serves the others before the part */
+	GPtrArray *transfers;             /* Transfer*: the snapshots being sent in parts, in start order */
+	gboolean  others_first;           /* the next page serves the others before the parts */
 	gboolean  pending_others_first;
+	guint     part_turn;              /* which transfer is offered room first (rotates) */
+	guint     pending_part_turn;
+	/* valid during one build only: what the viewer's declaration allows */
+	gboolean  split;                  /* it is sent snapshots in parts */
+	guint     cap;                    /* transfers it may have open */
+	Hello    *hello;                  /* its declaration, or NULL */
 } Viewer;
 
 /* a changed destructible in range of the viewer being served */
@@ -189,7 +256,8 @@ typedef struct
 {
 	Track    *track;
 	gboolean  snapshot;
-	gboolean  part;                   /* a part of the viewer's transfer */
+	gboolean  part;                   /* a part of one of the viewer's transfers */
+	Transfer *transfer;               /* that transfer */
 	guint     first;
 	guint     n;
 	guint64   base;
@@ -218,6 +286,7 @@ struct _LrgMmoDestructionReplicator
 
 	GHashTable          *viewers;         /* guint64* -> Viewer* */
 	GHashTable          *focus;           /* guint64* -> gchar* */
+	GHashTable          *hellos;          /* guint64* -> Hello* */
 	guint64              sequence;
 
 	guint                max_events;
@@ -227,6 +296,13 @@ struct _LrgMmoDestructionReplicator
 	guint                event_grace;
 	gboolean             split_snapshots;
 	guint                max_split_snapshot_bytes;
+	guint                max_open_transfers;
+
+	/* set at the start of every build (note_world()): whether a
+	 * snapshot's bytes depend on more than its own destructible (the
+	 * debris manager's cross-owner-order), and the world's tick */
+	gboolean             foreign_bytes;
+	guint64              now_tick;
 
 	/* reused by every build */
 	GArray              *scratch_candidates;
@@ -253,6 +329,7 @@ enum
 	PROP_EVENT_GRACE,
 	PROP_SPLIT_SNAPSHOTS,
 	PROP_MAX_SPLIT_SNAPSHOT_BYTES,
+	PROP_MAX_OPEN_TRANSFERS,
 	N_PROPS
 };
 
@@ -410,6 +487,7 @@ track_free (gpointer data)
 	g_byte_array_unref (track->event_bytes);
 	g_clear_pointer (&track->snapshot, g_variant_unref);
 	g_clear_pointer (&track->whole, g_bytes_unref);
+	g_clear_pointer (&track->pinned, g_bytes_unref);
 	g_free (track);
 }
 
@@ -421,6 +499,24 @@ transfer_free (gpointer data)
 	g_free (transfer->id);
 	g_bytes_unref (transfer->bytes);
 	g_free (transfer);
+}
+
+static void
+claim_free (gpointer data)
+{
+	Claim *claim = data;
+
+	g_free (claim->id);
+	g_free (claim);
+}
+
+static void
+hello_free (gpointer data)
+{
+	Hello *hello = data;
+
+	g_clear_pointer (&hello->claims, g_ptr_array_unref);
+	g_free (hello);
 }
 
 static void
@@ -440,7 +536,7 @@ viewer_free (gpointer data)
 	id_map_clear (&viewer->baseline);
 	g_array_unref (viewer->pending_updates);
 	g_clear_pointer (&viewer->pending, g_variant_unref);
-	g_clear_pointer (&viewer->transfer, transfer_free);
+	g_ptr_array_unref (viewer->transfers);
 	g_free (viewer);
 }
 
@@ -496,6 +592,7 @@ break_run (LrgMmoDestructionReplicator *self,
 		track->sealed = TRUE;
 	g_clear_pointer (&track->snapshot, g_variant_unref);
 	g_clear_pointer (&track->whole, g_bytes_unref);
+	g_clear_pointer (&track->pinned, g_bytes_unref);
 	track->checksum_valid = FALSE;
 	watch_track (self, track);
 }
@@ -533,9 +630,15 @@ retire_track (LrgMmoDestructionReplicator *self,
 		while (g_hash_table_iter_next (&it, NULL, &value))
 		{
 			Viewer *viewer = value;
+			guint   k;
 
-			if (viewer->transfer != NULL && viewer->transfer->serial == track->serial)
-				g_clear_pointer (&viewer->transfer, transfer_free);
+			for (k = viewer->transfers->len; k > 0; k--)
+			{
+				Transfer *transfer = g_ptr_array_index (viewer->transfers, k - 1);
+
+				if (transfer->serial == track->serial)
+					g_ptr_array_remove_index (viewer->transfers, k - 1);
+			}
 		}
 	}
 	g_hash_table_remove (self->by_id, track->id);
@@ -626,6 +729,7 @@ append_event (LrgMmoDestructionReplicator *self,
 	track->revision = ++self->revision;
 	g_clear_pointer (&track->snapshot, g_variant_unref);
 	g_clear_pointer (&track->whole, g_bytes_unref);
+	g_clear_pointer (&track->pinned, g_bytes_unref);
 	if (self->max_events == 0)
 	{
 		/* nothing is retained: every change is a snapshot */
@@ -648,6 +752,44 @@ append_event (LrgMmoDestructionReplicator *self,
 	}
 }
 
+/* note_world:
+ * Reads what a build needs to know about the world once: its tick, and
+ * whether its debris manager writes other owners' rubble into every
+ * owner's records (LrgDebrisManager:cross-owner-order, 0.24.2). With
+ * that set a mesh's or a vehicle's snapshot changes, in content and in
+ * size, when another destructible's rubble moves, appears or goes,
+ * while its own revision stands still: "same revision, same tick" no
+ * longer means "same bytes". */
+static void
+note_world (LrgMmoDestructionReplicator *self)
+{
+	LrgDebrisManager *debris = self->world != NULL ? lrg_destruction_world_get_debris_manager (self->world) : NULL;
+	gboolean          foreign = FALSE;
+
+	if (debris != NULL)
+		g_object_get (debris, "cross-owner-order", &foreign, NULL);
+	self->foreign_bytes = foreign;
+	self->now_tick = self->world != NULL ? lrg_destruction_world_get_tick (self->world) : 0;
+}
+
+/* measure_holds:
+ * Whether what was last measured or serialized of a track still stands
+ * for its state now. Always, for the same revision, unless snapshots
+ * carry other owners' rubble (note_world()): then only within the tick
+ * it was taken at and while no destructible changed since (the change
+ * counter stood still), so a track is measured anew at most once per
+ * tick and change, and a verdict "too large" taken while much foreign
+ * rubble lay around does not outlive that rubble. */
+static gboolean
+measure_holds (LrgMmoDestructionReplicator *self,
+               const Track                 *track)
+{
+	if (track->snapshot_revision != track->revision)
+		return FALSE;
+	return !self->foreign_bytes ||
+	       (track->snapshot_tick == self->now_tick && track->snapshot_stamp == self->revision);
+}
+
 /* known_oversize:
  * Whether the state at the track's current revision was measured and is
  * empty or larger than max-snapshot-bytes (as the limit is now). */
@@ -655,7 +797,7 @@ static gboolean
 known_oversize (LrgMmoDestructionReplicator *self,
                 const Track                 *track)
 {
-	return track->measured && track->snapshot_revision == track->revision &&
+	return track->measured && measure_holds (self, track) &&
 	       (track->snapshot_size == 0 || track->snapshot_size > self->max_snapshot_bytes);
 }
 
@@ -670,16 +812,17 @@ split_limit (LrgMmoDestructionReplicator *self)
 
 /* unsendable:
  * Whether the state at the track's current revision was measured and
- * cannot reach a viewer at all: empty, or larger than the limit (with
- * split-snapshots the limit of a transfer in parts). Without
- * split-snapshots this is known_oversize(). */
+ * cannot reach a viewer at all: empty, or larger than the limit (for a
+ * viewer that is sent snapshots in parts, @split, the limit of a
+ * transfer in parts). Without @split this is known_oversize(). */
 static gboolean
 unsendable (LrgMmoDestructionReplicator *self,
-            const Track                 *track)
+            const Track                 *track,
+            gboolean                     split)
 {
-	if (!self->split_snapshots)
+	if (!split)
 		return known_oversize (self, track);
-	return track->measured && track->snapshot_revision == track->revision &&
+	return track->measured && measure_holds (self, track) &&
 	       (track->snapshot_size == 0 || track->snapshot_size > split_limit (self));
 }
 
@@ -696,8 +839,11 @@ static gboolean
 snapshot_is_current (LrgMmoDestructionReplicator *self,
                      const Track                 *track)
 {
+	/* (with other owners' rubble in the bytes, also: nothing changed
+	 * anywhere since it was taken) */
 	return track->snapshot != NULL && track->snapshot_revision == track->revision &&
-	       (self->world == NULL || track->snapshot_tick == lrg_destruction_world_get_tick (self->world));
+	       (self->world == NULL || track->snapshot_tick == lrg_destruction_world_get_tick (self->world)) &&
+	       (!self->foreign_bytes || track->snapshot_stamp == self->revision);
 }
 
 /* track_snapshot:
@@ -714,7 +860,7 @@ track_snapshot (LrgMmoDestructionReplicator *self,
 
 	if (snapshot_is_current (self, track))
 		return track->snapshot;
-	if (track->snapshot_revision == track->revision && track->snapshot == NULL && known_oversize (self, track))
+	if (track->snapshot == NULL && known_oversize (self, track))
 		return NULL;
 	/* the destructible's self-contained snapshot (protocol 2): its own
 	 * state plus what it keeps elsewhere (voxel chunks, debris records);
@@ -724,13 +870,15 @@ track_snapshot (LrgMmoDestructionReplicator *self,
 	track->snapshot_revision = track->revision;
 	track->snapshot_tick = self->world != NULL ? lrg_destruction_world_get_tick (self->world) : 0;
 	track->snapshot_size = size;
+	track->snapshot_stamp = self->revision;
 	track->measured = TRUE;
 	g_clear_pointer (&track->snapshot, g_variant_unref);
 	g_clear_pointer (&track->whole, g_bytes_unref);
-	if (self->split_snapshots && known_oversize (self, track) && !unsendable (self, track))
+	if (self->split_snapshots && known_oversize (self, track) && !unsendable (self, track, TRUE))
 	{
 		/* too large to send whole, but not to send in parts: keep the
-		 * bytes that were just taken for the transfer that starts now */
+		 * bytes that were just taken for the transfer that starts now
+		 * (if the viewer being served is one that gets parts) */
 		track->whole = g_bytes_ref (state);
 		track->whole_revision = track->revision;
 		track->whole_tick = track->snapshot_tick;
@@ -770,7 +918,8 @@ track_whole (LrgMmoDestructionReplicator *self,
 	guint64   tick = self->world != NULL ? lrg_destruction_world_get_tick (self->world) : 0;
 	GVariant *record;
 
-	if (track->whole != NULL && track->whole_revision == track->revision && track->whole_tick == tick)
+	if (track->whole != NULL && track->whole_revision == track->revision && track->whole_tick == tick &&
+	    (!self->foreign_bytes || track->snapshot_stamp == self->revision))
 	{
 		*checksum = track->whole_checksum;
 		return g_bytes_ref (track->whole);
@@ -785,9 +934,10 @@ track_whole (LrgMmoDestructionReplicator *self,
 		g_variant_get_child (record, 4, "t", checksum);
 		return g_variant_get_data_as_bytes (payload);
 	}
-	if (unsendable (self, track))
+	if (unsendable (self, track, TRUE))
 		return NULL;
-	if (track->whole == NULL || track->whole_revision != track->revision || track->whole_tick != tick)
+	if (track->whole == NULL || track->whole_revision != track->revision || track->whole_tick != tick ||
+	    (self->foreign_bytes && track->snapshot_stamp != self->revision))
 	{
 		/* measured in an earlier tick: the bytes as they are now */
 		g_autoptr(GBytes) state = lrg_destructible_save_snapshot (track->destructible);
@@ -797,7 +947,8 @@ track_whole (LrgMmoDestructionReplicator *self,
 		g_clear_pointer (&track->whole, g_bytes_unref);
 		track->snapshot_tick = tick;
 		track->snapshot_size = size;
-		if (unsendable (self, track) || !known_oversize (self, track))
+		track->snapshot_stamp = self->revision;
+		if (unsendable (self, track, TRUE) || !known_oversize (self, track))
 			return NULL;   /* it grew past the limit, or shrank: decided anew on the next page */
 		track->whole = g_bytes_ref (state);
 		track->whole_revision = track->revision;
@@ -959,6 +1110,7 @@ lrg_mmo_destruction_replicator_finalize (GObject *object)
 
 	g_hash_table_unref (self->viewers);
 	g_hash_table_unref (self->focus);
+	g_hash_table_unref (self->hellos);
 	g_ptr_array_unref (self->pending_tracks);
 	g_ptr_array_unref (self->touched);
 	g_ptr_array_unref (self->watched);
@@ -991,6 +1143,7 @@ lrg_mmo_destruction_replicator_get_property (GObject    *object,
 	case PROP_EVENT_GRACE:                 g_value_set_uint (value, self->event_grace); break;
 	case PROP_SPLIT_SNAPSHOTS:             g_value_set_boolean (value, self->split_snapshots); break;
 	case PROP_MAX_SPLIT_SNAPSHOT_BYTES:    g_value_set_uint (value, self->max_split_snapshot_bytes); break;
+	case PROP_MAX_OPEN_TRANSFERS:          g_value_set_uint (value, self->max_open_transfers); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1044,6 +1197,11 @@ lrg_mmo_destruction_replicator_set_property (GObject      *object,
 		break;
 	case PROP_MAX_SPLIT_SNAPSHOT_BYTES:
 		self->max_split_snapshot_bytes = g_value_get_uint (value);
+		break;
+	case PROP_MAX_OPEN_TRANSFERS:
+		/* lowered, transfers in slots at or above it are dropped when
+		 * their viewer's next page is built */
+		self->max_open_transfers = g_value_get_uint (value);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1174,10 +1332,15 @@ lrg_mmo_destruction_replicator_class_init (LrgMmoDestructionReplicatorClass *kla
 	 *
 	 * Off (the default) every page is what 0.24.0 built. On, the pages
 	 * that carry a part have version
-	 * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS, which a replica older
-	 * than 0.24.1 refuses: turn it on only when every client is 0.24.1
-	 * or later (a client that refuses a page never acknowledges it and
-	 * gets nothing more).
+	 * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS (or
+	 * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS), which a replica
+	 * older than 0.24.1 refuses. Since 0.24.2 they are sent only to
+	 * viewers for which the host declared, with
+	 * lrg_mmo_destruction_replicator_set_viewer_protocol(), that their
+	 * client reads them; every other viewer gets exactly the pages it
+	 * would get with the property off, so the property can be on while
+	 * old and new clients are connected. (0.24.1 sent parts to every
+	 * viewer.)
 	 *
 	 * Since: 0.24
 	 */
@@ -1204,6 +1367,31 @@ lrg_mmo_destruction_replicator_class_init (LrgMmoDestructionReplicatorClass *kla
 		                   "Largest snapshot sent in parts", 1, 1024 * 1024 * 1024, 64 * 1024 * 1024,
 		                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
+	/**
+	 * LrgMmoDestructionReplicator:max-open-transfers:
+	 *
+	 * With #LrgMmoDestructionReplicator:split-snapshots, how many
+	 * snapshots may be on their way in parts to one viewer at the same
+	 * time. A viewer gets the smaller of this and what the host declared
+	 * for its client
+	 * (lrg_mmo_destruction_replicator_set_viewer_protocol(); a client
+	 * that reads only %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS gets
+	 * one). It bounds what a viewer pins: this many times
+	 * #LrgMmoDestructionReplicator:max-split-snapshot-bytes.
+	 *
+	 * The default, 1, is what 0.24.1 did, and it keeps the memory a
+	 * viewer can pin where it was. Raising it changes no page that
+	 * carries a part of one transfer in slot 0; a page with a part in
+	 * another slot, or with several parts, has version
+	 * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS.
+	 *
+	 * Since: 0.24
+	 */
+	properties[PROP_MAX_OPEN_TRANSFERS] =
+		g_param_spec_uint ("max-open-transfers", "Max open transfers",
+		                   "Snapshots in parts on their way to one viewer at once", 1, MAX_OPEN_TRANSFERS, 1,
+		                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1219,6 +1407,7 @@ lrg_mmo_destruction_replicator_init (LrgMmoDestructionReplicator *self)
 	self->watched = g_ptr_array_new ();
 	self->viewers = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, viewer_free);
 	self->focus = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
+	self->hellos = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, hello_free);
 	self->scratch_candidates = g_array_new (FALSE, TRUE, sizeof (Candidate));
 	self->scratch_placements = g_array_new (FALSE, TRUE, sizeof (Placement));
 	self->max_events = 64;
@@ -1227,6 +1416,7 @@ lrg_mmo_destruction_replicator_init (LrgMmoDestructionReplicator *self)
 	self->track_drift = TRUE;
 	self->event_grace = 30;
 	self->max_split_snapshot_bytes = 64 * 1024 * 1024;
+	self->max_open_transfers = 1;
 }
 
 /* ==========================================================================
@@ -1525,12 +1715,12 @@ compare_nearest (gconstpointer a,
 }
 
 /* needs_transfer_guess:
- * split-snapshots: whether a candidate that can only be sent as a
+ * For a viewer that is sent parts: whether a candidate that can only be sent as a
  * snapshot will, going by the last snapshot taken of it, need a
  * transfer in parts: it is larger than max-snapshot-bytes, or does not
  * fit a page with @room bytes. A guess (the size may be of an older
- * revision), used only to leave such a candidate alone while another
- * transfer runs. */
+ * revision), used only to leave such a candidate alone while the
+ * viewer's transfers are all taken. */
 static gboolean
 needs_transfer_guess (LrgMmoDestructionReplicator *self,
                       const Candidate             *cand,
@@ -1544,35 +1734,138 @@ needs_transfer_guess (LrgMmoDestructionReplicator *self,
 }
 
 /* place_part:
- * Puts the next part of the viewer's transfer on a page with @room
- * bytes left: as many snapshot bytes as fit, at least PART_MIN_DATA
- * unless fewer remain. Returns the bytes it takes, 0 when it does not
- * fit. */
+ * Puts the next part of a transfer on a page with @room bytes left: as
+ * many snapshot bytes as fit, at least PART_MIN_DATA unless fewer
+ * remain. Returns the bytes it takes, 0 when it does not fit. */
 static gsize
-place_part (Viewer    *viewer,
-            Track     *track,
+place_part (Transfer  *transfer,
             gsize      room,
             Placement *out)
 {
-	Transfer *transfer = viewer->transfer;
-	gsize     fixed = UPDATE_OVERHEAD + transfer->id_len + LRG_MMO_DESTRUCTION_PART_HEADER_BYTES;
-	gsize     left = transfer->total - transfer->offset;
+	gsize fixed = UPDATE_OVERHEAD + transfer->id_len + LRG_MMO_DESTRUCTION_PART_HEADER_BYTES;
+	gsize left = transfer->total - transfer->offset;
 
 	if (room < fixed + MIN (left, (gsize) PART_MIN_DATA))
 		return 0;
 	memset (out, 0, sizeof (*out));
-	out->track = track;
+	out->track = transfer->track;
 	out->part = TRUE;
+	out->transfer = transfer;
 	out->revision = transfer->revision;
 	transfer->pending = MIN (left, room - fixed);
 	return fixed + transfer->pending;
 }
 
+/* place_open_parts:
+ * Puts the next part of every open transfer that is in range and has
+ * none on this page yet into @room, and appends the placements. The
+ * room is shared evenly: each transfer is offered the room that is left
+ * divided by the transfers still to serve (what one does not need goes
+ * to those after it). When that share is too small for a part it is
+ * offered the room divided by one transfer fewer, and so on down to all
+ * of it: a small page is shared by as many transfers as it has room for
+ * and the rest wait. Who is offered first rotates with every page that
+ * carried a part (part_turn), so those that waited are first next time.
+ * With one open transfer this is place_part() with the whole room.
+ * Returns how many parts were placed. */
+static guint
+place_open_parts (Viewer *viewer,
+                  gsize  *room,
+                  GArray *placements)
+{
+	guint len = viewer->transfers->len;
+	guint waiting = 0;
+	guint placed = 0;
+	guint k;
+
+	for (k = 0; k < len; k++)
+	{
+		const Transfer *transfer = g_ptr_array_index (viewer->transfers, k);
+
+		if (transfer->in_range && transfer->pending == 0)
+			waiting++;
+	}
+	for (k = 0; k < len && waiting > 0; k++)
+	{
+		Transfer  *transfer = g_ptr_array_index (viewer->transfers, (viewer->part_turn + k) % len);
+		Placement  placement;
+		gsize      cost = 0;
+		guint      among;
+
+		if (!transfer->in_range || transfer->pending != 0)
+			continue;
+		for (among = waiting; among > 0 && cost == 0; among--)
+			cost = place_part (transfer, *room / among, &placement);
+		waiting--;
+		if (cost == 0)
+			continue;
+		*room -= cost;
+		placed++;
+		g_array_append_val (placements, placement);
+	}
+	return placed;
+}
+
+/* open_transfer:
+ * Makes @bytes (taken over) a transfer of @track's snapshot to the
+ * viewer, starting at @offset, in the viewer's lowest free slot, and
+ * places its first part on a page with @room bytes left. Returns the
+ * bytes the part takes; 0 when it does not fit, and then no transfer was
+ * opened. The caller has checked that the viewer may open one more. */
+static gsize
+open_transfer (Viewer    *viewer,
+               Track     *track,
+               GBytes    *bytes,
+               guint64    checksum,
+               guint64    tick,
+               gsize      offset,
+               gsize      room,
+               Placement *out)
+{
+	Transfer *transfer = g_new0 (Transfer, 1);
+	gsize     total = 0;
+	gsize     cost;
+	guint     slot = 0;
+	guint     k;
+
+	/* the lowest slot no open transfer has: the client keeps what it
+	 * received by slot, and a first part in a slot replaces what the
+	 * client still held there of a transfer this side gave up */
+	for (k = 0; k < viewer->transfers->len; k++)
+	{
+		const Transfer *other = g_ptr_array_index (viewer->transfers, k);
+
+		if (other->slot == slot)
+		{
+			slot++;
+			k = (guint) -1;   /* look again from the start */
+		}
+	}
+	transfer->id = g_strdup (track->id);
+	transfer->id_len = track->id_len;
+	transfer->serial = track->serial;
+	transfer->data = g_bytes_get_data (bytes, &total);
+	transfer->bytes = bytes;
+	transfer->total = total;
+	transfer->revision = track->revision;
+	transfer->tick = tick;
+	transfer->checksum = checksum;
+	transfer->offset = offset;
+	transfer->slot = slot;
+	transfer->track = track;
+	transfer->in_range = TRUE;
+	g_ptr_array_add (viewer->transfers, transfer);
+	cost = place_part (transfer, room, out);
+	if (cost == 0)
+		g_ptr_array_remove_index (viewer->transfers, viewer->transfers->len - 1);
+	return cost;
+}
+
 /* start_transfer:
- * split-snapshots: pins a candidate's snapshot as the viewer's transfer
- * and places its first part. One transfer runs per viewer: while
- * another is in flight the candidate waits. Returns the bytes the part
- * takes, 0 when nothing was placed. */
+ * split-snapshots: pins a candidate's snapshot as a transfer of the
+ * viewer and places its first part. At most the viewer's cap of
+ * transfers run at once: beyond it the candidate waits. Returns the
+ * bytes the part takes, 0 when nothing was placed. */
 static gsize
 start_transfer (LrgMmoDestructionReplicator *self,
                 Viewer                      *viewer,
@@ -1582,35 +1875,118 @@ start_transfer (LrgMmoDestructionReplicator *self,
 {
 	Track             *track = cand->track;
 	g_autoptr(GBytes)  bytes = NULL;
-	Transfer          *transfer;
 	guint64            checksum = 0;
-	gsize              total = 0;
+	guint64            tick = self->world != NULL ? lrg_destruction_world_get_tick (self->world) : 0;
 	gsize              cost;
 
-	if (viewer->transfer != NULL)
+	if (viewer->transfers->len >= viewer->cap)
 		return 0;
 	bytes = track_whole (self, track, &checksum);
 	if (bytes == NULL)
 	{
-		if (unsendable (self, track))
+		if (unsendable (self, track, TRUE))
 			cand->dead = TRUE;
 		return 0;
 	}
-	transfer = g_new0 (Transfer, 1);
-	transfer->id = g_strdup (track->id);
-	transfer->id_len = track->id_len;
-	transfer->serial = track->serial;
-	transfer->data = g_bytes_get_data (bytes, &total);
-	transfer->bytes = g_steal_pointer (&bytes);
-	transfer->total = total;
-	transfer->revision = track->revision;
-	transfer->tick = self->world != NULL ? lrg_destruction_world_get_tick (self->world) : 0;
-	transfer->checksum = checksum;
-	viewer->transfer = transfer;
-	cost = place_part (viewer, track, room, out);
-	if (cost == 0)
-		g_clear_pointer (&viewer->transfer, transfer_free);
+	cost = open_transfer (viewer, track, g_bytes_ref (bytes), checksum, tick, 0, room, out);
+	if (cost != 0)
+	{
+		/* what a viewer that loses its connection mid-transfer can be
+		 * sent the rest of: the same buffer, until the track changes or
+		 * a transfer of it starts with other bytes. When these bytes are
+		 * the pinned ones again (compared, not only by checksum) the
+		 * pinned buffer stays and this tick becomes another name for it,
+		 * so that viewers that started at different ticks can all go on */
+		if (track->pinned != NULL && track->pinned_revision == track->revision &&
+		    track->pinned_checksum == checksum && g_bytes_equal (track->pinned, bytes))
+		{
+			guint k;
+
+			for (k = 0; k < track->n_pinned_ticks && track->pinned_ticks[k] != tick; k++)
+				;
+			if (k == track->n_pinned_ticks)
+			{
+				/* full: the oldest name goes */
+				if (track->n_pinned_ticks == PINNED_TICKS)
+				{
+					memmove (track->pinned_ticks, track->pinned_ticks + 1, (PINNED_TICKS - 1) * sizeof (guint64));
+					track->n_pinned_ticks--;
+				}
+				track->pinned_ticks[track->n_pinned_ticks++] = tick;
+			}
+		}
+		else
+		{
+			g_clear_pointer (&track->pinned, g_bytes_unref);
+			track->pinned = g_steal_pointer (&bytes);
+			track->pinned_revision = track->revision;
+			track->pinned_checksum = checksum;
+			track->pinned_ticks[0] = tick;
+			track->n_pinned_ticks = 1;
+		}
+	}
 	return cost;
+}
+
+/* find_claim:
+ * The index of the resume claim a viewer's declaration holds for @id,
+ * or -1. */
+static gint
+find_claim (const Hello *hello,
+            const gchar *id)
+{
+	guint k;
+
+	if (hello == NULL || hello->claims == NULL)
+		return -1;
+	for (k = 0; k < hello->claims->len; k++)
+	{
+		const Claim *claim = g_ptr_array_index (hello->claims, k);
+
+		if (strcmp (claim->id, id) == 0)
+			return (gint) k;
+	}
+	return -1;
+}
+
+/* claim_matches:
+ * Whether the snapshot a client holds part of is the one the track's
+ * last transfer pinned, and the track has not changed since: the same
+ * revision, size and checksum, a tick a transfer of exactly these bytes
+ * started at, and a place inside it to go on from. Then the bytes the
+ * client lacks are bytes of that same block.
+ * (A claim that names these four values by chance or by malice for
+ * other bytes costs the client a refused last part, never a wrong
+ * state: the replica checks the assembled block against the checksum.) */
+static gboolean
+claim_matches (const Track *track,
+               const Claim *claim)
+{
+	guint k;
+
+	if (track->pinned == NULL ||
+	    track->pinned_revision != track->revision || claim->revision != track->revision ||
+	    claim->total != (guint64) g_bytes_get_size (track->pinned) ||
+	    claim->checksum != track->pinned_checksum ||
+	    claim->received == 0 || claim->received >= claim->total)
+		return FALSE;
+	for (k = 0; k < track->n_pinned_ticks; k++)
+		if (track->pinned_ticks[k] == claim->tick)
+			return TRUE;
+	return FALSE;
+}
+
+/* drop_claim:
+ * Forgets the resume claim for @id, if any: it was used, or what was
+ * sent instead makes it void. */
+static void
+drop_claim (Hello       *hello,
+            const gchar *id)
+{
+	gint at = find_claim (hello, id);
+
+	if (at >= 0)
+		g_ptr_array_remove_index (hello->claims, (guint) at);
 }
 
 /* try_place:
@@ -1618,9 +1994,9 @@ start_transfer (LrgMmoDestructionReplicator *self,
  * the snapshot when it is wanted (or the only way) and fits, otherwise
  * as many of the missing events as fit. With @page_empty a snapshot
  * that fits no page of this budget is placed anyway and @lone is set;
- * with split-snapshots its first part is placed instead (and that of a
- * snapshot larger than max-snapshot-bytes), which starts the viewer's
- * transfer. Returns the bytes it takes, 0 when nothing was placed. */
+ * for a viewer that is sent parts its first part is placed instead (and
+ * that of a snapshot larger than max-snapshot-bytes), which starts a
+ * transfer of the viewer's. Returns the bytes it takes, 0 when nothing was placed. */
 static gsize
 try_place (LrgMmoDestructionReplicator *self,
            Viewer                      *viewer,
@@ -1644,10 +2020,38 @@ try_place (LrgMmoDestructionReplicator *self,
 		gboolean encoded = snapshot_is_current (self, track);
 		gboolean must = !cand->events_valid && page_empty;
 
-		/* one transfer per viewer: what would need another waits, and is
-		 * not serialized just to find that out again */
-		if (self->split_snapshots && viewer->transfer != NULL && needs_transfer_guess (self, cand, room))
+		/* the viewer's transfers are all taken: what would need another
+		 * waits, and is not serialized just to find that out again */
+		if (viewer->split && viewer->transfers->len >= viewer->cap && needs_transfer_guess (self, cand, room))
 			return 0;
+		/* resume (0.24.2): the client still holds the first bytes of the
+		 * snapshot this track's last transfer pinned, and the track has
+		 * not changed. Go on from where the client stands, with those
+		 * bytes, instead of serializing the state anew and sending all of
+		 * it. Like any transfer it starts on an empty page. Looked at
+		 * before track_snapshot() below, which would not touch the pinned
+		 * bytes but is not needed then */
+		if (viewer->split && !cand->events_valid)
+		{
+			gint at = find_claim (viewer->hello, track->id);
+
+			if (at >= 0 && claim_matches (track, g_ptr_array_index (viewer->hello->claims, (guint) at)))
+			{
+				const Claim *claim = g_ptr_array_index (viewer->hello->claims, (guint) at);
+
+				if (!page_empty || viewer->transfers->len >= viewer->cap)
+					return 0;
+				/* under the tick the client knows the snapshot by */
+				return open_transfer (viewer, track, g_bytes_ref (track->pinned), track->pinned_checksum,
+				                      claim->tick, (gsize) claim->received, room, out);
+			}
+			/* a claim for another snapshot (the destructible changed, or
+			 * another transfer replaced the pinned bytes) is void: the
+			 * transfer starts at offset 0, which makes the client drop
+			 * what it held */
+			if (at >= 0)
+				g_ptr_array_remove_index (viewer->hello->claims, (guint) at);
+		}
 		if (!encoded && !must && track->snapshot_size > 0 && fixed + track->snapshot_size > room)
 		{
 			/* its last snapshot would not have fitted here: do not
@@ -1665,7 +2069,7 @@ try_place (LrgMmoDestructionReplicator *self,
 				/* an empty page has the whole budget: a snapshot that
 				 * does not fit it fits no page, and goes alone; or, with
 				 * split-snapshots, in parts within the budget */
-				if (cost > room && self->split_snapshots)
+				if (cost > room && viewer->split)
 					return start_transfer (self, viewer, cand, room, out);
 				*lone = cost > room;
 				out->snapshot = TRUE;
@@ -1681,7 +2085,7 @@ try_place (LrgMmoDestructionReplicator *self,
 			/* larger than max-snapshot-bytes: with split-snapshots it
 			 * goes in parts, starting on an empty page like the lone
 			 * snapshot it replaces */
-			if (self->split_snapshots && !unsendable (self, track))
+			if (viewer->split && !unsendable (self, track, TRUE))
 				return page_empty ? start_transfer (self, viewer, cand, room, out) : 0;
 			cand->dead = TRUE;
 			return 0;
@@ -1730,10 +2134,11 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 	gboolean             lone_page = FALSE;
 	gboolean             head_placed = FALSE;
 	gboolean             remaining = FALSE;
-	gboolean             transfer_in_range = FALSE;
 	gboolean             part_first = FALSE;
-	gboolean             has_part = FALSE;
-	Track               *transfer_track = NULL;
+	gboolean             parts_led = FALSE;
+	gboolean             slot_beyond_first = FALSE;
+	guint                n_parts = 0;
+	guint                n_led = 0;
 	guint64              tick;
 	guint                i;
 
@@ -1773,18 +2178,37 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 		*key = viewer_id;
 		viewer = g_new0 (Viewer, 1);
 		viewer->pending_updates = g_array_new (FALSE, FALSE, sizeof (Change));
+		viewer->transfers = g_ptr_array_new_with_free_func (transfer_free);
 		g_hash_table_insert (self->viewers, key, viewer);
 	}
 	resolve_pending (self);
+	note_world (self);
 	tick = lrg_destruction_world_get_tick (self->world);
 	g_array_set_size (viewer->pending_updates, 0);
-	if (viewer->transfer != NULL)
+	/* what this viewer's client reads, as its host declared it: parts
+	 * only for a client that said so (an old client refuses a page with
+	 * one and is stuck on it), several transfers at once only for one
+	 * that keeps them apart. Undeclared, the viewer is served exactly as
+	 * with split-snapshots off */
+	viewer->hello = g_hash_table_lookup (self->hellos, &viewer_id);
+	viewer->split = self->split_snapshots && viewer->hello != NULL &&
+	                viewer->hello->version >= LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS;
+	viewer->cap = !viewer->split ? 0
+	            : viewer->hello->version >= LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS
+	              ? MIN (self->max_open_transfers, viewer->hello->max_transfers)
+	              : 1;
+	for (i = viewer->transfers->len; i > 0; i--)
 	{
-		/* nothing of it is on a page now; split-snapshots turned off
-		 * ends it */
-		viewer->transfer->pending = 0;
-		if (!self->split_snapshots)
-			g_clear_pointer (&viewer->transfer, transfer_free);
+		Transfer *transfer = g_ptr_array_index (viewer->transfers, i - 1);
+
+		/* nothing of it is on a page now; split-snapshots turned off (or
+		 * a declaration taken back) ends it, and so does a cap lowered
+		 * to or below its slot */
+		transfer->pending = 0;
+		transfer->in_range = FALSE;
+		transfer->track = NULL;
+		if (transfer->slot >= viewer->cap)
+			g_ptr_array_remove_index (viewer->transfers, i - 1);
 	}
 	focus_id = g_hash_table_lookup (self->focus, &viewer_id);
 	room = (gsize) budget - PAGE_OVERHEAD - strlen (self->zone);
@@ -1834,17 +2258,28 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 
 			if (track == NULL)
 				continue;
-			if (viewer->transfer != NULL && viewer->transfer->serial == track->serial)
+			if (viewer->transfers->len > 0)
 			{
-				/* its snapshot is on its way in parts: until the last
-				 * part is acknowledged nothing else is sent for it (the
-				 * client has no baseline that events could continue) */
-				if (bounds_distance2 (destructible, pos) <= radius * radius)
+				Transfer *transfer = NULL;
+				guint     k;
+
+				/* at most the cap of them (32): no table needed */
+				for (k = 0; k < viewer->transfers->len && transfer == NULL; k++)
+					if (((Transfer *) g_ptr_array_index (viewer->transfers, k))->serial == track->serial)
+						transfer = g_ptr_array_index (viewer->transfers, k);
+				if (transfer != NULL)
 				{
-					transfer_in_range = TRUE;
-					transfer_track = track;
+					/* its snapshot is on its way in parts: until the last
+					 * part is acknowledged nothing else is sent for it
+					 * (the client has no baseline that events could
+					 * continue) */
+					if (bounds_distance2 (destructible, pos) <= radius * radius)
+					{
+						transfer->in_range = TRUE;
+						transfer->track = track;
+					}
+					continue;
 				}
-				continue;
 			}
 			memset (&cand, 0, sizeof (cand));
 			cand.track = track;
@@ -1880,30 +2315,28 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 		}
 	}
 
-	/* 2b. the transfer in flight (split-snapshots). It ends without its
-	 * last part when its destructible left the world or the viewer's
-	 * range: the client drops what it has when the removal or the next
-	 * transfer's first part arrives. Otherwise this page carries its
-	 * next part: first, with the whole page, on every second page; on
-	 * the pages between, the others are served first by the usual rules
-	 * and the part gets the room they leave, so a long transfer starves
-	 * nobody and nobody starves it */
-	if (viewer->transfer != NULL && !removals_left)
+	/* 2b. the transfers in flight (split-snapshots). One ends without
+	 * its last part when its destructible left the world or the viewer's
+	 * range: the client drops what it has when the removal arrives or its
+	 * slot is used again. Otherwise this page carries its next part:
+	 * first, with the whole page (shared with the viewer's other
+	 * transfers), on every second page; on the pages between, the others
+	 * are served first by the usual rules and the parts get the room they
+	 * leave, so a long transfer starves nobody and nobody starves it */
+	if (viewer->transfers->len > 0 && !removals_left)
 	{
-		if (!transfer_in_range)
-			g_clear_pointer (&viewer->transfer, transfer_free);
-		else if (!viewer->others_first)
+		for (i = viewer->transfers->len; i > 0; i--)
+			if (!((Transfer *) g_ptr_array_index (viewer->transfers, i - 1))->in_range)
+				g_ptr_array_remove_index (viewer->transfers, i - 1);
+		if (viewer->transfers->len > 0 && !viewer->others_first)
 		{
-			Placement placement;
-			gsize     cost = place_part (viewer, transfer_track, room, &placement);
-
-			if (cost != 0)
+			n_led = place_open_parts (viewer, &room, placements);
+			if (n_led != 0)
 			{
-				room -= cost;
+				n_parts += n_led;
 				page_empty = FALSE;
 				part_first = TRUE;
-				has_part = TRUE;
-				g_array_append_val (placements, placement);
+				parts_led = TRUE;
 			}
 		}
 	}
@@ -1911,8 +2344,8 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 	/* 3. the two reserved places: the focus and the round-robin head.
 	 * The head is the changed destructible that comes next after the
 	 * cursor; one whose state is too large to send is passed over, and
-	 * so is one that needs a transfer while another runs (it stays a
-	 * candidate for the rest of the page, and for later pages) */
+	 * so is one that needs a transfer while the viewer's are all taken (it
+	 * stays a candidate for the rest of the page, and for later pages) */
 	for (;;)
 	{
 		head = NULL;
@@ -1928,13 +2361,13 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 			else if (!cand->deferred && (head == NULL || cand->rank < head->rank))
 				head = cand;
 		}
-		if (head != NULL && self->split_snapshots && viewer->transfer != NULL &&
-		    !unsendable (self, head->track) && needs_transfer_guess (self, head, room))
+		if (head != NULL && viewer->split && viewer->transfers->len >= viewer->cap &&
+		    !unsendable (self, head->track, TRUE) && needs_transfer_guess (self, head, room))
 		{
 			head->deferred = TRUE;
 			continue;
 		}
-		if (head == NULL || head->events_valid || !unsendable (self, head->track))
+		if (head == NULL || head->events_valid || !unsendable (self, head->track, viewer->split))
 			break;
 		head->dead = TRUE;
 	}
@@ -1957,10 +2390,14 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 		room = lone_page ? 0 : room - cost;
 		if (placement.part)
 		{
-			/* a transfer started here: its first part leads this page */
+			/* a transfer started (or went on after a reconnect) here: its
+			 * first part leads this page */
 			part_first = TRUE;
-			has_part = TRUE;
+			n_parts++;
 		}
+		/* whatever the viewer claimed to hold of this destructible's
+		 * snapshot is used up or void now */
+		drop_claim (viewer->hello, cand->track->id);
 		page_empty = FALSE;
 		cand->placed = TRUE;
 		if (cand == head)
@@ -1969,7 +2406,7 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 	}
 
 	/* 4. the rest, nearest first, while anything can still fit */
-	if (!lone_page && cands->len + (has_part && transfer_track != NULL ? 1 : 0) > placements->len)
+	if (!lone_page && cands->len + n_led > placements->len)
 	{
 		rest = g_ptr_array_new ();
 		for (i = 0; i < cands->len; i++)
@@ -1990,23 +2427,17 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 			if (cost == 0)
 				continue;
 			room -= cost;
+			drop_claim (viewer->hello, cand->track->id);
 			cand->placed = TRUE;
 			g_array_append_val (placements, placement);
 		}
 	}
 
-	/* 4b. the transfer's part on a page that served the others first:
-	 * whatever room they left */
-	if (viewer->transfer != NULL && !has_part && transfer_in_range && !removals_left && !lone_page)
-	{
-		Placement placement;
-
-		if (place_part (viewer, transfer_track, room, &placement) != 0)
-		{
-			has_part = TRUE;
-			g_array_append_val (placements, placement);
-		}
-	}
+	/* 4b. the transfers' parts on a page that served the others first:
+	 * whatever room they left (a transfer that started on this page has
+	 * its part already) */
+	if (viewer->transfers->len > 0 && !parts_led && !removals_left && !lone_page)
+		n_parts += place_open_parts (viewer, &room, placements);
 
 	/* 5. the page */
 	g_variant_builder_init (&updates, G_VARIANT_TYPE ("a(sytttay)"));
@@ -2021,15 +2452,19 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 			/* a slice of the pinned snapshot behind its header: where it
 			 * belongs (offset, total), which snapshot it is of (revision
 			 * in the update, tick and whole checksum here) */
-			const Transfer   *transfer = viewer->transfer;
+			const Transfer   *transfer = placement->transfer;
 			gsize             size = LRG_MMO_DESTRUCTION_PART_HEADER_BYTES + transfer->pending;
 			g_autofree guint8 *payload = g_malloc (size);
 			guint32           magic = GUINT32_TO_LE (LRG_MMO_DESTRUCTION_PART_MAGIC);
-			guint32           flags = 0;
+			guint32           slot = GUINT32_TO_LE ((guint32) transfer->slot);
 			guint64           field;
 
+			/* the slot: 0 for a viewer with one transfer at a time, which
+			 * is the flags field of 0.24.1, always 0 */
+			if (transfer->slot != 0)
+				slot_beyond_first = TRUE;
 			memcpy (payload, &magic, 4);
-			memcpy (payload + 4, &flags, 4);
+			memcpy (payload + 4, &slot, 4);
 			field = GUINT64_TO_LE (transfer->tick);
 			memcpy (payload + 8, &field, 8);
 			field = GUINT64_TO_LE ((guint64) transfer->offset);
@@ -2095,14 +2530,20 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 	}
 	remaining = remaining || removals_left;
 	/* a transfer that got no part on this page goes on with the next */
-	if (viewer->transfer != NULL && !has_part)
-		remaining = TRUE;
+	for (i = 0; i < viewer->transfers->len; i++)
+		if (((const Transfer *) g_ptr_array_index (viewer->transfers, i))->pending == 0)
+			remaining = TRUE;
 
-	/* only a page with a part has the other version number: an older
-	 * replica refuses it whole, and every other page is what it was */
+	/* only a page with a part has another version number: an older
+	 * replica refuses it whole, and every other page is what it was.
+	 * One part in slot 0 is the page 0.24.1 built (version 3); several
+	 * parts, or a part in another slot, need a replica that keeps
+	 * transfers apart by slot (version 4) */
 	page = g_variant_ref_sink (g_variant_new ("(ustt@a(sytttay)@as)",
-	                                          (guint32) (has_part ? LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS
-	                                                              : LRG_MMO_DESTRUCTION_PROTOCOL_VERSION),
+	                                          (guint32) (n_parts == 0 ? LRG_MMO_DESTRUCTION_PROTOCOL_VERSION
+	                                                     : n_parts > 1 || slot_beyond_first
+	                                                       ? LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS
+	                                                       : LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS),
 	                                          self->zone, ++self->sequence,
 	                                          lrg_destruction_world_get_tick (self->world),
 	                                          g_variant_builder_end (&updates),
@@ -2122,8 +2563,10 @@ lrg_mmo_destruction_replicator_build_page (LrgMmoDestructionReplicator  *self,
 	viewer->pending_owed = head != NULL && !head_placed && !head->dead;
 	if (viewer->pending_empty)
 		viewer->owed = viewer->pending_owed;
-	/* after a page the part led, the others lead the next one */
-	viewer->pending_others_first = viewer->transfer != NULL && part_first;
+	/* after a page the parts led, the others lead the next one */
+	viewer->pending_others_first = viewer->transfers->len > 0 && part_first;
+	/* and another transfer is offered room first */
+	viewer->pending_part_turn = viewer->part_turn + (n_parts != 0 ? 1 : 0);
 	if (more != NULL)
 		*more = remaining;
 	self->pages_built++;
@@ -2172,18 +2615,21 @@ lrg_mmo_destruction_replicator_acknowledge (LrgMmoDestructionReplicator  *self,
 	viewer->cursor = viewer->pending_cursor;
 	viewer->owed = viewer->pending_owed;
 	viewer->others_first = viewer->pending_others_first;
-	if (viewer->transfer != NULL)
+	viewer->part_turn = viewer->pending_part_turn;
+	for (i = viewer->transfers->len; i > 0; i--)
 	{
+		Transfer *transfer = g_ptr_array_index (viewer->transfers, i - 1);
+
 		/* the part the page carried has arrived; after the last one the
 		 * transfer is over (the baseline took its revision above) */
-		viewer->transfer->offset += viewer->transfer->pending;
-		viewer->transfer->pending = 0;
-		if (viewer->transfer->offset >= viewer->transfer->total)
-		{
-			g_clear_pointer (&viewer->transfer, transfer_free);
-			viewer->others_first = FALSE;
-		}
+		transfer->offset += transfer->pending;
+		transfer->pending = 0;
+		if (transfer->offset >= transfer->total)
+			g_ptr_array_remove_index (viewer->transfers, i - 1);
 	}
+	/* with no transfer left nothing alternates */
+	if (viewer->transfers->len == 0)
+		viewer->others_first = FALSE;
 	g_clear_pointer (&viewer->pending, g_variant_unref);
 	return TRUE;
 }
@@ -2196,6 +2642,95 @@ lrg_mmo_destruction_replicator_forget (LrgMmoDestructionReplicator *self,
 
 	g_hash_table_remove (self->viewers, &viewer_id);
 	g_hash_table_remove (self->focus, &viewer_id);
+	/* the declaration was the old connection's: the next one's client
+	 * may be another build */
+	g_hash_table_remove (self->hellos, &viewer_id);
+}
+
+void
+lrg_mmo_destruction_replicator_set_viewer_protocol (LrgMmoDestructionReplicator *self,
+                                                    guint64                      viewer_id,
+                                                    guint                        version,
+                                                    guint                        max_transfers)
+{
+	Hello *hello;
+
+	g_return_if_fail (LRG_IS_MMO_DESTRUCTION_REPLICATOR (self));
+	g_return_if_fail (viewer_id != 0);
+
+	hello = g_hash_table_lookup (self->hellos, &viewer_id);
+	if (version < LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS)
+	{
+		/* no parts: the same as never declared. Transfers in flight end
+		 * when the viewer's next page is built */
+		if (hello != NULL)
+			g_hash_table_remove (self->hellos, &viewer_id);
+		return;
+	}
+	if (hello == NULL)
+	{
+		guint64 *key = g_new (guint64, 1);
+
+		*key = viewer_id;
+		hello = g_new0 (Hello, 1);
+		g_hash_table_insert (self->hellos, key, hello);
+	}
+	hello->version = version;
+	hello->max_transfers = CLAMP (max_transfers, 1, MAX_OPEN_TRANSFERS);
+}
+
+gboolean
+lrg_mmo_destruction_replicator_resume_transfer (LrgMmoDestructionReplicator *self,
+                                                guint64                      viewer_id,
+                                                const gchar                 *id,
+                                                guint64                      revision,
+                                                guint64                      tick,
+                                                guint64                      total,
+                                                guint64                      checksum,
+                                                guint64                      received)
+{
+	Hello  *hello;
+	Track  *track;
+	Claim  *claim;
+	Claim   probe;
+	Viewer *viewer;
+	guint   k;
+
+	g_return_val_if_fail (LRG_IS_MMO_DESTRUCTION_REPLICATOR (self), FALSE);
+	g_return_val_if_fail (id != NULL, FALSE);
+
+	/* only for a viewer whose client reads parts, and only for a snapshot
+	 * this replicator still holds as its last transfer pinned it: any
+	 * other claim is not kept, and the transfer will start at offset 0 */
+	hello = g_hash_table_lookup (self->hellos, &viewer_id);
+	if (hello == NULL || !self->split_snapshots || !valid_id (id))
+		return FALSE;
+	resolve_pending (self);
+	track = g_hash_table_lookup (self->by_id, id);
+	memset (&probe, 0, sizeof (probe));
+	probe.revision = revision;
+	probe.tick = tick;
+	probe.total = total;
+	probe.checksum = checksum;
+	probe.received = received;
+	drop_claim (hello, id);
+	if (track == NULL || !claim_matches (track, &probe))
+		return FALSE;
+	/* a transfer of it is already running for this viewer: nothing to
+	 * resume */
+	viewer = g_hash_table_lookup (self->viewers, &viewer_id);
+	for (k = 0; viewer != NULL && k < viewer->transfers->len; k++)
+		if (((const Transfer *) g_ptr_array_index (viewer->transfers, k))->serial == track->serial)
+			return FALSE;
+	if (hello->claims == NULL)
+		hello->claims = g_ptr_array_new_with_free_func (claim_free);
+	if (hello->claims->len >= MAX_OPEN_TRANSFERS)
+		return FALSE;
+	claim = g_new0 (Claim, 1);
+	*claim = probe;
+	claim->id = g_strdup (id);
+	g_ptr_array_add (hello->claims, claim);
+	return TRUE;
 }
 
 guint64

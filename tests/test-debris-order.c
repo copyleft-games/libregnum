@@ -42,6 +42,22 @@
  * - /debris-order/mesh/version-1-records: a mesh snapshot whose records
  *   block is in the form 0.18.0 to 0.24.0 wrote still loads, and the
  *   joiner holds the server's pieces (under local ids, as it did then).
+ *
+ * 0.24.2: snapshots of DIFFERENT ticks. A joiner that loads owner A's
+ * snapshot, steps, and loads owner B's of a later tick was not the
+ * server's copy afterwards. With LrgDebrisManager:cross-owner-order set
+ * on the sending side an owner block (version 3) also says where every
+ * other owner's pieces stand.
+ *
+ * - /debris-order/order-block/...: the version 3 block: its bytes (and
+ *   the version 2 bytes written by default), what a load does to other
+ *   owners' pieces, hostile blocks.
+ * - /debris-order/staggered/manager: the manager alone, three owners
+ *   loaded at three ticks under a budget.
+ * - /debris-order/staggered/{ids,three-owners,budget,
+ *   budget-between-joins,touching,one-tick}: fractured pillars, each
+ *   loaded at its own tick while the joiner steps; what is the server's
+ *   from the last join on, and the two things that are not.
  */
 
 #include <math.h>
@@ -1363,6 +1379,1315 @@ test_mesh_version_1_records (void)
 	side_clear (&server);
 }
 
+/* ==========================================================================
+ * Snapshots of different ticks (0.24.2)
+ *
+ * What the tests above do not do: the joiner loads every owner's snapshot
+ * of ONE tick. A replica gets its snapshots over several pages, so it
+ * loads owner A's of tick T1, steps, and loads owner B's of a later tick
+ * T2. Between the two the joiner's manager numbers the pieces A makes
+ * from its own counter (the server's counter of T1, while the server's
+ * moved on with B's pieces), keeps pieces the server's budget evicted
+ * because of pieces the joiner does not hold yet, and its dynamics world
+ * ranks A's new bodies from its own allocator.
+ * ========================================================================== */
+
+#define YARD_MAX (3)
+
+static const gchar *const yard_ids[YARD_MAX] = { "west", "mid", "east" };
+
+typedef struct
+{
+	guint                n;
+	gfloat               spacing;
+	LrgDynamicsWorld    *dynamics;
+	LrgDestructionWorld *world;
+	LrgDestructibleMesh *things[YARD_MAX];
+	GString             *removed;     /* this step's removals, "owner:tag " */
+	GString             *settled;     /* this step's freezes, "owner:tag " */
+} Yard;
+
+/* log_settled:
+ * piece-settled handler: appends "owner:tag " to a GString. */
+static void
+log_settled (LrgDebrisManager *manager,
+             guint             piece,
+             guint             body,
+             gpointer          user_data)
+{
+	g_string_append_printf ((GString *) user_data, "%s:%u ", lrg_debris_manager_get_piece_owner (manager, piece),
+	                        lrg_debris_manager_get_piece_tag (manager, piece));
+}
+
+/* yard_init:
+ * @n brick pillars like side_init()'s, @spacing metres apart. With
+ * @share the manager writes the cross-owner order into its owner blocks
+ * (what a server sets). */
+static void
+yard_init (Yard     *yard,
+           guint     n,
+           gfloat    spacing,
+           gdouble   lifetime,
+           guint     max_pieces,
+           gboolean  share)
+{
+	const gfloat      up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat      gravity[3] = { 0.0f, -9.81f, 0.0f };
+	LrgDebrisManager *debris;
+	guint             plane = 0;
+	guint             i;
+
+	memset (yard, 0, sizeof (*yard));
+	yard->n = n;
+	yard->spacing = spacing;
+	yard->dynamics = lrg_dynamics_world_new ();
+	lrg_dynamics_world_set_gravity (yard->dynamics, gravity, NULL);
+	g_assert_true (lrg_dynamics_world_set_material (yard->dynamics, 0.0f, 0.9f, NULL));
+	lrg_dynamics_world_add_plane (yard->dynamics, up, 0.0f, &plane, NULL);
+	yard->world = lrg_destruction_world_new ();
+	lrg_destruction_world_set_dynamics (yard->world, yard->dynamics);
+	g_object_set (yard->world, "contact-damage", FALSE, NULL);
+	debris = lrg_destruction_world_get_debris_manager (yard->world);
+	g_object_set (debris, "fade-time", 0.25, "freeze-delay", 0.4, "max-pieces", max_pieces, NULL);
+	if (share)
+		g_object_set (debris, "cross-owner-order", TRUE, NULL);
+
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(LrgDestructionMaterial) brick = lrg_destruction_material_new_preset ("brick", NULL);
+		g_autoptr(GError)                 error = NULL;
+
+		g_object_set (brick, "debris-lifetime", lifetime, NULL);
+		yard->things[i] = lrg_destructible_mesh_new (yard_ids[i]);
+		add_box (yard->things[i], brick, 0.5f, 2.5f, 0.5f, spacing * (gfloat) i, 2.5f, 16, 41);
+		g_object_set (yard->things[i], "strength-scale", 0.2, NULL);
+		g_assert_true (lrg_destruction_world_add (yard->world, LRG_DESTRUCTIBLE (yard->things[i]), &error));
+		g_assert_no_error (error);
+	}
+	yard->removed = g_string_new (NULL);
+	yard->settled = g_string_new (NULL);
+	g_signal_connect (debris, "piece-removed", G_CALLBACK (log_removed), yard->removed);
+	g_signal_connect (debris, "piece-settled", G_CALLBACK (log_settled), yard->settled);
+}
+
+static void
+yard_clear (Yard *yard)
+{
+	LrgDebrisManager *debris = lrg_destruction_world_get_debris_manager (yard->world);
+	guint             i;
+
+	g_signal_handlers_disconnect_by_func (debris, G_CALLBACK (log_removed), yard->removed);
+	g_signal_handlers_disconnect_by_func (debris, G_CALLBACK (log_settled), yard->settled);
+	g_clear_object (&yard->world);
+	for (i = 0; i < yard->n; i++)
+		g_clear_object (&yard->things[i]);
+	g_clear_object (&yard->dynamics);
+	g_string_free (yard->removed, TRUE);
+	g_string_free (yard->settled, TRUE);
+}
+
+static void
+yard_step (Yard *yard)
+{
+	g_string_truncate (yard->removed, 0);
+	g_string_truncate (yard->settled, 0);
+	lrg_dynamics_world_step (yard->dynamics, 1.0f / 60.0f, NULL, NULL);
+	lrg_destruction_world_step (yard->world, 1.0 / 60.0);
+}
+
+static void
+yard_shoot (Yard       *yard,
+            const Shot *shot)
+{
+	const gdouble             p[3] = { (gdouble) yard->spacing * shot->thing, shot->y, 0.3 };
+	g_autoptr(LrgDamageEvent) event = lrg_damage_event_new_explosion (p, shot->radius, shot->energy);
+	g_autoptr(GError)         error = NULL;
+
+	event->seed = 71 + shot->step * 2 + shot->thing;
+	lrg_destruction_world_apply_damage (yard->world, event, &error);
+	g_assert_no_error (error);
+}
+
+/* what two yards can differ in, beyond side_diff()'s kinds */
+enum
+{
+	YDIFF_FREEZES = 1 << 6,   /* which pieces this step froze, and in which order */
+	YDIFF_IDS     = 1 << 7,   /* a piece's id (pieces matched by owner and tag) */
+	YDIFF_KINDS   = 8
+};
+
+static const gchar *const ydiff_names[YDIFF_KINDS] = {
+	"a destructible's state checksum", "an owner's debris records", "a destructible's snapshot",
+	"a piece's body (pose or velocity)", "the debris manager's state", "the step's removals",
+	"the step's freezes", "a piece's id"
+};
+
+/* yard_diff:
+ * Everything compared between the server and a joiner for the things of
+ * @mask (bit k: thing k); the manager's state and the step's logs are
+ * compared only when @mask names every thing. 0 when the joiner is the
+ * server's copy in those. */
+static guint
+yard_diff (Yard  *server,
+           Yard  *joiner,
+           guint  mask)
+{
+	LrgDebrisManager  *s_debris = lrg_destruction_world_get_debris_manager (server->world);
+	LrgDebrisManager  *j_debris = lrg_destruction_world_get_debris_manager (joiner->world);
+	g_autoptr(GArray)  ids = lrg_debris_manager_get_piece_ids (s_debris);
+	g_autoptr(GArray)  j_ids = lrg_debris_manager_get_piece_ids (j_debris);
+	gboolean           all = mask == (1u << server->n) - 1u;
+	guint              diff = 0;
+	guint              count = 0;
+	guint              k;
+	guint              i;
+
+	for (k = 0; k < server->n; k++)
+	{
+		g_autoptr(GBytes) s_records = NULL;
+		g_autoptr(GBytes) j_records = NULL;
+		g_autoptr(GBytes) s_snapshot = NULL;
+		g_autoptr(GBytes) j_snapshot = NULL;
+
+		if ((mask & (1u << k)) == 0)
+			continue;
+		if (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (server->things[k])) !=
+		    lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (joiner->things[k])))
+			diff |= DIFF_CHECKSUM;
+		/* records and snapshots name the pieces of every owner once the
+		 * order is shared: comparable only when every owner is loaded */
+		if (!all)
+			continue;
+		s_records = lrg_debris_manager_save_owner (s_debris, yard_ids[k]);
+		j_records = lrg_debris_manager_save_owner (j_debris, yard_ids[k]);
+		s_snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (server->things[k]));
+		j_snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (joiner->things[k]));
+		if (!g_bytes_equal (s_records, j_records))
+			diff |= DIFF_RECORDS;
+		if (!g_bytes_equal (s_snapshot, j_snapshot))
+			diff |= DIFF_SNAPSHOT;
+	}
+	for (i = 0; i < ids->len; i++)
+	{
+		guint        id = g_array_index (ids, guint, i);
+		const gchar *owner = lrg_debris_manager_get_piece_owner (s_debris, id);
+		guint        theirs;
+		guint        s_body;
+		guint        j_body;
+		gfloat       s[13];
+		gfloat       j[13];
+		gboolean     s_ok;
+		gboolean     j_ok;
+
+		for (k = 0; k < server->n; k++)
+			if (g_strcmp0 (owner, yard_ids[k]) == 0)
+				break;
+		if (k == server->n || (mask & (1u << k)) == 0)
+			continue;
+		count++;
+		theirs = lrg_debris_manager_find_piece (j_debris, owner, lrg_debris_manager_get_piece_tag (s_debris, id));
+		if (theirs != id)
+			diff |= YDIFF_IDS;
+		s_body = lrg_debris_manager_get_piece_body (s_debris, id);
+		j_body = lrg_debris_manager_get_piece_body (j_debris, theirs);
+		memset (s, 0, sizeof (s));
+		memset (j, 0, sizeof (j));
+		s_ok = lrg_dynamics_world_get_position (server->dynamics, s_body, s, NULL) &&
+		       lrg_dynamics_world_get_orientation (server->dynamics, s_body, s + 3, NULL) &&
+		       lrg_dynamics_world_get_linear_velocity (server->dynamics, s_body, s + 7, NULL) &&
+		       lrg_dynamics_world_get_angular_velocity (server->dynamics, s_body, s + 10, NULL);
+		j_ok = theirs != 0 &&
+		       lrg_dynamics_world_get_position (joiner->dynamics, j_body, j, NULL) &&
+		       lrg_dynamics_world_get_orientation (joiner->dynamics, j_body, j + 3, NULL) &&
+		       lrg_dynamics_world_get_linear_velocity (joiner->dynamics, j_body, j + 7, NULL) &&
+		       lrg_dynamics_world_get_angular_velocity (joiner->dynamics, j_body, j + 10, NULL);
+		if (s_ok != j_ok || memcmp (s, j, sizeof (s)) != 0)
+			diff |= DIFF_BODIES;
+	}
+	/* the joiner holds no piece of these owners that the server lacks */
+	for (i = 0; i < j_ids->len; i++)
+	{
+		const gchar *owner = lrg_debris_manager_get_piece_owner (j_debris, g_array_index (j_ids, guint, i));
+
+		for (k = 0; k < server->n; k++)
+			if (g_strcmp0 (owner, yard_ids[k]) == 0 && (mask & (1u << k)) != 0)
+				count--;
+	}
+	if (count != 0)
+		diff |= DIFF_BODIES;
+	if (all)
+	{
+		g_autoptr(GBytes) s_manager = state_bytes (s_debris);
+		g_autoptr(GBytes) j_manager = state_bytes (j_debris);
+
+		if (!g_bytes_equal (s_manager, j_manager))
+			diff |= DIFF_MANAGER;
+		if (g_strcmp0 (server->removed->str, joiner->removed->str) != 0)
+			diff |= DIFF_REMOVALS;
+		if (g_strcmp0 (server->settled->str, joiner->settled->str) != 0)
+			diff |= YDIFF_FREEZES;
+	}
+	return diff;
+}
+
+/* a snapshot the joiner loads: thing @thing's, taken and loaded before
+ * step @step */
+typedef struct
+{
+	guint step;
+	guint thing;
+} Join;
+
+/* what a staggered run saw */
+typedef struct
+{
+	guint window_spawned[YARD_MAX];   /* server pieces of each owner made between the first and the last join */
+	guint window_removed;             /* server pieces removed between the first and the last join */
+	guint window_diff;                /* yard_diff() kinds the loaded owners differed in before the last join */
+	guint pieces_at_last_join;
+	guint runs_at_last_join;
+	gsize snapshot_bytes;             /* the last snapshot loaded */
+	gsize records_bytes;              /* ... and the owner block in it */
+	guint removed_after;              /* server pieces removed after the last join */
+	guint frozen_after;               /* server pieces frozen after the last join */
+	guint both_steps_after;           /* steps after the last join that removed pieces of two owners */
+	guint spawned_after;              /* server pieces made after the last join */
+	guint pieces_at_end;
+	guint first_diff[YDIFF_KINDS];    /* first step each kind differed at after the last join, or G_MAXUINT */
+	guint last_diff[YDIFF_KINDS];     /* ... and the last one */
+	guint last_join;                  /* the step of the last join */
+} Staggered;
+
+static guint
+count_words (const gchar *s)
+{
+	guint n = 0;
+
+	for (; *s != '\0'; s++)
+		if (*s == ' ')
+			n++;
+	return n;
+}
+
+static guint
+count_owner_pieces (LrgDebrisManager *debris,
+                    const gchar      *owner)
+{
+	g_autoptr(GArray) ids = lrg_debris_manager_get_piece_ids (debris);
+	guint             n = 0;
+	guint             i;
+
+	for (i = 0; i < ids->len; i++)
+		if (g_strcmp0 (lrg_debris_manager_get_piece_owner (debris, g_array_index (ids, guint, i)), owner) == 0)
+			n++;
+	return n;
+}
+
+/* yard_runs:
+ * id_runs() for a yard: how many runs of one owner the id order has. */
+static guint
+yard_runs (LrgDebrisManager *debris)
+{
+	return id_runs (debris);
+}
+
+/* run_staggered:
+ * The server takes every shot (all before the first join: it originates
+ * nothing afterwards). The joiner loads thing joins[0].thing's snapshot
+ * of tick joins[0].step and steps with the server from there; at each
+ * later join it loads that thing's snapshot of that tick. From the last
+ * join on the joiner is compared with the server after every step in all
+ * of yard_diff()'s kinds; the first and the last step each kind differed
+ * at go to @seen, which the caller asserts on. The joins are in step
+ * order (several may share a step). */
+static void
+run_staggered (const Shot *shots,
+               guint       n_shots,
+               guint       n,
+               gfloat      spacing,
+               gdouble     lifetime,
+               guint       max_pieces,
+               gboolean    share,
+               const Join *joins,
+               guint       n_joins,
+               guint       last_step,
+               Staggered  *seen)
+{
+	Yard              server;
+	Yard              joiner;
+	LrgDebrisManager *debris;
+	guint             loaded = 0;
+	guint             done = 0;
+	guint             before[YARD_MAX];
+	guint             step;
+	guint             k;
+	guint             i;
+
+	memset (seen, 0, sizeof (*seen));
+	for (k = 0; k < YDIFF_KINDS; k++)
+		seen->first_diff[k] = G_MAXUINT;
+	yard_init (&server, n, spacing, lifetime, max_pieces, share);
+	yard_init (&joiner, n, spacing, lifetime, max_pieces, share);
+	debris = lrg_destruction_world_get_debris_manager (server.world);
+	/* a shot comes before the first join (the joiner gets its effects
+	 * with the snapshots) or once every owner is loaded (the joiner
+	 * takes it too); between the joins the server originates nothing */
+	for (i = 0; i < n_shots; i++)
+		g_assert_true (shots[i].step < joins[0].step || shots[i].step >= joins[n_joins - 1].step);
+
+	for (step = 0; step <= last_step; step++)
+	{
+		for (i = 0; i < n_joins; i++)
+		{
+			g_autoptr(GBytes) snapshot = NULL;
+			g_autoptr(GError) error = NULL;
+
+			if (joins[i].step != step)
+				continue;
+			snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (server.things[joins[i].thing]));
+			seen->snapshot_bytes = g_bytes_get_size (snapshot);
+			{
+				g_autoptr(GBytes) records = lrg_debris_manager_save_owner (debris, yard_ids[joins[i].thing]);
+
+				seen->records_bytes = g_bytes_get_size (records);
+			}
+			g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (joiner.things[joins[i].thing]), snapshot, &error));
+			g_assert_no_error (error);
+			loaded |= 1u << joins[i].thing;
+			done++;
+			/* what the load announced is not a step's removal */
+			g_string_truncate (joiner.removed, 0);
+			g_string_truncate (server.removed, 0);
+			g_string_truncate (joiner.settled, 0);
+			g_string_truncate (server.settled, 0);
+			if (done == n_joins)
+			{
+				seen->last_join = step;
+				seen->pieces_at_last_join = lrg_debris_manager_get_piece_count (debris);
+				seen->runs_at_last_join = yard_runs (debris);
+			}
+		}
+		if (done == n_joins)
+		{
+			guint diff = yard_diff (&server, &joiner, loaded);
+
+			for (k = 0; k < YDIFF_KINDS; k++)
+			{
+				if ((diff & (1u << k)) == 0)
+					continue;
+				if (seen->first_diff[k] == G_MAXUINT)
+					seen->first_diff[k] = step;
+				seen->last_diff[k] = step;
+			}
+		}
+		else if (done > 0)
+			seen->window_diff |= yard_diff (&server, &joiner, loaded);
+		if (step == last_step)
+			break;
+
+		for (i = 0; i < n_shots; i++)
+		{
+			if (shots[i].step != step)
+				continue;
+			yard_shoot (&server, &shots[i]);
+			if (done == n_joins)
+				yard_shoot (&joiner, &shots[i]);
+		}
+
+		for (k = 0; k < n; k++)
+			before[k] = count_owner_pieces (debris, yard_ids[k]);
+		yard_step (&server);
+		if (done > 0)
+			yard_step (&joiner);
+		if (done > 0)
+		{
+			guint removed = count_words (server.removed->str);
+			guint owners_hit = 0;
+
+			for (k = 0; k < n; k++)
+			{
+				g_autofree gchar *prefix = g_strdup_printf ("%s:", yard_ids[k]);
+				guint             gone = 0;
+				guint             now = count_owner_pieces (debris, yard_ids[k]);
+				const gchar      *c = server.removed->str;
+
+				while ((c = strstr (c, prefix)) != NULL)
+				{
+					gone++;
+					c++;
+				}
+				if (gone > 0)
+					owners_hit++;
+				if (done < n_joins)
+					seen->window_spawned[k] += now + gone - before[k];
+				else
+					seen->spawned_after += now + gone - before[k];
+			}
+			if (done < n_joins)
+				seen->window_removed += removed;
+			else
+			{
+				seen->removed_after += removed;
+				seen->frozen_after += count_words (server.settled->str);
+				if (owners_hit >= 2)
+					seen->both_steps_after++;
+			}
+		}
+	}
+	seen->pieces_at_end = lrg_debris_manager_get_piece_count (debris);
+	{
+		g_autoptr(GString) report = g_string_new (NULL);
+
+		for (k = 0; k < YDIFF_KINDS; k++)
+			if (seen->first_diff[k] != G_MAXUINT)
+				g_string_append_printf (report, "; %s at steps %u to %u", ydiff_names[k], seen->first_diff[k],
+				                        seen->last_diff[k]);
+		g_test_message ("between the joins the server made %u/%u/%u pieces and removed %u (loaded owners differed in kinds "
+		                "0x%x); at the last join %u pieces in %u owner runs, a snapshot of %" G_GSIZE_FORMAT " bytes with %"
+		                G_GSIZE_FORMAT " of records; after it %u removed (%u steps hit two owners), "
+		                "%u frozen, %u made, %u left; differences%s",
+		                seen->window_spawned[0], seen->window_spawned[1], seen->window_spawned[2], seen->window_removed,
+		                seen->window_diff, seen->pieces_at_last_join, seen->runs_at_last_join, seen->snapshot_bytes,
+		                seen->records_bytes, seen->removed_after,
+		                seen->both_steps_after, seen->frozen_after, seen->spawned_after, seen->pieces_at_end,
+		                report->len > 0 ? report->str : ": none");
+	}
+	yard_clear (&joiner);
+	yard_clear (&server);
+}
+
+static guint
+staggered_diffs (const Staggered *seen)
+{
+	guint mask = 0;
+	guint k;
+
+	for (k = 0; k < YDIFF_KINDS; k++)
+		if (seen->first_diff[k] != G_MAXUINT)
+			mask |= 1u << k;
+	return mask;
+}
+
+/* staggered_later:
+ * The kinds that still differed on a step after the one of the last join. */
+static guint
+staggered_later (const Staggered *seen)
+{
+	guint mask = 0;
+	guint k;
+
+	for (k = 0; k < YDIFF_KINDS; k++)
+		if (seen->first_diff[k] != G_MAXUINT && seen->last_diff[k] > seen->last_join)
+			mask |= 1u << k;
+	return mask;
+}
+
+/* The shots of the staggered scenarios: every pillar loses its top and
+ * later its foot, each at its own tick; the stubs land and break up some
+ * twenty steps after the foot shot, without any new damage. */
+#define TOP(step, thing)  { (step), (thing), 3.0, 1.0, 2.0e5 }
+#define FOOT(step, thing) { (step), (thing), 0.5, 1.2, 3.0e5 }
+
+/* The gap itself. West is loaded at step 70, mid at step 100. Between
+ * the two, on the server, mid's stub breaks up before west's does: the
+ * server's manager numbers mid's new pieces, then west's. The joiner
+ * holds only west then and numbers west's pieces from the counter of
+ * step 70. Without the cross-owner order (0.24.1) mid's block finds its
+ * ids taken by west's pieces, which are renumbered above everything: the
+ * joiner's manager is not the server's from the last join on. With it,
+ * it is, on every step, in every kind compared. */
+static void
+test_staggered_ids (void)
+{
+	static const Shot shots[4] = { TOP (12, 0), TOP (0, 1), FOOT (62, 0), FOOT (50, 1) };
+	static const Join joins[2] = { { 70, 0 }, { 100, 1 } };
+	Staggered         seen;
+
+	run_staggered (shots, 4, 2, 8.0f, 2.0, 0, FALSE, joins, 2, 320, &seen);
+	g_assert_cmpuint (seen.window_spawned[0], >=, 1);
+	g_assert_cmpuint (seen.window_spawned[1], >=, 1);
+	g_assert_cmpuint (staggered_diffs (&seen) & (YDIFF_IDS | DIFF_MANAGER), ==, YDIFF_IDS | DIFF_MANAGER);
+
+	run_staggered (shots, 4, 2, 8.0f, 2.0, 0, TRUE, joins, 2, 320, &seen);
+	g_assert_cmpuint (seen.window_spawned[0], >=, 1);
+	g_assert_cmpuint (seen.window_spawned[1], >=, 1);
+	g_assert_cmpuint (seen.runs_at_last_join, >=, 3);
+	g_assert_cmpuint (seen.removed_after, >=, 8);
+	g_assert_cmpuint (seen.pieces_at_end, ==, 0);
+	g_assert_cmpuint (staggered_diffs (&seen), ==, 0);
+}
+
+/* Three owners, three ticks, the middle pillar first. Here the joiner is
+ * off in more than ids between the joins: east's stub breaks up on the
+ * server one step after mid was loaded, so when mid's own stub breaks up
+ * ten steps later the server's dynamics world ranks mid's new bodies
+ * after east's, the joiner's (which holds no east rubble) does not, and
+ * mid's pile is solved in another order: the joiner's bodies of mid part
+ * from the server's in the low bits before the second join. The blocks
+ * of the later joins put them back (pose, velocities, rest, rank,
+ * manifolds): from the last join on the joiner is the server's copy. */
+static void
+test_staggered_three (void)
+{
+	static const Shot shots[6] = { TOP (12, 0), TOP (0, 1), FOOT (62, 0), FOOT (50, 1), TOP (5, 2), FOOT (40, 2) };
+	static const Join joins[3] = { { 70, 1 }, { 100, 0 }, { 130, 2 } };
+	static const Join other[3] = { { 70, 2 }, { 100, 0 }, { 130, 1 } };
+	Staggered         seen;
+
+	run_staggered (shots, 6, 3, 8.0f, 1.0, 0, FALSE, joins, 3, 260, &seen);
+	g_assert_cmpuint (staggered_diffs (&seen) & (YDIFF_IDS | DIFF_MANAGER), ==, YDIFF_IDS | DIFF_MANAGER);
+
+	run_staggered (shots, 6, 3, 8.0f, 1.0, 0, TRUE, joins, 3, 260, &seen);
+	g_assert_cmpuint (seen.window_spawned[0], >=, 1);
+	g_assert_cmpuint (seen.window_spawned[1], >=, 1);
+	g_assert_cmpuint (seen.window_spawned[2], >=, 1);
+	g_assert_cmpuint (seen.window_removed, >=, 1);
+	/* the joiner's loaded owners were not the server's between the joins:
+	 * bodies off, ids off */
+	g_assert_cmpuint (seen.window_diff & (DIFF_BODIES | YDIFF_IDS), ==, DIFF_BODIES | YDIFF_IDS);
+	g_assert_cmpuint (seen.pieces_at_last_join, >=, 6);
+	g_assert_cmpuint (seen.removed_after, >=, 6);
+	g_assert_cmpuint (seen.pieces_at_end, ==, 0);
+	g_assert_cmpuint (staggered_diffs (&seen), ==, 0);
+
+	/* another order, rubble that lives long and a budget it reaches only
+	 * at the last join: the pile freezes piece by piece, in the server's
+	 * order */
+	run_staggered (shots, 6, 3, 8.0f, 30.0, 18, TRUE, other, 3, 420, &seen);
+	g_assert_cmpuint (seen.pieces_at_last_join, ==, 18);
+	g_assert_cmpuint (seen.runs_at_last_join, >=, 4);
+	g_assert_cmpuint (seen.frozen_after, >=, 12);
+	g_assert_cmpuint (seen.pieces_at_end, ==, 18);
+	g_assert_cmpuint (staggered_diffs (&seen), ==, 0);
+}
+
+/* The budget after the last join. Twelve pieces are allowed; mid's stub
+ * breaks up after the last join and the manager evicts its oldest ids,
+ * pieces of both owners in one step. The joiner evicts the same pieces
+ * in the same order and stays the server's copy. */
+static void
+test_staggered_budget (void)
+{
+	static const Shot shots[4] = { TOP (12, 0), TOP (0, 1), FOOT (62, 0), FOOT (50, 1) };
+	static const Join joins[2] = { { 70, 0 }, { 90, 1 } };
+	Staggered         seen;
+
+	run_staggered (shots, 4, 2, 8.0f, 30.0, 12, TRUE, joins, 2, 420, &seen);
+	g_assert_cmpuint (seen.pieces_at_last_join, ==, 12);
+	g_assert_cmpuint (seen.spawned_after, >=, 2);
+	g_assert_cmpuint (seen.removed_after, >=, 2);
+	g_assert_cmpuint (seen.both_steps_after, >=, 1);
+	g_assert_cmpuint (seen.frozen_after, >=, 8);
+	g_assert_cmpuint (seen.pieces_at_end, ==, 12);
+	g_assert_cmpuint (staggered_diffs (&seen), ==, 0);
+}
+
+/* The budget between the joins: the limit that is left. Nine pieces are
+ * allowed and the server's manager evicts west's old rubble for mid's
+ * new pieces while the joiner holds no piece of mid: the joiner keeps
+ * west's pieces longer than the server did, and they lie in the way of
+ * west's other rubble there. Mid's block removes them (the server's
+ * manager no longer names them) and puts west's bodies where the
+ * server's are: pieces, ids, records, bodies, the manager's state and
+ * every later removal and freeze are the server's from the last join on.
+ * What is not: west's own state. Its mesh noted the bodies gone at
+ * another step than the server's and keeps the dead records until it
+ * compacts them, so its checksum (and the snapshot that holds the
+ * state) differ while everything the records describe is the same. */
+static void
+test_staggered_budget_between (void)
+{
+	static const Shot shots[4] = { TOP (0, 0), TOP (12, 1), FOOT (50, 0), FOOT (62, 1) };
+	static const Join joins[2] = { { 70, 0 }, { 100, 1 } };
+	Staggered         seen;
+
+	run_staggered (shots, 4, 2, 8.0f, 30.0, 9, FALSE, joins, 2, 420, &seen);
+	g_assert_cmpuint (staggered_diffs (&seen) & (DIFF_BODIES | DIFF_MANAGER | DIFF_REMOVALS), ==,
+	                  DIFF_BODIES | DIFF_MANAGER | DIFF_REMOVALS);
+
+	run_staggered (shots, 4, 2, 8.0f, 30.0, 9, TRUE, joins, 2, 420, &seen);
+	g_assert_cmpuint (seen.window_removed, >=, 4);
+	g_assert_cmpuint (seen.window_diff & DIFF_BODIES, ==, DIFF_BODIES);
+	g_assert_cmpuint (seen.pieces_at_last_join, ==, 9);
+	g_assert_cmpuint (seen.frozen_after, >=, 6);
+	g_assert_cmpuint (staggered_diffs (&seen) & (guint) ~(DIFF_CHECKSUM | DIFF_SNAPSHOT), ==, 0);
+}
+
+/* Rubble the joiner did not have. The pillars stand three metres apart
+ * and mid, shot on the server, is a whole pillar on the joiner while
+ * only west is loaded: west's rubble meets other things there than on
+ * the server and lies elsewhere at the second join. Mid's block puts
+ * west's bodies where the server's are. On the step of the join west's
+ * own state still holds each body's velocity of the step before (the
+ * joiner's); from the next step on every kind compared is the server's. */
+static void
+test_staggered_touching (void)
+{
+	static const Shot shots[4] = { TOP (0, 0), TOP (12, 1), FOOT (50, 0), FOOT (62, 1) };
+	static const Join joins[2] = { { 70, 0 }, { 100, 1 } };
+	Staggered         seen;
+
+	run_staggered (shots, 4, 2, 3.0f, 2.0, 0, TRUE, joins, 2, 320, &seen);
+	g_assert_cmpuint (seen.window_diff & DIFF_BODIES, ==, DIFF_BODIES);
+	g_assert_cmpuint (seen.pieces_at_last_join, >=, 8);
+	g_assert_cmpuint (seen.removed_after, >=, 8);
+	g_assert_cmpuint (seen.pieces_at_end, ==, 0);
+	g_assert_cmpuint (staggered_diffs (&seen) & (guint) ~(DIFF_CHECKSUM | DIFF_SNAPSHOT), ==, 0);
+	g_assert_cmpuint (staggered_later (&seen), ==, 0);
+}
+
+/* With the cross-owner order written, snapshots of ONE tick still give
+ * the server's copy, in either load order: the scenarios of
+ * /debris-order/mesh/same-step-expiry (new damage after the join
+ * included) and /debris-order/mesh/budget. A joiner in step is told
+ * nothing it does not hold already. */
+static void
+test_staggered_one_tick (void)
+{
+	static const Shot expiry[4] = { TOP (0, 0), TOP (0, 1), FOOT (108, 0), FOOT (108, 1) };
+	static const Shot budget[4] = { TOP (0, 0), TOP (12, 1), FOOT (50, 0), FOOT (62, 1) };
+	guint             order;
+
+	for (order = 0; order < 2; order++)
+	{
+		Join      joins[2];
+		Staggered seen;
+
+		joins[0].step = joins[1].step = 45;
+		joins[0].thing = order;
+		joins[1].thing = 1 - order;
+		run_staggered (expiry, 4, 2, 3.0f, 1.0, 0, TRUE, joins, 2, 260, &seen);
+		g_assert_cmpuint (seen.pieces_at_last_join, >=, 6);
+		g_assert_cmpuint (seen.both_steps_after, >=, 2);
+		g_assert_cmpuint (seen.spawned_after, >=, 4);
+		g_assert_cmpuint (seen.pieces_at_end, ==, 0);
+		g_assert_cmpuint (staggered_diffs (&seen), ==, 0);
+
+		joins[0].step = joins[1].step = 85;
+		run_staggered (budget, 4, 2, 3.0f, 30.0, BUDGET, TRUE, joins, 2, 240, &seen);
+		g_assert_cmpuint (seen.pieces_at_last_join, ==, BUDGET);
+		g_assert_cmpuint (seen.removed_after, >=, 2);
+		g_assert_cmpuint (seen.both_steps_after, >=, 1);
+		g_assert_cmpuint (staggered_diffs (&seen), ==, 0);
+	}
+}
+
+/* ==========================================================================
+ * Snapshots of different ticks: the manager alone, and the version 3 block
+ * ========================================================================== */
+
+/* script_tick:
+ * One tick of a manager without a dynamics world: the owners of @mask
+ * (bit k: owners[k]) make the pieces they make in tick @tick (a function
+ * of the tick alone; the tag is the tick), then the manager updates.
+ * Every fourth tick's pieces never expire, so a budget is what removes
+ * them. */
+static void
+script_tick (LrgDebrisManager *m,
+             guint             tick,
+             guint             mask)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+		if ((mask & (1u << k)) != 0 && (tick + 2 * k) % (3 + k) == 0)
+			lrg_debris_manager_add_piece (m, 0, 1.0 + k, tick % 4 == 0 ? 0.0 : 0.5 + 0.25 * k, owners[k], tick);
+	lrg_debris_manager_update (m, 1.0 / 16.0, NULL);
+}
+
+/* The manager's part of the gap, exactly. Three owners make pieces all
+ * the time, pieces expire and a budget of seven evicts all the time. A
+ * receiver loads tower's block at tick 20, wall's at tick 33 and car's
+ * at tick 47 and runs the owners it holds in between: it numbers their
+ * pieces from its own counter and, holding fewer pieces than the
+ * sender, evicts later. With version 2 blocks its state is not the
+ * sender's when the last block is in. With version 3 blocks it is, byte
+ * for byte, on every later tick, and every tick removes the same pieces
+ * in the same order. */
+static void
+test_staggered_manager (void)
+{
+	static const guint join_tick[3] = { 20, 33, 47 };
+	static const guint join_owner[3] = { 1, 0, 2 };
+	guint              share;
+
+	for (share = 0; share < 2; share++)
+	{
+		g_autoptr(LrgDebrisManager) sender = lrg_debris_manager_new ();
+		g_autoptr(LrgDebrisManager) receiver = lrg_debris_manager_new ();
+		g_autoptr(GString)          sent = g_string_new (NULL);
+		g_autoptr(GString)          received = g_string_new (NULL);
+		g_autoptr(GError)           error = NULL;
+		guint                       mask = 0;
+		guint                       states_differed = 0;
+		guint                       removals_differed = 0;
+		guint                       removed_later = 0;
+		guint                       tick;
+		guint                       j;
+
+		g_object_set (sender, "fade-time", 0.0, "max-pieces", 7u, "cross-owner-order", (gboolean) share, NULL);
+		g_object_set (receiver, "fade-time", 0.0, "max-pieces", 7u, "cross-owner-order", (gboolean) share, NULL);
+		g_signal_connect (sender, "piece-removed", G_CALLBACK (log_removed), sent);
+		for (tick = 0; tick < 160; tick++)
+		{
+			for (j = 0; j < 3; j++)
+			{
+				g_autoptr(GBytes) block = NULL;
+
+				if (join_tick[j] != tick)
+					continue;
+				block = lrg_debris_manager_save_owner (sender, owners[join_owner[j]]);
+				g_assert_cmpuint (get_u32 ((const guint8 *) g_bytes_get_data (block, NULL) + 4), ==, share ? 3 : 2);
+				/* at its budget: every new piece evicts one */
+				g_assert_cmpuint (lrg_debris_manager_get_piece_count (sender), ==, 7);
+				g_assert_true (lrg_debris_manager_load_owner (receiver, owners[join_owner[j]], block, &error));
+				g_assert_no_error (error);
+				mask |= 1u << join_owner[j];
+				if (mask == 7)
+					g_signal_connect (receiver, "piece-removed", G_CALLBACK (log_removed), received);
+			}
+			if (mask == 7)
+			{
+				g_autoptr(GBytes) s_state = state_bytes (sender);
+				g_autoptr(GBytes) r_state = state_bytes (receiver);
+
+				if (!g_bytes_equal (s_state, r_state))
+					states_differed++;
+			}
+			g_string_truncate (sent, 0);
+			g_string_truncate (received, 0);
+			script_tick (sender, tick, 7);
+			if (mask != 0)
+				script_tick (receiver, tick, mask);
+			if (mask == 7)
+			{
+				removed_later += count_words (sent->str);
+				if (g_strcmp0 (sent->str, received->str) != 0)
+					removals_differed++;
+			}
+		}
+		g_signal_handlers_disconnect_by_func (sender, G_CALLBACK (log_removed), sent);
+		g_signal_handlers_disconnect_by_func (receiver, G_CALLBACK (log_removed), received);
+		g_test_message ("version %u blocks: the state differed on %u of 113 ticks after the last block, the removals on %u; "
+		                "%u pieces removed in that time", share ? 3 : 2, states_differed, removals_differed, removed_later);
+		g_assert_cmpuint (removed_later, >=, 60);
+		if (share)
+		{
+			g_assert_cmpuint (states_differed, ==, 0);
+			g_assert_cmpuint (removals_differed, ==, 0);
+			g_assert_cmpuint (lrg_debris_manager_add_piece (receiver, 0, 1.0, 1.0, "new", 0), ==,
+			                  lrg_debris_manager_add_piece (sender, 0, 1.0, 1.0, "new", 0));
+		}
+		else
+			g_assert_cmpuint (states_differed, >, 0);
+	}
+}
+
+/* one other owner of a hand-made version 3 block */
+typedef struct
+{
+	const gchar *name;      /* NULL: written as a NULL string */
+	guint        n;
+	const guint *ids;
+	const guint *tags;
+} CraftOwner;
+
+/* what a hand-made version 3 block may have wrong */
+enum
+{
+	CRAFT_GOOD,
+	CRAFT_LISTED_NO_BODY,     /* a piece flagged as listed, no body and no contact state */
+	CRAFT_FLAG_TWO,           /* a listed flag that is not 0 or 1 */
+	CRAFT_CONTACTS_UNLISTED,  /* a contact state although no piece is listed */
+	CRAFT_TRAILING,           /* four bytes between the last owner and the checksum */
+	CRAFT_OWNER_COUNT,        /* one owner more counted than written */
+	CRAFT_BAD_AGE             /* a negative age in another owner's record */
+};
+
+/* order_block:
+ * A hand-made version 3 block as 0.24.2 writes it without a dynamics
+ * world: the version 2 block of ids_block() (magic, version 3, count,
+ * id counter, 41 bytes a record), then the other owners: their count
+ * (u32), and per owner its name (u32 length and the bytes), its piece
+ * count (u32), per piece a 41-byte record (id, tag, volume 1, lifetime
+ * 5, age 0.5, sleep time 0, not settled) and a flag (u8: 0, no body
+ * listed), no bodies, and the length of its contact state (u32: 0);
+ * last the checksum. */
+static GBytes *
+order_block (guint32           next_id,
+             guint             n,
+             const guint      *ids,
+             const guint      *tags,
+             guint             n_others,
+             const CraftOwner *others,
+             guint             fault)
+{
+	g_autoptr(LrgStateBuffer) b = lrg_state_buffer_new ();
+	const guint8             *data;
+	gsize                     size = 0;
+	guint                     k;
+	guint                     i;
+
+	lrg_state_buffer_write_uint32 (b, OWNER_MAGIC);
+	lrg_state_buffer_write_uint32 (b, 3);
+	lrg_state_buffer_write_uint32 (b, n);
+	lrg_state_buffer_write_uint32 (b, next_id);
+	for (i = 0; i < n; i++)
+	{
+		lrg_state_buffer_write_uint32 (b, ids[i]);
+		lrg_state_buffer_write_uint32 (b, tags[i]);
+		lrg_state_buffer_write_double (b, 1.0);
+		lrg_state_buffer_write_double (b, 5.0);
+		lrg_state_buffer_write_double (b, 0.5);
+		lrg_state_buffer_write_double (b, 0.0);
+		lrg_state_buffer_write_uint8 (b, 0);
+	}
+	lrg_state_buffer_write_uint32 (b, n_others + (fault == CRAFT_OWNER_COUNT ? 1 : 0));
+	for (k = 0; k < n_others; k++)
+	{
+		lrg_state_buffer_write_string (b, others[k].name);
+		lrg_state_buffer_write_uint32 (b, others[k].n);
+		for (i = 0; i < others[k].n; i++)
+		{
+			lrg_state_buffer_write_uint32 (b, others[k].ids[i]);
+			lrg_state_buffer_write_uint32 (b, others[k].tags[i]);
+			lrg_state_buffer_write_double (b, 1.0);
+			lrg_state_buffer_write_double (b, 5.0);
+			lrg_state_buffer_write_double (b, fault == CRAFT_BAD_AGE ? -0.5 : 0.5);
+			lrg_state_buffer_write_double (b, 0.0);
+			lrg_state_buffer_write_uint8 (b, 0);
+			lrg_state_buffer_write_uint8 (b, fault == CRAFT_LISTED_NO_BODY ? 1 : (fault == CRAFT_FLAG_TWO ? 2 : 0));
+		}
+		if (fault == CRAFT_CONTACTS_UNLISTED)
+			lrg_state_buffer_write_data (b, (const guint8 *) "LRCS", 4);
+		else
+			lrg_state_buffer_write_data (b, NULL, 0);
+	}
+	if (fault == CRAFT_TRAILING)
+		lrg_state_buffer_write_uint32 (b, 0);
+	data = lrg_state_buffer_get_data (b, &size);
+	lrg_state_buffer_write_uint64 (b, fnv64 (data, size));
+	return lrg_state_buffer_to_bytes (b);
+}
+
+/* shed_wall_sender:
+ * The sender of /debris-order/manager/displaced: shed 1, wall 2, wall 3,
+ * shed 4, wall 6 (5 removed), every piece volume 1, lifetime 5, age 0.5;
+ * the counter is 7. */
+static LrgDebrisManager *
+shed_wall_sender (void)
+{
+	LrgDebrisManager *sender = lrg_debris_manager_new ();
+
+	lrg_debris_manager_add_piece (sender, 1, 1.0, 5.0, "shed", 0);
+	lrg_debris_manager_add_piece (sender, 2, 1.0, 5.0, "wall", 0);
+	lrg_debris_manager_add_piece (sender, 3, 1.0, 5.0, "wall", 1);
+	lrg_debris_manager_add_piece (sender, 4, 1.0, 5.0, "shed", 1);
+	lrg_debris_manager_add_piece (sender, 5, 1.0, 5.0, "shed", 2);
+	lrg_debris_manager_add_piece (sender, 6, 1.0, 5.0, "wall", 2);
+	lrg_debris_manager_remove_piece (sender, 5, FALSE);
+	lrg_debris_manager_update (sender, 0.5, NULL);
+	return sender;
+}
+
+/* What is written when. "cross-owner-order" is off by default and the
+ * block is then version 2, byte for byte the hand-made one (what 0.24.1
+ * wrote); on, it is version 3, byte for byte the hand-made one, with the
+ * other owners in the order of their oldest piece. An owner alone in
+ * the manager gets a version 3 block that names no other owner. */
+static void
+test_order_block_bytes (void)
+{
+	static const guint          wall_ids[3] = { 2, 3, 6 };
+	static const guint          wall_tags[3] = { 0, 1, 2 };
+	static const guint          shed_ids[2] = { 1, 4 };
+	static const guint          shed_tags[2] = { 0, 1 };
+	static const guint          hut_ids[1] = { 7 };
+	static const guint          hut_tags[1] = { 9 };
+	CraftOwner                  others[2];
+	g_autoptr(LrgDebrisManager) sender = shed_wall_sender ();
+	g_autoptr(GBytes)           before = state_bytes (sender);
+	g_autoptr(GBytes)           plain = NULL;
+	g_autoptr(GBytes)           plain_made = ids_block (2, 7, 3, wall_ids, wall_tags);
+	g_autoptr(GBytes)           order = NULL;
+	g_autoptr(GBytes)           order_made = NULL;
+	g_autoptr(GBytes)           after = NULL;
+	g_autoptr(GError)           error = NULL;
+	gboolean                    on = TRUE;
+	guint                       count = 0;
+
+	g_object_get (sender, "cross-owner-order", &on, NULL);
+	g_assert_false (on);
+	plain = lrg_debris_manager_save_owner (sender, "wall");
+	g_assert_true (g_bytes_equal (plain, plain_made));
+	g_assert_cmpuint (g_bytes_get_size (plain), ==, 16 + 3 * 41 + 8);
+
+	g_object_set (sender, "cross-owner-order", TRUE, NULL);
+	g_object_get (sender, "cross-owner-order", &on, NULL);
+	g_assert_true (on);
+	others[0].name = "shed";
+	others[0].n = 2;
+	others[0].ids = shed_ids;
+	others[0].tags = shed_tags;
+	order = lrg_debris_manager_save_owner (sender, "wall");
+	order_made = order_block (7, 3, wall_ids, wall_tags, 1, others, CRAFT_GOOD);
+	g_assert_true (g_bytes_equal (order, order_made));
+	/* the version 2 block, the owner count, then the name, the piece
+	 * count, 42 bytes a piece and the (empty) contact state's length */
+	g_assert_cmpuint (g_bytes_get_size (order), ==, 16 + 3 * 41 + 4 + (4 + 4) + 4 + 2 * 42 + 4 + 8);
+	g_assert_true (lrg_debris_manager_check_owner_state (order, &count, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (count, ==, 3);
+
+	/* shed's own block names wall, and a third owner comes after both
+	 * (its oldest piece is the newest) */
+	{
+		g_autoptr(GBytes) shed = NULL;
+		g_autoptr(GBytes) shed_made = NULL;
+
+		g_assert_cmpuint (lrg_debris_manager_add_piece (sender, 9, 1.0, 5.0, "hut", 9), ==, 7);
+		lrg_debris_manager_update (sender, 0.0, NULL);
+		others[0].name = "wall";
+		others[0].n = 3;
+		others[0].ids = wall_ids;
+		others[0].tags = wall_tags;
+		others[1].name = "hut";
+		others[1].n = 1;
+		others[1].ids = hut_ids;
+		others[1].tags = hut_tags;
+		shed = lrg_debris_manager_save_owner (sender, "shed");
+		g_assert_cmpuint (g_bytes_get_size (shed), ==,
+		                  16 + 2 * 41 + 4 + (4 + 4) + 4 + 3 * 42 + 4 + (4 + 3) + 4 + 1 * 42 + 4 + 8);
+		/* the hut's piece is half a second younger than the hand-made
+		 * record says: only the sizes and the validity are compared */
+		shed_made = order_block (8, 2, shed_ids, shed_tags, 2, others, CRAFT_GOOD);
+		g_assert_cmpuint (g_bytes_get_size (shed), ==, g_bytes_get_size (shed_made));
+		g_assert_true (lrg_debris_manager_check_owner_state (shed, &count, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (count, ==, 2);
+		g_assert_true (lrg_debris_manager_check_owner_state (shed_made, &count, &error));
+		g_assert_no_error (error);
+		g_assert_true (lrg_debris_manager_remove_piece (sender, 7, FALSE));
+	}
+	/* an owner the manager holds nothing else beside: no other owner */
+	{
+		g_autoptr(LrgDebrisManager) lone = lrg_debris_manager_new ();
+		g_autoptr(GBytes)           block = NULL;
+		g_autoptr(GBytes)           made = order_block (2, 1, shed_ids, shed_tags, 0, NULL, CRAFT_GOOD);
+
+		g_object_set (lone, "cross-owner-order", TRUE, NULL);
+		lrg_debris_manager_add_piece (lone, 1, 1.0, 5.0, "x", 0);
+		lrg_debris_manager_update (lone, 0.5, NULL);
+		block = lrg_debris_manager_save_owner (lone, "x");
+		g_assert_true (g_bytes_equal (block, made));
+		g_assert_cmpuint (g_bytes_get_size (block), ==, 16 + 41 + 4 + 8);
+	}
+	/* saving changed nothing but the counter the hut took */
+	g_object_set (sender, "cross-owner-order", FALSE, NULL);
+	after = state_bytes (sender);
+	g_assert_cmpuint (g_bytes_get_size (before), ==, g_bytes_get_size (after));
+	g_assert_cmpuint (lrg_debris_manager_get_piece_count (sender), ==, 5);
+}
+
+/* What a version 3 block does to the pieces of other owners:
+ * - one it names (owner and tag) takes the sender's id, and, when the
+ *   receiver follows that owner (its pieces came from a block), the
+ *   sender's record;
+ * - one of a followed owner that it does not name, with an id below the
+ *   sender's counter, is removed (the sender's budget evicted it) and
+ *   announced; with an id at or above the counter it was made after the
+ *   block was written and stays;
+ * - pieces of owners the receiver does not follow (its own debris) are
+ *   never removed: on an id the block gives away they are renumbered
+ *   above everything, as a version 2 block does;
+ * - ids of owners the receiver holds nothing of are kept free. */
+static void
+test_order_block_others (void)
+{
+	static const guint          wall_ids[3] = { 2, 3, 6 };
+	static const guint          wall_tags[3] = { 0, 1, 2 };
+	static const guint          shed_ids[2] = { 1, 4 };
+	static const guint          shed_tags[2] = { 0, 1 };
+	static const guint          old_shed_ids[3] = { 1, 2, 3 };
+	static const guint          old_shed_tags[3] = { 0, 5, 7 };
+	static const guint          hut_ids[1] = { 5 };
+	static const guint          hut_tags[1] = { 0 };
+	CraftOwner                  others[2];
+	g_autoptr(LrgDebrisManager) receiver = lrg_debris_manager_new ();
+	g_autoptr(GString)          log = g_string_new (NULL);
+	g_autoptr(GBytes)           old_shed = ids_block (2, 4, 3, old_shed_ids, old_shed_tags);
+	g_autoptr(GBytes)           wall = NULL;
+	g_autoptr(GError)           error = NULL;
+
+	/* the receiver follows shed since an earlier block (ids 1, 2, 3; age
+	 * 0.5) and stepped since: shed tag 0 aged, tag 5 and tag 7 are pieces
+	 * the sender evicted meanwhile; shed made tag 1 (id 4) and tag 8 (id
+	 * 9, as if made after the block that comes now). A prop of its own
+	 * sits on id 5 and another on id 6 */
+	g_assert_true (lrg_debris_manager_load_owner (receiver, "shed", old_shed, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_debris_manager_rebind_piece (receiver, 1, 80));
+	g_assert_true (lrg_debris_manager_rebind_piece (receiver, 2, 85));
+	g_assert_true (lrg_debris_manager_rebind_piece (receiver, 3, 87));
+	lrg_debris_manager_update (receiver, 0.25, NULL);
+	g_assert_cmpuint (lrg_debris_manager_add_piece (receiver, 81, 9.0, 9.0, "shed", 1), ==, 4);
+	g_assert_cmpuint (lrg_debris_manager_add_piece (receiver, 90, 9.0, 0.0, "prop", 0), ==, 5);
+	g_assert_cmpuint (lrg_debris_manager_add_piece (receiver, 91, 9.0, 0.0, "prop", 1), ==, 6);
+	lrg_debris_manager_add_piece (receiver, 0, 0.0, 0.0, "x", 0);
+	lrg_debris_manager_add_piece (receiver, 0, 0.0, 0.0, "x", 1);
+	g_assert_cmpuint (lrg_debris_manager_add_piece (receiver, 88, 9.0, 9.0, "shed", 8), ==, 9);
+	g_assert_cmpuint (lrg_debris_manager_remove_owner (receiver, "x"), ==, 2);
+
+	/* wall's block: wall 2, 3, 6; shed 1 (tag 0) and 4 (tag 1); a hut the
+	 * receiver holds nothing of on 5; the counter is 7 */
+	others[0].name = "shed";
+	others[0].n = 2;
+	others[0].ids = shed_ids;
+	others[0].tags = shed_tags;
+	others[1].name = "hut";
+	others[1].n = 1;
+	others[1].ids = hut_ids;
+	others[1].tags = hut_tags;
+	wall = order_block (7, 3, wall_ids, wall_tags, 2, others, CRAFT_GOOD);
+	g_signal_connect (receiver, "piece-removed", G_CALLBACK (log_ids), log);
+	g_assert_true (lrg_debris_manager_load_owner (receiver, "wall", wall, &error));
+	g_assert_no_error (error);
+	g_signal_handlers_disconnect_by_func (receiver, G_CALLBACK (log_ids), log);
+
+	/* announced in the old id order: shed tags 5 and 7 gone (2, 3), the
+	 * props renumbered (5, 6: both ids are given away) */
+	g_assert_cmpstr (log->str, ==, "2/85 3/87 5/90 6/91 ");
+	g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "shed", 5), ==, 0);
+	g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "shed", 7), ==, 0);
+	/* shed's named pieces: the sender's ids (unchanged here), the
+	 * sender's records (age 0.5, not the receiver's 0.75 and 0; volume 1,
+	 * not 9), their bodies kept */
+	g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "shed", 0), ==, 1);
+	g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "shed", 1), ==, 4);
+	g_assert_cmpfloat (lrg_debris_manager_get_piece_age (receiver, 1), ==, 0.5);
+	g_assert_cmpfloat (lrg_debris_manager_get_piece_age (receiver, 4), ==, 0.5);
+	g_assert_cmpfloat (lrg_debris_manager_get_piece_volume (receiver, 4), ==, 1.0);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_body (receiver, 1), ==, 80);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_body (receiver, 4), ==, 81);
+	/* shed's piece made after the block was written stays as it is */
+	g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "shed", 8), ==, 9);
+	g_assert_cmpfloat (lrg_debris_manager_get_piece_volume (receiver, 9), ==, 9.0);
+	/* the props: above the sender's counter and above shed's 9, in order */
+	g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "prop", 0), ==, 10);
+	g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "prop", 1), ==, 11);
+	g_assert_cmpuint (lrg_debris_manager_get_piece_body (receiver, 10), ==, 90);
+	g_assert_cmpfloat (lrg_debris_manager_get_piece_volume (receiver, 10), ==, 9.0);
+	/* wall's own, without bodies; nothing was made for the hut */
+	g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "wall", 0), ==, 2);
+	g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "wall", 2), ==, 6);
+	g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "hut", 0), ==, 0);
+	{
+		g_autoptr(GArray)  ids = lrg_debris_manager_get_piece_ids (receiver);
+		static const guint want[8] = { 1, 2, 3, 4, 6, 9, 10, 11 };
+		guint              i;
+
+		g_assert_cmpuint (ids->len, ==, 8);
+		for (i = 0; i < 8; i++)
+			g_assert_cmpuint (g_array_index (ids, guint, i), ==, want[i]);
+	}
+	g_assert_cmpuint (lrg_debris_manager_add_piece (receiver, 1, 1.0, 1.0, "new", 0), ==, 12);
+
+	/* the same block again changes nothing and announces nothing */
+	{
+		g_autoptr(GBytes) before = state_bytes (receiver);
+		g_autoptr(GBytes) after = NULL;
+
+		g_string_truncate (log, 0);
+		g_signal_connect (receiver, "piece-removed", G_CALLBACK (log_ids), log);
+		g_assert_true (lrg_debris_manager_load_owner (receiver, "wall", wall, &error));
+		g_assert_no_error (error);
+		g_signal_handlers_disconnect_by_func (receiver, G_CALLBACK (log_ids), log);
+		after = state_bytes (receiver);
+		g_assert_true (g_bytes_equal (before, after));
+		g_assert_cmpstr (log->str, ==, "");
+	}
+
+	/* an owner loaded from a version 1 block is not followed any more
+	 * (its ids are local): the next version 3 block removes none of its
+	 * pieces */
+	{
+		g_autoptr(GBytes) now = lrg_debris_manager_save_owner (receiver, "shed");
+		g_autoptr(GBytes) plain = to_version_1 (now);
+		g_autoptr(GBytes) lone = order_block (7, 3, wall_ids, wall_tags, 0, NULL, CRAFT_GOOD);
+
+		g_assert_true (lrg_debris_manager_load_owner (receiver, "shed", plain, &error));
+		g_assert_no_error (error);
+		g_assert_true (lrg_debris_manager_load_owner (receiver, "wall", lone, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "shed", 0), !=, 0);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "shed", 1), !=, 0);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "shed", 8), !=, 0);
+		/* a followed owner's would have gone: wall's block names nobody */
+		g_assert_true (lrg_debris_manager_load_owner (receiver, "shed", old_shed, &error));
+		g_assert_no_error (error);
+		g_assert_true (lrg_debris_manager_load_owner (receiver, "wall", lone, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "shed", 0), ==, 0);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "shed", 5), ==, 0);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "prop", 0), !=, 0);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (receiver, "new", 0), !=, 0);
+	}
+}
+
+/* Hostile version 3 blocks, correctly summed: refused by the check and
+ * by the load with the manager exactly as it was; every truncation and
+ * every flipped byte of a real one too. */
+static void
+test_order_block_hostile (void)
+{
+	g_autoptr(LrgDebrisManager) m = lrg_debris_manager_new ();
+	g_autoptr(GString)          log = g_string_new (NULL);
+	g_autoptr(GBytes)           before = NULL;
+	g_autoptr(GBytes)           real = NULL;
+	g_autoptr(GError)           error = NULL;
+	const guint8               *data;
+	gsize                       n = 0;
+	gsize                       i;
+	guint                       variant;
+	guint                       count = 7;
+
+	lrg_debris_manager_add_piece (m, 30, 7.0, 1.0, "w", 4);
+	lrg_debris_manager_add_piece (m, 31, 7.0, 1.0, "s", 9);
+	lrg_debris_manager_add_piece (m, 32, 7.0, 1.0, "x", 4);
+	lrg_debris_manager_update (m, 0.25, NULL);
+	before = state_bytes (m);
+	g_signal_connect (m, "piece-removed", G_CALLBACK (log_ids), log);
+
+#define REFUSED(bytes) \
+	G_STMT_START { \
+		g_autoptr(GBytes) now_ = NULL; \
+		g_assert_false (lrg_debris_manager_check_owner_state ((bytes), &count, &error)); \
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA); \
+		g_clear_error (&error); \
+		g_assert_cmpuint (count, ==, 0); \
+		count = 7; \
+		g_assert_false (lrg_debris_manager_load_owner (m, "w", (bytes), &error)); \
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA); \
+		g_clear_error (&error); \
+		now_ = state_bytes (m); \
+		g_assert_true (g_bytes_equal (before, now_)); \
+		g_assert_cmpstr (log->str, ==, ""); \
+	} G_STMT_END
+
+	for (variant = 0; variant < 17; variant++)
+	{
+		guint             ids[2] = { 2, 5 };
+		guint             tags[2] = { 4, 5 };
+		guint             s_ids[2] = { 1, 4 };
+		guint             s_tags[2] = { 0, 1 };
+		guint             t_ids[1] = { 6 };
+		guint             t_tags[1] = { 0 };
+		CraftOwner        others[2] = { { "s", 2, NULL, NULL }, { "t", 1, NULL, NULL } };
+		guint             fault = CRAFT_GOOD;
+		g_autoptr(GBytes) bad = NULL;
+
+		others[0].ids = s_ids;
+		others[0].tags = s_tags;
+		others[1].ids = t_ids;
+		others[1].tags = t_tags;
+		switch (variant)
+		{
+		case 0: s_ids[0] = 0; break;                    /* ids start at 1 */
+		case 1: s_ids[1] = 9; break;                    /* an id at the counter */
+		case 2: s_ids[1] = 1; break;                    /* an id twice within an owner */
+		case 3: s_ids[0] = 4; s_ids[1] = 1; break;      /* descending within an owner */
+		case 4: s_ids[1] = 5; break;                    /* an id of the owner's own records */
+		case 5: t_ids[0] = 4; break;                    /* an id of another owner */
+		case 6: s_tags[1] = 0; break;                   /* a tag twice within an owner */
+		case 7: others[1].name = "s"; break;            /* an owner twice */
+		case 8: others[1].name = NULL; break;           /* no name */
+		case 9: others[1].n = 0; break;                 /* an owner without pieces */
+		case 10: fault = CRAFT_LISTED_NO_BODY; break;
+		case 11: fault = CRAFT_FLAG_TWO; break;
+		case 12: fault = CRAFT_CONTACTS_UNLISTED; break;
+		case 13: fault = CRAFT_TRAILING; break;
+		case 14: fault = CRAFT_OWNER_COUNT; break;
+		case 15: fault = CRAFT_BAD_AGE; break;
+		default: ids[1] = 2; break;                     /* the records' own rules still hold */
+		}
+		bad = order_block (9, 2, ids, tags, 2, others, fault);
+		REFUSED (bad);
+	}
+
+	/* a real block with a dynamics world behind it (bodies listed, a
+	 * contact state): every truncation and every single flipped byte */
+	{
+		g_autoptr(LrgDynamicsWorld) dynamics = lrg_dynamics_world_new ();
+		g_autoptr(LrgDebrisManager) src = lrg_debris_manager_new ();
+		g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_sphere (0.25f);
+		const gfloat                at[2][3] = { { 0.0f, 1.0f, 0.0f }, { 3.0f, 1.0f, 0.0f } };
+		const gfloat                turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+		guint                       body[2] = { 0, 0 };
+		guint                       k;
+
+		lrg_debris_manager_set_dynamics (src, dynamics);
+		g_object_set (src, "cross-owner-order", TRUE, NULL);
+		for (k = 0; k < 2; k++)
+			g_assert_true (lrg_dynamics_world_add_body (dynamics, shape, LRG_DYNAMICS_BODY_DYNAMIC, 1.0f, at[k], turn,
+			                                            &body[k], NULL));
+		lrg_debris_manager_add_piece (src, body[0], 1.0, 5.0, "w", 4);
+		lrg_debris_manager_add_piece (src, body[1], 2.0, 5.0, "s", 5);
+		lrg_dynamics_world_step (dynamics, 1.0f / 60.0f, NULL, NULL);
+		lrg_debris_manager_update (src, 0.5, NULL);
+		real = lrg_debris_manager_save_owner (src, "w");
+	}
+	data = g_bytes_get_data (real, &n);
+	/* the version 2 block, one other owner with one piece, its body (58
+	 * bytes) and a contact state */
+	g_assert_cmpuint (n, >, 16 + 41 + 4 + (4 + 1) + 4 + 42 + 58 + 4 + 8);
+	g_assert_cmpuint (data[16 + 41 + 4 + (4 + 1) + 4 + 41], ==, 1);
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(GBytes)  part = g_bytes_new_from_bytes (real, 0, i);
+		g_autofree guint8 *copy = g_memdup2 (data, n);
+		g_autoptr(GBytes)  flipped = NULL;
+
+		REFUSED (part);
+		copy[i] ^= 0x40;
+		flipped = g_bytes_new (copy, n);
+		REFUSED (flipped);
+	}
+#undef REFUSED
+
+	/* the controls: the hand-made block without a fault and the real one
+	 * load (onto a manager without a dynamics world the bodies of the
+	 * real one are not used) */
+	{
+		const guint       ids[2] = { 2, 5 };
+		const guint       tags[2] = { 4, 5 };
+		const guint       s_ids[2] = { 1, 4 };
+		const guint       s_tags[2] = { 0, 1 };
+		const guint       t_ids[1] = { 6 };
+		const guint       t_tags[1] = { 0 };
+		CraftOwner        others[2] = { { "s", 2, NULL, NULL }, { "t", 1, NULL, NULL } };
+		g_autoptr(GBytes) good = NULL;
+
+		others[0].ids = s_ids;
+		others[0].tags = s_tags;
+		others[1].ids = t_ids;
+		others[1].tags = t_tags;
+		good = order_block (9, 2, ids, tags, 2, others, CRAFT_GOOD);
+		g_assert_true (lrg_debris_manager_check_owner_state (good, &count, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (count, ==, 2);
+		g_assert_true (lrg_debris_manager_load_owner (m, "w", good, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (m, "w", 4), ==, 2);
+		g_assert_true (lrg_debris_manager_check_owner_state (real, &count, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (count, ==, 1);
+		g_assert_true (lrg_debris_manager_load_owner (m, "w", real, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_debris_manager_find_piece (m, "w", 4), ==, 1);
+	}
+	g_signal_handlers_disconnect_by_func (m, G_CALLBACK (log_ids), log);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1377,6 +2702,17 @@ main (int   argc,
 	g_test_add_func ("/debris-order/mesh/same-step-expiry", test_mesh_same_step_expiry);
 	g_test_add_func ("/debris-order/mesh/budget", test_mesh_budget);
 	g_test_add_func ("/debris-order/mesh/version-1-records", test_mesh_version_1_records);
+
+	g_test_add_func ("/debris-order/order-block/bytes", test_order_block_bytes);
+	g_test_add_func ("/debris-order/order-block/others", test_order_block_others);
+	g_test_add_func ("/debris-order/order-block/hostile", test_order_block_hostile);
+	g_test_add_func ("/debris-order/staggered/manager", test_staggered_manager);
+	g_test_add_func ("/debris-order/staggered/ids", test_staggered_ids);
+	g_test_add_func ("/debris-order/staggered/three-owners", test_staggered_three);
+	g_test_add_func ("/debris-order/staggered/budget", test_staggered_budget);
+	g_test_add_func ("/debris-order/staggered/budget-between-joins", test_staggered_budget_between);
+	g_test_add_func ("/debris-order/staggered/touching", test_staggered_touching);
+	g_test_add_func ("/debris-order/staggered/one-tick", test_staggered_one_tick);
 
 	return g_test_run ();
 }

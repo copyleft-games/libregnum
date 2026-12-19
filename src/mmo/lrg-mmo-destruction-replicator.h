@@ -85,19 +85,42 @@ G_BEGIN_DECLS
  * layout is that of version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION; the
  * other number makes a replica older than 0.24.1 refuse the page whole
  * instead of misreading it. A replicator writes it only with
- * #LrgMmoDestructionReplicator:split-snapshots on, and only on the pages
- * that carry a part; every other page stays version 2, byte for byte.
- * A replica of 0.24.1 or later accepts both.
+ * #LrgMmoDestructionReplicator:split-snapshots on, only on the pages
+ * that carry a part, and (0.24.2) only for a viewer whose host declared
+ * that its client reads it
+ * (lrg_mmo_destruction_replicator_set_viewer_protocol()); every other
+ * page stays version 2, byte for byte. A replica of 0.24.1 or later
+ * accepts both. A version 3 page carries exactly one part, of the one
+ * transfer its viewer has open (slot 0).
  *
  * Since: 0.24
  */
 #define LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS (3)
 
 /**
+ * LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS:
+ *
+ * The version number of a page that carries parts of several snapshot
+ * transfers, or a part of a transfer in a slot other than 0 (0.24.2).
+ * The layout is that of version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS;
+ * the u32 after a part's magic, which is 0 there, is the transfer's
+ * slot, and a first part replaces only what the replica held in that
+ * slot. A replicator writes it only for a viewer declared to read it
+ * and with #LrgMmoDestructionReplicator:max-open-transfers above 1; a
+ * page with one part in slot 0 stays version 3, byte for byte. It is the
+ * highest version a 0.24.2 replica reads
+ * (lrg_mmo_destruction_replica_get_protocol_version()).
+ *
+ * Since: 0.24
+ */
+#define LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS (4)
+
+/**
  * LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART:
  *
  * Update kind, only in pages of version
- * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS: the payload is a header
+ * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS or
+ * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS: the payload is a header
  * of %LRG_MMO_DESTRUCTION_PART_HEADER_BYTES bytes followed by a slice of
  * a destructible's snapshot that is too large for one page. The update's
  * base is 0 and its revision is the snapshot's. The replica keeps the
@@ -111,7 +134,8 @@ G_BEGIN_DECLS
  * LRG_MMO_DESTRUCTION_PART_HEADER_BYTES:
  *
  * The size of the header a snapshot part's payload starts with, all
- * little-endian: magic `LRSP` (u32 0x5053524c), flags (u32, 0), the
+ * little-endian: magic `LRSP` (u32 0x5053524c), the transfer's slot
+ * (u32; 0 in a version 3 page, where 0.24.1 called it flags), the
  * server tick the snapshot was taken at (u64), the offset of this slice
  * in the snapshot (u64), the snapshot's total size (u64) and the 64-bit
  * FNV-1a of the whole snapshot (u64).
@@ -375,18 +399,25 @@ lrg_mmo_destruction_replicator_set_focus (LrgMmoDestructionReplicator *self,
  * most #LrgMmoDestructionReplicator:max-snapshot-bytes plus 512 bytes).
  * A new viewer is taken to hold every destructible at revision 0.
  *
- * With #LrgMmoDestructionReplicator:split-snapshots (0.24.1) there is no
- * such exception: a snapshot that fits no page of this budget, or is
- * larger than #LrgMmoDestructionReplicator:max-snapshot-bytes, travels
- * as parts (%LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART) on consecutive
- * pages, none over @budget. One transfer runs per viewer at a time; the
- * bytes are those of the snapshot taken when the transfer started,
- * whatever happens to the destructible meanwhile, and the viewer's
- * baseline takes that snapshot's revision when the page with the last
- * part is acknowledged. While it runs nothing else is sent for that
- * destructible, and every second page serves the other destructibles
- * first. The transfer ends early when the destructible leaves the
- * world or the viewer's range, or the viewer is forgotten.
+ * With #LrgMmoDestructionReplicator:split-snapshots (0.24.1), for a
+ * viewer declared to read parts
+ * (lrg_mmo_destruction_replicator_set_viewer_protocol(), 0.24.2), there
+ * is no such exception: a snapshot that fits no page of this budget, or
+ * is larger than #LrgMmoDestructionReplicator:max-snapshot-bytes,
+ * travels as parts (%LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART) on
+ * consecutive pages, none over @budget. One transfer runs per viewer at
+ * a time, or up to #LrgMmoDestructionReplicator:max-open-transfers for a
+ * client that keeps several apart (they share the room of a page
+ * evenly, in the order they started, and which is offered room first
+ * rotates); the bytes are those of the snapshot taken when the transfer
+ * started, whatever happens to the destructible meanwhile, and the
+ * viewer's baseline takes that snapshot's revision when the page with
+ * the last part is acknowledged. While it runs nothing else is sent for
+ * that destructible, and every second page serves the other
+ * destructibles first. The transfer ends early when the destructible
+ * leaves the world or the viewer's range, or the viewer is forgotten;
+ * lrg_mmo_destruction_replicator_resume_transfer() lets a viewer that
+ * comes back go on where it was.
  *
  * Do not call this from a handler of the world's destruction signals.
  *
@@ -437,10 +468,14 @@ lrg_mmo_destruction_replicator_acknowledge (LrgMmoDestructionReplicator  *self,
  * @self: a replicator
  * @viewer_id: a viewer id
  *
- * Drops a disconnected viewer, its baseline, pending page and focus. A
- * client that reconnects starts from the level-load state again
+ * Drops a disconnected viewer, its baseline, pending page, focus,
+ * transfers in parts and what was declared for it
+ * (lrg_mmo_destruction_replicator_set_viewer_protocol(), resume claims).
+ * A client that reconnects starts from the level-load state again
  * (lrg_destruction_world_restore_all() and
- * lrg_mmo_destruction_replica_reset() on its side).
+ * lrg_mmo_destruction_replica_reset() on its side, or
+ * lrg_mmo_destruction_replica_reset_keeping_transfers() when it wants to
+ * go on with a snapshot it has part of).
  *
  * Since: 0.17
  */
@@ -448,6 +483,94 @@ LRG_AVAILABLE_IN_ALL
 void
 lrg_mmo_destruction_replicator_forget (LrgMmoDestructionReplicator *self,
                                        guint64                      viewer_id);
+
+/**
+ * lrg_mmo_destruction_replicator_set_viewer_protocol:
+ * @self: a replicator
+ * @viewer_id: a viewer id (not 0)
+ * @version: the highest page version the viewer's client reads: what
+ *   its replica's lrg_mmo_destruction_replica_get_protocol_version()
+ *   returns, sent by the client in the game's own hello message; for a
+ *   client whose hello does not say (0.24.1 and older), do not call
+ *   this, or pass %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION
+ * @max_transfers: how many snapshot transfers the client keeps open at
+ *   once (its replica's #LrgMmoDestructionReplica:max-open-transfers);
+ *   0 counts as 1, and more than 32 as 32
+ *
+ * Declares what a viewer's client understands. This is the protocol's
+ * version negotiation, and it needs nothing from an old client: a
+ * viewer nothing was declared for is served exactly as with
+ * #LrgMmoDestructionReplicator:split-snapshots off (lone snapshots, no
+ * parts), whatever the property says. With @version at least
+ * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS the viewer is sent
+ * snapshots in parts, one transfer at a time; with at least
+ * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS up to the smaller of
+ * @max_transfers and #LrgMmoDestructionReplicator:max-open-transfers at
+ * a time.
+ *
+ * Call it when the viewer connects, before its first page. A later call
+ * replaces the declaration (transfers it no longer allows end when the
+ * viewer's next page is built);
+ * lrg_mmo_destruction_replicator_forget() drops it.
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_mmo_destruction_replicator_set_viewer_protocol (LrgMmoDestructionReplicator *self,
+                                                    guint64                      viewer_id,
+                                                    guint                        version,
+                                                    guint                        max_transfers);
+
+/**
+ * lrg_mmo_destruction_replicator_resume_transfer:
+ * @self: a replicator
+ * @viewer_id: a viewer id for which parts were declared
+ *   (lrg_mmo_destruction_replicator_set_viewer_protocol())
+ * @id: the destructible whose snapshot the client holds part of
+ * @revision: the revision of that snapshot
+ * @tick: the server tick it was taken at
+ * @total: its size in bytes
+ * @checksum: the 64-bit FNV-1a of the whole snapshot, as its parts
+ *   named it
+ * @received: how many of its bytes the client holds
+ *
+ * Offers to go on with a snapshot transfer that ended early: the values
+ * are what the client's replica reports for an open transfer
+ * (lrg_mmo_destruction_replica_get_transfer_info()), sent in the game's
+ * hello after a reconnect. When the replicator would next start a
+ * transfer of @id for this viewer, and the snapshot the client names is
+ * still the one the destructible's last transfer pinned (the
+ * destructible has not changed and no transfer of it started with other
+ * bytes since: same revision, size and checksum, and a tick a transfer
+ * of those bytes started at), the transfer starts at @received with
+ * those bytes instead of at 0 with a new snapshot.
+ * Otherwise it starts at 0 as always, which makes the replica drop what
+ * it held.
+ *
+ * A claim is a hint from an untrusted client. A wrong one cannot put a
+ * wrong state on the client: the replica checks every part against the
+ * transfer it has open and the assembled snapshot against its checksum.
+ * A claim whose @received is not what the replica holds makes the
+ * replica refuse the page; the client then starts over
+ * (lrg_mmo_destruction_replica_reset() and a forget on this side).
+ *
+ * Returns: %TRUE when the claim was kept (the snapshot is still held
+ *   and nothing of @id is on its way to the viewer); %FALSE when it was
+ *   not, and the transfer will start at offset 0
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_mmo_destruction_replicator_resume_transfer (LrgMmoDestructionReplicator *self,
+                                                guint64                      viewer_id,
+                                                const gchar                 *id,
+                                                guint64                      revision,
+                                                guint64                      tick,
+                                                guint64                      total,
+                                                guint64                      checksum,
+                                                guint64                      received);
 
 /**
  * lrg_mmo_destruction_replicator_get_viewer_revision:

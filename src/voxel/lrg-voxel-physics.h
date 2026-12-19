@@ -311,7 +311,10 @@ lrg_voxel_collider_get_dynamics (LrgVoxelCollider *self);
  * on it alone. What lies on the voxels therefore depends on the voxels
  * only, not on when a chunk was reported: this is what lets a
  * replication snapshot of an #LrgVoxelDestructible with pieces on the
- * ground be continued to the bit by its receiver (set it on both ends).
+ * ground be continued to the bit by its receiver (set it on both ends,
+ * or, since 0.24.2, on neither with
+ * #LrgVoxelDestructible:exact-snapshots on the sending side, see
+ * lrg_voxel_collider_update()).
  *
  * The price is the work at the edit: one triangle build per reported
  * chunk and neighbour whose content changed since it was last built,
@@ -348,9 +351,22 @@ lrg_voxel_collider_get_immediate (LrgVoxelCollider *self);
  * @self: an #LrgVoxelCollider
  * @max_chunks: the most chunks to rebuild (0 for all pending)
  *
- * Rebuilds pending chunks, in chunk key order.
+ * Rebuilds pending chunks, in chunk key order. Every rebuilt chunk gets
+ * a new collision instance and static body, whatever it holds.
  *
- * Returns: the number of chunks rebuilt
+ * A collider that keeps bodies in a dynamics world whose
+ * #LrgVoxelDestructible (over the same voxel world) has saved a
+ * replication snapshot with #LrgVoxelDestructible:exact-snapshots on,
+ * or loaded one saved so by a side in this mode (a version 4 block), is
+ * different from then on (0.24.2): the snapshot rebuilt what was
+ * pending, and after it a pending chunk whose triangles did not change
+ * keeps its body, with the contacts and the sleepers on it, as in
+ * immediate mode. Chunks are still rebuilt here only, in key order and
+ * within @max_chunks. A collider no such snapshot ever touched behaves
+ * as it always did.
+ *
+ * Returns: the number of chunks rebuilt (looked at, since 0.24.2, for a
+ *   collider that keeps unchanged bodies)
  *
  * Since: 0.15
  */

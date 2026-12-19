@@ -94,17 +94,22 @@ lrg_mmo_destruction_replica_get_zone (LrgMmoDestructionReplica *self);
  * back as it was. A refused page changes nothing: not the world, not
  * the revisions, not the sequence.
  *
- * A page of version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS may
- * carry one part of a snapshot sent in parts (0.24.1). A part at offset
- * 0 starts a transfer and drops the one that was open (the replica
- * holds one at a time); a later part must continue the open transfer
- * exactly (same destructible, revision, tick, total size and checksum,
- * at the offset reached), or the page is refused. The parts are only
- * kept; with the last one the snapshot is checked against its checksum
- * and loaded like any snapshot. Until then the destructible, its
- * revision and what may be applied to it are unchanged. A removal or
- * any other update of that destructible, and
- * lrg_mmo_destruction_replica_reset(), drop the open transfer.
+ * A page of version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS
+ * carries one part of a snapshot sent in parts (0.24.1); a page of
+ * version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS (0.24.2)
+ * carries one or more, each of another transfer and in another slot
+ * (below #LrgMmoDestructionReplica:max-open-transfers). A part at offset
+ * 0 starts a transfer and drops what was open in its slot and what was
+ * open for its destructible (in a version 3 page the slot is 0: with
+ * the default of one transfer, the one that was open); a later part
+ * must continue the open transfer of its destructible exactly (same
+ * revision, tick, total size and checksum, at the offset reached), or
+ * the page is refused. The parts are only kept; with the last one the
+ * snapshot is checked against its checksum and loaded like any
+ * snapshot. Until then the destructible, its revision and what may be
+ * applied to it are unchanged. A removal or any other update of that
+ * destructible, and lrg_mmo_destruction_replica_reset(), drop its open
+ * transfer.
  *
  * A page whose sequence was already applied (the acknowledgement was
  * lost and the server sent it again) succeeds without doing anything
@@ -195,8 +200,8 @@ lrg_mmo_destruction_replica_get_server_tick (LrgMmoDestructionReplica *self);
  * lrg_mmo_destruction_replica_reset:
  * @self: a replica
  *
- * Forgets every revision, the last sequence and the parts of a snapshot
- * transfer that was not complete (a reconnect, a server
+ * Forgets every revision, the last sequence and the parts of every
+ * snapshot transfer that was not complete (a reconnect, a server
  * restart, a new stream). The world is not touched: put it back to the
  * level-load state first, with lrg_destruction_world_restore_all() or
  * by loading the level again.
@@ -238,7 +243,10 @@ lrg_mmo_destruction_replica_get_counters (LrgMmoDestructionReplica *self,
  *
  * Reports the snapshot transfer in parts that is open, if any (for a
  * progress display, and to see that a reset dropped it). Nothing of an
- * open transfer has been applied to the world.
+ * open transfer has been applied to the world. With
+ * #LrgMmoDestructionReplica:max-open-transfers above 1 several can be
+ * open: this reports the one in the lowest slot, and
+ * lrg_mmo_destruction_replica_get_transfer_info() each of them.
  *
  * Returns: %TRUE while a transfer is open
  *
@@ -250,5 +258,94 @@ lrg_mmo_destruction_replica_get_transfer (LrgMmoDestructionReplica  *self,
                                           const gchar              **id,
                                           guint64                   *received,
                                           guint64                   *total);
+
+/**
+ * lrg_mmo_destruction_replica_get_protocol_version:
+ * @self: a replica
+ *
+ * The highest page version this replica reads. Put it into the hello
+ * message the game's client sends when it connects, together with
+ * #LrgMmoDestructionReplica:max-open-transfers; the server passes both
+ * to lrg_mmo_destruction_replicator_set_viewer_protocol(). A client
+ * that sends neither (0.24.1 and older) is served pages of version
+ * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION only.
+ *
+ * Returns: %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_mmo_destruction_replica_get_protocol_version (LrgMmoDestructionReplica *self);
+
+/**
+ * lrg_mmo_destruction_replica_get_n_transfers:
+ * @self: a replica
+ *
+ * Returns: how many snapshot transfers in parts are open (at most
+ *   #LrgMmoDestructionReplica:max-open-transfers)
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_mmo_destruction_replica_get_n_transfers (LrgMmoDestructionReplica *self);
+
+/**
+ * lrg_mmo_destruction_replica_get_transfer_info:
+ * @self: a replica
+ * @index: which open transfer, from 0, in the order of their slots
+ * @id: (out) (optional) (transfer none) (nullable): the destructible
+ *   whose snapshot is arriving (owned by the replica, valid until the
+ *   next page or reset), or %NULL
+ * @revision: (out) (optional): the revision of that snapshot
+ * @tick: (out) (optional): the server tick it was taken at
+ * @received: (out) (optional): the bytes kept so far
+ * @total: (out) (optional): the snapshot's size
+ * @checksum: (out) (optional): the 64-bit FNV-1a of the whole snapshot,
+ *   as its parts named it
+ *
+ * Reports one open transfer in full: what a progress display shows, and
+ * what identifies the snapshot to the server. After a reconnect the
+ * client sends these values in its hello, the server passes them to
+ * lrg_mmo_destruction_replicator_resume_transfer(), and the transfer
+ * goes on at @received when the server still holds that snapshot.
+ *
+ * Returns: %TRUE when @index names an open transfer; otherwise %FALSE
+ *   with every output zero
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_mmo_destruction_replica_get_transfer_info (LrgMmoDestructionReplica  *self,
+                                               guint                      index,
+                                               const gchar              **id,
+                                               guint64                   *revision,
+                                               guint64                   *tick,
+                                               guint64                   *received,
+                                               guint64                   *total,
+                                               guint64                   *checksum);
+
+/**
+ * lrg_mmo_destruction_replica_reset_keeping_transfers:
+ * @self: a replica
+ *
+ * lrg_mmo_destruction_replica_reset() without dropping the snapshot
+ * transfers that are open: forgets every revision and the last sequence
+ * (a reconnect to a server that forgot this viewer), and keeps the parts
+ * received so far, so that the server can send the rest
+ * (lrg_mmo_destruction_replica_get_transfer_info(),
+ * lrg_mmo_destruction_replicator_resume_transfer()). The kept bytes
+ * change nothing until their snapshot is complete and passes its
+ * checksum; when the server starts that snapshot anew instead, its
+ * first part replaces them. As for a reset, put the world back to the
+ * level-load state first.
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_mmo_destruction_replica_reset_keeping_transfers (LrgMmoDestructionReplica *self);
 
 G_END_DECLS

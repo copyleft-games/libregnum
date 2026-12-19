@@ -7,8 +7,11 @@
  * LrgMmoDestructionReplica: validates a server page completely, then
  * applies its removals, damage events and snapshots to the client's
  * destruction world, all or nothing, and records the revisions. A
- * snapshot that arrives in parts (0.24.1) is kept in one bounded buffer
+ * snapshot that arrives in parts (0.24.1) is kept in a bounded buffer
  * and loaded, whole, with its last part; until then it changes nothing.
+ * Up to max-open-transfers such buffers exist at once (0.24.2), one per
+ * slot the server names, and they can outlive a reset so that a
+ * reconnecting client goes on with what it has.
  */
 
 #include <string.h>
@@ -23,9 +26,25 @@
 #define MAX_ZONE_LENGTH (128)
 /* most updates, removals and events per update a page may carry */
 #define MAX_PAGE_ENTRIES (65536)
+/* the range of max-open-transfers */
+#define MAX_OPEN_TRANSFERS (32)
 /* 64-bit FNV-1a */
 #define FNV_BASIS (G_GUINT64_CONSTANT (0xcbf29ce484222325))
 #define FNV_PRIME (G_GUINT64_CONSTANT (0x100000001b3))
+
+/* a snapshot that is arriving in parts. At most one per slot and one
+ * per destructible */
+typedef struct
+{
+	gchar      *id;
+	guint       slot;                 /* the server's name for the transfer */
+	gboolean    keep;                 /* during a commit: a part of the page continues it */
+	guint64     revision;
+	guint64     tick;
+	guint64     total;
+	guint64     checksum;             /* FNV-1a of the whole snapshot */
+	GByteArray *data;                 /* the bytes received so far, in order */
+} Incoming;
 
 /* one checked update of the page being applied */
 typedef struct
@@ -46,19 +65,10 @@ typedef struct
 	guint64          part_offset;
 	guint64          part_total;
 	guint64          part_checksum;
+	guint            part_slot;
+	Incoming        *part_incoming;   /* the open transfer it continues (borrowed), or NULL */
 	GBytes          *part_data;       /* this part's slice */
 } Update;
-
-/* the snapshot that is arriving in parts: one at a time */
-typedef struct
-{
-	gchar      *id;
-	guint64     revision;
-	guint64     tick;
-	guint64     total;
-	guint64     checksum;             /* FNV-1a of the whole snapshot */
-	GByteArray *data;                 /* the bytes received so far, in order */
-} Incoming;
 
 /* one damage the page did, reported after the page is in */
 typedef struct
@@ -79,7 +89,8 @@ struct _LrgMmoDestructionReplica
 	guint64              server_tick;
 	guint                max_snapshot_bytes;
 	guint                max_split_snapshot_bytes;
-	Incoming            *incoming;        /* the open transfer in parts, or NULL */
+	guint                max_open_transfers;
+	GPtrArray           *incoming;        /* Incoming*: the open transfers in parts, by slot */
 
 	guint64              pages_applied;
 	guint64              events_applied;
@@ -96,6 +107,7 @@ enum
 	PROP_ZONE,
 	PROP_MAX_SNAPSHOT_BYTES,
 	PROP_MAX_SPLIT_SNAPSHOT_BYTES,
+	PROP_MAX_OPEN_TRANSFERS,
 	N_PROPS
 };
 
@@ -152,6 +164,46 @@ incoming_free (gpointer data)
 	g_free (incoming);
 }
 
+/* find_incoming:
+ * The open transfer of @id, or NULL. */
+static Incoming *
+find_incoming (LrgMmoDestructionReplica *self,
+               const gchar              *id)
+{
+	guint k;
+
+	for (k = 0; k < self->incoming->len; k++)
+	{
+		Incoming *incoming = g_ptr_array_index (self->incoming, k);
+
+		if (strcmp (incoming->id, id) == 0)
+			return incoming;
+	}
+	return NULL;
+}
+
+/* drop_incoming:
+ * Drops the open transfer of @id, if there is one. */
+static void
+drop_incoming (LrgMmoDestructionReplica *self,
+               const gchar              *id)
+{
+	Incoming *incoming = find_incoming (self, id);
+
+	if (incoming != NULL)
+		g_ptr_array_remove (self->incoming, incoming);
+}
+
+static gint
+compare_incoming_slot (gconstpointer a,
+                       gconstpointer b)
+{
+	const Incoming *ia = *(Incoming *const *) a;
+	const Incoming *ib = *(Incoming *const *) b;
+
+	return (ia->slot > ib->slot) - (ia->slot < ib->slot);
+}
+
 /* read_le64:
  * A little-endian u64 at @p (unaligned). */
 static guint64
@@ -193,7 +245,7 @@ lrg_mmo_destruction_replica_finalize (GObject *object)
 	LrgMmoDestructionReplica *self = LRG_MMO_DESTRUCTION_REPLICA (object);
 
 	g_hash_table_unref (self->revisions);
-	g_clear_pointer (&self->incoming, incoming_free);
+	g_ptr_array_unref (self->incoming);
 	g_free (self->zone);
 	G_OBJECT_CLASS (lrg_mmo_destruction_replica_parent_class)->finalize (object);
 }
@@ -212,6 +264,7 @@ lrg_mmo_destruction_replica_get_property (GObject    *object,
 	case PROP_ZONE:               g_value_set_string (value, self->zone); break;
 	case PROP_MAX_SNAPSHOT_BYTES: g_value_set_uint (value, self->max_snapshot_bytes); break;
 	case PROP_MAX_SPLIT_SNAPSHOT_BYTES: g_value_set_uint (value, self->max_split_snapshot_bytes); break;
+	case PROP_MAX_OPEN_TRANSFERS: g_value_set_uint (value, self->max_open_transfers); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -239,6 +292,17 @@ lrg_mmo_destruction_replica_set_property (GObject      *object,
 		break;
 	case PROP_MAX_SPLIT_SNAPSHOT_BYTES:
 		self->max_split_snapshot_bytes = g_value_get_uint (value);
+		break;
+	case PROP_MAX_OPEN_TRANSFERS:
+		{
+			guint k;
+
+			self->max_open_transfers = g_value_get_uint (value);
+			/* what is kept in a slot that no longer exists goes */
+			for (k = self->incoming->len; k > 0; k--)
+				if (((const Incoming *) g_ptr_array_index (self->incoming, k - 1))->slot >= self->max_open_transfers)
+					g_ptr_array_remove_index (self->incoming, k - 1);
+		}
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -297,9 +361,10 @@ lrg_mmo_destruction_replica_class_init (LrgMmoDestructionReplicaClass *klass)
 	 *
 	 * The largest snapshot in bytes that may arrive in parts
 	 * (%LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART); a part that declares
-	 * a larger total is refused with its page. One transfer is open at
-	 * a time, so this is the most the replica keeps of snapshots that
-	 * are not complete. A value below
+	 * a larger total is refused with its page. This is the most the
+	 * replica keeps of one snapshot that is not complete; it keeps up to
+	 * #LrgMmoDestructionReplica:max-open-transfers of them (1 by
+	 * default). A value below
 	 * #LrgMmoDestructionReplica:max-snapshot-bytes acts as that value.
 	 * Keep it at least as large as the server's
 	 * #LrgMmoDestructionReplicator:max-split-snapshot-bytes.
@@ -309,6 +374,28 @@ lrg_mmo_destruction_replica_class_init (LrgMmoDestructionReplicaClass *klass)
 	properties[PROP_MAX_SPLIT_SNAPSHOT_BYTES] =
 		g_param_spec_uint ("max-split-snapshot-bytes", "Max split snapshot bytes",
 		                   "Largest snapshot accepted in parts", 1, 1024 * 1024 * 1024, 64 * 1024 * 1024,
+		                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgMmoDestructionReplica:max-open-transfers:
+	 *
+	 * How many snapshots may be arriving in parts at the same time. A
+	 * part names its transfer's slot (always 0 in a page of version
+	 * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS); a page with a part
+	 * in a slot at or above this value is refused. Together with
+	 * #LrgMmoDestructionReplica:max-split-snapshot-bytes it bounds what
+	 * the replica keeps of incomplete snapshots (the product of the
+	 * two), which is why the default is 1. Send the value to the server
+	 * with the protocol version
+	 * (lrg_mmo_destruction_replicator_set_viewer_protocol()): the server
+	 * then opens no more transfers than the client keeps. Lowering it
+	 * drops what is kept in the slots that go.
+	 *
+	 * Since: 0.24
+	 */
+	properties[PROP_MAX_OPEN_TRANSFERS] =
+		g_param_spec_uint ("max-open-transfers", "Max open transfers",
+		                   "Snapshots that may arrive in parts at once", 1, MAX_OPEN_TRANSFERS, 1,
 		                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -372,6 +459,8 @@ lrg_mmo_destruction_replica_init (LrgMmoDestructionReplica *self)
 	self->revisions = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
 	self->max_snapshot_bytes = 8 * 1024 * 1024;
 	self->max_split_snapshot_bytes = 64 * 1024 * 1024;
+	self->max_open_transfers = 1;
+	self->incoming = g_ptr_array_new_with_free_func (incoming_free);
 }
 
 /* ==========================================================================
@@ -572,9 +661,11 @@ check_update (LrgMmoDestructionReplica  *self,
 		}
 		return update;
 	}
-	if (kind == LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART && version == LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS)
+	if (kind == LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART &&
+	    (version == LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS ||
+	     version == LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS))
 	{
-		const Incoming *incoming = self->incoming;
+		Incoming       *incoming = find_incoming (self, id);
 		guint64         limit = (guint64) MAX (self->max_split_snapshot_bytes, self->max_snapshot_bytes);
 		guint32         magic = 0;
 		guint32         flags = 0;
@@ -597,9 +688,22 @@ check_update (LrgMmoDestructionReplica  *self,
 		total = read_le64 (data + 24);
 		whole = read_le64 (data + 32);
 		len = (guint64) size - LRG_MMO_DESTRUCTION_PART_HEADER_BYTES;
-		if (GUINT32_FROM_LE (magic) != LRG_MMO_DESTRUCTION_PART_MAGIC || flags != 0)
+		/* the u32 after the magic is the transfer's slot. In a version 3
+		 * page there is one transfer and the field is 0 (0.24.1 called it
+		 * flags); in a version 4 page it must name a slot this replica
+		 * has */
+		flags = GUINT32_FROM_LE (flags);
+		if (GUINT32_FROM_LE (magic) != LRG_MMO_DESTRUCTION_PART_MAGIC ||
+		    (version == LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS && flags != 0))
 		{
 			refuse (self, error, G_IO_ERROR_INVALID_DATA, "the snapshot part of '%s' has a bad header", id);
+			return NULL;
+		}
+		if (flags >= self->max_open_transfers)
+		{
+			refuse (self, error, G_IO_ERROR_INVALID_DATA,
+			        "the snapshot part of '%s' is in slot %u; this replica keeps %u transfers",
+			        id, flags, self->max_open_transfers);
 			return NULL;
 		}
 		/* the bound on what is kept: checked on every part, before any
@@ -624,13 +728,15 @@ check_update (LrgMmoDestructionReplica  *self,
 			        id, revision, have);
 			return NULL;
 		}
-		/* a part at offset 0 starts a transfer (and drops the open one:
-		 * the server gave it up). Any other must continue the open
-		 * transfer exactly where it stands: no other destructible,
-		 * revision, tick, size or checksum, no gap, no overlap, no part
-		 * twice */
+		/* a part at offset 0 starts a transfer (and drops what was open
+		 * in its slot or for its destructible: the server gave that up).
+		 * Any other must continue the open transfer of this destructible
+		 * exactly where it stands: no other revision, tick, size or
+		 * checksum, no gap, no overlap, no part twice. Its slot may
+		 * differ from the one the bytes arrived in: after a reconnect
+		 * the server numbers its transfers anew */
 		if (offset != 0 &&
-		    (incoming == NULL || strcmp (incoming->id, id) != 0 || incoming->revision != revision ||
+		    (incoming == NULL || incoming->revision != revision ||
 		     incoming->tick != part_tick || incoming->total != total || incoming->checksum != whole ||
 		     (guint64) incoming->data->len != offset))
 		{
@@ -648,6 +754,8 @@ check_update (LrgMmoDestructionReplica  *self,
 		update->part_offset = offset;
 		update->part_total = total;
 		update->part_checksum = whole;
+		update->part_slot = flags;
+		update->part_incoming = offset != 0 ? incoming : NULL;
 		update->part_data = g_bytes_new_from_bytes (payload, LRG_MMO_DESTRUCTION_PART_HEADER_BYTES, (gsize) len);
 		if (offset + len == total)
 		{
@@ -696,6 +804,7 @@ lrg_mmo_destruction_replica_apply_page (LrgMmoDestructionReplica  *self,
 	gsize                 n_removals;
 	gsize                 i;
 	guint                 n_parts = 0;
+	guint32               slots_seen = 0;
 	guint                 k;
 
 	g_return_val_if_fail (LRG_IS_MMO_DESTRUCTION_REPLICA (self), FALSE);
@@ -717,8 +826,10 @@ lrg_mmo_destruction_replica_apply_page (LrgMmoDestructionReplica  *self,
 		               LRG_MMO_DESTRUCTION_PAGE_TYPE);
 	g_variant_get (page, "(u&stt@a(sytttay)@as)", &version, &zone, &page_sequence, &server_tick,
 	               &updates_v, &removals_v);
-	/* version 3 is version 2 with exactly one snapshot-part update */
-	if (version != LRG_MMO_DESTRUCTION_PROTOCOL_VERSION && version != LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS)
+	/* version 3 is version 2 with exactly one snapshot-part update;
+	 * version 4 is version 3 with one or more, each in a slot of its own */
+	if (version != LRG_MMO_DESTRUCTION_PROTOCOL_VERSION && version != LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS &&
+	    version != LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS)
 		return refuse (self, error, G_IO_ERROR_INVALID_DATA, "protocol version %u is not supported", version);
 	if (strcmp (zone, self->zone) != 0)
 		return refuse (self, error, G_IO_ERROR_INVALID_DATA, "the page is for another zone");
@@ -755,13 +866,21 @@ lrg_mmo_destruction_replica_apply_page (LrgMmoDestructionReplica  *self,
 		if (update == NULL)
 			return FALSE;
 		g_ptr_array_add (updates, update);
-		/* one transfer is open at a time, so one part a page */
-		if (update->part && n_parts++ > 0)
+		if (!update->part)
+			continue;
+		/* version 3: one transfer is open at a time, so one part a page.
+		 * Version 4: one part per slot (slots are below 32, checked with
+		 * the part) */
+		if (n_parts++ > 0 && version == LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS)
 			return refuse (self, error, G_IO_ERROR_INVALID_DATA, "the page carries more than one snapshot part");
+		if ((slots_seen & ((guint32) 1 << update->part_slot)) != 0)
+			return refuse (self, error, G_IO_ERROR_INVALID_DATA, "the page carries two snapshot parts in slot %u",
+			               update->part_slot);
+		slots_seen |= (guint32) 1 << update->part_slot;
 	}
-	/* version 3 says "this page carries a snapshot part" and nothing
-	 * else: without one it is not a page any server builds */
-	if (version == LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS && n_parts == 0)
+	/* versions 3 and 4 say "this page carries a snapshot part" and
+	 * nothing else: without one it is not a page any server builds */
+	if (version != LRG_MMO_DESTRUCTION_PROTOCOL_VERSION && n_parts == 0)
 		return refuse (self, error, G_IO_ERROR_INVALID_DATA, "protocol version %u without a snapshot part", version);
 
 	/* ---- 2. apply the updates; a failure puts everything back ---- */
@@ -813,8 +932,38 @@ lrg_mmo_destruction_replica_apply_page (LrgMmoDestructionReplica  *self,
 		g_variant_get_child (removals_v, i, "&s", &id);
 		g_hash_table_remove (self->revisions, id);
 		/* what arrived of its snapshot is of no use any more */
-		if (self->incoming != NULL && strcmp (self->incoming->id, id) == 0)
-			g_clear_pointer (&self->incoming, incoming_free);
+		drop_incoming (self, id);
+	}
+	if (n_parts != 0)
+	{
+		/* the page's parts decide what is kept. In two steps, so that
+		 * the result does not depend on the order of the parts: first
+		 * the transfers a part continues are marked; then every other
+		 * transfer that sits in a slot a part names, or is of a
+		 * destructible a part names, goes (the server gave it up and
+		 * uses the slot, or starts that destructible's snapshot anew) */
+		for (k = 0; k < updates->len; k++)
+		{
+			const Update *update = g_ptr_array_index (updates, k);
+
+			if (update->part && update->part_incoming != NULL)
+				update->part_incoming->keep = TRUE;
+		}
+		for (k = 0; k < updates->len; k++)
+		{
+			const Update *update = g_ptr_array_index (updates, k);
+			guint         j;
+
+			if (!update->part)
+				continue;
+			for (j = self->incoming->len; j > 0; j--)
+			{
+				const Incoming *incoming = g_ptr_array_index (self->incoming, j - 1);
+
+				if (!incoming->keep && (incoming->slot == update->part_slot || strcmp (incoming->id, update->id) == 0))
+					g_ptr_array_remove_index (self->incoming, j - 1);
+			}
+		}
 	}
 	for (k = 0; k < updates->len; k++)
 	{
@@ -826,27 +975,32 @@ lrg_mmo_destruction_replica_apply_page (LrgMmoDestructionReplica  *self,
 			gsize         len = 0;
 			const guint8 *slice = g_bytes_get_data (update->part_data, &len);
 
-			/* keep the part: a first part opens the transfer (and drops
-			 * one the server gave up), a later one extends it */
-			if (update->part_offset == 0)
+			Incoming     *incoming = update->part_incoming;
+
+			/* keep the part: a first part opens the transfer (what it
+			 * replaces went above), a later one extends it, in the slot
+			 * the server has it in now */
+			if (incoming == NULL)
 			{
-				g_clear_pointer (&self->incoming, incoming_free);
-				self->incoming = g_new0 (Incoming, 1);
-				self->incoming->id = g_strdup (update->id);
-				self->incoming->revision = update->revision;
-				self->incoming->tick = update->part_tick;
-				self->incoming->total = update->part_total;
-				self->incoming->checksum = update->part_checksum;
-				self->incoming->data = g_byte_array_new ();
+				incoming = g_new0 (Incoming, 1);
+				incoming->id = g_strdup (update->id);
+				incoming->revision = update->revision;
+				incoming->tick = update->part_tick;
+				incoming->total = update->part_total;
+				incoming->checksum = update->part_checksum;
+				incoming->data = g_byte_array_new ();
+				g_ptr_array_add (self->incoming, incoming);
 			}
-			g_byte_array_append (self->incoming->data, slice, (guint) len);
+			incoming->slot = update->part_slot;
+			incoming->keep = FALSE;
+			g_byte_array_append (incoming->data, slice, (guint) len);
 			continue;
 		}
 		/* an update that changed the destructible (events, a snapshot,
-		 * the last part) ends a transfer of it; a complete transfer of
-		 * one part also drops whichever was open, as its first part does */
-		if (self->incoming != NULL && (update->part || strcmp (self->incoming->id, update->id) == 0))
-			g_clear_pointer (&self->incoming, incoming_free);
+		 * the last part) ends a transfer of it (a complete transfer of
+		 * one part dropped what was in its slot above, as a first part
+		 * does) */
+		drop_incoming (self, update->id);
 		revision = g_new (guint64, 1);
 		*revision = update->revision;
 		g_hash_table_replace (self->revisions, g_strdup (update->id), revision);
@@ -855,6 +1009,9 @@ lrg_mmo_destruction_replica_apply_page (LrgMmoDestructionReplica  *self,
 		else
 			self->events_applied += update->events->len;
 	}
+	/* enumeration order: by slot */
+	if (n_parts != 0)
+		g_ptr_array_sort (self->incoming, compare_incoming_slot);
 	self->last_sequence = page_sequence;
 	self->server_tick = server_tick;
 	self->pages_applied++;
@@ -978,9 +1135,67 @@ lrg_mmo_destruction_replica_reset (LrgMmoDestructionReplica *self)
 	g_return_if_fail (LRG_IS_MMO_DESTRUCTION_REPLICA (self));
 
 	g_hash_table_remove_all (self->revisions);
-	g_clear_pointer (&self->incoming, incoming_free);
+	g_ptr_array_set_size (self->incoming, 0);
 	self->last_sequence = 0;
 	self->server_tick = 0;
+}
+
+void
+lrg_mmo_destruction_replica_reset_keeping_transfers (LrgMmoDestructionReplica *self)
+{
+	g_return_if_fail (LRG_IS_MMO_DESTRUCTION_REPLICA (self));
+
+	/* the bytes of an incomplete snapshot do not depend on anything
+	 * else this replica holds: they are a slice of a block that names
+	 * itself (revision, tick, size, checksum) and is checked whole
+	 * before it is loaded */
+	g_hash_table_remove_all (self->revisions);
+	self->last_sequence = 0;
+	self->server_tick = 0;
+}
+
+guint
+lrg_mmo_destruction_replica_get_protocol_version (LrgMmoDestructionReplica *self)
+{
+	g_return_val_if_fail (LRG_IS_MMO_DESTRUCTION_REPLICA (self), 0);
+	return LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS;
+}
+
+guint
+lrg_mmo_destruction_replica_get_n_transfers (LrgMmoDestructionReplica *self)
+{
+	g_return_val_if_fail (LRG_IS_MMO_DESTRUCTION_REPLICA (self), 0);
+	return self->incoming->len;
+}
+
+gboolean
+lrg_mmo_destruction_replica_get_transfer_info (LrgMmoDestructionReplica  *self,
+                                               guint                      index,
+                                               const gchar              **id,
+                                               guint64                   *revision,
+                                               guint64                   *tick,
+                                               guint64                   *received,
+                                               guint64                   *total,
+                                               guint64                   *checksum)
+{
+	const Incoming *incoming;
+
+	g_return_val_if_fail (LRG_IS_MMO_DESTRUCTION_REPLICA (self), FALSE);
+
+	incoming = index < self->incoming->len ? g_ptr_array_index (self->incoming, index) : NULL;
+	if (id != NULL)
+		*id = incoming != NULL ? incoming->id : NULL;
+	if (revision != NULL)
+		*revision = incoming != NULL ? incoming->revision : 0;
+	if (tick != NULL)
+		*tick = incoming != NULL ? incoming->tick : 0;
+	if (received != NULL)
+		*received = incoming != NULL ? (guint64) incoming->data->len : 0;
+	if (total != NULL)
+		*total = incoming != NULL ? incoming->total : 0;
+	if (checksum != NULL)
+		*checksum = incoming != NULL ? incoming->checksum : 0;
+	return incoming != NULL;
 }
 
 gboolean
@@ -991,13 +1206,9 @@ lrg_mmo_destruction_replica_get_transfer (LrgMmoDestructionReplica  *self,
 {
 	g_return_val_if_fail (LRG_IS_MMO_DESTRUCTION_REPLICA (self), FALSE);
 
-	if (id != NULL)
-		*id = self->incoming != NULL ? self->incoming->id : NULL;
-	if (received != NULL)
-		*received = self->incoming != NULL ? (guint64) self->incoming->data->len : 0;
-	if (total != NULL)
-		*total = self->incoming != NULL ? self->incoming->total : 0;
-	return self->incoming != NULL;
+	/* the first open transfer (the one in the lowest slot): with the
+	 * default of one transfer at a time, the open transfer */
+	return lrg_mmo_destruction_replica_get_transfer_info (self, 0, id, NULL, NULL, received, total, NULL);
 }
 
 void

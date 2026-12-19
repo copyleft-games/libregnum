@@ -140,6 +140,7 @@ struct _LrgVoxelDestructible
 	gdouble                 debris_lifetime;
 	gdouble                 settle_time;
 	gint                    floor_y;
+	gboolean                exact_snapshots;  /* see the property; not state */
 };
 
 enum
@@ -156,6 +157,7 @@ enum
 	PROP_DEBRIS_LIFETIME,
 	PROP_SETTLE_TIME,
 	PROP_FLOOR_Y,
+	PROP_EXACT_SNAPSHOTS,
 	N_PROPS
 };
 
@@ -1122,6 +1124,9 @@ lrg_voxel_destructible_get_property (GObject    *object,
 	case PROP_FLOOR_Y:
 		g_value_set_int (value, self->floor_y);
 		break;
+	case PROP_EXACT_SNAPSHOTS:
+		g_value_set_boolean (value, self->exact_snapshots);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1169,6 +1174,9 @@ lrg_voxel_destructible_set_property (GObject      *object,
 		break;
 	case PROP_FLOOR_Y:
 		self->floor_y = g_value_get_int (value);
+		break;
+	case PROP_EXACT_SNAPSHOTS:
+		self->exact_snapshots = g_value_get_boolean (value);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1279,6 +1287,34 @@ lrg_voxel_destructible_class_init (LrgVoxelDestructibleClass *klass)
 	 * Since: 0.16
 	 */
 	properties[PROP_FLOOR_Y] = g_param_spec_int ("floor-y", NULL, NULL, G_MININT, G_MAXINT, 0, rw);
+	/**
+	 * LrgVoxelDestructible:exact-snapshots:
+	 *
+	 * What lrg_destructible_save_snapshot() writes about the solver.
+	 *
+	 * %FALSE (the default): exactly what 0.24.1 wrote. Version 2 with
+	 * nothing in flight; version 3 with a piece in flight in a dynamics
+	 * world that holds anything else, listing the chunk bodies of
+	 * immediate-mode colliders only. Saving touches no collider.
+	 *
+	 * %TRUE: a late joiner equals this side also when it joins at rest,
+	 * and also when both ends' #LrgVoxelCollider are in the default
+	 * mode. The block then carries the solver order whenever the
+	 * dynamics world holds anything besides this object's pieces
+	 * (version 3 with no pose when nothing is in flight); with a
+	 * collider in the default mode over the same voxel world it is
+	 * version 4, which lists that collider's chunk bodies, and saving
+	 * rebuilds what that collider has waiting and makes it keep
+	 * unchanged bodies from then on. Clients older than 0.24.1 refuse
+	 * version 3, clients older than 0.24.2 refuse version 4: set it
+	 * when every client can read what it writes.
+	 *
+	 * Loading does not depend on it: every version is read whatever
+	 * the receiver's own setting. Not part of the state.
+	 *
+	 * Since: 0.24
+	 */
+	properties[PROP_EXACT_SNAPSHOTS] = g_param_spec_boolean ("exact-snapshots", NULL, NULL, FALSE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1918,7 +1954,7 @@ vd_detach (LrgDestructible     *d,
 	g_clear_object (&self->dynamics);
 }
 
-/* --- snapshot (0.17; version 2 in 0.18.1, version 3 in 0.24.1): defined in the snapshot block at the end of the file --- */
+/* --- snapshot (0.17; version 2 in 0.18.1, version 3 in 0.24.1, version 4 in 0.24.2): defined in the snapshot block at the end of the file --- */
 static GBytes  *vd_save_snapshot (LrgDestructible *d);
 static gboolean vd_load_snapshot (LrgDestructible *d, GBytes *bytes, GError **error);
 
@@ -2570,19 +2606,54 @@ lrg_voxel_destructible_sim_stateful_init (LrgSimStatefulInterface *iface)
  * anything is touched and loaded last, when every piece is where it was
  * and rests as it did.
  *
- * Version 3 is written exactly when there is a contact state to carry:
- * a piece in flight in a dynamics world that holds anything else (a
+ * Version 3 is written (LrgVoxelDestructible:exact-snapshots off, the
+ * default) exactly when there is a contact state of pieces to carry: a
+ * piece in flight in a dynamics world that holds anything else (a
  * collider's chunks, a ground, another owner's bodies) or any manifold.
  * A snapshot without one (no piece in flight, or pieces alone in a
  * world with nothing to land on) is the version 2 block, byte for byte
  * what 0.18.1 to 0.24.0 wrote, and versions 1 and 2 load as they always
- * did (their pieces start cold).
+ * did (their pieces start cold). Saving and loading these touch no
+ * collider.
+ *
+ * With exact-snapshots on (0.24.2) two things 0.24.1 left open are
+ * carried:
+ *
+ *   - the order at rest. A snapshot taken with nothing in flight
+ *     carried no solver order, and a piece the same event made on both
+ *     sides afterwards got each side's own slot: other pairs' A and B,
+ *     another solve order. The contacts block is now written whenever
+ *     the dynamics world holds anything besides this object's pieces,
+ *     or any manifold; with nothing in flight it is the chunk list and
+ *     the contact state of the listed chunk bodies: their ranks, the
+ *     slot allocator, the sleep group counter and the step clock. A
+ *     world that holds nothing else still writes version 2;
+ *   - colliders in the default (queued) mode. Saving brings every such
+ *     collider of this voxel world in this dynamics world up to date
+ *     (what is pending is rebuilt now) and makes it keep unchanged
+ *     bodies from then on (lrg_voxel_collider_prepare_snapshot()), and
+ *     the block is version 4: version 3 whose contacts block starts
+ *     with a mark (u32 "LRVQ") and lists that collider's chunk bodies.
+ *     Loading a version 4 block does the same to the receiver's
+ *     collider, before the chunks go in and again after, before the
+ *     contact state does. That is what 0.24.1 asked hosts to do by
+ *     hand. A version 4 block on a side whose collider is not in the
+ *     default mode loads without its contact state, as a version 3
+ *     block with listed chunks does on a side whose collider is.
+ *
+ * Loading does not look at the property: a receiver reads versions 1 to
+ * 4 whatever its own setting, and only a version 4 block touches a
+ * collider.
  * ========================================================================== */
 
 #define SNAPSHOT_MAGIC       (0x5356524cu)   /* "LRVS", little-endian */
 #define SNAPSHOT_VERSION_1   (1u)            /* 0.18.0: the whole voxel world state */
 #define SNAPSHOT_VERSION     (2u)            /* 0.18.1: the chunks this object edited */
 #define SNAPSHOT_VERSION_3   (3u)            /* 0.24.1: version 2 + the pieces' contact state */
+#define SNAPSHOT_VERSION_4   (4u)            /* 0.24.2: version 3 with the chunk bodies of a queued collider */
+/* what a version 4 contacts block starts with: the chunk bodies it lists
+ * are those of an LrgVoxelCollider in the default (queued) mode */
+#define SNAPSHOT_QUEUED_MARK (0x5156524cu)   /* "LRVQ", little-endian */
 #define SNAPSHOT_POSE_BYTES  (28u)           /* 7 floats */
 /* the most chunks a snapshot may name (2^31 voxels of edited world) */
 #define SNAPSHOT_MAX_CHUNKS  (65536u)
@@ -2639,10 +2710,16 @@ stateful_bytes (LrgSimStateful *stateful)
  * the two sides. Listed, it has the sender's rank. Only chunks this
  * object changed can be in that case, and only an immediate-mode
  * collider's bodies are a function of the voxels alone, hence the same
- * list on both sides. */
+ * list on both sides.
+ *
+ * With @queued (version 4, 0.24.2) the chunk bodies are those of a
+ * collider in the default mode that lrg_voxel_collider_prepare_snapshot()
+ * brought up to date: from then on its bodies too are a function of the
+ * voxels, replaced only when their triangles change. */
 static GArray *
 snapshot_contact_bodies (LrgVoxelDestructible *self,
-                         GArray               *statics)
+                         GArray               *statics,
+                         gboolean              queued)
 {
 	static const gint  offsets[7][3] = {
 		{ 0, 0, 0 }, { -1, 0, 0 }, { 1, 0, 0 }, { 0, -1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 }
@@ -2687,7 +2764,8 @@ snapshot_contact_bodies (LrgVoxelDestructible *self,
 
 		if (i > 0 && key == g_array_index (keys, gint64, i - 1))
 			continue;
-		if (!lrg_voxel_collider_find_chunk_body (self->dynamics, self->world, key, &id))
+		if (queued ? !lrg_voxel_collider_find_queued_chunk_body (self->dynamics, self->world, key, &id)
+		           : !lrg_voxel_collider_find_chunk_body (self->dynamics, self->world, key, &id))
 			continue;
 		g_array_append_val (ids, id);
 		g_array_append_val (statics, key);
@@ -2696,33 +2774,64 @@ snapshot_contact_bodies (LrgVoxelDestructible *self,
 }
 
 /* snapshot_save_contacts:
- * The contacts block (version 3): the chunks whose static bodies are
- * listed (u32 count, then i32 x, y, z each, in the order of the edited
- * set), then the dynamics world's contact state of the pieces in flight
- * and those bodies. An empty array when there is none to carry: no
- * dynamics world, no piece in flight, or pieces that are alone in their
- * dynamics world and touch nothing (no ground, no collider, no other
- * body, no manifold: there is nothing for them to land on, and such a
- * snapshot stays the version 2 block 0.18.1 to 0.24.0 wrote). */
+ * The contacts block (versions 3 and 4), or an empty array when the
+ * snapshot is the version 2 block; *@version says which.
+ *
+ * Without @exact (LrgVoxelDestructible:exact-snapshots off, and every
+ * copy kept to undo a load): exactly what 0.24.1 wrote. No block
+ * without a dynamics world, with nothing in flight, or with pieces that
+ * are alone in their dynamics world and touch nothing. Otherwise
+ * version 3: the chunks whose static bodies are listed (u32 count, then
+ * i32 x, y, z each, in the order of the edited set; those of
+ * immediate-mode colliders only), then the dynamics world's contact
+ * state of the pieces in flight and those bodies. No collider is
+ * touched.
+ *
+ * With @exact (0.24.2):
+ *
+ *   - the block is written whenever the dynamics world holds anything
+ *     besides this object's pieces, or any manifold, also with nothing
+ *     in flight. The contact state of no piece is still the order: the
+ *     listed chunk bodies' ranks, the slot allocator that ranks every
+ *     body made later, the sleep group counter and the remainder of
+ *     the step clock, without which a piece the same event makes on
+ *     both sides afterwards is solved in another order on each;
+ *   - colliders in the default mode are brought up to date first
+ *     (lrg_voxel_collider_prepare_snapshot()), and when there is one
+ *     the block is version 4: it starts with SNAPSHOT_QUEUED_MARK and
+ *     lists that collider's chunk bodies. The mark is what tells a
+ *     receiver to bring its own collider into the same state; a
+ *     version 3 block never touches one. */
 static GByteArray *
-snapshot_save_contacts (LrgVoxelDestructible *self)
+snapshot_save_contacts (LrgVoxelDestructible *self,
+                        gboolean              exact,
+                        guint32              *version)
 {
 	GByteArray                *contacts = g_byte_array_new ();
 	g_autoptr(LrgStateBuffer)  head = NULL;
 	g_autoptr(GArray)          statics = NULL;
 	g_autoptr(GArray)          ids = NULL;
+	gboolean                   queued = FALSE;
 	const guint8              *data;
 	gsize                      size = 0;
 	guint                      i;
 
-	if (self->dynamics == NULL || self->debris->len == 0)
+	*version = SNAPSHOT_VERSION;
+	if (self->dynamics == NULL || (!exact && self->debris->len == 0))
 		return contacts;
+	/* before the world is looked at: a queued collider that has not
+	 * built its bodies yet holds none, and the world would look empty */
+	if (exact)
+		queued = lrg_voxel_collider_prepare_snapshot (self->dynamics, self->world, TRUE) ==
+		         LRG_VOXEL_COLLIDER_BODIES_QUEUED;
 	if (lrg_dynamics_world_get_body_count (self->dynamics) == self->debris->len &&
 	    lrg_dynamics_world_get_manifold_count (self->dynamics) == 0)
 		return contacts;
 	statics = g_array_new (FALSE, FALSE, sizeof (gint64));
-	ids = snapshot_contact_bodies (self, statics);
+	ids = snapshot_contact_bodies (self, statics, queued);
 	head = lrg_state_buffer_new ();
+	if (queued)
+		lrg_state_buffer_write_uint32 (head, SNAPSHOT_QUEUED_MARK);
 	lrg_state_buffer_write_uint32 (head, statics->len);
 	for (i = 0; i < statics->len; i++)
 	{
@@ -2739,7 +2848,11 @@ snapshot_save_contacts (LrgVoxelDestructible *self)
 	 * function NULL): the host's or another owner's bodies, a ground */
 	if (!lrg_dyn_save_contact_state (self->dynamics, (const guint *) (gpointer) ids->data, ids->len, NULL, NULL,
 	                                 contacts))
+	{
 		g_byte_array_set_size (contacts, 0);
+		return contacts;
+	}
+	*version = queued ? SNAPSHOT_VERSION_4 : SNAPSHOT_VERSION_3;
 	return contacts;
 }
 
@@ -2788,19 +2901,37 @@ contacts_split (const guint8  *data,
 	return TRUE;
 }
 
+/* contacts_mark:
+ * The first u32 of a block of at least four bytes. */
+static guint32
+contacts_mark (const guint8 *data)
+{
+	return (guint32) data[0] | ((guint32) data[1] << 8) | ((guint32) data[2] << 16) | ((guint32) data[3] << 24);
+}
+
 /* contacts_check:
- * Whether a contacts block is well formed for @n_pieces pieces: its
- * chunk list, and the contact state by the dynamics world's own checker
- * for the pieces and the listed chunk bodies. Touches nothing. */
+ * Whether a contacts block is well formed for @n_pieces pieces: with
+ * @queued (version 4) its mark, then its chunk list, and the contact
+ * state by the dynamics world's own checker for the pieces and the
+ * listed chunk bodies. Touches nothing. */
 static gboolean
 contacts_check (const guint8 *data,
                 gsize         size,
-                guint         n_pieces)
+                guint         n_pieces,
+                gboolean      queued)
 {
 	g_autoptr(GArray)  statics = g_array_new (FALSE, FALSE, sizeof (gint64));
 	const guint8      *state = NULL;
 	gsize              state_size = 0;
 
+	if (queued)
+	{
+		/* version 4: the mark, then the version 3 layout */
+		if (size < 4 || contacts_mark (data) != SNAPSHOT_QUEUED_MARK)
+			return FALSE;
+		data += 4;
+		size -= 4;
+	}
 	return contacts_split (data, size, statics, &state, &state_size) &&
 	       lrg_dyn_check_contact_state (state, state_size, n_pieces + statics->len);
 }
@@ -2810,16 +2941,21 @@ contacts_check (const guint8 *data,
  * the @n_pieces pieces it was saved for, at their exact poses, with
  * their velocities and rest. This side's list is made the way the
  * sender made its own; when the two do not name the same chunk bodies
- * (this side has no immediate-mode collider and the sender had one, or
- * the other way round, or a chunk has geometry on one side only) the
- * snapshot is still good and the pieces start cold, as after a version
- * 2 block. %TRUE too when there is nothing to do (no bytes, no dynamics
- * world). */
+ * the snapshot is still good and the pieces start cold, as after a
+ * version 2 block: one side's collider is in immediate mode and the
+ * other's is not, or a chunk has geometry on one side only. %TRUE too
+ * when there is nothing to do (no bytes, no dynamics world).
+ *
+ * @queued: the block is version 4 (it starts with the mark and lists a
+ * queued collider's bodies); the caller has brought this side's queued
+ * colliders up to date and says with @mine_queued whether there is one. */
 static gboolean
 snapshot_load_contacts (LrgVoxelDestructible *self,
                         const guint8         *data,
                         gsize                 size,
-                        guint                 n_pieces)
+                        guint                 n_pieces,
+                        gboolean              queued,
+                        gboolean              mine_queued)
 {
 	g_autoptr(GArray)  theirs = g_array_new (FALSE, FALSE, sizeof (gint64));
 	g_autoptr(GArray)  mine = g_array_new (FALSE, FALSE, sizeof (gint64));
@@ -2829,9 +2965,22 @@ snapshot_load_contacts (LrgVoxelDestructible *self,
 
 	if (self->dynamics == NULL || data == NULL || size == 0)
 		return TRUE;
+	if (queued)
+	{
+		if (size < 4 || contacts_mark (data) != SNAPSHOT_QUEUED_MARK)
+			return FALSE;
+		data += 4;
+		size -= 4;
+	}
 	if (self->debris->len != n_pieces || !contacts_split (data, size, theirs, &state, &state_size))
 		return FALSE;
-	ids = snapshot_contact_bodies (self, mine);
+	if (queued && !mine_queued)
+	{
+		lrg_debug (LRG_LOG_DOMAIN_DESTRUCTION, "voxel destruction snapshot: the sender's collider is in the default mode "
+		           "and this side's is not; the pieces start without their contact state");
+		return TRUE;
+	}
+	ids = snapshot_contact_bodies (self, mine, queued);
 	if (mine->len != theirs->len ||
 	    (mine->len > 0 && memcmp (mine->data, theirs->data, (gsize) mine->len * sizeof (gint64)) != 0))
 	{
@@ -2922,10 +3071,13 @@ adopt_modified (LrgVoxelDestructible *self)
 	self->edited_last_valid = FALSE;
 }
 
+/* snapshot_save:
+ * The block as it is written now: version 2, 3 or 4 (see
+ * snapshot_save_contacts(), also for @exact). */
 static GBytes *
-vd_save_snapshot (LrgDestructible *d)
+snapshot_save (LrgVoxelDestructible *self,
+               gboolean              exact)
 {
-	LrgVoxelDestructible      *self = LRG_VOXEL_DESTRUCTIBLE (d);
 	g_autoptr(LrgStateBuffer)  buffer = lrg_state_buffer_new ();
 	g_autoptr(LrgStateBuffer)  chunks = lrg_state_buffer_new ();
 	g_autoptr(GBytes)          own = stateful_bytes (LRG_SIM_STATEFUL (self));
@@ -2933,16 +3085,17 @@ vd_save_snapshot (LrgDestructible *d)
 	g_autoptr(GArray)          keys = NULL;
 	const guint8              *data;
 	gsize                      size = 0;
+	guint32                    version = SNAPSHOT_VERSION;
 	guint                      i;
 
 	adopt_modified (self);
 	/* after the set is what it will be saved as: the block lists chunk
 	 * bodies by it */
-	contacts = snapshot_save_contacts (self);
+	contacts = snapshot_save_contacts (self, exact, &version);
 	lrg_state_buffer_write_uint32 (buffer, SNAPSHOT_MAGIC);
-	/* version 3 exactly when there is a contact state to carry; without
-	 * one the block is the version 2 block, byte for byte */
-	lrg_state_buffer_write_uint32 (buffer, contacts->len > 0 ? SNAPSHOT_VERSION_3 : SNAPSHOT_VERSION);
+	/* version 3 or 4 exactly when there is a contact state to carry;
+	 * without one the block is the version 2 block, byte for byte */
+	lrg_state_buffer_write_uint32 (buffer, version);
 	data = g_bytes_get_data (own, &size);
 	lrg_state_buffer_write_data (buffer, data, size);
 
@@ -2972,8 +3125,16 @@ vd_save_snapshot (LrgDestructible *d)
 	}
 	data = lrg_state_buffer_get_data (chunks, &size);
 	lrg_state_buffer_write_data (buffer, data, size);
-	snapshot_write_tail (self, buffer, contacts->len > 0 ? contacts : NULL);
+	snapshot_write_tail (self, buffer, version != SNAPSHOT_VERSION ? contacts : NULL);
 	return lrg_state_buffer_to_bytes (buffer);
+}
+
+static GBytes *
+vd_save_snapshot (LrgDestructible *d)
+{
+	LrgVoxelDestructible *self = LRG_VOXEL_DESTRUCTIBLE (d);
+
+	return snapshot_save (self, self->exact_snapshots);
 }
 
 /* SetCopy:
@@ -3059,7 +3220,7 @@ snapshot_undo (LrgVoxelDestructible *self,
 	set_copy_restore (self, copy);
 	/* with the set back: the block lists chunk bodies by it */
 	if (contacts != NULL && contacts->len > 0)
-		snapshot_load_contacts (self, contacts->data, contacts->len, self->debris->len);
+		snapshot_load_contacts (self, contacts->data, contacts->len, self->debris->len, FALSE, FALSE);
 }
 
 /* snapshot_read_poses:
@@ -3073,7 +3234,8 @@ snapshot_undo (LrgVoxelDestructible *self,
 static gfloat *
 snapshot_read_poses (LrgStateBuffer  *buffer,
                      guint32         *n_poses,
-                     GBytes         **contacts)
+                     GBytes         **contacts,
+                     gboolean         queued)
 {
 	g_autofree gfloat *poses = NULL;
 	guint              i;
@@ -3110,7 +3272,10 @@ snapshot_read_poses (LrgStateBuffer  *buffer,
 		if (block == NULL || !lrg_state_buffer_check (buffer, NULL))
 			return NULL;
 		data = g_bytes_get_data (block, &size);
-		if (size > 0 && !contacts_check (data, size, *n_poses))
+		/* a version 4 block always has its mark; an empty version 3 block
+		 * is "no contact state" */
+		if (queued ? !contacts_check (data, size, *n_poses, TRUE)
+		           : (size > 0 && !contacts_check (data, size, *n_poses, FALSE)))
 			return NULL;
 		*contacts = g_steal_pointer (&block);
 	}
@@ -3186,12 +3351,13 @@ snapshot_load_v1 (LrgVoxelDestructible  *self,
 	g_autofree gfloat         *poses = NULL;
 	SetCopy                   *copy = NULL;
 	guint32                    n_poses = 0;
+	guint32                    undo_version = 0;
 
 	own = lrg_state_buffer_read_data (buffer);
 	voxels = lrg_state_buffer_read_data (buffer);
 	if (own == NULL || voxels == NULL)
 		goto corrupt;
-	poses = snapshot_read_poses (buffer, &n_poses, NULL);
+	poses = snapshot_read_poses (buffer, &n_poses, NULL, FALSE);
 	if (poses == NULL)
 		goto corrupt;
 
@@ -3200,7 +3366,7 @@ snapshot_load_v1 (LrgVoxelDestructible  *self,
 		/* the version 1 undo block has no contacts block: the contact
 		 * state of the pieces of now is kept beside it */
 		undo = snapshot_save_v1 (self);
-		undo_contacts = snapshot_save_contacts (self);
+		undo_contacts = snapshot_save_contacts (self, FALSE, &undo_version);
 		copy = set_copy_new (self);
 	}
 	voxel_buffer = lrg_state_buffer_new_from_bytes (voxels);
@@ -3381,16 +3547,19 @@ snapshot_apply_chunks (LrgVoxelDestructible *self,
 }
 
 /* snapshot_load_v2:
- * A 0.18.1 block (version 2) or, with @with_contacts, a 0.24.1 block
- * (version 3: the same and a contacts block). @buffer stands after the
- * version. */
+ * A 0.18.1 block (@version 2), a 0.24.1 block (3: the same and a
+ * contacts block) or a 0.24.2 block (4: the contacts block starts with
+ * the queued mark). @buffer stands after the version. */
 static gboolean
 snapshot_load_v2 (LrgVoxelDestructible  *self,
                   LrgStateBuffer        *buffer,
-                  gboolean               with_contacts,
+                  guint32                version,
                   gboolean               guarded,
                   GError               **error)
 {
+	gboolean                   with_contacts = version >= SNAPSHOT_VERSION_3;
+	gboolean                   queued = version == SNAPSHOT_VERSION_4 && self->dynamics != NULL;
+	gboolean                   mine_queued = FALSE;
 	g_autoptr(LrgStateBuffer)  own_buffer = NULL;
 	g_autoptr(GBytes)          own = NULL;
 	g_autoptr(GBytes)          block = NULL;
@@ -3406,7 +3575,7 @@ snapshot_load_v2 (LrgVoxelDestructible  *self,
 	block = lrg_state_buffer_read_data (buffer);
 	if (own == NULL || block == NULL)
 		goto corrupt;
-	poses = snapshot_read_poses (buffer, &n_poses, with_contacts ? &contacts : NULL);
+	poses = snapshot_read_poses (buffer, &n_poses, with_contacts ? &contacts : NULL, version == SNAPSHOT_VERSION_4);
 	if (poses == NULL)
 		goto corrupt;
 	records = snapshot_read_chunks (self, block);
@@ -3414,13 +3583,26 @@ snapshot_load_v2 (LrgVoxelDestructible  *self,
 		goto corrupt;
 
 	/* 2. the voxels first (the pieces in flight are already out of the
-	 *    world in the chunks about to go in) */
+	 *    world in the chunks about to go in). A version 4 block (the
+	 *    sender's collider is in the default mode and was brought up to
+	 *    date by the save): this side's default-mode collider is brought
+	 *    up to date before (what waits is built, and from here on it
+	 *    keeps unchanged bodies) and again after the chunks went in, so
+	 *    that the chunks this load changes have their new bodies, and
+	 *    every other chunk the body it had, when the contact state goes
+	 *    in. Versions 2 and 3 touch no collider, as ever. The copy kept
+	 *    to undo is the 0.24.1 form, which touches none either. */
+	if (queued)
+		lrg_voxel_collider_prepare_snapshot (self->dynamics, self->world, TRUE);
 	if (guarded)
 	{
-		undo = vd_save_snapshot (LRG_DESTRUCTIBLE (self));
+		undo = snapshot_save (self, FALSE);
 		copy = set_copy_new (self);
 	}
 	snapshot_apply_chunks (self, records);
+	if (queued)
+		mine_queued = lrg_voxel_collider_prepare_snapshot (self->dynamics, self->world, TRUE) ==
+		              LRG_VOXEL_COLLIDER_BODIES_QUEUED;
 
 	/* 3. then the own state (damage map, pieces in flight). It is
 	 *    all-or-nothing itself; when it refuses, everything goes back */
@@ -3440,14 +3622,13 @@ snapshot_load_v2 (LrgVoxelDestructible  *self,
 		goto corrupt;
 	}
 
-	/* 5. the contact state (version 3), last: every piece is where it
-	 *    was and rests as it did, so the manifolds find the bodies they
-	 *    were saved with. What the pieces lie on must be in place too: a
-	 *    host that wants the pile to the bit keeps its LrgVoxelCollider
-	 *    current from the world's chunk-changed signal, so that the
-	 *    chunks of step 2 have their new bodies by now (a chunk body
-	 *    rebuilt after this drops the manifolds on it; those pairs start
-	 *    cold). The block passed the dynamics
+	/* 5. the contact state (versions 3 and 4), last: every piece is where
+	 *    it was and rests as it did, so the manifolds find the bodies
+	 *    they were saved with. What the pieces lie on is in place too:
+	 *    an immediate-mode collider rebuilt the chunks of step 2 inside
+	 *    their notification, one in the default mode was brought up to
+	 *    date right after them (a chunk body rebuilt after this would
+	 *    drop the manifolds on it). The block passed the dynamics
 	 *    world's checker in step 1; what can still refuse it is a list
 	 *    that is not this state's (another number of pieces) */
 	if (contacts != NULL)
@@ -3455,7 +3636,7 @@ snapshot_load_v2 (LrgVoxelDestructible  *self,
 		gsize         size = 0;
 		const guint8 *data = g_bytes_get_data (contacts, &size);
 
-		if (!snapshot_load_contacts (self, data, size, n_poses))
+		if (!snapshot_load_contacts (self, data, size, n_poses, version == SNAPSHOT_VERSION_4, mine_queued))
 		{
 			snapshot_undo (self, undo, copy, NULL);
 			set_copy_free (copy);
@@ -3506,10 +3687,8 @@ snapshot_load (LrgVoxelDestructible  *self,
 	version = lrg_state_buffer_read_uint32 (buffer);
 	if (magic != SNAPSHOT_MAGIC)
 		goto corrupt;
-	if (version == SNAPSHOT_VERSION_3)
-		return snapshot_load_v2 (self, buffer, TRUE, guarded, error);
-	if (version == SNAPSHOT_VERSION)
-		return snapshot_load_v2 (self, buffer, FALSE, guarded, error);
+	if (version == SNAPSHOT_VERSION_4 || version == SNAPSHOT_VERSION_3 || version == SNAPSHOT_VERSION)
+		return snapshot_load_v2 (self, buffer, version, guarded, error);
 	if (version == SNAPSHOT_VERSION_1)
 		return snapshot_load_v1 (self, buffer, guarded, error);
 
