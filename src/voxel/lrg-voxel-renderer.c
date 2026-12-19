@@ -69,6 +69,7 @@ typedef struct
 	gint64            key;
 	gint              c[3];
 	guint             generation;
+	guint64           conn;         /* out: face connectivity (connectivity()) */
 	LrgVoxelWorld    *snapshot;     /* the chunk and its 26 neighbours, copied */
 	LrgVoxelMesher   *mesher;       /* (owned ref) shared, read-only while meshing */
 	LrgVoxelMeshData *opaque;
@@ -119,6 +120,12 @@ struct _LrgVoxelRenderer
 	MesherSettings    worker_settings;
 	LrgVoxelBlockRegistry *worker_registry_source;
 	guint64           worker_registry_revision;
+
+	/* visibility culling (0.22) */
+	gboolean          occlusion;
+	GHashTable       *conn;             /* gint64* key -> guint64* face connectivity */
+	GHashTable       *visible;          /* gint64* key set: this pass's chunks (NULL: no culling) */
+	guint64           drawn_triangles;  /* by the last draw() */
 
 	LrgVoxelRendererStats stats;
 };
@@ -274,6 +281,120 @@ mesh_job_free (MeshJob *job)
 	g_free (job);
 }
 
+/* ==========================================================================
+ * Visibility culling (0.22)
+ * ========================================================================== */
+
+/* face order: -x +x -y +y -z +z; opposite (f) = f ^ 1 */
+static const gint face_dir[6][3] = {
+	{ -1, 0, 0 }, { 1, 0, 0 }, { 0, -1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 }
+};
+
+#define CONN_ALL (G_GUINT64_CONSTANT (0xfffffffff))   /* all 36 face pairs */
+
+/* connectivity:
+ * Which faces of a chunk see each other through it: bit (a * 6 + b) is
+ * set when an open cell region touches face a and face b. A cell is
+ * closed when its block is opaque and not smooth (exactly what hides a
+ * neighbour's face). A flood fill over the open cells; a uniform chunk is
+ * all open or all closed at once. Any thread: reads the chunk and the
+ * block table only. */
+static guint64
+connectivity (LrgVoxelChunk            *chunk,
+              const LrgVoxelBlockEntry *blocks,
+              guint                     n_blocks)
+{
+	const guint N = LRG_VOXEL_CHUNK_SIZE;
+	g_autofree guint16 *ids = NULL;
+	g_autofree guint8  *seen = NULL;
+	g_autofree guint32 *stack = NULL;
+	guint64 conn = 0;
+	guint16 uniform;
+	guint   i;
+
+	if (chunk == NULL)
+		return CONN_ALL;
+	if (lrg_voxel_chunk_is_uniform (chunk, &uniform))
+	{
+		gboolean closed = uniform < n_blocks && blocks[uniform].mode == LRG_VOXEL_RENDER_OPAQUE &&
+		                  !blocks[uniform].smooth;
+
+		return closed ? 0 : CONN_ALL;
+	}
+	ids = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
+	lrg_voxel_chunk_copy_ids (chunk, ids);
+	/* seen: 1 = closed or visited */
+	seen = g_new0 (guint8, LRG_VOXEL_CHUNK_VOLUME);
+	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
+		seen[i] = (ids[i] < n_blocks && blocks[ids[i]].mode == LRG_VOXEL_RENDER_OPAQUE && !blocks[ids[i]].smooth) ? 1 : 0;
+	stack = g_new (guint32, LRG_VOXEL_CHUNK_VOLUME);
+	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
+	{
+		guint top = 0;
+		guint faces = 0;
+		guint a;
+		guint b;
+
+		if (seen[i])
+			continue;
+		seen[i] = 1;
+		stack[top++] = i;
+		while (top > 0)
+		{
+			guint32 cell = stack[--top];
+			guint   x = cell % N;
+			guint   y = (cell / N) % N;
+			guint   z = cell / (N * N);
+			guint   d;
+
+			if (x == 0) faces |= 1u << 0;
+			if (x == N - 1) faces |= 1u << 1;
+			if (y == 0) faces |= 1u << 2;
+			if (y == N - 1) faces |= 1u << 3;
+			if (z == 0) faces |= 1u << 4;
+			if (z == N - 1) faces |= 1u << 5;
+			for (d = 0; d < 6; d++)
+			{
+				gint nx = (gint) x + face_dir[d][0];
+				gint ny = (gint) y + face_dir[d][1];
+				gint nz = (gint) z + face_dir[d][2];
+				guint ni;
+
+				if (nx < 0 || ny < 0 || nz < 0 || nx >= (gint) N || ny >= (gint) N || nz >= (gint) N)
+					continue;
+				ni = lrg_voxel_chunk_index ((guint) nx, (guint) ny, (guint) nz);
+				if (seen[ni])
+					continue;
+				seen[ni] = 1;
+				stack[top++] = ni;
+			}
+		}
+		for (a = 0; a < 6; a++)
+			if (faces & (1u << a))
+				for (b = 0; b < 6; b++)
+					if (faces & (1u << b))
+						conn |= G_GUINT64_CONSTANT (1) << (a * 6 + b);
+		if (conn == CONN_ALL)
+			break;
+	}
+	return conn;
+}
+
+/* store_conn:
+ * Remembers a chunk's connectivity. */
+static void
+store_conn (LrgVoxelRenderer *self,
+            gint64            key,
+            guint64           conn)
+{
+	gint64  *k = g_new (gint64, 1);
+	guint64 *v = g_new (guint64, 1);
+
+	*k = key;
+	*v = conn;
+	g_hash_table_replace (self->conn, k, v);
+}
+
 /* mesh_worker:
  * A pool thread meshes one snapshot. Everything it touches is its own:
  * the snapshot world, and a mesher whose registry copy and settings no
@@ -289,6 +410,14 @@ mesh_worker (gpointer data,
 	job->transparent = lrg_voxel_mesh_data_new ();
 	lrg_voxel_mesher_mesh_chunk (job->mesher, job->snapshot, job->c[0], job->c[1], job->c[2],
 	                             job->opaque, job->transparent);
+	{
+		guint n;
+		const LrgVoxelBlockEntry *blocks =
+			lrg_voxel_block_registry_peek_entries (lrg_voxel_mesher_get_registry (job->mesher), &n);
+
+		job->conn = connectivity (lrg_voxel_world_get_chunk (job->snapshot, job->c[0], job->c[1], job->c[2]),
+		                          blocks, n);
+	}
 	/* the copies are not needed any more: free them on this thread */
 	g_clear_object (&job->snapshot);
 	g_async_queue_push (job->results, job);
@@ -346,10 +475,13 @@ ensure_worker_mesher (LrgVoxelRenderer *self)
 
 /* make_snapshot:
  * A private world holding copies of a chunk and its 26 neighbours (exact
- * borders, light and states included). */
+ * borders, light and states included). @copies (gint64* key -> chunk)
+ * shares one copy of each chunk among the snapshots of one update: the
+ * copies are never written, so several workers may read one at once. */
 static LrgVoxelWorld *
 make_snapshot (LrgVoxelRenderer *self,
-               const gint       *c)
+               const gint       *c,
+               GHashTable       *copies)
 {
 	LrgVoxelWorld *snap = lrg_voxel_world_new ();
 	gint dx;
@@ -360,14 +492,19 @@ make_snapshot (LrgVoxelRenderer *self,
 		for (dy = -1; dy <= 1; dy++)
 			for (dx = -1; dx <= 1; dx++)
 			{
-				LrgVoxelChunk *src = lrg_voxel_world_get_chunk (self->world, c[0] + dx, c[1] + dy, c[2] + dz);
+				gint64         key = lrg_voxel_chunk_key (c[0] + dx, c[1] + dy, c[2] + dz);
+				LrgVoxelChunk *copy = g_hash_table_lookup (copies, &key);
 
-				if (src != NULL)
+				if (copy == NULL)
 				{
-					g_autoptr(LrgVoxelChunk) copy = lrg_voxel_chunk_copy (src);
+					LrgVoxelChunk *src = lrg_voxel_world_get_chunk (self->world, c[0] + dx, c[1] + dy, c[2] + dz);
 
-					lrg_voxel_world_insert_chunk (snap, c[0] + dx, c[1] + dy, c[2] + dz, copy);
+					if (src == NULL)
+						continue;
+					copy = lrg_voxel_chunk_copy (src);
+					g_hash_table_insert (copies, g_memdup2 (&key, sizeof (key)), copy);
 				}
+				lrg_voxel_world_insert_chunk (snap, c[0] + dx, c[1] + dy, c[2] + dz, copy);
 			}
 	return snap;
 }
@@ -412,6 +549,8 @@ on_chunk_unloaded (LrgVoxelWorld *world,
 
 	g_hash_table_remove (self->chunks, &key);
 	g_hash_table_remove (self->pending, &key);
+	if (self->conn != NULL)
+		g_hash_table_remove (self->conn, &key);
 	/* a result still on its way is dropped when it lands */
 	if (self->inflight != NULL)
 		g_hash_table_remove (self->inflight, &key);
@@ -1009,12 +1148,124 @@ draw_parts (LrgVoxelRenderer *self,
 		return;
 	m = chunk_matrix (self, e);
 	for (i = 0; i < parts->len; i++)
-		DrawMesh (*(Mesh *) grl_mesh_get_handle (g_ptr_array_index (parts, i)), self->material, m);
+	{
+		Mesh *mesh = (Mesh *) grl_mesh_get_handle (g_ptr_array_index (parts, i));
+
+		DrawMesh (*mesh, self->material, m);
+		self->drawn_triangles += (guint64) mesh->triangleCount;
+	}
 	self->stats.drawn++;
 }
 
 /* collect_visible:
  * The visible entries with meshes of the wanted kind. */
+/* chunk_box_visible:
+ * The frustum and distance tests for any chunk (loaded or not). */
+static gboolean
+chunk_box_visible (LrgVoxelRenderer *self,
+                   const View       *v,
+                   const gint       *c)
+{
+	ChunkEntry box;
+	gdouble    s = (gdouble) lrg_voxel_world_get_voxel_size (self->world) * LRG_VOXEL_CHUNK_SIZE;
+	guint      a;
+
+	memset (&box, 0, sizeof (box));
+	for (a = 0; a < 3; a++)
+	{
+		box.lo[a] = (gdouble) c[a] * s;
+		box.hi[a] = box.lo[a] + s;
+	}
+	return box_visible (self, v, &box);
+}
+
+typedef struct
+{
+	gint  c[3];
+	gint  from;    /* the face it was entered through, -1 at the start */
+	guint dirs;    /* directions travelled so far (never back towards the eye) */
+} VisNode;
+
+/* compute_visible:
+ * The chunks the eye can see through open cells: a breadth-first walk from
+ * the eye's chunk that leaves a chunk through face d only when the face it
+ * came in by connects to d inside it, never turns back towards the eye
+ * (the directions travelled), and stays in the frustum and view distance.
+ * Chunks not meshed yet (unknown connectivity) and unloaded ones are open.
+ * Stores the set in self->visible (NULL when culling is off). */
+static void
+compute_visible (LrgVoxelRenderer *self,
+                 const View       *v)
+{
+	g_autoptr(GArray) queue = NULL;
+	gdouble s;
+	gint    start[3];
+	gint    reach;
+	guint   head = 0;
+	guint   a;
+	VisNode n;
+
+	g_clear_pointer (&self->visible, g_hash_table_unref);
+	if (!self->occlusion)
+		return;
+	self->visible = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	s = (gdouble) lrg_voxel_world_get_voxel_size (self->world) * LRG_VOXEL_CHUNK_SIZE;
+	for (a = 0; a < 3; a++)
+		start[a] = (gint) floor (((gdouble) v->eye[a] + self->origin[a]) / s);
+	/* the walk never goes further than the view distance (16 chunks without one) */
+	reach = (self->view_distance > 0.0f) ? (gint) ceil ((gdouble) self->view_distance / s) + 1 : 16;
+	queue = g_array_new (FALSE, FALSE, sizeof (VisNode));
+	memcpy (n.c, start, sizeof (start));
+	n.from = -1;
+	n.dirs = 0;
+	g_array_append_val (queue, n);
+	{
+		gint64 *k = g_new (gint64, 1);
+
+		*k = lrg_voxel_chunk_key (start[0], start[1], start[2]);
+		g_hash_table_add (self->visible, k);
+	}
+	while (head < queue->len)
+	{
+		VisNode  cur = g_array_index (queue, VisNode, head++);
+		gint64   key = lrg_voxel_chunk_key (cur.c[0], cur.c[1], cur.c[2]);
+		guint64 *cp = g_hash_table_lookup (self->conn, &key);
+		guint64  conn = (cp != NULL) ? *cp : CONN_ALL;
+		guint    d;
+
+		for (d = 0; d < 6; d++)
+		{
+			VisNode next;
+			gint64  nkey;
+
+			/* never back towards the eye */
+			if (cur.dirs & (1u << (d ^ 1)))
+				continue;
+			/* through the chunk: the entry face must see the exit face */
+			if (cur.from >= 0 && !(conn & (G_GUINT64_CONSTANT (1) << (cur.from * 6 + (gint) d))))
+				continue;
+			for (a = 0; a < 3; a++)
+				next.c[a] = cur.c[a] + face_dir[d][a];
+			if (!lrg_voxel_chunk_coord_is_valid (next.c[0], next.c[1], next.c[2]) ||
+			    ABS (next.c[0] - start[0]) > reach || ABS (next.c[1] - start[1]) > reach ||
+			    ABS (next.c[2] - start[2]) > reach)
+				continue;
+			nkey = lrg_voxel_chunk_key (next.c[0], next.c[1], next.c[2]);
+			if (g_hash_table_contains (self->visible, &nkey) || !chunk_box_visible (self, v, next.c))
+				continue;
+			next.from = (gint) (d ^ 1);
+			next.dirs = cur.dirs | (1u << d);
+			{
+				gint64 *k = g_new (gint64, 1);
+
+				*k = nkey;
+				g_hash_table_add (self->visible, k);
+			}
+			g_array_append_val (queue, next);
+		}
+	}
+}
+
 static GPtrArray *
 collect_visible (LrgVoxelRenderer *self,
                  const View       *v,
@@ -1032,6 +1283,16 @@ collect_visible (LrgVoxelRenderer *self,
 
 		if ((transparent ? e->transparent : e->opaque) == NULL)
 			continue;
+		if (self->visible != NULL)
+		{
+			gint64 key = lrg_voxel_chunk_key (e->c[0], e->c[1], e->c[2]);
+
+			if (!g_hash_table_contains (self->visible, &key))
+			{
+				self->stats.culled++;
+				continue;
+			}
+		}
 		if (!box_visible (self, v, e))
 		{
 			self->stats.culled++;
@@ -1130,6 +1391,8 @@ lrg_voxel_renderer_finalize (GObject *object)
 	g_clear_pointer (&self->chunks, g_hash_table_unref);
 	g_clear_pointer (&self->pending, g_hash_table_unref);
 	g_clear_pointer (&self->inflight, g_hash_table_unref);
+	g_clear_pointer (&self->conn, g_hash_table_unref);
+	g_clear_pointer (&self->visible, g_hash_table_unref);
 	g_clear_pointer (&self->results, g_async_queue_unref);
 	g_free (self->atlas_path);
 	g_free (self->array_path);
@@ -1152,6 +1415,7 @@ lrg_voxel_renderer_init (LrgVoxelRenderer *self)
 	self->chunks = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, entry_free);
 	self->pending = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 	self->inflight = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	self->conn = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
 	self->results = g_async_queue_new ();
 	self->auto_mesh = TRUE;
 	self->budget = 8;
@@ -1393,6 +1657,7 @@ static guint
 update_async (LrgVoxelRenderer *self,
               GArray           *candidates)
 {
+	g_autoptr(GHashTable) copies = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_object_unref);
 	MeshJob *job;
 	guint    applied = 0;
 	guint    cap = self->workers * 2;
@@ -1407,6 +1672,7 @@ update_async (LrgVoxelRenderer *self,
 		{
 			g_hash_table_remove (self->inflight, &job->key);
 			store_mesh (self, job->c[0], job->c[1], job->c[2], job->opaque, job->transparent);
+			store_conn (self, job->key, job->conn);
 			applied++;
 		}
 		mesh_job_free (job);
@@ -1433,7 +1699,7 @@ update_async (LrgVoxelRenderer *self,
 		if (++self->generation == 0)
 			self->generation = 1;
 		job->generation = self->generation;
-		job->snapshot = make_snapshot (self, job->c);
+		job->snapshot = make_snapshot (self, job->c, copies);
 		job->mesher = g_object_ref (self->worker_mesher);
 		job->results = g_async_queue_ref (self->results);
 		k = g_new (gint64, 1);
@@ -1526,6 +1792,14 @@ lrg_voxel_renderer_update_d (LrgVoxelRenderer *self,
 
 			lrg_voxel_mesher_mesh_chunk (self->mesher, self->world, c[0], c[1], c[2], opaque, transparent);
 			store_mesh (self, c[0], c[1], c[2], opaque, transparent);
+			if (self->occlusion)
+			{
+				guint n;
+				const LrgVoxelBlockEntry *blocks = lrg_voxel_block_registry_peek_entries (reg, &n);
+
+				store_conn (self, key, connectivity (lrg_voxel_world_get_chunk (self->world, c[0], c[1], c[2]),
+				                                     blocks, n));
+			}
 		}
 		meshed++;
 	}
@@ -1554,6 +1828,55 @@ lrg_voxel_renderer_get_mesh_workers (LrgVoxelRenderer *self)
 	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0);
 
 	return self->workers;
+}
+
+void
+lrg_voxel_renderer_set_occlusion_culling (LrgVoxelRenderer *self,
+                                          gboolean          culling)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	culling = culling ? TRUE : FALSE;
+	if (culling == self->occlusion)
+		return;
+	self->occlusion = culling;
+	if (!culling)
+		g_clear_pointer (&self->visible, g_hash_table_unref);
+	/* connectivity comes with meshes: mesh everything again to learn it */
+	if (culling && self->workers == 0)
+		lrg_voxel_renderer_remesh_all (self);
+}
+
+guint64
+lrg_voxel_renderer_get_drawn_triangles (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0);
+
+	return self->drawn_triangles;
+}
+
+gboolean
+lrg_voxel_renderer_get_occlusion_culling (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), FALSE);
+
+	return self->occlusion;
+}
+
+gboolean
+lrg_voxel_renderer_is_chunk_visible (LrgVoxelRenderer *self,
+                                     gint              cx,
+                                     gint              cy,
+                                     gint              cz)
+{
+	gint64 key;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), TRUE);
+
+	if (self->visible == NULL)
+		return TRUE;
+	key = lrg_voxel_chunk_key (cx, cy, cz);
+	return g_hash_table_contains (self->visible, &key);
 }
 
 gboolean
@@ -1617,6 +1940,7 @@ lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self)
 	ensure_atlas (self);
 	ensure_array (self);
 	current_view (&v);
+	compute_visible (self, &v);
 	list = collect_visible (self, &v, FALSE);
 	g_ptr_array_sort (list, compare_coord);
 	bind_material (self, self->shader);
@@ -1647,6 +1971,7 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self)
 	ensure_atlas (self);
 	ensure_array (self);
 	current_view (&v);
+	compute_visible (self, &v);
 	list = collect_visible (self, &v, TRUE);
 	if (list->len == 0)
 		return;
@@ -1700,6 +2025,7 @@ lrg_voxel_renderer_draw (LrgVoxelRenderer *self)
 	lrg_profiler_begin_section (profiler, "voxel-draw");
 	self->stats.drawn = 0;
 	self->stats.culled = 0;
+	self->drawn_triangles = 0;
 	lrg_voxel_renderer_draw_opaque (self);
 	lrg_voxel_renderer_draw_transparent (self);
 	lrg_profiler_end_section (profiler, "voxel-draw");
@@ -1718,6 +2044,8 @@ lrg_voxel_renderer_draw_casters (LrgVoxelRenderer *self,
 	if (!ensure_material (self))
 		return;
 	current_view (&v);
+	/* the sun sees what the eye does not: no visibility culling here */
+	g_clear_pointer (&self->visible, g_hash_table_unref);
 	list = collect_visible (self, &v, FALSE);
 	g_ptr_array_sort (list, compare_coord);
 	bind_material (self, (shader != NULL) ? shader : self->shader);

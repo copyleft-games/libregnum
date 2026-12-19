@@ -19,6 +19,16 @@
  * spread), voxel edits relight from #LrgVoxelWorld::voxel-changed, and
  * removals finish before additions. A chunk is "lit" when it has a light
  * channel and is not waiting; only lit chunks take part.
+ *
+ * Threaded mode (0.22, lrg_voxel_lighting_set_threaded()): the same
+ * algorithm runs on a thread of its own, on a mirror world it owns. The
+ * world's thread forwards chunk loads (copies without light), unloads and
+ * voxel edits as commands; the light thread applies them, lights until it
+ * settles and hands back each relit chunk's light array and emitter list,
+ * which update() copies into the world's chunks (marking them dirty for
+ * meshing). A chunk replaced since a result was made (its insert serial
+ * differs) drops that result. The world's thread then spends a memcpy per
+ * relit chunk instead of the flood fill itself.
  */
 
 #include "config.h"
@@ -50,6 +60,52 @@ typedef struct
 	GArray *nodes;
 	guint   head;
 } Queue;
+
+/* threaded mode: what the world's thread asks of the light thread */
+typedef enum
+{
+	CMD_INSERT,     /* chunk (a copy without light), serial */
+	CMD_REMOVE,
+	CMD_SET,        /* p, id */
+	CMD_REGISTRY,   /* registry (a copy) */
+	CMD_RELIGHT,
+	CMD_OPEN_SKY,   /* flag */
+	CMD_QUIT
+} CmdKind;
+
+typedef struct
+{
+	CmdKind                kind;
+	gint                   c[3];
+	gint                   p[3];
+	guint16                id;
+	guint                  serial;
+	gboolean               flag;
+	LrgVoxelChunk         *chunk;
+	LrgVoxelBlockRegistry *registry;
+} Cmd;
+
+/* what the light thread hands back for one relit chunk */
+typedef struct
+{
+	gint64  key;
+	gint    c[3];
+	guint   serial;   /* the insert serial of the mirror chunk it came from */
+	guint8 *light;    /* LRG_VOXEL_CHUNK_VOLUME bytes */
+	GArray *emitters; /* (nullable) local indices of emitting voxels */
+} LightResult;
+
+typedef struct
+{
+	GThread          *thread;
+	GAsyncQueue      *cmds;       /* Cmd* */
+	GAsyncQueue      *results;    /* LightResult* */
+	gint              inflight;   /* atomic: commands not yet settled and published */
+	gint              queued;     /* atomic: the inner queues' length, for stats */
+	LrgVoxelWorld    *mirror;     /* light thread only */
+	LrgVoxelLighting *inner;      /* light thread only */
+	GHashTable       *serials;    /* light thread only: gint64* key -> GUINT serial */
+} Worker;
 
 struct _LrgVoxelLighting
 {
@@ -83,6 +139,13 @@ struct _LrgVoxelLighting
 	/* one-entry chunk cache for the queues */
 	gint64         cache_key;
 	LrgVoxelChunk *cache_chunk;
+
+	/* threaded mode (0.22) */
+	Worker        *worker;        /* NULL: light on the world's thread */
+	GHashTable    *serials;       /* gint64* key -> GUINT insert serial (world's thread) */
+	guint          next_serial;
+	guint64        sent_registry_revision;
+	LrgVoxelBlockRegistry *sent_registry;
 };
 
 G_DEFINE_FINAL_TYPE (LrgVoxelLighting, lrg_voxel_lighting, G_TYPE_OBJECT)
@@ -552,6 +615,281 @@ light_chunk (LrgVoxelLighting *self,
  * Signals
  * ========================================================================== */
 
+/* ==========================================================================
+ * Threaded mode (0.22)
+ * ========================================================================== */
+
+static void
+cmd_free (Cmd *cmd)
+{
+	g_clear_object (&cmd->chunk);
+	g_clear_object (&cmd->registry);
+	g_free (cmd);
+}
+
+static void
+result_free (LightResult *r)
+{
+	g_free (r->light);
+	g_clear_pointer (&r->emitters, g_array_unref);
+	g_free (r);
+}
+
+/* send:
+ * Hands a command to the light thread (world's thread). */
+static void
+send (LrgVoxelLighting *self,
+      Cmd              *cmd)
+{
+	g_atomic_int_inc (&self->worker->inflight);
+	g_async_queue_push (self->worker->cmds, cmd);
+}
+
+/* send_registry:
+ * A copy of the world's registry when it changed since the last one sent:
+ * opacity and emission come from it. */
+static void
+send_registry (LrgVoxelLighting *self)
+{
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (self->world);
+	Cmd *cmd;
+
+	if (reg == self->sent_registry && lrg_voxel_block_registry_get_revision (reg) == self->sent_registry_revision)
+		return;
+	self->sent_registry = reg;
+	self->sent_registry_revision = lrg_voxel_block_registry_get_revision (reg);
+	cmd = g_new0 (Cmd, 1);
+	cmd->kind = CMD_REGISTRY;
+	cmd->registry = lrg_voxel_block_registry_copy (reg);
+	send (self, cmd);
+}
+
+/* send_insert:
+ * A chunk the light thread must (re)light: a copy without light, under a
+ * new serial so results for its older versions are dropped. */
+static void
+send_insert (LrgVoxelLighting *self,
+             gint              cx,
+             gint              cy,
+             gint              cz,
+             LrgVoxelChunk    *chunk)
+{
+	Cmd    *cmd = g_new0 (Cmd, 1);
+	gint64 *k = g_new (gint64, 1);
+
+	send_registry (self);
+	cmd->kind = CMD_INSERT;
+	cmd->c[0] = cx;
+	cmd->c[1] = cy;
+	cmd->c[2] = cz;
+	cmd->chunk = lrg_voxel_chunk_copy (chunk);
+	lrg_voxel_chunk_drop_light (cmd->chunk);
+	if (++self->next_serial == 0)
+		self->next_serial = 1;
+	cmd->serial = self->next_serial;
+	*k = lrg_voxel_chunk_key (cx, cy, cz);
+	g_hash_table_replace (self->serials, k, GUINT_TO_POINTER (cmd->serial));
+	send (self, cmd);
+}
+
+/* worker_apply:
+ * The light thread applies one command to its mirror world; the inner
+ * lighting follows through the mirror's signals. */
+static void
+worker_apply (Worker *w,
+              Cmd    *cmd)
+{
+	gint64 key = lrg_voxel_chunk_key (cmd->c[0], cmd->c[1], cmd->c[2]);
+
+	switch (cmd->kind)
+	{
+	case CMD_INSERT:
+		{
+			gint64 *k = g_new (gint64, 1);
+
+			*k = key;
+			lrg_voxel_world_insert_chunk (w->mirror, cmd->c[0], cmd->c[1], cmd->c[2], cmd->chunk);
+			g_hash_table_replace (w->serials, k, GUINT_TO_POINTER (cmd->serial));
+			break;
+		}
+	case CMD_REMOVE:
+		lrg_voxel_world_remove_chunk (w->mirror, cmd->c[0], cmd->c[1], cmd->c[2]);
+		g_hash_table_remove (w->serials, &key);
+		break;
+	case CMD_SET:
+		/* only into a chunk the mirror holds (an edit can race its load) */
+		{
+			gint c[3];
+
+			lrg_voxel_world_to_chunk (cmd->p[0], cmd->p[1], cmd->p[2], &c[0], &c[1], &c[2], NULL, NULL, NULL);
+			if (lrg_voxel_world_has_chunk (w->mirror, c[0], c[1], c[2]))
+				lrg_voxel_world_set_voxel (w->mirror, cmd->p[0], cmd->p[1], cmd->p[2], cmd->id);
+			break;
+		}
+	case CMD_REGISTRY:
+		lrg_voxel_world_set_registry (w->mirror, cmd->registry);
+		break;
+	case CMD_RELIGHT:
+		lrg_voxel_lighting_relight_all (w->inner);
+		break;
+	case CMD_OPEN_SKY:
+		lrg_voxel_lighting_set_open_sky (w->inner, cmd->flag);
+		break;
+	case CMD_QUIT:
+	default:
+		break;
+	}
+}
+
+/* worker_publish:
+ * Once the inner lighting has settled, every mirror chunk it marked
+ * (relit chunks and their neighbours) goes back with its light and its
+ * emitters. Chunks still without light are skipped: they come back once
+ * lit. */
+static void
+worker_publish (Worker *w)
+{
+	g_autoptr(GArray) dirty = lrg_voxel_world_take_dirty_chunks (w->mirror);
+	guint i;
+
+	for (i = 0; i + 2 < dirty->len; i += 3)
+	{
+		LightResult   *r;
+		LrgVoxelChunk *chunk;
+		GArray        *emit;
+		gint           c[3];
+
+		c[0] = g_array_index (dirty, gint, i);
+		c[1] = g_array_index (dirty, gint, i + 1);
+		c[2] = g_array_index (dirty, gint, i + 2);
+		chunk = lrg_voxel_world_get_chunk (w->mirror, c[0], c[1], c[2]);
+		if (chunk == NULL || !lrg_voxel_chunk_has_light (chunk))
+			continue;
+		r = g_new0 (LightResult, 1);
+		r->key = lrg_voxel_chunk_key (c[0], c[1], c[2]);
+		memcpy (r->c, c, sizeof (c));
+		r->serial = GPOINTER_TO_UINT (g_hash_table_lookup (w->serials, &r->key));
+		r->light = g_memdup2 (lrg_voxel_chunk_get_light_data (chunk), LRG_VOXEL_CHUNK_VOLUME);
+		emit = g_hash_table_lookup (w->inner->emitters, &r->key);
+		if (emit != NULL && emit->len > 0)
+		{
+			r->emitters = g_array_sized_new (FALSE, FALSE, sizeof (guint), emit->len);
+			g_array_append_vals (r->emitters, emit->data, emit->len);
+		}
+		g_async_queue_push (w->results, r);
+	}
+}
+
+/* worker_main:
+ * The light thread: waits for commands while idle, applies every command
+ * that is there, lights in slices (checking for new commands between
+ * them) and publishes whenever the inner lighting settles. */
+static gpointer
+worker_main (gpointer data)
+{
+	Worker  *w = data;
+	gboolean quit = FALSE;
+	gint     applied = 0;
+
+	while (!quit)
+	{
+		Cmd *cmd;
+
+		/* idle: block for the next command; busy: just look */
+		cmd = (lrg_voxel_lighting_is_idle (w->inner) && applied == 0)
+		      ? g_async_queue_pop (w->cmds) : g_async_queue_try_pop (w->cmds);
+		while (cmd != NULL)
+		{
+			if (cmd->kind == CMD_QUIT)
+				quit = TRUE;
+			else
+				worker_apply (w, cmd);
+			cmd_free (cmd);
+			applied++;
+			cmd = quit ? NULL : g_async_queue_try_pop (w->cmds);
+		}
+		if (quit)
+			break;
+		lrg_voxel_lighting_update (w->inner);
+		g_atomic_int_set (&w->queued, (gint) (queue_len (&w->inner->add) + queue_len (&w->inner->rem)));
+		if (lrg_voxel_lighting_is_idle (w->inner))
+		{
+			/* settled: one more update marks what changed dirty, then publish */
+			lrg_voxel_lighting_update (w->inner);
+			worker_publish (w);
+			g_atomic_int_add (&w->inflight, -applied);
+			applied = 0;
+		}
+	}
+	return NULL;
+}
+
+/* worker_stop:
+ * Ends the light thread and frees what it held (world's thread). */
+static void
+worker_stop (LrgVoxelLighting *self)
+{
+	Worker      *w = self->worker;
+	LightResult *r;
+	Cmd         *cmd;
+
+	if (w == NULL)
+		return;
+	cmd = g_new0 (Cmd, 1);
+	cmd->kind = CMD_QUIT;
+	g_async_queue_push (w->cmds, cmd);
+	g_thread_join (w->thread);
+	while ((cmd = g_async_queue_try_pop (w->cmds)) != NULL)
+		cmd_free (cmd);
+	while ((r = g_async_queue_try_pop (w->results)) != NULL)
+		result_free (r);
+	g_async_queue_unref (w->cmds);
+	g_async_queue_unref (w->results);
+	g_clear_object (&w->inner);
+	g_clear_object (&w->mirror);
+	g_hash_table_unref (w->serials);
+	g_free (w);
+	self->worker = NULL;
+	g_hash_table_remove_all (self->serials);
+}
+
+/* apply_results:
+ * Copies the light the thread sent into the world's chunks (dropping
+ * results for chunks replaced or unloaded since) and marks them for
+ * meshing. Returns how many it applied. */
+static guint
+apply_results (LrgVoxelLighting *self)
+{
+	LightResult *r;
+	guint        applied = 0;
+
+	lrg_voxel_world_begin_batch (self->world);
+	while ((r = g_async_queue_try_pop (self->worker->results)) != NULL)
+	{
+		LrgVoxelChunk *chunk = lrg_voxel_world_get_chunk (self->world, r->c[0], r->c[1], r->c[2]);
+
+		if (chunk != NULL && GPOINTER_TO_UINT (g_hash_table_lookup (self->serials, &r->key)) == r->serial)
+		{
+			memcpy (lrg_voxel_chunk_get_light_data (chunk), r->light, LRG_VOXEL_CHUNK_VOLUME);
+			if (r->emitters != NULL)
+			{
+				gint64 *k = g_new (gint64, 1);
+
+				*k = r->key;
+				g_hash_table_replace (self->emitters, k, g_steal_pointer (&r->emitters));
+			}
+			else
+				g_hash_table_remove (self->emitters, &r->key);
+			lrg_voxel_world_mark_dirty (self->world, r->c[0], r->c[1], r->c[2]);
+			applied++;
+		}
+		result_free (r);
+	}
+	lrg_voxel_world_end_batch (self->world);
+	forget_cache (self);
+	return applied;
+}
+
 static void
 on_loaded (LrgVoxelWorld *world,
            gint           cx,
@@ -566,6 +904,13 @@ on_loaded (LrgVoxelWorld *world,
 	/* whatever light it carries is not this world's: light it afresh */
 	if (chunk != NULL)
 		lrg_voxel_chunk_drop_light (chunk);
+	if (self->worker != NULL)
+	{
+		if (chunk != NULL)
+			send_insert (self, cx, cy, cz, chunk);
+		g_hash_table_remove (self->emitters, &key);
+		return;
+	}
 	g_hash_table_remove (self->emitters, &key);
 	set_add (self->pending, key);
 	forget_cache (self);
@@ -581,6 +926,17 @@ on_unloaded (LrgVoxelWorld *world,
 	LrgVoxelLighting *self = user_data;
 	gint64            key = lrg_voxel_chunk_key (cx, cy, cz);
 
+	if (self->worker != NULL)
+	{
+		Cmd *cmd = g_new0 (Cmd, 1);
+
+		cmd->kind = CMD_REMOVE;
+		cmd->c[0] = cx;
+		cmd->c[1] = cy;
+		cmd->c[2] = cz;
+		send (self, cmd);
+		g_hash_table_remove (self->serials, &key);
+	}
 	g_hash_table_remove (self->pending, &key);
 	g_hash_table_remove (self->touched, &key);
 	g_hash_table_remove (self->emitters, &key);
@@ -605,6 +961,18 @@ on_voxel_changed (LrgVoxelWorld *world,
 	guint             d;
 	gint              c[3];
 
+	if (self->worker != NULL)
+	{
+		Cmd *cmd = g_new0 (Cmd, 1);
+
+		cmd->kind = CMD_SET;
+		cmd->p[0] = x;
+		cmd->p[1] = y;
+		cmd->p[2] = z;
+		cmd->id = (guint16) new_id;
+		send (self, cmd);
+		return;
+	}
 	refresh_tables (self);
 	chunk = lit_chunk (self, x, y, z, &idx);
 	if (chunk == NULL)
@@ -684,6 +1052,7 @@ lrg_voxel_lighting_dispose (GObject *object)
 {
 	LrgVoxelLighting *self = LRG_VOXEL_LIGHTING (object);
 
+	worker_stop (self);
 	if (self->world != NULL)
 	{
 		g_clear_signal_handler (&self->loaded_id, self->world);
@@ -708,6 +1077,7 @@ lrg_voxel_lighting_finalize (GObject *object)
 	g_hash_table_unref (self->pending);
 	g_hash_table_unref (self->touched);
 	g_hash_table_unref (self->emitters);
+	g_hash_table_unref (self->serials);
 	g_array_unref (self->light_ids);
 	g_free (self->opacity);
 	g_free (self->emission);
@@ -732,6 +1102,7 @@ lrg_voxel_lighting_init (LrgVoxelLighting *self)
 	self->pending = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 	self->touched = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 	self->emitters = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, (GDestroyNotify) g_array_unref);
+	self->serials = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 	self->light_ids = g_array_new (FALSE, FALSE, sizeof (guint));
 	self->opacity = g_new (guint8, LRG_VOXEL_MAX_ID + 1);
 	self->emission = g_new0 (guint8, LRG_VOXEL_MAX_ID + 1);
@@ -792,6 +1163,14 @@ lrg_voxel_lighting_set_open_sky (LrgVoxelLighting *self,
 	g_return_if_fail (LRG_IS_VOXEL_LIGHTING (self));
 
 	self->open_sky = open ? TRUE : FALSE;
+	if (self->worker != NULL)
+	{
+		Cmd *cmd = g_new0 (Cmd, 1);
+
+		cmd->kind = CMD_OPEN_SKY;
+		cmd->flag = self->open_sky;
+		send (self, cmd);
+	}
 }
 
 gboolean
@@ -833,6 +1212,14 @@ lrg_voxel_lighting_update (LrgVoxelLighting *self)
 
 	g_return_val_if_fail (LRG_IS_VOXEL_LIGHTING (self), 0);
 
+	if (self->worker != NULL)
+	{
+		send_registry (self);
+		refresh_tables (self);
+		done = apply_results (self);
+		self->last_update = done;
+		return done;
+	}
 	refresh_tables (self);
 
 	/* light waiting chunks, top rows first, while the budget lasts */
@@ -913,6 +1300,8 @@ lrg_voxel_lighting_is_idle (LrgVoxelLighting *self)
 {
 	g_return_val_if_fail (LRG_IS_VOXEL_LIGHTING (self), TRUE);
 
+	if (self->worker != NULL)
+		return g_atomic_int_get (&self->worker->inflight) == 0 && g_async_queue_length (self->worker->results) <= 0;
 	return g_hash_table_size (self->pending) == 0 && queue_len (&self->add) == 0 && queue_len (&self->rem) == 0;
 }
 
@@ -921,6 +1310,19 @@ lrg_voxel_lighting_light_all (LrgVoxelLighting *self)
 {
 	g_return_if_fail (LRG_IS_VOXEL_LIGHTING (self));
 
+	if (self->worker != NULL)
+	{
+		/* wait for the light thread, applying what it sends */
+		do
+		{
+			lrg_voxel_lighting_update (self);
+			if (!lrg_voxel_lighting_is_idle (self))
+				g_usleep (500);
+		}
+		while (!lrg_voxel_lighting_is_idle (self));
+		lrg_voxel_lighting_update (self);
+		return;
+	}
 	do
 		lrg_voxel_lighting_update (self);
 	while (!lrg_voxel_lighting_is_idle (self) || g_hash_table_size (self->touched) > 0);
@@ -934,6 +1336,14 @@ lrg_voxel_lighting_relight_all (LrgVoxelLighting *self)
 
 	g_return_if_fail (LRG_IS_VOXEL_LIGHTING (self));
 
+	if (self->worker != NULL)
+	{
+		Cmd *cmd = g_new0 (Cmd, 1);
+
+		cmd->kind = CMD_RELIGHT;
+		send (self, cmd);
+		return;
+	}
 	coords = lrg_voxel_world_get_chunk_coords (self->world);
 	g_array_set_size (self->add.nodes, 0);
 	self->add.head = 0;
@@ -1106,9 +1516,76 @@ lrg_voxel_lighting_get_stats (LrgVoxelLighting      *self,
 	}
 	out_stats->pending_chunks = g_hash_table_size (self->pending);
 	out_stats->queued = queue_len (&self->add) + queue_len (&self->rem);
+	if (self->worker != NULL)
+	{
+		out_stats->pending_chunks = (guint) MAX (g_atomic_int_get (&self->worker->inflight), 0);
+		out_stats->queued = (guint) MAX (g_atomic_int_get (&self->worker->queued), 0);
+	}
 	out_stats->processed = self->processed;
 	out_stats->last_update = self->last_update;
 	g_hash_table_iter_init (&iter, self->emitters);
 	while (g_hash_table_iter_next (&iter, NULL, &v))
 		out_stats->emitters += ((GArray *) v)->len;
+}
+
+void
+lrg_voxel_lighting_set_threaded (LrgVoxelLighting *self,
+                                 gboolean          threaded)
+{
+	g_autoptr(GArray) coords = NULL;
+	Worker *w;
+	guint   i;
+
+	g_return_if_fail (LRG_IS_VOXEL_LIGHTING (self));
+
+	threaded = threaded ? TRUE : FALSE;
+	if (threaded == (self->worker != NULL))
+		return;
+	if (!threaded)
+	{
+		/* back on this thread: what the world holds is lit afresh here */
+		worker_stop (self);
+		lrg_voxel_lighting_relight_all (self);
+		return;
+	}
+
+	/* the inner lighting lights everything it gets at once: the thread
+	 * slices nothing, it checks for commands between updates */
+	w = g_new0 (Worker, 1);
+	w->cmds = g_async_queue_new ();
+	w->results = g_async_queue_new ();
+	w->serials = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	w->mirror = lrg_voxel_world_new ();
+	w->inner = lrg_voxel_lighting_new (w->mirror);
+	lrg_voxel_lighting_set_budget (w->inner, 1u << 18);
+	lrg_voxel_lighting_set_open_sky (w->inner, self->open_sky);
+	self->worker = w;
+	self->sent_registry = NULL;
+	send_registry (self);
+
+	/* what is already here: drop this thread's queues, send every chunk */
+	g_array_set_size (self->add.nodes, 0);
+	self->add.head = 0;
+	g_array_set_size (self->rem.nodes, 0);
+	self->rem.head = 0;
+	g_hash_table_remove_all (self->pending);
+	g_hash_table_remove_all (self->touched);
+	coords = lrg_voxel_world_get_chunk_coords (self->world);
+	for (i = 0; i + 2 < coords->len; i += 3)
+	{
+		gint cx = g_array_index (coords, gint, i);
+		gint cy = g_array_index (coords, gint, i + 1);
+		gint cz = g_array_index (coords, gint, i + 2);
+
+		send_insert (self, cx, cy, cz, lrg_voxel_world_get_chunk (self->world, cx, cy, cz));
+	}
+	w->thread = g_thread_new ("lrg-voxel-light", worker_main, w);
+}
+
+gboolean
+lrg_voxel_lighting_get_threaded (LrgVoxelLighting *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_LIGHTING (self), FALSE);
+
+	return self->worker != NULL;
 }

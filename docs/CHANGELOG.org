@@ -16,6 +16,16 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.22.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-22-0
+:END:
+Lighting off the main thread and visibility culling.
+
+- *=LrgVoxelLighting=*: =set_threaded()= / =get_threaded()= run the flood fill on a light thread over a mirror world and copy relit chunks' light back in =update()= ([[file:modules/voxel/lighting.org::#voxel-lighting-threaded][lighting.org]]).
+- *=LrgVoxelRenderer=*: =set_occlusion_culling()= / =get_occlusion_culling()=, =is_chunk_visible()= (face connectivity recorded with every mesh, a walk from the eye per pass), =get_drawn_triangles()=; worker snapshots share one copy of each chunk per update ([[file:modules/voxel/rendering.org::#voxel-renderer-visibility][rendering.org]]).
+- *Tests*: =/voxel/lighting/threaded-matches=, =/voxel/render/gpu-occlusion-culling=.
+
 ** 0.21.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-21-0
