@@ -8,7 +8,8 @@
  * order, threads, a golden file of chunk checksums), terrain heights,
  * biomes, the sea, caves, ores, trees and stamps across chunk borders,
  * smooth biomes' density, the empty-sky fast path, the recipe document
- * and its errors, and the cell hash.
+ * and its errors, the cell hash, and named generator factories (a
+ * .rvworld with `generator:`).
  *
  * Regenerate tests/golden/voxel-generator.golden with LRG_UPDATE_GOLDEN=1
  * only when a generator change is intended, and say so in the commit.
@@ -16,6 +17,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <glib/gstdio.h>
 #include <libregnum.h>
 
 #define GOLDEN_NAME "voxel-generator.golden"
@@ -629,6 +631,276 @@ test_hash (void)
 	}
 }
 
+/* ==========================================================================
+ * Named generator factories
+ * ========================================================================== */
+
+/* TestFlatGenerator:
+ * A tiny generator for the factory tests: chunk row 0 gets a slab of one
+ * block, FLAT_HEIGHT voxels thick; everything else stays air. */
+#define FLAT_HEIGHT (4)
+
+#define TEST_TYPE_FLAT_GENERATOR (test_flat_generator_get_type ())
+G_DECLARE_FINAL_TYPE (TestFlatGenerator, test_flat_generator, TEST, FLAT_GENERATOR, LrgVoxelGenerator)
+
+struct _TestFlatGenerator
+{
+	LrgVoxelGenerator parent_instance;
+	guint16           block;
+};
+
+G_DEFINE_FINAL_TYPE (TestFlatGenerator, test_flat_generator, LRG_TYPE_VOXEL_GENERATOR)
+
+static void
+test_flat_generator_generate_chunk (LrgVoxelGenerator *gen,
+                                    gint               cx,
+                                    gint               cy,
+                                    gint               cz,
+                                    LrgVoxelChunk     *chunk)
+{
+	TestFlatGenerator *self = TEST_FLAT_GENERATOR (gen);
+	gint x;
+	gint y;
+	gint z;
+
+	if (cy != 0)
+		return;
+	for (y = 0; y < FLAT_HEIGHT; y++)
+		for (z = 0; z < LRG_VOXEL_CHUNK_SIZE; z++)
+			for (x = 0; x < LRG_VOXEL_CHUNK_SIZE; x++)
+				lrg_voxel_chunk_set (chunk, x, y, z, self->block);
+}
+
+static void
+test_flat_generator_class_init (TestFlatGeneratorClass *klass)
+{
+	LRG_VOXEL_GENERATOR_CLASS (klass)->generate_chunk = test_flat_generator_generate_chunk;
+}
+
+static void
+test_flat_generator_init (TestFlatGenerator *self)
+{
+}
+
+/* FactoryProbe:
+ * The factory's user data: the block it fills with and what it saw on
+ * its last call. destroyed counts destroy notifies (the probe lives on
+ * the test's stack, so the notify only counts). */
+typedef struct
+{
+	const gchar           *block_name;
+	guint                  calls;
+	guint                  destroyed;
+	guint32                seed;
+	gchar                 *recipe;
+	gchar                 *base_dir;
+	LrgVoxelBlockRegistry *registry;
+	gboolean               fail_silently;
+} FactoryProbe;
+
+static LrgVoxelGenerator *
+flat_factory (LrgVoxelBlockRegistry  *registry,
+              const gchar            *recipe,
+              guint32                 seed,
+              const gchar            *base_dir,
+              gpointer                user_data,
+              GError                **error)
+{
+	FactoryProbe      *probe = (FactoryProbe *) user_data;
+	TestFlatGenerator *gen;
+
+	probe->calls++;
+	probe->seed = seed;
+	probe->registry = registry;
+	g_free (probe->recipe);
+	probe->recipe = g_strdup (recipe);
+	g_free (probe->base_dir);
+	probe->base_dir = g_strdup (base_dir);
+	if (probe->fail_silently)
+		return NULL;
+
+	gen = (TestFlatGenerator *) g_object_new (TEST_TYPE_FLAT_GENERATOR, NULL);
+	gen->block = lrg_voxel_block_registry_lookup (registry, probe->block_name);
+	lrg_voxel_generator_set_seed (LRG_VOXEL_GENERATOR (gen), seed);
+	return LRG_VOXEL_GENERATOR (gen);
+}
+
+static void
+probe_destroyed (gpointer data)
+{
+	((FactoryProbe *) data)->destroyed++;
+}
+
+static void
+probe_clear (FactoryProbe *probe)
+{
+	g_clear_pointer (&probe->recipe, g_free);
+	g_clear_pointer (&probe->base_dir, g_free);
+}
+
+/* load_flat:
+ * Loads a .rvworld into a fresh component and streams the chunks around
+ * the origin. Returns NULL (with error) when loading fails. */
+static LrgVoxelWorldComponent *
+load_flat (const gchar  *path,
+           GError      **error)
+{
+	g_autoptr(LrgVoxelWorldComponent) comp = lrg_voxel_world_component_new ();
+	LrgVoxelStreamer *streamer;
+
+	g_object_set (comp, "physics", FALSE, NULL);
+	if (!lrg_voxel_world_component_load_asset (comp, path, error))
+		return NULL;
+	streamer = lrg_voxel_world_component_get_streamer (comp);
+	g_assert_nonnull (streamer);
+	lrg_voxel_streamer_add_viewer (streamer, 8.0, 2.0, 8.0);
+	g_assert_true (lrg_voxel_streamer_wait_idle (streamer, 20000));
+	return g_steal_pointer (&comp);
+}
+
+static void
+test_factory_rvworld (void)
+{
+	g_autofree gchar *dir = g_dir_make_tmp ("lrg-genfactory-XXXXXX", NULL);
+	g_autofree gchar *blocks = g_build_filename (dir, "blocks.yaml", NULL);
+	g_autofree gchar *seeded = g_build_filename (dir, "seeded.rvworld", NULL);
+	g_autofree gchar *plain = g_build_filename (dir, "plain.rvworld", NULL);
+	g_autofree gchar *recipe = g_build_filename (dir, "flat.recipe", NULL);
+	g_autoptr(GError) error = NULL;
+	FactoryProbe      a = { "stone", 0, 0, 0, NULL, NULL, NULL, FALSE };
+	FactoryProbe      b = { "dirt", 0, 0, 0, NULL, NULL, NULL, FALSE };
+	guint16           stone;
+	guint16           dirt;
+
+	g_assert_true (g_file_set_contents (blocks, "blocks:\n  - name: stone\n    color: \"#808080\"\n"
+	                                    "  - name: dirt\n    color: \"#806040\"\n", -1, NULL));
+	/* the recipe file need not exist: the factory gets the resolved path */
+	g_assert_true (g_file_set_contents (seeded, "rvworld: 1\nblocks: blocks.yaml\ngenerator: test-flat\n"
+	                                    "recipe: flat.recipe\nseed: 5\nload-radius: 1\n"
+	                                    "height-range: [-1, 1]\nlighting: false\n", -1, NULL));
+	g_assert_true (g_file_set_contents (plain, "rvworld: 1\nblocks: blocks.yaml\ngenerator: test-flat\n"
+	                                    "load-radius: 1\nheight-range: [0, 0]\nlighting: false\n", -1, NULL));
+
+	/* --- unknown name: an error naming it and the module hint --- */
+	g_assert_null (load_flat (seeded, &error));
+	g_assert_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_UNSUPPORTED);
+	g_assert_nonnull (strstr (error->message, "test-flat"));
+	g_assert_nonnull (strstr (error->message, "module"));
+	g_clear_error (&error);
+
+	/* --- registered: chunks come from the factory's generator --- */
+	lrg_voxel_generator_register_factory ("test-flat", flat_factory, &a, probe_destroyed);
+	{
+		g_autoptr(LrgVoxelWorldComponent) comp = load_flat (seeded, &error);
+		LrgVoxelWorld *world;
+
+		g_assert_no_error (error);
+		g_assert_nonnull (comp);
+		world = lrg_voxel_world_component_get_world (comp);
+		stone = lrg_voxel_block_registry_lookup (lrg_voxel_world_get_registry (world), "stone");
+		dirt = lrg_voxel_block_registry_lookup (lrg_voxel_world_get_registry (world), "dirt");
+		g_assert_cmpuint (stone, !=, 0);
+		g_assert_cmpuint (dirt, !=, 0);
+		g_assert_cmpuint (a.calls, ==, 1);
+		g_assert_cmpuint (a.seed, ==, 5);
+		g_assert_cmpstr (a.base_dir, ==, dir);
+		g_assert_cmpstr (a.recipe, ==, recipe);
+		g_assert_true (a.registry == lrg_voxel_world_get_registry (world));
+		g_assert_cmpuint (lrg_voxel_world_get_voxel (world, 3, 0, 3), ==, stone);
+		g_assert_cmpuint (lrg_voxel_world_get_voxel (world, 3, FLAT_HEIGHT - 1, 3), ==, stone);
+		g_assert_cmpuint (lrg_voxel_world_get_voxel (world, 3, FLAT_HEIGHT, 3), ==, 0);
+		/* a neighbouring chunk, generated too */
+		g_assert_cmpuint (lrg_voxel_world_get_voxel (world, LRG_VOXEL_CHUNK_SIZE + 5, 1, 3), ==, stone);
+		g_assert_cmpuint (lrg_voxel_world_get_voxel (world, 3, -3, 3), ==, 0);
+	}
+
+	/* --- no seed, no recipe: seed 0 and a NULL recipe --- */
+	{
+		g_autoptr(LrgVoxelWorldComponent) comp = load_flat (plain, &error);
+
+		g_assert_no_error (error);
+		g_assert_nonnull (comp);
+		g_assert_cmpuint (a.calls, ==, 2);
+		g_assert_cmpuint (a.seed, ==, 0);
+		g_assert_null (a.recipe);
+		g_assert_cmpstr (a.base_dir, ==, dir);
+	}
+
+	/* --- re-registering replaces the factory and frees the old data --- */
+	lrg_voxel_generator_register_factory ("test-flat", flat_factory, &b, probe_destroyed);
+	g_assert_cmpuint (a.destroyed, ==, 1);
+	{
+		g_autoptr(LrgVoxelWorldComponent) comp = load_flat (seeded, &error);
+
+		g_assert_no_error (error);
+		g_assert_nonnull (comp);
+		g_assert_cmpuint (a.calls, ==, 2);
+		g_assert_cmpuint (b.calls, ==, 1);
+		g_assert_cmpuint (lrg_voxel_world_get_voxel (lrg_voxel_world_component_get_world (comp), 3, 0, 3), ==,
+		                  dirt);
+	}
+
+	/* --- a factory returning NULL without an error still fails cleanly --- */
+	b.fail_silently = TRUE;
+	g_assert_null (load_flat (plain, &error));
+	g_assert_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_FAILED);
+	g_assert_nonnull (strstr (error->message, "test-flat"));
+	g_clear_error (&error);
+	b.fail_silently = FALSE;
+
+	/* --- unregistering: the data is freed, the name is unknown again --- */
+	g_assert_true (lrg_voxel_generator_unregister_factory ("test-flat"));
+	g_assert_cmpuint (b.destroyed, ==, 1);
+	g_assert_false (lrg_voxel_generator_unregister_factory ("test-flat"));
+	g_assert_null (load_flat (plain, &error));
+	g_assert_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_UNSUPPORTED);
+	g_clear_error (&error);
+	g_assert_cmpuint (a.destroyed, ==, 1);
+	g_assert_cmpuint (b.destroyed, ==, 1);
+
+	probe_clear (&a);
+	probe_clear (&b);
+	g_remove (blocks);
+	g_remove (seeded);
+	g_remove (plain);
+	g_rmdir (dir);
+}
+
+static void
+test_factory_direct (void)
+{
+	g_autoptr(LrgVoxelBlockRegistry) reg = lrg_voxel_block_registry_new ();
+	g_autoptr(LrgVoxelGenerator)     gen = NULL;
+	g_autoptr(LrgVoxelChunk)         chunk = NULL;
+	g_autoptr(GError)                error = NULL;
+	FactoryProbe probe = { "stone", 0, 0, 0, NULL, NULL, NULL, FALSE };
+	guint16      stone;
+
+	stone = lrg_voxel_block_registry_add (reg, "stone", NULL);
+
+	/* unknown names fail without calling anything */
+	g_assert_null (lrg_voxel_generator_new_from_factory ("test-direct", reg, NULL, 1, "/", &error));
+	g_assert_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_UNSUPPORTED);
+	g_clear_error (&error);
+
+	/* the arguments reach the factory unchanged; the seed is its to apply */
+	lrg_voxel_generator_register_factory ("test-direct", flat_factory, &probe, NULL);
+	gen = lrg_voxel_generator_new_from_factory ("test-direct", reg, "/r/x.rvgen", 77, "/r", &error);
+	g_assert_no_error (error);
+	g_assert_true (TEST_IS_FLAT_GENERATOR (gen));
+	g_assert_cmpuint (lrg_voxel_generator_get_seed (gen), ==, 77);
+	g_assert_cmpstr (probe.recipe, ==, "/r/x.rvgen");
+	g_assert_cmpstr (probe.base_dir, ==, "/r");
+	g_assert_true (probe.registry == reg);
+	chunk = lrg_voxel_generator_generate (gen, 0, 0, 0);
+	g_assert_cmpuint (lrg_voxel_chunk_get (chunk, 0, 0, 0), ==, stone);
+
+	/* a NULL destroy notify is allowed */
+	g_assert_true (lrg_voxel_generator_unregister_factory ("test-direct"));
+	g_assert_cmpuint (probe.destroyed, ==, 0);
+	probe_clear (&probe);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -647,6 +919,8 @@ main (int   argc,
 	g_test_add_func ("/voxel/generator/sky-fast-path", test_sky_fast_path);
 	g_test_add_func ("/voxel/generator/recipe-errors", test_recipe_errors);
 	g_test_add_func ("/voxel/generator/hash", test_hash);
+	g_test_add_func ("/voxel/generator/factory-rvworld", test_factory_rvworld);
+	g_test_add_func ("/voxel/generator/factory-direct", test_factory_direct);
 
 	return g_test_run ();
 }

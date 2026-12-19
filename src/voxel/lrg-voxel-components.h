@@ -80,7 +80,9 @@ lrg_voxel_world_component_new_with_world (LrgVoxelWorld     *world,
  * @error: return location for a #GError
  *
  * Loads a world description: block registry, optional generator recipe
- * and seed, optional region directory for saved edits, stream radius,
+ * and seed (or, since 0.24, a `generator:` naming a factory registered
+ * with lrg_voxel_generator_register_factory()), optional region
+ * directory for saved edits, stream radius,
  * height range, level of detail and lighting (format in
  * docs/modules/voxel/components-levels.org). Paths in it are relative to
  * the file.

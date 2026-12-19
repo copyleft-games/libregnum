@@ -123,11 +123,12 @@ lrg_voxel_world_component_load_asset (LrgVoxelWorldComponent  *self,
                                       const gchar             *path,
                                       GError                 **error)
 {
-	static const gchar *const keys[] = { "rvworld", "blocks", "recipe", "seed", "regions", "voxel-size",
-	                                     "load-radius", "height-range", "lod", "lighting", "save-id", NULL };
+	static const gchar *const keys[] = { "rvworld", "blocks", "generator", "recipe", "seed", "regions",
+	                                     "voxel-size", "load-radius", "height-range", "lod", "lighting",
+	                                     "save-id", NULL };
 	g_autoptr(YamlParser)          parser = yaml_parser_new ();
 	g_autoptr(LrgVoxelWorld)       world = lrg_voxel_world_new ();
-	g_autoptr(LrgVoxelNoiseGenerator) gen = NULL;
+	g_autoptr(LrgVoxelGenerator)   gen = NULL;
 	g_autofree gchar *text = NULL;
 	g_autofree gchar *dir = NULL;
 	g_autoptr(GError) local = NULL;
@@ -179,19 +180,52 @@ lrg_voxel_world_component_load_asset (LrgVoxelWorldComponent  *self,
 	    !lrg_voxel_yaml_bool (yaml_mapping_get_member (root, "lighting"), "lighting", &light, error))
 		return FALSE;
 
-	/* --- generation --- */
-	if (yaml_mapping_has_member (root, "recipe"))
+	/* --- generation ---
+	 * `generator: NAME` builds the generator with a factory a game module
+	 * registered (lrg_voxel_generator_register_factory()), handing it the
+	 * resolved recipe (or NULL) and the seed (0 when absent); otherwise a
+	 * `recipe:` is a noise recipe whose seed `seed:` overrides. */
+	if (yaml_mapping_has_member (root, "generator"))
+	{
+		const gchar      *name = lrg_voxel_yaml_scalar (yaml_mapping_get_member (root, "generator"));
+		g_autofree gchar *r = NULL;
+		guint32           seed = 0;
+
+		if (name == NULL || *name == '\0')
+		{
+			g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			             "%s: 'generator' must name a registered generator factory", path);
+			return FALSE;
+		}
+		if (yaml_mapping_has_member (root, "recipe"))
+			r = resolve (dir, lrg_voxel_yaml_scalar (yaml_mapping_get_member (root, "recipe")));
+		if (yaml_mapping_has_member (root, "seed"))
+		{
+			if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (root, "seed"), "seed", G_MAXUINT32, &u, error))
+				return FALSE;
+			seed = (guint32) u;
+		}
+		gen = lrg_voxel_generator_new_from_factory (name, lrg_voxel_world_get_registry (world), r, seed, dir,
+		                                            error);
+		if (gen == NULL)
+		{
+			g_prefix_error (error, "%s: generator '%s': ", path, name);
+			return FALSE;
+		}
+	}
+	else if (yaml_mapping_has_member (root, "recipe"))
 	{
 		g_autofree gchar *r = resolve (dir, lrg_voxel_yaml_scalar (yaml_mapping_get_member (root, "recipe")));
 
-		gen = lrg_voxel_noise_generator_new_from_file (lrg_voxel_world_get_registry (world), r, error);
+		gen = LRG_VOXEL_GENERATOR (lrg_voxel_noise_generator_new_from_file (lrg_voxel_world_get_registry (world),
+		                                                                    r, error));
 		if (gen == NULL)
 			return FALSE;
 		if (yaml_mapping_has_member (root, "seed"))
 		{
 			if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (root, "seed"), "seed", G_MAXUINT32, &u, error))
 				return FALSE;
-			lrg_voxel_generator_set_seed (LRG_VOXEL_GENERATOR (gen), (guint32) u);
+			lrg_voxel_generator_set_seed (gen, (guint32) u);
 		}
 	}
 	g_clear_object (&self->regions);
@@ -233,7 +267,7 @@ lrg_voxel_world_component_load_asset (LrgVoxelWorldComponent  *self,
 		}
 		lrg_voxel_world_end_batch (world);
 	}
-	set_world (self, world, gen != NULL ? LRG_VOXEL_GENERATOR (gen) : NULL, light);
+	set_world (self, world, gen, light);
 
 	/* --- streaming settings --- */
 	if (self->streamer != NULL)

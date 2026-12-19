@@ -125,4 +125,105 @@ lrg_voxel_hash3 (gint    x,
                  gint    z,
                  guint32 seed);
 
+/* ==========================================================================
+ * Named generator factories
+ * ========================================================================== */
+
+/**
+ * LrgVoxelGeneratorFactory:
+ * @registry: the block registry of the world being loaded (its blocks are
+ *   already loaded from the .rvworld's `blocks:`)
+ * @recipe: (nullable) (type filename): the resolved path of the
+ *   .rvworld's `recipe:`, or %NULL when it has none
+ * @seed: the .rvworld's `seed:` (0 when it has none)
+ * @base_dir: (type filename): the directory of the .rvworld (what its
+ *   relative paths resolve against)
+ * @user_data: (closure): the data given to
+ *   lrg_voxel_generator_register_factory()
+ * @error: return location for a #GError
+ *
+ * Builds a world generator for a .rvworld that names this factory with
+ * `generator: NAME`. The factory applies @seed itself
+ * (lrg_voxel_generator_set_seed() or its own seeding); the loader does
+ * not touch the returned generator's seed. It may run on any thread, so
+ * it must not use thread-bound state without its own locking.
+ *
+ * Returns: (transfer full) (nullable): a new generator, or %NULL with
+ *   @error set
+ *
+ * Since: 0.24
+ */
+typedef LrgVoxelGenerator *(*LrgVoxelGeneratorFactory) (LrgVoxelBlockRegistry  *registry,
+                                                        const gchar            *recipe,
+                                                        guint32                 seed,
+                                                        const gchar            *base_dir,
+                                                        gpointer                user_data,
+                                                        GError                **error);
+
+/**
+ * lrg_voxel_generator_register_factory:
+ * @name: the factory's name, as written after `generator:` in a .rvworld
+ * @factory: (scope notified) (closure user_data) (destroy destroy): the
+ *   factory
+ * @user_data: data passed to @factory
+ * @destroy: (nullable): frees @user_data when the factory is replaced or
+ *   unregistered and no call to it is running
+ *
+ * Registers a named generator factory in the process-wide registry, so
+ * .rvworld files with `generator: NAME` can be loaded. Registering a name
+ * again replaces the earlier factory. A game module calls this from its
+ * init (and its editor hook for `lrgeditor --module`). Thread safe.
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_generator_register_factory (const gchar              *name,
+                                      LrgVoxelGeneratorFactory  factory,
+                                      gpointer                  user_data,
+                                      GDestroyNotify            destroy);
+
+/**
+ * lrg_voxel_generator_unregister_factory:
+ * @name: a factory name
+ *
+ * Removes a named generator factory (a module being unloaded calls this).
+ * Its destroy notify runs once no call to it is in progress. Thread safe.
+ *
+ * Returns: %TRUE when a factory of that name was registered
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_generator_unregister_factory (const gchar *name);
+
+/**
+ * lrg_voxel_generator_new_from_factory:
+ * @name: a registered factory name
+ * @registry: the world's block registry
+ * @recipe: (nullable) (type filename): a recipe path for the factory
+ * @seed: the seed for the factory
+ * @base_dir: (type filename): the directory relative paths resolve against
+ * @error: return location for a #GError
+ *
+ * Builds a generator with the factory registered under @name. An unknown
+ * name fails with %LRG_VOXEL_ERROR_UNSUPPORTED (the module defining it
+ * may not be loaded); a factory that returns %NULL without an error fails
+ * with %LRG_VOXEL_ERROR_FAILED. Thread safe.
+ *
+ * Returns: (transfer full) (nullable): the generator, or %NULL with
+ *   @error set
+ *
+ * Since: 0.24
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelGenerator *
+lrg_voxel_generator_new_from_factory (const gchar            *name,
+                                      LrgVoxelBlockRegistry  *registry,
+                                      const gchar            *recipe,
+                                      guint32                 seed,
+                                      const gchar            *base_dir,
+                                      GError                **error);
+
 G_END_DECLS

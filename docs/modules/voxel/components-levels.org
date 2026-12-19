@@ -57,6 +57,7 @@ A small YAML description of a world. Paths are relative to the file.
 #+begin_src yaml
 rvworld: 1
 blocks: blocks.yaml          # block registry (docs: blocks-palette.org)
+generator: my-game-terrain   # optional (0.24): a generator factory registered by code
 recipe: world.rvgen          # optional: a generated, streamed world (generator.org)
 seed: 1234                   # optional: overrides the recipe's seed
 regions: saves/overworld     # optional: region files for the player's edits
@@ -68,7 +69,8 @@ lighting: true               # flood-fill light (default true)
 save-id: overworld           # the world's save / state id
 #+end_src
 
-- *Generated or fixed:* without =recipe= the world starts empty and fixed. Fill it in code, or load edits from =regions= through an =LrgVoxelRegionStore=.
+- *Generated or fixed:* without =generator= or =recipe= the world starts empty and fixed. Fill it in code, or load edits from =regions= through an =LrgVoxelRegionStore=.
+- *Named generators (0.24):* =generator: NAME= builds the world's generator with the factory registered under =NAME= by =lrg_voxel_generator_register_factory()= (a game, or a game module loaded with =lrgeditor --module=; [[file:generator.org::#voxel-generator-factories][generator factories]]) instead of a noise recipe. The factory gets the world's block registry (already loaded from =blocks=), the resolved =recipe= path (or %NULL when there is none; the factory decides what it means), =seed= (0 when absent) and the =.rvworld='s directory. An unknown name fails with =LRG_VOXEL_ERROR_UNSUPPORTED= and a message naming the generator and saying a module may need to be loaded; a factory's own error is passed on, prefixed with the file and the generator name. The streamer, region store and editor treat the result like any generator: chunks missing from =regions= are generated, so a game that saves only modified chunks opens complete in the editor.
 - *Validation:* unknown keys and bad values fail with =LRG_VOXEL_ERROR_PARSE=, a missing or wrong =rvworld= with =VERSION=.
 - *Loading in code:* =lrg_voxel_world_component_load_asset()= does the same as the property, with the error.
 
@@ -135,5 +137,6 @@ Draws an =LrgVoxelModel= at its entity:
 =tests/test-voxel-state.c=:
 
 - *World component:* a =.rvworld= (blocks, voxel size, save id, no lighting); a bad version refused; in a world3d with physics, a static chunk body that a physics ray hits at the scaled height.
+- *Named generator:* =tests/test-voxel-generator.c= (=/voxel/generator/factory-rvworld=) loads a =.rvworld= with =generator:= through the component and streams its chunks.
 - *Model component:* bounds in metres, a flipbook advancing, rigging from parts with an animator.
 - *Level kinds:* the nicks and the component types they map to.

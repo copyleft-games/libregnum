@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum editor voxel brush ipc mcp emacs
 #+created: 2026-12-12T19:30:00-05:00
-#+updated: 2026-12-12T19:30:00-05:00
+#+updated: 2026-12-18T23:00:00-05:00
 #+version: 0.15.0
 
 * Voxel Worlds in the Editor
@@ -91,9 +91,41 @@ Create > *Voxel World* (or the hierarchy's and viewport's Create submenus, or IP
 3. A 64 x 64 floor (stone at y = -2, grass at y = -1, x and z from -32 to 31) is built and saved, so the world has something to stand on and the region directory exists.
 4. The node moves to the origin and points at the file (project-relative).
 
-A fixed world (no generator) loads every stored chunk when it is opened. A =.rvworld= with a generator recipe streams around the editor camera like it does in the game; edits to it are stored as modified chunks.
+A fixed world (no generator) loads every stored chunk when it is opened. A =.rvworld= with a generator recipe, or (0.24) a =generator:= naming a game's generator factory, streams around the editor camera like it does in the game; edits to it are stored as modified chunks.
 
 Create > *Voxel Model* adds a =voxel-model= node; set its asset in the Inspector, or use =voxel.create {name, model: "voxels/crate.vox"}=. Model nodes are drawn as authored (all parts, frame 0); rig and animate them in code (=lrg_voxel_model_component_rig()=, [[file:../modules/voxel/rigging-animation.org][rigging]]).
+
+** Worlds with a game's generator
+:PROPERTIES:
+:CUSTOM_ID: editor-voxel-generator-modules
+:END:
+A game with its own =LrgVoxelGenerator= subclass that saves only modified chunks names its generator in the =.rvworld= with =generator: NAME= ([[file:../modules/voxel/components-levels.org::#voxel-rvworld][.rvworld format]]). The editor loads worlds through the same =lrg_voxel_world_component_load_asset()= as the game (=lrg_editor_voxel_store_get_world()=, so the panel, the scene renderer and the =voxel.*= IPC methods all see it), so it needs the factory of =NAME= registered before the world is opened; otherwise opening fails with "no voxel generator factory named 'NAME' is registered (the game module that defines it may need to be loaded ...)" and the node draws nothing.
+
+The game module registers the factory in its editor hook. =lrgeditor --module game.so= loads the module, creates the application and calls the hook before it opens a project or level ([[file:asset-sources.org::#asset-sources-module][the module hook]]):
+
+#+begin_src c
+static LrgVoxelGenerator *
+my_world_factory (LrgVoxelBlockRegistry *registry, const gchar *recipe, guint32 seed,
+                  const gchar *base_dir, gpointer user_data, GError **error)
+{
+	/* the game's generator, seeded from the .rvworld; recipe may be NULL */
+	return my_world_generator_new (registry, recipe, seed, error);
+}
+
+static gboolean
+my_editor_init (LrgEditorApp *app, GError **error)
+{
+	lrg_voxel_generator_register_factory ("my-world", my_world_factory, NULL, NULL);
+	return TRUE;
+}
+
+LRG_DEFINE_GAME_MODULE (MY_TYPE_GAME, "com.example.game", "My Game", "1.0.0")
+LRG_DEFINE_GAME_MODULE_EDITOR (my_editor_init)
+#+end_src
+
+- *The game itself* registers the same factory at startup, before it loads a level, so play-in-editor and the shipped game build the world the same way.
+- *Unloading:* a module that can be unloaded calls =lrg_voxel_generator_unregister_factory ("my-world")= first; registering a name again replaces the factory.
+- *Generated chunks are not dirty:* only chunks the brush edits are saved, so opening and saving such a world in the editor writes nothing the game would regenerate anyway.
 
 ** The Voxels panel
 :PROPERTIES:
