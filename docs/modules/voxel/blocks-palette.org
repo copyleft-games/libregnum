@@ -28,6 +28,7 @@ Id 0 is always "air" (invisible, not collidable, transparent to light). =lrg_vox
 | light opacity | =lrg_voxel_block_registry_set_light_opacity()=, =lrg_voxel_block_registry_get_light_opacity()= | extra levels light loses passing through (15 blocks it) |
 | collision | =lrg_voxel_block_registry_set_collidable()=, =lrg_voxel_block_registry_is_collidable()= | physics and =LRG_VOXEL_RAY_COLLIDABLE= ray casts |
 | smooth | =lrg_voxel_block_registry_set_smooth()=, =lrg_voxel_block_registry_is_smooth()= | part of the smooth (surface-nets) surface; the blocky mesher skips it |
+| shape | =lrg_voxel_block_registry_set_shape()=, =lrg_voxel_block_registry_get_shape()= | =LrgVoxelShape=: a cube, or a cross of two diagonal quads for plants ([[#voxel-blocks-cross][cross blocks]], 0.23) |
 | PBR | =lrg_voxel_block_registry_set_material()=, =lrg_voxel_block_registry_get_material()= | roughness and metalness, clamped to 0..1 |
 
 | =LrgVoxelRenderMode= | Meshing | Default opacity | Default collidable |
@@ -88,6 +89,7 @@ blocks:
 | =variants= | mapping: block state (1..65535) to the name of the block drawn for it (0.19) | none |
 | =facing= | =none= or =horizontal=: the side tiles turn with the state ([[file:block-state.org::#voxel-block-state-facing][facing]], 0.20) | none |
 | =facing-shift= | 0..14: where the two facing bits sit in the state (0.20) | 0 |
+| =shape= | =cube= or =cross=: two crossed double-sided quads for plants ([[#voxel-blocks-cross][cross blocks]], 0.23) | =cube= |
 
 Loading is all or nothing: every block is parsed and checked (unknown keys, bad values, names defined twice or already registered) before any is added, and a failure (=LRG_VOXEL_ERROR_PARSE=; =LRG_VOXEL_ERROR_IO= for an unreadable file) leaves the registry exactly as it was.
 
@@ -108,6 +110,41 @@ blocks:
 #+end_src
 
 A variant naming an unknown block, a state of 0 or above 65535, or a =variants:= that is not a mapping fails the load (=LRG_VOXEL_ERROR_PARSE=) and changes nothing.
+
+** Cross blocks
+:PROPERTIES:
+:CUSTOM_ID: voxel-blocks-cross
+:END:
+Since 0.23 a block has a shape (=LrgVoxelShape=, a registered enum: =LRG_TYPE_VOXEL_SHAPE=, =lrg_voxel_shape_get_type()=). =LRG_VOXEL_SHAPE_CUBE= is the default; =LRG_VOXEL_SHAPE_CROSS= draws flowers, tall grass, crops, saplings and mushrooms as two vertical quads along the cell's diagonals, each seen from both sides ([[file:meshing.org::#voxel-meshing-cross][meshing]]).
+
+#+begin_src yaml
+atlas:
+  path: blocks.png
+  tiles-x: 8
+  tiles-y: 16
+blocks:
+  - name: poppy
+    mode: cutout           # alpha tested, light passes, never hides a neighbour
+    shape: cross
+    tiles: { side: 100 }   # the quads show the side tile (else any side tile, else the colour)
+    collidable: false
+  - name: wheat
+    mode: cutout
+    shape: cross
+    tile: 101
+    collidable: false
+    variants: { 7: wheat-ripe }   # growth stages through block states
+  - name: wheat-ripe
+    mode: cutout
+    shape: cross
+    tile: 102
+#+end_src
+
+- *Mode.* Give a cross block =mode: cutout=: its tile's transparent pixels are cut out in the opaque pass and the mode's light opacity (1) lets light through. The mesher behaves sensibly in any mode: opaque and cutout crosses go to the opaque mesh, transparent and liquid ones to the transparent mesh, invisible ones nowhere, and a cross never hides or darkens a neighbour, even in opaque mode. Lighting reads only the light opacity, so an opaque-mode cross (opacity 15) stays dark inside.
+- *Looks.* The side tile, the colour and the block's own cell light; variants pick the drawn block by state as they do for cubes, while the shape comes from the id.
+- *Not a cube anywhere else in rendering:* open for [[file:rendering.org::#voxel-renderer-visibility][visibility culling]], left out of [[file:rendering.org::#voxel-renderer-lod][level-of-detail]] meshes, never part of the smooth surface.
+- *Physics and ray casts* do not read the shape: set =collidable: false= for plants the player walks through (ray casts with =LRG_VOXEL_RAY_COLLIDABLE= then pass them too; use =LRG_VOXEL_RAY_ANY= to pick them).
+- The writer emits =shape: cross= for cross blocks only, and the checksum includes shapes only when some block is a cross, so registries without crosses hash as before.
 
 ** Blocks from mods
 :PROPERTIES:
@@ -142,4 +179,4 @@ Ids follow registration order, so they are stable for a given set of mods in a g
 :PROPERTIES:
 :CUSTOM_ID: voxel-blocks-tests
 :END:
-=tests/test-voxel-blocks.c=: defaults and render-mode implications, air protection, tiles, clamping, copies, a full YAML document (atlas path resolution, tile precedence, every colour form), thirteen malformed documents that must leave the registry untouched, name clashes, missing files, the writer round trip, and the palette's layout, nearest-colour ties and registry conversion.
+=tests/test-voxel-blocks.c=: defaults and render-mode implications, shapes (the enum, the setter, =shape: cross= in YAML, the writer round trip, copies, the checksum, a bad shape failing the load), air protection, tiles, clamping, copies, a full YAML document (atlas path resolution, tile precedence, every colour form), thirteen malformed documents that must leave the registry untouched, name clashes, missing files, the writer round trip, and the palette's layout, nearest-colour ties and registry conversion.

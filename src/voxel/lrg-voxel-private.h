@@ -48,6 +48,7 @@ typedef struct
 	gfloat              metallic;
 	gboolean            facing;        /* 0.20: side tiles turn with the state */
 	guint8              facing_shift;  /* where the 2 facing bits sit in the state */
+	LrgVoxelShape       shape;         /* 0.23: cube or cross (plants) */
 } LrgVoxelBlockEntry;
 
 /* The registry's dense entry table (ids 0..count-1); valid until the

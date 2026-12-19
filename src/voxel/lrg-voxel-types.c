@@ -109,6 +109,19 @@ lrg_voxel_material_kind_get_type (void)
 	return register_enum (&once, "LrgVoxelMaterialKind", values);
 }
 
+GType
+lrg_voxel_shape_get_type (void)
+{
+	static gsize once = 0;
+	static const GEnumValue values[] = {
+		{ LRG_VOXEL_SHAPE_CUBE, "LRG_VOXEL_SHAPE_CUBE", "cube" },
+		{ LRG_VOXEL_SHAPE_CROSS, "LRG_VOXEL_SHAPE_CROSS", "cross" },
+		{ 0, NULL, NULL }
+	};
+
+	return register_enum (&once, "LrgVoxelShape", values);
+}
+
 gint
 lrg_voxel_floor_div (gint  value,
                      guint shift)

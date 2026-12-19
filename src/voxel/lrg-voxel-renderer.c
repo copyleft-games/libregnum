@@ -18,6 +18,13 @@
  * view distance and depth sorting use chunk boxes shifted by the origin.
  * Far from the world origin the floats the GPU sees stay small and keep
  * their precision; the default origin (0, 0, 0) draws exactly as before.
+ *
+ * Shadow sky culling (0.23): each mesh pass also records whether the
+ * chunk holds any sky light (from the same chunk copy it meshed, so a
+ * relight, which marks chunks dirty, refreshes it). draw_casters() can
+ * then skip chunks that no sky light reaches: the chunk and its six face
+ * neighbours all known to be dark. Such a chunk sits inside the rock mass
+ * or in a sealed cave, and its shadow could only fall on unlit surfaces.
  */
 
 #include "config.h"
@@ -73,6 +80,7 @@ typedef struct
 	gint              c[3];
 	guint             generation;
 	guint64           conn;         /* out: face connectivity (connectivity()) */
+	guint             sky;          /* out: SKY_* of the meshed chunk (sky_state()) */
 	guint             lod;          /* 0: from the snapshot; n: 2^n voxels become one */
 	LrgVoxelChunk    *lod_source;   /* (owned ref) with lod > 0: a copy of the chunk alone */
 	LrgVoxelWorld    *snapshot;     /* the chunk and its 26 neighbours, copied */
@@ -131,6 +139,11 @@ struct _LrgVoxelRenderer
 	GHashTable       *conn;             /* gint64* key -> guint64* face connectivity */
 	GHashTable       *visible;          /* gint64* key set: this pass's chunks (NULL: no culling) */
 	guint64           drawn_triangles;  /* by the last draw() */
+
+	/* shadow sky culling (0.23) */
+	gboolean          sky_culling;
+	GHashTable       *sky;              /* gint64* key -> GUINT SKY_DARK / SKY_LIT; absent: unknown */
+	guint             sky_lit;          /* entries that are SKY_LIT */
 
 	/* level of detail (0.22.1) */
 	guint             lod_levels;
@@ -309,8 +322,8 @@ static const gint face_dir[6][3] = {
 /* connectivity:
  * Which faces of a chunk see each other through it: bit (a * 6 + b) is
  * set when an open cell region touches face a and face b. A cell is
- * closed when its block is opaque and not smooth (exactly what hides a
- * neighbour's face). A flood fill over the open cells; a uniform chunk is
+ * closed when its block is opaque, not smooth and not a cross (exactly
+ * what hides a neighbour's face). A flood fill over the open cells; a uniform chunk is
  * all open or all closed at once. Any thread: reads the chunk and the
  * block table only. */
 static guint64
@@ -331,7 +344,7 @@ connectivity (LrgVoxelChunk            *chunk,
 	if (lrg_voxel_chunk_is_uniform (chunk, &uniform))
 	{
 		gboolean closed = uniform < n_blocks && blocks[uniform].mode == LRG_VOXEL_RENDER_OPAQUE &&
-		                  !blocks[uniform].smooth;
+		                  !blocks[uniform].smooth && blocks[uniform].shape != LRG_VOXEL_SHAPE_CROSS;
 
 		return closed ? 0 : CONN_ALL;
 	}
@@ -340,7 +353,8 @@ connectivity (LrgVoxelChunk            *chunk,
 	/* seen: 1 = closed or visited */
 	seen = g_new0 (guint8, LRG_VOXEL_CHUNK_VOLUME);
 	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
-		seen[i] = (ids[i] < n_blocks && blocks[ids[i]].mode == LRG_VOXEL_RENDER_OPAQUE && !blocks[ids[i]].smooth) ? 1 : 0;
+		seen[i] = (ids[i] < n_blocks && blocks[ids[i]].mode == LRG_VOXEL_RENDER_OPAQUE && !blocks[ids[i]].smooth &&
+		           blocks[ids[i]].shape != LRG_VOXEL_SHAPE_CROSS) ? 1 : 0;
 	stack = g_new (guint32, LRG_VOXEL_CHUNK_VOLUME);
 	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
 	{
@@ -409,6 +423,87 @@ store_conn (LrgVoxelRenderer *self,
 	g_hash_table_replace (self->conn, k, v);
 }
 
+/* ==========================================================================
+ * Shadow sky culling (0.23)
+ * ========================================================================== */
+
+/* what a mesh pass learnt about a chunk's sky light */
+#define SKY_UNKNOWN (0)   /* no light channel (not lit yet, or no lighting) */
+#define SKY_DARK    (1)   /* lit, and no cell has sky light */
+#define SKY_LIT     (2)   /* some cell has sky light */
+
+/* sky_state:
+ * Whether any cell of @chunk has sky light (the high 4 bits of its light
+ * byte). A chunk without a light channel is unknown, which culling reads
+ * as lit. Any thread: reads a chunk nobody writes (a snapshot copy, or
+ * the world's own on the world's thread); never allocates the channel. */
+static guint
+sky_state (LrgVoxelChunk *chunk)
+{
+	const guint8 *light;
+	guint8        any = 0;
+	guint         i;
+
+	if (chunk == NULL || !lrg_voxel_chunk_has_light (chunk))
+		return SKY_UNKNOWN;
+	light = lrg_voxel_chunk_get_light_data (chunk);
+	/* OR everything: a branch-free scan the compiler vectorises */
+	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
+		any |= light[i];
+	return (any & 0xf0) ? SKY_LIT : SKY_DARK;
+}
+
+/* store_sky:
+ * Remembers (or, for SKY_UNKNOWN, forgets) a chunk's sky state, keeping
+ * the count of lit chunks that tells whether the world has sky light. */
+static void
+store_sky (LrgVoxelRenderer *self,
+           gint64            key,
+           guint             state)
+{
+	guint old = GPOINTER_TO_UINT (g_hash_table_lookup (self->sky, &key));
+
+	if (old == SKY_LIT)
+		self->sky_lit--;
+	if (state == SKY_LIT)
+		self->sky_lit++;
+	if (state == SKY_UNKNOWN)
+	{
+		g_hash_table_remove (self->sky, &key);
+		return;
+	}
+	if (old == SKY_UNKNOWN)
+		g_hash_table_insert (self->sky, g_memdup2 (&key, sizeof (key)), GUINT_TO_POINTER (state));
+	else
+		g_hash_table_replace (self->sky, g_memdup2 (&key, sizeof (key)), GUINT_TO_POINTER (state));
+}
+
+/* chunk_sky_dark:
+ * Whether no sky light reaches near chunk @c: it and its six face
+ * neighbours are all known to be dark. Unknown chunks (not meshed, not
+ * loaded, not lit yet) count as lit; a world in which no chunk has sky
+ * light (no lighting, or no sun) culls nothing. */
+static gboolean
+chunk_sky_dark (LrgVoxelRenderer *self,
+                const gint       *c)
+{
+	gint64 key;
+	guint  f;
+
+	if (self->sky_lit == 0)
+		return FALSE;
+	key = lrg_voxel_chunk_key (c[0], c[1], c[2]);
+	if (GPOINTER_TO_UINT (g_hash_table_lookup (self->sky, &key)) != SKY_DARK)
+		return FALSE;
+	for (f = 0; f < 6; f++)
+	{
+		key = lrg_voxel_chunk_key (c[0] + face_dir[f][0], c[1] + face_dir[f][1], c[2] + face_dir[f][2]);
+		if (GPOINTER_TO_UINT (g_hash_table_lookup (self->sky, &key)) != SKY_DARK)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 /* mesh_lod:
  * A chunk's meshes downsampled: 2^@lod voxels per side become one (the
  * most common block wins, see lrg_voxel_volume_downsample()), meshed
@@ -426,8 +521,24 @@ mesh_lod (LrgVoxelMesher   *mesher,
 	                                                      LRG_VOXEL_CHUNK_SIZE);
 	g_autoptr(LrgVoxelVolume) coarse = NULL;
 	guint factor = 1u << lod;
+	const LrgVoxelBlockEntry *blocks;
+	guint16 *ids;
+	guint    n_blocks;
+	guint    i;
+	gboolean crosses = FALSE;
 
-	lrg_voxel_chunk_copy_ids (chunk, lrg_voxel_volume_get_data (full, NULL));
+	ids = lrg_voxel_volume_get_data (full, NULL);
+	lrg_voxel_chunk_copy_ids (chunk, ids);
+
+	/* 0.23: plants (cross blocks) are too thin to survive downsampling:
+	 * they become air instead of growing into cubes */
+	blocks = lrg_voxel_block_registry_peek_entries (lrg_voxel_mesher_get_registry (mesher), &n_blocks);
+	for (i = 0; i < n_blocks && !crosses; i++)
+		crosses = blocks[i].shape == LRG_VOXEL_SHAPE_CROSS;
+	if (crosses)
+		for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
+			if (ids[i] < n_blocks && blocks[ids[i]].shape == LRG_VOXEL_SHAPE_CROSS)
+				ids[i] = LRG_VOXEL_AIR;
 	coarse = lrg_voxel_volume_downsample (full, factor);
 	lrg_voxel_mesher_mesh_volume (mesher, coarse, opaque, transparent);
 	lrg_voxel_mesh_data_transform (opaque, (gfloat) factor, 0.0f, 0.0f, 0.0f);
@@ -513,6 +624,7 @@ mesh_worker (gpointer data,
 		{
 			mesh_lod (job->mesher, job->lod_source, job->lod, job->opaque, job->transparent);
 			job->conn = connectivity (job->lod_source, blocks, n);
+			job->sky = sky_state (job->lod_source);
 		}
 		else
 		{
@@ -520,6 +632,7 @@ mesh_worker (gpointer data,
 			                             job->opaque, job->transparent);
 			job->conn = connectivity (lrg_voxel_world_get_chunk (job->snapshot, job->c[0], job->c[1], job->c[2]),
 			                          blocks, n);
+			job->sky = sky_state (lrg_voxel_world_get_chunk (job->snapshot, job->c[0], job->c[1], job->c[2]));
 		}
 	}
 	/* the copies are not needed any more: free them on this thread */
@@ -655,6 +768,8 @@ on_chunk_unloaded (LrgVoxelWorld *world,
 	g_hash_table_remove (self->pending, &key);
 	if (self->conn != NULL)
 		g_hash_table_remove (self->conn, &key);
+	if (self->sky != NULL)
+		store_sky (self, key, SKY_UNKNOWN);
 	/* a result still on its way is dropped when it lands */
 	if (self->inflight != NULL)
 		g_hash_table_remove (self->inflight, &key);
@@ -1496,6 +1611,7 @@ lrg_voxel_renderer_finalize (GObject *object)
 	g_clear_pointer (&self->pending, g_hash_table_unref);
 	g_clear_pointer (&self->inflight, g_hash_table_unref);
 	g_clear_pointer (&self->conn, g_hash_table_unref);
+	g_clear_pointer (&self->sky, g_hash_table_unref);
 	g_clear_pointer (&self->visible, g_hash_table_unref);
 	g_clear_pointer (&self->results, g_async_queue_unref);
 	g_free (self->atlas_path);
@@ -1520,6 +1636,7 @@ lrg_voxel_renderer_init (LrgVoxelRenderer *self)
 	self->pending = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 	self->inflight = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 	self->conn = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
+	self->sky = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 	self->results = g_async_queue_new ();
 	self->auto_mesh = TRUE;
 	self->budget = 8;
@@ -1777,6 +1894,7 @@ update_async (LrgVoxelRenderer *self,
 			g_hash_table_remove (self->inflight, &job->key);
 			store_mesh (self, job->c[0], job->c[1], job->c[2], job->opaque, job->transparent, job->lod);
 			store_conn (self, job->key, job->conn);
+			store_sky (self, job->key, job->sky);
 			applied++;
 		}
 		mesh_job_free (job);
@@ -1919,6 +2037,7 @@ lrg_voxel_renderer_update_d (LrgVoxelRenderer *self,
 			else
 				lrg_voxel_mesher_mesh_chunk (self->mesher, self->world, c[0], c[1], c[2], opaque, transparent);
 			store_mesh (self, c[0], c[1], c[2], opaque, transparent, lod);
+			store_sky (self, key, sky_state (lrg_voxel_world_get_chunk (self->world, c[0], c[1], c[2])));
 			if (self->occlusion)
 			{
 				guint n;
@@ -2047,6 +2166,41 @@ lrg_voxel_renderer_get_occlusion_culling (LrgVoxelRenderer *self)
 	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), FALSE);
 
 	return self->occlusion;
+}
+
+void
+lrg_voxel_renderer_set_shadow_sky_culling (LrgVoxelRenderer *self,
+                                           gboolean          enabled)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	/* the sky states are recorded by every mesh pass, on or off: turning
+	 * it on needs no remeshing */
+	self->sky_culling = enabled ? TRUE : FALSE;
+}
+
+gboolean
+lrg_voxel_renderer_get_shadow_sky_culling (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), FALSE);
+
+	return self->sky_culling;
+}
+
+gboolean
+lrg_voxel_renderer_is_chunk_sky_dark (LrgVoxelRenderer *self,
+                                      gint              cx,
+                                      gint              cy,
+                                      gint              cz)
+{
+	gint c[3];
+
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), FALSE);
+
+	c[0] = cx;
+	c[1] = cy;
+	c[2] = cz;
+	return chunk_sky_dark (self, c);
 }
 
 gboolean
@@ -2239,6 +2393,12 @@ lrg_voxel_renderer_draw_casters (LrgVoxelRenderer *self,
 	{
 		ChunkEntry *e = g_ptr_array_index (list, i);
 
+		/* 0.23: no sky light near it, so its shadow falls nowhere lit */
+		if (self->sky_culling && chunk_sky_dark (self, e->c))
+		{
+			self->stats.culled++;
+			continue;
+		}
 		ensure_uploaded (e);
 		draw_parts (self, e, e->gpu_opaque);
 	}

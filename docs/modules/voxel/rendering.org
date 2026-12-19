@@ -62,7 +62,7 @@ When something else meshes (the streamer meshes on workers), turn automatic mesh
 | =lrg_voxel_renderer_draw()= | opaque pass then transparent pass |
 | =lrg_voxel_renderer_draw_opaque()= | opaque and cutout blocks and the smooth surface, chunks in coordinate order |
 | =lrg_voxel_renderer_draw_transparent()= | transparent and liquid faces, chunks back to front by box centre, blended with depth writes off |
-| =lrg_voxel_renderer_draw_casters()= | the opaque geometry with another shader (a shadow pass's caster shader), culled by that pass's frustum |
+| =lrg_voxel_renderer_draw_casters()= | the opaque geometry with another shader (a shadow pass's caster shader), culled by that pass's frustum and, when on, by [[#voxel-renderer-sky-culling][sky light]] |
 
 All four read the view and projection of the active 3D mode (=rlGetMatrixModelview()=, =rlGetMatrixProjection()=):
 
@@ -150,9 +150,9 @@ A different atlas path is noticed and reloaded. Without an atlas, raylib's 1x1 w
 :END:
 =lrg_voxel_renderer_set_occlusion_culling()= (0.22) skips chunks the eye cannot see through open cells, the classic block-game cave culling:
 
-- *Connectivity.* Whenever a chunk is meshed (on a mesh worker, or in =update()=) the renderer records which of its six faces see each other through it: a flood fill over its cells that are not opaque (opaque and not smooth: what hides a neighbour's face), each region adding every pair of faces it touches. A uniform chunk is all open or all closed at once. 36 bits per chunk.
+- *Connectivity.* Whenever a chunk is meshed (on a mesh worker, or in =update()=) the renderer records which of its six faces see each other through it: a flood fill over its cells that are not opaque (opaque, not smooth and not a cross block: what hides a neighbour's face), each region adding every pair of faces it touches. A uniform chunk is all open or all closed at once. 36 bits per chunk.
 - *The walk.* Each colour pass walks breadth-first from the eye's chunk. A step leaves a chunk through face /d/ only when the face it came in by sees /d/ inside it, never in the direction opposite one already taken (so it moves away from the eye), and only into chunks inside the frustum and the view distance (16 chunks without one). Chunks not meshed yet and unloaded ones count as open, so the walk is conservative.
-- *Drawing.* Only chunks the walk reached are drawn; =lrg_voxel_renderer_is_chunk_visible()= answers for games' own drawing. Shadow casters are not culled: the sun sees chunks the eye does not.
+- *Drawing.* Only chunks the walk reached are drawn; =lrg_voxel_renderer_is_chunk_visible()= answers for games' own drawing. Shadow casters are not culled by the walk: the sun sees chunks the eye does not (see [[#voxel-renderer-sky-culling][shadow sky culling]] instead).
 - *Cost.* The walk visits the chunks in view (a few thousand at most) per pass; connectivity costs a flood fill per meshed chunk, off the main thread with workers.
 
 =lrg_voxel_renderer_get_drawn_triangles()= (0.22) gives the triangles the last =draw()= submitted.
@@ -164,9 +164,19 @@ A different atlas path is noticed and reloaded. Without an atlas, raylib's 1x1 w
 =lrg_voxel_renderer_set_lod (renderer, levels, ring)= (0.22.1) meshes far chunks downsampled, as =LrgVoxelStreamer= does for a streamed world:
 
 - *Levels.* A chunk horizontally within =ring= chunks of the eye's chunk is meshed at full detail; beyond that at level 1, beyond two rings level 2, up to =levels= (at most =LRG_VOXEL_RENDERER_MAX_LOD=, 3). At level /n/, 2^n voxels per side become one (the most common block wins), so level 1 has about a quarter of the faces.
-- *Meshes.* A downsampled mesh is built from a copy of the chunk alone (no snapshot of its neighbours) with closed borders, so rings never show holes at the price of a few faces between levels, and scaled back to chunk units. It carries no light, block states (variants, facing) or smooth surfaces.
+- *Meshes.* A downsampled mesh is built from a copy of the chunk alone (no snapshot of its neighbours) with closed borders, so rings never show holes at the price of a few faces between levels, and scaled back to chunk units. It carries no light, block states (variants, facing) or smooth surfaces. Cross blocks (plants, 0.23) become air before downsampling, so a meadow does not turn into a layer of cubes.
 - *Moving.* When the eye enters another chunk every chunk whose level changed is queued again; =lrg_voxel_renderer_get_chunk_lod()= tells the level of a chunk's installed meshes.
 - Connectivity for [[#voxel-renderer-visibility][visibility culling]] is always the full-resolution chunk's.
+
+** Shadow sky culling
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-sky-culling
+:END:
+A shadow pass draws every chunk in the cascade's frustum, once per cascade, including the rock under the player's feet. =lrg_voxel_renderer_set_shadow_sky_culling (renderer, TRUE)= (0.23, off by default; =lrg_voxel_renderer_get_shadow_sky_culling()= reads it) lets =lrg_voxel_renderer_draw_casters()= skip chunks that no sky light reaches, since their shadows can only fall on surfaces the sun does not light anyway:
+
+- *Recording.* Every mesh pass (in =update()=, on a mesh worker, and for level-of-detail meshes) scans the chunk copy it meshed for a cell with sky light (the high four bits of the light byte; an =LrgVoxelLighting= writes them) and records the chunk as lit, dark, or unknown when it has no light channel. Relighting marks the chunks it changed dirty, so they are meshed again and the record follows the light. Recording costs one pass over 32 KiB per meshed chunk, done whether culling is on or not, so turning it on needs no remeshing.
+- *The test.* A chunk is skipped when it and its six face neighbours are all recorded dark. A solid chunk at a cliff face still casts (its side neighbour holds sunlit air); chunks inside the rock mass and sealed caves do not. Chunks not meshed yet, not loaded or without light data count as lit, and a world in which no chunk has sky light (no lighting attached, not computed yet, =lrg_voxel_lighting_set_open_sky()= off) culls nothing.
+- =lrg_voxel_renderer_is_chunk_sky_dark()= answers the test for any chunk, whether culling is on or not (HUDs, tests); skipped casters count as =culled= in the statistics.
 
 ** Texture arrays
 :PROPERTIES:
@@ -174,7 +184,7 @@ A different atlas path is noticed and reloaded. Without an atlas, raylib's 1x1 w
 :END:
 =lrg_voxel_renderer_set_texture_array()= (0.20) draws chunks from a =GL_TEXTURE_2D_ARRAY= instead of the atlas, so textured faces can [[file:meshing.org::#voxel-meshing-array][merge]]:
 
-- *The array.* On the first draw the registry's atlas is cut into layers: layer =i= is tile =i= (row-major, =tiles-x= across), and one extra white layer serves untextured faces. Point filtered, =GL_REPEAT=, no mipmaps. A changed atlas path is noticed and reloaded. The GL entry points come from =rlGetProcAddress()= (rlgl has no 3D textures).
+- *The array.* On the first draw the registry's atlas is cut into layers: layer =i= is tile =i= (row-major, =tiles-x= across), and one extra white layer serves untextured faces. An 8x16 atlas makes 129 layers (128 tiles and the white one); OpenGL 3.3 guarantees at least 256. Point filtered, =GL_REPEAT=, no mipmaps. A changed atlas path is noticed and reloaded. The GL entry points come from =rlGetProcAddress()= (rlgl has no 3D textures).
 - *The binding.* The array sits on texture unit =LRG_LIGHT_SET_ALBEDO_ARRAY_UNIT= (3, raylib's roughness slot) as the =sampler2DArray albedoArray=; meshes carry the layer in =vertexTexCoord2.x=. =texture0= is raylib's white texture, so a shader without the array reads plain vertex colours.
 - *Shaders.*
   - No shader set: a built-in unlit shader (vertex colour x layer texel), the array counterpart of raylib's default.
@@ -222,7 +232,8 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
   - external meshes with automatic meshing off,
   - the render origin: default offsets identical to the float product, exact small offsets one million out where a float subtraction is 1 cm off, nearest-first meshing with a double eye,
   - worker meshing: meshes identical to synchronous ones, edits while meshes are in flight, unloads, fewer and no workers, disposal with jobs in flight,
-  - level of detail: levels by ring, a level-2 chunk with under a quarter of the triangles still spanning its chunk, re-levelling when the eye moves, off, and the same levels with workers,
+  - level of detail: levels by ring, a level-2 chunk with under a quarter of the triangles still spanning its chunk, re-levelling when the eye moves, off, and the same levels with workers; two layers of cross blocks left out at level 1 (0.23),
+  - shadow sky culling (0.23): deep rock and a sealed cave are sky dark, rock under open air, a cliff by a sunlit pit, chunks next to unloaded ones or ones without light data are not, nothing without lighting, the same with workers and for level-of-detail meshes,
 - *GPU (hidden window, skipped without a display; run with =build-aux/xrun.sh=):*
   - a cube's pixel coverage,
   - frustum and distance culling,
@@ -231,7 +242,9 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
   - drawing with the light set's shader,
   - an atlas tile reaching the screen,
   - texture-array mode: the tile on a merged cube with the built-in shader and the light set's, an untextured block in its own colour through the white layer, and the atlas again once it is off,
-  - visibility culling: a cave sealed in solid ground hidden from an eye above it (fewer triangles, culled chunks), drawn from inside it, everything drawn again with culling off,
+  - visibility culling: a cave sealed in solid ground hidden from an eye above it (fewer triangles, culled chunks), drawn from inside it, everything drawn again with culling off, and reached through a chunk of opaque-mode cross blocks (0.23),
+  - shadow sky culling: =draw_casters()= skips exactly the sealed cave's triangles and counts one more culled chunk,
+  - an 8x16 atlas: tile 100 on a cube and on cross blocks, in texture-array mode (129 layers) and atlas mode,
   - a cube one million voxels out drawn with the origin at its centre: the same pixels as at the world origin, a fractional origin with the camera moved along, culling in render space, the default origin back to world space, =foreach_mesh()= in render space.
 
 The visual check is the example: [[file:../../examples/game-voxel-world.org][game-voxel-world]].

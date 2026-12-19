@@ -746,6 +746,263 @@ test_texture_array (void)
 	blocks_clear (&b);
 }
 
+/* count_tris:
+ * Triangles of a mesh (0 for NULL). */
+static guint
+count_tris (LrgVoxelMeshData *m)
+{
+	return (m != NULL) ? lrg_voxel_mesh_data_get_index_count (m) / 3 : 0;
+}
+
+/* assert_cross_quads:
+ * Every vertex of @m lies on a diagonal of cell (@x, @y, @z), every
+ * normal is horizontal and unit, and every triangle winds
+ * counter-clockwise seen from its vertices' normal (front facing). */
+static void
+assert_cross_quads (LrgVoxelMeshData *m,
+                    gint              x,
+                    gint              y,
+                    gint              z)
+{
+	const gfloat  *p = lrg_voxel_mesh_data_get_positions (m, NULL);
+	const gfloat  *nrm = lrg_voxel_mesh_data_get_normals (m, NULL);
+	guint          n;
+	const guint32 *idx = lrg_voxel_mesh_data_get_indices (m, &n);
+	guint          i;
+
+	for (i = 0; i < lrg_voxel_mesh_data_get_vertex_count (m); i++)
+	{
+		gfloat fx = p[i * 3] - (gfloat) x;
+		gfloat fy = p[i * 3 + 1] - (gfloat) y;
+		gfloat fz = p[i * 3 + 2] - (gfloat) z;
+
+		g_assert_true (fx == 0.0f || fx == 1.0f);
+		g_assert_true (fy == 0.0f || fy == 1.0f);
+		g_assert_true (fz == 0.0f || fz == 1.0f);
+		g_assert_cmpfloat (nrm[i * 3 + 1], ==, 0.0f);
+		g_assert_cmpfloat_with_epsilon (nrm[i * 3] * nrm[i * 3] + nrm[i * 3 + 2] * nrm[i * 3 + 2], 1.0, 1e-5);
+	}
+	for (i = 0; i + 2 < n; i += 3)
+	{
+		const gfloat *a = p + idx[i] * 3;
+		const gfloat *b = p + idx[i + 1] * 3;
+		const gfloat *c = p + idx[i + 2] * 3;
+		const gfloat *nv = nrm + idx[i] * 3;
+		gfloat u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+		gfloat v[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+		gfloat g[3];
+
+		g[0] = u[1] * v[2] - u[2] * v[1];
+		g[1] = u[2] * v[0] - u[0] * v[2];
+		g[2] = u[0] * v[1] - u[1] * v[0];
+		g_assert_cmpfloat (g[0] * nv[0] + g[1] * nv[1] + g[2] * nv[2], >, 0.0f);
+	}
+}
+
+/* test_cross_block:
+ * A cross block (0.23) is two double-sided diagonal quads (8 triangles)
+ * in the opaque mesh, untouched by light, never merged, never hiding or
+ * darkening a neighbour (whatever its mode), routed to the transparent
+ * mesh when blended and to nothing when invisible, and shows its side
+ * tile in atlas and texture-array mode, including tiles of an 8 x 16
+ * atlas past 64. */
+static void
+test_cross_block (void)
+{
+	Blocks b;
+	g_autoptr(LrgVoxelMesher) mesher = NULL;
+	g_autoptr(LrgVoxelVolume) vol = lrg_voxel_volume_new (4, 3, 3);
+	guint16 plant;
+
+	blocks_init (&b);
+	plant = lrg_voxel_block_registry_add (b.reg, "poppy", NULL);
+	lrg_voxel_block_registry_set_render_mode (b.reg, plant, LRG_VOXEL_RENDER_CUTOUT);
+	lrg_voxel_block_registry_set_shape (b.reg, plant, LRG_VOXEL_SHAPE_CROSS);
+	lrg_voxel_block_registry_set_color (b.reg, plant, 50, 220, 50, 255);
+	mesher = lrg_voxel_mesher_new (b.reg);
+
+	/* alone: 2 planes x 2 sides, full colour, front facing both ways */
+	lrg_voxel_volume_set (vol, 1, 1, 1, plant);
+	{
+		g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+		g_autoptr(LrgVoxelMeshData) t = lrg_voxel_mesh_data_new ();
+		const guint8 *col;
+		guint i;
+
+		lrg_voxel_mesher_mesh_volume (mesher, vol, m, t);
+		g_assert_cmpuint (lrg_voxel_mesh_data_get_vertex_count (m), ==, 16);
+		g_assert_cmpuint (count_tris (m), ==, 8);
+		g_assert_true (lrg_voxel_mesh_data_is_empty (t));
+		g_assert_cmpfloat_with_epsilon (area (m), 4.0 * G_SQRT2, 1e-5);
+		/* both sides of a sheet: the enclosed volume cancels */
+		g_assert_cmpfloat_with_epsilon (signed_volume (m), 0.0, 1e-5);
+		assert_cross_quads (m, 1, 1, 1);
+		col = lrg_voxel_mesh_data_get_colors (m, NULL);
+		for (i = 0; i < 16; i++)
+			g_assert_cmpuint (col[i * 4 + 1], ==, 220);
+	}
+
+	/* next to stone: the stone keeps all six faces and its full colour;
+	 * the same with a (misconfigured) opaque-mode plant */
+	lrg_voxel_volume_set (vol, 2, 1, 1, b.stone);
+	{
+		guint pass;
+
+		for (pass = 0; pass < 2; pass++)
+		{
+			g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+			const guint8 *col;
+			const gfloat *p;
+			guint i;
+
+			lrg_voxel_block_registry_set_render_mode (b.reg, plant, (pass == 0) ? LRG_VOXEL_RENDER_CUTOUT
+			                                                                    : LRG_VOXEL_RENDER_OPAQUE);
+			lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+			g_assert_cmpuint (count_tris (m), ==, 12 + 8);
+			g_assert_cmpfloat_with_epsilon (area (m), 6.0 + 4.0 * G_SQRT2, 1e-5);
+			col = lrg_voxel_mesh_data_get_colors (m, NULL);
+			p = lrg_voxel_mesh_data_get_positions (m, NULL);
+			for (i = 0; i < lrg_voxel_mesh_data_get_vertex_count (m); i++)
+				if (col[i * 4 + 1] != 220)
+				{
+					/* a stone vertex: no occlusion from the plant */
+					g_assert_cmpfloat (p[i * 3], >=, 2.0f);
+					g_assert_cmpuint (col[i * 4], ==, 200);
+				}
+		}
+		lrg_voxel_block_registry_set_render_mode (b.reg, plant, LRG_VOXEL_RENDER_CUTOUT);
+	}
+
+	/* two plants side by side never merge */
+	lrg_voxel_volume_set (vol, 2, 1, 1, plant);
+	{
+		g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+
+		lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+		g_assert_cmpuint (count_tris (m), ==, 16);
+	}
+	lrg_voxel_volume_set (vol, 2, 1, 1, LRG_VOXEL_AIR);
+
+	/* blended plants go to the transparent mesh, invisible ones nowhere */
+	{
+		g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+		g_autoptr(LrgVoxelMeshData) t = lrg_voxel_mesh_data_new ();
+
+		lrg_voxel_block_registry_set_render_mode (b.reg, plant, LRG_VOXEL_RENDER_TRANSPARENT);
+		lrg_voxel_mesher_mesh_volume (mesher, vol, m, t);
+		g_assert_cmpuint (count_tris (m), ==, 0);
+		g_assert_cmpuint (count_tris (t), ==, 8);
+		lrg_voxel_mesh_data_clear (t);
+		lrg_voxel_block_registry_set_render_mode (b.reg, plant, LRG_VOXEL_RENDER_INVISIBLE);
+		lrg_voxel_mesher_mesh_volume (mesher, vol, m, t);
+		g_assert_true (lrg_voxel_mesh_data_is_empty (m));
+		g_assert_true (lrg_voxel_mesh_data_is_empty (t));
+		lrg_voxel_block_registry_set_render_mode (b.reg, plant, LRG_VOXEL_RENDER_CUTOUT);
+	}
+
+	/* an 8 x 16 atlas: the side tile (100, past the first 64), not the top */
+	lrg_voxel_block_registry_set_atlas (b.reg, "blocks.png", 8, 16);
+	lrg_voxel_block_registry_set_tile (b.reg, plant, LRG_VOXEL_FACE_NONE, 100);
+	lrg_voxel_block_registry_set_tile (b.reg, plant, LRG_VOXEL_FACE_POS_Y, 3);
+	{
+		g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+		const gfloat *uv;
+		guint i;
+
+		lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+		g_assert_cmpuint (count_tris (m), ==, 8);
+		g_assert_false (lrg_voxel_mesh_data_has_layers (m));
+		uv = lrg_voxel_mesh_data_get_texcoords (m, NULL);
+		for (i = 0; i < 16; i++)
+		{
+			/* tile 100: column 4 of 8, row 12 of 16 + the white row */
+			g_assert_cmpfloat (uv[i * 2], >, 4.0f / 8.0f);
+			g_assert_cmpfloat (uv[i * 2], <, 5.0f / 8.0f);
+			g_assert_cmpfloat (uv[i * 2 + 1], >, 12.0f / 17.0f);
+			g_assert_cmpfloat (uv[i * 2 + 1], <, 13.0f / 17.0f);
+		}
+	}
+	lrg_voxel_mesher_set_texture_array (mesher, TRUE);
+	{
+		g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+		const gfloat *uv;
+		const gfloat *layer;
+		guint n_layers;
+		guint i;
+
+		lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+		g_assert_cmpuint (count_tris (m), ==, 8);
+		assert_cross_quads (m, 1, 1, 1);
+		layer = lrg_voxel_mesh_data_get_layers (m, &n_layers);
+		uv = lrg_voxel_mesh_data_get_texcoords (m, NULL);
+		g_assert_cmpuint (n_layers, ==, 16);
+		for (i = 0; i < 16; i++)
+		{
+			g_assert_cmpfloat (layer[i], ==, 100.0f);
+			g_assert_true (uv[i * 2] == 0.0f || uv[i * 2] == 1.0f);
+			g_assert_true (uv[i * 2 + 1] == 0.0f || uv[i * 2 + 1] == 1.0f);
+		}
+
+		/* without a side tile: the colour on the white layer (8 x 16) */
+		lrg_voxel_block_registry_set_tile (b.reg, plant, LRG_VOXEL_FACE_NONE, LRG_VOXEL_BLOCK_NO_TILE);
+		lrg_voxel_mesh_data_clear (m);
+		lrg_voxel_mesher_mesh_volume (mesher, vol, m, NULL);
+		layer = lrg_voxel_mesh_data_get_layers (m, &n_layers);
+		g_assert_cmpuint (count_tris (m), ==, 8);
+		for (i = 0; i < n_layers; i++)
+			g_assert_cmpfloat (layer[i], ==, 128.0f);
+	}
+	blocks_clear (&b);
+}
+
+/* test_cross_variants_and_light:
+ * In a world, a cross block's state variant picks its looks (a crop's
+ * growth stage) while its shape keeps it a cross, and its colour is
+ * scaled by its own cell's light. */
+static void
+test_cross_variants_and_light (void)
+{
+	g_autoptr(LrgVoxelWorld)    world = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMesher)   mesher = NULL;
+	g_autoptr(LrgVoxelMeshData) m = lrg_voxel_mesh_data_new ();
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (world);
+	const guint8 *col;
+	guint16 wheat;
+	guint16 ripe;
+	guint   i;
+
+	wheat = lrg_voxel_block_registry_add (reg, "wheat", NULL);
+	lrg_voxel_block_registry_set_render_mode (reg, wheat, LRG_VOXEL_RENDER_CUTOUT);
+	lrg_voxel_block_registry_set_shape (reg, wheat, LRG_VOXEL_SHAPE_CROSS);
+	lrg_voxel_block_registry_set_color (reg, wheat, 40, 200, 40, 255);
+	ripe = lrg_voxel_block_registry_add (reg, "wheat_ripe", NULL);
+	lrg_voxel_block_registry_set_render_mode (reg, ripe, LRG_VOXEL_RENDER_CUTOUT);
+	lrg_voxel_block_registry_set_shape (reg, ripe, LRG_VOXEL_SHAPE_CROSS);
+	lrg_voxel_block_registry_set_color (reg, ripe, 220, 200, 40, 255);
+	lrg_voxel_block_registry_set_variant (reg, wheat, 7, ripe);
+	mesher = lrg_voxel_mesher_new (reg);
+
+	lrg_voxel_world_set_voxel (world, 5, 5, 5, wheat);
+	lrg_voxel_world_set_state (world, 5, 5, 5, 7);
+	lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, m, NULL);
+	g_assert_cmpuint (count_tris (m), ==, 8);
+	assert_cross_quads (m, 5, 5, 5);
+	col = lrg_voxel_mesh_data_get_colors (m, NULL);
+	for (i = 0; i < 16; i++)
+		g_assert_cmpuint (col[i * 4], ==, 220);
+
+	/* its own light: a dark cell darkens the whole plant evenly */
+	lrg_voxel_chunk_set_light (lrg_voxel_world_get_chunk (world, 0, 0, 0), 5, 5, 5, 0x00);
+	lrg_voxel_mesh_data_clear (m);
+	lrg_voxel_mesher_mesh_chunk (mesher, world, 0, 0, 0, m, NULL);
+	col = lrg_voxel_mesh_data_get_colors (m, NULL);
+	for (i = 0; i < 16; i++)
+	{
+		g_assert_cmpuint (col[i * 4], <, 220 / 4);
+		g_assert_cmpuint (col[i * 4], ==, col[0]);
+	}
+}
+
 /* test_mesh_data_layers:
  * Layers appear with the first layered vertex (earlier ones read 0),
  * survive append (padding unlayered parts) and split, and change the
@@ -1033,6 +1290,8 @@ main (int   argc,
 	g_test_add_func ("/voxel/mesher/light-and-shading", test_light_and_shading);
 	g_test_add_func ("/voxel/mesher/atlas", test_atlas);
 	g_test_add_func ("/voxel/mesher/texture-array", test_texture_array);
+	g_test_add_func ("/voxel/mesher/cross-block", test_cross_block);
+	g_test_add_func ("/voxel/mesher/cross-variants-and-light", test_cross_variants_and_light);
 	g_test_add_func ("/voxel/mesher/mesh-data-layers", test_mesh_data_layers);
 	g_test_add_func ("/voxel/mesher/smooth-sphere", test_smooth_sphere);
 	g_test_add_func ("/voxel/mesher/smooth-seams", test_smooth_seams);

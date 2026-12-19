@@ -207,6 +207,31 @@ GType lrg_voxel_render_mode_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_VOXEL_RENDER_MODE (lrg_voxel_render_mode_get_type ())
 
 /**
+ * LrgVoxelShape:
+ * @LRG_VOXEL_SHAPE_CUBE: a full cube: six faces, culled against
+ *   neighbours and merged by the greedy mesher
+ * @LRG_VOXEL_SHAPE_CROSS: two vertical quads along the cell's diagonals,
+ *   each drawn from both sides (flowers, tall grass, crops, saplings,
+ *   mushrooms). A cross block never hides a neighbour's face, never
+ *   darkens a neighbour's corners, is never merged, is open for
+ *   visibility culling and is left out of level-of-detail meshes
+ *
+ * The geometry the blocky mesher builds for a block. Collision and ray
+ * casts do not look at the shape (they read the collidable flag).
+ *
+ * Since: 0.23
+ */
+typedef enum
+{
+	LRG_VOXEL_SHAPE_CUBE = 0,
+	LRG_VOXEL_SHAPE_CROSS
+} LrgVoxelShape;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_voxel_shape_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_VOXEL_SHAPE (lrg_voxel_shape_get_type ())
+
+/**
  * LrgVoxelMaterialKind:
  * @LRG_VOXEL_MATERIAL_DIFFUSE: plain diffuse surface
  * @LRG_VOXEL_MATERIAL_METAL: metallic surface (uses the metallic and

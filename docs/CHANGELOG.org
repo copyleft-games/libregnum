@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-16T09:00:00-05:00
+#+updated: 2026-12-18T22:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,16 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.23.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-23-0
+:END:
+Plants and cheaper shadows.
+
+- *Cross blocks*: =LrgVoxelShape= (=LRG_VOXEL_SHAPE_CUBE=, =LRG_VOXEL_SHAPE_CROSS=, =LRG_TYPE_VOXEL_SHAPE=), =lrg_voxel_block_registry_set_shape()= / =get_shape()= and =shape: cube | cross= in block YAML. The mesher draws a cross as two double-sided diagonal quads with the side tile (atlas and texture-array modes, variants respected), open to its neighbours; visibility culling treats it as open and level-of-detail meshes drop it ([[file:modules/voxel/blocks-palette.org::#voxel-blocks-cross][blocks-palette.org]], [[file:modules/voxel/meshing.org::#voxel-meshing-cross][meshing.org]]).
+- *=LrgVoxelRenderer=*: =set_shadow_sky_culling()= / =get_shadow_sky_culling()=, =is_chunk_sky_dark()=: =draw_casters()= skips chunks whose own and face neighbours' light has no sky light, recorded with every mesh ([[file:modules/voxel/rendering.org::#voxel-renderer-sky-culling][rendering.org]]).
+- *Tests*: =/voxel/registry/shape=, =/voxel/mesher/cross-block=, =/voxel/mesher/cross-variants-and-light=, =/voxel/render/lod-drops-crosses=, =/voxel/render/shadow-sky-culling=, =/voxel/render/gpu-shadow-sky-culling=, =/voxel/render/gpu-tall-atlas=.
 
 ** 0.22.1
 :PROPERTIES:
