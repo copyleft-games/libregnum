@@ -130,6 +130,20 @@ When the registry names an atlas image, the renderer loads it on the first draw:
 
 A different atlas path is noticed and reloaded. Without an atlas, raylib's 1x1 white texture is bound.
 
+** Meshing on worker threads
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-workers
+:END:
+=lrg_voxel_renderer_set_mesh_workers()= (0.21) moves meshing off the thread that calls =update()=:
+
+- *Snapshot.* For each pending chunk, nearest first, the update copies the chunk and its 26 neighbours (ids, states, light, density: =lrg_voxel_chunk_copy()=) into a private world. That copy is the only per-chunk work left on the calling thread.
+- *Workers.* A =GThreadPool= of that many threads meshes each snapshot with a mesher of its own: a copy of the world's registry with the renderer's mesher settings (greedy, ambient occlusion, smooth light, face shading, minimum light, texture array), rebuilt when the registry's revision or a setting changes. At most two chunks per worker are in flight.
+- *Install.* Later updates install finished meshes, at most the mesh budget per update (each costs a GPU upload at the next draw). A chunk edited while its mesh was on its way is meshed again under a newer generation and the older result is dropped; a result for an unloaded chunk is dropped.
+- *Same picture.* The meshes are byte-identical to those meshed in =update()= (=/voxel/render/async-meshing= compares checksums chunk by chunk).
+- =lrg_voxel_renderer_is_meshing_idle()= says when nothing is pending, in flight or waiting to be installed (scripted screenshots wait for it). Changing the worker count waits for running jobs and queues their chunks again; disposing the renderer waits too.
+
+=LrgVoxelStreamer= meshes on its own pool and calls =set_chunk_mesh()=; use worker meshing when the game fills the world itself (a network client, an editor).
+
 ** Texture arrays
 :PROPERTIES:
 :CUSTOM_ID: voxel-renderer-array
@@ -182,7 +196,8 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
 - *Headless:*
   - the queue: the budget, nearest-first ordering, emptied and unloaded chunks, totals, registry edits triggering re-meshing,
   - external meshes with automatic meshing off,
-  - the render origin: default offsets identical to the float product, exact small offsets one million out where a float subtraction is 1 cm off, nearest-first meshing with a double eye.
+  - the render origin: default offsets identical to the float product, exact small offsets one million out where a float subtraction is 1 cm off, nearest-first meshing with a double eye,
+  - worker meshing: meshes identical to synchronous ones, edits while meshes are in flight, unloads, fewer and no workers, disposal with jobs in flight.
 - *GPU (hidden window, skipped without a display; run with =build-aux/xrun.sh=):*
   - a cube's pixel coverage,
   - frustum and distance culling,

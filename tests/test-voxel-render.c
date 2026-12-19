@@ -90,6 +90,126 @@ scene_clear (Scene *s)
  * Headless
  * ========================================================================== */
 
+/* pump_async:
+ * Updates until the renderer is idle (or a few seconds pass). */
+static void
+pump_async (LrgVoxelRenderer *r)
+{
+	guint i;
+
+	for (i = 0; i < 2000 && !lrg_voxel_renderer_is_meshing_idle (r); i++)
+	{
+		lrg_voxel_renderer_update (r, 0.0f, 0.0f, 0.0f);
+		g_usleep (2000);
+	}
+	g_assert_true (lrg_voxel_renderer_is_meshing_idle (r));
+}
+
+/* test_async_meshing:
+ * Worker meshing gives byte-identical meshes to meshing in update, keeps
+ * up with edits made while a mesh is in flight, drops unloaded chunks and
+ * survives a change of the worker count. */
+static void
+test_async_meshing (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) sync = NULL;
+	g_autoptr(LrgVoxelRenderer) async = NULL;
+	LrgVoxelMeshData *a = NULL;
+	LrgVoxelMeshData *b = NULL;
+	gint x;
+	gint z;
+	guint i;
+
+	scene_init (&s);
+	/* a bumpy field over four chunks, some glass, a hole */
+	for (z = -20; z < 20; z++)
+		for (x = -20; x < 20; x++)
+		{
+			gint h = 3 + ((x * 7 + z * 13) & 3);
+			gint y;
+
+			for (y = 0; y < h; y++)
+				lrg_voxel_world_set_voxel (s.world, x, y, z, ((x + y + z) % 9 == 0) ? s.glass : s.red);
+		}
+	sync = lrg_voxel_renderer_new (s.world);
+	async = lrg_voxel_renderer_new (s.world);
+	g_assert_cmpuint (lrg_voxel_renderer_get_mesh_workers (async), ==, 0);
+	lrg_voxel_renderer_set_mesh_workers (async, 3);
+	g_assert_cmpuint (lrg_voxel_renderer_get_mesh_workers (async), ==, 3);
+	lrg_voxel_renderer_set_mesh_budget (sync, 64);
+	lrg_voxel_renderer_set_mesh_budget (async, 2);
+	/* the first renderer took the dirty list: both mesh everything */
+	lrg_voxel_renderer_remesh_all (sync);
+	lrg_voxel_renderer_remesh_all (async);
+	lrg_voxel_renderer_update (sync, 0.0f, 0.0f, 0.0f);
+	/* an update with workers does not mesh on this thread */
+	g_assert_false (lrg_voxel_renderer_is_meshing_idle (async));
+	pump_async (async);
+
+	/* identical meshes, chunk by chunk */
+	{
+		g_autoptr(GArray) coords = lrg_voxel_world_get_chunk_coords (s.world);
+
+		for (i = 0; i + 2 < coords->len; i += 3)
+		{
+			gint cx = g_array_index (coords, gint, i);
+			gint cy = g_array_index (coords, gint, i + 1);
+			gint cz = g_array_index (coords, gint, i + 2);
+			LrgVoxelMeshData *ta = NULL;
+			LrgVoxelMeshData *tb = NULL;
+			gboolean ha = lrg_voxel_renderer_get_chunk_mesh (sync, cx, cy, cz, &a, &ta);
+			gboolean hb = lrg_voxel_renderer_get_chunk_mesh (async, cx, cy, cz, &b, &tb);
+
+			g_assert_cmpint (ha, ==, hb);
+			if (!ha)
+				continue;
+			g_assert_cmpuint (a != NULL ? lrg_voxel_mesh_data_checksum (a) : 0, ==,
+			                  b != NULL ? lrg_voxel_mesh_data_checksum (b) : 0);
+			g_assert_cmpuint (ta != NULL ? lrg_voxel_mesh_data_checksum (ta) : 0, ==,
+			                  tb != NULL ? lrg_voxel_mesh_data_checksum (tb) : 0);
+		}
+	}
+
+	/* edits while meshes are in flight: the last one wins */
+	for (i = 0; i < 20; i++)
+	{
+		lrg_voxel_world_set_voxel (s.world, 5, 10 + (gint) i, 5, s.red);
+		lrg_voxel_renderer_update (async, 0.0f, 0.0f, 0.0f);
+	}
+	pump_async (async);
+	lrg_voxel_renderer_set_mesh_workers (sync, 0);
+	lrg_voxel_renderer_remesh_all (sync);
+	lrg_voxel_renderer_update (sync, 0.0f, 0.0f, 0.0f);
+	g_assert_true (lrg_voxel_renderer_get_chunk_mesh (sync, 0, 0, 0, &a, NULL));
+	g_assert_true (lrg_voxel_renderer_get_chunk_mesh (async, 0, 0, 0, &b, NULL));
+	g_assert_cmpuint (lrg_voxel_mesh_data_checksum (a), ==, lrg_voxel_mesh_data_checksum (b));
+
+	/* an unloaded chunk's mesh goes, even with a result on its way */
+	lrg_voxel_world_set_voxel (s.world, -5, 1, -5, s.glass);
+	lrg_voxel_renderer_update (async, 0.0f, 0.0f, 0.0f);
+	lrg_voxel_world_remove_chunk (s.world, -1, 0, -1);
+	pump_async (async);
+	g_assert_false (lrg_voxel_renderer_get_chunk_mesh (async, -1, 0, -1, NULL, NULL));
+
+	/* fewer workers, then none: work in flight is queued again */
+	lrg_voxel_world_set_voxel (s.world, 6, 20, 6, s.glass);
+	lrg_voxel_renderer_update (async, 0.0f, 0.0f, 0.0f);
+	lrg_voxel_renderer_set_mesh_workers (async, 1);
+	pump_async (async);
+	lrg_voxel_renderer_set_mesh_workers (async, 0);
+	lrg_voxel_world_set_voxel (s.world, 7, 20, 7, s.glass);
+	g_assert_cmpuint (lrg_voxel_renderer_update (async, 0.0f, 0.0f, 0.0f), >=, 1);
+	g_assert_true (lrg_voxel_renderer_is_meshing_idle (async));
+
+	/* a renderer with jobs in flight can be dropped */
+	lrg_voxel_renderer_set_mesh_workers (async, 4);
+	lrg_voxel_renderer_remesh_all (async);
+	lrg_voxel_renderer_update (async, 0.0f, 0.0f, 0.0f);
+	g_clear_object (&async);
+	scene_clear (&s);
+}
+
 static void
 test_queue_budget (void)
 {
@@ -750,6 +870,7 @@ main (int   argc,
 	graphics_available = init_graphics_context ();
 
 	g_test_add_func ("/voxel/render/queue-budget", test_queue_budget);
+	g_test_add_func ("/voxel/render/async-meshing", test_async_meshing);
 	g_test_add_func ("/voxel/render/external-meshes", test_external_meshes);
 	g_test_add_func ("/voxel/render/origin-offsets", test_origin_offsets);
 	g_test_add_func ("/voxel/render/gpu-draw", test_gpu_draw);
