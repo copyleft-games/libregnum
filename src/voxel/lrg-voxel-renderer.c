@@ -30,6 +30,8 @@
 #include <rlgl.h>
 
 #include "lrg-voxel-renderer.h"
+#include "lrg-voxel-volume.h"
+#include "lrg-voxel-streamer.h"
 #include "lrg-voxel-private.h"
 #include "../graphics/lrg-glsl-private.h"
 #include "../graphics/lrg-light-set.h"
@@ -49,6 +51,7 @@ typedef struct
 	gdouble           lo[3];            /* world-space box (double: far chunks) */
 	gdouble           hi[3];
 	gfloat            sort_depth;
+	guint             lod;              /* 0.22.1: the level of detail of the meshes */
 } ChunkEntry;
 
 /* the mesher settings a worker mesher mirrors */
@@ -70,6 +73,8 @@ typedef struct
 	gint              c[3];
 	guint             generation;
 	guint64           conn;         /* out: face connectivity (connectivity()) */
+	guint             lod;          /* 0: from the snapshot; n: 2^n voxels become one */
+	LrgVoxelChunk    *lod_source;   /* (owned ref) with lod > 0: a copy of the chunk alone */
 	LrgVoxelWorld    *snapshot;     /* the chunk and its 26 neighbours, copied */
 	LrgVoxelMesher   *mesher;       /* (owned ref) shared, read-only while meshing */
 	LrgVoxelMeshData *opaque;
@@ -126,6 +131,12 @@ struct _LrgVoxelRenderer
 	GHashTable       *conn;             /* gint64* key -> guint64* face connectivity */
 	GHashTable       *visible;          /* gint64* key set: this pass's chunks (NULL: no culling) */
 	guint64           drawn_triangles;  /* by the last draw() */
+
+	/* level of detail (0.22.1) */
+	guint             lod_levels;
+	guint             lod_ring;         /* chunks */
+	gint              lod_eye[3];       /* the eye's chunk the levels were last checked from */
+	gboolean          lod_eye_valid;
 
 	LrgVoxelRendererStats stats;
 };
@@ -218,7 +229,8 @@ store_mesh (LrgVoxelRenderer *self,
             gint              cy,
             gint              cz,
             LrgVoxelMeshData *opaque,
-            LrgVoxelMeshData *transparent)
+            LrgVoxelMeshData *transparent,
+            guint             lod)
 {
 	gint64      key = lrg_voxel_chunk_key (cx, cy, cz);
 	ChunkEntry *e;
@@ -248,6 +260,7 @@ store_mesh (LrgVoxelRenderer *self,
 		transparent = NULL;
 	g_set_object (&e->opaque, opaque);
 	g_set_object (&e->transparent, transparent);
+	e->lod = lod;
 	entry_bounds (self, e);
 }
 
@@ -274,6 +287,7 @@ static void
 mesh_job_free (MeshJob *job)
 {
 	g_clear_object (&job->snapshot);
+	g_clear_object (&job->lod_source);
 	g_clear_object (&job->mesher);
 	g_clear_object (&job->opaque);
 	g_clear_object (&job->transparent);
@@ -395,6 +409,88 @@ store_conn (LrgVoxelRenderer *self,
 	g_hash_table_replace (self->conn, k, v);
 }
 
+/* mesh_lod:
+ * A chunk's meshes downsampled: 2^@lod voxels per side become one (the
+ * most common block wins, see lrg_voxel_volume_downsample()), meshed
+ * alone with closed borders (so rings of levels never show holes) and
+ * scaled back to chunk units. Ids only: no light, states or density.
+ * Any thread. */
+static void
+mesh_lod (LrgVoxelMesher   *mesher,
+          LrgVoxelChunk    *chunk,
+          guint             lod,
+          LrgVoxelMeshData *opaque,
+          LrgVoxelMeshData *transparent)
+{
+	g_autoptr(LrgVoxelVolume) full = lrg_voxel_volume_new (LRG_VOXEL_CHUNK_SIZE, LRG_VOXEL_CHUNK_SIZE,
+	                                                      LRG_VOXEL_CHUNK_SIZE);
+	g_autoptr(LrgVoxelVolume) coarse = NULL;
+	guint factor = 1u << lod;
+
+	lrg_voxel_chunk_copy_ids (chunk, lrg_voxel_volume_get_data (full, NULL));
+	coarse = lrg_voxel_volume_downsample (full, factor);
+	lrg_voxel_mesher_mesh_volume (mesher, coarse, opaque, transparent);
+	lrg_voxel_mesh_data_transform (opaque, (gfloat) factor, 0.0f, 0.0f, 0.0f);
+	lrg_voxel_mesh_data_transform (transparent, (gfloat) factor, 0.0f, 0.0f, 0.0f);
+}
+
+/* lod_for:
+ * The level a chunk should be meshed at: 0 within one ring of the eye's
+ * chunk (horizontally), 1 beyond it, 2 beyond two rings, ... up to the
+ * levels set. */
+static guint
+lod_for (LrgVoxelRenderer *self,
+         const gint       *c)
+{
+	gdouble dx;
+	gdouble dz;
+	guint   lod;
+	gdouble h;
+
+	if (self->lod_levels == 0 || self->lod_ring == 0 || !self->lod_eye_valid)
+		return 0;
+	dx = (gdouble) (c[0] - self->lod_eye[0]);
+	dz = (gdouble) (c[2] - self->lod_eye[2]);
+	h = sqrt (dx * dx + dz * dz);
+	if (h <= (gdouble) self->lod_ring)
+		return 0;
+	lod = (guint) floor (h / (gdouble) self->lod_ring);
+	return MIN (lod, self->lod_levels);
+}
+
+/* update_lod_eye:
+ * Remembers the eye's chunk; when it moved, every chunk whose mesh is at
+ * another level than it should be now is queued again. */
+static void
+update_lod_eye (LrgVoxelRenderer *self,
+                gdouble           eye_x,
+                gdouble           eye_y,
+                gdouble           eye_z)
+{
+	gdouble        s = (gdouble) lrg_voxel_world_get_voxel_size (self->world) * LRG_VOXEL_CHUNK_SIZE;
+	gint           e[3];
+	GHashTableIter iter;
+	gpointer       value;
+
+	if (self->lod_levels == 0)
+		return;
+	e[0] = (gint) floor (eye_x / s);
+	e[1] = (gint) floor (eye_y / s);
+	e[2] = (gint) floor (eye_z / s);
+	if (self->lod_eye_valid && memcmp (e, self->lod_eye, sizeof (e)) == 0)
+		return;
+	memcpy (self->lod_eye, e, sizeof (e));
+	self->lod_eye_valid = TRUE;
+	g_hash_table_iter_init (&iter, self->chunks);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+	{
+		ChunkEntry *entry = value;
+
+		if (lod_for (self, entry->c) != entry->lod)
+			queue (self, lrg_voxel_chunk_key (entry->c[0], entry->c[1], entry->c[2]));
+	}
+}
+
 /* mesh_worker:
  * A pool thread meshes one snapshot. Everything it touches is its own:
  * the snapshot world, and a mesher whose registry copy and settings no
@@ -408,15 +504,23 @@ mesh_worker (gpointer data,
 	(void) user_data;
 	job->opaque = lrg_voxel_mesh_data_new ();
 	job->transparent = lrg_voxel_mesh_data_new ();
-	lrg_voxel_mesher_mesh_chunk (job->mesher, job->snapshot, job->c[0], job->c[1], job->c[2],
-	                             job->opaque, job->transparent);
 	{
 		guint n;
 		const LrgVoxelBlockEntry *blocks =
 			lrg_voxel_block_registry_peek_entries (lrg_voxel_mesher_get_registry (job->mesher), &n);
 
-		job->conn = connectivity (lrg_voxel_world_get_chunk (job->snapshot, job->c[0], job->c[1], job->c[2]),
-		                          blocks, n);
+		if (job->lod > 0)
+		{
+			mesh_lod (job->mesher, job->lod_source, job->lod, job->opaque, job->transparent);
+			job->conn = connectivity (job->lod_source, blocks, n);
+		}
+		else
+		{
+			lrg_voxel_mesher_mesh_chunk (job->mesher, job->snapshot, job->c[0], job->c[1], job->c[2],
+			                             job->opaque, job->transparent);
+			job->conn = connectivity (lrg_voxel_world_get_chunk (job->snapshot, job->c[0], job->c[1], job->c[2]),
+			                          blocks, n);
+		}
 	}
 	/* the copies are not needed any more: free them on this thread */
 	g_clear_object (&job->snapshot);
@@ -1671,7 +1775,7 @@ update_async (LrgVoxelRenderer *self,
 		    lrg_voxel_world_has_chunk (self->world, job->c[0], job->c[1], job->c[2]))
 		{
 			g_hash_table_remove (self->inflight, &job->key);
-			store_mesh (self, job->c[0], job->c[1], job->c[2], job->opaque, job->transparent);
+			store_mesh (self, job->c[0], job->c[1], job->c[2], job->opaque, job->transparent, job->lod);
 			store_conn (self, job->key, job->conn);
 			applied++;
 		}
@@ -1699,7 +1803,22 @@ update_async (LrgVoxelRenderer *self,
 		if (++self->generation == 0)
 			self->generation = 1;
 		job->generation = self->generation;
-		job->snapshot = make_snapshot (self, job->c, copies);
+		job->lod = lod_for (self, job->c);
+		if (job->lod > 0)
+		{
+			/* far away: the chunk alone, downsampled on the worker */
+			gint64 ck = job->key;
+			LrgVoxelChunk *copy = g_hash_table_lookup (copies, &ck);
+
+			if (copy == NULL)
+			{
+				copy = lrg_voxel_chunk_copy (lrg_voxel_world_get_chunk (self->world, job->c[0], job->c[1], job->c[2]));
+				g_hash_table_insert (copies, g_memdup2 (&ck, sizeof (ck)), copy);
+			}
+			job->lod_source = g_object_ref (copy);
+		}
+		else
+			job->snapshot = make_snapshot (self, job->c, copies);
 		job->mesher = g_object_ref (self->worker_mesher);
 		job->results = g_async_queue_ref (self->results);
 		k = g_new (gint64, 1);
@@ -1748,6 +1867,8 @@ lrg_voxel_renderer_update_d (LrgVoxelRenderer *self,
 			                                  g_array_index (dirty, gint, i + 2)));
 	}
 
+	update_lod_eye (self, eye_x, eye_y, eye_z);
+
 	/* nearest pending chunks first, up to the budget */
 	s = (gdouble) lrg_voxel_world_get_voxel_size (self->world);
 	candidates = g_array_new (FALSE, FALSE, sizeof (Candidate));
@@ -1790,8 +1911,14 @@ lrg_voxel_renderer_update_d (LrgVoxelRenderer *self,
 			g_autoptr(LrgVoxelMeshData) opaque = lrg_voxel_mesh_data_new ();
 			g_autoptr(LrgVoxelMeshData) transparent = lrg_voxel_mesh_data_new ();
 
-			lrg_voxel_mesher_mesh_chunk (self->mesher, self->world, c[0], c[1], c[2], opaque, transparent);
-			store_mesh (self, c[0], c[1], c[2], opaque, transparent);
+			guint lod = lod_for (self, c);
+
+			if (lod > 0)
+				mesh_lod (self->mesher, lrg_voxel_world_get_chunk (self->world, c[0], c[1], c[2]), lod, opaque,
+				          transparent);
+			else
+				lrg_voxel_mesher_mesh_chunk (self->mesher, self->world, c[0], c[1], c[2], opaque, transparent);
+			store_mesh (self, c[0], c[1], c[2], opaque, transparent, lod);
 			if (self->occlusion)
 			{
 				guint n;
@@ -1845,6 +1972,65 @@ lrg_voxel_renderer_set_occlusion_culling (LrgVoxelRenderer *self,
 	/* connectivity comes with meshes: mesh everything again to learn it */
 	if (culling && self->workers == 0)
 		lrg_voxel_renderer_remesh_all (self);
+}
+
+void
+lrg_voxel_renderer_set_lod (LrgVoxelRenderer *self,
+                            guint             levels,
+                            guint             ring)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	levels = MIN (levels, (guint) LRG_VOXEL_RENDERER_MAX_LOD);
+	if (levels == self->lod_levels && ring == self->lod_ring)
+		return;
+	self->lod_levels = levels;
+	self->lod_ring = ring;
+	/* the next update checks every chunk's level from the eye again */
+	self->lod_eye_valid = FALSE;
+	if (levels == 0 || ring == 0)
+	{
+		GHashTableIter iter;
+		gpointer       value;
+
+		g_hash_table_iter_init (&iter, self->chunks);
+		while (g_hash_table_iter_next (&iter, NULL, &value))
+		{
+			ChunkEntry *e = value;
+
+			if (e->lod != 0)
+				queue (self, lrg_voxel_chunk_key (e->c[0], e->c[1], e->c[2]));
+		}
+	}
+}
+
+void
+lrg_voxel_renderer_get_lod (LrgVoxelRenderer *self,
+                            guint            *out_levels,
+                            guint            *out_ring)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	if (out_levels != NULL)
+		*out_levels = self->lod_levels;
+	if (out_ring != NULL)
+		*out_ring = self->lod_ring;
+}
+
+guint
+lrg_voxel_renderer_get_chunk_lod (LrgVoxelRenderer *self,
+                                  gint              cx,
+                                  gint              cy,
+                                  gint              cz)
+{
+	gint64      key;
+	ChunkEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0);
+
+	key = lrg_voxel_chunk_key (cx, cy, cz);
+	e = g_hash_table_lookup (self->chunks, &key);
+	return (e != NULL) ? e->lod : 0;
 }
 
 guint64
@@ -1901,7 +2087,7 @@ lrg_voxel_renderer_set_chunk_mesh (LrgVoxelRenderer *self,
 	g_return_if_fail (opaque == NULL || LRG_IS_VOXEL_MESH_DATA (opaque));
 	g_return_if_fail (transparent == NULL || LRG_IS_VOXEL_MESH_DATA (transparent));
 
-	store_mesh (self, cx, cy, cz, opaque, transparent);
+	store_mesh (self, cx, cy, cz, opaque, transparent, 0);
 }
 
 gboolean

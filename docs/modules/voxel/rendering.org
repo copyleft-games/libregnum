@@ -157,6 +157,17 @@ A different atlas path is noticed and reloaded. Without an atlas, raylib's 1x1 w
 
 =lrg_voxel_renderer_get_drawn_triangles()= (0.22) gives the triangles the last =draw()= submitted.
 
+** Level of detail
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-lod
+:END:
+=lrg_voxel_renderer_set_lod (renderer, levels, ring)= (0.22.1) meshes far chunks downsampled, as =LrgVoxelStreamer= does for a streamed world:
+
+- *Levels.* A chunk horizontally within =ring= chunks of the eye's chunk is meshed at full detail; beyond that at level 1, beyond two rings level 2, up to =levels= (at most =LRG_VOXEL_RENDERER_MAX_LOD=, 3). At level /n/, 2^n voxels per side become one (the most common block wins), so level 1 has about a quarter of the faces.
+- *Meshes.* A downsampled mesh is built from a copy of the chunk alone (no snapshot of its neighbours) with closed borders, so rings never show holes at the price of a few faces between levels, and scaled back to chunk units. It carries no light, block states (variants, facing) or smooth surfaces.
+- *Moving.* When the eye enters another chunk every chunk whose level changed is queued again; =lrg_voxel_renderer_get_chunk_lod()= tells the level of a chunk's installed meshes.
+- Connectivity for [[#voxel-renderer-visibility][visibility culling]] is always the full-resolution chunk's.
+
 ** Texture arrays
 :PROPERTIES:
 :CUSTOM_ID: voxel-renderer-array
@@ -211,6 +222,7 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
   - external meshes with automatic meshing off,
   - the render origin: default offsets identical to the float product, exact small offsets one million out where a float subtraction is 1 cm off, nearest-first meshing with a double eye,
   - worker meshing: meshes identical to synchronous ones, edits while meshes are in flight, unloads, fewer and no workers, disposal with jobs in flight,
+  - level of detail: levels by ring, a level-2 chunk with under a quarter of the triangles still spanning its chunk, re-levelling when the eye moves, off, and the same levels with workers,
 - *GPU (hidden window, skipped without a display; run with =build-aux/xrun.sh=):*
   - a cube's pixel coverage,
   - frustum and distance culling,

@@ -210,6 +210,89 @@ test_async_meshing (void)
 	scene_clear (&s);
 }
 
+/* test_lod:
+ * Chunks one ring away mesh at level 0, farther ones downsampled with far
+ * fewer triangles; moving the eye re-levels them; off restores full
+ * detail; worker meshing levels the same way. */
+static void
+test_lod (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) full = NULL;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	LrgVoxelMeshData *a = NULL;
+	LrgVoxelMeshData *b = NULL;
+	guint levels = 9;
+	guint ring = 9;
+	gint x;
+	gint z;
+	guint i;
+
+	scene_init (&s);
+	/* bumpy ground along eight chunks of X */
+	for (z = 0; z < 32; z++)
+		for (x = 0; x < 256; x++)
+		{
+			gint h = 4 + ((x * 7 + z * 13) & 7);
+			gint y;
+
+			for (y = 0; y < h; y++)
+				lrg_voxel_world_set_voxel (s.world, x, y, z, s.red);
+		}
+	full = lrg_voxel_renderer_new (s.world);
+	r = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_mesh_budget (full, 64);
+	lrg_voxel_renderer_set_mesh_budget (r, 64);
+	lrg_voxel_renderer_set_lod (r, 2, 2);
+	lrg_voxel_renderer_get_lod (r, &levels, &ring);
+	g_assert_cmpuint (levels, ==, 2);
+	g_assert_cmpuint (ring, ==, 2);
+	lrg_voxel_renderer_update (full, 16.0f, 10.0f, 16.0f);
+	lrg_voxel_renderer_remesh_all (r);
+	lrg_voxel_renderer_update (r, 16.0f, 10.0f, 16.0f);
+
+	/* from chunk 0: 0..2 full, 3 level 1, 4 and beyond level 2 */
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, 0, 0, 0), ==, 0);
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, 2, 0, 0), ==, 0);
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, 3, 0, 0), ==, 1);
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, 6, 0, 0), ==, 2);
+	g_assert_true (lrg_voxel_renderer_get_chunk_mesh (full, 6, 0, 0, &a, NULL));
+	g_assert_true (lrg_voxel_renderer_get_chunk_mesh (r, 6, 0, 0, &b, NULL));
+	g_assert_cmpuint (lrg_voxel_mesh_data_get_index_count (b) * 4, <, lrg_voxel_mesh_data_get_index_count (a));
+	/* a downsampled chunk still covers its whole chunk */
+	{
+		gfloat lo[3];
+		gfloat hi[3];
+
+		g_assert_true (lrg_voxel_mesh_data_get_bounds (b, lo, hi));
+		g_assert_cmpfloat (lo[0], ==, 0.0f);
+		g_assert_cmpfloat (hi[0], ==, 32.0f);
+	}
+
+	/* the eye moves to chunk 6: it is full again, chunk 0 far */
+	lrg_voxel_renderer_update (r, 6 * 32 + 16.0f, 10.0f, 16.0f);
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, 6, 0, 0), ==, 0);
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, 0, 0, 0), ==, 2);
+	g_assert_true (lrg_voxel_renderer_get_chunk_mesh (r, 6, 0, 0, &b, NULL));
+	g_assert_cmpuint (lrg_voxel_mesh_data_checksum (a), ==, lrg_voxel_mesh_data_checksum (b));
+
+	/* off: full detail everywhere */
+	lrg_voxel_renderer_set_lod (r, 0, 2);
+	lrg_voxel_renderer_update (r, 6 * 32 + 16.0f, 10.0f, 16.0f);
+	for (i = 0; i < 8; i++)
+		g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, (gint) i, 0, 0), ==, 0);
+
+	/* with workers: the same levels */
+	lrg_voxel_renderer_set_mesh_workers (r, 2);
+	lrg_voxel_renderer_set_lod (r, 2, 2);
+	lrg_voxel_renderer_update (r, 16.0f, 10.0f, 16.0f);
+	pump_async (r);
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, 1, 0, 0), ==, 0);
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, 3, 0, 0), ==, 1);
+	g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, 7, 0, 0), ==, 2);
+	scene_clear (&s);
+}
+
 static void
 test_queue_budget (void)
 {
@@ -938,6 +1021,7 @@ main (int   argc,
 
 	g_test_add_func ("/voxel/render/queue-budget", test_queue_budget);
 	g_test_add_func ("/voxel/render/async-meshing", test_async_meshing);
+	g_test_add_func ("/voxel/render/lod", test_lod);
 	g_test_add_func ("/voxel/render/external-meshes", test_external_meshes);
 	g_test_add_func ("/voxel/render/origin-offsets", test_origin_offsets);
 	g_test_add_func ("/voxel/render/gpu-draw", test_gpu_draw);
