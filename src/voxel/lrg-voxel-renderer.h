@@ -223,6 +223,75 @@ lrg_voxel_renderer_set_occlusion_culling (LrgVoxelRenderer *self,
                                           gboolean          culling);
 
 /**
+ * LRG_VOXEL_RENDERER_MAX_LOD:
+ *
+ * The most level-of-detail levels of lrg_voxel_renderer_set_lod() (each
+ * halves the resolution).
+ *
+ * Since: 0.22.1
+ */
+#define LRG_VOXEL_RENDERER_MAX_LOD (3)
+
+/**
+ * lrg_voxel_renderer_set_lod:
+ * @self: an #LrgVoxelRenderer
+ * @levels: level-of-detail levels (0 = off, at most
+ *   %LRG_VOXEL_RENDERER_MAX_LOD)
+ * @ring: chunks per ring: chunks horizontally farther than @ring chunks
+ *   from the eye's chunk use level 1, farther than 2 @ring level 2, ...
+ *
+ * Far chunks are meshed downsampled: at level n, 2^n voxels per side
+ * become one (the most common block wins), so a level-1 chunk has about a
+ * quarter of the faces. Downsampled meshes come from the chunk alone with
+ * closed borders (rings never show holes, at the price of a few faces
+ * between levels) and carry no light, block states or smooth surfaces;
+ * at a distance they are not missed. When the eye moves to another chunk
+ * the chunks whose level changed are meshed again. Works with mesh
+ * workers and without, as #LrgVoxelStreamer's level of detail does for a
+ * streamed world. Off by default.
+ *
+ * Since: 0.22.1
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_lod (LrgVoxelRenderer *self,
+                            guint             levels,
+                            guint             ring);
+
+/**
+ * lrg_voxel_renderer_get_lod:
+ * @self: an #LrgVoxelRenderer
+ * @out_levels: (out) (optional): the levels
+ * @out_ring: (out) (optional): chunks per ring
+ *
+ * Since: 0.22.1
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_get_lod (LrgVoxelRenderer *self,
+                            guint            *out_levels,
+                            guint            *out_ring);
+
+/**
+ * lrg_voxel_renderer_get_chunk_lod:
+ * @self: an #LrgVoxelRenderer
+ * @cx: chunk X
+ * @cy: chunk Y
+ * @cz: chunk Z
+ *
+ * Returns: the level of detail of a chunk's installed meshes (0 without
+ *   meshes)
+ *
+ * Since: 0.22.1
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_renderer_get_chunk_lod (LrgVoxelRenderer *self,
+                                  gint              cx,
+                                  gint              cy,
+                                  gint              cz);
+
+/**
  * lrg_voxel_renderer_get_drawn_triangles:
  * @self: an #LrgVoxelRenderer
  *

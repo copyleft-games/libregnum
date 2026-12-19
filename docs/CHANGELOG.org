@@ -16,6 +16,15 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.22.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-22-1
+:END:
+Level of detail in the renderer.
+
+- *=LrgVoxelRenderer=*: =set_lod()= / =get_lod()=, =get_chunk_lod()=, =LRG_VOXEL_RENDERER_MAX_LOD=: chunks beyond rings around the eye are meshed downsampled, with or without mesh workers ([[file:modules/voxel/rendering.org::#voxel-renderer-lod][rendering.org]]).
+- *Tests*: =/voxel/render/lod=.
+
 ** 0.22.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-22-0
