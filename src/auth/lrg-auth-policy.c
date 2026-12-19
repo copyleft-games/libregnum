@@ -105,8 +105,9 @@ struct _LrgAuthAuthorizedKeys
     GPtrArray *entries;   /* Entry */
     GPtrArray *skipped;   /* gchar* */
     gchar     *path;      /* (nullable) */
-    gint64     mtime;     /* of @path when read; -1 when it was missing */
+    gint64     mtime;     /* of @path when read, in ns; -1 when it was missing */
     goffset    size;
+    guint64    inode;
 };
 
 G_DEFINE_FINAL_TYPE (LrgAuthAuthorizedKeys, lrg_auth_authorized_keys, G_TYPE_OBJECT)
@@ -253,9 +254,19 @@ lrg_auth_authorized_keys_load_data (LrgAuthAuthorizedKeys  *self,
             g_ptr_array_add (self->skipped, g_strdup_printf ("line %u: %s", i + 1, why->message));
             continue;
         }
+        /*
+         * Fix: CWE-863 / CWE-636 — name="" must not widen the entry to "any name":
+         * an option that is present but empty is a mistake, so the line is skipped
+         * (fail closed) rather than listed for everyone.
+         */
+        if (name != NULL && name[0] == '\0')
+        {
+            g_ptr_array_add (self->skipped, g_strdup_printf ("line %u: empty name", i + 1));
+            continue;
+        }
         e = g_new0 (Entry, 1);
         e->key = g_steal_pointer (&key);
-        e->identity = (name != NULL && name[0] != '\0') ? g_steal_pointer (&name) : NULL;
+        e->identity = (name != NULL) ? g_steal_pointer (&name) : NULL;
         g_ptr_array_add (self->entries, e);
     }
     return TRUE;
@@ -265,14 +276,22 @@ lrg_auth_authorized_keys_load_data (LrgAuthAuthorizedKeys  *self,
 static gboolean
 file_stamp (const gchar *path,
             gint64      *out_mtime,
-            goffset     *out_size)
+            goffset     *out_size,
+            guint64     *out_inode)
 {
     GStatBuf st;
 
     if (g_stat (path, &st) != 0)
         return FALSE;
-    *out_mtime = (gint64)st.st_mtime;
+    /*
+     * Fix: CWE-367 / CWE-613 — whole seconds and the size missed a same-second,
+     * same-size edit (revoking a key by swapping it for another of equal
+     * length), leaving the revoked key authorized.  Nanoseconds and the inode
+     * (an editor that replaces the file) are compared too.
+     */
+    *out_mtime = (gint64)st.st_mtim.tv_sec * 1000000000 + (gint64)st.st_mtim.tv_nsec;
     *out_size = (goffset)st.st_size;
+    *out_inode = (guint64)st.st_ino;
     return TRUE;
 }
 
@@ -285,6 +304,7 @@ lrg_auth_authorized_keys_load_file (LrgAuthAuthorizedKeys  *self,
     g_autofree gchar *contents = NULL;
     gint64 mtime = -1;
     goffset size = 0;
+    guint64 inode = 0;
 
     g_return_val_if_fail (LRG_IS_AUTH_AUTHORIZED_KEYS (self), FALSE);
     g_return_val_if_fail (path != NULL, FALSE);
@@ -294,7 +314,7 @@ lrg_auth_authorized_keys_load_file (LrgAuthAuthorizedKeys  *self,
         g_free (self->path);
         self->path = g_strdup (path);
     }
-    if (!file_stamp (path, &mtime, &size))
+    if (!file_stamp (path, &mtime, &size, &inode))
     {
         /* missing: empty, and noticed once it appears */
         g_ptr_array_set_size (self->entries, 0);
@@ -303,18 +323,29 @@ lrg_auth_authorized_keys_load_file (LrgAuthAuthorizedKeys  *self,
         self->size = 0;
         return TRUE;
     }
+    /*
+     * Fix: CWE-613 / CWE-636 — a file that cannot be read now (too large, no
+     * permission, not a file) must not leave the previous list in force: a key
+     * the operator just removed would still be admitted.  Fail closed: the list
+     * is emptied (and retried at the next check, as the stamp is not recorded).
+     */
     if (size > 16 * 1024 * 1024)
     {
+        g_ptr_array_set_size (self->entries, 0);
+        self->mtime = -1;
         g_set_error (error, LRG_AUTH_ERROR, LRG_AUTH_ERROR_IO, "%s: too large", path);
         return FALSE;
     }
     if (!g_file_get_contents (path, &contents, NULL, &local))
     {
+        g_ptr_array_set_size (self->entries, 0);
+        self->mtime = -1;
         g_set_error (error, LRG_AUTH_ERROR, LRG_AUTH_ERROR_IO, "%s: %s", path, local->message);
         return FALSE;
     }
     self->mtime = mtime;
     self->size = size;
+    self->inode = inode;
     return lrg_auth_authorized_keys_load_data (self, contents, error);
 }
 
@@ -324,14 +355,15 @@ lrg_auth_authorized_keys_reload_if_changed (LrgAuthAuthorizedKeys  *self,
 {
     gint64 mtime = -1;
     goffset size = 0;
+    guint64 inode = 0;
     gboolean exists;
 
     g_return_val_if_fail (LRG_IS_AUTH_AUTHORIZED_KEYS (self), FALSE);
 
     if (self->path == NULL)
         return FALSE;
-    exists = file_stamp (self->path, &mtime, &size);
-    if (exists ? (mtime == self->mtime && size == self->size) : self->mtime == -1)
+    exists = file_stamp (self->path, &mtime, &size, &inode);
+    if (exists ? (mtime == self->mtime && size == self->size && inode == self->inode) : self->mtime == -1)
         return FALSE;
     return lrg_auth_authorized_keys_load_file (self, self->path, error);
 }
@@ -594,9 +626,26 @@ parse_address (const gchar *text)
         /* one colon: IPv4 with a port */
         *strchr (p, ':') = '\0';
     }
-    if (g_ascii_strncasecmp (p, "::ffff:", 7) == 0 && strchr (p + 7, '.') != NULL)
-        p += 7;
     addr = g_inet_address_new_from_string (p);
+    /*
+     * Fix: CWE-289 — an IPv4-mapped address in any spelling (::ffff:1.2.3.4,
+     * ::ffff:102:304, 0:0:0:0:0:ffff:...) is the IPv4 address it carries, so
+     * an IPv4 entry in the list matches it, and an IPv4 deny-by-omission cannot
+     * be sidestepped by writing the same address in the other family.
+     */
+    if (addr != NULL && g_inet_address_get_family (addr) == G_SOCKET_FAMILY_IPV6)
+    {
+        const guint8 *b = g_inet_address_to_bytes (addr);
+        static const guint8 mapped[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff };
+
+        if (memcmp (b, mapped, sizeof mapped) == 0)
+        {
+            GInetAddress *v4 = g_inet_address_new_from_bytes (b + 12, G_SOCKET_FAMILY_IPV4);
+
+            g_object_unref (addr);
+            addr = v4;
+        }
+    }
     return addr;
 }
 

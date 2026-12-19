@@ -486,6 +486,78 @@ test_auth_policy_addresses (void)
     g_assert_false (lrg_auth_policy_wants_key (lan, "192.168.2.1"));
 }
 
+/* hostile input: oversize lines, FIFOs, mapped addresses, empty names, failed reloads */
+static void
+test_auth_hardening (void)
+{
+    g_autofree gchar *dir = make_dir ();
+    g_autofree gchar *path = g_build_filename (dir, "authorized_keys", NULL);
+    g_autofree gchar *fifo = g_build_filename (dir, "pipe", NULL);
+    g_autofree gchar *huge = g_strnfill (20 * 1024, 'A');
+    g_autofree gchar *long_line = g_strdup_printf ("ssh-ed25519 %s", huge);
+    g_autofree gchar *empty_name = g_strdup_printf ("name=\"\" %s\n", openssh_public);
+    g_autofree gchar *listed = g_strdup_printf ("name=\"x_y\" %s\n", openssh_public);
+    g_autoptr(GError) error = NULL;
+    g_autoptr(LrgAuthKey) fixture = lrg_auth_key_new_from_public_line (openssh_public, NULL);
+    g_autoptr(LrgAuthKey) key = NULL;
+    g_autoptr(LrgAuthAuthorizedKeys) list = lrg_auth_authorized_keys_new ();
+    g_autoptr(LrgAuthPolicy) lan = lrg_auth_policy_new (LRG_AUTH_METHOD_ADDRESS);
+    gchar *interleaved = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHwHAhIhOnorj7/Ntw8MKO4o3SwLKBZVdH3CGDhDD2=c";
+
+    /* an oversize key line is refused before it is decoded */
+    key = lrg_auth_key_new_from_public_line (long_line, &error);
+    g_assert_null (key);
+    g_assert_error (error, LRG_AUTH_ERROR, LRG_AUTH_ERROR_PARSE);
+    g_clear_error (&error);
+
+    /* padding in the middle of base64 is not base64 */
+    g_assert_null (lrg_auth_key_new_from_public_line (interleaved, NULL));
+
+    /* a FIFO is not a key file (it would block a reader forever) */
+    g_assert_cmpint (mkfifo (fifo, 0600), ==, 0);
+    key = lrg_auth_key_new_from_private_file (fifo, &error);
+    g_assert_null (key);
+    g_assert_error (error, LRG_AUTH_ERROR, LRG_AUTH_ERROR_PARSE);
+    g_clear_error (&error);
+
+    /* IPv4-mapped addresses in every spelling are the IPv4 address */
+    g_assert_true (lrg_auth_policy_add_address (lan, "192.168.1.0/24", NULL));
+    g_assert_true (lrg_auth_policy_allows_address (lan, "::ffff:192.168.1.7"));
+    g_assert_true (lrg_auth_policy_allows_address (lan, "::ffff:c0a8:107"));
+    g_assert_true (lrg_auth_policy_allows_address (lan, "[0:0:0:0:0:ffff:c0a8:107]:25565"));
+    g_assert_false (lrg_auth_policy_allows_address (lan, "::ffff:c0a8:207"));
+    g_assert_false (lrg_auth_policy_allows_address (lan, "::192.168.1.7"));
+
+    /* name="" does not widen an entry to every name */
+    g_assert_true (lrg_auth_authorized_keys_load_data (list, empty_name, &error));
+    g_assert_cmpuint (lrg_auth_authorized_keys_get_n_entries (list), ==, 0);
+    g_assert_cmpuint (lrg_auth_authorized_keys_get_skipped (list)->len, ==, 1);
+
+    /* a revoked key is gone at once, even if the file's size and second are unchanged */
+    g_assert_true (g_file_set_contents (path, listed, -1, NULL));
+    g_assert_true (lrg_auth_authorized_keys_load_file (list, path, &error));
+    g_assert_cmpint (lrg_auth_authorized_keys_check (list, fixture, "x_y"), ==, LRG_AUTH_RESULT_ACCEPTED);
+    {
+        g_autofree gchar *same_size = g_strdup (listed);
+
+        same_size[6] = 'z';    /* name="z_y" */
+        g_assert_true (g_file_set_contents (path, same_size, -1, NULL));
+        g_assert_true (lrg_auth_authorized_keys_reload_if_changed (list, &error));
+        g_assert_cmpint (lrg_auth_authorized_keys_check (list, fixture, "x_y"), ==, LRG_AUTH_RESULT_WRONG_IDENTITY);
+    }
+
+    /* a list that cannot be read admits nobody (fail closed), and is retried */
+    g_assert_true (g_file_set_contents (path, listed, -1, NULL));
+    g_assert_true (lrg_auth_authorized_keys_reload_if_changed (list, &error));
+    g_assert_cmpint (lrg_auth_authorized_keys_check (list, fixture, "x_y"), ==, LRG_AUTH_RESULT_ACCEPTED);
+    g_remove (path);
+    g_assert_cmpint (g_mkdir (path, 0700), ==, 0);    /* a directory where the file was */
+    g_assert_false (lrg_auth_authorized_keys_reload_if_changed (list, NULL) &&
+                    lrg_auth_authorized_keys_check (list, fixture, "x_y") == LRG_AUTH_RESULT_ACCEPTED);
+    g_assert_cmpint (lrg_auth_authorized_keys_check (list, fixture, "x_y"), ==, LRG_AUTH_RESULT_UNKNOWN_KEY);
+    rm_tree (dir);
+}
+
 /* the whole exchange, as a game carries it */
 static void
 test_auth_policy_keys (void)
@@ -585,6 +657,7 @@ main (int   argc,
     g_test_add_func ("/auth/policy/methods", test_auth_policy_methods);
     g_test_add_func ("/auth/policy/addresses", test_auth_policy_addresses);
     g_test_add_func ("/auth/policy/keys", test_auth_policy_keys);
+    g_test_add_func ("/auth/hardening", test_auth_hardening);
 
     return g_test_run ();
 }
