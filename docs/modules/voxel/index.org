@@ -35,7 +35,7 @@ The voxel module is everything a game made of voxels needs: streamed, effectivel
 | [[file:formats.org][MagicaVoxel and Qubicle files]] | =.vox= and =.qb= reading and writing, axes, what each format keeps |
 | [[file:voxelize.org][Voxelizing meshes]] | =LrgVoxelizer=: triangles and glTF to voxels, colours, textures, interiors |
 | [[file:rigging-animation.org][Rigging and animation]] | =LrgVoxelRig= (skeletons from parts, binding, bone layers, skinned meshes for clips, IK and ragdolls) and =LrgVoxelFrameAnimation= (flipbooks) |
-| [[file:fluids.org][Fluids]] | =LrgVoxelFluidSim= (volumetric fluids: falling, spreading, pressure through U-bends and dam holes, momentum, viscosity, density layering, reactions), fluid properties in the registry, sampling for swimming, fluid surfaces in the mesher (0.26) |
+| [[file:fluids.org][Fluids]] | =LrgVoxelFluidSim= (volumetric fluids: falling, spreading, pressure through U-bends and dam holes, momentum, viscosity, density layering, reactions), fluid properties in the registry, sampling for swimming, fluid surfaces in the mesher (0.26), flowing textures (0.27), splashes and ripples with =LrgVoxelFluidFx= (0.28) |
 | [[file:physics.org][Physics]] | collision surfaces, =LrgVoxelCollider= (collision mesh and static dynamics bodies), the grid AABB mover |
 | [[file:navigation.org][Navigation]] | =LrgVoxelPathfinder= (grid A* with step, drop and headroom) and nav poly mesh baking |
 | [[file:destruction.org][Destruction]] | carving, floating islands, =LrgVoxelBody= rigid bodies that settle back into the world; the full model (materials, cracks, blast rays, structure) is [[file:../destruction/voxel.org][LrgVoxelDestructible]] |

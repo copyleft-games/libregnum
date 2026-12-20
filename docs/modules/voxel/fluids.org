@@ -152,3 +152,51 @@ if (lrg_voxel_fluid_sample_box (world, lo, hi, &s))
 :CUSTOM_ID: voxel-fluids-mesh
 :END:
 =LrgVoxelMesher= draws fluid cells in a pass of their own (fluids never take part in the greedy cube faces): the top surface stands at the cell's level, each corner the mean of the four cells around it (full where any of them has more of the fluid above), so surfaces slope smoothly between levels and meet their neighbours without gaps. A surface with nothing of its fluid above stops at 0.92 of the cell so it never fights with the tops of the blocks around a shore. The texture's "up" turns to the flow and, in texture-array mode, the texture moves (0.27): a flowing surface at its fluid's =current= (tiles per second, rounded to sixteenths), a still one drifting at 1/16, a falling column's sides pouring down at twice the current (=lrg_voxel_mesh_data_add_vertex_scrolled()=, driven by the renderer's [[file:rendering.org::#voxel-renderer-array][animation clock]]). The top is drawn from both sides for blended fluids (a swimmer sees the surface from below), sides show from the floor up to the corner heights towards open cells, and an underside shows over open cells. Blended fluids (liquid, transparent) go to the transparent pass, others to the opaque one. The mesher copies block states for this only when the registry has a fluid; low-detail meshes ([[file:rendering.org][LOD]]) draw fluid as full cubes.
+
+** Splashes and ripples
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-fx
+:END:
+=LrgVoxelFluidFx= (0.28) is the visible half of moving fluid: spray that flies, falls and dies where it lands, and rings that spread and fade on a surface. It is client-side and purely visual: it reads the world, never writes it.
+
+*** Where fluid moves: emitters
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-emitters
+:END:
+While the mesher builds a chunk's fluid surfaces it records =LrgVoxelFluidEmitter= values in the fluid's mesh (=lrg_voxel_mesh_data_get_fluid_emitters()=, chunk-local; append and transform move them, the checksum includes them, a mesh holding only emitters is still empty):
+
+| Kind | Where | =strength= |
+|------+-------+------------|
+| =SPLASH= | a falling cell over a body of fluid (a waterfall's foot), at that body's surface (capped at 0.92) | amount falling / full cell |
+| =IMPACT= | a falling cell over a solid block, at the block's top | amount falling / full cell |
+| =FLOW= | a top surface with a sideways flow (and a =current= above 0), at its mean height, with =flow_x=/=flow_z= | the fluid's =current= |
+
+A falling cell over more falling fluid, or over open air, records nothing: the column goes on. Still fluid records nothing. Low-detail meshes have no emitters (=lrg_voxel_renderer_collect_fluid_emitters()= skips them), so effects play only within the full-detail ring, which is where they can be seen anyway.
+
+=lrg_voxel_renderer_collect_fluid_emitters()= returns the emitters of the meshes the renderer holds within a radius of a point, in voxel space. Since they come with the meshes, they cost nothing to find: they are rebuilt exactly when a chunk is re-meshed (off the main thread when meshing runs on workers), so a waterfall that starts or dries up gains or loses its spray with its next mesh.
+
+*** The effects
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-fx-effects
+:END:
+#+begin_src c
+fx = lrg_voxel_fluid_fx_new (world);
+/* each frame */
+lrg_voxel_fluid_fx_set_daylight (fx, daylight);
+lrg_voxel_fluid_fx_update (fx, paused ? 0.0f : dt, renderer, eye_x, eye_y, eye_z);
+/* inside the 3D mode, after the world's transparent pass */
+lrg_voxel_fluid_fx_draw (fx, renderer);
+/* a game event: something fell in */
+lrg_voxel_fluid_fx_splash (fx, x, surface_y, z, LRG_VOXEL_AIR, speed / 6.0f);
+#+end_src
+
+- *Ambient* (=set_ambient()=, on by default): =update()= reads the emitters within =range= (32 voxels) of the eye from the renderer four times a second and plays them at steady average rates (a whole number of spawns per frame, the fraction drawn at random, so the look does not depend on the frame rate): a splash sprays 24 drops a second times its strength from the column's edge and rings 1.8 times a second; an impact sprays 18 a second; a flow rings 0.22 times a second times its current (at most 2), each ring drifting with the current at half its speed.
+- *Splashes* (=splash()=, strength 0 .. 4; 1 is a person jumping in): 4 + 10 x strength drops (at most 48) thrown up and out, faster for a harder splash, and a ring 0.5 + 0.45 x strength voxels wide when the point is on a fluid's surface (none on dry ground).
+- *Ripples* (=ripple()=): one ring of a given final radius (0.1 .. 4 voxels), for a swimmer's wake or anything else.
+- *Droplets* fall under 16 voxels/s², lose 60% of their speed a second to drag, and live 0.8 .. 1.6 s. One dies when it moves into a solid (collidable, visible) block, or, falling, into a fluid whose surface is above it; 12% of those leave a small ring. Falling columns let drops through (a waterfall's spray is mostly air).
+- *Rings* spread fast and then slow (to their radius at the end of their life, 0.7 + 0.35 x radius seconds) while fading.
+- *Colour and light*: both take the fluid's registry colour, paler (foam), and are shaded on the CPU by their cell's light: block light, or sky light times =set_daylight()=, whichever is brighter. Fluids that glow (an emission above 0, like lava) are drawn at full brightness. With =LRG_VOXEL_AIR= for the block, the fluid under the point is used.
+- *Caps*: =set_max_particles()= (2048) and =set_max_ripples()= (256); new ones are dropped at the cap, 0 turns a kind off.
+- *Time*: =update()= with 0 holds everything (a paused game); steps are cut to 0.1 s. =set_seed()= makes the same calls give the same effects. =clear()= removes everything (a new world, a teleport).
+- *Drawing*: rings are flat textured quads a hair above the surface, droplets camera-facing quads (turned with the view's right and up vectors); both go through rlgl's batch, alpha-blended, without writing depth, in the renderer's render space (camera-relative rendering: the origin is subtracted in double). The two small textures (a soft dot, a ring) are generated on the first draw that has something to show; =draw()= without a window does nothing.
+- *Threads*: like the renderer, one thread (the one that owns the world it reads).

@@ -525,6 +525,32 @@ gdouble
 lrg_voxel_renderer_get_animation_time (LrgVoxelRenderer *self);
 
 /**
+ * lrg_voxel_renderer_collect_fluid_emitters:
+ * @self: an #LrgVoxelRenderer
+ * @x: voxel-space X of the centre
+ * @y: voxel-space Y of the centre
+ * @z: voxel-space Z of the centre
+ * @radius: how far from the centre (in voxels) an emitter may be
+ *
+ * Gathers the fluid emitters (lrg_voxel_mesh_data_get_fluid_emitters())
+ * of the full-detail chunk meshes the renderer holds, within @radius of
+ * the centre, moved into voxel space. Chunks drawn at a lower level of
+ * detail have none. #LrgVoxelFluidFx reads them a few times a second.
+ *
+ * Returns: (transfer full) (element-type LrgVoxelFluidEmitter): the
+ *   emitters, in no set order
+ *
+ * Since: 0.28
+ */
+LRG_AVAILABLE_IN_ALL
+GArray *
+lrg_voxel_renderer_collect_fluid_emitters (LrgVoxelRenderer *self,
+                                           gdouble           x,
+                                           gdouble           y,
+                                           gdouble           z,
+                                           gdouble           radius);
+
+/**
  * lrg_voxel_renderer_set_shader:
  * @self: an #LrgVoxelRenderer
  * @shader: (nullable): the shader every chunk draws with; %NULL for

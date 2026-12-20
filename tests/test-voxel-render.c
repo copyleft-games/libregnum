@@ -1117,6 +1117,174 @@ test_gpu_fluid_scroll (void)
 	scene_clear (&s);
 }
 
+/* falls:
+ * A water block (white, liquid) and two waterfalls onto red floors: one
+ * at (2, 1..3, 2), one far away in chunk X 2 at (70, 1..3, 2). */
+static guint16
+falls (Scene *s)
+{
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (s->world);
+	LrgVoxelFluidParams p;
+	guint16 water;
+	gint    y;
+
+	water = lrg_voxel_block_registry_add (reg, "water", NULL);
+	lrg_voxel_block_registry_set_render_mode (reg, water, LRG_VOXEL_RENDER_LIQUID);
+	lrg_voxel_block_registry_set_color (reg, water, 255, 255, 255, 200);
+	lrg_voxel_fluid_params_init (&p);
+	lrg_voxel_block_registry_set_fluid (reg, water, &p);
+	lrg_voxel_world_set_voxel (s->world, 2, 0, 2, s->red);
+	lrg_voxel_world_set_voxel (s->world, 70, 0, 2, s->red);
+	for (y = 1; y <= 3; y++)
+	{
+		lrg_voxel_world_set_voxel_full (s->world, 2, y, 2, water,
+		                                lrg_voxel_fluid_state_new (LRG_VOXEL_FLUID_FULL,
+		                                                           LRG_VOXEL_FLUID_FLOW_DOWN, FALSE));
+		lrg_voxel_world_set_voxel_full (s->world, 70, y, 2, water,
+		                                lrg_voxel_fluid_state_new (LRG_VOXEL_FLUID_FULL,
+		                                                           LRG_VOXEL_FLUID_FLOW_DOWN, FALSE));
+	}
+	return water;
+}
+
+/* test_fluid_emitters:
+ * 0.28: the renderer hands over the emitters of the chunks it holds, in
+ * voxel space (the far chunk's moved by its corner), only those within
+ * the radius; nonsense gives none. */
+static void
+test_fluid_emitters (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	g_autoptr(GArray) near = NULL;
+	g_autoptr(GArray) all = NULL;
+	g_autoptr(GArray) none = NULL;
+	g_autoptr(GArray) bad = NULL;
+	const LrgVoxelFluidEmitter *em;
+	guint i;
+	gboolean far_seen = FALSE;
+
+	scene_init (&s);
+	falls (&s);
+	r = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_mesh_budget (r, 64);
+	lrg_voxel_renderer_update (r, 0.0f, 0.0f, 0.0f);
+
+	near = lrg_voxel_renderer_collect_fluid_emitters (r, 2.0, 1.0, 2.0, 10.0);
+	g_assert_cmpuint (near->len, ==, 1);
+	em = &g_array_index (near, LrgVoxelFluidEmitter, 0);
+	g_assert_cmpint (em->kind, ==, LRG_VOXEL_FLUID_EMITTER_IMPACT);
+	g_assert_cmpfloat (em->x, ==, 2.5);
+	g_assert_cmpfloat (em->y, ==, 1.0);
+
+	all = lrg_voxel_renderer_collect_fluid_emitters (r, 36.0, 1.0, 2.0, 40.0);
+	g_assert_cmpuint (all->len, ==, 2);
+	for (i = 0; i < all->len; i++)
+		if (g_array_index (all, LrgVoxelFluidEmitter, i).x == 70.5)
+			far_seen = TRUE;
+	g_assert_true (far_seen);
+
+	none = lrg_voxel_renderer_collect_fluid_emitters (r, 36.0, 1.0, 2.0, 5.0);
+	g_assert_cmpuint (none->len, ==, 0);
+	bad = lrg_voxel_renderer_collect_fluid_emitters (r, NAN, 1.0, 2.0, 40.0);
+	g_assert_cmpuint (bad->len, ==, 0);
+	scene_clear (&s);
+}
+
+/* fx_pixels:
+ * Draws only @fx (no world) from above, looking down at (@x, 0, 2) in
+ * render space, and counts the pixels that are not background. */
+static guint
+fx_pixels (LrgVoxelFluidFx  *fx,
+           LrgVoxelRenderer *r,
+           gfloat            x)
+{
+	RenderTexture2D target = LoadRenderTexture (TARGET_W, TARGET_H);
+	Camera3D        cam;
+	Image           img;
+	gint            px;
+	gint            py;
+	guint           lit = 0;
+
+	memset (&cam, 0, sizeof (cam));
+	cam.position = (Vector3) { x, 6.0f, 2.01f };
+	cam.target = (Vector3) { x, 0.0f, 2.0f };
+	cam.up = (Vector3) { 0.0f, 0.0f, -1.0f };
+	cam.fovy = 45.0f;
+	cam.projection = CAMERA_PERSPECTIVE;
+	BeginTextureMode (target);
+	ClearBackground ((Color) { 0, 0, 0, 255 });
+	BeginMode3D (cam);
+	lrg_voxel_fluid_fx_draw (fx, r);
+	EndMode3D ();
+	EndTextureMode ();
+	img = LoadImageFromTexture (target.texture);
+	for (py = 0; py < TARGET_H; py++)
+		for (px = 0; px < TARGET_W; px++)
+		{
+			Color c = GetImageColor (img, px, py);
+
+			if (c.r > 24 || c.g > 24 || c.b > 24)
+				lit++;
+		}
+	UnloadImage (img);
+	UnloadRenderTexture (target);
+	return lit;
+}
+
+/* test_gpu_fluid_fx:
+ * 0.28: a ring draws as a lit circle on the surface and droplets as
+ * dots; nothing in flight draws nothing; with a render origin the same
+ * effect is drawn around it (camera-relative). */
+static void
+test_gpu_fluid_fx (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	g_autoptr(LrgVoxelFluidFx)  fx = NULL;
+	guint16 water;
+	guint   ring;
+	guint   moved;
+	guint   drops;
+
+	SKIP_WITHOUT_GL ();
+	scene_init (&s);
+	water = falls (&s);
+	r = lrg_voxel_renderer_new (s.world);
+	fx = lrg_voxel_fluid_fx_new (s.world);
+	lrg_voxel_fluid_fx_set_ambient (fx, FALSE);
+
+	g_assert_cmpuint (fx_pixels (fx, r, 6.0f), ==, 0);
+	lrg_voxel_fluid_fx_ripple (fx, 6.0, 0.0, 2.0, water, 2.0f);
+	lrg_voxel_fluid_fx_update (fx, 0.5f, NULL, 0.0, 0.0, 0.0);
+	ring = fx_pixels (fx, r, 6.0f);
+	g_assert_cmpuint (ring, >, 200);
+
+	/* the same ring, 1000 voxels out, around a render origin there */
+	lrg_voxel_fluid_fx_clear (fx);
+	lrg_voxel_fluid_fx_ripple (fx, 1006.0, 0.0, 2.0, water, 2.0f);
+	lrg_voxel_fluid_fx_update (fx, 0.5f, NULL, 0.0, 0.0, 0.0);
+	lrg_voxel_renderer_set_origin (r, 1000.0, 0.0, 0.0);
+	moved = fx_pixels (fx, r, 6.0f);
+	g_assert_cmpuint (moved, >, ring - ring / 10);
+	g_assert_cmpuint (moved, <, ring + ring / 10);
+	lrg_voxel_renderer_set_origin (r, 0.0, 0.0, 0.0);
+
+	/* droplets */
+	lrg_voxel_fluid_fx_clear (fx);
+	lrg_voxel_fluid_fx_splash (fx, 6.0, 1.0, 2.0, water, 2.0f);
+	lrg_voxel_fluid_fx_update (fx, 0.05f, NULL, 0.0, 0.0, 0.0);
+	g_assert_cmpuint (lrg_voxel_fluid_fx_get_particle_count (fx), >, 0);
+	drops = fx_pixels (fx, r, 6.0f);
+	g_assert_cmpuint (drops, >, 10);
+
+	/* at night droplets in the open are darker, not gone */
+	lrg_voxel_fluid_fx_set_daylight (fx, 0.0f);
+	g_assert_cmpuint (fx_pixels (fx, r, 6.0f), <=, drops);
+	g_clear_object (&fx);
+	scene_clear (&s);
+}
+
 /* test_gpu_texture_array:
  * Texture-array mode draws the tile (green) on merged faces, untextured
  * blocks keep their colour (the white layer x red), with both the
@@ -1458,6 +1626,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/shadow-sky-culling", test_shadow_sky_culling);
 	g_test_add_func ("/voxel/render/external-meshes", test_external_meshes);
 	g_test_add_func ("/voxel/render/origin-offsets", test_origin_offsets);
+	g_test_add_func ("/voxel/render/fluid-emitters", test_fluid_emitters);
 	g_test_add_func ("/voxel/render/gpu-draw", test_gpu_draw);
 	g_test_add_func ("/voxel/render/gpu-foreach-mesh", test_gpu_foreach_mesh);
 	g_test_add_func ("/voxel/render/gpu-far-origin", test_gpu_far_origin);
@@ -1465,6 +1634,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/gpu-atlas", test_gpu_atlas);
 	g_test_add_func ("/voxel/render/gpu-texture-array", test_gpu_texture_array);
 	g_test_add_func ("/voxel/render/gpu-fluid-scroll", test_gpu_fluid_scroll);
+	g_test_add_func ("/voxel/render/gpu-fluid-fx", test_gpu_fluid_fx);
 	g_test_add_func ("/voxel/render/gpu-occlusion-culling", test_gpu_occlusion_culling);
 	g_test_add_func ("/voxel/render/gpu-shadow-sky-culling", test_gpu_shadow_sky_culling);
 	g_test_add_func ("/voxel/render/gpu-tall-atlas", test_gpu_tall_atlas);

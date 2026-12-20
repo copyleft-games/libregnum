@@ -51,6 +51,47 @@ lrg_voxel_fluid_flow_get_type (void)
 	return type_id;
 }
 
+GType
+lrg_voxel_fluid_emitter_kind_get_type (void)
+{
+	static gsize type_id = 0;
+
+	if (g_once_init_enter (&type_id))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_VOXEL_FLUID_EMITTER_SPLASH, "LRG_VOXEL_FLUID_EMITTER_SPLASH", "splash" },
+			{ LRG_VOXEL_FLUID_EMITTER_IMPACT, "LRG_VOXEL_FLUID_EMITTER_IMPACT", "impact" },
+			{ LRG_VOXEL_FLUID_EMITTER_FLOW, "LRG_VOXEL_FLUID_EMITTER_FLOW", "flow" },
+			{ 0, NULL, NULL }
+		};
+		GType t = g_enum_register_static ("LrgVoxelFluidEmitterKind", values);
+
+		g_once_init_leave (&type_id, t);
+	}
+	return type_id;
+}
+
+/* ==========================================================================
+ * Emitters (0.28): plain values, copied with memdup
+ * ========================================================================== */
+
+G_DEFINE_BOXED_TYPE (LrgVoxelFluidEmitter, lrg_voxel_fluid_emitter, lrg_voxel_fluid_emitter_copy,
+                     lrg_voxel_fluid_emitter_free)
+
+LrgVoxelFluidEmitter *
+lrg_voxel_fluid_emitter_copy (const LrgVoxelFluidEmitter *emitter)
+{
+	g_return_val_if_fail (emitter != NULL, NULL);
+
+	return (LrgVoxelFluidEmitter *) g_memdup2 (emitter, sizeof (LrgVoxelFluidEmitter));
+}
+
+void
+lrg_voxel_fluid_emitter_free (LrgVoxelFluidEmitter *emitter)
+{
+	g_free (emitter);
+}
+
 /* ==========================================================================
  * Cell state
  * ========================================================================== */

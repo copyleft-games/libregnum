@@ -1822,6 +1822,90 @@ lrg_voxel_renderer_get_animation_time (LrgVoxelRenderer *self)
 	return isnan (self->animation_time) ? GetTime () : self->animation_time;
 }
 
+/* collect_mesh_emitters:
+ * Appends the emitters of @mesh (chunk-local, chunk @c) within @r2 (squared
+ * voxels) of @p to @out, in voxel space. */
+static void
+collect_mesh_emitters (LrgVoxelMeshData *mesh,
+                       const gint       *c,
+                       const gdouble    *p,
+                       gdouble           r2,
+                       GArray           *out)
+{
+	const LrgVoxelFluidEmitter *list;
+	guint n = 0;
+	guint i;
+
+	if (mesh == NULL)
+		return;
+	list = lrg_voxel_mesh_data_get_fluid_emitters (mesh, &n);
+	for (i = 0; i < n; i++)
+	{
+		LrgVoxelFluidEmitter em = list[i];
+		gdouble dx;
+		gdouble dy;
+		gdouble dz;
+
+		em.x += (gdouble) c[0] * (gdouble) LRG_VOXEL_CHUNK_SIZE;
+		em.y += (gdouble) c[1] * (gdouble) LRG_VOXEL_CHUNK_SIZE;
+		em.z += (gdouble) c[2] * (gdouble) LRG_VOXEL_CHUNK_SIZE;
+		dx = em.x - p[0];
+		dy = em.y - p[1];
+		dz = em.z - p[2];
+		if (dx * dx + dy * dy + dz * dz <= r2)
+			g_array_append_val (out, em);
+	}
+}
+
+GArray *
+lrg_voxel_renderer_collect_fluid_emitters (LrgVoxelRenderer *self,
+                                           gdouble           x,
+                                           gdouble           y,
+                                           gdouble           z,
+                                           gdouble           radius)
+{
+	GArray        *out;
+	GHashTableIter it;
+	gpointer       value;
+	gdouble        p[3];
+	gdouble        r2;
+	gdouble        reach;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), NULL);
+
+	out = g_array_new (FALSE, FALSE, sizeof (LrgVoxelFluidEmitter));
+	if (!isfinite (x) || !isfinite (y) || !isfinite (z) || !isfinite (radius) || radius <= 0.0)
+		return out;
+	p[0] = x;
+	p[1] = y;
+	p[2] = z;
+	r2 = radius * radius;
+	/* a chunk can hold an emitter within radius only if its centre is
+	 * within radius plus half its diagonal */
+	reach = radius + (gdouble) LRG_VOXEL_CHUNK_SIZE * 0.8660254 + 1.0;
+	g_hash_table_iter_init (&it, self->chunks);
+	while (g_hash_table_iter_next (&it, NULL, &value))
+	{
+		ChunkEntry *e = value;
+		gdouble     d2 = 0.0;
+		guint       a;
+
+		if (e->lod != 0)
+			continue;
+		for (a = 0; a < 3; a++)
+		{
+			gdouble mid = ((gdouble) e->c[a] + 0.5) * (gdouble) LRG_VOXEL_CHUNK_SIZE - p[a];
+
+			d2 += mid * mid;
+		}
+		if (d2 > reach * reach)
+			continue;
+		collect_mesh_emitters (e->opaque, e->c, p, r2, out);
+		collect_mesh_emitters (e->transparent, e->c, p, r2, out);
+	}
+	return out;
+}
+
 void
 lrg_voxel_renderer_set_texture_array (LrgVoxelRenderer *self,
                                       gboolean          texture_array)

@@ -124,6 +124,7 @@ A block with fluid properties (0.26, [[file:fluids.org][fluids]]) gets no cube f
 - *Light.* The cell's own light, with face shading; no ambient occlusion.
 - *Pass.* Liquid and transparent fluids go to the transparent mesh, others to the opaque one.
 - *States.* The mesher copies block states for this only when the registry has a fluid; without states (=lrg_voxel_mesher_mesh_padded()=, LOD meshes) a fluid cell counts as full.
+- *Emitters* (0.28). The pass also records where the fluid moves, in the fluid's mesh: the foot of a falling column (a =SPLASH= into a body of fluid, an =IMPACT= on a solid block) and every top surface running sideways (a =FLOW=), for [[file:fluids.org::#voxel-fluids-fx][splashes and ripples]].
 
 *** Ambient occlusion
 :PROPERTIES:

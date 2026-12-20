@@ -21,6 +21,7 @@
 #include "../lrg-version.h"
 #include "../lrg-types.h"
 #include "lrg-voxel-types.h"
+#include "lrg-voxel-fluid-types.h"
 
 G_BEGIN_DECLS
 
@@ -280,6 +281,37 @@ lrg_voxel_mesh_data_get_scrolls (LrgVoxelMeshData *self,
 LRG_AVAILABLE_IN_ALL
 gboolean
 lrg_voxel_mesh_data_has_scrolls (LrgVoxelMeshData *self);
+
+/**
+ * lrg_voxel_mesh_data_add_fluid_emitter:
+ * @self: an #LrgVoxelMeshData
+ * @emitter: (not nullable): the emitter, in the mesh's own coordinates
+ *
+ * Records a place where moving fluid shows (a waterfall's foot, a running
+ * surface). The mesher adds them with a chunk's fluid surfaces; they do
+ * not take part in drawing and do not make the mesh non-empty.
+ *
+ * Since: 0.28
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_mesh_data_add_fluid_emitter (LrgVoxelMeshData           *self,
+                                       const LrgVoxelFluidEmitter *emitter);
+
+/**
+ * lrg_voxel_mesh_data_get_fluid_emitters:
+ * @self: an #LrgVoxelMeshData
+ * @out_n: (out) (optional): the number of emitters
+ *
+ * Returns: (array length=out_n) (transfer none) (nullable): the emitters
+ *   in the order they were added, or %NULL when there are none
+ *
+ * Since: 0.28
+ */
+LRG_AVAILABLE_IN_ALL
+const LrgVoxelFluidEmitter *
+lrg_voxel_mesh_data_get_fluid_emitters (LrgVoxelMeshData *self,
+                                        guint            *out_n);
 
 /**
  * lrg_voxel_mesh_data_add_vertex:

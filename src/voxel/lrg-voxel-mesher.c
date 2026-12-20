@@ -1124,6 +1124,82 @@ fluid_open (const Ctx *c,
 	return !occluder (block_of (c, id)) || block_of (c, id)->smooth;
 }
 
+/* fluid_emitters:
+ * 0.28: the places where the fluid of cell (@x, @y, @z) shows movement,
+ * recorded in @out for #LrgVoxelFluidFx. A falling cell whose fluid
+ * lands (on a body of fluid: a splash; on a solid block: an impact; in
+ * the open it is still falling) and a surface running sideways (a flow,
+ * at the surface's mean height, with the way it runs). */
+static void
+fluid_emitters (const Ctx              *c,
+                LrgVoxelMeshData       *out,
+                const LrgVoxelBlockEntry *e,
+                gint                    x,
+                gint                    y,
+                gint                    z,
+                guint16                 fluid,
+                gboolean                top,
+                gfloat                  top_height)
+{
+	gsize                i3 = pidx (c, x, y, z);
+	LrgVoxelFluidFlow    flow = lrg_voxel_fluid_state_get_flow (fluid_state (c, i3));
+	LrgVoxelFluidEmitter em;
+
+	memset (&em, 0, sizeof (em));
+	em.block = fluid;
+	em.x = (gdouble) x + 0.5;
+	em.z = (gdouble) z + 0.5;
+	if (flow == LRG_VOXEL_FLUID_FLOW_DOWN)
+	{
+		gsize                    b = pidx (c, x, y - 1, z);
+		guint16                  below = c->ids[b];
+		const LrgVoxelBlockEntry *be = block_of (c, below);
+
+		/* how much is falling (a trickle or a full column), not how high
+		 * it stands: a falling cell always stands full height */
+		em.strength = MIN ((gfloat) lrg_voxel_fluid_state_get_amount (fluid_state (c, i3)) /
+		                   (gfloat) LRG_VOXEL_FLUID_FULL, 1.0f);
+		if (be->fluid)
+		{
+			/* more falling fluid under it: the column goes on */
+			if (below == fluid &&
+			    lrg_voxel_fluid_state_get_flow (fluid_state (c, b)) == LRG_VOXEL_FLUID_FLOW_DOWN)
+				return;
+			em.kind = LRG_VOXEL_FLUID_EMITTER_SPLASH;
+			/* the pool's surface: a full pool shows at its drawn top */
+			em.y = (gdouble) y - 1.0 +
+			       (gdouble) MIN ((gfloat) lrg_voxel_fluid_state_get_level (fluid_state (c, b)),
+			                      FLUID_SURFACE_TOP);
+		}
+		else if (below != LRG_VOXEL_AIR && be->collidable && be->mode != LRG_VOXEL_RENDER_INVISIBLE)
+		{
+			em.kind = LRG_VOXEL_FLUID_EMITTER_IMPACT;
+			em.y = (gdouble) y;
+		}
+		else
+			return;     /* still in the air */
+		lrg_voxel_mesh_data_add_fluid_emitter (out, &em);
+		return;
+	}
+	if (!top || flow == LRG_VOXEL_FLUID_FLOW_NONE || e->fluid_params.current <= 0.0)
+		return;
+	em.kind = LRG_VOXEL_FLUID_EMITTER_FLOW;
+	em.y = (gdouble) y + (gdouble) top_height;
+	em.strength = (gfloat) e->fluid_params.current;
+	switch (flow)
+	{
+	case LRG_VOXEL_FLUID_FLOW_POS_X: em.flow_x = 1.0f; break;
+	case LRG_VOXEL_FLUID_FLOW_NEG_X: em.flow_x = -1.0f; break;
+	case LRG_VOXEL_FLUID_FLOW_POS_Z: em.flow_z = 1.0f; break;
+	case LRG_VOXEL_FLUID_FLOW_NEG_Z: em.flow_z = -1.0f; break;
+	case LRG_VOXEL_FLUID_FLOW_NONE:
+	case LRG_VOXEL_FLUID_FLOW_DOWN:
+	default:
+		return;
+	}
+	lrg_voxel_mesh_data_add_fluid_emitter (out, &em);
+}
+
 /* mesh_fluid:
  * Every fluid cell of the region: its top surface at the corner heights
  * (sloping between neighbours, turned with the flow and drawn from both
@@ -1175,6 +1251,10 @@ mesh_fluid (const Ctx        *c,
 				h[0][1] = fluid_corner (c, x, y, z, 0, 1, fluid);
 				h[1][1] = fluid_corner (c, x, y, z, 1, 1, fluid);
 				bright = light_factor (c, light_at (c, i3));
+				/* 0.28: splashes and running surfaces for #LrgVoxelFluidFx */
+				fluid_emitters (c, out, e, x, y, z, fluid,
+				                c->ids[pidx (c, x, y + 1, z)] != fluid,
+				                (h[0][0] + h[1][0] + h[0][1] + h[1][1]) * 0.25f);
 
 				/* top: the surface, unless more fluid sits on it */
 				if (c->ids[pidx (c, x, y + 1, z)] != fluid)
