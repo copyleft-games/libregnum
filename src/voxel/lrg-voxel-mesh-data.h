@@ -208,6 +208,80 @@ gboolean
 lrg_voxel_mesh_data_has_layers (LrgVoxelMeshData *self);
 
 /**
+ * lrg_voxel_mesh_data_add_vertex_scrolled:
+ * @self: an #LrgVoxelMeshData
+ * @x: position X
+ * @y: position Y
+ * @z: position Z
+ * @nx: normal X
+ * @ny: normal Y
+ * @nz: normal Z
+ * @u: texture U
+ * @v: texture V
+ * @layer: texture-array layer (see lrg_voxel_mesh_data_add_vertex_layered())
+ * @scroll: how fast the texture moves under this vertex, in tiles per
+ *   second added to V (0: still)
+ * @r: red
+ * @g: green
+ * @b: blue
+ * @a: alpha
+ *
+ * Adds a layered vertex whose texture scrolls: the GPU mesh carries
+ * @scroll in `vertexTexCoord2.y`, and a shader adds `scroll * time` to V
+ * (#LrgVoxelRenderer and the light set's lit shader do, with
+ * lrg_voxel_renderer_set_animation_time()'s clock). Flowing fluid
+ * surfaces use it. Vertices added otherwise do not scroll.
+ *
+ * Returns: the vertex index
+ *
+ * Since: 0.27
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_mesh_data_add_vertex_scrolled (LrgVoxelMeshData *self,
+                                         gfloat            x,
+                                         gfloat            y,
+                                         gfloat            z,
+                                         gfloat            nx,
+                                         gfloat            ny,
+                                         gfloat            nz,
+                                         gfloat            u,
+                                         gfloat            v,
+                                         gfloat            layer,
+                                         gfloat            scroll,
+                                         guint8            r,
+                                         guint8            g,
+                                         guint8            b,
+                                         guint8            a);
+
+/**
+ * lrg_voxel_mesh_data_get_scrolls:
+ * @self: an #LrgVoxelMeshData
+ * @out_n_floats: (out) (optional): the vertex count, or 0
+ *
+ * Returns: (array length=out_n_floats) (transfer none) (nullable): one
+ *   scroll per vertex, or %NULL when no vertex scrolls
+ *
+ * Since: 0.27
+ */
+LRG_AVAILABLE_IN_ALL
+const gfloat *
+lrg_voxel_mesh_data_get_scrolls (LrgVoxelMeshData *self,
+                                 guint            *out_n_floats);
+
+/**
+ * lrg_voxel_mesh_data_has_scrolls:
+ * @self: an #LrgVoxelMeshData
+ *
+ * Returns: %TRUE once any vertex was added with a non-zero scroll
+ *
+ * Since: 0.27
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_mesh_data_has_scrolls (LrgVoxelMeshData *self);
+
+/**
  * lrg_voxel_mesh_data_add_vertex:
  * @self: an #LrgVoxelMeshData
  * @x: position X

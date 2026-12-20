@@ -16,6 +16,18 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.27.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-27-0
+:END:
+Flowing fluid textures ([[file:modules/voxel/fluids.org::#voxel-fluids-mesh][fluids]]).
+
+- *Scrolling vertices*: =lrg_voxel_mesh_data_add_vertex_scrolled()= (a scroll in tiles per second along V, carried in =vertexTexCoord2.y=), =get_scrolls()=, =has_scrolls()=; append, split, clear and the checksum keep them (unscrolled meshes hash as before).
+- *Mesher*: in texture-array mode a fluid's surface scrolls along its flow at its =current= (still fluid drifts at 1/16 tile/s), a falling column's sides pour down at twice the current; speeds are whole sixteenths.
+- *Renderer*: the built-in array shader and the light set's lit shader add =scroll x lrgScrollTime= to V; =lrg_voxel_renderer_set_animation_time()= / =get_animation_time()= (the window's clock by default, wrapped seamlessly every 256 s).
+- *Tests*: =/voxel/mesher/mesh-data-scrolls=, =/voxel/mesher/fluid-scrolls=, =/voxel/render/gpu-fluid-scroll=.
+- graylib 0.27.0 (version lockstep).
+
 ** 0.26.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-26-0

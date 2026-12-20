@@ -13,6 +13,7 @@
  */
 
 #include <math.h>
+#include <glib/gstdio.h>
 #include <string.h>
 #include <libregnum.h>
 
@@ -1003,6 +1004,165 @@ test_cross_variants_and_light (void)
 	}
 }
 
+/* test_mesh_data_scrolls:
+ * Scrolls (0.27) appear with the first scrolled vertex (earlier ones
+ * stand still), pad unscrolled parts on append, survive split, and
+ * change the checksum. */
+static void
+test_mesh_data_scrolls (void)
+{
+	g_autoptr(LrgVoxelMeshData) a = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) b = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) both = lrg_voxel_mesh_data_new ();
+	g_autoptr(GPtrArray) parts = NULL;
+	const gfloat *sc;
+	guint64 before;
+	guint n;
+	guint i;
+	guint total = 0;
+
+	lrg_voxel_mesh_data_add_vertex_layered (a, 0, 0, 0, 0, 1, 0, 0, 0, 3.0f, 255, 255, 255, 255);
+	g_assert_false (lrg_voxel_mesh_data_has_scrolls (a));
+	g_assert_null (lrg_voxel_mesh_data_get_scrolls (a, &n));
+	g_assert_cmpuint (n, ==, 0);
+	before = lrg_voxel_mesh_data_checksum (a);
+	lrg_voxel_mesh_data_add_vertex_scrolled (a, 1, 0, 0, 0, 1, 0, 1, 0, 3.0f, 1.5f, 255, 255, 255, 255);
+	lrg_voxel_mesh_data_add_vertex_layered (a, 1, 0, 1, 0, 1, 0, 1, 1, 3.0f, 255, 255, 255, 255);
+	lrg_voxel_mesh_data_add_triangle (a, 0, 1, 2);
+	g_assert_true (lrg_voxel_mesh_data_has_scrolls (a));
+	sc = lrg_voxel_mesh_data_get_scrolls (a, &n);
+	g_assert_cmpuint (n, ==, 3);
+	g_assert_cmpfloat (sc[0], ==, 0.0f);
+	g_assert_cmpfloat (sc[1], ==, 1.5f);
+	g_assert_cmpfloat (sc[2], ==, 0.0f);
+	g_assert_cmpfloat (lrg_voxel_mesh_data_get_layers (a, NULL)[1], ==, 3.0f);
+
+	/* the same geometry unscrolled hashes differently */
+	lrg_voxel_mesh_data_add_vertex_layered (b, 0, 0, 0, 0, 1, 0, 0, 0, 3.0f, 255, 255, 255, 255);
+	g_assert_cmpuint (lrg_voxel_mesh_data_checksum (b), ==, before);
+	lrg_voxel_mesh_data_add_vertex_layered (b, 1, 0, 0, 0, 1, 0, 1, 0, 3.0f, 255, 255, 255, 255);
+	lrg_voxel_mesh_data_add_vertex_layered (b, 1, 0, 1, 0, 1, 0, 1, 1, 3.0f, 255, 255, 255, 255);
+	lrg_voxel_mesh_data_add_triangle (b, 0, 1, 2);
+	g_assert_cmpuint (lrg_voxel_mesh_data_checksum (b), !=, lrg_voxel_mesh_data_checksum (a));
+
+	/* append pads the unscrolled part with 0 */
+	lrg_voxel_mesh_data_append (both, b, 0, 0, 0);
+	g_assert_false (lrg_voxel_mesh_data_has_scrolls (both));
+	lrg_voxel_mesh_data_append (both, a, 0, 0, 0);
+	lrg_voxel_mesh_data_append (both, b, 0, 0, 0);
+	sc = lrg_voxel_mesh_data_get_scrolls (both, &n);
+	g_assert_cmpuint (n, ==, 9);
+	g_assert_cmpfloat (sc[1], ==, 0.0f);
+	g_assert_cmpfloat (sc[4], ==, 1.5f);
+	g_assert_cmpfloat (sc[7], ==, 0.0f);
+
+	/* split into parts keeps them */
+	parts = lrg_voxel_mesh_data_split (both, 3);
+	for (i = 0; i < parts->len; i++)
+	{
+		LrgVoxelMeshData *p = g_ptr_array_index (parts, i);
+
+		if (lrg_voxel_mesh_data_has_scrolls (p))
+		{
+			const gfloat *ps = lrg_voxel_mesh_data_get_scrolls (p, &n);
+			guint j;
+
+			for (j = 0; j < n; j++)
+				if (ps[j] == 1.5f)
+					total++;
+		}
+	}
+	g_assert_cmpuint (total, ==, 1);
+
+	/* clear forgets them */
+	lrg_voxel_mesh_data_clear (both);
+	g_assert_false (lrg_voxel_mesh_data_has_scrolls (both));
+}
+
+/* test_fluid_scrolls:
+ * Fluid quads (texture-array mode) carry scrolls: a flowing surface its
+ * fluid's current, a still one a slow drift, a falling column's sides
+ * twice the current downwards (negative); in atlas mode nothing
+ * scrolls. Speeds are whole sixteenths. */
+static void
+test_fluid_scrolls (void)
+{
+	g_autoptr(LrgVoxelWorld)    w = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMesher)   m = NULL;
+	g_autoptr(LrgVoxelMeshData) o = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) t = lrg_voxel_mesh_data_new ();
+	g_autofree gchar *dir = g_dir_make_tmp ("lrg-scroll-XXXXXX", NULL);
+	g_autofree gchar *path = g_build_filename (dir, "atlas.png", NULL);
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (w);
+	LrgVoxelFluidParams p;
+	guint16 water;
+	const gfloat *sc;
+	const gfloat *pos;
+	guint n;
+	guint i;
+	gboolean flow = FALSE;
+	gboolean still = FALSE;
+	gboolean pour = FALSE;
+
+	/* the mesher only needs an atlas named (it never loads the image):
+	 * the fluid needs a tile to scroll */
+	g_assert_true (g_file_set_contents (path, "", 0, NULL));
+	water = lrg_voxel_block_registry_add (reg, "water", NULL);
+	lrg_voxel_block_registry_set_render_mode (reg, water, LRG_VOXEL_RENDER_LIQUID);
+	lrg_voxel_fluid_params_init (&p);
+	p.current = 1.53;   /* rounds to 1.5 (24/16); twice it, 3.06, to 49/16 */
+	lrg_voxel_block_registry_set_fluid (reg, water, &p);
+	lrg_voxel_block_registry_set_atlas (reg, path, 1, 1);
+	lrg_voxel_block_registry_set_tile (reg, water, LRG_VOXEL_FACE_NONE, 0);
+	/* flowing east at x 0, still at x 4, a falling column at x 8 */
+	lrg_voxel_world_set_voxel_full (w, 0, 1, 0, water,
+	                                lrg_voxel_fluid_state_new (600, LRG_VOXEL_FLUID_FLOW_POS_X, FALSE));
+	lrg_voxel_world_set_voxel_full (w, 4, 1, 0, water,
+	                                lrg_voxel_fluid_state_new (600, LRG_VOXEL_FLUID_FLOW_NONE, FALSE));
+	lrg_voxel_world_set_voxel_full (w, 8, 5, 0, water,
+	                                lrg_voxel_fluid_state_new (300, LRG_VOXEL_FLUID_FLOW_DOWN, FALSE));
+	m = lrg_voxel_mesher_new (reg);
+	lrg_voxel_mesher_set_texture_array (m, TRUE);
+	g_assert_true (lrg_voxel_mesher_mesh_chunk (m, w, 0, 0, 0, o, t));
+	sc = lrg_voxel_mesh_data_get_scrolls (t, &n);
+	g_assert_nonnull (sc);
+	pos = lrg_voxel_mesh_data_get_positions (t, NULL);
+	for (i = 0; i < n; i++)
+	{
+		gfloat x = pos[i * 3];
+
+		/* every scroll is a whole sixteenth */
+		g_assert_cmpfloat (fabsf (sc[i] * 16.0f - roundf (sc[i] * 16.0f)), <, 1e-5f);
+		if (x < 1.5f && sc[i] != 0.0f)
+		{
+			g_assert_cmpfloat (sc[i], ==, 24.0f / 16.0f);
+			flow = TRUE;
+		}
+		else if (x > 3.5f && x < 5.5f && sc[i] != 0.0f)
+		{
+			g_assert_cmpfloat (sc[i], ==, 1.0f / 16.0f);
+			still = TRUE;
+		}
+		else if (x > 7.5f && sc[i] < 0.0f)
+		{
+			g_assert_cmpfloat (sc[i], ==, -49.0f / 16.0f);
+			pour = TRUE;
+		}
+	}
+	g_assert_true (flow);
+	g_assert_true (still);
+	g_assert_true (pour);
+
+	/* the atlas path cannot wrap a tile: nothing scrolls */
+	lrg_voxel_mesh_data_clear (o);
+	lrg_voxel_mesh_data_clear (t);
+	lrg_voxel_mesher_set_texture_array (m, FALSE);
+	g_assert_true (lrg_voxel_mesher_mesh_chunk (m, w, 0, 0, 0, o, t));
+	g_assert_false (lrg_voxel_mesh_data_has_scrolls (t));
+	g_remove (path);
+	g_rmdir (dir);
+}
+
 /* test_mesh_data_layers:
  * Layers appear with the first layered vertex (earlier ones read 0),
  * survive append (padding unlayered parts) and split, and change the
@@ -1293,6 +1453,8 @@ main (int   argc,
 	g_test_add_func ("/voxel/mesher/cross-block", test_cross_block);
 	g_test_add_func ("/voxel/mesher/cross-variants-and-light", test_cross_variants_and_light);
 	g_test_add_func ("/voxel/mesher/mesh-data-layers", test_mesh_data_layers);
+	g_test_add_func ("/voxel/mesher/mesh-data-scrolls", test_mesh_data_scrolls);
+	g_test_add_func ("/voxel/mesher/fluid-scrolls", test_fluid_scrolls);
 	g_test_add_func ("/voxel/mesher/smooth-sphere", test_smooth_sphere);
 	g_test_add_func ("/voxel/mesher/smooth-seams", test_smooth_seams);
 	g_test_add_func ("/voxel/mesher/smooth-and-blocky", test_smooth_and_blocky);

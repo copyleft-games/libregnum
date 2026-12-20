@@ -293,6 +293,7 @@ static const gchar light_vs[] =
     "uniform sampler2D texture0;\n" \
     "uniform sampler2DArray albedoArray;\n" \
     "uniform int albedoArrayOn;\n" \
+    "uniform float lrgScrollTime;\n" \
     "float lrgAlbedoLayer;\n" \
     "void lrg_set_albedo_layer(float layer) { lrgAlbedoLayer = floor(layer + 0.5); }\n" \
     "uniform vec4 colDiffuse;\n" \
@@ -560,9 +561,12 @@ static const gchar light_fs[] =
     "out vec4 finalColor;\n"
     LIGHT_LIBRARY
     "void main() {\n"
-    "    if (albedoArrayOn != 0) lrg_set_albedo_layer(fragTexCoord2.x);\n"
-    "    else lrg_baked_set_uv2(fragTexCoord2);\n"
-    "    finalColor = lrg_light_shade(fragPosition, fragNormal, fragTexCoord, fragColor);\n"
+    "    vec2 uv = fragTexCoord;\n"
+    "    if (albedoArrayOn != 0) {\n"
+    "        lrg_set_albedo_layer(fragTexCoord2.x);\n"
+    "        uv.y += fragTexCoord2.y * lrgScrollTime;\n"
+    "    } else lrg_baked_set_uv2(fragTexCoord2);\n"
+    "    finalColor = lrg_light_shade(fragPosition, fragNormal, uv, fragColor);\n"
     "}\n";
 
 

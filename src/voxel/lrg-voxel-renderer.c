@@ -122,6 +122,7 @@ struct _LrgVoxelRenderer
 	gboolean          array_shader_ready;
 	Shader            array_shader;     /* used while no shader is set */
 	gboolean          array_warned;     /* a set shader lacks albedoArray */
+	gdouble           animation_time;   /* 0.27: the scroll clock, NAN: the window's */
 
 	/* async meshing (0.21): snapshots meshed on a pool, applied in update */
 	guint             workers;          /* 0: mesh inside update */
@@ -910,7 +911,8 @@ vox_gl_resolve (void)
 }
 
 /* the built-in array shader: raylib's default (vertex colour x texture)
- * with the layer from texcoord2.x */
+ * with the layer from texcoord2.x, and (0.27) the texture scrolled along
+ * V by texcoord2.y tiles per second (flowing fluid) */
 static const gchar array_vs[] =
 	LRG_GLSL_HEADER
 	"in vec3 vertexPosition;\n"
@@ -918,11 +920,12 @@ static const gchar array_vs[] =
 	"in vec2 vertexTexCoord2;\n"
 	"in vec4 vertexColor;\n"
 	"uniform mat4 mvp;\n"
+	"uniform float lrgScrollTime;\n"
 	"out vec2 fragTexCoord;\n"
 	"out float fragLayer;\n"
 	"out vec4 fragColor;\n"
 	"void main() {\n"
-	"    fragTexCoord = vertexTexCoord;\n"
+	"    fragTexCoord = vertexTexCoord + vec2(0.0, vertexTexCoord2.y * lrgScrollTime);\n"
 	"    fragLayer = vertexTexCoord2.x;\n"
 	"    fragColor = vertexColor;\n"
 	"    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
@@ -1099,9 +1102,12 @@ array_begin (LrgVoxelRenderer *self,
 	gint on = 1;
 	gint loc_sampler;
 	gint loc_on;
+	gint loc_time;
+	gfloat t;
 
 	loc_sampler = GetShaderLocation (shader, "albedoArray");
 	loc_on = GetShaderLocation (shader, "albedoArrayOn");
+	loc_time = GetShaderLocation (shader, "lrgScrollTime");
 	if (loc_sampler < 0 && !self->array_warned)
 	{
 		lrg_warning (LRG_LOG_DOMAIN_VOXEL,
@@ -1116,6 +1122,11 @@ array_begin (LrgVoxelRenderer *self,
 		SetShaderValue (shader, loc_sampler, &unit, SHADER_UNIFORM_INT);
 	if (loc_on >= 0)
 		SetShaderValue (shader, loc_on, &on, SHADER_UNIFORM_INT);
+	/* the scroll clock wraps every 256 s: scrolls are sixteenths of a tile
+	 * per second, so every surface is where it started (no seam) */
+	t = (gfloat) fmod (isnan (self->animation_time) ? GetTime () : self->animation_time, 256.0);
+	if (loc_time >= 0)
+		SetShaderValue (shader, loc_time, &t, SHADER_UNIFORM_FLOAT);
 }
 
 /* array_end:
@@ -1636,6 +1647,7 @@ lrg_voxel_renderer_class_init (LrgVoxelRendererClass *klass)
 static void
 lrg_voxel_renderer_init (LrgVoxelRenderer *self)
 {
+	self->animation_time = NAN;
 	self->chunks = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, entry_free);
 	self->pending = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 	self->inflight = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
@@ -1791,6 +1803,23 @@ lrg_voxel_renderer_set_shader (LrgVoxelRenderer *self,
 	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
 
 	g_set_object (&self->shader, shader);
+}
+
+void
+lrg_voxel_renderer_set_animation_time (LrgVoxelRenderer *self,
+                                       gdouble           seconds)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	self->animation_time = isfinite (seconds) ? seconds : NAN;
+}
+
+gdouble
+lrg_voxel_renderer_get_animation_time (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0.0);
+
+	return isnan (self->animation_time) ? GetTime () : self->animation_time;
 }
 
 void

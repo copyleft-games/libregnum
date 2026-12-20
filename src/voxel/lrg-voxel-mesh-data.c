@@ -32,6 +32,7 @@ struct _LrgVoxelMeshData
 	GArray  *colors;      /* guint8 x4 */
 	GArray  *indices;     /* guint32 */
 	GArray  *layers;      /* gfloat x1, NULL until a layered vertex */
+	GArray  *scrolls;     /* gfloat x1 (0.27), NULL until a scrolled vertex */
 };
 
 G_DEFINE_FINAL_TYPE (LrgVoxelMeshData, lrg_voxel_mesh_data, G_TYPE_OBJECT)
@@ -47,6 +48,7 @@ lrg_voxel_mesh_data_finalize (GObject *object)
 	g_array_unref (self->colors);
 	g_array_unref (self->indices);
 	g_clear_pointer (&self->layers, g_array_unref);
+	g_clear_pointer (&self->scrolls, g_array_unref);
 
 	G_OBJECT_CLASS (lrg_voxel_mesh_data_parent_class)->finalize (object);
 }
@@ -84,6 +86,7 @@ lrg_voxel_mesh_data_clear (LrgVoxelMeshData *self)
 	g_array_set_size (self->colors, 0);
 	g_array_set_size (self->indices, 0);
 	g_clear_pointer (&self->layers, g_array_unref);
+	g_clear_pointer (&self->scrolls, g_array_unref);
 }
 
 gboolean
@@ -167,14 +170,15 @@ lrg_voxel_mesh_data_get_indices (LrgVoxelMeshData *self,
 
 /* append_vertex:
  * Appends one vertex; @layer < 0 means "no layer" (0 once the mesh has
- * layers). */
+ * layers); @scroll is its texture scroll (0.27; 0: still). */
 static guint
 append_vertex (LrgVoxelMeshData *self,
                const gfloat     *p,
                const gfloat     *n,
                const gfloat     *t,
                const guint8     *c,
-               gfloat            layer)
+               gfloat            layer,
+               gfloat            scroll)
 {
 	g_array_append_vals (self->positions, p, 3);
 	g_array_append_vals (self->normals, n, 3);
@@ -192,6 +196,14 @@ append_vertex (LrgVoxelMeshData *self,
 
 		g_array_append_val (self->layers, l);
 	}
+	if (scroll != 0.0f && self->scrolls == NULL)
+	{
+		/* the first scrolled vertex: earlier vertices stand still */
+		self->scrolls = g_array_new (FALSE, TRUE, sizeof (gfloat));
+		g_array_set_size (self->scrolls, self->positions->len / 3 - 1);
+	}
+	if (self->scrolls != NULL)
+		g_array_append_val (self->scrolls, scroll);
 	return self->positions->len / 3 - 1;
 }
 
@@ -221,7 +233,7 @@ lrg_voxel_mesh_data_add_vertex (LrgVoxelMeshData *self,
 	n[0] = nx; n[1] = ny; n[2] = nz;
 	t[0] = u; t[1] = v;
 	c[0] = r; c[1] = g; c[2] = b; c[3] = a;
-	return append_vertex (self, p, n, t, c, -1.0f);
+	return append_vertex (self, p, n, t, c, -1.0f, 0.0f);
 }
 
 guint
@@ -252,7 +264,59 @@ lrg_voxel_mesh_data_add_vertex_layered (LrgVoxelMeshData *self,
 	n[0] = nx; n[1] = ny; n[2] = nz;
 	t[0] = u; t[1] = v;
 	c[0] = r; c[1] = g; c[2] = b; c[3] = a;
-	return append_vertex (self, p, n, t, c, layer);
+	return append_vertex (self, p, n, t, c, layer, 0.0f);
+}
+
+guint
+lrg_voxel_mesh_data_add_vertex_scrolled (LrgVoxelMeshData *self,
+                                         gfloat            x,
+                                         gfloat            y,
+                                         gfloat            z,
+                                         gfloat            nx,
+                                         gfloat            ny,
+                                         gfloat            nz,
+                                         gfloat            u,
+                                         gfloat            v,
+                                         gfloat            layer,
+                                         gfloat            scroll,
+                                         guint8            r,
+                                         guint8            g,
+                                         guint8            b,
+                                         guint8            a)
+{
+	gfloat p[3];
+	gfloat n[3];
+	gfloat t[2];
+	guint8 c[4];
+
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), 0);
+	g_return_val_if_fail (isfinite (layer) && layer >= 0.0f, 0);
+	g_return_val_if_fail (isfinite (scroll), 0);
+
+	p[0] = x; p[1] = y; p[2] = z;
+	n[0] = nx; n[1] = ny; n[2] = nz;
+	t[0] = u; t[1] = v;
+	c[0] = r; c[1] = g; c[2] = b; c[3] = a;
+	return append_vertex (self, p, n, t, c, layer, scroll);
+}
+
+const gfloat *
+lrg_voxel_mesh_data_get_scrolls (LrgVoxelMeshData *self,
+                                 guint            *out_n_floats)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), NULL);
+
+	if (out_n_floats != NULL)
+		*out_n_floats = (self->scrolls != NULL) ? self->scrolls->len : 0;
+	return (self->scrolls != NULL) ? (const gfloat *) self->scrolls->data : NULL;
+}
+
+gboolean
+lrg_voxel_mesh_data_has_scrolls (LrgVoxelMeshData *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), FALSE);
+
+	return self->scrolls != NULL;
 }
 
 const gfloat *
@@ -330,6 +394,19 @@ lrg_voxel_mesh_data_append (LrgVoxelMeshData *self,
 		else
 			g_array_set_size (self->layers, self->positions->len / 3);
 	}
+	/* scrolls the same way: missing ones stand still */
+	if (other->scrolls != NULL && self->scrolls == NULL)
+	{
+		self->scrolls = g_array_new (FALSE, TRUE, sizeof (gfloat));
+		g_array_set_size (self->scrolls, base);
+	}
+	if (self->scrolls != NULL)
+	{
+		if (other->scrolls != NULL)
+			g_array_append_vals (self->scrolls, other->scrolls->data, other->scrolls->len);
+		else
+			g_array_set_size (self->scrolls, self->positions->len / 3);
+	}
 	first = self->indices->len;
 	g_array_append_vals (self->indices, other->indices->data, other->indices->len);
 	for (i = first; i < self->indices->len; i++)
@@ -403,6 +480,9 @@ lrg_voxel_mesh_data_checksum (LrgVoxelMeshData *self)
 	/* unlayered meshes keep the checksums they had before 0.20 */
 	if (self->layers != NULL)
 		h = lrg_voxel_fnv64 (h, self->layers->data, self->layers->len * sizeof (gfloat));
+	/* and unscrolled ones the checksums they had before 0.27 */
+	if (self->scrolls != NULL)
+		h = lrg_voxel_fnv64 (h, self->scrolls->data, self->scrolls->len * sizeof (gfloat));
 	return h;
 }
 
@@ -425,6 +505,15 @@ copy_vertex (LrgVoxelMeshData *dst,
 			g_array_set_size (dst->layers, dst->positions->len / 3 - 1);
 		}
 		g_array_append_vals (dst->layers, &g_array_index (src->layers, gfloat, i), 1);
+	}
+	if (src->scrolls != NULL)
+	{
+		if (dst->scrolls == NULL)
+		{
+			dst->scrolls = g_array_new (FALSE, TRUE, sizeof (gfloat));
+			g_array_set_size (dst->scrolls, dst->positions->len / 3 - 1);
+		}
+		g_array_append_vals (dst->scrolls, &g_array_index (src->scrolls, gfloat, i), 1);
 	}
 	return dst->positions->len / 3 - 1;
 }
@@ -527,12 +616,14 @@ lrg_voxel_mesh_data_create_grl_mesh (LrgVoxelMeshData *self)
 		rlEnableVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR);
 		if (self->layers != NULL)
 		{
-			/* the texture-array layer rides texcoord2.x (texcoord2.y is 0) */
+			/* the texture-array layer rides texcoord2.x, the scroll (0.27;
+			 * tiles per second along the texture's V) texcoord2.y */
 			handle->texcoords2 = MemAlloc ((unsigned int) (sizeof (gfloat) * 2 * n_vertices));
 			for (i = 0; i < n_vertices; i++)
 			{
 				handle->texcoords2[i * 2] = g_array_index (self->layers, gfloat, i);
-				handle->texcoords2[i * 2 + 1] = 0.0f;
+				handle->texcoords2[i * 2 + 1] = (self->scrolls != NULL) ? g_array_index (self->scrolls, gfloat, i)
+				                                                        : 0.0f;
 			}
 			handle->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD2] =
 				rlLoadVertexBuffer (handle->texcoords2, (gint) (sizeof (gfloat) * 2 * n_vertices), FALSE);

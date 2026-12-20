@@ -491,6 +491,40 @@ gboolean
 lrg_voxel_renderer_get_texture_array (LrgVoxelRenderer *self);
 
 /**
+ * lrg_voxel_renderer_set_animation_time:
+ * @self: an #LrgVoxelRenderer
+ * @seconds: the animation clock, or NAN (any value that is not finite)
+ *   to follow the window's clock again
+ *
+ * The clock scrolling textures run on (0.27): in texture-array mode a
+ * flowing fluid's surface moves the way the fluid runs, a still one
+ * drifts, and a falling column pours down (see
+ * lrg_voxel_mesh_data_add_vertex_scrolled()). By default it is the
+ * window's clock (GetTime()); a game passes its own to stop the water
+ * when it pauses, or a constant to freeze it. The built-in array shader
+ * and the light set's lit shader read it (`lrgScrollTime`, wrapped every
+ * 256 seconds without a visible seam); in atlas mode nothing scrolls.
+ *
+ * Since: 0.27
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_animation_time (LrgVoxelRenderer *self,
+                                       gdouble           seconds);
+
+/**
+ * lrg_voxel_renderer_get_animation_time:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: the scroll clock in seconds (the window's when none was set)
+ *
+ * Since: 0.27
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble
+lrg_voxel_renderer_get_animation_time (LrgVoxelRenderer *self);
+
+/**
  * lrg_voxel_renderer_set_shader:
  * @self: an #LrgVoxelRenderer
  * @shader: (nullable): the shader every chunk draws with; %NULL for
