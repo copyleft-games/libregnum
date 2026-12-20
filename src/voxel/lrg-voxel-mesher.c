@@ -69,7 +69,8 @@ static const LrgVoxelBlockEntry unknown_block = {
 	(gchar *) "unknown", { 255, 0, 255, 255 }, LRG_VOXEL_RENDER_OPAQUE,
 	{ LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE,
 	  LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE },
-	0, 15, TRUE, FALSE, 0.9f, 0.0f, FALSE, 0, LRG_VOXEL_SHAPE_CUBE
+	0, 15, TRUE, FALSE, 0.9f, 0.0f, FALSE, 0, LRG_VOXEL_SHAPE_CUBE,
+	FALSE, { 0.0, 0.0, 0, 0, 0.0, 0, 0.0 }
 };
 
 /* ambient occlusion levels 0 (fully occluded) .. 3 (open) */
@@ -83,6 +84,7 @@ typedef struct
 	const guint16            *ids;
 	const guint16            *visual;   /* the block drawn per cell, or NULL: the ids */
 	const guint8             *facing;   /* each cell's facing (0..3), or NULL: all 0 */
+	const guint16            *states;   /* 0.26: block states when fluids are drawn, or NULL */
 	const guint8             *light;
 	const guint8             *density;
 	gint                      S[3];
@@ -332,8 +334,10 @@ face_visible (const Ctx *c,
 	const LrgVoxelBlockEntry *ea = block_of (c, a);
 	const LrgVoxelBlockEntry *eb = block_of (c, b);
 
-	/* cross blocks draw their own quads (mesh_cross), never cube faces */
-	if (ea->mode == LRG_VOXEL_RENDER_INVISIBLE || ea->smooth || ea->shape == LRG_VOXEL_SHAPE_CROSS)
+	/* cross blocks draw their own quads (mesh_cross), never cube faces;
+	 * fluids draw their surfaces (mesh_fluid) */
+	if (ea->mode == LRG_VOXEL_RENDER_INVISIBLE || ea->smooth || ea->shape == LRG_VOXEL_SHAPE_CROSS ||
+	    ea->fluid)
 		return FALSE;
 	/* a smooth neighbour's surface sits inside its cell, so it cannot
 	 * hide a blocky face: the face would leave a gap */
@@ -947,6 +951,320 @@ mesh_cross (const Ctx        *c,
 }
 
 /* ==========================================================================
+ * Fluid surfaces (0.26)
+ * ========================================================================== */
+
+/* the highest a surface with nothing of its fluid above it stands, so it
+ * never meets the top of the blocks around it (no z-fighting at shores) */
+#define FLUID_SURFACE_TOP (0.92f)
+/* the lowest a visible film stands */
+#define FLUID_SURFACE_MIN (0.03f)
+
+/* fluid_state:
+ * The block state of padded cell @i (0 without states). */
+static inline guint16
+fluid_state (const Ctx *c,
+             gsize      i)
+{
+	return (c->states != NULL) ? c->states[i] : 0;
+}
+
+/* fluid_corner:
+ * The height (0..1 over the cell's floor) of the fluid surface at the
+ * corner (@x + @i, @z + @k) of layer @y, shared by the four cells
+ * around the corner so neighbouring surfaces meet without gaps: full
+ * when any of them has the same fluid above it, else the mean level of
+ * those holding the fluid. */
+static gfloat
+fluid_corner (const Ctx *c,
+              gint       x,
+              gint       y,
+              gint       z,
+              gint       i,
+              gint       k,
+              guint16    fluid)
+{
+	gfloat sum = 0.0f;
+	gint   n = 0;
+	gint   dx;
+	gint   dz;
+
+	for (dz = k - 1; dz <= k; dz++)
+		for (dx = i - 1; dx <= i; dx++)
+		{
+			gsize ci = pidx (c, x + dx, y, z + dz);
+
+			if (c->ids[ci] != fluid)
+				continue;
+			if (c->ids[pidx (c, x + dx, y + 1, z + dz)] == fluid)
+				return 1.0f;
+			sum += (gfloat) lrg_voxel_fluid_state_get_level (fluid_state (c, ci));
+			n++;
+		}
+	if (n == 0)
+		return FLUID_SURFACE_MIN;
+	return CLAMP (MIN (sum / (gfloat) n, FLUID_SURFACE_TOP), FLUID_SURFACE_MIN, 1.0f);
+}
+
+/* emit_fluid_quad:
+ * One fluid quad through the four corners @p (any winding: it is turned
+ * to face @want) with texture fractions @uv (u across, v up), one
+ * brightness and @tile (or the colour when untextured). */
+static void
+emit_fluid_quad (const Ctx                *c,
+                 LrgVoxelMeshData         *out,
+                 const LrgVoxelBlockEntry *e,
+                 gfloat                    p[4][3],
+                 gfloat                    uv[4][2],
+                 const gfloat             *want,
+                 gfloat                    bright,
+                 guint16                   tile)
+{
+	gboolean textured = c->atlas && tile != LRG_VOXEL_BLOCK_NO_TILE;
+	gfloat   e1[3];
+	gfloat   e2[3];
+	gfloat   n[3];
+	gfloat   len;
+	guint    order[4] = { 0, 1, 2, 3 };
+	guint    a[4];
+	guint8   rgb[3];
+	guint    ch;
+	guint    j;
+
+	/* the normal of the quad as given; flip the winding if it points away */
+	for (j = 0; j < 3; j++)
+	{
+		e1[j] = p[2][j] - p[0][j];
+		e2[j] = p[3][j] - p[1][j];
+	}
+	n[0] = e1[1] * e2[2] - e1[2] * e2[1];
+	n[1] = e1[2] * e2[0] - e1[0] * e2[2];
+	n[2] = e1[0] * e2[1] - e1[1] * e2[0];
+	if (n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0.0f)
+	{
+		order[1] = 3;
+		order[3] = 1;
+		for (j = 0; j < 3; j++)
+			n[j] = -n[j];
+	}
+	len = sqrtf (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+	if (len <= 1e-6f)
+		return;
+	for (j = 0; j < 3; j++)
+		n[j] /= len;
+
+	for (ch = 0; ch < 3; ch++)
+		rgb[ch] = (guint8) CLAMP ((gint) lrintf ((gfloat) e->color[ch] * bright), 0, 255);
+	for (j = 0; j < 4; j++)
+	{
+		guint  q = order[j];
+		gfloat tu;
+		gfloat tv;
+
+		if (c->array)
+		{
+			tu = textured ? uv[q][0] : 0.5f;
+			tv = textured ? 1.0f - uv[q][1] : 0.5f;
+			a[j] = lrg_voxel_mesh_data_add_vertex_layered (out, p[q][0], p[q][1], p[q][2],
+			                                               n[0], n[1], n[2], tu, tv,
+			                                               textured ? (gfloat) tile : c->white_layer,
+			                                               rgb[0], rgb[1], rgb[2], e->color[3]);
+			continue;
+		}
+		if (textured)
+			tile_uv (c, tile, CLAMP (uv[q][0], 0.0f, 1.0f), CLAMP (uv[q][1], 0.0f, 1.0f), &tu, &tv);
+		else if (c->atlas)
+			tile_uv (c, c->tiles_x * (c->rows - 1), 0.5f, 0.5f, &tu, &tv);
+		else
+		{
+			tu = uv[q][0];
+			tv = uv[q][1];
+		}
+		a[j] = lrg_voxel_mesh_data_add_vertex (out, p[q][0], p[q][1], p[q][2], n[0], n[1], n[2],
+		                                       tu, tv, rgb[0], rgb[1], rgb[2], e->color[3]);
+	}
+	lrg_voxel_mesh_data_add_triangle (out, a[0], a[1], a[2]);
+	lrg_voxel_mesh_data_add_triangle (out, a[0], a[2], a[3]);
+}
+
+/* fluid_open:
+ * Whether a fluid cell shows a face towards padded cell @n: not when the
+ * neighbour holds the same fluid or is a solid occluder. */
+static inline gboolean
+fluid_open (const Ctx *c,
+            gsize      n,
+            guint16    fluid)
+{
+	guint16 id = c->ids[n];
+
+	if (id == fluid)
+		return FALSE;
+	return !occluder (block_of (c, id)) || block_of (c, id)->smooth;
+}
+
+/* mesh_fluid:
+ * Every fluid cell of the region: its top surface at the corner heights
+ * (sloping between neighbours, turned with the flow and drawn from both
+ * sides so it shows from under water), the sides it shows to the open
+ * up to those heights, and its underside over open cells. Fluids go to
+ * @transparent when they are blended, else to @opaque. */
+static void
+mesh_fluid (const Ctx        *c,
+            LrgVoxelMeshData *opaque,
+            LrgVoxelMeshData *transparent)
+{
+	static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	gboolean any = FALSE;
+	guint    i;
+	gint     x;
+	gint     y;
+	gint     z;
+
+	for (i = 0; i < c->n_blocks && !any; i++)
+		any = c->blocks[i].fluid;
+	if (!any)
+		return;
+	for (z = 0; z < c->S[2]; z++)
+		for (y = 0; y < c->S[1]; y++)
+			for (x = 0; x < c->S[0]; x++)
+			{
+				gsize    i3 = pidx (c, x, y, z);
+				guint16  fluid = c->ids[i3];
+				const LrgVoxelBlockEntry *e = block_of (c, fluid);
+				LrgVoxelMeshData *out;
+				gfloat   h[2][2];
+				gfloat   bright;
+				gfloat   fx = (gfloat) x;
+				gfloat   fy = (gfloat) y;
+				gfloat   fz = (gfloat) z;
+				gint     side;
+
+				if (!e->fluid || e->mode == LRG_VOXEL_RENDER_INVISIBLE)
+					continue;
+				out = (e->mode == LRG_VOXEL_RENDER_TRANSPARENT || e->mode == LRG_VOXEL_RENDER_LIQUID)
+				      ? transparent : opaque;
+				if (out == NULL)
+					continue;
+				h[0][0] = fluid_corner (c, x, y, z, 0, 0, fluid);
+				h[1][0] = fluid_corner (c, x, y, z, 1, 0, fluid);
+				h[0][1] = fluid_corner (c, x, y, z, 0, 1, fluid);
+				h[1][1] = fluid_corner (c, x, y, z, 1, 1, fluid);
+				bright = light_factor (c, light_at (c, i3));
+
+				/* top: the surface, unless more fluid sits on it */
+				if (c->ids[pidx (c, x, y + 1, z)] != fluid)
+				{
+					LrgVoxelFluidFlow flow = lrg_voxel_fluid_state_get_flow (fluid_state (c, i3));
+					gfloat p[4][3] = {
+						{ fx, fy + h[0][0], fz },
+						{ fx, fy + h[0][1], fz + 1.0f },
+						{ fx + 1.0f, fy + h[1][1], fz + 1.0f },
+						{ fx + 1.0f, fy + h[1][0], fz }
+					};
+					gfloat uv[4][2] = { { 0, 0 }, { 0, 1 }, { 1, 1 }, { 1, 0 } };
+					gfloat back[4][3];
+					guint  j;
+
+					/* the texture's "up" points the way the fluid runs */
+					for (j = 0; j < 4; j++)
+					{
+						gfloat u = uv[j][0];
+						gfloat v = uv[j][1];
+
+						switch (flow)
+						{
+						case LRG_VOXEL_FLUID_FLOW_POS_X: uv[j][0] = 1.0f - v; uv[j][1] = u; break;
+						case LRG_VOXEL_FLUID_FLOW_NEG_X: uv[j][0] = v; uv[j][1] = 1.0f - u; break;
+						case LRG_VOXEL_FLUID_FLOW_NEG_Z: uv[j][0] = 1.0f - u; uv[j][1] = 1.0f - v; break;
+						case LRG_VOXEL_FLUID_FLOW_POS_Z:
+						case LRG_VOXEL_FLUID_FLOW_DOWN:
+						case LRG_VOXEL_FLUID_FLOW_NONE:
+						default:
+							break;
+						}
+					}
+					emit_fluid_quad (c, out, e, p, uv, up, bright * face_shade (c, 1, 1),
+					                 e->tiles[LRG_VOXEL_FACE_POS_Y]);
+					/* its underside, seen by a swimmer */
+					if (out == transparent)
+					{
+						memcpy (back, p, sizeof (back));
+						emit_fluid_quad (c, out, e, back, uv, down, bright * face_shade (c, 1, -1),
+						                 e->tiles[LRG_VOXEL_FACE_POS_Y]);
+					}
+				}
+
+				/* bottom, over an open cell */
+				if (fluid_open (c, pidx (c, x, y - 1, z), fluid))
+				{
+					gfloat p[4][3] = {
+						{ fx, fy, fz }, { fx + 1.0f, fy, fz },
+						{ fx + 1.0f, fy, fz + 1.0f }, { fx, fy, fz + 1.0f }
+					};
+					gfloat uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+
+					emit_fluid_quad (c, out, e, p, uv, down, bright * face_shade (c, 1, -1),
+					                 e->tiles[LRG_VOXEL_FACE_NEG_Y]);
+				}
+
+				/* sides, from the floor up to the corner heights */
+				for (side = 0; side < 4; side++)
+				{
+					static const gint dir[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+					static const LrgVoxelFace faces[4] = {
+						LRG_VOXEL_FACE_POS_X, LRG_VOXEL_FACE_NEG_X,
+						LRG_VOXEL_FACE_POS_Z, LRG_VOXEL_FACE_NEG_Z
+					};
+					gfloat want[3] = { (gfloat) dir[side][0], 0.0f, (gfloat) dir[side][1] };
+					gfloat p[4][3];
+					gfloat uv[4][2];
+					gfloat ha;
+					gfloat hb;
+					gfloat ax;
+					gfloat az;
+					gfloat bx;
+					gfloat bz;
+
+					if (!fluid_open (c, pidx (c, x + dir[side][0], y, z + dir[side][1]), fluid))
+						continue;
+					/* the edge's two corners, a then b */
+					if (dir[side][0] != 0)
+					{
+						gint i0 = (dir[side][0] > 0) ? 1 : 0;
+
+						ax = bx = fx + (gfloat) i0;
+						az = fz;
+						bz = fz + 1.0f;
+						ha = h[i0][0];
+						hb = h[i0][1];
+					}
+					else
+					{
+						gint k0 = (dir[side][1] > 0) ? 1 : 0;
+
+						az = bz = fz + (gfloat) k0;
+						ax = fx;
+						bx = fx + 1.0f;
+						ha = h[0][k0];
+						hb = h[1][k0];
+					}
+					p[0][0] = ax; p[0][1] = fy;      p[0][2] = az;
+					p[1][0] = bx; p[1][1] = fy;      p[1][2] = bz;
+					p[2][0] = bx; p[2][1] = fy + hb; p[2][2] = bz;
+					p[3][0] = ax; p[3][1] = fy + ha; p[3][2] = az;
+					uv[0][0] = 0.0f; uv[0][1] = 0.0f;
+					uv[1][0] = 1.0f; uv[1][1] = 0.0f;
+					uv[2][0] = 1.0f; uv[2][1] = hb;
+					uv[3][0] = 0.0f; uv[3][1] = ha;
+					emit_fluid_quad (c, out, e, p, uv, want,
+					                 bright * face_shade (c, (dir[side][0] != 0) ? 0 : 2, 1),
+					                 e->tiles[faces[side]]);
+				}
+			}
+}
+
+/* ==========================================================================
  * Surface nets
  * ========================================================================== */
 
@@ -1200,6 +1518,7 @@ mesh_padded (LrgVoxelMesher   *self,
              const guint16    *ids,
              const guint16    *visual,
              const guint8     *facing,
+             const guint16    *states,
              const guint8     *light,
              const guint8     *density,
              guint             size_x,
@@ -1222,6 +1541,7 @@ mesh_padded (LrgVoxelMesher   *self,
 	c.ids = ids;
 	c.visual = visual;
 	c.facing = facing;
+	c.states = states;
 	c.light = light;
 	c.density = density;
 	c.S[0] = (gint) size_x;
@@ -1242,6 +1562,7 @@ mesh_padded (LrgVoxelMesher   *self,
 
 	mesh_blocky (&c, opaque, transparent);
 	mesh_cross (&c, opaque, transparent);
+	mesh_fluid (&c, opaque, transparent);
 	if (opaque != NULL)
 		mesh_smooth (&c, opaque);
 	return TRUE;
@@ -1261,7 +1582,7 @@ lrg_voxel_mesher_mesh_padded (LrgVoxelMesher   *self,
 	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
 	g_return_val_if_fail (ids != NULL, FALSE);
 
-	return mesh_padded (self, ids, NULL, NULL, light, density, size_x, size_y, size_z, opaque, transparent);
+	return mesh_padded (self, ids, NULL, NULL, NULL, light, density, size_x, size_y, size_z, opaque, transparent);
 }
 
 /* any_facing:
@@ -1280,11 +1601,29 @@ any_facing (LrgVoxelMesher *self)
 	return FALSE;
 }
 
+/* any_fluid:
+ * Whether any registered block is a fluid. */
+static gboolean
+any_fluid (LrgVoxelMesher *self)
+{
+	const LrgVoxelBlockEntry *blocks;
+	guint n;
+	guint i;
+
+	blocks = lrg_voxel_block_registry_peek_entries (self->registry, &n);
+	for (i = 0; i < n; i++)
+		if (blocks[i].fluid)
+			return TRUE;
+	return FALSE;
+}
+
 /* visual_ids:
  * The block drawn per cell of a padded box of @world, or %NULL when no
  * cell's state has a variant, and (0.20) each cell's facing in
- * @out_facing, or %NULL when every cell faces 0. The common case (no
- * variants, no facing blocks) copies no states at all. */
+ * @out_facing, or %NULL when every cell faces 0, and (0.26) the states
+ * themselves in @out_states when the registry has fluids (their amounts
+ * shape the surfaces), else %NULL. The common case (no variants, no
+ * facing blocks, no fluids) copies no states at all. */
 static guint16 *
 visual_ids (LrgVoxelMesher *self,
             LrgVoxelWorld  *world,
@@ -1295,7 +1634,8 @@ visual_ids (LrgVoxelMesher *self,
             guint           px,
             guint           py,
             guint           pz,
-            guint8        **out_facing)
+            guint8        **out_facing,
+            guint16       **out_states)
 {
 	g_autofree guint16 *states = NULL;
 	guint16            *visual = NULL;
@@ -1303,15 +1643,22 @@ visual_ids (LrgVoxelMesher *self,
 	gsize               n = (gsize) px * py * pz;
 	gboolean            variants;
 	gboolean            facings;
+	gboolean            fluids;
 	gsize               i;
 
 	*out_facing = NULL;
+	*out_states = NULL;
 	variants = lrg_voxel_block_registry_get_variant_count (self->registry) > 0;
 	facings = any_facing (self);
-	if (!variants && !facings)
+	fluids = any_fluid (self);
+	if (!variants && !facings && !fluids)
 		return NULL;
 	states = g_new (guint16, n);
 	if (!lrg_voxel_world_copy_states (world, x0, y0, z0, px, py, pz, states))
+		return NULL;
+	if (fluids)
+		*out_states = g_memdup2 (states, sizeof (guint16) * n);
+	if (!variants && !facings)
 		return NULL;
 	for (i = 0; i < n; i++)
 	{
@@ -1358,6 +1705,7 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 	g_autofree guint16 *ids = NULL;
 	g_autofree guint16 *visual = NULL;
 	g_autofree guint8  *facing = NULL;
+	g_autofree guint16 *states = NULL;
 	g_autofree guint8  *light = NULL;
 	g_autofree guint8  *density = NULL;
 	guint px;
@@ -1382,7 +1730,7 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 		lrg_voxel_world_copy_channels (LRG_VOXEL_WORLD (source), x0 - 1, y0 - 1, z0 - 1,
 		                               px, py, pz, light, density);
 		visual = visual_ids (self, LRG_VOXEL_WORLD (source), ids, x0 - 1, y0 - 1, z0 - 1, px, py, pz,
-		                     &facing);
+		                     &facing, &states);
 	}
 	else
 	{
@@ -1397,7 +1745,7 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 					density[i++] = lrg_voxel_source_get_density (source, x0 - 1 + (gint) x,
 					                                             y0 - 1 + (gint) y, z0 - 1 + (gint) z);
 	}
-	return mesh_padded (self, ids, visual, facing, light, density, size_x, size_y, size_z,
+	return mesh_padded (self, ids, visual, facing, states, light, density, size_x, size_y, size_z,
 	                    opaque, transparent);
 }
 

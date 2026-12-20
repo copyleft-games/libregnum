@@ -91,7 +91,7 @@ For each of the six face directions, and each slice of the region along that axi
 
 1. *Mask.* Every visible face of the slice gets a 64-bit key: block id, the occlusion level (0-3) of its four corners and the packed light of its four corners. A face is visible when:
    - the block is not invisible and not smooth, and
-   - the neighbour does not hide it. Only an opaque, non-smooth, non-cross block hides a face. Transparent and liquid blocks also hide faces towards the same id, so glass panes and water bodies have no inner faces.
+   - the neighbour does not hide it. Only an opaque, non-smooth, non-cross block hides a face. Transparent and liquid blocks also hide faces towards the same id, so glass panes and water bodies have no inner faces. Fluid blocks (0.26) get no cube faces at all: [[#voxel-meshing-fluids][their own pass]] draws them.
 2. *Cover.* Walk the mask and grow each face into the widest run of equal keys, then the tallest stack of such runs. Emit that rectangle as one quad and clear it from the mask.
 
 *Variants.* When the registry has [[file:block-state.org::#voxel-block-state-variants][variants]] and the region holds block states, a face is drawn with the looks (colour, tiles, material) of the block its (id, state) maps to; visibility, occlusion and smoothness still come from the id, and the face's key holds the drawn block. The mesher fetches states only in that case (=lrg_voxel_mesher_mesh_region()= and =mesh_chunk()= over a world); =lrg_voxel_mesher_mesh_padded()= takes ids only.
@@ -110,6 +110,19 @@ A block whose shape is =LRG_VOXEL_SHAPE_CROSS= (0.23, [[file:blocks-palette.org:
 - *Pass.* Opaque and cutout crosses go to the opaque mesh (the alpha-tested pass), transparent and liquid ones to the transparent mesh, invisible ones nowhere.
 - *Neighbours.* A cross is open to its neighbours in every mode: it hides none of their faces, darkens none of their corners and does not block corner light. It is never part of the smooth surface.
 - *Variants.* The shape is read from the cell's id, the looks from the block its state draws, as for cubes.
+
+*** Fluids
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-fluids
+:END:
+A block with fluid properties (0.26, [[file:fluids.org][fluids]]) gets no cube faces either. A pass after the cross pass draws each fluid cell from its level (the amount in its block state):
+
+- *Top.* Unless the same fluid sits above it, a quad whose four corners stand at the mean level of the four cells around each corner (full where any of them has the fluid above it, capped at 0.92 of the cell otherwise, so a shore's blocks never z-fight with it). Neighbouring cells share their corners, so surfaces slope between levels without gaps. Its texture's "up" points the way the cell flows. Blended fluids also get the same quad facing down, which a swimmer sees from below.
+- *Sides.* Towards cells that are not the same fluid and do not hide faces, from the cell's floor up to the two corner heights of that edge.
+- *Bottom.* Over such a cell.
+- *Light.* The cell's own light, with face shading; no ambient occlusion.
+- *Pass.* Liquid and transparent fluids go to the transparent mesh, others to the opaque one.
+- *States.* The mesher copies block states for this only when the registry has a fluid; without states (=lrg_voxel_mesher_mesh_padded()=, LOD meshes) a fluid cell counts as full.
 
 *** Ambient occlusion
 :PROPERTIES:

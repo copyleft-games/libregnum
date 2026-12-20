@@ -1,0 +1,154 @@
+#+title: Voxel fluids
+#+description: LrgVoxelFluidSim: volumetric voxel fluids with pressure, momentum, viscosity, density layering and reactions; fluid properties in the block registry; sampling for buoyancy and currents; fluid surfaces in the mesher.
+#+authors: Zach Podbielniak
+#+categories: libregnum voxel fluids
+#+created: 2026-12-19T12:00:00-05:00
+#+updated: 2026-12-19T12:00:00-05:00
+#+version: 0.1
+
+* Voxel fluids
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Fluids
+#+end_quote
+
+Since 0.26 a block can be a /fluid/: every cell of it holds a finite amount (in millibuckets, 1000 to a full cell) that =LrgVoxelFluidSim= moves through an =LrgVoxelWorld=. Fluid falls, fills what is below it, spreads out by its viscosity until it is level, keeps moving the way it was going (a burst dam surges forward), is pushed by pressure up the far arm of a U-bend and out of a hole at the foot of a dam, sinks through lighter fluids and lets them float, and solidifies where two fluids meet if the game says so. Nothing is ever created from nothing (except at source cells) or lost (except thin films drying and reactions), so a pool drains when it is emptied and an ocean lowers, very slightly, when a cave below it floods.
+
+- *Headers*: =voxel/lrg-voxel-fluid-types.h= (cell state, =LrgVoxelFluidParams=), =voxel/lrg-voxel-fluid.h= (=LrgVoxelFluidSim=, =LrgVoxelFluidSample=, =LrgVoxelFluidChange=)
+- *Registry*: =lrg_voxel_block_registry_set_fluid()=, =get_fluid()=, =is_fluid()=; YAML key =fluid:=
+- *Tests*: =/voxel/fluid/...= in =tests/test-voxel-fluid.c=
+- *Since*: 0.26
+
+** The cell state
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-state
+:END:
+A fluid cell is its block id plus a [[file:block-state.org][block state]] laid out as:
+
+| Bits | Field | Meaning |
+|------+-------+---------|
+| 0-11 | amount | millibuckets, 1 .. 4095 (=LRG_VOXEL_FLUID_MAX_AMOUNT=); *0 means full* (1000) |
+| 12-14 | flow | =LrgVoxelFluidFlow=: none, +X, -X, +Z, -Z, down (falling) |
+| 15 | source | refilled to full after every step |
+
+Because 0 means full and still, the state a generator writes for a sea or a lake (none) already describes it: generated water needs no state layer in its chunks and costs nothing to keep. Cells may briefly hold more than full when several flows meet in them; the excess moves on in the next step. =lrg_voxel_fluid_state_new()= packs a state, =lrg_voxel_fluid_state_get_amount()=, =get_flow()=, =is_source()= and =get_level()= (the fill level 0..1, a falling cell standing full) read one.
+
+** Fluid properties
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-params
+:END:
+=LrgVoxelFluidParams= (boxed) is stored per fluid block in the registry, copied with it (mesher workers get it too) and part of its checksum:
+
+| Field | YAML | Water | Meaning |
+|-------+------+-------+---------|
+| =density= | =density= | 1000 | kg/m^3. A denser fluid over a lighter one swaps with it; a sample's buoyancy |
+| =viscosity= | =viscosity= | 1.0 | 0 .. 1: the share of a level difference that evens out per step; under 0.25 it also slows pouring; the drag a swimmer feels |
+| =min_level= | =min-level= | 12 | millibuckets under which a cell stops spreading: the thinnest film (lava keeps thick tongues) |
+| =evaporation= | =evaporation= | 1 | millibuckets a thin resting cell loses per step (0: never) |
+| =momentum= | =momentum= | 0.35 | 0 .. 1: extra share a moving cell pushes the way it already flows |
+| =interval= | =interval= | 1 | steps between this fluid's updates |
+| =current= | =current= | 1.6 | voxels per second a flowing cell carries what is in it |
+
+#+begin_src yaml
+blocks:
+  - name: water
+    mode: liquid
+    collidable: false
+    fluid: true                # water's parameters
+  - name: lava
+    mode: liquid
+    emission: 15
+    fluid:
+      density: 3100
+      viscosity: 0.15
+      min-level: 200
+      evaporation: 0
+      momentum: 0.1
+      interval: 3
+      current: 0.4
+#+end_src
+
+=lrg_voxel_fluid_params_validate()= checks the ranges; the registry refuses invalid parameters and the YAML loader names the offending key.
+
+** The simulation
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-sim
+:END:
+=LrgVoxelFluidSim= updates only /awake/ cells. =lrg_voxel_fluid_sim_wake()= wakes a cell and its six neighbours: call it whenever a block changes next to fluid (dug, placed, poured, a chunk edited). A step that changes a cell wakes it and its neighbours for the next step; a cell where nothing moved falls asleep. Fluid at rest therefore costs nothing, whatever its size.
+
+A step (=lrg_voxel_fluid_sim_step()=) works on the awake cells of each fluid whose =interval= comes up. Awake cells wait in a queue in the order they woke; a step looks at no more than four times =max-cells= of them and runs at most =max-cells= (=lrg_voxel_fluid_sim_set_max_cells()=, default 16384), and its pressure searches visit at most 32768 cells together. The rest wait their turn, so a flood bigger than the budget slows down evenly instead of stalling the caller or freezing one end of it. Within a step the cells run in position order:
+
+1. *Reactions* (=lrg_voxel_fluid_sim_add_reaction()=): a cell touching a fluid it reacts with turns into the product (a cell holding half or more) or the thin product (less; =LRG_VOXEL_AIR= makes it vanish) at once.
+2. *Layering*: a cell over a lighter fluid swaps with it; the heavy one falls, the light one rises.
+3. *Flow*, computed from the levels as the step found them and applied all together, so the visiting order never biases where fluid goes:
+   - /falling/: fill the cell below up to full (thick fluids pour part of it);
+   - /pressure/: a surface cell resting on a full body of its fluid searches that body (breadth first, up to 4096 cells, once per body and step) for the lowest open or partly filled cells around it, and moves fluid straight to those more than 40 mB lower. This is hydrostatic pressure without simulating compression: the far arm of a U-bend fills to the same height, water bursts from a hole dug at the foot of a dam (the reservoir's surface drops), an air pocket under water floods. Because a full body never compresses, a generated ocean is already at rest;
+   - /spreading/: each of the four side neighbours with less fluid takes =viscosity= x difference / 5, plus =momentum= x difference / 5 in the direction the cell already flows, never more than half the difference (the two would cross over); cells under =min_level= do not spread;
+   - /overfull/: a cell holding more than full pushes the excess up, else to the sides, else down;
+   - no move is booked beyond what the receiving cell can still hold (4095 mB with the inflows already booked), so no fluid is ever lost to clamping;
+   - /evaporation/: a thin, resting surface film loses =evaporation=.
+4. Each changed cell gets its new amount and the direction most of its inflow moved in (its flow, used for momentum, currents and the texture's direction); sources refill.
+
+Fluid only enters open cells (air and blocks made /washable/ with =lrg_voxel_fluid_sim_set_washable()=: plants, torches; the change reports the washed block as =old_id= so the game can drop it) and cells of its own kind. Two different fluids never share a cell, solid blocks are walls, and so are unloaded cells: a simulation only ever sees the chunks its world holds.
+
+Every write goes through =lrg_voxel_world_set_voxel_full()= inside one =lrg_voxel_world_begin_batch()= block, so lighting and renderers see the changes as usual. The changes (=LrgVoxelFluidChange=: position, old and new id and state) come back in the array passed to the step, in the order written, for a server to broadcast.
+
+#+begin_src c
+g_autoptr(LrgVoxelFluidSim) sim = lrg_voxel_fluid_sim_new (world);
+g_autoptr(GArray) changes = g_array_new (FALSE, FALSE, sizeof (LrgVoxelFluidChange));
+guint i;
+
+lrg_voxel_fluid_sim_add_reaction (sim, lava, water, obsidian, cobblestone);
+lrg_voxel_fluid_sim_set_washable (sim, tall_grass, TRUE);
+
+/* the player dug at (x, y, z) */
+lrg_voxel_fluid_sim_wake (sim, x, y, z);
+
+/* each game tick */
+g_array_set_size (changes, 0);
+lrg_voxel_fluid_sim_step (sim, changes);
+for (i = 0; i < changes->len; i++)
+  {
+    LrgVoxelFluidChange *c = &g_array_index (changes, LrgVoxelFluidChange, i);
+    send_block (c->x, c->y, c->z, c->new_id, c->new_state);
+  }
+#+end_src
+
+*** Threads and sharded worlds
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-threads
+:END:
+A simulation reads and writes its world directly and keeps no copy of it, so it belongs to the thread that owns the world. A server that splits its world into shards (one world per thread) runs one simulation per shard. When a chunk moves to another shard, hand over its awake cells: =lrg_voxel_fluid_sim_take_chunk (sim, cx, cy, cz, TRUE)= returns them (x, y, z per cell) and puts them to sleep, =lrg_voxel_fluid_sim_wake_cell()= wakes each in the other simulation. To save the awake cells with a chunk, take them without removing (=FALSE=) and wake them again after loading; =lrg_voxel_fluid_sim_get_awake_chunks()= lists the chunks that hold any, so they are saved even when nothing else in them changed. When a chunk arrives next to others (loaded, or moved in), wake the fluid along its faces: fluid there had stopped at what was an unloaded wall. Fluid stops at a shard's edge until the shards merge.
+
+*** Determinism
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-determinism
+:END:
+The simulation uses integers for amounts, visits cells in position order and keeps no random state: the same world and the same wakes give the same result on every machine (=/voxel/fluid/deterministic=).
+
+** Swimming: sampling a box
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-sample
+:END:
+=lrg_voxel_fluid_sample_box()= measures what a box (a body) is immersed in, counting each fluid cell up to its surface (a cell with the same fluid above it, or a falling one, counts full height): the submerged volume and fraction, the volume-weighted density and viscosity, the current (each flowing cell carries its fluid's =current= in its flow direction; a falling column pulls down at twice that), the dominant fluid and the highest surface. A falling cell counts by its amount here (a trickle is thin to a swimmer, though the mesher draws it as a column), and boxes that are not finite or reach beyond the coordinates a simulation keys are dry. A game derives buoyancy (=density x volume x g=), drag (=viscosity=) and the push of a stream from it. =lrg_voxel_fluid_at_point()= says whether a point (an eye) is under a surface.
+
+#+begin_src c
+LrgVoxelFluidSample s;
+gdouble lo[3] = { x - 0.3, y, z - 0.3 };
+gdouble hi[3] = { x + 0.3, y + 1.8, z + 0.3 };
+
+if (lrg_voxel_fluid_sample_box (world, lo, hi, &s))
+  {
+    gdouble lift = s.density * s.volume * 9.81 / body_mass;   /* m/s^2 upwards */
+    vel[1] += (lift - 9.81) * dt;
+    vel[0] += (s.flow[0] - vel[0]) * s.viscosity * dt * 4.0;
+  }
+#+end_src
+
+** Drawing fluid
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-mesh
+:END:
+=LrgVoxelMesher= draws fluid cells in a pass of their own (fluids never take part in the greedy cube faces): the top surface stands at the cell's level, each corner the mean of the four cells around it (full where any of them has more of the fluid above), so surfaces slope smoothly between levels and meet their neighbours without gaps. A surface with nothing of its fluid above stops at 0.92 of the cell so it never fights with the tops of the blocks around a shore. The texture's "up" turns to the flow, the top is drawn from both sides for blended fluids (a swimmer sees the surface from below), sides show from the floor up to the corner heights towards open cells, and an underside shows over open cells. Blended fluids (liquid, transparent) go to the transparent pass, others to the opaque one. The mesher copies block states for this only when the registry has a fluid; low-detail meshes ([[file:rendering.org][LOD]]) draw fluid as full cubes.

@@ -151,6 +151,8 @@
 #include "voxel/lrg-voxel-world.h"
 #include "voxel/lrg-voxel-edit-batch.h"
 #include "voxel/lrg-voxel-raycast.h"
+#include "voxel/lrg-voxel-fluid-types.h"
+#include "voxel/lrg-voxel-fluid.h"
 #include "voxel/lrg-voxel-region-store.h"
 #include "voxel/lrg-voxel-mesh-data.h"
 #include "voxel/lrg-voxel-mesher.h"

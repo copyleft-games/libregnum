@@ -691,8 +691,10 @@ lrg_voxel_world_set_voxel_full (LrgVoxelWorld *self,
 		               (guint) cur_state, (guint) state);
 
 	/* an id change reaches the neighbours' meshes (culling, AO); a state
-	 * only changes how this voxel is drawn */
-	if (cur != id)
+	 * only changes how this voxel is drawn, except a fluid's (0.26): its
+	 * level shapes the surface corners its neighbours share, so a level
+	 * change at a chunk's edge re-meshes the chunk next to it too */
+	if (cur != id || (self->registry != NULL && lrg_voxel_block_registry_is_fluid (self->registry, id)))
 		notify_cell (self, c[0], c[1], c[2], l[0], l[1], l[2]);
 	else
 		notify_change (self, c[0], c[1], c[2]);
