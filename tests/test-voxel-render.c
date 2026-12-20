@@ -1285,6 +1285,85 @@ test_gpu_fluid_fx (void)
 	scene_clear (&s);
 }
 
+/* weather_pixels:
+ * Draws only @fx (no world) seen from the side, looking along -Z at
+ * (6, 3, 2) in render space, and counts the pixels that are not
+ * background. */
+static guint
+weather_pixels (LrgVoxelWeatherFx *fx,
+                LrgVoxelRenderer  *r)
+{
+	RenderTexture2D target = LoadRenderTexture (TARGET_W, TARGET_H);
+	Camera3D        cam;
+	Image           img;
+	gint            px;
+	gint            py;
+	guint           lit = 0;
+
+	memset (&cam, 0, sizeof (cam));
+	cam.position = (Vector3) { 6.0f, 3.0f, 12.0f };
+	cam.target = (Vector3) { 6.0f, 3.0f, 2.0f };
+	cam.up = (Vector3) { 0.0f, 1.0f, 0.0f };
+	cam.fovy = 60.0f;
+	cam.projection = CAMERA_PERSPECTIVE;
+	BeginTextureMode (target);
+	ClearBackground ((Color) { 0, 0, 0, 255 });
+	BeginMode3D (cam);
+	lrg_voxel_weather_fx_draw (fx, r);
+	EndMode3D ();
+	EndTextureMode ();
+	img = LoadImageFromTexture (target.texture);
+	for (py = 0; py < TARGET_H; py++)
+		for (px = 0; px < TARGET_W; px++)
+		{
+			Color c = GetImageColor (img, px, py);
+
+			if (c.r > 24 || c.g > 24 || c.b > 24)
+				lit++;
+		}
+	UnloadImage (img);
+	UnloadRenderTexture (target);
+	return lit;
+}
+
+/* test_gpu_weather_fx:
+ * 0.30: rain draws as streaks and snow as flakes; nothing falling draws
+ * nothing. */
+static void
+test_gpu_weather_fx (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer)  r = NULL;
+	g_autoptr(LrgVoxelWeatherFx) fx = NULL;
+	guint rain;
+	guint snow;
+
+	SKIP_WITHOUT_GL ();
+	scene_init (&s);
+	r = lrg_voxel_renderer_new (s.world);
+	fx = lrg_voxel_weather_fx_new (s.world);
+	lrg_voxel_weather_fx_set_range (fx, 6.0);
+	g_assert_cmpuint (weather_pixels (fx, r), ==, 0);
+
+	lrg_voxel_weather_fx_set_precipitation (fx, LRG_VOXEL_PRECIPITATION_RAIN, 1.0f);
+	lrg_voxel_weather_fx_update (fx, 0.1f, 6.0, 3.0, 2.0);
+	g_assert_cmpuint (lrg_voxel_weather_fx_get_particle_count (fx), >, 0);
+	rain = weather_pixels (fx, r);
+	g_assert_cmpuint (rain, >, 50);
+
+	lrg_voxel_weather_fx_clear (fx);
+	lrg_voxel_weather_fx_set_precipitation (fx, LRG_VOXEL_PRECIPITATION_SNOW, 1.0f);
+	lrg_voxel_weather_fx_update (fx, 0.1f, 6.0, 3.0, 2.0);
+	snow = weather_pixels (fx, r);
+	g_assert_cmpuint (snow, >, 50);
+
+	lrg_voxel_weather_fx_set_precipitation (fx, LRG_VOXEL_PRECIPITATION_NONE, 0.0f);
+	lrg_voxel_weather_fx_clear (fx);
+	g_assert_cmpuint (weather_pixels (fx, r), ==, 0);
+	g_clear_object (&fx);
+	scene_clear (&s);
+}
+
 /* test_gpu_texture_array:
  * Texture-array mode draws the tile (green) on merged faces, untextured
  * blocks keep their colour (the white layer x red), with both the
@@ -1635,6 +1714,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/gpu-texture-array", test_gpu_texture_array);
 	g_test_add_func ("/voxel/render/gpu-fluid-scroll", test_gpu_fluid_scroll);
 	g_test_add_func ("/voxel/render/gpu-fluid-fx", test_gpu_fluid_fx);
+	g_test_add_func ("/voxel/render/gpu-weather-fx", test_gpu_weather_fx);
 	g_test_add_func ("/voxel/render/gpu-occlusion-culling", test_gpu_occlusion_culling);
 	g_test_add_func ("/voxel/render/gpu-shadow-sky-culling", test_gpu_shadow_sky_culling);
 	g_test_add_func ("/voxel/render/gpu-tall-atlas", test_gpu_tall_atlas);

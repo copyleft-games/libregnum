@@ -460,6 +460,7 @@ TEST_SOURCES := \
 	test-voxel-block-state.c \
 	test-voxel-fluid.c \
 	test-voxel-fluid-fx.c \
+	test-voxel-weather-fx.c \
 	test-image-resample.c \
 	test-hdr-canvas.c \
 	test-frame-layout.c \
