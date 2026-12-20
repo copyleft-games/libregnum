@@ -416,6 +416,59 @@ lrg_voxel_block_registry_get_emission (LrgVoxelBlockRegistry *self,
 }
 
 void
+lrg_voxel_block_registry_set_emission_state (LrgVoxelBlockRegistry *self,
+                                             guint16                id,
+                                             guint16                mask,
+                                             guint16                value)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (id != LRG_VOXEL_AIR && id < self->entries->len);
+	g_return_if_fail ((value & ~mask) == 0);
+
+	/* an unchanged condition keeps the revision, so lighting keeps its
+	 * tables and nothing relights */
+	e = &g_array_index (self->entries, LrgVoxelBlockEntry, id);
+	if (e->emission_mask == mask && e->emission_value == value)
+		return;
+	e->emission_mask = mask;
+	e->emission_value = value;
+	self->revision++;
+}
+
+gboolean
+lrg_voxel_block_registry_get_emission_state (LrgVoxelBlockRegistry *self,
+                                             guint16                id,
+                                             guint16               *out_mask,
+                                             guint16               *out_value)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
+
+	e = get_entry (self, id);
+	if (out_mask != NULL)
+		*out_mask = (e != NULL) ? e->emission_mask : 0;
+	if (out_value != NULL)
+		*out_value = (e != NULL) ? e->emission_value : 0;
+	return e != NULL && e->emission_mask != 0;
+}
+
+guint
+lrg_voxel_block_registry_emission_of (LrgVoxelBlockRegistry *self,
+                                      guint16                id,
+                                      guint16                state)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), 0);
+
+	e = get_entry (self, id);
+	return (e != NULL) ? lrg_voxel_block_entry_emission (e, state) : 0;
+}
+
+void
 lrg_voxel_block_registry_set_light_opacity (LrgVoxelBlockRegistry *self,
                                             guint16                id,
                                             guint                  opacity)
@@ -975,6 +1028,74 @@ parse_fluid (YamlNode            *node,
 	return TRUE;
 }
 
+/* parse_state_bits:
+ * A 16-bit block state value: decimal, or hexadecimal with a 0x prefix
+ * (state bits read best in hex). */
+static gboolean
+parse_state_bits (YamlNode     *node,
+                  const gchar  *what,
+                  guint16      *out,
+                  GError      **error)
+{
+	const gchar *text = lrg_voxel_yaml_scalar (node);
+	guint64      v;
+	gboolean     ok;
+
+	if (text != NULL && (g_str_has_prefix (text, "0x") || g_str_has_prefix (text, "0X")))
+		ok = g_ascii_string_to_unsigned (text + 2, 16, 0, G_MAXUINT16, &v, NULL);
+	else
+		ok = text != NULL && g_ascii_string_to_unsigned (text, 10, 0, G_MAXUINT16, &v, NULL);
+	if (!ok)
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+		             "%s: expected a block state 0..65535 (decimal or 0x hex)", what);
+		return FALSE;
+	}
+	*out = (guint16) v;
+	return TRUE;
+}
+
+/* parse_emission_state:
+ * A block's `emission-state:` mapping (0.29): `mask` (required) and
+ * `value` (default: the mask, "emits while every masked bit is set").
+ * A value with bits outside the mask could never match: refused. */
+static gboolean
+parse_emission_state (YamlNode            *node,
+                      LrgVoxelBlockEntry  *e,
+                      GError             **error)
+{
+	static const gchar *const keys[] = { "mask", "value", NULL };
+	YamlMapping *sm;
+	guint16      mask;
+	guint16      value;
+
+	sm = lrg_voxel_yaml_mapping (node, "blocks[].emission-state", error);
+	if (sm == NULL || !lrg_voxel_yaml_check_keys (sm, keys, "blocks[].emission-state", error))
+		return FALSE;
+	if (!yaml_mapping_has_member (sm, "mask"))
+	{
+		g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+		                     "blocks[].emission-state: needs a mask");
+		return FALSE;
+	}
+	if (!parse_state_bits (yaml_mapping_get_member (sm, "mask"), "blocks[].emission-state.mask", &mask, error))
+		return FALSE;
+	value = mask;
+	if (yaml_mapping_has_member (sm, "value") &&
+	    !parse_state_bits (yaml_mapping_get_member (sm, "value"), "blocks[].emission-state.value", &value, error))
+		return FALSE;
+	if ((value & ~mask) != 0)
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+		             "blocks[].emission-state: value 0x%x has bits outside mask 0x%x",
+		             (guint) value, (guint) mask);
+		return FALSE;
+	}
+	e->emission_mask = mask;
+	e->emission_value = value;
+	return TRUE;
+}
+
 static gboolean
 parse_block (YamlMapping         *m,
              LrgVoxelBlockEntry  *e,
@@ -983,7 +1104,7 @@ parse_block (YamlMapping         *m,
 	static const gchar *const keys[] = {
 		"name", "color", "mode", "tile", "tiles", "emission", "light-opacity",
 		"collidable", "smooth", "roughness", "metallic", "variants", "facing", "facing-shift", "shape",
-		"fluid", NULL
+		"fluid", "emission-state", NULL
 	};
 	const gchar *name;
 
@@ -1073,6 +1194,10 @@ parse_block (YamlMapping         *m,
 			return FALSE;
 		e->emission = (guint8) v;
 	}
+	/* 0.29: emission-state: { mask, value } */
+	if (yaml_mapping_has_member (m, "emission-state") &&
+	    !parse_emission_state (yaml_mapping_get_member (m, "emission-state"), e, error))
+		return FALSE;
 	if (yaml_mapping_has_member (m, "light-opacity"))
 	{
 		guint64 v;
@@ -1430,6 +1555,9 @@ lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self)
 		if (out->str[out->len - 2] == ':')
 			g_string_truncate (out, out->len - strlen ("    tiles:\n"));
 		g_string_append_printf (out, "    emission: %u\n", (guint) e->emission);
+		if (e->emission_mask != 0)
+			g_string_append_printf (out, "    emission-state:\n      mask: 0x%x\n      value: 0x%x\n",
+			                        (guint) e->emission_mask, (guint) e->emission_value);
 		g_string_append_printf (out, "    light-opacity: %u\n", (guint) e->opacity);
 		g_string_append_printf (out, "    collidable: %s\n", e->collidable ? "true" : "false");
 		if (e->smooth)
@@ -1578,6 +1706,26 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 			b[2] = 3;
 			for (j = 0; j < sizeof (v); j++)
 				b[3 + j] = (guint8) (v[j / 8] >> ((j % 8) * 8));
+			h = lrg_voxel_fnv64 (h, b, sizeof (b));
+		}
+	}
+	/* emission conditions only when there are any (registries without
+	 * hash as they did before 0.29) */
+	for (i = 0; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);
+
+		if (e->emission_mask != 0)
+		{
+			guint8 b[7];
+
+			b[0] = (guint8) (i & 0xff);
+			b[1] = (guint8) (i >> 8);
+			b[2] = 4;
+			b[3] = (guint8) (e->emission_mask & 0xff);
+			b[4] = (guint8) (e->emission_mask >> 8);
+			b[5] = (guint8) (e->emission_value & 0xff);
+			b[6] = (guint8) (e->emission_value >> 8);
 			h = lrg_voxel_fnv64 (h, b, sizeof (b));
 		}
 	}

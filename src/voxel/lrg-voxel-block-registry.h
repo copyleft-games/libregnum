@@ -283,6 +283,76 @@ lrg_voxel_block_registry_get_emission (LrgVoxelBlockRegistry *self,
                                        guint16                id);
 
 /**
+ * lrg_voxel_block_registry_set_emission_state:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id (not air)
+ * @mask: the block state bits the emission depends on (0: none, the
+ *   block always emits its emission)
+ * @value: what those bits must hold for the block to emit; only bits
+ *   inside @mask may be set
+ *
+ * Makes a block's emitted light depend on its block state: a voxel of
+ * @id emits the block's emission (lrg_voxel_block_registry_set_emission())
+ * only while `(state & mask) == value`, and no light otherwise. A lamp
+ * that is lit by a state bit is `mask` 1, `value` 1. #LrgVoxelLighting
+ * relights such a voxel when its state changes (through
+ * #LrgVoxelWorld::voxel-state-changed); a state change on a block
+ * without a condition costs lighting nothing.
+ *
+ * YAML: `emission-state: { mask: 0x1, value: 0x1 }` in the block.
+ *
+ * Since: 0.29
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_emission_state (LrgVoxelBlockRegistry *self,
+                                             guint16                id,
+                                             guint16                mask,
+                                             guint16                value);
+
+/**
+ * lrg_voxel_block_registry_get_emission_state:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @out_mask: (out) (optional): the state bits the emission depends on
+ *   (0 without a condition)
+ * @out_value: (out) (optional): what those bits must hold to emit
+ *
+ * Reads a block's emission condition, see
+ * lrg_voxel_block_registry_set_emission_state().
+ *
+ * Returns: %TRUE when the block's emission depends on its state
+ *
+ * Since: 0.29
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_block_registry_get_emission_state (LrgVoxelBlockRegistry *self,
+                                             guint16                id,
+                                             guint16               *out_mask,
+                                             guint16               *out_value);
+
+/**
+ * lrg_voxel_block_registry_emission_of:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @state: the voxel's block state
+ *
+ * The block light a voxel of @id in @state emits: the block's emission
+ * when it has no emission condition or @state meets it, else 0. This is
+ * what #LrgVoxelLighting uses.
+ *
+ * Returns: the emitted light level (0..15)
+ *
+ * Since: 0.29
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_block_registry_emission_of (LrgVoxelBlockRegistry *self,
+                                      guint16                id,
+                                      guint16                state);
+
+/**
  * lrg_voxel_block_registry_set_light_opacity:
  * @self: an #LrgVoxelBlockRegistry
  * @id: a block id

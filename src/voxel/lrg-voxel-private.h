@@ -51,7 +51,20 @@ typedef struct
 	LrgVoxelShape       shape;         /* 0.23: cube or cross (plants) */
 	gboolean            fluid;         /* 0.26: a fluid; the state holds its amount */
 	LrgVoxelFluidParams fluid_params;  /* 0.26: valid when fluid */
+	guint16             emission_mask;  /* 0.29: state bits emission depends on (0: always) */
+	guint16             emission_value; /* 0.29: emits when (state & mask) == value */
 } LrgVoxelBlockEntry;
+
+/* The block light an entry emits in @state: its emission, or 0 when it
+ * has a state condition the state does not meet. */
+static inline guint
+lrg_voxel_block_entry_emission (const LrgVoxelBlockEntry *e,
+                                guint16                   state)
+{
+	if (e->emission_mask != 0 && ((guint) state & e->emission_mask) != e->emission_value)
+		return 0;
+	return e->emission;
+}
 
 /* The registry's dense entry table (ids 0..count-1); valid until the
  * registry changes. */

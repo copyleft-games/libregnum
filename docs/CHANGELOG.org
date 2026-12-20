@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-19T12:00:00-05:00
+#+updated: 2026-12-20T12:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,18 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.29.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-29-0
+:END:
+Block light that depends on the voxel's state ([[file:modules/voxel/lighting.org::#voxel-lighting-state][lighting]]): one block id for a lamp that is on or off.
+
+- *Registry*: =lrg_voxel_block_registry_set_emission_state (reg, id, mask, value)= makes a block emit its emission only while =(state & mask) == value=; =get_emission_state()= reads it, =emission_of (reg, id, state)= answers what a voxel emits. YAML =emission-state: { mask: 0x1, value: 0x1 }= (decimal or =0x= hex; =value= defaults to the mask), written back in hex; copies keep it; the checksum includes it only for blocks that have one (registries without hash as before).
+- *Lighting*: seeding a chunk, edits, darkening, =get_emitters()= and =sync_light_set()= use the state; a chunk of one emitting id skips the uniform fast path and reads the states. =voxel-state-changed= relights a conditional emitter whose emission switched on or off (other state bits do nothing); the handler is connected only while the registry has a conditional emitter, so every other state change (fluid levels, facings) costs lighting nothing. Threaded mode forwards each edit with its state and a conditional emitter's state change as a command, so the light thread relights the same way. Emitter lists hold the voxels emitting now.
+- *World*: =set_voxel_full()='s documentation says a state can change light (for conditional emitters).
+- *Tests*: =/voxel/registry/emission-state=, =/voxel/lighting/state-emission=, =state-emission-threaded=, =state-emission-uniform=, =state-emission-threaded-random=.
+- graylib 0.29.0 (version lockstep).
 
 ** 0.28.0
 :PROPERTIES:

@@ -29,7 +29,7 @@ The meshers bake the light into vertex colours, so caves are dark and corners ar
 | Spreading | a cell at level L gives each neighbour =L - 1 - opacity(neighbour)= when that is more than it has |
 | Sky shafts | sky light at 15 moving *down* into a cell of opacity 0 stays 15 |
 | Opacity | the block's light opacity (=lrg_voxel_block_registry_set_light_opacity()=): 15 blocks light, 0 lets it pass with the normal one-level step. Defaults: opaque 15, cutout and transparent 1, liquid 2 |
-| Emission | a block's emission (=lrg_voxel_block_registry_set_emission()=) is its own block light |
+| Emission | a block's emission (=lrg_voxel_block_registry_set_emission()=) is its own block light; a block with an emission condition emits it only while its voxel's state meets the condition ([[#voxel-lighting-state][state-dependent emission]], 0.29) |
 | Unlit | a chunk without a light channel reads as full sky light (=lrg_voxel_world_get_light()= gives =0xf0=), so worlds without lighting stay bright |
 
 The result is the unique fixed point of the rules: each cell holds the brightest level any source can reach it with. It does not depend on the order chunks load or edits happen. The tests check this, and check that incremental relighting after random edits equals relighting from scratch byte for byte.
@@ -70,14 +70,14 @@ lrg_voxel_lighting_sync_light_set (light, lights, eye.x, eye.y, eye.z, 8, 1.4f);
 :PROPERTIES:
 :CUSTOM_ID: voxel-lighting-chunks
 :END:
-=lrg_voxel_lighting_new()= connects to the world's =chunk-loaded=, =chunk-unloaded= and =voxel-changed= signals. A loaded chunk drops any light it carried (a chunk from a save or a generator has none to trust) and waits.
+=lrg_voxel_lighting_new()= connects to the world's =chunk-loaded=, =chunk-unloaded= and =voxel-changed= signals (and =voxel-state-changed= while the registry has a conditional emitter, see [[#voxel-lighting-state][state-dependent emission]]). A loaded chunk drops any light it carried (a chunk from a save or a generator has none to trust) and waits.
 
 Lighting a chunk:
 
 1. *Sky from above.* It takes the sky levels of the bottom layer of the lit chunk above. With nothing loaded above, it assumes 15 (or 0 with open sky off).
-2. *Fast paths.* A chunk of one block is filled at once: all =0xf0= for an open, non-glowing, see-through block under open sky, all zero for an opaque one. Most generated chunks (sky, deep rock) take this path.
+2. *Fast paths.* A chunk of one block is filled at once: all =0xf0= for an open, non-glowing, see-through block under open sky, all zero for an opaque one. Most generated chunks (sky, deep rock) take this path. A block with any emission, conditional or not, never takes it: a chunk of lamps may hold lit and unlit ones, so it goes through the seeds below, which read the states.
 3. *Columns.* Otherwise, full sky light runs down each column to the first cell that dims it.
-4. *Seeds.* Emitters are lit and queued, and sky cells next to darker open cells are queued to spread.
+4. *Seeds.* Emitters are lit and queued, and sky cells next to darker open cells are queued to spread. A conditional emitter counts only when its state meets the condition (the chunk's states are unpacked once, and only when the registry has a conditional emitter and the chunk has states).
 5. *Borders.* For each lit face neighbour, both chunks' facing border layers are queued, so light crosses both ways. A neighbour lit later does the same, so nothing is pushed towards unlit ones.
 6. *The roof case.* Where this chunk blocks sky light that the lit chunk below had assumed was open, those columns go on the darkening queue.
 
@@ -88,11 +88,34 @@ Lighting a chunk:
 Every changed voxel (=LrgVoxelWorld::voxel-changed=, so also every edit batch) is relit:
 
 1. The cell's old levels go on the darkening queue and the cell is zeroed.
-2. A glowing block puts its emission back.
+2. A glowing block puts its emission back (a conditional one only when its state meets the condition; =set_voxel_full()= writes the state before the signal fires).
 3. An open cell on the top layer under open sky gets 15.
 4. Its six neighbours are queued to spread back in.
 
 The darkening queue zeroes every cell whose light came from the removed source, and re-queues the brighter cells at its edge. Emitters re-light themselves. Darkening always finishes before spreading starts.
+
+** State-dependent emission
+:PROPERTIES:
+:CUSTOM_ID: voxel-lighting-state
+:END:
+Since 0.29 a block's emission can depend on its voxel's [[file:block-state.org][block state]]: =lrg_voxel_block_registry_set_emission_state (reg, id, mask, value)= (YAML =emission-state: { mask: 0x1, value: 0x1 }=, see [[file:blocks-palette.org::#voxel-blocks-emission-state][the registry]]) makes the block emit its emission only while =(state & mask) == value=, and nothing otherwise. That is one block id for a lamp that is on or off, a furnace that glows while it burns, a redstone-style torch: the game flips a state bit and the light follows.
+
+#+begin_src c
+guint16 lamp = lrg_voxel_block_registry_add (reg, "lamp", NULL);
+
+lrg_voxel_block_registry_set_emission (reg, lamp, 15);
+lrg_voxel_block_registry_set_emission_state (reg, lamp, 0x1, 0x1);   /* lit while bit 0 is set */
+
+lrg_voxel_world_set_voxel (world, x, y, z, lamp);      /* state 0: dark */
+lrg_voxel_world_set_state (world, x, y, z, 1);         /* switched on: 15, neighbours 14, 13, ... */
+lrg_voxel_world_set_state (world, x, y, z, 0);         /* off: dark again */
+#+end_src
+
+- *What emits.* Everywhere lighting reads a block's emission (seeding a chunk, a voxel edit, an emitter re-lighting itself during darkening, =get_emitters()= and so =sync_light_set()=) it asks =lrg_voxel_block_registry_emission_of (reg, id, state)=: the emission, or 0 when the state misses the condition. Use that function for anything else that needs a voxel's light source level.
+- *Relighting.* A voxel's state change (=LrgVoxelWorld::voxel-state-changed=, from =set_state()=, =set_voxel_full()= or =set_voxel()= resetting a state) relights the cell exactly as an edit does ([[#voxel-lighting-edits][edits]]), but only when the block has a condition and its emission turned on or off: the chunk's emitter list holds the voxels emitting now, and a change that leaves the voxel on the same side of it (other state bits, a facing, the same state again) does nothing. When =set_voxel_full()= changes the id and the state at once, =voxel-changed= relights with the new state and the state signal then finds nothing left to do.
+- *Free for everything else.* The handler is connected only while the registry has a conditional emitter: the world emits =voxel-state-changed= only when someone listens, so fluid levels, facings and variants cost lighting nothing at all in a registry without one. Each voxel edit and each update re-reads the registry when its revision moved, so placing a block whose condition was registered after the lighting was made connects the handler before that voxel's state can change. A block with a condition but emission 0 never emits and is ignored.
+- *Changing the condition* of a block already in the world (=set_emission_state()= after lighting) is like changing its emission: call =lrg_voxel_lighting_relight_all()=.
+- *Threaded mode.* Voxel edits are forwarded with the voxel's state, and a conditional emitter's state change as a command of its own, so the mirror holds the same states and the inner lighting relights it the same way; the emitter lists that come back are the voxels emitting now.
 
 ** Re-meshing
 :PROPERTIES:
@@ -108,7 +131,7 @@ A streamer with =lrg_voxel_streamer_set_lighting()= runs the lighting right afte
 :END:
 =lrg_voxel_lighting_set_threaded()= (0.22) moves the flood fill off the world's thread:
 
-- *A mirror.* A light thread owns an =LrgVoxelWorld= of its own and an inner =LrgVoxelLighting= on it. The world's signals become commands: a loaded chunk is copied without its light under a new serial, an unloaded one is removed, an edit sets the voxel, a changed registry is copied over.
+- *A mirror.* A light thread owns an =LrgVoxelWorld= of its own and an inner =LrgVoxelLighting= on it. The world's signals become commands: a loaded chunk is copied without its light (states included) under a new serial, an unloaded one is removed, an edit sets the voxel and its state, a conditional emitter's state change sets that state (0.29), a changed registry is copied over.
 - *The same algorithm.* The inner lighting lights the mirror exactly as the world's thread would (the test compares every byte), in slices so new commands are taken between them.
 - *Back.* When the inner lighting settles, each mirror chunk it marked (relit chunks and their neighbours) goes back with its light array and emitter list. =lrg_voxel_lighting_update()= copies the light into the world's chunk, keeps the emitters for =get_emitters()= and =sync_light_set()=, and marks the chunk dirty for meshing; a result for a chunk replaced since (another serial) or unloaded is dropped.
 - *Cost on the world's thread:* a chunk copy per load and a 32 KiB memcpy per relit chunk. The budget no longer applies.
@@ -145,3 +168,4 @@ The example's =night= view shows it: [[file:../../examples/game-voxel-world.org]
 - *Re-meshing:* changed chunks are marked dirty.
 - *Emitters:* listing, light set sync and replacement, removal.
 - *Streaming:* every streamed chunk lit, dark underground, bright sky.
+- *State-dependent emission (0.29):* =/voxel/lighting/state-emission= and =state-emission-threaded=: a lamp (emission 15, mask 1, value 1) in a sealed tunnel is dark in state 0, gives 15, 14, 13, ... across a chunk border in state 1 and is dark again in state 0, other bits change nothing (no relight queued), =set_voxel_full()= places it lit and =set_voxel()= resets it dark, a torch's state changes nothing and queues nothing, the emitters follow, the light equals relighting from scratch, and the state handler is connected only while a conditional emitter exists; on the world's thread and on the light thread. =state-emission-uniform=: chunks of one lamp id, dark, inserted lit and "lit unless bit 0", and one lamp switched inside the dark chunk. =state-emission-threaded-random=: random lamps, torches and stone and random switching of the placed lamps, the light thread equal to the world's thread and both equal to relighting from scratch.

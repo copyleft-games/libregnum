@@ -271,6 +271,136 @@ test_registry_shape (void)
 	g_assert_cmpint (lrg_voxel_block_registry_get_shape (reg, LRG_VOXEL_AIR), ==, LRG_VOXEL_SHAPE_CUBE);
 }
 
+/* test_registry_emission_state:
+ * Emission conditions (0.29): the setter (no-op without a change, guards),
+ * the getter, emission_of(), the YAML key in hex and decimal (value
+ * defaulting to the mask), the writer round trip, copies, the checksum
+ * (unchanged for registries without conditions) and the parse errors. */
+static void
+test_registry_emission_state (void)
+{
+	static const gchar *doc =
+		"blocks:\n"
+		"  - name: torch\n    emission: 14\n"
+		"  - name: lamp\n    emission: 15\n    emission-state: { mask: 0x1, value: 0x1 }\n"
+		"  - name: dimmer\n    emission: 9\n    emission-state: { mask: 12 }\n"
+		"  - name: unless_off\n    emission: 7\n    emission-state: { mask: 0X8000, value: 0 }\n";
+	static const gchar *const bad[] = {
+		"blocks:\n  - name: a\n    emission-state: { value: 1 }\n",
+		"blocks:\n  - name: a\n    emission-state: { mask: 1, value: 2 }\n",
+		"blocks:\n  - name: a\n    emission-state: { mask: 0x10000 }\n",
+		"blocks:\n  - name: a\n    emission-state: { mask: lit }\n",
+		"blocks:\n  - name: a\n    emission-state: { mask: 1, bit: 1 }\n",
+		"blocks:\n  - name: a\n    emission-state: 1\n"
+	};
+	g_autoptr(LrgVoxelBlockRegistry) reg = lrg_voxel_block_registry_new ();
+	g_autoptr(LrgVoxelBlockRegistry) back = lrg_voxel_block_registry_new ();
+	g_autoptr(LrgVoxelBlockRegistry) plain = lrg_voxel_block_registry_new ();
+	g_autoptr(LrgVoxelBlockRegistry) copy = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	guint16 torch;
+	guint16 lamp;
+	guint16 dimmer;
+	guint16 unless_off;
+	guint16 mask;
+	guint16 value;
+	guint64 rev;
+	guint64 sum;
+	guint   i;
+
+	g_assert_true (lrg_voxel_block_registry_load_from_data (reg, doc, -1, NULL, &error));
+	g_assert_no_error (error);
+	torch = lrg_voxel_block_registry_lookup (reg, "torch");
+	lamp = lrg_voxel_block_registry_lookup (reg, "lamp");
+	dimmer = lrg_voxel_block_registry_lookup (reg, "dimmer");
+	unless_off = lrg_voxel_block_registry_lookup (reg, "unless_off");
+
+	/* the getter: torch has none, the others theirs */
+	mask = value = 99;
+	g_assert_false (lrg_voxel_block_registry_get_emission_state (reg, torch, &mask, &value));
+	g_assert_cmpuint (mask, ==, 0);
+	g_assert_cmpuint (value, ==, 0);
+	g_assert_true (lrg_voxel_block_registry_get_emission_state (reg, lamp, &mask, &value));
+	g_assert_cmpuint (mask, ==, 1);
+	g_assert_cmpuint (value, ==, 1);
+	g_assert_true (lrg_voxel_block_registry_get_emission_state (reg, dimmer, &mask, &value));
+	g_assert_cmpuint (mask, ==, 12);
+	g_assert_cmpuint (value, ==, 12);
+	g_assert_true (lrg_voxel_block_registry_get_emission_state (reg, unless_off, &mask, &value));
+	g_assert_cmpuint (mask, ==, 0x8000);
+	g_assert_cmpuint (value, ==, 0);
+	g_assert_false (lrg_voxel_block_registry_get_emission_state (reg, 999, NULL, NULL));
+
+	/* emission_of: the condition decides, get_emission stays the level */
+	g_assert_cmpuint (lrg_voxel_block_registry_get_emission (reg, lamp), ==, 15);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, torch, 0), ==, 14);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, torch, 0xffff), ==, 14);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, lamp, 0), ==, 0);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, lamp, 1), ==, 15);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, lamp, 0x0f01), ==, 15);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, lamp, 2), ==, 0);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, dimmer, 4), ==, 0);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, dimmer, 13), ==, 9);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, unless_off, 0x7fff), ==, 7);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, unless_off, 0x8000), ==, 0);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, LRG_VOXEL_AIR, 1), ==, 0);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, 999, 1), ==, 0);
+
+	/* the writer: hex, only for conditional blocks, reads back the same */
+	text = lrg_voxel_block_registry_to_data (reg);
+	g_assert_nonnull (strstr (text, "emission-state:\n      mask: 0x1\n      value: 0x1\n"));
+	g_assert_nonnull (strstr (text, "mask: 0x8000\n      value: 0x0\n"));
+	g_assert_true (lrg_voxel_block_registry_load_from_data (back, text, -1, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_voxel_block_registry_checksum (back), ==, lrg_voxel_block_registry_checksum (reg));
+	g_assert_true (lrg_voxel_block_registry_get_emission_state (back, lrg_voxel_block_registry_lookup (back, "dimmer"),
+	                                                            &mask, &value));
+	g_assert_cmpuint (mask, ==, 12);
+	g_assert_cmpuint (value, ==, 12);
+	g_assert_false (lrg_voxel_block_registry_get_emission_state (back, lrg_voxel_block_registry_lookup (back, "torch"),
+	                                                             NULL, NULL));
+
+	/* copies keep it */
+	copy = lrg_voxel_block_registry_copy (reg);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (copy, lamp, 1), ==, 15);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (copy, lamp, 0), ==, 0);
+
+	/* the setter: unchanged keeps the revision; a change bumps it and the
+	 * checksum; mask 0 removes the condition and the checksum returns to
+	 * that of the same registry built without any */
+	rev = lrg_voxel_block_registry_get_revision (reg);
+	sum = lrg_voxel_block_registry_checksum (reg);
+	lrg_voxel_block_registry_set_emission_state (reg, lamp, 1, 1);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_revision (reg), ==, rev);
+	lrg_voxel_block_registry_set_emission_state (reg, lamp, 3, 2);
+	g_assert_cmpuint (lrg_voxel_block_registry_get_revision (reg), >, rev);
+	g_assert_cmpuint (lrg_voxel_block_registry_checksum (reg), !=, sum);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, lamp, 2), ==, 15);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, lamp, 3), ==, 0);
+	lrg_voxel_block_registry_set_emission_state (reg, lamp, 0, 0);
+	lrg_voxel_block_registry_set_emission_state (reg, dimmer, 0, 0);
+	lrg_voxel_block_registry_set_emission_state (reg, unless_off, 0, 0);
+	g_assert_cmpuint (lrg_voxel_block_registry_emission_of (reg, lamp, 0), ==, 15);
+	g_assert_true (lrg_voxel_block_registry_load_from_data (plain,
+	               "blocks:\n  - name: torch\n    emission: 14\n  - name: lamp\n    emission: 15\n"
+	               "  - name: dimmer\n    emission: 9\n  - name: unless_off\n    emission: 7\n",
+	               -1, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_voxel_block_registry_checksum (reg), ==, lrg_voxel_block_registry_checksum (plain));
+
+	/* bad documents add nothing */
+	for (i = 0; i < G_N_ELEMENTS (bad); i++)
+	{
+		g_autoptr(LrgVoxelBlockRegistry) r = lrg_voxel_block_registry_new ();
+		g_autoptr(GError) err = NULL;
+
+		g_assert_false (lrg_voxel_block_registry_load_from_data (r, bad[i], -1, NULL, &err));
+		g_assert_error (err, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE);
+		g_assert_cmpuint (lrg_voxel_block_registry_get_count (r), ==, 1);
+	}
+}
+
 static void
 test_registry_yaml_errors (void)
 {
@@ -674,6 +804,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/registry/yaml", test_registry_yaml);
 	g_test_add_func ("/voxel/registry/yaml-errors", test_registry_yaml_errors);
 	g_test_add_func ("/voxel/registry/shape", test_registry_shape);
+	g_test_add_func ("/voxel/registry/emission-state", test_registry_emission_state);
 	g_test_add_func ("/voxel/palette/basics", test_palette);
 	g_test_add_func ("/voxel/volume/basics", test_volume_basics);
 	g_test_add_func ("/voxel/volume/trim-crop", test_volume_trim_crop);

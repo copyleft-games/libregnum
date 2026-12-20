@@ -161,8 +161,11 @@ lrg_voxel_world_set_voxel (LrgVoxelWorld *self,
  * draw the state as another block, see
  * lrg_voxel_block_registry_set_variant()) and fires
  * #LrgVoxelWorld::voxel-state-changed; neighbours are not reported,
- * since a state changes neither culling nor light. Nothing happens when
- * the voxel already holds both.
+ * since a state changes no culling. Light changes only for a block whose
+ * emission depends on its state
+ * (lrg_voxel_block_registry_set_emission_state()): #LrgVoxelLighting
+ * relights it from the signal. Nothing happens when the voxel already
+ * holds both.
  *
  * Returns: the previous id
  *

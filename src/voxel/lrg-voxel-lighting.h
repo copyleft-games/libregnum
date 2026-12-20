@@ -85,7 +85,10 @@ G_DECLARE_FINAL_TYPE (LrgVoxelLighting, lrg_voxel_lighting, LRG, VOXEL_LIGHTING,
  *
  * Creates the lighting of a world. Every loaded chunk is queued for
  * lighting, and from now on chunks that load are lit and voxel edits
- * relight (through #LrgVoxelWorld::voxel-changed). Nothing happens until
+ * relight (through #LrgVoxelWorld::voxel-changed), as do state changes
+ * of blocks whose emission depends on their state
+ * (#LrgVoxelWorld::voxel-state-changed, see
+ * lrg_voxel_block_registry_set_emission_state()). Nothing happens until
  * lrg_voxel_lighting_update().
  *
  * Returns: (transfer full): a new #LrgVoxelLighting
@@ -142,7 +145,8 @@ lrg_voxel_lighting_get_budget (LrgVoxelLighting *self);
  *
  * Threaded mode moves the flood fill off the world's thread. A light
  * thread owns a mirror of the world: chunk loads (copies without light),
- * unloads and voxel edits are forwarded to it, it lights them exactly as
+ * unloads and voxel edits (ids with their states, and state changes of
+ * conditionally emitting blocks) are forwarded to it, it lights them exactly as
  * the world's thread would, and lrg_voxel_lighting_update() copies the
  * light of every relit chunk (and its emitter list) back into the world,
  * marking it dirty for meshing. A chunk replaced since its light was
