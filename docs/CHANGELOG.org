@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-20T12:00:00-05:00
+#+updated: 2026-12-20T18:30:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,16 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.30.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-30-0
+:END:
+Rain and snow ([[file:modules/voxel/weather.org][weather effects]]).
+
+- *=LrgVoxelWeatherFx=*: streaks of rain or flakes of snow in a cylinder around the eye (=set_precipitation (kind, intensity)=, =set_wind=, =set_range=, =set_max_particles=, =set_daylight=, =set_seed=), stopping on the first collidable block or fluid surface in their column and starting only where the column is open to the sky; =get_exposure()= and =is_sheltered()= for muffling sound indoors; =set_fluid_fx()= lets rain ring on water; =draw()= batches thin streaks and soft flakes. =LrgVoxelPrecipitation= enum.
+- *Tests*: =tests/test-voxel-weather-fx.c= (9 cases), =/voxel/render/gpu-weather-fx=.
+- graylib 0.30.0 (version lockstep).
 
 ** 0.29.0
 :PROPERTIES:

@@ -1,0 +1,55 @@
+#+title: Weather effects
+#+description: LrgVoxelWeatherFx: rain and snow falling around the eye, stopping on what they reach, only under open sky; how open the sky is around the eye
+#+authors: Zach Podbielniak
+#+categories: libregnum voxel weather particles
+#+created: 2026-12-20T18:30:00-05:00
+#+updated: 2026-12-20T18:30:00-05:00
+#+version: 0.30.0
+
+* Weather effects
+:PROPERTIES:
+:CUSTOM_ID: voxel-weather
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:index.org][Voxel]]* > Weather effects
+#+end_quote
+
+=LrgVoxelWeatherFx= (0.30) draws rain and snow around the camera of a voxel world. It is purely visual and client-side: what the weather /is/ (where it rains, for how long) is the game's business; this draws it and says how sheltered the eye is.
+
+** Using it
+#+begin_src c
+g_autoptr(LrgVoxelWeatherFx) weather = lrg_voxel_weather_fx_new (world);
+
+lrg_voxel_weather_fx_set_fluid_fx (weather, fluid_fx);   /* optional: rain rings on water */
+lrg_voxel_weather_fx_set_precipitation (weather, LRG_VOXEL_PRECIPITATION_RAIN, 0.8f);
+lrg_voxel_weather_fx_set_wind (weather, 3.0f, -1.0f);
+
+/* every frame */
+lrg_voxel_weather_fx_set_daylight (weather, daylight);
+lrg_voxel_weather_fx_update (weather, dt, eye_x, eye_y, eye_z);
+volume = rain_volume * lrg_voxel_weather_fx_get_exposure (weather);
+
+/* inside BeginMode3D, after the world's transparent pass */
+lrg_voxel_weather_fx_draw (weather, renderer);
+#+end_src
+
+| Setting | Default | Range |
+|-+-+-|
+| precipitation | none, 0 | none, rain, snow; intensity 0 .. 1 (none has none) |
+| wind | 0, 0 | ±40 voxels per second along X and Z |
+| range | 16 | 4 .. 64 voxels: the cylinder's radius around the eye |
+| max particles | 4096 | streaks or flakes at full intensity (0: off) |
+| daylight | 1 | 0 .. 1: sky light's brightness for shading |
+| seed | 1 | the same calls make the same weather |
+
+** How it works
+- *The cylinder*: streaks (rain) or flakes (snow) start at random over a disc of the range's radius around the eye, three quarters of the range to the full range above it, and fall: rain at 13 .. 17 voxels a second with the wind, snow at 1 .. 1.8 with 0.8 of the wind and a sway. One that leaves the cylinder (1.15 × range) or falls far below the eye is gone.
+- *Steady air*: new ones start at the rate that keeps max × intensity in the air (that many, divided by the time a fall takes). While the air holds less than half (the weather just turned, the eye just arrived) they start anywhere between the column's surface and the top, so a shower fills the air in a frame rather than a fall.
+- *Where they stop*: a grid of columns around the eye, each the highest surface within a window (from 1.5 × range below the eye to the range plus 24 above): the top of a collidable, visible block, or a fluid's surface; a falling column lets rain through. A column is scanned the first time a streak needs it and kept until the eye crosses into another voxel or half a second passes, so a streak costs one grid lookup a frame. Nothing starts over a column whose surface is above the starting height: no rain inside a cave or under a roof; rain does fall /on/ the roof.
+- *Landings*: every streak or flake that reaches its column's surface counts (=get_landings()=); rain on a fluid leaves a small ring there now and then (6 %) through the linked =LrgVoxelFluidFx=.
+- *Exposure*: 25 columns in a square around the eye, three voxels apart: the share whose surface is at or under the eye. =is_sheltered()= is whether the eye's own column has something over it. A game scales the rain's sound by the exposure, muffled indoors.
+- *Drawing*: rain is a thin quad from the streak's head back along its velocity (0.6 voxels long), turned to the camera by the view's right vector; snow is a soft dot facing the camera. Blended, no depth writes, shaded by the cell's light (sky light × daylight, or block light), in the renderer's render space (camera-relative rendering).
+- *Cost*: a lookup and a few adds per streak a frame; the grid is (2.4 × range + 3)² columns, scanned lazily.
+
+** Tests
+=tests/test-voxel-weather-fx.c=: settings and clamps; rain filling the air in the open, inside the cylinder and above the ground; nothing under the roof and the eye sheltered (exposure 16/25 under a 7 × 7 roof); snow's speed and drift with the wind; a shower that stops emptying the air, =clear()=; rain on a pool leaving rings; the cap; bad input; the same seed giving the same weather. =/voxel/render/gpu-weather-fx= draws rain and snow (and nothing, with nothing falling).
