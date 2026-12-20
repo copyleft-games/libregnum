@@ -29,6 +29,20 @@
  * meshing). A chunk replaced since a result was made (its insert serial
  * differs) drops that result. The world's thread then spends a memcpy per
  * relit chunk instead of the flood fill itself.
+ *
+ * State-dependent emission (0.29): a block with an emission condition
+ * (lrg_voxel_block_registry_set_emission_state()) emits only while its
+ * voxel's state meets it, so every place that reads the emission table
+ * asks emission_in() / emission_for() with the voxel's state, and
+ * #LrgVoxelWorld::voxel-state-changed relights a voxel whose emission
+ * turned on or off. The chunk emitter lists hold the voxels emitting
+ * now, which is how a state change tells whether anything changed. The
+ * light thread's mirror gets states with every edit (CMD_SET carries the
+ * state, CMD_STATE a state change), and relights there the same way.
+ * The state handler is connected only while the registry has a
+ * conditional emitter (refresh_tables()), so without one a state change
+ * costs lighting nothing at all; every voxel edit refreshes the tables
+ * first, so a lamp placed after its block was registered is followed.
  */
 
 #include "config.h"
@@ -66,7 +80,8 @@ typedef enum
 {
 	CMD_INSERT,     /* chunk (a copy without light), serial */
 	CMD_REMOVE,
-	CMD_SET,        /* p, id */
+	CMD_SET,        /* p, id, state */
+	CMD_STATE,      /* p, state (0.29: only for conditionally emitting blocks) */
 	CMD_REGISTRY,   /* registry (a copy) */
 	CMD_RELIGHT,
 	CMD_OPEN_SKY,   /* flag */
@@ -79,6 +94,7 @@ typedef struct
 	gint                   c[3];
 	gint                   p[3];
 	guint16                id;
+	guint16                state;
 	guint                  serial;
 	gboolean               flag;
 	LrgVoxelChunk         *chunk;
@@ -115,6 +131,7 @@ struct _LrgVoxelLighting
 	gulong         loaded_id;
 	gulong         unloaded_id;
 	gulong         changed_id;
+	gulong         state_changed_id;
 
 	Queue          add;
 	Queue          rem;
@@ -133,6 +150,10 @@ struct _LrgVoxelLighting
 	 * GType refuses instance structs over 64 KiB) */
 	guint8        *opacity;
 	guint8        *emission;
+	guint16       *emission_mask;   /* 0.29: per id below table_count; 0 = unconditional */
+	guint16       *emission_value;
+	guint          table_count;
+	gboolean       any_conditional; /* some emitting id has an emission condition */
 	LrgVoxelBlockRegistry *table_registry;
 	guint64        table_revision;
 
@@ -225,8 +246,20 @@ put_ch (guint8 v,
 	return (ch == CH_SKY) ? (guint8) ((v & 0x0f) | (level << 4)) : (guint8) ((v & 0xf0) | level);
 }
 
+static void on_state_changed (LrgVoxelWorld *world,
+                              gint           x,
+                              gint           y,
+                              gint           z,
+                              guint          old_state,
+                              guint          new_state,
+                              gpointer       user_data);
+
 /* refresh_tables:
- * Copies the registry's opacity and emission when it changed. */
+ * Copies the registry's opacity and emission when it changed. The
+ * world's voxel-state-changed handler is connected only while some block
+ * emits conditionally: the world emits that signal only when a handler
+ * is connected, so state changes (fluid levels, facings) stay free for
+ * every other registry. */
 static void
 refresh_tables (LrgVoxelLighting *self)
 {
@@ -243,11 +276,60 @@ refresh_tables (LrgVoxelLighting *self)
 	/* unknown ids block light like stone */
 	memset (self->opacity, LRG_VOXEL_LIGHT_MAX, LRG_VOXEL_MAX_ID + 1);
 	memset (self->emission, 0, LRG_VOXEL_MAX_ID + 1);
+	self->emission_mask = g_renew (guint16, self->emission_mask, MAX (n, 1u));
+	self->emission_value = g_renew (guint16, self->emission_value, MAX (n, 1u));
+	self->table_count = n;
+	self->any_conditional = FALSE;
 	for (i = 0; i < n; i++)
 	{
 		self->opacity[i] = e[i].opacity;
 		self->emission[i] = e[i].emission;
+		self->emission_mask[i] = e[i].emission_mask;
+		self->emission_value[i] = e[i].emission_value;
+		if (e[i].emission_mask != 0 && e[i].emission > 0)
+			self->any_conditional = TRUE;
 	}
+	if (self->any_conditional && self->state_changed_id == 0)
+		self->state_changed_id = g_signal_connect (self->world, "voxel-state-changed",
+		                                           G_CALLBACK (on_state_changed), self);
+	else if (!self->any_conditional && self->state_changed_id != 0)
+		g_clear_signal_handler (&self->state_changed_id, self->world);
+}
+
+/* conditional:
+ * Whether what @id emits depends on its voxel's state (0.29). */
+static inline gboolean
+conditional (LrgVoxelLighting *self,
+             guint16           id)
+{
+	return self->any_conditional && id < self->table_count && self->emission_mask[id] != 0 &&
+	       self->emission[id] > 0;
+}
+
+/* emission_for:
+ * The block light a voxel of @id in @state emits. */
+static inline guint8
+emission_for (LrgVoxelLighting *self,
+              guint16           id,
+              guint16           state)
+{
+	if (!conditional (self, id))
+		return self->emission[id];
+	return (((guint) state & self->emission_mask[id]) == self->emission_value[id]) ? self->emission[id] : 0;
+}
+
+/* emission_in:
+ * The block light the voxel at local index @idx of @chunk (holding @id)
+ * emits; reads the state only for conditional blocks. */
+static inline guint8
+emission_in (LrgVoxelLighting *self,
+             LrgVoxelChunk    *chunk,
+             guint             idx,
+             guint16           id)
+{
+	if (!conditional (self, id))
+		return self->emission[id];
+	return emission_for (self, id, lrg_voxel_chunk_get_state (chunk, idx & 31, (idx >> 5) & 31, idx >> 10));
 }
 
 /* lit_chunk:
@@ -333,14 +415,15 @@ run_removal (LrgVoxelLighting *self,
 		if (nv < n->old || straight)
 		{
 			guint16 id = lrg_voxel_chunk_get (chunk, idx & 31, (idx >> 5) & 31, idx >> 10);
+			guint8  em = (n->ch == CH_BLOCK) ? emission_in (self, chunk, idx, id) : 0;
 
 			light[idx] = put_ch (light[idx], n->ch, 0);
 			touch (self, x, y, z);
 			queue_push (&self->rem, x, y, z, n->ch, nv);
 			/* an emitter keeps its own light: spread it again */
-			if (n->ch == CH_BLOCK && self->emission[id] > 0)
+			if (em > 0)
 			{
-				light[idx] = put_ch (light[idx], CH_BLOCK, self->emission[id]);
+				light[idx] = put_ch (light[idx], CH_BLOCK, em);
 				queue_push (&self->add, x, y, z, CH_BLOCK, 0);
 			}
 		}
@@ -450,6 +533,7 @@ light_chunk (LrgVoxelLighting *self,
 	LrgVoxelChunk      *above;
 	LrgVoxelChunk      *below;
 	g_autofree guint16 *ids = NULL;
+	g_autofree guint16 *states = NULL;
 	guint8 incoming[LRG_VOXEL_CHUNK_SIZE * LRG_VOXEL_CHUNK_SIZE];
 	guint8   *light;
 	GArray   *emit;
@@ -489,7 +573,8 @@ light_chunk (LrgVoxelLighting *self,
 	light = lrg_voxel_chunk_get_light_data (chunk);
 	emit = g_array_new (FALSE, FALSE, sizeof (guint));
 
-	/* fast paths: one id throughout */
+	/* fast paths: one id throughout (an id that may emit, conditionally
+	 * or not, takes the full path, which reads the states) */
 	if (lrg_voxel_chunk_is_uniform (chunk, &uniform) && self->emission[uniform] == 0 &&
 	    (self->opacity[uniform] >= LRG_VOXEL_LIGHT_MAX || (self->opacity[uniform] == 0 && all_open)))
 		memset (light, (self->opacity[uniform] == 0) ? 0xf0 : 0x00, LRG_VOXEL_CHUNK_VOLUME);
@@ -497,6 +582,12 @@ light_chunk (LrgVoxelLighting *self,
 	{
 		ids = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
 		lrg_voxel_chunk_copy_ids (chunk, ids);
+		/* states only when some block's emission depends on them */
+		if (self->any_conditional && lrg_voxel_chunk_has_state (chunk))
+		{
+			states = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
+			lrg_voxel_chunk_copy_states (chunk, states);
+		}
 		memset (light, 0, LRG_VOXEL_CHUNK_VOLUME);
 
 		/* columns: full sky light down to the first cell that dims it */
@@ -521,7 +612,7 @@ light_chunk (LrgVoxelLighting *self,
 				for (x = 0; x < 32; x++)
 				{
 					guint idx = lrg_voxel_chunk_index (x, y, z);
-					guint e = self->emission[ids[idx]];
+					guint e = emission_for (self, ids[idx], (states != NULL) ? states[idx] : 0);
 
 					if (e > 0)
 					{
@@ -723,7 +814,19 @@ worker_apply (Worker *w,
 
 			lrg_voxel_world_to_chunk (cmd->p[0], cmd->p[1], cmd->p[2], &c[0], &c[1], &c[2], NULL, NULL, NULL);
 			if (lrg_voxel_world_has_chunk (w->mirror, c[0], c[1], c[2]))
-				lrg_voxel_world_set_voxel (w->mirror, cmd->p[0], cmd->p[1], cmd->p[2], cmd->id);
+				lrg_voxel_world_set_voxel_full (w->mirror, cmd->p[0], cmd->p[1], cmd->p[2], cmd->id,
+				                                cmd->state);
+			break;
+		}
+	case CMD_STATE:
+		/* the inner lighting relights from the mirror's state signal */
+		{
+			gint c[3];
+
+			lrg_voxel_world_to_chunk (cmd->p[0], cmd->p[1], cmd->p[2], &c[0], &c[1], &c[2], NULL, NULL, NULL);
+			refresh_tables (w->inner);
+			if (lrg_voxel_world_has_chunk (w->mirror, c[0], c[1], c[2]))
+				lrg_voxel_world_set_state (w->mirror, cmd->p[0], cmd->p[1], cmd->p[2], cmd->state);
 			break;
 		}
 	case CMD_REGISTRY:
@@ -943,37 +1046,69 @@ on_unloaded (LrgVoxelWorld *world,
 	forget_cache (self);
 }
 
-static void
-on_voxel_changed (LrgVoxelWorld *world,
-                  gint           x,
-                  gint           y,
-                  gint           z,
-                  guint          old_id,
-                  guint          new_id,
-                  gpointer       user_data)
+/* emitter_list_set:
+ * Puts the voxel at local index @idx of the chunk holding (x, y, z) in
+ * its chunk's emitter list or takes it out. Returns whether that
+ * changed anything (the list holds the voxels emitting now). */
+static gboolean
+emitter_list_set (LrgVoxelLighting *self,
+                  gint              x,
+                  gint              y,
+                  gint              z,
+                  guint             idx,
+                  gboolean          on)
 {
-	LrgVoxelLighting *self = user_data;
-	LrgVoxelChunk    *chunk;
-	guint8           *light;
-	guint             idx;
-	guint8            sky;
-	guint8            blk;
-	guint             d;
-	gint              c[3];
+	gint64  key;
+	GArray *list;
+	gint    c[3];
+	guint   i;
 
-	if (self->worker != NULL)
+	lrg_voxel_world_to_chunk (x, y, z, &c[0], &c[1], &c[2], NULL, NULL, NULL);
+	key = lrg_voxel_chunk_key (c[0], c[1], c[2]);
+	list = g_hash_table_lookup (self->emitters, &key);
+	if (list != NULL)
+		for (i = 0; i < list->len; i++)
+			if (g_array_index (list, guint, i) == idx)
+			{
+				if (on)
+					return FALSE;
+				g_array_remove_index (list, i);
+				return TRUE;
+			}
+	if (!on)
+		return FALSE;
+	if (list == NULL)
 	{
-		Cmd *cmd = g_new0 (Cmd, 1);
+		gint64 *k = g_new (gint64, 1);
 
-		cmd->kind = CMD_SET;
-		cmd->p[0] = x;
-		cmd->p[1] = y;
-		cmd->p[2] = z;
-		cmd->id = (guint16) new_id;
-		send (self, cmd);
-		return;
+		*k = key;
+		list = g_array_new (FALSE, FALSE, sizeof (guint));
+		g_hash_table_insert (self->emitters, k, list);
 	}
-	refresh_tables (self);
+	g_array_append_val (list, idx);
+	return TRUE;
+}
+
+/* relight_cell:
+ * Relights one voxel that now holds @id and emits @emit (world's thread
+ * when not threaded): darkens it, puts its own glow back and lets its
+ * neighbours spread in again. */
+static void
+relight_cell (LrgVoxelLighting *self,
+              gint              x,
+              gint              y,
+              gint              z,
+              guint16           id,
+              guint8            emit)
+{
+	LrgVoxelChunk *chunk;
+	guint8        *light;
+	guint          idx;
+	guint8         sky;
+	guint8         blk;
+	guint          d;
+	gint           c[3];
+
 	chunk = lit_chunk (self, x, y, z, &idx);
 	if (chunk == NULL)
 		return;
@@ -987,16 +1122,16 @@ on_voxel_changed (LrgVoxelWorld *world,
 		queue_push (&self->rem, x, y, z, CH_SKY, sky);
 	if (blk > 0)
 		queue_push (&self->rem, x, y, z, CH_BLOCK, blk);
-	if (self->emission[new_id] > 0)
+	if (emit > 0)
 	{
-		light[idx] = put_ch (light[idx], CH_BLOCK, self->emission[new_id]);
+		light[idx] = put_ch (light[idx], CH_BLOCK, emit);
 		queue_push (&self->add, x, y, z, CH_BLOCK, 0);
 	}
 	/* open sky over an unloaded chunk above shines straight in */
-	if ((y & LRG_VOXEL_CHUNK_MASK) == LRG_VOXEL_CHUNK_MASK && self->open_sky && self->opacity[new_id] == 0)
+	if ((y & LRG_VOXEL_CHUNK_MASK) == LRG_VOXEL_CHUNK_MASK && self->open_sky && self->opacity[id] == 0)
 	{
 		lrg_voxel_world_to_chunk (x, y, z, &c[0], &c[1], &c[2], NULL, NULL, NULL);
-		if (lrg_voxel_world_get_chunk (world, c[0], c[1] + 1, c[2]) == NULL)
+		if (lrg_voxel_world_get_chunk (self->world, c[0], c[1] + 1, c[2]) == NULL)
 		{
 			chunk = lit_chunk (self, x, y, z, &idx);
 			light = lrg_voxel_chunk_get_light_data (chunk);
@@ -1010,37 +1145,98 @@ on_voxel_changed (LrgVoxelWorld *world,
 		queue_push (&self->add, x + dirs[d][0], y + dirs[d][1], z + dirs[d][2], CH_BLOCK, 0);
 	}
 	touch (self, x, y, z);
+}
+
+static void
+on_voxel_changed (LrgVoxelWorld *world,
+                  gint           x,
+                  gint           y,
+                  gint           z,
+                  guint          old_id,
+                  guint          new_id,
+                  gpointer       user_data)
+{
+	LrgVoxelLighting *self = user_data;
+	LrgVoxelChunk    *chunk;
+	guint             idx;
+	guint8            emit;
+
+	/* first in both modes: a registry that gained a conditional emitter
+	 * connects voxel-state-changed before this voxel's state can change */
+	refresh_tables (self);
+	if (self->worker != NULL)
+	{
+		Cmd *cmd = g_new0 (Cmd, 1);
+
+		/* with the state the voxel has now (set_voxel_full() writes both
+		 * before this signal): the mirror must hold it for conditional
+		 * emission */
+		cmd->kind = CMD_SET;
+		cmd->p[0] = x;
+		cmd->p[1] = y;
+		cmd->p[2] = z;
+		cmd->id = (guint16) new_id;
+		cmd->state = lrg_voxel_world_get_state (world, x, y, z);
+		send (self, cmd);
+		return;
+	}
+	chunk = lit_chunk (self, x, y, z, &idx);
+	if (chunk == NULL)
+		return;
+	emit = emission_in (self, chunk, idx, (guint16) new_id);
+	relight_cell (self, x, y, z, (guint16) new_id, emit);
 
 	/* the chunk's emitter list */
 	if (self->emission[old_id] > 0 || self->emission[new_id] > 0)
+		emitter_list_set (self, x, y, z, idx, emit > 0);
+}
+
+/* on_state_changed:
+ * A voxel's state changed (0.29). Only a block whose emission depends on
+ * its state relights, and only when its emission turned on or off; any
+ * other state change returns after a revision compare and a flag. */
+static void
+on_state_changed (LrgVoxelWorld *world,
+                  gint           x,
+                  gint           y,
+                  gint           z,
+                  guint          old_state,
+                  guint          new_state,
+                  gpointer       user_data)
+{
+	LrgVoxelLighting *self = user_data;
+	LrgVoxelChunk    *chunk;
+	guint16           id;
+	guint             idx;
+	guint8            emit;
+
+	refresh_tables (self);
+	if (!self->any_conditional)
+		return;
+	id = lrg_voxel_world_get_voxel (world, x, y, z);
+	if (!conditional (self, id))
+		return;
+	if (self->worker != NULL)
 	{
-		gint64  key;
-		GArray *list;
-		guint   i;
+		Cmd *cmd = g_new0 (Cmd, 1);
 
-		lrg_voxel_world_to_chunk (x, y, z, &c[0], &c[1], &c[2], NULL, NULL, NULL);
-		key = lrg_voxel_chunk_key (c[0], c[1], c[2]);
-		list = g_hash_table_lookup (self->emitters, &key);
-		if (list != NULL)
-			for (i = 0; i < list->len; i++)
-				if (g_array_index (list, guint, i) == idx)
-				{
-					g_array_remove_index (list, i);
-					break;
-				}
-		if (self->emission[new_id] > 0)
-		{
-			if (list == NULL)
-			{
-				gint64 *k = g_new (gint64, 1);
-
-				*k = key;
-				list = g_array_new (FALSE, FALSE, sizeof (guint));
-				g_hash_table_insert (self->emitters, k, list);
-			}
-			g_array_append_val (list, idx);
-		}
+		cmd->kind = CMD_STATE;
+		cmd->p[0] = x;
+		cmd->p[1] = y;
+		cmd->p[2] = z;
+		cmd->state = (guint16) new_state;
+		send (self, cmd);
+		return;
 	}
+	chunk = lit_chunk (self, x, y, z, &idx);
+	if (chunk == NULL)
+		return;
+	/* set_voxel_full() changing id and state relit in voxel-changed
+	 * already: the emitter list then agrees and nothing is done twice */
+	emit = emission_for (self, id, (guint16) new_state);
+	if (!emitter_list_set (self, x, y, z, idx, emit > 0))
+		return;
+	relight_cell (self, x, y, z, id, emit);
 }
 
 /* ==========================================================================
@@ -1058,6 +1254,7 @@ lrg_voxel_lighting_dispose (GObject *object)
 		g_clear_signal_handler (&self->loaded_id, self->world);
 		g_clear_signal_handler (&self->unloaded_id, self->world);
 		g_clear_signal_handler (&self->changed_id, self->world);
+		g_clear_signal_handler (&self->state_changed_id, self->world);
 	}
 	g_clear_object (&self->world);
 	if (self->light_set != NULL)
@@ -1081,6 +1278,8 @@ lrg_voxel_lighting_finalize (GObject *object)
 	g_array_unref (self->light_ids);
 	g_free (self->opacity);
 	g_free (self->emission);
+	g_free (self->emission_mask);
+	g_free (self->emission_value);
 
 	G_OBJECT_CLASS (lrg_voxel_lighting_parent_class)->finalize (object);
 }
@@ -1127,6 +1326,8 @@ lrg_voxel_lighting_new (LrgVoxelWorld *world)
 	self->loaded_id = g_signal_connect (world, "chunk-loaded", G_CALLBACK (on_loaded), self);
 	self->unloaded_id = g_signal_connect (world, "chunk-unloaded", G_CALLBACK (on_unloaded), self);
 	self->changed_id = g_signal_connect (world, "voxel-changed", G_CALLBACK (on_voxel_changed), self);
+	/* connects voxel-state-changed when the registry needs it */
+	refresh_tables (self);
 	lrg_voxel_lighting_relight_all (self);
 	return self;
 }
@@ -1422,7 +1623,7 @@ lrg_voxel_lighting_get_emitters (LrgVoxelLighting *self,
 			e.y = c[1] * 32 + (gint) ((idx >> 5) & 31);
 			e.z = c[2] * 32 + (gint) (idx >> 10);
 			e.id = lrg_voxel_chunk_get (chunk, idx & 31, (idx >> 5) & 31, idx >> 10);
-			e.level = self->emission[e.id];
+			e.level = emission_in (self, chunk, idx, e.id);
 			if (e.level == 0)
 				continue;
 			dx = (e.x + 0.5) * s - x;

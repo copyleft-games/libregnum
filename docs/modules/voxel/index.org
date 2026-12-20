@@ -30,7 +30,7 @@ The voxel module is everything a game made of voxels needs: streamed, effectivel
 | [[file:meshing.org][Meshing]] | =LrgVoxelMesher= (greedy blocky meshing with ambient occlusion and light, surface nets for smooth blocks) and =LrgVoxelMeshData= |
 | [[file:generator.org][World generation]] | =LrgVoxelGenerator= and =LrgVoxelNoiseGenerator=: terrain, mountains, biomes (blocky and smooth), caves, seas, ores, trees, stamps, =.rvgen= recipes |
 | [[file:streaming.org][Streaming]] | =LrgVoxelStreamer=: endless worlds around viewers, worker threads, save on unload, level of detail |
-| [[file:lighting.org][Lighting]] | =LrgVoxelLighting=: flood-fill sky and block light, incremental relighting, emissive blocks as light-set point lights |
+| [[file:lighting.org][Lighting]] | =LrgVoxelLighting=: flood-fill sky and block light, incremental relighting, emissive blocks as light-set point lights, emission switched by block state (0.29) |
 | [[file:models.org][Models]] | =LrgVoxelModel=: parts, pivots, hierarchy, frames, bone layers, meshing, static props, the =.rvoxel= format |
 | [[file:formats.org][MagicaVoxel and Qubicle files]] | =.vox= and =.qb= reading and writing, axes, what each format keeps |
 | [[file:voxelize.org][Voxelizing meshes]] | =LrgVoxelizer=: triangles and glTF to voxels, colours, textures, interiors |

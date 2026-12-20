@@ -8,7 +8,9 @@
  * chunk borders, opacity, a roof loaded after the cave below it, open
  * sky off, the uniform fast paths, the edit signal, order independence,
  * incremental edits against relighting from scratch, emitters and light
- * set sync, and streaming with lighting.
+ * set sync, streaming with lighting, and emission that depends on the
+ * block state (0.29: a lamp switched by a state bit, on the world's
+ * thread and the light thread, uniform chunks).
  */
 
 #include <math.h>
@@ -576,6 +578,353 @@ test_emitters_and_light_set (void)
 	scene_clear (&s);
 }
 
+/* ==========================================================================
+ * State-dependent emission (0.29)
+ * ========================================================================== */
+
+/* add_lamp:
+ * A lamp: emission 15 only while state bit 0 is set (mask 1, value 1). */
+static guint16
+add_lamp (Scene *s)
+{
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (s->world);
+	guint16 lamp = lrg_voxel_block_registry_add (reg, "lamp", NULL);
+
+	lrg_voxel_block_registry_set_emission (reg, lamp, 15);
+	lrg_voxel_block_registry_set_emission_state (reg, lamp, 0x1, 0x1);
+	return lamp;
+}
+
+/* state_handler_connected:
+ * Whether anything listens to the world's voxel-state-changed. */
+static gboolean
+state_handler_connected (LrgVoxelWorld *world)
+{
+	return g_signal_has_handler_pending (world, g_signal_lookup ("voxel-state-changed", LRG_TYPE_VOXEL_WORLD),
+	                                     0, TRUE);
+}
+
+/* emitter_count:
+ * How many emitters lighting knows of (state-aware). */
+static guint
+emitter_count (LrgVoxelLighting *light)
+{
+	LrgVoxelLightingStats st;
+
+	lrg_voxel_lighting_get_stats (light, &st);
+	return st.emitters;
+}
+
+/* assert_lamp_light:
+ * The lamp at (31, 11, 11) of the sealed tunnel: 15 in its cell and
+ * falling off one level per step both ways (across the chunk border), or
+ * all dark. */
+static void
+assert_lamp_light (LrgVoxelWorld *world,
+                   gboolean       lit)
+{
+	gint d;
+
+	g_assert_cmpuint (blk (world, 31, 11, 11), ==, lit ? 15 : 0);
+	for (d = 1; d <= 16; d++)
+	{
+		guint want = (lit && d < 15) ? (guint) (15 - d) : 0;
+
+		g_assert_cmpuint (blk (world, 31 + d, 11, 11), ==, want);
+		g_assert_cmpuint (blk (world, 31 - d, 11, 11), ==, want);
+	}
+}
+
+/* run_state_emission:
+ * A lamp in a sealed tunnel is dark in state 0, lit in state 1 (its
+ * neighbours 14, 13, ...), dark again in state 0; other state bits do
+ * not relight; set_voxel_full() places it lit and set_voxel() resets it
+ * dark; a torch (no condition) ignores its state; the emitters follow;
+ * the result equals relighting from scratch. On the world's thread or
+ * the light thread. */
+static void
+run_state_emission (gboolean threaded)
+{
+	Scene s;
+	g_autoptr(LrgVoxelLighting)  light = NULL;
+	g_autoptr(LrgVoxelEditBatch) b = lrg_voxel_edit_batch_new ();
+	g_autoptr(GArray)            near = NULL;
+	guint16 lamp;
+
+	scene_init (&s);
+	load_box (s.world, 0, 1, 0, 0, 0, 0);
+	/* no conditional block yet: nothing listens to state changes */
+	light = lrg_voxel_lighting_new (s.world);
+	g_assert_false (state_handler_connected (s.world));
+	lamp = add_lamp (&s);
+	lrg_voxel_edit_batch_fill_box (b, 0, 0, 0, 63, 31, 31, s.stone);
+	lrg_voxel_edit_batch_fill_box (b, 1, 10, 10, 62, 12, 12, LRG_VOXEL_AIR);
+	lrg_voxel_edit_batch_set (b, 31, 11, 11, lamp);
+	lrg_voxel_edit_batch_fill_box (b, 2, 20, 20, 10, 20, 20, LRG_VOXEL_AIR);
+	lrg_voxel_edit_batch_set (b, 5, 20, 20, s.torch);
+	g_object_unref (lrg_voxel_edit_batch_apply (b, s.world));
+	if (threaded)
+		lrg_voxel_lighting_set_threaded (light, TRUE);
+	lrg_voxel_lighting_light_all (light);
+	/* the lamp's edit refreshed the tables: now the signal is followed */
+	g_assert_true (state_handler_connected (s.world));
+
+	/* state 0: dark; one torch emits */
+	assert_lamp_light (s.world, FALSE);
+	g_assert_cmpuint (emitter_count (light), ==, 1);
+
+	/* lit */
+	g_assert_cmpuint (lrg_voxel_world_set_state (s.world, 31, 11, 11, 1), ==, 0);
+	lrg_voxel_lighting_light_all (light);
+	assert_lamp_light (s.world, TRUE);
+	g_assert_cmpuint (emitter_count (light), ==, 2);
+	near = lrg_voxel_lighting_get_emitters (light, 31.5, 11.5, 11.5, 2.0, 4);
+	g_assert_cmpuint (near->len, ==, 1);
+	g_assert_cmpuint (g_array_index (near, LrgVoxelEmitter, 0).id, ==, lamp);
+	g_assert_cmpuint (g_array_index (near, LrgVoxelEmitter, 0).level, ==, 15);
+
+	/* other bits, still lit: nothing to relight */
+	lrg_voxel_world_set_state (s.world, 31, 11, 11, 0x0f01);
+	if (!threaded)
+		g_assert_true (lrg_voxel_lighting_is_idle (light));
+	lrg_voxel_lighting_light_all (light);
+	assert_lamp_light (s.world, TRUE);
+
+	/* dark again */
+	lrg_voxel_world_set_state (s.world, 31, 11, 11, 0x0f00);
+	lrg_voxel_lighting_light_all (light);
+	assert_lamp_light (s.world, FALSE);
+	g_assert_cmpuint (emitter_count (light), ==, 1);
+	g_clear_pointer (&near, g_array_unref);
+	near = lrg_voxel_lighting_get_emitters (light, 31.5, 11.5, 11.5, 2.0, 4);
+	g_assert_cmpuint (near->len, ==, 0);
+
+	/* placed lit in one write (id and state), then overwritten: state 0 */
+	lrg_voxel_world_set_voxel (s.world, 31, 11, 11, LRG_VOXEL_AIR);
+	lrg_voxel_lighting_light_all (light);
+	lrg_voxel_world_set_voxel_full (s.world, 31, 11, 11, lamp, 1);
+	lrg_voxel_lighting_light_all (light);
+	assert_lamp_light (s.world, TRUE);
+	g_assert_cmpuint (emitter_count (light), ==, 2);
+	lrg_voxel_world_set_voxel (s.world, 31, 11, 11, lamp);
+	lrg_voxel_lighting_light_all (light);
+	assert_lamp_light (s.world, FALSE);
+	g_assert_cmpuint (emitter_count (light), ==, 1);
+
+	/* a block without a condition: its state changes nothing, and costs
+	 * no relight (the queues stay empty) */
+	g_assert_cmpuint (blk (s.world, 6, 20, 20), ==, 13);
+	lrg_voxel_world_set_state (s.world, 5, 20, 20, 1);
+	if (!threaded)
+		g_assert_true (lrg_voxel_lighting_is_idle (light));
+	lrg_voxel_world_set_state (s.world, 5, 20, 20, 0);
+	lrg_voxel_lighting_light_all (light);
+	g_assert_cmpuint (blk (s.world, 5, 20, 20), ==, 14);
+	g_assert_cmpuint (blk (s.world, 6, 20, 20), ==, 13);
+	g_assert_cmpuint (emitter_count (light), ==, 1);
+
+	/* lit again, then compared with lighting from scratch */
+	lrg_voxel_world_set_state (s.world, 31, 11, 11, 1);
+	lrg_voxel_lighting_light_all (light);
+	{
+		g_autoptr(GByteArray) incremental = light_snapshot (s.world);
+		g_autoptr(GByteArray) scratch = NULL;
+
+		lrg_voxel_lighting_relight_all (light);
+		lrg_voxel_lighting_light_all (light);
+		scratch = light_snapshot (s.world);
+		g_assert_cmpmem (incremental->data, incremental->len, scratch->data, scratch->len);
+		assert_lamp_light (s.world, TRUE);
+		g_assert_cmpuint (emitter_count (light), ==, 2);
+	}
+
+	/* without a conditional block left, the handler goes again */
+	lrg_voxel_block_registry_set_emission_state (lrg_voxel_world_get_registry (s.world), lamp, 0, 0);
+	lrg_voxel_lighting_update (light);
+	g_assert_false (state_handler_connected (s.world));
+	g_clear_object (&light);
+	scene_clear (&s);
+}
+
+static void
+test_state_emission (void)
+{
+	run_state_emission (FALSE);
+}
+
+static void
+test_state_emission_threaded (void)
+{
+	run_state_emission (TRUE);
+}
+
+/* test_state_emission_uniform:
+ * Chunks of one id that may emit skip the uniform fast path and read the
+ * states: a chunk of lamps in state 0 is dark, one inserted with every
+ * state 1 is lit throughout, a chunk of "lit unless bit 0" lamps in
+ * state 0 glows, and one lamp lit inside the dark chunk spreads. */
+static void
+test_state_emission_uniform (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelLighting) light = NULL;
+	g_autoptr(LrgVoxelChunk)    dark = NULL;
+	g_autoptr(LrgVoxelChunk)    lit = NULL;
+	g_autoptr(LrgVoxelChunk)    unless = NULL;
+	g_autofree guint16         *states = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
+	LrgVoxelBlockRegistry      *reg;
+	guint16                     lamp;
+	guint16                     lamp_unless;
+	guint16                     uniform = 0;
+	guint                       i;
+
+	scene_init (&s);
+	reg = lrg_voxel_world_get_registry (s.world);
+	lamp = add_lamp (&s);
+	/* see-through lamps, so light spreads through the chunks */
+	lrg_voxel_block_registry_set_light_opacity (reg, lamp, 0);
+	lamp_unless = lrg_voxel_block_registry_add (reg, "lamp_unless", NULL);
+	lrg_voxel_block_registry_set_light_opacity (reg, lamp_unless, 0);
+	lrg_voxel_block_registry_set_emission (reg, lamp_unless, 12);
+	lrg_voxel_block_registry_set_emission_state (reg, lamp_unless, 0x1, 0x0);
+	light = lrg_voxel_lighting_new (s.world);
+	lrg_voxel_lighting_set_open_sky (light, FALSE);
+
+	dark = lrg_voxel_chunk_new_uniform (lamp);
+	lit = lrg_voxel_chunk_new_uniform (lamp);
+	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
+		states[i] = 1;
+	lrg_voxel_chunk_set_states (lit, states);
+	g_assert_true (lrg_voxel_chunk_is_uniform (lit, &uniform));
+	g_assert_cmpuint (uniform, ==, lamp);
+	unless = lrg_voxel_chunk_new_uniform (lamp_unless);
+	/* far apart: no light crosses between them */
+	lrg_voxel_world_insert_chunk (s.world, 0, 0, 0, dark);
+	lrg_voxel_world_insert_chunk (s.world, 4, 0, 0, lit);
+	lrg_voxel_world_insert_chunk (s.world, 8, 0, 0, unless);
+	lrg_voxel_lighting_light_all (light);
+
+	g_assert_cmpuint (blk (s.world, 5, 5, 5), ==, 0);
+	g_assert_cmpuint (blk (s.world, 31, 31, 31), ==, 0);
+	g_assert_cmpuint (blk (s.world, 128 + 5, 5, 5), ==, 15);
+	g_assert_cmpuint (blk (s.world, 128 + 31, 0, 31), ==, 15);
+	g_assert_cmpuint (blk (s.world, 256 + 16, 16, 16), ==, 12);
+	g_assert_cmpuint (emitter_count (light), ==, 2 * LRG_VOXEL_CHUNK_VOLUME);
+
+	/* one lamp lit in the dark chunk */
+	lrg_voxel_world_set_state (s.world, 16, 16, 16, 1);
+	lrg_voxel_lighting_light_all (light);
+	g_assert_cmpuint (blk (s.world, 16, 16, 16), ==, 15);
+	g_assert_cmpuint (blk (s.world, 17, 16, 16), ==, 14);
+	g_assert_cmpuint (blk (s.world, 16, 13, 16), ==, 12);
+	g_assert_cmpuint (blk (s.world, 0, 16, 16), ==, 0);
+	/* and a "lit unless" lamp switched off goes dark */
+	lrg_voxel_world_set_state (s.world, 256 + 16, 16, 16, 1);
+	lrg_voxel_lighting_light_all (light);
+	g_assert_cmpuint (blk (s.world, 256 + 16, 16, 16), ==, 11);
+	g_assert_cmpuint (emitter_count (light), ==, 2 * LRG_VOXEL_CHUNK_VOLUME);
+	g_clear_object (&light);
+	scene_clear (&s);
+}
+
+/* test_state_emission_threaded_random:
+ * Random lamps, torches and stone, and random lamp switching, lit on the
+ * world's thread and on the light thread, match each other and lighting
+ * from scratch round after round. */
+static void
+test_state_emission_threaded_random (void)
+{
+	Scene a;
+	Scene b;
+	g_autoptr(GRand)  rand = g_rand_new_with_seed (29);
+	g_autoptr(GArray) lamps = g_array_new (FALSE, FALSE, sizeof (gint)); /* x, y, z per lamp */
+	guint16 lamp;
+	guint   switched = 0;
+	guint round;
+
+	scene_init (&a);
+	scene_init (&b);
+	lamp = add_lamp (&a);
+	g_assert_cmpuint (add_lamp (&b), ==, lamp);
+	random_scene (&a, 5, FALSE);
+	random_scene (&b, 5, FALSE);
+	{
+		g_autoptr(LrgVoxelLighting) sync = lrg_voxel_lighting_new (a.world);
+		g_autoptr(LrgVoxelLighting) thr = lrg_voxel_lighting_new (b.world);
+
+		lrg_voxel_lighting_set_threaded (thr, TRUE);
+		lrg_voxel_lighting_light_all (sync);
+		lrg_voxel_lighting_light_all (thr);
+		for (round = 0; round < 5; round++)
+		{
+			guint i;
+
+			for (i = 0; i < 80; i++)
+			{
+				gint  x = g_rand_int_range (rand, 0, 64);
+				gint  y = g_rand_int_range (rand, -10, 40);
+				gint  z = g_rand_int_range (rand, 0, 64);
+				guint k = (guint) g_rand_int_range (rand, 0, 10);
+
+				if (k < 4)
+				{
+					guint16 st = (guint16) g_rand_int_range (rand, 0, 4);
+
+					/* switch a lamp placed earlier (or whatever replaced
+					 * it), or now and then any cell: only lamps relight */
+					if (lamps->len > 0 && k > 0)
+					{
+						guint j = 3 * (guint) g_rand_int_range (rand, 0, (gint32) (lamps->len / 3));
+
+						x = g_array_index (lamps, gint, j);
+						y = g_array_index (lamps, gint, j + 1);
+						z = g_array_index (lamps, gint, j + 2);
+						if (lrg_voxel_world_get_voxel (a.world, x, y, z) == lamp &&
+						    (lrg_voxel_world_get_state (a.world, x, y, z) & 1) != (st & 1))
+							switched++;
+					}
+					lrg_voxel_world_set_state (a.world, x, y, z, st);
+					lrg_voxel_world_set_state (b.world, x, y, z, st);
+				}
+				else
+				{
+					guint16 id = (k < 6) ? LRG_VOXEL_AIR : (k < 8) ? lamp : (k < 9) ? a.torch : a.stone;
+					guint16 st = (guint16) g_rand_int_range (rand, 0, 2);
+
+					lrg_voxel_world_set_voxel_full (a.world, x, y, z, id, st);
+					lrg_voxel_world_set_voxel_full (b.world, x, y, z, id, st);
+					if (id == lamp)
+					{
+						gint p[3] = { x, y, z };
+
+						g_array_append_vals (lamps, p, 3);
+					}
+				}
+				if (i % 10 == 0)
+					lrg_voxel_lighting_update (thr);
+			}
+			lrg_voxel_lighting_light_all (sync);
+			lrg_voxel_lighting_light_all (thr);
+			{
+				g_autoptr(GByteArray) la = light_snapshot (a.world);
+				g_autoptr(GByteArray) lb = light_snapshot (b.world);
+				g_autoptr(GByteArray) scratch = NULL;
+
+				g_assert_cmpmem (la->data, la->len, lb->data, lb->len);
+				g_assert_cmpuint (emitter_count (sync), ==, emitter_count (thr));
+				lrg_voxel_lighting_relight_all (sync);
+				lrg_voxel_lighting_light_all (sync);
+				scratch = light_snapshot (a.world);
+				g_assert_cmpmem (la->data, la->len, scratch->data, scratch->len);
+			}
+		}
+		/* the switching did happen */
+		g_assert_cmpuint (switched, >, 20);
+	}
+	scene_clear (&a);
+	scene_clear (&b);
+}
+
 static void
 test_streaming_lit (void)
 {
@@ -631,6 +980,10 @@ main (int   argc,
 	g_test_add_func ("/voxel/lighting/marks-dirty", test_marks_dirty);
 	g_test_add_func ("/voxel/lighting/emitters-and-light-set", test_emitters_and_light_set);
 	g_test_add_func ("/voxel/lighting/streaming-lit", test_streaming_lit);
+	g_test_add_func ("/voxel/lighting/state-emission", test_state_emission);
+	g_test_add_func ("/voxel/lighting/state-emission-threaded", test_state_emission_threaded);
+	g_test_add_func ("/voxel/lighting/state-emission-uniform", test_state_emission_uniform);
+	g_test_add_func ("/voxel/lighting/state-emission-threaded-random", test_state_emission_threaded_random);
 
 	return g_test_run ();
 }
