@@ -746,6 +746,27 @@ lrg_voxel_fluid_sim_take_chunk (LrgVoxelFluidSim *self,
 	return out;
 }
 
+GArray *
+lrg_voxel_fluid_sim_get_awake_chunks (LrgVoxelFluidSim *self)
+{
+	GArray *out;
+	guint   i;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_FLUID_SIM (self), NULL);
+
+	out = g_array_new (FALSE, FALSE, sizeof (gint));
+	for (i = 0; i <= self->chunk_awake.mask; i++)
+	{
+		gint c[3];
+
+		if (self->chunk_awake.keys[i] == EMPTY_KEY)
+			continue;
+		unpack_key (self->chunk_awake.keys[i], &c[0], &c[1], &c[2]);
+		g_array_append_vals (out, c, 3);
+	}
+	return out;
+}
+
 void
 lrg_voxel_fluid_sim_clear (LrgVoxelFluidSim *self)
 {

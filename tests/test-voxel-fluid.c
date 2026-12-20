@@ -762,6 +762,16 @@ test_fluid_take_chunk (Fixture       *f,
 	lrg_voxel_fluid_sim_wake_cell (f->sim, 0, 100000, 0);
 	g_assert_cmpuint (lrg_voxel_fluid_sim_get_awake_count (f->sim), ==, 3);
 
+	/* the chunks holding them: (0,0,0), (-1,-1,-1) and (1,0,0) */
+	{
+		g_autoptr(GArray) chunks = lrg_voxel_fluid_sim_get_awake_chunks (f->sim);
+		g_autoptr(GArray) none = NULL;
+
+		g_assert_cmpuint (chunks->len, ==, 9);
+		none = lrg_voxel_fluid_sim_take_chunk (f->sim, 5, 5, 5, FALSE);
+		g_assert_cmpuint (none->len, ==, 0);
+	}
+
 	/* saving keeps them awake */
 	kept = lrg_voxel_fluid_sim_take_chunk (f->sim, 0, 0, 0, FALSE);
 	g_assert_cmpuint (kept->len, ==, 3);
@@ -780,8 +790,18 @@ test_fluid_take_chunk (Fixture       *f,
 		                               g_array_index (taken, gint, i + 1), g_array_index (taken, gint, i + 2));
 	g_assert_true (lrg_voxel_fluid_sim_is_awake (other, -1, -1, -1));
 	g_assert_cmpuint (lrg_voxel_fluid_sim_get_awake_count (f->sim), ==, 2);
+	{
+		g_autoptr(GArray) chunks = lrg_voxel_fluid_sim_get_awake_chunks (f->sim);
+
+		g_assert_cmpuint (chunks->len, ==, 6);
+	}
 	lrg_voxel_fluid_sim_clear (f->sim);
 	g_assert_cmpuint (lrg_voxel_fluid_sim_get_awake_count (f->sim), ==, 0);
+	{
+		g_autoptr(GArray) chunks = lrg_voxel_fluid_sim_get_awake_chunks (f->sim);
+
+		g_assert_cmpuint (chunks->len, ==, 0);
+	}
 	/* many cells: the tables grow and removal keeps the rest findable */
 	for (i = 0; i < 2000; i++)
 		lrg_voxel_fluid_sim_wake_cell (f->sim, (gint) (i % 50), (gint) (i / 50), 7);

@@ -417,6 +417,24 @@ lrg_voxel_fluid_sim_take_chunk (LrgVoxelFluidSim *self,
                                 gboolean          remove);
 
 /**
+ * lrg_voxel_fluid_sim_get_awake_chunks:
+ * @self: a simulation
+ *
+ * The chunks holding awake cells (kept as counts, so this costs one entry
+ * per chunk, not per cell): a server saves these with the rest, so fluid
+ * still moving in a chunk nothing else changed keeps moving after a
+ * restart.
+ *
+ * Returns: (transfer full) (element-type gint): cx, cy, cz of each chunk,
+ *   three ints per chunk
+ *
+ * Since: 0.26
+ */
+LRG_AVAILABLE_IN_ALL
+GArray *
+lrg_voxel_fluid_sim_get_awake_chunks (LrgVoxelFluidSim *self);
+
+/**
  * lrg_voxel_fluid_sim_clear:
  * @self: a simulation
  *

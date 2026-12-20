@@ -120,7 +120,7 @@ for (i = 0; i < changes->len; i++)
 :PROPERTIES:
 :CUSTOM_ID: voxel-fluids-threads
 :END:
-A simulation reads and writes its world directly and keeps no copy of it, so it belongs to the thread that owns the world. A server that splits its world into shards (one world per thread) runs one simulation per shard. When a chunk moves to another shard, hand over its awake cells: =lrg_voxel_fluid_sim_take_chunk (sim, cx, cy, cz, TRUE)= returns them (x, y, z per cell) and puts them to sleep, =lrg_voxel_fluid_sim_wake_cell()= wakes each in the other simulation. To save the awake cells with a chunk, take them without removing (=FALSE=) and wake them again after loading. Fluid stops at a shard's edge until the shards merge.
+A simulation reads and writes its world directly and keeps no copy of it, so it belongs to the thread that owns the world. A server that splits its world into shards (one world per thread) runs one simulation per shard. When a chunk moves to another shard, hand over its awake cells: =lrg_voxel_fluid_sim_take_chunk (sim, cx, cy, cz, TRUE)= returns them (x, y, z per cell) and puts them to sleep, =lrg_voxel_fluid_sim_wake_cell()= wakes each in the other simulation. To save the awake cells with a chunk, take them without removing (=FALSE=) and wake them again after loading; =lrg_voxel_fluid_sim_get_awake_chunks()= lists the chunks that hold any, so they are saved even when nothing else in them changed. When a chunk arrives next to others (loaded, or moved in), wake the fluid along its faces: fluid there had stopped at what was an unloaded wall. Fluid stops at a shard's edge until the shards merge.
 
 *** Determinism
 :PROPERTIES:
