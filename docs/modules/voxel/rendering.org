@@ -222,6 +222,12 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
 | =drawn=, =culled= | chunk meshes drawn and chunks culled by the last =draw()= |
 | =meshed_last_update= | chunks meshed by the last =update()= |
 
+** Fluid emitters
+:PROPERTIES:
+:CUSTOM_ID: voxel-renderer-fluid-emitters
+:END:
+=lrg_voxel_renderer_collect_fluid_emitters()= (0.28) gathers the [[file:fluids.org::#voxel-fluids-emitters][fluid emitters]] the mesher stored with the full-detail chunk meshes the renderer holds, within a radius of a point, moved into voxel space (chunks too far for any of their emitters to be in range are skipped by their centre). =LrgVoxelFluidFx= reads them to play spray and ripples; see [[file:fluids.org::#voxel-fluids-fx][splashes and ripples]].
+
 ** Tests
 :PROPERTIES:
 :CUSTOM_ID: voxel-renderer-tests
@@ -235,6 +241,7 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
   - worker meshing: meshes identical to synchronous ones, edits while meshes are in flight, unloads, fewer and no workers, disposal with jobs in flight,
   - level of detail: levels by ring, a level-2 chunk with under a quarter of the triangles still spanning its chunk, re-levelling when the eye moves, off, and the same levels with workers; two layers of cross blocks left out at level 1 (0.23),
   - shadow sky culling (0.23): deep rock and a sealed cave are sky dark, rock under open air, a cliff by a sunlit pit, chunks next to unloaded ones or ones without light data are not, nothing without lighting, the same with workers and for level-of-detail meshes,
+  - fluid emitters (0.28): a waterfall's impact gathered in voxel space, a far chunk's moved by its corner, only those within the radius, none for a nonsense centre,
 - *GPU (hidden window, skipped without a display; run with =build-aux/xrun.sh=):*
   - a cube's pixel coverage,
   - frustum and distance culling,
@@ -245,6 +252,7 @@ The renderer tracks itself on the default =LrgPrewarm= queue (see [[file:../core
   - texture-array mode: the tile on a merged cube with the built-in shader and the light set's, an untextured block in its own colour through the white layer, and the atlas again once it is off,
   - visibility culling: a cave sealed in solid ground hidden from an eye above it (fewer triangles, culled chunks), drawn from inside it, everything drawn again with culling off, and reached through a chunk of opaque-mode cross blocks (0.23),
   - shadow sky culling: =draw_casters()= skips exactly the sealed cave's triangles and counts one more culled chunk,
+  - splashes and ripples (0.28): a ring's coverage from above, the same ring a thousand voxels out drawn around a render origin there, droplets, darker (not more) at night,
   - an 8x16 atlas: tile 100 on a cube and on cross blocks, in texture-array mode (129 layers) and atlas mode,
   - a cube one million voxels out drawn with the origin at its centre: the same pixels as at the world origin, a fractional origin with the camera moved along, culling in render space, the default origin back to world space, =foreach_mesh()= in render space.
 

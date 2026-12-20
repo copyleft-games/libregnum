@@ -1163,6 +1163,154 @@ test_fluid_scrolls (void)
 	g_rmdir (dir);
 }
 
+/* count_emitters:
+ * How many emitters of @kind @mesh holds; the last one in *@out. */
+static guint
+count_emitters (LrgVoxelMeshData          *mesh,
+                LrgVoxelFluidEmitterKind   kind,
+                LrgVoxelFluidEmitter      *out)
+{
+	const LrgVoxelFluidEmitter *list;
+	guint n = 0;
+	guint i;
+	guint found = 0;
+
+	list = lrg_voxel_mesh_data_get_fluid_emitters (mesh, &n);
+	for (i = 0; i < n; i++)
+		if (list[i].kind == kind)
+		{
+			found++;
+			if (out != NULL)
+				*out = list[i];
+		}
+	return found;
+}
+
+/* test_fluid_emitters:
+ * 0.28: the mesher records where fluid moves. A column falling onto
+ * stone ends in one impact at its foot, one falling into a pool in one
+ * splash at the pool's surface, one falling into the open in nothing; a
+ * surface running +X gives a flow at its mean height with its current;
+ * still fluid gives nothing. */
+static void
+test_fluid_emitters (void)
+{
+	g_autoptr(LrgVoxelWorld)    w = lrg_voxel_world_new ();
+	g_autoptr(LrgVoxelMesher)   m = NULL;
+	g_autoptr(LrgVoxelMeshData) o = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) t = lrg_voxel_mesh_data_new ();
+	LrgVoxelBlockRegistry *reg = lrg_voxel_world_get_registry (w);
+	LrgVoxelFluidParams p;
+	LrgVoxelFluidEmitter em;
+	guint16 stone;
+	guint16 water;
+	guint   n = 0;
+
+	stone = lrg_voxel_block_registry_add (reg, "stone", NULL);
+	water = lrg_voxel_block_registry_add (reg, "water", NULL);
+	lrg_voxel_block_registry_set_render_mode (reg, water, LRG_VOXEL_RENDER_LIQUID);
+	lrg_voxel_fluid_params_init (&p);
+	p.current = 1.25;
+	lrg_voxel_block_registry_set_fluid (reg, water, &p);
+
+	/* onto stone: two falling cells over (2, 4, 2) */
+	lrg_voxel_world_set_voxel (w, 2, 4, 2, stone);
+	lrg_voxel_world_set_voxel_full (w, 2, 5, 2, water,
+	                                lrg_voxel_fluid_state_new (800, LRG_VOXEL_FLUID_FLOW_DOWN, FALSE));
+	lrg_voxel_world_set_voxel_full (w, 2, 6, 2, water,
+	                                lrg_voxel_fluid_state_new (800, LRG_VOXEL_FLUID_FLOW_DOWN, FALSE));
+	/* into a full pool cell at (8, 4, 2) */
+	lrg_voxel_world_set_voxel_full (w, 8, 4, 2, water,
+	                                lrg_voxel_fluid_state_new (LRG_VOXEL_FLUID_FULL, LRG_VOXEL_FLUID_FLOW_NONE,
+	                                                           FALSE));
+	lrg_voxel_world_set_voxel_full (w, 8, 5, 2, water,
+	                                lrg_voxel_fluid_state_new (LRG_VOXEL_FLUID_FULL, LRG_VOXEL_FLUID_FLOW_DOWN,
+	                                                           FALSE));
+	/* into the open */
+	lrg_voxel_world_set_voxel_full (w, 12, 5, 2, water,
+	                                lrg_voxel_fluid_state_new (500, LRG_VOXEL_FLUID_FLOW_DOWN, FALSE));
+	/* running +X, and still */
+	lrg_voxel_world_set_voxel_full (w, 16, 1, 2, water,
+	                                lrg_voxel_fluid_state_new (600, LRG_VOXEL_FLUID_FLOW_POS_X, FALSE));
+	lrg_voxel_world_set_voxel_full (w, 20, 1, 2, water,
+	                                lrg_voxel_fluid_state_new (600, LRG_VOXEL_FLUID_FLOW_NONE, FALSE));
+	m = lrg_voxel_mesher_new (reg);
+	g_assert_true (lrg_voxel_mesher_mesh_chunk (m, w, 0, 0, 0, o, t));
+
+	/* the emitters go with the fluid's mesh (liquid: the transparent one) */
+	g_assert_null (lrg_voxel_mesh_data_get_fluid_emitters (o, NULL));
+	g_assert_nonnull (lrg_voxel_mesh_data_get_fluid_emitters (t, &n));
+	g_assert_cmpuint (n, ==, 3);
+
+	g_assert_cmpuint (count_emitters (t, LRG_VOXEL_FLUID_EMITTER_IMPACT, &em), ==, 1);
+	g_assert_cmpfloat (em.x, ==, 2.5);
+	g_assert_cmpfloat (em.y, ==, 5.0);
+	g_assert_cmpfloat (em.z, ==, 2.5);
+	g_assert_cmpuint (em.block, ==, water);
+	g_assert_cmpfloat (fabsf (em.strength - 0.8f), <, 1e-6f);
+
+	g_assert_cmpuint (count_emitters (t, LRG_VOXEL_FLUID_EMITTER_SPLASH, &em), ==, 1);
+	g_assert_cmpfloat (em.x, ==, 8.5);
+	g_assert_cmpfloat (fabs (em.y - 4.92), <, 1e-5);
+	g_assert_cmpfloat (em.strength, ==, 1.0f);
+
+	g_assert_cmpuint (count_emitters (t, LRG_VOXEL_FLUID_EMITTER_FLOW, &em), ==, 1);
+	g_assert_cmpfloat (em.x, ==, 16.5);
+	g_assert_cmpfloat (em.y, >, 1.0);
+	g_assert_cmpfloat (em.y, <, 1.7);
+	g_assert_cmpfloat (em.strength, ==, 1.25f);
+	g_assert_cmpfloat (em.flow_x, ==, 1.0f);
+	g_assert_cmpfloat (em.flow_z, ==, 0.0f);
+}
+
+/* test_mesh_data_emitters:
+ * Emitters are kept in order, move with append and transform, take part
+ * in the checksum (meshes without any keep theirs) and go with clear,
+ * and never make a mesh non-empty. */
+static void
+test_mesh_data_emitters (void)
+{
+	g_autoptr(LrgVoxelMeshData) a = lrg_voxel_mesh_data_new ();
+	g_autoptr(LrgVoxelMeshData) b = lrg_voxel_mesh_data_new ();
+	LrgVoxelFluidEmitter em;
+	const LrgVoxelFluidEmitter *list;
+	guint64 plain;
+	guint n = 99;
+
+	g_assert_null (lrg_voxel_mesh_data_get_fluid_emitters (a, &n));
+	g_assert_cmpuint (n, ==, 0);
+	plain = lrg_voxel_mesh_data_checksum (a);
+	memset (&em, 0, sizeof (em));
+	em.kind = LRG_VOXEL_FLUID_EMITTER_SPLASH;
+	em.block = 3;
+	em.x = 1.0;
+	em.y = 2.0;
+	em.z = 3.0;
+	em.strength = 0.5f;
+	lrg_voxel_mesh_data_add_fluid_emitter (a, &em);
+	g_assert_true (lrg_voxel_mesh_data_is_empty (a));
+	g_assert_cmpuint (lrg_voxel_mesh_data_checksum (a), !=, plain);
+
+	/* append moves them by the offset */
+	lrg_voxel_mesh_data_append (b, a, 10.0f, 0.0f, -1.0f);
+	list = lrg_voxel_mesh_data_get_fluid_emitters (b, &n);
+	g_assert_cmpuint (n, ==, 1);
+	g_assert_cmpfloat (list[0].x, ==, 11.0);
+	g_assert_cmpfloat (list[0].z, ==, 2.0);
+	g_assert_cmpuint (list[0].block, ==, 3);
+	g_assert_cmpuint (lrg_voxel_mesh_data_checksum (b), !=, lrg_voxel_mesh_data_checksum (a));
+
+	/* transform scales and moves them */
+	lrg_voxel_mesh_data_transform (a, 2.0f, 1.0f, 0.0f, 0.0f);
+	list = lrg_voxel_mesh_data_get_fluid_emitters (a, &n);
+	g_assert_cmpfloat (list[0].x, ==, 3.0);
+	g_assert_cmpfloat (list[0].y, ==, 4.0);
+
+	lrg_voxel_mesh_data_clear (a);
+	g_assert_null (lrg_voxel_mesh_data_get_fluid_emitters (a, NULL));
+	g_assert_cmpuint (lrg_voxel_mesh_data_checksum (a), ==, plain);
+}
+
 /* test_mesh_data_layers:
  * Layers appear with the first layered vertex (earlier ones read 0),
  * survive append (padding unlayered parts) and split, and change the
@@ -1455,6 +1603,8 @@ main (int   argc,
 	g_test_add_func ("/voxel/mesher/mesh-data-layers", test_mesh_data_layers);
 	g_test_add_func ("/voxel/mesher/mesh-data-scrolls", test_mesh_data_scrolls);
 	g_test_add_func ("/voxel/mesher/fluid-scrolls", test_fluid_scrolls);
+	g_test_add_func ("/voxel/mesher/fluid-emitters", test_fluid_emitters);
+	g_test_add_func ("/voxel/mesher/mesh-data-emitters", test_mesh_data_emitters);
 	g_test_add_func ("/voxel/mesher/smooth-sphere", test_smooth_sphere);
 	g_test_add_func ("/voxel/mesher/smooth-seams", test_smooth_seams);
 	g_test_add_func ("/voxel/mesher/smooth-and-blocky", test_smooth_and_blocky);

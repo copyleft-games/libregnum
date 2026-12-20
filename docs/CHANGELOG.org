@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-18T23:00:00-05:00
+#+updated: 2026-12-19T12:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,18 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.28.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-28-0
+:END:
+Splashes and ripples where fluid moves ([[file:modules/voxel/fluids.org::#voxel-fluids-fx][fluids]]).
+
+- *Emitters*: =LrgVoxelFluidEmitter= (boxed; =lrg_voxel_fluid_emitter_copy()=, =free()=) and =LrgVoxelFluidEmitterKind= (=SPLASH=, =IMPACT=, =FLOW=). The mesher records them in a fluid's mesh: the foot of a falling column and running surfaces (=lrg_voxel_mesh_data_add_fluid_emitter()=, =get_fluid_emitters()=; append, transform, clear and the checksum keep them, meshes without any hash as before).
+- *Renderer*: =lrg_voxel_renderer_collect_fluid_emitters()= gathers those within a radius, in voxel space, from full-detail meshes.
+- *=LrgVoxelFluidFx=*: spray and surface rings. Ambient emitters near the eye play by themselves (a waterfall's foot sprays and rings, running surfaces ring and the rings drift with the current); =splash()= and =ripple()= for game events; droplets with gravity and drag that die in solids or under a surface (sometimes leaving a ring) and pass through falling columns; caps, range, seed, daylight shading (glowing fluids at full brightness), a paused update, =clear()=; drawn through rlgl's batch in render space.
+- *Tests*: =tests/test-voxel-fluid-fx.c= (8 cases), =/voxel/mesher/fluid-emitters=, =/voxel/mesher/mesh-data-emitters=, =/voxel/render/fluid-emitters=, =/voxel/render/gpu-fluid-fx=.
+- graylib 0.28.0 (version lockstep).
 
 ** 0.27.0
 :PROPERTIES:

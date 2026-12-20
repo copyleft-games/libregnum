@@ -33,6 +33,7 @@ struct _LrgVoxelMeshData
 	GArray  *indices;     /* guint32 */
 	GArray  *layers;      /* gfloat x1, NULL until a layered vertex */
 	GArray  *scrolls;     /* gfloat x1 (0.27), NULL until a scrolled vertex */
+	GArray  *emitters;    /* LrgVoxelFluidEmitter (0.28), NULL until one is added */
 };
 
 G_DEFINE_FINAL_TYPE (LrgVoxelMeshData, lrg_voxel_mesh_data, G_TYPE_OBJECT)
@@ -49,6 +50,7 @@ lrg_voxel_mesh_data_finalize (GObject *object)
 	g_array_unref (self->indices);
 	g_clear_pointer (&self->layers, g_array_unref);
 	g_clear_pointer (&self->scrolls, g_array_unref);
+	g_clear_pointer (&self->emitters, g_array_unref);
 
 	G_OBJECT_CLASS (lrg_voxel_mesh_data_parent_class)->finalize (object);
 }
@@ -87,6 +89,7 @@ lrg_voxel_mesh_data_clear (LrgVoxelMeshData *self)
 	g_array_set_size (self->indices, 0);
 	g_clear_pointer (&self->layers, g_array_unref);
 	g_clear_pointer (&self->scrolls, g_array_unref);
+	g_clear_pointer (&self->emitters, g_array_unref);
 }
 
 gboolean
@@ -311,6 +314,33 @@ lrg_voxel_mesh_data_get_scrolls (LrgVoxelMeshData *self,
 	return (self->scrolls != NULL) ? (const gfloat *) self->scrolls->data : NULL;
 }
 
+void
+lrg_voxel_mesh_data_add_fluid_emitter (LrgVoxelMeshData           *self,
+                                       const LrgVoxelFluidEmitter *emitter)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESH_DATA (self));
+	g_return_if_fail (emitter != NULL);
+
+	if (self->emitters == NULL)
+		self->emitters = g_array_new (FALSE, FALSE, sizeof (LrgVoxelFluidEmitter));
+	g_array_append_vals (self->emitters, emitter, 1);
+}
+
+const LrgVoxelFluidEmitter *
+lrg_voxel_mesh_data_get_fluid_emitters (LrgVoxelMeshData *self,
+                                        guint            *out_n)
+{
+	if (out_n != NULL)
+		*out_n = 0;
+	g_return_val_if_fail (LRG_IS_VOXEL_MESH_DATA (self), NULL);
+
+	if (self->emitters == NULL || self->emitters->len == 0)
+		return NULL;
+	if (out_n != NULL)
+		*out_n = self->emitters->len;
+	return (const LrgVoxelFluidEmitter *) self->emitters->data;
+}
+
 gboolean
 lrg_voxel_mesh_data_has_scrolls (LrgVoxelMeshData *self)
 {
@@ -411,6 +441,19 @@ lrg_voxel_mesh_data_append (LrgVoxelMeshData *self,
 	g_array_append_vals (self->indices, other->indices->data, other->indices->len);
 	for (i = first; i < self->indices->len; i++)
 		g_array_index (self->indices, guint32, i) += base;
+	/* 0.28: emitters move with the vertices */
+	if (other->emitters != NULL)
+	{
+		for (i = 0; i < other->emitters->len; i++)
+		{
+			LrgVoxelFluidEmitter em = g_array_index (other->emitters, LrgVoxelFluidEmitter, i);
+
+			em.x += dx;
+			em.y += dy;
+			em.z += dz;
+			lrg_voxel_mesh_data_add_fluid_emitter (self, &em);
+		}
+	}
 }
 
 void
@@ -432,6 +475,17 @@ lrg_voxel_mesh_data_transform (LrgVoxelMeshData *self,
 		p[0] = p[0] * scale + dx;
 		p[1] = p[1] * scale + dy;
 		p[2] = p[2] * scale + dz;
+	}
+	if (self->emitters != NULL)
+	{
+		for (i = 0; i < self->emitters->len; i++)
+		{
+			LrgVoxelFluidEmitter *em = &g_array_index (self->emitters, LrgVoxelFluidEmitter, i);
+
+			em->x = em->x * scale + dx;
+			em->y = em->y * scale + dy;
+			em->z = em->z * scale + dz;
+		}
 	}
 }
 
@@ -483,6 +537,22 @@ lrg_voxel_mesh_data_checksum (LrgVoxelMeshData *self)
 	/* and unscrolled ones the checksums they had before 0.27 */
 	if (self->scrolls != NULL)
 		h = lrg_voxel_fnv64 (h, self->scrolls->data, self->scrolls->len * sizeof (gfloat));
+	/* 0.28: emitters, field by field (the struct has padding) */
+	if (self->emitters != NULL)
+	{
+		guint i;
+
+		for (i = 0; i < self->emitters->len; i++)
+		{
+			const LrgVoxelFluidEmitter *em = &g_array_index (self->emitters, LrgVoxelFluidEmitter, i);
+			guint32 kind = (guint32) em->kind;
+
+			h = lrg_voxel_fnv64 (h, &kind, sizeof (kind));
+			h = lrg_voxel_fnv64 (h, &em->block, sizeof (em->block));
+			h = lrg_voxel_fnv64 (h, &em->x, sizeof (gdouble) * 3);
+			h = lrg_voxel_fnv64 (h, &em->strength, sizeof (gfloat) * 3);
+		}
+	}
 	return h;
 }
 

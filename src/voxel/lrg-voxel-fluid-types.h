@@ -271,4 +271,96 @@ lrg_voxel_fluid_params_validate (const LrgVoxelFluidParams  *params,
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgVoxelFluidParams, lrg_voxel_fluid_params_free)
 
+/* ==========================================================================
+ * Surface effect emitters (0.28)
+ * ========================================================================== */
+
+/**
+ * LrgVoxelFluidEmitterKind:
+ * @LRG_VOXEL_FLUID_EMITTER_SPLASH: falling fluid lands in a body of fluid:
+ *   spray and rings
+ * @LRG_VOXEL_FLUID_EMITTER_IMPACT: falling fluid lands on a solid block:
+ *   spray only
+ * @LRG_VOXEL_FLUID_EMITTER_FLOW: a surface running sideways: rings that
+ *   drift with the current
+ *
+ * What a #LrgVoxelFluidEmitter makes.
+ *
+ * Since: 0.28
+ */
+typedef enum
+{
+	LRG_VOXEL_FLUID_EMITTER_SPLASH,
+	LRG_VOXEL_FLUID_EMITTER_IMPACT,
+	LRG_VOXEL_FLUID_EMITTER_FLOW
+} LrgVoxelFluidEmitterKind;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_voxel_fluid_emitter_kind_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_VOXEL_FLUID_EMITTER_KIND (lrg_voxel_fluid_emitter_kind_get_type ())
+
+/**
+ * LrgVoxelFluidEmitter:
+ * @kind: what it makes
+ * @block: the fluid's block
+ * @x: X of the point (chunk-local in mesh data, voxel space otherwise)
+ * @y: Y of the surface (or the floor) the fluid strikes
+ * @z: Z of the point
+ * @strength: how much fluid is moving: the falling cell's amount over a
+ *   full cell (0 .. 1) for splashes and impacts, the fluid's current for
+ *   flows
+ * @flow_x: X of the way a flow runs (-1, 0 or 1)
+ * @flow_z: Z of the way a flow runs (-1, 0 or 1)
+ *
+ * A place where moving fluid shows: the mesher finds them while it builds
+ * a chunk's fluid surfaces (lrg_voxel_mesh_data_get_fluid_emitters()), the
+ * renderer gathers the ones near a point
+ * (lrg_voxel_renderer_collect_fluid_emitters()) and #LrgVoxelFluidFx
+ * turns them into spray and ripples.
+ *
+ * Since: 0.28
+ */
+typedef struct
+{
+	LrgVoxelFluidEmitterKind kind;
+	guint16                  block;
+	gdouble                  x;
+	gdouble                  y;
+	gdouble                  z;
+	gfloat                   strength;
+	gfloat                   flow_x;
+	gfloat                   flow_z;
+} LrgVoxelFluidEmitter;
+
+#define LRG_TYPE_VOXEL_FLUID_EMITTER (lrg_voxel_fluid_emitter_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_voxel_fluid_emitter_get_type (void) G_GNUC_CONST;
+
+/**
+ * lrg_voxel_fluid_emitter_copy:
+ * @emitter: an emitter
+ *
+ * Returns: (transfer full): a copy of @emitter
+ *
+ * Since: 0.28
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelFluidEmitter *
+lrg_voxel_fluid_emitter_copy (const LrgVoxelFluidEmitter *emitter);
+
+/**
+ * lrg_voxel_fluid_emitter_free:
+ * @emitter: (nullable): an emitter from lrg_voxel_fluid_emitter_copy()
+ *
+ * Frees an emitter.
+ *
+ * Since: 0.28
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_fluid_emitter_free (LrgVoxelFluidEmitter *emitter);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgVoxelFluidEmitter, lrg_voxel_fluid_emitter_free)
+
 G_END_DECLS
