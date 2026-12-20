@@ -795,6 +795,77 @@ test_fluid_take_chunk (Fixture       *f,
 		               ((i % 50) < 32 || (i / 50) >= 32));
 }
 
+/* review fixes: a tiny budget still reaches every cell (the queue is
+ * first come, first served, not by position), and a sealed box of
+ * overfull cells keeps every millibucket (inflows never exceed what a
+ * cell can hold, so clamping destroys nothing) */
+static void
+test_fluid_fair_and_conserved (Fixture       *f,
+                               gconstpointer  data)
+{
+	static const gint lo[3] = { 20, 1, 0 };
+	static const gint hi[3] = { 22, 3, 2 };
+	guint64 before;
+	guint   s;
+	gint    x;
+	gint    y;
+	gint    z;
+
+	(void) data;
+	basin (f, 0, 16, 0, 0, 3);
+	lrg_voxel_fluid_sim_set_max_cells (f->sim, 1);
+	/* puddles from low X to high X: the high ones must move too */
+	for (x = 0; x <= 16; x += 4)
+		put (f, x, 1, 0, f->water, 900);
+	for (s = 0; s < 400; s++)
+		lrg_voxel_fluid_sim_step (f->sim, NULL);
+	g_assert_cmpuint (amount_at (f, 16, 1, 0, f->water), <, 900);
+	g_assert_cmpuint (amount_at (f, 0, 1, 0, f->water), <, 900);
+	lrg_voxel_fluid_sim_set_max_cells (f->sim, 16384);
+
+	/* a sealed 3 x 3 x 3 box, every cell pressed full past full */
+	for (z = -1; z <= 3; z++)
+		for (y = 0; y <= 4; y++)
+			for (x = 19; x <= 23; x++)
+				lrg_voxel_world_set_voxel (f->world, x, y, z, f->stone);
+	for (z = 0; z <= 2; z++)
+		for (y = 1; y <= 3; y++)
+			for (x = 20; x <= 22; x++)
+				put (f, x, y, z, f->water, (guint) (3000 + 400 * ((x + y + z) % 3)));
+	before = lrg_voxel_fluid_sim_count_fluid (f->sim, f->water, lo, hi);
+	for (s = 0; s < 200; s++)
+		lrg_voxel_fluid_sim_step (f->sim, NULL);
+	g_assert_cmpuint (lrg_voxel_fluid_sim_count_fluid (f->sim, f->water, lo, hi), ==, before);
+	for (z = 0; z <= 2; z++)
+		for (y = 1; y <= 3; y++)
+			for (x = 20; x <= 22; x++)
+				g_assert_cmpuint (amount_at (f, x, y, z, f->water), <=, LRG_VOXEL_FLUID_MAX_AMOUNT);
+}
+
+/* a falling trickle is thin for swimmers (the mesher still draws a
+ * column), and absurd boxes are refused rather than walked */
+static void
+test_fluid_trickle_and_range (Fixture       *f,
+                              gconstpointer  data)
+{
+	LrgVoxelFluidSample s;
+	gdouble lo[3] = { 0.1, 5.0, 0.1 };
+	gdouble hi[3] = { 0.9, 6.0, 0.9 };
+	gdouble far_lo[3] = { -1e300, 0.0, 0.0 };
+	gdouble far_hi[3] = { 1e300, 1.0, 1.0 };
+
+	(void) data;
+	lrg_voxel_world_set_voxel_full (f->world, 0, 5, 0, f->water,
+	                                lrg_voxel_fluid_state_new (20, LRG_VOXEL_FLUID_FLOW_DOWN, FALSE));
+	g_assert_true (lrg_voxel_fluid_sample_box (f->world, lo, hi, &s));
+	g_assert_cmpfloat (s.fraction, <, 0.05);
+	g_assert_cmpuint (lrg_voxel_fluid_at_point (f->world, 0.5, 5.5, 0.5, NULL), ==, LRG_VOXEL_AIR);
+	g_assert_cmpuint (lrg_voxel_fluid_at_point (f->world, 0.5, 5.01, 0.5, NULL), ==, f->water);
+	g_assert_false (lrg_voxel_fluid_sample_box (f->world, far_lo, far_hi, &s));
+	g_assert_cmpuint (lrg_voxel_fluid_at_point (f->world, 1e300, 0.0, 0.0, NULL), ==, LRG_VOXEL_AIR);
+	g_assert_cmpuint (lrg_voxel_fluid_at_point (f->world, 0.0, -1e9, 0.0, NULL), ==, LRG_VOXEL_AIR);
+}
+
 /* run_scene:
  * A small scene from scratch; returns the world's checksum after it. */
 static guint64
@@ -982,6 +1053,10 @@ main (int   argc,
 	g_test_add ("/voxel/fluid/take-chunk", Fixture, NULL, fixture_set_up, test_fluid_take_chunk,
 	            fixture_tear_down);
 	g_test_add_func ("/voxel/fluid/deterministic", test_fluid_deterministic);
+	g_test_add ("/voxel/fluid/fair-and-conserved", Fixture, NULL, fixture_set_up, test_fluid_fair_and_conserved,
+	            fixture_tear_down);
+	g_test_add ("/voxel/fluid/trickle-and-range", Fixture, NULL, fixture_set_up, test_fluid_trickle_and_range,
+	            fixture_tear_down);
 	g_test_add ("/voxel/fluid/sample", Fixture, NULL, fixture_set_up, test_fluid_sample, fixture_tear_down);
 	g_test_add ("/voxel/fluid/mesh", Fixture, NULL, fixture_set_up, test_fluid_mesh, fixture_tear_down);
 

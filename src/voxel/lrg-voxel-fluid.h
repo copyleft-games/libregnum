@@ -150,9 +150,12 @@ lrg_voxel_fluid_sample_free (LrgVoxelFluidSample *sample);
  * @out: (out caller-allocates): what the box is immersed in
  *
  * Measures how much of a box lies under fluid, counting each cell's
- * fluid up to its surface (a cell with the same fluid above it, or a
- * falling one, is full height). Unloaded cells are dry. Any thread that
- * owns @world may call it.
+ * fluid up to its surface (full height under more of the same fluid,
+ * else as high as its amount: a falling trickle is thin, though the
+ * mesher draws it as a column). Unloaded cells are dry, as are boxes
+ * that are not finite or reach beyond the coordinates a simulation
+ * keys (X and Z +-8388000, Y +-32000). Any thread that owns @world may
+ * call it.
  *
  * Returns: whether any of the box is under fluid
  *
@@ -237,9 +240,12 @@ lrg_voxel_fluid_sim_get_world (LrgVoxelFluidSim *self);
  * @self: a simulation
  * @max_cells: the most cells one step updates (at least 1)
  *
- * Bounds a step's cost. Cells beyond the budget stay awake and run in a
- * later step (oldest first is not guaranteed; the order is by position),
- * so a flood slows down rather than stalling the caller. Default 16384.
+ * Bounds a step's cost: a step runs at most @max_cells cells and looks
+ * at no more than four times as many awake ones, and its pressure
+ * searches visit at most 32768 cells together. Awake cells wait in the
+ * order they woke, so under a flood bigger than the budget every cell
+ * still gets its turn; the flood slows down rather than stalling the
+ * caller. Default 16384.
  *
  * Since: 0.26
  */

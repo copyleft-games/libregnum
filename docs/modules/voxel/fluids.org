@@ -78,7 +78,7 @@ blocks:
 :END:
 =LrgVoxelFluidSim= updates only /awake/ cells. =lrg_voxel_fluid_sim_wake()= wakes a cell and its six neighbours: call it whenever a block changes next to fluid (dug, placed, poured, a chunk edited). A step that changes a cell wakes it and its neighbours for the next step; a cell where nothing moved falls asleep. Fluid at rest therefore costs nothing, whatever its size.
 
-A step (=lrg_voxel_fluid_sim_step()=) works on the awake cells of each fluid whose =interval= comes up, in position order, at most =max-cells= of them (=lrg_voxel_fluid_sim_set_max_cells()=, default 16384; the rest stay awake for later steps, so a flood slows down instead of stalling the caller):
+A step (=lrg_voxel_fluid_sim_step()=) works on the awake cells of each fluid whose =interval= comes up. Awake cells wait in a queue in the order they woke; a step looks at no more than four times =max-cells= of them and runs at most =max-cells= (=lrg_voxel_fluid_sim_set_max_cells()=, default 16384), and its pressure searches visit at most 32768 cells together. The rest wait their turn, so a flood bigger than the budget slows down evenly instead of stalling the caller or freezing one end of it. Within a step the cells run in position order:
 
 1. *Reactions* (=lrg_voxel_fluid_sim_add_reaction()=): a cell touching a fluid it reacts with turns into the product (a cell holding half or more) or the thin product (less; =LRG_VOXEL_AIR= makes it vanish) at once.
 2. *Layering*: a cell over a lighter fluid swaps with it; the heavy one falls, the light one rises.
@@ -87,6 +87,7 @@ A step (=lrg_voxel_fluid_sim_step()=) works on the awake cells of each fluid who
    - /pressure/: a surface cell resting on a full body of its fluid searches that body (breadth first, up to 4096 cells, once per body and step) for the lowest open or partly filled cells around it, and moves fluid straight to those more than 40 mB lower. This is hydrostatic pressure without simulating compression: the far arm of a U-bend fills to the same height, water bursts from a hole dug at the foot of a dam (the reservoir's surface drops), an air pocket under water floods. Because a full body never compresses, a generated ocean is already at rest;
    - /spreading/: each of the four side neighbours with less fluid takes =viscosity= x difference / 5, plus =momentum= x difference / 5 in the direction the cell already flows, never more than half the difference (the two would cross over); cells under =min_level= do not spread;
    - /overfull/: a cell holding more than full pushes the excess up, else to the sides, else down;
+   - no move is booked beyond what the receiving cell can still hold (4095 mB with the inflows already booked), so no fluid is ever lost to clamping;
    - /evaporation/: a thin, resting surface film loses =evaporation=.
 4. Each changed cell gets its new amount and the direction most of its inflow moved in (its flow, used for momentum, currents and the texture's direction); sources refill.
 
@@ -131,7 +132,7 @@ The simulation uses integers for amounts, visits cells in position order and kee
 :PROPERTIES:
 :CUSTOM_ID: voxel-fluids-sample
 :END:
-=lrg_voxel_fluid_sample_box()= measures what a box (a body) is immersed in, counting each fluid cell up to its surface (a cell with the same fluid above it, or a falling one, counts full height): the submerged volume and fraction, the volume-weighted density and viscosity, the current (each flowing cell carries its fluid's =current= in its flow direction; a falling column pulls down at twice that), the dominant fluid and the highest surface. A game derives buoyancy (=density x volume x g=), drag (=viscosity=) and the push of a stream from it. =lrg_voxel_fluid_at_point()= says whether a point (an eye) is under a surface.
+=lrg_voxel_fluid_sample_box()= measures what a box (a body) is immersed in, counting each fluid cell up to its surface (a cell with the same fluid above it, or a falling one, counts full height): the submerged volume and fraction, the volume-weighted density and viscosity, the current (each flowing cell carries its fluid's =current= in its flow direction; a falling column pulls down at twice that), the dominant fluid and the highest surface. A falling cell counts by its amount here (a trickle is thin to a swimmer, though the mesher draws it as a column), and boxes that are not finite or reach beyond the coordinates a simulation keys are dry. A game derives buoyancy (=density x volume x g=), drag (=viscosity=) and the push of a stream from it. =lrg_voxel_fluid_at_point()= says whether a point (an eye) is under a surface.
 
 #+begin_src c
 LrgVoxelFluidSample s;

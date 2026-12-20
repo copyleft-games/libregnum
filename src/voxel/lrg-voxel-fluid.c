@@ -75,6 +75,10 @@
 #define PRESSURE_SHARE  (250)    /* the most a surface cell moves per step */
 #define MOVE_MIN        (4)      /* mB of inflow that gives a cell a flow */
 #define DEFAULT_MAX     (16384)
+#define BODY_STEP_MAX   (32768)  /* cells all pressure searches of a step visit */
+#define SCAN_FACTOR     (4)      /* awake cells a step looks at per cell it may run */
+/* the largest coordinate a sample takes, per axis (inside the key range) */
+#define COORD_LIMIT(a)  (((a) == 1) ? 32000.0 : 8388000.0)
 
 static const gint side_dx[4] = { 1, -1, 0, 0 };
 static const gint side_dz[4] = { 0, 0, 1, -1 };
@@ -354,6 +358,7 @@ typedef struct
 typedef struct
 {
 	gint64  key;
+	gint    base;      /* the cell's amount of @fluid when the step began */
 	gint    delta;
 	guint16 fluid;
 	guint32 inflow[6];
@@ -385,7 +390,10 @@ struct _LrgVoxelFluidSim
 	LrgVoxelWorld *world;
 	guint          max_cells;
 	guint64        tick;
-	KeyMap         awake;
+	KeyMap         awake;      /* the awake set */
+	GArray        *queue;      /* gint64: awake keys in the order they woke (may hold stale ones) */
+	guint          queue_head; /* the next key to look at */
+	KeyMap         chunk_awake;/* chunk key -> awake cells in it */
 	guint32       *washable;   /* a bit per block id, or NULL */
 	GArray        *reactions;  /* Reaction */
 
@@ -395,7 +403,8 @@ struct _LrgVoxelFluidSim
 	KeyMap         handled;    /* cells a reaction or a swap took */
 	KeyMap         body_of;    /* full cell -> index into bodies */
 	GArray        *bodies;     /* Body */
-	GArray        *queue;      /* gint64 keys, the pressure search */
+	GArray        *search;     /* gint64 keys, the pressure search */
+	gint           search_left;/* cells the step's pressure searches may still visit */
 
 	/* the read cache of a step */
 	const LrgVoxelBlockEntry *blocks;
@@ -421,7 +430,9 @@ lrg_voxel_fluid_sim_finalize (GObject *object)
 	g_clear_pointer (&self->reactions, g_array_unref);
 	g_clear_pointer (&self->deltas, g_array_unref);
 	g_clear_pointer (&self->bodies, g_array_unref);
+	g_clear_pointer (&self->search, g_array_unref);
 	g_clear_pointer (&self->queue, g_array_unref);
+	map_free (&self->chunk_awake);
 
 	G_OBJECT_CLASS (lrg_voxel_fluid_sim_parent_class)->finalize (object);
 }
@@ -443,7 +454,9 @@ lrg_voxel_fluid_sim_init (LrgVoxelFluidSim *self)
 	self->reactions = g_array_new (FALSE, FALSE, sizeof (Reaction));
 	self->deltas = g_array_new (FALSE, FALSE, sizeof (Delta));
 	self->bodies = g_array_new (FALSE, FALSE, sizeof (Body));
+	self->search = g_array_new (FALSE, FALSE, sizeof (gint64));
 	self->queue = g_array_new (FALSE, FALSE, sizeof (gint64));
+	map_init (&self->chunk_awake);
 }
 
 LrgVoxelFluidSim *
@@ -544,7 +557,86 @@ lrg_voxel_fluid_sim_add_reaction (LrgVoxelFluidSim *self,
 	g_array_append_val (self->reactions, r);
 }
 
-/* wake_key:
+/* floor_div:
+ * Floor division by the chunk size, for negative coordinates too. */
+static inline gint
+floor_div (gint v)
+{
+	return (v >= 0) ? v / LRG_VOXEL_CHUNK_SIZE : -((-v + LRG_VOXEL_CHUNK_SIZE - 1) / LRG_VOXEL_CHUNK_SIZE);
+}
+
+/* chunk_key_of:
+ * The key of the chunk holding a cell's key. */
+static inline gint64
+chunk_key_of (gint64 key)
+{
+	gint x;
+	gint y;
+	gint z;
+
+	unpack_key (key, &x, &y, &z);
+	return pack_key (floor_div (x), floor_div (y), floor_div (z));
+}
+
+/* awake_add:
+ * Wakes a key: into the set, at the back of the queue, counted in its
+ * chunk. Waking an awake cell changes nothing (it keeps its place). */
+static void
+awake_add (LrgVoxelFluidSim *self,
+           gint64            key)
+{
+	gboolean created = FALSE;
+
+	map_insert (&self->awake, key, 0, &created);
+	if (!created)
+		return;
+	g_array_append_val (self->queue, key);
+	(*map_insert (&self->chunk_awake, chunk_key_of (key), 0, NULL))++;
+}
+
+/* awake_remove:
+ * Puts a key to sleep; its queue entry goes stale and is skipped. */
+static gboolean
+awake_remove (LrgVoxelFluidSim *self,
+              gint64            key)
+{
+	gint64  ck;
+	gint32 *n;
+
+	if (!map_remove (&self->awake, key))
+		return FALSE;
+	ck = chunk_key_of (key);
+	n = map_find (&self->chunk_awake, ck);
+	if (n != NULL && --(*n) <= 0)
+		map_remove (&self->chunk_awake, ck);
+	return TRUE;
+}
+
+/* queue_compact:
+ * Drops the queue entries already looked at, once they are the bulk of
+ * it; rebuilds it from the set when stale entries pile up (chunks taken
+ * away). */
+static void
+queue_compact (LrgVoxelFluidSim *self)
+{
+	if (self->queue_head > 1024 && self->queue_head * 2 > self->queue->len)
+	{
+		g_array_remove_range (self->queue, 0, self->queue_head);
+		self->queue_head = 0;
+	}
+	if (self->queue->len - self->queue_head > 2 * self->awake.count + 4096)
+	{
+		guint i;
+
+		g_array_set_size (self->queue, 0);
+		self->queue_head = 0;
+		for (i = 0; i <= self->awake.mask; i++)
+			if (self->awake.keys[i] != EMPTY_KEY)
+				g_array_append_val (self->queue, self->awake.keys[i]);
+	}
+}
+
+/* wake_one:
  * Adds one cell to the awake set. */
 static inline void
 wake_one (LrgVoxelFluidSim *self,
@@ -553,7 +645,7 @@ wake_one (LrgVoxelFluidSim *self,
           gint              z)
 {
 	if (key_in_range (x, y, z))
-		map_insert (&self->awake, pack_key (x, y, z), 0, NULL);
+		awake_add (self, pack_key (x, y, z));
 }
 
 static void
@@ -610,14 +702,6 @@ lrg_voxel_fluid_sim_get_awake_count (LrgVoxelFluidSim *self)
 	return self->awake.count;
 }
 
-/* floor_div:
- * Floor division by the chunk size, for negative coordinates too. */
-static inline gint
-floor_div (gint v)
-{
-	return (v >= 0) ? v / LRG_VOXEL_CHUNK_SIZE : -((-v + LRG_VOXEL_CHUNK_SIZE - 1) / LRG_VOXEL_CHUNK_SIZE);
-}
-
 GArray *
 lrg_voxel_fluid_sim_take_chunk (LrgVoxelFluidSim *self,
                                 gint              cx,
@@ -632,6 +716,9 @@ lrg_voxel_fluid_sim_take_chunk (LrgVoxelFluidSim *self,
 	g_return_val_if_fail (LRG_IS_VOXEL_FLUID_SIM (self), NULL);
 
 	out = g_array_new (FALSE, FALSE, sizeof (gint));
+	/* most chunks have nothing awake: answered without a scan */
+	if (!key_in_range (cx, cy, cz) || map_find (&self->chunk_awake, pack_key (cx, cy, cz)) == NULL)
+		return out;
 	keys = g_array_new (FALSE, FALSE, sizeof (gint64));
 	for (i = 0; i <= self->awake.mask; i++)
 	{
@@ -651,8 +738,11 @@ lrg_voxel_fluid_sim_take_chunk (LrgVoxelFluidSim *self,
 		g_array_append_val (keys, k);
 	}
 	if (remove)
+	{
 		for (i = 0; i < keys->len; i++)
-			map_remove (&self->awake, g_array_index (keys, gint64, i));
+			awake_remove (self, g_array_index (keys, gint64, i));
+		queue_compact (self);
+	}
 	return out;
 }
 
@@ -662,6 +752,9 @@ lrg_voxel_fluid_sim_clear (LrgVoxelFluidSim *self)
 	g_return_if_fail (LRG_IS_VOXEL_FLUID_SIM (self));
 
 	map_clear (&self->awake);
+	map_clear (&self->chunk_awake);
+	g_array_set_size (self->queue, 0);
+	self->queue_head = 0;
 }
 
 guint64
@@ -766,7 +859,8 @@ compare_keys (gconstpointer a,
 static Delta *
 delta_for (LrgVoxelFluidSim *self,
            gint64            key,
-           guint16           fluid)
+           guint16           fluid,
+           gint              base)
 {
 	gboolean created = FALSE;
 	gint32  *slot = map_insert (&self->overlay, key, (gint32) self->deltas->len, &created);
@@ -778,6 +872,7 @@ delta_for (LrgVoxelFluidSim *self,
 		memset (&d, 0, sizeof (d));
 		d.key = key;
 		d.fluid = fluid;
+		d.base = base;
 		g_array_append_val (self->deltas, d);
 	}
 	return &g_array_index (self->deltas, Delta, *slot);
@@ -805,24 +900,36 @@ may_receive (LrgVoxelFluidSim *self,
 }
 
 /* move:
- * Books @amount of @fluid moving from @from to @to in direction @flow
- * (NONE for upwards moves and pressure jumps). */
-static void
+ * Books up to @amount of @fluid moving from @from (holding @from_base at
+ * the start of the step) to @to (holding @to_base) in direction @flow
+ * (NONE for upwards moves and pressure jumps), never more than @to can
+ * still hold (LRG_VOXEL_FLUID_MAX_AMOUNT, inflows booked so far counted):
+ * fluid is never destroyed by clamping. Returns what was booked. */
+static gint
 move (LrgVoxelFluidSim  *self,
       gint64             from,
+      gint               from_base,
       gint64             to,
+      gint               to_base,
       guint16            fluid,
       gint               amount,
       LrgVoxelFluidFlow  flow)
 {
 	Delta *d;
+	gint   room;
 
 	if (amount <= 0)
-		return;
-	delta_for (self, from, fluid)->delta -= amount;
-	d = delta_for (self, to, fluid);
+		return 0;
+	d = delta_for (self, to, fluid, to_base);
+	room = MAX_AMOUNT - (d->base + d->delta);
+	amount = MIN (amount, room);
+	if (amount <= 0)
+		return 0;
 	d->delta += amount;
 	d->inflow[flow] += (guint32) amount;
+	/* last: creating the source's Delta may move the array */
+	delta_for (self, from, fluid, from_base)->delta -= amount;
+	return amount;
 }
 
 /* react:
@@ -973,17 +1080,20 @@ body_at (LrgVoxelFluidSim *self,
 		return (guint) *known;
 	memset (&body, 0, sizeof (body));
 	index = self->bodies->len;
-	g_array_set_size (self->queue, 0);
-	g_array_append_val (self->queue, start);
+	g_array_set_size (self->search, 0);
+	g_array_append_val (self->search, start);
 	map_insert (&self->body_of, start, (gint32) index, NULL);
-	while (head < self->queue->len && head < BODY_MAX_CELLS)
+	/* bounded per search and per step: a step's searches never cost more
+	 * than BODY_STEP_MAX cells, whatever the bodies */
+	while (head < self->search->len && head < BODY_MAX_CELLS && self->search_left > 0)
 	{
-		gint64 k = g_array_index (self->queue, gint64, head++);
+		gint64 k = g_array_index (self->search, gint64, head++);
 		gint   x;
 		gint   y;
 		gint   z;
 		guint  i;
 
+		self->search_left--;
 		unpack_key (k, &x, &y, &z);
 		for (i = 0; i < 6; i++)
 		{
@@ -1003,7 +1113,7 @@ body_at (LrgVoxelFluidSim *self,
 				if (map_find (&self->body_of, nk) == NULL)
 				{
 					map_insert (&self->body_of, nk, (gint32) index, NULL);
-					g_array_append_val (self->queue, nk);
+					g_array_append_val (self->search, nk);
 				}
 			}
 			else if (n.kind == CELL_OPEN || (n.kind == CELL_FLUID && n.id == fluid))
@@ -1066,8 +1176,7 @@ flow_cell (LrgVoxelFluidSim *self,
 			want = (gint) floor ((gdouble) want * p->viscosity * 4.0);
 		if (want < 1 && remaining > 0)
 			want = MIN (remaining, 1);
-		move (self, key, below_key, c->id, want, LRG_VOXEL_FLUID_FLOW_DOWN);
-		remaining -= want;
+		remaining -= move (self, key, c->amount, below_key, below.amount, c->id, want, LRG_VOXEL_FLUID_FLOW_DOWN);
 		fell = TRUE;
 	}
 
@@ -1105,8 +1214,8 @@ flow_cell (LrgVoxelFluidSim *self,
 				peek (self, tx, ty, tz, &tc);
 				if (!may_receive (self, &tc, t->key, c->id))
 					continue;
+				give = move (self, key, c->amount, t->key, tc.amount, c->id, give, t->flow);
 			}
-			move (self, key, t->key, c->id, give, t->flow);
 			t->taken += give;
 			remaining -= give;
 			level -= give;
@@ -1118,6 +1227,7 @@ flow_cell (LrgVoxelFluidSim *self,
 	if (remaining > 0 && remaining >= (gint) p->min_level)
 	{
 		gint    want[4] = { 0, 0, 0, 0 };
+		gint    nbase[4] = { 0, 0, 0, 0 };
 		gint64  nkey[4];
 		gint    total = 0;
 		guint   start = (guint) (self->tick & 3);
@@ -1134,6 +1244,7 @@ flow_cell (LrgVoxelFluidSim *self,
 			peek (self, x + side_dx[i], y, z + side_dz[i], &n);
 			if (!may_receive (self, &n, nkey[i], c->id))
 				continue;
+			nbase[i] = n.amount;
 			diff = remaining - n.amount;
 			if (diff <= 0)
 				continue;
@@ -1153,10 +1264,7 @@ flow_cell (LrgVoxelFluidSim *self,
 			guint i = (start + j) & 3;
 
 			if (want[i] >= 1)
-			{
-				move (self, key, nkey[i], c->id, want[i], side_flow[i]);
-				remaining -= want[i];
-			}
+				remaining -= move (self, key, c->amount, nkey[i], nbase[i], c->id, want[i], side_flow[i]);
 		}
 	}
 
@@ -1166,13 +1274,12 @@ flow_cell (LrgVoxelFluidSim *self,
 		gint excess = remaining - FULL;
 
 		if (may_receive (self, &above, above_key, c->id) && above.amount <= FULL)
-		{
-			move (self, key, above_key, c->id, excess, LRG_VOXEL_FLUID_FLOW_NONE);
-			remaining -= excess;
-		}
+			remaining -= move (self, key, c->amount, above_key, above.amount, c->id, excess,
+			                   LRG_VOXEL_FLUID_FLOW_NONE);
 		else
 		{
 			gint64 targets[5];
+			gint   bases[5];
 			guint  n_targets = 0;
 			guint  i;
 
@@ -1183,15 +1290,21 @@ flow_cell (LrgVoxelFluidSim *self,
 
 				peek (self, x + side_dx[i], y, z + side_dz[i], &n);
 				if (may_receive (self, &n, nk, c->id) && n.amount < remaining - 1)
+				{
+					bases[n_targets] = n.amount;
 					targets[n_targets++] = nk;
+				}
 			}
 			if (n_targets == 0 && may_receive (self, &below, below_key, c->id) && below.amount < remaining - 1)
+			{
+				bases[n_targets] = below.amount;
 				targets[n_targets++] = below_key;
+			}
 			for (i = 0; i < n_targets; i++)
 			{
 				gint share = excess / (gint) (n_targets - i);
 
-				move (self, key, targets[i], c->id, share, LRG_VOXEL_FLUID_FLOW_NONE);
+				share = move (self, key, c->amount, targets[i], bases[i], c->id, share, LRG_VOXEL_FLUID_FLOW_NONE);
 				excess -= share;
 				remaining -= share;
 			}
@@ -1205,7 +1318,7 @@ flow_cell (LrgVoxelFluidSim *self,
 	{
 		gint lost = MIN (remaining, (gint) p->evaporation);
 
-		delta_for (self, key, c->id)->delta -= lost;
+		delta_for (self, key, c->id, c->amount)->delta -= lost;
 	}
 }
 
@@ -1231,10 +1344,11 @@ guint
 lrg_voxel_fluid_sim_step (LrgVoxelFluidSim *self,
                           GArray           *changes)
 {
-	g_autoptr(GArray) keys = NULL;
 	g_autoptr(GArray) selected = NULL;
+	g_autoptr(GArray) deferred = NULL;
 	LrgVoxelBlockRegistry *registry;
 	guint n_changes = 0;
+	guint scan;
 	guint i;
 
 	g_return_val_if_fail (LRG_IS_VOXEL_FLUID_SIM (self), 0);
@@ -1248,36 +1362,41 @@ lrg_voxel_fluid_sim_step (LrgVoxelFluidSim *self,
 	self->blocks = lrg_voxel_block_registry_peek_entries (registry, &self->n_blocks);
 	self->cache_valid = FALSE;
 
-	/* the awake cells, in position order; the set restarts empty and
-	 * fills with what this step wakes (and what it defers) */
-	keys = g_array_sized_new (FALSE, FALSE, sizeof (gint64), self->awake.count);
-	for (i = 0; i <= self->awake.mask; i++)
-		if (self->awake.keys[i] != EMPTY_KEY)
-			g_array_append_val (keys, self->awake.keys[i]);
-	g_array_sort (keys, compare_keys);
-	map_clear (&self->awake);
-
-	/* keep the fluid cells whose interval comes up, within the budget */
+	/*
+	 * The awake cells in the order they woke (a queue, so every cell gets
+	 * its turn however large the flood): look at most max_cells x
+	 * SCAN_FACTOR of them and run at most max_cells. A cell whose fluid's
+	 * interval has not come up goes to the back again; one that is no
+	 * fluid any more sleeps. What this step wakes joins the back.
+	 */
 	selected = g_array_new (FALSE, FALSE, sizeof (gint64));
-	for (i = 0; i < keys->len; i++)
+	deferred = g_array_new (FALSE, FALSE, sizeof (gint64));
+	scan = MAX (self->max_cells * SCAN_FACTOR, 1024u);
+	while (self->queue_head < self->queue->len && scan > 0 && selected->len < self->max_cells)
 	{
-		gint64 k = g_array_index (keys, gint64, i);
+		gint64 k = g_array_index (self->queue, gint64, self->queue_head++);
 		gint   x;
 		gint   y;
 		gint   z;
 		Cell   c;
 
+		scan--;
+		if (!awake_remove (self, k))
+			continue;          /* stale: put to sleep since it was queued */
 		unpack_key (k, &x, &y, &z);
 		peek (self, x, y, z, &c);
 		if (c.kind != CELL_FLUID)
 			continue;          /* nothing to move: sleeps */
-		if (selected->len >= self->max_cells || (self->tick % c.params->interval) != 0)
-		{
-			map_insert (&self->awake, k, 0, NULL);
-			continue;
-		}
-		g_array_append_val (selected, k);
+		if ((self->tick % c.params->interval) != 0)
+			g_array_append_val (deferred, k);
+		else
+			g_array_append_val (selected, k);
 	}
+	for (i = 0; i < deferred->len; i++)
+		awake_add (self, g_array_index (deferred, gint64, i));
+	queue_compact (self);
+	/* within the step, position order: the result never depends on wake order */
+	g_array_sort (selected, compare_keys);
 	if (selected->len == 0)
 		return 0;
 
@@ -1286,6 +1405,7 @@ lrg_voxel_fluid_sim_step (LrgVoxelFluidSim *self,
 	map_clear (&self->body_of);
 	g_array_set_size (self->deltas, 0);
 	g_array_set_size (self->bodies, 0);
+	self->search_left = BODY_STEP_MAX;
 
 	lrg_voxel_world_begin_batch (self->world);
 
@@ -1419,7 +1539,9 @@ lrg_voxel_fluid_sim_count_fluid (LrgVoxelFluidSim *self,
 
 /* surface_of:
  * The fluid in cell (x, y, z) and the height its surface stands at in
- * the cell (0..1): full under more of the same fluid or when falling. */
+ * the cell (0..1): full under more of the same fluid, else its amount.
+ * Unlike the mesher, a falling cell counts by its amount: a drip is not
+ * a column of water to drown in. */
 static gboolean
 surface_of (LrgVoxelWorld              *world,
             LrgVoxelBlockRegistry      *registry,
@@ -1445,7 +1567,7 @@ surface_of (LrgVoxelWorld              *world,
 	*out_params = p;
 	*out_flow = lrg_voxel_fluid_state_get_flow (state);
 	*out_level = (lrg_voxel_world_get_voxel (world, x, y + 1, z) == id)
-	             ? 1.0 : lrg_voxel_fluid_state_get_level (state);
+	             ? 1.0 : MIN ((gdouble) lrg_voxel_fluid_state_get_amount (state) / FULL, 1.0);
 	return TRUE;
 }
 
@@ -1477,7 +1599,10 @@ lrg_voxel_fluid_sample_box (LrgVoxelWorld       *world,
 		return FALSE;
 	for (a = 0; a < 3; a++)
 	{
-		if (!isfinite (min[a]) || !isfinite (max[a]) || max[a] <= min[a])
+		/* finite and within the cells a key holds, so the casts below are
+		 * defined (a teleport to 1e300 must not hang a client here) */
+		if (!isfinite (min[a]) || !isfinite (max[a]) || max[a] <= min[a] ||
+		    fabs (min[a]) > COORD_LIMIT (a) || fabs (max[a]) > COORD_LIMIT (a))
 			return FALSE;
 		lo[a] = (gint) floor (min[a]);
 		hi[a] = (gint) ceil (max[a]) - 1;
@@ -1577,7 +1702,8 @@ lrg_voxel_fluid_at_point (LrgVoxelWorld *world,
 	if (out_surface != NULL)
 		*out_surface = 0.0;
 	registry = lrg_voxel_world_get_registry (world);
-	if (registry == NULL || !isfinite (x) || !isfinite (y) || !isfinite (z))
+	if (registry == NULL || !isfinite (x) || !isfinite (y) || !isfinite (z) ||
+	    fabs (x) > COORD_LIMIT (0) || fabs (y) > COORD_LIMIT (1) || fabs (z) > COORD_LIMIT (2))
 		return LRG_VOXEL_AIR;
 	cx = (gint) floor (x);
 	cy = (gint) floor (y);
