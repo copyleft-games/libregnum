@@ -295,7 +295,11 @@ lrg_voxel_fluid_fx_update (LrgVoxelFluidFx  *self,
  * Draws the rings (flat on the surface) and the droplets (facing the
  * camera), blended and without writing depth. Call it inside the 3D
  * mode, after the world's transparent pass so rings show on the water.
- * Needs a window; it does nothing while nothing is in flight.
+ * Needs a window; it does nothing while nothing is in flight. It leaves
+ * backface culling and depth writes on (rlgl's defaults) and texture 0
+ * bound. Its two textures are made on the first draw in the current GL
+ * context: free the effects before that window closes, and make new
+ * effects for a new window.
  *
  * Since: 0.28
  */

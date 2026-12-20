@@ -51,12 +51,16 @@
 /* how often the ambient emitters are read again, seconds */
 #define EMITTER_REFRESH (0.25f)
 /* ambient rates, per second per emitter (spray scales with the fill) */
-#define SPLASH_DROPS (24.0f)
-#define SPLASH_RINGS (1.8f)
-#define IMPACT_DROPS (18.0f)
-#define FLOW_RINGS (0.22f)
+#define SPLASH_DROPS (40.0f)
+#define SPLASH_MIST (10.0f)
+#define SPLASH_RINGS (2.5f)
+#define IMPACT_DROPS (28.0f)
+#define IMPACT_MIST (6.0f)
+#define FLOW_RINGS (0.35f)
 /* a droplet landing in fluid leaves a ring this often */
 #define LANDING_RING_CHANCE (0.12f)
+/* the highest the mesher draws an open fluid surface (lrg-voxel-mesher.c) */
+#define FLUID_SURFACE_TOP (0.92)
 /* coordinates beyond this are dropped rather than floored */
 #define COORD_LIMIT (1073741824.0)
 
@@ -67,6 +71,7 @@ typedef struct
 	gfloat   age;
 	gfloat   life;
 	gfloat   size;
+	gfloat   gravity;   /* share of DROP_GRAVITY: 1 for drops, little for mist */
 	guint8   rgba[4];
 	gboolean glow;
 } Drop;
@@ -326,6 +331,7 @@ add_drop (LrgVoxelFluidFx *self,
           const gfloat    *v,
           gfloat           size,
           gfloat           life,
+          gfloat           gravity,
           const guint8    *rgba,
           gboolean         glow)
 {
@@ -338,6 +344,7 @@ add_drop (LrgVoxelFluidFx *self,
 	d.age = 0.0f;
 	d.life = life;
 	d.size = size;
+	d.gravity = gravity;
 	memcpy (d.rgba, rgba, 4);
 	d.glow = glow;
 	g_array_append_val (self->drops, d);
@@ -358,8 +365,16 @@ add_ring (LrgVoxelFluidFx *self,
 {
 	Ring r;
 
+	gdouble cell;
+
 	if (self->rings->len >= self->max_rings)
 		return;
+	/* a full cell's surface is reported at its top (cy + 1), but the
+	 * mesher draws an open surface at most FLUID_SURFACE_TOP high: put
+	 * the ring on the surface that is drawn */
+	cell = floor (y - 1e-6);
+	if (y - cell > FLUID_SURFACE_TOP)
+		y = cell + FLUID_SURFACE_TOP;
 	r.p[0] = x;
 	r.p[1] = y;
 	r.p[2] = z;
@@ -404,7 +419,39 @@ spray (LrgVoxelFluidFx *self,
 	v[1] = lrg_particle_rng_range (self->rng, up_lo, up_hi);
 	v[2] = sinf (a) * out;
 	add_drop (self, p, v, size * lrg_particle_rng_range (self->rng, 0.7f, 1.3f),
-	          lrg_particle_rng_range (self->rng, 0.8f, 1.6f), rgba, glow);
+	          lrg_particle_rng_range (self->rng, 0.8f, 1.6f), 1.0f, rgba, glow);
+}
+
+/* mist:
+ * One puff of mist from within @spread of (@x, @y, @z): large, faint,
+ * slow, hardly falling, short-lived; it makes the foot of a fall read
+ * as white water from afar. */
+static void
+mist (LrgVoxelFluidFx *self,
+      gdouble          x,
+      gdouble          y,
+      gdouble          z,
+      gfloat           spread,
+      const guint8    *rgba,
+      gboolean         glow)
+{
+	gdouble p[3];
+	gfloat  v[3];
+	guint8  faint[4];
+	gfloat  a = lrg_particle_rng_range (self->rng, 0.0f, (gfloat) (2.0 * G_PI));
+	gfloat  r = spread * sqrtf (lrg_particle_rng_next_float (self->rng));
+	gfloat  out = lrg_particle_rng_range (self->rng, 0.2f, 0.6f);
+
+	memcpy (faint, rgba, 4);
+	faint[3] = 110;
+	p[0] = x + (gdouble) (cosf (a) * r);
+	p[1] = y + 0.05;
+	p[2] = z + (gdouble) (sinf (a) * r);
+	v[0] = cosf (a) * out;
+	v[1] = lrg_particle_rng_range (self->rng, 0.3f, 0.9f);
+	v[2] = sinf (a) * out;
+	add_drop (self, p, v, lrg_particle_rng_range (self->rng, 0.25f, 0.45f),
+	          lrg_particle_rng_range (self->rng, 0.35f, 0.7f), 0.1f, faint, glow);
 }
 
 void
@@ -436,7 +483,11 @@ lrg_voxel_fluid_fx_splash (LrgVoxelFluidFx *self,
 		spray (self, x, y, z, 0.0f, 0.25f * MIN (strength, 2.0f),
 		       2.0f * (0.6f + 0.4f * root), 4.5f * (0.6f + 0.4f * root),
 		       0.4f * (0.5f + 0.5f * root), 1.6f * (0.5f + 0.5f * root),
-		       0.08f * (0.8f + 0.2f * MIN (strength, 2.0f)), rgba, glow);
+		       0.11f * (0.8f + 0.2f * MIN (strength, 2.0f)), rgba, glow);
+	/* and a puff of mist */
+	n = (guint) (2.0f + 3.0f * strength);
+	for (i = 0; i < n; i++)
+		mist (self, x, y, z, 0.25f * MIN (strength, 2.0f), rgba, glow);
 	/* a ring where it broke the surface (none on dry ground) */
 	if (lrg_voxel_fluid_at_point (self->world, x, y - 0.05, z, &surface) != LRG_VOXEL_AIR)
 		add_ring (self, x, surface, z, 0.5f + 0.45f * strength, 0.0f, 0.0f, ring_rgba, glow);
@@ -498,39 +549,48 @@ play_emitters (LrgVoxelFluidFx *self,
 		gfloat   fill = CLAMP (em->strength, 0.0f, 1.0f);
 		guint    n;
 		guint    k;
+		guint    m;
 
 		switch (em->kind)
 		{
 		case LRG_VOXEL_FLUID_EMITTER_SPLASH:
 			n = spawns (self, SPLASH_DROPS * fill, dt);
 			k = spawns (self, SPLASH_RINGS, dt);
-			if (n == 0 && k == 0)
+			m = spawns (self, SPLASH_MIST * fill, dt);
+			if (n == 0 && k == 0 && m == 0)
 				break;
 			fluid_look (self, em->block, em->x, em->y, em->z, FALSE, rgba, &glow);
 			fluid_look (self, em->block, em->x, em->y, em->z, TRUE, ring_rgba, &glow);
 			while (n-- > 0)
-				spray (self, em->x, em->y, em->z, 0.45f, 0.2f, 1.5f, 3.5f, 0.4f, 1.4f, 0.07f, rgba, glow);
+				spray (self, em->x, em->y, em->z, 0.45f, 0.2f, 1.5f, 3.5f, 0.4f, 1.4f, 0.1f, rgba, glow);
+			while (m-- > 0)
+				mist (self, em->x, em->y, em->z, 0.6f, rgba, glow);
 			while (k-- > 0)
 				add_ring (self,
 				          em->x + (gdouble) lrg_particle_rng_range (self->rng, -0.15f, 0.15f),
 				          em->y,
 				          em->z + (gdouble) lrg_particle_rng_range (self->rng, -0.15f, 0.15f),
-				          lrg_particle_rng_range (self->rng, 0.5f, 1.0f), 0.0f, 0.0f, ring_rgba, glow);
+				          lrg_particle_rng_range (self->rng, 0.8f, 1.5f), 0.0f, 0.0f, ring_rgba, glow);
 			break;
 
 		case LRG_VOXEL_FLUID_EMITTER_IMPACT:
 			n = spawns (self, IMPACT_DROPS * fill, dt);
-			if (n == 0)
+			m = spawns (self, IMPACT_MIST * fill, dt);
+			if (n == 0 && m == 0)
 				break;
 			fluid_look (self, em->block, em->x, em->y, em->z, FALSE, rgba, &glow);
 			while (n-- > 0)
-				spray (self, em->x, em->y, em->z, 0.45f, 0.2f, 1.2f, 2.8f, 0.5f, 1.6f, 0.07f, rgba, glow);
+				spray (self, em->x, em->y, em->z, 0.45f, 0.2f, 1.2f, 2.8f, 0.5f, 1.6f, 0.1f, rgba, glow);
+			while (m-- > 0)
+				mist (self, em->x, em->y, em->z, 0.6f, rgba, glow);
 			break;
 
 		case LRG_VOXEL_FLUID_EMITTER_FLOW:
 		default:
 			k = spawns (self, FLOW_RINGS * MIN (em->strength, 2.0f), dt);
-			if (k == 0)
+			/* a wide river has hundreds of running cells: its rings may
+			 * take 60% of the pool, so splashes always find room */
+			if (k == 0 || self->rings->len * 5 >= self->max_rings * 3)
 				break;
 			fluid_look (self, em->block, em->x, em->y, em->z, TRUE, ring_rgba, &glow);
 			while (k-- > 0)
@@ -538,7 +598,7 @@ play_emitters (LrgVoxelFluidFx *self,
 				          em->x + (gdouble) lrg_particle_rng_range (self->rng, -0.4f, 0.4f),
 				          em->y,
 				          em->z + (gdouble) lrg_particle_rng_range (self->rng, -0.4f, 0.4f),
-				          lrg_particle_rng_range (self->rng, 0.3f, 0.55f),
+				          lrg_particle_rng_range (self->rng, 0.45f, 0.8f),
 				          em->flow_x * em->strength * 0.5f, em->flow_z * em->strength * 0.5f,
 				          ring_rgba, glow);
 			break;
@@ -628,7 +688,7 @@ lrg_voxel_fluid_fx_update (LrgVoxelFluidFx  *self,
 		guint16  fluid = LRG_VOXEL_AIR;
 		guint    a;
 
-		d->v[1] -= DROP_GRAVITY * dt;
+		d->v[1] -= DROP_GRAVITY * d->gravity * dt;
 		for (a = 0; a < 3; a++)
 		{
 			d->v[a] *= drag;
@@ -646,7 +706,7 @@ lrg_voxel_fluid_fx_update (LrgVoxelFluidFx  *self,
 			gboolean glow;
 
 			fluid_look (self, fluid, d->p[0], surface, d->p[2], TRUE, rgba, &glow);
-			add_ring (self, d->p[0], surface, d->p[2], 0.22f, 0.0f, 0.0f, rgba, glow);
+			add_ring (self, d->p[0], surface, d->p[2], 0.25f, 0.0f, 0.0f, rgba, glow);
 		}
 		g_array_remove_index_fast (self->drops, i);
 	}
@@ -955,7 +1015,8 @@ lrg_voxel_fluid_fx_draw (LrgVoxelFluidFx  *self,
 			c[2][a] = m + right[a] * h - up[a] * h;
 			c[3][a] = m + right[a] * h + up[a] * h;
 		}
-		colour (d->rgba, shade (self, d->p, d->glow), 1.0f);
+		/* fading out over the last third of its life */
+		colour (d->rgba, shade (self, d->p, d->glow), MIN (1.0f, (1.0f - d->age / d->life) * 3.0f));
 		quad (self->dot.id, c);
 	}
 

@@ -176,7 +176,8 @@ test_splash_dry (Fixture       *f,
 	(void) data;
 	lrg_voxel_fluid_fx_splash (fx, -5.5, 0.0, -5.5, f->water, 1.0f);
 	n = lrg_voxel_fluid_fx_get_particle_count (fx);
-	g_assert_cmpuint (n, ==, 14);
+	/* 14 drops and 5 puffs of mist */
+	g_assert_cmpuint (n, ==, 19);
 	g_assert_cmpuint (lrg_voxel_fluid_fx_get_ripple_count (fx), ==, 0);
 	for (i = 0; i < n; i++)
 	{
@@ -190,11 +191,12 @@ test_splash_dry (Fixture       *f,
 	for (i = 0; i < lrg_voxel_fluid_fx_get_particle_count (fx); i++)
 	{
 		g_assert_true (lrg_voxel_fluid_fx_get_particle (fx, i, p, NULL));
-		if (p[1] > 0.05)
+		if (p[1] > 0.025)
 			rising++;
 	}
 	g_assert_cmpuint (rising, ==, n);
-	/* the slowest drop lives 0.8 s; by 0.75 s every one has landed */
+	/* the shortest-lived drop lives 0.8 s; by 0.75 s every one has
+	 * landed (and the mist, at most 0.7 s, is gone) */
 	run (fx, 0.7f);
 	g_assert_cmpuint (lrg_voxel_fluid_fx_get_particle_count (fx), ==, 0);
 
@@ -225,13 +227,18 @@ test_splash_pool (Fixture       *f,
 	(void) data;
 	/* the fluid is read from the point when no block is given */
 	lrg_voxel_fluid_fx_splash (fx, 2.0, 0.92, 2.0, LRG_VOXEL_AIR, 2.0f);
-	g_assert_cmpuint (lrg_voxel_fluid_fx_get_particle_count (fx), ==, 24);
+	/* 24 drops and 8 puffs */
+	g_assert_cmpuint (lrg_voxel_fluid_fx_get_particle_count (fx), ==, 32);
 	g_assert_cmpuint (lrg_voxel_fluid_fx_get_ripple_count (fx), ==, 1);
 	g_assert_true (lrg_voxel_fluid_fx_get_ripple (fx, 0, c, &r0, &a0));
 	g_assert_cmpfloat (c[0], ==, 2.0);
 	g_assert_cmpfloat (c[2], ==, 2.0);
-	/* the ring sits on the surface (the pool is full) */
-	g_assert_cmpfloat (fabs (c[1] - 1.0), <, 0.1);
+	/* the ring sits on the drawn surface: a full pool is drawn 0.92 high */
+	g_assert_cmpfloat (fabs (c[1] - 0.92), <, 1e-9);
+	/* even when the point given is the cell's top */
+	lrg_voxel_fluid_fx_ripple (fx, 1.0, 1.0, 1.0, f->water, 1.0f);
+	g_assert_true (lrg_voxel_fluid_fx_get_ripple (fx, 1, c, NULL, NULL));
+	g_assert_cmpfloat (fabs (c[1] - 0.92), <, 1e-9);
 
 	run (fx, 0.3f);
 	g_assert_true (lrg_voxel_fluid_fx_get_ripple (fx, 0, NULL, &r1, &a1));
