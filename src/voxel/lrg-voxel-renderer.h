@@ -491,6 +491,40 @@ gboolean
 lrg_voxel_renderer_get_texture_array (LrgVoxelRenderer *self);
 
 /**
+ * lrg_voxel_renderer_set_alpha_cutoff:
+ * @self: an #LrgVoxelRenderer
+ * @cutoff: 0 .. 1: in the opaque pass, texels less opaque than this are
+ *   discarded (0 keeps every one)
+ *
+ * Cutout blocks (leaves, plants, grates) draw in the opaque pass and
+ * write depth: without the discard their clear texels hide whatever is
+ * drawn after them behind (a far hillside showed the sky's colour
+ * through a plant). The renderer sets the shader's `alphaCutoff` uniform
+ * to this for the opaque pass and to 0 after it, so the transparent pass
+ * and other draws with the same shader blend as before. The built-in
+ * array shader and lrg_light_set_get_shader() have the uniform; a custom
+ * shader should too. Default 0.5.
+ *
+ * Since: 0.30
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_alpha_cutoff (LrgVoxelRenderer *self,
+                                     gfloat            cutoff);
+
+/**
+ * lrg_voxel_renderer_get_alpha_cutoff:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: the opaque pass's alpha cutoff
+ *
+ * Since: 0.30
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat
+lrg_voxel_renderer_get_alpha_cutoff (LrgVoxelRenderer *self);
+
+/**
  * lrg_voxel_renderer_set_animation_time:
  * @self: an #LrgVoxelRenderer
  * @seconds: the animation clock, or NAN (any value that is not finite)

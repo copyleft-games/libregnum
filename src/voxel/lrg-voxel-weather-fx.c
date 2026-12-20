@@ -60,8 +60,8 @@
 /* snow's sway, voxels per second at its widest */
 #define SNOW_SWAY (0.45f)
 /* a streak's length and width, a flake's size: voxels */
-#define RAIN_LENGTH (0.6f)
-#define RAIN_WIDTH (0.012f)
+#define RAIN_LENGTH (0.8f)
+#define RAIN_WIDTH (0.02f)
 #define SNOW_SIZE (0.05f)
 /* how high above the range the column window reaches */
 #define WINDOW_EXTRA (24)
@@ -789,7 +789,7 @@ void
 lrg_voxel_weather_fx_draw (LrgVoxelWeatherFx *self,
                            LrgVoxelRenderer  *renderer)
 {
-	static const guint8 rain_rgba[4] = { 175, 195, 228, 150 };
+	static const guint8 rain_rgba[4] = { 180, 200, 232, 175 };
 	static const guint8 snow_rgba[4] = { 250, 250, 255, 230 };
 	Matrix  mv;
 	gdouble origin[3] = { 0.0, 0.0, 0.0 };

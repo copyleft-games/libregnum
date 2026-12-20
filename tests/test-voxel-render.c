@@ -1364,6 +1364,88 @@ test_gpu_weather_fx (void)
 	scene_clear (&s);
 }
 
+/* test_gpu_cutout:
+ * 0.30: a cutout block's clear texels do not write depth in the opaque
+ * pass: a red wall in a further chunk (drawn after the nearer one) shows
+ * through a wall of clear cutout blocks, with the built-in array shader
+ * and with the light set's. A cutoff of 0 brings back the old fault (the
+ * clear colour where the wall should be). */
+static void
+test_gpu_cutout (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	g_autoptr(LrgLightSet)      lights = lrg_light_set_new ();
+	g_autoptr(GrlColor)         amb = grl_color_new (255, 255, 255, 255);
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	LrgVoxelBlockRegistry *reg;
+	guint16 leafy;
+	Counts on;
+	Counts off;
+
+	SKIP_WITHOUT_GL ();
+	scene_init (&s);
+	reg = lrg_voxel_world_get_registry (s.world);
+
+	/* a 2 x 1 atlas: tile 0 clear, tile 1 green */
+	dir = g_dir_make_tmp ("lrg-voxel-cutout-XXXXXX", NULL);
+	path = g_build_filename (dir, "atlas.png", NULL);
+	{
+		Image img = GenImageColor (16, 8, (Color) { 0, 0, 0, 0 });
+
+		ImageDrawRectangle (&img, 8, 0, 8, 8, (Color) { 20, 230, 20, 255 });
+		g_assert_true (ExportImage (img, path));
+		UnloadImage (img);
+	}
+	lrg_voxel_block_registry_set_atlas (reg, path, 2, 1);
+	leafy = lrg_voxel_block_registry_add (reg, "leafy", NULL);
+	lrg_voxel_block_registry_set_render_mode (reg, leafy, LRG_VOXEL_RENDER_CUTOUT);
+	lrg_voxel_block_registry_set_tile (reg, leafy, LRG_VOXEL_FACE_NONE, 0);
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		/* the clear wall in chunk z 0, the red one in chunk z 1 (drawn after) */
+		lrg_voxel_edit_batch_fill_box (batch, -3, -3, 2, 2, 2, 2, leafy);
+		lrg_voxel_edit_batch_fill_box (batch, -12, -12, 40, 11, 11, 40, s.red);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	r = lrg_voxel_renderer_new (s.world);
+	g_assert_cmpfloat (lrg_voxel_renderer_get_alpha_cutoff (r), ==, 0.5f);
+	lrg_voxel_renderer_set_texture_array (r, TRUE);
+	lrg_voxel_renderer_update (r, 0, 0, 0);
+
+	render (r, 0.0f, 0.0f, -8.0f, 0.0f, 0.0f, 40.0f, &on);
+	lrg_voxel_renderer_set_alpha_cutoff (r, 0.0f);
+	render (r, 0.0f, 0.0f, -8.0f, 0.0f, 0.0f, 40.0f, &off);
+	/* the clear wall covers a large patch of the screen: through it, red */
+	g_assert_cmpuint (on.red, >, off.red + 500);
+	g_assert_cmpuint (off.background, >, on.background + 500);
+
+	/* the light set's shader discards the same way */
+	if (lrg_light_set_get_shader (lights) != NULL)
+	{
+		lrg_light_set_set_ambient (lights, amb);
+		lrg_voxel_renderer_set_shader (r, lrg_light_set_get_shader (lights));
+		lrg_light_set_apply (lights, 0.0, 0.0, -8.0);
+		lrg_voxel_renderer_set_alpha_cutoff (r, 0.5f);
+		render (r, 0.0f, 0.0f, -8.0f, 0.0f, 0.0f, 40.0f, &on);
+		lrg_voxel_renderer_set_alpha_cutoff (r, 0.0f);
+		render (r, 0.0f, 0.0f, -8.0f, 0.0f, 0.0f, 40.0f, &off);
+		g_assert_cmpuint (on.red, >, off.red + 500);
+		lrg_voxel_renderer_set_shader (r, NULL);
+	}
+	/* bad values fall back to the default, others are clamped */
+	lrg_voxel_renderer_set_alpha_cutoff (r, NAN);
+	g_assert_cmpfloat (lrg_voxel_renderer_get_alpha_cutoff (r), ==, 0.5f);
+	lrg_voxel_renderer_set_alpha_cutoff (r, 7.0f);
+	g_assert_cmpfloat (lrg_voxel_renderer_get_alpha_cutoff (r), ==, 1.0f);
+	g_clear_object (&r);
+	g_unlink (path);
+	g_rmdir (dir);
+	scene_clear (&s);
+}
+
 /* test_gpu_texture_array:
  * Texture-array mode draws the tile (green) on merged faces, untextured
  * blocks keep their colour (the white layer x red), with both the
@@ -1715,6 +1797,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/gpu-fluid-scroll", test_gpu_fluid_scroll);
 	g_test_add_func ("/voxel/render/gpu-fluid-fx", test_gpu_fluid_fx);
 	g_test_add_func ("/voxel/render/gpu-weather-fx", test_gpu_weather_fx);
+	g_test_add_func ("/voxel/render/gpu-cutout", test_gpu_cutout);
 	g_test_add_func ("/voxel/render/gpu-occlusion-culling", test_gpu_occlusion_culling);
 	g_test_add_func ("/voxel/render/gpu-shadow-sky-culling", test_gpu_shadow_sky_culling);
 	g_test_add_func ("/voxel/render/gpu-tall-atlas", test_gpu_tall_atlas);
