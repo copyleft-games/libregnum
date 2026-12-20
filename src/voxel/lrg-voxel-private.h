@@ -49,6 +49,8 @@ typedef struct
 	gboolean            facing;        /* 0.20: side tiles turn with the state */
 	guint8              facing_shift;  /* where the 2 facing bits sit in the state */
 	LrgVoxelShape       shape;         /* 0.23: cube or cross (plants) */
+	gboolean            fluid;         /* 0.26: a fluid; the state holds its amount */
+	LrgVoxelFluidParams fluid_params;  /* 0.26: valid when fluid */
 } LrgVoxelBlockEntry;
 
 /* The registry's dense entry table (ids 0..count-1); valid until the

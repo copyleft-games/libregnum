@@ -16,6 +16,20 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.26.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-26-0
+:END:
+Volumetric voxel fluids ([[file:modules/voxel/fluids.org][fluids]]).
+
+- *Fluid cells*: a fluid block's state packs an amount (millibuckets; 0 means full, so generated seas need no state layer), a flow direction and a source flag: =lrg_voxel_fluid_state_new()=, =get_amount()=, =get_flow()=, =is_source()=, =get_level()=; =LrgVoxelFluidFlow=.
+- *=LrgVoxelFluidParams=* (density, viscosity, min level, evaporation, momentum, interval, current) per block in the registry: =lrg_voxel_block_registry_set_fluid()=, =get_fluid()=, =is_fluid()=; YAML =fluid: true= or a mapping; written by =to_data()=, part of the checksum (registries without fluids hash as before).
+- *=LrgVoxelFluidSim=*: finite, conserved fluid over awake cells only (fluid at rest costs nothing): falling, spreading by viscosity with momentum, hydrostatic pressure through a bounded search of the body (U-bends level, dams drain through holes at their foot), overfull cells pushing on, evaporation of films, density layering (oil floats), reactions (=add_reaction()=), washable blocks, sources, a per-step cell budget and per-fluid intervals, unloaded cells as walls, chunk hand-over between sharded worlds (=take_chunk()=, =wake_cell()=), deterministic integer arithmetic; changes reported as =LrgVoxelFluidChange=.
+- *Swimming*: =lrg_voxel_fluid_sample_box()= (=LrgVoxelFluidSample=: volume, fraction, density, viscosity, current, surface) and =lrg_voxel_fluid_at_point()=.
+- *Mesher*: fluid surfaces at their level, corners shared with neighbours so they slope without gaps, turned with the flow, drawn from below for blended fluids; fluids no longer take part in greedy cube faces ([[file:modules/voxel/meshing.org][meshing]]).
+- *Tests*: =/voxel/fluid/...= in =tests/test-voxel-fluid.c=.
+- graylib 0.26.0 (version lockstep).
+
 ** 0.25.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-25-0

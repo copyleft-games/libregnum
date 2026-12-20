@@ -541,6 +541,60 @@ lrg_voxel_block_registry_get_shape (LrgVoxelBlockRegistry *self,
 }
 
 void
+lrg_voxel_block_registry_set_fluid (LrgVoxelBlockRegistry     *self,
+                                    guint16                    id,
+                                    const LrgVoxelFluidParams *params)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (params == NULL || lrg_voxel_fluid_params_validate (params, NULL));
+
+	e = get_entry (self, id);
+	if (e == NULL || id == LRG_VOXEL_AIR)
+		return;
+	if (params == NULL)
+	{
+		if (!e->fluid)
+			return;
+		e->fluid = FALSE;
+		memset (&e->fluid_params, 0, sizeof (e->fluid_params));
+	}
+	else
+	{
+		if (e->fluid && memcmp (&e->fluid_params, params, sizeof (*params)) == 0)
+			return;
+		e->fluid = TRUE;
+		e->fluid_params = *params;
+	}
+	self->revision++;
+}
+
+const LrgVoxelFluidParams *
+lrg_voxel_block_registry_get_fluid (LrgVoxelBlockRegistry *self,
+                                    guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), NULL);
+
+	e = get_entry (self, id);
+	return (e != NULL && e->fluid) ? &e->fluid_params : NULL;
+}
+
+gboolean
+lrg_voxel_block_registry_is_fluid (LrgVoxelBlockRegistry *self,
+                                   guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
+
+	e = get_entry (self, id);
+	return e != NULL && e->fluid;
+}
+
+void
 lrg_voxel_block_registry_set_material (LrgVoxelBlockRegistry *self,
                                        guint16                id,
                                        gfloat                 roughness,
@@ -834,6 +888,93 @@ face_by_key (const gchar *key)
 
 /* parse_block:
  * Reads one `blocks:` item into @e (named), validating every key. */
+/* parse_fluid:
+ * A block's `fluid:` key: a boolean (water's parameters) or a mapping
+ * overriding them one by one. */
+static gboolean
+parse_fluid (YamlNode            *node,
+             LrgVoxelBlockEntry  *e,
+             GError             **error)
+{
+	static const gchar *const keys[] = {
+		"density", "viscosity", "min-level", "evaporation", "momentum", "interval", "current", NULL
+	};
+	LrgVoxelFluidParams p;
+	YamlMapping        *fm;
+	gdouble             d;
+	guint64             u;
+
+	lrg_voxel_fluid_params_init (&p);
+	if (yaml_node_get_node_type (node) != YAML_NODE_MAPPING)
+	{
+		gboolean on = FALSE;
+
+		if (!lrg_voxel_yaml_bool (node, "blocks[].fluid", &on, error))
+			return FALSE;
+		e->fluid = on;
+		if (on)
+			e->fluid_params = p;
+		return TRUE;
+	}
+	fm = lrg_voxel_yaml_mapping (node, "blocks[].fluid", error);
+	if (fm == NULL || !lrg_voxel_yaml_check_keys (fm, keys, "blocks[].fluid", error))
+		return FALSE;
+	if (yaml_mapping_has_member (fm, "density"))
+	{
+		if (!lrg_voxel_yaml_double (yaml_mapping_get_member (fm, "density"), "blocks[].fluid.density",
+		                            0.001, 1.0e6, &d, error))
+			return FALSE;
+		p.density = d;
+	}
+	if (yaml_mapping_has_member (fm, "viscosity"))
+	{
+		if (!lrg_voxel_yaml_double (yaml_mapping_get_member (fm, "viscosity"), "blocks[].fluid.viscosity",
+		                            0.001, 1.0, &d, error))
+			return FALSE;
+		p.viscosity = d;
+	}
+	if (yaml_mapping_has_member (fm, "min-level"))
+	{
+		if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (fm, "min-level"), "blocks[].fluid.min-level",
+		                          LRG_VOXEL_FLUID_FULL, &u, error))
+			return FALSE;
+		p.min_level = (guint) u;
+	}
+	if (yaml_mapping_has_member (fm, "evaporation"))
+	{
+		if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (fm, "evaporation"), "blocks[].fluid.evaporation",
+		                          LRG_VOXEL_FLUID_FULL, &u, error))
+			return FALSE;
+		p.evaporation = (guint) u;
+	}
+	if (yaml_mapping_has_member (fm, "momentum"))
+	{
+		if (!lrg_voxel_yaml_double (yaml_mapping_get_member (fm, "momentum"), "blocks[].fluid.momentum",
+		                            0.0, 1.0, &d, error))
+			return FALSE;
+		p.momentum = d;
+	}
+	if (yaml_mapping_has_member (fm, "interval"))
+	{
+		if (!lrg_voxel_yaml_uint (yaml_mapping_get_member (fm, "interval"), "blocks[].fluid.interval",
+		                          1000, &u, error))
+			return FALSE;
+		p.interval = (guint) u;
+	}
+	if (yaml_mapping_has_member (fm, "current"))
+	{
+		if (!lrg_voxel_yaml_double (yaml_mapping_get_member (fm, "current"), "blocks[].fluid.current",
+		                            0.0, 1000.0, &d, error))
+			return FALSE;
+		p.current = d;
+	}
+	if (!lrg_voxel_fluid_params_validate (&p, error))
+		return FALSE;
+	e->fluid = TRUE;
+	e->fluid_params = p;
+	return TRUE;
+}
+
 static gboolean
 parse_block (YamlMapping         *m,
              LrgVoxelBlockEntry  *e,
@@ -842,7 +983,7 @@ parse_block (YamlMapping         *m,
 	static const gchar *const keys[] = {
 		"name", "color", "mode", "tile", "tiles", "emission", "light-opacity",
 		"collidable", "smooth", "roughness", "metallic", "variants", "facing", "facing-shift", "shape",
-		NULL
+		"fluid", NULL
 	};
 	const gchar *name;
 
@@ -1002,6 +1143,10 @@ parse_block (YamlMapping         *m,
 			return FALSE;
 		e->shape = (LrgVoxelShape) shape;
 	}
+	/* 0.26: fluid: true | { density, viscosity, ... } */
+	if (yaml_mapping_has_member (m, "fluid") &&
+	    !parse_fluid (yaml_mapping_get_member (m, "fluid"), e, error))
+		return FALSE;
 	return TRUE;
 }
 
@@ -1298,6 +1443,24 @@ lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self)
 			                        (guint) e->facing_shift);
 		if (e->shape == LRG_VOXEL_SHAPE_CROSS)
 			g_string_append (out, "    shape: cross\n");
+		if (e->fluid)
+		{
+			gchar dens[G_ASCII_DTOSTR_BUF_SIZE];
+			gchar visc[G_ASCII_DTOSTR_BUF_SIZE];
+			gchar mom[G_ASCII_DTOSTR_BUF_SIZE];
+			gchar cur[G_ASCII_DTOSTR_BUF_SIZE];
+
+			g_string_append_printf (out,
+			                        "    fluid:\n      density: %s\n      viscosity: %s\n"
+			                        "      min-level: %u\n      evaporation: %u\n      momentum: %s\n"
+			                        "      interval: %u\n      current: %s\n",
+			                        g_ascii_dtostr (dens, sizeof (dens), e->fluid_params.density),
+			                        g_ascii_dtostr (visc, sizeof (visc), e->fluid_params.viscosity),
+			                        e->fluid_params.min_level, e->fluid_params.evaporation,
+			                        g_ascii_dtostr (mom, sizeof (mom), e->fluid_params.momentum),
+			                        e->fluid_params.interval,
+			                        g_ascii_dtostr (cur, sizeof (cur), e->fluid_params.current));
+		}
 
 		/* this block's variants, by state */
 		{
@@ -1388,6 +1551,33 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 			b[1] = (guint8) (i >> 8);
 			b[2] = 2;
 			b[3] = (guint8) e->shape;
+			h = lrg_voxel_fnv64 (h, b, sizeof (b));
+		}
+	}
+	/* fluids only when there are any (registries without hash as they
+	 * did before 0.26); the parameters in a fixed little-endian form */
+	for (i = 0; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);
+
+		if (e->fluid)
+		{
+			guint64 v[7];
+			guint8  b[3 + sizeof (v)];
+			guint   j;
+
+			v[0] = (guint64) llround (e->fluid_params.density * 1000.0);
+			v[1] = (guint64) llround (e->fluid_params.viscosity * 1.0e6);
+			v[2] = e->fluid_params.min_level;
+			v[3] = e->fluid_params.evaporation;
+			v[4] = (guint64) llround (e->fluid_params.momentum * 1.0e6);
+			v[5] = e->fluid_params.interval;
+			v[6] = (guint64) llround (e->fluid_params.current * 1.0e6);
+			b[0] = (guint8) (i & 0xff);
+			b[1] = (guint8) (i >> 8);
+			b[2] = 3;
+			for (j = 0; j < sizeof (v); j++)
+				b[3 + j] = (guint8) (v[j / 8] >> ((j % 8) * 8));
 			h = lrg_voxel_fnv64 (h, b, sizeof (b));
 		}
 	}

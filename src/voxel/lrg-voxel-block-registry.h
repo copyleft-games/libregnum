@@ -20,6 +20,7 @@
 #include "../lrg-version.h"
 #include "../lrg-types.h"
 #include "lrg-voxel-types.h"
+#include "lrg-voxel-fluid-types.h"
 
 G_BEGIN_DECLS
 
@@ -429,6 +430,58 @@ LRG_AVAILABLE_IN_ALL
 LrgVoxelShape
 lrg_voxel_block_registry_get_shape (LrgVoxelBlockRegistry *self,
                                     guint16                id);
+
+/**
+ * lrg_voxel_block_registry_set_fluid:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @params: (nullable): the fluid's properties, or %NULL: no fluid
+ *
+ * Makes @id a fluid: its block state holds an amount and a flow (see
+ * lrg_voxel_fluid_state_get_amount()), #LrgVoxelFluidSim moves it, the
+ * mesher draws its surface at the level it stands at, sloping towards
+ * its neighbours, and lrg_voxel_fluid_sample_box() measures it. The
+ * parameters are copied; invalid ones (lrg_voxel_fluid_params_validate())
+ * are refused. YAML: `fluid: true` (water) or a mapping of `density`,
+ * `viscosity`, `min-level`, `evaporation`, `momentum`, `interval` and
+ * `current`. Bumps the revision when anything changes.
+ *
+ * Since: 0.26
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_fluid (LrgVoxelBlockRegistry     *self,
+                                    guint16                    id,
+                                    const LrgVoxelFluidParams *params);
+
+/**
+ * lrg_voxel_block_registry_get_fluid:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: (transfer none) (nullable): the block's fluid properties
+ *   (valid until the registry changes), or %NULL when it is no fluid
+ *
+ * Since: 0.26
+ */
+LRG_AVAILABLE_IN_ALL
+const LrgVoxelFluidParams *
+lrg_voxel_block_registry_get_fluid (LrgVoxelBlockRegistry *self,
+                                    guint16                id);
+
+/**
+ * lrg_voxel_block_registry_is_fluid:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: whether @id is a fluid
+ *
+ * Since: 0.26
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_block_registry_is_fluid (LrgVoxelBlockRegistry *self,
+                                   guint16                id);
 
 /**
  * lrg_voxel_block_registry_set_material:

@@ -119,6 +119,8 @@ PUBLIC_HEADERS := \
 	src/voxel/lrg-voxel-world.h \
 	src/voxel/lrg-voxel-edit-batch.h \
 	src/voxel/lrg-voxel-raycast.h \
+	src/voxel/lrg-voxel-fluid-types.h \
+	src/voxel/lrg-voxel-fluid.h \
 	src/voxel/lrg-voxel-region-store.h \
 	src/voxel/lrg-voxel-mesh-data.h \
 	src/voxel/lrg-voxel-mesher.h \
@@ -1034,6 +1036,8 @@ SOURCES := \
 	src/voxel/lrg-voxel-world.c \
 	src/voxel/lrg-voxel-edit-batch.c \
 	src/voxel/lrg-voxel-raycast.c \
+	src/voxel/lrg-voxel-fluid-types.c \
+	src/voxel/lrg-voxel-fluid.c \
 	src/voxel/lrg-voxel-region-store.c \
 	src/voxel/lrg-voxel-yaml.c \
 	src/voxel/lrg-voxel-mesh-data.c \
