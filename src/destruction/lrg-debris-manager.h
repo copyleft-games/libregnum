@@ -366,10 +366,12 @@ lrg_debris_manager_get_total_volume (LrgDebrisManager *self);
  * LRG_DEBRIS_OWNER_STATE_VERSION:
  *
  * The version written into the block of
- * lrg_debris_manager_save_owner(). A change of its layout bumps it.
- * It is 2 since 0.24.1 (piece ids and the id counter were added);
- * lrg_debris_manager_load_owner() loads versions 1 (0.18.0 to 0.24.0)
- * and 2 and refuses every other.
+ * lrg_debris_manager_save_owner() by default. A change of its layout
+ * bumps it. It is 2 since 0.24.1 (piece ids and the id counter were
+ * added). With #LrgDebrisManager:cross-owner-order set the block is
+ * version 3 (0.25.1: version 2 and, after the records, the pieces of
+ * the other owners). lrg_debris_manager_load_owner() loads versions 1
+ * (0.18.0 to 0.24.0), 2 and 3 and refuses every other.
  *
  * Since: 0.18
  */
@@ -404,6 +406,21 @@ lrg_debris_manager_get_total_volume (LrgDebrisManager *self);
  * before it. 24 bytes plus 41 a piece. Version 1 is the same without
  * the next id and the ids: 20 bytes plus 37 a piece.
  *
+ * With #LrgDebrisManager:cross-owner-order set (0.25.1) the block is
+ * version 3: version 2's header and records, then, before the checksum,
+ * every other owner that has pieces, in the order of each owner's
+ * oldest piece: the owner count (u32), and per owner its name (u32
+ * length and the bytes), its piece count (u32), per piece in ascending
+ * id order a record as above (41 bytes) and a flag (u8, 1 when its body
+ * follows), per flagged piece its body as the dynamics world holds it
+ * (centre of mass and orientation as stored, linear and angular
+ * velocity: 13 f32; quiet substeps u32, asleep u8, frozen u8: 58
+ * bytes), and the dynamics world's contact state of the flagged bodies
+ * (u32 length and the bytes; length 0 when none is flagged). A receiver
+ * that loaded those owners' blocks at an earlier tick and stepped since
+ * is put right by it (see lrg_debris_manager_load_owner()). Off (the
+ * default) the block is byte for byte what 0.24.1 wrote.
+ *
  * Returns: (transfer full): the block
  *
  * Since: 0.18
@@ -420,10 +437,14 @@ lrg_debris_manager_save_owner (LrgDebrisManager *self,
  * @n_pieces: (out) (optional): how many piece records it holds
  * @error: (nullable): return location for a #GError
  *
- * Validates a block (version 1 or 2) without loading it: the exact
+ * Validates a block (version 1, 2 or 3) without loading it: the exact
  * length for its count, magic, version, checksum, finite non-negative
- * times and volumes, no tag twice and, in version 2, a non-zero id
- * counter and ids that are non-zero, strictly ascending and below it.
+ * times and volumes, no tag twice and, in versions 2 and 3, a non-zero
+ * id counter and ids that are non-zero, strictly ascending and below
+ * it. In version 3 also the other owners: every name once, at least one
+ * piece each, records under the same rules, no id twice in the whole
+ * block, a body for exactly the flagged pieces (finite, the orientation
+ * a rotation) and a contact state the dynamics world accepts for them.
  * A block that passes cannot make
  * lrg_debris_manager_load_owner() fail, which lets an owner check the
  * debris part of its snapshot before it changes anything else.
@@ -469,16 +490,37 @@ lrg_debris_manager_check_owner_state (GBytes  *bytes,
  * id the block gives to @owner_id is renumbered above every id in use
  * (the sender says the id is not that piece's; the block of its own
  * owner gives it the right one). Nothing else of other owners' pieces
- * changes. After the blocks of all owners of one moment are loaded, in
- * any order, the manager holds the sender's pieces under the sender's
- * ids: its #LrgSimStateful state is the sender's byte for byte, and its
- * updates freeze, remove and evict in the sender's order.
+ * changes with a version 2 block. After the blocks of all owners of one
+ * moment are loaded, in any order, the manager holds the sender's
+ * pieces under the sender's ids: its #LrgSimStateful state is the
+ * sender's byte for byte, and its updates freeze, remove and evict in
+ * the sender's order.
  *
  * #LrgDebrisManager::piece-removed is emitted, after the whole load,
  * for every id that no longer names the piece it named: dropped pieces
  * and renumbered ones (whose bodies live on). Look a piece up again
  * with lrg_debris_manager_find_piece(), not by an id from before the
  * load.
+ *
+ * A version 3 block (written with #LrgDebrisManager:cross-owner-order,
+ * 0.25.1) also says where the pieces of the OTHER owners stand, for a
+ * manager that loaded those owners at an earlier tick and stepped
+ * since. An owner whose pieces came from a version 2 or 3 block is
+ * followed: its pieces are the sender's. A piece of another owner that
+ * the block names (owner and tag) takes the sender's id and, when its
+ * owner is followed, the sender's record. A piece of a followed owner
+ * that the block does not name, with an id below the sender's counter,
+ * was removed by the sender since (its budget evicted it): it is
+ * removed, announced with #LrgDebrisManager::piece-removed, and its
+ * body leaves the dynamics world. Pieces of owners that are not
+ * followed are never removed. Last, for each followed owner whose
+ * listed pieces are all here with their bodies, every body that is not
+ * the sender's to the bit gets the sender's pose, velocities and rest,
+ * and the dynamics world's contact state of those bodies is loaded
+ * (ranks, sleep groups, manifolds). After the block of the last owner
+ * is loaded, each from its own tick, the manager's state, every piece's
+ * body and the order of every later removal, freeze and eviction are
+ * the sender's; docs/modules/destruction/debris.org says what is not.
  *
  * A version 1 block (0.18.0 to 0.24.0) has no ids and is loaded as
  * those versions loaded it: a piece the manager has keeps its id, new
@@ -487,7 +529,8 @@ lrg_debris_manager_check_owner_state (GBytes  *bytes,
  * order among different owners' pieces is the order the blocks were
  * loaded in.
  *
- * Bodies are never created, removed or frozen here; a rebuilt body's
+ * Bodies are never created or frozen here, and only a version 3 block
+ * removes any (those of the evicted pieces above); a rebuilt body's
  * rest (asleep, frozen) is part of the owner's state.
  *
  * Returns: %TRUE when the records were loaded, %FALSE with
