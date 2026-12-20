@@ -28,7 +28,17 @@
  *   every following step, through contact, rest and the pieces' return
  *   into the world; the version 2 form (crafted here) still loads; a
  *   damaged contacts block refuses the whole snapshot and changes
- *   nothing.
+ *   nothing;
+ * - LrgVoxelDestructible:exact-snapshots (0.25.1, off by default; every
+ *   case above runs with it off and is what it was). On, a snapshot
+ *   with nothing in flight still carries a contacts block when the
+ *   dynamics world holds anything else, and a joiner at rest stays the
+ *   server through what happens afterwards; and a collider in the
+ *   default mode is brought up to date by the save and by the load of
+ *   the version 4 block the save then writes, keeps unchanged bodies
+ *   from then on and has its chunk bodies listed: two hosts that take
+ *   no care at all are equal after one load. Off, the bytes are
+ *   0.24.1's and no collider is touched.
  */
 
 #include <glib.h>
@@ -1413,7 +1423,15 @@ typedef enum
 	/* by hand, once a tick after the destruction world's step. A snapshot
 	 * load then leaves the chunks it changed with their old bodies, and
 	 * such a host loads, updates the collider and loads again. */
-	GROUND_PER_TICK
+	GROUND_PER_TICK,
+	/* nothing by hand (0.25.1): the default collider mode as a game that
+	 * never heard of the conditions uses it, updated once a tick before
+	 * the step with a budget of two chunks (so that chunks wait their
+	 * turn over several ticks), and a snapshot loaded once */
+	GROUND_QUEUED,
+	/* the same without a budget: every waiting chunk is rebuilt at the
+	 * start of each tick */
+	GROUND_QUEUED_FULL
 } GroundMode;
 
 /* A side whose pieces have something to land on: the level's voxels as
@@ -1441,8 +1459,9 @@ on_ground_chunk_changed (LrgVoxelWorld *world,
  * The level of side_init() and three towers of different heights on its
  * bedrock floor, with collision. */
 static void
-ground_init (Ground     *ground,
-             GroundMode  mode)
+ground_init_with (Ground     *ground,
+                  GroundMode  mode,
+                  gboolean    more_towers)
 {
 	Side *side = &ground->side;
 
@@ -1452,6 +1471,13 @@ ground_init (Ground     *ground,
 	fill (side, 10, 1, 10, 12, 12, 12, side->stone);
 	fill (side, 20, 1, 20, 22, 14, 22, side->stone);
 	fill (side, 30, 1, 10, 32, 10, 12, side->stone);
+	if (more_towers)
+	{
+		/* two more, side by side, for the tests that blow something up
+		 * after everything else has come to rest (see rest_blast()) */
+		fill (side, 10, 1, 30, 12, 12, 32, side->stone);
+		fill (side, 15, 1, 30, 17, 11, 32, side->stone);
+	}
 	clear_marks (side->voxels);
 	ground->collider = lrg_voxel_collider_new (side->voxels);
 	lrg_voxel_collider_set_dynamics (ground->collider, side->dynamics);
@@ -1466,6 +1492,13 @@ ground_init (Ground     *ground,
 	if (mode == GROUND_HANDLER)
 		ground->handler = g_signal_connect (side->voxels, "chunk-changed", G_CALLBACK (on_ground_chunk_changed),
 		                                    ground->collider);
+}
+
+static void
+ground_init (Ground     *ground,
+             GroundMode  mode)
+{
+	ground_init_with (ground, mode, FALSE);
 }
 
 /* ground_load:
@@ -1523,6 +1556,10 @@ ground_run (Ground *ground,
 
 	for (tick = from; tick < to; tick++)
 	{
+		if (ground->mode == GROUND_QUEUED)
+			lrg_voxel_collider_update (ground->collider, 2);
+		if (ground->mode == GROUND_QUEUED_FULL)
+			lrg_voxel_collider_update (ground->collider, 0);
 		if (tick == 0 || tick == 30 || tick == 60)
 			ground_blast (ground, tick / 30);
 		side_step (&ground->side, 1);
@@ -1620,20 +1657,16 @@ v2_form (GBytes *snapshot)
 	return seal (copy, keep + 8);
 }
 
-/* assert_in_step:
- * Two sides are the same to the bit: the destructible's state, each
- * piece's transform, velocities and sleep, the manifolds the dynamics
- * worlds hold, and the whole snapshot (which holds the state, the
- * edited chunks' voxels, the stored poses and, in version 3, the
- * solver's memory of every pair: points, impulses, order, ranks). */
+/* assert_pieces_in_step:
+ * The part of assert_in_step() that only looks: no snapshot is taken (a
+ * snapshot brings a collider in the default mode up to date, which the
+ * tests of that mode want to happen when the story says so). */
 static void
-assert_in_step (Ground      *server,
-                Ground      *other,
-                const gchar *who,
-                guint        tick)
+assert_pieces_in_step (Ground      *server,
+                       Ground      *other,
+                       const gchar *who,
+                       guint        tick)
 {
-	g_autoptr(GBytes) mine = snap (&server->side);
-	g_autoptr(GBytes) theirs = snap (&other->side);
 	guint             n = lrg_voxel_destructible_get_body_count (server->side.vd);
 	guint             i;
 
@@ -1676,6 +1709,24 @@ assert_in_step (Ground      *server,
 		g_error ("%s: %u manifolds, the server has %u, at tick %u", who,
 		         lrg_dynamics_world_get_manifold_count (other->side.dynamics),
 		         lrg_dynamics_world_get_manifold_count (server->side.dynamics), tick);
+}
+
+/* assert_in_step:
+ * Two sides are the same to the bit: the destructible's state, each
+ * piece's transform, velocities and sleep, the manifolds the dynamics
+ * worlds hold, and the whole snapshot (which holds the state, the
+ * edited chunks' voxels, the stored poses and, in version 3, the
+ * solver's memory of every pair: points, impulses, order, ranks). */
+static void
+assert_in_step (Ground      *server,
+                Ground      *other,
+                const gchar *who,
+                guint        tick)
+{
+	g_autoptr(GBytes) mine = snap (&server->side);
+	g_autoptr(GBytes) theirs = snap (&other->side);
+
+	assert_pieces_in_step (server, other, who, tick);
 	if (!g_bytes_equal (mine, theirs))
 	{
 		gsize         na = 0;
@@ -1706,6 +1757,19 @@ typedef struct
 	GroundMode   mode;        /* how every side keeps its collider current */
 } JoinCase;
 
+/* Whether the sides ground_story() makes have
+ * LrgVoxelDestructible:exact-snapshots set (0.25.1; off, as the property
+ * is, for every test written before it). */
+static gboolean exact_stories = FALSE;
+
+/* exact:
+ * Sets LrgVoxelDestructible:exact-snapshots on a side. */
+static void
+exact (Ground *ground)
+{
+	g_object_set (ground->side.vd, "exact-snapshots", TRUE, NULL);
+}
+
 /* ground_story:
  * A side of a case, at tick 0. */
 static void
@@ -1714,6 +1778,8 @@ ground_story (Ground         *ground,
 {
 	ground_init (ground, c->mode);
 	g_object_set (ground->side.vd, "debris-lifetime", c->lifetime, "max-debris", c->max_debris, NULL);
+	if (exact_stories)
+		g_object_set (ground->side.vd, "exact-snapshots", TRUE, NULL);
 }
 
 /* late_join:
@@ -1806,9 +1872,26 @@ late_join (const JoinCase *c)
 		gsize own_len = read_u32 (end, 8);
 		gsize block_len = read_u32 (end, 12 + own_len);
 
-		/* nothing in flight: the version 2 block again, to its size */
-		g_assert_cmpuint (read_u32 (end, 4), ==, 2);
-		g_assert_cmpuint (g_bytes_get_size (end), ==, 20 + own_len + block_len + 8);
+		if (!exact_stories)
+		{
+			/* nothing in flight: the version 2 block again, to its size */
+			g_assert_cmpuint (read_u32 (end, 4), ==, 2);
+			g_assert_cmpuint (g_bytes_get_size (end), ==, 20 + own_len + block_len + 8);
+		}
+		else
+		{
+			g_autoptr(GBytes) end_v2 = v2_form (end);
+
+			/* exact-snapshots: no pose, and a world that holds anything
+			 * besides the pieces (here: the chunk bodies) still says in
+			 * which order its solver takes them, in a contacts block
+			 * after what is, to its size, the version 2 block */
+			g_assert_cmpuint (read_u32 (end, 4), ==, 3);
+			g_assert_cmpuint (read_u32 (end, 16 + own_len + block_len), ==, 0);
+			g_assert_cmpuint (g_bytes_get_size (end), ==,
+			                  20 + own_len + block_len + 4 + read_u32 (end, 20 + own_len + block_len) + 8);
+			g_assert_cmpuint (g_bytes_get_size (end_v2), ==, 20 + own_len + block_len + 8);
+		}
 	}
 	g_test_message ("%s: in step for %u steps after tick %u; without the contacts block: %s%u", c->name, tick - c->tick,
 	                c->tick, parted == G_MAXUINT ? "never parted, steps " : "parted at step ",
@@ -2019,11 +2102,12 @@ test_contact_reports (void)
  * on an immediate-mode side (every change outside a batch is rebuilt at
  * once). */
 static void
-mesa_init (Ground *ground)
+mesa_init_mode (Ground     *ground,
+                GroundMode  mode)
 {
 	Side *side;
 
-	ground_init (ground, GROUND_IMMEDIATE);
+	ground_init (ground, mode);
 	side = &ground->side;
 	lrg_voxel_world_begin_batch (side->voxels);
 	fill (side, 0, 1, 0, 40, MESA_Y, 30, side->bedrock);
@@ -2033,7 +2117,21 @@ mesa_init (Ground *ground)
 	lrg_voxel_world_end_batch (side->voxels);
 	clear_marks (side->voxels);
 	g_object_set (side->vd, "floor-y", MESA_Y, NULL);
+	if (mode != GROUND_IMMEDIATE)
+	{
+		/* a level that was there before its collision was made: every
+		 * chunk body anew, in key order */
+		lrg_voxel_collider_set_dynamics (ground->collider, NULL);
+		lrg_voxel_collider_set_dynamics (ground->collider, side->dynamics);
+		lrg_voxel_collider_update (ground->collider, 0);
+	}
 	g_assert_true (lrg_voxel_collider_is_idle (ground->collider));
+}
+
+static void
+mesa_init (Ground *ground)
+{
+	mesa_init_mode (ground, GROUND_IMMEDIATE);
 }
 
 /* mesa_run:
@@ -2051,6 +2149,8 @@ mesa_run (Ground *ground,
 
 	for (tick = from; tick < to; tick++)
 	{
+		if (ground->mode == GROUND_QUEUED)
+			lrg_voxel_collider_update (ground->collider, 2);
 		if (tick == 0 || tick == 30 || tick == 60)
 		{
 			guint which = orders[order][tick / 30];
@@ -2542,6 +2642,964 @@ test_contact_determinism (void)
 
 /* The same edits give the same bytes: on two servers, twice on one, and
  * whatever else was edited elsewhere in the meantime. */
+/* ==========================================================================
+ * The solver order at rest, and colliders in the default mode (0.25.1)
+ * ========================================================================== */
+
+/* poses_at:
+ * Where the pose list of a snapshot starts (its count), whatever the
+ * version: after the own state and the chunk block. */
+static gsize
+poses_at (GBytes *snapshot)
+{
+	gsize at;
+
+	g_assert_cmpuint (read_u32 (snapshot, 0), ==, 0x5356524cu);
+	at = 12 + (gsize) read_u32 (snapshot, 8);
+	return at + 4 + (gsize) read_u32 (snapshot, at);
+}
+
+/* tail_at:
+ * Where what follows the pose list starts: the checksum in version 2,
+ * the contacts block's length field in versions 3 and 4. */
+static gsize
+tail_at (GBytes *snapshot)
+{
+	gsize at = poses_at (snapshot);
+
+	return at + 4 + 28 * (gsize) read_u32 (snapshot, at);
+}
+
+/* cut_form:
+ * A snapshot of any version without what follows its pose list,
+ * numbered 2: what 0.18.1 to 0.24.1 wrote with nothing in flight, and
+ * what every version has before its contacts block. */
+static GBytes *
+cut_form (GBytes *snapshot)
+{
+	const guint8 *data = g_bytes_get_data (snapshot, NULL);
+	gsize         keep = tail_at (snapshot);
+	guint8       *copy = g_malloc (keep + 8);
+
+	memcpy (copy, data, keep);
+	copy[4] = 2;
+	return seal (copy, keep + 8);
+}
+
+/* body_state:
+ * Position, orientation and velocities of a body, as bits to compare. */
+static void
+body_state (LrgDynamicsWorld *dynamics,
+            guint             id,
+            gfloat           *out)
+{
+	g_assert_true (lrg_dynamics_world_get_position (dynamics, id, out, NULL));
+	g_assert_true (lrg_dynamics_world_get_orientation (dynamics, id, out + 3, NULL));
+	g_assert_true (lrg_dynamics_world_get_linear_velocity (dynamics, id, out + 7, NULL));
+	g_assert_true (lrg_dynamics_world_get_angular_velocity (dynamics, id, out + 10, NULL));
+}
+
+static guint
+crate_add (Ground *ground,
+           gfloat  x,
+           gfloat  y,
+           gfloat  z)
+{
+	g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (0.4f, 0.4f, 0.4f);
+	const gfloat               at[3] = { x, y, z };
+	guint                      id = 0;
+
+	g_assert_true (lrg_dynamics_world_add_body (ground->side.dynamics, box, LRG_DYNAMICS_BODY_DYNAMIC, 50.0f, at, NULL,
+	                                            &id, NULL));
+	return id;
+}
+
+/* rest_blast:
+ * The feet of the two towers ground_init_with (.., TRUE) adds, which
+ * stand side by side: their pieces fall against each other. */
+static void
+rest_blast (Ground *ground,
+            guint   which)
+{
+	static const gdouble at[2][3] = { { 11.5, 1.5, 31.5 }, { 16.5, 1.5, 31.5 } };
+
+	g_assert_cmpuint (which, <, 2);
+	blast (&ground->side, at[which][0], at[which][1], at[which][2], 3.0, 51 + which);
+}
+
+/* rest_tick:
+ * One tick of the story after the join at tick @joined: the two towers
+ * go five and twelve ticks later, sixty ticks later a crate is dropped
+ * on what they left (*@crate), and the tick is stepped. */
+static void
+rest_tick (Ground *ground,
+           guint   tick,
+           guint   joined,
+           guint  *crate)
+{
+	if (tick == joined + 5)
+		rest_blast (ground, 0);
+	if (tick == joined + 12)
+		rest_blast (ground, 1);
+	if (tick == joined + 60)
+		*crate = crate_add (ground, 13.5f, 9.0f, 31.5f);
+	ground_run (ground, tick, tick + 1);
+}
+
+/* rest_join:
+ * A late joiner that comes when nothing is in flight any more. The
+ * server has lived the whole story of ground_run() (three towers down,
+ * their pieces settled back into the world) in a dynamics world that
+ * also holds a crate and whose free slots other code has used and given
+ * back in another order; the joiner holds the level as it was built and
+ * the same crate. It loads the server's snapshot, once. Then the same
+ * events reach both: two more towers come down side by side, and a
+ * crate is dropped on the rubble. After every step the joiner is the
+ * server to the bit. Returns after how many steps a third side that
+ * loaded the snapshot in its version 2 form (which is what 0.24.1 sent
+ * at rest: no solver order at all) left the server, G_MAXUINT if never. */
+static guint
+rest_join (GroundMode mode)
+{
+	Ground             sides[3];           /* server, late joiner, the control */
+	guint              crate[3] = { 0, 0, 0 };
+	guint              dropped[3] = { 0, 0, 0 };
+	guint              churn[3];
+	g_autoptr(GBytes)  snapshot = NULL;
+	g_autoptr(GBytes)  old_form = NULL;
+	g_autoptr(GError)  error = NULL;
+	guint              parted = G_MAXUINT;
+	guint              joined = 0;
+	guint              quiet = 0;
+	guint              pieces_seen = 0;
+	guint              tick;
+	guint              i;
+
+	for (i = 0; i < 3; i++)
+	{
+		ground_init_with (&sides[i], mode, TRUE);
+		/* on a chunk no edit of the story is reported to (not one of the
+		 * towers' chunks, not a neighbour of one): a collider in the
+		 * default mode that has not been through a snapshot yet replaces
+		 * the body of every chunk it is told about, which would wake the
+		 * crate on the server alone, and the crate is the host's to keep
+		 * in step, not the snapshot's */
+		crate[i] = crate_add (&sides[i], -10.5f, 3.0f, -10.5f);
+		if (i > 0)
+			g_object_set (sides[i].side.world, "contact-damage", FALSE, NULL);
+	}
+	/* the server's dynamics world has a past the others do not have:
+	 * three bodies made and removed, not in the order they were made */
+	for (i = 0; i < 3; i++)
+		churn[i] = crate_add (&sides[0], 44.5f, 20.0f + 2.0f * (gfloat) i, 44.5f);
+	g_assert_true (lrg_dynamics_world_remove_body (sides[0].side.dynamics, churn[0], NULL));
+	g_assert_true (lrg_dynamics_world_remove_body (sides[0].side.dynamics, churn[2], NULL));
+	g_assert_true (lrg_dynamics_world_remove_body (sides[0].side.dynamics, churn[1], NULL));
+
+	/* the story, to its end and a second longer */
+	for (tick = 0; tick < 2400 && quiet < 60; tick++)
+	{
+		ground_run (&sides[0], tick, tick + 1);
+		quiet = (lrg_voxel_destructible_get_body_count (sides[0].side.vd) == 0 && tick >= 60) ? quiet + 1 : 0;
+	}
+	g_assert_cmpuint (quiet, ==, 60);
+	joined = tick;
+	/* the others let their crate come to rest for as long (they have no
+	 * pieces: nothing reached them) */
+	for (i = 1; i < 3; i++)
+		for (tick = 0; tick < joined; tick++)
+		{
+			if (mode == GROUND_QUEUED)
+				lrg_voxel_collider_update (sides[i].collider, 2);
+			side_step (&sides[i].side, 1);
+			if (mode == GROUND_PER_TICK)
+				lrg_voxel_collider_update (sides[i].collider, 0);
+		}
+
+	/* as the property is by default: the version 2 block, and taking it
+	 * did nothing to the collider */
+	{
+		gboolean          idle = lrg_voxel_collider_is_idle (sides[0].collider);
+		g_autoptr(GBytes) plain = snap (&sides[0].side);
+
+		g_assert_cmpuint (read_u32 (plain, 4), ==, 2);
+		g_assert_cmpuint (g_bytes_get_size (plain), ==, tail_at (plain) + 8);
+		g_assert_true (lrg_voxel_collider_is_idle (sides[0].collider) == idle);
+		old_form = g_bytes_ref (plain);
+	}
+	exact (&sides[0]);
+	snapshot = snap (&sides[0].side);
+	/* nothing in flight, and still a contacts block: the solver order.
+	 * Version 3, or 4 from a side whose collider is in the default mode */
+	g_assert_cmpuint (read_u32 (snapshot, poses_at (snapshot)), ==, 0);
+	g_assert_cmpuint (read_u32 (snapshot, 4), ==, mode == GROUND_IMMEDIATE ? 3 : 4);
+	g_assert_cmpuint (read_u32 (snapshot, tail_at (snapshot)), >, 0);
+	/* everything before the block is what the property off wrote */
+	{
+		g_autoptr(GBytes) cut = cut_form (snapshot);
+
+		g_assert_true (g_bytes_equal (cut, old_form));
+	}
+	/* the joiner needs no setting to load it (it gets the property
+	 * afterwards, so that its own snapshots can be compared with the
+	 * server's) */
+	g_assert_true (ground_load (&sides[1], snapshot, &error));
+	g_assert_no_error (error);
+	exact (&sides[1]);
+	assert_in_step (&sides[0], &sides[1], "rest", joined);
+	g_assert_cmpuint (differences (sides[0].side.voxels, sides[1].side.voxels, area_lo, area_hi), ==, 0);
+
+	/* the control: what 0.24.1 sent at rest, and the property off sends */
+	g_assert_cmpuint (g_bytes_get_size (old_form), ==, tail_at (snapshot) + 8);
+	g_assert_true (ground_load (&sides[2], old_form, &error));
+	g_assert_no_error (error);
+	exact (&sides[2]);
+	g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (sides[0].side.vd)), ==,
+	                  lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (sides[2].side.vd)));
+	g_assert_cmpuint (differences (sides[0].side.voxels, sides[2].side.voxels, area_lo, area_hi), ==, 0);
+	{
+		/* what the version 2 form did not bring: the control's own
+		 * snapshot says the same about the world and something else
+		 * about the order (its slot allocator is its own) */
+		g_autoptr(GBytes) theirs = snap (&sides[2].side);
+		g_autoptr(GBytes) theirs_v2 = cut_form (theirs);
+
+		g_assert_true (g_bytes_equal (theirs_v2, old_form));
+		g_assert_false (g_bytes_equal (theirs, snapshot));
+	}
+
+	quiet = 0;
+	for (tick = joined; tick < joined + 2400 && quiet < 60; tick++)
+	{
+		gfloat a[13];
+		gfloat b[13];
+
+		for (i = 0; i < 3; i++)
+			rest_tick (&sides[i], tick, joined, &dropped[i]);
+		assert_in_step (&sides[0], &sides[1], "rest", tick + 1);
+		pieces_seen = MAX (pieces_seen, lrg_voxel_destructible_get_body_count (sides[0].side.vd));
+		/* the crates: the one that was there all along and the one both
+		 * dropped on the rubble */
+		body_state (sides[0].side.dynamics, crate[0], a);
+		body_state (sides[1].side.dynamics, crate[1], b);
+		if (memcmp (a, b, sizeof a) != 0)
+			g_error ("rest: the first crate parted at tick %u", tick + 1);
+		if (tick >= joined + 60)
+		{
+			body_state (sides[0].side.dynamics, dropped[0], a);
+			body_state (sides[1].side.dynamics, dropped[1], b);
+			if (memcmp (a, b, sizeof a) != 0)
+				g_error ("rest: the dropped crate parted at tick %u", tick + 1);
+		}
+		if (parted == G_MAXUINT &&
+		    lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (sides[0].side.vd)) !=
+		    lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (sides[2].side.vd)))
+			parted = tick + 1 - joined;
+		quiet = (lrg_voxel_destructible_get_body_count (sides[0].side.vd) == 0 && tick >= joined + 60) ? quiet + 1 : 0;
+	}
+	g_assert_cmpuint (quiet, ==, 60);
+	/* the towers did come down in pieces that met */
+	g_assert_cmpuint (pieces_seen, >=, 2);
+	g_assert_cmpuint (differences (sides[0].side.voxels, sides[1].side.voxels, area_lo, area_hi), ==, 0);
+	g_test_message ("rest (mode %d): joined at tick %u, in step for %u steps (%u pieces at most); the version 2 form: %s%u",
+	                (gint) mode, joined, tick - joined, pieces_seen,
+	                parted == G_MAXUINT ? "never parted, steps " : "parted at step ",
+	                parted == G_MAXUINT ? tick - joined : parted);
+
+	for (i = 3; i > 0; i--)
+		ground_clear (&sides[i - 1]);
+	return parted;
+}
+
+/* A late joiner at rest equals the server through everything that
+ * happens afterwards: with an immediate-mode collider, and with a
+ * collider in the default mode and no care taken at all. */
+static void
+test_rest_late_joiner (void)
+{
+	guint parted = 0;
+
+	if (rest_join (GROUND_IMMEDIATE) != G_MAXUINT)
+		parted++;
+	if (rest_join (GROUND_QUEUED) != G_MAXUINT)
+		parted++;
+	/* the control has teeth: without the block a joiner left the server */
+	g_assert_cmpuint (parted, >, 0);
+}
+
+/* What is version 2 and what is not, exactly:
+ *
+ * - exact-snapshots off (the default): version 2 whenever nothing is in
+ *   flight, whatever the dynamics world holds, as in 0.24.1;
+ * - exact-snapshots on, no dynamics world: version 2;
+ * - on, a dynamics world that holds nothing besides this object's pieces
+ *   and no manifold: version 2, with pieces in flight (as in 0.24.1) and
+ *   without, also after pieces have been and gone;
+ * - on, anything else in the dynamics world (a ground body, a
+ *   collider's chunk bodies): version 3, or 4 when a collider in the
+ *   default mode keeps the chunk bodies, also with nothing in flight,
+ *   and everything before the contacts block is the version 2 block. */
+static void
+test_rest_versions (void)
+{
+	/* no dynamics world at all */
+	{
+		Side                           side;
+		g_autoptr(LrgDestructionWorld) bare = lrg_destruction_world_new ();
+		g_autoptr(LrgVoxelDestructible) vd = NULL;
+		g_autoptr(GBytes)              snapshot = NULL;
+
+		side_init (&side, TRUE);
+		vd = lrg_voxel_destructible_new ("bare", side.voxels, NULL);
+		g_object_set (vd, "exact-snapshots", TRUE, NULL);
+		g_assert_true (lrg_destruction_world_add (bare, LRG_DESTRUCTIBLE (vd), NULL));
+		g_assert_true (lrg_voxel_destructible_damage_voxel (vd, 0, 8, 0, 1.0e12));
+		snapshot = lrg_destructible_save_snapshot (LRG_DESTRUCTIBLE (vd));
+		g_assert_cmpuint (read_u32 (snapshot, 4), ==, 2);
+		g_assert_cmpuint (g_bytes_get_size (snapshot), ==, tail_at (snapshot) + 8);
+		g_clear_object (&vd);
+		g_clear_object (&bare);
+		side_clear (&side);
+	}
+	/* a dynamics world with nothing in it but the pieces */
+	{
+		Side               side;
+		g_autoptr(GBytes)  dug = NULL;
+		g_autoptr(GBytes)  flying = NULL;
+		g_autoptr(GBytes)  after = NULL;
+		g_autoptr(LrgPhysicsShape) slab = lrg_physics_shape_new_box (30.0f, 0.5f, 30.0f);
+		g_autoptr(GBytes)  grounded = NULL;
+		g_autoptr(GBytes)  grounded_v2 = NULL;
+		const gfloat       under[3] = { 0.0f, -40.0f, 0.0f };
+		const gint         slab_lo[3] = { 18, 38, 18 };
+		const gint         slab_hi[3] = { 27, 43, 27 };
+		guint              ground = 0;
+		guint              tick;
+		gsize              at;
+
+		side_init (&side, TRUE);
+		fill (&side, 20, 40, 20, 25, 41, 25, side.wood);
+		g_object_set (side.vd, "debris-lifetime", 1.0, "settle-time", 1.0e5, "exact-snapshots", TRUE, NULL);
+		g_assert_true (lrg_voxel_destructible_damage_voxel (side.vd, 0, 8, 0, 1.0e12));
+		dug = snap (&side);
+		g_assert_cmpuint (read_u32 (dug, 4), ==, 2);
+		/* a slab that hangs in the air is found loose: a piece, alone in
+		 * the world */
+		lrg_voxel_destructible_check_structure (side.vd, slab_lo, slab_hi);
+		side_step (&side, 2);
+		g_assert_cmpuint (lrg_voxel_destructible_get_body_count (side.vd), ==, 1);
+		flying = snap (&side);
+		g_assert_cmpuint (read_u32 (flying, 4), ==, 2);
+		g_assert_cmpuint (read_u32 (flying, poses_at (flying)), ==, lrg_voxel_destructible_get_body_count (side.vd));
+		/* they are taken out by their lifetime: the dynamics world has had
+		 * bodies and holds none */
+		for (tick = 0; tick < 600 && lrg_voxel_destructible_get_body_count (side.vd) > 0; tick++)
+			side_step (&side, 1);
+		g_assert_cmpuint (lrg_voxel_destructible_get_body_count (side.vd), ==, 0);
+		g_assert_cmpuint (lrg_dynamics_world_get_body_count (side.dynamics), ==, 0);
+		after = snap (&side);
+		g_assert_cmpuint (read_u32 (after, 4), ==, 2);
+		g_assert_cmpuint (g_bytes_get_size (after), ==, tail_at (after) + 8);
+
+		/* one body of the host's in that world, and the same snapshot
+		 * is version 3: the version 2 bytes, then a contacts block that
+		 * lists no chunk (no collider) and holds a contact state */
+		g_assert_true (lrg_dynamics_world_add_body (side.dynamics, slab, LRG_DYNAMICS_BODY_STATIC, 0.0f, under, NULL, &ground,
+		                                            NULL));
+		/* (with the property off it stays the version 2 block) */
+		g_object_set (side.vd, "exact-snapshots", FALSE, NULL);
+		{
+			g_autoptr(GBytes) plain = snap (&side);
+
+			g_assert_true (g_bytes_equal (plain, after));
+		}
+		g_object_set (side.vd, "exact-snapshots", TRUE, NULL);
+		grounded = snap (&side);
+		g_assert_cmpuint (read_u32 (grounded, 4), ==, 3);
+		g_assert_cmpuint (read_u32 (grounded, poses_at (grounded)), ==, 0);
+		at = contacts_at (grounded);
+		g_assert_cmpuint (read_u32 (grounded, at), >, 8);
+		g_assert_cmpuint (read_u32 (grounded, at + 4), ==, 0);
+		g_assert_cmpuint (read_u32 (grounded, at + 8), ==, 0x5343524cu);    /* "LRCS" */
+		grounded_v2 = v2_form (grounded);
+		g_assert_true (g_bytes_equal (grounded_v2, after));
+		/* and it loads back, here and as the version 2 form */
+		g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (side.vd), grounded, NULL));
+		g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (side.vd), grounded_v2, NULL));
+		{
+			g_autoptr(GBytes) again = snap (&side);
+
+			g_assert_true (g_bytes_equal (again, grounded));
+		}
+		side_clear (&side);
+	}
+	/* colliders: both kinds list the chunk bodies of what was edited,
+	 * an immediate one in version 3, one in the default mode in version
+	 * 4, whose save brings it up to date; with the property off both
+	 * write version 2 at rest and the save does nothing to them */
+	{
+		static const GroundMode modes[2] = { GROUND_IMMEDIATE, GROUND_QUEUED };
+		guint                   i;
+
+		for (i = 0; i < 2; i++)
+		{
+			Ground             ground;
+			g_autoptr(GBytes)  plain = NULL;
+			g_autoptr(GBytes)  untouched = NULL;
+			g_autoptr(GBytes)  dug = NULL;
+			g_autoptr(GBytes)  dug_plain = NULL;
+			g_autoptr(GBytes)  dug_cut = NULL;
+			guint32            version = modes[i] == GROUND_IMMEDIATE ? 3 : 4;
+			gsize              skip = modes[i] == GROUND_IMMEDIATE ? 4 : 8;
+
+			ground_init (&ground, modes[i]);
+			plain = snap (&ground.side);
+			g_assert_cmpuint (read_u32 (plain, 4), ==, 2);
+			exact (&ground);
+			untouched = snap (&ground.side);
+			g_assert_cmpuint (read_u32 (untouched, 4), ==, version);
+			g_assert_cmpuint (read_u32 (untouched, tail_at (untouched) + skip), ==, 0);
+			g_assert_true (lrg_voxel_destructible_damage_voxel (ground.side.vd, 11, 12, 11, 1.0e12));
+			g_assert_true (lrg_voxel_collider_is_idle (ground.collider) == (modes[i] == GROUND_IMMEDIATE));
+			g_object_set (ground.side.vd, "exact-snapshots", FALSE, NULL);
+			dug_plain = snap (&ground.side);
+			g_assert_cmpuint (read_u32 (dug_plain, 4), ==, 2);
+			g_assert_true (lrg_voxel_collider_is_idle (ground.collider) == (modes[i] == GROUND_IMMEDIATE));
+			exact (&ground);
+			dug = snap (&ground.side);
+			g_assert_true (lrg_voxel_collider_is_idle (ground.collider));
+			g_assert_cmpuint (read_u32 (dug, 4), ==, version);
+			g_assert_cmpuint (read_u32 (dug, poses_at (dug)), ==, 0);
+			g_assert_cmpuint (read_u32 (dug, tail_at (dug) + skip), >, 0);
+			dug_cut = cut_form (dug);
+			g_assert_true (g_bytes_equal (dug_cut, dug_plain));
+			ground_clear (&ground);
+		}
+	}
+}
+
+/* queued_join:
+ * late_join() for sides whose collider is in the default mode and who
+ * take no care at all (GROUND_QUEUED: one budgeted update a tick, one
+ * load): the server lives @join ticks and hands out one snapshot; the
+ * joiner loads it once. Nobody takes another snapshot until the end, so
+ * that chunks are pending over several ticks on both sides, as in a
+ * game; the sides are compared after every step by what they hold
+ * (state, poses, velocities, sleep, manifolds) and at the end by their
+ * snapshots. Only the server has exact-snapshots set. With @noisy the joiner is told again and again that chunks
+ * changed when nothing did. Returns the snapshot's version. */
+static guint
+queued_join (const gchar *name,
+             guint        join,
+             gboolean     noisy)
+{
+	static const JoinCase c = { "queued", 0, 0, 0, 0, 0, 30.0, 32, GROUND_QUEUED };
+	Ground             server;
+	Ground             late;
+	g_autoptr(GBytes)  snapshot = NULL;
+	g_autoptr(GError)  error = NULL;
+	guint              version;
+	guint              quiet = 0;
+	guint              touched = 0;
+	guint              tick;
+
+	ground_story (&server, &c);
+	ground_story (&late, &c);
+	g_object_set (late.side.world, "contact-damage", FALSE, NULL);
+	ground_run (&server, 0, join);
+	/* the server opts in; the joiner sets nothing */
+	exact (&server);
+	snapshot = snap (&server.side);
+	version = read_u32 (snapshot, 4);
+	/* taking it left nothing waiting */
+	g_assert_true (lrg_voxel_collider_is_idle (server.collider));
+	g_assert_true (ground_load (&late, snapshot, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_voxel_collider_is_idle (late.collider));
+	assert_pieces_in_step (&server, &late, name, join);
+
+	for (tick = join; tick < join + 2400 && quiet < 60; tick++)
+	{
+		ground_run (&server, tick, tick + 1);
+		if (noisy && tick % 3 == 0)
+		{
+			gint cx;
+			gint cz;
+
+			for (cx = -1; cx <= 1; cx++)
+				for (cz = -1; cz <= 1; cz++)
+					lrg_voxel_world_mark_dirty (late.side.voxels, cx, 0, cz);
+		}
+		ground_run (&late, tick, tick + 1);
+		if (noisy && tick % 7 == 0)
+			lrg_voxel_world_mark_dirty (late.side.voxels, (gint) (tick % 3) - 1, 0, 0);
+		assert_pieces_in_step (&server, &late, name, tick + 1);
+		touched = MAX (touched, lrg_dynamics_world_get_manifold_count (server.side.dynamics));
+		quiet = (lrg_voxel_destructible_get_body_count (server.side.vd) == 0 && tick >= 60) ? quiet + 1 : 0;
+	}
+	g_assert_cmpuint (quiet, ==, 60);
+	g_assert_cmpuint (touched, >, 0);
+	g_assert_cmpuint (differences (server.side.voxels, late.side.voxels, area_lo, area_hi), ==, 0);
+	/* and to the last byte of the solver's memory (the joiner's own
+	 * snapshot, written like the server's from here) */
+	exact (&late);
+	assert_in_step (&server, &late, name, tick);
+	g_test_message ("%s: joined at tick %u with a version %u block, in step for %u steps", name, join, version, tick - join);
+	ground_clear (&late);
+	ground_clear (&server);
+	return version;
+}
+
+/* Two hosts whose colliders are in the default mode, with a budget, who
+ * do nothing of what docs/modules/destruction/voxel.org used to ask of
+ * them (0.24.1: "the conditions by hand"): one snapshot, loaded once, and
+ * the joiner is the server on every step, joined before anything
+ * happened, with pieces in the air, in contact, asleep, and at rest. */
+static void
+test_queued_late_joiner (void)
+{
+	static const guint joins[] = { 0, 45, 70, 120, 225 };
+	guint              i;
+
+	for (i = 0; i < G_N_ELEMENTS (joins); i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("queued, joined at %u", joins[i]);
+
+		g_assert_cmpuint (queued_join (name, joins[i], FALSE), ==, 4);
+	}
+}
+
+/* The same with a joiner whose chunks are reported changed when nothing
+ * changed (the lighting): after a snapshot a collider in the default
+ * mode replaces a body only when its triangles changed, so the reports
+ * do nothing. (Before its first snapshot it replaces the body of every
+ * reported chunk, as it always did: tests/test-voxel-physics.c.) */
+static void
+test_queued_reports (void)
+{
+	g_assert_cmpuint (queued_join ("queued, noisy, joined at 0", 0, TRUE), ==, 4);
+	g_assert_cmpuint (queued_join ("queued, noisy, joined at 120", 120, TRUE), ==, 4);
+}
+
+/* pieces_differ:
+ * assert_pieces_in_step() as a question, by the state alone. */
+static gboolean
+pieces_differ (Ground *a,
+               Ground *b)
+{
+	return lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (a->side.vd)) !=
+	       lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (b->side.vd));
+}
+
+/* A server with a client already in step hands a snapshot to a second
+ * one. Saving brings the server's collider up to date; the first client
+ * gets there at its next update(). Without a budget that is the same
+ * thing one moment later, with nothing in between, and all three are in
+ * step on every tick (asserted). With a budget the save moved rebuilds
+ * forward on the server alone: the late joiner is in step (asserted),
+ * the early one need not be (reported). */
+static void
+test_queued_two_joiners (void)
+{
+	static const GroundMode modes[2] = { GROUND_QUEUED_FULL, GROUND_QUEUED };
+	guint                   m;
+
+	for (m = 0; m < 2; m++)
+	{
+		/* joined so that chunks wait on the budgeted server when it
+		 * saves for the second client (tick 62: two ticks after the
+		 * third tower went) */
+		JoinCase           c = { "two joiners", 0, 0, 0, 0, 0, 30.0, 32, GROUND_QUEUED };
+		Ground             server;
+		Ground             early;
+		Ground             late;
+		g_autoptr(GBytes)  first = NULL;
+		g_autoptr(GBytes)  second = NULL;
+		g_autoptr(GError)  error = NULL;
+		gboolean           waiting;
+		guint              parted = G_MAXUINT;
+		guint              quiet = 0;
+		guint              tick;
+
+		c.mode = modes[m];
+		ground_story (&server, &c);
+		ground_story (&early, &c);
+		ground_story (&late, &c);
+		g_object_set (early.side.world, "contact-damage", FALSE, NULL);
+		g_object_set (late.side.world, "contact-damage", FALSE, NULL);
+
+		exact (&server);
+		ground_run (&server, 0, 45);
+		first = snap (&server.side);
+		g_assert_true (ground_load (&early, first, &error));
+		g_assert_no_error (error);
+		for (tick = 45; tick < 62; tick++)
+		{
+			ground_run (&server, tick, tick + 1);
+			ground_run (&early, tick, tick + 1);
+			assert_pieces_in_step (&server, &early, "two joiners, the early one", tick + 1);
+		}
+		waiting = !lrg_voxel_collider_is_idle (server.collider);
+		g_assert_true (waiting == !lrg_voxel_collider_is_idle (early.collider));
+		second = snap (&server.side);
+		g_assert_true (ground_load (&late, second, &error));
+		g_assert_no_error (error);
+
+		for (tick = 62; tick < 2400 && quiet < 60; tick++)
+		{
+			ground_run (&server, tick, tick + 1);
+			ground_run (&early, tick, tick + 1);
+			ground_run (&late, tick, tick + 1);
+			assert_pieces_in_step (&server, &late, "two joiners, the late one", tick + 1);
+			if (modes[m] == GROUND_QUEUED_FULL)
+				assert_pieces_in_step (&server, &early, "two joiners, the early one", tick + 1);
+			else if (parted == G_MAXUINT && pieces_differ (&server, &early))
+				parted = tick + 1;
+			quiet = (lrg_voxel_destructible_get_body_count (server.side.vd) == 0) ? quiet + 1 : 0;
+		}
+		g_assert_cmpuint (quiet, ==, 60);
+		exact (&late);
+		exact (&early);
+		assert_in_step (&server, &late, "two joiners, the late one", tick);
+		if (modes[m] == GROUND_QUEUED_FULL)
+			assert_in_step (&server, &early, "two joiners, the early one", tick);
+		else
+			g_test_message ("two joiners, budget of 2: chunks were %swaiting at the second save; the early client %s%u",
+			                waiting ? "" : "not ", parted == G_MAXUINT ? "never parted, tick " : "parted at tick ",
+			                parted == G_MAXUINT ? tick : parted);
+		ground_clear (&late);
+		ground_clear (&early);
+		ground_clear (&server);
+	}
+}
+
+/* v3_form_of_v4:
+ * A version 4 block as an immediate-mode sender with the same chunk
+ * bodies would have written it: without the mark, numbered 3. */
+static GBytes *
+v3_form_of_v4 (GBytes *snapshot)
+{
+	gsize         n = 0;
+	const guint8 *data = g_bytes_get_data (snapshot, &n);
+	gsize         at = tail_at (snapshot);
+	guint32       len = read_u32 (snapshot, at);
+	guint8       *copy = g_malloc (n - 4);
+
+	g_assert_cmpuint (read_u32 (snapshot, 4), ==, 4);
+	g_assert_cmpuint (read_u32 (snapshot, at + 4), ==, 0x5156524cu);
+	memcpy (copy, data, at);
+	copy[4] = 3;
+	len -= 4;
+	copy[at] = (guint8) len;
+	copy[at + 1] = (guint8) (len >> 8);
+	copy[at + 2] = (guint8) (len >> 16);
+	copy[at + 3] = (guint8) (len >> 24);
+	memcpy (copy + at + 4, data + at + 8, n - at - 8);
+	return seal (copy, n - 4);
+}
+
+/* The mesa of contact/late-geometry with colliders in the default mode:
+ * the chunk over the mesa is empty after the blasts and gets a body
+ * again when the first piece settles into it, in a slot some piece gave
+ * back. The version 4 block lists that collider's chunk bodies, and a
+ * joiner takes the server's order for them. Joined before and after, in two blast orders, the pieces and a
+ * crate both hosts drop on the rubble stay equal; nobody snapshots in
+ * between. Then the block itself: damaged it is refused and changes
+ * nothing; on a side in the other collider mode, and in the form an
+ * immediate-mode sender would have written, it loads without its
+ * contact state. */
+static void
+test_queued_late_geometry (void)
+{
+	static const guint joins[] = { 100, 180, 236, 300 };
+	guint              order;
+	guint              j;
+
+	for (order = 0; order < 2; order++)
+		for (j = 0; j < G_N_ELEMENTS (joins); j++)
+		{
+			Ground             server;
+			Ground             late;
+			g_autoptr(GBytes)  snapshot = NULL;
+			g_autoptr(GError)  error = NULL;
+			guint              crate[2] = { 0, 0 };
+			gint               top[3] = { 20, MESA_Y, 5 };
+			guint              tick;
+			gint               x;
+			gint               y;
+			gint               z;
+
+			mesa_init_mode (&server, GROUND_QUEUED);
+			mesa_init_mode (&late, GROUND_QUEUED);
+			g_object_set (late.side.world, "contact-damage", FALSE, NULL);
+			exact (&server);
+			mesa_run (&server, 0, joins[j], order);
+			g_test_message ("queued late geometry: order %u, tick %u: %u pieces, %u chunk bodies", order, joins[j],
+			                lrg_voxel_destructible_get_body_count (server.side.vd),
+			                lrg_voxel_collider_get_chunk_count (server.collider));
+			/* the last join is at rest: every piece is voxels again, and
+			 * the block still places the late chunk body */
+			g_assert_true ((lrg_voxel_destructible_get_body_count (server.side.vd) > 0) == (joins[j] != 300));
+
+			snapshot = snap (&server.side);
+			/* tick 100: the chunk over the mesa is empty and has no body;
+			 * later it has one again, from a piece that settled. Version 4
+			 * either way: the collider's chunk bodies are listed */
+			g_assert_cmpuint (lrg_voxel_collider_get_chunk_count (server.collider), ==, joins[j] == 100 ? 10 : 11);
+			g_assert_cmpuint (read_u32 (snapshot, 4), ==, 4);
+			{
+				gsize at = tail_at (snapshot);
+
+				g_assert_cmpuint (read_u32 (snapshot, at + 4), ==, 0x5156524cu);    /* "LRVQ" */
+				g_assert_cmpuint (read_u32 (snapshot, at + 8), >, 0);
+			}
+			g_assert_true (ground_load (&late, snapshot, &error));
+			g_assert_no_error (error);
+			assert_pieces_in_step (&server, &late, "queued late geometry", joins[j]);
+
+			for (x = 0; x <= 40; x++)
+				for (z = 0; z <= 30; z++)
+					for (y = MESA_Y + 1; y < MESA_Y + 20; y++)
+						if (lrg_voxel_world_get_voxel (server.side.voxels, x, y, z) != 0 && y > top[1])
+						{
+							top[0] = x;
+							top[1] = y;
+							top[2] = z;
+						}
+			crate[0] = crate_add (&server, (gfloat) top[0] + 0.5f, (gfloat) top[1] + 4.0f, (gfloat) top[2] + 0.5f);
+			crate[1] = crate_add (&late, (gfloat) top[0] + 0.5f, (gfloat) top[1] + 4.0f, (gfloat) top[2] + 0.5f);
+
+			for (tick = joins[j]; tick < joins[j] + 400; tick++)
+			{
+				gfloat a[13];
+				gfloat b[13];
+
+				mesa_run (&server, tick, tick + 1, order);
+				mesa_run (&late, tick, tick + 1, order);
+				assert_pieces_in_step (&server, &late, "queued late geometry", tick + 1);
+				body_state (server.side.dynamics, crate[0], a);
+				body_state (late.side.dynamics, crate[1], b);
+				if (memcmp (a, b, sizeof a) != 0)
+					g_error ("queued late geometry (order %u, joined at %u): the crate parted at tick %u", order, joins[j],
+					         tick + 1);
+			}
+			g_assert_cmpuint (lrg_voxel_destructible_get_body_count (server.side.vd), ==, 0);
+			g_assert_cmpuint (differences (server.side.voxels, late.side.voxels, area_lo, area_hi), ==, 0);
+			exact (&late);
+			assert_in_step (&server, &late, "queued late geometry", tick);
+			ground_clear (&late);
+			ground_clear (&server);
+		}
+
+	/* the version 4 block itself */
+	{
+		Ground             server;
+		Ground             same;        /* default mode, as the sender */
+		Ground             other;       /* immediate mode */
+		g_autoptr(GBytes)  snapshot = NULL;
+		g_autoptr(GBytes)  before = NULL;
+		g_autoptr(GBytes)  after = NULL;
+		g_autoptr(GBytes)  as_three = NULL;
+		g_autoptr(GBytes)  as_five = NULL;
+		g_autoptr(GBytes)  no_mark = NULL;
+		g_autoptr(GBytes)  cut = NULL;
+		g_autoptr(GBytes)  immediate_form = NULL;
+		g_autoptr(GBytes)  a = NULL;
+		g_autoptr(GBytes)  b = NULL;
+		g_autoptr(GBytes)  c = NULL;
+		g_autoptr(GBytes)  mine = NULL;
+		const guint8       zero[4] = { 0, 0, 0, 0 };
+		gsize              at;
+		gsize              n = 0;
+		const guint8      *data;
+		guint8            *copy;
+		guint32            len;
+
+		mesa_init_mode (&server, GROUND_QUEUED);
+		mesa_init_mode (&same, GROUND_QUEUED);
+		mesa_init (&other);
+		exact (&server);
+		exact (&same);
+		mesa_run (&server, 0, 236, 0);
+		snapshot = snap (&server.side);
+		g_assert_cmpuint (read_u32 (snapshot, 4), ==, 4);
+		at = tail_at (snapshot);
+		data = g_bytes_get_data (snapshot, &n);
+		len = read_u32 (snapshot, at);
+
+		/* refused, and the receiver is what it was: numbered 3 (the mark
+		 * reads as a count of chunks no block can hold) and 5, the mark
+		 * gone, the block cut short by a byte */
+		before = snap (&same.side);
+		as_three = patched_u32 (snapshot, 4, 3);
+		as_five = patched_u32 (snapshot, 4, 5);
+		no_mark = patched (snapshot, at + 4, zero, 4);
+		copy = g_malloc (n - 1);
+		memcpy (copy, data, at);
+		memcpy (copy + at + 4, data + at + 4, len - 1);
+		copy[at] = (guint8) (len - 1);
+		copy[at + 1] = (guint8) ((len - 1) >> 8);
+		copy[at + 2] = (guint8) ((len - 1) >> 16);
+		copy[at + 3] = (guint8) ((len - 1) >> 24);
+		cut = seal (copy, n - 1);
+		g_assert_false (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (same.side.vd), as_three, NULL));
+		g_assert_false (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (same.side.vd), as_five, NULL));
+		g_assert_false (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (same.side.vd), no_mark, NULL));
+		g_assert_false (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (same.side.vd), cut, NULL));
+		after = snap (&same.side);
+		g_assert_true (g_bytes_equal (before, after));
+		g_assert_cmpuint (differences (same.side.voxels, other.side.voxels, area_lo, area_hi), ==, 0);
+
+		/* the form an immediate-mode sender writes (version 3 with chunk
+		 * bodies listed) on a side in the default mode: loads, as 0.24.1
+		 * loaded it there, without the contact state */
+		immediate_form = v3_form_of_v4 (snapshot);
+		g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (same.side.vd), immediate_form, NULL));
+		g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (server.side.vd)), ==,
+		                  lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (same.side.vd)));
+		g_assert_cmpuint (differences (server.side.voxels, same.side.voxels, area_lo, area_hi), ==, 0);
+		g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (same.side.dynamics), ==, 0);
+		/* then the block as it was sent: everything, to the byte */
+		g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (same.side.vd), snapshot, NULL));
+		mine = snap (&same.side);
+		g_assert_true (g_bytes_equal (mine, snapshot));
+		g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (same.side.dynamics), ==,
+		                  lrg_dynamics_world_get_manifold_count (server.side.dynamics));
+
+		/* on an immediate-mode side: a good snapshot, the pile cold */
+		g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (other.side.vd), snapshot, NULL));
+		g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (server.side.vd)), ==,
+		                  lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (other.side.vd)));
+		g_assert_cmpuint (differences (server.side.voxels, other.side.voxels, area_lo, area_hi), ==, 0);
+		g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (other.side.dynamics), ==, 0);
+		a = snap (&other.side);
+		g_assert_cmpuint (read_u32 (a, 4), ==, 3);
+		b = v2_form (a);
+		/* everything before the contacts block is the server's */
+		c = g_bytes_new (data, at);
+		g_assert_cmpuint (g_bytes_get_size (b), ==, at + 8);
+		g_assert_cmpint (memcmp ((const guint8 *) g_bytes_get_data (b, NULL) + 8, (const guint8 *) g_bytes_get_data (c, NULL) + 8,
+		                         at - 8), ==, 0);
+		ground_clear (&other);
+		ground_clear (&same);
+		ground_clear (&server);
+	}
+}
+
+/* Only a version 4 block touches a collider. A version 2 block and a
+ * version 3 block as 0.24.1 wrote it (and as the property off writes
+ * it), loaded on a side whose collider (default mode) has chunks
+ * waiting, leave them waiting, with their bodies and what sleeps on
+ * them; a version 4 block brings the collider up to date and makes it
+ * keep unchanged bodies. */
+static void
+test_queued_old_blocks (void)
+{
+	Ground             server;
+	Ground             late;
+	g_autoptr(GBytes)  plain = NULL;
+	g_autoptr(GBytes)  snapshot = NULL;
+	g_autoptr(GBytes)  old_form = NULL;
+	guint              crate;
+	gboolean           sleeping = FALSE;
+	guint              tick;
+
+	ground_init (&server, GROUND_QUEUED);
+	ground_init (&late, GROUND_QUEUED);
+	ground_run (&server, 0, 120);
+	/* the property off: version 3 with no chunk listed, and the save
+	 * leaves the server's own waiting chunks waiting */
+	lrg_voxel_world_mark_dirty (server.side.voxels, -1, 0, -1);
+	g_assert_false (lrg_voxel_collider_is_idle (server.collider));
+	plain = snap (&server.side);
+	g_assert_false (lrg_voxel_collider_is_idle (server.collider));
+	g_assert_cmpuint (read_u32 (plain, 4), ==, 3);
+	g_assert_cmpuint (read_u32 (plain, contacts_at (plain) + 4), ==, 0);
+	old_form = v2_form (plain);
+	exact (&server);
+	snapshot = snap (&server.side);
+	g_assert_true (lrg_voxel_collider_is_idle (server.collider));
+	g_assert_cmpuint (read_u32 (snapshot, 4), ==, 4);
+
+	/* a crate asleep on the chunk at (-1, 0, -1), which no snapshot
+	 * changes, and that chunk reported changed */
+	crate = crate_add (&late, -10.5f, 1.6f, -10.5f);
+	for (tick = 0; tick < 600 && !sleeping; tick++)
+	{
+		lrg_dynamics_world_step (late.side.dynamics, 1.0f / 60.0f, NULL, NULL);
+		g_assert_true (lrg_dynamics_world_get_sleeping (late.side.dynamics, crate, &sleeping, NULL));
+	}
+	g_assert_true (sleeping);
+	lrg_voxel_world_mark_dirty (late.side.voxels, -1, 0, -1);
+	g_assert_false (lrg_voxel_collider_is_idle (late.collider));
+
+	/* version 2, then version 3: the chunks they change join those
+	 * waiting, nothing is rebuilt */
+	g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (late.side.vd), old_form, NULL));
+	g_assert_false (lrg_voxel_collider_is_idle (late.collider));
+	g_assert_true (lrg_dynamics_world_get_sleeping (late.side.dynamics, crate, &sleeping, NULL));
+	g_assert_true (sleeping);
+	g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (late.side.vd), plain, NULL));
+	g_assert_false (lrg_voxel_collider_is_idle (late.collider));
+	g_assert_true (lrg_dynamics_world_get_sleeping (late.side.dynamics, crate, &sleeping, NULL));
+	g_assert_true (sleeping);
+	g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (server.side.vd)), ==,
+	                  lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (late.side.vd)));
+	{
+		/* and the receiver's own snapshot is the sender's up to the
+		 * contacts block */
+		g_autoptr(GBytes) theirs = snap (&late.side);
+		g_autoptr(GBytes) theirs_v2 = v2_form (theirs);
+
+		g_assert_true (g_bytes_equal (theirs_v2, old_form));
+		g_assert_false (lrg_voxel_collider_is_idle (late.collider));
+	}
+
+	/* version 4: nothing waits afterwards. The reported chunk got a new
+	 * body on the way (it was waiting from before the collider's first
+	 * such block, and until then every reported chunk gets one): the
+	 * crate is awake */
+	g_assert_true (lrg_destructible_load_snapshot (LRG_DESTRUCTIBLE (late.side.vd), snapshot, NULL));
+	g_assert_true (lrg_voxel_collider_is_idle (late.collider));
+	g_assert_true (lrg_dynamics_world_get_sleeping (late.side.dynamics, crate, &sleeping, NULL));
+	g_assert_false (sleeping);
+	/* from now on a report that changes nothing replaces nothing */
+	for (tick = 0; tick < 600 && !sleeping; tick++)
+	{
+		lrg_dynamics_world_step (late.side.dynamics, 1.0f / 60.0f, NULL, NULL);
+		g_assert_true (lrg_dynamics_world_get_sleeping (late.side.dynamics, crate, &sleeping, NULL));
+	}
+	g_assert_true (sleeping);
+	lrg_voxel_world_mark_dirty (late.side.voxels, -1, 0, -1);
+	g_assert_false (lrg_voxel_collider_is_idle (late.collider));
+	g_assert_cmpuint (lrg_voxel_collider_update (late.collider, 0), >, 0);
+	g_assert_true (lrg_dynamics_world_get_sleeping (late.side.dynamics, crate, &sleeping, NULL));
+	g_assert_true (sleeping);
+
+	ground_clear (&late);
+	ground_clear (&server);
+}
+
+/* The stories of contact/late-joiner with exact-snapshots on every
+ * side: the same exactness while pieces are in flight, and when the
+ * last has gone back into the world the block is still version 3 (see
+ * the end of late_join()). */
+static void
+test_rest_contact_stories (void)
+{
+	static const JoinCase cases[] = {
+		{ "exact, air and contact", 70, 3, 1, 1, 0, 30.0, 32, GROUND_IMMEDIATE },
+		{ "exact, mid-contact",    120, 3, 0, 1, 1, 30.0, 32, GROUND_IMMEDIATE },
+		{ "exact, at rest",        225, 2, 0, 0, 2, 30.0, 32, GROUND_IMMEDIATE },
+	};
+	guint i;
+
+	exact_stories = TRUE;
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+		late_join (&cases[i]);
+	exact_stories = FALSE;
+}
+
 static void
 test_determinism (void)
 {
@@ -2830,6 +3888,14 @@ main (int   argc,
 	g_test_add_func ("/voxel-snapshot/contact/replica", test_contact_replica);
 	g_test_add_func ("/voxel-snapshot/contact/hostile", test_contact_hostile);
 	g_test_add_func ("/voxel-snapshot/contact/determinism", test_contact_determinism);
+	g_test_add_func ("/voxel-snapshot/rest/late-joiner", test_rest_late_joiner);
+	g_test_add_func ("/voxel-snapshot/rest/versions", test_rest_versions);
+	g_test_add_func ("/voxel-snapshot/rest/contact-stories", test_rest_contact_stories);
+	g_test_add_func ("/voxel-snapshot/queued/late-joiner", test_queued_late_joiner);
+	g_test_add_func ("/voxel-snapshot/queued/reports", test_queued_reports);
+	g_test_add_func ("/voxel-snapshot/queued/two-joiners", test_queued_two_joiners);
+	g_test_add_func ("/voxel-snapshot/queued/late-geometry", test_queued_late_geometry);
+	g_test_add_func ("/voxel-snapshot/queued/old-blocks", test_queued_old_blocks);
 	g_test_add_func ("/voxel-snapshot/determinism", test_determinism);
 	g_test_add_func ("/voxel-snapshot/size/fortress", test_size_fortress);
 	g_test_add_func ("/voxel-snapshot/size/events-page", test_size_events_page);
