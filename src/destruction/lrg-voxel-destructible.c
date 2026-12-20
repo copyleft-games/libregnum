@@ -1306,13 +1306,13 @@ lrg_voxel_destructible_class_init (LrgVoxelDestructibleClass *klass)
 	 * version 4, which lists that collider's chunk bodies, and saving
 	 * rebuilds what that collider has waiting and makes it keep
 	 * unchanged bodies from then on. Clients older than 0.24.1 refuse
-	 * version 3, clients older than 0.24.2 refuse version 4: set it
+	 * version 3, clients older than 0.25.1 refuse version 4: set it
 	 * when every client can read what it writes.
 	 *
 	 * Loading does not depend on it: every version is read whatever
 	 * the receiver's own setting. Not part of the state.
 	 *
-	 * Since: 0.24
+	 * Since: 0.25
 	 */
 	properties[PROP_EXACT_SNAPSHOTS] = g_param_spec_boolean ("exact-snapshots", NULL, NULL, FALSE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -1954,7 +1954,7 @@ vd_detach (LrgDestructible     *d,
 	g_clear_object (&self->dynamics);
 }
 
-/* --- snapshot (0.17; version 2 in 0.18.1, version 3 in 0.24.1, version 4 in 0.24.2): defined in the snapshot block at the end of the file --- */
+/* --- snapshot (0.17; version 2 in 0.18.1, version 3 in 0.24.1, version 4 in 0.25.1): defined in the snapshot block at the end of the file --- */
 static GBytes  *vd_save_snapshot (LrgDestructible *d);
 static gboolean vd_load_snapshot (LrgDestructible *d, GBytes *bytes, GError **error);
 
@@ -2616,7 +2616,7 @@ lrg_voxel_destructible_sim_stateful_init (LrgSimStatefulInterface *iface)
  * did (their pieces start cold). Saving and loading these touch no
  * collider.
  *
- * With exact-snapshots on (0.24.2) two things 0.24.1 left open are
+ * With exact-snapshots on (0.25.1) two things 0.24.1 left open are
  * carried:
  *
  *   - the order at rest. A snapshot taken with nothing in flight
@@ -2650,7 +2650,7 @@ lrg_voxel_destructible_sim_stateful_init (LrgSimStatefulInterface *iface)
 #define SNAPSHOT_VERSION_1   (1u)            /* 0.18.0: the whole voxel world state */
 #define SNAPSHOT_VERSION     (2u)            /* 0.18.1: the chunks this object edited */
 #define SNAPSHOT_VERSION_3   (3u)            /* 0.24.1: version 2 + the pieces' contact state */
-#define SNAPSHOT_VERSION_4   (4u)            /* 0.24.2: version 3 with the chunk bodies of a queued collider */
+#define SNAPSHOT_VERSION_4   (4u)            /* 0.25.1: version 3 with the chunk bodies of a queued collider */
 /* what a version 4 contacts block starts with: the chunk bodies it lists
  * are those of an LrgVoxelCollider in the default (queued) mode */
 #define SNAPSHOT_QUEUED_MARK (0x5156524cu)   /* "LRVQ", little-endian */
@@ -2712,7 +2712,7 @@ stateful_bytes (LrgSimStateful *stateful)
  * collider's bodies are a function of the voxels alone, hence the same
  * list on both sides.
  *
- * With @queued (version 4, 0.24.2) the chunk bodies are those of a
+ * With @queued (version 4, 0.25.1) the chunk bodies are those of a
  * collider in the default mode that lrg_voxel_collider_prepare_snapshot()
  * brought up to date: from then on its bodies too are a function of the
  * voxels, replaced only when their triangles change. */
@@ -2787,7 +2787,7 @@ snapshot_contact_bodies (LrgVoxelDestructible *self,
  * state of the pieces in flight and those bodies. No collider is
  * touched.
  *
- * With @exact (0.24.2):
+ * With @exact (0.25.1):
  *
  *   - the block is written whenever the dynamics world holds anything
  *     besides this object's pieces, or any manifold, also with nothing
@@ -3548,7 +3548,7 @@ snapshot_apply_chunks (LrgVoxelDestructible *self,
 
 /* snapshot_load_v2:
  * A 0.18.1 block (@version 2), a 0.24.1 block (3: the same and a
- * contacts block) or a 0.24.2 block (4: the contacts block starts with
+ * contacts block) or a 0.25.1 block (4: the contacts block starts with
  * the queued mark). @buffer stands after the version. */
 static gboolean
 snapshot_load_v2 (LrgVoxelDestructible  *self,

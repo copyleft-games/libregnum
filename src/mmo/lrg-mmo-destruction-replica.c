@@ -9,7 +9,7 @@
  * destruction world, all or nothing, and records the revisions. A
  * snapshot that arrives in parts (0.24.1) is kept in a bounded buffer
  * and loaded, whole, with its last part; until then it changes nothing.
- * Up to max-open-transfers such buffers exist at once (0.24.2), one per
+ * Up to max-open-transfers such buffers exist at once (0.25.1), one per
  * slot the server names, and they can outlive a reset so that a
  * reconnecting client goes on with what it has.
  */
@@ -391,7 +391,7 @@ lrg_mmo_destruction_replica_class_init (LrgMmoDestructionReplicaClass *klass)
 	 * then opens no more transfers than the client keeps. Lowering it
 	 * drops what is kept in the slots that go.
 	 *
-	 * Since: 0.24
+	 * Since: 0.25
 	 */
 	properties[PROP_MAX_OPEN_TRANSFERS] =
 		g_param_spec_uint ("max-open-transfers", "Max open transfers",

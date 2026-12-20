@@ -481,7 +481,7 @@ is_asleep (LrgDynamicsWorld *dyn,
 	return asleep;
 }
 
-/* The default (queued) mode and replication snapshots (0.24.2).
+/* The default (queued) mode and replication snapshots (0.25.1).
  *
  * A world whose LrgVoxelDestructible has exact-snapshots off (the
  * default) replaces chunk bodies when it always did, whether it saves

@@ -297,9 +297,9 @@ lrg_debris_manager_class_init (LrgDebrisManagerClass *klass)
 	 * (the default) the block is version 2, byte for byte what 0.24.1
 	 * wrote, which is all a receiver needs that loads every owner's
 	 * snapshot of one tick. A receiver needs no setting: it loads what
-	 * it is given. Releases before 0.24.2 refuse a version 3 block.
+	 * it is given. Releases before 0.25.1 refuse a version 3 block.
 	 *
-	 * Since: 0.24
+	 * Since: 0.25
 	 */
 	properties[PROP_CROSS_OWNER_ORDER] =
 		g_param_spec_boolean ("cross-owner-order", "Cross-owner order",
@@ -741,7 +741,7 @@ lrg_debris_manager_get_total_volume (LrgDebrisManager *self)
 #define OWNER_MAGIC           (0x4f44524cu)   /* "LRDO", little-endian */
 #define OWNER_VERSION_PLAIN   (1u)            /* 0.18.0 .. 0.24.0: no ids */
 #define OWNER_VERSION_IDS     (2u)            /* 0.24.1: ids and the id counter */
-#define OWNER_VERSION_ORDER   (3u)            /* 0.24.2, cross-owner-order: the other owners too */
+#define OWNER_VERSION_ORDER   (3u)            /* 0.25.1, cross-owner-order: the other owners too */
 #define OWNER_HEADER_BYTES    (12u)           /* magic, version, count */
 #define OWNER_COUNTER_BYTES   (4u)            /* version 2: the next id */
 #define OWNER_RECORD_BYTES    (37u)           /* tag, 4 doubles, settled */

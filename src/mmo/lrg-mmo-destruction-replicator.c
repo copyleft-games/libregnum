@@ -33,7 +33,7 @@
  *   max-split-snapshot-bytes, and viewers that start in the same tick
  *   share the bytes.
  * - The bytes a destructible's last transfer pinned stay referenced by
- *   its track until it changes (0.24.2), so a viewer that comes back
+ *   its track until it changes (0.25.1), so a viewer that comes back
  *   with part of them (resume_transfer()) gets the rest instead of
  *   everything again.
  */
@@ -755,7 +755,7 @@ append_event (LrgMmoDestructionReplicator *self,
 /* note_world:
  * Reads what a build needs to know about the world once: its tick, and
  * whether its debris manager writes other owners' rubble into every
- * owner's records (LrgDebrisManager:cross-owner-order, 0.24.2). With
+ * owner's records (LrgDebrisManager:cross-owner-order, 0.25.1). With
  * that set a mesh's or a vehicle's snapshot changes, in content and in
  * size, when another destructible's rubble moves, appears or goes,
  * while its own revision stands still: "same revision, same tick" no
@@ -1334,7 +1334,7 @@ lrg_mmo_destruction_replicator_class_init (LrgMmoDestructionReplicatorClass *kla
 	 * that carry a part have version
 	 * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS (or
 	 * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS), which a replica
-	 * older than 0.24.1 refuses. Since 0.24.2 they are sent only to
+	 * older than 0.24.1 refuses. Since 0.25.1 they are sent only to
 	 * viewers for which the host declared, with
 	 * lrg_mmo_destruction_replicator_set_viewer_protocol(), that their
 	 * client reads them; every other viewer gets exactly the pages it
@@ -1385,7 +1385,7 @@ lrg_mmo_destruction_replicator_class_init (LrgMmoDestructionReplicatorClass *kla
 	 * another slot, or with several parts, has version
 	 * %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS.
 	 *
-	 * Since: 0.24
+	 * Since: 0.25
 	 */
 	properties[PROP_MAX_OPEN_TRANSFERS] =
 		g_param_spec_uint ("max-open-transfers", "Max open transfers",
@@ -2024,7 +2024,7 @@ try_place (LrgMmoDestructionReplicator *self,
 		 * waits, and is not serialized just to find that out again */
 		if (viewer->split && viewer->transfers->len >= viewer->cap && needs_transfer_guess (self, cand, room))
 			return 0;
-		/* resume (0.24.2): the client still holds the first bytes of the
+		/* resume (0.25.1): the client still holds the first bytes of the
 		 * snapshot this track's last transfer pinned, and the track has
 		 * not changed. Go on from where the client stands, with those
 		 * bytes, instead of serializing the state anew and sending all of

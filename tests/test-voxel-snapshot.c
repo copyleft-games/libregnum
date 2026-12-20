@@ -29,7 +29,7 @@
  *   into the world; the version 2 form (crafted here) still loads; a
  *   damaged contacts block refuses the whole snapshot and changes
  *   nothing;
- * - LrgVoxelDestructible:exact-snapshots (0.24.2, off by default; every
+ * - LrgVoxelDestructible:exact-snapshots (0.25.1, off by default; every
  *   case above runs with it off and is what it was). On, a snapshot
  *   with nothing in flight still carries a contacts block when the
  *   dynamics world holds anything else, and a joiner at rest stays the
@@ -1424,7 +1424,7 @@ typedef enum
 	 * load then leaves the chunks it changed with their old bodies, and
 	 * such a host loads, updates the collider and loads again. */
 	GROUND_PER_TICK,
-	/* nothing by hand (0.24.2): the default collider mode as a game that
+	/* nothing by hand (0.25.1): the default collider mode as a game that
 	 * never heard of the conditions uses it, updated once a tick before
 	 * the step with a budget of two chunks (so that chunks wait their
 	 * turn over several ticks), and a snapshot loaded once */
@@ -1758,7 +1758,7 @@ typedef struct
 } JoinCase;
 
 /* Whether the sides ground_story() makes have
- * LrgVoxelDestructible:exact-snapshots set (0.24.2; off, as the property
+ * LrgVoxelDestructible:exact-snapshots set (0.25.1; off, as the property
  * is, for every test written before it). */
 static gboolean exact_stories = FALSE;
 
@@ -2643,7 +2643,7 @@ test_contact_determinism (void)
 /* The same edits give the same bytes: on two servers, twice on one, and
  * whatever else was edited elsewhere in the meantime. */
 /* ==========================================================================
- * The solver order at rest, and colliders in the default mode (0.24.2)
+ * The solver order at rest, and colliders in the default mode (0.25.1)
  * ========================================================================== */
 
 /* poses_at:

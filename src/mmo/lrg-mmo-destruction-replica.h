@@ -96,7 +96,7 @@ lrg_mmo_destruction_replica_get_zone (LrgMmoDestructionReplica *self);
  *
  * A page of version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS
  * carries one part of a snapshot sent in parts (0.24.1); a page of
- * version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS (0.24.2)
+ * version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS (0.25.1)
  * carries one or more, each of another transfer and in another slot
  * (below #LrgMmoDestructionReplica:max-open-transfers). A part at offset
  * 0 starts a transfer and drops what was open in its slot and what was
@@ -272,7 +272,7 @@ lrg_mmo_destruction_replica_get_transfer (LrgMmoDestructionReplica  *self,
  *
  * Returns: %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS
  *
- * Since: 0.24
+ * Since: 0.25
  */
 LRG_AVAILABLE_IN_ALL
 guint
@@ -285,7 +285,7 @@ lrg_mmo_destruction_replica_get_protocol_version (LrgMmoDestructionReplica *self
  * Returns: how many snapshot transfers in parts are open (at most
  *   #LrgMmoDestructionReplica:max-open-transfers)
  *
- * Since: 0.24
+ * Since: 0.25
  */
 LRG_AVAILABLE_IN_ALL
 guint
@@ -314,7 +314,7 @@ lrg_mmo_destruction_replica_get_n_transfers (LrgMmoDestructionReplica *self);
  * Returns: %TRUE when @index names an open transfer; otherwise %FALSE
  *   with every output zero
  *
- * Since: 0.24
+ * Since: 0.25
  */
 LRG_AVAILABLE_IN_ALL
 gboolean
@@ -342,7 +342,7 @@ lrg_mmo_destruction_replica_get_transfer_info (LrgMmoDestructionReplica  *self,
  * first part replaces them. As for a reset, put the world back to the
  * level-load state first.
  *
- * Since: 0.24
+ * Since: 0.25
  */
 LRG_AVAILABLE_IN_ALL
 void

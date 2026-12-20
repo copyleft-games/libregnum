@@ -28,7 +28,7 @@
  * (0.24.1): a voxel snapshot several pages big reaches a late joiner in
  * parts within the budget, pinned while the destructible changes, fair
  * to the others, dropped cleanly when interrupted, every forged part
- * refused, and off is byte for byte what it was. Since 0.24.2: parts go
+ * refused, and off is byte for byte what it was. Since 0.25.1: parts go
  * only to viewers declared to read them, and a server with the property
  * on builds the bytes of one with it off while none is; a transfer cut
  * short goes on at the offset the client holds, and no stale, wrong or
@@ -429,7 +429,7 @@ worlds_equal (LrgDestructionWorld *a,
 /* reads_parts:
  * What a host does when a client of 0.24.1 or later connects: declares
  * that the viewer's client reads pages with a snapshot part, one
- * transfer at a time. Since 0.24.2 only such a viewer is sent parts;
+ * transfer at a time. Since 0.25.1 only such a viewer is sent parts;
  * forget() drops the declaration with the viewer. */
 static void
 reads_parts (LrgMmoDestructionReplicator *server,
@@ -4899,7 +4899,7 @@ test_parts_hostile (void)
 		g_autoptr(GVariant) p_v2 = craft_part (LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, 10, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
 		g_autoptr(GVariant) p_v3_snapshot = craft (v3, ZONE, 10, "b0", LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT, 0, 5, raw, 100, TRUE, NULL);
 		g_autoptr(GVariant) p_v3_empty = craft (v3, ZONE, 10, NULL, 0, 0, 0, NULL, 0, TRUE, NULL);
-		/* a version no replica reads (4 is a version since 0.24.2) */
+		/* a version no replica reads (4 is a version since 0.25.1) */
 		g_autoptr(GVariant) p_v5 = craft_part (v3 + 2, 10, "b0", 0, 5, magic, 0, 9, 0, size, sum, raw, 100);
 		/* the header */
 		g_autoptr(GVariant) p_magic = craft_part (v3, 10, "b0", 0, 5, magic + 1, 0, 9, 0, size, sum, raw, 100);
@@ -5194,7 +5194,7 @@ test_parts_old_replica (void)
 }
 
 /* ==========================================================================
- * 0.24.2: negotiation, resume, several transfers at once
+ * 0.25.1: negotiation, resume, several transfers at once
  * ========================================================================== */
 
 /* one snapshot part of a page */
@@ -5276,7 +5276,7 @@ parts_in (GVariant *page,
 }
 
 /* hello:
- * What a host does when a 0.24.2 client connects: the client's replica
+ * What a host does when a 0.25.1 client connects: the client's replica
  * says which pages it reads and how many transfers it keeps, and the
  * server is told. */
 static void
@@ -5312,7 +5312,7 @@ snapshots_equal (LrgDestructionWorld *a,
  * larger than max-snapshot-bytes. Viewers 1 and 3 are old clients on
  * both servers (their hosts declared nothing, or "version 2"); their
  * pages from @split are applied to @old_client (viewer 1's) and must
- * never carry a part. With @new_client viewer 2 is a 0.24.2 client on
+ * never carry a part. With @new_client viewer 2 is a 0.25.1 client on
  * @split, declared from its replica, and gets its pages; without, it is
  * an old client too, and then every page of @split must be, byte for
  * byte, the page @plain builds. Returns through the counters what was
@@ -5400,7 +5400,7 @@ negotiation_session (LrgDestructionWorld         *world,
 /* The gap this closes: split-snapshots on while old and new clients are
  * connected. A viewer nothing was declared for, or "version 2", is
  * served as by a server with the property off: with only such viewers
- * the two servers build the same bytes, page for page. With a 0.24.2
+ * the two servers build the same bytes, page for page. With a 0.25.1
  * client among them, declared from its replica, the old clients still
  * get no part and no other version (and their lone snapshots), while
  * the new one gets parts within the budget and also the state that is
@@ -5432,7 +5432,7 @@ test_negotiation_mixed (void)
 		g_object_set (plain, "max-events-per-destructible", 4u, "max-snapshot-bytes", 8000u, NULL);
 		g_object_set (split, "max-events-per-destructible", 4u, "max-snapshot-bytes", 8000u, "split-snapshots", TRUE,
 		              NULL);
-		/* the highest version a 0.24.2 replica reads */
+		/* the highest version a 0.25.1 replica reads */
 		g_assert_cmpuint (lrg_mmo_destruction_replica_get_protocol_version (new_client), ==, 4);
 		lrg_mmo_destruction_replicator_set_viewer_protocol (split, 3, LRG_MMO_DESTRUCTION_PROTOCOL_VERSION, 0);
 		/* a declaration on the server without the property changes nothing */
@@ -6571,7 +6571,7 @@ test_parts_transfer_fuzz (void)
 }
 
 /* ==========================================================================
- * 0.24.2: LrgDebrisManager:cross-owner-order on the server
+ * 0.25.1: LrgDebrisManager:cross-owner-order on the server
  * ========================================================================== */
 
 /* snapshot_size_of:

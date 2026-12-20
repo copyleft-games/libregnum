@@ -86,7 +86,7 @@ G_BEGIN_DECLS
  * other number makes a replica older than 0.24.1 refuse the page whole
  * instead of misreading it. A replicator writes it only with
  * #LrgMmoDestructionReplicator:split-snapshots on, only on the pages
- * that carry a part, and (0.24.2) only for a viewer whose host declared
+ * that carry a part, and (0.25.1) only for a viewer whose host declared
  * that its client reads it
  * (lrg_mmo_destruction_replicator_set_viewer_protocol()); every other
  * page stays version 2, byte for byte. A replica of 0.24.1 or later
@@ -101,17 +101,17 @@ G_BEGIN_DECLS
  * LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS:
  *
  * The version number of a page that carries parts of several snapshot
- * transfers, or a part of a transfer in a slot other than 0 (0.24.2).
+ * transfers, or a part of a transfer in a slot other than 0 (0.25.1).
  * The layout is that of version %LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS;
  * the u32 after a part's magic, which is 0 there, is the transfer's
  * slot, and a first part replaces only what the replica held in that
  * slot. A replicator writes it only for a viewer declared to read it
  * and with #LrgMmoDestructionReplicator:max-open-transfers above 1; a
  * page with one part in slot 0 stays version 3, byte for byte. It is the
- * highest version a 0.24.2 replica reads
+ * highest version a 0.25.1 replica reads
  * (lrg_mmo_destruction_replica_get_protocol_version()).
  *
- * Since: 0.24
+ * Since: 0.25
  */
 #define LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS (4)
 
@@ -401,7 +401,7 @@ lrg_mmo_destruction_replicator_set_focus (LrgMmoDestructionReplicator *self,
  *
  * With #LrgMmoDestructionReplicator:split-snapshots (0.24.1), for a
  * viewer declared to read parts
- * (lrg_mmo_destruction_replicator_set_viewer_protocol(), 0.24.2), there
+ * (lrg_mmo_destruction_replicator_set_viewer_protocol(), 0.25.1), there
  * is no such exception: a snapshot that fits no page of this budget, or
  * is larger than #LrgMmoDestructionReplicator:max-snapshot-bytes,
  * travels as parts (%LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART) on
@@ -513,7 +513,7 @@ lrg_mmo_destruction_replicator_forget (LrgMmoDestructionReplicator *self,
  * viewer's next page is built);
  * lrg_mmo_destruction_replicator_forget() drops it.
  *
- * Since: 0.24
+ * Since: 0.25
  */
 LRG_AVAILABLE_IN_ALL
 void
@@ -559,7 +559,7 @@ lrg_mmo_destruction_replicator_set_viewer_protocol (LrgMmoDestructionReplicator 
  *   and nothing of @id is on its way to the viewer); %FALSE when it was
  *   not, and the transfer will start at offset 0
  *
- * Since: 0.24
+ * Since: 0.25
  */
 LRG_AVAILABLE_IN_ALL
 gboolean

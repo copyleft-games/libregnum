@@ -4,7 +4,7 @@
 #+categories: mmo destruction networking
 #+created: 2026-12-18T04:40:00-06:00
 #+updated: 2026-12-19T19:30:00-05:00
-#+version: 0.24.2
+#+version: 0.25.1
 
 * Authoritative destruction replication
 :PROPERTIES:
@@ -24,7 +24,7 @@ Both worlds are built from the same level, so they hold the same destructibles u
 - *Run.* The replicator keeps, per destructible, the damage events that changed it, in order, with the revision each one produced. The run starts at a base revision. A viewer whose acknowledged revision is the base or the revision of one of the events lies /on the run/ and can be sent the events after it. =max-events-per-destructible= (default 64) bounds a run: when it overflows, the older half is dropped and the base moves up.
 - *Unexplained change.* A change no event explains ends the run: a state change during a step (a collapse), a restore, a host edit announced with =lrg_mmo_destruction_replicator_mark_changed()=, or state that moved with time and was found by =lrg_mmo_destruction_replicator_refresh()=. The destructible gets a new revision that only a snapshot reaches.
 - *Snapshot.* The destructible's self-contained state at its current revision: the bytes of [[file:../destruction/destructible.org::#destructible-snapshot][lrg_destructible_save_snapshot()]]. For most types that is their =LrgSimStateful= state; =LrgVoxelDestructible= adds the edited chunks of its voxel world and =LrgDestructibleMesh= the debris records and exact poses of its rubble ([[#destruction-replication-snapshots][formats below]]). It is serialized once per revision and world tick and shared by every page built in that tick. Not across ticks: a snapshot holds values that move with time while the revision stands still (the ages of rubble), and a viewer served later must get them as they are then.
-- *Transfer.* With =split-snapshots= (0.24.1, off by default) a snapshot that is too large for one page reaches a viewer as parts on consecutive pages and is loaded by the replica, whole, when the last part arrives ([[#destruction-replication-parts][snapshots in parts]]). Only a viewer whose host declared that its client reads parts gets them (0.24.2, [[#destruction-replication-negotiation][negotiation]]); such a viewer can have several transfers open at once and can go on with one after a reconnect.
+- *Transfer.* With =split-snapshots= (0.24.1, off by default) a snapshot that is too large for one page reaches a viewer as parts on consecutive pages and is loaded by the replica, whole, when the last part arrives ([[#destruction-replication-parts][snapshots in parts]]). Only a viewer whose host declared that its client reads parts gets them (0.25.1, [[#destruction-replication-negotiation][negotiation]]); such a viewer can have several transfers open at once and can go on with one after a reconnect.
 - *Baseline.* Per viewer, a flat table of (destructible, acknowledged revision). A page changes it only when the viewer acknowledges that page's sequence.
 - *Interest.* A destructible is in a viewer's range when its bounds box lies within the viewer's radius (2D destructibles are measured in XY). What is out of range is not sent and stays on the client as it last was.
 
@@ -43,7 +43,7 @@ For each destructible the update is the missing events when the viewer lies on t
 
 The same page is returned until =lrg_mmo_destruction_replicator_acknowledge (viewer, sequence)=; position and budget are ignored for a pending page. A page that carries nothing is not kept pending (acknowledging it succeeds and does nothing), so the next request is answered with what happened since.
 
-** Snapshots in parts (0.24.1, 0.24.2)
+** Snapshots in parts (0.24.1, 0.25.1)
 :PROPERTIES:
 :CUSTOM_ID: destruction-replication-parts
 :END:
@@ -51,13 +51,13 @@ A heavily edited voxel world has a snapshot of megabytes. Sent the old way it ei
 
 *It is off by default, and on it only concerns the viewers that asked for it.* Off, every page is byte for byte what 0.24.0 built. On, a page that carries no part is still exactly that page; a page that carries a part has protocol version 3 (=LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS=) and one update of kind 2 (=LRG_MMO_DESTRUCTION_UPDATE_SNAPSHOT_PART=), or version 4 with several ([[#destruction-replication-several][below]]). A replica of 0.18.x to 0.24.0 refuses such a page whole, at the version number, before it reads an update (and would refuse the update kind if it got that far): it misreads nothing, but a client that refuses a page never acknowledges it, the server keeps offering the same page, and that client gets nothing more. That is why a part page is sent only to a viewer whose client said it reads them.
 
-*** Negotiation (0.24.2)
+*** Negotiation (0.25.1)
 :PROPERTIES:
 :CUSTOM_ID: destruction-replication-negotiation
 :END:
 The pages themselves carry no handshake: a page goes from the server to the client, and the acknowledgement is one number. What a client understands therefore travels in the game's own hello message, the one a client sends when it connects, and the host hands it to the replicator:
 
-- The client puts =lrg_mmo_destruction_replica_get_protocol_version (replica)= (4 for a 0.24.2 replica: the highest page version it reads) and its replica's =max-open-transfers= into its hello.
+- The client puts =lrg_mmo_destruction_replica_get_protocol_version (replica)= (4 for a 0.25.1 replica: the highest page version it reads) and its replica's =max-open-transfers= into its hello.
 - The server calls =lrg_mmo_destruction_replicator_set_viewer_protocol (replicator, viewer, version, max_transfers)= before the viewer's first page.
 - A client that sends neither (0.24.1 and older: its hello has no such field) needs no change. The host does not call the function, or passes version 2, and the viewer is served exactly as with =split-snapshots= off: lone snapshots, nothing above =max-snapshot-bytes=, every page version 2. With only such viewers a server with the property on builds, page for page, the bytes a server with it off builds (=negotiation-mixed=).
 
@@ -77,7 +77,7 @@ The pages of old and new viewers of one replicator still share what viewers alwa
 
 *What ends a transfer early.* The destructible left the world (the removal goes out; the replica drops its parts when it applies it). The destructible is no longer within the viewer's radius when a page is built (nothing more is sent; when it is in range again a new transfer starts at offset 0 with a fresh snapshot). The viewer is forgotten (=_forget()= frees the pinned bytes; the viewer can [[#destruction-replication-resume][resume]] when it comes back). =split-snapshots= is turned off, or the viewer's declaration is taken back (the snapshot then goes the old way). =max-open-transfers= is lowered to or below the transfer's slot. On the replica an open transfer is dropped by =lrg_mmo_destruction_replica_reset()=, by a removal of the destructible, by any applied update of that destructible, by a part at offset 0 in its slot or for its destructible, which starts a new transfer, and by lowering the replica's =max-open-transfers= to or below its slot. In every case nothing was applied and nothing is leaked.
 
-*** Several transfers at once (0.24.2)
+*** Several transfers at once (0.25.1)
 :PROPERTIES:
 :CUSTOM_ID: destruction-replication-several
 :END:
@@ -90,7 +90,7 @@ By default one transfer runs per viewer and a replica keeps one incomplete snaps
 - *Versions.* A page with one part in slot 0 is version 3, the page 0.24.1 built, byte for byte: raising =max-open-transfers= changes no page for a viewer with one transfer in flight, and none at all for a client that reads only version 3 (=parts-concurrent= compares the runs). A page with several parts, or with a part in another slot, is version 4 (=LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS=).
 - Measured in =parts-concurrent=: a late joiner to four states of 2.5 to 9 KiB over 1 KiB pages needs 28 pages with one transfer at a time and 30 with three, 18 of them shared by two transfers (the line is the limit either way, and every part costs its 40-byte header and its update); what changes is that all of them advance together instead of one after the other.
 
-*** Resuming a transfer (0.24.2)
+*** Resuming a transfer (0.25.1)
 :PROPERTIES:
 :CUSTOM_ID: destruction-replication-resume
 :END:
@@ -123,14 +123,14 @@ The server's loop is therefore: apply or queue damage, =lrg_destruction_world_st
 
 *The client never originates damage.* Set the client world's =contact-damage= to =FALSE= and do not call =lrg_destruction_world_apply_damage()= on it for replicated destructibles: the server's contact damage arrives as events and snapshots like all other damage.
 
-** Snapshots of different ticks: =cross-owner-order= (0.24.2)
+** Snapshots of different ticks: =cross-owner-order= (0.25.1)
 :PROPERTIES:
 :CUSTOM_ID: destruction-replication-cross-owner
 :END:
 A client rarely gets all its snapshots from one tick: the budget puts mesh A's on one page and mesh B's on a later one, and the client steps in between with A's rubble and without B's. With plain snapshots it can then stay off for good (other piece ids, another solve order). =LrgDebrisManager:cross-owner-order= ([[file:../destruction/debris.org::#debris-cross-owner][what it writes and what holds]]) makes every mesh's and vehicle's snapshot also say where every other owner's rubble stands, so that the last snapshot loaded puts the earlier owners back in step.
 
 - *Who sets it.* The host, on the server world's manager: =g_object_set (lrg_destruction_world_get_debris_manager (world), "cross-owner-order", TRUE, NULL)=. The replicator has no switch of its own; it reads the manager's at every build. Clients set nothing: a replica loads what it is given.
-- *Who can read it.* The owner records in such a snapshot are version 3. A 0.24.1 client's loader refuses them, so the page is refused and that client is stuck on it. This is the snapshot's format, not the page's: the page is version 2 as ever, and =_set_viewer_protocol()= does not cover it. Set the property only when every client is 0.24.2 or later.
+- *Who can read it.* The owner records in such a snapshot are version 3. A 0.24.1 client's loader refuses them, so the page is refused and that client is stuck on it. This is the snapshot's format, not the page's: the page is version 2 as ever, and =_set_viewer_protocol()= does not cover it. Set the property only when every client is 0.25.1 or later.
 - *Cost.* About 450 to 600 bytes for each piece of another owner, in every mesh's and vehicle's snapshot (=cross-owner-oversize=: one piece of the other mesh makes a 7634-byte snapshot 7960 bytes). A join costs the owners times the world's rubble, and the snapshots count against =max-snapshot-bytes= and the page budget with it.
 - *What the replicator does differently with it set.* A snapshot's bytes then depend on more than its own destructible: its size and content move when another destructible's rubble moves, appears or goes, while its own revision stands still. So with the property set, and only then, the replicator trusts what it serialized or measured of a destructible (the shared record, the bytes kept for a transfer in parts, the verdict "larger than =max-snapshot-bytes=" or "larger than =max-split-snapshot-bytes=") only within the tick it was taken at and while no destructible changed since; otherwise it serializes again, at most once per destructible, tick and change, and only when a page is about to carry that snapshot. A destructible found too large while much foreign rubble lay around is sent once it fits. Off, nothing is read or done differently and every page is byte for byte what it was.
 - *What holds* (=cross-owner-staggered=): a client that gets two meshes' snapshots on two pages, 1, 7 or 25 steps apart, stepping in between while the first mesh's rubble moves, and no page afterwards, has the server's mesh states and the server's debris manager state on every one of the 420 steps from the second after the last load on. Without the property the same client, 25 steps apart, differs on all 420.
@@ -161,8 +161,8 @@ Because events bypass the client world's delivery, the client world's own =damag
 | =_build_page (viewer, x, y, z, radius, budget, &more, &error)= | The viewer's next page (or its pending one) |
 | =_acknowledge (viewer, sequence, &error)= | Advances the baseline by the pending page |
 | =_forget (viewer)= | Drops a disconnected viewer, its transfers and what was declared for it |
-| =_set_viewer_protocol (viewer, version, max_transfers)= (0.24.2) | What the viewer's client reads, from its hello: parts from version 3, several transfers from version 4. Undeclared: served as with =split-snapshots= off |
-| =_resume_transfer (viewer, id, revision, tick, total, checksum, received)= (0.24.2) | A reconnected client holds part of a snapshot: go on from =received= when the server still holds it; =FALSE= when it does not |
+| =_set_viewer_protocol (viewer, version, max_transfers)= (0.25.1) | What the viewer's client reads, from its hello: parts from version 3, several transfers from version 4. Undeclared: served as with =split-snapshots= off |
+| =_resume_transfer (viewer, id, revision, tick, total, checksum, received)= (0.25.1) | A reconnected client holds part of a snapshot: go on from =received= when the server still holds it; =FALSE= when it does not |
 | =_get_viewer_revision (viewer, id)= | What a viewer acknowledged |
 | =_get_counters (&pages, &events, &snapshots, &encodings, &bytes)= | Work since creation; =snapshots - encodings= snapshots were shared (within a tick). A snapshot sent in parts counts once, when its first part is placed |
 
@@ -176,7 +176,7 @@ Because events bypass the client world's delivery, the client world's own =damag
 | =event-grace= | 30 | Ticks a run's events are still sent after drift ended it; 0: exact only |
 | =split-snapshots= (0.24.1) | =FALSE= | Send snapshots that fit no page, or exceed =max-snapshot-bytes=, [[#destruction-replication-parts][in parts]], to the viewers declared to read them; no page over its budget for those |
 | =max-split-snapshot-bytes= (0.24.1) | 64 MiB | The largest snapshot sent in parts (1 byte to 1 GiB; below =max-snapshot-bytes= it acts as that value); what one transfer pins at most |
-| =max-open-transfers= (0.24.2) | 1 | Transfers one viewer may have open (1 to 32; the viewer's declared value when that is smaller) |
+| =max-open-transfers= (0.25.1) | 1 | Transfers one viewer may have open (1 to 32; the viewer's declared value when that is smaller) |
 
 *** Client: =LrgMmoDestructionReplica= (=src/mmo/lrg-mmo-destruction-replica.h=)
 | Function | What it does |
@@ -188,10 +188,10 @@ Because events bypass the client world's delivery, the client world's own =damag
 | =_get_revision (id)= | The server revision this copy is at |
 | =_get_last_sequence()=, =_get_server_tick()= | Of the last page applied |
 | =_reset()= | Forgets revisions, the sequence and the parts of every open transfer (reconnect, server restart); restore the world first |
-| =_reset_keeping_transfers()= (0.24.2) | The same, but the parts received stay, to be [[#destruction-replication-resume][resumed]] |
+| =_reset_keeping_transfers()= (0.25.1) | The same, but the parts received stay, to be [[#destruction-replication-resume][resumed]] |
 | =_get_transfer (&id, &received, &total)= (0.24.1) | Whether a snapshot is arriving in parts, of which destructible, and how far it is (of several: the one in the lowest slot) |
-| =_get_n_transfers()=, =_get_transfer_info (index, &id, &revision, &tick, &received, &total, &checksum)= (0.24.2) | Every open transfer, in slot order, with what identifies its snapshot to the server |
-| =_get_protocol_version()= (0.24.2) | The highest page version this replica reads (4), for the client's hello |
+| =_get_n_transfers()=, =_get_transfer_info (index, &id, &revision, &tick, &received, &total, &checksum)= (0.25.1) | Every open transfer, in slot order, with what identifies its snapshot to the server |
+| =_get_protocol_version()= (0.25.1) | The highest page version this replica reads (4), for the client's hello |
 | =_get_counters (&pages, &events, &snapshots, &rejected)= | A snapshot that arrived in parts counts once, with its last part |
 
 Signals: =damaged (destructible, event, result)=, =snapshot-applied (destructible, revision)=, =removed (id)=; all emitted after the whole page is in (=snapshot-applied= for a snapshot in parts after the page with its last part).
@@ -201,7 +201,7 @@ Signals: =damaged (destructible, event, result)=, =snapshot-applied (destructibl
 | =world=, =zone= | | construct-only |
 | =max-snapshot-bytes= | 8 MiB | The largest snapshot a page may carry whole; keep it at least the server's |
 | =max-split-snapshot-bytes= (0.24.1) | 64 MiB | The largest snapshot accepted in parts (a part that declares more refuses its page); what the replica keeps of one incomplete snapshot at most. Keep it at least the server's |
-| =max-open-transfers= (0.24.2) | 1 | Incomplete snapshots kept at once (1 to 32): a part in a slot at or above it refuses its page. Send it in the hello |
+| =max-open-transfers= (0.25.1) | 1 | Incomplete snapshots kept at once (1 to 32): a part in a slot at or above it refuses its page. Send it in the hello |
 
 ** Wire format
 :PROPERTIES:
@@ -211,7 +211,7 @@ A page is a =GVariant= of type =LRG_MMO_DESTRUCTION_PAGE_TYPE=, ="(ustta(sytttay
 
 | Field | Type | Meaning |
 |-------+------+---------|
-| version | =u= | =LRG_MMO_DESTRUCTION_PROTOCOL_VERSION=, 2; =LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS=, 3, on a page that carries one snapshot part in slot 0 (0.24.1); =LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS=, 4, on a page that carries several parts or a part in another slot (0.24.2). 3 and 4 are written only with =split-snapshots=, for a viewer declared to read them. The layout of all three is the same; the numbers exist so that a replica that does not know a page's content refuses it whole instead of misreading it. A 0.24.2 replica accepts 2 (no part allowed), 3 (exactly one part, slot 0) and 4 (one or more parts, each in another slot below its =max-open-transfers=) and refuses other versions; a 0.24.1 replica accepts 2 and 3. Version 1 (0.17.0) had the same layout, but its snapshot payload was the bare =LrgSimStateful= state |
+| version | =u= | =LRG_MMO_DESTRUCTION_PROTOCOL_VERSION=, 2; =LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_PARTS=, 3, on a page that carries one snapshot part in slot 0 (0.24.1); =LRG_MMO_DESTRUCTION_PROTOCOL_VERSION_TRANSFERS=, 4, on a page that carries several parts or a part in another slot (0.25.1). 3 and 4 are written only with =split-snapshots=, for a viewer declared to read them. The layout of all three is the same; the numbers exist so that a replica that does not know a page's content refuses it whole instead of misreading it. A 0.25.1 replica accepts 2 (no part allowed), 3 (exactly one part, slot 0) and 4 (one or more parts, each in another slot below its =max-open-transfers=) and refuses other versions; a 0.24.1 replica accepts 2 and 3. Version 1 (0.17.0) had the same layout, but its snapshot payload was the bare =LrgSimStateful= state |
 | zone | =s= | The replicator's zone id (1 to 128 bytes); a replica refuses other zones |
 | sequence | =t= | Unique and increasing per replicator, never 0 |
 | server tick | =t= | The server world's tick when the page was built (information only) |
@@ -240,7 +240,7 @@ The payload of an update of kind 2: =LRG_MMO_DESTRUCTION_PART_HEADER_BYTES= (40)
 | Offset | Type | Field |
 |--------+------+-------|
 | 0 | =u32= | magic ="LRSP"= (=LRG_MMO_DESTRUCTION_PART_MAGIC=, 0x5053524c) |
-| 4 | =u32= | the transfer's slot (0.24.2). In a version 3 page 0, and a replica refuses anything else there (0.24.1 called the field flags and wrote 0); in a version 4 page 0 to 31, below the replica's =max-open-transfers= |
+| 4 | =u32= | the transfer's slot (0.25.1). In a version 3 page 0, and a replica refuses anything else there (0.24.1 called the field flags and wrote 0); in a version 4 page 0 to 31, below the replica's =max-open-transfers= |
 | 8 | =u64= | the server world's tick the snapshot was taken at |
 | 16 | =u64= | offset of this slice in the snapshot |
 | 24 | =u64= | total size of the snapshot in bytes (1 to the replica's limit) |
@@ -249,7 +249,7 @@ The payload of an update of kind 2: =LRG_MMO_DESTRUCTION_PART_HEADER_BYTES= (40)
 
 The update's own fields: =base= 0, =revision= the snapshot's revision, =check= the FNV-1a of header and slice together. The parts of one transfer agree in destructible id, revision, tick, total and whole checksum, and their offsets follow each other without a gap: the first is at 0, each next one at the sum of the slices before it. A snapshot that fits one part (larger than =max-snapshot-bytes= but not than the page) is a transfer of one part. The slot may change between the parts of one transfer, and only across a reconnect: a [[#destruction-replication-resume][resumed]] transfer's first part on the new connection is at the offset the client named, not at 0, in whatever slot is free there.
 
-0.24.2 added no field: the header is the 40 bytes 0.24.1 wrote, version 3 pages are unchanged, and a 0.24.1 replica is never sent a version 4 page (its host cannot declare version 4 for it: the number comes from the replica).
+0.25.1 added no field: the header is the 40 bytes 0.24.1 wrote, version 3 pages are unchanged, and a 0.24.1 replica is never sent a version 4 page (its host cannot declare version 4 for it: the number comes from the replica).
 
 *** Snapshot payloads
 :PROPERTIES:
@@ -351,7 +351,7 @@ zone_viewer_left (guint64 viewer)
 	lrg_mmo_destruction_replicator_forget (replicator, viewer);
 }
 
-/* the game's hello message arrived. A client older than 0.24.2 sends no
+/* the game's hello message arrived. A client older than 0.25.1 sends no
  * version: pass 0 (or do not call this) and it is served without parts */
 static void
 zone_viewer_hello (guint64 viewer,
@@ -484,9 +484,9 @@ The bunker is an =LrgVoxelDestructible=: its holes are edits of a voxel world, a
 - A voxel destructible's snapshot costs the chunks it has edited (not the world's other modified chunks, since 0.18.1), on the server per serialization and on the client per page that touches it (the rollback copy). A chunk is encoded again only after it changed.
 - An acknowledgement costs the page's own entries.
 - Memory: per changed destructible at most =max-events-per-destructible= × 136 bytes and one cached snapshot; per viewer about 26 bytes per changed destructible it acknowledged (16-byte entries in a table kept at most 5/8 full), plus its pending page.
-- A transfer in parts (0.24.1) costs one serialization of the snapshot when it starts (shared by the viewers that start in the same tick), one FNV-1a over it and (0.24.2) one comparison with the bytes the destructible's last transfer pinned, when those have the same checksum; each part is a copy of its slice into the page. The server keeps the pinned bytes until the last part is acknowledged or the transfer ends early, at most =max-open-transfers= × =max-split-snapshot-bytes= per viewer, and one reference per destructible until it changes (for resuming). The replica keeps the bytes received, at most its =max-open-transfers= × =max-split-snapshot-bytes=, and with a last part holds that snapshot twice for a moment (the kept bytes and the assembled block) plus the rollback copy every snapshot costs.
-- A resumed transfer (0.24.2) costs no serialization and no checksum: it sends from the bytes already held.
-- With the server manager's =cross-owner-order= (0.24.2) a snapshot is serialized again when a page needs it in a tick or after a change it was not taken in; this includes destructibles known to be too large, which without the property are measured once per revision. One boolean property is read per build.
+- A transfer in parts (0.24.1) costs one serialization of the snapshot when it starts (shared by the viewers that start in the same tick), one FNV-1a over it and (0.25.1) one comparison with the bytes the destructible's last transfer pinned, when those have the same checksum; each part is a copy of its slice into the page. The server keeps the pinned bytes until the last part is acknowledged or the transfer ends early, at most =max-open-transfers= × =max-split-snapshot-bytes= per viewer, and one reference per destructible until it changes (for resuming). The replica keeps the bytes received, at most its =max-open-transfers= × =max-split-snapshot-bytes=, and with a last part holds that snapshot twice for a moment (the kept bytes and the assembled block) plus the rollback copy every snapshot costs.
+- A resumed transfer (0.25.1) costs no serialization and no checksum: it sends from the bytes already held.
+- With the server manager's =cross-owner-order= (0.25.1) a snapshot is serialized again when a page needs it in a tick or after a change it was not taken in; this includes destructibles known to be too large, which without the property are measured once per revision. One boolean property is read per build.
 - With transfers open a build looks each changed destructible in range up among the viewer's transfers (at most 32); nothing is allocated per destructible.
 
 ** Determinism and threads
@@ -553,12 +553,12 @@ One thread owns a replicator and its world; one thread owns a replica and its wo
 | =parts-hostile= | 35 forged pages with a part (wrong version either way, a version no replica reads, header, sizes, offsets, revisions, two parts, no open transfer, out of order, overlapping, another revision, tick, total, checksum or destructible, a reassembly that fails the whole checksum, bytes the destructible refuses, events for a destructible without a baseline): refused with the world, the revisions, the sequence and the open transfer unchanged; then the same snapshot sent right is applied; a first part of another destructible, a removal and a whole snapshot each end an open transfer |
 | =parts-old-replica= | What 0.18.x to 0.24.0 check: the page type is unchanged, a page with a part is version 3 and its update kind 2 |
 | =parts-fuzz= | The =fuzz= session with =split-snapshots= on and nothing over 300 bytes sent whole: 40 sessions end in equal worlds and equal voxels, no page over the budget, the same session twice gives the same pages |
-| =negotiation-mixed= (0.24.2) | Two replicators on one world, =split-snapshots= off and on, three viewers each over 1 KiB pages, 240 rounds with lost pages. With no viewer declared to read parts (one undeclared, one declared "version 2") all 720 pages of the two servers are the same bytes. With a 0.24.2 client among them, declared from its replica: the old viewers get no part and no page above version 2, their lone snapshots, and never the state above =max-snapshot-bytes=; the new one gets parts, no page over the budget, and everything. A declaration taken back mid-transfer ends it with nothing applied; made again, it starts over |
-| =parts-resume= (0.24.2) | A 20 KiB transfer cut after 1, 2, 5, 11 and 19 pages (the server stepped meanwhile, a page lost, the viewer forgotten, the client reset keeping its parts): the next part is at the offset the client holds, the bytes sent are total - received, the loaded block equals the server's byte for byte, nothing is serialized or counted again. Two viewers that started at different ticks both resume, each under its own tick. Claims not kept (another revision, tick, size or checksum, no place inside, an unchanged or unknown destructible, an undeclared viewer, =split-snapshots= off), a destructible that changed while the client was away or after the claim was kept: offset 0, the client's old parts replaced, equal at the end. A claim that lies about =received= (more, less), a claim after a plain reset: the page refused, nothing applied, the kept bytes unchanged, equal after starting over. A replica holding forged bytes under the snapshot's name: every part accepted but the last, which fails the whole checksum; the wrong block is never loaded |
-| =parts-concurrent= (0.24.2) | A late joiner to four states of 2.5 to 9 KiB and a small one over 1 KiB pages: with the defaults one transfer at a time and only version 3 part pages; with three allowed on both ends three open at once, slots 0 to 2, version 4, at least six pages shared by two parts of 256 bytes or more; every page within the budget, nothing applied before a last part, every block equal to the server's; the same session twice the same pages. The smaller cap of the two ends counts. For a client declared with version 3 a server with =max-open-transfers= 8 builds the same bytes as one with 1, and those are also the bytes a version 4 client with one transfer gets. One of two transfers leaves the range and restarts in its slot while the other goes on in version 3 pages; caps lowered mid-flight. Version 4 pages the replica refuses (a slot it does not have, no part, a whole snapshot, two parts in one slot), and what a first part replaces (its slot, its destructible, nothing else), a continuation in another slot, a last part in a version 3 page |
-| =parts-transfer-fuzz= (0.24.2) | Three transfers at once, recorded, then 4000 seeded deliveries to another client: the next right page, any page out of order or again, pages cut short, pages with one to four flipped bits, pages with their updates reversed under a new sequence, resets with and without the parts kept. After every delivery each destructible is as the level loaded it or holds exactly the server's block; never more than three transfers open; then, reset, the right pages in order give the server's world |
-| =cross-owner-oversize= (0.24.2) | The server's manager with =cross-owner-order=: a mesh at rest whose snapshot is over =max-snapshot-bytes= only while the other mesh's rubble is in it is not sent on three pages; after the other mesh is restored its snapshot fits and is sent, at the revision that was refused (fails when the "too large" verdict is kept for the revision) |
-| =cross-owner-staggered= (0.24.2) | Two shelled meshes reach a joiner as lone snapshots on two 1 KiB pages 1, 7 and 25 steps apart, both sides stepping in between, no page after: with the property the meshes' state checksums and the debris manager's state equal the server's on each of 420 steps from the second after the last load; without it, 25 steps apart, on none |
+| =negotiation-mixed= (0.25.1) | Two replicators on one world, =split-snapshots= off and on, three viewers each over 1 KiB pages, 240 rounds with lost pages. With no viewer declared to read parts (one undeclared, one declared "version 2") all 720 pages of the two servers are the same bytes. With a 0.25.1 client among them, declared from its replica: the old viewers get no part and no page above version 2, their lone snapshots, and never the state above =max-snapshot-bytes=; the new one gets parts, no page over the budget, and everything. A declaration taken back mid-transfer ends it with nothing applied; made again, it starts over |
+| =parts-resume= (0.25.1) | A 20 KiB transfer cut after 1, 2, 5, 11 and 19 pages (the server stepped meanwhile, a page lost, the viewer forgotten, the client reset keeping its parts): the next part is at the offset the client holds, the bytes sent are total - received, the loaded block equals the server's byte for byte, nothing is serialized or counted again. Two viewers that started at different ticks both resume, each under its own tick. Claims not kept (another revision, tick, size or checksum, no place inside, an unchanged or unknown destructible, an undeclared viewer, =split-snapshots= off), a destructible that changed while the client was away or after the claim was kept: offset 0, the client's old parts replaced, equal at the end. A claim that lies about =received= (more, less), a claim after a plain reset: the page refused, nothing applied, the kept bytes unchanged, equal after starting over. A replica holding forged bytes under the snapshot's name: every part accepted but the last, which fails the whole checksum; the wrong block is never loaded |
+| =parts-concurrent= (0.25.1) | A late joiner to four states of 2.5 to 9 KiB and a small one over 1 KiB pages: with the defaults one transfer at a time and only version 3 part pages; with three allowed on both ends three open at once, slots 0 to 2, version 4, at least six pages shared by two parts of 256 bytes or more; every page within the budget, nothing applied before a last part, every block equal to the server's; the same session twice the same pages. The smaller cap of the two ends counts. For a client declared with version 3 a server with =max-open-transfers= 8 builds the same bytes as one with 1, and those are also the bytes a version 4 client with one transfer gets. One of two transfers leaves the range and restarts in its slot while the other goes on in version 3 pages; caps lowered mid-flight. Version 4 pages the replica refuses (a slot it does not have, no part, a whole snapshot, two parts in one slot), and what a first part replaces (its slot, its destructible, nothing else), a continuation in another slot, a last part in a version 3 page |
+| =parts-transfer-fuzz= (0.25.1) | Three transfers at once, recorded, then 4000 seeded deliveries to another client: the next right page, any page out of order or again, pages cut short, pages with one to four flipped bits, pages with their updates reversed under a new sequence, resets with and without the parts kept. After every delivery each destructible is as the level loaded it or holds exactly the server's block; never more than three transfers open; then, reset, the right pages in order give the server's world |
+| =cross-owner-oversize= (0.25.1) | The server's manager with =cross-owner-order=: a mesh at rest whose snapshot is over =max-snapshot-bytes= only while the other mesh's rubble is in it is not sent on three pages; after the other mesh is restored its snapshot fits and is sent, at the revision that was refused (fails when the "too large" verdict is kept for the revision) |
+| =cross-owner-staggered= (0.25.1) | Two shelled meshes reach a joiner as lone snapshots on two 1 KiB pages 1, 7 and 25 steps apart, both sides stepping in between, no page after: with the property the meshes' state checksums and the debris manager's state equal the server's on each of 420 steps from the second after the last load; without it, 25 steps apart, on none |
 | =determinism=, =fuzz= | A seeded session (damage, wide blasts, steps, restores, removals, moves, late joins, reconnects, lost pages, lost acknowledgements) over 24 boxes and a voxel hedge whose snapshot is larger than the session's pages, twice gives the same pages; 40 sessions end in equal worlds and equal voxels (=LRG_TEST_FUZZ_ROUNDS= sets the number of sessions) |
 
 ** See also

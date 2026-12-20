@@ -43,7 +43,7 @@
  *   block is in the form 0.18.0 to 0.24.0 wrote still loads, and the
  *   joiner holds the server's pieces (under local ids, as it did then).
  *
- * 0.24.2: snapshots of DIFFERENT ticks. A joiner that loads owner A's
+ * 0.25.1: snapshots of DIFFERENT ticks. A joiner that loads owner A's
  * snapshot, steps, and loads owner B's of a later tick was not the
  * server's copy afterwards. With LrgDebrisManager:cross-owner-order set
  * on the sending side an owner block (version 3) also says where every
@@ -1380,7 +1380,7 @@ test_mesh_version_1_records (void)
 }
 
 /* ==========================================================================
- * Snapshots of different ticks (0.24.2)
+ * Snapshots of different ticks (0.25.1)
  *
  * What the tests above do not do: the joiner loads every owner's snapshot
  * of ONE tick. A replica gets its snapshots over several pages, so it
@@ -2205,7 +2205,7 @@ enum
 };
 
 /* order_block:
- * A hand-made version 3 block as 0.24.2 writes it without a dynamics
+ * A hand-made version 3 block as 0.25.1 writes it without a dynamics
  * world: the version 2 block of ids_block() (magic, version 3, count,
  * id counter, 41 bytes a record), then the other owners: their count
  * (u32), and per owner its name (u32 length and the bytes), its piece

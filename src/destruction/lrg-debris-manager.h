@@ -369,7 +369,7 @@ lrg_debris_manager_get_total_volume (LrgDebrisManager *self);
  * lrg_debris_manager_save_owner() by default. A change of its layout
  * bumps it. It is 2 since 0.24.1 (piece ids and the id counter were
  * added). With #LrgDebrisManager:cross-owner-order set the block is
- * version 3 (0.24.2: version 2 and, after the records, the pieces of
+ * version 3 (0.25.1: version 2 and, after the records, the pieces of
  * the other owners). lrg_debris_manager_load_owner() loads versions 1
  * (0.18.0 to 0.24.0), 2 and 3 and refuses every other.
  *
@@ -406,7 +406,7 @@ lrg_debris_manager_get_total_volume (LrgDebrisManager *self);
  * before it. 24 bytes plus 41 a piece. Version 1 is the same without
  * the next id and the ids: 20 bytes plus 37 a piece.
  *
- * With #LrgDebrisManager:cross-owner-order set (0.24.2) the block is
+ * With #LrgDebrisManager:cross-owner-order set (0.25.1) the block is
  * version 3: version 2's header and records, then, before the checksum,
  * every other owner that has pieces, in the order of each owner's
  * oldest piece: the owner count (u32), and per owner its name (u32
@@ -503,7 +503,7 @@ lrg_debris_manager_check_owner_state (GBytes  *bytes,
  * load.
  *
  * A version 3 block (written with #LrgDebrisManager:cross-owner-order,
- * 0.24.2) also says where the pieces of the OTHER owners stand, for a
+ * 0.25.1) also says where the pieces of the OTHER owners stand, for a
  * manager that loaded those owners at an earlier tick and stepped
  * since. An owner whose pieces came from a version 2 or 3 block is
  * followed: its pieces are the sender's. A piece of another owner that
