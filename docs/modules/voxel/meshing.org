@@ -117,6 +117,7 @@ A block whose shape is =LRG_VOXEL_SHAPE_CROSS= (0.23, [[file:blocks-palette.org:
 :END:
 A block with fluid properties (0.26, [[file:fluids.org][fluids]]) gets no cube faces either. A pass after the cross pass draws each fluid cell from its level (the amount in its block state):
 
+- *Scrolling* (0.27). In texture-array mode textured fluid quads carry a scroll (=lrg_voxel_mesh_data_add_vertex_scrolled()=): the top the fluid's =current= in tiles per second along its flow (still fluid 1/16), the sides of a falling cell minus twice the current (pouring down), other sides none; rounded to whole sixteenths. Atlas mode does not scroll.
 - *Top.* Unless the same fluid sits above it, a quad whose four corners stand at the mean level of the four cells around each corner (full where any of them has the fluid above it, capped at 0.92 of the cell otherwise, so a shore's blocks never z-fight with it). Neighbouring cells share their corners, so surfaces slope between levels without gaps. Its texture's "up" points the way the cell flows. Blended fluids also get the same quad facing down, which a swimmer sees from below.
 - *Sides.* Towards cells that are not the same fluid and do not hide faces, from the cell's floor up to the two corner heights of that edge.
 - *Bottom.* Over such a cell.

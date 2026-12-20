@@ -959,6 +959,19 @@ mesh_cross (const Ctx        *c,
 #define FLUID_SURFACE_TOP (0.92f)
 /* the lowest a visible film stands */
 #define FLUID_SURFACE_MIN (0.03f)
+/* scrolls are whole sixteenths of a tile per second, so a renderer whose
+ * clock wraps every 16 x 16 = 256 seconds loops every surface seamlessly */
+#define FLUID_SCROLL_STEP (16.0f)
+/* still surfaces drift this slowly (tiles per second): never quite dead */
+#define FLUID_SCROLL_STILL (1.0f / 16.0f)
+
+/* fluid_scroll:
+ * @speed tiles per second, rounded to whole sixteenths. */
+static inline gfloat
+fluid_scroll (gdouble speed)
+{
+	return roundf ((gfloat) speed * FLUID_SCROLL_STEP) / FLUID_SCROLL_STEP;
+}
 
 /* fluid_state:
  * The block state of padded cell @i (0 without states). */
@@ -1009,7 +1022,10 @@ fluid_corner (const Ctx *c,
 /* emit_fluid_quad:
  * One fluid quad through the four corners @p (any winding: it is turned
  * to face @want) with texture fractions @uv (u across, v up), one
- * brightness and @tile (or the colour when untextured). */
+ * brightness and @tile (or the colour when untextured). In texture-array
+ * mode a textured quad's vertices carry @scroll (0.27, tiles per second
+ * added to V: the renderer moves the texture with time); atlas tiles
+ * cannot wrap inside the atlas, so there nothing scrolls. */
 static void
 emit_fluid_quad (const Ctx                *c,
                  LrgVoxelMeshData         *out,
@@ -1018,7 +1034,8 @@ emit_fluid_quad (const Ctx                *c,
                  gfloat                    uv[4][2],
                  const gfloat             *want,
                  gfloat                    bright,
-                 guint16                   tile)
+                 guint16                   tile,
+                 gfloat                    scroll)
 {
 	gboolean textured = c->atlas && tile != LRG_VOXEL_BLOCK_NO_TILE;
 	gfloat   e1[3];
@@ -1065,10 +1082,15 @@ emit_fluid_quad (const Ctx                *c,
 		{
 			tu = textured ? uv[q][0] : 0.5f;
 			tv = textured ? 1.0f - uv[q][1] : 0.5f;
-			a[j] = lrg_voxel_mesh_data_add_vertex_layered (out, p[q][0], p[q][1], p[q][2],
-			                                               n[0], n[1], n[2], tu, tv,
-			                                               textured ? (gfloat) tile : c->white_layer,
-			                                               rgb[0], rgb[1], rgb[2], e->color[3]);
+			if (textured && scroll != 0.0f)
+				a[j] = lrg_voxel_mesh_data_add_vertex_scrolled (out, p[q][0], p[q][1], p[q][2],
+				                                                n[0], n[1], n[2], tu, tv, (gfloat) tile, scroll,
+				                                                rgb[0], rgb[1], rgb[2], e->color[3]);
+			else
+				a[j] = lrg_voxel_mesh_data_add_vertex_layered (out, p[q][0], p[q][1], p[q][2],
+				                                               n[0], n[1], n[2], tu, tv,
+				                                               textured ? (gfloat) tile : c->white_layer,
+				                                               rgb[0], rgb[1], rgb[2], e->color[3]);
 			continue;
 		}
 		if (textured)
@@ -1139,9 +1161,11 @@ mesh_fluid (const Ctx        *c,
 				gfloat   fy = (gfloat) y;
 				gfloat   fz = (gfloat) z;
 				gint     side;
+				gboolean falling;
 
 				if (!e->fluid || e->mode == LRG_VOXEL_RENDER_INVISIBLE)
 					continue;
+				falling = lrg_voxel_fluid_state_get_flow (fluid_state (c, i3)) == LRG_VOXEL_FLUID_FLOW_DOWN;
 				out = (e->mode == LRG_VOXEL_RENDER_TRANSPARENT || e->mode == LRG_VOXEL_RENDER_LIQUID)
 				      ? transparent : opaque;
 				if (out == NULL)
@@ -1164,6 +1188,7 @@ mesh_fluid (const Ctx        *c,
 					};
 					gfloat uv[4][2] = { { 0, 0 }, { 0, 1 }, { 1, 1 }, { 1, 0 } };
 					gfloat back[4][3];
+					gfloat top_scroll;
 					guint  j;
 
 					/* the texture's "up" points the way the fluid runs */
@@ -1184,14 +1209,18 @@ mesh_fluid (const Ctx        *c,
 							break;
 						}
 					}
+					/* the texture runs the way the fluid does (its "up" was
+					 * turned to the flow above); still fluid drifts slowly */
+					top_scroll = (flow == LRG_VOXEL_FLUID_FLOW_NONE) ? FLUID_SCROLL_STILL
+					             : MAX (fluid_scroll (e->fluid_params.current), FLUID_SCROLL_STILL);
 					emit_fluid_quad (c, out, e, p, uv, up, bright * face_shade (c, 1, 1),
-					                 e->tiles[LRG_VOXEL_FACE_POS_Y]);
+					                 e->tiles[LRG_VOXEL_FACE_POS_Y], top_scroll);
 					/* its underside, seen by a swimmer */
 					if (out == transparent)
 					{
 						memcpy (back, p, sizeof (back));
 						emit_fluid_quad (c, out, e, back, uv, down, bright * face_shade (c, 1, -1),
-						                 e->tiles[LRG_VOXEL_FACE_POS_Y]);
+						                 e->tiles[LRG_VOXEL_FACE_POS_Y], top_scroll);
 					}
 				}
 
@@ -1205,7 +1234,7 @@ mesh_fluid (const Ctx        *c,
 					gfloat uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
 
 					emit_fluid_quad (c, out, e, p, uv, down, bright * face_shade (c, 1, -1),
-					                 e->tiles[LRG_VOXEL_FACE_NEG_Y]);
+					                 e->tiles[LRG_VOXEL_FACE_NEG_Y], 0.0f);
 				}
 
 				/* sides, from the floor up to the corner heights */
@@ -1257,9 +1286,11 @@ mesh_fluid (const Ctx        *c,
 					uv[1][0] = 1.0f; uv[1][1] = 0.0f;
 					uv[2][0] = 1.0f; uv[2][1] = hb;
 					uv[3][0] = 0.0f; uv[3][1] = ha;
+					/* a falling column's sides pour downwards (V counts down the
+					 * image, so down is a negative scroll), twice the current */
 					emit_fluid_quad (c, out, e, p, uv, want,
 					                 bright * face_shade (c, (dir[side][0] != 0) ? 0 : 2, 1),
-					                 e->tiles[faces[side]]);
+					                 e->tiles[faces[side]], falling ? -fluid_scroll (2.0 * e->fluid_params.current) : 0.0f);
 				}
 			}
 }

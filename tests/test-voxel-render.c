@@ -1012,6 +1012,111 @@ test_gpu_atlas (void)
 	scene_clear (&s);
 }
 
+/* stripes_differ:
+ * Draws once at each of two animation times from just over a fluid
+ * surface (the view sees a fraction of one tile) and says how far the
+ * red and green pixel counts moved. */
+static guint
+stripes_differ (LrgVoxelRenderer *r,
+                gdouble           t1,
+                gdouble           t2)
+{
+	Counts a;
+	Counts b;
+
+	lrg_voxel_renderer_set_animation_time (r, t1);
+	render (r, 0.5f, 0.2f, 0.5f, 0.5f, -1.0f, 0.62f, &a);
+	lrg_voxel_renderer_set_animation_time (r, t2);
+	render (r, 0.5f, 0.2f, 0.5f, 0.5f, -1.0f, 0.62f, &b);
+	return (guint) (ABS ((gint) a.red - (gint) b.red) + ABS ((gint) a.green - (gint) b.green));
+}
+
+/* test_gpu_fluid_scroll:
+ * In texture-array mode a flowing fluid's surface texture moves with the
+ * renderer's animation clock (0.27): seen from close above, a quarter
+ * tile later the red and green stripes have changed places, while the
+ * same time drawn twice gives the same picture; with both the built-in
+ * array shader and the light set's. */
+static void
+test_gpu_fluid_scroll (void)
+{
+	Scene s;
+	g_autoptr(LrgVoxelRenderer) r = NULL;
+	g_autoptr(LrgLightSet)      lights = lrg_light_set_new ();
+	g_autoptr(GrlColor)         amb = grl_color_new (255, 255, 255, 255);
+	g_autoptr(GrlColor)         sun = grl_color_new (0, 0, 0, 255);
+	g_autoptr(GrlVector3)       sdir = grl_vector3_new (0.0f, -1.0f, 0.0f);
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	LrgVoxelBlockRegistry *reg;
+	LrgVoxelFluidParams p;
+	guint16 flow;
+	gint x;
+	gint z;
+
+	SKIP_WITHOUT_GL ();
+	scene_init (&s);
+	reg = lrg_voxel_world_get_registry (s.world);
+
+	/* tile 0: horizontal stripes two rows high, red and green */
+	dir = g_dir_make_tmp ("lrg-voxel-scroll-XXXXXX", NULL);
+	path = g_build_filename (dir, "atlas.png", NULL);
+	{
+		Image img = GenImageColor (8, 8, (Color) { 230, 20, 20, 255 });
+		gint row;
+
+		for (row = 2; row < 8; row += 4)
+			ImageDrawRectangle (&img, 0, row, 8, 2, (Color) { 20, 230, 20, 255 });
+		g_assert_true (ExportImage (img, path));
+		UnloadImage (img);
+	}
+	lrg_voxel_block_registry_set_atlas (reg, path, 1, 1);
+	flow = lrg_voxel_block_registry_add (reg, "flow", NULL);
+	lrg_voxel_block_registry_set_color (reg, flow, 255, 255, 255, 255);
+	lrg_voxel_fluid_params_init (&p);
+	p.current = 1.0;
+	lrg_voxel_block_registry_set_fluid (reg, flow, &p);
+	lrg_voxel_block_registry_set_tile (reg, flow, LRG_VOXEL_FACE_NONE, 0);
+	/* a pool flowing towards +Z (opaque: the counts stay exact) */
+	for (z = -2; z <= 3; z++)
+		for (x = -2; x <= 3; x++)
+			lrg_voxel_world_set_voxel_full (s.world, x, -1, z, flow,
+			                                lrg_voxel_fluid_state_new (LRG_VOXEL_FLUID_FULL,
+			                                                           LRG_VOXEL_FLUID_FLOW_POS_Z, FALSE));
+	r = lrg_voxel_renderer_new (s.world);
+	lrg_voxel_renderer_set_texture_array (r, TRUE);
+	lrg_voxel_renderer_update (r, 0, 0, 0);
+	lrg_voxel_renderer_set_animation_time (r, 3.0);
+	g_assert_cmpfloat (lrg_voxel_renderer_get_animation_time (r), ==, 3.0);
+
+	/* a quarter tile (a quarter second at 1 tile/s) swaps the stripes;
+	 * the same moment twice draws the same; a whole tile later is the start */
+	g_assert_cmpuint (stripes_differ (r, 0.0, 0.25), >, 2000);
+	g_assert_cmpuint (stripes_differ (r, 0.25, 0.25), ==, 0);
+	g_assert_cmpuint (stripes_differ (r, 0.0, 1.0), <, 50);
+
+	/* the light set's shader scrolls the same way */
+	if (lrg_light_set_get_shader (lights) != NULL)
+	{
+		lrg_light_set_set_ambient (lights, amb);
+		lrg_light_set_set_directional (lights, sdir, sun);
+		lrg_voxel_renderer_set_shader (r, lrg_light_set_get_shader (lights));
+		lrg_light_set_apply (lights, 0.5, 0.2, 0.5);
+		g_assert_cmpuint (stripes_differ (r, 0.0, 0.25), >, 2000);
+		g_assert_cmpuint (stripes_differ (r, 0.5, 0.5), ==, 0);
+		lrg_voxel_renderer_set_shader (r, NULL);
+	}
+
+	/* back on the window's clock */
+	lrg_voxel_renderer_set_animation_time (r, NAN);
+	g_assert_true (isfinite (lrg_voxel_renderer_get_animation_time (r)));
+
+	lrg_voxel_renderer_release_gpu (r);
+	g_remove (path);
+	g_rmdir (dir);
+	scene_clear (&s);
+}
+
 /* test_gpu_texture_array:
  * Texture-array mode draws the tile (green) on merged faces, untextured
  * blocks keep their colour (the white layer x red), with both the
@@ -1359,6 +1464,7 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/gpu-light-set", test_gpu_light_set);
 	g_test_add_func ("/voxel/render/gpu-atlas", test_gpu_atlas);
 	g_test_add_func ("/voxel/render/gpu-texture-array", test_gpu_texture_array);
+	g_test_add_func ("/voxel/render/gpu-fluid-scroll", test_gpu_fluid_scroll);
 	g_test_add_func ("/voxel/render/gpu-occlusion-culling", test_gpu_occlusion_culling);
 	g_test_add_func ("/voxel/render/gpu-shadow-sky-culling", test_gpu_shadow_sky_culling);
 	g_test_add_func ("/voxel/render/gpu-tall-atlas", test_gpu_tall_atlas);

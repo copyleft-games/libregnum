@@ -343,6 +343,7 @@ Everything a material, a user shader, or another pass needs to know to work with
 | =texture0= | sampler2D | 0 | albedo, sRGB; white when unset |
 | =albedoArray= | sampler2DArray | 3 | albedo of draws with =albedoArrayOn= = 1, at layer =lrgAlbedoLayer= (voxel chunks in [[file:../voxel/rendering.org::#voxel-renderer-array][texture-array mode]]); 0.20 |
 | =albedoArrayOn= | int | | 1: sample =albedoArray=, and the built-in =main()= reads =fragTexCoord2.x= as the layer (=lrg_set_albedo_layer()=) instead of the lightmap UV2; default 0, reset by the drawer |
+| =lrgScrollTime= | float | | seconds of the drawer's animation clock (0.27): with =albedoArrayOn= the built-in =main()= adds =fragTexCoord2.y * lrgScrollTime= to the V of the texture coordinate, so scrolled voxel surfaces (flowing fluid) move; set by =LrgVoxelRenderer= |
 | =colDiffuse= | vec4 | | base colour, sRGB (raylib's material colour x draw tint) |
 | =metallicMap= | sampler2D | 1 | legacy metallic-gloss (bit 2) |
 | =normalMap= | sampler2D | 2 | tangent-space normal (bit 1) |
