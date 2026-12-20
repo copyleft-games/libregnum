@@ -39,7 +39,7 @@ instruments:
       pitch-track: 0
   kit:
     type: drums
-    source: 808
+    source: '808'
   lead:
     type: synth
     source: synthwave-lead

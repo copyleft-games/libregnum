@@ -1926,6 +1926,31 @@ lrg_tileset_new_from_asset_data (const gchar  *data,
  * .rtileset writer
  * ========================================================================== */
 
+
+/*
+ * data_scalar:
+ * @text: (nullable): a tile data value
+ *
+ * A tile's data values are untyped text: the typed getters
+ * (lrg_tileset_get_tile_data_double() and _boolean()) decide what they
+ * mean, and the reader keeps each value's text as written.  So a value is
+ * written plain, as authored ("damage: 2", "solid: true"), not quoted as
+ * a string would be; yaml-glib only quotes a scalar that has no style of
+ * its own.  Text a plain scalar would read as null ("", "~", "null") stays
+ * double-quoted, as lrg_data_yaml_string() writes it, and libyaml still
+ * quotes any text that cannot be plain (": ", a leading "-").
+ *
+ * Returns: (transfer full): a new scalar node
+ */
+static YamlNode *
+data_scalar (const gchar *text)
+{
+    YamlNode *node = lrg_data_yaml_string (text);
+
+    if (text != NULL && text[0] != '\0' && !g_str_equal (text, "~") && g_ascii_strcasecmp (text, "null") != 0)
+        yaml_node_set_scalar_style (node, YAML_SCALAR_STYLE_PLAIN);
+    return node;
+}
 static void
 set_member (YamlMapping *map,
             const gchar *key,
@@ -2019,7 +2044,7 @@ tile_entry_to_yaml (LrgTileset *self,
         {
             const gchar *key = g_ptr_array_index (td->data_keys, i);
 
-            set_member (data, key, lrg_data_yaml_string (g_hash_table_lookup (td->data, key)));
+            set_member (data, key, data_scalar (g_hash_table_lookup (td->data, key)));
         }
         set_member (map, "data", yaml_node_new_mapping (data));
     }

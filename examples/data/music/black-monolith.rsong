@@ -95,7 +95,7 @@ instruments:
       velocity: 0.5
   kit:
     type: drums
-    source: 909
+    source: '909'
     params:
       crash-decay: 2
       drive: 0.3

@@ -16,6 +16,15 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.30.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-30-1
+:END:
+Round trips under yaml-glib 1.0.3, which quotes a string scalar that would read back as a number, boolean or null.
+
+- Tile data values ([[file:modules/tilemap/tileset-asset.org][tileset assets]]) are written plain as authored (=damage: 2=, not ='2'=): they are untyped text read by the typed getters. Text that would read as null, or cannot be plain, is still quoted, and every value reads back as the same text (=/rtileset/data-text=).
+- The demo songs spell their drum kits as strings (=source: '808'=, ='909'=), the form the song writer gives them, so the songs stay canonical.
+
 ** 0.30.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-30-0

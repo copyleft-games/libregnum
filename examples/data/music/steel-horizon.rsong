@@ -31,7 +31,7 @@ instruments:
       resonance: 0.55
   kit:
     type: drums
-    source: 909
+    source: '909'
     params:
       clap-level: 2
       closed-hat-decay: 0.7

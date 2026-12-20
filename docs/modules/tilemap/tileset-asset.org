@@ -18,7 +18,7 @@ Since 0.9.0 an =LrgTileset= is more than a texture cut into a grid. It carries e
 
 - *Flip and rotation per cell.* A layer cell keeps three transform bits next to the tile id (Tiled's encoding), so one tile image can be drawn in all eight orientations.
 - *Collision shapes per tile.* Polygons in tile pixels; a solid tile without polygons collides over its whole cell.
-- *Custom data per tile.* Ordered key/value text (terrain kind, footstep sound, damage).
+- *Custom data per tile.* Ordered key/value text (terrain kind, footstep sound, damage). Values are untyped text: the typed getters decide what they mean, and the writer puts them back plain as authored (=damage: 2=, =solid: true=), quoting only text a plain scalar would read as null (=""=, =~=, =null=) or that cannot be plain (=a: b=), so every value reads back as the same text.
 - *Animated tiles.* A list of frames with durations in milliseconds; every cell of the tile plays it.
 - *Rule tiles.* Autotiling brushes (see [[file:rule-tile.org][Rule tiles]]) stored in the same file.
 - *Layout.* Margin and spacing in the image, and a draw offset for tall isometric tiles.

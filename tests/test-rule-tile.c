@@ -441,6 +441,51 @@ static const gchar *rtileset_fixture =
 	"editor:\n"
 	"  zoom: 2\n";
 
+/*
+ * Tile data values are untyped text: numbers and booleans are written plain
+ * as authored (yaml-glib 1.0.3 would quote a string scalar), and every
+ * value, the null spellings and text that cannot be plain included, reads
+ * back as the same text.
+ */
+static void
+test_rtileset_data_text (void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LrgTileset) ts = NULL;
+	g_autoptr(LrgTileset) again = NULL;
+	g_autofree gchar *text = NULL;
+	static const gchar *values[][2] = {
+		{ "damage", "2" },
+		{ "solid", "true" },
+		{ "speed", "-0.5" },
+		{ "empty", "" },
+		{ "tilde", "~" },
+		{ "word", "null" },
+		{ "colon", "a: b" },
+		{ "dash", "- x" },
+		{ "kind", "water" },
+	};
+	guint i;
+
+	ts = lrg_tileset_new_from_asset_data (rtileset_fixture, -1, NULL, NULL, FALSE, &error);
+	g_assert_no_error (error);
+	for (i = 0; i < G_N_ELEMENTS (values); i++)
+		lrg_tileset_set_tile_data (ts, 7, values[i][0], values[i][1]);
+	text = lrg_tileset_save_to_data (ts, NULL, &error);
+	g_assert_no_error (error);
+	/* plain as authored */
+	g_assert_nonnull (strstr (text, "    damage: 2\n"));
+	g_assert_nonnull (strstr (text, "    solid: true\n"));
+	g_assert_nonnull (strstr (text, "    speed: -0.5\n"));
+
+	again = lrg_tileset_new_from_asset_data (text, -1, NULL, NULL, FALSE, &error);
+	g_assert_no_error (error);
+	for (i = 0; i < G_N_ELEMENTS (values); i++)
+		g_assert_cmpstr (lrg_tileset_get_tile_data (again, 7, values[i][0]), ==, values[i][1]);
+	g_assert_cmpfloat (lrg_tileset_get_tile_data_double (again, 7, "damage", 0.0), ==, 2.0);
+	g_assert_true (lrg_tileset_get_tile_data_boolean (again, 7, "solid", FALSE));
+}
+
 static void
 test_rtileset_round_trip (void)
 {
@@ -1123,6 +1168,7 @@ main (int   argc,
 	g_test_add_func ("/rule-tile/hex", test_hex_rule_tile);
 
 	g_test_add_func ("/rtileset/round-trip", test_rtileset_round_trip);
+	g_test_add_func ("/rtileset/data-text", test_rtileset_data_text);
 	g_test_add_func ("/rtileset/errors", test_rtileset_errors);
 	g_test_add_func ("/rtileset/edit-and-file", test_rtileset_edit_and_file);
 
