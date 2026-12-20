@@ -588,6 +588,9 @@ PUBLIC_HEADERS := \
 	src/crypto/lrg-big-num.h \
 	src/crypto/lrg-srp6-client.h \
 	src/crypto/lrg-arc4.h \
+	src/auth/lrg-auth-key.h \
+	src/auth/lrg-auth-keyring.h \
+	src/auth/lrg-auth-policy.h \
 	src/accessibility/lrg-color-filter.h \
 	src/accessibility/lrg-accessibility-settings.h \
 	src/steam/lrg-steam-service.h \
@@ -1513,6 +1516,9 @@ SOURCES := \
 	src/crypto/lrg-big-num.c \
 	src/crypto/lrg-srp6-client.c \
 	src/crypto/lrg-arc4.c \
+	src/auth/lrg-auth-key.c \
+	src/auth/lrg-auth-keyring.c \
+	src/auth/lrg-auth-policy.c \
 	src/accessibility/lrg-color-filter.c \
 	src/accessibility/lrg-accessibility-settings.c \
 	src/steam/lrg-steam-service.c \
