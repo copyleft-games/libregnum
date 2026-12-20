@@ -123,6 +123,9 @@ struct _LrgVoxelRenderer
 	Shader            array_shader;     /* used while no shader is set */
 	gboolean          array_warned;     /* a set shader lacks albedoArray */
 	gdouble           animation_time;   /* 0.27: the scroll clock, NAN: the window's */
+	gfloat            alpha_cutoff;     /* 0.30: the opaque pass discards texels below this */
+	guint             cutoff_shader;    /* the shader cutoff_loc was looked up in (0: none yet) */
+	gint              cutoff_loc;       /* its alphaCutoff uniform, -1: it has none */
 
 	/* async meshing (0.21): snapshots meshed on a pool, applied in update */
 	guint             workers;          /* 0: mesh inside update */
@@ -938,10 +941,12 @@ static const gchar array_fs[] =
 	"in vec4 fragColor;\n"
 	"uniform sampler2DArray albedoArray;\n"
 	"uniform vec4 colDiffuse;\n"
+	"uniform float alphaCutoff;\n"
 	"out vec4 finalColor;\n"
 	"void main() {\n"
 	"    finalColor = texture(albedoArray, vec3(fragTexCoord, floor(fragLayer + 0.5)))\n"
 	"                 * colDiffuse * fragColor;\n"
+	"    if (finalColor.a < alphaCutoff) discard;\n"
 	"}\n";
 
 /* release_array:
@@ -1081,6 +1086,27 @@ ensure_array (LrgVoxelRenderer *self)
 			                &unit, SHADER_UNIFORM_INT);
 		}
 	}
+}
+
+/* set_cutoff:
+ * Sets the shader's alphaCutoff uniform, when it has one (the light set's
+ * shader and the built-in array shader do; raylib's default is skipped).
+ * The location is looked up once per shader, so a custom shader without
+ * the uniform costs raylib's one warning, not one a frame. */
+static void
+set_cutoff (LrgVoxelRenderer *self,
+            Shader            shader,
+            gfloat            cutoff)
+{
+	if (shader.id == 0 || shader.id == rlGetShaderIdDefault ())
+		return;
+	if (self->cutoff_shader != shader.id)
+	{
+		self->cutoff_loc = GetShaderLocation (shader, "alphaCutoff");
+		self->cutoff_shader = shader.id;
+	}
+	if (self->cutoff_loc >= 0)
+		SetShaderValue (shader, self->cutoff_loc, &cutoff, SHADER_UNIFORM_FLOAT);
 }
 
 /* array_active:
@@ -1648,6 +1674,8 @@ static void
 lrg_voxel_renderer_init (LrgVoxelRenderer *self)
 {
 	self->animation_time = NAN;
+	self->alpha_cutoff = 0.5f;
+	self->cutoff_loc = -1;
 	self->chunks = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, entry_free);
 	self->pending = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 	self->inflight = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
@@ -1803,6 +1831,23 @@ lrg_voxel_renderer_set_shader (LrgVoxelRenderer *self,
 	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
 
 	g_set_object (&self->shader, shader);
+}
+
+void
+lrg_voxel_renderer_set_alpha_cutoff (LrgVoxelRenderer *self,
+                                     gfloat            cutoff)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	self->alpha_cutoff = isfinite (cutoff) ? CLAMP (cutoff, 0.0f, 1.0f) : 0.5f;
+}
+
+gfloat
+lrg_voxel_renderer_get_alpha_cutoff (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0.0f);
+
+	return self->alpha_cutoff;
 }
 
 void
@@ -2403,6 +2448,9 @@ lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self)
 	bind_material (self, self->shader);
 	if (array_active (self))
 		array_begin (self, self->material.shader);
+	/* cutout blocks (leaves, plants) draw here: their clear texels must
+	 * not write depth, or whatever is drawn later behind them is hidden */
+	set_cutoff (self, self->material.shader, self->alpha_cutoff);
 	for (i = 0; i < list->len; i++)
 	{
 		ChunkEntry *e = g_ptr_array_index (list, i);
@@ -2410,6 +2458,7 @@ lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self)
 		ensure_uploaded (e);
 		draw_parts (self, e, e->gpu_opaque);
 	}
+	set_cutoff (self, self->material.shader, 0.0f);
 	if (array_active (self))
 		array_end (self, self->material.shader);
 }

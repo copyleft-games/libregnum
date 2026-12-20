@@ -23,7 +23,8 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 Rain and snow ([[file:modules/voxel/weather.org][weather effects]]).
 
 - *=LrgVoxelWeatherFx=*: streaks of rain or flakes of snow in a cylinder around the eye (=set_precipitation (kind, intensity)=, =set_wind=, =set_range=, =set_max_particles=, =set_daylight=, =set_seed=), stopping on the first collidable block or fluid surface in their column and starting only where the column is open to the sky; =get_exposure()= and =is_sheltered()= for muffling sound indoors; =set_fluid_fx()= lets rain ring on water; =draw()= batches thin streaks and soft flakes. =LrgVoxelPrecipitation= enum.
-- *Tests*: =tests/test-voxel-weather-fx.c= (9 cases), =/voxel/render/gpu-weather-fx=.
+- *Fix: cutout blocks hid what was drawn behind them*: the opaque pass draws cutout blocks (leaves, plants, grates) and wrote depth for their clear texels, so a plant on a hill showed the sky's colour where the far terrain (drawn later) should be. The renderer now sets the shader's =alphaCutoff= uniform to =lrg_voxel_renderer_set_alpha_cutoff()= (default 0.5) for the opaque pass and back to 0 after it; the built-in array shader gained the uniform and the discard (the light set's shader had both, at 0).
+- *Tests*: =tests/test-voxel-weather-fx.c= (9 cases), =/voxel/render/gpu-weather-fx=, =/voxel/render/gpu-cutout=.
 - graylib 0.30.0 (version lockstep).
 
 ** 0.29.0
