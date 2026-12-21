@@ -41,6 +41,11 @@ G_BEGIN_DECLS
  * @old_state: its block state
  * @new_id: the block there now
  * @new_state: its block state
+ * @block: (0.32) the box block of a waterlogged cell, or %LRG_VOXEL_AIR.
+ *   When it is set, the old and new ids and states are the cell's fluid
+ *   (%LRG_VOXEL_AIR: none), not its voxel, and the block stays: apply
+ *   the change with lrg_voxel_world_set_fluid(), not by writing the
+ *   voxel
  *
  * One cell a fluid step changed (already written to the world).
  *
@@ -55,6 +60,7 @@ typedef struct
 	guint16 old_state;
 	guint16 new_id;
 	guint16 new_state;
+	guint16 block;
 } LrgVoxelFluidChange;
 
 LRG_AVAILABLE_IN_ALL

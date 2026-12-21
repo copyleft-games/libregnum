@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Chunks
 #+end_quote
 
-=LrgVoxelChunk= stores a 32 x 32 x 32 block of voxel ids. Real worlds are mostly air or mostly one material, so a chunk keeps a small *local palette* of the ids it holds and stores, per voxel, an index into that palette packed 1, 2, 4, 8 or 16 bits wide. A chunk of a single id stores no indices at all (the *uniform* form): an all-air or all-stone chunk costs about a hundred bytes instead of 64 KiB. Two optional per-voxel byte channels ride along: *density* for smooth surfaces and *light* for flood-fill lighting. Since 0.19 a second palette-compressed layer holds each voxel's 16-bit [[file:block-state.org][block state]]; it exists only while some voxel has a state other than 0.
+=LrgVoxelChunk= stores a 32 x 32 x 32 block of voxel ids. Real worlds are mostly air or mostly one material, so a chunk keeps a small *local palette* of the ids it holds and stores, per voxel, an index into that palette packed 1, 2, 4, 8 or 16 bits wide. A chunk of a single id stores no indices at all (the *uniform* form): an all-air or all-stone chunk costs about a hundred bytes instead of 64 KiB. Two optional per-voxel byte channels ride along: *density* for smooth surfaces and *light* for flood-fill lighting. Since 0.19 a second palette-compressed layer holds each voxel's 16-bit [[file:block-state.org][block state]]; it exists only while some voxel has a state other than 0. Since 0.32 a sparse side store holds the fluid of [[file:fluids.org::#voxel-fluids-waterlogged][waterlogged cells]] (a box block sharing its cell with water): =lrg_voxel_chunk_get_fluid()=, =lrg_voxel_chunk_set_fluid()= (=LRG_VOXEL_AIR= removes it; air voxels never hold one) and =lrg_voxel_chunk_get_fluid_count()=. It is a sorted array of (cell, fluid id, fluid state), absent while empty; changing a voxel's id (=set_full()=, =set_ids()=, =fill()=) drops the cell's fluid, =remap_ids()= renumbers the fluids with the blocks, and =copy()=, =equal()=, =checksum()= (only when there are any, so other chunks hash as before) and the bytes carry it.
 
 - *Header* - =voxel/lrg-voxel-chunk.h=
 - *Type* - final =GObject=
@@ -72,13 +72,13 @@ One byte per voxel: sky light in the high four bits, block light (torches, lava)
 :PROPERTIES:
 :CUSTOM_ID: voxel-chunk-bytes
 :END:
-=lrg_voxel_chunk_to_bytes()= writes the compact form (first-occurrence palette, narrowest width) whatever the live layout is, so equal content always serializes to equal bytes. All integers are little-endian. A chunk without block states is written as version 1, exactly as before 0.19; a chunk with states as version 2, which is version 1 plus flag bit 2 and a state section at the end.
+=lrg_voxel_chunk_to_bytes()= writes the compact form (first-occurrence palette, narrowest width) whatever the live layout is, so equal content always serializes to equal bytes. All integers are little-endian. A chunk without block states is written as version 1, exactly as before 0.19; a chunk with states as version 2, which is version 1 plus flag bit 2 and a state section at the end; a chunk with waterlogged cells (0.32) as version 3, which is version 1 or 2 plus flag bit 3 and a fluid section at the very end. A chunk without waterlogged cells keeps its 0.31 bytes.
 
 | Offset | Size | Field |
 |--------+------+-------|
 | 0 | 4 | magic =LVCK= |
-| 4 | 1 | version (1, or 2 when the chunk has block states) |
-| 5 | 1 | flags: bit 0 density present, bit 1 light present, bit 2 states present (version 2 only) |
+| 4 | 1 | version (1; 2 when the chunk has block states; 3 when it has waterlogged cells) |
+| 5 | 1 | flags: bit 0 density present, bit 1 light present, bit 2 states present (version 2 and up), bit 3 waterlogged cells present (version 3) |
 | 6 | 2 | reserved, 0 |
 | 8 | 4 | palette count N (1..32768) |
 | 12 | 2N | palette ids |
@@ -91,8 +91,10 @@ One byte per voxel: sky light in the high four bits, block light (torches, lava)
 | ... | 2S | state palette values |
 | ... | 1 + 3 | state bits per voxel (narrowest width for S), 3 reserved zero bytes |
 | ... | 4096 x bits | packed state indices as 64-bit words |
+| ... | 4 | waterlogged cell count W (1..32768), when flagged (0.32) |
+| ... | 6W | per cell, by ascending index: =u16= cell (=lrg_voxel_chunk_index()=), =u16= fluid block id (not air), =u16= fluid state |
 
-=lrg_voxel_chunk_new_from_bytes()= reads versions 1 and 2 (a version 1 chunk has every state 0) and validates everything before building the chunk: the magic, the version (=LRG_VOXEL_ERROR_VERSION=), unknown flags (the state flag in version 1 included) or non-zero reserved bytes, the state section like the id section, a state on an air voxel, the palette count, duplicate palette ids, the width against the count, the exact total length, and every index against the palette (=LRG_VOXEL_ERROR_CORRUPT=). Truncated or hostile input fails cleanly; it never crashes.
+=lrg_voxel_chunk_new_from_bytes()= reads versions 1 to 3 (a version 1 chunk has every state 0, versions 1 and 2 have no waterlogged cells) and validates everything before building the chunk: the magic, the version (=LRG_VOXEL_ERROR_VERSION=), unknown flags (the state flag in version 1, the fluid flag before version 3 included) or non-zero reserved bytes, the state section like the id section, a state on an air voxel, the fluid section (its count, cells in range and strictly ascending, no fluid of air and none on an air voxel), the palette count, duplicate palette ids, the width against the count, the exact total length, and every index against the palette (=LRG_VOXEL_ERROR_CORRUPT=). Truncated or hostile input fails cleanly; it never crashes.
 
 ** Example
 :PROPERTIES:

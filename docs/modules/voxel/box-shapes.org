@@ -146,7 +146,22 @@ A box block never blocks flood-fill light: [[file:lighting.org][lighting]] count
 - *Ray casts* (=lrg_voxel_raycast()= with a registry, =lrg_voxel_world_raycast()=) hit a box block only where its boxes are: its render boxes, or its collision boxes under =LRG_VOXEL_RAY_COLLIDABLE=. The hit's face, distance and point are those of the box face entered, and =prev= is the cell that face looks into (where a block placed against it goes); a ray starting inside a box hits it at distance 0 with =LRG_VOXEL_FACE_NONE=. A ray through the gaps walks on to whatever lies behind. The facing is read from the source when it is an =LrgVoxelWorld= (other sources have no states: facing 0).
 - *The game's own checks*: =lrg_voxel_block_registry_box_overlaps()= and =lrg_voxel_block_registry_boxes_of()=.
 - A block that is not collidable collides with nothing and passes =LRG_VOXEL_RAY_COLLIDABLE= rays, whatever its boxes.
-- Not box-aware: [[file:navigation.org][navigation]] and [[file:fluids.org][fluids]] still treat a collidable box block as a solid cell, and a non-collidable one as open.
+- Not box-aware: [[file:navigation.org][navigation]] still treats a collidable box block as a solid cell. [[file:fluids.org][Fluids]] flow through box blocks that let them in (0.32, see [[#voxel-box-shapes-waterlogging][waterlogging]]).
+
+** Waterlogging
+:PROPERTIES:
+:CUSTOM_ID: voxel-box-shapes-waterlogging
+:END:
+Since 0.32 a box block can share its cell with a fluid ([[file:fluids.org::#voxel-fluids-waterlogged][waterlogged cells]]): water flows through a fence, fills the space under a table and stays around a lamp post in a pond. The block stays the cell's voxel and keeps its look, collision and ray hits; the fluid lives in the chunk's side store.
+
+- *Which blocks*: box blocks by default, unless a collision box fills the whole cell. =lrg_voxel_block_registry_set_fluid_passable (reg, id, FALSE)= or YAML =fluid-passable: false= keeps a block dry (a closed barrel); =true= lets one in whose box fills the cell (a grate). Only box blocks ever hold a fluid; =fluid-passable:= on another block is an error.
+- *Placing and breaking*: a fluid-passable box block placed into fluid keeps it; breaking it (air over it) leaves the fluid as a fluid block; any other block replaces the fluid.
+- *Reading and writing*: =lrg_voxel_world_get_fluid()= and =lrg_voxel_world_set_fluid()= work on open and box cells alike.
+- *Drawing*: the boxes are drawn as usual and the fluid around them fills the cell (the boxes poke through it); the cell is lit as the brighter and denser of block and fluid.
+
+| Key | Type | Default |
+|-----+------+---------|
+| =fluid-passable= | =true= or =false=, only with =boxes:= | =true=, =false= when a collision box fills the cell |
 
 ** Tests
 :PROPERTIES:

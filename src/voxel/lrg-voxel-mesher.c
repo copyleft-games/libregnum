@@ -79,7 +79,7 @@ static const LrgVoxelBlockEntry unknown_block = {
 	{ LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE,
 	  LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE, LRG_VOXEL_BLOCK_NO_TILE },
 	0, 15, TRUE, FALSE, 0.9f, 0.0f, FALSE, 0, LRG_VOXEL_SHAPE_CUBE,
-	FALSE, { 0.0, 0.0, 0, 0, 0.0, 0, 0.0 }, 0, 0, 0, 0, NULL, NULL
+	FALSE, { 0.0, 0.0, 0, 0, 0.0, 0, 0.0 }, 0, 0, 0, 0, NULL, NULL, 0
 };
 
 /* ambient occlusion levels 0 (fully occluded) .. 3 (open) */
@@ -94,6 +94,9 @@ typedef struct
 	const guint16            *visual;   /* the block drawn per cell, or NULL: the ids */
 	const guint8             *facing;   /* each cell's facing (0..3), or NULL: all 0 */
 	const guint16            *states;   /* 0.26: block states when fluids are drawn, or NULL */
+	const guint16            *fluid_ids;    /* 0.32: the fluid per cell (fluid blocks and
+	                                         * waterlogged cells): @ids when none is waterlogged */
+	const guint16            *fluid_states; /* 0.32: their states: @states when none is */
 	const guint8             *light;
 	const guint8             *density;
 	gint                      S[3];
@@ -1214,7 +1217,7 @@ static inline guint16
 fluid_state (const Ctx *c,
              gsize      i)
 {
-	return (c->states != NULL) ? c->states[i] : 0;
+	return (c->fluid_states != NULL) ? c->fluid_states[i] : 0;
 }
 
 /* fluid_corner:
@@ -1242,9 +1245,9 @@ fluid_corner (const Ctx *c,
 		{
 			gsize ci = pidx (c, x + dx, y, z + dz);
 
-			if (c->ids[ci] != fluid)
+			if (c->fluid_ids[ci] != fluid)
 				continue;
-			if (c->ids[pidx (c, x + dx, y + 1, z + dz)] == fluid)
+			if (c->fluid_ids[pidx (c, x + dx, y + 1, z + dz)] == fluid)
 				return 1.0f;
 			sum += (gfloat) lrg_voxel_fluid_state_get_level (fluid_state (c, ci));
 			n++;
@@ -1346,7 +1349,8 @@ emit_fluid_quad (const Ctx                *c,
 
 /* fluid_open:
  * Whether a fluid cell shows a face towards padded cell @n: not when the
- * neighbour holds the same fluid or is a solid occluder. */
+ * neighbour holds the same fluid (as a fluid block or, 0.32, beside the
+ * box block of a waterlogged cell) or is a solid occluder. */
 static inline gboolean
 fluid_open (const Ctx *c,
             gsize      n,
@@ -1354,7 +1358,7 @@ fluid_open (const Ctx *c,
 {
 	guint16 id = c->ids[n];
 
-	if (id == fluid)
+	if (c->fluid_ids[n] == fluid)
 		return FALSE;
 	return !occluder (block_of (c, id)) || block_of (c, id)->smooth;
 }
@@ -1387,7 +1391,7 @@ fluid_emitters (const Ctx              *c,
 	if (flow == LRG_VOXEL_FLUID_FLOW_DOWN)
 	{
 		gsize                    b = pidx (c, x, y - 1, z);
-		guint16                  below = c->ids[b];
+		guint16                  below = c->fluid_ids[b];
 		const LrgVoxelBlockEntry *be = block_of (c, below);
 
 		/* how much is falling (a trickle or a full column), not how high
@@ -1406,7 +1410,8 @@ fluid_emitters (const Ctx              *c,
 			       (gdouble) MIN ((gfloat) lrg_voxel_fluid_state_get_level (fluid_state (c, b)),
 			                      FLUID_SURFACE_TOP);
 		}
-		else if (below != LRG_VOXEL_AIR && be->collidable && be->mode != LRG_VOXEL_RENDER_INVISIBLE)
+		else if ((below = c->ids[b]) != LRG_VOXEL_AIR &&
+		         (be = block_of (c, below))->collidable && be->mode != LRG_VOXEL_RENDER_INVISIBLE)
 		{
 			em.kind = LRG_VOXEL_FLUID_EMITTER_IMPACT;
 			em.y = (gdouble) y;
@@ -1463,7 +1468,7 @@ mesh_fluid (const Ctx        *c,
 			for (x = 0; x < c->S[0]; x++)
 			{
 				gsize    i3 = pidx (c, x, y, z);
-				guint16  fluid = c->ids[i3];
+				guint16  fluid = c->fluid_ids[i3];
 				const LrgVoxelBlockEntry *e = block_of (c, fluid);
 				LrgVoxelMeshData *out;
 				gfloat   h[2][2];
@@ -1488,11 +1493,11 @@ mesh_fluid (const Ctx        *c,
 				bright = light_factor (c, light_at (c, i3));
 				/* 0.28: splashes and running surfaces for #LrgVoxelFluidFx */
 				fluid_emitters (c, out, e, x, y, z, fluid,
-				                c->ids[pidx (c, x, y + 1, z)] != fluid,
+				                c->fluid_ids[pidx (c, x, y + 1, z)] != fluid,
 				                (h[0][0] + h[1][0] + h[0][1] + h[1][1]) * 0.25f);
 
 				/* top: the surface, unless more fluid sits on it */
-				if (c->ids[pidx (c, x, y + 1, z)] != fluid)
+				if (c->fluid_ids[pidx (c, x, y + 1, z)] != fluid)
 				{
 					LrgVoxelFluidFlow flow = lrg_voxel_fluid_state_get_flow (fluid_state (c, i3));
 					gfloat p[4][3] = {
@@ -1865,6 +1870,8 @@ mesh_padded (LrgVoxelMesher   *self,
              const guint16    *visual,
              const guint8     *facing,
              const guint16    *states,
+             const guint16    *fluid_ids,
+             const guint16    *fluid_states,
              const guint8     *light,
              const guint8     *density,
              guint             size_x,
@@ -1888,6 +1895,9 @@ mesh_padded (LrgVoxelMesher   *self,
 	c.visual = visual;
 	c.facing = facing;
 	c.states = states;
+	/* 0.32: without waterlogged cells the fluids are the fluid blocks */
+	c.fluid_ids = (fluid_ids != NULL) ? fluid_ids : ids;
+	c.fluid_states = (fluid_ids != NULL) ? fluid_states : states;
 	c.light = light;
 	c.density = density;
 	c.S[0] = (gint) size_x;
@@ -1929,7 +1939,8 @@ lrg_voxel_mesher_mesh_padded (LrgVoxelMesher   *self,
 	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
 	g_return_val_if_fail (ids != NULL, FALSE);
 
-	return mesh_padded (self, ids, NULL, NULL, NULL, light, density, size_x, size_y, size_z, opaque, transparent);
+	return mesh_padded (self, ids, NULL, NULL, NULL, NULL, NULL, light, density, size_x, size_y, size_z,
+	                    opaque, transparent);
 }
 
 /* any_facing:
@@ -2053,6 +2064,8 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 	g_autofree guint16 *visual = NULL;
 	g_autofree guint8  *facing = NULL;
 	g_autofree guint16 *states = NULL;
+	g_autofree guint16 *fluid_ids = NULL;
+	g_autofree guint16 *fluid_states = NULL;
 	g_autofree guint8  *light = NULL;
 	g_autofree guint8  *density = NULL;
 	guint px;
@@ -2078,6 +2091,10 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 		                               px, py, pz, light, density);
 		visual = visual_ids (self, LRG_VOXEL_WORLD (source), ids, x0 - 1, y0 - 1, z0 - 1, px, py, pz,
 		                     &facing, &states);
+		/* 0.32: the fluids of waterlogged cells, only when some chunk has one */
+		if (any_fluid (self))
+			lrg_voxel_world_copy_fluids (LRG_VOXEL_WORLD (source), x0 - 1, y0 - 1, z0 - 1, px, py, pz,
+			                             ids, states, &fluid_ids, &fluid_states);
 	}
 	else
 	{
@@ -2092,8 +2109,8 @@ lrg_voxel_mesher_mesh_region (LrgVoxelMesher   *self,
 					density[i++] = lrg_voxel_source_get_density (source, x0 - 1 + (gint) x,
 					                                             y0 - 1 + (gint) y, z0 - 1 + (gint) z);
 	}
-	return mesh_padded (self, ids, visual, facing, states, light, density, size_x, size_y, size_z,
-	                    opaque, transparent);
+	return mesh_padded (self, ids, visual, facing, states, fluid_ids, fluid_states, light, density,
+	                    size_x, size_y, size_z, opaque, transparent);
 }
 
 gboolean

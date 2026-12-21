@@ -662,6 +662,12 @@ lrg_voxel_chunk_content_apply (LrgVoxelWorld              *world,
 			{
 				if (have->ids[i] == want->ids[i] && have->states[i] == want->states[i])
 					continue;
+				/* 0.32: air over a waterlogged block would leave its fluid
+				 * behind; the content says air, so the fluid goes first
+				 * (these blocks do not carry waterlogged fluids) */
+				if (want->ids[i] == LRG_VOXEL_AIR)
+					lrg_voxel_world_set_fluid (world, bx + (gint) x, by + (gint) y, bz + (gint) z,
+					                           LRG_VOXEL_AIR, 0);
 				lrg_voxel_world_set_voxel_full (world, bx + (gint) x, by + (gint) y, bz + (gint) z,
 				                                want->ids[i], want->states[i]);
 				changed++;

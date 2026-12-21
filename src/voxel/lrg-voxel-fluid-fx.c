@@ -612,8 +612,11 @@ play_emitters (LrgVoxelFluidFx *self,
 
 /* drop_lands:
  * Whether a droplet at @p (falling when @falling) has hit something: a
- * solid block, or a fluid whose surface is above it (then *@out_surface
- * is that surface and *@out_fluid the fluid). */
+ * solid block (a box block only where its collision boxes are), or a
+ * fluid whose surface is above it (then *@out_surface is that surface
+ * and *@out_fluid the fluid). The fluid may be a waterlogged cell's
+ * (0.32): the drop dies on its surface, or on the block's boxes above
+ * it. */
 static gboolean
 drop_lands (LrgVoxelFluidFx *self,
             const gdouble   *p,
@@ -623,27 +626,50 @@ drop_lands (LrgVoxelFluidFx *self,
 {
 	LrgVoxelBlockRegistry *registry = lrg_voxel_world_get_registry (self->world);
 	guint16 id;
+	guint16 fluid;
+	guint16 fluid_state;
+	gint    cell[3];
+	guint   a;
 
 	*out_fluid = LRG_VOXEL_AIR;
-	id = lrg_voxel_world_get_voxel (self->world, (gint) floor (p[0]), (gint) floor (p[1]),
-	                                (gint) floor (p[2]));
+	for (a = 0; a < 3; a++)
+		cell[a] = (gint) floor (p[a]);
+	id = lrg_voxel_world_get_voxel (self->world, cell[0], cell[1], cell[2]);
 	if (id == LRG_VOXEL_AIR || registry == NULL)
 		return FALSE;
-	if (lrg_voxel_block_registry_is_fluid (registry, id))
+	if (lrg_voxel_world_get_fluid (self->world, cell[0], cell[1], cell[2], &fluid, &fluid_state))
 	{
 		/* rising out of the spray it came from is fine, and a falling
 		 * column is mostly air and spray: drops pass through it */
-		if (!falling ||
-		    lrg_voxel_fluid_state_get_flow (lrg_voxel_world_get_state (self->world, (gint) floor (p[0]),
-		                                                               (gint) floor (p[1]),
-		                                                               (gint) floor (p[2])))
-		    == LRG_VOXEL_FLUID_FLOW_DOWN)
+		if (falling && lrg_voxel_fluid_state_get_flow (fluid_state) != LRG_VOXEL_FLUID_FLOW_DOWN)
+		{
+			*out_fluid = lrg_voxel_fluid_at_point (self->world, p[0], p[1], p[2], out_surface);
+			if (*out_fluid != LRG_VOXEL_AIR)
+				return TRUE;
+		}
+		/* a fluid block holds nothing else; a waterlogged cell its block */
+		if (lrg_voxel_block_registry_is_fluid (registry, id))
 			return FALSE;
-		*out_fluid = lrg_voxel_fluid_at_point (self->world, p[0], p[1], p[2], out_surface);
-		return *out_fluid != LRG_VOXEL_AIR;
 	}
-	return lrg_voxel_block_registry_is_collidable (registry, id) &&
-	       lrg_voxel_block_registry_get_render_mode (registry, id) != LRG_VOXEL_RENDER_INVISIBLE;
+	if (!lrg_voxel_block_registry_is_collidable (registry, id) ||
+	    lrg_voxel_block_registry_get_render_mode (registry, id) == LRG_VOXEL_RENDER_INVISIBLE)
+		return FALSE;
+	if (lrg_voxel_block_registry_get_shape (registry, id) == LRG_VOXEL_SHAPE_BOXES)
+	{
+		gfloat lo[3];
+		gfloat hi[3];
+
+		for (a = 0; a < 3; a++)
+		{
+			lo[a] = (gfloat) (p[a] - (gdouble) cell[a]);
+			hi[a] = lo[a] + 1e-3f;
+		}
+		return lrg_voxel_block_registry_box_overlaps (registry, id,
+		                                              lrg_voxel_world_get_state (self->world, cell[0], cell[1],
+		                                                                         cell[2]),
+		                                              lo, hi);
+	}
+	return TRUE;
 }
 
 void

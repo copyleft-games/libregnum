@@ -130,6 +130,8 @@ Every format that holds voxels carries states, and writes the oldest version tha
 | edit batches (=LVEB=, [[file:raycast-editing.org::#voxel-edit-batch-net][format]]) | version 1, 19-byte operations | version 2, 21-byte operations (a trailing =u16= state; =FULL= and =STATE= kinds) |
 | destruction snapshots (scoped voxel blocks) | as 0.18.1 | modes bits 4-5 and a state part after the density |
 
+Waterlogged cells (0.32, [[file:fluids.org::#voxel-fluids-waterlogged][fluids]]) follow the same rule one step further: chunk bytes with any are version 3 (flag bit 3, a fluid section last); chunks without stay version 1 or 2.
+
 Readers accept both versions; version 1 data loads with every state 0. A version 1 chunk that claims a state section, a state on an air voxel, or a batch operation with a state where none belongs is =LRG_VOXEL_ERROR_CORRUPT=.
 
 ** Example

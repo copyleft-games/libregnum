@@ -257,6 +257,73 @@ lrg_voxel_chunk_set_states (LrgVoxelChunk *self,
                             const guint16 *states);
 
 /**
+ * lrg_voxel_chunk_get_fluid:
+ * @self: an #LrgVoxelChunk
+ * @x: local x (0..31)
+ * @y: local y (0..31)
+ * @z: local z (0..31)
+ * @out_id: (out) (optional): the fluid block id, or %LRG_VOXEL_AIR
+ * @out_state: (out) (optional): the fluid's cell state (amount, flow)
+ *
+ * Reads the fluid a voxel shares its cell with: the side store of
+ * waterlogged cells (a box block holding water). A cell whose voxel is
+ * itself a fluid block has nothing here; lrg_voxel_world_get_fluid()
+ * reads both kinds.
+ *
+ * Returns: %TRUE when the cell holds a fluid besides its voxel
+ *
+ * Since: 0.32
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_chunk_get_fluid (LrgVoxelChunk *self,
+                           guint          x,
+                           guint          y,
+                           guint          z,
+                           guint16       *out_id,
+                           guint16       *out_state);
+
+/**
+ * lrg_voxel_chunk_set_fluid:
+ * @self: an #LrgVoxelChunk
+ * @x: local x (0..31)
+ * @y: local y (0..31)
+ * @z: local z (0..31)
+ * @id: the fluid block id, or %LRG_VOXEL_AIR to remove the fluid
+ * @state: the fluid's cell state
+ *
+ * Stores the fluid a voxel shares its cell with, in the chunk's sparse
+ * side store. The chunk does not know which blocks may hold fluid:
+ * lrg_voxel_world_set_fluid() checks that, this call only refuses air
+ * voxels (an air cell holds fluid as a fluid block). Changing a voxel's
+ * id (lrg_voxel_chunk_set_full(), set_ids(), fill()) drops its fluid.
+ * The revision bumps when something changed.
+ *
+ * Since: 0.32
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_chunk_set_fluid (LrgVoxelChunk *self,
+                           guint          x,
+                           guint          y,
+                           guint          z,
+                           guint16        id,
+                           guint16        state);
+
+/**
+ * lrg_voxel_chunk_get_fluid_count:
+ * @self: an #LrgVoxelChunk
+ *
+ * Returns: how many cells hold a fluid besides their voxel (waterlogged
+ *   cells); 0 costs the chunk nothing
+ *
+ * Since: 0.32
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_chunk_get_fluid_count (LrgVoxelChunk *self);
+
+/**
  * lrg_voxel_chunk_remap_ids:
  * @self: an #LrgVoxelChunk
  * @map: (array length=n_map) (nullable): the new id of each old id
@@ -602,7 +669,8 @@ lrg_voxel_chunk_drop_light (LrgVoxelChunk *self);
  *
  * A 64-bit FNV-1a hash of the content (ids, then the density channel when
  * present, then the block states when any is not 0; a chunk without
- * states hashes as it did before 0.19). It does not depend on how the
+ * states hashes as it did before 0.19; then, since 0.32, the fluids of
+ * waterlogged cells when there are any). It does not depend on how the
  * palette is laid out, so a
  * compacted or reloaded chunk hashes the same. Light is excluded
  * (derived data).
@@ -620,8 +688,8 @@ lrg_voxel_chunk_checksum (LrgVoxelChunk *self);
  * @a: an #LrgVoxelChunk
  * @b: an #LrgVoxelChunk
  *
- * Returns: %TRUE when both chunks hold the same ids, block states and
- *   density (light is ignored)
+ * Returns: %TRUE when both chunks hold the same ids, block states,
+ *   density and (0.32) waterlogged fluids (light is ignored)
  *
  * Since: 0.15
  */
@@ -638,9 +706,11 @@ lrg_voxel_chunk_equal (LrgVoxelChunk *a,
  * Serializes the chunk in its compact form (format in
  * docs/modules/voxel/chunk.org): magic, version, flags, palette, packed
  * indices, then the density and light channels, then (version 2 only)
- * the block states in the same palette form. A chunk without states is
- * written as version 1, byte for byte as before 0.19. Little-endian on
- * every platform.
+ * the block states in the same palette form, then (version 3, 0.32) the
+ * fluids of waterlogged cells. A chunk without states is written as
+ * version 1, byte for byte as before 0.19, and a chunk without
+ * waterlogged cells as version 1 or 2, byte for byte as before 0.32.
+ * Little-endian on every platform.
  *
  * Returns: (transfer full): the bytes
  *

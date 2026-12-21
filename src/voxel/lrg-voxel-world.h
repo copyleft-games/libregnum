@@ -167,6 +167,16 @@ lrg_voxel_world_set_voxel (LrgVoxelWorld *self,
  * relights it from the signal. Nothing happens when the voxel already
  * holds both.
  *
+ * Waterlogged cells (0.32): a fluid-passable box block
+ * (lrg_voxel_block_registry_is_fluid_passable()) written into a cell
+ * of fluid keeps the fluid (the cell is waterlogged), and one written
+ * over another waterlogged box block keeps its fluid too; any other
+ * block drops it. Air written over a waterlogged box block (breaking
+ * it) leaves the fluid as an ordinary fluid block: the cell then holds
+ * the fluid's id and state, and #LrgVoxelWorld::voxel-changed reports
+ * that id. To empty such a cell, remove the fluid first
+ * (lrg_voxel_world_set_fluid() with %LRG_VOXEL_AIR).
+ *
  * Returns: the previous id
  *
  * Since: 0.19
@@ -221,6 +231,65 @@ lrg_voxel_world_set_state (LrgVoxelWorld *self,
                            gint           x,
                            gint           y,
                            gint           z,
+                           guint16        state);
+
+/**
+ * lrg_voxel_world_get_fluid:
+ * @self: an #LrgVoxelWorld
+ * @x: voxel X
+ * @y: voxel Y
+ * @z: voxel Z
+ * @out_id: (out) (optional): the fluid block id, or %LRG_VOXEL_AIR
+ * @out_state: (out) (optional): the fluid's cell state (amount and
+ *   flow, see lrg_voxel_fluid_state_new()), or 0
+ *
+ * Reads the fluid in a cell, wherever it is kept: a fluid block (the
+ * voxel itself) or the fluid a box block shares its cell with (a
+ * waterlogged cell, 0.32). The simulation, the mesher, sampling and
+ * the effects read fluid through this.
+ *
+ * Returns: %TRUE when the cell holds a fluid
+ *
+ * Since: 0.32
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_world_get_fluid (LrgVoxelWorld *self,
+                           gint           x,
+                           gint           y,
+                           gint           z,
+                           guint16       *out_id,
+                           guint16       *out_state);
+
+/**
+ * lrg_voxel_world_set_fluid:
+ * @self: an #LrgVoxelWorld
+ * @x: voxel X
+ * @y: voxel Y
+ * @z: voxel Z
+ * @fluid: a fluid block id, or %LRG_VOXEL_AIR to remove the fluid
+ * @state: the fluid's cell state (ignored for %LRG_VOXEL_AIR)
+ *
+ * Writes the fluid in a cell, wherever it is kept (0.32). In a cell
+ * holding a fluid-passable box block the fluid goes to the chunk's side
+ * store and the block stays; the chunk is marked modified and dirty
+ * with its neighbours across the cell's faces (surfaces meet there) and
+ * #LrgVoxelWorld::voxel-fluid-changed fires when the fluid's id
+ * changed. In an open cell (air or a fluid block) it is the same as
+ * lrg_voxel_world_set_voxel_full() with the fluid (air removes it).
+ * Any other block is refused, as is an id that is not a fluid.
+ *
+ * Returns: %TRUE when the cell now holds what was asked
+ *
+ * Since: 0.32
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_world_set_fluid (LrgVoxelWorld *self,
+                           gint           x,
+                           gint           y,
+                           gint           z,
+                           guint16        fluid,
                            guint16        state);
 
 /**

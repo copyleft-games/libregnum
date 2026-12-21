@@ -628,6 +628,35 @@ lrg_voxel_block_registry_set_shape (LrgVoxelBlockRegistry *self,
 	self->revision++;
 }
 
+void
+lrg_voxel_block_registry_set_fluid_passable (LrgVoxelBlockRegistry *self,
+                                             guint16                id,
+                                             gboolean               passable)
+{
+	LrgVoxelBlockEntry *e;
+	guint8              v = passable ? LRG_VOXEL_FLUID_PASSABLE_ON : LRG_VOXEL_FLUID_PASSABLE_OFF;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+
+	e = get_entry (self, id);
+	if (e == NULL || id == LRG_VOXEL_AIR || e->fluid_passable == v)
+		return;
+	e->fluid_passable = v;
+	self->revision++;
+}
+
+gboolean
+lrg_voxel_block_registry_is_fluid_passable (LrgVoxelBlockRegistry *self,
+                                            guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
+
+	e = get_entry (self, id);
+	return e != NULL && lrg_voxel_block_entry_fluid_passable (e);
+}
+
 LrgVoxelShape
 lrg_voxel_block_registry_get_shape (LrgVoxelBlockRegistry *self,
                                     guint16                id)
@@ -1558,7 +1587,7 @@ parse_block (YamlMapping         *m,
 	static const gchar *const keys[] = {
 		"name", "color", "mode", "tile", "tiles", "emission", "light-opacity",
 		"collidable", "smooth", "roughness", "metallic", "variants", "facing", "facing-shift", "shape",
-		"fluid", "emission-state", "boxes", "collision-boxes", NULL
+		"fluid", "emission-state", "boxes", "collision-boxes", "fluid-passable", NULL
 	};
 	const gchar *name;
 
@@ -1726,6 +1755,22 @@ parse_block (YamlMapping         *m,
 	 * and optional collision-boxes: in the same form (without tiles) */
 	if (!parse_block_boxes (m, e, error))
 		return FALSE;
+	/* 0.32: fluid-passable: true | false, only on a box block */
+	if (yaml_mapping_has_member (m, "fluid-passable"))
+	{
+		gboolean passable;
+
+		if (e->shape != LRG_VOXEL_SHAPE_BOXES)
+		{
+			g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			                     "blocks[].fluid-passable: only a block with boxes: holds fluid");
+			return FALSE;
+		}
+		if (!lrg_voxel_yaml_bool (yaml_mapping_get_member (m, "fluid-passable"), "blocks[].fluid-passable",
+		                          &passable, error))
+			return FALSE;
+		e->fluid_passable = passable ? LRG_VOXEL_FLUID_PASSABLE_ON : LRG_VOXEL_FLUID_PASSABLE_OFF;
+	}
 	/* 0.26: fluid: true | { density, viscosity, ... } */
 	if (yaml_mapping_has_member (m, "fluid") &&
 	    !parse_fluid (yaml_mapping_get_member (m, "fluid"), e, error))
@@ -2065,6 +2110,10 @@ lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self)
 			append_box_list (out, "boxes", e->boxes, e->n_boxes);
 			if (e->collision_boxes != NULL)
 				append_box_list (out, "collision-boxes", e->collision_boxes, e->n_collision_boxes);
+			/* 0.32: only when set, so automatic stays automatic */
+			if (e->fluid_passable != LRG_VOXEL_FLUID_PASSABLE_AUTO)
+				g_string_append_printf (out, "    fluid-passable: %s\n",
+				                        (e->fluid_passable == LRG_VOXEL_FLUID_PASSABLE_ON) ? "true" : "false");
 		}
 		if (e->fluid)
 		{
@@ -2212,6 +2261,23 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 				b[12] = (guint8) k;
 				h = lrg_voxel_fnv64 (h, b, sizeof (b));
 			}
+		}
+	}
+	/* fluid-passable (0.32) only where it is set, so registries without
+	 * the setting hash as they did before */
+	for (i = 0; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);
+
+		if (e->fluid_passable != LRG_VOXEL_FLUID_PASSABLE_AUTO)
+		{
+			guint8 b[4];
+
+			b[0] = (guint8) (i & 0xff);
+			b[1] = (guint8) (i >> 8);
+			b[2] = 7;
+			b[3] = e->fluid_passable;
+			h = lrg_voxel_fnv64 (h, b, sizeof (b));
 		}
 	}
 	/* fluids only when there are any (registries without hash as they

@@ -31,6 +31,14 @@
  * Invariant: an air voxel always has state 0. Writing air clears the
  * state; setting a state on air is ignored. "Empty" therefore keeps
  * meaning "nothing to store, draw or save" for the whole module.
+ *
+ * Waterlogged cells (0.32): a box block (a fence post, a slab) may share
+ * its cell with a fluid. The voxel stays the box block, so the fluid's
+ * id and state live in a sparse side store: an array of (index, id,
+ * state) sorted by index, NULL when empty (most chunks), so a chunk
+ * without waterlogged cells costs one pointer and keeps its old bytes
+ * and checksum. Changing a voxel's id drops its fluid (the world puts
+ * it back when the new block may hold it); air never holds one.
  */
 
 #include "config.h"
@@ -49,10 +57,16 @@
  * state is still written as version 1, byte for byte as before */
 #define CHUNK_MAGIC       "LVCK"
 #define CHUNK_VERSION_1   (1)
-#define CHUNK_VERSION     (2)
+#define CHUNK_VERSION_2   (2)
+/* version 3 (0.32) adds the fluid section of waterlogged cells; chunks
+ * without one keep writing version 1 or 2 */
+#define CHUNK_VERSION     (3)
 #define CHUNK_FLAG_DENSITY (1u << 0)
 #define CHUNK_FLAG_LIGHT   (1u << 1)
 #define CHUNK_FLAG_STATE   (1u << 2)
+#define CHUNK_FLAG_FLUID   (1u << 3)
+/* bytes of one waterlogged cell in the fluid section: index, id, state */
+#define FLUID_RECORD      (6)
 /* FNV-1a 64 parameters */
 #define FNV_OFFSET        (G_GUINT64_CONSTANT (0xcbf29ce484222325))
 #define FNV_PRIME         (G_GUINT64_CONSTANT (0x100000001b3))
@@ -70,12 +84,22 @@ typedef struct
 	GHashTable *lookup;
 } Layer;
 
+/* ChunkFluid:
+ * The fluid of one waterlogged cell (0.32). */
+typedef struct
+{
+	guint16 index;    /* lrg_voxel_chunk_index() of the cell */
+	guint16 id;       /* the fluid block, never air */
+	guint16 state;    /* its amount and flow */
+} ChunkFluid;
+
 struct _LrgVoxelChunk
 {
 	GObject     parent_instance;
 
 	Layer       ids;
 	Layer      *state;     /* NULL: every voxel has state 0 */
+	GArray     *fluid;     /* ChunkFluid sorted by index, or NULL when none */
 
 	guint8     *density;
 	guint8     *light;
@@ -639,6 +663,61 @@ replace_states (LrgVoxelChunk *self,
 }
 
 /* ==========================================================================
+ * Waterlogged cells (0.32)
+ * ========================================================================== */
+
+/* fluid_find:
+ * The position of cell @index in the sorted side store, or where it
+ * would go (*@found says which). */
+static guint
+fluid_find (LrgVoxelChunk *self,
+            guint          index,
+            gboolean      *found)
+{
+	guint lo = 0;
+	guint hi = (self->fluid != NULL) ? self->fluid->len : 0;
+
+	*found = FALSE;
+	while (lo < hi)
+	{
+		guint mid = lo + (hi - lo) / 2;
+		guint at = g_array_index (self->fluid, ChunkFluid, mid).index;
+
+		if (at == index)
+		{
+			*found = TRUE;
+			return mid;
+		}
+		if (at < index)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+/* fluid_remove:
+ * Drops the fluid of cell @index, freeing the store when it empties.
+ * Returns whether there was one. */
+static gboolean
+fluid_remove (LrgVoxelChunk *self,
+              guint          index)
+{
+	gboolean found;
+	guint    at;
+
+	if (self->fluid == NULL)
+		return FALSE;
+	at = fluid_find (self, index, &found);
+	if (!found)
+		return FALSE;
+	g_array_remove_index (self->fluid, at);
+	if (self->fluid->len == 0)
+		g_clear_pointer (&self->fluid, g_array_unref);
+	return TRUE;
+}
+
+/* ==========================================================================
  * GObject
  * ========================================================================== */
 
@@ -649,6 +728,7 @@ lrg_voxel_chunk_finalize (GObject *object)
 
 	layer_clear (&self->ids);
 	drop_state (self);
+	g_clear_pointer (&self->fluid, g_array_unref);
 	g_free (self->density);
 	g_free (self->light);
 
@@ -671,6 +751,7 @@ make_uniform (LrgVoxelChunk *self,
 {
 	layer_make_uniform (&self->ids, id);
 	drop_state (self);
+	g_clear_pointer (&self->fluid, g_array_unref);
 	self->non_air = (id == LRG_VOXEL_AIR) ? 0 : LRG_VOXEL_CHUNK_VOLUME;
 }
 
@@ -723,6 +804,11 @@ lrg_voxel_chunk_copy (LrgVoxelChunk *self)
 		copy->state = g_new0 (Layer, 1);
 		layer_dup (copy->state, self->state);
 	}
+	if (self->fluid != NULL)
+	{
+		copy->fluid = g_array_sized_new (FALSE, FALSE, sizeof (ChunkFluid), self->fluid->len);
+		g_array_append_vals (copy->fluid, self->fluid->data, self->fluid->len);
+	}
 	if (self->density != NULL)
 		copy->density = g_memdup2 (self->density, LRG_VOXEL_CHUNK_VOLUME);
 	if (self->light != NULL)
@@ -770,7 +856,8 @@ lrg_voxel_chunk_set_full (LrgVoxelChunk *self,
 	if (old == id && old_state == state)
 		return old;
 
-	/* the id, with the non-air count */
+	/* the id, with the non-air count; another block does not inherit
+	 * the old one's fluid (the world decides whether it keeps it) */
 	if (old != id)
 	{
 		layer_set (&self->ids, i, id);
@@ -778,6 +865,7 @@ lrg_voxel_chunk_set_full (LrgVoxelChunk *self,
 			self->non_air++;
 		if (id == LRG_VOXEL_AIR)
 			self->non_air--;
+		fluid_remove (self, i);
 	}
 
 	/* the state, freeing the layer when the last state went back to 0 */
@@ -869,6 +957,103 @@ lrg_voxel_chunk_set_states (LrgVoxelChunk *self,
 		self->revision++;
 }
 
+gboolean
+lrg_voxel_chunk_get_fluid (LrgVoxelChunk *self,
+                           guint          x,
+                           guint          y,
+                           guint          z,
+                           guint16       *out_id,
+                           guint16       *out_state)
+{
+	const ChunkFluid *f;
+	gboolean          found;
+	guint             at;
+
+	if (out_id != NULL)
+		*out_id = LRG_VOXEL_AIR;
+	if (out_state != NULL)
+		*out_state = 0;
+	g_return_val_if_fail (LRG_IS_VOXEL_CHUNK (self), FALSE);
+
+	if (self->fluid == NULL ||
+	    x >= LRG_VOXEL_CHUNK_SIZE || y >= LRG_VOXEL_CHUNK_SIZE || z >= LRG_VOXEL_CHUNK_SIZE)
+		return FALSE;
+	at = fluid_find (self, lrg_voxel_chunk_index (x, y, z), &found);
+	if (!found)
+		return FALSE;
+	f = &g_array_index (self->fluid, ChunkFluid, at);
+	if (out_id != NULL)
+		*out_id = f->id;
+	if (out_state != NULL)
+		*out_state = f->state;
+	return TRUE;
+}
+
+void
+lrg_voxel_chunk_set_fluid (LrgVoxelChunk *self,
+                           guint          x,
+                           guint          y,
+                           guint          z,
+                           guint16        id,
+                           guint16        state)
+{
+	ChunkFluid f;
+	gboolean   found;
+	guint      index;
+	guint      at;
+
+	g_return_if_fail (LRG_IS_VOXEL_CHUNK (self));
+
+	if (x >= LRG_VOXEL_CHUNK_SIZE || y >= LRG_VOXEL_CHUNK_SIZE || z >= LRG_VOXEL_CHUNK_SIZE)
+		return;
+	index = lrg_voxel_chunk_index (x, y, z);
+	if (id == LRG_VOXEL_AIR)
+	{
+		if (fluid_remove (self, index))
+			self->revision++;
+		return;
+	}
+	/* an air cell holds fluid as a fluid block, never here */
+	if (layer_read (&self->ids, index) == LRG_VOXEL_AIR)
+		return;
+	f.index = (guint16) index;
+	f.id = id;
+	f.state = state;
+	if (self->fluid == NULL)
+		self->fluid = g_array_new (FALSE, FALSE, sizeof (ChunkFluid));
+	at = fluid_find (self, index, &found);
+	if (found)
+	{
+		ChunkFluid *cur = &g_array_index (self->fluid, ChunkFluid, at);
+
+		if (cur->id == id && cur->state == state)
+			return;
+		*cur = f;
+	}
+	else
+		g_array_insert_val (self->fluid, at, f);
+	self->revision++;
+}
+
+guint
+lrg_voxel_chunk_get_fluid_count (LrgVoxelChunk *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_CHUNK (self), 0);
+
+	return (self->fluid != NULL) ? self->fluid->len : 0;
+}
+
+/* lrg_voxel_chunk_peek_fluids:
+ * Internal: the waterlogged cells as (index, id, state) triples sorted
+ * by index, or NULL when there are none; valid until the chunk changes. */
+const guint16 *
+lrg_voxel_chunk_peek_fluids (LrgVoxelChunk *self,
+                             guint         *out_count)
+{
+	*out_count = (self->fluid != NULL) ? self->fluid->len : 0;
+	return (self->fluid != NULL) ? (const guint16 *) (gconstpointer) self->fluid->data : NULL;
+}
+
 void
 lrg_voxel_chunk_fill (LrgVoxelChunk *self,
                       guint16        id)
@@ -896,8 +1081,9 @@ lrg_voxel_chunk_set_ids (LrgVoxelChunk *self,
 	g_return_if_fail (LRG_IS_VOXEL_CHUNK (self));
 	g_return_if_fail (ids != NULL);
 
-	/* new content: the old states described other blocks */
+	/* new content: the old states and fluids described other blocks */
 	drop_state (self);
+	g_clear_pointer (&self->fluid, g_array_unref);
 	self->non_air = layer_rebuild (&self->ids, ids);
 	self->revision++;
 }
@@ -932,8 +1118,37 @@ lrg_voxel_chunk_remap_ids (LrgVoxelChunk *self,
 		ids[i] = to;
 		changed = TRUE;
 	}
+	/* a waterlogged fluid may be renumbered while every voxel keeps its id */
+	for (i = 0; !changed && self->fluid != NULL && i < self->fluid->len; i++)
+	{
+		guint16 fid = g_array_index (self->fluid, ChunkFluid, i).id;
+
+		if (fid < n_map && map[fid] != fid)
+			changed = TRUE;
+	}
 	if (!changed)
 		return FALSE;
+
+	/* the fluids of waterlogged cells are block ids too: renumber them,
+	 * and drop those whose voxel or fluid became air */
+	if (self->fluid != NULL)
+	{
+		guint j = 0;
+
+		for (i = 0; i < self->fluid->len; i++)
+		{
+			ChunkFluid f = g_array_index (self->fluid, ChunkFluid, i);
+
+			if (f.id < n_map)
+				f.id = map[f.id];
+			if (f.id == LRG_VOXEL_AIR || ids[f.index] == LRG_VOXEL_AIR)
+				continue;
+			g_array_index (self->fluid, ChunkFluid, j++) = f;
+		}
+		g_array_set_size (self->fluid, j);
+		if (j == 0)
+			g_clear_pointer (&self->fluid, g_array_unref);
+	}
 
 	/* the states stay with their voxels: the block is the same, only
 	 * its number moved. Voxels that became air lose theirs. */
@@ -1037,6 +1252,8 @@ lrg_voxel_chunk_get_memory_size (LrgVoxelChunk *self)
 	size += layer_memory (&self->ids);
 	if (self->state != NULL)
 		size += sizeof (Layer) + layer_memory (self->state);
+	if (self->fluid != NULL)
+		size += sizeof (GArray) + self->fluid->len * sizeof (ChunkFluid);
 	if (self->density != NULL)
 		size += LRG_VOXEL_CHUNK_VOLUME;
 	if (self->light != NULL)
@@ -1243,6 +1460,26 @@ lrg_voxel_chunk_checksum (LrgVoxelChunk *self)
 			h = (h ^ (guint64) (ids[i] >> 8)) * FNV_PRIME;
 		}
 	}
+	/* 0.32: waterlogged fluids only when there are any, likewise */
+	if (self->fluid != NULL)
+	{
+		h = (h ^ 0x46u) * FNV_PRIME;
+		for (i = 0; i < self->fluid->len; i++)
+		{
+			const ChunkFluid *f = &g_array_index (self->fluid, ChunkFluid, i);
+			guint16 v[3];
+			guint   k;
+
+			v[0] = f->index;
+			v[1] = f->id;
+			v[2] = f->state;
+			for (k = 0; k < 3; k++)
+			{
+				h = (h ^ (guint64) (v[k] & 0xff)) * FNV_PRIME;
+				h = (h ^ (guint64) (v[k] >> 8)) * FNV_PRIME;
+			}
+		}
+	}
 	return h;
 }
 
@@ -1262,6 +1499,11 @@ lrg_voxel_chunk_equal (LrgVoxelChunk *a,
 	if (a == b)
 		return TRUE;
 	if (a->non_air != b->non_air || (a->state == NULL) != (b->state == NULL))
+		return FALSE;
+	if ((a->fluid == NULL) != (b->fluid == NULL) ||
+	    (a->fluid != NULL && (a->fluid->len != b->fluid->len ||
+	                          memcmp (a->fluid->data, b->fluid->data,
+	                                  sizeof (ChunkFluid) * a->fluid->len) != 0)))
 		return FALSE;
 	ia = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
 	ib = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
@@ -1371,10 +1613,12 @@ lrg_voxel_chunk_to_bytes (LrgVoxelChunk *self,
 	 * no state, so stateless chunks keep their exact old bytes (and old
 	 * readers keep reading them) */
 	memcpy (header, CHUNK_MAGIC, 4);
-	header[4] = (self->state != NULL) ? CHUNK_VERSION : CHUNK_VERSION_1;
+	header[4] = (self->fluid != NULL) ? CHUNK_VERSION :
+	            (self->state != NULL) ? CHUNK_VERSION_2 : CHUNK_VERSION_1;
 	header[5] = (guint8) (((self->density != NULL) ? CHUNK_FLAG_DENSITY : 0) |
 	                      ((include_light && self->light != NULL) ? CHUNK_FLAG_LIGHT : 0) |
-	                      ((self->state != NULL) ? CHUNK_FLAG_STATE : 0));
+	                      ((self->state != NULL) ? CHUNK_FLAG_STATE : 0) |
+	                      ((self->fluid != NULL) ? CHUNK_FLAG_FLUID : 0));
 	header[6] = 0;
 	header[7] = 0;
 	g_byte_array_append (out, header, sizeof (header));
@@ -1394,6 +1638,26 @@ lrg_voxel_chunk_to_bytes (LrgVoxelChunk *self,
 	{
 		layer_copy_dense (self->state, values);
 		put_section (out, values);
+	}
+
+	/* 0.32: waterlogged cells after them, likewise: u32 count, then per
+	 * cell u16 index, u16 fluid id, u16 fluid state, by index */
+	if (self->fluid != NULL)
+	{
+		guint32 n_le = GUINT32_TO_LE (self->fluid->len);
+		guint   i;
+
+		g_byte_array_append (out, (const guint8 *) &n_le, 4);
+		for (i = 0; i < self->fluid->len; i++)
+		{
+			const ChunkFluid *f = &g_array_index (self->fluid, ChunkFluid, i);
+			guint16 v[3];
+
+			v[0] = GUINT16_TO_LE (f->index);
+			v[1] = GUINT16_TO_LE (f->id);
+			v[2] = GUINT16_TO_LE (f->state);
+			g_byte_array_append (out, (const guint8 *) v, sizeof (v));
+		}
 	}
 
 	return g_byte_array_free_to_bytes (out);
@@ -1530,6 +1794,8 @@ lrg_voxel_chunk_new_from_bytes (GBytes  *bytes,
 	gsize         pos;
 	gsize         channels;
 	gsize         state_size;
+	gsize         fluid_size;
+	guint32       n_fluid = 0;
 	guint8        version;
 	guint8        flags;
 	guint8        known;
@@ -1544,17 +1810,19 @@ lrg_voxel_chunk_new_from_bytes (GBytes  *bytes,
 	if (size < 8 || memcmp (data, CHUNK_MAGIC, 4) != 0)
 		return corrupt (error, "bad magic");
 	version = data[4];
-	if (version != CHUNK_VERSION_1 && version != CHUNK_VERSION)
+	if (version < CHUNK_VERSION_1 || version > CHUNK_VERSION)
 	{
 		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_VERSION,
-		             "Unsupported voxel chunk version %u (expected %u or %u)",
+		             "Unsupported voxel chunk version %u (expected %u to %u)",
 		             (guint) version, (guint) CHUNK_VERSION_1, (guint) CHUNK_VERSION);
 		return NULL;
 	}
 	flags = data[5];
 	known = CHUNK_FLAG_DENSITY | CHUNK_FLAG_LIGHT;
-	if (version >= CHUNK_VERSION)
+	if (version >= CHUNK_VERSION_2)
 		known |= CHUNK_FLAG_STATE;
+	if (version >= CHUNK_VERSION)
+		known |= CHUNK_FLAG_FLUID;
 	if ((flags & ~known) != 0 || data[6] != 0 || data[7] != 0)
 		return corrupt (error, "unknown flags");
 	pos = 8;
@@ -1569,21 +1837,38 @@ lrg_voxel_chunk_new_from_bytes (GBytes  *bytes,
 	if (flags & CHUNK_FLAG_LIGHT)
 		channels += LRG_VOXEL_CHUNK_VOLUME;
 	state_size = 0;
-	if (flags & CHUNK_FLAG_STATE)
+	fluid_size = 0;
+	if (flags & (CHUNK_FLAG_STATE | CHUNK_FLAG_FLUID))
 	{
 		gsize ids_size = state_section_size (data, size, pos);
 		gsize state_pos = pos + ids_size + channels;
 
 		if (ids_size == 0 || state_pos < pos || state_pos > size)
 			return corrupt (error, "truncated state section");
-		state_size = state_section_size (data, size, state_pos);
-		if (state_size == 0)
-			return corrupt (error, "truncated state section");
+		if (flags & CHUNK_FLAG_STATE)
+		{
+			state_size = state_section_size (data, size, state_pos);
+			if (state_size == 0)
+				return corrupt (error, "truncated state section");
+		}
+		/* 0.32: the fluid section ends the chunk; its count sizes it */
+		if (flags & CHUNK_FLAG_FLUID)
+		{
+			gsize fluid_pos = state_pos + state_size;
+
+			if (fluid_pos < state_pos || fluid_pos > size || size - fluid_pos < 4)
+				return corrupt (error, "truncated fluid section");
+			memcpy (&n_fluid, data + fluid_pos, 4);
+			n_fluid = GUINT32_FROM_LE (n_fluid);
+			if (n_fluid == 0 || n_fluid > LRG_VOXEL_CHUNK_VOLUME)
+				return corrupt (error, "fluid count out of range");
+			fluid_size = 4 + (gsize) n_fluid * FLUID_RECORD;
+		}
 	}
 
 	/* ids */
 	ids = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
-	what = get_section (data, size, &pos, channels + state_size, ids);
+	what = get_section (data, size, &pos, channels + state_size + fluid_size, ids);
 	if (what != NULL)
 		return corrupt (error, what);
 
@@ -1605,7 +1890,7 @@ lrg_voxel_chunk_new_from_bytes (GBytes  *bytes,
 	if (flags & CHUNK_FLAG_STATE)
 	{
 		states = g_new (guint16, LRG_VOXEL_CHUNK_VOLUME);
-		what = get_section (data, size, &pos, 0, states);
+		what = get_section (data, size, &pos, fluid_size, states);
 		if (what != NULL)
 			return corrupt (error, what);
 		for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
@@ -1614,6 +1899,33 @@ lrg_voxel_chunk_new_from_bytes (GBytes  *bytes,
 				return corrupt (error, "state on an air voxel");
 		}
 		replace_states (self, states, ids);
+	}
+
+	/* waterlogged cells: by index, each once, never on air, never air */
+	if (flags & CHUNK_FLAG_FLUID)
+	{
+		guint32 k;
+
+		pos += 4;
+		self->fluid = g_array_sized_new (FALSE, FALSE, sizeof (ChunkFluid), n_fluid);
+		for (k = 0; k < n_fluid; k++)
+		{
+			ChunkFluid f;
+			guint16    v[3];
+
+			memcpy (v, data + pos, sizeof (v));
+			pos += FLUID_RECORD;
+			f.index = GUINT16_FROM_LE (v[0]);
+			f.id = GUINT16_FROM_LE (v[1]);
+			f.state = GUINT16_FROM_LE (v[2]);
+			if (f.index >= LRG_VOXEL_CHUNK_VOLUME)
+				return corrupt (error, "fluid cell out of range");
+			if (k > 0 && f.index <= g_array_index (self->fluid, ChunkFluid, k - 1).index)
+				return corrupt (error, "fluid cells out of order");
+			if (f.id == LRG_VOXEL_AIR || ids[f.index] == LRG_VOXEL_AIR)
+				return corrupt (error, "fluid on an air voxel");
+			g_array_append_val (self->fluid, f);
+		}
 	}
 
 	self->revision = 0;

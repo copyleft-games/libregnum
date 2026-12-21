@@ -795,15 +795,20 @@ lrg_voxel_fluid_sim_get_tick (LrgVoxelFluidSim *self)
 typedef enum
 {
 	CELL_WALL,      /* solid, unloaded or out of range */
-	CELL_OPEN,      /* air or a washable block: fluid may enter */
+	CELL_OPEN,      /* air, a washable block or a dry box cell: fluid may enter */
 	CELL_FLUID      /* a fluid */
 } CellKind;
 
+/* A box cell (0.32) is a cell whose voxel is a fluid-passable box block:
+ * @block is that block and @id / @state describe the fluid it holds
+ * beside it (AIR and 0 when dry), so the step treats it as an open or a
+ * fluid cell and only writes it differently. */
 typedef struct
 {
 	CellKind                   kind;
 	guint16                    id;
 	guint16                    state;
+	guint16                    block;   /* the box block of a box cell, else AIR */
 	gint                       amount;  /* 0 when open */
 	const LrgVoxelFluidParams *params;  /* when fluid */
 } Cell;
@@ -852,6 +857,26 @@ peek (LrgVoxelFluidSim *self,
 		out->state = lrg_voxel_chunk_get_state (self->cache_chunk, lx, ly, lz);
 		out->amount = (gint) lrg_voxel_fluid_state_get_amount (out->state);
 		out->params = &self->blocks[out->id].fluid_params;
+		return;
+	}
+	/* 0.32: a box block that lets fluid share its cell */
+	if (out->id < self->n_blocks && lrg_voxel_block_entry_fluid_passable (&self->blocks[out->id]))
+	{
+		guint16 fluid;
+		guint16 state;
+
+		out->block = out->id;
+		out->id = LRG_VOXEL_AIR;
+		out->kind = CELL_OPEN;
+		if (lrg_voxel_chunk_get_fluid (self->cache_chunk, lx, ly, lz, &fluid, &state) &&
+		    fluid < self->n_blocks && self->blocks[fluid].fluid)
+		{
+			out->kind = CELL_FLUID;
+			out->id = fluid;
+			out->state = state;
+			out->amount = (gint) lrg_voxel_fluid_state_get_amount (state);
+			out->params = &self->blocks[fluid].fluid_params;
+		}
 		return;
 	}
 	if (self->washable != NULL && (self->washable[out->id >> 5] & (1u << (out->id & 31))) != 0)
@@ -968,7 +993,9 @@ react (LrgVoxelFluidSim *self,
 	guint i;
 	guint r;
 
-	if (self->reactions->len == 0)
+	/* a waterlogged cell does not solidify: its product would replace
+	 * the block (the fluid touching it may, in its own cell) */
+	if (self->reactions->len == 0 || c->block != LRG_VOXEL_AIR)
 		return FALSE;
 	for (i = 0; i < 6; i++)
 	{
@@ -988,7 +1015,7 @@ react (LrgVoxelFluidSim *self,
 			lrg_voxel_world_set_voxel_full (self->world, x, y, z, product, 0);
 			if (changes != NULL)
 			{
-				LrgVoxelFluidChange ch = { x, y, z, c->id, c->state, product, 0 };
+				LrgVoxelFluidChange ch = { x, y, z, c->id, c->state, product, 0, LRG_VOXEL_AIR };
 
 				g_array_append_val (changes, ch);
 			}
@@ -1021,6 +1048,9 @@ layer (LrgVoxelFluidSim *self,
 	peek (self, x, y - 1, z, &b);
 	if (b.kind != CELL_FLUID || b.id == c->id || b.params->density >= c->params->density)
 		return FALSE;
+	/* fluids swap whole cells: never with a box block in either */
+	if (c->block != LRG_VOXEL_AIR || b.block != LRG_VOXEL_AIR)
+		return FALSE;
 	below = pack_key (x, y - 1, z);
 	if (map_find (&self->handled, below) != NULL)
 		return FALSE;
@@ -1033,8 +1063,8 @@ layer (LrgVoxelFluidSim *self,
 	lrg_voxel_world_set_voxel_full (self->world, x, y, z, b.id, upper_state);
 	if (changes != NULL)
 	{
-		LrgVoxelFluidChange lo = { x, y - 1, z, b.id, b.state, c->id, lower_state };
-		LrgVoxelFluidChange up = { x, y, z, c->id, c->state, b.id, upper_state };
+		LrgVoxelFluidChange lo = { x, y - 1, z, b.id, b.state, c->id, lower_state, LRG_VOXEL_AIR };
+		LrgVoxelFluidChange up = { x, y, z, c->id, c->state, b.id, upper_state, LRG_VOXEL_AIR };
 
 		g_array_append_val (changes, lo);
 		g_array_append_val (changes, up);
@@ -1511,11 +1541,15 @@ lrg_voxel_fluid_sim_step (LrgVoxelFluidSim *self,
 		}
 		if (new_id == c.id && new_state == c.state)
 			continue;
-		lrg_voxel_world_set_voxel_full (self->world, x, y, z, new_id, new_state);
+		/* a box cell keeps its block: only its fluid changes */
+		if (c.block != LRG_VOXEL_AIR)
+			lrg_voxel_world_set_fluid (self->world, x, y, z, new_id, new_state);
+		else
+			lrg_voxel_world_set_voxel_full (self->world, x, y, z, new_id, new_state);
 		self->cache_valid = FALSE;
 		if (changes != NULL)
 		{
-			LrgVoxelFluidChange ch = { x, y, z, c.id, c.state, new_id, new_state };
+			LrgVoxelFluidChange ch = { x, y, z, c.id, c.state, new_id, new_state, c.block };
 
 			g_array_append_val (changes, ch);
 		}
@@ -1549,8 +1583,14 @@ lrg_voxel_fluid_sim_count_fluid (LrgVoxelFluidSim *self,
 	for (z = min[2]; z <= max[2]; z++)
 		for (y = min[1]; y <= max[1]; y++)
 			for (x = min[0]; x <= max[0]; x++)
-				if (lrg_voxel_world_get_voxel (self->world, x, y, z) == fluid)
-					total += lrg_voxel_fluid_state_get_amount (lrg_voxel_world_get_state (self->world, x, y, z));
+			{
+				guint16 id;
+				guint16 state;
+
+				/* fluid blocks and waterlogged cells alike */
+				if (lrg_voxel_world_get_fluid (self->world, x, y, z, &id, &state) && id == fluid)
+					total += lrg_voxel_fluid_state_get_amount (state);
+			}
 	return total;
 }
 
@@ -1574,21 +1614,22 @@ surface_of (LrgVoxelWorld              *world,
             LrgVoxelFluidFlow          *out_flow,
             const LrgVoxelFluidParams **out_params)
 {
-	guint16 id = lrg_voxel_world_get_voxel (world, x, y, z);
+	guint16 id;
+	guint16 above;
 	guint16 state;
 	const LrgVoxelFluidParams *p;
 
-	if (id == LRG_VOXEL_AIR)
+	/* fluid blocks and (0.32) the fluid of waterlogged cells */
+	if (!lrg_voxel_world_get_fluid (world, x, y, z, &id, &state))
 		return FALSE;
 	p = lrg_voxel_block_registry_get_fluid (registry, id);
 	if (p == NULL)
 		return FALSE;
-	state = lrg_voxel_world_get_state (world, x, y, z);
+	lrg_voxel_world_get_fluid (world, x, y + 1, z, &above, NULL);
 	*out_id = id;
 	*out_params = p;
 	*out_flow = lrg_voxel_fluid_state_get_flow (state);
-	*out_level = (lrg_voxel_world_get_voxel (world, x, y + 1, z) == id)
-	             ? 1.0 : MIN ((gdouble) lrg_voxel_fluid_state_get_amount (state) / FULL, 1.0);
+	*out_level = (above == id) ? 1.0 : MIN ((gdouble) lrg_voxel_fluid_state_get_amount (state) / FULL, 1.0);
 	return TRUE;
 }
 

@@ -1058,6 +1058,48 @@ lrg_voxel_block_registry_box_overlaps (LrgVoxelBlockRegistry *self,
                                        const gfloat          *local_max);
 
 /**
+ * lrg_voxel_block_registry_set_fluid_passable:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @passable: whether a cell holding the block may also hold fluid
+ *
+ * Whether a box block lets fluid share its cell ("waterlogging", 0.32):
+ * water flows through a row of fence posts, fills the space under a
+ * table and stands around a lamp post in a pond. Box blocks may by
+ * default, unless one of their collision boxes fills the whole cell;
+ * turn it off for a block that should stay dry (a closed barrel). Only
+ * box blocks (%LRG_VOXEL_SHAPE_BOXES) ever hold fluid: cubes, crosses
+ * and fluids keep their behaviour whatever is set here (the setting is
+ * kept and applies once the block has boxes).
+ *
+ * YAML: `fluid-passable: true|false` on a block with `boxes:`.
+ *
+ * Since: 0.32
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_fluid_passable (LrgVoxelBlockRegistry *self,
+                                             guint16                id,
+                                             gboolean               passable);
+
+/**
+ * lrg_voxel_block_registry_is_fluid_passable:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Whether a cell holding @id may also hold fluid (see
+ * lrg_voxel_block_registry_set_fluid_passable()).
+ *
+ * Returns: %TRUE for a box block that lets fluid in
+ *
+ * Since: 0.32
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_block_registry_is_fluid_passable (LrgVoxelBlockRegistry *self,
+                                            guint16                id);
+
+/**
  * lrg_voxel_block_registry_load_from_data:
  * @self: an #LrgVoxelBlockRegistry
  * @data: YAML text (format in docs/modules/voxel/blocks-palette.org)

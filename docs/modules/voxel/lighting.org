@@ -72,7 +72,7 @@ lrg_voxel_lighting_sync_light_set (light, lights, eye.x, eye.y, eye.z, 8, 1.4f);
 :PROPERTIES:
 :CUSTOM_ID: voxel-lighting-chunks
 :END:
-=lrg_voxel_lighting_new()= connects to the world's =chunk-loaded=, =chunk-unloaded= and =voxel-changed= signals (and =voxel-state-changed= while the registry has a conditional emitter, see [[#voxel-lighting-state][state-dependent emission]]). A loaded chunk drops any light it carried (a chunk from a save or a generator has none to trust) and waits.
+=lrg_voxel_lighting_new()= connects to the world's =chunk-loaded=, =chunk-unloaded=, =voxel-changed= and (0.32) =voxel-fluid-changed= signals (and =voxel-state-changed= while the registry has a conditional emitter, see [[#voxel-lighting-state][state-dependent emission]]). A [[file:fluids.org::#voxel-fluids-waterlogged][waterlogged cell]] (0.32) takes the larger light opacity and the brighter emission of its box block and its fluid, so water around a fence post dims light as water does and lava in a grate glows; a fluid coming or going there relights the cell like an edit, on the light thread too. A loaded chunk drops any light it carried (a chunk from a save or a generator has none to trust) and waits.
 
 Lighting a chunk:
 

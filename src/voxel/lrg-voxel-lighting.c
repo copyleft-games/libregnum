@@ -43,6 +43,14 @@
  * conditional emitter (refresh_tables()), so without one a state change
  * costs lighting nothing at all; every voxel edit refreshes the tables
  * first, so a lamp placed after its block was registered is followed.
+ *
+ * Waterlogged cells (0.32): a box block sharing its cell with a fluid
+ * dims and lights its cell as that fluid does (the larger opacity and
+ * emission of the two): water around a fence post dims the light under
+ * it, lava in a grate glows. cell_opacity() and cell_emission() read
+ * the chunk's side store, and #LrgVoxelWorld::voxel-fluid-changed
+ * relights a cell whose fluid came or went (CMD_FLUID on the light
+ * thread's mirror).
  */
 
 #include "config.h"
@@ -82,6 +90,7 @@ typedef enum
 	CMD_REMOVE,
 	CMD_SET,        /* p, id, state */
 	CMD_STATE,      /* p, state (0.29: only for conditionally emitting blocks) */
+	CMD_FLUID,      /* p, id, state (0.32: a waterlogged cell's fluid) */
 	CMD_REGISTRY,   /* registry (a copy) */
 	CMD_RELIGHT,
 	CMD_OPEN_SKY,   /* flag */
@@ -132,6 +141,7 @@ struct _LrgVoxelLighting
 	gulong         unloaded_id;
 	gulong         changed_id;
 	gulong         state_changed_id;
+	gulong         fluid_changed_id;  /* 0.32 */
 
 	Queue          add;
 	Queue          rem;
@@ -154,6 +164,7 @@ struct _LrgVoxelLighting
 	guint16       *emission_value;
 	guint          table_count;
 	gboolean       any_conditional; /* some emitting id has an emission condition */
+	gboolean       any_fluid_emits; /* 0.32: some fluid emits (a waterlogged cell may glow) */
 	LrgVoxelBlockRegistry *table_registry;
 	guint64        table_revision;
 
@@ -280,6 +291,7 @@ refresh_tables (LrgVoxelLighting *self)
 	self->emission_value = g_renew (guint16, self->emission_value, MAX (n, 1u));
 	self->table_count = n;
 	self->any_conditional = FALSE;
+	self->any_fluid_emits = FALSE;
 	for (i = 0; i < n; i++)
 	{
 		/* 0.31: a box block fills only part of its cell, so it never
@@ -293,6 +305,8 @@ refresh_tables (LrgVoxelLighting *self)
 		self->emission_value[i] = e[i].emission_value;
 		if (e[i].emission_mask != 0 && e[i].emission > 0)
 			self->any_conditional = TRUE;
+		if (e[i].fluid && e[i].emission > 0)
+			self->any_fluid_emits = TRUE;
 	}
 	if (self->any_conditional && self->state_changed_id == 0)
 		self->state_changed_id = g_signal_connect (self->world, "voxel-state-changed",
@@ -335,6 +349,60 @@ emission_in (LrgVoxelLighting *self,
 	if (!conditional (self, id))
 		return self->emission[id];
 	return emission_for (self, id, lrg_voxel_chunk_get_state (chunk, idx & 31, (idx >> 5) & 31, idx >> 10));
+}
+
+/* cell_fluid:
+ * The fluid a waterlogged cell (local index @idx of @chunk) holds beside
+ * its block, or AIR (0.32). */
+static inline guint16
+cell_fluid (LrgVoxelChunk *chunk,
+            guint          idx,
+            guint16       *out_state)
+{
+	guint16 fluid = LRG_VOXEL_AIR;
+
+	*out_state = 0;
+	if (lrg_voxel_chunk_get_fluid_count (chunk) > 0)
+		lrg_voxel_chunk_get_fluid (chunk, idx & 31, (idx >> 5) & 31, idx >> 10, &fluid, out_state);
+	return fluid;
+}
+
+/* cell_opacity:
+ * The light opacity of the cell holding @id: its block's, or (0.32) the
+ * larger of it and its waterlogged fluid's. */
+static inline guint
+cell_opacity (LrgVoxelLighting *self,
+              LrgVoxelChunk    *chunk,
+              guint             idx,
+              guint16           id)
+{
+	guint   op = self->opacity[id];
+	guint16 state;
+	guint16 fluid;
+
+	if (op >= LRG_VOXEL_LIGHT_MAX)
+		return op;
+	fluid = cell_fluid (chunk, idx, &state);
+	return (fluid != LRG_VOXEL_AIR) ? MAX (op, (guint) self->opacity[fluid]) : op;
+}
+
+/* cell_emission:
+ * What the cell holding @id emits: its block, or (0.32) the brighter of
+ * it and its waterlogged fluid. */
+static inline guint8
+cell_emission (LrgVoxelLighting *self,
+               LrgVoxelChunk    *chunk,
+               guint             idx,
+               guint16           id)
+{
+	guint8  em = emission_in (self, chunk, idx, id);
+	guint16 state;
+	guint16 fluid;
+
+	if (!self->any_fluid_emits)
+		return em;
+	fluid = cell_fluid (chunk, idx, &state);
+	return (fluid != LRG_VOXEL_AIR) ? MAX (em, emission_for (self, fluid, state)) : em;
 }
 
 /* lit_chunk:
@@ -420,7 +488,7 @@ run_removal (LrgVoxelLighting *self,
 		if (nv < n->old || straight)
 		{
 			guint16 id = lrg_voxel_chunk_get (chunk, idx & 31, (idx >> 5) & 31, idx >> 10);
-			guint8  em = (n->ch == CH_BLOCK) ? emission_in (self, chunk, idx, id) : 0;
+			guint8  em = (n->ch == CH_BLOCK) ? cell_emission (self, chunk, idx, id) : 0;
 
 			light[idx] = put_ch (light[idx], n->ch, 0);
 			touch (self, x, y, z);
@@ -468,7 +536,7 @@ run_addition (LrgVoxelLighting *self,
 		if (nchunk == NULL)
 			continue;
 		id = lrg_voxel_chunk_get (nchunk, nidx & 31, (nidx >> 5) & 31, nidx >> 10);
-		op = self->opacity[id];
+		op = cell_opacity (self, nchunk, nidx, id);
 		if (op >= LRG_VOXEL_LIGHT_MAX)
 			continue;
 		if (n->ch == CH_SKY && d == 3 && level == LRG_VOXEL_LIGHT_MAX && op == 0)
@@ -539,6 +607,8 @@ light_chunk (LrgVoxelLighting *self,
 	LrgVoxelChunk      *below;
 	g_autofree guint16 *ids = NULL;
 	g_autofree guint16 *states = NULL;
+	g_autofree guint8  *op = NULL;
+	g_autofree guint8  *em = NULL;
 	guint8 incoming[LRG_VOXEL_CHUNK_SIZE * LRG_VOXEL_CHUNK_SIZE];
 	guint8   *light;
 	GArray   *emit;
@@ -581,6 +651,7 @@ light_chunk (LrgVoxelLighting *self,
 	/* fast paths: one id throughout (an id that may emit, conditionally
 	 * or not, takes the full path, which reads the states) */
 	if (lrg_voxel_chunk_is_uniform (chunk, &uniform) && self->emission[uniform] == 0 &&
+	    lrg_voxel_chunk_get_fluid_count (chunk) == 0 &&
 	    (self->opacity[uniform] >= LRG_VOXEL_LIGHT_MAX || (self->opacity[uniform] == 0 && all_open)))
 		memset (light, (self->opacity[uniform] == 0) ? 0xf0 : 0x00, LRG_VOXEL_CHUNK_VOLUME);
 	else
@@ -595,6 +666,31 @@ light_chunk (LrgVoxelLighting *self,
 		}
 		memset (light, 0, LRG_VOXEL_CHUNK_VOLUME);
 
+		/* per-cell opacity and emission: the ids', and (0.32) where a box
+		 * block is waterlogged its fluid's when larger */
+		op = g_new (guint8, LRG_VOXEL_CHUNK_VOLUME);
+		em = g_new (guint8, LRG_VOXEL_CHUNK_VOLUME);
+		{
+			const guint16 *fl;
+			guint          n_fl;
+			guint          i;
+
+			for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
+			{
+				op[i] = self->opacity[ids[i]];
+				em[i] = emission_for (self, ids[i], (states != NULL) ? states[i] : 0);
+			}
+			fl = lrg_voxel_chunk_peek_fluids (chunk, &n_fl);
+			for (i = 0; i < n_fl; i++)
+			{
+				guint   idx = fl[i * 3];
+				guint16 fid = fl[i * 3 + 1];
+
+				op[idx] = MAX (op[idx], self->opacity[fid]);
+				em[idx] = MAX (em[idx], emission_for (self, fid, fl[i * 3 + 2]));
+			}
+		}
+
 		/* columns: full sky light down to the first cell that dims it */
 		for (z = 0; z < 32; z++)
 			for (x = 0; x < 32; x++)
@@ -605,7 +701,7 @@ light_chunk (LrgVoxelLighting *self,
 				{
 					guint idx = lrg_voxel_chunk_index (x, y - 1, z);
 
-					if (self->opacity[ids[idx]] != 0)
+					if (op[idx] != 0)
 						break;
 					light[idx] = 0xf0;
 				}
@@ -617,7 +713,7 @@ light_chunk (LrgVoxelLighting *self,
 				for (x = 0; x < 32; x++)
 				{
 					guint idx = lrg_voxel_chunk_index (x, y, z);
-					guint e = emission_for (self, ids[idx], (states != NULL) ? states[idx] : 0);
+					guint e = em[idx];
 
 					if (e > 0)
 					{
@@ -640,7 +736,7 @@ light_chunk (LrgVoxelLighting *self,
 							if (nx < 0 || ny < 0 || nz < 0 || nx > 31 || ny > 31 || nz > 31)
 								continue;
 							nidx = lrg_voxel_chunk_index ((guint) nx, (guint) ny, (guint) nz);
-							if (self->opacity[ids[nidx]] < LRG_VOXEL_LIGHT_MAX && (light[nidx] >> 4) < 14)
+							if (op[nidx] < LRG_VOXEL_LIGHT_MAX && (light[nidx] >> 4) < 14)
 							{
 								queue_push (&self->add, cx * 32 + (gint) x, cy * 32 + (gint) y,
 								            cz * 32 + (gint) z, CH_SKY, 0);
@@ -832,6 +928,16 @@ worker_apply (Worker *w,
 			refresh_tables (w->inner);
 			if (lrg_voxel_world_has_chunk (w->mirror, c[0], c[1], c[2]))
 				lrg_voxel_world_set_state (w->mirror, cmd->p[0], cmd->p[1], cmd->p[2], cmd->state);
+			break;
+		}
+	case CMD_FLUID:
+		/* 0.32: the inner lighting relights from the mirror's fluid signal */
+		{
+			gint c[3];
+
+			lrg_voxel_world_to_chunk (cmd->p[0], cmd->p[1], cmd->p[2], &c[0], &c[1], &c[2], NULL, NULL, NULL);
+			if (lrg_voxel_world_has_chunk (w->mirror, c[0], c[1], c[2]))
+				lrg_voxel_world_set_fluid (w->mirror, cmd->p[0], cmd->p[1], cmd->p[2], cmd->id, cmd->state);
 			break;
 		}
 	case CMD_REGISTRY:
@@ -1109,6 +1215,7 @@ relight_cell (LrgVoxelLighting *self,
 	LrgVoxelChunk *chunk;
 	guint8        *light;
 	guint          idx;
+	guint          op;
 	guint8         sky;
 	guint8         blk;
 	guint          d;
@@ -1117,6 +1224,7 @@ relight_cell (LrgVoxelLighting *self,
 	chunk = lit_chunk (self, x, y, z, &idx);
 	if (chunk == NULL)
 		return;
+	op = cell_opacity (self, chunk, idx, id);
 	light = lrg_voxel_chunk_get_light_data (chunk);
 	sky = light[idx] >> 4;
 	blk = light[idx] & 15;
@@ -1133,7 +1241,7 @@ relight_cell (LrgVoxelLighting *self,
 		queue_push (&self->add, x, y, z, CH_BLOCK, 0);
 	}
 	/* open sky over an unloaded chunk above shines straight in */
-	if ((y & LRG_VOXEL_CHUNK_MASK) == LRG_VOXEL_CHUNK_MASK && self->open_sky && self->opacity[id] == 0)
+	if ((y & LRG_VOXEL_CHUNK_MASK) == LRG_VOXEL_CHUNK_MASK && self->open_sky && op == 0)
 	{
 		lrg_voxel_world_to_chunk (x, y, z, &c[0], &c[1], &c[2], NULL, NULL, NULL);
 		if (lrg_voxel_world_get_chunk (self->world, c[0], c[1] + 1, c[2]) == NULL)
@@ -1188,11 +1296,57 @@ on_voxel_changed (LrgVoxelWorld *world,
 	chunk = lit_chunk (self, x, y, z, &idx);
 	if (chunk == NULL)
 		return;
-	emit = emission_in (self, chunk, idx, (guint16) new_id);
+	emit = cell_emission (self, chunk, idx, (guint16) new_id);
 	relight_cell (self, x, y, z, (guint16) new_id, emit);
 
-	/* the chunk's emitter list */
-	if (self->emission[old_id] > 0 || self->emission[new_id] > 0)
+	/* the chunk's emitter list (a glowing fluid may have been waterlogged
+	 * in the old block's cell, or be in the new one's) */
+	if (self->emission[old_id] > 0 || self->emission[new_id] > 0 || emit > 0 || self->any_fluid_emits)
+		emitter_list_set (self, x, y, z, idx, emit > 0);
+}
+
+/* on_fluid_changed:
+ * The fluid of a waterlogged cell came, went or changed (0.32): the
+ * cell's opacity and emission follow its fluid, so it relights like a
+ * changed voxel. */
+static void
+on_fluid_changed (LrgVoxelWorld *world,
+                  gint           x,
+                  gint           y,
+                  gint           z,
+                  guint          old_fluid,
+                  guint          new_fluid,
+                  gpointer       user_data)
+{
+	LrgVoxelLighting *self = user_data;
+	LrgVoxelChunk    *chunk;
+	guint16           id;
+	guint16           state;
+	guint             idx;
+	guint8            emit;
+
+	refresh_tables (self);
+	if (self->worker != NULL)
+	{
+		Cmd *cmd = g_new0 (Cmd, 1);
+
+		lrg_voxel_world_get_fluid (world, x, y, z, NULL, &state);
+		cmd->kind = CMD_FLUID;
+		cmd->p[0] = x;
+		cmd->p[1] = y;
+		cmd->p[2] = z;
+		cmd->id = (guint16) new_fluid;
+		cmd->state = state;
+		send (self, cmd);
+		return;
+	}
+	chunk = lit_chunk (self, x, y, z, &idx);
+	if (chunk == NULL)
+		return;
+	id = lrg_voxel_chunk_get (chunk, idx & 31, (idx >> 5) & 31, idx >> 10);
+	emit = cell_emission (self, chunk, idx, id);
+	relight_cell (self, x, y, z, id, emit);
+	if (self->emission[old_fluid] > 0 || self->emission[new_fluid] > 0 || emit > 0)
 		emitter_list_set (self, x, y, z, idx, emit > 0);
 }
 
@@ -1260,6 +1414,7 @@ lrg_voxel_lighting_dispose (GObject *object)
 		g_clear_signal_handler (&self->unloaded_id, self->world);
 		g_clear_signal_handler (&self->changed_id, self->world);
 		g_clear_signal_handler (&self->state_changed_id, self->world);
+		g_clear_signal_handler (&self->fluid_changed_id, self->world);
 	}
 	g_clear_object (&self->world);
 	if (self->light_set != NULL)
@@ -1331,6 +1486,7 @@ lrg_voxel_lighting_new (LrgVoxelWorld *world)
 	self->loaded_id = g_signal_connect (world, "chunk-loaded", G_CALLBACK (on_loaded), self);
 	self->unloaded_id = g_signal_connect (world, "chunk-unloaded", G_CALLBACK (on_unloaded), self);
 	self->changed_id = g_signal_connect (world, "voxel-changed", G_CALLBACK (on_voxel_changed), self);
+	self->fluid_changed_id = g_signal_connect (world, "voxel-fluid-changed", G_CALLBACK (on_fluid_changed), self);
 	/* connects voxel-state-changed when the registry needs it */
 	refresh_tables (self);
 	lrg_voxel_lighting_relight_all (self);

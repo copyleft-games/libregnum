@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum voxel fluids
 #+created: 2026-12-19T12:00:00-05:00
-#+updated: 2026-12-19T12:00:00-05:00
-#+version: 0.1
+#+updated: 2026-12-20T22:00:00-05:00
+#+version: 0.2
 
 * Voxel fluids
 :PROPERTIES:
@@ -18,7 +18,8 @@ Since 0.26 a block can be a /fluid/: every cell of it holds a finite amount (in 
 
 - *Headers*: =voxel/lrg-voxel-fluid-types.h= (cell state, =LrgVoxelFluidParams=), =voxel/lrg-voxel-fluid.h= (=LrgVoxelFluidSim=, =LrgVoxelFluidSample=, =LrgVoxelFluidChange=)
 - *Registry*: =lrg_voxel_block_registry_set_fluid()=, =get_fluid()=, =is_fluid()=; YAML key =fluid:=
-- *Tests*: =/voxel/fluid/...= in =tests/test-voxel-fluid.c=
+- *Waterlogged cells* (0.32): =lrg_voxel_world_get_fluid()=, =lrg_voxel_world_set_fluid()=, =lrg_voxel_block_registry_set_fluid_passable()= / =is_fluid_passable()= (YAML =fluid-passable:=), =lrg_voxel_chunk_get_fluid()= / =set_fluid()= / =get_fluid_count()=, the =LrgVoxelWorld::voxel-fluid-changed= signal; see [[#voxel-fluids-waterlogged][below]]
+- *Tests*: =/voxel/fluid/...= in =tests/test-voxel-fluid.c=, =/voxel/fluid-box-cells/...= in =tests/test-voxel-fluid-box-cells.c=
 - *Since*: 0.26
 
 ** The cell state
@@ -91,9 +92,9 @@ A step (=lrg_voxel_fluid_sim_step()=) works on the awake cells of each fluid who
    - /evaporation/: a thin, resting surface film loses =evaporation=.
 4. Each changed cell gets its new amount and the direction most of its inflow moved in (its flow, used for momentum, currents and the texture's direction); sources refill.
 
-Fluid only enters open cells (air and blocks made /washable/ with =lrg_voxel_fluid_sim_set_washable()=: plants, torches; the change reports the washed block as =old_id= so the game can drop it) and cells of its own kind. Two different fluids never share a cell, solid blocks are walls, and so are unloaded cells: a simulation only ever sees the chunks its world holds.
+Fluid only enters open cells (air, blocks made /washable/ with =lrg_voxel_fluid_sim_set_washable()=: plants, torches; the change reports the washed block as =old_id= so the game can drop it; and, since 0.32, the cells of fluid-passable box blocks, see [[#voxel-fluids-waterlogged][waterlogged cells]]) and cells of its own kind. Two different fluids never share a cell, solid blocks are walls, and so are unloaded cells: a simulation only ever sees the chunks its world holds.
 
-Every write goes through =lrg_voxel_world_set_voxel_full()= inside one =lrg_voxel_world_begin_batch()= block, so lighting and renderers see the changes as usual. The changes (=LrgVoxelFluidChange=: position, old and new id and state) come back in the array passed to the step, in the order written, for a server to broadcast.
+Every write goes through =lrg_voxel_world_set_voxel_full()= (=lrg_voxel_world_set_fluid()= for a waterlogged cell) inside one =lrg_voxel_world_begin_batch()= block, so lighting and renderers see the changes as usual. The changes (=LrgVoxelFluidChange=: position, old and new id and state, and since 0.32 =block=, the box block of a waterlogged cell or air) come back in the array passed to the step, in the order written, for a server to broadcast. A change with a =block= describes the cell's fluid, not its voxel: apply it with =lrg_voxel_world_set_fluid()=.
 
 #+begin_src c
 g_autoptr(LrgVoxelFluidSim) sim = lrg_voxel_fluid_sim_new (world);
@@ -112,7 +113,10 @@ lrg_voxel_fluid_sim_step (sim, changes);
 for (i = 0; i < changes->len; i++)
   {
     LrgVoxelFluidChange *c = &g_array_index (changes, LrgVoxelFluidChange, i);
-    send_block (c->x, c->y, c->z, c->new_id, c->new_state);
+    if (c->block != LRG_VOXEL_AIR)   /* a waterlogged cell: the block stays */
+      send_fluid (c->x, c->y, c->z, c->new_id, c->new_state);
+    else
+      send_block (c->x, c->y, c->z, c->new_id, c->new_state);
   }
 #+end_src
 
@@ -127,6 +131,67 @@ A simulation reads and writes its world directly and keeps no copy of it, so it 
 :CUSTOM_ID: voxel-fluids-determinism
 :END:
 The simulation uses integers for amounts, visits cells in position order and keeps no random state: the same world and the same wakes give the same result on every machine (=/voxel/fluid/deterministic=).
+
+** Waterlogged cells
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-waterlogged
+:END:
+Since 0.32 a fluid may share its cell with a [[file:box-shapes.org][box block]] whose collision boxes leave room in it: water runs through a row of fence posts, fills the space under a table, stands around a lamp post in a pond and keeps a slab on a lake's floor wet. The voxel stays the box block (it is drawn, collides and is picked as before); the fluid lives beside it.
+
+*** Which blocks
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-waterlogged-blocks
+:END:
+=lrg_voxel_block_registry_is_fluid_passable()= says whether a cell holding a block may also hold fluid. Box blocks may by default, unless one of their collision boxes (their render boxes when they have none) fills the whole cell; =lrg_voxel_block_registry_set_fluid_passable (reg, id, FALSE)= keeps a block dry (a closed barrel), =TRUE= lets a box block in even when a box fills its cell (a grate). Cubes, crosses and fluids never hold another fluid, whatever is set (the setting is kept and applies once the block has boxes). Non-collidable box blocks follow the same rule. The flag is part of the registry checksum only where it is set, and =to_data()= writes it only where it is set.
+
+#+begin_src yaml
+blocks:
+  - name: fence-post
+    boxes: [[6, 0, 6, 10, 16, 10]]     # holds water by default
+  - name: barrel
+    boxes: [[2, 0, 2, 14, 16, 14]]
+    fluid-passable: false              # stays dry
+  - name: grate
+    boxes: [[0, 0, 0, 16, 16, 16]]
+    fluid-passable: true               # a full box, but water runs through
+#+end_src
+
+=fluid-passable:= on a block without =boxes:= is an error (=blocks[].fluid-passable: only a block with boxes: holds fluid=).
+
+*** Storage and formats
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-waterlogged-storage
+:END:
+A chunk keeps the fluid of its waterlogged cells in a sparse side store: (cell, fluid id, fluid state) sorted by cell, absent while empty, so chunks without waterlogged cells cost nothing and keep their bytes and checksum. The state is the [[#voxel-fluids-state][fluid cell state]] (amount, flow, source) exactly as in a fluid block. The store is chunk content: =lrg_voxel_chunk_copy()= (renderer snapshots, rollback copies, light thread mirrors), =equal()=, =checksum()=, =lrg_voxel_world_insert_chunk()= / =remove_chunk()= (chunks moving between shards are the same objects) and the [[file:chunk.org::#voxel-chunk-bytes][chunk bytes]] (version 3 with a fluid section; region files, =LrgSaveable= and =LrgSimStateful= hold chunk bytes) all carry it. Version 1 and 2 chunks, so every region file written before 0.32, load with no waterlogged cells. =lrg_voxel_chunk_remap_ids()= renumbers the fluids with the blocks when a save's block table differs.
+
+*** Reading and writing
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-waterlogged-api
+:END:
+| Call | Does |
+|------+------|
+| =lrg_voxel_world_get_fluid (world, x, y, z, &id, &state)= | the fluid in a cell wherever it is kept: a fluid block, or beside a box block; =FALSE= (air, 0) when none |
+| =lrg_voxel_world_set_fluid (world, x, y, z, fluid, state)= | writes it: beside a fluid-passable box block, else as the voxel of an open cell (air or a fluid; =LRG_VOXEL_AIR= removes it); refuses solid blocks, dry box blocks and ids that are no fluid |
+| =lrg_voxel_chunk_get_fluid()=, =set_fluid()=, =get_fluid_count()= | the side store itself (only waterlogged cells; no registry checks) |
+
+The existing calls keep working for open cells, and =lrg_voxel_world_set_voxel_full()= waterlogs:
+
+- a fluid-passable box block written into a fluid cell keeps the fluid (amount and flow included), and one written over another waterlogged box block keeps its fluid;
+- any other block (a solid block, a dry box block, a fluid) replaces the fluid as before;
+- air written over a waterlogged box block (breaking it) leaves the fluid as an ordinary fluid block with the same state. To empty the cell, remove the fluid first with =lrg_voxel_world_set_fluid (..., LRG_VOXEL_AIR, 0)=.
+
+A side store write marks the chunk modified and dirty with its face neighbours (surfaces meet there) and fires =LrgVoxelWorld::voxel-fluid-changed= (x, y, z, old fluid, new fluid) when the fluid's id changed; placing and breaking report through =voxel-changed= as before. Wake the simulation around a placed or broken block as for any edit.
+
+*** What sees them
+:PROPERTIES:
+:CUSTOM_ID: voxel-fluids-waterlogged-users
+:END:
+- *Simulation*: a cell of a fluid-passable box block is an open cell when dry and a fluid cell when wet: fluid falls into, through and out of it, spreads, levels and is part of a pressure body, and nothing else about the step changes (amounts, determinism, budgets, threads). Its writes keep the block and are reported with =block= set. Two exceptions: a waterlogged cell never reacts (its product would replace the block; the plain fluid it touches still may) and never swaps layers with a lighter fluid below or a heavier one above. A box block holds fluid in its whole cell: a slab does not stop water running down through it.
+- *Counting and sampling*: =lrg_voxel_fluid_sim_count_fluid()=, =lrg_voxel_fluid_sample_box()= and =lrg_voxel_fluid_at_point()= (the depth a game measures) count waterlogged fluid like any other, and a cell under waterlogged fluid of the same kind counts full height.
+- *Mesher*: the fluid of a waterlogged cell is drawn like a fluid block's (surface at its level, corners shared with its neighbours, sides and underside towards open cells); the block's boxes are drawn as usual and poke through it. Fluid on both sides of a cell boundary draws no face there, whichever kind of cell holds it. Emitters come from it too. Low-detail meshes leave box blocks out and draw only fluid blocks.
+- *Effects*: =LrgVoxelFluidFx= droplets land on a waterlogged surface and splashes ring on it; a droplet hits a box block only where its collision boxes are.
+- *Light*: the cell dims and glows as the brighter and the denser of its block and its fluid: water around a column of posts dims sky light like water, lava in a grate glows. The light thread follows the fluid through its mirror world.
+- *Not yet*: destruction snapshots (=LrgVoxelDestructible=) do not carry waterlogged fluids (a restored cell comes back dry), and navigation still treats a collidable box block as a solid cell.
 
 ** Swimming: sampling a box
 :PROPERTIES:

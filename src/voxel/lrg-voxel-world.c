@@ -60,6 +60,7 @@ enum
 	SIGNAL_CHUNK_UNLOADED,
 	SIGNAL_VOXEL_CHANGED,
 	SIGNAL_VOXEL_STATE_CHANGED,
+	SIGNAL_VOXEL_FLUID_CHANGED,
 	N_SIGNALS
 };
 
@@ -516,6 +517,31 @@ lrg_voxel_world_class_init (LrgVoxelWorldClass *klass)
 		g_signal_new ("voxel-state-changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
 		              0, NULL, NULL, NULL, G_TYPE_NONE, 5, G_TYPE_INT, G_TYPE_INT, G_TYPE_INT,
 		              G_TYPE_UINT, G_TYPE_UINT);
+
+	/**
+	 * LrgVoxelWorld::voxel-fluid-changed:
+	 * @self: the world
+	 * @x: voxel X
+	 * @y: voxel Y
+	 * @z: voxel Z
+	 * @old_fluid: the fluid the cell's box block shared it with, or 0
+	 * @new_fluid: the fluid now, or 0
+	 *
+	 * The fluid of a waterlogged cell (a box block sharing its cell with
+	 * a fluid) changed its id through lrg_voxel_world_set_fluid(): it
+	 * arrived, left or turned into another fluid. Amount changes do not
+	 * fire it, nor do fluid blocks (#LrgVoxelWorld::voxel-changed reports
+	 * those), nor lrg_voxel_world_set_voxel_full() waterlogging a box
+	 * block it places (voxel-changed reports the block, and the fluid is
+	 * in the cell by then). Emitted immediately and only when a handler
+	 * is connected. #LrgVoxelLighting relights from it.
+	 *
+	 * Since: 0.32
+	 */
+	signals[SIGNAL_VOXEL_FLUID_CHANGED] =
+		g_signal_new ("voxel-fluid-changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
+		              0, NULL, NULL, NULL, G_TYPE_NONE, 5, G_TYPE_INT, G_TYPE_INT, G_TYPE_INT,
+		              G_TYPE_UINT, G_TYPE_UINT);
 }
 
 /* clear_pristine_value:
@@ -652,6 +678,8 @@ lrg_voxel_world_set_voxel_full (LrgVoxelWorld *self,
 	LrgVoxelChunk *chunk;
 	guint16 cur;
 	guint16 cur_state;
+	guint16 keep_fluid = LRG_VOXEL_AIR;
+	guint16 keep_state = 0;
 	gint c[3];
 	gint l[3];
 
@@ -661,6 +689,46 @@ lrg_voxel_world_set_voxel_full (LrgVoxelWorld *self,
 	if (id == LRG_VOXEL_AIR)
 		state = 0;
 	chunk = chunk_at (self, x, y, z, c, l);
+
+	/*
+	 * Waterlogging (0.32). The fluid a cell holds survives a new block
+	 * that may hold it: a fluid-passable box block placed into a fluid
+	 * block, or over another waterlogged box block. Breaking a
+	 * waterlogged block (air over it) leaves its fluid as a fluid block.
+	 * The chunk drops a cell's fluid whenever its id changes, so it is
+	 * put back below.
+	 */
+	if (chunk != NULL && self->registry != NULL)
+	{
+		guint16 side;
+		guint16 side_state;
+
+		cur = lrg_voxel_chunk_get (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
+		if (cur != id)
+		{
+			gboolean holds = lrg_voxel_chunk_get_fluid (chunk, (guint) l[0], (guint) l[1], (guint) l[2],
+			                                            &side, &side_state);
+
+			if (holds && id == LRG_VOXEL_AIR)
+			{
+				id = side;
+				state = side_state;
+			}
+			else if (lrg_voxel_block_registry_is_fluid_passable (self->registry, id))
+			{
+				if (holds)
+				{
+					keep_fluid = side;
+					keep_state = side_state;
+				}
+				else if (lrg_voxel_block_registry_is_fluid (self->registry, cur))
+				{
+					keep_fluid = cur;
+					keep_state = lrg_voxel_chunk_get_state (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
+				}
+			}
+		}
+	}
 	if (chunk == NULL)
 	{
 		if (id == LRG_VOXEL_AIR || !lrg_voxel_chunk_coord_is_valid (c[0], c[1], c[2]))
@@ -680,6 +748,8 @@ lrg_voxel_world_set_voxel_full (LrgVoxelWorld *self,
 		remember_pristine (self, lrg_voxel_chunk_key (c[0], c[1], c[2]), chunk);
 	}
 	lrg_voxel_chunk_set_full (chunk, (guint) l[0], (guint) l[1], (guint) l[2], id, state);
+	if (keep_fluid != LRG_VOXEL_AIR)
+		lrg_voxel_chunk_set_fluid (chunk, (guint) l[0], (guint) l[1], (guint) l[2], keep_fluid, keep_state);
 
 	self->edit_count++;
 	set_add (self->modified, lrg_voxel_chunk_key (c[0], c[1], c[2]));
@@ -694,7 +764,8 @@ lrg_voxel_world_set_voxel_full (LrgVoxelWorld *self,
 	 * only changes how this voxel is drawn, except a fluid's (0.26): its
 	 * level shapes the surface corners its neighbours share, so a level
 	 * change at a chunk's edge re-meshes the chunk next to it too */
-	if (cur != id || (self->registry != NULL && lrg_voxel_block_registry_is_fluid (self->registry, id)))
+	if (cur != id || keep_fluid != LRG_VOXEL_AIR ||
+	    (self->registry != NULL && lrg_voxel_block_registry_is_fluid (self->registry, id)))
 		notify_cell (self, c[0], c[1], c[2], l[0], l[1], l[2]);
 	else
 		notify_change (self, c[0], c[1], c[2]);
@@ -753,6 +824,191 @@ lrg_voxel_world_set_state (LrgVoxelWorld *self,
 	old = lrg_voxel_chunk_get_state (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
 	lrg_voxel_world_set_voxel_full (self, x, y, z, id, state);
 	return old;
+}
+
+gboolean
+lrg_voxel_world_get_fluid (LrgVoxelWorld *self,
+                           gint           x,
+                           gint           y,
+                           gint           z,
+                           guint16       *out_id,
+                           guint16       *out_state)
+{
+	LrgVoxelChunk *chunk;
+	guint16 id;
+	gint c[3];
+	gint l[3];
+
+	if (out_id != NULL)
+		*out_id = LRG_VOXEL_AIR;
+	if (out_state != NULL)
+		*out_state = 0;
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (self), FALSE);
+
+	chunk = chunk_at (self, x, y, z, c, l);
+	if (chunk == NULL)
+		return FALSE;
+	id = lrg_voxel_chunk_get (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
+	if (id == LRG_VOXEL_AIR)
+		return FALSE;
+	/* a fluid block is its own fluid */
+	if (self->registry != NULL && lrg_voxel_block_registry_is_fluid (self->registry, id))
+	{
+		if (out_id != NULL)
+			*out_id = id;
+		if (out_state != NULL)
+			*out_state = lrg_voxel_chunk_get_state (chunk, (guint) l[0], (guint) l[1], (guint) l[2]);
+		return TRUE;
+	}
+	/* else a waterlogged cell keeps it beside its block */
+	return lrg_voxel_chunk_get_fluid (chunk, (guint) l[0], (guint) l[1], (guint) l[2], out_id, out_state);
+}
+
+gboolean
+lrg_voxel_world_set_fluid (LrgVoxelWorld *self,
+                           gint           x,
+                           gint           y,
+                           gint           z,
+                           guint16        fluid,
+                           guint16        state)
+{
+	LrgVoxelChunk *chunk;
+	guint16 cur;
+	guint16 old_fluid;
+	guint16 old_state;
+	gint c[3];
+	gint l[3];
+
+	g_return_val_if_fail (LRG_IS_VOXEL_WORLD (self), FALSE);
+
+	if (fluid == LRG_VOXEL_AIR)
+		state = 0;
+	else if (self->registry == NULL || !lrg_voxel_block_registry_is_fluid (self->registry, fluid))
+		return FALSE;
+	chunk = chunk_at (self, x, y, z, c, l);
+	cur = (chunk != NULL) ? lrg_voxel_chunk_get (chunk, (guint) l[0], (guint) l[1], (guint) l[2])
+	                      : LRG_VOXEL_AIR;
+
+	/* an open cell: the fluid is the voxel */
+	if (cur == LRG_VOXEL_AIR || lrg_voxel_block_registry_is_fluid (self->registry, cur))
+	{
+		if (chunk == NULL && fluid != LRG_VOXEL_AIR && !lrg_voxel_chunk_coord_is_valid (c[0], c[1], c[2]))
+			return FALSE;
+		lrg_voxel_world_set_voxel_full (self, x, y, z, fluid, state);
+		return TRUE;
+	}
+	if (!lrg_voxel_block_registry_is_fluid_passable (self->registry, cur))
+		return FALSE;
+
+	/* a box block's cell: the side store */
+	lrg_voxel_chunk_get_fluid (chunk, (guint) l[0], (guint) l[1], (guint) l[2], &old_fluid, &old_state);
+	if (old_fluid == fluid && old_state == state)
+		return TRUE;
+	remember_pristine (self, lrg_voxel_chunk_key (c[0], c[1], c[2]), chunk);
+	lrg_voxel_chunk_set_fluid (chunk, (guint) l[0], (guint) l[1], (guint) l[2], fluid, state);
+	self->edit_count++;
+	set_add (self->modified, lrg_voxel_chunk_key (c[0], c[1], c[2]));
+	if (old_fluid != fluid && g_signal_has_handler_pending (self, signals[SIGNAL_VOXEL_FLUID_CHANGED], 0, TRUE))
+		g_signal_emit (self, signals[SIGNAL_VOXEL_FLUID_CHANGED], 0, x, y, z, (guint) old_fluid, (guint) fluid);
+	/* the surface's corners are shared with the neighbours */
+	notify_cell (self, c[0], c[1], c[2], l[0], l[1], l[2]);
+	return TRUE;
+}
+
+/* lrg_voxel_world_copy_fluids:
+ * Internal (0.32): the fluid of every cell of a box, x fastest, in new
+ * arrays: the fluid block ids and states where the voxel is a fluid
+ * (taken from @ids, the box's ids, and @states, its states, or 0
+ * without), and the waterlogged fluids of box blocks. Returns FALSE and
+ * NULLs when no chunk in the box has a waterlogged cell: the caller
+ * then reads fluid from the ids and states as before. */
+gboolean
+lrg_voxel_world_copy_fluids (LrgVoxelWorld *self,
+                             gint           x0,
+                             gint           y0,
+                             gint           z0,
+                             guint          size_x,
+                             guint          size_y,
+                             guint          size_z,
+                             const guint16 *ids,
+                             const guint16 *states,
+                             guint16      **out_ids_ptr,
+                             guint16      **out_states_ptr)
+{
+	guint16 *out_ids;
+	guint16 *out_states;
+	gboolean any = FALSE;
+	gsize    n = (gsize) size_x * size_y * size_z;
+	gint cx0;
+	gint cy0;
+	gint cz0;
+	gint cx1;
+	gint cy1;
+	gint cz1;
+	gint cx;
+	gint cy;
+	gint cz;
+	gsize i;
+
+	*out_ids_ptr = NULL;
+	*out_states_ptr = NULL;
+	if (n == 0)
+		return FALSE;
+	lrg_voxel_world_to_chunk (x0, y0, z0, &cx0, &cy0, &cz0, NULL, NULL, NULL);
+	lrg_voxel_world_to_chunk (x0 + (gint) size_x - 1, y0 + (gint) size_y - 1,
+	                          z0 + (gint) size_z - 1, &cx1, &cy1, &cz1, NULL, NULL, NULL);
+	for (cz = cz0; cz <= cz1 && !any; cz++)
+		for (cy = cy0; cy <= cy1 && !any; cy++)
+			for (cx = cx0; cx <= cx1 && !any; cx++)
+			{
+				LrgVoxelChunk *chunk = lrg_voxel_world_get_chunk (self, cx, cy, cz);
+
+				any = chunk != NULL && lrg_voxel_chunk_get_fluid_count (chunk) > 0;
+			}
+	if (!any)
+		return FALSE;
+	out_ids = *out_ids_ptr = g_new (guint16, n);
+	out_states = *out_states_ptr = g_new (guint16, n);
+
+	/* the fluid blocks first */
+	for (i = 0; i < n; i++)
+	{
+		gboolean is_fluid = ids[i] != LRG_VOXEL_AIR && self->registry != NULL &&
+		                    lrg_voxel_block_registry_is_fluid (self->registry, ids[i]);
+
+		out_ids[i] = is_fluid ? ids[i] : LRG_VOXEL_AIR;
+		out_states[i] = (is_fluid && states != NULL) ? states[i] : 0;
+	}
+	/* then the waterlogged cells inside the box */
+	for (cz = cz0; cz <= cz1; cz++)
+		for (cy = cy0; cy <= cy1; cy++)
+			for (cx = cx0; cx <= cx1; cx++)
+			{
+				LrgVoxelChunk *chunk = lrg_voxel_world_get_chunk (self, cx, cy, cz);
+				const guint16 *f;
+				guint          count;
+				guint          k;
+
+				if (chunk == NULL)
+					continue;
+				f = lrg_voxel_chunk_peek_fluids (chunk, &count);
+				for (k = 0; k < count; k++)
+				{
+					guint idx = f[k * 3];
+					gint  x = cx * LRG_VOXEL_CHUNK_SIZE + (gint) (idx & LRG_VOXEL_CHUNK_MASK);
+					gint  y = cy * LRG_VOXEL_CHUNK_SIZE + (gint) ((idx >> 5) & LRG_VOXEL_CHUNK_MASK);
+					gint  z = cz * LRG_VOXEL_CHUNK_SIZE + (gint) (idx >> 10);
+					gsize o;
+
+					if (x < x0 || y < y0 || z < z0 || x >= x0 + (gint) size_x ||
+					    y >= y0 + (gint) size_y || z >= z0 + (gint) size_z)
+						continue;
+					o = (gsize) (x - x0) + (gsize) size_x * ((gsize) (y - y0) + (gsize) size_y * (gsize) (z - z0));
+					out_ids[o] = f[k * 3 + 1];
+					out_states[o] = f[k * 3 + 2];
+				}
+			}
+	return TRUE;
 }
 
 gboolean

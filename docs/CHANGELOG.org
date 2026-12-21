@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-20T21:00:00-05:00
+#+updated: 2026-12-20T22:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,20 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.32.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-32-0
+:END:
+Fluids share cells with box blocks ([[file:modules/voxel/fluids.org::#voxel-fluids-waterlogged][waterlogged cells]]): water flows through a row of fence posts, fills the space under a table, stands around a lamp post in a pond and keeps a slab on a lake's floor wet.
+
+- *Registry*: =lrg_voxel_block_registry_set_fluid_passable()= / =is_fluid_passable()=: box blocks hold fluid by default unless a collision box fills the cell; cubes, crosses and fluids never. YAML =fluid-passable: true|false= (only with =boxes:=; an error elsewhere); =to_data()= and the checksum include it only where set.
+- *Chunks*: a sparse side store of (cell, fluid id, fluid state): =lrg_voxel_chunk_get_fluid()=, =set_fluid()=, =get_fluid_count()=. A new id drops a cell's fluid; =copy()=, =equal()=, =checksum()= and =remap_ids()= carry it. *Format*: chunk bytes version 3 (flag bit 3, a fluid section last) only for chunks that hold any; others keep their version 1/2 bytes and checksums, and 0.31 region files and saves load with no waterlogged cells. The region format is unchanged (its records are chunk bytes).
+- *World*: =lrg_voxel_world_get_fluid()= / =set_fluid()= read and write a cell's fluid wherever it is kept; =set_voxel_full()= keeps the fluid when a fluid-passable box block is placed into it or over another waterlogged one and leaves it as a fluid block when the block is broken (air over it); new signal =LrgVoxelWorld::voxel-fluid-changed=.
+- *Simulation*: =LrgVoxelFluidSim= treats a fluid-passable box block's cell as open or fluid (falling, pressure, spreading, levelling through it) and writes such cells with =set_fluid()=; waterlogged cells do not react or swap layers. =LrgVoxelFluidChange= gains =block= (the box block of a waterlogged cell, else air; then the ids and states are the fluid's): an ABI change of the struct, and initializers listing every field need the new one. =count_fluid()=, =lrg_voxel_fluid_sample_box()= and =lrg_voxel_fluid_at_point()= see waterlogged fluid.
+- *Mesher*: draws the fluid of waterlogged cells (the box block's faces as usual), with no face between fluid on both sides of a boundary; emitters too. *Effects*: =LrgVoxelFluidFx= droplets land on waterlogged surfaces, and on box blocks only where their collision boxes are. *Lighting*: a waterlogged cell takes the larger opacity and brighter emission of block and fluid, relit on =voxel-fluid-changed= (also on the light thread).
+- *Not yet*: destruction snapshots do not carry waterlogged fluids (a restored cell comes back dry; air restored over a waterlogged block clears its fluid), low-detail meshes leave them out with the box blocks, and navigation still treats collidable box blocks as solid.
+- *Tests*: =tests/test-voxel-fluid-box-cells.c= (10 cases); =check-api-coverage= covers 0.32.
 
 ** 0.31.0
 :PROPERTIES:

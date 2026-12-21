@@ -111,6 +111,8 @@ Each record:
 
 A record's bytes are a zlib stream (=GZlibCompressor=, level 6) of the chunk's [[file:chunk.org::#voxel-chunk-bytes][byte format]] without the light channel. Records are written in local-index order, so the same content always produces the same file.
 
+Waterlogged cells (0.32) travel inside the records: a chunk holding any is a version 3 chunk (its fluid section after the states), every other chunk keeps the bytes it had, so the region format itself keeps its versions and 0.31 region files load with no waterlogged cells. A remapped region renumbers the waterlogged fluids with the blocks. The largest version 3 chunk (16-bit ids and states, density, every cell waterlogged) is about 480 KiB, under the record limit.
+
 ** Damage
 :PROPERTIES:
 :CUSTOM_ID: voxel-region-damage

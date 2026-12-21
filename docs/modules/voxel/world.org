@@ -11,7 +11,7 @@
 - *Headers* - =voxel/lrg-voxel-world.h=, =voxel/lrg-voxel-source.h=, =voxel/lrg-voxel-types.h=
 - *Type* - final =GObject=, implements =LrgVoxelSource=
 - *Properties* - =registry= (=LrgVoxelBlockRegistry=), =voxel-size= (float, default 1)
-- *Signals* - =chunk-changed=, =chunk-loaded=, =chunk-unloaded= (each =(gint cx, gint cy, gint cz)=), =voxel-changed= and (0.19) =voxel-state-changed= (each =(gint x, gint y, gint z, guint old, guint new)=)
+- *Signals* - =chunk-changed=, =chunk-loaded=, =chunk-unloaded= (each =(gint cx, gint cy, gint cz)=), =voxel-changed=, (0.19) =voxel-state-changed= and (0.32) =voxel-fluid-changed= (each =(gint x, gint y, gint z, guint old, guint new)=)
 - *Since* - 0.15
 
 ** Coordinates
@@ -72,6 +72,7 @@ Large edits would emit thousands of signals. =lrg_voxel_world_begin_batch()= / =
 :END:
 - =voxel-changed= (x, y, z, old id, new id) is emitted by =lrg_voxel_world_set_voxel()= for every cell whose id changes, only when a handler is connected (so bulk writes cost nothing otherwise). =LrgVoxelLighting= uses it to relight edits incrementally. Chunk-wide writes (=set_chunk=, loading) emit =chunk-loaded= instead.
 - =voxel-state-changed= (x, y, z, old state, new state), since 0.19, is its block-state counterpart: emitted by =set_state=, =set_voxel_full= and by =set_voxel= when it resets a state, after =voxel-changed= when both changed, only when connected. A state-only change marks its chunk dirty and modified and reports =chunk-changed= for that chunk alone: a state changes how a voxel is drawn (registry variants), never culling, occlusion or light.
+- =voxel-fluid-changed= (x, y, z, old fluid, new fluid), since 0.32, fires when =lrg_voxel_world_set_fluid()= changes the fluid id of a [[file:fluids.org::#voxel-fluids-waterlogged][waterlogged cell]] (a box block sharing its cell with a fluid), only when connected. =lrg_voxel_world_get_fluid()= / =set_fluid()= read and write a cell's fluid wherever it is kept, and =set_voxel_full()= keeps the fluid of a cell when a fluid-passable box block is placed in it and leaves it behind when that block is broken.
 - *Dirty* means "re-mesh me". Renderers call =lrg_voxel_world_take_dirty_chunks()= once a frame (it returns and clears the set); =lrg_voxel_world_mark_dirty()= forces a chunk (after relighting it, say); =lrg_voxel_world_is_chunk_dirty()= asks.
 - *Modified* means "differs from what generation would produce, save me". Edits set it, =insert_chunk= clears it. =lrg_voxel_world_get_modified_chunks()= lists them, =lrg_voxel_world_is_chunk_modified()= asks, =lrg_voxel_world_set_chunk_modified()= sets or clears it (savers clear it; a loader that restores a saved chunk sets it so the chunk keeps being saved). =lrg_voxel_region_store_save_world()= does all of this.
 

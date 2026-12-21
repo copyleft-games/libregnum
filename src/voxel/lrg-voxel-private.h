@@ -33,6 +33,14 @@ G_GNUC_INTERNAL
 const guint8 *
 lrg_voxel_chunk_peek_density_data (LrgVoxelChunk *self);
 
+/* The waterlogged cells of @self (0.32) as (index, fluid id, fluid
+ * state) triples sorted by index, or NULL (and 0) when there are none;
+ * valid until the chunk changes. */
+G_GNUC_INTERNAL
+const guint16 *
+lrg_voxel_chunk_peek_fluids (LrgVoxelChunk *self,
+                             guint         *out_count);
+
 /* One block's definition, as meshers and lighting read it in bulk. */
 typedef struct
 {
@@ -57,7 +65,37 @@ typedef struct
 	guint8              n_collision_boxes; /* 0.31: own collision boxes (0: the render boxes) */
 	LrgVoxelBox        *boxes;          /* 0.31: owned, n_boxes, authored facing north */
 	LrgVoxelBox        *collision_boxes; /* 0.31: owned, or NULL */
+	guint8              fluid_passable;  /* 0.32: 0 automatic, 1 holds fluid, 2 stays dry */
 } LrgVoxelBlockEntry;
+
+/* fluid_passable values */
+#define LRG_VOXEL_FLUID_PASSABLE_AUTO (0)
+#define LRG_VOXEL_FLUID_PASSABLE_ON   (1)
+#define LRG_VOXEL_FLUID_PASSABLE_OFF  (2)
+
+/* Whether a cell holding a block of entry @e may also hold fluid (0.32,
+ * waterlogging): only box blocks, as set, else unless one of their
+ * collision boxes fills the cell (a box filling the cell fills it at
+ * every facing too). */
+static inline gboolean
+lrg_voxel_block_entry_fluid_passable (const LrgVoxelBlockEntry *e)
+{
+	const LrgVoxelBox *b;
+	guint              n;
+	guint              i;
+
+	if (e->shape != LRG_VOXEL_SHAPE_BOXES || e->n_boxes == 0 || e->fluid)
+		return FALSE;
+	if (e->fluid_passable != LRG_VOXEL_FLUID_PASSABLE_AUTO)
+		return e->fluid_passable == LRG_VOXEL_FLUID_PASSABLE_ON;
+	b = (e->collision_boxes != NULL) ? e->collision_boxes : e->boxes;
+	n = (e->collision_boxes != NULL) ? e->n_collision_boxes : e->n_boxes;
+	for (i = 0; i < n; i++)
+		if (b[i].min[0] <= 0.0f && b[i].min[1] <= 0.0f && b[i].min[2] <= 0.0f &&
+		    b[i].max[0] >= 1.0f && b[i].max[1] >= 1.0f && b[i].max[2] >= 1.0f)
+			return FALSE;
+	return TRUE;
+}
 
 /* The facing (0..3) a voxel of entry @e in @state is drawn with. */
 static inline guint
@@ -133,6 +171,25 @@ lrg_voxel_world_copy_states (struct _LrgVoxelWorld *world,
                              guint                  size_y,
                              guint                  size_z,
                              guint16               *out_states);
+
+/* The fluid of every cell of a box of an LrgVoxelWorld (0.32), x
+ * fastest, in new arrays: fluid blocks (from @ids and @states, the box's
+ * ids and states; @states may be NULL) and the fluids of waterlogged box
+ * blocks. Returns FALSE, setting both to NULL, when no chunk in the box
+ * has a waterlogged cell. */
+G_GNUC_INTERNAL
+gboolean
+lrg_voxel_world_copy_fluids (struct _LrgVoxelWorld *world,
+                             gint                   x0,
+                             gint                   y0,
+                             gint                   z0,
+                             guint                  size_x,
+                             guint                  size_y,
+                             guint                  size_z,
+                             const guint16         *ids,
+                             const guint16         *states,
+                             guint16              **out_ids,
+                             guint16              **out_states);
 
 /* How many chunks are marked dirty (without taking them). */
 G_GNUC_INTERNAL
