@@ -326,7 +326,7 @@ static const gint face_dir[6][3] = {
 /* connectivity:
  * Which faces of a chunk see each other through it: bit (a * 6 + b) is
  * set when an open cell region touches face a and face b. A cell is
- * closed when its block is opaque, not smooth and not a cross (exactly
+ * closed when its block is opaque, not smooth and a cube (exactly
  * what hides a neighbour's face). A flood fill over the open cells; a uniform chunk is
  * all open or all closed at once. Any thread: reads the chunk and the
  * block table only. */
@@ -348,7 +348,7 @@ connectivity (LrgVoxelChunk            *chunk,
 	if (lrg_voxel_chunk_is_uniform (chunk, &uniform))
 	{
 		gboolean closed = uniform < n_blocks && blocks[uniform].mode == LRG_VOXEL_RENDER_OPAQUE &&
-		                  !blocks[uniform].smooth && blocks[uniform].shape != LRG_VOXEL_SHAPE_CROSS;
+		                  !blocks[uniform].smooth && blocks[uniform].shape == LRG_VOXEL_SHAPE_CUBE;
 
 		return closed ? 0 : CONN_ALL;
 	}
@@ -358,7 +358,7 @@ connectivity (LrgVoxelChunk            *chunk,
 	seen = g_new0 (guint8, LRG_VOXEL_CHUNK_VOLUME);
 	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
 		seen[i] = (ids[i] < n_blocks && blocks[ids[i]].mode == LRG_VOXEL_RENDER_OPAQUE && !blocks[ids[i]].smooth &&
-		           blocks[ids[i]].shape != LRG_VOXEL_SHAPE_CROSS) ? 1 : 0;
+		           blocks[ids[i]].shape == LRG_VOXEL_SHAPE_CUBE) ? 1 : 0;
 	stack = g_new (guint32, LRG_VOXEL_CHUNK_VOLUME);
 	for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
 	{
@@ -535,13 +535,14 @@ mesh_lod (LrgVoxelMesher   *mesher,
 	lrg_voxel_chunk_copy_ids (chunk, ids);
 
 	/* 0.23: plants (cross blocks) are too thin to survive downsampling:
-	 * they become air instead of growing into cubes */
+	 * they become air instead of growing into cubes; so do box blocks
+	 * (0.31: posts, lamps, rails) */
 	blocks = lrg_voxel_block_registry_peek_entries (lrg_voxel_mesher_get_registry (mesher), &n_blocks);
 	for (i = 0; i < n_blocks && !crosses; i++)
-		crosses = blocks[i].shape == LRG_VOXEL_SHAPE_CROSS;
+		crosses = blocks[i].shape != LRG_VOXEL_SHAPE_CUBE;
 	if (crosses)
 		for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
-			if (ids[i] < n_blocks && blocks[ids[i]].shape == LRG_VOXEL_SHAPE_CROSS)
+			if (ids[i] < n_blocks && blocks[ids[i]].shape != LRG_VOXEL_SHAPE_CUBE)
 				ids[i] = LRG_VOXEL_AIR;
 	coarse = lrg_voxel_volume_downsample (full, factor);
 	lrg_voxel_mesher_mesh_volume (mesher, coarse, opaque, transparent);

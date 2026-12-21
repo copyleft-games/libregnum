@@ -30,8 +30,13 @@
  * Solid masks
  * ========================================================================== */
 
+/* What a block id collides with (collidable_table()). */
+#define SOLID_NONE   (0)   /* nothing: air, not collidable, unknown */
+#define SOLID_CELL   (1)   /* the whole cell */
+#define SOLID_BOXES  (2)   /* 0.31: its collision boxes, turned by its facing */
+
 /* collidable_table:
- * One flag per block id: whether the block collides. */
+ * One entry per block id: SOLID_NONE, SOLID_CELL or SOLID_BOXES. */
 static guint8 *
 collidable_table (LrgVoxelWorld *world,
                   guint         *out_count)
@@ -44,17 +49,58 @@ collidable_table (LrgVoxelWorld *world,
 	e = lrg_voxel_block_registry_peek_entries (lrg_voxel_world_get_registry (world), &n);
 	t = g_new0 (guint8, MAX (n, 1u));
 	for (i = 1; i < n; i++)
-		t[i] = e[i].collidable ? 1 : 0;
+	{
+		if (!e[i].collidable)
+			t[i] = SOLID_NONE;
+		else
+			t[i] = (e[i].shape == LRG_VOXEL_SHAPE_BOXES) ? SOLID_BOXES : SOLID_CELL;
+	}
 	*out_count = n;
 	return t;
 }
 
+/* id_kind:
+ * What voxel @id collides with. */
+static inline guint8
+id_kind (const guint8 *table,
+         guint         n,
+         guint16       id)
+{
+	return (id != 0 && id < n) ? table[id] : SOLID_NONE;
+}
+
+/* id_solid:
+ * Whether @id fills its whole cell for collision (box blocks do not:
+ * they are handled box by box). */
 static inline gboolean
 id_solid (const guint8 *table,
           guint         n,
           guint16       id)
 {
-	return id != 0 && id < n && table[id];
+	return id_kind (table, n, id) == SOLID_CELL;
+}
+
+/* cell_boxes:
+ * The collision boxes of the box block at world cell (@x, @y, @z)
+ * (holding @id) turned by its facing, into @out; returns the count. */
+static guint
+cell_boxes (LrgVoxelWorld *world,
+            gint           x,
+            gint           y,
+            gint           z,
+            guint16        id,
+            LrgVoxelBox   *out)
+{
+	const LrgVoxelBlockEntry *e;
+	guint n = 0;
+
+	e = lrg_voxel_block_registry_peek_entries (lrg_voxel_world_get_registry (world), &n);
+	if (id >= n)
+		return 0;
+	e = &e[id];
+	return lrg_voxel_block_entry_boxes (e,
+	                                    e->facing ? lrg_voxel_block_entry_facing (e, lrg_voxel_world_get_state (world, x, y, z)) : 0,
+	                                    TRUE, out);
 }
 
 /* fill_padded:
@@ -253,6 +299,58 @@ lrg_voxel_world_build_collision_triangles (LrgVoxelWorld *world,
 					}
 			}
 	}
+
+	/* 0.31: box blocks are left out of the greedy mask above; each of
+	 * their (turned) collision boxes becomes a closed box of six quads */
+	{
+		LrgVoxelChunk *chunk = lrg_voxel_world_get_chunk (world, cx, cy, cz);
+		gboolean       any = FALSE;
+		guint          i;
+
+		for (i = 1; i < n && !any; i++)
+			any = table[i] == SOLID_BOXES;
+		if (any && chunk != NULL)
+		{
+			g_autofree guint16 *ids = g_new (guint16, CS * CS * CS);
+			gint x;
+			gint y;
+			gint z;
+
+			lrg_voxel_chunk_copy_ids (chunk, ids);
+			for (z = 0; z < CS; z++)
+				for (y = 0; y < CS; y++)
+					for (x = 0; x < CS; x++)
+					{
+						guint16     id = ids[x + CS * (y + CS * z)];
+						LrgVoxelBox bx[LRG_VOXEL_BOX_MAX];
+						gfloat      cell[3];
+						guint       nb;
+						guint       k;
+
+						if (id_kind (table, n, id) != SOLID_BOXES)
+							continue;
+						nb = cell_boxes (world, cx * CS + x, cy * CS + y, cz * CS + z, id, bx);
+						cell[0] = (gfloat) x;
+						cell[1] = (gfloat) y;
+						cell[2] = (gfloat) z;
+						for (k = 0; k < nb; k++)
+							for (a = 0; a < 3; a++)
+							{
+								guint ua = (a + 1) % 3;
+								guint va = (a + 2) % 3;
+								gfloat u0 = cell[ua] + bx[k].min[ua];
+								gfloat u1 = cell[ua] + bx[k].max[ua];
+								gfloat v0 = cell[va] + bx[k].min[va];
+								gfloat v1 = cell[va] + bx[k].max[va];
+
+								emit_quad (out_vertices, a, ua, va, cell[a] + bx[k].max[a], u0, u1, v0, v1,
+								           TRUE, scale, origin);
+								emit_quad (out_vertices, a, ua, va, cell[a] + bx[k].min[a], u0, u1, v0, v1,
+								           FALSE, scale, origin);
+							}
+					}
+		}
+	}
 	return (out_vertices->len - before) / 9;
 }
 
@@ -274,17 +372,54 @@ typedef struct
 	guint          n;
 } Grid;
 
-static inline gboolean
-grid_solid (const Grid *g,
-            gint        x,
-            gint        y,
-            gint        z)
+/* grid_obstacles:
+ * What the cell (@x, @y, @z) collides with, as boxes in world voxel
+ * units in @out (room for LRG_VOXEL_BOX_MAX): the whole cell for a solid
+ * cell, the turned collision boxes for a box block (0.31), nothing
+ * otherwise. Returns the count. */
+static guint
+grid_obstacles (const Grid *g,
+                gint        x,
+                gint        y,
+                gint        z,
+                gdouble     out[][6])
 {
-	return id_solid (g->table, g->n, lrg_voxel_world_get_voxel (g->world, x, y, z));
+	guint16     id = lrg_voxel_world_get_voxel (g->world, x, y, z);
+	guint8      kind = id_kind (g->table, g->n, id);
+	LrgVoxelBox bx[LRG_VOXEL_BOX_MAX];
+	guint       nb;
+	guint       k;
+
+	if (kind == SOLID_NONE)
+		return 0;
+	if (kind == SOLID_CELL)
+	{
+		out[0][0] = (gdouble) x;
+		out[0][1] = (gdouble) y;
+		out[0][2] = (gdouble) z;
+		out[0][3] = (gdouble) x + 1.0;
+		out[0][4] = (gdouble) y + 1.0;
+		out[0][5] = (gdouble) z + 1.0;
+		return 1;
+	}
+	nb = cell_boxes (g->world, x, y, z, id, bx);
+	for (k = 0; k < nb; k++)
+	{
+		out[k][0] = (gdouble) x + (gdouble) bx[k].min[0];
+		out[k][1] = (gdouble) y + (gdouble) bx[k].min[1];
+		out[k][2] = (gdouble) z + (gdouble) bx[k].min[2];
+		out[k][3] = (gdouble) x + (gdouble) bx[k].max[0];
+		out[k][4] = (gdouble) y + (gdouble) bx[k].max[1];
+		out[k][5] = (gdouble) z + (gdouble) bx[k].max[2];
+	}
+	return nb;
 }
 
 /* box_clear:
- * Whether the box [mn, mx) (voxel units) overlaps no solid cell. */
+ * Whether the box [mn, mx) (voxel units) overlaps nothing solid: no
+ * solid cell and (0.31) no collision box of a box block. Like the cell
+ * test, the box is shrunk by half a MOVE_GAP, so a box resting against
+ * an obstacle is clear. */
 static gboolean
 box_clear (const Grid    *g,
            const gdouble *mn,
@@ -305,15 +440,36 @@ box_clear (const Grid    *g,
 	for (z = lo[2]; z <= hi[2]; z++)
 		for (y = lo[1]; y <= hi[1]; y++)
 			for (x = lo[0]; x <= hi[0]; x++)
-				if (grid_solid (g, x, y, z))
-					return FALSE;
+			{
+				gdouble ob[LRG_VOXEL_BOX_MAX][6];
+				guint   no = grid_obstacles (g, x, y, z, ob);
+				guint   k;
+
+				for (k = 0; k < no; k++)
+				{
+					gboolean overlap = TRUE;
+
+					for (a = 0; a < 3 && overlap; a++)
+						overlap = mn[a] + MOVE_GAP * 0.5 < ob[k][3 + a] && mx[a] - MOVE_GAP * 0.5 > ob[k][a];
+					if (overlap)
+						return FALSE;
+				}
+			}
 	return TRUE;
 }
 
 /* sweep_axis:
  * Moves the box along axis @a by up to @d (voxel units), stopping
- * MOVE_GAP short of the first solid cell it would enter. Returns the
- * distance moved; *blocked says whether it stopped early. */
+ * MOVE_GAP short of the first solid cell it would enter, or (0.31) of
+ * the first collision box of a box block ahead of it. Returns the
+ * distance moved; *blocked says whether it stopped early.
+ *
+ * Cells are walked layer by layer, nearest first. Whole cells count
+ * from the first layer the leading face enters (a cell the box already
+ * overlaps does not hold it, as before 0.31); box blocks also count in
+ * the layer the leading face is in, since their boxes may lie ahead
+ * inside it, and only boxes whose near side is at or ahead of the
+ * leading face stop the box (one it already overlaps does not). */
 static gdouble
 sweep_axis (const Grid *g,
             gdouble    *mn,
@@ -353,31 +509,65 @@ sweep_axis (const Grid *g,
 		last = (gint) floor (mn[a] + d);
 		step = -1;
 	}
-	for (layer = first; (step > 0) ? layer <= last : layer >= last; layer += step)
+	for (layer = first - step; (step > 0) ? layer <= last : layer >= last; layer += step)
 	{
 		gint i;
 		gint j;
 		guint u = (a + 1) % 3;
 		guint v = (a + 2) % 3;
-		gboolean hit = FALSE;
 
-		for (i = lo[u]; i <= hi[u] && !hit; i++)
-			for (j = lo[v]; j <= hi[v] && !hit; j++)
+		/* nothing in this layer can be nearer than what already stopped us */
+		if (*blocked && ((step > 0) ? (gdouble) layer > mx[a] + allowed : (gdouble) (layer + 1) < mn[a] + allowed))
+			break;
+		for (i = lo[u]; i <= hi[u]; i++)
+			for (j = lo[v]; j <= hi[v]; j++)
 			{
-				gint c[3];
+				gdouble ob[LRG_VOXEL_BOX_MAX][6];
+				gint    c[3];
+				guint   no;
+				guint   k;
 
 				c[a] = layer;
 				c[u] = i;
 				c[v] = j;
-				hit = grid_solid (g, c[0], c[1], c[2]);
+				/* whole cells only from the first layer entered */
+				if (layer == first - step &&
+				    id_kind (g->table, g->n, lrg_voxel_world_get_voxel (g->world, c[0], c[1], c[2])) != SOLID_BOXES)
+					continue;
+				no = grid_obstacles (g, c[0], c[1], c[2], ob);
+				for (k = 0; k < no; k++)
+				{
+					gdouble lim;
+
+					/* the obstacle must overlap the cross-section */
+					if (!(mn[u] + MOVE_GAP * 0.5 < ob[k][3 + u] && mx[u] - MOVE_GAP * 0.5 > ob[k][u] &&
+					      mn[v] + MOVE_GAP * 0.5 < ob[k][3 + v] && mx[v] - MOVE_GAP * 0.5 > ob[k][v]))
+						continue;
+					if (step > 0)
+					{
+						/* ahead: its near side at or beyond the leading face */
+						if (ob[k][a] < mx[a] - MOVE_GAP * 0.5)
+							continue;
+						lim = MAX (ob[k][a] - MOVE_GAP - mx[a], 0.0);
+						if (lim < allowed)
+						{
+							allowed = lim;
+							*blocked = TRUE;
+						}
+					}
+					else
+					{
+						if (ob[k][3 + a] > mn[a] + MOVE_GAP * 0.5)
+							continue;
+						lim = MIN (ob[k][3 + a] + MOVE_GAP - mn[a], 0.0);
+						if (lim > allowed)
+						{
+							allowed = lim;
+							*blocked = TRUE;
+						}
+					}
+				}
 			}
-		if (hit)
-		{
-			allowed = (step > 0) ? MAX ((gdouble) layer - MOVE_GAP - mx[a], 0.0)
-			                     : MIN ((gdouble) (layer + 1) + MOVE_GAP - mn[a], 0.0);
-			*blocked = TRUE;
-			break;
-		}
 	}
 	mn[a] += allowed;
 	mx[a] += allowed;

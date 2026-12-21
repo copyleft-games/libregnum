@@ -215,16 +215,24 @@ GType lrg_voxel_render_mode_get_type (void) G_GNUC_CONST;
  *   mushrooms). A cross block never hides a neighbour's face, never
  *   darkens a neighbour's corners, is never merged, is open for
  *   visibility culling and is left out of level-of-detail meshes
+ * @LRG_VOXEL_SHAPE_BOXES: a few textured axis-aligned boxes inside the
+ *   cell (lamps, posts, tables, rails; since 0.31, see
+ *   lrg_voxel_block_registry_set_boxes()). A box block never hides or
+ *   darkens a neighbour's faces, is never merged, lets light through, is
+ *   open for visibility culling, is left out of level-of-detail meshes,
+ *   and collides and stops rays only where its boxes are
  *
- * The geometry the blocky mesher builds for a block. Collision and ray
- * casts do not look at the shape (they read the collidable flag).
+ * The geometry the blocky mesher builds for a block. Cubes and crosses
+ * collide and stop rays as whole cells (by the collidable flag); box
+ * blocks by their boxes.
  *
  * Since: 0.23
  */
 typedef enum
 {
 	LRG_VOXEL_SHAPE_CUBE = 0,
-	LRG_VOXEL_SHAPE_CROSS
+	LRG_VOXEL_SHAPE_CROSS,
+	LRG_VOXEL_SHAPE_BOXES
 } LrgVoxelShape;
 
 LRG_AVAILABLE_IN_ALL

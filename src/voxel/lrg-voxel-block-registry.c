@@ -35,14 +35,47 @@ struct _LrgVoxelBlockRegistry
 
 G_DEFINE_FINAL_TYPE (LrgVoxelBlockRegistry, lrg_voxel_block_registry, G_TYPE_OBJECT)
 
+G_DEFINE_BOXED_TYPE (LrgVoxelBox, lrg_voxel_box, lrg_voxel_box_copy, lrg_voxel_box_free)
+
+LrgVoxelBox *
+lrg_voxel_box_copy (const LrgVoxelBox *box)
+{
+	g_return_val_if_fail (box != NULL, NULL);
+
+	return g_memdup2 (box, sizeof (*box));
+}
+
+void
+lrg_voxel_box_free (LrgVoxelBox *box)
+{
+	g_free (box);
+}
+
 /* entry_clear:
- * GArray clear func for an entry. */
+ * GArray clear func for an entry: the name and (0.31) the boxes are
+ * owned by the entry. */
 static void
 entry_clear (gpointer data)
 {
 	LrgVoxelBlockEntry *e = data;
 
 	g_clear_pointer (&e->name, g_free);
+	g_clear_pointer (&e->boxes, g_free);
+	g_clear_pointer (&e->collision_boxes, g_free);
+}
+
+/* entry_dup_owned:
+ * After a struct copy of an entry, gives @e its own copies of what the
+ * entry owns (name and boxes), so the original and @e can be freed
+ * independently. */
+static void
+entry_dup_owned (LrgVoxelBlockEntry *e)
+{
+	e->name = g_strdup (e->name);
+	if (e->boxes != NULL)
+		e->boxes = g_memdup2 (e->boxes, sizeof (LrgVoxelBox) * e->n_boxes);
+	if (e->collision_boxes != NULL)
+		e->collision_boxes = g_memdup2 (e->collision_boxes, sizeof (LrgVoxelBox) * e->n_collision_boxes);
 }
 
 /* mode_defaults:
@@ -174,7 +207,7 @@ lrg_voxel_block_registry_copy (LrgVoxelBlockRegistry *self)
 	{
 		LrgVoxelBlockEntry e = g_array_index (self->entries, LrgVoxelBlockEntry, i);
 
-		e.name = g_strdup (e.name);
+		entry_dup_owned (&e);
 		g_array_append_val (copy->entries, e);
 		g_hash_table_insert (copy->by_name, g_strdup (e.name), GUINT_TO_POINTER (i + 1));
 	}
@@ -572,11 +605,25 @@ lrg_voxel_block_registry_set_shape (LrgVoxelBlockRegistry *self,
 	LrgVoxelBlockEntry *e;
 
 	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
-	g_return_if_fail (shape == LRG_VOXEL_SHAPE_CUBE || shape == LRG_VOXEL_SHAPE_CROSS);
+	g_return_if_fail (shape == LRG_VOXEL_SHAPE_CUBE || shape == LRG_VOXEL_SHAPE_CROSS ||
+	                  shape == LRG_VOXEL_SHAPE_BOXES);
 
 	e = get_entry (self, id);
 	if (e == NULL || id == LRG_VOXEL_AIR || e->shape == shape)
 		return;
+	if (shape == LRG_VOXEL_SHAPE_BOXES)
+	{
+		/* a box shape needs boxes: start with one filling the cell */
+		static const LrgVoxelBox full = { { 0.0f, 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, LRG_VOXEL_BOX_NO_TILE };
+
+		lrg_voxel_block_registry_set_boxes (self, id, &full, 1);
+		return;
+	}
+	/* leaving the box shape drops the boxes */
+	g_clear_pointer (&e->boxes, g_free);
+	g_clear_pointer (&e->collision_boxes, g_free);
+	e->n_boxes = 0;
+	e->n_collision_boxes = 0;
 	e->shape = shape;
 	self->revision++;
 }
@@ -709,6 +756,278 @@ lrg_voxel_block_registry_get_atlas (LrgVoxelBlockRegistry *self,
 	if (out_tiles_y != NULL)
 		*out_tiles_y = self->atlas_tiles_y;
 	return self->atlas_path;
+}
+
+/* ==========================================================================
+ * Box shapes (0.31)
+ * ========================================================================== */
+
+/* box_valid:
+ * Whether @b lies inside the cell, has min < max on every axis and a
+ * tile the meshers can draw. */
+static gboolean
+box_valid (const LrgVoxelBox *b)
+{
+	guint a;
+
+	for (a = 0; a < 3; a++)
+	{
+		if (!isfinite (b->min[a]) || !isfinite (b->max[a]))
+			return FALSE;
+		if (b->min[a] < 0.0f || b->max[a] > 1.0f || !(b->min[a] < b->max[a]))
+			return FALSE;
+	}
+	return b->tile == LRG_VOXEL_BOX_NO_TILE || (b->tile >= 0 && b->tile < (gint) LRG_VOXEL_BLOCK_NO_TILE);
+}
+
+/* boxes_valid:
+ * box_valid() for every one of @n boxes (and a sane count). */
+static gboolean
+boxes_valid (const LrgVoxelBox *boxes,
+             guint              n)
+{
+	guint i;
+
+	if (n > LRG_VOXEL_BOX_MAX || (n > 0 && boxes == NULL))
+		return FALSE;
+	for (i = 0; i < n; i++)
+		if (!box_valid (&boxes[i]))
+			return FALSE;
+	return TRUE;
+}
+
+/* boxes_equal:
+ * Whether two box lists hold the same boxes. */
+static gboolean
+boxes_equal (const LrgVoxelBox *a,
+             guint              na,
+             const LrgVoxelBox *b,
+             guint              nb)
+{
+	return na == nb && (na == 0 || memcmp (a, b, sizeof (LrgVoxelBox) * na) == 0);
+}
+
+void
+lrg_voxel_box_rotate (const LrgVoxelBox *in,
+                      guint              facing,
+                      LrgVoxelBox       *out)
+{
+	LrgVoxelBox r = *in;
+
+	/*
+	 * Facings turn clockwise seen from above (+X east, +Z south): the
+	 * north side (-Z) goes east (+X) at facing 1. A point (x, z) of the
+	 * cell moves to (1 - z, x) per quarter turn; the corners of a box
+	 * then swap which is min and which is max on the turned axes.
+	 */
+	switch (facing & 3u)
+	{
+	case 1:
+		r.min[0] = 1.0f - in->max[2];
+		r.max[0] = 1.0f - in->min[2];
+		r.min[2] = in->min[0];
+		r.max[2] = in->max[0];
+		break;
+	case 2:
+		r.min[0] = 1.0f - in->max[0];
+		r.max[0] = 1.0f - in->min[0];
+		r.min[2] = 1.0f - in->max[2];
+		r.max[2] = 1.0f - in->min[2];
+		break;
+	case 3:
+		r.min[0] = in->min[2];
+		r.max[0] = in->max[2];
+		r.min[2] = 1.0f - in->max[0];
+		r.max[2] = 1.0f - in->min[0];
+		break;
+	default:
+		break;
+	}
+	*out = r;
+}
+
+guint
+lrg_voxel_block_entry_boxes (const LrgVoxelBlockEntry *e,
+                             guint                     facing,
+                             gboolean                  collision,
+                             LrgVoxelBox              *out)
+{
+	const LrgVoxelBox *src;
+	guint              n;
+	guint              i;
+
+	if (e->shape != LRG_VOXEL_SHAPE_BOXES || e->n_boxes == 0)
+		return 0;
+	if (collision && e->collision_boxes != NULL)
+	{
+		src = e->collision_boxes;
+		n = e->n_collision_boxes;
+	}
+	else
+	{
+		src = e->boxes;
+		n = e->n_boxes;
+	}
+	for (i = 0; i < n; i++)
+		lrg_voxel_box_rotate (&src[i], facing, &out[i]);
+	return n;
+}
+
+void
+lrg_voxel_block_registry_set_boxes (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    const LrgVoxelBox     *boxes,
+                                    guint                  n_boxes)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (id != LRG_VOXEL_AIR && id < self->entries->len);
+	g_return_if_fail (boxes_valid (boxes, n_boxes));
+
+	e = &g_array_index (self->entries, LrgVoxelBlockEntry, id);
+	if (n_boxes == 0)
+	{
+		/* back to a cube: the collision boxes go with the shape */
+		if (e->shape != LRG_VOXEL_SHAPE_BOXES)
+			return;
+		g_clear_pointer (&e->boxes, g_free);
+		g_clear_pointer (&e->collision_boxes, g_free);
+		e->n_boxes = 0;
+		e->n_collision_boxes = 0;
+		e->shape = LRG_VOXEL_SHAPE_CUBE;
+		self->revision++;
+		return;
+	}
+	if (e->shape == LRG_VOXEL_SHAPE_BOXES && boxes_equal (e->boxes, e->n_boxes, boxes, n_boxes))
+		return;
+	g_free (e->boxes);
+	e->boxes = g_memdup2 (boxes, sizeof (LrgVoxelBox) * n_boxes);
+	e->n_boxes = (guint8) n_boxes;
+	e->shape = LRG_VOXEL_SHAPE_BOXES;
+	self->revision++;
+}
+
+const LrgVoxelBox *
+lrg_voxel_block_registry_get_boxes (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    guint                 *out_n_boxes)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), NULL);
+	g_return_val_if_fail (out_n_boxes != NULL, NULL);
+
+	*out_n_boxes = 0;
+	e = get_entry (self, id);
+	if (e == NULL || e->shape != LRG_VOXEL_SHAPE_BOXES)
+		return NULL;
+	*out_n_boxes = e->n_boxes;
+	return e->boxes;
+}
+
+void
+lrg_voxel_block_registry_set_collision_boxes (LrgVoxelBlockRegistry *self,
+                                              guint16                id,
+                                              const LrgVoxelBox     *boxes,
+                                              guint                  n_boxes)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+	g_return_if_fail (id != LRG_VOXEL_AIR && id < self->entries->len);
+	g_return_if_fail (boxes_valid (boxes, n_boxes));
+
+	e = &g_array_index (self->entries, LrgVoxelBlockEntry, id);
+	g_return_if_fail (e->shape == LRG_VOXEL_SHAPE_BOXES);
+	if (boxes_equal (e->collision_boxes, e->n_collision_boxes, boxes, n_boxes))
+		return;
+	g_clear_pointer (&e->collision_boxes, g_free);
+	e->n_collision_boxes = (guint8) n_boxes;
+	if (n_boxes > 0)
+		e->collision_boxes = g_memdup2 (boxes, sizeof (LrgVoxelBox) * n_boxes);
+	self->revision++;
+}
+
+const LrgVoxelBox *
+lrg_voxel_block_registry_get_collision_boxes (LrgVoxelBlockRegistry *self,
+                                              guint16                id,
+                                              guint                 *out_n_boxes)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), NULL);
+	g_return_val_if_fail (out_n_boxes != NULL, NULL);
+
+	*out_n_boxes = 0;
+	e = get_entry (self, id);
+	if (e == NULL || e->shape != LRG_VOXEL_SHAPE_BOXES)
+		return NULL;
+	if (e->collision_boxes != NULL)
+	{
+		*out_n_boxes = e->n_collision_boxes;
+		return e->collision_boxes;
+	}
+	*out_n_boxes = e->n_boxes;
+	return e->boxes;
+}
+
+guint
+lrg_voxel_block_registry_boxes_of (LrgVoxelBlockRegistry *self,
+                                   guint16                id,
+                                   guint16                state,
+                                   gboolean               collision,
+                                   LrgVoxelBox           *out_boxes)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), 0);
+	g_return_val_if_fail (out_boxes != NULL, 0);
+
+	e = get_entry (self, id);
+	if (e == NULL)
+		return 0;
+	return lrg_voxel_block_entry_boxes (e, lrg_voxel_block_entry_facing (e, state), collision, out_boxes);
+}
+
+gboolean
+lrg_voxel_block_registry_box_overlaps (LrgVoxelBlockRegistry *self,
+                                       guint16                id,
+                                       guint16                state,
+                                       const gfloat          *local_min,
+                                       const gfloat          *local_max)
+{
+	LrgVoxelBlockEntry *e;
+	LrgVoxelBox         boxes[LRG_VOXEL_BOX_MAX];
+	guint               n;
+	guint               i;
+	guint               a;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), FALSE);
+	g_return_val_if_fail (local_min != NULL && local_max != NULL, FALSE);
+
+	e = get_entry (self, id);
+	if (e == NULL || id == LRG_VOXEL_AIR || !e->collidable)
+		return FALSE;
+	n = lrg_voxel_block_entry_boxes (e, lrg_voxel_block_entry_facing (e, state), TRUE, boxes);
+	if (n == 0)
+	{
+		/* a cube (or a cross): the whole cell */
+		boxes[0].min[0] = boxes[0].min[1] = boxes[0].min[2] = 0.0f;
+		boxes[0].max[0] = boxes[0].max[1] = boxes[0].max[2] = 1.0f;
+		n = 1;
+	}
+	for (i = 0; i < n; i++)
+	{
+		gboolean overlap = TRUE;
+
+		/* open intervals: boxes that only touch do not overlap */
+		for (a = 0; a < 3 && overlap; a++)
+			overlap = local_min[a] < boxes[i].max[a] && local_max[a] > boxes[i].min[a];
+		if (overlap)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 /* variant_key:
@@ -1096,6 +1415,141 @@ parse_emission_state (YamlNode            *node,
 	return TRUE;
 }
 
+/* parse_box_list:
+ * A `boxes:` or `collision-boxes:` sequence (0.31): 1..16 items of six
+ * numbers 0..16 in sixteenths of a block, [x0, y0, z0, x1, y1, z1],
+ * min below max on every axis, plus (when @tiles) an optional seventh,
+ * the atlas tile all faces of that box show. Errors name the item and
+ * element (`blocks[].boxes[2][4]`). */
+static gboolean
+parse_box_list (YamlNode     *node,
+                const gchar  *what,
+                gboolean      tiles,
+                LrgVoxelBox  *out,
+                guint        *out_n,
+                GError      **error)
+{
+	static const gchar axis_names[3] = { 'x', 'y', 'z' };
+	YamlSequence *seq;
+	guint         n;
+	guint         i;
+
+	seq = lrg_voxel_yaml_sequence (node, what, error);
+	if (seq == NULL)
+		return FALSE;
+	n = yaml_sequence_get_length (seq);
+	if (n == 0 || n > LRG_VOXEL_BOX_MAX)
+	{
+		g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+		             "%s: expected 1 to %u boxes, got %u", what, (guint) LRG_VOXEL_BOX_MAX, n);
+		return FALSE;
+	}
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *item = g_strdup_printf ("%s[%u]", what, i);
+		YamlSequence     *bs;
+		guint             len;
+		guint             j;
+		gdouble           v[6];
+
+		bs = lrg_voxel_yaml_sequence (yaml_sequence_get_element (seq, i), item, error);
+		if (bs == NULL)
+			return FALSE;
+		len = yaml_sequence_get_length (bs);
+		if (len != 6 && !(tiles && len == 7))
+		{
+			g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			             tiles ? "%s: expected [x0, y0, z0, x1, y1, z1] or [x0, y0, z0, x1, y1, z1, tile]"
+			                   : "%s: expected [x0, y0, z0, x1, y1, z1]",
+			             item);
+			return FALSE;
+		}
+		for (j = 0; j < 6; j++)
+		{
+			g_autofree gchar *elem = g_strdup_printf ("%s[%u]", item, j);
+
+			if (!lrg_voxel_yaml_double (yaml_sequence_get_element (bs, j), elem, 0.0, 16.0, &v[j], error))
+				return FALSE;
+		}
+		for (j = 0; j < 3; j++)
+		{
+			if (!(v[j] < v[j + 3]))
+			{
+				g_set_error (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+				             "%s: %c0 must be less than %c1", item, axis_names[j], axis_names[j]);
+				return FALSE;
+			}
+			out[i].min[j] = (gfloat) (v[j] / 16.0);
+			out[i].max[j] = (gfloat) (v[j + 3] / 16.0);
+		}
+		out[i].tile = LRG_VOXEL_BOX_NO_TILE;
+		if (len == 7)
+		{
+			g_autofree gchar *elem = g_strdup_printf ("%s[6]", item);
+			guint64           t;
+
+			/* a tile index, as `tile:` and `tiles:` take them */
+			if (!lrg_voxel_yaml_uint (yaml_sequence_get_element (bs, 6), elem,
+			                          LRG_VOXEL_BLOCK_NO_TILE - 1, &t, error))
+				return FALSE;
+			out[i].tile = (gint) t;
+		}
+	}
+	*out_n = n;
+	return TRUE;
+}
+
+/* parse_block_boxes:
+ * A block's `boxes:` and `collision-boxes:` (0.31). `boxes:` makes the
+ * block a box block (`shape: boxes` may be given or left out; any other
+ * shape is refused); `shape: boxes` without boxes is refused, so is
+ * `collision-boxes:` without `boxes:`. */
+static gboolean
+parse_block_boxes (YamlMapping         *m,
+                   LrgVoxelBlockEntry  *e,
+                   GError             **error)
+{
+	LrgVoxelBox boxes[LRG_VOXEL_BOX_MAX];
+	guint       n = 0;
+
+	if (!yaml_mapping_has_member (m, "boxes"))
+	{
+		if (e->shape == LRG_VOXEL_SHAPE_BOXES)
+		{
+			g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			                     "blocks[].shape: boxes needs a boxes: list");
+			return FALSE;
+		}
+		if (yaml_mapping_has_member (m, "collision-boxes"))
+		{
+			g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+			                     "blocks[].collision-boxes: only a block with boxes: has collision boxes");
+			return FALSE;
+		}
+		return TRUE;
+	}
+	if (yaml_mapping_has_member (m, "shape") && e->shape != LRG_VOXEL_SHAPE_BOXES)
+	{
+		g_set_error_literal (error, LRG_VOXEL_ERROR, LRG_VOXEL_ERROR_PARSE,
+		                     "blocks[].boxes: only a block of shape boxes has boxes");
+		return FALSE;
+	}
+	if (!parse_box_list (yaml_mapping_get_member (m, "boxes"), "blocks[].boxes", TRUE, boxes, &n, error))
+		return FALSE;
+	e->shape = LRG_VOXEL_SHAPE_BOXES;
+	e->boxes = g_memdup2 (boxes, sizeof (LrgVoxelBox) * n);
+	e->n_boxes = (guint8) n;
+	if (yaml_mapping_has_member (m, "collision-boxes"))
+	{
+		if (!parse_box_list (yaml_mapping_get_member (m, "collision-boxes"), "blocks[].collision-boxes",
+		                     FALSE, boxes, &n, error))
+			return FALSE;
+		e->collision_boxes = g_memdup2 (boxes, sizeof (LrgVoxelBox) * n);
+		e->n_collision_boxes = (guint8) n;
+	}
+	return TRUE;
+}
+
 static gboolean
 parse_block (YamlMapping         *m,
              LrgVoxelBlockEntry  *e,
@@ -1104,7 +1558,7 @@ parse_block (YamlMapping         *m,
 	static const gchar *const keys[] = {
 		"name", "color", "mode", "tile", "tiles", "emission", "light-opacity",
 		"collidable", "smooth", "roughness", "metallic", "variants", "facing", "facing-shift", "shape",
-		"fluid", "emission-state", NULL
+		"fluid", "emission-state", "boxes", "collision-boxes", NULL
 	};
 	const gchar *name;
 
@@ -1268,6 +1722,10 @@ parse_block (YamlMapping         *m,
 			return FALSE;
 		e->shape = (LrgVoxelShape) shape;
 	}
+	/* 0.31: shape: boxes with boxes: [[x0, y0, z0, x1, y1, z1(, tile)], ...]
+	 * and optional collision-boxes: in the same form (without tiles) */
+	if (!parse_block_boxes (m, e, error))
+		return FALSE;
 	/* 0.26: fluid: true | { density, viscosity, ... } */
 	if (yaml_mapping_has_member (m, "fluid") &&
 	    !parse_fluid (yaml_mapping_get_member (m, "fluid"), e, error))
@@ -1467,7 +1925,7 @@ lrg_voxel_block_registry_load_from_data (LrgVoxelBlockRegistry  *self,
 		LrgVoxelBlockEntry  e = *src;
 		guint16             id;
 
-		e.name = g_strdup (src->name);
+		entry_dup_owned (&e);
 		id = (guint16) self->entries->len;
 		g_array_append_val (self->entries, e);
 		g_hash_table_insert (self->by_name, g_strdup (e.name), GUINT_TO_POINTER ((guint) id + 1));
@@ -1508,6 +1966,36 @@ lrg_voxel_block_registry_load_from_file (LrgVoxelBlockRegistry  *self,
 	}
 	dir = g_path_get_dirname (path);
 	return lrg_voxel_block_registry_load_from_data (self, data, (gssize) len, dir, error);
+}
+
+/* append_box_list:
+ * Writes @n boxes as a `@key:` list in sixteenths, with the tile as a
+ * seventh element when a box has one (0.31). */
+static void
+append_box_list (GString           *out,
+                 const gchar       *key,
+                 const LrgVoxelBox *boxes,
+                 guint              n)
+{
+	guint i;
+	guint j;
+
+	g_string_append_printf (out, "    %s:\n", key);
+	for (i = 0; i < n; i++)
+	{
+		g_string_append (out, "      - [");
+		for (j = 0; j < 6; j++)
+		{
+			gchar  num[G_ASCII_DTOSTR_BUF_SIZE];
+			gfloat v = (j < 3) ? boxes[i].min[j] : boxes[i].max[j - 3];
+
+			g_string_append_printf (out, "%s%s", (j > 0) ? ", " : "",
+			                        g_ascii_dtostr (num, sizeof (num), (gdouble) v * 16.0));
+		}
+		if (boxes[i].tile != LRG_VOXEL_BOX_NO_TILE)
+			g_string_append_printf (out, ", %d", boxes[i].tile);
+		g_string_append (out, "]\n");
+	}
 }
 
 gchar *
@@ -1571,6 +2059,13 @@ lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self)
 			                        (guint) e->facing_shift);
 		if (e->shape == LRG_VOXEL_SHAPE_CROSS)
 			g_string_append (out, "    shape: cross\n");
+		if (e->shape == LRG_VOXEL_SHAPE_BOXES)
+		{
+			g_string_append (out, "    shape: boxes\n");
+			append_box_list (out, "boxes", e->boxes, e->n_boxes);
+			if (e->collision_boxes != NULL)
+				append_box_list (out, "collision-boxes", e->collision_boxes, e->n_collision_boxes);
+		}
 		if (e->fluid)
 		{
 			gchar dens[G_ASCII_DTOSTR_BUF_SIZE];
@@ -1680,6 +2175,43 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 			b[2] = 2;
 			b[3] = (guint8) e->shape;
 			h = lrg_voxel_fnv64 (h, b, sizeof (b));
+		}
+	}
+	/* box shapes (0.31): only box blocks hash their boxes, in
+	 * sixty-fourths of a block, so registries without them hash as they
+	 * did before */
+	for (i = 0; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);
+		guint               set;
+
+		if (e->shape != LRG_VOXEL_SHAPE_BOXES)
+			continue;
+		for (set = 0; set < 2; set++)
+		{
+			const LrgVoxelBox *bx = (set == 0) ? e->boxes : e->collision_boxes;
+			guint              n = (set == 0) ? e->n_boxes : e->n_collision_boxes;
+			guint              k;
+
+			for (k = 0; bx != NULL && k < n; k++)
+			{
+				guint8 b[13];
+				guint  a;
+
+				b[0] = (guint8) (i & 0xff);
+				b[1] = (guint8) (i >> 8);
+				b[2] = (guint8) (5 + set);
+				for (a = 0; a < 3; a++)
+				{
+					b[3 + a] = (guint8) lrintf (bx[k].min[a] * 64.0f);
+					b[6 + a] = (guint8) lrintf (bx[k].max[a] * 64.0f);
+				}
+				b[9] = (guint8) (bx[k].tile & 0xff);
+				b[10] = (guint8) ((bx[k].tile >> 8) & 0xff);
+				b[11] = (guint8) ((bx[k].tile >> 16) & 0xff);
+				b[12] = (guint8) k;
+				h = lrg_voxel_fnv64 (h, b, sizeof (b));
+			}
 		}
 	}
 	/* fluids only when there are any (registries without hash as they

@@ -478,6 +478,10 @@ lrg_voxel_block_registry_is_smooth (LrgVoxelBlockRegistry *self,
  * casts are unchanged (see lrg_voxel_block_registry_set_collidable()).
  * Bumps the revision when the shape changes.
  *
+ * Box shapes (0.31) are given with lrg_voxel_block_registry_set_boxes();
+ * setting %LRG_VOXEL_SHAPE_BOXES here on a block without boxes gives it
+ * one box filling the cell, and setting any other shape drops its boxes.
+ *
  * Since: 0.23
  */
 LRG_AVAILABLE_IN_ALL
@@ -831,6 +835,227 @@ lrg_voxel_block_registry_get_variant (LrgVoxelBlockRegistry *self,
 LRG_AVAILABLE_IN_ALL
 guint
 lrg_voxel_block_registry_get_variant_count (LrgVoxelBlockRegistry *self);
+
+/**
+ * LRG_VOXEL_BOX_MAX:
+ *
+ * The most boxes one block's shape (or its collision set) may hold.
+ *
+ * Since: 0.31
+ */
+#define LRG_VOXEL_BOX_MAX (16)
+
+/**
+ * LRG_VOXEL_BOX_NO_TILE:
+ *
+ * An #LrgVoxelBox tile meaning "no tile of its own": the box's faces
+ * show the block's per-face tiles.
+ *
+ * Since: 0.31
+ */
+#define LRG_VOXEL_BOX_NO_TILE (-1)
+
+/**
+ * LrgVoxelBox:
+ * @min: (array fixed-size=3): the box's lower corner (x, y, z) in block
+ *   units: 0 is the cell's low side, 1 its high side
+ * @max: (array fixed-size=3): the box's upper corner; every axis must
+ *   be larger than @min's
+ * @tile: the atlas tile all six faces of this box show, or
+ *   %LRG_VOXEL_BOX_NO_TILE to show the block's own per-face tiles
+ *
+ * One axis-aligned box of a %LRG_VOXEL_SHAPE_BOXES block, authored
+ * facing north (facing 0, the front looking towards -Z): a facing block
+ * turns its boxes about the cell's vertical centre axis. A plain value
+ * type.
+ *
+ * Since: 0.31
+ */
+typedef struct
+{
+	gfloat min[3];
+	gfloat max[3];
+	gint   tile;
+} LrgVoxelBox;
+
+#define LRG_TYPE_VOXEL_BOX (lrg_voxel_box_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_voxel_box_get_type (void) G_GNUC_CONST;
+
+/**
+ * lrg_voxel_box_copy:
+ * @box: an #LrgVoxelBox
+ *
+ * Returns: (transfer full): a copy of @box
+ *
+ * Since: 0.31
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelBox *
+lrg_voxel_box_copy (const LrgVoxelBox *box);
+
+/**
+ * lrg_voxel_box_free:
+ * @box: an #LrgVoxelBox from lrg_voxel_box_copy()
+ *
+ * Frees a copy.
+ *
+ * Since: 0.31
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_box_free (LrgVoxelBox *box);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgVoxelBox, lrg_voxel_box_free)
+
+/**
+ * lrg_voxel_block_registry_set_boxes:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id (not air)
+ * @boxes: (array length=n_boxes) (nullable): the boxes, or %NULL with
+ *   @n_boxes 0
+ * @n_boxes: how many, 0..%LRG_VOXEL_BOX_MAX
+ *
+ * Gives a block a shape of a few textured axis-aligned boxes (lamps,
+ * posts, tables, rails): @n_boxes > 0 copies @boxes and sets the shape
+ * to %LRG_VOXEL_SHAPE_BOXES; 0 reverts the block to a cube and drops
+ * its collision boxes too. Every box must lie inside the cell (0..1 on
+ * each axis), have min < max on each axis and a tile of
+ * %LRG_VOXEL_BOX_NO_TILE or 0..65534; invalid boxes are a programming
+ * error and change nothing.
+ *
+ * A box block is drawn as its boxes (each face showing the part of its
+ * tile the face covers), never hides or darkens a neighbour's faces,
+ * lets light through (lighting counts a full light opacity as 0), collides
+ * where its collision boxes are (lrg_voxel_block_registry_set_collision_boxes(),
+ * by default the boxes themselves) and stops rays where its boxes are.
+ * Facing blocks turn their boxes with their facing. Bumps the revision.
+ *
+ * Since: 0.31
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_boxes (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    const LrgVoxelBox     *boxes,
+                                    guint                  n_boxes);
+
+/**
+ * lrg_voxel_block_registry_get_boxes:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @out_n_boxes: (out): how many boxes the block has (0 when it is no box
+ *   block)
+ *
+ * The block's boxes as authored (facing north).
+ *
+ * Returns: (array length=out_n_boxes) (transfer none) (nullable): the
+ *   boxes, valid until the registry changes; %NULL when there are none
+ *
+ * Since: 0.31
+ */
+LRG_AVAILABLE_IN_ALL
+const LrgVoxelBox *
+lrg_voxel_block_registry_get_boxes (LrgVoxelBlockRegistry *self,
+                                    guint16                id,
+                                    guint                 *out_n_boxes);
+
+/**
+ * lrg_voxel_block_registry_set_collision_boxes:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a box block (one with lrg_voxel_block_registry_set_boxes())
+ * @boxes: (array length=n_boxes) (nullable): the collision boxes, or
+ *   %NULL with @n_boxes 0
+ * @n_boxes: how many, 0..%LRG_VOXEL_BOX_MAX; 0 collides with the render
+ *   boxes again
+ *
+ * Gives a box block a collision shape of its own (a thin lamp post that
+ * is easier to bump into than it looks, a rail you walk over). The
+ * boxes' tiles are ignored. A block that is not collidable collides
+ * with nothing whatever its boxes. Bumps the revision.
+ *
+ * Since: 0.31
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_collision_boxes (LrgVoxelBlockRegistry *self,
+                                              guint16                id,
+                                              const LrgVoxelBox     *boxes,
+                                              guint                  n_boxes);
+
+/**
+ * lrg_voxel_block_registry_get_collision_boxes:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @out_n_boxes: (out): how many
+ *
+ * The boxes a box block collides with, as authored: its own collision
+ * boxes when it has any, else its render boxes.
+ *
+ * Returns: (array length=out_n_boxes) (transfer none) (nullable): the
+ *   boxes, valid until the registry changes; %NULL for blocks that are
+ *   no box blocks
+ *
+ * Since: 0.31
+ */
+LRG_AVAILABLE_IN_ALL
+const LrgVoxelBox *
+lrg_voxel_block_registry_get_collision_boxes (LrgVoxelBlockRegistry *self,
+                                              guint16                id,
+                                              guint                 *out_n_boxes);
+
+/**
+ * lrg_voxel_block_registry_boxes_of:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @state: a block state of @id (its facing turns the boxes)
+ * @collision: %TRUE for the collision boxes, %FALSE for the render boxes
+ * @out_boxes: (array fixed-size=16) (out caller-allocates): room for
+ *   %LRG_VOXEL_BOX_MAX boxes
+ *
+ * The boxes of a voxel of (@id, @state) as they stand in its cell: turned
+ * by the voxel's facing. For a selection outline, a precise hit test or
+ * a placement check of the game's own.
+ *
+ * Returns: how many boxes were written (0 for blocks that are no box
+ *   blocks)
+ *
+ * Since: 0.31
+ */
+LRG_AVAILABLE_IN_ALL
+guint
+lrg_voxel_block_registry_boxes_of (LrgVoxelBlockRegistry *self,
+                                   guint16                id,
+                                   guint16                state,
+                                   gboolean               collision,
+                                   LrgVoxelBox           *out_boxes);
+
+/**
+ * lrg_voxel_block_registry_box_overlaps:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @state: a block state of @id
+ * @local_min: (array fixed-size=3): the lower corner of a box in the
+ *   cell's 0..1 space (it may reach outside the cell)
+ * @local_max: (array fixed-size=3): its upper corner
+ *
+ * Whether a box overlaps what a voxel of (@id, @state) collides with:
+ * for a box block its collision boxes turned by its facing, for any
+ * other collidable block the whole cell. Touching is no overlap. A block
+ * that is not collidable (air included) overlaps nothing.
+ *
+ * Returns: %TRUE when the box overlaps the block's collision shape
+ *
+ * Since: 0.31
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_voxel_block_registry_box_overlaps (LrgVoxelBlockRegistry *self,
+                                       guint16                id,
+                                       guint16                state,
+                                       const gfloat          *local_min,
+                                       const gfloat          *local_max);
 
 /**
  * lrg_voxel_block_registry_load_from_data:

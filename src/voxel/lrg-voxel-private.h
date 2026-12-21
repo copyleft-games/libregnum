@@ -53,7 +53,39 @@ typedef struct
 	LrgVoxelFluidParams fluid_params;  /* 0.26: valid when fluid */
 	guint16             emission_mask;  /* 0.29: state bits emission depends on (0: always) */
 	guint16             emission_value; /* 0.29: emits when (state & mask) == value */
+	guint8              n_boxes;        /* 0.31: render boxes of a BOXES block */
+	guint8              n_collision_boxes; /* 0.31: own collision boxes (0: the render boxes) */
+	LrgVoxelBox        *boxes;          /* 0.31: owned, n_boxes, authored facing north */
+	LrgVoxelBox        *collision_boxes; /* 0.31: owned, or NULL */
 } LrgVoxelBlockEntry;
+
+/* The facing (0..3) a voxel of entry @e in @state is drawn with. */
+static inline guint
+lrg_voxel_block_entry_facing (const LrgVoxelBlockEntry *e,
+                              guint16                   state)
+{
+	return e->facing ? ((guint) state >> e->facing_shift) & 3u : 0;
+}
+
+/* Turns @in by @facing (0..3) about the cell's vertical centre axis
+ * (clockwise seen from above, as facings turn) into @out; the tile is
+ * kept. @in and @out may be the same. */
+G_GNUC_INTERNAL
+void
+lrg_voxel_box_rotate (const LrgVoxelBox *in,
+                      guint              facing,
+                      LrgVoxelBox       *out);
+
+/* The boxes of entry @e turned by @facing into @out (room for
+ * LRG_VOXEL_BOX_MAX): its collision boxes (its own, else the render
+ * boxes) when @collision, else its render boxes. Returns the count, 0
+ * for an entry that is no box block. */
+G_GNUC_INTERNAL
+guint
+lrg_voxel_block_entry_boxes (const LrgVoxelBlockEntry *e,
+                             guint                     facing,
+                             gboolean                  collision,
+                             LrgVoxelBox              *out);
 
 /* The block light an entry emits in @state: its emission, or 0 when it
  * has a state condition the state does not meet. */

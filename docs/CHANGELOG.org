@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-20T18:30:00-05:00
+#+updated: 2026-12-20T21:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,24 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.31.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-31-0
+:END:
+Blocks that are not full cubes ([[file:modules/voxel/box-shapes.org][box shapes]]): lamps, floodlights, posts, tables, rails as a few textured axis-aligned boxes that collide only where the boxes are and let light through.
+
+- *Shape*: =LRG_VOXEL_SHAPE_BOXES= (nick =boxes=) in =LrgVoxelShape=.
+- *=LrgVoxelBox=* (boxed: =lrg_voxel_box_copy()=, =lrg_voxel_box_free()=): =min[3]=, =max[3]= in block units 0..1 and a =tile= (=LRG_VOXEL_BOX_NO_TILE=, -1: the block's per-face tiles; else the box's own tile on all six faces). =LRG_VOXEL_BOX_MAX= (16).
+- *Registry*: =lrg_voxel_block_registry_set_boxes()= (copies 1..16 boxes and sets the shape; 0 reverts to a cube), =get_boxes()=, =set_collision_boxes()= / =get_collision_boxes()= (a separate collision set, default the render boxes), =boxes_of()= (a voxel's boxes turned by its facing), =box_overlaps()= (an AABB in cell space against a voxel's collision shape; cubes: collidable is the whole cell). =set_shape (BOXES)= gives a block without boxes one full box; other shapes drop the boxes. Copies own their boxes; the checksum includes the boxes of box blocks only (registries without hash as before).
+- *YAML*: =shape: boxes= (optional when =boxes:= is given), =boxes:= as =[x0, y0, z0, x1, y1, z1]= in sixteenths with an optional seventh element, the box's tile, and =collision-boxes:= in the same form without tiles. Strict validation with the key path in every error (=blocks[].boxes[1]: x0 must be less than x1=); =to_data()= writes them back.
+- *Facing*: boxes are authored facing north (front towards -Z); a facing block turns its render and collision boxes about the cell's vertical centre axis; textures turn with the block.
+- *Mesher*: a box pass emits each box's six faces with UVs cropped to the box (atlas and texture array), the box's tile or the block's per-face tile, flat light of the cell itself; a box face is culled only on the cell boundary against an opaque full cube; box blocks never hide or darken neighbours and never merge. The renderer treats them as open for visibility culling and leaves them out of level-of-detail meshes; the shadow casters pass draws them through the opaque mesh.
+- *Lighting*: a box block's full light opacity (the opaque mode's default 15) counts as 0; a lower opacity set on purpose is kept; emission unchanged.
+- *Collision*: =lrg_voxel_world_move_aabb[_d]()= and =box_is_clear[_d]()= stop at collision boxes (beside a post and under a tabletop are free); =lrg_voxel_world_build_collision_triangles()= adds each collision box as a closed box.
+- *Ray casts*: =lrg_voxel_raycast()= (with a registry) and =lrg_voxel_world_raycast()= hit render boxes precisely (collision boxes under =LRG_VOXEL_RAY_COLLIDABLE=) with the box face's normal, distance and point; =prev= is the cell the hit face looks into.
+- *Not box-aware yet*: navigation and fluids still treat a collidable box block as a solid cell.
+- *Tests*: =tests/test-voxel-box-shapes.c= (11 cases); =check-api-coverage= covers 0.31.
 
 ** 0.30.1
 :PROPERTIES:

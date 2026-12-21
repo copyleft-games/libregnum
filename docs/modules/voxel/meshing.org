@@ -91,7 +91,7 @@ For each of the six face directions, and each slice of the region along that axi
 
 1. *Mask.* Every visible face of the slice gets a 64-bit key: block id, the occlusion level (0-3) of its four corners and the packed light of its four corners. A face is visible when:
    - the block is not invisible and not smooth, and
-   - the neighbour does not hide it. Only an opaque, non-smooth, non-cross block hides a face. Transparent and liquid blocks also hide faces towards the same id, so glass panes and water bodies have no inner faces. Fluid blocks (0.26) get no cube faces at all: [[#voxel-meshing-fluids][their own pass]] draws them.
+   - the neighbour does not hide it. Only an opaque, non-smooth cube (not a cross or box block) hides a face. Transparent and liquid blocks also hide faces towards the same id, so glass panes and water bodies have no inner faces. Fluid blocks (0.26) get no cube faces at all: [[#voxel-meshing-fluids][their own pass]] draws them.
 2. *Cover.* Walk the mask and grow each face into the widest run of equal keys, then the tallest stack of such runs. Emit that rectangle as one quad and clear it from the mask.
 
 *Variants.* When the registry has [[file:block-state.org::#voxel-block-state-variants][variants]] and the region holds block states, a face is drawn with the looks (colour, tiles, material) of the block its (id, state) maps to; visibility, occlusion and smoothness still come from the id, and the face's key holds the drawn block. The mesher fetches states only in that case (=lrg_voxel_mesher_mesh_region()= and =mesh_chunk()= over a world); =lrg_voxel_mesher_mesh_padded()= takes ids only.
@@ -111,7 +111,13 @@ A block whose shape is =LRG_VOXEL_SHAPE_CROSS= (0.23, [[file:blocks-palette.org:
 - *Neighbours.* A cross is open to its neighbours in every mode: it hides none of their faces, darkens none of their corners and does not block corner light. It is never part of the smooth surface.
 - *Variants.* The shape is read from the cell's id, the looks from the block its state draws, as for cubes.
 
-*** Fluids
+*** Box blocks
+:PROPERTIES:
+:CUSTOM_ID: voxel-meshing-boxes
+:END:
+A block whose shape is =LRG_VOXEL_SHAPE_BOXES= (0.31, [[file:box-shapes.org][box shapes]]) gets no cube faces either. A pass after the cross pass emits the six faces of each of its boxes, turned by the cell's facing, with texture coordinates cropped to the part of the tile each face covers (atlas and texture-array mode), the box's own tile or the block's per-face tile, and the flat light of the cell itself. A box face is culled only on the cell's boundary against an opaque full cube; a box block is open to its neighbours in every mode (it hides none of their faces and darkens none of their corners), its faces never merge, and it is left out of far level-of-detail meshes. Details: [[file:box-shapes.org::#voxel-box-shapes-meshing][box shapes, meshing]].
+
+** Fluids
 :PROPERTIES:
 :CUSTOM_ID: voxel-meshing-fluids
 :END:

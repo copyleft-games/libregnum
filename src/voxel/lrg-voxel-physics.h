@@ -44,7 +44,9 @@ G_BEGIN_DECLS
  * unloaded neighbour chunk), merged greedily into rectangles, two
  * triangles each, wound counter-clockwise seen from outside the solid.
  * Faces with the same orientation merge whatever their blocks, so a flat
- * floor of mixed blocks is two triangles.
+ * floor of mixed blocks is two triangles. A box block (0.31,
+ * %LRG_VOXEL_SHAPE_BOXES) adds each of its collision boxes, turned by
+ * its facing, as a closed box of twelve triangles instead.
  *
  * Returns: the number of triangles appended (0 for an absent chunk)
  *
@@ -101,6 +103,10 @@ typedef struct
  * when it gets further, then settles down onto the step. Unloaded
  * chunks read as air. Motion longer than 64 voxels on an axis is cut to
  * 64. Deterministic: the same world and inputs give the same result.
+ * A box block (0.31, %LRG_VOXEL_SHAPE_BOXES) stops the box only at its
+ * collision boxes (lrg_voxel_block_registry_get_collision_boxes(),
+ * turned by its facing), so it can pass beside a post or under a
+ * tabletop.
  *
  * The positions are floats, which lose sub-voxel precision far from the
  * origin (a step of 0.0625 at one million); use
@@ -126,7 +132,8 @@ lrg_voxel_world_move_aabb (LrgVoxelWorld *world,
  * @height: the box's height, world units
  *
  * Returns: whether the box overlaps no collidable block (touching
- *   faces do not count)
+ *   faces do not count; a box block counts only where its collision
+ *   boxes are, since 0.31)
  *
  * Since: 0.15
  */
@@ -203,7 +210,8 @@ lrg_voxel_world_move_aabb_d (LrgVoxelWorld *world,
  * lrg_voxel_world_box_is_clear() with a double-precision position.
  *
  * Returns: whether the box overlaps no collidable block (touching
- *   faces do not count)
+ *   faces do not count; a box block counts only where its collision
+ *   boxes are, since 0.31)
  *
  * Since: 0.19
  */

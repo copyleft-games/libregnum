@@ -151,7 +151,7 @@ A different atlas path is noticed and reloaded. Without an atlas, raylib's 1x1 w
 :END:
 =lrg_voxel_renderer_set_occlusion_culling()= (0.22) skips chunks the eye cannot see through open cells, the classic block-game cave culling:
 
-- *Connectivity.* Whenever a chunk is meshed (on a mesh worker, or in =update()=) the renderer records which of its six faces see each other through it: a flood fill over its cells that are not opaque (opaque, not smooth and not a cross block: what hides a neighbour's face), each region adding every pair of faces it touches. A uniform chunk is all open or all closed at once. 36 bits per chunk.
+- *Connectivity.* Whenever a chunk is meshed (on a mesh worker, or in =update()=) the renderer records which of its six faces see each other through it: a flood fill over its cells that are not opaque (opaque, not smooth and a cube, not a cross or box block (0.31): what hides a neighbour's face), each region adding every pair of faces it touches. A uniform chunk is all open or all closed at once. 36 bits per chunk.
 - *The walk.* Each colour pass walks breadth-first from the eye's chunk. A step leaves a chunk through face /d/ only when the face it came in by sees /d/ inside it, never in the direction opposite one already taken (so it moves away from the eye), and only into chunks inside the frustum and the view distance (16 chunks without one). Chunks not meshed yet and unloaded ones count as open, so the walk is conservative.
 - *Drawing.* Only chunks the walk reached are drawn; =lrg_voxel_renderer_is_chunk_visible()= answers for games' own drawing. Shadow casters are not culled by the walk: the sun sees chunks the eye does not (see [[#voxel-renderer-sky-culling][shadow sky culling]] instead).
 - *Cost.* The walk visits the chunks in view (a few thousand at most) per pass; connectivity costs a flood fill per meshed chunk, off the main thread with workers.
@@ -168,6 +168,8 @@ A different atlas path is noticed and reloaded. Without an atlas, raylib's 1x1 w
 - *Meshes.* A downsampled mesh is built from a copy of the chunk alone (no snapshot of its neighbours) with closed borders, so rings never show holes at the price of a few faces between levels, and scaled back to chunk units. It carries no light, block states (variants, facing) or smooth surfaces. Cross blocks (plants, 0.23) become air before downsampling, so a meadow does not turn into a layer of cubes.
 - *Moving.* When the eye enters another chunk every chunk whose level changed is queued again; =lrg_voxel_renderer_get_chunk_lod()= tells the level of a chunk's installed meshes.
 - Connectivity for [[#voxel-renderer-visibility][visibility culling]] is always the full-resolution chunk's.
+
+Box blocks (0.31) are left out of level-of-detail meshes like cross blocks, and count as open for visibility culling.
 
 ** Shadow sky culling
 :PROPERTIES:

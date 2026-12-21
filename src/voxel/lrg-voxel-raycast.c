@@ -8,6 +8,11 @@
  * which the next boundary on axis a is crossed, t_delta[a] the distance
  * between two boundaries; each step crosses the nearest boundary, so
  * every cell the ray touches is visited exactly once, in order.
+ *
+ * Box blocks (0.31) stop the ray only where their boxes are: in such a
+ * cell the ray is clipped to the cell (from the distance it entered to
+ * the one it leaves) and tested against each turned box with the slab
+ * method; a miss walks on.
  */
 
 #include "config.h"
@@ -15,6 +20,7 @@
 #include <math.h>
 
 #include "lrg-voxel-raycast.h"
+#include "lrg-voxel-private.h"
 
 G_DEFINE_BOXED_TYPE (LrgVoxelRayHit, lrg_voxel_ray_hit, lrg_voxel_ray_hit_copy,
                      lrg_voxel_ray_hit_free)
@@ -67,6 +73,97 @@ stops (LrgVoxelBlockRegistry *registry,
 	if (filter == LRG_VOXEL_RAY_COLLIDABLE)
 		return lrg_voxel_block_registry_is_collidable (registry, id);
 	return lrg_voxel_block_registry_get_render_mode (registry, id) != LRG_VOXEL_RENDER_INVISIBLE;
+}
+
+/* ray_boxes:
+ * Tests the ray (@o + t @d) inside cell @cell, between @t_in and @t_out,
+ * against the boxes of the box block @id there (render boxes, or the
+ * collision boxes for @collision), turned by the cell's facing. On a hit
+ * sets *out_t to the nearest entry distance (clamped to @t_in) and
+ * *out_face to the box face entered (%LRG_VOXEL_FACE_NONE when the ray
+ * is inside the box at @t_in). */
+static gboolean
+ray_boxes (LrgVoxelSource           *source,
+           const LrgVoxelBlockEntry *e,
+           gboolean                  collision,
+           const gint               *cell,
+           const gdouble            *o,
+           const gdouble            *d,
+           gdouble                   t_in,
+           gdouble                   t_out,
+           gdouble                  *out_t,
+           LrgVoxelFace             *out_face)
+{
+	LrgVoxelBox  bx[LRG_VOXEL_BOX_MAX];
+	guint        facing = 0;
+	guint        n;
+	guint        k;
+	gboolean     found = FALSE;
+	gdouble      best = G_MAXDOUBLE;
+	LrgVoxelFace best_face = LRG_VOXEL_FACE_NONE;
+
+	/* only a world has block states, and so facings */
+	if (e->facing && LRG_IS_VOXEL_WORLD (source))
+		facing = lrg_voxel_block_entry_facing (e, lrg_voxel_world_get_state (LRG_VOXEL_WORLD (source),
+		                                                                     cell[0], cell[1], cell[2]));
+	n = lrg_voxel_block_entry_boxes (e, facing, collision, bx);
+	for (k = 0; k < n; k++)
+	{
+		gdouble      lo = t_in;
+		gdouble      hi = t_out;
+		LrgVoxelFace face = LRG_VOXEL_FACE_NONE;
+		gboolean     miss = FALSE;
+		gint         a;
+
+		for (a = 0; a < 3 && !miss; a++)
+		{
+			gdouble bmin = (gdouble) cell[a] + (gdouble) bx[k].min[a];
+			gdouble bmax = (gdouble) cell[a] + (gdouble) bx[k].max[a];
+			gdouble t0;
+			gdouble t1;
+			LrgVoxelFace enter;
+
+			if (d[a] == 0.0)
+			{
+				/* parallel to this slab: inside it or never */
+				miss = o[a] < bmin || o[a] >= bmax;
+				continue;
+			}
+			if (d[a] > 0.0)
+			{
+				t0 = (bmin - o[a]) / d[a];
+				t1 = (bmax - o[a]) / d[a];
+				enter = (LrgVoxelFace) (a * 2 + 1);   /* the -a face */
+			}
+			else
+			{
+				t0 = (bmax - o[a]) / d[a];
+				t1 = (bmin - o[a]) / d[a];
+				enter = (LrgVoxelFace) (a * 2);       /* the +a face */
+			}
+			/* entering at the clip start counts too: a box face lying on
+			 * the cell's boundary is entered where the cell is */
+			if (t0 >= lo)
+			{
+				lo = t0;
+				face = enter;
+			}
+			if (t1 < hi)
+				hi = t1;
+			miss = lo > hi;
+		}
+		if (miss || lo >= best)
+			continue;
+		best = lo;
+		best_face = face;
+		found = TRUE;
+	}
+	if (found)
+	{
+		*out_t = best;
+		*out_face = best_face;
+	}
+	return found;
 }
 
 gboolean
@@ -142,7 +239,44 @@ lrg_voxel_raycast (LrgVoxelSource        *source,
 	for (steps = 0; steps <= max_steps; steps++)
 	{
 		id = lrg_voxel_source_get_voxel (source, cell[0], cell[1], cell[2]);
-		if (stops (registry, filter, id))
+		if (stops (registry, filter, id) && registry != NULL &&
+		    lrg_voxel_block_registry_get_shape (registry, id) == LRG_VOXEL_SHAPE_BOXES)
+		{
+			/* 0.31: a box block stops the ray only where its boxes are;
+			 * the collidable filter asks for what collides */
+			const LrgVoxelBlockEntry *entries;
+			guint        n_entries;
+			gdouble      t_out = MIN (t_max[0], MIN (t_max[1], t_max[2]));
+			gdouble      th;
+			LrgVoxelFace fh;
+
+			entries = lrg_voxel_block_registry_peek_entries (registry, &n_entries);
+			if (id < n_entries &&
+			    ray_boxes (source, &entries[id], filter == LRG_VOXEL_RAY_COLLIDABLE, cell, o, d, t,
+			               MIN (t_out, max_distance), &th, &fh))
+			{
+				gint n[3];
+
+				lrg_voxel_face_get_normal (fh, &n[0], &n[1], &n[2]);
+				out_hit->x = cell[0];
+				out_hit->y = cell[1];
+				out_hit->z = cell[2];
+				/* the cell the hit face looks into (where a block placed
+				 * against it goes); the cell itself when the ray began
+				 * inside the box */
+				out_hit->prev_x = cell[0] + n[0];
+				out_hit->prev_y = cell[1] + n[1];
+				out_hit->prev_z = cell[2] + n[2];
+				out_hit->face = fh;
+				out_hit->distance = th;
+				out_hit->point[0] = o[0] + d[0] * th;
+				out_hit->point[1] = o[1] + d[1] * th;
+				out_hit->point[2] = o[2] + d[2] * th;
+				out_hit->id = id;
+				return TRUE;
+			}
+		}
+		else if (stops (registry, filter, id))
 		{
 			out_hit->x = cell[0];
 			out_hit->y = cell[1];

@@ -63,6 +63,8 @@ if (lrg_voxel_world_raycast (world, LRG_VOXEL_RAY_VISIBLE,
 }
 #+end_src
 
+With a registry, box blocks (0.31) stop a ray only where their boxes are (render boxes; collision boxes under =LRG_VOXEL_RAY_COLLIDABLE=). The hit's face, distance and point are the box face's, and =prev= is the cell that face looks into ([[file:box-shapes.org::#voxel-box-shapes-collision][box shapes]]).
+
 ** Edit batches
 :PROPERTIES:
 :CUSTOM_ID: lrg-voxel-edit-batch

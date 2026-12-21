@@ -1,0 +1,167 @@
+* Box Shapes
+:PROPERTIES:
+:CUSTOM_ID: voxel-box-shapes
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Box shapes
+#+end_quote
+
+Since 0.31 a block can be a few textured axis-aligned boxes instead of a full cube: lamps, floodlights, posts, fences, tables, rails, pipes. A box block (=LRG_VOXEL_SHAPE_BOXES=) is drawn as its boxes, collides only where its boxes are, stops rays only where its boxes are, and lets light through.
+
+- *Header* - =voxel/lrg-voxel-block-registry.h= (=LrgVoxelBox= and the registry calls), =voxel/lrg-voxel-types.h= (=LRG_VOXEL_SHAPE_BOXES=)
+- *Types* - =LrgVoxelBox=, a boxed value type (=LRG_TYPE_VOXEL_BOX=)
+- *Since* - 0.31
+
+** The box
+:PROPERTIES:
+:CUSTOM_ID: voxel-box-shapes-box
+:END:
+#+begin_src c
+typedef struct
+{
+	gfloat min[3];   /* lower corner (x, y, z), block units 0..1 */
+	gfloat max[3];   /* upper corner; every axis above min's */
+	gint   tile;     /* the box's own atlas tile, or LRG_VOXEL_BOX_NO_TILE (-1) */
+} LrgVoxelBox;
+#+end_src
+
+A box lies inside its cell: =0 <= min < max <= 1= on every axis. A block holds 1 to =LRG_VOXEL_BOX_MAX= (16) boxes. =tile= lets one block be two materials (a metal lamp base under a glowing shade, wooden legs under a cloth seat): a box with a tile shows that tile on all six of its faces, a box without one (=LRG_VOXEL_BOX_NO_TILE=) shows the block's own per-face tiles. =lrg_voxel_box_copy()= and =lrg_voxel_box_free()= copy and free one for bindings.
+
+** Registry calls
+:PROPERTIES:
+:CUSTOM_ID: voxel-box-shapes-api
+:END:
+| Call | Does |
+|------+------|
+| =lrg_voxel_block_registry_set_boxes (reg, id, boxes, n)= | copies 1..16 boxes and sets the shape to =LRG_VOXEL_SHAPE_BOXES=; =n= 0 reverts the block to a cube (and drops its collision boxes); invalid boxes or more than 16 are a programming error (a critical, nothing changes); the same boxes again keep the revision |
+| =lrg_voxel_block_registry_get_boxes (reg, id, &n)= | the boxes as authored (owned by the registry, valid until it changes); =NULL= and 0 for blocks that are no box blocks |
+| =lrg_voxel_block_registry_set_collision_boxes (reg, id, boxes, n)= | a separate collision shape for a box block (tiles ignored); =n= 0 collides with the render boxes again |
+| =lrg_voxel_block_registry_get_collision_boxes (reg, id, &n)= | what the block collides with: its own collision boxes, else its render boxes |
+| =lrg_voxel_block_registry_boxes_of (reg, id, state, collision, out)= | the render or collision boxes of a voxel turned by its facing, into a caller array of 16 (selection outlines, hit tests of the game's own); 0 for other shapes |
+| =lrg_voxel_block_registry_box_overlaps (reg, id, state, min, max)= | whether a box in the cell's 0..1 space overlaps what a voxel of =(id, state)= collides with: its turned collision boxes; for any other collidable block the whole cell; nothing for air and non-collidable blocks; touching is no overlap |
+
+=lrg_voxel_block_registry_set_shape (reg, id, LRG_VOXEL_SHAPE_BOXES)= on a block without boxes gives it one box filling the cell; setting any other shape drops the boxes. Copies (=lrg_voxel_block_registry_copy()=, the snapshot mesh workers read) own their boxes. The checksum includes the boxes (in 64ths of a block, with their tiles) of box blocks only, so registries without them hash as they did before 0.31.
+
+** YAML
+:PROPERTIES:
+:CUSTOM_ID: voxel-box-shapes-yaml
+:END:
+Boxes are written in sixteenths of a block, Minecraft-model style: =[x0, y0, z0, x1, y1, z1]=, each 0..16 (fractions allowed), so =[6, 0, 6, 10, 16, 10]= is a post a quarter of a block thick. A seventh element is the box's own tile, an atlas tile index as =tile:= and =tiles:= take them.
+
+#+begin_src yaml
+atlas:
+  path: blocks.png
+  tiles-x: 16
+  tiles-y: 16
+blocks:
+  - name: fence-post
+    shape: boxes
+    tile: 4                          # every box face shows tile 4
+    boxes:
+      - [6, 0, 6, 10, 16, 10]
+    collision-boxes:                 # easier to bump into than it looks
+      - [4, 0, 4, 12, 16, 12]
+  - name: table
+    tiles: { top: 20, side: 21, bottom: 21 }
+    boxes:                           # shape: boxes may be left out
+      - [0, 12, 0, 16, 16, 16]       # the top
+      - [1, 0, 1, 3, 12, 3]          # four legs
+      - [13, 0, 1, 15, 12, 3]
+      - [1, 0, 13, 3, 12, 15]
+      - [13, 0, 13, 15, 12, 15]
+  - name: lamp
+    emission: 14
+    tiles: { all: 30 }               # the metal base
+    boxes:
+      - [5, 0, 5, 11, 7, 11]         # base: the block's tile 30
+      - [4, 7, 4, 12, 15, 12, 31]    # shade: its own tile 31 on all six faces
+  - name: floodlight
+    facing: horizontal               # turns with its state, boxes included
+    facing-shift: 0
+    emission: 15
+    tiles: { all: 40, front: 41 }
+    boxes:
+      - [6, 0, 6, 10, 6, 10]         # stand
+      - [3, 6, 0, 13, 14, 6, 42]     # the head, at the front (north, -Z) of the cell
+#+end_src
+
+Collision boxes, like render boxes, lie inside the cell (0..16 on every axis): a fence cannot be made taller than its block to stop jumps.
+
+| Key | Type | Default |
+|-----+------+---------|
+| =shape= | =boxes= (with =boxes:=; may be left out when =boxes:= is given) | =cube= |
+| =boxes= | 1..16 items of =[x0, y0, z0, x1, y1, z1]= or =[x0, y0, z0, x1, y1, z1, tile]=, sixteenths 0..16, =x0 < x1=, =y0 < y1=, =z0 < z1= | none |
+| =collision-boxes= | 1..16 items of =[x0, y0, z0, x1, y1, z1]= (no tile), only with =boxes:= | the =boxes= |
+
+Validation is strict and names the key path, and as always a failed load leaves the registry unchanged (=LRG_VOXEL_ERROR_PARSE=):
+
+| Document | Error |
+|----------+-------|
+| a value outside 0..16 | =blocks[].boxes[0][3]: number out of range= |
+| a minimum not below its maximum | =blocks[].boxes[1]: x0 must be less than x1= |
+| 5 or 8 elements, or 7 in =collision-boxes= | =blocks[].boxes[0]: expected [x0, y0, z0, x1, y1, z1] or [...]= |
+| a tile above 65534 | =blocks[].boxes[0][6]: expected a non-negative integer in range= |
+| no boxes, or more than 16 | =blocks[].boxes: expected 1 to 16 boxes, got 17= |
+| =shape: boxes= without =boxes:= | =blocks[].shape: boxes needs a boxes: list= |
+| =boxes:= with another =shape= | =blocks[].boxes: only a block of shape boxes has boxes= |
+| =collision-boxes:= without =boxes:= | =blocks[].collision-boxes: only a block with boxes: has collision boxes= |
+
+=lrg_voxel_block_registry_to_data()= writes =shape: boxes=, =boxes:= and (when the block has its own) =collision-boxes:= in sixteenths, with the tile as a seventh element where a box has one; the document loads back to an equal checksum.
+
+** Facing
+:PROPERTIES:
+:CUSTOM_ID: voxel-box-shapes-facing
+:END:
+Boxes are authored *facing north*: facing 0, =LRG_VOXEL_FACING_NORTH=, the block's front (its =neg-z= / =front= tiles) towards -Z. A [[file:block-state.org::#voxel-block-state-facing][facing block]] (=facing: horizontal=) turns its boxes, render and collision alike, about the cell's vertical centre axis by its facing, clockwise seen from above as facings turn: a box in the north half of the cell (z 0..8) lies in the east half (x 8..16) at facing 1 (east), the south half at facing 2 and the west half at facing 3. A point =(x, z)= of the cell moves to =(1 - z, x)= per quarter turn.
+
+The texture turns with the block: each face's tile is the tile of the block face it was authored as (=front= stays the front), and its crop is measured in the authored frame, so a turned floodlight looks the same from its front at every facing. Per-box tiles are whole-box overrides, so only the box moves. (A turned /cube/ keeps world-aligned texture coordinates on its side faces; a box block's faces do not.)
+
+** Meshing
+:PROPERTIES:
+:CUSTOM_ID: voxel-box-shapes-meshing
+:END:
+A pass after the greedy and cross passes ([[file:meshing.org::#voxel-meshing-boxes][meshing]]) emits each box's six faces as quads (two triangles, wound counter-clockwise from outside, normals along the face), in the atlas and the texture-array path alike:
+
+- *Texture crop.* A face shows the part of its tile it covers, measured in the same tile axes a cube face of that direction uses: the +X face of a post spanning z 6..10 shows the tile's columns 6..10 of 16, the full height. Atlas mode maps that fraction into the tile (with the usual inset); texture-array mode gives tile-unit coordinates (0.375..0.625) on the tile's layer.
+- *Tiles.* The box's own tile, else the block's tile for the face's authored direction (top, bottom, sides, front, back as for cubes); untextured faces draw the colour (the white tile or layer).
+- *Culling.* A box face is dropped only when it lies on the cell's boundary (=max = 1= or =min = 0= on its axis, after turning) and the neighbour there is an opaque full cube. Faces inside the cell, and faces against anything else (air, another box block, a cross, glass), are drawn.
+- *Neighbours.* A box block is not opaque for culling in any mode: it hides none of its neighbours' faces, darkens none of their corners, does not block their corner light, is never part of the smooth surface, and its faces never merge (with each other or with cube faces).
+- *Light.* Every face is lit flat by the light of the box block's own cell (and the directional face shading when it is on); no ambient occlusion.
+- *Looks and pass.* The boxes come from the cell's id, the looks (tiles, colour) from its [[file:blocks-palette.org::#voxel-blocks-variants][variant]] for its state. Opaque and cutout box blocks go to the opaque mesh, transparent and liquid ones to the transparent mesh, invisible ones nowhere.
+- *Shadows.* The shadow casters pass draws the opaque mesh, so box blocks cast the shadows of their boxes.
+- *Level of detail and visibility.* Far (downsampled) meshes leave box blocks out, as they do crosses; visibility culling treats them as open cells.
+
+** Light
+:PROPERTIES:
+:CUSTOM_ID: voxel-box-shapes-light
+:END:
+A box block never blocks flood-fill light: [[file:lighting.org][lighting]] counts its light opacity as 0 when it is the full 15 (the opaque mode's default), so sky light falls through a table or a row of fence posts undimmed and the box block's own cell is lit (its faces use that light). A lower opacity set on purpose (a tinted shade, =light-opacity: 2=) is kept. Emission is unchanged: a lamp's =emission= (and its [[file:blocks-palette.org::#voxel-blocks-emission-state][emission condition]]) lights the world from its cell like any block.
+
+** Collision and ray casts
+:PROPERTIES:
+:CUSTOM_ID: voxel-box-shapes-collision
+:END:
+- *The AABB mover* (=lrg_voxel_world_move_aabb_d()=, =lrg_voxel_world_move_aabb()=) and =lrg_voxel_world_box_is_clear[_d]()= collide with a collidable box block's collision boxes, turned by its facing, instead of its cell: a player stops at a post's face (with the usual 1e-4 gap), passes beside it inside its cell, lands on its top, and a short box walks under a tabletop. Step-up works over them like over cubes. A box already overlapping a collision box is not held by it (as with cells).
+- *Collision surfaces* (=lrg_voxel_world_build_collision_triangles()=, and so =LrgVoxelCollider= and dynamics bodies) add each collision box as a closed box of twelve triangles; box blocks are left out of the greedy cell surface.
+- *Ray casts* (=lrg_voxel_raycast()= with a registry, =lrg_voxel_world_raycast()=) hit a box block only where its boxes are: its render boxes, or its collision boxes under =LRG_VOXEL_RAY_COLLIDABLE=. The hit's face, distance and point are those of the box face entered, and =prev= is the cell that face looks into (where a block placed against it goes); a ray starting inside a box hits it at distance 0 with =LRG_VOXEL_FACE_NONE=. A ray through the gaps walks on to whatever lies behind. The facing is read from the source when it is an =LrgVoxelWorld= (other sources have no states: facing 0).
+- *The game's own checks*: =lrg_voxel_block_registry_box_overlaps()= and =lrg_voxel_block_registry_boxes_of()=.
+- A block that is not collidable collides with nothing and passes =LRG_VOXEL_RAY_COLLIDABLE= rays, whatever its boxes.
+- Not box-aware: [[file:navigation.org][navigation]] and [[file:fluids.org][fluids]] still treat a collidable box block as a solid cell, and a non-collidable one as open.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-box-shapes-tests
+:END:
+=tests/test-voxel-box-shapes.c=:
+
+- =/voxel/box-shapes/api=: the boxed type, set (copied, revision, checksum) and get, collision boxes defaulting to the render boxes and set apart, copies owning their boxes, the 16-box cap and an invalid box refused, 0 reverting to a cube (checksum as before), =set_shape=.
+- =/voxel/box-shapes/yaml=: boxes in sixteenths, a per-box tile, collision boxes, =shape= left out, the =to_data= round trip.
+- =/voxel/box-shapes/yaml-errors=: fifteen bad documents, each error naming its key path, nothing added.
+- =/voxel/box-shapes/facing=: a north-half box at all four facings, render and collision, and =box_overlaps= following the facing (touching is no overlap, cubes and non-collidable blocks).
+- =/voxel/box-shapes/mesh-post=: a post is 24 vertices and 12 triangles, its atlas and texture-array UVs cropped to a quarter of the tile, its bottom culled against a stone below while the stone's top stays.
+- =/voxel/box-shapes/mesh-box-tiles=: a lamp's base shows the block's tile and its shade its own, in both paths.
+- =/voxel/box-shapes/mesh-facing=: a facing box block meshed in a world lies in the east half and its mesh is closed and outward (signed volume 0.5).
+- =/voxel/box-shapes/move-aabb=: stopping at a post from both sides, passing beside it in its cell, landing on it and beside it, under a tabletop (short passes, tall stops), the float mover, =box_is_clear_d=.
+- =/voxel/box-shapes/collision-triangles=: twelve triangles inside the post.
+- =/voxel/box-shapes/raycast=: through the gap, onto the west face (distance, point, prev), onto the top, beside it down to the floor, the tabletop from below, starting inside, and collision boxes under the collidable filter.
+- =/voxel/box-shapes/light=: full sky light under a roof of slabs (opaque mode), dark under stone, a lower opacity kept, a box lamp emitting.

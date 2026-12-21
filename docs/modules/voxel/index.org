@@ -24,6 +24,7 @@ The voxel module is everything a game made of voxels needs: streamed, effectivel
 | [[file:block-state.org][Block state]] | Per-voxel 16-bit block states (lit, facing, open): storage, rules, registry variants that draw them, formats (0.19) |
 | [[file:world.org][Worlds]] | =LrgVoxelWorld=: the unbounded chunk map, signals, batching, dirty and modified tracking; =LrgVoxelSource=; coordinate helpers |
 | [[file:blocks-palette.org][Blocks and palettes]] | =LrgVoxelBlockRegistry= (what an id means, YAML) and =LrgVoxelPalette= (256-colour art palettes) |
+| [[file:box-shapes.org][Box shapes]] | Blocks made of a few textured axis-aligned boxes (lamps, posts, tables, rails): =LrgVoxelBox=, YAML =boxes:= in sixteenths, per-box tiles, facing, culling, light, collision and ray casts (0.31) |
 | [[file:volume.org][Volumes]] | =LrgVoxelVolume=: finite dense boxes for model parts, stamps and selections |
 | [[file:raycast-editing.org][Ray casts and editing]] | =lrg_voxel_raycast()=, =LrgVoxelEditBatch= (shapes, undo, network bytes) |
 | [[file:region-format.org][Region files]] | =LrgVoxelRegionStore= and the =.rvreg= byte layout |

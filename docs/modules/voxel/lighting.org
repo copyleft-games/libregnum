@@ -34,6 +34,8 @@ The meshers bake the light into vertex colours, so caves are dark and corners ar
 
 The result is the unique fixed point of the rules: each cell holds the brightest level any source can reach it with. It does not depend on the order chunks load or edits happen. The tests check this, and check that incremental relighting after random edits equals relighting from scratch byte for byte.
 
+Box blocks (0.31, [[file:box-shapes.org::#voxel-box-shapes-light][box shapes]]) never block light: a full light opacity (the opaque mode's default) counts as 0 for them, a lower one set on purpose is kept; they emit like any block.
+
 ** Using it
 :PROPERTIES:
 :CUSTOM_ID: voxel-lighting-use

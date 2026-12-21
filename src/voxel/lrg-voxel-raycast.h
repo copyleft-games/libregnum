@@ -132,6 +132,14 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgVoxelRayHit, lrg_voxel_ray_hit_free)
  * [x, x+1) * [y, y+1) * [z, z+1). A ray starting inside a solid voxel
  * hits it at distance 0 with %LRG_VOXEL_FACE_NONE.
  *
+ * With a @registry, a box block (0.31, %LRG_VOXEL_SHAPE_BOXES; its
+ * facing read from @source when it is an #LrgVoxelWorld) stops the ray
+ * only where its boxes are: its render boxes, or its collision boxes
+ * under %LRG_VOXEL_RAY_COLLIDABLE. The hit's face, distance and point
+ * are those of the box face entered, and its previous cell is the cell
+ * that face looks into (the hit cell itself when the ray starts inside
+ * a box). A ray through the gaps between the boxes walks on.
+ *
  * Returns: %TRUE when a voxel was hit within @max_distance
  *
  * Since: 0.15

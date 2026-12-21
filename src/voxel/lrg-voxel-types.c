@@ -116,6 +116,7 @@ lrg_voxel_shape_get_type (void)
 	static const GEnumValue values[] = {
 		{ LRG_VOXEL_SHAPE_CUBE, "LRG_VOXEL_SHAPE_CUBE", "cube" },
 		{ LRG_VOXEL_SHAPE_CROSS, "LRG_VOXEL_SHAPE_CROSS", "cross" },
+		{ LRG_VOXEL_SHAPE_BOXES, "LRG_VOXEL_SHAPE_BOXES", "boxes" },
 		{ 0, NULL, NULL }
 	};
 

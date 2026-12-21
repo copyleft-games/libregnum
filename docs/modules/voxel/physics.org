@@ -29,6 +29,8 @@ Voxel worlds collide through the engine's existing physics, not a voxel-specific
 
 Each chunk emits only the faces of its own solid cells, so chunks never duplicate a face.
 
+Box blocks (0.31, [[file:box-shapes.org::#voxel-box-shapes-collision][box shapes]]) are left out of the greedy cell surface; each of their collision boxes, turned by the block's facing, is added as a closed box of twelve triangles.
+
 ** LrgVoxelCollider
 :PROPERTIES:
 :CUSTOM_ID: voxel-physics-collider
@@ -125,6 +127,8 @@ player->z = m.position[2];
 #+end_src
 
 The float functions are thin wrappers: they widen their arguments, call the double ones and round the position back. Near the origin they behave as before; only the internal arithmetic is wider. =lrg_voxel_world_raycast()= already takes a double origin and works in double ([[file:raycast-editing.org::#lrg-voxel-raycast][ray casts]]). Rendering such a world without jitter needs a render origin: see [[file:rendering.org::#voxel-renderer-origin][camera-relative rendering]].
+
+Box blocks (0.31) collide only where their collision boxes are, turned by their facing: the mover stops at a post's face and passes beside it inside its cell or under a tabletop, and =box_is_clear()= ignores the empty part of their cells ([[file:box-shapes.org::#voxel-box-shapes-collision][box shapes]]).
 
 ** API
 :PROPERTIES:

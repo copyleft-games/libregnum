@@ -282,7 +282,12 @@ refresh_tables (LrgVoxelLighting *self)
 	self->any_conditional = FALSE;
 	for (i = 0; i < n; i++)
 	{
-		self->opacity[i] = e[i].opacity;
+		/* 0.31: a box block fills only part of its cell, so it never
+		 * blocks light: a full opacity (the opaque mode's default) counts
+		 * as 0, like air; a lower one set on purpose (a tinted shade) is
+		 * kept */
+		self->opacity[i] = (e[i].shape == LRG_VOXEL_SHAPE_BOXES && e[i].opacity >= LRG_VOXEL_LIGHT_MAX)
+		                   ? 0 : e[i].opacity;
 		self->emission[i] = e[i].emission;
 		self->emission_mask[i] = e[i].emission_mask;
 		self->emission_value[i] = e[i].emission_value;
