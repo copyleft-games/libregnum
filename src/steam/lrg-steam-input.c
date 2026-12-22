@@ -45,6 +45,11 @@ struct _LrgSteamInput
     LrgSteamClient *client;
     gboolean        running;
     gboolean        resolver_installed;
+
+    LrgSteamInputManifest *manifest;      /* owned, NULL for none */
+    gchar          *manifest_path;        /* the written manifest */
+    gboolean        manifest_loaded;      /* Steam accepted it */
+    GHashTable     *handles;              /* "d:name" / "a:name" / "s:name" -> guint64* */
 };
 
 G_DEFINE_FINAL_TYPE (LrgSteamInput, lrg_steam_input, G_TYPE_OBJECT)
@@ -106,6 +111,9 @@ lrg_steam_input_dispose (GObject *object)
 
     lrg_steam_input_stop (self);
     g_clear_object (&self->client);
+    g_clear_object (&self->manifest);
+    g_clear_pointer (&self->manifest_path, g_free);
+    g_clear_pointer (&self->handles, g_hash_table_unref);
 
     G_OBJECT_CLASS (lrg_steam_input_parent_class)->dispose (object);
 }
@@ -121,6 +129,7 @@ lrg_steam_input_class_init (LrgSteamInputClass *klass)
 static void
 lrg_steam_input_init (LrgSteamInput *self)
 {
+    self->handles = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
 }
 
 LrgSteamInput *
@@ -167,6 +176,75 @@ steam_input_resolver (gint     gamepad,
     return lrg_steam_input_get_family (LRG_STEAM_INPUT (user_data), gamepad);
 }
 
+/*
+ * load_manifest:
+ *
+ * Hands the written manifest to Steam (SetInputActionManifestFilePath,
+ * which wants an absolute path) and forgets cached handles: they are
+ * looked up again by name on the next query.
+ */
+static gboolean
+load_manifest (LrgSteamInput  *self,
+               GError        **error)
+{
+    ISteamInput *input;
+
+    input = SteamAPI_SteamInput_v007 ();
+    if (input == NULL ||
+        !SteamAPI_ISteamInput_SetInputActionManifestFilePath (input, self->manifest_path))
+    {
+        g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                     "Steam Input did not accept the action manifest %s", self->manifest_path);
+        self->manifest_loaded = FALSE;
+        return FALSE;
+    }
+
+    g_hash_table_remove_all (self->handles);
+    self->manifest_loaded = TRUE;
+    return TRUE;
+}
+
+/*
+ * handle_lookup:
+ * @kind: 's' (action set), 'd' (digital action) or 'a' (analog action)
+ * @steam_name: the Steam name
+ *
+ * The Steam handle of a set or action, cached; 0 when Steam does not
+ * know the name (the manifest lacks it, or is not loaded yet).
+ */
+static guint64
+handle_lookup (LrgSteamInput *self,
+               gchar          kind,
+               const gchar   *steam_name)
+{
+    g_autofree gchar *key = NULL;
+    ISteamInput *input;
+    guint64 *cached;
+    guint64 handle;
+
+    key = g_strdup_printf ("%c:%s", kind, steam_name);
+    cached = g_hash_table_lookup (self->handles, key);
+    if (cached != NULL)
+        return *cached;
+
+    input = SteamAPI_SteamInput_v007 ();
+    if (input == NULL)
+        return 0;
+
+    if (kind == 's')
+        handle = SteamAPI_ISteamInput_GetActionSetHandle (input, steam_name);
+    else if (kind == 'd')
+        handle = SteamAPI_ISteamInput_GetDigitalActionHandle (input, steam_name);
+    else
+        handle = SteamAPI_ISteamInput_GetAnalogActionHandle (input, steam_name);
+
+    /* Steam answers 0 until the manifest is in; do not cache that */
+    if (handle != 0)
+        g_hash_table_insert (self->handles, g_steal_pointer (&key), g_memdup2 (&handle, sizeof (handle)));
+
+    return handle;
+}
+
 #endif /* LRG_ENABLE_STEAM */
 
 gboolean
@@ -210,6 +288,16 @@ lrg_steam_input_start (LrgSteamInput  *self,
         lrg_controller_set_family_resolver (steam_input_resolver, self, NULL);
         self->resolver_installed = TRUE;
 
+        /* chunk 4: a manifest set before starting is loaded now; a failure
+         * leaves Steam Input running without actions */
+        if (self->manifest_path != NULL)
+        {
+            g_autoptr(GError) local = NULL;
+
+            if (!load_manifest (self, &local))
+                g_warning ("steam input: %s", local->message);
+        }
+
         return TRUE;
     }
 #else
@@ -245,6 +333,8 @@ lrg_steam_input_stop (LrgSteamInput *self)
 #endif
 
     self->running = FALSE;
+    self->manifest_loaded = FALSE;
+    g_hash_table_remove_all (self->handles);
 }
 
 gboolean
@@ -365,6 +455,188 @@ lrg_steam_input_trigger_vibration (LrgSteamInput *self,
         SteamAPI_ISteamInput_TriggerVibration (SteamAPI_SteamInput_v007 (), handle,
                                                (unsigned short)(left * 65535.0),
                                                (unsigned short)(right * 65535.0));
+        return TRUE;
+    }
+#else
+    return FALSE;
+#endif
+}
+
+/* ==========================================================================
+ * In-Game Actions
+ * ========================================================================== */
+
+/*
+ * lrg_steam_input_set_manifest:
+ *
+ * Chunks: write the files; keep the manifest; load it now when Steam
+ * Input runs (else at start).
+ */
+gboolean
+lrg_steam_input_set_manifest (LrgSteamInput          *self,
+                              LrgSteamInputManifest  *manifest,
+                              const gchar            *directory,
+                              GError                **error)
+{
+    g_autofree gchar *path = NULL;
+
+    g_return_val_if_fail (LRG_IS_STEAM_INPUT (self), FALSE);
+    g_return_val_if_fail (LRG_IS_STEAM_INPUT_MANIFEST (manifest), FALSE);
+    g_return_val_if_fail (directory != NULL, FALSE);
+    g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+    /* chunk 1: the files */
+    path = lrg_steam_input_manifest_write (manifest, directory, error);
+    if (path == NULL)
+        return FALSE;
+
+    /* chunk 2: keep it */
+    g_set_object (&self->manifest, manifest);
+    g_free (self->manifest_path);
+    self->manifest_path = g_steal_pointer (&path);
+    self->manifest_loaded = FALSE;
+    g_hash_table_remove_all (self->handles);
+
+    /* chunk 3: Steam reads it now, or at start */
+#ifdef LRG_ENABLE_STEAM
+    if (self->running)
+        return load_manifest (self, error);
+#endif
+
+    return TRUE;
+}
+
+LrgSteamInputManifest *
+lrg_steam_input_get_manifest (LrgSteamInput *self)
+{
+    g_return_val_if_fail (LRG_IS_STEAM_INPUT (self), NULL);
+
+    return self->manifest;
+}
+
+const gchar *
+lrg_steam_input_get_manifest_path (LrgSteamInput *self)
+{
+    g_return_val_if_fail (LRG_IS_STEAM_INPUT (self), NULL);
+
+    return self->manifest_path;
+}
+
+gboolean
+lrg_steam_input_activate_action_set (LrgSteamInput *self,
+                                     gint           gamepad,
+                                     const gchar   *set_name)
+{
+    g_return_val_if_fail (LRG_IS_STEAM_INPUT (self), FALSE);
+
+#ifdef LRG_ENABLE_STEAM
+    {
+        const gchar *steam_name;
+        InputHandle_t handle;
+        guint64 set_handle;
+
+        if (!self->running || !self->manifest_loaded || self->manifest == NULL)
+            return FALSE;
+
+        steam_name = lrg_steam_input_manifest_get_steam_name (self->manifest, set_name, NULL);
+        if (steam_name == NULL)
+            return FALSE;
+
+        set_handle = handle_lookup (self, 's', steam_name);
+        if (set_handle == 0)
+            return FALSE;
+
+        /* -1: every controller */
+        handle = gamepad < 0 ? LRG_STEAM_INPUT_HANDLE_ALL_CONTROLLERS : handle_for (self, gamepad);
+        if (handle == 0)
+            return FALSE;
+
+        SteamAPI_ISteamInput_ActivateActionSet (SteamAPI_SteamInput_v007 (), handle, set_handle);
+        return TRUE;
+    }
+#else
+    return FALSE;
+#endif
+}
+
+gboolean
+lrg_steam_input_is_action_down (LrgSteamInput *self,
+                                gint           gamepad,
+                                const gchar   *set_name,
+                                const gchar   *action_name)
+{
+    g_return_val_if_fail (LRG_IS_STEAM_INPUT (self), FALSE);
+
+#ifdef LRG_ENABLE_STEAM
+    {
+        InputDigitalActionData_t data;
+        const gchar *steam_name;
+        InputHandle_t handle;
+        guint64 action;
+
+        if (!self->manifest_loaded || self->manifest == NULL ||
+            lrg_steam_input_manifest_get_action_kind (self->manifest, set_name, action_name) !=
+                LRG_STEAM_INPUT_ACTION_KIND_BUTTON)
+            return FALSE;
+
+        handle = handle_for (self, gamepad);
+        steam_name = lrg_steam_input_manifest_get_steam_name (self->manifest, set_name, action_name);
+        action = handle_lookup (self, 'd', steam_name);
+        if (handle == 0 || action == 0)
+            return FALSE;
+
+        data = SteamAPI_ISteamInput_GetDigitalActionData (SteamAPI_SteamInput_v007 (), handle, action);
+        return data.bActive && data.bState;
+    }
+#else
+    return FALSE;
+#endif
+}
+
+gboolean
+lrg_steam_input_get_analog_action (LrgSteamInput *self,
+                                   gint           gamepad,
+                                   const gchar   *set_name,
+                                   const gchar   *action_name,
+                                   gfloat        *x,
+                                   gfloat        *y)
+{
+    if (x != NULL)
+        *x = 0.0f;
+    if (y != NULL)
+        *y = 0.0f;
+
+    g_return_val_if_fail (LRG_IS_STEAM_INPUT (self), FALSE);
+
+#ifdef LRG_ENABLE_STEAM
+    {
+        InputAnalogActionData_t data;
+        LrgSteamInputActionKind kind;
+        const gchar *steam_name;
+        InputHandle_t handle;
+        guint64 action;
+
+        if (!self->manifest_loaded || self->manifest == NULL)
+            return FALSE;
+
+        kind = lrg_steam_input_manifest_get_action_kind (self->manifest, set_name, action_name);
+        if (kind != LRG_STEAM_INPUT_ACTION_KIND_ANALOG_TRIGGER && kind != LRG_STEAM_INPUT_ACTION_KIND_STICK)
+            return FALSE;
+
+        handle = handle_for (self, gamepad);
+        steam_name = lrg_steam_input_manifest_get_steam_name (self->manifest, set_name, action_name);
+        action = handle_lookup (self, 'a', steam_name);
+        if (handle == 0 || action == 0)
+            return FALSE;
+
+        data = SteamAPI_ISteamInput_GetAnalogActionData (SteamAPI_SteamInput_v007 (), handle, action);
+        if (!data.bActive)
+            return FALSE;
+
+        if (x != NULL)
+            *x = data.x;
+        if (y != NULL)
+            *y = data.y;
         return TRUE;
     }
 #else

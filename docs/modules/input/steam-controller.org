@@ -76,7 +76,7 @@ The Steam Deck and the 2026 pad start in "lizard" mode, where they act as mouse 
 |-+---------------------+-------------------------------------|
 | What the game sees | the =hid-steam= gamepad and motion nodes | Steam's virtual Xbox 360 pad (28de:11ff); =hid-steam= stops sending events |
 | Standard buttons, sticks | =LrgInputSteamController= | =LrgInputGamepad= (the virtual pad) |
-| Grips, QAM, trackpads | =LrgInputSteamController= | only what the Steam Input configuration maps to standard buttons |
+| Grips, QAM, trackpads | =LrgInputSteamController= | Steam Input actions (=LrgSteamInputManifest= + =LrgSteamInputSource=, see [[file:../steam/index.org::#steam-input-actions][In-Game Actions]]), or what the configuration maps to standard buttons |
 | Family / glyphs | ids give =steam-controller(-2026)= | =LrgSteamInput= installs a slot family resolver; without it, =xbox-360= |
 | Motion | =lrg_input_steam_controller_get_motion()= | =lrg_steam_input_get_motion()= |
 | Rumble | =lrg_input_steam_controller_rumble()= (Deck, 2026) | =lrg_steam_input_trigger_vibration()= |

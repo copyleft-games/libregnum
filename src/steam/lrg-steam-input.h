@@ -20,6 +20,7 @@
 #include "../lrg-version.h"
 #include "../lrg-enums.h"
 #include "../input/lrg-controller.h"
+#include "lrg-steam-input-manifest.h"
 
 G_BEGIN_DECLS
 
@@ -211,6 +212,120 @@ lrg_steam_input_trigger_vibration (LrgSteamInput *self,
 LRG_AVAILABLE_IN_ALL
 LrgControllerFamily
 lrg_steam_input_family_from_type (gint steam_input_type);
+
+/**
+ * lrg_steam_input_set_manifest:
+ * @self: an #LrgSteamInput
+ * @manifest: the game's actions
+ * @directory: where to write the manifest and its configurations (a
+ *   per-user data directory, for example)
+ * @error: return location for a #GError
+ *
+ * Writes @manifest (lrg_steam_input_manifest_write()) and hands it to
+ * Steam Input with SetInputActionManifestFilePath, now when Steam Input
+ * runs, else at lrg_steam_input_start().  Valve documents that override as
+ * a development aid; a shipped game sets its manifest in the Steamworks
+ * partner site ("Custom Configuration (Bundled with game)"), pointing at
+ * the same files shipped in its depot.
+ *
+ * Returns: %TRUE when the files were written (and, when Steam Input runs,
+ *   Steam accepted them)
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_steam_input_set_manifest (LrgSteamInput          *self,
+                              LrgSteamInputManifest  *manifest,
+                              const gchar            *directory,
+                              GError                **error);
+
+/**
+ * lrg_steam_input_get_manifest:
+ * @self: an #LrgSteamInput
+ *
+ * Returns: (transfer none) (nullable): the manifest set with
+ *   lrg_steam_input_set_manifest()
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSteamInputManifest *
+lrg_steam_input_get_manifest (LrgSteamInput *self);
+
+/**
+ * lrg_steam_input_get_manifest_path:
+ * @self: an #LrgSteamInput
+ *
+ * Returns: (transfer none) (nullable): the absolute path the manifest was
+ *   written to
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar *
+lrg_steam_input_get_manifest_path (LrgSteamInput *self);
+
+/**
+ * lrg_steam_input_activate_action_set:
+ * @self: an #LrgSteamInput
+ * @gamepad: the gamepad index (0-3), or -1 for every controller
+ * @set_name: an action set of the manifest
+ *
+ * Makes @set_name the active action set (menus, driving, on foot); only
+ * its actions report.  Steam starts with the manifest's first set.
+ *
+ * Returns: %TRUE when Steam knows the set and the controller
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_steam_input_activate_action_set (LrgSteamInput *self,
+                                     gint           gamepad,
+                                     const gchar   *set_name);
+
+/**
+ * lrg_steam_input_is_action_down:
+ * @self: an #LrgSteamInput
+ * @gamepad: the gamepad index (0-3)
+ * @set_name: the action set
+ * @action_name: a digital action of it (the #LrgInputMap's name)
+ *
+ * Returns: %TRUE while the action is held and its set is active
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_steam_input_is_action_down (LrgSteamInput *self,
+                                gint           gamepad,
+                                const gchar   *set_name,
+                                const gchar   *action_name);
+
+/**
+ * lrg_steam_input_get_analog_action:
+ * @self: an #LrgSteamInput
+ * @gamepad: the gamepad index (0-3)
+ * @set_name: the action set
+ * @action_name: an analog trigger or stick action of it
+ * @x: (out) (optional): the value (a trigger's 0.0 to 1.0; a stick's
+ *   -1.0 to 1.0, right positive; a look action's mouse-like delta)
+ * @y: (out) (optional): a stick's vertical value, up positive (Steam's
+ *   convention, unlike raylib's); 0 for a trigger
+ *
+ * Returns: %TRUE when the action's set is active
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_steam_input_get_analog_action (LrgSteamInput *self,
+                                   gint           gamepad,
+                                   const gchar   *set_name,
+                                   const gchar   *action_name,
+                                   gfloat        *x,
+                                   gfloat        *y);
 
 G_END_DECLS
 

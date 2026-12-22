@@ -410,6 +410,52 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_gyro_aim_space_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_GYRO_AIM_SPACE (lrg_gyro_aim_space_get_type ())
 
+/**
+ * LrgSteamInputActionKind:
+ * @LRG_STEAM_INPUT_ACTION_KIND_NONE: no such action
+ * @LRG_STEAM_INPUT_ACTION_KIND_BUTTON: a digital action (Steam Input "Button")
+ * @LRG_STEAM_INPUT_ACTION_KIND_ANALOG_TRIGGER: a one-dimensional analog
+ *   action (Steam Input "AnalogTrigger"), 0.0 to 1.0
+ * @LRG_STEAM_INPUT_ACTION_KIND_STICK: a two-dimensional analog action
+ *   (Steam Input "StickPadGyro")
+ *
+ * The kind of an action in an #LrgSteamInputManifest.
+ *
+ * Since: 0.33
+ */
+typedef enum
+{
+    LRG_STEAM_INPUT_ACTION_KIND_NONE,
+    LRG_STEAM_INPUT_ACTION_KIND_BUTTON,
+    LRG_STEAM_INPUT_ACTION_KIND_ANALOG_TRIGGER,
+    LRG_STEAM_INPUT_ACTION_KIND_STICK
+} LrgSteamInputActionKind;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_steam_input_action_kind_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_STEAM_INPUT_ACTION_KIND (lrg_steam_input_action_kind_get_type ())
+
+/**
+ * LrgSteamInputStickMode:
+ * @LRG_STEAM_INPUT_STICK_MODE_JOYSTICK_MOVE: a stick-like position, -1.0 to
+ *   1.0 per axis (Steam Input "joystick_move"): movement
+ * @LRG_STEAM_INPUT_STICK_MODE_ABSOLUTE_MOUSE: mouse-like deltas (Steam
+ *   Input "absolute_mouse"): camera look, so trackpads and gyro can drive it
+ *
+ * The input_mode of a stick action in an #LrgSteamInputManifest.
+ *
+ * Since: 0.33
+ */
+typedef enum
+{
+    LRG_STEAM_INPUT_STICK_MODE_JOYSTICK_MOVE,
+    LRG_STEAM_INPUT_STICK_MODE_ABSOLUTE_MOUSE
+} LrgSteamInputStickMode;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_steam_input_stick_mode_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_STEAM_INPUT_STICK_MODE (lrg_steam_input_stick_mode_get_type ())
+
 /* ==========================================================================
  * Dialog System
  * ========================================================================== */

@@ -481,6 +481,48 @@ void SteamAPI_ISteamInput_TriggerVibration (ISteamInput    *self,
                                                             unsigned short  usLeftSpeed,
                                                             unsigned short  usRightSpeed);
 
+/* In-Game Actions: handles, and the action data (packed to 1 byte in the
+ * SDK: the analog data is 13 bytes, so the pack must match) */
+typedef uint64_t InputActionSetHandle_t;
+typedef uint64_t InputDigitalActionHandle_t;
+typedef uint64_t InputAnalogActionHandle_t;
+
+#define LRG_STEAM_INPUT_HANDLE_ALL_CONTROLLERS (UINT64_MAX)
+
+#pragma pack(push, 1)
+typedef struct
+{
+    int   eMode;       /* EInputSourceMode */
+    float x;
+    float y;
+    bool  bActive;
+} InputAnalogActionData_t;
+
+typedef struct
+{
+    bool bState;
+    bool bActive;
+} InputDigitalActionData_t;
+#pragma pack(pop)
+
+bool SteamAPI_ISteamInput_SetInputActionManifestFilePath (ISteamInput *self,
+                                                          const char  *pchInputActionManifestAbsolutePath);
+InputActionSetHandle_t SteamAPI_ISteamInput_GetActionSetHandle (ISteamInput *self,
+                                                                const char  *pszActionSetName);
+void SteamAPI_ISteamInput_ActivateActionSet (ISteamInput            *self,
+                                             InputHandle_t           inputHandle,
+                                             InputActionSetHandle_t  actionSetHandle);
+InputDigitalActionHandle_t SteamAPI_ISteamInput_GetDigitalActionHandle (ISteamInput *self,
+                                                                        const char  *pszActionName);
+InputDigitalActionData_t SteamAPI_ISteamInput_GetDigitalActionData (ISteamInput                *self,
+                                                                    InputHandle_t               inputHandle,
+                                                                    InputDigitalActionHandle_t  digitalActionHandle);
+InputAnalogActionHandle_t SteamAPI_ISteamInput_GetAnalogActionHandle (ISteamInput *self,
+                                                                      const char  *pszActionName);
+InputAnalogActionData_t SteamAPI_ISteamInput_GetAnalogActionData (ISteamInput               *self,
+                                                                  InputHandle_t              inputHandle,
+                                                                  InputAnalogActionHandle_t  analogActionHandle);
+
 #endif /* LRG_ENABLE_STEAM */
 
 G_END_DECLS

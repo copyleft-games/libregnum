@@ -29,7 +29,9 @@ Without =STEAM=1=, stub implementations are used that allow games to run without
 | =LrgSteamCloud=        | Remote save file sync                      |
 | =LrgSteamStats=        | Persistent player statistics               |
 | =LrgSteamPresence=     | Rich presence for friends list             |
-| =LrgSteamInput=        | Steam Input: real controller kind, motion, rumble |
+| =LrgSteamInput=        | Steam Input: real controller kind, motion, rumble, actions |
+| =LrgSteamInputManifest= | In-Game Actions manifest and default configurations from input maps |
+| =LrgSteamInputSource=  | Steam Input actions reported as an =LrgInput= |
 
 ** Prerequisites
 :PROPERTIES:
@@ -69,7 +71,7 @@ With =STEAM=1= the library links =libsteam_api.so= and carries a runpath to the 
 :PROPERTIES:
 :CUSTOM_ID: basic-usage
 :END:
-#+begin_src C
+#+begin_src C :snippet no
 #include <libregnum.h>
 
 int
@@ -115,7 +117,7 @@ main (int argc, char *argv[])
 :PROPERTIES:
 :CUSTOM_ID: achievements
 :END:
-#+begin_src C
+#+begin_src C :snippet no
 g_autoptr(LrgSteamAchievements) achievements = NULL;
 
 achievements = lrg_steam_achievements_new (client);
@@ -149,7 +151,7 @@ lrg_steam_achievements_store (achievements);
 :PROPERTIES:
 :CUSTOM_ID: cloud-saves
 :END:
-#+begin_src C
+#+begin_src C :snippet no
 g_autoptr(LrgSteamCloud) cloud = NULL;
 
 cloud = lrg_steam_cloud_new (client);
@@ -192,7 +194,7 @@ Configure cloud storage limits in Steamworks:
 :PROPERTIES:
 :CUSTOM_ID: statistics
 :END:
-#+begin_src C
+#+begin_src C :snippet no
 g_autoptr(LrgSteamStats) stats = NULL;
 gint32 kills;
 gfloat playtime;
@@ -224,7 +226,7 @@ lrg_steam_stats_store (stats);
 :END:
 Show game status on friends list:
 
-#+begin_src C
+#+begin_src C :snippet no
 g_autoptr(LrgSteamPresence) presence = NULL;
 
 presence = lrg_steam_presence_new (client);
@@ -246,7 +248,7 @@ lrg_steam_presence_clear (presence);
 :END:
 Configure localized presence strings in Steamworks partner portal, then use tokens:
 
-#+begin_src C
+#+begin_src C :snippet no
 lrg_steam_presence_set (presence, "steam_display", "#StatusPlaying");
 lrg_steam_presence_set (presence, "level", "5");
 #+end_src
@@ -275,7 +277,99 @@ if (lrg_steam_input_get_motion (steam_input, 0, &motion))
 
 Slots are Steam's gamepad indices (=GetControllerForGamepadIndex=), the order of its virtual pads. With no other joystick attached, that is also raylib's slot order. Steam pumps Steam Input inside =SteamAPI_RunCallbacks=, so the usual per-frame =lrg_steam_service_run_callbacks()= is enough. Stopping (or disposing the object) removes the resolver only if it is still this object's (=lrg_controller_clear_family_resolver()=).
 
-Not covered yet: reading buttons, grips and trackpads as Steam Input /actions/ needs an In-Game Actions manifest (=SetInputActionManifestFilePath=) generated from the game's =LrgInputMap=. Under Steam they come through the virtual pad, as the player's Steam Input configuration maps them.
+Without an action manifest, buttons, grips and trackpads come through the virtual pad, as the player's Steam Input configuration maps them. With one (see [[#steam-input-actions][In-Game Actions]]), the game reads Steam Input /actions/, and players bind every control, grips and trackpads included, in Steam's configurator.
+
+** In-Game Actions
+:PROPERTIES:
+:CUSTOM_ID: steam-input-actions
+:END:
+Steam Input's In-Game Actions (IGA) let a game declare /actions/ ("jump", "move", "look") instead of buttons. Players bind them in Steam's configurator to any control of any controller: back grips, trackpads, gyro, a radial menu. Libregnum builds the declaration from the game's input maps, so a game keeps one source of truth for its controls.
+
+*** The manifest: =LrgSteamInputManifest=
+=src/steam/lrg-steam-input-manifest.h=. This is pure text generation, built and testable with =STEAM=0=.
+
+- =lrg_steam_input_manifest_add_action_set(manifest, set, title, map, &error)= turns an =LrgInputMap= into an action set. Every =LrgInputAction= becomes a digital action (=Button=). An action with a gamepad trigger /axis/ binding becomes an analog one (=AnalogTrigger=, 0 to 1). The map is referenced, so actions added later are written too. The first set added is the one Steam starts with.
+- =lrg_steam_input_manifest_add_stick_action(manifest, set, name, title, stick, mode, &error)= adds a two-dimensional action (=StickPadGyro=). Input maps model sticks as four directions, so movement and look are declared here:
+  - =LRG_STEAM_INPUT_STICK_MODE_JOYSTICK_MOVE= (=joystick_move=) is for movement.
+  - =LRG_STEAM_INPUT_STICK_MODE_ABSOLUTE_MOUSE= (=absolute_mouse=) is for look, which trackpads and gyro can then drive.
+  - =stick= (left or right) is its default binding, and where =LrgSteamInputSource= reports it.
+- Names: Steam names hold only letters, digits and underscores. Any other character becomes =_= (="quick-save"= is =quick_save=; =lrg_steam_input_manifest_get_steam_name()=). Names that collide once made safe are refused (=LRG_STEAM_INPUT_MANIFEST_ERROR_DUPLICATE=).
+- Titles: the localization tokens are =#Set_<set>= and =#Action_<set>_<action>=. The English text comes from the name (="move-up"= is "Move Up") unless =lrg_steam_input_manifest_set_title()= gives one. The configuration's title and description come from =lrg_steam_input_manifest_new()= and =set_description()=.
+- =lrg_steam_input_manifest_write(manifest, dir, &error)= writes =steam_input_manifest.vdf= plus one =<controller_type>.vdf= per generated default, and returns the manifest's absolute path. =lrg_steam_input_manifest_to_string()= and =config_to_string()= give the text without writing.
+
+*** Default configurations
+Steam needs a default binding per controller type, or players start with nothing bound. One "controller_mappings" file is generated per type in =lrg_steam_input_manifest_get_controller_types()=: =controller_xboxone=, =xbox360=, =xboxelite=, =ps4=, =ps5=, =ps5_edge=, =switch_pro=, =generic=, =steamcontroller_gordon= (2015) and =neptune= (Deck). Each comes from the maps' gamepad bindings:
+
+| Map binding | Source / mode / input |
+|-------------+-----------------------|
+| face buttons | =button_diamond= / =four_buttons= / =button_a= (south), =button_b=, =button_x=, =button_y= |
+| d-pad | =dpad= / =dpad= / =dpad_north= .. =dpad_west= (2015 pad: =left_trackpad=) |
+| LB, RB | =switch= / =switches= / =left_bumper=, =right_bumper= |
+| View, Menu | =switch= / =switches= / =button_menu=, =button_escape= |
+| LT, RT fully pulled (button) | =left_trigger= / =right_trigger=, =trigger= mode, input =edge= |
+| a trigger axis (analog action) | the trigger group's =gameactions= |
+| stick clicks | =joystick= / =right_joystick=, input =click= (2015 pad: =right_trackpad=) |
+| stick directions (half-axis bindings) | that stick in =dpad= mode, =dpad_north= .. |
+| a stick action | its stick in =joystick_move= with =gameactions=; look also on the Deck's right trackpad; on the 2015 pad the right trackpad, in =absolute_mouse= for look |
+
+A stick action takes its stick from the map's directions on that stick; the stick's click stays. One preset per action set lists its groups (="<source> active"=). The Steam button is Steam's own, and maps cannot bind grips (raylib has no button for them), so the generated defaults leave both out. Players bind grips themselves, or a dumped configuration does.
+
+Verification: the file shapes follow Valve's Action Manifest documentation and the SDK sample (=SteamworksExample/steam_input_manifest.vdf=, =xbox_controller.vdf=), which confirm the face buttons, d-pad, triggers (=edge=), sticks (=joystick_move= with =gameactions=), =button_escape= and the preset form. =left_bumper=, =right_bumper=, =button_menu= and the stick =click= are the names Steam's own exported configurations use, but they are not in those samples, and none of this has yet been loaded into a running Steam client. Valve documents no controller type string for the 2026 Steam Controller or the Frame's controllers, so no default is generated for them; Steam falls back to its own templates there.
+
+Dumped configurations: build the bindings in Steam's configurator (Steam in developer mode), export them, dump them with =steam://dumpcontrollerconfig?appid=<appid>=, ship the file next to the manifest, and register it with =lrg_steam_input_manifest_add_configuration(manifest, "controller_neptune", "neptune.vdf")=. A registered file replaces the generated one for its type, and can add a type the generator lacks. =set_generate_defaults(manifest, FALSE)= turns generation off.
+
+*** Reading actions: =LrgSteamInput= and =LrgSteamInputSource=
+- =lrg_steam_input_set_manifest(steam_input, manifest, dir, &error)= writes the files and hands the manifest to Steam (=SetInputActionManifestFilePath=, an absolute path). It does this at once while Steam Input runs, else at =lrg_steam_input_start()=. Valve documents that call as a development override. A shipped game also sets "Custom Configuration (Bundled with game)" in the Steamworks partner site, pointing at the same files in its depot.
+- =lrg_steam_input_activate_action_set(steam_input, pad, set)= switches sets (menus and play). =-1= switches every controller.
+- =lrg_steam_input_is_action_down(steam_input, pad, set, action)= and =lrg_steam_input_get_analog_action(steam_input, pad, set, action, &x, &y)= read an action. A trigger reads 0 to 1. A stick reads -1 to 1 with Steam's /up-positive/ y. Look reads mouse-like deltas.
+- =LrgSteamInputSource= (=src/steam/lrg-steam-input-source.h=) is an =LrgInput= that reports the actions /as the map's own bindings/. While "jump" is down in Steam, jump's gamepad buttons, keys and mouse buttons read as held, so =lrg_input_action_is_down()= and every input map work unchanged. Stick directions read as that axis pushed fully, analog triggers as their trigger axis, movement sticks as their stick's axes (y flipped to raylib's down-positive), and look as the mouse delta. Add it to the =LrgInputManager= with the other sources. =lrg_steam_input_source_set_action()= feeds states by hand (tests, replays).
+
+#+begin_src C
+#include <libregnum.h>
+
+/* in the game's header */
+LrgInput *setup_steam_actions(LrgSteamInput *steam_input, LrgInputMap *play_map, const gchar *dir, GError **error);
+
+LrgInput *
+setup_steam_actions(
+    LrgSteamInput  *steam_input,
+    LrgInputMap    *play_map,
+    const gchar    *dir,
+    GError        **error
+){
+    g_autoptr(LrgSteamInputManifest) manifest = NULL;
+    LrgInput *source;
+
+    manifest = lrg_steam_input_manifest_new("Default");
+    if (!lrg_steam_input_manifest_add_action_set(manifest, "play", "Playing", play_map, error))
+        return NULL;
+    if (!lrg_steam_input_manifest_add_stick_action(manifest, "play", "move", "Move",
+                                                   LRG_CONTROLLER_CONTROL_LEFT_STICK,
+                                                   LRG_STEAM_INPUT_STICK_MODE_JOYSTICK_MOVE, error) ||
+        !lrg_steam_input_manifest_add_stick_action(manifest, "play", "look", "Look",
+                                                   LRG_CONTROLLER_CONTROL_RIGHT_STICK,
+                                                   LRG_STEAM_INPUT_STICK_MODE_ABSOLUTE_MOUSE, error))
+        return NULL;
+
+    /* written under dir, loaded now or at lrg_steam_input_start() */
+    if (!lrg_steam_input_set_manifest(steam_input, manifest, dir, error))
+        return NULL;
+
+    /* the map's actions now see Steam's actions */
+    source = lrg_steam_input_source_new(steam_input);
+    lrg_input_manager_add_source(lrg_input_manager_get_default(), source);
+    return source;
+}
+#+end_src
+
+=tests/test-steam-input-manifest.c= checks:
+- an exact manifest (escaping included), names, titles and errors;
+- the configuration listing and replacement;
+- the Xbox, 2015 and Deck default configurations, and a stick action owning its stick;
+- writing;
+- the source's digital, analog and look reporting with their edges, and an =LrgInputMap= action driven through the input manager.
+
+None of it needs Steam.
 
 ** Running Without Steam
 :PROPERTIES:
@@ -385,6 +479,11 @@ This allows development and testing without Steam running.
 | =get_motion(pad, out)=                 | Gyro (°/s) and accelerometer (g)                     |
 | =trigger_vibration(pad, left, right)=  | Rumble, 0.0 to 1.0 per motor                         |
 | =family_from_type(type)= (static)      | =ESteamInputType= to =LrgControllerFamily=           |
+| =set_manifest(manifest, dir, error)=   | Write and load an In-Game Actions manifest           |
+| =get_manifest()= / =get_manifest_path()= | The manifest and where it was written              |
+| =activate_action_set(pad, set)=        | Switch action sets (=-1=: every controller)          |
+| =is_action_down(pad, set, action)=     | A digital action                                     |
+| =get_analog_action(pad, set, action, x, y)= | An analog trigger or stick action               |
 
 ** Error Codes
 :PROPERTIES:
