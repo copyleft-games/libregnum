@@ -1020,3 +1020,6 @@ endif
 GIR_COMPILER_FLAGS := \
     --includedir=$(GRAYLIB_DIR)/build/gir \
     --includedir=$(YAMLGLIB_DIR)/build/release
+ifeq ($(MCP),1)
+GIR_COMPILER_FLAGS += --includedir=$(MCPGLIB_BUILDDIR)
+endif

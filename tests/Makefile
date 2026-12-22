@@ -853,6 +853,15 @@ $(TEST_BUILDDIR)/test-replay$(EXE_EXT) $(TEST_BUILDDIR)/test-rollback$(EXE_EXT):
 $(LRGLDR_BIN):
 	@$(MAKE) -C .. lrgldr
 
+# That recursion runs the root's lib-shared, which relinks the shared library
+# whenever an object is stale. A test binary that links during the relink
+# reads a half-written library and fails with undefined references, so every
+# test binary waits for the recursion. Order-only: it orders the links, and
+# a rebuilt loader does not by itself relink every test.
+ifneq ($(filter $(TEST_BUILDDIR)/test-lrgldr,$(TEST_BINARIES)),)
+$(filter-out $(TEST_BUILDDIR)/test-lrgldr,$(TEST_BINARIES)): | $(LRGLDR_BIN)
+endif
+
 # Fixture game module (.so) loaded by the lrgldr subprocess test.
 $(FIXTURE_SO): fixtures/test-args-module.c | $(TEST_BUILDDIR)
 	$(call print_compile,$<)

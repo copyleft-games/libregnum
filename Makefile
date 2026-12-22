@@ -2644,11 +2644,32 @@ gir: $(GIROUTDIR)/$(GIR_NAME) $(GIROUTDIR)/$(TYPELIB_NAME) $(GIROUTDIR)/Graylib-
 $(GIROUTDIR)/Graylib-1.typelib: $(GRAYLIB_DIR)/build/gir/Graylib-1.typelib | $(GIROUTDIR)
 	@cp $< $@
 
-# MCP library path for GIR (conditional)
+# MCP=1 exposes Mcp-typed API (LrgMcpToolProvider, LrgMcpResourceProvider,
+# LrgMcpResourceGroup take and return McpTool / McpResource /
+# McpResourceContents), so the scan must know the Mcp namespace.  mcp-glib
+# builds its own Mcp-1.0.gir (--warn-error clean); the libregnum scan
+# includes it uninstalled, and like Graylib-1.typelib a copy of
+# Mcp-1.0.typelib sits next to Libregnum-1.typelib so the build tree's gir/
+# directory stays self-contained.
 ifeq ($(MCP),1)
-MCP_GIR_LIB_PATH := --library-path=$(MCP_GLIB_DIR)/build
+MCP_GIR_FILE := $(MCPGLIB_BUILDDIR)/Mcp-1.0.gir
+MCP_TYPELIB_FILE := $(MCPGLIB_BUILDDIR)/Mcp-1.0.typelib
+MCP_GIR_LIB_PATH := --library-path=$(MCPGLIB_BUILDDIR) \
+	--include-uninstalled=$(MCP_GIR_FILE)
+MCP_GIR_DEPS := $(MCP_GIR_FILE)
+
+gir: $(GIROUTDIR)/Mcp-1.0.typelib
+
+# mcp-glib's own sub-make decides what is stale; the GIR and typelib come
+# out of one recipe there.
+$(MCP_GIR_FILE) $(MCP_TYPELIB_FILE) &: $(MCPGLIB_BUILDDIR)/libmcp-glib-1.0.so
+	@$(MAKE) --no-print-directory -C $(MCP_GLIB_DIR) $(MCPGLIB_MAKE_FLAGS) gir
+
+$(GIROUTDIR)/Mcp-1.0.typelib: $(MCP_TYPELIB_FILE) | $(GIROUTDIR)
+	@cp $< $@
 else
 MCP_GIR_LIB_PATH :=
+MCP_GIR_DEPS :=
 endif
 
 # Exclude the internal GI scripting BRIDGES from the introspection scan.
@@ -2672,7 +2693,7 @@ GIR_EXCLUDE := \
 GIR_HEADERS := $(filter-out $(GIR_EXCLUDE),$(PUBLIC_HEADERS))
 GIR_SOURCES := $(filter-out $(GIR_EXCLUDE),$(SOURCES))
 
-$(GIROUTDIR)/$(GIR_NAME): $(LIBOUTDIR)/$(LIB_SHARED) $(PUBLIC_HEADERS) $(SOURCES) | $(GIROUTDIR)
+$(GIROUTDIR)/$(GIR_NAME): $(LIBOUTDIR)/$(LIB_SHARED) $(PUBLIC_HEADERS) $(SOURCES) $(MCP_GIR_DEPS) | $(GIROUTDIR)
 	$(call print_gir,$(GIR_NAME))
 	@$(GIR_SCANNER) $(GIR_SCANNER_FLAGS) \
 		--library=$(LIB_NAME) \
@@ -3385,6 +3406,11 @@ ifeq ($(BUILD_GIR),1)
 	# typelib is required regardless for libregnum's own introspection to load.)
 	-$(INSTALL_DATA) $(GRAYLIB_DIR)/build/gir/Graylib-1.gir $(DESTDIR)$(GIRDIR)/
 	-$(INSTALL_DATA) $(GRAYLIB_DIR)/build/gir/Graylib-1.typelib $(DESTDIR)$(TYPELIBDIR)/
+ifeq ($(MCP),1)
+	# With MCP=1 Libregnum-1.typelib also includes Mcp-1.0 (same reason).
+	-$(INSTALL_DATA) $(MCP_GIR_FILE) $(DESTDIR)$(GIRDIR)/
+	-$(INSTALL_DATA) $(MCP_TYPELIB_FILE) $(DESTDIR)$(TYPELIBDIR)/
+endif
 endif
 	$(call print_status,"Installation complete!")
 endif
@@ -3410,6 +3436,10 @@ ifeq ($(BUILD_GIR),1)
 	$(RM) $(DESTDIR)$(TYPELIBDIR)/$(TYPELIB_NAME)
 	$(RM) $(DESTDIR)$(GIRDIR)/Graylib-1.gir
 	$(RM) $(DESTDIR)$(TYPELIBDIR)/Graylib-1.typelib
+ifeq ($(MCP),1)
+	$(RM) $(DESTDIR)$(GIRDIR)/Mcp-1.0.gir
+	$(RM) $(DESTDIR)$(TYPELIBDIR)/Mcp-1.0.typelib
+endif
 endif
 
 # =============================================================================
@@ -3461,11 +3491,24 @@ $(OBJECTS): src/lrg-version.h src/config.h
 # that still reference backends which are no longer compiled, failing at
 # link time. The stamp is rewritten only when the flags differ, so an
 # unchanged configuration rebuilds nothing.
+#
+# The stamp is written by its recipe, never while the Makefile is parsed.
+# A parse-time write let every root `make' invocation flip it, including
+# the ones that only inspect variables with other options (the
+# build-system checks under tests/ run `make PKG_CONFIG=: ...' on this
+# tree). The next real build then found every object older than the stamp
+# and recompiled and relinked the whole library, and during `make test'
+# that relink ran under test binaries that were linking against it.
+# FORCE is added only when the recorded flags differ, so a matching stamp
+# keeps its mtime and an unchanged configuration rebuilds nothing.
 CFLAGS_STAMP := $(OBJDIR)/.cflags
+.PHONY: FORCE
+FORCE:
 ifneq ($(file < $(CFLAGS_STAMP)),$(strip $(LIB_CFLAGS)))
-    $(shell $(MKDIR_P) $(OBJDIR))
-    $(file > $(CFLAGS_STAMP),$(strip $(LIB_CFLAGS)))
+$(CFLAGS_STAMP): FORCE
 endif
+$(CFLAGS_STAMP): | $(OBJDIR)
+	$(file > $@,$(strip $(LIB_CFLAGS)))
 $(OBJECTS): $(CFLAGS_STAMP)
 
 # =============================================================================

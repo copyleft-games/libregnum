@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-20T22:00:00-05:00
+#+updated: 2026-12-22T12:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -29,6 +29,8 @@ Fluids share cells with box blocks ([[file:modules/voxel/fluids.org::#voxel-flui
 - *Mesher*: draws the fluid of waterlogged cells (the box block's faces as usual), with no face between fluid on both sides of a boundary; emitters too. *Effects*: =LrgVoxelFluidFx= droplets land on waterlogged surfaces, and on box blocks only where their collision boxes are. *Lighting*: a waterlogged cell takes the larger opacity and brighter emission of block and fluid, relit on =voxel-fluid-changed= (also on the light thread).
 - *Not yet*: destruction snapshots do not carry waterlogged fluids (a restored cell comes back dry; air restored over a waterlogged block clears its fluid), low-detail meshes leave them out with the box blocks, and navigation still treats collidable box blocks as solid.
 - *Tests*: =tests/test-voxel-fluid-box-cells.c= (10 cases); =check-api-coverage= covers 0.32.
+- *Build*: the GIR scan passes again. The =@block= doc of =LrgVoxelFluidChange= carried a bare =(0.32)= the scanner read as an annotation. With =MCP=1= the scan now includes mcp-glib's own =Mcp-1.0.gir= (built by its =gir= target) uninstalled, so =LrgMcpToolProvider=, =LrgMcpResourceProvider= and =LrgMcpResourceGroup= introspect with their =McpTool= / =McpResource= / =McpResourceContents= types; =Mcp-1.0.typelib= is copied next to =Libregnum-1.typelib= and installed with it.
+- *Build*: =make -j test= no longer fails at random with undefined references while linking test binaries. Every root =make= invocation rewrote the =obj/.cflags= stamp while parsing the Makefile, so the build-system checks (which run =make PKG_CONFIG=: ...= only to read variables) flipped it. The tests' nested =make -C .. lrgldr= then recompiled every object and relinked =liblibregnum.so= while other test binaries linked against it. The stamp is now written by its own recipe, only when the flags differ, and every test binary waits for the nested lrgldr build (order-only).
 
 ** 0.31.0
 :PROPERTIES:
@@ -369,7 +371,7 @@ H.264 export works with an ffmpeg that has no =libx264= (issue #3). The video ex
 - Reel: =lrg_reel_video_exporter_set_encoder()= and =lrg_reel_video_exporter_get_encoder()= name or report the ffmpeg encoder. Rate control follows the encoder: libopenh264 gets a bitrate derived from the CRF, NVENC =-cq=, QSV =-global_quality=, VA-API =-qp= with its device and upload filter ([[file:modules/reel/exporters.org::#video-encoder][Choosing the encoder]]).
 - Reel: a codec whose encoder ffmpeg lacks (=libx265=, =libsvtav1=, ...) now fails =begin()= up front with the new =LRG_REEL_EXPORTER_ERROR_ENCODER_NOT_FOUND=, which names every encoder tried, instead of failing later with an ffmpeg exit code.
 - CLI: =reel render --encoder NAME=, and =--codec av1=. MCP: =reel_render= takes an optional =encoder= and reports the one used; the MCP tools page now documents the reel tools.
-- Build: =MCP=1= links mcp-glib again. =MCP_LIBS= was expanded before the mcp-glib build directory was known, so it read =-L -lmcp-glib-1.0= and the library was never linked. (The GIR scan of an =MCP=1= build still fails on mcp-glib's types; not addressed here.)
+- Build: =MCP=1= links mcp-glib again. =MCP_LIBS= was expanded before the mcp-glib build directory was known, so it read =-L -lmcp-glib-1.0= and the library was never linked. (The GIR scan of an =MCP=1= build failed on mcp-glib's types until 0.32.0's follow-up fix.)
 - Tests: a fake ffmpeg (=tests/data/fake-ffmpeg.sh=) drives the fallback chain, failed trials, the override, a failed probe, the probe cache and every encoder's argv; =/reel/video-encoder/h264-real= exports with whatever this machine's ffmpeg can run.
 ** 0.13.6
 :PROPERTIES:
