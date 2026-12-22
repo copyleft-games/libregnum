@@ -47,8 +47,33 @@ lrg-audit-vars:
 	@$(foreach v,$(LRG_AUDIT_VARS),printf "%s=%s\n" "$(v)" "$($(v))";)
 '
 
+# A scratch make must see only the arguments its test passes.  Besides
+# MAKEFLAGS, the outer make (`make MCP=1 test') exports each variable given
+# on its command line to every recipe's environment, so MCP=1, STEAM=1 or
+# LRG_BUILD_SUFFIX=-mcp would reach the scratch project as if set there.
+# Each NAME=value after MAKEFLAGS' ` -- ' is unset too, but only while the
+# environment still holds that value: a test that sets its own value
+# (LRG_BUILD_SUFFIX=-arm64 bs_var ...) keeps it.  A value with a space is
+# split by read and never matches, so it stays (the safe direction).
 bs_make () {
-	env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL make --no-print-directory "$@"
+	local -a unset_args=( -u MAKEFLAGS -u MFLAGS -u MAKELEVEL )
+	local -a words=()
+	local flags=" ${MAKEFLAGS:-}"
+	local word
+
+	if [[ "${flags}" == *' -- '* ]]
+	then
+		read -r -a words <<< "${flags#* -- }"
+		for word in "${words[@]}"
+		do
+			if [[ "${word}" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] \
+				&& [[ "${!BASH_REMATCH[1]-}" == "${BASH_REMATCH[2]}" ]]
+			then
+				unset_args+=( -u "${BASH_REMATCH[1]}" )
+			fi
+		done
+	fi
+	env "${unset_args[@]}" make --no-print-directory "$@"
 }
 
 bs_vars () {

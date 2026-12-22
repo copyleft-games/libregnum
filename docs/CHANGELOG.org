@@ -16,6 +16,12 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** Unreleased
+:PROPERTIES:
+:CUSTOM_ID: changelog-unreleased
+:END:
+- *Build-system tests*: =make MCP=1 test= (and =STEAM=1=, or any other variable on make's command line) no longer fails in =check-build-system=. Make exports command-line variables to every recipe, so =MCP=1= reached the scratch project of =test-build-clean.sh=, whose =distclean= then looked for a =deps/mcp-glib= that the scratch project does not have. =bs_make= in =tests/build-system-lib.sh= now also unsets each =NAME=value= listed in =MAKEFLAGS= while the environment still holds that value, so a test that sets its own value keeps it. New regression case in =test-build-clean.sh=.
+
 ** 0.33.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-33-0

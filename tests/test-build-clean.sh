@@ -135,4 +135,14 @@ bs_eq 'distclean removes build/' no "$([[ -e "${SCRATCH}/build" ]] && echo yes |
 bs_eq 'distclean cleans graylib' yes "$([[ -e "${SCRATCH}/graylib.cleaned" ]] && echo yes || echo no)"
 bs_eq 'distclean cleans yaml-glib' yes "$([[ -e "${SCRATCH}/yaml-glib.cleaned" ]] && echo yes || echo no)"
 
+echo '== command-line variables of the outer make'
+# `make MCP=1 test' runs this script with MCP=1 in MAKEFLAGS and in the
+# environment; the scratch project has no deps/mcp-glib, so the toggle
+# must not reach it
+populate
+MAKEFLAGS='s -j2 -- MCP=1 STEAM=1 LRG_BUILD_SUFFIX=-mcp' MCP=1 STEAM=1 LRG_BUILD_SUFFIX=-mcp \
+	scratch_make distclean && rc=0 || rc=$?
+bs_eq 'distclean ignores the outer MCP=1' 0 "${rc}"
+bs_eq 'distclean still removes build/' no "$([[ -e "${SCRATCH}/build" ]] && echo yes || echo no)"
+
 bs_finish
