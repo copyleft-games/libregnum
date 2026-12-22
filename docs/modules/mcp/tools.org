@@ -147,7 +147,7 @@ Key, mouse-button, gamepad-button and axis names are the same names the press/re
 
 - =keyboard.keys_down=: every held key (=GrlKey= nicks).
 - =mouse=: position, per-frame delta, =wheel= (=x=, =y=) and held buttons.
-- =gamepads=: one entry per pad that is physically connected (a non-software source reports it, =connected= true, with the controller =name=) or has non-neutral state (a held button, a stick off 0, a trigger off its -1 rest). Each entry lists held buttons and all six axes.
+- =gamepads=: one entry per pad that is physically connected (a non-software source reports it, =connected= true, with the controller =name=) or has non-neutral state (a held button, a stick off 0, a trigger off its -1 rest). Each entry lists held buttons and all six axes. A pad read by =LrgInputSteamController= also carries =steam=: its =family= nick, =trackpads.left= / =trackpads.right= (=x=, =y=, =touched=, =clicked=), =triggers.left= / =.right= (0..1), =controls_down= (back grips, =quick-access=, the pad clicks, by =LrgControllerControl= nick) and =motion= (=gyro_x/y/z= in °/s, =accel_x/y/z= in g, =timestamp_us=; =null= without the motion sensors).
 - =actions=: the input map attached with =lrg_mcp_server_set_input_map()= (=null= when none is attached). Each action reports =down=, =pressed=, =released=, =value=, =axis= and =binding_count=.
 - =sources=: the manager's input sources in priority order, and =enabled= for the manager itself.
 

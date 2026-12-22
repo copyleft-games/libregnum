@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-20T22:00:00-05:00
+#+updated: 2026-12-22T12:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,26 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.33.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-33-0
+:END:
+Steam Controller support, for the 2015 pad and the 2026 one ([[file:modules/input/steam-controller.org][Steam Controller]]). That covers the trackpads, back grips, quick access button, analog triggers, gyro and rumble: from the Linux kernel when the Steam client is closed, and through Steam Input when it runs.
+
+- *Families* (breaking): the 2026 Steam Controller (28de:1302 .. 1305) is its own family, =LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026= (nick =steam-controller-2026=). Since 0.30 it had been detected as =steam-controller=, which is now the 2015 pad only. The 2015 glyphs no longer claim a right stick: its right trackpad stands in for it. The 2026 table follows the Deck: L4 R4 L5 R5, QAM, both pads, gyro.
+- *Controls*: =LrgControllerControl= gains =left-trackpad=, =right-trackpad=, =left-trackpad-click=, =right-trackpad-click= and =gyro= (appended). The Deck's glyph table has the pads and the gyro too.
+- *=LrgInputSteamController=*: an =LrgInput= over Linux 7.3's =hid-steam= evdev devices, for the 2015 and 2026 Steam Controllers and the Steam Deck. It needs no Steam client. Standard buttons and sticks go through the gamepad API. =get_trackpad()=, =is_control_down/pressed/released()= (grips, QAM, pad clicks), =get_trigger()= (0..1), =get_motion()= and =rumble()= cover the rest. It pairs each pad with its motion sensors device and handles =SYN_DROPPED=, hot-unplug and periodic rescans. GLFW, and so raylib, reads the pads' =ABS_HAT= trackpads and triggers as digital hats and has no mapping for the 2026 pad, which is why this reads evdev itself.
+- *=LrgControllerMotion=* (boxed): gyro in °/s and accelerometer in g, with a microsecond timestamp.
+- *=LrgGyroAim=*: gyro rate to camera yaw and pitch, with a sensitivity, a dead band, a ratchet, inversion and local or player (gravity) space. New enum =LrgGyroAimSpace=.
+- *Slot family resolver*: =lrg_controller_set_family_resolver()=, =lrg_controller_clear_family_resolver()= and =lrg_controller_resolve_family()=. =LrgControllerMonitor= asks the resolver every poll; it ranks below the user's override and above detection.
+- *Rumble*: =lrg_controller_rumble_new_for_node()=. Both Steam Controllers call themselves "Steam Controller", so a name lookup is ambiguous.
+- *=LrgSteamInput=* (Steam module): under the Steam client it names Steam's virtual pads after the real controllers (=ESteamInputType= to the family: =lrg_steam_input_family_from_type()=) and reads motion and vibration.
+- *Steam* (breaking for =STEAM=1=): Steamworks SDK 1.65 (=SteamInput007=, =SteamUtils011=). =STEAM=1= now builds, links and passes =test-steam=. Before, it had wrong SDK paths, C99 declarations, hidden-visibility imports, a removed =RequestCurrentStats= and a stale UGC accessor, and the tests never saw =STEAM_CFLAGS=. =lrg_steam_stats_get_int/float()= zero their out value on failure in Steam builds as well.
+- *Fixes*: the 0.32.0 GIR annotation on =LrgVoxelFluidChange.block= broke =make all=. =tests/test-controller.c= was never built and is now in =make tests=.
+- *MCP*: in =lrg_input_get_state=, a Valve pad's gamepad entry carries a =steam= object (family, trackpads, triggers, extra controls, motion).
+- *Tests*: =tests/test-input-steam-controller.c= (12 cases, fake sysfs and event nodes), =tests/test-gyro-aim.c= (5), and new cases in =test-controller= (family resolver, Valve rumble nodes), =test-steam= (Steam Input) and =test-mcp-tools=. =check-api-coverage= covers 0.33, and the input pages are in =check-doc-snippets=.
+- *Not yet*: Steam Input actions (an In-Game Actions manifest from =LrgInputMap=), so under Steam the grips and pads come only through the player's Steam Input configuration. Nothing here has been run on a physical 2026 pad.
 
 ** 0.32.0
 :PROPERTIES:
