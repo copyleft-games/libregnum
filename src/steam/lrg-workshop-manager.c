@@ -295,51 +295,57 @@ lrg_workshop_manager_get_subscribed_items (LrgWorkshopManager *self)
     items = g_ptr_array_new_with_free_func (g_object_unref);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc;
-    guint32 count;
-    PublishedFileId_t *file_ids;
-
-    ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
-        return items;
-
-    count = SteamAPI_ISteamUGC_GetNumSubscribedItems (ugc);
-    if (count == 0)
-        return items;
-
-    file_ids = g_new (PublishedFileId_t, count);
-    count = SteamAPI_ISteamUGC_GetSubscribedItems (ugc, file_ids, count);
-
-    for (guint32 i = 0; i < count; i++)
     {
-        LrgWorkshopItem *item = lrg_workshop_item_new (file_ids[i]);
+        ISteamUGC *ugc;
+        guint32 count;
+        guint32 i;
+        PublishedFileId_t *file_ids;
 
-        /* Get item state */
-        LrgWorkshopItemState state = lrg_workshop_manager_get_item_state (self, file_ids[i]);
-        g_object_set (item, "state", state, NULL);
+        ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+            return items;
 
-        /* Get install info if installed */
-        if (state & LRG_WORKSHOP_ITEM_STATE_INSTALLED)
+        count = SteamAPI_ISteamUGC_GetNumSubscribedItems (ugc);
+        if (count == 0)
+            return items;
+
+        file_ids = g_new (PublishedFileId_t, count);
+        count = SteamAPI_ISteamUGC_GetSubscribedItems (ugc, file_ids, count);
+
+        for (i = 0; i < count; i++)
         {
-            gchar *install_path = NULL;
-            guint64 size = 0;
-            guint32 timestamp = 0;
+            LrgWorkshopItem *item;
+            LrgWorkshopItemState state;
 
-            if (lrg_workshop_manager_get_install_info (self, file_ids[i],
-                                                       &size, &install_path, &timestamp))
+            item = lrg_workshop_item_new (file_ids[i]);
+
+            /* Get item state */
+            state = lrg_workshop_manager_get_item_state (self, file_ids[i]);
+            g_object_set (item, "state", state, NULL);
+
+            /* Get install info if installed */
+            if (state & LRG_WORKSHOP_ITEM_STATE_INSTALLED)
             {
-                g_object_set (item,
-                              "install-path", install_path,
-                              "file-size", size,
-                              NULL);
-                g_free (install_path);
+                gchar *install_path = NULL;
+                guint64 size = 0;
+                guint32 timestamp = 0;
+
+                if (lrg_workshop_manager_get_install_info (self, file_ids[i],
+                                                           &size, &install_path, &timestamp))
+                {
+                    g_object_set (item,
+                                  "install-path", install_path,
+                                  "file-size", size,
+                                  NULL);
+                    g_free (install_path);
+                }
             }
+
+            g_ptr_array_add (items, item);
         }
 
-        g_ptr_array_add (items, item);
+        g_free (file_ids);
     }
-
-    g_free (file_ids);
 #endif
 
     return items;
@@ -351,11 +357,13 @@ lrg_workshop_manager_get_subscribed_count (LrgWorkshopManager *self)
     g_return_val_if_fail (LRG_IS_WORKSHOP_MANAGER (self), 0);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
-        return 0;
+    {
+        ISteamUGC *ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+            return 0;
 
-    return SteamAPI_ISteamUGC_GetNumSubscribedItems (ugc);
+        return SteamAPI_ISteamUGC_GetNumSubscribedItems (ugc);
+    }
 #else
     return 0;
 #endif
@@ -381,22 +389,24 @@ lrg_workshop_manager_subscribe (LrgWorkshopManager  *self,
     g_return_val_if_fail (LRG_IS_WORKSHOP_MANAGER (self), FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
     {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
-                     "Steam Workshop not available");
-        return FALSE;
+        ISteamUGC *ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
+                         "Steam Workshop not available");
+            return FALSE;
+        }
+
+        /* Note: The API call is asynchronous. In a real implementation,
+         * you would need to handle Steam callbacks to emit the signal. */
+        SteamAPI_ISteamUGC_SubscribeItem (ugc, file_id);
+
+        lrg_debug (LRG_LOG_DOMAIN_STEAM, "Subscribing to Workshop item %" G_GUINT64_FORMAT, file_id);
+        return TRUE;
     }
-
-    /* Note: The API call is asynchronous. In a real implementation,
-     * you would need to handle Steam callbacks to emit the signal. */
-    SteamAPI_ISteamUGC_SubscribeItem (ugc, file_id);
-
-    lrg_debug (LRG_LOG_DOMAIN_STEAM, "Subscribing to Workshop item %" G_GUINT64_FORMAT, file_id);
-    return TRUE;
 #else
     g_set_error (error,
                  LRG_WORKSHOP_ERROR,
@@ -414,20 +424,22 @@ lrg_workshop_manager_unsubscribe (LrgWorkshopManager  *self,
     g_return_val_if_fail (LRG_IS_WORKSHOP_MANAGER (self), FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
     {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
-                     "Steam Workshop not available");
-        return FALSE;
+        ISteamUGC *ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
+                         "Steam Workshop not available");
+            return FALSE;
+        }
+
+        SteamAPI_ISteamUGC_UnsubscribeItem (ugc, file_id);
+
+        lrg_debug (LRG_LOG_DOMAIN_STEAM, "Unsubscribing from Workshop item %" G_GUINT64_FORMAT, file_id);
+        return TRUE;
     }
-
-    SteamAPI_ISteamUGC_UnsubscribeItem (ugc, file_id);
-
-    lrg_debug (LRG_LOG_DOMAIN_STEAM, "Unsubscribing from Workshop item %" G_GUINT64_FORMAT, file_id);
-    return TRUE;
 #else
     g_set_error (error,
                  LRG_WORKSHOP_ERROR,
@@ -444,29 +456,35 @@ lrg_workshop_manager_get_item_state (LrgWorkshopManager *self,
     g_return_val_if_fail (LRG_IS_WORKSHOP_MANAGER (self), LRG_WORKSHOP_ITEM_STATE_NONE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
-        return LRG_WORKSHOP_ITEM_STATE_NONE;
+    {
+        ISteamUGC *ugc;
+        uint32_t state;
+        LrgWorkshopItemState result;
 
-    uint32_t state = SteamAPI_ISteamUGC_GetItemState (ugc, file_id);
+        ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+            return LRG_WORKSHOP_ITEM_STATE_NONE;
 
-    /* Map Steam state flags to our enum */
-    LrgWorkshopItemState result = LRG_WORKSHOP_ITEM_STATE_NONE;
+        state = SteamAPI_ISteamUGC_GetItemState (ugc, file_id);
 
-    if (state & k_EItemStateSubscribed)
-        result |= LRG_WORKSHOP_ITEM_STATE_SUBSCRIBED;
-    if (state & k_EItemStateLegacyItem)
-        result |= LRG_WORKSHOP_ITEM_STATE_LEGACY;
-    if (state & k_EItemStateInstalled)
-        result |= LRG_WORKSHOP_ITEM_STATE_INSTALLED;
-    if (state & k_EItemStateNeedsUpdate)
-        result |= LRG_WORKSHOP_ITEM_STATE_NEEDS_UPDATE;
-    if (state & k_EItemStateDownloading)
-        result |= LRG_WORKSHOP_ITEM_STATE_DOWNLOADING;
-    if (state & k_EItemStateDownloadPending)
-        result |= LRG_WORKSHOP_ITEM_STATE_DOWNLOAD_PENDING;
+        /* Map Steam state flags to our enum */
+        result = LRG_WORKSHOP_ITEM_STATE_NONE;
 
-    return result;
+        if (state & k_EItemStateSubscribed)
+            result |= LRG_WORKSHOP_ITEM_STATE_SUBSCRIBED;
+        if (state & k_EItemStateLegacyItem)
+            result |= LRG_WORKSHOP_ITEM_STATE_LEGACY;
+        if (state & k_EItemStateInstalled)
+            result |= LRG_WORKSHOP_ITEM_STATE_INSTALLED;
+        if (state & k_EItemStateNeedsUpdate)
+            result |= LRG_WORKSHOP_ITEM_STATE_NEEDS_UPDATE;
+        if (state & k_EItemStateDownloading)
+            result |= LRG_WORKSHOP_ITEM_STATE_DOWNLOADING;
+        if (state & k_EItemStateDownloadPending)
+            result |= LRG_WORKSHOP_ITEM_STATE_DOWNLOAD_PENDING;
+
+        return result;
+    }
 #else
     return LRG_WORKSHOP_ITEM_STATE_NONE;
 #endif
@@ -482,29 +500,32 @@ lrg_workshop_manager_get_install_info (LrgWorkshopManager  *self,
     g_return_val_if_fail (LRG_IS_WORKSHOP_MANAGER (self), FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
-        return FALSE;
-
-    uint64_t size = 0;
-    char path_buffer[4096];
-    uint32_t ts = 0;
-
-    if (!SteamAPI_ISteamUGC_GetItemInstallInfo (ugc, file_id,
-                                                 &size, path_buffer,
-                                                 sizeof (path_buffer), &ts))
     {
-        return FALSE;
+        ISteamUGC *ugc;
+        uint64_t size = 0;
+        char path_buffer[4096];
+        uint32_t ts = 0;
+
+        ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+            return FALSE;
+
+        if (!SteamAPI_ISteamUGC_GetItemInstallInfo (ugc, file_id,
+                                                     &size, path_buffer,
+                                                     sizeof (path_buffer), &ts))
+        {
+            return FALSE;
+        }
+
+        if (size_on_disk != NULL)
+            *size_on_disk = size;
+        if (install_path != NULL)
+            *install_path = g_strdup (path_buffer);
+        if (timestamp != NULL)
+            *timestamp = ts;
+
+        return TRUE;
     }
-
-    if (size_on_disk != NULL)
-        *size_on_disk = size;
-    if (install_path != NULL)
-        *install_path = g_strdup (path_buffer);
-    if (timestamp != NULL)
-        *timestamp = ts;
-
-    return TRUE;
 #else
     return FALSE;
 #endif
@@ -519,27 +540,29 @@ lrg_workshop_manager_download_item (LrgWorkshopManager  *self,
     g_return_val_if_fail (LRG_IS_WORKSHOP_MANAGER (self), FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
     {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
-                     "Steam Workshop not available");
-        return FALSE;
-    }
+        ISteamUGC *ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
+                         "Steam Workshop not available");
+            return FALSE;
+        }
 
-    if (!SteamAPI_ISteamUGC_DownloadItem (ugc, file_id, high_priority))
-    {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_DOWNLOAD,
-                     "Failed to start download for item %" G_GUINT64_FORMAT, file_id);
-        return FALSE;
-    }
+        if (!SteamAPI_ISteamUGC_DownloadItem (ugc, file_id, high_priority))
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_DOWNLOAD,
+                         "Failed to start download for item %" G_GUINT64_FORMAT, file_id);
+            return FALSE;
+        }
 
-    lrg_debug (LRG_LOG_DOMAIN_STEAM, "Started download for Workshop item %" G_GUINT64_FORMAT, file_id);
-    return TRUE;
+        lrg_debug (LRG_LOG_DOMAIN_STEAM, "Started download for Workshop item %" G_GUINT64_FORMAT, file_id);
+        return TRUE;
+    }
 #else
     g_set_error (error,
                  LRG_WORKSHOP_ERROR,
@@ -558,88 +581,93 @@ lrg_workshop_manager_execute_query (LrgWorkshopManager  *self,
     g_return_val_if_fail (LRG_IS_WORKSHOP_QUERY (query), FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
     {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
-                     "Steam Workshop not available");
-        return FALSE;
+        ISteamUGC *ugc;
+        UGCQueryHandle_t handle;
+        LrgWorkshopContentType content_type;
+        guint page;
+        const gchar *search_text;
+        GPtrArray *required_tags;
+        GPtrArray *excluded_tags;
+        guint i;
+
+        ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
+                         "Steam Workshop not available");
+            return FALSE;
+        }
+
+        content_type = lrg_workshop_query_get_content_type (query);
+        page = lrg_workshop_query_get_page (query);
+
+        if (lrg_workshop_query_is_user_query (query))
+        {
+            guint64 user_id;
+
+            user_id = lrg_workshop_query_get_user_id (query);
+            handle = SteamAPI_ISteamUGC_CreateQueryUserUGCRequest (
+                ugc,
+                (uint32_t)(user_id & 0xFFFFFFFF), /* Account ID from Steam ID */
+                1, /* k_EUserUGCList_Published */
+                content_type,
+                0, /* k_EUserUGCListSortOrder_CreationOrderDesc */
+                self->app_id,
+                self->app_id,
+                page);
+        }
+        else
+        {
+            handle = SteamAPI_ISteamUGC_CreateQueryAllUGCRequestPage (
+                ugc,
+                lrg_workshop_query_get_query_type (query),
+                content_type,
+                self->app_id,
+                self->app_id,
+                page);
+        }
+
+        if (handle == 0)
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_QUERY,
+                         "Failed to create Workshop query");
+            return FALSE;
+        }
+
+        /* Set search text if provided */
+        search_text = lrg_workshop_query_get_search_text (query);
+        if (search_text != NULL && search_text[0] != '\0')
+        {
+            SteamAPI_ISteamUGC_SetSearchText (ugc, handle, search_text);
+        }
+
+        /* Add required tags */
+        required_tags = lrg_workshop_query_get_required_tags (query);
+        for (i = 0; i < required_tags->len; i++)
+        {
+            const gchar *tag = g_ptr_array_index (required_tags, i);
+            SteamAPI_ISteamUGC_AddRequiredTag (ugc, handle, tag);
+        }
+
+        /* Add excluded tags */
+        excluded_tags = lrg_workshop_query_get_excluded_tags (query);
+        for (i = 0; i < excluded_tags->len; i++)
+        {
+            const gchar *tag = g_ptr_array_index (excluded_tags, i);
+            SteamAPI_ISteamUGC_AddExcludedTag (ugc, handle, tag);
+        }
+
+        /* Send the query - results come via Steam callback */
+        SteamAPI_ISteamUGC_SendQueryUGCRequest (ugc, handle);
+
+        lrg_debug (LRG_LOG_DOMAIN_STEAM, "Submitted Workshop query (page %u)", page);
+        return TRUE;
     }
-
-    UGCQueryHandle_t handle;
-    LrgWorkshopContentType content_type;
-    guint page;
-    const gchar *search_text;
-    GPtrArray *required_tags;
-    GPtrArray *excluded_tags;
-    guint i;
-
-    content_type = lrg_workshop_query_get_content_type (query);
-    page = lrg_workshop_query_get_page (query);
-
-    if (lrg_workshop_query_is_user_query (query))
-    {
-        guint64 user_id = lrg_workshop_query_get_user_id (query);
-        handle = SteamAPI_ISteamUGC_CreateQueryUserUGCRequest (
-            ugc,
-            (uint32_t)(user_id & 0xFFFFFFFF), /* Account ID from Steam ID */
-            1, /* k_EUserUGCList_Published */
-            content_type,
-            0, /* k_EUserUGCListSortOrder_CreationOrderDesc */
-            self->app_id,
-            self->app_id,
-            page);
-    }
-    else
-    {
-        handle = SteamAPI_ISteamUGC_CreateQueryAllUGCRequestPage (
-            ugc,
-            lrg_workshop_query_get_query_type (query),
-            content_type,
-            self->app_id,
-            self->app_id,
-            page);
-    }
-
-    if (handle == 0)
-    {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_QUERY,
-                     "Failed to create Workshop query");
-        return FALSE;
-    }
-
-    /* Set search text if provided */
-    search_text = lrg_workshop_query_get_search_text (query);
-    if (search_text != NULL && search_text[0] != '\0')
-    {
-        SteamAPI_ISteamUGC_SetSearchText (ugc, handle, search_text);
-    }
-
-    /* Add required tags */
-    required_tags = lrg_workshop_query_get_required_tags (query);
-    for (i = 0; i < required_tags->len; i++)
-    {
-        const gchar *tag = g_ptr_array_index (required_tags, i);
-        SteamAPI_ISteamUGC_AddRequiredTag (ugc, handle, tag);
-    }
-
-    /* Add excluded tags */
-    excluded_tags = lrg_workshop_query_get_excluded_tags (query);
-    for (i = 0; i < excluded_tags->len; i++)
-    {
-        const gchar *tag = g_ptr_array_index (excluded_tags, i);
-        SteamAPI_ISteamUGC_AddExcludedTag (ugc, handle, tag);
-    }
-
-    /* Send the query - results come via Steam callback */
-    SteamAPI_ISteamUGC_SendQueryUGCRequest (ugc, handle);
-
-    lrg_debug (LRG_LOG_DOMAIN_STEAM, "Submitted Workshop query (page %u)", page);
-    return TRUE;
 #else
     g_set_error (error,
                  LRG_WORKSHOP_ERROR,
@@ -656,20 +684,22 @@ lrg_workshop_manager_create_item (LrgWorkshopManager  *self,
     g_return_val_if_fail (LRG_IS_WORKSHOP_MANAGER (self), FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
     {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
-                     "Steam Workshop not available");
-        return FALSE;
+        ISteamUGC *ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
+                         "Steam Workshop not available");
+            return FALSE;
+        }
+
+        SteamAPI_ISteamUGC_CreateItem (ugc, self->app_id, k_EWorkshopFileTypeCommunity);
+
+        lrg_debug (LRG_LOG_DOMAIN_STEAM, "Creating new Workshop item for app %u", self->app_id);
+        return TRUE;
     }
-
-    SteamAPI_ISteamUGC_CreateItem (ugc, self->app_id, k_EWorkshopFileTypeCommunity);
-
-    lrg_debug (LRG_LOG_DOMAIN_STEAM, "Creating new Workshop item for app %u", self->app_id);
-    return TRUE;
 #else
     g_set_error (error,
                  LRG_WORKSHOP_ERROR,
@@ -692,65 +722,74 @@ lrg_workshop_manager_update_item (LrgWorkshopManager  *self,
     g_return_val_if_fail (content_folder != NULL, FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
     {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
-                     "Steam Workshop not available");
-        return FALSE;
+        ISteamUGC *ugc;
+        guint64 file_id;
+        UGCUpdateHandle_t handle;
+        const gchar *title;
+        const gchar *description;
+        LrgWorkshopItemVisibility visibility;
+
+        ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
+                         "Steam Workshop not available");
+            return FALSE;
+        }
+
+        if (self->updating)
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_BUSY,
+                         "An update is already in progress");
+            return FALSE;
+        }
+
+        file_id = lrg_workshop_item_get_file_id (item);
+        handle = SteamAPI_ISteamUGC_StartItemUpdate (ugc, self->app_id, file_id);
+
+        if (handle == 0)
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_UPDATE,
+                         "Failed to start item update");
+            return FALSE;
+        }
+
+        /* Set title and description */
+        title = lrg_workshop_item_get_title (item);
+        if (title != NULL)
+            SteamAPI_ISteamUGC_SetItemTitle (ugc, handle, title);
+
+        description = lrg_workshop_item_get_description (item);
+        if (description != NULL)
+            SteamAPI_ISteamUGC_SetItemDescription (ugc, handle, description);
+
+        /* Set visibility */
+        visibility = lrg_workshop_item_get_visibility (item);
+        SteamAPI_ISteamUGC_SetItemVisibility (ugc, handle, visibility);
+
+        /* Set content folder */
+        SteamAPI_ISteamUGC_SetItemContent (ugc, handle, content_folder);
+
+        /* Set preview if provided */
+        if (preview_file != NULL)
+            SteamAPI_ISteamUGC_SetItemPreview (ugc, handle, preview_file);
+
+        /* Submit update */
+        SteamAPI_ISteamUGC_SubmitItemUpdate (ugc, handle, change_note);
+
+        self->updating = TRUE;
+        self->update_handle = handle;
+
+        lrg_debug (LRG_LOG_DOMAIN_STEAM, "Started update for Workshop item %" G_GUINT64_FORMAT, file_id);
+        return TRUE;
     }
-
-    if (self->updating)
-    {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_BUSY,
-                     "An update is already in progress");
-        return FALSE;
-    }
-
-    guint64 file_id = lrg_workshop_item_get_file_id (item);
-    UGCUpdateHandle_t handle = SteamAPI_ISteamUGC_StartItemUpdate (ugc, self->app_id, file_id);
-
-    if (handle == 0)
-    {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_UPDATE,
-                     "Failed to start item update");
-        return FALSE;
-    }
-
-    /* Set title and description */
-    const gchar *title = lrg_workshop_item_get_title (item);
-    if (title != NULL)
-        SteamAPI_ISteamUGC_SetItemTitle (ugc, handle, title);
-
-    const gchar *description = lrg_workshop_item_get_description (item);
-    if (description != NULL)
-        SteamAPI_ISteamUGC_SetItemDescription (ugc, handle, description);
-
-    /* Set visibility */
-    LrgWorkshopItemVisibility visibility = lrg_workshop_item_get_visibility (item);
-    SteamAPI_ISteamUGC_SetItemVisibility (ugc, handle, visibility);
-
-    /* Set content folder */
-    SteamAPI_ISteamUGC_SetItemContent (ugc, handle, content_folder);
-
-    /* Set preview if provided */
-    if (preview_file != NULL)
-        SteamAPI_ISteamUGC_SetItemPreview (ugc, handle, preview_file);
-
-    /* Submit update */
-    SteamAPI_ISteamUGC_SubmitItemUpdate (ugc, handle, change_note);
-
-    self->updating = TRUE;
-    self->update_handle = handle;
-
-    lrg_debug (LRG_LOG_DOMAIN_STEAM, "Started update for Workshop item %" G_GUINT64_FORMAT, file_id);
-    return TRUE;
 #else
     g_set_error (error,
                  LRG_WORKSHOP_ERROR,
@@ -768,20 +807,22 @@ lrg_workshop_manager_delete_item (LrgWorkshopManager  *self,
     g_return_val_if_fail (LRG_IS_WORKSHOP_MANAGER (self), FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
     {
-        g_set_error (error,
-                     LRG_WORKSHOP_ERROR,
-                     LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
-                     "Steam Workshop not available");
-        return FALSE;
+        ISteamUGC *ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+        {
+            g_set_error (error,
+                         LRG_WORKSHOP_ERROR,
+                         LRG_WORKSHOP_ERROR_NOT_AVAILABLE,
+                         "Steam Workshop not available");
+            return FALSE;
+        }
+
+        SteamAPI_ISteamUGC_DeleteItem (ugc, file_id);
+
+        lrg_debug (LRG_LOG_DOMAIN_STEAM, "Deleting Workshop item %" G_GUINT64_FORMAT, file_id);
+        return TRUE;
     }
-
-    SteamAPI_ISteamUGC_DeleteItem (ugc, file_id);
-
-    lrg_debug (LRG_LOG_DOMAIN_STEAM, "Deleting Workshop item %" G_GUINT64_FORMAT, file_id);
-    return TRUE;
 #else
     g_set_error (error,
                  LRG_WORKSHOP_ERROR,
@@ -802,25 +843,29 @@ lrg_workshop_manager_get_update_progress (LrgWorkshopManager *self,
         return FALSE;
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUGC *ugc = SteamAPI_SteamUGC_v018 ();
-    if (ugc == NULL)
-        return FALSE;
+    {
+        ISteamUGC *ugc;
+        uint64_t processed = 0;
+        uint64_t total = 0;
+        int status;
 
-    uint64_t processed = 0;
-    uint64_t total = 0;
+        ugc = SteamAPI_SteamUGC_v021 ();
+        if (ugc == NULL)
+            return FALSE;
 
-    int status = SteamAPI_ISteamUGC_GetItemUpdateProgress (ugc, self->update_handle,
-                                                            &processed, &total);
-    /* status is EItemUpdateStatus enum, 0 = invalid */
-    if (status == 0)
-        return FALSE;
+        status = SteamAPI_ISteamUGC_GetItemUpdateProgress (ugc, self->update_handle,
+                                                                &processed, &total);
+        /* status is EItemUpdateStatus enum, 0 = invalid */
+        if (status == 0)
+            return FALSE;
 
-    if (bytes_processed != NULL)
-        *bytes_processed = processed;
-    if (bytes_total != NULL)
-        *bytes_total = total;
+        if (bytes_processed != NULL)
+            *bytes_processed = processed;
+        if (bytes_total != NULL)
+            *bytes_total = total;
 
-    return TRUE;
+        return TRUE;
+    }
 #else
     return FALSE;
 #endif

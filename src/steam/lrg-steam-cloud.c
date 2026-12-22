@@ -175,18 +175,20 @@ lrg_steam_cloud_is_enabled (LrgSteamCloud *self)
     g_return_val_if_fail (LRG_IS_STEAM_CLOUD (self), FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamRemoteStorage *storage;
+    {
+        ISteamRemoteStorage *storage;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return FALSE;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return FALSE;
 
-    storage = SteamAPI_SteamRemoteStorage_v016 ();
-    if (storage == NULL)
-        return FALSE;
+        storage = SteamAPI_SteamRemoteStorage_v016 ();
+        if (storage == NULL)
+            return FALSE;
 
-    return SteamAPI_ISteamRemoteStorage_IsCloudEnabledForAccount (storage) &&
-           SteamAPI_ISteamRemoteStorage_IsCloudEnabledForApp (storage);
+        return SteamAPI_ISteamRemoteStorage_IsCloudEnabledForAccount (storage) &&
+               SteamAPI_ISteamRemoteStorage_IsCloudEnabledForApp (storage);
+    }
 #else
     return FALSE;
 #endif
@@ -214,52 +216,54 @@ lrg_steam_cloud_write (LrgSteamCloud  *self,
     g_return_val_if_fail (data != NULL, FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamRemoteStorage *storage;
-    gsize size;
-    gconstpointer bytes_data;
-
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
     {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
-                     "Steam not initialized");
-        return FALSE;
+        ISteamRemoteStorage *storage;
+        gsize size;
+        gconstpointer bytes_data;
+
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
+                         "Steam not initialized");
+            return FALSE;
+        }
+
+        storage = SteamAPI_SteamRemoteStorage_v016 ();
+        if (storage == NULL)
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
+                         "Steam remote storage interface not available");
+            return FALSE;
+        }
+
+        if (!lrg_steam_cloud_is_enabled (self))
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_NOT_ENABLED,
+                         "Steam Cloud is not enabled");
+            return FALSE;
+        }
+
+        bytes_data = g_bytes_get_data (data, &size);
+
+        if (!SteamAPI_ISteamRemoteStorage_FileWrite (storage, filename, bytes_data, (int32_t)size))
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_WRITE_FAILED,
+                         "Failed to write file: %s", filename);
+            return FALSE;
+        }
+
+        g_debug ("Cloud file written: %s (%zu bytes)", filename, size);
+        return TRUE;
     }
-
-    storage = SteamAPI_SteamRemoteStorage_v016 ();
-    if (storage == NULL)
-    {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
-                     "Steam remote storage interface not available");
-        return FALSE;
-    }
-
-    if (!lrg_steam_cloud_is_enabled (self))
-    {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_NOT_ENABLED,
-                     "Steam Cloud is not enabled");
-        return FALSE;
-    }
-
-    bytes_data = g_bytes_get_data (data, &size);
-
-    if (!SteamAPI_ISteamRemoteStorage_FileWrite (storage, filename, bytes_data, (int32_t)size))
-    {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_WRITE_FAILED,
-                     "Failed to write file: %s", filename);
-        return FALSE;
-    }
-
-    g_debug ("Cloud file written: %s (%zu bytes)", filename, size);
-    return TRUE;
 #else
     g_debug ("Steam stub: write cloud file %s (no-op)", filename);
     return TRUE;
@@ -285,66 +289,68 @@ lrg_steam_cloud_read (LrgSteamCloud  *self,
     g_return_val_if_fail (filename != NULL, NULL);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamRemoteStorage *storage;
-    int32_t file_size;
-    int32_t bytes_read;
-    gchar *buffer;
-
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
     {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
-                     "Steam not initialized");
-        return NULL;
+        ISteamRemoteStorage *storage;
+        int32_t file_size;
+        int32_t bytes_read;
+        gchar *buffer;
+
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
+                         "Steam not initialized");
+            return NULL;
+        }
+
+        storage = SteamAPI_SteamRemoteStorage_v016 ();
+        if (storage == NULL)
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
+                         "Steam remote storage interface not available");
+            return NULL;
+        }
+
+        if (!SteamAPI_ISteamRemoteStorage_FileExists (storage, filename))
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_NOT_FOUND,
+                         "File not found: %s", filename);
+            return NULL;
+        }
+
+        file_size = SteamAPI_ISteamRemoteStorage_GetFileSize (storage, filename);
+        if (file_size <= 0)
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_READ_FAILED,
+                         "Invalid file size for: %s", filename);
+            return NULL;
+        }
+
+        buffer = g_malloc (file_size);
+        bytes_read = SteamAPI_ISteamRemoteStorage_FileRead (storage, filename, buffer, file_size);
+
+        if (bytes_read != file_size)
+        {
+            g_free (buffer);
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_READ_FAILED,
+                         "Failed to read file: %s (expected %d, got %d)",
+                         filename, file_size, bytes_read);
+            return NULL;
+        }
+
+        g_debug ("Cloud file read: %s (%d bytes)", filename, bytes_read);
+        return g_bytes_new_take (buffer, bytes_read);
     }
-
-    storage = SteamAPI_SteamRemoteStorage_v016 ();
-    if (storage == NULL)
-    {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
-                     "Steam remote storage interface not available");
-        return NULL;
-    }
-
-    if (!SteamAPI_ISteamRemoteStorage_FileExists (storage, filename))
-    {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_NOT_FOUND,
-                     "File not found: %s", filename);
-        return NULL;
-    }
-
-    file_size = SteamAPI_ISteamRemoteStorage_GetFileSize (storage, filename);
-    if (file_size <= 0)
-    {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_READ_FAILED,
-                     "Invalid file size for: %s", filename);
-        return NULL;
-    }
-
-    buffer = g_malloc (file_size);
-    bytes_read = SteamAPI_ISteamRemoteStorage_FileRead (storage, filename, buffer, file_size);
-
-    if (bytes_read != file_size)
-    {
-        g_free (buffer);
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_READ_FAILED,
-                     "Failed to read file: %s (expected %d, got %d)",
-                     filename, file_size, bytes_read);
-        return NULL;
-    }
-
-    g_debug ("Cloud file read: %s (%d bytes)", filename, bytes_read);
-    return g_bytes_new_take (buffer, bytes_read);
 #else
     g_set_error (error,
                  LRG_STEAM_CLOUD_ERROR,
@@ -373,39 +379,41 @@ lrg_steam_cloud_delete (LrgSteamCloud  *self,
     g_return_val_if_fail (filename != NULL, FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamRemoteStorage *storage;
-
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
     {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
-                     "Steam not initialized");
-        return FALSE;
-    }
+        ISteamRemoteStorage *storage;
 
-    storage = SteamAPI_SteamRemoteStorage_v016 ();
-    if (storage == NULL)
-    {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
-                     "Steam remote storage interface not available");
-        return FALSE;
-    }
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
+                         "Steam not initialized");
+            return FALSE;
+        }
 
-    if (!SteamAPI_ISteamRemoteStorage_FileDelete (storage, filename))
-    {
-        g_set_error (error,
-                     LRG_STEAM_CLOUD_ERROR,
-                     LRG_STEAM_CLOUD_ERROR_DELETE_FAILED,
-                     "Failed to delete file: %s", filename);
-        return FALSE;
-    }
+        storage = SteamAPI_SteamRemoteStorage_v016 ();
+        if (storage == NULL)
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_NOT_INITIALIZED,
+                         "Steam remote storage interface not available");
+            return FALSE;
+        }
 
-    g_debug ("Cloud file deleted: %s", filename);
-    return TRUE;
+        if (!SteamAPI_ISteamRemoteStorage_FileDelete (storage, filename))
+        {
+            g_set_error (error,
+                         LRG_STEAM_CLOUD_ERROR,
+                         LRG_STEAM_CLOUD_ERROR_DELETE_FAILED,
+                         "Failed to delete file: %s", filename);
+            return FALSE;
+        }
+
+        g_debug ("Cloud file deleted: %s", filename);
+        return TRUE;
+    }
 #else
     g_debug ("Steam stub: delete cloud file %s (no-op)", filename);
     return TRUE;
@@ -429,17 +437,19 @@ lrg_steam_cloud_exists (LrgSteamCloud *self,
     g_return_val_if_fail (filename != NULL, FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamRemoteStorage *storage;
+    {
+        ISteamRemoteStorage *storage;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return FALSE;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return FALSE;
 
-    storage = SteamAPI_SteamRemoteStorage_v016 ();
-    if (storage == NULL)
-        return FALSE;
+        storage = SteamAPI_SteamRemoteStorage_v016 ();
+        if (storage == NULL)
+            return FALSE;
 
-    return SteamAPI_ISteamRemoteStorage_FileExists (storage, filename);
+        return SteamAPI_ISteamRemoteStorage_FileExists (storage, filename);
+    }
 #else
     return FALSE;
 #endif
@@ -462,20 +472,22 @@ lrg_steam_cloud_get_file_size (LrgSteamCloud *self,
     g_return_val_if_fail (filename != NULL, -1);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamRemoteStorage *storage;
+    {
+        ISteamRemoteStorage *storage;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return -1;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return -1;
 
-    storage = SteamAPI_SteamRemoteStorage_v016 ();
-    if (storage == NULL)
-        return -1;
+        storage = SteamAPI_SteamRemoteStorage_v016 ();
+        if (storage == NULL)
+            return -1;
 
-    if (!SteamAPI_ISteamRemoteStorage_FileExists (storage, filename))
-        return -1;
+        if (!SteamAPI_ISteamRemoteStorage_FileExists (storage, filename))
+            return -1;
 
-    return SteamAPI_ISteamRemoteStorage_GetFileSize (storage, filename);
+        return SteamAPI_ISteamRemoteStorage_GetFileSize (storage, filename);
+    }
 #else
     return -1;
 #endif
@@ -495,17 +507,19 @@ lrg_steam_cloud_get_file_count (LrgSteamCloud *self)
     g_return_val_if_fail (LRG_IS_STEAM_CLOUD (self), 0);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamRemoteStorage *storage;
+    {
+        ISteamRemoteStorage *storage;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return 0;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return 0;
 
-    storage = SteamAPI_SteamRemoteStorage_v016 ();
-    if (storage == NULL)
-        return 0;
+        storage = SteamAPI_SteamRemoteStorage_v016 ();
+        if (storage == NULL)
+            return 0;
 
-    return SteamAPI_ISteamRemoteStorage_GetFileCount (storage);
+        return SteamAPI_ISteamRemoteStorage_GetFileCount (storage);
+    }
 #else
     return 0;
 #endif
@@ -529,25 +543,27 @@ lrg_steam_cloud_get_file_name (LrgSteamCloud *self,
     g_return_val_if_fail (LRG_IS_STEAM_CLOUD (self), NULL);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamRemoteStorage *storage;
-    int32_t file_size;
-    const char *name;
+    {
+        ISteamRemoteStorage *storage;
+        int32_t file_size;
+        const char *name;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return NULL;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return NULL;
 
-    storage = SteamAPI_SteamRemoteStorage_v016 ();
-    if (storage == NULL)
-        return NULL;
+        storage = SteamAPI_SteamRemoteStorage_v016 ();
+        if (storage == NULL)
+            return NULL;
 
-    file_size = 0;
-    name = SteamAPI_ISteamRemoteStorage_GetFileNameAndSize (storage, index, &file_size);
+        file_size = 0;
+        name = SteamAPI_ISteamRemoteStorage_GetFileNameAndSize (storage, index, &file_size);
 
-    if (size != NULL)
-        *size = file_size;
+        if (size != NULL)
+            *size = file_size;
 
-    return name;
+        return name;
+    }
 #else
     if (size != NULL)
         *size = 0;

@@ -296,12 +296,18 @@ endif
 STEAM ?= 0
 
 ifeq ($(STEAM),1)
-    STEAM_SDK_PATH := $(PROJECT_ROOT)/deps/steamworks_sdk/sdk
+    # Valve's own SDK zip has an sdk/ folder; the rlabrecque submodule has
+    # public/ and redistributable_bin/ at its top
+    STEAM_SDK_PATH := $(if $(wildcard $(PROJECT_ROOT)/deps/steamworks_sdk/sdk/public),$(PROJECT_ROOT)/deps/steamworks_sdk/sdk,$(PROJECT_ROOT)/deps/steamworks_sdk)
     STEAM_CFLAGS := -I$(STEAM_SDK_PATH)/public -DLRG_ENABLE_STEAM=1
     ifeq ($(TARGET_PLATFORM),windows)
         STEAM_LIBS := -L$(STEAM_SDK_PATH)/redistributable_bin/win64 -lsteam_api64
     else
-        STEAM_LIBS := -L$(STEAM_SDK_PATH)/redistributable_bin/linux64 -lsteam_api
+        # the runpath lets programs linked against liblibregnum (the GIR
+        # scanner, lrgldr, tests) find libsteam_api in a development tree;
+        # a shipped game puts libsteam_api.so next to its binary instead
+        STEAM_LIBS := -L$(STEAM_SDK_PATH)/redistributable_bin/linux64 -lsteam_api \
+                      -Wl,-rpath,$(STEAM_SDK_PATH)/redistributable_bin/linux64
     endif
 else
     STEAM_CFLAGS :=

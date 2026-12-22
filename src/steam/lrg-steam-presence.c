@@ -164,17 +164,19 @@ lrg_steam_presence_set (LrgSteamPresence *self,
     g_return_val_if_fail (key != NULL, FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamFriends *friends;
+    {
+        ISteamFriends *friends;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return FALSE;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return FALSE;
 
-    friends = SteamAPI_SteamFriends_v018 ();
-    if (friends == NULL)
-        return FALSE;
+        friends = SteamAPI_SteamFriends_v018 ();
+        if (friends == NULL)
+            return FALSE;
 
-    return SteamAPI_ISteamFriends_SetRichPresence (friends, key, value ? value : "");
+        return SteamAPI_ISteamFriends_SetRichPresence (friends, key, value ? value : "");
+    }
 #else
     g_debug ("Steam stub: set presence %s = %s (no-op)", key, value ? value : "(null)");
     return TRUE;
@@ -209,15 +211,17 @@ lrg_steam_presence_clear (LrgSteamPresence *self)
     g_return_if_fail (LRG_IS_STEAM_PRESENCE (self));
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamFriends *friends;
+    {
+        ISteamFriends *friends;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return;
 
-    friends = SteamAPI_SteamFriends_v018 ();
-    if (friends != NULL)
-        SteamAPI_ISteamFriends_ClearRichPresence (friends);
+        friends = SteamAPI_SteamFriends_v018 ();
+        if (friends != NULL)
+            SteamAPI_ISteamFriends_ClearRichPresence (friends);
+    }
 #else
     g_debug ("Steam stub: clear presence (no-op)");
 #endif

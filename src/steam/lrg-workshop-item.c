@@ -635,7 +635,7 @@ lrg_workshop_item_get_download_progress (LrgWorkshopItem *self,
 
     g_return_val_if_fail (LRG_IS_WORKSHOP_ITEM (self), FALSE);
 
-    ugc = SteamAPI_SteamUGC_v018 ();
+    ugc = SteamAPI_SteamUGC_v021 ();
     if (ugc == NULL)
         return FALSE;
 

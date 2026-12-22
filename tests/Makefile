@@ -491,6 +491,10 @@ ifeq ($(HAS_GJS),1)
 TEST_SOURCES += test-scripting-gjs.c
 endif
 
+# Steam (STEAM=1): the tests see LRG_ENABLE_STEAM like the library does,
+# so test-steam checks the real client's behaviour, not the stub's
+TEST_CFLAGS += $(STEAM_CFLAGS)
+
 # CAD test sources (conditional on CAD=1)
 ifeq ($(CAD),1)
 TEST_SOURCES += \

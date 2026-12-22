@@ -227,9 +227,14 @@ test_steam_achievements_unlock (void)
     client = lrg_steam_client_new ();
     achievements = lrg_steam_achievements_new (client);
 
-    /* Without Steam SDK, unlock returns TRUE as no-op success */
     result = lrg_steam_achievements_unlock (achievements, "ACH_TEST", NULL);
+#ifndef LRG_ENABLE_STEAM
+    /* Without Steam SDK, unlock returns TRUE as no-op success */
     g_assert_true (result);
+#else
+    /* With the SDK but no initialised client, there is nothing to unlock */
+    g_assert_false (result);
+#endif
 }
 
 static void
@@ -279,7 +284,12 @@ test_steam_cloud_write (void)
 
     /* Without Steam SDK, write returns TRUE as no-op success */
     result = lrg_steam_cloud_write (cloud, "save.dat", data, NULL);
+#ifndef LRG_ENABLE_STEAM
     g_assert_true (result);
+#else
+    /* With the SDK but no initialised client, the write fails */
+    g_assert_false (result);
+#endif
 }
 
 static void

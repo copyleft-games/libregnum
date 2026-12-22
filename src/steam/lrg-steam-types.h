@@ -198,88 +198,90 @@ typedef char SteamErrMsg[1024];
 
 /*
  * Steam API function declarations
- * These match the signatures in steam_api_flat.h
+ * These match the signatures in steam_api_flat.h.  They are imports from
+ * libsteam_api, so they must keep default visibility: G_GNUC_INTERNAL
+ * (hidden) on an undefined symbol makes the linker refuse to resolve it
+ * from another shared object.
  */
 
 /* Core initialization/shutdown */
-G_GNUC_INTERNAL ESteamAPIInitResult SteamAPI_InitFlat (SteamErrMsg *pOutErrMsg);
-G_GNUC_INTERNAL void SteamAPI_Shutdown (void);
-G_GNUC_INTERNAL void SteamAPI_RunCallbacks (void);
+ESteamAPIInitResult SteamAPI_InitFlat (SteamErrMsg *pOutErrMsg);
+void SteamAPI_Shutdown (void);
+void SteamAPI_RunCallbacks (void);
 
 /* Interface accessors */
-G_GNUC_INTERNAL ISteamUser        *SteamAPI_SteamUser_v023 (void);
-G_GNUC_INTERNAL ISteamFriends     *SteamAPI_SteamFriends_v018 (void);
-G_GNUC_INTERNAL ISteamUtils       *SteamAPI_SteamUtils_v010 (void);
-G_GNUC_INTERNAL ISteamUserStats   *SteamAPI_SteamUserStats_v013 (void);
-G_GNUC_INTERNAL ISteamRemoteStorage *SteamAPI_SteamRemoteStorage_v016 (void);
+ISteamUser        *SteamAPI_SteamUser_v023 (void);
+ISteamFriends     *SteamAPI_SteamFriends_v018 (void);
+ISteamUtils       *SteamAPI_SteamUtils_v011 (void);
+ISteamUserStats   *SteamAPI_SteamUserStats_v013 (void);
+ISteamRemoteStorage *SteamAPI_SteamRemoteStorage_v016 (void);
 
 /* ISteamUser functions */
-G_GNUC_INTERNAL bool     SteamAPI_ISteamUser_BLoggedOn (ISteamUser *self);
-G_GNUC_INTERNAL SteamID  SteamAPI_ISteamUser_GetSteamID (ISteamUser *self);
+bool     SteamAPI_ISteamUser_BLoggedOn (ISteamUser *self);
+SteamID  SteamAPI_ISteamUser_GetSteamID (ISteamUser *self);
 
 /* ISteamFriends functions */
-G_GNUC_INTERNAL const char *SteamAPI_ISteamFriends_GetPersonaName (ISteamFriends *self);
-G_GNUC_INTERNAL bool SteamAPI_ISteamFriends_SetRichPresence (ISteamFriends *self,
+const char *SteamAPI_ISteamFriends_GetPersonaName (ISteamFriends *self);
+bool SteamAPI_ISteamFriends_SetRichPresence (ISteamFriends *self,
                                                              const char *pchKey,
                                                              const char *pchValue);
-G_GNUC_INTERNAL void SteamAPI_ISteamFriends_ClearRichPresence (ISteamFriends *self);
+void SteamAPI_ISteamFriends_ClearRichPresence (ISteamFriends *self);
 
 /* ISteamUtils functions */
-G_GNUC_INTERNAL uint32_t SteamAPI_ISteamUtils_GetAppID (ISteamUtils *self);
+uint32_t SteamAPI_ISteamUtils_GetAppID (ISteamUtils *self);
 
 /* ISteamUserStats functions (achievements and stats) */
-G_GNUC_INTERNAL bool SteamAPI_ISteamUserStats_RequestCurrentStats (ISteamUserStats *self);
-G_GNUC_INTERNAL bool SteamAPI_ISteamUserStats_GetAchievement (ISteamUserStats *self,
+bool SteamAPI_ISteamUserStats_GetAchievement (ISteamUserStats *self,
                                                               const char *pchName,
                                                               bool *pbAchieved);
-G_GNUC_INTERNAL bool SteamAPI_ISteamUserStats_SetAchievement (ISteamUserStats *self,
+bool SteamAPI_ISteamUserStats_SetAchievement (ISteamUserStats *self,
                                                               const char *pchName);
-G_GNUC_INTERNAL bool SteamAPI_ISteamUserStats_ClearAchievement (ISteamUserStats *self,
+bool SteamAPI_ISteamUserStats_ClearAchievement (ISteamUserStats *self,
                                                                 const char *pchName);
-G_GNUC_INTERNAL bool SteamAPI_ISteamUserStats_StoreStats (ISteamUserStats *self);
-G_GNUC_INTERNAL bool SteamAPI_ISteamUserStats_GetStatInt32 (ISteamUserStats *self,
+bool SteamAPI_ISteamUserStats_StoreStats (ISteamUserStats *self);
+bool SteamAPI_ISteamUserStats_GetStatInt32 (ISteamUserStats *self,
                                                             const char *pchName,
                                                             int32_t *pData);
-G_GNUC_INTERNAL bool SteamAPI_ISteamUserStats_GetStatFloat (ISteamUserStats *self,
+bool SteamAPI_ISteamUserStats_GetStatFloat (ISteamUserStats *self,
                                                             const char *pchName,
                                                             float *pData);
-G_GNUC_INTERNAL bool SteamAPI_ISteamUserStats_SetStatInt32 (ISteamUserStats *self,
+bool SteamAPI_ISteamUserStats_SetStatInt32 (ISteamUserStats *self,
                                                             const char *pchName,
                                                             int32_t nData);
-G_GNUC_INTERNAL bool SteamAPI_ISteamUserStats_SetStatFloat (ISteamUserStats *self,
+bool SteamAPI_ISteamUserStats_SetStatFloat (ISteamUserStats *self,
                                                             const char *pchName,
                                                             float fData);
-G_GNUC_INTERNAL uint32_t SteamAPI_ISteamUserStats_GetNumAchievements (ISteamUserStats *self);
-G_GNUC_INTERNAL const char *SteamAPI_ISteamUserStats_GetAchievementName (ISteamUserStats *self,
+uint32_t SteamAPI_ISteamUserStats_GetNumAchievements (ISteamUserStats *self);
+const char *SteamAPI_ISteamUserStats_GetAchievementName (ISteamUserStats *self,
                                                                           uint32_t iAchievement);
 
 /* ISteamRemoteStorage functions (cloud saves) */
-G_GNUC_INTERNAL bool SteamAPI_ISteamRemoteStorage_FileWrite (ISteamRemoteStorage *self,
+bool SteamAPI_ISteamRemoteStorage_FileWrite (ISteamRemoteStorage *self,
                                                              const char *pchFile,
                                                              const void *pvData,
                                                              int32_t cubData);
-G_GNUC_INTERNAL int32_t SteamAPI_ISteamRemoteStorage_FileRead (ISteamRemoteStorage *self,
+int32_t SteamAPI_ISteamRemoteStorage_FileRead (ISteamRemoteStorage *self,
                                                                 const char *pchFile,
                                                                 void *pvData,
                                                                 int32_t cubDataToRead);
-G_GNUC_INTERNAL bool SteamAPI_ISteamRemoteStorage_FileDelete (ISteamRemoteStorage *self,
+bool SteamAPI_ISteamRemoteStorage_FileDelete (ISteamRemoteStorage *self,
                                                               const char *pchFile);
-G_GNUC_INTERNAL bool SteamAPI_ISteamRemoteStorage_FileExists (ISteamRemoteStorage *self,
+bool SteamAPI_ISteamRemoteStorage_FileExists (ISteamRemoteStorage *self,
                                                               const char *pchFile);
-G_GNUC_INTERNAL int32_t SteamAPI_ISteamRemoteStorage_GetFileSize (ISteamRemoteStorage *self,
+int32_t SteamAPI_ISteamRemoteStorage_GetFileSize (ISteamRemoteStorage *self,
                                                                    const char *pchFile);
-G_GNUC_INTERNAL int32_t SteamAPI_ISteamRemoteStorage_GetFileCount (ISteamRemoteStorage *self);
-G_GNUC_INTERNAL const char *SteamAPI_ISteamRemoteStorage_GetFileNameAndSize (ISteamRemoteStorage *self,
+int32_t SteamAPI_ISteamRemoteStorage_GetFileCount (ISteamRemoteStorage *self);
+const char *SteamAPI_ISteamRemoteStorage_GetFileNameAndSize (ISteamRemoteStorage *self,
                                                                               int iFile,
                                                                               int32_t *pnFileSizeInBytes);
-G_GNUC_INTERNAL bool SteamAPI_ISteamRemoteStorage_IsCloudEnabledForAccount (ISteamRemoteStorage *self);
-G_GNUC_INTERNAL bool SteamAPI_ISteamRemoteStorage_IsCloudEnabledForApp (ISteamRemoteStorage *self);
+bool SteamAPI_ISteamRemoteStorage_IsCloudEnabledForAccount (ISteamRemoteStorage *self);
+bool SteamAPI_ISteamRemoteStorage_IsCloudEnabledForApp (ISteamRemoteStorage *self);
 
 /* Interface accessor for UGC */
-G_GNUC_INTERNAL ISteamUGC *SteamAPI_SteamUGC_v018 (void);
+ISteamUGC *SteamAPI_SteamUGC_v021 (void);
 
 /* ISteamUGC functions (Workshop) */
-G_GNUC_INTERNAL UGCQueryHandle_t SteamAPI_ISteamUGC_CreateQueryUserUGCRequest (
+UGCQueryHandle_t SteamAPI_ISteamUGC_CreateQueryUserUGCRequest (
     ISteamUGC *self,
     uint32_t unAccountID,
     int eListType,
@@ -289,7 +291,7 @@ G_GNUC_INTERNAL UGCQueryHandle_t SteamAPI_ISteamUGC_CreateQueryUserUGCRequest (
     AppId_t nConsumerAppID,
     uint32_t unPage);
 
-G_GNUC_INTERNAL UGCQueryHandle_t SteamAPI_ISteamUGC_CreateQueryAllUGCRequestPage (
+UGCQueryHandle_t SteamAPI_ISteamUGC_CreateQueryAllUGCRequestPage (
     ISteamUGC *self,
     int eQueryType,
     int eMatchingUGCType,
@@ -297,113 +299,113 @@ G_GNUC_INTERNAL UGCQueryHandle_t SteamAPI_ISteamUGC_CreateQueryAllUGCRequestPage
     AppId_t nConsumerAppID,
     uint32_t unPage);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_SetSearchText (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_SetSearchText (ISteamUGC *self,
                                                        UGCQueryHandle_t handle,
                                                        const char *pSearchText);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_AddRequiredTag (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_AddRequiredTag (ISteamUGC *self,
                                                         UGCQueryHandle_t handle,
                                                         const char *pTagName);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_AddExcludedTag (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_AddExcludedTag (ISteamUGC *self,
                                                         UGCQueryHandle_t handle,
                                                         const char *pTagName);
 
-G_GNUC_INTERNAL SteamAPICall_t SteamAPI_ISteamUGC_SendQueryUGCRequest (ISteamUGC *self,
+SteamAPICall_t SteamAPI_ISteamUGC_SendQueryUGCRequest (ISteamUGC *self,
                                                                         UGCQueryHandle_t handle);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_GetQueryUGCResult (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_GetQueryUGCResult (ISteamUGC *self,
                                                            UGCQueryHandle_t handle,
                                                            uint32_t index,
                                                            SteamUGCDetails_t *pDetails);
 
-G_GNUC_INTERNAL uint32_t SteamAPI_ISteamUGC_GetQueryUGCNumTags (ISteamUGC *self,
+uint32_t SteamAPI_ISteamUGC_GetQueryUGCNumTags (ISteamUGC *self,
                                                                  UGCQueryHandle_t handle,
                                                                  uint32_t index);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_GetQueryUGCTag (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_GetQueryUGCTag (ISteamUGC *self,
                                                         UGCQueryHandle_t handle,
                                                         uint32_t index,
                                                         uint32_t tagIndex,
                                                         char *pchValue,
                                                         uint32_t cchValueSize);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_ReleaseQueryUGCRequest (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_ReleaseQueryUGCRequest (ISteamUGC *self,
                                                                  UGCQueryHandle_t handle);
 
-G_GNUC_INTERNAL uint32_t SteamAPI_ISteamUGC_GetSubscribedItems (ISteamUGC *self,
+uint32_t SteamAPI_ISteamUGC_GetSubscribedItems (ISteamUGC *self,
                                                                  PublishedFileId_t *pvecPublishedFileID,
                                                                  uint32_t cMaxEntries);
 
-G_GNUC_INTERNAL uint32_t SteamAPI_ISteamUGC_GetNumSubscribedItems (ISteamUGC *self);
+uint32_t SteamAPI_ISteamUGC_GetNumSubscribedItems (ISteamUGC *self);
 
-G_GNUC_INTERNAL uint32_t SteamAPI_ISteamUGC_GetItemState (ISteamUGC *self,
+uint32_t SteamAPI_ISteamUGC_GetItemState (ISteamUGC *self,
                                                           PublishedFileId_t nPublishedFileID);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_GetItemInstallInfo (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_GetItemInstallInfo (ISteamUGC *self,
                                                             PublishedFileId_t nPublishedFileID,
                                                             uint64_t *punSizeOnDisk,
                                                             char *pchFolder,
                                                             uint32_t cchFolderSize,
                                                             uint32_t *punTimeStamp);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_GetItemDownloadInfo (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_GetItemDownloadInfo (ISteamUGC *self,
                                                               PublishedFileId_t nPublishedFileID,
                                                               uint64_t *punBytesDownloaded,
                                                               uint64_t *punBytesTotal);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_DownloadItem (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_DownloadItem (ISteamUGC *self,
                                                        PublishedFileId_t nPublishedFileID,
                                                        bool bHighPriority);
 
-G_GNUC_INTERNAL SteamAPICall_t SteamAPI_ISteamUGC_SubscribeItem (ISteamUGC *self,
+SteamAPICall_t SteamAPI_ISteamUGC_SubscribeItem (ISteamUGC *self,
                                                                   PublishedFileId_t nPublishedFileID);
 
-G_GNUC_INTERNAL SteamAPICall_t SteamAPI_ISteamUGC_UnsubscribeItem (ISteamUGC *self,
+SteamAPICall_t SteamAPI_ISteamUGC_UnsubscribeItem (ISteamUGC *self,
                                                                     PublishedFileId_t nPublishedFileID);
 
-G_GNUC_INTERNAL UGCUpdateHandle_t SteamAPI_ISteamUGC_StartItemUpdate (ISteamUGC *self,
+UGCUpdateHandle_t SteamAPI_ISteamUGC_StartItemUpdate (ISteamUGC *self,
                                                                        AppId_t nConsumerAppID,
                                                                        PublishedFileId_t nPublishedFileID);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_SetItemTitle (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_SetItemTitle (ISteamUGC *self,
                                                        UGCUpdateHandle_t handle,
                                                        const char *pchTitle);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_SetItemDescription (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_SetItemDescription (ISteamUGC *self,
                                                              UGCUpdateHandle_t handle,
                                                              const char *pchDescription);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_SetItemVisibility (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_SetItemVisibility (ISteamUGC *self,
                                                             UGCUpdateHandle_t handle,
                                                             int eVisibility);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_SetItemTags (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_SetItemTags (ISteamUGC *self,
                                                       UGCUpdateHandle_t handle,
                                                       const void *pTags);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_SetItemContent (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_SetItemContent (ISteamUGC *self,
                                                          UGCUpdateHandle_t handle,
                                                          const char *pszContentFolder);
 
-G_GNUC_INTERNAL bool SteamAPI_ISteamUGC_SetItemPreview (ISteamUGC *self,
+bool SteamAPI_ISteamUGC_SetItemPreview (ISteamUGC *self,
                                                          UGCUpdateHandle_t handle,
                                                          const char *pszPreviewFile);
 
-G_GNUC_INTERNAL SteamAPICall_t SteamAPI_ISteamUGC_SubmitItemUpdate (ISteamUGC *self,
+SteamAPICall_t SteamAPI_ISteamUGC_SubmitItemUpdate (ISteamUGC *self,
                                                                      UGCUpdateHandle_t handle,
                                                                      const char *pchChangeNote);
 
-G_GNUC_INTERNAL int SteamAPI_ISteamUGC_GetItemUpdateProgress (ISteamUGC *self,
+int SteamAPI_ISteamUGC_GetItemUpdateProgress (ISteamUGC *self,
                                                                UGCUpdateHandle_t handle,
                                                                uint64_t *punBytesProcessed,
                                                                uint64_t *punBytesTotal);
 
-G_GNUC_INTERNAL SteamAPICall_t SteamAPI_ISteamUGC_CreateItem (ISteamUGC *self,
+SteamAPICall_t SteamAPI_ISteamUGC_CreateItem (ISteamUGC *self,
                                                                AppId_t nConsumerAppID,
                                                                int eFileType);
 
-G_GNUC_INTERNAL SteamAPICall_t SteamAPI_ISteamUGC_DeleteItem (ISteamUGC *self,
+SteamAPICall_t SteamAPI_ISteamUGC_DeleteItem (ISteamUGC *self,
                                                                PublishedFileId_t nPublishedFileID);
 
 #endif /* LRG_ENABLE_STEAM */
