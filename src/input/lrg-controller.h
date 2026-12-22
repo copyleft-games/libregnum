@@ -481,6 +481,23 @@ void lrg_controller_set_family_resolver (LrgControllerFamilyResolver resolver,
                                          GDestroyNotify              destroy);
 
 /**
+ * lrg_controller_clear_family_resolver:
+ * @resolver: (scope call): the resolver that was installed
+ * @user_data: the data it was installed with
+ *
+ * Removes the slot family resolver only while it is still @resolver with
+ * @user_data, so an owner that goes away does not remove a resolver
+ * someone installed after it.
+ *
+ * Returns: %TRUE when it was removed
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_controller_clear_family_resolver (LrgControllerFamilyResolver resolver,
+                                               gpointer                    user_data);
+
+/**
  * lrg_controller_resolve_family:
  * @gamepad: the gamepad index (0-3)
  *

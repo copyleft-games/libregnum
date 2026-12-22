@@ -1047,6 +1047,17 @@ lrg_controller_set_family_resolver (LrgControllerFamilyResolver resolver,
 		old_destroy (old_data);
 }
 
+gboolean
+lrg_controller_clear_family_resolver (LrgControllerFamilyResolver resolver,
+                                      gpointer                    user_data)
+{
+	if (resolver == NULL || family_resolver != resolver || family_resolver_data != user_data)
+		return FALSE;
+
+	lrg_controller_set_family_resolver (NULL, NULL, NULL);
+	return TRUE;
+}
+
 LrgControllerFamily
 lrg_controller_resolve_family (gint gamepad)
 {

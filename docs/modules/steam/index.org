@@ -29,6 +29,7 @@ Without =STEAM=1=, stub implementations are used that allow games to run without
 | =LrgSteamCloud=        | Remote save file sync                      |
 | =LrgSteamStats=        | Persistent player statistics               |
 | =LrgSteamPresence=     | Rich presence for friends list             |
+| =LrgSteamInput=        | Steam Input: real controller kind, motion, rumble |
 
 ** Prerequisites
 :PROPERTIES:
@@ -44,7 +45,9 @@ The Steamworks SDK is included as a git submodule:
 git submodule update --init --recursive
 #+end_src
 
-This pulls from [[https://github.com/rlabrecque/SteamworksSDK][rlabrecque/SteamworksSDK]], a community mirror of the official SDK.
+This pulls from [[https://github.com/rlabrecque/SteamworksSDK][rlabrecque/SteamworksSDK]], a community mirror of the official SDK. Libregnum 0.33 pins SDK 1.65 (July 2026). That is the first SDK with a Steam Input type for the 2026 Steam Controller (=k_ESteamInputType_SteamController2026=) and the Steam Frame's controllers. The flat API versions this module calls are =SteamInput007= and =SteamUtils011=. A game built against 1.65 needs a Steam client that supports it: =SteamAPI_Init= fails otherwise.
+
+The mirror keeps =public/= and =redistributable_bin/= at its top; Valve's own SDK zip has them under =sdk/=. =config.mk= takes either layout.
 
 *** Build Requirements
 :PROPERTIES:
@@ -54,9 +57,13 @@ This pulls from [[https://github.com/rlabrecque/SteamworksSDK][rlabrecque/Steamw
 # Fedora
 sudo dnf install glib2-devel
 
-# Build with Steam support
-make STEAM=1
+# Build with Steam support (a build directory of its own, so objects
+# built with and without Steam never mix)
+make STEAM=1 LRG_BUILD_SUFFIX=-steam
+make -C tests STEAM=1 LRG_BUILD_SUFFIX=-steam
 #+end_src
+
+With =STEAM=1= the library links =libsteam_api.so= and carries a runpath to the SDK's =redistributable_bin/linux64=, so programs in the source tree (the GIR scanner, =lrgldr=, the tests) find it. A shipped game puts =libsteam_api.so= next to its binary instead. The tests are compiled with =STEAM_CFLAGS= too, so =test-steam= checks the real client's behaviour, not the stub's.
 
 ** Basic Usage
 :PROPERTIES:
@@ -244,6 +251,32 @@ lrg_steam_presence_set (presence, "steam_display", "#StatusPlaying");
 lrg_steam_presence_set (presence, "level", "5");
 #+end_src
 
+** Steam Input
+:PROPERTIES:
+:CUSTOM_ID: steam-input
+:END:
+While the Steam client runs, it owns every controller. The kernel's =hid-steam= devices go quiet (=LrgInputSteamController= sees nothing), and the game gets one Xbox 360 shaped virtual pad per controller, which =LrgInputGamepad= reads. =LrgSteamInput= covers what that virtual pad cannot carry:
+
+- *Which controller it really is.* =lrg_steam_input_start()= initialises ISteamInput and installs a slot family resolver (see [[file:../input/controller.org::#family-resolver][Slot family resolver]]). Every =LrgControllerMonitor= then reports =steam-controller-2026=, =steam-controller=, =steam-deck=, =steam-frame=, =dualsense= and so on instead of =xbox-360=, and the game shows the right glyphs. =lrg_steam_input_family_from_type()= is the table from =ESteamInputType= to the family.
+- *Motion.* =lrg_steam_input_get_motion()= fills an =LrgControllerMotion=: gyro in degrees per second (Steam's full scale is ±2000), accelerometer in g (±2), in the same axes as =LrgInputSteamController=. Steam gives no sensor timestamp, so the sample's timestamp is the monotonic clock at the call. Feed it to =LrgGyroAim=, see [[file:../input/steam-controller.org::#gyro-aim][Gyro aim]].
+- *Rumble.* =lrg_steam_input_trigger_vibration(input, pad, left, right)= runs until set back to 0. On a Steam Controller, Steam plays it on the trackpad haptics.
+
+#+begin_src c :snippet no
+g_autoptr(LrgSteamInput) steam_input = lrg_steam_input_new (client);
+g_autoptr(GError) error = NULL;
+
+if (!lrg_steam_input_start (steam_input, &error))
+    g_debug ("no Steam Input: %s", error->message);   /* not under Steam: evdev path */
+
+/* each frame, after lrg_steam_service_run_callbacks () */
+if (lrg_steam_input_get_motion (steam_input, 0, &motion))
+    lrg_gyro_aim_update (aim, &motion, ratchet_held, &yaw, &pitch);
+#+end_src
+
+Slots are Steam's gamepad indices (=GetControllerForGamepadIndex=), the order of its virtual pads. With no other joystick attached, that is also raylib's slot order. Steam pumps Steam Input inside =SteamAPI_RunCallbacks=, so the usual per-frame =lrg_steam_service_run_callbacks()= is enough. Stopping (or disposing the object) removes the resolver only if it is still this object's (=lrg_controller_clear_family_resolver()=).
+
+Not covered yet: reading buttons, grips and trackpads as Steam Input /actions/ needs an In-Game Actions manifest (=SetInputActionManifestFilePath=) generated from the game's =LrgInputMap=. Under Steam they come through the virtual pad, as the player's Steam Input configuration maps them.
+
 ** Running Without Steam
 :PROPERTIES:
 :CUSTOM_ID: running-without-steam
@@ -259,6 +292,7 @@ When =STEAM=0= (default) or Steam isn't running:
 | Cloud methods       | Return FALSE/NULL                              |
 | Stats methods       | Return FALSE (stub returns TRUE for sets)      |
 | Presence methods    | Return TRUE (stub, no-op)                      |
+| =LrgSteamInput=     | =start()= fails (=G_IO_ERROR_NOT_SUPPORTED= with =STEAM=0=, =G_IO_ERROR_NOT_INITIALIZED= without a client); queries report nothing |
 
 This allows development and testing without Steam running.
 
@@ -336,6 +370,21 @@ This allows development and testing without Steam running.
 | =set(key, value)=    | Set rich presence key-value    |
 | =set_status(status)= | Set "status" key (convenience) |
 | =clear()=            | Clear all rich presence        |
+
+*** LrgSteamInput
+:PROPERTIES:
+:CUSTOM_ID: lrgsteaminput
+:END:
+| Method                                 | Description                                          |
+|----------------------------------------+------------------------------------------------------|
+| =new(client)=                          | Create (nothing starts yet)                          |
+| =start(error)= / =stop()=              | ISteamInput init and the slot family resolver        |
+| =is_running()=                         | Between a successful start and stop                  |
+| =get_controller_count()=               | Controllers Steam Input has connected                |
+| =get_family(pad)=                      | The real family behind virtual pad =pad=             |
+| =get_motion(pad, out)=                 | Gyro (°/s) and accelerometer (g)                     |
+| =trigger_vibration(pad, left, right)=  | Rumble, 0.0 to 1.0 per motor                         |
+| =family_from_type(type)= (static)      | =ESteamInputType= to =LrgControllerFamily=           |
 
 ** Error Codes
 :PROPERTIES:

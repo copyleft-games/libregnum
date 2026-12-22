@@ -857,6 +857,7 @@
 #include "steam/lrg-steam-cloud.h"
 #include "steam/lrg-steam-stats.h"
 #include "steam/lrg-steam-presence.h"
+#include "steam/lrg-steam-input.h"
 #include "steam/lrg-workshop-item.h"
 #include "steam/lrg-workshop-query.h"
 #include "steam/lrg-workshop-manager.h"

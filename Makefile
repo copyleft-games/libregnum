@@ -606,6 +606,7 @@ PUBLIC_HEADERS := \
 	src/steam/lrg-steam-cloud.h \
 	src/steam/lrg-steam-stats.h \
 	src/steam/lrg-steam-presence.h \
+	src/steam/lrg-steam-input.h \
 	src/steam/lrg-workshop-item.h \
 	src/steam/lrg-workshop-query.h \
 	src/steam/lrg-workshop-manager.h \
@@ -1540,6 +1541,7 @@ SOURCES := \
 	src/steam/lrg-steam-cloud.c \
 	src/steam/lrg-steam-stats.c \
 	src/steam/lrg-steam-presence.c \
+	src/steam/lrg-steam-input.c \
 	src/steam/lrg-workshop-item.c \
 	src/steam/lrg-workshop-query.c \
 	src/steam/lrg-workshop-manager.c \
@@ -4156,6 +4158,11 @@ $(OBJDIR)/src/steam/lrg-steam-stats.o: src/steam/lrg-steam-stats.c src/steam/lrg
 	@$(CC) $(LIB_CFLAGS) $(STEAM_CFLAGS) -c -o $@ $<
 
 $(OBJDIR)/src/steam/lrg-steam-presence.o: src/steam/lrg-steam-presence.c src/steam/lrg-steam-presence.h src/steam/lrg-steam-client.h src/steam/lrg-steam-types.h
+	@$(MKDIR_P) $(dir $@)
+	$(call print_compile,$<)
+	@$(CC) $(LIB_CFLAGS) $(STEAM_CFLAGS) -c -o $@ $<
+
+$(OBJDIR)/src/steam/lrg-steam-input.o: src/steam/lrg-steam-input.c src/steam/lrg-steam-input.h src/input/lrg-controller.h src/steam/lrg-steam-client.h src/steam/lrg-steam-types.h
 	@$(MKDIR_P) $(dir $@)
 	$(call print_compile,$<)
 	@$(CC) $(LIB_CFLAGS) $(STEAM_CFLAGS) -c -o $@ $<

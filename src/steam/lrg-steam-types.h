@@ -408,6 +408,79 @@ SteamAPICall_t SteamAPI_ISteamUGC_CreateItem (ISteamUGC *self,
 SteamAPICall_t SteamAPI_ISteamUGC_DeleteItem (ISteamUGC *self,
                                                                PublishedFileId_t nPublishedFileID);
 
+/*
+ * ISteamInput (Steam Input), the parts LrgSteamInput uses.  The flat API
+ * of the SDK's isteaminput.h, interface version 007 (SDK 1.65).
+ */
+
+/* a controller handle; 0 is "none" */
+typedef uint64_t InputHandle_t;
+
+/* the most controllers GetConnectedControllers reports */
+#define LRG_STEAM_INPUT_MAX_COUNT (16)
+
+/* ESteamInputType: the kind of a connected controller (append-only) */
+typedef enum
+{
+    k_ESteamInputType_Unknown              = 0,
+    k_ESteamInputType_SteamController      = 1,
+    k_ESteamInputType_XBox360Controller    = 2,
+    k_ESteamInputType_XBoxOneController    = 3,
+    k_ESteamInputType_GenericGamepad       = 4,
+    k_ESteamInputType_PS4Controller        = 5,
+    k_ESteamInputType_AppleMFiController   = 6,
+    k_ESteamInputType_AndroidController    = 7,
+    k_ESteamInputType_SwitchJoyConPair     = 8,
+    k_ESteamInputType_SwitchJoyConSingle   = 9,
+    k_ESteamInputType_SwitchProController  = 10,
+    k_ESteamInputType_MobileTouch          = 11,
+    k_ESteamInputType_PS3Controller        = 12,
+    k_ESteamInputType_PS5Controller        = 13,
+    k_ESteamInputType_SteamDeckController  = 14,
+    k_ESteamInputType_SteamOSHandheld      = 15,   /* SDK 1.65 */
+    k_ESteamInputType_Switch2ProController = 16,   /* SDK 1.65 */
+    k_ESteamInputType_SteamController2026  = 17,   /* SDK 1.65 */
+    k_ESteamInputType_SteamFrameControllerPair = 18
+} ESteamInputType;
+
+/*
+ * InputMotionData_t (packed to 1 in the SDK; all floats, so the layout is
+ * the same).  Acceleration: -SHRT_MAX..SHRT_MAX is -2..2 g.  Angular
+ * velocity: -SHRT_MAX..SHRT_MAX is -2000..2000 degrees per second.  Axes:
+ * X toward the controller's right, Y toward its front (charging port),
+ * Z toward the sticks; rotVelX pitch, rotVelY roll, rotVelZ yaw.
+ */
+typedef struct
+{
+    float rotQuatX;
+    float rotQuatY;
+    float rotQuatZ;
+    float rotQuatW;
+    float posAccelX;
+    float posAccelY;
+    float posAccelZ;
+    float rotVelX;
+    float rotVelY;
+    float rotVelZ;
+} InputMotionData_t;
+
+ISteamInput *SteamAPI_SteamInput_v007 (void);
+bool SteamAPI_ISteamInput_Init (ISteamInput *self,
+                                                bool bExplicitlyCallRunFrame);
+bool SteamAPI_ISteamInput_Shutdown (ISteamInput *self);
+int SteamAPI_ISteamInput_GetConnectedControllers (ISteamInput   *self,
+                                                                  InputHandle_t *handlesOut);
+ESteamInputType SteamAPI_ISteamInput_GetInputTypeForHandle (ISteamInput   *self,
+                                                                            InputHandle_t  inputHandle);
+InputHandle_t SteamAPI_ISteamInput_GetControllerForGamepadIndex (ISteamInput *self,
+                                                                                 int          nIndex);
+InputMotionData_t SteamAPI_ISteamInput_GetMotionData (ISteamInput   *self,
+                                                                      InputHandle_t  inputHandle);
+void SteamAPI_ISteamInput_TriggerVibration (ISteamInput    *self,
+                                                            InputHandle_t   inputHandle,
+                                                            unsigned short  usLeftSpeed,
+                                                            unsigned short  usRightSpeed);
+
 #endif /* LRG_ENABLE_STEAM */
 
 G_END_DECLS
