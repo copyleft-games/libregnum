@@ -401,6 +401,7 @@ lrg_controller_family_get_type (void)
             { LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, "LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER", "steam-controller" },
             { LRG_CONTROLLER_FAMILY_STEAM_DECK, "LRG_CONTROLLER_FAMILY_STEAM_DECK", "steam-deck" },
             { LRG_CONTROLLER_FAMILY_STEAM_FRAME, "LRG_CONTROLLER_FAMILY_STEAM_FRAME", "steam-frame" },
+            { LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, "LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026", "steam-controller-2026" },
             { 0, NULL, NULL }
         };
         GType g_define_type_id =
@@ -445,6 +446,11 @@ lrg_controller_control_get_type (void)
             { LRG_CONTROLLER_CONTROL_QUICK_ACCESS, "LRG_CONTROLLER_CONTROL_QUICK_ACCESS", "quick-access" },
             { LRG_CONTROLLER_CONTROL_LEFT_STICK, "LRG_CONTROLLER_CONTROL_LEFT_STICK", "left-stick" },
             { LRG_CONTROLLER_CONTROL_RIGHT_STICK, "LRG_CONTROLLER_CONTROL_RIGHT_STICK", "right-stick" },
+            { LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD, "LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD", "left-trackpad" },
+            { LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD, "LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD", "right-trackpad" },
+            { LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD_CLICK, "LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD_CLICK", "left-trackpad-click" },
+            { LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD_CLICK, "LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD_CLICK", "right-trackpad-click" },
+            { LRG_CONTROLLER_CONTROL_GYRO, "LRG_CONTROLLER_CONTROL_GYRO", "gyro" },
             { 0, NULL, NULL }
         };
         GType g_define_type_id =

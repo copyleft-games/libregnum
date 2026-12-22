@@ -299,6 +299,7 @@ TEST_SOURCES := \
 	test-auth.c \
 	test-accessibility.c \
 	test-steam.c \
+	test-controller.c \
 	test-economy.c \
 	test-idle.c \
 	test-building.c \

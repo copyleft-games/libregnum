@@ -39,7 +39,8 @@ static const struct {
 	{ LRG_CONTROLLER_FAMILY_SWITCH_PRO,       "switch-pro",       "Switch Pro controller",      LRG_GAMEPAD_TYPE_SWITCH },
 	{ LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, "steam-controller", "Steam Controller",           LRG_GAMEPAD_TYPE_STEAM_DECK },
 	{ LRG_CONTROLLER_FAMILY_STEAM_DECK,       "steam-deck",       "Steam Deck",                 LRG_GAMEPAD_TYPE_STEAM_DECK },
-	{ LRG_CONTROLLER_FAMILY_STEAM_FRAME,      "steam-frame",      "Steam Frame controllers",    LRG_GAMEPAD_TYPE_STEAM_DECK }
+	{ LRG_CONTROLLER_FAMILY_STEAM_FRAME,      "steam-frame",      "Steam Frame controllers",    LRG_GAMEPAD_TYPE_STEAM_DECK },
+	{ LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, "steam-controller-2026", "Steam Controller (2026)", LRG_GAMEPAD_TYPE_STEAM_DECK }
 };
 
 static const gint family_count = (gint)G_N_ELEMENTS (family_info);
@@ -99,7 +100,8 @@ lrg_controller_family_is_steam (LrgControllerFamily family)
 {
 	return family == LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER ||
 	       family == LRG_CONTROLLER_FAMILY_STEAM_DECK ||
-	       family == LRG_CONTROLLER_FAMILY_STEAM_FRAME;
+	       family == LRG_CONTROLLER_FAMILY_STEAM_FRAME ||
+	       family == LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026;
 }
 
 /* ==========================================================================
@@ -201,7 +203,7 @@ family_from_ids (guint16 vendor,
 		 * SDL's controller_list.h)
 		 */
 		case 0x1302: case 0x1303: case 0x1304: case 0x1305:
-			return LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER;
+			return LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026;
 
 		/* Steam Deck (LCD and OLED share the id) */
 		case 0x1205:
@@ -651,7 +653,7 @@ lrg_controller_probe_usb_ids (const gchar *name,
  * the family has no such control.
  * ========================================================================== */
 
-#define N_CONTROLS (LRG_CONTROLLER_CONTROL_RIGHT_STICK + 1)
+#define N_CONTROLS (LRG_CONTROLLER_CONTROL_GYRO + 1)
 
 /* Xbox 360: the View/Menu buttons are Back and Start */
 static const gchar *glyphs_xbox_360[N_CONTROLS] = {
@@ -713,13 +715,33 @@ static const gchar *glyphs_switch_pro[N_CONTROLS] = {
 	"Left Stick", "Right Stick"
 };
 
-/* the original Steam Controller: grips under the pads, arrows for View/Menu */
+/*
+ * The original (2015) Steam Controller: one stick, two trackpads, two grips
+ * and arrows for View/Menu.  It has no right stick: the right trackpad
+ * stands in for it (Linux hid-steam reports it on ABS_RX/ABS_RY and its
+ * click on BTN_THUMBR), so the right stick slots name the pad.
+ */
 static const gchar *glyphs_steam_controller[N_CONTROLS] = {
 	"Unknown", "DPad Up", "DPad Right", "DPad Down", "DPad Left",
 	"Y", "B", "A", "X", "LB", "LT", "RB", "RT",
-	"Back", "Steam", "Start", "LS", "RS",
+	"Back", "Steam", "Start", "Stick Click", "Right Pad Click",
 	"Left Grip", "Right Grip", NULL, NULL, NULL, NULL,
-	"Left Stick", "Right Stick"
+	"Stick", "Right Pad",
+	"Left Pad", "Right Pad", "Left Pad Click", "Right Pad Click", "Gyro"
+};
+
+/*
+ * The 2026 Steam Controller: two sticks, two trackpads, four back grips
+ * (labelled like the Deck's L4 R4 L5 R5), the "..." quick access button
+ * and a gyro.  The labels follow the Deck, as SDL's Triton driver does.
+ */
+static const gchar *glyphs_steam_controller_2026[N_CONTROLS] = {
+	"Unknown", "DPad Up", "DPad Right", "DPad Down", "DPad Left",
+	"Y", "B", "A", "X", "L1", "L2", "R1", "R2",
+	"View", "Steam", "Menu", "L3", "R3",
+	"L4", "R4", "L5", "R5", NULL, "QAM",
+	"Left Stick", "Right Stick",
+	"Left Pad", "Right Pad", "Left Pad Click", "Right Pad Click", "Gyro"
 };
 
 /* the Deck: L1/R1 bumpers, L2/R2 triggers, L4 R4 L5 R5 back buttons, the
@@ -729,7 +751,8 @@ static const gchar *glyphs_steam_deck[N_CONTROLS] = {
 	"Y", "B", "A", "X", "L1", "L2", "R1", "R2",
 	"View", "Steam", "Menu", "L3", "R3",
 	"L4", "R4", "L5", "R5", NULL, "QAM",
-	"Left Stick", "Right Stick"
+	"Left Stick", "Right Stick",
+	"Left Pad", "Right Pad", "Left Pad Click", "Right Pad Click", "Gyro"
 };
 
 /*
@@ -768,6 +791,8 @@ glyph_table (LrgControllerFamily family)
 		return glyphs_switch_pro;
 	case LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER:
 		return glyphs_steam_controller;
+	case LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026:
+		return glyphs_steam_controller_2026;
 	case LRG_CONTROLLER_FAMILY_STEAM_DECK:
 		return glyphs_steam_deck;
 	case LRG_CONTROLLER_FAMILY_STEAM_FRAME:
@@ -971,6 +996,53 @@ lrg_controller_preset_new_map (LrgControllerFamily family,
 }
 
 /* ==========================================================================
+ * Slot family resolver
+ *
+ * One process-wide callback, set and read on the main thread.
+ * ========================================================================== */
+
+static LrgControllerFamilyResolver family_resolver = NULL;
+static gpointer                    family_resolver_data = NULL;
+static GDestroyNotify              family_resolver_destroy = NULL;
+
+void
+lrg_controller_set_family_resolver (LrgControllerFamilyResolver resolver,
+                                    gpointer                    user_data,
+                                    GDestroyNotify              destroy)
+{
+	GDestroyNotify old_destroy;
+	gpointer old_data;
+
+	/* swap first, free the old data last (its destroy may re-enter) */
+	old_destroy = family_resolver_destroy;
+	old_data = family_resolver_data;
+
+	family_resolver = resolver;
+	family_resolver_data = user_data;
+	family_resolver_destroy = destroy;
+
+	if (old_destroy != NULL)
+		old_destroy (old_data);
+}
+
+LrgControllerFamily
+lrg_controller_resolve_family (gint gamepad)
+{
+	LrgControllerFamily family;
+
+	if (family_resolver == NULL)
+		return LRG_CONTROLLER_FAMILY_UNKNOWN;
+
+	family = family_resolver (gamepad, family_resolver_data);
+
+	/* an answer outside the enum is "do not know" */
+	if ((gint)family < 0 || (gint)family >= family_count)
+		return LRG_CONTROLLER_FAMILY_UNKNOWN;
+
+	return family;
+}
+
+/* ==========================================================================
  * LrgControllerMonitor
  * ========================================================================== */
 
@@ -988,6 +1060,7 @@ struct _LrgControllerMonitor
 	guint16              product;
 	gchar               *name;            /* owned, NULL when none */
 	LrgControllerFamily  host_family;     /* the Deck or the Frame, else UNKNOWN */
+	LrgControllerFamily  resolved;        /* the slot resolver's last answer */
 	gboolean             dirty;           /* detect again at the next poll */
 };
 
@@ -1047,6 +1120,7 @@ lrg_controller_monitor_init (LrgControllerMonitor *self)
 
 	self->family = LRG_CONTROLLER_FAMILY_UNKNOWN;
 	self->override_family = LRG_CONTROLLER_FAMILY_UNKNOWN;
+	self->resolved = LRG_CONTROLLER_FAMILY_UNKNOWN;
 	self->dirty = TRUE;
 	self->host_family = lrg_controller_host_family ();
 
@@ -1083,19 +1157,24 @@ lrg_controller_monitor_poll (LrgControllerMonitor *self)
 {
 	LrgControllerFamily old_family;
 	LrgControllerFamily family;
+	LrgControllerFamily resolved;
 	gboolean connected;
 	const gchar *name;
 
 	g_return_val_if_fail (LRG_IS_CONTROLLER_MONITOR (self), FALSE);
 
-	/* chunk 1: is a pad there, and is it the one we saw */
+	/* chunk 1: is a pad there, is it the one we saw, and does the slot
+	 * resolver (Steam Input) still say the same */
 	connected = lrg_input_is_gamepad_available (self->input, self->gamepad);
 	name = connected ? lrg_input_get_gamepad_name (self->input, self->gamepad) : NULL;
+	resolved = lrg_controller_resolve_family (self->gamepad);
 
-	if (!self->dirty && connected == self->connected && g_strcmp0 (name, self->name) == 0)
+	if (!self->dirty && connected == self->connected && g_strcmp0 (name, self->name) == 0 &&
+	    resolved == self->resolved)
 		return FALSE;
 
 	self->dirty = FALSE;
+	self->resolved = resolved;
 	self->connected = connected;
 	g_free (self->name);
 	self->name = g_strdup (name);
@@ -1112,11 +1191,14 @@ lrg_controller_monitor_poll (LrgControllerMonitor *self)
 			self->has_ids = lrg_controller_probe_usb_ids (name, NULL, &self->vendor, &self->product);
 	}
 
-	/* chunk 3: the family; nothing connected is UNKNOWN, an override wins */
+	/* chunk 3: the family; nothing connected is UNKNOWN, an override wins,
+	 * then the slot resolver, then detection */
 	if (!connected)
 		family = LRG_CONTROLLER_FAMILY_UNKNOWN;
 	else if (self->override_family != LRG_CONTROLLER_FAMILY_UNKNOWN)
 		family = self->override_family;
+	else if (resolved != LRG_CONTROLLER_FAMILY_UNKNOWN)
+		family = resolved;
 	else
 		family = lrg_controller_family_detect_on_host (name, self->vendor, self->product,
 		                                               self->host_family);

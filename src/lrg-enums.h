@@ -270,6 +270,8 @@ GType lrg_gamepad_type_get_type (void) G_GNUC_CONST;
  * @LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER: Valve's original Steam Controller
  * @LRG_CONTROLLER_FAMILY_STEAM_DECK: the Steam Deck's built-in controls
  * @LRG_CONTROLLER_FAMILY_STEAM_FRAME: the Steam Frame's controllers
+ * @LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026: Valve's 2026 Steam
+ *   Controller (two sticks, two trackpads, four back grips, a gyro)
  *
  * The finer-grained family of a connected controller, which decides the
  * button glyphs a game shows and the preset input map it offers.  Values
@@ -292,7 +294,8 @@ typedef enum
     LRG_CONTROLLER_FAMILY_SWITCH_PRO,
     LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER,
     LRG_CONTROLLER_FAMILY_STEAM_DECK,
-    LRG_CONTROLLER_FAMILY_STEAM_FRAME
+    LRG_CONTROLLER_FAMILY_STEAM_FRAME,
+    LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026
 } LrgControllerFamily;
 
 LRG_AVAILABLE_IN_ALL
@@ -328,12 +331,21 @@ GType lrg_controller_family_get_type (void) G_GNUC_CONST;
  * @LRG_CONTROLLER_CONTROL_TOUCHPAD: the DualShock 4 / DualSense touchpad click
  * @LRG_CONTROLLER_CONTROL_QUICK_ACCESS: the Deck's "..." quick access button
  * @LRG_CONTROLLER_CONTROL_LEFT_STICK: the left stick's motion
- * @LRG_CONTROLLER_CONTROL_RIGHT_STICK: the right stick's motion
+ * @LRG_CONTROLLER_CONTROL_RIGHT_STICK: the right stick's motion (the 2015
+ *   Steam Controller's right trackpad, which stands in for a right stick)
+ * @LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD: the left trackpad's touch position
+ *   (Steam Controller, Steam Deck)
+ * @LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD: the right trackpad's touch position
+ * @LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD_CLICK: the left trackpad pressed in
+ * @LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD_CLICK: the right trackpad pressed in
+ * @LRG_CONTROLLER_CONTROL_GYRO: the controller's motion sensor (gyro aim)
  *
  * A physical control a glyph can be looked up for.  Raylib/GLFW only report
- * the standard gamepad buttons (the first values); the back paddles, the
- * touchpad and the quick access button reach a game through Steam Input or
- * the OS driver mapping them to a standard button, so they are glyph-only.
+ * the standard gamepad buttons (the first values).  On Valve hardware the
+ * back grips, the trackpads, the quick access button and the gyro are read
+ * through #LrgInputSteamController (Linux evdev, no Steam client needed);
+ * elsewhere they reach a game through Steam Input or the OS driver mapping
+ * them to a standard button, and are glyph-only.  Values are append-only.
  *
  * Since: 1.0
  */
@@ -364,7 +376,12 @@ typedef enum
     LRG_CONTROLLER_CONTROL_TOUCHPAD,
     LRG_CONTROLLER_CONTROL_QUICK_ACCESS,
     LRG_CONTROLLER_CONTROL_LEFT_STICK,
-    LRG_CONTROLLER_CONTROL_RIGHT_STICK
+    LRG_CONTROLLER_CONTROL_RIGHT_STICK,
+    LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD,
+    LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD,
+    LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD_CLICK,
+    LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD_CLICK,
+    LRG_CONTROLLER_CONTROL_GYRO
 } LrgControllerControl;
 
 LRG_AVAILABLE_IN_ALL

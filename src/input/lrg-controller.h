@@ -372,6 +372,58 @@ LrgInputMap * lrg_controller_preset_new_map (LrgControllerFamily family,
                                              gint                gamepad);
 
 /* ==========================================================================
+ * Slot family resolver
+ * ========================================================================== */
+
+/**
+ * LrgControllerFamilyResolver:
+ * @gamepad: the gamepad index (0-3)
+ * @user_data: the data given to lrg_controller_set_family_resolver()
+ *
+ * Tells which family really sits behind a gamepad slot, when something
+ * outside the system's device list knows better.  Steam Input is the case
+ * it exists for: under Steam every controller reaches the game as Steam's
+ * Xbox 360 shaped virtual pad, and only ISteamInput knows it is a Steam
+ * Controller (see #LrgSteamInput).
+ *
+ * Returns: the family of the controller in @gamepad, or
+ *   %LRG_CONTROLLER_FAMILY_UNKNOWN when the resolver does not know
+ */
+typedef LrgControllerFamily (*LrgControllerFamilyResolver) (gint     gamepad,
+                                                            gpointer user_data);
+
+/**
+ * lrg_controller_set_family_resolver:
+ * @resolver: (nullable) (scope notified) (closure user_data) (destroy destroy):
+ *   the resolver, or %NULL to remove it
+ * @user_data: data for @resolver
+ * @destroy: (nullable): frees @user_data when the resolver is replaced or
+ *   removed
+ *
+ * Installs the process-wide slot family resolver.  Every
+ * #LrgControllerMonitor asks it at each poll; an answer other than
+ * %LRG_CONTROLLER_FAMILY_UNKNOWN wins over detection by name and ids, while
+ * lrg_controller_monitor_set_family_override() and the
+ * %LRG_CONTROLLER_ENV_FAMILY variable still win over the resolver.
+ * Main-thread only, like the monitors that read it.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_controller_set_family_resolver (LrgControllerFamilyResolver resolver,
+                                         gpointer                    user_data,
+                                         GDestroyNotify              destroy);
+
+/**
+ * lrg_controller_resolve_family:
+ * @gamepad: the gamepad index (0-3)
+ *
+ * Asks the installed resolver (see lrg_controller_set_family_resolver()).
+ *
+ * Returns: its answer, %LRG_CONTROLLER_FAMILY_UNKNOWN without a resolver
+ */
+LRG_AVAILABLE_IN_ALL
+LrgControllerFamily lrg_controller_resolve_family (gint gamepad);
+
+/* ==========================================================================
  * LrgControllerMonitor
  * ========================================================================== */
 
@@ -390,7 +442,10 @@ G_DECLARE_FINAL_TYPE (LrgControllerMonitor, lrg_controller_monitor, LRG, CONTROL
  * name changes, so polling is cheap.
  *
  * The family can be forced by the %LRG_CONTROLLER_ENV_FAMILY environment
- * variable or lrg_controller_monitor_set_family_override().
+ * variable or lrg_controller_monitor_set_family_override().  Short of that,
+ * an installed slot family resolver (lrg_controller_set_family_resolver(),
+ * for example Steam Input's) wins over detection; it is asked at every
+ * poll, so its answer can change while the pad stays connected.
  */
 
 /**
