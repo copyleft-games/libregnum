@@ -98,6 +98,8 @@ Roles: =move-up/down/left/right= (left stick), =look-up/down/left/right= (right 
 :CUSTOM_ID: monitor-example
 :END:
 #+begin_src C
+#include <libregnum.h>
+
 static void
 on_family_changed(
     LrgControllerMonitor *monitor,
@@ -108,11 +110,22 @@ on_family_changed(
     g_message("controller: %s", lrg_controller_family_get_display_name(new_family));
 }
 
-monitor = lrg_controller_monitor_new(input, 0);
-g_signal_connect(monitor, "family-changed", G_CALLBACK(on_family_changed), NULL);
+/* in the game's header */
+LrgControllerMonitor *watch_first_pad(LrgInput *input);
 
-/* once per frame */
-lrg_controller_monitor_poll(monitor);
+LrgControllerMonitor *
+watch_first_pad(
+    LrgInput *input
+){
+    LrgControllerMonitor *monitor;
+
+    monitor = lrg_controller_monitor_new(input, 0);
+    g_signal_connect(monitor, "family-changed", G_CALLBACK(on_family_changed), NULL);
+
+    /* then once per frame: lrg_controller_monitor_poll(monitor); */
+    lrg_controller_monitor_poll(monitor);
+    return monitor;
+}
 #+end_src
 
 With an =LrgInputMock= a test sets the pad with =lrg_input_mock_set_gamepad_available()=, =lrg_input_mock_set_gamepad_name()= and =lrg_input_mock_set_gamepad_ids()=.
@@ -124,6 +137,8 @@ With an =LrgInputMock= a test sets the pad with =lrg_input_mock_set_gamepad_avai
 Under Steam every controller reaches a game as Steam's Xbox 360 shaped virtual pad (28de:11ff), so detection by name and ids says =xbox-360= even when a Steam Controller is in the player's hands. =lrg_controller_set_family_resolver(resolver, user_data, destroy)= installs one process-wide callback that maps a slot to the real family, or answers =LRG_CONTROLLER_FAMILY_UNKNOWN= when it does not know. Every =LrgControllerMonitor= asks it at each poll, so a change in its answer emits =family-changed= while the pad stays connected. Precedence, highest first: =lrg_controller_monitor_set_family_override()= or the =LRG_CONTROLLER_FAMILY= variable, the resolver, then detection. =lrg_controller_resolve_family()= asks the resolver directly. =LrgSteamInput= installs one when Steam Input is running. Main thread only.
 
 #+begin_src C
+#include <libregnum.h>
+
 static LrgControllerFamily
 my_resolver(
     gint        gamepad,
@@ -134,7 +149,14 @@ my_resolver(
                         : LRG_CONTROLLER_FAMILY_UNKNOWN;
 }
 
-lrg_controller_set_family_resolver(my_resolver, NULL, NULL);
+/* in the game's header */
+void install_resolver(void);
+
+void
+install_resolver(void)
+{
+    lrg_controller_set_family_resolver(my_resolver, NULL, NULL);
+}
 #+end_src
 
 ** Rumble

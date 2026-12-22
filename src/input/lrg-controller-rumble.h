@@ -67,6 +67,20 @@ LrgControllerRumble * lrg_controller_rumble_new_with_roots (const gchar *name,
                                                             const gchar *dev_root);
 
 /**
+ * lrg_controller_rumble_new_for_node:
+ * @node: the event node, such as "/dev/input/event12"
+ *
+ * A rumble for a known event node, found by other means (for example
+ * lrg_input_steam_controller_get_event_node()), instead of by name.
+ *
+ * Returns: (transfer full): a new #LrgControllerRumble
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+LrgControllerRumble * lrg_controller_rumble_new_for_node (const gchar *node);
+
+/**
  * lrg_controller_rumble_find_node:
  * @self: an #LrgControllerRumble
  *

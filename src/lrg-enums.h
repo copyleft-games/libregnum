@@ -388,6 +388,28 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_controller_control_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_CONTROLLER_CONTROL (lrg_controller_control_get_type ())
 
+/**
+ * LrgGyroAimSpace:
+ * @LRG_GYRO_AIM_SPACE_LOCAL: yaw and pitch around the controller's own
+ *   axes: turning means twisting the pad flat on the table
+ * @LRG_GYRO_AIM_SPACE_PLAYER: yaw around gravity (the accelerometer's "up"),
+ *   so turning the whole pad left turns left however it is tilted; pitch
+ *   stays the pad's own
+ *
+ * How #LrgGyroAim turns controller rotation into look yaw.
+ *
+ * Since: 0.33
+ */
+typedef enum
+{
+    LRG_GYRO_AIM_SPACE_LOCAL,
+    LRG_GYRO_AIM_SPACE_PLAYER
+} LrgGyroAimSpace;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_gyro_aim_space_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_GYRO_AIM_SPACE (lrg_gyro_aim_space_get_type ())
+
 /* ==========================================================================
  * Dialog System
  * ========================================================================== */

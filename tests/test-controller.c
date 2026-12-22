@@ -164,11 +164,13 @@ test_family_names (void)
 	for (i = LRG_CONTROLLER_FAMILY_UNKNOWN; i <= LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026; i++)
 	{
 		const gchar *nick;
+		g_autofree gchar *enum_name = NULL;
 
 		nick = lrg_controller_family_get_nick ((LrgControllerFamily)i);
 		g_assert_true (lrg_controller_family_from_nick (nick, &family));
 		g_assert_cmpint (family, ==, i);
-		g_assert_cmpstr (g_enum_to_string (LRG_TYPE_CONTROLLER_FAMILY, i), !=, NULL);
+		enum_name = g_enum_to_string (LRG_TYPE_CONTROLLER_FAMILY, i);
+		g_assert_true (g_str_has_prefix (enum_name, "LRG_CONTROLLER_FAMILY_"));
 	}
 
 	g_assert_false (lrg_controller_family_from_nick ("nope", &family));
@@ -192,7 +194,12 @@ test_family_names (void)
 	                 LRG_GAMEPAD_TYPE_STEAM_DECK);
 
 	/* the new controls have nicks too */
-	g_assert_cmpstr (g_enum_to_string (LRG_TYPE_CONTROLLER_CONTROL, LRG_CONTROLLER_CONTROL_GYRO), !=, NULL);
+	{
+		g_autofree gchar *name = NULL;
+
+		name = g_enum_to_string (LRG_TYPE_CONTROLLER_CONTROL, LRG_CONTROLLER_CONTROL_GYRO);
+		g_assert_cmpstr (name, ==, "LRG_CONTROLLER_CONTROL_GYRO");
+	}
 	{
 		GEnumClass *klass;
 		GEnumValue *value;
@@ -909,6 +916,61 @@ test_rumble_paths (void)
 	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
 }
 
+/*
+ * The hid-steam layout: a pad named "Steam Controller" with force feedback
+ * and its "Steam Controller Motion Sensors" sibling without.  Lookup by
+ * name takes the pad's node, never the sensors'; a known node skips the
+ * lookup entirely.
+ */
+static void
+test_rumble_valve_nodes (void)
+{
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *dev = NULL;
+	g_autofree gchar *pad_event = NULL;
+	g_autofree gchar *sensors_event = NULL;
+	g_autofree gchar *pad_node = NULL;
+	g_autofree gchar *found = NULL;
+	g_autoptr(LrgControllerRumble) by_name = NULL;
+	g_autoptr(LrgControllerRumble) by_node = NULL;
+	g_autoptr(LrgControllerRumble) gone = NULL;
+	g_autoptr(GError) error = NULL;
+
+	root = g_dir_make_tmp ("lrg-controller-ff-valve-XXXXXX", NULL);
+	dev = g_build_filename (root, "dev", NULL);
+	g_assert_cmpint (g_mkdir_with_parents (dev, 0755), ==, 0);
+
+	/* the sensors are listed first, so a prefix match would pick them */
+	write_input (root, "input20", "Steam Controller Motion Sensors\n", "28de\n", "1302\n");
+	write_input (root, "input21", "Steam Controller\n", "28de\n", "1302\n");
+	sensors_event = g_build_filename (root, "class", "input", "input20", "event40", NULL);
+	pad_event = g_build_filename (root, "class", "input", "input21", "event41", NULL);
+	g_assert_cmpint (g_mkdir_with_parents (sensors_event, 0755), ==, 0);
+	g_assert_cmpint (g_mkdir_with_parents (pad_event, 0755), ==, 0);
+	pad_node = g_build_filename (dev, "event41", NULL);
+	g_assert_true (g_file_set_contents (pad_node, "", -1, NULL));
+
+	by_name = lrg_controller_rumble_new_with_roots ("Steam Controller", root, dev);
+	found = lrg_controller_rumble_find_node (by_name);
+	g_assert_cmpstr (found, ==, pad_node);
+	g_clear_pointer (&found, g_free);
+
+	/* a known node: no search by name, the node as given */
+	by_node = lrg_controller_rumble_new_for_node (pad_node);
+	found = lrg_controller_rumble_find_node (by_node);
+	g_assert_cmpstr (found, ==, pad_node);
+
+	/* a plain file has no FF bits: soft failure */
+	g_assert_false (lrg_controller_rumble_play (by_node, 0.5, 0.5, 50, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED);
+	g_clear_error (&error);
+
+	/* a node that is not there fails to open */
+	gone = lrg_controller_rumble_new_for_node ("/nonexistent-lrg-dev/event99");
+	g_assert_false (lrg_controller_rumble_play (gone, 0.5, 0.5, 50, &error));
+	g_assert_nonnull (error);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -933,6 +995,7 @@ main (int   argc,
 	g_test_add_func ("/controller/monitor/family-resolver", test_monitor_family_resolver);
 	g_test_add_func ("/controller/mock/names", test_mock_names);
 	g_test_add_func ("/controller/rumble/paths", test_rumble_paths);
+	g_test_add_func ("/controller/rumble/valve-nodes", test_rumble_valve_nodes);
 
 	return g_test_run ();
 }

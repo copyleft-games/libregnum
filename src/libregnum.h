@@ -195,6 +195,8 @@
 #include "input/lrg-input-gamepad.h"
 #include "input/lrg-controller.h"
 #include "input/lrg-controller-rumble.h"
+#include "input/lrg-input-steam-controller.h"
+#include "input/lrg-gyro-aim.h"
 #include "input/lrg-input-mock.h"
 #include "input/lrg-input-software.h"
 #include "input/lrg-input-merge.h"

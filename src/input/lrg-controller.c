@@ -996,6 +996,28 @@ lrg_controller_preset_new_map (LrgControllerFamily family,
 }
 
 /* ==========================================================================
+ * Motion
+ * ========================================================================== */
+
+/* lrg_controller_motion_copy: documented in lrg-controller.h */
+LrgControllerMotion *
+lrg_controller_motion_copy (const LrgControllerMotion *self)
+{
+	g_return_val_if_fail (self != NULL, NULL);
+
+	return g_memdup2 (self, sizeof (LrgControllerMotion));
+}
+
+/* lrg_controller_motion_free: documented in lrg-controller.h */
+void
+lrg_controller_motion_free (LrgControllerMotion *self)
+{
+	g_free (self);
+}
+
+G_DEFINE_BOXED_TYPE (LrgControllerMotion, lrg_controller_motion, lrg_controller_motion_copy, lrg_controller_motion_free)
+
+/* ==========================================================================
  * Slot family resolver
  *
  * One process-wide callback, set and read on the main thread.

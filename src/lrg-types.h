@@ -130,6 +130,10 @@ typedef struct _LrgInputMouse  LrgInputMouse;
 /* LrgInputGamepad is a final type - no Class forward declaration needed */
 typedef struct _LrgInputGamepad  LrgInputGamepad;
 
+/* LrgInputSteamController is a final type - no Class forward declaration needed */
+typedef struct _LrgInputSteamController LrgInputSteamController;
+typedef struct _LrgGyroAim               LrgGyroAim;
+
 /* LrgInputMock is a final type - no Class forward declaration needed */
 typedef struct _LrgInputMock  LrgInputMock;
 

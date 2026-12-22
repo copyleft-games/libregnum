@@ -1,0 +1,219 @@
+* Steam Controller
+:PROPERTIES:
+:CUSTOM_ID: steam-controller
+:END:
+=lrg-input-steam-controller.h= and =lrg-gyro-aim.h= give a game the whole of Valve's controllers on Linux: the 2015 Steam Controller, the 2026 Steam Controller and the Steam Deck's built-in controls. That covers the standard buttons and sticks, the trackpads, the back grips, the quick access button, the analog triggers, the gyro and accelerometer, and rumble. Raylib/GLFW (and so =LrgInputGamepad=) can see only part of this. Under the Steam client, =LrgSteamInput= (see [[file:../steam/index.org::#steam-input][Steam Input]]) takes over identity, motion and haptics.
+
+** Overview
+:PROPERTIES:
+:CUSTOM_ID: overview
+:END:
+- =LrgInputSteamController= is an =LrgInput= that reads the Linux kernel's =hid-steam= evdev devices directly. No Steam client is needed. Through the =LrgInput= gamepad API it reports the standard buttons and sticks, so input maps, presets and =LrgControllerMonitor= work unchanged.
+- Extra API covers what raylib cannot see:
+  - =lrg_input_steam_controller_get_trackpad()= gives position, touch and click.
+  - =lrg_input_steam_controller_is_control_down()=, =..._pressed()= and =..._released()= cover the grips, QAM and pad clicks, through =LrgControllerControl=.
+  - =lrg_input_steam_controller_get_trigger()= gives analog travel from 0 to 1.
+  - =lrg_input_steam_controller_get_motion()= gives gyro and accelerometer readings as an =LrgControllerMotion=.
+  - =lrg_input_steam_controller_rumble()= drives the pad's rumble.
+- =LrgGyroAim= turns motion into camera yaw and pitch. It has a sensitivity, a dead band, a ratchet button, and local or player space.
+- Families: =steam-controller= is the 2015 pad and =steam-controller-2026= is the new one, each with its own glyphs. See [[file:controller.org::#glyphs][Glyphs]].
+
+** Hardware and requirements
+:PROPERTIES:
+:CUSTOM_ID: hardware
+:END:
+| Pad | USB ids (28de:) | Kernel | Name =hid-steam= gives it | Rumble |
+|-----+-----------------+--------+---------------------------+--------|
+| Steam Controller (2015), wired / dongle | 1102 / 1142 | any recent | Steam Controller / Wireless Steam Controller | no (no FF in =hid-steam=) |
+| Steam Deck | 1205 | 6.x | Steam Deck | yes |
+| Steam Controller (2026), wired / Bluetooth / puck / Steam Machine receiver | 1302 / 1303 / 1304 / 1305 | 7.3 or newer | Steam Controller / Wireless Steam Controller | yes |
+
+Every pad also has a sibling input device called "Steam Controller Motion Sensors" ("Steam Deck Motion Sensors" on the Deck), with =INPUT_PROP_ACCELEROMETER= set. The source pairs it with its gamepad by the shared =phys= path. When =phys= is empty it pairs by name.
+
+No extra Fedora packages are needed to build. =<linux/input.h>= comes from =kernel-headers=, which the library already needs. At run time you need the =hid_steam= module, which Fedora's kernel ships, and read access to the event nodes:
+
+- The gamepad node has joystick buttons, so systemd's =70-uaccess.rules= gives the logged-in user access (=ID_INPUT_JOYSTICK=).
+- The motion sensors node is an accelerometer, not a joystick. No stock rule tags it, so it is root/input only, and the pad then works without a gyro (=lrg_input_steam_controller_has_motion()= is =FALSE=). Valve's =steam-devices= rules cover hidraw and uinput, not this node. This rule grants it:
+
+#+begin_src conf
+# /etc/udev/rules.d/70-lrg-steam-motion.rules
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_ACCELEROMETER}=="1", ATTRS{id/vendor}=="28de", TAG+="uaccess"
+#+end_src
+
+After adding it, run =udevadm control --reload= and =udevadm trigger --subsystem-match=input=, then replug the pad. On Immutablue, =/etc/udev/rules.d= is writable. To have the rule survive reinstalls, ship it in the image build.
+
+** How the kernel reports the pads
+:PROPERTIES:
+:CUSTOM_ID: evdev-layout
+:END:
+These are the codes of Linux 7.3's =drivers/hid/hid-steam.c=, and the source's tables follow them.
+
+| Control | 2015 pad | Steam Deck / 2026 pad |
+|---------+----------+-----------------------|
+| A B X Y, LB/L1, RB/R1 | =BTN_A/B/X/Y=, =BTN_TL/TR= | same |
+| View, Steam, Menu | =BTN_SELECT=, =BTN_MODE=, =BTN_START= | same |
+| d-pad | =BTN_DPAD_*= (left pad clicks) | =BTN_DPAD_*= |
+| left stick | =ABS_X/Y= | =ABS_X/Y= |
+| right stick | none: the right pad is on =ABS_RX/RY= | =ABS_RX/RY= |
+| triggers (analog) | =ABS_HAT2Y= left, =ABS_HAT2X= right, 0..255 | same codes, 0..32767 |
+| triggers (fully pulled) | =BTN_TL2/TR2= | same |
+| left trackpad | =ABS_HAT0X/Y=, touch =BTN_THUMB= | =ABS_HAT0X/Y= (0 when untouched), click =BTN_THUMB= |
+| right trackpad | =ABS_RX/RY=, touch =BTN_THUMB2=, click =BTN_THUMBR= | =ABS_HAT1X/Y=, click =BTN_THUMB2= |
+| stick clicks | =BTN_THUMBL= | =BTN_THUMBL/THUMBR= |
+| back grips | =BTN_GRIPL/GRIPR= | upper =BTN_GRIPL/GRIPR=, lower =BTN_GRIPL2/GRIPR2= |
+| quick access | none | =BTN_BASE= |
+| motion | accel =ABS_X/Y/Z= (16384 per g), gyro =ABS_RX/RY/RZ= (16 per °/s), =MSC_TIMESTAMP= µs | same |
+
+GLFW's Linux backend reads =ABS_HAT0= .. =ABS_HAT3= as digital hats. On this layout that turns the trackpads and the analog triggers into on/off switches, and GLFW has no mapping at all for the 2026 pad's ids. That is why this source reads evdev itself instead of extending the raylib path.
+
+The Steam Deck and the 2026 pad start in "lizard" mode, where they act as mouse and keyboard and the gamepad node stays silent. Holding Menu (start) for about half a second switches them to gamepad mode. To skip lizard mode, load =hid_steam= with =lizard_mode=0=. The 2015 pad leaves lizard mode as soon as a program opens its event node.
+
+** Steam running or not
+:PROPERTIES:
+:CUSTOM_ID: steam-or-not
+:END:
+| | Steam client closed | Steam client running (owns the pad) |
+|-+---------------------+-------------------------------------|
+| What the game sees | the =hid-steam= gamepad and motion nodes | Steam's virtual Xbox 360 pad (28de:11ff); =hid-steam= stops sending events |
+| Standard buttons, sticks | =LrgInputSteamController= | =LrgInputGamepad= (the virtual pad) |
+| Grips, QAM, trackpads | =LrgInputSteamController= | only what the Steam Input configuration maps to standard buttons |
+| Family / glyphs | ids give =steam-controller(-2026)= | =LrgSteamInput= installs a slot family resolver; without it, =xbox-360= |
+| Motion | =lrg_input_steam_controller_get_motion()= | =lrg_steam_input_get_motion()= |
+| Rumble | =lrg_input_steam_controller_rumble()= (Deck, 2026) | =lrg_steam_input_trigger_vibration()= |
+
+A game that should work both ways merges the two sources, with the Steam source first, and installs =LrgSteamInput= when it runs under Steam:
+
+#+begin_src c
+#include <libregnum.h>
+
+static LrgInputMerge *
+make_pad_input(void)
+{
+    LrgInputMerge *merge;
+    g_autoptr(LrgInput) steam_pads = NULL;
+    g_autoptr(LrgInput) glfw_pads = NULL;
+
+    merge = lrg_input_merge_new();
+    steam_pads = lrg_input_steam_controller_new();
+    glfw_pads = lrg_input_gamepad_new();
+
+    /* the Steam source first: a slot's name and ids come from the first part that has it */
+    lrg_input_merge_add(merge, steam_pads);
+    lrg_input_merge_add(merge, glfw_pads);
+
+    return merge;
+}
+#+end_src
+
+Pad slots are per source. =LrgInputSteamController= numbers its pads 0-3 in the order it finds them, and GLFW numbers every joystick it sees, Valve pads included (the 2015 pad has a GLFW mapping). In a merge the slots are combined by number. For one player that is what you want. For local multiplayer, read the sources apart, or give each player one source.
+
+** Reading the extra controls
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+#+begin_src c
+#include <libregnum.h>
+
+/* once per frame, after lrg_input_poll() (or the manager's poll) */
+static void
+read_steam_pad(
+    LrgInputSteamController *steam,
+    LrgGyroAim              *aim,
+    gfloat                  *camera_yaw,
+    gfloat                  *camera_pitch
+){
+    LrgControllerMotion motion;
+    gfloat pad_x;
+    gfloat pad_y;
+    gboolean touched;
+    gboolean clicked;
+    gfloat yaw;
+    gfloat pitch;
+    gfloat throttle;
+
+    /* right trackpad as a flick stick or a mouse */
+    if (lrg_input_steam_controller_get_trackpad(steam, 0, LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD,
+                                                &pad_x, &pad_y, &touched, &clicked) && touched)
+        g_debug("right pad at %.2f, %.2f%s", pad_x, pad_y, clicked ? " (clicked)" : "");
+
+    /* the back grips and the "..." button */
+    if (lrg_input_steam_controller_is_control_pressed(steam, 0, LRG_CONTROLLER_CONTROL_BACK_LEFT_LOWER))
+        g_debug("L5 pressed");
+    if (lrg_input_steam_controller_is_control_pressed(steam, 0, LRG_CONTROLLER_CONTROL_QUICK_ACCESS))
+        g_debug("quick access");
+
+    /* analog trigger, 0..1 */
+    throttle = lrg_input_steam_controller_get_trigger(steam, 0, LRG_CONTROLLER_CONTROL_RIGHT_TRIGGER);
+    (void)throttle;
+
+    /* gyro aim, ratcheted while the right grip is held */
+    if (lrg_input_steam_controller_get_motion(steam, 0, &motion))
+    {
+        lrg_gyro_aim_update(aim, &motion,
+                            lrg_input_steam_controller_is_control_down(steam, 0, LRG_CONTROLLER_CONTROL_BACK_RIGHT_UPPER),
+                            &yaw, &pitch);
+        *camera_yaw += yaw;
+        *camera_pitch += pitch;
+    }
+}
+#+end_src
+
+- Buttons: =is_control_*= takes every button-like =LrgControllerControl=: the 17 standard ones (equal to =GrlGamepadButton=), =back-*=, =quick-access=, =left-trackpad-click= and =right-trackpad-click=. A trigger counts as held past a quarter of its travel, or at the kernel's full-pull click, the same as raylib's trigger buttons. Pressed and released are edges between two polls.
+- Sticks: =lrg_input_get_gamepad_axis()= applies the source's stick dead zone (=lrg_input_steam_controller_set_dead_zone()=, default 0.1, rescaled so there is no jump). Triggers come back -1 to 1, the raylib convention. On the 2015 pad the right "stick" is the right trackpad.
+- Trackpads: x runs from -1 (left) to 1 (right) and y from -1 (top) to 1 (bottom). The kernel reports no capacitive touch for the Deck and the 2026 pad, only a position that it zeroes when the thumb lifts, so "touched" there means "away from the exact centre". The 2015 pad reports real touch.
+- Motion: the gyro is in degrees per second and the accelerometer in g, scaled by the resolution the kernel declares (=EVIOCGABS=). The axes are X to the right, Y away from the player and Z up, with the pad held flat. =timestamp_us= is the sensor's own microsecond clock, unwrapped from 32 bits.
+- Rumble: =lrg_input_steam_controller_rumble(steam, pad, strong, weak, ms, &error)= goes through the pad's own event node, using =lrg_controller_rumble_new_for_node()=. It never searches by name, which would be ambiguous because both Steam Controllers call themselves "Steam Controller". The 2015 pad fails with =G_IO_ERROR_NOT_SUPPORTED=.
+- Hotplug: an unplugged pad is noticed when its node returns =ENODEV=, and a new pad at the next rescan. Rescans run once a second by default (=lrg_input_steam_controller_set_rescan_interval()=, 0 turns them off), or on demand with =lrg_input_steam_controller_rescan()=. A node that will not open (permissions) is not retried until it goes away and comes back.
+- Dropped events: after =SYN_DROPPED= the source skips to the next report and reads the state back with =EVIOCGKEY= and =EVIOCGABS=. If that fails, it releases everything rather than leaving a button stuck.
+
+** Gyro aim
+:PROPERTIES:
+:CUSTOM_ID: gyro-aim
+:END:
+=LrgGyroAim= is pure arithmetic. =lrg_gyro_aim_update(aim, &motion, ratchet, &yaw, &pitch)= takes the time a sample lasted from the samples' timestamps. =lrg_gyro_aim_apply(aim, &motion, ratchet, dt, ...)= takes an explicit /dt/, for Steam Input, whose motion has no timestamp.
+
+| Setting | Default | Meaning |
+|---------+---------+---------|
+| =sensitivity= | 1.0 | camera degrees per degree the pad turns ("real world" sensitivity); 2-4 suits a TV at distance |
+| =dead-band= | 1.0 °/s | combined rotation rates below this are ignored (hands at rest, drift); above it the band is subtracted, so there is no jump |
+| =space= | =local= | =local=: yaw around the pad's own Z. =player=: yaw around gravity, which the accelerometer gives, so a pad held at any tilt turns left when the player turns it left. Below 0.25 g of gravity (free fall) it falls back to =local= |
+| =invert-yaw=, =invert-pitch= | =FALSE= | flip either axis |
+
+The output is degrees, with yaw positive to the right and pitch positive up. With a ratchet button held (a grip or a pad touch is usual), the camera stays still while the player re-centres the pad, like lifting a mouse. The clock keeps running meanwhile, so letting go does not jump. A sample with the same timestamp as the last one (no new data this frame) gives no movement. So does a gap of more than a quarter second (the pad went quiet). The axis signs follow the Linux convention above. They are not yet checked on a 2026 pad (none was attached where this was written); flip them with =invert-*= if a pad disagrees, and report it.
+
+** Haptics
+:PROPERTIES:
+:CUSTOM_ID: haptics
+:END:
+- Without Steam: =hid-steam= gives the Deck and the 2026 pad =FF_RUMBLE=, and =LrgControllerRumble= (or =lrg_input_steam_controller_rumble()=) plays it. The 2015 pad has none in the kernel. Its haptics need Steam.
+- With Steam: =lrg_steam_input_trigger_vibration()=, see [[file:../steam/index.org::#steam-input][Steam Input]].
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: troubleshooting
+:END:
+- /No pad found/: =ls -l /dev/input/by-id/ | grep -i valve= and =cat /sys/class/input/input*/name= should list it. The 2026 pad needs kernel 7.3.
+- /The pad is found, but no input/: the pad is in lizard mode (hold Menu), or the Steam client is running and owns it (=hid-steam= forwards everything to Steam then).
+- /No motion/: the sensors node is not readable. See the udev rule under [[#hardware][Hardware and requirements]].
+- /The same pad shows up twice/: GLFW sees Valve pads too. Put =LrgInputSteamController= first in an =LrgInputMerge=, and use one player per slot.
+- /Debug logging/: =G_MESSAGES_DEBUG=Libregnum-Input= shows nodes that would not open and pads that were unplugged.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: tests
+:END:
+=tests/test-input-steam-controller.c= builds fake sysfs trees and fake event nodes (plain files of =struct input_event=). It covers:
+
+- discovery and gamepad/sensors pairing by =phys= and by name, ignoring other vendors, Steam's virtual pad and the Frame's SteamVR device;
+- both code tables;
+- pressed, down and released edges;
+- the dead zone, trigger scaling and the trigger threshold;
+- trackpad touch and click;
+- motion scaling and the timestamp wrap;
+- =SYN_DROPPED=;
+- hotplug and open failures;
+- out-of-range slots;
+- the rumble errors;
+- use inside =LrgInputMerge=.
+
+=tests/test-gyro-aim.c= covers =LrgGyroAim=. =tests/test-controller.c= covers the node-based rumble. No test opens a real =/sys= or =/dev/input=. None of this has been run against a physical 2026 pad yet.
