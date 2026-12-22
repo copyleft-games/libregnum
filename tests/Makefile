@@ -299,6 +299,10 @@ TEST_SOURCES := \
 	test-auth.c \
 	test-accessibility.c \
 	test-steam.c \
+	test-controller.c \
+	test-input-steam-controller.c \
+	test-gyro-aim.c \
+	test-steam-input-manifest.c \
 	test-economy.c \
 	test-idle.c \
 	test-building.c \
@@ -488,6 +492,10 @@ ifeq ($(HAS_GJS),1)
 TEST_SOURCES += test-scripting-gjs.c
 endif
 
+# Steam (STEAM=1): the tests see LRG_ENABLE_STEAM like the library does,
+# so test-steam checks the real client's behaviour, not the stub's
+TEST_CFLAGS += $(STEAM_CFLAGS)
+
 # CAD test sources (conditional on CAD=1)
 ifeq ($(CAD),1)
 TEST_SOURCES += \
@@ -661,7 +669,7 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 check-api-coverage:
@@ -679,6 +687,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.27 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.28 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.31 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.33 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \

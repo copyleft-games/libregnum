@@ -8,12 +8,14 @@
 :PROPERTIES:
 :CUSTOM_ID: overview
 :END:
-- =LrgControllerFamily= (registered enum, stable nicks): =unknown= (nothing connected), =generic=, =xbox-360=, =xbox-one=, =xbox-series=, =dualshock4=, =dualsense=, =dualsense-edge=, =switch-pro=, =steam-controller=, =steam-deck=, =steam-frame=.
+- =LrgControllerFamily= (registered enum, stable nicks): =unknown= (nothing connected), =generic=, =xbox-360=, =xbox-one=, =xbox-series=, =dualshock4=, =dualsense=, =dualsense-edge=, =switch-pro=, =steam-controller= (the 2015 pad), =steam-deck=, =steam-frame=, =steam-controller-2026=. Values are append-only, so the 2026 pad is last.
 - =lrg_controller_family_detect()= is a pure function of the controller name, the USB vendor/product ids and a "this is a Steam Deck" flag.
 - =LrgControllerMonitor= watches one gamepad slot of any =LrgInput= (the real gamepad source or an =LrgInputMock=) and emits =family-changed(old, new)= when a pad connects, is swapped or removed.
 - Glyph names: =lrg_controller_get_glyph()= / =lrg_controller_get_button_glyph()= / =lrg_controller_get_axis_glyph()= (A/B/X/Y against Cross/Circle/Square/Triangle, the Deck's L4 R4 L5 R5 and "QAM", the Frame's grips, the DualSense Edge's paddles).
 - Preset input maps: =lrg_controller_preset_lookup()= (role to button or stick direction) and =lrg_controller_preset_new_map()= (an =LrgInputMap=, one action per role).
 - =LrgControllerRumble=: vibration through Linux force feedback.
+- A process-wide slot family resolver (=lrg_controller_set_family_resolver()=) lets something that knows better than the device list (Steam Input, see [[file:../steam/index.org::#steam-input][LrgSteamInput]]) name the family of a slot.
+- The Steam Controller's extra controls (trackpads, grips, gyro, analog triggers) are read by =LrgInputSteamController=, see [[file:steam-controller.org][Steam Controller]].
 
 ** Detection
 :PROPERTIES:
@@ -44,7 +46,8 @@ The environment variable =LRG_CONTROLLER_FAMILY= (a nick) forces the family of e
 | 054c | 0ce6 | dualsense |
 | 054c | 0df2 | dualsense-edge |
 | 057e Nintendo | 2006 2007 2009 200e | switch-pro |
-| 28de Valve | 1102 1142 (the first Steam Controller), 1302 1303 1304 1305 (the Steam Controller of 2026: wired, Bluetooth, the puck, the Steam Machine's receiver; Linux =hid-ids.h=, SDL =controller_list.h=) | steam-controller |
+| 28de Valve | 1102 1142 (the first Steam Controller, 2015: wired, wireless dongle) | steam-controller |
+| 28de | 1302 1303 1304 1305 (the Steam Controller of 2026: wired, Bluetooth, the puck, the Steam Machine's receiver; Linux =hid-ids.h=, SDL =controller_list.h=) | steam-controller-2026 |
 | 28de | 1205 | steam-deck |
 | 28de | 11ff (Steam Virtual Gamepad) | xbox-360 (the host's family on a Deck or a Frame) |
 | 28de | 11e0 ("Steam Frame Controllers", SteamVR's =/steamvr/virtual= device on the Frame) | steam-frame |
@@ -67,7 +70,22 @@ Steam Input decides what the virtual pad sends from the focused app's controller
 :PROPERTIES:
 :CUSTOM_ID: glyphs
 :END:
-Raylib/GLFW only report the standard 17 buttons (=GrlGamepadButton=); the first 18 values of =LrgControllerControl= equal them. The rest (back paddles, touchpad, quick access) are glyph-only: they reach a game only when Steam Input or the OS driver maps them to a standard button. =lrg_controller_has_control()= says whether a family has a control, and =lrg_controller_get_glyph()= returns =NULL= for one it lacks. Unknown and generic pads use the Xbox One labels, matching the SDL mapping raylib applies.
+Raylib/GLFW only report the standard 17 buttons (=GrlGamepadButton=); the first 18 values of =LrgControllerControl= equal them. The rest are =back-left-upper= .. =back-right-lower= (paddles and grips), =touchpad= (the DualShock 4 / DualSense click), =quick-access=, the two stick motions, and, since 0.33, =left-trackpad=, =right-trackpad=, =left-trackpad-click=, =right-trackpad-click= and =gyro=. On Valve hardware under Linux, =LrgInputSteamController= reads all of them (see [[file:steam-controller.org][Steam Controller]]). Elsewhere they reach a game only when Steam Input or the OS driver maps them to a standard button, so they are glyph-only.
+
+The two Steam Controllers have their own tables:
+
+| Control | =steam-controller= (2015) | =steam-controller-2026= |
+|---------+---------------------------+-------------------------|
+| bumpers / triggers | LB RB / LT RT | L1 R1 / L2 R2 |
+| View / Guide / Menu | Back / Steam / Start | View / Steam / Menu |
+| stick clicks | Stick Click / Right Pad Click | L3 / R3 |
+| left stick / right stick | Stick / Right Pad | Left Stick / Right Stick |
+| back controls | Left Grip, Right Grip | L4 R4 (upper), L5 R5 (lower) |
+| quick access | none | QAM |
+| trackpads | Left Pad, Right Pad (+ Click) | Left Pad, Right Pad (+ Click) |
+| gyro | Gyro | Gyro |
+
+The 2015 pad has one stick. Linux =hid-steam= reports its right trackpad on the right stick axes and the pad's click as the right stick click, so those slots name the pad. The Steam Deck's table also has the two trackpads and the gyro. =lrg_controller_has_control()= says whether a family has a control, and =lrg_controller_get_glyph()= returns =NULL= for one it lacks. Unknown and generic pads use the Xbox One labels, matching the SDL mapping raylib applies.
 
 ** Presets
 :PROPERTIES:
@@ -80,6 +98,8 @@ Roles: =move-up/down/left/right= (left stick), =look-up/down/left/right= (right 
 :CUSTOM_ID: monitor-example
 :END:
 #+begin_src C
+#include <libregnum.h>
+
 static void
 on_family_changed(
     LrgControllerMonitor *monitor,
@@ -90,14 +110,54 @@ on_family_changed(
     g_message("controller: %s", lrg_controller_family_get_display_name(new_family));
 }
 
-monitor = lrg_controller_monitor_new(input, 0);
-g_signal_connect(monitor, "family-changed", G_CALLBACK(on_family_changed), NULL);
+/* in the game's header */
+LrgControllerMonitor *watch_first_pad(LrgInput *input);
 
-/* once per frame */
-lrg_controller_monitor_poll(monitor);
+LrgControllerMonitor *
+watch_first_pad(
+    LrgInput *input
+){
+    LrgControllerMonitor *monitor;
+
+    monitor = lrg_controller_monitor_new(input, 0);
+    g_signal_connect(monitor, "family-changed", G_CALLBACK(on_family_changed), NULL);
+
+    /* then once per frame: lrg_controller_monitor_poll(monitor); */
+    lrg_controller_monitor_poll(monitor);
+    return monitor;
+}
 #+end_src
 
 With an =LrgInputMock= a test sets the pad with =lrg_input_mock_set_gamepad_available()=, =lrg_input_mock_set_gamepad_name()= and =lrg_input_mock_set_gamepad_ids()=.
+
+** Slot family resolver
+:PROPERTIES:
+:CUSTOM_ID: family-resolver
+:END:
+Under Steam every controller reaches a game as Steam's Xbox 360 shaped virtual pad (28de:11ff), so detection by name and ids says =xbox-360= even when a Steam Controller is in the player's hands. =lrg_controller_set_family_resolver(resolver, user_data, destroy)= installs one process-wide callback that maps a slot to the real family, or answers =LRG_CONTROLLER_FAMILY_UNKNOWN= when it does not know. Every =LrgControllerMonitor= asks it at each poll, so a change in its answer emits =family-changed= while the pad stays connected. Precedence, highest first: =lrg_controller_monitor_set_family_override()= or the =LRG_CONTROLLER_FAMILY= variable, the resolver, then detection. =lrg_controller_resolve_family()= asks the resolver directly. =LrgSteamInput= installs one when Steam Input is running. Main thread only.
+
+#+begin_src C
+#include <libregnum.h>
+
+static LrgControllerFamily
+my_resolver(
+    gint        gamepad,
+    gpointer    user_data
+){
+    /* answer only for the slots this code knows about */
+    return gamepad == 0 ? LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026
+                        : LRG_CONTROLLER_FAMILY_UNKNOWN;
+}
+
+/* in the game's header */
+void install_resolver(void);
+
+void
+install_resolver(void)
+{
+    lrg_controller_set_family_resolver(my_resolver, NULL, NULL);
+}
+#+end_src
 
 ** Rumble
 :PROPERTIES:
@@ -109,4 +169,4 @@ Raylib and GLFW have no rumble API. =LrgControllerRumble= finds the pad's input 
 :PROPERTIES:
 :CUSTOM_ID: tests
 :END:
-=tests/test-controller.c= covers detection by name and ids, the sysfs probe against a fake tree, Deck and Frame host detection (fake DMI and os-release trees, including =/run/host=), the gamepad check against fake =capabilities/key= files shaped like the Frame's, glyph tables, preset lookup and maps driven through =LrgInputMock=, the monitor's connect/swap/remove signals, the environment override and the rumble failure paths.
+=tests/test-controller.c= covers detection by name and ids, the sysfs probe against a fake tree, Deck and Frame host detection (fake DMI and os-release trees, including =/run/host=), the gamepad check against fake =capabilities/key= files shaped like the Frame's, glyph tables, preset lookup and maps driven through =LrgInputMock=, the monitor's connect/swap/remove signals, the environment override, the slot family resolver (precedence, a changing answer, out-of-range answers, destroy notify) and the rumble failure paths. The suite is built and run by =make tests= since 0.33 (it was not listed in =tests/Makefile= before).

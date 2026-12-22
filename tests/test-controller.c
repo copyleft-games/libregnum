@@ -68,11 +68,28 @@ test_detect_ids (void)
 	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x054c, 0x09cc, FALSE), ==, LRG_CONTROLLER_FAMILY_DUALSHOCK4);
 	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x054c, 0x0ce6, FALSE), ==, LRG_CONTROLLER_FAMILY_DUALSENSE);
 	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x054c, 0x0df2, FALSE), ==, LRG_CONTROLLER_FAMILY_DUALSENSE_EDGE);
-	/* the Steam Controller (2026): wired, Bluetooth, puck, Steam Machine receiver */
-	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1302, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER);
-	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1303, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER);
-	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1304, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER);
-	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1305, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER);
+	/* the Steam Controller (2026): wired, Bluetooth, puck, Steam Machine
+	 * receiver; its own family, whatever name the kernel gives it (hid-steam
+	 * names it "Steam Controller" or "Wireless Steam Controller", like the
+	 * 2015 pad) */
+	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1302, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
+	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1303, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
+	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1304, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
+	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1305, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
+	g_assert_cmpint (lrg_controller_family_detect ("Steam Controller", 0x28de, 0x1302, FALSE), ==,
+	                 LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
+	g_assert_cmpint (lrg_controller_family_detect ("Wireless Steam Controller", 0x28de, 0x1304, FALSE), ==,
+	                 LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
+
+	/* the 2015 pad: wired and its wireless dongle, by id and by kernel name */
+	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1142, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER);
+	g_assert_cmpint (lrg_controller_family_detect ("Wireless Steam Controller", 0, 0, FALSE), ==,
+	                 LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER);
+
+	/* on a Deck host, a 2026 pad matched by its exact id is not Steam
+	 * Input's virtual pad: it keeps its own family */
+	g_assert_cmpint (lrg_controller_family_detect ("Steam Controller", 0x28de, 0x1302, TRUE), ==,
+	                 LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
 	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x057e, 0x2009, FALSE), ==, LRG_CONTROLLER_FAMILY_SWITCH_PRO);
 	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1205, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_DECK);
 	g_assert_cmpint (lrg_controller_family_detect ("pad", 0x28de, 0x1102, FALSE), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER);
@@ -144,14 +161,16 @@ test_family_names (void)
 	LrgControllerFamily family;
 	gint i;
 
-	for (i = LRG_CONTROLLER_FAMILY_UNKNOWN; i <= LRG_CONTROLLER_FAMILY_STEAM_FRAME; i++)
+	for (i = LRG_CONTROLLER_FAMILY_UNKNOWN; i <= LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026; i++)
 	{
 		const gchar *nick;
+		g_autofree gchar *enum_name = NULL;
 
 		nick = lrg_controller_family_get_nick ((LrgControllerFamily)i);
 		g_assert_true (lrg_controller_family_from_nick (nick, &family));
 		g_assert_cmpint (family, ==, i);
-		g_assert_cmpstr (g_enum_to_string (LRG_TYPE_CONTROLLER_FAMILY, i), !=, NULL);
+		enum_name = g_enum_to_string (LRG_TYPE_CONTROLLER_FAMILY, i);
+		g_assert_true (g_str_has_prefix (enum_name, "LRG_CONTROLLER_FAMILY_"));
 	}
 
 	g_assert_false (lrg_controller_family_from_nick ("nope", &family));
@@ -161,6 +180,36 @@ test_family_names (void)
 	g_assert_cmpint (lrg_controller_family_get_gamepad_type (LRG_CONTROLLER_FAMILY_STEAM_FRAME), ==, LRG_GAMEPAD_TYPE_STEAM_DECK);
 	g_assert_true (lrg_controller_family_is_steam (LRG_CONTROLLER_FAMILY_STEAM_DECK));
 	g_assert_false (lrg_controller_family_is_steam (LRG_CONTROLLER_FAMILY_DUALSENSE));
+
+	/* the 2026 pad: its own nick, the Steam grouping */
+	g_assert_cmpstr (lrg_controller_family_get_nick (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026), ==, "steam-controller-2026");
+	g_assert_cmpstr (lrg_controller_family_get_nick (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER), ==, "steam-controller");
+	g_assert_cmpstr (lrg_controller_family_get_display_name (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026), ==,
+	                 "Steam Controller (2026)");
+	g_assert_true (lrg_controller_family_from_nick ("steam-controller-2026", &family));
+	g_assert_cmpint (family, ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
+	g_assert_true (lrg_controller_family_is_steam (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER));
+	g_assert_true (lrg_controller_family_is_steam (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026));
+	g_assert_cmpint (lrg_controller_family_get_gamepad_type (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026), ==,
+	                 LRG_GAMEPAD_TYPE_STEAM_DECK);
+
+	/* the new controls have nicks too */
+	{
+		g_autofree gchar *name = NULL;
+
+		name = g_enum_to_string (LRG_TYPE_CONTROLLER_CONTROL, LRG_CONTROLLER_CONTROL_GYRO);
+		g_assert_cmpstr (name, ==, "LRG_CONTROLLER_CONTROL_GYRO");
+	}
+	{
+		GEnumClass *klass;
+		GEnumValue *value;
+
+		klass = g_type_class_ref (LRG_TYPE_CONTROLLER_CONTROL);
+		value = g_enum_get_value_by_nick (klass, "right-trackpad-click");
+		g_assert_nonnull (value);
+		g_assert_cmpint (value->value, ==, LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD_CLICK);
+		g_type_class_unref (klass);
+	}
 }
 
 /* ==========================================================================
@@ -402,6 +451,37 @@ test_glyphs (void)
 	g_assert_cmpstr (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_STEAM_FRAME, LRG_CONTROLLER_CONTROL_BACK_LEFT_UPPER), ==, "Left Grip");
 	g_assert_cmpstr (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_DUALSENSE, LRG_CONTROLLER_CONTROL_TOUCHPAD), ==, "Touchpad");
 
+	/* the 2015 Steam Controller: one stick, the right pad stands in for a
+	 * right stick, two grips, no lower grips and no QAM */
+	g_assert_cmpstr (lrg_controller_get_axis_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, GRL_GAMEPAD_AXIS_RIGHT_X), ==, "Right Pad");
+	g_assert_cmpstr (lrg_controller_get_axis_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, GRL_GAMEPAD_AXIS_LEFT_X), ==, "Stick");
+	g_assert_cmpstr (lrg_controller_get_button_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, GRL_GAMEPAD_BUTTON_RIGHT_THUMB), ==,
+	                 "Right Pad Click");
+	g_assert_cmpstr (lrg_controller_get_button_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, GRL_GAMEPAD_BUTTON_LEFT_TRIGGER_1), ==, "LB");
+	g_assert_cmpstr (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, LRG_CONTROLLER_CONTROL_BACK_LEFT_UPPER), ==, "Left Grip");
+	g_assert_false (lrg_controller_has_control (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, LRG_CONTROLLER_CONTROL_BACK_LEFT_LOWER));
+	g_assert_false (lrg_controller_has_control (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, LRG_CONTROLLER_CONTROL_QUICK_ACCESS));
+	g_assert_true (lrg_controller_has_control (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD));
+	g_assert_true (lrg_controller_has_control (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, LRG_CONTROLLER_CONTROL_GYRO));
+
+	/* the 2026 pad: Deck-style labels, four grips, QAM, both pads, gyro */
+	g_assert_cmpstr (lrg_controller_get_button_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, GRL_GAMEPAD_BUTTON_LEFT_TRIGGER_1), ==, "L1");
+	g_assert_cmpstr (lrg_controller_get_button_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, GRL_GAMEPAD_BUTTON_RIGHT_THUMB), ==, "R3");
+	g_assert_cmpstr (lrg_controller_get_axis_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, GRL_GAMEPAD_AXIS_RIGHT_Y), ==, "Right Stick");
+	g_assert_cmpstr (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, LRG_CONTROLLER_CONTROL_BACK_LEFT_UPPER), ==, "L4");
+	g_assert_cmpstr (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, LRG_CONTROLLER_CONTROL_BACK_RIGHT_LOWER), ==, "R5");
+	g_assert_cmpstr (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, LRG_CONTROLLER_CONTROL_QUICK_ACCESS), ==, "QAM");
+	g_assert_cmpstr (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD_CLICK), ==,
+	                 "Right Pad Click");
+	g_assert_cmpstr (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, LRG_CONTROLLER_CONTROL_GYRO), ==, "Gyro");
+	g_assert_false (lrg_controller_has_control (LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, LRG_CONTROLLER_CONTROL_TOUCHPAD));
+
+	/* the Deck has the pads and gyro too; pads without trackpads do not */
+	g_assert_cmpstr (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_STEAM_DECK, LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD), ==, "Left Pad");
+	g_assert_false (lrg_controller_has_control (LRG_CONTROLLER_FAMILY_XBOX_SERIES, LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD));
+	g_assert_false (lrg_controller_has_control (LRG_CONTROLLER_FAMILY_DUALSENSE, LRG_CONTROLLER_CONTROL_GYRO));
+	g_assert_null (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_STEAM_FRAME, LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD));
+
 	/* a family lacking a control: NULL, and has_control says so */
 	g_assert_null (lrg_controller_get_glyph (LRG_CONTROLLER_FAMILY_XBOX_ONE, LRG_CONTROLLER_CONTROL_BACK_LEFT_UPPER));
 	g_assert_false (lrg_controller_has_control (LRG_CONTROLLER_FAMILY_XBOX_ONE, LRG_CONTROLLER_CONTROL_TOUCHPAD));
@@ -441,7 +521,7 @@ test_preset_lookup (void)
 	{
 		gint family;
 
-		for (family = LRG_CONTROLLER_FAMILY_UNKNOWN; family <= LRG_CONTROLLER_FAMILY_STEAM_FRAME; family++)
+		for (family = LRG_CONTROLLER_FAMILY_UNKNOWN; family <= LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026; family++)
 			g_assert_true (lrg_controller_preset_lookup ((LrgControllerFamily)family, roles[i],
 			                                             &is_axis, &code, &positive));
 	}
@@ -672,6 +752,97 @@ test_monitor_env_override (void)
 	g_assert_cmpint (lrg_controller_monitor_get_family (monitor), ==, LRG_CONTROLLER_FAMILY_XBOX_ONE);
 }
 
+/* a resolver that says slot 0 is a 2026 Steam Controller, until told
+ * otherwise; counts its destroy calls */
+typedef struct {
+	LrgControllerFamily family;
+	guint               destroyed;
+} ResolverData;
+
+static LrgControllerFamily
+fake_resolver (gint     gamepad,
+               gpointer user_data)
+{
+	ResolverData *data = user_data;
+
+	return gamepad == 0 ? data->family : LRG_CONTROLLER_FAMILY_UNKNOWN;
+}
+
+static LrgControllerFamily
+bad_resolver (gint     gamepad,
+              gpointer user_data)
+{
+	return (LrgControllerFamily)9999;
+}
+
+static void
+fake_resolver_destroy (gpointer user_data)
+{
+	ResolverData *data = user_data;
+
+	data->destroyed++;
+}
+
+static void
+test_monitor_family_resolver (void)
+{
+	g_autoptr(LrgInputMock) mock = NULL;
+	g_autoptr(LrgControllerMonitor) monitor = NULL;
+	ResolverData data = { LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, 0 };
+	Changes changes = { 0 };
+
+	/* without a resolver nothing is known */
+	g_assert_cmpint (lrg_controller_resolve_family (0), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+
+	/* what a game under Steam sees: Steam's Xbox 360 shaped virtual pad */
+	mock = lrg_input_mock_new ();
+	lrg_input_mock_set_gamepad_available (mock, 0, TRUE);
+	lrg_input_mock_set_gamepad_name (mock, 0, "Steam Virtual Gamepad");
+	lrg_input_mock_set_gamepad_ids (mock, 0, 0x28de, 0x11ff);
+	monitor = lrg_controller_monitor_new (LRG_INPUT (mock), 0);
+	lrg_controller_monitor_set_host_family (monitor, LRG_CONTROLLER_FAMILY_UNKNOWN);
+	g_signal_connect (monitor, "family-changed", G_CALLBACK (on_family_changed), &changes);
+	lrg_controller_monitor_poll (monitor);
+	g_assert_cmpint (lrg_controller_monitor_get_family (monitor), ==, LRG_CONTROLLER_FAMILY_XBOX_360);
+
+	/* Steam Input knows better: the next poll takes the resolver's answer,
+	 * though the slot's name and ids did not change */
+	lrg_controller_set_family_resolver (fake_resolver, &data, fake_resolver_destroy);
+	g_assert_cmpint (lrg_controller_resolve_family (0), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
+	g_assert_cmpint (lrg_controller_resolve_family (1), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+	g_assert_true (lrg_controller_monitor_poll (monitor));
+	g_assert_cmpint (lrg_controller_monitor_get_family (monitor), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
+	g_assert_cmpint (changes.old_family, ==, LRG_CONTROLLER_FAMILY_XBOX_360);
+	g_assert_false (lrg_controller_monitor_poll (monitor));
+
+	/* its answer changes (the 2015 pad swapped in under Steam) */
+	data.family = LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER;
+	g_assert_true (lrg_controller_monitor_poll (monitor));
+	g_assert_cmpint (lrg_controller_monitor_get_family (monitor), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER);
+
+	/* the user's override still wins over the resolver */
+	lrg_controller_monitor_set_family_override (monitor, LRG_CONTROLLER_FAMILY_DUALSENSE);
+	g_assert_true (lrg_controller_monitor_poll (monitor));
+	g_assert_cmpint (lrg_controller_monitor_get_family (monitor), ==, LRG_CONTROLLER_FAMILY_DUALSENSE);
+	lrg_controller_monitor_set_family_override (monitor, LRG_CONTROLLER_FAMILY_UNKNOWN);
+
+	/* a resolver that does not know (UNKNOWN) falls back to detection */
+	data.family = LRG_CONTROLLER_FAMILY_UNKNOWN;
+	g_assert_true (lrg_controller_monitor_poll (monitor));
+	g_assert_cmpint (lrg_controller_monitor_get_family (monitor), ==, LRG_CONTROLLER_FAMILY_XBOX_360);
+
+	/* replacing the resolver frees the old data once; an answer outside
+	 * the enum is "do not know" */
+	lrg_controller_set_family_resolver (bad_resolver, NULL, NULL);
+	g_assert_cmpuint (data.destroyed, ==, 1);
+	g_assert_cmpint (lrg_controller_resolve_family (0), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+
+	/* removing it */
+	lrg_controller_set_family_resolver (NULL, NULL, NULL);
+	g_assert_cmpint (lrg_controller_resolve_family (0), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+	g_assert_cmpuint (data.destroyed, ==, 1);
+}
+
 static void
 test_mock_names (void)
 {
@@ -745,6 +916,61 @@ test_rumble_paths (void)
 	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
 }
 
+/*
+ * The hid-steam layout: a pad named "Steam Controller" with force feedback
+ * and its "Steam Controller Motion Sensors" sibling without.  Lookup by
+ * name takes the pad's node, never the sensors'; a known node skips the
+ * lookup entirely.
+ */
+static void
+test_rumble_valve_nodes (void)
+{
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *dev = NULL;
+	g_autofree gchar *pad_event = NULL;
+	g_autofree gchar *sensors_event = NULL;
+	g_autofree gchar *pad_node = NULL;
+	g_autofree gchar *found = NULL;
+	g_autoptr(LrgControllerRumble) by_name = NULL;
+	g_autoptr(LrgControllerRumble) by_node = NULL;
+	g_autoptr(LrgControllerRumble) gone = NULL;
+	g_autoptr(GError) error = NULL;
+
+	root = g_dir_make_tmp ("lrg-controller-ff-valve-XXXXXX", NULL);
+	dev = g_build_filename (root, "dev", NULL);
+	g_assert_cmpint (g_mkdir_with_parents (dev, 0755), ==, 0);
+
+	/* the sensors are listed first, so a prefix match would pick them */
+	write_input (root, "input20", "Steam Controller Motion Sensors\n", "28de\n", "1302\n");
+	write_input (root, "input21", "Steam Controller\n", "28de\n", "1302\n");
+	sensors_event = g_build_filename (root, "class", "input", "input20", "event40", NULL);
+	pad_event = g_build_filename (root, "class", "input", "input21", "event41", NULL);
+	g_assert_cmpint (g_mkdir_with_parents (sensors_event, 0755), ==, 0);
+	g_assert_cmpint (g_mkdir_with_parents (pad_event, 0755), ==, 0);
+	pad_node = g_build_filename (dev, "event41", NULL);
+	g_assert_true (g_file_set_contents (pad_node, "", -1, NULL));
+
+	by_name = lrg_controller_rumble_new_with_roots ("Steam Controller", root, dev);
+	found = lrg_controller_rumble_find_node (by_name);
+	g_assert_cmpstr (found, ==, pad_node);
+	g_clear_pointer (&found, g_free);
+
+	/* a known node: no search by name, the node as given */
+	by_node = lrg_controller_rumble_new_for_node (pad_node);
+	found = lrg_controller_rumble_find_node (by_node);
+	g_assert_cmpstr (found, ==, pad_node);
+
+	/* a plain file has no FF bits: soft failure */
+	g_assert_false (lrg_controller_rumble_play (by_node, 0.5, 0.5, 50, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED);
+	g_clear_error (&error);
+
+	/* a node that is not there fails to open */
+	gone = lrg_controller_rumble_new_for_node ("/nonexistent-lrg-dev/event99");
+	g_assert_false (lrg_controller_rumble_play (gone, 0.5, 0.5, 50, &error));
+	g_assert_nonnull (error);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -766,8 +992,10 @@ main (int   argc,
 	g_test_add_func ("/controller/monitor/connect-swap-remove", test_monitor_connect_swap_remove);
 	g_test_add_func ("/controller/monitor/deck-and-override", test_monitor_deck_and_override);
 	g_test_add_func ("/controller/monitor/env-override", test_monitor_env_override);
+	g_test_add_func ("/controller/monitor/family-resolver", test_monitor_family_resolver);
 	g_test_add_func ("/controller/mock/names", test_mock_names);
 	g_test_add_func ("/controller/rumble/paths", test_rumble_paths);
+	g_test_add_func ("/controller/rumble/valve-nodes", test_rumble_valve_nodes);
 
 	return g_test_run ();
 }

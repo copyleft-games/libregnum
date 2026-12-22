@@ -44,6 +44,29 @@ move_x = lrg_input_get_gamepad_axis (LRG_INPUT (pad), 0, GRL_GAMEPAD_AXIS_LEFT_X
 jump = lrg_input_is_gamepad_button_pressed (LRG_INPUT (pad), 0, GRL_GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
 #+end_src
 
+** Steam Controller first
+:PROPERTIES:
+:CUSTOM_ID: input-merge-steam-controller
+:END:
+Valve pads reach a game twice on Linux: through GLFW (=LrgInputGamepad=, which sees only the standard buttons, and nothing at all of the 2026 pad without the Steam client) and through =LrgInputSteamController= (every control, see [[file:steam-controller.org][Steam Controller]]). Add the Steam source first, so a slot's name and ids, and so its family and glyphs, come from the pad's real device. The extra controls (trackpads, grips, motion) are read from the Steam source itself, not through the merge.
+
+#+begin_src c :snippet no
+g_autoptr(LrgInputMerge) pad = lrg_input_merge_new ();
+g_autoptr(LrgInput) steam_pads = lrg_input_steam_controller_new ();
+g_autoptr(LrgInput) system_pads = lrg_input_gamepad_new ();
+
+lrg_input_merge_add (pad, steam_pads);
+lrg_input_merge_add (pad, system_pads);
+
+/* each frame: the merge polls both; extra controls from the Steam source */
+lrg_input_poll (LRG_INPUT (pad));
+if (lrg_input_steam_controller_is_control_pressed (LRG_INPUT_STEAM_CONTROLLER (steam_pads), 0,
+                                                   LRG_CONTROLLER_CONTROL_BACK_LEFT_UPPER))
+    quick_save ();
+#+end_src
+
+Slots are combined by number, and each source numbers its own pads, so this suits one player. For local multiplayer, read the sources apart.
+
 ** API
 :PROPERTIES:
 :CUSTOM_ID: input-merge-api

@@ -12,6 +12,7 @@
 #include "../../input/lrg-input-manager.h"
 #include "../../input/lrg-input-map.h"
 #include "../../input/lrg-input-action.h"
+#include "../../input/lrg-input-steam-controller.h"
 #include "../lrg-mcp-server.h"
 #include "../lrg-mcp-inspect-private.h"
 #include "../../lrg-log.h"
@@ -769,6 +770,101 @@ mouse_buttons_json (const StateQuery *q)
 }
 
 /*
+ * trackpad_json:
+ *
+ * One trackpad of a Steam controller: position, touch and click.
+ */
+static JsonObject *
+trackpad_json (LrgInputSteamController *steam,
+               gint                     pad,
+               LrgControllerControl     trackpad)
+{
+	JsonObject *json = json_object_new ();
+	gfloat x = 0.0f;
+	gfloat y = 0.0f;
+	gboolean touched = FALSE;
+	gboolean clicked = FALSE;
+
+	lrg_input_steam_controller_get_trackpad (steam, pad, trackpad, &x, &y, &touched, &clicked);
+	json_object_set_double_member (json, "x", x);
+	json_object_set_double_member (json, "y", y);
+	json_object_set_boolean_member (json, "touched", touched);
+	json_object_set_boolean_member (json, "clicked", clicked);
+	return json;
+}
+
+/*
+ * steam_json:
+ *
+ * What a Valve pad read from evdev (#LrgInputSteamController) has beyond
+ * the standard gamepad: its family, both trackpads, the analog triggers
+ * (0..1), the extra controls held (back grips, quick access, pad clicks,
+ * by #LrgControllerControl nick) and the motion sensors (null without).
+ */
+static JsonObject *
+steam_json (LrgInputSteamController *steam,
+            gint                     pad)
+{
+	static const LrgControllerControl extra[] = {
+		LRG_CONTROLLER_CONTROL_BACK_LEFT_UPPER,
+		LRG_CONTROLLER_CONTROL_BACK_RIGHT_UPPER,
+		LRG_CONTROLLER_CONTROL_BACK_LEFT_LOWER,
+		LRG_CONTROLLER_CONTROL_BACK_RIGHT_LOWER,
+		LRG_CONTROLLER_CONTROL_QUICK_ACCESS,
+		LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD_CLICK,
+		LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD_CLICK
+	};
+	JsonObject *json = json_object_new ();
+	JsonObject *trackpads = json_object_new ();
+	JsonObject *triggers = json_object_new ();
+	JsonArray *controls = json_array_new ();
+	GEnumClass *klass = g_type_class_ref (LRG_TYPE_CONTROLLER_CONTROL);
+	LrgControllerMotion motion;
+	guint i;
+
+	json_object_set_string_member (json, "family",
+	                               lrg_controller_family_get_nick (lrg_input_steam_controller_get_family (steam, pad)));
+
+	json_object_set_object_member (trackpads, "left", trackpad_json (steam, pad, LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD));
+	json_object_set_object_member (trackpads, "right", trackpad_json (steam, pad, LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD));
+	json_object_set_object_member (json, "trackpads", trackpads);
+
+	json_object_set_double_member (triggers, "left",
+	                               lrg_input_steam_controller_get_trigger (steam, pad, LRG_CONTROLLER_CONTROL_LEFT_TRIGGER));
+	json_object_set_double_member (triggers, "right",
+	                               lrg_input_steam_controller_get_trigger (steam, pad, LRG_CONTROLLER_CONTROL_RIGHT_TRIGGER));
+	json_object_set_object_member (json, "triggers", triggers);
+
+	for (i = 0; i < G_N_ELEMENTS (extra); i++)
+	{
+		if (lrg_input_steam_controller_is_control_down (steam, pad, extra[i]))
+			json_array_add_string_element (controls, g_enum_get_value (klass, extra[i])->value_nick);
+	}
+	json_object_set_array_member (json, "controls_down", controls);
+	g_type_class_unref (klass);
+
+	if (lrg_input_steam_controller_get_motion (steam, pad, &motion))
+	{
+		JsonObject *motion_json = json_object_new ();
+
+		json_object_set_double_member (motion_json, "gyro_x", motion.gyro_x);
+		json_object_set_double_member (motion_json, "gyro_y", motion.gyro_y);
+		json_object_set_double_member (motion_json, "gyro_z", motion.gyro_z);
+		json_object_set_double_member (motion_json, "accel_x", motion.accel_x);
+		json_object_set_double_member (motion_json, "accel_y", motion.accel_y);
+		json_object_set_double_member (motion_json, "accel_z", motion.accel_z);
+		json_object_set_int_member (motion_json, "timestamp_us", motion.timestamp_us);
+		json_object_set_object_member (json, "motion", motion_json);
+	}
+	else
+	{
+		json_object_set_null_member (json, "motion");
+	}
+
+	return json;
+}
+
+/*
  * gamepads_json:
  *
  * One entry per pad that is physically connected or has non-neutral
@@ -825,6 +921,9 @@ gamepads_json (const StateQuery *q,
 			json_object_set_null_member (entry, "name");
 		json_object_set_array_member (entry, "buttons_down", buttons);
 		json_object_set_object_member (entry, "axes", axes);
+		/* a Valve pad read from evdev: trackpads, grips, motion */
+		if (physical != NULL && LRG_IS_INPUT_STEAM_CONTROLLER (physical))
+			json_object_set_object_member (entry, "steam", steam_json (LRG_INPUT_STEAM_CONTROLLER (physical), pad));
 		json_array_add_object_element (pads, entry);
 	}
 	return pads;

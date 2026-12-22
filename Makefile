@@ -179,6 +179,8 @@ PUBLIC_HEADERS := \
 	src/input/lrg-input-gamepad.h \
 	src/input/lrg-controller.h \
 	src/input/lrg-controller-rumble.h \
+	src/input/lrg-input-steam-controller.h \
+	src/input/lrg-gyro-aim.h \
 	src/input/lrg-input-mock.h \
 	src/input/lrg-input-software.h \
 	src/input/lrg-input-merge.h \
@@ -604,6 +606,9 @@ PUBLIC_HEADERS := \
 	src/steam/lrg-steam-cloud.h \
 	src/steam/lrg-steam-stats.h \
 	src/steam/lrg-steam-presence.h \
+	src/steam/lrg-steam-input.h \
+	src/steam/lrg-steam-input-manifest.h \
+	src/steam/lrg-steam-input-source.h \
 	src/steam/lrg-workshop-item.h \
 	src/steam/lrg-workshop-query.h \
 	src/steam/lrg-workshop-manager.h \
@@ -1099,6 +1104,8 @@ SOURCES := \
 	src/input/lrg-input-gamepad.c \
 	src/input/lrg-controller.c \
 	src/input/lrg-controller-rumble.c \
+	src/input/lrg-input-steam-controller.c \
+	src/input/lrg-gyro-aim.c \
 	src/input/lrg-input-mock.c \
 	src/input/lrg-input-software.c \
 	src/input/lrg-input-merge.c \
@@ -1536,6 +1543,9 @@ SOURCES := \
 	src/steam/lrg-steam-cloud.c \
 	src/steam/lrg-steam-stats.c \
 	src/steam/lrg-steam-presence.c \
+	src/steam/lrg-steam-input.c \
+	src/steam/lrg-steam-input-manifest.c \
+	src/steam/lrg-steam-input-source.c \
 	src/steam/lrg-workshop-item.c \
 	src/steam/lrg-workshop-query.c \
 	src/steam/lrg-workshop-manager.c \
@@ -3742,6 +3752,16 @@ $(OBJDIR)/src/input/lrg-controller-rumble.o: src/input/lrg-controller-rumble.c s
 	$(call print_compile,$<)
 	@$(CC) $(LIB_CFLAGS) -c -o $@ $<
 
+$(OBJDIR)/src/input/lrg-gyro-aim.o: src/input/lrg-gyro-aim.c src/input/lrg-gyro-aim.h src/input/lrg-controller.h
+	@$(MKDIR_P) $(dir $@)
+	$(call print_compile,$<)
+	@$(CC) $(LIB_CFLAGS) -c -o $@ $<
+
+$(OBJDIR)/src/input/lrg-input-steam-controller.o: src/input/lrg-input-steam-controller.c src/input/lrg-input-steam-controller.h src/input/lrg-input.h src/input/lrg-controller.h src/input/lrg-controller-rumble.h
+	@$(MKDIR_P) $(dir $@)
+	$(call print_compile,$<)
+	@$(CC) $(LIB_CFLAGS) -c -o $@ $<
+
 $(OBJDIR)/src/input/lrg-input-mock.o: src/input/lrg-input-mock.c src/input/lrg-input-mock.h src/input/lrg-input.h
 	@$(MKDIR_P) $(dir $@)
 	$(call print_compile,$<)
@@ -4185,6 +4205,21 @@ $(OBJDIR)/src/steam/lrg-steam-stats.o: src/steam/lrg-steam-stats.c src/steam/lrg
 	@$(CC) $(LIB_CFLAGS) $(STEAM_CFLAGS) -c -o $@ $<
 
 $(OBJDIR)/src/steam/lrg-steam-presence.o: src/steam/lrg-steam-presence.c src/steam/lrg-steam-presence.h src/steam/lrg-steam-client.h src/steam/lrg-steam-types.h
+	@$(MKDIR_P) $(dir $@)
+	$(call print_compile,$<)
+	@$(CC) $(LIB_CFLAGS) $(STEAM_CFLAGS) -c -o $@ $<
+
+$(OBJDIR)/src/steam/lrg-steam-input.o: src/steam/lrg-steam-input.c src/steam/lrg-steam-input.h src/input/lrg-controller.h src/steam/lrg-steam-client.h src/steam/lrg-steam-types.h
+	@$(MKDIR_P) $(dir $@)
+	$(call print_compile,$<)
+	@$(CC) $(LIB_CFLAGS) $(STEAM_CFLAGS) -c -o $@ $<
+
+$(OBJDIR)/src/steam/lrg-steam-input-manifest.o: src/steam/lrg-steam-input-manifest.c src/steam/lrg-steam-input-manifest.h src/input/lrg-input-map.h src/steam/lrg-steam-client.h src/steam/lrg-steam-types.h
+	@$(MKDIR_P) $(dir $@)
+	$(call print_compile,$<)
+	@$(CC) $(LIB_CFLAGS) $(STEAM_CFLAGS) -c -o $@ $<
+
+$(OBJDIR)/src/steam/lrg-steam-input-source.o: src/steam/lrg-steam-input-source.c src/steam/lrg-steam-input-source.h src/steam/lrg-steam-input.h src/steam/lrg-steam-input-manifest.h src/input/lrg-input.h src/steam/lrg-steam-client.h src/steam/lrg-steam-types.h
 	@$(MKDIR_P) $(dir $@)
 	$(call print_compile,$<)
 	@$(CC) $(LIB_CFLAGS) $(STEAM_CFLAGS) -c -o $@ $<

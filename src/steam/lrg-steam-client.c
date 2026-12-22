@@ -119,13 +119,15 @@ lrg_steam_client_init_impl (LrgSteamService  *service,
     /* Get interface pointers */
     self->steam_user = SteamAPI_SteamUser_v023 ();
     self->steam_friends = SteamAPI_SteamFriends_v018 ();
-    self->steam_utils = SteamAPI_SteamUtils_v010 ();
+    self->steam_utils = SteamAPI_SteamUtils_v011 ();
     self->steam_user_stats = SteamAPI_SteamUserStats_v013 ();
     self->steam_remote_storage = SteamAPI_SteamRemoteStorage_v016 ();
 
-    /* Request current stats so we can access achievements */
-    if (self->steam_user_stats != NULL)
-        SteamAPI_ISteamUserStats_RequestCurrentStats (self->steam_user_stats);
+    /*
+     * The current user's stats and achievements: the SDK (1.61 on) fetches
+     * them when Steam starts the game, and RequestCurrentStats is gone
+     * from the flat API.
+     */
 
     g_debug ("Steam initialized successfully for app ID %u", app_id);
     return TRUE;

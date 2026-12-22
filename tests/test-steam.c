@@ -227,9 +227,14 @@ test_steam_achievements_unlock (void)
     client = lrg_steam_client_new ();
     achievements = lrg_steam_achievements_new (client);
 
-    /* Without Steam SDK, unlock returns TRUE as no-op success */
     result = lrg_steam_achievements_unlock (achievements, "ACH_TEST", NULL);
+#ifndef LRG_ENABLE_STEAM
+    /* Without Steam SDK, unlock returns TRUE as no-op success */
     g_assert_true (result);
+#else
+    /* With the SDK but no initialised client, there is nothing to unlock */
+    g_assert_false (result);
+#endif
 }
 
 static void
@@ -279,7 +284,12 @@ test_steam_cloud_write (void)
 
     /* Without Steam SDK, write returns TRUE as no-op success */
     result = lrg_steam_cloud_write (cloud, "save.dat", data, NULL);
+#ifndef LRG_ENABLE_STEAM
     g_assert_true (result);
+#else
+    /* With the SDK but no initialised client, the write fails */
+    g_assert_false (result);
+#endif
 }
 
 static void
@@ -494,6 +504,101 @@ test_steam_cloud_error_quark (void)
  * Main
  * ========================================================================== */
 
+/* ==========================================================================
+ * Steam Input
+ * ========================================================================== */
+
+static void
+test_steam_input_family_from_type (void)
+{
+    /* the SDK 1.65 ESteamInputType values */
+    g_assert_cmpint (lrg_steam_input_family_from_type (1), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER);
+    g_assert_cmpint (lrg_steam_input_family_from_type (17), ==, LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026);
+    g_assert_cmpint (lrg_steam_input_family_from_type (14), ==, LRG_CONTROLLER_FAMILY_STEAM_DECK);
+    g_assert_cmpint (lrg_steam_input_family_from_type (18), ==, LRG_CONTROLLER_FAMILY_STEAM_FRAME);
+    g_assert_cmpint (lrg_steam_input_family_from_type (2), ==, LRG_CONTROLLER_FAMILY_XBOX_360);
+    g_assert_cmpint (lrg_steam_input_family_from_type (3), ==, LRG_CONTROLLER_FAMILY_XBOX_ONE);
+    g_assert_cmpint (lrg_steam_input_family_from_type (4), ==, LRG_CONTROLLER_FAMILY_GENERIC);
+    g_assert_cmpint (lrg_steam_input_family_from_type (5), ==, LRG_CONTROLLER_FAMILY_DUALSHOCK4);
+    g_assert_cmpint (lrg_steam_input_family_from_type (12), ==, LRG_CONTROLLER_FAMILY_DUALSHOCK4);
+    g_assert_cmpint (lrg_steam_input_family_from_type (13), ==, LRG_CONTROLLER_FAMILY_DUALSENSE);
+    g_assert_cmpint (lrg_steam_input_family_from_type (8), ==, LRG_CONTROLLER_FAMILY_SWITCH_PRO);
+    g_assert_cmpint (lrg_steam_input_family_from_type (10), ==, LRG_CONTROLLER_FAMILY_SWITCH_PRO);
+    g_assert_cmpint (lrg_steam_input_family_from_type (16), ==, LRG_CONTROLLER_FAMILY_SWITCH_PRO);
+
+    /* no family of their own: left to detection */
+    g_assert_cmpint (lrg_steam_input_family_from_type (0), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+    g_assert_cmpint (lrg_steam_input_family_from_type (11), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+    g_assert_cmpint (lrg_steam_input_family_from_type (15), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+    g_assert_cmpint (lrg_steam_input_family_from_type (99), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+    g_assert_cmpint (lrg_steam_input_family_from_type (-1), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+}
+
+static void
+test_steam_input_not_running (void)
+{
+    g_autoptr(LrgSteamClient) client = NULL;
+    g_autoptr(LrgSteamInput)  input = NULL;
+    g_autoptr(GError)         error = NULL;
+    LrgControllerMotion       motion;
+
+    client = lrg_steam_client_new ();
+    input = lrg_steam_input_new (client);
+    g_assert_true (LRG_IS_STEAM_INPUT (input));
+    g_assert_false (lrg_steam_input_is_running (input));
+
+    /* no Steam client here: starting fails softly, and nothing is reported */
+    g_assert_false (lrg_steam_input_start (input, &error));
+#ifdef LRG_ENABLE_STEAM
+    g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_INITIALIZED);
+#else
+    g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED);
+#endif
+    g_assert_false (lrg_steam_input_is_running (input));
+    g_assert_cmpint (lrg_steam_input_get_controller_count (input), ==, 0);
+    g_assert_cmpint (lrg_steam_input_get_family (input, 0), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+
+    motion.gyro_x = 7.0f;
+    g_assert_false (lrg_steam_input_get_motion (input, 0, &motion));
+    g_assert_cmpfloat (motion.gyro_x, ==, 0.0f);
+    g_assert_false (lrg_steam_input_trigger_vibration (input, 0, 1.0, 1.0));
+
+    /* it installed no slot family resolver, and stopping is harmless */
+    g_assert_cmpint (lrg_controller_resolve_family (0), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+    lrg_steam_input_stop (input);
+    lrg_steam_input_stop (input);
+}
+
+/* a resolver someone else installed */
+static LrgControllerFamily
+other_resolver (gint     gamepad,
+                gpointer user_data)
+{
+    return LRG_CONTROLLER_FAMILY_DUALSENSE;
+}
+
+static void
+test_steam_input_keeps_foreign_resolver (void)
+{
+    g_autoptr(LrgSteamClient) client = NULL;
+    LrgSteamInput            *input;
+
+    /* stopping (and disposing) a Steam Input that is not the installed
+     * resolver's owner leaves that resolver alone */
+    lrg_controller_set_family_resolver (other_resolver, NULL, NULL);
+    client = lrg_steam_client_new ();
+    input = lrg_steam_input_new (client);
+    lrg_steam_input_stop (input);
+    g_object_unref (input);
+    g_assert_cmpint (lrg_controller_resolve_family (0), ==, LRG_CONTROLLER_FAMILY_DUALSENSE);
+
+    /* the conditional clear only removes a matching resolver */
+    g_assert_false (lrg_controller_clear_family_resolver (other_resolver, GINT_TO_POINTER (1)));
+    g_assert_false (lrg_controller_clear_family_resolver (NULL, NULL));
+    g_assert_true (lrg_controller_clear_family_resolver (other_resolver, NULL));
+    g_assert_cmpint (lrg_controller_resolve_family (0), ==, LRG_CONTROLLER_FAMILY_UNKNOWN);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -538,6 +643,11 @@ main (int   argc,
     /* Presence */
     g_test_add_func ("/steam/presence/new", test_steam_presence_new);
     g_test_add_func ("/steam/presence/set", test_steam_presence_set);
+
+    /* Steam Input */
+    g_test_add_func ("/steam/input/family-from-type", test_steam_input_family_from_type);
+    g_test_add_func ("/steam/input/not-running", test_steam_input_not_running);
+    g_test_add_func ("/steam/input/keeps-foreign-resolver", test_steam_input_keeps_foreign_resolver);
     g_test_add_func ("/steam/presence/set-status", test_steam_presence_set_status);
     g_test_add_func ("/steam/presence/clear", test_steam_presence_clear);
 

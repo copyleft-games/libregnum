@@ -173,39 +173,41 @@ lrg_steam_achievements_unlock (LrgSteamAchievements  *self,
     g_return_val_if_fail (achievement_id != NULL, FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
-
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
     {
-        g_set_error (error,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
-                     "Steam not initialized");
-        return FALSE;
-    }
+        ISteamUserStats *stats;
 
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-    {
-        g_set_error (error,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
-                     "Steam user stats interface not available");
-        return FALSE;
-    }
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+        {
+            g_set_error (error,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
+                         "Steam not initialized");
+            return FALSE;
+        }
 
-    if (!SteamAPI_ISteamUserStats_SetAchievement (stats, achievement_id))
-    {
-        g_set_error (error,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR_UNLOCK_FAILED,
-                     "Failed to unlock achievement: %s", achievement_id);
-        return FALSE;
-    }
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+        {
+            g_set_error (error,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
+                         "Steam user stats interface not available");
+            return FALSE;
+        }
 
-    g_debug ("Achievement unlocked: %s", achievement_id);
-    return TRUE;
+        if (!SteamAPI_ISteamUserStats_SetAchievement (stats, achievement_id))
+        {
+            g_set_error (error,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR_UNLOCK_FAILED,
+                         "Failed to unlock achievement: %s", achievement_id);
+            return FALSE;
+        }
+
+        g_debug ("Achievement unlocked: %s", achievement_id);
+        return TRUE;
+    }
 #else
     g_debug ("Steam stub: unlock achievement %s (no-op)", achievement_id);
     return TRUE;
@@ -229,22 +231,24 @@ lrg_steam_achievements_is_unlocked (LrgSteamAchievements *self,
     g_return_val_if_fail (achievement_id != NULL, FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
-    bool achieved;
+    {
+        ISteamUserStats *stats;
+        bool achieved;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return FALSE;
+
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+            return FALSE;
+
+        achieved = false;
+        if (SteamAPI_ISteamUserStats_GetAchievement (stats, achievement_id, &achieved))
+            return achieved;
+
         return FALSE;
-
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-        return FALSE;
-
-    achieved = false;
-    if (SteamAPI_ISteamUserStats_GetAchievement (stats, achievement_id, &achieved))
-        return achieved;
-
-    return FALSE;
+    }
 #else
     return FALSE;
 #endif
@@ -269,39 +273,41 @@ lrg_steam_achievements_clear (LrgSteamAchievements  *self,
     g_return_val_if_fail (achievement_id != NULL, FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
-
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
     {
-        g_set_error (error,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
-                     "Steam not initialized");
-        return FALSE;
-    }
+        ISteamUserStats *stats;
 
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-    {
-        g_set_error (error,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
-                     "Steam user stats interface not available");
-        return FALSE;
-    }
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+        {
+            g_set_error (error,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
+                         "Steam not initialized");
+            return FALSE;
+        }
 
-    if (!SteamAPI_ISteamUserStats_ClearAchievement (stats, achievement_id))
-    {
-        g_set_error (error,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR_UNLOCK_FAILED,
-                     "Failed to clear achievement: %s", achievement_id);
-        return FALSE;
-    }
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+        {
+            g_set_error (error,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
+                         "Steam user stats interface not available");
+            return FALSE;
+        }
 
-    g_debug ("Achievement cleared: %s", achievement_id);
-    return TRUE;
+        if (!SteamAPI_ISteamUserStats_ClearAchievement (stats, achievement_id))
+        {
+            g_set_error (error,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR_UNLOCK_FAILED,
+                         "Failed to clear achievement: %s", achievement_id);
+            return FALSE;
+        }
+
+        g_debug ("Achievement cleared: %s", achievement_id);
+        return TRUE;
+    }
 #else
     g_debug ("Steam stub: clear achievement %s (no-op)", achievement_id);
     return TRUE;
@@ -324,39 +330,41 @@ lrg_steam_achievements_store (LrgSteamAchievements  *self,
     g_return_val_if_fail (LRG_IS_STEAM_ACHIEVEMENTS (self), FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
-
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
     {
-        g_set_error (error,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
-                     "Steam not initialized");
-        return FALSE;
-    }
+        ISteamUserStats *stats;
 
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-    {
-        g_set_error (error,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
-                     "Steam user stats interface not available");
-        return FALSE;
-    }
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+        {
+            g_set_error (error,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
+                         "Steam not initialized");
+            return FALSE;
+        }
 
-    if (!SteamAPI_ISteamUserStats_StoreStats (stats))
-    {
-        g_set_error (error,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR,
-                     LRG_STEAM_ACHIEVEMENTS_ERROR_STORE_FAILED,
-                     "Failed to store stats");
-        return FALSE;
-    }
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+        {
+            g_set_error (error,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR_NOT_INITIALIZED,
+                         "Steam user stats interface not available");
+            return FALSE;
+        }
 
-    g_debug ("Stats stored successfully");
-    return TRUE;
+        if (!SteamAPI_ISteamUserStats_StoreStats (stats))
+        {
+            g_set_error (error,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR,
+                         LRG_STEAM_ACHIEVEMENTS_ERROR_STORE_FAILED,
+                         "Failed to store stats");
+            return FALSE;
+        }
+
+        g_debug ("Stats stored successfully");
+        return TRUE;
+    }
 #else
     g_debug ("Steam stub: store stats (no-op)");
     return TRUE;
@@ -377,17 +385,19 @@ lrg_steam_achievements_get_count (LrgSteamAchievements *self)
     g_return_val_if_fail (LRG_IS_STEAM_ACHIEVEMENTS (self), 0);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
+    {
+        ISteamUserStats *stats;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return 0;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return 0;
 
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-        return 0;
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+            return 0;
 
-    return SteamAPI_ISteamUserStats_GetNumAchievements (stats);
+        return SteamAPI_ISteamUserStats_GetNumAchievements (stats);
+    }
 #else
     return 0;
 #endif
@@ -409,17 +419,19 @@ lrg_steam_achievements_get_name (LrgSteamAchievements *self,
     g_return_val_if_fail (LRG_IS_STEAM_ACHIEVEMENTS (self), NULL);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
+    {
+        ISteamUserStats *stats;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return NULL;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return NULL;
 
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-        return NULL;
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+            return NULL;
 
-    return SteamAPI_ISteamUserStats_GetAchievementName (stats, index);
+        return SteamAPI_ISteamUserStats_GetAchievementName (stats, index);
+    }
 #else
     return NULL;
 #endif

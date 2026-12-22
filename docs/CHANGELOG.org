@@ -16,6 +16,29 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.33.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-33-0
+:END:
+Steam Controller support, for the 2015 pad and the 2026 one ([[file:modules/input/steam-controller.org][Steam Controller]]). That covers the trackpads, back grips, quick access button, analog triggers, gyro and rumble: from the Linux kernel when the Steam client is closed, and through Steam Input when it runs.
+
+- *Families* (breaking): the 2026 Steam Controller (28de:1302 .. 1305) is its own family, =LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026= (nick =steam-controller-2026=). Since 0.30 it had been detected as =steam-controller=, which is now the 2015 pad only. The 2015 glyphs no longer claim a right stick: its right trackpad stands in for it. The 2026 table follows the Deck: L4 R4 L5 R5, QAM, both pads, gyro.
+- *Controls*: =LrgControllerControl= gains =left-trackpad=, =right-trackpad=, =left-trackpad-click=, =right-trackpad-click= and =gyro= (appended). The Deck's glyph table has the pads and the gyro too.
+- *=LrgInputSteamController=*: an =LrgInput= over Linux 7.3's =hid-steam= evdev devices, for the 2015 and 2026 Steam Controllers and the Steam Deck. It needs no Steam client. Standard buttons and sticks go through the gamepad API. =get_trackpad()=, =is_control_down/pressed/released()= (grips, QAM, pad clicks), =get_trigger()= (0..1), =get_motion()= and =rumble()= cover the rest. It pairs each pad with its motion sensors device and handles =SYN_DROPPED=, hot-unplug and periodic rescans. GLFW, and so raylib, reads the pads' =ABS_HAT= trackpads and triggers as digital hats and has no mapping for the 2026 pad, which is why this reads evdev itself.
+- *=LrgControllerMotion=* (boxed): gyro in °/s and accelerometer in g, with a microsecond timestamp.
+- *=LrgGyroAim=*: gyro rate to camera yaw and pitch, with a sensitivity, a dead band, a ratchet, inversion and local or player (gravity) space. New enum =LrgGyroAimSpace=.
+- *Slot family resolver*: =lrg_controller_set_family_resolver()=, =lrg_controller_clear_family_resolver()= and =lrg_controller_resolve_family()=. =LrgControllerMonitor= asks the resolver every poll; it ranks below the user's override and above detection.
+- *Rumble*: =lrg_controller_rumble_new_for_node()=. Both Steam Controllers call themselves "Steam Controller", so a name lookup is ambiguous.
+- *=LrgSteamInput=* (Steam module): under the Steam client it names Steam's virtual pads after the real controllers (=ESteamInputType= to the family: =lrg_steam_input_family_from_type()=) and reads motion and vibration.
+- *Steam* (breaking for =STEAM=1=): Steamworks SDK 1.65 (=SteamInput007=, =SteamUtils011=). =STEAM=1= now builds, links and passes =test-steam=. Before, it had wrong SDK paths, C99 declarations, hidden-visibility imports, a removed =RequestCurrentStats= and a stale UGC accessor, and the tests never saw =STEAM_CFLAGS=. =lrg_steam_stats_get_int/float()= zero their out value on failure in Steam builds as well.
+- *Fixes*: =tests/test-controller.c= was never built and is now in =make tests=.
+- *Build*: the GIR scan passes again. The =@block= doc of =LrgVoxelFluidChange= carried a bare =(0.32)= the scanner read as an annotation. With =MCP=1= the scan now includes mcp-glib's own =Mcp-1.0.gir= (built by its =gir= target) uninstalled, so =LrgMcpToolProvider=, =LrgMcpResourceProvider= and =LrgMcpResourceGroup= introspect with their =McpTool= / =McpResource= / =McpResourceContents= types; =Mcp-1.0.typelib= is copied next to =Libregnum-1.typelib= and installed with it.
+- *Build*: =make -j test= no longer fails at random with undefined references while linking test binaries. Every root =make= invocation rewrote the =obj/.cflags= stamp while parsing the Makefile, so the build-system checks (which run =make PKG_CONFIG=: ...= only to read variables) flipped it. The tests' nested =make -C .. lrgldr= then recompiled every object and relinked =liblibregnum.so= while other test binaries linked against it. The stamp is now written by its own recipe, only when the flags differ, and every test binary waits for the nested lrgldr build (order-only).
+- *MCP*: in =lrg_input_get_state=, a Valve pad's gamepad entry carries a =steam= object (family, trackpads, triggers, extra controls, motion).
+- *Tests*: =tests/test-input-steam-controller.c= (12 cases, fake sysfs and event nodes), =tests/test-gyro-aim.c= (5), =tests/test-steam-input-manifest.c= (12), and new cases in =test-controller= (family resolver, Valve rumble nodes), =test-steam= (Steam Input) and =test-mcp-tools=. =check-api-coverage= covers 0.33, and the input pages are in =check-doc-snippets=.
+- *Steam Input actions*: =LrgSteamInputManifest= builds the In-Game Actions manifest from =LrgInputMap=s. Actions become =Button= or =AnalogTrigger=, and stick actions are =StickPadGyro= in =joystick_move= or =absolute_mouse= mode. It also generates default configurations for Xbox, PlayStation, Switch Pro, generic, the 2015 Steam Controller and the Deck, and takes configurations dumped from Steam in their place. =LrgSteamInput= loads the manifest and reads actions and action sets; =LrgSteamInputSource= reports Steam's actions as the maps' own bindings, so input maps work unchanged under Steam. New enums =LrgSteamInputActionKind= and =LrgSteamInputStickMode=.
+- *Not yet*: some input names in the generated configurations (bumpers, View, stick click) come from Steam's own exports rather than Valve's samples, and no manifest has been loaded into a running Steam client. Valve documents no controller type string for the 2026 pad, so it gets no generated default. Nothing here has been run on a physical 2026 pad.
+
 ** 0.32.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-32-0
@@ -29,8 +52,6 @@ Fluids share cells with box blocks ([[file:modules/voxel/fluids.org::#voxel-flui
 - *Mesher*: draws the fluid of waterlogged cells (the box block's faces as usual), with no face between fluid on both sides of a boundary; emitters too. *Effects*: =LrgVoxelFluidFx= droplets land on waterlogged surfaces, and on box blocks only where their collision boxes are. *Lighting*: a waterlogged cell takes the larger opacity and brighter emission of block and fluid, relit on =voxel-fluid-changed= (also on the light thread).
 - *Not yet*: destruction snapshots do not carry waterlogged fluids (a restored cell comes back dry; air restored over a waterlogged block clears its fluid), low-detail meshes leave them out with the box blocks, and navigation still treats collidable box blocks as solid.
 - *Tests*: =tests/test-voxel-fluid-box-cells.c= (10 cases); =check-api-coverage= covers 0.32.
-- *Build*: the GIR scan passes again. The =@block= doc of =LrgVoxelFluidChange= carried a bare =(0.32)= the scanner read as an annotation. With =MCP=1= the scan now includes mcp-glib's own =Mcp-1.0.gir= (built by its =gir= target) uninstalled, so =LrgMcpToolProvider=, =LrgMcpResourceProvider= and =LrgMcpResourceGroup= introspect with their =McpTool= / =McpResource= / =McpResourceContents= types; =Mcp-1.0.typelib= is copied next to =Libregnum-1.typelib= and installed with it.
-- *Build*: =make -j test= no longer fails at random with undefined references while linking test binaries. Every root =make= invocation rewrote the =obj/.cflags= stamp while parsing the Makefile, so the build-system checks (which run =make PKG_CONFIG=: ...= only to read variables) flipped it. The tests' nested =make -C .. lrgldr= then recompiled every object and relinked =liblibregnum.so= while other test binaries linked against it. The stamp is now written by its own recipe, only when the flags differ, and every test binary waits for the nested lrgldr build (order-only).
 
 ** 0.31.0
 :PROPERTIES:
@@ -371,7 +392,7 @@ H.264 export works with an ffmpeg that has no =libx264= (issue #3). The video ex
 - Reel: =lrg_reel_video_exporter_set_encoder()= and =lrg_reel_video_exporter_get_encoder()= name or report the ffmpeg encoder. Rate control follows the encoder: libopenh264 gets a bitrate derived from the CRF, NVENC =-cq=, QSV =-global_quality=, VA-API =-qp= with its device and upload filter ([[file:modules/reel/exporters.org::#video-encoder][Choosing the encoder]]).
 - Reel: a codec whose encoder ffmpeg lacks (=libx265=, =libsvtav1=, ...) now fails =begin()= up front with the new =LRG_REEL_EXPORTER_ERROR_ENCODER_NOT_FOUND=, which names every encoder tried, instead of failing later with an ffmpeg exit code.
 - CLI: =reel render --encoder NAME=, and =--codec av1=. MCP: =reel_render= takes an optional =encoder= and reports the one used; the MCP tools page now documents the reel tools.
-- Build: =MCP=1= links mcp-glib again. =MCP_LIBS= was expanded before the mcp-glib build directory was known, so it read =-L -lmcp-glib-1.0= and the library was never linked. (The GIR scan of an =MCP=1= build failed on mcp-glib's types until 0.32.0's follow-up fix.)
+- Build: =MCP=1= links mcp-glib again. =MCP_LIBS= was expanded before the mcp-glib build directory was known, so it read =-L -lmcp-glib-1.0= and the library was never linked. (The GIR scan of an =MCP=1= build failed on mcp-glib's types until 0.33.0.)
 - Tests: a fake ffmpeg (=tests/data/fake-ffmpeg.sh=) drives the fallback chain, failed trials, the override, a failed probe, the probe cache and every encoder's argv; =/reel/video-encoder/h264-real= exports with whatever this machine's ffmpeg can run.
 ** 0.13.6
 :PROPERTIES:

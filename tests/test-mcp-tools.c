@@ -1091,7 +1091,127 @@ test_mcp_input_get_state (void)
     lrg_mcp_server_set_input_map (server, NULL);
 }
 
+#ifdef __linux__
+#include <linux/input.h>
 
+/* writes @contents to @dir/@file */
+static void
+steam_fake_file (const gchar *dir,
+                 const gchar *file,
+                 const gchar *contents)
+{
+    g_autofree gchar *path = g_build_filename (dir, file, NULL);
+
+    g_assert_true (g_file_set_contents (path, contents, -1, NULL));
+}
+
+/* appends one evdev event to @node */
+static void
+steam_fake_event (const gchar *node,
+                  guint16      type,
+                  guint16      code,
+                  gint32       value)
+{
+    struct input_event ev;
+    FILE *file;
+
+    memset (&ev, 0, sizeof (ev));
+    ev.type = type;
+    ev.code = code;
+    ev.value = value;
+    file = fopen (node, "ab");
+    g_assert_nonnull (file);
+    g_assert_cmpuint (fwrite (&ev, sizeof (ev), 1, file), ==, 1);
+    fclose (file);
+}
+
+/*
+ * get_state on a Valve pad read from evdev: the gamepad entry carries a
+ * "steam" object with the family, trackpads, triggers, extra controls and
+ * motion.  The pad is a fake sysfs device and event node.
+ */
+static void
+test_mcp_input_get_state_steam (void)
+{
+    g_autoptr(LrgMcpInputTools) tools = lrg_mcp_input_tools_new ();
+    LrgMcpToolProvider *provider = LRG_MCP_TOOL_PROVIDER (tools);
+    LrgInputManager *manager = lrg_input_manager_get_default ();
+    g_autoptr(LrgInput) steam = NULL;
+    g_autoptr(JsonObject) json = NULL;
+    g_autofree gchar *root = NULL;
+    g_autofree gchar *sysfs = NULL;
+    g_autofree gchar *dev = NULL;
+    g_autofree gchar *input_dir = NULL;
+    g_autofree gchar *id_dir = NULL;
+    g_autofree gchar *event_dir = NULL;
+    g_autofree gchar *node = NULL;
+    JsonArray *pads;
+    JsonObject *pad = NULL;
+    JsonObject *steam_obj;
+    JsonObject *left;
+    guint i;
+
+    /* chunk 1: a 2026 Steam Controller (no motion device) */
+    root = g_dir_make_tmp ("lrg-mcp-steam-XXXXXX", NULL);
+    sysfs = g_build_filename (root, "sys", NULL);
+    dev = g_build_filename (root, "dev", NULL);
+    input_dir = g_build_filename (sysfs, "class", "input", "input20", NULL);
+    id_dir = g_build_filename (input_dir, "id", NULL);
+    event_dir = g_build_filename (input_dir, "event20", NULL);
+    g_assert_cmpint (g_mkdir_with_parents (id_dir, 0755), ==, 0);
+    g_assert_cmpint (g_mkdir_with_parents (event_dir, 0755), ==, 0);
+    g_assert_cmpint (g_mkdir_with_parents (dev, 0755), ==, 0);
+    steam_fake_file (input_dir, "name", "Steam Controller\n");
+    steam_fake_file (id_dir, "vendor", "28de\n");
+    steam_fake_file (id_dir, "product", "1302\n");
+    node = g_build_filename (dev, "event20", NULL);
+    steam_fake_file (dev, "event20", "");
+
+    steam = lrg_input_steam_controller_new_with_roots (sysfs, dev);
+    lrg_input_steam_controller_set_rescan_interval (LRG_INPUT_STEAM_CONTROLLER (steam), 0.0);
+    g_assert_cmpint (lrg_input_steam_controller_rescan (LRG_INPUT_STEAM_CONTROLLER (steam)), ==, 1);
+
+    /* chunk 2: a grip held, the left pad touched and clicked, a trigger */
+    steam_fake_event (node, EV_KEY, BTN_GRIPL2, 1);
+    steam_fake_event (node, EV_KEY, BTN_THUMB, 1);
+    steam_fake_event (node, EV_ABS, ABS_HAT0X, 16384);
+    steam_fake_event (node, EV_ABS, ABS_HAT2X, 32767);
+    steam_fake_event (node, EV_SYN, SYN_REPORT, 0);
+    lrg_input_poll (steam);
+    lrg_input_manager_add_source (manager, steam);
+
+    json = call_json (provider, "lrg_input_get_state", "{}");
+    pads = json_object_get_array_member (json, "gamepads");
+    for (i = 0; i < json_array_get_length (pads); i++)
+    {
+        JsonObject *entry = json_array_get_object_element (pads, i);
+
+        if (json_object_get_int_member (entry, "index") == 0)
+            pad = entry;
+    }
+    g_assert_nonnull (pad);
+    g_assert_true (json_object_get_boolean_member (pad, "connected"));
+    g_assert_cmpstr (json_object_get_string_member (pad, "name"), ==, "Steam Controller");
+
+    /* chunk 3: the steam object */
+    steam_obj = json_object_get_object_member (pad, "steam");
+    g_assert_nonnull (steam_obj);
+    g_assert_cmpstr (json_object_get_string_member (steam_obj, "family"), ==, "steam-controller-2026");
+    left = json_object_get_object_member (json_object_get_object_member (steam_obj, "trackpads"), "left");
+    g_assert_true (json_object_get_boolean_member (left, "touched"));
+    g_assert_true (json_object_get_boolean_member (left, "clicked"));
+    g_assert_cmpfloat_with_epsilon (json_object_get_double_member (left, "x"), 16384.0 / 32767.0, 1e-4);
+    g_assert_cmpfloat_with_epsilon (json_object_get_double_member (
+        json_object_get_object_member (steam_obj, "triggers"), "right"), 1.0, 1e-4);
+    g_assert_true (json_array_has_string (json_object_get_array_member (steam_obj, "controls_down"), "back-left-lower"));
+    g_assert_true (json_array_has_string (json_object_get_array_member (steam_obj, "controls_down"), "left-trackpad-click"));
+    g_assert_true (json_object_get_null_member (steam_obj, "motion"));
+
+    g_assert_true (lrg_input_manager_remove_source (manager, steam));
+    g_unlink (node);
+    g_rmdir (dev);
+}
+#endif /* __linux__ */
 
 int
 main (int   argc,
@@ -1110,6 +1230,9 @@ main (int   argc,
     g_test_add_func ("/mcp/tools/debug/overlay-console", test_mcp_debug_overlay_console);
     g_test_add_func ("/mcp/tools/debug/inspect", test_mcp_debug_inspect);
     g_test_add_func ("/mcp/tools/input/get-state", test_mcp_input_get_state);
+#ifdef __linux__
+    g_test_add_func ("/mcp/tools/input/get-state-steam", test_mcp_input_get_state_steam);
+#endif
 
 
 	/* Tool Group Creation */

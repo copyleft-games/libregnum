@@ -30,7 +30,8 @@ struct _LrgControllerRumble
 {
 	GObject parent_instance;
 
-	gchar *name;       /* the controller's name */
+	gchar *name;       /* the controller's name, NULL with a fixed node */
+	gchar *node;       /* a fixed event node, NULL to find it by name */
 	gchar *sysfs_root;
 	gchar *dev_root;
 	gint   fd;         /* -1 while closed */
@@ -63,6 +64,7 @@ lrg_controller_rumble_finalize (GObject *object)
 	LrgControllerRumble *self = LRG_CONTROLLER_RUMBLE (object);
 
 	g_clear_pointer (&self->name, g_free);
+	g_clear_pointer (&self->node, g_free);
 	g_clear_pointer (&self->sysfs_root, g_free);
 	g_clear_pointer (&self->dev_root, g_free);
 
@@ -109,6 +111,29 @@ lrg_controller_rumble_new (const gchar *name)
 }
 
 /*
+ * lrg_controller_rumble_new_for_node:
+ *
+ * The node is known (an #LrgInputSteamController found it): no search by
+ * name, which two pads of one name (a 2015 and a 2026 Steam Controller
+ * are both "Steam Controller") would make ambiguous.
+ */
+LrgControllerRumble *
+lrg_controller_rumble_new_for_node (const gchar *node)
+{
+	LrgControllerRumble *self;
+
+	g_return_val_if_fail (node != NULL, NULL);
+
+	self = g_object_new (LRG_TYPE_CONTROLLER_RUMBLE, NULL);
+	self->node = g_strdup (node);
+	self->name = g_strdup (node);
+	self->sysfs_root = g_strdup ("/sys");
+	self->dev_root = g_strdup ("/dev/input");
+
+	return self;
+}
+
+/*
  * lrg_controller_rumble_find_node:
  *
  * Walks class/input/input*: the one whose "name" is ours has an "eventN"
@@ -122,6 +147,10 @@ lrg_controller_rumble_find_node (LrgControllerRumble *self)
 	const gchar *entry;
 
 	g_return_val_if_fail (LRG_IS_CONTROLLER_RUMBLE (self), NULL);
+
+	/* a fixed node needs no search */
+	if (self->node != NULL)
+		return g_strdup (self->node);
 
 	input_dir = g_build_filename (self->sysfs_root, "class", "input", NULL);
 	dir = g_dir_open (input_dir, 0, NULL);

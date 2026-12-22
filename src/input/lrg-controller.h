@@ -372,6 +372,145 @@ LrgInputMap * lrg_controller_preset_new_map (LrgControllerFamily family,
                                              gint                gamepad);
 
 /* ==========================================================================
+ * Motion
+ * ========================================================================== */
+
+/**
+ * LrgControllerMotion:
+ * @gyro_x: angular velocity around the X axis (pitch), degrees per second
+ * @gyro_y: angular velocity around the Y axis (yaw), degrees per second
+ * @gyro_z: angular velocity around the Z axis (roll), degrees per second
+ * @accel_x: acceleration along X, in g (1.0 is gravity)
+ * @accel_y: acceleration along Y, in g
+ * @accel_z: acceleration along Z, in g
+ * @timestamp_us: the sensor's clock at the sample, microseconds; only the
+ *   difference between two samples means anything
+ *
+ * One motion sensor sample of a controller (#LrgInputSteamController, or
+ * Steam Input through #LrgSteamInput).  The axes follow the Linux input
+ * convention for the controller held flat in both hands: X to the right,
+ * Y away from the player, Z up.
+ *
+ * Since: 0.33
+ */
+typedef struct _LrgControllerMotion LrgControllerMotion;
+
+struct _LrgControllerMotion
+{
+	gfloat gyro_x;
+	gfloat gyro_y;
+	gfloat gyro_z;
+	gfloat accel_x;
+	gfloat accel_y;
+	gfloat accel_z;
+	gint64 timestamp_us;
+};
+
+#define LRG_TYPE_CONTROLLER_MOTION (lrg_controller_motion_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_controller_motion_get_type (void) G_GNUC_CONST;
+
+/**
+ * lrg_controller_motion_copy:
+ * @self: an #LrgControllerMotion
+ *
+ * Returns: (transfer full): a copy of @self
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+LrgControllerMotion * lrg_controller_motion_copy (const LrgControllerMotion *self);
+
+/**
+ * lrg_controller_motion_free:
+ * @self: (nullable): an #LrgControllerMotion
+ *
+ * Frees a motion sample made by lrg_controller_motion_copy().
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_controller_motion_free (LrgControllerMotion *self);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgControllerMotion, lrg_controller_motion_free)
+
+/* ==========================================================================
+ * Slot family resolver
+ * ========================================================================== */
+
+/**
+ * LrgControllerFamilyResolver:
+ * @gamepad: the gamepad index (0-3)
+ * @user_data: the data given to lrg_controller_set_family_resolver()
+ *
+ * Tells which family really sits behind a gamepad slot, when something
+ * outside the system's device list knows better.  Steam Input is the case
+ * it exists for: under Steam every controller reaches the game as Steam's
+ * Xbox 360 shaped virtual pad, and only ISteamInput knows it is a Steam
+ * Controller (see #LrgSteamInput).
+ *
+ * Returns: the family of the controller in @gamepad, or
+ *   %LRG_CONTROLLER_FAMILY_UNKNOWN when the resolver does not know
+ *
+ * Since: 0.33
+ */
+typedef LrgControllerFamily (*LrgControllerFamilyResolver) (gint     gamepad,
+                                                            gpointer user_data);
+
+/**
+ * lrg_controller_set_family_resolver:
+ * @resolver: (nullable) (scope notified) (closure user_data) (destroy destroy):
+ *   the resolver, or %NULL to remove it
+ * @user_data: data for @resolver
+ * @destroy: (nullable): frees @user_data when the resolver is replaced or
+ *   removed
+ *
+ * Installs the process-wide slot family resolver.  Every
+ * #LrgControllerMonitor asks it at each poll; an answer other than
+ * %LRG_CONTROLLER_FAMILY_UNKNOWN wins over detection by name and ids, while
+ * lrg_controller_monitor_set_family_override() and the
+ * %LRG_CONTROLLER_ENV_FAMILY variable still win over the resolver.
+ * Main-thread only, like the monitors that read it.
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_controller_set_family_resolver (LrgControllerFamilyResolver resolver,
+                                         gpointer                    user_data,
+                                         GDestroyNotify              destroy);
+
+/**
+ * lrg_controller_clear_family_resolver:
+ * @resolver: (scope call): the resolver that was installed
+ * @user_data: the data it was installed with
+ *
+ * Removes the slot family resolver only while it is still @resolver with
+ * @user_data, so an owner that goes away does not remove a resolver
+ * someone installed after it.
+ *
+ * Returns: %TRUE when it was removed
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_controller_clear_family_resolver (LrgControllerFamilyResolver resolver,
+                                               gpointer                    user_data);
+
+/**
+ * lrg_controller_resolve_family:
+ * @gamepad: the gamepad index (0-3)
+ *
+ * Asks the installed resolver (see lrg_controller_set_family_resolver()).
+ *
+ * Returns: its answer, %LRG_CONTROLLER_FAMILY_UNKNOWN without a resolver
+ *
+ * Since: 0.33
+ */
+LRG_AVAILABLE_IN_ALL
+LrgControllerFamily lrg_controller_resolve_family (gint gamepad);
+
+/* ==========================================================================
  * LrgControllerMonitor
  * ========================================================================== */
 
@@ -390,7 +529,10 @@ G_DECLARE_FINAL_TYPE (LrgControllerMonitor, lrg_controller_monitor, LRG, CONTROL
  * name changes, so polling is cheap.
  *
  * The family can be forced by the %LRG_CONTROLLER_ENV_FAMILY environment
- * variable or lrg_controller_monitor_set_family_override().
+ * variable or lrg_controller_monitor_set_family_override().  Short of that,
+ * an installed slot family resolver (lrg_controller_set_family_resolver(),
+ * for example Steam Input's) wins over detection; it is asked at every
+ * poll, so its answer can change while the pad stays connected.
  */
 
 /**

@@ -401,6 +401,7 @@ lrg_controller_family_get_type (void)
             { LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER, "LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER", "steam-controller" },
             { LRG_CONTROLLER_FAMILY_STEAM_DECK, "LRG_CONTROLLER_FAMILY_STEAM_DECK", "steam-deck" },
             { LRG_CONTROLLER_FAMILY_STEAM_FRAME, "LRG_CONTROLLER_FAMILY_STEAM_FRAME", "steam-frame" },
+            { LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026, "LRG_CONTROLLER_FAMILY_STEAM_CONTROLLER_2026", "steam-controller-2026" },
             { 0, NULL, NULL }
         };
         GType g_define_type_id =
@@ -445,10 +446,77 @@ lrg_controller_control_get_type (void)
             { LRG_CONTROLLER_CONTROL_QUICK_ACCESS, "LRG_CONTROLLER_CONTROL_QUICK_ACCESS", "quick-access" },
             { LRG_CONTROLLER_CONTROL_LEFT_STICK, "LRG_CONTROLLER_CONTROL_LEFT_STICK", "left-stick" },
             { LRG_CONTROLLER_CONTROL_RIGHT_STICK, "LRG_CONTROLLER_CONTROL_RIGHT_STICK", "right-stick" },
+            { LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD, "LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD", "left-trackpad" },
+            { LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD, "LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD", "right-trackpad" },
+            { LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD_CLICK, "LRG_CONTROLLER_CONTROL_LEFT_TRACKPAD_CLICK", "left-trackpad-click" },
+            { LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD_CLICK, "LRG_CONTROLLER_CONTROL_RIGHT_TRACKPAD_CLICK", "right-trackpad-click" },
+            { LRG_CONTROLLER_CONTROL_GYRO, "LRG_CONTROLLER_CONTROL_GYRO", "gyro" },
             { 0, NULL, NULL }
         };
         GType g_define_type_id =
             g_enum_register_static (g_intern_static_string ("LrgControllerControl"), values);
+        g_once_init_leave (&g_define_type_id__volatile, g_define_type_id);
+    }
+
+    return g_define_type_id__volatile;
+}
+
+GType
+lrg_gyro_aim_space_get_type (void)
+{
+    static gsize g_define_type_id__volatile = 0;
+
+    if (g_once_init_enter (&g_define_type_id__volatile))
+    {
+        static const GEnumValue values[] = {
+            { LRG_GYRO_AIM_SPACE_LOCAL, "LRG_GYRO_AIM_SPACE_LOCAL", "local" },
+            { LRG_GYRO_AIM_SPACE_PLAYER, "LRG_GYRO_AIM_SPACE_PLAYER", "player" },
+            { 0, NULL, NULL }
+        };
+        GType g_define_type_id =
+            g_enum_register_static (g_intern_static_string ("LrgGyroAimSpace"), values);
+        g_once_init_leave (&g_define_type_id__volatile, g_define_type_id);
+    }
+
+    return g_define_type_id__volatile;
+}
+
+GType
+lrg_steam_input_action_kind_get_type (void)
+{
+    static gsize g_define_type_id__volatile = 0;
+
+    if (g_once_init_enter (&g_define_type_id__volatile))
+    {
+        static const GEnumValue values[] = {
+            { LRG_STEAM_INPUT_ACTION_KIND_NONE, "LRG_STEAM_INPUT_ACTION_KIND_NONE", "none" },
+            { LRG_STEAM_INPUT_ACTION_KIND_BUTTON, "LRG_STEAM_INPUT_ACTION_KIND_BUTTON", "button" },
+            { LRG_STEAM_INPUT_ACTION_KIND_ANALOG_TRIGGER, "LRG_STEAM_INPUT_ACTION_KIND_ANALOG_TRIGGER", "analog-trigger" },
+            { LRG_STEAM_INPUT_ACTION_KIND_STICK, "LRG_STEAM_INPUT_ACTION_KIND_STICK", "stick" },
+            { 0, NULL, NULL }
+        };
+        GType g_define_type_id =
+            g_enum_register_static (g_intern_static_string ("LrgSteamInputActionKind"), values);
+        g_once_init_leave (&g_define_type_id__volatile, g_define_type_id);
+    }
+
+    return g_define_type_id__volatile;
+}
+
+GType
+lrg_steam_input_stick_mode_get_type (void)
+{
+    static gsize g_define_type_id__volatile = 0;
+
+    if (g_once_init_enter (&g_define_type_id__volatile))
+    {
+        static const GEnumValue values[] = {
+            { LRG_STEAM_INPUT_STICK_MODE_JOYSTICK_MOVE, "LRG_STEAM_INPUT_STICK_MODE_JOYSTICK_MOVE", "joystick-move" },
+            { LRG_STEAM_INPUT_STICK_MODE_ABSOLUTE_MOUSE, "LRG_STEAM_INPUT_STICK_MODE_ABSOLUTE_MOUSE", "absolute-mouse" },
+            { 0, NULL, NULL }
+        };
+        GType g_define_type_id =
+            g_enum_register_static (g_intern_static_string ("LrgSteamInputStickMode"), values);
         g_once_init_leave (&g_define_type_id__volatile, g_define_type_id);
     }
 

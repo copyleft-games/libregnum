@@ -147,20 +147,24 @@ lrg_steam_stats_get_int (LrgSteamStats *self,
     g_return_val_if_fail (stat_name != NULL, FALSE);
     g_return_val_if_fail (value != NULL, FALSE);
 
-#ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
-
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return FALSE;
-
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-        return FALSE;
-
-    return SteamAPI_ISteamUserStats_GetStatInt32 (stats, stat_name, value);
-#else
+    /* zeroed on every failure, Steam or stub */
     *value = 0;
+
+#ifdef LRG_ENABLE_STEAM
+    {
+        ISteamUserStats *stats;
+
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return FALSE;
+
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+            return FALSE;
+
+        return SteamAPI_ISteamUserStats_GetStatInt32 (stats, stat_name, value);
+    }
+#else
     return FALSE;
 #endif
 }
@@ -184,17 +188,19 @@ lrg_steam_stats_set_int (LrgSteamStats *self,
     g_return_val_if_fail (stat_name != NULL, FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
+    {
+        ISteamUserStats *stats;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return FALSE;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return FALSE;
 
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-        return FALSE;
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+            return FALSE;
 
-    return SteamAPI_ISteamUserStats_SetStatInt32 (stats, stat_name, value);
+        return SteamAPI_ISteamUserStats_SetStatInt32 (stats, stat_name, value);
+    }
 #else
     g_debug ("Steam stub: set stat %s = %d (no-op)", stat_name, value);
     return TRUE;
@@ -220,20 +226,24 @@ lrg_steam_stats_get_float (LrgSteamStats *self,
     g_return_val_if_fail (stat_name != NULL, FALSE);
     g_return_val_if_fail (value != NULL, FALSE);
 
-#ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
-
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return FALSE;
-
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-        return FALSE;
-
-    return SteamAPI_ISteamUserStats_GetStatFloat (stats, stat_name, value);
-#else
+    /* zeroed on every failure, Steam or stub */
     *value = 0.0f;
+
+#ifdef LRG_ENABLE_STEAM
+    {
+        ISteamUserStats *stats;
+
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return FALSE;
+
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+            return FALSE;
+
+        return SteamAPI_ISteamUserStats_GetStatFloat (stats, stat_name, value);
+    }
+#else
     return FALSE;
 #endif
 }
@@ -257,17 +267,19 @@ lrg_steam_stats_set_float (LrgSteamStats *self,
     g_return_val_if_fail (stat_name != NULL, FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
+    {
+        ISteamUserStats *stats;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return FALSE;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return FALSE;
 
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-        return FALSE;
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+            return FALSE;
 
-    return SteamAPI_ISteamUserStats_SetStatFloat (stats, stat_name, value);
+        return SteamAPI_ISteamUserStats_SetStatFloat (stats, stat_name, value);
+    }
 #else
     g_debug ("Steam stub: set stat %s = %f (no-op)", stat_name, value);
     return TRUE;
@@ -288,17 +300,19 @@ lrg_steam_stats_store (LrgSteamStats *self)
     g_return_val_if_fail (LRG_IS_STEAM_STATS (self), FALSE);
 
 #ifdef LRG_ENABLE_STEAM
-    ISteamUserStats *stats;
+    {
+        ISteamUserStats *stats;
 
-    if (self->client == NULL ||
-        !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
-        return FALSE;
+        if (self->client == NULL ||
+            !lrg_steam_service_is_available (LRG_STEAM_SERVICE (self->client)))
+            return FALSE;
 
-    stats = SteamAPI_SteamUserStats_v013 ();
-    if (stats == NULL)
-        return FALSE;
+        stats = SteamAPI_SteamUserStats_v013 ();
+        if (stats == NULL)
+            return FALSE;
 
-    return SteamAPI_ISteamUserStats_StoreStats (stats);
+        return SteamAPI_ISteamUserStats_StoreStats (stats);
+    }
 #else
     g_debug ("Steam stub: store stats (no-op)");
     return TRUE;
