@@ -85,9 +85,9 @@ nodes:
             guid: 9e000000-0000-4000-8000-000000000127
             transform: {location: [1.90, 0.73, 0.55], rotation: [-0.022, -1.5708, 0]}
             visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.4, range: 38, outer-angle: 50, cast_shadows: true}}
-      - name: Lenses
-        guid: 9e000000-0000-4000-8000-000000000123
-        visual: {kind: mesh_asset, asset: car-lenses.mesh.yaml, material: lens.rmat}
+          - name: Lenses
+            guid: 9e000000-0000-4000-8000-000000000123
+            visual: {kind: mesh_asset, asset: car-lenses.mesh.yaml, material: lens.rmat}
       - name: Rear lights
         guid: 9e000000-0000-4000-8000-000000000105
         visual: {kind: mesh_asset, asset: car-tail.shape.yaml, material: tail.rmat}
