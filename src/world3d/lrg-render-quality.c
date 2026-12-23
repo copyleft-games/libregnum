@@ -75,7 +75,7 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "depth-of-field", KIND_SWITCH, 0.0, 1.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "effect-quality", KIND_CHOICE, 0.0, 3.0, { 2.0, 0.0, 1.0, 2.0, 3.0, 3.0 } },
 	{ "auto-exposure", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
-	{ "exposure-compensation", KIND_NUMBER, -16.0, 16.0, { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 } },
+	{ "exposure-compensation", KIND_NUMBER, -16.0, 16.0, { 0.0, 0.0, 0.0, 0.0, 0.0, 0.7 } },
 	{ "min-exposure", KIND_NUMBER, -16.0, 16.0, { -3.0, -3.0, -3.0, -3.0, -3.0, -3.0 } },
 	{ "max-exposure", KIND_NUMBER, -16.0, 16.0, { 3.0, 3.0, 3.0, 3.0, 3.0, 3.0 } },
 	{ "adaptation-to-light", KIND_NUMBER, 0.01, 100.0, { 3.0, 3.0, 3.0, 3.0, 3.0, 3.0 } },

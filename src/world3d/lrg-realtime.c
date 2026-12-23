@@ -804,7 +804,8 @@ _lrg_realtime_plan (LrgRealtime            *self,
 	for (i = 0; i < LRG_RENDER_FEATURE_COUNT; i++)
 		f->active = f->active || f->why[i] == NULL;
 	f->image = image == NULL;
-	f->active = target == NULL && (f->active || f->exposure != 0.0f || Q (SHARPEN) > 0.0 || Q (FXAA) != 0.0);
+	/* on a driver without half-float targets the lit shader's own remain */
+	f->active = in->lit && (f->active || (f->image && (f->exposure != 0.0f || Q (SHARPEN) > 0.0 || Q (FXAA) != 0.0)));
 	self->f = *f;
 }
 
@@ -1707,7 +1708,9 @@ _lrg_realtime_read_exposure (LrgRealtime *self)
 	guint16 *half;
 	gfloat   out = 0.0f;
 
-	if (!v->has_exposure || Q (AUTO_EXPOSURE) == 0.0 || v->exposure[v->now].tex == 0 || !IsWindowReady ())
+	/* GLES reads every texture back as 8-bit: there only what was asked for */
+	if (!v->has_exposure || Q (AUTO_EXPOSURE) == 0.0 || v->exposure[v->now].tex == 0 || !IsWindowReady () ||
+	    (rlGetVersion () != RL_OPENGL_33 && rlGetVersion () != RL_OPENGL_43))
 		return self->f.exposure;
 	half = (guint16 *) rlReadTexturePixels (v->exposure[v->now].tex, 1, 1, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
 	if (half != NULL)

@@ -88,7 +88,7 @@ Every GPU step is a full-screen quad drawn into one face of one mip of a cubemap
 :PROPERTIES:
 :CUSTOM_ID: environment-ambient-fog
 :END:
-=lrg_env_active()= is false when no environment is bound, it is not baked, or IBL is disabled (=lrg_environment_set_ibl_enabled()=); the lit shader then uses the flat =ambientColor=. =lrg_environment_apply_to_light_set()= copies the ambient colour (scaled in linear space by its intensity and the exposure) and the distance fog (=lrg_light_set_set_fog()=, =lrg_light_set_set_fog_height()=, or =lrg_light_set_clear_fog()=) into a light set. The volumetric parameters feed [[file:volumetric-fog.org][LrgVolumetricFog]] (=lrg_volumetric_fog_set_from_environment()=); the =post_stack= reference names the =.rpost= file of the scene's [[file:../postprocess/post-stack.org][post stack]], which the caller loads.
+=lrg_env_active()= is false when no environment is bound, it is not baked, or IBL is disabled (=lrg_environment_set_ibl_enabled()=); the lit shader then uses the flat =ambientColor=. =lrg_environment_apply_to_light_set()= copies the ambient colour (scaled in linear space by its intensity and the exposure) and the distance fog (=lrg_light_set_set_fog()=, =lrg_light_set_set_fog_height()=, or =lrg_light_set_clear_fog()=) into a light set. The volumetric parameters feed [[file:volumetric-fog.org][LrgVolumetricFog]] (=lrg_volumetric_fog_set_from_environment()=); the =post_stack= reference names the =.rpost= file of the scene's [[file:../postprocess/post-stack.org][post stack]], which the caller loads. An optional =render_quality= key (a level's name or a mapping, see [[file:../world3d/render-quality.org::#who-decides][LrgRenderQuality]]) says how good frames in this environment look.
 
 *** Reflection probes
 :PROPERTIES:
@@ -185,6 +185,8 @@ gboolean lrg_environment_get_volumetric (LrgEnvironment *self, gfloat *out_densi
                                          gfloat *out_max_distance, gfloat *out_intensity);
 void   lrg_environment_set_post_stack  (LrgEnvironment *self, const gchar *path);
 const gchar *lrg_environment_get_post_stack (LrgEnvironment *self);
+void   lrg_environment_set_render_quality (LrgEnvironment *self, LrgRenderQuality *quality);
+LrgRenderQuality *lrg_environment_get_render_quality (LrgEnvironment *self);
 void   lrg_environment_apply_to_light_set (LrgEnvironment *self, LrgLightSet *light_set);
 
 /* reflection probes */

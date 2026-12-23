@@ -141,6 +141,12 @@ void     lrg_light_set_brdf (const gfloat *normal, const gfloat *view, const gfl
                              gfloat *out_rgb);                 /* CPU reference */
 void     lrg_light_set_set_output_linear (LrgLightSet *self, gboolean linear);
 gboolean lrg_light_set_get_output_linear (LrgLightSet *self);
+
+/* 0.34: brighter than white, material layers, specular antialiasing */
+void     lrg_light_set_set_directional_rgb (LrgLightSet *self, const GrlVector3 *direction,
+                                            gfloat r, gfloat g, gfloat b);   /* 1 is white */
+void     lrg_light_set_set_shading     (LrgLightSet *self, LrgLightShading shading);   /* flags, default PLAIN */
+LrgLightShading lrg_light_set_get_shading (LrgLightSet *self);   /* LRG_TYPE_LIGHT_SHADING, lrg_light_shading_get_type() */
 void            lrg_light_set_set_environment (LrgLightSet *self, LrgEnvironment *environment);
 LrgEnvironment *lrg_light_set_get_environment (LrgLightSet *self);
 void            lrg_light_set_set_ssao        (LrgLightSet *self, LrgSsao *ssao);

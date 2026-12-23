@@ -1,0 +1,223 @@
+#+title: LrgRenderQuality
+#+description: Photoreal frames in a running game: one object with levels from low to photoreal that switches HDR light, layered materials, soft and contact shadows, ground truth occlusion, bounced light, reflections, temporal antialiasing and upscaling, exposure, bloom and tone map; physical cameras and camera shots for cutscenes that take over the game
+#+authors: Zach Podbielniak
+#+categories: libregnum modules world3d rendering graphics performance camera
+#+created: 2026-12-23T09:00:00-05:00
+#+version: 0.1
+
+* LrgRenderQuality
+:PROPERTIES:
+:CUSTOM_ID: lrgrenderquality
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:index.org][World3D]]* > LrgRenderQuality
+#+end_quote
+
+** Overview
+:PROPERTIES:
+:CUSTOM_ID: overview
+:END:
+=LrgRenderQuality= (=src/world3d/lrg-render-quality.{h,c}=) says how good a frame of [[file:renderer.org][LrgWorld3DRenderer]] looks and what it costs. It needs no editor, no file and no baking step: a game gives one to its renderer and goes on calling =lrg_world3d_renderer_render()= as before.
+
+#+begin_src c
+g_autoptr(LrgRenderQuality) quality = lrg_render_quality_new (LRG_RENDER_QUALITY_LEVEL_HIGH);
+
+lrg_world3d_renderer_set_quality (renderer, quality);
+#+end_src
+
+Without a quality, or with =LRG_RENDER_QUALITY_LEVEL_OFF=, frames are the same to the pixel as they were before it existed.
+
+The example [[file:../../examples/realtime-showcase.org][realtime-showcase]] shows every level.
+
+** Levels and overrides
+:PROPERTIES:
+:CUSTOM_ID: levels
+:END:
+A level sets every property. Setting a property overrides it; overrides survive =lrg_render_quality_set_level()= and =lrg_render_quality_revert()= takes them back. The object stays connected to the renderer: a change counts from the next frame.
+
+#+begin_src c
+g_object_set (quality, "motion-blur", FALSE, "render-scale", 0.75f, NULL);
+lrg_render_quality_set_level (quality, LRG_RENDER_QUALITY_LEVEL_ULTRA);   /* both overrides stay */
+lrg_render_quality_revert (quality, "motion-blur");
+#+end_src
+
+| Property | Off | Low | Medium | High | Ultra | Photoreal | |
+|-+-+-+-+-+-+-+-|
+| =shadows= | yes | yes | yes | yes | yes | yes | Whether lights cast shadows |
+| =shadow-resolution= | 0 | 1024 | 2048 | 2048 | 4096 | 4096 | Texels along one side of a shadow cascade of the sun; 0 keeps the shadow renderer's own |
+| =shadow-cascades= | 0 | 2 | 3 | 3 | 4 | 4 | Cascades of the sun's shadow; 0 keeps the shadow renderer's own |
+| =shadow-distance= | 0 | 0 | 0 | 0 | 0 | 0 | How far from the eye the sun casts shadows, in world units; 0 keeps the shadow renderer's own |
+| =shadow-strength= | -1 | 1 | 1 | 1 | 1 | 1 | How dark shadows are: 1 lets none of the light through, below 0 keeps the shadow renderer's own |
+| =sun-angle= | 0 | 0 | 0 | 1 | 1 | 0.53 | The angle in degrees the sun is seen under; above 0 its shadows are sharp at the contact and widen with the distance (=lrg_shadow_renderer_set_sun_softness()=) |
+| =shadow-samples= | 16 | 8 | 12 | 12 | 20 | 32 | Samples of one soft shadow lookup |
+| =contact-shadows= | no | no | no | yes | yes | yes | Whether short shadows the shadow map misses are searched on the screen |
+| =contact-length= | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | How far from the caster a contact shadow reaches, in world units |
+| =hdr-lighting= | no | yes | yes | yes | yes | yes | Whether a directional light above intensity 1 shines brighter than white, as in =LrgPathTracer=, instead of being cut off |
+| =layered-materials= | no | no | yes | yes | yes | yes | Whether clear coat, sheen, index of refraction, anisotropy and subsurface scattering of the materials are drawn (=LRG_LIGHT_SHADING_LAYERS=) |
+| =specular-antialiasing= | no | yes | yes | yes | yes | yes | Whether highlights smaller than a pixel are roughened (=LRG_LIGHT_SHADING_SPECULAR_AA=) |
+| =ambient-occlusion= | off | off | ssao | ground-truth | ground-truth | ground-truth | How corners darken |
+| =occlusion-radius= | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | How far away something still occludes and lights a point, in world units (ground truth occlusion and the bounce of light) |
+| =occlusion-intensity= | 1 | 1 | 1 | 1 | 1 | 1 | How much darker the occlusion is than it should be; 1 is right |
+| =indirect-light= | 0 | 0 | 0 | 1 | 1 | 1 | The strength of the light bounced once more by what is on the screen; 1 is right, 0 switches it off |
+| =indirect-samples= | 2 | 2 | 2 | 2 | 3 | 4 | Directions searched per pixel for occlusion and bounced light |
+| =indirect-half-resolution= | yes | yes | yes | yes | no | no | Whether occlusion and bounced light are searched at half the resolution |
+| =reflections= | 0 | 0 | 0 | 1 | 1 | 1 | The strength of reflections of what is on the screen; probes and the environment fill in where the screen has no answer |
+| =reflection-steps= | 32 | 24 | 32 | 40 | 64 | 96 | Steps a reflected ray is followed for |
+| =reflection-distance= | 40 | 40 | 40 | 40 | 60 | 80 | The longest reflected ray, in world units |
+| =reflection-thickness= | 0.35 | 0.35 | 0.35 | 0.35 | 0.35 | 0.35 | How thick what is on the screen is taken to be, in world units |
+| =reflection-roughness= | 0.6 | 0.6 | 0.6 | 0.6 | 0.7 | 0.8 | The roughness from which on surfaces only reflect probes and the environment |
+| =temporal-antialiasing= | no | no | yes | yes | yes | yes | Whether edges are smoothed, and noise removed, by averaging frames |
+| =temporal-blend= | 0.1 | 0.1 | 0.1 | 0.1 | 0.08 | 0.06 | The share of the new frame in that average |
+| =fxaa= | no | yes | no | no | no | no | Whether =LrgFxaa= smooths edges while =temporal-antialiasing= is off |
+| =render-scale= | 1 | 1 | 1 | 1 | 1 | 1 | The size the scene is drawn at, as a share of the picture's width and height |
+| =dynamic-resolution= | no | no | no | no | no | no | Whether the size the scene is drawn at follows the frame time, between =min-render-scale= and =render-scale= |
+| =min-render-scale= | 0.5 | 0.5 | 0.5 | 0.5 | 0.6 | 0.6 | The smallest share =dynamic-resolution= goes down to |
+| =target-frame-time= | 16.67 | 16.67 | 16.67 | 16.67 | 16.67 | 16.67 | The frame time in milliseconds =dynamic-resolution= keeps |
+| =motion-blur= | yes | no | yes | yes | yes | yes | Whether a camera's shutter blurs motion |
+| =motion-blur-samples= | 12 | 8 | 10 | 12 | 20 | 32 | Samples along the way of a moving pixel |
+| =depth-of-field= | yes | yes | yes | yes | yes | yes | Whether a camera's lens blurs what is out of focus |
+| =effect-quality= | high | low | medium | high | ultra | ultra | The tier of the depth of field and the bloom |
+| =auto-exposure= | no | no | yes | yes | yes | yes | Whether the picture brightens and darkens to suit the scene, as an eye does |
+| =exposure-compensation= | 0 | 0 | 0 | 0 | 0 | 0.7 | Stops the picture is brighter than automatic exposure (or none) makes it |
+| =min-exposure= | -3 | -3 | -3 | -3 | -3 | -3 | The most automatic exposure darkens, in stops |
+| =max-exposure= | 3 | 3 | 3 | 3 | 3 | 3 | The most automatic exposure brightens, in stops |
+| =adaptation-to-light= | 3 | 3 | 3 | 3 | 3 | 3 | How fast the eye gets used to more light: the share per second is 1 - exp (-x) |
+| =adaptation-to-dark= | 1 | 1 | 1 | 1 | 1 | 1 | How fast the eye gets used to less light |
+| =bloom= | 0 | 0 | 0.25 | 0.3 | 0.3 | 0.25 | The strength of the glow around what is brighter than white; not used when the post stack has a bloom |
+| =bloom-threshold= | 1 | 1 | 1 | 1 | 1 | 1 | The brightness (display encoded, after the exposure) the glow starts at |
+| =tone-map= | none | aces | aces | aces | aces | agx | The curve that brings the light into what a screen shows; not used when the post stack has a tone map |
+| =sharpen= | 0 | 0 | 0.15 | 0.2 | 0.2 | 0.15 | How much is sharpened after temporal antialiasing |
+
+As YAML a quality is a level's name, or a mapping with =level= and what differs from it. Names take dashes or underscores, choices are the names in the table. An unknown key or value is an error (=LRG_RENDER_QUALITY_ERROR=).
+
+#+begin_src yaml
+level: high
+motion_blur: false
+render_scale: 0.75
+tone_map: agx
+#+end_src
+
+** Who decides
+:PROPERTIES:
+:CUSTOM_ID: who-decides
+:END:
+- *The level*: =render_quality:= in the =environment:= block of a =.rlevel=, a name or a mapping as above. It lands on the world's =LrgEnvironment= (=lrg_environment_set_render_quality()=).
+- *The player*: =lrg_world3d_renderer_set_quality()=, which wins over the level's. =lrg_render_quality_new_from_settings()= makes one from =LrgGraphicsSettings=: the preset picks the level, and the switches for motion blur, bloom, ambient occlusion and antialiasing are respected.
+
+=lrg_world3d_renderer_get_active_quality()= returns the one the last frame used.
+
+#+begin_src c
+static void
+graphics_changed (LrgSettingsGroup *group, const gchar *name, gpointer data)
+{
+	g_autoptr(LrgRenderQuality) quality = lrg_render_quality_new_from_settings (LRG_GRAPHICS_SETTINGS (group));
+
+	lrg_world3d_renderer_set_quality (LRG_WORLD3D_RENDERER (data), quality);
+}
+#+end_src
+
+** What ran, and why not
+:PROPERTIES:
+:CUSTOM_ID: features
+:END:
+What a driver or a view cannot do switches itself off; the rest of the frame is drawn without it. =lrg_world3d_renderer_get_feature (renderer, feature, &why)= tells for each =LrgRenderFeature= whether the last frame had it and, if not, why: "not asked for", "an orthographic view", "the driver cannot draw into half-float textures", "the post stack has a tone map".
+
+| Needs | Features |
+|-------+----------|
+| A lit view | all |
+| Half-float render targets and mipmaps (every OpenGL 3.3 driver; OpenGL ES 3 with =EXT_color_buffer_half_float= or =EXT_color_buffer_float=) | all but the first three of the enumeration, which are in the lit shader |
+| A perspective view | contact shadows, occlusion, bounced light, reflections, temporal antialiasing, motion blur |
+| Ground truth occlusion | bounced light (the same search finds both) |
+
+=LRG_WORLD3D_RENDER_FLAG_POST= has no say in it: that flag switches the game's own post stack, which runs after the quality's effects. A bloom or tone map in it replaces the quality's.
+
+** Cameras
+:PROPERTIES:
+:CUSTOM_ID: cameras
+:END:
+A camera entity with an [[file:../cinematic/index.org::#cinematic-physical-camera][LrgPhysicalCamera]] beside its =LrgCameraComponent= is drawn through its lens by =lrg_world3d_renderer_render()=: field of view, depth of field, motion blur by the shutter angle, exposure. This needs no quality; a quality can forbid the two blurs (=motion-blur=, =depth-of-field=), and =lrg_world3d_renderer_set_physical_camera (renderer, FALSE)= ignores the component.
+
+The shutter blurs the way things moved since the last frame, so at 180 degrees an object smears over half that way at any frame rate, like on film.
+
+** Cutscenes in the running game
+:PROPERTIES:
+:CUSTOM_ID: camera-shots
+:END:
+=lrg_world3d_renderer_set_camera_shot()= draws the next frames through an [[file:../cinematic/index.org][LrgCameraShot]] instead of the game's camera. The world goes on; nothing is loaded, copied or baked.
+
+#+begin_src c
+/* every frame of the cutscene */
+lrg_world3d_renderer_set_camera_shot (renderer, &shot);
+if (cut)
+	lrg_world3d_renderer_reset_history (renderer);
+lrg_world3d_renderer_render (renderer, world, NULL, NULL, 0, 0);
+
+/* and back to the player */
+lrg_world3d_renderer_set_camera_shot (renderer, NULL);
+#+end_src
+
+=lrg_world3d_renderer_reset_history()= belongs to the first frame after a cut, a teleport or a loaded level: the average of the frames, the motion blur and the exposure start over. With reflections or bounced light that one frame is drawn twice, the first time only to have a picture to reflect, so it is complete at once. =draw-background= is emitted for both. Two things count as a cut without being told: another active camera, and a camera that turns by more than 40 degrees in a frame.
+
+** Several pictures a frame
+:PROPERTIES:
+:CUSTOM_ID: history-ids
+:END:
+A renderer that draws a split screen, a mirror or a map gives each picture its own past:
+
+#+begin_src c
+lrg_world3d_renderer_set_history_id (renderer, 1);
+lrg_world3d_renderer_render (renderer, world, left, left_target, 0, 0);
+lrg_world3d_renderer_set_history_id (renderer, 2);
+lrg_world3d_renderer_render (renderer, world, right, right_target, 0, 0);
+#+end_src
+
+Stills (=lrg_world3d_renderer_capture_still()=) and films (=LrgWorld3DFrameRenderer=) use the quality too, but leave the game's history alone. They average their own samples instead of frames, bring their own lens, and keep the exposure the game last had.
+
+** Resolution
+:PROPERTIES:
+:CUSTOM_ID: resolution
+:END:
+With =render-scale= below 1 the scene is drawn smaller. Each frame looks at other points of the pixels, and temporal antialiasing puts them together at full size; without it the picture is only stretched.
+
+=dynamic-resolution= moves the scale between =min-render-scale= and =render-scale= to keep =target-frame-time=. It goes down after four slow frames, up a step after two seconds without one, and waits longer each time a step up turns out too much. It uses the window's frame time, or what the game says with =lrg_world3d_renderer_set_frame_time()=. =lrg_world3d_renderer_get_render_size()= returns the size in use.
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: how
+:END:
+The passes, their order and their cost are in [[file:../../guides/rendering-pipeline.org::#photoreal][The rendering pipeline]], the surfaces in [[file:../../guides/materials-and-pbr.org::#layers][Materials and PBR]].
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: limits
+:END:
+- Light from the screen knows only what is on it. Reflections of what is behind the camera or hidden come from probes and the environment, with a soft edge between the two.
+- Transparent surfaces, particles, billboards, swaying foliage, water and items with their own draw function have no velocity of their own: they take that of what is behind them. Fast ones can smear a little and are blurred by the camera's movement only.
+- Reflections show moving things where they were a frame ago.
+- Depth of field ignores the anamorphic squeeze.
+- A game that changes the shadow renderer's sun, filter or strength while a quality is in force loses the change: the quality sets them. Override =shadow-distance= and its neighbours instead.
+- Tried on Mesa's software OpenGL; the shaders also compile as GLSL ES 3.00.
+
+** API reference
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | Description |
+|----------+-------------|
+| =lrg_render_quality_new (level)= | A level without overrides |
+| =lrg_render_quality_new_from_settings (settings)= | From a game's =LrgGraphicsSettings= |
+| =lrg_render_quality_new_from_data (data, length, error)= / =lrg_render_quality_new_from_file (path, error)= | From YAML |
+| =lrg_render_quality_save_to_data (self)= / =lrg_render_quality_save_to_file (self, path, error)= | To YAML |
+| =lrg_render_quality_copy (self)= | An independent copy |
+| =lrg_render_quality_get_level (self)= / =lrg_render_quality_set_level (self, level)= | The level below the overrides |
+| =lrg_render_quality_is_overridden (self, name)= / =lrg_render_quality_list_overrides (self)= | What was set apart from it |
+| =lrg_render_quality_revert (self, name)= | Takes an override back (=NULL=: all) |
+
+Types: =LrgRenderQualityLevel= (=LRG_TYPE_RENDER_QUALITY_LEVEL=, =lrg_render_quality_level_get_type()=), =LrgAmbientOcclusionMode= (=LRG_TYPE_AMBIENT_OCCLUSION_MODE=, =lrg_ambient_occlusion_mode_get_type()=), =LrgRenderQualityError= (=lrg_render_quality_error_quark()=). The renderer's side is in [[file:renderer.org::#api-quality][its reference]].
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:renderer.org][LrgWorld3DRenderer]], [[file:../cinematic/index.org][Cinematics]], [[file:../graphics/material.org][LrgMaterial]]
+- =tests/test-render-quality.c=: each feature with a check of what it does to the light

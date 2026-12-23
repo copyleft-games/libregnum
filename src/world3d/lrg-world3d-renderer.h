@@ -1695,7 +1695,8 @@ void lrg_world3d_renderer_get_render_size (LrgWorld3DRenderer *self,
  * @self: an #LrgWorld3DRenderer
  *
  * The stops the last picture was brightened by, automatic and asked for
- * together. Waits for the GPU: for tests and tools, not every frame.
+ * together. Waits for the GPU: for tests and tools, not every frame. On
+ * OpenGL ES the automatic part cannot be read back and is left out.
  *
  * Returns: stops
  *
