@@ -434,7 +434,7 @@ nodes:
       - {type: handheld-rig, props: {position-amount: 0.006, rotation-amount: 0.2}}
   - name: Shot Sam
     guid: 9e000000-0000-4000-8000-00000000005a
-    transform: {location: [8.86, 1.60, 9.50], rotation: [0, -1.57, 0]}
+    transform: {location: [8.90, 1.60, 9.10], rotation: [0, -1.25, 0]}
     visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
     components:
       - {type: physical-camera, props: {focal-length: 60, f-number: 2.8, shutter-angle: 180}}
@@ -443,7 +443,7 @@ nodes:
       - {type: handheld-rig, props: {position-amount: 0.004, rotation-amount: 0.15}}
   - name: Shot Alex
     guid: 9e000000-0000-4000-8000-00000000005b
-    transform: {location: [9.46, 1.60, 9.98], rotation: [0, 0.1, 0]}
+    transform: {location: [9.80, 1.60, 9.74], rotation: [0, 0.4, 0]}
     visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
     components:
       - {type: physical-camera, props: {focal-length: 60, f-number: 2.8, shutter-angle: 180}}

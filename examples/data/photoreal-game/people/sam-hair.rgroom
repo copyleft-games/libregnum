@@ -35,5 +35,5 @@ layers:
     exclude:
       - {kind: sphere, start: 0.140 1.605 0, radius: 0.100, falloff: 0.008}
       - {kind: box, start: 0.04 1.500 0, size: 0.35 0.170 0.35, radius: 0}
-      - {kind: capsule, start: -0.002 1.590 0.076, end: -0.004 1.625 0.078, radius: 0.013, falloff: 0.003}
-      - {kind: capsule, start: -0.002 1.590 -0.076, end: -0.004 1.625 -0.078, radius: 0.013, falloff: 0.003}
+      - {kind: capsule, start: -0.002 1.590 0.076, end: -0.004 1.625 0.078, radius: 0.021, falloff: 0.003}
+      - {kind: capsule, start: -0.002 1.590 -0.076, end: -0.004 1.625 -0.078, radius: 0.021, falloff: 0.003}

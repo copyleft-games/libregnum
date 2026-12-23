@@ -13,7 +13,7 @@ layers:
     length: 0.0115
     length-random: 0.35
     segments: 3
-    width: 0.00012
+    width: 0.00022
     tip-width: 0.3
     root-depth: 0.0005
     skin-offset: 0.0003
@@ -44,7 +44,7 @@ layers:
     length: 0.0115
     length-random: 0.35
     segments: 3
-    width: 0.00012
+    width: 0.00022
     tip-width: 0.3
     root-depth: 0.0005
     skin-offset: 0.0003
