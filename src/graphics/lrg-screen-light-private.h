@@ -155,7 +155,7 @@ G_BEGIN_DECLS
 	"    float sa = sin(-2.0 * tilt);\n" \
 	"    float shift = 2.0 * sa * (cos(2.0 * tilt) * ch * sqrt(1.0 - sv * sv) + sa * sv);\n" \
 	"    float f = 0.0465 + 0.9535 * pow(1.0 - sqrt(clamp(0.5 + 0.5 * vl, 0.0, 1.0)), 5.0);\n" \
-	"    vec3 s = vec3(lrg_hair_lobe(max(b * 1.4142 * ch, 0.01), sl + sv - shift) * 0.25 * ch * f * 2.0);\n" \
+	"    vec3 s = vec3(lrg_hair_lobe(max(b * 1.4142 * ch, 0.01), sl + sv - shift) * 0.25 * ch * f);\n" \
 	"    float a = 1.0 / (1.19 / cd + 0.36 * cd);\n" \
 	"    float h = clamp(ch * (1.0 + a * (0.6 - 0.8 * cp)), -1.0, 1.0);\n" \
 	"    f = 0.0465 + 0.9535 * pow(1.0 - cd * sqrt(1.0 - h * h), 5.0);\n" \
