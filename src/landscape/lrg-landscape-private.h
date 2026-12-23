@@ -12,6 +12,7 @@
 #include "../groom/lrg-groom-private.h"
 #include "../core/lrg-asset-cache.h"
 #include "lrg-landscape.h"
+#include "lrg-landscape-component.h"
 #include "lrg-tree.h"
 
 G_BEGIN_DECLS
@@ -26,6 +27,8 @@ typedef struct
 	guint8      *color;          /* RGBA */
 	guint8      *normal;
 	gchar       *name;           /* nothing that looks different has it */
+	gfloat       keep[LRG_TREE_N_DETAILS];     /* the share of twigs in each detail */
+	gfloat       larger[LRG_TREE_N_DETAILS];   /* and their size */
 	gfloat       translucency;
 	gfloat       glow[3];        /* tint of the light through a leaf */
 } TreeModel;
@@ -220,5 +223,31 @@ TreeModel * _lrg_landscape_load_plant (LrgLandscape  *self,
  * grounds, 2 and up the plants.  FALSE when there is no such part. */
 gboolean _lrg_landscape_prepare (const gchar *path,
                                  guint        part);
+
+/* ==========================================================================
+ * For the path tracer (lrg-landscape-trace.c)
+ * ========================================================================== */
+
+/* the ground is this many squares, the finest first */
+#define LAND_TRACE_PARTS (3)
+
+/* One of them around @middle (x, z), without a window.  @out_images gets its
+ * colours, relief and surface (occlusion, roughness, metal). */
+LrgMeshData * _lrg_landscape_trace_ground (const LandData    *land,
+                                           const LandGrounds *grounds,
+                                           gfloat             wetness,
+                                           const gfloat      *middle,
+                                           guint              part,
+                                           GrlImage         **out_images);
+
+/* The blades around @middle, in their colours. */
+LrgMeshData * _lrg_landscape_trace_grass (const LandData    *land,
+                                          const LandGrounds *grounds,
+                                          gfloat             height,
+                                          const gfloat      *middle);
+
+/* What a component draws; NULL without one.  Both belong to it. */
+LandData * _lrg_landscape_component_get_land (LrgLandscapeComponent  *self,
+                                              LrgLandscape          **out_document);
 
 G_END_DECLS

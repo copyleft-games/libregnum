@@ -51,5 +51,5 @@ plants:
   - {name: lone oak, tree: oak.tree.yaml, place: fields, share: 1, spacing: 130, scale-min: 0.9, scale-max: 1.35}
   - {name: hawthorn, tree: hawthorn.tree.yaml, place: fields, share: 3, spacing: 85, scale-min: 0.6, scale-max: 1.2, points: "-48 13, -41 -13, 40 -12, 29 15, -9 25"}
   - {name: hedge, tree: hedge.tree.yaml, place: boundary, share: 3, spacing: 2.7, scale-min: 0.92, scale-max: 1.12, follow-slope: true}
-  - {name: wall, mesh: wall.mesh.yaml, material: stonewall.texture.yaml, material-size: 1.6, place: boundary, share: 1.2, spacing: 2.9, scale-min: 1.0, scale-max: 1.0, follow-slope: true}
+  - {name: wall, mesh: wall.mesh.yaml, material: rock.texture.yaml, material-size: 1.9, place: boundary, share: 1.2, spacing: 2.9, scale-min: 1.0, scale-max: 1.0, follow-slope: true}
   - {name: rock, mesh: rock.mesh.yaml, material: rock.texture.yaml, material-size: 3.0, place: fields, share: 6, spacing: 45, scale-min: 0.25, scale-max: 1.1, points: "-46 9, -45.2 10.4, 22.8 5.2, -55 7.4, -49 -9"}

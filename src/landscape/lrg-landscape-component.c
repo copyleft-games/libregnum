@@ -184,7 +184,7 @@ typedef enum
 {
 	U_MVP, U_VIEW, U_PASS, U_LIGHT, U_ORIGIN, U_EYE, U_TIME, U_GRID, U_LINES, U_SCALE, U_WET, U_GRASS,
 	U_PATCH, U_RING, U_FORM, U_GRASS_WIND, U_GRASS_COLOR,
-	U_PLANT_WIND, U_CUT, U_BUMP, U_IMPOSTOR_FORM, U_FACE, U_THIN,
+	U_PLANT_WIND, U_CUT, U_MORPH, U_BUMP, U_IMPOSTOR_FORM, U_FACE, U_THIN,
 	U_HEIGHTS, U_FINE, U_MAP, U_SPLAT, U_TINT, U_ROAD, U_COLORS, U_DETAILS,
 	U_PLANT_COLORS, U_PLANT_NORMALS, U_IMPOSTOR_COLORS, U_IMPOSTOR_NORMALS,
 	N_UNIFORMS
@@ -201,7 +201,7 @@ static const struct
 	{ "mvp", 0 }, { "landView", 0 }, { "landPass", 0 }, { "landLight", 0 }, { "landOrigin", 0 }, { "landEye", 0 }, { "landTime", 0 },
 	{ "landGrid", 0 }, { "landLines", 0 }, { "landScale", 0 }, { "landWet", 0 }, { "landGrass", 0 },
 	{ "grassPatch", 0 }, { "grassRing", 0 }, { "grassForm", 0 }, { "grassWind", 0 }, { "grassColor", 0 },
-	{ "plantWind", 0 }, { "plantCut", 0 }, { "plantBump", 0 }, { "impostorForm", 0 }, { "impostorFace", 0 }, { "lrgTranslucency", 0 },
+	{ "plantWind", 0 }, { "plantCut", 0 }, { "plantMorph", 0 }, { "plantBump", 0 }, { "impostorForm", 0 }, { "impostorFace", 0 }, { "lrgTranslucency", 0 },
 	{ "landHeights", 1 }, { "landFine", 2 }, { "landMap", 4 }, { "landSplat", 5 }, { "landTint", 6 }, { "landRoad", 7 },
 	{ "landColors", 8 }, { "landDetails", 9 },
 	{ "plantColors", 1 }, { "plantNormals", 2 }, { "impostorColors", 8 }, { "impostorNormals", 9 }
@@ -428,11 +428,21 @@ get_land (LrgLandscapeComponent *self)
 	return self->land;
 }
 
+LandData *
+_lrg_landscape_component_get_land (LrgLandscapeComponent  *self,
+                                   LrgLandscape          **out_document)
+{
+	LandData *land = get_land (self);
+
+	*out_document = self->document;
+	return land;
+}
+
 /* ==========================================================================
  * Onto the graphics card
  * ========================================================================== */
 
-#define STRIDE (11)     /* floats of a vertex: position, uv, normal, colour, second uv */
+#define STRIDE (15)     /* floats of a vertex: position, uv, normal, colour, second uv, tangent */
 
 static void
 vertex_layout (guint stride)
@@ -449,6 +459,8 @@ vertex_layout (guint stride)
 	rlEnableVertexAttribute (3);
 	rlSetVertexAttribute (5, 2, RL_FLOAT, FALSE, bytes, 36);
 	rlEnableVertexAttribute (5);
+	rlSetVertexAttribute (4, 4, RL_FLOAT, FALSE, bytes, 44);
+	rlEnableVertexAttribute (4);
 }
 
 /* Points the attributes of the instances into the stream. */
@@ -530,9 +542,9 @@ static void
 upload_tuft (LrgLandscapeComponent *self,
              guint                  ring)
 {
-	static const guint  blades[N_RINGS] = { 7, 6, 5 };
+	static const guint  blades[N_RINGS] = { 12, 9, 7 };
 	static const guint  steps[N_RINGS] = { 3, 2, 1 };
-	static const gfloat wide[N_RINGS] = { 1.0f, 1.7f, 3.6f };
+	static const gfloat wide[N_RINGS] = { 1.0f, 1.9f, 4.4f };
 	g_autoptr(GArray)   data = g_array_new (FALSE, TRUE, sizeof (gfloat));
 	g_autoptr(GArray)   index = g_array_new (FALSE, FALSE, sizeof (guint16));
 	guint               b, i;
@@ -543,7 +555,7 @@ upload_tuft (LrgLandscapeComponent *self,
 		const gboolean flower = ring < 2 && b == 0;
 		const gfloat  heading = ((gfloat) b + groom_rnd (key, 1)) / (gfloat) blades[ring] * 2.0f * (gfloat) G_PI;
 		const gfloat  root[2] = { 0.5f * groom_rnd2 (key, 2), 0.5f * groom_rnd2 (key, 3) };
-		const gfloat  lean = flower ? 0.15f : 0.25f + 0.6f * groom_rnd (key, 4);
+		const gfloat  lean = flower ? 0.15f : 0.2f + 1.0f * groom_rnd (key, 4);
 		const gfloat  tall = flower ? 1.0f : 0.55f + 0.45f * groom_rnd (key, 5);
 		const guint   n = flower ? 2 : steps[ring];
 		const guint16 first = (guint16) (data->len / STRIDE);
@@ -586,8 +598,8 @@ upload_tuft (LrgLandscapeComponent *self,
 			{
 				gfloat v[STRIDE] = { 0.0f };
 
-				v[0] = (i == 0 || i == 3 ? -1.0f : 1.0f) * 2.6f;
-				v[1] = i < 2 ? 0.87f : 1.0f;
+				v[0] = (i == 0 || i == 3 ? -1.0f : 1.0f) * (ring == 0 ? 1.1f : 1.4f);
+				v[1] = i < 2 ? 0.92f : 1.0f;
 				v[3] = root[0];
 				v[4] = root[1];
 				v[5] = cosf (heading);
@@ -626,7 +638,7 @@ upload_shape (Shape             *shape,
 	const guint         n = MIN (lrg_mesh_data_get_n_vertices (mesh), 65535u);
 	const gfloat       *p = lrg_mesh_data_get_positions (mesh, NULL), *normal = lrg_mesh_data_get_normals (mesh, NULL);
 	const gfloat       *uv = lrg_mesh_data_get_uvs (mesh, NULL), *uv2 = lrg_mesh_data_get_uv2 (mesh, NULL);
-	const gfloat       *color = lrg_mesh_data_get_colors (mesh, NULL);
+	const gfloat       *color = lrg_mesh_data_get_colors (mesh, NULL), *root = lrg_mesh_data_get_tangents (mesh, NULL);
 	gsize               n_indices = 0, first[2] = { 0, 0 }, count[2] = { 0, 0 };
 	const guint32      *from = lrg_mesh_data_get_indices (mesh, &n_indices);
 	g_autofree gfloat  *data = g_new (gfloat, (gsize) MAX (n, 1) * STRIDE);
@@ -643,6 +655,11 @@ upload_shape (Shape             *shape,
 		memcpy (v + 5, normal + (gsize) i * 3, 12);
 		put_color (v + 8, color[i * 4], color[i * 4 + 1], color[i * 4 + 2], 1.0f);
 		memcpy (v + 9, uv2 + (gsize) i * 2, 8);
+		/* where the twig grows from, and its number */
+		if (root != NULL)
+			memcpy (v + 11, root + (gsize) i * 4, 16);
+		else
+			memset (v + 11, 0, 16);
 	}
 	for (k = 0; k < n_indices; k++)
 		index[k] = (guint16) MIN (from[k], n - 1);
@@ -870,13 +887,16 @@ ensure_gpu (LrgLandscapeComponent *self)
 	    !make_programs (&self->programs[KIND_PLANT], "landscape-plant", LAND_PLANT_PLACE_GLSL, land_plant_fragment,
 	                    LAND_DEPTH_VERTEX (LAND_PLANT_PLACE_GLSL),
 	                    LAND_DEPTH_FRAGMENT (LAND_PLANT_ALPHA_GLSL "uniform sampler2D plantColors;\n",
-	                                         "    if (land_faded(fragColor.a) || land_cut(plantColors, fragTexCoord)) discard;\n")) ||
+	                                         "    if (land_cut(plantColors, fragTexCoord)) discard;\n")) ||
 	    !make_programs (&self->programs[KIND_IMPOSTOR], "landscape-impostor", LAND_IMPOSTOR_PLACE_GLSL, land_impostor_fragment,
 	                    LAND_DEPTH_VERTEX (LAND_IMPOSTOR_PLACE_GLSL),
 	                    LAND_DEPTH_FRAGMENT (LAND_IMPOSTOR_ALPHA_GLSL,
-	                                         "    if (land_faded(fragColor.a)) discard;\n"
 	                                         "    vec3 to = normalize(vec3(fragNormal.x, 0.0, fragNormal.z));\n"
-	                                         "    if (land_cut(land_frame(fragTexCoord, to.xz, fragColor), fragTexCoord)) discard;\n")))
+	                                         "    vec3 a, b;\n"
+	                                         "    float k = land_frames(fragTexCoord, to.xz, fragColor, a, b);\n"
+	                                         "    float lod = land_lod(fragTexCoord);\n"
+	                                         "    float alpha = mix(textureLod(impostorColors, a, lod).a, textureLod(impostorColors, b, lod).a, k);\n"
+	                                         "    if (land_gone(alpha, lod, fragColor.a)) discard;\n")))
 		return FALSE;
 
 	self->heights = new_map (land->n, GL_R32F, GL_RED, GL_FLOAT, land->heights, FALSE, FALSE);
@@ -1078,7 +1098,7 @@ choose_nodes (Choice *c,
 }
 
 /* tufts are this far apart in each ring; where it grows and shrinks */
-static const gfloat ring_cell[N_RINGS] = { 0.17f, 0.36f, 0.85f };
+static const gfloat ring_cell[N_RINGS] = { 0.15f, 0.30f, 0.75f };
 static const gfloat ring_ends[N_RINGS + 1] = { 0.0f, 11.0f, 32.0f, 95.0f };
 
 static void
@@ -1192,37 +1212,29 @@ choose_plants (Choice *c)
 				guint        detail;
 
 				one.code = (gfloat) (tree->layer + variant) + (one.code - floorf (one.code));
+				one.fade = 0.0f;
 				if (d < shadows + r && kind->cast_shadows)
 					g_array_append_val (self->buckets[BUCKET (self->tree_of[k], variant, LRG_TREE_N_DETAILS)], one);
 				if (!seen || d > 700.0f * r)
 					continue;
 				if (d >= ends[2])
 				{
-					/* it comes as the mesh goes */
-					if (d < ends[2] * (1.0f + FADE_BAND))
-						one.fade = MAX ((d - ends[2]) / (ends[2] * FADE_BAND), 0.004f);
+					/* it is complete before the mesh goes */
+					one.fade = MIN ((d - ends[2]) / (ends[2] * FADE_BAND), 1.0f);
 					g_array_append_val (self->far, one);
 					if (one.fade >= 1.0f)
 						continue;
-					one.fade = -one.fade;
 				}
 				if (!is_seen (c, one.x - r, one.z - r, one.x + r, one.z + r, one.y - 1.0f, one.y + r))
 					continue;
 				for (detail = 0; detail < LRG_TREE_N_DETAILS - 1; detail++)
 					if (d < ends[detail] || (detail == 1 && ends[1] >= ends[2]))
 						break;
+				/* how far it is on its way to the next detail */
+				one.fade = detail + 1 < LRG_TREE_N_DETAILS && ends[detail] < ends[2]
+					? groom_smooth (0.55f * ends[detail], ends[detail], d) : 0.0f;
 				g_array_append_val (self->buckets[BUCKET (self->tree_of[k], variant, detail)], one);
 				self->n_near++;
-				/* the next coarser one mixes in before it takes over */
-				if (one.fade == 1.0f && ends[detail] < ends[2] && d > ends[detail] * (1.0f - FADE_BAND))
-				{
-					GArray      *bucket = self->buckets[BUCKET (self->tree_of[k], variant, detail)];
-					const gfloat share = CLAMP ((d - ends[detail] * (1.0f - FADE_BAND)) / (ends[detail] * FADE_BAND), 0.004f, 0.996f);
-
-					g_array_index (bucket, LandInstance, bucket->len - 1).fade = -share;
-					one.fade = share;
-					g_array_append_val (self->buckets[BUCKET (self->tree_of[k], variant, detail + 1)], one);
-				}
 			}
 			g_object_unref (kind);
 		}
@@ -1405,11 +1417,11 @@ draw_grass (const LrgRenderItem *item,
             LrgRenderCategory    category,
             gpointer             pass_data)
 {
-	static const gfloat    wide[N_RINGS] = { 0.0075f, 0.0085f, 0.0125f };
+	static const gfloat    wide[N_RINGS] = { 0.0085f, 0.0095f, 0.0140f };
 	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (item->user_data);
 	const Program         *p;
 	const gfloat           far = self->grass_distance * self->quality_distance;
-	const gfloat           thin[4] = { 0.80f, 0.95f, 0.45f, 0.5f };
+	const gfloat           thin[4] = { 0.80f, 0.95f, 0.45f, 0.35f };
 	gfloat                 face[4];
 	guint                  i, ring = G_MAXUINT;
 
@@ -1494,10 +1506,18 @@ draw_plants (const LrgRenderItem *item,
 					set_float (p, U_CUT, 0.0f);
 					set_float (p, U_BUMP, 1.1f);
 					set_vector (p, U_THIN, none, 4);
+					if (p->loc[U_MORPH] >= 0)
+						rlSetUniform (p->loc[U_MORPH], none + 3, RL_SHADER_UNIFORM_FLOAT, 1);
 					rlDrawVertexArrayElementsInstanced (0, shape->n_bark, NULL, (gint) run->n);
 				}
 				if (shape->n_leaves > 0)
 				{
+					const gfloat *step = tree->model->keep;
+					const gfloat  morph[2] = { d < 2 ? step[d + 1] : 0.0f,
+					                           d < 2 ? tree->model->larger[d + 1] / tree->model->larger[d] : 0.0f };
+
+					if (p->loc[U_MORPH] >= 0)
+						rlSetUniform (p->loc[U_MORPH], morph, RL_SHADER_UNIFORM_VEC2, 1);
 					set_float (p, U_CUT, 0.45f);
 					set_float (p, U_BUMP, 0.55f);
 					set_vector (p, U_THIN, thin, 4);
@@ -1517,7 +1537,7 @@ draw_impostors (const LrgRenderItem *item,
                 gpointer             pass_data)
 {
 	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (item->user_data);
-	const gfloat           thin[4] = { 0.92f, 1.0f, 0.55f, 0.35f };
+	const gfloat           thin[4] = { 0.92f, 1.0f, 0.55f, 0.25f };
 	const Program         *p;
 	gfloat                 face[4];
 

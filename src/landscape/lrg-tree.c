@@ -22,7 +22,7 @@
 #include "../shading/lrg-parallel-rows-private.h"
 
 /* goes up when the same settings grow another tree than before */
-#define TREE_VERSION (1)
+#define TREE_VERSION (3)
 
 #define TEXTURE_SIZE (1024)
 
@@ -82,27 +82,28 @@ typedef struct
 	gfloat bark_color[3];
 	gfloat bark_rough;      /* depth of its relief */
 	gfloat translucency;
+	gfloat keep[2];         /* the share of twigs in the coarser details */
 } Species;
 
 static const Species species[] = {
 	/* oak */
-	{ 13.0f, 0.95f, 0.20f, 0.030f, 1, 13, 82, 28, 0.30f, 0.30f, 7, 8, 1.15f, 0.10f, 0.155f, 0.58f, 66, 4,
-	  { 0.29f, 0.37f, 0.13f }, { 0.36f, 0.31f, 0.26f }, 1.0f, 0.42f },
+	{ 13.0f, 0.95f, 0.20f, 0.030f, 1, 13, 82, 28, 0.30f, 0.30f, 8, 12, 0.92f, 0.10f, 0.115f, 0.60f, 80, 4,
+	  { 0.29f, 0.37f, 0.13f }, { 0.36f, 0.31f, 0.26f }, 1.0f, 0.42f, { 0.42f, 0.13f } },
 	/* birch */
-	{ 14.0f, 0.42f, 0.24f, 0.012f, 1, 26, 62, 30, 0.10f, 0.14f, 4, 6, 1.05f, 0.75f, 0.105f, 0.74f, 60, 0,
-	  { 0.40f, 0.47f, 0.17f }, { 0.80f, 0.78f, 0.73f }, 0.35f, 0.50f },
+	{ 14.0f, 0.42f, 0.24f, 0.012f, 1, 26, 62, 30, 0.10f, 0.14f, 4, 10, 0.85f, 0.75f, 0.085f, 0.76f, 72, 0,
+	  { 0.40f, 0.47f, 0.17f }, { 0.80f, 0.78f, 0.73f }, 0.35f, 0.50f, { 0.42f, 0.13f } },
 	/* spruce */
 	{ 17.0f, 0.36f, 0.07f, 0.014f, 1, 78, 102, 48, 0.10f, 0.06f, 0, 9, 1.25f, 0.28f, 0.085f, 0.06f, 260, 0,
-	  { 0.17f, 0.26f, 0.13f }, { 0.37f, 0.29f, 0.24f }, 0.8f, 0.18f },
+	  { 0.17f, 0.26f, 0.13f }, { 0.37f, 0.29f, 0.24f }, 0.8f, 0.18f, { 0.55f, 0.20f } },
 	/* poplar */
-	{ 19.0f, 0.18f, 0.09f, 0.014f, 1, 44, 32, 16, 0.32f, 0.10f, 3, 5, 1.10f, -0.10f, 0.11f, 0.85f, 56, 0,
-	  { 0.34f, 0.43f, 0.16f }, { 0.46f, 0.43f, 0.37f }, 0.8f, 0.46f },
+	{ 19.0f, 0.18f, 0.09f, 0.014f, 1, 44, 32, 16, 0.32f, 0.10f, 3, 8, 0.90f, -0.10f, 0.09f, 0.85f, 70, 0,
+	  { 0.34f, 0.43f, 0.16f }, { 0.46f, 0.43f, 0.37f }, 0.8f, 0.46f, { 0.42f, 0.13f } },
 	/* hawthorn */
-	{ 4.2f, 1.05f, 0.05f, 0.012f, 6, 8, 70, 32, 0.18f, 0.35f, 4, 5, 0.72f, 0.10f, 0.12f, 0.80f, 64, 3,
-	  { 0.27f, 0.35f, 0.12f }, { 0.34f, 0.30f, 0.26f }, 0.8f, 0.42f },
+	{ 4.2f, 1.05f, 0.05f, 0.012f, 6, 8, 70, 32, 0.18f, 0.35f, 4, 7, 0.60f, 0.10f, 0.105f, 0.80f, 72, 3,
+	  { 0.27f, 0.35f, 0.12f }, { 0.34f, 0.30f, 0.26f }, 0.8f, 0.42f, { 0.45f, 0.15f } },
 	/* hedge */
-	{ 1.75f, 1.75f, 0.0f, 0.012f, 7, 0, 60, 30, 0.10f, 0.30f, 0, 60, 0.42f, 0.0f, 0.15f, 0.78f, 60, 3,
-	  { 0.24f, 0.33f, 0.11f }, { 0.32f, 0.28f, 0.24f }, 0.8f, 0.42f }
+	{ 1.75f, 1.75f, 0.0f, 0.012f, 7, 0, 60, 30, 0.10f, 0.30f, 0, 60, 0.40f, 0.0f, 0.13f, 0.78f, 70, 3,
+	  { 0.24f, 0.33f, 0.11f }, { 0.32f, 0.28f, 0.24f }, 0.8f, 0.42f, { 0.55f, 0.22f } }
 };
 
 struct _LrgTree
@@ -619,6 +620,8 @@ typedef struct
 	GArray *uv2;
 	GArray *color;
 	GArray *index;
+	GArray *root;    /* 4 floats: where the twig grows from, and its number; only in trees */
+	gfloat  from[4];
 } Pile;
 
 static guint32
@@ -638,6 +641,8 @@ put (Pile    *pile,
 	g_array_append_vals (pile->uv, uv, 2);
 	g_array_append_vals (pile->uv2, uv2, 2);
 	g_array_append_vals (pile->color, color, 4);
+	if (pile->root != NULL)
+		g_array_append_vals (pile->root, pile->from, 4);
 	return pile->p->len / 3 - 1;
 }
 
@@ -731,15 +736,17 @@ put_twig (Pile           *pile,
 	light = 0.42f + 0.58f * groom_smooth (0.25f, 0.95f, deep);
 	light *= 1.0f - 0.18f * groom_smooth (0.2f, -0.8f, crown.y);
 	for (i = 0; i < 3; i++)
-		color[i] = light * (1.0f + random * (0.45f * groom_rnd2 (twig->key, 40) + (i == 0 ? 0.35f : i == 2 ? -0.1f : 0.0f) *
+		color[i] = light * (1.0f + random * (0.32f * groom_rnd2 (twig->key, 40) + (i == 0 ? 0.30f : i == 2 ? -0.1f : 0.0f) *
 		                                      groom_rnd2 (twig->key, 41)));
 	color[3] = 1.0f;
 	sway = sway_at (k, twig->at);
+	gv_store (pile->from, twig->at);
+	pile->from[3] = groom_rnd (twig->key, 43);
 	phase = groom_rnd (twig->key, 42);
 	for (side = 0; side < (crossed ? 2u : 1u); side++)
 	{
 		GroomV3 wide = side == 0 ? twig->facing : gv_cross (twig->along, twig->facing);
-		GroomV3 n = gv_unit_or (gv_mad (crown, gv_cross (wide, twig->along), 0.18f * (side == 0 ? 1.0f : -1.0f)), crown);
+		GroomV3 n = gv_unit_or (gv_mad (crown, gv_cross (wide, twig->along), 0.10f * (side == 0 ? 1.0f : -1.0f)), crown);
 		GroomV3 tip = gv_mad (twig->at, twig->along, size);
 		guint32 v[4];
 
@@ -751,13 +758,19 @@ put_twig (Pile           *pile,
 	}
 }
 
+/* Fewer twigs cover as much when they are larger. */
+static gfloat
+larger_of (gfloat keep)
+{
+	return powf (keep, -0.44f);
+}
+
 static LrgMeshData *
 mesh_of (LrgTree        *self,
          const Skeleton *k,
          guint           detail)
 {
-	static const gfloat keep[LRG_TREE_N_DETAILS] = { 1.0f, 0.42f, 0.13f };
-	static const gfloat larger[LRG_TREE_N_DETAILS] = { 1.0f, 1.45f, 2.35f };
+	const gfloat        keep = detail == 0 ? 1.0f : k->s.keep[detail - 1];
 	static const guint  sides[LRG_TREE_N_DETAILS][3] = { { 10, 6, 3 }, { 6, 3, 0 }, { 4, 0, 0 } };
 	static const guint  strides[LRG_TREE_N_DETAILS] = { 1, 2, 5 };
 	LrgMeshData        *mesh = lrg_mesh_data_new ();
@@ -770,6 +783,8 @@ mesh_of (LrgTree        *self,
 	pile.uv2 = g_array_new (FALSE, FALSE, 4);
 	pile.color = g_array_new (FALSE, FALSE, 4);
 	pile.index = g_array_new (FALSE, FALSE, 4);
+	pile.root = g_array_new (FALSE, FALSE, 4);
+	memset (pile.from, 0, sizeof pile.from);
 	for (i = 0; i < k->branches->len; i++)
 	{
 		const Branch *b = &g_array_index (k->branches, Branch, i);
@@ -782,8 +797,8 @@ mesh_of (LrgTree        *self,
 	{
 		const Twig *twig = &g_array_index (k->twigs, Twig, i);
 
-		if (groom_rnd (twig->key, 43) < keep[detail])
-			put_twig (&pile, k, twig, larger[detail], detail < 2 && k->kind != LRG_TREE_SPECIES_SPRUCE, self->color_random);
+		if (groom_rnd (twig->key, 43) < keep)
+			put_twig (&pile, k, twig, larger_of (keep), detail < 2 && k->kind != LRG_TREE_SPECIES_SPRUCE, self->color_random);
 	}
 	n = pile.p->len / 3;
 	(void) lrg_mesh_data_set_positions (mesh, (const gfloat *) (gpointer) pile.p->data, (gsize) n * 3);
@@ -791,6 +806,7 @@ mesh_of (LrgTree        *self,
 	(void) lrg_mesh_data_set_uvs (mesh, (const gfloat *) (gpointer) pile.uv->data, (gsize) n * 2);
 	(void) lrg_mesh_data_set_uv2 (mesh, (const gfloat *) (gpointer) pile.uv2->data, (gsize) n * 2);
 	(void) lrg_mesh_data_set_colors (mesh, (const gfloat *) (gpointer) pile.color->data, (gsize) n * 4);
+	(void) lrg_mesh_data_set_tangents (mesh, (const gfloat *) (gpointer) pile.root->data, (gsize) n * 4);
 	lrg_mesh_data_begin_submesh (mesh, "bark", 0);
 	lrg_mesh_data_add_indices (mesh, (const guint32 *) (gpointer) pile.index->data, split);
 	lrg_mesh_data_begin_submesh (mesh, "leaves", 1);
@@ -801,6 +817,7 @@ mesh_of (LrgTree        *self,
 	g_array_unref (pile.uv2);
 	g_array_unref (pile.color);
 	g_array_unref (pile.index);
+	g_array_unref (pile.root);
 	return mesh;
 }
 
@@ -917,6 +934,7 @@ twig_mesh (const Species *s,
 	pile.uv2 = g_array_new (FALSE, FALSE, 4);
 	pile.color = g_array_new (FALSE, FALSE, 4);
 	pile.index = g_array_new (FALSE, FALSE, 4);
+	pile.root = NULL;
 	memcpy (leaf, s->leaf_color, sizeof s->leaf_color);
 	memcpy (bark, s->bark_color, sizeof s->bark_color);
 	lrg_mesh_data_color_from_srgb (leaf, leaf);
@@ -1054,7 +1072,7 @@ paint_twig (guint    cell,
 				pic->color[at + c] = byte_of (sum[c]);
 			pic->normal[at] = byte_of (n[0]);
 			pic->normal[at + 1] = byte_of (n[1]);
-			pic->normal[at + 2] = byte_of (0.55f);
+			pic->normal[at + 2] = byte_of (0.8f);
 			pic->normal[at + 3] = 255;
 		}
 }
@@ -1286,6 +1304,12 @@ _lrg_tree_load_model (const gchar  *path,
 	model->n_variants = MIN (tree->variants, TREE_MAX_VARIANTS);
 	model->size = TEXTURE_SIZE;
 	model->translucency = s.translucency;
+	model->keep[0] = model->larger[0] = 1.0f;
+	for (d = 1; d < LRG_TREE_N_DETAILS; d++)
+	{
+		model->keep[d] = s.keep[d - 1];
+		model->larger[d] = larger_of (s.keep[d - 1]);
+	}
 	/* light through a leaf is yellower than light from it */
 	model->glow[0] = 0.92f;
 	model->glow[1] = 1.0f;

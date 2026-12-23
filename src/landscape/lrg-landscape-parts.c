@@ -268,6 +268,8 @@ _lrg_tree_model_from_mesh (const gchar  *mesh,
 	model->ref_count = 1;
 	model->n_variants = 1;
 	model->size = PICTURE_SIZE;
+	model->keep[0] = model->keep[1] = model->keep[2] = 1.0f;
+	model->larger[0] = model->larger[1] = model->larger[2] = 1.0f;
 	known = lrg_asset_key_add_file (key, mesh) && (material == NULL || lrg_asset_key_add_file (key, material));
 	lrg_asset_key_add_number (key, size);
 	model->name = lrg_asset_key_to_string (key);

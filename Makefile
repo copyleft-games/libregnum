@@ -1616,6 +1616,7 @@ SOURCES := \
 	src/landscape/lrg-tree.c \
 	src/landscape/lrg-landscape.c \
 	src/landscape/lrg-landscape-component.c \
+	src/landscape/lrg-landscape-trace.c \
 	src/landscape/lrg-landscape-parts.c \
 	src/modelling/lrg-mesh-multires.c \
 	src/scene/lrg-gltf-writer.c \

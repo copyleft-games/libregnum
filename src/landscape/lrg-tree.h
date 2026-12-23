@@ -145,7 +145,9 @@ guint lrg_tree_get_n_variants (LrgTree *self);
  * 1 `leaves`: flat twigs with the pictures of lrg_tree_bake_texture(), lit
  * by the normals of the crown.  The colours are the tone of each twig, darker
  * inside the crown; in the second texture coordinates are how far wind moves
- * a vertex, in units, and its phase.  The same settings give the same tree.
+ * a vertex, in units, and its phase; the tangents of leaves are the root of
+ * their twig and its number, 0 .. 1, below which a coarser detail keeps it.
+ * The same settings give the same tree.
  *
  * Returns: (transfer full): the mesh
  *

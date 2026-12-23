@@ -2323,6 +2323,19 @@ _lrg_path_tracer_load_raw (LrgPathTracer *self,
 	return remember_read (self, g_steal_pointer (&key), texture_from_gpu (raw));
 }
 
+PtTexture *
+_lrg_path_tracer_load_image (LrgPathTracer *self,
+                             const gchar   *name,
+                             GrlImage      *image)
+{
+	g_autofree gchar *key = g_strdup_printf ("image:%s", name);
+	PtTexture        *t = NULL;
+
+	if (was_read (self, key, &t))
+		return t;
+	return remember_read (self, g_steal_pointer (&key), pt_texture_new (image));
+}
+
 static PtTexture *
 load_file (LrgPathTracer *self,
            const gchar   *file)
