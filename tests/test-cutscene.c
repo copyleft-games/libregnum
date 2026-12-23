@@ -2299,6 +2299,64 @@ test_hints (void)
 	game_teardown (&g);
 }
 
+/* A visual script starts one with a plain call node. */
+static void
+test_visual_script (void)
+{
+	Game                          g;
+	g_autoptr(LrgCutscene)        c = make_scene ();
+	g_autoptr(LrgVscriptProgram)  program = lrg_vscript_program_new ();
+	g_autoptr(LrgScriptingGraph)  script = lrg_scripting_graph_new ();
+	LrgVscriptGraph              *main_graph = lrg_vscript_program_get_main (program);
+	LrgVscriptNode               *call;
+	LrgCutsceneComponent         *start;
+	g_autofree gchar             *text = NULL;
+	g_autoptr(GError)             error = NULL;
+	GValue                        self = G_VALUE_INIT;
+
+	/* The typelib of this build, as the scripting tests find it */
+	if (g_getenv ("GI_TYPELIB_PATH") == NULL)
+	{
+		g_autofree gchar *dir = (g_getenv ("LRG_TYPELIB_PATH") != NULL)
+		                        ? g_strdup (g_getenv ("LRG_TYPELIB_PATH"))
+		                        : g_test_build_filename (G_TEST_BUILT, "..", "..", "..", "..", "build", "release", "gir", NULL);
+
+		g_setenv ("GI_TYPELIB_PATH", dir, TRUE);
+	}
+	{
+		g_autofree gchar *typelib = g_build_filename (g_getenv ("GI_TYPELIB_PATH"), "Libregnum-1.typelib", NULL);
+
+		if (!g_file_test (typelib, G_FILE_TEST_EXISTS))
+		{
+			g_test_skip ("No Libregnum typelib in this build");
+			return;
+		}
+	}
+
+	game_setup (&g);
+	start = add_component (add_entity (g.world, "gate", 0.0f, 0.0f, 0.0f), lrg_cutscene_component_new ());
+	lrg_cutscene_component_set_cutscene (start, c);
+
+	lrg_vscript_graph_create_node (main_graph, "event.start", "start", 0.0, 0.0, &error);
+	lrg_vscript_graph_create_node (main_graph, "value.self", "me", 0.0, 0.0, &error);
+	call = lrg_vscript_graph_create_node (main_graph, "gi.call", "play", 0.0, 0.0, &error);
+	g_assert_no_error (error);
+	lrg_vscript_node_set_param (call, "function", g_variant_new_string ("Libregnum.CutsceneComponent.play"));
+	g_assert_true (lrg_vscript_program_connect (program, NULL, "me", "value", "play", "object", &error));
+	g_assert_true (lrg_vscript_program_connect (program, NULL, "start", "then", "play", "exec", &error));
+	text = lrg_vscript_program_to_data (program, &error);
+	g_assert_no_error (error);
+
+	g_value_init (&self, G_TYPE_OBJECT);
+	g_value_set_object (&self, start);
+	lrg_scripting_set_global (LRG_SCRIPTING (script), "self", &self, NULL);
+	g_value_unset (&self);
+	g_assert_true (lrg_scripting_load_string (LRG_SCRIPTING (script), "gate", text, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_cutscene_director_is_playing (g.director));
+	game_teardown (&g);
+}
+
 /* A sequence that goes round plays until somebody ends it. */
 static void
 test_loop (void)
@@ -2686,6 +2744,7 @@ main (int   argc,
 	g_test_add_func ("/cutscene/story", test_story);
 	g_test_add_func ("/cutscene/hints", test_hints);
 	g_test_add_func ("/cutscene/loop", test_loop);
+	g_test_add_func ("/cutscene/visual-script", test_visual_script);
 	g_test_add_func ("/cutscene/hooks", test_hooks);
 	g_test_add_func ("/cutscene/controllers", test_controllers);
 	g_test_add_func ("/cutscene/gpu", test_gpu);
