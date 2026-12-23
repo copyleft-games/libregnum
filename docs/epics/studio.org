@@ -41,3 +41,56 @@ Make finished art inside libregnum: describe a model, groom it, light it, film i
 
 * Out of scope
 Training or shipping generative models. Realistic organic models from a photo need a trained image-to-3D model; the =generate= track only lets one be plugged in.
+
+* Status
+State of the branch =epic/studio= on 2026-12-23, after all tracks were merged. Each row was checked by running the feature: through a program written against the public API, =lrgeditorctl= in a windowed editor, the examples or, for most of the =look= rows and the =ai-glib= client, their test suites. Some limits in the notes are taken from the tracks' own reports. "Partial" means that something the plan names is missing or limited; the note says what.
+
+** Tracks
+| Track      | Promised                                      | State     | Note                                                                                                                           |
+|------------+-----------------------------------------------+-----------+--------------------------------------------------------------------------------------------------------------------------------|
+| meshdata   | =LrgMeshData= as the shared CPU mesh          | delivered |                                                                                                                                |
+| meshdata   | Engine models of any size, BVH, =LrgUvMesh=   | delivered | 219314 vertices split into 4 chunks                                                                                            |
+| modelling  | Distance field to mesh, lathe, extrude, sweep | delivered | One cell size everywhere: flat areas get many triangles                                                                        |
+| modelling  | Booleans, remesh                              | partial   | Through voxels only: parts thinner than a cell vanish and uvs are lost                                                         |
+| modelling  | Smooth, sculpt brushes                        | delivered | Seven brushes with undo; brushes never add vertices                                                                            |
+| export     | glTF/GLB writer                               | delivered | Read back by the engine only; not opened in Blender or the Khronos validator                                                   |
+| export     | Texture painting and baking onto meshes       | delivered | C API only                                                                                                                     |
+| export     | Automatic skeleton and skin weights           | delivered | Biped, quadruped and bird; tried on synthetic bodies only; no fingers or jaw; C API only                                       |
+| groom      | Scatter over any mesh                         | delivered | C API only; no component draws the instances                                                                                   |
+| groom      | Hair, fur, feathers with all listed controls  | delivered | Wind is a formula, not a simulation; strands do not push each other apart                                                      |
+| pathtracer | Stills of an =LrgWorld3D=                     | partial   | Leaves out terrain, foliage, skinned models, LOD components, particles, billboards, decals, cloth and fog                      |
+| pathtracer | Materials, sky, sun, translucency, lens       | delivered |                                                                                                                                |
+| pathtracer | Water, denoise                                | partial   | One still body of water, no rivers; grain stays along far water and fine detail softens                                        |
+| look       | Translucency                                  | delivered | Thin sheets, not thick bodies                                                                                                  |
+| look       | Water: environment reflection, more waves     | partial   | 32 waves in code and as component properties; =.rwater= files and the water editor still have four and none of the new options |
+| look       | HDR depth of field that sees water            | delivered | Ignores particles; perspective cameras only                                                                                    |
+| look       | Shadow bias docs                              | delivered |                                                                                                                                |
+| pixelart   | Drawing tools, palettes, outlines             | delivered |                                                                                                                                |
+| pixelart   | Cleanup and grid snapping                     | delivered | Exact, blurred and fractional enlargements were all recovered                                                                  |
+| pixelart   | Aseprite files                                | partial   | Checked against the specification and round trips, never with Aseprite; tilemap layers become pictures                         |
+| pixelart   | Autotile generation                           | delivered | 47 and 16 tile sets; no variants, animated, isometric or hexagonal tiles                                                       |
+| spritebake | 3D models and animations to sprite sheets     | delivered | Light is fixed to the screen; roughness, metalness and normal maps are ignored                                                 |
+| cinematic  | Physical camera, rigs, motion blur            | delivered | Camera blends show in films only, not in a running game                                                                        |
+| cinematic  | Sequence to video through any frame renderer  | delivered | Real-time to H.264 with sound; one path-traced frame. The two are not equally bright (below)                                   |
+| procedural | Colour for meshes and textures                | delivered | Images cannot be sampled inside a graph                                                                                        |
+| procedural | Backdrops and skies                           | delivered | All 28 combinations render; no moon, so no key light at night; no file format                                                  |
+| generate   | Interface, plug-in point for services         | delivered | Tried with the mock and loopback servers; no real service was ever contacted                                                   |
+| generate   | Prompt to sprite through =ai-glib=            | partial   | Works in an =AI=1= build against a loopback server, off in the default build; no real provider was tried                       |
+| tools      | =lrgeditorctl= / MCP verbs                    | partial   | None for auto-rig, mesh painting and baking, sculpting, booleans, remesh, scatter or tile generation                           |
+| tools      | Editor UI                                     | partial   | A drawing tab and a Render panel; no UI for modelling, sculpting, grooming, procedural textures, sprite baking or generation   |
+| duck       | The acceptance example                        | delivered | No mesher, feather, noise or renderer code; 364 lines of C and 23 data files                                                   |
+
+** Known limits across tracks
+- The path tracer and the real-time renderer do not match in brightness. Directional lights above intensity 1 count fully in the path tracer and are clipped in real time, so frame 20 of =cinematic-demo= shows its ground at 0.80 path traced and 0.51 in real time.
+- A level cannot name a shape file, a procedural texture, a groom or a backdrop, so =studio-duck= creates those components in C.
+- Compared with the prototype, the duck's single feathers read less clearly, the wings merge into the body and the tail is a small tuft.
+- Of the 1191 new public functions 164 carry a =Since= tag, so the API coverage check only watches those.
+
+** Rules
+| Rule                                    | State | Checked by                                                                                                                                                                                                          |
+|-----------------------------------------+-------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Only adds API                           | kept  | No exported symbol of master is gone; 12 test programs built on master pass with the new library                                                                                                                    |
+| Defaults and output unchanged           | kept  | Default water, =pbr-showcase=, =vehicle-damage= and =game-destruction= draw the same pixels as master; =level-3d-runtime= and =ui-showcase=, which animate, differ from master as much as two runs of master differ |
+| No new required dependency              | kept  | Native build commands are unchanged; the build without optional features passes                                                                                                                                     |
+| Public types in the header and the docs | kept  | None of the 106 undocumented symbols of =make docs-check= is new                                                                                                                                                    |
+| No version bump                         | kept  | =config.mk= and the submodule pointers are those of master                                                                                                                                                          |
