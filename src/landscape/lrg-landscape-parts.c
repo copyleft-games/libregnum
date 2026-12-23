@@ -23,6 +23,9 @@
 
 #define PICTURE_SIZE (1024)
 
+/* of the triangles of one plant */
+#define MOST_CORNERS (65535)
+
 /* ==========================================================================
  * Pictures
  * ========================================================================== */
@@ -168,7 +171,8 @@ _lrg_land_grounds_free (LandGrounds *grounds)
 /* @mesh with a @share of its triangles, seen from further away. */
 static LrgMeshData *
 fewer (const LrgMeshData *mesh,
-       gfloat             share)
+       gfloat             share,
+       gfloat             error)
 {
 	g_autoptr(LrgMeshSimplify) simplifier = lrg_mesh_simplify_new ();
 	LrgMeshData               *copy = lrg_mesh_data_copy (mesh);
@@ -177,7 +181,7 @@ fewer (const LrgMeshData *mesh,
 	const guint32             *from = lrg_mesh_data_get_indices (mesh, &n_indices);
 
 	lrg_mesh_simplify_set_target_ratio (simplifier, share);
-	lrg_mesh_simplify_set_target_error (simplifier, 0.08f);
+	lrg_mesh_simplify_set_target_error (simplifier, error);
 	if (n_indices > 0 && lrg_mesh_simplify_indices (simplifier, from, n_indices, lrg_mesh_data_get_positions (mesh, NULL),
 	                                                (gsize) lrg_mesh_data_get_n_vertices (mesh) * 3, 3, &indices, &n, NULL) &&
 	    n > 0 && lrg_mesh_data_set_indices (copy, indices, n))
@@ -203,8 +207,9 @@ as_plant (const LrgMeshData *mesh,
 	g_autofree guint32 *indices = NULL;
 	gsize               t, k, c;
 
-	/* the graphics card counts them in 16 bits */
-	n = MIN (n / 3 * 3, 65535);
+	/* the graphics card counts them in 16 bits; the caller sees to it that
+	 * this cuts nothing off */
+	n = MIN (n / 3 * 3, MOST_CORNERS);
 	position = g_new (gfloat, MAX (n, 1) * 3);
 	normal = g_new (gfloat, MAX (n, 1) * 3);
 	uv = g_new (gfloat, MAX (n, 1) * 2);
@@ -285,9 +290,19 @@ _lrg_tree_model_from_mesh (const gchar  *mesh,
 		_lrg_tree_model_unref (model);
 		return NULL;
 	}
+	if (lrg_mesh_data_get_n_triangles (whole) > MOST_CORNERS / 3)
+	{
+		LrgMeshData *smaller = fewer (whole, 0.98f * (gfloat) (MOST_CORNERS / 3) / (gfloat) lrg_mesh_data_get_n_triangles (whole),
+		                              1.0f);
+
+		lrg_mesh_data_free (whole);
+		whole = smaller;
+		if (lrg_mesh_data_get_n_triangles (whole) > MOST_CORNERS / 3)
+			g_warning ("landscape: '%s' has more than %d triangles; not all are drawn", mesh, MOST_CORNERS / 3);
+	}
 	for (d = 0; d < LRG_TREE_N_DETAILS; d++)
 	{
-		g_autoptr(LrgMeshData) part = d > 0 ? fewer (whole, shares[d]) : NULL;
+		g_autoptr(LrgMeshData) part = d > 0 ? fewer (whole, shares[d], 0.08f) : NULL;
 
 		g_clear_pointer (&model->mesh[0][d], lrg_mesh_data_free);
 		model->mesh[0][d] = as_plant (d > 0 ? part : whole, size);

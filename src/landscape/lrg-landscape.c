@@ -27,6 +27,15 @@
 
 #define PI_F ((gfloat) G_PI)
 
+/* no line is longer, in units, and no yard has more corners */
+#define MOST_LENGTH (200000.0f)
+#define MOST_CORNERS (256)
+
+/* fields along a side of the land, and places tried for all plants together:
+ * a file that asks for more would take the memory of the machine */
+#define MOST_FIELDS (512)
+#define MOST_PLACES (1u << 24)
+
 /* a road's strip beside its shoulder: a ditch, then the verge */
 #define DITCH_WIDTH (2.6f)
 
@@ -360,6 +369,19 @@ read_points (const gchar  *text,
 	return (GArray *) g_steal_pointer (&points);
 }
 
+/* The way from the first point to the last. */
+static gfloat
+length_of (const GArray *points)
+{
+	const gfloat *p = (const gfloat *) (gconstpointer) points->data;
+	gfloat        length = 0.0f;
+	guint         i;
+
+	for (i = 0; i + 1 < points->len; i++)
+		length += hypotf (p[i * 2 + 2] - p[i * 2], p[i * 2 + 3] - p[i * 2 + 1]);
+	return length;
+}
+
 static gboolean
 is_plant (LrgLandscape *self,
           const gchar  *name)
@@ -393,6 +415,10 @@ item_problem (LrgLandscape *self,
 		points = read_points (line->points, &problem);
 		if (points != NULL && points->len < (line->kind == LRG_LANDSCAPE_LINE_YARD ? 3u : 2u))
 			return "points: too few";
+		if (points != NULL && line->kind == LRG_LANDSCAPE_LINE_YARD && points->len > MOST_CORNERS)
+			return "points: too many for a yard";
+		if (points != NULL && length_of (points) > MOST_LENGTH)
+			return "points: too far apart";
 		if (points != NULL && line->kind == LRG_LANDSCAPE_LINE_ROW && !is_plant (self, line->plant))
 			return "plant: no plant has this name";
 	}
@@ -422,6 +448,14 @@ check_document (LrgLandscape  *self,
 	{
 		g_set_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PROPERTY, "%s: /%s", source,
 		             _lrg_groom_fields_problem (self));
+		g_object_unref (self);
+		return NULL;
+	}
+	if (self->field_size > 0.0f && self->field_size * MOST_FIELDS < (gfloat) self->cells * self->cell_size)
+	{
+		g_set_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PROPERTY,
+		             "%s: /field-size: expected 0 or at least %g on land of this size", source,
+		             (gdouble) ((gfloat) self->cells * self->cell_size / MOST_FIELDS));
 		g_object_unref (self);
 		return NULL;
 	}
@@ -719,13 +753,29 @@ apply_yard (Grid                   *g,
 {
 	const gfloat *p = (const gfloat *) (gconstpointer) points->data;
 	const gfloat  blend = MIN (line->blend, 1.6f);
-	guint         ix, iz, i;
+	gint          from[2], to[2];
+	gint          ix, iz;
+	guint         i;
 
-	for (iz = 0; iz < g->n; iz++)
-		for (ix = 0; ix < g->n; ix++)
+	/* nothing asks for its distance further away than lines reach */
+	for (i = 0; i < 2; i++)
+	{
+		gfloat low = G_MAXFLOAT, high = -G_MAXFLOAT;
+		guint  k;
+
+		for (k = 0; k < points->len; k++)
+		{
+			low = MIN (low, p[k * 2 + i]);
+			high = MAX (high, p[k * 2 + i]);
+		}
+		from[i] = (gint) CLAMP ((low - 2.0f * LAND_LINE_REACH - g->start) / g->cell, 0.0f, (gfloat) g->n);
+		to[i] = (gint) CLAMP ((high + 2.0f * LAND_LINE_REACH - g->start) / g->cell + 1.0f, 0.0f, (gfloat) g->n);
+	}
+	for (iz = from[1]; iz < to[1]; iz++)
+		for (ix = from[0]; ix < to[0]; ix++)
 		{
 			const gfloat x = g->start + (gfloat) ix * g->cell, z = g->start + (gfloat) iz * g->cell;
-			const gsize  at = (gsize) iz * g->n + ix;
+			const gsize  at = (gsize) iz * g->n + (gsize) ix;
 			gfloat       d2 = G_MAXFLOAT, d;
 			gboolean     inside = FALSE;
 
@@ -739,9 +789,6 @@ apply_yard (Grid                   *g,
 				d2 = MIN (d2, dx * dx + dz * dz);
 				if ((a[1] > z) != (b[1] > z) && x < ex * (z - a[1]) / ez + a[0])
 					inside = !inside;
-				/* far away nothing depends on it */
-				if (i == 0 && d2 > 1e6f)
-					break;
 			}
 			d = inside ? -sqrtf (d2) : sqrtf (d2);
 			g->yard[at] = MIN (g->yard[at], d);
@@ -767,7 +814,15 @@ typedef struct
 	guint32       seed;
 	gfloat        turn[2];   /* of the fields */
 	gfloat        home[2];   /* the origin among them */
+	guint         places;    /* tried for plants so far */
 } Making;
+
+/* Whether there is one more place to try. */
+static gboolean
+may_try (Making *m)
+{
+	return ++m->places < MOST_PLACES;
+}
 
 static gfloat
 noise (gfloat  x,
@@ -1209,12 +1264,13 @@ least_spacing (const Making *m,
 
 /* Plants over the whole land on a shaken grid: in woods, or in the open. */
 static void
-scatter (const Making *m,
-         GArray      **piles,
-         gint          place)
+scatter (Making  *m,
+         GArray **piles,
+         gint     place)
 {
-	const gfloat spacing = MAX (least_spacing (m, place), 1.5f);
 	const gfloat half = m->land->half;
+	/* a grid of 2048 by 2048 places at most */
+	const gfloat spacing = MAX (least_spacing (m, place), MAX (1.5f, half / 1024.0f));
 	gint         n = (gint) (2.0f * half / spacing);
 	gint         ix, iz;
 
@@ -1229,6 +1285,7 @@ scatter (const Making *m,
 			const gfloat  wood = wood_at (m, x, z);
 			gint          plant;
 
+			(void) may_try (m);
 			if (hypotf (x, z) < m->self->clearing || clear_at (m, x, z) < 2.5f)
 				continue;
 			if (place == LRG_LANDSCAPE_PLACE_WOODS ? wood < 0.35f + 0.3f * groom_rnd (key, 3) : wood > 0.3f)
@@ -1250,22 +1307,27 @@ scatter (const Making *m,
 
 /* One side of a field: a hedge, a wall or nothing, with trees in it. */
 static void
-plant_side (const Making *m,
-            GArray      **piles,
-            gfloat        u0,
-            gfloat        v0,
-            gfloat        u1,
-            gfloat        v1,
-            guint32       key)
+plant_side (Making   *m,
+            GArray  **piles,
+            gfloat    u0,
+            gfloat    v0,
+            gfloat    u1,
+            gfloat    v1,
+            guint32   key)
 {
 	const gint   kind = groom_rnd (key, 1) < 0.8f ? choose (m, LRG_LANDSCAPE_PLACE_BOUNDARY, groom_rnd (key, 2)) : -1;
 	const gfloat length = hypotf (u1 - u0, v1 - v0);
 	const gfloat step = kind >= 0 ? ((const LrgLandscapePlant *) g_ptr_array_index (m->plants, (guint) kind))->spacing : 4.0f;
 	const guint  n = (guint) (length / step);
 	gfloat       next = 25.0f * groom_rnd (key, 3);
+	gfloat       at[2];
 	guint        i;
 
-	for (i = 0; i < n; i++)
+	/* all of it is outside */
+	field_to_land (m, 0.5f * (u0 + u1), 0.5f * (v0 + v1), at);
+	if (MAX (fabsf (at[0]), fabsf (at[1])) > m->land->half + 1.5f * length)
+		return;
+	for (i = 0; i < n && may_try (m); i++)
 	{
 		const guint32 one = lrg_hash_mix (key ^ (i * 0x9e3779b9U + 7U));
 		const gfloat  t = ((gfloat) i + 0.5f) / (gfloat) n;
@@ -1296,8 +1358,8 @@ plant_side (const Making *m,
 }
 
 static void
-plant_boundaries (const Making *m,
-                  GArray      **piles)
+plant_boundaries (Making  *m,
+                  GArray **piles)
 {
 	const gfloat s = m->self->field_size, t = 1.3f * s;
 	const gint   n = (gint) ceilf (1.5f * m->land->half / MAX (s, 1.0f));
@@ -1317,8 +1379,8 @@ plant_boundaries (const Making *m,
 
 /* Rows along lines, and single ones. */
 static void
-plant_named (const Making *m,
-             GArray      **piles)
+plant_named (Making  *m,
+             GArray **piles)
 {
 	guint i, k, j;
 
@@ -1336,7 +1398,7 @@ plant_named (const Making *m,
 		if (k == m->plants->len)
 			continue;
 		for (j = 0; j + 1 < c->n; j++)
-			for (; next < c->way[j + 1]; next += line->spacing)
+			for (; next < c->way[j + 1] && may_try (m); next += line->spacing)
 			{
 				const gfloat  t = (next - c->way[j]) / MAX (c->way[j + 1] - c->way[j], 1e-6f);
 				const gfloat  dx = c->x[j + 1] - c->x[j], dz = c->z[j + 1] - c->z[j];
@@ -1401,6 +1463,15 @@ sort_pile (LandData  *land,
 		plant->instances[next[square_of (land, from[i].x, from[i].z)]++] = from[i];
 }
 
+/* No other land of the process has it. */
+static guint
+next_serial (void)
+{
+	static gint last = 0;   /* atomic */
+
+	return (guint) g_atomic_int_add (&last, 1) + 1u;
+}
+
 LandData *
 _lrg_land_data_ref (LandData *land)
 {
@@ -1444,6 +1515,7 @@ making_init (Making       *m,
 	m->turn[0] = cosf (0.3f + 0.9f * groom_rnd (m->seed, 1));
 	m->turn[1] = sinf (0.3f + 0.9f * groom_rnd (m->seed, 1));
 	land->ref_count = 1;
+	land->serial = next_serial ();
 	land->n = self->cells / 64u * 64u;
 	land->cell = self->cell_size;
 	land->half = 0.5f * land->cell * (gfloat) (land->n - 1);
@@ -1622,7 +1694,8 @@ take_list (GHashTable  *lists,
 	for (i = 0; floats && i < n; i++)
 		if (!isfinite (g_array_index (list, gfloat, i)))
 			return NULL;
-	return g_memdup2 (list->data, MAX (n, 1) * 4);
+	/* an empty list is one too: a plant that grows nowhere */
+	return n > 0 ? g_memdup2 (list->data, n * 4) : g_malloc0 (4);
 }
 
 /* NULL for bytes that are not the land of @self. */
@@ -1643,6 +1716,7 @@ land_from_bytes (LrgLandscape *self,
 		return NULL;
 	land = g_new0 (LandData, 1);
 	land->ref_count = 1;
+	land->serial = next_serial ();
 	land->n = self->cells / 64u * 64u;
 	land->cell = self->cell_size;
 	land->half = 0.5f * land->cell * (gfloat) (land->n - 1);
@@ -1672,9 +1746,18 @@ land_from_bytes (LrgLandscape *self,
 		g_autofree gfloat *values = list != NULL && list->len % (sizeof (LandInstance) / 4) == 0
 			? (gfloat *) take_list (lists, name, list->len, TRUE) : NULL;
 		g_autoptr(GArray)  pile = NULL;
+		guint              k;
 
 		if (values == NULL)
 			return NULL;
+		/* the scale and the number of an individual index and divide */
+		for (k = 0; k < list->len; k += sizeof (LandInstance) / 4)
+		{
+			const LandInstance *one = (const LandInstance *) (gconstpointer) (values + k);
+
+			if (one->scale <= 0.0f || one->scale > 1000.0f || one->code < 0.0f || one->code >= 1000.0f)
+				return NULL;
+		}
 		pile = g_array_new (FALSE, FALSE, sizeof (LandInstance));
 		g_array_append_vals (pile, values, list->len / (guint) (sizeof (LandInstance) / 4));
 		sort_pile (land, &land->plants[i], pile);

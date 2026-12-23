@@ -166,6 +166,7 @@ typedef struct
 typedef struct
 {
 	gint       ref_count;
+	guint      serial;         /* what is made from it is known by that */
 	guint      n;              /* samples along a side */
 	gfloat     cell;
 	gfloat     half;           /* the first sample is at -half */

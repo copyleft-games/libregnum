@@ -2791,14 +2791,14 @@ add_landscape (PtReader     *r,
 		middle[k] = roundf (eye[k] / 8.0f) * 8.0f;
 	for (i = 0; i < LAND_TRACE_PARTS; i++)
 	{
-		g_autofree gchar *name = g_strdup_printf ("land:%p:%u:%g:%g", (gpointer)land, i, (gdouble)middle[0], (gdouble)middle[1]);
+		g_autofree gchar *name = g_strdup_printf ("land:%u:%u:%g:%g", land->serial, i, (gdouble)middle[0], (gdouble)middle[1]);
 
 		id = land_ground (r, land, document, &grounds, name, middle, i);
 		added += place (r, id, NULL, origin, component, PT_PART_FIXED, layer, TRUE);
 	}
 	if (document->grass > 0.0f)
 	{
-		g_autofree gchar      *name = g_strdup_printf ("grass:%p:%g:%g", (gpointer)land, (gdouble)middle[0], (gdouble)middle[1]);
+		g_autofree gchar      *name = g_strdup_printf ("grass:%u:%g:%g", land->serial, (gdouble)middle[0], (gdouble)middle[1]);
 		const gfloat           white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		g_autoptr(LrgMaterial) material = leaf_material (white);
 
