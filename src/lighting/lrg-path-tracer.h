@@ -254,7 +254,8 @@ void lrg_path_tracer_set_view (LrgPathTracer        *self,
  *   larger units)
  * @f_number: the f-number (1.4 blurs much, 16 little); 0 = a pinhole:
  *   everything is sharp
- * @focus_distance: the distance along the view axis that is sharp
+ * @focus_distance: the distance along the view axis that is sharp; may be
+ *   infinite
  * @blades: aperture blades (3 or more give polygonal highlights); 0 =
  *   round
  * @blade_rotation: rotation of the aperture in degrees
@@ -404,7 +405,8 @@ gboolean lrg_path_tracer_set_instance_matrix (LrgPathTracer *self,
  * @g: linear green
  * @b: linear blue
  *
- * Varies one instance without another material.
+ * Varies one instance without another material.  What the product has
+ * above 1 is cut: a surface reflects no more light than it gets.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_instance_color (LrgPathTracer *self,
@@ -460,7 +462,8 @@ void lrg_path_tracer_set_material_image (LrgPathTracer   *self,
  * engine's falloff to the light's range, unless
  * #LrgPathTracerSettings:inverse-square is set.  It always casts shadows.
  *
- * Returns: %FALSE for a light that is disabled or black
+ * Returns: %FALSE for a light that is disabled or black or has a number
+ *   that is not finite
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_path_tracer_add_light (LrgPathTracer        *self,
@@ -614,8 +617,9 @@ guint lrg_path_tracer_get_n_lights (LrgPathTracer *self);
  * that was rendered is kept as the result.
  *
  * Returns: %TRUE on success; %FALSE with #G_IO_ERROR_CANCELLED,
- *   #G_IO_ERROR_PENDING (already running) or #G_IO_ERROR_INVALID_ARGUMENT
- *   (no camera)
+ *   #G_IO_ERROR_PENDING (already running), #G_IO_ERROR_INVALID_ARGUMENT
+ *   (no camera) or #G_IO_ERROR_FAILED (no memory for a picture this large,
+ *   or no threads)
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_path_tracer_render (LrgPathTracer  *self,
@@ -630,9 +634,10 @@ gboolean lrg_path_tracer_render (LrgPathTracer  *self,
  * @user_data: data for @callback
  *
  * Renders on worker threads.  The scene is copied first, so it may be
- * changed meanwhile for the next render.  Progress and the callback come in the caller's main context;
- * lrg_path_tracer_get_canvas() shows the picture so far during
- * #LrgPathTracer::progress.
+ * changed meanwhile for the next render.  Copying reads textures, samples
+ * the sky and prepares the water on the calling thread.  Progress and the
+ * callback come in the caller's main context; lrg_path_tracer_get_canvas()
+ * shows the picture so far during #LrgPathTracer::progress.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_render_async (LrgPathTracer       *self,

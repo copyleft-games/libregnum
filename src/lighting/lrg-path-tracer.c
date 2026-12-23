@@ -209,7 +209,7 @@ lrg_path_tracer_settings_set_property (GObject      *object,
 	}
 	else if (G_VALUE_HOLDS_FLOAT (value))
 	{
-		if (*(gfloat *)field == g_value_get_float (value))
+		if (*(gfloat *)field == g_value_get_float (value) || isnan (g_value_get_float (value)))
 			return;
 		*(gfloat *)field = g_value_get_float (value);
 	}
@@ -271,8 +271,8 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	 * LrgPathTracerSettings:max-bounces:
 	 *
 	 * How often a path may be scattered by rough surfaces; 1 = direct
-	 * light and one reflection of the sky and of glowing surfaces, 0 =
-	 * direct light only.
+	 * light and light reflected once by other surfaces, 0 = only the light
+	 * that comes straight from lights, glowing surfaces and the sky.
 	 */
 	setting_props[SPROP_MAX_BOUNCES] =
 		g_param_spec_uint ("max-bounces", NULL, "Rough reflections", 0, 1024, 8, SETTING_FLAGS);
@@ -865,6 +865,18 @@ view_from (PtView               *out,
 	out->cull_mask = view->cull_mask;
 }
 
+static gboolean
+view_is_finite (const LrgWorld3DView *v)
+{
+	gfloat sum = v->fovy * 0.0f + v->ortho_height * 0.0f;
+	gint   k;
+
+	/* 0 unless one of them is not finite */
+	for (k = 0; k < 3; k++)
+		sum += v->position[k] * 0.0f + v->target[k] * 0.0f + v->up[k] * 0.0f;
+	return isfinite (sum);
+}
+
 void
 lrg_path_tracer_set_view (LrgPathTracer        *self,
                           const LrgWorld3DView *view,
@@ -872,6 +884,7 @@ lrg_path_tracer_set_view (LrgPathTracer        *self,
 {
 	g_return_if_fail (LRG_IS_PATH_TRACER (self));
 	g_return_if_fail (view != NULL);
+	g_return_if_fail (view_is_finite (view) && (end == NULL || view_is_finite (end)));
 
 	view_from (&self->view[0], view);
 	view_from (&self->view[1], end != NULL ? end : view);
@@ -910,7 +923,8 @@ lrg_path_tracer_set_lens (LrgPathTracer *self,
 
 	self->sensor_height = sensor_height;
 	self->f_number = MAX (f_number, 0.0f);
-	self->focus = focus_distance;
+	/* far enough for infinity */
+	self->focus = CLAMP (focus_distance, 0.0f, 1e7f);
 	self->blades = blades;
 	self->blade_rotation = blade_rotation;
 }
@@ -996,6 +1010,13 @@ matrix_or_identity (const gfloat *m,
 		lrg_math3d_identity (out);
 }
 
+/* A value that light can be multiplied by: not negative, not broken. */
+static inline gfloat
+sane (gfloat v)
+{
+	return isfinite (v) ? MAX (v, 0.0f) : 0.0f;
+}
+
 static guint
 append_instance (LrgPathTracer *self,
                  guint          mesh,
@@ -1063,7 +1084,7 @@ lrg_path_tracer_add_instances (LrgPathTracer *self,
 		if (id == LRG_PATH_TRACER_INVALID_ID)
 			continue;
 		if (colors != NULL)
-			memcpy (g_array_index (self->instances, Instance, id).color, colors + i * 3u, 3 * sizeof (gfloat));
+			lrg_path_tracer_set_instance_color (self, id, colors[i * 3u], colors[i * 3u + 1u], colors[i * 3u + 2u]);
 		added++;
 	}
 	return added;
@@ -1104,9 +1125,9 @@ lrg_path_tracer_set_instance_color (LrgPathTracer *self,
 	g_return_if_fail (instance < self->instances->len);
 
 	in = &g_array_index (self->instances, Instance, instance);
-	in->color[0] = MAX (r, 0.0f);
-	in->color[1] = MAX (g, 0.0f);
-	in->color[2] = MAX (b, 0.0f);
+	in->color[0] = sane (r);
+	in->color[1] = sane (g);
+	in->color[2] = sane (b);
 }
 
 void
@@ -1164,7 +1185,12 @@ lrg_path_tracer_add_light (LrgPathTracer        *self,
 	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), FALSE);
 	g_return_val_if_fail (desc != NULL, FALSE);
 
-	if (!desc->enabled)
+	if (!desc->enabled || !isfinite (radius))
+		return FALSE;
+	for (k = 0; k < 3; k++)
+		if (!isfinite (desc->position[k]) || !isfinite (desc->direction[k]))
+			return FALSE;
+	if (isnan (desc->range) || !isfinite (desc->inner_angle) || !isfinite (desc->outer_angle))
 		return FALSE;
 	memset (&l, 0, sizeof l);
 	l.kind = desc->kind;
@@ -1269,7 +1295,8 @@ lrg_path_tracer_add_area_light (LrgPathTracer          *self,
 	g_return_val_if_fail (radiance != NULL, LRG_PATH_TRACER_INVALID_ID);
 	g_return_val_if_fail (shape <= LRG_PATH_TRACER_AREA_SPHERE, LRG_PATH_TRACER_INVALID_ID);
 
-	if (!(width > 0.0f) || !(depth > 0.0f))
+	if (!(width > 0.0f) || !(depth > 0.0f) || !isfinite (radiance[0]) || !isfinite (radiance[1])
+	    || !isfinite (radiance[2]))
 		return LRG_PATH_TRACER_INVALID_ID;
 	matrix_or_identity (matrix, base);
 	lrg_math3d_identity (size);
@@ -1288,9 +1315,9 @@ lrg_path_tracer_add_area_light (LrgPathTracer          *self,
 	}
 	in = &g_array_index (self->instances, Instance, id);
 	in->light = TRUE;
-	in->radiance[0] = MAX (radiance[0], 0.0f);
-	in->radiance[1] = MAX (radiance[1], 0.0f);
-	in->radiance[2] = MAX (radiance[2], 0.0f);
+	in->radiance[0] = sane (radiance[0]);
+	in->radiance[1] = sane (radiance[1]);
+	in->radiance[2] = sane (radiance[2]);
 	return id;
 }
 
@@ -1312,9 +1339,9 @@ lrg_path_tracer_set_sky_color (LrgPathTracer *self,
 {
 	g_return_if_fail (LRG_IS_PATH_TRACER (self));
 
-	self->sky[0] = MAX (r, 0.0f);
-	self->sky[1] = MAX (g, 0.0f);
-	self->sky[2] = MAX (b, 0.0f);
+	self->sky[0] = sane (r);
+	self->sky[1] = sane (g);
+	self->sky[2] = sane (b);
 }
 
 void
@@ -1609,9 +1636,6 @@ mat_from_material (Freeze      *fr,
 	m->ior = lrg_material_get_ior (src);
 	m->transmission = lrg_material_get_transmission (src);
 	m->thin = lrg_material_get_thin_walled (src);
-	if (m->transmission > 0.0f && !m->thin
-	    && (m->roughness > 0.0f || lrg_material_get_texture_ref (src, LRG_MATERIAL_SLOT_METALLIC_GLOSS) != NULL))
-		m->glass_table = _lrg_pt_glass_table (m->ior);
 	lrg_material_get_attenuation_color (src, c);
 	f = lrg_material_get_attenuation_distance (src);
 	for (k = 0; k < 3 && f > 0.0f; k++)
@@ -1635,6 +1659,9 @@ mat_from_material (Freeze      *fr,
 		if (k != LRG_MATERIAL_SLOT_HEIGHT)
 			m->tex[k] = freeze_texture (fr, src, (LrgMaterialSlot)k);
 	}
+	if (m->transmission > 0.0f && !m->thin
+	    && (m->roughness > 0.0f || m->tex[LRG_MATERIAL_SLOT_METALLIC_GLOSS] != NULL))
+		m->glass_table = _lrg_pt_glass_table (m->ior);
 }
 
 static void
@@ -2423,7 +2450,13 @@ run_job (Job     *job,
 	_lrg_pt_parallel (s->meshes->len, s->v.threads, build_mesh, s->meshes);
 	_lrg_pt_scene_prepare (s);
 
-	job->pixels = g_new0 (Pixel, n);
+	job->pixels = g_try_new0 (Pixel, n);
+	if (job->pixels == NULL)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Not enough memory for a picture of %u x %u",
+		             s->v.width, s->v.height);
+		return FALSE;
+	}
 	job->tiles_x = (s->v.width + s->v.tile_size - 1u) / s->v.tile_size;
 	job->tiles_y = (s->v.height + s->v.tile_size - 1u) / s->v.tile_size;
 
