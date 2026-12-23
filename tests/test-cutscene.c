@@ -1916,6 +1916,82 @@ test_groups (void)
 	game_teardown (&g);
 }
 
+/* On a navigation mesh actors walk by themselves to their marks, bystanders
+ * out of the way, and everybody goes on to where they were going. */
+static void
+test_navigation (void)
+{
+	const gfloat               floor[18] = {
+		-20, 0, -20,  20, 0, -20,  20, 0, 20,
+		-20, 0, -20,  20, 0, 20,  -20, 0, 20
+	};
+	Game                       g;
+	g_autoptr(LrgCutscene)     c = make_scene ();
+	g_autoptr(LrgNavBake)      bake = lrg_nav_bake_new ();
+	g_autoptr(LrgNavPolyMesh)  mesh = NULL;
+	g_autoptr(GError)          error = NULL;
+	LrgEntity3D               *guard, *walker;
+	LrgNavAgentComponent      *agent, *other;
+	const gfloat               goal[3] = { 10.0f, 0.0f, 10.0f };
+	const gfloat               far_goal[3] = { 3.0f, 0.0f, 0.0f };
+	gfloat                     p[3], to[3], last[3];
+	guint                      i;
+
+	game_setup (&g);
+	lrg_nav_bake_set_agent (bake, 0.3f, 1.8f, 50.0f, 0.45f);
+	lrg_nav_bake_add_triangles (bake, floor, G_N_ELEMENTS (floor), TRUE);
+	mesh = lrg_nav_bake_bake (bake, NULL, NULL, &error);
+	g_assert_no_error (error);
+	lrg_world3d_set_navigation (g.world, mesh);
+	guard = add_entity (g.world, "guard", 0.0f, 0.0f, 5.0f);
+	agent = add_component (guard, lrg_nav_agent_component_new ());
+	lrg_nav_agent_component_set_speed (agent, 4.0f);
+	walker = add_entity (g.world, "walker", 1.0f, 0.0f, 1.0f);
+	lrg_entity3d_add_tag (walker, "crowd");
+	other = add_component (walker, lrg_nav_agent_component_new ());
+	lrg_nav_agent_component_set_speed (other, 6.0f);
+	g_assert_true (lrg_nav_agent_component_set_destination (agent, goal));
+	lrg_nav_agent_component_set_destination (other, far_goal);
+	frames (&g, 20);
+
+	lrg_cutscene_director_set_role (g.director, "player", guard);
+	for (i = 0; i < 2; i++)
+		key (lrg_cutscene_get_sequence (c), "actor-1", LRG_SEQUENCE_CHANNEL_LOCATION_Y, 2.0f * (gfloat) i, 0.0f);
+	g_object_set (c, "mark", LRG_CUTSCENE_MARK_WALK, "clear-tag", "crowd", "clear-radius", 5.0f, NULL);
+	lrg_cutscene_director_play (g.director, c);
+	g_assert_cmpint (lrg_cutscene_director_get_state (g.director), ==, LRG_CUTSCENE_STATE_GATHERING);
+	position_of (guard, last);
+	for (i = 0; lrg_cutscene_director_get_state (g.director) == LRG_CUTSCENE_STATE_GATHERING; i++)
+	{
+		g_assert_cmpuint (i, <, 280);   /* it arrives, not the time runs out */
+		frame (&g, DT);
+		position_of (guard, p);
+		g_assert_cmpfloat (hypotf (p[0] - last[0], p[2] - last[2]), <, 0.12f);
+		memcpy (last, p, sizeof p);
+	}
+	g_assert_cmpfloat (hypotf (p[0], p[2]), <, 0.3f);
+	g_assert_false (lrg_component_get_enabled (LRG_COMPONENT (agent)));
+	frames (&g, 60);
+	position_of (guard, p);
+	g_assert_cmpfloat_with_epsilon (p[0], (gfloat) lrg_cutscene_director_get_time (g.director) * 2.0f, 0.01f);
+	position_of (walker, to);
+	g_assert_cmpfloat (hypotf (to[0] - p[0], to[2] - p[2]), >, 4.5f);
+
+	/* Free again: on to where it was going, from where it is */
+	lrg_cutscene_director_stop (g.director);
+	g_assert_true (lrg_component_get_enabled (LRG_COMPONENT (agent)));
+	g_assert_true (lrg_nav_agent_component_get_destination (agent, to));
+	g_assert_cmpfloat_with_epsilon (to[0], 10.0f, 0.2f);
+	g_assert_cmpfloat_with_epsilon (to[2], 10.0f, 0.2f);
+	frame (&g, DT);
+	position_of (guard, last);
+	g_assert_cmpfloat (hypotf (last[0] - p[0], last[2] - p[2]), <, 0.12f);
+	frames (&g, 300);
+	position_of (guard, p);
+	g_assert_cmpfloat (hypotf (p[0] - 10.0f, p[2] - 10.0f), <, 0.5f);
+	game_teardown (&g);
+}
+
 /* ==========================================================================
  * Save games, other machines
  * ========================================================================== */
@@ -2765,6 +2841,7 @@ main (int   argc,
 	g_test_add_func ("/cutscene/quick-time", test_quick_time);
 	g_test_add_func ("/cutscene/control", test_control);
 	g_test_add_func ("/cutscene/groups", test_groups);
+	g_test_add_func ("/cutscene/navigation", test_navigation);
 	g_test_add_func ("/cutscene/save", test_save);
 	g_test_add_func ("/cutscene/sync", test_sync);
 	g_test_add_func ("/cutscene/file", test_file);

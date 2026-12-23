@@ -108,6 +108,7 @@ libregnum/
 │   ├── achievement/          # Achievement, AchievementProgress, AchievementManager, Notification
 │   ├── photomode/            # Screenshot, PhotoCameraController, PhotoMode
 │   ├── cinematic/            # PhysicalCamera, camera rigs, CameraShot, FrameRenderer interface (real time, path traced), CinematicRenderer (sequence to film)
+│   │                         # CutsceneDirector (sequences live in a running game), Cutscene, CutsceneComponent
 │   ├── demo/                 # DemoGatable interface, DemoManager
 │   ├── vr/                   # VRService interface, VRStub, VRComfort
 │   │
