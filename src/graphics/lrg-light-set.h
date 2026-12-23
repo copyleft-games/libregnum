@@ -37,6 +37,30 @@
 
 G_BEGIN_DECLS
 
+/**
+ * LrgLightBeam:
+ * @LRG_LIGHT_BEAM_ROUND: a cone that is brightest inside its inner angle
+ * @LRG_LIGHT_BEAM_DIPPED: the low beam of a headlight: wide and flat, a hot
+ *   spot just under a sharp edge it leaves dark above, which climbs on the
+ *   right for the side of the road one drives on
+ * @LRG_LIGHT_BEAM_FULL: the high beam: the same without the edge, and further
+ *
+ * How the light of a spot spreads in its cone. All but the round one stand
+ * upright in the world: up is up, wherever the lamp points.
+ *
+ * Since: 0.34
+ */
+typedef enum
+{
+	LRG_LIGHT_BEAM_ROUND,
+	LRG_LIGHT_BEAM_DIPPED,
+	LRG_LIGHT_BEAM_FULL
+} LrgLightBeam;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_light_beam_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_LIGHT_BEAM (lrg_light_beam_get_type ())
+
 /* the objects whose lit-shader hooks the light set binds (their own
  * headers declare the types; repeated here so this header stands alone) */
 typedef struct _LrgEnvironment LrgEnvironment;
@@ -1231,6 +1255,36 @@ lrg_light_set_add_spot_light (LrgLightSet      *self,
                               gfloat            radius,
                               gfloat            inner_degrees,
                               gfloat            outer_degrees);
+
+/**
+ * lrg_light_set_set_light_beam:
+ * @self: an #LrgLightSet
+ * @light: a light id
+ * @beam: how a spot light spreads in its cone
+ *
+ * Point lights ignore it.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_light_set_set_light_beam (LrgLightSet  *self,
+                              guint         light,
+                              LrgLightBeam  beam);
+
+/**
+ * lrg_light_set_get_light_beam:
+ * @self: an #LrgLightSet
+ * @light: a light id
+ *
+ * Returns: the beam of the light, %LRG_LIGHT_BEAM_ROUND by default
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLightBeam
+lrg_light_set_get_light_beam (LrgLightSet *self,
+                              guint        light);
 
 /**
  * lrg_light_set_set_spot_light:

@@ -93,6 +93,7 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "rain-amount", KIND_NUMBER, 0.0, 1.0, { 1.0, 0.4, 0.7, 1.0, 1.0, 1.0 } },
 	{ "rain-cover-resolution", KIND_COUNT, 0.0, 4096.0, { 512.0, 256.0, 512.0, 512.0, 1024.0, 1024.0 } },
 	{ "rain-cover-interval", KIND_COUNT, 1.0, 64.0, { 4.0, 8.0, 6.0, 4.0, 4.0, 4.0 } },
+	{ "light-streaks", KIND_NUMBER, 0.0, 10.0, { 0.0, 0.0, 0.0, 0.0, 0.05, 0.05 } },
 };
 
 struct _LrgRenderQuality
@@ -682,9 +683,9 @@ lrg_render_quality_class_init (LrgRenderQualityClass *klass)
 	/**
 	 * LrgRenderQuality:glass-layers:
 	 *
-	 * How many times in a frame the picture behind glass is taken anew. Glass
-	 * seen through glass beyond that number shows what was there before the first
-	 * of them.
+	 * How many times in a frame the picture behind glass is taken anew: once
+	 * for all, then for each of the nearest pieces. Those further away show the
+	 * solid things behind them, but no other glass.
 	 *
 	 * Since: 0.34
 	 */
@@ -730,6 +731,14 @@ lrg_render_quality_class_init (LrgRenderQualityClass *klass)
 	 *
 	 * The frames between two drawings of that map. What moves keeps the rain off
 	 * in these steps.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:light-streaks:
+	 *
+	 * The strength of the streaks lamps leave in the lens (#LrgBloom:streaks);
+	 * drawn with the bloom.
 	 *
 	 * Since: 0.34
 	 */

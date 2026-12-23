@@ -4449,7 +4449,7 @@ draw_glass (LrgWorld3DRenderer  *self,
 {
 	GrlShader   *shader = self->gpu ? lrg_light_set_get_glass_shader_private (self->lights) : NULL;
 	LrgMaterial *mat = LRG_MATERIAL (item->material);
-	gboolean     blurred = lrg_material_get_roughness (mat) > 0.08f;
+	gboolean     blurred = lrg_material_get_roughness (mat) > 0.08f, fresh;
 	Replay       r = *from;
 	guint        fbo, behind;
 	gint         rect[4], levels = 0;
@@ -4463,10 +4463,18 @@ draw_glass (LrgWorld3DRenderer  *self,
 	}
 	if (!item_rect (self, item, blurred ? 0.3f : 0.06f, self->rt.width, self->rt.height, rect))
 		return;
+	/* the first copy is of everything solid; after it the nearest pieces, which
+	 * are drawn last, get one of their own */
+	fresh = self->glass_copies == 0 || self->glass->len < (guint) QUALITY (GLASS_LAYERS) - 1;
+	if (self->glass_copies == 0)
+	{
+		rect[0] = rect[1] = 0;
+		rect[2] = self->rt.width;
+		rect[3] = self->rt.height;
+	}
 	rlDrawRenderBatchActive ();
 	fbo = rlGetActiveFramebuffer ();
-	behind = _lrg_realtime_glass_behind (self->realtime, fbo,
-	                                     self->glass_copies < (guint) QUALITY (GLASS_LAYERS) ? rect : NULL, blurred, &levels);
+	behind = _lrg_realtime_glass_behind (self->realtime, fbo, fresh ? rect : NULL, blurred, &levels);
 	rlEnableFramebuffer (fbo);
 	if (behind == 0)
 		return;

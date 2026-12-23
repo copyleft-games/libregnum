@@ -1892,6 +1892,7 @@ _lrg_realtime_finish (LrgRealtime *self,
 	{
 		lrg_bloom_set_intensity (self->bloom, (gfloat) Q (BLOOM));
 		lrg_bloom_set_threshold (self->bloom, (gfloat) Q (BLOOM_THRESHOLD));
+		lrg_bloom_set_streaks (self->bloom, (gfloat) Q (LIGHT_STREAKS));
 		lrg_post_effect_set_quality_tier (LRG_POST_EFFECT (self->bloom), (LrgPostQuality) (gint) Q (EFFECT_QUALITY));
 	}
 	if (ON (TONE_MAP))

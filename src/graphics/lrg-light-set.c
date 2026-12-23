@@ -72,6 +72,7 @@ typedef struct
     guint32  layers;        /* render layers the light reaches */
     /* 0.9.0 M3: baked lighting */
     LrgLightMode mode;      /* BAKED: skipped on lightmapped draws */
+    LrgLightBeam beam;      /* of a spot */
 } PointLight;
 
 /* LitLocations:
@@ -385,7 +386,7 @@ static const gchar light_vs[] =
     "    float k = (r + 1.0) * (r + 1.0) / 8.0;\n" \
     "    float G = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));\n" \
     "    vec3 F0 = mix(vec3(0.04), albedo, metal);\n" \
-    "    vec3 F = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);\n" \
+    "    vec3 F = F0 + (1.0 - F0) * pow(max(1.0 - vh, 0.0), 5.0);\n" \
     "    vec3 spec = D * G * F / (4.0 * nv * nl);\n" \
     "    vec3 kd = (1.0 - F) * (1.0 - metal);\n" \
     "    return (kd * albedo + spec * LRG_PI) * nl;\n" \
@@ -1731,7 +1732,7 @@ spot_texels (LrgLightSet *self,
         spot[1] = pl->direction[1];
         spot[2] = pl->direction[2];
         spot[3] = cosf (pl->outer * (gfloat)G_PI / 180.0f);
-        extra[0] = cosf (pl->inner * (gfloat)G_PI / 180.0f);
+        extra[0] = cosf (pl->inner * (gfloat)G_PI / 180.0f) + 4.0f * (gfloat)pl->beam;
         extra[1] = shadows_ready
                    ? (gfloat)lrg_shadow_renderer_get_spot_slot (self->shadows, id)
                    : -1.0f;
@@ -2518,6 +2519,17 @@ lrg_light_set_upload_sample (LrgLightSet                      *self,
 /* CPU evaluation and binding                                               */
 /* ------------------------------------------------------------------------ */
 
+/* the beam of @pl at a point whose light is @d away from it */
+static gfloat
+beam_towards (const PointLight *pl,
+              const gfloat     *d,
+              gfloat            dist)
+{
+    const gfloat dir[3] = { -d[0] / dist, -d[1] / dist, -d[2] / dist };
+
+    return lrg_light_set_beam_factor_private (pl->beam, pl->direction, pl->outer, dir);
+}
+
 void
 lrg_light_set_sample (LrgLightSet      *self,
                       const GrlVector3 *position,
@@ -2604,7 +2616,8 @@ lrg_light_set_sample (LrgLightSet      *self,
         f = f * f;
         /* 0.9.0: a spot light's cone, seen from the point */
         if (pl->spot && dist > 0.0001f)
-            f *= lrg_light_set_spot_factor (pl->inner, pl->outer,
+            f *= pl->beam != LRG_LIGHT_BEAM_ROUND ? beam_towards (pl, d, dist)
+                 : lrg_light_set_spot_factor (pl->inner, pl->outer,
                                             -(pl->direction[0] * d[0] + pl->direction[1] * d[1]
                                               + pl->direction[2] * d[2]) / dist);
         for (k = 0; k < 3; k++)
@@ -3101,6 +3114,45 @@ lrg_light_set_get_spot_light (LrgLightSet *self,
 }
 
 gfloat
+lrg_light_set_beam_factor_private (LrgLightBeam  beam,
+                                   const gfloat *spot,
+                                   gfloat        outer_degrees,
+                                   const gfloat *dir)
+{
+    const gfloat outer = cosf (outer_degrees * (gfloat)G_PI / 180.0f);
+    const gfloat ahead = dir[0] * spot[0] + dir[1] * spot[1] + dir[2] * spot[2];
+    gfloat       rx = -spot[2], rz = spot[0], n = sqrtf (rx * rx + rz * rz);
+    gfloat       h, v, deep, f, t;
+
+    /* LRG_LIGHT_SPOT_GLSL, line by line */
+    if (ahead <= outer || ahead <= 0.05f)
+        return 0.0f;
+    if (n > 1e-3f)
+    {
+        rx /= n;
+        rz /= n;
+    }
+    else
+    {
+        rx = 1.0f;
+        rz = 0.0f;
+    }
+    h = (dir[0] * rx + dir[2] * rz) / ahead;
+    v = (dir[0] * -rz * spot[1] + dir[1] * (rz * spot[0] - rx * spot[2]) + dir[2] * rx * spot[1]) / ahead;
+    deep = beam == LRG_LIGHT_BEAM_FULL ? expf (-60.0f * v * v) : expf (-14.0f * v * v);
+    f = 0.55f * expf (-3.2f * h * h) * deep + 0.45f * expf (-22.0f * h * h - 420.0f * (v + 0.035f) * (v + 0.035f));
+    if (beam != LRG_LIGHT_BEAM_FULL)
+    {
+        const gfloat edge = CLAMP (h * 0.27f, 0.0f, 0.05f);
+
+        t = CLAMP ((v - (edge + 0.012f)) / -0.024f, 0.0f, 1.0f);
+        f *= 0.12f + 0.88f * t * t * (3.0f - 2.0f * t);
+    }
+    t = CLAMP ((ahead - outer) / 0.15f, 0.0f, 1.0f);
+    return f * t * t * (3.0f - 2.0f * t);
+}
+
+gfloat
 lrg_light_set_spot_factor (gfloat inner_degrees,
                            gfloat outer_degrees,
                            gfloat cos_angle)
@@ -3394,6 +3446,20 @@ lrg_light_set_add_light_desc (LrgLightSet          *self,
     if (desc->cast_shadows)
         lrg_light_set_set_point_light_shadow (self, id, 1);
 
+    /* how a light component's spot spreads */
+    if (desc->kind == LRG_LIGHT3D_SPOT && desc->source != NULL && G_IS_OBJECT (desc->source))
+    {
+        GParamSpec *pspec = g_object_class_find_property (G_OBJECT_GET_CLASS (desc->source), "beam");
+
+        if (pspec != NULL && pspec->value_type == LRG_TYPE_LIGHT_BEAM)
+        {
+            LrgLightBeam beam = LRG_LIGHT_BEAM_ROUND;
+
+            g_object_get (desc->source, "beam", &beam, NULL);
+            lrg_light_set_set_light_beam (self, id, beam);
+        }
+    }
+
     /* a light component's own shadow bias */
     if (desc->source != NULL && G_IS_OBJECT (desc->source))
     {
@@ -3443,6 +3509,55 @@ lrg_light_set_get_light_mode (LrgLightSet *self,
 
     pl = light_at (self, light);
     return pl != NULL ? pl->mode : LRG_LIGHT_MODE_REALTIME;
+}
+
+GType
+lrg_light_beam_get_type (void)
+{
+    static gsize type_id = 0;
+
+    if (g_once_init_enter (&type_id))
+    {
+        static const GEnumValue values[] = {
+            { LRG_LIGHT_BEAM_ROUND, "LRG_LIGHT_BEAM_ROUND", "round" },
+            { LRG_LIGHT_BEAM_DIPPED, "LRG_LIGHT_BEAM_DIPPED", "dipped" },
+            { LRG_LIGHT_BEAM_FULL, "LRG_LIGHT_BEAM_FULL", "full" },
+            { 0, NULL, NULL }
+        };
+        GType t = g_enum_register_static (g_intern_static_string ("LrgLightBeam"), values);
+
+        g_once_init_leave (&type_id, t);
+    }
+    return (GType)type_id;
+}
+
+void
+lrg_light_set_set_light_beam (LrgLightSet  *self,
+                              guint         light,
+                              LrgLightBeam  beam)
+{
+    PointLight *pl;
+
+    g_return_if_fail (LRG_IS_LIGHT_SET (self));
+
+    pl = light_at (self, light);
+    g_return_if_fail (pl != NULL);
+    if (pl->beam == beam)
+        return;
+    pl->beam = beam;
+    self->lights_serial++;
+}
+
+LrgLightBeam
+lrg_light_set_get_light_beam (LrgLightSet *self,
+                              guint        light)
+{
+    PointLight *pl;
+
+    g_return_val_if_fail (LRG_IS_LIGHT_SET (self), LRG_LIGHT_BEAM_ROUND);
+
+    pl = light_at (self, light);
+    return pl != NULL ? pl->beam : LRG_LIGHT_BEAM_ROUND;
 }
 
 void

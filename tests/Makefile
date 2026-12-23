@@ -118,6 +118,7 @@ TEST_SOURCES := \
 	test-photoreal.c \
 	test-glass.c \
 	test-wet-weather.c \
+	test-lamps.c \
 	test-level-look.c \
 	test-shape.c \
 	test-broadphase.c \

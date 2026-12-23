@@ -138,7 +138,7 @@ G_BEGIN_DECLS
 	"                       vec3 rad, float sh, float thick) {\n" \
 	"    vec3 h = normalize(l + v);\n" \
 	"    float vh = max(dot(v, h), 0.0);\n" \
-	"    float fc = pow(1.0 - vh, 5.0);\n" \
+	"    float fc = pow(max(1.0 - vh, 0.0), 5.0);\n" \
 	"    float ndl = dot(n, l);\n" \
 	"    float nl = max(ndl, 0.0);\n" \
 	"    float nv = max(dot(n, v), 1e-4);\n" \

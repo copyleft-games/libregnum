@@ -172,6 +172,7 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-deformable-mesh.h \
 	src/world3d/components/lrg-deformable-component.h \
 	src/world3d/components/lrg-sculpt-component.h \
+	src/world3d/components/lrg-lamp-component.h \
 	src/world3d/components/lrg-destructible-terrain-component.h \
 	src/world3d/components/lrg-destructible-mesh-component.h \
 	src/ecs/lrg-component.h \
@@ -1167,6 +1168,7 @@ SOURCES := \
 	src/destruction/lrg-deformable-mesh.c \
 	src/world3d/components/lrg-deformable-component.c \
 	src/world3d/components/lrg-sculpt-component.c \
+	src/world3d/components/lrg-lamp-component.c \
 	src/world3d/components/lrg-sculpt-parts.c \
 	src/world3d/components/lrg-destructible-terrain-component.c \
 	src/world3d/components/lrg-destructible-mesh-component.c \

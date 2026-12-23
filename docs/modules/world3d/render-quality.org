@@ -89,13 +89,14 @@ lrg_render_quality_revert (quality, "motion-blur");
 | =tone-map= | none | aces | aces | aces | aces | agx | The curve that brings the light into what a screen shows; not used when the post stack has a tone map |
 | =sharpen= | 0 | 0 | 0.15 | 0.2 | 0.2 | 0.15 | How much is sharpened after temporal antialiasing |
 | =glass= | no | yes | yes | yes | yes | yes | Whether materials with a transmission are see-through ([[#glass][Glass]]); off, they are solid |
-| =glass-layers= | 8 | 2 | 4 | 8 | 12 | 16 | How many times in a frame the picture behind glass is taken anew; further glass does not show the glass behind it |
+| =glass-layers= | 8 | 2 | 4 | 8 | 12 | 16 | How many times in a frame the picture behind glass is taken anew: once for all, then for the nearest pieces; those further away do not show the glass behind them |
 | =wet-surfaces= | no | yes | yes | yes | yes | yes | Whether surfaces get wet and puddles stand on them under an [[file:../weather/wet-weather.org][LrgWetWeather]] |
 | =rain-ripples= | no | no | yes | yes | yes | yes | Whether drops draw rings on puddles |
 | =rain-beads= | no | no | yes | yes | yes | yes | Whether drops sit on and run down materials with =rain_drops= |
 | =rain-amount= | 1 | 0.4 | 0.7 | 1 | 1 | 1 | The share of the falling drops and splashes that is drawn |
 | =rain-cover-resolution= | 512 | 256 | 512 | 512 | 1024 | 1024 | Texels along one side of the map that says what stands under a roof; 0 lets it rain through everything, without splashes |
 | =rain-cover-interval= | 4 | 8 | 6 | 4 | 4 | 4 | Frames between two drawings of that map |
+| =light-streaks= | 0 | 0 | 0 | 0 | 0.05 | 0.05 | The streaks lamps leave in the lens; drawn with the bloom |
 
 As YAML a quality is a level's name, or a mapping with =level= and what differs from it. Names take dashes or underscores, choices are the names in the table. An unknown key or value is an error (=LRG_RENDER_QUALITY_ERROR=).
 
@@ -160,7 +161,7 @@ thin_walled: true                      # a pane; false: the surface of a solid b
 - It reflects what a black surface of its index of refraction would: the lights, the screen, probes and the environment, more at a flat angle. A thin wall does so on both of its sides.
 - A thin wall lets light straight through. A thick body bends it, turns the picture round like a lens where it is round, and absorbs light by =attenuation_color= and =attenuation_distance= over its thickness, which is taken from the bounds of the item.
 - Frosted glass blurs by the distance: what touches it is sharp.
-- It is drawn far to near with the blended surfaces. Before each piece the part of the picture behind it is copied, so glass shows through glass, up to =glass-layers= times; pieces of one mesh do not show each other. Give the panes of a car an entity each.
+- It is drawn far to near with the blended surfaces. Before each piece the part of the picture behind it is copied, so glass shows through glass, for the =glass-layers= nearest; pieces of one mesh do not show each other. Give the panes of a car an entity each.
 - It casts no shadow and leaves the depth of what is behind it, so a lens focuses through it; glass rougher than 0.35 is focused on itself.
 - Under temporal antialiasing it moves with what is behind it.
 

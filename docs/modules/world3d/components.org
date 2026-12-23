@@ -39,6 +39,7 @@ This page documents the built-in 3D components, which live in =src/world3d/compo
 | =LrgTerrainComponent=        | a .rterrain with foliage and a heightfield body (0.9.0 M7, [[file:../graphics/terrain-asset.org][terrain-asset]]) | TERRAIN |
 | =LrgFoliageComponent=        | standalone foliage layers (0.9.0 M7, [[file:../graphics/foliage.org][foliage]])       | (none: add it in the components list) |
 | =LrgWaterComponent=          | a .rwater plane, lake or river (0.9.0 M7, [[file:../graphics/water-body.org][water-body]]) | WATER |
+| =LrgLampComponent=           | one switch and colour for a lamp's light and glow (0.34)     | (none: =type: lamp3d=) |
 | =LrgSculptComponent=         | sculpts the entity's mesh while the game runs (0.34)      | (none: =type: sculpt3d=) |
 | =LrgParticleComponent=       | a .rparticles effect (0.9.0 M7, [[file:particle-component.org][particle-component]]) | (none: =type: particles=) |
 | =LrgAiComponent=             | a .rbt tree and/or .rfsm machine over a blackboard (0.9.0 M6, [[file:../ai/ai-component.org][ai-component]]) | (none: =type: ai=) |
@@ -1257,6 +1258,35 @@ g_object_unref (flag);
 #+end_src
 
 *Pitfalls:* the grid hangs from the entity origin (put the entity at the top of the pole, not its base); teleporting the entity drags the cloth along through its pins, call =lrg_cloth_component_reset()= to snap it; physics collision is one way (bodies do not feel the cloth).
+
+** LrgLampComponent
+:PROPERTIES:
+:CUSTOM_ID: lamp-component
+:END:
+Registry name =lamp3d=, since 0.34. What glows and what it lights are two things in a renderer: a material with an emission, and a light. This component on an entity keeps them together: it gives its colour and brightness to every =LrgLightComponent= and every glowing material on the entity and below it, down to the next lamp. Materials are replaced by instances of their own, so other things that share them stay dark.
+
+#+begin_src yaml
+- name: Headlights
+  visual: {kind: mesh_asset, asset: bulbs.shape.yaml, material: bulbs.rmat}   # with an emission
+  components:
+    - {type: lamp3d, props: {automatic: true, color-g: 0.90, color-b: 0.74, fade: 0.25}}
+  children:
+    - name: Beam
+      transform: {location: [1.9, 0.73, 0], rotation: [-0.022, -1.5708, 0]}
+      visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.4, range: 38, outer-angle: 50, cast_shadows: true}}
+#+end_src
+
+| Property | Default | |
+|----------+---------+-|
+| =on= | yes | the switch |
+| =automatic= | no | a lamp that is on only shines when the sky of the environment is darker than =darkness= (0.12) |
+| =color-r=, =color-g=, =color-b= | 1 | of the glow and of the light |
+| =brightness=, =glow= | 1 | times what the lights and the materials have by themselves |
+| =fade= | 0 | seconds until it is fully on or off |
+
+=lrg_lamp_component_new()=, =lrg_lamp_component_set_on()=, =lrg_lamp_component_get_on()=; =lrg_lamp_component_get_level()= is how bright it is now; =lrg_lamp_component_refresh()= looks for its lights and materials again after some were added.
+
+The =beam= of a spot light (=LrgLightComponent:beam=, =LrgLightBeam=) is =round=, =dipped= or =full=: the low beam of a headlight is wide and flat, with a sharp upper edge that climbs on the right, the high beam has no edge. Both stand upright however the lamp turns. =lrg_light_set_set_light_beam()= and =lrg_light_set_get_light_beam()= do it on a light set. The path tracer and the lightmap baker take every beam for a round one.
 
 ** LrgSculptComponent
 :PROPERTIES:

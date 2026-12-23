@@ -579,6 +579,7 @@
 #include "world3d/components/lrg-destructible-mesh-component.h"
 #include "world3d/components/lrg-deformable-component.h"
 #include "world3d/components/lrg-sculpt-component.h"
+#include "world3d/components/lrg-lamp-component.h"
 #include "world3d/components/lrg-destructible-terrain-component.h"
 
 /* Destructible environments (0.16) */
