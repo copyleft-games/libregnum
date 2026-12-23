@@ -1644,4 +1644,16 @@ typedef struct _LrgMmoDestructionReplica    LrgMmoDestructionReplica;
 typedef struct _LrgDebrisManager            LrgDebrisManager;
 typedef struct _LrgDestructionEffects       LrgDestructionEffects;
 
+/* Asset generation */
+typedef struct _LrgAssetLimits              LrgAssetLimits;
+typedef struct _LrgAssetProgress            LrgAssetProgress;
+typedef struct _LrgAssetCleanup             LrgAssetCleanup;
+typedef struct _LrgAssetRequest             LrgAssetRequest;
+typedef struct _LrgGeneratedAsset           LrgGeneratedAsset;
+typedef struct _LrgAssetGenerator           LrgAssetGenerator;
+typedef struct _LrgAssetGeneratorInterface  LrgAssetGeneratorInterface;
+typedef struct _LrgMockAssetGenerator       LrgMockAssetGenerator;
+typedef struct _LrgHttpAssetGenerator       LrgHttpAssetGenerator;
+typedef struct _LrgAiAssetGenerator         LrgAiAssetGenerator;
+
 G_END_DECLS

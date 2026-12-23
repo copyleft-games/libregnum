@@ -411,6 +411,15 @@ PUBLIC_HEADERS := \
 	src/procgen/lrg-procgen-noise.h \
 	src/procgen/lrg-procgen-dungeon.h \
 	src/procgen/lrg-procgen-structure.h \
+	src/generate/lrg-asset-generation.h \
+	src/generate/lrg-asset-validation.h \
+	src/generate/lrg-asset-cleanup.h \
+	src/generate/lrg-asset-request.h \
+	src/generate/lrg-generated-asset.h \
+	src/generate/lrg-asset-generator.h \
+	src/generate/lrg-mock-asset-generator.h \
+	src/generate/lrg-http-asset-generator.h \
+	src/generate/lrg-ai-asset-generator.h \
 	src/ai/lrg-blackboard.h \
 	src/ai/lrg-bt-node.h \
 	src/ai/lrg-bt-composite.h \
@@ -1345,6 +1354,16 @@ SOURCES := \
 	src/procgen/lrg-procgen-noise.c \
 	src/procgen/lrg-procgen-dungeon.c \
 	src/procgen/lrg-procgen-structure.c \
+	src/generate/lrg-asset-generation.c \
+	src/generate/lrg-asset-validation.c \
+	src/generate/lrg-asset-cleanup.c \
+	src/generate/lrg-asset-request.c \
+	src/generate/lrg-generated-asset.c \
+	src/generate/lrg-asset-generator.c \
+	src/generate/lrg-mock-asset-generator.c \
+	src/generate/lrg-http-asset-generator.c \
+	src/generate/lrg-ai-asset-generator.c \
+	src/generate/lrg-asset-http.c \
 	src/ai/lrg-blackboard.c \
 	src/ai/lrg-bt-node.c \
 	src/ai/lrg-bt-composite.c \
@@ -3318,6 +3337,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(wildcard src/world3d/components/*.h) \
 	src/core/lrg-asset-meta.h src/core/lrg-pack-writer.h src/core/lrg-asset-manager.h \
 	$(wildcard src/ai/*.h) \
+	$(filter-out %-private.h,$(wildcard src/generate/*.h)) \
 	src/graphics/lrg-light-set.h src/scene/lrg-material3d.h src/postprocess/lrg-post-processor.h src/postprocess/lrg-post-effect.h src/postprocess/effects/lrg-blur.h \
 	src/pathfinding/lrg-nav-bake.h src/pathfinding/lrg-nav-agent.h src/ai/lrg-bt-asset.h src/ai/lrg-logic-machine.h src/particles/lrg-particle-asset.h src/particles/lrg-particle-ribbon-renderer.h src/particles/lrg-particle-mesh-renderer.h src/particles/lrg-gpu-particles.h src/core/lrg-color-gradient.h src/weather/lrg-weather-asset.h src/graphics/lrg-terrain-asset.h src/graphics/lrg-terrain-brush.h src/graphics/lrg-foliage.h src/graphics/lrg-water-body.h src/audio/lrg-mixer-asset.h src/tilemap/lrg-rule-tile.h src/atlas/lrg-sprite-animation.h src/world3d/components/lrg-nav-agent-component.h src/world3d/components/lrg-ai-component.h src/world3d/components/lrg-particle-component.h src/world3d/components/lrg-terrain-component.h src/world3d/components/lrg-foliage-component.h src/world3d/components/lrg-water-component.h \
 	src/tilemap/lrg-tiled-map.h $(wildcard src/worldui/*.h) src/pathfinding/lrg-actor-mover.h $(wildcard src/stage/*.h) src/graphics/lrg-beam.h $(filter-out %-private.h,$(wildcard src/remote/*.h)) src/atlas/lrg-sprite-sheet-builder.h \
