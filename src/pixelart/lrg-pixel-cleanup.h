@@ -146,7 +146,8 @@ LrgPixelGrid *lrg_pixel_detect_grid (GrlImage *image,
  *
  * Reduces an image to one pixel per grid cell.
  *
- * Returns: (transfer full): an image of @grid's columns x rows
+ * Returns: (transfer full) (nullable): an image of @grid's columns x rows,
+ *   or %NULL when the grid has more cells than the image has pixels
  *
  * Since: 0.34
  */
@@ -359,11 +360,13 @@ GType lrg_pixel_cleanup_flags_get_type (void) G_GNUC_CONST;
  * @flags: further steps
  *
  * The usual way from a generated image to a sprite: detects the grid (up to
- * 64 pixels) and snaps to it with moving grid lines and majority votes,
+ * 256 pixels) and snaps to it with moving grid lines and majority votes,
  * removes the background, reduces the colours with k-means, and cleans up
- * pixels.  An image without a grid keeps its size.
+ * pixels.  An image without a grid keeps its size.  Fewer than @max_colors
+ * are used when the rest would only be shades of the same colours.
  *
- * Returns: (transfer full): the cleaned image
+ * Returns: (transfer full) (nullable): the cleaned image, or %NULL when
+ *   @image has no pixels
  *
  * Since: 0.34
  */

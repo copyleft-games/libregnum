@@ -19,7 +19,7 @@ if (grid != NULL)       /* size 11.29, 48 x 48 art pixels, confidence 0.55 */
 	sprite = lrg_pixel_snap_to_grid (image, grid, LRG_PIXEL_VOTE_MAJORITY, TRUE);
 #+end_src
 
-=lrg_pixel_detect_grid()= looks at how much the picture changes at each column and row.  An exact enlargement is found first and loses nothing.  Otherwise every size, fractional ones included, is scored by the share of the changes near its lines less the share expected by chance.  It returns =NULL= for photos, noise and art at its real size, tile maps with detailed tiles included.  Images under about a hundred pixels must be clearer to be accepted.
+=lrg_pixel_detect_grid()= looks at how much the picture changes at each column and row.  An exact enlargement is found first and loses nothing.  An edge that a blur or smooth scaling has spread over several pixels counts as one edge in its middle.  Otherwise every size, fractional ones included, is scored by the share of the changes near its lines less the share expected by chance.  It returns =NULL= for photos, noise and art at its real size, tile maps with detailed tiles included.  Images under about a hundred pixels must be clearer to be accepted.
 
 =lrg_pixel_snap_to_grid()= takes one colour per cell (=LrgPixelVote=: majority, median or centre), leaving out the cell's borders.  With =adaptive= each grid line moves to a strong edge near it.  =lrg_pixel_grid_new()= describes a grid you know; =lrg_pixel_grid_copy()= and =lrg_pixel_grid_free()=.
 
@@ -48,4 +48,4 @@ To reduce colours use =lrg_palette_new_from_image()= and =lrg_palette_remap_imag
 :PROPERTIES:
 :CUSTOM_ID: cleanup-limits
 :END:
-Art pixels are taken to be square.  Art enlarged with smooth (bilinear or bicubic) scaling only, without a flat part in each cell, has no edges to find and gives =NULL=; so does very strong noise.  Plain tiles of one colour each cannot be told from enlarged pixels: for art known to be at its real size call the single steps instead of =lrg_pixel_cleanup()=.  Uneven step lengths in a line (1, 3, 1, 2) are not evened out: which pixel is wrong is a matter of taste.
+Art pixels are taken to be square.  Purely smooth (bilinear) enlargements, without a flat part in each cell, are found up to about 13 times; larger ones may give =NULL=, and so does very strong noise.  Plain tiles of one colour each cannot be told from enlarged pixels: for art known to be at its real size call the single steps instead of =lrg_pixel_cleanup()=.  Uneven step lengths in a line (1, 3, 1, 2) are not evened out: which pixel is wrong is a matter of taste.

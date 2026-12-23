@@ -271,6 +271,72 @@ test_fake_grid (void)
 	}
 }
 
+/* a small sprite has few edges, and a blur spreads each over several pixels */
+static void
+test_blurred_grid (void)
+{
+	static const gdouble scales[] = { 4.0, 5.5, 7.7, 9.3, 12.4 };
+	g_autoptr(GrlImage) sprite = make_sprite (32);
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (scales); i++)
+	{
+		gint blur;
+
+		for (blur = 1; blur <= 6; blur++)
+		{
+			g_autoptr(GrlImage) big = fake (sprite, scales[i], 0.0, blur, 9, 0.0);
+			g_autoptr(LrgPixelGrid) grid = lrg_pixel_detect_grid (big, 64);
+			g_autoptr(GrlImage) small = NULL;
+
+			g_test_message ("scale %.2f, blur %d", scales[i], blur);
+			g_assert_nonnull (grid);
+			g_assert_cmpfloat_with_epsilon (grid->size, scales[i], 0.08);
+			small = lrg_pixel_snap_to_grid (big, grid, LRG_PIXEL_VOTE_MAJORITY, TRUE);
+			g_assert_cmpfloat (recovered (sprite, small, 24), >=, scales[i] < 7.0 ? 0.85 : 0.99);
+		}
+	}
+}
+
+/* smooth scaling leaves no flat part in a cell at all */
+static void
+test_bilinear_grid (void)
+{
+	g_autoptr(GrlImage) sprite = make_sprite (32);
+	const guint8 *from = grl_image_get_pixels (sprite, NULL);
+	gint scale;
+
+	for (scale = 4; scale <= 13; scale += 3)
+	{
+		gint n = 32 * scale;
+		g_autofree guint8 *px = g_malloc ((gsize) n * n * 4);
+		g_autoptr(GrlImage) big = NULL;
+		g_autoptr(LrgPixelGrid) grid = NULL;
+		gint i;
+
+		for (i = 0; i < n * n * 4; i++)
+		{
+			gdouble x = (i / 4 % n + 0.5) / scale - 0.5;
+			gdouble y = (i / 4 / n + 0.5) / scale - 0.5;
+			gint x0 = (gint) floor (x);
+			gint y0 = (gint) floor (y);
+			gdouble v = 0.0;
+			gint k;
+
+			for (k = 0; k < 4; k++)
+				v += from[(CLAMP (y0 + k / 2, 0, 31) * 32 + CLAMP (x0 + k % 2, 0, 31)) * 4 + i % 4]
+				     * (k % 2 != 0 ? x - x0 : 1.0 - x + x0) * (k / 2 != 0 ? y - y0 : 1.0 - y + y0);
+			px[i] = (guint8) (v + 0.5);
+		}
+		big = grl_image_new_from_pixels (n, n, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, px);
+		grid = lrg_pixel_detect_grid (big, 64);
+		g_test_message ("bilinear x%d", scale);
+		g_assert_nonnull (grid);
+		g_assert_cmpfloat_with_epsilon (grid->size, scale, 0.08);
+		g_assert_cmpint (grid->columns, ==, 32);
+	}
+}
+
 static void
 test_large_grid (void)
 {
@@ -605,6 +671,15 @@ test_pipeline (void)
 	for (i = 0; i < 48 * 43; i++)
 		wrong += (a[i * 4] == 200 && a[i * 4 + 1] == 200) != (b[i * 4 + 3] == 0);
 	g_assert_cmpint (wrong, ==, 0);
+
+	/* entries to spare are not spent on the noise: the sprite has eight
+	 * colours, one of them the background */
+	g_clear_object (&clean);
+	g_clear_object (&palette);
+	clean = lrg_pixel_cleanup (big, 24, LRG_PIXEL_CLEANUP_NONE);
+	palette = lrg_palette_new_from_image (clean, 256, LRG_PALETTE_EXTRACTION_MEDIAN_CUT);
+	g_assert_cmpuint (lrg_palette_get_n_colors (palette), >=, 8);
+	g_assert_cmpuint (lrg_palette_get_n_colors (palette), <=, 10);
 }
 
 int
@@ -614,6 +689,8 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/pixel-cleanup/exact-grid", test_exact_grid);
 	g_test_add_func ("/pixel-cleanup/fake-grid", test_fake_grid);
+	g_test_add_func ("/pixel-cleanup/blurred-grid", test_blurred_grid);
+	g_test_add_func ("/pixel-cleanup/bilinear-grid", test_bilinear_grid);
 	g_test_add_func ("/pixel-cleanup/large-grid", test_large_grid);
 	g_test_add_func ("/pixel-cleanup/no-grid", test_no_grid);
 	g_test_add_func ("/pixel-cleanup/native-tiles", test_native_tiles);

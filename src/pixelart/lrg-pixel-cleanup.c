@@ -157,6 +157,109 @@ edge_profile (const guint8 *px,
 	return profile;
 }
 
+/* An edge as wide as a blur made it */
+typedef struct
+{
+	gdouble at;         /* its middle: the border between pixels AT - 1 and AT */
+	gint    height;     /* how different its two sides are */
+} Edge;
+
+/*
+ * The edges along one line of N pixels, STEP bytes apart; returns how many
+ * were put in EDGES (at most N).  Smooth scaling turns the border of a cell
+ * into several small steps the same way; they are one edge again here, in
+ * the middle of the steps.
+ */
+static gint
+find_edges (const guint8 *px,
+            gint          n,
+            gsize         step,
+            Edge         *edges)
+{
+	gint count = 0;
+	gint i = 1;
+
+	while (i < n)
+	{
+		const guint8 *from = px + (gsize) (i - 1) * step;
+		gint way[4] = { 0, 0, 0, 0 };
+		gdouble weight = 0.0;
+		gdouble sum = 0.0;
+		gint peak = 0;
+		gint last = 0;
+		gint first = i;
+		gint height;
+
+		for (; i < n && i - first < 40; i++)
+		{
+			const guint8 *p = px + (gsize) (i - 1) * step;
+			const guint8 *q = p + step;
+			gint size = pixel_step (p, q);
+			gint along = 0;
+			guint c;
+
+			for (c = 0; c < 4; c++)
+				along += way[c] * ((gint) q[c] - p[c]);
+			/* flat, turning back, or rising again after the edge had passed */
+			if (size < 6 || (i > first && along <= 0)
+			    || (last * 5 < peak * 3 && size * 2 > last * 3))
+				break;
+			for (c = 0; c < 4; c++)
+				way[c] += (gint) q[c] - p[c];
+			sum += (gdouble) i * size;
+			weight += size;
+			peak = MAX (peak, size);
+			last = size;
+		}
+		if (i == first)
+		{
+			i++;
+			continue;
+		}
+		height = pixel_step (from, px + (gsize) (i - 1) * step);
+		if (height <= 36)
+			continue;
+		edges[count].at = sum / weight;
+		edges[count++].height = height;
+	}
+	return count;
+}
+
+/* edge_profile() of the edges find_edges() sees */
+static gdouble *
+blurred_profile (const guint8 *px,
+                 gint          w,
+                 gint          h,
+                 gboolean      vertical,
+                 gdouble      *total)
+{
+	gint n = vertical ? h : w;
+	gint m = vertical ? w : h;
+	gsize step = vertical ? (gsize) w * 4 : 4;
+	gsize across = vertical ? 4 : (gsize) w * 4;
+	gdouble *profile = g_new0 (gdouble, (gsize) n + 1);
+	g_autofree Edge *edges = g_new (Edge, n);
+	gint k;
+
+	*total = 0.0;
+	for (k = 0; k < m; k++)
+	{
+		gint count = find_edges (px + (gsize) k * across, n, step, edges);
+		gint i;
+
+		for (i = 0; i < count; i++)
+		{
+			gint at = (gint) edges[i].at;
+			gdouble part = edges[i].at - at;
+
+			profile[at] += edges[i].height * (1.0 - part);
+			profile[at + 1] += edges[i].height * part;
+			*total += edges[i].height;
+		}
+	}
+	return profile;
+}
+
 /* the share of the edges on lines OFFSET, OFFSET + SIZE, ..., at the best
  * whole offset */
 static gdouble
@@ -408,11 +511,13 @@ cells_have_detail (const guint8 *px,
                    gint          h,
                    gdouble       size,
                    gdouble       offset_x,
-                   gdouble       offset_y)
+                   gdouble       offset_y,
+                   gboolean      blurred)
 {
 	gdouble margin = MAX (size * 0.25, 1.0);
 	guint64 pairs[2] = { 0, 0 };        /* all, and inside the cells */
 	guint64 strong[2] = { 0, 0 };
+	g_autofree Edge *edges = g_new (Edge, MAX (w, h));
 	guint axis;
 
 	for (axis = 0; axis < 2; axis++)
@@ -421,81 +526,63 @@ cells_have_detail (const guint8 *px,
 		gint m = axis == 0 ? h : w;
 		gsize step = axis == 0 ? 4 : (gsize) w * 4;
 		gsize across = axis == 0 ? (gsize) w * 4 : 4;
+		gdouble offset = axis == 0 ? offset_x : offset_y;
 		gint i;
 		gint k;
 
+#define INSIDE(at) (fabs (((at) - offset) / size - floor (((at) - offset) / size + 0.5)) * size >= margin)
 		for (i = 1; i < n; i++)
 		{
-			gdouble at = (i - (axis == 0 ? offset_x : offset_y)) / size;
-			gboolean inside = fabs (at - floor (at + 0.5)) * size >= margin;
-			guint64 count = 0;
-
-			for (k = 0; k < m; k++)
-			{
-				const guint8 *b = px + (gsize) i * step + (gsize) k * across;
-
-				/* twice what compression noise reaches */
-				count += pixel_step (b - step, b) > 72;
-			}
 			pairs[0] += (guint64) m;
-			strong[0] += count;
-			if (inside)
+			pairs[1] += INSIDE (i) ? (guint64) m : 0;
+		}
+		for (k = 0; k < m; k++)
+		{
+			const guint8 *line = px + (gsize) k * across;
+			gint count = 0;
+
+			if (blurred)
+				count = find_edges (line, n, step, edges);
+			else
+				for (i = 1; i < n; i++)
+				{
+					edges[count].at = i;
+					edges[count++].height = pixel_step (line + (gsize) (i - 1) * step,
+					                                    line + (gsize) i * step);
+				}
+			for (i = 0; i < count; i++)
 			{
-				pairs[1] += (guint64) m;
-				strong[1] += count;
+				/* twice what compression noise reaches */
+				if (edges[i].height <= 72)
+					continue;
+				strong[0]++;
+				strong[1] += INSIDE (edges[i].at);
 			}
 		}
+#undef INSIDE
 	}
 	return pairs[1] > 0
 	       && (gdouble) strong[1] / pairs[1] > 0.5 * (gdouble) strong[0] / pairs[0];
 }
 
-LrgPixelGrid *
-lrg_pixel_detect_grid (GrlImage *image,
-                       gint      max_size)
+/* the grid that explains the edge profiles best, or NULL */
+static LrgPixelGrid *
+search_grid (const gdouble *px_x,
+             const gdouble *px_y,
+             gint           w,
+             gint           h,
+             gint           max_size)
 {
-	g_autofree gdouble *px_x = NULL;
-	g_autofree gdouble *px_y = NULL;
-	LrgPixelGrid *grid = NULL;
+	LrgPixelGrid *grid;
 	Search sx;
 	Search sy;
-	guint8 *px;
-	gdouble total_x;
-	gdouble total_y;
 	gdouble size = 0.0;
 	gdouble ox = 0.0;
 	gdouble oy = 0.0;
 	gdouble score;
 	gdouble coverage = 0.0;
 	gdouble limit;
-	gint w;
-	gint h;
 	gint s;
-
-	g_return_val_if_fail (GRL_IS_IMAGE (image), NULL);
-
-	if (!open_image (image, &px, &w, &h))
-		return NULL;
-	max_size = MIN (CLAMP (max_size, 2, 256), MAX (w, h) / 2);
-	px_x = edge_profile (px, w, h, FALSE, &total_x);
-	px_y = edge_profile (px, w, h, TRUE, &total_y);
-	if (total_x + total_y <= 0.0)
-		return NULL;
-
-	/* clean enlargements: every edge on the grid; the largest such grid
-	 * loses nothing */
-	for (s = max_size; s >= 2; s--)
-	{
-		gint ix;
-		gint iy;
-
-		if (exact_coverage (px_x, w, total_x, s, &ix) >= 0.998
-		    && exact_coverage (px_y, h, total_y, s, &iy) >= 0.998)
-		{
-			grid = lrg_pixel_grid_new (s, ix, iy, w, h);
-			return grid;
-		}
-	}
 
 	limit = MIN ((gdouble) max_size, MIN (w, h) / 3.0);
 	if (limit < 3.0)
@@ -545,11 +632,69 @@ lrg_pixel_detect_grid (GrlImage *image,
 	/* by chance a short profile fits some grid quite well */
 	if (score < MAX (0.22, 5.0 / sqrt (MIN (MAX (w, h), 1024))))
 		return NULL;
-	if (cells_have_detail (px, w, h, size, ox, oy))
-		return NULL;
 	grid = lrg_pixel_grid_new (size, ox, oy, w, h);
 	grid->confidence = MIN (score, 1.0);
 	return grid;
+}
+
+LrgPixelGrid *
+lrg_pixel_detect_grid (GrlImage *image,
+                       gint      max_size)
+{
+	g_autofree gdouble *px_x = NULL;
+	g_autofree gdouble *px_y = NULL;
+	g_autofree gdouble *smooth_x = NULL;
+	g_autofree gdouble *smooth_y = NULL;
+	LrgPixelGrid *grid = NULL;
+	guint8 *px;
+	gdouble total_x;
+	gdouble total_y;
+	gint blurred;
+	gint w;
+	gint h;
+	gint s;
+
+	g_return_val_if_fail (GRL_IS_IMAGE (image), NULL);
+
+	if (!open_image (image, &px, &w, &h))
+		return NULL;
+	max_size = MIN (CLAMP (max_size, 2, 256), MAX (w, h) / 2);
+	px_x = edge_profile (px, w, h, FALSE, &total_x);
+	px_y = edge_profile (px, w, h, TRUE, &total_y);
+	if (total_x + total_y <= 0.0)
+		return NULL;
+
+	/* clean enlargements: every edge on the grid; the largest such grid
+	 * loses nothing */
+	for (s = max_size; s >= 2; s--)
+	{
+		gint ix;
+		gint iy;
+
+		if (exact_coverage (px_x, w, total_x, s, &ix) >= 0.998
+		    && exact_coverage (px_y, h, total_y, s, &iy) >= 0.998)
+		{
+			grid = lrg_pixel_grid_new (s, ix, iy, w, h);
+			return grid;
+		}
+	}
+
+	/* the edges that smooth scaling has spread, put together again; or else
+	 * every step by itself */
+	for (blurred = 1; blurred >= 0; blurred--)
+	{
+		if (blurred)
+		{
+			smooth_x = blurred_profile (px, w, h, FALSE, &total_x);
+			smooth_y = blurred_profile (px, w, h, TRUE, &total_y);
+		}
+		grid = search_grid (blurred ? smooth_x : px_x, blurred ? smooth_y : px_y, w, h, max_size);
+		if (grid != NULL && !cells_have_detail (px, w, h, grid->size, grid->offset_x,
+		                                        grid->offset_y, blurred))
+			return grid;
+		g_clear_pointer (&grid, lrg_pixel_grid_free);
+	}
+	return NULL;
 }
 
 /* the N + 1 borders of the cells along one side */
@@ -818,8 +963,8 @@ lrg_pixel_snap_to_grid (GrlImage           *image,
 		return NULL;
 	if (adaptive)
 	{
-		profile_x = edge_profile (px, w, h, FALSE, &total);
-		profile_y = edge_profile (px, w, h, TRUE, &total);
+		profile_x = blurred_profile (px, w, h, FALSE, &total);
+		profile_y = blurred_profile (px, w, h, TRUE, &total);
 	}
 	xs = grid_lines (grid, grid->offset_x, grid->columns, w, profile_x);
 	ys = grid_lines (grid, grid->offset_y, grid->rows, h, profile_y);
@@ -1586,6 +1731,50 @@ lrg_pixel_pad (GrlImage *image,
 	return _lrg_pixel_image_take (w + 2 * pixels, h + 2 * pixels, out);
 }
 
+/*
+ * Noise leaves many shades of each colour, and an extraction that has
+ * entries to spare spends them on those: one flat area comes back mottled.
+ * When the image had more colours than the palette, entries that look the
+ * same become one.
+ */
+static void
+merge_shades (LrgPalette *palette,
+              GrlImage   *image)
+{
+	g_autoptr(GHashTable) colors = g_hash_table_new (NULL, NULL);
+	guint n = lrg_palette_get_n_colors (palette);
+	guint8 *px;
+	gint w;
+	gint h;
+	gsize i;
+	guint k;
+
+	if (!open_image (image, &px, &w, &h))
+		return;
+	for (i = 0; i < (gsize) w * h && g_hash_table_size (colors) <= n; i++)
+		if (px[i * 4 + 3] != 0)
+			g_hash_table_add (colors, GUINT_TO_POINTER (_lrg_pixel_get (px + i * 4)));
+	if (g_hash_table_size (colors) <= n)
+		return;
+	for (k = 1; k < lrg_palette_get_n_colors (palette); k++)
+	{
+		GrlColor a;
+		guint q;
+
+		lrg_palette_get_color (palette, k, &a);
+		for (q = 0; q < k; q++)
+		{
+			GrlColor b;
+
+			lrg_palette_get_color (palette, q, &b);
+			if (_lrg_pixel_distance (&a.r, &b.r) >= 0.035f)
+				continue;
+			lrg_palette_remove_color (palette, k--);
+			break;
+		}
+	}
+}
+
 GrlImage *
 lrg_pixel_cleanup (GrlImage             *image,
                    guint                 max_colors,
@@ -1611,6 +1800,7 @@ lrg_pixel_cleanup (GrlImage             *image,
 		g_autoptr(LrgPalette) palette =
 			lrg_palette_new_from_image (out, max_colors, LRG_PALETTE_EXTRACTION_KMEANS);
 
+		merge_shades (palette, out);
 		lrg_palette_remap_image (palette, out, LRG_PIXEL_DITHER_NONE, 0.0f);
 	}
 	if ((flags & LRG_PIXEL_CLEANUP_ORPHANS) != 0)
