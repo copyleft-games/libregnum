@@ -39,6 +39,8 @@ struct _LrgWorld3DFrameRenderer
 	LrgFrameDof          run_dof;
 	LrgPhotoDepthTarget *depth_target;   /* LRG_FRAME_DOF_POST */
 	RenderTexture2D      target;
+	RenderTexture2D      float_target;   /* made when first needed */
+	gboolean             float_failed;   /* there is no such target here */
 };
 
 static void frame_renderer_iface_init (LrgFrameRendererInterface *iface);
@@ -91,6 +93,13 @@ free_targets (LrgWorld3DFrameRenderer *self)
 			UnloadRenderTexture (self->target);
 		self->target.id = 0;
 	}
+	if (self->float_target.id != 0)
+	{
+		if (IsWindowReady ())
+			UnloadRenderTexture (self->float_target);
+		self->float_target.id = 0;
+	}
+	self->float_failed = FALSE;
 	self->width = self->height = 0;
 }
 
@@ -118,7 +127,9 @@ frame_renderer_begin (LrgFrameRenderer  *iface,
 		                     "No window: drawing with LrgWorld3DRenderer needs a GL context (a hidden window will do)");
 		return FALSE;
 	}
-	if (w > MAX_TARGET || h > MAX_TARGET)
+	/* raylib reads back less than 2 GB (and hands out an empty buffer for
+	 * more, which GL would write past): count in half-float pixels */
+	if (w > MAX_TARGET || h > MAX_TARGET || (gint64) w * (gint64) h * 8 >= (gint64) G_MAXINT)
 	{
 		g_set_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RENDER,
 		             "%d x %d pixels with %u x supersampling is larger than a render target can be",
@@ -190,21 +201,52 @@ draw_with_photo_dof (LrgWorld3DFrameRenderer *self,
 	return drawn;
 }
 
+/*
+ * The half-float target, in which colours brighter than white survive until
+ * they are averaged; NULL where the driver has none or cannot read it back.
+ */
+static RenderTexture2D *
+get_float_target (LrgWorld3DFrameRenderer *self)
+{
+	gint w = self->width * (gint) self->factor, h = self->height * (gint) self->factor;
+	gint gl = rlGetVersion ();
+
+	if (self->float_target.id != 0)
+		return &self->float_target;
+	if (self->float_failed)
+		return NULL;
+	/* GLES reads every texture back as 8-bit */
+	if (gl == RL_OPENGL_33 || gl == RL_OPENGL_43)
+	{
+		self->float_target = LoadRenderTextureEx (w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
+		if (self->float_target.id != 0 && self->float_target.texture.id != 0 &&
+		    rlFramebufferComplete (self->float_target.id))
+			return &self->float_target;
+		if (self->float_target.id != 0 || self->float_target.texture.id != 0)
+			UnloadRenderTexture (self->float_target);
+		self->float_target.id = 0;
+	}
+	self->float_failed = TRUE;
+	return NULL;
+}
+
 /* Averages the target down into @out: linear light, rows from the top. */
 static gboolean
 read_target (LrgWorld3DFrameRenderer *self,
+             const RenderTexture2D   *target,
              gfloat                   gain,
              LrgHdrImage             *out)
 {
-	const gfloat *to_linear = lrg_cinematic_srgb_table ();
+	gboolean      wide = (target->texture.format == PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
+	const gfloat *to_linear = wide ? lrg_cinematic_half_table () : lrg_cinematic_srgb_table ();
 	gint          f = (gint) self->factor;
 	gint          tw = self->width * f, th = self->height * f;
 	gfloat        scale = gain / (gfloat) (f * f);
 	gfloat       *dst = lrg_hdr_image_get_data (out, NULL);
-	guint8       *pixels;
+	gpointer      pixels;
 	gint          x, y, i, j;
 
-	pixels = rlReadTexturePixels (self->target.texture.id, tw, th, self->target.texture.format);
+	pixels = rlReadTexturePixels (target->texture.id, tw, th, target->texture.format);
 	if (pixels == NULL)
 		return FALSE;
 	for (y = 0; y < self->height; y++)
@@ -216,13 +258,29 @@ read_target (LrgWorld3DFrameRenderer *self,
 			for (j = 0; j < f; j++)
 			{
 				/* GL's first row is the bottom one */
-				const guint8 *p = pixels + (gsize) 4 * ((gsize) (th - 1 - (y * f + j)) * (gsize) tw + (gsize) (x * f));
+				const gsize at = (gsize) 4 * ((gsize) (th - 1 - (y * f + j)) * (gsize) tw + (gsize) (x * f));
 
-				for (i = 0; i < f; i++, p += 4)
+				if (wide)
 				{
-					r += to_linear[p[0]];
-					g += to_linear[p[1]];
-					b += to_linear[p[2]];
+					const guint16 *p = (const guint16 *) pixels + at;
+
+					for (i = 0; i < f; i++, p += 4)
+					{
+						r += to_linear[p[0]];
+						g += to_linear[p[1]];
+						b += to_linear[p[2]];
+					}
+				}
+				else
+				{
+					const guint8 *p = (const guint8 *) pixels + at;
+
+					for (i = 0; i < f; i++, p += 4)
+					{
+						r += to_linear[p[0]];
+						g += to_linear[p[1]];
+						b += to_linear[p[2]];
+					}
 				}
 			}
 			*dst++ = r * scale;
@@ -245,6 +303,7 @@ frame_renderer_render (LrgFrameRenderer      *iface,
 	LrgWorld3DFrameRenderer *self = LRG_WORLD3D_FRAME_RENDERER (iface);
 	LrgWorld3DView           view;
 	LrgCameraShot            large;
+	RenderTexture2D         *target = &self->target;
 	gboolean                 lens = (self->run_dof == LRG_FRAME_DOF_LENS);
 	gboolean                 drawn;
 
@@ -272,7 +331,15 @@ frame_renderer_render (LrgFrameRenderer      *iface,
 	}
 	else
 	{
-		BeginTextureMode (self->target);
+		/* What is only shown as it is needs no more than 8 bits; what is
+		 * averaged or exposed must not have been clipped before */
+		if (sample->count > 1 || self->factor > 1 || shot->exposure != 0.0f)
+		{
+			target = get_float_target (self);
+			if (target == NULL)
+				target = &self->target;
+		}
+		BeginTextureMode (*target);
 		ClearBackground (BLACK);
 		drawn = lrg_world3d_renderer_render_view (self->renderer, world, &view);
 		EndTextureMode ();
@@ -283,7 +350,7 @@ frame_renderer_render (LrgFrameRenderer      *iface,
 		                     "The world could not be drawn (a headless renderer, or a shader that did not compile)");
 		return FALSE;
 	}
-	if (!read_target (self, exp2f (shot->exposure), out))
+	if (!read_target (self, target, exp2f (shot->exposure), out))
 	{
 		g_set_error_literal (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RENDER,
 		                     "The picture could not be read back");

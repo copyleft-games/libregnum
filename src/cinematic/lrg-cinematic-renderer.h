@@ -70,7 +70,8 @@ GQuark lrg_cinematic_error_quark (void);
  *   other settings, or are of unknown origin
  * @LRG_CINEMATIC_ERROR_AUDIO: a sound of the sequence could not be found or
  *   read
- * @LRG_CINEMATIC_ERROR_FORMAT: no exporter for a file name
+ * @LRG_CINEMATIC_ERROR_FORMAT: no exporter for a file name, or a pattern
+ *   that is not a file name with one frame number
  *
  * Error codes of the #LRG_CINEMATIC_ERROR domain.  Exporter failures keep
  * their own domain; a cancelled render is %G_IO_ERROR_CANCELLED.
@@ -295,22 +296,25 @@ gboolean lrg_cinematic_renderer_render (LrgCinematicRenderer  *self,
  * lrg_cinematic_renderer_render_images:
  * @self: an #LrgCinematicRenderer
  * @dir: (type filename): the directory, created when missing
- * @pattern: a printf pattern for the frame number without extension, such
- *   as "frame_%05d"
+ * @pattern: the file name without extension, with one printf place for the
+ *   frame number, such as "frame_%05d"
  * @format: the image format
  * @resume: whether to keep the frames that are already there
  * @cancellable: (nullable): stops the render between pictures
  * @error: return location for a #GError
  *
  * Films the range as one image per frame, numbered by their place in the
- * whole sequence.
+ * whole sequence.  Without @resume, pictures of the range that are already
+ * there are deleted and drawn anew.
  *
  * With @resume, frames that exist and can be read are not drawn again,
- * except the last one written, which an interruption may have cut short.
- * The directory remembers the settings (%LRG_CINEMATIC_STAMP_NAME: size, frame
- * rate, samples, the sequence, the look, the renderer's properties); frames
- * made with others fail with %LRG_CINEMATIC_ERROR_RESUME instead of being
- * mixed in.  Changes to the world or its assets cannot be noticed.
+ * except the last one written, which an interruption may have cut short,
+ * and those older than the settings file, which another film left behind.
+ * The directory remembers the settings (%LRG_CINEMATIC_STAMP_NAME: size,
+ * frame rate, samples, the sequence, the look, the properties of the frame
+ * renderer and of the objects it holds); frames made with others fail with
+ * %LRG_CINEMATIC_ERROR_RESUME instead of being mixed in.  Changes to the
+ * world or its assets cannot be noticed.
  *
  * Returns: %TRUE when every frame of the range is there
  */
@@ -344,11 +348,12 @@ gboolean lrg_cinematic_renderer_render_file (LrgCinematicRenderer  *self,
 /**
  * lrg_cinematic_renderer_render_still:
  * @self: an #LrgCinematicRenderer
- * @frame: a frame number of the whole sequence
+ * @frame: a frame number of the whole sequence, whatever the range
  * @error: return location for a #GError
  *
  * Draws one frame, exactly as a render of everything would.  The world is
- * stepped there from the start of the sequence.
+ * stepped there from the start of the sequence.  A frame after the last
+ * one is %LRG_CINEMATIC_ERROR_RANGE.
  *
  * Returns: (transfer full) (nullable): the picture
  */
@@ -419,7 +424,8 @@ gboolean lrg_cinematic_renderer_step (LrgCinematicRenderer  *self,
  * @error: return location for a #GError
  *
  * Ends a render, finished or not: closes the exporter, gives the world its
- * camera back.
+ * camera back.  Called from a signal handler it stops the render, which
+ * then fails with %G_IO_ERROR_CANCELLED.
  *
  * Returns: %FALSE when the exporter failed to finish
  */

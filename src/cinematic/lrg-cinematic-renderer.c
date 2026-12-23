@@ -79,6 +79,7 @@ struct _LrgCinematicRenderer
 	LrgHdrImage     *sample;
 	gfloat          *sum;
 	GArray          *lent;           /* Lent */
+	LrgCamera       *given_camera;   /* the active camera the game had set */
 	guint            first;
 	guint            total;
 	guint            next;           /* frame number */
@@ -140,6 +141,37 @@ lrg_cinematic_srgb_table (void)
 			gdouble v = (gdouble) i / 255.0;
 
 			table[i] = (gfloat) ((v <= 0.04045) ? v / 12.92 : pow ((v + 0.055) / 1.055, 2.4));
+		}
+		g_once_init_leave (&ready, 1);
+	}
+	return table;
+}
+
+const gfloat *
+lrg_cinematic_half_table (void)
+{
+	static gsize   ready = 0;
+	static gfloat *table = NULL;
+
+	if (g_once_init_enter (&ready))
+	{
+		guint i;
+
+		table = g_new0 (gfloat, 65536);
+		for (i = 1; i < 0x8000; i++)
+		{
+			guint   exponent = i >> 10, fraction = i & 0x3ff;
+			gdouble v;
+
+			if (exponent == 31)
+			{
+				table[i] = (fraction == 0) ? LRG_CINEMATIC_HALF_MAX : 0.0f;
+				continue;
+			}
+			v = (exponent == 0) ? ldexp ((gdouble) fraction, -24)
+			                    : ldexp ((gdouble) (fraction | 0x400), (gint) exponent - 25);
+			v = (v <= 0.04045) ? v / 12.92 : pow ((v + 0.055) / 1.055, 2.4);
+			table[i] = (gfloat) MIN (v, (gdouble) LRG_CINEMATIC_HALF_MAX);
 		}
 		g_once_init_leave (&ready, 1);
 	}
@@ -524,7 +556,7 @@ lrg_cinematic_renderer_get_frames (LrgCinematicRenderer *self,
                                    guint                *out_first)
 {
 	gdouble fps, length, end;
-	guint   first, stop;
+	gdouble first, stop;
 
 	g_return_val_if_fail (LRG_IS_CINEMATIC_RENDERER (self), 0);
 
@@ -534,11 +566,11 @@ lrg_cinematic_renderer_get_frames (LrgCinematicRenderer *self,
 
 	/* Frame n shows the time n / fps; one at the very end is not filmed.
 	 * The tolerance forgives lengths that are not exact in a float. */
-	first = (guint) ceil (self->start * fps - 1e-3);
-	stop = (guint) ceil (end * fps - 1e-3);
+	first = CLAMP (ceil (self->start * fps - 1e-3), 0.0, (gdouble) G_MAXINT);
+	stop = CLAMP (ceil (end * fps - 1e-3), 0.0, (gdouble) G_MAXINT);
 	if (out_first != NULL)
-		*out_first = first;
-	return (stop > first) ? stop - first : 0;
+		*out_first = (guint) first;
+	return (stop > first) ? (guint) (stop - first) : 0;
 }
 
 void
@@ -680,13 +712,15 @@ lrg_cinematic_renderer_get_shot (LrgCinematicRenderer *self,
 	return take_shot (self, &cameras, out);
 }
 
-/* The rigs compose for the picture's shape, which cameras that do not say
- * otherwise do not know: tell them for as long as the render lasts. */
+/* The rigs compose for the picture's shape, which the cameras do not know
+ * (their own aspect is the game window's): tell them for as long as the
+ * render lasts. */
 static void
 lend_aspect (LrgCinematicRenderer *self,
              GType                 type)
 {
 	g_autoptr(GPtrArray) found = lrg_world3d_get_components_of_type (self->world, type);
+	const gfloat         aspect = MIN ((gfloat) self->width / (gfloat) self->height, 16.0f);
 	guint                i;
 
 	for (i = 0; i < found->len; i++)
@@ -695,12 +729,11 @@ lend_aspect (LrgCinematicRenderer *self,
 
 		lent.object = g_ptr_array_index (found, i);
 		g_object_get (lent.object, "aspect", &lent.aspect, NULL);
-		if (lent.aspect > 0.0f)
+		if (lent.aspect == aspect)
 			continue;
 		g_object_ref (lent.object);
 		g_array_append_val (self->lent, lent);
-		g_object_set (lent.object, "aspect",
-		              CLAMP ((gfloat) self->width / (gfloat) self->height, 0.0f, 16.0f), NULL);
+		g_object_set (lent.object, "aspect", aspect, NULL);
 	}
 }
 
@@ -714,6 +747,8 @@ clock_to (LrgCinematicRenderer *self,
           gdouble               time)
 {
 	gdouble delta = time - self->clock;
+	gdouble most;
+	guint   parts, i;
 
 	if (!self->clock_set)
 	{
@@ -729,11 +764,18 @@ clock_to (LrgCinematicRenderer *self,
 	if (delta <= 0.0)
 		return;
 	lrg_sequence_player_scrub (self->player, (gfloat) time);
-	if (self->simulate)
-		lrg_world3d_step (self->world, (gfloat) delta);
-	else
-		lrg_world3d_late_update (self->world, (gfloat) delta);
 	self->clock = time;
+	if (!self->simulate || lrg_world3d_get_paused (self->world))
+	{
+		lrg_world3d_late_update (self->world, (gfloat) delta);
+		return;
+	}
+	/* One world step runs only so many fixed ones and drops the rest, so
+	 * that a slow game stays playable.  A film must not lose time. */
+	most = (gdouble) lrg_world3d_get_fixed_step (self->world) * (gdouble) lrg_world3d_get_max_substeps (self->world);
+	parts = (guint) CLAMP (ceil (delta / MAX (most, 1e-6) - 1e-3), 1.0, 1e6);
+	for (i = 0; i < parts; i++)
+		lrg_world3d_step (self->world, (gfloat) (delta / (gdouble) parts));
 }
 
 static gboolean
@@ -886,13 +928,15 @@ develop (LrgCinematicRenderer *self,
          guint                 frame)
 {
 	gsize             n = (gsize) self->width * (gsize) self->height;
-	g_autofree guint8 *bytes = g_malloc (n * 4);
+	g_autofree guint8 *bytes = g_try_malloc (n * 4);
 	GrlImage         *image;
 	guint8           *pixels;
 	GrlRectangle      open;
 	gsize             i;
 	gint              x, y;
 
+	if (bytes == NULL)
+		return NULL;
 	for (i = 0; i < n; i++)
 	{
 		bytes[i * 4 + 0] = lrg_cinematic_to_srgb (self->sum[i * 3 + 0]);
@@ -947,14 +991,25 @@ start_run (LrgCinematicRenderer  *self,
            GError               **error)
 {
 	g_autoptr(GPtrArray) rigs = NULL;
+	LrgCamera           *active;
 	guint                i;
 
-	if (!lrg_frame_renderer_begin (self->renderer, self->width, self->height, error))
+	/* Up to 3 GB at the largest size: say so instead of aborting */
+	self->sum = g_try_new (gfloat, (gsize) self->width * (gsize) self->height * 3);
+	if (self->sum == NULL)
+	{
+		g_set_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RENDER,
+		             "No memory for pictures of %d x %d", self->width, self->height);
 		return FALSE;
+	}
+	if (!lrg_frame_renderer_begin (self->renderer, self->width, self->height, error))
+	{
+		g_clear_pointer (&self->sum, g_free);
+		return FALSE;
+	}
 
 	self->running = TRUE;
 	self->sample = lrg_hdr_image_new ((guint) self->width, (guint) self->height);
-	self->sum = g_new (gfloat, (gsize) self->width * (gsize) self->height * 3);
 	self->lent = g_array_new (FALSE, FALSE, sizeof (Lent));
 	g_array_set_clear_func (self->lent, lent_clear);
 	lend_aspect (self, LRG_TYPE_CAMERA_COMPONENT);
@@ -962,6 +1017,19 @@ start_run (LrgCinematicRenderer  *self,
 	self->clock = 0.0;
 	self->clock_set = FALSE;
 	self->next = 0;
+
+	/* The player leaves the world without an active camera of its own
+	 * choice.  If the game made one active, it differs from the world's. */
+	active = lrg_world3d_get_active_camera (self->world);
+	if (active != NULL)
+	{
+		g_object_ref (active);
+		lrg_world3d_set_active_camera (self->world, NULL);
+		if (active != lrg_world3d_get_active_camera (self->world))
+			self->given_camera = g_object_ref (active);
+		lrg_world3d_set_active_camera (self->world, self->given_camera);
+		g_object_unref (active);
+	}
 
 	/* What the rigs remember from before must not show */
 	rigs = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_CAMERA_RIG);
@@ -977,6 +1045,9 @@ end_run (LrgCinematicRenderer *self)
 
 	lrg_frame_renderer_end (self->renderer);
 	lrg_sequence_player_stop (self->player);
+	if (self->given_camera != NULL)
+		lrg_world3d_set_active_camera (self->world, self->given_camera);
+	g_clear_object (&self->given_camera);
 	for (i = 0; i < self->lent->len; i++)
 	{
 		Lent *lent = &g_array_index (self->lent, Lent, i);
@@ -1036,6 +1107,18 @@ roll_to (LrgCinematicRenderer  *self,
 	return TRUE;
 }
 
+/* A signal handler may have called lrg_cinematic_renderer_finish(): then
+ * the buffers are gone and the film was stopped. */
+static gboolean
+still_running (LrgCinematicRenderer  *self,
+               GError               **error)
+{
+	if (self->running)
+		return TRUE;
+	g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "The render was ended by a signal handler");
+	return FALSE;
+}
+
 /* Draws the frame the clock is at and hands it on. */
 static gboolean
 shoot (LrgCinematicRenderer  *self,
@@ -1053,6 +1136,8 @@ shoot (LrgCinematicRenderer  *self,
 		return FALSE;
 	}
 	g_signal_emit (self, signals[SIGNAL_FRAME_RENDERED], 0, frame, image);
+	if (!still_running (self, error))
+		return FALSE;
 	if (self->exporter != NULL && !lrg_reel_exporter_add_frame (self->exporter, image, error))
 		return FALSE;
 	self->next = frame + 1;
@@ -1072,7 +1157,8 @@ lrg_cinematic_renderer_step (LrgCinematicRenderer  *self,
 	if (!roll_to (self, self->first, error) || !shoot (self, error))
 		return FALSE;
 	g_signal_emit (self, signals[SIGNAL_PROGRESS], 0, self->next - self->first, self->total);
-	return self->next < self->first + self->total;
+	/* Ending it after the last frame is not stopping it */
+	return self->next < self->first + self->total && still_running (self, error);
 }
 
 gboolean
@@ -1183,11 +1269,21 @@ lrg_cinematic_renderer_render_still (LrgCinematicRenderer  *self,
                                      GError               **error)
 {
 	GrlImage *image = NULL;
+	gdouble   frames;
 
 	g_return_val_if_fail (LRG_IS_CINEMATIC_RENDERER (self), NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 	g_return_val_if_fail (!self->running, NULL);
 
+	/* Whatever the range: any frame of the whole, but none after it */
+	frames = ceil ((gdouble) lrg_sequence_get_length (lrg_sequence_player_get_sequence (self->player)) *
+	               lrg_cinematic_renderer_get_fps (self) - 1e-3);
+	if ((gdouble) frame >= frames)
+	{
+		g_set_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RANGE,
+		             "There is no frame %u: the sequence has %.0f", frame, MAX (frames, 0.0));
+		return NULL;
+	}
 	if (!start_run (self, error))
 		return NULL;
 	if (roll_to (self, frame, error) && film_frame (self, frame, TRUE, error))
@@ -1198,7 +1294,8 @@ lrg_cinematic_renderer_render_still (LrgCinematicRenderer  *self,
 		else
 			g_signal_emit (self, signals[SIGNAL_FRAME_RENDERED], 0, frame, image);
 	}
-	end_run (self);
+	if (self->running)
+		end_run (self);
 	return image;
 }
 
@@ -1206,10 +1303,12 @@ lrg_cinematic_renderer_render_still (LrgCinematicRenderer  *self,
  * Image sequences that can be resumed
  * ========================================================================== */
 
-/* Adds the type and every plain setting of @object to @text. */
+/* Adds the type and every plain setting of @object to @text, and those of
+ * the objects it holds as far as @depth. */
 static void
 describe_object (GString *text,
-                 GObject *object)
+                 GObject *object,
+                 guint    depth)
 {
 	g_autofree GParamSpec **specs = NULL;
 	guint                   n = 0, i;
@@ -1222,8 +1321,19 @@ describe_object (GString *text,
 		g_autofree gchar *shown = NULL;
 		GType            type = G_PARAM_SPEC_VALUE_TYPE (specs[i]);
 
-		if (!(specs[i]->flags & G_PARAM_READABLE) || g_type_is_a (type, G_TYPE_OBJECT) ||
-		    g_type_is_a (type, G_TYPE_BOXED) || type == G_TYPE_POINTER)
+		if (!(specs[i]->flags & G_PARAM_READABLE))
+			continue;
+		if (g_type_is_a (type, G_TYPE_OBJECT) || G_TYPE_IS_INTERFACE (type))
+		{
+			g_autoptr(GObject) held = NULL;
+
+			if (depth > 0)
+				g_object_get (object, specs[i]->name, &held, NULL);
+			if (held != NULL)
+				describe_object (text, held, depth - 1);
+			continue;
+		}
+		if (g_type_is_a (type, G_TYPE_BOXED) || type == G_TYPE_POINTER)
 			continue;
 		g_value_init (&value, type);
 		g_object_get_property (object, specs[i]->name, &value);
@@ -1249,11 +1359,12 @@ settings_checksum (LrgCinematicRenderer  *self,
 		return NULL;
 	g_string_append_printf (text, "pattern=%s\nformat=%d\nsequence-fps=%.6f\n", pattern, (gint) format,
 	                        lrg_cinematic_renderer_get_fps (self));
-	describe_object (text, G_OBJECT (self));
-	describe_object (text, G_OBJECT (self->renderer));
+	describe_object (text, G_OBJECT (self), 0);
+	/* The renderer a frame renderer wraps has settings of its own */
+	describe_object (text, G_OBJECT (self->renderer), 1);
 	if (LRG_IS_PHOTO_LOOK (self->look))
 	{
-		describe_object (text, G_OBJECT (self->look));
+		describe_object (text, G_OBJECT (self->look), 0);
 		g_string_append_printf (text, "lut=%d\n", lrg_photo_look_get_lut (self->look) != NULL);
 	}
 	if (self->camera != NULL)
@@ -1262,40 +1373,126 @@ settings_checksum (LrgCinematicRenderer  *self,
 	return g_compute_checksum_for_string (G_CHECKSUM_SHA256, text->str, (gssize) text->len);
 }
 
-/* Checks (resuming) or writes the settings file of @dir. */
-static gboolean
-stamp_directory (const gchar  *dir,
-                 const gchar  *checksum,
-                 gboolean      resume,
-                 gboolean      have_frames,
-                 GError      **error)
+/* The settings the frames in @dir were made with, or %NULL. */
+static gchar *
+read_stamp (const gchar *dir)
 {
 	g_autoptr(GKeyFile) file = g_key_file_new ();
 	g_autofree gchar   *path = g_build_filename (dir, LRG_CINEMATIC_STAMP_NAME, NULL);
-	g_autofree gchar   *old = NULL;
 
-	if (resume && have_frames)
-	{
-		if (g_key_file_load_from_file (file, path, G_KEY_FILE_NONE, NULL))
-			old = g_key_file_get_string (file, STAMP_GROUP, STAMP_KEY, NULL);
-		if (old == NULL)
-		{
-			g_set_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RESUME,
-			             "Cannot resume: '%s' has frames but no readable %s", dir, LRG_CINEMATIC_STAMP_NAME);
-			return FALSE;
-		}
-		if (g_strcmp0 (old, checksum) != 0)
-		{
-			g_set_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RESUME,
-			             "Cannot resume: the frames in '%s' were made with other settings", dir);
-			return FALSE;
-		}
-		return TRUE;
-	}
+	if (!g_key_file_load_from_file (file, path, G_KEY_FILE_NONE, NULL))
+		return NULL;
+	return g_key_file_get_string (file, STAMP_GROUP, STAMP_KEY, NULL);
+}
+
+static gboolean
+write_stamp (const gchar  *dir,
+             const gchar  *checksum,
+             GError      **error)
+{
+	g_autoptr(GKeyFile) file = g_key_file_new ();
+	g_autofree gchar   *path = g_build_filename (dir, LRG_CINEMATIC_STAMP_NAME, NULL);
+
 	g_key_file_set_string (file, STAMP_GROUP, STAMP_KEY, checksum);
 	g_key_file_set_comment (file, NULL, NULL,
-	                        " Settings the frames beside this file were rendered with; needed to resume.", NULL);
+	                        " Settings the frames beside this file were rendered with; needed to resume.\n"
+	                        " Frames older than this file belong to an earlier film.", NULL);
 	return g_key_file_save_to_file (file, path, error);
+}
+
+/* Whether the frames in @dir are of the same film. */
+static gboolean
+check_stamp (const gchar  *dir,
+             const gchar  *checksum,
+             GError      **error)
+{
+	g_autofree gchar *old = read_stamp (dir);
+
+	if (old == NULL)
+	{
+		g_set_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RESUME,
+		             "Cannot resume: '%s' has frames but no readable %s", dir, LRG_CINEMATIC_STAMP_NAME);
+		return FALSE;
+	}
+	if (g_strcmp0 (old, checksum) != 0)
+	{
+		g_set_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RESUME,
+		             "Cannot resume: the frames in '%s' were made with other settings", dir);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * Begins a film in @dir: its pictures of an earlier one go, so that no
+ * later resume takes them for new.  Other parts of the same film stay
+ * valid (the settings file keeps its age); those of another film are older
+ * than the new settings file and do not count from now on.
+ */
+static gboolean
+claim_directory (LrgReelSeqExporter  *exporter,
+                 const gchar         *dir,
+                 const gchar         *checksum,
+                 guint                first,
+                 guint                total,
+                 GError             **error)
+{
+	g_autofree gchar *old = read_stamp (dir);
+	guint             i;
+
+	for (i = 0; i < total; i++)
+	{
+		g_autofree gchar *path = lrg_reel_seq_exporter_get_frame_path (exporter, first + i);
+
+		g_unlink (path);
+	}
+	return g_strcmp0 (old, checksum) == 0 || write_stamp (dir, checksum, error);
+}
+
+/* Whether @pattern is a file name with one frame number and nothing else
+ * printf() would want an argument for. */
+static gboolean
+pattern_is_safe (const gchar *pattern)
+{
+	const gchar *p;
+	guint        numbers = 0;
+
+	for (p = pattern; *p != '\0'; p++)
+	{
+		if (G_IS_DIR_SEPARATOR (*p))
+			return FALSE;
+		if (*p != '%')
+			continue;
+		p++;
+		if (*p == '%')
+			continue;
+		while (*p == '0' || *p == '-' || *p == '+' || *p == ' ')
+			p++;
+		/* a width of at most two digits: a file name is not longer */
+		if (g_ascii_isdigit (*p))
+			p++;
+		if (g_ascii_isdigit (*p))
+			p++;
+		if (*p != 'd' && *p != 'i')
+			return FALSE;
+		numbers++;
+	}
+	return numbers == 1;
+}
+
+/* When @path was last written, in microseconds; -1 when it is not there. */
+static gint64
+written_at (const gchar *path)
+{
+	g_autoptr(GFile)     file = g_file_new_for_path (path);
+	g_autoptr(GFileInfo) info = NULL;
+
+	info = g_file_query_info (file, G_FILE_ATTRIBUTE_TIME_MODIFIED "," G_FILE_ATTRIBUTE_TIME_MODIFIED_USEC,
+	                          G_FILE_QUERY_INFO_NONE, NULL, NULL);
+	if (info == NULL)
+		return -1;
+	return (gint64) g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED) * G_USEC_PER_SEC +
+	       (gint64) g_file_info_get_attribute_uint32 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED_USEC);
 }
 
 /* Whether @path is a readable picture of the right size. */
@@ -1334,28 +1531,43 @@ lrg_cinematic_renderer_render_images (LrgCinematicRenderer  *self,
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 	g_return_val_if_fail (!self->running, FALSE);
 
+	if (!pattern_is_safe (pattern))
+	{
+		g_set_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_FORMAT,
+		             "'%s' is not a file name with one frame number, such as frame_%%05d", pattern);
+		return FALSE;
+	}
 	exporter = lrg_reel_seq_exporter_new (dir, pattern, format);
 	total = lrg_cinematic_renderer_get_frames (self, &first);
-	keep = g_new0 (gboolean, MAX (total, 1));
+	keep = g_try_new0 (gboolean, MAX (total, 1));
+	if (keep == NULL)
+	{
+		g_set_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RANGE, "%u frames are too many", total);
+		return FALSE;
+	}
 
 	/* --- What is already there ------------------------------------------- */
 	if (resume)
 	{
-		gint64 newest_time = G_MININT64;
+		g_autofree gchar *stamp_path = g_build_filename (dir, LRG_CINEMATIC_STAMP_NAME, NULL);
+		const gint64      started = written_at (stamp_path);
+		gint64            newest_time = G_MININT64;
 
 		for (i = 0; i < total; i++)
 		{
 			g_autofree gchar *path = lrg_reel_seq_exporter_get_frame_path (exporter, first + i);
-			GStatBuf          info;
-			gint64            stamp;
+			const gint64      stamp = written_at (path);
 
-			if (g_stat (path, &info) != 0)
+			if (stamp < 0)
 				continue;
 			have_frames = TRUE;
+			/* Older than the settings: left there by another film, which
+			 * this one had begun to replace */
+			if (stamp < started)
+				continue;
 			keep[i] = frame_is_whole (self, path);
-			/* The one written last; of several within one second, the
-			 * later frame */
-			stamp = (gint64) info.st_mtime;
+			/* The one written last; of several at one time, the later
+			 * frame */
 			if (stamp >= newest_time)
 			{
 				newest_time = stamp;
@@ -1372,7 +1584,7 @@ lrg_cinematic_renderer_render_images (LrgCinematicRenderer  *self,
 		             "failed to create output directory: %s", dir);
 		return FALSE;
 	}
-	if (!stamp_directory (dir, checksum, resume, have_frames, error))
+	if (have_frames && !check_stamp (dir, checksum, error))
 		return FALSE;
 
 	/* An interruption may have cut the last one short */
@@ -1382,6 +1594,12 @@ lrg_cinematic_renderer_render_images (LrgCinematicRenderer  *self,
 	/* --- The rest ---------------------------------------------------------- */
 	if (!lrg_cinematic_renderer_begin (self, LRG_REEL_EXPORTER (exporter), error))
 		return FALSE;
+	/* Only now: a render that cannot start leaves the old one alone */
+	if (!have_frames && !claim_directory (exporter, dir, checksum, first, total, error))
+	{
+		lrg_cinematic_renderer_finish (self, NULL);
+		return FALSE;
+	}
 	self->cancellable = cancellable;
 	for (i = 0; i < total; i++)
 	{
@@ -1394,6 +1612,8 @@ lrg_cinematic_renderer_render_images (LrgCinematicRenderer  *self,
 				break;
 		}
 		g_signal_emit (self, signals[SIGNAL_PROGRESS], 0, ++done, total);
+		if (done < total && !still_running (self, &local))
+			break;
 	}
 	self->cancellable = NULL;
 	lrg_cinematic_renderer_finish (self, (local == NULL) ? &local : NULL);
@@ -1477,6 +1697,12 @@ lrg_cinematic_renderer_mix_audio (LrgCinematicRenderer  *self,
 		return NULL;
 	from = (gdouble) first / fps;
 	to = (gdouble) (first + total) / fps;
+	if ((to - from) * MAX ((gdouble) AUDIO_TICKS, (gdouble) sample_rate) > (gdouble) G_MAXINT)
+	{
+		g_set_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_AUDIO,
+		             "%.0f s are too long to mix at %u Hz", to - from, sample_rate);
+		return NULL;
+	}
 
 	track = lrg_reel_audio_track_new ((gdouble) AUDIO_TICKS);
 	cues = lrg_sequence_player_get_audio_cues (self->player);

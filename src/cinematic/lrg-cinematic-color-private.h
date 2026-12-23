@@ -18,6 +18,13 @@ G_BEGIN_DECLS
 G_GNUC_INTERNAL
 const gfloat * lrg_cinematic_srgb_table (void);
 
+/* Linear light of the 65536 half-float sRGB values, the curve continued
+ * above 1.  Negative values and NaN are 0; infinity and everything beyond
+ * is LRG_CINEMATIC_HALF_MAX, so that no broken pixel floods a blur. */
+#define LRG_CINEMATIC_HALF_MAX (1000.0f)
+G_GNUC_INTERNAL
+const gfloat * lrg_cinematic_half_table (void);
+
 /* The nearest sRGB value of a linear one (clamped to 0 .. 1; NaN is 0). */
 G_GNUC_INTERNAL
 guint8 lrg_cinematic_to_srgb (gfloat linear);
