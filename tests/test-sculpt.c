@@ -1219,6 +1219,141 @@ test_ray (void)
 }
 
 /* ==========================================================================
+ * Levels
+ * ========================================================================== */
+
+/* Largest distance of the vertices of two meshes with the same numbers. */
+static gfloat
+farthest (const LrgMeshData *a,
+          const LrgMeshData *b)
+{
+	const gfloat *p = lrg_mesh_data_get_positions (a, NULL);
+	const gfloat *q = lrg_mesh_data_get_positions (b, NULL);
+	gfloat        most = 0.0f;
+	guint         i;
+
+	g_assert_cmpuint (lrg_mesh_data_get_n_vertices (a), ==, lrg_mesh_data_get_n_vertices (b));
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (a); i++)
+		most = MAX (most, sqrtf ((p[i * 3] - q[i * 3]) * (p[i * 3] - q[i * 3]) +
+		                         (p[i * 3 + 1] - q[i * 3 + 1]) * (p[i * 3 + 1] - q[i * 3 + 1]) +
+		                         (p[i * 3 + 2] - q[i * 3 + 2]) * (p[i * 3 + 2] - q[i * 3 + 2])));
+	return most;
+}
+
+static void
+test_multires (void)
+{
+	g_autoptr(LrgMeshData)     ball = new_ball (10, TRUE);
+	g_autoptr(LrgMeshMultires) levels = lrg_mesh_multires_new (ball, TRUE, NULL);
+	g_autoptr(LrgMeshData)     plain = NULL;
+	g_autoptr(LrgMeshData)     warts = NULL;
+	g_autoptr(LrgMeshData)     again = NULL;
+	g_autoptr(LrgMeshData)     pulled = NULL;
+	g_autoptr(LrgMeshBaker)    baker = NULL;
+	g_autoptr(GrlImage)        normals = NULL;
+	g_autoptr(GrlImage)        heights = NULL;
+	g_autoptr(GError)          error = NULL;
+	LrgMeshSculpt             *sculpt;
+	const gfloat               wart[3] = { 0.0f, 0.95f, 0.0f };
+	const gfloat               side[3] = { 1.0f, 0.0f, 0.0f };
+	const gfloat               out[3] = { 0.8f, 0.0f, 0.0f };
+	guint                      i;
+
+	for (i = 0; i < 3; i++)
+		g_assert_true (lrg_mesh_multires_add_level (levels, &error));
+	g_assert_cmpuint (lrg_mesh_multires_get_n_levels (levels), ==, 4);
+	g_assert_cmpuint (lrg_mesh_multires_get_level (levels), ==, 3);
+	plain = lrg_mesh_multires_get_mesh (levels, 3, &error);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (plain), ==, lrg_mesh_data_get_n_triangles (ball) * 64);
+
+	/* small warts on top and at the side, on the finest level */
+	sculpt = lrg_mesh_multires_get_sculpt (levels);
+	lrg_mesh_sculpt_set_radius (sculpt, 0.12f);
+	lrg_mesh_sculpt_set_strength (sculpt, 1.0f);
+	for (i = 0; i < 6; i++)
+	{
+		lrg_mesh_sculpt_apply (sculpt, wart, NULL);
+		lrg_mesh_sculpt_apply (sculpt, side, NULL);
+	}
+	warts = lrg_mesh_multires_get_mesh (levels, 3, &error);
+	g_assert_cmpfloat (farthest (plain, warts), >, 0.03f);
+
+	/* down and up without doing anything loses nothing */
+	g_assert_true (lrg_mesh_multires_set_level (levels, 0, &error));
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (lrg_mesh_sculpt_get_mesh (lrg_mesh_multires_get_sculpt (levels))),
+	                  ==, lrg_mesh_data_get_n_triangles (ball));
+	g_assert_true (lrg_mesh_multires_set_level (levels, 3, &error));
+	again = lrg_mesh_multires_get_mesh (levels, 3, &error);
+	g_assert_cmpfloat (farthest (warts, again), <, 1e-5f);
+
+	/* pulling the side out on the coarsest level takes its wart along and
+	 * leaves the other where it is */
+	g_assert_true (lrg_mesh_multires_set_level (levels, 0, &error));
+	sculpt = lrg_mesh_multires_get_sculpt (levels);
+	lrg_mesh_sculpt_set_brush (sculpt, LRG_SCULPT_BRUSH_GRAB);
+	lrg_mesh_sculpt_set_radius (sculpt, 0.9f);
+	lrg_mesh_sculpt_apply (sculpt, side, out);
+	pulled = lrg_mesh_multires_get_mesh (levels, 3, &error);
+	g_assert_no_error (error);
+	{
+		g_autoptr(LrgMeshMultires) other = lrg_mesh_multires_new (ball, TRUE, NULL);
+		g_autoptr(LrgMeshData)     bare = NULL;
+		gfloat                     high = 0.0f;
+		const gfloat              *p;
+		const gfloat              *q;
+
+		for (i = 0; i < 3; i++)
+			lrg_mesh_multires_add_level (other, NULL);
+		lrg_mesh_multires_set_level (other, 0, NULL);
+		sculpt = lrg_mesh_multires_get_sculpt (other);
+		lrg_mesh_sculpt_set_settings (sculpt, lrg_mesh_sculpt_get_settings (lrg_mesh_multires_get_sculpt (levels)));
+		lrg_mesh_sculpt_apply (sculpt, side, out);
+		bare = lrg_mesh_multires_get_mesh (other, 3, NULL);
+		p = lrg_mesh_data_get_positions (pulled, NULL);
+		q = lrg_mesh_data_get_positions (bare, NULL);
+		for (i = 0; i < lrg_mesh_data_get_n_vertices (bare); i++)
+			if (q[i * 3] > 1.0f)
+				high = MAX (high, p[i * 3] - q[i * 3]);
+		/* as high as it was made */
+		g_assert_cmpfloat_with_epsilon (high, farthest (plain, warts), 0.02);
+	}
+
+	/* the difference as textures for the second level */
+	baker = lrg_mesh_multires_create_baker (levels, 1, &error);
+	g_assert_no_error (error);
+	lrg_mesh_baker_set_size (baker, 128, 64);
+	normals = lrg_mesh_baker_bake (baker, LRG_MESH_BAKE_NORMAL, &error);
+	g_assert_no_error (error);
+	heights = lrg_mesh_baker_bake (baker, LRG_MESH_BAKE_HEIGHT, &error);
+	g_assert_no_error (error);
+	{
+		gsize         n;
+		const guint8 *pixels = grl_image_get_pixels (heights, &n);
+		guint8        low = 255;
+		guint8        high = 0;
+
+		for (i = 0; i < 128 * 64; i++)
+		{
+			low = MIN (low, pixels[i * (n / (128 * 64))]);
+			high = MAX (high, pixels[i * (n / (128 * 64))]);
+		}
+		g_assert_cmpuint (high - low, >, 15);
+	}
+
+	/* what cannot be */
+	g_assert_false (lrg_mesh_multires_set_level (levels, 4, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING);
+	g_clear_error (&error);
+	sculpt = lrg_mesh_multires_get_sculpt (levels);
+	g_object_set (lrg_mesh_sculpt_get_settings (sculpt), "brush", LRG_SCULPT_BRUSH_DRAW, "detail", 0.02f, NULL);
+	lrg_mesh_sculpt_apply (sculpt, side, NULL);
+	g_assert_false (lrg_mesh_multires_set_level (levels, 1, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_assert_cmpuint (lrg_mesh_multires_get_level (levels), ==, 1);
+	g_assert_nonnull (lrg_mesh_multires_get_sculpt (levels));
+}
+
+/* ==========================================================================
  * Times
  * ========================================================================== */
 
@@ -1319,6 +1454,7 @@ main (int   argc,
 	g_test_add_func ("/sculpt/broken-bytes", test_broken_bytes);
 	g_test_add_func ("/sculpt/degenerate", test_degenerate);
 	g_test_add_func ("/sculpt/ray", test_ray);
+	g_test_add_func ("/sculpt/multires", test_multires);
 	g_test_add_func ("/sculpt/speed", test_speed);
 
 	return g_test_run ();

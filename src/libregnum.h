@@ -656,6 +656,7 @@
 #include "modelling/lrg-mesh-sculpt.h"
 #include "modelling/lrg-sculpt-settings.h"
 #include "modelling/lrg-mesh-recipe.h"
+#include "modelling/lrg-mesh-multires.h"
 
 /* Immediate-mode GUI toolkit */
 #include "gui/lrg-gui-types.h"
