@@ -1,0 +1,43 @@
+#+title: Epic: Studio
+#+description: Plan and contract of the Studio epic: CPU meshes and modelling, grooms (hair, fur, feathers), pixel art, a path-traced camera, real-time look, cinematics and asset generation
+#+authors: Ben Doty
+#+categories: libregnum epic
+#+created: 2026-12-22T21:15:00-05:00
+
+* Goal
+Make finished art inside libregnum: describe a model, groom it, light it, film it, or turn it into pixel art, with no custom renderer or mesh code in the game. The acceptance test is a feathered duck in a top hat on a pond. Drawing it on 0.33.0 needed about 700 lines of custom C (a mesher, a feather generator, surface scattering, a lathe, procedural colour and a path tracer). At the end of the epic it must need none: only library calls that describe the scene.
+
+* What is reused, not rebuilt
+- =LrgBakeBvh= and the path tracing in =LrgLightmapBaker=
+- =lrg_sdf*= / =lrg_noise_*=, =LrgHdrCanvas=, =LrgHdrImage=
+- =LrgSequence= / =LrgSequencePlayer= (cinematics) and =LrgReel= exporters (video, GIF, image sequences)
+- =LrgPhotoDof=, =LrgWaterSurface=, =LrgWorld3DRenderer=, =LrgMaterial=
+- =LrgSpriteSheetBuilder=, =LrgImageDocument=, =LrgPalettize=, the sprite editor
+- =ai-glib='s image generator (=AI=1=)
+
+* Tracks
+| Track      | Delivers                                                                                                                                   |
+|------------+--------------------------------------------------------------------------------------------------------------------------------------------|
+| meshdata   | =LrgMeshData=, the CPU mesh every other track exchanges; conversion to engine models of any size, to a BVH, to and from =LrgUvMesh=          |
+| modelling  | Distance field to mesh, lathe, extrude, sweep, booleans, remesh, smooth, sculpt brushes                                                    |
+| export     | glTF/GLB writer, texture painting and baking onto meshes, automatic skeleton and skin weights                                              |
+| groom      | Scatter over any mesh; hair, fur and feather grooms: density, length, comb, clump, curl, layering, masks                                    |
+| pathtracer | =LrgPathTracer=: photoreal stills of an =LrgWorld3D= from a camera: materials, sky, sun, translucency, water, lens blur, denoise             |
+| look       | Real-time translucency, water that reflects the environment and takes more waves, depth of field in HDR that sees water, shadow bias docs   |
+| pixelart   | Drawing tools, palettes, pixel cleanup and grid snapping, outlines, Aseprite files, autotile generation                                     |
+| spritebake | 3D model and animations to multi-direction pixel art sprite sheets                                                                         |
+| cinematic  | Physical camera (lens, focus pulls, shutter), camera rigs, motion blur, =LrgSequence= to video through any frame renderer                   |
+| procedural | Procedural colour for meshes and textures, procedural backdrops and skies                                                                  |
+| generate   | Asset generation interface: prompt to sprite through =ai-glib=, and a plug-in point for self-hosted image-to-3D services                    |
+| tools      | =lrgeditorctl= / MCP verbs and editor UI for the above                                                                                      |
+| duck       | The acceptance example                                                                                                                     |
+
+* Rules for every track
+- New code only adds API. Existing defaults, output and file formats do not change.
+- Tests come with the code. CPU paths are tested without a display.
+- No new required dependency. Optional ones are opt-in switches.
+- Every public type is in =libregnum.h=, has GIR annotations and a page under =docs/modules/=.
+- The branch does not bump the version; that happens in the merge commit.
+
+* Out of scope
+Training or shipping generative models. Realistic organic models from a photo need a trained image-to-3D model; the =generate= track only lets one be plugged in.
