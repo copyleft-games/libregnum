@@ -501,6 +501,16 @@ lrg_groom_component_collect_render (LrgComponent  *component,
 	}
 }
 
+gboolean
+_lrg_groom_component_get_tint (LrgGroomComponent *self,
+                               gfloat            *out)
+{
+	if (self->coat == NULL || self->tint_skin)
+		return FALSE;
+	_lrg_groom_coat_get_tint (self->coat, out);
+	return out[3] > 0.0f;
+}
+
 /* Grows the coat of the groom file on the mesh of the entity. */
 static void
 grow_coat (LrgGroomComponent *self)

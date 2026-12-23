@@ -80,6 +80,8 @@
 #include "lrg-world3d-renderer-private.h"
 #include "components/lrg-mesh-renderer-component-private.h"
 #include "components/lrg-terrain-component.h"
+#include "../graphics/lrg-terrain-asset-private.h"
+#include "../groom/lrg-groom-component-private.h"
 #include <gio/gio.h>
 #include <math.h>
 #include <string.h>
@@ -4254,6 +4256,16 @@ ray_material (LrgWorld3DRenderer  *self,
 		for (k = 0; k < 3 && strength > 0.0f; k++)
 			out->emission[k] = glow[k] * strength;
 	}
+	/* a skin stands in for the fur on it */
+	if (item->entity != NULL && item->component != NULL && LRG_IS_MESH_RENDERER_COMPONENT (item->component))
+	{
+		LrgComponent *groom = lrg_entity3d_get_component (item->entity, LRG_TYPE_GROOM_COMPONENT);
+		gfloat        tint[4];
+
+		if (groom != NULL && _lrg_groom_component_get_tint (LRG_GROOM_COMPONENT (groom), tint))
+			for (k = 0; k < 3; k++)
+				out->color[k] = out->color[k] * (1.0f - tint[3]) + powf (tint[k], 1.0f / 2.2f) * tint[3];
+	}
 	if (override != NULL)
 		out->albedo = override->id;
 	if (out->cutoff <= 0.0f && (item->flags & LRG_RENDER_ITEM_FLAG_CUTOUT) != 0)
@@ -4344,17 +4356,17 @@ ray_skinned (LrgWorld3DRenderer  *self,
 	LrgSkinnedMesh       *skinned = lrg_skinned_model_component_get_skinned_mesh (LRG_SKINNED_MODEL_COMPONENT (item->component));
 	LrgSkinnedMeshSurface surface;
 	LrgRayThing           t;
-	Mesh                  mesh;
 	g_autofree gfloat    *positions = NULL;
 	g_autofree gfloat    *normals = NULL;
-	guint                 k;
+	guint                 k, n = skinned != NULL ? lrg_skinned_mesh_get_vertex_count (skinned) : 0;
 
-	if (skinned == NULL || !_lrg_skinned_mesh_get_raylib (skinned, &mesh) || mesh.vertexCount <= 0)
+	if (n == 0)
 		return;
+	_lrg_skinned_model_component_pose_mesh (LRG_SKINNED_MODEL_COMPONENT (item->component));
 	_lrg_skinned_mesh_get_surface (skinned, &surface);
-	positions = g_new (gfloat, (gsize) mesh.vertexCount * 3);
+	positions = g_new (gfloat, (gsize) n * 3);
 	if (surface.has_normals)
-		normals = g_new (gfloat, (gsize) mesh.vertexCount * 3);
+		normals = g_new (gfloat, (gsize) n * 3);
 	lrg_skinned_mesh_skin (skinned, positions, normals);
 	memset (&t, 0, sizeof t);
 	t.shape.positions = positions;
@@ -4363,7 +4375,7 @@ ray_skinned (LrgWorld3DRenderer  *self,
 	t.shape.colors = surface.colors;
 	t.shape.indices = surface.indices;
 	t.shape.n_indices = surface.indices != NULL ? surface.n_indices : 0;
-	t.shape.n_vertices = (guint) mesh.vertexCount;
+	t.shape.n_vertices = n;
 	t.shape_key = t.thing_key = (guint64) (gsize) item->component;
 	t.revision = vertex_stamp (positions, t.shape.n_vertices);
 	t.deforms = TRUE;
@@ -4384,6 +4396,48 @@ ray_skinned (LrgWorld3DRenderer  *self,
 	_lrg_ray_scene_add (self->rays, &t);
 }
 
+/* What the plants of an item have in common. */
+typedef struct
+{
+	LrgWorld3DRenderer *self;
+	guint               n;
+} RayPlants;
+
+/* One plant of a foliage item. */
+static void
+ray_plant (gconstpointer  mesh_data,
+           guint          texture,
+           const gfloat  *color,
+           const gfloat  *world,
+           gpointer       data)
+{
+	const Mesh *mesh = (const Mesh *) mesh_data;
+	RayPlants  *plants = (RayPlants *) data;
+	LrgRayThing t;
+
+	/* the rest of the scene wants room too */
+	if (mesh->vertices == NULL || plants->n >= LRG_RAY_SCENE_MAX_THINGS / 2)
+		return;
+	memset (&t, 0, sizeof t);
+	t.shape.positions = mesh->vertices;
+	t.shape.normals = mesh->normals;
+	t.shape.texcoords = mesh->texcoords;
+	t.shape.colors = mesh->colors;
+	t.shape.indices = mesh->indices;
+	t.shape.n_vertices = (guint) MAX (mesh->vertexCount, 0);
+	t.shape.n_indices = mesh->indices != NULL ? (guint) MAX (mesh->triangleCount, 0) * 3u : 0;
+	t.shape_key = hash_bytes (G_GUINT64_CONSTANT (14695981039346656037), &mesh->vertices, sizeof mesh->vertices);
+	t.revision = t.shape.n_vertices;
+	t.thing_key = hash_bytes (t.shape_key, world + 12, 3 * sizeof (gfloat));
+	memcpy (t.world, world, sizeof t.world);
+	memcpy (t.material.color, color, sizeof t.material.color);
+	t.material.roughness = 0.9f;
+	t.material.albedo = texture;
+	t.material.cutoff = texture != 0 ? 0.3f : 0.0f;
+	_lrg_ray_scene_add (plants->self->rays, &t);
+	plants->n++;
+}
+
 static void
 ray_item (LrgWorld3DRenderer  *self,
           const LrgRenderItem *item)
@@ -4391,6 +4445,13 @@ ray_item (LrgWorld3DRenderer  *self,
 	const gfloat box[6] = { item->bounds.min.x, item->bounds.min.y, item->bounds.min.z,
 	                        item->bounds.max.x, item->bounds.max.y, item->bounds.max.z };
 
+	if (item->kind == LRG_RENDER_ITEM_CUSTOM)
+	{
+		RayPlants plants = { self, 0 };
+
+		if (_lrg_foliage_foreach_plant (item, self, (gfloat) QUALITY (RAY_DISTANCE), ray_plant, &plants))
+			return;
+	}
 	/* see-through things let rays pass; coats stand on a skin that is in
 	 * the scene itself, in their colours */
 	if ((item->flags & (LRG_RENDER_ITEM_FLAG_SHADOW_ONLY | LRG_RENDER_ITEM_FLAG_TRANSPARENT)) != 0 ||

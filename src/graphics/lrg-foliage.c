@@ -44,6 +44,7 @@
 #include "lrg-foliage.h"
 #include "lrg-terrain-asset.h"
 #include "lrg-terrain-asset-private.h"
+#include "../core/lrg-math3d.h"
 #include "lrg-tree-mesh.h"
 #include "lrg-grass-field.h"
 #include "lrg-light-set.h"
@@ -2218,6 +2219,58 @@ draw_layer (const LrgRenderItem *item,
 	rlDisableShader ();
 	rlEnableBackfaceCulling ();
 	rlDisableDepthMask ();
+}
+
+gboolean
+_lrg_foliage_foreach_plant (const LrgRenderItem *item,
+                            gpointer             renderer,
+                            gfloat               distance,
+                            LrgFoliagePlantFunc  func,
+                            gpointer             data)
+{
+	const LayerDraw *ld = (const LayerDraw *) item->user_data;
+	LrgFoliageLayer *layer;
+	const LayerMesh *lm;
+	gfloat           color[4];
+	guint            p, i, k;
+
+	if (item->draw_func != draw_layer)
+		return FALSE;
+	layer = lrg_foliage_get_layer (ld->foliage, ld->layer);
+	if (layer == NULL || layer->kind == LRG_FOLIAGE_KIND_GRASS)
+		return TRUE;
+	if (!layer->meshes_tried)
+	{
+		ensure_lod_mesh (ld->foliage, layer, renderer, 0);
+		ensure_lod_mesh (ld->foliage, layer, renderer, 1);
+		layer->meshes_tried = TRUE;
+	}
+	if (layer->n_meshes[0] == 0)
+		return TRUE;
+	/* a coarser mesh is as good here */
+	lm = &layer->meshes[layer->n_meshes[1] > 0 ? 1 : 0];
+	lrg_foliage_layer_get_color (layer, color);
+	color[0] *= (gfloat) lm->color.r / 255.0f;
+	color[1] *= (gfloat) lm->color.g / 255.0f;
+	color[2] *= (gfloat) lm->color.b / 255.0f;
+	distance = MIN (distance, layer->fade[1]);
+	for (p = 0; p < layer->n_patches; p++)
+	{
+		const Patch *patch = &layer->patches[p];
+
+		for (i = 0; i < patch->instances->len; i++)
+		{
+			gfloat local[16], world[16], d2 = 0.0f;
+
+			lrg_foliage_instance_get_matrix (&g_array_index (patch->instances, LrgFoliageInstance, i), local);
+			lrg_math3d_multiply (ld->world, local, world);
+			for (k = 0; k < 3; k++)
+				d2 += (world[12 + k] - ld->eye[k]) * (world[12 + k] - ld->eye[k]);
+			if (d2 < distance * distance)
+				func (&lm->mesh, lm->texture, color, world, data);
+		}
+	}
+	return TRUE;
 }
 
 void

@@ -43,7 +43,9 @@ static const gchar rays_surface_main[] =
 	"    vec3 v = normalize(mapCamera - fragPosition);\n"
 	"    lrg_decals_apply(fragPosition, ng, s.albedo, s.normal, s.roughness, s.metallic);\n"
 	"    if (lrgShading != 0) {\n"
-	"        s.roughness = lrg_layers_roughness(s.normal, s.roughness);\n"
+	/* the frames average what a bent mirror shows within a pixel: only
+	 * a little of the softening that highlights need */
+	"        s.roughness = min(lrg_layers_roughness(s.normal, s.roughness), s.roughness + 0.08);\n"
 	"        lrg_layers_tangent(fragPosition, fragTexCoord, s.normal);\n"
 	"    }\n"
 	"    int layers = lrg_layers();\n"

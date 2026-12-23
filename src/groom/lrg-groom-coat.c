@@ -85,6 +85,35 @@ _lrg_groom_coat_get_layer_serial (LrgGroomCoat *self,
 	return l != NULL && l->texture == NULL ? self->serial : 0;
 }
 
+/* like lrg_groom_coat_tint_skin(), with the means */
+void
+_lrg_groom_coat_get_tint (LrgGroomCoat *self,
+                          gfloat       *out)
+{
+	guint i, k, v;
+
+	out[0] = out[1] = out[2] = out[3] = 0.0f;
+	for (i = 0; i < self->layers->len; i++)
+	{
+		GroomCoatLayer *l = (GroomCoatLayer *) g_ptr_array_index (self->layers, i);
+		const gfloat   *tint = l->feather != NULL ? l->feather->middle_color : l->root_color;
+		gdouble         sum = 0.0;
+		gfloat          share, whole;
+
+		if (l->cover == NULL || l->n_cover == 0)
+			continue;
+		for (v = 0; v < l->n_cover; v++)
+			sum += (gdouble) l->cover[v];
+		share = CLAMP ((gfloat) (sum / l->n_cover), 0.0f, 1.0f);
+		whole = share + out[3] * (1.0f - share);
+		if (whole <= 0.0f)
+			continue;
+		for (k = 0; k < 3; k++)
+			out[k] = (tint[k] * 0.8f * share + out[k] * out[3] * (1.0f - share)) / whole;
+		out[3] = whole;
+	}
+}
+
 /* takes @layers */
 LrgGroomCoat *
 _lrg_groom_coat_new (const LrgMeshData *skin,

@@ -66,7 +66,7 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "reflection-roughness", KIND_NUMBER, 0.0, 1.0, { 0.6, 0.6, 0.6, 0.6, 0.6, 0.6 } },
 	{ "ray-tracing", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0 } },
 	{ "ray-resolution", KIND_NUMBER, 0.25, 1.0, { 0.5, 0.5, 0.5, 0.5, 0.5, 1.0 } },
-	{ "ray-roughness", KIND_NUMBER, 0.0, 1.0, { 0.4, 0.4, 0.4, 0.4, 0.3, 0.4 } },
+	{ "ray-roughness", KIND_NUMBER, 0.0, 1.0, { 0.6, 0.6, 0.6, 0.6, 0.6, 0.6 } },
 	{ "ray-bounces", KIND_COUNT, 1.0, 4.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 2.0 } },
 	{ "ray-distance", KIND_NUMBER, 1.0, 100000.0, { 200.0, 200.0, 200.0, 200.0, 200.0, 200.0 } },
 	{ "ray-triangles", KIND_COUNT, 1000.0, 1000000.0, { 200000.0, 200000.0, 200000.0, 200000.0, 200000.0, 200000.0 } },

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "lrg-world3d-renderer.h"
+#include "components/lrg-skinned-model-component.h"
 #include "../graphics/lrg-ray-scene-private.h"
 
 G_BEGIN_DECLS
@@ -41,6 +42,10 @@ void _lrg_render_list_set_keep (LrgRenderList *self,
 G_GNUC_INTERNAL
 const LrgRenderItem * _lrg_render_list_peek_item (LrgRenderList *self,
                                                   guint          index);
+
+/* Several components may share one skinned mesh: gives it @component's pose. */
+G_GNUC_INTERNAL
+void _lrg_skinned_model_component_pose_mesh (LrgSkinnedModelComponent *component);
 
 /* What the rays of the last frame could hit; FALSE without ray tracing. */
 G_GNUC_INTERNAL

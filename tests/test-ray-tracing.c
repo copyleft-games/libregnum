@@ -815,7 +815,7 @@ test_gpu_ball (void)
 	before /= (gfloat) n;
 	g_test_message ("off the path traced ball by %.1f of 255, without rays by %.1f", (gdouble) ours, (gdouble) before);
 	g_assert_cmpfloat (ours, <, 12.0f);
-	g_assert_cmpfloat (ours, <, before * 0.7f);
+	g_assert_cmpfloat (ours, <, before * 0.6f);
 
 	/* the box behind the camera, as large as it should be */
 	x = blue_in (&a);
@@ -965,6 +965,137 @@ test_gpu_window (void)
 	g_assert_cmpfloat (none[0], <, none[1] * 1.3f);
 }
 
+/* A character posed by the graphics card, a tree, a furry ball and a thing
+ * that swings, all behind the camera: the wall mirror has them. */
+static void
+test_gpu_gallery (void)
+{
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgMaterial)        mirror = NULL;
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_autoptr(LrgSkinnedMesh)     skinned = NULL;
+	g_autoptr(LrgFoliage)         plants = lrg_foliage_new ();
+	g_autoptr(LrgFoliageLayer)    trees = lrg_foliage_layer_new ("trees", LRG_FOLIAGE_KIND_MESH);
+	g_autoptr(LrgGroom)           groom = lrg_groom_new ("fur");
+	g_autoptr(LrgGroomLayer)      hair = lrg_groom_layer_new ("fur", LRG_GROOM_KIND_HAIR);
+	g_autoptr(LrgGroomCoat)       coat = NULL;
+	g_autoptr(LrgMeshData)        ball_mesh = NULL;
+	g_autoptr(GError)             error = NULL;
+	g_auto(Pic)                   a = { NULL, 0, 0 };
+	LrgSkinnedModelComponent     *character;
+	LrgFoliageComponent          *forest = lrg_foliage_component_new ();
+	LrgMeshRendererComponent     *body;
+	LrgGroomComponent            *fur;
+	LrgFoliageInstance            in;
+	LrgEntity3D                  *entity;
+	LrgWorld3DView                view;
+	const gfloat                  positions[12] = { -0.6f, 0.0f, 0.0f, 0.6f, 0.0f, 0.0f, 0.6f, 2.0f, 0.0f, -0.6f, 2.0f, 0.0f };
+	const gfloat                  normals[12] = { 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1 };
+	const guint8                  red[16] = { 255, 20, 20, 255, 255, 20, 20, 255, 255, 20, 20, 255, 255, 20, 20, 255 };
+	const guint8                  bones[16] = { 0 };
+	const guint32                 indices[6] = { 0, 2, 1, 0, 3, 2 };
+	gfloat                        weights[16], pose[16], c[3];
+	Soup                          soup;
+	g_autofree guint32           *wide = NULL;
+	gint                          i, x, y;
+
+	NEED_GPU ();
+	mirror = paint (0.95f, 0.95f, 0.95f, 1.0f, 0.02f);
+	add_shape (world, LRG_PRIMITIVE_CUBE, 0.0f, 0.0f, -2.5f, 40.0f, 20.0f, 1.0f, mirror);
+	add_sky (world, 0.7f);
+
+	/* the character; its bone brings it from far away to x = -3 */
+	memset (weights, 0, sizeof weights);
+	for (i = 0; i < 4; i++)
+		weights[i * 4] = 1.0f;
+	skinned = lrg_skinned_mesh_new (1);
+	g_assert_true (lrg_skinned_mesh_set_geometry (skinned, 4, positions, normals, NULL, red, bones, weights, 6, indices, &error));
+	g_assert_no_error (error);
+	character = g_object_new (LRG_TYPE_SKINNED_MODEL_COMPONENT, NULL);
+	lrg_skinned_model_component_set_skinned_mesh (character, skinned);
+	entity = lrg_entity3d_new_with_name ("Character");
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (character));
+	lrg_entity3d_set_position_xyz (entity, 5.0f, 0.0f, 9.0f);
+	lrg_world3d_add_entity (world, entity);
+	g_object_unref (entity);
+
+	/* the tree at x = 0 */
+	lrg_foliage_set_grid (plants, 16, 16, 1.0f);
+	lrg_foliage_layer_set_mesh (trees, "builtin:conifer");
+	lrg_foliage_layer_set_size (trees, 2.0f, 3.0f);
+	lrg_foliage_layer_set_color (trees, 0.3f, 1.0f, 0.3f, 1.0f);
+	lrg_foliage_add_layer (plants, trees);
+	memset (&in, 0, sizeof in);
+	in.up[1] = 1.0f;
+	in.scale = 1.0f;
+	in.position[0] = 8.0f;
+	in.position[2] = 8.0f;
+	g_assert_true (lrg_foliage_add_instance (plants, 0, &in));
+	lrg_foliage_component_set_foliage_set (forest, plants);
+	entity = lrg_entity3d_new_with_name ("Forest");
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (forest));
+	lrg_entity3d_set_position_xyz (entity, -8.0f, -0.2f, 1.0f);
+	lrg_world3d_add_entity (world, entity);
+	g_object_unref (entity);
+
+	/* a grey ball in blue fur at x = 3 */
+	soup = ball (24, 12, 0.0f);
+	wide = g_new (guint32, soup.n_indices);
+	for (i = 0; i < (gint) soup.n_indices; i++)
+		wide[i] = soup.indices[i];
+	ball_mesh = lrg_mesh_data_new_from_triangles (soup.positions, (gsize) soup.n_vertices * 3u, wide, soup.n_indices, &error);
+	g_assert_no_error (error);
+	lrg_mesh_data_compute_normals (ball_mesh, 180.0f);
+	g_object_set (hair, "density", 40.0f, "length", 0.1f, "width", 0.05f, NULL);
+	lrg_groom_layer_set_vector (hair, "root-color", 0.0f, 0.02f, 0.9f);
+	lrg_groom_add_layer (groom, hair);
+	coat = lrg_groom_grow (groom, ball_mesh, &error);
+	g_assert_no_error (error);
+	body = lrg_mesh_renderer_component_new_mesh_data (ball_mesh);
+	fur = lrg_groom_component_new (coat);
+	entity = lrg_entity3d_new_with_name ("Ball");
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (body));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (fur));
+	lrg_entity3d_set_position_xyz (entity, 3.0f, 1.0f, 9.0f);
+	lrg_world3d_add_entity (world, entity);
+	g_object_unref (entity);
+	soup_clear (&soup);
+
+	view_from (&view, lines (), 0.0f, 1.0f, 6.0f, 0.0f, 1.0f, 0.0f);
+	view.fovy = 35.0f;
+	r = renderer_with ("{level: photoreal, " PLAIN "}");
+	lrg_world3d_renderer_set_fallback_sun (r, FALSE);
+	for (i = 0; i < 10; i++)
+	{
+		/* swinging in from the side */
+		lrg_math3d_identity (pose);
+		pose[12] = -8.0f - 0.3f * (gfloat) MAX (0, 6 - i);
+		lrg_skinned_model_component_set_palette (character, pose, 1);
+		pic_clear (&a);
+		a = shoot (r, world, &view, 1, i == 9 ? "gallery" : NULL);
+	}
+	/* what stands at z = 9 appears at -13 behind the mirror at -2 */
+	project (&view, -3.0f, 1.0f, -13.0f, &x, &y);
+	mean_at (&a, x, y, 2, c);
+	g_test_message ("character %.0f %.0f %.0f", (gdouble) c[0], (gdouble) c[1], (gdouble) c[2]);
+	g_assert_cmpfloat (c[0], >, 2.0f * c[1]);
+	project (&view, -5.0f, 1.0f, -13.0f, &x, &y);
+	mean_at (&a, x, y, 2, c);
+	g_assert_cmpfloat (c[0], <, 1.2f * c[1]);
+	project (&view, 0.0f, 0.9f, -13.0f, &x, &y);
+	mean_at (&a, x, y, 2, c);
+	g_test_message ("tree %.0f %.0f %.0f", (gdouble) c[0], (gdouble) c[1], (gdouble) c[2]);
+	g_assert_cmpfloat (c[1], >, 1.3f * c[0]);
+	project (&view, 3.0f, 1.0f, -13.0f, &x, &y);
+	mean_at (&a, x, y, 2, c);
+	g_test_message ("fur %.0f %.0f %.0f", (gdouble) c[0], (gdouble) c[1], (gdouble) c[2]);
+	g_assert_cmpfloat (c[2], >, 1.4f * c[0]);
+	g_object_unref (character);
+	g_object_unref (forest);
+	g_object_unref (body);
+	g_object_unref (fur);
+}
+
 /* ========================================================================== */
 
 static gboolean
@@ -997,6 +1128,7 @@ main (int   argc,
 	g_test_add_func ("/ray-tracing/gpu/moving", test_gpu_moving);
 	g_test_add_func ("/ray-tracing/gpu/still", test_gpu_still);
 	g_test_add_func ("/ray-tracing/gpu/window", test_gpu_window);
+	g_test_add_func ("/ray-tracing/gpu/gallery", test_gpu_gallery);
 
 	gpu_ready = gpu_init ();
 	result = g_test_run ();
