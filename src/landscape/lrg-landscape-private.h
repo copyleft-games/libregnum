@@ -219,10 +219,11 @@ TreeModel * _lrg_landscape_load_plant (LrgLandscape  *self,
                                        guint          index,
                                        GError       **error);
 
-/* Makes all of it ahead, for a level that is loaded.  @part: 0 the land, 1 the
- * grounds, 2 and up the plants.  FALSE when there is no such part. */
-gboolean _lrg_landscape_prepare (const gchar *path,
-                                 guint        part);
+/* Makes one part of it ahead, for a level that is loaded: the land, a ground
+ * or a plant. */
+guint _lrg_landscape_get_n_parts (LrgLandscape *self);
+void  _lrg_landscape_prepare     (const gchar  *path,
+                                  guint         part);
 
 /* ==========================================================================
  * For the path tracer (lrg-landscape-trace.c)

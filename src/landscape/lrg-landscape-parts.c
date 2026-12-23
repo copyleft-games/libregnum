@@ -337,38 +337,41 @@ _lrg_landscape_load_plant (LrgLandscape  *self,
 	return _lrg_tree_model_from_mesh (path, material, plant->material_size, error);
 }
 
-gboolean
+guint
+_lrg_landscape_get_n_parts (LrgLandscape *self)
+{
+	return 1 + g_list_model_get_n_items (G_LIST_MODEL (self->grounds)) + g_list_model_get_n_items (G_LIST_MODEL (self->plants));
+}
+
+void
 _lrg_landscape_prepare (const gchar *path,
                         guint        part)
 {
 	g_autoptr(LrgLandscape) self = NULL;
+	guint                   n;
 
 	if (part == 0)
 	{
 		g_autoptr(LandData) land = _lrg_landscape_load (path, NULL, NULL);
 
-		return TRUE;
+		return;
 	}
 	self = lrg_landscape_new_from_file (path, NULL);
-	if (self == NULL || part >= 2 + g_list_model_get_n_items (G_LIST_MODEL (self->plants)))
-		return FALSE;
-	if (part == 1)
+	if (self == NULL)
+		return;
+	part--;
+	n = g_list_model_get_n_items (G_LIST_MODEL (self->grounds));
+	if (part < n)
 	{
-		/* their pictures stay where they are baked */
-		guint i;
+		/* its pictures stay where they are baked */
+		g_autoptr(LrgLandscapeGround) ground = (LrgLandscapeGround *) g_list_model_get_item (G_LIST_MODEL (self->grounds), part);
+		g_autofree gchar             *file = ground->texture != NULL ? resolve (self, ground->texture) : NULL;
 
-		for (i = 0; i < g_list_model_get_n_items (G_LIST_MODEL (self->grounds)); i++)
-		{
-			g_autoptr(LrgLandscapeGround) ground = (LrgLandscapeGround *) g_list_model_get_item (G_LIST_MODEL (self->grounds), i);
-			g_autofree gchar             *file = ground->texture != NULL ? resolve (self, ground->texture) : NULL;
-
-			if (file != NULL)
-				g_free (_lrg_bake_texture_material (file, NULL));
-		}
+		if (file != NULL)
+			g_free (_lrg_bake_texture_material (file, NULL));
 	}
 	else
 	{
-		g_autoptr(TreeModel) model = _lrg_landscape_load_plant (self, part - 2, NULL);
+		g_autoptr(TreeModel) model = _lrg_landscape_load_plant (self, part - n, NULL);
 	}
-	return TRUE;
 }

@@ -96,7 +96,7 @@ add_landscape (Prepare *p,
                gchar   *path)
 {
 	g_autoptr(LrgLandscape) land = path != NULL ? lrg_landscape_new_from_file (path, NULL) : NULL;
-	guint                   n = land != NULL ? 2 + g_list_model_get_n_items (G_LIST_MODEL (land->plants)) : 0;
+	guint                   n = land != NULL ? _lrg_landscape_get_n_parts (land) : 0;
 	guint                   i;
 
 	for (i = 0; i < n; i++)
@@ -185,7 +185,7 @@ run_job (gpointer data,
 		break;
 	}
 	case JOB_LANDSCAPE:
-		(void) _lrg_landscape_prepare (job->path, (guint) g_ascii_strtoull (job->skin, NULL, 10));
+		_lrg_landscape_prepare (job->path, (guint) g_ascii_strtoull (job->skin, NULL, 10));
 		break;
 	case JOB_GROOM:
 		make_groom (job);
