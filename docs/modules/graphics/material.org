@@ -39,6 +39,8 @@ Every value of a material (a "param") has a set bit. A getter walks the material
 | =emission_strength=  | 0..1000        | 0               | =lrg_material_get_emission_strength()=  |
 | =alpha_cutoff=       | 0..1           | 0.5             | =lrg_material_get_alpha_cutoff()=       |
 | =height_scale=       | 0..1           | 0.05            | =lrg_material_get_height_scale()=       |
+| =translucency=       | 0..1           | 0               | =lrg_material_get_translucency()=       |
+| =translucency_color= | RGB 0..1       | =[1, 1, 1]=     | =lrg_material_get_translucency_color()= |
 | =blend=              | enum           | =opaque=        | =lrg_material_get_blend_mode()=         |
 | =cull=               | enum           | =back=          | =lrg_material_get_cull_mode()=          |
 | =depth_test=         | bool           | true            | =lrg_material_get_depth_test()=         |
@@ -157,6 +159,8 @@ emission_color: [1.0, 0.5, 0.0]    # sRGB RGB 0..1
 emission_strength: 3.0         # emissionOwn = (color * strength, 1)
 alpha_cutoff: 0.4              # used when blend: cutout
 height_scale: 0.1              # parallax depth (heightScale)
+translucency: 0.6              # light passing through a thin surface (lrgTranslucency.w)
+translucency_color: [1.0, 0.9, 0.4]   # its tint, times base_color
 textures:                      # slot -> path | guid: | null (explicit "no texture")
   albedo: textures/crate_albedo.png
   normal: guid:9b2d...
@@ -214,6 +218,7 @@ Round trip: =lrg_material_save_to_data()= of a loaded material, loaded again, sa
 | =emissionOwn= | vec4      | (emission colour x strength, 1) (=lrg_material_get_emission_own()=); w = 1 means "this material's emission" |
 | =alphaCutoff= | float     | the cutoff for =cutout= materials, otherwise 0                                                 |
 | =heightScale= | float     | the parallax height scale                                                                      |
+| =lrgTranslucency= | vec4  | (translucency colour (sRGB), translucency); 0 skips the whole branch                            |
 | =normalMap=, =ormMap=, =metallicMap=, =heightMap= | sampler2D | units 2, 4, 1, 6 when the slot has a texture                   |
 | =emissionMap= | sampler2D | unit 5: the emission map, or the 1x1 white texture (the shader always samples it times the tint) |
 | custom        | any       | the =uniforms:= table, textures within the [[#texture-unit-budget][unit budget]] (from 7)                  |
@@ -312,9 +317,33 @@ gfloat          lrg_material_get_alpha_cutoff       (LrgMaterial *self);
 void            lrg_material_set_alpha_cutoff       (LrgMaterial *self, gfloat cutoff);
 gfloat          lrg_material_get_height_scale       (LrgMaterial *self);
 void            lrg_material_set_height_scale       (LrgMaterial *self, gfloat scale);
+gfloat          lrg_material_get_translucency       (LrgMaterial *self);
+void            lrg_material_set_translucency       (LrgMaterial *self, gfloat translucency);
+void            lrg_material_get_translucency_color (LrgMaterial *self, gfloat *out /* [3] */);
+void            lrg_material_set_translucency_color (LrgMaterial *self, gfloat r, gfloat g, gfloat b);
 #+end_src
 
 Getters return effective values (own, else inherited, else default); setters make the value an override and emit =::changed= only when something changed.
+
+*** Translucency
+:PROPERTIES:
+:CUSTOM_ID: translucency
+:END:
+Leaves, feathers, paper, cloth and ears are lit from behind. =translucency= is the share of the diffuse light that leaves on the other side of a thin sheet: of the light that falls on one side, 1 - =translucency= is reflected there and =translucency= comes out on the far side, multiplied by the base colour and =translucency_color=. The sun, point and spot lights and the indirect light (environment, baked, flat ambient) all pass through. At 0, the default, the shader takes the old path and the picture is the same bit for bit.
+
+#+begin_src c
+g_autoptr(LrgMaterial) leaf = lrg_material_new ();
+
+lrg_material_set_base_color (leaf, 0.35f, 0.6f, 0.2f, 1.0f);
+lrg_material_set_double_sided (leaf, TRUE);
+lrg_material_set_translucency (leaf, 0.5f);
+lrg_material_set_translucency_color (leaf, 1.0f, 0.95f, 0.5f);   /* yellower through the leaf */
+#+end_src
+
+- Use one layer of polygons and =double_sided=. The sheet is lit for the side the camera sees, whichever way its normals point, so both faces of a leaf card look right. (An opaque material keeps lighting by its stored normal.)
+- The light from behind wraps a little past 90 degrees, so a curved sheet has no hard edge between its lit and its translucent part.
+- Shadows are looked up from the side the light comes from: a branch behind the leaf darkens it. A closed body blocks its own light, so a solid sphere stays dark on its far side. This is not subsurface scattering in thick bodies.
+- It works in custom shaders that call =lrg_light_pbr()=. Metals and the =unlit= model let nothing through. Items with an =LrgMaterial= are never in a static batch.
 
 *** Render state
 :PROPERTIES:
@@ -409,7 +438,7 @@ void lrg_material_fill_raylib_maps       (LrgMaterial *self, gpointer maps);  /*
 :PROPERTIES:
 :CUSTOM_ID: api-properties
 :END:
-Properties read the effective value and write an override: =name=, =path= (read-only), =parent=, =asset-manager=, =shading-model=, =shader=, =base-color-r= / =-g= / =-b= / =-a=, =metallic=, =roughness=, =occlusion-strength=, =normal-scale=, =emission-color-r= / =-g= / =-b=, =emission-strength=, =alpha-cutoff=, =height-scale=, =blend-mode=, =cull-mode= (as set), =depth-test=, =depth-write=, =double-sided=, =render-queue=. All notify explicitly (=G_PARAM_EXPLICIT_NOTIFY=).
+Properties read the effective value and write an override: =name=, =path= (read-only), =parent=, =asset-manager=, =shading-model=, =shader=, =base-color-r= / =-g= / =-b= / =-a=, =metallic=, =roughness=, =occlusion-strength=, =normal-scale=, =emission-color-r= / =-g= / =-b=, =emission-strength=, =alpha-cutoff=, =height-scale=, =translucency=, =translucency-color= (a boxed =GrlColor=), =blend-mode=, =cull-mode= (as set), =depth-test=, =depth-write=, =double-sided=, =render-queue=. All notify explicitly (=G_PARAM_EXPLICIT_NOTIFY=).
 
 Signal =changed= (no arguments): any value, texture, uniform, name or parent change of the material, and every =changed= of its parent.
 

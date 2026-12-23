@@ -101,6 +101,7 @@ TEST_SOURCES := \
 	test-world3d-components.c \
 	test-level-instantiate-3d.c \
 	test-material.c \
+	test-look.c \
 	test-shader-asset.c \
 	test-shader-graph.c \
 	test-pbr.c \

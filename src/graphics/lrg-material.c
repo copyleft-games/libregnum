@@ -111,6 +111,8 @@ typedef enum
 	P_EMISSION_STRENGTH,
 	P_ALPHA_CUTOFF,
 	P_HEIGHT_SCALE,
+	P_TRANSLUCENCY,
+	P_TRANSLUCENCY_COLOR,
 	P_BLEND,
 	P_CULL,
 	P_DEPTH_TEST,
@@ -152,6 +154,8 @@ static const ParamInfo param_info[N_PARAMS] = {
 	{ "emission_strength",  KIND_FLOAT,  { 0.0f }, 0.0f, 1000.0f, FALSE },
 	{ "alpha_cutoff",       KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_ALPHA_CUTOFF }, 0.0f, 1.0f, FALSE },
 	{ "height_scale",       KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_HEIGHT_SCALE }, 0.0f, 1.0f, FALSE },
+	{ "translucency",       KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "translucency_color", KIND_COLOR3, { 1.0f, 1.0f, 1.0f }, 0.0f, 1.0f, FALSE },
 	{ "blend",              KIND_ENUM,   { 0.0f }, 0.0f, 0.0f, TRUE },
 	{ "cull",               KIND_ENUM,   { 0.0f }, 0.0f, 0.0f, TRUE },
 	{ "depth_test",         KIND_BOOL,   { 1.0f }, 0.0f, 0.0f, TRUE },
@@ -220,6 +224,7 @@ enum
 	LOC_EMISSION_OWN,
 	LOC_ALPHA_CUTOFF,
 	LOC_HEIGHT_SCALE,
+	LOC_TRANSLUCENCY,
 	LOC_SAMPLER_FIRST,
 	N_LOCS = LOC_SAMPLER_FIRST + LRG_MATERIAL_N_SLOTS
 };
@@ -275,6 +280,8 @@ enum
 	PROP_EMISSION_STRENGTH,
 	PROP_ALPHA_CUTOFF,
 	PROP_HEIGHT_SCALE,
+	PROP_TRANSLUCENCY,
+	PROP_TRANSLUCENCY_COLOR,
 	PROP_BLEND_MODE,
 	PROP_CULL_MODE,
 	PROP_DEPTH_TEST,
@@ -307,6 +314,8 @@ static const struct { gint prop; gint count; } param_props[N_PARAMS] = {
 	{ PROP_EMISSION_STRENGTH, 1 },
 	{ PROP_ALPHA_CUTOFF, 1 },
 	{ PROP_HEIGHT_SCALE, 1 },
+	{ PROP_TRANSLUCENCY, 1 },
+	{ PROP_TRANSLUCENCY_COLOR, 1 },
 	{ PROP_BLEND_MODE, 1 },
 	{ PROP_CULL_MODE, 1 },
 	{ PROP_DEPTH_TEST, 1 },
@@ -784,6 +793,15 @@ lrg_material_get_property (GObject    *object,
 	case PROP_EMISSION_STRENGTH: g_value_set_float (value, lrg_material_get_emission_strength (self)); break;
 	case PROP_ALPHA_CUTOFF:      g_value_set_float (value, lrg_material_get_alpha_cutoff (self)); break;
 	case PROP_HEIGHT_SCALE:      g_value_set_float (value, lrg_material_get_height_scale (self)); break;
+	case PROP_TRANSLUCENCY:      g_value_set_float (value, lrg_material_get_translucency (self)); break;
+	case PROP_TRANSLUCENCY_COLOR:
+		{
+			const gfloat *c = param_values (self, P_TRANSLUCENCY_COLOR);
+
+			g_value_take_boxed (value, grl_color_new ((guint8) lrintf (c[0] * 255.0f), (guint8) lrintf (c[1] * 255.0f),
+			                                          (guint8) lrintf (c[2] * 255.0f), 255));
+		}
+		break;
 	case PROP_BLEND_MODE:        g_value_set_enum (value, lrg_material_get_blend_mode (self)); break;
 	case PROP_CULL_MODE:         g_value_set_enum (value, param_int (self, P_CULL)); break;
 	case PROP_DEPTH_TEST:        g_value_set_boolean (value, lrg_material_get_depth_test (self)); break;
@@ -845,6 +863,19 @@ lrg_material_set_property (GObject      *object,
 		break;
 	case PROP_ALPHA_CUTOFF:  lrg_material_set_alpha_cutoff (self, g_value_get_float (value)); break;
 	case PROP_HEIGHT_SCALE:  lrg_material_set_height_scale (self, g_value_get_float (value)); break;
+	case PROP_TRANSLUCENCY:  lrg_material_set_translucency (self, g_value_get_float (value)); break;
+	case PROP_TRANSLUCENCY_COLOR:
+		{
+			const GrlColor *c = g_value_get_boxed (value);
+
+			/* NULL: the default, white */
+			if (c != NULL)
+				lrg_material_set_translucency_color (self, (gfloat) c->r / 255.0f, (gfloat) c->g / 255.0f,
+				                                     (gfloat) c->b / 255.0f);
+			else
+				lrg_material_set_translucency_color (self, 1.0f, 1.0f, 1.0f);
+		}
+		break;
 	case PROP_BLEND_MODE:    lrg_material_set_blend_mode (self, g_value_get_enum (value)); break;
 	case PROP_CULL_MODE:     lrg_material_set_cull_mode (self, g_value_get_enum (value)); break;
 	case PROP_DEPTH_TEST:    lrg_material_set_depth_test (self, g_value_get_boolean (value)); break;
@@ -1033,6 +1064,26 @@ lrg_material_class_init (LrgMaterialClass *klass)
 	 */
 	properties[PROP_HEIGHT_SCALE] = float_prop ("height-scale", "Height scale", 0.0f, 1.0f,
 	                                            LRG_MATERIAL_DEFAULT_HEIGHT_SCALE);
+
+	/**
+	 * LrgMaterial:translucency:
+	 *
+	 * The share of the diffuse light that passes through the surface to
+	 * its other side instead of being reflected (0 .. 1): leaves, feathers,
+	 * paper, cloth, ears. 0, the default, is an opaque surface.
+	 */
+	properties[PROP_TRANSLUCENCY] = float_prop ("translucency", "Light passing through", 0.0f, 1.0f, 0.0f);
+
+	/**
+	 * LrgMaterial:translucency-color:
+	 *
+	 * The tint of the light that passes through (sRGB; its alpha is not
+	 * used), multiplied by the base colour. White (or %NULL when set) by
+	 * default.
+	 */
+	properties[PROP_TRANSLUCENCY_COLOR] = g_param_spec_boxed ("translucency-color", NULL,
+	                                                          "Tint of the light passing through",
+	                                                          GRL_TYPE_COLOR, rw);
 
 	/**
 	 * LrgMaterial:blend-mode:
@@ -1580,6 +1631,31 @@ FLOAT_ACCESSORS (normal_scale, P_NORMAL_SCALE)
 FLOAT_ACCESSORS (emission_strength, P_EMISSION_STRENGTH)
 FLOAT_ACCESSORS (alpha_cutoff, P_ALPHA_CUTOFF)
 FLOAT_ACCESSORS (height_scale, P_HEIGHT_SCALE)
+FLOAT_ACCESSORS (translucency, P_TRANSLUCENCY)
+
+void
+lrg_material_get_translucency_color (LrgMaterial *self,
+                                     gfloat      *out)
+{
+	g_return_if_fail (LRG_IS_MATERIAL (self));
+	g_return_if_fail (out != NULL);
+	memcpy (out, param_values (self, P_TRANSLUCENCY_COLOR), 3 * sizeof (gfloat));
+}
+
+void
+lrg_material_set_translucency_color (LrgMaterial *self,
+                                     gfloat       r,
+                                     gfloat       g,
+                                     gfloat       b)
+{
+	gfloat v[3];
+
+	g_return_if_fail (LRG_IS_MATERIAL (self));
+	v[0] = r;
+	v[1] = g;
+	v[2] = b;
+	set_param (self, P_TRANSLUCENCY_COLOR, v, 3);
+}
 
 void
 lrg_material_get_emission_color (LrgMaterial *self,
@@ -2008,6 +2084,7 @@ cache_locations (LrgMaterial *self,
 	self->locs[LOC_EMISSION_OWN] = rlGetLocationUniform (shader_id, "emissionOwn");
 	self->locs[LOC_ALPHA_CUTOFF] = rlGetLocationUniform (shader_id, "alphaCutoff");
 	self->locs[LOC_HEIGHT_SCALE] = rlGetLocationUniform (shader_id, "heightScale");
+	self->locs[LOC_TRANSLUCENCY] = rlGetLocationUniform (shader_id, "lrgTranslucency");
 	for (i = 0; i < LRG_MATERIAL_N_SLOTS; i++)
 		self->locs[LOC_SAMPLER_FIRST + i] = rlGetLocationUniform (shader_id, slot_samplers[i]);
 	g_hash_table_remove_all (self->custom_locs);
@@ -2220,6 +2297,7 @@ lrg_material_apply (LrgMaterial *self,
 	gfloat color[4];
 	gfloat params[4];
 	gfloat emission[4];
+	gfloat thin[4];
 	gfloat cutoff;
 	gfloat height;
 	gint   flags;
@@ -2267,6 +2345,9 @@ lrg_material_apply (LrgMaterial *self,
 	set_uniform_checked (self->locs[LOC_EMISSION_OWN], emission, RL_SHADER_UNIFORM_VEC4);
 	set_uniform_checked (self->locs[LOC_ALPHA_CUTOFF], &cutoff, RL_SHADER_UNIFORM_FLOAT);
 	set_uniform_checked (self->locs[LOC_HEIGHT_SCALE], &height, RL_SHADER_UNIFORM_FLOAT);
+	lrg_material_get_translucency_color (self, thin);
+	thin[3] = lrg_material_get_translucency (self);
+	set_uniform_checked (self->locs[LOC_TRANSLUCENCY], thin, RL_SHADER_UNIFORM_VEC4);
 
 	unit = LRG_MATERIAL_CUSTOM_TEXTURE_UNIT;
 	lrg_material_apply_custom_uniforms (self, shader_id, &unit);
@@ -2276,7 +2357,7 @@ void
 lrg_material_reset_uniforms (guint shader_id)
 {
 	static guint  cached_shader = 0;
-	static gint   locs[4];
+	static gint   locs[5];
 	static const gfloat params[4] = {
 		LRG_MATERIAL_DEFAULT_METALLIC, LRG_MATERIAL_DEFAULT_ROUGHNESS,
 		LRG_MATERIAL_DEFAULT_OCCLUSION_STRENGTH, LRG_MATERIAL_DEFAULT_NORMAL_SCALE
@@ -2299,12 +2380,14 @@ lrg_material_reset_uniforms (guint shader_id)
 		locs[1] = rlGetLocationUniform (shader_id, "mapFlags");
 		locs[2] = rlGetLocationUniform (shader_id, "emissionOwn");
 		locs[3] = rlGetLocationUniform (shader_id, "alphaCutoff");
+		locs[4] = rlGetLocationUniform (shader_id, "lrgTranslucency");
 	}
 	rlEnableShader (shader_id);
 	set_uniform_checked (locs[0], params, RL_SHADER_UNIFORM_VEC4);
 	set_uniform_checked (locs[1], &flags, RL_SHADER_UNIFORM_INT);
 	set_uniform_checked (locs[2], none, RL_SHADER_UNIFORM_VEC4);
 	set_uniform_checked (locs[3], &cutoff, RL_SHADER_UNIFORM_FLOAT);
+	set_uniform_checked (locs[4], none, RL_SHADER_UNIFORM_VEC4);
 
 	/* Empty the material units (not 0, which every draw rebinds): the
 	 * lit shader always samples emissionMap, and an empty unit reads
