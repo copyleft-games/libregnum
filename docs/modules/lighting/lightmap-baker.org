@@ -250,6 +250,7 @@ The ray tracing hierarchy the baker uses, public for any offline ray query (pick
 | =lrg_bake_bvh_get_bounds (bvh, min, max)= | the root box (=FALSE= when empty) |
 | =lrg_bake_bvh_intersect (bvh, origin, direction, t_min, t_max, hit)= | closest hit from either side in (t_min, t_max) |
 | =lrg_bake_bvh_occluded (bvh, origin, direction, t_min, t_max)= | any hit (shadow rays) |
+| =lrg_bake_bvh_closest_point (bvh, point, max_distance, hit)= | nearest point of any triangle: distance in =t=, weights in =u=, =v=, =backface= when the point is behind it |
 | =lrg_bake_bvh_get_type ()= | the GType |
 
 =LrgBakeHit= holds =t= (in units of the direction's length), =triangle= (the caller's triangle index), barycentrics =u= / =v= of the second and third vertex (the first weighs =1 - u - v=) and =backface= (the ray runs along the counter-clockwise normal). =lrg_bake_hit_copy()= / =lrg_bake_hit_free()= / =lrg_bake_hit_get_type()= make it a boxed type; queries fill a caller-allocated one.

@@ -211,4 +211,24 @@ gboolean lrg_bake_bvh_occluded (LrgBakeBvh   *self,
                                 gfloat        t_min,
                                 gfloat        t_max);
 
+/**
+ * lrg_bake_bvh_closest_point:
+ * @self: an #LrgBakeBvh
+ * @point: (array fixed-size=3): the query point
+ * @max_distance: farthest accepted distance (%G_MAXFLOAT for any)
+ * @out_hit: (out caller-allocates) (optional): the closest point: its
+ *   distance (t), triangle and barycentric coordinates, and whether
+ *   @point lies behind the triangle (backface)
+ *
+ * Finds the point of the triangles nearest to @point.  Degenerate
+ * triangles are ignored.  Thread-safe.
+ *
+ * Returns: %TRUE when there is one within @max_distance
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_bake_bvh_closest_point (LrgBakeBvh   *self,
+                                     const gfloat *point,
+                                     gfloat        max_distance,
+                                     LrgBakeHit   *out_hit);
+
 G_END_DECLS
