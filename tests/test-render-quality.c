@@ -1851,6 +1851,68 @@ test_gpu_histories (void)
 	g_assert_cmpint (most, <=, 1);
 }
 
+/* A film drawn with the game's renderer has the quality too, by any of its
+ * lenses, and the game does not notice. */
+static void
+test_gpu_film (void)
+{
+	g_autoptr(LrgWorld3D)              world = NULL;
+	g_autoptr(LrgWorld3DRenderer)      r = NULL;
+	g_autoptr(LrgWorld3DRenderer)      alone = NULL;
+	g_autoptr(LrgWorld3DFrameRenderer) film = NULL;
+	g_autoptr(LrgHdrImage)             out = NULL;
+	g_autoptr(GError)                  error = NULL;
+	g_auto(Pic)                        a = { NULL, 0, 0 };
+	g_auto(Pic)                        b = { NULL, 0, 0 };
+	LrgWorld3DView                     view;
+	LrgCameraShot                      shot;
+	LrgFrameSample                     sample;
+	gint                               dof, most = 0;
+
+	NEED_GPU ();
+	world = plain_world (NULL);
+	front_view (&view);
+	r = renderer_with ("{level: high, auto_exposure: false}");
+	alone = renderer_with ("{level: high, auto_exposure: false}");
+	a = shoot (r, world, &view, 4, NULL);
+	lrg_camera_shot_init (&shot, W, H);
+	shot.view = view;
+	shot.f_number = 2.8f;
+	shot.focus_distance = 6.0f;
+	memset (&sample, 0, sizeof sample);
+	sample.count = 1;
+	film = lrg_world3d_frame_renderer_new (r);
+	out = lrg_hdr_image_new (W, H);
+	for (dof = LRG_FRAME_DOF_OFF; dof <= LRG_FRAME_DOF_LENS; dof++)
+	{
+		const gfloat *d;
+		gfloat        sum = 0.0f;
+		gsize         i;
+
+		lrg_world3d_frame_renderer_set_dof (film, (LrgFrameDof) dof);
+		g_assert_true (lrg_frame_renderer_begin (LRG_FRAME_RENDERER (film), W, H, &error));
+		g_assert_no_error (error);
+		g_assert_true (lrg_frame_renderer_render (LRG_FRAME_RENDERER (film), world, &shot, &sample, out, &error));
+		g_assert_no_error (error);
+		g_assert_true (runs (r, LRG_RENDER_FEATURE_REFLECTIONS));
+		g_assert_true (runs (r, LRG_RENDER_FEATURE_TONE_MAP));
+		g_assert_false (runs (r, LRG_RENDER_FEATURE_DEPTH_OF_FIELD));
+		lrg_frame_renderer_end (LRG_FRAME_RENDERER (film));
+		d = lrg_hdr_image_get_data (out, NULL);
+		for (i = 0; i < (gsize) W * H * 3; i++)
+			sum += d[i];
+		sum /= (gfloat) (W * H * 3);
+		g_test_message ("mean of a film frame, lens %d: %.3f", dof, (gdouble) sum);
+		g_assert_cmpfloat (sum, >, 0.05f);
+		g_assert_cmpfloat (sum, <, 0.8f);
+	}
+	pic_clear (&a);
+	a = shoot (r, world, &view, 4, NULL);
+	b = shoot (alone, world, &view, 8, NULL);
+	difference (&a, &b, &most);
+	g_assert_cmpint (most, <=, 1);
+}
+
 /* The game's own post stack comes after, and its tone map wins. */
 static void
 test_gpu_own_stack (void)
@@ -1935,6 +1997,7 @@ main (int   argc,
 	g_test_add_func ("/render-quality/gpu/subsurface", test_gpu_subsurface);
 	g_test_add_func ("/render-quality/gpu/upscale", test_gpu_upscale);
 	g_test_add_func ("/render-quality/gpu/histories", test_gpu_histories);
+	g_test_add_func ("/render-quality/gpu/film", test_gpu_film);
 	g_test_add_func ("/render-quality/gpu/own-stack", test_gpu_own_stack);
 
 	gpu_ready = gpu_init ();
