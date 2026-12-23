@@ -26,9 +26,6 @@
 /* half the side of the square tip of clay strips, in radii */
 #define STRIP_SIZE (0.7)
 
-/* elastic grab reaches this many radii */
-#define ELASTIC_REACH (3.0)
-
 /* twist without a direction, at full strength, in radians */
 #define TWIST_STEP (0.5)
 
@@ -625,7 +622,7 @@ take_hold (LrgMeshSculpt           *self,
 		side.set = self->set;
 		_lrg_sculpt_settings_get_side (settings, s, matrix);
 		transform (matrix, dab->center, side.center);
-		_lrg_sculpt_core_find_points (core, side.center, elastic ? dab->radius * ELASTIC_REACH : dab->radius, near);
+		_lrg_sculpt_core_find_points (core, side.center, elastic ? dab->radius * LRG_SCULPT_ELASTIC_REACH : dab->radius, near);
 		side.near = (const ScNear *) (gpointer) near->data;
 		side.n = near->len;
 		side.fade = fades = g_new (gdouble, MAX (near->len, 1));
@@ -639,7 +636,7 @@ take_hold (LrgMeshSculpt           *self,
 			if (elastic)
 				for (i = 0; i < near->len; i++)
 				{
-					gdouble t = side.near[i].distance / (side.radius * ELASTIC_REACH);
+					gdouble t = side.near[i].distance / (side.radius * LRG_SCULPT_ELASTIC_REACH);
 
 					fades[i] = (1.0 - t * t) * (1.0 - t * t);
 				}

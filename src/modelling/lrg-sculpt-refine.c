@@ -1167,7 +1167,7 @@ _lrg_sculpt_core_refine (LrgSculptCore *self,
 	refine.near_a = g_array_new (FALSE, FALSE, sizeof (guint32));
 	refine.near_b = g_array_new (FALSE, FALSE, sizeof (guint32));
 	/* a triangle is at most half a vertex; numbers must not run out */
-	max_vertices = MIN (max_vertices, G_MAXUINT32 / 8);
+	max_vertices = MIN (max_vertices, self->max_vertices > 0 ? self->max_vertices : G_MAXUINT32 / 8);
 	self->serial++;
 
 	gather_edges (&refine, 1);

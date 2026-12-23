@@ -236,7 +236,9 @@ gboolean lrg_sculpt_component_apply_stroke (LrgSculptComponent *self,
  * lrg_sculpt_component_undo:
  * @self: an #LrgSculptComponent
  *
- * Takes the last stroke back.
+ * Takes the last stroke back, whoever made it: with several players, all
+ * must do it at the same place in the order of the strokes.  No signal is
+ * emitted.
  *
  * Returns: %FALSE when there is none
  *
@@ -278,7 +280,8 @@ GBytes * lrg_sculpt_component_save (LrgSculptComponent *self);
  * @bytes: what lrg_sculpt_component_save() gave
  * @error: (nullable): return location for a #GError
  *
- * Goes back to a saved shape.  Undo starts anew.
+ * Goes back to a saved shape.  Undo starts anew; the brush and the limits
+ * set on the sculpt before stay.
  *
  * Returns: %TRUE on success; on failure nothing changes
  *

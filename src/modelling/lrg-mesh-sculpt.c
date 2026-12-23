@@ -334,6 +334,25 @@ lrg_mesh_sculpt_set_n_threads (LrgMeshSculpt *self,
 	self->core->n_threads = n_threads;
 }
 
+void
+lrg_mesh_sculpt_set_max_vertices (LrgMeshSculpt *self,
+                                  guint          max_vertices)
+{
+	g_return_if_fail (LRG_IS_MESH_SCULPT (self));
+
+	self->core->max_vertices = MIN (max_vertices, G_MAXUINT32 / 8);
+}
+
+/* The limits set on another sculpt, for the one that takes its place. */
+void
+_lrg_mesh_sculpt_take_limits (LrgMeshSculpt *self,
+                              LrgMeshSculpt *from)
+{
+	self->core->n_threads = from->core->n_threads;
+	self->core->max_vertices = from->core->max_vertices;
+	lrg_mesh_sculpt_set_undo_limit (self, from->undo_limit);
+}
+
 guint64
 lrg_mesh_sculpt_get_revision (LrgMeshSculpt *self)
 {

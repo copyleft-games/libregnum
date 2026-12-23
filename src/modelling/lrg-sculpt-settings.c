@@ -980,6 +980,25 @@ lrg_sculpt_stroke_get_n_dabs (LrgSculptStroke *self)
 	return n;
 }
 
+guint
+lrg_sculpt_stroke_get_n_brushes (LrgSculptStroke *self)
+{
+	g_return_val_if_fail (LRG_IS_SCULPT_STROKE (self), 0);
+
+	return self->segments->len;
+}
+
+LrgSculptSettings *
+lrg_sculpt_stroke_get_brush (LrgSculptStroke *self,
+                             guint            index)
+{
+	g_return_val_if_fail (LRG_IS_SCULPT_STROKE (self), NULL);
+
+	if (index >= self->segments->len)
+		return NULL;
+	return lrg_sculpt_settings_copy (((const LrgSculptSegment *) g_ptr_array_index (self->segments, index))->settings);
+}
+
 gboolean
 lrg_sculpt_stroke_get_bounds (LrgSculptStroke *self,
                               gfloat          *out_min,
@@ -1002,12 +1021,15 @@ lrg_sculpt_stroke_get_bounds (LrgSculptStroke *self,
 		for (j = 0; j < segment->dabs->len; j++)
 		{
 			const LrgSculptDab *dab = &g_array_index (segment->dabs, LrgSculptDab, j);
+			gfloat              radius = dab->radius;
 
+			if (segment->settings->brush == LRG_SCULPT_BRUSH_ELASTIC_GRAB)
+				radius *= LRG_SCULPT_ELASTIC_REACH;
 			for (k = 0; k < 3; k++)
 			{
 				gfloat to = dab->center[k] + dab->direction[k];
-				gfloat low = MIN (dab->center[k], to) - dab->radius;
-				gfloat high = MAX (dab->center[k], to) + dab->radius;
+				gfloat low = MIN (dab->center[k], to) - radius;
+				gfloat high = MAX (dab->center[k], to) + radius;
 
 				out_min[k] = found ? MIN (out_min[k], low) : low;
 				out_max[k] = found ? MAX (out_max[k], high) : high;

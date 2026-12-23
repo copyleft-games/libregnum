@@ -559,6 +559,23 @@ void lrg_mesh_sculpt_set_n_threads (LrgMeshSculpt *self,
                                     guint          n_threads);
 
 /**
+ * lrg_mesh_sculpt_set_max_vertices:
+ * @self: an #LrgMeshSculpt
+ * @max_vertices: the most vertices detail may make, or 0 for no limit but
+ *   that of the brush
+ *
+ * Limits the size of the mesh whatever #LrgSculptSettings:max-vertices a
+ * brush has.  A stroke from another player brings its own brush, so a game
+ * that takes such strokes should set this.  Everybody must set the same, or
+ * a stroke that reaches the limit ends differently.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_mesh_sculpt_set_max_vertices (LrgMeshSculpt *self,
+                                       guint          max_vertices);
+
+/**
  * lrg_mesh_sculpt_set_undo_limit:
  * @self: an #LrgMeshSculpt
  * @n_bytes: the most memory for undo; 0 keeps no strokes at all

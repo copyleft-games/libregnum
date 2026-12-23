@@ -200,23 +200,39 @@ put_array (GByteArray    *out,
 	g_byte_array_append (out, packed, (guint) length);
 }
 
-/* A number that is only equal for the same shape. */
+static guint64
+hash_words (guint64       hash,
+            gconstpointer data,
+            gsize         n_bytes)
+{
+	const guint32 *words = (const guint32 *) data;
+	gsize          i;
+
+	for (i = 0; i < n_bytes / 4; i++)
+		hash = (hash ^ words[i]) * G_GUINT64_CONSTANT (0x100000001b3);
+	return hash;
+}
+
+/* A number that is only equal for the same mesh: everything a difference is
+ * taken from, since it means nothing with other numbers. */
 static guint64
 hash_mesh (const LrgMeshData *mesh)
 {
-	const guint32 *words[2];
-	gsize          n[2];
-	guint64        hash = G_GUINT64_CONSTANT (0xcbf29ce484222325);
-	gsize          i;
-	gint           part;
+	guint64 hash = G_GUINT64_CONSTANT (0xcbf29ce484222325);
+	guint   i;
 
-	words[0] = (const guint32 *) mesh->attrs[LRG_MESH_ATTRIBUTE_POSITION];
-	n[0] = (gsize) mesh->n_vertices * 3;
-	words[1] = mesh->indices;
-	n[1] = mesh->n_indices;
-	for (part = 0; part < 2; part++)
-		for (i = 0; i < n[part]; i++)
-			hash = (hash ^ words[part][i]) * G_GUINT64_CONSTANT (0x100000001b3);
+	hash = hash_words (hash, mesh->indices, mesh->n_indices * 4);
+	for (i = 0; i < LRG_MESH_N_ATTRIBUTES; i++)
+		if (mesh->attrs[i] != NULL)
+			hash = hash_words (hash ^ (i + 1), mesh->attrs[i],
+			                   mesh->n_vertices * _lrg_mesh_attribute_stride ((LrgMeshAttribute) i));
+	for (i = 0; i < mesh->layers->len; i++)
+	{
+		const LrgMeshLayer *layer = (const LrgMeshLayer *) g_ptr_array_index (mesh->layers, i);
+
+		hash = hash_words (hash ^ g_str_hash (layer->name), layer->data,
+		                   (gsize) mesh->n_vertices * layer->n_components * 4);
+	}
 	return hash ^ mesh->n_vertices;
 }
 

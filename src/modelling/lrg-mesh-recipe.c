@@ -7,6 +7,7 @@
 
 #include "config.h"
 
+#include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
 
@@ -21,6 +22,9 @@
 
 /* cells along the longest side when nothing is said */
 #define CELLS (96)
+
+/* what finished meshes may take in memory */
+#define CACHE_BYTES (64u << 20)
 
 struct _LrgMeshRecipe
 {
@@ -326,6 +330,185 @@ resolve (LrgMeshRecipe *self,
 	                                                             : g_strdup (name);
 }
 
+/* ==========================================================================
+ * Finished meshes
+ * ========================================================================== */
+
+/* A file a mesh was made from, as it was then. */
+typedef struct
+{
+	gchar    *path;
+	GStatBuf  info;
+} Source;
+
+typedef struct
+{
+	gchar       *path;
+	gfloat       quality;
+	GPtrArray   *sources;
+	LrgMeshData *mesh;
+	gsize        size;
+} Finished;
+
+/* A level that names a rock twenty times, or a game that spawns a prefab
+ * again and again, makes it once.  The last one used is at the end. */
+G_LOCK_DEFINE_STATIC (finished);
+static GPtrArray *finished = NULL;
+static gsize      finished_size = 0;
+
+static void
+source_free (gpointer data)
+{
+	Source *source = (Source *) data;
+
+	g_free (source->path);
+	g_free (source);
+}
+
+/* Remembers a file before it is read.  @sources is nullable. */
+static void
+add_source (GPtrArray   *sources,
+            const gchar *path)
+{
+	Source *source;
+
+	if (sources == NULL)
+		return;
+	source = g_new0 (Source, 1);
+	source->path = g_strdup (path);
+	/* a file that is not there fails to load, and nothing is kept */
+	if (g_stat (path, &source->info) != 0)
+		memset (&source->info, 0, sizeof source->info);
+	g_ptr_array_add (sources, source);
+}
+
+static gboolean
+is_current (const Finished *one)
+{
+	guint i;
+
+	for (i = 0; i < one->sources->len; i++)
+	{
+		const Source *source = (const Source *) g_ptr_array_index (one->sources, i);
+		GStatBuf      now;
+
+		if (g_stat (source->path, &now) != 0 || now.st_size != source->info.st_size ||
+		    now.st_mtime != source->info.st_mtime || now.st_ino != source->info.st_ino ||
+		    now.st_dev != source->info.st_dev)
+			return FALSE;
+#ifdef __linux__
+		if (now.st_mtim.tv_nsec != source->info.st_mtim.tv_nsec)
+			return FALSE;
+#endif
+	}
+	return TRUE;
+}
+
+static void
+finished_free (gpointer data)
+{
+	Finished *one = (Finished *) data;
+
+	finished_size -= one->size;
+	g_free (one->path);
+	g_ptr_array_unref (one->sources);
+	lrg_mesh_data_free (one->mesh);
+	g_free (one);
+}
+
+static gsize
+size_of (const LrgMeshData *mesh)
+{
+	gsize n = lrg_mesh_data_get_n_vertices (mesh);
+	gsize size = (gsize) lrg_mesh_data_get_n_triangles (mesh) * 12;
+	guint i;
+
+	for (i = LRG_MESH_ATTRIBUTE_POSITION; i <= LRG_MESH_ATTRIBUTE_WEIGHTS; i++)
+		if (lrg_mesh_data_has_attribute (mesh, (LrgMeshAttribute) i))
+			size += n * 16;      /* at most */
+	return size + n * 16 * lrg_mesh_data_get_n_layers (mesh);
+}
+
+/* A copy of the mesh made from @path before, when its files are the same. */
+static LrgMeshData *
+find_finished (const gchar *path,
+               gfloat       quality)
+{
+	LrgMeshData *mesh = NULL;
+	guint        i;
+
+	G_LOCK (finished);
+	for (i = 0; finished != NULL && i < finished->len; i++)
+	{
+		Finished *one = (Finished *) g_ptr_array_index (finished, i);
+
+		if (one->quality != quality || strcmp (one->path, path) != 0)
+			continue;
+		if (!is_current (one))
+		{
+			g_ptr_array_remove_index (finished, i);
+			break;
+		}
+		mesh = lrg_mesh_data_copy (one->mesh);
+		g_ptr_array_add (finished, g_ptr_array_steal_index (finished, i));
+		break;
+	}
+	G_UNLOCK (finished);
+	return mesh;
+}
+
+/* Takes @sources. */
+static void
+keep_finished (const gchar       *path,
+               gfloat             quality,
+               const LrgMeshData *mesh,
+               GPtrArray         *sources)
+{
+	gsize     size = size_of (mesh);
+	Finished *one;
+	guint     i;
+
+	if (size > CACHE_BYTES / 2)
+	{
+		g_ptr_array_unref (sources);
+		return;
+	}
+	one = g_new0 (Finished, 1);
+	one->path = g_strdup (path);
+	one->quality = quality;
+	one->sources = sources;
+	one->mesh = lrg_mesh_data_copy (mesh);
+	one->size = size;
+	G_LOCK (finished);
+	if (finished == NULL)
+		finished = g_ptr_array_new_with_free_func (finished_free);
+	/* another thread may have been as fast */
+	for (i = finished->len; i-- > 0; )
+	{
+		const Finished *other = (const Finished *) g_ptr_array_index (finished, i);
+
+		if (other->quality == quality && strcmp (other->path, path) == 0)
+			g_ptr_array_remove_index (finished, i);
+	}
+	finished_size += size;
+	g_ptr_array_add (finished, one);
+	while (finished_size > CACHE_BYTES)
+		g_ptr_array_remove_index (finished, 0);
+	G_UNLOCK (finished);
+}
+
+void
+lrg_mesh_recipe_forget_meshes (void)
+{
+	G_LOCK (finished);
+	g_clear_pointer (&finished, g_ptr_array_unref);
+	G_UNLOCK (finished);
+}
+
+/* ==========================================================================
+ * Making
+ * ========================================================================== */
+
 static LrgMeshData *
 mesh_shape (const gchar  *path,
             gfloat        cell_size,
@@ -360,11 +543,13 @@ mesh_shape (const gchar  *path,
 static LrgMeshData *
 load_mesh (const gchar  *path,
            guint         depth,
+           GPtrArray    *sources,
            GError      **error);
 
 static LrgMeshData *
 build (LrgMeshRecipe  *self,
        guint           depth,
+       GPtrArray      *sources,
        GError        **error)
 {
 	g_autoptr(LrgMeshData) mesh = NULL;
@@ -379,13 +564,14 @@ build (LrgMeshRecipe  *self,
 	{
 		g_autofree gchar *path = resolve (self, self->shape);
 
+		add_source (sources, path);
 		mesh = mesh_shape (path, self->cell_size, self->sharp, error);
 	}
 	else
 	{
 		g_autofree gchar *path = resolve (self, self->mesh);
 
-		mesh = load_mesh (path, depth + 1, error);
+		mesh = load_mesh (path, depth + 1, sources, error);
 	}
 	if (mesh == NULL ||
 	    (self->subdivide > 0 && !lrg_mesh_data_subdivide (mesh, self->subdivide, TRUE, 60.0f, error)) ||
@@ -394,8 +580,10 @@ build (LrgMeshRecipe  *self,
 	if (self->texture != NULL)
 	{
 		g_autofree gchar                *path = resolve (self, self->texture);
-		g_autoptr(LrgProceduralTexture)  texture = lrg_procedural_texture_new_from_file (path, error);
+		g_autoptr(LrgProceduralTexture)  texture = NULL;
 
+		add_source (sources, path);
+		texture = lrg_procedural_texture_new_from_file (path, error);
 		if (texture == NULL ||
 		    !lrg_procedural_texture_apply_to_mesh (texture, mesh, self->texture_random, TRUE, error) ||
 		    (self->displace != 0.0f &&
@@ -420,7 +608,7 @@ lrg_mesh_recipe_build (LrgMeshRecipe  *self,
 	g_return_val_if_fail (LRG_IS_MESH_RECIPE (self), NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
-	return build (self, 0, error);
+	return build (self, 0, NULL, error);
 }
 
 static gboolean
@@ -443,6 +631,7 @@ lrg_mesh_recipe_is_mesh_file (const gchar *path)
 static LrgMeshData *
 load_mesh (const gchar  *path,
            guint         depth,
+           GPtrArray    *sources,
            GError      **error)
 {
 	LrgMeshData *mesh;
@@ -452,11 +641,12 @@ load_mesh (const gchar  *path,
 		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT, "%s: recipes that name each other", path);
 		return NULL;
 	}
+	add_source (sources, path);
 	if (ends_with (path, ".mesh.yaml"))
 	{
 		g_autoptr(LrgMeshRecipe) recipe = lrg_mesh_recipe_new_from_file (path, error);
 
-		return recipe != NULL ? build (recipe, depth, error) : NULL;
+		return recipe != NULL ? build (recipe, depth, sources, error) : NULL;
 	}
 	if (ends_with (path, ".shape.yaml"))
 		return mesh_shape (path, 0.0f, FALSE, error);
@@ -487,8 +677,23 @@ LrgMeshData *
 lrg_mesh_recipe_load_mesh (const gchar  *path,
                            GError      **error)
 {
+	g_autoptr(GPtrArray)  sources = NULL;
+	LrgMeshData          *mesh;
+	gfloat                quality;
+
 	g_return_val_if_fail (path != NULL, NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
-	return load_mesh (path, 0, error);
+	/* reading takes no time to speak of */
+	if (ends_with (path, ".rmesh"))
+		return load_mesh (path, 0, NULL, error);
+	quality = lrg_mesh_recipe_get_quality ();
+	mesh = find_finished (path, quality);
+	if (mesh != NULL)
+		return mesh;
+	sources = g_ptr_array_new_with_free_func (source_free);
+	mesh = load_mesh (path, 0, sources, error);
+	if (mesh != NULL)
+		keep_finished (path, quality, mesh, (GPtrArray *) g_steal_pointer (&sources));
+	return mesh;
 }

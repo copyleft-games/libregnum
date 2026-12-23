@@ -35,6 +35,7 @@ displace: 0.5
 | =lrg_mesh_recipe_save_to_file()= | writes it |
 | =lrg_mesh_recipe_build()= | makes the mesh; needs no window |
 | =lrg_mesh_recipe_load_mesh()= | the mesh of a =.mesh.yaml=, =.shape.yaml= or =.rmesh= file |
+| =lrg_mesh_recipe_forget_meshes()= | frees the meshes =lrg_mesh_recipe_load_mesh()= remembers |
 | =lrg_mesh_recipe_is_mesh_file()= | whether a name ends that way |
 | =lrg_mesh_recipe_set_quality()=, =lrg_mesh_recipe_get_quality()= | finer or coarser cells for all shapes, for a quality setting |
 
@@ -67,5 +68,5 @@ A =mesh_asset= visual takes these files as its =asset:=, and =lrg_asset_manager_
 :PROPERTIES:
 :CUSTOM_ID: recipe-limitations
 :END:
-- Making a fine shape takes seconds, every time a game starts. Turn what does not change any more into a =.rmesh= or =.glb= with =lrgeditorctl mesh export=.
+- Making a fine shape takes seconds, once in every run of a game: levels that name a file many times and prefabs that are spawned again get copies, which up to 64 MiB of finished meshes are kept for. Turn what does not change any more into a =.rmesh= or =.glb= with =lrgeditorctl mesh export=.
 - A mesh made this way has uvs only when its source file has them.

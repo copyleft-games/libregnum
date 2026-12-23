@@ -126,4 +126,7 @@ G_GNUC_INTERNAL gboolean _lrg_mesh_sculpt_open_edit (LrgMeshSculpt *self);
 G_GNUC_INTERNAL gboolean _lrg_mesh_sculpt_close_edit (LrgMeshSculpt *self,
                                                       gboolean       alone);
 
+G_GNUC_INTERNAL void _lrg_mesh_sculpt_take_limits (LrgMeshSculpt *self,
+                                                   LrgMeshSculpt *from);
+
 G_END_DECLS

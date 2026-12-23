@@ -17,6 +17,9 @@ G_BEGIN_DECLS
 #define LRG_SCULPT_MAX_CURVE (32)
 #define LRG_SCULPT_MAX_RADIAL (64)
 
+/* elastic grab reaches this many radii */
+#define LRG_SCULPT_ELASTIC_REACH (3.0f)
+
 struct _LrgSculptSettings
 {
 	GObject   parent_instance;

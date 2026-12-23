@@ -1578,6 +1578,70 @@ test_paint_after_detail (void)
 	assert_same (lrg_mesh_sculpt_get_mesh (sculpt), painted);
 }
 
+/* What a game checks and sets before it does a stranger's stroke. */
+static void
+test_strangers_stroke (void)
+{
+	g_autoptr(LrgMeshData)       ball = new_ball (12, FALSE);
+	g_autoptr(LrgMeshSculpt)     theirs = lrg_mesh_sculpt_new (ball, NULL);
+	g_autoptr(LrgMeshSculpt)     ours = lrg_mesh_sculpt_new (ball, NULL);
+	g_autoptr(LrgSculptStroke)   stroke = NULL;
+	g_autoptr(LrgSculptSettings) brush = NULL;
+	LrgSculptSettings           *settings = lrg_mesh_sculpt_get_settings (theirs);
+	const gfloat                 top[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                 up[3] = { 0.0f, 0.5f, 0.0f };
+	gfloat                       min[3];
+	gfloat                       max[3];
+	guint                        count = 0;
+
+	g_object_set (settings, "radius", 0.2f, "detail", 0.004f, "radial-count", 3, NULL);
+	lrg_mesh_sculpt_begin_stroke (theirs);
+	lrg_mesh_sculpt_apply (theirs, top, NULL);
+	g_object_set (settings, "brush", LRG_SCULPT_BRUSH_ELASTIC_GRAB, NULL);
+	lrg_mesh_sculpt_apply (theirs, top, up);
+	lrg_mesh_sculpt_end_stroke (theirs);
+	stroke = g_object_ref (lrg_mesh_sculpt_get_last_stroke (theirs));
+
+	g_assert_cmpuint (lrg_sculpt_stroke_get_n_brushes (stroke), ==, 2);
+	g_assert_null (lrg_sculpt_stroke_get_brush (stroke, 2));
+	brush = lrg_sculpt_stroke_get_brush (stroke, 0);
+	g_object_get (brush, "radial-count", &count, NULL);
+	g_assert_cmpuint (count, ==, 3);
+	/* elastic grab reaches farther than its radius */
+	g_assert_true (lrg_sculpt_stroke_get_bounds (stroke, min, max));
+	g_assert_cmpfloat_with_epsilon (min[0], -0.6f, 1e-5f);
+	g_assert_cmpfloat_with_epsilon (max[1], 2.1f, 1e-5f);
+
+	lrg_mesh_sculpt_set_max_vertices (ours, 1000);
+	lrg_mesh_sculpt_apply_stroke (ours, stroke);
+	assert_sound (ours);
+	g_assert_cmpuint (lrg_mesh_data_get_n_vertices (lrg_mesh_sculpt_get_mesh (theirs)), >, 5000);
+	g_assert_cmpuint (lrg_mesh_data_get_n_vertices (lrg_mesh_sculpt_get_mesh (ours)), <=, 1001);
+}
+
+/* A difference is only read with the mesh it was taken from, uvs and all. */
+static void
+test_other_base (void)
+{
+	g_autoptr(LrgMeshData)   ball = new_loaded_ball (12);
+	g_autoptr(LrgMeshData)   other = lrg_mesh_data_copy (ball);
+	g_autoptr(LrgMeshSculpt) sculpt = lrg_mesh_sculpt_new (ball, NULL);
+	g_autoptr(LrgMeshSculpt) loaded = NULL;
+	g_autoptr(GBytes)        bytes = NULL;
+	g_autoptr(GError)        error = NULL;
+	const gfloat             top[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat             uv[2] = { 0.123f, 0.456f };
+
+	lrg_mesh_sculpt_apply (sculpt, top, NULL);
+	bytes = lrg_mesh_sculpt_save (sculpt, ball);
+	loaded = lrg_mesh_sculpt_new_from_bytes (bytes, other, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (loaded);
+	lrg_mesh_data_set_vertex (other, LRG_MESH_ATTRIBUTE_UV, 5, uv);
+	g_assert_null (lrg_mesh_sculpt_new_from_bytes (bytes, other, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING);
+}
+
 /* The parts the GPU gets have 16 bit indices, also in the middle of a
  * stroke that adds a great many triangles to one of them. */
 static void
@@ -1631,6 +1695,8 @@ main (int   argc,
 	g_test_add_func ("/sculpt/hold-again", test_hold_again);
 	g_test_add_func ("/sculpt/change-brush", test_change_brush);
 	g_test_add_func ("/sculpt/paint-after-detail", test_paint_after_detail);
+	g_test_add_func ("/sculpt/strangers-stroke", test_strangers_stroke);
+	g_test_add_func ("/sculpt/other-base", test_other_base);
 	g_test_add_func ("/sculpt/leaves-in-stroke", test_leaves_in_stroke);
 	g_test_add_func ("/sculpt/speed", test_speed);
 

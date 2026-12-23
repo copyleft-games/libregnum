@@ -97,6 +97,7 @@ typedef struct
 {
 	LrgMeshData *mesh;
 	guint        n_threads;      /* a setting: 0 for all */
+	guint        max_vertices;   /* a setting: no brush makes more; 0 for any number */
 
 	/* by vertex */
 	guint        cap_vertices;

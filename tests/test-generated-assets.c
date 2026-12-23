@@ -237,6 +237,42 @@ test_recipe (Fixture       *fixture,
 		g_assert_nonnull (error);
 		g_clear_error (&error);
 	}
+	/* the second time it is only copied, until a file changes */
+	{
+		g_autoptr(GTimer)      timer = g_timer_new ();
+		g_autoptr(LrgMeshData) first = lrg_mesh_recipe_load_mesh (path, &error);
+		g_autoptr(LrgMeshData) second = NULL;
+		g_autoptr(LrgMeshData) third = NULL;
+		gdouble                made;
+		gdouble                copied = G_MAXDOUBLE;
+
+		g_assert_no_error (error);
+		made = g_timer_elapsed (timer, NULL);
+		for (i = 0; i < 5; i++)
+		{
+			g_clear_pointer (&second, lrg_mesh_data_free);
+			g_timer_start (timer);
+			second = lrg_mesh_recipe_load_mesh (path, &error);
+			copied = MIN (copied, g_timer_elapsed (timer, NULL));
+		}
+		g_test_message ("made in %.1f ms, copied in %.2f ms", made * 1000.0, copied * 1000.0);
+		g_assert_cmpfloat (copied, <, made / 4.0);
+		g_assert_cmpuint (lrg_mesh_data_get_n_vertices (first), ==, lrg_mesh_data_get_n_vertices (second));
+		g_assert_true (lrg_mesh_data_edit_positions (second) != lrg_mesh_data_edit_positions (first));
+
+		/* the shape it names, not the recipe */
+		write_file (fixture, "ball.shape.yaml", "version: 1\nshape: { type: sphere, radius: 0.75 }\n");
+		third = lrg_mesh_recipe_load_mesh (path, &error);
+		g_assert_no_error (error);
+		g_assert_cmpfloat_with_epsilon (top_of (third), 0.75f, 0.02);
+		/* and the quality counts */
+		lrg_mesh_recipe_set_quality (0.25f);
+		g_clear_pointer (&coarse, lrg_mesh_data_free);
+		coarse = lrg_mesh_recipe_load_mesh (path, &error);
+		lrg_mesh_recipe_set_quality (1.0f);
+		g_assert_cmpuint (lrg_mesh_data_get_n_vertices (coarse), <, lrg_mesh_data_get_n_vertices (third) / 8);
+		lrg_mesh_recipe_forget_meshes ();
+	}
 	/* a file that names itself ends */
 	write_file (fixture, "loop.mesh.yaml", "mesh: loop.mesh.yaml\n");
 	g_assert_null (lrg_mesh_recipe_load_mesh (loop, &error));

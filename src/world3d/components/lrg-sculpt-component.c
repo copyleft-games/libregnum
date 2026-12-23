@@ -22,7 +22,7 @@
 #include "lrg-mesh-renderer-component-private.h"
 #include "lrg-sculpt-parts-private.h"
 #include "../lrg-entity3d.h"
-#include "../../modelling/lrg-sculpt-settings-private.h"
+#include "../../modelling/lrg-mesh-sculpt-private.h"
 #include "../../modelling/lrg-sdf-mesher.h"
 #include "../../modelling/lrg-sdf-shape.h"
 
@@ -698,6 +698,8 @@ lrg_sculpt_component_load (LrgSculptComponent  *self,
 	else
 		g_clear_pointer (&self->base, lrg_mesh_data_free);
 	lrg_mesh_sculpt_set_settings (sculpt, self->settings);
+	if (self->sculpt != NULL)
+		_lrg_mesh_sculpt_take_limits (sculpt, self->sculpt);
 	show_sculpt (self, sculpt);
 	return TRUE;
 }

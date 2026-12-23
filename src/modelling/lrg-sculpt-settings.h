@@ -250,7 +250,8 @@ guint lrg_sculpt_stroke_get_n_dabs (LrgSculptStroke *self);
  *
  * The box around everything the dabs reach on their own side, without
  * symmetry.  A game that takes strokes from others can check where, and
- * how large, they are.
+ * how large, they are; what they cost also depends on their brushes, see
+ * lrg_sculpt_stroke_get_brush().
  *
  * Returns: %FALSE when there are no dabs
  *
@@ -260,5 +261,35 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_sculpt_stroke_get_bounds (LrgSculptStroke *self,
                                        gfloat          *out_min,
                                        gfloat          *out_max);
+
+/**
+ * lrg_sculpt_stroke_get_n_brushes:
+ * @self: an #LrgSculptStroke
+ *
+ * Returns: how many brushes the stroke was made with, one unless the
+ *   settings were changed in the middle of it
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_sculpt_stroke_get_n_brushes (LrgSculptStroke *self);
+
+/**
+ * lrg_sculpt_stroke_get_brush:
+ * @self: an #LrgSculptStroke
+ * @index: which one, below lrg_sculpt_stroke_get_n_brushes()
+ *
+ * Gets a brush of the stroke, to look at.  Before doing a stroke somebody
+ * sent, a game can refuse one with a brush it does not have, with more
+ * mirror planes and repeats than it wants to pay for, or with detail.
+ *
+ * Returns: (transfer full) (nullable): a copy of the settings, or %NULL
+ *   when there is no such brush
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSculptSettings * lrg_sculpt_stroke_get_brush (LrgSculptStroke *self,
+                                                 guint            index);
 
 G_END_DECLS

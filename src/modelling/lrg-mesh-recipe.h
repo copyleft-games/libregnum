@@ -126,6 +126,9 @@ gboolean lrg_mesh_recipe_is_mesh_file (const gchar *path);
  * Makes or reads the mesh of a file.  A shape graph alone gets cells of a
  * 96th of its size.
  *
+ * What was made is remembered (at most 64 MiB for all files), so loading the
+ * same file again is quick, until one of the files it is made from changes.
+ *
  * Returns: (transfer full) (nullable): the mesh, or %NULL
  *
  * Since: 0.34
@@ -133,6 +136,17 @@ gboolean lrg_mesh_recipe_is_mesh_file (const gchar *path);
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_mesh_recipe_load_mesh (const gchar  *path,
                                          GError      **error);
+
+/**
+ * lrg_mesh_recipe_forget_meshes:
+ *
+ * Frees the meshes lrg_mesh_recipe_load_mesh() remembers, for instance when
+ * a level has been loaded and nothing will be spawned from recipes.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_mesh_recipe_forget_meshes (void);
 
 /**
  * lrg_mesh_recipe_set_quality:
