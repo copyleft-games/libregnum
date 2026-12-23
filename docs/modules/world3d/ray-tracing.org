@@ -73,11 +73,11 @@ The search tree of a new mesh is made on a worker thread: it appears in reflecti
 
 | Drawn at | Rays | Frame (ms) | =RAYS= pass (ms) |
 |----------+------+-----------:+-----------------:|
-| 1280 x 720 | none, the screen only | 15.6 | |
-| 1280 x 720 | one per four pixels | 15.2 | 3.7 |
-| 1280 x 720 | one per pixel | 16.8 | 5.0 |
+| 1280 x 720 | none, the screen only | 15.1 | |
+| 1280 x 720 | one per four pixels | 15.0 | 3.7 |
+| 1280 x 720 | one per pixel | 16.5 | 5.1 |
 | 2133 x 1200 | none, the screen only | 25.8 | |
-| 2133 x 1200 | one per pixel | 29.7 | 10.8 |
+| 2133 x 1200 | one per pixel | 29.5 | 11.4 |
 
 Much of the pass replaces the search on the screen in the lit shader, which falls away: the opaque pass gets 2 to 3 ms faster. Passes are waited for one by one, which adds to their times. At 1280 x 720 about 2 ms are the rays themselves, the rest the surface, the filter and the trees. Ten new meshes of 20000 triangles in one frame cost no extra pause. The first frame with rays compiles two programs, which took 1.5 seconds without a shader cache.
 
