@@ -1022,6 +1022,74 @@ test_sheared_not_animated (void)
 	g_assert_no_error (error);
 }
 
+/* A spline needs two keys in glTF: a single one is written as a step. */
+static void
+test_single_key (void)
+{
+	g_autoptr(LrgGltfWriter)    writer = lrg_gltf_writer_new ();
+	g_autoptr(LrgMeshData)      mesh = new_flag ();
+	g_autoptr(LrgAnimationClip) clip = lrg_animation_clip_new ("still");
+	g_autoptr(LrgAnimationClip) read = NULL;
+	g_autoptr(LrgGltfAnimation) file = NULL;
+	g_autoptr(JsonNode)         json = NULL;
+	g_autoptr(GBytes)           glb = NULL;
+	g_autoptr(GError)           error = NULL;
+	const gfloat                time = 0.0f;
+	const gfloat                move[9] = { 9, 9, 9, 1, 2, 3, 9, 9, 9 };
+	LrgAnimationKeyframe       *key;
+	LrgBonePose                 pose;
+	JsonObject                 *root;
+	JsonArray                  *samplers;
+	guint                       i;
+
+	/* a channel for one node, a whole pose for the other */
+	lrg_gltf_writer_add_mesh (writer, "channel", mesh, NULL);
+	lrg_gltf_writer_add_instance (writer, 0, "pose", NULL);
+	lrg_animation_clip_add_track (clip, "channel");
+	g_assert_true (lrg_animation_clip_set_track_channel (clip, 0, LRG_ANIMATION_CHANNEL_TRANSLATION,
+	                                                     LRG_ANIMATION_INTERPOLATION_CUBIC_SPLINE, 1, &time,
+	                                                     move, &error));
+	g_assert_no_error (error);
+	lrg_bone_pose_set_identity (&pose);
+	lrg_bone_pose_set_position (&pose, 4.0f, 5.0f, 6.0f);
+	key = lrg_animation_keyframe_new_with_pose (0.0f, &pose);
+	lrg_animation_clip_add_track (clip, "pose");
+	lrg_animation_clip_add_keyframe (clip, 1, key);
+	lrg_animation_keyframe_free (key);
+	lrg_gltf_writer_add_clip (writer, clip, -1);
+	glb = lrg_gltf_writer_to_glb (writer, &error);
+	g_assert_no_error (error);
+
+	json = glb_json (glb);
+	root = json_node_get_object (json);
+	samplers = json_object_get_array_member (
+		json_array_get_object_element (json_object_get_array_member (root, "animations"), 0), "samplers");
+	g_assert_cmpuint (json_array_get_length (samplers), >=, 4);
+	for (i = 0; i < json_array_get_length (samplers); i++)
+	{
+		JsonObject *sampler = json_array_get_object_element (samplers, i);
+		JsonObject *output = json_array_get_object_element (
+			json_object_get_array_member (root, "accessors"),
+			(guint) json_object_get_int_member (sampler, "output"));
+
+		g_assert_cmpstr (json_object_get_string_member (sampler, "interpolation"), !=, "CUBICSPLINE");
+		g_assert_cmpint (json_object_get_int_member (output, "count"), ==, 1);
+	}
+
+	file = lrg_gltf_animation_new_from_bytes (glb, NULL, &error);
+	g_assert_no_error (error);
+	read = lrg_gltf_animation_create_clip (file, 0, &error);
+	g_assert_no_error (error);
+	for (i = 0; i < 2; i++)
+	{
+		lrg_animation_clip_sample_track (read, i, 0.0f, &pose);
+		g_assert_cmpfloat (pose.position_x, ==, i == 0 ? 1.0f : 4.0f);
+		g_assert_cmpfloat (pose.position_y, ==, i == 0 ? 2.0f : 5.0f);
+		g_assert_cmpfloat (pose.position_z, ==, i == 0 ? 3.0f : 6.0f);
+		g_assert_cmpfloat (pose.scale_x, ==, 1.0f);
+	}
+}
+
 /* Slots whose made-up name is one another slot already has. */
 static void
 test_obj_names (void)
@@ -1278,6 +1346,7 @@ main (int   argc,
 	g_test_add_func ("/gltf-writer/rigged", test_rigged);
 	g_test_add_func ("/gltf-writer/not-finite", test_not_finite);
 	g_test_add_func ("/gltf-writer/sheared-not-animated", test_sheared_not_animated);
+	g_test_add_func ("/gltf-writer/single-key", test_single_key);
 	g_test_add_func ("/obj-writer/save", test_obj);
 	g_test_add_func ("/obj-writer/names", test_obj_names);
 	g_test_add_func ("/gltf-writer/gpu/loader", test_gpu_loader);

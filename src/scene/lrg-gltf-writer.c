@@ -1751,9 +1751,10 @@ write_mesh (Build        *b,
 
 		for (i = 0; i < n_targets; i++)
 		{
-			const gchar *name = lrg_morph_targets_get_target_name (m->targets, i);
+			const gchar      *name = lrg_morph_targets_get_target_name (m->targets, i);
+			g_autofree gchar *valid = g_utf8_make_valid (name != NULL ? name : "", -1);
 
-			json_array_add_string_element (names, name != NULL ? name : "");
+			json_array_add_string_element (names, valid);
 			json_array_add_double_element (weights,
 			                               number (b, lrg_morph_targets_get_default_weight (m->targets, i)));
 		}
@@ -1891,6 +1892,14 @@ add_sampler (Build                     *b,
 		out_times[n++] = *hold;
 	}
 	*hold = MAX (*hold > out_times[n - 1] ? *hold : 0.0f, 0.0f);
+
+	/* glTF wants two keys at least for a spline; one stands still */
+	if (cubic && n == 1)
+	{
+		memmove (out_values, out_values + components, components * sizeof (gfloat));
+		interpolation = LRG_ANIMATION_INTERPOLATION_STEP;
+		per_key = components;
+	}
 
 	sampler = json_object_new ();
 	json_object_set_int_member (sampler, "input",
