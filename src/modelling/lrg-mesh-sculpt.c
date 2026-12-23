@@ -506,7 +506,7 @@ add_dab (LrgMeshSculpt *self,
          const gfloat  *direction,
          gfloat         radius,
          gfloat         strength,
-         gboolean       anchored)
+         LrgSculptHold  hold)
 {
 	LrgSculptDab dab;
 	gint         k;
@@ -517,7 +517,7 @@ add_dab (LrgMeshSculpt *self,
 		memcpy (dab.direction, direction, sizeof dab.direction);
 	dab.radius = radius;
 	dab.strength = strength;
-	dab.anchored = anchored;
+	dab.anchored = hold;
 	if (self->has_previous)
 	{
 		gdouble step[3];
@@ -560,7 +560,7 @@ lrg_mesh_sculpt_apply (LrgMeshSculpt *self,
 	alone = !self->in_stroke;
 	if (alone)
 		lrg_mesh_sculpt_begin_stroke (self);
-	n = add_dab (self, center, direction, self->settings->radius, self->settings->strength, FALSE);
+	n = add_dab (self, center, direction, self->settings->radius, self->settings->strength, LRG_SCULPT_HOLD_NONE);
 	if (alone)
 		lrg_mesh_sculpt_end_stroke (self);
 	return n;
@@ -744,8 +744,6 @@ lrg_mesh_sculpt_stroke_to (LrgMeshSculpt *self,
 	press (settings, pressure, &radius, &strength);
 	if (!self->hand_down)
 	{
-		LrgSculptDab dab;
-
 		self->hand_down = TRUE;
 		self->pressure = pressure;
 		memcpy (self->first, point, sizeof self->first);
@@ -758,7 +756,7 @@ lrg_mesh_sculpt_stroke_to (LrgMeshSculpt *self,
 		if (drags)
 			return 0;
 		if (!holds)
-			return add_dab (self, point, NULL, radius, strength, FALSE) > 0;
+			return add_dab (self, point, NULL, radius, strength, LRG_SCULPT_HOLD_NONE) > 0;
 		if (settings->brush == LRG_SCULPT_BRUSH_TWIST)
 		{
 			/* the normal there */
@@ -781,9 +779,7 @@ lrg_mesh_sculpt_stroke_to (LrgMeshSculpt *self,
 					self->turn_axis[k] = (gfloat) sum[k];
 		}
 		/* takes hold, and moves nothing yet */
-		g_array_set_size (self->held, 0);
-		memset (&dab, 0, sizeof dab);
-		return add_dab (self, point, dab.direction, radius, strength, TRUE) > 0;
+		return add_dab (self, point, (const gfloat[3]) { 0.0f, 0.0f, 0.0f }, radius, strength, LRG_SCULPT_HOLD_TAKE) > 0;
 	}
 
 	/* the string between hand and brush */
@@ -816,7 +812,7 @@ lrg_mesh_sculpt_stroke_to (LrgMeshSculpt *self,
 			for (k = 0; k < 3; k++)
 				direction[k] = to[k] - self->first[k];
 		memcpy (self->hand, to, sizeof self->hand);
-		return add_dab (self, self->first, direction, radius, strength, TRUE) > 0;
+		return add_dab (self, self->first, direction, radius, strength, LRG_SCULPT_HOLD_KEEP) > 0;
 	}
 
 	at = self->until_next;
@@ -843,11 +839,11 @@ lrg_mesh_sculpt_stroke_to (LrgMeshSculpt *self,
 
 			for (k = 0; k < 3; k++)
 				start[k] = here[k] - step[k];
-			add_dab (self, start, step, radius, strength, FALSE);
+			add_dab (self, start, step, radius, strength, LRG_SCULPT_HOLD_NONE);
 			memcpy (self->previous, here, sizeof self->previous);
 		}
 		else
-			add_dab (self, here, NULL, radius, strength, FALSE);
+			add_dab (self, here, NULL, radius, strength, LRG_SCULPT_HOLD_NONE);
 		n++;
 		at += spacing;
 	}

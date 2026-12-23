@@ -341,13 +341,19 @@ split_leaf (LrgSculptCore *self,
 }
 
 void
-_lrg_sculpt_core_tidy_leaves (LrgSculptCore *self)
+_lrg_sculpt_core_split_leaves (LrgSculptCore *self)
 {
 	guint i;
 
 	for (i = 0; i < self->leaves->len; i++)
 		while (get_leaf (self, i)->tris.n > LEAF_MAX)
 			split_leaf (self, i);
+}
+
+void
+_lrg_sculpt_core_tidy_leaves (LrgSculptCore *self)
+{
+	_lrg_sculpt_core_split_leaves (self);
 	_lrg_modelling_parallel (self->leaves->len, 4, _lrg_modelling_n_threads (self->n_threads), tighten, self);
 }
 
@@ -1370,7 +1376,15 @@ copy_vertex (LrgSculptCore *self,
 		guint8 *at;
 
 		if (!(attributes & (1u << i)))
+		{
+			gint k;
+
+			/* colours are newer than the record: white as they began */
+			if (!save && i == LRG_MESH_ATTRIBUTE_COLOR && self->mesh->attrs[i] != NULL)
+				for (k = 0; k < 4; k++)
+					((gfloat *) self->mesh->attrs[i])[(gsize) v * 4 + (gsize) k] = 1.0f;
 			continue;
+		}
 		at = (guint8 *) self->mesh->attrs[i] + v * stride;
 		if (save)
 			memcpy (data, at, stride);

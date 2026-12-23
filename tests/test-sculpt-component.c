@@ -294,6 +294,84 @@ test_collider (void)
 	g_assert_cmpfloat (at[1], <=, -0.2f);
 }
 
+/* The height of the ground under the middle, as the physics have it. */
+static gfloat
+ground (LrgDynamicsWorld *physics)
+{
+	const gfloat  from[3] = { 0.0f, 5.0f, 0.0f };
+	const gfloat  way[3] = { 0.0f, -10.0f, 0.0f };
+	LrgRayHit     hit;
+
+	if (!lrg_dynamics_world_raycast (physics, from, way, 1.0f, G_MAXUINT32, G_MAXUINT, &hit))
+		return -100.0f;
+	return from[1] + way[1] * hit.fraction;
+}
+
+/* A loaded game has the colliders of the shape in it, and without a sculpt
+ * those of the plain mesh come back. */
+static void
+test_collider_loaded (void)
+{
+	g_autoptr(LrgWorld3D)              world = lrg_world3d_new ();
+	g_autoptr(LrgDynamicsWorld)        physics = lrg_dynamics_world_new ();
+	g_autoptr(LrgColliderComponent3D)  plate = lrg_collider_component3d_new (LRG_COLLIDER3D_MESH);
+	g_autoptr(GBytes)                  saved = NULL;
+	const gfloat                       down[3] = { 0.0f, -1.0f, 0.0f };
+	g_autoptr(LrgWorld3D)              elsewhere = lrg_world3d_new ();
+	const gfloat                       top[3] = { 0.0f, 0.5f, 0.0f };
+	const LrgMeshData                 *cube;
+	LrgEntity3D                       *entity;
+	LrgSculptComponent                *clay;
+	LrgSculptComponent                *other;
+	guint                              i;
+
+	/* somebody else's game */
+	other = add_clay (elsewhere, LRG_PRIMITIVE_CUBE, NULL, NULL);
+	g_assert_true (lrg_sculpt_component_start (other, NULL));
+	cube = lrg_mesh_sculpt_get_mesh (lrg_sculpt_component_get_sculpt (other));
+	clay = add_clay (world, LRG_PRIMITIVE_CUBE, cube, &entity);
+	other = add_clay (elsewhere, LRG_PRIMITIVE_CUBE, cube, NULL);
+	g_assert_true (lrg_sculpt_component_dent (other, top, down, 0.4f, 0.3f));
+	saved = lrg_sculpt_component_save (other);
+
+	lrg_world3d_set_physics (world, physics);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (plate));
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat_with_epsilon (ground (physics), 0.5f, 0.02f);
+
+	g_assert_true (lrg_sculpt_component_load (clay, saved, NULL));
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat_with_epsilon (ground (physics), 0.2f, 0.02f);
+
+	lrg_sculpt_component_set_sculpt (clay, NULL);
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat_with_epsilon (ground (physics), 0.5f, 0.02f);
+}
+
+/* A built-in shape has no mesh for a collider, until it is a sculpt. */
+static void
+test_collider_primitive (void)
+{
+	g_autoptr(LrgWorld3D)              world = lrg_world3d_new ();
+	g_autoptr(LrgDynamicsWorld)        physics = lrg_dynamics_world_new ();
+	g_autoptr(LrgColliderComponent3D)  round = lrg_collider_component3d_new (LRG_COLLIDER3D_MESH);
+	LrgEntity3D                       *entity;
+	LrgSculptComponent                *clay = add_clay (world, LRG_PRIMITIVE_CUBE, NULL, &entity);
+	guint                              i;
+
+	lrg_world3d_set_physics (world, physics);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (round));
+	for (i = 0; i < 5; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_true (lrg_sculpt_component_start (clay, NULL));
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat_with_epsilon (ground (physics), 0.5f, 0.02f);
+}
+
 /* The brush of a component, and lengths and places in the space of its
  * mesh. */
 static void
@@ -528,6 +606,8 @@ main (int   argc,
 	g_test_add_func ("/sculpt-component/strokes", test_strokes);
 	g_test_add_func ("/sculpt-component/saved-game", test_saved_game);
 	g_test_add_func ("/sculpt-component/collider", test_collider);
+	g_test_add_func ("/sculpt-component/collider-loaded", test_collider_loaded);
+	g_test_add_func ("/sculpt-component/collider-primitive", test_collider_primitive);
 	g_test_add_func ("/sculpt-component/brush-space", test_brush_space);
 	g_test_add_func ("/sculpt-component/life", test_life);
 	g_test_add_func ("/sculpt-component/drawing", test_drawing);

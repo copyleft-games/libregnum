@@ -188,6 +188,15 @@ lrg_sculpt_settings_get_property (GObject    *object,
 		g_value_set_string (value, *(gchar **) field);
 }
 
+/* A number no settings ever had: strokes tell brushes apart by it. */
+static guint
+next_serial (void)
+{
+	static gint last = 0;
+
+	return (guint) g_atomic_int_add (&last, 1) + 1u;
+}
+
 static void
 lrg_sculpt_settings_set_property (GObject      *object,
                                   guint         id,
@@ -244,7 +253,7 @@ lrg_sculpt_settings_set_property (GObject      *object,
 			return;
 		*(gint *) field = number;
 	}
-	self->serial++;
+	self->serial = next_serial ();
 	g_object_notify_by_pspec (object, pspec);
 }
 
@@ -589,6 +598,7 @@ lrg_sculpt_settings_init (LrgSculptSettings *self)
 {
 	guint i;
 
+	self->serial = next_serial ();
 	for (i = PROP_0 + 1; i < N_PROPS; i++)
 	{
 		const GValue *value = g_param_spec_get_default_value (properties[i]);
@@ -722,7 +732,7 @@ lrg_sculpt_settings_set_alpha (LrgSculptSettings *self,
 	self->alpha_values = copy;
 	self->alpha_width = copy != NULL ? width : 0;
 	self->alpha_height = copy != NULL ? (guint) (n_values / width) : 0;
-	self->serial++;
+	self->serial = next_serial ();
 	return TRUE;
 }
 
@@ -1187,7 +1197,8 @@ unpack_segment (LrgSculptStroke  *self,
 		for (k = 0; k < DAB_FLOATS; k++)
 			if (!isfinite (numbers[k]))
 				return bad_stroke (error, "a number that is not one");
-		if (!(dab.radius >= 1e-7f && dab.radius <= 1e7f) || !(fabsf (dab.strength) <= 1.0f) || dab.anchored > 1)
+		if (!(dab.radius >= 1e-7f && dab.radius <= 1e7f) || !(fabsf (dab.strength) <= 1.0f) ||
+		    dab.anchored > LRG_SCULPT_HOLD_TAKE)
 			return bad_stroke (error, "a dab is out of range");
 		g_array_append_val (segment->dabs, dab);
 	}

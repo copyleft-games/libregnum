@@ -1222,6 +1222,9 @@ _lrg_sculpt_core_refine (LrgSculptCore *self,
 		}
 		_lrg_sculpt_core_moved (self, (const guint32 *) (gpointer) refine.changed->data, n);
 		compact (self);
+		/* now, not at the end of the stroke: what is drawn meanwhile has 16
+		 * bit indices for each leaf */
+		_lrg_sculpt_core_split_leaves (self);
 		self->topology_changed = TRUE;
 	}
 	g_array_unref (refine.heap);

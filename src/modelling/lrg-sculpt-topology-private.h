@@ -26,6 +26,7 @@ G_GNUC_INTERNAL void _lrg_sculpt_core_reserve (LrgSculptCore *self,
 
 /* Cuts leaves that are too large, and makes loose boxes tight. */
 G_GNUC_INTERNAL void _lrg_sculpt_core_tidy_leaves (LrgSculptCore *self);
+G_GNUC_INTERNAL void _lrg_sculpt_core_split_leaves (LrgSculptCore *self);
 
 G_GNUC_INTERNAL void _lrg_sculpt_core_attach_point (LrgSculptCore *self,
                                                     guint32        point,

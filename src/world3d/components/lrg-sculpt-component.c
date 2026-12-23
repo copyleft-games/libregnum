@@ -157,6 +157,9 @@ connect_renderer (LrgSculptComponent *self)
 }
 
 static void
+rebuild_colliders (LrgSculptComponent *self);
+
+static void
 show_sculpt (LrgSculptComponent *self,
              LrgMeshSculpt      *sculpt)
 {
@@ -170,11 +173,15 @@ show_sculpt (LrgSculptComponent *self,
 		self->sculpt = NULL;
 		connect_renderer (self);
 		g_clear_object (&old);
+		/* the colliders are still those of the sculpt */
+		if (self->collider_interval >= 0.0f)
+			rebuild_colliders (self);
 		return;
 	}
 	g_set_object (&self->sculpt, sculpt);
 	connect_renderer (self);
-	self->collider_serial = 0;
+	/* no shape has this number: a sculpt nobody touched yet has 0 */
+	self->collider_serial = G_MAXUINT64;
 	self->since_collider = G_MAXFLOAT;
 }
 
@@ -753,22 +760,29 @@ get_colliders (LrgSculptComponent *self)
 	return all;
 }
 
-void
-lrg_sculpt_component_refresh_collider (LrgSculptComponent *self)
+/* Makes the colliders again from the mesh the renderer has now. */
+static void
+rebuild_colliders (LrgSculptComponent *self)
 {
 	g_autoptr(GPtrArray) colliders = NULL;
 	guint                i;
 
+	drop_job (self);
+	colliders = get_colliders (self);
+	for (i = 0; i < colliders->len; i++)
+		lrg_collider_component3d_rebuild (LRG_COLLIDER_COMPONENT3D (g_ptr_array_index (colliders, i)));
+}
+
+void
+lrg_sculpt_component_refresh_collider (LrgSculptComponent *self)
+{
 	g_return_if_fail (LRG_IS_SCULPT_COMPONENT (self));
 
 	if (self->sculpt == NULL)
 		return;
-	drop_job (self);
 	self->collider_serial = lrg_mesh_sculpt_get_revision (self->sculpt);
 	self->since_collider = 0.0f;
-	colliders = get_colliders (self);
-	for (i = 0; i < colliders->len; i++)
-		lrg_collider_component3d_rebuild (LRG_COLLIDER_COMPONENT3D (g_ptr_array_index (colliders, i)));
+	rebuild_colliders (self);
 }
 
 /* Begins to make the collider on another thread; only for one of them. */

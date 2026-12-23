@@ -1478,6 +1478,132 @@ test_speed (void)
 	}
 }
 
+/* ==========================================================================
+ * One stroke, many brushes
+ * ========================================================================== */
+
+/* Does the last stroke of @sculpt again on @base, through bytes. */
+static void
+assert_replays (LrgMeshSculpt     *sculpt,
+                const LrgMeshData *base)
+{
+	g_autoptr(LrgMeshSculpt)   other = lrg_mesh_sculpt_new (base, NULL);
+	g_autoptr(LrgSculptStroke) stroke = NULL;
+	g_autoptr(GBytes)          bytes = NULL;
+	g_autoptr(GError)          error = NULL;
+
+	bytes = lrg_sculpt_stroke_to_bytes (lrg_mesh_sculpt_get_last_stroke (sculpt));
+	stroke = lrg_sculpt_stroke_new_from_bytes (bytes, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_mesh_sculpt_apply_stroke (other, stroke));
+	assert_same (lrg_mesh_sculpt_get_mesh (sculpt), lrg_mesh_sculpt_get_mesh (other));
+}
+
+/* A hand that lets go and takes hold again before the stroke ends holds
+ * other points: a replay must know. */
+static void
+test_hold_again (void)
+{
+	static const gint        brushes[] = { LRG_SCULPT_BRUSH_THUMB, LRG_SCULPT_BRUSH_TWIST, LRG_SCULPT_BRUSH_ELASTIC_GRAB };
+	static const gfloat      first[] = { 0.0f, 1.0f, 0.0f, 0.2f, 1.0f, 0.0f, 0.2f, 1.0f, 0.2f };
+	static const gfloat      second[] = { 1.0f, 0.0f, 0.0f, 1.0f, 0.2f, 0.0f, 1.0f, 0.2f, 0.2f };
+	g_autoptr(LrgMeshData)   ball = new_ball (32, FALSE);
+	guint                    i;
+
+	for (i = 0; i < G_N_ELEMENTS (brushes); i++)
+	{
+		g_autoptr(LrgMeshSculpt) sculpt = lrg_mesh_sculpt_new (ball, NULL);
+
+		g_object_set (lrg_mesh_sculpt_get_settings (sculpt), "brush", brushes[i], "radius", 0.4f, "strength", 1.0f, NULL);
+		lrg_mesh_sculpt_begin_stroke (sculpt);
+		lrg_mesh_sculpt_stroke (sculpt, first, G_N_ELEMENTS (first));
+		lrg_mesh_sculpt_stroke (sculpt, second, G_N_ELEMENTS (second));
+		/* and from the same place once more */
+		lrg_mesh_sculpt_stroke (sculpt, second, G_N_ELEMENTS (second));
+		lrg_mesh_sculpt_end_stroke (sculpt);
+		assert_replays (sculpt, ball);
+	}
+}
+
+/* Two brushes that were never changed are still two brushes. */
+static void
+test_change_brush (void)
+{
+	g_autoptr(LrgMeshData)       ball = new_ball (32, FALSE);
+	g_autoptr(LrgMeshSculpt)     sculpt = lrg_mesh_sculpt_new (ball, NULL);
+	g_autoptr(LrgSculptSettings) draw = lrg_sculpt_settings_new_for_brush (LRG_SCULPT_BRUSH_DRAW);
+	g_autoptr(LrgSculptSettings) crease = lrg_sculpt_settings_new_for_brush (LRG_SCULPT_BRUSH_CREASE);
+	const gfloat                 top[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                 side[3] = { 1.0f, 0.0f, 0.0f };
+
+	lrg_mesh_sculpt_begin_stroke (sculpt);
+	lrg_mesh_sculpt_set_settings (sculpt, draw);
+	lrg_mesh_sculpt_apply (sculpt, top, NULL);
+	lrg_mesh_sculpt_set_settings (sculpt, crease);
+	lrg_mesh_sculpt_apply (sculpt, side, NULL);
+	lrg_mesh_sculpt_end_stroke (sculpt);
+	assert_replays (sculpt, ball);
+}
+
+/* Colours that began after vertices were recorded go away with an undo. */
+static void
+test_paint_after_detail (void)
+{
+	g_autoptr(LrgMeshData)   ball = new_ball (24, FALSE);
+	g_autoptr(LrgMeshSculpt) sculpt = lrg_mesh_sculpt_new (ball, NULL);
+	LrgSculptSettings       *settings = lrg_mesh_sculpt_get_settings (sculpt);
+	g_autoptr(LrgMeshData)   painted = NULL;
+	const gfloat             top[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat            *colors;
+	gsize                    n;
+	gsize                    i;
+
+	g_object_set (settings, "radius", 0.4f, "strength", 1.0f, "detail", 0.3f, "color-g", 0.0f, "color-b", 0.0f, NULL);
+	lrg_mesh_sculpt_begin_stroke (sculpt);
+	lrg_mesh_sculpt_apply (sculpt, top, NULL);
+	g_assert_cmpuint (lrg_mesh_data_get_n_vertices (lrg_mesh_sculpt_get_mesh (sculpt)), <,
+	                  lrg_mesh_data_get_n_vertices (ball));
+	g_object_set (settings, "brush", LRG_SCULPT_BRUSH_PAINT, NULL);
+	lrg_mesh_sculpt_apply (sculpt, top, NULL);
+	lrg_mesh_sculpt_end_stroke (sculpt);
+	painted = lrg_mesh_data_copy (lrg_mesh_sculpt_get_mesh (sculpt));
+
+	g_assert_true (lrg_mesh_sculpt_undo (sculpt));
+	assert_sound (sculpt);
+	colors = (const gfloat *) sculpt->core->mesh->attrs[LRG_MESH_ATTRIBUTE_COLOR];
+	n = (gsize) sculpt->core->mesh->n_vertices * 4;
+	for (i = 0; i < n; i++)
+		g_assert_cmpfloat (colors[i], ==, 1.0f);
+	g_assert_true (lrg_mesh_sculpt_redo (sculpt));
+	assert_same (lrg_mesh_sculpt_get_mesh (sculpt), painted);
+}
+
+/* The parts the GPU gets have 16 bit indices, also in the middle of a
+ * stroke that adds a great many triangles to one of them. */
+static void
+test_leaves_in_stroke (void)
+{
+	g_autoptr(LrgMeshData)   ball = new_ball (12, FALSE);
+	g_autoptr(LrgMeshSculpt) sculpt = lrg_mesh_sculpt_new (ball, NULL);
+	g_autoptr(LrgMeshSculpt) fresh = NULL;
+	const gfloat             top[3] = { 0.0f, 1.0f, 0.0f };
+	guint                    i;
+
+	g_object_set (lrg_mesh_sculpt_get_settings (sculpt), "radius", 0.6f, "detail", 0.004f, NULL);
+	lrg_mesh_sculpt_begin_stroke (sculpt);
+	lrg_mesh_sculpt_apply (sculpt, top, NULL);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (lrg_mesh_sculpt_get_mesh (sculpt)), >, 100000);
+	for (i = 0; i < sculpt->core->leaves->len; i++)
+		g_assert_cmpuint (((const ScLeaf *) g_ptr_array_index (sculpt->core->leaves, i))->tris.n, <=, 21845);
+	assert_sound (sculpt);
+	lrg_mesh_sculpt_end_stroke (sculpt);
+	assert_sound (sculpt);
+	g_assert_true (lrg_mesh_sculpt_undo (sculpt));
+	assert_sound (sculpt);
+	fresh = lrg_mesh_sculpt_new (ball, NULL);
+	assert_same (lrg_mesh_sculpt_get_mesh (sculpt), lrg_mesh_sculpt_get_mesh (fresh));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1502,6 +1628,10 @@ main (int   argc,
 	g_test_add_func ("/sculpt/degenerate", test_degenerate);
 	g_test_add_func ("/sculpt/ray", test_ray);
 	g_test_add_func ("/sculpt/multires", test_multires);
+	g_test_add_func ("/sculpt/hold-again", test_hold_again);
+	g_test_add_func ("/sculpt/change-brush", test_change_brush);
+	g_test_add_func ("/sculpt/paint-after-detail", test_paint_after_detail);
+	g_test_add_func ("/sculpt/leaves-in-stroke", test_leaves_in_stroke);
 	g_test_add_func ("/sculpt/speed", test_speed);
 
 	return g_test_run ();

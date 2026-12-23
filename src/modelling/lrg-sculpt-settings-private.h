@@ -57,12 +57,20 @@ struct _LrgSculptSettings
 	gint      detail_mode;
 	guint     max_vertices;
 
-	guint     serial;           /* counts changes */
+	guint     serial;           /* another number after every change, and in every object */
 };
 
 /* How hard a pen at @pressure counts, through the curve. */
 G_GNUC_INTERNAL gfloat _lrg_sculpt_settings_pressure (LrgSculptSettings *self,
                                                       gfloat             pressure);
+
+/* What a holding brush does with a dab. */
+typedef enum
+{
+	LRG_SCULPT_HOLD_NONE,     /* takes hold, moves and lets go */
+	LRG_SCULPT_HOLD_KEEP,     /* moves what it holds; @direction counts from the first dab */
+	LRG_SCULPT_HOLD_TAKE      /* takes hold of what is there now */
+} LrgSculptHold;
 
 /* One touch of the brush. */
 typedef struct
@@ -72,7 +80,7 @@ typedef struct
 	gfloat  along[3];         /* where the stroke goes, 0 when unknown */
 	gfloat  radius;
 	gfloat  strength;
-	guint32 anchored;         /* @direction counts from the first dab */
+	guint32 anchored;         /* LrgSculptHold */
 } LrgSculptDab;
 
 /* Dabs with the same settings. */

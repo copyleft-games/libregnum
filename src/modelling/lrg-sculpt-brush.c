@@ -709,7 +709,7 @@ move_held (LrgMeshSculpt           *self,
 				if (!_lrg_mv_normalize (direction))
 				{
 					memcpy (direction, normal, sizeof direction);
-					angle = dab->anchored ? 0.0 : TWIST_STEP * det;
+					angle = dab->anchored != LRG_SCULPT_HOLD_NONE ? 0.0 : TWIST_STEP * det;
 				}
 			}
 			else if (settings->brush == LRG_SCULPT_BRUSH_THUMB)
@@ -826,14 +826,21 @@ refine_at (LrgMeshSculpt    *self,
 	return TRUE;
 }
 
-void
-_lrg_mesh_sculpt_end_dabs (LrgMeshSculpt *self)
+/* The detail that was put off. */
+static void
+refine_tails (LrgMeshSculpt *self)
 {
 	guint i;
 
 	for (i = 0; i < self->tails->len; i++)
 		refine_at (self, &g_array_index (self->tails, SculptTail, i));
 	g_array_set_size (self->tails, 0);
+}
+
+void
+_lrg_mesh_sculpt_end_dabs (LrgMeshSculpt *self)
+{
+	refine_tails (self);
 	g_array_set_size (self->held, 0);
 	g_array_set_size (self->held_axes, 0);
 	g_array_set_size (self->layered, 0);
@@ -993,6 +1000,9 @@ _lrg_mesh_sculpt_dab (LrgMeshSculpt      *self,
 	if (brush == LRG_SCULPT_BRUSH_FACE_SET)
 		return paint_sets (self, settings, dab);
 
+	/* the hand let go of what it held before */
+	if (holding && dab->anchored == LRG_SCULPT_HOLD_TAKE)
+		refine_tails (self);
 	if (settings->detail > 0.0f && changes_detail (brush))
 		for (s = 0; s < n_sides; s++)
 		{
@@ -1012,7 +1022,7 @@ _lrg_mesh_sculpt_dab (LrgMeshSculpt      *self,
 	side.strength = dab->strength;
 	if (holding)
 	{
-		if (!dab->anchored || self->held->len == 0)
+		if (dab->anchored != LRG_SCULPT_HOLD_KEEP || self->held->len == 0)
 			take_hold (self, settings, dab, mask);
 		move_held (self, settings, dab, changes);
 		if (settings->detail > 0.0f)
@@ -1025,7 +1035,7 @@ _lrg_mesh_sculpt_dab (LrgMeshSculpt      *self,
 				length += (gdouble) dab->direction[k] * dab->direction[k];
 			length = brush == LRG_SCULPT_BRUSH_TWIST ? 0.0 : sqrt (length);
 			n_tails = 1 + (guint) MIN (length / (dab->radius * 0.5), 63.0);
-			if (dab->anchored)
+			if (dab->anchored == LRG_SCULPT_HOLD_KEEP)
 				g_array_set_size (self->tails, 0);
 			for (s = 0; s < n_sides; s++)
 				for (i = 0; i < n_tails; i++)
