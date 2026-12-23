@@ -1,0 +1,96 @@
+* Moving Grids
+:PROPERTIES:
+:CUSTOM_ID: voxel-grids
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Voxel]]* > Moving grids
+#+end_quote
+
+Since 0.34 a small box of voxels can move through the world with players standing in it: a camper's interior, a boat's deck, a lift, an airship. An =LrgVoxelGrid= is that box: its blocks in grid space, and a pose that places and turns it in the world.
+
+- *Header* - =voxel/lrg-voxel-grid.h= (and =lrg_voxel_renderer_draw_grid()= in =voxel/lrg-voxel-renderer.h=)
+- *Type* - =LrgVoxelGrid=, a final GObject (=LRG_TYPE_VOXEL_GRID=)
+- *Since* - 0.34
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: voxel-grids-how
+:END:
+- *Its blocks are a world.* A grid owns a private =LrgVoxelWorld= over the registry it was made with. Cell (0, 0, 0) to (size - 1) of that world are the grid's cells, so everything the world does works in them unchanged:
+  - block states and their variants and facing;
+  - box shapes;
+  - meshing, collision and ray casts.
+- *Grid space* is in voxels (cell (x, y, z) spans [x, x + 1)). The private world has the grid's voxel size, usually the world's.
+- *The pivot* is the grid point the pose places and turns about. By default it is the centre of the floor: (size_x / 2, 0, size_z / 2).
+- *The pose* is the pivot's world position and a turn about +Y in radians, as raylib's =MatrixRotateY=: a point on the grid's +X axis moves toward world -Z as the yaw grows. Only yaw is supported, which is enough for anything driven on the ground.
+- *Size*: each edge is at most =LRG_VOXEL_GRID_MAX_EDGE= (64).
+
+** Using one
+:PROPERTIES:
+:CUSTOM_ID: voxel-grids-use
+:END:
+| Call | What it does |
+|------+--------------|
+| =lrg_voxel_grid_new(registry, sx, sy, sz, voxel_size)= | an empty grid at the origin, unturned |
+| =lrg_voxel_grid_set_voxel()=, =get_voxel()= | write and read one cell (id and state); cells outside the size are refused and read as air |
+| =lrg_voxel_grid_get_world()= | the private world, for anything else (batches, fluids, lighting) |
+| =lrg_voxel_grid_get_serial()= | changes whenever a cell does: re-mesh or re-send when it differs |
+| =lrg_voxel_grid_set_pose()=, =get_pose()=, =set_pivot()= | place and turn it |
+| =lrg_voxel_grid_to_local()=, =to_world()=, =contains_point()= | convert points between world and grid space |
+| =lrg_voxel_grid_carry(prev_pos, prev_yaw, point, &dyaw)= | move a point fixed to the grid (a rider's feet) from the previous pose to the current one; add =dyaw= to the rider's view |
+| =lrg_voxel_grid_move_aabb_d()=, =box_is_clear_d()= | the [[file:physics.org][AABB mover]] against the grid's blocks, from world space |
+| =lrg_voxel_grid_raycast()= | a world ray at the grid's blocks: cells in grid space, distance in world units, point in world space |
+| =lrg_voxel_grid_mesh()= | its faces in grid space |
+| =lrg_voxel_grid_get_model_matrix(origin, m)= | grid space to render space (column-major, as =MatrixToFloat=) |
+| =lrg_voxel_renderer_draw_grid(renderer, grid, transparent)= | draws it with the world's shader, material and texture array |
+| =lrg_voxel_grid_to_bytes()=, =new_from_bytes()= | the cells (not the pose) as compact runs, for saves and the network |
+
+A frame of a vehicle with a grid:
+#+begin_src c
+gdouble prev[3];
+gdouble prev_yaw;
+gdouble dyaw;
+
+lrg_voxel_grid_get_pose (grid, prev, &prev_yaw);
+lrg_voxel_grid_set_pose (grid, truck_x, truck_y, truck_z, truck_yaw);
+/* everyone standing in it comes along */
+if (lrg_voxel_grid_contains_point (grid, player_feet, 0.5))
+{
+	lrg_voxel_grid_carry (grid, prev, prev_yaw, player_feet, &dyaw);
+	player_yaw += dyaw;
+}
+/* then the player's own move, against the world and the grid */
+lrg_voxel_grid_move_aabb_d (grid, player_feet, 0.3, 1.8, motion, 0.6, &out);
+#+end_src
+
+Draw it in the same 3D mode as the world, after the world's opaque pass and again after its transparent pass:
+#+begin_src c
+lrg_voxel_renderer_draw_opaque (renderer);
+lrg_voxel_renderer_draw_grid (renderer, grid, FALSE);
+lrg_voxel_renderer_draw_transparent (renderer);
+lrg_voxel_renderer_draw_grid (renderer, grid, TRUE);
+#+end_src
+
+** Details
+:PROPERTIES:
+:CUSTOM_ID: voxel-grids-details
+:END:
+- *Collision.* A box moved against a grid is taken into grid space and stays axis-aligned there. For a box with a square footprint, such as a player, turning it with the grid changes only its corners. The hit flags of the result are along the grid's axes. Move a rider against the world and against the grid each frame, and keep whichever stops them.
+- *Light.* A grid is meshed as if under open sky: its world has no light channel. For lamps inside it, run an =LrgVoxelLighting= over =lrg_voxel_grid_get_world()=.
+- *GPU meshes.* The renderer re-meshes a grid on the calling thread when its serial changes, and keeps the GPU meshes on the grid. Grids are small (a 16 × 8 × 32 camper meshes in well under a millisecond), so there is no worker. A grid must be freed while the GL context is alive, as with the renderer.
+- *Bytes.* The format is "LVG1", three size bytes and a pad byte, then (count, id, state) runs of u16 little-endian, x fastest. Loading refuses, with =LRG_VOXEL_ERROR_CORRUPT=, a bad header, a size out of range, an empty run or one past the end, an id the registry does not have, and bytes left over.
+- *Threads.* A grid has one owner, like a world.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: voxel-grids-tests
+:END:
+=tests/test-voxel-grid.c= covers:
+- cells and the serial;
+- the pose and its conversions under a quarter turn;
+- carrying a point while the grid drives and turns;
+- a box landing on a turned grid's floor and being stopped by its wall;
+- a ray hitting a turned grid's wall cell;
+- the model matrix;
+- meshing;
+- the byte form and its refusals.
