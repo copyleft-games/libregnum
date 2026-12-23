@@ -82,7 +82,7 @@ Results that are several files use =lrg_asset_cache_find_folder()=, =lrg_asset_c
 :END:
 - /Damage/: length, key and a checksum are checked; a file that does not match is removed and made again.
 - /Hostile files/: whoever can write to the user's files can also write a right checksum, so the engine's readers check every size, index and number, and so must yours. Links, pipes and devices are not opened.
-- /Two processes/: files are written under a temporary name and renamed, so a reader sees all or nothing. What a killed process left is removed after six hours.
+- /Two processes/: files are written under a temporary name and renamed, so a reader sees all or nothing. What a killed process left is removed when it is older than six hours and something is stored.
 - /A full disk/: nothing is stored, and the game goes on.
 
 All functions may be called from any thread.
