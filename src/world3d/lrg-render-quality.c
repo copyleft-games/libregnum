@@ -47,6 +47,7 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "shadow-strength", KIND_NUMBER, -1.0, 1.0, { -1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "sun-angle", KIND_NUMBER, 0.0, 90.0, { 0.0, 0.0, 0.0, 1.0, 1.0, 0.53 } },
 	{ "shadow-samples", KIND_COUNT, 4.0, 64.0, { 16.0, 8.0, 12.0, 12.0, 16.0, 20.0 } },
+	{ "far-shadow-interval", KIND_COUNT, 1.0, 8.0, { 1.0, 3.0, 2.0, 2.0, 2.0, 2.0 } },
 	{ "contact-shadows", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 0.0, 1.0, 1.0, 1.0 } },
 	{ "contact-length", KIND_NUMBER, 0.0, 100.0, { 0.25, 0.25, 0.25, 0.25, 0.25, 0.25 } },
 	{ "hdr-lighting", KIND_SWITCH, 0.0, 1.0, { 0.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
@@ -56,7 +57,7 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "occlusion-radius", KIND_NUMBER, 0.01, 1000.0, { 1.5, 1.5, 1.5, 1.5, 1.5, 1.5 } },
 	{ "occlusion-intensity", KIND_NUMBER, 0.0, 4.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "indirect-light", KIND_NUMBER, 0.0, 4.0, { 0.0, 0.0, 0.0, 1.0, 1.0, 1.0 } },
-	{ "indirect-samples", KIND_COUNT, 1.0, 8.0, { 2.0, 2.0, 2.0, 2.0, 3.0, 4.0 } },
+	{ "indirect-samples", KIND_COUNT, 1.0, 8.0, { 2.0, 2.0, 2.0, 2.0, 2.0, 3.0 } },
 	{ "indirect-half-resolution", KIND_SWITCH, 0.0, 1.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "reflections", KIND_NUMBER, 0.0, 1.0, { 0.0, 0.0, 0.0, 1.0, 1.0, 1.0 } },
 	{ "reflection-steps", KIND_COUNT, 8.0, 128.0, { 32.0, 24.0, 32.0, 32.0, 40.0, 48.0 } },
@@ -71,7 +72,7 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "min-render-scale", KIND_NUMBER, 0.25, 1.0, { 0.5, 0.5, 0.5, 0.5, 0.6, 0.6 } },
 	{ "target-frame-time", KIND_NUMBER, 1.0, 1000.0, { 16.67, 16.67, 16.67, 16.67, 16.67, 16.67 } },
 	{ "motion-blur", KIND_SWITCH, 0.0, 1.0, { 1.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
-	{ "motion-blur-samples", KIND_COUNT, 4.0, 64.0, { 12.0, 8.0, 10.0, 12.0, 20.0, 32.0 } },
+	{ "motion-blur-samples", KIND_COUNT, 4.0, 64.0, { 12.0, 8.0, 10.0, 12.0, 14.0, 16.0 } },
 	{ "depth-of-field", KIND_SWITCH, 0.0, 1.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "effect-quality", KIND_CHOICE, 0.0, 3.0, { 2.0, 0.0, 1.0, 2.0, 3.0, 3.0 } },
 	{ "auto-exposure", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
@@ -379,6 +380,14 @@ lrg_render_quality_class_init (LrgRenderQualityClass *klass)
 	 * LrgRenderQuality:shadow-samples:
 	 *
 	 * Samples of one soft shadow lookup.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:far-shadow-interval:
+	 *
+	 * The frames between two drawings of the sun's third and further shadow
+	 * cascades.  Shadows of moving things far away follow in these steps.
 	 *
 	 * Since: 0.34
 	 */

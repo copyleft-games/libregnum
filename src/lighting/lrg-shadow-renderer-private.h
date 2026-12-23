@@ -321,4 +321,21 @@ void
 lrg_shadow_renderer_set_noise_frame_private (LrgShadowRenderer *self,
                                              guint              frame);
 
+/*
+ * lrg_shadow_renderer_set_far_interval_private:
+ * Draws the third and further cascades of the sun only every @frames
+ * frames, in turns: they cover a little more, and are drawn at once when
+ * the view leaves what they cover.  0 and 1: every frame.
+ */
+G_GNUC_INTERNAL
+void
+lrg_shadow_renderer_set_far_interval_private (LrgShadowRenderer *self,
+                                              guint              frames);
+
+/* Whether @pass of the last update keeps the tile of an earlier frame. */
+G_GNUC_INTERNAL
+gboolean
+lrg_shadow_renderer_is_held_private (LrgShadowRenderer *self,
+                                     guint              pass);
+
 G_END_DECLS

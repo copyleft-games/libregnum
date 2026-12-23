@@ -50,6 +50,7 @@
 #include "components/lrg-billboard-component.h"
 #include "components/lrg-skinned-model-component.h"
 #include "../graphics/lrg-depth-prepass-private.h"
+#include "../lighting/lrg-shadow-renderer-private.h"
 #include "../groom/lrg-groom-component.h"
 #include "components/lrg-foliage-component.h"
 #include "components/lrg-particle-component.h"
@@ -3230,6 +3231,8 @@ draw_static_batch (LrgWorld3DRenderer *self,
  * Frame helpers: 3D matrices, timing
  * ========================================================================== */
 
+#define QUALITY(value) (_lrg_render_quality_get (self->active_quality, LRG_QUALITY_##value))
+
 /* Loads @proj and @view into rlgl like BeginMode3D() would. */
 static void
 begin_3d (const gfloat *proj,
@@ -3361,6 +3364,8 @@ render_shadows (LrgWorld3DRenderer   *self,
 	/* every tile of a still gets the shadows of the whole picture */
 	aspect = self->still.active ? (gfloat) self->still.width / (gfloat) self->still.height
 	                            : (gfloat) w / (gfloat) MAX (h, 1);
+	lrg_shadow_renderer_set_far_interval_private (self->shadows,
+		self->rt.active && !self->still.active && self->capture == NULL ? (guint) QUALITY (FAR_SHADOW_INTERVAL) : 1);
 	n = lrg_shadow_renderer_update (self->shadows, self->lights, v->position, fwd, v->up, v->fovy,
 	                                aspect, MAX (v->near_plane, 0.01f));
 	if (n == 0)
@@ -3390,6 +3395,8 @@ render_shadows (LrgWorld3DRenderer   *self,
 	{
 		gfloat seen[16];
 
+		if (self->gpu && lrg_shadow_renderer_is_held_private (self->shadows, p))
+			continue;
 		if (self->gpu && !lrg_shadow_renderer_begin_pass (self->shadows, p))
 			continue;
 		if (self->gpu && lrg_shadow_renderer_get_pass (self->shadows, p, NULL, NULL, seen) != LRG_SHADOW_PASS_NONE)
@@ -3899,7 +3906,6 @@ frame_environment (LrgWorld3DRenderer *self)
 	return env != NULL ? env : self->fallback_env;
 }
 
-#define QUALITY(value) (_lrg_render_quality_get (self->active_quality, LRG_QUALITY_##value))
 
 /*
  * Gives the shadow renderer the quality's settings, remembering its own,

@@ -734,6 +734,64 @@ test_gpu_far_caster (void)
 	g_assert_cmpfloat (brightness (shaded, W * H), <, brightness (lit, W * H));
 }
 
+/* Far shadows that are drawn in turns are where they would be, while the
+ * camera moves and turns and after it jumped. */
+static void
+test_gpu_far_shadows (void)
+{
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) turns = NULL;
+	g_autoptr(LrgWorld3DRenderer) always = NULL;
+	g_autoptr(LrgWorld3DRenderer) none = NULL;
+	g_autofree guint8            *shaded = NULL;
+	g_autofree guint8            *bare = NULL;
+	LrgEntity3D                  *camera;
+	guint                         i, worst = 0, drawn = 0, all = 0;
+
+	NEED_GPU ();
+	world = make_place ();
+	lrg_world3d_remove_entity (world, lrg_world3d_find_by_name (world, "back"));
+	add_thing (world, "plain", LRG_PRIMITIVE_CUBE, 0.0f, -60.0f, -20.0f, 119.9f, 0.4f, 0.4f, 0.4f);
+	camera = lrg_world3d_find_by_name (world, "camera");
+	/* near ones, and most of them in the far cascades */
+	for (i = 0; i < 30; i++)
+		add_thing (world, "post", LRG_PRIMITIVE_CUBE, -10.0f + 4.0f * (gfloat) (i % 6), 1.0f, -1.0f - 5.0f * (gfloat) (i / 6),
+		           2.0f, 0.6f, 0.6f, 0.6f);
+#define PLAIN "level: high, auto_exposure: false, temporal_antialiasing: false, sun_angle: 0, motion_blur: false, " \
+              "indirect_light: 0, reflections: 0, shadow_cascades: 4"
+	turns = renderer_with ("{" PLAIN ", far_shadow_interval: 4}");
+	always = renderer_with ("{" PLAIN ", far_shadow_interval: 1}");
+	none = renderer_with ("{" PLAIN ", shadows: false}");
+	for (i = 0; i < 40; i++)
+	{
+		g_autofree guint8 *a = NULL;
+		g_autofree guint8 *b = NULL;
+		gfloat             x = 0.03f * (gfloat) i + (i >= 25 ? -3.0f : 0.0f);   /* and one jump */
+
+		const gfloat       down[3] = { -0.38f, 0.004f * (gfloat) i, 0.0f };
+
+		lrg_entity3d_set_position_xyz (camera, x, 9.0f, 9.0f - 0.05f * (gfloat) i);
+		lrg_entity3d_set_rotation_euler (camera, down);
+		lrg_world3d_step (world, DT);
+		a = draw (turns, world, "far-1-turns");
+		b = draw (always, world, "far-2-always");
+		worst = MAX (worst, differences (a, b));
+		drawn += lrg_world3d_renderer_get_shadow_pass_count (turns);
+		all += lrg_world3d_renderer_get_shadow_pass_count (always);
+	}
+#undef PLAIN
+	shaded = draw (always, world, NULL);
+	bare = draw (none, world, NULL);
+	g_test_message ("far shadows in turns: at most %u pixels differ, %u are in shadow; %u of %u passes drawn", worst,
+	                differences (shaded, bare), drawn, all);
+	/* half of the passes three times out of four */
+	g_assert_cmpuint (all, ==, 160);
+	g_assert_cmpuint (drawn, <, 125);
+	g_assert_cmpuint (differences (shaded, bare), >, 500);
+	/* the tiles cover a little more, so an edge may fall into the next pixel */
+	g_assert_cmpuint (worst, <, differences (shaded, bare) / 5);
+}
+
 /* Clay that is worked on changes in the picture and in its shadow, and is
  * blurred when it moves. */
 static void
@@ -909,6 +967,7 @@ main (int   argc,
 	g_test_add_func ("/photoreal/gpu/rain", test_gpu_rain);
 	g_test_add_func ("/photoreal/gpu/only-seen", test_gpu_only_seen);
 	g_test_add_func ("/photoreal/gpu/far-caster", test_gpu_far_caster);
+	g_test_add_func ("/photoreal/gpu/far-shadows", test_gpu_far_shadows);
 	g_test_add_func ("/photoreal/gpu/sculpt", test_gpu_sculpt);
 	g_test_add_func ("/photoreal/gpu/photo", test_gpu_photo);
 	status = g_test_run ();
