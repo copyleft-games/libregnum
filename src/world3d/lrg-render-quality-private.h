@@ -1,0 +1,85 @@
+/* lrg-render-quality-private.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The values of an #LrgRenderQuality by index, and its YAML mapping (the
+ * environment block of a level holds one).  Internal.
+ */
+
+#pragma once
+
+#include <yaml-glib.h>
+#include "lrg-render-quality.h"
+
+G_BEGIN_DECLS
+
+typedef enum
+{
+	LRG_QUALITY_SHADOWS,
+	LRG_QUALITY_SHADOW_RESOLUTION,
+	LRG_QUALITY_SHADOW_CASCADES,
+	LRG_QUALITY_SHADOW_DISTANCE,
+	LRG_QUALITY_SHADOW_STRENGTH,
+	LRG_QUALITY_SUN_ANGLE,
+	LRG_QUALITY_SHADOW_SAMPLES,
+	LRG_QUALITY_CONTACT_SHADOWS,
+	LRG_QUALITY_CONTACT_LENGTH,
+	LRG_QUALITY_HDR_LIGHTING,
+	LRG_QUALITY_LAYERED_MATERIALS,
+	LRG_QUALITY_SPECULAR_ANTIALIASING,
+	LRG_QUALITY_AMBIENT_OCCLUSION,
+	LRG_QUALITY_OCCLUSION_RADIUS,
+	LRG_QUALITY_OCCLUSION_INTENSITY,
+	LRG_QUALITY_INDIRECT_LIGHT,
+	LRG_QUALITY_INDIRECT_SAMPLES,
+	LRG_QUALITY_INDIRECT_HALF_RESOLUTION,
+	LRG_QUALITY_REFLECTIONS,
+	LRG_QUALITY_REFLECTION_STEPS,
+	LRG_QUALITY_REFLECTION_DISTANCE,
+	LRG_QUALITY_REFLECTION_THICKNESS,
+	LRG_QUALITY_REFLECTION_ROUGHNESS,
+	LRG_QUALITY_TEMPORAL_ANTIALIASING,
+	LRG_QUALITY_TEMPORAL_BLEND,
+	LRG_QUALITY_FXAA,
+	LRG_QUALITY_RENDER_SCALE,
+	LRG_QUALITY_DYNAMIC_RESOLUTION,
+	LRG_QUALITY_MIN_RENDER_SCALE,
+	LRG_QUALITY_TARGET_FRAME_TIME,
+	LRG_QUALITY_MOTION_BLUR,
+	LRG_QUALITY_MOTION_BLUR_SAMPLES,
+	LRG_QUALITY_DEPTH_OF_FIELD,
+	LRG_QUALITY_EFFECT_QUALITY,
+	LRG_QUALITY_AUTO_EXPOSURE,
+	LRG_QUALITY_EXPOSURE_COMPENSATION,
+	LRG_QUALITY_MIN_EXPOSURE,
+	LRG_QUALITY_MAX_EXPOSURE,
+	LRG_QUALITY_ADAPTATION_TO_LIGHT,
+	LRG_QUALITY_ADAPTATION_TO_DARK,
+	LRG_QUALITY_BLOOM,
+	LRG_QUALITY_BLOOM_THRESHOLD,
+	LRG_QUALITY_TONE_MAP,
+	LRG_QUALITY_SHARPEN,
+	LRG_QUALITY_N_VALUES
+} LrgQualityValue;
+
+/* A value: switches are 0 or 1, enumerations their number.  Without a
+ * quality the values of %LRG_RENDER_QUALITY_LEVEL_OFF. */
+G_GNUC_INTERNAL
+gdouble _lrg_render_quality_get (LrgRenderQuality *self,
+                                 LrgQualityValue   value);
+
+/* Whether @self is any different from having none. */
+G_GNUC_INTERNAL
+gboolean _lrg_render_quality_is_off (LrgRenderQuality *self);
+
+G_GNUC_INTERNAL
+LrgRenderQuality * _lrg_render_quality_from_node (YamlNode  *node,
+                                                  GError   **error);
+
+/* (transfer full): a scalar when there are no overrides, else a mapping */
+G_GNUC_INTERNAL
+YamlNode * _lrg_render_quality_to_node (LrgRenderQuality *self);
+
+G_END_DECLS

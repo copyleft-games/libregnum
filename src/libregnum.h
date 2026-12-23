@@ -556,6 +556,7 @@
 #include "world3d/lrg-entity3d.h"
 #include "world3d/lrg-world3d.h"
 #include "world3d/lrg-world3d-renderer.h"
+#include "world3d/lrg-render-quality.h"
 #include "world3d/components/lrg-mesh-renderer-component.h"
 #include "world3d/components/lrg-light-component.h"
 #include "world3d/components/lrg-camera-component.h"

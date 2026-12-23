@@ -23,6 +23,7 @@
 
 #include "lrg-environment.h"
 #include "lrg-environment-glsl-private.h"
+#include "../world3d/lrg-render-quality-private.h"
 #include "../core/lrg-asset-manager.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-light-set-private.h"
@@ -101,6 +102,7 @@ struct _LrgEnvironment
 	gfloat       vol_max_distance;
 	gfloat       vol_intensity;
 	gchar       *post_stack;
+	LrgRenderQuality *quality;   /* how good its frames look (ref), or NULL */
 
 	/* probes */
 	GPtrArray   *probes;	/* LrgReflectionProbe* (owned) */
@@ -332,6 +334,7 @@ lrg_environment_finalize (GObject *object)
 	}
 	g_clear_pointer (&self->sky_path, g_free);
 	g_clear_pointer (&self->post_stack, g_free);
+	g_clear_object (&self->quality);
 	g_clear_pointer (&self->probes, g_ptr_array_unref);
 	g_clear_pointer (&self->extras, g_ptr_array_unref);
 
@@ -403,6 +406,7 @@ set_defaults (LrgEnvironment *self)
 	self->vol_max_distance = 100.0f;
 	self->vol_intensity = 1.0f;
 	g_clear_pointer (&self->post_stack, g_free);
+	g_clear_object (&self->quality);
 	self->dirty = TRUE;
 }
 
@@ -1123,6 +1127,25 @@ lrg_environment_get_post_stack (LrgEnvironment *self)
 {
 	g_return_val_if_fail (LRG_IS_ENVIRONMENT (self), NULL);
 	return self->post_stack;
+}
+
+void
+lrg_environment_set_render_quality (LrgEnvironment   *self,
+                                    LrgRenderQuality *quality)
+{
+	g_return_if_fail (LRG_IS_ENVIRONMENT (self));
+	g_return_if_fail (quality == NULL || LRG_IS_RENDER_QUALITY (quality));
+
+	if (g_set_object (&self->quality, quality))
+		emit_changed (self, FALSE);
+}
+
+LrgRenderQuality *
+lrg_environment_get_render_quality (LrgEnvironment *self)
+{
+	g_return_val_if_fail (LRG_IS_ENVIRONMENT (self), NULL);
+
+	return self->quality;
 }
 
 static guint8
@@ -2986,7 +3009,7 @@ lrg_environment_bind_private (LrgEnvironment *env,
  * YAML
  * ========================================================================== */
 
-static const gchar *top_keys[] = { "sky", "ibl", "ambient", "fog", "volumetric", "post_stack", NULL };
+static const gchar *top_keys[] = { "sky", "ibl", "ambient", "fog", "volumetric", "post_stack", "render_quality", NULL };
 static const gchar *sky_keys[] = { "source", "color", "zenith", "horizon", "ground", "path",
                                    "faces", "exposure", "rotation", NULL };
 static const gchar *ibl_keys[] = { "enabled", "diffuse_intensity", "specular_intensity",
@@ -3331,6 +3354,18 @@ lrg_environment_from_yaml_private (LrgEnvironment  *self,
 	s = map_string (map, "post_stack");
 	self->post_stack = (s != NULL && *s != '\0') ? g_strdup (s) : NULL;
 
+	if (yaml_mapping_has_member (map, "render_quality"))
+	{
+		g_autoptr(GError) local = NULL;
+
+		self->quality = _lrg_render_quality_from_node (yaml_mapping_get_member (map, "render_quality"), &local);
+		if (self->quality == NULL)
+		{
+			g_set_error (error, LRG_ENVIRONMENT_ERROR, LRG_ENVIRONMENT_ERROR_PARSE, "render_quality: %s", local->message);
+			return FALSE;
+		}
+	}
+
 	emit_changed (self, TRUE);
 	return TRUE;
 }
@@ -3417,6 +3452,12 @@ lrg_environment_to_yaml_private (LrgEnvironment *self)
 
 	if (self->post_stack != NULL)
 		yaml_mapping_set_string_member (map, "post_stack", self->post_stack);
+	if (self->quality != NULL)
+	{
+		g_autoptr(YamlNode) node = _lrg_render_quality_to_node (self->quality);
+
+		yaml_mapping_set_member (map, "render_quality", node);
+	}
 	write_extras (self, NULL, map);
 	return map;
 }

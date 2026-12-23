@@ -36,6 +36,7 @@
 #include "../graphics/lrg-material.h"
 #include "../debug/lrg-debug-draw.h"
 #include "../debug/lrg-frame-capture.h"
+#include "lrg-render-quality.h"
 
 G_BEGIN_DECLS
 
@@ -151,6 +152,14 @@ GType lrg_world3d_render_flags_get_type (void) G_GNUC_CONST;
  *   (counts 1 when it ran)
  * @LRG_WORLD3D_RENDER_PASS_VOLUMETRIC: the volumetric fog march and
  *   composite (counts 1 when it ran)
+ * @LRG_WORLD3D_RENDER_PASS_VELOCITY: where every pixel was a frame ago
+ *   (Since: 0.34)
+ * @LRG_WORLD3D_RENDER_PASS_SCREEN: occlusion, bounced light and contact
+ *   shadows found on the screen (Since: 0.34)
+ * @LRG_WORLD3D_RENDER_PASS_TEMPORAL: the average over the frames, upscaling
+ *   and the measuring of the exposure (Since: 0.34)
+ * @LRG_WORLD3D_RENDER_PASS_LENS: depth of field, motion blur, exposure,
+ *   bloom and tone map of an #LrgRenderQuality or camera (Since: 0.34)
  *
  * The passes a render can run.  A frame runs them in this order:
  * shadow, prepass, SSAO, sky, opaque, cutout, volumetric, transparent,
@@ -167,7 +176,11 @@ typedef enum
 	LRG_WORLD3D_RENDER_PASS_POST,
 	LRG_WORLD3D_RENDER_PASS_PREPASS,
 	LRG_WORLD3D_RENDER_PASS_SSAO,
-	LRG_WORLD3D_RENDER_PASS_VOLUMETRIC
+	LRG_WORLD3D_RENDER_PASS_VOLUMETRIC,
+	LRG_WORLD3D_RENDER_PASS_VELOCITY,
+	LRG_WORLD3D_RENDER_PASS_SCREEN,
+	LRG_WORLD3D_RENDER_PASS_TEMPORAL,
+	LRG_WORLD3D_RENDER_PASS_LENS
 } LrgWorld3DRenderPass;
 
 LRG_AVAILABLE_IN_ALL
@@ -179,7 +192,7 @@ GType lrg_world3d_render_pass_get_type (void) G_GNUC_CONST;
  *
  * The number of #LrgWorld3DRenderPass values.
  */
-#define LRG_WORLD3D_RENDER_PASS_COUNT (9)
+#define LRG_WORLD3D_RENDER_PASS_COUNT (13)
 
 /* ==========================================================================
  * LrgWorld3DView
@@ -1413,5 +1426,282 @@ GrlImage * lrg_world3d_renderer_capture_still_view (LrgWorld3DRenderer    *self,
                                                     guint                  samples,
                                                     guint                  tile_size,
                                                     GError               **error);
+
+/* ==========================================================================
+ * Quality, cameras, history (0.34)
+ * ========================================================================== */
+
+/**
+ * LrgRenderFeature:
+ * @LRG_RENDER_FEATURE_HDR_LIGHTING: directional lights brighter than white
+ * @LRG_RENDER_FEATURE_LAYERED_MATERIALS: clear coat, sheen, anisotropy,
+ *   subsurface scattering
+ * @LRG_RENDER_FEATURE_SOFT_SHADOWS: shadows that soften with the distance to
+ *   the caster
+ * @LRG_RENDER_FEATURE_CONTACT_SHADOWS: short shadows found on the screen
+ * @LRG_RENDER_FEATURE_AMBIENT_OCCLUSION: SSAO or ground truth occlusion
+ * @LRG_RENDER_FEATURE_INDIRECT_LIGHT: a bounce of light off what is on the
+ *   screen
+ * @LRG_RENDER_FEATURE_REFLECTIONS: reflections of what is on the screen
+ * @LRG_RENDER_FEATURE_TEMPORAL_ANTIALIASING: the average over the frames
+ * @LRG_RENDER_FEATURE_UPSCALING: drawing smaller than the picture
+ * @LRG_RENDER_FEATURE_DEPTH_OF_FIELD: the lens of the camera
+ * @LRG_RENDER_FEATURE_MOTION_BLUR: the shutter of the camera
+ * @LRG_RENDER_FEATURE_AUTO_EXPOSURE: the exposure follows the scene
+ * @LRG_RENDER_FEATURE_BLOOM: the quality's bloom
+ * @LRG_RENDER_FEATURE_TONE_MAP: the quality's tone map
+ *
+ * What an #LrgRenderQuality or a camera can ask of a frame, see
+ * lrg_world3d_renderer_get_feature().
+ *
+ * Since: 0.34
+ */
+typedef enum
+{
+	LRG_RENDER_FEATURE_HDR_LIGHTING,
+	LRG_RENDER_FEATURE_LAYERED_MATERIALS,
+	LRG_RENDER_FEATURE_SOFT_SHADOWS,
+	LRG_RENDER_FEATURE_CONTACT_SHADOWS,
+	LRG_RENDER_FEATURE_AMBIENT_OCCLUSION,
+	LRG_RENDER_FEATURE_INDIRECT_LIGHT,
+	LRG_RENDER_FEATURE_REFLECTIONS,
+	LRG_RENDER_FEATURE_TEMPORAL_ANTIALIASING,
+	LRG_RENDER_FEATURE_UPSCALING,
+	LRG_RENDER_FEATURE_DEPTH_OF_FIELD,
+	LRG_RENDER_FEATURE_MOTION_BLUR,
+	LRG_RENDER_FEATURE_AUTO_EXPOSURE,
+	LRG_RENDER_FEATURE_BLOOM,
+	LRG_RENDER_FEATURE_TONE_MAP
+} LrgRenderFeature;
+
+/**
+ * LRG_RENDER_FEATURE_COUNT:
+ *
+ * The number of #LrgRenderFeature values.
+ *
+ * Since: 0.34
+ */
+#define LRG_RENDER_FEATURE_COUNT (14)
+
+/**
+ * lrg_render_feature_get_type:
+ *
+ * Returns: the #GType of #LrgRenderFeature
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+GType lrg_render_feature_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_RENDER_FEATURE (lrg_render_feature_get_type ())
+
+/**
+ * lrg_world3d_renderer_set_quality:
+ * @self: an #LrgWorld3DRenderer
+ * @quality: (nullable): how good the frames look, or %NULL for what the
+ *   world's environment asks for (lrg_environment_set_render_quality()),
+ *   else nothing beyond the renderer's own settings
+ *
+ * The one call that turns photoreal rendering on. The object stays
+ * connected: a property set on it counts from the next frame. Without a
+ * quality (or with an unchanged %LRG_RENDER_QUALITY_LEVEL_OFF) frames are
+ * the same to the pixel as they always were.
+ *
+ * %LRG_WORLD3D_RENDER_FLAG_POST has no say in it: that flag switches the
+ * game's own post stack or processor, which runs after the quality's
+ * effects. A bloom or tone map found there takes the place of the
+ * quality's. While a quality is in force the shadow renderer has its
+ * resolution, cascades, filter and strength from it; its own come back
+ * afterwards.
+ *
+ * Works for lit views. In an orthographic view what needs the depth of the
+ * screen stays off; lrg_world3d_renderer_get_feature() says so.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_world3d_renderer_set_quality (LrgWorld3DRenderer *self,
+                                       LrgRenderQuality   *quality);
+
+/**
+ * lrg_world3d_renderer_get_quality:
+ * @self: an #LrgWorld3DRenderer
+ *
+ * Returns: (transfer none) (nullable): what
+ *   lrg_world3d_renderer_set_quality() set
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgRenderQuality * lrg_world3d_renderer_get_quality (LrgWorld3DRenderer *self);
+
+/**
+ * lrg_world3d_renderer_get_active_quality:
+ * @self: an #LrgWorld3DRenderer
+ *
+ * Returns: (transfer none) (nullable): the quality of the last frame: the
+ *   renderer's, else its environment's
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgRenderQuality * lrg_world3d_renderer_get_active_quality (LrgWorld3DRenderer *self);
+
+/**
+ * lrg_world3d_renderer_get_feature:
+ * @self: an #LrgWorld3DRenderer
+ * @feature: a feature
+ * @why: (out) (optional) (nullable) (transfer none): why it did not run
+ *   ("not asked for", "an orthographic view", "the driver cannot draw into
+ *   half-float textures", ...), %NULL when it did
+ *
+ * Whether the last frame had a feature. What a driver cannot do switches
+ * itself off, and this says so.
+ *
+ * Returns: %TRUE when it ran
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_world3d_renderer_get_feature (LrgWorld3DRenderer  *self,
+                                           LrgRenderFeature     feature,
+                                           const gchar        **why);
+
+/**
+ * lrg_world3d_renderer_set_camera_shot:
+ * @self: an #LrgWorld3DRenderer
+ * @shot: (nullable): a camera with lens, shutter and exposure, or %NULL to
+ *   go back to the camera the game draws with
+ *
+ * Draws the next frames of lrg_world3d_renderer_render() and
+ * lrg_world3d_renderer_render_view() through @shot instead of the camera or
+ * view they are given: its place, field of view, clip planes, cull mask,
+ * depth of field, motion blur and exposure. Only the size of the picture
+ * stays the caller's. This is how a cutscene takes over a running game:
+ * set the shot of the moment every frame, and %NULL when it ends. The shot
+ * is copied.
+ *
+ * Call lrg_world3d_renderer_reset_history() with the first shot after a
+ * cut. (A camera that turns by more than 40 degrees between two frames is
+ * taken for a cut anyway.)
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_world3d_renderer_set_camera_shot (LrgWorld3DRenderer  *self,
+                                           const LrgCameraShot *shot);
+
+/**
+ * lrg_world3d_renderer_get_camera_shot:
+ * @self: an #LrgWorld3DRenderer
+ *
+ * Returns: (transfer none) (nullable): the shot in force, or %NULL
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const LrgCameraShot * lrg_world3d_renderer_get_camera_shot (LrgWorld3DRenderer *self);
+
+/**
+ * lrg_world3d_renderer_set_physical_camera:
+ * @self: an #LrgWorld3DRenderer
+ * @enabled: whether lens, shutter and exposure are drawn
+ *
+ * Whether lrg_world3d_renderer_render() draws the depth of field, motion
+ * blur and exposure of the #LrgPhysicalCamera beside the camera's
+ * #LrgCameraComponent (the default). A camera without one is not affected.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_world3d_renderer_set_physical_camera (LrgWorld3DRenderer *self,
+                                               gboolean            enabled);
+
+/**
+ * lrg_world3d_renderer_get_physical_camera:
+ * @self: an #LrgWorld3DRenderer
+ *
+ * Returns: whether physical cameras are drawn as such
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_world3d_renderer_get_physical_camera (LrgWorld3DRenderer *self);
+
+/**
+ * lrg_world3d_renderer_reset_history:
+ * @self: an #LrgWorld3DRenderer
+ *
+ * Tells the renderer that the next frame has nothing to do with the one
+ * before: a cut, a teleport, a loaded level. The average over the frames,
+ * the motion blur and the adaptation of the exposure start over. Where
+ * light from the screen is on, that frame is drawn twice, so that it has
+ * its reflections at once.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_world3d_renderer_reset_history (LrgWorld3DRenderer *self);
+
+/**
+ * lrg_world3d_renderer_set_history_id:
+ * @self: an #LrgWorld3DRenderer
+ * @id: a number of your choice, 0 at first
+ *
+ * Names the picture the next frames continue. A renderer that draws several
+ * pictures a frame (split screen, a mirror, a map) gives each its number
+ * before drawing it, so that each is averaged with its own past. Every
+ * number keeps its own textures until lrg_world3d_renderer_release().
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_world3d_renderer_set_history_id (LrgWorld3DRenderer *self,
+                                          guint               id);
+
+/**
+ * lrg_world3d_renderer_set_frame_time:
+ * @self: an #LrgWorld3DRenderer
+ * @milliseconds: how long the last frame took, or 0 to use the window's
+ *
+ * What the dynamic resolution and the adaptation of the exposure go by.
+ * The window's frame time includes the wait for the display; a game that
+ * measures its own work can say so here. Stays set.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_world3d_renderer_set_frame_time (LrgWorld3DRenderer *self,
+                                          gfloat              milliseconds);
+
+/**
+ * lrg_world3d_renderer_get_render_size:
+ * @self: an #LrgWorld3DRenderer
+ * @width: (out) (optional): pixels across
+ * @height: (out) (optional): pixels down
+ *
+ * The size the last frame's scene was drawn at, which is smaller than the
+ * picture with #LrgRenderQuality:render-scale or
+ * #LrgRenderQuality:dynamic-resolution.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_world3d_renderer_get_render_size (LrgWorld3DRenderer *self,
+                                           gint               *width,
+                                           gint               *height);
+
+/**
+ * lrg_world3d_renderer_get_exposure:
+ * @self: an #LrgWorld3DRenderer
+ *
+ * The stops the last picture was brightened by, automatic and asked for
+ * together. Waits for the GPU: for tests and tools, not every frame.
+ *
+ * Returns: stops
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_world3d_renderer_get_exposure (LrgWorld3DRenderer *self);
 
 G_END_DECLS
