@@ -1095,6 +1095,14 @@ lrg_collider_component3d_set_mesh_data (LrgColliderComponent3D *self,
 	shape_changed (self);
 }
 
+void
+lrg_collider_component3d_rebuild (LrgColliderComponent3D *self)
+{
+	g_return_if_fail (LRG_IS_COLLIDER_COMPONENT3D (self));
+
+	shape_changed (self);
+}
+
 /* --------------------------------------------------------------------------
  * Mesh geometry
  * -------------------------------------------------------------------------- */

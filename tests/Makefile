@@ -149,6 +149,7 @@ TEST_SOURCES := \
 	test-mesh-data.c \
 	test-modelling.c \
 	test-sculpt.c \
+	test-sculpt-component.c \
 	test-path-tracer.c \
 	test-gltf-writer.c \
 	test-mesh-painter.c \

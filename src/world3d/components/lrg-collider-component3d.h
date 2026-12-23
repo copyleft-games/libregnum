@@ -365,6 +365,18 @@ void lrg_collider_component3d_set_mesh_data (LrgColliderComponent3D *self,
                                              gsize                   n_indices);
 
 /**
+ * lrg_collider_component3d_rebuild:
+ * @self: an #LrgColliderComponent3D
+ *
+ * Builds the shape again on the next step of the physics.  Call it when the
+ * mesh this collider takes from its entity has changed.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_collider_component3d_rebuild (LrgColliderComponent3D *self);
+
+/**
  * lrg_collider_component3d_build_shape:
  * @self: an #LrgColliderComponent3D
  * @scale: (array fixed-size=3) (nullable): the entity's world scale, baked

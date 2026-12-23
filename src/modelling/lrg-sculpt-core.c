@@ -20,8 +20,8 @@
 
 /* a leaf starts with at most LEAF_FILL triangles and is cut in two when it
  * has more than LEAF_MAX */
-#define LEAF_FILL (3072)
-#define LEAF_MAX  (8192)
+#define LEAF_FILL (6144)
+#define LEAF_MAX  (16384)
 
 /* fewer items than this are done by one thread */
 #define PARALLEL_MIN (4096)

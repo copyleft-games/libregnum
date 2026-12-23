@@ -15,6 +15,7 @@
 #include <raylib.h>
 
 #include "lrg-mesh-renderer-component.h"
+#include "lrg-mesh-renderer-component-private.h"
 #include "../lrg-entity3d.h"
 #include "../../scene/lrg-material3d.h"
 #include "../../core/lrg-asset-manager.h"
@@ -31,6 +32,8 @@ struct _LrgMeshRendererComponent
 	gboolean          model_explicit;  /* set_model() rather than resolved */
 	gboolean          load_failed;     /* do not retry until asset/manager change */
 	LrgMeshData      *mesh_data;       /* set_mesh_data(); model is its upload */
+	const LrgMeshLive *live;           /* another component's mesh (borrowed) */
+	gpointer          live_data;
 	LrgAssetManager  *asset_manager;
 	gint              mesh_index;
 	gfloat            size[3];
@@ -314,6 +317,43 @@ lrg_mesh_renderer_component_get_bounds (LrgComponent     *component,
 	                                                     out_local);
 }
 
+/* Submits the parts of a mesh that belongs to another component. */
+static void
+collect_live (LrgMeshRendererComponent *self,
+              LrgRenderList            *list,
+              LrgRenderItem            *base)
+{
+	guint n;
+	guint i;
+
+	if (!IsWindowReady ())
+		return;
+	n = self->live->get_n_parts (self->live_data);
+	base->kind = LRG_RENDER_ITEM_MESH;
+	if (self->layer >= 0)
+		base->layer = (guint) self->layer;
+	for (i = 0; i < n; i++)
+	{
+		LrgRenderItem    item = *base;
+		LrgBoundingBox3D box;
+		LrgMaterial     *material;
+		GrlMesh         *mesh = NULL;
+		guint            slot = 0;
+
+		if (!self->live->get_part (self->live_data, i, &mesh, &slot, &box))
+			continue;
+		item.mesh = mesh;
+		material = lrg_mesh_renderer_component_get_slot_material (self, slot);
+		item.material = material != NULL ? G_OBJECT (material)
+		                                 : lrg_mesh_renderer_component_get_effective_material (self);
+		item_set_material (self, &item, item.material);
+		item.sort_key = make_sort_key (LRG_RENDER_ITEM_MESH, (guint64) (guintptr) item.material);
+		lrg_render_item_set_local_bounds (&item, &box);
+		if (lrg_render_list_accepts (list, &item))
+			lrg_render_list_add (list, &item);
+	}
+}
+
 /* Submits one item: PRIMITIVE for a built-in shape, MODEL for a mesh
  * asset (with the resolved model, or NULL for the renderer to resolve). */
 static void
@@ -330,6 +370,11 @@ lrg_mesh_renderer_component_collect_render (LrgComponent  *component,
 
 	lrg_render_item_init_for_entity (&item, entity, component);
 
+	if (self->live != NULL)
+	{
+		collect_live (self, list, &item);
+		return;
+	}
 	if (self->mesh_data != NULL || self->mesh_asset != NULL || self->model_explicit)
 	{
 		/* A mesh made in code, a mesh asset or an explicit model */
@@ -1068,7 +1113,21 @@ lrg_mesh_renderer_component_get_mesh_data (LrgMeshRendererComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_MESH_RENDERER_COMPONENT (self), NULL);
 
+	if (self->live != NULL)
+		return self->live->get_mesh (self->live_data);
 	return self->mesh_data;
+}
+
+void
+_lrg_mesh_renderer_component_set_live (LrgMeshRendererComponent *self,
+                                       const LrgMeshLive        *live,
+                                       gpointer                  data)
+{
+	g_return_if_fail (LRG_IS_MESH_RENDERER_COMPONENT (self));
+
+	self->live = live;
+	self->live_data = data;
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_MODEL]);
 }
 
 LrgAssetManager *
@@ -1124,6 +1183,8 @@ lrg_mesh_renderer_component_get_local_bounds (LrgMeshRendererComponent *self,
 	g_return_val_if_fail (LRG_IS_MESH_RENDERER_COMPONENT (self), FALSE);
 	g_return_val_if_fail (out != NULL, FALSE);
 
+	if (self->live != NULL)
+		return self->live->get_bounds (self->live_data, out);
 	if (self->mesh_data != NULL)
 	{
 		gfloat lo[3];
