@@ -262,6 +262,13 @@ sphere_field (const gfloat p[3],
 }
 
 static gfloat
+quarter_field (const gfloat p[3],
+               gpointer     user_data)
+{
+	return 0.25f * lrg_sdf3_sphere (p, 0.8f);
+}
+
+static gfloat
 box_field (const gfloat p[3],
            gpointer     user_data)
 {
@@ -327,6 +334,20 @@ test_mesher_sphere (void)
 	g_assert_no_error (error);
 	assert_same_mesh (mesh, other);
 
+	/* a field that reports a quarter of the distance, cut by the bounds: the cut is a
+	 * true distance and must not be skipped */
+	lrg_sdf_mesher_set_bounds (mesher, (const gfloat[3]) { -0.3f, -1, -1 }, (const gfloat[3]) { 0.5f, 1, 1 });
+	lrg_sdf_mesher_set_lipschitz (mesher, 0.0f);
+	g_clear_pointer (&mesh, lrg_mesh_data_free);
+	g_clear_pointer (&other, lrg_mesh_data_free);
+	mesh = lrg_sdf_mesher_build (mesher, quarter_field, NULL, &error);
+	g_assert_no_error (error);
+	lrg_sdf_mesher_set_lipschitz (mesher, 0.25f);
+	other = lrg_sdf_mesher_build (mesher, quarter_field, NULL, &error);
+	g_assert_no_error (error);
+	assert_same_mesh (mesh, other);
+	lrg_sdf_mesher_set_bounds (mesher, (const gfloat[3]) { -1, -1, -1 }, (const gfloat[3]) { 1, 1, 1 });
+
 	/* not even one layer fits */
 	lrg_sdf_mesher_set_lipschitz (mesher, 0.0f);
 	lrg_sdf_mesher_set_max_memory (mesher, 1);
@@ -335,6 +356,62 @@ test_mesher_sphere (void)
 	g_assert_cmpuint (lrg_sdf_mesher_get_resolution (mesher), ==, 400);
 	g_assert_null (lrg_sdf_mesher_build (mesher, sphere_field, NULL, &error));
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+}
+
+static gfloat
+turned_box_field (const gfloat p[3],
+                  gpointer     user_data)
+{
+	static const gfloat half[3] = { 0.7f, 0.7f, 0.7f };
+	const gfloat        c = 0.8f;
+	const gfloat        s = 0.6f;
+	gfloat              x = c * p[0] + s * p[1];
+	gfloat              y = c * p[1] - s * p[0];
+	gfloat              q[3];
+
+	q[0] = c * x + s * p[2];
+	q[1] = y;
+	q[2] = c * p[2] - s * x;
+	return lrg_sdf3_box (q, half);
+}
+
+/* Also without sharp edges those of a box must not come out torn: the middle
+ * of every triangle side is close to the surface, except where an edge
+ * passes through a cell between its sides. */
+static void
+test_mesher_soft_edges (void)
+{
+	g_autoptr(LrgSdfMesher) mesher = lrg_sdf_mesher_new ();
+	g_autoptr(LrgMeshData)  mesh = NULL;
+	g_autoptr(GError)       error = NULL;
+	const gfloat            cell = 0.05f;
+	const guint32          *indices;
+	const gfloat           *p;
+	gsize                   n;
+	gsize                   i;
+	guint                   cut = 0;
+
+	lrg_sdf_mesher_set_bounds (mesher, (const gfloat[3]) { -1.4f, -1.4f, -1.4f }, (const gfloat[3]) { 1.4f, 1.4f, 1.4f });
+	lrg_sdf_mesher_set_cell_size (mesher, cell);
+	mesh = lrg_sdf_mesher_build (mesher, turned_box_field, NULL, &error);
+	g_assert_no_error (error);
+	assert_solid (mesh, 1.4 * 1.4 * 1.4, 0.003);
+	p = lrg_mesh_data_get_positions (mesh, NULL);
+	indices = lrg_mesh_data_get_indices (mesh, &n);
+	for (i = 0; i < n; i++)
+	{
+		const gfloat *a = p + (gsize) indices[i] * 3;
+		const gfloat *b = p + (gsize) indices[i % 3 == 2 ? i - 2 : i + 1] * 3;
+		gfloat        middle[3];
+
+		middle[0] = 0.5f * (a[0] + b[0]);
+		middle[1] = 0.5f * (a[1] + b[1]);
+		middle[2] = 0.5f * (a[2] + b[2]);
+		if (fabsf (turned_box_field (middle, NULL)) > 0.1f * cell)
+			cut++;
+	}
+	g_test_message ("%u of %" G_GSIZE_FORMAT " sides cut an edge off", cut, n);
+	g_assert_cmpuint (cut, <, 150);
 }
 
 static void
@@ -617,7 +694,16 @@ test_shape_bounds_and_skipping (void)
 		"{ type: taper, axis: y, from: -1, to: 1, scale_from: 1.3, scale_to: 0.3, children: [ { type: box } ] }",
 		"{ type: displace, amplitude: 0.15, frequency: 1.5, octaves: 3, seed: 4, children: [ { type: sphere } ] }",
 		"{ type: twist, axis: z, angle: 0.8, scale: [1, 2, 0.7], rotation: [1, 0, 0], children: ["
-		"  { type: bend, axis: x, toward: y, angle: 0.7, children: [ { type: box, size: [2.5, 0.4, 0.5] } ] } ] }"
+		"  { type: bend, axis: x, toward: y, angle: 0.7, children: [ { type: box, size: [2.5, 0.4, 0.5] } ] } ] }",
+		/* grown from a distance that is only an estimate */
+		"{ type: round, distance: 0.15, children: [ { type: sphere, scale: [1, 0.4, 1] } ] }",
+		"{ type: round, distance: 0.15, children: [ { type: ellipsoid, radii: [0.9, 0.3, 0.5] } ] }",
+		"{ type: round, distance: 0.2, children: [ { type: twist, axis: y, angle: 2, children: ["
+		"  { type: box, size: [0.8, 2, 0.4] } ] } ] }",
+		"{ type: shell, thickness: 0.2, children: [ { type: bend, axis: y, toward: x, angle: -1, children: ["
+		"  { type: box, size: [0.5, 2.4, 0.5] } ] } ] }",
+		"{ type: displace, amplitude: 0.2, frequency: 1, children: [ { type: taper, axis: y, scale_to: 0.4, children: ["
+		"  { type: cylinder, radius: 0.7 } ] } ] }"
 	};
 	guint i;
 
@@ -685,9 +771,71 @@ test_shape_deformations (void)
 	g_assert_cmpfloat (distance_at (twist, 0.8f, 0, 0), <, 0.0f);
 	g_assert_cmpfloat (distance_at (twist, 0, 0.95f, 0.8f), <, 0.0f);
 	g_assert_cmpfloat (distance_at (twist, 0.8f, 0.95f, 0), >, 0.0f);
+	/* the centre that a bend turns around is far from the bent shape, and so is
+	 * a point far out from a twist: no surface may be near there */
+	g_assert_cmpfloat (distance_at (ring, 1, 0, 0), >, 0.85f);
+	g_assert_cmpfloat (distance_at (ring, 1, 0, 0), <, 0.95f);
+	g_assert_cmpfloat (distance_at (ring, 0.9f, 0.05f, 0), >, 0.75f);
+	g_assert_cmpfloat (distance_at (twist, 0, 0, 50), >, 48.0f);
+	g_assert_cmpfloat (distance_at (twist, 0, 50, 0), >, 48.0f);
 	g_assert_cmpfloat (distance_at (taper, 0.9f, 0, 0), <, 0.0f);
 	g_assert_cmpfloat (distance_at (taper, 0.9f, 1.5f, 0), >, 0.0f);
 	g_assert_cmpfloat (distance_at (taper, 0.45f, 1.5f, 0), <, 0.0f);
+}
+
+/* A ball far from the axis of a twist has a box many times its size.
+ * The resolution counts along the ball all the same. */
+static void
+test_shape_loose_bounds (void)
+{
+	g_autoptr(LrgSdfShape) shape = shape_of ("{ type: twist, axis: y, angle: 0.3, rotation: [0.7, 0.5, 0.3], children: ["
+	                                         "  { type: sphere, radius: 0.5, location: [2, 1, 0.5] } ] }");
+	g_autoptr(LrgMeshData) mesh = NULL;
+	g_autoptr(GError)      error = NULL;
+	gfloat                 min[3];
+	gfloat                 max[3];
+	gfloat                 lo[3];
+	gfloat                 hi[3];
+
+	g_assert_true (lrg_sdf_shape_get_bounds (shape, min, max));
+	mesh = lrg_sdf_shape_to_mesh (shape, 32, &error);
+	g_assert_no_error (error);
+	lrg_mesh_data_get_bounds (mesh, lo, hi);
+	/* loose, or this shows nothing */
+	g_assert_cmpfloat (max[1] - min[1], >, 3.0f * (hi[1] - lo[1]));
+	/* a twist keeps the volume; a ball 32 cells wide has nearly 10000 triangles */
+	assert_solid (mesh, 4.0 / 3.0 * G_PI * 0.125, 0.01);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (mesh), >, 4000);
+}
+
+/* A ball where a bend turns around keeps its size in a smooth union: it is
+ * farther from the bent bar than the blend reaches. */
+static void
+test_shape_bend_centre (void)
+{
+	g_autoptr(LrgSdfShape) shape = shape_of ("{ type: union, smooth: 0.3, children: [ { type: bend, axis: y,"
+	                                         "  toward: x, angle: 1, children: [ { type: capsule, from: [0, -1.2, 0],"
+	                                         "  to: [0, 1.2, 0], radius: 0.15 } ] },"
+	                                         "  { type: sphere, radius: 0.2, location: [1, 0, 0] } ] }");
+	g_autoptr(LrgMeshData) mesh = NULL;
+	g_autoptr(GError)      error = NULL;
+	const gfloat          *p;
+	guint                  n = 0;
+	guint                  i;
+
+	mesh = lrg_sdf_shape_to_mesh (shape, 96, &error);
+	g_assert_no_error (error);
+	p = lrg_mesh_data_get_positions (mesh, NULL);
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (mesh); i++, p += 3)
+	{
+		gfloat r = sqrtf ((p[0] - 1.0f) * (p[0] - 1.0f) + p[1] * p[1] + p[2] * p[2]);
+
+		if (r > 0.5f)
+			continue;
+		g_assert_cmpfloat_with_epsilon (r, 0.2f, 1e-3);
+		n++;
+	}
+	g_assert_cmpuint (n, >, 100);
 }
 
 static void
@@ -940,10 +1088,42 @@ test_shape_yaml_errors (void)
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
 	g_clear_error (&error);
 
+	/* a short file that would take 2 to the 40th steps for one distance */
+	g_string_assign (deep, "shape: ");
+	for (i = 0; i < 40; i++)
+		g_string_append (deep, "{ type: mirror, children: [ ");
+	g_string_append (deep, "{ type: sphere }");
+	for (i = 0; i < 40; i++)
+		g_string_append (deep, " ] }");
+	g_assert_null (lrg_sdf_shape_new_from_data (deep->str, -1, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+
 	ball = lrg_sdf_shape_new_mesh (mesh, &error);
 	g_assert_no_error (error);
 	g_assert_null (lrg_sdf_shape_to_data (ball, NULL, &error));
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+
+	/* and what could not be read is not written: 65 levels, or 17 mirrors */
+	for (i = 0; i < 2; i++)
+	{
+		LrgSdfShape *root = lrg_sdf_shape_new (LRG_SDF_SHAPE_SPHERE);
+		guint        level;
+
+		for (level = 0; level < (i == 0 ? 64 : 17); level++)
+		{
+			LrgSdfShape *parent = lrg_sdf_shape_new (i == 0 ? LRG_SDF_SHAPE_UNION : LRG_SDF_SHAPE_MIRROR);
+
+			g_assert_true (lrg_sdf_shape_add_child (parent, root));
+			g_object_unref (root);
+			root = parent;
+		}
+		g_assert_null (lrg_sdf_shape_to_data (root, NULL, &error));
+		g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+		g_clear_error (&error);
+		g_object_unref (root);
+	}
 }
 
 static void
@@ -990,6 +1170,7 @@ test_field (void)
 	g_autoptr(LrgMeshData)  ball = new_ball (1.0f, 40);
 	g_autoptr(LrgMeshData)  holed = lrg_mesh_data_copy (ball);
 	g_autoptr(LrgMeshData)  empty = lrg_mesh_data_new ();
+	g_autoptr(LrgMeshData)  other = NULL;
 	g_autoptr(LrgMeshField) field = NULL;
 	g_autoptr(LrgMeshField) round = NULL;
 	g_autoptr(LrgMeshField) torn = NULL;
@@ -1047,6 +1228,16 @@ test_field (void)
 	g_assert_cmpfloat_with_epsilon (lrg_mesh_field_distance (field, (const gfloat[3]) { 0, 0, 0 }), 1.0f, 1e-5);
 	g_assert_cmpfloat_with_epsilon (lrg_mesh_field_distance (field, (const gfloat[3]) { 1.4f, 0, 0 }), -0.4f, 1e-5);
 
+	/* two parts that overlap: exactly on a side of one inside the other */
+	g_clear_object (&field);
+	lrg_mesh_data_flip (box);
+	other = lrg_mesh_data_copy (box);
+	move_mesh (other, 1, 0.5f, 0.5f);
+	lrg_mesh_data_append (box, other, NULL);
+	field = lrg_mesh_field_new (box, &error);
+	g_assert_cmpfloat (lrg_mesh_field_distance (field, (const gfloat[3]) { 1, 0.5f, 0.5f }), <, 0.0f);
+	g_assert_cmpfloat (lrg_mesh_field_distance (field, (const gfloat[3]) { 1, 0.5f, 0.5f }), >, -1e-6f);
+
 	g_assert_null (lrg_mesh_field_new (empty, &error));
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_EMPTY);
 }
@@ -1101,6 +1292,56 @@ test_lathe (void)
 	guint                     open;
 	guint                     crowded;
 	guint                     i;
+
+	/* a cone has one triangle for each step at the tip and in the middle of the
+	 * floor, and two for the rest: none without an area */
+	{
+		g_autoptr(LrgMeshProfile) tip = lrg_mesh_profile_new (FALSE);
+		g_autoptr(LrgMeshData)    cone = NULL;
+
+		lrg_mesh_profile_add_point (tip, 0, 0, FALSE);
+		lrg_mesh_profile_add_point (tip, 1, 0, FALSE);
+		lrg_mesh_profile_add_point (tip, 0, 1, FALSE);
+		cone = lrg_mesh_data_new_lathe (tip, 32, 0.0f, turn, FALSE, &error);
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_mesh_data_get_n_triangles (cone), ==, 64);
+	}
+
+	/* one point is no outline, not even joined to the axis */
+	{
+		g_autoptr(LrgMeshProfile) point = lrg_mesh_profile_new (FALSE);
+
+		lrg_mesh_profile_add_point (point, 1, 0, FALSE);
+		g_assert_null (lrg_mesh_data_new_lathe (point, 32, 0.0f, turn, TRUE, &error));
+		g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_EMPTY);
+		g_clear_error (&error);
+	}
+
+	/* one step for most of a turn would be inside out: it gets three */
+	{
+		g_autoptr(LrgMeshProfile) square = lrg_mesh_profile_new (TRUE);
+		g_autoptr(LrgMeshData)    part = NULL;
+
+		lrg_mesh_profile_add_point (square, 1, 0, FALSE);
+		lrg_mesh_profile_add_point (square, 2, 0, FALSE);
+		lrg_mesh_profile_add_point (square, 2, 1, FALSE);
+		lrg_mesh_profile_add_point (square, 1, 1, FALSE);
+		part = lrg_mesh_data_new_lathe (square, 1, 0.0f, -5.0f, TRUE, &error);
+		g_assert_no_error (error);
+		/* three prisms, each of 5 / 3 radians */
+		assert_solid (part, 3.0 * 0.5 * sin (5.0 / 3.0) * 3.0, 1e-4);
+	}
+
+	/* more than fits is an error, not a crash */
+	{
+		g_autoptr(LrgMeshProfile) fine = lrg_mesh_profile_new (FALSE);
+
+		for (i = 0; i < 2000; i++)
+			lrg_mesh_profile_add_point (fine, 1, (gfloat) i, FALSE);
+		g_assert_null (lrg_mesh_data_new_lathe (fine, G_MAXUINT, 0.0f, turn, FALSE, &error));
+		g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+		g_clear_error (&error);
+	}
 
 	/* half a circle through smooth points: a ball with round poles */
 	for (i = 0; i <= 8; i++)
@@ -1261,6 +1502,37 @@ test_extrude (void)
 	lrg_mesh_profile_add_point (crossed, 0, 1, FALSE);
 	g_assert_null (lrg_mesh_data_new_extrude (crossed, 1.0f, 0.0f, 1, &error));
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+
+	/* a corner that touches the opposite side: a bevel would pull the two
+	 * apart, but not where the wall is */
+	{
+		g_autoptr(LrgMeshProfile) touching = lrg_mesh_profile_new (TRUE);
+
+		lrg_mesh_profile_add_point (touching, 0, 0, FALSE);
+		lrg_mesh_profile_add_point (touching, 2, 0, FALSE);
+		lrg_mesh_profile_add_point (touching, 2, 1, FALSE);
+		lrg_mesh_profile_add_point (touching, 1, 0, FALSE);
+		lrg_mesh_profile_add_point (touching, 0, 1, FALSE);
+		g_assert_null (lrg_mesh_data_new_extrude (touching, 1.0f, 0.05f, 2, &error));
+		g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+		g_clear_error (&error);
+	}
+
+	/* a line that comes back to where it started */
+	{
+		g_autoptr(LrgMeshProfile) ring = lrg_mesh_profile_new (FALSE);
+
+		lrg_mesh_profile_add_point (ring, 0, 0, FALSE);
+		lrg_mesh_profile_add_point (ring, 1, 0, FALSE);
+		lrg_mesh_profile_add_point (ring, 1, 1, FALSE);
+		lrg_mesh_profile_add_point (ring, 0, 0, FALSE);
+		mesh = lrg_mesh_data_new_extrude (ring, 1.0f, 0.0f, 1, &error);
+		g_assert_no_error (error);
+		g_assert_true (lrg_mesh_data_validate (mesh, &error));
+		g_assert_no_error (error);
+		assert_bounds (mesh, 0, 0, -0.5f, 1, 1, 0.5f, 1e-6f);
+	}
 }
 
 static void
@@ -1371,6 +1643,12 @@ test_loft (void)
 	matrices[16 + 14] = 3.0f;
 	g_clear_pointer (&mesh, lrg_mesh_data_free);
 
+	matrices[1] = NAN;
+	g_assert_null (lrg_mesh_data_new_loft (sections, 2, matrices, 32, 1, TRUE, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+	matrices[1] = 0.0f;
+
 	/* square to circle, curved */
 	mesh = lrg_mesh_data_new_loft (sections, 3, matrices, 48, 6, TRUE, &error);
 	g_assert_no_error (error);
@@ -1463,6 +1741,28 @@ test_smooth (void)
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING);
 }
 
+/* Vertices at one position have one normal. */
+static void
+assert_smooth_normals (const LrgMeshData *mesh)
+{
+	const gfloat *p = lrg_mesh_data_get_positions (mesh, NULL);
+	const gfloat *n = lrg_mesh_data_get_normals (mesh, NULL);
+	guint         count = lrg_mesh_data_get_n_vertices (mesh);
+	guint         pairs = 0;
+	guint         i;
+	guint         j;
+
+	for (i = 0; i < count; i++)
+		for (j = i + 1; j < count; j++)
+			if (memcmp (p + i * 3, p + j * 3, 3 * sizeof (gfloat)) == 0)
+			{
+				g_assert_cmpfloat (n[i * 3] * n[j * 3] + n[i * 3 + 1] * n[j * 3 + 1] +
+				                   n[i * 3 + 2] * n[j * 3 + 2], >, 0.999f);
+				pairs++;
+			}
+	g_assert_cmpuint (pairs, >, 0);
+}
+
 static void
 test_subdivide (void)
 {
@@ -1514,8 +1814,11 @@ test_subdivide (void)
 		g_assert_true (lrg_mesh_data_subdivide (creased, 2, TRUE, 60.0f, &error));
 		/* corners have three sharp edges and stay */
 		assert_solid (creased, 8.0, 1e-5);
+		g_assert_cmpfloat (normal_agreement (creased), >, 0.9999);
 		g_assert_true (lrg_mesh_data_subdivide (soft, 3, TRUE, 180.0f, &error));
 		assert_solid (soft, 3.6, 1.2);
+		/* and is shaded without edges */
+		assert_smooth_normals (soft);
 	}
 
 	/* an open sheet stays flat and its border closed in itself */
@@ -1787,6 +2090,10 @@ test_sculpt_symmetry (void)
 		g_assert_true (lrg_mesh_surface_closest_point (surface, q, 1.0f, &point));
 		g_assert_cmpfloat (point.distance, <, 2e-3f);
 	}
+	/* a point at the end of the world: few dabs, and an end */
+	lrg_mesh_sculpt_begin_stroke (sculpt);
+	g_assert_cmpuint (lrg_mesh_sculpt_stroke (sculpt, (const gfloat[6]) { 0, 9, 0, 1e30f, 9, 0 }, 6), <=, 65540);
+	lrg_mesh_sculpt_end_stroke (sculpt);
 	/* six strokes, six steps back */
 	for (i = 0; i < 6; i++)
 		g_assert_true (lrg_mesh_sculpt_undo (sculpt));
@@ -1860,6 +2167,7 @@ main (int   argc,
 
 	g_test_add_func ("/modelling/mesher/sphere", test_mesher_sphere);
 	g_test_add_func ("/modelling/mesher/bounds", test_mesher_bounds);
+	g_test_add_func ("/modelling/mesher/soft-edges", test_mesher_soft_edges);
 	g_test_add_func ("/modelling/mesher/sharp", test_mesher_sharp);
 	g_test_add_func ("/modelling/mesher/hard-fields", test_mesher_hard_fields);
 	g_test_add_func ("/modelling/mesher/material", test_mesher_material);
@@ -1867,6 +2175,8 @@ main (int   argc,
 	g_test_add_func ("/modelling/shape/primitives", test_shape_primitives);
 	g_test_add_func ("/modelling/shape/bounds-and-skipping", test_shape_bounds_and_skipping);
 	g_test_add_func ("/modelling/shape/deformations", test_shape_deformations);
+	g_test_add_func ("/modelling/shape/bend-centre", test_shape_bend_centre);
+	g_test_add_func ("/modelling/shape/loose-bounds", test_shape_loose_bounds);
 	g_test_add_func ("/modelling/shape/graph", test_shape_graph);
 	g_test_add_func ("/modelling/shape/material", test_shape_material);
 	g_test_add_func ("/modelling/shape/yaml", test_shape_yaml);
