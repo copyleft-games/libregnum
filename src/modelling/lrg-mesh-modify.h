@@ -245,4 +245,61 @@ LrgMeshData * lrg_mesh_data_boolean (const LrgMeshData  *a,
                                      gfloat              smooth,
                                      GError            **error);
 
+/**
+ * lrg_mesh_data_remesh_even:
+ * @self: an #LrgMeshData
+ * @edge_length: how long edges should be, or 0 for a 64th of the longest side
+ * @crease_angle: bends of more than this many degrees are kept as edges, on
+ *   top of the ones the normals show; 180 for no others
+ * @iterations: how often, 1 .. 100; 10 is usual
+ * @error: (nullable): return location for a #GError
+ *
+ * Replaces the triangles by ones of even size and shape that lie on the same
+ * surface: long edges are cut, short ones joined, thin triangles turned, and
+ * vertices slide until they are spread evenly.  Unlike lrg_mesh_data_remesh()
+ * thin parts stay, and so do open borders, hard edges, seams of the uvs,
+ * submeshes, and all attributes and layers.  Vertices on borders, seams and
+ * hard edges stay on them, so triangles there are less even.
+ *
+ * Returns: (transfer full) (nullable): a new mesh, or %NULL on error
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_mesh_data_remesh_even (const LrgMeshData  *self,
+                                         gfloat              edge_length,
+                                         gfloat              crease_angle,
+                                         guint               iterations,
+                                         GError            **error);
+
+/**
+ * lrg_mesh_data_boolean_exact:
+ * @a: the first mesh, closed
+ * @b: the second mesh, closed, in the same space
+ * @operation: how to combine them
+ * @error: (nullable): return location for a #GError
+ *
+ * Combines two meshes and keeps their triangles: only those where the
+ * surfaces meet are cut.  Parts of any thinness stay, and uvs, normals,
+ * colours, layers, skins and submeshes are those of the mesh each triangle
+ * comes from.  Material slots of the same name are joined.
+ *
+ * Both meshes must be closed: every edge has as many triangles one way round
+ * as the other.  Then the result is closed too, however thin or badly placed
+ * things are, so it can be combined again.  Faces that lie in the same plane
+ * are handled.  A mesh that is open, for instance a sheet, gives
+ * %LRG_MESH_DATA_ERROR_INVALID: use lrg_mesh_data_boolean(), which takes
+ * anything and loses detail.
+ *
+ * Returns: (transfer full) (nullable): a new mesh, or %NULL on error; an
+ *   empty result is %LRG_MESH_DATA_ERROR_EMPTY
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_mesh_data_boolean_exact (const LrgMeshData  *a,
+                                           const LrgMeshData  *b,
+                                           LrgMeshBoolean      operation,
+                                           GError            **error);
+
 G_END_DECLS

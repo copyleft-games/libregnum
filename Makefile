@@ -171,6 +171,7 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-voxel-destructible.h \
 	src/destruction/lrg-deformable-mesh.h \
 	src/world3d/components/lrg-deformable-component.h \
+	src/world3d/components/lrg-sculpt-component.h \
 	src/world3d/components/lrg-destructible-terrain-component.h \
 	src/world3d/components/lrg-destructible-mesh-component.h \
 	src/ecs/lrg-component.h \
@@ -586,6 +587,9 @@ PUBLIC_HEADERS := \
 	src/modelling/lrg-mesh-profile.h \
 	src/modelling/lrg-mesh-modify.h \
 	src/modelling/lrg-mesh-sculpt.h \
+	src/modelling/lrg-sculpt-settings.h \
+	src/modelling/lrg-mesh-recipe.h \
+	src/modelling/lrg-mesh-multires.h \
 	src/scene/lrg-gltf-writer.h \
 	src/scene/lrg-obj-writer.h \
 	src/scene/lrg-mesh-painter.h \
@@ -1010,6 +1014,7 @@ SOURCES := \
 	src/core/lrg-engine.c \
 	src/core/lrg-registry.c \
 	src/core/lrg-data-loader.c \
+	src/core/lrg-object-yaml.c \
 	src/core/lrg-math3d.c \
 	src/core/lrg-color-gradient.c \
 	src/core/lrg-asset-meta.c \
@@ -1157,6 +1162,8 @@ SOURCES := \
 	src/destruction/lrg-voxel-destructible.c \
 	src/destruction/lrg-deformable-mesh.c \
 	src/world3d/components/lrg-deformable-component.c \
+	src/world3d/components/lrg-sculpt-component.c \
+	src/world3d/components/lrg-sculpt-parts.c \
 	src/world3d/components/lrg-destructible-terrain-component.c \
 	src/world3d/components/lrg-destructible-mesh-component.c \
 	src/ecs/lrg-component.c \
@@ -1579,6 +1586,7 @@ SOURCES := \
 	src/scene/lrg-scene-serializer-yaml.c \
 	src/scene/lrg-scene-serializer-blender.c \
 	src/scene/lrg-mesh-data.c \
+	src/scene/lrg-mesh-data-bytes.c \
 	src/scene/lrg-mesh-data-ops.c \
 	src/scene/lrg-mesh-data-convert.c \
 	src/scene/lrg-mesh-surface.c \
@@ -1588,7 +1596,16 @@ SOURCES := \
 	src/modelling/lrg-mesh-field.c \
 	src/modelling/lrg-mesh-profile.c \
 	src/modelling/lrg-mesh-modify.c \
+	src/modelling/lrg-mesh-boolean.c \
+	src/modelling/lrg-mesh-even.c \
 	src/modelling/lrg-mesh-sculpt.c \
+	src/modelling/lrg-mesh-sculpt-mask.c \
+	src/modelling/lrg-sculpt-brush.c \
+	src/modelling/lrg-sculpt-core.c \
+	src/modelling/lrg-sculpt-refine.c \
+	src/modelling/lrg-sculpt-settings.c \
+	src/modelling/lrg-mesh-recipe.c \
+	src/modelling/lrg-mesh-multires.c \
 	src/scene/lrg-gltf-writer.c \
 	src/scene/lrg-obj-writer.c \
 	src/scene/lrg-texel-map.c \
@@ -2228,6 +2245,7 @@ PUBLIC_HEADERS += \
 	src/editor/lrg-editor-tile-painter.h \
 	src/editor/lrg-editor-voxel-brush.h \
 	src/editor/lrg-editor-voxel-store.h \
+	src/editor/lrg-editor-sculptor.h \
 	src/editor/lrg-editor-destruction.h \
 	src/editor/lrg-editor-job.h \
 	src/editor/lrg-editor-pixel-document.h \
@@ -2281,6 +2299,8 @@ SOURCES += \
 	src/editor/lrg-editor-job.c \
 	src/editor/lrg-editor-pixel-document.c \
 	src/editor/lrg-editor-server-studio.c \
+	src/editor/lrg-editor-server-sculpt.c \
+	src/editor/lrg-editor-sculptor.c \
 	src/editor/lrg-editor-server-render.c \
 	src/editor/lrg-editor-server-pixel.c \
 	src/editor/lrg-editor-timeline.c \
@@ -2355,6 +2375,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-ai-debug-panel.h \
 	src/editor/ui/lrg-editor-terrain-panel.h \
 	src/editor/ui/lrg-editor-voxel-panel.h \
+	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
@@ -2420,6 +2441,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-ai-debug-panel.c \
 	src/editor/ui/lrg-editor-terrain-panel.c \
 	src/editor/ui/lrg-editor-voxel-panel.c \
+	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
@@ -3454,7 +3476,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/debug/lrg-debug-draw.h src/graphics/lrg-camera.h src/graphics/lrg-static-batch.h src/graphics/lrg-billboard-batch.h src/graphics/lrg-terrain.h src/lighting/lrg-shadow-renderer.h src/particles/lrg-particle-system.h src/particles/lrg-particle-billboard-renderer.h \
 	src/world3d/lrg-entity3d.h src/world3d/lrg-world3d.h src/ecs/lrg-component.h \
 	src/world3d/lrg-render-quality.h src/world3d/lrg-world3d-renderer.h \
-	$(wildcard src/world3d/components/*.h) \
+	$(filter-out %-private.h,$(wildcard src/world3d/components/*.h)) \
 	src/core/lrg-asset-meta.h src/core/lrg-pack-writer.h src/core/lrg-asset-manager.h \
 	$(wildcard src/ai/*.h) \
 	src/graphics/lrg-light-set.h src/scene/lrg-material3d.h src/postprocess/lrg-post-processor.h src/postprocess/lrg-post-effect.h src/postprocess/effects/lrg-blur.h src/postprocess/effects/lrg-depth-of-field.h \

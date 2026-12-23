@@ -1706,6 +1706,73 @@ LRG_AVAILABLE_IN_ALL
 LrgBakeBvh * lrg_mesh_data_to_bvh (const LrgMeshData  *self,
                                    GError            **error);
 
+/* ==========================================================================
+ * Files
+ * ========================================================================== */
+
+/**
+ * lrg_mesh_data_to_bytes:
+ * @self: an #LrgMeshData
+ *
+ * Packs the mesh with all its attributes, layers and submeshes, exactly.
+ * The bytes can be read on every machine.
+ *
+ * Returns: (transfer full): the bytes
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+GBytes * lrg_mesh_data_to_bytes (const LrgMeshData *self);
+
+/**
+ * lrg_mesh_data_new_from_bytes: (constructor)
+ * @bytes: what lrg_mesh_data_to_bytes() gave
+ * @error: (nullable): return location for a #GError
+ *
+ * Reads a packed mesh.  Bytes from others are safe to read: everything is
+ * checked.
+ *
+ * Returns: (transfer full) (nullable): the mesh, or %NULL
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_mesh_data_new_from_bytes (GBytes  *bytes,
+                                            GError **error);
+
+/**
+ * lrg_mesh_data_save_to_file:
+ * @self: an #LrgMeshData
+ * @path: the file to write, by custom with the ending .rmesh
+ * @error: (nullable): return location for a #GError
+ *
+ * Writes lrg_mesh_data_to_bytes() to a file, which a level can name as a
+ * mesh.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_mesh_data_save_to_file (const LrgMeshData  *self,
+                                     const gchar        *path,
+                                     GError            **error);
+
+/**
+ * lrg_mesh_data_new_from_file: (constructor)
+ * @path: a .rmesh file
+ * @error: (nullable): return location for a #GError
+ *
+ * Reads a file written by lrg_mesh_data_save_to_file().
+ *
+ * Returns: (transfer full) (nullable): the mesh, or %NULL
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_mesh_data_new_from_file (const gchar  *path,
+                                           GError      **error);
+
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgMeshData, lrg_mesh_data_free)
 
 G_END_DECLS

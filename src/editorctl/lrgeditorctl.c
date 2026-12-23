@@ -247,7 +247,13 @@ static const gchar *description =
 	"                                   waits and prints the result\n"
 	"  mesh build* SHAPE.yaml OUT.glb | mesh profile lathe|extrude|sweep OUT.glb points=... |\n"
 	"       mesh export MODEL OUT.glb | mesh info MODEL ... [key=value...]\n"
-	"                                   models from shape files and outlines (.glb, .gltf, .obj)\n"
+	"                                   models from shape files and outlines (.glb, .gltf, .obj, .rmesh)\n"
+	"  mesh sculpt* MODEL OUT strokes=... | mesh boolean* MODEL WITH OUT [operation=union|subtract|intersect] |\n"
+	"       mesh remesh* MODEL OUT [size=N] | mesh rig* MODEL OUT.glb [skeleton=biped|quadruped|bird] |\n"
+	"       mesh paint* MODEL OUT.glb strokes=... | mesh bake* LOW HIGH DIR [maps=...]\n"
+	"                                   work on models from file to file\n"
+	"  sculpt open|stroke|mask|refine ... [--node N] | sculpt brush|save|show ... [key=value...]\n"
+	"                                   shape a mesh of the level (Sculpt panel)\n"
 	"  groom apply* FILE.rgroom OUT.glb mesh=MODEL [detail=card|full|simple] [--node N] | groom info FILE\n"
 	"                                   hair, fur and feathers on a model\n"
 	"  render still* OUT.png [camera=NODE] [samples=N] | render sequence* FILE.rseq OUT [path_traced=N] | render show\n"
@@ -333,6 +339,8 @@ static const gchar *description =
 	"  lrgeditorctl asset new bt path=ai/guard.rbt; lrgeditorctl asset new sprite image=sprites/hero.png\n"
 	"  lrgeditorctl mesh build shapes/duck.yaml models/duck.glb resolution=128 --wait\n"
 	"  lrgeditorctl mesh profile lathe hat.glb 'points=[[0.8,0],[0.45,0.02],[0.45,0.8],[0,0.8]]' color=#202028\n"
+	"  lrgeditorctl sculpt stroke brush=clay radius=0.2 view=front points=[[0,0.1],[0.2,0.1]] symmetry=x --node Head\n"
+	"  lrgeditorctl mesh boolean models/wall.glb models/door.glb models/house.glb operation=subtract --wait\n"
 	"  lrgeditorctl groom apply down.rgroom models/furry.glb --node Duck --wait\n"
 	"  lrgeditorctl render still shots/duck.png camera=Camera width=1280 height=720 samples=128 --wait\n"
 	"  lrgeditorctl render sequence seq/intro.rseq intro.mp4 fps=24 motion_samples=8 --wait\n"
@@ -4031,12 +4039,29 @@ static const M67Verb m67_job_verbs[] = {
 	{ "wait", "job.status", { "~job", NULL }, NULL, { NULL }, FALSE },
 };
 
-/* mesh build|profile|export|info (shape YAML and outlines to models) */
+/* mesh build|profile|export|info|sculpt|boolean|remesh|rig|paint|bake (models from file to file) */
 static const M67Verb m67_mesh_verbs[] = {
 	{ "build", "mesh.build", { "@path", "@output", NULL }, NULL, { NULL }, FALSE },
 	{ "profile", "mesh.profile", { "kind", "@output", NULL }, NULL, { NULL }, FALSE },
 	{ "export", "mesh.export", { "@path", "@output", NULL }, NULL, { NULL }, TRUE },
 	{ "info", "mesh.info", { "@path", NULL }, NULL, { NULL }, FALSE },
+	{ "sculpt", "mesh.sculpt", { "@path", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "boolean", "mesh.boolean", { "@path", "@with", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "remesh", "mesh.remesh", { "@path", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "rig", "mesh.rig", { "@path", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "paint", "mesh.paint", { "@path", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "bake", "mesh.bake", { "@path", "@from", "@output", NULL }, NULL, { NULL }, FALSE },
+};
+
+/* sculpt open|brush|stroke|mask|refine|save|show (a mesh of the level; the Sculpt panel) */
+static const M67Verb m67_sculpt_verbs[] = {
+	{ "open", "sculpt.open", { NULL }, NULL, { NULL }, TRUE },
+	{ "brush", "sculpt.brush", { "brush", NULL }, NULL, { NULL }, FALSE },
+	{ "stroke", "sculpt.stroke", { NULL }, NULL, { NULL }, TRUE },
+	{ "mask", "sculpt.mask", { "op", NULL }, NULL, { NULL }, TRUE },
+	{ "refine", "sculpt.refine", { "~detail", NULL }, NULL, { NULL }, TRUE },
+	{ "save", "sculpt.save", { NULL }, NULL, { NULL }, FALSE },
+	{ "show", "sculpt.show", { NULL }, NULL, { NULL }, FALSE },
 };
 
 /* groom apply|info (.rgroom hair, fur and feathers on a model) */
@@ -4131,6 +4156,7 @@ static const struct
 	{ "network", m67_network_verbs, G_N_ELEMENTS (m67_network_verbs) },
 	{ "job", m67_job_verbs, G_N_ELEMENTS (m67_job_verbs) },
 	{ "mesh", m67_mesh_verbs, G_N_ELEMENTS (m67_mesh_verbs) },
+	{ "sculpt", m67_sculpt_verbs, G_N_ELEMENTS (m67_sculpt_verbs) },
 	{ "groom", m67_groom_verbs, G_N_ELEMENTS (m67_groom_verbs) },
 	{ "render", m67_render_verbs, G_N_ELEMENTS (m67_render_verbs) },
 	{ "texture", m67_texture_verbs, G_N_ELEMENTS (m67_texture_verbs) },

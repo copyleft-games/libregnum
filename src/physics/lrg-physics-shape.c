@@ -1554,13 +1554,33 @@ edge_key (guint a,
 	return ((guint64)lo << 32) | (guint64)hi;
 }
 
+/* Neighbouring numbers and floats differ in a few bits only: without mixing
+ * them well a mesh of 100000 triangles falls into a few thousand buckets
+ * and takes half a minute. */
+static guint
+mix_hash (guint h)
+{
+	h = (h ^ (h >> 16)) * 0x85ebca6bu;
+	h = (h ^ (h >> 13)) * 0xc2b2ae35u;
+	return h ^ (h >> 16);
+}
+
 static guint
 pos_hash (gconstpointer key)
 {
 	const guint32 *u;
 
 	u = (const guint32 *)key;
-	return (guint)(u[0] * 73856093u ^ u[1] * 19349663u ^ u[2] * 83492791u);
+	return mix_hash (mix_hash (mix_hash (u[0]) + u[1]) + u[2]);
+}
+
+static guint
+edge_hash (gconstpointer key)
+{
+	const guint64 *u;
+
+	u = (const guint64 *)key;
+	return mix_hash (mix_hash ((guint)(*u >> 32)) + (guint)*u);
 }
 
 static gboolean
@@ -1698,7 +1718,7 @@ lrg_physics_shape_new_triangle_mesh_full (const gfloat  *vertices,
 	}
 
 	/* Edge -> list of (tri * 3 + edge) + 1, packed in a GArray per edge. */
-	edge_map = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free,
+	edge_map = g_hash_table_new_full (edge_hash, g_int64_equal, g_free,
 	                                  (GDestroyNotify)g_array_unref);
 	for (i = 0; i < s->n_tris; i++)
 		for (k = 0; k < 3; k++)

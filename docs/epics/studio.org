@@ -51,8 +51,8 @@ State of the branch =epic/studio= on 2026-12-23, after all tracks were merged. E
 | meshdata   | =LrgMeshData= as the shared CPU mesh          | delivered |                                                                                                                                |
 | meshdata   | Engine models of any size, BVH, =LrgUvMesh=   | delivered | 219314 vertices split into 4 chunks                                                                                            |
 | modelling  | Distance field to mesh, lathe, extrude, sweep | delivered | One cell size everywhere: flat areas get many triangles                                                                        |
-| modelling  | Booleans, remesh                              | partial   | Through voxels only: parts thinner than a cell vanish and uvs are lost                                                         |
-| modelling  | Smooth, sculpt brushes                        | delivered | Seven brushes with undo; brushes never add vertices                                                                            |
+| modelling  | Booleans, remesh                              | delivered | Exact, or through voxels. Even triangles, no quads                                                                             |
+| modelling  | Smooth, sculpt brushes                        | delivered | 21 brushes, dynamic detail, multiresolution, masks, replay; in games, scripts and the editor                                   |
 | export     | glTF/GLB writer                               | delivered | Read back by the engine only; not opened in Blender or the Khronos validator                                                   |
 | export     | Texture painting and baking onto meshes       | delivered | C API only                                                                                                                     |
 | export     | Automatic skeleton and skin weights           | delivered | Biped, quadruped and bird; tried on synthetic bodies only; no fingers or jaw; C API only                                       |
@@ -73,16 +73,16 @@ State of the branch =epic/studio= on 2026-12-23, after all tracks were merged. E
 | cinematic  | Physical camera, rigs, motion blur            | delivered | Camera blends show in films only, not in a running game                                                                        |
 | cinematic  | Sequence to video through any frame renderer  | delivered | Real-time to H.264 with sound; one path-traced frame. The two are not equally bright (below)                                   |
 | procedural | Colour for meshes and textures                | delivered | Images cannot be sampled inside a graph                                                                                        |
-| procedural | Backdrops and skies                           | delivered | All 28 combinations render; no moon, so no key light at night; no file format                                                  |
+| procedural | Backdrops and skies                           | delivered | All 28 combinations render; no moon, so no key light at night                                                  |
 | generate   | Interface, plug-in point for services         | delivered | Tried with the mock and loopback servers; no real service was ever contacted                                                   |
 | generate   | Prompt to sprite through =ai-glib=            | partial   | Works in an =AI=1= build against a loopback server, off in the default build; no real provider was tried                       |
-| tools      | =lrgeditorctl= / MCP verbs                    | partial   | None for auto-rig, mesh painting and baking, sculpting, booleans, remesh, scatter or tile generation                           |
-| tools      | Editor UI                                     | partial   | A drawing tab and a Render panel; no UI for modelling, sculpting, grooming, procedural textures, sprite baking or generation   |
+| tools      | =lrgeditorctl= / MCP verbs                    | partial   | None for scatter or tile generation                                                                                            |
+| tools      | Editor UI                                     | partial   | A drawing tab, a Render and a Sculpt panel; no UI for shapes, grooming, procedural textures, sprite baking or generation       |
 | duck       | The acceptance example                        | delivered | No mesher, feather, noise or renderer code; 364 lines of C and 23 data files                                                   |
 
 ** Known limits across tracks
-- The path tracer and the real-time renderer do not match in brightness. Directional lights above intensity 1 count fully in the path tracer and are clipped in real time, so frame 20 of =cinematic-demo= shows its ground at 0.80 path traced and 0.51 in real time. With =hdr-lighting= of an [[file:../modules/world3d/render-quality.org][LrgRenderQuality]] they do: a sun of intensity 1.5 on a matt plane agrees within 4 %.
-- A level cannot name a shape file, a procedural texture, a groom or a backdrop, so =studio-duck= creates those components in C.
+- The path tracer and the real-time renderer do not match in brightness. Directional lights above intensity 1 count fully in the path tracer and are clipped in real time, so frame 20 of =cinematic-demo= shows its ground at 0.80 path traced and 0.51 in real time.
+- A water file holds four waves, so =studio-duck= sets more of them in C. Shapes, textures, grooms and backdrops are files that a level names.
 - Compared with the prototype, the duck's single feathers read less clearly, the wings merge into the body and the tail is a small tuft.
 - Of the 1191 new public functions 164 carry a =Since= tag, so the API coverage check only watches those.
 

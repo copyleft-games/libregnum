@@ -24,6 +24,8 @@
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "../world3d/lrg-item-shader-private.h"
+#include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "lrg-groom.h"
 #include <raylib.h>
 #include <rlgl.h>
 #include "../graphics/lrg-gpu-thread-private.h"
@@ -38,6 +40,9 @@ struct _LrgGroomComponent
 	LrgComponent    parent_instance;
 
 	LrgGroomCoat   *coat;
+	gchar          *groom;            /* file to grow the coat from */
+	gboolean        tint_skin;
+	gboolean        grown;            /* or tried */
 	gint            best;             /* LrgGroomDetail */
 	gfloat          card_distance;
 	gfloat          simple_distance;
@@ -77,6 +82,8 @@ enum
 	PROP_MOTION_RESPONSE,
 	PROP_CAST_SHADOWS,
 	PROP_LAYER,
+	PROP_GROOM,
+	PROP_TINT_SKIN,
 	N_PROPS
 };
 
@@ -417,6 +424,48 @@ lrg_groom_component_collect_render (LrgComponent  *component,
 	}
 }
 
+/* Grows the coat of the groom file on the mesh of the entity. */
+static void
+grow_coat (LrgGroomComponent *self)
+{
+	LrgEntity3D             *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent            *renderer;
+	const LrgMeshData       *mesh;
+	g_autoptr(LrgMeshData)   skin = NULL;
+	g_autoptr(LrgGroom)      groom = NULL;
+	g_autoptr(LrgGroomCoat)  coat = NULL;
+	g_autoptr(GError)        error = NULL;
+
+	if (self->grown || self->groom == NULL || self->coat != NULL || entity == NULL)
+		return;
+	renderer = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	mesh = renderer != NULL ? lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (renderer)) : NULL;
+	if (mesh == NULL)
+		return;
+	self->grown = TRUE;
+	groom = lrg_groom_new_from_file (self->groom, &error);
+	coat = groom != NULL ? lrg_groom_grow (groom, mesh, &error) : NULL;
+	if (coat == NULL)
+	{
+		g_warning ("groom3d: %s", error->message);
+		return;
+	}
+	if (self->tint_skin)
+	{
+		skin = lrg_mesh_data_copy (mesh);
+		lrg_groom_coat_tint_skin (coat, skin);
+		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (renderer), skin);
+	}
+	lrg_groom_component_set_coat (self, coat);
+}
+
+static void
+lrg_groom_component_attached (LrgComponent *component,
+                              LrgEntity3D  *entity)
+{
+	grow_coat (LRG_GROOM_COMPONENT (component));
+}
+
 static void
 lrg_groom_component_update (LrgComponent *component,
                             gfloat        delta)
@@ -426,6 +475,7 @@ lrg_groom_component_update (LrgComponent *component,
 	gfloat             target[3];
 	guint              i;
 
+	grow_coat (self);
 	if (!isfinite (delta) || delta <= 0.0f)
 		return;
 	self->time = fmodf (self->time + delta, 3600.0f);
@@ -481,6 +531,7 @@ lrg_groom_component_finalize (GObject *object)
 	LrgGroomComponent *self = LRG_GROOM_COMPONENT (object);
 
 	g_ptr_array_unref (self->own_materials);
+	g_free (self->groom);
 	G_OBJECT_CLASS (lrg_groom_component_parent_class)->finalize (object);
 }
 
@@ -502,6 +553,8 @@ lrg_groom_component_get_property (GObject    *object,
 	case PROP_MOTION_RESPONSE: g_value_set_float (value, self->motion); break;
 	case PROP_CAST_SHADOWS:    g_value_set_boolean (value, self->cast_shadows); break;
 	case PROP_LAYER:           g_value_set_int (value, self->layer); break;
+	case PROP_GROOM:           g_value_set_string (value, self->groom); break;
+	case PROP_TINT_SKIN:       g_value_set_boolean (value, self->tint_skin); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -528,6 +581,12 @@ lrg_groom_component_set_property (GObject      *object,
 	case PROP_MOTION_RESPONSE: self->motion = g_value_get_float (value); break;
 	case PROP_CAST_SHADOWS:    self->cast_shadows = g_value_get_boolean (value); break;
 	case PROP_LAYER:           self->layer = g_value_get_int (value); break;
+	case PROP_GROOM:
+		if (!g_set_str (&self->groom, g_value_get_string (value)))
+			return;
+		self->grown = FALSE;
+		break;
+	case PROP_TINT_SKIN:       self->tint_skin = g_value_get_boolean (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		return;
@@ -548,6 +607,7 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	object_class->set_property = lrg_groom_component_set_property;
 	component_class->collect_render = lrg_groom_component_collect_render;
 	component_class->update = lrg_groom_component_update;
+	component_class->attached_entity = lrg_groom_component_attached;
 
 	/**
 	 * LrgGroomComponent:coat:
@@ -610,6 +670,28 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 * Render layer override 0 .. 31, or -1 for the entity's layer.
 	 */
 	properties[PROP_LAYER] = g_param_spec_int ("layer", NULL, "Render layer (-1 entity)", -1, 31, -1, rw);
+
+	/**
+	 * LrgGroomComponent:groom:
+	 *
+	 * A `.rgroom` file to grow the coat from, on the mesh of the entity's
+	 * #LrgMeshRendererComponent, when there is no #LrgGroomComponent:coat.
+	 * It grows when the component joins the entity, or on the first update
+	 * after the mesh is there.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_GROOM] = g_param_spec_string ("groom", NULL, "Groom file", NULL, rw);
+
+	/**
+	 * LrgGroomComponent:tint-skin:
+	 *
+	 * Whether a coat grown from #LrgGroomComponent:groom colours the mesh
+	 * under it (lrg_groom_coat_tint_skin()), which hides thin places.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_TINT_SKIN] = g_param_spec_boolean ("tint-skin", NULL, "Colour the skin", FALSE, rw);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }

@@ -66,6 +66,9 @@ struct _LrgMeshData
 	gboolean   reverse_winding;
 };
 
+/* The clear function of the submeshes array. */
+G_GNUC_INTERNAL void _lrg_mesh_submesh_clear (gpointer data);
+
 /* Bytes of one vertex of @attribute, and its number of values. */
 G_GNUC_INTERNAL gsize _lrg_mesh_attribute_stride (LrgMeshAttribute attribute);
 G_GNUC_INTERNAL guint _lrg_mesh_attribute_components (LrgMeshAttribute attribute);

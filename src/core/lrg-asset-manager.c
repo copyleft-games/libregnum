@@ -13,6 +13,8 @@
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_CORE
 
 #include "lrg-asset-manager.h"
+#include "../modelling/lrg-mesh-recipe.h"
+#include "../shading/lrg-procedural-texture.h"
 #include "lrg-asset-meta.h"
 #include "lrg-data-loader.h"
 #include <yaml-glib.h>
@@ -2293,7 +2295,14 @@ lrg_asset_manager_load_model (LrgAssetManager  *self,
         return NULL;
     }
 
-    model = grl_model_new_from_file (key, &load_error);
+    if (lrg_mesh_recipe_is_mesh_file (key))
+    {
+        g_autoptr(LrgMeshData) mesh = lrg_mesh_recipe_load_mesh (key, &load_error);
+
+        model = mesh != NULL ? lrg_mesh_data_to_model (mesh, &load_error) : NULL;
+    }
+    else
+        model = grl_model_new_from_file (key, &load_error);
     if (model == NULL || !grl_model_is_valid (model))
     {
         g_set_error (error, LRG_ASSET_MANAGER_ERROR, LRG_ASSET_MANAGER_ERROR_LOAD_FAILED,
@@ -2390,6 +2399,50 @@ lrg_asset_manager_load_model_animations (LrgAssetManager  *self,
 }
 
 /*
+ * bake_texture_material:
+ *
+ * A procedural texture as a material: its maps are baked once into the
+ * user's cache, in a folder named after the contents of the file, and used
+ * from there afterwards.
+ *
+ * Returns: (transfer full) (nullable): the .rmat file made
+ */
+static gchar *
+bake_texture_material (const gchar  *path,
+                       GError      **error)
+{
+    g_autoptr(LrgProceduralTexture) texture = NULL;
+    g_autoptr(LrgMaterial)          material = NULL;
+    g_autofree gchar               *contents = NULL;
+    g_autofree gchar               *sum = NULL;
+    g_autofree gchar               *folder = NULL;
+    g_autofree gchar               *file = NULL;
+    gsize                           length = 0;
+
+    if (!g_file_get_contents (path, &contents, &length, error))
+        return NULL;
+    sum = g_compute_checksum_for_data (G_CHECKSUM_SHA256, (const guchar *) contents, length);
+    folder = g_build_filename (g_get_user_cache_dir (), "libregnum", "procedural", LRG_VERSION_STRING, sum, NULL);
+    file = g_build_filename (folder, "material.rmat", NULL);
+    if (g_file_test (file, G_FILE_TEST_IS_REGULAR))
+        return g_steal_pointer (&file);
+    if (g_mkdir_with_parents (folder, 0755) != 0)
+    {
+        g_set_error (error, LRG_ASSET_MANAGER_ERROR, LRG_ASSET_MANAGER_ERROR_LOAD_FAILED,
+                     "Cannot make the folder %s", folder);
+        return NULL;
+    }
+    texture = lrg_procedural_texture_new_from_file (path, error);
+    if (texture == NULL)
+        return NULL;
+    material = lrg_procedural_texture_save_material (texture, folder, 1024, 1024, error);
+    /* the material last: without it the folder does not count */
+    if (material == NULL || !lrg_material_save_to_file (material, file, error))
+        return NULL;
+    return g_steal_pointer (&file);
+}
+
+/*
  * lrg_asset_manager_load_material:
  *
  * Materials are keyed by the canonical file the reference resolves to.
@@ -2425,7 +2478,14 @@ lrg_asset_manager_load_material (LrgAssetManager  *self,
     if (material != NULL)
         return material;
 
-    material = lrg_material_new_from_file (key, self, error);
+    if (g_str_has_suffix (key, ".texture.yaml"))
+    {
+        g_autofree gchar *made = bake_texture_material (key, error);
+
+        material = made != NULL ? lrg_material_new_from_file (made, self, error) : NULL;
+    }
+    else
+        material = lrg_material_new_from_file (key, self, error);
     if (material == NULL)
         return NULL;
     g_hash_table_insert (priv->material_cache, g_strdup (key), material);

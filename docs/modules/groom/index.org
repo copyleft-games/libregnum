@@ -175,6 +175,10 @@ A skin with joints and weights gives every strand those of its root. The mesh is
 | =lrg_groom_component_get_sway()= | wind and motion after the spring |
 | =lrg_groom_component_set_layer_material()= | another material for a layer |
 | =cast-shadows=, =layer= | as in the mesh renderer |
+| =groom= | an =.rgroom= file: the coat is grown on the mesh of the entity when it enters the world |
+| =tint-skin= | colour the mesh like the roots of the coat then |
+
+In a level this is a component of the node with the body: =type: groom3d=, =props: { groom: fur.rgroom, tint-skin: true }=. The body must be a [[file:../modelling/recipe.org][mesh file]] (=.mesh.yaml=, =.shape.yaml=, =.rmesh=), whose data is at hand; a built-in shape is not enough.
 
 A mesh made with =lrg_groom_coat_to_mesh()= also works in an [[file:../world3d/components.org][LrgMeshRendererComponent]], with =lrg_groom_coat_create_material()= on each slot.
 

@@ -12,6 +12,8 @@
 #include "config.h"
 
 #include "lrg-backdrop-private.h"
+#include "../core/lrg-data-loader.h"
+#include "../core/lrg-object-yaml-private.h"
 #include "../shading/lrg-parallel-rows-private.h"
 #include "../world3d/lrg-entity3d.h"
 
@@ -94,6 +96,8 @@ struct _LrgBackdrop
 	gboolean           auto_exposure;
 	gboolean           include_sun;
 	guint              samples;
+	guint              image_width;
+	gchar             *light;
 
 	/* the last sky: asking for the direction, colour and light of the sun
 	 * and then for the image works it out once */
@@ -119,6 +123,8 @@ enum
 	PROP_AUTO_EXPOSURE,
 	PROP_INCLUDE_SUN,
 	PROP_SAMPLES,
+	PROP_IMAGE_WIDTH,
+	PROP_LIGHT,
 	N_PROPS
 };
 
@@ -862,6 +868,12 @@ lrg_backdrop_get_property (GObject    *object,
 	case PROP_SAMPLES:
 		g_value_set_uint (value, self->samples);
 		break;
+	case PROP_IMAGE_WIDTH:
+		g_value_set_uint (value, self->image_width);
+		break;
+	case PROP_LIGHT:
+		g_value_set_string (value, self->light);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -914,6 +926,17 @@ lrg_backdrop_set_property (GObject      *object,
 	case PROP_SAMPLES:
 		lrg_backdrop_set_samples (self, g_value_get_uint (value));
 		break;
+	case PROP_IMAGE_WIDTH:
+		if (self->image_width != g_value_get_uint (value))
+		{
+			self->image_width = g_value_get_uint (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
+		break;
+	case PROP_LIGHT:
+		if (g_set_str (&self->light, g_value_get_string (value)))
+			g_object_notify_by_pspec (object, pspec);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -927,6 +950,7 @@ lrg_backdrop_finalize (GObject *object)
 
 	g_clear_pointer (&self->last, g_atomic_rc_box_release);
 	g_mutex_clear (&self->lock);
+	g_free (self->light);
 
 	G_OBJECT_CLASS (lrg_backdrop_parent_class)->finalize (object);
 }
@@ -1037,6 +1061,27 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	properties[PROP_SAMPLES] = g_param_spec_uint ("samples", "Samples",
 		"Samples of the scenery per pixel along each axis.",
 		1, 8, 2, flags);
+	/**
+	 * LrgBackdrop:image-width:
+	 *
+	 * How wide the image is when an environment paints it from a file.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_IMAGE_WIDTH] = g_param_spec_uint ("image-width", "Image width",
+		"Width of the sky image of a file.",
+		16, 8192, 2048, flags);
+	/**
+	 * LrgBackdrop:light:
+	 *
+	 * The name of the light in a level that is the sun of this backdrop:
+	 * instantiating the level gives it the direction and colour.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_LIGHT] = g_param_spec_string ("light", "Light",
+		"Name of the light that is the sun.",
+		NULL, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1050,6 +1095,7 @@ lrg_backdrop_init (LrgBackdrop *self)
 	self->haze = 0.3f;
 	self->auto_exposure = TRUE;
 	self->samples = 2;
+	self->image_width = 2048;
 }
 
 LrgBackdrop *
@@ -1057,4 +1103,63 @@ lrg_backdrop_new (LrgBackdropSky     sky,
                   LrgBackdropScenery scenery)
 {
 	return (LrgBackdrop *) g_object_new (LRG_TYPE_BACKDROP, "sky", sky, "scenery", scenery, NULL);
+}
+
+/* ==========================================================================
+ * Files
+ * ========================================================================== */
+
+static LrgBackdrop *
+load_text (const gchar  *data,
+           gssize        length,
+           const gchar  *source,
+           GError      **error)
+{
+	g_autoptr(LrgBackdrop) self = lrg_backdrop_new (LRG_BACKDROP_SKY_CLEAR, LRG_BACKDROP_SCENERY_NONE);
+
+	if (!_lrg_object_yaml_read (G_OBJECT (self), data, length, source, NULL, LRG_ENVIRONMENT_ERROR,
+	                            LRG_ENVIRONMENT_ERROR_PARSE, error))
+		return NULL;
+	return (LrgBackdrop *) g_steal_pointer (&self);
+}
+
+LrgBackdrop *
+lrg_backdrop_new_from_data (const gchar  *data,
+                            gssize        length,
+                            GError      **error)
+{
+	g_return_val_if_fail (data != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	return load_text (data, length, "<data>", error);
+}
+
+LrgBackdrop *
+lrg_backdrop_new_from_file (const gchar  *path,
+                            GError      **error)
+{
+	g_autofree gchar *contents = NULL;
+	gsize             length = 0;
+
+	g_return_val_if_fail (path != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	if (!g_file_get_contents (path, &contents, &length, error))
+		return NULL;
+	return load_text (contents, (gssize) length, path, error);
+}
+
+gboolean
+lrg_backdrop_save_to_file (LrgBackdrop  *self,
+                           const gchar  *path,
+                           GError      **error)
+{
+	g_autoptr(YamlNode) root = NULL;
+
+	g_return_val_if_fail (LRG_IS_BACKDROP (self), FALSE);
+	g_return_val_if_fail (path != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	root = _lrg_object_yaml_write (G_OBJECT (self), "sky");
+	return lrg_data_yaml_to_file (root, path, error);
 }

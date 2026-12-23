@@ -578,6 +578,7 @@
 #include "world3d/components/lrg-destructible-component.h"
 #include "world3d/components/lrg-destructible-mesh-component.h"
 #include "world3d/components/lrg-deformable-component.h"
+#include "world3d/components/lrg-sculpt-component.h"
 #include "world3d/components/lrg-destructible-terrain-component.h"
 
 /* Destructible environments (0.16) */
@@ -654,6 +655,9 @@
 #include "modelling/lrg-mesh-profile.h"
 #include "modelling/lrg-mesh-modify.h"
 #include "modelling/lrg-mesh-sculpt.h"
+#include "modelling/lrg-sculpt-settings.h"
+#include "modelling/lrg-mesh-recipe.h"
+#include "modelling/lrg-mesh-multires.h"
 
 /* Immediate-mode GUI toolkit */
 #include "gui/lrg-gui-types.h"
@@ -686,6 +690,7 @@
 #include "editor/lrg-editor-tile-painter.h"
 #include "editor/lrg-editor-voxel-brush.h"
 #include "editor/lrg-editor-voxel-store.h"
+#include "editor/lrg-editor-sculptor.h"
 #include "editor/lrg-editor-destruction.h"
 #include "editor/lrg-editor-job.h"
 #include "editor/lrg-editor-pixel-document.h"
@@ -759,6 +764,7 @@
 #include "editor/ui/lrg-editor-ai-debug-panel.h"
 #include "editor/ui/lrg-editor-terrain-panel.h"
 #include "editor/ui/lrg-editor-voxel-panel.h"
+#include "editor/ui/lrg-editor-sculpt-panel.h"
 #include "editor/ui/lrg-editor-destruction-panel.h"
 #include "editor/ui/lrg-editor-render-panel.h"
 #include "editor/ui/data/lrg-editor-pixel-editor.h"

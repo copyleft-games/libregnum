@@ -68,6 +68,8 @@
 #include "../world3d/components/lrg-destructible-component.h"
 #include "../world3d/components/lrg-destructible-mesh-component.h"
 #include "../world3d/components/lrg-deformable-component.h"
+#include "../world3d/components/lrg-sculpt-component.h"
+#include "../groom/lrg-groom-component.h"
 #include "../world3d/components/lrg-destructible-terrain-component.h"
 #include "../world3d/components/lrg-ai-component.h"
 #include "../tilemap/lrg-rule-tile.h"
@@ -549,6 +551,8 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "destructible3d",            lrg_destructible_component_get_type },
     { "destructible-mesh3d",       lrg_destructible_mesh_component_get_type },
     { "deformable3d",              lrg_deformable_component_get_type },
+    { "sculpt3d",                  lrg_sculpt_component_get_type },
+    { "groom3d",                   lrg_groom_component_get_type },
     { "destructible-terrain3d",    lrg_destructible_terrain_component_get_type },
     { "ai",                        lrg_ai_component_get_type },
     { "rule-tile",                  lrg_rule_tile_get_type },

@@ -427,4 +427,55 @@ LRG_AVAILABLE_IN_ALL
 LrgEnvironment * lrg_backdrop_create_environment (LrgBackdrop *self,
                                                   guint        width);
 
+/**
+ * lrg_backdrop_new_from_data:
+ * @data: YAML text: property names and values, such as "scenery: forest"
+ * @length: its length, or -1 when it ends with a 0
+ * @error: (nullable): return location for a #GError
+ *
+ * Reads a backdrop.  Unknown names and values out of range are errors.
+ *
+ * Returns: (transfer full) (nullable): the backdrop, or %NULL
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgBackdrop * lrg_backdrop_new_from_data (const gchar  *data,
+                                          gssize        length,
+                                          GError      **error);
+
+/**
+ * lrg_backdrop_new_from_file:
+ * @path: a `.backdrop.yaml` file
+ * @error: (nullable): return location for a #GError
+ *
+ * Reads a backdrop.  The environment of a level can name such a file as its
+ * sky image (`source: equirect`, `path: noon.backdrop.yaml`), and
+ * lrg_environment_load_sources() paints it.
+ *
+ * Returns: (transfer full) (nullable): the backdrop, or %NULL
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgBackdrop * lrg_backdrop_new_from_file (const gchar  *path,
+                                          GError      **error);
+
+/**
+ * lrg_backdrop_save_to_file:
+ * @self: an #LrgBackdrop
+ * @path: the file to write
+ * @error: (nullable): return location for a #GError
+ *
+ * Writes the properties that differ from their defaults.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_backdrop_save_to_file (LrgBackdrop  *self,
+                                    const gchar  *path,
+                                    GError      **error);
+
 G_END_DECLS

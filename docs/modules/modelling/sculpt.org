@@ -6,10 +6,13 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Modelling]]* > Sculpting
 #+end_quote
 
-Shapes a mesh with brushes, from a tool with a mouse or from a script.
+Shapes a mesh with brushes: from a script, in a game while it runs, or in the editor. Nothing here needs a window.
 
-- *Types* - =LrgMeshSculpt= (final GObject, =LRG_TYPE_MESH_SCULPT=), =LrgSculptBrush= (=LRG_TYPE_SCULPT_BRUSH=, =lrg_sculpt_brush_get_type()=), =LrgSculptFalloff= (=LRG_TYPE_SCULPT_FALLOFF=, =lrg_sculpt_falloff_get_type()=), =LrgSculptSymmetry= (=LRG_TYPE_SCULPT_SYMMETRY=, =lrg_sculpt_symmetry_get_type()=)
-- *Header* - =modelling/lrg-mesh-sculpt.h=
+- *Types* - =LrgMeshSculpt= (=LRG_TYPE_MESH_SCULPT=), =LrgSculptSettings= (=LRG_TYPE_SCULPT_SETTINGS=), =LrgSculptStroke= (=LRG_TYPE_SCULPT_STROKE=), =LrgSculptBrush= (=LRG_TYPE_SCULPT_BRUSH=, =lrg_sculpt_brush_get_type()=), =LrgSculptFalloff= (=LRG_TYPE_SCULPT_FALLOFF=, =lrg_sculpt_falloff_get_type()=), =LrgSculptSymmetry= (=LRG_TYPE_SCULPT_SYMMETRY=, =lrg_sculpt_symmetry_get_type()=), =LrgSculptDetailMode= (=LRG_TYPE_SCULPT_DETAIL_MODE=, =lrg_sculpt_detail_mode_get_type()=)
+- *Headers* - =modelling/lrg-mesh-sculpt.h=, =modelling/lrg-sculpt-settings.h=
+- *In a running game* - [[file:../world3d/components.org::#sculpt-component][LrgSculptComponent]] sculpts the mesh of an entity with rays from the camera
+- *In the editor* - [[file:../../editor/studio-tools.org::#studio-sculpt][the Sculpt panel]] and =sculpt.*=
+- *Levels of detail* - [[file:multires.org][LrgMeshMultires]]
 
 ** Example
 :PROPERTIES:
@@ -19,24 +22,23 @@ Shapes a mesh with brushes, from a tool with a mouse or from a script.
 int
 main (void)
 {
-	g_autoptr(LrgSdfShape)   ball = lrg_sdf_shape_new (LRG_SDF_SHAPE_SPHERE);
-	g_autoptr(LrgMeshData)   mesh = lrg_sdf_shape_to_mesh (ball, 80, NULL);
-	g_autoptr(LrgMeshSculpt) sculpt = lrg_mesh_sculpt_new (mesh, NULL);
-	const gfloat             ear[3] = { 0.5f, 0.85f, 0.0f };
-	const gfloat             up[3] = { 0.2f, 0.5f, 0.0f };
-	const gfloat             mouth[9] = { 0.0f, -0.35f, 0.93f, 0.3f, -0.3f, 0.9f, 0.5f, -0.15f, 0.85f };
+	g_autoptr(LrgSdfShape)       ball = lrg_sdf_shape_new (LRG_SDF_SHAPE_SPHERE);
+	g_autoptr(LrgMeshData)       mesh = lrg_sdf_shape_to_mesh (ball, 40, NULL);
+	g_autoptr(LrgMeshSculpt)     sculpt = lrg_mesh_sculpt_new (mesh, NULL);
+	g_autoptr(LrgSculptSettings) horn = lrg_sculpt_settings_new_for_brush (LRG_SCULPT_BRUSH_SNAKE_HOOK);
+	const gfloat                 from[3] = { 0.5f, 0.85f, 0.0f };
+	const gfloat                 to[3] = { 1.0f, 1.6f, 0.0f };
+	guint                        before = lrg_mesh_data_get_n_triangles (lrg_mesh_sculpt_get_mesh (sculpt));
 
-	/* two ears and a mouth */
-	lrg_mesh_sculpt_set_symmetry (sculpt, LRG_SCULPT_SYMMETRY_X);
-	lrg_mesh_sculpt_set_strength (sculpt, 1.0f);
-	lrg_mesh_sculpt_set_brush (sculpt, LRG_SCULPT_BRUSH_GRAB);
-	lrg_mesh_sculpt_set_radius (sculpt, 0.35f);
-	lrg_mesh_sculpt_apply (sculpt, ear, up);
-	lrg_mesh_sculpt_set_brush (sculpt, LRG_SCULPT_BRUSH_CREASE);
-	lrg_mesh_sculpt_set_radius (sculpt, 0.12f);
-	lrg_mesh_sculpt_stroke (sculpt, mouth, 9);
-	g_assert_true (lrg_mesh_sculpt_undo (sculpt));      /* no mouth */
-	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (lrg_mesh_sculpt_get_mesh (sculpt)), >, 0);
+	/* two horns, with the triangles they need */
+	g_object_set (horn, "radius", 0.3f, "strength", 1.0f, "symmetry", LRG_SCULPT_SYMMETRY_X, "detail", 0.05f, NULL);
+	lrg_mesh_sculpt_set_settings (sculpt, horn);
+	lrg_mesh_sculpt_begin_stroke (sculpt);
+	lrg_mesh_sculpt_stroke_to (sculpt, from, 1.0f);
+	lrg_mesh_sculpt_stroke_to (sculpt, to, 1.0f);
+	lrg_mesh_sculpt_end_stroke (sculpt);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (lrg_mesh_sculpt_get_mesh (sculpt)), >, before);
+	g_assert_true (lrg_mesh_sculpt_undo (sculpt));
 	return 0;
 }
 #+end_src
@@ -50,23 +52,69 @@ main (void)
 | =DRAW= | moves the surface out along its average normal | in |
 | =INFLATE= | moves every vertex along its own normal | deflate |
 | =SMOOTH= | evens out bumps | same |
+| =SURFACE_SMOOTH= | evens out small bumps and keeps the volume | same |
 | =FLATTEN= | moves the surface to its average plane | same |
+| =SCRAPE=, =FILL= | only what is above the plane, only what is below | same |
 | =CREASE= | presses a groove and pulls its sides together | a ridge |
-| =GRAB= | moves the surface by a direction | same |
+| =PINCH= | pulls the surface together | pushes it apart |
+| =CLAY=, =CLAY_STRIPS= | fills up to a plane just above the surface, with a round or a square tip | takes away |
+| =LAYER= | raises to one height, however often the stroke crosses itself | lowers |
+| =BLOB= | swells into a ball | shrinks |
+| =GRAB= | moves what it took with the hand | same |
+| =ELASTIC_GRAB= | the same, like rubber, up to three radii away | same |
+| =SNAKE_HOOK= | pulls out horns and tentacles | same |
+| =THUMB= | smears along the surface | same |
+| =TWIST= | turns around the normal | same |
 | =MASK= | paints the protecting mask | erases it |
+| =FACE_SET= | gives triangles the number =face-set= | same |
+| =PAINT= | paints vertex colours | paints white, the colour of nothing |
 
-| Setting | Functions | Default |
-|---------+-----------+---------|
-| brush | =lrg_mesh_sculpt_set_brush()=, =lrg_mesh_sculpt_get_brush()= | draw |
-| radius | =lrg_mesh_sculpt_set_radius()=, =lrg_mesh_sculpt_get_radius()= | a tenth of the longest side |
-| strength | =lrg_mesh_sculpt_set_strength()=, =lrg_mesh_sculpt_get_strength()= | 0.5 |
-| falloff | =lrg_mesh_sculpt_set_falloff()=, =lrg_mesh_sculpt_get_falloff()= | =LRG_SCULPT_FALLOFF_SMOOTH=; =SPHERE=, =LINEAR=, =SHARP=, =CONSTANT= |
-| symmetry | =lrg_mesh_sculpt_set_symmetry()=, =lrg_mesh_sculpt_get_symmetry()= | =LRG_SCULPT_SYMMETRY_NONE=; =X=, =Y=, =Z= and combinations |
-| near side only | =lrg_mesh_sculpt_set_front_only()=, =lrg_mesh_sculpt_get_front_only()= | no |
+Draw, inflate, smooth, flatten, crease, grab and mask are the brushes the class always had; the others are new in 0.34.
 
-Turn on /near side only/ for thin parts, or a brush larger than the part moves its back as well.
+** The settings of a brush
+:PROPERTIES:
+:CUSTOM_ID: sculpt-settings
+:END:
+=LrgSculptSettings= is a brush as an object with properties. =lrg_sculpt_settings_new_for_brush()= starts with what suits a brush, =lrg_sculpt_settings_copy()= copies one, and =lrg_mesh_sculpt_set_settings()= / =lrg_mesh_sculpt_get_settings()= connect it to a sculpt. =lrg_sculpt_settings_new()= has the defaults below.
 
-** Working
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =brush=, =name= | draw | which one; a name for a preset |
+| =radius= | 1 | in units of the mesh |
+| =strength= | 0.5 | -1 .. 1 |
+| =falloff= | smooth | =smooth=, =sphere=, =linear=, =sharp=, =constant= |
+| =symmetry= | none | mirror planes through the origin: =LRG_SCULPT_SYMMETRY_X= and so on, combined |
+| =radial-count=, =radial-axis= | 1, y | repeats around an axis |
+| =front-only= | no | leave the far side of thin parts alone |
+| =one-set= | no | stay on the face set where the stroke began |
+| =spacing= | 0.25 | distance of dabs, in radii |
+| =stabilizer= | 0 | length of a string by which the hand pulls the brush, in radii |
+| =auto-smooth= | 0 | smoothing after each dab |
+| =plane-offset= | 0 | moves the plane of clay, flatten, scrape and fill, in radii |
+| =height= | 0 | how high =LAYER= builds; 0 is a tenth of the radius |
+| =color-r= .. =color-a= | 1 | linear colour of =PAINT= |
+| =face-set= | 1 | the number =FACE_SET= paints |
+| =alpha=, =alpha-scale=, =alpha-angle=, =alpha-follow= | none | a grey picture as the shape of the tip; =follow= turns it with the stroke |
+| =size-pressure=, =strength-pressure= | 0, 1 | how much the pressure of a pen counts |
+| =pressure-curve= | straight | 2 to 32 numbers: pressure in, effect out |
+| =detail=, =detail-mode=, =max-vertices= | 0, both, 2000000 | see below |
+
+=lrg_sculpt_settings_save_to_file()= and =lrg_sculpt_settings_save_to_data()= write a preset, =lrg_sculpt_settings_new_from_file()= and =lrg_sculpt_settings_new_from_data()= read one:
+
+#+begin_src yaml
+brush: clay-strips
+radius: 0.15
+strength: 0.6
+symmetry: x
+pressure-curve: "0, 0.3, 1"
+alpha: skin.png          # beside this file
+#+end_src
+
+=lrg_sculpt_settings_set_alpha()= takes a picture from memory, =lrg_sculpt_settings_load_alpha()= the one =alpha= names, and =lrg_sculpt_settings_get_alpha()= gives it back.
+
+The older functions change the same object: =lrg_mesh_sculpt_set_brush()=, =lrg_mesh_sculpt_get_brush()=, =lrg_mesh_sculpt_set_radius()=, =lrg_mesh_sculpt_get_radius()=, =lrg_mesh_sculpt_set_strength()=, =lrg_mesh_sculpt_get_strength()=, =lrg_mesh_sculpt_set_falloff()=, =lrg_mesh_sculpt_get_falloff()=, =lrg_mesh_sculpt_set_symmetry()=, =lrg_mesh_sculpt_get_symmetry()=, =lrg_mesh_sculpt_set_front_only()=, =lrg_mesh_sculpt_get_front_only()=. A new sculpt has a radius of a tenth of the longest side.
+
+** Strokes
 :PROPERTIES:
 :CUSTOM_ID: sculpt-working
 :END:
@@ -75,27 +123,78 @@ Turn on /near side only/ for thin parts, or a brush larger than the part moves i
 | =lrg_mesh_sculpt_new()= | start from a copy of a mesh |
 | =lrg_mesh_sculpt_get_mesh()= | the present shape, with normals |
 | =lrg_mesh_sculpt_ray_cast()= | the point under a cursor |
-| =lrg_mesh_sculpt_apply()= | one dab |
+| =lrg_mesh_sculpt_begin_stroke()=, =lrg_mesh_sculpt_end_stroke()= | one undo step |
+| =lrg_mesh_sculpt_stroke_to()= | moves the hand, with a pressure; places dabs by =spacing= |
+| =lrg_mesh_sculpt_apply()= | one dab, wherever and whenever |
 | =lrg_mesh_sculpt_stroke()= | dabs along a line |
-| =lrg_mesh_sculpt_begin_stroke()=, =lrg_mesh_sculpt_end_stroke()= | join dabs into one undo step |
-| =lrg_mesh_sculpt_undo()=, =lrg_mesh_sculpt_redo()= | the last 128 strokes, fewer when they changed more than 8 million points |
-| =lrg_mesh_sculpt_clear_mask()= | free all vertices |
+| =lrg_mesh_sculpt_undo()=, =lrg_mesh_sculpt_redo()= | step back and forth |
+| =lrg_mesh_sculpt_set_undo_limit()=, =lrg_mesh_sculpt_get_undo_size()= | bytes that undo may keep, and keeps; at most 128 steps |
+| =lrg_mesh_sculpt_set_max_vertices()= | the most vertices detail may make, whatever the brush says |
+| =lrg_mesh_sculpt_get_revision()= | changes whenever the shape does |
+| =lrg_mesh_sculpt_set_n_threads()= | 0 for all processors; the result is the same |
 
-In a tool: begin a stroke when the button goes down, cast a ray and apply a dab as the mouse moves, end the stroke when it goes up. For the grab brush cast the ray once, then move the centre along with the hand and pass each movement as the direction.
+For brushes that hold the surface (grab, elastic grab, snake hook, thumb, twist) cast the ray once, then move the point with the hand on a plane across the view. The others follow the surface: cast every time.
 
-To see the change, hand the mesh to =lrg_mesh_renderer_component_set_mesh_data()= again.
+Undo keeps only what a stroke changed.
 
-*** The mask
+*** The same stroke again
+:PROPERTIES:
+:CUSTOM_ID: sculpt-replay
+:END:
+=lrg_mesh_sculpt_get_last_stroke()= gives the stroke as an object, and =lrg_mesh_sculpt_apply_stroke()= does it to another sculpt. On the same mesh in the same state the result is the same to the last bit, with any number of threads. So a game with several players sends strokes, not meshes: =lrg_sculpt_stroke_to_bytes()= is about 40 bytes a dab, and =lrg_sculpt_stroke_new_from_bytes()= checks everything it reads. 
+Reading a stroke does not make it cheap: one with a large radius, many mirrored sides and fine detail keeps a processor busy and fills memory. A game that takes strokes from strangers looks at =lrg_sculpt_stroke_get_bounds()=, =lrg_sculpt_stroke_get_n_dabs()= and the brushes (=lrg_sculpt_stroke_get_n_brushes()=, =lrg_sculpt_stroke_get_brush()=) before it does one, and sets =lrg_mesh_sculpt_set_max_vertices()=, which no brush gets past.
+
+An undo is not a stroke: tell the others to undo too, at the same place in the order.
+
+** Detail
+:PROPERTIES:
+:CUSTOM_ID: sculpt-detail
+:END:
+With =detail= above 0 a brush also changes the triangles under it: edges longer than that are cut, shorter ones joined (=detail-mode=: =LRG_SCULPT_DETAIL_BOTH=, =LRG_SCULPT_DETAIL_REFINE=, =LRG_SCULPT_DETAIL_COARSEN=). The mesh stays closed where it was closed, and uvs, colours, layers, skins and submeshes are kept. =max-vertices= stops adding. =lrg_mesh_sculpt_refine()= does it to the whole mesh.
+
+Without detail the numbering of vertices and triangles never changes; with it, it does. That matters to anything else that refers to them, such as morph targets.
+
+** Masks and face sets
 :PROPERTIES:
 :CUSTOM_ID: sculpt-mask
 :END:
 The mask is the layer =LRG_MESH_SCULPT_MASK_LAYER= of the mesh. It *protects*: a vertex at 1 does not move. The masks of the [[file:modify.org][other functions]] work the other way round, 1 for the full effect.
 
+| Function | Effect |
+|----------+--------|
+| =lrg_mesh_sculpt_clear_mask()=, =lrg_mesh_sculpt_fill_mask()=, =lrg_mesh_sculpt_invert_mask()= | the whole mesh |
+| =lrg_mesh_sculpt_blur_mask()=, =lrg_mesh_sculpt_grow_mask()= | soften; move the border, back with a negative number |
+| =lrg_mesh_sculpt_mask_face_set()=, =lrg_mesh_sculpt_face_set_from_mask()= | between masks and face sets |
+| =lrg_mesh_sculpt_get_face_sets()= | a number for each triangle |
+| =lrg_mesh_sculpt_extract_mask()= | the masked surface as a mesh of its own, with a thickness if you like: clothes, armour |
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: sculpt-saving
+:END:
+=lrg_mesh_sculpt_save()= packs the shape. Given the mesh it was made from, it writes only the difference, if that is smaller: a dent in a ball of 20000 vertices is 6 kB. =lrg_mesh_sculpt_new_from_bytes()= reads it with the same mesh. Without one the bytes are a =.rmesh= file, which levels and =lrg_mesh_recipe_load_mesh()= read ([[file:recipe.org][recipes]]).
+
+** Speed
+:PROPERTIES:
+:CUSTOM_ID: sculpt-speed
+:END:
+A dab costs what it touches, not what the mesh has. Measured on a desktop with 8 threads, in milliseconds a dab:
+
+| Mesh | Dab | 1 thread | 8 threads |
+|------+-----+----------+-----------|
+| 100000 vertices | draw, 646 points | 0.18 | 0.18 |
+| 100000 vertices | draw with detail | 0.64 | 0.64 |
+| 1 million vertices | draw, 397 points | 0.15 | 0.13 |
+| 1 million vertices | draw, 6421 points | 2.06 | 0.94 |
+| 1 million vertices | draw with detail | about 5, at worst 39 | |
+
+A ray takes 0.02 ms. Starting takes 40 ms for 100000 vertices and 0.4 s for a million: do it while loading. =tests/test-sculpt -m perf= measures it on yours.
+
 ** Limitations
 :PROPERTIES:
 :CUSTOM_ID: sculpt-limitations
 :END:
-- Brushes move vertices and never add any. After pulling far, =lrg_mesh_data_remesh()= the result and sculpt on.
-- A brush reaches everything within its radius through space, also a part that is only near by.
+- A brush reaches everything within its radius through space, also a part that is only near by. =front-only=, =one-set= and masks help.
 - Uvs do not follow: a texture stretches with the surface.
-- Every dab looks at all vertices once, and a ray at all triangles.
+- Parts that are pushed through each other stay so. =lrg_mesh_data_remesh()= joins them.
+- The same result on every machine needs the same library and the same C library: other rounding in =sinf= or =powf= gives other last bits.

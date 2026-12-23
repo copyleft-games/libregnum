@@ -16,7 +16,8 @@
 |------+-------+-------|
 | [[#studio-pixel-tab][Drawing tab]] | double-click an =.aseprite=, "Edit Pixels" on a =.png=, Tools > New Pixel Art, =pixel.show= | pixel art, animations, sprite sheets |
 | [[#studio-render-panel][Render panel]] | a dock tab beside Terrain; Tools > Render Panel, =render.show= | photoreal stills, films |
-| [[#studio-models][Models]] | =mesh.*=, =groom.*= | =.glb=, =.gltf=, =.obj= |
+| [[#studio-models][Models]] | =mesh.*=, =groom.*= | =.glb=, =.gltf=, =.obj=, =.rmesh= |
+| [[#studio-sculpt][Sculpting]] | a dock tab beside Terrain; =sculpt.show=, =sculpt.*= | =.rmesh= |
 | [[#studio-bakes][Bakes]] | =texture.bake=, =backdrop.bake=, =sprite.bake= | material maps, skies, sprite sheets of 3D models |
 | [[#studio-generate][Generation]] | =generate.*=, off by default | sprites, tiles, textures, models from a prompt |
 
@@ -147,7 +148,68 @@ lrgeditorctl groom apply grooms/fur.rgroom models/furry.glb --node Fox --wait   
 
 =mesh.build= reads a [[file:../modules/modelling/sdf-shape.org][shape graph]], =mesh.profile= an [[file:../modules/modelling/profiles.org][outline]] whose points are =[x, y]= for corners and =[x, y, true]= for curves. Both can smooth, subdivide, colour, paint with a procedural =texture=, unwrap and give a =material=.
 
-=groom.apply= grows a [[file:../modules/groom/index.org][.rgroom]] on a model and writes both as one file, in =card= detail (strips with a baked texture, for games), =full= or =simple=. A groom is not a component that a level can store: the file holds the finished coat, without wind.
+=groom.apply= grows a [[file:../modules/groom/index.org][.rgroom]] on a model and writes both as one file, in =card= detail (strips with a baked texture, for games), =full= or =simple=. The file holds the finished coat, without wind. A level can also grow it while loading, with wind: add a =groom3d= component with the =groom= property to the node (generated assets, [[file:../modules/level/index.org::#level-generated][levels]]).
+
+*** From model to model
+:PROPERTIES:
+:CUSTOM_ID: studio-mesh-work
+:END:
+Jobs that read model files and write one. They read =.glb=, =.gltf=, =.obj=, =.rmesh=, =.mesh.yaml= and shape files.
+
+#+begin_src sh
+lrgeditorctl mesh boolean models/wall.glb models/door.glb models/house.glb operation=subtract 'location=[1,0,0]' --wait
+lrgeditorctl mesh remesh models/scan.obj models/clean.glb size=0.02 --wait
+lrgeditorctl mesh sculpt models/ball.glb models/head.rmesh \
+    'strokes=[{"brush":"snake-hook","radius":0.3,"symmetry":"x","detail":0.03,"points":[[0.5,0.85,0]],"by":[0.4,0.6,0]}]' --wait
+lrgeditorctl mesh rig models/man.glb models/man-rigged.glb skeleton=biped --wait
+lrgeditorctl mesh paint models/man.glb models/man-painted.glb size=1024 \
+    'strokes=[{"radius":0.05,"strength":1,"color_r":0.8,"color_g":0,"color_b":0,"view":"front","points":[[0,1.6]]}]' --wait
+lrgeditorctl mesh bake models/low.glb models/high.glb textures 'maps=["normal","occlusion","height"]' size=2048 --wait
+#+end_src
+
+- =mesh boolean= is [[file:../modules/modelling/modify.org::#modify-exact][exact]] and needs closed meshes; =exact=false= goes through voxels and takes anything.
+- =mesh remesh= keeps the surface (=mode=even=) or builds a new skin (=mode=voxel=).
+- =mesh rig= is [[file:../modules/animation/auto-rig.org][LrgAutoRig]]: a standing body that looks along +Z. =markers= puts joints where the guess is wrong.
+- =mesh paint= starts from the vertex colours, or a =texture=, and makes uvs when there are none.
+- Points of strokes are =[x, y, z]= in the space of the mesh, or =[a, b]= on what is seen with =view= (=front=, =back=, =left=, =right=, =top=, =bottom=). A further number is the pressure.
+
+** Sculpting
+:PROPERTIES:
+:CUSTOM_ID: studio-sculpt
+:END:
+#+caption: The Sculpt panel, with the ring of the brush on the surface (catppuccin-mocha)
+[[file:images/sculpt-panel.png]]
+
+Select a primitive or a mesh and press "Sculpt" in the panel. A mesh that is not a =.rmesh= yet is copied to =sculpts/NAME.rmesh=, which the node then shows; this is one step of undo.
+
+| Input in the viewport | Does |
+|-----------------------+------|
+| left button | sculpts; beside the shape it selects as usual |
+| Ctrl | turns the brush around |
+| Shift | smooths |
+| =[= and =]= | smaller, larger; with Shift weaker, stronger |
+| Escape, another button | takes the running stroke back |
+| Alt | leaves the button to the camera |
+
+The outer ring is the radius, the inner one the strength. The panel has the [[file:../modules/modelling/sculpt.org::#sculpt-brushes][brushes]], mirror planes, mask buttons and all [[file:../modules/modelling/sculpt.org::#sculpt-settings][settings]]. Set /Detail/ above 0 to let brushes add triangles. Each stroke is one step in the editor's history. Saving the level, or Save in the panel, writes the shapes; playing the level and path tracing it use the saved files.
+
+#+begin_src sh
+lrgeditorctl sculpt open --node Head
+lrgeditorctl sculpt refine 0.02 --node Head
+lrgeditorctl sculpt brush clay radius=0.12 symmetry=x detail=0.015
+lrgeditorctl sculpt stroke view=front 'points=[[0.1,0.1],[0.2,0.12],[0.25,0.05]]' --node Head
+lrgeditorctl sculpt stroke brush=grab view=front 'points=[[0,-0.1]]' 'by=[0,0,0.1]' --node Head
+lrgeditorctl sculpt mask fill --node Head
+lrgeditorctl sculpt save
+#+end_src
+
+- A radius is in the units of the mesh: a node with scale 2 shows the ring twice as large.
+- The new mesh has one material, that of the node. Materials inside a model file are not taken over.
+- The engine has no input for pen tablets, so the pressure is always 1 there. =lrg_editor_sculpt_panel_viewport_press()= takes one, for a host that has it.
+
+=LrgEditorSculptPanel= (=src/editor/ui/lrg-editor-sculpt-panel.{h,c}=, dock id =sculpt=): =lrg_editor_sculpt_panel_new()=, =lrg_editor_sculpt_panel_find()=, =lrg_editor_sculpt_panel_get_active()=, =lrg_editor_sculpt_panel_set_active()=, =lrg_editor_sculpt_panel_viewport_press()=, =lrg_editor_sculpt_panel_viewport_move()=, =lrg_editor_sculpt_panel_viewport_release()=, =lrg_editor_sculpt_panel_viewport_leave()=, =lrg_editor_sculpt_panel_viewport_key()=, =lrg_editor_sculpt_panel_paint_overlay()=. Actions: =sculpt.show=, =sculpt.toggle=, =sculpt.save=.
+
+The sculpts of an editor (=src/editor/lrg-editor-sculptor.h=): =lrg_editor_sculptor_set_base_dir()=, =lrg_editor_sculptor_can_open()=, =lrg_editor_sculptor_open()=, =lrg_editor_sculptor_get_component()=, =lrg_editor_sculptor_get_settings()=, =lrg_editor_sculptor_commit()=, =lrg_editor_sculptor_is_dirty()=, =lrg_editor_sculptor_save_all()=.
 
 ** Bakes
 :PROPERTIES:
@@ -189,4 +251,4 @@ A prompt and its reference pictures go to that service, with any client connecte
 :PROPERTIES:
 :CUSTOM_ID: studio-tests
 :END:
-=tests/test-editor-studio.c= (jobs, the document, every method, without a window), =tests/test-editor-app-studio.c= (the tab and the panel, frame by frame), and the studio part of =make test-editorctl=.
+=tests/test-editor-studio.c= (jobs, the document, every method, without a window), =tests/test-editor-app-studio.c= (the tab and the panel, frame by frame), =tests/test-editor-app-sculpt.c= (sculpting), and the studio part of =make test-editorctl=.

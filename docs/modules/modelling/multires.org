@@ -1,0 +1,60 @@
+* LrgMeshMultires - One Shape at Several Levels of Detail
+:PROPERTIES:
+:CUSTOM_ID: lrgmeshmultires
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Modelling]]* > Multiresolution
+#+end_quote
+
+Holds a mesh and finer versions of it, each with four times the triangles. [[file:sculpt.org][Sculpt]] wrinkles on the finest, then change the pose of the coarsest: the wrinkles move and turn with it. At the end bake the fine level into maps for the coarse one, which the game draws.
+
+- *Type* - =LrgMeshMultires= (=LRG_TYPE_MESH_MULTIRES=)
+- *Header* - =modelling/lrg-mesh-multires.h=
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgSdfShape)     ball = lrg_sdf_shape_new (LRG_SDF_SHAPE_SPHERE);
+	g_autoptr(LrgMeshData)     mesh = lrg_sdf_shape_to_mesh (ball, 12, NULL);
+	g_autoptr(LrgMeshMultires) levels = NULL;
+	g_autoptr(LrgMeshBaker)    baker = NULL;
+	g_autoptr(GrlImage)        normals = NULL;
+	g_autoptr(GError)          error = NULL;
+	const gfloat               top[3] = { 0.0f, 1.0f, 0.0f };
+
+	lrg_mesh_data_unwrap (mesh, NULL, LRG_MESH_ATTRIBUTE_UV, &error);
+	g_assert_no_error (error);
+	levels = lrg_mesh_multires_new (mesh, TRUE, &error);
+	lrg_mesh_multires_add_level (levels, &error);
+	lrg_mesh_multires_add_level (levels, &error);
+	g_assert_no_error (error);
+
+	lrg_mesh_sculpt_set_radius (lrg_mesh_multires_get_sculpt (levels), 0.2f);
+	lrg_mesh_sculpt_apply (lrg_mesh_multires_get_sculpt (levels), top, NULL);
+
+	baker = lrg_mesh_multires_create_baker (levels, 0, &error);
+	g_assert_no_error (error);
+	lrg_mesh_baker_set_size (baker, 64, 64);
+	normals = lrg_mesh_baker_bake (baker, LRG_MESH_BAKE_NORMAL, &error);
+	g_assert_no_error (error);
+	return 0;
+}
+#+end_src
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_multires_new()= | from the coarsest mesh; with =smooth= each level rounds the shape (Loop) |
+| =lrg_mesh_multires_add_level()= | a finer one, which is then worked on |
+| =lrg_mesh_multires_get_n_levels()=, =lrg_mesh_multires_get_level()=, =lrg_mesh_multires_set_level()= | go between them |
+| =lrg_mesh_multires_get_sculpt()= | the sculpt of the present level; ask again after changing it |
+| =lrg_mesh_multires_get_mesh()= | the shape at any level |
+| =lrg_mesh_multires_create_baker()= | an [[file:../graphics/mesh-painting.org][LrgMeshBaker]] from the finest level to one with uvs: normals, height (the displacement), occlusion |
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: multires-limitations
+:END:
+- Each level has its own undo, and a change of level starts it anew.
+- Colours, masks and face sets belong to a level. Paint on the finest.
+- Use brushes without =detail=: other triangles are no level of the others. =lrg_mesh_multires_set_level()= refuses then, and the sculpting of that level is lost.

@@ -56,6 +56,23 @@ main (void)
 
 =lrg_environment_set_resolution()= decides how sharp the sky is when the engine draws it; the default of 128 is meant for lighting.
 
+** Files
+:PROPERTIES:
+:CUSTOM_ID: backdrop-files
+:END:
+A =.backdrop.yaml= file holds the properties below by name. The environment of a [[file:../level/index.org::#level-generated][level]] can name it as its sky, =sky: { source: equirect, path: noon.backdrop.yaml }=, and it is painted while the level loads.
+
+#+begin_src yaml
+sky: cloudy
+scenery: forest
+time-of-day: 15.9
+seed: 4
+image-width: 4096     # of the panorama; 2048 if not given
+light: Sun            # this light node of the level gets the direction and colour of the sun
+#+end_src
+
+=lrg_backdrop_new_from_file()=, =lrg_backdrop_new_from_data()= and =lrg_backdrop_save_to_file()= are the functions; =image-width= and =light= are properties like the others.
+
 ** Skies
 :PROPERTIES:
 :CUSTOM_ID: backdrop-skies

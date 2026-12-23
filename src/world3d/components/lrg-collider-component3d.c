@@ -28,6 +28,7 @@
 #include <raylib.h>
 
 #include "lrg-collider-component3d.h"
+#include "lrg-collider-component3d-private.h"
 #include "lrg-rigid-body-component.h"
 #include "lrg-mesh-renderer-component.h"
 #include "../lrg-entity3d.h"
@@ -81,6 +82,8 @@ struct _LrgColliderComponent3D
 	gchar             *mesh;
 	GArray            *mesh_vertices;    /* gfloat xyz, nullable */
 	GArray            *mesh_indices;     /* guint32, nullable */
+	LrgPhysicsShape   *ready;            /* a shape made elsewhere, nullable */
+	gfloat             ready_scale[3];
 
 	/* Runtime */
 	LrgWorld3D        *world;            /* while registered */
@@ -141,6 +144,7 @@ shape_changed (LrgColliderComponent3D *self)
 {
 	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 
+	g_clear_object (&self->ready);
 	self->dirty = TRUE;
 	if (entity != NULL)
 		_lrg_rigid_body_component_colliders_changed (entity);
@@ -511,6 +515,7 @@ lrg_collider_component3d_finalize (GObject *object)
 	g_free (self->mesh);
 	g_clear_pointer (&self->mesh_vertices, g_array_unref);
 	g_clear_pointer (&self->mesh_indices, g_array_unref);
+	g_clear_object (&self->ready);
 	g_clear_pointer (&self->overlaps, g_ptr_array_unref);
 	G_OBJECT_CLASS (lrg_collider_component3d_parent_class)->finalize (object);
 }
@@ -1095,6 +1100,27 @@ lrg_collider_component3d_set_mesh_data (LrgColliderComponent3D *self,
 	shape_changed (self);
 }
 
+void
+lrg_collider_component3d_rebuild (LrgColliderComponent3D *self)
+{
+	g_return_if_fail (LRG_IS_COLLIDER_COMPONENT3D (self));
+
+	shape_changed (self);
+}
+
+void
+_lrg_collider_component3d_rebuild_with (LrgColliderComponent3D *self,
+                                        LrgPhysicsShape        *shape,
+                                        const gfloat           *scale)
+{
+	gint k;
+
+	shape_changed (self);
+	self->ready = (LrgPhysicsShape *) g_object_ref (shape);
+	for (k = 0; k < 3; k++)
+		self->ready_scale[k] = fabsf (scale[k]);
+}
+
 /* --------------------------------------------------------------------------
  * Mesh geometry
  * -------------------------------------------------------------------------- */
@@ -1255,6 +1281,9 @@ lrg_collider_component3d_build_shape (LrgColliderComponent3D *self,
 		s[2] = fabsf (scale[2]);
 	}
 	radial = MAX (s[0], s[2]);
+	if (self->ready != NULL && s[0] == self->ready_scale[0] && s[1] == self->ready_scale[1] &&
+	    s[2] == self->ready_scale[2])
+		return (LrgPhysicsShape *) g_object_ref (self->ready);
 
 	switch (self->kind)
 	{

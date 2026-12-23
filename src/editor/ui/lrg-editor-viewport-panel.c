@@ -98,6 +98,7 @@
 #include "lrg-editor-physics-panel.h"
 #include "lrg-editor-terrain-panel.h"
 #include "lrg-editor-voxel-panel.h"
+#include "lrg-editor-sculpt-panel.h"
 #include "lrg-editor-destruction-panel.h"
 #include "../lrg-editor-destruction.h"
 #include "lrg-editor-nav-panel.h"
@@ -281,6 +282,7 @@ struct _LrgEditorViewportPanel
 	gboolean             terrain_drag;
 	guint                terrain_painted;
 	gboolean             voxel_drag;
+	gboolean             sculpt_drag;
 };
 
 G_DEFINE_FINAL_TYPE (LrgEditorViewportPanel, lrg_editor_viewport_panel, LRG_TYPE_CONTAINER)
@@ -308,6 +310,15 @@ voxel_tools (LrgEditorViewportPanel *self)
 	LrgEditorVoxelPanel *vp = (self->app != NULL) ? lrg_editor_voxel_panel_find (self->app) : NULL;
 
 	return (vp != NULL && lrg_editor_voxel_panel_get_active (vp)) ? vp : NULL;
+}
+
+/* The app's Sculpt panel when it owns the left button. */
+static LrgEditorSculptPanel *
+sculpt_tools (LrgEditorViewportPanel *self)
+{
+	LrgEditorSculptPanel *sp = (self->app != NULL) ? lrg_editor_sculpt_panel_find (self->app) : NULL;
+
+	return (sp != NULL && lrg_editor_sculpt_panel_get_active (sp)) ? sp : NULL;
 }
 
 /* Whether a terrain stroke or water point drag is running. */
@@ -841,6 +852,10 @@ overlay_paint (LrgCustomWidget *widget,
 		self->terrain_painted = lrg_editor_terrain_panel_paint_overlay (terrain_tools (self), list, theme, &view, ox,
 		                                                                oy, scale);
 
+	/* The ring of the sculpting brush */
+	if (sculpt_tools (self) != NULL && active)
+		lrg_editor_sculpt_panel_paint_overlay (sculpt_tools (self), list, theme, &view, ox, oy, scale);
+
 	/* Navigation: the selected area box and off-mesh link with their
 	 * handles (the Navigation panel paints them) */
 	if (lrg_editor_nav_panel_find (app) != NULL)
@@ -850,8 +865,8 @@ overlay_paint (LrgCustomWidget *widget,
 	paint_anim_overlay (self, list, theme, &view, ox, oy, scale);
 
 	/* The transform gizmo (every viewport shows it, through its camera);
-	 * hidden while a terrain brush owns the left button */
-	if ((overlays & LRG_EDITOR_VIEW_OVERLAY_GIZMOS) && !lrg_editor_view_state_get_tile_mode (app->view) &&
+	 * hidden while a terrain or sculpting brush owns the left button */
+	if ((overlays & LRG_EDITOR_VIEW_OVERLAY_GIZMOS) && sculpt_tools (self) == NULL && !lrg_editor_view_state_get_tile_mode (app->view) &&
 	    (terrain_tools (self) == NULL || !lrg_editor_terrain_panel_get_brush_active (terrain_tools (self))))
 		lrg_editor_gizmo_paint_transform (list, app->gizmo, lrg_editor_get_tool (app->editor), &view, ox, oy, scale);
 
@@ -1716,6 +1731,17 @@ on_pointer_press (LrgViewport       *viewport,
 		}
 		return;
 	}
+	/* ... a stroke of the sculpting brush ... */
+	if (self->sculpt_drag)
+	{
+		if (button != (gint) GRL_MOUSE_BUTTON_LEFT && lrg_editor_sculpt_panel_find (app) != NULL)
+		{
+			lrg_editor_sculpt_panel_viewport_release (lrg_editor_sculpt_panel_find (app), FALSE);
+			self->sculpt_drag = FALSE;
+			mark_dirty (self);
+		}
+		return;
+	}
 	/* ... and a terrain stroke or water point drag */
 	if (self->terrain_drag)
 	{
@@ -1766,6 +1792,19 @@ on_pointer_press (LrgViewport       *viewport,
 		current_view (self, &view);
 		if (lrg_editor_destruction_panel_viewport_press (lrg_editor_destruction_panel_find (self->app), &view, u, v))
 		{
+			mark_dirty (self);
+			return;
+		}
+	}
+
+	/* The sculpting brush (Alt navigates).  A click beside the shape is an
+	 * ordinary one, but no gizmo is in the way.  A mouse has no pressure. */
+	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && !(mods & LRG_INPUT_MODIFIER_ALT) && sculpt_tools (self) != NULL)
+	{
+		current_view (self, &view);
+		if (lrg_editor_sculpt_panel_viewport_press (sculpt_tools (self), &view, u, v, 1.0f, mods))
+		{
+			self->sculpt_drag = TRUE;
 			mark_dirty (self);
 			return;
 		}
@@ -1843,6 +1882,16 @@ on_pointer_move (LrgViewport *viewport,
 
 	if (lrg_editor_viewport_nav_pointer_move (app->nav, u, v, dx, dy, self->mods))
 		return;
+
+	/* The ring of the sculpting brush, and its stroke */
+	if (sculpt_tools (self) != NULL)
+	{
+		current_view (self, &view);
+		if (lrg_editor_sculpt_panel_viewport_move (sculpt_tools (self), &view, u, v, 1.0f))
+			mark_dirty (self);
+		if (self->sculpt_drag)
+			return;
+	}
 
 	/* The voxel cursor box follows the pointer; a stroke owns the motion */
 	if (voxel_tools (self) != NULL)
@@ -1967,6 +2016,14 @@ on_pointer_release (LrgViewport       *viewport,
 		tile_finish (self, node, TRUE);
 		return;
 	}
+	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && self->sculpt_drag)
+	{
+		if (lrg_editor_sculpt_panel_find (app) != NULL)
+			lrg_editor_sculpt_panel_viewport_release (lrg_editor_sculpt_panel_find (app), TRUE);
+		self->sculpt_drag = FALSE;
+		mark_dirty (self);
+		return;
+	}
 	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && self->voxel_drag)
 	{
 		if (lrg_editor_voxel_panel_find (app) != NULL)
@@ -2055,6 +2112,15 @@ on_key (LrgViewport       *viewport,
 
 	self->mods = mods;
 
+	/* Sculpting brush keys ([ ] size, Escape takes a stroke back) */
+	if (lrg_editor_sculpt_panel_find (app) != NULL &&
+	    lrg_editor_sculpt_panel_viewport_key (lrg_editor_sculpt_panel_find (app), key, mods))
+	{
+		if (key == GRL_KEY_ESCAPE)
+			self->sculpt_drag = FALSE;
+		mark_dirty (self);
+		return TRUE;
+	}
 	/* Terrain brush keys ([ ] radius, Escape cancels a stroke) */
 	if (terrain_tools (self) != NULL && lrg_editor_terrain_panel_viewport_key (terrain_tools (self), key, mods))
 	{
@@ -2129,6 +2195,8 @@ lrg_editor_viewport_panel_handle_event (LrgWidget        *widget,
 			lrg_editor_terrain_panel_viewport_leave (terrain_tools (self));
 			mark_dirty (self);
 		}
+		if (lrg_editor_sculpt_panel_find (self->app) != NULL && !self->sculpt_drag)
+			lrg_editor_sculpt_panel_viewport_leave (lrg_editor_sculpt_panel_find (self->app));
 		if (lrg_editor_voxel_panel_find (self->app) != NULL && !self->voxel_drag)
 			lrg_editor_voxel_panel_viewport_leave (lrg_editor_voxel_panel_find (self->app));
 		return FALSE;

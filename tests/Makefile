@@ -149,6 +149,10 @@ TEST_SOURCES := \
 	test-lightmap-bake.c \
 	test-mesh-data.c \
 	test-modelling.c \
+	test-sculpt.c \
+	test-sculpt-component.c \
+	test-generated-assets.c \
+	test-mesh-boolean.c \
 	test-path-tracer.c \
 	test-path-tracer-world.c \
 	test-gltf-writer.c \
@@ -391,6 +395,7 @@ TEST_SOURCES := \
 	test-editor-app-vfx.c \
 	test-editor-app-terrain.c \
 	test-editor-app-voxel.c \
+	test-editor-app-sculpt.c \
 	test-editor-app-destruction.c \
 	test-editor-app-studio.c \
 	test-editor-app-audio.c \

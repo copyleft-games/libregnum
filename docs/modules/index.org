@@ -180,7 +180,9 @@ Window management, cameras, and rendering abstractions:
 - *[[file:modelling/sdf-shape.org][LrgSdfShape]]* - shape graphs in code or YAML
 - *[[file:modelling/profiles.org][LrgMeshProfile, LrgMeshPath]]* - lathe, extrude, sweep, loft
 - *[[file:modelling/modify.org][Changing a mesh]]* - smooth, subdivide, displace, remesh, booleans
-- *[[file:modelling/sculpt.org][LrgMeshSculpt]]* - sculpt brushes
+- *[[file:modelling/sculpt.org][LrgMeshSculpt, LrgSculptSettings, LrgSculptStroke]]* - sculpt brushes, presets, replay
+- *[[file:modelling/multires.org][LrgMeshMultires]]* - levels of detail to sculpt on
+- *[[file:modelling/recipe.org][LrgMeshRecipe]]* - =.mesh.yaml=, meshes made while loading
 
 *** [[file:shading/index.org][Shading Module]] - Signed distance functions and band-limited noise (0.14)
 :PROPERTIES:

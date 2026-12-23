@@ -39,6 +39,7 @@ This page documents the built-in 3D components, which live in =src/world3d/compo
 | =LrgTerrainComponent=        | a .rterrain with foliage and a heightfield body (0.9.0 M7, [[file:../graphics/terrain-asset.org][terrain-asset]]) | TERRAIN |
 | =LrgFoliageComponent=        | standalone foliage layers (0.9.0 M7, [[file:../graphics/foliage.org][foliage]])       | (none: add it in the components list) |
 | =LrgWaterComponent=          | a .rwater plane, lake or river (0.9.0 M7, [[file:../graphics/water-body.org][water-body]]) | WATER |
+| =LrgSculptComponent=         | sculpts the entity's mesh while the game runs (0.34)      | (none: =type: sculpt3d=) |
 | =LrgParticleComponent=       | a .rparticles effect (0.9.0 M7, [[file:particle-component.org][particle-component]]) | (none: =type: particles=) |
 | =LrgAiComponent=             | a .rbt tree and/or .rfsm machine over a blackboard (0.9.0 M6, [[file:../ai/ai-component.org][ai-component]]) | (none: =type: ai=) |
 
@@ -1073,6 +1074,7 @@ Kinds: =convex= builds a quickhull from the mesh's vertices (any body kind); =me
 | =lrg_collider_component3d_get_local_transform (scale, position[3], rotation[4])=                     | offset (scaled) and rotation quaternion              |
 | =lrg_collider_component3d_get_body_id=                                                               | the rigid body's, its own static or sensor body, or =LRG_PHYSICS_NO_BODY= |
 | =lrg_collider_component3d_get_n_overlaps=, =lrg_collider_component3d_is_overlapping (entity)=                                 | trigger state after the last step                    |
+| =lrg_collider_component3d_rebuild=                                                                    | makes the shape again after its mesh changed (0.34)  |
 | =lrg_collider3d_kind_get_type()=                                            | enum GType, nicks as listed                          |
 
 *** LrgJointComponent
@@ -1253,6 +1255,47 @@ g_object_unref (flag);
 #+end_src
 
 *Pitfalls:* the grid hangs from the entity origin (put the entity at the top of the pole, not its base); teleporting the entity drags the cloth along through its pins, call =lrg_cloth_component_reset()= to snap it; physics collision is one way (bodies do not feel the cloth).
+
+** LrgSculptComponent
+:PROPERTIES:
+:CUSTOM_ID: sculpt-component
+:END:
+Registry name =sculpt3d=, since 0.34. Lets a running game change the mesh of its entity with the brushes of [[file:../modelling/sculpt.org][LrgMeshSculpt]]: a creature editor for players, clay, dents from hits, digging. Add it beside an #LrgMeshRendererComponent, whose mesh data, model or built-in shape it takes over. The renderer goes on drawing with the same materials and cameras, and only the parts that changed are sent to the graphics card.
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =file= | none | a saved sculpt to start with |
+| =collider-interval= | 0.25 | seconds between updates of the entity's mesh colliders while the shape changes; 0 for every step, -1 for never |
+| =collider-thread= | no | make them on another thread: no hitch, but not at the same moment in every run |
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_sculpt_component_new()=, =lrg_sculpt_component_start()= | start while loading, or the first stroke does |
+| =lrg_sculpt_component_pick()= | what a ray from the camera hits on the present shape |
+| =lrg_sculpt_component_begin_stroke()=, =lrg_sculpt_component_continue_stroke()=, =lrg_sculpt_component_end_stroke()= | a brush under a cursor or crosshair |
+| =lrg_sculpt_component_dent()= | pushes the surface in, for a hit |
+| =lrg_sculpt_component_apply_stroke()= | a stroke another player made |
+| =lrg_sculpt_component_undo()=, =lrg_sculpt_component_redo()= | |
+| =lrg_sculpt_component_get_settings()=, =lrg_sculpt_component_set_settings()= | the brush |
+| =lrg_sculpt_component_get_sculpt()=, =lrg_sculpt_component_set_sculpt()= | everything else |
+| =lrg_sculpt_component_save()=, =lrg_sculpt_component_load()= | what is different from the entity's own mesh, for a saved game: 5 kB for a dent in a cube |
+| =lrg_sculpt_component_refresh_collider()= | the colliders now |
+| =lrg_sculpt_component_world_to_local()= | into the space of the mesh, which the brush's radius is in |
+
+*Signal:* =stroke-finished (LrgSculptComponent *self, LrgSculptStroke *stroke)= after each stroke that changed something: send the stroke to the others.
+
+#+begin_src c
+/* each frame, with the mouse */
+lrg_game_3d_template_screen_to_ray (game, mouse_x, mouse_y, from, way);
+if (pressed)
+	lrg_sculpt_component_begin_stroke (sculpt, from, way, 1.0f);
+else if (held)
+	lrg_sculpt_component_continue_stroke (sculpt, from, way, 1.0f);
+else if (released)
+	lrg_sculpt_component_end_stroke (sculpt);
+#+end_src
+
+The [[file:../../examples/sculpt-head.org][sculpt-head]] example is this loop with a brush menu, undo, save and load.
 
 ** Deformable (=deformable3d=, 0.16)
 :PROPERTIES:

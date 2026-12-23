@@ -207,6 +207,22 @@ nodes:
       params: { extents_x: 6.0, extents_y: 2.0, extents_z: 4.0, resolution: 128 }
 #+end_src
 
+*** Generated assets
+:PROPERTIES:
+:CUSTOM_ID: level-generated
+:END:
+A level can name things that are made while it loads (0.34). They are ordinary files beside it:
+
+| Where in the level | File | Made by |
+|--------------------+------+---------|
+| =asset:= of a =mesh_asset= visual | =.mesh.yaml=, =.shape.yaml=, =.rmesh= | [[file:../modelling/recipe.org][LrgMeshRecipe]] |
+| =material:= of a visual | =.texture.yaml= | [[file:../shading/procedural-texture.org][LrgProceduralTexture]] |
+| =path:= of an =equirect= sky | =.backdrop.yaml= | [[file:../lighting/backdrop.org::#backdrop-files][LrgBackdrop]] |
+| a =groom3d= component, =groom:= | =.rgroom= | [[file:../groom/index.org::#groom-component][LrgGroomComponent]] |
+| a =sculpt3d= component, =file:= | a saved sculpt | [[file:../world3d/components.org::#sculpt-component][LrgSculptComponent]] |
+
+=examples/data/studio-duck/studio-duck.rlevel= uses most of them. A mesh that many nodes name is made once (up to 64 MiB are remembered), but every node has its own copy in memory.
+
 *** The level's baked lighting
 :PROPERTIES:
 :CUSTOM_ID: level-lighting

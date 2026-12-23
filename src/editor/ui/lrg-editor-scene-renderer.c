@@ -57,6 +57,7 @@
 #include "../../postprocess/lrg-post-stack.h"
 #include "lrg-editor-terrain-panel.h"
 #include "../lrg-editor-voxel-store.h"
+#include "../lrg-editor-sculptor-private.h"
 #include "../../graphics/lrg-glsl-private.h"
 #include "../../world3d/components/lrg-terrain-component.h"
 #include "../lrg-editor-destruction.h"
@@ -903,6 +904,35 @@ self_of (NodeWalk *walk)
 	return walk->self;
 }
 
+static LrgMeshRendererComponent *
+node_sculpt (LrgEditorSceneRenderer *self,
+             LrgNode                *node)
+{
+	return self->editor != NULL ? editor_sculptor_get_renderer (self->editor, node) : NULL;
+}
+
+/* The shape being sculpted, with the material of its node. */
+static void
+collect_sculpt (LrgEditorSceneRenderer *self,
+                LrgNode                *node,
+                LrgNodeVisual          *visual,
+                const gfloat           *rgba,
+                LrgRenderList          *list)
+{
+	LrgMeshRendererComponent *renderer = node_sculpt (self, node);
+	LrgMaterial3D            *plain = lrg_node_visual_get_material (visual);
+	const gchar              *ref = lrg_node_visual_get_material_ref (visual);
+	LrgMaterial              *material = ref != NULL ? lrg_world3d_renderer_get_material (self->runtime, ref) : NULL;
+
+	lrg_mesh_renderer_component_set_color (renderer, rgba[0], rgba[1], rgba[2], rgba[3]);
+	if (plain != NULL)
+		g_object_set (renderer, "roughness", lrg_material3d_get_roughness (plain), "metallic",
+		              lrg_material3d_get_metallic (plain), NULL);
+	if (lrg_mesh_renderer_component_get_material (renderer) != (GObject *) material)
+		lrg_mesh_renderer_component_set_material (renderer, (GObject *) material);
+	lrg_component_collect_render (LRG_COMPONENT (renderer), list);
+}
+
 static void
 add_node_item (NodeWalk      *walk,
                LrgNode       *node,
@@ -937,6 +967,12 @@ add_node_item (NodeWalk      *walk,
 			GrlModel    *model = (asset != NULL) ? lrg_world3d_renderer_get_model (self->runtime, asset) : NULL;
 			LrgLodGroup *lod;
 
+			/* a mesh being sculpted draws itself, as it is now */
+			if (node_sculpt (self, node) != NULL)
+			{
+				collect_sculpt (self, node, visual, rgba, walk->list);
+				return;
+			}
 			if (model == NULL)
 				return;   /* the overlay draws a magenta placeholder */
 			item.kind = LRG_RENDER_ITEM_MODEL;
@@ -1822,7 +1858,8 @@ draw_node_overlay (LrgEditorSceneRenderer *self,
 		{
 		case LRG_NODE_VISUAL_MESH_ASSET:
 			/* Missing asset: a magenta placeholder the size of the bounds */
-			if (asset == NULL || lrg_world3d_renderer_get_model (self->runtime, asset) == NULL)
+			if (node_sculpt (self, node) == NULL &&
+			    (asset == NULL || lrg_world3d_renderer_get_model (self->runtime, asset) == NULL))
 			{
 				push_local (entry->world);
 				draw_unit_wire_box (0.5f, 0.5f, 0.5f, MAGENTA);
@@ -1949,9 +1986,16 @@ draw_node_overlay (LrgEditorSceneRenderer *self,
 	 * shows them faintly for every node. */
 	if (entry->selected || self->cur_bounds)
 	{
-		gfloat min[3], max[3];
+		gfloat           min[3], max[3];
+		LrgBoundingBox3D box;
 
 		lrg_editor_node_get_local_bounds (node, min, max);
+		if (node_sculpt (self, node) != NULL &&
+		    lrg_mesh_renderer_component_get_local_bounds (node_sculpt (self, node), &box))
+		{
+			min[0] = box.min.x, min[1] = box.min.y, min[2] = box.min.z;
+			max[0] = box.max.x, max[1] = box.max.y, max[2] = box.max.z;
+		}
 		push_local (entry->world);
 		DrawCubeWires ((Vector3) { (min[0] + max[0]) * 0.5f, (min[1] + max[1]) * 0.5f, (min[2] + max[2]) * 0.5f },
 		               (max[0] - min[0]) * 1.02f, (max[1] - min[1]) * 1.02f, (max[2] - min[2]) * 1.02f,

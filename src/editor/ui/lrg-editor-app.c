@@ -34,6 +34,7 @@
 #include "lrg-editor-terrain-panel.h"
 #include "lrg-editor-nav-panel.h"
 #include "lrg-editor-voxel-panel.h"
+#include "lrg-editor-sculpt-panel.h"
 #include "lrg-editor-render-panel.h"
 #include "data/lrg-editor-pixel-editor.h"
 #include "../lrg-editor-server-params-private.h"
@@ -251,6 +252,7 @@ create_panels (LrgEditorApp *self)
 	make_panel (self, "environment", "Environment", "star", LRG_WIDGET (lrg_editor_environment_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_TERRAIN_PANEL_ID, "Terrain", "edit", LRG_WIDGET (lrg_editor_terrain_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_VOXEL_PANEL_ID, "Voxels", "star", LRG_WIDGET (lrg_editor_voxel_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_SCULPT_PANEL_ID, "Sculpt", "edit", LRG_WIDGET (lrg_editor_sculpt_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_DESTRUCTION_PANEL_ID, "Destruction", "warning",
 	            LRG_WIDGET (lrg_editor_destruction_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_RENDER_PANEL_ID, "Render", "eye", LRG_WIDGET (lrg_editor_render_panel_new (self)), TRUE);
@@ -325,6 +327,7 @@ dock_default (LrgEditorApp *self,
 		{ "physics", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "ai", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "voxels", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "sculpt", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "destruction", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "render", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "sources", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },

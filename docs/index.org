@@ -195,6 +195,7 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/procedural-gallery.org][Procedural Gallery]]* - Procedural textures on balls and procedural backdrops that light them, headless or with the engine's renderer
 - *[[file:examples/sdf-portrait.org][SDF Portrait]]* - A character bust from smooth-blended SDF primitives, raymarched into an HDR canvas with soft shadow, AO, rim light and band-limited fBm textures
 - *[[file:examples/path-tracer-showcase.org][Path Tracer Showcase]]* - A still life on a lake at sunset, photographed on the CPU: instanced feathers, glass, lacquer, velvet, water, lens and motion blur
+- *[[file:examples/sculpt-head.org][Sculpt Head]]* - A head made from a ball with sculpting strokes, and a small sculpting game
 - *[[file:examples/studio-duck.org][Studio Duck]]* - A feathered duck in a top hat on a pond, described in YAML: path-traced still, real-time still, film, pixel art from eight sides and a GLB from one scene
 - *[[file:examples/frame-layout-poster.org][Frame Layout Poster]]* - A poster placed with LrgFrameLayout and a safe area, validated before drawing, with a debug-box overlay
 - *[[file:modules/atlas/sprite-baker.org][Sprite Bake]]* - =examples/sprite-bake=: a command line that turns glTF and voxel models, or its own dragon, into pixel art sprite sheets

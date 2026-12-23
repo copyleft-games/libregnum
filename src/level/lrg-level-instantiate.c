@@ -35,6 +35,10 @@
 #include "../world3d/components/lrg-reflection-probe-component.h"
 #include "../world3d/components/lrg-lod-component.h"
 #include "../lighting/lrg-environment.h"
+#include "../lighting/lrg-backdrop.h"
+#include "../groom/lrg-groom-component.h"
+#include "../modelling/lrg-mesh-recipe.h"
+#include "../world3d/components/lrg-sculpt-component.h"
 #include "../lighting/lrg-probe-grid.h"
 #include "../postprocess/lrg-post-stack.h"
 #include "../pathfinding/lrg-nav-bake.h"
@@ -408,6 +412,29 @@ typedef struct
 	gfloat       probe_spacing;  /* the level's probe_spacing (0 = unset) */
 } Instantiate3D;
 
+static gchar *
+resolve_asset_ref (LrgAssetManager *manager,
+                   const gchar     *base_dir,
+                   const gchar     *ref);
+
+/* Makes the files a component names absolute, so that it can load them
+ * wherever the game runs. */
+static void
+resolve_component_files (Instantiate3D *ctx,
+                         GObject       *comp)
+{
+	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "file" : LRG_IS_GROOM_COMPONENT (comp) ? "groom" : NULL;
+	g_autofree gchar *ref = NULL;
+	g_autofree gchar *path = NULL;
+
+	if (property == NULL)
+		return;
+	g_object_get (comp, property, &ref, NULL);
+	path = resolve_asset_ref (ctx->assets, ctx->base_dir, ref);
+	if (path != NULL)
+		g_object_set (comp, property, path, NULL);
+}
+
 /*
  * create_registry_components:
  *
@@ -441,6 +468,7 @@ create_registry_components (Instantiate3D *ctx,
 			continue;
 
 		apply_component_props (comp, desc);
+		resolve_component_files (ctx, comp);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (comp));
 	}
 }
@@ -990,11 +1018,20 @@ default_sprite (GObject *comp)
  */
 static LrgMaterial *
 resolve_material_ref (const gchar     *ref,
-                      LrgAssetManager *manager)
+                      LrgAssetManager *manager,
+                      const gchar     *base_dir)
 {
-	g_autoptr(GError) error = NULL;
-	LrgMaterial      *material = NULL;
+	g_autoptr(GError)  error = NULL;
+	g_autofree gchar  *path = NULL;
+	LrgMaterial       *material = NULL;
 
+	/* next to the level, as other references */
+	if (base_dir != NULL && !g_str_has_prefix (ref, LRG_ASSET_GUID_PREFIX) && !g_path_is_absolute (ref))
+	{
+		path = g_build_filename (base_dir, ref, NULL);
+		if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
+			ref = path;
+	}
 	if (manager != NULL)
 	{
 		LrgMaterial *cached = lrg_asset_manager_load_material (manager, ref, &error);
@@ -1014,7 +1051,8 @@ resolve_material_ref (const gchar     *ref,
 static void
 apply_material_ref (LrgNodeVisual   *visual,
                     GObject         *comp,
-                    LrgAssetManager *manager)
+                    LrgAssetManager *manager,
+                    const gchar     *base_dir)
 {
 	const gchar            *ref = lrg_node_visual_get_material_ref (visual);
 	GParamSpec             *pspec;
@@ -1025,7 +1063,7 @@ apply_material_ref (LrgNodeVisual   *visual,
 	pspec = component_property (G_OBJECT_GET_CLASS (comp), "material");
 	if (pspec == NULL || !g_type_is_a (LRG_TYPE_MATERIAL, G_PARAM_SPEC_VALUE_TYPE (pspec)))
 		return;
-	material = resolve_material_ref (ref, manager);
+	material = resolve_material_ref (ref, manager, base_dir);
 	if (material != NULL)
 		g_object_set (comp, "material", material, NULL);
 }
@@ -1157,6 +1195,36 @@ resolve_decal_paths (GObject         *comp,
 	}
 }
 
+/*
+ * make_mesh:
+ *
+ * A mesh asset that is not a model but a file that says how a mesh is made
+ * (LrgMeshRecipe): it is made here, so that the path tracer, colliders and
+ * servers without a window have it too.
+ */
+static void
+make_mesh (LrgNodeVisual   *visual,
+           GObject         *comp,
+           LrgAssetManager *manager,
+           const gchar     *base_dir)
+{
+	const gchar            *asset = lrg_node_visual_get_asset (visual);
+	g_autofree gchar       *path = NULL;
+	g_autoptr(LrgMeshData)  mesh = NULL;
+	g_autoptr(GError)       error = NULL;
+
+	if (!LRG_IS_MESH_RENDERER_COMPONENT (comp) || !lrg_mesh_recipe_is_mesh_file (asset))
+		return;
+	path = resolve_asset_ref (manager, base_dir, asset);
+	if (path != NULL)
+		mesh = lrg_mesh_recipe_load_mesh (path, &error);
+	if (mesh != NULL)
+		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (comp), mesh);
+	else
+		g_warning ("lrg_level_instantiate_3d: mesh '%s' was not made: %s", asset,
+		           error != NULL ? error->message : "not found");
+}
+
 static LrgComponent *
 create_visual_component (LrgNodeVisual   *visual,
                          LrgAssetManager *manager,
@@ -1204,9 +1272,11 @@ create_visual_component (LrgNodeVisual   *visual,
 		default_sprite (comp);
 	apply_explicit_rows (visual, comp);
 	apply_params (visual, comp);
-	apply_material_ref (visual, comp, manager);
+	apply_material_ref (visual, comp, manager, base_dir);
 	if (kind == LRG_NODE_VISUAL_TILEMAP)
 		configure_tilemap (visual, comp);
+	else if (kind == LRG_NODE_VISUAL_MESH_ASSET)
+		make_mesh (visual, comp, manager, base_dir);
 	else if (kind == LRG_NODE_VISUAL_DECAL)
 		resolve_decal_paths (comp, manager, base_dir);
 	else if (kind == LRG_NODE_VISUAL_TERRAIN || kind == LRG_NODE_VISUAL_WATER ||
@@ -1821,6 +1891,41 @@ apply_level_look (Instantiate3D *ctx,
 }
 
 /*
+ * apply_backdrop_light:
+ *
+ * A sky painted from a .backdrop.yaml can name the light that is its sun:
+ * that one gets the direction and colour.  Done once the nodes exist.
+ */
+static void
+apply_backdrop_light (Instantiate3D *ctx,
+                      LrgLevel      *level)
+{
+	LrgEnvironment         *src = lrg_level_get_environment (level);
+	g_autoptr(LrgBackdrop)  backdrop = NULL;
+	g_autofree gchar       *path = NULL;
+	g_autofree gchar       *name = NULL;
+	LrgEntity3D            *entity;
+	LrgComponent           *light;
+
+	if (src == NULL || lrg_environment_get_sky_path (src) == NULL ||
+	    !g_str_has_suffix (lrg_environment_get_sky_path (src), ".backdrop.yaml"))
+		return;
+	path = resolve_asset_ref (ctx->assets, ctx->base_dir, lrg_environment_get_sky_path (src));
+	backdrop = path != NULL ? lrg_backdrop_new_from_file (path, NULL) : NULL;
+	if (backdrop == NULL)
+		return;
+	g_object_get (backdrop, "light", &name, NULL);
+	if (name == NULL || *name == '\0')
+		return;
+	entity = lrg_world3d_find_by_name (ctx->world, name);
+	light = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_LIGHT_COMPONENT) : NULL;
+	if (light != NULL)
+		lrg_backdrop_apply_to_light (backdrop, LRG_LIGHT_COMPONENT (light));
+	else
+		g_warning ("lrg_level_instantiate_3d: the backdrop's light '%s' is not a light of the level", name);
+}
+
+/*
  * apply_level_lighting:
  *
  * The level's `lighting:` block (0.9.0 M3): its lightmap becomes the
@@ -2085,6 +2190,7 @@ lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
 	/* The level's implicit root is not an entity: its children are the
 	 * world's top-level entities. */
 	instantiate_children_3d (&ctx, lrg_level_get_root (level), world_root, 0);
+	apply_backdrop_light (&ctx, level);
 
 	/* navigation last: a bake on load needs the geometry */
 	apply_level_navigation (&ctx, level);

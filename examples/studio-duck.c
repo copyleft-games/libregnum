@@ -9,9 +9,9 @@
  * a GLB, all from one scene.
  *
  * The scene is data (examples/data/studio-duck): shapes, procedural
- * textures, materials, a groom, a water body, a level and a sequence.  This
- * program loads the files, puts them together and hands the world to the
- * renderers.  It makes no geometry, colours or pixels of its own.
+ * textures, materials, a groom, a backdrop, a water body, a level that names
+ * them all and a sequence.  This program loads the level and hands the world
+ * to the renderers.  It makes no geometry, colours or pixels of its own.
  *
  * Everything but --engine and --film works without a window.  Those two draw
  * in a hidden one; without a display run them under build-aux/xrun.sh.
@@ -50,23 +50,6 @@ static GOptionEntry entries[] = {
 	{ NULL }
 };
 
-/* The parts: the level's node, the files' name and the size of a mesh cell */
-static const struct
-{
-	const gchar *node;
-	const gchar *files;
-	gfloat       cell;
-} parts[] = {
-	{ "Body",      "body",   0.022f },
-	{ "Bill",      "bill",   0.006f },
-	{ "Left eye",  "eye",    0.003f },
-	{ "Right eye", "eye",    0.003f },
-	{ "Left lid",  "lid",    0.003f },
-	{ "Right lid", "lid",    0.003f },
-	{ "Hat",       "hat",    0.005f },
-	{ "Ribbon",    "ribbon", 0.0022f }
-};
-
 static gchar *
 data_path (const gchar *name,
            const gchar *suffix)
@@ -88,97 +71,12 @@ data_path (const gchar *name,
  * The scene
  * ========================================================================== */
 
-/* A part of the duck: its shape, meshed and painted by its texture. */
-static LrgMeshData *
-make_part (const gchar  *files,
-           gfloat        cell,
-           GError      **error)
-{
-	g_autofree gchar                *shape_path = data_path (files, ".shape.yaml");
-	g_autofree gchar                *texture_path = data_path (files, ".texture.yaml");
-	g_autoptr(LrgSdfShape)           shape = lrg_sdf_shape_new_from_file (shape_path, error);
-	g_autoptr(LrgProceduralTexture)  texture = NULL;
-	g_autoptr(LrgSdfMesher)          mesher = lrg_sdf_mesher_new ();
-	g_autoptr(LrgMeshData)           mesh = NULL;
-
-	if (shape == NULL)
-		return NULL;
-	texture = lrg_procedural_texture_new_from_file (texture_path, error);
-	if (texture == NULL)
-		return NULL;
-	lrg_sdf_mesher_set_cell_size (mesher, cell / (gfloat) opt_detail);
-	lrg_sdf_mesher_set_threads (mesher, 0);
-	mesh = lrg_sdf_mesher_build_shape (mesher, shape, error);
-	if (mesh == NULL || !lrg_procedural_texture_apply_to_mesh (texture, mesh, 0.0f, TRUE, error))
-		return NULL;
-	/* fibres, ribs and growth lines are real relief; the body only stores
-	 * the length of its feathers there */
-	if (g_strcmp0 (files, "body") != 0 &&
-	    !lrg_procedural_texture_displace_mesh (texture, mesh, 0.0f, 0.5f, error))
-		return NULL;
-	return g_steal_pointer (&mesh);
-}
-
-static gboolean
-build_duck (LrgWorld3D  *world,
-            GError     **error)
-{
-	guint i;
-
-	for (i = 0; i < G_N_ELEMENTS (parts); i++)
-	{
-		LrgEntity3D                         *entity = lrg_world3d_find_by_name (world, parts[i].node);
-		g_autofree gchar                    *path = data_path (parts[i].files, ".rmat");
-		g_autoptr(LrgMeshData)               mesh = make_part (parts[i].files, parts[i].cell, error);
-		g_autoptr(LrgMeshRendererComponent)  renderer = NULL;
-		g_autoptr(LrgMaterial)               material = NULL;
-
-		if (mesh == NULL)
-			return FALSE;
-		material = lrg_material_new_from_file (path, NULL, error);
-		if (material == NULL)
-			return FALSE;
-		if (i == 0)
-		{
-			g_autofree gchar             *groom_path = data_path ("duck", ".rgroom");
-			g_autoptr(LrgGroom)           groom = lrg_groom_new_from_file (groom_path, error);
-			g_autoptr(LrgGroomCoat)       coat = groom != NULL ? lrg_groom_grow (groom, mesh, error) : NULL;
-			g_autoptr(LrgGroomComponent)  feathers = NULL;
-			guint                         layer;
-
-			if (coat == NULL)
-				return FALSE;
-			lrg_groom_coat_tint_skin (coat, mesh);
-			feathers = lrg_groom_component_new (coat);
-			for (layer = 0; layer < lrg_groom_coat_get_n_layers (coat); layer++)
-				g_print ("%s: %u feathers\n", lrg_groom_coat_get_layer_name (coat, layer),
-				         lrg_groom_coat_get_n_strands (coat, layer));
-			lrg_entity3d_add_component (entity, LRG_COMPONENT (feathers));
-		}
-		renderer = lrg_mesh_renderer_component_new_mesh_data (mesh);
-		lrg_mesh_renderer_component_set_material (renderer, G_OBJECT (material));
-		lrg_entity3d_add_component (entity, LRG_COMPONENT (renderer));
-	}
-	return TRUE;
-}
-
-/* The trees and the sky, the sun that belongs to them, and waves. */
+/* A light breeze: more waves than the four a water file can hold. */
 static void
-add_surroundings (LrgWorld3D *world)
+add_waves (LrgWorld3D *world)
 {
-	g_autoptr(LrgBackdrop)    backdrop = lrg_backdrop_new (LRG_BACKDROP_SKY_CLOUDY, LRG_BACKDROP_SCENERY_FOREST);
-	g_autoptr(LrgEnvironment) environment = NULL;
-	LrgEntity3D              *sun = lrg_world3d_find_by_name (world, "Sun");
-	LrgEntity3D              *pond = lrg_world3d_find_by_name (world, "Pond");
+	LrgEntity3D *pond = lrg_world3d_find_by_name (world, "Pond");
 
-	g_object_set (backdrop, "time-of-day", 15.9f, "sun-heading", -8.0f, "seed", 4u, NULL);
-	environment = lrg_backdrop_create_environment (backdrop, (guint) (4096.0 * MIN (opt_detail, 1.0)));
-	lrg_environment_set_resolution (environment, LRG_ENVIRONMENT_MAX_RESOLUTION);
-	lrg_world3d_set_environment (world, environment);
-	lrg_backdrop_apply_to_light (backdrop, LRG_LIGHT_COMPONENT (
-		lrg_entity3d_get_component (sun, LRG_TYPE_LIGHT_COMPONENT)));
-
-	/* a light breeze: more waves than the four a water file can hold */
 	lrg_water_surface_generate_waves (lrg_water_component_get_surface (LRG_WATER_COMPONENT (
 		lrg_entity3d_get_component (pond, LRG_TYPE_WATER_COMPONENT))), 9, 32, -0.6f, 0.8f, 2.4f, 0.25f, 3.0f, 0.065f, 0.2f);
 }
@@ -342,12 +240,13 @@ main (int   argc,
 
 	ok = lrg_engine_startup (lrg_engine_get_default (), &error);
 	world = lrg_world3d_new ();
+	lrg_mesh_recipe_set_quality ((gfloat) opt_detail);
 	if (ok)
 		level = lrg_level_load_world3d (level_path, world, &error);
-	ok = level != NULL && build_duck (world, &error);
+	ok = level != NULL;
 	if (ok)
 	{
-		add_surroundings (world);
+		add_waves (world);
 		duck = lrg_world3d_find_by_name (world, "Duck");
 		ok = (!opt_sprites || bake_sprites (duck, &error)) &&
 		     (!opt_glb || export_glb (duck, &error)) &&

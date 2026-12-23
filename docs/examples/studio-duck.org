@@ -46,6 +46,8 @@ None of them means all. =--size=, =--samples=, =--film-size=, =--film-samples= a
 :END:
 | File | Read by | What |
 |------+---------+------|
+| =*.mesh.yaml= | [[file:../modules/modelling/recipe.org][LrgMeshRecipe]] | which shape and texture make a part, and how fine |
+| =forest.backdrop.yaml= | [[file:../modules/lighting/backdrop.org][LrgBackdrop]] | the trees, the sky and the sun |
 | =*.shape.yaml= | [[file:../modules/modelling/sdf-shape.org][LrgSdfShape]] | body, bill, eye, lid, hat, ribbon |
 | =*.texture.yaml= | [[file:../modules/shading/procedural-texture.org][LrgProceduralTexture]] | their colours, and the relief of felt, ribbon and bill |
 | =*.rmat= | [[file:../modules/graphics/material.org][LrgMaterial]] | gloss, varnish, sheen |
@@ -56,12 +58,12 @@ None of them means all. =--size=, =--samples=, =--film-size=, =--film-samples= a
 
 =body.texture.yaml= also steers the coat. =lrg_procedural_texture_apply_to_mesh()= writes its outputs as mesh layers, and the groom reads =height= as the length of the feathers, =occlusion= and =metallic= as the regions of the two coats.
 
-The trees and the sky are an [[file:../modules/lighting/backdrop.org][LrgBackdrop]], which also sets the sun. The model goes into the GLB through =lrg_gltf_writer_add_entity()=.
+The level names the meshes, the groom and the backdrop itself, and loading it makes them ([[file:../modules/level/index.org::#level-generated][generated assets]]); the backdrop also sets the sun. The model goes into the GLB through =lrg_gltf_writer_add_entity()=.
 
 ** What still needs code
 :PROPERTIES:
 :CUSTOM_ID: studio-duck-code
 :END:
-- A level node cannot name a shape, a procedural texture or a groom, so the program makes those components.
-- An environment block cannot name a backdrop, and a water file holds four waves; the program calls =lrg_backdrop_create_environment()= and =lrg_water_surface_generate_waves()=.
+- A water file holds four waves; the program calls =lrg_water_surface_generate_waves()=.
+- It sets the quality of all shapes from =--detail= with =lrg_mesh_recipe_set_quality()=.
 - The feathers are strands of a coat at rest. They do not get wet, and water does not close around the duck with rings of its own.

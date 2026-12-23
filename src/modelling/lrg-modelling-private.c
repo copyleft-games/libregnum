@@ -24,6 +24,9 @@
  * Parallel loops
  * ========================================================================== */
 
+/* A loop is shared by its caller and the helpers it asked the pool for.  A
+ * helper that comes late finds nothing left to do and only drops its
+ * reference, so a caller never waits for a busy pool. */
 typedef struct
 {
 	gsize                 n;
@@ -31,7 +34,10 @@ typedef struct
 	LrgModellingRangeFunc func;
 	gpointer              user_data;
 	GMutex                lock;
+	GCond                 idle;
 	gsize                 next;
+	guint                 working;
+	guint                 refs;
 } Loop;
 
 guint
@@ -42,23 +48,62 @@ _lrg_modelling_n_threads (guint setting)
 	return CLAMP (setting, 1, MAX_THREADS);
 }
 
-static gpointer
-loop_run (gpointer data)
+static void
+loop_unref_locked (Loop *loop)
+{
+	gboolean last = --loop->refs == 0;
+
+	g_mutex_unlock (&loop->lock);
+	if (!last)
+		return;
+	g_mutex_clear (&loop->lock);
+	g_cond_clear (&loop->idle);
+	g_free (loop);
+}
+
+/* Works until nothing is left; called and returns with the lock held. */
+static void
+loop_work (Loop *loop)
+{
+	loop->working++;
+	while (loop->next < loop->n)
+	{
+		gsize first = loop->next;
+		gsize last = loop->n - first > loop->grain ? first + loop->grain : loop->n;
+
+		loop->next = last;
+		g_mutex_unlock (&loop->lock);
+		loop->func (first, last, loop->user_data);
+		g_mutex_lock (&loop->lock);
+	}
+	if (--loop->working == 0)
+		g_cond_broadcast (&loop->idle);
+}
+
+static void
+loop_help (gpointer data,
+           gpointer user_data)
 {
 	Loop *loop = (Loop *) data;
 
-	for (;;)
-	{
-		gsize first;
+	g_mutex_lock (&loop->lock);
+	loop_work (loop);
+	loop_unref_locked (loop);
+}
 
-		g_mutex_lock (&loop->lock);
-		first = loop->next;
-		loop->next = MIN (loop->n, first + loop->grain);
-		g_mutex_unlock (&loop->lock);
-		if (first >= loop->n)
-			return NULL;
-		loop->func (first, MIN (loop->n, first + loop->grain), loop->user_data);
+/* Threads that stay between loops: brushes run several for every dab. */
+static GThreadPool *
+get_helpers (void)
+{
+	static gsize helpers = 0;
+
+	if (g_once_init_enter (&helpers))
+	{
+		GThreadPool *pool = g_thread_pool_new (loop_help, NULL, MAX_THREADS, FALSE, NULL);
+
+		g_once_init_leave (&helpers, (gsize) pool);
 	}
+	return (GThreadPool *) helpers;
 }
 
 void
@@ -68,38 +113,35 @@ _lrg_modelling_parallel (gsize                 n,
                          LrgModellingRangeFunc func,
                          gpointer              user_data)
 {
-	GThread *threads[MAX_THREADS];
-	Loop     loop;
-	guint    started = 0;
-	guint    wanted;
+	Loop  *loop;
+	guint  wanted;
+	guint  i;
 
 	if (n == 0)
 		return;
 	grain = MAX (grain, 1);
-	wanted = (guint) MIN ((gsize) MIN (n_threads, MAX_THREADS), (n + grain - 1) / grain);
+	wanted = (guint) MIN ((gsize) MIN (n_threads, MAX_THREADS), (n - 1) / grain + 1);
 	if (wanted <= 1)
 	{
 		func (0, n, user_data);
 		return;
 	}
-	loop.n = n;
-	loop.grain = grain;
-	loop.func = func;
-	loop.user_data = user_data;
-	loop.next = 0;
-	g_mutex_init (&loop.lock);
-	while (started + 1 < wanted)
-	{
-		/* fewer threads than asked for is only slower */
-		threads[started] = g_thread_try_new ("lrg-modelling", loop_run, &loop, NULL);
-		if (threads[started] == NULL)
-			break;
-		started++;
-	}
-	loop_run (&loop);
-	while (started > 0)
-		g_thread_join (threads[--started]);
-	g_mutex_clear (&loop.lock);
+	loop = g_new0 (Loop, 1);
+	loop->n = n;
+	loop->grain = grain;
+	loop->func = func;
+	loop->user_data = user_data;
+	loop->refs = wanted;
+	g_mutex_init (&loop->lock);
+	g_cond_init (&loop->idle);
+	/* a helper that cannot start stays queued, which is only slower */
+	for (i = 1; i < wanted; i++)
+		g_thread_pool_push (get_helpers (), loop, NULL);
+	g_mutex_lock (&loop->lock);
+	loop_work (loop);
+	while (loop->working > 0)
+		g_cond_wait (&loop->idle, &loop->lock);
+	loop_unref_locked (loop);
 }
 
 /* ==========================================================================

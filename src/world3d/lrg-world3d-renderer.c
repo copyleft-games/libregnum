@@ -34,6 +34,7 @@
 #include "config.h"
 
 #include "lrg-world3d-renderer.h"
+#include "../modelling/lrg-mesh-recipe.h"
 #include "lrg-item-shader-private.h"
 #include "../debug/lrg-profiler.h"
 #include "../core/lrg-math3d.h"
@@ -1259,7 +1260,14 @@ load_model_abs (LrgWorld3DRenderer *self,
 		g_hash_table_insert (self->models, g_strdup (abs), NULL);
 		return NULL;
 	}
-	model = grl_model_new_from_file (abs, &error);
+	if (lrg_mesh_recipe_is_mesh_file (abs))
+	{
+		g_autoptr(LrgMeshData) mesh = lrg_mesh_recipe_load_mesh (abs, &error);
+
+		model = mesh != NULL ? lrg_mesh_data_to_model (mesh, &error) : NULL;
+	}
+	else
+		model = grl_model_new_from_file (abs, &error);
 	if (model == NULL)
 		g_log (RENDER_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE, "Could not load model %s", abs);
 	g_hash_table_insert (self->models, g_strdup (abs), model);
