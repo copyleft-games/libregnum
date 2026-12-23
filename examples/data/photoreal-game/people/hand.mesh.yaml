@@ -5,4 +5,4 @@
 #
 shape: hand.shape.yaml
 cell-size: 0.0014
-simplify: 0.00025
+simplify: 0.0004

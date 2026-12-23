@@ -11,6 +11,7 @@ clips:
   idle: {source: person.motion.yaml}
   stroll: {source: person.motion.yaml}
   walk: {source: person.motion.yaml}
+  step: {source: person.motion.yaml}
   run: {source: person.motion.yaml}
   drive: {source: person.motion.yaml}
   get_in: {source: person.motion.yaml}
@@ -36,11 +37,18 @@ layers:
             - {clip: stroll, threshold: 0.68}
             - {clip: walk, threshold: 1.30}
             - {clip: run, threshold: 2.70}
+      - {name: turn, clip: step}
       - {name: sit down, clip: get_in}
       - {name: sit, clip: drive}
       - {name: get up, clip: get_out}
     transitions:
       - {from: stand, to: go, duration: 0.22, conditions: [{parameter: speed, op: '>', value: 0.12}]}
+      # on the spot: feet are lifted and put down where the body looks now
+      - {from: stand, to: turn, duration: 0.12, conditions: [{parameter: turn, op: '>', value: 0.6}]}
+      - {from: stand, to: turn, duration: 0.12, conditions: [{parameter: turn, op: '<', value: -0.6}]}
+      - {from: turn, to: go, duration: 0.18, conditions: [{parameter: speed, op: '>', value: 0.12}]}
+      - {from: turn, to: sit down, duration: 0.20, conditions: [{parameter: seated}]}
+      - {from: turn, to: stand, duration: 0.25, conditions: [{parameter: turn, op: '<', value: 0.35}, {parameter: turn, op: '>', value: -0.35}]}
       - {from: go, to: stand, duration: 0.30, conditions: [{parameter: speed, op: '<', value: 0.10}]}
       - {from: stand, to: sit down, duration: 0.15, conditions: [{parameter: seated}]}
       - {from: go, to: sit down, duration: 0.25, conditions: [{parameter: seated}]}

@@ -30,7 +30,7 @@ shape:
                     - type: mirror
                       axis: z
                       children:
-                        - {type: ellipsoid, name: bag, radii: [0.008, 0.0055, 0.0125], location: [0.079, -0.0165, 0.031], rotation: [0.10, -0.35, 0]}
+                        - {type: ellipsoid, name: bag, radii: [0.0062, 0.0048, 0.0120], location: [0.079, -0.0165, 0.031], rotation: [0.10, -0.35, 0]}
                         - {type: round-cone, name: jaw, from: [0.000, -0.064, 0.049], to: [0.062, -0.104, 0.018], radius: 0.013, radius2: 0.012}
                         - {type: ellipsoid, name: cheek, radii: [0.031, 0.031, 0.027], location: [0.041, -0.047, 0.033], color: [0.77, 0.52, 0.42]}
                         - {type: ellipsoid, name: cheekbone, radii: [0.012, 0.010, 0.024], location: [0.055, -0.020, 0.043], rotation: [0, -0.85, 0]}
@@ -85,13 +85,14 @@ shape:
           axis: z
           color: [0.52, 0.30, 0.25]
           children:
-            - {type: sphere, name: eyeball, radius: 0.0122, location: [0.0745, 0, 0.0315]}
+            # only the opening is cut: the lids are solid down to the eyeball,
+            # which stands in them
             - type: intersect
               name: opening
               location: [0.095, 0.000, 0.0318]
               rotation: [-0.08, 0, 0]
               children:
-                - {type: cylinder, radius: 0.0215, height: 0.034, location: [0, -0.0176, 0], rotation: [0, 0, 1.5708]}
+                - {type: cylinder, radius: 0.0215, height: 0.034, location: [0, -0.0183, 0], rotation: [0, 0, 1.5708]}
                 - {type: cylinder, radius: 0.030, height: 0.034, location: [0, 0.0258, 0], rotation: [0, 0, 1.5708]}
             - {type: ellipsoid, name: nostril, color: [0.30, 0.13, 0.10], radii: [0.0055, 0.0050, 0.0030], location: [0.0965, -0.0475, 0.0064], rotation: [0, 0.2, 0.3]}
             - {type: ellipsoid, name: philtrum, color: [0.75, 0.52, 0.42], radii: [0.0040, 0.0075, 0.0016], location: [0.0930, -0.0600, 0]}

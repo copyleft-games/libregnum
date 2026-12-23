@@ -27,8 +27,11 @@ nodes:
   - {id: vein, type: smoothstep, inputs: {edge0: 0.80, edge1: 0.97, x: veins.out}}
   - {id: corner, type: smoothstep, inputs: {edge0: 1.15, edge1: 1.9, x: far.raw}}
   - {id: red, type: mul, inputs: {a: vein.out, b: corner.out}}
-  - {id: white, type: blend, inputs: {a: "#e6dfd8", b: "#d8b4a6", t: corner.out}}
+  - {id: white, type: blend, inputs: {a: "#cdc5bd", b: "#b98f82", t: corner.out}}
   - {id: sclera, type: blend, inputs: {a: white.out, b: "#b4544a", t: red.out}}
   - {id: limbus, type: smoothstep, inputs: {edge0: 0.90, edge1: 1.08, x: far.raw}}
   - {id: colour, type: blend, inputs: {a: hole.out, b: sclera.out, t: limbus.out}}
-  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: 0.30}}
+  # the shadow of the upper lid and its lashes
+  - {id: lid, type: remap, inputs: {in: part.y, in_min: 0.0010, in_max: 0.0058, out_min: 1.0, out_max: 0.35}}
+  - {id: shaded, type: mul, inputs: {a: colour.out, b: lid.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: shaded.out, roughness: 0.30}}

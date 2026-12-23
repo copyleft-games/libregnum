@@ -9,12 +9,13 @@ seed: 21
 layers:
   - name: hair
     kind: hair
-    density: 120000
+    density: 78000
     length: 0.034
     length-random: 0.35
     segments: 4
     width: 0.00036
     tip-width: 0.3
+    root-spread: 0.4
     root-depth: 0.001
     skin-offset: 0.001
     comb-direction: -0.8 -0.45 0
@@ -27,8 +28,8 @@ layers:
     clump-size: 0.010
     frizz: 0.0018
     gravity: 0.3
-    root-color: 0.075 0.068 0.060
-    tip-color: 0.20 0.19 0.175
+    root-color: 0.075 0.06256 0.060
+    tip-color: 0.20 0.1748 0.175
     color-random: 0.45
     soften: 0.55
     roughness: 0.45

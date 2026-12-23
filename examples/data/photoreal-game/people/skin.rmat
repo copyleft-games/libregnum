@@ -8,5 +8,5 @@ name: skin
 base_color: [1.0, 1.0, 1.0, 1.0]
 metallic: 0.0
 roughness: 0.48
-subsurface: 0.7
-subsurface_radius: 0.012
+subsurface: 0.5
+subsurface_radius: 0.007

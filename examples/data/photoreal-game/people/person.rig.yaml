@@ -69,5 +69,5 @@ chains:
   - {name: skirt_front.L, bones: [skirt_front.L, skirt_front_low.L], stiffness: 95, damping: 7, gravity: 3, radius: 0.012, limit: 50}
   - {name: skirt_side.L, bones: [skirt_side.L, skirt_side_low.L], stiffness: 80, damping: 6, gravity: 3, radius: 0.012, limit: 50}
   - {name: skirt_back.L, bones: [skirt_back.L, skirt_back_low.L], stiffness: 80, damping: 6, gravity: 3, radius: 0.012, limit: 50}
-  - {name: scarf, bones: [scarf1, scarf2, scarf3], stiffness: 45, damping: 4, gravity: 6, radius: 0.006, limit: 55}
+  - {name: scarf, bones: [scarf1, scarf2, scarf3], stiffness: 110, damping: 8, gravity: 3, radius: 0.010, limit: 55}
 colliders: [chest, spine, hips, upper_leg.L, upper_leg.R, lower_leg.L, lower_leg.R]

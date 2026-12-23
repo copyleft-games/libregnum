@@ -5,4 +5,4 @@
 #
 shape: eye.shape.yaml
 cell-size: 0.0009
-simplify: 0.00004
+simplify: 0.00007
