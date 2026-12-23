@@ -161,6 +161,7 @@ TEST_SOURCES := \
 	test-anim-graph.c \
 	test-sequence.c \
 	test-cinematic.c \
+	test-cutscene.c \
 	test-skeleton2d.c \
 	test-lip-sync.c \
 	test-skeleton2d-character.c \

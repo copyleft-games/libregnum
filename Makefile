@@ -851,6 +851,9 @@ PUBLIC_HEADERS := \
 	src/cinematic/lrg-world3d-frame-renderer.h \
 	src/cinematic/lrg-path-tracer-frame-renderer.h \
 	src/cinematic/lrg-cinematic-renderer.h \
+	src/cinematic/lrg-cutscene.h \
+	src/cinematic/lrg-cutscene-director.h \
+	src/cinematic/lrg-cutscene-component.h \
 	src/reel/lrg-reel-transition.h \
 	src/reel/lrg-reel-fade-transition.h \
 	src/reel/lrg-reel-wipe-transition.h \
@@ -1863,6 +1866,10 @@ SOURCES := \
 	src/cinematic/lrg-world3d-frame-renderer.c \
 	src/cinematic/lrg-path-tracer-frame-renderer.c \
 	src/cinematic/lrg-cinematic-renderer.c \
+	src/cinematic/lrg-cutscene.c \
+	src/cinematic/lrg-cutscene-actor.c \
+	src/cinematic/lrg-cutscene-director.c \
+	src/cinematic/lrg-cutscene-component.c \
 	src/reel/lrg-reel-transition.c \
 	src/reel/lrg-reel-fade-transition.c \
 	src/reel/lrg-reel-wipe-transition.c \

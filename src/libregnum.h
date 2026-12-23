@@ -1189,6 +1189,9 @@
 #include "cinematic/lrg-world3d-frame-renderer.h"
 #include "cinematic/lrg-path-tracer-frame-renderer.h"
 #include "cinematic/lrg-cinematic-renderer.h"
+#include "cinematic/lrg-cutscene.h"
+#include "cinematic/lrg-cutscene-director.h"
+#include "cinematic/lrg-cutscene-component.h"
 
 /* Demo module (Phase 5) */
 #include "demo/lrg-demo-gatable.h"

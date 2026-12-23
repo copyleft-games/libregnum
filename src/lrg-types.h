@@ -1703,5 +1703,8 @@ typedef struct _LrgAssetGeneratorInterface  LrgAssetGeneratorInterface;
 typedef struct _LrgMockAssetGenerator       LrgMockAssetGenerator;
 typedef struct _LrgHttpAssetGenerator       LrgHttpAssetGenerator;
 typedef struct _LrgAiAssetGenerator         LrgAiAssetGenerator;
+typedef struct _LrgCutscene                 LrgCutscene;
+typedef struct _LrgCutsceneDirector         LrgCutsceneDirector;
+typedef struct _LrgCutsceneComponent        LrgCutsceneComponent;
 
 G_END_DECLS

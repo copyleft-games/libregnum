@@ -46,6 +46,7 @@
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
+#include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-water-component.h"
 #include "../voxel/lrg-voxel-components.h"
 #include "../lrg-enums.h"
@@ -408,6 +409,10 @@ typedef struct
 	gfloat       probe_spacing;  /* the level's probe_spacing (0 = unset) */
 } Instantiate3D;
 
+static gchar *resolve_asset_ref (LrgAssetManager *manager,
+                                 const gchar     *base_dir,
+                                 const gchar     *ref);
+
 /*
  * create_registry_components:
  *
@@ -441,6 +446,18 @@ create_registry_components (Instantiate3D *ctx,
 			continue;
 
 		apply_component_props (comp, desc);
+		if (LRG_IS_CUTSCENE_COMPONENT (comp))
+		{
+			g_autofree gchar *ref = NULL;
+			g_autofree gchar *path = NULL;
+
+			/* A file next to the level, as visuals name theirs; anything
+			 * else may be a registered name */
+			g_object_get (comp, "cutscene-path", &ref, NULL);
+			path = (ref != NULL) ? resolve_asset_ref (ctx->assets, ctx->base_dir, ref) : NULL;
+			if (path != NULL)
+				g_object_set (comp, "cutscene-path", path, NULL);
+		}
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (comp));
 	}
 }
