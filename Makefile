@@ -732,6 +732,7 @@ PUBLIC_HEADERS := \
 	src/atlas/lrg-nine-slice.h \
 	src/atlas/lrg-atlas-packer.h \
 	src/atlas/lrg-sprite-sheet-builder.h \
+	src/atlas/lrg-sprite-baker.h \
 	src/tutorial/lrg-tutorial-step.h \
 	src/tutorial/lrg-tutorial.h \
 	src/tutorial/lrg-tutorial-manager.h \
@@ -1673,6 +1674,9 @@ SOURCES := \
 	src/atlas/lrg-nine-slice.c \
 	src/atlas/lrg-atlas-packer.c \
 	src/atlas/lrg-sprite-sheet-builder.c \
+	src/atlas/lrg-sprite-baker.c \
+	src/atlas/lrg-sprite-baker-source.c \
+	src/atlas/lrg-sprite-baker-pixels.c \
 	src/tutorial/lrg-tutorial-step.c \
 	src/tutorial/lrg-tutorial.c \
 	src/tutorial/lrg-tutorial-manager.c \
