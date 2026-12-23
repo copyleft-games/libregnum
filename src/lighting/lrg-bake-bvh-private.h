@@ -83,7 +83,12 @@ BvhNode * _lrg_bake_bvh_build_boxes (const gfloat  *boxes,
                                      guint          n,
                                      guint        **out_order);
 
-/* lrg_bake_bvh_intersect(), or lrg_bake_bvh_occluded() with @any. */
+/* Whether a ray goes on through @hit as if nothing were there. */
+typedef gboolean (*BvhPassFunc) (const LrgBakeHit *hit, gpointer data);
+
+/* lrg_bake_bvh_intersect(), or lrg_bake_bvh_occluded() with @any.  @pass
+ * (nullable) is asked once for each triangle the ray crosses, in no order
+ * and also for some behind the hit that is returned. */
 G_GNUC_INTERNAL
 gboolean _lrg_bake_bvh_trace (LrgBakeBvh   *self,
                               const gfloat *origin,
@@ -91,6 +96,8 @@ gboolean _lrg_bake_bvh_trace (LrgBakeBvh   *self,
                               gfloat        t_min,
                               gfloat        t_max,
                               gboolean      any,
+                              BvhPassFunc   pass,
+                              gpointer      pass_data,
                               LrgBakeHit   *out_hit);
 
 G_END_DECLS

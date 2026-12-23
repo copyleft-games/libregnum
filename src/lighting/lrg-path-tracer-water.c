@@ -408,6 +408,67 @@ _lrg_pt_water_get (LrgPathTracerWater *self)
 }
 
 gboolean
+_lrg_pt_water_sides (const PtWater *w,
+                     const gfloat  *o,
+                     const gfloat  *d,
+                     gfloat        *out_enter,
+                     gfloat        *out_leave)
+{
+	gfloat t0 = -G_MAXFLOAT;
+	gfloat t1 = G_MAXFLOAT;
+	gint   k;
+
+	for (k = 0; k < 2 && w->bounded; k++)
+	{
+		gfloat ok = o[k * 2];
+		gfloat dk = d[k * 2];
+		gfloat a;
+		gfloat b;
+
+		if (fabsf (dk) < 1e-9f)
+		{
+			if (ok < w->bounds[k] || ok > w->bounds[k + 2])
+				return FALSE;
+			continue;
+		}
+		a = (w->bounds[k] - ok) / dk;
+		b = (w->bounds[k + 2] - ok) / dk;
+		t0 = MAX (t0, MIN (a, b));
+		t1 = MIN (t1, MAX (a, b));
+	}
+	*out_enter = t0;
+	*out_leave = t1;
+	return t0 <= t1;
+}
+
+gboolean
+_lrg_pt_water_below (const PtWater *w,
+                     const gfloat  *p)
+{
+	gfloat h[3];
+
+	if (!(p[1] < w->level + w->amplitude) || (w->floor_depth > 0.0f && p[1] < w->level - w->floor_depth))
+		return FALSE;
+	/* a point on a side counts: rounding puts it on either side of it */
+	if (w->bounded)
+	{
+		gint k;
+
+		for (k = 0; k < 2; k++)
+		{
+			gfloat e = 1e-6f * (1.0f + fabsf (p[k * 2]));
+
+			if (p[k * 2] < w->bounds[k] - e || p[k * 2] > w->bounds[k + 2] + e)
+				return FALSE;
+		}
+	}
+	if (p[1] < w->level - w->amplitude)
+		return TRUE;
+	water_height (w, p[0], p[2], h);
+	return p[1] < w->level + h[0];
+}
+
+gboolean
 _lrg_pt_water_hit (const PtWater *w,
                    const gfloat  *o,
                    const gfloat  *d,
@@ -447,24 +508,13 @@ _lrg_pt_water_hit (const PtWater *w,
 	}
 	if (w->bounded)
 	{
-		for (k = 0; k < 2; k++)
-		{
-			gfloat ok = o[k * 2];
-			gfloat dk = d[k * 2];
-			gfloat a;
-			gfloat b;
+		gfloat a;
+		gfloat b;
 
-			if (fabsf (dk) < 1e-9f)
-			{
-				if (ok < w->bounds[k] || ok > w->bounds[k + 2])
-					return FALSE;
-				continue;
-			}
-			a = (w->bounds[k] - ok) / dk;
-			b = (w->bounds[k + 2] - ok) / dk;
-			t0 = MAX (t0, MIN (a, b));
-			t1 = MIN (t1, MAX (a, b));
-		}
+		if (!_lrg_pt_water_sides (w, o, d, &a, &b))
+			return FALSE;
+		t0 = MAX (t0, a);
+		t1 = MIN (t1, b);
 	}
 	if (t0 > t1)
 		return FALSE;
@@ -639,6 +689,8 @@ lrg_path_tracer_water_set_property (GObject      *object,
 	}
 	if (*field == g_value_get_float (value))
 		return;
+	if (!isfinite (g_value_get_float (value)))
+		return;
 	*field = g_value_get_float (value);
 	invalidate (self);
 	g_object_notify_by_pspec (object, pspec);
@@ -774,10 +826,10 @@ lrg_path_tracer_water_set_color (LrgPathTracerWater *self,
 	invalidate (self);
 	for (k = 0; k < 3; k++)
 	{
-		self->color[k] = CLAMP (color[k], 0.0f, 1.0f);
-		self->deep[k] = deep != NULL ? CLAMP (deep[k], 0.0f, 1.0f) : 0.0f;
+		self->color[k] = isnan (color[k]) ? 1.0f : CLAMP (color[k], 0.0f, 1.0f);
+		self->deep[k] = deep != NULL && !isnan (deep[k]) ? CLAMP (deep[k], 0.0f, 1.0f) : 0.0f;
 	}
-	self->distance = MAX (distance, 0.0f);
+	self->distance = isfinite (distance) ? MAX (distance, 0.0f) : 0.0f;
 }
 
 void
@@ -785,12 +837,17 @@ lrg_path_tracer_water_set_floor (LrgPathTracerWater *self,
                                  gfloat              depth,
                                  const gfloat       *color)
 {
+	gint k;
+
 	g_return_if_fail (LRG_IS_PATH_TRACER_WATER (self));
 
 	invalidate (self);
-	self->floor_depth = MAX (depth, 0.0f);
-	if (color != NULL)
-		memcpy (self->floor_color, color, sizeof self->floor_color);
+	self->floor_depth = isfinite (depth) ? MAX (depth, 0.0f) : 0.0f;
+	for (k = 0; k < 3 && color != NULL; k++)
+	{
+		if (!isnan (color[k]))
+			self->floor_color[k] = CLAMP (color[k], 0.0f, 1.0f);
+	}
 }
 
 gboolean
@@ -836,6 +893,9 @@ lrg_path_tracer_water_add_random_waves (LrgPathTracerWater *self,
 	g_return_val_if_fail (LRG_IS_PATH_TRACER_WATER (self), 0);
 	g_return_val_if_fail (min_wavelength > 0.0f && max_wavelength >= min_wavelength, 0);
 
+	if (self->waves->len >= LRG_PATH_TRACER_WATER_MAX_WAVES)
+		return 0;
+	count = MIN (count, LRG_PATH_TRACER_WATER_MAX_WAVES - self->waves->len);
 	rng_seed (&rng, seed, 0x57415645u, 0);
 	for (i = 0; i < count; i++)
 	{
@@ -907,6 +967,9 @@ lrg_path_tracer_water_add_ripple (LrgPathTracerWater *self,
 	g_return_if_fail (LRG_IS_PATH_TRACER_WATER (self));
 	g_return_if_fail (wavelength > 0.0f && fade > 0.0f);
 
+	if (!isfinite (x) || !isfinite (z) || !isfinite (radius) || !isfinite (amplitude) || !isfinite (wavelength)
+	    || !isfinite (fade))
+		return;
 	r.x = x;
 	r.z = z;
 	r.radius = MAX (radius, 0.0f);

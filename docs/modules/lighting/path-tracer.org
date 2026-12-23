@@ -67,7 +67,7 @@ lrg_path_tracer_add_instances (tracer, mesh, NULL, matrices, 16 * n, colors, 3 *
 
 =lrg_path_tracer_add_instance()= places it with a column-major matrix; stretching and mirroring are fine, flattening to nothing is refused. =lrg_path_tracer_add_instances()= does it in bulk with a colour each. An instance's material covers the whole mesh; without one the mesh's materials apply slot by slot (=lrg_path_tracer_set_mesh_material()=).
 
-Every mesh has its own [[file:lightmap-baker.org::#lrgbakebvh][LrgBakeBvh]], built once by the first render and kept, and a small tree over the instances' boxes sits on top. Memory and set-up grow with the meshes, not with the triangles seen. For an animation keep the tracer and move the instances with =lrg_path_tracer_set_instance_matrix()=.
+Every mesh has its own [[file:lightmap-baker.org::#lrgbakebvh][LrgBakeBvh]], built once by the first render and kept, and a small tree over the instances' boxes sits on top. Memory and set-up grow with the meshes, not with the triangles seen; the picture itself needs about 250 bytes per pixel while it renders. For an animation keep the tracer and move the instances with =lrg_path_tracer_set_instance_matrix()=.
 
 =lrg_path_tracer_set_instance_visibility()= hides an instance from the camera, from shadow rays or from everything else (reflections, glass, bounced light).
 
@@ -79,7 +79,7 @@ Every mesh has its own [[file:lightmap-baker.org::#lrgbakebvh][LrgBakeBvh]], bui
 
 | Part | How |
 |------+-----|
-| =LrgMeshRendererComponent= | built-in shapes (spheres finer than real time), meshes made in code, glTF files with their materials and images (read from the file, no window needed), other loaded models from their CPU arrays. Components with the same shape or file share a mesh. Component, submesh and slot materials apply as when drawing. |
+| =LrgMeshRendererComponent= | built-in shapes (spheres finer than real time), meshes made in code, glTF files with their materials and images (read from the file, no window needed), other loaded models from their CPU arrays. Components with the same shape, file or equal mesh share one mesh. Component, submesh and slot materials apply as when drawing. |
 | Lights | every enabled light, see [[#path-tracer-lights][lights]] |
 | Environment | the world's =LrgEnvironment= |
 | Water | the first =LrgWaterComponent= with a plane or lake body: bounds, level, waves, colours |
@@ -167,7 +167,7 @@ lrg_path_tracer_water_add_ripple (water, 1.9f, 1.75f, 0.05f, 0.012f, 0.16f, 0.5f
 lrg_path_tracer_set_water (tracer, water);
 #+end_src
 
-Waves are added one by one (=lrg_path_tracer_water_add_wave()=), at random, or copied from the real-time water (=lrg_path_tracer_water_add_surface_waves()=, without its floating origin); the =time= property moves them. =lrg_path_tracer_water_evaluate()= gives the height and normal to place floating things. =lrg_path_tracer_water_set_floor()= adds a matt floor; any geometry may stand in the water. The sides of bounded water are open, so enclose it.
+Waves are added one by one (=lrg_path_tracer_water_add_wave()=), at random, or copied from the real-time water (=lrg_path_tracer_water_add_surface_waves()=, without its floating origin); the =time= property moves them. =lrg_path_tracer_water_evaluate()= gives the height and normal to place floating things. =lrg_path_tracer_water_set_floor()= adds a matt floor; any geometry may stand in the water. The sides of bounded water are open: light goes straight through them and is only dimmed by the water on its way, so enclose it.
 
 Endless water repeats after =tile-size= (32 units) and bends waves slightly to fit. The colour of deep water is an approximation: it is lit by the sky and the sun without shadows. One body of water per scene; the water does not move during the exposure.
 
@@ -198,7 +198,7 @@ Properties of =LrgPathTracerSettings=:
 | =width=, =height= | 640, 360 | picture size (=lrg_path_tracer_settings_set_size()=) |
 | =samples= | 64 | paths per pixel; four times as many halve the noise |
 | =time-limit= | 0 | seconds, 0 = none |
-| =max-bounces= | 8 | reflections at rough surfaces |
+| =max-bounces= | 8 | reflections of light between rough surfaces; 0 = only light straight from a source |
 | =max-specular-bounces= | 24 | clear glass and water surfaces |
 | =seed= | 1 | |
 | =threads= | 0 | 0 = all processors |
@@ -308,4 +308,4 @@ void     lrg_path_tracer_water_evaluate                 (LrgPathTracerWater *sel
 :PROPERTIES:
 :CUSTOM_ID: path-tracer-tests
 :END:
-=tests/test-path-tracer.c= runs without a display: furnace tests for 16 surfaces, exact answers for each kind of light, the glass slab, coverage of blended and moving shapes, the blur circle of the lens, water against =LrgWaterSurface=, worlds with glTF files, and byte-equal pictures with 1, 3 and 8 threads. =LRG_TEST_PATH_TRACER_SHOT=DIR= keeps pictures.
+=tests/test-path-tracer.c= runs without a display: furnace tests for 16 surfaces, exact answers for each kind of light and of glowing surface, the glass slab, stained and blended glass, a pool seen from above and from the side, coverage of blended and moving shapes, the blur circle of the lens, water against =LrgWaterSurface=, worlds with glTF files, and byte-equal pictures with 1, 3 and 8 threads. =LRG_TEST_PATH_TRACER_SHOT=DIR= keeps pictures.

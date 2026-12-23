@@ -91,6 +91,18 @@ G_GNUC_INTERNAL gboolean  _lrg_pt_water_hit   (const PtWater *w,
                                                gfloat        *out_t,
                                                gfloat        *out_n);
 
+/* Where the ray enters and leaves the rectangle of the water, seen from
+ * above; FALSE when it misses it.  Endless water has no sides. */
+G_GNUC_INTERNAL gboolean  _lrg_pt_water_sides (const PtWater *w,
+                                               const gfloat  *o,
+                                               const gfloat  *d,
+                                               gfloat        *out_enter,
+                                               gfloat        *out_leave);
+
+/* Whether @p is in the water: under the waves, above the floor. */
+G_GNUC_INTERNAL gboolean  _lrg_pt_water_below (const PtWater *w,
+                                               const gfloat  *p);
+
 /* --- geometry --------------------------------------------------------------- */
 
 /* A mesh; immutable once a render uses it, shared by reference count. */

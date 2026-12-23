@@ -591,6 +591,8 @@ traverse (LrgBakeBvh   *self,
           gfloat        t_min,
           gfloat        t_max,
           gboolean      any,
+          BvhPassFunc   pass,
+          gpointer      pass_data,
           LrgBakeHit   *out_hit)
 {
 	BvhRay  r;
@@ -627,6 +629,18 @@ traverse (LrgBakeBvh   *self,
 
 				if (hit_tri (&r, self->tris + (gsize)ti * 9u, t_min, best, &t, &u, &v, &det))
 				{
+					if (pass != NULL)
+					{
+						LrgBakeHit h;
+
+						h.t = t;
+						h.triangle = self->ids[ti];
+						h.u = u;
+						h.v = v;
+						h.backface = det < 0.0f;
+						if (pass (&h, pass_data))
+							continue;
+					}
 					best = t;
 					best_tri = ti;
 					best_u = u;
@@ -694,9 +708,11 @@ _lrg_bake_bvh_trace (LrgBakeBvh   *self,
                      gfloat        t_min,
                      gfloat        t_max,
                      gboolean      any,
+                     BvhPassFunc   pass,
+                     gpointer      pass_data,
                      LrgBakeHit   *out_hit)
 {
-	return traverse (self, origin, direction, t_min, t_max, any, out_hit);
+	return traverse (self, origin, direction, t_min, t_max, any, pass, pass_data, out_hit);
 }
 
 gboolean
@@ -710,7 +726,7 @@ lrg_bake_bvh_intersect (LrgBakeBvh   *self,
 	g_return_val_if_fail (LRG_IS_BAKE_BVH (self), FALSE);
 	g_return_val_if_fail (origin != NULL && direction != NULL, FALSE);
 
-	return traverse (self, origin, direction, t_min, t_max, FALSE, out_hit);
+	return traverse (self, origin, direction, t_min, t_max, FALSE, NULL, NULL, out_hit);
 }
 
 gboolean
@@ -723,7 +739,7 @@ lrg_bake_bvh_occluded (LrgBakeBvh   *self,
 	g_return_val_if_fail (LRG_IS_BAKE_BVH (self), FALSE);
 	g_return_val_if_fail (origin != NULL && direction != NULL, FALSE);
 
-	return traverse (self, origin, direction, t_min, t_max, TRUE, NULL);
+	return traverse (self, origin, direction, t_min, t_max, TRUE, NULL, NULL, NULL);
 }
 
 /* ==========================================================================

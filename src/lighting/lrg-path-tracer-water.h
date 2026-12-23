@@ -79,6 +79,7 @@ void lrg_path_tracer_water_set_level (LrgPathTracerWater *self,
  *
  * Limits the water to a rectangle, which geometry (a basin, a shore)
  * should enclose: the sides are open and have no surface of their own.
+ * Light passes them straight and is dimmed by the water between them.
  * An empty rectangle makes the water endless again.
  */
 LRG_AVAILABLE_IN_ALL

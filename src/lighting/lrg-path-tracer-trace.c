@@ -43,6 +43,7 @@
 #define PT_EPS         (4e-6f)
 #define LUT_N          (64)
 #define MEDIA_MAX      (6)
+#define PT_EMIT_MAX    (1u << 24)  /* glowing triangles aimed at */
 #define MEDIUM_WATER   (G_MAXUINT)
 
 /* ==========================================================================
@@ -341,6 +342,69 @@ surface_alpha (const PtMat  *mat,
 	return a;
 }
 
+/* The alpha a ray meets: all or nothing for cutouts. */
+static gfloat
+surface_cover (const PtMat  *mat,
+               const PtMesh *mesh,
+               guint         tri,
+               gfloat        u,
+               gfloat        v)
+{
+	gfloat a;
+
+	if (mat->alpha_mode == PT_ALPHA_NONE)
+		return 1.0f;
+	a = surface_alpha (mat, mesh, tri, u, v);
+	if (mat->alpha_mode == PT_ALPHA_CUTOUT)
+		return a < mat->cutoff ? 0.0f : 1.0f;
+	return CLAMP (a, 0.0f, 1.0f);
+}
+
+/* Colour, metallic and roughness of a point: values, vertex colours and
+ * maps. */
+static void
+surface_base (const PtInst *in,
+              const PtMat  *mat,
+              guint         tri,
+              gfloat        u,
+              gfloat        v,
+              gfloat       *base,
+              gfloat       *metallic,
+              gfloat       *roughness)
+{
+	gfloat uv[2];
+	gfloat c[4];
+	gint   k;
+
+	mesh_uv (in->mesh, tri, u, v, uv);
+	mesh_color (in->mesh, tri, u, v, c);
+	for (k = 0; k < 3; k++)
+		base[k] = mat->base[k] * in->color[k] * c[k];
+	*metallic = mat->metallic;
+	*roughness = mat->roughness;
+	if (mat->tex[LRG_MATERIAL_SLOT_ALBEDO] != NULL)
+	{
+		_lrg_pt_tex_sample (mat->tex[LRG_MATERIAL_SLOT_ALBEDO], uv[0], uv[1], TRUE, c);
+		for (k = 0; k < 3; k++)
+			base[k] *= c[k];
+	}
+	if (mat->tex[LRG_MATERIAL_SLOT_METALLIC_GLOSS] != NULL)
+	{
+		_lrg_pt_tex_sample (mat->tex[LRG_MATERIAL_SLOT_METALLIC_GLOSS], uv[0], uv[1], FALSE, c);
+		*metallic = c[0];
+		*roughness = 1.0f - c[3];
+	}
+	if (mat->tex[LRG_MATERIAL_SLOT_ORM] != NULL)
+	{
+		_lrg_pt_tex_sample (mat->tex[LRG_MATERIAL_SLOT_ORM], uv[0], uv[1], FALSE, c);
+		*roughness *= c[1];
+		*metallic *= c[2];
+	}
+	/* brighter than white would be a source of light */
+	for (k = 0; k < 3; k++)
+		base[k] = CLAMP (base[k], 0.0f, 1.0f);
+}
+
 /* Whether single-sided drawing leaves out the side that was hit. */
 static inline gboolean
 is_culled (const PtScene *s,
@@ -348,6 +412,14 @@ is_culled (const PtScene *s,
            gboolean       backface)
 {
 	return s->v.backface_culling && !mat->two_sided && backface != mat->cull_front;
+}
+
+/* Whether the hit is where triangles meet, so that a ray may count as
+ * crossing both. */
+static inline gboolean
+on_edge (const LrgBakeHit *h)
+{
+	return h->u < 1e-6f || h->v < 1e-6f || h->u + h->v > 1.0f - 1e-6f;
 }
 
 /* Whether the ray goes through a hit as if nothing were there. */
@@ -367,7 +439,8 @@ passes (const PtScene    *s,
 	case PT_ALPHA_CUTOUT:
 		return surface_alpha (mat, in->mesh, h->triangle, h->u, h->v) < mat->cutoff;
 	case PT_ALPHA_BLEND:
-		return to_unit (hash32 (salt ^ hash32 (inst * 0x9e3779b9u + h->triangle)))
+		/* the neighbours at an edge decide alike: one surface, one chance */
+		return to_unit (hash32 (salt ^ hash32 (inst * 0x9e3779b9u + (on_edge (h) ? (guint)h->backface : h->triangle))))
 		       >= surface_alpha (mat, in->mesh, h->triangle, h->u, h->v);
 	case PT_ALPHA_NONE:
 	default:
@@ -375,11 +448,21 @@ passes (const PtScene    *s,
 	}
 }
 
-/* The next distance a ray is searched from after passing through a hit. */
-static inline gfloat
-beyond (gfloat t)
+typedef struct
 {
-	return t + MAX (t * 2e-7f, 1e-12f);
+	const PtScene *s;
+	const PtInst  *in;
+	guint          inst;
+	guint32        salt;
+} Filter;
+
+static gboolean
+filter_hit (const LrgBakeHit *h,
+            gpointer          data)
+{
+	const Filter *f = data;
+
+	return passes (f->s, f->in, f->inst, h, f->salt);
 }
 
 static gboolean
@@ -418,7 +501,7 @@ intersect (const PtScene *s,
 				const gfloat *inv;
 				gfloat        o[3];
 				gfloat        d[3];
-				gfloat        t_min = 0.0f;
+				Filter        filter;
 				LrgBakeHit    h;
 
 				if ((in->visibility & ray->vis) == 0)
@@ -426,23 +509,21 @@ intersect (const PtScene *s,
 				inst_transform (in, ray->time, ma, mb, &m, &inv);
 				xform_point (inv, ray->o, o);
 				xform_vector (inv, ray->d, d);
-				while (_lrg_bake_bvh_trace (in->mesh->bvh, o, d, t_min, best, FALSE, &h))
-				{
-					if ((in->flags & PT_INST_FILTER) && passes (s, in, id, &h, ray->salt))
-					{
-						t_min = beyond (h.t);
-						continue;
-					}
-					best = h.t;
-					hit->t = h.t;
-					hit->inst = id;
-					hit->tri = h.triangle;
-					hit->u = h.u;
-					hit->v = h.v;
-					hit->backface = h.backface;
-					found = TRUE;
-					break;
-				}
+				filter.s = s;
+				filter.in = in;
+				filter.inst = id;
+				filter.salt = ray->salt;
+				if (!_lrg_bake_bvh_trace (in->mesh->bvh, o, d, 0.0f, best, FALSE,
+				                          (in->flags & PT_INST_FILTER) ? filter_hit : NULL, &filter, &h))
+					continue;
+				best = h.t;
+				hit->t = h.t;
+				hit->inst = id;
+				hit->tri = h.triangle;
+				hit->u = h.u;
+				hit->v = h.v;
+				hit->backface = h.backface;
+				found = TRUE;
 			}
 			if (sp == 0)
 				break;
@@ -506,67 +587,198 @@ fresnel_dielectric (gfloat  cos_i,
 	return 0.5f * (rs * rs + rp * rp);
 }
 
-/* Whether shadow rays may cross the material instead of being blocked. */
-static inline gboolean
-is_clear (const PtScene *s,
-          const PtMat   *mat)
+/* What a shadow ray gathers in one scene. */
+typedef struct
 {
-	return !s->v.caustics && mat->transmission > 0.0f && mat->metallic < 1.0f
-	       && (mat->thin || mat->roughness * mat->roughness < ALPHA_CLEAR);
+	const PtScene *s;
+	const PtRay   *ray;
+	const PtInst  *in;
+	const gfloat  *inv;
+	gfloat         open[3];    /* light that met nothing clear */
+	gfloat         tr[3];      /* all of it, before absorption in glass */
+	gfloat         depth[3];   /* absorption in glass: leaving minus entering */
+	gfloat         within[3];  /* and of the bodies the ray ends in */
+	guint          n_seen;     /* the last hits on the instance: + front, - back */
+	gfloat         seen[8];
+} Shade;
+
+/* Dims the light by a surface; FALSE when nothing is left. */
+static gboolean
+shade_hit (const LrgBakeHit *h,
+           gpointer          data)
+{
+	Shade        *sh = data;
+	const PtInst *in = sh->in;
+	const PtMat  *mat = inst_material (sh->s, in, h->triangle);
+	gfloat        pass[3] = { 0.0f, 0.0f, 0.0f };
+	gboolean      clear = FALSE;
+	gfloat        a;
+	gfloat        at;
+	guint         i;
+	gint          k;
+
+	if (is_culled (sh->s, mat, h->backface))
+		return TRUE;
+	a = surface_cover (mat, in->mesh, h->triangle, h->u, h->v);
+	if (!(a > 0.0f))
+		return TRUE;
+	/* a ray along an edge crosses the surface once, not each triangle; the
+	 * two sides of a double face are two surfaces */
+	at = h->backface ? -h->t : h->t;
+	for (i = 0; i < MIN (sh->n_seen, G_N_ELEMENTS (sh->seen)); i++)
+		if (fabsf (sh->seen[i] - at) <= 1e-6f * h->t)
+			return TRUE;
+	sh->seen[sh->n_seen++ % G_N_ELEMENTS (sh->seen)] = at;
+	if (!sh->s->v.caustics && mat->transmission > 0.0f)
+	{
+		gfloat base[3];
+		gfloat metallic;
+		gfloat roughness;
+
+		surface_base (in, mat, h->triangle, h->u, h->v, base, &metallic, &roughness);
+		clear = metallic < 1.0f && (mat->thin || roughness * roughness < ALPHA_CLEAR);
+		if (clear)
+		{
+			const guint32 *ix = in->mesh->idx + (gsize)h->triangle * 3u;
+			const gfloat  *p0 = in->mesh->pos + (gsize)ix[0] * 3u;
+			const gfloat  *p1 = in->mesh->pos + (gsize)ix[1] * 3u;
+			const gfloat  *p2 = in->mesh->pos + (gsize)ix[2] * 3u;
+			gfloat         e1[3];
+			gfloat         e2[3];
+			gfloat         ng[3];
+			gfloat         ct;
+			gfloat         f;
+
+			for (k = 0; k < 3; k++)
+			{
+				e1[k] = p1[k] - p0[k];
+				e2[k] = p2[k] - p0[k];
+			}
+			cross3 (e1, e2, ng);
+			xform_normal (sh->inv, ng, ng);
+			normalize3 (ng);
+			f = fresnel_dielectric (MIN (fabsf (dot3 (ng, sh->ray->d)), 1.0f), mat->ior, &ct);
+			if (mat->thin)
+				f = 2.0f * f / (1.0f + f);
+			for (k = 0; k < 3; k++)
+			{
+				pass[k] = (1.0f - f) * mat->transmission * (1.0f - metallic)
+				          * (mat->thin ? base[k] : sqrtf (base[k]));
+				/* summed over entering and leaving: the way inside */
+				if (!mat->thin)
+				{
+					sh->depth[k] += mat->sigma[k] * (h->backface ? h->t : -h->t);
+					sh->within[k] += mat->sigma[k] * (h->backface ? -1.0f : 1.0f);
+				}
+			}
+		}
+	}
+	for (k = 0; k < 3; k++)
+	{
+		sh->open[k] *= 1.0f - a;
+		sh->tr[k] *= 1.0f - a + a * pass[k];
+	}
+	return MAX (sh->tr[0], MAX (sh->tr[1], sh->tr[2])) >= 1e-5f;
+}
+
+/* What water leaves of the light on the way; FALSE when it blocks it. */
+static gboolean
+shade_water (Shade    *sh,
+             gfloat    t_max,
+             gboolean  in_water)
+{
+	const PtWater *w = sh->s->water;
+	const gfloat  *d = sh->ray->d;
+	gfloat         enter = -G_MAXFLOAT;
+	gfloat         end = G_MAXFLOAT;
+	gfloat         from = 0.0f;
+	gfloat         way = 0.0f;
+	gfloat         o[3];
+	gfloat         n[3];
+	gfloat         t = 0.0f;
+	gboolean       surface;
+	gint           k;
+
+	memcpy (o, sh->ray->o, sizeof o);
+	if (!_lrg_pt_water_sides (w, o, d, &enter, &end))
+	{
+		enter = G_MAXFLOAT;
+		end = 0.0f;
+	}
+	end = CLAMP (end, 0.0f, t_max);
+	surface = _lrg_pt_water_hit (w, o, d, end, in_water, &t, n);
+	if (surface)
+		way = in_water ? t : end - t;
+	else if (in_water)
+		way = end;
+	else if (enter > 0.0f && enter < end)
+	{
+		/* in through an open side, and perhaps up through the surface */
+		from = enter;
+		for (k = 0; k < 3; k++)
+			o[k] += d[k] * from;
+		if (_lrg_pt_water_below (w, o))
+		{
+			surface = _lrg_pt_water_hit (w, o, d, end - from, TRUE, &t, n);
+			way = surface ? t : end - from;
+		}
+	}
+	for (k = 0; k < 3; k++)
+	{
+		if (w->sigma[k] > 0.0f && way > 0.0f)
+		{
+			sh->tr[k] *= expf (-w->sigma[k] * way);
+			sh->open[k] *= expf (-w->sigma[k] * way);
+		}
+	}
+	if (surface)
+	{
+		gfloat ct;
+		gfloat f;
+
+		if (sh->s->v.caustics)
+			return FALSE;
+		/* seen from the air whichever way the light goes */
+		f = fresnel_dielectric (MIN (fabsf (dot3 (n, d)), 1.0f), w->ior, &ct);
+		for (k = 0; k < 3; k++)
+		{
+			sh->tr[k] *= 1.0f - f;
+			sh->open[k] = 0.0f;
+		}
+	}
+	return TRUE;
 }
 
 /*
- * How much light crosses the segment.  @through is set when it went
- * through clear glass or water.  @in_water: the segment starts in the
- * water.
+ * How much light crosses the segment: @open what met nothing or only
+ * holes, @clear what went through clear glass or water.  @in_water: the
+ * segment starts in the water.
  */
 static gboolean
 shadow (const PtScene *s,
         const PtRay   *ray,
         gfloat         t_max,
         gboolean       in_water,
-        gfloat        *tr,
-        gboolean      *through)
+        gfloat        *open,
+        gfloat        *clear)
 {
 	BvhRay r;
+	Shade  sh;
 	guint  stack[BVH_STACK];
 	guint  sp = 0;
-	gfloat depth[3] = { 0.0f, 0.0f, 0.0f };
 	gint   k;
 
-	tr[0] = tr[1] = tr[2] = 1.0f;
-	*through = FALSE;
-
-	if (s->water != NULL)
-	{
-		gfloat t;
-		gfloat n[3];
-
-		if (_lrg_pt_water_hit (s->water, ray->o, ray->d, t_max, in_water, &t, n))
-		{
-			gfloat path = in_water ? t : t_max - t;
-			gfloat ct;
-			gfloat f;
-
-			if (s->v.caustics)
-				return FALSE;
-			/* seen from the air whichever way the light goes */
-			f = fresnel_dielectric (MIN (fabsf (dot3 (n, ray->d)), 1.0f), s->water->ior, &ct);
-			for (k = 0; k < 3; k++)
-				tr[k] *= (1.0f - f) * expf (-s->water->sigma[k] * path);
-			*through = TRUE;
-		}
-		else if (in_water)
-		{
-			for (k = 0; k < 3; k++)
-				tr[k] *= expf (-s->water->sigma[k] * t_max);
-		}
-	}
-	if (s->top == NULL)
-		return TRUE;
+	memset (&sh, 0, sizeof sh);
+	sh.s = s;
+	sh.ray = ray;
+	for (k = 0; k < 3; k++)
+		sh.open[k] = sh.tr[k] = 1.0f;
+	if (s->water != NULL && !shade_water (&sh, t_max, in_water))
+		return FALSE;
 
 	ray_init (&r, ray->o, ray->d);
-	stack[sp++] = 0;
+	if (s->top != NULL)
+		stack[sp++] = 0;
 	while (sp > 0)
 	{
 		const BvhNode *n = &s->top[stack[--sp]];
@@ -585,89 +797,32 @@ shadow (const PtScene *s,
 		}
 		for (i = 0; i < n->count; i++)
 		{
-			guint         id = s->top_order[n->first + i];
-			const PtInst *in = &s->insts[id];
+			const PtInst *in = &s->insts[s->top_order[n->first + i]];
 			gfloat        ma[16];
 			gfloat        mb[16];
 			const gfloat *m;
-			const gfloat *inv;
 			gfloat        o[3];
 			gfloat        d[3];
-			gfloat        t_min = 0.0f;
-			LrgBakeHit    h;
 
 			if ((in->visibility & LRG_PATH_TRACER_VISIBLE_SHADOW) == 0)
 				continue;
-			inst_transform (in, ray->time, ma, mb, &m, &inv);
-			xform_point (inv, ray->o, o);
-			xform_vector (inv, ray->d, d);
-			if ((in->flags & (PT_INST_FILTER | PT_INST_CLEAR)) == 0)
-			{
-				if (_lrg_bake_bvh_trace (in->mesh->bvh, o, d, 0.0f, t_max, TRUE, NULL))
-					return FALSE;
-				continue;
-			}
-			while (_lrg_bake_bvh_trace (in->mesh->bvh, o, d, t_min, t_max, FALSE, &h))
-			{
-				const PtMat *mat = inst_material (s, in, h.triangle);
-				gfloat       a = 1.0f;
-				gfloat       pass[3] = { 0.0f, 0.0f, 0.0f };
-
-				t_min = beyond (h.t);
-				if (is_culled (s, mat, h.backface))
-					continue;
-				if (mat->alpha_mode != PT_ALPHA_NONE)
-				{
-					a = CLAMP (surface_alpha (mat, in->mesh, h.triangle, h.u, h.v), 0.0f, 1.0f);
-					if (mat->alpha_mode == PT_ALPHA_CUTOUT)
-						a = a < mat->cutoff ? 0.0f : 1.0f;
-				}
-				if (a > 0.0f && is_clear (s, mat))
-				{
-					const guint32 *ix = in->mesh->idx + (gsize)h.triangle * 3u;
-					const gfloat  *p0 = in->mesh->pos + (gsize)ix[0] * 3u;
-					const gfloat  *p1 = in->mesh->pos + (gsize)ix[1] * 3u;
-					const gfloat  *p2 = in->mesh->pos + (gsize)ix[2] * 3u;
-					gfloat         e1[3];
-					gfloat         e2[3];
-					gfloat         ng[3];
-					gfloat         ct;
-					gfloat         f;
-
-					for (k = 0; k < 3; k++)
-					{
-						e1[k] = p1[k] - p0[k];
-						e2[k] = p2[k] - p0[k];
-					}
-					cross3 (e1, e2, ng);
-					xform_normal (inv, ng, ng);
-					normalize3 (ng);
-					f = fresnel_dielectric (MIN (fabsf (dot3 (ng, ray->d)), 1.0f), mat->ior, &ct);
-					if (mat->thin)
-						f = 2.0f * f / (1.0f + f);
-					for (k = 0; k < 3; k++)
-					{
-						gfloat tint = mat->base[k] * in->color[k];
-
-						pass[k] = (1.0f - f) * mat->transmission * (1.0f - mat->metallic)
-						          * (mat->thin ? tint : sqrtf (tint));
-						/* summed over entering and leaving: the way inside */
-						if (!mat->thin)
-							depth[k] += mat->sigma[k] * (h.backface ? h.t : -h.t);
-					}
-					*through = TRUE;
-				}
-				for (k = 0; k < 3; k++)
-					tr[k] *= 1.0f - a + a * pass[k];
-				if (MAX (tr[0], MAX (tr[1], tr[2])) < 1e-5f)
-					return FALSE;
-			}
+			inst_transform (in, ray->time, ma, mb, &m, &sh.inv);
+			xform_point (sh.inv, ray->o, o);
+			xform_vector (sh.inv, ray->d, d);
+			sh.in = in;
+			sh.n_seen = 0;
+			if (_lrg_bake_bvh_trace (in->mesh->bvh, o, d, 0.0f, t_max, TRUE,
+			                         (in->flags & (PT_INST_FILTER | PT_INST_CLEAR)) ? shade_hit : NULL, &sh, NULL))
+				return FALSE;
 		}
 	}
-	if (*through)
+	for (k = 0; k < 3; k++)
 	{
-		for (k = 0; k < 3; k++)
-			tr[k] *= MIN (expf (-depth[k]), 1.0f);
+		/* a lamp inside coloured glass */
+		if (t_max < PT_FAR)
+			sh.depth[k] += MAX (sh.within[k], 0.0f) * t_max;
+		open[k] = sh.open[k];
+		clear[k] = MAX (sh.tr[k] - sh.open[k], 0.0f) * MIN (expf (-sh.depth[k]), 1.0f);
 	}
 	return TRUE;
 }
@@ -1054,40 +1209,14 @@ surface_at (const PtScene *s,
 	face_viewer (f->n, wo);
 
 	/* colours and maps */
-	mesh_color (mesh, hit->tri, hit->u, hit->v, c);
-	for (k = 0; k < 3; k++)
-	{
-		f->base[k] = mat->base[k] * in->color[k] * c[k];
-		f->emission[k] = mat->emission[k];
-	}
-	f->metallic = mat->metallic;
-	f->roughness = mat->roughness;
-	if (mat->tex[LRG_MATERIAL_SLOT_ALBEDO] != NULL)
-	{
-		_lrg_pt_tex_sample (mat->tex[LRG_MATERIAL_SLOT_ALBEDO], uv[0], uv[1], TRUE, c);
-		for (k = 0; k < 3; k++)
-			f->base[k] *= c[k];
-	}
-	if (mat->tex[LRG_MATERIAL_SLOT_METALLIC_GLOSS] != NULL)
-	{
-		_lrg_pt_tex_sample (mat->tex[LRG_MATERIAL_SLOT_METALLIC_GLOSS], uv[0], uv[1], FALSE, c);
-		f->metallic = c[0];
-		f->roughness = 1.0f - c[3];
-	}
-	if (mat->tex[LRG_MATERIAL_SLOT_ORM] != NULL)
-	{
-		_lrg_pt_tex_sample (mat->tex[LRG_MATERIAL_SLOT_ORM], uv[0], uv[1], FALSE, c);
-		f->roughness *= c[1];
-		f->metallic *= c[2];
-	}
+	surface_base (in, mat, hit->tri, hit->u, hit->v, f->base, &f->metallic, &f->roughness);
+	memcpy (f->emission, mat->emission, sizeof f->emission);
 	if (mat->tex[LRG_MATERIAL_SLOT_EMISSION] != NULL)
 	{
 		_lrg_pt_tex_sample (mat->tex[LRG_MATERIAL_SLOT_EMISSION], uv[0], uv[1], TRUE, c);
 		for (k = 0; k < 3; k++)
 			f->emission[k] *= c[k];
 	}
-	for (k = 0; k < 3; k++)
-		f->base[k] = CLAMP (f->base[k], 0.0f, 1.0f);
 }
 
 /* Shares the light out over the layers for the view direction @wo. */
@@ -2047,10 +2176,10 @@ path_try_light (Path          *p,
 {
 	PtRay    ray;
 	gfloat   f[3];
-	gfloat   tr[3];
+	gfloat   open[3];
+	gfloat   clear[3];
 	gfloat   follow;
 	gfloat   w;
-	gboolean through;
 	gint     k;
 
 	if (!(pdf > 0.0f))
@@ -2063,12 +2192,13 @@ path_try_light (Path          *p,
 	ray.time = p->ray.time;
 	ray.vis = LRG_PATH_TRACER_VISIBLE_SHADOW;
 	ray.salt = 0;
-	if (!shadow (p->s, &ray, t_max, path_in_water (p), tr, &through))
+	if (!shadow (p->s, &ray, t_max, path_in_water (p), open, clear))
 		return;
-	w = single || through ? 1.0f : power_weight (pdf, follow);
+	/* following the reflection finds the open part as well */
+	w = single ? 1.0f : power_weight (pdf, follow);
 	for (k = 0; k < 3; k++)
-		f[k] *= c[k] * tr[k];
-	path_add (p, f, w / pdf);
+		f[k] *= c[k] * (open[k] * w + clear[k]);
+	path_add (p, f, 1.0f / pdf);
 }
 
 static void
@@ -2206,8 +2336,12 @@ path_direct (Path          *p,
 				for (k = 0; k < 3; k++)
 					c[k] *= t[k];
 			}
+			bu = surface_cover (mat, in->mesh, e->tri, bu, bv);
+			for (k = 0; k < 3; k++)
+				c[k] *= bu;
 			path_try_light (p, sc, wo, wi, dist * (1.0f - 1e-4f) - 2.0f * f->eps,
-			                s->emit_pick[id] * d2 / (area * cosine), c, FALSE);
+			                s->emit_pick[id] * d2 / (area * cosine), c,
+			                (in->visibility & LRG_PATH_TRACER_VISIBLE_INDIRECT) == 0);
 		}
 	}
 
@@ -2454,6 +2588,8 @@ path_trace (Path  *p,
 	gfloat         tint_seen[3] = { 1.0f, 1.0f, 1.0f };
 	gboolean       seen = FALSE;
 	guint          clear_bounces = 0;
+	gboolean       last = FALSE;      /* only looks for light any more */
+	gfloat         gone = 0.0f;       /* way through the sides of water */
 	gint           k;
 
 	for (;;)
@@ -2471,6 +2607,9 @@ path_trace (Path  *p,
 		gboolean edge = FALSE;
 		gboolean floor_hit = FALSE;
 
+		/* numbers too large or broken: nothing to see there */
+		if (!isfinite (dot3 (p->ray.d, p->ray.d)) || !isfinite (p->ray.o[0] + p->ray.o[1] + p->ray.o[2]))
+			break;
 		p->ray.salt = hash32 (p->smp.seed ^ hash32 (p->smp.index * 0x9e3779b9u + p->smp.dim));
 		p->ray.vis = p->depth == 0 ? LRG_PATH_TRACER_VISIBLE_CAMERA : LRG_PATH_TRACER_VISIBLE_INDIRECT;
 		solid = intersect (s, &p->ray, PT_FAR, &hit);
@@ -2514,6 +2653,24 @@ path_trace (Path  *p,
 					}
 				}
 			}
+			else if (s->water->bounded)
+			{
+				gfloat enter;
+				gfloat out;
+				gfloat at[3];
+
+				if (_lrg_pt_water_sides (s->water, p->ray.o, p->ray.d, &enter, &out) && enter > 0.0f && enter < t)
+				{
+					for (k = 0; k < 3; k++)
+						at[k] = p->ray.o[k] + p->ray.d[k] * enter;
+					if (_lrg_pt_water_below (s->water, at))
+					{
+						t = enter;
+						water = FALSE;
+						edge = TRUE;
+					}
+				}
+			}
 		}
 		if (water || floor_hit || edge)
 			solid = FALSE;
@@ -2552,7 +2709,11 @@ path_trace (Path  *p,
 		{
 			for (k = 0; k < 3; k++)
 				p->ray.o[k] += p->ray.d[k] * (t + PT_EPS * MAX (t, 1.0f));
-			media_pop (p, MEDIUM_WATER);
+			gone += t;
+			if (path_in_water (p))
+				media_pop (p, MEDIUM_WATER);
+			else
+				media_push (p, MEDIUM_WATER, s->water->ior, s->water->sigma);
 			if (++clear_bounces > s->v.max_specular_bounces)
 				break;
 			continue;
@@ -2574,7 +2735,7 @@ path_trace (Path  *p,
 		}
 		aux->alpha = 1.0f;
 		if (p->depth == 0)
-			aux->depth = t;
+			aux->depth = gone + t;
 
 		if (water)
 		{
@@ -2669,10 +2830,14 @@ path_trace (Path  *p,
 					break;
 				continue;
 			}
+			if (last)
+				break;
 			sc.eta = media_outside (p, hit.inst);
 			sc.eta = f.front ? f.mat->ior / sc.eta : sc.eta / f.mat->ior;
 			sc.boost = glass_boost (f.mat, f.front, f.roughness, dot3 (f.n, wo));
 		}
+		else if (last)
+			break;
 		else
 			surface_layers (&f, wo);
 
@@ -2691,8 +2856,9 @@ path_trace (Path  *p,
 		p->depth++;
 		p->bounces++;
 		path_direct (p, &sc, wo);
-		if (p->bounces > s->v.max_bounces)
-			break;
+		/* the last direction is still followed, for the light that meets
+		 * it: path_direct() gave only its own share of that */
+		last = p->bounces > s->v.max_bounces;
 
 		if (sc.glass)
 		{
@@ -2822,7 +2988,11 @@ _lrg_pt_sample (const PtScene *s,
 		fwd[k] = va->target[k] + (vb->target[k] - va->target[k]) * t - pos[k];
 		up[k] = va->up[k] + (vb->up[k] - va->up[k]) * t;
 	}
-	normalize3 (fwd);
+	if (!(normalize3 (fwd) > 1e-20f))
+	{
+		fwd[0] = fwd[1] = 0.0f;
+		fwd[2] = -1.0f;
+	}
 	cross3 (fwd, up, right);
 	if (normalize3 (right) < 1e-6f)
 		onb (fwd, right, up);
@@ -2864,15 +3034,8 @@ _lrg_pt_sample (const PtScene *s,
 	}
 
 	/* a camera under water starts in it */
-	if (s->water != NULL)
-	{
-		const PtWater *w = s->water;
-
-		if (p.ray.o[1] < w->level - w->amplitude
-		    && (!w->bounded || (p.ray.o[0] > w->bounds[0] && p.ray.o[0] < w->bounds[2]
-		                        && p.ray.o[2] > w->bounds[1] && p.ray.o[2] < w->bounds[3])))
-			media_push (&p, MEDIUM_WATER, w->ior, w->sigma);
-	}
+	if (s->water != NULL && _lrg_pt_water_below (s->water, p.ray.o))
+		media_push (&p, MEDIUM_WATER, s->water->ior, s->water->sigma);
 
 	axis = dot3 (p.ray.d, fwd);
 	path_trace (&p, aux);
@@ -3042,6 +3205,12 @@ build_emitters (PtScene *s)
 	{
 		if (!(s->insts[i].flags & PT_INST_EMISSIVE))
 			continue;
+		/* the rest still glows, it is only not aimed at */
+		if (total + s->insts[i].mesh->n_tris > PT_EMIT_MAX)
+		{
+			s->insts[i].flags &= ~PT_INST_EMISSIVE;
+			continue;
+		}
 		s->insts[i].emit_first = (guint)total;
 		total += s->insts[i].mesh->n_tris;
 	}
