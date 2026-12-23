@@ -1,0 +1,9 @@
+# car-body.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Fine enough for clean highlights.
+shape: car-body.shape.yaml
+cell-size: 0.024
+smooth: 2

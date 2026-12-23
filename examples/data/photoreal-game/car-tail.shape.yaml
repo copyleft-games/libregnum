@@ -1,0 +1,8 @@
+# car-tail.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# 
+version: 1
+shape: {type: mirror, axis: z, children: [{type: ellipsoid, radii: [0.05, 0.10, 0.09], location: [-1.81, 0.72, 0.60]}]}

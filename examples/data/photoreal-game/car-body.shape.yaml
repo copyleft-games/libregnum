@@ -1,0 +1,28 @@
+# car-body.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A small old car, 3.8 m long, facing +X: its painted body.
+version: 1
+shape:
+  type: subtract
+  smooth: 0.012
+  children:
+    - type: union
+      smooth: 0.07
+      children:
+        - {type: box, name: hull, size: [3.72, 0.52, 1.58], round: 0.2, location: [0, 0.58, 0]}
+        - {type: box, name: hood, size: [1.45, 0.34, 1.38], round: 0.15, location: [1.02, 0.80, 0], rotation: [0, 0, -0.06]}
+        - {type: taper, axis: y, from: 0.92, to: 1.45, scale_from: 1.0, scale_to: 0.80, children: [{type: box, name: cabin, size: [2.25, 0.84, 1.50], round: 0.2, location: [-0.42, 1.04, 0]}]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: ellipsoid, name: front wing, radii: [0.62, 0.40, 0.17], location: [1.18, 0.56, 0.71]}
+            - {type: ellipsoid, name: rear wing, radii: [0.66, 0.42, 0.17], location: [-1.18, 0.56, 0.71]}
+            - {type: ellipsoid, name: mirror, radii: [0.05, 0.065, 0.09], location: [0.60, 1.02, 0.86]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: cylinder, name: front arch, radius: 0.385, height: 0.62, location: [1.18, 0.33, 0.82], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, name: rear arch, radius: 0.385, height: 0.62, location: [-1.18, 0.33, 0.82], rotation: [1.5708, 0, 0]}

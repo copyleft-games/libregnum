@@ -1,0 +1,13 @@
+# skin.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Skin; the colours are in the mesh.
+version: 1
+name: skin
+base_color: [1.0, 1.0, 1.0, 1.0]
+metallic: 0.0
+roughness: 0.48
+subsurface: 0.7
+subsurface_radius: 0.012

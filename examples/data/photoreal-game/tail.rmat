@@ -1,0 +1,13 @@
+# tail.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rear lights.
+version: 1
+name: tail
+base_color: [0.5, 0.02, 0.02, 1.0]
+metallic: 0.0
+roughness: 0.12
+emission_color: [1.0, 0.05, 0.03]
+emission_strength: 0.5

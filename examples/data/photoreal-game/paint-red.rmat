@@ -1,0 +1,13 @@
+# paint-red.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Car paint under a clear coat.
+version: 1
+name: paint-red
+base_color: [0.55, 0.045, 0.035, 1.0]
+metallic: 0.25
+roughness: 0.42
+clearcoat: 1.0
+clearcoat_roughness: 0.04

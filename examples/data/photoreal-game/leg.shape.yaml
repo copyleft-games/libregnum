@@ -1,0 +1,22 @@
+# leg.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A leg from the hip down, with a boot.
+version: 1
+shape:
+  type: union
+  color: [0.16, 0.16, 0.18]
+  children:
+    - type: union
+      smooth: 0.03
+      children:
+        - {type: round-cone, name: thigh, from: [0, 0, 0], to: [0.012, -0.43, 0], radius: 0.086, radius2: 0.062}
+        - {type: round-cone, name: shin, from: [0.012, -0.43, 0], to: [-0.012, -0.80, 0], radius: 0.064, radius2: 0.052}
+    - type: union
+      smooth: 0.03
+      color: [0.23, 0.13, 0.08]
+      children:
+        - {type: capsule, name: ankle, from: [-0.012, -0.74, 0], to: [-0.012, -0.85, 0], radius: 0.056}
+        - {type: ellipsoid, name: boot, radii: [0.145, 0.052, 0.054], location: [0.055, -0.873, 0]}

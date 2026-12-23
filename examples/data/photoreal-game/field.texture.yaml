@@ -1,0 +1,17 @@
+# field.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The colours of earth and low grass on the ground (vertex colours).
+version: 1
+name: field
+seed: 31
+nodes:
+  - {id: here, type: position}
+  - {id: patches, type: fbm, params: {octaves: 5}, inputs: {position: here.position, scale: 0.35}}
+  - id: tone
+    type: ramp
+    params: {stops: [{at: 0.3, color: "#4c4a2b"}, {at: 0.5, color: "#56602f"}, {at: 0.7, color: "#697037"}]}
+    inputs: {t: patches.out}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.rgb, roughness: 0.95}}

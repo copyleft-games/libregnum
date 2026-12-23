@@ -1,0 +1,26 @@
+# rain.rparticles - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A shower: thin streaks in a box round the scene.
+version: 1
+name: Rain
+seed: 9
+prewarm: true
+duration: 1
+emitters:
+  - name: drops
+    max-particles: 3000
+    renderer:
+      kind: mesh
+      primitive: cube
+      mesh-scale: [0.003, 0.2, 0.003]
+      align: none
+      lit: false
+    modules:
+      - {type: spawn-rate, rate: 2600}
+      - {type: shape, shape: box, size: [30, 1, 22]}
+      - {type: velocity, direction: [0.08, -1, 0.03], speed: [8, 10]}
+      - {type: lifetime, lifetime: 0.85}
+      - {type: color, color: '#d8e0e858'}

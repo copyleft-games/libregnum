@@ -1,0 +1,28 @@
+# brick.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The workshop: old bricks, 2.4 x 2.4 m.
+version: 1
+name: bricks
+seed: 9
+plane_size: 2.4
+height_scale: 0.012
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: wall, type: bricks, params: {offset: 0.5}, inputs: {columns: 10, rows: 32, mortar: 0.12, bevel: 0.1}}
+  - {id: grain, type: fbm, params: {octaves: 6, seed: 2}, inputs: {position: here.position, scale: 14}}
+  - {id: soot, type: fbm, params: {octaves: 5, seed: 3}, inputs: {position: here.position, scale: 0.9}}
+  - id: tone
+    type: ramp
+    params: {stops: [{at: 0, color: "#6e3324"}, {at: 0.4, color: "#8f4a35"}, {at: 0.75, color: "#a35d42"}, {at: 1, color: "#7c4234"}]}
+    inputs: {t: wall.id}
+  - {id: clay, type: blend, params: {mode: overlay}, inputs: {a: tone.rgb, b: grain.out, t: 0.5}}
+  - {id: laid, type: blend, inputs: {a: "#8d877b", b: clay.out, t: wall.out}}
+  - {id: dirt, type: smoothstep, inputs: {edge0: 0.35, edge1: 0.75, x: soot.out}}
+  - {id: old, type: lerp, inputs: {a: 1.0, b: 0.6, t: dirt.out}}
+  - {id: skin, type: mul, inputs: {a: laid.out, b: old.out}}
+  - {id: bump, type: lerp, inputs: {a: wall.height, b: grain.out, t: 0.25}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.88, height: bump.out}}

@@ -1,0 +1,23 @@
+# card.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Cardboard of the boxes, 1 x 1 m.
+version: 1
+name: cardboard
+plane_size: 1
+height_scale: 0.002
+nodes:
+  - {id: here, type: position}
+  - {id: at, type: uv}
+  - {id: on, type: split, inputs: {in: at.uv}}
+  - {id: flute, type: stripes, inputs: {in: on.x, scale: 70, width: 0.5}}
+  - {id: stain, type: fbm, params: {octaves: 6}, inputs: {position: here.position, scale: 4}}
+  - {id: tone, type: ramp, params: {stops: [{at: 0.3, color: "#8b6a44"}, {at: 0.7, color: "#b08a5c"}]}, inputs: {t: stain.out}}
+  - {id: side, type: sub, inputs: {a: on.x, b: 0.5}}
+  - {id: off, type: abs, inputs: {in: side.out}}
+  - {id: tape, type: smoothstep, inputs: {edge0: 0.062, edge1: 0.058, x: off.out}}
+  - {id: skin, type: blend, inputs: {a: tone.rgb, b: "#a98352", t: tape.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.85, b: 0.3, t: tape.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: flute.height}}

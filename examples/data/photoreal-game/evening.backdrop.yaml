@@ -1,0 +1,14 @@
+# evening.backdrop.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A clearing evening sky over meadows; it also aims and tints the sun.
+sky: cloudy
+scenery: meadow
+time-of-day: 16.8
+sun-heading: 224.0
+seed: 11
+haze: 0.35
+image-width: 2048
+light: Sun

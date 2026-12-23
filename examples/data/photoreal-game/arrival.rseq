@@ -1,0 +1,91 @@
+# arrival.rseq - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Nine seconds: the car turns into the yard, Alex gets out.
+# The cameras are nodes of the level with their lenses and rigs.
+type: sequence
+version: 1
+name: arrival
+length: 9
+fps: 30
+bindings:
+  - {guid: car, name: vehicle}
+  - {guid: hero, name: player}
+  - {guid: road, name: Shot road}
+  - {guid: yard, name: Shot yard}
+  - {guid: talk, name: Shot talk}
+tracks:
+  - kind: camera-cut
+    name: Cuts
+    sections:
+      - {start: 0, camera: road}
+      - {start: 2.5, camera: yard}
+      - {start: 5.2, camera: talk}
+  - kind: transform
+    name: The car turns in and stops
+    binding: car
+    channels:
+      location.x:
+        - {time: 0, value: -1.6, tangent: user, in_tangent: 8, out_tangent: 8}
+        - {time: 1.5, value: 4.9, tangent: user, in_tangent: 3.4, out_tangent: 3.4}
+        - {time: 3.3, value: 7.6, tangent: user, in_tangent: 0, out_tangent: 0}
+      location.y:
+        - {time: 0, value: 0}
+      location.z:
+        - {time: 0, value: 1.8, tangent: user, in_tangent: 0, out_tangent: 0}
+        - {time: 1.5, value: 3.3, tangent: user, in_tangent: 2.2, out_tangent: 2.2}
+        - {time: 3.3, value: 6.4, tangent: user, in_tangent: 0, out_tangent: 0}
+      rotation.x:
+        - {time: 0, value: 0}
+      rotation.y:
+        - {time: 0, value: 0, tangent: user, in_tangent: 0, out_tangent: 0}
+        - {time: 1.5, value: -0.62, tangent: user, in_tangent: 0, out_tangent: 0}
+        - {time: 3.3, value: -0.42, tangent: user, in_tangent: 0, out_tangent: 0}
+      rotation.z:
+        - {time: 0, value: 0}
+  - kind: transform
+    name: Alex gets out and walks over
+    binding: hero
+    channels:
+      location.x:
+        - {time: 0, value: 7.6}
+        - {time: 4.6, value: 7.75}
+        - {time: 7.3, value: 9.25}
+      location.y:
+        - {time: 0, value: 0}
+      location.z:
+        - {time: 0, value: 6.4}
+        - {time: 4.6, value: 7.75}
+        - {time: 7.3, value: 8.75}
+      rotation.x:
+        - {time: 0, value: 0}
+      rotation.y:
+        - {time: 0, value: -0.58}
+      rotation.z:
+        - {time: 0, value: 0}
+  - kind: transform
+    name: Shot yard
+    binding: yard
+    channels:
+      location.x:
+        - {time: 0, value: 14.3}
+        - {time: 2.5, value: 14.3}
+        - {time: 5.2, value: 13.9}
+  - kind: property
+    name: From the block to the car
+    binding: yard
+    component: LrgFocusRig
+    property: pull
+    keys:
+      - {time: 2.5, value: 0}
+      - {time: 3.2, value: 0}
+      - {time: 4, value: 1}
+  - kind: event
+    name: Cues
+    events:
+      - {time: 4.4, name: step-out}
+      - {time: 5.6, name: wave}
+      - {time: 5.8, name: cutscene.subtitle, payload: "1.5|Sam|There you are. In this rain!"}
+      - {time: 7.4, name: cutscene.subtitle, payload: "1.5|Alex|I came to finish the head."}

@@ -1,0 +1,11 @@
+# roof.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Slate.
+version: 1
+name: roof
+base_color: [0.24, 0.25, 0.28, 1.0]
+metallic: 0.0
+roughness: 0.45

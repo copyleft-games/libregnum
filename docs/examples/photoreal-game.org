@@ -1,0 +1,89 @@
+#+title: Photoreal Game Example
+#+description: Walkthrough of examples/photoreal-game.c: a small third-person game with the photoreal preset, a live cutscene started by a trigger, a block to sculpt and path traced photos, all in one ordinary loop
+#+authors: Zach Podbielniak
+#+categories: libregnum examples rendering cutscene sculpt world3d
+#+created: 2026-12-23T12:00:00-05:00
+#+version: 1.0
+
+* Photoreal Game Example
+:PROPERTIES:
+:CUSTOM_ID: photoreal-game
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Examples > Photoreal Game
+#+end_quote
+
+=examples/photoreal-game.c= puts [[file:../modules/world3d/render-quality.org][photoreal rendering]], [[file:../guides/cutscenes.org][live cutscenes]], [[file:../modules/modelling/sculpt.org][sculpting]] and the [[file:../modules/lighting/path-tracer.org::#path-tracer-capture][path tracer]] into one small game. Walk to the red car, drive to the yard; at the gate a trigger of the level starts the cutscene, in that frame, with the car and the driver as they are. Rain, traffic, the sign in the wind and the boxes the car pushes over go on. Then you have the controls back and can carve the block of marble.
+
+[[file:images/photoreal-game.jpg]]
+
+Left to right, top to bottom: driving, the cutscene two seconds later, the boxes pushed over while the focus moves, Alex and Sam, the view on its way back to the player, the block after a few seconds of carving. Frames of the game, drawn with software OpenGL.
+
+** The files
+:PROPERTIES:
+:CUSTOM_ID: photoreal-game-files
+:END:
+Everything visible is a text file in =examples/data/photoreal-game=. There are no pictures and no models in it; the engine makes them while the level loads.
+
+| Files | What |
+|-------+------|
+| =lane.rlevel= | the place: road, wall, workshop, lights, bodies, the gate with its trigger and the cameras with their lenses and rigs. =render_quality: photoreal= is in its environment |
+| =car.rprefab=, =person.rprefab= | who and what moves, used five times |
+| =*.shape.yaml=, =*.mesh.yaml= | [[file:../modules/modelling/sdf-shape.org][shapes]] of the car, the people and the block |
+| =*.texture.yaml=, =*.rmat= | [[file:../modules/shading/procedural-texture.org][surfaces]]: wet asphalt, gravel, bricks; car paint, skin, marble |
+| =grass.rgroom=, =leaves.rgroom= | [[file:../modules/groom/index.org][grass and leaves]] |
+| =evening.backdrop.yaml=, =rain.rparticles= | sky with its sun, rain |
+| =arrival.rcutscene=, =arrival.rseq= | the cutscene |
+
+** The loop
+:PROPERTIES:
+:CUSTOM_ID: photoreal-game-loop
+:END:
+#+begin_src c
+lrg_cutscene_director_set_view_size (director, GetScreenWidth (), GetScreenHeight ());
+lrg_cutscene_director_update (director, delta);
+lrg_world3d_step (world, delta);
+lrg_world3d_renderer_render (renderer, world, NULL, NULL, GetScreenWidth (), GetScreenHeight ());
+lrg_cutscene_director_draw (director, GetScreenWidth (), GetScreenHeight ());
+#+end_src
+
+- =lrg_cutscene_director_set_renderer()=, once, gives cutscenes their lenses and clean cuts.
+- The roles "player" and "vehicle" say who is in the cutscene. The car goes over from the speed it has to the path of the sequence (=mark: blend=).
+- The view of the player follows Alex or the car all the time, also in the cutscene, so the way back ends where it belongs.
+- Legs, arms and wheels turn with the way their owner went since the last frame. It does not matter who moved him.
+- =carve()= is a ray from the camera to =lrg_sculpt_component_begin_stroke()= and =_continue_stroke()=; the shadow, the reflection in the puddles and the next photo have the new shape.
+- =take_photo()= is =lrg_path_tracer_capture_async()=. =lrg_path_tracer_follow_renderer()=, once, gives photos the exposure and the film curve of the frame.
+
+** Running it
+:PROPERTIES:
+:CUSTOM_ID: photoreal-game-run
+:END:
+#+begin_src sh
+cd examples && make
+./build/release/examples/photoreal-game
+./build/release/examples/photoreal-game --quality high --size 1080
+../build-aux/xrun.sh ./build/release/examples/photoreal-game --demo /tmp/frames --size 540 --from 5 --to 9 --photo 8
+#+end_src
+
+Keys: W A S D walk and drive, the mouse looks, E gets in and out, the left button near the block carves, Z takes a stroke back, P takes a photo, Space skips the cutscene, 1 to 6 choose the quality, Esc quits.
+
+| Option | Meaning |
+|--------+---------|
+| =--demo DIR= | plays by itself with the same controls and saves frames; =--from=, =--to=, =--every= choose which |
+| =--photo S= | takes a path traced photo at that second of the demo; =--samples= paths per pixel |
+| =-q=, =--quality= | overrules the level: a level's name or YAML |
+| =-s=, =--size= | lines of the picture |
+
+** What to expect
+:PROPERTIES:
+:CUSTOM_ID: photoreal-game-limits
+:END:
+- Loading takes about a minute on 16 cores: the sky and the grass are made anew at every start. A finished game would ship them as pictures and meshes.
+- Light, wet surfaces, lenses and motion are convincing. The people are not: they are smooth shapes with stiff limbs and no hair, cloth folds or faces that move. Photoreal people need scanned or carefully made models.
+- The far landscape is a painted sky; past the hedges the field is one flat plane.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:cutscene-demo.org][Cutscene Demo]], [[file:realtime-showcase.org][Realtime Showcase]], [[file:studio-duck.org][Studio Duck]]

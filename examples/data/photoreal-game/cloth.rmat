@@ -1,0 +1,13 @@
+# cloth.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Clothes; the colours are in the mesh.
+version: 1
+name: cloth
+base_color: [1.0, 1.0, 1.0, 1.0]
+metallic: 0.0
+roughness: 0.92
+sheen: 0.06
+sheen_roughness: 0.5

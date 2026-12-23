@@ -1,0 +1,34 @@
+# person.rprefab - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Somebody in a coat; arms and legs swing about their local Z.
+type: prefab
+name: person
+nodes:
+  - name: Person
+    guid: 9e000000-0000-4000-8000-000000000200
+    children:
+      - name: Coat
+        guid: 9e000000-0000-4000-8000-000000000201
+        visual: {kind: mesh_asset, asset: coat.mesh.yaml, material: cloth.rmat}
+      - name: Head
+        guid: 9e000000-0000-4000-8000-000000000202
+        visual: {kind: mesh_asset, asset: head.mesh.yaml, material: skin.rmat}
+      - name: Leg left
+        guid: 9e000000-0000-4000-8000-000000000203
+        transform: {location: [0, 0.915, -0.095]}
+        visual: {kind: mesh_asset, asset: leg.mesh.yaml, material: cloth.rmat}
+      - name: Leg right
+        guid: 9e000000-0000-4000-8000-000000000204
+        transform: {location: [0, 0.915, 0.095]}
+        visual: {kind: mesh_asset, asset: leg.mesh.yaml, material: cloth.rmat}
+      - name: Arm left
+        guid: 9e000000-0000-4000-8000-000000000205
+        transform: {location: [-0.01, 1.415, -0.215]}
+        visual: {kind: mesh_asset, asset: arm.mesh.yaml, material: cloth.rmat}
+      - name: Arm right
+        guid: 9e000000-0000-4000-8000-000000000206
+        transform: {location: [-0.01, 1.415, 0.215]}
+        visual: {kind: mesh_asset, asset: arm.mesh.yaml, material: cloth.rmat}

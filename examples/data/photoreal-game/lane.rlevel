@@ -1,0 +1,439 @@
+# lane.rlevel - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A lane after a shower, a yard with a workshop, two
+# people, traffic, and the cameras. Shapes, textures, grass and sky are made
+# from the files beside this one while it loads.
+type: level
+name: photoreal-game
+default_view: 3d
+store_prefab_instances: reference
+environment:
+  sky: {source: equirect, path: evening.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  fog: {enabled: true, type: exponential, color: [0.66, 0.68, 0.70, 0.75], density: 0.0045}
+  # this is all it takes; lrg_world3d_renderer_set_quality() overrules it
+  render_quality: {level: photoreal, exposure_compensation: 0.2}
+nodes:
+  # evening.backdrop.yaml gives it its direction and colour
+  - name: Sun
+    guid: 9e000000-0000-4000-8000-000000000001
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Rain
+    guid: 9e000000-0000-4000-8000-000000000002
+    transform: {location: [4, 7.2, 5]}
+    components:
+      - {type: particles, props: {asset-path: rain.rparticles}}
+  # --- the ground
+  - name: Field
+    guid: 9e000000-0000-4000-8000-000000000003
+    transform: {location: [0, -0.22, 0]}
+    visual: {kind: primitive, primitive: cube, material: meadow.rmat, params: {size_x: 400, size_y: 0.2, size_z: 400}}
+  - name: Ground
+    guid: 9e000000-0000-4000-8000-000000000004
+    transform: {location: [0, -0.5, 0]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [200, 0.5, 200]}]}
+  - name: Road 1
+    guid: 9e000000-0000-4000-8000-000000000005
+    transform: {location: [-44, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 2
+    guid: 9e000000-0000-4000-8000-000000000006
+    transform: {location: [-36, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 3
+    guid: 9e000000-0000-4000-8000-000000000007
+    transform: {location: [-28, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 4
+    guid: 9e000000-0000-4000-8000-000000000008
+    transform: {location: [-20, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 5
+    guid: 9e000000-0000-4000-8000-000000000009
+    transform: {location: [-12, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 6
+    guid: 9e000000-0000-4000-8000-00000000000a
+    transform: {location: [-4, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 7
+    guid: 9e000000-0000-4000-8000-00000000000b
+    transform: {location: [4, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 8
+    guid: 9e000000-0000-4000-8000-00000000000c
+    transform: {location: [12, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 9
+    guid: 9e000000-0000-4000-8000-00000000000d
+    transform: {location: [20, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 10
+    guid: 9e000000-0000-4000-8000-00000000000e
+    transform: {location: [28, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 11
+    guid: 9e000000-0000-4000-8000-00000000000f
+    transform: {location: [36, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 12
+    guid: 9e000000-0000-4000-8000-000000000010
+    transform: {location: [44, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 13
+    guid: 9e000000-0000-4000-8000-000000000011
+    transform: {location: [52, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Road 14
+    guid: 9e000000-0000-4000-8000-000000000012
+    transform: {location: [60, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+  - name: Yard 1
+    guid: 9e000000-0000-4000-8000-000000000013
+    transform: {location: [4.3, -0.105, 5.6]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 2
+    guid: 9e000000-0000-4000-8000-000000000014
+    transform: {location: [4.3, -0.105, 8.8]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 3
+    guid: 9e000000-0000-4000-8000-000000000015
+    transform: {location: [4.3, -0.105, 12]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 4
+    guid: 9e000000-0000-4000-8000-000000000016
+    transform: {location: [8.9, -0.105, 5.6]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 5
+    guid: 9e000000-0000-4000-8000-000000000017
+    transform: {location: [8.9, -0.105, 8.8]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 6
+    guid: 9e000000-0000-4000-8000-000000000018
+    transform: {location: [8.9, -0.105, 12]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 7
+    guid: 9e000000-0000-4000-8000-000000000019
+    transform: {location: [13.5, -0.105, 5.6]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 8
+    guid: 9e000000-0000-4000-8000-00000000001a
+    transform: {location: [13.5, -0.105, 8.8]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 9
+    guid: 9e000000-0000-4000-8000-00000000001b
+    transform: {location: [13.5, -0.105, 12]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 10
+    guid: 9e000000-0000-4000-8000-00000000001c
+    transform: {location: [18.1, -0.105, 5.6]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 11
+    guid: 9e000000-0000-4000-8000-00000000001d
+    transform: {location: [18.1, -0.105, 8.8]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Yard 12
+    guid: 9e000000-0000-4000-8000-00000000001e
+    transform: {location: [18.1, -0.105, 12]}
+    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+  - name: Verge west
+    guid: 9e000000-0000-4000-8000-00000000001f
+    transform: {location: [-21, -0.38, 6.55]}
+    visual: {kind: mesh_asset, asset: verge.mesh.yaml, material: field.rmat}
+    components:
+      - {type: groom3d, props: {groom: grass.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+  - name: Verge east
+    guid: 9e000000-0000-4000-8000-000000000020
+    transform: {location: [43.5, -0.38, 6.55]}
+    visual: {kind: mesh_asset, asset: verge.mesh.yaml, material: field.rmat}
+    components:
+      - {type: groom3d, props: {groom: grass.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+  - name: Verge north
+    guid: 9e000000-0000-4000-8000-000000000021
+    transform: {location: [2, -0.38, -6.55]}
+    visual: {kind: mesh_asset, asset: verge.mesh.yaml, material: field.rmat}
+    components:
+      - {type: groom3d, props: {groom: grass.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+  # --- the far side of the road
+  - name: Wall 1
+    guid: 9e000000-0000-4000-8000-000000000022
+    transform: {location: [-22, 0.5, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 2
+    guid: 9e000000-0000-4000-8000-000000000023
+    transform: {location: [-18, 0.52, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 3
+    guid: 9e000000-0000-4000-8000-000000000024
+    transform: {location: [-14, 0.5, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 4
+    guid: 9e000000-0000-4000-8000-000000000025
+    transform: {location: [-10, 0.52, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 5
+    guid: 9e000000-0000-4000-8000-000000000026
+    transform: {location: [-6, 0.5, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 6
+    guid: 9e000000-0000-4000-8000-000000000027
+    transform: {location: [-2, 0.52, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 7
+    guid: 9e000000-0000-4000-8000-000000000028
+    transform: {location: [2, 0.5, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 8
+    guid: 9e000000-0000-4000-8000-000000000029
+    transform: {location: [6, 0.52, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 9
+    guid: 9e000000-0000-4000-8000-00000000002a
+    transform: {location: [10, 0.5, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 10
+    guid: 9e000000-0000-4000-8000-00000000002b
+    transform: {location: [14, 0.52, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 11
+    guid: 9e000000-0000-4000-8000-00000000002c
+    transform: {location: [18, 0.5, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Wall 12
+    guid: 9e000000-0000-4000-8000-00000000002d
+    transform: {location: [22, 0.52, -6.6]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 4, size_y: 1.05, size_z: 0.42}}
+  - name: Hedge 1
+    guid: 9e000000-0000-4000-8000-00000000002e
+    transform: {location: [-11, 0.9, -8.6]}
+    visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
+    components:
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+  - name: Hedge 2
+    guid: 9e000000-0000-4000-8000-00000000002f
+    transform: {location: [-2.2, 0.9, -8.6]}
+    visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
+    components:
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+  - name: Hedge 3
+    guid: 9e000000-0000-4000-8000-000000000030
+    transform: {location: [6.6, 0.9, -8.6]}
+    visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
+    components:
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+  - name: Hedge 4
+    guid: 9e000000-0000-4000-8000-000000000031
+    transform: {location: [-32, 0.9, 19.5]}
+    visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
+    components:
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+  - name: Hedge 5
+    guid: 9e000000-0000-4000-8000-000000000032
+    transform: {location: [-23.2, 0.9, 19.5]}
+    visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
+    components:
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+  - name: Hedge 6
+    guid: 9e000000-0000-4000-8000-000000000033
+    transform: {location: [-14.4, 0.9, 19.5]}
+    visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
+    components:
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+  - name: Hedge 7
+    guid: 9e000000-0000-4000-8000-000000000034
+    transform: {location: [-5.6, 0.9, 19.5]}
+    visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
+    components:
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+  # --- the workshop
+  - name: Workshop wall 1
+    guid: 9e000000-0000-4000-8000-000000000035
+    transform: {location: [3.2, 1.2, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop wall 2
+    guid: 9e000000-0000-4000-8000-000000000036
+    transform: {location: [5.6, 1.2, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop wall 3
+    guid: 9e000000-0000-4000-8000-000000000037
+    transform: {location: [12.8, 1.2, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop wall 4
+    guid: 9e000000-0000-4000-8000-000000000038
+    transform: {location: [15.2, 1.2, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop wall 5
+    guid: 9e000000-0000-4000-8000-000000000039
+    transform: {location: [17.6, 1.2, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop upper wall 1
+    guid: 9e000000-0000-4000-8000-00000000003a
+    transform: {location: [3.2, 3.6, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop upper wall 2
+    guid: 9e000000-0000-4000-8000-00000000003b
+    transform: {location: [5.6, 3.6, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop upper wall 3
+    guid: 9e000000-0000-4000-8000-00000000003c
+    transform: {location: [8, 3.6, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop upper wall 4
+    guid: 9e000000-0000-4000-8000-00000000003d
+    transform: {location: [10.4, 3.6, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop upper wall 5
+    guid: 9e000000-0000-4000-8000-00000000003e
+    transform: {location: [12.8, 3.6, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop upper wall 6
+    guid: 9e000000-0000-4000-8000-00000000003f
+    transform: {location: [15.2, 3.6, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Workshop upper wall 7
+    guid: 9e000000-0000-4000-8000-000000000040
+    transform: {location: [17.6, 3.6, 14.2]}
+    visual: {kind: primitive, primitive: cube, material: brick.texture.yaml, params: {size_x: 2.4, size_y: 2.4, size_z: 0.3}}
+  - name: Door left
+    guid: 9e000000-0000-4000-8000-000000000041
+    transform: {location: [7.99, 1.2, 14.22]}
+    visual: {kind: primitive, primitive: cube, material: planks.texture.yaml, params: {size_x: 2.36, size_y: 2.4, size_z: 0.1}}
+  - name: Door right
+    guid: 9e000000-0000-4000-8000-000000000042
+    transform: {location: [10.41, 1.2, 14.22]}
+    visual: {kind: primitive, primitive: cube, material: planks.texture.yaml, params: {size_x: 2.36, size_y: 2.4, size_z: 0.1}}
+  - name: Roof
+    guid: 9e000000-0000-4000-8000-000000000043
+    transform: {location: [10.4, 5.15, 15.0], rotation: [-0.42, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: roof.rmat, params: {size_x: 17.6, size_y: 0.12, size_z: 3.4}}
+  - name: Lamp
+    guid: 9e000000-0000-4000-8000-000000000044
+    transform: {location: [9.2, 2.72, 13.85]}
+    visual: {kind: primitive, primitive: uv_sphere, material: bulb.rmat, params: {radius: 0.09}}
+  - name: Lamp light
+    guid: 9e000000-0000-4000-8000-000000000045
+    transform: {location: [9.2, 2.6, 13.55]}
+    visual: {kind: light, material: {color: [1.0, 0.74, 0.42, 1.0]}, params: {light_type: point, intensity: 1.1, range: 7.0}}
+  # the sign swings in the wind
+  - name: Sign arm
+    guid: 9e000000-0000-4000-8000-000000000046
+    transform: {location: [2.2, 2.75, 5.0]}
+    visual: {kind: primitive, primitive: cube, material: iron.rmat, params: {size_x: 0.05, size_y: 0.05, size_z: 1.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.02, 0.6]}]}
+  - name: Sign post
+    guid: 9e000000-0000-4000-8000-000000000047
+    transform: {location: [2.2, 1.45, 5.65]}
+    visual: {kind: primitive, primitive: cube, material: iron.rmat, params: {size_x: 0.09, size_y: 2.9, size_z: 0.09}}
+  - name: Sign
+    guid: 9e000000-0000-4000-8000-000000000048
+    transform: {location: [2.2, 2.38, 4.9]}
+    visual: {kind: primitive, primitive: cube, material: planks.texture.yaml, params: {size_x: 0.05, size_y: 0.6, size_z: 0.95}}
+    physics:
+      body: dynamic
+      mass: 9
+      angular_damping: 0.15
+      shapes: [{kind: box, half_extents: [0.025, 0.3, 0.47]}]
+      joints: [{kind: hinge, target: 9e000000-0000-4000-8000-000000000046, anchor: [0, 0.36, 0], axis: [0, 0, 1]}]
+  # boxes that nobody told about the car
+  - name: Box 1
+    guid: 9e000000-0000-4000-8000-000000000049
+    transform: {location: [8.25, 0.25, 5.15], rotation: [0, -0.3, 0]}
+    visual: {kind: primitive, primitive: cube, material: card.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.5}}
+    physics: {body: dynamic, mass: 4.75, friction: 0.6, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.25]}]}
+  - name: Box 2
+    guid: 9e000000-0000-4000-8000-00000000004a
+    transform: {location: [8.7, 0.21, 5.6], rotation: [0, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: card.texture.yaml, params: {size_x: 0.42, size_y: 0.42, size_z: 0.42}}
+    physics: {body: dynamic, mass: 3.22264, friction: 0.6, shapes: [{kind: box, half_extents: [0.21, 0.21, 0.21]}]}
+  - name: Box 3
+    guid: 9e000000-0000-4000-8000-00000000004b
+    transform: {location: [8.3, 0.69, 5.2], rotation: [0, 0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: card.texture.yaml, params: {size_x: 0.38, size_y: 0.38, size_z: 0.38}}
+    physics: {body: dynamic, mass: 2.64616, friction: 0.6, shapes: [{kind: box, half_extents: [0.19, 0.19, 0.19]}]}
+  - name: Box 4
+    guid: 9e000000-0000-4000-8000-00000000004c
+    transform: {location: [8.65, 0.57, 5.55], rotation: [0, 0.3, 0]}
+    visual: {kind: primitive, primitive: cube, material: card.texture.yaml, params: {size_x: 0.3, size_y: 0.3, size_z: 0.3}}
+    physics: {body: dynamic, mass: 1.81, friction: 0.6, shapes: [{kind: box, half_extents: [0.15, 0.15, 0.15]}]}
+  - name: Box 5
+    guid: 9e000000-0000-4000-8000-00000000004d
+    transform: {location: [8.32, 1.03, 5.22], rotation: [0, 0.5, 0]}
+    visual: {kind: primitive, primitive: cube, material: card.texture.yaml, params: {size_x: 0.3, size_y: 0.3, size_z: 0.3}}
+    physics: {body: dynamic, mass: 1.81, friction: 0.6, shapes: [{kind: box, half_extents: [0.15, 0.15, 0.15]}]}
+  # --- the block to carve
+  - name: Plinth
+    guid: 9e000000-0000-4000-8000-00000000004e
+    transform: {location: [12.2, 0.47, 8.4]}
+    visual: {kind: primitive, primitive: cube, material: stonewall.texture.yaml, params: {size_x: 0.62, size_y: 0.95, size_z: 0.62}}
+  - name: Block
+    guid: 9e000000-0000-4000-8000-00000000004f
+    transform: {location: [12.2, 0.93, 8.4], rotation: [0, 2.55, 0]}
+    visual: {kind: mesh_asset, asset: block.mesh.yaml, material: marble.rmat}
+    components:
+      - {type: sculpt3d}
+  # --- who and what moves
+  - name: Alex
+    guid: 9e000000-0000-4000-8000-000000000050
+    transform: {location: [-27, 0, 5.2], rotation: [0, 0, 0]}
+    prefab: {source: person.rprefab, storage: reference}
+  - name: Sam
+    guid: 9e000000-0000-4000-8000-000000000051
+    transform: {location: [10.2, 0, 9.5], rotation: [0, 2.48, 0]}
+    prefab: {source: person.rprefab, storage: reference}
+  - name: Car
+    guid: 9e000000-0000-4000-8000-000000000052
+    transform: {location: [-22, 0, 2.6], rotation: [0, 0, 0]}
+    prefab: {source: car.rprefab, storage: reference}
+  - name: Van
+    guid: 9e000000-0000-4000-8000-000000000053
+    transform: {location: [26, 0, -2], rotation: [0, 3.14159, 0]}
+    prefab: {source: car.rprefab, storage: reference}
+  - name: Coupe
+    guid: 9e000000-0000-4000-8000-000000000054
+    transform: {location: [44, 0, -2], rotation: [0, 3.14159, 0]}
+    prefab: {source: car.rprefab, storage: reference}
+  # --- the camera of the game, then those of arrival.rseq
+  - name: Camera
+    guid: 9e000000-0000-4000-8000-000000000055
+    transform: {location: [-32, 2, 7]}
+    visual: {kind: camera, params: {near: 0.1, far: 900, priority: 10}}
+    components:
+      - {type: physical-camera, props: {focal-length: 30, f-number: 5.6, shutter-angle: 180}}
+      - {type: focus-rig, props: {target: Alex, target-y: 1.4}}
+  - name: Shot road
+    guid: 9e000000-0000-4000-8000-000000000056
+    transform: {location: [9.6, 0.62, 2.3], rotation: [0, 1.45, 0]}
+    visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
+    components:
+      - {type: physical-camera, props: {focal-length: 38, f-number: 2.8, shutter-angle: 180}}
+      - {type: framing-rig, props: {target: Car, target-y: 0.75, screen-x: 0.1}}
+      - {type: focus-rig, props: {target: Car, target-y: 0.7}}
+      - {type: handheld-rig, props: {position-amount: 0.008, rotation-amount: 0.25}}
+  - name: Shot yard
+    guid: 9e000000-0000-4000-8000-000000000057
+    transform: {location: [14.2, 1.62, 10.7], rotation: [-0.07, 0.96, 0]}
+    visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
+    components:
+      - {type: physical-camera, props: {focal-length: 40, f-number: 2, shutter-angle: 180}}
+      - {type: focus-rig, props: {target: Block, target-y: 0.6, target-b: Car}}
+      - {type: handheld-rig, props: {position-amount: 0.006, rotation-amount: 0.2}}
+  - name: Shot talk
+    guid: 9e000000-0000-4000-8000-000000000058
+    transform: {location: [7.6, 1.62, 11.9], rotation: [0, -0.8, 0]}
+    visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
+    components:
+      - {type: physical-camera, props: {focal-length: 46, f-number: 2, shutter-angle: 180}}
+      - {type: framing-rig, props: {target: Alex, target-y: 1.45, screen-x: -0.42}}
+      - {type: focus-rig, props: {target: Alex, target-y: 1.65}}
+      - {type: handheld-rig, props: {position-amount: 0.006, rotation-amount: 0.2}}
+  # driving in here starts the cutscene, whatever else is going on
+  - name: Gate
+    guid: 9e000000-0000-4000-8000-000000000059
+    transform: {location: [-2, 1, 1.8]}
+    components:
+      - {type: trigger, props: {size-x: 2.0, size-y: 4.0, size-z: 5.0, filter-tag: player-car}}
+      - {type: cutscene, props: {cutscene-path: arrival.rcutscene, visitor-role: vehicle, once: true}}

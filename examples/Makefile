@@ -166,7 +166,7 @@ EXAMPLES += destruction-replication
 EXAMPLES += destruction-fire
 EXAMPLES += destruction-ai
 EXAMPLES += cinematic-render
-EXAMPLES += cutscene-demo
+EXAMPLES += cutscene-demo photoreal-game
 
 # Editor standalone (only built when BUILD_EDITOR_UI=1)
 ifeq ($(BUILD_EDITOR_UI),1)
@@ -292,6 +292,10 @@ $(EXAMPLES_BUILDDIR)/cinematic-render$(EXE_EXT): cinematic-render.c | $(EXAMPLES
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/cutscene-demo$(EXE_EXT): cutscene-demo.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/photoreal-game$(EXE_EXT): photoreal-game.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

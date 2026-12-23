@@ -1,0 +1,30 @@
+# planks.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Painted boards of the workshop door and the sign, 2 x 2 m.
+version: 1
+name: planks
+seed: 13
+plane_size: 2
+height_scale: 0.012
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: at, type: uv}
+  - {id: on, type: split, inputs: {in: at.uv}}
+  - {id: boards, type: stripes, inputs: {in: on.x, scale: 10, width: 0.94}}
+  - {id: stretch, type: transform, inputs: {position: here.position, scale: [6, 0.5, 1]}}
+  - {id: fibre, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: stretch.out, scale: 3}}
+  - {id: chips, type: fbm, params: {octaves: 7, seed: 5}, inputs: {position: here.position, scale: 2.4}}
+  - {id: bare, type: smoothstep, inputs: {edge0: 0.60, edge1: 0.64, x: chips.out}}
+  - {id: wood, type: blend, inputs: {a: "#5f5142", b: "#a08c70", t: fibre.out}}
+  - {id: tone, type: lerp, inputs: {a: 0.86, b: 1.05, t: boards.id}}
+  - {id: painted, type: mul, inputs: {a: "#35574f", b: tone.out}}
+  - {id: skin0, type: blend, inputs: {a: painted.out, b: wood.out, t: bare.out}}
+  - {id: gap, type: lerp, inputs: {a: 0.2, b: 1.0, t: boards.out}}
+  - {id: skin, type: mul, inputs: {a: skin0.out, b: gap.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.45, b: 0.85, t: bare.out}}
+  - {id: relief, type: lerp, inputs: {a: boards.out, b: fibre.out, t: 0.2}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: relief.out}}

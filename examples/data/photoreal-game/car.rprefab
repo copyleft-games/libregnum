@@ -1,0 +1,64 @@
+# car.rprefab - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A car; the wheels turn about their local Z.
+type: prefab
+name: car
+nodes:
+  - name: Car
+    guid: 9e000000-0000-4000-8000-000000000100
+    physics:
+      body: kinematic
+      friction: 0.4
+      shapes:
+        - {kind: box, half_extents: [1.88, 0.5, 0.80], offset: [0, 0.72, 0]}
+    children:
+      - name: Paint
+        guid: 9e000000-0000-4000-8000-000000000101
+        visual: {kind: mesh_asset, asset: car-body.mesh.yaml, material: paint-red.rmat}
+      - name: Glass
+        guid: 9e000000-0000-4000-8000-000000000102
+        visual: {kind: mesh_asset, asset: car-glass.mesh.yaml, material: glass.rmat}
+      - name: Trim
+        guid: 9e000000-0000-4000-8000-000000000103
+        visual: {kind: mesh_asset, asset: car-trim.mesh.yaml, material: trim.rmat}
+      - name: Headlights
+        guid: 9e000000-0000-4000-8000-000000000104
+        visual: {kind: mesh_asset, asset: car-lamps.shape.yaml, material: lamps.rmat}
+      - name: Rear lights
+        guid: 9e000000-0000-4000-8000-000000000105
+        visual: {kind: mesh_asset, asset: car-tail.shape.yaml, material: tail.rmat}
+      - name: Wheel 1
+        guid: 9e000000-0000-4000-8000-000000000110
+        transform: {location: [1.18, 0.325, 0.7]}
+        visual: {kind: mesh_asset, asset: tyre.shape.yaml, material: trim.rmat}
+        children:
+          - name: Rim
+            guid: 9e000000-0000-4000-8000-000000000111
+            visual: {kind: mesh_asset, asset: rim.shape.yaml, material: alloy.rmat}
+      - name: Wheel 2
+        guid: 9e000000-0000-4000-8000-000000000114
+        transform: {location: [1.18, 0.325, -0.7]}
+        visual: {kind: mesh_asset, asset: tyre.shape.yaml, material: trim.rmat}
+        children:
+          - name: Rim
+            guid: 9e000000-0000-4000-8000-000000000115
+            visual: {kind: mesh_asset, asset: rim.shape.yaml, material: alloy.rmat}
+      - name: Wheel 3
+        guid: 9e000000-0000-4000-8000-000000000118
+        transform: {location: [-1.18, 0.325, 0.7]}
+        visual: {kind: mesh_asset, asset: tyre.shape.yaml, material: trim.rmat}
+        children:
+          - name: Rim
+            guid: 9e000000-0000-4000-8000-000000000119
+            visual: {kind: mesh_asset, asset: rim.shape.yaml, material: alloy.rmat}
+      - name: Wheel 4
+        guid: 9e000000-0000-4000-8000-00000000011c
+        transform: {location: [-1.18, 0.325, -0.7]}
+        visual: {kind: mesh_asset, asset: tyre.shape.yaml, material: trim.rmat}
+        children:
+          - name: Rim
+            guid: 9e000000-0000-4000-8000-00000000011d
+            visual: {kind: mesh_asset, asset: rim.shape.yaml, material: alloy.rmat}

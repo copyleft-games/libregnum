@@ -1,0 +1,49 @@
+# road.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Wet asphalt, 8 x 8 m: stones, wear, puddles that lie flat and shine, and the
+# white lines.
+version: 1
+name: wet road
+seed: 5
+plane_size: 8
+height_scale: 0.006
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: at, type: uv}
+  - {id: on, type: split, inputs: {in: at.uv}}
+  - {id: stones, type: cellular, params: {seed: 2}, inputs: {position: here.position, scale: 55}}
+  - {id: grit, type: fbm, params: {octaves: 5, seed: 4}, inputs: {position: here.position, scale: 9}}
+  - {id: wear, type: fbm, params: {octaves: 5, seed: 8}, inputs: {position: here.position, scale: 0.7}}
+  # puddles: the low ground of a slow noise, with a soft damp rim
+  - {id: low, type: fbm, params: {octaves: 4, seed: 11}, inputs: {position: here.position, scale: 0.45}}
+  - {id: puddle, type: smoothstep, inputs: {edge0: 0.53, edge1: 0.57, x: low.out}}
+  - {id: damp, type: smoothstep, inputs: {edge0: 0.40, edge1: 0.55, x: low.out}}
+  - id: tone
+    type: ramp
+    params: {stops: [{at: 0.0, color: "#3b3b3d"}, {at: 0.35, color: "#555454"}, {at: 0.8, color: "#77746f"}]}
+    inputs: {t: mix.out}
+  - {id: mix, type: lerp, inputs: {a: stones.id, b: wear.out, t: 0.5}}
+  - {id: wet, type: lerp, inputs: {a: 1.0, b: 0.55, t: damp.out}}
+  - {id: dark, type: mul, inputs: {a: tone.rgb, b: wet.out}}
+  # lines: at the edges, and dashes in the middle
+  - {id: side, type: sub, inputs: {a: on.y, b: 0.5}}
+  - {id: off, type: abs, inputs: {in: side.out}}
+  - {id: to_edge, type: sub, inputs: {a: off.out, b: 0.44}}
+  - {id: edge_off, type: abs, inputs: {in: to_edge.out}}
+  - {id: edge, type: smoothstep, inputs: {edge0: 0.0085, edge1: 0.0065, x: edge_off.out}}
+  - {id: middle, type: smoothstep, inputs: {edge0: 0.0085, edge1: 0.0065, x: off.out}}
+  - {id: dash, type: stripes, inputs: {in: on.x, scale: 2, width: 0.45}}
+  - {id: dashes, type: mul, inputs: {a: middle.out, b: dash.out}}
+  - {id: line, type: max, inputs: {a: edge.out, b: dashes.out}}
+  - {id: worn, type: smoothstep, inputs: {edge0: 0.66, edge1: 0.48, x: grit.out}}
+  - {id: paint, type: mul, inputs: {a: line.out, b: worn.out}}
+  - {id: skin, type: blend, inputs: {a: dark.out, b: "#b9b6ab", t: paint.out}}
+  - {id: rough0, type: lerp, inputs: {a: 0.82, b: 0.42, t: damp.out}}
+  - {id: rough, type: lerp, inputs: {a: rough0.out, b: 0.05, t: puddle.out}}
+  - {id: bump, type: lerp, inputs: {a: stones.f1, b: grit.out, t: 0.3}}
+  - {id: height, type: lerp, inputs: {a: bump.out, b: 0.5, t: puddle.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: height.out}}

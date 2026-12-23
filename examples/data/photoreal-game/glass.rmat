@@ -1,0 +1,12 @@
+# glass.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The dark windows of the cars.
+version: 1
+name: glass
+base_color: [0.045, 0.055, 0.055, 1.0]
+metallic: 0.0
+roughness: 0.03
+ior: 1.6

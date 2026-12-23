@@ -1,0 +1,862 @@
+/* photoreal-game.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * A small third-person game with photoreal rendering, live cutscenes and a
+ * sculpture you carve while you play.
+ *
+ * Everything you see is a file in examples/data/photoreal-game: the level
+ * names shapes, textures, grass, a sky and "render_quality: photoreal", and
+ * the engine makes them while it loads.  This program is an ordinary game
+ * loop: read the controls, update the cutscene director, step the world,
+ * draw it.  There is no editor, no studio mode and no step before it.
+ *
+ * Walk to the red car, get in and drive to the yard.  At the gate a trigger
+ * of the level starts the cutscene, in that frame and with the car and the
+ * driver as they are: rain, traffic, the sign in the wind and the boxes the
+ * car knocks over go on.  Then you have the controls back, on foot, and can
+ * carve the marble block.
+ *
+ *   W A S D  walk, drive     mouse  look (left button near the block: carve)
+ *   E  get in or out         Z  undo a stroke     Space  skip the cutscene
+ *   P  path traced photo of this moment, made while the game goes on
+ *   1 .. 6  quality: off, low, medium, high, ultra, photoreal     Esc  quit
+ */
+
+#include <libregnum.h>
+#include <graylib.h>
+#include <raylib.h>
+#include <rlgl.h>
+#include <math.h>
+#include <string.h>
+
+static const gchar *license_text =
+	"photoreal-game - photoreal rendering, cutscenes and sculpting in a game\n"
+	"Copyright (C) 2026  Zach Podbielniak\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
+/* What the player wants in this frame. */
+typedef struct
+{
+	gfloat   ahead;       /* -1 .. 1 */
+	gfloat   aside;
+	gfloat   look[2];     /* radians */
+	gboolean use;
+	gboolean photo;
+	gboolean undo;
+	gboolean carve;
+	gfloat   aim[3];      /* where to carve: a point in the world */
+} Controls;
+
+/* Somebody or something whose limbs or wheels turn with the way it goes. */
+typedef struct
+{
+	LrgEntity3D *entity;
+	LrgEntity3D *part[4];
+	gfloat       last[3];
+	gfloat       way;
+	gfloat       stride;   /* 0 stands .. 1 walks */
+	gfloat       wave;     /* seconds left */
+} Mover;
+
+typedef struct
+{
+	LrgWorld3D          *world;
+	LrgWorld3DRenderer  *renderer;
+	LrgCutsceneDirector *director;
+	LrgPathTracer       *tracer;
+	LrgSculptComponent  *clay;
+	LrgEntity3D         *camera;
+	LrgEntity3D         *block;
+	LrgEntity3D         *sign;
+	Mover                alex, sam;
+	Mover                car, van, coupe;
+	gboolean             driving;
+	gfloat               speed;
+	gfloat               yaw, pitch;   /* of the view */
+	gfloat               time;
+	gboolean             carving;
+	gfloat               at_block;     /* seconds the view stays there */
+	gchar               *photo_file;   /* of the next photo */
+	const gchar         *news;
+} Game;
+
+/* ==========================================================================
+ * Small things
+ * ========================================================================== */
+
+/* Everything here faces +X at a heading of 0. */
+static gfloat
+heading_of (LrgEntity3D *entity)
+{
+	gfloat turn[3];
+
+	lrg_entity3d_get_rotation_euler (entity, turn);
+	return turn[1];
+}
+
+static void
+place (LrgEntity3D  *entity,
+       const gfloat *at,
+       gfloat        heading)
+{
+	const gfloat turn[3] = { 0.0f, heading, 0.0f };
+
+	lrg_entity3d_set_position (entity, at);
+	lrg_entity3d_set_rotation_euler (entity, turn);
+}
+
+static gfloat
+turn_towards (gfloat from,
+              gfloat to,
+              gfloat share)
+{
+	return from + remainderf (to - from, 2.0f * (gfloat) G_PI) * share;
+}
+
+static gfloat
+distance (const gfloat *a,
+          const gfloat *b)
+{
+	return hypotf (a[0] - b[0], a[2] - b[2]);
+}
+
+static void
+mover_init (Game                *game,
+            Mover               *m,
+            const gchar         *name,
+            const gchar *const  *parts)
+{
+	guint i;
+
+	m->entity = lrg_world3d_find_by_name (game->world, name);
+	if (m->entity == NULL)
+		g_error ("photoreal-game: the level has no \"%s\"", name);
+	lrg_entity3d_get_position (m->entity, m->last);
+	for (i = 0; i < 4; i++)
+		m->part[i] = lrg_entity3d_find_child (m->entity, parts[i], FALSE);
+}
+
+/* Arms and legs or wheels follow from the way since the last frame, whoever
+ * moved it: the player, a cutscene, traffic. */
+static void
+mover_update (Mover    *m,
+              gboolean  wheels,
+              gfloat    delta)
+{
+	gfloat at[3], way, h = heading_of (m->entity);
+	gfloat turn[3] = { 0.0f, 0.0f, 0.0f };
+	guint  i;
+
+	lrg_entity3d_get_position (m->entity, at);
+	way = (at[0] - m->last[0]) * cosf (h) - (at[2] - m->last[2]) * sinf (h);
+	memcpy (m->last, at, sizeof at);
+	if (fabsf (way) > 3.0f)
+		return;   /* it was put somewhere else */
+	m->way += way;
+	m->stride += (MIN (fabsf (way) / MAX (delta, 1e-4f) / 1.4f, 1.0f) - m->stride) * MIN (delta * 10.0f, 1.0f);
+	m->wave = MAX (m->wave - delta, 0.0f);
+	for (i = 0; i < 4; i++)
+	{
+		gfloat swing = sinf (m->way * 4.2f) * m->stride;
+
+		if (wheels)
+			turn[2] = -m->way / 0.325f;
+		else if (i < 2)
+			turn[2] = (i == 0 ? 0.55f : -0.55f) * swing;
+		else
+			turn[2] = (i == 2 ? -0.42f : 0.42f) * swing + 0.06f;
+		if (!wheels && i == 3 && m->wave > 0.0f)
+			turn[2] += MIN (MIN (m->wave, 1.6f - m->wave) * 5.0f, 1.0f) * (2.3f + 0.25f * sinf (m->wave * 12.0f));
+		lrg_entity3d_set_rotation_euler (m->part[i], turn);
+	}
+}
+
+/* ==========================================================================
+ * The player
+ * ========================================================================== */
+
+static void
+get_in_or_out (Game *game)
+{
+	gfloat a[3], c[3], h = heading_of (game->car.entity);
+
+	lrg_entity3d_get_position (game->alex.entity, a);
+	lrg_entity3d_get_position (game->car.entity, c);
+	if (!game->driving && distance (a, c) > 2.8f)
+		return;
+	game->driving = !game->driving;
+	game->speed = 0.0f;
+	lrg_entity3d_set_visible (game->alex.entity, !game->driving);
+	g_print ("%6.2f s  %s the car\n", (gdouble) game->time, game->driving ? "into" : "out of");
+	if (!game->driving)
+	{
+		/* out on the left */
+		const gfloat door[3] = { c[0] + 1.25f * sinf (h), 0.0f, c[2] + 1.25f * cosf (h) };
+
+		place (game->alex.entity, door, h);
+	}
+}
+
+static void
+drive (Game     *game,
+       Controls *in,
+       gfloat    delta)
+{
+	gfloat at[3], h = heading_of (game->car.entity);
+
+	game->speed += (in->ahead * 5.5f - game->speed * 0.45f) * delta;
+	h -= in->aside * CLAMP (game->speed * 0.16f, -0.9f, 0.9f) * delta;
+	lrg_entity3d_get_position (game->car.entity, at);
+	at[0] += cosf (h) * game->speed * delta;
+	at[2] -= sinf (h) * game->speed * delta;
+	place (game->car.entity, at, h);
+	place (game->alex.entity, at, h);
+	game->yaw = turn_towards (game->yaw, h, MIN (2.5f * delta, 1.0f));
+}
+
+static void
+walk (Game     *game,
+      Controls *in,
+      gfloat    delta)
+{
+	gfloat at[3], dx, dz, c = cosf (game->yaw), s = sinf (game->yaw);
+
+	if (in->ahead == 0.0f && in->aside == 0.0f)
+		return;
+	dx = c * in->ahead + s * in->aside;
+	dz = -s * in->ahead + c * in->aside;
+	lrg_entity3d_get_position (game->alex.entity, at);
+	at[0] += dx * 2.4f * delta;
+	at[2] += dz * 2.4f * delta;
+	place (game->alex.entity, at, turn_towards (heading_of (game->alex.entity), atan2f (-dz, dx), MIN (9.0f * delta, 1.0f)));
+}
+
+/* A brush at the point under the cursor.  The clay keeps every stroke for
+ * undo, and could send it to other players. */
+static void
+carve (Game     *game,
+       Controls *in)
+{
+	gfloat eye[3], way[3];
+	guint  i;
+
+	if (in->undo)
+		lrg_sculpt_component_undo (game->clay);
+	if (!in->carve)
+	{
+		if (game->carving)
+			lrg_sculpt_component_end_stroke (game->clay);
+		game->carving = FALSE;
+		return;
+	}
+	lrg_entity3d_get_position (game->camera, eye);
+	for (i = 0; i < 3; i++)
+		way[i] = in->aim[i] - eye[i];
+	if (game->carving)
+		lrg_sculpt_component_continue_stroke (game->clay, eye, way, 1.0f);
+	else
+		game->carving = lrg_sculpt_component_begin_stroke (game->clay, eye, way, 1.0f);
+}
+
+/* Behind the player or the car; at the block when somebody carves.  It goes
+ * on during a cutscene, so that the view comes back to where it belongs. */
+static void
+follow (Game     *game,
+        Controls *in,
+        gfloat    delta,
+        gboolean  jump)
+{
+	gfloat p[3], eye[3], want[3], target[3], turn[3] = { 0.0f, 0.0f, 0.0f };
+	LrgCameraRig *focus = LRG_CAMERA_RIG (lrg_entity3d_get_component (game->camera, LRG_TYPE_FOCUS_RIG));
+	gfloat back = game->driving ? 6.2f : 2.9f, high = game->driving ? 1.25f : 1.45f, aside = game->driving ? 0.0f : 0.45f;
+	guint  i;
+
+	lrg_entity3d_get_position (game->driving ? game->car.entity : game->alex.entity, p);
+	game->at_block = in->carve ? 1.2f : MAX (game->at_block - delta, 0.0f);
+	g_object_set (focus, "target", game->at_block > 0.0f ? "Block" : "Alex", "target-y",
+	              game->at_block > 0.0f ? 0.55 : 1.4, NULL);
+	if (game->at_block > 0.0f)
+	{
+		gfloat b[3], h = heading_of (game->block);
+
+		lrg_entity3d_get_position (game->block, b);
+		want[0] = b[0] + 1.15f * cosf (h + 0.32f);
+		want[1] = b[1] + 0.72f;
+		want[2] = b[2] - 1.15f * sinf (h + 0.32f);
+		target[0] = b[0];
+		target[1] = b[1] + 0.50f;
+		target[2] = b[2];
+	}
+	else
+	{
+		gfloat c = cosf (game->yaw), s = sinf (game->yaw), flat = back * cosf (game->pitch);
+
+		target[0] = p[0] + s * aside + c * 2.0f;
+		target[1] = p[1] + high;
+		target[2] = p[2] + c * aside - s * 2.0f;
+		want[0] = p[0] + s * aside - c * flat;
+		want[1] = MAX (p[1] + high + back * sinf (game->pitch), 0.3f);
+		want[2] = p[2] + c * aside + s * flat;
+	}
+	lrg_entity3d_get_position (game->camera, eye);
+	for (i = 0; i < 3; i++)
+		eye[i] += (want[i] - eye[i]) * (jump ? 1.0f : 1.0f - expf (-7.0f * delta));
+	/* a camera looks down its -Z */
+	turn[0] = atan2f (target[1] - eye[1], hypotf (target[0] - eye[0], target[2] - eye[2]));
+	turn[1] = atan2f (eye[0] - target[0], eye[2] - target[2]);
+	lrg_entity3d_set_position (game->camera, eye);
+	lrg_entity3d_set_rotation_euler (game->camera, turn);
+}
+
+/* ==========================================================================
+ * The rest of the world
+ * ========================================================================== */
+
+static void
+run_street (Game   *game,
+            gfloat  delta)
+{
+	Mover                 *traffic[2] = { &game->van, &game->coupe };
+	LrgRigidBodyComponent *sign = LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (game->sign, LRG_TYPE_RIGID_BODY_COMPONENT));
+	const gfloat           wind[3] = { 9.0f * sinf (game->time * 1.7f) * sinf (game->time * 0.61f), 0.0f, 0.0f };
+	guint                  i;
+
+	game->time += delta;
+	for (i = 0; i < 2; i++)
+	{
+		gfloat at[3];
+
+		lrg_entity3d_get_position (traffic[i]->entity, at);
+		at[0] -= (9.0f + (gfloat) i) * delta;
+		if (at[0] < -90.0f)
+			at[0] += 180.0f;
+		lrg_entity3d_set_position (traffic[i]->entity, at);
+	}
+	lrg_rigid_body_component_apply_force (sign, wind);
+}
+
+/* What arrival.rseq has to tell the game. */
+static void
+on_event (LrgCutsceneDirector *director,
+          const gchar         *name,
+          const gchar         *payload,
+          gfloat               time,
+          Game                *game)
+{
+	(void) director;
+	(void) payload;
+	(void) time;
+	if (g_str_equal (name, "step-out"))
+	{
+		game->driving = FALSE;
+		game->speed = 0.0f;
+		lrg_entity3d_set_visible (game->alex.entity, TRUE);
+	}
+	else if (g_str_equal (name, "wave"))
+		game->sam.wave = 1.6f;
+}
+
+static void
+on_started (LrgCutsceneDirector *director,
+            LrgCutscene         *cutscene,
+            guint                id,
+            Game                *game)
+{
+	(void) director;
+	(void) cutscene;
+	(void) id;
+	g_print ("%6.2f s  cutscene starts; the car does %.1f m/s\n", (gdouble) game->time, (gdouble) game->speed);
+}
+
+static void
+on_finished (LrgCutsceneDirector *director,
+             LrgCutscene         *cutscene,
+             guint                id,
+             LrgCutsceneEnd       reason,
+             Game                *game)
+{
+	(void) director;
+	(void) cutscene;
+	(void) id;
+	(void) reason;
+	/* the view comes back behind whoever the player is now */
+	game->driving = FALSE;
+	game->speed = 0.0f;
+	lrg_entity3d_set_visible (game->alex.entity, TRUE);
+	game->yaw = heading_of (game->alex.entity);
+	g_print ("%6.2f s  the player has the controls\n", (gdouble) game->time);
+}
+
+/* ==========================================================================
+ * A photo
+ * ========================================================================== */
+
+static void
+on_photo (GObject      *source,
+          GAsyncResult *result,
+          gpointer      user_data)
+{
+	Game               *game = user_data;
+	LrgPathTracer      *tracer = LRG_PATH_TRACER (source);
+	g_autoptr(GError)   error = NULL;
+	g_autoptr(GrlImage) image = NULL;
+
+	if (!lrg_path_tracer_capture_finish (tracer, result, &error))
+	{
+		g_printerr ("photoreal-game: %s\n", error->message);
+		return;
+	}
+	image = lrg_path_tracer_develop (tracer);
+	if (image == NULL || !grl_image_export (image, game->photo_file))
+		g_printerr ("photoreal-game: cannot write %s\n", game->photo_file);
+	game->news = "photo saved";
+	g_print ("%6.2f s  %s: %u paths a pixel in %.1f s; the game waited %.0f ms for it\n", (gdouble) game->time,
+	         game->photo_file, lrg_path_tracer_get_samples (tracer), lrg_path_tracer_get_render_time (tracer),
+	         lrg_path_tracer_get_snapshot_time (tracer) * 1000.0);
+}
+
+/* The world as it is now, through the lens there is now. */
+static void
+take_photo (Game *game)
+{
+	if (lrg_path_tracer_is_running (game->tracer))
+		return;
+	game->news = "the photo is being made ...";
+	lrg_path_tracer_capture_async (game->tracer, game->world, NULL, NULL, on_photo, game);
+}
+
+/* ==========================================================================
+ * Controls
+ * ========================================================================== */
+
+static void
+read_controls (Game     *game,
+               Controls *in)
+{
+	LrgWorld3DView view;
+	Vector2        mouse = GetMouseDelta (), at = GetMousePosition ();
+	gfloat         a[3], b[3];
+	gint           key;
+
+	in->ahead = (gfloat) IsKeyDown (KEY_W) - (gfloat) IsKeyDown (KEY_S);
+	in->aside = (gfloat) IsKeyDown (KEY_D) - (gfloat) IsKeyDown (KEY_A);
+	in->use = IsKeyPressed (KEY_E);
+	in->photo = IsKeyPressed (KEY_P);
+	in->undo = IsKeyPressed (KEY_Z);
+	if (IsKeyPressed (KEY_SPACE))
+		lrg_cutscene_director_skip (game->director);
+	for (key = 0; key < 6; key++)
+	{
+		g_autoptr(LrgRenderQuality) quality = NULL;
+
+		if (!IsKeyPressed (KEY_ONE + key))
+			continue;
+		quality = lrg_render_quality_new ((LrgRenderQualityLevel) key);
+		lrg_world3d_renderer_set_quality (game->renderer, quality);   /* over the level's */
+	}
+
+	/* near the block the left button carves where the cursor is */
+	lrg_entity3d_get_position (game->alex.entity, a);
+	lrg_entity3d_get_position (game->block, b);
+	in->carve = !game->driving && distance (a, b) < 3.0f && IsMouseButtonDown (MOUSE_BUTTON_LEFT);
+	if (in->carve)
+	{
+		LrgCameraComponent *lens = LRG_CAMERA_COMPONENT (lrg_entity3d_get_component (game->camera, LRG_TYPE_CAMERA_COMPONENT));
+		gfloat              m[16], t, x, y;
+		guint               i;
+
+		lrg_world3d_view_init_from_camera (&view, lrg_camera_component_get_camera (lens), (gfloat) GetScreenWidth (),
+		                                   (gfloat) GetScreenHeight ());
+		lrg_world3d_view_get_view_matrix (&view, m);
+		t = tanf (view.fovy * (gfloat) G_PI / 360.0f);
+		x = (2.0f * at.x / view.width - 1.0f) * t * view.width / view.height;
+		y = (1.0f - 2.0f * at.y / view.height) * t;
+		for (i = 0; i < 3; i++)
+			in->aim[i] = view.position[i] + m[i * 4] * x + m[i * 4 + 1] * y - m[i * 4 + 2];
+	}
+	else
+	{
+		in->look[0] = -mouse.x * 0.0025f;
+		in->look[1] = mouse.y * 0.0020f;
+	}
+}
+
+/* The strokes of the demonstration, on the block as it stands in its file. */
+typedef struct
+{
+	LrgSculptBrush brush;
+	gfloat         radius, strength;
+	gfloat         from[3], to[3];
+} Stroke;
+
+static const Stroke strokes[] = {
+	{ LRG_SCULPT_BRUSH_DRAW, 0.050f, -0.9f, { 0.19f, 0.600f, 0.055f }, { 0.16f, 0.600f, 0.090f } },
+	{ LRG_SCULPT_BRUSH_CLAY, 0.032f, 0.9f, { 0.20f, 0.655f, 0.015f }, { 0.16f, 0.650f, 0.100f } },
+	{ LRG_SCULPT_BRUSH_DRAW, 0.030f, 1.0f, { 0.20f, 0.640f, 0.000f }, { 0.20f, 0.525f, 0.000f } },
+	{ LRG_SCULPT_BRUSH_INFLATE, 0.026f, 0.9f, { 0.21f, 0.530f, 0.000f }, { 0.20f, 0.525f, 0.014f } },
+	{ LRG_SCULPT_BRUSH_INFLATE, 0.030f, 0.7f, { 0.18f, 0.455f, 0.000f }, { 0.16f, 0.455f, 0.040f } },
+	{ LRG_SCULPT_BRUSH_CREASE, 0.018f, 1.0f, { 0.20f, 0.455f, 0.000f }, { 0.17f, 0.458f, 0.048f } },
+	{ LRG_SCULPT_BRUSH_INFLATE, 0.050f, 0.6f, { 0.15f, 0.375f, 0.000f }, { 0.15f, 0.370f, 0.020f } }
+};
+#define STROKE_TIME (0.45f)
+
+/*
+ * --demo plays by itself, with the same controls as anybody: walks to the
+ * car, drives through the gate, gets the controls back after the cutscene
+ * and carves.
+ */
+static void
+play_demo (Game     *game,
+           Controls *in)
+{
+	static gfloat carve_since = -1.0f;
+	gfloat        a[3], c[3], b[3];
+
+	lrg_entity3d_get_position (game->alex.entity, a);
+	lrg_entity3d_get_position (game->car.entity, c);
+	lrg_entity3d_get_position (game->block, b);
+	if (lrg_cutscene_director_get_state (game->director) != LRG_CUTSCENE_STATE_IDLE)
+		return;
+	if (game->driving)
+	{
+		in->ahead = 1.0f;
+		in->aside = CLAMP ((1.8f - c[2]) * 0.8f + heading_of (game->car.entity) * 2.5f, -1.0f, 1.0f);
+		return;
+	}
+	if (c[0] < -5.0f)
+	{
+		/* to the door of the car, then in */
+		if (distance (a, c) < 2.7f)
+			in->use = TRUE;
+		else
+			in->ahead = 1.0f;
+		return;
+	}
+	if (carve_since < 0.0f)
+	{
+		const gfloat to_block = atan2f (a[2] - b[2], b[0] - a[0]);
+
+		if (distance (a, b) > 1.7f)
+		{
+			game->yaw = turn_towards (game->yaw, to_block, 0.12f);
+			in->ahead = 1.0f;
+		}
+		else
+			carve_since = game->time;
+		return;
+	}
+	{
+		gfloat        t = (game->time - carve_since) / STROKE_TIME;
+		guint         n = (guint) t;
+		const Stroke *s;
+		gfloat        m[16], p[3];
+		guint         i;
+
+		if (n >= G_N_ELEMENTS (strokes))
+		{
+			return;
+		}
+		s = &strokes[n];
+		t -= (gfloat) n;
+		if (!game->carving)
+			g_object_set (lrg_sculpt_component_get_settings (game->clay), "brush", s->brush, "radius",
+			              (gdouble) s->radius, "strength", (gdouble) s->strength, NULL);
+		in->carve = t < 0.85f;   /* then lift the hand */
+		t /= 0.85f;
+		for (i = 0; i < 3; i++)
+			p[i] = s->from[i] + (s->to[i] - s->from[i]) * t;
+		lrg_entity3d_get_world_matrix (game->block, m);
+		for (i = 0; i < 3; i++)
+			in->aim[i] = m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i];
+	}
+}
+
+/* ==========================================================================
+ * The loop
+ * ========================================================================== */
+
+static void
+update (Game     *game,
+        Controls *in,
+        gfloat    delta)
+{
+	gboolean blocked = lrg_cutscene_director_is_input_blocked (game->director);
+
+	if (!blocked)
+	{
+		game->yaw += in->look[0];
+		game->pitch = CLAMP (game->pitch + in->look[1], -0.3f, 1.1f);
+		if (in->use)
+			get_in_or_out (game);
+		if (game->driving)
+			drive (game, in, delta);
+		else if (!in->carve)
+			walk (game, in, delta);
+		carve (game, in);
+	}
+	else
+		memset (in, 0, sizeof *in);
+	run_street (game, delta);
+
+	/* the five lines every game with cutscenes has */
+	lrg_cutscene_director_set_view_size (game->director, GetScreenWidth (), GetScreenHeight ());
+	follow (game, in, delta, FALSE);
+	lrg_cutscene_director_update (game->director, delta);
+	lrg_world3d_step (game->world, delta);
+
+	mover_update (&game->alex, FALSE, delta);
+	mover_update (&game->sam, FALSE, delta);
+	mover_update (&game->car, TRUE, delta);
+	mover_update (&game->van, TRUE, delta);
+	mover_update (&game->coupe, TRUE, delta);
+}
+
+static void
+draw_hud (Game *game)
+{
+	GrlColor white = { 255, 255, 255, 200 };
+
+	if (lrg_cutscene_director_is_hud_hidden (game->director))
+		return;
+	grl_draw_text (game->driving ? "W A S D drive   E get out   P photo" : "W A S D walk   E get in   left button carve   P photo",
+	               16, GetScreenHeight () - 26, 10, &white);
+	if (game->news != NULL)
+		grl_draw_text (game->news, 16, GetScreenHeight () - 42, 10, &white);
+}
+
+/* Another material for a part of somebody or of a car. */
+static void
+paint (Mover       *who,
+       const gchar *part,
+       const gchar *data,
+       const gchar *file)
+{
+	LrgEntity3D            *body = lrg_entity3d_find_child (who->entity, part, FALSE);
+	g_autofree gchar       *path = g_build_filename (data, file, NULL);
+	g_autoptr(GError)       error = NULL;
+	g_autoptr(LrgMaterial)  material = lrg_material_new_from_file (path, NULL, &error);
+
+	if (material == NULL)
+		g_printerr ("photoreal-game: %s\n", error->message);
+	else
+		lrg_mesh_renderer_component_set_material (
+			LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (body, LRG_TYPE_MESH_RENDERER_COMPONENT)),
+			G_OBJECT (material));
+}
+
+static gboolean
+start (Game         *game,
+       const gchar  *data,
+       GError      **error)
+{
+	static const gchar *const limbs[4] = { "Leg left", "Leg right", "Arm left", "Arm right" };
+	static const gchar *const wheels[4] = { "Wheel 1", "Wheel 2", "Wheel 3", "Wheel 4" };
+	g_autofree gchar         *path = g_build_filename (data, "lane.rlevel", NULL);
+	g_autoptr(LrgLevel)       level = NULL;
+	Controls                  none = { 0 };
+
+	/* the engine knows the components and loads the files of the level */
+	if (!lrg_engine_startup (lrg_engine_get_default (), error))
+		return FALSE;
+	lrg_asset_manager_add_search_path (lrg_engine_get_asset_manager (lrg_engine_get_default ()), data);
+	level = lrg_level_load_world3d (path, game->world, error);
+	if (level == NULL)
+		return FALSE;
+	mover_init (game, &game->alex, "Alex", limbs);
+	mover_init (game, &game->sam, "Sam", limbs);
+	mover_init (game, &game->car, "Car", wheels);
+	mover_init (game, &game->van, "Van", wheels);
+	mover_init (game, &game->coupe, "Coupe", wheels);
+	paint (&game->van, "Paint", data, "paint-cream.rmat");
+	paint (&game->coupe, "Paint", data, "paint-blue.rmat");
+	paint (&game->sam, "Coat", data, "cloth-sam.rmat");
+	paint (&game->sam, "Arm left", data, "cloth-sam.rmat");
+	paint (&game->sam, "Arm right", data, "cloth-sam.rmat");
+	lrg_entity3d_add_tag (game->car.entity, "player-car");
+	game->camera = lrg_world3d_find_by_name (game->world, "Camera");
+	game->sign = lrg_world3d_find_by_name (game->world, "Sign");
+	game->block = lrg_world3d_find_by_name (game->world, "Block");
+	game->clay = LRG_SCULPT_COMPONENT (lrg_entity3d_get_component (game->block, LRG_TYPE_SCULPT_COMPONENT));
+	if (!lrg_sculpt_component_start (game->clay, error))
+		return FALSE;
+	g_object_set (lrg_sculpt_component_get_settings (game->clay), "brush", LRG_SCULPT_BRUSH_CLAY, "radius", 0.04,
+	              "symmetry", LRG_SCULPT_SYMMETRY_Z, "detail", 0.009, NULL);
+	game->pitch = 0.16f;
+	follow (game, &none, 0.0f, TRUE);
+
+	/* the cutscenes; the gate in the level starts one */
+	game->director = lrg_cutscene_director_new (game->world);
+	lrg_cutscene_director_set_role (game->director, "player", game->alex.entity);
+	lrg_cutscene_director_set_role (game->director, "vehicle", game->car.entity);
+	lrg_cutscene_director_set_renderer (game->director, game->renderer);
+	g_signal_connect (game->director, "event", G_CALLBACK (on_event), game);
+	g_signal_connect (game->director, "started", G_CALLBACK (on_started), game);
+	g_signal_connect (game->director, "finished", G_CALLBACK (on_finished), game);
+
+	/* photos look like the frame they were asked in */
+	game->tracer = lrg_path_tracer_new ();
+	lrg_path_tracer_follow_renderer (game->tracer, game->renderer);
+	g_object_set (lrg_path_tracer_get_settings (game->tracer), "denoiser", LRG_PATH_TRACER_DENOISER_FINE, NULL);
+	/* now rather than at the first photo: textures, meshes, search trees */
+	lrg_path_tracer_prepare_world (game->tracer, game->world);
+	return TRUE;
+}
+
+static void
+save_frame (const gchar *directory,
+            guint        number)
+{
+	g_autofree gchar *path = g_strdup_printf ("%s/frame-%04u.png", directory, number);
+	Image             picture;
+
+	rlDrawRenderBatchActive ();
+	picture = LoadImageFromScreen ();
+	if (!ExportImage (picture, path))
+		g_printerr ("photoreal-game: cannot write %s\n", path);
+	UnloadImage (picture);
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_autoptr(GOptionContext) context = g_option_context_new ("- photoreal rendering, cutscenes and sculpting in a game");
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(GrlWindow)      window = NULL;
+	g_autofree gchar         *demo = NULL;
+	g_autofree gchar         *data = NULL;
+	g_autofree gchar         *level = NULL;
+	gdouble                   from = 0.0, to = 23.0, photo_at = -1.0;
+	gint                      every = 3, height = 720, samples = 64;
+	gboolean                  license = FALSE;
+	guint                     frame = 0;
+	Game                      game = { 0 };
+	const GOptionEntry        entries[] = {
+		{ "demo", 0, 0, G_OPTION_ARG_FILENAME, &demo, "Play by itself, save frames to DIR and exit", "DIR" },
+		{ "from", 0, 0, G_OPTION_ARG_DOUBLE, &from, "Second of the demo to start drawing at", "S" },
+		{ "to", 0, 0, G_OPTION_ARG_DOUBLE, &to, "Second of the demo to stop at (default 23)", "S" },
+		{ "every", 'e', 0, G_OPTION_ARG_INT, &every, "Save every Nth frame of the 30 a second (default 3)", "N" },
+		{ "photo", 0, 0, G_OPTION_ARG_DOUBLE, &photo_at, "Second of the demo to take a path traced photo at", "S" },
+		{ "samples", 0, 0, G_OPTION_ARG_INT, &samples, "Paths per pixel of a photo (default 64)", "N" },
+		{ "size", 's', 0, G_OPTION_ARG_INT, &height, "Lines of the picture (default 720)", "N" },
+		{ "quality", 'q', 0, G_OPTION_ARG_STRING, &level,
+		  "Instead of the level's: off .. photoreal, or YAML", "QUALITY" },
+		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "Directory of lane.rlevel", "DIR" },
+		{ "license", 0, 0, G_OPTION_ARG_NONE, &license, "Show the license and exit", NULL },
+		{ NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL }
+	};
+
+	g_option_context_add_main_entries (context, entries, NULL);
+	g_option_context_set_description (context,
+		"W A S D walk and drive, mouse look, E in and out, left button carve,\n"
+		"Z undo, P photo, Space skip, 1 .. 6 quality, Esc quit.\n\n"
+		"Examples:\n"
+		"  photoreal-game\n"
+		"  photoreal-game --quality high --size 1080\n"
+		"  photoreal-game --demo /tmp/frames --size 540 --from 6 --to 9\n");
+	if (!g_option_context_parse (context, &argc, &argv, &error))
+	{
+		g_printerr ("photoreal-game: %s\n", error->message);
+		return 2;
+	}
+	if (license)
+	{
+		g_print ("%s", license_text);
+		return 0;
+	}
+	if (data == NULL)
+		data = g_strdup (g_file_test ("data/photoreal-game", G_FILE_TEST_IS_DIR) ? "data/photoreal-game"
+		                                                                         : "examples/data/photoreal-game");
+	if (demo != NULL && g_mkdir_with_parents (demo, 0755) != 0)
+	{
+		g_printerr ("photoreal-game: cannot make %s\n", demo);
+		return 1;
+	}
+	height = CLAMP (height, 90, 2160);
+	every = MAX (every, 1);
+
+	SetTraceLogLevel (LOG_WARNING);
+	window = grl_window_new (height * 16 / 9, height, "libregnum - photoreal-game");
+	if (demo == NULL)
+	{
+		grl_window_set_target_fps (window, 60);
+		DisableCursor ();
+	}
+	game.world = lrg_world3d_new ();
+	game.renderer = lrg_world3d_renderer_new ();
+	if (level != NULL)
+	{
+		g_autoptr(LrgRenderQuality) quality = lrg_render_quality_new_from_data (level, -1, &error);
+
+		if (quality != NULL)
+			lrg_world3d_renderer_set_quality (game.renderer, quality);
+	}
+	if (error != NULL || !start (&game, data, &error))
+	{
+		g_printerr ("photoreal-game: %s\n", error->message);
+		return 1;
+	}
+	lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (game.tracer), (guint) height * 16 / 9, (guint) height);
+	g_object_set (lrg_path_tracer_get_settings (game.tracer), "samples", (guint) MAX (samples, 1), NULL);
+	game.photo_file = g_build_filename (demo != NULL ? demo : g_get_tmp_dir (), "photoreal-game-photo.png", NULL);
+
+	while (!grl_window_should_close (window) && (demo == NULL || (gdouble) game.time < to))
+	{
+		gfloat   delta = demo != NULL ? 1.0f / 30.0f : MIN (GetFrameTime (), 0.1f);
+		Controls in = { 0 };
+
+		if (demo != NULL)
+		{
+			play_demo (&game, &in);
+			in.photo = photo_at >= 0.0 && (gdouble) game.time < photo_at + 0.5 / 30.0 &&
+			           (gdouble) game.time >= photo_at - 0.5 / 30.0;
+			lrg_world3d_renderer_set_frame_time (game.renderer, 1000.0f * delta);
+		}
+		else
+			read_controls (&game, &in);
+		{
+			gboolean photo = in.photo;   /* also in a cutscene */
+
+			update (&game, &in, delta);
+			if (photo)
+				take_photo (&game);
+		}
+		while (g_main_context_iteration (NULL, FALSE))
+			;
+		frame++;
+		if ((gdouble) game.time < from)
+			continue;
+
+		BeginDrawing ();
+		ClearBackground (BLACK);
+		lrg_world3d_renderer_render (game.renderer, game.world, NULL, NULL, GetScreenWidth (), GetScreenHeight ());
+		draw_hud (&game);
+		lrg_cutscene_director_draw (game.director, GetScreenWidth (), GetScreenHeight ());
+		if (demo != NULL && frame % (guint) every == 0)
+			save_frame (demo, frame);
+		EndDrawing ();
+	}
+	while (lrg_path_tracer_is_running (game.tracer))
+		g_main_context_iteration (NULL, TRUE);
+
+	lrg_world3d_renderer_release (game.renderer);
+	g_clear_object (&game.tracer);
+	g_clear_object (&game.director);
+	g_clear_object (&game.world);
+	g_clear_object (&game.renderer);
+	g_free (game.photo_file);
+	lrg_engine_shutdown (lrg_engine_get_default ());
+	return 0;
+}

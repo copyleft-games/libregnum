@@ -1,0 +1,13 @@
+# paint-blue.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Car paint under a clear coat.
+version: 1
+name: paint-blue
+base_color: [0.10, 0.22, 0.34, 1.0]
+metallic: 0.35
+roughness: 0.45
+clearcoat: 1.0
+clearcoat_roughness: 0.05

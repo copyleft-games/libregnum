@@ -1,0 +1,11 @@
+# meadow.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The field round it all.
+version: 1
+name: meadow
+base_color: [0.36, 0.38, 0.20, 1.0]
+metallic: 0.0
+roughness: 0.95

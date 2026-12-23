@@ -1,0 +1,11 @@
+# alloy.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Wheels.
+version: 1
+name: alloy
+base_color: [0.72, 0.73, 0.75, 1.0]
+metallic: 1.0
+roughness: 0.28

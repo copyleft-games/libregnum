@@ -1,0 +1,13 @@
+# paint-cream.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Car paint under a clear coat.
+version: 1
+name: paint-cream
+base_color: [0.78, 0.74, 0.62, 1.0]
+metallic: 0.0
+roughness: 0.45
+clearcoat: 1.0
+clearcoat_roughness: 0.05

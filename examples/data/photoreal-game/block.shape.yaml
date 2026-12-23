@@ -1,0 +1,14 @@
+# block.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What stands on the plinth when you come: a rough head to be carved.
+version: 1
+shape:
+  type: union
+  smooth: 0.09
+  children:
+    - {type: ellipsoid, name: head, radii: [0.20, 0.27, 0.185], location: [0, 0.56, 0]}
+    - {type: capsule, name: neck, from: [-0.03, 0.12, 0], to: [-0.02, 0.40, 0], radius: 0.105}
+    - {type: ellipsoid, name: shoulders, radii: [0.17, 0.13, 0.27], location: [-0.02, 0.10, 0]}
