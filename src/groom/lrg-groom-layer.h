@@ -269,6 +269,18 @@ void lrg_groom_layer_add_exclusion (LrgGroomLayer *self,
                                     LrgGroomShape *shape);
 
 /**
+ * lrg_groom_layer_add_area:
+ * @self: an #LrgGroomLayer
+ * @shape: where something is rooted: with at least one, nothing outside of
+ *   them all is
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_groom_layer_add_area (LrgGroomLayer *self,
+                               LrgGroomShape *shape);
+
+/**
  * lrg_groom_layer_add_trim:
  * @self: an #LrgGroomLayer
  * @shape: strands of hair and fur are cut where they enter it

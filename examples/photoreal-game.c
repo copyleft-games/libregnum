@@ -63,15 +63,13 @@ typedef struct
 	gfloat   aim[3];      /* where to carve: a point in the world */
 } Controls;
 
-/* Somebody or something whose limbs or wheels turn with the way it goes. */
+/* A car, whose wheels turn with the way it goes. */
 typedef struct
 {
 	LrgEntity3D *entity;
 	LrgEntity3D *part[4];
 	gfloat       last[3];
 	gfloat       way;
-	gfloat       stride;   /* 0 stands .. 1 walks */
-	gfloat       wave;     /* seconds left */
 } Mover;
 
 typedef struct
@@ -84,7 +82,8 @@ typedef struct
 	LrgEntity3D         *camera;
 	LrgEntity3D         *block;
 	LrgEntity3D         *sign;
-	Mover                alex, sam;
+	LrgEntity3D         *alex;
+	LrgPersonComponent  *driver;     /* Alex as a person */
 	Mover                car, van, coupe;
 	gboolean             driving;
 	gfloat               speed;
@@ -156,12 +155,10 @@ mover_init (Game                *game,
 		m->part[i] = lrg_entity3d_find_child (m->entity, parts[i], FALSE);
 }
 
-/* Arms and legs or wheels follow from the way since the last frame, whoever
- * moved it: the player, a cutscene, traffic. */
+/* Wheels follow from the way since the last frame, whoever moved the car:
+ * the player, a cutscene, traffic.  People do that by themselves. */
 static void
-mover_update (Mover    *m,
-              gboolean  wheels,
-              gfloat    delta)
+mover_update (Mover *m)
 {
 	gfloat at[3], way, h = heading_of (m->entity);
 	gfloat turn[3] = { 0.0f, 0.0f, 0.0f };
@@ -173,48 +170,50 @@ mover_update (Mover    *m,
 	if (fabsf (way) > 3.0f)
 		return;   /* it was put somewhere else */
 	m->way += way;
-	m->stride += (MIN (fabsf (way) / MAX (delta, 1e-4f) / 1.4f, 1.0f) - m->stride) * MIN (delta * 10.0f, 1.0f);
-	m->wave = MAX (m->wave - delta, 0.0f);
+	turn[2] = -m->way / 0.325f;
 	for (i = 0; i < 4; i++)
-	{
-		gfloat swing = sinf (m->way * 4.2f) * m->stride;
-
-		if (wheels)
-			turn[2] = -m->way / 0.325f;
-		else if (i < 2)
-			turn[2] = (i == 0 ? 0.55f : -0.55f) * swing;
-		else
-			turn[2] = (i == 2 ? -0.42f : 0.42f) * swing + 0.06f;
-		if (!wheels && i == 3 && m->wave > 0.0f)
-			turn[2] += MIN (MIN (m->wave, 1.6f - m->wave) * 5.0f, 1.0f) * (2.3f + 0.25f * sinf (m->wave * 12.0f));
 		lrg_entity3d_set_rotation_euler (m->part[i], turn);
-	}
 }
 
 /* ==========================================================================
  * The player
  * ========================================================================== */
 
+/* The person walks the way between the door and the seat. */
+static void
+take_seat (Game     *game,
+           gboolean  sit)
+{
+	g_object_set (game->driver, "seat", sit ? "Car/Seat" : NULL, "wheel", "Car/Wheel", "look-at", sit ? NULL : "Sam", NULL);
+}
+
+/* Beside the door of the driver, on the left. */
+static void
+find_door (Game   *game,
+           gfloat *out)
+{
+	const gfloat h = heading_of (game->car.entity);
+
+	lrg_entity3d_get_position (game->car.entity, out);
+	out[0] -= 0.38f * cosf (h) + 1.25f * sinf (h);
+	out[2] += 0.38f * sinf (h) - 1.25f * cosf (h);
+}
+
 static void
 get_in_or_out (Game *game)
 {
-	gfloat a[3], c[3], h = heading_of (game->car.entity);
+	gfloat a[3], door[3];
 
-	lrg_entity3d_get_position (game->alex.entity, a);
-	lrg_entity3d_get_position (game->car.entity, c);
-	if (!game->driving && distance (a, c) > 2.8f)
+	lrg_entity3d_get_position (game->alex, a);
+	find_door (game, door);
+	if (!game->driving && distance (a, door) > 1.6f)
 		return;
 	game->driving = !game->driving;
 	game->speed = 0.0f;
-	lrg_entity3d_set_visible (game->alex.entity, !game->driving);
+	take_seat (game, game->driving);
 	g_print ("%6.2f s  %s the car\n", (gdouble) game->time, game->driving ? "into" : "out of");
 	if (!game->driving)
-	{
-		/* out on the left */
-		const gfloat door[3] = { c[0] + 1.25f * sinf (h), 0.0f, c[2] + 1.25f * cosf (h) };
-
-		place (game->alex.entity, door, h);
-	}
+		place (game->alex, door, heading_of (game->car.entity));
 }
 
 static void
@@ -222,15 +221,19 @@ drive (Game     *game,
        Controls *in,
        gfloat    delta)
 {
-	gfloat at[3], h = heading_of (game->car.entity);
+	gfloat at[3], h = heading_of (game->car.entity), steering;
 
+	if (!lrg_person_component_is_seated (game->driver))
+		return;
+	g_object_get (game->driver, "steering", &steering, NULL);
+	g_object_set (game->driver, "steering", steering + (in->aside * 75.0f - steering) * MIN (4.0f * delta, 1.0f), NULL);
 	game->speed += (in->ahead * 5.5f - game->speed * 0.45f) * delta;
 	h -= in->aside * CLAMP (game->speed * 0.16f, -0.9f, 0.9f) * delta;
 	lrg_entity3d_get_position (game->car.entity, at);
 	at[0] += cosf (h) * game->speed * delta;
 	at[2] -= sinf (h) * game->speed * delta;
 	place (game->car.entity, at, h);
-	place (game->alex.entity, at, h);
+	place (game->alex, at, h);
 	game->yaw = turn_towards (game->yaw, h, MIN (2.5f * delta, 1.0f));
 }
 
@@ -245,10 +248,10 @@ walk (Game     *game,
 		return;
 	dx = c * in->ahead + s * in->aside;
 	dz = -s * in->ahead + c * in->aside;
-	lrg_entity3d_get_position (game->alex.entity, at);
-	at[0] += dx * 2.4f * delta;
-	at[2] += dz * 2.4f * delta;
-	place (game->alex.entity, at, turn_towards (heading_of (game->alex.entity), atan2f (-dz, dx), MIN (9.0f * delta, 1.0f)));
+	lrg_entity3d_get_position (game->alex, at);
+	at[0] += dx * 1.55f * delta;
+	at[2] += dz * 1.55f * delta;
+	place (game->alex, at, turn_towards (heading_of (game->alex), atan2f (-dz, dx), MIN (9.0f * delta, 1.0f)));
 }
 
 /* A brush at the point under the cursor.  The clay keeps every stroke for
@@ -291,7 +294,7 @@ follow (Game     *game,
 	gfloat back = game->driving ? 6.2f : 2.9f, high = game->driving ? 1.25f : 1.45f, aside = game->driving ? 0.0f : 0.45f;
 	guint  i;
 
-	lrg_entity3d_get_position (game->driving ? game->car.entity : game->alex.entity, p);
+	lrg_entity3d_get_position (game->driving ? game->car.entity : game->alex, p);
 	game->at_block = in->carve ? 1.2f : MAX (game->at_block - delta, 0.0f);
 	g_object_set (focus, "target", game->at_block > 0.0f ? "Block" : "Alex", "target-y",
 	              game->at_block > 0.0f ? 0.55 : 1.4, NULL);
@@ -370,10 +373,8 @@ on_event (LrgCutsceneDirector *director,
 	{
 		game->driving = FALSE;
 		game->speed = 0.0f;
-		lrg_entity3d_set_visible (game->alex.entity, TRUE);
+		take_seat (game, FALSE);
 	}
-	else if (g_str_equal (name, "wave"))
-		game->sam.wave = 1.6f;
 }
 
 static void
@@ -402,8 +403,8 @@ on_finished (LrgCutsceneDirector *director,
 	/* the view comes back behind whoever the player is now */
 	game->driving = FALSE;
 	game->speed = 0.0f;
-	lrg_entity3d_set_visible (game->alex.entity, TRUE);
-	game->yaw = heading_of (game->alex.entity);
+	take_seat (game, FALSE);
+	game->yaw = heading_of (game->alex);
 	g_print ("%6.2f s  the player has the controls\n", (gdouble) game->time);
 }
 
@@ -490,7 +491,7 @@ read_controls (Game     *game,
 	}
 
 	/* near the block the left button carves where the cursor is */
-	lrg_entity3d_get_position (game->alex.entity, a);
+	lrg_entity3d_get_position (game->alex, a);
 	lrg_entity3d_get_position (game->block, b);
 	in->carve = !game->driving && distance (a, b) < 3.0f && IsMouseButtonDown (MOUSE_BUTTON_LEFT);
 	if (in->carve)
@@ -546,7 +547,7 @@ play_demo (Game     *game,
 	static gfloat carve_since = -1.0f;
 	gfloat        a[3], c[3], b[3];
 
-	lrg_entity3d_get_position (game->alex.entity, a);
+	lrg_entity3d_get_position (game->alex, a);
 	lrg_entity3d_get_position (game->car.entity, c);
 	lrg_entity3d_get_position (game->block, b);
 	if (lrg_cutscene_director_get_state (game->director) != LRG_CUTSCENE_STATE_IDLE)
@@ -560,7 +561,8 @@ play_demo (Game     *game,
 	if (c[0] < -5.0f)
 	{
 		/* to the door of the car, then in */
-		if (distance (a, c) < 2.7f)
+		find_door (game, b);
+		if (distance (a, b) < 0.35f)
 			in->use = TRUE;
 		else
 			in->ahead = 1.0f;
@@ -638,11 +640,9 @@ update (Game     *game,
 	lrg_cutscene_director_update (game->director, delta);
 	lrg_world3d_step (game->world, delta);
 
-	mover_update (&game->alex, FALSE, delta);
-	mover_update (&game->sam, FALSE, delta);
-	mover_update (&game->car, TRUE, delta);
-	mover_update (&game->van, TRUE, delta);
-	mover_update (&game->coupe, TRUE, delta);
+	mover_update (&game->car);
+	mover_update (&game->van);
+	mover_update (&game->coupe);
 }
 
 static void
@@ -652,7 +652,7 @@ draw_hud (Game *game)
 
 	if (lrg_cutscene_director_is_hud_hidden (game->director))
 		return;
-	grl_draw_text (game->driving ? "W A S D drive   E get out   P photo" : "W A S D walk   E get in   left button carve   P photo",
+	grl_draw_text (game->driving ? "W A S D drive   E get out   P photo" : "W A S D walk   E get in (left door)   left button carve   P photo",
 	               16, GetScreenHeight () - 26, 10, &white);
 	if (game->news != NULL)
 		grl_draw_text (game->news, 16, GetScreenHeight () - 42, 10, &white);
@@ -674,7 +674,7 @@ draw_hud (Game *game)
 	}
 }
 
-/* Another material for a part of somebody or of a car. */
+/* Another material for a part of a car. */
 static void
 paint (Mover       *who,
        const gchar *part,
@@ -699,7 +699,6 @@ start (Game         *game,
        const gchar  *data,
        GError      **error)
 {
-	static const gchar *const limbs[4] = { "Leg left", "Leg right", "Arm left", "Arm right" };
 	static const gchar *const wheels[4] = { "Wheel 1", "Wheel 2", "Wheel 3", "Wheel 4" };
 	g_autofree gchar         *path = g_build_filename (data, level_file != NULL ? level_file : "lane.rlevel", NULL);
 	g_autoptr(LrgLevel)       level = NULL;
@@ -712,16 +711,16 @@ start (Game         *game,
 	level = lrg_level_load_world3d (path, game->world, error);
 	if (level == NULL)
 		return FALSE;
-	mover_init (game, &game->alex, "Alex", limbs);
-	mover_init (game, &game->sam, "Sam", limbs);
+	game->alex = lrg_world3d_find_by_name (game->world, "Alex");
+	if (game->alex != NULL)
+		game->driver = LRG_PERSON_COMPONENT (lrg_entity3d_get_component (game->alex, LRG_TYPE_PERSON_COMPONENT));
+	if (game->driver == NULL)
+		g_error ("photoreal-game: the level has no person called Alex");
 	mover_init (game, &game->car, "Car", wheels);
 	mover_init (game, &game->van, "Van", wheels);
 	mover_init (game, &game->coupe, "Coupe", wheels);
 	paint (&game->van, "Paint", data, "paint-cream.rmat");
 	paint (&game->coupe, "Paint", data, "paint-blue.rmat");
-	paint (&game->sam, "Coat", data, "cloth-sam.rmat");
-	paint (&game->sam, "Arm left", data, "cloth-sam.rmat");
-	paint (&game->sam, "Arm right", data, "cloth-sam.rmat");
 	lrg_entity3d_add_tag (game->car.entity, "player-car");
 	game->camera = lrg_world3d_find_by_name (game->world, "Camera");
 	game->sign = lrg_world3d_find_by_name (game->world, "Sign");
@@ -736,7 +735,7 @@ start (Game         *game,
 
 	/* the cutscenes; the gate in the level starts one */
 	game->director = lrg_cutscene_director_new (game->world);
-	lrg_cutscene_director_set_role (game->director, "player", game->alex.entity);
+	lrg_cutscene_director_set_role (game->director, "player", game->alex);
 	lrg_cutscene_director_set_role (game->director, "vehicle", game->car.entity);
 	lrg_cutscene_director_set_renderer (game->director, game->renderer);
 	g_signal_connect (game->director, "event", G_CALLBACK (on_event), game);
@@ -965,7 +964,7 @@ main (int   argc,
 	g_autofree gchar         *demo = NULL;
 	g_autofree gchar         *data = NULL;
 	g_autofree gchar         *level = NULL;
-	gdouble                   from = 0.0, to = 23.0, photo_at = -1.0;
+	gdouble                   from = 0.0, to = 28.0, photo_at = -1.0;
 	gint                      every = 3, height = 720, samples = 64;
 	gboolean                  license = FALSE;
 	guint                     frame = 0;
@@ -975,7 +974,7 @@ main (int   argc,
 	const GOptionEntry        entries[] = {
 		{ "demo", 0, 0, G_OPTION_ARG_FILENAME, &demo, "Play by itself, save frames to DIR and exit", "DIR" },
 		{ "from", 0, 0, G_OPTION_ARG_DOUBLE, &from, "Second of the demo to start drawing at", "S" },
-		{ "to", 0, 0, G_OPTION_ARG_DOUBLE, &to, "Second of the demo to stop at (default 23)", "S" },
+		{ "to", 0, 0, G_OPTION_ARG_DOUBLE, &to, "Second of the demo to stop at (default 28)", "S" },
 		{ "every", 'e', 0, G_OPTION_ARG_INT, &every, "Save every Nth frame of the 30 a second (default 3)", "N" },
 		{ "bench", 'b', 0, G_OPTION_ARG_DOUBLE, &bench, "Measure every quality at this second of the demo and exit", "S" },
 		{ "photo", 0, 0, G_OPTION_ARG_DOUBLE, &photo_at, "Second of the demo to take a path traced photo at", "S" },

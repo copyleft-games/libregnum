@@ -1,0 +1,56 @@
+# alex-coat.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+shape:
+  type: subtract
+  smooth: 0.004
+  color: [0.21, 0.26, 0.34]
+  children:
+    - type: union
+      smooth: 0.003
+      children:
+        - type: union
+          name: cloth
+          smooth: 0.045
+          children:
+            - {type: box, name: chest, size: [0.245, 0.400, 0.385], round: 0.115, location: [-0.012, 1.250, 0]}
+            - {type: capsule, name: shoulders, from: [-0.022, 1.398, -0.122], to: [-0.022, 1.398, 0.122], radius: 0.063}
+            - {type: cone, name: skirt, radius: 0.232, radius2: 0.160, height: 0.520, round: 0.02, location: [-0.006, 0.870, 0], scale: [0.76, 1, 1]}
+            - {type: ellipsoid, name: yoke, radii: [0.080, 0.036, 0.100], location: [-0.034, 1.438, 0]}
+            - {type: ellipsoid, name: back, radii: [0.10, 0.17, 0.150], location: [-0.062, 1.275, 0]}
+            - type: mirror
+              axis: z
+              children:
+                - type: union
+                  smooth: 0.020
+                  children:
+                    - {type: round-cone, name: upper sleeve, from: [-0.022, 1.384, 0.170], to: [-0.022, 1.178, 0.339], radius: 0.067, radius2: 0.058}
+                    - {type: round-cone, name: lower sleeve, from: [-0.022, 1.178, 0.339], to: [0.002, 1.012, 0.455], radius: 0.057, radius2: 0.047}
+                    # folds in the bend of the arm and above the cuff
+                    - {type: torus, name: fold 1, radius: 0.042, radius2: 0.016, location: [-0.016, 1.196, 0.326], rotation: [0.75, 0, 0.30]}
+                    - {type: torus, name: fold 2, radius: 0.040, radius2: 0.017, location: [-0.014, 1.160, 0.350], rotation: [0.52, 0, -0.25]}
+                    - {type: torus, name: fold 3, radius: 0.036, radius2: 0.015, location: [-0.004, 1.062, 0.420], rotation: [0.72, 0, 0.20]}
+                    - {type: torus, name: fold 4, radius: 0.035, radius2: 0.015, location: [0.000, 1.034, 0.440], rotation: [0.50, 0, -0.15]}
+        # what is sewn on follows the cloth below: the same solid, grown and cut
+        - {type: box, name: placket, size: [0.030, 0.720, 0.060], round: 0.006, location: [0.130, 1.05, 0.012], rotation: [0, 0, 0.060]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, name: pocket, size: [0.026, 0.052, 0.140], round: 0.007, location: [0.106, 0.905, 0.118], rotation: [0.05, -0.62, 0.10]}
+            - {type: torus, name: cuff, radius: 0.037, radius2: 0.0125, location: [0.003, 1.000, 0.4635], rotation: [0.61, 0, 0]}
+        # the collar stands up around the scarf
+        - type: subtract
+          smooth: 0.004
+          name: collar
+          children:
+            - {type: cone, radius: 0.092, radius2: 0.108, height: 0.150, round: 0.006, location: [-0.026, 1.460, 0], rotation: [0, 0, -0.22], scale: [1, 1, 0.98]}
+            - {type: cone, radius: 0.079, radius2: 0.100, height: 0.18, round: 0.004, location: [-0.023, 1.482, 0], rotation: [0, 0, -0.22], scale: [1, 1, 0.98]}
+            - {type: box, name: opening, size: [0.12, 0.2, 0.070], round: 0.012, location: [0.095, 1.530, 0], rotation: [0, 0, 0]}
+    - {type: cone, name: inside, radius: 0.222, radius2: 0.120, height: 0.40, location: [-0.006, 0.795, 0], scale: [0.755, 1, 1]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: round-cone, name: inside of the sleeve, from: [-0.004, 1.055, 0.4245], to: [0.012, 0.940, 0.5050], radius: 0.027, radius2: 0.034}

@@ -61,6 +61,7 @@ Every value of a material (a "param") has a set bit. A getter walks the material
 | =anisotropy_rotation= | degrees       | 0               | =lrg_material_get_anisotropy_rotation()= |
 | =subsurface=         | 0..1           | 0               | =lrg_material_get_subsurface()=         |
 | =subsurface_color=   | RGB 0..1       | =[1, 0.45, 0.3]= | =lrg_material_get_subsurface_color()=  |
+| =hair=               | 0 .. 1         | 0               | =lrg_material_get_hair()=               |
 | =subsurface_radius=  | world units    | 0.05            | =lrg_material_get_subsurface_radius()=  |
 | =porosity=           | 0..1           | 0.5             | =lrg_material_get_porosity()=           |
 | =puddles=            | 0..1           | 0               | =lrg_material_get_puddles()=            |
@@ -369,6 +370,8 @@ gfloat          lrg_material_get_subsurface         (LrgMaterial *self);
 void            lrg_material_set_subsurface         (LrgMaterial *self, gfloat value);
 void            lrg_material_get_subsurface_color   (LrgMaterial *self, gfloat *out /* [3] */);
 void            lrg_material_set_subsurface_color   (LrgMaterial *self, gfloat r, gfloat g, gfloat b);
+gfloat          lrg_material_get_hair               (LrgMaterial *self);   /* 0.34 */
+void            lrg_material_set_hair               (LrgMaterial *self, gfloat value);
 gfloat          lrg_material_get_subsurface_radius  (LrgMaterial *self);
 void            lrg_material_set_subsurface_radius  (LrgMaterial *self, gfloat value);
 gfloat          lrg_material_get_porosity           (LrgMaterial *self);

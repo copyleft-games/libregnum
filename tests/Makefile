@@ -156,6 +156,7 @@ TEST_SOURCES := \
 	test-modelling.c \
 	test-sculpt.c \
 	test-sculpt-component.c \
+	test-person.c \
 	test-generated-assets.c \
 	test-mesh-boolean.c \
 	test-path-tracer.c \

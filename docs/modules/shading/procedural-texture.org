@@ -162,7 +162,7 @@ Mistakes in the structure (unknown types, ports and parameters, links to missing
 | =ridged= | =position=, =scale= [4] | =out= | as =fbm= |
 | =cellular= | =position=, =scale= [8], =jitter= [1] | =f1=, =f2= distances, =edge= (f2 - f1), =id= of the cell | =seed= |
 | =warp= | =position=, =amount= [0.1], =scale= [3] | =out=, the bent position | =octaves= [3], =seed= |
-| =gradient= | =position=, =from= [0 0 0], =to= [0 1 0] | =out= 0 .. 1, =raw= | =kind=: linear spherical |
+| =gradient= | =position=, =from= [0 0 0], =to= [0 1 0] | =out= 0 .. 1, =raw= | =kind=: linear spherical, cylindrical (distance from the axis =from= =to=, in lengths of it), angular (once around the axis; 0 on the side of x) |
 | =checker= | =uv=, =scale= [8] | =out= | |
 | =stripes= | =in= [u], =scale= [10], =width= [0.5], =phase= [0] | =out=, =height= (round), =id= | =seed= |
 | =bricks= | =uv=, =columns= [4], =rows= [8], =mortar= [0.08], =bevel= [0.08] (parts of a row) | =out= (1 on a brick), =height=, =id= | =offset= [0.5], =seed= |

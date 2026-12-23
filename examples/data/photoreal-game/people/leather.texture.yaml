@@ -1,0 +1,21 @@
+# leather.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: leather
+seed: 8
+height_scale: 0.0009
+nodes:
+  - {id: here, type: position}
+  - {id: tone, type: vertex_color}
+  - {id: cells, type: cellular, params: {seed: 2}, inputs: {position: here.position, scale: 480}}
+  - {id: cracks, type: smoothstep, inputs: {edge0: 0.0, edge1: 0.25, x: cells.edge}}
+  - {id: wear, type: fbm, params: {octaves: 5, seed: 3}, inputs: {position: here.position, scale: 26}}
+  - {id: crease, type: ridged, params: {octaves: 3, seed: 9}, inputs: {position: here.position, scale: 34}}
+  - {id: bump, type: lerp, inputs: {a: cracks.out, b: crease.out, t: 0.6}}
+  - {id: light, type: remap, inputs: {in: wear.out, in_min: 0.3, in_max: 0.7, out_min: 0.65, out_max: 1.35}}
+  - {id: colour, type: mul, inputs: {a: tone.rgb, b: light.out}}
+  - {id: rough, type: remap, inputs: {in: wear.out, in_min: 0.3, in_max: 0.7, out_min: 0.42, out_max: 0.68}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: rough.out, height: bump.out}}

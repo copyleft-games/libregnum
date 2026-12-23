@@ -1,0 +1,23 @@
+# denim.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: trousers
+seed: 6
+height_scale: 0.0035
+nodes:
+  - {id: here, type: position}
+  - {id: tone, type: vertex_color}
+  - {id: across, type: transform, inputs: {position: here.position, scale: [0.8, 1.7, 0.8], rotate: [14, 0, 10]}}
+  - {id: bent, type: warp, params: {octaves: 2, seed: 4}, inputs: {position: across.out, amount: 0.05, scale: 6}}
+  - {id: folds, type: fbm, params: {octaves: 3, gain: 0.45, seed: 2}, inputs: {position: bent.out, scale: 11}}
+  - {id: fold, type: smoothstep, inputs: {edge0: 0.25, edge1: 0.80, x: folds.out}}
+  - {id: grain, type: noise_simplex, params: {seed: 5}, inputs: {position: here.position, scale: 700}}
+  - {id: relief, type: lerp, inputs: {a: fold.out, b: grain.out, t: 0.05}}
+  - {id: worn, type: remap, inputs: {in: grain.out, in_min: 0.2, in_max: 0.8, out_min: 0.75, out_max: 1.2}}
+  - {id: pale, type: remap, inputs: {in: fold.out, in_min: 0.0, in_max: 1.0, out_min: 0.90, out_max: 1.14}}
+  - {id: shade, type: mul, inputs: {a: worn.out, b: pale.out}}
+  - {id: colour, type: mul, inputs: {a: tone.rgb, b: shade.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: 0.88, height: relief.out}}

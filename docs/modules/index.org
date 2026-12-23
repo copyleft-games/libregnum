@@ -190,6 +190,12 @@ Window management, cameras, and rendering abstractions:
 :END:
 CPU shading maths as pure functions: 2D and 3D signed distance primitives (exact ellipse, ellipsoid bound, capsule, round cone, box, torus, ...), hard and smooth operators, normals, ray marching, soft shadows and ambient occlusion ([[file:shading/sdf.org][sdf.org]]); seeded value and simplex noise and fBm that takes a pixel footprint so fine octaves fade out instead of aliasing ([[file:shading/noise.org][noise.org]]). =lrg_image_canvas_fill_sdf()= draws a 2D field into an =LrgImageCanvas= with analytic anti-aliasing. =LrgProceduralTexture= ([[file:shading/procedural-texture.org][procedural-texture.org]]) builds surfaces from them.
 
+*** [[file:person/index.org][Person Module]] - People from text files
+:PROPERTIES:
+:CUSTOM_ID: person-module
+:END:
+=LrgPerson= (=.person.yaml=) makes a skinned body with clothes and hair in three levels of detail from shapes, textures and grooms; =LrgPersonComponent= lets it walk with its entity, sit, hold a wheel, look, blink, speak and gesture.
+
 *** [[file:groom/index.org][Groom Module]] - Hair, fur, feathers and scattering on any mesh
 :PROPERTIES:
 :CUSTOM_ID: groom-module

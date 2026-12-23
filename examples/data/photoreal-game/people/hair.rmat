@@ -1,0 +1,10 @@
+# hair.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: hair
+metallic: 0.0
+roughness: 0.42
+hair: 1.0

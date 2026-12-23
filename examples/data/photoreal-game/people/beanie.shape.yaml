@@ -1,0 +1,24 @@
+# beanie.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+shape:
+  type: subtract
+  smooth: 0.003
+  location: [0, 1.62, 0]
+  color: [0.24, 0.24, 0.25]
+  children:
+    - type: union
+      smooth: 0.006
+      children:
+        - {type: ellipsoid, name: crown, radii: [0.106, 0.110, 0.0865], location: [-0.014, 0.043, 0]}
+        - type: subtract
+          smooth: 0.007
+          name: turned up brim
+          children:
+            - {type: ellipsoid, radii: [0.1115, 0.112, 0.0925], location: [-0.014, 0.042, 0]}
+            - {type: box, name: above the brim, size: [0.4, 0.2, 0.4], location: [0.0, 0.181, 0], rotation: [0, 0, 0.13]}
+    - {type: ellipsoid, name: head, radii: [0.1000, 0.096, 0.0790], location: [-0.011, 0.034, 0]}
+    - {type: box, name: below, size: [0.4, 0.2, 0.4], location: [0.0, -0.079, 0], rotation: [0, 0, 0.15]}

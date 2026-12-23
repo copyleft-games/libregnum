@@ -287,6 +287,7 @@ static const GroomField fields[] = {
 	{ "segments", GROOM_FIELD_UINT, F (segments), 1, 256, 12, 0, 0, NULL, "Segments of a strand" },
 	{ "width", GROOM_FIELD_FLOAT, F (width), 0, 1e6, 0.004, 0, 0, NULL, "Thickness of a strand at the root" },
 	{ "tip-width", GROOM_FIELD_FLOAT, F (tip_width), 0, 4, 0.25, 0, 0, NULL, "Thickness at the tip, as a part of the root's" },
+	{ "root-spread", GROOM_FIELD_FLOAT, F (root_spread), 0, 0.9, 0, 0, 0, NULL, "Cards: over which part of the length strands begin, for hairlines without a hard edge" },
 	{ "taper", GROOM_FIELD_FLOAT, F (taper), 0.05, 16, 1.5, 0, 0, NULL, "Where it thins: over 1 near the tip, under 1 near the root" },
 	{ "sides", GROOM_FIELD_UINT, F (sides), 3, 16, 3, 0, 0, NULL, "Sides of a full-detail strand" },
 	{ "root-depth", GROOM_FIELD_FLOAT, F (root_depth), 0, 1e6, 0.01, 0, 0, NULL, "How deep roots sit in the skin" },
@@ -336,7 +337,8 @@ enum
 	PROP_GUIDES,
 	PROP_EXCLUDE,
 	PROP_TRIMS,
-	PROP_ATTRACT
+	PROP_ATTRACT,
+	PROP_WITHIN
 };
 
 G_DEFINE_FINAL_TYPE (LrgGroomLayer, lrg_groom_layer, G_TYPE_OBJECT)
@@ -355,6 +357,7 @@ lrg_groom_layer_finalize (GObject *object)
 	g_object_unref (self->exclude);
 	g_object_unref (self->trims);
 	g_object_unref (self->attract);
+	g_object_unref (self->within);
 	G_OBJECT_CLASS (lrg_groom_layer_parent_class)->finalize (object);
 }
 
@@ -379,6 +382,7 @@ lrg_groom_layer_get_property (GObject    *object,
 	case PROP_EXCLUDE: g_value_set_object (value, self->exclude); break;
 	case PROP_TRIMS:   g_value_set_object (value, self->trims); break;
 	case PROP_ATTRACT: g_value_set_object (value, self->attract); break;
+	case PROP_WITHIN:  g_value_set_object (value, self->within); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -438,6 +442,15 @@ lrg_groom_layer_class_init (LrgGroomLayerClass *klass)
 	install_list (object_class, PROP_EXCLUDE, "exclude", "Areas without roots", LRG_TYPE_GROOM_SHAPE);
 	install_list (object_class, PROP_TRIMS, "trims", "Solids that cut strands", LRG_TYPE_GROOM_SHAPE);
 	install_list (object_class, PROP_ATTRACT, "attract", "Solids the comb direction turns to", LRG_TYPE_GROOM_SHAPE);
+
+	/**
+	 * LrgGroomLayer:within:
+	 *
+	 * The only areas with roots; everywhere without any.  Eyebrows, a beard.
+	 *
+	 * Since: 0.34
+	 */
+	install_list (object_class, PROP_WITHIN, "within", "The only areas with roots", LRG_TYPE_GROOM_SHAPE);
 }
 
 static void
@@ -449,6 +462,7 @@ lrg_groom_layer_init (LrgGroomLayer *self)
 	self->exclude = g_list_store_new (LRG_TYPE_GROOM_SHAPE);
 	self->trims = g_list_store_new (LRG_TYPE_GROOM_SHAPE);
 	self->attract = g_list_store_new (LRG_TYPE_GROOM_SHAPE);
+	self->within = g_list_store_new (LRG_TYPE_GROOM_SHAPE);
 }
 
 LrgGroomLayer *
@@ -551,6 +565,14 @@ lrg_groom_layer_add_exclusion (LrgGroomLayer *self,
 {
 	g_return_if_fail (LRG_IS_GROOM_LAYER (self) && LRG_IS_GROOM_SHAPE (shape));
 	g_list_store_append (self->exclude, shape);
+}
+
+void
+lrg_groom_layer_add_area (LrgGroomLayer *self,
+                          LrgGroomShape *shape)
+{
+	g_return_if_fail (LRG_IS_GROOM_LAYER (self) && LRG_IS_GROOM_SHAPE (shape));
+	g_list_store_append (self->within, shape);
 }
 
 void

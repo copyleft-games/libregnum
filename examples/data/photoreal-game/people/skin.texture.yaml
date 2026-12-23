@@ -1,0 +1,24 @@
+# skin.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: skin
+seed: 2
+height_scale: 0.0006
+nodes:
+  - {id: here, type: position}
+  - {id: tone, type: vertex_color}
+  - {id: blotch, type: fbm, params: {octaves: 4, seed: 3}, inputs: {position: here.position, scale: 34}}
+  - {id: fine, type: fbm, params: {octaves: 3, seed: 7}, inputs: {position: here.position, scale: 1300}}
+  - {id: red, type: remap, inputs: {in: blotch.out, in_min: 0.42, in_max: 0.68, out_min: 0.0, out_max: 0.30}}
+  - {id: flush, type: blend, params: {mode: multiply}, inputs: {a: tone.rgb, b: [0.98, 0.80, 0.74], t: red.out}}
+  - {id: speckle, type: remap, inputs: {in: fine.out, in_min: 0.25, in_max: 0.75, out_min: 0.95, out_max: 1.04}}
+  - {id: colour, type: mul, inputs: {a: flush.out, b: speckle.out}}
+  # pores and the lines between them
+  - {id: pores, type: cellular, params: {seed: 5}, inputs: {position: here.position, scale: 620, jitter: 0.9}}
+  - {id: hole, type: smoothstep, inputs: {edge0: 0.0, edge1: 0.55, x: pores.f1}}
+  - {id: bump, type: lerp, inputs: {a: hole.out, b: fine.out, t: 0.45}}
+  - {id: oil, type: remap, inputs: {in: blotch.out, in_min: 0.3, in_max: 0.7, out_min: 0.48, out_max: 0.64}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: oil.out, height: bump.out}}

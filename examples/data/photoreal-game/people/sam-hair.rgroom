@@ -1,0 +1,40 @@
+# sam-hair.rgroom - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+type: groom
+name: sam hair
+seed: 21
+layers:
+  - name: hair
+    kind: hair
+    density: 78000
+    length: 0.034
+    length-random: 0.35
+    segments: 4
+    width: 0.00036
+    tip-width: 0.3
+    root-spread: 0.4
+    root-depth: 0.001
+    skin-offset: 0.001
+    comb-direction: -0.8 -0.45 0
+    comb: 0.86
+    comb-random: 14
+    lift: 30
+    lift-random: 10
+    children: 24
+    clump: 0.35
+    clump-size: 0.010
+    frizz: 0.0018
+    gravity: 0.3
+    root-color: 0.075 0.06256 0.060
+    tip-color: 0.20 0.1748 0.175
+    color-random: 0.45
+    soften: 0.55
+    roughness: 0.45
+    exclude:
+      - {kind: sphere, start: 0.140 1.605 0, radius: 0.100, falloff: 0.008}
+      - {kind: box, start: 0.04 1.500 0, size: 0.35 0.170 0.35, radius: 0}
+      - {kind: capsule, start: -0.002 1.590 0.076, end: -0.004 1.625 0.078, radius: 0.021, falloff: 0.003}
+      - {kind: capsule, start: -0.002 1.590 -0.076, end: -0.004 1.625 -0.078, radius: 0.021, falloff: 0.003}

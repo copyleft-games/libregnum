@@ -194,14 +194,15 @@ check_document (LrgGroom     *self,
 	{
 		LrgGroomLayer    *layer = lrg_groom_get_layer (self, i);
 		g_autofree gchar *where = g_strdup_printf ("/layers/%u", i);
-		GListModel       *lists[5];
-		const gchar      *names[5] = { "rows", "guides", "exclude", "trims", "attract" };
+		GListModel       *lists[6];
+		const gchar      *names[6] = { "rows", "guides", "exclude", "trims", "attract", "within" };
 
 		lists[0] = G_LIST_MODEL (layer->rows);
 		lists[1] = G_LIST_MODEL (layer->guides);
 		lists[2] = G_LIST_MODEL (layer->exclude);
 		lists[3] = G_LIST_MODEL (layer->trims);
 		lists[4] = G_LIST_MODEL (layer->attract);
+		lists[5] = G_LIST_MODEL (layer->within);
 		if (!check_object (layer, source, "/layers", i, error))
 			goto bad;
 		if (layer->feather != NULL && _lrg_groom_fields_problem (layer->feather) != NULL)

@@ -469,6 +469,10 @@ static const gchar light_vs[] =
     "    }\n" \
     "    gLrgIrradiance += irr * vis + scr.rgb;\n" \
     "    vec3 res = matt * (irr * vis + scr.rgb);\n" \
+    "    if ((layers & 32) != 0) {\n" \
+    "        brdf = lrg_layers_brdf(0.75, rough) * vec2(1.0, 0.5);\n" \
+    "        spec *= mix(1.0, 0.22, lrgSubsurface.w) * mix(vec3(1.0), clamp(sqrt(alb) * 2.0, 0.0, 1.0), 0.5 * lrgSubsurface.w);\n" \
+    "    }\n" \
     "    if (coated) shine = lrg_screen_specular(shine, p, ng, v, lrgCoat.y);\n" \
     "    else spec = lrg_screen_specular(spec, p, mn, v, rough);\n" \
     "    res += spec * (F0 * brdf.x + brdf.y);\n" \
@@ -496,7 +500,7 @@ static const gchar light_vs[] =
     "            rad += lrg_thin_direct(n, v, l, alb, metal, rough, sr);\n" \
     "        } else if (layers != 0) {\n" \
     "            vec3 full = lrg_to_linear(sunColor);\n" \
-    "            float sh = dot(ng, l) > 0.0 ? lrg_sun_shade(p, ng) * lrg_screen_contact() : 0.0;\n" \
+    "            float sh = dot(ng, l) > 0.0 || (layers & 32) != 0 ? lrg_sun_shade(p, ng) * lrg_screen_contact() : 0.0;\n" \
     "            float thick = (layers & 8) != 0 ? lrg_sun_thickness(p, 0.4 * lrgAniso.w) : -1.0;\n" \
     "            gLrgIrradiance += full * (sh * nl);\n" \
     "            rad += lrg_layers_direct(ng, n, v, l, alb, metal, rough, full, sh, thick);\n" \

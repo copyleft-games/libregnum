@@ -379,12 +379,14 @@ nodes:
   # --- who and what moves
   - name: Alex
     guid: 9e000000-0000-4000-8000-000000000050
-    transform: {location: [-27, 0, 5.2], rotation: [0, 0, 0]}
-    prefab: {source: person.rprefab, storage: reference}
+    transform: {location: [-26.6, 0, 1.35], rotation: [0, 0, 0]}
+    components:
+      - {type: person3d, props: {person: people/alex.person.yaml, expression: smile, expression-weight: 0.15, wind: "0.9 0 0.5"}}
   - name: Sam
     guid: 9e000000-0000-4000-8000-000000000051
     transform: {location: [10.2, 0, 9.5], rotation: [0, 2.48, 0]}
-    prefab: {source: person.rprefab, storage: reference}
+    components:
+      - {type: person3d, props: {person: people/sam.person.yaml, expression: smile, expression-weight: 0.2, look-at: Alex, wind: "0.9 0 0.5"}}
   - name: Car
     guid: 9e000000-0000-4000-8000-000000000052
     transform: {location: [-22, 0, 2.6], rotation: [0, 0, 0]}
@@ -431,6 +433,24 @@ nodes:
       - {type: framing-rig, props: {target: Alex, target-y: 1.45, screen-x: -0.42}}
       - {type: focus-rig, props: {target: Alex, target-y: 1.65}}
       - {type: handheld-rig, props: {position-amount: 0.006, rotation-amount: 0.2}}
+  - name: Shot Sam
+    guid: 9e000000-0000-4000-8000-00000000005a
+    transform: {location: [8.90, 1.60, 9.10], rotation: [0, -1.25, 0]}
+    visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
+    components:
+      - {type: physical-camera, props: {focal-length: 60, f-number: 5.6, shutter-angle: 180}}
+      - {type: framing-rig, props: {target: Sam, target-y: 1.60, screen-x: 0.12}}
+      - {type: focus-rig, props: {target: Sam, target-x: -0.075, target-y: 1.64, target-z: -0.06}}
+      - {type: handheld-rig, props: {position-amount: 0.004, rotation-amount: 0.15}}
+  - name: Shot Alex
+    guid: 9e000000-0000-4000-8000-00000000005b
+    transform: {location: [9.80, 1.60, 9.74], rotation: [0, 0.4, 0]}
+    visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
+    components:
+      - {type: physical-camera, props: {focal-length: 60, f-number: 5.6, shutter-angle: 180}}
+      - {type: framing-rig, props: {target: Alex, target-y: 1.60, screen-x: -0.12}}
+      - {type: focus-rig, props: {target: Alex, target-x: 0.065, target-y: 1.64, target-z: 0.07}}
+      - {type: handheld-rig, props: {position-amount: 0.004, rotation-amount: 0.15}}
   # driving in here starts the cutscene, whatever else is going on
   - name: Gate
     guid: 9e000000-0000-4000-8000-000000000059

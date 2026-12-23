@@ -666,8 +666,6 @@ close_gap (Closer      *c,
 	GroomSite    site;
 	gfloat       q[3];
 	gfloat       weight;
-	guint        n_shapes = c->place->exclude->len;
-	guint        k;
 
 	if (c->strands->len >= c->most)
 		return TRUE;
@@ -680,13 +678,7 @@ close_gap (Closer      *c,
 		return TRUE;
 	weight = _lrg_groom_layer_value (g->mesh, c->place->layers[0], site.point.triangle, site.point.u, site.point.v) *
 	         _lrg_groom_layer_value (g->mesh, c->place->layers[1], site.point.triangle, site.point.u, site.point.v);
-	for (k = 0; k < n_shapes; k++)
-	{
-		LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (c->place->exclude, k);
-
-		weight *= 1.0f - CLAMP (_lrg_groom_shape_amount (shape, gv_load (site.point.position)) * shape->strength, 0.0f,
-		                        1.0f);
-	}
+	weight *= _lrg_groom_shapes_weight (c->place, gv_load (site.point.position));
 	if (weight < 0.5f)
 		return TRUE;
 	add.key = key;
@@ -931,11 +923,9 @@ measure_cover (Grow                 *g,
 	guint          n_triangles = lrg_mesh_data_get_n_triangles (g->mesh);
 	const guint32 *idx = lrg_mesh_data_get_indices (g->mesh, NULL);
 	const gfloat  *pos = lrg_mesh_data_get_positions (g->mesh, NULL);
-	guint          n_shapes = place->exclude->len;
 	gint           submesh = place->submesh != NULL ? lrg_mesh_data_find_submesh (g->mesh, place->submesh) : -1;
 	guint          t;
 	guint          k;
-	guint          i;
 
 	g->coat->cover = g_new0 (gfloat, MAX (n, 1));
 	g->coat->n_cover = n;
@@ -954,14 +944,8 @@ measure_cover (Grow                 *g,
 			g->coat->cover[v] = MAX (g->coat->cover[v], MIN (c, 1.0f));
 		}
 	}
-	for (i = 0; i < n_shapes; i++)
-	{
-		LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (place->exclude, i);
-
-		for (k = 0; k < n; k++)
-			g->coat->cover[k] *= 1.0f - CLAMP (_lrg_groom_shape_amount (shape, gv_load (pos + k * 3)) *
-			                                   shape->strength, 0.0f, 1.0f);
-	}
+	for (k = 0; k < n; k++)
+		g->coat->cover[k] *= _lrg_groom_shapes_weight (place, gv_load (pos + k * 3));
 }
 
 static gboolean
@@ -1092,6 +1076,7 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	GroomPlacement    place;
 	g_autoptr(GArray)    sites = NULL;
 	g_autoptr(GPtrArray) exclude = _lrg_groom_snapshot (l->exclude);
+	g_autoptr(GPtrArray) within = _lrg_groom_snapshot (l->within);
 	g_autoptr(GPtrArray) attract = _lrg_groom_snapshot (l->attract);
 	g_autoptr(GPtrArray) trims = _lrg_groom_snapshot (l->trims);
 	gboolean          feathers = l->kind == LRG_GROOM_KIND_FEATHERS;
@@ -1133,6 +1118,7 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	place.layers[1] = l->mask_layer;
 	place.submesh = l->submesh;
 	place.exclude = exclude;
+	place.within = within;
 	if (feathers && l->density <= 0.0f)
 	{
 		gfloat vane = l->length * l->length * g.feather->width * (2.0f - g.feather->asymmetry) * 0.75f;
@@ -1152,6 +1138,7 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	coat->seed = g.seed;
 	coat->sides = l->sides;
 	coat->tip_width = l->tip_width;
+	coat->root_spread = l->root_spread;
 	coat->taper = l->taper;
 	memcpy (coat->root_color, l->root_color, sizeof coat->root_color);
 	memcpy (coat->tip_color, l->tip_color, sizeof coat->tip_color);
