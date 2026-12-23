@@ -29,6 +29,7 @@
 #include "../scene/lrg-material3d.h"
 #include "../scene/lrg-obj-writer.h"
 #include "../world3d/lrg-entity3d.h"
+#include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-water-component.h"
 
 #include <raylib.h>
@@ -378,9 +379,7 @@ component_mesh (LrgPathTracer            *self,
 	if (data != NULL)
 	{
 		/* its slots only matter with materials of their own, see below */
-		key = _lrg_pt_mesh_key (data);
-		if (!g_hash_table_contains (shared, key))
-			mesh = lrg_mesh_data_copy (data);
+		key = _lrg_path_tracer_numbered_key (self, _lrg_mesh_renderer_component_get_mesh_data_serial (mr), data);
 	}
 	else if (file != NULL && is_gltf (file))
 	{
@@ -452,12 +451,25 @@ component_mesh (LrgPathTracer            *self,
 			return id;
 		}
 	}
+	else if (data != NULL)
+	{
+		/* a mesh made in code, kept as a shape without materials; with
+		 * materials of single parts each part has its slot */
+		name = custom ? g_strdup_printf ("parts:%" G_GUINT64_FORMAT, _lrg_mesh_renderer_component_get_mesh_data_serial (mr))
+		       : g_strdup (key);
+		id = _lrg_path_tracer_recall_mesh (self, name, "");
+		if (id != LRG_PATH_TRACER_INVALID_ID && !custom)
+		{
+			g_hash_table_insert (shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
+			return id;
+		}
+	}
 
 	from_file = *own_materials;
 
 	/* 3. geometry of files and models */
-	if (mesh == NULL && data != NULL)
-		mesh = lrg_mesh_data_copy (data);
+	if (data != NULL)
+		mesh = id == LRG_PATH_TRACER_INVALID_ID ? lrg_mesh_data_copy (data) : NULL;
 	else if (mesh == NULL && file != NULL && is_gltf (file))
 	{
 		g_autoptr(GError) error = NULL;
@@ -481,10 +493,10 @@ component_mesh (LrgPathTracer            *self,
 			return LRG_PATH_TRACER_INVALID_ID;
 		}
 	}
-	if (mesh == NULL)
+	if (mesh == NULL && id == LRG_PATH_TRACER_INVALID_ID)
 		return LRG_PATH_TRACER_INVALID_ID;
 
-	n = lrg_mesh_data_get_n_submeshes (mesh);
+	n = lrg_mesh_data_get_n_submeshes (mesh != NULL ? mesh : data);
 	if (only >= 0 && data == NULL && (guint)only < n)
 	{
 		LrgMeshData *part = lrg_mesh_data_extract_submesh (mesh, (guint)only);
@@ -500,16 +512,23 @@ component_mesh (LrgPathTracer            *self,
 
 		for (i = 0; i < n; i++)
 		{
-			const gchar      *name = NULL;
+			const gchar      *part = NULL;
 			g_autofree gchar *kept = NULL;
 
-			lrg_mesh_data_get_submesh (mesh, i, &name, &slots[i], NULL, NULL);
-			kept = g_strdup (name);
+			lrg_mesh_data_get_submesh (mesh != NULL ? mesh : data, i, &part, &slots[i], NULL, NULL);
+			if (mesh == NULL)
+				continue;
+			kept = g_strdup (part);
 			lrg_mesh_data_set_submesh (mesh, i, kept, i);
 		}
-		id = lrg_path_tracer_add_mesh (self, mesh);
-		if (id == LRG_PATH_TRACER_INVALID_ID)
-			return id;
+		if (mesh != NULL)
+		{
+			id = lrg_path_tracer_add_mesh (self, mesh);
+			if (id == LRG_PATH_TRACER_INVALID_ID)
+				return id;
+			if (data != NULL)
+				_lrg_path_tracer_name_mesh (self, id, name, "");
+		}
 		{
 			GObject               *whole = lrg_mesh_renderer_component_get_effective_material (mr);
 			g_autoptr(LrgMaterial) plain = NULL;
@@ -560,9 +579,13 @@ component_mesh (LrgPathTracer            *self,
 	}
 	else
 	{
-		id = lrg_path_tracer_add_mesh (self, mesh);
+		/* a kept one that was named for its parts is the same shape */
+		if (mesh != NULL)
+			id = lrg_path_tracer_add_mesh (self, mesh);
 		if (id == LRG_PATH_TRACER_INVALID_ID)
 			return id;
+		if (data != NULL)
+			_lrg_path_tracer_name_mesh (self, id, name, "");
 		if (*own_materials)
 		{
 			g_autoptr(LrgMaterial) made = NULL;

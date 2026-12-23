@@ -642,6 +642,12 @@ G_GNUC_INTERNAL void     _lrg_path_tracer_name_mesh   (LrgPathTracer *self,
                                                        const gchar   *name,
                                                        const gchar   *stamp);
 
+/* _lrg_pt_mesh_key() of mesh data with a number that stands for its
+ * contents, reckoned once while assets are kept. */
+G_GNUC_INTERNAL gchar *  _lrg_path_tracer_numbered_key (LrgPathTracer     *self,
+                                                        guint64            number,
+                                                        const LrgMeshData *mesh);
+
 /* lrg_path_tracer_set_shot() with the world's own camera: the next capture
  * puts the lens and shutter of before back. */
 G_GNUC_INTERNAL void     _lrg_path_tracer_borrow_shot (LrgPathTracer       *self,

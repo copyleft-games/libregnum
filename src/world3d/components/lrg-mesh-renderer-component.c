@@ -15,6 +15,7 @@
 #include <raylib.h>
 
 #include "lrg-mesh-renderer-component.h"
+#include "lrg-mesh-renderer-component-private.h"
 #include "../lrg-entity3d.h"
 #include "../../scene/lrg-material3d.h"
 #include "../../core/lrg-asset-manager.h"
@@ -31,6 +32,7 @@ struct _LrgMeshRendererComponent
 	gboolean          model_explicit;  /* set_model() rather than resolved */
 	gboolean          load_failed;     /* do not retry until asset/manager change */
 	LrgMeshData      *mesh_data;       /* set_mesh_data(); model is its upload */
+	guint64           mesh_serial;     /* its number */
 	LrgAssetManager  *asset_manager;
 	gint              mesh_index;
 	gfloat            size[3];
@@ -1060,6 +1062,15 @@ lrg_mesh_renderer_component_set_mesh_data (LrgMeshRendererComponent *self,
 	self->model_explicit = FALSE;
 	self->load_failed = FALSE;
 	self->mesh_data = copy;
+	if (copy != NULL)
+	{
+		static GMutex  lock;
+		static guint64 last = 0;
+
+		g_mutex_lock (&lock);
+		self->mesh_serial = ++last;
+		g_mutex_unlock (&lock);
+	}
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_MODEL]);
 }
 
@@ -1479,4 +1490,10 @@ lrg_mesh_renderer_component_get_slot_material (LrgMeshRendererComponent *self,
 	if (self->slots == NULL || slot >= self->slots->len)
 		return NULL;
 	return (LrgMaterial *) g_ptr_array_index (self->slots, slot);
+}
+
+guint64
+_lrg_mesh_renderer_component_get_mesh_data_serial (LrgMeshRendererComponent *self)
+{
+	return self->mesh_data != NULL ? self->mesh_serial : 0;
 }

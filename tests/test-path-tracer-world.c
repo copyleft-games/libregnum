@@ -1604,6 +1604,70 @@ test_keep_terrain_changes (void)
 #endif
 }
 
+/* A clay ball that is sculpted while pictures are taken: each shows the
+ * shape and the paint of its moment, kept or not. */
+static void
+test_keep_sculpted (void)
+{
+	const gfloat             round[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+	g_autoptr(LrgUvMesh)     uv = lrg_uv_mesh_new_primitive (LRG_PRIMITIVE_UV_SPHERE, round);
+	g_autoptr(LrgMeshData)   clay = lrg_mesh_data_new_from_uv_mesh (uv);
+	g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+	g_autoptr(LrgPathTracer) pt = new_tracer (32, 32, 4);
+	g_autoptr(LrgMaterial)   red = lrg_material_new ();
+	LrgMeshRendererComponent *mr = lrg_mesh_renderer_component_new_mesh_data (clay);
+	LrgMeshRendererComponent *twin = lrg_mesh_renderer_component_new_mesh_data (clay);
+	gfloat                   px[4];
+	gfloat                  *p;
+	guint                    i;
+
+	lrg_material_set_base_color (red, 1.0f, 0.0f, 0.0f, 1.0f);
+	add (world, mr, 0.0f, 0.0f, 0.0f);
+	add (world, twin, 50.0f, 0.0f, 0.0f);
+	look (pt, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f, 0.0f, 4.0f);
+	lrg_path_tracer_prepare_world (pt, world);
+	look (pt, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f, 0.0f, 4.0f);
+	for (i = 0; i < 2; i++)
+	{
+		lrg_path_tracer_clear (pt);
+		g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, 2);
+		/* the twin shares the shape */
+		g_assert_cmpuint (lrg_path_tracer_get_n_meshes (pt), ==, 1);
+		render (pt);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 16, 16, px);
+		assert_near (px[0], 9.0, 0.05);
+	}
+	/* a dent in one */
+	p = lrg_mesh_data_edit_positions (clay);
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (clay); i++)
+		p[i * 3u + 2u] = MIN (p[i * 3u + 2u], 0.5f);
+	lrg_mesh_renderer_component_set_mesh_data (mr, clay);
+	lrg_path_tracer_clear (pt);
+	lrg_path_tracer_add_world (pt, world);
+	g_assert_cmpuint (lrg_path_tracer_get_n_meshes (pt), ==, 2);
+	render (pt);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 16, 16, px);
+	assert_near (px[0], 9.5, 0.05);
+	/* paint on its only part, twice, then off */
+	for (i = 0; i < 3; i++)
+	{
+		if (i < 2)
+			lrg_mesh_renderer_component_set_submesh_material (mr, 0, red);
+		else
+			lrg_mesh_renderer_component_set_submesh_material (mr, 0, NULL);
+		lrg_path_tracer_clear (pt);
+		lrg_path_tracer_add_world (pt, world);
+		render (pt);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 16, 16, px);
+		assert_near (px[0], 9.5, 0.05);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, 16, 16, px);
+		if (i < 2)
+			g_assert_cmpfloat (px[1], <, 0.2f);
+		else
+			assert_near (px[1], px[0], 0.05);
+	}
+}
+
 /* ==========================================================================
  * Pictures of a game that goes on
  * ========================================================================== */
@@ -2525,6 +2589,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer-world/keep-assets", test_keep_assets);
 	g_test_add_func ("/path-tracer-world/keep-shared-texture", test_keep_shared_texture);
 	g_test_add_func ("/path-tracer-world/keep-terrain-changes", test_keep_terrain_changes);
+	g_test_add_func ("/path-tracer-world/keep-sculpted", test_keep_sculpted);
 	g_test_add_func ("/path-tracer-world/capture", test_capture);
 	g_test_add_func ("/path-tracer-world/capture-lens", test_capture_lens);
 	g_test_add_func ("/path-tracer-world/many-sparks", test_many_sparks);

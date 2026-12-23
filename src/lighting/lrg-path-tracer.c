@@ -685,6 +685,13 @@ typedef struct
 
 typedef struct
 {
+	guint64 number;
+	guint   scene;
+	gchar  *key;
+} NumberedKey;
+
+typedef struct
+{
 	gfloat sensor_height;
 	gfloat f_number;
 	gfloat focus;
@@ -713,6 +720,7 @@ struct _LrgPathTracer
 	gboolean               keep_assets;
 	GHashTable            *named;        /* name -> NamedMesh */
 	GHashTable            *files;        /* path -> KeptFile */
+	GHashTable            *numbers;      /* NumberedKey, by its number */
 	GHashTable            *read;         /* texture -> PtTexture, while one world is read */
 	guint                  scene;        /* counts them */
 	gchar                 *sky_name;     /* what the kept sky was sampled from */
@@ -809,6 +817,13 @@ named_mesh_free (gpointer data)
 }
 
 static void
+numbered_key_free (gpointer data)
+{
+	g_free (((NumberedKey *)data)->key);
+	g_free (data);
+}
+
+static void
 kept_file_free (gpointer data)
 {
 	KeptFile *f = data;
@@ -846,6 +861,7 @@ lrg_path_tracer_finalize (GObject *object)
 	g_hash_table_unref (self->left_out);
 	g_hash_table_unref (self->named);
 	g_hash_table_unref (self->files);
+	g_hash_table_unref (self->numbers);
 	g_hash_table_unref (self->read);
 	g_clear_pointer (&self->sky_images, g_ptr_array_unref);
 	g_free (self->sky_name);
@@ -972,6 +988,7 @@ lrg_path_tracer_init (LrgPathTracer *self)
 	self->left_out = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	self->named = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, named_mesh_free);
 	self->files = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, kept_file_free);
+	self->numbers = g_hash_table_new_full (g_int64_hash, g_int64_equal, NULL, numbered_key_free);
 	self->read = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, _lrg_pt_texture_unref);
 	self->lens.sensor_height = 0.024f;
 	self->lens.focus = 5.0f;
@@ -1022,6 +1039,10 @@ drop_old_assets (LrgPathTracer *self)
 	while (g_hash_table_iter_next (&iter, NULL, &value))
 		if (self->scene - ((KeptFile *)value)->scene > KEEP_SCENES)
 			g_hash_table_iter_remove (&iter);
+	g_hash_table_iter_init (&iter, self->numbers);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		if (self->scene - ((NumberedKey *)value)->scene > KEEP_SCENES)
+			g_hash_table_iter_remove (&iter);
 }
 
 void
@@ -1071,6 +1092,7 @@ lrg_path_tracer_set_keep_assets (LrgPathTracer *self,
 	{
 		g_hash_table_remove_all (self->named);
 		g_hash_table_remove_all (self->files);
+		g_hash_table_remove_all (self->numbers);
 		g_clear_pointer (&self->sky_images, g_ptr_array_unref);
 		g_clear_pointer (&self->sky_name, g_free);
 		g_clear_pointer (&self->sky_kept, g_free);
@@ -1272,6 +1294,27 @@ _lrg_pt_mesh_key (const LrgMeshData *mesh)
 	v[1] = lrg_mesh_data_get_n_submeshes (mesh);
 	g_checksum_update (sum, (const guchar *)v, sizeof v);
 	return g_strdup_printf ("data:%s", g_checksum_get_string (sum));
+}
+
+gchar *
+_lrg_path_tracer_numbered_key (LrgPathTracer     *self,
+                               guint64            number,
+                               const LrgMeshData *mesh)
+{
+	NumberedKey *k;
+
+	if (!self->keep_assets)
+		return _lrg_pt_mesh_key (mesh);
+	k = g_hash_table_lookup (self->numbers, &number);
+	if (k == NULL)
+	{
+		k = g_new0 (NumberedKey, 1);
+		k->number = number;
+		k->key = _lrg_pt_mesh_key (mesh);
+		g_hash_table_insert (self->numbers, &k->number, k);
+	}
+	k->scene = self->scene;
+	return g_strdup (k->key);
 }
 
 /* The same, and which triangles use which slot. */
