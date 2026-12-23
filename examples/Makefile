@@ -153,7 +153,7 @@ EXAMPLES += procedural-gallery
 EXAMPLES += sprite-bake
 EXAMPLES += studio-duck
 EXAMPLES += synthwave-song song-render song-import
-EXAMPLES += ui-showcase game-ui-menu ui-theme-editor ui-studio ui-dnd ui-property-grid level-3d-runtime pbr-showcase physics-sandbox game-showcase-3d
+EXAMPLES += ui-showcase game-ui-menu ui-theme-editor ui-studio ui-dnd ui-property-grid level-3d-runtime pbr-showcase realtime-showcase physics-sandbox game-showcase-3d
 EXAMPLES += game-voxel-world
 EXAMPLES += voxel-model-viewer
 EXAMPLES += game-destruction
@@ -290,6 +290,10 @@ $(EXAMPLES_BUILDDIR)/cinematic-render$(EXE_EXT): cinematic-render.c | $(EXAMPLES
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/pbr-showcase$(EXE_EXT): pbr-showcase.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/realtime-showcase$(EXE_EXT): realtime-showcase.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
