@@ -71,7 +71,7 @@ Renderers that own their scene target call =lrg_post_processor_process()= instea
 | Effect | Type name | Look | Use |
 |--------+-----------+------+-----|
 | =LrgBloom= | =bloom= | Glow around bright areas | Fire, magic, emissives, sun glints |
-| =LrgTonemap= | =tonemap= | HDR to display (ACES, filmic, Reinhard) + exposure | Any HDR scene |
+| =LrgTonemap= | =tonemap= | HDR to display (ACES, AgX, filmic, Reinhard) + exposure | Any HDR scene |
 | =LrgVignette= | =vignette= | Darker/tinted edges | Focus, cinematic, low health |
 | =LrgColorGrade= | =color-grade= | Exposure, white balance, lift/gamma/gain, LUT | Mood, style |
 | =LrgFxaa= | =fxaa= | Smoothed edges | Anti-aliasing |

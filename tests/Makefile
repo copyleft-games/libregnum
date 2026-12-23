@@ -114,6 +114,7 @@ TEST_SOURCES := \
 	test-post-stack.c \
 	test-post-cpu.c \
 	test-render-pipeline.c \
+	test-render-quality.c \
 	test-level-look.c \
 	test-shape.c \
 	test-broadphase.c \

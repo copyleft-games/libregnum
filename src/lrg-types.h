@@ -1673,6 +1673,9 @@ typedef struct _LrgMmoDestructionReplica    LrgMmoDestructionReplica;
 typedef struct _LrgDebrisManager            LrgDebrisManager;
 typedef struct _LrgDestructionEffects       LrgDestructionEffects;
 
+/* How good a frame of LrgWorld3DRenderer looks */
+typedef struct _LrgRenderQuality            LrgRenderQuality;
+
 /* Cinematics */
 typedef struct _LrgPhysicalCamera           LrgPhysicalCamera;
 typedef struct _LrgCameraShot               LrgCameraShot;

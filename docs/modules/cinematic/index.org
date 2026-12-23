@@ -63,7 +63,7 @@ A window must be open (hidden is enough: =SetConfigFlags (FLAG_WINDOW_HIDDEN)= b
 :PROPERTIES:
 :CUSTOM_ID: cinematic-physical-camera
 :END:
-=LrgPhysicalCamera= (registry name =physical-camera=) sits beside an =LrgCameraComponent= on a camera entity and sets its field of view, so a game sees the lens too. In a level file:
+=LrgPhysicalCamera= (registry name =physical-camera=) sits beside an =LrgCameraComponent= on a camera entity and sets its field of view. In a running game [[file:../world3d/render-quality.org::#cameras][LrgWorld3DRenderer]] draws its depth of field, motion blur and exposure too, and =lrg_world3d_renderer_set_camera_shot()= lets a cutscene take over the picture. In a level file:
 
 #+begin_src yaml
 - name: DollyCam

@@ -266,6 +266,29 @@ lrg_light_set_set_directional (LrgLightSet      *self,
                                const GrlColor   *color);
 
 /**
+ * lrg_light_set_set_directional_rgb:
+ * @self: an #LrgLightSet
+ * @direction: (nullable): the way the light shines, or %NULL for none
+ * @r: red, display encoded: 1 is white, more is brighter than white
+ * @g: green
+ * @b: blue
+ *
+ * lrg_light_set_set_directional() for a light brighter than white. A
+ * #GrlColor ends at 1; a sun of intensity 1.4 is 1.4 here and shines
+ * about twice as strong, as it does in #LrgPathTracer. What it lights can
+ * be brighter than white, so draw into a half-float target and tone map.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_light_set_set_directional_rgb (LrgLightSet      *self,
+                                   const GrlVector3 *direction,
+                                   gfloat            r,
+                                   gfloat            g,
+                                   gfloat            b);
+
+/**
  * lrg_light_set_set_origin:
  * @self: an #LrgLightSet
  * @x: origin X
@@ -1542,5 +1565,57 @@ lrg_light_set_set_directional_mode (LrgLightSet  *self,
 LRG_AVAILABLE_IN_ALL
 LrgLightMode
 lrg_light_set_get_directional_mode (LrgLightSet *self);
+
+/**
+ * LrgLightShading:
+ * @LRG_LIGHT_SHADING_PLAIN: one matt and one glossy layer (the default)
+ * @LRG_LIGHT_SHADING_LAYERS: draws the clear coat, sheen, index of
+ *   refraction, anisotropy and subsurface scattering of an #LrgMaterial
+ * @LRG_LIGHT_SHADING_SPECULAR_AA: roughens highlights where the normal
+ *   changes within a pixel, so that they do not sparkle
+ *
+ * What the lit shader does beyond the plain surface.
+ *
+ * Since: 0.34
+ */
+typedef enum
+{
+    LRG_LIGHT_SHADING_PLAIN       = 0,
+    LRG_LIGHT_SHADING_LAYERS      = 1 << 0,
+    LRG_LIGHT_SHADING_SPECULAR_AA = 1 << 1
+} LrgLightShading;
+
+LRG_AVAILABLE_IN_ALL
+GType
+lrg_light_shading_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_LIGHT_SHADING (lrg_light_shading_get_type ())
+
+/**
+ * lrg_light_set_set_shading:
+ * @self: an #LrgLightSet
+ * @shading: what to draw
+ *
+ * Switches the material layers and the specular antialiasing of the lit
+ * shader. Off, a frame is the same to the pixel as without them; on, only
+ * materials that have layers cost more.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_light_set_set_shading (LrgLightSet     *self,
+                           LrgLightShading  shading);
+
+/**
+ * lrg_light_set_get_shading:
+ * @self: an #LrgLightSet
+ *
+ * Returns: what lrg_light_set_set_shading() set
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLightShading
+lrg_light_set_get_shading (LrgLightSet *self);
 
 G_END_DECLS

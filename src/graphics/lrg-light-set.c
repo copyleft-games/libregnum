@@ -38,6 +38,7 @@
 #endif
 #include "graphics/lrg-light-set.h"
 #include "graphics/lrg-light-set-private.h"
+#include "graphics/lrg-screen-light-private.h"
 #include "graphics/lrg-lod-group.h"
 #include "lighting/lrg-shadow-renderer.h"
 #include "lighting/lrg-shadow-renderer-private.h"
@@ -102,6 +103,7 @@ typedef struct
     gint spot_extra;
     gint draw_layers;
     gint output_linear;
+    gint shading;
     LrgLightSetFogLocations   fog;
     LrgShadowLocations        shadow;
     LrgGroundOverlayLocations overlay;
@@ -200,6 +202,8 @@ struct _LrgLightSet
     LrgDecalSet    *decals;
     guint32     draw_layers;
     gboolean    output_linear;
+    LrgLightShading       shading;
+    const LrgScreenLight *screen;   /* borrowed from the renderer */
 
     GrlShader  *shader;
     gboolean    shader_tried;
@@ -333,6 +337,7 @@ static const gchar light_vs[] =
     "uniform vec4 lrgTranslucency;\n" \
     LRG_FOG_GLSL \
     LRG_SHADOW_GLSL \
+    LRG_SHADOW_SOFT_GLSL \
     LRG_LIGHT_AIR_GLSL \
     LRG_GROUND_OVERLAY_GLSL \
     "const float LRG_PI = 3.14159265;\n" \
@@ -342,6 +347,8 @@ static const gchar light_vs[] =
     LRG_BAKED_GLSL \
     LRG_SSAO_GLSL \
     LRG_DECAL_GLSL \
+    LRG_LAYERS_GLSL \
+    LRG_SCREEN_GLSL \
     "struct LrgSurface {\n" \
     "    vec4 albedo;\n" \
     "    vec3 normal;\n" \
@@ -402,7 +409,8 @@ static const gchar light_vs[] =
     "    float fd = k * k;\n" \
     "    if (spot.w > -1.5) fd *= lrg_spot_cone(-l, spot, extra.x);\n" \
     "    float nl = max(dot(n, l), 0.0);\n" \
-    "    if (fd <= 0.0 || (nl <= 0.0 && lrgTranslucency.w <= 0.0)) return vec3(0.0);\n" \
+    "    int layers = lrg_layers();\n" \
+    "    if (fd <= 0.0 || (nl <= 0.0 && lrgTranslucency.w <= 0.0 && layers == 0)) return vec3(0.0);\n" \
     "    if (lrgTranslucency.w > 0.0 && dot(ng, l) < 0.0) ng = -ng;\n" \
     "    float sh = 1.0;\n" \
     "    if (pslot >= 0) sh = lrg_point_shadow(pslot, p, ng);\n" \
@@ -410,24 +418,80 @@ static const gchar light_vs[] =
     "    if (sslot >= 0) sh *= lrg_spot_shadow(sslot, p, ng);\n" \
     "    vec3 rad = lrg_to_linear(c * fd) * sh;\n" \
     "    if (lrgTranslucency.w > 0.0) return lrg_thin_direct(n, v, l, albedo, metal, rough, rad);\n" \
+    "    if (layers != 0) {\n" \
+    "        gLrgIrradiance += rad * nl;\n" \
+    "        return lrg_layers_direct(ng, n, v, l, albedo, metal, rough, rad, 1.0, -1.0);\n" \
+    "    }\n" \
     "    gLrgIrradiance += rad * nl;\n" \
     "    return lrg_brdf_direct(n, v, l, albedo, metal, rough) * rad;\n" \
+    "}\n" \
+    "vec3 lrg_indirect_ex(vec3 p, vec3 ng, vec3 n, vec3 v, vec3 alb, float metal, float rough, float occ,\n" \
+    "                     float thin, vec3 thinTint, int layers) {\n" \
+    "    vec4 scr = lrg_screen_indirect();\n" \
+    "    float vis = occ * scr.a;\n" \
+    "    float nv = max(dot(n, v), 1e-4);\n" \
+    "    vec2 brdf = lrg_env_active() ? lrg_env_brdf(nv, rough) : lrg_layers_brdf(nv, rough);\n" \
+    "    vec3 F0 = layers != 0 ? lrg_layers_f0(alb, metal) : mix(vec3(0.04), alb, metal);\n" \
+    "    vec3 irr;\n" \
+    "    vec3 matt;\n" \
+    "    vec3 spec;\n" \
+    "    vec3 shine = vec3(0.0);\n" \
+    "    bool coated = (layers & 1) != 0;\n" \
+    "    float svis = clamp(pow(nv + vis, exp2(-16.0 * rough - 1.0)) - 1.0 + vis, 0.0, 1.0);\n" \
+    "    vec3 mn = layers != 0 ? lrg_layers_bent(n, v, rough) : n;\n" \
+    "    if (lrg_env_active()) {\n" \
+    "        lrg_env_set_point(p);\n" \
+    "        vec3 Fr = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - nv, 5.0);\n" \
+    "        irr = lrg_baked_active() ? lrg_baked_diffuse(p, n) : lrg_env_diffuse(n);\n" \
+    "        matt = (1.0 - Fr) * (1.0 - metal) * alb;\n" \
+    "        spec = lrg_env_specular(mn, v, rough) * svis;\n" \
+    "        if (coated) shine = lrg_env_specular(ng, v, lrgCoat.y) * svis;\n" \
+    "        if (thin > 0.0) {\n" \
+    "            vec3 thru = lrg_baked_active() ? lrg_baked_diffuse(p, -n) : lrg_env_diffuse(-n);\n" \
+    "            irr = irr * (1.0 - thin) + thru * thinTint * thin;\n" \
+    "        }\n" \
+    "    } else {\n" \
+    "        irr = lrg_baked_active() ? lrg_baked_diffuse(p, n) : lrg_to_linear(ambientColor);\n" \
+    "        matt = alb;\n" \
+    "        spec = vec3(0.0);\n" \
+    "        if (thin > 0.0) irr *= 1.0 - thin + thin * thinTint;\n" \
+    "    }\n" \
+    "    gLrgIrradiance += irr * vis + scr.rgb;\n" \
+    "    vec3 res = matt * (irr * vis + scr.rgb);\n" \
+    "    if (coated) shine = lrg_screen_specular(shine, p, ng, v, lrgCoat.y);\n" \
+    "    else spec = lrg_screen_specular(spec, p, mn, v, rough);\n" \
+    "    res += spec * (F0 * brdf.x + brdf.y);\n" \
+    "    if (layers != 0) {\n" \
+    "        float coat = lrg_layers_coat(ng, v);\n" \
+    "        res = res * lrg_layers_under(ng, n, v)\n" \
+    "              + lrg_layers_sheen_color() * (lrg_layers_sheen(nv) * (1.0 - coat)) * (irr * vis + scr.rgb)\n" \
+    "              + shine * coat;\n" \
+    "    }\n" \
+    "    return res;\n" \
     "}\n" \
     "vec3 lrg_light_pbr_ex(vec3 p, vec3 ng, vec3 n, vec3 v, vec4 albedo, float metal, float rough, float ao) {\n" \
     "    vec3 alb = albedo.rgb;\n" \
     "    vec3 rad = vec3(0.0);\n" \
     "    float thin = lrgTranslucency.w * (1.0 - metal);\n" \
     "    vec3 thinTint = lrg_to_linear(lrgTranslucency.rgb);\n" \
+    "    int layers = lrgTranslucency.w > 0.0 ? 0 : lrg_layers();\n" \
     "    gLrgIrradiance = vec3(0.0);\n" \
     "    if (lrgTranslucency.w > 0.0) lrg_thin_face(p, v, ng, n);\n" \
     "    if (dot(sunColor, sunColor) > 0.0 && !(lrgBakedSun != 0 && lrg_baked_lightmapped())) {\n" \
     "        vec3 l = -sunDirection;\n" \
     "        float nl = max(dot(n, l), 0.0);\n" \
     "        if (lrgTranslucency.w > 0.0) {\n" \
-    "            vec3 sr = lrg_to_linear(sunColor) * lrg_sun_shadow(p, dot(ng, l) < 0.0 ? -ng : ng);\n" \
+    "            vec3 sr = lrg_to_linear(sunColor) * lrg_sun_shade(p, dot(ng, l) < 0.0 ? -ng : ng);\n" \
     "            rad += lrg_thin_direct(n, v, l, alb, metal, rough, sr);\n" \
+    "        } else if (layers != 0) {\n" \
+    "            vec3 full = lrg_to_linear(sunColor);\n" \
+    "            float sh = dot(ng, l) > 0.0 ? lrg_sun_shade(p, ng) * lrg_screen_contact() : 0.0;\n" \
+    "            float thick = (layers & 8) != 0 ? lrg_sun_thickness(p, 0.4 * lrgAniso.w) : -1.0;\n" \
+    "            gLrgIrradiance += full * (sh * nl);\n" \
+    "            rad += lrg_layers_direct(ng, n, v, l, alb, metal, rough, full, sh, thick);\n" \
     "        } else if (nl > 0.0 || dot(ng, l) > 0.0) {\n" \
-    "            vec3 sr = lrg_to_linear(sunColor) * lrg_sun_shadow(p, ng);\n" \
+    "            vec3 sr = lrg_to_linear(sunColor) * lrg_sun_shade(p, ng);\n" \
+    "            if (lrgScreenOn != 0) sr *= lrg_screen_contact();\n" \
     "            gLrgIrradiance += sr * nl;\n" \
     "            rad += lrg_brdf_direct(n, v, l, alb, metal, rough) * sr;\n" \
     "        }\n" \
@@ -462,7 +526,10 @@ static const gchar light_vs[] =
     "    }\n" \
     "    float occ = ao * lrg_ssao();\n" \
     "    vec3 ind;\n" \
-    "    if (lrg_env_active()) {\n" \
+    "    if (lrgScreenOn != 0 || layers != 0) {\n" \
+    "        rad += lrg_indirect_ex(p, ng, n, v, alb, metal, rough, occ, thin, thinTint, layers);\n" \
+    "        ind = vec3(0.0);\n" \
+    "    } else if (lrg_env_active()) {\n" \
     "        lrg_env_set_point(p);\n" \
     "        float nv = max(dot(n, v), 1e-4);\n" \
     "        vec2 brdf = lrg_env_brdf(nv, rough);\n" \
@@ -565,6 +632,10 @@ static const gchar light_vs[] =
     "        lit = s.albedo.rgb + s.emission;\n" \
     "    } else {\n" \
     "        lrg_decals_apply(p, ng, s.albedo, s.normal, s.roughness, s.metallic);\n" \
+    "        if (lrgShading != 0) {\n" \
+    "            s.roughness = lrg_layers_roughness(s.normal, s.roughness);\n" \
+    "            lrg_layers_tangent(p, uv, s.normal);\n" \
+    "        }\n" \
     "        lit = lrg_light_pbr_ex(p, ng, s.normal, v, s.albedo, s.metallic, s.roughness, s.occlusion)\n" \
     "              + s.emission;\n" \
     "    }\n" \
@@ -736,6 +807,23 @@ lrg_light_set_set_directional (LrgLightSet      *self,
     self->directional_dir[2] = direction->z / len;
     color_to_rgb (color, self->directional_color);
     self->has_directional = TRUE;
+}
+
+void
+lrg_light_set_set_directional_rgb (LrgLightSet      *self,
+                                   const GrlVector3 *direction,
+                                   gfloat            r,
+                                   gfloat            g,
+                                   gfloat            b)
+{
+    const GrlColor black = { 0, 0, 0, 255 };
+
+    g_return_if_fail (LRG_IS_LIGHT_SET (self));
+
+    lrg_light_set_set_directional (self, direction, &black);
+    self->directional_color[0] = isfinite (r) ? MAX (r, 0.0f) : 0.0f;
+    self->directional_color[1] = isfinite (g) ? MAX (g, 0.0f) : 0.0f;
+    self->directional_color[2] = isfinite (b) ? MAX (b, 0.0f) : 0.0f;
 }
 
 void
@@ -1475,6 +1563,7 @@ lit_locations (Shader       *handle,
     L->spot_extra = GetShaderLocation (*handle, "lightSpotExtra");
     L->draw_layers = GetShaderLocation (*handle, "drawLayers");
     L->output_linear = GetShaderLocation (*handle, "outputLinear");
+    L->shading = GetShaderLocation (*handle, "lrgShading");
     lrg_light_set_fog_locations (*handle, &L->fog);
     lrg_shadow_locations (*handle, &L->shadow);
     lrg_ground_overlay_locations (*handle, &L->overlay);
@@ -1905,6 +1994,7 @@ bind_hooks (LrgLightSet *self,
                                         && self->directional_mode == LRG_LIGHT_MODE_BAKED);
     lrg_ssao_bind_private (self->ssao, shader_id, &unit);
     lrg_decal_set_bind_private (self->decals, shader_id, &unit);
+    lrg_screen_light_bind_private (self->screen, shader_id, &unit);
     rlActiveTextureSlot (0);
 }
 
@@ -2011,6 +2101,8 @@ upload_program (LrgLightSet        *self,
         layers[1] = (gint)(self->draw_layers >> 16);
         SetShaderValue (*handle, L->draw_layers, layers, SHADER_UNIFORM_IVEC2);
         SetShaderValue (*handle, L->output_linear, &linear, SHADER_UNIFORM_INT);
+        linear = (gint)self->shading;
+        SetShaderValue (*handle, L->shading, &linear, SHADER_UNIFORM_INT);
     }
     bind_hooks (self, handle->id);
 }
@@ -3339,4 +3431,157 @@ lrg_light_set_get_directional_mode (LrgLightSet *self)
     g_return_val_if_fail (LRG_IS_LIGHT_SET (self), LRG_LIGHT_MODE_REALTIME);
 
     return self->directional_mode;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Layered shading, light from the screen                                   */
+/* ------------------------------------------------------------------------ */
+
+GType
+lrg_light_shading_get_type (void)
+{
+    static gsize type_id = 0;
+
+    if (g_once_init_enter (&type_id))
+    {
+        static const GFlagsValue values[] = {
+            { LRG_LIGHT_SHADING_PLAIN, "LRG_LIGHT_SHADING_PLAIN", "plain" },
+            { LRG_LIGHT_SHADING_LAYERS, "LRG_LIGHT_SHADING_LAYERS", "layers" },
+            { LRG_LIGHT_SHADING_SPECULAR_AA, "LRG_LIGHT_SHADING_SPECULAR_AA", "specular-aa" },
+            { 0, NULL, NULL }
+        };
+        GType t = g_flags_register_static (g_intern_static_string ("LrgLightShading"), values);
+
+        g_once_init_leave (&type_id, t);
+    }
+    return (GType)type_id;
+}
+
+void
+lrg_light_set_set_shading (LrgLightSet     *self,
+                           LrgLightShading  shading)
+{
+    g_return_if_fail (LRG_IS_LIGHT_SET (self));
+
+    self->shading = shading;
+}
+
+LrgLightShading
+lrg_light_set_get_shading (LrgLightSet *self)
+{
+    g_return_val_if_fail (LRG_IS_LIGHT_SET (self), LRG_LIGHT_SHADING_PLAIN);
+
+    return self->shading;
+}
+
+void
+lrg_light_set_set_screen_private (LrgLightSet          *self,
+                                  const LrgScreenLight *screen)
+{
+    self->screen = screen;
+}
+
+/* column-major floats as raylib's Matrix, by field name */
+static Matrix
+to_raylib_matrix (const gfloat *m)
+{
+    Matrix out;
+
+    out.m0 = m[0];   out.m1 = m[1];   out.m2 = m[2];   out.m3 = m[3];
+    out.m4 = m[4];   out.m5 = m[5];   out.m6 = m[6];   out.m7 = m[7];
+    out.m8 = m[8];   out.m9 = m[9];   out.m10 = m[10]; out.m11 = m[11];
+    out.m12 = m[12]; out.m13 = m[13]; out.m14 = m[14]; out.m15 = m[15];
+    return out;
+}
+
+/* the uniforms of LRG_SCREEN_GLSL in one program */
+typedef struct
+{
+    gint on;
+    gint aux;
+    gint indirect;
+    gint color;
+    gint view_proj;
+    gint prev_view_proj;
+    gint view;
+    gint trace;
+    gint rough;
+} ScreenLocations;
+
+static const ScreenLocations *
+screen_locations (guint shader_id)
+{
+    static GHashTable *cache = NULL;
+    ScreenLocations   *L;
+    gint               on;
+
+    if (cache == NULL)
+        cache = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
+    /* a program id may be reused by another program */
+    on = rlGetLocationUniform (shader_id, "lrgScreenOn");
+    L = g_hash_table_lookup (cache, GUINT_TO_POINTER (shader_id));
+    if (L != NULL && L->on == on && L->aux == rlGetLocationUniform (shader_id, "lrgScreenAux"))
+        return L;
+    L = g_new0 (ScreenLocations, 1);
+    L->on = on;
+    L->aux = rlGetLocationUniform (shader_id, "lrgScreenAux");
+    L->indirect = rlGetLocationUniform (shader_id, "lrgScreenIndirect");
+    L->color = rlGetLocationUniform (shader_id, "lrgScreenColor");
+    L->view_proj = rlGetLocationUniform (shader_id, "lrgScreenViewProj");
+    L->prev_view_proj = rlGetLocationUniform (shader_id, "lrgScreenPrevViewProj");
+    L->view = rlGetLocationUniform (shader_id, "lrgScreenView");
+    L->trace = rlGetLocationUniform (shader_id, "lrgScreenTrace");
+    L->rough = rlGetLocationUniform (shader_id, "lrgScreenRough");
+    g_hash_table_replace (cache, GUINT_TO_POINTER (shader_id), L);
+    return L;
+}
+
+/* A sampler on the next hook unit; FALSE (and unit 0, a sampler2D too)
+ * without a texture or a unit. */
+static gboolean
+screen_sampler (gint   loc,
+                guint  texture,
+                gint  *next)
+{
+    gint unit = 0;
+
+    if (loc < 0)
+        return FALSE;
+    if (texture != 0 && lrg_light_set_hook_unit_usable (*next))
+    {
+        unit = (*next)++;
+        rlActiveTextureSlot (unit);
+        rlEnableTexture (texture);
+        rlActiveTextureSlot (0);
+    }
+    rlSetUniform (loc, &unit, RL_SHADER_UNIFORM_INT, 1);
+    return unit != 0;
+}
+
+void
+lrg_screen_light_bind_private (const LrgScreenLight *screen,
+                               guint                 shader_id,
+                               gint                 *texture_unit)
+{
+    const ScreenLocations *L = screen_locations (shader_id);
+    gint                   parts = (screen != NULL) ? (gint)screen->parts : 0;
+
+    if (L->on < 0)
+        return;
+    rlEnableShader (shader_id);
+    /* everything asks the first texture whether it is the same surface */
+    if (!screen_sampler (L->aux, parts != 0 ? screen->aux_texture : 0, texture_unit))
+        parts = 0;
+    if (!screen_sampler (L->indirect, (parts & LRG_SCREEN_LIGHT_INDIRECT) ? screen->indirect_texture : 0, texture_unit))
+        parts &= ~LRG_SCREEN_LIGHT_INDIRECT;
+    if (!screen_sampler (L->color, (parts & LRG_SCREEN_LIGHT_REFLECTIONS) ? screen->color_texture : 0, texture_unit))
+        parts &= ~LRG_SCREEN_LIGHT_REFLECTIONS;
+    rlSetUniform (L->on, &parts, RL_SHADER_UNIFORM_INT, 1);
+    if (parts == 0)
+        return;
+    rlSetUniformMatrix (L->view_proj, to_raylib_matrix (screen->view_proj));
+    rlSetUniformMatrix (L->prev_view_proj, to_raylib_matrix (screen->prev_view_proj));
+    rlSetUniform (L->view, screen->view, RL_SHADER_UNIFORM_VEC4, 1);
+    rlSetUniform (L->trace, screen->trace, RL_SHADER_UNIFORM_VEC4, 1);
+    rlSetUniform (L->rough, screen->rough, RL_SHADER_UNIFORM_VEC4, 1);
 }

@@ -4,12 +4,14 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * What LrgSkinnedMesh draws besides its posed vertices, for renderers that
- * do not go through its draw().  Not installed.
+ * What passes and renderers that do not go through draw() of an
+ * LrgSkinnedMesh need of it: its GPU buffers (the velocity of
+ * LrgWorld3DRenderer) and its surface (LrgPathTracer).  Not installed.
  */
 
 #pragma once
 
+#include <raylib.h>
 #include "lrg-skinned-mesh.h"
 
 G_BEGIN_DECLS
@@ -30,5 +32,14 @@ typedef struct
 
 G_GNUC_INTERNAL void _lrg_skinned_mesh_get_surface (LrgSkinnedMesh        *self,
                                                     LrgSkinnedMeshSurface *out);
+
+/*
+ * _lrg_skinned_mesh_get_raylib:
+ * Fills @out with the uploaded mesh (borrowed buffers, `indices` set when
+ * it is indexed).  FALSE before the first draw uploaded it.
+ */
+G_GNUC_INTERNAL
+gboolean _lrg_skinned_mesh_get_raylib (LrgSkinnedMesh *self,
+                                       Mesh           *out);
 
 G_END_DECLS

@@ -19,6 +19,7 @@
 #include "lrg-cinematic-color-private.h"
 #include "../photomode/lrg-photo-depth-target.h"
 #include "../photomode/lrg-photo-dof.h"
+#include "../world3d/lrg-world3d-renderer-private.h"
 
 #define MAX_SUPERSAMPLING (8)
 #define MAX_TARGET (16384)
@@ -162,6 +163,20 @@ frame_renderer_begin (LrgFrameRenderer  *iface,
 	return TRUE;
 }
 
+/* Whether a render quality is in force: it draws into its own image too. */
+static gboolean
+has_quality (LrgWorld3DFrameRenderer *self,
+             LrgWorld3D              *world)
+{
+	LrgEnvironment *env = lrg_world3d_renderer_get_environment (self->renderer);
+
+	if (lrg_world3d_renderer_get_quality (self->renderer) != NULL)
+		return TRUE;
+	if (env == NULL)
+		env = lrg_world3d_get_environment (world);
+	return env != NULL && lrg_environment_get_render_quality (env) != NULL;
+}
+
 /*
  * Draws the scene into the depth target, then blurs it into the target.
  *
@@ -181,10 +196,12 @@ draw_with_photo_dof (LrgWorld3DFrameRenderer *self,
 
 	lrg_photo_depth_target_begin (self->depth_target);
 	ClearBackground (BLACK);
-	if (flags & LRG_WORLD3D_RENDER_FLAG_POST)
+	if ((flags & LRG_WORLD3D_RENDER_FLAG_POST) || has_quality (self, world))
 	{
 		lrg_world3d_renderer_set_flags (self->renderer, flags & ~LRG_WORLD3D_RENDER_FLAG_POST);
+		_lrg_world3d_renderer_set_sampling (self->renderer, TRUE, TRUE);
 		drawn = lrg_world3d_renderer_render_view (self->renderer, world, view);
+		_lrg_world3d_renderer_set_sampling (self->renderer, TRUE, FALSE);
 		lrg_world3d_renderer_set_flags (self->renderer, flags);
 	}
 	drawn = drawn && lrg_world3d_renderer_render_view (self->renderer, world, view);
@@ -323,6 +340,8 @@ frame_renderer_render (LrgFrameRenderer      *iface,
 		                        sample->pixel_x * (gfloat) self->factor, sample->pixel_y * (gfloat) self->factor, &view);
 	else
 		view = large.view;
+	/* lens, shutter and exposure are ours; the game goes on undisturbed */
+	_lrg_world3d_renderer_set_sampling (self->renderer, TRUE, FALSE);
 
 	if (self->depth_target != NULL)
 	{
@@ -344,6 +363,7 @@ frame_renderer_render (LrgFrameRenderer      *iface,
 		drawn = lrg_world3d_renderer_render_view (self->renderer, world, &view);
 		EndTextureMode ();
 	}
+	_lrg_world3d_renderer_set_sampling (self->renderer, FALSE, FALSE);
 	if (!drawn)
 	{
 		g_set_error_literal (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RENDER,

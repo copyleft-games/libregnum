@@ -806,6 +806,37 @@ const gchar *
 lrg_environment_get_post_stack (LrgEnvironment *self);
 
 /**
+ * lrg_environment_set_render_quality:
+ * @self: an #LrgEnvironment
+ * @quality: (nullable): how good a frame in this environment looks
+ *
+ * The `render_quality:` of a level's `environment:` block: a level's name
+ * (`render_quality: high`) or a mapping with `level` and the settings that
+ * differ from it. #LrgWorld3DRenderer uses it unless a quality was given to
+ * the renderer itself (lrg_world3d_renderer_set_quality()), which is where
+ * a game's settings menu puts the player's choice.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_environment_set_render_quality (LrgEnvironment   *self,
+                                    LrgRenderQuality *quality);
+
+/**
+ * lrg_environment_get_render_quality:
+ * @self: an #LrgEnvironment
+ *
+ * Returns: (transfer none) (nullable): what
+ *   lrg_environment_set_render_quality() or the YAML set
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgRenderQuality *
+lrg_environment_get_render_quality (LrgEnvironment *self);
+
+/**
  * lrg_environment_apply_to_light_set:
  * @self: an #LrgEnvironment
  * @light_set: the light set the scene draws with

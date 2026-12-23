@@ -92,6 +92,8 @@ void              lrg_depth_prepass_set_normals        (LrgDepthPrepass *self, g
 gboolean          lrg_depth_prepass_get_normals        (LrgDepthPrepass *self);
 void              lrg_depth_prepass_set_alpha_cutoff   (LrgDepthPrepass *self, gfloat cutoff);
 gfloat            lrg_depth_prepass_get_alpha_cutoff   (LrgDepthPrepass *self);
+void              lrg_depth_prepass_set_high_precision (LrgDepthPrepass *self, gboolean precise);
+gboolean          lrg_depth_prepass_get_high_precision (LrgDepthPrepass *self);
 GrlShader *       lrg_depth_prepass_get_shader         (LrgDepthPrepass *self);
 gboolean          lrg_depth_prepass_begin              (LrgDepthPrepass *self, LrgCamera *camera);
 void              lrg_depth_prepass_end                (LrgDepthPrepass *self);
@@ -115,6 +117,7 @@ void              lrg_depth_prepass_release            (LrgDepthPrepass *self);
 | =lrg_depth_prepass_get_width()= / =lrg_depth_prepass_get_height()= | the requested size |
 | =lrg_depth_prepass_set_normals()= / =lrg_depth_prepass_get_normals()= | whether the normal texture is meaningful for consumers |
 | =lrg_depth_prepass_set_alpha_cutoff()= / =lrg_depth_prepass_get_alpha_cutoff()= | the alpha test (0 .. 1, 0 = off) |
+| =lrg_depth_prepass_set_high_precision()= / =lrg_depth_prepass_get_high_precision()= | half-float normals instead of 8 bits a channel, for rays that are reflected on them (default off) |
 | =lrg_depth_prepass_get_shader()= | the prepass shader (transfer none), NULL without GL 3.3 |
 | =lrg_depth_prepass_begin()= | binds the target, clears, begins the camera with =lrg_camera_begin()= and records its matrices; FALSE without a context (then do not call =end()=) |
 | =lrg_depth_prepass_end()= | ends the camera and the target; the prepass becomes valid |

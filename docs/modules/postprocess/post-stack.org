@@ -44,7 +44,7 @@ effects:                   # required; [] for an empty stack
       tint: [1.0, 0.85, 0.7]   # tint-r, tint-g, tint-b
   - type: tonemap
     params:
-      operator: aces       # enum by nick (none | reinhard | filmic | aces)
+      operator: aces       # enum by nick (none | reinhard | filmic | aces | agx)
       exposure: 0.3        # stops
   - type: color-grade
     params:

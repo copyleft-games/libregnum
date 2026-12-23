@@ -214,6 +214,15 @@ G_BEGIN_DECLS
  */
 #define LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS (0.5f)
 
+/**
+ * LRG_MATERIAL_DEFAULT_SUBSURFACE_RADIUS:
+ *
+ * The subsurface radius of a material without its own, in world units.
+ *
+ * Since: 0.34
+ */
+#define LRG_MATERIAL_DEFAULT_SUBSURFACE_RADIUS (0.05f)
+
 /* ==========================================================================
  * Enumerations
  * ========================================================================== */
@@ -1199,7 +1208,8 @@ gfloat lrg_material_get_clearcoat (LrgMaterial *self);
  * @value: 0 .. 1: the strength of a clear varnish over the surface
  *
  * Car paint, lacquer, a wet eye. The coat follows the mesh normal, not
- * the normal map. Read by #LrgPathTracer; real-time drawing ignores it.
+ * the normal map. Read by #LrgPathTracer, and by real-time drawing while
+ * layered shading is on (lrg_light_set_set_shading(), #LrgRenderQuality).
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_material_set_clearcoat (LrgMaterial *self,
@@ -1239,8 +1249,9 @@ gfloat lrg_material_get_sheen (LrgMaterial *self);
  * @self: an #LrgMaterial
  * @value: 0 .. 1: the strength of the soft rim of light of fibres
  *
- * Velvet, felt, down. Read by #LrgPathTracer; real-time drawing ignores
- * it.
+ * Velvet, felt, down. Read by #LrgPathTracer, and by real-time drawing
+ * while layered shading is on (lrg_light_set_set_shading(),
+ * #LrgRenderQuality).
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_material_set_sheen (LrgMaterial *self,
@@ -1289,6 +1300,142 @@ gfloat lrg_material_get_sheen_roughness (LrgMaterial *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_material_set_sheen_roughness (LrgMaterial *self,
                                       gfloat       value);
+
+/**
+ * lrg_material_get_anisotropy:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:anisotropy
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_anisotropy (LrgMaterial *self);
+
+/**
+ * lrg_material_set_anisotropy:
+ * @self: an #LrgMaterial
+ * @value: -1 .. 1
+ *
+ * Brushed metal, hair, satin: stretches the highlight along the direction
+ * the texture coordinate u grows in (above 0) or across it (below 0).
+ * Drawn in real time while layered shading is on
+ * (lrg_light_set_set_shading(), #LrgRenderQuality); #LrgPathTracer does
+ * not read it.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_anisotropy (LrgMaterial *self,
+                                  gfloat       value);
+
+/**
+ * lrg_material_get_anisotropy_rotation:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:anisotropy-rotation
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_anisotropy_rotation (LrgMaterial *self);
+
+/**
+ * lrg_material_set_anisotropy_rotation:
+ * @self: an #LrgMaterial
+ * @value: degrees, -360 .. 360
+ *
+ * Turns the direction of lrg_material_set_anisotropy() on the surface.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_anisotropy_rotation (LrgMaterial *self,
+                                           gfloat       value);
+
+/**
+ * lrg_material_get_subsurface:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:subsurface
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_subsurface (LrgMaterial *self);
+
+/**
+ * lrg_material_set_subsurface:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: the share of the light that scatters inside
+ *
+ * Skin, wax, marble, leaves of a cactus: a thick body light enters and
+ * leaves somewhere else. The shaded side softens in the subsurface colour,
+ * and sunlight shines through parts thinner than a few times the
+ * subsurface radius (the shadow map tells how thick the body is; without
+ * sun shadows only the softening is drawn). Drawn in real time while
+ * layered shading is on (lrg_light_set_set_shading(), #LrgRenderQuality);
+ * #LrgPathTracer does not read it. For sheets without a thickness use
+ * lrg_material_set_translucency().
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_subsurface (LrgMaterial *self,
+                                  gfloat       value);
+
+/**
+ * lrg_material_get_subsurface_color:
+ * @self: an #LrgMaterial
+ * @out: (out caller-allocates) (array fixed-size=3): the effective colour
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_get_subsurface_color (LrgMaterial *self,
+                                        gfloat      *out);
+
+/**
+ * lrg_material_set_subsurface_color:
+ * @self: an #LrgMaterial
+ * @r: red, 0 .. 1
+ * @g: green
+ * @b: blue
+ *
+ * How far each colour travels inside the body: 1 is the whole subsurface
+ * radius. Skin lets red pass furthest (the default).
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_subsurface_color (LrgMaterial *self,
+                                        gfloat       r,
+                                        gfloat       g,
+                                        gfloat       b);
+
+/**
+ * lrg_material_get_subsurface_radius:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:subsurface-radius
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_subsurface_radius (LrgMaterial *self);
+
+/**
+ * lrg_material_set_subsurface_radius:
+ * @self: an #LrgMaterial
+ * @value: world units, 0 .. 1000
+ *
+ * How deep light goes before little of it is left.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_subsurface_radius (LrgMaterial *self,
+                                         gfloat       value);
 
 /* ==========================================================================
  * Render state
@@ -1662,6 +1809,8 @@ void lrg_material_get_emission_own (LrgMaterial *self,
  * - `alphaCutoff` float: the cutoff for cutout materials, else 0
  * - `heightScale` float: the height scale
  * - `lrgTranslucency` vec4: the translucency colour, the translucency
+ * - `lrgLayers` int and `lrgCoat`, `lrgSheen`, `lrgAniso`,
+ *   `lrgSubsurface` vec4: the layers read by layered shading
  * - the custom uniforms (lrg_material_apply_custom_uniforms())
  *
  * Uniforms the program lacks are skipped. Locations are looked up by name

@@ -355,7 +355,7 @@ lrg_path_tracer_frame_renderer_set_tonemap (LrgPathTracerFrameRenderer *self,
                                             LrgTonemapOperator          op)
 {
 	g_return_if_fail (LRG_IS_PATH_TRACER_FRAME_RENDERER (self));
-	g_return_if_fail ((guint) op <= LRG_TONEMAP_OPERATOR_ACES);
+	g_return_if_fail ((guint) op <= LRG_TONEMAP_OPERATOR_AGX);
 
 	if (self->tonemap == op)
 		return;

@@ -57,10 +57,15 @@ Every value of a material (a "param") has a set bit. A getter walks the material
 | =sheen=              | 0..1           | 0               | =lrg_material_get_sheen()=              |
 | =sheen_color=        | RGB 0..1       | =[1, 1, 1]=     | =lrg_material_get_sheen_color()=        |
 | =sheen_roughness=    | 0..1           | 0.5             | =lrg_material_get_sheen_roughness()=    |
+| =anisotropy=         | -1..1          | 0               | =lrg_material_get_anisotropy()=         |
+| =anisotropy_rotation= | degrees       | 0               | =lrg_material_get_anisotropy_rotation()= |
+| =subsurface=         | 0..1           | 0               | =lrg_material_get_subsurface()=         |
+| =subsurface_color=   | RGB 0..1       | =[1, 0.45, 0.3]= | =lrg_material_get_subsurface_color()=  |
+| =subsurface_radius=  | world units    | 0.05            | =lrg_material_get_subsurface_radius()=  |
 
 Floats are clamped to their range when set. Colours are in sRGB (display) space, the way a colour picker shows them; the lit shader linearizes them. The defaults are also exported as =LRG_MATERIAL_DEFAULT_METALLIC=, =LRG_MATERIAL_DEFAULT_ROUGHNESS=, =LRG_MATERIAL_DEFAULT_OCCLUSION_STRENGTH=, =LRG_MATERIAL_DEFAULT_NORMAL_SCALE=, =LRG_MATERIAL_DEFAULT_ALPHA_CUTOFF=, =LRG_MATERIAL_DEFAULT_HEIGHT_SCALE=, =LRG_MATERIAL_DEFAULT_IOR=, =LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS= and =LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS=.
 
-The values from =translucency= to =sheen_roughness= describe how light travels through and over the surface. [[file:../lighting/path-tracer.org::#path-tracer-materials][LrgPathTracer]] uses all of them; the lit shader draws the [[#translucency][translucency]] and its colour, and ignores the others.
+The values from =translucency= to =sheen_roughness= describe how light travels through and over the surface. [[file:../lighting/path-tracer.org::#path-tracer-materials][LrgPathTracer]] uses all of them; the lit shader always draws the [[#translucency][translucency]] and its colour. The clear coat, the sheen, the index of refraction, the anisotropy and the subsurface scattering are drawn in real time while layered shading is on ([[file:../../guides/materials-and-pbr.org::#layers][Layers]]); the path tracer does not read the last two. The rest are for the path tracer alone.
 
 *** Shading models
 :PROPERTIES:
@@ -353,6 +358,16 @@ void            lrg_material_get_attenuation_color  (LrgMaterial *self, gfloat *
 void            lrg_material_set_attenuation_color  (LrgMaterial *self, gfloat r, gfloat g, gfloat b);
 void            lrg_material_get_sheen_color        (LrgMaterial *self, gfloat *out /* [3] */);
 void            lrg_material_set_sheen_color        (LrgMaterial *self, gfloat r, gfloat g, gfloat b);
+gfloat          lrg_material_get_anisotropy         (LrgMaterial *self);
+void            lrg_material_set_anisotropy         (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_anisotropy_rotation (LrgMaterial *self);
+void            lrg_material_set_anisotropy_rotation (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_subsurface         (LrgMaterial *self);
+void            lrg_material_set_subsurface         (LrgMaterial *self, gfloat value);
+void            lrg_material_get_subsurface_color   (LrgMaterial *self, gfloat *out /* [3] */);
+void            lrg_material_set_subsurface_color   (LrgMaterial *self, gfloat r, gfloat g, gfloat b);
+gfloat          lrg_material_get_subsurface_radius  (LrgMaterial *self);
+void            lrg_material_set_subsurface_radius  (LrgMaterial *self, gfloat value);
 gboolean        lrg_material_get_thin_walled        (LrgMaterial *self);
 void            lrg_material_set_thin_walled        (LrgMaterial *self, gboolean thin_walled);
 #+end_src
@@ -472,7 +487,7 @@ void lrg_material_fill_raylib_maps       (LrgMaterial *self, gpointer maps);  /*
 :PROPERTIES:
 :CUSTOM_ID: api-properties
 :END:
-Properties read the effective value and write an override: =name=, =path= (read-only), =parent=, =asset-manager=, =shading-model=, =shader=, =base-color-r= / =-g= / =-b= / =-a=, =metallic=, =roughness=, =occlusion-strength=, =normal-scale=, =emission-color-r= / =-g= / =-b=, =emission-strength=, =alpha-cutoff=, =height-scale=, =blend-mode=, =cull-mode= (as set), =depth-test=, =depth-write=, =double-sided=, =render-queue=, =translucency=, =translucency-color-r= / =-g= / =-b=, =transmission=, =ior=, =thin-walled=, =attenuation-color-r= / =-g= / =-b=, =attenuation-distance=, =clearcoat=, =clearcoat-roughness=, =sheen=, =sheen-color-r= / =-g= / =-b=, =sheen-roughness=. All notify explicitly (=G_PARAM_EXPLICIT_NOTIFY=).
+Properties read the effective value and write an override: =name=, =path= (read-only), =parent=, =asset-manager=, =shading-model=, =shader=, =base-color-r= / =-g= / =-b= / =-a=, =metallic=, =roughness=, =occlusion-strength=, =normal-scale=, =emission-color-r= / =-g= / =-b=, =emission-strength=, =alpha-cutoff=, =height-scale=, =blend-mode=, =cull-mode= (as set), =depth-test=, =depth-write=, =double-sided=, =render-queue=, =translucency=, =translucency-color-r= / =-g= / =-b=, =transmission=, =ior=, =thin-walled=, =attenuation-color-r= / =-g= / =-b=, =attenuation-distance=, =clearcoat=, =clearcoat-roughness=, =sheen=, =sheen-color-r= / =-g= / =-b=, =sheen-roughness=, =anisotropy=, =anisotropy-rotation=, =subsurface=, =subsurface-color-r= / =-g= / =-b=, =subsurface-radius=. All notify explicitly (=G_PARAM_EXPLICIT_NOTIFY=).
 
 Signal =changed= (no arguments): any value, texture, uniform, name or parent change of the material, and every =changed= of its parent.
 

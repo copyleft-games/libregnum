@@ -64,6 +64,14 @@
 #include "../lighting/lrg-baked-glsl-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
 #include "../postprocess/effects/lrg-depth-of-field.h"
+#include "../cinematic/lrg-camera-shot.h"
+#include "../cinematic/lrg-physical-camera.h"
+#include "../graphics/lrg-screen-light-private.h"
+#include "../graphics/lrg-skinned-mesh-private.h"
+#include "components/lrg-cloth-component.h"
+#include "components/lrg-deformable-component.h"
+#include "lrg-realtime-private.h"
+#include "lrg-world3d-renderer-private.h"
 #include <gio/gio.h>
 #include <math.h>
 #include <string.h>
@@ -159,9 +167,46 @@ lrg_world3d_render_pass_get_type (void)
 			{ LRG_WORLD3D_RENDER_PASS_PREPASS, "LRG_WORLD3D_RENDER_PASS_PREPASS", "prepass" },
 			{ LRG_WORLD3D_RENDER_PASS_SSAO, "LRG_WORLD3D_RENDER_PASS_SSAO", "ssao" },
 			{ LRG_WORLD3D_RENDER_PASS_VOLUMETRIC, "LRG_WORLD3D_RENDER_PASS_VOLUMETRIC", "volumetric" },
+			{ LRG_WORLD3D_RENDER_PASS_VELOCITY, "LRG_WORLD3D_RENDER_PASS_VELOCITY", "velocity" },
+			{ LRG_WORLD3D_RENDER_PASS_SCREEN, "LRG_WORLD3D_RENDER_PASS_SCREEN", "screen" },
+			{ LRG_WORLD3D_RENDER_PASS_TEMPORAL, "LRG_WORLD3D_RENDER_PASS_TEMPORAL", "temporal" },
+			{ LRG_WORLD3D_RENDER_PASS_LENS, "LRG_WORLD3D_RENDER_PASS_LENS", "lens" },
 			{ 0, NULL, NULL }
 		};
 		GType id = g_enum_register_static (g_intern_static_string ("LrgWorld3DRenderPass"), values);
+
+		g_once_init_leave (&type_id, id);
+	}
+	return (GType) type_id;
+}
+
+GType
+lrg_render_feature_get_type (void)
+{
+	static gsize type_id = 0;
+
+	if (g_once_init_enter (&type_id))
+	{
+#define FEATURE(name, nick) { LRG_RENDER_FEATURE_##name, "LRG_RENDER_FEATURE_" #name, nick }
+		static const GEnumValue values[] = {
+			FEATURE (HDR_LIGHTING, "hdr-lighting"),
+			FEATURE (LAYERED_MATERIALS, "layered-materials"),
+			FEATURE (SOFT_SHADOWS, "soft-shadows"),
+			FEATURE (CONTACT_SHADOWS, "contact-shadows"),
+			FEATURE (AMBIENT_OCCLUSION, "ambient-occlusion"),
+			FEATURE (INDIRECT_LIGHT, "indirect-light"),
+			FEATURE (REFLECTIONS, "reflections"),
+			FEATURE (TEMPORAL_ANTIALIASING, "temporal-antialiasing"),
+			FEATURE (UPSCALING, "upscaling"),
+			FEATURE (DEPTH_OF_FIELD, "depth-of-field"),
+			FEATURE (MOTION_BLUR, "motion-blur"),
+			FEATURE (AUTO_EXPOSURE, "auto-exposure"),
+			FEATURE (BLOOM, "bloom"),
+			FEATURE (TONE_MAP, "tone-map"),
+			{ 0, NULL, NULL }
+		};
+#undef FEATURE
+		GType id = g_enum_register_static (g_intern_static_string ("LrgRenderFeature"), values);
 
 		g_once_init_leave (&type_id, id);
 	}
@@ -332,12 +377,50 @@ struct _LrgWorld3DRenderer
 	guint                    shadow_passes;
 	guint                    batched;
 
+	/* Quality, camera, history (0.34) */
+	LrgRenderQuality        *quality;           /* own (ref) */
+	LrgRenderQuality        *active_quality;    /* of the last frame (ref) */
+	LrgRealtime             *realtime;
+	LrgRealtimeFrame         rt;                /* the plan of the current frame */
+	LrgPostProcessor        *rt_owner;          /* carries the scene image of planned frames */
+	LrgScreenLight           screen;
+	guint                    history_id;
+	gboolean                 priming;           /* drawing the picture before a first frame */
+	gboolean                 primed;
+	gboolean                 sampling;          /* one of many averaged views */
+	gboolean                 plain_target;      /* ... that must be drawn right into the target */
+	gfloat                   frame_ms;
+	gboolean                 physical_camera;
+	LrgCameraShot            shot;              /* lrg_world3d_renderer_set_camera_shot() */
+	gboolean                 have_shot;
+	LrgCameraShot            lens;              /* the camera of the current frame */
+	gboolean                 have_lens;
+	LrgCameraShot            replay_lens;       /* of the last frame, for its replay */
+	gboolean                 have_replay_lens;
+	LrgCamera3D             *shot_camera;       /* culls and sorts for the shot */
+	gconstpointer            frame_camera;      /* the game's, identity only, while it renders */
+	LrgLightShading          added_shading;     /* switched on by the quality */
+	gboolean                 shadows_kept;      /* the shadow renderer's own settings: */
+	guint                    kept_resolution;
+	guint                    kept_cascades;
+	gfloat                   kept_distance;
+	gfloat                   kept_split;
+	guint                    kept_filter;
+	gfloat                   kept_strength;
+	gfloat                   kept_angle;
+	gfloat                   kept_widest;
+	guint                    kept_taps;
+	const LrgRenderItem     *velocity_item;     /* its meshes go into the velocity */
+	gboolean                 velocity_deforms;
+	guint                    velocity_mesh;
+
 	/* Frame debugger (0.9.0).  capture is reffed; replay_rt is ours. */
 	LrgFrameCapture         *capture;
 	LrgRenderList           *last_list;     /* borrowed: the list of the last render */
 	LrgWorld3DView           last_view;
 	gboolean                 have_view;
 	gboolean                 in_render;
+	gboolean                 in_replay;
 	RenderTexture2D          replay_rt;
 };
 
@@ -1062,6 +1145,10 @@ release_resources (LrgWorld3DRenderer *self,
 		g_hash_table_remove_all (self->faded);
 	self->m3d_shader = 0;
 
+	if (self->realtime != NULL)
+		_lrg_realtime_release (self->realtime, gl);
+	memset (&self->screen, 0, sizeof self->screen);
+
 	/* Engine objects: the shadow atlases, and a fresh light set (its
 	 * shader belongs to the old context) */
 	if (gl && self->shadows != NULL)
@@ -1291,7 +1378,13 @@ sync_add (LrgWorld3DRenderer   *self,
 		dir.x = self->sun_dir[0];
 		dir.y = self->sun_dir[1];
 		dir.z = self->sun_dir[2];
-		lrg_light_set_set_directional (self->lights, &dir, &c);
+		if (self->rt.active && self->rt.why[LRG_RENDER_FEATURE_HDR_LIGHTING] == NULL)
+			lrg_light_set_set_directional_rgb (self->lights, &dir,
+			                                   CLAMP (light->color[0], 0.0f, 1.0f) * light->intensity,
+			                                   CLAMP (light->color[1], 0.0f, 1.0f) * light->intensity,
+			                                   CLAMP (light->color[2], 0.0f, 1.0f) * light->intensity);
+		else
+			lrg_light_set_set_directional (self->lights, &dir, &c);
 		ls->have_sun = TRUE;
 		ls->count++;
 	}
@@ -1446,6 +1539,38 @@ item_texture (LrgWorld3DRenderer  *self,
 	return (Texture2D *) grl_texture_get_handle (tex);
 }
 
+/* FNV-1a over a few bytes. */
+static guint64
+hash_bytes (guint64       h,
+            gconstpointer data,
+            gsize         len);
+
+/*
+ * The next mesh of the item whose velocity is drawn.  Its name is what it
+ * belongs to: things without a component or an entity share theirs with
+ * others of the same shape, which are then told apart by their place.
+ */
+static void
+draw_velocity (LrgWorld3DRenderer *self,
+               const Mesh         *mesh,
+               Matrix              transform)
+{
+	const LrgRenderItem *item = self->velocity_item;
+	gconstpointer        owner = item->component != NULL ? (gconstpointer) item->component : (gconstpointer) item->entity;
+	gconstpointer        shape = item->model != NULL ? (gconstpointer) item->model : (gconstpointer) item->mesh;
+	guint64              key = G_GUINT64_CONSTANT (14695981039346656037);
+
+	key = hash_bytes (key, &owner, sizeof owner);
+	key = hash_bytes (key, &shape, sizeof shape);
+	key = hash_bytes (key, &item->kind, sizeof item->kind);
+	key = hash_bytes (key, &item->primitive, sizeof item->primitive);
+	key = hash_bytes (key, &item->mesh_index, sizeof item->mesh_index);
+	key = hash_bytes (key, &self->velocity_mesh, sizeof self->velocity_mesh);
+	self->velocity_mesh++;
+	if (_lrg_realtime_velocity_mesh (self->realtime, key, mesh, transform, self->velocity_deforms))
+		self->pass_counts[LRG_WORLD3D_RENDER_PASS_VELOCITY]++;
+}
+
 static void
 draw_mesh (LrgWorld3DRenderer *self,
            Mesh                mesh,
@@ -1455,6 +1580,12 @@ draw_mesh (LrgWorld3DRenderer *self,
 {
 	Material    m = self->material;
 	MaterialMap maps[RAYLIB_MATERIAL_MAPS];
+
+	if (self->velocity_item != NULL)
+	{
+		draw_velocity (self, &mesh, transform);
+		return;
+	}
 
 	/* Lighting-only mode lights a white surface */
 	if (self->white_albedo)
@@ -2103,6 +2234,12 @@ draw_model (LrgWorld3DRenderer  *self,
 		MaterialMap maps[RAYLIB_MATERIAL_MAPS];
 		Color       c;
 
+		if (self->velocity_item != NULL)
+		{
+			draw_velocity (self, &model->meshes[i], m);
+			continue;
+		}
+
 		/* The maps array is shared with the cached model: draw with a
 		 * copy so nothing leaks into the next user of the model.  An
 		 * LrgMaterial's maps go over the model's own (empty slots keep
@@ -2533,6 +2670,14 @@ pass_nick (LrgWorld3DRenderPass pass)
 		return "prepass";
 	case LRG_WORLD3D_RENDER_PASS_SSAO:
 		return "ssao";
+	case LRG_WORLD3D_RENDER_PASS_VELOCITY:
+		return "velocity";
+	case LRG_WORLD3D_RENDER_PASS_SCREEN:
+		return "screen";
+	case LRG_WORLD3D_RENDER_PASS_TEMPORAL:
+		return "temporal";
+	case LRG_WORLD3D_RENDER_PASS_LENS:
+		return "lens";
 	case LRG_WORLD3D_RENDER_PASS_VOLUMETRIC:
 		return "volumetric";
 	default:
@@ -2808,7 +2953,10 @@ replay_item (const LrgRenderItem *item,
 		}
 	}
 
-	two_sided = (item->flags & LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED) != 0 && !r->casters_only;
+	/* what reads the prepass of a planned frame wants the sheets seen from
+	 * behind too */
+	two_sided = (item->flags & LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED) != 0 &&
+	            (!r->casters_only || (r->pass == LRG_WORLD3D_RENDER_PASS_PREPASS && self->rt.prepass));
 	if (two_sided)
 	{
 		rlDrawRenderBatchActive ();
@@ -2874,7 +3022,6 @@ replay_item (const LrgRenderItem *item,
  * Static batching
  * ========================================================================== */
 
-/* FNV-1a over a few bytes. */
 static guint64
 hash_bytes (guint64       h,
             gconstpointer data,
@@ -3547,6 +3694,8 @@ decal_texture (const gchar *path,
  *
  * Returns: (nullable): the environment in effect
  */
+static LrgEnvironment *frame_environment (LrgWorld3DRenderer *self);
+
 static LrgEnvironment *
 setup_environment (LrgWorld3DRenderer   *self,
                    const LrgWorld3DView *v,
@@ -3554,12 +3703,8 @@ setup_environment (LrgWorld3DRenderer   *self,
                    gint                  w,
                    gint                  h)
 {
-	LrgEnvironment *env = self->environment;
+	LrgEnvironment *env = frame_environment (self);
 
-	if (env == NULL && self->frame_world != NULL)
-		env = lrg_world3d_get_environment (self->frame_world);
-	if (env == NULL)
-		env = self->fallback_env;
 	g_set_object (&self->active_env, env);
 
 	if (env == NULL)
@@ -3687,6 +3832,332 @@ mode_is_lit_debug (LrgWorld3DRenderMode mode)
  * The render
  * ========================================================================== */
 
+/* The environment in effect: the renderer's, the world's, the fallback. */
+static LrgEnvironment *
+frame_environment (LrgWorld3DRenderer *self)
+{
+	LrgEnvironment *env = self->environment;
+
+	if (env == NULL && self->frame_world != NULL)
+		env = lrg_world3d_get_environment (self->frame_world);
+	return env != NULL ? env : self->fallback_env;
+}
+
+#define QUALITY(value) (_lrg_render_quality_get (self->active_quality, LRG_QUALITY_##value))
+
+/*
+ * Gives the shadow renderer the quality's settings, remembering its own,
+ * and puts those back when there is no quality any more.
+ */
+static void
+apply_shadow_quality (LrgWorld3DRenderer *self,
+                      gboolean            on)
+{
+	guint  resolution, cascades;
+	gfloat distance, strength;
+	gint   filter;
+
+	if (!on)
+	{
+		if (!self->shadows_kept)
+			return;
+		lrg_shadow_renderer_set_sun (self->shadows, self->kept_resolution, self->kept_cascades,
+		                             self->kept_distance, self->kept_split);
+		lrg_shadow_renderer_set_filter (self->shadows, self->kept_filter);
+		lrg_shadow_renderer_set_strength (self->shadows, self->kept_strength);
+		lrg_shadow_renderer_set_sun_softness (self->shadows, self->kept_angle, self->kept_widest, self->kept_taps);
+		self->shadows_kept = FALSE;
+		return;
+	}
+	if (!self->shadows_kept)
+	{
+		lrg_shadow_renderer_get_sun (self->shadows, &self->kept_resolution, &self->kept_cascades, &self->kept_distance);
+		self->kept_split = lrg_shadow_renderer_get_sun_split (self->shadows);
+		self->kept_filter = lrg_shadow_renderer_get_filter (self->shadows);
+		self->kept_strength = lrg_shadow_renderer_get_strength (self->shadows);
+		lrg_shadow_renderer_get_sun_softness (self->shadows, &self->kept_angle, &self->kept_widest, &self->kept_taps);
+		self->shadows_kept = TRUE;
+	}
+	resolution = (guint) QUALITY (SHADOW_RESOLUTION);
+	cascades = (guint) QUALITY (SHADOW_CASCADES);
+	distance = (gfloat) QUALITY (SHADOW_DISTANCE);
+	strength = (gfloat) QUALITY (SHADOW_STRENGTH);
+	filter = QUALITY (SUN_ANGLE) > 0.0 ? -1 : 2;
+	lrg_shadow_renderer_set_sun (self->shadows, resolution != 0 ? MAX (resolution, 64u) : self->kept_resolution,
+	                             cascades != 0 ? cascades : self->kept_cascades,
+	                             distance > 0.0f ? distance : self->kept_distance, self->kept_split);
+	lrg_shadow_renderer_set_filter (self->shadows, filter > 0 && resolution >= 2048 ? (guint) filter : self->kept_filter);
+	lrg_shadow_renderer_set_strength (self->shadows, strength >= 0.0f ? strength : self->kept_strength);
+	if (QUALITY (SUN_ANGLE) > 0.0)
+		lrg_shadow_renderer_set_sun_softness (self->shadows, (gfloat) QUALITY (SUN_ANGLE), self->kept_widest,
+		                                      (guint) QUALITY (SHADOW_SAMPLES));
+	else
+		lrg_shadow_renderer_set_sun_softness (self->shadows, self->kept_angle, self->kept_widest, self->kept_taps);
+}
+
+/*
+ * Decides what this frame does beyond the plain one (self->rt), from the
+ * quality in effect and the camera.
+ */
+static void
+plan_frame (LrgWorld3DRenderer *self,
+            gint                w,
+            gint                h,
+            gboolean            lit,
+            gboolean            perspective)
+{
+	LrgEnvironment  *env = frame_environment (self);
+	LrgRenderQuality *quality;
+	LrgRealtimeInput in;
+	gint             shading;
+
+	quality = self->quality;
+	if (quality == NULL && env != NULL)
+		quality = lrg_environment_get_render_quality (env);
+	/* the frame debugger does not know the world the quality came from */
+	if (self->in_replay)
+		quality = self->active_quality;
+	g_set_object (&self->active_quality, quality);
+	if (self->active_quality == NULL && !self->have_lens && self->realtime == NULL)
+	{
+		guint i;
+
+		/* the way it always was, without so much as an object */
+		memset (&self->rt, 0, sizeof self->rt);
+		self->rt.width = self->rt.out_width = w;
+		self->rt.height = self->rt.out_height = h;
+		for (i = 0; i < LRG_RENDER_FEATURE_COUNT; i++)
+			self->rt.why[i] = "not asked for";
+		return;
+	}
+	if (self->realtime == NULL)
+		self->realtime = _lrg_realtime_new ();
+	memset (&in, 0, sizeof in);
+	in.quality = self->active_quality;
+	in.shot = self->have_lens ? &self->lens : NULL;
+	in.camera = self->frame_camera;
+	in.post = (self->still.active || !self->gpu) ? NULL : frame_post_processor (self);
+	in.width = w;
+	in.height = h;
+	in.lit = lit;
+	in.perspective = perspective;
+	in.still = self->still.active || self->sampling;
+	in.plain = self->plain_target;
+	in.gpu = self->gpu;
+	/* the binders before it claim up to 9: environment 4, baked light 2,
+	 * SSAO 1, decals 2 */
+	in.units = !self->gpu || lrg_light_set_hook_unit_usable (lrg_light_set_hook_unit_first () + 11);
+	in.replay = self->in_replay;
+	in.priming = self->priming;
+	in.primed = self->primed;
+	in.frame_time = self->frame_ms > 0.0f ? self->frame_ms * 0.001f : (self->gpu ? GetFrameTime () : 1.0f / 60.0f);
+	_lrg_realtime_set_view (self->realtime, self->history_id);
+	_lrg_realtime_plan (self->realtime, &in, &self->rt);
+
+	apply_shadow_quality (self, self->rt.active && !_lrg_render_quality_is_off (self->active_quality));
+	shading = 0;
+	if (self->rt.active && self->rt.why[LRG_RENDER_FEATURE_LAYERED_MATERIALS] == NULL)
+		shading |= LRG_LIGHT_SHADING_LAYERS;
+	if (self->rt.active && QUALITY (SPECULAR_ANTIALIASING) != 0.0)
+		shading |= LRG_LIGHT_SHADING_SPECULAR_AA;
+	/* what a game switched on at the light set itself stays on */
+	{
+		gint own = (gint) lrg_light_set_get_shading (self->lights) & ~(gint) self->added_shading;
+
+		self->added_shading = (LrgLightShading) (shading & ~own);
+		lrg_light_set_set_shading (self->lights, (LrgLightShading) (own | shading));
+	}
+}
+
+/* The velocity of one solid item. */
+static void
+velocity_item (const LrgRenderItem *item,
+               LrgRenderCategory    category,
+               gpointer             user_data)
+{
+	Replay             *r = (Replay *) user_data;
+	LrgWorld3DRenderer *self = r->self;
+
+	(void) category;
+	if ((r->mask & LRG_RENDER_LAYERS_BIT (item->layer)) == 0)
+		return;
+	self->velocity_deforms = item->component != NULL && (LRG_IS_SKINNED_MODEL_COMPONENT (item->component) ||
+	                                                     LRG_IS_CLOTH_COMPONENT (item->component) ||
+	                                                     LRG_IS_DEFORMABLE_COMPONENT (item->component));
+	if (!self->velocity_deforms && item->entity != NULL && lrg_entity3d_get_static (item->entity))
+		return;
+	self->velocity_item = item;
+	self->velocity_mesh = 0;
+	switch (item->kind)
+	{
+	case LRG_RENDER_ITEM_PRIMITIVE:
+		if (primitive_is_solid (item->primitive))
+			draw_primitive (self, item, TRUE);
+		break;
+	case LRG_RENDER_ITEM_MESH:
+		if (item->mesh != NULL && GRL_IS_MESH (item->mesh))
+		{
+			Mesh *mesh = (Mesh *) grl_mesh_get_handle (GRL_MESH (item->mesh));
+
+			if (mesh != NULL)
+				draw_velocity (self, mesh, to_matrix (item->world_matrix));
+		}
+		break;
+	case LRG_RENDER_ITEM_MODEL:
+		draw_model (self, item, TRUE);
+		break;
+	case LRG_RENDER_ITEM_CUSTOM:
+		/* a skinned mesh is posed in its own shader: pose it here */
+		if (self->velocity_deforms && LRG_IS_SKINNED_MODEL_COMPONENT (item->component))
+		{
+			LrgSkinnedMesh *skinned = lrg_skinned_model_component_get_skinned_mesh (LRG_SKINNED_MODEL_COMPONENT (item->component));
+			Mesh            mesh;
+
+			if (skinned != NULL && _lrg_skinned_mesh_get_raylib (skinned, &mesh))
+			{
+				g_autofree gfloat *positions = g_new (gfloat, (gsize) mesh.vertexCount * 3);
+
+				lrg_skinned_mesh_skin (skinned, positions, NULL);
+				if (_lrg_realtime_velocity_posed (self->realtime, (guint64) (gsize) item->component, &mesh, positions,
+				                                  to_matrix (item->world_matrix)))
+					self->pass_counts[LRG_WORLD3D_RENDER_PASS_VELOCITY]++;
+			}
+		}
+		break;
+	case LRG_RENDER_ITEM_BILLBOARD:
+	default:
+		break;
+	}
+	self->velocity_item = NULL;
+}
+
+/*
+ * After the prepass of a planned frame: velocity, then the light found on
+ * the screen, which the lit shader reads.  Re-enters @outer.
+ */
+static void
+render_screen_passes (LrgWorld3DRenderer *self,
+                      LrgRenderList      *list,
+                      guint32             mask,
+                      guint               outer,
+                      gint                w,
+                      gint                h)
+{
+	Replay r;
+	gint64 t0;
+
+	self->screen.parts = 0;
+	if (!self->gpu)
+	{
+		self->pass_counts[LRG_WORLD3D_RENDER_PASS_VELOCITY] = 1;
+		return;
+	}
+	prof_begin ("world3d.velocity");
+	t0 = pass_clock (self);
+	memset (&r, 0, sizeof r);
+	r.self = self;
+	r.mask = mask;
+	if (_lrg_realtime_velocity_begin (self->realtime, self->prepass))
+	{
+		self->pass_counts[LRG_WORLD3D_RENDER_PASS_VELOCITY] = 1;
+		self->white_albedo = FALSE;
+		self->cur_mat = NULL;
+		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_OPAQUE, velocity_item, &r);
+		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_CUTOUT, velocity_item, &r);
+		_lrg_realtime_velocity_end (self->realtime);
+		enter_target (outer, w, h);
+		pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_VELOCITY, t0);
+		prof_end ("world3d.velocity");
+
+		prof_begin ("world3d.screen");
+		t0 = pass_clock (self);
+		self->pass_counts[LRG_WORLD3D_RENDER_PASS_SCREEN] =
+			_lrg_realtime_screen (self->realtime, self->prepass, self->scene_sun || self->fallback_sun ? self->sun_dir : NULL,
+			                      &self->screen);
+		enter_target (outer, w, h);
+		pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_SCREEN, t0);
+		prof_end ("world3d.screen");
+	}
+	else
+	{
+		enter_target (outer, w, h);
+		prof_end ("world3d.velocity");
+	}
+}
+
+/*
+ * The end of a planned frame: the average over the frames, lens, shutter,
+ * exposure and curve, the game's own chain, into the target.
+ */
+static void
+finish_planned (LrgWorld3DRenderer *self,
+                LrgPostProcessor   *processor,
+                PostTargets        *t,
+                guint               outer)
+{
+	const gint w = self->rt.out_width, h = self->rt.out_height;
+	guint      picture;
+	gint64     t0;
+
+	rlDrawRenderBatchActive ();
+	prof_begin ("world3d.temporal");
+	t0 = pass_clock (self);
+	picture = _lrg_realtime_resolve (self->realtime, t->scene.texture.id);
+	enter_target (outer, w, h);
+	self->pass_counts[LRG_WORLD3D_RENDER_PASS_TEMPORAL] = picture != t->scene.texture.id ? 1 : 0;
+	pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_TEMPORAL, t0);
+	prof_end ("world3d.temporal");
+	if (self->priming)
+		return;
+
+	prof_begin ("world3d.lens");
+	t0 = pass_clock (self);
+	{
+		guint before = picture;
+
+		picture = _lrg_realtime_finish (self->realtime, picture, t->depth ? t->scene.depth.id : 0);
+		self->pass_counts[LRG_WORLD3D_RENDER_PASS_LENS] = picture != before ? 1 : 0;
+	}
+	pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_LENS, t0);
+	prof_end ("world3d.lens");
+
+	prof_begin ("world3d.post");
+	t0 = pass_clock (self);
+	if (processor != NULL && lrg_post_processor_get_effect_count (processor) > 0 &&
+	    capture_note_special (self, "post", LRG_FRAME_CALL_KIND_POST, "post", 0, outer))
+	{
+		GSList *lenses = NULL;
+		GList  *l;
+
+		/* one lens is enough: the camera's wins over the stack's */
+		for (l = lrg_post_processor_get_effects (processor); self->rt.lens && l != NULL; l = l->next)
+			if (LRG_IS_DEPTH_OF_FIELD (l->data) && lrg_post_effect_is_enabled (LRG_POST_EFFECT (l->data)))
+			{
+				lrg_post_effect_set_enabled (LRG_POST_EFFECT (l->data), FALSE);
+				lenses = g_slist_prepend (lenses, l->data);
+			}
+		lrg_post_processor_set_scene_depth (processor, t->depth ? t->scene.depth.id : 0,
+		                                    self->still.active ? self->still.proj : self->cur_proj,
+		                                    (guint) (self->still.active ? self->still.height : h));
+		lrg_post_processor_resize (processor, (guint) w, (guint) h);
+		picture = lrg_post_processor_process (processor, picture, self->still.active ? 0.0f : GetFrameTime ());
+		lrg_post_processor_set_scene_depth (processor, 0, NULL, 0);
+		while (lenses != NULL)
+		{
+			lrg_post_effect_set_enabled (LRG_POST_EFFECT (lenses->data), TRUE);
+			lenses = g_slist_delete_link (lenses, lenses);
+		}
+		self->pass_counts[LRG_WORLD3D_RENDER_PASS_POST] = MAX (lrg_post_processor_get_pass_count (processor), 1u);
+	}
+	enter_target (outer, w, h);
+	rlDisableColorBlend ();
+	lrg_post_effect_draw_fullscreen (picture, (guint) w, (guint) h);
+	rlDrawRenderBatchActive ();
+	rlEnableColorBlend ();
+	pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_POST, t0);
+	prof_end ("world3d.post");
+}
+
 /* Replays one colour category. */
 static void
 replay_category (LrgWorld3DRenderer   *self,
@@ -3768,6 +4239,8 @@ render_core (LrgWorld3DRenderer   *self,
 	ih = (gint) v.height;
 	self->last_view = v;
 	self->have_view = TRUE;
+	self->replay_lens = self->lens;
+	self->have_replay_lens = self->have_lens;
 	if (self->capture != NULL)
 		lrg_frame_capture_begin_frame (self->capture, iw, ih);
 	wire = (self->mode == LRG_WORLD3D_RENDER_MODE_WIREFRAME);
@@ -3784,6 +4257,38 @@ render_core (LrgWorld3DRenderer   *self,
 	lrg_world3d_view_get_projection_matrix (&v, proj_m);
 	if (self->still.active)
 		still_projection (self, &v, proj_m);
+
+	/* --- What the quality and the camera ask for ------------------------ */
+	plan_frame (self, iw, ih, lit_mode, perspective);
+	if (self->rt.active)
+	{
+		if (self->gpu && !self->priming && !self->primed &&
+		    _lrg_realtime_needs_priming (self->realtime, &self->rt, self->cur_view, proj_m))
+		{
+			/* a first frame has no picture before it to take its
+			 * reflections from: draw it once for that, unseen by the
+			 * frame debugger */
+			LrgFrameCapture *capture = self->capture;
+
+			self->capture = NULL;
+			self->priming = TRUE;
+			render_core (self, list, in_view);
+			self->priming = FALSE;
+			self->capture = capture;
+			self->primed = TRUE;
+			self->in_render = TRUE;
+			stats_reset (self);
+			memset (self->pass_time, 0, sizeof self->pass_time);
+			plan_frame (self, iw, ih, lit_mode, perspective);
+		}
+		self->primed = FALSE;
+		iw = self->rt.width;
+		ih = self->rt.height;
+		v.width = (gfloat) iw;
+		v.height = (gfloat) ih;
+		_lrg_realtime_matrices (self->realtime, &self->rt, self->cur_view, proj_m);
+		lrg_shadow_renderer_set_noise_frame_private (self->shadows, _lrg_realtime_noise_frame (self->realtime));
+	}
 	memcpy (self->cur_proj, proj_m, sizeof proj_m);
 
 	/* --- Lights, environment, decals ------------------------------------ */
@@ -3801,6 +4306,7 @@ render_core (LrgWorld3DRenderer   *self,
 	/* --- Shadows ------------------------------------------------------------ */
 	t0 = pass_clock (self);
 	if ((self->flags & LRG_WORLD3D_RENDER_FLAG_SHADOWS) && lit_mode && perspective &&
+	    (!self->rt.active || QUALITY (SHADOWS) != 0.0) &&
 	    (!self->gpu || light_shader != NULL))
 	{
 		prof_begin ("world3d.shadow");
@@ -3815,14 +4321,21 @@ render_core (LrgWorld3DRenderer   *self,
 	/* SSAO when it is on (lit modes), and always for the AO view, which
 	 * would show nothing without it */
 	want_ssao = perspective && ((self->ssao_enabled && lit_mode) || self->mode == LRG_WORLD3D_RENDER_MODE_AO);
+	if (self->rt.active && self->rt.why[LRG_RENDER_FEATURE_AMBIENT_OCCLUSION] == NULL)
+		want_ssao = (gint) QUALITY (AMBIENT_OCCLUSION) == LRG_AMBIENT_OCCLUSION_SSAO;
+	lrg_depth_prepass_set_high_precision (self->prepass, self->rt.active && self->rt.prepass);
 	if (env != NULL && self->volumetric_enabled && lit_mode && perspective)
 		want_volumetric = lrg_volumetric_fog_set_from_environment (self->vfog, env);
-	if (want_ssao || want_volumetric)
+	if (want_ssao || want_volumetric || (self->rt.active && self->rt.prepass))
 	{
 		prof_begin ("world3d.prepass");
 		prepass_ok = render_prepass (self, list, &v, proj_m, want_ssao, outer, iw, ih, &ssao_ok);
 		prof_end ("world3d.prepass");
 	}
+	self->screen.parts = 0;
+	if (prepass_ok && self->rt.active && self->rt.velocity)
+		render_screen_passes (self, list, v.cull_mask, outer, iw, ih);
+	lrg_light_set_set_screen_private (self->lights, self->screen.parts != 0 ? &self->screen : NULL);
 	if (self->gpu)
 	{
 		lrg_ssao_set_viewport (self->ssao, 0, 0, 0, 0);
@@ -3831,7 +4344,14 @@ render_core (LrgWorld3DRenderer   *self,
 
 	/* --- Where the scene goes: the post image or the target itself ----- */
 	processor = (self->gpu && !debug_view) ? frame_post_processor (self) : NULL;
-	if (processor != NULL && lrg_post_processor_get_effect_count (processor) > 0)
+	if (self->rt.active && self->rt.image && self->gpu)
+	{
+		if (self->rt_owner == NULL)
+			self->rt_owner = lrg_post_processor_new (1, 1);
+		post = ensure_post_targets (self, self->rt_owner, iw, ih,
+		                            self->rt.lens || (processor != NULL && lrg_post_processor_wants_depth (processor)));
+	}
+	else if (processor != NULL && lrg_post_processor_get_effect_count (processor) > 0)
 		post = ensure_post_targets (self, processor, iw, ih, lrg_post_processor_wants_depth (processor));
 	else if ((self->flags & LRG_WORLD3D_RENDER_FLAG_POST) && !self->gpu)
 		self->pass_counts[LRG_WORLD3D_RENDER_PASS_POST] = 0;
@@ -4057,14 +4577,17 @@ render_core (LrgWorld3DRenderer   *self,
 			bind_lod_fade (self, ((Shader *) grl_shader_get_handle (light_shader))->id, 0.0f);
 
 		self->probe_env = NULL;
+		/* what was found on the screen belongs to this frame alone */
+		lrg_light_set_set_screen_private (self->lights, NULL);
 
 		/* Overlays still in the 3D mode (and in wire mode, as before) */
-		g_signal_emit (self, signals[SIGNAL_DRAW_OVERLAY], 0, &v);
+		if (!self->priming)
+			g_signal_emit (self, signals[SIGNAL_DRAW_OVERLAY], 0, &v);
 		rlDrawRenderBatchActive ();
 		if (wire)
 			rlDisableWireMode ();
 
-		if ((self->flags & LRG_WORLD3D_RENDER_FLAG_DEBUG_DRAW) && self->debug_draw != NULL)
+		if ((self->flags & LRG_WORLD3D_RENDER_FLAG_DEBUG_DRAW) && self->debug_draw != NULL && !self->priming)
 		{
 			prof_begin ("world3d.debug");
 			draw_debug = capture_note_special (self, "debug", LRG_FRAME_CALL_KIND_DEBUG, "debug", 0, target);
@@ -4073,7 +4596,8 @@ render_core (LrgWorld3DRenderer   *self,
 			prof_end ("world3d.debug");
 		}
 
-		if (post != NULL && post->depth && lrg_post_processor_wants_depth (processor))
+		if (post != NULL && post->depth && !self->priming &&
+		    ((self->rt.active && self->rt.lens) || (processor != NULL && lrg_post_processor_wants_depth (processor))))
 			render_scene_depth (self, list, &v);
 
 		self->white_albedo = FALSE;
@@ -4085,7 +4609,9 @@ render_core (LrgWorld3DRenderer   *self,
 		if (draw_debug)
 			lrg_debug_draw_draw_labels (self->debug_draw);
 
-		if (post != NULL)
+		if (post != NULL && self->rt.active)
+			finish_planned (self, processor, post, outer);
+		else if (post != NULL)
 		{
 			prof_begin ("world3d.post");
 			t0 = pass_clock (self);
@@ -4169,7 +4695,12 @@ renderer_replay (LrgFrameCapture *capture,
 		return FALSE;
 	}
 	BeginTextureMode (self->replay_rt);
+	self->in_replay = TRUE;
+	self->lens = self->replay_lens;
+	self->have_lens = self->have_replay_lens;
 	render_core (self, self->last_list, &self->last_view);
+	self->have_lens = FALSE;
+	self->in_replay = FALSE;
 	EndTextureMode ();
 	lrg_frame_capture_set_replay_image (capture, self->replay_rt.texture.id, w, h);
 	return TRUE;
@@ -4793,6 +5324,11 @@ lrg_world3d_renderer_dispose (GObject *object)
 		lrg_frame_capture_set_replay_func (self->capture, NULL, NULL);
 	g_clear_object (&self->capture);
 	release_post_targets (self);
+	g_clear_pointer (&self->realtime, _lrg_realtime_free);
+	g_clear_object (&self->rt_owner);
+	g_clear_object (&self->quality);
+	g_clear_object (&self->active_quality);
+	g_clear_object (&self->shot_camera);
 	g_clear_object (&self->post);
 	g_clear_object (&self->stack_post);
 	g_clear_object (&self->post_stack);
@@ -5063,6 +5599,7 @@ lrg_world3d_renderer_init (LrgWorld3DRenderer *self)
 	self->ambient.b = 78;
 	self->ambient.a = 255;
 	self->fallback_sun = TRUE;
+	self->physical_camera = TRUE;
 
 	self->models = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, object_unref_nullable);
 	self->textures = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, object_unref_nullable);
@@ -5287,6 +5824,45 @@ lrg_world3d_renderer_new (void)
 	return (LrgWorld3DRenderer *) g_object_new (LRG_TYPE_WORLD3D_RENDERER, NULL);
 }
 
+/* Puts the shot in force in place of @view; its size stays. */
+static gboolean
+use_shot (LrgWorld3DRenderer *self,
+          LrgWorld3DView     *view)
+{
+	const gfloat w = view->width, h = view->height;
+
+	self->have_lens = FALSE;
+	if (!self->have_shot || self->sampling)
+		return FALSE;
+	*view = self->shot.view;
+	view->width = w;
+	view->height = h;
+	self->lens = self->shot;
+	self->lens.view = *view;
+	self->have_lens = self->lens.f_number > 0.0f || self->lens.shutter_angle > 0.0f || self->lens.exposure != 0.0f;
+	return TRUE;
+}
+
+/* The lens, shutter and exposure of the physical camera beside @camera's
+ * component; the place it is drawn from stays the (interpolated) camera's. */
+static void
+use_physical_camera (LrgWorld3DRenderer *self,
+                     LrgCamera3D        *camera,
+                     LrgWorld3DView     *view)
+{
+	LrgCameraComponent *component = lrg_camera_component_from_camera (LRG_CAMERA (camera));
+	LrgEntity3D        *entity = component != NULL ? lrg_component_get_entity (LRG_COMPONENT (component)) : NULL;
+
+	self->frame_camera = camera;
+	if (!self->physical_camera || entity == NULL || lrg_physical_camera_from_entity (entity) == NULL)
+		return;
+	lrg_camera_shot_init_from_entity (&self->lens, entity, (gint) view->width, (gint) view->height, 0.0f);
+	if (!view->orthographic)
+		view->fovy = self->lens.view.fovy;
+	self->lens.view = *view;
+	self->have_lens = TRUE;
+}
+
 gboolean
 lrg_world3d_renderer_render (LrgWorld3DRenderer *self,
                              LrgWorld3D         *world,
@@ -5303,6 +5879,16 @@ lrg_world3d_renderer_render (LrgWorld3DRenderer *self,
 	g_return_val_if_fail (LRG_IS_WORLD3D (world), FALSE);
 	g_return_val_if_fail (camera == NULL || LRG_IS_CAMERA3D (camera), FALSE);
 	g_return_val_if_fail (target == NULL || GRL_IS_RENDER_TEXTURE (target), FALSE);
+
+	/* A camera shot takes the place of any camera */
+	if (self->have_shot && !self->sampling)
+	{
+		if (self->shot_camera == NULL)
+			self->shot_camera = lrg_camera3d_new ();
+		lrg_camera_shot_apply (&self->shot, self->shot_camera);
+		lrg_camera_set_cull_mask (LRG_CAMERA (self->shot_camera), self->shot.view.cull_mask);
+		camera = self->shot_camera;
+	}
 
 	/* The world's active camera when none is given */
 	if (camera == NULL)
@@ -5322,6 +5908,8 @@ lrg_world3d_renderer_render (LrgWorld3DRenderer *self,
 
 	lrg_world3d_collect_render (world, LRG_CAMERA (camera), self->list);
 	lrg_world3d_view_init_from_camera (&view, camera, (gfloat) w, (gfloat) h);
+	if (!use_shot (self, &view))
+		use_physical_camera (self, camera, &view);
 
 	self->frame_world = world;
 	if (target != NULL && !self->headless && IsWindowReady ())
@@ -5333,6 +5921,8 @@ lrg_world3d_renderer_render (LrgWorld3DRenderer *self,
 	else
 		drawn = render_core (self, self->list, &view);
 	self->frame_world = NULL;
+	self->have_lens = FALSE;
+	self->frame_camera = NULL;
 	return drawn;
 }
 
@@ -5341,11 +5931,16 @@ lrg_world3d_renderer_render_view (LrgWorld3DRenderer   *self,
                                   LrgWorld3D           *world,
                                   const LrgWorld3DView *view)
 {
-	gboolean drawn;
+	LrgWorld3DView through;
+	gboolean       drawn;
 
 	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), FALSE);
 	g_return_val_if_fail (LRG_IS_WORLD3D (world), FALSE);
 	g_return_val_if_fail (view != NULL, FALSE);
+
+	through = *view;
+	if (use_shot (self, &through))
+		view = &through;
 
 	/* Everything visible, sorted for this eye; the cull mask applies at
 	 * draw time */
@@ -5355,6 +5950,7 @@ lrg_world3d_renderer_render_view (LrgWorld3DRenderer   *self,
 	self->frame_world = world;
 	drawn = render_core (self, self->list, view);
 	self->frame_world = NULL;
+	self->have_lens = FALSE;
 	return drawn;
 }
 
@@ -6004,4 +6600,158 @@ lrg_world3d_renderer_get_texture_internal (LrgWorld3DRenderer *self,
                                            const gchar        *asset)
 {
 	return lrg_world3d_renderer_get_texture (self, asset);
+}
+
+/* ==========================================================================
+ * Public API: quality, cameras, history (0.34)
+ * ========================================================================== */
+
+void
+lrg_world3d_renderer_set_quality (LrgWorld3DRenderer *self,
+                                  LrgRenderQuality   *quality)
+{
+	g_return_if_fail (LRG_IS_WORLD3D_RENDERER (self));
+	g_return_if_fail (quality == NULL || LRG_IS_RENDER_QUALITY (quality));
+
+	g_set_object (&self->quality, quality);
+}
+
+LrgRenderQuality *
+lrg_world3d_renderer_get_quality (LrgWorld3DRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), NULL);
+
+	return self->quality;
+}
+
+LrgRenderQuality *
+lrg_world3d_renderer_get_active_quality (LrgWorld3DRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), NULL);
+
+	return self->active_quality;
+}
+
+gboolean
+lrg_world3d_renderer_get_feature (LrgWorld3DRenderer  *self,
+                                  LrgRenderFeature     feature,
+                                  const gchar        **why)
+{
+	const gchar *reason;
+
+	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), FALSE);
+	g_return_val_if_fail ((guint) feature < LRG_RENDER_FEATURE_COUNT, FALSE);
+
+	reason = self->rt.out_width == 0 ? "no frame was drawn yet" : self->rt.why[feature];
+	if (why != NULL)
+		*why = reason;
+	return reason == NULL;
+}
+
+void
+lrg_world3d_renderer_set_camera_shot (LrgWorld3DRenderer  *self,
+                                      const LrgCameraShot *shot)
+{
+	g_return_if_fail (LRG_IS_WORLD3D_RENDERER (self));
+
+	/* coming from the game's camera or going back to it is a cut, unless
+	 * the two stand in one place, as at the ends of a blend */
+	if (self->realtime != NULL && self->have_shot != (shot != NULL))
+	{
+		gfloat metres = shot != NULL ? shot->meters_per_unit : self->shot.meters_per_unit;
+
+		_lrg_realtime_switched (self->realtime, metres > 0.0f ? 1.0f / metres : 1.0f);
+	}
+	self->have_shot = shot != NULL;
+	if (shot != NULL)
+		self->shot = *shot;
+}
+
+const LrgCameraShot *
+lrg_world3d_renderer_get_camera_shot (LrgWorld3DRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), NULL);
+
+	return self->have_shot ? &self->shot : NULL;
+}
+
+void
+lrg_world3d_renderer_set_physical_camera (LrgWorld3DRenderer *self,
+                                          gboolean            enabled)
+{
+	g_return_if_fail (LRG_IS_WORLD3D_RENDERER (self));
+
+	self->physical_camera = !!enabled;
+}
+
+gboolean
+lrg_world3d_renderer_get_physical_camera (LrgWorld3DRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), FALSE);
+
+	return self->physical_camera;
+}
+
+void
+lrg_world3d_renderer_reset_history (LrgWorld3DRenderer *self)
+{
+	g_return_if_fail (LRG_IS_WORLD3D_RENDERER (self));
+
+	if (self->realtime == NULL)
+		return;
+	_lrg_realtime_set_view (self->realtime, self->history_id);
+	_lrg_realtime_reset (self->realtime);
+}
+
+void
+lrg_world3d_renderer_set_history_id (LrgWorld3DRenderer *self,
+                                     guint               id)
+{
+	g_return_if_fail (LRG_IS_WORLD3D_RENDERER (self));
+	g_return_if_fail (id < G_MAXUINT - 1);
+
+	self->history_id = id;
+}
+
+void
+lrg_world3d_renderer_set_frame_time (LrgWorld3DRenderer *self,
+                                     gfloat              milliseconds)
+{
+	g_return_if_fail (LRG_IS_WORLD3D_RENDERER (self));
+	g_return_if_fail (isfinite (milliseconds));
+
+	self->frame_ms = MAX (milliseconds, 0.0f);
+}
+
+void
+lrg_world3d_renderer_get_render_size (LrgWorld3DRenderer *self,
+                                      gint               *width,
+                                      gint               *height)
+{
+	g_return_if_fail (LRG_IS_WORLD3D_RENDERER (self));
+
+	if (width != NULL)
+		*width = self->rt.width;
+	if (height != NULL)
+		*height = self->rt.height;
+}
+
+gfloat
+lrg_world3d_renderer_get_exposure (LrgWorld3DRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), 0.0f);
+
+	if (self->realtime == NULL || !self->rt.active)
+		return 0.0f;
+	_lrg_realtime_set_view (self->realtime, self->history_id);
+	return _lrg_realtime_read_exposure (self->realtime);
+}
+
+void
+_lrg_world3d_renderer_set_sampling (LrgWorld3DRenderer *self,
+                                    gboolean            sampling,
+                                    gboolean            plain)
+{
+	self->sampling = sampling;
+	self->plain_target = sampling && plain;
 }

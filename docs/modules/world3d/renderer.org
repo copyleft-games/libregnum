@@ -80,6 +80,8 @@ Flags: =UNLIT= items use the unlit shader in the lit modes, =DOUBLE_SIDED= turns
 14. *Debug draw*: =lrg_debug_draw_draw_3d()= with =LRG_WORLD3D_RENDER_FLAG_DEBUG_DRAW= and a debug draw set; after the 3D mode ends, =lrg_debug_draw_draw_labels()=.
 15. *Post* (=POST=): with =LRG_WORLD3D_RENDER_FLAG_POST= and a post processor with effects (not in the debug views), the colour passes drew into a half-float scene image (RGBA16F, RGBA8 when the driver cannot render to it) of the view's size; =lrg_post_processor_process()= runs every enabled effect over it in priority order and the result is copied into the original target. The pass count is the number of effect passes that ran.
 
+With an [[file:render-quality.org][LrgRenderQuality]] or a camera with a lens, further passes run: =VELOCITY= and =SCREEN= after the prepass, =TEMPORAL= and =LENS= between the colour passes and the post chain ([[file:../../guides/rendering-pipeline.org::#photoreal][Photoreal frames]]).
+
 The view and projection matrices are loaded straight into rlgl (the same =lrg_math3d_look_at()= / =lrg_math3d_perspective()= the editor's picking uses), so the image and picking agree pixel for pixel. The target is left bound with its 2D projection, ready for 2D overlays.
 
 *** Render modes
@@ -247,6 +249,25 @@ The renderer has no file format of its own: it draws render lists. What it draws
 | =lrg_world3d_renderer_get_pass_time (self, pass)= | Milliseconds the last render spent in =pass= (0 when timing is off or the pass did not run) |
 
 Signals: =draw-background (LrgWorld3DView *view)= after the sky, =draw-overlay (LrgWorld3DView *view)= after the transparent pass; both inside the 3D mode, GPU renders only, the view is only valid during emission. =draw-depth (LrgWorld3DView *view)= comes last in the 3D mode and only when an effect of the post chain reads the depth of the frame ([[file:../postprocess/depth-of-field.org][LrgDepthOfField]]): colour writes are off, and handlers draw again what they drew without depth and what should count as a surface, for example with =lrg_water_surface_draw_depth()=. Transparent items do that by themselves: meshes where they are more than half opaque, custom items that set =LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH= and ask =lrg_world3d_renderer_is_depth_pass()= in their draw function (=LrgWaterComponent=).
+
+*** Quality, cameras and history
+:PROPERTIES:
+:CUSTOM_ID: api-quality
+:END:
+Photoreal frames and lenses, described in [[file:render-quality.org][LrgRenderQuality]].
+
+| Function | Description |
+|----------+-------------|
+| =lrg_world3d_renderer_set_quality (self, quality)= / =lrg_world3d_renderer_get_quality (self)= | The renderer's own =LrgRenderQuality= (=NULL=: the environment's, else none) |
+| =lrg_world3d_renderer_get_active_quality (self)= | The one the last frame used |
+| =lrg_world3d_renderer_get_feature (self, feature, why)= | Whether the last frame had an =LrgRenderFeature= (=LRG_TYPE_RENDER_FEATURE=, =lrg_render_feature_get_type()=), else why not |
+| =lrg_world3d_renderer_set_camera_shot (self, shot)= / =lrg_world3d_renderer_get_camera_shot (self)= | An =LrgCameraShot= in place of the camera or view given to a render; =NULL= ends it |
+| =lrg_world3d_renderer_set_physical_camera (self, enabled)= / =lrg_world3d_renderer_get_physical_camera (self)= | Draw the lens, shutter and exposure of an =LrgPhysicalCamera= beside the camera's component (default on) |
+| =lrg_world3d_renderer_reset_history (self)= | The next frame is a cut |
+| =lrg_world3d_renderer_set_history_id (self, id)= | Which picture the next frames continue, for several a frame |
+| =lrg_world3d_renderer_set_frame_time (self, milliseconds)= | The frame time dynamic resolution and exposure go by (0: the window's) |
+| =lrg_world3d_renderer_get_render_size (self, width, height)= | The size the last scene was drawn at |
+| =lrg_world3d_renderer_get_exposure (self)= | The stops the last picture was brightened by; waits for the GPU |
 
 *** Stills
 :PROPERTIES:

@@ -543,6 +543,7 @@ PUBLIC_HEADERS := \
 	src/world3d/lrg-entity3d.h \
 	src/world3d/lrg-world3d.h \
 	src/world3d/lrg-world3d-renderer.h \
+	src/world3d/lrg-render-quality.h \
 	src/world3d/components/lrg-mesh-renderer-component.h \
 	src/world3d/components/lrg-light-component.h \
 	src/world3d/components/lrg-camera-component.h \
@@ -1541,6 +1542,8 @@ SOURCES := \
 	src/world3d/lrg-entity3d.c \
 	src/world3d/lrg-world3d.c \
 	src/world3d/lrg-world3d-renderer.c \
+	src/world3d/lrg-render-quality.c \
+	src/world3d/lrg-realtime.c \
 	src/world3d/components/lrg-mesh-renderer-component.c \
 	src/world3d/components/lrg-light-component.c \
 	src/world3d/components/lrg-camera-component.c \
@@ -3450,6 +3453,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(wildcard src/editor/*.h) $(wildcard src/editor/ui/*.h) $(wildcard src/editor/ui/data/*.h) \
 	src/debug/lrg-debug-draw.h src/graphics/lrg-camera.h src/graphics/lrg-static-batch.h src/graphics/lrg-billboard-batch.h src/graphics/lrg-terrain.h src/lighting/lrg-shadow-renderer.h src/particles/lrg-particle-system.h src/particles/lrg-particle-billboard-renderer.h \
 	src/world3d/lrg-entity3d.h src/world3d/lrg-world3d.h src/ecs/lrg-component.h \
+	src/world3d/lrg-render-quality.h src/world3d/lrg-world3d-renderer.h \
 	$(wildcard src/world3d/components/*.h) \
 	src/core/lrg-asset-meta.h src/core/lrg-pack-writer.h src/core/lrg-asset-manager.h \
 	$(wildcard src/ai/*.h) \

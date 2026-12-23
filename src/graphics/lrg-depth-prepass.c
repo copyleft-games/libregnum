@@ -40,6 +40,7 @@ struct _LrgDepthPrepass
 	gint       width;
 	gint       height;
 	gboolean   normals;
+	gboolean   precise;
 	gfloat     alpha_cutoff;
 
 	/* GPU objects (0: not made) and the size they were made at */
@@ -48,6 +49,7 @@ struct _LrgDepthPrepass
 	guint      depth_tex;
 	gint       gpu_width;
 	gint       gpu_height;
+	gboolean   gpu_precise;
 
 	/* prepass shader, compiled on first use */
 	GrlShader *shader;
@@ -72,6 +74,7 @@ enum
 	PROP_HEIGHT,
 	PROP_NORMALS,
 	PROP_ALPHA_CUTOFF,
+	PROP_HIGH_PRECISION,
 	N_PROPS
 };
 
@@ -166,7 +169,8 @@ free_targets (LrgDepthPrepass *self)
 static gboolean
 ensure_targets (LrgDepthPrepass *self)
 {
-	if (self->fbo != 0 && self->gpu_width == self->width && self->gpu_height == self->height)
+	if (self->fbo != 0 && self->gpu_width == self->width && self->gpu_height == self->height &&
+	    self->gpu_precise == self->precise)
 		return TRUE;
 	free_targets (self);
 
@@ -174,7 +178,8 @@ ensure_targets (LrgDepthPrepass *self)
 	if (self->fbo == 0)
 		return FALSE;
 	self->color_tex = rlLoadTexture (NULL, self->width, self->height,
-	                                 RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+	                                 self->precise ? RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
+	                                               : RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
 	self->depth_tex = rlLoadTextureDepth (self->width, self->height, false);
 	if (self->color_tex == 0 || self->depth_tex == 0)
 	{
@@ -195,6 +200,14 @@ ensure_targets (LrgDepthPrepass *self)
 	                     RL_ATTACHMENT_TEXTURE2D, 0);
 	if (!rlFramebufferComplete (self->fbo))
 	{
+		if (self->precise)
+		{
+			/* no half-float targets here: the normals keep 8 bits */
+			rlDisableFramebuffer ();
+			free_targets (self);
+			self->precise = FALSE;
+			return ensure_targets (self);
+		}
 		g_warning ("LrgDepthPrepass: a %d x %d depth target is not renderable",
 		           self->width, self->height);
 		rlDisableFramebuffer ();
@@ -204,6 +217,7 @@ ensure_targets (LrgDepthPrepass *self)
 	rlDisableFramebuffer ();
 	self->gpu_width = self->width;
 	self->gpu_height = self->height;
+	self->gpu_precise = self->precise;
 	return TRUE;
 }
 
@@ -293,6 +307,9 @@ lrg_depth_prepass_get_property (GObject    *object,
 	case PROP_ALPHA_CUTOFF:
 		g_value_set_float (value, self->alpha_cutoff);
 		break;
+	case PROP_HIGH_PRECISION:
+		g_value_set_boolean (value, self->precise);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -319,6 +336,9 @@ lrg_depth_prepass_set_property (GObject      *object,
 		break;
 	case PROP_ALPHA_CUTOFF:
 		lrg_depth_prepass_set_alpha_cutoff (self, g_value_get_float (value));
+		break;
+	case PROP_HIGH_PRECISION:
+		lrg_depth_prepass_set_high_precision (self, g_value_get_boolean (value));
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -370,6 +390,17 @@ lrg_depth_prepass_class_init (LrgDepthPrepassClass *klass)
 	properties[PROP_ALPHA_CUTOFF] =
 		g_param_spec_float ("alpha-cutoff", NULL, "Alpha test threshold", 0.0f, 1.0f, 0.0f,
 		                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
+	/**
+	 * LrgDepthPrepass:high-precision:
+	 *
+	 * Whether the normals are stored as half floats.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_HIGH_PRECISION] =
+		g_param_spec_boolean ("high-precision", NULL, "Half-float normals", FALSE,
+		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
@@ -458,6 +489,28 @@ lrg_depth_prepass_get_normals (LrgDepthPrepass *self)
 	g_return_val_if_fail (LRG_IS_DEPTH_PREPASS (self), FALSE);
 
 	return self->normals;
+}
+
+void
+lrg_depth_prepass_set_high_precision (LrgDepthPrepass *self,
+                                      gboolean         precise)
+{
+	g_return_if_fail (LRG_IS_DEPTH_PREPASS (self));
+
+	precise = !!precise;
+	if (self->precise == precise)
+		return;
+	self->precise = precise;
+	self->valid = FALSE;
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_HIGH_PRECISION]);
+}
+
+gboolean
+lrg_depth_prepass_get_high_precision (LrgDepthPrepass *self)
+{
+	g_return_val_if_fail (LRG_IS_DEPTH_PREPASS (self), FALSE);
+
+	return self->precise;
 }
 
 void
