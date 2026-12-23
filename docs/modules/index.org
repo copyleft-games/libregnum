@@ -104,6 +104,12 @@ capture, data-driven YAML authoring, and a command-line tool.
 - *[[file:reel/audio.org][LrgReelAudioTrack]]* - offline audio mixing and muxing
 - *[[file:reel/player.org][LrgReelPlayer]]* - interactive play/scrub preview window
 
+*** [[file:cinematic/index.org][Cinematic Module]] - Filming Sequences
+:PROPERTIES:
+:CUSTOM_ID: cinematic-module
+:END:
+=LrgPhysicalCamera= (sensor, lens, shutter, exposure), camera rigs (dolly, crane, orbit, framing, focus, dolly zoom, handheld) and =LrgCinematicRenderer=: a sequence in a 3D world to image sequences, GIF or video with motion blur, depth of field and sound, through any =LrgFrameRenderer=.
+
 *** [[file:level/index.org][Runtime Level Module]] - Loading and Playing Levels and Prefabs
 :PROPERTIES:
 :CUSTOM_ID: runtime-level-module

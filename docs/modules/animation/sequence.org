@@ -97,6 +97,8 @@ The crossing rule: a move from /a/ to /b/ covers =(a, b]= forwards and =[b, a)= 
 :END:
 After evaluation the player looks at the camera the camera cut tracks ask for (the last cut track evaluated wins). When it changes, the player calls =lrg_world3d_set_active_camera()= with that entity's =LrgCameraComponent= camera and emits =camera-cut= with the entity. Before the first cut, or when the bound entity has no camera component, the player hands the camera back (=lrg_world3d_set_active_camera (world, NULL)=: priority order) and emits =camera-cut= with =NULL=; =stop()= does the same. =lrg_sequence_player_get_camera_binding()= tells which binding the player made active.
 
+The player always cuts. Where two sections of a cut track overlap (the earlier with a =duration=, ending first), =lrg_sequence_player_get_camera_blend()= reads the overlap as a blend for renderers that want one; =LrgCinematicRenderer= does ([[file:../cinematic/index.org::#cinematic-blends][Cuts and blends]]).
+
 *** Animation clips and bones
 :PROPERTIES:
 :CUSTOM_ID: sequence-animation
@@ -335,6 +337,8 @@ Errors (=LRG_SEQUENCE_ERROR=): =LRG_SEQUENCE_ERROR_IO= (read/write), =LRG_SEQUEN
 | =lrg_sequence_player_add_clip()=, =lrg_sequence_player_load_clips()=, =lrg_sequence_player_get_clip()= | clips by name |
 | =lrg_sequence_player_add_sequence()= | named sub-sequences |
 | =lrg_sequence_player_get_camera_binding()= | camera the player made active |
+| =lrg_sequence_player_get_camera_blend()= | cameras and weight where cut sections overlap |
+| =lrg_sequence_player_get_audio_cues()= | every sound of the sequence and its sub-sequences, for mixing offline |
 | =LRG_SEQUENCE_MAX_DEPTH= | sub-sequence nesting limit |
 
 Properties: =sequence=, =world=, =time=, =playing= (read-only), =rate=, =play-mode=, =direction= (read-only). Signals:

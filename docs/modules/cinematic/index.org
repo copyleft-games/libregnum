@@ -1,0 +1,439 @@
+#+title: Cinematic Module
+#+description: Filming an LrgSequence: LrgPhysicalCamera (sensor, lens, shutter, exposure), camera rigs (dolly, crane, orbit, framing, focus, dolly zoom, handheld), LrgCameraShot, the LrgFrameRenderer interface and LrgCinematicRenderer (motion blur, depth of field, image sequences, GIF, video, sound)
+#+authors: Ben Doty
+#+categories: libregnum cinematic camera video
+#+created: 2026-12-22T22:00:00-05:00
+#+version: 1.0
+
+* Cinematic Module
+:PROPERTIES:
+:CUSTOM_ID: cinematic
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Cinematic
+#+end_quote
+
+The cinematic module turns a level and a [[file:../animation/sequence.org][sequence]] into film. The sequence says what happens and which camera shows it; this module gives cameras a real lens and rigs that move them, and renders the result frame by frame, slower or faster than real time, into the [[file:../reel/exporters.org][reel exporters]].
+
+#+begin_example
+level (.rlevel) ----> LrgWorld3D ----+
+                                     |        LrgFrameRenderer
+sequence (.rseq) --> LrgSequence ----+--> LrgCinematicRenderer --> LrgReelExporter
+                                     |        clock, averaging,       PNG sequence,
+camera entity: LrgPhysicalCamera ----+        look, letterbox          GIF, video
+               + rigs = LrgCameraShot
+#+end_example
+
+| Piece | Header | What it is |
+|-------+--------+------------|
+| =LrgPhysicalCamera= | =cinematic/lrg-physical-camera.h= | Component: sensor, lens, aperture, focus, shutter, ISO |
+| =LrgCameraRig= and the rigs | =cinematic/lrg-camera-rig.h=, =cinematic/lrg-camera-rigs.h= | Components that place, aim, focus and shake a camera |
+| =LrgCameraPath= | =cinematic/lrg-camera-path.h= | A curve travelled at an even speed |
+| =LrgCameraShot= | =cinematic/lrg-camera-shot.h= | A camera at one moment, as plain data |
+| =LrgFrameRenderer= | =cinematic/lrg-frame-renderer.h= | Interface: draws one sample of one frame |
+| =LrgWorld3DFrameRenderer= | =cinematic/lrg-world3d-frame-renderer.h= | That interface over =LrgWorld3DRenderer= |
+| =LrgCinematicRenderer= | =cinematic/lrg-cinematic-renderer.h= | Plays the sequence and makes the film |
+
+The example [[file:../../examples/cinematic-render.org][cinematic-render]] is a command line tool around all of it.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: cinematic-quick-start
+:END:
+#+begin_src c
+static gboolean
+film_intro (LrgWorld3D   *world,
+            LrgSequence  *sequence,
+            GError      **error)
+{
+	g_autoptr(LrgWorld3DFrameRenderer) pictures = lrg_world3d_frame_renderer_new (NULL);
+	g_autoptr(LrgCinematicRenderer)    film = NULL;
+
+	film = lrg_cinematic_renderer_new (world, sequence, LRG_FRAME_RENDERER (pictures));
+	lrg_cinematic_renderer_set_size (film, 1920, 1080);
+	lrg_cinematic_renderer_set_samples (film, 16, 2);    /* motion blur, lens */
+	g_object_set (film, "letterbox", 2.39f, NULL);
+	return lrg_cinematic_renderer_render_file (film, "intro.mp4", NULL, error);
+}
+#+end_src
+
+A window must be open (hidden is enough: =SetConfigFlags (FLAG_WINDOW_HIDDEN)= before =InitWindow()=), because =LrgWorld3DRenderer= draws on the GPU.
+
+** The physical camera
+:PROPERTIES:
+:CUSTOM_ID: cinematic-physical-camera
+:END:
+=LrgPhysicalCamera= (registry name =physical-camera=) sits beside an =LrgCameraComponent= on a camera entity and sets its field of view, so a game sees the lens too. In a level file:
+
+#+begin_src yaml
+- name: DollyCam
+  visual:
+    kind: camera
+  components:
+    - type: physical-camera
+      props: {focal-length: 50.0, f-number: 1.4}
+#+end_src
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =sensor-width=, =sensor-height= | 36, 24 | Sensor in millimetres |
+| =focal-length= | 50 | Lens in millimetres |
+| =f-number= | 2.8 | Aperture; small blurs more |
+| =focus-distance= | 10 | Distance in focus along the view, world units |
+| =shutter-angle= | 180 | Degrees of the frame the shutter is open: 0 no motion blur, 360 the whole frame |
+| =iso= | 100 | Sensitivity |
+| =exposure-compensation= | 0 | Stops added |
+| =physical-exposure= | off | Whether aperture, shutter and ISO change the brightness |
+| =reference-ev= | 8.556 | EV100 that shows the scene as it was lit |
+| =squeeze= | 1 | Anamorphic squeeze: 2 sees twice as wide, with tall oval highlights |
+| =sensor-fit= | =fill= | How a picture of another shape lies on the sensor: =fill=, =horizontal=, =vertical=, =overscan= |
+| =aspect= | 0 | Picture shape for the game's field of view; 0 is the sensor's own. A film uses its real one |
+| =frame-rate= | 24 | For the shutter time when nothing else says |
+| =meters-per-unit= | 1 | World scale; blur depends on it |
+
+Every property is a number, so a =.rseq= property track with =component: LrgPhysicalCamera= keys it: a zoom is =focal-length=, a focus pull =focus-distance=, a fade =exposure-compensation=.
+
+/Exposure./ The engine's lights have no physical unit, so aperture and shutter only change blur until =physical-exposure= is on. Then each stop of the settings is a stop of brightness, neutral at =reference-ev= (the default camera). =lrg_physical_camera_get_ev100()= gives the exposure value and =lrg_physical_camera_get_exposure()= the stops a renderer applies.
+
+| Function | Summary |
+|----------+---------|
+| =lrg_physical_camera_new()=, =lrg_physical_camera_from_entity()= | create; find on an entity |
+| =lrg_physical_camera_get_focal_length()= / =lrg_physical_camera_set_focal_length()= | the lens |
+| =lrg_physical_camera_get_f_number()= / =lrg_physical_camera_set_f_number()= | the aperture |
+| =lrg_physical_camera_get_focus_distance()= / =lrg_physical_camera_set_focus_distance()= | the focus |
+| =lrg_physical_camera_get_shutter_angle()= / =lrg_physical_camera_set_shutter_angle()= | the shutter |
+| =lrg_physical_camera_get_sensor_size()= / =lrg_physical_camera_set_sensor_size()= | the sensor |
+| =lrg_physical_camera_get_picture_height()= | millimetres of sensor a picture covers |
+| =lrg_physical_camera_get_fov()= / =lrg_physical_camera_set_fov()= | vertical field of view for a picture's aspect |
+| =lrg_physical_camera_get_shutter_time()= | seconds the shutter is open |
+| =lrg_physical_camera_get_focus_range()= | nearest and farthest sharp distance |
+| =lrg_physical_camera_sync()= | give the camera component the field of view now (automatic) |
+| =LrgSensorFit=, =lrg_sensor_fit_get_type()= | the fits |
+
+** Rigs
+:PROPERTIES:
+:CUSTOM_ID: cinematic-rigs
+:END:
+A rig is a component on the camera entity. Any number of them combine. Once per world step, in late update (after the game and the sequence moved everything), they run by stage, whatever order they were added in:
+
+| Stage | Rigs | Does |
+|-------+------+------|
+| =body= | =LrgDollyRig=, =LrgCraneRig=, =LrgOrbitRig= | places the camera |
+| =aim= | =LrgFramingRig= | turns it |
+| =lens= | =LrgFocusRig=, =LrgDollyZoomRig= | focuses and zooms |
+| =noise= | =LrgHandheldRig= | shakes the finished shot |
+
+They always start from the pose and lens the entity was /authored/ with (its level transform, what the game or a sequence set), never from their own last result. So shake does not drift, a rig faded to weight 0 leaves the authored pose, and a transform track may key some channels while a rig does the rest.
+
+All rigs share these properties:
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =target= | none | GUID or name of the entity to work on |
+| =target-x=, =target-y=, =target-z= | 0 | World offset from the target, or the point itself without one |
+| =damping= | 0 | Lag: after this many seconds 63 % of the way is covered. Independent of the step size |
+| =weight= | 1 | Blend from the given pose (0) to the rig's (1) |
+
+*** The rigs
+:PROPERTIES:
+:CUSTOM_ID: cinematic-rigs-list
+:END:
+Angles are in degrees; yaw 0 looks down -Z and grows to the left.
+
+| Rig (registry name) | Properties | Use |
+|---------------------+------------+-----|
+| =LrgDollyRig= (=dolly-rig=) | =path= (entity whose children are the track's points), =progress= 0..1, =speed= units/s, =closed=, =follow= (look along the track), =height= | Track shots. Key =progress= |
+| =LrgCraneRig= (=crane-rig=) | target = base; =column-height=, =arm-length=, =arm-yaw=, =arm-pitch=, =aim=, =head-yaw=, =head-pitch= | Rises and sweeps. Key the arm |
+| =LrgOrbitRig= (=orbit-rig=) | =distance=, =yaw= (0 from +Z), =pitch=, =yaw-speed= per second | Turntables |
+| =LrgFramingRig= (=framing-rig=) | =screen-x=, =screen-y= (-1..1, where the target sits), =dead-zone-x=, =dead-zone-y=, =roll= | Look-at with composition; -0.333 is a third line |
+| =LrgFocusRig= (=focus-rig=) | =target-b=, =pull= 0..1, =offset= | Keeps the target sharp; key =pull= to rack to the other |
+| =LrgDollyZoomRig= (=dolly-zoom-rig=) | =reference-focal-length=, =reference-distance= (0: the first step's) | Target keeps its size while the camera moves |
+| =LrgHandheldRig= (=handheld-rig=) | =position-amount=, =rotation-amount=, =frequency=, =roughness=, =seed= | Operator's shake |
+
+A tracking shot that keeps the hero on the left third and in focus, slightly shaky:
+
+#+begin_src c
+static void
+add_tracking_shot (LrgEntity3D *camera)
+{
+	g_autoptr(LrgPhysicalCamera) lens = lrg_physical_camera_new ();
+	g_autoptr(LrgDollyRig)       dolly = lrg_dolly_rig_new ("Rails");
+	g_autoptr(LrgFramingRig)     framing = lrg_framing_rig_new ();
+	g_autoptr(LrgFocusRig)       focus = lrg_focus_rig_new ();
+	g_autoptr(LrgHandheldRig)    shake = lrg_handheld_rig_new (1);
+
+	g_object_set (lens, "focal-length", 35.0f, "f-number", 1.8f, NULL);
+	lrg_camera_rig_set_target (LRG_CAMERA_RIG (framing), "Hero", 0.0f, 1.6f, 0.0f);
+	lrg_camera_rig_set_damping (LRG_CAMERA_RIG (framing), 0.25f);
+	g_object_set (framing, "screen-x", -0.333f, NULL);
+	lrg_camera_rig_set_target (LRG_CAMERA_RIG (focus), "Hero", 0.0f, 1.6f, 0.0f);
+
+	lrg_entity3d_add_component (camera, LRG_COMPONENT (lens));
+	lrg_entity3d_add_component (camera, LRG_COMPONENT (dolly));
+	lrg_entity3d_add_component (camera, LRG_COMPONENT (framing));
+	lrg_entity3d_add_component (camera, LRG_COMPONENT (focus));
+	lrg_entity3d_add_component (camera, LRG_COMPONENT (shake));
+}
+#+end_src
+
+Constructors: =lrg_dolly_rig_new()=, =lrg_crane_rig_new()=, =lrg_orbit_rig_new()=, =lrg_framing_rig_new()=, =lrg_focus_rig_new()=, =lrg_dolly_zoom_rig_new()=, =lrg_handheld_rig_new()=.
+
+/Limits./ A framing rig near straight up or down turns quickly around the pole (it keeps the horizon level). A target that moves in its own late update after the camera's is seen one step late. Without an =LrgPhysicalCamera= the zoom rig changes the camera component's field of view and the focus rig has nothing to do.
+
+*** LrgCameraRig
+:PROPERTIES:
+:CUSTOM_ID: cinematic-rig-api
+:END:
+Subclass =LrgCameraRig= for a rig of your own: set =stage= in the class, change the =LrgCameraRigPose= in =apply=, forget state in =reset=.
+
+| Function | Summary |
+|----------+---------|
+| =lrg_camera_rig_set_target()= / =lrg_camera_rig_get_target()= | the target |
+| =lrg_camera_rig_get_target_position()= | where it is now, offset included |
+| =lrg_camera_rig_find_entity()= | an entity of the rig's world by GUID or name |
+| =lrg_camera_rig_set_damping()= / =lrg_camera_rig_get_damping()= | the lag |
+| =lrg_camera_rig_get_damping_factor()= | part of the way to cover in a step |
+| =lrg_camera_rig_set_weight()= / =lrg_camera_rig_get_weight()= | the blend |
+| =lrg_camera_rig_reset()= | snap to the goal at the next step |
+| =lrg_camera_rig_update_entity()= | run an entity's rigs by hand (late update does it) |
+| =lrg_camera_rig_solve_aim()= | the level rotation that shows a direction at a place in the picture |
+| =LrgCameraRigStage=, =lrg_camera_rig_stage_get_type()= | the stages |
+
+*** LrgCameraPath
+:PROPERTIES:
+:CUSTOM_ID: cinematic-path-api
+:END:
+A centripetal Catmull-Rom curve through points, measured so that equal distances are equal steps. A dolly reads one from the children of its =path= entity, or takes one from code with =lrg_dolly_rig_set_track()= (=lrg_dolly_rig_get_track()= returns the one in use).
+
+| Function | Summary |
+|----------+---------|
+| =lrg_camera_path_new()= | an empty path |
+| =lrg_camera_path_add_point()=, =lrg_camera_path_set_points()=, =lrg_camera_path_get_n_points()= | its points |
+| =lrg_camera_path_set_closed()= / =lrg_camera_path_get_closed()= | a loop |
+| =lrg_camera_path_get_length()= | the length |
+| =lrg_camera_path_evaluate()= | position and direction at a distance |
+
+** Cuts and blends
+:PROPERTIES:
+:CUSTOM_ID: cinematic-blends
+:END:
+A camera cut track cuts between cameras. Where two of its sections /overlap/, a film blends: the earlier section must have a =duration= and end before the later one.
+
+#+begin_src yaml
+- kind: camera-cut
+  sections:
+    - {start: 0, duration: 4.5, camera: 7b000000-0000-4000-8000-000000000030}
+    - {start: 3.5, camera: 7b000000-0000-4000-8000-000000000031}   # blends 3.5 .. 4.5
+#+end_src
+
+=LrgSequencePlayer= itself still cuts to the later section at 3.5, as it always did. =LrgCinematicRenderer= blends (its =camera-blends= property turns that off), reading =lrg_sequence_player_get_camera_blend()=. A game can do the same with its own camera:
+
+#+begin_src c
+static void
+show_blend (LrgSequencePlayer *player,
+            LrgCamera3D       *shown)
+{
+	const gchar  *from, *to;
+	gfloat        weight;
+	LrgCameraShot a, b;
+
+	if (!lrg_sequence_player_get_camera_blend (player, &from, &to, &weight) || from == NULL)
+		return;
+	lrg_camera_shot_init_from_entity (&a, lrg_sequence_player_resolve_binding (player, from), 1280, 720, 0.0f);
+	lrg_camera_shot_init_from_entity (&b, lrg_sequence_player_resolve_binding (player, to), 1280, 720, 0.0f);
+	lrg_camera_shot_blend (&a, &b, weight, &a);
+	lrg_camera_shot_apply (&a, shown);
+}
+#+end_src
+
+A cut that falls while the shutter is open waits for the next frame, so two shots never ghost over each other.
+
+** LrgCinematicRenderer
+:PROPERTIES:
+:CUSTOM_ID: cinematic-renderer
+:END:
+A frame is the plain average, in linear light, of motion samples x lens samples pictures. The motion samples are moments spread over the time the shutter is open, starting at the frame's own time; the world, physics included, really moves between them. The lens samples are pictures of one moment.
+
+| Setting | Default | Meaning |
+|---------+---------+---------|
+| =width=, =height= | 1280, 720 | Picture size |
+| =fps= | 0 | Frame rate, 0 for the sequence's |
+| =motion-samples= | 1 | Moments per frame (16 is smooth) |
+| =lens-samples= | 1 | Pictures per moment |
+| =letterbox= | 0 | Aspect masked with black bars, such as 2.39 |
+| =safe-areas= | off | Draw the 93 % action and 90 % title areas: review copies |
+| =look= | none | An =LrgPhotoLook=: preset, lookup table, vignette, grain that changes per frame |
+| =camera-blends= | on | Blend overlapping cuts |
+| =simulate= | on | Step the world; off runs only its late update (cameras, rigs, lights) |
+| =asset-dir= | none | Where relative sound files are looked for first |
+
+*** Rendering
+:PROPERTIES:
+:CUSTOM_ID: cinematic-renderer-render
+:END:
+| Function | Summary |
+|----------+---------|
+| =lrg_cinematic_renderer_render_file()= | by extension: =.gif=, =.mp4=, =.webm=, =.mov= |
+| =lrg_cinematic_renderer_render_images()= | numbered images, resumable |
+| =lrg_cinematic_renderer_render()= | into any =LrgReelExporter= |
+| =lrg_cinematic_renderer_render_still()= | one frame |
+| =lrg_cinematic_renderer_mix_audio()= | the sequence's sound as =LrgWaveData= |
+| =lrg_cinematic_renderer_begin()=, =lrg_cinematic_renderer_step()=, =lrg_cinematic_renderer_finish()= | one frame per call, for an application that stays responsive |
+
+Video goes through =LrgReelVideoExporter=, which runs the =ffmpeg= program; it does not need a =FFMPEG=1= build. Pass a =GCancellable= to stop: the file is still closed properly and holds what was drawn. The =progress= signal counts frames; =frame-rendered= hands out every picture before it is exported, to show it or burn a timecode in.
+
+/Image sequences/ are numbered by frame of the whole sequence, so ranges rendered separately (on several machines) fit together. With =resume=, readable frames are kept, except the newest one, which an interruption may have cut short. =cinematic.ini= (=LRG_CINEMATIC_STAMP_NAME=) in the directory holds a checksum of the settings and the sequence; frames made with others are refused with =LRG_CINEMATIC_ERROR_RESUME= instead of being mixed. It cannot notice changes to the level, its assets or the contents of a lookup table.
+
+/Sound./ The audio tracks of the sequence and its sub-sequences are mixed to the millisecond. A sound that is already playing when the range starts is joined midway. The world's own audio sources, their distance and direction are not in the mix.
+
+*** Determinism
+:PROPERTIES:
+:CUSTOM_ID: cinematic-determinism
+:END:
+The clock is the frame number, not the machine. The world always takes the same steps from the start of the sequence, also through frames that are skipped, so frame 100 is the same picture whether it is rendered alone, resumed or in a run of 200, with damping, shake and physics. To know:
+
+- Rendering moves the world. Rigs are reset at the start of a run and the sequence sets what it keys, but physics and components keep where they got to: load a fresh world for another take.
+- A world that also has an =LrgSequenceComponent= playing the same sequence is driven twice. Turn its =autoplay= off.
+- GPU pixels are the same on one machine and driver, not across drivers.
+
+*** Settings and queries
+:PROPERTIES:
+:CUSTOM_ID: cinematic-renderer-api
+:END:
+| Function | Summary |
+|----------+---------|
+| =lrg_cinematic_renderer_new()= | for a world, a sequence and a frame renderer |
+| =lrg_cinematic_renderer_get_player()= | its =LrgSequencePlayer=: connect events, bind skeletons and clips |
+| =lrg_cinematic_renderer_get_frame_renderer()= | what draws |
+| =lrg_cinematic_renderer_set_size()= / =lrg_cinematic_renderer_get_size()= | picture size |
+| =lrg_cinematic_renderer_set_fps()= / =lrg_cinematic_renderer_get_fps()= | frame rate |
+| =lrg_cinematic_renderer_set_range()=, =lrg_cinematic_renderer_get_frames()= | the part to film, in seconds; its frames |
+| =lrg_cinematic_renderer_set_samples()= | motion and lens samples |
+| =lrg_cinematic_renderer_set_camera()= | camera for times without a cut |
+| =lrg_cinematic_renderer_set_look()= / =lrg_cinematic_renderer_get_look()= | film look |
+| =lrg_cinematic_renderer_get_picture_rect()= | what the letterbox leaves open |
+| =lrg_cinematic_renderer_get_shot()= | the shot at the playhead, blends included |
+| =LrgCinematicError=, =LRG_CINEMATIC_ERROR=, =lrg_cinematic_error_quark()= | errors |
+
+** Frame renderers
+:PROPERTIES:
+:CUSTOM_ID: cinematic-frame-renderer
+:END:
+*** LrgWorld3DFrameRenderer
+:PROPERTIES:
+:CUSTOM_ID: cinematic-world3d-frame-renderer
+:END:
+Draws with an =LrgWorld3DRenderer=, so the film looks like the game: give =lrg_world3d_frame_renderer_new()= the game's renderer with its base directory, environment, post stack and flags. With one sample and no supersampling a frame is that renderer's picture, byte for byte.
+
+=lrg_world3d_frame_renderer_set_dof()= picks the depth of field (=LrgFrameDof=, =lrg_frame_dof_get_type()=):
+
+| Kind | How | Cost | Good for |
+|------+-----+------+----------|
+| =off= | sharp | | pinhole look |
+| =post= | =LrgPhotoDof= on the picture | one more pass (two scene passes with a post chain) | previews, one sample |
+| =lens= (default) | each sample looks through another point of the lens | needs 32 or more samples in all | finals: right through glass, water and past foreground edges, oval highlights with =squeeze= |
+
+=lrg_world3d_frame_renderer_set_supersampling()= draws larger and averages down in linear light. Several samples antialias by themselves (each has its own place in the pixel), so supersampling is for one-sample frames and post depth of field. Getters: =lrg_world3d_frame_renderer_get_dof()=, =lrg_world3d_frame_renderer_get_supersampling()=, =lrg_world3d_frame_renderer_get_renderer()=, =lrg_world3d_frame_renderer_get_photo_dof()= (to raise or lower its largest blur).
+
+The renderer's colours are read as 8-bit display values before averaging: highlights above white are already clipped, so a bright lamp out of focus makes a soft disc, not a glowing one.
+
+*** Writing one
+:PROPERTIES:
+:CUSTOM_ID: cinematic-frame-renderer-own
+:END:
+=LrgFrameRenderer= is what another renderer (a path tracer) implements to film sequences. The film owns time, averaging, grading and files; the renderer answers "what does this world look like through this shot, now?".
+
+- =begin= (optional): get ready for pictures of a size. =render=: draw one sample. =end= (optional): free what =begin= made; also called after an error.
+- Write linear light, RGB, rows from the top, 1.0 being the finished picture's white, into the =LrgHdrImage=. Values above 1 are welcome: they are averaged before they are clamped. Scene-referred renderers apply their own tone curve.
+- Multiply by 2 to the power of the shot's =exposure=, before a tone curve.
+- The world moves between calls. Calls whose =LrgFrameSample= has the same =time= see the same world, so an acceleration structure may serve them all.
+- One sample must be a complete picture. A path tracer divides its rays by =count=, seeds from =frame= and =index= and may use its own lens and pixel positions (=lrg_camera_shot_get_lens_radius()= gives the aperture in world units); a rasterizer uses the sample's with =lrg_camera_shot_jitter()=.
+- No clock and no global random state: the same input gives the same pixels.
+- Make settings GObject properties: a resumed image sequence compares them.
+
+#+begin_src c
+#include <math.h>
+
+#define MY_TYPE_FLAT (my_flat_get_type ())
+G_DECLARE_FINAL_TYPE (MyFlat, my_flat, MY, FLAT, GObject)
+
+struct _MyFlat
+{
+	GObject parent_instance;
+};
+
+/* A renderer that films fog: one grey, as bright as the exposure says */
+static gboolean
+my_flat_render (LrgFrameRenderer      *self,
+                LrgWorld3D            *world,
+                const LrgCameraShot   *shot,
+                const LrgFrameSample  *sample,
+                LrgHdrImage           *out,
+                GError               **error)
+{
+	gfloat *pixels;
+	gfloat  grey = 0.18f * powf (2.0f, shot->exposure);
+	gsize   n, i;
+
+	(void) self;
+	(void) world;
+	(void) sample;
+	(void) error;
+	pixels = lrg_hdr_image_get_data (out, &n);
+	for (i = 0; i < n; i++)
+		pixels[i] = grey;
+	return TRUE;
+}
+
+static void
+my_flat_frame_renderer_init (LrgFrameRendererInterface *iface)
+{
+	iface->render = my_flat_render;
+}
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (MyFlat, my_flat, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_FRAME_RENDERER, my_flat_frame_renderer_init))
+
+static void
+my_flat_class_init (MyFlatClass *klass)
+{
+	(void) klass;
+}
+
+static void
+my_flat_init (MyFlat *self)
+{
+	(void) self;
+}
+#+end_src
+
+=lrg_frame_renderer_begin()=, =lrg_frame_renderer_render()= and =lrg_frame_renderer_end()= call the interface; =lrg_frame_sample_init()= fills an =LrgFrameSample=, whose positions are a fixed even pattern, the same in every frame, so still parts of a picture do not shimmer.
+
+** LrgCameraShot
+:PROPERTIES:
+:CUSTOM_ID: cinematic-shot
+:END:
+A camera at one moment: an =LrgWorld3DView= and the lens, shutter and exposure that go with it.
+
+| Function | Summary |
+|----------+---------|
+| =lrg_camera_shot_init()= | a pinhole at the editor's default view |
+| =lrg_camera_shot_init_from_entity()= | from a camera entity's components and pose |
+| =lrg_camera_shot_init_from_camera()= | from an =LrgCamera3D= |
+| =lrg_camera_shot_blend()= | between two: zoom by equal ratios, focus in dioptres, turn the short way |
+| =lrg_camera_shot_apply()= | move an =LrgCamera3D= there |
+| =lrg_camera_shot_get_rotation()= | its orientation |
+| =lrg_camera_shot_get_lens_radius()= | aperture radius in world units |
+| =lrg_camera_shot_get_blur()= | blur radius in pixels at a distance |
+| =lrg_camera_shot_jitter()= | the view from a point of the lens and pixel |
+| =lrg_camera_shot_configure_dof()= | set an =LrgPhotoDof= up as this lens |
+| =lrg_camera_shot_copy()=, =lrg_camera_shot_free()=, =lrg_camera_shot_get_type()= | boxed type |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: cinematic-see-also
+:END:
+- [[file:../animation/sequence.org][Sequences (.rseq)]]
+- [[file:../reel/exporters.org][Reel exporters]]
+- [[file:../photomode/index.org][Photo mode]]: =LrgPhotoLook=, =LrgPhotoDof=
+- [[file:../../examples/cinematic-render.org][Example: cinematic-render]]
