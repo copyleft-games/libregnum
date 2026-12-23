@@ -1131,7 +1131,7 @@ dress_run (LrgEditorJob  *job,
 	g_autoptr(LrgMeshData)   fur = NULL;
 	JsonObject              *result;
 	JsonArray               *layers = json_array_new ();
-	guint                    first, i;
+	guint                    first, parts, i;
 	gboolean                 ok;
 
 	lrg_editor_job_report (job, 0.05, "Reading the model");
@@ -1162,16 +1162,20 @@ dress_run (LrgEditorJob  *job,
 		g_ptr_array_add (skin->materials, NULL);
 	if (dress->body && lrg_mesh_data_get_n_submeshes (skin->mesh) == 0)
 		lrg_mesh_data_set_material_slot_name (skin->mesh, 0, "body");
-	for (i = 0; i < lrg_mesh_data_get_n_submeshes (fur); i++)
+	lrg_mesh_data_append (skin->mesh, fur, NULL);
+	/* appending joins slots of the same name; a layer called like a material
+	 * of the body keeps its own all the same */
+	parts = lrg_mesh_data_get_n_submeshes (fur);
+	for (i = 0; i < parts; i++)
 	{
 		const gchar *name = NULL;
 		guint        slot = 0;
 		gsize        start = 0, n = 0;
 
 		lrg_mesh_data_get_submesh (fur, i, &name, &slot, &start, &n);
-		lrg_mesh_data_set_submesh (fur, i, name, slot + first);
+		lrg_mesh_data_set_submesh (skin->mesh, lrg_mesh_data_get_n_submeshes (skin->mesh) - parts + i, name,
+		                           slot + first);
 	}
-	lrg_mesh_data_append (skin->mesh, fur, NULL);
 	for (i = 0; i < lrg_groom_coat_get_n_layers (coat); i++)
 	{
 		LrgMaterial *material = lrg_groom_coat_create_material (coat, i, dress->detail);

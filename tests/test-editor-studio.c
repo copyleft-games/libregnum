@@ -849,6 +849,22 @@ test_ipc_groom (Fixture       *f,
 	lrg_editor_undo (f->editor);
 	g_assert_cmpstr (lrg_node_visual_get_asset (lrg_node_get_visual (node)), ==, "egg.glb");
 
+	/* the coat has its own material: strips cut out by the baked texture */
+	{
+		g_autofree gchar           *path = in_dir (f, "models/furry.glb");
+		g_autoptr(GError)           error = NULL;
+		g_autoptr(LrgGltfGeometry)  geo = lrg_gltf_geometry_new_from_file (path, &error);
+		guint                       last = lrg_gltf_geometry_get_primitive_count (geo) - 1;
+		gint                        body = lrg_gltf_geometry_get_primitive_material (geo, 0);
+		gint                        coat = lrg_gltf_geometry_get_primitive_material (geo, last);
+
+		g_assert_no_error (error);
+		g_assert_cmpint (body, !=, coat);
+		g_assert_cmpint (lrg_gltf_geometry_get_material_image (geo, (guint) coat), >=, 0);
+		g_assert_cmpint (lrg_gltf_geometry_get_material_alpha_mode (geo, (guint) coat, NULL), ==, LRG_GLTF_ALPHA_MODE_MASK);
+		g_assert_cmpint (lrg_gltf_geometry_get_material_image (geo, (guint) body), <, 0);
+	}
+
 	/* the coat alone, in full */
 	g_clear_pointer (&o, json_object_unref);
 	o = run (f, "groom.apply", "{'path':'fur.rgroom','mesh':'egg.glb','output':'coat.glb','detail':'full','body':false}");
