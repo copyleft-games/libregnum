@@ -1581,8 +1581,11 @@ gboolean lrg_world3d_renderer_get_feature (LrgWorld3DRenderer  *self,
  * is copied.
  *
  * Call lrg_world3d_renderer_reset_history() with the first shot after a
- * cut. (A camera that turns by more than 40 degrees between two frames is
- * taken for a cut anyway.)
+ * cut. Taken for a cut anyway are a camera that turns by more than 40
+ * degrees or changes its field of view by half between two frames, and a
+ * first shot, or a first frame after %NULL, more than a metre
+ * (#LrgCameraShot.meters_per_unit) from where the camera was. A shot that
+ * starts at the game's camera and moves away from it is none.
  *
  * Since: 0.34
  */
@@ -1645,12 +1648,13 @@ void lrg_world3d_renderer_reset_history (LrgWorld3DRenderer *self);
 /**
  * lrg_world3d_renderer_set_history_id:
  * @self: an #LrgWorld3DRenderer
- * @id: a number of your choice, 0 at first
+ * @id: a number of your choice, 0 at first (the two largest are taken)
  *
  * Names the picture the next frames continue. A renderer that draws several
  * pictures a frame (split screen, a mirror, a map) gives each its number
  * before drawing it, so that each is averaged with its own past. Every
- * number keeps its own textures until lrg_world3d_renderer_release().
+ * number keeps its own textures until it was not drawn for some 1000
+ * pictures or until lrg_world3d_renderer_release().
  *
  * Since: 0.34
  */

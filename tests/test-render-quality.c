@@ -1913,6 +1913,201 @@ test_gpu_film (void)
 	g_assert_cmpint (most, <=, 1);
 }
 
+/* What was remembered long ago does not count: the quality back after a
+ * while, a shutter that opens after a while without one. */
+static void
+test_gpu_stale (void)
+{
+	static const gchar *const why[2] = { "quality", "shutter" };
+	gint                      kind;
+
+	NEED_GPU ();
+	for (kind = 0; kind < 2; kind++)
+	{
+		g_autoptr(LrgWorld3DRenderer) r = lrg_world3d_renderer_new ();
+		g_autoptr(LrgWorld3DRenderer) fresh = lrg_world3d_renderer_new ();
+		g_autoptr(LrgWorld3D)         world = NULL;
+		g_autoptr(LrgRenderQuality)   q = lrg_render_quality_new_from_data ("{level: high, auto_exposure: false}", -1, NULL);
+		g_auto(Pic)                   a = { NULL, 0, 0 };
+		g_auto(Pic)                   b = { NULL, 0, 0 };
+		LrgWorld3DView                view;
+		LrgCameraShot                 shot;
+		LrgEntity3D                  *cube = NULL;
+		gint                          most = 0;
+
+		world = plain_world (&cube);
+		front_view (&view);
+		lrg_camera_shot_init (&shot, W, H);
+		shot.view = view;
+		shot.f_number = 16.0f;
+		shot.focus_distance = 6.0f;
+		shot.shutter_angle = 360.0f;
+		if (kind == 0)
+			lrg_world3d_renderer_set_quality (r, q);
+		lrg_world3d_renderer_set_camera_shot (r, &shot);
+		a = shoot (r, world, &view, 3, NULL);
+
+		/* a while without it, in which camera and cube go elsewhere */
+		lrg_world3d_renderer_set_quality (r, NULL);
+		if (kind == 0)
+			lrg_world3d_renderer_set_camera_shot (r, NULL);
+		else
+		{
+			shot.shutter_angle = 0.0f;
+			lrg_world3d_renderer_set_camera_shot (r, &shot);
+		}
+		lrg_entity3d_set_position_xyz (cube, 1.0f, 0.5f, 0.0f);
+		if (kind == 0)
+		{
+			shot.view.position[0] = 0.8f;
+			view = shot.view;
+		}
+		pic_clear (&a);
+		a = shoot (r, world, &view, 2, NULL);
+
+		if (kind == 0)
+		{
+			lrg_world3d_renderer_set_quality (r, q);
+			lrg_world3d_renderer_set_quality (fresh, q);
+		}
+		shot.shutter_angle = 360.0f;
+		lrg_world3d_renderer_set_camera_shot (r, &shot);
+		lrg_world3d_renderer_set_camera_shot (fresh, &shot);
+		pic_clear (&a);
+		a = shoot (r, world, &view, 1, kind == 0 ? "stale-quality" : "stale-shutter");
+		b = shoot (fresh, world, &view, 1, "stale-fresh");
+		difference (&a, &b, &most);
+		g_test_message ("%s back against a new renderer: %d at most", why[kind], most);
+		g_assert_cmpint (most, <=, 1);
+	}
+}
+
+/* A cutscene that forgets to announce its cuts: into it, a longer lens from
+ * the same place, and back to the game.  One that starts where the game's
+ * camera stands goes on with its picture. */
+static void
+test_gpu_shot_cuts (void)
+{
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_auto(Pic)                   settled = { NULL, 0, 0 };
+	g_auto(Pic)                   same = { NULL, 0, 0 };
+	LrgWorld3DView                view;
+	LrgCameraShot                 shot;
+	gint                          step;
+
+	NEED_GPU ();
+	world = plain_world (NULL);
+	front_view (&view);
+	r = renderer_with ("{level: high, auto_exposure: false}");
+	lrg_camera_shot_init (&shot, W, H);
+	shot.view = view;
+	shot.shutter_angle = 360.0f;
+	settled = shoot (r, world, &view, 16, NULL);
+	lrg_world3d_renderer_set_camera_shot (r, &shot);
+	same = shoot (r, world, &view, 1, NULL);
+	g_assert_cmpfloat (difference (&settled, &same, NULL), <, 0.2f);
+	lrg_world3d_renderer_set_camera_shot (r, NULL);
+	pic_clear (&same);
+	same = shoot (r, world, &view, 16, NULL);
+
+	shot.view.position[0] = 2.0f;
+	shot.view.target[0] = 2.0f;
+	for (step = 0; step < 3; step++)
+	{
+		g_autoptr(LrgWorld3DRenderer) fresh = renderer_with ("{level: high, auto_exposure: false}");
+		g_auto(Pic)                   a = { NULL, 0, 0 };
+		g_auto(Pic)                   b = { NULL, 0, 0 };
+		gint                          most = 0;
+
+		if (step == 1)
+			shot.view.fovy = 20.0f;
+		lrg_world3d_renderer_set_camera_shot (r, step < 2 ? &shot : NULL);
+		lrg_world3d_renderer_set_camera_shot (fresh, step < 2 ? &shot : NULL);
+		a = shoot (r, world, &view, 1, NULL);
+		b = shoot (fresh, world, &view, 1, NULL);
+		difference (&a, &b, &most);
+		g_test_message ("unannounced cut %d against a new renderer: %d at most", step, most);
+		g_assert_cmpint (most, <=, 1);
+	}
+}
+
+/* The frame debugger notes a frame once, also a first one that is drawn
+ * twice, and drawing it again changes nothing for the game. */
+static void
+test_gpu_replay (void)
+{
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_autoptr(LrgWorld3DRenderer) alone = NULL;
+	g_autoptr(LrgFrameCapture)    capture = NULL;
+	g_autoptr(GError)             error = NULL;
+	g_auto(Pic)                   a = { NULL, 0, 0 };
+	g_auto(Pic)                   b = { NULL, 0, 0 };
+	LrgWorld3DView                view;
+	guint                         first;
+	gint                          i, most = 0;
+
+	NEED_GPU ();
+	world = plain_world (NULL);
+	front_view (&view);
+	r = renderer_with ("high");
+	alone = renderer_with ("high");
+	capture = lrg_frame_capture_new ();
+	lrg_world3d_renderer_set_frame_capture (r, capture);
+	lrg_frame_capture_arm (capture);
+	a = shoot (r, world, &view, 1, NULL);
+	first = lrg_frame_capture_get_n_calls (capture);
+	g_assert_cmpuint (first, >, 0);
+	lrg_frame_capture_arm (capture);
+	pic_clear (&a);
+	a = shoot (r, world, &view, 1, NULL);
+	g_assert_cmpuint (lrg_frame_capture_get_n_calls (capture), ==, first);
+	for (i = 0; i < 3; i++)
+	{
+		BeginDrawing ();
+		lrg_frame_capture_set_scrub (capture, i);
+		g_assert_true (lrg_frame_capture_replay (capture, &error));
+		g_assert_no_error (error);
+		EndDrawing ();
+	}
+	lrg_frame_capture_set_scrub (capture, -1);
+	pic_clear (&a);
+	a = shoot (r, world, &view, 2, "replay-after");
+	b = shoot (alone, world, &view, 4, "replay-alone");
+	difference (&a, &b, &most);
+	g_test_message ("after three replays: %d at most", most);
+	g_assert_cmpint (most, <=, 1);
+}
+
+/* A picture nothing draws any more gives its history back; drawing it
+ * again starts it anew. */
+static void
+test_gpu_forget (void)
+{
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_auto(Pic)                   a = { NULL, 0, 0 };
+	LrgWorld3DView                view;
+
+	NEED_GPU ();
+	world = plain_world (NULL);
+	front_view (&view);
+	view.width = 32.0f;
+	view.height = 18.0f;
+	r = renderer_with ("{temporal_antialiasing: true, shadows: false}");
+	lrg_world3d_renderer_set_history_id (r, 3);
+	a = shoot (r, world, &view, 2, NULL);
+	lrg_world3d_renderer_set_history_id (r, 0);
+	pic_clear (&a);
+	a = shoot (r, world, &view, 1400, NULL);
+	lrg_world3d_renderer_set_history_id (r, 3);
+	pic_clear (&a);
+	a = shoot (r, world, &view, 2, NULL);
+	g_assert_true (runs (r, LRG_RENDER_FEATURE_TEMPORAL_ANTIALIASING));
+	g_assert_cmpfloat (luma_in (&a, 0, 0, 32, 18), >, 0.05f);
+}
+
 /* The game's own post stack comes after, and its tone map wins. */
 static void
 test_gpu_own_stack (void)
@@ -1999,6 +2194,10 @@ main (int   argc,
 	g_test_add_func ("/render-quality/gpu/histories", test_gpu_histories);
 	g_test_add_func ("/render-quality/gpu/film", test_gpu_film);
 	g_test_add_func ("/render-quality/gpu/own-stack", test_gpu_own_stack);
+	g_test_add_func ("/render-quality/gpu/stale", test_gpu_stale);
+	g_test_add_func ("/render-quality/gpu/shot-cuts", test_gpu_shot_cuts);
+	g_test_add_func ("/render-quality/gpu/replay", test_gpu_replay);
+	g_test_add_func ("/render-quality/gpu/forget", test_gpu_forget);
 
 	gpu_ready = gpu_init ();
 	result = g_test_run ();

@@ -84,6 +84,7 @@ typedef struct
 	guint64 key;
 	gfloat  m[16];
 	guint   next;    /* index + 1 of the next record with this key */
+	guint   last;    /* in the first record of a key: index + 1 of its last */
 	guint   used;
 } Place;
 
@@ -113,6 +114,8 @@ typedef struct
 	guint    phase;           /* frames since the last cut: the same after every cut */
 	guint    now;             /* index written this frame */
 	gboolean cut;             /* asked to start over */
+	gfloat   switched;        /* above 0: an eye this far from the last one is a cut */
+	guint    seen;            /* when it was planned last, see forget_views() */
 	gboolean has_camera;      /* view and proj are those of the frame before */
 	gboolean has_picture;
 	gboolean has_average;     /* the picture is an average TAA may go on with */
@@ -142,6 +145,7 @@ struct _LrgRealtime
 	GHashTable       *views;           /* id -> View */
 	View             *view;
 	View             *meter;           /* whose exposure is used: a still's is the game's */
+	guint             plans;           /* counts _lrg_realtime_plan() */
 
 	/* targets that hold nothing between frames, shared by the views */
 	Target            aux;
@@ -617,6 +621,34 @@ _lrg_realtime_reset (LrgRealtime *self)
 	self->view->cut = TRUE;
 }
 
+void
+_lrg_realtime_switched (LrgRealtime *self,
+                        gfloat       distance)
+{
+	GHashTableIter iter;
+	gpointer       v;
+
+	g_hash_table_iter_init (&iter, self->views);
+	while (g_hash_table_iter_next (&iter, NULL, &v))
+		((View *) v)->switched = distance;
+}
+
+/* Frees the textures of pictures nothing drew for a long time: a film, a
+ * mirror that was broken, the second player who left. */
+static void
+forget_views (LrgRealtime *self)
+{
+	GHashTableIter iter;
+	gpointer       v;
+
+	if (self->plans % 256 != 0)
+		return;
+	g_hash_table_iter_init (&iter, self->views);
+	while (g_hash_table_iter_next (&iter, NULL, &v))
+		if (v != self->view && v != self->meter && self->plans - ((View *) v)->seen > 1024)
+			g_hash_table_iter_remove (&iter);
+}
+
 /* ==========================================================================
  * Dynamic resolution
  * ========================================================================== */
@@ -704,6 +736,7 @@ _lrg_realtime_plan (LrgRealtime            *self,
 {
 	const gchar *geometry = NULL;   /* why passes over the depth cannot run */
 	const gchar *target = NULL;     /* why nothing beyond the plain frame can */
+	const gchar *screen;            /* why the lit shader cannot read the screen */
 	const gchar *image;             /* why nothing can be done with the picture */
 	const gchar *off = "not asked for";
 	gfloat       scale;
@@ -717,6 +750,14 @@ _lrg_realtime_plan (LrgRealtime            *self,
 		if (!in->primed)
 			self->view->cut = TRUE;
 	}
+	else if (in->replay)
+	{
+		_lrg_realtime_set_view (self, G_MAXUINT - 1);
+		if (!in->primed)
+			self->view->cut = TRUE;
+	}
+	self->view->seen = ++self->plans;
+	forget_views (self);
 	self->quality = in->quality;
 	self->priming = in->priming;
 	self->frame_time = in->frame_time;
@@ -727,6 +768,8 @@ _lrg_realtime_plan (LrgRealtime            *self,
 		f->why[i] = off;
 	if (_lrg_render_quality_is_off (in->quality) && in->shot == NULL)
 	{
+		/* what is remembered gets old: start over when it is wanted again */
+		self->view->cut = TRUE;
 		self->f = *f;
 		return;
 	}
@@ -738,6 +781,7 @@ _lrg_realtime_plan (LrgRealtime            *self,
 		geometry = target;
 	else if (!in->perspective)
 		geometry = "an orthographic view";
+	screen = geometry != NULL ? geometry : in->units ? NULL : "the driver has too few texture units";
 
 #define WANT(feature, asked, reason) \
 	(f->why[LRG_RENDER_FEATURE_##feature] = !(asked) ? off : (reason))
@@ -750,12 +794,13 @@ _lrg_realtime_plan (LrgRealtime            *self,
 	WANT (LAYERED_MATERIALS, Q (LAYERED_MATERIALS) != 0.0, in->lit ? NULL : target);
 	WANT (SOFT_SHADOWS, Q (SUN_ANGLE) > 0.0 && Q (SHADOWS) != 0.0, in->lit ? NULL : target);
 
-	WANT (AMBIENT_OCCLUSION, Q (AMBIENT_OCCLUSION) != 0.0, geometry);
-	WANT (CONTACT_SHADOWS, Q (CONTACT_SHADOWS) != 0.0 && Q (SHADOWS) != 0.0, geometry);
+	WANT (AMBIENT_OCCLUSION, Q (AMBIENT_OCCLUSION) != 0.0,
+	      Q (AMBIENT_OCCLUSION) == LRG_AMBIENT_OCCLUSION_GROUND_TRUTH ? screen : geometry);
+	WANT (CONTACT_SHADOWS, Q (CONTACT_SHADOWS) != 0.0 && Q (SHADOWS) != 0.0, screen);
 	WANT (INDIRECT_LIGHT, Q (INDIRECT_LIGHT) > 0.0,
 	      Q (AMBIENT_OCCLUSION) != LRG_AMBIENT_OCCLUSION_GROUND_TRUTH ? "it needs ground truth ambient occlusion" :
-	      in->plain ? image : geometry);
-	WANT (REFLECTIONS, Q (REFLECTIONS) > 0.0, in->plain ? image : geometry);
+	      in->plain ? image : screen);
+	WANT (REFLECTIONS, Q (REFLECTIONS) > 0.0, in->plain ? image : screen);
 	WANT (TEMPORAL_ANTIALIASING, Q (TEMPORAL_ANTIALIASING) != 0.0,
 	      in->still ? "a still averages its own samples" : in->plain ? image : geometry);
 
@@ -772,13 +817,14 @@ _lrg_realtime_plan (LrgRealtime            *self,
 		f->lens = TRUE;
 	}
 	f->exposure = (gfloat) Q (EXPOSURE_COMPENSATION) + (in->shot != NULL && !in->still ? in->shot->exposure : 0.0f);
-	WANT (AUTO_EXPOSURE, Q (AUTO_EXPOSURE) != 0.0, in->still ? "a still keeps the last exposure" : image);
+	WANT (AUTO_EXPOSURE, Q (AUTO_EXPOSURE) != 0.0,
+	      in->still || in->replay ? "a still keeps the last exposure" : image);
 	WANT (BLOOM, Q (BLOOM) > 0.0, chain_has (in->post, LRG_TYPE_BLOOM) ? "the post stack has a bloom" : image);
 	WANT (TONE_MAP, Q (TONE_MAP) != 0.0, chain_has (in->post, LRG_TYPE_TONEMAP) ? "the post stack has a tone map" : image);
 
 	/* the size */
 	scale = (gfloat) Q (RENDER_SCALE);
-	if (Q (DYNAMIC_RESOLUTION) != 0.0 && !in->priming && !in->still)
+	if (Q (DYNAMIC_RESOLUTION) != 0.0 && !in->priming && !in->still && !in->replay)
 		scale = _lrg_resolution_control (&self->view->control, in->frame_time * 1000.0f, (gfloat) Q (TARGET_FRAME_TIME),
 		                                 (gfloat) Q (MIN_RENDER_SCALE), scale);
 	else if (Q (DYNAMIC_RESOLUTION) != 0.0 && self->view->control.scale > 0.0f)
@@ -806,6 +852,8 @@ _lrg_realtime_plan (LrgRealtime            *self,
 	f->image = image == NULL;
 	/* on a driver without half-float targets the lit shader's own remain */
 	f->active = in->lit && (f->active || (f->image && (f->exposure != 0.0f || Q (SHARPEN) > 0.0 || Q (FXAA) != 0.0)));
+	if (!f->active)
+		self->view->cut = TRUE;
 	self->f = *f;
 }
 
@@ -816,15 +864,33 @@ _lrg_realtime_plan (LrgRealtime            *self,
  * ========================================================================== */
 
 /* A camera that turned by more than 40 degrees or changed its lens by half
- * between two frames did not move: it was cut. */
+ * between two frames did not move: it was cut.  So was one that was
+ * exchanged for another in a different place. */
 static gboolean
 is_cut (const View   *v,
-        const gfloat *view)
+        const gfloat *view,
+        const gfloat *proj)
 {
-	gdouble dot;
+	gdouble dot, zoom;
 
 	if (v->cut || !v->has_camera)
 		return TRUE;
+	/* a perspective one for a parallel one, or a lens for another */
+	zoom = fabs ((gdouble) proj[5] / (gdouble) v->proj[5]);
+	if (proj[11] != v->proj[11] || !(zoom > 0.66 && zoom < 1.5))
+		return TRUE;
+	if (v->switched > 0.0f)
+	{
+		gdouble a[16], b[16];
+
+		invert_view (v->view, a);
+		invert_view (view, b);
+		a[12] -= b[12];
+		a[13] -= b[13];
+		a[14] -= b[14];
+		if (sqrt (a[12] * a[12] + a[13] * a[13] + a[14] * a[14]) > (gdouble) v->switched)
+			return TRUE;
+	}
 	dot = (gdouble) v->view[2] * view[2] + (gdouble) v->view[6] * view[6] + (gdouble) v->view[10] * view[10];
 	return dot < 0.766;
 }
@@ -832,9 +898,10 @@ is_cut (const View   *v,
 gboolean
 _lrg_realtime_needs_priming (LrgRealtime            *self,
                              const LrgRealtimeFrame *frame,
-                             const gfloat           *view)
+                             const gfloat           *view,
+                             const gfloat           *proj)
 {
-	return frame->active && frame->history && (!self->view->has_picture || is_cut (self->view, view));
+	return frame->active && frame->history && (!self->view->has_picture || is_cut (self->view, view, proj));
 }
 
 static gfloat
@@ -861,11 +928,18 @@ _lrg_realtime_matrices (LrgRealtime            *self,
 	gint  k;
 
 	self->f = *frame;
-	if (is_cut (v, view))
+	if (is_cut (v, view, proj))
 	{
-		v->cut = FALSE;
 		v->phase = 0;
 		v->has_camera = v->has_picture = v->has_average = v->has_velocity = v->has_gathered = v->has_exposure = FALSE;
+	}
+	v->cut = FALSE;
+	v->switched = 0.0f;
+	if (!v->has_velocity)
+	{
+		/* the frame before did not note where things were: what is there is
+		 * from long ago */
+		v->has_gathered = FALSE;
 		g_array_set_size (v->places[0].places, 0);
 		g_array_set_size (v->places[1].places, 0);
 		g_hash_table_remove_all (v->places[0].heads);
@@ -963,8 +1037,13 @@ _lrg_realtime_velocity_begin (LrgRealtime     *self,
 	return TRUE;
 }
 
+/* how many things of one key are looked at to find the nearest */
+#define MOST_ALIKE (512)
+
 /* The nearest place @key was at a frame ago (things without an identity of
- * their own share a key), each used once; NULL when it was not there. */
+ * their own share a key), each used once; NULL when it was not there. They
+ * are kept in the order they were drawn in, so the first that is left is
+ * nearly always the one. */
 static const gfloat *
 find_place (View         *v,
             guint64       key,
@@ -972,13 +1051,36 @@ find_place (View         *v,
 {
 	Places *old = &v->places[1 - v->now];
 	guint   at = GPOINTER_TO_UINT (g_hash_table_lookup (old->heads, (gpointer) (gsize) key));
-	Place  *best = NULL;
+	Place  *first, *best = NULL;
 	gfloat  near = G_MAXFLOAT;
+	guint   looked = 0;
 
-	while (at != 0)
+	if (at == 0)
+		return NULL;
+	/* skip the used ones in front for good */
+	first = &g_array_index (old->places, Place, at - 1);
+	while (first->used && first->next != 0)
+	{
+		guint last = first->last;
+
+		at = first->next;
+		first = &g_array_index (old->places, Place, at - 1);
+		first->last = last;
+		g_hash_table_insert (old->heads, (gpointer) (gsize) key, GUINT_TO_POINTER (at));
+	}
+	while (at != 0 && looked < MOST_ALIKE)
 	{
 		Place *p = &g_array_index (old->places, Place, at - 1);
 
+		if (p->key == key && !p->used)
+		{
+			looked++;
+			if (memcmp (p->m, m, sizeof p->m) == 0)
+			{
+				best = p;
+				break;
+			}
+		}
 		if (p->key == key && !p->used)
 		{
 			gfloat dx = p->m[12] - m[12], dy = p->m[13] - m[13], dz = p->m[14] - m[14];
@@ -1004,14 +1106,23 @@ add_place (View         *v,
            const gfloat *m)
 {
 	Places *now = &v->places[v->now];
+	guint   head = GPOINTER_TO_UINT (g_hash_table_lookup (now->heads, (gpointer) (gsize) key));
+	guint   mine = now->places->len + 1;
 	Place   p;
 
 	p.key = key;
 	memcpy (p.m, m, sizeof p.m);
-	p.next = GPOINTER_TO_UINT (g_hash_table_lookup (now->heads, (gpointer) (gsize) key));
+	p.next = 0;
+	p.last = mine;
 	p.used = FALSE;
 	g_array_append_val (now->places, p);
-	g_hash_table_insert (now->heads, (gpointer) (gsize) key, GUINT_TO_POINTER (now->places->len));
+	if (head == 0)
+	{
+		g_hash_table_insert (now->heads, (gpointer) (gsize) key, GUINT_TO_POINTER (mine));
+		return;
+	}
+	g_array_index (now->places, Place, g_array_index (now->places, Place, head - 1).last - 1).next = mine;
+	g_array_index (now->places, Place, head - 1).last = mine;
 }
 
 /* Draws a mesh whose vertices are in @vbo now and were in @before. */
@@ -1218,11 +1329,13 @@ _lrg_realtime_screen (LrgRealtime     *self,
 	gboolean  occlude = ON (AMBIENT_OCCLUSION) &&
 	                    (gint) Q (AMBIENT_OCCLUSION) == LRG_AMBIENT_OCCLUSION_GROUND_TRUTH;
 	gboolean  bounce = ON (INDIRECT_LIGHT) && v->has_picture && !self->priming;
+	gboolean  had_gathered = v->has_gathered;
 	guint     passes = 0;
 	Pass     *p;
 	gint      w = self->f.width, h = self->f.height;
 
 	memset (out, 0, sizeof *out);
+	v->has_gathered = FALSE;
 	if (velocity == 0 || (!contact && !reflect && !occlude))
 		return 0;
 
@@ -1250,9 +1363,7 @@ _lrg_realtime_screen (LrgRealtime     *self,
 	out->aux_texture = self->aux.tex;
 	out->parts = contact ? LRG_SCREEN_LIGHT_CONTACT : 0;
 
-	if (!occlude)
-		v->has_gathered = FALSE;
-	else
+	if (occlude)
 	{
 		gboolean half = Q (INDIRECT_HALF_RESOLUTION) != 0.0;
 		gint     gw = half ? MAX (w / 2, 1) : w, gh = half ? MAX (h / 2, 1) : h;
@@ -1282,7 +1393,7 @@ _lrg_realtime_screen (LrgRealtime     *self,
 			Target *old = &v->gathered[1 - v->now];
 
 			set_vec4 (p, "size", (gfloat) gw, (gfloat) gh, 1.0f / (gfloat) gw, 1.0f / (gfloat) gh);
-			set_vec2 (p, "blend", 0.08f, v->has_gathered && old->tex != 0 ? 0.0f : 1.0f);
+			set_vec2 (p, "blend", 0.08f, had_gathered && old->tex != 0 ? 0.0f : 1.0f);
 			set_texture (p, "freshMap", 0, self->fresh.tex);
 			set_texture (p, "beforeMap", 1, old->tex != 0 ? old->tex : self->fresh.tex);
 			set_texture (p, "velocityMap", 2, velocity);

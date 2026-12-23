@@ -70,6 +70,8 @@ typedef struct
 	gboolean             still;           /* a part of a still or one of many averaged views */
 	gboolean             plain;           /* must be drawn into the target itself */
 	gboolean             gpu;
+	gboolean             units;           /* the lit shader has texture units for the screen's light */
+	gboolean             replay;          /* the frame debugger draws the last frame again */
 	gboolean             priming;         /* draws only the picture before a first frame */
 	gboolean             primed;          /* that picture was just drawn */
 	gfloat               frame_time;      /* seconds since the last frame */
@@ -102,7 +104,15 @@ void _lrg_realtime_plan (LrgRealtime            *self,
 G_GNUC_INTERNAL
 gboolean _lrg_realtime_needs_priming (LrgRealtime            *self,
                                       const LrgRealtimeFrame *frame,
-                                      const gfloat           *view);
+                                      const gfloat           *view,
+                                      const gfloat           *proj);
+
+/* The camera of every view was exchanged for another one: the next frame is
+ * a cut if its eye is further than @distance from where the last one was,
+ * else the picture goes on. */
+G_GNUC_INTERNAL
+void _lrg_realtime_switched (LrgRealtime *self,
+                             gfloat       distance);
 
 /* @proj is shifted in place. */
 G_GNUC_INTERNAL

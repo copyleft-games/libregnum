@@ -395,6 +395,8 @@ struct _LrgWorld3DRenderer
 	gboolean                 have_shot;
 	LrgCameraShot            lens;              /* the camera of the current frame */
 	gboolean                 have_lens;
+	LrgCameraShot            replay_lens;       /* of the last frame, for its replay */
+	gboolean                 have_replay_lens;
 	LrgCamera3D             *shot_camera;       /* culls and sorts for the shot */
 	LrgCamera               *last_camera;       /* identity only: another one is a cut */
 	LrgLightShading          added_shading;     /* switched on by the quality */
@@ -3912,6 +3914,9 @@ plan_frame (LrgWorld3DRenderer *self,
 	quality = self->quality;
 	if (quality == NULL && env != NULL)
 		quality = lrg_environment_get_render_quality (env);
+	/* the frame debugger does not know the world the quality came from */
+	if (self->in_replay)
+		quality = self->active_quality;
 	g_set_object (&self->active_quality, quality);
 	if (self->active_quality == NULL && !self->have_lens && self->realtime == NULL)
 	{
@@ -3938,6 +3943,10 @@ plan_frame (LrgWorld3DRenderer *self,
 	in.still = self->still.active || self->sampling;
 	in.plain = self->plain_target;
 	in.gpu = self->gpu;
+	/* the binders before it claim up to 9: environment 4, baked light 2,
+	 * SSAO 1, decals 2 */
+	in.units = !self->gpu || lrg_light_set_hook_unit_usable (lrg_light_set_hook_unit_first () + 11);
+	in.replay = self->in_replay;
 	in.priming = self->priming;
 	in.primed = self->primed;
 	in.frame_time = self->frame_ms > 0.0f ? self->frame_ms * 0.001f : (self->gpu ? GetFrameTime () : 1.0f / 60.0f);
@@ -4213,7 +4222,7 @@ render_core (LrgWorld3DRenderer   *self,
 	gboolean          want_ssao, want_volumetric = FALSE, prepass_ok = FALSE, ssao_ok = FALSE;
 	gboolean          overdraw, debug_view;
 	guint             outer = 0, target;
-	gint              iw, ih, ow, oh;
+	gint              iw, ih;
 	gint64            t0;
 
 	self->in_render = TRUE;
@@ -4225,10 +4234,12 @@ render_core (LrgWorld3DRenderer   *self,
 	v = *in_view;
 	v.width = MAX (v.width, 1.0f);
 	v.height = MAX (v.height, 1.0f);
-	iw = ow = (gint) v.width;
-	ih = oh = (gint) v.height;
+	iw = (gint) v.width;
+	ih = (gint) v.height;
 	self->last_view = v;
 	self->have_view = TRUE;
+	self->replay_lens = self->lens;
+	self->have_replay_lens = self->have_lens;
 	if (self->capture != NULL)
 		lrg_frame_capture_begin_frame (self->capture, iw, ih);
 	wire = (self->mode == LRG_WORLD3D_RENDER_MODE_WIREFRAME);
@@ -4250,14 +4261,19 @@ render_core (LrgWorld3DRenderer   *self,
 	plan_frame (self, iw, ih, lit_mode, perspective);
 	if (self->rt.active)
 	{
-		if (self->gpu && !self->priming && !self->primed && !self->in_replay &&
-		    _lrg_realtime_needs_priming (self->realtime, &self->rt, self->cur_view))
+		if (self->gpu && !self->priming && !self->primed &&
+		    _lrg_realtime_needs_priming (self->realtime, &self->rt, self->cur_view, proj_m))
 		{
 			/* a first frame has no picture before it to take its
-			 * reflections from: draw it once for that */
+			 * reflections from: draw it once for that, unseen by the
+			 * frame debugger */
+			LrgFrameCapture *capture = self->capture;
+
+			self->capture = NULL;
 			self->priming = TRUE;
 			render_core (self, list, in_view);
 			self->priming = FALSE;
+			self->capture = capture;
 			self->primed = TRUE;
 			self->in_render = TRUE;
 			stats_reset (self);
@@ -4679,7 +4695,10 @@ renderer_replay (LrgFrameCapture *capture,
 	}
 	BeginTextureMode (self->replay_rt);
 	self->in_replay = TRUE;
+	self->lens = self->replay_lens;
+	self->have_lens = self->have_replay_lens;
 	render_core (self, self->last_list, &self->last_view);
+	self->have_lens = FALSE;
 	self->in_replay = FALSE;
 	EndTextureMode ();
 	lrg_frame_capture_set_replay_image (capture, self->replay_rt.texture.id, w, h);
@@ -6639,6 +6658,14 @@ lrg_world3d_renderer_set_camera_shot (LrgWorld3DRenderer  *self,
 {
 	g_return_if_fail (LRG_IS_WORLD3D_RENDERER (self));
 
+	/* coming from the game's camera or going back to it is a cut, unless
+	 * the two stand in one place, as at the ends of a blend */
+	if (self->realtime != NULL && self->have_shot != (shot != NULL))
+	{
+		gfloat metres = shot != NULL ? shot->meters_per_unit : self->shot.meters_per_unit;
+
+		_lrg_realtime_switched (self->realtime, metres > 0.0f ? 1.0f / metres : 1.0f);
+	}
 	self->have_shot = shot != NULL;
 	if (shot != NULL)
 		self->shot = *shot;
@@ -6685,7 +6712,7 @@ lrg_world3d_renderer_set_history_id (LrgWorld3DRenderer *self,
                                      guint               id)
 {
 	g_return_if_fail (LRG_IS_WORLD3D_RENDERER (self));
-	g_return_if_fail (id < G_MAXUINT);
+	g_return_if_fail (id < G_MAXUINT - 1);
 
 	if (self->history_id == id)
 		return;
