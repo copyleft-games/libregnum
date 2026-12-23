@@ -35,6 +35,7 @@ CASES=(
 	'image-quality-showcase|--out OUT --size 320x160|image-quality-showcase.png'
 	'sdf-portrait|--out OUT --size 80x100 --samples 1|sdf-portrait.png'
 	'path-tracer-showcase|--out OUT --size 64x36 --samples 1 --threads 2 --extra|path-tracer-showcase.png path-tracer-showcase-noisy.png path-tracer-showcase-albedo.png path-tracer-showcase-normal.png'
+	'cinematic-render|--output OUT/frame.png --still 36 --path-traced 1 -m 1 -n 1 --size 64x36 --quiet|frame.png'
 	'procedural-gallery|--out OUT --size 48|textures.png backdrops.png'
 	'frame-layout-poster|--out OUT --size 480x270 --debug-boxes|frame-layout-poster.png frame-layout-poster-debug.png'
 	'sprite-bake|--out OUT --size 32 --directions 4 --threads 2 --normals --emissive --zoom 2|dragon.png dragon.rsprite dragon-normal.png dragon-emissive.png dragon-preview.png'
