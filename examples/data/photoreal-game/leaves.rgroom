@@ -27,6 +27,8 @@ layers:
     feather:
       barbs: 14
       barb-segments: 2
+      card-rows: 2
+      card-columns: 2
       width: 0.55
       tip-taper: 0.7
       looseness: 0.0

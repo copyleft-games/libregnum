@@ -91,6 +91,7 @@ typedef struct
 	gchar               *photo_file;   /* of the next photo */
 	const gchar         *news;
 	gboolean             show_fps;
+	gboolean             demo;
 } Game;
 
 /* ==========================================================================
@@ -422,7 +423,7 @@ on_photo (GObject      *source,
 	image = lrg_path_tracer_develop (tracer);
 	if (image == NULL || !grl_image_export (image, game->photo_file))
 		g_printerr ("photoreal-game: cannot write %s\n", game->photo_file);
-	game->news = "photo saved";
+	game->news = game->demo ? "photo saved" : "photo saved in Pictures/photoreal-game";
 	g_print ("%6.2f s  %s: %u paths a pixel in %.1f s; the game waited %.0f ms for it\n", (gdouble) game->time,
 	         game->photo_file, lrg_path_tracer_get_samples (tracer), lrg_path_tracer_get_render_time (tracer),
 	         lrg_path_tracer_get_snapshot_time (tracer) * 1000.0);
@@ -434,6 +435,18 @@ take_photo (Game *game)
 {
 	if (lrg_path_tracer_is_running (game->tracer))
 		return;
+	if (!game->demo)
+	{
+		/* one file each, among the player's pictures */
+		const gchar         *pictures = g_get_user_special_dir (G_USER_DIRECTORY_PICTURES);
+		g_autoptr(GDateTime) now = g_date_time_new_now_local ();
+		g_autofree gchar    *name = g_date_time_format (now, "photo-%Y%m%d-%H%M%S.png");
+		g_autofree gchar    *folder = g_build_filename (pictures != NULL ? pictures : g_get_home_dir (), "photoreal-game", NULL);
+
+		g_mkdir_with_parents (folder, 0755);
+		g_free (game->photo_file);
+		game->photo_file = g_build_filename (folder, name, NULL);
+	}
 	game->news = "the photo is being made ...";
 	lrg_path_tracer_capture_async (game->tracer, game->world, NULL, NULL, on_photo, game);
 }
@@ -740,26 +753,34 @@ save_frame (const gchar *directory,
 	UnloadImage (picture);
 }
 
-/* One picture of the world as it stands, waited for; milliseconds.  Into a
- * texture: a window can be cut to the size of the screen. */
+/* Pictures of the world as it stands, one after the other as in a game;
+ * milliseconds for each.  @cpu: the part before the graphics card is waited
+ * for.  Into a texture: a window can be cut to the size of the screen, and
+ * showing it waits for the display. */
 static gdouble
-time_frame (Game             *game,
-            GrlRenderTexture *target,
-            gint              width,
-            gint              height)
+time_frames (Game             *game,
+             GrlRenderTexture *target,
+             gint              width,
+             gint              height,
+             guint             n,
+             gdouble          *cpu)
 {
 	const gint64 start = g_get_monotonic_time ();
 	guchar      *pixel;
+	gint64       sent;
+	guint        i;
 
-	BeginDrawing ();
-	lrg_world3d_renderer_render (game->renderer, game->world, NULL, target, width, height);
+	for (i = 0; i < n; i++)
+		lrg_world3d_renderer_render (game->renderer, game->world, NULL, target, width, height);
 	rlDrawRenderBatchActive ();
+	sent = g_get_monotonic_time ();
 	grl_render_texture_begin (target);
 	pixel = rlReadScreenPixels (1, 1);
 	grl_render_texture_end (target);
 	RL_FREE (pixel);
-	EndDrawing ();
-	return (gdouble) (g_get_monotonic_time () - start) / 1000.0;
+	if (cpu != NULL)
+		*cpu = (gdouble) (sent - start) / 1000.0 / n;
+	return (gdouble) (g_get_monotonic_time () - start) / 1000.0 / n;
 }
 
 /*
@@ -772,7 +793,7 @@ measure (Game        *game,
          const gchar *only,
          const gchar *pictures)
 {
-	enum { WARM = 8, FRAMES = 24 };
+	enum { WARM = 8, FRAMES = 60 };
 	g_autoptr(GEnumClass) levels = g_type_class_ref (LRG_TYPE_RENDER_QUALITY_LEVEL);
 	g_autoptr(GEnumClass) passes = g_type_class_ref (LRG_TYPE_WORLD3D_RENDER_PASS);
 	const guchar *(*get_string) (guint) = (const guchar *(*) (guint)) rlGetProcAddress ("glGetString");
@@ -793,8 +814,7 @@ measure (Game        *game,
 	for (l = 0; asked[l] != NULL; l++)
 	{
 		g_autoptr(LrgRenderQuality) quality = lrg_render_quality_new_from_data (asked[l], -1, NULL);
-		gdouble                     times[FRAMES];
-		gdouble                     sum = 0.0;
+		gdouble                     frame, cpu, alone = 0.0;
 
 		lrg_world3d_renderer_set_quality (game->renderer, quality);
 		if (quality == NULL)
@@ -802,12 +822,12 @@ measure (Game        *game,
 			g_print ("%s: not a quality\n", asked[l]);
 			continue;
 		}
+		time_frames (game, target, width, height, WARM, NULL);
+		frame = time_frames (game, target, width, height, FRAMES, NULL);
 		for (i = 0; i < WARM; i++)
-			time_frame (game, target, width, height);
-		for (i = 0; i < FRAMES; i++)
 		{
-			times[i] = time_frame (game, target, width, height);
-			sum += times[i];
+			time_frames (game, target, width, height, 1, &cpu);
+			alone += cpu / WARM;
 		}
 		if (pictures != NULL)
 		{
@@ -824,15 +844,15 @@ measure (Game        *game,
 			ExportImage (image, name);
 			UnloadImage (image);
 		}
-		g_print ("%-10s %7.2f ms %6.1f fps  ", asked[l], sum / FRAMES, 1000.0 * FRAMES / sum);
+		g_print ("%-10s %7.2f ms %6.1f fps, processor %.1f ms  ", asked[l], frame, 1000.0 / frame, alone);
 		lrg_world3d_renderer_set_timing (game->renderer, TRUE);
-		time_frame (game, target, width, height);
+		time_frames (game, target, width, height, 1, NULL);
 		{
 			gdouble spent[64] = { 0 };
 
 			for (i = 0; i < WARM; i++)
 			{
-				time_frame (game, target, width, height);
+				time_frames (game, target, width, height, 1, NULL);
 				for (p = 0; p < passes->n_values && p < G_N_ELEMENTS (spent); p++)
 					spent[p] += lrg_world3d_renderer_get_pass_time (game->renderer,
 						(LrgWorld3DRenderPass) passes->values[p].value);
@@ -844,6 +864,40 @@ measure (Game        *game,
 		g_print ("\n");
 		lrg_world3d_renderer_set_timing (game->renderer, FALSE);
 	}
+}
+
+/* Where the size of the picture settles when it follows the frame time. */
+static void
+measure_following (Game *game,
+                   gint  height)
+{
+	const gint                  width = height * 16 / 9;
+	g_autoptr(GrlRenderTexture) target = grl_render_texture_new (width, height);
+	guint                       l, i;
+
+	for (l = LRG_RENDER_QUALITY_LEVEL_HIGH; l <= LRG_RENDER_QUALITY_LEVEL_PHOTOREAL; l++)
+	{
+		g_autoptr(LrgRenderQuality) quality = lrg_render_quality_new ((LrgRenderQualityLevel) l);
+		gint                        w = 0, h = 0, least = height, most = 0;
+		gdouble                     ms = 0.0, sum = 0.0;
+
+		g_object_set (quality, "dynamic-resolution", TRUE, "min-render-scale", 0.6f, NULL);
+		lrg_world3d_renderer_set_quality (game->renderer, quality);
+		for (i = 0; i < 150; i++)
+		{
+			ms = time_frames (game, target, width, height, 4, NULL);
+			lrg_world3d_renderer_set_frame_time (game->renderer, (gfloat) ms);
+			if (i < 75)
+				continue;
+			lrg_world3d_renderer_get_render_size (game->renderer, &w, &h);
+			least = MIN (least, h);
+			most = MAX (most, h);
+			sum += ms;
+		}
+		g_print ("level %u following the frame time: %.1f fps, drawn with %d to %d of %d lines\n", l + 1,
+		         75000.0 / sum, least, most, height);
+	}
+	lrg_world3d_renderer_set_frame_time (game->renderer, 0.0f);
 }
 
 int
@@ -911,6 +965,7 @@ main (int   argc,
 	SetTraceLogLevel (LOG_WARNING);
 	window = grl_window_new (height * 16 / 9, height, "libregnum - photoreal-game");
 	game.show_fps = demo == NULL;
+	game.demo = demo != NULL;
 	if (demo == NULL && bench < 0.0)
 	{
 		grl_window_set_target_fps (window, 60);
@@ -950,6 +1005,8 @@ main (int   argc,
 				;
 		}
 		measure (&game, height, level, demo);
+		if (level == NULL)
+			measure_following (&game, height);
 	}
 	while (bench < 0.0 && !grl_window_should_close (window) && (demo == NULL || (gdouble) game.time < to))
 	{

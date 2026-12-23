@@ -65,7 +65,7 @@ cd examples && make
 ../build-aux/xrun.sh ./build/release/examples/photoreal-game --demo /tmp/frames --size 540 --from 5 --to 9 --photo 8
 #+end_src
 
-Keys: W A S D walk and drive, the mouse looks, E gets in and out, the left button near the block carves, Z takes a stroke back, P takes a photo, Space skips the cutscene, 1 to 6 choose the quality, Esc quits.
+Keys: W A S D walk and drive, the mouse looks, E gets in and out, the left button near the block carves, Z takes a stroke back, P takes a photo, Space skips the cutscene, 1 to 6 choose the quality, Esc quits. Photos go to =photoreal-game= in your pictures folder.
 
 | Option | Meaning |
 |--------+---------|

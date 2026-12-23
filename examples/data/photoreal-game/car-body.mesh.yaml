@@ -7,4 +7,3 @@
 shape: car-body.shape.yaml
 cell-size: 0.024
 smooth: 2
-simplify: 0.0006
