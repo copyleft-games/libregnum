@@ -1,0 +1,11 @@
+# road.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Asphalt in the rain: it gets dark, and puddles stand on it.
+version: 1
+name: road
+parent: road.texture.yaml
+porosity: 0.9
+puddles: 1.0

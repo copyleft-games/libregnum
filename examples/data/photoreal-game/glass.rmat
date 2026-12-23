@@ -12,3 +12,5 @@ roughness: 0.02
 transmission: 1.0
 ior: 1.52
 thin_walled: true
+porosity: 0.0
+rain_drops: 1.0

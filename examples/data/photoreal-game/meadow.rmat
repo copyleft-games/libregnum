@@ -9,3 +9,4 @@ name: meadow
 base_color: [0.36, 0.38, 0.20, 1.0]
 metallic: 0.0
 roughness: 0.95
+porosity: 0.6

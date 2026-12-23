@@ -11,3 +11,5 @@ metallic: 0.0
 roughness: 0.45
 clearcoat: 1.0
 clearcoat_roughness: 0.05
+porosity: 0.0
+rain_drops: 1.0

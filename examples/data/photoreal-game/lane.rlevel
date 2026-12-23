@@ -15,6 +15,8 @@ environment:
   ibl: {enabled: true, resolution: 512}
   ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
   fog: {enabled: true, type: exponential, color: [0.66, 0.68, 0.70, 0.75], density: 0.0045}
+  # a shower: roads and coats are wet, and it still rains a little
+  wet_weather: {rain: 0.45, wetness: 0.9, puddles: 0.5, wind_x: 0.7, wind_z: 0.4}
   # this is all it takes; lrg_world3d_renderer_set_quality() overrules it
   render_quality: {level: photoreal, exposure_compensation: 0.2, dynamic_resolution: true, min_render_scale: 0.5}
 nodes:
@@ -22,11 +24,6 @@ nodes:
   - name: Sun
     guid: 9e000000-0000-4000-8000-000000000001
     visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
-  - name: Rain
-    guid: 9e000000-0000-4000-8000-000000000002
-    transform: {location: [4, 7.2, 5]}
-    components:
-      - {type: particles, props: {asset-path: rain.rparticles}}
   # --- the ground
   - name: Field
     guid: 9e000000-0000-4000-8000-000000000003
@@ -39,107 +36,107 @@ nodes:
   - name: Road 1
     guid: 9e000000-0000-4000-8000-000000000005
     transform: {location: [-44, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 2
     guid: 9e000000-0000-4000-8000-000000000006
     transform: {location: [-36, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 3
     guid: 9e000000-0000-4000-8000-000000000007
     transform: {location: [-28, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 4
     guid: 9e000000-0000-4000-8000-000000000008
     transform: {location: [-20, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 5
     guid: 9e000000-0000-4000-8000-000000000009
     transform: {location: [-12, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 6
     guid: 9e000000-0000-4000-8000-00000000000a
     transform: {location: [-4, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 7
     guid: 9e000000-0000-4000-8000-00000000000b
     transform: {location: [4, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 8
     guid: 9e000000-0000-4000-8000-00000000000c
     transform: {location: [12, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 9
     guid: 9e000000-0000-4000-8000-00000000000d
     transform: {location: [20, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 10
     guid: 9e000000-0000-4000-8000-00000000000e
     transform: {location: [28, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 11
     guid: 9e000000-0000-4000-8000-00000000000f
     transform: {location: [36, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 12
     guid: 9e000000-0000-4000-8000-000000000010
     transform: {location: [44, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 13
     guid: 9e000000-0000-4000-8000-000000000011
     transform: {location: [52, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Road 14
     guid: 9e000000-0000-4000-8000-000000000012
     transform: {location: [60, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: road.texture.yaml, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    visual: {kind: primitive, primitive: cube, material: road.rmat, params: {size_x: 8, size_y: 0.2, size_z: 8}}
   - name: Yard 1
     guid: 9e000000-0000-4000-8000-000000000013
     transform: {location: [4.3, -0.105, 5.6]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 2
     guid: 9e000000-0000-4000-8000-000000000014
     transform: {location: [4.3, -0.105, 8.8]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 3
     guid: 9e000000-0000-4000-8000-000000000015
     transform: {location: [4.3, -0.105, 12]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 4
     guid: 9e000000-0000-4000-8000-000000000016
     transform: {location: [8.9, -0.105, 5.6]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 5
     guid: 9e000000-0000-4000-8000-000000000017
     transform: {location: [8.9, -0.105, 8.8]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 6
     guid: 9e000000-0000-4000-8000-000000000018
     transform: {location: [8.9, -0.105, 12]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 7
     guid: 9e000000-0000-4000-8000-000000000019
     transform: {location: [13.5, -0.105, 5.6]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 8
     guid: 9e000000-0000-4000-8000-00000000001a
     transform: {location: [13.5, -0.105, 8.8]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 9
     guid: 9e000000-0000-4000-8000-00000000001b
     transform: {location: [13.5, -0.105, 12]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 10
     guid: 9e000000-0000-4000-8000-00000000001c
     transform: {location: [18.1, -0.105, 5.6]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 11
     guid: 9e000000-0000-4000-8000-00000000001d
     transform: {location: [18.1, -0.105, 8.8]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Yard 12
     guid: 9e000000-0000-4000-8000-00000000001e
     transform: {location: [18.1, -0.105, 12]}
-    visual: {kind: primitive, primitive: cube, material: gravel.texture.yaml, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
+    visual: {kind: primitive, primitive: cube, material: gravel.rmat, params: {size_x: 4.6, size_y: 0.2, size_z: 3.2}}
   - name: Verge west
     guid: 9e000000-0000-4000-8000-00000000001f
     transform: {location: [-21, -0.38, 6.55]}

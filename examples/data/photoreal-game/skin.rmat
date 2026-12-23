@@ -11,3 +11,4 @@ metallic: 0.0
 roughness: 0.48
 subsurface: 0.7
 subsurface_radius: 0.012
+porosity: 0.1
