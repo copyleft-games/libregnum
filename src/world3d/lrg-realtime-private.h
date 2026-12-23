@@ -62,6 +62,7 @@ typedef struct
 {
 	LrgRenderQuality    *quality;         /* or NULL */
 	const LrgCameraShot *shot;            /* or NULL: a plain camera */
+	gconstpointer        camera;          /* identity only: another one is a cut; or NULL */
 	LrgPostProcessor    *post;            /* the game's own chain, or NULL */
 	gint                 width;
 	gint                 height;

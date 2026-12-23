@@ -116,6 +116,7 @@ typedef struct
 	gboolean cut;             /* asked to start over */
 	gfloat   switched;        /* above 0: an eye this far from the last one is a cut */
 	guint    seen;            /* when it was planned last, see forget_views() */
+	gconstpointer camera;     /* identity only */
 	gboolean has_camera;      /* view and proj are those of the frame before */
 	gboolean has_picture;
 	gboolean has_average;     /* the picture is an average TAA may go on with */
@@ -755,6 +756,12 @@ _lrg_realtime_plan (LrgRealtime            *self,
 		_lrg_realtime_set_view (self, G_MAXUINT - 1);
 		if (!in->primed)
 			self->view->cut = TRUE;
+	}
+	else if (in->camera != NULL)
+	{
+		if (self->view->camera != NULL && self->view->camera != in->camera)
+			self->view->cut = TRUE;
+		self->view->camera = in->camera;
 	}
 	self->view->seen = ++self->plans;
 	forget_views (self);

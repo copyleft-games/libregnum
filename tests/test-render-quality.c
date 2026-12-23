@@ -2055,6 +2055,61 @@ test_gpu_shot_cuts (void)
 	}
 }
 
+/* Split screen: each half has its camera, and another camera in one half is
+ * a cut there and only there. */
+static void
+test_gpu_split_cameras (void)
+{
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_autoptr(LrgWorld3DRenderer) fresh = NULL;
+	LrgCamera3D                  *cameras[3];
+	g_autoptr(GrlRenderTexture)   target = NULL;
+	g_auto(Pic)                   settled = { NULL, 0, 0 };
+	g_auto(Pic)                   same = { NULL, 0, 0 };
+	g_auto(Pic)                   a = { NULL, 0, 0 };
+	g_auto(Pic)                   b = { NULL, 0, 0 };
+	gint                          i, most = 0;
+
+	NEED_GPU ();
+	world = plain_world (NULL);
+	for (i = 0; i < 3; i++)
+	{
+		cameras[i] = lrg_camera3d_new ();
+		lrg_camera3d_set_position_xyz (cameras[i], 1.5f * (gfloat) i, 1.6f, 6.0f);
+		lrg_camera3d_set_target_xyz (cameras[i], 1.5f * (gfloat) i, 0.6f, 0.0f);
+	}
+	r = renderer_with ("{level: high, auto_exposure: false}");
+	fresh = renderer_with ("{level: high, auto_exposure: false}");
+	target = grl_render_texture_new (W, H);
+	for (i = 0; i < 18; i++)
+	{
+		BeginDrawing ();
+		lrg_world3d_renderer_set_history_id (r, 0);
+		g_assert_true (lrg_world3d_renderer_render (r, world, cameras[0], target, 0, 0));
+		if (i == 16)
+			settled = read_back (target, NULL);
+		if (i == 17)
+			same = read_back (target, NULL);
+		/* the right half changes its camera in frame 16 */
+		lrg_world3d_renderer_set_history_id (r, 1);
+		g_assert_true (lrg_world3d_renderer_render (r, world, cameras[i < 16 ? 1 : 2], target, 0, 0));
+		if (i == 16)
+			a = read_back (target, "split-cut");
+		EndDrawing ();
+	}
+	BeginDrawing ();
+	g_assert_true (lrg_world3d_renderer_render (fresh, world, cameras[2], target, 0, 0));
+	EndDrawing ();
+	b = read_back (target, NULL);
+	difference (&a, &b, &most);
+	g_test_message ("a new camera in one half against a new renderer: %d at most", most);
+	g_assert_cmpint (most, <=, 1);
+	g_assert_cmpfloat (difference (&settled, &same, NULL), <, 0.2f);
+	for (i = 0; i < 3; i++)
+		g_object_unref (cameras[i]);
+}
+
 /* The frame debugger notes a frame once, also a first one that is drawn
  * twice, and drawing it again changes nothing for the game. */
 static void
@@ -2219,6 +2274,7 @@ main (int   argc,
 	g_test_add_func ("/render-quality/gpu/own-stack", test_gpu_own_stack);
 	g_test_add_func ("/render-quality/gpu/stale", test_gpu_stale);
 	g_test_add_func ("/render-quality/gpu/shot-cuts", test_gpu_shot_cuts);
+	g_test_add_func ("/render-quality/gpu/split-cameras", test_gpu_split_cameras);
 	g_test_add_func ("/render-quality/gpu/replay", test_gpu_replay);
 	g_test_add_func ("/render-quality/gpu/forget", test_gpu_forget);
 

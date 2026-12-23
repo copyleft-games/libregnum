@@ -398,7 +398,7 @@ struct _LrgWorld3DRenderer
 	LrgCameraShot            replay_lens;       /* of the last frame, for its replay */
 	gboolean                 have_replay_lens;
 	LrgCamera3D             *shot_camera;       /* culls and sorts for the shot */
-	LrgCamera               *last_camera;       /* identity only: another one is a cut */
+	gconstpointer            frame_camera;      /* the game's, identity only, while it renders */
 	LrgLightShading          added_shading;     /* switched on by the quality */
 	gboolean                 shadows_kept;      /* the shadow renderer's own settings: */
 	guint                    kept_resolution;
@@ -3935,6 +3935,7 @@ plan_frame (LrgWorld3DRenderer *self,
 	memset (&in, 0, sizeof in);
 	in.quality = self->active_quality;
 	in.shot = self->have_lens ? &self->lens : NULL;
+	in.camera = self->frame_camera;
 	in.post = (self->still.active || !self->gpu) ? NULL : frame_post_processor (self);
 	in.width = w;
 	in.height = h;
@@ -5852,13 +5853,7 @@ use_physical_camera (LrgWorld3DRenderer *self,
 	LrgCameraComponent *component = lrg_camera_component_from_camera (LRG_CAMERA (camera));
 	LrgEntity3D        *entity = component != NULL ? lrg_component_get_entity (LRG_COMPONENT (component)) : NULL;
 
-	if (self->last_camera != LRG_CAMERA (camera))
-	{
-		/* another camera: a cut */
-		if (self->last_camera != NULL)
-			lrg_world3d_renderer_reset_history (self);
-		self->last_camera = LRG_CAMERA (camera);
-	}
+	self->frame_camera = camera;
 	if (!self->physical_camera || entity == NULL || lrg_physical_camera_from_entity (entity) == NULL)
 		return;
 	lrg_camera_shot_init_from_entity (&self->lens, entity, (gint) view->width, (gint) view->height, 0.0f);
@@ -5927,6 +5922,7 @@ lrg_world3d_renderer_render (LrgWorld3DRenderer *self,
 		drawn = render_core (self, self->list, &view);
 	self->frame_world = NULL;
 	self->have_lens = FALSE;
+	self->frame_camera = NULL;
 	return drawn;
 }
 
@@ -6714,11 +6710,7 @@ lrg_world3d_renderer_set_history_id (LrgWorld3DRenderer *self,
 	g_return_if_fail (LRG_IS_WORLD3D_RENDERER (self));
 	g_return_if_fail (id < G_MAXUINT - 1);
 
-	if (self->history_id == id)
-		return;
 	self->history_id = id;
-	/* another picture has another camera, which is no cut */
-	self->last_camera = NULL;
 }
 
 void
