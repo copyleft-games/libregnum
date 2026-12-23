@@ -741,7 +741,7 @@ ensure_hits (LrgMeshBaker  *self,
 		             "%u x %u points are too many for one bake: use less supersampling", width, height);
 		return FALSE;
 	}
-	self->map = _lrg_texel_map_new (self->low, LRG_MESH_ATTRIBUTE_UV, width, height, TRUE, error);
+	self->map = _lrg_texel_map_new (self->low, LRG_MESH_ATTRIBUTE_UV, width, height, TRUE, TRUE, error);
 	if (self->map == NULL)
 		return FALSE;
 	self->hits = g_new (BakeHit, n);

@@ -56,8 +56,13 @@ G_DECLARE_FINAL_TYPE (LrgMeshPainter, lrg_mesh_painter, LRG, MESH_PAINTER, GObje
  * Prepares a mesh for painting.  Uvs may repeat the texture, and several
  * places may share a texel (mirrored uvs): painting either changes it.
  *
+ * Every stroke keeps a copy of its layer for undo.  Up to 1024 x 1024 the
+ * document remembers 64 of them, above that as many as fit in 512 MiB, but
+ * two at least; lrg_image_document_set_undo_limit() changes that.
+ *
  * Returns: (transfer full) (nullable): the painter with one transparent
- *   layer, or %NULL without triangles or uvs
+ *   layer, or %NULL without triangles or uvs, or when the uvs repeat the
+ *   texture too often (%LRG_MESH_DATA_ERROR_LIMIT)
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshPainter * lrg_mesh_painter_new (const LrgMeshData  *mesh,

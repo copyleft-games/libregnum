@@ -25,6 +25,8 @@
 #define GRID_MAX       (64)
 #define DEFAULT_PADDING (8)
 #define FADE_DEGREES   (15.0f)
+/* what undo may take: 32 strokes at 2048 x 2048, 8 at 4096 x 4096 */
+#define UNDO_BYTES     (G_GUINT64_CONSTANT (512) << 20)
 
 struct _LrgMeshPainter
 {
@@ -404,7 +406,7 @@ lrg_mesh_painter_new (const LrgMeshData  *mesh,
 	self = g_object_new (LRG_TYPE_MESH_PAINTER, NULL);
 	self->width = (gint) width;
 	self->height = (gint) height;
-	self->map = _lrg_texel_map_new (copy, LRG_MESH_ATTRIBUTE_UV, width, height, TRUE, error);
+	self->map = _lrg_texel_map_new (copy, LRG_MESH_ATTRIBUTE_UV, width, height, TRUE, FALSE, error);
 	if (self->map == NULL)
 		return NULL;
 	self->surface = lrg_mesh_surface_new (copy, NULL, error);
@@ -417,6 +419,9 @@ lrg_mesh_painter_new (const LrgMeshData  *mesh,
 	if (self->extent > 0.0f)
 		self->radius = self->extent * 0.1f;
 	self->document = lrg_image_document_new ((gint) width, (gint) height);
+	lrg_image_document_set_undo_limit (self->document,
+	                                   (guint) CLAMP (UNDO_BYTES / ((guint64) width * height * 4), 2,
+	                                                  lrg_image_document_get_undo_limit (self->document)));
 	return g_steal_pointer (&self);
 }
 
@@ -961,7 +966,7 @@ dab (LrgMeshPainter *self,
 			d[0] = p[0] - center[0];
 			d[1] = p[1] - center[1];
 			d[2] = p[2] - center[2];
-			distance = sqrtf (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+			distance = (gfloat) sqrt ((gdouble) d[0] * d[0] + (gdouble) d[1] * d[1] + (gdouble) d[2] * d[2]);
 			if (distance > reach)
 				continue;
 			sample_normal (positions, normals, indices, sample, n);
@@ -1019,12 +1024,14 @@ lrg_mesh_painter_stroke_to (LrgMeshPainter *self,
 	pressure = CLAMP (pressure, 0.0f, 1.0f);
 	if (self->has_last)
 	{
-		gfloat dx = at.position[0] - self->last[0];
-		gfloat dy = at.position[1] - self->last[1];
-		gfloat dz = at.position[2] - self->last[2];
-		gfloat steps = sqrtf (dx * dx + dy * dy + dz * dz) / (self->radius * self->spacing);
+		/* the squares of a very large mesh do not fit in a float: that
+		 * would be infinitely many dabs */
+		gdouble dx = (gdouble) at.position[0] - self->last[0];
+		gdouble dy = (gdouble) at.position[1] - self->last[1];
+		gdouble dz = (gdouble) at.position[2] - self->last[2];
+		gdouble steps = sqrt (dx * dx + dy * dy + dz * dz) / ((gdouble) self->radius * self->spacing);
 
-		n_dabs = (guint) CLAMP (ceilf (steps), 1.0f, 100000.0f);
+		n_dabs = (guint) CLAMP (ceil (steps), 1.0, 100000.0);
 	}
 	for (i = 1; i <= n_dabs; i++)
 	{

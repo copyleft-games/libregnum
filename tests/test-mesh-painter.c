@@ -663,6 +663,97 @@ test_unwrapped (void)
 	g_free (points);
 }
 
+/* A mesh so large that squares of its size are no floats any more: the
+ * stroke has as many dabs as on a small one, and paints. */
+static void
+test_huge_mesh (void)
+{
+	g_autoptr(LrgMeshData)    mesh = shape_sphere (16, 24, 1e20f);
+	g_autoptr(LrgMeshPainter) painter = NULL;
+	g_autoptr(GrlImage)       image = NULL;
+	g_autoptr(GError)         error = NULL;
+	const gfloat              from[3] = { 1e20f, 0.0f, 0.0f };
+	const gfloat              to[3] = { 0.0f, 0.0f, 1e20f };
+	const guint8             *pixels;
+	gsize                     size = 0;
+	gsize                     i;
+	guint                     n = 0;
+	gint64                    began;
+
+	painter = lrg_mesh_painter_new (mesh, 256, 256, &error);
+	g_assert_no_error (error);
+	began = g_get_monotonic_time ();
+	g_assert_true (lrg_mesh_painter_begin_stroke (painter));
+	lrg_mesh_painter_stroke_to (painter, from, 1.0f);
+	lrg_mesh_painter_stroke_to (painter, to, 1.0f);
+	lrg_mesh_painter_end_stroke (painter);
+	g_assert_cmpint (g_get_monotonic_time () - began, <, 20 * G_USEC_PER_SEC);
+	image = g_object_ref (lrg_mesh_painter_get_image (painter));
+	pixels = grl_image_get_pixels (image, &size);
+	for (i = 3; i < size; i += 4)
+		n += pixels[i] > 0;
+	g_assert_cmpuint (n, >, 500);
+	g_assert_cmpuint (n, <, 256 * 256 / 4);
+}
+
+/* Undo of large textures may not take all memory. */
+static void
+test_undo_memory (void)
+{
+	static const guint     sizes[3][2] = { { 64, 64 }, { 2048, 32 }, { 4096, 8 } };
+	g_autoptr(LrgMeshData) mesh = shape_sphere (8, 12, 1.0f);
+	guint                  i;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(GError)         error = NULL;
+		g_autoptr(LrgMeshPainter) painter = lrg_mesh_painter_new (mesh, sizes[i][0], sizes[i][0], &error);
+
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_image_document_get_undo_limit (lrg_mesh_painter_get_document (painter)), ==,
+		                  sizes[i][1]);
+	}
+}
+
+/* A few triangles whose uvs repeat a small texture: an error, not 4 GiB. */
+static void
+test_repeated (void)
+{
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new ();
+	g_autoptr(LrgMeshPainter) painter = NULL;
+	g_autoptr(LrgMeshPainter) fine = NULL;
+	g_autoptr(LrgMeshBaker)   baker = NULL;
+	g_autoptr(GrlImage)       map = NULL;
+	g_autoptr(GError)         error = NULL;
+	guint                     i;
+
+	for (i = 0; i < 4; i++)
+	{
+		const gfloat uv[2] = { i == 1 || i == 2 ? 60.0f : 0.0f, i >= 2 ? 60.0f : 0.0f };
+
+		lrg_mesh_data_add_vertex (mesh, uv[0], uv[1], 0.0f);
+		lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_UV, i, uv);
+	}
+	lrg_mesh_data_add_quad (mesh, 0, 1, 2, 3);
+	fine = lrg_mesh_painter_new (mesh, 32, 32, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (fine);
+	for (i = 0; i < 7; i++)
+		lrg_mesh_data_add_quad (mesh, 0, 1, 2, 3);
+	painter = lrg_mesh_painter_new (mesh, 64, 64, &error);
+	g_assert_null (painter);
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+	g_clear_error (&error);
+
+	/* a baker needs one place per texel only */
+	baker = lrg_mesh_baker_new (mesh, NULL, &error);
+	g_assert_no_error (error);
+	lrg_mesh_baker_set_size (baker, 64, 64);
+	map = lrg_mesh_baker_bake (baker, LRG_MESH_BAKE_HEIGHT, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (map);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -682,6 +773,9 @@ main (int   argc,
 	g_test_add_func ("/mesh-painter/unwrapped", test_unwrapped);
 	g_test_add_func ("/mesh-painter/layer-change-in-stroke", test_layer_change_in_stroke);
 	g_test_add_func ("/mesh-painter/zero-normals", test_zero_normals);
+	g_test_add_func ("/mesh-painter/repeated", test_repeated);
+	g_test_add_func ("/mesh-painter/huge-mesh", test_huge_mesh);
+	g_test_add_func ("/mesh-painter/undo-memory", test_undo_memory);
 
 	return g_test_run ();
 }

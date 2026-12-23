@@ -113,7 +113,8 @@ void lrg_mesh_baker_get_size (LrgMeshBaker *self,
  * @factor: 1 .. 4 (default 1); factor x factor points per texel
  *
  * Smooths the textures by baking them larger and averaging.  Width x
- * height x factor x factor may be at most 16384 x 16384.
+ * height x factor x factor may be at most 16384 x 16384.  A bake needs
+ * about 65 bytes for each of these points: 1 GiB for 4096 x 4096.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_supersampling (LrgMeshBaker *self,

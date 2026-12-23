@@ -47,13 +47,15 @@ typedef struct
 
 /*
  * Rasterises the uvs (@target: UV or UV2).  With @wrap uvs outside 0 .. 1
- * repeat the texture; without, what is outside is left out.
+ * repeat the texture; without, what is outside is left out.  With
+ * @first_only a texel gets one sample, however many places share it.
  */
 G_GNUC_INTERNAL LrgTexelMap * _lrg_texel_map_new (const LrgMeshData  *mesh,
                                                   LrgMeshAttribute    target,
                                                   guint               width,
                                                   guint               height,
                                                   gboolean            wrap,
+                                                  gboolean            first_only,
                                                   GError            **error);
 
 G_GNUC_INTERNAL void _lrg_texel_map_free (LrgTexelMap *map);
