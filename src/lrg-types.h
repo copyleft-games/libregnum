@@ -1691,5 +1691,16 @@ typedef struct _LrgFrameRenderer            LrgFrameRenderer;
 typedef struct _LrgFrameRendererInterface   LrgFrameRendererInterface;
 typedef struct _LrgWorld3DFrameRenderer     LrgWorld3DFrameRenderer;
 typedef struct _LrgCinematicRenderer        LrgCinematicRenderer;
+/* Asset generation */
+typedef struct _LrgAssetLimits              LrgAssetLimits;
+typedef struct _LrgAssetProgress            LrgAssetProgress;
+typedef struct _LrgAssetCleanup             LrgAssetCleanup;
+typedef struct _LrgAssetRequest             LrgAssetRequest;
+typedef struct _LrgGeneratedAsset           LrgGeneratedAsset;
+typedef struct _LrgAssetGenerator           LrgAssetGenerator;
+typedef struct _LrgAssetGeneratorInterface  LrgAssetGeneratorInterface;
+typedef struct _LrgMockAssetGenerator       LrgMockAssetGenerator;
+typedef struct _LrgHttpAssetGenerator       LrgHttpAssetGenerator;
+typedef struct _LrgAiAssetGenerator         LrgAiAssetGenerator;
 
 G_END_DECLS

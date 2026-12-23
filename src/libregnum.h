@@ -626,6 +626,17 @@
 #include "groom/lrg-groom-coat.h"
 #include "groom/lrg-groom.h"
 #include "groom/lrg-groom-component.h"
+
+/* Asset generation */
+#include "generate/lrg-asset-generation.h"
+#include "generate/lrg-asset-validation.h"
+#include "generate/lrg-asset-cleanup.h"
+#include "generate/lrg-asset-request.h"
+#include "generate/lrg-generated-asset.h"
+#include "generate/lrg-asset-generator.h"
+#include "generate/lrg-mock-asset-generator.h"
+#include "generate/lrg-http-asset-generator.h"
+#include "generate/lrg-ai-asset-generator.h"
 #include "scene/lrg-material3d.h"
 #include "scene/lrg-scene-object.h"
 #include "scene/lrg-scene-entity.h"

@@ -215,6 +215,7 @@ What each target builds, by default:
 | LuaJIT, Python scripting                  | when found              | no      | no      |
 | libdex async loaders (=DexFuture=)        | yes                     | no      | no      |
 | HTTP analytics backend (=SOUP=)           | yes                     | yes     | stub    |
+| HTTP asset generator (=SOUP=)             | yes                     | yes     | stub    |
 | MMO PostgreSQL store (=LIBPQ=)            | yes                     | yes     | stub    |
 | MMO DTLS / SRP (OpenSSL)                  | yes                     | yes     | yes     |
 | OpenGL                                    | 3.3                     | 3.3     | ES 3    |

@@ -48,6 +48,32 @@ test_http_backend_without_soup (void)
 #endif
 }
 
+/* SOUP=0: the description of a generation service still loads, but every
+ * generation fails with LRG_ASSET_GENERATION_ERROR_UNSUPPORTED. */
+static void
+test_http_asset_generator_without_soup (void)
+{
+#ifdef LRG_WITHOUT_SOUP
+	g_autoptr(LrgHttpAssetGenerator) service = NULL;
+	g_autoptr(LrgAssetRequest)       request = NULL;
+	g_autoptr(LrgGeneratedAsset)     asset = NULL;
+	g_autoptr(GError)                error = NULL;
+
+	g_assert_false (lrg_http_asset_generator_is_built_in ());
+	service = lrg_http_asset_generator_new_from_data (
+		"name: t\nkinds: [model]\nendpoint: http://127.0.0.1:9\n"
+		"submit: {path: /go}\nresult: {body: true}\n", NULL, &error);
+	g_assert_no_error (error);
+	request = lrg_asset_request_new (LRG_ASSET_KIND_MODEL, "a duck");
+	asset = lrg_asset_generator_generate (LRG_ASSET_GENERATOR (service), request, NULL, &error);
+	g_assert_null (asset);
+	g_assert_error (error, LRG_ASSET_GENERATION_ERROR, LRG_ASSET_GENERATION_ERROR_UNSUPPORTED);
+	g_assert_nonnull (strstr (error->message, "SOUP=0"));
+#else
+	g_test_skip ("built with libsoup (SOUP=1): test-asset-generation covers the generator");
+#endif
+}
+
 /* LIBPQ=0: the PostgreSQL MMO store cannot be opened; it says why with
  * G_IO_ERROR_NOT_SUPPORTED, and the other stores still work. */
 static void
@@ -80,6 +106,8 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 
 	g_test_add_func ("/optional/soup/http-backend", test_http_backend_without_soup);
+	g_test_add_func ("/optional/soup/http-asset-generator",
+	                 test_http_asset_generator_without_soup);
 	g_test_add_func ("/optional/libpq/postgres-store", test_postgres_store_without_libpq);
 
 	return g_test_run ();
