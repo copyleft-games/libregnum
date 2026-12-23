@@ -36,6 +36,15 @@
 
 #define NONE (G_MAXUINT32)
 
+/* An empty array has no memory, which qsort() must not be given. */
+static void
+sort_array (GArray *array,
+            int   (*compare) (const void *, const void *))
+{
+	if (array->len > 1)
+		qsort (array->data, array->len, g_array_get_element_size (array), compare);
+}
+
 /* A closed mesh as half edges: number h runs from start[h] to the start of
  * the next corner of its triangle, h / 3; pair[h] is the same edge the other
  * way round. */
@@ -1122,7 +1131,7 @@ add_new_edges (Result        *result,
 				}
 		}
 	}
-	qsort (all->data, all->len, sizeof (NewEnd), compare_new_ends);
+	sort_array (all, compare_new_ends);
 	for (i = 0; i < all->len; i = last)
 	{
 		const NewEnd *first = &g_array_index (all, NewEnd, i);
@@ -1704,7 +1713,7 @@ fill_face (const Result   *result,
 		g_array_append_val (loops, loop);
 	}
 
-	qsort (loops->data, loops->len, sizeof (Loop), compare_loops);
+	sort_array (loops, compare_loops);
 	for (l = 0; l < loops->len; l++)
 	{
 		Loop         *hole = &g_array_index (loops, Loop, l);
@@ -1967,6 +1976,7 @@ lrg_mesh_data_boolean_exact (const LrgMeshData  *a,
 	g_autofree guint32 *vertex_q = NULL;
 	g_autofree guint32 *made_p = NULL;
 	g_autofree guint32 *made_q = NULL;
+	g_autoptr(LrgMeshData) mesh = NULL;
 	const GArray       *crossings[2];
 	const guint32      *made[2];
 	Pair                pair;
@@ -1991,8 +2001,8 @@ lrg_mesh_data_boolean_exact (const LrgMeshData  *a,
 	pair.expand = operation == LRG_MESH_BOOLEAN_UNION ? 1.0 : -1.0;
 	first_crossings = get_crossings (&pair, TRUE);
 	second_crossings = get_crossings (&pair, FALSE);
-	qsort (first_crossings->data, first_crossings->len, sizeof (Crossing), compare_crossings);
-	qsort (second_crossings->data, second_crossings->len, sizeof (Crossing), compare_crossings);
+	sort_array (first_crossings, compare_crossings);
+	sort_array (second_crossings, compare_crossings);
 	in_p = get_windings (&pair, TRUE, first_crossings);
 	in_q = get_windings (&pair, FALSE, second_crossings);
 
@@ -2036,7 +2046,7 @@ lrg_mesh_data_boolean_exact (const LrgMeshData  *a,
 	/* the edges of every face, and its triangles */
 	corners = g_array_new (FALSE, FALSE, sizeof (guint32));
 	faces = g_array_new (FALSE, FALSE, sizeof (guint32));
-	qsort (edges->data, edges->len, sizeof (FaceEdge), compare_from);
+	sort_array (edges, compare_from);
 	for (i = 0; i < edges->len; i = last)
 	{
 		const FaceEdge *first = &g_array_index (edges, FaceEdge, i);
@@ -2065,10 +2075,13 @@ lrg_mesh_data_boolean_exact (const LrgMeshData  *a,
 		while (faces->len < corners->len / 3)
 			g_array_append_val (faces, first->face);
 	}
-	if (faces->len == 0)
+	if (faces->len > 0)
+		mesh = make_mesh (&result, a, b, corners, faces, operation == LRG_MESH_BOOLEAN_SUBTRACT);
+	/* sheets without thickness fall together when they are welded */
+	if (mesh == NULL || lrg_mesh_data_get_n_triangles (mesh) == 0)
 	{
 		g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_EMPTY, "nothing is left");
 		return NULL;
 	}
-	return make_mesh (&result, a, b, corners, faces, operation == LRG_MESH_BOOLEAN_SUBTRACT);
+	return (LrgMeshData *) g_steal_pointer (&mesh);
 }
