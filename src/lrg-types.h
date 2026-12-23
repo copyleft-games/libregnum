@@ -1673,4 +1673,23 @@ typedef struct _LrgMmoDestructionReplica    LrgMmoDestructionReplica;
 typedef struct _LrgDebrisManager            LrgDebrisManager;
 typedef struct _LrgDestructionEffects       LrgDestructionEffects;
 
+/* Cinematics */
+typedef struct _LrgPhysicalCamera           LrgPhysicalCamera;
+typedef struct _LrgCameraShot               LrgCameraShot;
+typedef struct _LrgCameraPath               LrgCameraPath;
+typedef struct _LrgCameraRig                LrgCameraRig;
+typedef struct _LrgCameraRigClass           LrgCameraRigClass;
+typedef struct _LrgDollyRig                 LrgDollyRig;
+typedef struct _LrgCraneRig                 LrgCraneRig;
+typedef struct _LrgOrbitRig                 LrgOrbitRig;
+typedef struct _LrgFramingRig               LrgFramingRig;
+typedef struct _LrgFocusRig                 LrgFocusRig;
+typedef struct _LrgDollyZoomRig             LrgDollyZoomRig;
+typedef struct _LrgHandheldRig              LrgHandheldRig;
+typedef struct _LrgFrameSample              LrgFrameSample;
+typedef struct _LrgFrameRenderer            LrgFrameRenderer;
+typedef struct _LrgFrameRendererInterface   LrgFrameRendererInterface;
+typedef struct _LrgWorld3DFrameRenderer     LrgWorld3DFrameRenderer;
+typedef struct _LrgCinematicRenderer        LrgCinematicRenderer;
+
 G_END_DECLS

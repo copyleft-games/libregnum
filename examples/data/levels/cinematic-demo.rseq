@@ -1,0 +1,77 @@
+# cinematic-demo.rseq - nine seconds in cinematic-demo.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The first two camera cuts overlap from 3.5 to 4.5: rendered to film that
+# is a blend (a running game cuts at 3.5).
+type: sequence
+version: 1
+name: cinematic-demo
+length: 9
+fps: 24
+bindings:
+  - guid: 7b000000-0000-4000-8000-000000000003
+    name: Ring
+  - guid: 7b000000-0000-4000-8000-000000000030
+    name: DollyCam
+  - guid: 7b000000-0000-4000-8000-000000000031
+    name: OrbitCam
+  - guid: 7b000000-0000-4000-8000-000000000032
+    name: VertigoCam
+tracks:
+  - kind: camera-cut
+    name: Cuts
+    sections:
+      - start: 0
+        duration: 4.5
+        camera: 7b000000-0000-4000-8000-000000000030
+      - start: 3.5
+        duration: 2.5
+        camera: 7b000000-0000-4000-8000-000000000031
+      - start: 6
+        camera: 7b000000-0000-4000-8000-000000000032
+  - kind: transform
+    name: Ring turns
+    binding: 7b000000-0000-4000-8000-000000000003
+    channels:
+      rotation.y:
+        - {time: 0, value: 0, tangent: linear}
+        - {time: 9, value: 9, tangent: linear}
+  - kind: transform
+    name: Crystal turns
+    binding: 7b000000-0000-4000-8000-000000000004
+    channels:
+      rotation.y:
+        - {time: 0, value: 0, tangent: linear}
+        - {time: 9, value: -14, tangent: linear}
+  - kind: property
+    name: Dolly
+    binding: 7b000000-0000-4000-8000-000000000030
+    component: LrgDollyRig
+    property: progress
+    keys:
+      - {time: 0, value: 0}
+      - {time: 4.5, value: 1}
+  - kind: property
+    name: Focus pull
+    binding: 7b000000-0000-4000-8000-000000000030
+    component: LrgFocusRig
+    property: pull
+    keys:
+      - {time: 1.2, value: 0}
+      - {time: 2.6, value: 1}
+  - kind: transform
+    name: Vertigo back
+    binding: 7b000000-0000-4000-8000-000000000032
+    channels:
+      location.z:
+        - {time: 6, value: 4.5}
+        - {time: 9, value: 22}
+  - kind: audio
+    name: Hum
+    binding: 7b000000-0000-4000-8000-000000000003
+    sections:
+      - start: 0.5
+        sound: assets/hum.wav
+        volume: 0.6

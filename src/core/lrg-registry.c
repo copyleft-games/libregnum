@@ -59,6 +59,8 @@
 #include "../world3d/components/lrg-lod-component.h"
 #include "../world3d/components/lrg-reflection-probe-component.h"
 #include "../world3d/components/lrg-sequence-component.h"
+#include "../cinematic/lrg-physical-camera.h"
+#include "../cinematic/lrg-camera-rigs.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/components/lrg-collider-component3d.h"
 #include "../world3d/components/lrg-joint-component.h"
@@ -531,6 +533,14 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "lod",                       lrg_lod_component_get_type },
     { "reflection-probe",          lrg_reflection_probe_component_get_type },
     { "sequence",                  lrg_sequence_component_get_type },
+    { "physical-camera",           lrg_physical_camera_get_type },
+    { "dolly-rig",                 lrg_dolly_rig_get_type },
+    { "crane-rig",                 lrg_crane_rig_get_type },
+    { "orbit-rig",                 lrg_orbit_rig_get_type },
+    { "framing-rig",               lrg_framing_rig_get_type },
+    { "focus-rig",                 lrg_focus_rig_get_type },
+    { "dolly-zoom-rig",            lrg_dolly_zoom_rig_get_type },
+    { "handheld-rig",              lrg_handheld_rig_get_type },
     /* physics components (0.9.0 M5): "3d" because the 2D names are taken */
     { "rigid-body3d",              lrg_rigid_body_component_get_type },
     { "collider3d",                lrg_collider_component3d_get_type },

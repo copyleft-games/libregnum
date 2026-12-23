@@ -105,6 +105,7 @@ libregnum/
 │   ├── analytics/            # Analytics, AnalyticsEvent, Consent, AnalyticsBackend
 │   ├── achievement/          # Achievement, AchievementProgress, AchievementManager, Notification
 │   ├── photomode/            # Screenshot, PhotoCameraController, PhotoMode
+│   ├── cinematic/            # PhysicalCamera, camera rigs, CameraShot, FrameRenderer interface, CinematicRenderer (sequence to film)
 │   ├── demo/                 # DemoGatable interface, DemoManager
 │   ├── vr/                   # VRService interface, VRStub, VRComfort
 │   │

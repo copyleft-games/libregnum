@@ -832,6 +832,14 @@ PUBLIC_HEADERS := \
 	src/reel/lrg-reel-gif-exporter.h \
 	src/reel/lrg-reel-seq-exporter.h \
 	src/reel/lrg-reel-video-exporter.h \
+	src/cinematic/lrg-physical-camera.h \
+	src/cinematic/lrg-camera-shot.h \
+	src/cinematic/lrg-camera-path.h \
+	src/cinematic/lrg-camera-rig.h \
+	src/cinematic/lrg-camera-rigs.h \
+	src/cinematic/lrg-frame-renderer.h \
+	src/cinematic/lrg-world3d-frame-renderer.h \
+	src/cinematic/lrg-cinematic-renderer.h \
 	src/reel/lrg-reel-transition.h \
 	src/reel/lrg-reel-fade-transition.h \
 	src/reel/lrg-reel-wipe-transition.h \
@@ -1823,6 +1831,14 @@ SOURCES := \
 	src/reel/lrg-reel-gif-exporter.c \
 	src/reel/lrg-reel-seq-exporter.c \
 	src/reel/lrg-reel-video-exporter.c \
+	src/cinematic/lrg-physical-camera.c \
+	src/cinematic/lrg-camera-shot.c \
+	src/cinematic/lrg-camera-path.c \
+	src/cinematic/lrg-camera-rig.c \
+	src/cinematic/lrg-camera-rigs.c \
+	src/cinematic/lrg-frame-renderer.c \
+	src/cinematic/lrg-world3d-frame-renderer.c \
+	src/cinematic/lrg-cinematic-renderer.c \
 	src/reel/lrg-reel-transition.c \
 	src/reel/lrg-reel-fade-transition.c \
 	src/reel/lrg-reel-wipe-transition.c \
@@ -3416,6 +3432,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
+	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:
