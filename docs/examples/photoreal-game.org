@@ -71,6 +71,7 @@ Keys: W A S D walk and drive, the mouse looks, E gets in and out, the left butto
 |--------+---------|
 | =--demo DIR= | plays by itself with the same controls and saves frames; =--from=, =--to=, =--every= choose which |
 | =--photo S= | takes a path traced photo at that second of the demo; =--samples= paths per pixel |
+| =--bench S= | measures every quality, or those of =--quality= between bars, at that second of the demo and exits; =--demo DIR= keeps a picture of each |
 | =-q=, =--quality= | overrules the level: a level's name or YAML |
 | =-s=, =--size= | lines of the picture |
 

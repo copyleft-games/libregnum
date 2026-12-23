@@ -6,3 +6,4 @@
 # 
 shape: car-glass.shape.yaml
 cell-size: 0.02
+simplify: 0.0006

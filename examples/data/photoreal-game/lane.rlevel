@@ -16,7 +16,7 @@ environment:
   ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
   fog: {enabled: true, type: exponential, color: [0.66, 0.68, 0.70, 0.75], density: 0.0045}
   # this is all it takes; lrg_world3d_renderer_set_quality() overrules it
-  render_quality: {level: photoreal, exposure_compensation: 0.2}
+  render_quality: {level: photoreal, exposure_compensation: 0.2, dynamic_resolution: true, min_render_scale: 0.6}
 nodes:
   # evening.backdrop.yaml gives it its direction and colour
   - name: Sun
@@ -145,19 +145,19 @@ nodes:
     transform: {location: [-21, -0.38, 6.55]}
     visual: {kind: mesh_asset, asset: verge.mesh.yaml, material: field.rmat}
     components:
-      - {type: groom3d, props: {groom: grass.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+      - {type: groom3d, props: {groom: grass.rgroom, tint-skin: true, cast-shadows: false, card-distance: 60, simple-distance: 200}}
   - name: Verge east
     guid: 9e000000-0000-4000-8000-000000000020
     transform: {location: [43.5, -0.38, 6.55]}
     visual: {kind: mesh_asset, asset: verge.mesh.yaml, material: field.rmat}
     components:
-      - {type: groom3d, props: {groom: grass.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+      - {type: groom3d, props: {groom: grass.rgroom, tint-skin: true, cast-shadows: false, card-distance: 60, simple-distance: 200}}
   - name: Verge north
     guid: 9e000000-0000-4000-8000-000000000021
     transform: {location: [2, -0.38, -6.55]}
     visual: {kind: mesh_asset, asset: verge.mesh.yaml, material: field.rmat}
     components:
-      - {type: groom3d, props: {groom: grass.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+      - {type: groom3d, props: {groom: grass.rgroom, tint-skin: true, cast-shadows: false, card-distance: 60, simple-distance: 200}}
   # --- the far side of the road
   - name: Wall 1
     guid: 9e000000-0000-4000-8000-000000000022
@@ -212,43 +212,43 @@ nodes:
     transform: {location: [-11, 0.9, -8.6]}
     visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
     components:
-      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 30}}
   - name: Hedge 2
     guid: 9e000000-0000-4000-8000-00000000002f
     transform: {location: [-2.2, 0.9, -8.6]}
     visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
     components:
-      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 30}}
   - name: Hedge 3
     guid: 9e000000-0000-4000-8000-000000000030
     transform: {location: [6.6, 0.9, -8.6]}
     visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
     components:
-      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 30}}
   - name: Hedge 4
     guid: 9e000000-0000-4000-8000-000000000031
     transform: {location: [-32, 0.9, 19.5]}
     visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
     components:
-      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 30}}
   - name: Hedge 5
     guid: 9e000000-0000-4000-8000-000000000032
     transform: {location: [-23.2, 0.9, 19.5]}
     visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
     components:
-      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 30}}
   - name: Hedge 6
     guid: 9e000000-0000-4000-8000-000000000033
     transform: {location: [-14.4, 0.9, 19.5]}
     visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
     components:
-      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 30}}
   - name: Hedge 7
     guid: 9e000000-0000-4000-8000-000000000034
     transform: {location: [-5.6, 0.9, 19.5]}
     visual: {kind: mesh_asset, asset: hedge.mesh.yaml, material: field.rmat}
     components:
-      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 200}}
+      - {type: groom3d, props: {groom: leaves.rgroom, tint-skin: true, card-distance: 60, simple-distance: 30}}
   # --- the workshop
   - name: Workshop wall 1
     guid: 9e000000-0000-4000-8000-000000000035

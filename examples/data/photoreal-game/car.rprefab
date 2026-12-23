@@ -33,32 +33,32 @@ nodes:
       - name: Wheel 1
         guid: 9e000000-0000-4000-8000-000000000110
         transform: {location: [1.18, 0.325, 0.7]}
-        visual: {kind: mesh_asset, asset: tyre.shape.yaml, material: trim.rmat}
+        visual: {kind: mesh_asset, asset: tyre.mesh.yaml, material: trim.rmat}
         children:
           - name: Rim
             guid: 9e000000-0000-4000-8000-000000000111
-            visual: {kind: mesh_asset, asset: rim.shape.yaml, material: alloy.rmat}
+            visual: {kind: mesh_asset, asset: rim.mesh.yaml, material: alloy.rmat}
       - name: Wheel 2
         guid: 9e000000-0000-4000-8000-000000000114
         transform: {location: [1.18, 0.325, -0.7]}
-        visual: {kind: mesh_asset, asset: tyre.shape.yaml, material: trim.rmat}
+        visual: {kind: mesh_asset, asset: tyre.mesh.yaml, material: trim.rmat}
         children:
           - name: Rim
             guid: 9e000000-0000-4000-8000-000000000115
-            visual: {kind: mesh_asset, asset: rim.shape.yaml, material: alloy.rmat}
+            visual: {kind: mesh_asset, asset: rim.mesh.yaml, material: alloy.rmat}
       - name: Wheel 3
         guid: 9e000000-0000-4000-8000-000000000118
         transform: {location: [-1.18, 0.325, 0.7]}
-        visual: {kind: mesh_asset, asset: tyre.shape.yaml, material: trim.rmat}
+        visual: {kind: mesh_asset, asset: tyre.mesh.yaml, material: trim.rmat}
         children:
           - name: Rim
             guid: 9e000000-0000-4000-8000-000000000119
-            visual: {kind: mesh_asset, asset: rim.shape.yaml, material: alloy.rmat}
+            visual: {kind: mesh_asset, asset: rim.mesh.yaml, material: alloy.rmat}
       - name: Wheel 4
         guid: 9e000000-0000-4000-8000-00000000011c
         transform: {location: [-1.18, 0.325, -0.7]}
-        visual: {kind: mesh_asset, asset: tyre.shape.yaml, material: trim.rmat}
+        visual: {kind: mesh_asset, asset: tyre.mesh.yaml, material: trim.rmat}
         children:
           - name: Rim
             guid: 9e000000-0000-4000-8000-00000000011d
-            visual: {kind: mesh_asset, asset: rim.shape.yaml, material: alloy.rmat}
+            visual: {kind: mesh_asset, asset: rim.mesh.yaml, material: alloy.rmat}

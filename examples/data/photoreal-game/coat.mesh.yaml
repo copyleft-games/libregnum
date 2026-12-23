@@ -6,3 +6,4 @@
 # 
 shape: coat.shape.yaml
 cell-size: 0.013
+simplify: 0.0006
