@@ -170,8 +170,8 @@ void lrg_gltf_writer_add_instance (LrgGltfWriter *self,
  * @entity: an entity
  * @detail: how finely grooms are written
  *
- * Adds what an entity and its visible children draw, placed relative to
- * @entity: mesh renderers (a mesh from code, a built-in shape or a loaded
+ * Adds what an entity and its visible children draw, placed relative to that
+ * entity: mesh renderers (a mesh from code, a built-in shape or a loaded
  * model) with their slot materials, and every layer of a groom with its
  * material.  The cards of %LRG_GROOM_DETAIL_CARD get their texture, also
  * without a window.  %LRG_GROOM_DETAIL_FULL makes very large files.
