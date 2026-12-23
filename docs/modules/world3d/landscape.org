@@ -145,11 +145,14 @@ All of it takes part in the depth prepass, ambient occlusion, soft shadows, refl
 | =lrg_landscape_component_height_at (self, x, z, &y)= | The ground at a place of the world, to stand on |
 | =lrg_landscape_component_get_n_plants (self)= | How many plants there are |
 | =lrg_landscape_component_get_drawn (self, &near, &far, &triangles)= | What the last picture needed |
+| =lrg_landscape_component_new (path)= | From code |
 | =lrg_landscape_new_from_file()=, =lrg_landscape_new_from_data()=, =lrg_landscape_save_to_file()= | The document |
 | =lrg_landscape_add_ground()=, =lrg_landscape_add_line()=, =lrg_landscape_add_plant()= | A document from code |
 | =lrg_landscape_make_heights()= | The heights alone, for instance for a collision shape |
 | =lrg_tree_new()=, =lrg_tree_new_from_file()=, =lrg_tree_new_from_data()=, =lrg_tree_save_to_file()= | A tree's settings |
 | =lrg_tree_get_n_variants()=, =lrg_tree_build()=, =lrg_tree_bake_texture()= | The tree |
+
+Enumerations: =LrgLandscapeGroundKind= (=lrg_landscape_ground_kind_get_type()=), =LrgLandscapeLineKind= (=lrg_landscape_line_kind_get_type()=), =LrgLandscapePlace= (=lrg_landscape_place_get_type()=), =LrgTreeSpecies= (=lrg_tree_species_get_type()=).
 
 ** Limits
 :PROPERTIES:

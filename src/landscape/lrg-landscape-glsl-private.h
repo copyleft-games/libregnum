@@ -100,27 +100,32 @@ static const gchar land_ground_fragment[] =
      * that no stone is seen again. */
     "void land_layer(int k, vec2 w, vec2 dx, vec2 dy, float patch0, out vec4 a, out vec4 d) {\n"
     "    float s = 1.0 / landScale[k];\n"
-    "    a = textureGrad(landColors, vec3(w * s, float(k)), dx * s, dy * s);\n"
-    "    d = textureGrad(landDetails, vec3(w * s, float(k)), dx * s, dy * s);\n"
+    "    a = vec4(0.0); d = vec4(0.0);\n"
+    "    if (patch0 < 0.99) {\n"
+    "        a = textureGrad(landColors, vec3(w * s, float(k)), dx * s, dy * s);\n"
+    "        d = textureGrad(landDetails, vec3(w * s, float(k)), dx * s, dy * s);\n"
+    "    }\n"
+    "    if (patch0 > 0.01) {\n"
     /* stones may be turned, but not made larger */
-    "    mat2 m = (k == 3 || k == 5 ? mat2(0.64, 0.48, -0.48, 0.64) : mat2(0.248, 0.186, -0.186, 0.248)) * s;\n"
-    "    vec4 a2 = textureGrad(landColors, vec3(m * w, float(k)), m * dx, m * dy);\n"
-    "    vec4 d2 = textureGrad(landDetails, vec3(m * w, float(k)), m * dx, m * dy);\n"
-    "    d2.xy = mat2(0.8, -0.6, 0.6, 0.8) * (d2.xy - 0.5) + 0.5;\n"
-    "    a = mix(a, a2, patch0);\n"
-    "    d = mix(d, d2, patch0);\n"
+    "        mat2 m = (k == 3 || k == 5 ? mat2(0.64, 0.48, -0.48, 0.64) : mat2(0.248, 0.186, -0.186, 0.248)) * s;\n"
+    "        vec4 a2 = textureGrad(landColors, vec3(m * w, float(k)), m * dx, m * dy);\n"
+    "        vec4 d2 = textureGrad(landDetails, vec3(m * w, float(k)), m * dx, m * dy);\n"
+    "        d2.xy = mat2(0.8, -0.6, 0.6, 0.8) * (d2.xy - 0.5) + 0.5;\n"
+    "        a = mix(a, a2, patch0);\n"
+    "        d = mix(d, d2, patch0);\n"
+    "    }\n"
     "}\n"
     /* the edges between the cells of a shaken grid */
     "float land_cracks(vec2 v, float px) {\n"
     "    ivec2 c = ivec2(floor(v)) + 64;\n"
-    "    vec2 f = fract(v), nearest = vec2(0.0);\n"
+    "    vec2 f = fract(v);\n"
     "    float best = 9.0, second = 9.0;\n"
     "    for (int j = -1; j <= 1; j++)\n"
     "        for (int i = -1; i <= 1; i++) {\n"
     "            uint h = lrg_cloud_hash(c + ivec2(i, j));\n"
     "            vec2 o = vec2(float(i), float(j)) + vec2(float(h & 255u), float((h >> 8u) & 255u)) / 255.0 - f;\n"
     "            float d = dot(o, o);\n"
-    "            if (d < best) { second = best; best = d; nearest = o; }\n"
+    "            if (d < best) { second = best; best = d; }\n"
     "            else if (d < second) second = d;\n"
     "        }\n"
     "    float e = sqrt(second) - sqrt(best);\n"
@@ -175,8 +180,8 @@ static const gchar land_ground_fragment[] =
     "        if (v > a0) { a1 = a0; second = first; a0 = v; first = i; }\n"
     "        else if (v > a1) { a1 = v; second = i; }\n"
     "    }\n"
-    "    float patch0 = smoothstep(0.35, 0.65, n2 * 0.6 + n3 * 0.4) * 0.85;\n"
-    "    patch0 = max(patch0, smoothstep(20.0, 120.0, away) * 0.6);\n"
+    "    float patch0 = smoothstep(0.40, 0.60, n2 * 0.6 + n3 * 0.4);\n"
+    "    patch0 = max(patch0, smoothstep(25.0, 70.0, away));\n"
     "    vec4 c, d;\n"
     "    land_layer(first, w, dx, dy, patch0, c, d);\n"
     "    float grown = first < 3 ? 1.0 : 0.0;\n"
@@ -348,7 +353,7 @@ static const gchar land_ground_fragment[] =
     "    grown *= smoothstep(0.15, 0.7, bank) * smoothstep(0.12, 0.42, path / max(landLines.w, 0.01) + 0.1 * r.z);\n" \
     "    grown *= (1.0 - smoothstep(0.35, 0.75, splat.g)) * (1.0 - smoothstep(0.2, 0.5, splat.b)) * (1.0 - smoothstep(0.3, 0.6, splat.a));\n" \
     "    grown *= smoothstep(grassRing.x, grassRing.y, away) * (1.0 - smoothstep(grassRing.z, grassRing.w, away));\n" \
-    "    bool gone = r.w * 0.96 > grassForm.z * min(0.35 + tall, 1.0) || grown < 0.05;\n" \
+    "    bool gone = r.w * 0.96 > grassForm.z * min(0.55 + tall, 1.0) || grown < 0.05;\n" \
     "    float yaw = r.z * 6.2831853;\n" \
     "    mat2 turn = mat2(cos(yaw), sin(yaw), -sin(yaw), cos(yaw));\n" \
     "    vec2 w = c + turn * vertexTexCoord * grassPatch.z * 1.7;\n" \
@@ -464,7 +469,7 @@ static const gchar land_grass_fragment[] =
     "    vec2 dx = dFdx(uv * size), dy = dFdy(uv * size);\n" \
     "    float lod = max(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0);\n" \
     "    leaf = mix(0.5, land_leaf(uv * size, lod), smoothstep(1.0, 3.0, lod));\n" \
-    "    return texture(map, uv).a * (1.0 + 0.05 * min(lod, 6.0)) < plantCut + 0.7 * (leaf - 0.5);\n" \
+    "    return texture(map, uv).a < mix(plantCut, 0.30, smoothstep(1.5, 4.5, lod)) + 0.45 * (leaf - 0.5);\n" \
     "}\n"
 
 static const gchar land_plant_fragment[] =

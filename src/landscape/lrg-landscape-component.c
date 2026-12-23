@@ -72,6 +72,7 @@ typedef struct
 	void (*generate_mipmap) (guint target);
 	void (*copy_tex_3d) (guint target, gint level, gint x, gint y, gint z, gint from_x, gint from_y, gint w, gint h);
 	void (*buffer_data) (guint target, gssize size, gconstpointer data, guint usage);
+	void (*get_uniform) (guint program, gint location, gfloat *out);
 } LandGl;
 
 static LandGl gl;
@@ -112,7 +113,8 @@ resolve_gl (void)
 	gl.generate_mipmap = (void (*) (guint)) rlGetProcAddress ("glGenerateMipmap");
 	gl.copy_tex_3d = (void (*) (guint, gint, gint, gint, gint, gint, gint, gint, gint)) rlGetProcAddress ("glCopyTexSubImage3D");
 	gl.buffer_data = (void (*) (guint, gssize, gconstpointer, guint)) rlGetProcAddress ("glBufferData");
-	gl.ready = gl.gen_textures != NULL && gl.bind_texture != NULL && gl.tex_image_2d != NULL && gl.tex_image_3d != NULL &&
+	gl.get_uniform = (void (*) (guint, gint, gfloat *)) rlGetProcAddress ("glGetUniformfv");
+	gl.ready = gl.get_uniform != NULL && gl.gen_textures != NULL && gl.bind_texture != NULL && gl.tex_image_2d != NULL && gl.tex_image_3d != NULL &&
 	           gl.tex_parameter != NULL && gl.tex_parameter_f != NULL && gl.generate_mipmap != NULL && gl.copy_tex_3d != NULL &&
 	           gl.buffer_data != NULL;
 	return gl.ready;
@@ -172,7 +174,7 @@ new_array (guint         width,
 	if (pixels != NULL)
 	{
 		gl.generate_mipmap (GL_TEXTURE_2D_ARRAY);
-		gl.tex_parameter_f (GL_TEXTURE_2D_ARRAY, GL_TEXTURE_ANISOTROPY, 8.0f);
+		gl.tex_parameter_f (GL_TEXTURE_2D_ARRAY, GL_TEXTURE_ANISOTROPY, 4.0f);
 	}
 	gl.bind_texture (GL_TEXTURE_2D_ARRAY, 0);
 	return id;
@@ -186,7 +188,7 @@ typedef enum
 {
 	U_MVP, U_VIEW, U_PASS, U_LIGHT, U_ORIGIN, U_EYE, U_TIME, U_GRID, U_LINES, U_SCALE, U_WET, U_GRASS,
 	U_PATCH, U_RING, U_FORM, U_GRASS_WIND, U_GRASS_COLOR,
-	U_PLANT_WIND, U_CUT, U_MORPH, U_BUMP, U_IMPOSTOR_FORM, U_FACE, U_THIN,
+	U_PLANT_WIND, U_CUT, U_MORPH, U_BUMP, U_IMPOSTOR_FORM, U_FACE, U_THIN, U_SOFT,
 	U_HEIGHTS, U_FINE, U_MAP, U_SPLAT, U_TINT, U_ROAD, U_COLORS, U_DETAILS,
 	U_PLANT_COLORS, U_PLANT_NORMALS, U_IMPOSTOR_COLORS, U_IMPOSTOR_NORMALS,
 	N_UNIFORMS
@@ -203,7 +205,7 @@ static const struct
 	{ "mvp", 0 }, { "landView", 0 }, { "landPass", 0 }, { "landLight", 0 }, { "landOrigin", 0 }, { "landEye", 0 }, { "landTime", 0 },
 	{ "landGrid", 0 }, { "landLines", 0 }, { "landScale", 0 }, { "landWet", 0 }, { "landGrass", 0 },
 	{ "grassPatch", 0 }, { "grassRing", 0 }, { "grassForm", 0 }, { "grassWind", 0 }, { "grassColor", 0 },
-	{ "plantWind", 0 }, { "plantCut", 0 }, { "plantMorph", 0 }, { "plantBump", 0 }, { "impostorForm", 0 }, { "impostorFace", 0 }, { "lrgTranslucency", 0 },
+	{ "plantWind", 0 }, { "plantCut", 0 }, { "plantMorph", 0 }, { "plantBump", 0 }, { "impostorForm", 0 }, { "impostorFace", 0 }, { "lrgTranslucency", 0 }, { "shadowSoft", 0 },
 	{ "landHeights", 1 }, { "landFine", 2 }, { "landMap", 4 }, { "landSplat", 5 }, { "landTint", 6 }, { "landRoad", 7 },
 	{ "landColors", 8 }, { "landDetails", 9 },
 	{ "plantColors", 1 }, { "plantNormals", 2 }, { "impostorColors", 8 }, { "impostorNormals", 9 }
@@ -320,6 +322,15 @@ typedef struct
 	gfloat     size;             /* the larger of height and width */
 } Tree;
 
+/* A plant of the document as it is chosen every frame. */
+typedef struct
+{
+	guint         tree;          /* G_MAXUINT: nothing is drawn */
+	gboolean      row;
+	gboolean      shadows;
+	LandInstance *instances;     /* as the land has them, with the layer of their impostor */
+} Plant;
+
 /* What one draw call draws of the buffer of instances. */
 typedef struct
 {
@@ -383,7 +394,7 @@ struct _LrgLandscapeComponent
 	guint          stream;           /* the buffer of instances */
 	Tree          *trees;
 	guint          n_trees;
-	guint         *tree_of;          /* per plant */
+	Plant         *plants;           /* as in the land */
 	guint          n_layers;
 	gfloat         forms[MAX_LAYERS][4];
 	guint          impostor_colors, impostor_normals;
@@ -609,8 +620,8 @@ upload_tuft (LrgLandscapeComponent *self,
 			{
 				gfloat v[STRIDE] = { 0.0f };
 
-				v[0] = (i == 0 || i == 3 ? -1.0f : 1.0f) * (ring == 0 ? 1.1f : 1.4f);
-				v[1] = i < 2 ? 0.92f : 1.0f;
+				v[0] = (i == 0 || i == 3 ? -1.0f : 1.0f) * (ring == 0 ? 0.75f : 1.0f);
+				v[1] = i < 2 ? 0.95f : 1.0f;
 				v[3] = root[0];
 				v[4] = root[1];
 				v[5] = cosf (heading);
@@ -713,7 +724,7 @@ static const gchar bake_fragment[] =
 	"out vec4 finalColor;\n"
 	"void main() {\n"
 	"    vec4 c = texture(bakeColors, fragTexCoord);\n"
-	"    if (c.a < 0.4) discard;\n"
+	"    if (c.a < 0.26) discard;\n"
 	"    vec3 color = pow(pow(c.rgb, vec3(2.2)) * fragColor.rgb, vec3(1.0 / 2.2));\n"
 	"    finalColor = bakeNormals != 0 ? vec4(normalize(fragNormal) * 0.5 + 0.5, 1.0) : vec4(color, 1.0);\n"
 	"}\n";
@@ -815,14 +826,14 @@ load_trees (LrgLandscapeComponent *self)
 	guint       i, k, v, d;
 
 	self->trees = g_new0 (Tree, MAX (n, 1));
-	self->tree_of = g_new (guint, MAX (n, 1));
+	self->plants = g_new0 (Plant, MAX (n, 1));
 	for (i = 0; i < n; i++)
 	{
 		g_autoptr(GError)     error = NULL;
 		g_autoptr(TreeModel)  model = _lrg_landscape_load_plant (self->document, i, &error);
 		Tree                 *tree;
 
-		self->tree_of[i] = G_MAXUINT;
+		self->plants[i].tree = G_MAXUINT;
 		if (model == NULL)
 		{
 			g_warning ("landscape3d: plant %u: %s", i, error != NULL ? error->message : "not made");
@@ -831,7 +842,7 @@ load_trees (LrgLandscapeComponent *self)
 		for (k = 0; k < self->n_trees; k++)
 			if (strcmp (self->trees[k].model->name, model->name) == 0)
 				break;
-		self->tree_of[i] = k;
+		self->plants[i].tree = k;
 		if (k < self->n_trees)
 			continue;
 		tree = &self->trees[self->n_trees++];
@@ -862,6 +873,27 @@ load_trees (LrgLandscapeComponent *self)
 			else
 				g_warning ("landscape3d: more than %d kinds of tree", MAX_LAYERS);
 			tree->size = MAX (tree->size, MAX (high[1] - low[1], 2.0f * wide));
+		}
+	}
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(LrgLandscapePlant)  kind = (LrgLandscapePlant *) g_list_model_get_item (G_LIST_MODEL (self->document->plants), i);
+		const LandPlant              *from = &self->land->plants[i];
+		Plant                        *plant = &self->plants[i];
+		const Tree                   *tree;
+
+		if (plant->tree == G_MAXUINT)
+			continue;
+		tree = &self->trees[plant->tree];
+		plant->row = kind->follow_slope;
+		plant->shadows = kind->cast_shadows;
+		plant->instances = (LandInstance *) g_memdup2 (from->instances, (gsize) MAX (from->n, 1) * sizeof (LandInstance));
+		for (k = 0; k < from->n; k++)
+		{
+			LandInstance *one = &plant->instances[k];
+
+			one->code = (gfloat) MIN (tree->layer + (guint) one->code % tree->model->n_variants, MAX_LAYERS - 1u) +
+			            (one->code - floorf (one->code));
 		}
 	}
 	self->buckets = g_new0 (GArray *, MAX (N_BUCKETS (self), 1));
@@ -997,7 +1029,9 @@ release_gpu (LrgLandscapeComponent *self)
 	for (i = 0; i < self->n_trees; i++)
 		_lrg_tree_model_unref (self->trees[i].model);
 	g_clear_pointer (&self->trees, g_free);
-	g_clear_pointer (&self->tree_of, g_free);
+	for (i = 0; self->plants != NULL && i < self->land->n_plants; i++)
+		g_free (self->plants[i].instances);
+	g_clear_pointer (&self->plants, g_free);
 	memset (self->programs, 0, sizeof self->programs);
 	self->n_trees = self->n_layers = 0;
 	self->heights = self->fine = self->map = self->splat = self->tint = self->road = self->colors = self->details = 0;
@@ -1188,9 +1222,9 @@ choose_plants (Choice *c)
 
 	for (s = 0; s < land->squares * land->squares; s++)
 	{
-		const gfloat x = (gfloat) (s % land->squares) * LAND_SQUARE - land->half;
-		const gfloat z = (gfloat) (s / land->squares) * LAND_SQUARE - land->half;
-		const gfloat away = square_distance (c, x, z, LAND_SQUARE);
+		const gfloat   x = (gfloat) (s % land->squares) * LAND_SQUARE - land->half;
+		const gfloat   z = (gfloat) (s / land->squares) * LAND_SQUARE - land->half;
+		const gfloat   away = square_distance (c, x, z, LAND_SQUARE);
 		const gboolean seen = is_seen (c, x - 12.0f, z - 12.0f, x + LAND_SQUARE + 12.0f, z + LAND_SQUARE + 12.0f, land->low - 2.0f,
 		                               land->high + 30.0f);
 
@@ -1198,36 +1232,37 @@ choose_plants (Choice *c)
 			continue;
 		for (k = 0; k < land->n_plants; k++)
 		{
-			const LandPlant    *plant = &land->plants[k];
-			const LandInstance *from = plant->instances + plant->first[s];
-			const guint         n = plant->first[s + 1] - plant->first[s];
+			const Plant        *plant = &self->plants[k];
+			const guint32      *first = land->plants[k].first;
+			const guint         n = first[s + 1] - first[s];
+			const LandInstance *from;
 			const Tree         *tree;
-			LrgLandscapePlant  *kind;
 			gfloat              ends[LRG_TREE_N_DETAILS];
 
-			if (n == 0 || self->tree_of[k] == G_MAXUINT)
+			if (n == 0 || plant->tree == G_MAXUINT)
 				continue;
-			tree = &self->trees[self->tree_of[k]];
-			kind = (LrgLandscapePlant *) g_list_model_get_item (G_LIST_MODEL (self->document->plants), k);
-			detail_ends (self, tree, kind->follow_slope, ends);
+			tree = &self->trees[plant->tree];
 			/* less than a pixel or two */
 			if (away > 700.0f * tree->size)
+				continue;
+			from = plant->instances + first[s];
+			detail_ends (self, tree, plant->row, ends);
+			if (away > ends[2] * (1.0f + FADE_BAND) && away > shadows + 2.0f * tree->size)
 			{
-				g_object_unref (kind);
+				g_array_append_vals (self->far, from, n);
 				continue;
 			}
 			for (i = 0; i < n; i++)
 			{
 				LandInstance one = from[i];
-				const guint  variant = (guint) one.code % tree->model->n_variants;
+				const guint  variant = (guint) one.code - tree->layer;
 				const gfloat d = hypotf (one.x - c->eye[0], one.z - c->eye[1]);
 				const gfloat r = tree->size * one.scale;
 				guint        detail;
 
-				one.code = (gfloat) (tree->layer + variant) + (one.code - floorf (one.code));
 				one.fade = 0.0f;
-				if (d < shadows + r && kind->cast_shadows)
-					g_array_append_val (self->buckets[BUCKET (self->tree_of[k], variant, LRG_TREE_N_DETAILS)], one);
+				if (d < shadows + r && plant->shadows)
+					g_array_append_val (self->buckets[BUCKET (plant->tree, variant, LRG_TREE_N_DETAILS)], one);
 				if (!seen || d > 700.0f * r)
 					continue;
 				if (d >= ends[2])
@@ -1246,10 +1281,9 @@ choose_plants (Choice *c)
 				/* how far it is on its way to the next detail */
 				one.fade = detail + 1 < LRG_TREE_N_DETAILS && ends[detail] < ends[2]
 					? groom_smooth (0.55f * ends[detail], ends[detail], d) : 0.0f;
-				g_array_append_val (self->buckets[BUCKET (self->tree_of[k], variant, detail)], one);
+				g_array_append_val (self->buckets[BUCKET (plant->tree, variant, detail)], one);
 				self->n_near++;
 			}
-			g_object_unref (kind);
 		}
 	}
 }
@@ -1352,6 +1386,17 @@ begin (LrgLandscapeComponent *self,
 		lrg_shader_asset_bind_lights (self->programs[kind].lit_asset, lrg_world3d_renderer_get_light_set (renderer));
 		lrg_material_reset_uniforms (p->id);
 		rlEnableShader (p->id);
+		/* the soft shadows of leaves and blades are noise among noise: fewer
+		 * samples do, and there are many layers of them */
+		if (p->loc[U_SOFT] >= 0)
+		{
+			static const gfloat most[N_KINDS] = { 14.0f, 6.0f, 7.0f, 4.0f };
+			gfloat              soft[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+			gl.get_uniform (p->id, p->loc[U_SOFT], soft);
+			soft[2] = MIN (soft[2], most[kind]);
+			set_vector (p, U_SOFT, soft, 4);
+		}
 	}
 	if (p->loc[U_MVP] >= 0)
 		rlSetUniformMatrix (p->loc[U_MVP], lrg_draw_cull_mul (rlGetMatrixProjection (), view));
@@ -1444,7 +1489,10 @@ draw_grass (const LrgRenderItem *item,
 	gfloat                 face[4];
 	guint                  i, ring = G_MAXUINT;
 
+	/* blades would only make the occlusion of the ground noisy, and they cost
+	 * more vertices than pixels */
 	if (!self->gpu || !LRG_IS_WORLD3D_RENDERER (pass_data) || self->patches->len == 0 ||
+	    _lrg_world3d_renderer_get_item_pass (LRG_WORLD3D_RENDERER (pass_data)) == LRG_WORLD3D_RENDER_PASS_PREPASS ||
 	    (p = begin (self, LRG_WORLD3D_RENDERER (pass_data), KIND_GRASS, face)) == NULL)
 		return;
 	bind_land (self);

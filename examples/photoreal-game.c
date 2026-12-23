@@ -81,6 +81,7 @@ typedef struct
 	LrgEntity3D         *camera;
 	LrgEntity3D         *block;
 	LrgEntity3D         *sign;
+	LrgLandscapeComponent *land;
 	Mover                alex, sam;
 	Mover                car, van, coupe;
 	gboolean             driving;
@@ -120,6 +121,17 @@ place (LrgEntity3D  *entity,
 
 	lrg_entity3d_set_position (entity, at);
 	lrg_entity3d_set_rotation_euler (entity, turn);
+}
+
+/* On the ground there, wherever that is. */
+static void
+stand (Game   *game,
+       gfloat *at)
+{
+	gfloat ground;
+
+	if (lrg_landscape_component_height_at (game->land, at[0], at[2], &ground))
+		at[1] = fabsf (ground) < 0.12f ? 0.0f : ground;   /* the yard, the lane and its camber are level */
 }
 
 static gfloat
@@ -226,6 +238,7 @@ drive (Game     *game,
 	lrg_entity3d_get_position (game->car.entity, at);
 	at[0] += cosf (h) * game->speed * delta;
 	at[2] -= sinf (h) * game->speed * delta;
+	stand (game, at);
 	place (game->car.entity, at, h);
 	place (game->alex.entity, at, h);
 	game->yaw = turn_towards (game->yaw, h, MIN (2.5f * delta, 1.0f));
@@ -245,6 +258,7 @@ walk (Game     *game,
 	lrg_entity3d_get_position (game->alex.entity, at);
 	at[0] += dx * 2.4f * delta;
 	at[2] += dz * 2.4f * delta;
+	stand (game, at);
 	place (game->alex.entity, at, turn_towards (heading_of (game->alex.entity), atan2f (-dz, dx), MIN (9.0f * delta, 1.0f)));
 }
 
@@ -312,7 +326,7 @@ follow (Game     *game,
 		target[1] = p[1] + high;
 		target[2] = p[2] + c * aside - s * 2.0f;
 		want[0] = p[0] + s * aside - c * flat;
-		want[1] = MAX (p[1] + high + back * sinf (game->pitch), 0.3f);
+		want[1] = MAX (p[1] + high + back * sinf (game->pitch), p[1] + 0.3f);
 		want[2] = p[2] + c * aside + s * flat;
 	}
 	lrg_entity3d_get_position (game->camera, eye);
@@ -345,8 +359,8 @@ run_street (Game   *game,
 
 		lrg_entity3d_get_position (traffic[i]->entity, at);
 		at[0] -= (9.0f + (gfloat) i) * delta;
-		if (at[0] < -90.0f)
-			at[0] += 180.0f;
+		if (at[0] < -140.0f)
+			at[0] += 280.0f;   /* behind the trees */
 		lrg_entity3d_set_position (traffic[i]->entity, at);
 	}
 	lrg_rigid_body_component_apply_force (sign, wind);
@@ -740,6 +754,8 @@ start (Game         *game,
 	paint (&game->sam, "Arm right", data, "cloth-sam.rmat");
 	lrg_entity3d_add_tag (game->car.entity, "player-car");
 	game->camera = lrg_world3d_find_by_name (game->world, "Camera");
+	game->land = LRG_LANDSCAPE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (game->world, "Land"),
+	                                                                   LRG_TYPE_LANDSCAPE_COMPONENT));
 	game->sign = lrg_world3d_find_by_name (game->world, "Sign");
 	game->block = lrg_world3d_find_by_name (game->world, "Block");
 	game->clay = LRG_SCULPT_COMPONENT (lrg_entity3d_get_component (game->block, LRG_TYPE_SCULPT_COMPONENT));

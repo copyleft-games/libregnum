@@ -21,6 +21,7 @@
 #include "../landscape/lrg-landscape-private.h"
 #include "../lighting/lrg-backdrop-private.h"
 #include "../lighting/lrg-environment.h"
+#include "../lrg-log.h"
 #include "../modelling/lrg-mesh-recipe.h"
 
 /* what takes longest starts first */
@@ -170,6 +171,7 @@ run_job (gpointer data,
 {
 	const Job *job = (const Job *) data;
 	Prepare   *p = (Prepare *) user_data;
+	gint64     start = g_get_monotonic_time ();
 
 	g_mutex_lock (&p->lock);
 	p->current = job;
@@ -200,6 +202,8 @@ run_job (gpointer data,
 	default:
 		break;
 	}
+	lrg_debug (LRG_LOG_DOMAIN_CORE, "prepared %s %s in %.2f s", job->path, job->skin != NULL ? job->skin : "",
+	           (gdouble) (g_get_monotonic_time () - start) / 1e6);
 	g_mutex_lock (&p->lock);
 	p->done++;
 	g_cond_signal (&p->changed);

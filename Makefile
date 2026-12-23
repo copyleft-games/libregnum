@@ -3495,7 +3495,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/world3d/lrg-entity3d.h src/world3d/lrg-world3d.h src/ecs/lrg-component.h \
 	src/world3d/lrg-render-quality.h src/world3d/lrg-world3d-renderer.h \
 	$(filter-out %-private.h,$(wildcard src/world3d/components/*.h)) \
-	src/core/lrg-asset-cache.h src/core/lrg-asset-meta.h src/core/lrg-pack-writer.h src/core/lrg-asset-manager.h \
+	src/core/lrg-asset-cache.h $(filter-out %-private.h,$(wildcard src/landscape/*.h)) src/core/lrg-asset-meta.h src/core/lrg-pack-writer.h src/core/lrg-asset-manager.h \
 	$(wildcard src/ai/*.h) \
 	src/graphics/lrg-light-set.h src/scene/lrg-material3d.h src/postprocess/lrg-post-processor.h src/postprocess/lrg-post-effect.h src/postprocess/effects/lrg-blur.h src/postprocess/effects/lrg-depth-of-field.h \
 	$(filter-out %-private.h,$(wildcard src/generate/*.h)) \

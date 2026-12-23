@@ -176,6 +176,7 @@ typedef LrgBdVec (*LrgBdSkyFunc) (LrgBdVec dir,
                                   gpointer user_data);
 
 LrgBdScene * _lrg_bd_scene_new    (LrgBackdropScenery  scenery,
+                                   gboolean            foreground,
                                    const LrgBdSky     *sky,
                                    LrgBdSkyFunc        behind,
                                    gpointer            user_data);

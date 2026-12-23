@@ -5,7 +5,8 @@
 #
 # A clearing evening sky over meadows; it also aims and tints the sun.
 sky: cloudy
-scenery: mountains
+scenery: meadow
+foreground: false
 time-of-day: 16.8
 sun-heading: 224.0
 seed: 11

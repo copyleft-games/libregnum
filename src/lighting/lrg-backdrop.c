@@ -101,6 +101,7 @@ struct _LrgBackdrop
 	gboolean           include_sun;
 	guint              samples;
 	guint              image_width;
+	gboolean           foreground;
 	gchar             *light;
 
 	/* the last sky: asking for the direction, colour and light of the sun
@@ -128,6 +129,7 @@ enum
 	PROP_INCLUDE_SUN,
 	PROP_SAMPLES,
 	PROP_IMAGE_WIDTH,
+	PROP_FOREGROUND,
 	PROP_LIGHT,
 	N_PROPS
 };
@@ -790,7 +792,7 @@ lrg_backdrop_render (LrgBackdrop *self,
 	render.behind = behind;
 	render.sky_data = lrg_hdr_image_get_data (behind, NULL);
 	lrg_parallel_rows (render.height, sky_row, &render);
-	scene = _lrg_bd_scene_new (self->scenery, sky, sky_behind, &render);
+	scene = _lrg_bd_scene_new (self->scenery, self->foreground, sky, sky_behind, &render);
 	render.scene = scene;
 	lrg_parallel_rows (render.height, scene_row, &render);
 	_lrg_bd_scene_free (scene);
@@ -875,6 +877,9 @@ lrg_backdrop_get_property (GObject    *object,
 	case PROP_IMAGE_WIDTH:
 		g_value_set_uint (value, self->image_width);
 		break;
+	case PROP_FOREGROUND:
+		g_value_set_boolean (value, self->foreground);
+		break;
 	case PROP_LIGHT:
 		g_value_set_string (value, self->light);
 		break;
@@ -929,6 +934,13 @@ lrg_backdrop_set_property (GObject      *object,
 		break;
 	case PROP_SAMPLES:
 		lrg_backdrop_set_samples (self, g_value_get_uint (value));
+		break;
+	case PROP_FOREGROUND:
+		if (self->foreground != g_value_get_boolean (value))
+		{
+			self->foreground = g_value_get_boolean (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
 		break;
 	case PROP_IMAGE_WIDTH:
 		if (self->image_width != g_value_get_uint (value))
@@ -1076,6 +1088,18 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 		"Width of the sky image of a file.",
 		16, 8192, 2048, flags);
 	/**
+	 * LrgBackdrop:foreground:
+	 *
+	 * Whether what is near is painted too: trees, hedges, the first hills.
+	 * Without it only what stands at the horizon remains, for a scene that has
+	 * land of its own (#LrgLandscapeComponent).
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_FOREGROUND] = g_param_spec_boolean ("foreground", "Foreground",
+		"Whether trees and hills nearby are painted.",
+		TRUE, flags);
+	/**
 	 * LrgBackdrop:light:
 	 *
 	 * The name of the light in a level that is the sun of this backdrop:
@@ -1092,6 +1116,7 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 static void
 lrg_backdrop_init (LrgBackdrop *self)
 {
+	self->foreground = TRUE;
 	g_mutex_init (&self->lock);
 	self->time_of_day = LRG_BACKDROP_AUTO;
 	self->cloud_cover = LRG_BACKDROP_AUTO;
