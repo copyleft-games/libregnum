@@ -113,7 +113,7 @@ Textured models look best with few colours: 8 to 12 turn a painted gradient into
 :PROPERTIES:
 :CUSTOM_ID: sprite-baker-motion
 :END:
-- =pixel-lock= measures how the body moves (the median over the vertices, which swinging limbs do not disturb) and shifts each frame by less than a pixel so that it moves in whole ones. A body that only bobs has identical pixels in every frame. It needs poses with the same vertices, which flipbooks do not have. Feet can be up to half a pixel from where they were.
+- =pixel-lock= measures how the body moves (the median over the vertices, which swinging limbs do not disturb) and shifts each frame by less than a pixel so that it moves in whole ones. A body that only bobs has identical pixels in every frame. It needs poses with the same vertices and triangles; flipbooks never have them, so they are neither locked nor kept in place. Feet can be up to half a pixel from where they were.
 - =in-place= takes steady travel out of clips that repeat. Clips that play once keep it.
 - =snap-details= moves submeshes up to about four pixels wide, such as eyes, to where they cover whole pixels.
 - =stabilize= removes bands that flip for one frame.
@@ -124,7 +124,7 @@ Parts that turn still change shape by a pixel here and there. Expect to retouch 
 :PROPERTIES:
 :CUSTOM_ID: sprite-baker-results
 :END:
-=lrg_sprite_baker_bake()= returns the sheet; =lrg_sprite_baker_get_image()= is its image. With =normal-map= set =lrg_sprite_baker_get_normal_image()= has the normals in the same layout (red right, green up, blue to the viewer, the outline turned outward), with =emissive-map= =lrg_sprite_baker_get_emissive_image()= the glowing pixels. =lrg_sprite_baker_save()= writes =NAME.png=, =NAME-normal.png=, =NAME-emissive.png= and the sheet. Save as =.rsprite= to keep the pivots; the YAML of =lrg_sprite_sheet_save_to_file()= has none. =columns= and =padding= lay the sheet out, by default with one animation per row when they all have the same length.
+=lrg_sprite_baker_bake()= returns the sheet; =lrg_sprite_baker_get_image()= is its image. With =normal-map= set =lrg_sprite_baker_get_normal_image()= has the normals in the same layout (red right, green up, blue to the viewer, the outline turned outward), with =emissive-map= =lrg_sprite_baker_get_emissive_image()= the glowing pixels. =lrg_sprite_baker_save()= writes =NAME.png=, =NAME-normal.png=, =NAME-emissive.png= and the sheet. Save as =.rsprite= to keep the pivots; the YAML of =lrg_sprite_sheet_save_to_file()= has none. =columns= and =padding= lay the sheet out, by default with one animation per row when they all have the same length and the sheet stays within 8192 pixels each way. The sheet names its image relative to its own folder.
 
 The =progress= signal and a =GCancellable= follow a long bake. =threads= limits the threads; the pixels do not depend on it. 64 frames of 64x64 of a 20 part model take about 0.3 s on four threads.
 
@@ -144,7 +144,8 @@ The =progress= signal and a =GCancellable= follow a long bake. =threads= limits 
 - See-through materials are drawn solid when their alpha is 0.1 or more, and not at all below.
 - Of an entity, terrain, particles, billboards, foliage, water and decals are left out; an =LrgAnimatorComponent3D= graph is not evaluated.
 - Files named by an entity's components have to be readable paths; the asset manager is not asked.
-- The bake blocks its thread.
+- The bake blocks its thread, and a =progress= handler or pose function cannot change the baker; only the =GCancellable= stops it.
+- A sheet has at most 8192x8192 pixels in all, padding included. The bake keeps about 60 bytes per pixel, 4 GiB for the largest.
 
 ** Tests
 :PROPERTIES:

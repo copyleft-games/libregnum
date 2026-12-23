@@ -525,6 +525,11 @@ gboolean lrg_sprite_baker_set_palette (LrgSpriteBaker  *self,
  * region's pivot is the pivot's pixel.  The same input gives the same pixels
  * whatever the number of threads.
  *
+ * The baker cannot be changed, nor bake again, from a "progress" handler or a
+ * pose function; use @cancellable to stop.  A sheet has at most 8192x8192
+ * pixels in all (%LRG_SPRITE_BAKER_ERROR_SIZE), which take about 4 GiB of
+ * memory to bake.
+ *
  * Returns: (transfer full) (nullable): the sheet, %NULL on error
  */
 LRG_AVAILABLE_IN_ALL
@@ -615,7 +620,8 @@ gfloat lrg_sprite_baker_get_layout (LrgSpriteBaker *self,
  *   to it as "NAME-normal.png" and "NAME-emissive.png"
  * @sheet_path: (type filename) (nullable): where the sheet goes: ".rsprite"
  *   keeps the pivots, anything else is the YAML of
- *   lrg_sprite_sheet_save_to_file()
+ *   lrg_sprite_sheet_save_to_file().  It names the image relative to its own
+ *   folder
  * @error: return location for a #GError
  *
  * Writes the last bake.

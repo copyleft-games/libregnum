@@ -103,11 +103,14 @@ typedef struct
 	GArray *idx;       /* 3 guint32 per triangle */
 	GArray *mat;       /* guint32 per triangle */
 	GArray *obj;       /* guint32 per triangle */
+	gboolean remade;   /* a flipbook: other poses have other vertices */
 } BakerGeo;
 
 BakerGeo *_lrg_baker_geo_new   (void);
 void      _lrg_baker_geo_clear (BakerGeo *geo);
 void      _lrg_baker_geo_free  (BakerGeo *geo);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (BakerGeo, _lrg_baker_geo_free)
 
 typedef struct _BakerSource BakerSource;
 
@@ -196,6 +199,9 @@ typedef struct
 void _lrg_baker_camera_orient (BakerCamera *camera,
                                gfloat       pitch,
                                gfloat       yaw);
+
+/* what _lrg_baker_render() allocates per sample */
+#define BAKER_SAMPLE_BYTES ((gsize) 16)
 
 /* the pixels of one image: visibility, resolve, bands */
 void _lrg_baker_render        (const BakerCamera *camera,

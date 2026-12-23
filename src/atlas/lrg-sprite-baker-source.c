@@ -329,6 +329,7 @@ _lrg_baker_geo_clear (BakerGeo *geo)
 	g_array_set_size (geo->idx, 0);
 	g_array_set_size (geo->mat, 0);
 	g_array_set_size (geo->obj, 0);
+	geo->remade = FALSE;
 }
 
 void
@@ -1422,6 +1423,8 @@ _lrg_baker_source_pose (BakerSource       *self,
 		{
 			guint frame = 0;
 
+			if (part->frames->len > 1)
+				out->remade = TRUE;
 			if (part->frames->len > 0 && g_strcmp0 (moment->name, "frames") == 0)
 				frame = MIN ((guint) MAX (floor (moment->time * FLIPBOOK_FPS + 1e-4), 0.0), part->frames->len - 1);
 			if (frame < part->frames->len)

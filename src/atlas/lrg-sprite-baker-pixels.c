@@ -93,8 +93,12 @@ _lrg_baker_from_oklab (const gfloat *lab,
 static guint8
 to_byte (gfloat linear)
 {
-	gfloat v = _lrg_baker_encode (CLAMP (linear, 0.0f, 1.0f));
+	gfloat v;
 
+	/* also what is not a number */
+	if (!(linear > 0.0f))
+		return 0;
+	v = _lrg_baker_encode (MIN (linear, 1.0f));
 	return (guint8) (v * 255.0f + 0.5f);
 }
 
@@ -133,7 +137,7 @@ normalize3 (gfloat *v)
 {
 	gfloat l = sqrtf (dot3 (v, v));
 
-	if (!(l > 1e-12f))
+	if (!(l > 1e-12f) || !isfinite (l))
 		return FALSE;
 	v[0] /= l;
 	v[1] /= l;
@@ -181,6 +185,8 @@ typedef struct
 	gfloat  u;           /* weights of the second and third corner */
 	gfloat  v;
 } Sample;
+
+G_STATIC_ASSERT (sizeof (Sample) == BAKER_SAMPLE_BYTES);
 
 typedef struct
 {
@@ -409,7 +415,9 @@ surface_normal (const Raster *r,
 	face[0] = ab[1] * ac[2] - ab[2] * ac[1];
 	face[1] = ab[2] * ac[0] - ab[0] * ac[2];
 	face[2] = ab[0] * ac[1] - ab[1] * ac[0];
-	normalize3 (face);
+	if (!normalize3 (face))
+		for (k = 0; k < 3; k++)
+			face[k] = -r->camera->forward[k];
 	corner_blend (r->nrm, corner, 3, s->u, s->v, out);
 	if (!normalize3 (out))
 	{

@@ -29,8 +29,18 @@
 /* the most frames of one clip */
 #define MAX_CLIP_FRAMES (4096)
 
-/* the most pixels of a sheet (1 GiB of RGBA) */
-#define MAX_SHEET_PIXELS ((gsize) 1 << 28)
+/* the most pixels of a sheet: 8192 x 8192, which take about 4 GiB to bake */
+#define MAX_SHEET_PIXELS ((gsize) 1 << 26)
+
+/* sides of the sheet beyond which one animation per row is given up; every
+ * graphics card has textures of this size */
+#define MAX_ROW_LAYOUT (8192)
+
+/* memory the samples of all threads together may take */
+#define MAX_SAMPLE_BYTES ((gsize) 1 << 31)
+
+/* faster than this is no animation */
+#define MAX_FPS (1000.0f)
 
 /* movement of a repeating clip below this part of the model is not travel */
 #define TRAVEL_MIN (0.03f)
@@ -68,6 +78,8 @@ struct _LrgSpriteBaker
 	gboolean      has_pivot;
 	gfloat        pivot[3];
 	GBytes       *palette;       /* given, nullable */
+
+	gboolean      baking;        /* pose functions and handlers may not change us */
 
 	/* the last bake */
 	GrlImage     *image;
@@ -281,6 +293,8 @@ lrg_sprite_baker_set_property (GObject      *object,
                                GParamSpec   *pspec)
 {
 	BakerOptions *o = &LRG_SPRITE_BAKER (object)->options;
+
+	g_return_if_fail (!LRG_SPRITE_BAKER (object)->baking);
 
 	switch (prop_id)
 	{
@@ -700,6 +714,12 @@ static void
 take_source (LrgSpriteBaker *self,
              BakerSource    *source)
 {
+	if (self->baking)
+	{
+		g_critical ("LrgSpriteBaker: the source cannot change during a bake");
+		_lrg_baker_source_free (source);
+		return;
+	}
 	g_clear_pointer (&self->source, _lrg_baker_source_free);
 	self->source = source;
 }
@@ -839,6 +859,7 @@ lrg_sprite_baker_set_slot_material (LrgSpriteBaker *self,
 	g_return_if_fail (LRG_IS_SPRITE_BAKER (self));
 	g_return_if_fail (slot < 4096);
 	g_return_if_fail (material == NULL || LRG_IS_MATERIAL (material));
+	g_return_if_fail (!self->baking);
 
 	g_set_object (&ensure_slot (self, slot)->material, material);
 }
@@ -853,6 +874,7 @@ lrg_sprite_baker_set_slot_image (LrgSpriteBaker *self,
 	g_return_if_fail (LRG_IS_SPRITE_BAKER (self));
 	g_return_if_fail (slot < 4096);
 	g_return_if_fail (image == NULL || GRL_IS_IMAGE (image));
+	g_return_if_fail (!self->baking);
 
 	entry = ensure_slot (self, slot);
 	g_clear_pointer (&entry->texture, _lrg_baker_texture_unref);
@@ -868,6 +890,7 @@ lrg_sprite_baker_set_slot_priority (LrgSpriteBaker *self,
 	g_return_if_fail (LRG_IS_SPRITE_BAKER (self));
 	g_return_if_fail (slot < 4096);
 	g_return_if_fail (priority > 0.0f);
+	g_return_if_fail (!self->baking);
 
 	ensure_slot (self, slot)->priority = priority;
 }
@@ -896,6 +919,8 @@ add_clip (LrgSpriteBaker   *self,
 	Clip *clip;
 	guint i;
 
+	g_return_val_if_fail (!self->baking, FALSE);
+
 	for (i = 0; i < self->clips->len; i++)
 		if (strcmp (((const Clip *) g_ptr_array_index (self->clips, i))->name, name) == 0)
 			return FALSE;
@@ -905,7 +930,7 @@ add_clip (LrgSpriteBaker   *self,
 	if (animation != NULL)
 		clip->clip = g_object_ref (animation);
 	clip->n_frames = MIN (n_frames, MAX_CLIP_FRAMES);
-	clip->fps = MAX (fps, 0.0f);
+	clip->fps = fps > 0.0f ? MIN (fps, MAX_FPS) : 0.0f;
 	clip->loop = loop;
 	g_ptr_array_add (self->clips, clip);
 	return TRUE;
@@ -948,6 +973,7 @@ void
 lrg_sprite_baker_clear_clips (LrgSpriteBaker *self)
 {
 	g_return_if_fail (LRG_IS_SPRITE_BAKER (self));
+	g_return_if_fail (!self->baking);
 
 	g_ptr_array_set_size (self->clips, 0);
 }
@@ -958,6 +984,7 @@ lrg_sprite_baker_set_directions (LrgSpriteBaker *self,
 {
 	g_return_if_fail (LRG_IS_SPRITE_BAKER (self));
 	g_return_if_fail (n_directions >= 1 && n_directions <= LRG_SPRITE_BAKER_MAX_DIRECTIONS);
+	g_return_if_fail (!self->baking);
 
 	g_clear_pointer (&self->angles, g_free);
 	self->n_directions = n_directions;
@@ -969,10 +996,15 @@ lrg_sprite_baker_set_direction_angles (LrgSpriteBaker *self,
                                        guint           n_angles)
 {
 	gfloat *copy;
+	guint   i;
 
 	g_return_if_fail (LRG_IS_SPRITE_BAKER (self));
+	g_return_if_fail (!self->baking);
 	g_return_if_fail (degrees != NULL);
 	g_return_if_fail (n_angles >= 1 && n_angles <= LRG_SPRITE_BAKER_MAX_DIRECTIONS);
+
+	for (i = 0; i < n_angles; i++)
+		g_return_if_fail (isfinite (degrees[i]));
 
 	copy = g_memdup2 (degrees, n_angles * sizeof (gfloat));
 	g_free (self->angles);
@@ -1009,32 +1041,40 @@ lrg_sprite_baker_get_direction_angle (LrgSpriteBaker *self,
 	return angle < 0.0f ? angle + 360.0f : angle;
 }
 
-gchar *
-lrg_sprite_baker_get_direction_name (LrgSpriteBaker *self,
-                                     guint           direction)
+/* a direction's name before equal ones are told apart */
+static gchar *
+plain_direction_name (LrgSpriteBaker *self,
+                      guint           direction)
 {
 	static const gchar *const compass[16] = {
 		"s", "sse", "se", "ese", "e", "ene", "ne", "nne", "n", "nnw", "nw", "wnw", "w", "wsw", "sw", "ssw"
 	};
 	gfloat angle;
 	gfloat point;
-	guint  i;
-	gchar *name;
-
-	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), NULL);
-	g_return_val_if_fail (direction < self->n_directions, NULL);
 
 	angle = lrg_sprite_baker_get_direction_angle (self, direction);
 	point = angle / 22.5f;
 	if (fabsf (point - rintf (point)) < 0.01f)
-		name = g_strdup (compass[(guint) rintf (point) % 16]);
-	else
-		name = g_strdup_printf ("%03d", (gint) rintf (angle) % 360);
+		return g_strdup (compass[(guint) rintf (point) % 16]);
+	return g_strdup_printf ("%03d", (gint) rintf (angle) % 360);
+}
+
+gchar *
+lrg_sprite_baker_get_direction_name (LrgSpriteBaker *self,
+                                     guint           direction)
+{
+	gchar *name;
+	guint  i;
+
+	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), NULL);
+	g_return_val_if_fail (direction < self->n_directions, NULL);
+
+	name = plain_direction_name (self, direction);
 
 	/* directions less than a degree apart */
 	for (i = 0; i < direction; i++)
 	{
-		g_autofree gchar *other = lrg_sprite_baker_get_direction_name (self, i);
+		g_autofree gchar *other = plain_direction_name (self, i);
 
 		if (strcmp (other, name) == 0)
 		{
@@ -1061,6 +1101,7 @@ lrg_sprite_baker_set_light_direction (LrgSpriteBaker *self,
 
 	g_return_if_fail (LRG_IS_SPRITE_BAKER (self));
 	g_return_if_fail (length > 0.0f && isfinite (length));
+	g_return_if_fail (!self->baking);
 
 	self->options.light[0] = x / length;
 	self->options.light[1] = y / length;
@@ -1074,6 +1115,7 @@ lrg_sprite_baker_set_pivot (LrgSpriteBaker *self,
                             gfloat          z)
 {
 	g_return_if_fail (LRG_IS_SPRITE_BAKER (self));
+	g_return_if_fail (!self->baking);
 
 	self->has_pivot = TRUE;
 	self->pivot[0] = x;
@@ -1085,6 +1127,7 @@ void
 lrg_sprite_baker_unset_pivot (LrgSpriteBaker *self)
 {
 	g_return_if_fail (LRG_IS_SPRITE_BAKER (self));
+	g_return_if_fail (!self->baking);
 
 	self->has_pivot = FALSE;
 }
@@ -1097,6 +1140,7 @@ lrg_sprite_baker_set_palette (LrgSpriteBaker  *self,
 	gsize size;
 
 	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), FALSE);
+	g_return_val_if_fail (!self->baking, FALSE);
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 
 	size = rgb != NULL ? g_bytes_get_size (rgb) : 3;
@@ -1210,7 +1254,9 @@ plan_takes (LrgSpriteBaker  *self,
             Bake            *bake,
             GError         **error)
 {
-	guint i;
+	const BakerOptions *o = &self->options;
+	guint64             total = 0;
+	guint               i;
 
 	bake->takes = g_array_new (FALSE, TRUE, sizeof (Take));
 	if (self->clips->len == 0)
@@ -1249,7 +1295,7 @@ plan_takes (LrgSpriteBaker  *self,
 		}
 		else
 			take.duration = _lrg_baker_source_get_duration (self->source, clip->source);
-		if (take.duration < 0.0)
+		if (!(take.duration >= 0.0) || !isfinite (take.duration))
 		{
 			g_set_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_CLIP,
 			             clip->clip != NULL ? "The clip '%s' needs a source with a skeleton"
@@ -1272,6 +1318,14 @@ plan_takes (LrgSpriteBaker  *self,
 	{
 		Take *take = &g_array_index (bake->takes, Take, i);
 
+		/* before anything is posed: that can take long */
+		total += (guint64) take->n_frames * self->n_directions;
+		if (total * MAX (o->frame_width, 1) * MAX (o->frame_height, 1) > MAX_SHEET_PIXELS)
+		{
+			g_set_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SIZE,
+			             "%" G_GUINT64_FORMAT " or more frames are too many for one sheet", total);
+			return FALSE;
+		}
 		take->first = bake->n_images;
 		bake->max_frames = MAX (bake->max_frames, take->n_frames);
 		bake->n_images += take->n_frames * self->n_directions;
@@ -1328,25 +1382,38 @@ compare_floats (const void *a,
 	return x < y ? -1 : x > y;
 }
 
+/* what body_motion() needs of a pose */
+static void
+remember_pose (BakerGeo       *to,
+               const BakerGeo *from)
+{
+	_lrg_baker_geo_clear (to);
+	g_array_append_vals (to->pos, from->pos->data, from->pos->len);
+	g_array_append_vals (to->idx, from->idx->data, from->idx->len);
+	to->remade = from->remade;
+}
+
 /*
  * How far the body moved from one pose to another: per axis the median over
  * the vertices, which limbs that swing do not disturb.  FALSE when the two
  * are not the same vertices.
  */
 static gboolean
-body_motion (const GArray *from,
-             const GArray *to,
-             gfloat       *out)
+body_motion (const BakerGeo *from,
+             const BakerGeo *to,
+             gfloat         *out)
 {
-	const gfloat       *a = (const gfloat *) (gconstpointer) from->data;
-	const gfloat       *b = (const gfloat *) (gconstpointer) to->data;
-	guint               n = from->len / 3;
+	const gfloat       *a = (const gfloat *) (gconstpointer) from->pos->data;
+	const gfloat       *b = (const gfloat *) (gconstpointer) to->pos->data;
+	guint               n = from->pos->len / 3;
 	guint               stride = MAX (n / 4096, 1);
 	g_autofree gfloat  *values = NULL;
 	gint                axis;
 
 	out[0] = out[1] = out[2] = 0.0f;
-	if (from->len != to->len || n == 0)
+	/* as many vertices are not yet the same ones */
+	if (from->remade || to->remade || from->pos->len != to->pos->len || n == 0 || from->idx->len != to->idx->len
+	    || (from->idx->len > 0 && memcmp (from->idx->data, to->idx->data, from->idx->len * sizeof (guint32)) != 0))
 		return FALSE;
 	values = g_new (gfloat, n / stride + 1);
 	for (axis = 0; axis < 3; axis++)
@@ -1460,8 +1527,8 @@ plan_framing (LrgSpriteBaker  *self,
               GError         **error)
 {
 	const BakerOptions  *o = &self->options;
-	g_autoptr(GArray)    first = g_array_new (FALSE, FALSE, sizeof (gfloat));
-	BakerGeo            *geo = _lrg_baker_geo_new ();
+	g_autoptr(BakerGeo)  first = _lrg_baker_geo_new ();
+	g_autoptr(BakerGeo)  geo = _lrg_baker_geo_new ();
 	gfloat               reach = 0.0f;       /* across, from the pivot */
 	gfloat               above = -G_MAXFLOAT;
 	gfloat               below = G_MAXFLOAT;
@@ -1501,10 +1568,9 @@ plan_framing (LrgSpriteBaker  *self,
 		{
 			gfloat travel[3];
 
-			g_array_set_size (first, 0);
-			g_array_append_vals (first, geo->pos->data, geo->pos->len);
+			remember_pose (first, geo);
 			pose_at (bake, take, 1.0, geo);
-			if (body_motion (first, geo->pos, travel)
+			if (body_motion (first, geo, travel)
 			    && hypotf (travel[0], travel[2]) > TRAVEL_MIN * bake->base.extent)
 			{
 				take->travel[0] = travel[0];
@@ -1517,10 +1583,7 @@ plan_framing (LrgSpriteBaker  *self,
 			const gfloat *pos;
 
 			if (g_cancellable_set_error_if_cancelled (cancellable, error))
-			{
-				_lrg_baker_geo_free (geo);
 				return FALSE;
-			}
 			pose_at (bake, take, frame_phase (take, f), geo);
 			pos = (const gfloat *) (gconstpointer) geo->pos->data;
 			for (d = 0; d < self->n_directions; d++)
@@ -1549,7 +1612,6 @@ plan_framing (LrgSpriteBaker  *self,
 			}
 		}
 	}
-	_lrg_baker_geo_free (geo);
 	if (!measured || above < below)
 	{
 		g_set_error_literal (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_EMPTY,
@@ -1559,6 +1621,12 @@ plan_framing (LrgSpriteBaker  *self,
 
 	above = MAX (above, 0.0f);
 	below = MIN (below, 0.0f);
+	if (!isfinite (bake->base.extent) || !isfinite (above - below))
+	{
+		g_set_error_literal (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SIZE,
+		                     "The model is too large to measure");
+		return FALSE;
+	}
 	bake->base.extent = MAX (bake->base.extent, 1e-6f);
 	border = (gfloat) o->margin + (o->outline == LRG_SPRITE_BAKER_OUTLINE_OUTER ? 1.0f : 0.0f);
 	if (scale <= 0.0f)
@@ -1586,13 +1654,21 @@ plan_framing (LrgSpriteBaker  *self,
 		if (o->frame_height > 0)
 			scale = MIN (scale, fit_y / MAX (above - below, bake->base.extent * 1e-3f));
 	}
+	if (reach * scale > 1e6f || (above - below) * scale > 1e6f)
+	{
+		g_set_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SIZE,
+		             "The model needs frames of %.0fx%.0f at %g pixels per unit", 2.0 * (gdouble) reach * scale,
+		             (gdouble) (above - below) * scale, (gdouble) scale);
+		return FALSE;
+	}
 	need_w = 2 * (gint) ceilf (reach * scale + border + slack - 1e-3f);
 	bake->base.pivot_y = (gint) ceilf (above * scale + border + slack - 1e-3f);
 	need_h = bake->base.pivot_y + (gint) ceilf (-below * scale + border + slack - 1e-3f);
 	bake->base.scale = scale;
 	bake->base.width = o->frame_width > 0 ? (gint) o->frame_width : need_w;
 	bake->base.height = o->frame_height > 0 ? (gint) o->frame_height : need_h;
-	if (need_w > bake->base.width + (bake->base.width & 1) || need_h > bake->base.height
+	/* an odd width has its spare column on the right of the pivot */
+	if (need_w > bake->base.width - (bake->base.width & 1) || need_h > bake->base.height
 	    || bake->base.width > LRG_SPRITE_BAKER_MAX_FRAME_SIZE || bake->base.height > LRG_SPRITE_BAKER_MAX_FRAME_SIZE)
 	{
 		g_set_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SIZE,
@@ -1642,7 +1718,8 @@ render_images (LrgSpriteBaker  *self,
 	const BakerOptions *o = &self->options;
 	guint               n_threads = o->threads > 0 ? o->threads : g_get_num_processors ();
 	guint               batch = CLAMP (n_threads * 2 / self->n_directions, 1, 16);
-	g_autoptr(GArray)   first = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	gsize               per_job = image_size (bake) * o->supersample * o->supersample * BAKER_SAMPLE_BYTES;
+	g_autoptr(BakerGeo) first = _lrg_baker_geo_new ();
 	GPtrArray          *geos = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_baker_geo_free);
 	gboolean            ok = TRUE;
 	guint               done = 0;
@@ -1651,7 +1728,15 @@ render_images (LrgSpriteBaker  *self,
 	guint               d;
 
 	bake->cameras = g_new0 (BakerCamera, bake->n_images);
-	bake->pixels = g_new0 (BakerPx, image_size (bake) * bake->n_images);
+	bake->pixels = g_try_new0 (BakerPx, image_size (bake) * bake->n_images);
+	if (bake->pixels == NULL)
+	{
+		g_set_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SIZE,
+		             "No memory for %u frames of %dx%d", bake->n_images, bake->base.width, bake->base.height);
+		g_ptr_array_unref (geos);
+		return FALSE;
+	}
+	n_threads = MIN (n_threads, (guint) MAX (MAX_SAMPLE_BYTES / per_job, 1));
 	while (geos->len < batch)
 		g_ptr_array_add (geos, _lrg_baker_geo_new ());
 
@@ -1682,11 +1767,8 @@ render_images (LrgSpriteBaker  *self,
 
 				pose_at (bake, take, frame_phase (take, f + b), geo);
 				if (f + b == 0)
-				{
-					g_array_set_size (first, 0);
-					g_array_append_vals (first, geo->pos->data, geo->pos->len);
-				}
-				moved = o->pixel_lock && body_motion (first, geo->pos, motion);
+					remember_pose (first, geo);
+				moved = o->pixel_lock && body_motion (first, geo, motion);
 				if (o->shadows && geo->idx->len > 0)
 				{
 					shadow = lrg_bake_bvh_new ();
@@ -1790,6 +1872,10 @@ choose_columns (LrgSpriteBaker *self,
 	/* one frame per animation: a row per clip */
 	if (bake->max_frames == 1)
 		return self->n_directions;
+	/* long animations or many of them: closer to a square */
+	if (bake->max_frames * ((guint) bake->base.width + self->options.padding) > MAX_ROW_LAYOUT
+	    || bake->n_images / bake->max_frames * ((guint) bake->base.height + self->options.padding) > MAX_ROW_LAYOUT)
+		return 0;
 	return bake->max_frames;
 }
 
@@ -1917,11 +2003,11 @@ build_sheet (LrgSpriteBaker  *self,
 	return sheet;
 }
 
-LrgSpriteSheet *
-lrg_sprite_baker_bake (LrgSpriteBaker  *self,
-                       const gchar     *name,
-                       GCancellable    *cancellable,
-                       GError         **error)
+static LrgSpriteSheet *
+bake_sheet (LrgSpriteBaker  *self,
+            const gchar     *name,
+            GCancellable    *cancellable,
+            GError         **error)
 {
 	const BakerOptions        *o;
 	g_auto(Bake)               bake = { NULL };
@@ -1930,11 +2016,6 @@ lrg_sprite_baker_bake (LrgSpriteBaker  *self,
 	gsize                      size;
 	gsize                      n_pixels;
 	guint                      i;
-
-	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), NULL);
-	g_return_val_if_fail (name != NULL, NULL);
-	g_return_val_if_fail (cancellable == NULL || G_IS_CANCELLABLE (cancellable), NULL);
-	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
 	o = &self->options;
 	forget_results (self);
@@ -1949,7 +2030,8 @@ lrg_sprite_baker_bake (LrgSpriteBaker  *self,
 	if (!plan_takes (self, &bake, error) || !plan_framing (self, &bake, cancellable, error))
 		return NULL;
 	size = image_size (&bake);
-	if (size * bake.n_images > MAX_SHEET_PIXELS)
+	if (((gsize) bake.base.width + o->padding) * ((gsize) bake.base.height + o->padding) * bake.n_images
+	    > MAX_SHEET_PIXELS)
 	{
 		g_set_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SIZE,
 		             "%u frames of %dx%d are too many for one sheet", bake.n_images, bake.base.width,
@@ -2016,6 +2098,29 @@ lrg_sprite_baker_bake (LrgSpriteBaker  *self,
 	self->pivot_y = bake.base.pivot_y;
 	self->scale = bake.base.scale;
 	return g_steal_pointer (&sheet);
+}
+
+LrgSpriteSheet *
+lrg_sprite_baker_bake (LrgSpriteBaker  *self,
+                       const gchar     *name,
+                       GCancellable    *cancellable,
+                       GError         **error)
+{
+	LrgSpriteSheet *sheet;
+
+	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), NULL);
+	g_return_val_if_fail (name != NULL, NULL);
+	g_return_val_if_fail (cancellable == NULL || G_IS_CANCELLABLE (cancellable), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+	g_return_val_if_fail (!self->baking, NULL);
+
+	/* handlers of "progress" and pose functions run in here */
+	g_object_ref (self);
+	self->baking = TRUE;
+	sheet = bake_sheet (self, name, cancellable, error);
+	self->baking = FALSE;
+	g_object_unref (self);
+	return sheet;
 }
 
 /* ==========================================================================
@@ -2099,6 +2204,33 @@ write_image (GrlImage     *image,
 	                                 grl_image_get_height (image), width * 4, error);
 }
 
+/* @path as seen from the folder @dir, which is where readers start */
+static gchar *
+relative_path (const gchar *path,
+               const gchar *dir)
+{
+	g_autofree gchar *to = g_canonicalize_filename (path, NULL);
+	g_autofree gchar *from = g_canonicalize_filename (dir, NULL);
+	g_auto(GStrv)     a = g_strsplit (to, G_DIR_SEPARATOR_S, -1);
+	g_auto(GStrv)     b = g_strsplit (from, G_DIR_SEPARATOR_S, -1);
+	GString          *out = NULL;
+	guint             same = 0;
+	guint             i;
+
+	while (a[same] != NULL && b[same] != NULL && strcmp (a[same], b[same]) == 0)
+		same++;
+	/* another drive */
+	if (same == 0)
+		return g_steal_pointer (&to);
+	out = g_string_new (NULL);
+	for (i = same; b[i] != NULL; i++)
+		if (*b[i] != '\0')
+			g_string_append (out, "../");
+	for (i = same; a[i] != NULL; i++)
+		g_string_append_printf (out, "%s%s", i > same ? "/" : "", a[i]);
+	return g_string_free (out, FALSE);
+}
+
 gboolean
 lrg_sprite_baker_save (LrgSpriteBaker  *self,
                        LrgSpriteSheet  *sheet,
@@ -2107,7 +2239,6 @@ lrg_sprite_baker_save (LrgSpriteBaker  *self,
                        GError         **error)
 {
 	g_autofree gchar *stem = NULL;
-	g_autofree gchar *png_dir = NULL;
 	g_autofree gchar *sheet_dir = NULL;
 	g_autofree gchar *texture = NULL;
 
@@ -2144,9 +2275,8 @@ lrg_sprite_baker_save (LrgSpriteBaker  *self,
 		lrg_sprite_sheet_set_texture_path (sheet, png_path);
 		return TRUE;
 	}
-	png_dir = g_path_get_dirname (png_path);
 	sheet_dir = g_path_get_dirname (sheet_path);
-	texture = strcmp (png_dir, sheet_dir) == 0 ? g_path_get_basename (png_path) : g_strdup (png_path);
+	texture = relative_path (png_path, sheet_dir);
 	lrg_sprite_sheet_set_texture_path (sheet, texture);
 	if (g_str_has_suffix (sheet_path, ".rsprite"))
 		return lrg_sprite_sheet_save_rsprite_to_file (sheet, sheet_path, error);
