@@ -73,7 +73,7 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "motion-blur", KIND_SWITCH, 0.0, 1.0, { 1.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "motion-blur-samples", KIND_COUNT, 4.0, 64.0, { 12.0, 8.0, 10.0, 12.0, 20.0, 32.0 } },
 	{ "depth-of-field", KIND_SWITCH, 0.0, 1.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
-	{ "effect-quality", KIND_CHOICE, 0.0, 3.0, { 1.0, 0.0, 1.0, 2.0, 3.0, 3.0 } },
+	{ "effect-quality", KIND_CHOICE, 0.0, 3.0, { 2.0, 0.0, 1.0, 2.0, 3.0, 3.0 } },
 	{ "auto-exposure", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "exposure-compensation", KIND_NUMBER, -16.0, 16.0, { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 } },
 	{ "min-exposure", KIND_NUMBER, -16.0, 16.0, { -3.0, -3.0, -3.0, -3.0, -3.0, -3.0 } },

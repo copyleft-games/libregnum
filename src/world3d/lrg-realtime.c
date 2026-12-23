@@ -108,6 +108,7 @@ typedef struct
 	Target   gathered[2];
 	Target   exposure[2];
 	guint    frame;
+	guint    phase;           /* frames since the last cut: the same after every cut */
 	guint    now;             /* index written this frame */
 	gboolean cut;             /* asked to start over */
 	gboolean has_camera;      /* view and proj are those of the frame before */
@@ -853,6 +854,7 @@ _lrg_realtime_matrices (LrgRealtime            *self,
 	if (is_cut (v, view))
 	{
 		v->cut = FALSE;
+		v->phase = 0;
 		v->has_camera = v->has_picture = v->has_average = v->has_velocity = v->has_gathered = v->has_exposure = FALSE;
 		g_array_set_size (v->places[0].places, 0);
 		g_array_set_size (v->places[1].places, 0);
@@ -860,6 +862,7 @@ _lrg_realtime_matrices (LrgRealtime            *self,
 		g_hash_table_remove_all (v->places[1].heads);
 	}
 	v->frame++;
+	v->phase++;
 	v->now = 1 - v->now;
 	memcpy (self->cur_view, view, sizeof self->cur_view);
 	memcpy (self->true_proj, proj, sizeof self->true_proj);
@@ -875,7 +878,7 @@ _lrg_realtime_matrices (LrgRealtime            *self,
 	{
 		gfloat up = (gfloat) frame->out_width / (gfloat) MAX (frame->width, 1);
 		guint  phases = (guint) CLAMP (8.0f * up * up, 8.0f, 32.0f);
-		guint  phase = v->frame % phases + 1;
+		guint  phase = v->phase % phases + 1;
 
 		self->jitter[0] = (halton (phase, 2) - 0.5f) / (gfloat) frame->width;
 		self->jitter[1] = (halton (phase, 3) - 0.5f) / (gfloat) frame->height;
@@ -894,7 +897,7 @@ _lrg_realtime_matrices (LrgRealtime            *self,
 guint
 _lrg_realtime_noise_frame (LrgRealtime *self)
 {
-	return ON (TEMPORAL_ANTIALIASING) && !self->priming ? self->view->frame % 64 : 0;
+	return ON (TEMPORAL_ANTIALIASING) && !self->priming ? self->view->phase % 64 : 0;
 }
 
 /* ==========================================================================
@@ -1251,9 +1254,9 @@ _lrg_realtime_screen (LrgRealtime     *self,
 		    (p = pass_begin (self, PASS_INDIRECT, &self->fresh)) == NULL)
 			goto done;
 		set_lens (self, p);
-		set_vec4 (p, "search", (gfloat) Q (OCCLUSION_RADIUS), (gfloat) Q (OCCLUSION_RADIUS) * 0.25f,
+		set_vec4 (p, "search", (gfloat) Q (OCCLUSION_RADIUS), (gfloat) Q (OCCLUSION_RADIUS) * 0.5f,
 		          bounce ? (gfloat) Q (INDIRECT_LIGHT) : 0.0f, (gfloat) Q (OCCLUSION_INTENSITY));
-		set_vec4 (p, "counts", (gfloat) Q (INDIRECT_SAMPLES), 6.0f, (gfloat) noise, (gfloat) gh);
+		set_vec4 (p, "counts", (gfloat) Q (INDIRECT_SAMPLES), 8.0f, (gfloat) noise, (gfloat) gh);
 		set_texture (p, "velocityMap", 0, velocity);
 		set_texture (p, "normalMap", 1, normals);
 		set_texture (p, "colorMap", 2, bounce ? v->picture[1 - v->now].tex : rlGetTextureIdDefault ());
@@ -1666,7 +1669,9 @@ _lrg_realtime_finish (LrgRealtime *self,
 		lrg_depth_of_field_set_meters_per_unit (self->dof, s->meters_per_unit);
 		/* the property ends at f/64 and f/0.5: the rest into the strength */
 		lrg_depth_of_field_set_strength (self->dof, lrg_depth_of_field_get_aperture (self->dof) / s->f_number);
-		lrg_depth_of_field_set_max_blur (self->dof, 48.0f);
+		/* a wide lens close up blurs over a tenth of the picture; the low
+		 * tiers have too few taps to fill that */
+		lrg_depth_of_field_set_max_blur (self->dof, Q (EFFECT_QUALITY) >= LRG_POST_QUALITY_HIGH ? 128.0f : 64.0f);
 		lrg_post_effect_set_quality_tier (LRG_POST_EFFECT (self->dof), (LrgPostQuality) (gint) Q (EFFECT_QUALITY));
 	}
 	if (ON (BLOOM))

@@ -160,6 +160,10 @@ typedef struct
 	gboolean     in_state;  /* written under render_state: */
 } ParamInfo;
 
+/* the bit of a parameter in a set of them (there are more than 32) */
+#define PARAM_BIT(id) (G_GUINT64_CONSTANT (1) << (id))
+G_STATIC_ASSERT (N_PARAMS <= 64);
+
 static const ParamInfo param_info[N_PARAMS] = {
 	{ "shading_model",      KIND_ENUM,   { 0.0f }, 0.0f, 0.0f, FALSE },
 	{ "shader",             KIND_STRING, { 0.0f }, 0.0f, 0.0f, FALSE },
@@ -280,7 +284,7 @@ struct _LrgMaterial
 	gchar           *parent_ref;
 	gulong           parent_changed_id;
 
-	guint32          set;          /* 1 << ParamId */
+	guint64          set;          /* PARAM_BIT (ParamId) */
 	gfloat           values[N_PARAMS][4];
 	gchar           *shader;
 
@@ -474,7 +478,7 @@ param_owner (LrgMaterial *self,
 	LrgMaterial *m;
 
 	for (m = self; m != NULL; m = m->parent)
-		if (m->set & (1u << id))
+		if (m->set & PARAM_BIT (id))
 			return m;
 	return NULL;
 }
@@ -506,7 +510,7 @@ set_param (LrgMaterial  *self,
 {
 	gfloat   next[4];
 	guint    i;
-	gboolean was_set = (self->set & (1u << id)) != 0;
+	gboolean was_set = (self->set & PARAM_BIT (id)) != 0;
 
 	memcpy (next, was_set ? self->values[id] : param_values (self, id), sizeof next);
 	for (i = 0; i < n && i < 4; i++)
@@ -521,7 +525,7 @@ set_param (LrgMaterial  *self,
 	if (was_set && memcmp (next, self->values[id], sizeof next) == 0)
 		return;
 	memcpy (self->values[id], next, sizeof next);
-	self->set |= 1u << id;
+	self->set |= PARAM_BIT (id);
 	param_changed (self, id);
 }
 
@@ -1826,7 +1830,7 @@ lrg_material_is_overridden (LrgMaterial *self,
 	if (g_str_has_prefix (name, "uniforms."))
 		return g_hash_table_contains (self->uniforms, name + strlen ("uniforms."));
 	id = param_from_key (name);
-	return id >= 0 && (self->set & (1u << id)) != 0;
+	return id >= 0 && (self->set & PARAM_BIT (id)) != 0;
 }
 
 gboolean
@@ -1853,7 +1857,7 @@ lrg_material_revert (LrgMaterial *self,
 		return TRUE;
 	}
 	id = param_from_key (name);
-	self->set &= ~(1u << id);
+	self->set &= ~PARAM_BIT (id);
 	if (id == P_SHADER)
 		g_clear_pointer (&self->shader, g_free);
 	param_changed (self, (ParamId) id);
@@ -1894,7 +1898,7 @@ lrg_material_list_overrides (LrgMaterial *self)
 
 	builder = g_strv_builder_new ();
 	for (i = 0; i < N_PARAMS; i++)
-		if (self->set & (1u << i))
+		if (self->set & PARAM_BIT (i))
 			g_strv_builder_add (builder, param_info[i].key);
 	for (i = 0; i < LRG_MATERIAL_N_SLOTS; i++)
 		if (self->slots[i].set || self->slots[i].runtime != NULL)
@@ -1943,11 +1947,11 @@ lrg_material_set_shader (LrgMaterial *self,
 {
 	g_return_if_fail (LRG_IS_MATERIAL (self));
 
-	if ((self->set & (1u << P_SHADER)) && g_strcmp0 (self->shader, shader_ref) == 0)
+	if ((self->set & PARAM_BIT (P_SHADER)) && g_strcmp0 (self->shader, shader_ref) == 0)
 		return;
 	g_free (self->shader);
 	self->shader = g_strdup (shader_ref);
-	self->set |= 1u << P_SHADER;
+	self->set |= PARAM_BIT (P_SHADER);
 	param_changed (self, P_SHADER);
 }
 
@@ -3476,7 +3480,7 @@ build_root (LrgMaterial *self)
 	/* Values (render state ones grouped), in table order. */
 	for (i = 0; i < N_PARAMS; i++)
 	{
-		if ((self->set & (1u << i)) == 0)
+		if ((self->set & PARAM_BIT (i)) == 0)
 			continue;
 		if (param_info[i].in_state)
 			write_param (self, state, (ParamId) i);
@@ -3497,7 +3501,7 @@ build_root (LrgMaterial *self)
 		yaml_mapping_set_mapping_member (map, "textures", textures);
 	if (yaml_mapping_get_size (state) > 0)
 		yaml_mapping_set_mapping_member (map, "render_state", state);
-	if (self->set & (1u << P_RENDER_QUEUE))
+	if (self->set & PARAM_BIT (P_RENDER_QUEUE))
 		write_param (self, map, P_RENDER_QUEUE);
 
 	names = sorted_own_uniforms (self);

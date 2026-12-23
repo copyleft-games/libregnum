@@ -458,9 +458,10 @@ static const gchar rt_around_fs[] =
 	"    finalColor = vec4(v, 0.0, 1.0);\n"
 	"}\n";
 
-/* McGuire et al., "A Reconstruction Filter for Plausible Motion Blur":
- * along the longest way around, taps count when they are in front and
- * smear over the pixel, or behind and the pixel itself smears over them. */
+/* Taps along the longest way around.  Each stands for a moment the shutter
+ * is open: it brings its own colour when it lies in front and its way
+ * reaches this pixel then, or behind and this pixel has moved away; else the
+ * pixel keeps its own.  So an edge fades over as many pixels as it crosses. */
 static const gchar rt_motion_fs[] =
 	RT_FS
 	"uniform sampler2D sourceMap;\n"
@@ -475,34 +476,30 @@ static const gchar rt_motion_fs[] =
 	"    vec2 q = v.xy * way.xy;\n"
 	"    return vec3(min(length(q), way.z) * 0.5, v.z, 0.0);\n"
 	"}\n"
-	"float cone(float d, float l) { return clamp(1.0 - d / max(l, 1e-3), 0.0, 1.0); }\n"
 	"float cylinder(float d, float l) { return 1.0 - smoothstep(0.95 * l, 1.05 * l + 1e-3, d); }\n"
 	"void main() {\n"
 	"    vec4 c = textureLod(sourceMap, uv, 0.0);\n"
 	"    float grain = rt_noise(taps.y) - 0.5;\n"
-	"    vec2 tile = uv * outSize.xy * outSize.zw;\n"
 	"    vec2 longest = textureLod(tileMap, uv + vec2(grain, -grain) * 0.35 / vec2(textureSize(tileMap, 0)), 0.0).xy;\n"
 	"    float len = length(longest);\n"
 	"    if (len < 0.75) { finalColor = c; return; }\n"
 	"    vec3 me = half_way(uv);\n"
-	"    float w = 1.0 / max(me.x, 0.5);\n"
-	"    vec3 sum = c.rgb * w;\n"
+	"    vec3 sum = vec3(0.0);\n"
 	"    int n = int(taps.x + 0.5);\n"
 	"    for (int i = 0; i < 64; i++) {\n"
 	"        if (i >= n) break;\n"
 	"        float t = (float(i) + 0.5 + grain) / taps.x - 0.5;\n"
 	"        vec2 at = uv + longest * t * outSize.zw;\n"
-	"        if (at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0) continue;\n"
+	"        if (at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0) { sum += c.rgb; continue; }\n"
 	"        vec3 it = half_way(at);\n"
 	"        float d = abs(t) * len;\n"
 	"        float soft = 0.03 * min(me.y, it.y) + 1e-3;\n"
 	"        float front = clamp(1.0 - (it.y - me.y) / soft, 0.0, 1.0);\n"
 	"        float behind = clamp(1.0 - (me.y - it.y) / soft, 0.0, 1.0);\n"
-	"        float k = front * cone(d, it.x) + behind * cone(d, me.x) + 2.0 * cylinder(d, it.x) * cylinder(d, me.x);\n"
-	"        sum += textureLod(sourceMap, at, 0.0).rgb * k;\n"
-	"        w += k;\n"
+	"        float k = clamp(front * cylinder(d, it.x) + behind * cylinder(d, me.x), 0.0, 1.0);\n"
+	"        sum += mix(c.rgb, textureLod(sourceMap, at, 0.0).rgb, k);\n"
 	"    }\n"
-	"    finalColor = vec4(sum / w, c.a);\n"
+	"    finalColor = vec4(sum / float(n), c.a);\n"
 	"}\n";
 
 /* --- exposure ------------------------------------------------------------- */
