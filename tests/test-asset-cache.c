@@ -367,6 +367,20 @@ test_trim (Fixture       *f,
 		g_assert_true ((left != NULL) == (i == 0 || i >= 4));
 	}
 
+	/* what dead processes left goes with the first thing that is stored, however
+	 * much room there is */
+	{
+		g_autoptr(LrgAssetCache) other = lrg_asset_cache_new (f->store);
+		g_autoptr(LrgAssetKey)   key = lrg_asset_key_new ("other", 1);
+		g_autoptr(GBytes)        bytes = some_bytes (100, 0);
+
+		g_assert_true (g_file_set_contents (stale, "x", 1, NULL));
+		g_assert_cmpint (utime (stale, &then), ==, 0);
+		g_assert_true (lrg_asset_cache_store (other, key, bytes));
+		g_assert_false (g_file_test (stale, G_FILE_TEST_EXISTS));
+		lrg_asset_cache_trim (f->cache, 3000);
+	}
+
 	/* storing keeps to the size by itself */
 	g_object_set (f->cache, "max-size", (guint64) 4000, NULL);
 	for (i = 10; i < 30; i++)

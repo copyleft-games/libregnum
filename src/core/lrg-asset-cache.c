@@ -228,12 +228,24 @@ add_file (LrgAssetKey *self,
 	g_autofree gchar *contents = NULL;
 	g_autofree gchar *directory = NULL;
 	gsize             length = 0;
+	GStatBuf          info;
 	const gchar      *line;
 
 	if (g_hash_table_contains (seen, canonical))
 		return TRUE;
-	if (depth > MAX_NESTING || g_hash_table_size (seen) >= MAX_FILES ||
-	    !g_file_get_contents (path, &contents, &length, NULL))
+	if (depth > MAX_NESTING || g_hash_table_size (seen) >= MAX_FILES || g_stat (path, &info) != 0 ||
+	    !S_ISREG (info.st_mode))
+		return FALSE;
+	if ((guint64) info.st_size > MAX_ENTRY)
+	{
+		/* films and the like: when and how large instead of what */
+		lrg_asset_key_add_number (self, (gdouble) info.st_size);
+		lrg_asset_key_add_number (self, (gdouble) info.st_mtime);
+		g_ptr_array_add (self->files, g_strdup (canonical));
+		g_hash_table_add (seen, g_steal_pointer (&canonical));
+		return TRUE;
+	}
+	if (!g_file_get_contents (path, &contents, &length, NULL))
 		return FALSE;
 	lrg_asset_key_add_data (self, contents, length);
 	g_ptr_array_add (self->files, g_strdup (canonical));
@@ -794,23 +806,40 @@ has_room (LrgAssetCache *self,
 	return g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_FILESYSTEM_FREE) >= size + DISK_RESERVE;
 }
 
+static guint64
+known_size (LrgAssetCache *self)
+{
+	guint64 size;
+
+	g_mutex_lock (&self->lock);
+	size = self->size;
+	g_mutex_unlock (&self->lock);
+	return size;
+}
+
 /* Counts what was written, and makes room when it is too much. */
 static void
 grew (LrgAssetCache *self,
       guint64        by)
 {
 	guint64  most;
-	gboolean full;
+	gboolean full, known;
 
-	/* the first time everything there is gets counted, which has this already */
 	g_mutex_lock (&self->lock);
 	most = self->max_size;
-	if (self->size_known)
-		self->size += by;
-	full = self->size_known && self->size > most;
+	known = self->size_known;
+	self->size += by;
+	/* one thread counts, the others need not wait for it */
+	self->size_known = TRUE;
+	full = known && self->size > most;
 	g_mutex_unlock (&self->lock);
-	if (!full && !self->size_known)
-		full = lrg_asset_cache_get_size (self) > most;
+	/* the first time everything there is gets counted, which has this already,
+	 * and what dead processes left goes, however small it all is */
+	if (!known)
+	{
+		lrg_asset_cache_trim (self, G_MAXUINT64);
+		full = known_size (self) > most;
+	}
 	if (full)
 		lrg_asset_cache_trim (self, most / 5 * 4);
 }
@@ -921,6 +950,14 @@ compare_names (gconstpointer a,
                gconstpointer b)
 {
 	return strcmp (*(const gchar *const *) a, *(const gchar *const *) b);
+}
+
+void
+_lrg_asset_cache_drop_folder (LrgAssetCache *self,
+                              const gchar   *folder)
+{
+	(void) self;
+	remove_folder (folder);
 }
 
 /* "<checksum> <length> <name>" for every file, in the order of the names;

@@ -2441,7 +2441,10 @@ _lrg_bake_texture_material (const gchar  *path,
         return NULL;
     material = lrg_procedural_texture_save_material (texture, folder, 1024, 1024, error);
     if (material == NULL)
+    {
+        _lrg_asset_cache_drop_folder (cache, folder);
         return NULL;
+    }
     /* its maps are beside it, wherever the folder goes */
     for (i = LRG_MATERIAL_SLOT_ALBEDO; i < LRG_MATERIAL_N_SLOTS; i++)
     {
@@ -2453,7 +2456,10 @@ _lrg_bake_texture_material (const gchar  *path,
     }
     file = g_build_filename (folder, "material.rmat", NULL);
     if (!lrg_material_save_to_file (material, file, error))
+    {
+        _lrg_asset_cache_drop_folder (cache, folder);
         return NULL;
+    }
     made = lrg_asset_cache_finish_folder (cache, key, folder);
     return g_build_filename (made, "material.rmat", NULL);
 }
