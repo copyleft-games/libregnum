@@ -357,6 +357,7 @@ lrg_dolly_rig_apply (LrgCameraRig     *rig,
 	LrgDollyRig   *self = (LrgDollyRig *) rig;
 	LrgCameraPath *track = (self->track != NULL) ? self->track : dolly_read_track (self);
 	gfloat         goal, length, tangent[3];
+	gdouble        start;
 
 	(void) entity;
 	if (track == NULL || lrg_camera_path_get_n_points (track) == 0)
@@ -364,10 +365,11 @@ lrg_dolly_rig_apply (LrgCameraRig     *rig,
 
 	length = lrg_camera_path_get_length (track);
 	self->driven += (gdouble) self->v[DOLLY_SPEED].f * (gdouble) delta;
-	/* An open track ends: do not wind up past it */
-	if (!lrg_camera_path_get_closed (track))
-		self->driven = CLAMP (self->driven, -(gdouble) length, (gdouble) length);
-	goal = self->v[DOLLY_PROGRESS].f * length + (gfloat) self->driven;
+	start = (gdouble) self->v[DOLLY_PROGRESS].f * (gdouble) length;
+	/* An open track ends: do not wind up past it (two points make no loop) */
+	if (!lrg_camera_path_get_closed (track) || lrg_camera_path_get_n_points (track) < 3)
+		self->driven = CLAMP (self->driven, -start, (gdouble) length - start);
+	goal = (gfloat) (start + self->driven);
 	if (self->settled)
 		self->distance += (goal - self->distance) * lrg_camera_rig_get_damping_factor (rig, delta);
 	else
@@ -560,6 +562,87 @@ lrg_orbit_rig_new (void)
 }
 
 /* ==========================================================================
+ * Dolly zoom
+ * ========================================================================== */
+
+enum { ZOOM_FOCAL, ZOOM_DISTANCE, ZOOM_N };
+
+static const SettingDef zoom_defs[ZOOM_N] = {
+	{ "reference-focal-length", "Focal length at the reference distance, 0 for the first step's",
+	  KIND_FLOAT, 0.0f, 5000.0f, 0.0f },
+	{ "reference-distance", "Distance the size is taken at, 0 for the first step's",
+	  KIND_FLOAT, 0.0f, G_MAXFLOAT, 0.0f }
+};
+
+struct _LrgDollyZoomRig
+{
+	LrgCameraRig parent_instance;
+	Setting      v[ZOOM_N];
+
+	gfloat       first_focal;
+	gfloat       first_distance;
+	gboolean     settled;
+};
+
+static void
+lrg_dolly_zoom_rig_clear (LrgDollyZoomRig *self)
+{
+	(void) self;
+}
+
+static void
+lrg_dolly_zoom_rig_reset (LrgCameraRig *rig)
+{
+	((LrgDollyZoomRig *) rig)->settled = FALSE;
+}
+
+/* The focal length that keeps the size at @distance, for a lens of @given. */
+static gfloat
+zoom_focal (LrgDollyZoomRig *self,
+            gfloat           distance,
+            gfloat           given)
+{
+	gfloat focal = self->v[ZOOM_FOCAL].f, reference = self->v[ZOOM_DISTANCE].f;
+
+	if (!(focal > 0.0f))
+		focal = self->settled ? self->first_focal : given;
+	if (!(reference > 0.0f))
+		reference = self->settled ? self->first_distance : distance;
+	return CLAMP (focal * distance / reference, 1.0f, 5000.0f);
+}
+
+static void
+lrg_dolly_zoom_rig_apply (LrgCameraRig     *rig,
+                          LrgEntity3D      *entity,
+                          LrgCameraRigPose *pose,
+                          gfloat            delta)
+{
+	LrgDollyZoomRig *self = (LrgDollyZoomRig *) rig;
+	gfloat           p[3], distance;
+
+	(void) entity;
+	(void) delta;
+	if (!lrg_camera_rig_get_target_position (rig, p))
+		return;
+	distance = MAX (depth_of (pose, p), 0.01f);
+	if (!self->settled)
+	{
+		self->first_focal = pose->focal_length;
+		self->first_distance = distance;
+		self->settled = TRUE;
+	}
+	pose->focal_length = zoom_focal (self, distance, pose->focal_length);
+}
+
+DEFINE_RIG (LrgDollyZoomRig, lrg_dolly_zoom_rig, zoom_defs, LRG_CAMERA_RIG_STAGE_LENS)
+
+LrgDollyZoomRig *
+lrg_dolly_zoom_rig_new (void)
+{
+	return (LrgDollyZoomRig *) g_object_new (LRG_TYPE_DOLLY_ZOOM_RIG, NULL);
+}
+
+/* ==========================================================================
  * Framing
  * ========================================================================== */
 
@@ -595,6 +678,46 @@ lrg_framing_rig_reset (LrgCameraRig *rig)
 	((LrgFramingRig *) rig)->settled = FALSE;
 }
 
+/*
+ * The focal length the picture will have.  Dolly zooms run after the aim,
+ * because they need the depth it gives, and the aim needs the lens they
+ * choose: go round until both agree.
+ */
+static gfloat
+framing_focal (LrgFramingRig          *self,
+               LrgEntity3D            *entity,
+               const LrgCameraRigPose *pose,
+               const gfloat           *dir,
+               gfloat                  roll)
+{
+	g_autoptr(GPtrArray) zooms = lrg_entity3d_get_components_of_type (entity, LRG_TYPE_DOLLY_ZOOM_RIG);
+	LrgCameraRigPose     aimed = *pose;
+	guint                round, i;
+
+	for (round = 0; zooms->len > 0 && round < 6; round++)
+	{
+		gfloat tan_y = pose->picture_height / (2.0f * aimed.focal_length);
+		gfloat x = self->v[FRAMING_X].f * tan_y * pose->aspect, y = self->v[FRAMING_Y].f * tan_y;
+		gfloat focal = pose->focal_length, yaw, pitch;
+
+		lrg_camera_rig_solve_aim (dir, x * cosf (roll) - y * sinf (roll), x * sinf (roll) + y * cosf (roll),
+		                          &yaw, &pitch);
+		level_rotation (yaw, pitch, roll, aimed.rotation);
+		for (i = 0; i < zooms->len; i++)
+		{
+			LrgCameraRig *zoom = g_ptr_array_index (zooms, i);
+			gfloat        p[3], zoomed;
+
+			if (!lrg_component_get_enabled (LRG_COMPONENT (zoom)) || !lrg_camera_rig_get_target_position (zoom, p))
+				continue;
+			zoomed = zoom_focal ((LrgDollyZoomRig *) zoom, MAX (depth_of (&aimed, p), 0.01f), focal);
+			focal *= powf (zoomed / focal, lrg_camera_rig_get_weight (zoom));
+		}
+		aimed.focal_length = focal;
+	}
+	return aimed.focal_length;
+}
+
 static void
 lrg_framing_rig_apply (LrgCameraRig     *rig,
                        LrgEntity3D      *entity,
@@ -603,20 +726,20 @@ lrg_framing_rig_apply (LrgCameraRig     *rig,
 {
 	LrgFramingRig *self = (LrgFramingRig *) rig;
 	gfloat         target[3], dir[3];
-	gfloat         tan_y = pose->picture_height / (2.0f * pose->focal_length);
-	gfloat         tan_x = tan_y * pose->aspect;
+	gfloat         tan_x, tan_y;
 	gfloat         roll = self->v[FRAMING_ROLL].f * DEG;
 	gfloat         x = self->v[FRAMING_X].f, y = self->v[FRAMING_Y].f;
 	gfloat         vx, vy, yaw, pitch;
 	guint          i;
 
-	(void) entity;
 	if (!lrg_camera_rig_get_target_position (rig, target))
 		return;
 	for (i = 0; i < 3; i++)
 		dir[i] = target[i] - pose->position[i];
 	if (dir[0] == 0.0f && dir[1] == 0.0f && dir[2] == 0.0f)
 		return;
+	tan_y = pose->picture_height / (2.0f * framing_focal (self, entity, pose, dir, roll));
+	tan_x = tan_y * pose->aspect;
 
 	/* Where the target is in the picture now; inside the dead zone that
 	 * place is good enough */
@@ -729,74 +852,6 @@ LrgFocusRig *
 lrg_focus_rig_new (void)
 {
 	return (LrgFocusRig *) g_object_new (LRG_TYPE_FOCUS_RIG, NULL);
-}
-
-/* ==========================================================================
- * Dolly zoom
- * ========================================================================== */
-
-enum { ZOOM_FOCAL, ZOOM_DISTANCE, ZOOM_N };
-
-static const SettingDef zoom_defs[ZOOM_N] = {
-	{ "reference-focal-length", "Focal length at the reference distance, 0 for the first step's",
-	  KIND_FLOAT, 0.0f, 5000.0f, 0.0f },
-	{ "reference-distance", "Distance the size is taken at, 0 for the first step's",
-	  KIND_FLOAT, 0.0f, G_MAXFLOAT, 0.0f }
-};
-
-struct _LrgDollyZoomRig
-{
-	LrgCameraRig parent_instance;
-	Setting      v[ZOOM_N];
-
-	gfloat       first_focal;
-	gfloat       first_distance;
-	gboolean     settled;
-};
-
-static void
-lrg_dolly_zoom_rig_clear (LrgDollyZoomRig *self)
-{
-	(void) self;
-}
-
-static void
-lrg_dolly_zoom_rig_reset (LrgCameraRig *rig)
-{
-	((LrgDollyZoomRig *) rig)->settled = FALSE;
-}
-
-static void
-lrg_dolly_zoom_rig_apply (LrgCameraRig     *rig,
-                          LrgEntity3D      *entity,
-                          LrgCameraRigPose *pose,
-                          gfloat            delta)
-{
-	LrgDollyZoomRig *self = (LrgDollyZoomRig *) rig;
-	gfloat           p[3], distance, focal, reference;
-
-	(void) entity;
-	(void) delta;
-	if (!lrg_camera_rig_get_target_position (rig, p))
-		return;
-	distance = MAX (depth_of (pose, p), 0.01f);
-	if (!self->settled)
-	{
-		self->first_focal = pose->focal_length;
-		self->first_distance = distance;
-		self->settled = TRUE;
-	}
-	focal = (self->v[ZOOM_FOCAL].f > 0.0f) ? self->v[ZOOM_FOCAL].f : self->first_focal;
-	reference = (self->v[ZOOM_DISTANCE].f > 0.0f) ? self->v[ZOOM_DISTANCE].f : self->first_distance;
-	pose->focal_length = CLAMP (focal * distance / reference, 1.0f, 5000.0f);
-}
-
-DEFINE_RIG (LrgDollyZoomRig, lrg_dolly_zoom_rig, zoom_defs, LRG_CAMERA_RIG_STAGE_LENS)
-
-LrgDollyZoomRig *
-lrg_dolly_zoom_rig_new (void)
-{
-	return (LrgDollyZoomRig *) g_object_new (LRG_TYPE_DOLLY_ZOOM_RIG, NULL);
 }
 
 /* ==========================================================================

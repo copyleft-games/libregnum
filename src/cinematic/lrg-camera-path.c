@@ -195,8 +195,12 @@ lrg_camera_path_set_points (LrgCameraPath *self,
                             const gfloat  *xyz,
                             guint          n_points)
 {
+	gsize i;
+
 	g_return_if_fail (LRG_IS_CAMERA_PATH (self));
 	g_return_if_fail (xyz != NULL || n_points == 0);
+	for (i = 0; i < (gsize) n_points * 3; i++)
+		g_return_if_fail (isfinite (xyz[i]));
 
 	g_array_set_size (self->points, 0);
 	if (n_points > 0)
