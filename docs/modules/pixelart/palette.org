@@ -1,0 +1,63 @@
+* Palettes
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-palettes
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Pixel Art]]* > Palettes
+#+end_quote
+
+=LrgPalette= is an ordered list of colours with optional names, up to =LRG_PALETTE_MAX_COLORS=.  Colours are compared in OKLab, so "nearest" means what the eye says.
+
+** Making one
+:PROPERTIES:
+:CUSTOM_ID: palette-making
+:END:
+| Function | Gives |
+|----------+-------|
+| =lrg_palette_new()=, =lrg_palette_new_from_colors()=, =lrg_palette_copy()= | an empty palette, one from an array, a copy |
+| =lrg_palette_new_builtin()=, =lrg_palette_list_builtin()= | =studio16= and =studio32= (made for libregnum, public domain), and hardware colours or colour cubes: =1bit=, =gray4=, =gray16=, =gameboy=, =cga=, =ega=, =zx-spectrum=, =teletext=, =websafe=, =rgb332= |
+| =lrg_palette_new_from_image()=, =lrg_palette_new_from_images()= | the colours that represent an image, or all frames of an animation together |
+| =lrg_palette_new_ramp()= | a shading ramp around one colour, with contrast and hue shift |
+| =lrg_palette_new_blend()= | even steps between two colours |
+| =lrg_palette_new_from_file()=, =lrg_palette_new_from_bytes()= | a palette file |
+
+Extraction (=LrgPaletteExtraction=) is =LRG_PALETTE_EXTRACTION_MEDIAN_CUT= or =LRG_PALETTE_EXTRACTION_KMEANS=; both are deterministic.  An image that has few enough colours gives exactly those, and entries are colours that occur in the image.
+
+** Files
+:PROPERTIES:
+:CUSTOM_ID: palette-files
+:END:
+=lrg_palette_save_to_file()= and =lrg_palette_to_bytes()= write what the readers read (=LrgPaletteFormat=):
+
+| Format | Extension | Colours | Names | Alpha |
+|--------+-----------+---------+-------+-------|
+| =LRG_PALETTE_FORMAT_GPL= (GIMP) | =.gpl= | any | yes | with a =Channels: RGBA= line |
+| =LRG_PALETTE_FORMAT_JASC= (Paint Shop Pro) | =.pal= | any | no | a fourth number |
+| =LRG_PALETTE_FORMAT_RIFF= (Microsoft) | =.pal=, read by content | 65535 | no | no |
+| =LRG_PALETTE_FORMAT_HEX= | =.hex= | any | no | =RRGGBBAA= |
+| =LRG_PALETTE_FORMAT_ACT= (Adobe) | =.act= | 256 | no | the transparent index only |
+
+Malformed files fail with =LRG_PALETTE_ERROR= (=lrg_palette_error_quark()=).
+
+** Colours
+:PROPERTIES:
+:CUSTOM_ID: palette-colours
+:END:
+=lrg_palette_get_n_colors()=, =lrg_palette_get_color()=, =lrg_palette_set_color()=, =lrg_palette_add_color()=, =lrg_palette_remove_color()=, =lrg_palette_clear()=; names with =lrg_palette_get_color_name()= and =lrg_palette_set_color_name()=; the palette's own =lrg_palette_get_name()= / =lrg_palette_set_name()= and the display hint =lrg_palette_get_columns()= / =lrg_palette_set_columns()=.  =lrg_palette_find_color()= looks for an equal colour, =lrg_palette_find_nearest()= for the most similar.  =lrg_palette_set_transparent_index()= (=lrg_palette_get_transparent_index()=) marks the entry that means "nothing" in indexed images; it is never chosen for a visible pixel.  =lrg_palette_sort()= orders by lightness, hue or chroma (=LrgPaletteSort=).  =lrg_palette_render_swatch()= draws the palette.
+
+** Ramps
+:PROPERTIES:
+:CUSTOM_ID: palette-ramps
+:END:
+=lrg_palette_find_ramps()= groups a palette into shading ramps: rising lightness, related hues.  =lrg_palette_step_color()= moves a colour along a ramp; the painter's shading ink does that for every pixel it covers.
+
+** Dithering
+:PROPERTIES:
+:CUSTOM_ID: palette-dithering
+:END:
+#+begin_src C
+g_autoptr(LrgPalette) palette = lrg_palette_new_builtin ("gameboy", NULL);
+lrg_palette_remap_image (palette, image, LRG_PIXEL_DITHER_BAYER_4, 1.0f);
+#+end_src
+
+=lrg_palette_remap_image()= replaces every visible colour by one of the palette and keeps alpha.  The ordered dithers (=LRG_PIXEL_DITHER_BAYER_2=, =_4=, =_8=) work out a mix of entries for each colour, so they suit uneven palettes, and they do not crawl between the frames of an animation.  The error diffusion ones (=FLOYD_STEINBERG=, =ATKINSON=, =SIERRA_LITE=) are smoother on stills.  Colours are averaged as sRGB values, as pixel art programs do.  =lrg_palette_index_image()= converts to one index per pixel.

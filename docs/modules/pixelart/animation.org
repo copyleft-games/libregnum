@@ -1,0 +1,58 @@
+* Animation and Aseprite Files
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-animation
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Pixel Art]]* > Animation
+#+end_quote
+
+=LrgPixelAnimation= puts frames on top of an =LrgImageDocument= (=lrg_pixel_animation_new()=, =lrg_pixel_animation_get_document()=).  The document always shows the current frame; whatever draws on documents keeps working.  Switching with =lrg_pixel_animation_set_current_frame()= stores the layers and shows another frame's.  Each frame has its own undo steps.
+
+Layers belong to the document and are shared by all frames: add, remove, reorder or rename them there at any time.  What one layer holds in one frame is a /cel/.
+
+** Frames
+:PROPERTIES:
+:CUSTOM_ID: animation-frames
+:END:
+=lrg_pixel_animation_add_frame()= inserts an empty frame, a copy, or one whose cels are /linked/: shared, so that drawing on one shows in all.  =lrg_pixel_animation_remove_frame()=, =lrg_pixel_animation_move_frame()=, =lrg_pixel_animation_get_n_frames()=, =lrg_pixel_animation_get_current_frame()=; durations in milliseconds with =lrg_pixel_animation_get_frame_duration()= and =lrg_pixel_animation_set_frame_duration()=.  Change the canvas size with =lrg_pixel_animation_resize_canvas()=: the document's own resize, crop and rotate only know the frame that is shown.
+
+** Cels
+:PROPERTIES:
+:CUSTOM_ID: animation-cels
+:END:
+=lrg_pixel_animation_get_cel_image()= and =lrg_pixel_animation_set_cel_image()= read and replace a cel without switching frames; =lrg_pixel_animation_link_cel()=, =lrg_pixel_animation_unlink_cel()= and =lrg_pixel_animation_get_cel_link()= manage sharing; =lrg_pixel_animation_set_cel_opacity()= (=lrg_pixel_animation_get_cel_opacity()=) and =lrg_pixel_animation_set_cel_z_index()= (=lrg_pixel_animation_get_cel_z_index()=) change one frame's opacity and stacking.  Pixels outside the canvas are kept.
+
+** Tags and slices
+:PROPERTIES:
+:CUSTOM_ID: animation-tags
+:END:
+A tag names a run of frames with a direction (=LrgPixelTagDirection=) and a repeat count: =lrg_pixel_animation_add_tag()=, =lrg_pixel_animation_get_tag()=, =lrg_pixel_animation_get_n_tags()=, =lrg_pixel_animation_find_tag()=, =lrg_pixel_animation_remove_tag()=, =lrg_pixel_animation_get_tag_frames()= (playing order), =lrg_pixel_animation_get_tag_color()=, =lrg_pixel_animation_set_tag_color()=.
+
+A slice names a rectangle, with an optional nine-slice centre and pivot, that may change over time (=LrgPixelSliceKey=, =lrg_pixel_slice_key_copy()=, =lrg_pixel_slice_key_free()=): =lrg_pixel_animation_add_slice()=, =lrg_pixel_animation_set_slice_key()=, =lrg_pixel_animation_get_slice()=, =lrg_pixel_animation_get_slice_name()=, =lrg_pixel_animation_get_n_slices()=, =lrg_pixel_animation_remove_slice()=.
+
+** Pictures
+:PROPERTIES:
+:CUSTOM_ID: animation-pictures
+:END:
+=lrg_pixel_animation_flatten_frame()= composites any frame.  =lrg_pixel_animation_render_onion_skin()= draws a frame over tinted, fading neighbours.  =lrg_pixel_animation_build_sprite_sheet()= makes an =LrgSpriteSheet= with one =LrgSpriteAnimation= clip per tag, each frame with its own duration.
+
+** Aseprite files
+:PROPERTIES:
+:CUSTOM_ID: aseprite-files
+:END:
+#+begin_src C
+g_autoptr(LrgPixelAnimation) hero =
+	lrg_pixel_animation_new_from_aseprite_file ("hero.aseprite", &error);
+#+end_src
+
+=lrg_pixel_animation_new_from_aseprite()= and =lrg_pixel_animation_new_from_aseprite_file()= read, =lrg_pixel_animation_to_aseprite()= and =lrg_pixel_animation_save_aseprite()= write =.ase= / =.aseprite=, from the published format specification.
+
+| Kept both ways | Read only | Not kept |
+|----------------+-----------+----------|
+| RGBA, greyscale and indexed pixels; layers with name, opacity, blend mode, visibility, lock and group path; frame durations; cels with position, opacity, z-index and links; tags with colour and repeat; slices; palette with names; the background layer | tilemap layers (drawn into ordinary layers); the 0x0004 and 0x0011 palettes of old versions | colour profiles, other user data, reference layers, precise cel bounds, grid, pixel ratio, a group's own opacity, blend mode and visibility (a hidden group hides its layers) |
+
+=lrg_pixel_animation_set_color_mode()= (=LrgPixelColorMode=, =lrg_pixel_animation_get_color_mode()=) chooses how pixels are stored, =lrg_pixel_animation_set_palette()= (=lrg_pixel_animation_get_palette()=) the palette.  Indexed files need one entry for "transparent": the palette's transparent index, or an entry that is added.  =lrg_pixel_animation_set_layer_group()= (=lrg_pixel_animation_get_layer_group()=) puts layers in groups by path.
+
+Every length in a file is checked.  Damaged files fail with =LRG_ASEPRITE_ERROR_CORRUPT= (=lrg_aseprite_error_quark()=), files that would need more than about a gigabyte with =LRG_ASEPRITE_ERROR_LIMIT=.
+
+The document's blend modes other than normal, add and replace leave alpha alone, so a /multiply/ or /screen/ layer shows nothing where there is nothing below it; Aseprite shows the layer itself there.
