@@ -1,0 +1,67 @@
+#+title: Studio Duck
+#+description: Walkthrough of examples/studio-duck.c: a feathered duck in a top hat on a pond, described in YAML and turned into a path-traced still, a real-time still, a film, a pixel art sprite sheet and a GLB
+#+authors: Ben Doty
+#+categories: libregnum examples modelling groom lighting cinematic
+#+created: 2026-12-23T01:00:00-05:00
+
+* Studio Duck
+:PROPERTIES:
+:CUSTOM_ID: studio-duck
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Examples > Studio Duck
+#+end_quote
+
+=examples/studio-duck.c= makes one duck and shows it in five ways. It has no mesher, feathers, renderer or shader of its own: the scene is files in =examples/data/studio-duck=, and the program loads, assembles and renders them.
+
+[[file:images/studio-duck.jpg]]
+
+Path traced (left) and drawn by =LrgWorld3DRenderer= (right).
+
+[[file:images/studio-duck-sprites.png]]
+
+** Running
+:PROPERTIES:
+:CUSTOM_ID: studio-duck-run
+:END:
+#+begin_src bash
+cd examples
+./build/release/examples/studio-duck --still --sprites --glb --out shots
+../build-aux/xrun.sh ./build/release/examples/studio-duck --engine --film --out shots
+#+end_src
+
+| Option | Writes | Window |
+|--------+--------+--------|
+| =--still= | =duck-still.png=, path traced | no |
+| =--engine= | =duck-engine.png=, the real-time renderer with many samples | hidden |
+| =--film= | =duck-film.gif=, four seconds of camera move | hidden |
+| =--sprites= | =duck-sprites.png= and =.rsprite=, 64x64 pixels from 8 sides | no |
+| =--glb= | =duck.glb=, with the feathers as textured cards | no |
+
+None of them means all. =--size=, =--samples=, =--film-size=, =--film-samples= and =--detail= trade time for quality; =--help= lists the defaults.
+
+** The files
+:PROPERTIES:
+:CUSTOM_ID: studio-duck-files
+:END:
+| File | Read by | What |
+|------+---------+------|
+| =*.shape.yaml= | [[file:../modules/modelling/sdf-shape.org][LrgSdfShape]] | body, bill, eye, lid, hat, ribbon |
+| =*.texture.yaml= | [[file:../modules/shading/procedural-texture.org][LrgProceduralTexture]] | their colours, and the relief of felt, ribbon and bill |
+| =*.rmat= | [[file:../modules/graphics/material.org][LrgMaterial]] | gloss, varnish, sheen |
+| =duck.rgroom= | [[file:../modules/groom/index.org][LrgGroom]] | head, body, wing and tail feathers |
+| =pond.rwater=, =pond.rpost= | the level | water, bloom and tone curve |
+| =studio-duck.rlevel= | [[file:../modules/level/index.org][LrgLevel]] | where the parts go, the sun, the camera with its lens and rigs |
+| =studio-duck.rseq= | [[file:../modules/animation/sequence.org][LrgSequence]] | the camera move and the bobbing duck |
+
+=body.texture.yaml= also steers the coat. =lrg_procedural_texture_apply_to_mesh()= writes its outputs as mesh layers, and the groom reads =height= as the length of the feathers, =occlusion= and =metallic= as the regions of the two coats.
+
+The trees and the sky are an [[file:../modules/lighting/backdrop.org][LrgBackdrop]], which also sets the sun. The model goes into the GLB through =lrg_gltf_writer_add_entity()=.
+
+** What still needs code
+:PROPERTIES:
+:CUSTOM_ID: studio-duck-code
+:END:
+- A level node cannot name a shape, a procedural texture or a groom, so the program makes those components.
+- An environment block cannot name a backdrop, and a water file holds four waves; the program calls =lrg_backdrop_create_environment()= and =lrg_water_surface_generate_waves()=.
+- The feathers are strands of a coat at rest. They do not get wet, and water does not close around the duck with rings of its own.

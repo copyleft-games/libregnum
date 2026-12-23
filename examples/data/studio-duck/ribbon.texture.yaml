@@ -1,0 +1,16 @@
+# ribbon.texture.yaml - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Grosgrain: fine ribs around the hat.
+version: 1
+name: ribbon
+height_scale: 0.0022
+nodes:
+  - {id: here, type: position}
+  - {id: at, type: split, inputs: {in: here.position}}
+  - {id: rib, type: stripes, params: {seed: 1}, inputs: {in: at.y, scale: 130, width: 0.95}}
+  - {id: shade, type: remap, inputs: {in: rib.height, out_min: 0.75, out_max: 1.05}}
+  - {id: albedo, type: mul, inputs: {a: "#b3121f", b: shade.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: albedo.out, height: rib.height}}

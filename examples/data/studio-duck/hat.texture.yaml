@@ -1,0 +1,20 @@
+# hat.texture.yaml - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Black felt: fibres pressed flat in two directions, a little cloudy.
+version: 1
+name: felt
+height_scale: 0.0035
+nodes:
+  - {id: here, type: position}
+  - {id: bent, type: warp, params: {octaves: 2}, inputs: {position: here.position, amount: 0.03, scale: 9}}
+  - {id: way1, type: transform, inputs: {position: bent.out, scale: [1, 0.3, 1]}}
+  - {id: way2, type: transform, inputs: {position: bent.out, rotate: [40, 30, 50], scale: [0.3, 1, 1]}}
+  - {id: fibre1, type: ridged, params: {octaves: 2, seed: 1}, inputs: {position: way1.out, scale: 46}}
+  - {id: fibre2, type: ridged, params: {octaves: 2, seed: 2}, inputs: {position: way2.out, scale: 46}}
+  - {id: nap, type: max, inputs: {a: fibre1.out, b: fibre2.out}}
+  - {id: light, type: remap, inputs: {in: nap.out, in_min: 0.3, in_max: 1, out_min: 0.7, out_max: 1.35}}
+  - {id: albedo, type: mul, inputs: {a: "#1d1d20", b: light.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: albedo.out, height: nap.out}}

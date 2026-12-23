@@ -463,6 +463,95 @@ test_separate_files (void)
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
 }
 
+/* An entity with what it and its children draw: a mesh with slot materials,
+ * a built-in shape, a coat of feathers, and things that must stay out. */
+static void
+test_entity (void)
+{
+	g_autoptr(LrgGltfWriter)            writer = lrg_gltf_writer_new ();
+	g_autoptr(LrgEntity3D)              root = lrg_entity3d_new_with_name ("bird");
+	g_autoptr(LrgEntity3D)              box = lrg_entity3d_new_with_name ("box");
+	g_autoptr(LrgEntity3D)              hidden = lrg_entity3d_new_with_name ("hidden");
+	g_autoptr(LrgEntity3D)              empty = lrg_entity3d_new_with_name ("empty");
+	g_autoptr(LrgMeshData)              flag = new_flag ();
+	g_autoptr(LrgMeshData)              back = NULL;
+	g_autoptr(LrgMeshRendererComponent) flag_view = lrg_mesh_renderer_component_new_mesh_data (flag);
+	g_autoptr(LrgMeshRendererComponent) box_view = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	g_autoptr(LrgMeshRendererComponent) hidden_view = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	g_autoptr(LrgMaterial)              cloth = lrg_material_new ();
+	g_autoptr(LrgMaterial)              gold = lrg_material_new ();
+	g_autoptr(LrgGroom)                 groom = lrg_groom_new ("coat");
+	g_autoptr(LrgGroomLayer)            layer = lrg_groom_layer_new ("plumes", LRG_GROOM_KIND_FEATHERS);
+	g_autoptr(LrgGroomCoat)             coat = NULL;
+	g_autoptr(LrgGroomComponent)        plumes = NULL;
+	g_autoptr(LrgGltfGeometry)          geometry = NULL;
+	g_autoptr(GBytes)                   glb = NULL;
+	g_autoptr(GrlImage)                 card = NULL;
+	g_autoptr(GError)                   error = NULL;
+	gfloat                              min[3];
+	gfloat                              max[3];
+	guint                               first;
+	gfloat                              color[4];
+	JsonNode                           *json;
+	JsonArray                          *nodes;
+
+	lrg_material_set_name (cloth, "cloth");
+	lrg_material_set_name (gold, "gold");
+	lrg_mesh_renderer_component_set_material (flag_view, G_OBJECT (cloth));
+	lrg_mesh_renderer_component_set_slot_material (flag_view, 1, gold);
+	lrg_entity3d_add_component (root, LRG_COMPONENT (flag_view));
+	g_object_set (layer, "count", 5u, "length", 0.3f, NULL);
+	lrg_groom_add_layer (groom, layer);
+	coat = lrg_groom_grow (groom, flag, &error);
+	g_assert_no_error (error);
+	plumes = lrg_groom_component_new (coat);
+	lrg_entity3d_add_component (root, LRG_COMPONENT (plumes));
+
+	/* where the entity itself stands must not matter */
+	lrg_entity3d_set_position_xyz (root, 50.0f, 0.0f, 0.0f);
+	lrg_entity3d_set_position_xyz (box, 0.0f, 10.0f, 0.0f);
+	g_object_set (box_view, "color-r", 1.0f, "color-g", 0.0f, "color-b", 0.0f, NULL);
+	lrg_entity3d_add_component (box, LRG_COMPONENT (box_view));
+	lrg_entity3d_add_child (root, box);
+	lrg_entity3d_add_component (hidden, LRG_COMPONENT (hidden_view));
+	lrg_entity3d_set_visible (hidden, FALSE);
+	lrg_entity3d_add_child (root, hidden);
+
+	g_assert_cmpuint (lrg_gltf_writer_add_entity (writer, empty, LRG_GROOM_DETAIL_CARD), ==, 0);
+	g_assert_cmpuint (lrg_gltf_writer_add_entity (writer, root, LRG_GROOM_DETAIL_CARD), ==, 3);
+	glb = lrg_gltf_writer_to_glb (writer, &error);
+	g_assert_no_error (error);
+
+	json = glb_json (glb);
+	nodes = json_object_get_array_member (json_node_get_object (json), "nodes");
+	g_assert_cmpuint (json_array_get_length (nodes), ==, 3);
+	g_assert_cmpstr (json_object_get_string_member (json_array_get_object_element (nodes, 0), "name"), ==, "bird");
+	g_assert_cmpstr (json_object_get_string_member (json_array_get_object_element (nodes, 1), "name"), ==, "plumes");
+	g_assert_cmpstr (json_object_get_string_member (json_array_get_object_element (nodes, 2), "name"), ==, "box");
+	json_node_unref (json);
+
+	geometry = lrg_gltf_geometry_new_from_bytes (glb, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_cmpstr (lrg_gltf_geometry_get_material_name (geometry, 0), ==, "cloth");
+	g_assert_cmpstr (lrg_gltf_geometry_get_material_name (geometry, 1), ==, "gold");
+	g_assert_cmpstr (lrg_gltf_geometry_get_material_name (geometry, 2), ==, "plumes");
+	lrg_gltf_geometry_get_material_color (geometry, 3, color);
+	g_assert_cmpfloat_with_epsilon (color[0], 1.0f, 0.01f);
+	g_assert_cmpfloat_with_epsilon (color[1], 0.0f, 0.01f);
+	/* the cards' texture is there without a window, and has holes */
+	card = lrg_gltf_geometry_load_image (geometry, 0, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (grl_image_get_width (card), ==, 512);
+
+	back = lrg_mesh_data_new_from_gltf_geometry (geometry, &error);
+	g_assert_no_error (error);
+	first = lrg_mesh_data_get_n_triangles (back);
+	g_assert_cmpuint (first, >, lrg_mesh_data_get_n_triangles (flag) + 12);
+	g_assert_true (lrg_mesh_data_get_bounds (back, min, max));
+	g_assert_cmpfloat (max[0], <, 5.0f);
+	g_assert_cmpfloat_with_epsilon (max[1], 10.5f, 0.001f);
+}
+
 static void
 test_errors (void)
 {
@@ -1340,6 +1429,7 @@ main (int   argc,
 	g_test_add_func ("/gltf-writer/placement", test_placement);
 	g_test_add_func ("/gltf-writer/materials", test_materials);
 	g_test_add_func ("/gltf-writer/separate-files", test_separate_files);
+	g_test_add_func ("/gltf-writer/entity", test_entity);
 	g_test_add_func ("/gltf-writer/errors", test_errors);
 	g_test_add_func ("/gltf-writer/skin-and-clips", test_skin_and_clips);
 	g_test_add_func ("/gltf-writer/morph-targets", test_morph_targets);

@@ -1,0 +1,10 @@
+# ribbon.rmat - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: ribbon
+roughness: 0.4
+sheen: 0.2
+sheen_color: [1.0, 0.35, 0.35]

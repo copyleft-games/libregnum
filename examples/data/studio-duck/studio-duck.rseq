@@ -1,0 +1,38 @@
+# studio-duck.rseq - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Four seconds: the camera comes closer and round to the front while the duck
+# bobs and turns its bill to it.
+type: sequence
+version: 1
+name: studio-duck
+length: 4
+fps: 24
+bindings:
+  - {guid: 7d000000-0000-4000-8000-000000000003, name: Duck}
+  - {guid: 7d000000-0000-4000-8000-000000000020, name: Camera}
+tracks:
+  - kind: camera-cut
+    name: Cut
+    sections: [{start: 0, camera: 7d000000-0000-4000-8000-000000000020}]
+  - kind: transform
+    name: Afloat
+    binding: 7d000000-0000-4000-8000-000000000003
+    channels:
+      location.y: [{time: 0, value: 0}, {time: 1.1, value: 0.03}, {time: 2.3, value: -0.02}, {time: 4, value: 0.02}]
+      rotation.x: [{time: 0, value: 0}, {time: 1.5, value: 0.03}, {time: 2.8, value: -0.02}, {time: 4, value: 0.01}]
+      rotation.y: [{time: 0, value: 0}, {time: 4, value: -0.25}]
+  - kind: property
+    name: Round
+    binding: 7d000000-0000-4000-8000-000000000020
+    component: LrgOrbitRig
+    property: yaw
+    keys: [{time: 0, value: -46.4}, {time: 4, value: -24}]
+  - kind: property
+    name: Closer
+    binding: 7d000000-0000-4000-8000-000000000020
+    component: LrgOrbitRig
+    property: distance
+    keys: [{time: 0, value: 9.03}, {time: 4, value: 8.5}]

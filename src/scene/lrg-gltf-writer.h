@@ -34,6 +34,8 @@
 #include "../graphics/lrg-gltf-geometry.h"
 #include "../animation/lrg-skeleton.h"
 #include "../animation/lrg-animation-clip.h"
+#include "../groom/lrg-feather.h"
+#include "../world3d/lrg-entity3d.h"
 #include "lrg-mesh-data.h"
 
 G_BEGIN_DECLS
@@ -161,6 +163,28 @@ void lrg_gltf_writer_add_instance (LrgGltfWriter *self,
                                    guint          mesh,
                                    const gchar   *name,
                                    const gfloat  *matrix);
+
+/**
+ * lrg_gltf_writer_add_entity:
+ * @self: an #LrgGltfWriter
+ * @entity: an entity
+ * @detail: how finely grooms are written
+ *
+ * Adds what an entity and its visible children draw, placed relative to that
+ * entity: mesh renderers (a mesh from code, a built-in shape or a loaded
+ * model) with their slot materials, and every layer of a groom with its
+ * material.  The cards of %LRG_GROOM_DETAIL_CARD get their texture, also
+ * without a window.  %LRG_GROOM_DETAIL_FULL makes very large files.
+ *
+ * Meshes are named after their entity, coats after the layer.  Left out:
+ * mesh files nobody has loaded, skinned models and every other component.
+ *
+ * Returns: the number of meshes added
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_gltf_writer_add_entity (LrgGltfWriter  *self,
+                                  LrgEntity3D    *entity,
+                                  LrgGroomDetail  detail);
 
 /**
  * lrg_gltf_writer_set_material:
