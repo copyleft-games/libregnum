@@ -38,6 +38,12 @@ G_GNUC_INTERNAL
 void _lrg_render_list_set_keep (LrgRenderList *self,
                                 gfloat         distance);
 
+/* Whether @item is in sight itself: lrg_render_list_accepts() also takes what
+ * only mirrors and shadows show. */
+G_GNUC_INTERNAL
+gboolean _lrg_render_list_sees (LrgRenderList       *self,
+                                const LrgRenderItem *item);
+
 /* Every item, whatever its category; see lrg_render_list_get_total_items(). */
 G_GNUC_INTERNAL
 const LrgRenderItem * _lrg_render_list_peek_item (LrgRenderList *self,

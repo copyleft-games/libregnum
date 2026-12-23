@@ -39,6 +39,7 @@
 #include "../world3d/lrg-render-quality.h"
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
+#include "../world3d/lrg-world3d-renderer-private.h"
 
 /* the ground */
 #define NODE_CELLS (32)
@@ -1150,7 +1151,7 @@ is_seen (Choice *c,
 	c->probe.bounds.max.x = x1 + o[0];
 	c->probe.bounds.max.y = high + o[1];
 	c->probe.bounds.max.z = z1 + o[2];
-	return lrg_render_list_accepts (c->list, &c->probe);
+	return _lrg_render_list_sees (c->list, &c->probe);
 }
 
 static gfloat

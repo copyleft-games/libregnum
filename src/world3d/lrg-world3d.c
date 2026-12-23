@@ -479,6 +479,13 @@ _lrg_render_list_set_keep (LrgRenderList *self,
 	self->keep = distance;
 }
 
+gboolean
+_lrg_render_list_sees (LrgRenderList       *self,
+                       const LrgRenderItem *item)
+{
+	return item_in_view (self, item);
+}
+
 const LrgRenderItem *
 _lrg_render_list_peek_item (LrgRenderList *self,
                             guint          index)
