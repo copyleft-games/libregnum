@@ -116,7 +116,7 @@ State of the branch =epic/studio= on 2026-12-23, after all tracks of both stages
 | together | Live sculpts in shadow, velocity, path tracer  | delivered | =test-photoreal=                                |                                                                                                                                                                             |
 
 *** How photoreal is it?
-Light, wet asphalt, car paint, lenses and motion in the frames of =photoreal-game= are convincing. As a whole they look like a well lit, stylised game and not like photographs. The people are smooth shapes with stiff limbs, without hair, cloth folds or faces that move; the far land is a painted sky over one flat plane; surfaces repeat. Photoreal people and places need scanned or carefully made models and textures, which the engine loads but does not make.
+Light, wet asphalt, car paint, lenses and motion in the frames of =photoreal-game= are convincing. As a whole they look like a well lit, stylised game and not like photographs. The people have faces, hair and clothes that move ([[file:../modules/person/index.org][person]]), and look well made rather than photographed; the far land is a painted sky over one flat plane; surfaces repeat. Photoreal people and places need scanned or carefully made models and textures, which the engine loads but does not make.
 
 ** Known limits across tracks
 - Without a quality the renderer cuts suns off at white, as before, and the path tracer does not. With =hdr-lighting= (every preset from =low= up), or after =lrg_path_tracer_follow_renderer()=, the two agree. Foliage and grass are shadowed in path traced pictures and not in real time, which makes a valley about 14 % darker there.
