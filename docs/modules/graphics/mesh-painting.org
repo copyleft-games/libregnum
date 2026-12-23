@@ -1,0 +1,150 @@
+* LrgMeshPainter and LrgMeshBaker - Textures for Meshes
+:PROPERTIES:
+:CUSTOM_ID: mesh-painting
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Graphics]]* > Mesh painting and baking
+#+end_quote
+
+Two ways to fill the texture of an [[file:mesh-data.org][LrgMeshData]]: =LrgMeshPainter= paints on the surface with a brush or a projected picture, =LrgMeshBaker= transfers the detail of a dense mesh to a light one. Both work without a window and give a =GrlImage=. The mesh needs uvs; =lrg_mesh_data_unwrap()= makes some.
+
+- *Headers* - =scene/lrg-mesh-painter.h=, =scene/lrg-mesh-baker.h=
+- *Errors* - =LRG_MESH_DATA_ERROR=
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: mesh-painting-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new ();
+	g_autoptr(LrgMeshPainter) painter = NULL;
+	g_autoptr(LrgMeshBaker)   baker = NULL;
+	g_autoptr(GrlImage)       occlusion = NULL;
+	g_autoptr(GError)         error = NULL;
+	const gfloat              from[3] = { 0.2f, 0.5f, 0.0f };
+	const gfloat              to[3] = { 0.8f, 0.5f, 0.0f };
+
+	lrg_mesh_data_add_vertex (mesh, 0.0f, 0.0f, 0.0f);
+	lrg_mesh_data_add_vertex (mesh, 1.0f, 0.0f, 0.0f);
+	lrg_mesh_data_add_vertex (mesh, 1.0f, 1.0f, 0.0f);
+	lrg_mesh_data_add_vertex (mesh, 0.0f, 1.0f, 0.0f);
+	lrg_mesh_data_add_quad (mesh, 0, 1, 2, 3);
+	lrg_mesh_data_unwrap (mesh, NULL, LRG_MESH_ATTRIBUTE_UV, &error);
+	g_assert_no_error (error);
+
+	/* a yellow base, and a red line on a layer of its own */
+	painter = lrg_mesh_painter_new (mesh, 256, 256, &error);
+	g_assert_no_error (error);
+	lrg_mesh_painter_set_brush_color (painter, 1.0f, 0.8f, 0.2f, 1.0f);
+	lrg_mesh_painter_fill (painter, -1);
+	lrg_image_document_add_layer (lrg_mesh_painter_get_document (painter), "line");
+	lrg_mesh_painter_set_brush_color (painter, 0.8f, 0.1f, 0.1f, 1.0f);
+	lrg_mesh_painter_set_brush_radius (painter, 0.05f);
+	lrg_mesh_painter_begin_stroke (painter);
+	lrg_mesh_painter_stroke_to (painter, from, 1.0f);
+	lrg_mesh_painter_stroke_to (painter, to, 1.0f);
+	lrg_mesh_painter_end_stroke (painter);
+	g_assert_cmpint (grl_image_get_width (lrg_mesh_painter_get_image (painter)), ==, 256);
+
+	/* the mesh's own ambient occlusion */
+	baker = lrg_mesh_baker_new (mesh, NULL, &error);
+	g_assert_no_error (error);
+	lrg_mesh_baker_set_size (baker, 64, 64);
+	occlusion = lrg_mesh_baker_bake (baker, LRG_MESH_BAKE_OCCLUSION, &error);
+	g_assert_no_error (error);
+	return 0;
+}
+#+end_src
+
+** LrgMeshPainter
+:PROPERTIES:
+:CUSTOM_ID: mesh-painter
+:END:
+A brush is a ball in the space of the mesh. What lies inside is painted, wherever its texels are, so a stroke crosses uv seams without a break. Texels around the charts are filled with the nearest paint (=padding=), so filtering and mipmaps do not pull the background in.
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_painter_new()= | for a mesh and a texture size, up to =LRG_MESH_PAINTER_MAX_SIZE= |
+| =lrg_mesh_painter_get_document()= | the layers, an =LrgImageDocument=: add, order, blend, hide, lock, undo |
+| =lrg_mesh_painter_get_image()= | all visible layers in one image |
+| =lrg_mesh_painter_get_surface()= | the =LrgMeshSurface=, for what is under the mouse |
+| =lrg_mesh_painter_begin_stroke()=, =lrg_mesh_painter_stroke_to()=, =lrg_mesh_painter_stroke_ray()=, =lrg_mesh_painter_end_stroke()= | a stroke through points, or through rays from the eye |
+| =lrg_mesh_painter_fill()= | the whole mesh or a submesh |
+| =lrg_mesh_painter_paint_vertex_colors()= | the vertex colours as a texture |
+| =lrg_mesh_painter_project_image()= | a picture through a camera, like a slide |
+| =lrg_mesh_painter_project_decal()= | a picture straight onto the surface, like a sticker |
+| =lrg_mesh_painter_get_coverage()= | how much of the texture the mesh uses |
+| =lrg_mesh_painter_take_dirty_rect()= | what painting changed since the last call, for a partial upload; undo and layer settings are not in it |
+
+| Brush setting | Functions | Default |
+|---------------+-----------+---------|
+| =brush-radius= | =lrg_mesh_painter_set_brush_radius()=, =lrg_mesh_painter_get_brush_radius()= | a tenth of the mesh |
+| =brush-hardness= | =lrg_mesh_painter_set_brush_hardness()=, =lrg_mesh_painter_get_brush_hardness()= | 0.5 |
+| =brush-spacing= | =lrg_mesh_painter_set_brush_spacing()=, =lrg_mesh_painter_get_brush_spacing()= | 0.25 radii between dabs |
+| =max-angle= | =lrg_mesh_painter_set_max_angle()=, =lrg_mesh_painter_get_max_angle()= | 90 degrees; keeps paint off the back of thin parts |
+| =erase= | =lrg_mesh_painter_set_erase()=, =lrg_mesh_painter_get_erase()= | =FALSE= |
+| =padding= | =lrg_mesh_painter_set_padding()=, =lrg_mesh_painter_get_padding()= | 8 texels |
+| colour and opacity | =lrg_mesh_painter_set_brush_color()= | white, opaque |
+| stamp | =lrg_mesh_painter_set_brush_image()= | none: a round brush |
+
+- Colours are display colours (sRGB), and layers blend in display space, as in an image editor.
+- Opacity is that of the whole stroke: going over a place twice does not darken it. A second stroke does.
+- Several places may share texels (mirrored uvs, uvs that repeat). Painting one paints all.
+- A projection fades out over the last 15 degrees before =max-angle=, where it would smear.
+- A picture much larger than its place on the texture is not filtered down: scale it first.
+
+** LrgMeshBaker
+:PROPERTIES:
+:CUSTOM_ID: mesh-baker
+:END:
+| Map (=LRG_MESH_BAKE_=) | Content |
+|------------------------+---------|
+| =NORMAL= | the high mesh's normals in the low mesh's tangent space |
+| =OCCLUSION= | ambient occlusion among the high mesh |
+| =COLOR= | vertex colour x texture x slot colour of the high mesh, sRGB with alpha |
+| =CURVATURE= | mean curvature: grey flat, light on ridges, dark in grooves |
+| =HEIGHT= | distance above (light) or below (dark) the low mesh |
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_baker_new()= | low mesh and high mesh in the same place; no high mesh bakes the low one onto itself |
+| =lrg_mesh_baker_bake()= | one map (=LrgMeshBakeMap=); more maps after it reuse the search (GType: =lrg_mesh_bake_map_get_type()=) |
+| =lrg_mesh_baker_get_miss_ratio()= | the part of the texels that found no high mesh |
+| =lrg_mesh_baker_set_size()=, =lrg_mesh_baker_get_size()= | texture size, 1024 x 1024 by default |
+| =lrg_mesh_baker_set_supersampling()=, =lrg_mesh_baker_get_supersampling()= | 1 .. 4 points per texel and side |
+| =lrg_mesh_baker_set_padding()=, =lrg_mesh_baker_get_padding()= | texels around the charts, 8 by default |
+| =lrg_mesh_baker_set_ray_distance()=, =lrg_mesh_baker_get_ray_distance()= | how far off the high mesh may be, 5 % of the diagonal by default |
+| =lrg_mesh_baker_set_occlusion()= | rays per point and how far they reach |
+| =lrg_mesh_baker_set_curvature_radius()= | the contrast of curvature maps |
+| =lrg_mesh_baker_set_slot_color()=, =lrg_mesh_baker_set_slot_image()= | the high mesh's materials, for =COLOR= |
+| =lrg_mesh_baker_set_flip_green()=, =lrg_mesh_baker_get_flip_green()= | green of normal maps to the bottom of the image |
+| =lrg_mesh_baker_set_n_threads()= | all processors by default; the result is the same |
+
+Rays start a ray distance outside the low mesh, along normals averaged over hard edges and seams, and take the first front face. Fingers, folded wings and the like need a short distance, a very coarse low mesh a long one. What no ray meets takes the nearest point within the distance.
+
+*** Which way is green
+:PROPERTIES:
+:CUSTOM_ID: mesh-baker-green
+:END:
+glTF and most programs want green to point to the top of the image; that is the default. The engine's lit shader derives its tangents from screen-space derivatives, with the second one along increasing v, so it reads green as pointing down. For a map used in the engine:
+
+#+begin_src c
+static GrlImage *
+bake_for_the_engine (LrgMeshBaker  *baker,
+                     GError       **error)
+{
+	lrg_mesh_baker_set_flip_green (baker, TRUE);
+	return lrg_mesh_baker_bake (baker, LRG_MESH_BAKE_NORMAL, error);
+}
+#+end_src
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: mesh-painting-see-also
+:END:
+- [[file:mesh-data.org][LrgMeshData]] for uvs, tangents and submeshes
+- [[file:gltf-writer.org][LrgGltfWriter]] to save a mesh with its textures
+- [[file:uv-unwrap.org][LrgUvUnwrap]]

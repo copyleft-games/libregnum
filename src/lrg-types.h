@@ -559,6 +559,8 @@ typedef struct _LrgMeshPoint LrgMeshPoint;
 /* Final types - no class typedef needed */
 typedef struct _LrgSceneObject    LrgSceneObject;
 typedef struct _LrgMeshSurface    LrgMeshSurface;
+typedef struct _LrgMeshPainter    LrgMeshPainter;
+typedef struct _LrgMeshBaker      LrgMeshBaker;
 typedef struct _LrgSceneEntity    LrgSceneEntity;
 typedef struct _LrgScene          LrgScene;
 typedef struct _LrgMaterial3D     LrgMaterial3D;
