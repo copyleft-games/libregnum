@@ -62,7 +62,8 @@ typedef struct _LrgEnvironment LrgEnvironment;
  * @LRG_WATER_REFLECTION_MARCHED: the reflected ray is followed through the
  *   captured depth until it meets what it reflects, up to the optics'
  *   reflect distance; rays that meet nothing take the sky (or the
- *   environment), so there is no seam at the sides. Without a readable
+ *   environment). Past the left and right side the frame goes on
+ *   mirrored and fades out, so there is no band at the sides. Without a readable
  *   depth buffer it is one look like @LRG_WATER_REFLECTION_SIMPLE, with
  *   the frame mirrored at the sides instead of faded
  *

@@ -60,7 +60,8 @@ lrg_water_surface_set_absorption (water, 0.45f, 0.09f, 0.06f);
 
 - Waves and ripples smaller than a pixel fade out of the normal, and the slope they had goes into the roughness, so far water turns matt instead of sparkling.
 - Absorption and marched reflections need the depth of the frame. =capture_scene()= copies it along with the colour (=has_scene_depth()= tells); a multisampled window refuses, and then the shore factor and the single look stand in.
-- The plain screen-space look fades out over the outer 8 percent of the screen, which shows as bands at its sides when the sky colours differ from the picture. The marched reflection only takes what the ray meets and uses the sky or the environment everywhere else, so it has none. What is outside the picture is still not reflected; a reflection probe covers that.
+- The plain screen-space look fades out over the outer 8 percent of the screen, which shows as bands at its sides when the sky colours differ from the picture. The marched reflection takes what the ray meets and uses the sky or the environment everywhere else; past the left and right side it goes on with the mirrored frame and fades out over a quarter of its width, so there is no band. What is really outside the picture is not known; a reflection probe covers that.
+- With a light set that writes linear colour (=lrg_light_set_set_output_linear()=) the realistic water writes linear colour too; the plain shader always writes display colour.
 - A wave needs several grid cells per wavelength to move the grid properly. Leave shorter ones to the ripples.
 
 ** LrgGrassField

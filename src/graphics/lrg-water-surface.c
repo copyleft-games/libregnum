@@ -188,7 +188,9 @@ static const gchar water_fs[] =
  * frame), what is seen through (the captured frame, absorbed by the
  * length of water in front of it), then glint, foam and fog as in the
  * plain shader. All colours are display-encoded like the plain one's;
- * light is only absorbed in linear.
+ * light is only absorbed in linear. When the bound light set writes
+ * linear colour (for a tonemap after it) the result is converted at the
+ * end, as the lit shader does.
  */
 static const gchar water_ex_fs[] =
     LRG_GLSL_HEADER
@@ -223,6 +225,7 @@ static const gchar water_ex_fs[] =
     "uniform vec2 surfaceEx;\n"     /* environment share, roughness */
     "uniform vec4 ripple;\n"        /* strength, 1 / size, drift, scene mip levels */
     "uniform vec4 rippleShift;\n"   /* the origin's phase in both layers */
+    "uniform int outputLinear;\n"
     "uniform sampler2D rippleTex;\n"
     LRG_FOG_GLSL
     "const float LRG_PI = 3.14159265;\n"
@@ -230,6 +233,11 @@ static const gchar water_ex_fs[] =
     "vec3 lrg_to_display(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }\n"
     LRG_ENV_GLSL
     "out vec4 finalColor;\n"
+    /* the captured frame, display-encoded also when the frame is linear */
+    "vec3 scene(vec2 uv, float lod) {\n"
+    "    vec3 c = textureLod(sceneTex, uv, lod).rgb;\n"
+    "    return outputLinear == 1 ? lrg_to_display(c) : c;\n"
+    "}\n"
     "float hash12(vec2 p) {\n"
     "    vec3 p3 = fract(vec3(p.xyx) * 0.1031);\n"
     "    p3 += dot(p3, p3.yzx + 33.33);\n"
@@ -254,7 +262,10 @@ static const gchar water_ex_fs[] =
     "}\n"
     /* the reflected ray against the captured depth: steps that grow with
      * the distance, then halving to the crossing; w is how much to trust
-     * it (0: nothing met) */
+     * it (0: nothing met).  Past the left and right side the frame goes on
+     * mirrored for a quarter of its width and fades out there, so there is
+     * no band where the picture ends */
+    "vec2 fold(vec2 s) { return vec2(1.0 - abs(1.0 - mod(s.x, 2.0)), s.y); }\n"
     "vec3 march(vec3 p, vec3 r) {\n"
     "    float reach = max(optics.w, 0.01);\n"
     "    float t0 = 0.0;\n"
@@ -263,8 +274,8 @@ static const gchar water_ex_fs[] =
     "        float t = reach * k * k;\n"
     "        bool front;\n"
     "        vec3 s = project(p + r * t, front);\n"
-    "        if (!front || s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0 || s.z > 1.0) return vec3(0.0);\n"
-    "        float d = textureLod(depthTex, s.xy, 0.0).r;\n"
+    "        if (!front || s.x < -0.25 || s.x > 1.25 || s.y < 0.0 || s.y > 1.0 || s.z > 1.0) return vec3(0.0);\n"
+    "        float d = textureLod(depthTex, fold(s.xy), 0.0).r;\n"
     "        float behind = view_dist(s.z) - view_dist(d);\n"
     "        if (d < 1.0 && behind > 0.0 && behind < 1.5 * (t - t0) + 0.05 * reach * k) {\n"
     "            float a = t0;\n"
@@ -272,11 +283,12 @@ static const gchar water_ex_fs[] =
     "            for (int j = 0; j < 6; j++) {\n"
     "                float m = 0.5 * (a + b);\n"
     "                vec3 q = project(p + r * m, front);\n"
-    "                if (view_dist(q.z) > view_dist(textureLod(depthTex, q.xy, 0.0).r)) b = m; else a = m;\n"
+    "                if (view_dist(q.z) > view_dist(textureLod(depthTex, fold(q.xy), 0.0).r)) b = m; else a = m;\n"
     "            }\n"
     "            s = project(p + r * b, front);\n"
-    "            vec2 e = smoothstep(vec2(0.0), vec2(0.04), s.xy) * (1.0 - smoothstep(vec2(0.96), vec2(1.0), s.xy));\n"
-    "            return vec3(s.xy, e.x * e.y * (1.0 - smoothstep(0.8, 1.0, k)));\n"
+    "            vec2 e = smoothstep(vec2(-0.25, 0.0), vec2(0.0, 0.04), s.xy)\n"
+    "                   * (1.0 - smoothstep(vec2(1.0, 0.96), vec2(1.25, 1.0), s.xy));\n"
+    "            return vec3(fold(s.xy), e.x * e.y * (1.0 - smoothstep(0.8, 1.0, k)));\n"
     "        }\n"
     "        t0 = t;\n"
     "    }\n"
@@ -315,8 +327,9 @@ static const gchar water_ex_fs[] =
     "    vec3 v = normalize(viewPos - fragPosition);\n"
     "    bool under = dot(v, n) < 0.0 && v.y < 0.0;\n"
     "    if (under) n = -n;\n"
-    /* the slopes a pixel cannot show, as GGX roughness: alpha^2 = 2 variance */
-    "    float rough = clamp(sqrt(sqrt(pow(surfaceEx.y, 4.0) + 2.0 * lost)), 0.0, 1.0);\n"
+    /* the slopes a pixel cannot show, as GGX roughness: alpha^2 is the mean
+     * squared slope over both axes, which is what lost sums */
+    "    float rough = clamp(sqrt(sqrt(pow(surfaceEx.y, 4.0) + lost)), 0.0, 1.0);\n"
     "    float cosv = clamp(abs(dot(n, v)), 0.0, 1.0);\n"
     "    float fres = 0.02 + max(0.98 - rough, 0.0) * pow(1.0 - cosv, 5.0);\n"
     "    vec3 r = reflect(-v, n);\n"
@@ -334,7 +347,7 @@ static const gchar water_ex_fs[] =
     "        float lod = rough * ripple.w;\n"
     "        if (marched == 1 && hasDepth == 1) {\n"
     "            vec3 hit = march(fragPosition + n * 0.02, r);\n"
-    "            if (hit.z > 0.0) refl = mix(sky, textureLod(sceneTex, hit.xy, lod).rgb, hit.z * optics.y);\n"
+    "            if (hit.z > 0.0) refl = mix(sky, scene(hit.xy, lod), hit.z * optics.y);\n"
     "        } else {\n"
     "            vec4 clip = viewProj * vec4(fragPosition + r * optics.w, 1.0);\n"
     "            if (clip.w > 0.0) {\n"
@@ -345,7 +358,7 @@ static const gchar water_ex_fs[] =
     "                    ruv.x = 1.0 - abs(1.0 - mod(ruv.x, 2.0));\n"
     "                }\n"
     "                float w = edge.x * edge.y * step(suv.y, ruv.y) * optics.y;\n"
-    "                refl = mix(sky, textureLod(sceneTex, ruv, lod).rgb, clamp(w, 0.0, 1.0));\n"
+    "                refl = mix(sky, scene(ruv, lod), clamp(w, 0.0, 1.0));\n"
     "            }\n"
     "        }\n"
     "        vec2 tuv = clamp(suv + n.xz * optics.z, vec2(0.001), vec2(0.999));\n"
@@ -360,10 +373,10 @@ static const gchar water_ex_fs[] =
     "            vec4 bed = invViewProj * vec4(vec3(tuv, dt) * 2.0 - 1.0, 1.0);\n"
     "            float len = distance(bed.xyz / bed.w, fragPosition);\n"
     "            vec3 through = exp(-absorption * len);\n"
-    "            refr = lrg_to_display(lrg_to_linear(textureLod(sceneTex, tuv, 0.0).rgb) * through\n"
+    "            refr = lrg_to_display(lrg_to_linear(scene(tuv, 0.0)) * through\n"
     "                                  + lrg_to_linear(body) * (1.0 - through));\n"
     "        } else {\n"
-    "            refr = mix(textureLod(sceneTex, tuv, 0.0).rgb, body, 0.45 + 0.35 * (1.0 - shore));\n"
+    "            refr = mix(scene(tuv, 0.0), body, 0.45 + 0.35 * (1.0 - shore));\n"
     "        }\n"
     "    }\n"
     "    vec3 c = mix(refr, refl, fres);\n"
@@ -377,7 +390,8 @@ static const gchar water_ex_fs[] =
     "    foam = max(foam, smoothstep(0.75, 1.0, crest) * smoothstep(0.4, 0.9, grain));\n"
     "    c = mix(c, foamColor * vLight, foam * 0.85);\n"
     "    float alpha = hasScene == 1 ? 1.0 : mix(1.0 - optics.x, 1.0, max(fres, foam));\n"
-    "    finalColor = vec4(mix(c, fogColor.rgb, lrg_fog_amount(fragPosition)), alpha);\n"
+    "    c = mix(c, fogColor.rgb, lrg_fog_amount(fragPosition));\n"
+    "    finalColor = vec4(outputLinear == 1 ? lrg_to_linear(c) : c, alpha);\n"
     "}\n";
 
 /* the depth-only draw */
@@ -420,6 +434,7 @@ typedef struct
     gint          loc_surface_ex;
     gint          loc_ripple;
     gint          loc_ripple_shift;
+    gint          loc_output_linear;
     LrgLightSetSampleLocations light_locs;
     LrgLightSetFogLocations    fog_locs;
 } Program;
@@ -1183,6 +1198,7 @@ program_load (Program     *p,
     p->loc_surface_ex = GetShaderLocation (p->shader, "surfaceEx");
     p->loc_ripple = GetShaderLocation (p->shader, "ripple");
     p->loc_ripple_shift = GetShaderLocation (p->shader, "rippleShift");
+    p->loc_output_linear = GetShaderLocation (p->shader, "outputLinear");
     p->shader.locs[SHADER_LOC_MAP_DIFFUSE + SCENE_MAP] = GetShaderLocation (p->shader, "sceneTex");
     p->shader.locs[SHADER_LOC_MAP_DIFFUSE + RIPPLE_MAP] = GetShaderLocation (p->shader, "rippleTex");
     p->shader.locs[SHADER_LOC_MAP_DIFFUSE + DEPTH_MAP] = GetShaderLocation (p->shader, "depthTex");
@@ -1463,6 +1479,9 @@ lrg_water_surface_capture_scene (LrgWaterSurface *self)
         if (self->scene_mips > 1)
             SetTextureFilter (self->scene.texture, TEXTURE_FILTER_TRILINEAR);
     }
+    else
+        /* smaller levels of an earlier, rough frame are not this one's */
+        self->scene_mips = 1;
     self->scene_valid = TRUE;
     return TRUE;
 }
@@ -1581,6 +1600,7 @@ set_extended (LrgWaterSurface *self,
     gdouble q[2];
     gint has_depth;
     gint marched;
+    gint linear;
     gint unit;
 
     mat_elems (view_proj, vp);
@@ -1615,6 +1635,8 @@ set_extended (LrgWaterSurface *self,
     shift[3] = (gfloat)fmod ((0.6 * q[0] + 0.8 * q[1]) * 2.17, 1.0);
     SetShaderValue (program->shader, program->loc_has_depth, &has_depth, SHADER_UNIFORM_INT);
     SetShaderValue (program->shader, program->loc_depth_lin, lin, SHADER_UNIFORM_VEC3);
+    linear = lights != NULL && lrg_light_set_get_output_linear (lights) ? 1 : 0;
+    SetShaderValue (program->shader, program->loc_output_linear, &linear, SHADER_UNIFORM_INT);
     SetShaderValue (program->shader, program->loc_marched, &marched, SHADER_UNIFORM_INT);
     SetShaderValue (program->shader, program->loc_absorption, self->absorption, SHADER_UNIFORM_VEC3);
     SetShaderValue (program->shader, program->loc_surface_ex, surface, SHADER_UNIFORM_VEC2);

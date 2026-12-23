@@ -684,6 +684,65 @@ test_water_defaults (void)
 }
 
 static void
+test_water_rough_then_smooth (void)
+{
+	Pond               p;
+	g_autofree guint8 *before = NULL;
+	g_autofree guint8 *rough = NULL;
+	g_autofree guint8 *after = NULL;
+
+	SKIP_WITHOUT_GPU ();
+
+	/* the blurred copies of a rough frame must not show up in a smooth one
+	 * drawn after it, where far ripples still ask for a blurred look */
+	pond_init (&p);
+	g_object_set (p.water, "marched-reflection", TRUE, "ripple-strength", 0.5f, "ripple-size", 0.4f, NULL);
+	before = render_pixels (p.r, p.world, p.cam, W, H);
+	g_object_set (p.water, "roughness", 0.6f, NULL);
+	rough = render_pixels (p.r, p.world, p.cam, W, H);
+	g_assert_cmpuint (count_diff (before, rough, W * H, 4), >, 100);
+	g_object_set (p.water, "roughness", 0.0f, NULL);
+	after = render_pixels (p.r, p.world, p.cam, W, H);
+	g_assert_cmpmem (before, W * H * 4, after, W * H * 4);
+	pond_clear (&p);
+}
+
+static void
+test_water_linear_output (void)
+{
+	Pond               p;
+	g_autofree guint8 *display = NULL;
+	g_autofree guint8 *linear = NULL;
+	guint              wrong = 0;
+	gint               x, y, k;
+
+	SKIP_WITHOUT_GPU ();
+
+	/* a light set that writes linear colour for a tonemap gets linear
+	 * water: the same picture through the 2.2 curve */
+	pond_init (&p);
+	lrg_world3d_renderer_set_flags (p.r, LRG_WORLD3D_RENDER_FLAG_CLEAR);
+	g_object_set (p.water, "environment-reflection", 1.0f, "absorption-r", 0.4f, "absorption-g", 0.1f, "marched-reflection",
+	              TRUE, "ripple-strength", 0.0001f, NULL);
+	display = render_pixels (p.r, p.world, p.cam, W, H);
+	lrg_light_set_set_output_linear (lrg_world3d_renderer_get_light_set (p.r), TRUE);
+	linear = render_pixels (p.r, p.world, p.cam, W, H);
+	for (y = 110; y < 145; y++)
+		for (x = 10; x < W - 10; x++)
+			for (k = 0; k < 3; k++)
+			{
+				gint a = display[(y * W + x) * 4 + k], b = linear[(y * W + x) * 4 + k];
+
+				/* the 8-bit copy of a linear frame is coarse in the dark */
+				if (ABS (powf ((gfloat) a / 255.0f, 2.2f) * 255.0f - (gfloat) b) > 4.0f)
+					wrong++;
+			}
+	g_test_message ("%u of %d bytes of the linear water are off", wrong, 35 * (W - 20) * 3);
+	g_assert_cmpuint (wrong, <, 35 * (W - 20) * 3 / 100);
+	pond_clear (&p);
+}
+
+static void
 test_water_environment (void)
 {
 	Pond               p;
@@ -1288,6 +1347,8 @@ main (int   argc,
 	g_test_add_func ("/look/water/ripple-image", test_water_ripple_image);
 	g_test_add_func ("/look/water/first-frame", test_water_first_frame);
 	g_test_add_func ("/look/water/defaults", test_water_defaults);
+	g_test_add_func ("/look/water/rough-then-smooth", test_water_rough_then_smooth);
+	g_test_add_func ("/look/water/linear-output", test_water_linear_output);
 	g_test_add_func ("/look/water/environment", test_water_environment);
 	g_test_add_func ("/look/water/absorption", test_water_absorption);
 	g_test_add_func ("/look/water/reflection", test_water_reflection);
