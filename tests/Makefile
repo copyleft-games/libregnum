@@ -145,6 +145,7 @@ TEST_SOURCES := \
 	test-sprite-animation.c \
 	test-lightmap-bake.c \
 	test-mesh-data.c \
+	test-path-tracer.c \
 	test-probe-grid.c \
 	test-gltf-animation.c \
 	test-anim-graph.c \

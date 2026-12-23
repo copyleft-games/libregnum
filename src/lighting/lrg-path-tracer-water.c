@@ -1,0 +1,961 @@
+/* lrg-path-tracer-water.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgPathTracerWater: the description of a body of water and its wave
+ * table.
+ *
+ * Summing dozens of waves at every step of every ray would be slow, so the
+ * waves are summed once into a table of heights and slopes.  Bounded water
+ * has a table of its rectangle.  Endless water repeats a square tile; for
+ * that each wave vector is moved to the nearest one that fits the tile a
+ * whole number of times.  Gerstner waves also move points sideways: they
+ * are summed over the undisplaced grid first and the height above a place
+ * is then found by a few fixed-point steps.  Ripples do not repeat and are
+ * added when the table is read.
+ *
+ * A ray meets the height field by sphere tracing: the steepest slope
+ * bounds how fast the gap to the surface can close.  Once the slope at
+ * hand says that the surface is less than a fraction of a wave away, the
+ * ray steps there at once; and where the ray moves away from the surface
+ * the sharpest bend says how far it is safe.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-path-tracer-private.h"
+
+#define WATER_TWO_PI     (6.28318530717958647692)
+#define WATER_MIN_CELLS  (32u)
+#define WATER_MAX_CELLS  (2048u)
+
+typedef struct
+{
+	LrgWaterWave w;
+	gfloat       phase;
+} WaterWave;
+
+struct _LrgPathTracerWater
+{
+	GObject   parent_instance;
+
+	gfloat    level;
+	gfloat    bounds[4];
+	gboolean  bounded;
+	gfloat    ior;
+	gfloat    time;
+	gfloat    tile_size;
+
+	gfloat    color[3];
+	gfloat    distance;
+	gfloat    deep[3];
+	gfloat    floor_depth;
+	gfloat    floor_color[3];
+
+	GArray   *waves;      /* WaterWave */
+	GArray   *ripples;    /* PtRipple */
+
+	PtWater  *cache;      /* the prepared surface, NULL after a change */
+};
+
+G_DEFINE_FINAL_TYPE (LrgPathTracerWater, lrg_path_tracer_water, G_TYPE_OBJECT)
+
+enum
+{
+	PROP_0,
+	PROP_LEVEL,
+	PROP_IOR,
+	PROP_TIME,
+	PROP_TILE_SIZE,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
+/* ==========================================================================
+ * The prepared surface
+ * ========================================================================== */
+
+PtWater *
+_lrg_pt_water_ref (PtWater *w)
+{
+	g_atomic_int_inc (&w->ref_count);
+	return w;
+}
+
+void
+_lrg_pt_water_unref (PtWater *w)
+{
+	if (w == NULL || !g_atomic_int_dec_and_test (&w->ref_count))
+		return;
+	g_free (w->table);
+	g_free (w->ripples);
+	g_free (w);
+}
+
+/* Bilinear lookup of @n floats per cell at table coordinates. */
+static inline void
+table_lookup (const gfloat *table,
+              gint          nx,
+              gint          nz,
+              gboolean      wrap,
+              gint          n,
+              gfloat        fx,
+              gfloat        fz,
+              gfloat       *out)
+{
+	gfloat x0 = floorf (fx);
+	gfloat z0 = floorf (fz);
+	gfloat tx = fx - x0;
+	gfloat tz = fz - z0;
+	gint   i0;
+	gint   i1;
+	gint   j0;
+	gint   j1;
+	gint   k;
+
+	if (wrap)
+	{
+		x0 -= floorf (x0 / (gfloat)nx) * (gfloat)nx;
+		z0 -= floorf (z0 / (gfloat)nz) * (gfloat)nz;
+		i0 = CLAMP ((gint)x0, 0, nx - 1);
+		j0 = CLAMP ((gint)z0, 0, nz - 1);
+		i1 = i0 + 1 == nx ? 0 : i0 + 1;
+		j1 = j0 + 1 == nz ? 0 : j0 + 1;
+	}
+	else
+	{
+		i0 = (gint)CLAMP (x0, 0.0f, (gfloat)(nx - 1));
+		j0 = (gint)CLAMP (z0, 0.0f, (gfloat)(nz - 1));
+		i1 = MIN (i0 + 1, nx - 1);
+		j1 = MIN (j0 + 1, nz - 1);
+	}
+	for (k = 0; k < n; k++)
+	{
+		gfloat a = table[((gsize)j0 * (gsize)nx + (gsize)i0) * (gsize)n + (gsize)k];
+		gfloat b = table[((gsize)j0 * (gsize)nx + (gsize)i1) * (gsize)n + (gsize)k];
+		gfloat c = table[((gsize)j1 * (gsize)nx + (gsize)i0) * (gsize)n + (gsize)k];
+		gfloat d = table[((gsize)j1 * (gsize)nx + (gsize)i1) * (gsize)n + (gsize)k];
+
+		out[k] = (a + (b - a) * tx) * (1.0f - tz) + (c + (d - c) * tx) * tz;
+	}
+}
+
+/* Height above the level and its slopes along X and Z. */
+static inline void
+water_height (const PtWater *w,
+              gfloat         x,
+              gfloat         z,
+              gfloat        *out)
+{
+	guint i;
+
+	out[0] = out[1] = out[2] = 0.0f;
+	if (w->table != NULL)
+		table_lookup (w->table, w->nx, w->nz, !w->bounded, 3, (x - w->origin[0]) * w->scale[0],
+		              (z - w->origin[1]) * w->scale[1], out);
+	for (i = 0; i < w->n_ripples; i++)
+	{
+		const PtRipple *r = &w->ripples[i];
+		gfloat          dx = x - r->x;
+		gfloat          dz = z - r->z;
+		gfloat          d = sqrtf (dx * dx + dz * dz);
+		gfloat          q = d - r->radius;
+		gfloat          rise;
+		gfloat          e;
+		gfloat          s;
+		gfloat          c;
+		gfloat          slope;
+
+		/* the rings start softly a quarter wave inside the radius */
+		if (d < 1e-6f || q < -0.25f * r->wavelength || q > 12.0f * r->fade)
+			continue;
+		rise = q < 0.0f ? 1.0f + q / (0.25f * r->wavelength) : 1.0f;
+		e = r->amplitude * expf (-MAX (q, 0.0f) / r->fade);
+		s = sinf (r->k * q);
+		c = cosf (r->k * q);
+		out[0] += e * rise * s;
+		slope = e * rise * r->k * c;
+		if (q < 0.0f)
+			slope += e * s / (0.25f * r->wavelength);
+		else
+			slope -= e * s / r->fade;
+		out[1] += slope * dx / d;
+		out[2] += slope * dz / d;
+	}
+}
+
+/* The table of the waves (nx * nz entries of height, slope x, slope z). */
+static void
+build_table (LrgPathTracerWater *self,
+             PtWater            *w)
+{
+	g_autofree gfloat *sums = NULL;
+	g_autofree gfloat *px = NULL;
+	gfloat   shortest = G_MAXFLOAT;
+	gfloat   pull = 0.0f;
+	gboolean steep = FALSE;
+	gfloat   size[2];
+	gfloat   cell;
+	gsize    n_cells;
+	gsize    i;
+	guint    k;
+	gint     x;
+	gint     z;
+
+	for (k = 0; k < self->waves->len; k++)
+	{
+		const WaterWave *ww = &g_array_index (self->waves, WaterWave, k);
+
+		if (ww->w.amplitude <= 0.0f)
+			continue;
+		shortest = MIN (shortest, ww->w.wavelength);
+		if (ww->w.steepness > 0.0f)
+		{
+			steep = TRUE;
+			/* Q A = steepness / (k n) */
+			pull += ww->w.steepness * ww->w.wavelength / ((gfloat)WATER_TWO_PI * (gfloat)self->waves->len);
+		}
+	}
+	if (shortest == G_MAXFLOAT)
+		return;
+
+	w->reach = shortest / 8.0f;
+
+	/* 32 cells per wave of the shortest one, as far as the size allows */
+	if (w->bounded)
+	{
+		gfloat margin = pull + shortest * 0.25f;
+
+		w->origin[0] = self->bounds[0] - margin;
+		w->origin[1] = self->bounds[1] - margin;
+		size[0] = self->bounds[2] - self->bounds[0] + 2.0f * margin;
+		size[1] = self->bounds[3] - self->bounds[1] + 2.0f * margin;
+	}
+	else
+	{
+		w->origin[0] = w->origin[1] = 0.0f;
+		size[0] = size[1] = self->tile_size;
+	}
+	cell = shortest / 32.0f;
+	w->nx = (gint)CLAMP ((gdouble)size[0] / cell + 1.0, WATER_MIN_CELLS, WATER_MAX_CELLS);
+	w->nz = (gint)CLAMP ((gdouble)size[1] / cell + 1.0, WATER_MIN_CELLS, WATER_MAX_CELLS);
+	/* a tile's last cell joins its first, a rectangle's last one is its edge */
+	w->scale[0] = (gfloat)(w->bounded ? w->nx - 1 : w->nx) / size[0];
+	w->scale[1] = (gfloat)(w->bounded ? w->nz - 1 : w->nz) / size[1];
+
+	/* sums: height, pull x, pull z, normal x, normal z, normal y - 1 */
+	n_cells = (gsize)w->nx * (gsize)w->nz;
+	sums = g_new0 (gfloat, n_cells * 6u);
+	px = g_new (gfloat, (gsize)w->nx * 2u);
+	for (k = 0; k < self->waves->len; k++)
+	{
+		const WaterWave *ww = &g_array_index (self->waves, WaterWave, k);
+		gdouble          kx;
+		gdouble          kz;
+		gdouble          kk;
+		gdouble          phase;
+		gfloat           amp = ww->w.amplitude;
+		gfloat           qa;
+		gfloat           dir[2];
+
+		if (amp <= 0.0f)
+			continue;
+		kk = WATER_TWO_PI / (gdouble)ww->w.wavelength;
+		kx = kk * (gdouble)ww->w.direction[0];
+		kz = kk * (gdouble)ww->w.direction[1];
+		phase = (gdouble)ww->phase - (gdouble)ww->w.speed * kk * (gdouble)self->time;
+		if (!w->bounded)
+		{
+			gdouble unit = WATER_TWO_PI / (gdouble)self->tile_size;
+			gdouble ix = floor (kx / unit + 0.5);
+			gdouble iz = floor (kz / unit + 0.5);
+
+			/* longer than the tile: the longest wave it can hold */
+			if (ix == 0.0 && iz == 0.0)
+			{
+				if (fabs (kx) >= fabs (kz))
+					ix = kx < 0.0 ? -1.0 : 1.0;
+				else
+					iz = kz < 0.0 ? -1.0 : 1.0;
+			}
+			kx = ix * unit;
+			kz = iz * unit;
+			kk = sqrt (kx * kx + kz * kz);
+		}
+		dir[0] = (gfloat)(kx / kk);
+		dir[1] = (gfloat)(kz / kk);
+		qa = ww->w.steepness / (gfloat)(kk * (gdouble)self->waves->len);
+		for (x = 0; x < w->nx; x++)
+		{
+			gdouble a = kx * ((gdouble)w->origin[0] + (gdouble)x / (gdouble)w->scale[0]) + phase;
+
+			px[x * 2] = (gfloat)sin (a);
+			px[x * 2 + 1] = (gfloat)cos (a);
+		}
+		for (z = 0; z < w->nz; z++)
+		{
+			gdouble a = kz * ((gdouble)w->origin[1] + (gdouble)z / (gdouble)w->scale[1]);
+			gfloat  sz = (gfloat)sin (a);
+			gfloat  cz = (gfloat)cos (a);
+			gfloat *row = sums + (gsize)z * (gsize)w->nx * 6u;
+			gfloat  ka = (gfloat)kk * amp;
+
+			for (x = 0; x < w->nx; x++)
+			{
+				gfloat  s = px[x * 2] * cz + px[x * 2 + 1] * sz;
+				gfloat  c = px[x * 2 + 1] * cz - px[x * 2] * sz;
+				gfloat *o = row + (gsize)x * 6u;
+
+				o[0] += amp * s;
+				o[1] += qa * dir[0] * c;
+				o[2] += qa * dir[1] * c;
+				o[3] += dir[0] * ka * c;
+				o[4] += dir[1] * ka * c;
+				o[5] += qa * (gfloat)kk * s;
+			}
+		}
+	}
+
+	w->table = g_new (gfloat, n_cells * 3u);
+	for (z = 0; z < w->nz; z++)
+	{
+		for (x = 0; x < w->nx; x++)
+		{
+			gfloat  at[6];
+			gfloat  fx = (gfloat)x;
+			gfloat  fz = (gfloat)z;
+			gfloat *o = w->table + ((gsize)z * (gsize)w->nx + (gsize)x) * 3u;
+			gfloat  ny;
+			gint    it;
+
+			memcpy (at, sums + ((gsize)z * (gsize)w->nx + (gsize)x) * 6u, sizeof at);
+			for (it = 0; steep && it < 6; it++)
+			{
+				fx = (gfloat)x - at[1] * w->scale[0];
+				fz = (gfloat)z - at[2] * w->scale[1];
+				table_lookup (sums, w->nx, w->nz, !w->bounded, 6, fx, fz, at);
+			}
+			ny = MAX (1.0f - at[5], 0.05f);
+			o[0] = at[0];
+			o[1] = at[3] / ny;
+			o[2] = at[4] / ny;
+		}
+	}
+	for (i = 0; i < n_cells; i++)
+	{
+		const gfloat *o = w->table + i * 3u;
+
+		w->amplitude = MAX (w->amplitude, fabsf (o[0]));
+		w->slope = MAX (w->slope, sqrtf (o[1] * o[1] + o[2] * o[2]));
+	}
+}
+
+PtWater *
+_lrg_pt_water_get (LrgPathTracerWater *self)
+{
+	PtWater *w;
+	guint    i;
+	gint     k;
+
+	if (self->cache != NULL)
+		return self->cache;
+	w = g_new0 (PtWater, 1);
+	w->ref_count = 1;
+	w->level = self->level;
+	w->bounded = self->bounded;
+	memcpy (w->bounds, self->bounds, sizeof w->bounds);
+	w->ior = self->ior;
+	for (k = 0; k < 3; k++)
+	{
+		w->sigma[k] = self->distance > 0.0f
+		              ? -logf (CLAMP (to_linear (self->color[k]), 1e-4f, 1.0f)) / self->distance : 0.0f;
+		w->deep[k] = to_linear (self->deep[k]);
+		w->floor_color[k] = to_linear (self->floor_color[k]);
+	}
+	w->floor_depth = self->floor_depth;
+	build_table (self, w);
+	if (!(w->reach > 0.0f))
+		w->reach = 1e6f;      /* flat */
+	w->bend = 6.3f * w->slope / (8.0f * w->reach);
+	w->n_ripples = self->ripples->len;
+	w->ripples = g_memdup2 (self->ripples->data, MAX (self->ripples->len, 1u) * sizeof (PtRipple));
+	for (i = 0; i < w->n_ripples; i++)
+	{
+		const PtRipple *r = &w->ripples[i];
+
+		w->amplitude += r->amplitude;
+		w->slope += r->amplitude * (r->k + MAX (1.0f / r->fade, 4.0f / r->wavelength));
+	}
+	/* bilinear cells are a little steeper than the slopes at their corners */
+	w->slope = w->slope * 1.1f + 1e-4f;
+	w->amplitude += 1e-4f;
+	for (i = 0; i < w->n_ripples; i++)
+	{
+		const PtRipple *r = &w->ripples[i];
+
+		w->reach = MIN (w->reach, r->wavelength / 8.0f);
+		w->bend += r->amplitude * r->k * r->k * 2.0f;
+	}
+	w->bend += 1e-9f;
+	self->cache = w;
+	return w;
+}
+
+gboolean
+_lrg_pt_water_hit (const PtWater *w,
+                   const gfloat  *o,
+                   const gfloat  *d,
+                   gfloat         t_max,
+                   gboolean       inside,
+                   gfloat        *out_t,
+                   gfloat        *out_n)
+{
+	gfloat side = inside ? -1.0f : 1.0f;
+	gfloat t0 = 0.0f;
+	gfloat t1 = t_max;
+	gfloat lo = w->level - w->amplitude;
+	gfloat hi = w->level + w->amplitude;
+	gfloat rate;
+	gfloat h[3];
+	gfloat t;
+	gfloat f;
+	gfloat prev;
+	gfloat fa;
+	gint   i;
+	gint   k;
+
+	/* the part of the ray inside the layer of the waves and the bounds */
+	if (fabsf (d[1]) < 1e-9f)
+	{
+		if (o[1] < lo || o[1] > hi)
+			return FALSE;
+		t1 = MIN (t1, 1e5f);
+	}
+	else
+	{
+		gfloat a = (lo - o[1]) / d[1];
+		gfloat b = (hi - o[1]) / d[1];
+
+		t0 = MAX (t0, MIN (a, b));
+		t1 = MIN (t1, MAX (a, b));
+	}
+	if (w->bounded)
+	{
+		for (k = 0; k < 2; k++)
+		{
+			gfloat ok = o[k * 2];
+			gfloat dk = d[k * 2];
+			gfloat a;
+			gfloat b;
+
+			if (fabsf (dk) < 1e-9f)
+			{
+				if (ok < w->bounds[k] || ok > w->bounds[k + 2])
+					return FALSE;
+				continue;
+			}
+			a = (w->bounds[k] - ok) / dk;
+			b = (w->bounds[k + 2] - ok) / dk;
+			t0 = MAX (t0, MIN (a, b));
+			t1 = MIN (t1, MAX (a, b));
+		}
+	}
+	if (t0 > t1)
+		return FALSE;
+
+	rate = fabsf (d[1]) + w->slope * sqrtf (d[0] * d[0] + d[2] * d[2]) + 1e-9f;
+	t = t0;
+	water_height (w, o[0] + d[0] * t, o[2] + d[2] * t, h);
+	f = side * (o[1] + d[1] * t - w->level - h[0]);
+
+	/* a start a hair on the wrong side (the ray just left the surface) */
+	for (i = 0; i < 16 && f <= 0.0f; i++)
+	{
+		if (f < -0.02f * (w->amplitude + 0.01f) - 1e-5f * fabsf (t))
+			return FALSE;
+		t += MAX (-f, 1e-5f) * 2.0f;
+		if (t > t1)
+			return FALSE;
+		water_height (w, o[0] + d[0] * t, o[2] + d[2] * t, h);
+		f = side * (o[1] + d[1] * t - w->level - h[0]);
+	}
+	if (f <= 0.0f)
+		return FALSE;
+
+	fa = f;
+	for (i = 0; i < 256; i++)
+	{
+		gfloat step = MAX (f / rate, 1e-4f + 5e-4f * t);
+		gfloat closing = -side * (d[1] - h[1] * d[0] - h[2] * d[2]);
+
+		if (closing > 1e-6f && f / closing < w->reach)
+			step = MAX (step, f / closing * 1.02f);
+		/* going away: as far as the waves cannot bend back up to the ray */
+		else if (closing < 0.0f)
+			step = MAX (step, MIN (-closing / w->bend, w->reach));
+		prev = t;
+		fa = f;
+		t = MIN (t + step, t1);
+		water_height (w, o[0] + d[0] * t, o[2] + d[2] * t, h);
+		f = side * (o[1] + d[1] * t - w->level - h[0]);
+		if (f <= 0.0f)
+			break;
+		if (t >= t1)
+			return FALSE;
+	}
+	if (f > 0.0f)
+	{
+		/* grazing far away: the still surface is as good as the waves */
+		if (fabsf (d[1]) < 1e-9f)
+			return FALSE;
+		t = MAX (t, (w->level - o[1]) / d[1]);
+		if (t >= t1)
+			return FALSE;
+	}
+	else
+	{
+		/* false position (Illinois) between the last two points */
+		gfloat a = prev;
+		gfloat b = t;
+		gfloat fb = f;
+		gint   kept = 0;
+
+		for (i = 0; i < 12 && b - a > 1e-6f * b + 1e-7f; i++)
+		{
+			gfloat m = CLAMP (a + (b - a) * fa / (fa - fb), a, b);
+
+			water_height (w, o[0] + d[0] * m, o[2] + d[2] * m, h);
+			f = side * (o[1] + d[1] * m - w->level - h[0]);
+			if (f > 0.0f)
+			{
+				a = m;
+				fa = f;
+				if (kept == 1)
+					fb *= 0.5f;
+				kept = 1;
+			}
+			else
+			{
+				b = m;
+				fb = f;
+				if (kept == -1)
+					fa *= 0.5f;
+				kept = -1;
+			}
+			t = m;
+			if (fabsf (f) < 1e-6f * (1.0f + fabsf (o[1])))
+				break;
+		}
+	}
+	water_height (w, o[0] + d[0] * t, o[2] + d[2] * t, h);
+	*out_t = t;
+	out_n[0] = -h[1] * side;
+	out_n[1] = side;
+	out_n[2] = -h[2] * side;
+	normalize3 (out_n);
+
+	/* a slope seen from behind (the slopes are smoother than the facets):
+	 * turn it until it faces the ray */
+	f = dot3 (out_n, d);
+	if (f > -1e-3f)
+	{
+		gfloat len2 = dot3 (d, d);
+
+		for (k = 0; k < 3; k++)
+			out_n[k] -= d[k] * (f + 2e-3f * sqrtf (len2)) / len2;
+		normalize3 (out_n);
+	}
+	return TRUE;
+}
+
+/* ==========================================================================
+ * GObject
+ * ========================================================================== */
+
+static void
+invalidate (LrgPathTracerWater *self)
+{
+	g_clear_pointer (&self->cache, _lrg_pt_water_unref);
+}
+
+static void
+lrg_path_tracer_water_finalize (GObject *object)
+{
+	LrgPathTracerWater *self = LRG_PATH_TRACER_WATER (object);
+
+	invalidate (self);
+	g_array_unref (self->waves);
+	g_array_unref (self->ripples);
+	G_OBJECT_CLASS (lrg_path_tracer_water_parent_class)->finalize (object);
+}
+
+static gfloat *
+float_field (LrgPathTracerWater *self,
+             guint               prop_id)
+{
+	switch (prop_id)
+	{
+	case PROP_LEVEL:     return &self->level;
+	case PROP_IOR:       return &self->ior;
+	case PROP_TIME:      return &self->time;
+	case PROP_TILE_SIZE: return &self->tile_size;
+	default:             return NULL;
+	}
+}
+
+static void
+lrg_path_tracer_water_get_property (GObject    *object,
+                                    guint       prop_id,
+                                    GValue     *value,
+                                    GParamSpec *pspec)
+{
+	gfloat *field = float_field (LRG_PATH_TRACER_WATER (object), prop_id);
+
+	if (field != NULL)
+		g_value_set_float (value, *field);
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+lrg_path_tracer_water_set_property (GObject      *object,
+                                    guint         prop_id,
+                                    const GValue *value,
+                                    GParamSpec   *pspec)
+{
+	LrgPathTracerWater *self = LRG_PATH_TRACER_WATER (object);
+	gfloat             *field = float_field (self, prop_id);
+
+	if (field == NULL)
+	{
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+		return;
+	}
+	if (*field == g_value_get_float (value))
+		return;
+	*field = g_value_get_float (value);
+	invalidate (self);
+	g_object_notify_by_pspec (object, pspec);
+}
+
+static void
+lrg_path_tracer_water_class_init (LrgPathTracerWaterClass *klass)
+{
+	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+	GParamFlags   rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY;
+
+	object_class->finalize = lrg_path_tracer_water_finalize;
+	object_class->get_property = lrg_path_tracer_water_get_property;
+	object_class->set_property = lrg_path_tracer_water_set_property;
+
+	/**
+	 * LrgPathTracerWater:level:
+	 *
+	 * The height (world Y) of the still surface.
+	 */
+	properties[PROP_LEVEL] = g_param_spec_float ("level", NULL, "Height of the still surface",
+	                                             -G_MAXFLOAT, G_MAXFLOAT, 0.0f, rw);
+
+	/**
+	 * LrgPathTracerWater:ior:
+	 *
+	 * The index of refraction.
+	 */
+	properties[PROP_IOR] = g_param_spec_float ("ior", NULL, "Index of refraction", 1.0f, 4.0f, 1.333f, rw);
+
+	/**
+	 * LrgPathTracerWater:time:
+	 *
+	 * The moment the waves are shown at, in seconds.
+	 */
+	properties[PROP_TIME] = g_param_spec_float ("time", NULL, "Wave clock in seconds",
+	                                            -G_MAXFLOAT, G_MAXFLOAT, 0.0f, rw);
+
+	/**
+	 * LrgPathTracerWater:tile-size:
+	 *
+	 * The size after which the waves of endless water repeat.  Waves are
+	 * bent slightly to fit, less with a larger tile; the smallest waves
+	 * blur when a tile is more than 200 of them wide.
+	 */
+	properties[PROP_TILE_SIZE] = g_param_spec_float ("tile-size", NULL, "Repeat length of endless water",
+	                                                 0.01f, 1e6f, 32.0f, rw);
+
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+}
+
+static void
+lrg_path_tracer_water_init (LrgPathTracerWater *self)
+{
+	self->ior = 1.333f;
+	self->tile_size = 32.0f;
+	self->color[0] = self->color[1] = self->color[2] = 1.0f;
+	self->floor_color[0] = 0.55f;
+	self->floor_color[1] = 0.48f;
+	self->floor_color[2] = 0.36f;
+	self->waves = g_array_new (FALSE, FALSE, sizeof (WaterWave));
+	self->ripples = g_array_new (FALSE, FALSE, sizeof (PtRipple));
+}
+
+/* ==========================================================================
+ * Public API
+ * ========================================================================== */
+
+LrgPathTracerWater *
+lrg_path_tracer_water_new (gfloat level)
+{
+	LrgPathTracerWater *self = g_object_new (LRG_TYPE_PATH_TRACER_WATER, NULL);
+
+	lrg_path_tracer_water_set_level (self, level);
+	return self;
+}
+
+gfloat
+lrg_path_tracer_water_get_level (LrgPathTracerWater *self)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER_WATER (self), 0.0f);
+	return self->level;
+}
+
+void
+lrg_path_tracer_water_set_level (LrgPathTracerWater *self,
+                                 gfloat              level)
+{
+	g_return_if_fail (LRG_IS_PATH_TRACER_WATER (self));
+	g_object_set (self, "level", isfinite (level) ? level : 0.0f, NULL);
+}
+
+void
+lrg_path_tracer_water_set_bounds (LrgPathTracerWater *self,
+                                  gfloat              min_x,
+                                  gfloat              min_z,
+                                  gfloat              max_x,
+                                  gfloat              max_z)
+{
+	g_return_if_fail (LRG_IS_PATH_TRACER_WATER (self));
+
+	invalidate (self);
+	self->bounded = isfinite (min_x) && isfinite (min_z) && isfinite (max_x) && isfinite (max_z)
+	                && max_x > min_x && max_z > min_z;
+	self->bounds[0] = self->bounded ? min_x : 0.0f;
+	self->bounds[1] = self->bounded ? min_z : 0.0f;
+	self->bounds[2] = self->bounded ? max_x : 0.0f;
+	self->bounds[3] = self->bounded ? max_z : 0.0f;
+}
+
+gboolean
+lrg_path_tracer_water_get_bounds (LrgPathTracerWater *self,
+                                  gfloat             *out_bounds)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER_WATER (self), FALSE);
+	g_return_val_if_fail (out_bounds != NULL, FALSE);
+
+	memcpy (out_bounds, self->bounds, sizeof self->bounds);
+	return self->bounded;
+}
+
+void
+lrg_path_tracer_water_set_color (LrgPathTracerWater *self,
+                                 const gfloat       *color,
+                                 gfloat              distance,
+                                 const gfloat       *deep)
+{
+	gint k;
+
+	g_return_if_fail (LRG_IS_PATH_TRACER_WATER (self));
+	g_return_if_fail (color != NULL);
+
+	invalidate (self);
+	for (k = 0; k < 3; k++)
+	{
+		self->color[k] = CLAMP (color[k], 0.0f, 1.0f);
+		self->deep[k] = deep != NULL ? CLAMP (deep[k], 0.0f, 1.0f) : 0.0f;
+	}
+	self->distance = MAX (distance, 0.0f);
+}
+
+void
+lrg_path_tracer_water_set_floor (LrgPathTracerWater *self,
+                                 gfloat              depth,
+                                 const gfloat       *color)
+{
+	g_return_if_fail (LRG_IS_PATH_TRACER_WATER (self));
+
+	invalidate (self);
+	self->floor_depth = MAX (depth, 0.0f);
+	if (color != NULL)
+		memcpy (self->floor_color, color, sizeof self->floor_color);
+}
+
+gboolean
+lrg_path_tracer_water_add_wave (LrgPathTracerWater *self,
+                                const LrgWaterWave *wave,
+                                gfloat              phase)
+{
+	WaterWave w;
+	gfloat    len;
+
+	g_return_val_if_fail (LRG_IS_PATH_TRACER_WATER (self), FALSE);
+	g_return_val_if_fail (wave != NULL, FALSE);
+
+	len = sqrtf (wave->direction[0] * wave->direction[0] + wave->direction[1] * wave->direction[1]);
+	if (self->waves->len >= LRG_PATH_TRACER_WATER_MAX_WAVES || !(len > 1e-9f) || !isfinite (len)
+	    || !(wave->wavelength > 1e-6f) || !isfinite (wave->wavelength) || !(wave->amplitude >= 0.0f)
+	    || !isfinite (wave->amplitude) || !isfinite (wave->speed) || !isfinite (phase))
+		return FALSE;
+	w.w = *wave;
+	w.w.direction[0] /= len;
+	w.w.direction[1] /= len;
+	w.w.steepness = CLAMP (wave->steepness, 0.0f, 1.0f);
+	w.phase = phase;
+	g_array_append_val (self->waves, w);
+	invalidate (self);
+	return TRUE;
+}
+
+guint
+lrg_path_tracer_water_add_random_waves (LrgPathTracerWater *self,
+                                        guint               count,
+                                        gfloat              min_wavelength,
+                                        gfloat              max_wavelength,
+                                        gfloat              height,
+                                        gfloat              direction,
+                                        gfloat              spread,
+                                        guint               seed)
+{
+	Rng   rng;
+	guint added = 0;
+	guint i;
+
+	g_return_val_if_fail (LRG_IS_PATH_TRACER_WATER (self), 0);
+	g_return_val_if_fail (min_wavelength > 0.0f && max_wavelength >= min_wavelength, 0);
+
+	rng_seed (&rng, seed, 0x57415645u, 0);
+	for (i = 0; i < count; i++)
+	{
+		LrgWaterWave w;
+		gfloat       u = ((gfloat)i + rng_next (&rng)) / (gfloat)count;
+		gfloat       g = sqrtf (-2.0f * logf (1.0f - rng_next (&rng))) * cosf (2.0f * BAKE_PI * rng_next (&rng));
+		gfloat       a = (direction + spread * g) * BAKE_PI / 180.0f;
+		gfloat       phase = 2.0f * BAKE_PI * rng_next (&rng);
+
+		w.wavelength = min_wavelength * powf (max_wavelength / min_wavelength, u);
+		w.direction[0] = cosf (a);
+		w.direction[1] = sinf (a);
+		w.amplitude = height * w.wavelength / max_wavelength;
+		w.speed = sqrtf (9.81f * w.wavelength / (2.0f * BAKE_PI));
+		w.steepness = 0.0f;
+		if (lrg_path_tracer_water_add_wave (self, &w, phase))
+			added++;
+	}
+	return added;
+}
+
+guint
+lrg_path_tracer_water_add_surface_waves (LrgPathTracerWater *self,
+                                         LrgWaterSurface    *surface)
+{
+	guint  n;
+	guint  i;
+	guint  added = 0;
+	gfloat sum = 0.0f;
+	gfloat scale;
+
+	g_return_val_if_fail (LRG_IS_PATH_TRACER_WATER (self), 0);
+	g_return_val_if_fail (LRG_IS_WATER_SURFACE (surface), 0);
+
+	/* the wave scale has no getter: the highest crest tells it */
+	n = lrg_water_surface_get_wave_count (surface);
+	for (i = 0; i < n; i++)
+	{
+		LrgWaterWave w;
+
+		if (lrg_water_surface_get_wave (surface, i, &w))
+			sum += w.amplitude;
+	}
+	scale = sum > 0.0f ? lrg_water_surface_get_max_height (surface) / sum : 1.0f;
+	for (i = 0; i < n; i++)
+	{
+		LrgWaterWave w;
+
+		if (!lrg_water_surface_get_wave (surface, i, &w))
+			continue;
+		w.amplitude *= scale;
+		if (lrg_path_tracer_water_add_wave (self, &w, 0.0f))
+			added++;
+	}
+	return added;
+}
+
+void
+lrg_path_tracer_water_add_ripple (LrgPathTracerWater *self,
+                                  gfloat              x,
+                                  gfloat              z,
+                                  gfloat              radius,
+                                  gfloat              amplitude,
+                                  gfloat              wavelength,
+                                  gfloat              fade)
+{
+	PtRipple r;
+
+	g_return_if_fail (LRG_IS_PATH_TRACER_WATER (self));
+	g_return_if_fail (wavelength > 0.0f && fade > 0.0f);
+
+	r.x = x;
+	r.z = z;
+	r.radius = MAX (radius, 0.0f);
+	r.amplitude = fabsf (amplitude);
+	r.wavelength = wavelength;
+	r.k = 2.0f * BAKE_PI / wavelength;
+	r.fade = fade;
+	g_array_append_val (self->ripples, r);
+	invalidate (self);
+}
+
+void
+lrg_path_tracer_water_clear_waves (LrgPathTracerWater *self)
+{
+	g_return_if_fail (LRG_IS_PATH_TRACER_WATER (self));
+
+	g_array_set_size (self->waves, 0);
+	g_array_set_size (self->ripples, 0);
+	invalidate (self);
+}
+
+guint
+lrg_path_tracer_water_get_n_waves (LrgPathTracerWater *self)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER_WATER (self), 0);
+	return self->waves->len;
+}
+
+void
+lrg_path_tracer_water_evaluate (LrgPathTracerWater *self,
+                                gfloat              x,
+                                gfloat              z,
+                                gfloat             *out_height,
+                                gfloat             *out_normal)
+{
+	PtWater *w;
+	gfloat   h[3];
+
+	g_return_if_fail (LRG_IS_PATH_TRACER_WATER (self));
+
+	w = _lrg_pt_water_get (self);
+	water_height (w, x, z, h);
+	if (out_height != NULL)
+		*out_height = w->level + h[0];
+	if (out_normal != NULL)
+	{
+		out_normal[0] = -h[1];
+		out_normal[1] = 1.0f;
+		out_normal[2] = -h[2];
+		normalize3 (out_normal);
+	}
+}
