@@ -531,6 +531,7 @@ typedef struct
 	gdouble          density;     /* sites per unit of area at weight 1 */
 	guint            count;       /* exact number instead, 0 for by density */
 	guint            max_count;
+	guint            limit;       /* more than this is an error, 0 for no limit */
 	guint32          seed;
 	const gchar     *layers[2];   /* 1-component weights, NULL for none */
 	const gchar     *submesh;
@@ -540,9 +541,11 @@ typedef struct
 } GroomPlacement;
 
 /* Blue noise: the first n sites of the answer are evenly spread for every
- * n.  NULL and @error for a missing layer or submesh. */
+ * n.  @out_density gets the sites per unit of area at weight 1 that came of
+ * it.  NULL and @error for a missing layer or submesh, or too many sites. */
 GArray * _lrg_groom_place (LrgMeshSurface        *surface,
                            const GroomPlacement  *placement,
+                           gdouble               *out_density,
                            GError               **error);
 
 /* A direction field: a base direction, a 3-component layer, attractors, a

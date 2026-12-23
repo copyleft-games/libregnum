@@ -34,9 +34,10 @@ G_BEGIN_DECLS
  *   changed or replaced; its length does not matter
  * @user_data: the data given with the function
  *
- * Gives the direction things lie in at a point of a body.  It may be
- * called from several threads at once and must depend on its arguments
- * only.
+ * Gives the direction things lie in at a point of a body.  It is called
+ * on the thread that generates or grows, many times for each strand, and
+ * must depend on its arguments only.  Growing a groom layer with such a
+ * function uses one thread; a painted layer uses all of them.
  */
 typedef void (*LrgGroomFieldFunc) (const gfloat *position,
                                    const gfloat *normal,

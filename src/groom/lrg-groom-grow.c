@@ -24,9 +24,13 @@
 #define DEG ((gfloat) (G_PI / 180.0))
 #define GUIDES_PER_STRAND (4)
 
+/* points of one layer: 1.6 GB of them, and as much again while growing */
+#define MAX_POINTS (1U << 27)
+
 typedef struct
 {
 	LrgGroomLayer     *layer;
+	LrgFeather        *feather;    /* of a feather layer */
 	LrgMeshSurface    *surface;
 	const LrgMeshData *mesh;
 	GroomFlow          flow;
@@ -50,6 +54,20 @@ typedef struct
 	guint              n_locks;
 	GroomV3           *loose;         /* the strands before styling */
 } Grow;
+
+/* A field function may belong to a scripting language: it is called on the
+ * caller's thread only, one place after the other. */
+static void
+grow_range (Grow           *g,
+            guint           n,
+            guint           grain,
+            GroomRangeFunc  func)
+{
+	if (g->flow.func == NULL)
+		_lrg_groom_parallel (n, grain, func, g);
+	else if (n > 0)
+		func (0, n, g);
+}
 
 static gfloat
 local_length (Grow            *g,
@@ -434,7 +452,7 @@ fit_camber (Grow          *g,
 	GroomV3      up = ups[mid];
 	GroomV3      along = gv_unit_or (gv_sub (points[mid + 1], points[mid]), gv_perp (up));
 	GroomV3      side = gv_cross (along, up);
-	gfloat       x = 0.6f * g->layer->feather->width * length;
+	gfloat       x = 0.6f * g->feather->width * length;
 	gfloat       z[3];
 	gfloat       bend;
 	guint        i;
@@ -561,7 +579,7 @@ feather_range (guint    first,
 		lrg_mesh_surface_get_point (g->surface, s->triangle, s->u, s->v, &at);
 		dir = gv_rotate (flow_at (g, &at, s->normal), s->normal, l->comb_random * DEG * groom_rnd2 (s->key, 41));
 		lay_spine (g, &at, dir, s->length, loft, points, ups);
-		s->camber = fit_camber (g, points, ups, s->length, l->feather->camber);
+		s->camber = fit_camber (g, points, ups, s->length, g->feather->camber);
 		roll_spine (points, ups, g->n_points, l->roll_random * DEG * groom_rnd2 (s->key, 42));
 		/* pulled back into the skin at a low angle, so the vane stays flat */
 		points[0] = gv_mad (gv_mad (points[0], dir, -l->root_depth), s->normal, -0.3f * l->root_depth);
@@ -581,7 +599,7 @@ lies_over (Grow              *g,
 	gfloat  y = gv_dot (d, dir) / s->length;
 	gfloat  x = gv_dot (d, gv_cross (dir, s->normal)) / s->length;
 
-	return y > from && y < 0.8f && fabsf (x) < 0.55f * g->layer->feather->width;
+	return y > from && y < 0.8f && fabsf (x) < 0.55f * g->feather->width;
 }
 
 /* What closes the gaps of a coat works on: the feathers so far. */
@@ -704,7 +722,7 @@ close_gaps (Grow                 *g,
 	c.dirs = dirs;
 	c.grid = grid;
 	c.submesh = place->submesh != NULL ? lrg_mesh_data_find_submesh (g->mesh, place->submesh) : -1;
-	c.most = coat->n_strands + coat->n_strands / 2;
+	c.most = MIN (coat->n_strands + coat->n_strands / 2, place->max_count);
 	g_array_append_vals (c.strands, coat->strands, coat->n_strands);
 	for (i = 0; i < c.strands->len; i++)
 	{
@@ -717,8 +735,10 @@ close_gaps (Grow                 *g,
 
 	/* skin first: two feathers over every place */
 	look.density *= 4.0;
+	look.max_count = MIN (4 * (guint64) coat->n_strands + 64, G_MAXUINT32);
+	look.limit = 0;
 	look.seed = lrg_hash_mix (g->seed ^ 0x6a9U);
-	spots = _lrg_groom_place (g->surface, &look, NULL);
+	spots = _lrg_groom_place (g->surface, &look, NULL, NULL);
 	for (i = 0; spots != NULL && i < spots->len; i++)
 	{
 		const GroomSite *s = &g_array_index (spots, GroomSite, i);
@@ -742,7 +762,7 @@ close_gaps (Grow                 *g,
 
 			/* in the middle of its down, and to the left and right */
 			spot = gv_mad (s.root, dir, 0.12f * s.length);
-			spot = gv_mad (spot, side, ((gfloat) ((k + 1) % 3) - 1.0f) * 0.45f * g->layer->feather->width * s.length);
+			spot = gv_mad (spot, side, ((gfloat) ((k + 1) % 3) - 1.0f) * 0.45f * g->feather->width * s.length);
 			if (count_over (&c, spot, s.normal, 0.3f) == 0)
 				close_gap (&c, spot, dir, s.length, lrg_hash_mix (s.key ^ (0xadd5eedU + k)), 0.3f);
 		}
@@ -751,17 +771,19 @@ close_gaps (Grow                 *g,
 	coat->strands = (GroomStrand *) (gpointer) g_array_free (c.strands, FALSE);
 }
 
+/* the first @count feathers of @row */
 static void
 grow_row (Grow          *g,
           LrgFeatherRow *row,
           guint          row_index,
-          guint          first)
+          guint          first,
+          guint          count)
 {
 	LrgGroomLayer *l = g->layer;
 	guint          i;
 	guint          j;
 
-	for (i = 0; i < row->count; i++)
+	for (i = 0; i < count; i++)
 	{
 		gfloat       q = row->count > 1 ? (gfloat) i / (gfloat) (row->count - 1) : 0.5f;
 		guint32      key = lrg_hash_mix (lrg_hash_mix (g->seed ^ (row_index * 7919U + 17U)) ^ (i * 0x9e3779b9U));
@@ -814,13 +836,13 @@ grow_row (Grow          *g,
 			/* over the skin, one feather a little above the one before */
 			dir = gv_unit_or (gv_reject (dir, s->normal), gv_perp (s->normal));
 			lay_spine (g, &at, dir, length, l->loft, points, ups);
-			s->camber = fit_camber (g, points, ups, length, l->feather->camber);
+			s->camber = fit_camber (g, points, ups, length, g->feather->camber);
 			for (j = 0; j < g->n_points; j++)
 				points[j] = gv_mad (points[j], ups[j], row->stack * (gfloat) i);
 		}
 		else
 		{
-			gfloat  turn = (row->bend * DEG + 2.0f * l->feather->curve) / (gfloat) g->segs;
+			gfloat  turn = (row->bend * DEG + 2.0f * g->feather->curve) / (gfloat) g->segs;
 			GroomV3 side;
 
 			up = gv_unit_or (gv_reject (up, dir), gv_perp (dir));
@@ -1006,13 +1028,13 @@ grow_hair (Grow             *g,
 		 * strands to a guide, not fewer guides */
 		place.count = MAX (4, (n + l->children - 1) / l->children);
 		place.seed = lrg_hash_mix (g->seed ^ 0x6e1deU);
-		g->guide_sites = _lrg_groom_place (g->surface, &place, NULL);
+		g->guide_sites = _lrg_groom_place (g->surface, &place, NULL, NULL);
 		if (g->guide_sites != NULL)
 		{
 			g->n_guides = g->guide_sites->len;
 			g->guide_points = g_new0 (GroomV3, (gsize) MAX (g->n_guides, 1) * g->n_points);
 			g->guide_lengths = g_new0 (gfloat, MAX (g->n_guides, 1));
-			_lrg_groom_parallel (g->n_guides, 32, grow_guides_range, g);
+			grow_range (g, g->n_guides, 32, grow_guides_range);
 		}
 	}
 	if (g->n_guides > 0)
@@ -1028,7 +1050,7 @@ grow_hair (Grow             *g,
 	}
 
 	g->loose = g_new0 (GroomV3, (gsize) n * g->n_points);
-	_lrg_groom_parallel (n, 256, grow_children_range, g);
+	grow_range (g, n, 256, grow_children_range);
 
 	/* the first strands are as evenly spread as all of them: they lead the
 	 * locks */
@@ -1039,7 +1061,7 @@ grow_hair (Grow             *g,
 		for (i = 0; i < g->n_locks; i++)
 			_lrg_groom_grid_add (g->lock_grid, coat->strands[i].root, coat->strands[i].normal);
 	}
-	_lrg_groom_parallel (n, 256, style_range, g);
+	grow_range (g, n, 256, style_range);
 }
 
 GroomCoatLayer *
@@ -1057,6 +1079,7 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	gboolean          feathers = l->kind == LRG_GROOM_KIND_FEATHERS;
 	guint             n_rows = feathers ? g_list_model_get_n_items (G_LIST_MODEL (l->rows)) : 0;
 	GroomCoatLayer   *coat;
+	gdouble           density = 0.0;
 	guint             i;
 
 	memset (&g, 0, sizeof g);
@@ -1079,17 +1102,14 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	if (!need_layer (g.mesh, l->length_layer, 1, 1, error) || !need_layer (g.mesh, l->comb_layer, 3, 3, error) ||
 	    !need_layer (g.mesh, l->color_layer, 3, 4, error))
 		return NULL;
-	if (feathers && l->feather == NULL)
-	{
-		g_autoptr(LrgFeather) plain = lrg_feather_new ();
-
-		lrg_groom_layer_set_feather (l, plain);
-	}
+	if (feathers)
+		g.feather = l->feather != NULL ? lrg_feather_copy (l->feather) : lrg_feather_new ();
 
 	memset (&place, 0, sizeof place);
 	place.density = l->density;
 	place.count = l->count;
 	place.max_count = l->max_count;
+	place.limit = MAX_POINTS / g.n_points;
 	place.seed = g.seed;
 	place.layers[0] = l->density_layer;
 	place.layers[1] = l->mask_layer;
@@ -1097,7 +1117,7 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	place.exclude = exclude;
 	if (feathers && l->density <= 0.0f)
 	{
-		gfloat vane = l->length * l->length * l->feather->width * (2.0f - l->feather->asymmetry) * 0.75f;
+		gfloat vane = l->length * l->length * g.feather->width * (2.0f - g.feather->asymmetry) * 0.75f;
 
 		place.density = vane > 0.0f ? l->overlap / vane : 0.0f;
 		place.weight = feather_weight;
@@ -1109,7 +1129,7 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	coat->name = g_strdup (l->name);
 	coat->kind = l->kind;
 	coat->n_points = g.n_points;
-	coat->feather = feathers ? lrg_feather_copy (l->feather) : NULL;
+	coat->feather = g.feather;
 	coat->variants = l->variants;
 	coat->seed = g.seed;
 	coat->sides = l->sides;
@@ -1123,19 +1143,21 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 
 	if (n_rows > 0)
 	{
+		/* 10000 feathers a row, but any number of rows */
 		guint total = 0;
+		guint most = MIN (l->max_count, place.limit);
 
-		for (i = 0; i < n_rows; i++)
+		for (i = 0; i < n_rows && total < most; i++)
 		{
 			g_autoptr(LrgFeatherRow) row = (LrgFeatherRow *) g_list_model_get_item (G_LIST_MODEL (l->rows), i);
 
-			total += row->count;
+			total += MIN (row->count, most - total);
 		}
 		coat->n_strands = total;
 	}
 	else
 	{
-		sites = _lrg_groom_place (surface, &place, error);
+		sites = _lrg_groom_place (surface, &place, &density, error);
 		if (sites == NULL)
 		{
 			_lrg_groom_coat_layer_free (coat);
@@ -1151,12 +1173,13 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 
 		alloc_lines (coat);
 
-		for (i = 0; i < n_rows; i++)
+		for (i = 0; i < n_rows && first < coat->n_strands; i++)
 		{
 			g_autoptr(LrgFeatherRow) row = (LrgFeatherRow *) g_list_model_get_item (G_LIST_MODEL (l->rows), i);
+			guint                    count = MIN (row->count, coat->n_strands - first);
 
-			grow_row (&g, row, i, first);
-			first += row->count;
+			grow_row (&g, row, i, first, count);
+			first += count;
 		}
 	}
 	else
@@ -1174,16 +1197,13 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 			s->length = local_length (&g, site) * (1.0f - l->length_random * groom_rnd (site->key, 51));
 			s->width = feathers ? 1.0f : l->width * (1.0f + 0.25f * groom_rnd2 (site->key, 52));
 			s->key = site->key;
-			coat->area += 1.0 / MAX (place.density * site->weight, 1e-12);
+			coat->area += 1.0 / MAX (density * site->weight, 1e-12);
 		}
-		/* by count the density is not known before: take the skin's area */
-		if (l->count > 0)
-			coat->area = lrg_mesh_surface_get_area (surface);
 		if (feathers && l->count == 0)
 			close_gaps (&g, &place);
 		alloc_lines (coat);
 		if (feathers)
-			_lrg_groom_parallel (coat->n_strands, 64, feather_range, &g);
+			grow_range (&g, coat->n_strands, 64, feather_range);
 		else
 			grow_hair (&g, place);
 	}

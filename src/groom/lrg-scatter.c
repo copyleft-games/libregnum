@@ -18,6 +18,10 @@
 /* candidates per site: more spaces the last sites more evenly */
 #define POOL_FACTOR (8)
 
+/* random points tried at most; very large numbers of sites get twice as many
+ * tries as sites instead */
+#define MAX_TRIES (4.0e7)
+
 /* ==========================================================================
  * Layers and fields
  * ========================================================================== */
@@ -130,14 +134,76 @@ check_layer (const LrgMeshData  *mesh,
 	return FALSE;
 }
 
+/* Throws @n_tries points on the surface and keeps them as often as the weight
+ * there says. */
+static void
+fill_pool (GArray               *pool,
+           LrgMeshSurface       *surface,
+           const GroomPlacement *p,
+           const gdouble        *sum,
+           const gfloat         *bound,
+           guint                 n_tries)
+{
+	const LrgMeshData *mesh = lrg_mesh_surface_get_mesh (surface);
+	guint              n_triangles = lrg_mesh_data_get_n_triangles (mesh);
+	guint              n_shapes = p->exclude != NULL ? p->exclude->len : 0;
+	gdouble            total = sum[n_triangles - 1];
+	guint              i;
+
+	g_array_set_size (pool, 0);
+	for (i = 0; i < n_tries; i++)
+	{
+		guint32   key = lrg_hash_mix (i * 0x9e3779b9U ^ lrg_hash_mix (p->seed ^ 0x5ca77e2U));
+		gdouble   pick = ((gdouble) i + groom_rnd (key, 1)) / n_tries * total;
+		gfloat    r1 = groom_rnd (key, 2);
+		gfloat    r2 = groom_rnd (key, 3);
+		GroomSite site;
+		guint     lo = 0;
+		guint     hi = n_triangles - 1;
+		guint     k;
+
+		while (lo < hi)
+		{
+			guint mid = lo + (hi - lo) / 2;
+
+			if (sum[mid] > pick)
+				hi = mid;
+			else
+				lo = mid + 1;
+		}
+		if (r1 + r2 > 1.0f)
+		{
+			r1 = 1.0f - r1;
+			r2 = 1.0f - r2;
+		}
+		site.weight = layers_at (mesh, p, lo, r1, r2);
+		if (p->weight != NULL)
+			site.weight *= p->weight (surface, lo, r1, r2, p->weight_data);
+		if (site.weight <= 0.0f)
+			continue;
+		lrg_mesh_surface_get_point (surface, lo, r1, r2, &site.point);
+		for (k = 0; k < n_shapes; k++)
+		{
+			LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (p->exclude, k);
+
+			site.weight *= 1.0f - CLAMP (_lrg_groom_shape_amount (shape, gv_load (site.point.position)) *
+			                             shape->strength, 0.0f, 1.0f);
+		}
+		if (groom_rnd (key, 4) * bound[lo] >= site.weight)
+			continue;
+		site.key = key;
+		g_array_append_val (pool, site);
+	}
+}
+
 GArray *
 _lrg_groom_place (LrgMeshSurface        *surface,
                   const GroomPlacement  *p,
+                  gdouble               *out_density,
                   GError               **error)
 {
 	const LrgMeshData  *mesh = lrg_mesh_surface_get_mesh (surface);
 	guint               n_triangles = lrg_mesh_data_get_n_triangles (mesh);
-	guint               n_shapes = p->exclude != NULL ? p->exclude->len : 0;
 	g_autoptr(GArray)   sites = g_array_new (FALSE, FALSE, sizeof (GroomSite));
 	g_autoptr(GArray)   pool = g_array_new (FALSE, FALSE, sizeof (GroomSite));
 	g_autoptr(GroomGrid) grid = NULL;
@@ -147,16 +213,20 @@ _lrg_groom_place (LrgMeshSurface        *surface,
 	gdouble             total = 0.0;
 	gdouble             tries;
 	gdouble             want;
+	gdouble             most = p->max_count > 0 ? (gdouble) p->max_count : 1.0e8;
 	gdouble             density = p->density;
 	gdouble             area = 0.0;     /* the weight's integral, estimated */
 	guint               submesh = 0;
 	guint               n_tries;
 	guint               target;
 	guint               goal;
+	guint               pass;
 	guint               i;
 	guint               t;
 	gfloat              radius;
 
+	if (out_density != NULL)
+		*out_density = 0.0;
 	if (!check_layer (mesh, p->layers[0], 1, error) || !check_layer (mesh, p->layers[1], 1, error))
 		return NULL;
 	if (p->submesh != NULL)
@@ -210,56 +280,39 @@ _lrg_groom_place (LrgMeshSurface        *surface,
 	if (total <= 0.0 || (p->count == 0 && density <= 0.0))
 		return g_steal_pointer (&sites);
 
-	/* the pool: candidates as dense as the weight, POOL_FACTOR times over */
-	want = p->count > 0 ? (gdouble) p->count : MIN (density * total, (gdouble) MAX (p->max_count, 1) * 4.0);
-	tries = MAX (want * POOL_FACTOR, 64.0);
-	n_tries = (guint) MIN (tries, 1.0e8);
-	for (i = 0; i < n_tries; i++)
+	want = MIN (p->count > 0 ? (gdouble) p->count : density * total, most);
+	if (p->limit > 0 && want > (gdouble) p->limit)
 	{
-		guint32   key = lrg_hash_mix (i * 0x9e3779b9U ^ lrg_hash_mix (p->seed ^ 0x5ca77e2U));
-		gdouble   pick = ((gdouble) i + groom_rnd (key, 1)) / n_tries * total;
-		gfloat    r1 = groom_rnd (key, 2);
-		gfloat    r2 = groom_rnd (key, 3);
-		GroomSite site;
-		guint     lo = 0;
-		guint     hi = n_triangles - 1;
-		guint     k;
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT,
+		             "%.0f of them are too many (at most %u); lower the density, the count or the segments", want,
+		             p->limit);
+		return NULL;
+	}
 
-		while (lo < hi)
-		{
-			guint mid = lo + (hi - lo) / 2;
+	/* the pool: candidates as dense as the weight, POOL_FACTOR times over.
+	 * Layers and shapes may turn most of them away: then try again with as
+	 * many as it takes */
+	tries = MAX (want * POOL_FACTOR, 64.0);
+	for (pass = 0;; pass++)
+	{
+		gdouble cap = CLAMP (want * 2.0, MAX_TRIES, 2.0e8);
 
-			if (sum[mid] > pick)
-				hi = mid;
-			else
-				lo = mid + 1;
-		}
-		if (r1 + r2 > 1.0f)
-		{
-			r1 = 1.0f - r1;
-			r2 = 1.0f - r2;
-		}
-		site.weight = layers_at (mesh, p, lo, r1, r2);
-		if (p->weight != NULL)
-			site.weight *= p->weight (surface, lo, r1, r2, p->weight_data);
-		if (site.weight <= 0.0f)
-			continue;
-		lrg_mesh_surface_get_point (surface, lo, r1, r2, &site.point);
-		for (k = 0; k < n_shapes; k++)
-		{
-			LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (p->exclude, k);
-
-			site.weight *= 1.0f - CLAMP (_lrg_groom_shape_amount (shape, gv_load (site.point.position)) *
-			                             shape->strength, 0.0f, 1.0f);
-		}
-		if (groom_rnd (key, 4) * bound[lo] >= site.weight)
-			continue;
-		site.key = key;
-		g_array_append_val (pool, site);
+		n_tries = (guint) MIN (tries, cap);
+		fill_pool (pool, surface, p, sum, bound, n_tries);
+		area = total * pool->len / n_tries;
+		if (p->count == 0)
+			want = MIN (density * area, most);
+		if (pass == 3 || pool->len >= want * POOL_FACTOR * 0.5 || tries >= cap)
+			break;
+		if (pool->len > 0)
+			tries = 1.1 * n_tries * want * POOL_FACTOR / pool->len;
+		else if (n_tries < 1000000)
+			tries = MIN (n_tries * 64.0, 1.0e6);   /* a sliver, or nothing at all */
+		else
+			break;
 	}
 	if (pool->len == 0)
 		return g_steal_pointer (&sites);
-	area = total * pool->len / n_tries;
 	if (p->count > 0)
 	{
 		density = p->count / area;
@@ -272,6 +325,8 @@ _lrg_groom_place (LrgMeshSurface        *surface,
 	if (target == 0)
 		return g_steal_pointer (&sites);
 	density = target / area;
+	if (out_density != NULL)
+		*out_density = density;
 
 	/* the candidates came triangle by triangle: shuffle them */
 	for (i = pool->len - 1; i > 0; i--)
@@ -554,7 +609,7 @@ lrg_scatter_generate (LrgScatter      *self,
 	exclude = _lrg_groom_snapshot (self->exclude);
 	attract = _lrg_groom_snapshot (self->attract);
 	place.exclude = exclude;
-	sites = _lrg_groom_place (surface, &place, error);
+	sites = _lrg_groom_place (surface, &place, NULL, error);
 	if (sites == NULL)
 		return NULL;
 

@@ -74,7 +74,7 @@ Fur, hair, and feathers with wings and a tail, in full detail, drawn by the worl
 | =lrg_groom_layer_set_vector()=, =lrg_groom_layer_get_vector()= | the three-number properties |
 | =lrg_groom_layer_get_feather()=, =lrg_groom_layer_set_feather()= | what a feather layer grows |
 | =lrg_groom_layer_add_row()=, =lrg_groom_layer_add_guide()=, =lrg_groom_layer_add_exclusion()=, =lrg_groom_layer_add_trim()=, =lrg_groom_layer_add_attractor()= | parts of a layer, also list properties (=rows=, =guides=, =exclude=, =trims=, =attract=) |
-| =lrg_groom_layer_set_field_func()= | a comb field in code (=LrgGroomFieldFunc=); called from several threads; not saved |
+| =lrg_groom_layer_set_field_func()= | a comb field in code (=LrgGroomFieldFunc=); called on the growing thread, which then works alone; not saved |
 
 The same groom, seed and skin always give the same coat, whatever the number of threads. =LrgGroom:seed= gives another individual. A million strands take seconds: grow once, then keep or pose the coat.
 
@@ -87,7 +87,7 @@ The skin needs outward faces and smooth normals. Named layers of the mesh steer 
 | =comb-layer= | 3 values | direction; its length up to 1 is how far it overrides =comb-direction=, 0 is unpainted |
 | =color-layer= | 3 or 4 values | linear colour, used as far as =skin-color= says (vertex colours without a layer) |
 
-A layer the mesh does not have is an error (=LRG_MESH_DATA_ERROR_MISSING=). =submesh= keeps a coat to one submesh.
+A layer the mesh does not have is an error (=LRG_MESH_DATA_ERROR_MISSING=), and so are more than 134 million points in one layer (=LRG_MESH_DATA_ERROR_LIMIT=; strands times segments + 1). =submesh= keeps a coat to one submesh.
 
 *** Hair and fur
 :PROPERTIES:
@@ -169,7 +169,7 @@ A skin with joints and weights gives every strand those of its root. The mesh is
 |----------------------+---------|
 | =lrg_groom_component_new()=, =lrg_groom_component_get_coat()=, =lrg_groom_component_set_coat()=, =coat= | what to draw |
 | =best-detail=, =card-distance=, =simple-distance=, =lrg_groom_component_select_detail()= | detail by distance; cards up close by default |
-| =lrg_groom_component_set_wind()=, =lrg_groom_component_get_wind()=, =gusts= | wind; a length of 1 bends strands by about 45 degrees |
+| =lrg_groom_component_set_wind()=, =lrg_groom_component_get_wind()=, =gusts= | wind; a length of 1 moves a tip sideways by 0.7 of its strand's length |
 | =motion-response= | how far the coat stays behind when the entity moves |
 | =lrg_groom_component_get_sway()= | wind and motion after the spring |
 | =lrg_groom_component_set_layer_material()= | another material for a layer |
@@ -382,6 +382,8 @@ A solid that keeps an area free, cuts strands or attracts them: =lrg_groom_shape
 - The engine's lit shader has no hair or translucency model: strands are lit as thin solids. The tangents are there for a shader or a path tracer that has one.
 - Setting a new coat uploads its meshes again. Move an animated body by skinning, not by posing the coat every frame.
 - Trims are for hair and fur. Feathers are kept whole.
+- Where a comb field begins (a crown, the front of a head) feathers point away from one spot on all sides, so the down at their roots shows there. Put a beak or a crest over it, or exclude it.
+- Card textures have no mipmaps, so distant cards can shimmer. =LrgGroomComponent= draws cards without blending; through another component the soft edges of a cutout material blend with whatever was drawn before them, which shows as a fringe.
 
 ** See also
 :PROPERTIES:

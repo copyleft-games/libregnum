@@ -63,7 +63,7 @@ A prototype stands on its origin with +Y up. Up becomes the surface normal (or =
 | =color=           | x y z     | 1 1 1   | Linear colour that multiplies the mesh's                      |
 | =color-random=    | 0 .. 1    | 0       | How much the brightness varies                                |
 
-The number placed is the density times the area it applies to, or exactly =count=. The first n instances are evenly spread for every n, so a lower detail is the start of the list. The same settings, seed and mesh give the same instances. The two sides of a thin part do not count as neighbours.
+The number placed is the density times the area it applies to, or exactly =count= wherever anything may stand at all. The first n instances are evenly spread for every n, so a lower detail is the start of the list. The same settings, seed and mesh give the same instances. The two sides of a thin part do not count as neighbours.
 
 ** LrgInstanceSet
 :PROPERTIES:

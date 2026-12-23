@@ -253,16 +253,16 @@ _lrg_groom_grid_nearest (GroomGrid *grid,
 	c[0] = cell_of (grid, point.x);
 	c[1] = cell_of (grid, point.y);
 	c[2] = cell_of (grid, point.z);
-	for (ring = 0; ring <= 4; ring++)
+	/* as long as there are fewer cells to look at than points */
+	for (ring = 0; ring <= 4 || (gdouble) ring * ring * ring * 8.0 < grid->entries->len; ring++)
 	{
 		for (z = -ring; z <= ring; z++)
 			for (y = -ring; y <= ring; y++)
-				for (x = -ring; x <= ring; x++)
+				/* only the shell: whole rows on its faces, else both ends */
+				for (x = -ring; x <= ring; x += MAX (ABS (y), ABS (z)) == ring ? 1 : 2 * ring)
 				{
 					guint32 at;
 
-					if (MAX (MAX (ABS (x), ABS (y)), ABS (z)) != ring)
-						continue;
 					at = grid->buckets[cell_hash (c[0] + x, c[1] + y, c[2] + z) & grid->mask];
 					while (at != 0)
 					{
