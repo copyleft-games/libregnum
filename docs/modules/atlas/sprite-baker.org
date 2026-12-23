@@ -17,8 +17,8 @@
 The dragon of =examples/sprite-bake.c= at 32, 64 and 128 pixels, enlarged twice.
 
 - *Type* - =LrgSpriteBaker= (final GObject, =LRG_TYPE_SPRITE_BAKER=)
-- *Enums* - =LrgSpriteBakerView= (=LRG_TYPE_SPRITE_BAKER_VIEW=), =LrgSpriteBakerOutline= (=LRG_TYPE_SPRITE_BAKER_OUTLINE=), =LrgSpriteBakerError= (=LRG_TYPE_SPRITE_BAKER_ERROR=, domain =LRG_SPRITE_BAKER_ERROR=)
-- *GTypes* - =lrg_sprite_baker_view_get_type()=, =lrg_sprite_baker_outline_get_type()=, =lrg_sprite_baker_error_get_type()=, =lrg_sprite_baker_error_quark()=
+- *Enums* - =LrgSpriteBakerView= (=LRG_TYPE_SPRITE_BAKER_VIEW=), =LrgPixelOutline= of the [[file:../pixelart/index.org][pixel art module]], =LrgSpriteBakerError= (=LRG_TYPE_SPRITE_BAKER_ERROR=, domain =LRG_SPRITE_BAKER_ERROR=)
+- *GTypes* - =lrg_sprite_baker_view_get_type()=, =lrg_sprite_baker_error_get_type()=, =lrg_sprite_baker_error_quark()=
 
 ** Example
 :PROPERTIES:
@@ -61,7 +61,7 @@ Each call replaces the source before it.
 | =lrg_sprite_baker_set_model()= | a =GrlModel= as it is now; its textures only when there is a graphics context |
 | =lrg_sprite_baker_set_mesh_data()= | an [[file:../graphics/mesh-data.org][LrgMeshData]] with vertex colours, submeshes and slots, and with an =LrgSkeleton= the joints to pose it. A three component layer called =emission= glows |
 | =lrg_sprite_baker_set_voxel_model()= | an =LrgVoxelModel= with its palette; its flipbook is the clip =frames=, or an =LrgSkeleton= poses its parts |
-| =lrg_sprite_baker_set_entity()= | an =LrgEntity3D= and what is visible below it: mesh renderers, skinned models, voxel models, with their materials |
+| =lrg_sprite_baker_set_entity()= | an =LrgEntity3D= and what is visible below it: mesh renderers, skinned models, voxel models, [[file:../groom/index.org][grooms]], with their materials |
 | =lrg_sprite_baker_set_pose_func()= | a function (=LrgSpriteBakerPoseFunc=) that makes the mesh of a moment |
 
 =lrg_sprite_baker_set_slot_material()= and =lrg_sprite_baker_set_slot_image()= give a material slot another look. =lrg_sprite_baker_set_slot_priority()= lets a slot win pixels it only touches: use 2 to 8 for eyes at small sizes.
@@ -103,8 +103,8 @@ A small render averages everything inside a pixel, which gives soft edges and hu
 1. =supersample= x =supersample= samples per pixel find the triangles, with an orthographic camera. The pixel is filled when =coverage= of them hit.
 2. The submesh and material with the most samples gets the pixel; its colour is the sample most others agree with, never a mix.
 3. Light falls in =bands= (0 for smooth). The middle band is the material's own colour; =contrast= sets how dark the darkest is, =hue-shift= how far shade leans to blue-violet and light to yellow. The light stays with the screen (=lrg_sprite_baker_set_light_direction()=). =shadows= lets the model shade itself.
-4. Lines: =outline= outside (=LRG_SPRITE_BAKER_OUTLINE_OUTER=) or on (=LRG_SPRITE_BAKER_OUTLINE_INNER=) the silhouette, or none (=LRG_SPRITE_BAKER_OUTLINE_NONE=); =depth-edges= where one part is in front of another, =normal-edges= in creases, =object-edges= between submeshes. =outline-tint= goes from =outline-color= (0) to a dark shade of the colour beside the line (1).
-5. One palette for all frames: =palette-size= colours extracted, or those of =lrg_sprite_baker_set_palette()=. Rare colours that differ strongly get their own entry, nearly equal ones share one. =lrg_sprite_baker_get_palette()= returns it. =dither= adds a 4x4 pattern between bands.
+4. Lines: =outline= outside (=LRG_PIXEL_OUTLINE_OUTER=) or on (=LRG_PIXEL_OUTLINE_INNER=) the silhouette, or none (=LRG_PIXEL_OUTLINE_NONE=); the selective kinds take a dark shade of the colour beside them; =depth-edges= where one part is in front of another, =normal-edges= in creases, =object-edges= between submeshes. =outline-tint= goes from =outline-color= (0) to a dark shade of the colour beside the line (1).
+5. One palette for all frames: =palette-size= colours extracted, or those of an =LrgPalette= (=lrg_sprite_baker_set_palette()=). Rare colours that differ strongly get their own entry, nearly equal ones share one. =lrg_sprite_baker_get_palette()= returns it. =dither= adds a 4x4 pattern between bands.
 6. =cleanup= removes lone pixels.
 
 Textured models look best with few colours: 8 to 12 turn a painted gradient into clean areas.
@@ -133,7 +133,7 @@ The =progress= signal and a =GCancellable= follow a long bake. =threads= limits 
 | =LRG_SPRITE_BAKER_ERROR_EMPTY= | no source, or no triangles |
 | =LRG_SPRITE_BAKER_ERROR_CLIP= | the source lacks a clip, or a skeleton for one |
 | =LRG_SPRITE_BAKER_ERROR_SIZE= | it does not fit; frames are at most =LRG_SPRITE_BAKER_MAX_FRAME_SIZE= pixels wide and high |
-| =LRG_SPRITE_BAKER_ERROR_PALETTE= | a palette that is not 1 to 256 RGB triplets |
+| =LRG_SPRITE_BAKER_ERROR_PALETTE= | a palette without a colour to use, or with more than 256 |
 | =LRG_SPRITE_BAKER_ERROR_SOURCE= | an unknown kind of file |
 
 ** Limits
@@ -143,6 +143,7 @@ The =progress= signal and a =GCancellable= follow a long bake. =threads= limits 
 - Materials are reduced to base colour, alpha and emission. Metalness, roughness, normal maps, lightmaps and custom shaders are not seen.
 - See-through materials are drawn solid when their alpha is 0.1 or more, and not at all below.
 - Of an entity, terrain, particles, billboards, foliage, water and decals are left out; an =LrgAnimatorComponent3D= graph is not evaluated.
+- The coat of an =LrgGroomComponent= keeps its place while a clip plays. To animate a groomed body append the coat's mesh (=lrg_groom_coat_to_mesh()= carries the skin's bones) to the body's and use =lrg_sprite_baker_set_mesh_data()= with the skeleton.
 - Files named by an entity's components have to be readable paths; the asset manager is not asked.
 - The bake blocks its thread, and a =progress= handler or pose function cannot change the baker; only the =GCancellable= stops it.
 - A sheet has at most 8192x8192 pixels in all, padding included. The bake keeps about 60 bytes per pixel, 4 GiB for the largest.

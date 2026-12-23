@@ -92,7 +92,7 @@ plain_baker (void)
 {
 	LrgSpriteBaker *baker = lrg_sprite_baker_new ();
 
-	g_object_set (baker, "bands", 1u, "palette-size", 0u, "outline", LRG_SPRITE_BAKER_OUTLINE_NONE, "depth-edges", 0.0f,
+	g_object_set (baker, "bands", 1u, "palette-size", 0u, "outline", LRG_PIXEL_OUTLINE_NONE, "depth-edges", 0.0f,
 	              "frame-width", 32u, "frame-height", 32u, "view", LRG_SPRITE_BAKER_VIEW_SIDE, "threads", 2u,
 	              "snap-details", FALSE, NULL);
 	return baker;
@@ -485,7 +485,7 @@ test_outline (void)
 	lrg_sprite_baker_set_directions (baker, 1);
 	lrg_sprite_baker_set_pivot (baker, 0.0f, 0.0f, 0.0f);
 	g_object_set (baker, "pixels-per-unit", 20.0f, "outline-color", &red, "outline-tint", 0.0f, NULL);
-	for (kind = LRG_SPRITE_BAKER_OUTLINE_NONE; kind <= LRG_SPRITE_BAKER_OUTLINE_INNER; kind++)
+	for (kind = LRG_PIXEL_OUTLINE_NONE; kind <= LRG_PIXEL_OUTLINE_INNER; kind++)
 	{
 		g_autoptr(LrgSpriteSheet) sheet = NULL;
 		g_autoptr(GError)         error = NULL;
@@ -502,7 +502,7 @@ test_outline (void)
 		g_assert_true (frame_extent (image, sheet, 0, &x0, &y0, &x1, &y1));
 		size[kind] = x1 + 1 - x0;
 		assert_near (frame_pixel (image, sheet, 0, 16, y0 + 3), 153, 153, 153);
-		if (kind == LRG_SPRITE_BAKER_OUTLINE_NONE)
+		if (kind == LRG_PIXEL_OUTLINE_NONE)
 			g_assert_cmpuint (count_colors (image), ==, 1);
 		else
 		{
@@ -523,7 +523,7 @@ test_outline (void)
 		GrlImage                 *image;
 		gint                      pivot_y;
 
-		g_object_set (baker, "outline", LRG_SPRITE_BAKER_OUTLINE_NONE, "depth-edges", kind == 0 ? 0.1f : 0.0f,
+		g_object_set (baker, "outline", LRG_PIXEL_OUTLINE_NONE, "depth-edges", kind == 0 ? 0.1f : 0.0f,
 		              "object-edges", kind == 1, NULL);
 		sheet = lrg_sprite_baker_bake (baker, "box", NULL, &error);
 		g_assert_no_error (error);
@@ -557,25 +557,44 @@ test_palette (void)
 	g_autoptr(LrgMeshData)    mesh = rainbow_box ();
 	g_autoptr(LrgSpriteSheet) sheet = NULL;
 	g_autoptr(LrgSpriteSheet) again = NULL;
-	g_autoptr(GBytes)         bytes = g_bytes_new_static (given, sizeof given);
-	g_autoptr(GBytes)         bad = g_bytes_new_static (given, 4);
-	g_autoptr(GBytes)         used = NULL;
+	g_autoptr(LrgPalette)     colors = lrg_palette_new ("given");
+	g_autoptr(LrgPalette)     bad = lrg_palette_new (NULL);
+	g_autoptr(LrgPalette)     used = NULL;
 	g_autoptr(GError)         error = NULL;
+	guint                     c;
+
+	/* a see-through entry and the transparent index are not colours */
+	for (c = 0; c < 6; c++)
+	{
+		GrlColor color = { 255, 0, 255, 255 };
+
+		if (c < 4)
+		{
+			color.r = given[c * 3];
+			color.g = given[c * 3 + 1];
+			color.b = given[c * 3 + 2];
+		}
+		else if (c == 4)
+			color.a = 0;
+		lrg_palette_add_color (colors, &color, NULL);
+	}
+	lrg_palette_set_transparent_index (colors, 5);
 
 	lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
 	g_object_set (baker, "view", LRG_SPRITE_BAKER_VIEW_THREE_QUARTER, "bands", 4u, "palette-size", 6u, "outline",
-	              LRG_SPRITE_BAKER_OUTLINE_OUTER, NULL);
+	              LRG_PIXEL_OUTLINE_OUTER, NULL);
 	sheet = lrg_sprite_baker_bake (baker, "box", NULL, &error);
 	g_assert_no_error (error);
 	used = lrg_sprite_baker_get_palette (baker);
-	g_assert_cmpuint (g_bytes_get_size (used), <=, 18);
+	g_assert_cmpuint (lrg_palette_get_n_colors (used), <=, 6);
+	g_assert_cmpuint (lrg_palette_get_n_colors (used), >=, 4);
 	g_assert_cmpuint (count_colors (lrg_sprite_baker_get_image (baker)), <=, 6);
 	g_assert_cmpuint (count_colors (lrg_sprite_baker_get_image (baker)), >=, 4);
 
 	g_assert_false (lrg_sprite_baker_set_palette (baker, bad, &error));
 	g_assert_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_PALETTE);
 	g_clear_error (&error);
-	g_assert_true (lrg_sprite_baker_set_palette (baker, bytes, &error));
+	g_assert_true (lrg_sprite_baker_set_palette (baker, colors, &error));
 	again = lrg_sprite_baker_bake (baker, "box", NULL, &error);
 	g_assert_no_error (error);
 	{

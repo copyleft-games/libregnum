@@ -27,6 +27,8 @@
 #include "../animation/lrg-skeleton.h"
 #include "../graphics/lrg-gltf-geometry.h"
 #include "../graphics/lrg-material.h"
+#include "../pixelart/lrg-palette.h"
+#include "../pixelart/lrg-pixel-cleanup.h"
 #include "../scene/lrg-mesh-data.h"
 #include "../voxel/lrg-voxel-model.h"
 #include "../world3d/lrg-entity3d.h"
@@ -107,25 +109,6 @@ typedef enum
 LRG_AVAILABLE_IN_ALL
 GType lrg_sprite_baker_view_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_SPRITE_BAKER_VIEW (lrg_sprite_baker_view_get_type ())
-
-/**
- * LrgSpriteBakerOutline:
- * @LRG_SPRITE_BAKER_OUTLINE_NONE: no silhouette line
- * @LRG_SPRITE_BAKER_OUTLINE_OUTER: one pixel around the silhouette
- * @LRG_SPRITE_BAKER_OUTLINE_INNER: the silhouette's own border pixels
- *
- * Where the silhouette's outline goes.
- */
-typedef enum
-{
-	LRG_SPRITE_BAKER_OUTLINE_NONE,
-	LRG_SPRITE_BAKER_OUTLINE_OUTER,
-	LRG_SPRITE_BAKER_OUTLINE_INNER
-} LrgSpriteBakerOutline;
-
-LRG_AVAILABLE_IN_ALL
-GType lrg_sprite_baker_outline_get_type (void) G_GNUC_CONST;
-#define LRG_TYPE_SPRITE_BAKER_OUTLINE (lrg_sprite_baker_outline_get_type ())
 
 /**
  * LrgSpriteBakerPoseFunc:
@@ -246,8 +229,8 @@ void lrg_sprite_baker_set_voxel_model (LrgSpriteBaker *self,
  * @entity: an entity, with or without a world
  *
  * Takes an entity and everything below it that is visible: mesh renderers
- * (meshes, model files, primitives), skinned models and voxel models, with
- * their materials.  Clips are looked up in the skinned models' files; the
+ * (meshes, model files, primitives), skinned models, voxel models and
+ * grooms, with their materials.  Clips are looked up in the skinned models' files; the
  * other parts keep their place.  Positions are relative to @entity.
  *
  * The parts are read by this call, so later changes are not seen.
@@ -495,17 +478,18 @@ void lrg_sprite_baker_unset_pivot (LrgSpriteBaker *self);
 /**
  * lrg_sprite_baker_set_palette:
  * @self: an #LrgSpriteBaker
- * @rgb: (nullable): 1 .. 256 colours of 3 bytes, %NULL to go back to
- *   extracting #LrgSpriteBaker:palette-size colours
+ * @palette: (nullable): the colours, at most 256 (copied), %NULL to go back
+ *   to extracting #LrgSpriteBaker:palette-size of them
  * @error: return location for a #GError
  *
- * Restricts every frame to given colours.
+ * Restricts every frame to given colours.  See-through ones and the
+ * transparent index are not used.
  *
- * Returns: %FALSE when @rgb is malformed
+ * Returns: %FALSE when @palette has no colour to use, or too many
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_sprite_baker_set_palette (LrgSpriteBaker  *self,
-                                       GBytes          *rgb,
+                                       LrgPalette      *palette,
                                        GError         **error);
 
 /* ==========================================================================
@@ -587,11 +571,11 @@ GrlImage * lrg_sprite_baker_get_emissive_image (LrgSpriteBaker *self);
  * lrg_sprite_baker_get_palette:
  * @self: an #LrgSpriteBaker
  *
- * Returns: (transfer full) (nullable): the colours of the last bake, 3 bytes
- *   each, %NULL when it was not reduced to a palette
+ * Returns: (transfer full) (nullable): the colours of the last bake, %NULL
+ *   when it was not reduced to a palette
  */
 LRG_AVAILABLE_IN_ALL
-GBytes * lrg_sprite_baker_get_palette (LrgSpriteBaker *self);
+LrgPalette * lrg_sprite_baker_get_palette (LrgSpriteBaker *self);
 
 /**
  * lrg_sprite_baker_get_layout:

@@ -1110,6 +1110,7 @@ pixel_color (const BakerCamera *camera,
 /* a line's colour over a colour: its own dark shade or the outline's */
 static void
 line_color (const BakerOptions *o,
+            gfloat              tint,
             gfloat              darkness,
             const gfloat       *under,
             gfloat             *lab)
@@ -1126,9 +1127,9 @@ line_color (const BakerOptions *o,
 	{
 		gfloat own = under[c] * (c == 0 ? darkness : 0.85f);
 
-		lab[c] = flat[c] + (own - flat[c]) * o->outline_tint;
+		lab[c] = flat[c] + (own - flat[c]) * tint;
 	}
-	lab[2] += -0.02f * o->hue_shift * o->outline_tint;
+	lab[2] += -0.02f * o->hue_shift * tint;
 }
 
 void
@@ -1151,7 +1152,7 @@ _lrg_baker_finish (const BakerCamera *camera,
 			pixel_color (camera, &px[i], labs + i * 3);
 
 	/* the silhouette, from the pixels as they are */
-	for (y = 0; o->outline != LRG_SPRITE_BAKER_OUTLINE_NONE && y < camera->height; y++)
+	for (y = 0; o->outline != LRG_PIXEL_OUTLINE_NONE && y < camera->height; y++)
 	{
 		for (x = 0; x < camera->width; x++)
 		{
@@ -1159,7 +1160,7 @@ _lrg_baker_finish (const BakerCamera *camera,
 
 			i = (gsize) y * (gsize) camera->width + (gsize) x;
 			filled = (px[i].flags & BAKER_PX_FILLED) != 0;
-			if (filled != (o->outline == LRG_SPRITE_BAKER_OUTLINE_INNER))
+			if (filled != _lrg_baker_outline_is_inner (o))
 				continue;
 			for (k = 0; k < 4 && source[i] == 0; k++)
 			{
@@ -1189,13 +1190,13 @@ _lrg_baker_finish (const BakerCamera *camera,
 				{
 					gfloat line[3];
 
-					line_color (o, EDGE_SHADE, lab, line);
+					line_color (o, o->outline_tint, EDGE_SHADE, lab, line);
 					memcpy (lab, line, sizeof lab);
 				}
 			}
-			else if (o->outline == LRG_SPRITE_BAKER_OUTLINE_INNER)
+			else if (_lrg_baker_outline_is_inner (o))
 			{
-				line_color (o, OUTLINE_SHADE, labs + i * 3, lab);
+				line_color (o, _lrg_baker_outline_tint (o), OUTLINE_SHADE, labs + i * 3, lab);
 				p->flags |= BAKER_PX_OUTLINE;
 			}
 			else
@@ -1204,7 +1205,7 @@ _lrg_baker_finish (const BakerCamera *camera,
 
 				k = source[i] - 1;
 				q = &px[(y + side_y[k]) * camera->width + x + side_x[k]];
-				line_color (o, OUTLINE_SHADE, labs + (gsize) (q - px) * 3, lab);
+				line_color (o, _lrg_baker_outline_tint (o), OUTLINE_SHADE, labs + (gsize) (q - px) * 3, lab);
 				/* lit sprites: the line is the turn of the surface away from
 				 * the viewer */
 				p->normal[0] = q->normal[0] - (gfloat) side_x[k];
@@ -1223,7 +1224,7 @@ _lrg_baker_finish (const BakerCamera *camera,
 	/* a flat outline is exactly the colour asked for */
 	for (i = 0; i < n; i++)
 	{
-		if ((px[i].flags & BAKER_PX_OUTLINE) && o->outline_tint <= 0.0f)
+		if ((px[i].flags & BAKER_PX_OUTLINE) && _lrg_baker_outline_tint (o) <= 0.0f)
 		{
 			out[i].r = o->outline_color.r;
 			out[i].g = o->outline_color.g;

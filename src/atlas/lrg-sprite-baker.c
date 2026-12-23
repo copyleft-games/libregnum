@@ -177,16 +177,8 @@ static const GEnumValue view_values[] = {
 	{ 0, NULL, NULL }
 };
 
-static const GEnumValue outline_values[] = {
-	{ LRG_SPRITE_BAKER_OUTLINE_NONE, "LRG_SPRITE_BAKER_OUTLINE_NONE", "none" },
-	{ LRG_SPRITE_BAKER_OUTLINE_OUTER, "LRG_SPRITE_BAKER_OUTLINE_OUTER", "outer" },
-	{ LRG_SPRITE_BAKER_OUTLINE_INNER, "LRG_SPRITE_BAKER_OUTLINE_INNER", "inner" },
-	{ 0, NULL, NULL }
-};
-
 DEFINE_ENUM ("LrgSpriteBakerError", lrg_sprite_baker_error, error_values)
 DEFINE_ENUM ("LrgSpriteBakerView", lrg_sprite_baker_view, view_values)
-DEFINE_ENUM ("LrgSpriteBakerOutline", lrg_sprite_baker_outline, outline_values)
 
 /* ==========================================================================
  * Object
@@ -505,11 +497,13 @@ lrg_sprite_baker_class_init (LrgSpriteBakerClass *klass)
 	/**
 	 * LrgSpriteBaker:outline:
 	 *
-	 * Where the silhouette's line goes.
+	 * Where the silhouette's line goes: around it or on its border pixels.
+	 * The selective kinds are lines in a dark shade of the colour beside
+	 * them, whatever #LrgSpriteBaker:outline-tint is.
 	 */
 	properties[PROP_OUTLINE] =
 		g_param_spec_enum ("outline", "Outline", "Where the silhouette's line goes",
-		                   LRG_TYPE_SPRITE_BAKER_OUTLINE, LRG_SPRITE_BAKER_OUTLINE_OUTER, flags);
+		                   LRG_TYPE_PIXEL_OUTLINE, LRG_PIXEL_OUTLINE_OUTER, flags);
 
 	/**
 	 * LrgSpriteBaker:outline-color:
@@ -680,7 +674,7 @@ lrg_sprite_baker_init (LrgSpriteBaker *self)
 	o->bands = 3;
 	o->contrast = 0.34f;
 	o->hue_shift = 0.6f;
-	o->outline = LRG_SPRITE_BAKER_OUTLINE_OUTER;
+	o->outline = LRG_PIXEL_OUTLINE_OUTER;
 	o->outline_color.r = 26;
 	o->outline_color.g = 20;
 	o->outline_color.b = 38;
@@ -1134,26 +1128,39 @@ lrg_sprite_baker_unset_pivot (LrgSpriteBaker *self)
 
 gboolean
 lrg_sprite_baker_set_palette (LrgSpriteBaker  *self,
-                              GBytes          *rgb,
+                              LrgPalette      *palette,
                               GError         **error)
 {
-	gsize size;
+	g_autoptr(GByteArray) rgb = NULL;
+	guint                 i;
 
 	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), FALSE);
+	g_return_val_if_fail (palette == NULL || LRG_IS_PALETTE (palette), FALSE);
 	g_return_val_if_fail (!self->baking, FALSE);
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 
-	size = rgb != NULL ? g_bytes_get_size (rgb) : 3;
-	if (size == 0 || size % 3 != 0 || size > 256 * 3)
+	if (palette == NULL)
+	{
+		g_clear_pointer (&self->palette, g_bytes_unref);
+		return TRUE;
+	}
+	rgb = g_byte_array_new ();
+	for (i = 0; i < lrg_palette_get_n_colors (palette); i++)
+	{
+		GrlColor color;
+
+		if ((gint) i != lrg_palette_get_transparent_index (palette) && lrg_palette_get_color (palette, i, &color)
+		    && color.a > 0)
+			g_byte_array_append (rgb, &color.r, 3);
+	}
+	if (rgb->len == 0 || rgb->len > 256 * 3)
 	{
 		g_set_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_PALETTE,
-		             "A palette is 1 to 256 colours of 3 bytes, not %" G_GSIZE_FORMAT " bytes", size);
+		             "Sprites take 1 to 256 colours, the palette has %u", rgb->len / 3);
 		return FALSE;
 	}
-	if (rgb != NULL)
-		g_bytes_ref (rgb);
 	g_clear_pointer (&self->palette, g_bytes_unref);
-	self->palette = rgb;
+	self->palette = g_byte_array_free_to_bytes (g_steal_pointer (&rgb));
 	return TRUE;
 }
 
@@ -1628,7 +1635,7 @@ plan_framing (LrgSpriteBaker  *self,
 		return FALSE;
 	}
 	bake->base.extent = MAX (bake->base.extent, 1e-6f);
-	border = (gfloat) o->margin + (o->outline == LRG_SPRITE_BAKER_OUTLINE_OUTER ? 1.0f : 0.0f);
+	border = (gfloat) o->margin + (o->outline != LRG_PIXEL_OUTLINE_NONE && !_lrg_baker_outline_is_inner (o) ? 1.0f : 0.0f);
 	if (scale <= 0.0f)
 	{
 		gfloat fit_x = (gfloat) (o->frame_width / 2) - border - slack;
@@ -2060,7 +2067,7 @@ bake_sheet (LrgSpriteBaker  *self,
 		line[2] = o->outline_color.b;
 		self->used_palette = g_byte_array_free_to_bytes (
 			_lrg_baker_extract_palette (colors, n_pixels, o->palette_size, line,
-			                            o->outline != LRG_SPRITE_BAKER_OUTLINE_NONE && o->outline_tint <= 0.0f ? 1 : 0));
+			                            o->outline != LRG_PIXEL_OUTLINE_NONE && _lrg_baker_outline_tint (o) <= 0.0f ? 1 : 0));
 	}
 	if (self->used_palette != NULL)
 	{
@@ -2165,12 +2172,31 @@ lrg_sprite_baker_get_emissive_image (LrgSpriteBaker *self)
 	return self->emissive_image;
 }
 
-GBytes *
+LrgPalette *
 lrg_sprite_baker_get_palette (LrgSpriteBaker *self)
 {
+	LrgPalette   *palette;
+	const guint8 *rgb;
+	gsize         size = 0;
+	gsize         i;
+
 	g_return_val_if_fail (LRG_IS_SPRITE_BAKER (self), NULL);
 
-	return self->used_palette != NULL ? g_bytes_ref (self->used_palette) : NULL;
+	if (self->used_palette == NULL)
+		return NULL;
+	palette = lrg_palette_new (NULL);
+	rgb = g_bytes_get_data (self->used_palette, &size);
+	for (i = 0; i + 2 < size; i += 3)
+	{
+		GrlColor color;
+
+		color.r = rgb[i];
+		color.g = rgb[i + 1];
+		color.b = rgb[i + 2];
+		color.a = 255;
+		lrg_palette_add_color (palette, &color, NULL);
+	}
+	return palette;
 }
 
 gfloat

@@ -36,7 +36,7 @@ typedef struct
 	gfloat                hue_shift;
 	gboolean              shadows;
 	gfloat                dither;
-	LrgSpriteBakerOutline outline;
+	LrgPixelOutline       outline;
 	GrlColor              outline_color;
 	gfloat                outline_tint;
 	gfloat                depth_edges;
@@ -57,6 +57,20 @@ typedef struct
 } BakerOptions;
 
 /* --- source ---------------------------------------------------------------- */
+
+static inline gboolean
+_lrg_baker_outline_is_inner (const BakerOptions *o)
+{
+	return o->outline == LRG_PIXEL_OUTLINE_INNER || o->outline == LRG_PIXEL_OUTLINE_SELECTIVE_INNER;
+}
+
+/* how much the silhouette's line takes the colour beside it */
+static inline gfloat
+_lrg_baker_outline_tint (const BakerOptions *o)
+{
+	return o->outline == LRG_PIXEL_OUTLINE_SELECTIVE_OUTER || o->outline == LRG_PIXEL_OUTLINE_SELECTIVE_INNER
+	       ? 1.0f : o->outline_tint;
+}
 
 typedef struct _BakerTexture BakerTexture;
 

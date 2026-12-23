@@ -60,7 +60,7 @@ static GOptionEntry entries[] = {
 	  "A clip: NAME[=SOURCE][:FRAMES[@FPS]], a final ! plays it once; repeatable (default: all, 8 frames)", "CLIP" },
 	{ "list", 'l', 0, G_OPTION_ARG_NONE, &opt_list, "List the model's clips and exit", NULL },
 	{ "colors", 0, 0, G_OPTION_ARG_INT, &opt_colors, "Colours to extract, 0 for no limit (default: 24)", "N" },
-	{ "palette", 'p', 0, G_OPTION_ARG_FILENAME, &opt_palette, "Use the colours of a .hex file (RRGGBB lines)", "FILE" },
+	{ "palette", 'p', 0, G_OPTION_ARG_FILENAME, &opt_palette, "Use the colours of a palette file (.gpl, .pal, .hex, .act) or a built-in palette", "PALETTE" },
 	{ "bands", 'b', 0, G_OPTION_ARG_INT, &opt_bands, "Levels of light, 0 for smooth (default: 3)", "N" },
 	{ "dither", 0, 0, G_OPTION_ARG_DOUBLE, &opt_dither, "Dither between the levels, 0 .. 1 (default: 0)", "N" },
 	{ "shadows", 0, 0, G_OPTION_ARG_NONE, &opt_shadows, "The model casts shadows on itself", NULL },
@@ -323,29 +323,19 @@ parse_hex (const gchar *text,
 	return TRUE;
 }
 
+/* a palette file, or the name of a built-in palette */
 static gboolean
 load_palette (LrgSpriteBaker  *baker,
-              const gchar     *path,
+              const gchar     *name,
               GError         **error)
 {
-	g_autofree gchar     *text = NULL;
-	g_auto(GStrv)         lines = NULL;
-	g_autoptr(GByteArray) rgb = g_byte_array_new ();
-	g_autoptr(GBytes)     bytes = NULL;
-	guint                 i;
+	g_autoptr(LrgPalette) palette = NULL;
 
-	if (!g_file_get_contents (path, &text, NULL, error))
-		return FALSE;
-	lines = g_strsplit_set (text, "\r\n", -1);
-	for (i = 0; lines[i] != NULL; i++)
-	{
-		guint8 color[3];
-
-		if (parse_hex (g_strstrip (lines[i]), color))
-			g_byte_array_append (rgb, color, 3);
-	}
-	bytes = g_byte_array_free_to_bytes (g_steal_pointer (&rgb));
-	return lrg_sprite_baker_set_palette (baker, bytes, error);
+	if (g_strv_contains (lrg_palette_list_builtin (), name))
+		palette = lrg_palette_new_builtin (name, error);
+	else
+		palette = lrg_palette_new_from_file (name, error);
+	return palette != NULL && lrg_sprite_baker_set_palette (baker, palette, error);
 }
 
 /* NAME[=SOURCE][:FRAMES[@FPS]][!] */
@@ -449,7 +439,7 @@ apply_options (LrgSpriteBaker  *baker,
 	}
 	if (opt_outline != NULL)
 	{
-		GEnumClass *klass = g_type_class_ref (LRG_TYPE_SPRITE_BAKER_OUTLINE);
+		GEnumClass *klass = g_type_class_ref (LRG_TYPE_PIXEL_OUTLINE);
 		GEnumValue *value = g_enum_get_value_by_nick (klass, opt_outline);
 
 		if (value != NULL)
@@ -524,7 +514,7 @@ main (int    argc,
 	g_autoptr(GOptionContext)  context = g_option_context_new ("[MODEL]");
 	g_autoptr(LrgSpriteBaker)  baker = NULL;
 	g_autoptr(LrgSpriteSheet)  sheet = NULL;
-	g_autoptr(GBytes)          palette = NULL;
+	g_autoptr(LrgPalette)      palette = NULL;
 	g_autoptr(GError)          error = NULL;
 	g_autofree gchar          *name = NULL;
 	g_autofree gchar          *png = NULL;
@@ -629,7 +619,7 @@ main (int    argc,
 	palette = lrg_sprite_baker_get_palette (baker);
 	g_print ("%s: %u frames of %dx%d, pivot %d,%d, %.2f pixels per unit, %u colours, %.1f s\n", png,
 	         lrg_sprite_sheet_get_frame_count (sheet), width, height, pivot_x, pivot_y, (gdouble) scale,
-	         palette != NULL ? (guint) (g_bytes_get_size (palette) / 3) : 0,
+	         palette != NULL ? lrg_palette_get_n_colors (palette) : 0,
 	         (gdouble) (g_get_monotonic_time () - start) / G_USEC_PER_SEC);
 	return 0;
 }

@@ -17,6 +17,7 @@
 
 #include "lrg-sprite-baker-private.h"
 #include "../core/lrg-math3d.h"
+#include "../groom/lrg-groom-component-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
 #include "../scene/lrg-material3d.h"
 #include "../voxel/lrg-voxel-components.h"
@@ -1010,6 +1011,33 @@ add_skinned_model (BakerSource              *self,
 	return TRUE;
 }
 
+/* A coat as the wind bends it now, every strand: a sprite pixel is far
+ * larger, and the samples of a pixel average them. */
+static gboolean
+add_groom (BakerSource       *self,
+           LrgGroomComponent *groom,
+           const gfloat      *matrix)
+{
+	LrgGroomCoat *coat = lrg_groom_component_get_coat (groom);
+	gboolean      added = FALSE;
+	guint         i;
+
+	for (i = 0; coat != NULL && i < lrg_groom_coat_get_n_layers (coat); i++)
+	{
+		g_autoptr(LrgMaterial) material = NULL;
+		g_autoptr(LrgMeshData) mesh = _lrg_groom_component_build_layer (groom, i, LRG_GROOM_DETAIL_FULL, &material);
+		Part                  *part;
+
+		if (mesh == NULL || lrg_mesh_data_get_n_triangles (mesh) == 0)
+			continue;
+		part = add_mesh (self, mesh, NULL, matrix);
+		if (material != NULL)
+			_lrg_baker_material_set_from_material (part_material (self, part, 0), material);
+		added = TRUE;
+	}
+	return added;
+}
+
 typedef struct
 {
 	BakerSource *source;
@@ -1053,6 +1081,8 @@ collect_entity (LrgEntity3D *entity,
 				added = TRUE;
 			}
 		}
+		else if (LRG_IS_GROOM_COMPONENT (component))
+			added = add_groom (collect->source, LRG_GROOM_COMPONENT (component), matrix);
 		if (added)
 			collect->n++;
 	}
