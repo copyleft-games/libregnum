@@ -1722,6 +1722,7 @@ draw_plants (const LrgRenderItem *item,
 	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (item->user_data);
 	const gboolean         shadow = item->params[0] > 0.5f;
 	const gfloat           none[4] = { 1.0f, 1.0f, 1.0f, 0.0f };
+	const gfloat           still[2] = { 0.0f, 0.0f };
 	const Program         *p;
 	gfloat                 face[4];
 	guint                  i, v, d;
@@ -1757,8 +1758,9 @@ draw_plants (const LrgRenderItem *item,
 					set_float (p, U_CUT, 0.0f);
 					set_float (p, U_BUMP, 1.1f);
 					set_vector (p, U_THIN, none, 4);
+					/* wood stays as it is */
 					if (p->loc[U_MORPH] >= 0)
-						rlSetUniform (p->loc[U_MORPH], none + 3, RL_SHADER_UNIFORM_FLOAT, 1);
+						rlSetUniform (p->loc[U_MORPH], still, RL_SHADER_UNIFORM_VEC2, 1);
 					rlDrawVertexArrayElementsInstanced (0, shape->n_bark, NULL, (gint) run->n);
 				}
 				if (shape->n_leaves > 0)

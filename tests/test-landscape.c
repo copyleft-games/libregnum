@@ -585,6 +585,62 @@ test_many (Fixture       *f,
 	lrg_world3d_renderer_release (renderer);
 }
 
+/* The first row, from above, with something as dark as a tree in it. */
+static gint
+top_of (const Image *image)
+{
+	const guint8 *p = image->data;
+	gint          x, y;
+
+	for (y = 0; y < image->height; y++)
+		for (x = 0; x < image->width; x++)
+			if (p[(y * image->width + x) * 4 + 2] < 90)
+				return y;
+	return image->height;
+}
+
+/* A tree is as tall in every detail and on its way from one to the next. */
+static void
+test_morph (Fixture       *f,
+            gconstpointer  data)
+{
+	const gfloat                  eye[3] = { 70.0f, 3.0f, 0.0f }, target[3] = { 100.0f, 9.0f, 0.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	gint                          first = 0;
+	guint                         i;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	put_file (f->dir, "small.landscape.yaml",
+	          "type: landscape\nseed: 3\ncells: 256\ncell-size: 2\nhills: 0\nrim: 0\nwoods: 0\nfield-size: 0\ngrass: 0\nplants:\n"
+	          "  - {tree: oak.tree.yaml, scale-min: 1, scale-max: 1, points: \"0 0\"}\n");
+	world = load (f, &land);
+	renderer = lrg_world3d_renderer_new ();
+	for (i = 0; i < 12; i++)
+	{
+		g_autoptr(GrlRenderTexture) picture = NULL;
+		Image                       image;
+		gint                        top;
+
+		g_object_set (land, "detail-distance", 4.0 * pow (0.8, i), NULL);
+		picture = draw (renderer, world, eye, target, &image);
+		top = top_of (&image);
+		UnloadImage (image);
+		if (i == 0)
+			first = top;
+		g_test_message ("detail distance %.2f: top at row %d", 4.0 * pow (0.8, i), top);
+		g_assert_cmpint (first, >, 20);
+		g_assert_cmpint (first, <, 90);
+		g_assert_cmpint (ABS (top - first), <=, 9);
+	}
+	lrg_world3d_renderer_release (renderer);
+}
+
 /* The occlusion of an eye that looks up a little, and a lamp. */
 static void
 test_light (Fixture       *f,
@@ -776,6 +832,7 @@ main (int   argc,
 	g_test_add ("/landscape/component", Fixture, NULL, set_up, test_component, tear_down);
 	g_test_add ("/landscape/nowhere", Fixture, NULL, set_up, test_nowhere, tear_down);
 	g_test_add ("/landscape/gpu/many", Fixture, NULL, set_up, test_many, tear_down);
+	g_test_add ("/landscape/gpu/morph", Fixture, NULL, set_up, test_morph, tear_down);
 	g_test_add ("/landscape/gpu/light", Fixture, NULL, set_up, test_light, tear_down);
 	g_test_add ("/landscape/gpu/draw", Fixture, NULL, set_up, test_draw, tear_down);
 	g_test_add ("/landscape/trace", Fixture, NULL, set_up, test_trace, tear_down);
