@@ -21,22 +21,12 @@
 #include <math.h>
 #include <string.h>
 
-#include "lrg-bake-bvh.h"
+#include "lrg-bake-bvh-private.h"
 
 /* bins per axis of the SAH sweep */
 #define BVH_BINS       (16)
-/* traversal stack; a SAH tree over 2^32 triangles stays far below */
-#define BVH_STACK      (96)
 /* relative cost of a node visit against a triangle test */
 #define BVH_TRAVERSAL_COST (1.0f)
-
-typedef struct
-{
-	gfloat bmin[3];
-	gint32 first;        /* first child (interior) or first triangle (leaf) */
-	gfloat bmax[3];
-	gint32 count;        /* 0 = interior */
-} BvhNode;
 
 struct _LrgBakeBvh
 {
@@ -351,6 +341,22 @@ build_node (BuildCtx *ctx,
 	build_node (ctx, left + 1u, mid, end, depth + 1u);
 }
 
+/* The whole tree over @n records; at most 2n - 1 nodes. */
+static void
+build_tree (BuildCtx       *ctx,
+            const BuildTri *recs,
+            guint          *order,
+            gsize           n)
+{
+	memset (ctx, 0, sizeof *ctx);
+	ctx->recs = recs;
+	ctx->order = order;
+	ctx->cap_nodes = (guint)MIN (n * 2u, (gsize)G_MAXUINT / 2u);
+	ctx->nodes = g_new (BvhNode, ctx->cap_nodes);
+	(void)alloc_node (ctx);
+	build_node (ctx, 0, 0, (guint)n, 0);
+}
+
 gboolean
 lrg_bake_bvh_build (LrgBakeBvh    *self,
                     const gfloat  *positions,
@@ -418,14 +424,7 @@ lrg_bake_bvh_build (LrgBakeBvh    *self,
 		order[t] = (guint)t;
 	}
 
-	/* the tree; at most 2n - 1 nodes */
-	memset (&ctx, 0, sizeof ctx);
-	ctx.recs = recs;
-	ctx.order = order;
-	ctx.cap_nodes = (guint)MIN (n_tris * 2u, (gsize)G_MAXUINT / 2u);
-	ctx.nodes = g_new (BvhNode, ctx.cap_nodes);
-	(void)alloc_node (&ctx);
-	build_node (&ctx, 0, 0, (guint)n_tris, 0);
+	build_tree (&ctx, recs, order, n_tris);
 
 	/* triangles in leaf order, pre-transformed for the hit test */
 	self->tris = g_new (gfloat, n_tris * 9u);
@@ -458,6 +457,36 @@ lrg_bake_bvh_build (LrgBakeBvh    *self,
 	self->n_nodes = ctx.n_nodes;
 	self->n_tris = (guint)n_tris;
 	return TRUE;
+}
+
+BvhNode *
+_lrg_bake_bvh_build_boxes (const gfloat  *boxes,
+                           guint          n,
+                           guint        **out_order)
+{
+	g_autofree BuildTri *recs = g_new (BuildTri, MAX (n, 1u));
+	guint               *order = g_new (guint, MAX (n, 1u));
+	BuildCtx             ctx;
+	guint                i;
+	gint                 k;
+
+	for (i = 0; i < n; i++)
+	{
+		const gfloat *b = boxes + (gsize)i * 6u;
+
+		for (k = 0; k < 3; k++)
+		{
+			recs[i].bmin[k] = b[k];
+			recs[i].bmax[k] = b[3 + k];
+			recs[i].c[k] = (b[k] + b[3 + k]) * 0.5f;
+		}
+		order[i] = i;
+	}
+	*out_order = order;
+	if (n == 0)
+		return NULL;
+	build_tree (&ctx, recs, order, n);
+	return ctx.nodes;
 }
 
 guint
@@ -497,59 +526,12 @@ lrg_bake_bvh_get_bounds (LrgBakeBvh *self,
  * Traversal
  * ========================================================================== */
 
-/* A ray prepared for slab tests. */
-typedef struct
-{
-	gfloat o[3];
-	gfloat d[3];
-	gfloat inv[3];
-} Ray;
-
-static void
-ray_init (Ray          *r,
-          const gfloat *origin,
-          const gfloat *direction)
-{
-	gint k;
-
-	for (k = 0; k < 3; k++)
-	{
-		gfloat d = direction[k];
-
-		r->o[k] = origin[k];
-		r->d[k] = d;
-		/* a zero component gets a huge finite inverse: no 0 * inf NaN */
-		if (fabsf (d) < 1e-20f)
-			d = d < 0.0f ? -1e-20f : 1e-20f;
-		r->inv[k] = 1.0f / d;
-	}
-}
-
-/* Entry distance into a node's box within (t_min, t_max), or +inf. */
-static inline gfloat
-slab (const Ray     *r,
-      const BvhNode *n,
-      gfloat         t_min,
-      gfloat         t_max)
-{
-	gfloat tx1 = (n->bmin[0] - r->o[0]) * r->inv[0];
-	gfloat tx2 = (n->bmax[0] - r->o[0]) * r->inv[0];
-	gfloat ty1 = (n->bmin[1] - r->o[1]) * r->inv[1];
-	gfloat ty2 = (n->bmax[1] - r->o[1]) * r->inv[1];
-	gfloat tz1 = (n->bmin[2] - r->o[2]) * r->inv[2];
-	gfloat tz2 = (n->bmax[2] - r->o[2]) * r->inv[2];
-	gfloat tn = MAX (MAX (MIN (tx1, tx2), MIN (ty1, ty2)), MAX (MIN (tz1, tz2), t_min));
-	gfloat tf = MIN (MIN (MAX (tx1, tx2), MAX (ty1, ty2)), MIN (MAX (tz1, tz2), t_max));
-
-	return tn <= tf ? tn : G_MAXFLOAT;
-}
-
 /*
  * Moller-Trumbore on a pre-transformed triangle.  Returns TRUE with
  * t / u / v / det when the ray crosses it inside (t_min, t_max).
  */
 static inline gboolean
-hit_tri (const Ray    *r,
+hit_tri (const BvhRay *r,
          const gfloat *tri,
          gfloat        t_min,
          gfloat        t_max,
@@ -611,7 +593,7 @@ traverse (LrgBakeBvh   *self,
           gboolean      any,
           LrgBakeHit   *out_hit)
 {
-	Ray     r;
+	BvhRay  r;
 	guint   stack[BVH_STACK];
 	guint   sp = 0;
 	guint   ni = 0;
@@ -703,6 +685,18 @@ done:
 		out_hit->backface = best_det < 0.0f;
 	}
 	return TRUE;
+}
+
+gboolean
+_lrg_bake_bvh_trace (LrgBakeBvh   *self,
+                     const gfloat *origin,
+                     const gfloat *direction,
+                     gfloat        t_min,
+                     gfloat        t_max,
+                     gboolean      any,
+                     LrgBakeHit   *out_hit)
+{
+	return traverse (self, origin, direction, t_min, t_max, any, out_hit);
 }
 
 gboolean
