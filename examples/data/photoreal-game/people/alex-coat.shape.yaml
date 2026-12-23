@@ -19,6 +19,7 @@ shape:
             - {type: box, name: chest, size: [0.245, 0.400, 0.385], round: 0.115, location: [-0.012, 1.250, 0]}
             - {type: capsule, name: shoulders, from: [-0.022, 1.402, -0.140], to: [-0.022, 1.402, 0.140], radius: 0.066}
             - {type: cone, name: skirt, radius: 0.232, radius2: 0.160, height: 0.520, round: 0.02, location: [-0.006, 0.870, 0], scale: [0.76, 1, 1]}
+            - {type: ellipsoid, name: yoke, radii: [0.080, 0.036, 0.100], location: [-0.034, 1.438, 0]}
             - {type: ellipsoid, name: back, radii: [0.10, 0.17, 0.150], location: [-0.062, 1.275, 0]}
             - type: mirror
               axis: z

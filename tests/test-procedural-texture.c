@@ -383,8 +383,9 @@ test_maths (void)
 	CHECK ("- {id: a, type: gradient, params: {kind: spherical}, inputs: {from: [0.25, 0.5, 0], to: [0.25, 0.5, 1.5]}}\n",
 	       "a.out", 0.5f);
 	CHECK ("- {id: a, type: gradient, params: {kind: cylindrical}}\n", "a.out", 0.790569f);
+	/* once around by the right hand rule: from x towards -z about y, from z towards -y about x */
 	CHECK ("- {id: a, type: gradient, params: {kind: angular}}\n", "a.out", 0.801208f);
-	CHECK ("- {id: a, type: gradient, params: {kind: angular}, inputs: {to: [2, 0, 0]}}\n", "a.out", 0.093583f);
+	CHECK ("- {id: a, type: gradient, params: {kind: angular}, inputs: {to: [2, 0, 0]}}\n", "a.out", 0.906416f);
 	CHECK ("- {id: a, type: blend, params: {mode: multiply}, inputs: {a: 0.5, b: 0.5}}\n", "a.out", 0.25f);
 	CHECK ("- {id: a, type: blend, params: {mode: screen}, inputs: {a: 0.5, b: 0.5}}\n", "a.out", 0.75f);
 	CHECK ("- {id: a, type: blend, params: {mode: difference}, inputs: {a: 0.2, b: 0.5, t: 0.5}}\n", "a.out", 0.25f);

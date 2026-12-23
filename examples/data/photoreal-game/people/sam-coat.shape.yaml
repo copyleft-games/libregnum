@@ -20,6 +20,7 @@ shape:
             - {type: capsule, name: shoulders, from: [-0.022, 1.402, -0.140], to: [-0.022, 1.402, 0.140], radius: 0.066}
             - {type: cone, name: skirt, radius: 0.222, radius2: 0.185, height: 0.380, round: 0.02, location: [0.000, 0.975, 0], scale: [0.80, 1, 1]}
             - {type: ellipsoid, name: belly, radii: [0.115, 0.150, 0.165], location: [0.040, 1.080, 0]}
+            - {type: ellipsoid, name: yoke, radii: [0.080, 0.036, 0.100], location: [-0.034, 1.438, 0]}
             - {type: ellipsoid, name: back, radii: [0.10, 0.17, 0.150], location: [-0.062, 1.275, 0]}
             - type: mirror
               axis: z

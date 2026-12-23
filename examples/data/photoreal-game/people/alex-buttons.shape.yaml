@@ -1,0 +1,46 @@
+# alex-buttons.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# On the front of a coat, where alex-coat.shape.yaml has it.
+version: 1
+shape:
+  type: union
+  color: [0.13, 0.10, 0.08]
+  children:
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1375, 1.200, 0.012]
+      rotation: [0, 0, -1.511]
+      children:
+        - {type: cylinder, radius: 0.0125, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0088, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1447, 1.080, 0.012]
+      rotation: [0, 0, -1.511]
+      children:
+        - {type: cylinder, radius: 0.0125, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0088, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1519, 0.960, 0.012]
+      rotation: [0, 0, -1.511]
+      children:
+        - {type: cylinder, radius: 0.0125, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0088, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1592, 0.840, 0.012]
+      rotation: [0, 0, -1.511]
+      children:
+        - {type: cylinder, radius: 0.0125, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0088, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}
+    - type: subtract
+      smooth: 0.0006
+      location: [0.1655, 0.735, 0.012]
+      rotation: [0, 0, -1.511]
+      children:
+        - {type: cylinder, radius: 0.0125, height: 0.0055, round: 0.002}
+        - {type: cylinder, name: dish, radius: 0.0088, height: 0.004, round: 0.001, location: [0, 0.0035, 0]}

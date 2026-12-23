@@ -437,7 +437,7 @@ nodes:
     transform: {location: [8.90, 1.60, 9.10], rotation: [0, -1.25, 0]}
     visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
     components:
-      - {type: physical-camera, props: {focal-length: 60, f-number: 2.8, shutter-angle: 180}}
+      - {type: physical-camera, props: {focal-length: 60, f-number: 4.5, shutter-angle: 180}}
       - {type: framing-rig, props: {target: Sam, target-y: 1.60, screen-x: 0.12}}
       - {type: focus-rig, props: {target: Sam, target-y: 1.64}}
       - {type: handheld-rig, props: {position-amount: 0.004, rotation-amount: 0.15}}
@@ -446,7 +446,7 @@ nodes:
     transform: {location: [9.80, 1.60, 9.74], rotation: [0, 0.4, 0]}
     visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
     components:
-      - {type: physical-camera, props: {focal-length: 60, f-number: 2.8, shutter-angle: 180}}
+      - {type: physical-camera, props: {focal-length: 60, f-number: 4.5, shutter-angle: 180}}
       - {type: framing-rig, props: {target: Alex, target-y: 1.60, screen-x: -0.12}}
       - {type: focus-rig, props: {target: Alex, target-y: 1.64}}
       - {type: handheld-rig, props: {position-amount: 0.004, rotation-amount: 0.15}}
