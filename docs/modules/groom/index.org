@@ -1,0 +1,394 @@
+* Groom Module
+:PROPERTIES:
+:CUSTOM_ID: groom-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Groom
+#+end_quote
+
+Hair, short fur and feathers on any [[file:../graphics/mesh-data.org][LrgMeshData]], and scattering of anything over it. An =LrgGroom= is a list of layers with settings (a =.rgroom= file). Growing it on a skin gives an =LrgGroomCoat=: strands that can be posed with the body and turned into meshes, card textures, instances and materials. Growing, posing, meshing and baking need no window.
+
+- *Types* - =LrgGroom=, =LrgGroomLayer=, =LrgFeather=, =LrgFeatherRow=, =LrgGroomGuide=, =LrgGroomShape=, =LrgGroomCoat=, =LrgGroomComponent=, =LrgScatter=, =LrgInstanceSet= (all final GObjects)
+- *Enums* - =LrgGroomKind= (=LRG_TYPE_GROOM_KIND=), =LrgGroomDetail= (=LRG_TYPE_GROOM_DETAIL=), =LrgFeatherPreset= (=LRG_TYPE_FEATHER_PRESET=), =LrgGroomShapeKind= (=LRG_TYPE_GROOM_SHAPE_KIND=)
+- *GTypes* - =lrg_groom_kind_get_type()=, =lrg_groom_detail_get_type()=, =lrg_feather_preset_get_type()=, =lrg_groom_shape_kind_get_type()=
+- *Headers* - =groom/*.h= (through =<libregnum.h>=)
+- *Scattering* has its own page: [[file:scatter.org][LrgScatter and LrgInstanceSet]]
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: groom-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgMeshData)       skin = lrg_mesh_data_new ();
+	g_autoptr(LrgGroom)          groom = lrg_groom_new ("fox");
+	g_autoptr(LrgGroomLayer)     fur = lrg_groom_layer_new ("fur", LRG_GROOM_KIND_FUR);
+	g_autoptr(LrgGroomCoat)      coat = NULL;
+	g_autoptr(LrgMeshData)       mesh = NULL;
+	g_autoptr(LrgGroomComponent) component = NULL;
+	g_autoptr(GError)            error = NULL;
+	guint                        i;
+
+	/* a unit square facing up stands in for the body */
+	for (i = 0; i < 4; i++)
+		lrg_mesh_data_add_vertex (skin, i == 1 || i == 2, 0.0f, i < 2);
+	lrg_mesh_data_add_quad (skin, 0, 1, 2, 3);
+	lrg_mesh_data_compute_normals (skin, 180.0f);
+
+	/* every setting is a property; vectors have a shorter way */
+	g_object_set (fur, "length", 0.1f, "clump", 0.5f, NULL);
+	lrg_groom_layer_set_vector (fur, "comb-direction", 1.0f, 0.0f, 0.0f);
+	lrg_groom_layer_set_vector (fur, "tip-color", 0.6f, 0.2f, 0.05f);
+	lrg_groom_add_layer (groom, fur);
+
+	coat = lrg_groom_grow (groom, skin, &error);
+	g_assert_no_error (error);
+	lrg_groom_coat_tint_skin (coat, skin);
+
+	/* offline: a mesh of every strand */
+	mesh = lrg_groom_coat_to_mesh (coat, LRG_GROOM_DETAIL_FULL);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (mesh), >, 100000);
+
+	/* real time: add it to the entity that draws the skin */
+	component = lrg_groom_component_new (coat);
+	return 0;
+}
+#+end_src
+
+[[file:images/groom.png]]
+
+Fur, hair, and feathers with wings and a tail, in full detail, drawn by the world renderer.
+
+** Growing
+:PROPERTIES:
+:CUSTOM_ID: groom-growing
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_groom_new()=, =lrg_groom_add_layer()=, =lrg_groom_remove_layer()=, =lrg_groom_get_n_layers()=, =lrg_groom_get_layer()= | the document |
+| =lrg_groom_grow()= | grow the enabled layers on a skin |
+| =lrg_groom_layer_new()= | a layer with settings for its kind, on a body about 1 unit in radius |
+| =lrg_groom_layer_scale()= | fit those settings to another size |
+| =lrg_groom_layer_set_vector()=, =lrg_groom_layer_get_vector()= | the three-number properties |
+| =lrg_groom_layer_get_feather()=, =lrg_groom_layer_set_feather()= | what a feather layer grows |
+| =lrg_groom_layer_add_row()=, =lrg_groom_layer_add_guide()=, =lrg_groom_layer_add_exclusion()=, =lrg_groom_layer_add_trim()=, =lrg_groom_layer_add_attractor()= | parts of a layer, also list properties (=rows=, =guides=, =exclude=, =trims=, =attract=) |
+| =lrg_groom_layer_set_field_func()= | a comb field in code (=LrgGroomFieldFunc=); called on the growing thread, which then works alone; not saved |
+
+The same groom, seed and skin always give the same coat, whatever the number of threads. =LrgGroom:seed= gives another individual. A hundred thousand strands of hair take a second or two and a million some 20 seconds, most of it keeping them out of the skin; the full mesh of a million takes 4 GB. Grow once, then keep or pose the coat.
+
+The skin needs outward faces and smooth normals. Named layers of the mesh steer the groom:
+
+| Property | Mesh layer | Effect |
+|----------+------------+--------|
+| =density-layer=, =mask-layer= | 1 value | multiply the density; use one for thinning and one for the region |
+| =length-layer= | 1 value | multiplies the length; feathers are placed closer where they are short |
+| =comb-layer= | 3 values | direction; its length up to 1 is how far it overrides =comb-direction=, 0 is unpainted |
+| =color-layer= | 3 or 4 values | linear colour, used as far as =skin-color= says (vertex colours without a layer) |
+
+A layer the mesh does not have is an error (=LRG_MESH_DATA_ERROR_MISSING=), and so are more than 16 million strands or 134 million points (strands times segments + 1) in one layer (=LRG_MESH_DATA_ERROR_LIMIT=). =submesh= keeps a coat to one submesh.
+
+*** Hair and fur
+:PROPERTIES:
+:CUSTOM_ID: groom-hair
+:END:
+Hair and fur are grown the same way and differ in their defaults. Guides grow first: from the =lift= angle towards the comb direction as far as =comb= says, pulled by =gravity=, kept out of the skin. Every strand is a mix of the four guides around it (=children= per guide; 0 lets each grow alone), then gathers into its lock, curls, strays, is cut by the =trims=, and is pushed out of the skin once more.
+
+- Curls need segments: about 8 per turn.
+- A comb field that meets head-on makes a parting. One that begins or ends in a point makes a whorl; no field on a closed body is without one.
+- Attractors turn the direction within the *falloff* of their shape; a shape with no falloff only works inside.
+- Hand-made guides (=lrg_groom_guide_new()=, =lrg_groom_guide_get_points()=) replace the grown ones. Their roots move to the nearest skin.
+
+*** Feathers
+:PROPERTIES:
+:CUSTOM_ID: groom-feathers
+:END:
+An even coat: =density= 0 places as many feathers as =overlap= needs for their size, then adds one over each root and each spot that would still show, across the comb field where nothing else reaches. A feather's shaft follows the skin: it is lifted by it at once, and falls away only as fast as =conform= allows. Its height grows from root to tip up to =loft=, so each feather lies on those behind it.
+
+Rows: a layer with =LrgFeatherRow= objects grows only those. A row (=lrg_feather_row_new()=) runs from =start= to =end=, through =middle= when =curved=. Direction and facing change evenly along it, so a wide range of directions is a fan. =lrg_feather_row_mirrored()= makes the other wing. =roll= turns each feather a little so that it slips under the next.
+
+#+begin_src c
+g_autoptr(LrgGroomLayer) tail = lrg_groom_layer_new ("tail", LRG_GROOM_KIND_FEATHERS);
+g_autoptr(LrgFeather)    feather = lrg_feather_new_preset (LRG_FEATHER_PRESET_TAIL);
+g_autoptr(LrgFeatherRow) fan = lrg_feather_row_new (13);
+
+lrg_groom_layer_set_feather (tail, feather);
+lrg_feather_row_set_vector (fan, "start", -0.13f, 0.2f, -1.0f);
+lrg_feather_row_set_vector (fan, "end", 0.13f, 0.2f, -1.0f);
+lrg_feather_row_set_vector (fan, "direction-start", -0.6f, 0.1f, -1.0f);
+lrg_feather_row_set_vector (fan, "direction-end", 0.6f, 0.1f, -1.0f);
+g_object_set (fan, "length-start", 0.8f, "length-middle", 0.95f, "length-end", 0.8f, NULL);
+lrg_groom_layer_add_row (tail, fan);
+#+end_src
+
+=LrgFeather= is one feather. It can be used without a groom:
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_feather_new()=, =lrg_feather_new_preset()=, =lrg_feather_copy()= | contour (default), down, covert, flight, tail |
+| =lrg_feather_set_vector()=, =lrg_feather_get_vector()= | its colours |
+| =lrg_feather_build()= | the mesh, 1 long: root at the origin, shaft along +Y, outer side +Z, leading vane on +X |
+| =lrg_feather_bake_texture()= | the texture of its card |
+
+** The coat
+:PROPERTIES:
+:CUSTOM_ID: groom-coat
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_groom_coat_get_n_layers()=, =lrg_groom_coat_get_layer_name()=, =lrg_groom_coat_get_layer_kind()=, =lrg_groom_coat_get_n_strands()=, =lrg_groom_coat_get_strand()= | look inside |
+| =lrg_groom_coat_pose()= | the coat on the same skin in another pose |
+| =lrg_groom_coat_to_mesh()=, =lrg_groom_coat_layer_to_mesh()= | meshes; a submesh and slot per layer |
+| =lrg_groom_coat_layer_to_instances()= | a feather layer as an =LrgInstanceSet= |
+| =lrg_groom_coat_bake_texture()=, =lrg_groom_coat_create_material()= | cards |
+| =lrg_groom_coat_tint_skin()= | colour the skin like the coat, so gaps do not show |
+| =lrg_groom_sway_mesh()= | wind on the CPU |
+
+| Detail | Hair and fur | Feathers | A 3000 feather body |
+|--------+--------------+----------+---------------------|
+| =FULL= | every strand, a tube | shaft and barbs | 3.4 million triangles |
+| =CARD= | a textured strip for 10 strands | a textured, bent grid | 130 thousand |
+| =SIMPLE= | one thicker tube for 6 strands | a leaf | 80 thousand |
+
+The meshes have normals, linear colours, uvs (u from root to tip) and tangents along the strand. =uv2= is not for lightmaps here: x is how far the vertex moves in wind, y the strand's phase.
+
+*** Animated bodies
+:PROPERTIES:
+:CUSTOM_ID: groom-animated
+:END:
+A skin with joints and weights gives every strand those of its root. The mesh is then skinned with the body, by the same palette, with nothing else to do. For offline frames =lrg_groom_coat_pose()= turns each strand with the skin at its root; it needs the posed vertices and is slower.
+
+** In real time
+:PROPERTIES:
+:CUSTOM_ID: groom-component
+:END:
+=LrgGroomComponent= draws a coat in its entity's space, beside the component that draws the body.
+
+| Property or function | Meaning |
+|----------------------+---------|
+| =lrg_groom_component_new()=, =lrg_groom_component_get_coat()=, =lrg_groom_component_set_coat()=, =coat= | what to draw |
+| =best-detail=, =card-distance=, =simple-distance=, =lrg_groom_component_select_detail()= | detail by distance; cards up close by default |
+| =lrg_groom_component_set_wind()=, =lrg_groom_component_get_wind()=, =gusts= | wind; a length of 1 moves a tip sideways by 0.7 of its strand's length |
+| =motion-response= | how far the coat stays behind when the entity moves |
+| =lrg_groom_component_get_sway()= | wind and motion after the spring |
+| =lrg_groom_component_set_layer_material()= | another material for a layer |
+| =cast-shadows=, =layer= | as in the mesh renderer |
+
+A mesh made with =lrg_groom_coat_to_mesh()= also works in an [[file:../world3d/components.org][LrgMeshRendererComponent]], with =lrg_groom_coat_create_material()= on each slot.
+
+** Files
+:PROPERTIES:
+:CUSTOM_ID: groom-files
+:END:
+=lrg_groom_new_from_file()=, =lrg_groom_new_from_data()=, =lrg_groom_save_to_file()=, =lrg_groom_save_to_data()=. A =.rgroom= is a [[file:../core/data-loader.org::#composite-documents][composite document]]: every key is a property below, left out when it has its default. Defaults are those of the tables, not those of =lrg_groom_layer_new()=. Three-number values are written =x y z=, and colours are *linear*. Unknown keys and values out of range are errors that name their place.
+
+#+begin_src yaml
+type: groom
+name: fox
+seed: 12
+layers:
+- name: undercoat
+  kind: fur
+  density: 12000
+  comb-direction: 0 -0.5 -1
+  tip-color: 0.8 0.3 0.1
+  exclude:
+  - kind: capsule
+    start: 0 1 0
+    end: 0 2 0
+    radius: 0.25
+- name: tail
+  kind: feathers
+  density: 0
+  feather:
+    barbs: 80
+    tip-color: 0.1 0.1 0.1
+  rows:
+  - count: 7
+    end: 0.5 0 0
+#+end_src
+
+** Settings
+:PROPERTIES:
+:CUSTOM_ID: groom-settings
+:END:
+*** LrgGroomLayer
+:PROPERTIES:
+:CUSTOM_ID: lrggroomlayer
+:END:
+Where:
+
+| Property        | Range               | Default | Meaning                                                          |
+|-----------------+---------------------+---------+------------------------------------------------------------------|
+| =name=          | name                |         | Name of the layer, its submesh and material slot                 |
+| =kind=          | hair, fur, feathers | hair    | What grows                                                       |
+| =enabled=       | bool                | true    | Whether it grows at all                                          |
+| =seed=          | 0 ..                | 0       | Random seed, mixed with the groom's and the name                 |
+| =density=       | 0 ..                | 1500    | Strands per square unit; for feathers 0 takes what overlap needs |
+| =count=         | 0 ..                | 0       | Exact number instead of a density (0: by density)                |
+| =max-count=     | 1 ..                | 2000000 | Never grow more than this                                        |
+| =density-layer= | name                |         | 1-component mesh layer that multiplies the density               |
+| =mask-layer=    | name                |         | A second one, for the region                                     |
+| =submesh=       | name                |         | Only on this submesh                                             |
+
+Strands:
+
+| Property        | Range      | Default | Meaning                                                    |
+|-----------------+------------+---------+------------------------------------------------------------|
+| =length=        | 0 ..       | 0.6     | Length of a strand or feather                              |
+| =length-random= | 0 .. 1     | 0.15    | How much shorter some are                                  |
+| =length-layer=  | name       |         | 1-component mesh layer that multiplies the length          |
+| =segments=      | 1 .. 256   | 12      | Segments of a strand                                       |
+| =width=         | 0 ..       | 0.004   | Thickness of a strand at the root                          |
+| =tip-width=     | 0 .. 4     | 0.25    | Thickness at the tip, as a part of the root's              |
+| =taper=         | 0.05 .. 16 | 1.5     | Where it thins: over 1 near the tip, under 1 near the root |
+| =sides=         | 3 .. 16    | 3       | Sides of a full-detail strand                              |
+| =root-depth=    | 0 ..       | 0.01    | How deep roots sit in the skin                             |
+
+Styling:
+
+| Property            | Range      | Default | Meaning                                                            |
+|---------------------+------------+---------+--------------------------------------------------------------------|
+| =comb-direction=    | x y z      | 0 -1 0  | Where strands are combed to, laid along the skin                   |
+| =comb-layer=        | name       |         | 3-component mesh layer of comb directions                          |
+| =comb=              | 0 .. 1     | 0.75    | How far strands bend from the root direction to the comb direction |
+| =comb-random=       | 0 .. 180   | 6       | Random turn of the direction, degrees                              |
+| =lift=              | 0 .. 90    | 60      | Angle between skin and strand at the root, degrees                 |
+| =lift-random=       | 0 .. 90    | 6       | Random part of the lift, degrees                                   |
+| =children=          | 0 .. 10000 | 24      | Strands per guide; 0 lets every strand grow on its own             |
+| =clump=             | 0 .. 1     | 0.35    | How far tips gather into locks                                     |
+| =clump-size=        | 0 ..       | 0.12    | Distance between locks                                             |
+| =clump-shape=       | 0.05 .. 16 | 1.2     | Where locks close: over 1 near the tip, under 1 near the root      |
+| =curl-radius=       | 0 ..       | 0       | Radius of curls                                                    |
+| =curl-turns=        | 0 .. 1000  | 3       | Turns over the length                                              |
+| =curl-random=       | 0 .. 1     | 0.15    | 0 curls whole locks together, 1 each strand on its own             |
+| =frizz=             | 0 ..       | 0.006   | How far strands stray from their line                              |
+| =frizz-frequency=   | 0 .. 1000  | 3       | Waves of the frizz over the length                                 |
+| =gravity=           | 0 .. 100   | 0.8     | How strongly strands are pulled down over their length             |
+| =gravity-direction= | x y z      | 0 -1 0  | Down                                                               |
+| =collide=           | bool       | true    | Keep strands out of the skin                                       |
+| =skin-offset=       | 0 ..       | 0.01    | Distance strands and feathers keep from the skin                   |
+
+Feathers:
+
+| Property      | Range      | Default | Meaning                                                          |
+|---------------+------------+---------+------------------------------------------------------------------|
+| =overlap=     | 0.1 .. 100 | 8       | Feathers over each point of the skin                             |
+| =loft=        | 0 .. 2     | 0.09    | Height of a feather's tip over the skin, as a part of its length |
+| =conform=     | 0 .. 1     | 0.7     | 0 keeps feathers straight, 1 lets them follow every curve below  |
+| =roll-random= | 0 .. 90    | 5       | Random turn of a feather around its shaft, degrees               |
+| =variants=    | 1 .. 64    | 6       | Different feathers, or locks of a card                           |
+
+Look (=root-color=, =tip-color= and =width= are of hair and fur; a feather has its own):
+
+| Property       | Range   | Default         | Meaning                                                                |
+|----------------+---------+-----------------+------------------------------------------------------------------------|
+| =root-color=   | x y z   | 0.09 0.045 0.02 | Linear colour of hair and fur at the root                              |
+| =tip-color=    | x y z   | 0.22 0.12 0.055 | Linear colour at the tip                                               |
+| =color-random= | 0 .. 1  | 0.15            | How much the brightness varies                                         |
+| =skin-color=   | 0 .. 1  | 0               | How much the colour below (color-layer or vertex colour) multiplies it |
+| =color-layer=  | name    |                 | 3- or 4-component mesh layer of linear colours for skin-color          |
+| =soften=       | 0 .. 1  | 0.4             | Bends the normals to the skin's, for calmer light                      |
+| =roughness=    | 0 .. 1  | 0.75            | Roughness of the layer's material                                      |
+| =flex=         | 0 .. 10 | 1               | How much wind and motion bend it                                       |
+
+*** LrgFeather
+:PROPERTIES:
+:CUSTOM_ID: lrgfeather
+:END:
+Sizes are parts of the feather's length.
+
+| Property        | Range      | Default        | Meaning                                                               |
+|-----------------+------------+----------------+-----------------------------------------------------------------------|
+| =barbs=         | 2 .. 1000  | 56             | Barbs on each side                                                    |
+| =barb-segments= | 1 .. 32    | 4              | Segments of a barb                                                    |
+| =width=         | 0.001 .. 2 | 0.34           | Length of the longest barbs, as a part of the feather's length        |
+| =asymmetry=     | 0 .. 1     | 0              | 0 for equal vanes, towards 1 for a narrower leading vane              |
+| =base-taper=    | 0.001 .. 1 | 0.22           | How far from the root the vane reaches its full width                 |
+| =tip-taper=     | 0.05 .. 4  | 0.42           | Shape of the tip: small is blunt, 1 is pointed                        |
+| =fullness=      | 1 .. 16    | 1.6            | How far towards the tip the vane keeps its width: 1 narrows all along |
+| =barb-angle=    | 5 .. 90    | 48             | Angle between shaft and barbs, degrees                                |
+| =barb-curve=    | -90 .. 90  | 25             | How far barbs bend towards the tip, degrees                           |
+| =barb-width=    | 0.05 .. 4  | 1.25           | Width of a barb in units of the spacing (over 1 closes the vane)      |
+| =downy=         | 0 .. 1     | 0.24           | Part of the feather, from the root, that is loose down                |
+| =looseness=     | 0 .. 4     | 0.5            | Disorder of the barbs                                                 |
+| =splits=        | 0 .. 1     | 0.3            | How far groups of barbs part                                          |
+| =curve=         | -2 .. 2    | 0.08           | Bend of the shaft towards the body                                    |
+| =camber=        | -8 .. 8    | 0.45           | Bend across the vane                                                  |
+| =shaft-width=   | 0 .. 0.2   | 0.012          | Thickness of the shaft at the root                                    |
+| =quill=         | 0 .. 0.9   | 0.05           | Bare part of the shaft at the root                                    |
+| =base-color=    | x y z      | 0.55 0.55 0.55 | Linear colour at the root                                             |
+| =middle-color=  | x y z      | 0.45 0.42 0.38 | Linear colour half way                                                |
+| =tip-color=     | x y z      | 0.4 0.36 0.3   | Linear colour at the tip                                              |
+| =shaft-color=   | x y z      | 0.6 0.55 0.45  | Linear colour of the shaft                                            |
+| =bars=          | 0 .. 64    | 0              | Cross bars                                                            |
+| =bar-width=     | 0 .. 1     | 0.45           | Part of each period a bar fills                                       |
+| =bar-strength=  | 0 .. 1     | 0.8            | How strongly bars cover the colour                                    |
+| =bar-color=     | x y z      | 0.05 0.04 0.03 | Linear colour of the bars                                             |
+
+*** LrgFeatherRow
+:PROPERTIES:
+:CUSTOM_ID: lrgfeatherrow
+:END:
+Three-number properties: =lrg_feather_row_set_vector()=, =lrg_feather_row_get_vector()=.
+
+| Property          | Range         | Default | Meaning                                                              |
+|-------------------+---------------+---------+----------------------------------------------------------------------|
+| =count=           | 1 .. 10000    | 10      | Feathers in the row                                                  |
+| =start=           | x y z         | 0 0 0   | Root of the first feather                                            |
+| =middle=          | x y z         | 0 0 0   | Where a curved row passes half way                                   |
+| =end=             | x y z         | 1 0 0   | Root of the last feather                                             |
+| =curved=          | bool          | false   | Bend the row through the middle point                                |
+| =direction-start= | x y z         | 0 0 -1  | Where the first feather points                                       |
+| =direction-end=   | x y z         | 0 0 -1  | Where the last feather points                                        |
+| =facing-start=    | x y z         | 0 1 0   | Outer side of the first feather                                      |
+| =facing-end=      | x y z         | 0 1 0   | Outer side of the last feather                                       |
+| =length-start=    | 0.0001 ..     | 0.5     | Length of the first feather                                          |
+| =length-middle=   | 0 ..          | 0       | Length half way (0: between the others)                              |
+| =length-end=      | 0.0001 ..     | 0.5     | Length of the last feather                                           |
+| =bend=            | -180 .. 180   | 0       | Bend of a feather towards its inner side, degrees over its length    |
+| =roll=            | -90 .. 90     | 4       | Turn around the shaft, so each feather slips under the next, degrees |
+| =stack=           | -1000 .. 1000 | 0.001   | Rise from one feather to the next along the facing direction         |
+| =jitter=          | 0 .. 1        | 0.1     | Irregularity of place, direction and length                          |
+| =width=           | 0.01 .. 100   | 1       | Widens the vanes                                                     |
+| =snap=            | bool          | true    | Move the roots to the nearest skin                                   |
+| =conform=         | bool          | false   | Follow the skin below, as the feathers of a coat do                  |
+| =reverse=         | bool          | false   | Swap the leading and trailing vanes (the other wing)                 |
+
+*** LrgGroomShape
+:PROPERTIES:
+:CUSTOM_ID: lrggroomshape
+:END:
+A solid that keeps an area free, cuts strands or attracts them: =lrg_groom_shape_new_sphere()=, =lrg_groom_shape_new_capsule()=, =lrg_groom_shape_new_box()=, =lrg_groom_shape_new_plane()=; =lrg_groom_shape_set_vector()=, =lrg_groom_shape_get_vector()=, =lrg_groom_shape_get_distance()=.
+
+| Property   | Range                       | Default | Meaning                                                           |
+|------------+-----------------------------+---------+-------------------------------------------------------------------|
+| =kind=     | sphere, capsule, box, plane | sphere  | Form of the solid                                                 |
+| =start=    | x y z                       | 0 0 0   | Centre (sphere, box), first end (capsule) or a point of the plane |
+| =end=      | x y z                       | 0 1 0   | Second end (capsule) or normal (plane)                            |
+| =size=     | x y z                       | 1 1 1   | Full extents of a box                                             |
+| =radius=   | 0 ..                        | 0.1     | Radius (sphere, capsule) or edge rounding (box)                   |
+| =falloff=  | 0 ..                        | 0       | Width of the soft border outside the solid                        |
+| =strength= | -10 .. 10                   | 1       | How strongly it works; a negative attractor pushes away           |
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: groom-limitations
+:END:
+- Wind and motion bend strands by a formula. They do not collide with the body, and a strong wind stretches long hair. There is no strand simulation.
+- Strands do not push each other away, and layers do not know of each other. Exclude the area under a wing if the coat shows through it.
+- Shadows and the debug views show a swaying coat at rest.
+- The engine's lit shader has no hair or translucency model: strands are lit as thin solids. The tangents are there for a shader or a path tracer that has one.
+- Setting a new coat uploads its meshes again. Move an animated body by skinning, not by posing the coat every frame.
+- Trims are for hair and fur. Feathers are kept whole.
+- Where a comb field begins (a crown, the front of a head) feathers point away from one spot on all sides. A few that lie across it hide the roots there; with =count= or rows no feathers are added.
+- Card textures have no mipmaps, so distant cards can shimmer. =LrgGroomComponent= draws cards without blending; through another component the soft edges of a cutout material blend with whatever was drawn before them, which shows as a fringe.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: groom-see-also
+:END:
+- [[file:scatter.org][LrgScatter]]
+- [[file:../graphics/mesh-data.org][LrgMeshData]]
+- [[file:../graphics/material.org][LrgMaterial]]

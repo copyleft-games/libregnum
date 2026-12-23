@@ -113,6 +113,11 @@ Editor data editors validate with these from-data loaders (no temp files) but sa
 - Ranges are `n` or `[min, max]`; colours and gradients quoted (`'#rrggbb'`, `'0 #fff; 1 #0000'`); curves `"t v [easing]; ..."`.
 - Load with `lrg_particle_asset_new_from_file/_data`, play with `lrg_particle_effect_new` or LrgParticleComponent (`asset-path`). Unknown keys kept and listed by `get_unknown_keys()`; errors read `file: /key/path: msg`; byte-stable round trip.
 
+## Grooms (.rgroom): LrgGroom
+- Composite document, root type `groom`: `name, seed, layers: [{name, kind: hair|fur|feathers, density, length, comb-direction, ..., feather: {...}, rows: [...], guides: [{points: "x y z, x y z"}], exclude|trims|attract: [{kind: sphere|capsule|box|plane, start, end, size, radius, falloff, strength}]}]`. Vectors and colours are text `x y z`; colours are linear, not sRGB. Property tables: `docs/modules/groom/index.org`.
+- A key left out has the property default, which is hair-like, not the default of `lrg_groom_layer_new (name, kind)`: for feathers write `density: 0`, `length`, `gravity: 0`.
+- `lrg_groom_new_from_file/_data`, `lrg_groom_save_to_file/_data`; then `lrg_groom_grow (groom, skin, &error)`. Layers named by `density-layer`, `mask-layer`, `length-layer`, `comb-layer`, `color-layer` must exist on the skin mesh.
+
 ## Navigation bake settings (.rnav), 0.9.0: LrgNavBake
 - `lrg_nav_bake_new_from_file/_from_data`, `save_to_file/_to_data`. Strict, byte-stable, unknown keys kept at the top level, in agent/voxel/regions/sources, and in each area and link.
 - Keys: `version: 1, name, agent{radius 0.3, height 1.8, max_slope 50, max_step 0.45, max_drop 0}, voxel{cell_size 0.25, cell_height 0.1}, regions{min_area 0, corner_margin 0}, sources{meshes true, colliders true, static_only false, layer_mask, include_tags, exclude_tags, physics_layers, bounds{min,max}}, areas[{name, tag (nonzero, unique), cost > 0, boxes[{min,max}]}], links[{start, end, bidirectional true, cost 0, area}], output`.

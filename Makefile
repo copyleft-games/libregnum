@@ -572,6 +572,14 @@ PUBLIC_HEADERS := \
 	src/scene/lrg-mesh-painter.h \
 	src/scene/lrg-mesh-baker.h \
 	src/scene/lrg-auto-rig.h \
+	src/groom/lrg-groom-shape.h \
+	src/groom/lrg-instance-set.h \
+	src/groom/lrg-scatter.h \
+	src/groom/lrg-feather.h \
+	src/groom/lrg-groom-layer.h \
+	src/groom/lrg-groom-coat.h \
+	src/groom/lrg-groom.h \
+	src/groom/lrg-groom-component.h \
 	src/scripting/lrg-scripting.h \
 	src/scripting/lrg-scripting-manager.h \
 	src/scripting/lrg-script-module.h \
@@ -1533,6 +1541,16 @@ SOURCES := \
 	src/scene/lrg-mesh-painter.c \
 	src/scene/lrg-mesh-baker.c \
 	src/scene/lrg-auto-rig.c \
+	src/groom/lrg-groom-util.c \
+	src/groom/lrg-groom-shape.c \
+	src/groom/lrg-instance-set.c \
+	src/groom/lrg-scatter.c \
+	src/groom/lrg-feather.c \
+	src/groom/lrg-groom-layer.c \
+	src/groom/lrg-groom-grow.c \
+	src/groom/lrg-groom-coat.c \
+	src/groom/lrg-groom.c \
+	src/groom/lrg-groom-component.c \
 	src/scripting/lrg-scripting.c \
 	src/scripting/lrg-scriptable.c \
 	src/scripting/lrg-scripting-manager.c \
@@ -3372,6 +3390,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/modelling/*.h)) \
 	src/lighting/lrg-path-tracer.h src/lighting/lrg-path-tracer-water.h \
 	src/scene/lrg-gltf-writer.h src/scene/lrg-obj-writer.h src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h src/scene/lrg-auto-rig.h \
+	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:
