@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-camera-rig.h"
+#include "lrg-camera-rig-private.h"
 #include "lrg-physical-camera.h"
 #include "../core/lrg-math3d.h"
 #include "../world3d/lrg-entity3d.h"
@@ -679,4 +680,50 @@ lrg_camera_rig_update_entity (LrgEntity3D *entity,
 	}
 	if (camera != NULL)
 		lrg_camera_component_sync (camera);
+}
+
+/* ==========================================================================
+ * Lending a camera to a cutscene
+ * ========================================================================== */
+
+gpointer
+_lrg_camera_rig_dup_authored (LrgEntity3D *entity)
+{
+	const Authored *a = g_object_get_qdata (G_OBJECT (entity), authored_quark ());
+
+	return (a != NULL && a->valid) ? g_memdup2 (a, sizeof *a) : NULL;
+}
+
+void
+_lrg_camera_rig_set_authored (LrgEntity3D   *entity,
+                              gconstpointer  authored)
+{
+	g_object_set_qdata_full (G_OBJECT (entity), authored_quark (),
+	                         authored != NULL ? g_memdup2 (authored, sizeof (Authored)) : NULL, g_free);
+}
+
+gboolean
+_lrg_camera_rig_unapply (LrgEntity3D *entity)
+{
+	const Authored    *a = g_object_get_qdata (G_OBJECT (entity), authored_quark ());
+	LrgPhysicalCamera *lens;
+	gfloat             p[3], q[4];
+
+	if (a == NULL || !a->valid)
+		return FALSE;
+	lrg_entity3d_get_position (entity, p);
+	lrg_entity3d_get_rotation (entity, q);
+	if (memcmp (p, a->last_position, sizeof p) == 0)
+		lrg_entity3d_set_position (entity, a->base_position);
+	if (memcmp (q, a->last_rotation, sizeof q) == 0)
+		lrg_entity3d_set_rotation (entity, a->base_rotation);
+	lens = lrg_physical_camera_from_entity (entity);
+	if (lens != NULL)
+	{
+		if (lrg_physical_camera_get_focal_length (lens) == a->last_focal)
+			lrg_physical_camera_set_focal_length (lens, a->base_focal);
+		if (lrg_physical_camera_get_focus_distance (lens) == a->last_focus)
+			lrg_physical_camera_set_focus_distance (lens, a->base_focus);
+	}
+	return TRUE;
 }

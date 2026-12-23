@@ -876,6 +876,25 @@ lrg_animator_component3d_set_raycast_func (LrgAnimatorComponent3D *self,
 	self->raycast_destroy = destroy;
 }
 
+gboolean
+lrg_animator_component3d_refresh_palette (LrgAnimatorComponent3D *self)
+{
+	LrgSkinnedModelComponent *smc;
+	LrgSkeleton              *skeleton;
+
+	g_return_val_if_fail (LRG_IS_ANIMATOR_COMPONENT3D (self), FALSE);
+
+	smc = find_skinned (self);
+	skeleton = lrg_animator_component3d_get_skeleton (self);
+	if (skeleton == NULL)
+		return FALSE;
+	build_palette (self, skeleton, smc, lrg_skeleton_get_bone_count (skeleton));
+	if (smc != NULL)
+		lrg_skinned_model_component_set_palette (smc, (const gfloat *) (gpointer) self->palette->data,
+		                                         self->palette->len / 16);
+	return TRUE;
+}
+
 const gfloat *
 lrg_animator_component3d_get_palette (LrgAnimatorComponent3D *self,
                                       guint                  *out_n_bones)

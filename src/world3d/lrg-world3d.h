@@ -934,6 +934,31 @@ LRG_AVAILABLE_IN_ALL
 void lrg_world3d_set_paused (LrgWorld3D *self,
                              gboolean    paused);
 
+/**
+ * lrg_world3d_get_time_scale:
+ * @self: an #LrgWorld3D
+ *
+ * Returns: how fast time passes in lrg_world3d_step(), 1 by default
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_world3d_get_time_scale (LrgWorld3D *self);
+
+/**
+ * lrg_world3d_set_time_scale:
+ * @self: an #LrgWorld3D
+ * @scale: 1 for normal speed, below for slow motion, 0 to stand still
+ *
+ * Multiplies the time lrg_world3d_step() is given.  A game that calls the
+ * phases itself applies the scale itself.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_world3d_set_time_scale (LrgWorld3D *self,
+                                 gfloat      scale);
+
 /* --- Rendering ----------------------------------------------------------- */
 
 /**

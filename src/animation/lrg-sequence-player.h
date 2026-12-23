@@ -403,4 +403,99 @@ gboolean lrg_sequence_player_get_camera_blend (LrgSequencePlayer  *self,
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_sequence_player_get_audio_cues (LrgSequencePlayer *self);
 
+/**
+ * lrg_sequence_player_get_camera_cuts:
+ * @self: an #LrgSequencePlayer
+ *
+ * Every camera cut of the sequence, muted tracks left out, sub-sequences
+ * included: for loading what the next shots show before they come.
+ *
+ * Returns: (transfer full) (element-type LrgSequenceSection): sections in
+ *   order of start: start, duration (0: until the next cut) and name (the
+ *   camera's binding)
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+GPtrArray * lrg_sequence_player_get_camera_cuts (LrgSequencePlayer *self);
+
+/**
+ * lrg_sequence_player_advance_to:
+ * @self: an #LrgSequencePlayer
+ * @time: the new time in seconds; earlier than now does nothing
+ *
+ * Moves the playhead forward to exactly @time, whether playing or not:
+ * emits the events and starts the sounds crossed on the way, then
+ * evaluates.  For a caller with its own clock, so that rounding does not
+ * add up over a long sequence.  It neither stops nor wraps at the end and
+ * emits no #LrgSequencePlayer::finished.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_sequence_player_advance_to (LrgSequencePlayer *self,
+                                     gfloat             time);
+
+/**
+ * lrg_sequence_player_get_drives_camera:
+ * @self: an #LrgSequencePlayer
+ *
+ * Returns: whether camera cuts switch the world's active camera
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_sequence_player_get_drives_camera (LrgSequencePlayer *self);
+
+/**
+ * lrg_sequence_player_set_drives_camera:
+ * @self: an #LrgSequencePlayer
+ * @drives: whether camera cuts switch the world's active camera (the
+ *   default)
+ *
+ * With %FALSE the caller shows the cameras itself, reading
+ * lrg_sequence_player_get_camera_blend(), as #LrgCutsceneDirector does.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_sequence_player_set_drives_camera (LrgSequencePlayer *self,
+                                            gboolean           drives);
+
+/**
+ * lrg_sequence_player_set_anchor:
+ * @self: an #LrgSequencePlayer
+ * @position: (nullable) (array fixed-size=3): where the sequence's origin
+ *   is in the world, or %NULL for the world's origin
+ * @rotation: (nullable) (array fixed-size=4): how the sequence is turned
+ *   (x, y, z, w), or %NULL for not at all
+ *
+ * Plays the sequence at another place: the keyed location and rotation of
+ * entities at the top of the world are read relative to the anchor.
+ * Children keep following their parents.  Unkeyed channels keep the value
+ * the entity had at its first evaluation with this anchor.  Both %NULL
+ * turns the anchor off.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_sequence_player_set_anchor (LrgSequencePlayer *self,
+                                     const gfloat      *position,
+                                     const gfloat      *rotation);
+
+/**
+ * lrg_sequence_player_set_binding_enabled:
+ * @self: an #LrgSequencePlayer
+ * @binding: a track binding
+ * @enabled: %FALSE to make @binding resolve to no entity
+ *
+ * Lets go of an entity while the rest of the sequence plays on.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_sequence_player_set_binding_enabled (LrgSequencePlayer *self,
+                                              const gchar       *binding,
+                                              gboolean           enabled);
+
 G_END_DECLS
