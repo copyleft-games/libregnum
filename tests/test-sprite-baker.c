@@ -1435,6 +1435,338 @@ test_save (void)
 	g_rmdir (dir);
 }
 
+/* ==========================================================================
+ * Limits and hostile input
+ * ========================================================================== */
+
+/* every direction the baker allows, with a name of its own */
+static void
+test_many_directions (void)
+{
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	g_autoptr(LrgMeshData)    mesh = rainbow_box ();
+	g_autoptr(LrgSpriteSheet) sheet = NULL;
+	g_autoptr(GHashTable)     names = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	g_autoptr(GError)         error = NULL;
+	gfloat                    same[LRG_SPRITE_BAKER_MAX_DIRECTIONS] = { 0.0f };
+	guint                     pass;
+	guint                     i;
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		g_hash_table_remove_all (names);
+		if (pass == 0)
+			lrg_sprite_baker_set_directions (baker, LRG_SPRITE_BAKER_MAX_DIRECTIONS);
+		else
+			lrg_sprite_baker_set_direction_angles (baker, same, LRG_SPRITE_BAKER_MAX_DIRECTIONS);
+		for (i = 0; i < LRG_SPRITE_BAKER_MAX_DIRECTIONS; i++)
+			g_assert_true (g_hash_table_add (names, lrg_sprite_baker_get_direction_name (baker, i)));
+	}
+	lrg_sprite_baker_set_directions (baker, LRG_SPRITE_BAKER_MAX_DIRECTIONS);
+	lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
+	sheet = lrg_sprite_baker_bake (baker, "box", NULL, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_sprite_sheet_get_frame_count (sheet), ==, LRG_SPRITE_BAKER_MAX_DIRECTIONS);
+}
+
+/* an odd width has one column more on the right: nothing may be cut off left */
+static void
+test_odd_width (void)
+{
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	g_autoptr(LrgMeshData)    mesh = rainbow_box ();
+	guint                     width;
+
+	lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
+	lrg_sprite_baker_set_directions (baker, 1);
+	/* the box is 20 pixels wide */
+	g_object_set (baker, "pixels-per-unit", 20.0f, "margin", 0u, "pixel-lock", FALSE, NULL);
+	for (width = 18; width <= 22; width++)
+	{
+		g_autoptr(LrgSpriteSheet) sheet = NULL;
+		g_autoptr(GError)         error = NULL;
+		gint                      x0;
+		gint                      y0;
+		gint                      x1;
+		gint                      y1;
+
+		g_object_set (baker, "frame-width", width, NULL);
+		sheet = lrg_sprite_baker_bake (baker, "box", NULL, &error);
+		if (width < 20)
+		{
+			g_assert_null (sheet);
+			g_assert_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SIZE);
+			continue;
+		}
+		g_assert_no_error (error);
+		g_assert_true (frame_extent (lrg_sprite_baker_get_image (baker), sheet, 0, &x0, &y0, &x1, &y1));
+		g_assert_cmpint (x1 + 1 - x0, ==, 20);
+	}
+}
+
+/* flipbook frames that happen to have as many vertices are not one body
+ * that moved */
+static void
+test_flipbook_lock (void)
+{
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	g_autoptr(LrgVoxelModel)  model = lrg_voxel_model_new ();
+	g_autoptr(LrgVoxelVolume) column = lrg_voxel_volume_new (4, 4, 4);
+	g_autoptr(LrgVoxelVolume) row = lrg_voxel_volume_new (4, 4, 4);
+	g_autoptr(GBytes)         first = NULL;
+	gint                      part;
+	gint                      pass;
+
+	lrg_voxel_volume_fill_box (column, 0, 0, 0, 0, 3, 0, 1);
+	lrg_voxel_volume_fill_box (row, 0, 1, 0, 3, 1, 0, 1);
+	part = lrg_voxel_model_add_part (model, "part", column, 0, 0, 0);
+	lrg_voxel_model_add_part_frame (model, (guint) part, row);
+	lrg_sprite_baker_set_voxel_model (baker, model, NULL);
+	lrg_sprite_baker_set_directions (baker, 1);
+	lrg_sprite_baker_set_pivot (baker, 0.0f, 0.0f, 0.0f);
+	lrg_sprite_baker_add_clip (baker, "burn", "frames", 0, 0.0f, TRUE);
+	/* pixels that do not divide a voxel evenly */
+	g_object_set (baker, "pixels-per-unit", 2.7f / lrg_voxel_model_get_voxel_size (model), "in-place", TRUE, NULL);
+	for (pass = 0; pass < 2; pass++)
+	{
+		g_autoptr(LrgSpriteSheet) sheet = NULL;
+		g_autoptr(GError)         error = NULL;
+
+		g_object_set (baker, "pixel-lock", pass == 1, NULL);
+		sheet = lrg_sprite_baker_bake (baker, "voxels", NULL, &error);
+		g_assert_no_error (error);
+		if (pass == 0)
+			first = trimmed (lrg_sprite_baker_get_image (baker), sheet, 1);
+		else
+		{
+			g_autoptr(GBytes) second = trimmed (lrg_sprite_baker_get_image (baker), sheet, 1);
+
+			g_assert_true (g_bytes_equal (first, second));
+		}
+	}
+}
+
+/* numbers that are none, and too large ones: no crash, the box still shows */
+static void
+test_bad_numbers (void)
+{
+	const gfloat              bad[] = { NAN, INFINITY, -INFINITY, 3e38f };
+	const gfloat              strange_angles[2] = { 0.0f, NAN };
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	guint                     i;
+
+	lrg_sprite_baker_set_directions (baker, 2);
+	g_object_set (baker, "bands", 3u, "shadows", TRUE, "normal-map", TRUE, "emissive-map", TRUE, "normal-edges", 40.0f,
+	              NULL);
+	for (i = 0; i < G_N_ELEMENTS (bad); i++)
+	{
+		g_autoptr(LrgMeshData)    mesh = rainbow_box ();
+		g_autoptr(LrgSpriteSheet) sheet = NULL;
+		g_autoptr(GError)         error = NULL;
+		gfloat                    value[4];
+		gfloat                   *glow;
+		guint                     v;
+
+		value[0] = value[1] = value[2] = value[3] = bad[i];
+		/* a triangle with no place, corners of the box without sense */
+		v = lrg_mesh_data_add_vertex (mesh, i < 3 ? bad[i] : 0.1f, 0.0f, 0.0f);
+		lrg_mesh_data_add_triangle (mesh, 0, 1, v);
+		lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_NORMAL, 16, value);
+		lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_COLOR, 17, value);
+		lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_UV, 18, value);
+		lrg_mesh_data_add_layer (mesh, "emission", 3, 0.0f);
+		glow = lrg_mesh_data_edit_layer (mesh, "emission");
+		glow[19 * 3] = bad[i];
+		lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
+		sheet = lrg_sprite_baker_bake (baker, "bad", NULL, &error);
+		g_assert_no_error (error);
+		g_assert_cmpint (frame_pixel (lrg_sprite_baker_get_image (baker), sheet, 0, 16, 20)[3], ==, 255);
+	}
+
+	/* a model as large as numbers go, and one far too large for its scale */
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new ();
+		g_autoptr(LrgSpriteSheet) sheet = NULL;
+		g_autoptr(GError)         error = NULL;
+		gfloat                    size = i == 0 ? 3e38f : 1e6f;
+
+		lrg_mesh_data_add_vertex (mesh, -size, 0.0f, 0.0f);
+		lrg_mesh_data_add_vertex (mesh, size, 0.0f, 0.0f);
+		lrg_mesh_data_add_vertex (mesh, 0.0f, size, 0.0f);
+		lrg_mesh_data_add_triangle (mesh, 0, 1, 2);
+		lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
+		g_object_set (baker, "pixels-per-unit", i == 0 ? 0.0f : 100000.0f, NULL);
+		sheet = lrg_sprite_baker_bake (baker, "huge", NULL, &error);
+		g_assert_null (sheet);
+		g_assert_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SIZE);
+	}
+
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*isfinite*");
+	lrg_sprite_baker_set_direction_angles (baker, strange_angles, 2);
+	g_test_assert_expected_messages ();
+	g_assert_cmpfloat (lrg_sprite_baker_get_direction_angle (baker, 1), ==, 180.0f);
+}
+
+/* a sheet nobody can hold is refused before the model is posed */
+static void
+test_too_many_frames (void)
+{
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	g_autoptr(LrgSpriteSheet) sheet = NULL;
+	g_autoptr(LrgSpriteSheet) large = NULL;
+	g_autoptr(GError)         error = NULL;
+	guint                     calls = 0;
+
+	lrg_sprite_baker_set_pose_func (baker, moving_box, &calls, NULL);
+	lrg_sprite_baker_set_directions (baker, 64);
+	lrg_sprite_baker_add_clip (baker, "bob", NULL, 4096, 60.0f, TRUE);
+	sheet = lrg_sprite_baker_bake (baker, "long", NULL, &error);
+	g_assert_null (sheet);
+	g_assert_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SIZE);
+	g_assert_cmpuint (calls, ==, 0);
+	g_clear_error (&error);
+
+	/* a long animation is not one row wider than any texture */
+	lrg_sprite_baker_clear_clips (baker);
+	lrg_sprite_baker_set_directions (baker, 1);
+	lrg_sprite_baker_add_clip (baker, "bob", NULL, 300, 60.0f, TRUE);
+	large = lrg_sprite_baker_bake (baker, "long", NULL, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (grl_image_get_width (lrg_sprite_baker_get_image (baker)), <=, 1024);
+	g_assert_cmpuint (lrg_sprite_sheet_get_animation_frame_count (large, "bob"), ==, 300);
+}
+
+static void
+meddle (LrgSpriteBaker *baker,
+        gdouble         fraction,
+        gpointer        user_data)
+{
+	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
+	guint                 *times = user_data;
+
+	if ((*times)++ > 0)
+		return;
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*the source cannot change*");
+	lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*baking*");
+	lrg_sprite_baker_clear_clips (baker);
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*baking*");
+	lrg_sprite_baker_set_directions (baker, 64);
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*baking*");
+	g_object_set (baker, "supersample", 8u, NULL);
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*baking*");
+	g_assert_null (lrg_sprite_baker_bake (baker, "again", NULL, NULL));
+	g_test_assert_expected_messages ();
+}
+
+/* a handler that changes the baker while it works does no harm */
+static void
+test_reentrancy (void)
+{
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	g_autoptr(LrgSpriteSheet) sheet = NULL;
+	g_autoptr(GError)         error = NULL;
+	guint                     times = 0;
+
+	lrg_sprite_baker_set_pose_func (baker, moving_box, NULL, NULL);
+	lrg_sprite_baker_set_directions (baker, 2);
+	lrg_sprite_baker_add_clip (baker, "bob", NULL, 8, 8.0f, TRUE);
+	lrg_sprite_baker_add_clip (baker, "march", NULL, 8, 8.0f, TRUE);
+	g_signal_connect (baker, "progress", G_CALLBACK (meddle), &times);
+	sheet = lrg_sprite_baker_bake (baker, "box", NULL, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (times, >, 1);
+	g_assert_cmpuint (lrg_sprite_sheet_get_frame_count (sheet), ==, 32);
+	/* and it can be changed again afterwards */
+	lrg_sprite_baker_clear_clips (baker);
+	g_assert_true (lrg_sprite_baker_add_clip (baker, "bob", NULL, 2, 8.0f, TRUE));
+}
+
+/* holes from a texture's alpha, with the texture read from a material's file */
+static void
+test_cutout_material (void)
+{
+	static const guint8       rgba[8] = { 255, 0, 0, 255, 0, 0, 255, 100 };
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new ();
+	g_autoptr(LrgMaterial)    material = lrg_material_new ();
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *dir = g_dir_make_tmp ("lrg-sprite-baker-XXXXXX", NULL);
+	g_autofree gchar         *path = g_build_filename (dir, "leaf.png", NULL);
+	guint                     i;
+	gint                      pass;
+
+	g_assert_true (lrg_screenshot_write_png (path, rgba, 2, 1, 8, &error));
+	g_assert_no_error (error);
+	for (i = 0; i < 4; i++)
+	{
+		gfloat uv[2];
+		guint  v;
+
+		uv[0] = (i == 1 || i == 2) ? 1.0f : 0.0f;
+		uv[1] = i >= 2 ? 0.0f : 1.0f;
+		v = lrg_mesh_data_add_vertex (mesh, uv[0] - 0.5f, 1.0f - uv[1], 0.0f);
+		lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_UV, v, uv);
+	}
+	lrg_mesh_data_add_quad (mesh, 0, 1, 2, 3);
+	lrg_material_set_texture_ref (material, LRG_MATERIAL_SLOT_ALBEDO, path);
+	lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
+	lrg_sprite_baker_set_slot_material (baker, 0, material);
+	lrg_sprite_baker_set_directions (baker, 1);
+	/* opaque: all of it; cut out at a half: the red half */
+	for (pass = 0; pass < 2; pass++)
+	{
+		g_autoptr(LrgSpriteSheet) sheet = NULL;
+		const guint8             *right;
+
+		lrg_material_set_blend_mode (material, pass == 0 ? LRG_MATERIAL_BLEND_OPAQUE : LRG_MATERIAL_BLEND_CUTOUT);
+		lrg_material_set_alpha_cutoff (material, 0.5f);
+		sheet = lrg_sprite_baker_bake (baker, "leaf", NULL, &error);
+		g_assert_no_error (error);
+		assert_near (frame_pixel (lrg_sprite_baker_get_image (baker), sheet, 0, 10, 20), 255, 0, 0);
+		right = frame_pixel (lrg_sprite_baker_get_image (baker), sheet, 0, 22, 20);
+		if (pass == 0)
+			assert_near (right, 0, 0, 255);
+		else
+			g_assert_cmpint (right[3], ==, 0);
+	}
+	g_unlink (path);
+	g_rmdir (dir);
+}
+
+/* the image is named as seen from the sheet's folder */
+static void
+test_save_elsewhere (void)
+{
+	g_autoptr(LrgSpriteBaker) baker = plain_baker ();
+	g_autoptr(LrgMeshData)    mesh = rainbow_box ();
+	g_autoptr(LrgSpriteSheet) sheet = NULL;
+	g_autoptr(LrgSpriteSheet) loaded = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *dir = g_dir_make_tmp ("lrg-sprite-baker-XXXXXX", NULL);
+	g_autofree gchar         *images = g_build_filename (dir, "images", NULL);
+	g_autofree gchar         *sheets = g_build_filename (dir, "sheets", NULL);
+	g_autofree gchar         *png = g_build_filename (images, "box.png", NULL);
+	g_autofree gchar         *rsprite = g_build_filename (sheets, "box.rsprite", NULL);
+
+	g_assert_cmpint (g_mkdir (images, 0755), ==, 0);
+	g_assert_cmpint (g_mkdir (sheets, 0755), ==, 0);
+	lrg_sprite_baker_set_mesh_data (baker, mesh, NULL);
+	sheet = lrg_sprite_baker_bake (baker, "box", NULL, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_sprite_baker_save (baker, sheet, png, rsprite, &error));
+	g_assert_no_error (error);
+	loaded = lrg_sprite_sheet_new_from_rsprite_file (rsprite, &error);
+	g_assert_no_error (error);
+	g_assert_cmpstr (lrg_sprite_sheet_get_texture_path (loaded), ==, "../images/box.png");
+	g_unlink (png);
+	g_unlink (rsprite);
+	g_rmdir (images);
+	g_rmdir (sheets);
+	g_rmdir (dir);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -1463,5 +1795,13 @@ main (int    argc,
 	g_test_add_func ("/sprite-baker/threads", test_threads);
 	g_test_add_func ("/sprite-baker/errors", test_errors);
 	g_test_add_func ("/sprite-baker/save", test_save);
+	g_test_add_func ("/sprite-baker/many-directions", test_many_directions);
+	g_test_add_func ("/sprite-baker/odd-width", test_odd_width);
+	g_test_add_func ("/sprite-baker/flipbook-lock", test_flipbook_lock);
+	g_test_add_func ("/sprite-baker/bad-numbers", test_bad_numbers);
+	g_test_add_func ("/sprite-baker/too-many-frames", test_too_many_frames);
+	g_test_add_func ("/sprite-baker/reentrancy", test_reentrancy);
+	g_test_add_func ("/sprite-baker/cutout-material", test_cutout_material);
+	g_test_add_func ("/sprite-baker/save-elsewhere", test_save_elsewhere);
 	return g_test_run ();
 }

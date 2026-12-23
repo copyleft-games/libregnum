@@ -418,7 +418,17 @@ apply_options (LrgSpriteBaker  *baker,
 		guint         n;
 
 		for (n = 0; parts[n] != NULL; n++)
-			angles[n] = (gfloat) g_ascii_strtod (parts[n], NULL);
+		{
+			gchar *end = NULL;
+
+			angles[n] = (gfloat) g_ascii_strtod (parts[n], &end);
+			if (end == parts[n] || *end != '\0' || !isfinite (angles[n]))
+			{
+				g_set_error (error, G_OPTION_ERROR, G_OPTION_ERROR_BAD_VALUE, "'%s' is not a list of 1 to %d angles",
+				             opt_angles, LRG_SPRITE_BAKER_MAX_DIRECTIONS);
+				return FALSE;
+			}
+		}
 		if (n > 0)
 			lrg_sprite_baker_set_direction_angles (baker, angles, n);
 	}
