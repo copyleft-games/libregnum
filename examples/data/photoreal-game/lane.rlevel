@@ -16,7 +16,7 @@ environment:
   ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
   fog: {enabled: true, type: exponential, color: [0.66, 0.68, 0.70, 0.75], density: 0.0045}
   # this is all it takes; lrg_world3d_renderer_set_quality() overrules it
-  render_quality: {level: photoreal, exposure_compensation: 0.2, dynamic_resolution: true, min_render_scale: 0.6}
+  render_quality: {level: photoreal, exposure_compensation: 0.2, dynamic_resolution: true, min_render_scale: 0.5}
 nodes:
   # evening.backdrop.yaml gives it its direction and colour
   - name: Sun

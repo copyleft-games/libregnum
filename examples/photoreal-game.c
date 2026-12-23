@@ -30,6 +30,7 @@
 #include <raylib.h>
 #include <rlgl.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 static const gchar *license_text =
@@ -92,6 +93,8 @@ typedef struct
 	const gchar         *news;
 	gboolean             show_fps;
 	gboolean             demo;
+	GrlRenderTexture    *picture;    /* of the world, on a screen with more pixels than are drawn */
+	gint                 logged;     /* PHOTOREAL_GAME_LOG: a line every two seconds */
 } Game;
 
 /* ==========================================================================
@@ -479,7 +482,7 @@ read_controls (Game     *game,
 			continue;
 		quality = lrg_render_quality_new ((LrgRenderQualityLevel) key);
 		/* fewer pixels where the graphics card cannot keep up */
-		g_object_set (quality, "dynamic-resolution", key >= LRG_RENDER_QUALITY_LEVEL_MEDIUM, "min-render-scale", 0.6f, NULL);
+		g_object_set (quality, "dynamic-resolution", key >= LRG_RENDER_QUALITY_LEVEL_MEDIUM, "min-render-scale", 0.5f, NULL);
 		lrg_world3d_renderer_set_quality (game->renderer, quality);   /* over the level's */
 	}
 
@@ -657,6 +660,13 @@ draw_hud (Game *game)
 
 		lrg_world3d_renderer_get_render_size (game->renderer, &width, &height);
 		text = g_strdup_printf ("%d fps, drawn at %d x %d", GetFPS (), width, height);
+		if (g_getenv ("PHOTOREAL_GAME_LOG") != NULL && (gint) (GetTime () / 2.0) != game->logged)
+		{
+			game->logged = (gint) (GetTime () / 2.0);
+			g_print ("%7.1f s  %s of %d x %d%s\n", GetTime (), text, GetRenderWidth (), GetRenderHeight (),
+			         game->driving ? ", driving" : "");
+			fflush (stdout);
+		}
 		grl_draw_text (text, 16, 12, 10, &white);
 	}
 }
@@ -751,6 +761,48 @@ save_frame (const gchar *directory,
 	if (!ExportImage (picture, path))
 		g_printerr ("photoreal-game: cannot write %s\n", path);
 	UnloadImage (picture);
+}
+
+/*
+ * The world on the screen.  Screens with very fine pixels have more of them
+ * than a graphics card can light, blur and expose in time, and than an eye
+ * can tell apart: there the picture is finished with at most @lines lines
+ * (0: any number) and then enlarged.  Texts are drawn after it, sharp.
+ */
+static void
+draw_world (Game *game,
+            gint  lines)
+{
+	const gint screen_width = GetRenderWidth (), screen_height = GetRenderHeight ();
+	const gint height = lines > 0 ? MIN (lines, screen_height) : screen_height;
+	const gint width = MAX ((gint) ((gint64) screen_width * height / MAX (screen_height, 1)), 1);
+	GrlRectangle from = { 0.0f, 0.0f, (gfloat) width, -(gfloat) height };
+	GrlRectangle to = { 0.0f, 0.0f, (gfloat) GetScreenWidth (), (gfloat) GetScreenHeight () };
+	GrlVector2   corner = { 0.0f, 0.0f };
+	GrlColor     white = { 255, 255, 255, 255 };
+	g_autoptr(GrlTexture) texture = NULL;
+
+	if (height >= screen_height)
+	{
+		g_clear_object (&game->picture);
+		lrg_world3d_renderer_render (game->renderer, game->world, NULL, NULL, GetScreenWidth (), GetScreenHeight ());
+		return;
+	}
+	if (game->picture == NULL || grl_render_texture_get_width (game->picture) != width ||
+	    grl_render_texture_get_height (game->picture) != height)
+	{
+		g_clear_object (&game->picture);
+		game->picture = grl_render_texture_new (width, height);
+	}
+	lrg_world3d_renderer_render (game->renderer, game->world, NULL, game->picture, width, height);
+	texture = grl_render_texture_get_texture (game->picture);
+	grl_texture_set_filter (texture, GRL_TEXTURE_FILTER_BILINEAR);
+	/* the picture covers everything, whatever its alpha says */
+	rlDrawRenderBatchActive ();
+	rlDisableColorBlend ();
+	grl_draw_texture_pro (texture, &from, &to, &corner, 0.0f, &white);
+	rlDrawRenderBatchActive ();
+	rlEnableColorBlend ();
 }
 
 /* Pictures of the world as it stands, one after the other as in a game;
@@ -881,7 +933,7 @@ measure_following (Game *game,
 		gint                        w = 0, h = 0, least = height, most = 0;
 		gdouble                     ms = 0.0, sum = 0.0;
 
-		g_object_set (quality, "dynamic-resolution", TRUE, "min-render-scale", 0.6f, NULL);
+		g_object_set (quality, "dynamic-resolution", TRUE, "min-render-scale", 0.5f, NULL);
 		lrg_world3d_renderer_set_quality (game->renderer, quality);
 		for (i = 0; i < 150; i++)
 		{
@@ -916,6 +968,7 @@ main (int   argc,
 	guint                     frame = 0;
 	Game                      game = { 0 };
 	gdouble                   bench = -1.0;
+	gint                      lines = 1200;
 	const GOptionEntry        entries[] = {
 		{ "demo", 0, 0, G_OPTION_ARG_FILENAME, &demo, "Play by itself, save frames to DIR and exit", "DIR" },
 		{ "from", 0, 0, G_OPTION_ARG_DOUBLE, &from, "Second of the demo to start drawing at", "S" },
@@ -925,6 +978,7 @@ main (int   argc,
 		{ "photo", 0, 0, G_OPTION_ARG_DOUBLE, &photo_at, "Second of the demo to take a path traced photo at", "S" },
 		{ "samples", 0, 0, G_OPTION_ARG_INT, &samples, "Paths per pixel of a photo (default 64)", "N" },
 		{ "size", 's', 0, G_OPTION_ARG_INT, &height, "Lines of the picture (default 720)", "N" },
+		{ "lines", 'l', 0, G_OPTION_ARG_INT, &lines, "Most lines the world is drawn with on a finer screen (default 1200, 0: all)", "N" },
 		{ "quality", 'q', 0, G_OPTION_ARG_STRING, &level,
 		  "Instead of the level's: off .. photoreal, or YAML", "QUALITY" },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "Directory of lane.rlevel", "DIR" },
@@ -1037,7 +1091,7 @@ main (int   argc,
 
 		BeginDrawing ();
 		ClearBackground (BLACK);
-		lrg_world3d_renderer_render (game.renderer, game.world, NULL, NULL, GetScreenWidth (), GetScreenHeight ());
+		draw_world (&game, demo != NULL ? 0 : lines);
 		draw_hud (&game);
 		lrg_cutscene_director_draw (game.director, GetScreenWidth (), GetScreenHeight ());
 		if (demo != NULL && frame % (guint) every == 0)
@@ -1047,6 +1101,7 @@ main (int   argc,
 	while (lrg_path_tracer_is_running (game.tracer))
 		g_main_context_iteration (NULL, TRUE);
 
+	g_clear_object (&game.picture);
 	lrg_world3d_renderer_release (game.renderer);
 	g_clear_object (&game.tracer);
 	g_clear_object (&game.director);
