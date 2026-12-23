@@ -567,6 +567,11 @@ PUBLIC_HEADERS := \
 	src/modelling/lrg-mesh-profile.h \
 	src/modelling/lrg-mesh-modify.h \
 	src/modelling/lrg-mesh-sculpt.h \
+	src/scene/lrg-gltf-writer.h \
+	src/scene/lrg-obj-writer.h \
+	src/scene/lrg-mesh-painter.h \
+	src/scene/lrg-mesh-baker.h \
+	src/scene/lrg-auto-rig.h \
 	src/scripting/lrg-scripting.h \
 	src/scripting/lrg-scripting-manager.h \
 	src/scripting/lrg-script-module.h \
@@ -1522,6 +1527,12 @@ SOURCES := \
 	src/modelling/lrg-mesh-profile.c \
 	src/modelling/lrg-mesh-modify.c \
 	src/modelling/lrg-mesh-sculpt.c \
+	src/scene/lrg-gltf-writer.c \
+	src/scene/lrg-obj-writer.c \
+	src/scene/lrg-texel-map.c \
+	src/scene/lrg-mesh-painter.c \
+	src/scene/lrg-mesh-baker.c \
+	src/scene/lrg-auto-rig.c \
 	src/scripting/lrg-scripting.c \
 	src/scripting/lrg-scriptable.c \
 	src/scripting/lrg-scripting-manager.c \
@@ -3360,6 +3371,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/scene/lrg-mesh-data.h src/scene/lrg-mesh-surface.h \
 	$(filter-out %-private.h,$(wildcard src/modelling/*.h)) \
 	src/lighting/lrg-path-tracer.h src/lighting/lrg-path-tracer-water.h \
+	src/scene/lrg-gltf-writer.h src/scene/lrg-obj-writer.h src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h src/scene/lrg-auto-rig.h \
 	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:

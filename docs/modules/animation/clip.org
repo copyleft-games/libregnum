@@ -243,6 +243,9 @@ const gchar *lrg_animation_clip_get_weights_channel_target (LrgAnimationClip *se
 guint        lrg_animation_clip_get_weights_channel_width  (LrgAnimationClip *self, guint channel);
 gboolean     lrg_animation_clip_sample_weights (LrgAnimationClip *self, guint channel, gfloat time,
                                                 gfloat *out_weights);
+gboolean     lrg_animation_clip_get_weights_channel_keys (LrgAnimationClip *self, guint channel,
+                                                          LrgAnimationInterpolation *out_interpolation, guint *out_n_keys,
+                                                          const gfloat **out_times, const gfloat **out_values);
 #+end_src
 
 Values hold =n_weights= floats per key (three groups of =n_weights= per key for cubic spline). Sampling applies the loop mode and the same interpolation as pose channels (component-wise, no renormalisation). Apply the result with =lrg_skinned_mesh_set_morph_group_weights (mesh, target, weights, n)=.
