@@ -987,6 +987,13 @@ test_save (void)
 		g_autofree gchar      *path = g_build_filename (g_get_tmp_dir (), "lrg-test-sculpt.rmesh", NULL);
 		g_autoptr(LrgMeshData) again = NULL;
 
+		{
+			g_autoptr(GBytes)      packed = lrg_mesh_data_to_bytes (ball);
+			g_autoptr(LrgMeshData) unpacked = lrg_mesh_data_new_from_bytes (packed, &error);
+
+			g_assert_no_error (error);
+			g_assert_cmpuint (lrg_mesh_data_get_n_triangles (unpacked), ==, lrg_mesh_data_get_n_triangles (ball));
+		}
 		g_assert_true (lrg_mesh_data_save_to_file (ball, path, &error));
 		again = lrg_mesh_data_new_from_file (path, &error);
 		g_assert_no_error (error);
@@ -1056,9 +1063,48 @@ test_settings (void)
 	g_assert_no_error (error);
 	g_assert_cmpuint (lrg_sculpt_settings_get_alpha (again, NULL, &width)[5], ==, 128);
 	g_assert_cmpuint (width, ==, 16);
+	/* and by name, for a brush that has none yet */
+	g_clear_object (&again);
+	again = lrg_sculpt_settings_new ();
+	g_assert_true (lrg_sculpt_settings_load_alpha (again, directory, &error));
+	g_assert_null (lrg_sculpt_settings_get_alpha (again, NULL, NULL));
+	g_object_set (again, "alpha", "bark.png", NULL);
+	g_assert_true (lrg_sculpt_settings_load_alpha (again, directory, &error));
+	g_assert_no_error (error);
+	g_assert_nonnull (lrg_sculpt_settings_get_alpha (again, NULL, &width));
+	g_assert_cmpuint (width, ==, 16);
 	g_remove (preset);
 	g_remove (picture);
 	g_rmdir (directory);
+}
+
+/* A full mask stops every brush; the box of a stroke holds its dabs. */
+static void
+test_fill_and_bounds (void)
+{
+	g_autoptr(LrgMeshData)   ball = new_ball (24, FALSE);
+	g_autoptr(LrgMeshSculpt) sculpt = lrg_mesh_sculpt_new (ball, NULL);
+	const gfloat             top[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat                   min[3];
+	gfloat                   max[3];
+
+	lrg_mesh_sculpt_set_radius (sculpt, 0.25f);
+	lrg_mesh_sculpt_fill_mask (sculpt, 1.0f);
+	lrg_mesh_sculpt_stroke (sculpt, top, 3);
+	g_assert_cmpfloat (lrg_mesh_data_get_positions (lrg_mesh_sculpt_get_mesh (sculpt), NULL)[1], ==, 1.0f);
+	lrg_mesh_sculpt_fill_mask (sculpt, 0.0f);
+	lrg_mesh_sculpt_stroke (sculpt, top, 3);
+	g_assert_cmpfloat (lrg_mesh_data_get_positions (lrg_mesh_sculpt_get_mesh (sculpt), NULL)[1], >, 1.0f);
+	g_assert_nonnull (lrg_mesh_sculpt_get_last_stroke (sculpt));
+	g_assert_true (lrg_sculpt_stroke_get_bounds (lrg_mesh_sculpt_get_last_stroke (sculpt), min, max));
+	g_assert_cmpfloat_with_epsilon (min[1], 0.75f, 0.01f);
+	g_assert_cmpfloat_with_epsilon (max[0], 0.25f, 0.01f);
+	/* the mask comes back with undo, and stops them again */
+	g_assert_true (lrg_mesh_sculpt_undo (sculpt));
+	g_assert_true (lrg_mesh_sculpt_undo (sculpt));
+	lrg_mesh_sculpt_stroke (sculpt, top, 3);
+	g_assert_cmpfloat (lrg_mesh_data_get_positions (lrg_mesh_sculpt_get_mesh (sculpt), NULL)[1], ==, 1.0f);
+	assert_sound (sculpt);
 }
 
 /* ==========================================================================
@@ -1451,6 +1497,7 @@ main (int   argc,
 	g_test_add_func ("/sculpt/masks-and-sets", test_masks_and_sets);
 	g_test_add_func ("/sculpt/save", test_save);
 	g_test_add_func ("/sculpt/settings", test_settings);
+	g_test_add_func ("/sculpt/fill-and-bounds", test_fill_and_bounds);
 	g_test_add_func ("/sculpt/broken-bytes", test_broken_bytes);
 	g_test_add_func ("/sculpt/degenerate", test_degenerate);
 	g_test_add_func ("/sculpt/ray", test_ray);

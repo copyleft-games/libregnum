@@ -59,11 +59,11 @@ G_DECLARE_FINAL_TYPE (SculptStep, sculpt_step, SCULPT, STEP, GObject)
 
 struct _SculptStep
 {
-	GObject        parent_instance;
+	GObject             parent_instance;
 
-	LrgMeshSculpt *sculpt;
-	guint64        step;       /* its number: the sculpt may have dropped it */
-	gboolean       applied;
+	LrgSculptComponent *comp;
+	guint64             step;       /* its number: the sculpt may have dropped it */
+	gboolean            applied;
 };
 
 G_DEFINE_FINAL_TYPE (SculptStep, sculpt_step, G_TYPE_OBJECT)
@@ -89,26 +89,27 @@ sculpt_step_set_property (GObject      *object,
                           const GValue *value,
                           GParamSpec   *pspec)
 {
-	SculptStep *self = SCULPT_STEP (object);
-	gboolean    want = g_value_get_boolean (value);
+	SculptStep    *self = SCULPT_STEP (object);
+	LrgMeshSculpt *sculpt = lrg_sculpt_component_get_sculpt (self->comp);
+	gboolean       want = g_value_get_boolean (value);
 
 	if (want == self->applied)
 		return;
 	self->applied = want;
 	/* undo in the middle of a stroke: that one was not finished, so it goes */
-	if (self->sculpt->in_stroke)
+	if (sculpt->in_stroke)
 	{
-		guint64 before = last_step (self->sculpt);
+		guint64 before = last_step (sculpt);
 
-		lrg_mesh_sculpt_end_stroke (self->sculpt);
-		if (last_step (self->sculpt) != before)
-			lrg_mesh_sculpt_undo (self->sculpt);
+		lrg_sculpt_component_end_stroke (self->comp);
+		if (last_step (sculpt) != before)
+			lrg_mesh_sculpt_undo (sculpt);
 	}
 	/* a step the sculpt no longer keeps stays as it is */
-	if (!want && last_step (self->sculpt) == self->step)
-		lrg_mesh_sculpt_undo (self->sculpt);
-	else if (want && step_at (self->sculpt, self->sculpt->history_at) == self->step)
-		lrg_mesh_sculpt_redo (self->sculpt);
+	if (!want && last_step (sculpt) == self->step)
+		lrg_mesh_sculpt_undo (sculpt);
+	else if (want && step_at (sculpt, sculpt->history_at) == self->step)
+		lrg_mesh_sculpt_redo (sculpt);
 }
 
 static void
@@ -123,7 +124,7 @@ sculpt_step_get_property (GObject    *object,
 static void
 sculpt_step_finalize (GObject *object)
 {
-	g_clear_object (&SCULPT_STEP (object)->sculpt);
+	g_clear_object (&SCULPT_STEP (object)->comp);
 
 	G_OBJECT_CLASS (sculpt_step_parent_class)->finalize (object);
 }
@@ -507,7 +508,7 @@ lrg_editor_sculptor_commit (LrgEditor   *editor,
 		return FALSE;
 	entry->last_step = last_step (sculpt);
 	step = (SculptStep *) g_object_new (SCULPT_TYPE_STEP, NULL);
-	step->sculpt = (LrgMeshSculpt *) g_object_ref (sculpt);
+	step->comp = (LrgSculptComponent *) g_object_ref (entry->comp);
 	step->step = entry->last_step;
 	g_value_init (&before, G_TYPE_BOOLEAN);
 	g_value_set_boolean (&before, FALSE);

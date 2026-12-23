@@ -420,6 +420,110 @@ test_viewport (EditorAppFixture *f,
 	g_assert_false (lrg_editor_sculpt_panel_get_active (panel));
 }
 
+/* The panel and the store without events: what a host calls. */
+static void
+test_direct (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	LrgNode                         *node = ball_level (f);
+	g_autoptr(LrgNode)               empty = lrg_node_new ("Empty");
+	g_autoptr(LrgEditorSculptPanel)  own = g_object_ref_sink (lrg_editor_sculpt_panel_new (f->app));
+	g_autoptr(LrgPaintList)          list = lrg_paint_list_new ();
+	g_autoptr(LrgTheme)              theme = lrg_theme_new_preset ("catppuccin-mocha");
+	g_autoptr(GError)                error = NULL;
+	LrgSculptSettings               *settings = lrg_editor_sculptor_get_settings (f->editor);
+	LrgMeshSculpt                   *sculpt;
+	LrgEditorView                    view;
+	gfloat                           before;
+	gfloat                           radius;
+	guint                            undo;
+
+	/* what shows no mesh cannot be sculpted */
+	lrg_editor_add_node (f->editor, empty, NULL);
+	g_assert_false (lrg_editor_sculptor_can_open (f->editor, empty));
+	g_assert_null (lrg_editor_sculptor_open (f->editor, empty, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+	g_clear_error (&error);
+
+	lrg_editor_sculptor_set_base_dir (f->editor, f->project);
+	g_assert_true (lrg_editor_sculptor_can_open (f->editor, node));
+	g_assert_nonnull (lrg_editor_sculptor_open (f->editor, node, &error));
+	g_assert_no_error (error);
+	sculpt = sculpt_of (f, node);
+	undo = lrg_editor_get_undo_count (f->editor);
+	g_assert_false (lrg_editor_sculptor_commit (f->editor, node, "Nothing"));
+	lrg_mesh_sculpt_fill_mask (sculpt, 1.0f);
+	g_assert_true (lrg_editor_sculptor_commit (f->editor, node, "Mask"));
+	g_assert_false (lrg_editor_sculptor_commit (f->editor, node, "Mask"));
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undo + 1);
+	lrg_editor_undo (f->editor);
+
+	lrg_editor_select (f->editor, node, FALSE);
+	camera_front (f);
+	lrg_editor_view_state_get_view (lrg_editor_app_get_view_state (f->app), 0, &view);
+	view.width = 640.0f;
+	view.height = 480.0f;
+	g_object_set (settings, "brush", LRG_SCULPT_BRUSH_INFLATE, "radius", 0.2f, "strength", 1.0f, NULL);
+	g_assert_false (lrg_editor_sculpt_panel_viewport_press (own, &view, 320.0f, 240.0f, 1.0f, 0));   /* off */
+	lrg_editor_sculpt_panel_set_active (own, TRUE);
+	g_assert_cmpuint (lrg_editor_sculpt_panel_paint_overlay (own, list, theme, &view, 0.0f, 0.0f, 1.0f), ==, 0);
+	g_assert_true (lrg_editor_sculpt_panel_viewport_move (own, &view, 320.0f, 240.0f, 1.0f));
+	g_assert_cmpuint (lrg_editor_sculpt_panel_paint_overlay (own, list, theme, &view, 0.0f, 0.0f, 1.0f), ==, 2);
+	lrg_editor_sculpt_panel_viewport_leave (own);
+	g_assert_cmpuint (lrg_editor_sculpt_panel_paint_overlay (own, list, theme, &view, 0.0f, 0.0f, 1.0f), ==, 0);
+
+	/* Ctrl presses in, the pressure of a pen counts, Escape takes back */
+	before = lrg_mesh_data_get_n_triangles (lrg_mesh_sculpt_get_mesh (sculpt));
+	undo = lrg_editor_get_undo_count (f->editor);
+	g_assert_false (lrg_editor_sculpt_panel_viewport_press (own, &view, 2.0f, 2.0f, 1.0f, 0));       /* the sky */
+	{
+		const gfloat from[3] = { 0.0f, 0.0f, 3.0f };
+		const gfloat way[3] = { 0.0f, 0.0f, -1.0f };
+		const gfloat pressures[3] = { 0.0f, 0.3f, 1.0f };
+		gfloat       depths[3];
+		guint        i;
+
+		for (i = 0; i < 3; i++)
+		{
+			LrgMeshPoint point;
+
+			g_assert_true (lrg_editor_sculpt_panel_viewport_press (own, &view, 320.0f, 240.0f, pressures[i],
+			                                                       LRG_INPUT_MODIFIER_CTRL));
+			g_assert_true (lrg_editor_sculpt_panel_viewport_release (own, TRUE));
+			g_assert_true (lrg_mesh_sculpt_ray_cast (sculpt, from, way, &point));
+			depths[i] = point.position[2];
+			if (i > 0)
+				lrg_editor_undo (f->editor);
+		}
+		g_assert_cmpfloat (depths[1], <, depths[0]);
+		g_assert_cmpfloat (depths[2], <, depths[1]);
+	}
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undo);
+	g_assert_true (lrg_editor_sculpt_panel_viewport_press (own, &view, 320.0f, 240.0f, 1.0f, 0));
+	g_assert_true (lrg_editor_sculpt_panel_viewport_key (own, GRL_KEY_ESCAPE, 0));
+	g_assert_false (lrg_editor_sculpt_panel_viewport_release (own, TRUE));
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undo);
+	g_assert_true (lrg_editor_sculpt_panel_viewport_key (own, GRL_KEY_LEFT_BRACKET, 0));
+	g_object_get (settings, "radius", &radius, NULL);
+	g_assert_cmpfloat (radius, <, 0.2f);
+	g_assert_cmpfloat (lrg_mesh_data_get_n_triangles (lrg_mesh_sculpt_get_mesh (sculpt)), ==, before);
+
+	/* undo from the menu in the middle of a stroke: only that one goes */
+	raise_top (f);
+	g_assert_true (lrg_editor_sculpt_panel_viewport_press (own, &view, 320.0f, 240.0f, 1.0f, 0));
+	{
+		g_autofree gchar *busy = efx_ipc (f, "{'id':1,'method':'sculpt.stroke','params':{'points':[[0,0.5,0]]}}");
+
+		g_assert_nonnull (strstr (busy, "at this moment"));
+	}
+	lrg_editor_undo (f->editor);
+	lrg_editor_sculpt_panel_viewport_release (own, TRUE);
+	g_assert_cmpfloat_with_epsilon (top_of (sculpt), 0.5f, 1e-3f);
+	g_assert_true (lrg_editor_sculptor_save_all (f->editor, &error));
+	g_assert_no_error (error);
+	g_assert_false (lrg_editor_sculptor_is_dirty (f->editor));
+}
+
 int
 main (int    argc,
       char **argv)
@@ -429,6 +533,7 @@ main (int    argc,
 	g_test_add ("/editor-app/sculpt/ipc", EditorAppFixture, NULL, efx_setup, test_ipc, efx_teardown);
 	g_test_add ("/editor-app/sculpt/ipc-brush", EditorAppFixture, NULL, efx_setup, test_ipc_brush, efx_teardown);
 	g_test_add ("/editor-app/sculpt/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
+	g_test_add ("/editor-app/sculpt/direct", EditorAppFixture, NULL, efx_setup, test_direct, efx_teardown);
 	g_test_add ("/editor-app/sculpt/viewport", EditorAppFixture, NULL, efx_setup, test_viewport, efx_teardown);
 
 	return g_test_run ();

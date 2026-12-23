@@ -21,6 +21,7 @@
 #include "../lrg-editor-server-params-private.h"
 #include "../../core/lrg-math3d.h"
 #include "../../level/lrg-node.h"
+#include "../../modelling/lrg-mesh-sculpt-private.h"
 #include "../../ui/lrg-hbox.h"
 #include "../../ui/lrg-label.h"
 #include "../../ui/lrg-property-grid.h"
@@ -368,6 +369,7 @@ lrg_editor_sculpt_panel_viewport_release (LrgEditorSculptPanel *self,
 	g_autoptr(LrgSculptComponent) comp = NULL;
 	g_autoptr(LrgNode)            node = NULL;
 	LrgMeshSculpt                *sculpt;
+	gboolean                      running;
 
 	g_return_val_if_fail (LRG_IS_EDITOR_SCULPT_PANEL (self), FALSE);
 
@@ -376,17 +378,19 @@ lrg_editor_sculpt_panel_viewport_release (LrgEditorSculptPanel *self,
 	comp = g_steal_pointer (&self->stroke_comp);
 	node = g_steal_pointer (&self->stroke_node);
 	self->stroking = FALSE;
-	lrg_sculpt_component_end_stroke (comp);
 	sculpt = lrg_sculpt_component_get_sculpt (comp);
+	/* undo from a menu ends a stroke too */
+	running = sculpt->in_stroke;
+	lrg_sculpt_component_end_stroke (comp);
 	if (panel_settings (self) != NULL)
 	{
 		lrg_sculpt_component_set_settings (comp, panel_settings (self));
 		if (!commit)
 		{
-			if (lrg_mesh_sculpt_get_last_stroke (sculpt) != NULL)
+			if (running && lrg_mesh_sculpt_get_last_stroke (sculpt) != NULL)
 				lrg_mesh_sculpt_undo (sculpt);
 		}
-		else
+		else if (running)
 			lrg_editor_sculptor_commit (panel_editor (self), node, "Sculpt");
 	}
 	sync_widgets (self);

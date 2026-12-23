@@ -274,6 +274,7 @@ test_collider (void)
 	/* the plate comes up through the ball, which would fall out below */
 	lrg_entity3d_set_position_xyz (ball, 0.0f, 0.2f, 0.0f);
 	lrg_sculpt_component_refresh_collider (clay);
+	lrg_collider_component3d_rebuild (plate);
 	for (i = 0; i < 60; i++)
 		lrg_world3d_step (world, 1.0f / 60.0f);
 	lrg_entity3d_get_world_position (ball, at);
@@ -291,6 +292,34 @@ test_collider (void)
 		g_usleep (5000);
 	}
 	g_assert_cmpfloat (at[1], <=, -0.2f);
+}
+
+/* The brush of a component, and lengths and places in the space of its
+ * mesh. */
+static void
+test_brush_space (void)
+{
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgSculptSettings)  brush = lrg_sculpt_settings_new ();
+	LrgEntity3D                  *entity;
+	LrgSculptComponent           *clay = add_clay (world, LRG_PRIMITIVE_CUBE, NULL, &entity);
+	const gfloat                  place[3] = { 3.0f, 0.0f, 0.0f };
+	gfloat                        out[3];
+
+	g_object_set (brush, "radius", 0.3f, NULL);
+	lrg_sculpt_component_set_settings (clay, brush);
+	g_assert_true (lrg_sculpt_component_get_settings (clay) == brush);
+	g_assert_true (lrg_sculpt_component_start (clay, NULL));
+	g_assert_true (lrg_mesh_sculpt_get_settings (lrg_sculpt_component_get_sculpt (clay)) == brush);
+
+	lrg_entity3d_set_position_xyz (entity, 1.0f, 0.0f, 0.0f);
+	lrg_entity3d_set_scale_xyz (entity, 4.0f, 4.0f, 4.0f);
+	g_assert_true (lrg_sculpt_component_world_to_local (clay, place, FALSE, out));
+	g_assert_cmpfloat_with_epsilon (out[0], 0.5f, 1e-5f);
+	g_assert_true (lrg_sculpt_component_world_to_local (clay, place, TRUE, out));
+	g_assert_cmpfloat_with_epsilon (out[0], 0.75f, 1e-5f);
+	lrg_entity3d_set_scale_xyz (entity, 0.0f, 1.0f, 1.0f);
+	g_assert_false (lrg_sculpt_component_world_to_local (clay, place, FALSE, out));
 }
 
 /* Components come and go in any order. */
@@ -499,6 +528,7 @@ main (int   argc,
 	g_test_add_func ("/sculpt-component/strokes", test_strokes);
 	g_test_add_func ("/sculpt-component/saved-game", test_saved_game);
 	g_test_add_func ("/sculpt-component/collider", test_collider);
+	g_test_add_func ("/sculpt-component/brush-space", test_brush_space);
 	g_test_add_func ("/sculpt-component/life", test_life);
 	g_test_add_func ("/sculpt-component/drawing", test_drawing);
 

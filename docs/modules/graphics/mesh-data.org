@@ -227,6 +227,10 @@ print_submeshes (const LrgMeshData *mesh)
 | =lrg_mesh_data_to_model()= | yes | every attribute, any size |
 | =lrg_mesh_data_split_chunks()= | no | everything, in pieces |
 | =lrg_mesh_data_to_bvh()= | no | triangles, in the same numbering |
+| =lrg_mesh_data_save_to_file()= / =lrg_mesh_data_new_from_file()= | no | everything, as =.rmesh= |
+| =lrg_mesh_data_to_bytes()= / =lrg_mesh_data_new_from_bytes()= | no | the same in memory |
+
+=.rmesh= is the engine's own format: compressed, exact to the bit, checked when read. Use glTF for other programs.
 
 *** Large meshes
 :PROPERTIES:

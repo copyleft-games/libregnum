@@ -32,6 +32,9 @@ lrgeditorctl set node Duck 'visual={"kind":"mesh-asset","asset":"models/duck.glb
 - Types and parameters: `docs/modules/modelling/sdf-shape.org`. `rotation` is in radians. The front of a character is +Z.
 - Turned, extruded and swept parts: `mesh profile lathe|extrude|sweep OUT points=[[x,y],[x,y,true]..]` (`true` = curve). In a lathe x is the radius.
 - `smooth=`, `subdivide=`, `unwrap=true`, `color=`, `texture=PRESET`, `material=FILE.rmat` work on both.
+- Cut, join, even out: `mesh boolean A.glb B.glb OUT.glb operation=subtract --wait` (closed meshes; keeps uvs and thin parts), `mesh remesh IN OUT size=0.02 --wait`.
+- Sculpt a node: `sculpt refine 0.02 --node Head`, then `sculpt stroke brush=clay radius=0.1 view=front symmetry=x 'points=[[0.1,0.1],[0.2,0.1]]' --node Head`; look with `screenshot`, take back with `undo`. `by=[x,y,z]` drags with `grab` and `snake-hook`. Without a level: `mesh sculpt IN OUT 'strokes=[..]' --wait`. Units are those of the mesh. Brushes: `docs/modules/modelling/sculpt.org`.
+- Bones: `mesh rig IN OUT.glb skeleton=biped --wait`. A texture: `mesh paint`. Normal maps from a fine model: `mesh bake LOW HIGH DIR --wait`.
 - Fur, hair, feathers: `groom apply coat.rgroom OUT.glb --node Duck --wait` (`detail=card` for games, `full` for stills). Files: `docs/modules/groom/index.org`.
 
 ## A picture or a film of the level

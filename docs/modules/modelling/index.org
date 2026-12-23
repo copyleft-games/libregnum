@@ -13,8 +13,10 @@ Makes and changes meshes in memory: from shapes described in a file, from distan
 | this page | =LrgSdfMesher=: distance field to mesh; =LrgMeshField=: mesh to distance field |
 | [[file:sdf-shape.org][Shapes]] | =LrgSdfShape=: primitives, blends, bends and twists in a graph, also as YAML |
 | [[file:profiles.org][Profiles]] | lathe, extrude with bevels, sweep along a path, loft |
-| [[file:modify.org][Changing a mesh]] | smooth, subdivide, displace, voxel remesh, booleans, attribute transfer |
-| [[file:sculpt.org][Sculpting]] | =LrgMeshSculpt=: brushes with falloff, symmetry, mask and undo |
+| [[file:modify.org][Changing a mesh]] | smooth, subdivide, displace, remesh, exact and voxel booleans, attribute transfer |
+| [[file:sculpt.org][Sculpting]] | =LrgMeshSculpt=: 21 brushes, dynamic detail, symmetry, masks, undo, replay |
+| [[file:multires.org][Multiresolution]] | =LrgMeshMultires=: levels of detail to sculpt on, and baking them |
+| [[file:recipe.org][Mesh files]] | =LrgMeshRecipe=: =.mesh.yaml=, meshes a level names and the game makes |
 
 - *Headers* - =modelling/lrg-sdf-mesher.h=, =modelling/lrg-mesh-field.h= and those of the other pages, all through =<libregnum.h>=
 - *Errors* - =LRG_MESH_DATA_ERROR= (reading a file also =G_FILE_ERROR=)
@@ -30,8 +32,8 @@ Makes and changes meshes in memory: from shapes described in a file, from distan
 | letters, plates, signs | extrude |
 | ropes, rails, horns, frames | sweep |
 | hulls, wings, bottles | loft |
-| a hole in something | =lrg_mesh_data_boolean()=, or =subtract= in a shape graph |
-| finer triangles | =lrg_mesh_data_subdivide()=, =lrg_mesh_data_remesh()= |
+| a hole in something | =lrg_mesh_data_boolean_exact()=, or =subtract= in a shape graph |
+| finer triangles | =lrg_mesh_data_subdivide()=, =lrg_mesh_data_remesh_even()= |
 
 ** Distance field to mesh
 :PROPERTIES:

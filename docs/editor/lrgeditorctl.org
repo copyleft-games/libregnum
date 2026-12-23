@@ -600,7 +600,7 @@ lrgeditorctl weather preview fx/sky.rweather preset=clear transition_to=storm
 :PROPERTIES:
 :CUSTOM_ID: verbs-studio
 :END:
-Making assets ([[file:studio-tools.org][Studio Tools]] with examples; parameters in the [[file:ipc-protocol.org::#ipc-studio][IPC protocol]]). Everything not listed as a positional goes in as =key=value=. Verbs that start a job (=mesh build=, =groom apply=, =render still= and =sequence=, =texture bake=, =backdrop bake=, =sprite bake=, =pixel cleanup=, =generate start=) print it; with =--wait= they wait and print its result, and exit 1 when it failed or was cancelled. Interrupting the wait leaves the job running. =--node= names the node of =mesh export= and =groom apply=. =pixel= verbs without =path== mean the picture used last.
+Making assets ([[file:studio-tools.org][Studio Tools]] with examples; parameters in the [[file:ipc-protocol.org::#ipc-studio][IPC protocol]]). Everything not listed as a positional goes in as =key=value=. Verbs that start a job (=mesh build=, =sculpt=, =boolean=, =remesh=, =rig=, =paint= and =bake=, =groom apply=, =render still= and =sequence=, =texture bake=, =backdrop bake=, =sprite bake=, =pixel cleanup=, =generate start=) print it; with =--wait= they wait and print its result, and exit 1 when it failed or was cancelled. Interrupting the wait leaves the job running. =--node= names the node of =mesh export=, =groom apply= and the =sculpt= verbs (without it the selected one). =pixel= verbs without =path== mean the picture used last.
 
 | Command | Method |
 |---------+--------|
@@ -612,6 +612,19 @@ Making assets ([[file:studio-tools.org][Studio Tools]] with examples; parameters
 | =mesh profile KIND OUTPUT= | =mesh.profile= |
 | =mesh export PATH OUTPUT= | =mesh.export= |
 | =mesh info PATH= | =mesh.info= |
+| =mesh sculpt PATH OUTPUT= | =mesh.sculpt= |
+| =mesh boolean PATH WITH OUTPUT= | =mesh.boolean= |
+| =mesh remesh PATH OUTPUT= | =mesh.remesh= |
+| =mesh rig PATH OUTPUT= | =mesh.rig= |
+| =mesh paint PATH OUTPUT= | =mesh.paint= |
+| =mesh bake PATH FROM OUTPUT= | =mesh.bake= |
+| =sculpt open= | =sculpt.open= |
+| =sculpt brush BRUSH= | =sculpt.brush= |
+| =sculpt stroke= | =sculpt.stroke= |
+| =sculpt mask OP= | =sculpt.mask= |
+| =sculpt refine DETAIL= | =sculpt.refine= |
+| =sculpt save= | =sculpt.save= |
+| =sculpt show= | =sculpt.show= |
 | =groom apply PATH OUTPUT= | =groom.apply= |
 | =groom info PATH= | =groom.info= |
 | =render still OUTPUT= | =render.still= |

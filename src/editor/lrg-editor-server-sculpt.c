@@ -23,6 +23,7 @@
 #include "../core/lrg-math3d.h"
 #include "../level/lrg-node-visual.h"
 #include "../modelling/lrg-mesh-modify.h"
+#include "../modelling/lrg-mesh-sculpt-private.h"
 #include "../modelling/lrg-sculpt-settings.h"
 #include "../scene/lrg-auto-rig.h"
 #include "../scene/lrg-gltf-writer.h"
@@ -359,6 +360,12 @@ get_sculpt (LrgEditorServer  *server,
 	comp = lrg_editor_sculptor_open (editor, node, &local);
 	if (comp == NULL)
 		return sp_fail (error, local);
+	if (lrg_sculpt_component_get_sculpt (comp)->in_stroke)
+	{
+		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+		                     "Somebody is sculpting it in the viewport at this moment");
+		return NULL;
+	}
 	*out_node = node;
 	return comp;
 }

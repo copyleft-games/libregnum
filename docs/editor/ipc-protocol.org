@@ -1368,7 +1368,7 @@ Registered by =lrg_editor_water_editor_install()= (=src/editor/ui/data/lrg-edito
 :PROPERTIES:
 :CUSTOM_ID: ipc-studio
 :END:
-What makes assets ([[file:studio-tools.org][Studio Tools]]). Registered by the server itself (=src/editor/lrg-editor-server-studio.c=, =lrg-editor-server-render.c=, =lrg-editor-server-pixel.c=), so they work headless; the two =show= methods by the application. File parameters are project-relative or absolute; folders of an =output= are made, and an existing =output= is replaced (not by =generate.start= and =pixel.new=). A parameter of the wrong type or out of range is =invalid-params= with its name; an absent one keeps its default.
+What makes assets ([[file:studio-tools.org][Studio Tools]]). Registered by the server itself (=src/editor/lrg-editor-server-studio.c=, =lrg-editor-server-render.c=, =lrg-editor-server-pixel.c=, =lrg-editor-server-sculpt.c=), so they work headless; the =show= methods by the application. File parameters are project-relative or absolute; folders of an =output= are made, and an existing =output= is replaced (not by =generate.start= and =pixel.new=). A parameter of the wrong type or out of range is =invalid-params= with its name; an absent one keeps its default.
 
 JOB methods answer at once; ask =job.status= for the =result=. FINISH stands for =smooth?=, =subdivide?=, =unwrap?=, =color?=, =texture?= (with =parameters?=) and =material?=; MESH for ={output, vertices, triangles, submeshes: [{name, slot, triangles}], min, max, uvs, colors}=. Colours are =#rrggbb=, =#rrggbbaa= or =[r, g, b, a]= from 0 to 255.
 
@@ -1381,6 +1381,19 @@ JOB methods answer at once; ask =job.status= for the =result=. FINISH stands for
 | =mesh.profile= | =kind= (=lathe=, =extrude=, =sweep=), =output=, =points= or =outline= (=circle=, =rectangle=, =polygon= with =radius?=, =inner_radius?=, =sides?=, =size?=), =closed?=, =segments?=, =holes?=; lathe: =around?=, =turn?= (degrees); extrude: =depth?=, =bevel?=, =bevel_segments?=; sweep: =path= (=[x, y, z, smooth?, scale?, roll?]=), =path_closed?=; =capped?=, FINISH | MESH |
 | =mesh.export= | =path= or =node=, =output=, =material?=, =nearest?= | MESH |
 | =mesh.info= | =path= | MESH with =materials= |
+| =mesh.sculpt= | =path=, =output=, =strokes= ([STROKE]) | JOB; result MESH with =strokes=, how many changed something |
+| =mesh.boolean= | =path=, =with=, =output=, =operation?= (=union=, =subtract=, =intersect=), =location?=, =rotation?= (degrees), =scale?= of the second, =exact?= (true); with =exact: false= =cell_size?=, =smooth?= | JOB; result MESH |
+| =mesh.remesh= | =path=, =output=, =mode?= (=even=, =voxel=), =size?= (edge or cell; 0 chooses), even: =crease_angle?= (40), =iterations?= (10); voxel: =sharp?= | JOB; result MESH |
+| =mesh.rig= | =path=, =output= (=.glb=, =.gltf=), =skeleton?= (=biped=, =quadruped=, =bird=), =symmetric?= (true), =resolution?=, =markers?= (={name: [x, y, z]}=) | JOB; result MESH with =bones= |
+| =mesh.paint= | =path=, =output= (=.glb=, =.gltf=), =texture?= (file), =colors?= (true), =size?= (1024) or =width?=, =height?=, =strokes?= ([STROKE]; =radius=, =strength=, the colour, =points=, =view= count) | JOB; result MESH with =coverage= |
+| =mesh.bake= | =path= (with uvs), =from= (the detailed model), =output= (directory), =name?=, =maps?= (=normal=, =occlusion=, =color=, =curvature=, =height=; the first two), =size?= or =width?=, =height?=, =samples?= (2), =distance?= | JOB; result MESH with =maps= ({map: path}) and =missed= (0 .. 1) |
+| =sculpt.open= | =node?= (the selected one) | SCULPT: MESH with =node=, =asset=, =undo_bytes=, =dirty=, =brush=; the node shows =sculpts/NAME.rmesh= from now on (undoable) |
+| =sculpt.brush= | =preset?= (=.yaml=), =save?=, any BRUSH setting | the settings |
+| =sculpt.stroke= | =node?=, STROKE | SCULPT with =changed=; one undo step |
+| =sculpt.mask= | =node?=, =op= (=fill= with =value?=, =clear=, =invert=, =blur=, =grow=, =shrink= with =steps?=, =from-face-set=, =to-face-set= with =face_set?=, =extract= with =output=, =thickness?=) | SCULPT; =extract=: MESH |
+| =sculpt.refine= | =node?=, =detail=, =mode?= (=both=, =refine=, =coarsen=) | SCULPT |
+| =sculpt.save= |  | ={saved}= |
+| =sculpt.show= | =active?= (hand the viewport's left button to the brush) | ={panel, shown, active, node?}= (application) |
 | =groom.apply= | =path= (=.rgroom=), =mesh= or =node=, =output=, =detail?= (=card=, =full=, =simple=), =scale?=, =body?=, =tint?= | JOB; result MESH with =layers: [{name, kind, strands}]=; a =node= then shows =output= (undoable) |
 | =groom.info= | =path= | ={path, name, layers: [{name, kind, enabled}]}= |
 | =render.still= | =output= (=.png=, =.hdr=), =camera?= (a node, or =viewport= in the application), or =position= with =target?=, =up?=, =fov?= or =ortho_height?=; =width?= (640), =height?= (360), =samples?= (64), =time_limit?=, =f_number?=, =focus_distance?=, =exposure?= (stops), =tonemap?=, =denoise?=, =transparent?=, =max_bounces?=, =seed?=, =level?= | JOB; result ={output, width, height, samples, triangles, lights, seconds}= |
@@ -1392,6 +1405,8 @@ JOB methods answer at once; ask =job.status= for the =result=. FINISH stands for
 | =sprite.bake= | =path= (a model), =output= (=.rsprite=), =directions?= (8) or =angles?=, =clips?= (names or ={name, source, frames, fps, loop}=), =palette?=, =light?=, =pivot?=, and the =LrgSpriteBaker= properties with =_= (=frame_width=, =view=, =bands=, =outline= ...) | JOB; result ={output, image, frames, frame_width, frame_height, directions, pixels_per_unit, colors, animations}= |
 | =generate.status= |  | ={enabled, generator?, endpoint?, kinds, reason?}= |
 | =generate.start= | =kind?= (=sprite=, =tile=, =texture=, =concept=, =model=), =prompt=, =output= (directory), =name?=, =negative_prompt?=, =style?=, =template?=, =model?=, =seed?=, =width?=, =height?=, =source_width?=, =source_height?=, =reference?=, =licence?=, =palette?=, =pixel_art?=, =pixel_colors?=, =seamless?=, =trim?=, =padding?= | JOB; result ={output, provenance, kind, licence, width?, height?}=; =failed= while generation is off |
+
+STROKE is =points= ([[x, y, z, pressure?], ...] in the space of the mesh, or [[a, b, pressure?], ...] with =view=: =front=, =back=, =left=, =right=, =top=, =bottom=), =by?= ([x, y, z], drags the last point on), =preset?=, and BRUSH: the properties of [[file:../modules/modelling/sculpt.org::#sculpt-settings][LrgSculptSettings]] with =_= for =-= (=brush=, =radius=, =strength=, =symmetry= such as =x+z=, =detail=, ...). In =sculpt.stroke= what is not given is as in =sculpt.brush=; in =mesh.sculpt= as the brush has it by default.
 
 *** Pixel art methods
 :PROPERTIES:
