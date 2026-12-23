@@ -14,6 +14,7 @@
 
 =LrgProceduralTexture= describes a surface as a graph: the position, normal, uv, mesh layers, curvature and a random number of a point go through noise, patterns, colour ramps and maths into one output node, which gives the colour, roughness, metallic, height, normal and emission there. The same graph paints a mesh, fills texture images, displaces geometry, or answers a ray caster point by point. No window is needed.
 
+[[file:../../examples/images/procedural-gallery-textures.jpg]]
 
 - *Header* - =shading/lrg-procedural-texture.h=
 - *Types* - =LrgProceduralTexture= (final GObject, =LRG_TYPE_PROCEDURAL_TEXTURE=), =LrgProceduralPoint= and =LrgProceduralSample= (boxed: =lrg_procedural_point_get_type()=, =lrg_procedural_sample_get_type()=)
@@ -235,4 +236,6 @@ A preset costs about 0.5 to 5 microseconds per point, nearly all of it noise. Im
 :CUSTOM_ID: procedural-texture-see-also
 :END:
 - [[file:noise.org][Noise]] - the functions underneath
+- [[file:../lighting/backdrop.org][LrgBackdrop]] - surroundings to light the result with
 - [[file:../graphics/mesh-data.org][LrgMeshData]] - meshes, their layers and colours
+- [[file:../../examples/procedural-gallery.org][Procedural gallery]] - the example that made the picture

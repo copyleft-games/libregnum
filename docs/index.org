@@ -189,6 +189,7 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/voxel-model-viewer.org][Voxel Model Viewer]]* - A voxel knight rigged from its parts and animated by clips, IK and a ragdoll; a flipbook torch; a voxelized mesh; .vox, .qb and .rvoxel files
 - *[[file:guides/image-cookbook.org][Image cookbook]]* - Twelve headless reference scenes (=examples/cookbook=): quality canvas, supersampling, HDR shading with SDFs and band-limited noise, the CPU post stack, tone maps and checked layouts
 - *[[file:examples/image-quality-showcase.org][Image Quality Showcase]]* - The same scene with a plain canvas and with the quality preset, 3x supersampling and the CPU post stack, side by side
+- *[[file:examples/procedural-gallery.org][Procedural Gallery]]* - Procedural textures on balls and procedural backdrops that light them, headless or with the engine's renderer
 - *[[file:examples/sdf-portrait.org][SDF Portrait]]* - A character bust from smooth-blended SDF primitives, raymarched into an HDR canvas with soft shadow, AO, rim light and band-limited fBm textures
 - *[[file:examples/frame-layout-poster.org][Frame Layout Poster]]* - A poster placed with LrgFrameLayout and a safe area, validated before drawing, with a debug-box overlay
 - *[[file:CHANGELOG.org][Changelog]]* - Release notes, including what 0.9.0 ships and what it leaves partial
