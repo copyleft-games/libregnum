@@ -111,6 +111,23 @@ ground (gfloat x, gfloat z, gfloat *out, gpointer user_data)
 lrg_water_body_build_surface (lake, surface, 0, 0, 0, ground, terrain, &error);
 #+end_src
 
+Realistic water through the component, with no signal handler: these properties are the options of its surface ([[file:world-look.org::#realistic-water][Realistic water]]) and survive a rebuild. All are off by default.
+
+| Property | Option |
+|----------+--------|
+| =environment-reflection= (0 .. 1) | reflect the renderer's environment |
+| =marched-reflection= (bool) | follow the reflected ray through the depth |
+| =roughness= (0 .. 1) | blurred reflections |
+| =ripple-strength=, =ripple-size=, =ripple-speed= | fine ripples |
+| =absorption-r=, =absorption-g=, =absorption-b= | light lost per unit of depth |
+
+More waves than the body's four go to the surface: =lrg_water_surface_set_extra_waves (lrg_water_component_get_surface (wc), ...)=. A rebuild sets the body's own waves again but keeps the extra ones; =generate_waves()= changes both, so call it after the last rebuild.
+
+#+begin_src C
+g_object_set (wc, "environment-reflection", 1.0, "marched-reflection", TRUE,
+              "ripple-strength", 0.12, "absorption-r", 0.45, "absorption-g", 0.09, "absorption-b", 0.06, NULL);
+#+end_src
+
 ** Performance
 :PROPERTIES:
 :CUSTOM_ID: performance
@@ -121,7 +138,7 @@ A body builds once (and on change); a 100 x 80 lake at 1-unit cells is one patch
 :PROPERTIES:
 :CUSTOM_ID: pitfalls
 :END:
-- Water is drawn in the transparent pass: it is not a shadow caster and not in the depth prepass.
+- Water is drawn in the transparent pass: it is not a shadow caster and not in the depth prepass. Depth of field does see it: the component draws its depth again when the renderer asks (=LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH=).
 - Rivers do not flow: the Gerstner waves are global per body (direction is the waves', not the spline's).
 - The component ignores the entity's rotation and scale.
 - Each water component's draw captures the frame; several large bodies on screen copy the frame several times.

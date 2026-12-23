@@ -964,6 +964,37 @@ lrg_post_processor_get_pass_count (LrgPostProcessor *self)
 	return priv->pass_count;
 }
 
+gboolean
+lrg_post_processor_wants_depth (LrgPostProcessor *self)
+{
+	LrgPostProcessorPrivate *priv;
+	GList                   *l;
+
+	g_return_val_if_fail (LRG_IS_POST_PROCESSOR (self), FALSE);
+
+	priv = lrg_post_processor_get_instance_private (self);
+	for (l = priv->effects; l != NULL; l = l->next)
+		if (lrg_post_effect_wants_depth (LRG_POST_EFFECT (l->data)))
+			return TRUE;
+	return FALSE;
+}
+
+void
+lrg_post_processor_set_scene_depth (LrgPostProcessor *self,
+                                    guint             depth_texture_id,
+                                    const gfloat     *projection,
+                                    guint             frame_height)
+{
+	LrgPostProcessorPrivate *priv;
+	GList                   *l;
+
+	g_return_if_fail (LRG_IS_POST_PROCESSOR (self));
+
+	priv = lrg_post_processor_get_instance_private (self);
+	for (l = priv->effects; l != NULL; l = l->next)
+		lrg_post_effect_set_scene_depth (LRG_POST_EFFECT (l->data), depth_texture_id, projection, frame_height);
+}
+
 void
 lrg_post_processor_release (LrgPostProcessor *self)
 {

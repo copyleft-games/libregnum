@@ -402,6 +402,38 @@ LRG_AVAILABLE_IN_ALL
 guint               lrg_post_processor_get_pass_count   (LrgPostProcessor   *self);
 
 /**
+ * lrg_post_processor_wants_depth:
+ * @self: A #LrgPostProcessor
+ *
+ * Whether an enabled effect reads the depth of the picture
+ * (lrg_post_effect_wants_depth()), so whoever draws the scene should
+ * draw it into a target with a depth texture.
+ *
+ * Returns: %TRUE when a depth is of use
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean            lrg_post_processor_wants_depth      (LrgPostProcessor   *self);
+
+/**
+ * lrg_post_processor_set_scene_depth:
+ * @self: A #LrgPostProcessor
+ * @depth_texture_id: OpenGL ID of the depth texture of the picture that
+ *   is processed next (window depth 0 .. 1), or 0 for none
+ * @projection: (nullable) (array fixed-size=16): the column-major
+ *   projection matrix the picture was rendered with
+ * @frame_height: the picture's height in pixels
+ *
+ * Hands the depth to every effect that reads it. Call it before
+ * lrg_post_processor_process() or lrg_post_processor_render(), and again
+ * with 0 before the texture is deleted. #LrgWorld3DRenderer does both.
+ */
+LRG_AVAILABLE_IN_ALL
+void                lrg_post_processor_set_scene_depth  (LrgPostProcessor   *self,
+                                                         guint               depth_texture_id,
+                                                         const gfloat       *projection,
+                                                         guint               frame_height);
+
+/**
  * lrg_post_processor_release:
  * @self: A #LrgPostProcessor
  *

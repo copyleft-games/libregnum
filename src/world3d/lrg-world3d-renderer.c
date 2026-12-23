@@ -183,6 +183,7 @@ typedef struct
 	gint            width;
 	gint            height;
 	gboolean        hdr;
+	gboolean        depth;   /* scene.depth is a texture (depth of field) */
 } PostTargets;
 
 struct _LrgWorld3DRenderer
@@ -251,6 +252,7 @@ struct _LrgWorld3DRenderer
 	gboolean                 gpu;
 	Shader                   cur_shader;
 	gboolean                 white_albedo;
+	gboolean                 depth_pass;    /* drawing depth for the post effects */
 	gfloat                   cur_view[16];
 	LrgMaterial             *cur_mat;       /* the drawn item's LrgMaterial (borrowed), or NULL */
 	GHashTable              *faded;         /* shader ids whose lodFade is not 0 */
@@ -336,6 +338,7 @@ enum
 {
 	SIGNAL_DRAW_BACKGROUND,
 	SIGNAL_DRAW_OVERLAY,
+	SIGNAL_DRAW_DEPTH,
 	N_SIGNALS
 };
 
@@ -900,6 +903,17 @@ ensure_gl (LrgWorld3DRenderer *self)
 
 	self->has_gl = TRUE;
 	return TRUE;
+}
+
+/* Deletes a renderbuffer (rlgl only does it with its framebuffer). */
+static void
+unload_renderbuffer (guint id)
+{
+	typedef void (*DeleteFn) (gint n, const guint *ids);
+	DeleteFn delete_ids = (DeleteFn) rlGetProcAddress ("glDeleteRenderbuffers");
+
+	if (delete_ids != NULL && id != 0)
+		delete_ids (1, &id);
 }
 
 /* Frees one processor's post images (GPU only with a live context). */
@@ -3257,12 +3271,42 @@ render_prepass (LrgWorld3DRenderer   *self,
 	return ok;
 }
 
-/* (Re)creates a processor's scene image at @w x @h (half float first). */
+/* Puts a depth texture in place of @rt's depth renderbuffer, so effects
+ * can sample it.  FALSE (and @rt as it was) when the driver cannot. */
+static gboolean
+attach_depth_texture (RenderTexture2D *rt,
+                      gint             w,
+                      gint             h)
+{
+	guint old = rt->depth.id;
+	guint id = rlLoadTextureDepth (w, h, FALSE);
+
+	if (id == 0)
+		return FALSE;
+	rlTextureParameters (id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
+	rlTextureParameters (id, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
+	rlTextureParameters (id, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
+	rlTextureParameters (id, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+	rlFramebufferAttach (rt->id, id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+	if (!rlFramebufferComplete (rt->id))
+	{
+		rlFramebufferAttach (rt->id, old, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER, 0);
+		rlUnloadTexture (id);
+		return FALSE;
+	}
+	unload_renderbuffer (old);
+	rt->depth.id = id;
+	return TRUE;
+}
+
+/* (Re)creates a processor's scene image at @w x @h (half float first),
+ * with a depth texture when @depth. */
 static PostTargets *
 ensure_post_targets (LrgWorld3DRenderer *self,
                      LrgPostProcessor   *processor,
                      gint                w,
-                     gint                h)
+                     gint                h,
+                     gboolean            depth)
 {
 	PostTargets *t = (PostTargets *) g_object_get_qdata (G_OBJECT (processor), post_targets_quark ());
 
@@ -3273,7 +3317,7 @@ ensure_post_targets (LrgWorld3DRenderer *self,
 		g_object_weak_ref (G_OBJECT (processor), post_owner_gone, self);
 		self->post_owners = g_slist_prepend (self->post_owners, processor);
 	}
-	if (t->scene.id != 0 && t->width == w && t->height == h)
+	if (t->scene.id != 0 && t->width == w && t->height == h && (t->depth || !depth))
 		return t;
 
 	/* Creating a render texture binds framebuffers: flush first */
@@ -3294,6 +3338,9 @@ ensure_post_targets (LrgWorld3DRenderer *self,
 	t->height = h;
 	if (t->scene.id == 0)
 		return NULL;
+	/* one that has a depth texture keeps it: switching an effect on and
+	 * off does not rebuild the target every time */
+	t->depth = depth && attach_depth_texture (&t->scene, w, h);
 	SetTextureFilter (t->scene.texture, TEXTURE_FILTER_BILINEAR);
 	SetTextureWrap (t->scene.texture, TEXTURE_WRAP_CLAMP);
 	return t;
@@ -3333,6 +3380,61 @@ frame_post_processor (LrgWorld3DRenderer *self)
 	return self->post;
 }
 
+/* What the depth pass draws: items that write depth when they can.  The
+ * prepass shader's alpha test keeps glass out and mostly solid blended
+ * surfaces in; of the custom items only those that ask for it. */
+static void
+depth_item (const LrgRenderItem *item,
+            LrgRenderCategory    category,
+            gpointer             user_data)
+{
+	if (item->kind == LRG_RENDER_ITEM_CUSTOM && (item->flags & LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH) == 0)
+		return;
+	replay_item (item, category, user_data);
+}
+
+/*
+ * Completes the depth of the finished scene for the effects that read it:
+ * the transparent items, which do not write depth when they are drawn,
+ * now do that alone.  The colour stays as it is.  Runs inside the 3D
+ * mode.
+ */
+static void
+render_scene_depth (LrgWorld3DRenderer   *self,
+                    LrgRenderList        *list,
+                    const LrgWorld3DView *v)
+{
+	GrlShader *shader = lrg_depth_prepass_get_shader (self->prepass);
+	Replay     r;
+
+	rlDrawRenderBatchActive ();
+	self->depth_pass = TRUE;
+	self->white_albedo = FALSE;
+	rlColorMask (FALSE, FALSE, FALSE, FALSE);
+	rlEnableDepthTest ();
+	rlEnableDepthMask ();
+	if (shader != NULL)
+	{
+		memset (&r, 0, sizeof r);
+		r.self = self;
+		r.pass = LRG_WORLD3D_RENDER_PASS_PREPASS;
+		r.mask = v->cull_mask;
+		r.casters_only = TRUE;
+		r.lit_shader = *(Shader *) grl_shader_get_handle (shader);
+		r.unlit_shader = r.lit_shader;
+		shader_set_float (r.lit_shader, "alphaCutoff", CUTOUT_ALPHA);
+		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_TRANSPARENT, depth_item, &r);
+		rlDrawRenderBatchActive ();
+		bind_lod_fade (self, r.lit_shader.id, 0.0f);
+	}
+	/* an item may have put the colour mask back */
+	rlColorMask (FALSE, FALSE, FALSE, FALSE);
+	g_signal_emit (self, signals[SIGNAL_DRAW_DEPTH], 0, v);
+	rlDrawRenderBatchActive ();
+	rlColorMask (TRUE, TRUE, TRUE, TRUE);
+	self->depth_pass = FALSE;
+}
+
 /*
  * The post chain: lrg_post_processor_process() over the scene image, the
  * result copied into the outer target.
@@ -3348,6 +3450,7 @@ apply_post (LrgWorld3DRenderer *self,
 	guint result;
 
 	rlDrawRenderBatchActive ();
+	lrg_post_processor_set_scene_depth (processor, t->depth ? t->scene.depth.id : 0, self->cur_proj, (guint) h);
 	lrg_post_processor_resize (processor, (guint) w, (guint) h);
 	result = lrg_post_processor_process (processor, t->scene.texture.id, IsWindowReady () ? GetFrameTime () : 0.0f);
 
@@ -3632,7 +3735,7 @@ render_core (LrgWorld3DRenderer   *self,
 	/* --- Where the scene goes: the post image or the target itself ----- */
 	processor = (self->gpu && !debug_view) ? frame_post_processor (self) : NULL;
 	if (processor != NULL && lrg_post_processor_get_effect_count (processor) > 0)
-		post = ensure_post_targets (self, processor, iw, ih);
+		post = ensure_post_targets (self, processor, iw, ih, lrg_post_processor_wants_depth (processor));
 	else if ((self->flags & LRG_WORLD3D_RENDER_FLAG_POST) && !self->gpu)
 		self->pass_counts[LRG_WORLD3D_RENDER_PASS_POST] = 0;
 	target = (post != NULL) ? post->scene.id : outer;
@@ -3872,6 +3975,9 @@ render_core (LrgWorld3DRenderer   *self,
 				lrg_debug_draw_draw_3d (self->debug_draw);
 			prof_end ("world3d.debug");
 		}
+
+		if (post != NULL && post->depth && lrg_post_processor_wants_depth (processor))
+			render_scene_depth (self, list, &v);
 
 		self->white_albedo = FALSE;
 		self->cur_shader = self->has_lit ? self->lit : self->flat;
@@ -4397,6 +4503,22 @@ lrg_world3d_renderer_class_init (LrgWorld3DRendererClass *klass)
 	 */
 	signals[SIGNAL_DRAW_OVERLAY] =
 		g_signal_new ("draw-overlay", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		              G_TYPE_NONE, 1, LRG_TYPE_WORLD3D_VIEW | G_SIGNAL_TYPE_STATIC_SCOPE);
+
+	/**
+	 * LrgWorld3DRenderer::draw-depth:
+	 * @self: the renderer
+	 * @view: (type LrgWorld3DView): the view being drawn
+	 *
+	 * Emitted at the end of the 3D pass when an effect of the post chain
+	 * reads the frame's depth (#LrgDepthOfField): colour writes are off
+	 * and depth writes on.  Handlers draw again what they drew in
+	 * #LrgWorld3DRenderer::draw-overlay without writing depth and that the
+	 * effect should take for a surface, for example with
+	 * lrg_water_surface_draw_depth().  GPU renders only.
+	 */
+	signals[SIGNAL_DRAW_DEPTH] =
+		g_signal_new ("draw-depth", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 		              G_TYPE_NONE, 1, LRG_TYPE_WORLD3D_VIEW | G_SIGNAL_TYPE_STATIC_SCOPE);
 }
 
@@ -5344,6 +5466,13 @@ lrg_world3d_renderer_set_frame_capture (LrgWorld3DRenderer *self,
 	g_set_object (&self->capture, capture);
 	if (self->capture != NULL)
 		lrg_frame_capture_set_replay_func (self->capture, renderer_replay, self);
+}
+
+gboolean
+lrg_world3d_renderer_is_depth_pass (LrgWorld3DRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), FALSE);
+	return self->depth_pass;
 }
 
 LrgFrameCapture *

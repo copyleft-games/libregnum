@@ -1326,4 +1326,18 @@ void lrg_world3d_renderer_set_frame_capture (LrgWorld3DRenderer *self,
 LRG_AVAILABLE_IN_ALL
 LrgFrameCapture * lrg_world3d_renderer_get_frame_capture (LrgWorld3DRenderer *self);
 
+/**
+ * lrg_world3d_renderer_is_depth_pass:
+ * @self: an #LrgWorld3DRenderer
+ *
+ * Whether the renderer is completing the depth of a finished frame for an
+ * effect that reads it (#LrgDepthOfField).  The draw function of an item
+ * with %LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH asks this (the renderer is its
+ * pass data) and then writes its depth and no colour.
+ *
+ * Returns: %TRUE inside that pass
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_world3d_renderer_is_depth_pass (LrgWorld3DRenderer *self);
+
 G_END_DECLS

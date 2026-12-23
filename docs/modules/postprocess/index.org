@@ -82,6 +82,7 @@ Renderers that own their scene target call =lrg_post_processor_process()= instea
 | =LrgSharpen= | =sharpen= | Contrast-adaptive sharpening | After upscaling or TAA |
 | =LrgPalettize= | =palettize= | Palette, ordered dither | Retro 8-bit look |
 | =LrgBlur= | =blur= | Separable Gaussian blur | Pause menus, out-of-focus backgrounds |
+| =LrgDepthOfField= | =depth-of-field= | Camera lens blur, round or bladed highlights | Cinematics, photos, close-ups |
 
 ** Files
 :PROPERTIES:
@@ -98,4 +99,5 @@ Renderers that own their scene target call =lrg_post_processor_process()= instea
 | [[file:palettize.org]] | Palettize and dither |
 | [[file:color-lut.org]] | Colour lookup tables |
 | [[file:blur.org]] | Separable Gaussian blur |
+| [[file:depth-of-field.org]] | Depth of field of a camera lens |
 | [[file:cpu.org]] | The stack on the CPU: images in memory, headless renders |

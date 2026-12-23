@@ -177,6 +177,22 @@ luma (const guint8 *px,
 	return sum / (gfloat) ((2 * r + 1) * (2 * r + 1));
 }
 
+/* The bytes (of colour) in which two pictures differ by more than @tol. */
+static guint
+count_diff (const guint8 *a,
+            const guint8 *b,
+            gsize         n_pixels,
+            gint          tol)
+{
+	guint n = 0;
+	gsize i;
+
+	for (i = 0; i < n_pixels * 4; i++)
+		if ((i & 3) != 3 && ABS ((gint) a[i] - (gint) b[i]) > tol)
+			n++;
+	return n;
+}
+
 /* ==========================================================================
  * Translucency
  * ========================================================================== */
@@ -387,6 +403,700 @@ test_translucency_state (void)
 }
 
 /* ==========================================================================
+ * Water
+ * ========================================================================== */
+
+static void
+test_water_options (void)
+{
+	g_autoptr(LrgWaterSurface)   w = lrg_water_surface_new ();
+	g_autoptr(LrgWaterComponent) wc = lrg_water_component_new ();
+	g_autoptr(LrgEnvironment)    env = lrg_environment_new ();
+	gfloat                       a, b, c;
+	gboolean                     marched;
+
+	/* everything is off in a new surface */
+	g_assert_cmpuint (lrg_water_surface_get_n_extra_waves (w), ==, 0);
+	g_assert_null (lrg_water_surface_get_environment (w));
+	g_assert_cmpfloat (lrg_water_surface_get_environment_reflection (w), ==, 0.0f);
+	g_assert_cmpfloat (lrg_water_surface_get_roughness (w), ==, 0.0f);
+	lrg_water_surface_get_ripples (w, &a, NULL, NULL);
+	g_assert_cmpfloat (a, ==, 0.0f);
+	lrg_water_surface_get_absorption (w, &a, &b, &c);
+	g_assert_cmpfloat (a + b + c, ==, 0.0f);
+	g_assert_cmpint (lrg_water_surface_get_reflection (w), ==, LRG_WATER_REFLECTION_SIMPLE);
+	g_assert_false (lrg_water_surface_has_scene_depth (w));
+
+	/* values are cleaned */
+	lrg_water_surface_set_environment (w, env);
+	g_assert_true (lrg_water_surface_get_environment (w) == env);
+	lrg_water_surface_set_environment_reflection (w, 3.0f);
+	g_assert_cmpfloat (lrg_water_surface_get_environment_reflection (w), ==, 1.0f);
+	lrg_water_surface_set_roughness (w, NAN);
+	g_assert_cmpfloat (lrg_water_surface_get_roughness (w), ==, 0.0f);
+	lrg_water_surface_set_ripples (w, 0.5f, -1.0f, 2.0f);
+	lrg_water_surface_get_ripples (w, &a, &b, &c);
+	g_assert_cmpfloat (a, ==, 0.5f);
+	g_assert_cmpfloat (b, ==, 4.0f);   /* a bad size keeps the old one */
+	g_assert_cmpfloat (c, ==, 2.0f);
+	lrg_water_surface_set_absorption (w, -1.0f, 0.5f, 0.25f);
+	lrg_water_surface_get_absorption (w, &a, &b, &c);
+	g_assert_cmpfloat (a, ==, 0.0f);
+	g_assert_cmpfloat (b, ==, 0.5f);
+
+	/* nothing draws without a window, and nothing crashes */
+	if (!gpu_ready)
+	{
+		g_assert_true (lrg_water_surface_add_grid (w, 0, 0, 1, 1, 0, 1, 1, NULL, NULL, NULL));
+		g_assert_false (lrg_water_surface_draw_depth (w, 0.0f));
+	}
+
+	/* the component's properties are the surface's */
+	g_object_set (wc, "environment-reflection", 0.75f, "roughness", 0.1f, "ripple-strength", 0.2f, "ripple-size", 6.0f,
+	              "ripple-speed", 0.5f, "absorption-g", 0.3f, "marched-reflection", TRUE, NULL);
+	g_assert_cmpfloat (lrg_water_surface_get_environment_reflection (lrg_water_component_get_surface (wc)), ==, 0.75f);
+	lrg_water_surface_get_ripples (lrg_water_component_get_surface (wc), &a, &b, &c);
+	g_assert_cmpfloat (a, ==, 0.2f);
+	g_assert_cmpfloat (b, ==, 6.0f);
+	g_assert_cmpfloat (c, ==, 0.5f);
+	g_object_get (wc, "absorption-g", &a, "absorption-r", &b, "marched-reflection", &marched, NULL);
+	g_assert_cmpfloat (a, ==, 0.3f);
+	g_assert_cmpfloat (b, ==, 0.0f);
+	g_assert_true (marched);
+	/* and a rebuild keeps them */
+	g_assert_true (lrg_water_component_rebuild (wc));
+	g_assert_cmpfloat (lrg_water_surface_get_roughness (lrg_water_component_get_surface (wc)), ==, 0.1f);
+}
+
+static void
+test_water_extra_waves (void)
+{
+	g_autoptr(LrgWaterSurface) w = lrg_water_surface_new ();
+	g_autoptr(LrgWaterSurface) again = lrg_water_surface_new ();
+	g_autoptr(LrgWaterSurface) shifted = lrg_water_surface_new ();
+	LrgWaterWave               waves[LRG_WATER_SURFACE_MAX_EXTRA_WAVES + 5];
+	LrgWaterWave               got;
+	gfloat                     before[3], off[3], n[3], base;
+	guint                      i;
+
+	base = lrg_water_surface_get_max_height (w);
+	lrg_water_surface_evaluate (w, 2.0f, 3.0f, 1.0f, before, NULL);
+	for (i = 0; i < G_N_ELEMENTS (waves); i++)
+	{
+		waves[i].direction[0] = 0.0f;
+		waves[i].direction[1] = 2.0f;
+		waves[i].amplitude = 0.01f;
+		waves[i].wavelength = 1.0f + (gfloat) i;
+		waves[i].speed = 1.0f;
+		waves[i].steepness = 0.5f;
+	}
+	/* as many as fit, cleaned like the others, on top of the first four */
+	lrg_water_surface_set_extra_waves (w, waves, G_N_ELEMENTS (waves));
+	g_assert_cmpuint (lrg_water_surface_get_n_extra_waves (w), ==, LRG_WATER_SURFACE_MAX_EXTRA_WAVES);
+	g_assert_cmpuint (lrg_water_surface_get_wave_count (w), ==, 3);
+	g_assert_true (lrg_water_surface_get_extra_wave (w, 1, &got));
+	g_assert_cmpfloat (got.direction[1], ==, 1.0f);
+	g_assert_false (lrg_water_surface_get_extra_wave (w, LRG_WATER_SURFACE_MAX_EXTRA_WAVES, &got));
+	g_assert_cmpfloat_with_epsilon (lrg_water_surface_get_max_height (w), base + 0.28f, 1e-4f);
+	lrg_water_surface_evaluate (w, 2.0f, 3.0f, 1.0f, off, NULL);
+	g_assert_cmpfloat (fabsf (off[1] - before[1]), >, 1e-4f);
+
+	/* none again is the old surface exactly */
+	lrg_water_surface_set_extra_waves (w, NULL, 0);
+	lrg_water_surface_evaluate (w, 2.0f, 3.0f, 1.0f, off, NULL);
+	g_assert_cmpfloat (off[0], ==, before[0]);
+	g_assert_cmpfloat (off[1], ==, before[1]);
+
+	/* a generated sea: its height, its speeds, and the same twice */
+	lrg_water_surface_generate_waves (w, 5, 20, 1.0f, 0.0f, 0.5f, 0.5f, 8.0f, 0.4f, 0.7f);
+	lrg_water_surface_generate_waves (again, 5, 20, 1.0f, 0.0f, 0.5f, 0.5f, 8.0f, 0.4f, 0.7f);
+	lrg_water_surface_generate_waves (shifted, 5, 20, 1.0f, 0.0f, 0.5f, 0.5f, 8.0f, 0.4f, 0.7f);
+	lrg_water_surface_set_origin (shifted, 500.0, -300.0);
+	g_assert_cmpuint (lrg_water_surface_get_wave_count (w), ==, 4);
+	g_assert_cmpuint (lrg_water_surface_get_n_extra_waves (w), ==, 16);
+	g_assert_cmpfloat_with_epsilon (lrg_water_surface_get_max_height (w), 0.4f, 1e-4f);
+	for (i = 0; i < 16; i++)
+	{
+		g_assert_true (lrg_water_surface_get_extra_wave (w, i, &got));
+		g_assert_cmpfloat (got.wavelength, >=, 0.499f);
+		g_assert_cmpfloat (got.wavelength, <=, 8.001f);
+		g_assert_cmpfloat_with_epsilon (got.speed, sqrtf (9.81f * got.wavelength / (gfloat) (2.0 * G_PI)), 1e-4f);
+		g_assert_cmpfloat (got.direction[0], >, -0.01f);   /* within 90 degrees of the wind */
+	}
+	for (i = 0; i < 40; i++)
+	{
+		gfloat x = (gfloat) i * 0.7f, z = (gfloat) i * -0.4f, other[3], on[3];
+
+		lrg_water_surface_evaluate (w, x, z, 2.0f, off, n);
+		lrg_water_surface_evaluate (again, x, z, 2.0f, other, on);
+		g_assert_cmpfloat (off[1], ==, other[1]);
+		g_assert_cmpfloat (fabsf (off[1]), <=, 0.4001f);
+		g_assert_cmpfloat (n[1], >, 0.0f);     /* never folds over */
+		lrg_water_surface_evaluate (w, x + 500.0f, z - 300.0f, 2.0f, off, NULL);
+		lrg_water_surface_evaluate (shifted, x, z, 2.0f, other, NULL);
+		g_assert_cmpfloat_with_epsilon (off[1], other[1], 3e-3f);
+	}
+}
+
+static void
+test_water_ripple_image (void)
+{
+	g_autoptr(GrlImage) image = lrg_water_surface_new_ripple_image (64, 3);
+	g_autoptr(GrlImage) same = lrg_water_surface_new_ripple_image (64, 3);
+	g_autoptr(GrlImage) other = lrg_water_surface_new_ripple_image (64, 4);
+	const guint8       *p, *q;
+	gsize               size = 0;
+	gint                inner = 0, seam = 0, i, k;
+	gdouble             mean[2] = { 0.0, 0.0 };
+
+	g_assert_cmpint (grl_image_get_width (image), ==, 64);
+	p = grl_image_get_pixels (image, &size);
+	g_assert_cmpuint (size, ==, 64 * 64 * 4);
+	g_assert_cmpmem (p, size, grl_image_get_pixels (same, NULL), size);
+	q = grl_image_get_pixels (other, NULL);
+	g_assert_cmpint (memcmp (p, q, size), !=, 0);
+
+	/* it repeats: the step over the edge is like any other step */
+	for (i = 0; i < 64; i++)
+		for (k = 0; k < 2; k++)
+		{
+			inner = MAX (inner, ABS (p[(i * 64 + 31) * 4 + k] - p[(i * 64 + 32) * 4 + k]));
+			seam = MAX (seam, ABS (p[(i * 64 + 63) * 4 + k] - p[(i * 64) * 4 + k]));
+			inner = MAX (inner, ABS (p[(31 * 64 + i) * 4 + k] - p[(32 * 64 + i) * 4 + k]));
+			seam = MAX (seam, ABS (p[(63 * 64 + i) * 4 + k] - p[i * 4 + k]));
+		}
+	g_test_message ("largest step inside %d, over the edge %d", inner, seam);
+	g_assert_cmpint (seam, >, 0);
+	g_assert_cmpint (seam, <, inner * 2 + 8);
+
+	/* slopes average to level water, and blue is half their square */
+	for (i = 0; i < 64 * 64; i++)
+	{
+		gfloat sx = (gfloat) p[i * 4] / 127.5f - 1.0f, sz = (gfloat) p[i * 4 + 1] / 127.5f - 1.0f;
+
+		mean[0] += sx;
+		mean[1] += sz;
+		g_assert_cmpfloat_with_epsilon ((gfloat) p[i * 4 + 2] / 255.0f, 0.5f * (sx * sx + sz * sz), 0.012f);
+	}
+	g_assert_cmpfloat (fabs (mean[0] / 4096.0), <, 0.02);
+	g_assert_cmpfloat (fabs (mean[1] / 4096.0), <, 0.02);
+}
+
+/* A pond: a pale bed that slopes away, a red post at the back, water
+ * through the component and an evenly coloured environment. */
+typedef struct
+{
+	LrgWorld3DRenderer *r;
+	LrgWorld3D         *world;
+	LrgCamera3D        *cam;
+	LrgEnvironment     *env;
+	LrgWaterComponent  *water;
+	GPtrArray          *lights;
+} Pond;
+
+static void
+pond_init (Pond *p)
+{
+	g_autoptr(LrgMaterial) bed = new_material (0.9f, 0.9f, 0.9f);
+	g_autoptr(LrgMaterial) post = new_material (0.9f, 0.05f, 0.05f);
+	g_autoptr(LrgEntity3D) e = lrg_entity3d_new_with_name ("water");
+	const gfloat           sky[3] = { 0.1f, 0.7f, 0.2f };
+	LrgWaterBody          *body;
+
+	/* the post glows: its front is away from the sun */
+	lrg_material_set_emission_color (post, 1.0f, 0.0f, 0.0f);
+	lrg_material_set_emission_strength (post, 0.9f);
+
+	p->lights = g_ptr_array_new_with_free_func (g_object_unref);
+	p->r = lrg_world3d_renderer_new ();
+	p->world = lrg_world3d_new ();
+	p->cam = new_camera (0.0f, 1.6f, 5.0f, 0.0f, 0.0f, 0.0f);
+	add_shape (p->world, LRG_PRIMITIVE_PLANE, bed, 0.0f, -1.5f, -2.0f, 60.0f, 1.0f, 30.0f, 0.25f);
+	add_shape (p->world, LRG_PRIMITIVE_CUBE, post, 0.0f, 0.5f, -3.0f, 1.0f, 4.0f, 0.5f, 0.0f);
+	add_light (p->world, p->lights, LRG_LIGHT3D_DIRECTIONAL, 0, 0, 0, -0.9f, -0.5f, 0.2f, 1.0f, FALSE);
+
+	p->env = lrg_environment_new ();
+	lrg_environment_set_sky_source (p->env, LRG_ENVIRONMENT_SKY_COLOR);
+	lrg_environment_set_sky_color (p->env, sky);
+	lrg_world3d_renderer_set_environment (p->r, p->env);
+	p->water = lrg_water_component_new ();
+	body = lrg_water_component_get_body (p->water);
+	lrg_water_body_set_size (body, 60.0f, 30.0f);
+	lrg_water_body_set_wave_scale (body, 0.0f);
+	lrg_entity3d_add_component (e, LRG_COMPONENT (p->water));
+	lrg_world3d_add_entity (p->world, e);
+}
+
+static void
+pond_clear (Pond *p)
+{
+	lrg_water_surface_release_gpu (lrg_water_component_get_surface (p->water));
+	lrg_world3d_renderer_release (p->r);
+	g_clear_object (&p->water);
+	g_clear_object (&p->env);
+	g_clear_object (&p->cam);
+	g_clear_object (&p->world);
+	g_clear_object (&p->r);
+	g_clear_pointer (&p->lights, g_ptr_array_unref);
+}
+
+static void
+test_water_first_frame (void)
+{
+	Pond               p;
+	g_autofree guint8 *first = NULL;
+	g_autofree guint8 *second = NULL;
+
+	SKIP_WITHOUT_GPU ();
+
+	/* the frame that creates the scene copy draws the water too, into the
+	 * target and not into the window */
+	pond_init (&p);
+	first = render_pixels (p.r, p.world, p.cam, W, H);
+	second = render_pixels (p.r, p.world, p.cam, W, H);
+	g_assert_cmpmem (first, W * H * 4, second, W * H * 4);
+	pond_clear (&p);
+}
+
+static void
+test_water_defaults (void)
+{
+	Pond               p;
+	g_autofree guint8 *plain = NULL;
+	g_autofree guint8 *used = NULL;
+	g_autofree guint8 *back = NULL;
+
+	SKIP_WITHOUT_GPU ();
+
+	/* every option on and off again leaves the picture as it was */
+	pond_init (&p);
+	plain = render_pixels (p.r, p.world, p.cam, W, H);
+	g_object_set (p.water, "environment-reflection", 1.0f, "roughness", 0.2f, "ripple-strength", 0.2f, "absorption-r",
+	              0.5f, "marched-reflection", TRUE, NULL);
+	used = render_pixels (p.r, p.world, p.cam, W, H);
+	g_assert_cmpuint (count_diff (plain, used, W * H, 8), >, W * H / 4);
+	g_assert_true (lrg_water_surface_has_scene_depth (lrg_water_component_get_surface (p.water)));
+	g_object_set (p.water, "environment-reflection", 0.0f, "roughness", 0.0f, "ripple-strength", 0.0f, "absorption-r",
+	              0.0f, "marched-reflection", FALSE, NULL);
+	back = render_pixels (p.r, p.world, p.cam, W, H);
+	g_assert_cmpmem (plain, W * H * 4, back, W * H * 4);
+	pond_clear (&p);
+}
+
+static void
+test_water_environment (void)
+{
+	Pond               p;
+	g_autofree guint8 *plain = NULL;
+	g_autofree guint8 *green = NULL;
+	const guint8      *a, *b;
+
+	SKIP_WITHOUT_GPU ();
+
+	/* far water at a grazing angle: the sky colours, then the green
+	 * environment */
+	pond_init (&p);
+	lrg_water_component_set_capture (p.water, FALSE);
+	lrg_camera3d_set_position_xyz (p.cam, 0.0f, 0.35f, 5.0f);
+	plain = render_pixels (p.r, p.world, p.cam, W, H);
+	g_object_set (p.water, "environment-reflection", 1.0f, NULL);
+	green = render_pixels (p.r, p.world, p.cam, W, H);
+	a = plain + (85 * W + 20) * 4;
+	b = green + (85 * W + 20) * 4;
+	g_test_message ("far water %u,%u,%u -> %u,%u,%u", a[0], a[1], a[2], b[0], b[1], b[2]);
+	g_assert_cmpint (b[1] - b[2], >, a[1] - a[2] + 25);
+	pond_clear (&p);
+}
+
+static void
+test_water_absorption (void)
+{
+	Pond               p;
+	g_autofree guint8 *clear = NULL;
+	g_autofree guint8 *deep = NULL;
+	GrlColor           black = { 0, 0, 0, 255 };
+
+	SKIP_WITHOUT_GPU ();
+
+	/* looking down into the pond: the bed slopes, so with a black water
+	 * colour the picture darkens where it is deeper */
+	pond_init (&p);
+	lrg_water_body_set_colors (lrg_water_component_get_body (p.water), &black, &black, NULL);
+	lrg_water_component_rebuild (p.water);
+	lrg_camera3d_set_position_xyz (p.cam, 0.0f, 6.0f, 3.0f);
+	lrg_camera3d_set_target_xyz (p.cam, 0.0f, 0.0f, 2.0f);
+	g_object_set (p.water, "absorption-r", 0.0001f, "absorption-g", 0.0001f, "absorption-b", 0.0001f, NULL);
+	clear = render_pixels (p.r, p.world, p.cam, W, H);
+	g_object_set (p.water, "absorption-r", 0.6f, "absorption-g", 0.6f, "absorption-b", 0.6f, NULL);
+	deep = render_pixels (p.r, p.world, p.cam, W, H);
+	g_test_message ("clear %.1f / %.1f, absorbed %.1f / %.1f", luma (clear, W, 40, 20, 2), luma (clear, W, 40, 130, 2),
+	                luma (deep, W, 40, 20, 2), luma (deep, W, 40, 130, 2));
+	/* the bed slopes along the view, so its two ends differ only once
+	 * light is lost on the way */
+	g_assert_cmpfloat (luma (deep, W, 40, 20, 2), <, luma (clear, W, 40, 20, 2) - 10.0f);
+	g_assert_cmpfloat (luma (deep, W, 40, 130, 2), <, luma (clear, W, 40, 130, 2) - 10.0f);
+	g_assert_cmpfloat (fabsf (luma (deep, W, 40, 20, 2) - luma (deep, W, 40, 130, 2)), >,
+	                   fabsf (luma (clear, W, 40, 20, 2) - luma (clear, W, 40, 130, 2)) + 10.0f);
+	pond_clear (&p);
+}
+
+static void
+test_water_reflection (void)
+{
+	Pond               p;
+	g_autofree guint8 *with_post = NULL;
+	g_autofree guint8 *plain = NULL;
+	g_autofree guint8 *marched = NULL;
+	gfloat             band[2] = { 0.0f, 0.0f };
+	gint               y, red = 0;
+
+	SKIP_WITHOUT_GPU ();
+
+	/* the marched reflection finds the post standing in the water */
+	pond_init (&p);
+	lrg_camera3d_set_position_xyz (p.cam, 0.0f, 0.5f, 5.0f);
+	g_object_set (p.water, "environment-reflection", 1.0f, "marched-reflection", TRUE, "ripple-strength", 0.0001f, NULL);
+	with_post = render_pixels (p.r, p.world, p.cam, W, H);
+	for (y = 90; y < 110; y++)
+	{
+		const guint8 *px = with_post + (y * W + W / 2) * 4;
+		const guint8 *side = with_post + (y * W + 20) * 4;
+
+		if ((gint) px[0] - (gint) side[0] > 20)
+			red++;
+	}
+	g_test_message ("%d of 20 rows below the post are redder than the water beside it", red);
+	g_assert_cmpint (red, >, 10);
+
+	/* the plain look into the frame fades out over the outer 8 percent,
+	 * which shows as a band there; the marched one has none */
+	g_object_set (p.water, "environment-reflection", 0.0f, "marched-reflection", FALSE, NULL);
+	plain = render_pixels (p.r, p.world, p.cam, W, H);
+	g_object_set (p.water, "marched-reflection", TRUE, NULL);
+	marched = render_pixels (p.r, p.world, p.cam, W, H);
+	for (y = 80; y < 100; y++)
+	{
+		band[0] = MAX (band[0], fabsf (luma (plain, W, 2, y, 1) - luma (plain, W, 18, y, 1)));
+		band[1] = MAX (band[1], fabsf (luma (marched, W, 2, y, 1) - luma (marched, W, 18, y, 1)));
+	}
+	g_test_message ("across the side of the picture: %.1f plain, %.1f marched", band[0], band[1]);
+	g_assert_cmpfloat (band[1], <, 6.0f);
+	g_assert_cmpfloat (band[1], <, band[0] * 0.5f);
+	pond_clear (&p);
+}
+
+/* ==========================================================================
+ * Depth of field
+ * ========================================================================== */
+
+static void
+test_dof_lens (void)
+{
+	g_autoptr(LrgDepthOfField) dof = lrg_depth_of_field_new ();
+	gfloat                     f, expect, near, far;
+	guint                      blades;
+
+	g_assert_cmpint (lrg_post_effect_get_priority (LRG_POST_EFFECT (dof)), ==, LRG_DEPTH_OF_FIELD_PRIORITY);
+	g_assert_cmpstr (lrg_post_effect_get_name (LRG_POST_EFFECT (dof)), ==, "depth-of-field");
+	g_assert_true (lrg_post_effect_wants_depth (LRG_POST_EFFECT (dof)));
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (dof), FALSE);
+	g_assert_false (lrg_post_effect_wants_depth (LRG_POST_EFFECT (dof)));
+
+	/* the thin lens by hand: 50 mm at f/2 on a 24 mm sensor, focused at
+	 * 2 m, a point at 4 m, 1000 pixels tall */
+	lrg_depth_of_field_set_focus_distance (dof, 2.0f);
+	lrg_depth_of_field_set_aperture (dof, 2.0f);
+	f = 0.05f;
+	expect = 0.5f * (f / 2.0f) * (f / (2.0f - f)) * (4.0f - 2.0f) / 4.0f / 0.024f * 1000.0f;
+	far = lrg_depth_of_field_get_coc (dof, 4.0f, 2.0f * atanf (0.012f / f) * 180.0f / (gfloat) G_PI, 1000);
+	g_assert_cmpfloat_with_epsilon (far, expect, 0.01f);
+
+	/* sharp at the focus, negative in front, limited, scaled by strength */
+	g_assert_cmpfloat (lrg_depth_of_field_get_coc (dof, 2.0f, 27.0f, 1000), ==, 0.0f);
+	near = lrg_depth_of_field_get_coc (dof, 1.5f, 27.0f, 1000);
+	g_assert_cmpfloat (near, <, 0.0f);
+	lrg_depth_of_field_set_strength (dof, 0.5f);
+	g_assert_cmpfloat_with_epsilon (lrg_depth_of_field_get_coc (dof, 1.5f, 27.0f, 1000), near * 0.5f, 1e-3f);
+	lrg_depth_of_field_set_strength (dof, 100.0f);
+	lrg_depth_of_field_set_max_blur (dof, 10.8f);
+	g_assert_cmpfloat_with_epsilon (lrg_depth_of_field_get_coc (dof, 0.1f, 27.0f, 1000), -10.0f, 1e-3f);
+
+	/* the sharp range moves where the blur starts */
+	lrg_depth_of_field_set_strength (dof, 1.0f);
+	lrg_depth_of_field_set_focus_range (dof, 0.5f);
+	g_assert_cmpfloat (lrg_depth_of_field_get_coc (dof, 2.5f, 27.0f, 1000), ==, 0.0f);
+	g_assert_cmpfloat (lrg_depth_of_field_get_coc (dof, 1.5f, 27.0f, 1000), ==, 0.0f);
+	g_assert_cmpfloat (lrg_depth_of_field_get_coc (dof, 3.0f, 27.0f, 1000), >, 0.0f);
+
+	lrg_depth_of_field_set_blades (dof, 2, 0.0f, 0.0f);
+	lrg_depth_of_field_get_blades (dof, &blades, NULL, NULL);
+	g_assert_cmpuint (blades, ==, 0);
+	lrg_depth_of_field_set_blades (dof, 60, 0.0f, 0.0f);
+	lrg_depth_of_field_get_blades (dof, &blades, NULL, NULL);
+	g_assert_cmpuint (blades, ==, 16);
+
+	/* a post stack knows it by name */
+	g_assert_cmpuint (lrg_post_stack_lookup_effect_type ("depth-of-field"), ==, LRG_TYPE_DEPTH_OF_FIELD);
+}
+
+/* Three upright slabs across the picture: a near one on the left, one at
+ * the focus in the middle and white bars far behind. */
+typedef struct
+{
+	LrgWorld3DRenderer *r;
+	LrgWorld3D         *world;
+	LrgCamera3D        *cam;
+	LrgPostProcessor   *post;
+	LrgDepthOfField    *dof;
+} Shelf;
+
+static LrgMaterial *
+glow (gfloat r,
+      gfloat g,
+      gfloat b,
+      gfloat strength)
+{
+	LrgMaterial *m = new_material (0.0f, 0.0f, 0.0f);
+
+	lrg_material_set_roughness (m, 1.0f);
+	lrg_material_set_emission_color (m, r, g, b);
+	lrg_material_set_emission_strength (m, strength);
+	return m;
+}
+
+static void
+shelf_init (Shelf *s)
+{
+	g_autoptr(LrgMaterial) red = glow (1.0f, 0.0f, 0.0f, 0.8f);
+	g_autoptr(LrgMaterial) green = glow (0.0f, 1.0f, 0.0f, 0.8f);
+	g_autoptr(LrgMaterial) blue = glow (0.0f, 0.0f, 1.0f, 0.8f);
+	GrlColor               black = { 0, 0, 0, 255 };
+
+	s->r = lrg_world3d_renderer_new ();
+	s->world = lrg_world3d_new ();
+	s->cam = new_camera (0.0f, 0.0f, 4.0f, 0.0f, 0.0f, 0.0f);
+	add_shape (s->world, LRG_PRIMITIVE_CUBE, red, -0.7f, 0.0f, 2.0f, 0.5f, 3.0f, 0.02f, 0.0f);
+	add_shape (s->world, LRG_PRIMITIVE_CUBE, green, 0.45f, 0.0f, 0.0f, 0.9f, 0.9f, 0.02f, 0.0f);
+	add_shape (s->world, LRG_PRIMITIVE_CUBE, blue, 0.0f, 0.0f, -12.0f, 60.0f, 60.0f, 0.02f, 0.0f);
+	lrg_world3d_renderer_set_background (s->r, &black);
+	lrg_world3d_renderer_set_ambient (s->r, &black);
+	lrg_world3d_renderer_set_fallback_sun (s->r, FALSE);
+	s->post = lrg_post_processor_new (W, H);
+	s->dof = lrg_depth_of_field_new ();
+	lrg_post_processor_add_effect (s->post, LRG_POST_EFFECT (s->dof));
+	lrg_depth_of_field_set_focus_distance (s->dof, 4.0f);
+	lrg_depth_of_field_set_aperture (s->dof, 1.4f);
+	lrg_depth_of_field_set_strength (s->dof, 4.0f);
+	lrg_depth_of_field_set_max_blur (s->dof, 60.0f);
+	lrg_world3d_renderer_set_post_processor (s->r, s->post);
+	lrg_world3d_renderer_set_flags (s->r, LRG_WORLD3D_RENDER_FLAG_CLEAR | LRG_WORLD3D_RENDER_FLAG_POST);
+}
+
+static void
+shelf_clear (Shelf *s)
+{
+	lrg_world3d_renderer_release (s->r);
+	lrg_post_processor_release (s->post);
+	g_clear_object (&s->dof);
+	g_clear_object (&s->post);
+	g_clear_object (&s->cam);
+	g_clear_object (&s->world);
+	g_clear_object (&s->r);
+}
+
+static void
+test_dof_layers (void)
+{
+	Shelf              s;
+	g_autofree guint8 *sharp = NULL;
+	g_autofree guint8 *off = NULL;
+	g_autofree guint8 *blurred = NULL;
+	gint               x, y = H / 2, edge = 0, spread = 0, halo = 0, soft = 0;
+
+	SKIP_WITHOUT_GPU ();
+
+	shelf_init (&s);
+	/* disabled, and enabled at no strength: the chain's plain picture */
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (s.dof), FALSE);
+	sharp = render_pixels (s.r, s.world, s.cam, W, H);
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (s.dof), TRUE);
+	lrg_depth_of_field_set_strength (s.dof, 0.0f);
+	off = render_pixels (s.r, s.world, s.cam, W, H);
+	g_assert_cmpmem (sharp, W * H * 4, off, W * H * 4);
+
+	lrg_depth_of_field_set_strength (s.dof, 4.0f);
+	blurred = render_pixels (s.r, s.world, s.cam, W, H);
+
+	/* what is in focus stays as it is, up to its very edge, and leaves no
+	 * glow of its own on the blurred wall behind it */
+	for (y = 20; y < H - 20; y++)
+		for (x = W / 2; x < W; x++)
+		{
+			const guint8 *a = sharp + (y * W + x) * 4, *b = blurred + (y * W + x) * 4;
+
+			if (a[1] > 60 && a[2] < 20 && ABS ((gint) a[1] - (gint) b[1]) > 12)
+				edge++;
+			if (a[1] < 20 && a[2] > 60 && b[1] > 24)
+				halo++;
+		}
+	g_test_message ("%d pixels of the sharp slab changed, %d of the wall took its colour", edge, halo);
+	g_assert_cmpint (edge, <, 12);
+	g_assert_cmpint (halo, <, 12);
+
+	/* the near slab spreads past its outline and lets the wall show inside */
+	y = H / 2;
+	for (x = 0; x < W / 2; x++)
+	{
+		const guint8 *a = sharp + (y * W + x) * 4, *b = blurred + (y * W + x) * 4;
+
+		if (a[0] < 20 && b[0] > 24)
+			spread++;
+		if (a[0] > 60 && b[2] > 24)
+			soft++;
+	}
+	g_test_message ("near slab: %d pixels outside its outline, %d softened inside", spread, soft);
+	g_assert_cmpint (spread, >, 4);
+	g_assert_cmpint (soft, >, 2);
+	shelf_clear (&s);
+}
+
+/* The area, and the extent along two directions, of the one bright spot. */
+static void
+measure_spot (const guint8 *px,
+              gint          w,
+              gint          h,
+              gint         *area,
+              gint         *width,
+              gint         *height)
+{
+	gint x, y, x0 = w, x1 = -1, y0 = h, y1 = -1;
+
+	*area = 0;
+	for (y = 0; y < h; y++)
+		for (x = 0; x < w; x++)
+			if (px[((gsize) y * w + x) * 4] > 40)
+			{
+				(*area)++;
+				x0 = MIN (x0, x);
+				x1 = MAX (x1, x);
+				y0 = MIN (y0, y);
+				y1 = MAX (y1, y);
+			}
+	*width = x1 - x0 + 1;
+	*height = y1 - y0 + 1;
+}
+
+static void
+test_dof_bokeh (void)
+{
+	g_autoptr(LrgMaterial) lamp = NULL;
+	Shelf                  s;
+	g_autofree guint8     *point = NULL;
+	g_autofree guint8     *round = NULL;
+	g_autofree guint8     *square = NULL;
+	gint                   area, w, h, area0, area4;
+
+	SKIP_WITHOUT_GPU ();
+
+	shelf_init (&s);
+	g_clear_object (&s.world);
+	s.world = lrg_world3d_new ();
+	lamp = glow (1.0f, 1.0f, 1.0f, 60.0f);
+	add_shape (s.world, LRG_PRIMITIVE_UV_SPHERE, lamp, 0.0f, 0.0f, -12.0f, 0.3f, 0.3f, 0.3f, 0.0f);
+	lrg_post_processor_set_quality (s.post, LRG_POST_QUALITY_ULTRA);
+	lrg_depth_of_field_set_max_blur (s.dof, 128.0f);
+	lrg_depth_of_field_set_strength (s.dof, 40.0f);
+
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (s.dof), FALSE);
+	point = render_pixels (s.r, s.world, s.cam, 2 * W, 2 * H);
+	measure_spot (point, 2 * W, 2 * H, &area0, &w, &h);
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (s.dof), TRUE);
+
+	/* a small lamp out of focus is a disc as wide as it is high */
+	round = render_pixels (s.r, s.world, s.cam, 2 * W, 2 * H);
+	measure_spot (round, 2 * W, 2 * H, &area, &w, &h);
+	g_test_message ("lamp %d px, round %d px in %d x %d", area0, area, w, h);
+	g_assert_cmpint (area, >, area0 * 4);
+	g_assert_cmpint (ABS (w - h), <=, 3);
+	g_assert_cmpfloat ((gfloat) area / (gfloat) (w * h), <, 0.86f);    /* pi / 4 = 0.785 */
+	g_assert_cmpfloat ((gfloat) area / (gfloat) (w * h), >, 0.70f);
+
+	/* four blades: the square inside that disc, standing on a corner */
+	lrg_depth_of_field_set_blades (s.dof, 4, 0.0f, 0.0f);
+	square = render_pixels (s.r, s.world, s.cam, 2 * W, 2 * H);
+	measure_spot (square, 2 * W, 2 * H, &area4, &w, &h);
+	g_test_message ("four blades %d px in %d x %d", area4, w, h);
+	g_assert_cmpint (area4, <, area * 4 / 5);
+	g_assert_cmpfloat ((gfloat) area4 / (gfloat) (w * h), <, 0.68f);   /* a diamond fills half its box */
+	shelf_clear (&s);
+}
+
+/* Focus on the bed of a pond, seen from above: with the water in the
+ * depth the picture is as blurred as the surface is, without it sharp. */
+static void
+test_dof_sees_water (void)
+{
+	Pond                        p;
+	g_autoptr(LrgPostProcessor) post = NULL;
+	g_autoptr(LrgDepthOfField)  dof = NULL;
+	g_autoptr(LrgMaterial)      stripe = NULL;
+	g_autofree guint8          *sharp = NULL;
+	g_autofree guint8          *wet = NULL;
+	g_autofree guint8          *dry = NULL;
+	gint                        k;
+	guint                       wet_diff, dry_diff;
+
+	SKIP_WITHOUT_GPU ();
+
+	pond_init (&p);
+	stripe = new_material (0.02f, 0.02f, 0.02f);
+	for (k = 0; k < 9; k++)
+		add_shape (p.world, LRG_PRIMITIVE_CUBE, stripe, -2.0f + 0.5f * (gfloat) k, -2.98f, 1.0f, 0.2f, 0.02f, 8.0f, 0.0f);
+	{
+		g_autoptr(LrgMaterial) floor = new_material (0.9f, 0.9f, 0.9f);
+
+		add_shape (p.world, LRG_PRIMITIVE_PLANE, floor, 0.0f, -3.0f, 1.0f, 40.0f, 1.0f, 40.0f, 0.0f);
+	}
+	lrg_camera3d_set_position_xyz (p.cam, 0.0f, 2.0f, 2.01f);
+	lrg_camera3d_set_target_xyz (p.cam, 0.0f, 0.0f, 2.0f);
+	post = lrg_post_processor_new (W, H);
+	dof = lrg_depth_of_field_new ();
+	lrg_post_processor_add_effect (post, LRG_POST_EFFECT (dof));
+	lrg_depth_of_field_set_focus_distance (dof, 2.0f);
+	lrg_depth_of_field_set_focus_range (dof, 0.3f);
+	lrg_depth_of_field_set_aperture (dof, 1.0f);
+	lrg_depth_of_field_set_strength (dof, 8.0f);
+	lrg_world3d_renderer_set_post_processor (p.r, post);
+	lrg_world3d_renderer_set_flags (p.r, LRG_WORLD3D_RENDER_FLAG_CLEAR | LRG_WORLD3D_RENDER_FLAG_POST);
+	/* clear water with the surface in focus: what is seen through it is
+	 * part of the surface's picture and stays sharp */
+	lrg_water_body_set_optics (lrg_water_component_get_body (p.water), 1.0f, 0.0f, 0.0f, 1.0f);
+	lrg_water_component_rebuild (p.water);
+
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (dof), FALSE);
+	sharp = render_pixels (p.r, p.world, p.cam, W, H);
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (dof), TRUE);
+	wet = render_pixels (p.r, p.world, p.cam, W, H);
+	wet_diff = count_diff (sharp, wet, W * H, 10);
+
+	/* no water: the bed lies far behind the focus */
+	lrg_component_set_enabled (LRG_COMPONENT (p.water), FALSE);
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (dof), FALSE);
+	g_clear_pointer (&sharp, g_free);
+	sharp = render_pixels (p.r, p.world, p.cam, W, H);
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (dof), TRUE);
+	dry = render_pixels (p.r, p.world, p.cam, W, H);
+	dry_diff = count_diff (sharp, dry, W * H, 10);
+	g_test_message ("changed by the lens: %u with water, %u without", wet_diff, dry_diff);
+	g_assert_cmpuint (wet_diff, <, W * H / 50);
+	g_assert_cmpuint (dry_diff, >, W * H / 10);
+
+	lrg_world3d_renderer_set_post_processor (p.r, NULL);
+	lrg_post_processor_release (post);
+	pond_clear (&p);
+}
+
+/* ==========================================================================
  * Main
  * ========================================================================== */
 
@@ -418,6 +1128,18 @@ main (int   argc,
 	g_test_add_func ("/look/translucency/point", test_translucency_point);
 	g_test_add_func ("/look/translucency/spot", test_translucency_spot);
 	g_test_add_func ("/look/translucency/state", test_translucency_state);
+	g_test_add_func ("/look/water/options", test_water_options);
+	g_test_add_func ("/look/water/extra-waves", test_water_extra_waves);
+	g_test_add_func ("/look/water/ripple-image", test_water_ripple_image);
+	g_test_add_func ("/look/water/first-frame", test_water_first_frame);
+	g_test_add_func ("/look/water/defaults", test_water_defaults);
+	g_test_add_func ("/look/water/environment", test_water_environment);
+	g_test_add_func ("/look/water/absorption", test_water_absorption);
+	g_test_add_func ("/look/water/reflection", test_water_reflection);
+	g_test_add_func ("/look/dof/lens", test_dof_lens);
+	g_test_add_func ("/look/dof/layers", test_dof_layers);
+	g_test_add_func ("/look/dof/bokeh", test_dof_bokeh);
+	g_test_add_func ("/look/dof/sees-water", test_dof_sees_water);
 
 	result = g_test_run ();
 	if (gpu_ready)

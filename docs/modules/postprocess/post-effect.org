@@ -104,6 +104,18 @@ struct _LrgPostEffectClass
 
 =get_name()= is the effect's name in =lrg_post_processor_get_effect()= and, by convention, its type name in [[file:post-stack.org][.rpost]] files (register it with =lrg_post_stack_register_effect_type()=).
 
+** Effects that read the depth
+:PROPERTIES:
+:CUSTOM_ID: post-effect-depth
+:END:
+An effect that needs the depth of the picture (depth of field, motion blur, fog) implements =set_scene_depth=. =lrg_post_effect_wants_depth()= is then =TRUE= while it is enabled, and =LrgWorld3DRenderer= draws the scene into a target with a depth texture and hands it over before each =apply()=:
+
+#+begin_src C
+void (*set_scene_depth) (LrgPostEffect *self, guint depth_texture_id, const gfloat *projection, guint frame_height);
+#+end_src
+
+The texture holds window depth (0 .. 1) in the size and orientation of the picture. =projection= is the column-major matrix of the whole picture, to turn it into distances: =p[14] / (z + p[10])= with =z = 2 depth - 1=. =frame_height= is the whole picture's height, which is more than the pass' when a still is rendered in tiles. An id of 0 takes the texture back. A caller with its own renderer uses =lrg_post_effect_set_scene_depth()=, or =lrg_post_processor_set_scene_depth()= for a chain. It took one of the class' reserved pointers, so the class size is unchanged.
+
 ** The CPU path
 :PROPERTIES:
 :CUSTOM_ID: post-effect-cpu
@@ -113,7 +125,7 @@ gboolean lrg_post_effect_has_cpu   (LrgPostEffect *self);
 gboolean lrg_post_effect_apply_cpu (LrgPostEffect *self, gfloat *rgba, guint width, guint height,
                                     gfloat time);
 #+end_src
-- =has_cpu()= is =TRUE= when the class implements =apply_cpu=; every built-in effect does except screen shake and heat haze.
+- =has_cpu()= is =TRUE= when the class implements =apply_cpu=; every built-in effect does except screen shake, heat haze and depth of field.
 - =apply_cpu()= returns =FALSE= without touching the buffer when the effect is disabled or has no CPU path, as =apply()= skips a disabled effect; it does not need =initialize()=. The implementation handles the base intensity as its shader does (0 leaves the image as it is).
 - The buffer is =width= x =height= pixels of four floats, row 0 at the top, straight alpha, holding the values the shader would sample from the processor's target (display-encoded for ordinary drawing, linear for an HDR render); nothing is clamped between effects, and pixel (x, y) is the fragment at =gl_FragCoord = (x + 0.5, height - y - 0.5)=. The full convention and per-effect notes are in [[file:cpu.org][cpu.org]].
 
