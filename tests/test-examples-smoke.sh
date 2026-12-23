@@ -34,6 +34,7 @@ CASES=(
 	'cookbook|--out OUT --size 160x100 --pitfalls|cookbook-aa-shapes.png cookbook-sdf-character-bust.png cookbook-speech-bubble-layout.png cookbook-particles-glow.png'
 	'image-quality-showcase|--out OUT --size 320x160|image-quality-showcase.png'
 	'sdf-portrait|--out OUT --size 80x100 --samples 1|sdf-portrait.png'
+	'path-tracer-showcase|--out OUT --size 64x36 --samples 1 --threads 2 --extra|path-tracer-showcase.png path-tracer-showcase-noisy.png path-tracer-showcase-albedo.png path-tracer-showcase-normal.png'
 	'frame-layout-poster|--out OUT --size 480x270 --debug-boxes|frame-layout-poster.png frame-layout-poster-debug.png'
 	'game-voxel-world|--self-test --out OUT|voxel-world-report.yaml regions/r.0.0.0.rvreg voxel-knight-report.yaml'
 	'voxel-model-viewer|--self-test --out OUT|voxel-model-viewer-report.yaml knight.vox knight.qb knight.rvoxel knight.rvoxel.bin'

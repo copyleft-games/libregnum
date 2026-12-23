@@ -1,0 +1,731 @@
+/* lrg-path-tracer-world.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgPathTracer: reading an LrgWorld3D.  Mesh renderers become instances;
+ * components that show the same shape or file share one mesh.  Geometry
+ * comes from where it is without a window: the mesh made in code, the glTF
+ * file (with its materials and images) or, when only that exists, the CPU
+ * arrays of a loaded model.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-path-tracer-private.h"
+#include "../core/lrg-asset-manager.h"
+#include "../ecs/lrg-component.h"
+#include "../graphics/lrg-gltf-geometry.h"
+#include "../graphics/lrg-uv-unwrap.h"
+#include "../graphics/lrg-water-body.h"
+#include "../scene/lrg-material3d.h"
+#include "../world3d/lrg-entity3d.h"
+#include "../world3d/components/lrg-water-component.h"
+
+#include <raylib.h>
+
+/* A sphere fine enough for a close-up; the built-in one has 24 sides. */
+static LrgMeshData *
+sphere_mesh (gfloat radius)
+{
+	enum { RINGS = 64, SIDES = 128 };
+	LrgMeshData *mesh = lrg_mesh_data_new ();
+	guint        i;
+	guint        j;
+
+	lrg_mesh_data_reserve (mesh, (RINGS + 1) * (SIDES + 1), RINGS * SIDES * 2);
+	for (j = 0; j <= RINGS; j++)
+	{
+		for (i = 0; i <= SIDES; i++)
+		{
+			gfloat a = 2.0f * BAKE_PI * (gfloat)i / (gfloat)SIDES;
+			gfloat t = BAKE_PI * (gfloat)j / (gfloat)RINGS;
+			gfloat n[3];
+			gfloat uv[2];
+			guint  v;
+
+			n[0] = sinf (t) * cosf (a);
+			n[1] = cosf (t);
+			n[2] = sinf (t) * sinf (a);
+			uv[0] = (gfloat)i / (gfloat)SIDES;
+			uv[1] = (gfloat)j / (gfloat)RINGS;
+			v = lrg_mesh_data_add_vertex (mesh, n[0] * radius, n[1] * radius, n[2] * radius);
+			lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_NORMAL, v, n);
+			lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_UV, v, uv);
+		}
+	}
+	for (j = 0; j < RINGS; j++)
+	{
+		for (i = 0; i < SIDES; i++)
+		{
+			guint a = j * (SIDES + 1) + i;
+			guint b = a + SIDES + 1;
+
+			if (j > 0)
+				lrg_mesh_data_add_triangle (mesh, a, a + 1, b);
+			if (j < RINGS - 1)
+				lrg_mesh_data_add_triangle (mesh, a + 1, b + 1, b);
+		}
+	}
+	return mesh;
+}
+
+/* One submesh per glTF primitive, its slot the primitive's number. */
+static LrgMeshData *
+gltf_mesh (LrgGltfGeometry *geo)
+{
+	LrgMeshData *mesh = lrg_mesh_data_new ();
+	guint        p;
+
+	lrg_mesh_data_set_smooth (mesh, TRUE);
+	for (p = 0; p < lrg_gltf_geometry_get_primitive_count (geo); p++)
+	{
+		g_autoptr(LrgMeshData) part = NULL;
+		guint          nv = 0;
+		guint          ni = 0;
+		const gfloat  *pos = lrg_gltf_geometry_get_positions (geo, p, &nv);
+		const guint32 *idx = lrg_gltf_geometry_get_indices (geo, p, &ni);
+		const gfloat  *uv = lrg_gltf_geometry_get_texcoords (geo, p);
+		const guint8  *col = lrg_gltf_geometry_get_colors (geo, p);
+		gint           material = lrg_gltf_geometry_get_primitive_material (geo, p);
+		gfloat         m[6];
+		guint          i;
+
+		/* the submesh exists even without triangles: numbers must match
+		 * the meshes of the loaded model */
+		lrg_mesh_data_begin_submesh (mesh, lrg_gltf_geometry_get_primitive_node_name (geo, p), p);
+		if (pos == NULL || nv == 0)
+			continue;
+		part = lrg_mesh_data_new_from_triangles (pos, (gsize)nv * 3u, idx, ni, NULL);
+		if (part == NULL)
+			continue;
+		if (lrg_gltf_geometry_get_normals (geo, p) != NULL)
+			lrg_mesh_data_set_normals (part, lrg_gltf_geometry_get_normals (geo, p), (gsize)nv * 3u);
+		else
+			lrg_mesh_data_compute_normals (part, 180.0f);
+		if (uv != NULL)
+		{
+			lrg_mesh_data_set_uvs (part, uv, (gsize)nv * 2u);
+			if (material >= 0 && lrg_gltf_geometry_get_material_uv_transform (geo, (guint)material, m))
+			{
+				gfloat *e = lrg_mesh_data_edit_uvs (part);
+
+				for (i = 0; i < nv; i++)
+				{
+					gfloat u = e[i * 2u];
+					gfloat v = e[i * 2u + 1u];
+
+					e[i * 2u] = m[0] * u + m[1] * v + m[2];
+					e[i * 2u + 1u] = m[3] * u + m[4] * v + m[5];
+				}
+			}
+		}
+		if (col != NULL)
+		{
+			gfloat *e = lrg_mesh_data_edit_colors (part);
+
+			for (i = 0; i < nv; i++)
+			{
+				gfloat c[4];
+				gint   k;
+
+				for (k = 0; k < 4; k++)
+					c[k] = (gfloat)col[i * 4u + (guint)k] / 255.0f;
+				lrg_mesh_data_color_from_srgb (c, e + i * 4u);
+			}
+		}
+		lrg_mesh_data_append (mesh, part, NULL);
+	}
+	return mesh;
+}
+
+static void
+gltf_image (LrgPathTracer   *self,
+            LrgGltfGeometry *geo,
+            LrgMaterial     *material,
+            LrgMaterialSlot  slot,
+            gint             image)
+{
+	g_autoptr(GrlImage) img = NULL;
+	g_autoptr(GError)   error = NULL;
+
+	if (image < 0)
+		return;
+	img = lrg_gltf_geometry_load_image (geo, (guint)image, &error);
+	if (img == NULL)
+	{
+		g_warning ("LrgPathTracer: glTF image %d: %s", image, error != NULL ? error->message : "unreadable");
+		return;
+	}
+	lrg_path_tracer_set_material_image (self, material, slot, img);
+}
+
+/* A glTF material with its maps.  Factors are taken as the renderer takes
+ * them: base colours as display colours, emission as linear light. */
+static LrgMaterial *
+gltf_material (LrgPathTracer   *self,
+               LrgGltfGeometry *geo,
+               gint             index)
+{
+	LrgMaterial     *mat = lrg_material_new ();
+	LrgGltfAlphaMode mode;
+	gfloat           c[4];
+	gfloat           f = 0.0f;
+	gfloat           g = 0.0f;
+	gfloat           top;
+	gint             image;
+	gint             k;
+
+	if (index < 0)
+		return mat;
+	if (lrg_gltf_geometry_get_material_color (geo, (guint)index, c))
+		lrg_material_set_base_color (mat, c[0], c[1], c[2], c[3]);
+	gltf_image (self, geo, mat, LRG_MATERIAL_SLOT_ALBEDO, lrg_gltf_geometry_get_material_image (geo, (guint)index));
+	image = lrg_gltf_geometry_get_material_normal_image (geo, (guint)index, &f);
+	if (image >= 0)
+	{
+		lrg_material_set_normal_scale (mat, f);
+		gltf_image (self, geo, mat, LRG_MATERIAL_SLOT_NORMAL, image);
+	}
+	image = lrg_gltf_geometry_get_material_metallic_image (geo, (guint)index, &f, &g);
+	lrg_material_set_metallic (mat, f);
+	lrg_material_set_roughness (mat, g);
+	gltf_image (self, geo, mat, LRG_MATERIAL_SLOT_ORM, image);
+	image = lrg_gltf_geometry_get_material_emissive_image (geo, (guint)index, c);
+	top = MAX (c[0], MAX (c[1], c[2]));
+	if (top > 0.0f)
+	{
+		for (k = 0; k < 3; k++)
+			c[k] = powf (c[k] / top, 1.0f / 2.2f);
+		lrg_material_set_emission_color (mat, c[0], c[1], c[2]);
+		lrg_material_set_emission_strength (mat, powf (top, 1.0f / 2.2f));
+		gltf_image (self, geo, mat, LRG_MATERIAL_SLOT_EMISSION, image);
+	}
+	mode = lrg_gltf_geometry_get_material_alpha_mode (geo, (guint)index, &f);
+	if (mode == LRG_GLTF_ALPHA_MODE_MASK)
+	{
+		lrg_material_set_blend_mode (mat, LRG_MATERIAL_BLEND_CUTOUT);
+		lrg_material_set_alpha_cutoff (mat, f);
+	}
+	else if (mode == LRG_GLTF_ALPHA_MODE_BLEND)
+		lrg_material_set_blend_mode (mat, LRG_MATERIAL_BLEND_ALPHA);
+	lrg_material_set_double_sided (mat, lrg_gltf_geometry_get_material_double_sided (geo, (guint)index));
+	return mat;
+}
+
+/* The colour and textures of a loaded model's material. */
+static LrgMaterial *
+model_material (LrgPathTracer *self,
+                const Model   *model,
+                gint           mesh)
+{
+	static const struct
+	{
+		gint            map;
+		LrgMaterialSlot slot;
+	} maps[] = {
+		{ MATERIAL_MAP_ALBEDO, LRG_MATERIAL_SLOT_ALBEDO },
+		{ MATERIAL_MAP_NORMAL, LRG_MATERIAL_SLOT_NORMAL }
+	};
+	LrgMaterial *mat = lrg_material_new ();
+	gint         index = model->meshMaterial != NULL ? model->meshMaterial[mesh] : 0;
+	const Material *raw;
+	guint        i;
+
+	if (index < 0 || index >= model->materialCount || model->materials == NULL
+	    || model->materials[index].maps == NULL)
+		return mat;
+	raw = &model->materials[index];
+	lrg_material_set_base_color (mat, (gfloat)raw->maps[MATERIAL_MAP_ALBEDO].color.r / 255.0f,
+	                             (gfloat)raw->maps[MATERIAL_MAP_ALBEDO].color.g / 255.0f,
+	                             (gfloat)raw->maps[MATERIAL_MAP_ALBEDO].color.b / 255.0f,
+	                             (gfloat)raw->maps[MATERIAL_MAP_ALBEDO].color.a / 255.0f);
+	for (i = 0; i < G_N_ELEMENTS (maps); i++)
+	{
+		Texture2D tex = raw->maps[maps[i].map].texture;
+		Image     image;
+
+		/* a 1 x 1 texture is raylib's white default */
+		if (tex.id == 0 || tex.width <= 1 || !IsWindowReady ())
+			continue;
+		image = LoadImageFromTexture (tex);
+		if (image.data != NULL)
+		{
+			g_autoptr(GrlImage) img = NULL;
+
+			ImageFormat (&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+			img = grl_image_new_from_pixels (image.width, image.height,
+			                                 GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, image.data);
+			lrg_path_tracer_set_material_image (self, mat, maps[i].slot, img);
+			UnloadImage (image);
+		}
+	}
+	return mat;
+}
+
+/* The file of a mesh asset, or NULL. */
+static gchar *
+asset_file (LrgMeshRendererComponent *mr)
+{
+	const gchar     *asset = lrg_mesh_renderer_component_get_mesh_asset (mr);
+	LrgAssetManager *manager = lrg_mesh_renderer_component_get_asset_manager (mr);
+
+	if (asset == NULL || *asset == '\0')
+		return NULL;
+	if (manager != NULL)
+	{
+		gchar *path = lrg_asset_manager_resolve_reference (manager, asset);
+
+		if (path != NULL)
+			return path;
+	}
+	return g_file_test (asset, G_FILE_TEST_IS_REGULAR) ? g_strdup (asset) : NULL;
+}
+
+static gboolean
+is_gltf (const gchar *path)
+{
+	g_autofree gchar *low = g_ascii_strdown (path, -1);
+
+	return g_str_has_suffix (low, ".gltf") || g_str_has_suffix (low, ".glb");
+}
+
+/* The material of a component's own values, with its switches. */
+static LrgMaterial *
+scalar_material (LrgMeshRendererComponent *mr,
+                 GObject                  *effective)
+{
+	LrgMaterial *mat = LRG_IS_MATERIAL3D (effective) ? lrg_material3d_to_material (LRG_MATERIAL3D (effective))
+	                                                 : lrg_material_new ();
+	gboolean     unlit = FALSE;
+	gboolean     two_sided = FALSE;
+
+	g_object_get (mr, "unlit", &unlit, "double-sided", &two_sided, NULL);
+	if (unlit)
+		lrg_material_set_shading_model (mat, LRG_SHADING_MODEL_UNLIT);
+	if (two_sided)
+		lrg_material_set_double_sided (mat, TRUE);
+	return mat;
+}
+
+/* A name for what a mesh holds that a picture shows, equal for equal
+ * meshes. */
+static gchar *
+mesh_data_key (const LrgMeshData *mesh)
+{
+	g_autoptr(GChecksum) sum = g_checksum_new (G_CHECKSUM_SHA1);
+	const gfloat        *(*const parts[]) (const LrgMeshData *, gsize *) = {
+		lrg_mesh_data_get_positions, lrg_mesh_data_get_normals, lrg_mesh_data_get_uvs, lrg_mesh_data_get_colors
+	};
+	const guint32       *idx;
+	gsize                n = 0;
+	guint                v[2];
+	guint                i;
+
+	for (i = 0; i < G_N_ELEMENTS (parts); i++)
+	{
+		const gfloat *f = parts[i] (mesh, &n);
+
+		if (f == NULL)
+			n = 0;
+		g_checksum_update (sum, (const guchar *)&n, sizeof n);
+		if (n > 0)
+			g_checksum_update (sum, (const guchar *)f, (gssize)(n * sizeof (gfloat)));
+	}
+	idx = lrg_mesh_data_get_indices (mesh, &n);
+	g_checksum_update (sum, (const guchar *)&n, sizeof n);
+	if (idx != NULL && n > 0)
+		g_checksum_update (sum, (const guchar *)idx, (gssize)(n * sizeof (guint32)));
+	v[0] = lrg_mesh_data_get_smooth (mesh) ? 1u : 0u;
+	v[1] = lrg_mesh_data_get_n_submeshes (mesh);
+	g_checksum_update (sum, (const guchar *)v, sizeof v);
+	return g_strdup_printf ("data:%s", g_checksum_get_string (sum));
+}
+
+/*
+ * The mesh of a component: from @shared when another one showed the same,
+ * else new.  @own_materials is set when the mesh brings its materials and
+ * the component's colour only tints them.
+ */
+static guint
+component_mesh (LrgPathTracer            *self,
+                LrgMeshRendererComponent *mr,
+                GHashTable               *shared,
+                gboolean                 *own_materials)
+{
+	const LrgMeshData         *data = lrg_mesh_renderer_component_get_mesh_data (mr);
+	GrlModel                  *grl = lrg_mesh_renderer_component_get_model (mr);
+	GObject                   *material = lrg_mesh_renderer_component_get_material (mr);
+	g_autofree gchar          *file = asset_file (mr);
+	g_autoptr(LrgMeshData)     mesh = NULL;
+	g_autoptr(LrgGltfGeometry) geo = NULL;
+	const Model               *model = NULL;
+	g_autofree gchar          *key = NULL;
+	gboolean                   custom = FALSE;
+	gint                       only = -1;
+	guint                      id;
+	guint                      n;
+	guint                      i;
+
+	*own_materials = FALSE;
+	g_object_get (mr, "mesh-index", &only, NULL);
+
+	/* 1. name what it shows, to share it */
+	if (data != NULL)
+	{
+		/* its slots only matter with materials of their own, see below */
+		key = mesh_data_key (data);
+		if (!g_hash_table_contains (shared, key))
+			mesh = lrg_mesh_data_copy (data);
+	}
+	else if (file != NULL && is_gltf (file))
+	{
+		*own_materials = material == NULL;
+		key = g_strdup_printf ("file:%d:%s", only, file);
+	}
+	else if (grl != NULL && grl_model_get_handle (grl) != NULL)
+	{
+		model = (const Model *)grl_model_get_handle (grl);
+		*own_materials = material == NULL;
+		key = g_strdup_printf ("model:%d:%p", only, (gconstpointer)grl);
+	}
+	else if (lrg_mesh_renderer_component_get_mesh_asset (mr) != NULL)
+		return LRG_PATH_TRACER_INVALID_ID;
+	else
+	{
+		LrgPrimitiveType prim = lrg_mesh_renderer_component_get_primitive (mr);
+		gfloat           params[4];
+
+		_lrg_trace_primitive_params (mr, prim, params);
+		key = g_strdup_printf ("shape:%d:%.9g:%.9g:%.9g", (gint)prim, (gdouble)params[0], (gdouble)params[1],
+		                       (gdouble)params[2]);
+		if (!g_hash_table_contains (shared, key))
+		{
+			if (prim == LRG_PRIMITIVE_UV_SPHERE || prim == LRG_PRIMITIVE_ICO_SPHERE)
+				mesh = sphere_mesh (params[0]);
+			else
+			{
+				g_autoptr(LrgUvMesh) uv = lrg_uv_mesh_new_primitive (prim, params);
+
+				mesh = uv != NULL ? lrg_mesh_data_new_from_uv_mesh (uv) : NULL;
+			}
+			if (mesh == NULL)
+				return LRG_PATH_TRACER_INVALID_ID;
+		}
+	}
+
+	/* 2. materials of single meshes make it a mesh of its own */
+	custom = lrg_mesh_renderer_component_get_n_submesh_materials (mr) > 0;
+	for (i = 0; i < 64u && !custom; i++)
+		custom = lrg_mesh_renderer_component_get_slot_material (mr, i) != NULL;
+	if (!custom && key != NULL && g_hash_table_contains (shared, key))
+		return GPOINTER_TO_UINT (g_hash_table_lookup (shared, key));
+
+	/* 3. geometry of files and models */
+	if (mesh == NULL && data != NULL)
+		mesh = lrg_mesh_data_copy (data);
+	else if (mesh == NULL && file != NULL && is_gltf (file))
+	{
+		g_autoptr(GError) error = NULL;
+
+		geo = lrg_gltf_geometry_new_from_file (file, &error);
+		if (geo == NULL)
+		{
+			g_warning ("LrgPathTracer: %s: %s", file, error->message);
+			return LRG_PATH_TRACER_INVALID_ID;
+		}
+		mesh = gltf_mesh (geo);
+	}
+	else if (mesh == NULL && model != NULL)
+	{
+		g_autoptr(GError) error = NULL;
+
+		mesh = lrg_mesh_data_new_from_model (grl, &error);
+		if (mesh == NULL)
+		{
+			g_warning ("LrgPathTracer: %s", error->message);
+			return LRG_PATH_TRACER_INVALID_ID;
+		}
+	}
+	if (mesh == NULL)
+		return LRG_PATH_TRACER_INVALID_ID;
+
+	n = lrg_mesh_data_get_n_submeshes (mesh);
+	if (only >= 0 && data == NULL && (guint)only < n)
+	{
+		LrgMeshData *part = lrg_mesh_data_extract_submesh (mesh, (guint)only);
+
+		lrg_mesh_data_free (mesh);
+		mesh = part;
+	}
+
+	/* 4. every submesh in a slot of its own, then its material */
+	if (n > 0 && only < 0 && (custom || *own_materials))
+	{
+		g_autofree guint *slots = g_new0 (guint, n);
+
+		for (i = 0; i < n; i++)
+		{
+			const gchar      *name = NULL;
+			g_autofree gchar *kept = NULL;
+
+			lrg_mesh_data_get_submesh (mesh, i, &name, &slots[i], NULL, NULL);
+			kept = g_strdup (name);
+			lrg_mesh_data_set_submesh (mesh, i, kept, i);
+		}
+		id = lrg_path_tracer_add_mesh (self, mesh);
+		if (id == LRG_PATH_TRACER_INVALID_ID)
+			return id;
+		{
+			GObject               *whole = lrg_mesh_renderer_component_get_effective_material (mr);
+			g_autoptr(LrgMaterial) plain = NULL;
+			g_autoptr(GPtrArray)   mine = g_ptr_array_new_with_free_func (g_object_unref);
+			g_autofree LrgMaterial **by_part = g_new0 (LrgMaterial *, n);
+
+			if (!LRG_IS_MATERIAL (whole) && !*own_materials)
+				plain = scalar_material (mr, whole);
+			for (i = 0; i < n; i++)
+			{
+				LrgMaterial           *m = lrg_mesh_renderer_component_get_submesh_material (mr, i);
+
+				if (m == NULL)
+				{
+					/* the slots of a loaded model are its material numbers */
+					guint slot = geo != NULL ? (guint)MAX (lrg_gltf_geometry_get_primitive_material (geo, i) + 1, 0)
+					                         : slots[i];
+
+					m = lrg_mesh_renderer_component_get_slot_material (mr, slot);
+				}
+				if (m == NULL && *own_materials)
+				{
+					guint j;
+
+					/* primitives of one material share it */
+					for (j = 0; geo != NULL && j < i && m == NULL; j++)
+					{
+						if (lrg_gltf_geometry_get_primitive_material (geo, j)
+						    == lrg_gltf_geometry_get_primitive_material (geo, i))
+							m = by_part[j];
+					}
+					if (m == NULL)
+					{
+						if (geo != NULL)
+							m = gltf_material (self, geo, lrg_gltf_geometry_get_primitive_material (geo, i));
+						else
+							m = model_material (self, model, (gint)i);
+						g_ptr_array_add (mine, m);
+					}
+					by_part[i] = m;
+				}
+				lrg_path_tracer_set_mesh_material (self, id, i, m != NULL ? G_OBJECT (m)
+				                                   : LRG_IS_MATERIAL (whole) ? whole : G_OBJECT (plain));
+			}
+		}
+		/* the instance must not cover these with one material */
+		*own_materials = TRUE;
+	}
+	else
+	{
+		id = lrg_path_tracer_add_mesh (self, mesh);
+		if (id == LRG_PATH_TRACER_INVALID_ID)
+			return id;
+		if (*own_materials)
+		{
+			g_autoptr(LrgMaterial) made = NULL;
+			gint                   at = MAX (only, 0);
+
+			if (geo != NULL)
+				made = gltf_material (self, geo, lrg_gltf_geometry_get_primitive_material (geo, (guint)at));
+			else
+				made = model_material (self, model, at);
+			lrg_path_tracer_set_mesh_material (self, id, 0, G_OBJECT (made));
+		}
+	}
+	if (!custom && key != NULL)
+		g_hash_table_insert (shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
+	return id;
+}
+
+static gboolean
+is_shown (LrgComponent *component)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (component);
+
+	return entity != NULL && lrg_entity3d_is_active_in_hierarchy (entity) && lrg_component_get_enabled (component);
+}
+
+/* The first water of the world this renderer can show. */
+static void
+add_water (LrgPathTracer *self,
+           LrgWorld3D    *world)
+{
+	g_autoptr(GPtrArray) comps = lrg_world3d_get_components_of_type (world, LRG_TYPE_WATER_COMPONENT);
+	guint                i;
+
+	for (i = 0; i < comps->len; i++)
+	{
+		LrgWaterComponent *wc = g_ptr_array_index (comps, i);
+		LrgWaterBody      *body = lrg_water_component_get_body (wc);
+		g_autoptr(LrgWaterSurface)    waves = NULL;
+		g_autoptr(LrgPathTracerWater) water = NULL;
+		GrlColor           shallow;
+		GrlColor           deep;
+		GrlColor           foam;
+		gfloat             at[3];
+		gfloat             lo[3];
+		gfloat             hi[3];
+		gfloat             a[3];
+		gfloat             b[3];
+
+		if (!is_shown (LRG_COMPONENT (wc)) || body == NULL
+		    || lrg_water_body_get_shape (body) == LRG_WATER_BODY_RIVER
+		    || !lrg_water_body_get_bounds (body, lo, hi))
+			continue;
+		lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (wc)), at);
+		waves = lrg_water_surface_new ();
+		lrg_water_body_apply_to_surface (body, waves);
+		water = lrg_path_tracer_water_new (at[1] + lrg_water_body_get_level (body));
+		lrg_path_tracer_water_set_bounds (water, at[0] + lo[0], at[2] + lo[2], at[0] + hi[0], at[2] + hi[2]);
+		lrg_path_tracer_water_add_surface_waves (water, waves);
+		g_object_set (water, "time", lrg_water_component_get_time (wc), NULL);
+		lrg_water_body_get_colors (body, &shallow, &deep, &foam);
+		a[0] = (gfloat)shallow.r / 255.0f;
+		a[1] = (gfloat)shallow.g / 255.0f;
+		a[2] = (gfloat)shallow.b / 255.0f;
+		b[0] = (gfloat)deep.r / 255.0f;
+		b[1] = (gfloat)deep.g / 255.0f;
+		b[2] = (gfloat)deep.b / 255.0f;
+		lrg_path_tracer_water_set_color (water, a, 2.0f, b);
+		lrg_path_tracer_set_water (self, water);
+		return;
+	}
+}
+
+guint
+lrg_path_tracer_add_world (LrgPathTracer *self,
+                           LrgWorld3D    *world)
+{
+	g_autoptr(GHashTable) shared = NULL;
+	g_autoptr(GPtrArray)  comps = NULL;
+	g_autoptr(GPtrArray)  lights = NULL;
+	guint                 added = 0;
+	guint                 i;
+
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0);
+	g_return_val_if_fail (LRG_IS_WORLD3D (world), 0);
+
+	shared = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	comps = lrg_world3d_get_components_of_type (world, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	for (i = 0; i < comps->len; i++)
+	{
+		LrgMeshRendererComponent *mr = g_ptr_array_index (comps, i);
+		LrgEntity3D              *entity;
+		GObject                  *effective;
+		g_autoptr(LrgMaterial)    plain = NULL;
+		gboolean                  own = FALSE;
+		gfloat                    matrix[16];
+		gint                      layer;
+		guint                     mesh;
+		guint                     id;
+
+		if (!is_shown (LRG_COMPONENT (mr)))
+			continue;
+		entity = lrg_component_get_entity (LRG_COMPONENT (mr));
+		mesh = component_mesh (self, mr, shared, &own);
+		if (mesh == LRG_PATH_TRACER_INVALID_ID)
+		{
+			if (lrg_mesh_renderer_component_get_mesh_asset (mr) != NULL)
+				g_warning ("LrgPathTracer: no geometry for %s",
+				           lrg_mesh_renderer_component_get_mesh_asset (mr));
+			continue;
+		}
+		effective = lrg_mesh_renderer_component_get_effective_material (mr);
+		if (!own && !LRG_IS_MATERIAL (effective))
+		{
+			plain = scalar_material (mr, effective);
+			effective = G_OBJECT (plain);
+		}
+		lrg_entity3d_get_world_matrix (entity, matrix);
+		id = lrg_path_tracer_add_instance (self, mesh, own ? NULL : effective, matrix, NULL);
+		if (id == LRG_PATH_TRACER_INVALID_ID)
+			continue;
+		/* the component's colour tints the materials of a file */
+		if (own && lrg_mesh_renderer_component_get_mesh_data (mr) == NULL
+		    && lrg_mesh_renderer_component_get_material (mr) == NULL)
+		{
+			gfloat c[4];
+
+			lrg_mesh_renderer_component_get_color (mr, c);
+			lrg_path_tracer_set_instance_color (self, id, to_linear (c[0]), to_linear (c[1]), to_linear (c[2]));
+		}
+		if (!lrg_mesh_renderer_component_get_cast_shadows (mr))
+			lrg_path_tracer_set_instance_visibility (self, id,
+				LRG_PATH_TRACER_VISIBLE_CAMERA | LRG_PATH_TRACER_VISIBLE_INDIRECT);
+		layer = lrg_mesh_renderer_component_get_layer (mr);
+		_lrg_path_tracer_tag_instance (self, id, mr, layer >= 0 ? (guint)layer : lrg_entity3d_get_layer (entity));
+		added++;
+	}
+
+	lights = lrg_world3d_get_lights (world);
+	for (i = 0; i < lights->len; i++)
+	{
+		const LrgLight3DDesc *d = g_ptr_array_index (lights, i);
+		gfloat                radius = -1.0f;
+
+		if (d->source != NULL && G_IS_OBJECT (d->source))
+		{
+			GParamSpec *ps = g_object_class_find_property (G_OBJECT_GET_CLASS (d->source), "source-radius");
+
+			if (ps != NULL && ps->value_type == G_TYPE_FLOAT)
+				g_object_get (d->source, "source-radius", &radius, NULL);
+		}
+		lrg_path_tracer_add_light (self, d, radius);
+	}
+
+	if (lrg_world3d_get_environment (world) != NULL)
+		lrg_path_tracer_set_environment (self, lrg_world3d_get_environment (world));
+	add_water (self, world);
+	if (!_lrg_path_tracer_has_view (self) && lrg_world3d_get_active_camera (world) != NULL
+	    && LRG_IS_CAMERA3D (lrg_world3d_get_active_camera (world)))
+		lrg_path_tracer_set_camera (self, LRG_CAMERA3D (lrg_world3d_get_active_camera (world)), NULL);
+	return added;
+}
+
+guint
+lrg_path_tracer_set_world_end (LrgPathTracer *self,
+                               LrgWorld3D    *world)
+{
+	g_autoptr(GPtrArray)  comps = NULL;
+	g_autoptr(GHashTable) alive = NULL;
+	guint                 moved = 0;
+	guint                 i;
+
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0);
+	g_return_val_if_fail (LRG_IS_WORLD3D (world), 0);
+
+	/* components may be gone by now: only look up the ones that exist */
+	comps = lrg_world3d_get_components_of_type (world, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	alive = g_hash_table_new (NULL, NULL);
+	for (i = 0; i < comps->len; i++)
+		g_hash_table_add (alive, g_ptr_array_index (comps, i));
+	for (i = 0; i < lrg_path_tracer_get_n_instances (self); i++)
+	{
+		gpointer     tag = _lrg_path_tracer_get_tag (self, i);
+		LrgEntity3D *entity;
+		gfloat       matrix[16];
+
+		if (tag == NULL || !g_hash_table_contains (alive, tag))
+			continue;
+		entity = lrg_component_get_entity (LRG_COMPONENT (tag));
+		if (entity == NULL)
+			continue;
+		lrg_entity3d_get_world_matrix (entity, matrix);
+		if (_lrg_path_tracer_end_instance (self, i, matrix))
+			moved++;
+	}
+	return moved;
+}

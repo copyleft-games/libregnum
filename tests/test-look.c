@@ -203,19 +203,17 @@ test_translucency_properties (void)
 	g_autoptr(LrgMaterial) m = lrg_material_new ();
 	g_autoptr(LrgMaterial) child = NULL;
 	g_autoptr(LrgMaterial) loaded = NULL;
-	g_autoptr(GrlColor)    color = NULL;
-	g_autoptr(GrlColor)    tint = grl_color_new (255, 128, 0, 255);
 	g_autoptr(GError)      error = NULL;
 	g_autofree gchar      *data = NULL;
 	gfloat                 value = -1.0f, rgb[3];
 
 	/* the defaults, by the names other modules read */
-	g_object_get (m, "translucency", &value, "translucency-color", &color, NULL);
+	g_object_get (m, "translucency", &value, "translucency-color-r", &rgb[0],
+	              "translucency-color-g", &rgb[1], "translucency-color-b", &rgb[2], NULL);
 	g_assert_cmpfloat (value, ==, 0.0f);
-	g_assert_nonnull (color);
-	g_assert_cmpuint (color->r, ==, 255);
-	g_assert_cmpuint (color->g, ==, 255);
-	g_assert_cmpuint (color->b, ==, 255);
+	g_assert_cmpfloat (rgb[0], ==, 1.0f);
+	g_assert_cmpfloat (rgb[1], ==, 1.0f);
+	g_assert_cmpfloat (rgb[2], ==, 1.0f);
 	g_assert_false (lrg_material_is_overridden (m, "translucency"));
 
 	/* an unset value is not written, so old files stay as they are */
@@ -223,19 +221,22 @@ test_translucency_properties (void)
 	g_assert_null (strstr (data, "translucency"));
 	g_clear_pointer (&data, g_free);
 
-	g_object_set (m, "translucency", 0.75f, "translucency-color", tint, NULL);
+	g_object_set (m, "translucency", 0.75f, "translucency-color-g", 0.5f,
+	              "translucency-color-b", 0.0f, NULL);
 	g_assert_cmpfloat (lrg_material_get_translucency (m), ==, 0.75f);
 	lrg_material_get_translucency_color (m, rgb);
 	g_assert_cmpfloat (rgb[0], ==, 1.0f);
-	g_assert_cmpfloat_with_epsilon (rgb[1], 128.0f / 255.0f, 1e-5f);
+	g_assert_cmpfloat_with_epsilon (rgb[1], 0.5f, 1e-5f);
 	g_assert_cmpfloat (rgb[2], ==, 0.0f);
 	lrg_material_set_translucency (m, 7.0f);
 	g_assert_cmpfloat (lrg_material_get_translucency (m), ==, 1.0f);
 
-	/* instances inherit it, NULL is white */
+	/* instances inherit it and override it */
 	child = lrg_material_new_instance (m);
 	g_assert_cmpfloat (lrg_material_get_translucency (child), ==, 1.0f);
-	g_object_set (child, "translucency-color", NULL, NULL);
+	lrg_material_get_translucency_color (child, rgb);
+	g_assert_cmpfloat (rgb[2], ==, 0.0f);
+	g_object_set (child, "translucency-color-b", 1.0f, NULL);
 	lrg_material_get_translucency_color (child, rgb);
 	g_assert_cmpfloat (rgb[2], ==, 1.0f);
 
@@ -247,7 +248,7 @@ test_translucency_properties (void)
 	g_assert_no_error (error);
 	g_assert_cmpfloat_with_epsilon (lrg_material_get_translucency (loaded), 0.25f, 1e-5f);
 	lrg_material_get_translucency_color (loaded, rgb);
-	g_assert_cmpfloat_with_epsilon (rgb[1], 128.0f / 255.0f, 1e-5f);
+	g_assert_cmpfloat_with_epsilon (rgb[1], 0.5f, 1e-5f);
 }
 
 /* Two sheets facing the camera with the light behind them, one with its

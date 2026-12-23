@@ -32,6 +32,7 @@
 
 #include "lrg-lightmap-baker.h"
 #include "lrg-bake-bvh.h"
+#include "lrg-trace-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-light-set.h"
 #include "../graphics/lrg-gltf-geometry.h"
@@ -46,7 +47,6 @@
 #include <graylib.h>
 #include <raylib.h>
 
-#define BAKE_PI          (3.14159265358979323846f)
 #define SKY_FACE_SIZE    (64u)
 #define BACKFACE_LIMIT   (0.1f)    /* texel rays hitting backs before it is "inside" */
 #define PROBE_BACKFACE   (0.25f)   /* probe rays hitting backs before it is invalid */
@@ -558,55 +558,6 @@ scene_free (Scene *s)
 	g_free (s);
 }
 
-/* --- small vector math --------------------------------------------------- */
-
-static inline gfloat
-dot3 (const gfloat *a,
-      const gfloat *b)
-{
-	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-static inline void
-cross3 (const gfloat *a,
-        const gfloat *b,
-        gfloat       *out)
-{
-	gfloat x = a[1] * b[2] - a[2] * b[1];
-	gfloat y = a[2] * b[0] - a[0] * b[2];
-	gfloat z = a[0] * b[1] - a[1] * b[0];
-
-	out[0] = x;
-	out[1] = y;
-	out[2] = z;
-}
-
-static inline gfloat
-normalize3 (gfloat *v)
-{
-	gfloat len = sqrtf (dot3 (v, v));
-
-	if (len > 1e-30f)
-	{
-		v[0] /= len;
-		v[1] /= len;
-		v[2] /= len;
-	}
-	return len;
-}
-
-static gfloat
-to_linear (gfloat c)
-{
-	return c > 0.0f ? powf (c, 2.2f) : 0.0f;
-}
-
-static gfloat
-luminance (const gfloat *c)
-{
-	return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
-}
-
 /* --- sky cube: our own face mapping, filled and read here only ------------ */
 
 static guint
@@ -778,79 +729,6 @@ light_from_desc (BakeLight            *l,
 /* ==========================================================================
  * Tracer
  * ========================================================================== */
-
-/* A small counter-based generator: state hashed per texel / probe. */
-typedef struct
-{
-	guint32 state;
-} Rng;
-
-static inline guint32
-hash32 (guint32 x)
-{
-	/* lowbias32 (Chris Wellons) */
-	x ^= x >> 16;
-	x *= 0x7feb352dU;
-	x ^= x >> 15;
-	x *= 0x846ca68bU;
-	x ^= x >> 16;
-	return x;
-}
-
-static inline void
-rng_seed (Rng     *r,
-          guint32  seed,
-          guint32  stream,
-          guint32  index)
-{
-	r->state = hash32 (seed * 0x9e3779b9U ^ hash32 (stream * 0x85ebca6bU ^ hash32 (index + 0x632be5abU)));
-}
-
-static inline gfloat
-rng_next (Rng *r)
-{
-	r->state = r->state * 747796405U + 2891336453U;
-	return (gfloat)(hash32 (r->state) >> 8) * (1.0f / 16777216.0f);
-}
-
-/* orthonormal basis around a unit normal (Duff et al. 2017) */
-static inline void
-onb (const gfloat *n,
-     gfloat       *t,
-     gfloat       *b)
-{
-	gfloat sign = n[2] >= 0.0f ? 1.0f : -1.0f;
-	gfloat a = -1.0f / (sign + n[2]);
-	gfloat bb = n[0] * n[1] * a;
-
-	t[0] = 1.0f + sign * n[0] * n[0] * a;
-	t[1] = sign * bb;
-	t[2] = -sign * n[0];
-	b[0] = bb;
-	b[1] = sign + n[1] * n[1] * a;
-	b[2] = -n[1];
-}
-
-/* cosine-weighted direction around @n from two uniforms */
-static inline void
-cosine_dir (const gfloat *n,
-            gfloat        u1,
-            gfloat        u2,
-            gfloat       *out)
-{
-	gfloat t[3];
-	gfloat b[3];
-	gfloat r = sqrtf (u1);
-	gfloat phi = 2.0f * BAKE_PI * u2;
-	gfloat x = r * cosf (phi);
-	gfloat y = r * sinf (phi);
-	gfloat z = sqrtf (MAX (0.0f, 1.0f - u1));
-	gint   k;
-
-	onb (n, t, b);
-	for (k = 0; k < 3; k++)
-		out[k] = t[k] * x + b[k] * y + n[k] * z;
-}
 
 /* a point offset off the surface along the geometric normal */
 static inline void
@@ -3221,10 +3099,10 @@ lrg_lightmap_baker_add_probe_volume (LrgLightmapBaker *self,
 /* --- world collection ------------------------------------------------- */
 
 /* the item parameters LrgMeshRendererComponent submits for a primitive */
-static void
-primitive_params (LrgMeshRendererComponent *mr,
-                  LrgPrimitiveType          prim,
-                  gfloat                   *params)
+void
+_lrg_trace_primitive_params (LrgMeshRendererComponent *mr,
+                             LrgPrimitiveType          prim,
+                             gfloat                   *params)
 {
 	gfloat sx = 1.0f, sy = 1.0f, sz = 1.0f, radius = 0.5f, height = 1.0f, major = 0.375f, minor = 0.125f;
 
@@ -3466,7 +3344,7 @@ mesh_renderer_geometry (LrgMeshRendererComponent *mr)
 		LrgPrimitiveType prim = lrg_mesh_renderer_component_get_primitive (mr);
 		gfloat           params[4];
 
-		primitive_params (mr, prim, params);
+		_lrg_trace_primitive_params (mr, prim, params);
 		return lrg_uv_mesh_new_primitive (prim, params);
 	}
 }

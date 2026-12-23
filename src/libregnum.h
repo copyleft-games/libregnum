@@ -1054,6 +1054,8 @@
 #include "lighting/lrg-probe-grid.h"
 #include "lighting/lrg-lightmap-baker.h"
 #include "lighting/lrg-bake-bvh.h"
+#include "lighting/lrg-path-tracer-water.h"
+#include "lighting/lrg-path-tracer.h"
 #include "lighting/lrg-environment.h"
 #include "lighting/lrg-reflection-probe.h"
 #include "lighting/lrg-volumetric-fog.h"

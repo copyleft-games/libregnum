@@ -147,6 +147,7 @@ TEST_SOURCES := \
 	test-lightmap-bake.c \
 	test-mesh-data.c \
 	test-modelling.c \
+	test-path-tracer.c \
 	test-probe-grid.c \
 	test-gltf-animation.c \
 	test-anim-graph.c \

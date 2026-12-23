@@ -111,14 +111,25 @@ typedef enum
 	P_EMISSION_STRENGTH,
 	P_ALPHA_CUTOFF,
 	P_HEIGHT_SCALE,
-	P_TRANSLUCENCY,
-	P_TRANSLUCENCY_COLOR,
 	P_BLEND,
 	P_CULL,
 	P_DEPTH_TEST,
 	P_DEPTH_WRITE,
 	P_DOUBLE_SIDED,
 	P_RENDER_QUEUE,
+	/* light transport the path tracer reads */
+	P_TRANSLUCENCY,
+	P_TRANSLUCENCY_COLOR,
+	P_TRANSMISSION,
+	P_IOR,
+	P_THIN_WALLED,
+	P_ATTENUATION_COLOR,
+	P_ATTENUATION_DISTANCE,
+	P_CLEARCOAT,
+	P_CLEARCOAT_ROUGHNESS,
+	P_SHEEN,
+	P_SHEEN_COLOR,
+	P_SHEEN_ROUGHNESS,
 	N_PARAMS
 } ParamId;
 
@@ -154,14 +165,24 @@ static const ParamInfo param_info[N_PARAMS] = {
 	{ "emission_strength",  KIND_FLOAT,  { 0.0f }, 0.0f, 1000.0f, FALSE },
 	{ "alpha_cutoff",       KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_ALPHA_CUTOFF }, 0.0f, 1.0f, FALSE },
 	{ "height_scale",       KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_HEIGHT_SCALE }, 0.0f, 1.0f, FALSE },
-	{ "translucency",       KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
-	{ "translucency_color", KIND_COLOR3, { 1.0f, 1.0f, 1.0f }, 0.0f, 1.0f, FALSE },
 	{ "blend",              KIND_ENUM,   { 0.0f }, 0.0f, 0.0f, TRUE },
 	{ "cull",               KIND_ENUM,   { 0.0f }, 0.0f, 0.0f, TRUE },
 	{ "depth_test",         KIND_BOOL,   { 1.0f }, 0.0f, 0.0f, TRUE },
 	{ "depth_write",        KIND_BOOL,   { 1.0f }, 0.0f, 0.0f, TRUE },
 	{ "double_sided",       KIND_BOOL,   { 0.0f }, 0.0f, 0.0f, TRUE },
 	{ "render_queue",       KIND_ENUM,   { 0.0f }, 0.0f, 0.0f, FALSE },
+	{ "translucency",         KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "translucency_color",   KIND_COLOR3, { 1.0f, 1.0f, 1.0f }, 0.0f, 1.0f, FALSE },
+	{ "transmission",         KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "ior",                  KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_IOR }, 1.0f, 4.0f, FALSE },
+	{ "thin_walled",          KIND_BOOL,   { 0.0f }, 0.0f, 0.0f, FALSE },
+	{ "attenuation_color",    KIND_COLOR3, { 1.0f, 1.0f, 1.0f }, 0.0f, 1.0f, FALSE },
+	{ "attenuation_distance", KIND_FLOAT,  { 0.0f }, 0.0f, 1000000.0f, FALSE },
+	{ "clearcoat",            KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "clearcoat_roughness",  KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS }, 0.0f, 1.0f, FALSE },
+	{ "sheen",                KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "sheen_color",          KIND_COLOR3, { 1.0f, 1.0f, 1.0f }, 0.0f, 1.0f, FALSE },
+	{ "sheen_roughness",      KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS }, 0.0f, 1.0f, FALSE },
 };
 
 /* The `textures:` keys, in LrgMaterialSlot order. */
@@ -280,14 +301,30 @@ enum
 	PROP_EMISSION_STRENGTH,
 	PROP_ALPHA_CUTOFF,
 	PROP_HEIGHT_SCALE,
-	PROP_TRANSLUCENCY,
-	PROP_TRANSLUCENCY_COLOR,
 	PROP_BLEND_MODE,
 	PROP_CULL_MODE,
 	PROP_DEPTH_TEST,
 	PROP_DEPTH_WRITE,
 	PROP_DOUBLE_SIDED,
 	PROP_RENDER_QUEUE,
+	PROP_TRANSLUCENCY,
+	PROP_TRANSLUCENCY_COLOR_R,
+	PROP_TRANSLUCENCY_COLOR_G,
+	PROP_TRANSLUCENCY_COLOR_B,
+	PROP_TRANSMISSION,
+	PROP_IOR,
+	PROP_THIN_WALLED,
+	PROP_ATTENUATION_COLOR_R,
+	PROP_ATTENUATION_COLOR_G,
+	PROP_ATTENUATION_COLOR_B,
+	PROP_ATTENUATION_DISTANCE,
+	PROP_CLEARCOAT,
+	PROP_CLEARCOAT_ROUGHNESS,
+	PROP_SHEEN,
+	PROP_SHEEN_COLOR_R,
+	PROP_SHEEN_COLOR_G,
+	PROP_SHEEN_COLOR_B,
+	PROP_SHEEN_ROUGHNESS,
 	N_PROPS
 };
 
@@ -314,14 +351,24 @@ static const struct { gint prop; gint count; } param_props[N_PARAMS] = {
 	{ PROP_EMISSION_STRENGTH, 1 },
 	{ PROP_ALPHA_CUTOFF, 1 },
 	{ PROP_HEIGHT_SCALE, 1 },
-	{ PROP_TRANSLUCENCY, 1 },
-	{ PROP_TRANSLUCENCY_COLOR, 1 },
 	{ PROP_BLEND_MODE, 1 },
 	{ PROP_CULL_MODE, 1 },
 	{ PROP_DEPTH_TEST, 1 },
 	{ PROP_DEPTH_WRITE, 1 },
 	{ PROP_DOUBLE_SIDED, 1 },
 	{ PROP_RENDER_QUEUE, 1 },
+	{ PROP_TRANSLUCENCY, 1 },
+	{ PROP_TRANSLUCENCY_COLOR_R, 3 },
+	{ PROP_TRANSMISSION, 1 },
+	{ PROP_IOR, 1 },
+	{ PROP_THIN_WALLED, 1 },
+	{ PROP_ATTENUATION_COLOR_R, 3 },
+	{ PROP_ATTENUATION_DISTANCE, 1 },
+	{ PROP_CLEARCOAT, 1 },
+	{ PROP_CLEARCOAT_ROUGHNESS, 1 },
+	{ PROP_SHEEN, 1 },
+	{ PROP_SHEEN_COLOR_R, 3 },
+	{ PROP_SHEEN_ROUGHNESS, 1 },
 };
 
 /* ==========================================================================
@@ -457,6 +504,20 @@ set_param_int (LrgMaterial *self,
 	gfloat v = (gfloat) value;
 
 	set_param (self, id, &v, 1);
+}
+
+/* Sets one component of a KIND_COLOR3 param and keeps the others. */
+static void
+set_color3_component (LrgMaterial *self,
+                      ParamId      id,
+                      guint        component,
+                      gfloat       value)
+{
+	gfloat v[4];
+
+	memcpy (v, param_values (self, id), sizeof v);
+	v[component] = value;
+	set_param (self, id, v, 3);
 }
 
 /* Parses a slot key ("albedo", "metallic_gloss"); -1 when unknown. */
@@ -793,21 +854,54 @@ lrg_material_get_property (GObject    *object,
 	case PROP_EMISSION_STRENGTH: g_value_set_float (value, lrg_material_get_emission_strength (self)); break;
 	case PROP_ALPHA_CUTOFF:      g_value_set_float (value, lrg_material_get_alpha_cutoff (self)); break;
 	case PROP_HEIGHT_SCALE:      g_value_set_float (value, lrg_material_get_height_scale (self)); break;
-	case PROP_TRANSLUCENCY:      g_value_set_float (value, lrg_material_get_translucency (self)); break;
-	case PROP_TRANSLUCENCY_COLOR:
-		{
-			const gfloat *c = param_values (self, P_TRANSLUCENCY_COLOR);
-
-			g_value_take_boxed (value, grl_color_new ((guint8) lrintf (c[0] * 255.0f), (guint8) lrintf (c[1] * 255.0f),
-			                                          (guint8) lrintf (c[2] * 255.0f), 255));
-		}
-		break;
 	case PROP_BLEND_MODE:        g_value_set_enum (value, lrg_material_get_blend_mode (self)); break;
 	case PROP_CULL_MODE:         g_value_set_enum (value, param_int (self, P_CULL)); break;
 	case PROP_DEPTH_TEST:        g_value_set_boolean (value, lrg_material_get_depth_test (self)); break;
 	case PROP_DEPTH_WRITE:       g_value_set_boolean (value, lrg_material_get_depth_write (self)); break;
 	case PROP_DOUBLE_SIDED:      g_value_set_boolean (value, lrg_material_get_double_sided (self)); break;
 	case PROP_RENDER_QUEUE:      g_value_set_enum (value, lrg_material_get_render_queue (self)); break;
+	case PROP_TRANSLUCENCY:
+		g_value_set_float (value, lrg_material_get_translucency (self));
+		break;
+	case PROP_TRANSLUCENCY_COLOR_R:
+	case PROP_TRANSLUCENCY_COLOR_G:
+	case PROP_TRANSLUCENCY_COLOR_B:
+		g_value_set_float (value, param_values (self, P_TRANSLUCENCY_COLOR)[prop_id - PROP_TRANSLUCENCY_COLOR_R]);
+		break;
+	case PROP_TRANSMISSION:
+		g_value_set_float (value, lrg_material_get_transmission (self));
+		break;
+	case PROP_IOR:
+		g_value_set_float (value, lrg_material_get_ior (self));
+		break;
+	case PROP_THIN_WALLED:
+		g_value_set_boolean (value, lrg_material_get_thin_walled (self));
+		break;
+	case PROP_ATTENUATION_COLOR_R:
+	case PROP_ATTENUATION_COLOR_G:
+	case PROP_ATTENUATION_COLOR_B:
+		g_value_set_float (value, param_values (self, P_ATTENUATION_COLOR)[prop_id - PROP_ATTENUATION_COLOR_R]);
+		break;
+	case PROP_ATTENUATION_DISTANCE:
+		g_value_set_float (value, lrg_material_get_attenuation_distance (self));
+		break;
+	case PROP_CLEARCOAT:
+		g_value_set_float (value, lrg_material_get_clearcoat (self));
+		break;
+	case PROP_CLEARCOAT_ROUGHNESS:
+		g_value_set_float (value, lrg_material_get_clearcoat_roughness (self));
+		break;
+	case PROP_SHEEN:
+		g_value_set_float (value, lrg_material_get_sheen (self));
+		break;
+	case PROP_SHEEN_COLOR_R:
+	case PROP_SHEEN_COLOR_G:
+	case PROP_SHEEN_COLOR_B:
+		g_value_set_float (value, param_values (self, P_SHEEN_COLOR)[prop_id - PROP_SHEEN_COLOR_R]);
+		break;
+	case PROP_SHEEN_ROUGHNESS:
+		g_value_set_float (value, lrg_material_get_sheen_roughness (self));
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -863,25 +957,54 @@ lrg_material_set_property (GObject      *object,
 		break;
 	case PROP_ALPHA_CUTOFF:  lrg_material_set_alpha_cutoff (self, g_value_get_float (value)); break;
 	case PROP_HEIGHT_SCALE:  lrg_material_set_height_scale (self, g_value_get_float (value)); break;
-	case PROP_TRANSLUCENCY:  lrg_material_set_translucency (self, g_value_get_float (value)); break;
-	case PROP_TRANSLUCENCY_COLOR:
-		{
-			const GrlColor *c = g_value_get_boxed (value);
-
-			/* NULL: the default, white */
-			if (c != NULL)
-				lrg_material_set_translucency_color (self, (gfloat) c->r / 255.0f, (gfloat) c->g / 255.0f,
-				                                     (gfloat) c->b / 255.0f);
-			else
-				lrg_material_set_translucency_color (self, 1.0f, 1.0f, 1.0f);
-		}
-		break;
 	case PROP_BLEND_MODE:    lrg_material_set_blend_mode (self, g_value_get_enum (value)); break;
 	case PROP_CULL_MODE:     lrg_material_set_cull_mode (self, g_value_get_enum (value)); break;
 	case PROP_DEPTH_TEST:    lrg_material_set_depth_test (self, g_value_get_boolean (value)); break;
 	case PROP_DEPTH_WRITE:   lrg_material_set_depth_write (self, g_value_get_boolean (value)); break;
 	case PROP_DOUBLE_SIDED:  lrg_material_set_double_sided (self, g_value_get_boolean (value)); break;
 	case PROP_RENDER_QUEUE:  lrg_material_set_render_queue (self, g_value_get_enum (value)); break;
+	case PROP_TRANSLUCENCY:
+		lrg_material_set_translucency (self, g_value_get_float (value));
+		break;
+	case PROP_TRANSLUCENCY_COLOR_R:
+	case PROP_TRANSLUCENCY_COLOR_G:
+	case PROP_TRANSLUCENCY_COLOR_B:
+		set_color3_component (self, P_TRANSLUCENCY_COLOR, prop_id - PROP_TRANSLUCENCY_COLOR_R, g_value_get_float (value));
+		break;
+	case PROP_TRANSMISSION:
+		lrg_material_set_transmission (self, g_value_get_float (value));
+		break;
+	case PROP_IOR:
+		lrg_material_set_ior (self, g_value_get_float (value));
+		break;
+	case PROP_THIN_WALLED:
+		lrg_material_set_thin_walled (self, g_value_get_boolean (value));
+		break;
+	case PROP_ATTENUATION_COLOR_R:
+	case PROP_ATTENUATION_COLOR_G:
+	case PROP_ATTENUATION_COLOR_B:
+		set_color3_component (self, P_ATTENUATION_COLOR, prop_id - PROP_ATTENUATION_COLOR_R, g_value_get_float (value));
+		break;
+	case PROP_ATTENUATION_DISTANCE:
+		lrg_material_set_attenuation_distance (self, g_value_get_float (value));
+		break;
+	case PROP_CLEARCOAT:
+		lrg_material_set_clearcoat (self, g_value_get_float (value));
+		break;
+	case PROP_CLEARCOAT_ROUGHNESS:
+		lrg_material_set_clearcoat_roughness (self, g_value_get_float (value));
+		break;
+	case PROP_SHEEN:
+		lrg_material_set_sheen (self, g_value_get_float (value));
+		break;
+	case PROP_SHEEN_COLOR_R:
+	case PROP_SHEEN_COLOR_G:
+	case PROP_SHEEN_COLOR_B:
+		set_color3_component (self, P_SHEEN_COLOR, prop_id - PROP_SHEEN_COLOR_R, g_value_get_float (value));
+		break;
+	case PROP_SHEEN_ROUGHNESS:
+		lrg_material_set_sheen_roughness (self, g_value_get_float (value));
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -1066,26 +1189,6 @@ lrg_material_class_init (LrgMaterialClass *klass)
 	                                            LRG_MATERIAL_DEFAULT_HEIGHT_SCALE);
 
 	/**
-	 * LrgMaterial:translucency:
-	 *
-	 * The share of the diffuse light that passes through the surface to
-	 * its other side instead of being reflected (0 .. 1): leaves, feathers,
-	 * paper, cloth, ears. 0, the default, is an opaque surface.
-	 */
-	properties[PROP_TRANSLUCENCY] = float_prop ("translucency", "Light passing through", 0.0f, 1.0f, 0.0f);
-
-	/**
-	 * LrgMaterial:translucency-color:
-	 *
-	 * The tint of the light that passes through (sRGB; its alpha is not
-	 * used), multiplied by the base colour. White (or %NULL when set) by
-	 * default.
-	 */
-	properties[PROP_TRANSLUCENCY_COLOR] = g_param_spec_boxed ("translucency-color", NULL,
-	                                                          "Tint of the light passing through",
-	                                                          GRL_TYPE_COLOR, rw);
-
-	/**
 	 * LrgMaterial:blend-mode:
 	 *
 	 * The effective blend mode.
@@ -1134,6 +1237,142 @@ lrg_material_class_init (LrgMaterialClass *klass)
 	properties[PROP_RENDER_QUEUE] = g_param_spec_enum ("render-queue", NULL, "Render queue",
 	                                                   LRG_TYPE_MATERIAL_RENDER_QUEUE,
 	                                                   LRG_MATERIAL_RENDER_QUEUE_AUTO, rw);
+
+	/**
+	 * LrgMaterial:translucency:
+	 *
+	 * The effective fraction of the diffuse light that crosses the surface (leaves, feathers, paper).
+	 */
+	properties[PROP_TRANSLUCENCY] = float_prop ("translucency", "Translucency", 0.0f, 1.0f,
+	                                  0.0f);
+
+	/**
+	 * LrgMaterial:translucency-color-r:
+	 *
+	 * Red of the effective tint of the light that crosses the surface.
+	 */
+	properties[PROP_TRANSLUCENCY_COLOR_R] = float_prop ("translucency-color-r", "Translucency color red", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:translucency-color-g:
+	 *
+	 * Green of the effective tint of the light that crosses the surface.
+	 */
+	properties[PROP_TRANSLUCENCY_COLOR_G] = float_prop ("translucency-color-g", "Translucency color green", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:translucency-color-b:
+	 *
+	 * Blue of the effective tint of the light that crosses the surface.
+	 */
+	properties[PROP_TRANSLUCENCY_COLOR_B] = float_prop ("translucency-color-b", "Translucency color blue", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:transmission:
+	 *
+	 * The effective fraction of the light that refracts through the surface (glass, liquids).
+	 */
+	properties[PROP_TRANSMISSION] = float_prop ("transmission", "Transmission", 0.0f, 1.0f,
+	                                  0.0f);
+
+	/**
+	 * LrgMaterial:ior:
+	 *
+	 * The effective index of refraction.
+	 */
+	properties[PROP_IOR] = float_prop ("ior", "Ior", 1.0f, 4.0f,
+	                                  LRG_MATERIAL_DEFAULT_IOR);
+
+	/**
+	 * LrgMaterial:thin-walled:
+	 *
+	 * Whether a transmissive surface is a thin sheet (a window pane, a
+	 * bubble) instead of the boundary of a solid body.
+	 */
+	properties[PROP_THIN_WALLED] = g_param_spec_boolean ("thin-walled", NULL, "Thin walled",
+	                                                     FALSE, rw);
+
+	/**
+	 * LrgMaterial:attenuation-color-r:
+	 *
+	 * Red of the effective colour white light has after the attenuation distance.
+	 */
+	properties[PROP_ATTENUATION_COLOR_R] = float_prop ("attenuation-color-r", "Attenuation color red", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:attenuation-color-g:
+	 *
+	 * Green of the effective colour white light has after the attenuation distance.
+	 */
+	properties[PROP_ATTENUATION_COLOR_G] = float_prop ("attenuation-color-g", "Attenuation color green", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:attenuation-color-b:
+	 *
+	 * Blue of the effective colour white light has after the attenuation distance.
+	 */
+	properties[PROP_ATTENUATION_COLOR_B] = float_prop ("attenuation-color-b", "Attenuation color blue", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:attenuation-distance:
+	 *
+	 * The effective distance after which light inside a refractive body has the attenuation colour; 0 = clear.
+	 */
+	properties[PROP_ATTENUATION_DISTANCE] = float_prop ("attenuation-distance", "Attenuation distance", 0.0f, 1000000.0f,
+	                                  0.0f);
+
+	/**
+	 * LrgMaterial:clearcoat:
+	 *
+	 * The effective strength of the clear coat.
+	 */
+	properties[PROP_CLEARCOAT] = float_prop ("clearcoat", "Clearcoat", 0.0f, 1.0f,
+	                                  0.0f);
+
+	/**
+	 * LrgMaterial:clearcoat-roughness:
+	 *
+	 * The effective roughness of the clear coat.
+	 */
+	properties[PROP_CLEARCOAT_ROUGHNESS] = float_prop ("clearcoat-roughness", "Clearcoat roughness", 0.0f, 1.0f,
+	                                  LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS);
+
+	/**
+	 * LrgMaterial:sheen:
+	 *
+	 * The effective strength of the sheen (cloth, felt, down).
+	 */
+	properties[PROP_SHEEN] = float_prop ("sheen", "Sheen", 0.0f, 1.0f,
+	                                  0.0f);
+
+	/**
+	 * LrgMaterial:sheen-color-r:
+	 *
+	 * Red of the effective sheen colour.
+	 */
+	properties[PROP_SHEEN_COLOR_R] = float_prop ("sheen-color-r", "Sheen color red", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:sheen-color-g:
+	 *
+	 * Green of the effective sheen colour.
+	 */
+	properties[PROP_SHEEN_COLOR_G] = float_prop ("sheen-color-g", "Sheen color green", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:sheen-color-b:
+	 *
+	 * Blue of the effective sheen colour.
+	 */
+	properties[PROP_SHEEN_COLOR_B] = float_prop ("sheen-color-b", "Sheen color blue", 0.0f, 1.0f, 1.0f);
+
+	/**
+	 * LrgMaterial:sheen-roughness:
+	 *
+	 * The effective roughness of the sheen.
+	 */
+	properties[PROP_SHEEN_ROUGHNESS] = float_prop ("sheen-roughness", "Sheen roughness", 0.0f, 1.0f,
+	                                  LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
@@ -1632,29 +1871,54 @@ FLOAT_ACCESSORS (emission_strength, P_EMISSION_STRENGTH)
 FLOAT_ACCESSORS (alpha_cutoff, P_ALPHA_CUTOFF)
 FLOAT_ACCESSORS (height_scale, P_HEIGHT_SCALE)
 FLOAT_ACCESSORS (translucency, P_TRANSLUCENCY)
+FLOAT_ACCESSORS (transmission, P_TRANSMISSION)
+FLOAT_ACCESSORS (ior, P_IOR)
+FLOAT_ACCESSORS (attenuation_distance, P_ATTENUATION_DISTANCE)
+FLOAT_ACCESSORS (clearcoat, P_CLEARCOAT)
+FLOAT_ACCESSORS (clearcoat_roughness, P_CLEARCOAT_ROUGHNESS)
+FLOAT_ACCESSORS (sheen, P_SHEEN)
+FLOAT_ACCESSORS (sheen_roughness, P_SHEEN_ROUGHNESS)
 
-void
-lrg_material_get_translucency_color (LrgMaterial *self,
-                                     gfloat      *out)
+#define COLOR3_ACCESSORS(lower, ID) \
+	void \
+	lrg_material_get_##lower (LrgMaterial *self, \
+	                          gfloat      *out) \
+	{ \
+		g_return_if_fail (LRG_IS_MATERIAL (self)); \
+		g_return_if_fail (out != NULL); \
+		memcpy (out, param_values (self, ID), 3 * sizeof (gfloat)); \
+	} \
+	void \
+	lrg_material_set_##lower (LrgMaterial *self, \
+	                          gfloat       r, \
+	                          gfloat       g, \
+	                          gfloat       b) \
+	{ \
+		gfloat v[3]; \
+		g_return_if_fail (LRG_IS_MATERIAL (self)); \
+		v[0] = r; \
+		v[1] = g; \
+		v[2] = b; \
+		set_param (self, ID, v, 3); \
+	}
+
+COLOR3_ACCESSORS (translucency_color, P_TRANSLUCENCY_COLOR)
+COLOR3_ACCESSORS (attenuation_color, P_ATTENUATION_COLOR)
+COLOR3_ACCESSORS (sheen_color, P_SHEEN_COLOR)
+
+gboolean
+lrg_material_get_thin_walled (LrgMaterial *self)
 {
-	g_return_if_fail (LRG_IS_MATERIAL (self));
-	g_return_if_fail (out != NULL);
-	memcpy (out, param_values (self, P_TRANSLUCENCY_COLOR), 3 * sizeof (gfloat));
+	g_return_val_if_fail (LRG_IS_MATERIAL (self), FALSE);
+	return param_values (self, P_THIN_WALLED)[0] != 0.0f;
 }
 
 void
-lrg_material_set_translucency_color (LrgMaterial *self,
-                                     gfloat       r,
-                                     gfloat       g,
-                                     gfloat       b)
+lrg_material_set_thin_walled (LrgMaterial *self,
+                              gboolean     thin_walled)
 {
-	gfloat v[3];
-
 	g_return_if_fail (LRG_IS_MATERIAL (self));
-	v[0] = r;
-	v[1] = g;
-	v[2] = b;
-	set_param (self, P_TRANSLUCENCY_COLOR, v, 3);
+	set_param_int (self, P_THIN_WALLED, thin_walled ? 1 : 0);
 }
 
 void
