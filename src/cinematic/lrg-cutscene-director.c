@@ -3700,6 +3700,38 @@ lrg_cutscene_director_prepare (LrgCutsceneDirector *self,
 }
 
 gboolean
+lrg_cutscene_director_update_stream (LrgCutsceneDirector  *self,
+                                     LrgLevelStream       *stream,
+                                     gfloat                margin,
+                                     gchar              ***out_load,
+                                     gchar              ***out_unload)
+{
+	g_autoptr(GArray) points = NULL;
+	LrgCameraShot     shot;
+	guint             i;
+
+	g_return_val_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self), FALSE);
+	g_return_val_if_fail (LRG_IS_LEVEL_STREAM (stream), FALSE);
+
+	points = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	/* Where the game is: the way back must not wait either */
+	if (gameplay_shot (self, &shot))
+		g_array_append_vals (points, shot.view.position, 3);
+	if (self->state != LRG_CUTSCENE_STATE_IDLE && lrg_cutscene_director_get_shot (self, &shot))
+		g_array_append_vals (points, shot.view.position, 3);
+	/* The shots that were announced and are still to come */
+	for (i = 0; is_playing (self) && i < self->next_hint; i++)
+	{
+		const Hint *h = &g_array_index (self->hints, Hint, i);
+
+		if ((gdouble) h->time > self->clock || self->state == LRG_CUTSCENE_STATE_GATHERING)
+			g_array_append_vals (points, h->position, 3);
+	}
+	return lrg_level_stream_update_points (stream, (const gfloat *) (gpointer) points->data, points->len, margin,
+	                                       out_load, out_unload);
+}
+
+gboolean
 lrg_cutscene_director_skip (LrgCutsceneDirector *self)
 {
 	g_return_val_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self), FALSE);

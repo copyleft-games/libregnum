@@ -25,6 +25,8 @@
 
 =lrg_level_stream_update()= compares the cells that contain the point (expanded by =margin=) with the set remembered from the previous call. =load= receives the ids that became wanted. =unload= receives the ids that are no longer wanted. Both are zero-terminated and may be empty. A second update at the same point returns two empty lists. The call does not read the files.
 
+=lrg_level_stream_update_points()= does the same for several points at once, for a view that is or soon will be in more than one place: a cell is wanted while any of them is in it. =lrg_cutscene_director_update_stream()= calls it with the gameplay camera, the cutscene's camera and the shots that come next.
+
 ** Async load and instances
 :PROPERTIES:
 :CUSTOM_ID: stream-load

@@ -95,6 +95,33 @@ gboolean lrg_level_stream_update (LrgLevelStream  *self,
                                   GStrv           *unload);
 
 /**
+ * lrg_level_stream_update_points:
+ * @self: a stream
+ * @points: (array length=n_floats) (nullable): x, y, z of every point
+ * @n_floats: three times the number of points
+ * @margin: how far outside a box still counts as inside
+ * @load: (out) (transfer full) (array zero-terminated=1) (optional):
+ *   cell ids that became wanted
+ * @unload: (out) (transfer full) (array zero-terminated=1) (optional):
+ *   cell ids that are no longer wanted
+ *
+ * As lrg_level_stream_update() for a view that is, or soon will be, in
+ * several places: a cell is wanted when any of the points is in it.
+ * Without a point nothing is.
+ *
+ * Returns: %TRUE
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_level_stream_update_points (LrgLevelStream  *self,
+                                         const gfloat    *points,
+                                         guint            n_floats,
+                                         gfloat           margin,
+                                         GStrv           *load,
+                                         GStrv           *unload);
+
+/**
  * lrg_level_stream_load_async:
  * @self: a stream
  * @path: (type filename): a `.rlevel` file

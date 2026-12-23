@@ -197,7 +197,16 @@ components:
 :PROPERTIES:
 :CUSTOM_ID: cutscenes-systems
 :END:
-A cut to a place that is not loaded hitches. =preload-hint= tells you where the camera will be, =preload-lead= seconds (2) before each cut; =lrg_cutscene_director_prepare()= emits all of them at once and loads the sub-sequences, for a cutscene that will come soon. Give the position to whatever streams your world.
+A cut to a place that is not loaded hitches. =preload-hint= tells you where the camera will be, =preload-lead= seconds (2) before each cut; =lrg_cutscene_director_prepare()= emits all of them at once and loads the sub-sequences, for a cutscene that will come soon. Give the position to whatever streams your world. A world in [[file:../modules/level/streaming.org][streaming cells]] needs no handler; ask the director instead of the stream, every frame, cutscene or not:
+
+#+begin_src c
+g_auto(GStrv) load = NULL, unload = NULL;
+
+lrg_cutscene_director_update_stream (director, stream, 20.0f, &load, &unload);
+/* lrg_level_stream_load_async() for the first, drop the others */
+#+end_src
+
+It wants the cells at the gameplay camera, at the cutscene's camera and at the shots of the next =preload-lead= seconds, so the way back is loaded, too.
 
 To save during a cutscene, put the calls round your own saving:
 
@@ -223,7 +232,7 @@ The director and [[file:../modules/cinematic/index.org][LrgCinematicRenderer]] e
 :CUSTOM_ID: cutscenes-limits
 :END:
 - A dolly rig whose track is an entity of the level is not moved by an anchor; the track belongs to the level.
-- Preload hints load no models, textures or levels; they tell the game where to look.
+- Preload hints and =update_stream()= load nothing themselves; they tell the game what to load, and it needs a lead long enough for its disk.
 - Depth of field, motion blur and exposure need a renderer that reads the shot.
 - With =time-scale= physics bodies slow down; sounds do not.
 - An =LrgCharacterController= is the game's to stop: ask =is_input_blocked()= or use =actor-taken=.

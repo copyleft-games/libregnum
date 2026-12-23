@@ -3013,6 +3013,41 @@ test_subsequence (void)
 	game_teardown (&g);
 }
 
+/* The cells a shot needs are asked for before the cut, and those of the
+ * game stay for the way back. */
+static void
+test_stream (void)
+{
+	Game                       g;
+	g_autoptr(LrgCutscene)     c = make_scene ();
+	g_autoptr(LrgLevelStream)  stream = lrg_level_stream_new ();
+	g_autoptr(GString)         log = g_string_new (NULL);
+	guint                      i, k;
+
+	game_setup (&g);
+	g_object_set (c, "preload-lead", 0.5f, NULL);
+	lrg_level_stream_add_cell (stream, "home", "home.rlevel", -5, -5, 0, 5, 9, 20);
+	lrg_level_stream_add_cell (stream, "one", "one.rlevel", 15, -5, 0, 25, 9, 20);
+	lrg_level_stream_add_cell (stream, "two", "two.rlevel", 35, -5, 0, 45, 9, 20);
+	for (i = 0; i < 130; i++)
+	{
+		g_auto(GStrv) load = NULL;
+		g_auto(GStrv) unload = NULL;
+
+		if (i == 2)
+			lrg_cutscene_director_play (g.director, c);
+		if (i > 0)
+			frame (&g, DT);
+		g_assert_true (lrg_cutscene_director_update_stream (g.director, stream, 0.0f, &load, &unload));
+		for (k = 0; load[k] != NULL; k++)
+			g_string_append_printf (log, "+%s@%.1f ", load[k], lrg_cutscene_director_get_time (g.director));
+		for (k = 0; unload[k] != NULL; k++)
+			g_string_append_printf (log, "-%s@%.1f ", unload[k], lrg_cutscene_director_get_time (g.director));
+	}
+	g_assert_cmpstr (log->str, ==, "+home@0.0 +one@0.0 +two@0.5 -one@1.0 -two@0.0 ");
+	game_teardown (&g);
+}
+
 /* Somebody with a "wave" of their own */
 static LrgSkeleton *
 add_waver (LrgEntity3D *e,
@@ -3250,6 +3285,26 @@ differences (Image a,
 	return n;
 }
 
+/* Where the yellow car is in the picture, or -1. */
+static gfloat
+car_column (Image image)
+{
+	const guint8 *p = image.data;
+	gdouble       sum = 0.0;
+	guint         n = 0, i;
+
+	for (i = 0; i < GW * GH; i++)
+	{
+		if (p[4 * i] > 60 && p[4 * i + 1] > 40 && p[4 * i + 2] * 3 < p[4 * i])
+		{
+			sum += i % GW;
+			n++;
+		}
+	}
+	g_test_message ("car: %u pixels", n);
+	return (n > 40) ? (gfloat) (sum / n) : -1.0f;
+}
+
 static void
 test_gpu (void)
 {
@@ -3355,6 +3410,12 @@ test_gpu (void)
 	lrg_world3d_set_paused (g.world, FALSE);
 	ball = add_body (g.world, "ball", 1.0f, 6.0f, -1.0f);
 	add_look (ball, LRG_PRIMITIVE_UV_SPHERE, 0.5f, 0.9f, 0.1f, 0.1f);
+	{
+		const gfloat roll[3] = { 3.0f, 0.0f, 0.0f };
+
+		lrg_entity3d_set_position_xyz (g.car, -2.0f, 0.5f, 1.5f);
+		lrg_rigid_body_component_set_linear_velocity (component (g.car, LRG_TYPE_RIGID_BODY_COMPONENT), roll);
+	}
 	g_object_set (c, "blend-in", 0.5f, "letterbox", 0.0f, NULL);
 	lrg_cutscene_director_play (g.director, c);
 	for (i = 0; i < 15; i++)
@@ -3368,6 +3429,9 @@ test_gpu (void)
 		frame (&g, DT);
 	moving = draw_frame (&g, renderer, target, TRUE, "8-running");
 	g_assert_cmpuint (differences (still, moving), >, 100);
+	/* the car drives through the picture, and nobody told it to stop */
+	g_assert_cmpfloat (car_column (still), >, 0.0f);
+	g_assert_cmpfloat (car_column (moving), >, car_column (still) + 15.0f);
 
 	UnloadImage (before);
 	UnloadImage (first);
@@ -3434,6 +3498,7 @@ main (int   argc,
 	g_test_add_func ("/cutscene/branch-anchor", test_branch_anchor);
 	g_test_add_func ("/cutscene/sync-choice", test_sync_choice);
 	g_test_add_func ("/cutscene/subsequence", test_subsequence);
+	g_test_add_func ("/cutscene/stream", test_stream);
 	g_test_add_func ("/cutscene/own-clips", test_own_clips);
 	g_test_add_func ("/cutscene/rig-anchor", test_rig_anchor);
 	g_test_add_func ("/cutscene/listener", test_listener);

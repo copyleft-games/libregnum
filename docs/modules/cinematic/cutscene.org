@@ -170,6 +170,7 @@ A sequence whose play mode is =loop= or =ping-pong= goes on until it is skipped 
 | =lrg_cutscene_director_register()= | makes a cutscene known to choices, dialogs, quests, scripts and other machines by name |
 | =lrg_cutscene_director_lookup()= | the cutscene registered by it |
 | =lrg_cutscene_director_prepare()= | loads its sub-sequences now and emits =LrgCutsceneDirector::preload-hint= for every shot, so that the game can load what they show |
+| =lrg_cutscene_director_update_stream()= | which cells of an =LrgLevelStream= to load and drop, with the shots to come |
 | =lrg_cutscene_director_update()= | moves the cutscene on |
 | =lrg_cutscene_director_skip()= | jumps to the end (or to the next choice, which the player still has to make) |
 | =lrg_cutscene_director_stop()= | ends the cutscene where it is and gives everything back |

@@ -34,6 +34,7 @@
 #include "../quest/lrg-quest-log.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-camera-shot.h"
+#include "../level/lrg-level-stream.h"
 #include "lrg-cutscene.h"
 
 G_BEGIN_DECLS
@@ -523,6 +524,33 @@ void lrg_cutscene_director_prepare (LrgCutsceneDirector *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_cutscene_director_update (LrgCutsceneDirector *self,
                                    gfloat               delta);
+
+/**
+ * lrg_cutscene_director_update_stream:
+ * @self: an #LrgCutsceneDirector
+ * @stream: the cells of the world
+ * @margin: how far outside a cell still counts as inside
+ * @out_load: (out) (transfer full) (array zero-terminated=1) (optional):
+ *   cell ids to load
+ * @out_unload: (out) (transfer full) (array zero-terminated=1) (optional):
+ *   cell ids to drop
+ *
+ * Updates a level stream with every place that is seen or soon will be:
+ * the gameplay camera, the cutscene's camera and the shots that begin
+ * within #LrgCutscene:preload-lead seconds.  A game calls this every frame
+ * instead of lrg_level_stream_update(), whether a cutscene plays or not.
+ * It only decides; load with lrg_level_stream_load_async().
+ *
+ * Returns: %TRUE
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_cutscene_director_update_stream (LrgCutsceneDirector  *self,
+                                              LrgLevelStream       *stream,
+                                              gfloat                margin,
+                                              gchar              ***out_load,
+                                              gchar              ***out_unload);
 
 /**
  * lrg_cutscene_director_skip:
