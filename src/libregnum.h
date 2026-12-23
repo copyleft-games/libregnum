@@ -610,6 +610,11 @@
 #include "scene/lrg-scene-serializer-yaml.h"
 #include "scene/lrg-scene-serializer-blender.h"
 
+/* Modelling module */
+#include "modelling/lrg-sdf-mesher.h"
+#include "modelling/lrg-sdf-shape.h"
+#include "modelling/lrg-mesh-field.h"
+
 /* Immediate-mode GUI toolkit */
 #include "gui/lrg-gui-types.h"
 #include "gui/lrg-gui-draw-list.h"
