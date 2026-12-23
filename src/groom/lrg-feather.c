@@ -62,6 +62,8 @@ lrg_feather_preset_get_type (void)
 static const GroomField fields[] = {
 	{ "barbs", GROOM_FIELD_UINT, F (barbs), 2, 1000, 56, 0, 0, NULL, "Barbs on each side" },
 	{ "barb-segments", GROOM_FIELD_UINT, F (barb_segments), 1, 32, 4, 0, 0, NULL, "Segments of a barb" },
+	{ "card-rows", GROOM_FIELD_UINT, F (card_rows), 1, 16, 5, 0, 0, NULL, "Quads along the feather as a card" },
+	{ "card-columns", GROOM_FIELD_UINT, F (card_columns), 1, 8, 4, 0, 0, NULL, "Quads across the feather as a card; even numbers keep the shaft on an edge" },
 	{ "width", GROOM_FIELD_FLOAT, F (width), 0.001, 2, 0.34, 0, 0, NULL, "Length of the longest barbs, as a part of the feather's length" },
 	{ "asymmetry", GROOM_FIELD_FLOAT, F (asymmetry), 0, 1, 0, 0, 0, NULL, "0 for equal vanes, towards 1 for a narrower leading vane" },
 	{ "base-taper", GROOM_FIELD_FLOAT, F (base_taper), 0.001, 1, 0.22, 0, 0, NULL, "How far from the root the vane reaches its full width" },
@@ -429,8 +431,8 @@ build_card (LrgFeather   *self,
             const gfloat *bounds)
 {
 	LrgMeshData *mesh = lrg_mesh_data_new ();
-	const guint  rows = 5;
-	const guint  columns = 4;
+	const guint  rows = CLAMP (self->card_rows, 1, 16);
+	const guint  columns = CLAMP (self->card_columns, 1, 8);
 	const gfloat white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	guint        i;
 	guint        k;
@@ -439,7 +441,7 @@ build_card (LrgFeather   *self,
 		for (k = 0; k <= columns; k++)
 		{
 			gfloat y = bounds[2] + (bounds[3] - bounds[2]) * (gfloat) i / (gfloat) rows;
-			gfloat x = k <= columns / 2 ? bounds[0] * (1.0f - 2.0f * (gfloat) k / (gfloat) columns) :
+			gfloat x = 2 * k <= columns ? bounds[0] * (1.0f - 2.0f * (gfloat) k / (gfloat) columns) :
 			           bounds[1] * (2.0f * (gfloat) k / (gfloat) columns - 1.0f);
 
 			put_vertex (mesh, gv (x, y, _lrg_feather_height (self, x, y)), _lrg_feather_normal (self, x, y), white);

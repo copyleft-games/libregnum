@@ -1999,6 +1999,53 @@ test_gpu_card_edges (void)
 	UnloadImage (image);
 }
 
+/* Far away fewer strands are drawn: the share follows the distance. */
+static void
+test_gpu_thin (void)
+{
+	const gfloat                 half[16] = { 0.1f, 0, 0, 0, 0, 0.1f, 0, 0, 0, 0, 0.1f, 0, 0, 0, 0, 1 };
+	const gfloat                 away[4] = { 2.0f, 10.0f, 20.0f, 500.0f };
+	gfloat                       share[4];
+	g_autoptr(LrgWorld3D)        world = NULL;
+	g_autoptr(LrgEntity3D)       entity = NULL;
+	g_autoptr(LrgRenderList)     list = NULL;
+	g_autoptr(LrgCamera3D)       camera = NULL;
+	g_autoptr(LrgMeshData)       patch = NULL;
+	g_autoptr(LrgGroomLayer)     layer = NULL;
+	g_autoptr(LrgGroomCoat)      coat = NULL;
+	g_autoptr(LrgGroomComponent) component = NULL;
+	guint                        i;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("needs the isolated X display (build-aux/xrun.sh)");
+		return;
+	}
+	patch = new_ground (4);
+	lrg_mesh_data_transform (patch, half);
+	layer = plain_hair ();
+	coat = grow_layer (layer, patch);
+	component = lrg_groom_component_new (coat);
+	g_object_set (component, "thin-distance", 10.0f, "card-distance", 1000.0f, "simple-distance", 1000.0f, NULL);
+	entity = lrg_entity3d_new ();
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
+	world = lrg_world3d_new ();
+	lrg_world3d_add_entity (world, entity);
+	lrg_world3d_set_frustum_culling (world, FALSE);
+	camera = lrg_camera3d_new ();
+	list = lrg_render_list_new ();
+	for (i = 0; i < 4; i++)
+	{
+		lrg_camera3d_set_position_xyz (camera, 0.0f, away[i], 0.0f);
+		lrg_world3d_collect_render (world, LRG_CAMERA (camera), list);
+		g_assert_cmpuint (lrg_render_list_get_n_items (list, LRG_RENDER_CATEGORY_CUTOUT), ==, 1);
+		share[i] = lrg_render_list_get_item (list, LRG_RENDER_CATEGORY_CUTOUT, 0)->params[3];
+	}
+	g_assert_cmpfloat (share[0], ==, 1.0f);
+	g_assert_cmpfloat_with_epsilon (share[2], 0.5f, 0.05f);
+	g_assert_cmpfloat (share[3], ==, 0.125f);
+}
+
 /* long hair on a small patch: what is culled is where the wind takes it */
 static void
 test_gpu_sway_bounds (void)
@@ -2084,6 +2131,7 @@ main (int   argc,
 	g_test_add_func ("/groom/gpu/hair", test_gpu_hair);
 	g_test_add_func ("/groom/gpu/bird", test_gpu_bird);
 	g_test_add_func ("/groom/gpu/card-edges", test_gpu_card_edges);
+	g_test_add_func ("/groom/gpu/thin", test_gpu_thin);
 	g_test_add_func ("/groom/gpu/sway-bounds", test_gpu_sway_bounds);
 
 	result = g_test_run ();

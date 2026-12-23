@@ -361,7 +361,6 @@ struct _LrgGroomGuide
 struct _LrgFeatherRow
 {
 	GObject parent_instance;
-
 	guint    count;
 	gfloat   start[3];
 	gfloat   middle[3];
@@ -387,9 +386,10 @@ struct _LrgFeatherRow
 struct _LrgFeather
 {
 	GObject parent_instance;
-
 	guint   barbs;
 	guint   barb_segments;
+	guint   card_rows;
+	guint   card_columns;
 	gfloat  width;
 	gfloat  asymmetry;
 	gfloat  base_taper;

@@ -50,6 +50,7 @@ struct _LrgGroomComponent
 	gfloat          motion;
 	gboolean        cast_shadows;
 	LrgGroomDetail  shadow_detail;
+	gfloat          thin_distance;
 	gint            layer;
 
 	gfloat          wind[3];
@@ -84,6 +85,7 @@ enum
 	PROP_MOTION_RESPONSE,
 	PROP_CAST_SHADOWS,
 	PROP_SHADOW_DETAIL,
+	PROP_THIN_DISTANCE,
 	PROP_LAYER,
 	PROP_GROOM,
 	PROP_TINT_SKIN,
@@ -256,7 +258,8 @@ local_wind (LrgGroomComponent *self,
 }
 
 /* A swaying layer, or cards: user_data is the component, params[0] and [1]
- * are the detail and the layer, params[2] is 1 for one that sways. */
+ * are the detail and the layer, params[2] is 1 for one that sways, params[3]
+ * the share of the strands that is drawn. */
 static void
 draw_layer (const LrgRenderItem *item,
             LrgRenderCategory    category,
@@ -273,6 +276,7 @@ draw_layer (const LrgRenderItem *item,
 	Shader              shader;
 	Model              *model;
 	gboolean            lit;
+	gint                left;
 	gint                i;
 
 	if (renderer == NULL || self->models[detail] == NULL || layer >= self->models[detail]->len ||
@@ -316,8 +320,18 @@ draw_layer (const LrgRenderItem *item,
 		rlSetBlendMode (RL_BLEND_CUSTOM_SEPARATE);
 	}
 	world = lrg_draw_cull_mul (world, model->transform);
+	left = 0;
 	for (i = 0; i < model->meshCount; i++)
-		DrawMesh (model->meshes[i], draw, world);
+		left += model->meshes[i].triangleCount;
+	left = (gint) ceilf ((gfloat) left * item->params[3]);
+	for (i = 0; i < model->meshCount && left > 0; i++)
+	{
+		Mesh part = model->meshes[i];
+
+		part.triangleCount = MIN (part.triangleCount, left);
+		left -= part.triangleCount;
+		DrawMesh (part, draw, world);
+	}
 	if (category == LRG_RENDER_CATEGORY_CUTOUT)
 		rlSetBlendMode (RL_BLEND_ALPHA);
 	/* shadow passes choose their own culling and set it per pass */
@@ -368,6 +382,24 @@ _lrg_groom_component_get_layer_material (LrgGroomComponent *self,
 	if (own != NULL)
 		return (LrgMaterial *) g_object_ref (own);
 	return self->coat != NULL ? lrg_groom_coat_create_material (self->coat, layer, detail) : NULL;
+}
+
+/* How many of the strands are drawn, from the nearest point of the coat. */
+static gfloat
+drawn_share (LrgGroomComponent      *self,
+             LrgRenderList          *list,
+             const LrgBoundingBox3D *box)
+{
+	gfloat eye[3], x, y, z, away;
+
+	if (!(self->thin_distance > 0.0f))
+		return 1.0f;
+	lrg_render_list_get_eye (list, eye);
+	x = eye[0] - CLAMP (eye[0], box->min.x, box->max.x);
+	y = eye[1] - CLAMP (eye[1], box->min.y, box->max.y);
+	z = eye[2] - CLAMP (eye[2], box->min.z, box->max.z);
+	away = sqrtf (x * x + y * y + z * z);
+	return away > self->thin_distance ? MAX (self->thin_distance / away, 0.125f) : 1.0f;
 }
 
 /* The items of one detail: what is seen, what casts the shadows, or both. */
@@ -422,6 +454,7 @@ collect_detail (LrgGroomComponent   *self,
 			item.params[0] = (gfloat) detail;
 			item.params[1] = (gfloat) i;
 			item.params[2] = swaying ? 1.0f : 0.0f;
+			item.params[3] = drawn_share (self, list, &item.bounds);
 		}
 		else
 		{
@@ -597,6 +630,7 @@ lrg_groom_component_get_property (GObject    *object,
 	case PROP_MOTION_RESPONSE: g_value_set_float (value, self->motion); break;
 	case PROP_CAST_SHADOWS:    g_value_set_boolean (value, self->cast_shadows); break;
 	case PROP_SHADOW_DETAIL:   g_value_set_enum (value, self->shadow_detail); break;
+	case PROP_THIN_DISTANCE:   g_value_set_float (value, self->thin_distance); break;
 	case PROP_LAYER:           g_value_set_int (value, self->layer); break;
 	case PROP_GROOM:           g_value_set_string (value, self->groom); break;
 	case PROP_TINT_SKIN:       g_value_set_boolean (value, self->tint_skin); break;
@@ -626,6 +660,7 @@ lrg_groom_component_set_property (GObject      *object,
 	case PROP_MOTION_RESPONSE: self->motion = g_value_get_float (value); break;
 	case PROP_CAST_SHADOWS:    self->cast_shadows = g_value_get_boolean (value); break;
 	case PROP_SHADOW_DETAIL:   self->shadow_detail = (LrgGroomDetail) g_value_get_enum (value); break;
+	case PROP_THIN_DISTANCE:   self->thin_distance = g_value_get_float (value); break;
 	case PROP_LAYER:           self->layer = g_value_get_int (value); break;
 	case PROP_GROOM:
 		if (!g_set_str (&self->groom, g_value_get_string (value)))
@@ -721,6 +756,20 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 */
 	properties[PROP_SHADOW_DETAIL] = g_param_spec_enum ("shadow-detail", NULL, "Detail of the shadows",
 	                                                    LRG_TYPE_GROOM_DETAIL, LRG_GROOM_DETAIL_SIMPLE, rw);
+
+	/**
+	 * LrgGroomComponent:thin-distance:
+	 *
+	 * Beyond this distance fewer and fewer strands are drawn, half of them at
+	 * twice the distance and never less than an eighth.  Their order is evenly
+	 * spread, so the coat gets thinner everywhere and nothing pops.  For grass
+	 * and leaves, whose cut-out cards are drawn one by one; best with
+	 * #LrgGroomComponent:tint-skin.  0 draws them all.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_THIN_DISTANCE] = g_param_spec_float ("thin-distance", NULL, "Where strands get fewer", 0.0f,
+	                                                     G_MAXFLOAT, 0.0f, rw);
 
 	/**
 	 * LrgGroomComponent:layer:

@@ -176,6 +176,7 @@ A skin with joints and weights gives every strand those of its root. The mesh is
 | =lrg_groom_component_set_layer_material()= | another material for a layer |
 | =cast-shadows=, =layer= | as in the mesh renderer |
 | =shadow-detail= | the detail that casts the shadows, =simple= by default: every shadow map draws the coat again |
+| =thin-distance= | beyond it fewer strands of cut-out cards are drawn, down to an eighth; 0 draws all |
 | =groom= | an =.rgroom= file: the coat is grown on the mesh of the entity when it enters the world |
 | =tint-skin= | colour the mesh like the roots of the coat then |
 
@@ -309,6 +310,7 @@ Sizes are parts of the feather's length.
 |-----------------+------------+----------------+-----------------------------------------------------------------------|
 | =barbs=         | 2 .. 1000  | 56             | Barbs on each side                                                    |
 | =barb-segments= | 1 .. 32    | 4              | Segments of a barb                                                    |
+| =card-rows=, =card-columns= | 1 .. 16, 1 .. 8 | 5, 4 | Quads along and across the feather as a card; 2 and 2 do for small leaves |
 | =width=         | 0.001 .. 2 | 0.34           | Length of the longest barbs, as a part of the feather's length        |
 | =asymmetry=     | 0 .. 1     | 0              | 0 for equal vanes, towards 1 for a narrower leading vane              |
 | =base-taper=    | 0.001 .. 1 | 0.22           | How far from the root the vane reaches its full width                 |
