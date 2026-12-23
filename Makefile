@@ -761,6 +761,7 @@ PUBLIC_HEADERS := \
 	src/atlas/lrg-nine-slice.h \
 	src/atlas/lrg-atlas-packer.h \
 	src/atlas/lrg-sprite-sheet-builder.h \
+	src/atlas/lrg-sprite-baker.h \
 	src/tutorial/lrg-tutorial-step.h \
 	src/tutorial/lrg-tutorial.h \
 	src/tutorial/lrg-tutorial-manager.h \
@@ -1744,6 +1745,9 @@ SOURCES := \
 	src/atlas/lrg-nine-slice.c \
 	src/atlas/lrg-atlas-packer.c \
 	src/atlas/lrg-sprite-sheet-builder.c \
+	src/atlas/lrg-sprite-baker.c \
+	src/atlas/lrg-sprite-baker-source.c \
+	src/atlas/lrg-sprite-baker-pixels.c \
 	src/tutorial/lrg-tutorial-step.c \
 	src/tutorial/lrg-tutorial.c \
 	src/tutorial/lrg-tutorial-manager.c \
@@ -3411,6 +3415,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/scene/lrg-gltf-writer.h src/scene/lrg-obj-writer.h src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h src/scene/lrg-auto-rig.h \
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
+	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:

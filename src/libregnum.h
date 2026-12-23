@@ -1041,6 +1041,7 @@
 #include "atlas/lrg-nine-slice.h"
 #include "atlas/lrg-atlas-packer.h"
 #include "atlas/lrg-sprite-sheet-builder.h"
+#include "atlas/lrg-sprite-baker.h"
 
 /* Tutorial module (Phase 4) */
 #include "tutorial/lrg-tutorial-step.h"

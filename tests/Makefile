@@ -143,6 +143,7 @@ TEST_SOURCES := \
 	test-screenshot-frames.c \
 	test-world-adapter.c \
 	test-sprite-sheet-builder.c \
+	test-sprite-baker.c \
 	test-sprite-animation.c \
 	test-lightmap-bake.c \
 	test-mesh-data.c \

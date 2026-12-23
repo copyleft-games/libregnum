@@ -1,0 +1,154 @@
+#+title: Sprite baker
+#+description: LrgSpriteBaker: 3D models and their animations rendered from 4, 8, 16 or any directions into pixel art sprite sheets, on the CPU
+#+created: 2026-12-22
+
+* Sprite baker
+:PROPERTIES:
+:CUSTOM_ID: sprite-baker
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > [[file:index.org][Atlas]] > Sprite baker
+#+end_quote
+
+=LrgSpriteBaker= (=atlas/lrg-sprite-baker.h=) turns a 3D model and its animations into pixel art: every clip, seen from every direction, as frames of one [[file:sprite-sheet.org][LrgSpriteSheet]]. It runs on the CPU without a window, so it works in tools and build scripts.
+
+[[file:../../examples/images/sprite-bake.png]]
+
+The dragon of =examples/sprite-bake.c= at 32, 64 and 128 pixels, enlarged twice.
+
+- *Type* - =LrgSpriteBaker= (final GObject, =LRG_TYPE_SPRITE_BAKER=)
+- *Enums* - =LrgSpriteBakerView= (=LRG_TYPE_SPRITE_BAKER_VIEW=), =LrgSpriteBakerOutline= (=LRG_TYPE_SPRITE_BAKER_OUTLINE=), =LrgSpriteBakerError= (=LRG_TYPE_SPRITE_BAKER_ERROR=, domain =LRG_SPRITE_BAKER_ERROR=)
+- *GTypes* - =lrg_sprite_baker_view_get_type()=, =lrg_sprite_baker_outline_get_type()=, =lrg_sprite_baker_error_get_type()=, =lrg_sprite_baker_error_quark()=
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: sprite-baker-example
+:END:
+#+begin_src c
+g_autoptr(LrgSpriteBaker) baker = lrg_sprite_baker_new ();
+g_autoptr(LrgSpriteSheet) sheet = NULL;
+g_autoptr(GError)         error = NULL;
+
+lrg_sprite_baker_set_model_file (baker, "hero.glb", &error);
+lrg_sprite_baker_add_clip (baker, "walk", "Walking", 8, 10.0f, TRUE);
+lrg_sprite_baker_add_clip (baker, "hit", "Punch", 6, 12.0f, FALSE);
+lrg_sprite_baker_set_directions (baker, 8);
+g_object_set (baker, "frame-width", 48u, "frame-height", 48u,
+              "view", LRG_SPRITE_BAKER_VIEW_THREE_QUARTER,
+              "palette-size", 16u, "normal-map", TRUE, NULL);
+
+sheet = lrg_sprite_baker_bake (baker, "hero", NULL, &error);
+lrg_sprite_baker_save (baker, sheet, "hero.png", "hero.rsprite", &error);
+/* animations: walk-s, walk-se, walk-e, ... hit-sw */
+#+end_src
+
+The same from a shell, with an enlarged preview:
+
+#+begin_src bash
+sprite-bake --size 48 --clip walk=Walking:8@10 --clip 'hit=Punch:6@12!' --colors 16 --normals --zoom 4 hero.glb
+#+end_src
+
+** Sources
+:PROPERTIES:
+:CUSTOM_ID: sprite-baker-sources
+:END:
+Each call replaces the source before it.
+
+| Function | Takes |
+|----------+-------|
+| =lrg_sprite_baker_set_model_file()= | a =.glb=, =.gltf=, =.vox=, =.qb= or =.rvoxel= file |
+| =lrg_sprite_baker_set_gltf()= | a loaded =LrgGltfGeometry=: materials, base colour and emissive textures, skins, morph targets, clips |
+| =lrg_sprite_baker_set_model()= | a =GrlModel= as it is now; its textures only when there is a graphics context |
+| =lrg_sprite_baker_set_mesh_data()= | an [[file:../graphics/mesh-data.org][LrgMeshData]] with vertex colours, submeshes and slots, and with an =LrgSkeleton= the joints to pose it. A three component layer called =emission= glows |
+| =lrg_sprite_baker_set_voxel_model()= | an =LrgVoxelModel= with its palette; its flipbook is the clip =frames=, or an =LrgSkeleton= poses its parts |
+| =lrg_sprite_baker_set_entity()= | an =LrgEntity3D= and what is visible below it: mesh renderers, skinned models, voxel models, with their materials |
+| =lrg_sprite_baker_set_pose_func()= | a function (=LrgSpriteBakerPoseFunc=) that makes the mesh of a moment |
+
+=lrg_sprite_baker_set_slot_material()= and =lrg_sprite_baker_set_slot_image()= give a material slot another look. =lrg_sprite_baker_set_slot_priority()= lets a slot win pixels it only touches: use 2 to 8 for eyes at small sizes.
+
+The model's front is +Z, as in glTF. Set =front= to 180 for models that look along -Z, the forward direction of =LrgEntity3D=.
+
+** Clips and directions
+:PROPERTIES:
+:CUSTOM_ID: sprite-baker-clips
+:END:
+=lrg_sprite_baker_add_clip()= adds one of the source's clips (=lrg_sprite_baker_get_source_clips()=), =lrg_sprite_baker_add_animation_clip()= an =LrgAnimationClip= for a source with a skeleton; =lrg_sprite_baker_clear_clips()= removes them. The frames are spread evenly over the clip. Without clips the bake makes one animation called =pose=.
+
+=lrg_sprite_baker_set_directions()= divides the circle (4, 8, 16, up to =LRG_SPRITE_BAKER_MAX_DIRECTIONS=); =lrg_sprite_baker_set_direction_angles()= lists angles, 0 to the viewer, 90 to the right. ={ 90 }= is the profile of a platformer. =lrg_sprite_baker_get_n_directions()=, =lrg_sprite_baker_get_direction_angle()= and =lrg_sprite_baker_get_direction_name()= read them back; names are compass points (=s=, =se=, =e=, ...) or degrees. =lrg_sprite_baker_get_animation_name()= is the name in the sheet: =walk-se=, or =walk= with a single direction.
+
+| =view= | =pitch= | |
+|--------+---------+-|
+| =LRG_SPRITE_BAKER_VIEW_SIDE= | 0 | platformers, fighting games |
+| =LRG_SPRITE_BAKER_VIEW_THREE_QUARTER= | 40 | role-playing games seen from above |
+| =LRG_SPRITE_BAKER_VIEW_ISOMETRIC= | 30 | 2:1 tiles; four directions run along the tile axes: =se=, =ne=, =nw=, =sw= |
+| =LRG_SPRITE_BAKER_VIEW_TOP_DOWN= | 90 | straight down |
+| =LRG_SPRITE_BAKER_VIEW_CUSTOM= | as set | set =pitch= |
+
+** Framing
+:PROPERTIES:
+:CUSTOM_ID: sprite-baker-framing
+:END:
+Every frame has the same scale and the same pivot pixel. The bake first poses everything and measures it from every direction, then picks the largest scale that fits =frame-width= x =frame-height= inside =margin=. Set =pixels-per-unit= to keep several models in proportion, and the frame size to 0 to get the smallest frame that holds them. A model that does not fit is an error that names the size it needs, not a cut-off sprite.
+
+The pivot is the model's origin when that is between its feet, else the middle of its bounds on the ground; =lrg_sprite_baker_set_pivot()= and =lrg_sprite_baker_unset_pivot()= override it. It is on every region of the sheet; =lrg_sprite_baker_get_layout()= returns it with the frame size and scale.
+
+One large pose (spread wings, a long sword) makes every other frame smaller. Bake such clips with a fixed =pixels-per-unit= into a sheet of their own.
+
+** How it gets pixel art
+:PROPERTIES:
+:CUSTOM_ID: sprite-baker-look
+:END:
+A small render averages everything inside a pixel, which gives soft edges and hundreds of colours. The baker chooses instead:
+
+1. =supersample= x =supersample= samples per pixel find the triangles, with an orthographic camera. The pixel is filled when =coverage= of them hit.
+2. The submesh and material with the most samples gets the pixel; its colour is the sample most others agree with, never a mix.
+3. Light falls in =bands= (0 for smooth). The middle band is the material's own colour; =contrast= sets how dark the darkest is, =hue-shift= how far shade leans to blue-violet and light to yellow. The light stays with the screen (=lrg_sprite_baker_set_light_direction()=). =shadows= lets the model shade itself.
+4. Lines: =outline= outside (=LRG_SPRITE_BAKER_OUTLINE_OUTER=) or on (=LRG_SPRITE_BAKER_OUTLINE_INNER=) the silhouette, or none (=LRG_SPRITE_BAKER_OUTLINE_NONE=); =depth-edges= where one part is in front of another, =normal-edges= in creases, =object-edges= between submeshes. =outline-tint= goes from =outline-color= (0) to a dark shade of the colour beside the line (1).
+5. One palette for all frames: =palette-size= colours extracted, or those of =lrg_sprite_baker_set_palette()=. Rare colours that differ strongly get their own entry, nearly equal ones share one. =lrg_sprite_baker_get_palette()= returns it. =dither= adds a 4x4 pattern between bands.
+6. =cleanup= removes lone pixels.
+
+Textured models look best with few colours: 8 to 12 turn a painted gradient into clean areas.
+
+*** Motion without flicker
+:PROPERTIES:
+:CUSTOM_ID: sprite-baker-motion
+:END:
+- =pixel-lock= measures how the body moves (the median over the vertices, which swinging limbs do not disturb) and shifts each frame by less than a pixel so that it moves in whole ones. A body that only bobs has identical pixels in every frame. It needs poses with the same vertices and triangles; flipbooks never have them, so they are neither locked nor kept in place. Feet can be up to half a pixel from where they were.
+- =in-place= takes steady travel out of clips that repeat. Clips that play once keep it.
+- =snap-details= moves submeshes up to about four pixels wide, such as eyes, to where they cover whole pixels.
+- =stabilize= removes bands that flip for one frame.
+
+Parts that turn still change shape by a pixel here and there. Expect to retouch faces by hand at 32 pixels and below.
+
+** Results
+:PROPERTIES:
+:CUSTOM_ID: sprite-baker-results
+:END:
+=lrg_sprite_baker_bake()= returns the sheet; =lrg_sprite_baker_get_image()= is its image. With =normal-map= set =lrg_sprite_baker_get_normal_image()= has the normals in the same layout (red right, green up, blue to the viewer, the outline turned outward), with =emissive-map= =lrg_sprite_baker_get_emissive_image()= the glowing pixels. =lrg_sprite_baker_save()= writes =NAME.png=, =NAME-normal.png=, =NAME-emissive.png= and the sheet. Save as =.rsprite= to keep the pivots; the YAML of =lrg_sprite_sheet_save_to_file()= has none. =columns= and =padding= lay the sheet out, by default with one animation per row when they all have the same length and the sheet stays within 8192 pixels each way. The sheet names its image relative to its own folder.
+
+The =progress= signal and a =GCancellable= follow a long bake. =threads= limits the threads; the pixels do not depend on it. 64 frames of 64x64 of a 20 part model take about 0.3 s on four threads.
+
+| Error | When |
+|-------+------|
+| =LRG_SPRITE_BAKER_ERROR_EMPTY= | no source, or no triangles |
+| =LRG_SPRITE_BAKER_ERROR_CLIP= | the source lacks a clip, or a skeleton for one |
+| =LRG_SPRITE_BAKER_ERROR_SIZE= | it does not fit; frames are at most =LRG_SPRITE_BAKER_MAX_FRAME_SIZE= pixels wide and high |
+| =LRG_SPRITE_BAKER_ERROR_PALETTE= | a palette that is not 1 to 256 RGB triplets |
+| =LRG_SPRITE_BAKER_ERROR_SOURCE= | an unknown kind of file |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: sprite-baker-limits
+:END:
+- Materials are reduced to base colour, alpha and emission. Metalness, roughness, normal maps, lightmaps and custom shaders are not seen.
+- See-through materials are drawn solid when their alpha is 0.1 or more, and not at all below.
+- Of an entity, terrain, particles, billboards, foliage, water and decals are left out; an =LrgAnimatorComponent3D= graph is not evaluated.
+- Files named by an entity's components have to be readable paths; the asset manager is not asked.
+- The bake blocks its thread, and a =progress= handler or pose function cannot change the baker; only the =GCancellable= stops it.
+- A sheet has at most 8192x8192 pixels in all, padding included. The bake keeps about 60 bytes per pixel, 4 GiB for the largest.
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: sprite-baker-tests
+:END:
+=tests/test-sprite-baker.c= needs no display except for =/sprite-baker/model=, which is skipped without one.

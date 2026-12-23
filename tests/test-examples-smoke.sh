@@ -37,6 +37,7 @@ CASES=(
 	'path-tracer-showcase|--out OUT --size 64x36 --samples 1 --threads 2 --extra|path-tracer-showcase.png path-tracer-showcase-noisy.png path-tracer-showcase-albedo.png path-tracer-showcase-normal.png'
 	'procedural-gallery|--out OUT --size 48|textures.png backdrops.png'
 	'frame-layout-poster|--out OUT --size 480x270 --debug-boxes|frame-layout-poster.png frame-layout-poster-debug.png'
+	'sprite-bake|--out OUT --size 32 --directions 4 --threads 2 --normals --emissive --zoom 2|dragon.png dragon.rsprite dragon-normal.png dragon-emissive.png dragon-preview.png'
 	'game-voxel-world|--self-test --out OUT|voxel-world-report.yaml regions/r.0.0.0.rvreg voxel-knight-report.yaml'
 	'voxel-model-viewer|--self-test --out OUT|voxel-model-viewer-report.yaml knight.vox knight.qb knight.rvoxel knight.rvoxel.bin'
 	'game-destruction|--self-test|'
