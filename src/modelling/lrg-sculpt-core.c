@@ -1520,6 +1520,16 @@ _lrg_sculpt_core_finish (LrgSculptCore *self)
 		_lrg_sculpt_edit_free (edit);
 		return NULL;
 	}
+	/* a growing array has up to twice the room it needs, which the undo
+	 * limit does not see */
+	for (c = 0; c < SC_N_CHANNELS; c++)
+		if (edit->channels[c].data != NULL)
+		{
+			GByteArray *data = edit->channels[c].data;
+
+			edit->channels[c].data = g_byte_array_new_take ((guint8 *) g_memdup2 (data->data, data->len), data->len);
+			g_byte_array_unref (data);
+		}
 	return edit;
 }
 
