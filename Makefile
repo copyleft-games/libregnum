@@ -587,6 +587,7 @@ PUBLIC_HEADERS := \
 	src/modelling/lrg-mesh-modify.h \
 	src/modelling/lrg-mesh-sculpt.h \
 	src/modelling/lrg-sculpt-settings.h \
+	src/modelling/lrg-mesh-recipe.h \
 	src/scene/lrg-gltf-writer.h \
 	src/scene/lrg-obj-writer.h \
 	src/scene/lrg-mesh-painter.h \
@@ -1011,6 +1012,7 @@ SOURCES := \
 	src/core/lrg-engine.c \
 	src/core/lrg-registry.c \
 	src/core/lrg-data-loader.c \
+	src/core/lrg-object-yaml.c \
 	src/core/lrg-math3d.c \
 	src/core/lrg-color-gradient.c \
 	src/core/lrg-asset-meta.c \
@@ -1596,6 +1598,7 @@ SOURCES := \
 	src/modelling/lrg-sculpt-core.c \
 	src/modelling/lrg-sculpt-refine.c \
 	src/modelling/lrg-sculpt-settings.c \
+	src/modelling/lrg-mesh-recipe.c \
 	src/scene/lrg-gltf-writer.c \
 	src/scene/lrg-obj-writer.c \
 	src/scene/lrg-texel-map.c \

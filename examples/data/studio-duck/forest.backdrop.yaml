@@ -1,0 +1,11 @@
+# forest.backdrop.yaml - examples/data/studio-duck/studio-duck.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+sky: cloudy
+scenery: forest
+time-of-day: 15.9
+sun-heading: -8.0
+seed: 4
+image-width: 4096
+light: Sun

@@ -1005,7 +1005,7 @@ static void
 test_settings (void)
 {
 	static const gchar *const bad[] = {
-		"radius: big", "radius: -1", "strength: 2", "brush: hammer", "falloff: 3x", "symmetry: xq",
+		"radius: big", "radius: -1", "strength: 2", "brush: hammer", "falloff: 3x", "symmetry: x+q",
 		"pressure-curve: \"0, 2\"", "pressure-curve: \"0\"", "pressure-curve: \"0,,1\"", "unknown: 1", "- a", "spacing: 0",
 		"radial-count: 0", "radial-count: 1000", "detail: .nan", "color-r: 1e99", "front-only: maybe", "{", NULL
 	};

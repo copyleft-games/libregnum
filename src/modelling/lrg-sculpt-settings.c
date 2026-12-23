@@ -18,6 +18,7 @@
 #include "lrg-sculpt-settings.h"
 #include "lrg-sculpt-settings-private.h"
 #include "../core/lrg-data-loader.h"
+#include "../core/lrg-object-yaml-private.h"
 #include "../graphics/lrg-terrain-asset-private.h"
 
 #define MAX_ALPHA (4096)
@@ -793,83 +794,16 @@ lrg_sculpt_settings_load_alpha (LrgSculptSettings  *self,
  * ========================================================================== */
 
 static gboolean
-read_member (LrgSculptSettings *self,
-             TerrainReader     *rd,
-             YamlNode          *node,
-             const gchar       *path,
-             guint              id)
+check_value (GObject       *object,
+             const gchar   *property,
+             const GValue  *value,
+             const gchar  **out_reason)
 {
-	GParamSpec *pspec = properties[id];
+	gfloat curve[LRG_SCULPT_MAX_CURVE];
+	guint  n;
 
-	if (G_IS_PARAM_SPEC_FLOAT (pspec))
-	{
-		gfloat value;
-
-		if (!_lrg_terrain_rd_number (rd, node, path, G_PARAM_SPEC_FLOAT (pspec)->minimum,
-		                             G_PARAM_SPEC_FLOAT (pspec)->maximum, &value))
-			return FALSE;
-		g_object_set (self, pspec->name, value, NULL);
-	}
-	else if (G_IS_PARAM_SPEC_UINT (pspec))
-	{
-		guint value;
-
-		if (!_lrg_terrain_rd_uint (rd, node, path, G_PARAM_SPEC_UINT (pspec)->minimum,
-		                           G_PARAM_SPEC_UINT (pspec)->maximum, &value))
-			return FALSE;
-		g_object_set (self, pspec->name, value, NULL);
-	}
-	else if (G_IS_PARAM_SPEC_BOOLEAN (pspec))
-	{
-		gboolean value;
-
-		if (!_lrg_terrain_rd_boolean (rd, node, path, &value))
-			return FALSE;
-		g_object_set (self, pspec->name, value, NULL);
-	}
-	else if (G_IS_PARAM_SPEC_ENUM (pspec))
-	{
-		gint value;
-
-		if (!_lrg_terrain_rd_enum (rd, node, path, pspec->value_type, &value))
-			return FALSE;
-		g_object_set (self, pspec->name, value, NULL);
-	}
-	else if (G_IS_PARAM_SPEC_FLAGS (pspec))
-	{
-		/* the mirror planes: "x", "xz", "none" */
-		const gchar *text;
-		guint        value = 0;
-
-		if (!_lrg_terrain_rd_string (rd, node, path, &text))
-			return FALSE;
-		if (g_strcmp0 (text, "none") != 0)
-			for (; *text != '\0'; text++)
-			{
-				if (*text < 'x' || *text > 'z')
-					return _lrg_terrain_rd_fail (rd, path, "expected none, or letters of xyz");
-				value |= 1u << (*text - 'x');
-			}
-		g_object_set (self, pspec->name, value, NULL);
-	}
-	else
-	{
-		const gchar *text;
-
-		if (!_lrg_terrain_rd_string (rd, node, path, &text))
-			return FALSE;
-		if (id == PROP_PRESSURE_CURVE)
-		{
-			gfloat curve[LRG_SCULPT_MAX_CURVE];
-			guint  n;
-
-			if (!parse_curve (text, curve, &n))
-				return _lrg_terrain_rd_fail (rd, path, "expected 2 to %d numbers from 0 to 1 with commas",
-				                             LRG_SCULPT_MAX_CURVE);
-		}
-		g_object_set (self, pspec->name, text, NULL);
-	}
-	return TRUE;
+	*out_reason = "expected 2 to 32 numbers from 0 to 1 with commas";
+	return g_strcmp0 (property, "pressure-curve") != 0 || parse_curve (g_value_get_string (value), curve, &n);
 }
 
 static LrgSculptSettings *
@@ -878,40 +812,11 @@ load_text (const gchar  *data,
            const gchar  *source,
            GError      **error)
 {
-	g_autoptr(YamlParser)        parser = yaml_parser_new ();
 	g_autoptr(LrgSculptSettings) self = lrg_sculpt_settings_new ();
-	g_autoptr(GError)            local = NULL;
-	TerrainReader                rd;
-	YamlMapping                 *map;
-	guint                        i;
-	guint                        id;
 
-	if (!yaml_parser_load_from_data (parser, data, length, &local))
-	{
-		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID, "%s: %s", source, local->message);
+	if (!_lrg_object_yaml_read (G_OBJECT (self), data, length, source, check_value, LRG_MESH_DATA_ERROR,
+	                            LRG_MESH_DATA_ERROR_INVALID, error))
 		return NULL;
-	}
-	rd.source = source;
-	rd.domain = LRG_MESH_DATA_ERROR;
-	rd.code = LRG_MESH_DATA_ERROR_INVALID;
-	rd.error = error;
-	if (!_lrg_terrain_rd_mapping (&rd, yaml_parser_get_root (parser), "/", &map))
-		return NULL;
-	for (i = 0; i < yaml_mapping_get_size (map); i++)
-	{
-		const gchar      *key = yaml_mapping_get_key (map, i);
-		g_autofree gchar *path = g_strdup_printf ("/%s", key);
-
-		for (id = PROP_0 + 1; id < N_PROPS && g_strcmp0 (properties[id]->name, key) != 0; id++)
-			;
-		if (id == N_PROPS)
-		{
-			_lrg_terrain_rd_fail (&rd, path, "unknown key");
-			return NULL;
-		}
-		if (!read_member (self, &rd, yaml_mapping_get_value (map, i), path, id))
-			return NULL;
-	}
 	return (LrgSculptSettings *) g_steal_pointer (&self);
 }
 
@@ -960,50 +865,6 @@ is_changed (LrgSculptSettings *self,
 	return id == PROP_BRUSH || !g_param_value_defaults (properties[id], value);
 }
 
-static YamlNode *
-write_yaml (LrgSculptSettings *self)
-{
-	YamlNode    *root = yaml_node_new_mapping (NULL);
-	YamlMapping *map = yaml_node_get_mapping (root);
-	guint        id;
-
-	for (id = PROP_0 + 1; id < N_PROPS; id++)
-	{
-		GValue    value = G_VALUE_INIT;
-		YamlNode *node;
-
-		if (is_changed (self, id, &value))
-		{
-			if (G_VALUE_HOLDS_FLOAT (&value))
-				node = lrg_data_yaml_float (g_value_get_float (&value));
-			else if (G_VALUE_HOLDS_UINT (&value))
-				node = lrg_data_yaml_int (g_value_get_uint (&value));
-			else if (G_VALUE_HOLDS_BOOLEAN (&value))
-				node = lrg_data_yaml_boolean (g_value_get_boolean (&value));
-			else if (G_VALUE_HOLDS_ENUM (&value))
-				node = lrg_data_yaml_string (_lrg_terrain_enum_nick (properties[id]->value_type,
-				                                                     g_value_get_enum (&value)));
-			else if (G_VALUE_HOLDS_FLAGS (&value))
-			{
-				gchar text[4];
-				guint n = 0;
-				guint k;
-
-				for (k = 0; k < 3; k++)
-					if (g_value_get_flags (&value) & (1u << k))
-						text[n++] = (gchar) ('x' + k);
-				text[n] = '\0';
-				node = lrg_data_yaml_string (text);
-			}
-			else
-				node = lrg_data_yaml_string (g_value_get_string (&value));
-			_lrg_terrain_set_member (map, properties[id]->name, node);
-		}
-		g_value_unset (&value);
-	}
-	return root;
-}
-
 gchar *
 lrg_sculpt_settings_save_to_data (LrgSculptSettings  *self,
                                   gsize              *length,
@@ -1014,7 +875,7 @@ lrg_sculpt_settings_save_to_data (LrgSculptSettings  *self,
 	g_return_val_if_fail (LRG_IS_SCULPT_SETTINGS (self), NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
-	root = write_yaml (self);
+	root = _lrg_object_yaml_write (G_OBJECT (self), "brush");
 	return lrg_data_yaml_to_data (root, length, error);
 }
 
@@ -1029,7 +890,7 @@ lrg_sculpt_settings_save_to_file (LrgSculptSettings  *self,
 	g_return_val_if_fail (path != NULL, FALSE);
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 
-	root = write_yaml (self);
+	root = _lrg_object_yaml_write (G_OBJECT (self), "brush");
 	return lrg_data_yaml_to_file (root, path, error);
 }
 

@@ -150,6 +150,7 @@ TEST_SOURCES := \
 	test-modelling.c \
 	test-sculpt.c \
 	test-sculpt-component.c \
+	test-generated-assets.c \
 	test-path-tracer.c \
 	test-gltf-writer.c \
 	test-mesh-painter.c \
