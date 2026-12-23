@@ -143,6 +143,8 @@ static const gchar dof_spread_fs[] =
  * pulled in its taps lie closer); the distance that decides who reaches
  * whom stays @r, so both the blur and its highlights have the opening's
  * shape.
+ * dof_spread() is how much more a tap of radius @own puts on each point
+ * than one that fills the kernel; nothing is smaller than a texel.
  * shape: blades (0 round), rotation, curvature, most rings */
 #define DOF_RINGS_GLSL \
     "uniform vec4 shape;\n" \
@@ -156,6 +158,11 @@ static const gchar dof_spread_fs[] =
     "        k = mix(cos(0.5 * s) / cos(d), 1.0, shape.z);\n" \
     "    }\n" \
     "    return vec3(vec2(cos(a), sin(a)) * (r * k), k * k);\n" \
+    "}\n" \
+    "float dof_spread(float kernel, float own)\n" \
+    "{\n" \
+    "    float k = max(kernel, 1.0) / max(own, 1.0);\n" \
+    "    return k * k;\n" \
     "}\n" \
     "int dof_rings(float radius) { return int(clamp(ceil(radius), 1.0, shape.w)); }\n"
 
@@ -193,7 +200,7 @@ static const gchar dof_background_fs[] =
     /* something less blurred lies in front of this point: it covers it by
      * what its smaller disc spreads here, the rest is the average */
     "            if (!front && far < 0.85 * own) {\n"
-    "                w *= o.z * (radius * radius) / max(far * far, 0.25);\n"
+    "                w *= o.z * dof_spread(radius, far);\n"
     "                over += t.rgb * w;\n"
     "                overSum += w;\n"
     "            } else {\n"
@@ -238,7 +245,7 @@ static const gchar dof_foreground_fs[] =
     /* a tap spreads its light over its own disc, so it counts for as
      * many taps as that disc is smaller than this kernel */
     "            float w = step(0.25, near) * clamp(near - r * radius + 1.0, 0.0, 1.0);\n"
-    "            w *= o.z * (radius * radius) / max(near * near, 1.0);\n"
+    "            w *= o.z * dof_spread(radius, near);\n"
     "            if (near >= 0.5 * radius) { acc[0] += t.rgb * w; sum[0] += w; }\n"
     "            else { acc[1] += t.rgb * w; sum[1] += w; }\n"
     "            total += o.z;\n"
@@ -279,7 +286,7 @@ static const gchar dof_composite_fs[] =
     "    vec4 back = dof_fill(backMap, clamp(abs(r) * 0.25 - 0.5, 0.0, 1.2));\n"
     /* a sliver of background whose texels all went to a sharp foreground:
      * what is blurred a little further out */
-    "    if (abs(r) > 0.5 && back.a < 0.05) {\n"
+    "    if (r > 0.5 && back.a < 0.05) {\n"
     "        for (int i = 0; i < 8; i++) {\n"
     "            float a = float(i) * 0.78539816;\n"
     "            back += textureLod(backMap, fragTexCoord + vec2(cos(a), sin(a)) * 2.0 * texel, 0.0);\n"

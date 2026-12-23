@@ -1340,4 +1340,74 @@ LrgFrameCapture * lrg_world3d_renderer_get_frame_capture (LrgWorld3DRenderer *se
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_world3d_renderer_is_depth_pass (LrgWorld3DRenderer *self);
 
+/* --- Stills -------------------------------------------------------------- */
+
+/**
+ * lrg_world3d_renderer_capture_still:
+ * @self: an #LrgWorld3DRenderer
+ * @world: the world to draw
+ * @camera: (nullable): the camera, or %NULL for the world's active camera
+ * @width: the picture's width, 1 .. 65536
+ * @height: the picture's height, 1 .. 65536
+ * @samples: renders averaged per pixel, 1 .. 256: 1 is the picture an
+ *   ordinary render gives, 16 has smooth edges
+ * @tile_size: the largest side rendered at once in pixels, or 0 for 8192
+ *   (or what the driver takes when that is less)
+ * @error: return location for a #GError
+ *
+ * Renders one picture of any size, whatever the size of the window, which
+ * may be hidden: with the renderer's flags, mode and post chain, and
+ * nothing in the world moving on.
+ *
+ * With several samples the scene is rendered again and again, each time
+ * moved by a part of a pixel, post chain included, and averaged. That
+ * smooths everything, not only the outlines of meshes: highlights, shadow
+ * edges, cutouts and the taps of screen-space effects.
+ *
+ * A picture larger than @tile_size is drawn in tiles that overlap by 128
+ * pixels (at most a quarter of a tile), all with the shadows of the whole
+ * picture. Of the post chain the tiles run what only exists on the GPU
+ * and everything before it; what comes after runs on the finished picture
+ * in memory (lrg_post_processor_apply_to_buffer()), so a vignette or a
+ * wide bloom has no seams. Screen-space reflections only find what lies in
+ * the same tile. Prefer one tile while the graphics memory allows it.
+ *
+ * Do not call it between a renderer's own begin and end or from one of its
+ * signals; it leaves the screen bound.
+ *
+ * Returns: (transfer full) (nullable): an RGBA8 image, opaque when the
+ *   background colour is, or %NULL with @error set
+ *   (%G_IO_ERROR_NOT_INITIALIZED without a window)
+ */
+LRG_AVAILABLE_IN_ALL
+GrlImage * lrg_world3d_renderer_capture_still (LrgWorld3DRenderer  *self,
+                                               LrgWorld3D          *world,
+                                               LrgCamera3D         *camera,
+                                               guint                width,
+                                               guint                height,
+                                               guint                samples,
+                                               guint                tile_size,
+                                               GError             **error);
+
+/**
+ * lrg_world3d_renderer_capture_still_view:
+ * @self: an #LrgWorld3DRenderer
+ * @world: the world to draw
+ * @view: the view; its width and height are the picture's
+ * @samples: see lrg_world3d_renderer_capture_still()
+ * @tile_size: see lrg_world3d_renderer_capture_still()
+ * @error: return location for a #GError
+ *
+ * lrg_world3d_renderer_capture_still() from a view instead of a camera.
+ *
+ * Returns: (transfer full) (nullable): the image, or %NULL with @error set
+ */
+LRG_AVAILABLE_IN_ALL
+GrlImage * lrg_world3d_renderer_capture_still_view (LrgWorld3DRenderer    *self,
+                                                    LrgWorld3D            *world,
+                                                    const LrgWorld3DView  *view,
+                                                    guint                  samples,
+                                                    guint                  tile_size,
+                                                    GError               **error);
+
 G_END_DECLS

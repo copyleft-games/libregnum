@@ -65,7 +65,7 @@ Every key of the =.rmat= format is a row. The grid reads and writes YAML paths o
 | Section | Rows (YAML key) | Editor |
 |---------+-----------------+--------|
 | Material | Name (=name=), Parent (=parent=), Shading (=shading_model=), Shader (=shader=) | text; reference picker of =.rmat= / =.rshader= files; =lit unlit custom= |
-| Surface | Base colour (=base_color=), Metallic, Roughness, Occlusion (=occlusion_strength=), Normal scale (=normal_scale=, 0..8), Height scale (=height_scale=) | colour picker (RGBA, written as a 4-number sequence); sliders |
+| Surface | Base colour (=base_color=), Metallic, Roughness, Occlusion (=occlusion_strength=), Normal scale (=normal_scale=, 0..8), Height scale (=height_scale=), Translucency (=translucency=), Through colour (=translucency_color=) | colour picker (RGBA, written as a 4-number sequence); sliders |
 | Emission | Colour (=emission_color=, RGB), Strength (=emission_strength=, 0..1000) | colour picker; spin |
 | Textures | Albedo, Normal, ORM, Emission, Height, Metallic / gloss (=textures.<slot>=) | asset references: pick from the project's images or drop a texture from the Assets panel |
 | Render state | Blend (=render_state.blend=), Alpha cutoff (=alpha_cutoff=), Cull, Depth test, Depth write, Double sided, Queue (=render_queue=) | combo boxes and checkboxes |
@@ -172,7 +172,7 @@ The preview material is available as =lrg_editor_material_editor_get_material()=
 | =material.open= | =path= | ={path, panel}=; opens or presents the tab |
 | =material.create= | =path=, =parent?=, =shading_model?= (=lit unlit custom=) | ={path}= |
 | =material.create_variant= | =path=, =dest?= | ={path}= of the variant |
-| =material.get= | =path= | every effective value: ={path, name, parent, shading_model, shader, base_color, metallic, roughness, occlusion_strength, normal_scale, emission_color, emission_strength, alpha_cutoff, height_scale, blend_mode, cull_mode, depth_test, depth_write, double_sided, render_queue, textures, uniforms, overrides}= (the open editor's unsaved state when open) |
+| =material.get= | =path= | every effective value: ={path, name, parent, shading_model, shader, base_color, metallic, roughness, occlusion_strength, normal_scale, emission_color, emission_strength, alpha_cutoff, height_scale, translucency, translucency_color, blend_mode, cull_mode, depth_test, depth_write, double_sided, render_queue, textures, uniforms, overrides}= (the open editor's unsaved state when open) |
 | =material.set= | =path=, =key= (dotted =.rmat= key; =blend=, =cull=, =depth_test=, =depth_write=, =double_sided= also work for =render_state.*=), =value= (any JSON, written as YAML) | ={path, key, dirty}=; one undo step; opens the editor when needed |
 | =material.revert= | =path=, =key= | ={path, key, reverted}= |
 | =material.save= | =path= | ={path}= |

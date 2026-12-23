@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * Tests of the real-time look: translucent materials, the extended water
- * surface, depth of field and still capture.
+ * surface, depth of field and stills.
  *
  * Headless: properties, the `.rmat` keys, wave sums, the ripple image,
  * the lens arithmetic and argument checks.
@@ -1097,6 +1097,161 @@ test_dof_sees_water (void)
 }
 
 /* ==========================================================================
+ * Stills
+ * ========================================================================== */
+
+/* The colour bytes of @a that differ from @b by more than @tol. */
+static guint
+image_diff (GrlImage     *a,
+            const guint8 *b,
+            gint          tol)
+{
+	gsize         size = 0;
+	const guint8 *p = grl_image_get_pixels (a, &size);
+
+	return count_diff (p, b, size / 4, tol);
+}
+
+static void
+test_still_errors (void)
+{
+	g_autoptr(LrgWorld3DRenderer) r = lrg_world3d_renderer_new ();
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgCamera3D)        cam = new_camera (0, 0, 5, 0, 0, 0);
+	g_autoptr(GError)             error = NULL;
+
+	g_assert_null (lrg_world3d_renderer_capture_still (r, world, cam, 0, 10, 1, 0, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+	g_clear_error (&error);
+	lrg_world3d_renderer_set_headless (r, TRUE);
+	g_assert_null (lrg_world3d_renderer_capture_still (r, world, cam, 10, 10, 1, 0, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_INITIALIZED);
+	if (gpu_ready)
+	{
+		g_clear_error (&error);
+		lrg_world3d_renderer_set_headless (r, FALSE);
+		g_assert_null (lrg_world3d_renderer_capture_still (r, world, NULL, 10, 10, 1, 0, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+	}
+}
+
+static void
+test_still_capture (void)
+{
+	Pond                        p;
+	g_autoptr(LrgPostProcessor) post = NULL;
+	g_autoptr(GrlImage)         one = NULL;
+	g_autoptr(GrlImage)         many = NULL;
+	g_autoptr(GrlImage)         tiles = NULL;
+	g_autoptr(GrlImage)         wide = NULL;
+	g_autoptr(GError)           error = NULL;
+	g_autofree guint8          *plain = NULL;
+	g_autofree guint8          *dry = NULL;
+	g_autofree guint8          *again = NULL;
+	const guint8               *px;
+	gint                        x, levels = 0;
+
+	SKIP_WITHOUT_GPU ();
+
+	pond_init (&p);
+	lrg_water_surface_generate_waves (lrg_water_component_get_surface (p.water), 3, 8, 1, 0, 0.5f, 1, 6, 0.1f, 0.5f);
+	post = lrg_world3d_renderer_new_preview_post_processor ();
+	lrg_world3d_renderer_set_post_processor (p.r, post);
+	lrg_world3d_renderer_set_flags (p.r, LRG_WORLD3D_RENDER_FLAGS_DEFAULT | LRG_WORLD3D_RENDER_FLAG_POST);
+	plain = render_pixels (p.r, p.world, p.cam, W, H);
+
+	/* one sample in one tile is the ordinary render, with a 64 pixel
+	 * window and at any size */
+	one = lrg_world3d_renderer_capture_still (p.r, p.world, p.cam, W, H, 1, 0, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (grl_image_get_width (one), ==, W);
+	g_assert_cmpint (grl_image_get_height (one), ==, H);
+	g_assert_cmpuint (image_diff (one, plain, 0), ==, 0);
+	g_assert_cmpuint (((const guint8 *) grl_image_get_pixels (one, NULL))[3], ==, 255);
+
+	/* tiles give the same picture up to a few pixels on edges (another
+	 * matrix) and the order of the 8-bit rounding.  Not the reflections
+	 * of the captured frame, which end where the tile does. */
+	lrg_water_component_set_capture (p.water, FALSE);
+	dry = render_pixels (p.r, p.world, p.cam, W, H);
+	tiles = lrg_world3d_renderer_capture_still (p.r, p.world, p.cam, W, H, 1, 96, &error);
+	g_assert_no_error (error);
+	g_test_message ("tiles: %u of %d colour bytes differ by more than 3", image_diff (tiles, dry, 3), W * H * 3);
+	g_assert_cmpuint (image_diff (tiles, dry, 3), <, W * H * 3 / 100);
+	lrg_water_component_set_capture (p.water, TRUE);
+
+	/* samples smooth the outline of the post: the row crossing it only has
+	 * two hard steps with one sample and values between them with many */
+	lrg_world3d_renderer_set_post_processor (p.r, NULL);
+	g_clear_object (&one);
+	one = lrg_world3d_renderer_capture_still (p.r, p.world, p.cam, W, H, 1, 0, &error);
+	g_assert_no_error (error);
+	many = lrg_world3d_renderer_capture_still (p.r, p.world, p.cam, W, H, 32, 0, &error);
+	g_assert_no_error (error);
+	{
+		const guint8 *a = grl_image_get_pixels (one, NULL), *b = grl_image_get_pixels (many, NULL);
+		guint         between[2] = { 0, 0 };
+		gint          y;
+
+		for (y = 10; y < 40; y++)
+			for (x = 1; x < W - 1; x++)
+			{
+				gint k = (y * W + x) * 4;
+
+				between[0] += ABS (a[k] - a[k - 4]) > 12 && ABS (a[k] - a[k + 4]) > 12;
+				between[1] += ABS (b[k] - b[k - 4]) > 12 && ABS (b[k] - b[k + 4]) > 12;
+			}
+		g_test_message ("pixels between two sides of an edge: %u with 1 sample, %u with 32", between[0], between[1]);
+		g_assert_cmpuint (between[1], >, between[0] + 10);
+	}
+
+	/* larger than the window by far, and nothing is left behind: the next
+	 * frame is what it was */
+	wide = lrg_world3d_renderer_capture_still (p.r, p.world, p.cam, 1500, 300, 1, 1024, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (grl_image_get_width (wide), ==, 1500);
+	px = grl_image_get_pixels (wide, NULL);
+	for (x = 0; x < 1500; x += 100)
+		levels += px[(10 * 1500 + x) * 4 + 1] > 60;   /* the sky reaches both sides */
+	g_assert_cmpint (levels, >=, 14);
+	lrg_world3d_renderer_set_post_processor (p.r, post);
+	again = render_pixels (p.r, p.world, p.cam, W, H);
+	g_assert_cmpmem (plain, W * H * 4, again, W * H * 4);
+
+	lrg_world3d_renderer_set_post_processor (p.r, NULL);
+	lrg_post_processor_release (post);
+	pond_clear (&p);
+}
+
+/* The effects around the still's split: a lens in the tiles, a vignette
+ * on the whole picture, and everything enabled again afterwards. */
+static void
+test_still_chain (void)
+{
+	Shelf                  s;
+	g_autoptr(LrgVignette) vignette = NULL;
+	g_autoptr(GrlImage)    tiles = NULL;
+	g_autoptr(GError)      error = NULL;
+	g_autofree guint8     *plain = NULL;
+	guint                  off;
+
+	SKIP_WITHOUT_GPU ();
+
+	shelf_init (&s);
+	vignette = lrg_vignette_new ();
+	lrg_post_processor_add_effect (s.post, LRG_POST_EFFECT (vignette));
+	plain = render_pixels (s.r, s.world, s.cam, 2 * W, 2 * H);
+	tiles = lrg_world3d_renderer_capture_still (s.r, s.world, s.cam, 2 * W, 2 * H, 1, 300, &error);
+	g_assert_no_error (error);
+	off = image_diff (tiles, plain, 10);
+	g_test_message ("lens and vignette in tiles: %u of %d colour bytes differ by more than 10", off, W * H * 12);
+	g_assert_cmpuint (off, <, W * H * 12 / 100);
+	g_assert_true (lrg_post_effect_is_enabled (LRG_POST_EFFECT (vignette)));
+	g_assert_true (lrg_post_effect_is_enabled (LRG_POST_EFFECT (s.dof)));
+	shelf_clear (&s);
+}
+
+/* ==========================================================================
  * Main
  * ========================================================================== */
 
@@ -1140,6 +1295,9 @@ main (int   argc,
 	g_test_add_func ("/look/dof/layers", test_dof_layers);
 	g_test_add_func ("/look/dof/bokeh", test_dof_bokeh);
 	g_test_add_func ("/look/dof/sees-water", test_dof_sees_water);
+	g_test_add_func ("/look/still/errors", test_still_errors);
+	g_test_add_func ("/look/still/capture", test_still_capture);
+	g_test_add_func ("/look/still/chain", test_still_chain);
 
 	result = g_test_run ();
 	if (gpu_ready)
