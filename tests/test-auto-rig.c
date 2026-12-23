@@ -757,6 +757,54 @@ test_hostile (void)
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
 }
 
+/* A crowd of bones is slower, but not by the square of their number. */
+static void
+test_many_bones (void)
+{
+	const ShapeCone        rod = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, 0.1f, 0.1f };
+	g_autoptr(LrgAutoRig)  rig = lrg_auto_rig_new (LRG_RIG_TEMPLATE_BIPED);
+	g_autoptr(LrgMeshData) mesh = shape_body (&rod, 1, 0.05f, 0.02f);
+	g_autoptr(LrgSkeleton) skeleton = lrg_skeleton_new ();
+	g_autoptr(GError)      error = NULL;
+	const guint            n = 1000;
+	const gfloat          *positions;
+	const gfloat          *weights;
+	const guint16         *joints;
+	guint                  i;
+	guint                  k;
+
+	/* a comb: every bone but the root hangs on the root */
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar   *name = g_strdup_printf ("bone %u", i);
+		g_autoptr(LrgBone)  bone = lrg_bone_new (name, (gint) i);
+		LrgBonePose         pose;
+
+		lrg_bone_pose_set_identity (&pose);
+		lrg_bone_pose_set_position (&pose, i == 0 ? -5.0f : 5.0f, i == 0 ? 0.0f : (gfloat) i / n, 0.0f);
+		lrg_bone_set_bind_pose (bone, &pose);
+		lrg_bone_set_local_pose (bone, &pose);
+		lrg_bone_set_parent_index (bone, i == 0 ? -1 : 0);
+		lrg_skeleton_add_bone (skeleton, bone);
+	}
+	lrg_auto_rig_set_resolution (rig, 48);
+	lrg_auto_rig_set_smoothing (rig, 0);
+	g_assert_true (lrg_auto_rig_bind (rig, mesh, skeleton, &error));
+	g_assert_no_error (error);
+	assert_weights_sound (mesh, n);
+
+	/* the strongest is one at the height of the vertex, or the root, whose
+	 * segments go to all of them */
+	positions = lrg_mesh_data_get_positions (mesh, NULL);
+	joints = lrg_mesh_data_get_joints (mesh, NULL);
+	weights = lrg_mesh_data_get_weights (mesh, NULL);
+	for (k = 0; k < lrg_mesh_data_get_n_vertices (mesh); k++)
+		if (joints[k * 4] != 0)
+			g_assert_cmpfloat (fabsf (joints[k * 4] / (gfloat) n - CLAMP (positions[k * 3 + 1], 0.0f, 1.0f)), <,
+			                   0.15f);
+	g_assert_cmpfloat (weights[0], >, 0.0f);
+}
+
 /* The same figure a thousand times smaller and larger. */
 static void
 test_scale (void)
@@ -1017,6 +1065,7 @@ main (int   argc,
 
 	g_test_add_func ("/auto-rig/biped/hanging", test_biped_hanging);
 	g_test_add_func ("/auto-rig/hostile", test_hostile);
+	g_test_add_func ("/auto-rig/many-bones", test_many_bones);
 	g_test_add_func ("/auto-rig/scale", test_scale);
 
 	return g_test_run ();

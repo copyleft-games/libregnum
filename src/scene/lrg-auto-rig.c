@@ -1778,8 +1778,8 @@ typedef struct
 	guint32       *ids;            /* per cell: number among the solid ones */
 	guint32       *cells;          /* the reverse */
 	guint          n_solid;
-	const Segment *segments;
-	guint          n_segments;
+	const Segment *segments;       /* sorted by bone */
+	const guint   *first;          /* per bone: its first segment; one more at the end */
 	guint          n_bones;
 	const gfloat  *points;         /* 3 per position */
 	guint          n_points;
@@ -1892,9 +1892,8 @@ measure_bone (const BindJob *job,
 			gfloat d = G_MAXFLOAT;
 
 			cell_center (vox, job->cells[i], p);
-			for (s = 0; s < job->n_segments; s++)
-				if (job->segments[s].bone == bone)
-					d = MIN (d, segment_distance (&job->segments[s], p));
+			for (s = job->first[bone]; s < job->first[bone + 1]; s++)
+				d = MIN (d, segment_distance (&job->segments[s], p));
 			nearest = MIN (nearest, d);
 			if (pass == 0 && d > 0.87f * vox->cell)
 				continue;
@@ -2020,7 +2019,18 @@ check_bones (LrgSkeleton  *skeleton,
 	return TRUE;
 }
 
-/* Segments of the bones in the bind pose: to each child, or to the tip. */
+static gint
+compare_segments (gconstpointer a,
+                  gconstpointer b)
+{
+	guint bone_a = ((const Segment *) a)->bone;
+	guint bone_b = ((const Segment *) b)->bone;
+
+	return bone_a < bone_b ? -1 : bone_a > bone_b;
+}
+
+/* Segments of the bones in the bind pose, sorted by bone: to each child, or
+ * to the tip. */
 static GArray *
 bone_segments (LrgAutoRig  *self,
                LrgSkeleton *skeleton,
@@ -2028,9 +2038,9 @@ bone_segments (LrgAutoRig  *self,
 {
 	guint                   n_bones = lrg_skeleton_get_bone_count (skeleton);
 	g_autofree LrgBonePose *world = g_new0 (LrgBonePose, MAX (n_bones, 1));
+	g_autofree guint8      *has_child = g_new0 (guint8, MAX (n_bones, 1));
 	GArray                 *segments;
 	guint                   i;
-	guint                   k;
 
 	if (n_bones == 0 || n_bones > G_MAXUINT16 ||
 	    !lrg_skeleton_compute_bind_world_poses (skeleton, world, n_bones))
@@ -2044,24 +2054,28 @@ bone_segments (LrgAutoRig  *self,
 	segments = g_array_new (FALSE, TRUE, sizeof (Segment));
 	for (i = 0; i < n_bones; i++)
 	{
+		gint    parent = lrg_bone_get_parent_index (lrg_skeleton_get_bone (skeleton, (gint) i));
+		Segment segment;
+
+		if (parent < 0 || parent >= (gint) n_bones)
+			continue;
+		segment.bone = (guint) parent;
+		set3 (segment.a, world[parent].position_x, world[parent].position_y, world[parent].position_z);
+		set3 (segment.b, world[i].position_x, world[i].position_y, world[i].position_z);
+		g_array_append_val (segments, segment);
+		has_child[parent] = 1;
+	}
+	for (i = 0; i < n_bones; i++)
+	{
 		LrgBone      *bone = lrg_skeleton_get_bone (skeleton, (gint) i);
 		Segment       segment;
 		const gfloat *tail = NULL;
-		gboolean      any = FALSE;
 		gint          parent = lrg_bone_get_parent_index (bone);
 
+		if (has_child[i])
+			continue;
 		segment.bone = i;
 		set3 (segment.a, world[i].position_x, world[i].position_y, world[i].position_z);
-		for (k = 0; k < n_bones; k++)
-		{
-			if (lrg_bone_get_parent_index (lrg_skeleton_get_bone (skeleton, (gint) k)) != (gint) i)
-				continue;
-			set3 (segment.b, world[k].position_x, world[k].position_y, world[k].position_z);
-			g_array_append_val (segments, segment);
-			any = TRUE;
-		}
-		if (any)
-			continue;
 		if (skeleton == self->fitted)
 			tail = g_hash_table_lookup (self->tails, lrg_bone_get_name (bone));
 		memcpy (segment.b, tail != NULL ? tail : segment.a, sizeof segment.b);
@@ -2081,6 +2095,7 @@ bone_segments (LrgAutoRig  *self,
 		}
 		g_array_append_val (segments, segment);
 	}
+	g_array_sort (segments, compare_segments);
 	return segments;
 }
 
@@ -2407,6 +2422,7 @@ lrg_auto_rig_bind (LrgAutoRig   *self,
 	g_autofree guint8  *reached = NULL;
 	g_autofree guint16 *joints = NULL;
 	g_autofree gfloat  *strongest = NULL;
+	g_autofree guint   *first = NULL;
 	const gfloat       *positions;
 	const guint32      *indices;
 	BindJob             job;
@@ -2469,7 +2485,11 @@ lrg_auto_rig_bind (LrgAutoRig   *self,
 	job.ids = ids;
 	job.cells = cells;
 	job.segments = (const Segment *) (gpointer) segments->data;
-	job.n_segments = segments->len;
+	/* every bone has one at least */
+	first = g_new0 (guint, (gsize) n_bones + 1);
+	for (i = 0; i < segments->len; i++)
+		first[g_array_index (segments, Segment, i).bone + 1] = i + 1;
+	job.first = first;
 	job.n_bones = n_bones;
 	job.points = points;
 	job.n_points = n_points;
