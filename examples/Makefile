@@ -148,6 +148,7 @@ EXAMPLES += game-chair-simulator
 EXAMPLES += reel-hello reel-showcase reel-captions-demo
 EXAMPLES += skeleton2d-talking-head skeleton2d-shape-sheet
 EXAMPLES += cookbook image-quality-showcase sdf-portrait frame-layout-poster
+EXAMPLES += sprite-bake
 EXAMPLES += synthwave-song song-render song-import
 EXAMPLES += ui-showcase game-ui-menu ui-theme-editor ui-studio ui-dnd ui-property-grid level-3d-runtime pbr-showcase physics-sandbox game-showcase-3d
 EXAMPLES += game-voxel-world
@@ -433,6 +434,10 @@ $(EXAMPLES_BUILDDIR)/image-quality-showcase$(EXE_EXT): image-quality-showcase.c 
 	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/sdf-portrait$(EXE_EXT): sdf-portrait.c | $(EXAMPLES_BUILDDIR)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+# 3D models to pixel art sprite sheets (headless; docs/modules/atlas/sprite-baker.org)
+$(EXAMPLES_BUILDDIR)/sprite-bake$(EXE_EXT): sprite-bake.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/frame-layout-poster$(EXE_EXT): frame-layout-poster.c | $(EXAMPLES_BUILDDIR)

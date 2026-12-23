@@ -310,6 +310,7 @@ Texture packing and sprite sheets:
 - *[[file:atlas/index.org#sprite-sheet][LrgSpriteSheet]]* - Animation sprite sheets
 - *[[file:atlas/index.org#nine-slice-9-patch][LrgNineSlice]]* - Scalable UI sprites
 - *[[file:atlas/index.org#atlas-packer-build-tool][LrgAtlasPacker]]* - Build-time packer
+- *[[file:atlas/sprite-baker.org][LrgSpriteBaker]]* - 3D models and animations to pixel art sprite sheets
 
 *** [[file:tutorial/index.org][Tutorial Module]] - Player Onboarding
 :PROPERTIES:

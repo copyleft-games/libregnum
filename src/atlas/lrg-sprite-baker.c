@@ -1565,7 +1565,8 @@ plan_framing (LrgSpriteBaker  *self,
 	{
 		gfloat fit_x = (gfloat) (o->frame_width / 2) - border - slack;
 		/* the pivot is on a whole row, which can cost one */
-		gfloat fit_y = (gfloat) o->frame_height - 2.0f * border - 2.0f * slack - (below < 0.0f ? 1.0f : 0.0f);
+		gfloat fit_y = below < 0.0f ? (gfloat) o->frame_height - 2.0f * (border + slack) - 1.0f
+		                            : (gfloat) o->frame_height - (border + slack) - ceilf (border + slack);
 
 		if (o->frame_width == 0 && o->frame_height == 0)
 		{

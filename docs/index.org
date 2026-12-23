@@ -191,6 +191,7 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/image-quality-showcase.org][Image Quality Showcase]]* - The same scene with a plain canvas and with the quality preset, 3x supersampling and the CPU post stack, side by side
 - *[[file:examples/sdf-portrait.org][SDF Portrait]]* - A character bust from smooth-blended SDF primitives, raymarched into an HDR canvas with soft shadow, AO, rim light and band-limited fBm textures
 - *[[file:examples/frame-layout-poster.org][Frame Layout Poster]]* - A poster placed with LrgFrameLayout and a safe area, validated before drawing, with a debug-box overlay
+- *[[file:modules/atlas/sprite-baker.org][Sprite Bake]]* - =examples/sprite-bake=: a command line that turns glTF and voxel models, or its own dragon, into pixel art sprite sheets
 - *[[file:CHANGELOG.org][Changelog]]* - Release notes, including what 0.9.0 ships and what it leaves partial
 - *[[file:examples/ui-studio.org][UI Studio]]* - A docked tool application loaded from YAML: menu bar, 3D viewport, node graph, a timeline whose curves animate the scene, script editor, console, global shortcuts, theme switching and a dock layout saved as YAML
 - *[[file:examples/ui-theme-editor.org][UI Theme Editor]]* - Live theme designer: palette generation from an accent with tint and depth, all 27 colour roles and metrics, a live widget preview, WCAG contrast badges with auto-fix, YAML export
