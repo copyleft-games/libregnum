@@ -294,17 +294,21 @@ weigh (gsize    first,
 	{
 		guint32       point = side->near[i].point;
 		const gfloat *own = side->core->normals + (gsize) point * 3;
+		gdouble       facing = own[0] * side->normal[0] + own[1] * side->normal[1] + own[2] * side->normal[2];
 		gdouble       off[3];
 		gdouble       x;
 		gdouble       y;
 
-		if ((settings->front_only &&
-		     own[0] * side->normal[0] + own[1] * side->normal[1] + own[2] * side->normal[2] < 0.0) ||
+		if ((settings->front_only && facing < 0.0) ||
 		    (side->one_set && !is_in_set (side->core, point, side->set)))
 		{
 			side->fade[i] = 0.0;
 			continue;
 		}
+		/* the brushes since 0.34 also fade out towards the far side, where
+		 * the first ones stop short and can leave a step */
+		if (settings->front_only && settings->brush > LRG_SCULPT_BRUSH_MASK && facing < 0.4)
+			side->fade[i] *= facing / 0.4 * (facing / 0.4) * (3.0 - 2.0 * facing / 0.4);
 		if (settings->brush != LRG_SCULPT_BRUSH_CLAY_STRIPS && settings->alpha_values == NULL)
 			continue;
 		for (k = 0; k < 3; k++)
