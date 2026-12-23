@@ -563,6 +563,7 @@ PUBLIC_HEADERS := \
 	src/modelling/lrg-sdf-mesher.h \
 	src/modelling/lrg-sdf-shape.h \
 	src/modelling/lrg-mesh-field.h \
+	src/modelling/lrg-mesh-profile.h \
 	src/scripting/lrg-scripting.h \
 	src/scripting/lrg-scripting-manager.h \
 	src/scripting/lrg-script-module.h \
@@ -1507,6 +1508,7 @@ SOURCES := \
 	src/modelling/lrg-sdf-mesher.c \
 	src/modelling/lrg-sdf-shape.c \
 	src/modelling/lrg-mesh-field.c \
+	src/modelling/lrg-mesh-profile.c \
 	src/scripting/lrg-scripting.c \
 	src/scripting/lrg-scriptable.c \
 	src/scripting/lrg-scripting-manager.c \

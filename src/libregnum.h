@@ -614,6 +614,7 @@
 #include "modelling/lrg-sdf-mesher.h"
 #include "modelling/lrg-sdf-shape.h"
 #include "modelling/lrg-mesh-field.h"
+#include "modelling/lrg-mesh-profile.h"
 
 /* Immediate-mode GUI toolkit */
 #include "gui/lrg-gui-types.h"
