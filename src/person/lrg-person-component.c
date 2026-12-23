@@ -74,7 +74,8 @@ static const Face faces[] = {
 	{ -3.5f, -1.0f, 3.0f, 0.18f, 0.35f, -1.6f, -0.5f, 1.0f, 0.0f }
 };
 
-/* A joint of a chain: where its far end is in the world. */
+/* A joint of a chain: where its far end is, seen from the root of the body
+ * but along the axes of the world, and how it moves against the root. */
 typedef struct
 {
 	gfloat at[3];
@@ -89,6 +90,7 @@ struct _LrgPersonComponent
 	LrgPerson                *person;
 	LrgPerson                *coming;        /* being made in the background */
 	gboolean                  tried;         /* loading happened, whatever came of it */
+	gboolean                  wait;          /* the first update waits for the body */
 	LrgRig                   *rig;           /* of the person */
 	LrgSkeleton              *skeleton;
 	LrgAnimGraph             *graph;
@@ -151,7 +153,8 @@ struct _LrgPersonComponent
 	gfloat                    wind[3];
 	GArray                   *swings;        /* Swing per joint of all chains */
 	gboolean                  swings_fresh;
-	gfloat                    swing_left;    /* time not simulated yet */
+	gfloat                    way[3];        /* of the root, metres a second */
+	gfloat                    swung_way[3];  /* the same when the chains last moved */
 	gfloat                    time;
 	GRand                    *random;
 };
@@ -179,6 +182,7 @@ enum
 	PROP_LID_ANGLE,
 	PROP_JAW_ANGLE,
 	PROP_JAW_REST,
+	PROP_WAIT,
 	N_PROPS
 };
 
@@ -403,7 +407,8 @@ begin_body (LrgPersonComponent *self)
 }
 
 static gboolean
-ensure_body (LrgPersonComponent *self)
+ensure_body (LrgPersonComponent *self,
+             gboolean            wait)
 {
 	LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	g_autoptr(GError)  error = NULL;
@@ -415,7 +420,7 @@ ensure_body (LrgPersonComponent *self)
 	if (self->tried || self->file == NULL || entity == NULL)
 		return FALSE;
 	begin_body (self);
-	if (self->coming == NULL)
+	if (self->coming == NULL || (!wait && _lrg_person_is_building (self->coming)))
 		return FALSE;
 	self->tried = TRUE;
 	self->person = (LrgPerson *) g_steal_pointer (&self->coming);
@@ -575,6 +580,7 @@ update_root (LrgPersonComponent *self,
              LrgEntity3D        *entity,
              gfloat              delta)
 {
+	const gfloat before[3] = { self->root.position_x, self->root.position_y, self->root.position_z };
 	LrgBonePose home, seat, back;
 	gfloat      way[3], ahead[3] = { 1.0f, 0.0f, 0.0f }, heading, far, step;
 	gboolean    sits;
@@ -607,6 +613,13 @@ update_root (LrgPersonComponent *self,
 	else
 		self->root = home;
 
+	if (delta > 1e-5f)
+	{
+		self->way[0] = self->has_last ? (self->root.position_x - before[0]) / delta : 0.0f;
+		self->way[1] = self->has_last ? (self->root.position_y - before[1]) / delta : 0.0f;
+		self->way[2] = self->has_last ? (self->root.position_z - before[2]) / delta : 0.0f;
+	}
+
 	/* what the legs have to do */
 	quat_rotate (&home.rotation_x, ahead, ahead);
 	heading = atan2f (-ahead[2], ahead[0]);
@@ -620,6 +633,7 @@ update_root (LrgPersonComponent *self,
 		self->speed = 0.0f;
 		self->turning = 0.0f;
 		self->swings_fresh = FALSE;
+		memset (self->way, 0, sizeof self->way);
 	}
 	else if (delta > 1e-5f)
 	{
@@ -1038,17 +1052,17 @@ push_out (LrgPersonComponent *self,
 
 /*
  * The far end of each joint is a weight on a spring towards where the pose
- * wants it.  It lives in the world, so that walking, turning and driving
- * off move it; the forces are felt in the space of the body.
+ * wants it.  It is carried along with the body, and pushed back when the body
+ * gets faster: a steady ride is the same as standing still, at any speed and
+ * frame rate, and setting off, stopping and turning move it.
  */
 static void
 update_chains (LrgPersonComponent *self,
                gfloat              delta)
 {
-	const gfloat      STEP = 1.0f / 90.0f;
 	const LrgRigBone *bones;
 	LrgBonePose       inverse;
-	gfloat            down[3] = { 0.0f, -1.0f, 0.0f }, wind[3];
+	gfloat            down[3] = { 0.0f, -1.0f, 0.0f }, wind[3], air[3], push[3], step, drag;
 	guint             c, i, k, at, steps, s, n;
 
 	if (!self->swing || self->rig->chains->len == 0)
@@ -1057,11 +1071,24 @@ update_chains (LrgPersonComponent *self,
 	pose_inverse (&self->root, &inverse);
 	quat_rotate (&inverse.rotation_x, down, down);
 	quat_rotate (&inverse.rotation_x, self->wind, wind);
-	self->swing_left = MIN (self->swing_left + delta, 0.1f);
-	steps = (guint) (self->swing_left / STEP);
-	self->swing_left -= (gfloat) steps * STEP;
-	if (!self->swings_fresh)
-		steps = 0;
+	/* whole frames, in steps of at most 1/90 s: a body that has moved on
+	 * while the chains have not would make them tremble */
+	delta = MIN (delta, 0.1f);
+	steps = self->swings_fresh ? (guint) ceilf (delta * 90.0f - 1e-3f) : 0;
+	step = steps > 0 ? delta / (gfloat) steps : 0.0f;
+	/* the body takes most of the air around it along; a car takes all */
+	drag = self->sits ? 0.0f : 0.3f;
+	for (k = 0; k < 3; k++)
+	{
+		air[k] = -self->way[k] * drag;
+		push[k] = steps > 0 ? self->swung_way[k] - self->way[k] : 0.0f;
+	}
+	if (steps > 0 || !self->swings_fresh)
+		memcpy (self->swung_way, self->way, sizeof self->way);
+	quat_rotate (&inverse.rotation_x, air, air);
+	quat_rotate (&inverse.rotation_x, push, push);
+	if (self->sits)
+		memset (wind, 0, sizeof wind);
 	at = 0;
 	for (c = 0; c < self->rig->chains->len; c++)
 	{
@@ -1093,26 +1120,23 @@ update_chains (LrgPersonComponent *self,
 			if (!self->swings_fresh)
 			{
 				quat_rotate (&self->root.rotation_x, home, swing->at);
-				for (k = 0; k < 3; k++)
-				{
-					swing->at[k] += (&self->root.position_x)[k];
-					swing->way[k] = 0.0f;
-				}
+				memset (swing->way, 0, sizeof swing->way);
 			}
 			/* into the space of the body */
-			for (k = 0; k < 3; k++)
-				p[k] = swing->at[k] - (&self->root.position_x)[k];
-			quat_rotate (&inverse.rotation_x, p, p);
+			quat_rotate (&inverse.rotation_x, swing->at, p);
 			quat_rotate (&inverse.rotation_x, swing->way, v);
+			for (k = 0; k < 3; k++)
+				v[k] += push[k];
 			for (s = 0; s < steps; s++)
 			{
 				const gfloat gust = 0.6f + 0.4f * sinf (self->time * 5.3f + (gfloat) at * 1.7f) * sinf (self->time * 1.9f + (gfloat) c);
 
 				for (k = 0; k < 3; k++)
 				{
-					v[k] += (chain->stiffness * (home[k] - p[k]) + chain->gravity * down[k] + wind[k] * gust * 2.0f) * STEP;
-					v[k] /= 1.0f + chain->damping * STEP;
-					p[k] += v[k] * STEP;
+					v[k] += (chain->stiffness * (home[k] - p[k]) + chain->gravity * down[k] + wind[k] * gust * 2.0f +
+					         chain->damping * air[k]) * step;
+					v[k] /= 1.0f + chain->damping * step;
+					p[k] += v[k] * step;
 				}
 				push_out (self, p, chain->radius);
 			}
@@ -1144,8 +1168,6 @@ update_chains (LrgPersonComponent *self,
 				p[k] = (&self->world[b].position_x)[k] + now[k] * length;
 			quat_rotate (&self->root.rotation_x, p, swing->at);
 			quat_rotate (&self->root.rotation_x, v, swing->way);
-			for (k = 0; k < 3; k++)
-				swing->at[k] += (&self->root.position_x)[k];
 			/* the turn in the space of the parent */
 			quat_mul (q, &self->world[b].rotation_x, q);
 			if (bone->parent >= 0)
@@ -1222,7 +1244,7 @@ lrg_person_component_update (LrgComponent *component,
 	gfloat              moved[3], yaw;
 	gboolean            first;
 
-	if (entity == NULL || !ensure_body (self) || self->model == NULL)
+	if (entity == NULL || !ensure_body (self, self->wait) || self->model == NULL)
 		return;
 	if (!isfinite (delta) || delta < 0.0f)
 		delta = 0.0f;
@@ -1276,7 +1298,10 @@ lrg_person_component_collect_render (LrgComponent  *component,
 	gfloat              eye[3], d = 0.0f;
 	guint               level, k;
 
-	if (self->person == NULL || self->model == NULL)
+	/* a world nobody runs, as in an editor, shows people at rest */
+	if (!self->has_last && lrg_component_get_entity (component) != NULL && ensure_body (self, FALSE))
+		lrg_person_component_update (component, 0.0f);
+	if (self->person == NULL || self->model == NULL || !self->has_last)
 		return;
 	lrg_render_list_get_eye (list, eye);
 	for (k = 0; k < 3; k++)
@@ -1385,6 +1410,7 @@ lrg_person_component_get_property (GObject    *object,
 	case PROP_LID_ANGLE:         g_value_set_float (value, self->lid_closed); break;
 	case PROP_JAW_ANGLE:         g_value_set_float (value, self->jaw_open); break;
 	case PROP_JAW_REST:          g_value_set_float (value, self->jaw_rest); break;
+	case PROP_WAIT:              g_value_set_boolean (value, self->wait); break;
 	default:                     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
 }
@@ -1403,6 +1429,8 @@ lrg_person_component_set_property (GObject      *object,
 		if (!g_set_str (&self->file, g_value_get_string (value)))
 			return;
 		drop_body (self);
+		if (lrg_component_get_entity (LRG_COMPONENT (self)) != NULL)
+			begin_body (self);
 		break;
 	case PROP_SEAT:              g_set_str (&self->seat, g_value_get_string (value)); break;
 	case PROP_WHEEL:             g_set_str (&self->wheel, g_value_get_string (value)); break;
@@ -1448,6 +1476,7 @@ lrg_person_component_set_property (GObject      *object,
 	case PROP_LID_ANGLE:         self->lid_closed = g_value_get_float (value); break;
 	case PROP_JAW_ANGLE:         self->jaw_open = g_value_get_float (value); break;
 	case PROP_JAW_REST:          self->jaw_rest = g_value_get_float (value); break;
+	case PROP_WAIT:              self->wait = g_value_get_boolean (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 		return;
@@ -1646,6 +1675,19 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	properties[PROP_JAW_REST] = g_param_spec_float ("jaw-rest", NULL, "Degrees to close the modelled mouth", -20.0f, 20.0f,
 	                                                0.0f, rw);
 
+	/**
+	 * LrgPersonComponent:wait:
+	 *
+	 * Making a body takes seconds.  It happens in the background from the
+	 * moment the component is on an entity; with %TRUE the first update waits
+	 * for the end of it, as part of loading a level.  With %FALSE the game
+	 * goes on and the person appears when it is ready: for somebody who comes
+	 * later.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_WAIT] = g_param_spec_boolean ("wait", NULL, "First update waits for the body", TRUE, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1658,6 +1700,7 @@ lrg_person_component_init (LrgPersonComponent *self)
 	self->look_weight = 1.0f;
 	self->expression_weight = 1.0f;
 	self->swing = TRUE;
+	self->wait = TRUE;
 	self->middle_distance = 9.0f;
 	self->far_distance = 28.0f;
 	self->lid_closed = 34.0f;

@@ -61,7 +61,6 @@ parts:
 | =at=, =turn=, =scale= | | where the mesh belongs; =turn= as in [[file:../animation/motion.org][motion files]] |
 | =mirror= | false | the same once more on the other side of z = 0 |
 | =color= | 1 1 1 | multiplies the colours of the shape: one coat, many colours |
-| =random= | 0 | reserved for textures with a =random= node |
 | =bones= | all | which bones it may follow, with =*= and =?= |
 | =levels= | 1 0.35 0.1 | the share of the triangles in each level of detail; 0 leaves the part out |
 | =groom=, =on= | | instead of =mesh=: an [[file:../groom/index.org][.rgroom]] file that grows on that part, as cards |
@@ -79,7 +78,7 @@ parts:
 :PROPERTIES:
 :CUSTOM_ID: person-component
 :END:
-It adds an =LrgSkinnedModelComponent= beside itself, which draws the body, casts its shadow and gives it velocity for temporal antialiasing and motion blur. The pose is made once a frame on the graphics card (=gpu-skinning=). [[file:../lighting/path-tracer.org][Path traced]] photos show it too.
+It adds an =LrgSkinnedModelComponent= beside itself, which draws the body, casts its shadow and gives it velocity for temporal antialiasing and motion blur. A world that is drawn without being stepped, as in an editor, shows people at rest as soon as they are made. The pose is made once a frame on the graphics card (=gpu-skinning=). [[file:../lighting/path-tracer.org][Path traced]] photos show it too.
 
 | Property | Default | Meaning |
 |----------+---------+---------|
@@ -89,6 +88,7 @@ It adds an =LrgSkinnedModelComponent= beside itself, which draws the body, casts
 | =steering= | 0 | degrees the wheel is turned; the entity of the wheel turns and the hands go along |
 | =look-at=, =look-height=, =look-weight= | none, 0, 1 | the entity to look at: the face of another person, or this far above the origin of anything else |
 | =expression=, =expression-weight= | neutral, 1 | =smile=, =concern=, =surprise=, =frown= |
+| =wait= | true | whether the first update waits until the body is made (as part of loading); false lets the person appear when it is ready |
 | =swing=, =wind= | true, 0 0 0 | whether the [[file:../animation/rig.org::#rig-chains][chains]] of the rig move, and the wind on them |
 | =middle-distance=, =far-distance= | 9, 28 | where the second and the third level of detail begin |
 | =lid-angle=, =jaw-angle=, =jaw-rest= | 34, 9, 0 | degrees the lids turn to close, the jaw to open wide, and the jaw to close a mouth that is modelled open |
@@ -123,7 +123,7 @@ Whoever has the name of a subtitle's speaker moves the mouth to it. =cutscene.pe
 :PROPERTIES:
 :CUSTOM_ID: person-cost
 :END:
-The people of [[file:../../examples/photoreal-game.org][photoreal-game]] have 40000 triangles near by, 15000 from 9 m on and 5000 from 28 m on, in 13 meshes. Making one takes about 5 seconds on 16 cores; people of the same file share meshes and pictures, and several files are made side by side.
+The people of [[file:../../examples/photoreal-game.org][photoreal-game]] have about 40000 triangles near by, 14000 from 9 m on and 4000 from 28 m on, in up to 17 meshes. In a close shot at 2133x1200 on an Arc B390, drawing both of them in full instead of in their coarsest level takes about 1.5 ms more. Making one takes about 5 seconds on 16 cores; people of the same file share meshes and pictures, and several files are made side by side.
 
 ** Limitations
 :PROPERTIES:
@@ -132,6 +132,7 @@ The people of [[file:../../examples/photoreal-game.org][photoreal-game]] have 40
 - Clothes do not know the body: chains stay out of a few capsules, cloth does not slide over cloth, and a thin body part can poke through a coat in extreme poses.
 - Feet are planted by the clips, for flat ground and the speeds in the graph. On slopes and stairs they float.
 - Volume is lost in strongly bent joints, as with all skinning by matrices.
+- The scale of the entity is not known to seats, wheels and feet: make a taller person in the file.
 - Hair is cards that follow the head. It does not swing.
 
 ** See also

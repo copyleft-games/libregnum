@@ -315,6 +315,21 @@ test_bind (void)
 
 			g_assert_true (g_str_equal (name, "hips") || g_str_has_prefix (name, "upper_leg."));
 		}
+	/* two halves that meet at z = 0 and at its mirror -0 do not come apart */
+	{
+		static const gfloat halves[18] = { 0.1f, 1.0f, 0.0f, 0.1f, 1.2f, 0.0f, 0.1f, 1.1f, 0.1f,
+		                                   0.1f, 1.0f, -0.0f, 0.1f, 1.1f, -0.1f, 0.1f, 1.2f, -0.0f };
+		static const guint32 corners[6] = { 0, 1, 2, 3, 4, 5 };
+		g_autoptr(LrgMeshData) seam = lrg_mesh_data_new ();
+
+		lrg_mesh_data_add_vertices (seam, halves, 18);
+		lrg_mesh_data_add_indices (seam, corners, 6);
+		g_assert_true (lrg_rig_bind (rig, seam, NULL, NULL));
+		w = lrg_mesh_data_get_weights (seam, NULL);
+		j = lrg_mesh_data_get_joints (seam, NULL);
+		g_assert_cmpmem (w, 4 * sizeof *w, w + 12, 4 * sizeof *w);
+		g_assert_cmpmem (j, 4 * sizeof *j, j + 12, 4 * sizeof *j);
+	}
 	g_assert_false (lrg_rig_bind (rig, mesh, "tail", &error));
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING);
 	(void) k;
@@ -441,6 +456,15 @@ test_person (void)
 	body = lrg_person_get_part_mesh (person, 0, 0);
 	g_assert_true (lrg_mesh_data_has_attribute (body, LRG_MESH_ATTRIBUTE_JOINTS));
 	g_assert_true (lrg_mesh_data_has_attribute (body, LRG_MESH_ATTRIBUTE_UV));
+	/* fewer cards, not torn ones: 4 rows of 3 vertices for 3 segments */
+	for (l = 0; l < LRG_PERSON_LEVELS; l++)
+	{
+		const LrgMeshData *cards = lrg_person_get_part_mesh (person, 2, l);
+
+		g_assert_nonnull (cards);
+		g_assert_cmpuint (lrg_mesh_data_get_n_triangles (cards) % 12, ==, 0);
+		g_assert_cmpuint (lrg_mesh_data_get_n_vertices (cards), ==, lrg_mesh_data_get_n_triangles (cards));
+	}
 	/* eyes only close by */
 	g_assert_nonnull (lrg_person_get_part_mesh (person, 1, 0));
 	g_assert_null (lrg_person_get_part_mesh (person, 1, 1));
@@ -468,6 +492,10 @@ test_person (void)
 		                                                      -1, dir, &bad);
 
 		g_assert_no_error (bad);
+		g_assert_false (lrg_person_build (lost, &bad));
+		g_assert_nonnull (bad);
+		/* and it stays so */
+		g_clear_error (&bad);
 		g_assert_false (lrg_person_build (lost, &bad));
 		g_assert_nonnull (bad);
 	}
@@ -741,6 +769,7 @@ test_face (void)
 	lrg_sequence_set_length (sequence, 2.0f);
 	events = lrg_sequence_track_new (LRG_SEQUENCE_TRACK_EVENT, NULL);
 	lrg_sequence_add_track (sequence, events);
+	g_object_unref (events);     /* the sequence has it */
 	lrg_sequence_track_add_event (events, 0.0f, "cutscene.subtitle", "1.5|Doll|Good evening");
 	lrg_sequence_track_add_event (events, 0.1f, "cutscene.perform", "Doll|wave");
 	cutscene = lrg_cutscene_new (sequence);
@@ -807,6 +836,70 @@ test_swing (void)
 	/* ... and hangs again */
 	g_assert_cmpfloat_with_epsilon (nod_of (&s, "hem", "hips"), still, 2.0f);
 	stage_end (&s);
+}
+
+/* In a car at a steady speed the ends hang as in a parked one, and do not
+ * tremble with the frames, whatever their number. */
+static void
+test_ride (void)
+{
+	static const gfloat rates[] = { 40.0f, 60.0f, 144.0f };
+	guint               r, i;
+
+	for (r = 0; r < G_N_ELEMENTS (rates); r++)
+	{
+		Stage        s;
+		LrgEntity3D *car;
+		gfloat       still, least = 1e9f, most = -1e9f, p[3];
+
+		stage_begin (&s);
+		car = add_entity (s.world, "Car", 0.0f, 0.5f, 0.0f);
+		g_object_set (s.person, "seat", "Car", NULL);
+		run (&s, 2.0f, 0.0f);
+		still = nod_of (&s, "hem", "hips");
+		for (i = 0; i < (guint) (3.0f * rates[r]); i++)
+		{
+			lrg_entity3d_get_position (car, p);
+			p[0] += 12.0f / rates[r];
+			lrg_entity3d_set_position (car, p);
+			lrg_entity3d_set_position (s.entity, p);
+			lrg_world3d_step (s.world, 1.0f / rates[r]);
+			if (i > (guint) (2.5f * rates[r]))
+			{
+				const gfloat now = nod_of (&s, "hem", "hips");
+
+				least = MIN (least, now);
+				most = MAX (most, now);
+			}
+		}
+		g_assert_cmpfloat (most - least, <, 0.3f);
+		g_assert_cmpfloat_with_epsilon (most, still, 1.5f);
+		stage_end (&s);
+	}
+}
+
+/* Somebody who comes while the game runs does not stop it. */
+static void
+test_no_wait (void)
+{
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	gchar                        *dir = write_doll ();
+	g_autofree gchar             *path = g_build_filename (dir, "doll.person.yaml", NULL);
+	g_autoptr(LrgPersonComponent) person = lrg_person_component_new (NULL);
+	LrgEntity3D                  *entity = add_entity (world, "Doll", 0.0f, 0.0f, 0.0f);
+	guint                         i, frames = 0;
+
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (person));
+	g_object_set (person, "wait", FALSE, "person", path, NULL);
+	for (i = 0; i < 20000 && lrg_person_component_get_person (person) == NULL; i++)
+	{
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		frames++;
+		g_usleep (2000);
+	}
+	g_assert_nonnull (lrg_person_component_get_person (person));
+	g_assert_cmpuint (frames, >, 3);
+	remove_doll (dir);
 }
 
 /* ==========================================================================
@@ -885,6 +978,49 @@ test_drawing (void)
 			bent += (memcmp (far + i * 4, empty + i * 4, 3) != 0) != (memcmp (card + i * 4, empty + i * 4, 3) != 0) ? 1 : 0;
 	}
 	g_assert_cmpuint (bent, <, person / 5);
+	/* the box is where the body is, not where the entity stands */
+	{
+		LrgBoundingBox3D box;
+		gfloat           hips[3];
+		g_autofree guchar *seated = NULL;
+
+		g_object_set (model, "gpu-skinning", TRUE, NULL);
+		(void) add_entity (s.world, "Bench", 4.0f, 0.5f, -3.0f);
+		g_object_set (s.person, "seat", "Bench", "seat-time", 0.1, NULL);
+		run (&s, 0.5f, 0.0f);
+		seated = picture (renderer, s.world, camera, target);
+		lrg_person_component_get_bone_position (s.person, "hips", hips);
+		g_assert_cmpfloat (hips[0], >, 3.9f);
+		g_assert_true (lrg_component_get_bounds (LRG_COMPONENT (model), &box));
+		g_assert_cmpfloat (box.min.x, <, hips[0] - 0.4f);
+		g_assert_cmpfloat (box.max.x, >, hips[0] + 0.4f);
+		g_assert_cmpfloat (box.min.z, <, hips[2] - 0.4f);
+		g_assert_cmpfloat (box.max.z, >, hips[2] + 0.4f);
+		g_assert_cmpfloat (box.max.y, >, hips[1] + 0.8f);
+	}
+	/* a world that nobody steps shows its people too */
+	{
+		g_autoptr(LrgWorld3D)         still = lrg_world3d_new ();
+		g_autofree gchar             *path = g_build_filename (s.dir, "doll.person.yaml", NULL);
+		g_autoptr(LrgPersonComponent) doll = lrg_person_component_new (path);
+		guint                         shown = 0;
+
+		lrg_entity3d_add_component (add_entity (still, "Doll", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (doll));
+		for (i = 0; i < 3000 && lrg_person_component_get_person (doll) == NULL; i++)
+		{
+			g_free (picture (renderer, still, camera, target));
+			g_usleep (1000);
+		}
+		{
+			g_autofree guchar *now = NULL;
+
+			g_free (picture (renderer, still, camera, target));
+			now = picture (renderer, still, camera, target);
+			for (i = 0; i < SIZE * SIZE; i++)
+				shown += memcmp (now + i * 4, empty + i * 4, 3) != 0 ? 1 : 0;
+		}
+		g_assert_cmpuint (shown, >, 1500);
+	}
 	lrg_world3d_renderer_release (renderer);
 	stage_end (&s);
 }
@@ -928,6 +1064,8 @@ main (int   argc,
 	g_test_add_func ("/person/face", test_face);
 	g_test_add_func ("/person/gaze", test_gaze);
 	g_test_add_func ("/person/swing", test_swing);
+	g_test_add_func ("/person/ride", test_ride);
+	g_test_add_func ("/person/no-wait", test_no_wait);
 	g_test_add_func ("/person/hair-material", test_hair_material);
 	g_test_add_func ("/person/drawing", test_drawing);
 

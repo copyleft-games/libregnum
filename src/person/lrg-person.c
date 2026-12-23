@@ -19,6 +19,7 @@
 #include "../graphics/lrg-uv-unwrap.h"
 #include "../groom/lrg-groom.h"
 #include "../groom/lrg-groom-coat.h"
+#include "../groom/lrg-groom-private.h"
 #include "../modelling/lrg-mesh-recipe.h"
 #include "../scene/lrg-mesh-baker.h"
 #include "../shading/lrg-procedural-texture.h"
@@ -39,7 +40,6 @@ typedef struct
 	gfloat        turn[3];
 	gfloat        scale[3];
 	gfloat        color[3];
-	gfloat        random;
 	gboolean      mirror;
 	gboolean      tint_skin;
 	gfloat        levels[LRG_PERSON_LEVELS];
@@ -66,7 +66,8 @@ struct _LrgPerson
 	GPtrArray *parts;
 	gboolean   built;
 	GThread   *builder;       /* building ahead, nullable */
-	GError    *problem;       /* what it met */
+	gint       building;      /* atomic: the thread is still at it */
+	GError    *problem;       /* why it cannot be made, once that is known */
 };
 
 G_DEFINE_FINAL_TYPE (LrgPerson, lrg_person, G_TYPE_OBJECT)
@@ -222,8 +223,6 @@ read_part (LrgPerson     *self,
 			good = _lrg_terrain_rd_numbers (rd, member, p, 3, 3, part->scale, NULL);
 		else if (g_str_equal (key, "color"))
 			good = _lrg_terrain_rd_numbers (rd, member, p, 3, 3, part->color, NULL);
-		else if (g_str_equal (key, "random"))
-			good = _lrg_terrain_rd_number (rd, member, p, 0.0, 1.0, &part->random);
 		else if (g_str_equal (key, "mirror"))
 			good = _lrg_terrain_rd_boolean (rd, member, p, &part->mirror);
 		else if (g_str_equal (key, "tint_skin"))
@@ -622,7 +621,7 @@ tint_skin (Part          *skin,
 
 	if (!lrg_mesh_data_has_attribute (mesh, LRG_MESH_ATTRIBUTE_COLOR))
 		lrg_mesh_data_fill_color (mesh, 1.0f, 1.0f, 1.0f, 1.0f);
-	if (!lrg_groom_coat_tint_skin (coat, mesh))
+	if (!_lrg_groom_coat_tint_skin_from (coat, mesh, 0.8f))
 		return TRUE;
 	for (i = 1; i < LRG_PERSON_LEVELS; i++)
 	{
@@ -634,24 +633,6 @@ tint_skin (Part          *skin,
 			return FALSE;
 	}
 	return TRUE;
-}
-
-static guint
-count_segments (LrgGroom *groom,
-                guint     layer)
-{
-	guint i, enabled = 0, segments = 1;
-
-	/* a coat has the layers that are switched on */
-	for (i = 0; i < lrg_groom_get_n_layers (groom); i++)
-	{
-		gboolean on = FALSE;
-
-		g_object_get (lrg_groom_get_layer (groom, i), "enabled", &on, "segments", &segments, NULL);
-		if (on && enabled++ == layer)
-			break;
-	}
-	return segments;
 }
 
 /* One part per layer: the first takes the place of @part, others follow. */
@@ -715,8 +696,7 @@ build_groom_part (LrgPerson  *self,
 			cards = lrg_groom_coat_layer_to_mesh (coat, l, LRG_GROOM_DETAIL_CARD);
 			if (cards == NULL || lrg_mesh_data_is_empty (cards))
 				continue;
-			/* two triangles for each segment */
-			layer->shape[k] = thin_cards (cards, count_segments (groom, l) * 2, layer->levels[k]);
+			layer->shape[k] = thin_cards (cards, _lrg_groom_coat_get_card_triangles (coat, l), layer->levels[k]);
 		}
 	}
 	*out_n = MAX (n, 1);
@@ -795,14 +775,25 @@ build_ahead (gpointer data)
 {
 	LrgPerson *self = (LrgPerson *) data;
 
-	return GINT_TO_POINTER (build (self, &self->problem));
+	gboolean   good = build (self, &self->problem);
+
+	g_atomic_int_set (&self->building, FALSE);
+	return GINT_TO_POINTER (good);
 }
 
 void
 _lrg_person_begin_build (LrgPerson *self)
 {
-	if (!self->built && self->builder == NULL)
-		self->builder = g_thread_new ("person", build_ahead, self);
+	if (self->built || self->builder != NULL || self->problem != NULL)
+		return;
+	g_atomic_int_set (&self->building, TRUE);
+	self->builder = g_thread_new ("person", build_ahead, self);
+}
+
+gboolean
+_lrg_person_is_building (LrgPerson *self)
+{
+	return g_atomic_int_get (&self->building) != 0;
 }
 
 gboolean
@@ -816,14 +807,12 @@ lrg_person_build (LrgPerson  *self,
 	{
 		self->built = GPOINTER_TO_INT (g_thread_join (self->builder)) != 0;
 		self->builder = NULL;
-		if (!self->built)
-		{
-			g_propagate_error (error, (GError *) g_steal_pointer (&self->problem));
-			return FALSE;
-		}
 	}
+	/* half of a person is not gone on with: the answer stays the same */
+	if (!self->built && self->problem == NULL)
+		self->built = build (self, &self->problem);
 	if (!self->built)
-		self->built = build (self, error);
+		g_propagate_error (error, g_error_copy (self->problem));
 	return self->built;
 }
 
