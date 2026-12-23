@@ -40,6 +40,7 @@
 #include "lrg-voxel-volume.h"
 #include "lrg-voxel-streamer.h"
 #include "lrg-voxel-private.h"
+#include "lrg-voxel-grid-private.h"
 #include "../graphics/lrg-glsl-private.h"
 #include "../graphics/lrg-light-set.h"
 #include "../core/lrg-prewarmable.h"
@@ -2688,3 +2689,92 @@ lrg_voxel_renderer_foreach_mesh (LrgVoxelRenderer         *self,
 	}
 }
 
+
+/* ==========================================================================
+ * Moving grids (0.34)
+ * ========================================================================== */
+
+/* grid_ensure_meshed:
+ * Re-meshes and re-uploads a grid whose cells changed. */
+static void
+grid_ensure_meshed (LrgVoxelRenderer *self,
+                    LrgVoxelGrid     *grid)
+{
+	LrgVoxelGridGpu *gpu = lrg_voxel_grid_peek_gpu (grid);
+	g_autoptr(LrgVoxelMeshData) opaque = NULL;
+	g_autoptr(LrgVoxelMeshData) transparent = NULL;
+	guint serial = lrg_voxel_grid_get_serial (grid);
+
+	if (gpu->valid && gpu->serial == serial)
+		return;
+	opaque = lrg_voxel_mesh_data_new ();
+	transparent = lrg_voxel_mesh_data_new ();
+	if (!lrg_voxel_grid_mesh (grid, self->mesher, opaque, transparent))
+		return;
+	g_clear_pointer (&gpu->opaque, g_ptr_array_unref);
+	g_clear_pointer (&gpu->transparent, g_ptr_array_unref);
+	gpu->opaque = upload_parts (opaque);
+	gpu->transparent = upload_parts (transparent);
+	gpu->serial = serial;
+	gpu->valid = TRUE;
+}
+
+void
+lrg_voxel_renderer_draw_grid (LrgVoxelRenderer *self,
+                              LrgVoxelGrid     *grid,
+                              gboolean          transparent)
+{
+	LrgVoxelGridGpu *gpu;
+	GPtrArray *parts;
+	gfloat     f[16];
+	Matrix     m;
+	guint      i;
+
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+	g_return_if_fail (LRG_IS_VOXEL_GRID (grid));
+
+	if (!ensure_material (self))
+		return;
+	ensure_atlas (self);
+	ensure_array (self);
+	grid_ensure_meshed (self, grid);
+	gpu = lrg_voxel_grid_peek_gpu (grid);
+	parts = transparent ? gpu->transparent : gpu->opaque;
+	if (parts == NULL || parts->len == 0)
+		return;
+
+	/* the grid's model matrix, relative to the render origin */
+	lrg_voxel_grid_get_model_matrix (grid, self->origin, f);
+	m.m0 = f[0];  m.m1 = f[1];  m.m2 = f[2];   m.m3 = f[3];
+	m.m4 = f[4];  m.m5 = f[5];  m.m6 = f[6];   m.m7 = f[7];
+	m.m8 = f[8];  m.m9 = f[9];  m.m10 = f[10]; m.m11 = f[11];
+	m.m12 = f[12]; m.m13 = f[13]; m.m14 = f[14]; m.m15 = f[15];
+
+	bind_material (self, self->shader);
+	if (array_active (self))
+		array_begin (self, self->material.shader);
+	if (transparent)
+	{
+		/* blended, depth tested but not written, as the world's pass */
+		rlDrawRenderBatchActive ();
+		rlDisableDepthMask ();
+	}
+	else
+		set_cutoff (self, self->material.shader, self->alpha_cutoff);
+	for (i = 0; i < parts->len; i++)
+	{
+		Mesh *mesh = (Mesh *) grl_mesh_get_handle (g_ptr_array_index (parts, i));
+
+		DrawMesh (*mesh, self->material, m);
+		self->drawn_triangles += (guint64) mesh->triangleCount;
+	}
+	if (transparent)
+	{
+		rlDrawRenderBatchActive ();
+		rlEnableDepthMask ();
+	}
+	else
+		set_cutoff (self, self->material.shader, 0.0f);
+	if (array_active (self))
+		array_end (self, self->material.shader);
+}

@@ -26,6 +26,7 @@
 #include "lrg-voxel-world.h"
 #include "lrg-voxel-mesher.h"
 #include "lrg-voxel-mesh-data.h"
+#include "lrg-voxel-grid.h"
 
 G_BEGIN_DECLS
 
@@ -755,6 +756,28 @@ lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self);
 LRG_AVAILABLE_IN_ALL
 void
 lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_draw_grid:
+ * @self: an #LrgVoxelRenderer
+ * @grid: a moving voxel grid over the same registry
+ * @transparent: %FALSE for its opaque faces (draw them with the world's
+ *   opaque pass), %TRUE for its transparent ones (after the world's
+ *   transparent pass)
+ *
+ * Draws a grid at its pose with the world's material, shader and
+ * texture array, inside the caller's 3D mode. The grid is meshed with
+ * the renderer's mesher when its serial changed since it was last drawn
+ * (on this thread: grids are small) and its GPU meshes are kept on the
+ * grid.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_draw_grid (LrgVoxelRenderer *self,
+                              LrgVoxelGrid     *grid,
+                              gboolean          transparent);
 
 /**
  * lrg_voxel_renderer_draw_casters:
