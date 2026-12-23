@@ -35,7 +35,9 @@ G_BEGIN_DECLS
  * - lrg_sun_shadow_f / lrg_point_shadow_f / lrg_spot_shadow_f: the same
  *   with an explicit filter radius (the volumetric air marches with 0,
  *   one tap).
- * All are already mixed toward 1 by shadowStrength.  pointShadowBias[k]
+ * All are already mixed toward 1 by shadowStrength.  shadowParams.z is
+ * the renderer's depth bias in world units; a cascade multiplies it by
+ * shadowCascadeInfo[i].y, its depth per world unit.  pointShadowBias[k]
  * and spotShadowInfo[k].x are per-light depth biases in world units
  * (<= 0: the renderer's shadowParams.z).
  */

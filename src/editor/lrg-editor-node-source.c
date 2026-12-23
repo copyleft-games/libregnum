@@ -164,7 +164,7 @@ static const struct
 	{ LRG_NODE_VISUAL_LIGHT, "spot_angle", 0.0, "angle:degrees", "Spot cone angle (full); 0 for a point light" },
 	{ LRG_NODE_VISUAL_LIGHT, "spot_inner_angle", 0.0, "angle:degrees",
 	  "Full-brightness inner cone (full angle); unset = 0.8 x the outer cone" },
-	{ LRG_NODE_VISUAL_LIGHT, "shadow_bias", 0.005, "range:0,0.05,0.0005", "Depth bias of the shadow map lookups" },
+	{ LRG_NODE_VISUAL_LIGHT, "shadow_bias", 0.005, "range:0,0.05,0.0005", "Depth bias of the shadow map lookups, in world units" },
 	/* 0.9.0: decals (LrgDecalComponent) and reflection probes */
 	{ LRG_NODE_VISUAL_DECAL, "size_x", 1.0, "range:0.01,100,0.01", "Box width along local X" },
 	{ LRG_NODE_VISUAL_DECAL, "size_y", 1.0, "range:0.01,100,0.01", "Projection depth along local Y" },
