@@ -826,6 +826,23 @@ test_gpu_ball (void)
 	g_assert_cmpint (x, <, y * 3 / 2);
 	g_assert_cmpint (blue_in (&b), ==, 0);
 
+	/* a still has it too */
+	{
+		g_autoptr(GError)   error = NULL;
+		g_autoptr(GrlImage) image = lrg_world3d_renderer_capture_still_view (r, world, &view, 4, 0, &error);
+		gsize               size = 0;
+		Pic                 still;
+
+		g_assert_no_error (error);
+		still.px = (guint8 *) grl_image_get_pixels (image, &size);
+		still.w = a.w;
+		still.h = a.h;
+		g_assert_cmpuint (size, ==, (gsize) a.w * (gsize) a.h * 4);
+		save (&still, "ball-still");
+		g_test_message ("%d blue pixels in a still", blue_in (&still));
+		g_assert_cmpint (blue_in (&still), >, y / 2);
+	}
+
 	/* and where it comes from: rays below the sky */
 	lrg_world3d_renderer_set_render_mode (r, LRG_WORLD3D_RENDER_MODE_RAYS);
 	kinds = shoot (r, world, &view, 2, "ball-kinds");

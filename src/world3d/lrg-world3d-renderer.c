@@ -4458,6 +4458,9 @@ ray_item (LrgWorld3DRenderer  *self,
 	    (item->component != NULL && LRG_IS_GROOM_COMPONENT (item->component)) ||
 	    !_lrg_ray_scene_wants (self->rays, box) || lrg_lod_component_get_item_fade (item, NULL) < 0.0f)
 		return;
+	if (item->material != NULL && LRG_IS_MATERIAL (item->material) &&
+	    lrg_material_get_transmission (LRG_MATERIAL (item->material)) >= 0.5f)
+		return;
 	switch (item->kind)
 	{
 	case LRG_RENDER_ITEM_PRIMITIVE:

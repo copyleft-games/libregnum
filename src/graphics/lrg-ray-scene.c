@@ -346,10 +346,11 @@ mesh_texels (const RayMesh *m)
 	return (gsize) m->n_nodes * 4u + (gsize) m->n_triangles * 6u;
 }
 
-/* Fewer triangles where there are more than asked for; how far the surface
- * may have moved into @error. */
+/* As few triangles as asked for, or as an error of @most of the mesh's size
+ * allows; how far the surface may have moved is added to @error. */
 static void
 simplify (Job    *job,
+          gfloat  most,
           gfloat *error)
 {
 	g_autoptr(LrgMeshSimplify) s = NULL;
@@ -358,12 +359,9 @@ simplify (Job    *job,
 	gfloat                     lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
 	guint                      i, k;
 
-	*error = 0.0f;
-	if (job->n_indices / 3 <= job->target)
-		return;
 	s = lrg_mesh_simplify_new ();
 	lrg_mesh_simplify_set_target_ratio (s, (gfloat) job->target / (gfloat) (job->n_indices / 3));
-	lrg_mesh_simplify_set_target_error (s, 0.05f);
+	lrg_mesh_simplify_set_target_error (s, most);
 	g_object_set (s, "lock-border", FALSE, NULL);
 	if (lrg_mesh_simplify_indices (s, job->indices, job->n_indices, job->positions, (gsize) job->n_vertices * 3u, 3,
 	                               &less, &n, NULL) && n >= 3)
@@ -374,7 +372,7 @@ simplify (Job    *job,
 				lo[k] = MIN (lo[k], job->positions[i * 3 + k]);
 				hi[k] = MAX (hi[k], job->positions[i * 3 + k]);
 			}
-		*error = lrg_mesh_simplify_get_result_error (s) * MAX (MAX (hi[0] - lo[0], hi[1] - lo[1]), hi[2] - lo[2]);
+		*error += lrg_mesh_simplify_get_result_error (s) * MAX (MAX (hi[0] - lo[0], hi[1] - lo[1]), hi[2] - lo[2]);
 		g_free (job->indices);
 		job->indices = g_steal_pointer (&less);
 		job->n_indices = (guint) n;
@@ -423,10 +421,14 @@ build (Job *job)
 	g_autofree guint   *order = NULL;
 	g_autofree gfloat  *nodes = NULL;
 	g_autofree BvhNode *tree = NULL;
-	gfloat              error, size = 0.0f;
+	gfloat              error = 0.0f, size = 0.0f;
 	gfloat             *tris, *corners;
 
-	simplify (job, &error);
+	/* gently, then at any price, then not at all like it */
+	if (job->n_indices / 3 > job->target)
+		simplify (job, 0.05f, &error);
+	if (job->n_indices / 3 > job->target * 5 / 4)
+		simplify (job, 0.5f, &error);
 	if (job->n_indices / 3 > MAX (job->target, 12) * 5 / 4)
 		stand_in (job);
 	n = job->n_indices / 3;
@@ -1095,6 +1097,25 @@ used_triangles (LrgRayScene *self)
 	return n;
 }
 
+/* The longest side of a thing where it stands. */
+static gfloat
+extent (const LrgRayThing *thing)
+{
+	gfloat box[6] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+	gfloat most = 0.0f;
+	guint  i, k;
+
+	for (i = 0; i < thing->shape.n_vertices; i++)
+		grow (box, thing->shape.positions + (gsize) i * 3u);
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat *axis = thing->world + k * 4;
+
+		most = MAX (most, (box[3 + k] - box[k]) * sqrtf (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]));
+	}
+	return isfinite (most) ? most : 0.0f;
+}
+
 static void
 start_job (LrgRayScene       *self,
            Shape             *s,
@@ -1116,8 +1137,10 @@ start_job (LrgRayScene       *self,
 	job->n_vertices = shape->n_vertices;
 	job->n_indices = n;
 	job->deforms = thing->deforms;
-	/* no mesh takes more than a share; the last ones get what is left */
-	job->target = MIN (n / 3, self->budget / 16);
+	/* no mesh takes more than a share, small things a smaller one; the last
+	 * ones get what is left */
+	job->target = (guint) ((gfloat) (self->budget / 32) * CLAMP (extent (thing) / (0.01f * self->distance), 0.08f, 1.0f));
+	job->target = MIN (n / 3, MAX (job->target, 12));
 	if (thing->deforms)
 		job->target = MIN (job->target, 4000);
 	if (job->target > left / 4 && used > self->budget / 2)
