@@ -437,18 +437,18 @@ nodes:
     transform: {location: [8.90, 1.60, 9.10], rotation: [0, -1.25, 0]}
     visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
     components:
-      - {type: physical-camera, props: {focal-length: 60, f-number: 4.5, shutter-angle: 180}}
+      - {type: physical-camera, props: {focal-length: 60, f-number: 5.6, shutter-angle: 180}}
       - {type: framing-rig, props: {target: Sam, target-y: 1.60, screen-x: 0.12}}
-      - {type: focus-rig, props: {target: Sam, target-y: 1.64}}
+      - {type: focus-rig, props: {target: Sam, target-x: -0.075, target-y: 1.64, target-z: -0.06}}
       - {type: handheld-rig, props: {position-amount: 0.004, rotation-amount: 0.15}}
   - name: Shot Alex
     guid: 9e000000-0000-4000-8000-00000000005b
     transform: {location: [9.80, 1.60, 9.74], rotation: [0, 0.4, 0]}
     visual: {kind: camera, params: {near: 0.1, far: 900, priority: 0}}
     components:
-      - {type: physical-camera, props: {focal-length: 60, f-number: 4.5, shutter-angle: 180}}
+      - {type: physical-camera, props: {focal-length: 60, f-number: 5.6, shutter-angle: 180}}
       - {type: framing-rig, props: {target: Alex, target-y: 1.60, screen-x: -0.12}}
-      - {type: focus-rig, props: {target: Alex, target-y: 1.64}}
+      - {type: focus-rig, props: {target: Alex, target-x: 0.065, target-y: 1.64, target-z: 0.07}}
       - {type: handheld-rig, props: {position-amount: 0.004, rotation-amount: 0.15}}
   # driving in here starts the cutscene, whatever else is going on
   - name: Gate
