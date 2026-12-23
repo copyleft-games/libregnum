@@ -1,0 +1,248 @@
+# duck.rgroom - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The coat: small feathers on the head, larger ones on the body, the folded
+# wings and the tail. The layers "height", "occlusion" and "metallic" are
+# painted on the skin by body.texture.yaml.
+type: groom
+name: duck
+seed: 7
+layers:
+  - name: head
+    kind: feathers
+    density: 0
+    overlap: 5.5
+    length: 0.28
+    length-random: 0.2
+    length-layer: height
+    mask-layer: occlusion
+    comb-direction: 0 -0.55 -0.8
+    comb-random: 8
+    loft: 0.24
+    conform: 0.8
+    skin-offset: 0.004
+    roll-random: 8
+    color-random: 0.2
+    roughness: 0.5
+    segments: 5
+    attract:
+      # away from the bill
+      - {kind: sphere, start: 0 1.18 1.34, radius: 0.1, falloff: 0.9, strength: -2.5}
+    exclude:
+      # under the hat, the eyes and the bill
+      - {kind: capsule, start: -0.134 2.124 0.585, end: -0.24 2.8 0.48, radius: 0.36}
+      - {kind: sphere, start: 0.369 1.438 1.208, radius: 0.092}
+      - {kind: sphere, start: -0.369 1.438 1.208, radius: 0.092}
+      - {kind: capsule, start: -0.16 1.15 1.28, end: 0.16 1.15 1.28, radius: 0.13}
+    feather:
+      barbs: 26
+      barb-segments: 3
+      width: 0.38
+      tip-taper: 0.6
+      looseness: 1.2
+      base-color: 0.62 0.32 0.02
+      middle-color: 0.91 0.51 0.015
+      tip-color: 0.95 0.66 0.08
+      shaft-color: 0.93 0.66 0.18
+  - name: body
+    kind: feathers
+    density: 0
+    overlap: 5.5
+    length: 0.28
+    length-random: 0.2
+    length-layer: height
+    mask-layer: metallic
+    comb-direction: 0 -0.2 -1
+    comb-random: 8
+    loft: 0.22
+    conform: 0.75
+    skin-offset: 0.005
+    roll-random: 7
+    color-random: 0.2
+    roughness: 0.5
+    exclude:
+      # under the long feathers of the wings and the tail
+      - {kind: box, start: 1.0 0.24 -0.46, size: 0.36 0.40 0.56, radius: 0.1}
+      - {kind: box, start: -1.0 0.24 -0.46, size: 0.36 0.40 0.56, radius: 0.1}
+      - {kind: sphere, start: 0 0.72 -1.27, radius: 0.10}
+    attract:
+      # down the neck and breast, up to the end of the tail
+      - {kind: sphere, start: 0 -0.7 0.3, radius: 0.5, falloff: 1.5, strength: 1.2}
+      - {kind: sphere, start: 0 1.3 -1.9, radius: 0.5, falloff: 0.9, strength: 1.0}
+    feather:
+      barbs: 72
+      width: 0.40
+      tip-taper: 0.6
+      looseness: 0.6
+      splits: 0.5
+      base-color: 0.62 0.32 0.02
+      middle-color: 0.91 0.51 0.015
+      tip-color: 0.95 0.66 0.08
+      shaft-color: 0.93 0.66 0.18
+  - name: flight
+    kind: feathers
+    length: 0.5
+    segments: 10
+    color-random: 0.18
+    roughness: 0.5
+    roll-random: 3
+    skin-offset: 0.006
+    feather:
+      barbs: 120
+      width: 0.17
+      asymmetry: 0.4
+      tip-taper: 0.3
+      downy: 0.05
+      looseness: 0.5
+      splits: 0.45
+      base-color: 0.62 0.32 0.02
+      middle-color: 0.92 0.53 0.02
+      tip-color: 0.95 0.66 0.09
+      shaft-color: 0.93 0.70 0.24
+    rows:
+      - count: 11
+        start: 1 -0.02 -0.42
+        end: 1 0.4 -0.18
+        direction-start: -0.1 0.408 -0.913
+        direction-end: -0.1 0.199 -0.98
+        facing-start: 1 0.1 -0.12
+        facing-end: 1 0.35 -0.12
+        length-start: 0.62
+        length-end: 0.8
+        stack: 0.003
+        width: 1.2
+        conform: true
+      - count: 11
+        start: -1 -0.02 -0.42
+        end: -1 0.4 -0.18
+        direction-start: 0.1 0.408 -0.913
+        direction-end: 0.1 0.199 -0.98
+        facing-start: -1 0.1 -0.12
+        facing-end: -1 0.35 -0.12
+        length-start: 0.62
+        length-end: 0.8
+        stack: 0.003
+        width: 1.2
+        conform: true
+        reverse: true
+      - count: 12
+        start: 1 -0.05 -0.22
+        end: 1 0.42 0.02
+        direction-start: -0.1 0.371 -0.929
+        direction-end: -0.1 0.12 -0.993
+        facing-start: 1 0.1 -0.12
+        facing-end: 1 0.35 -0.12
+        length-start: 0.46
+        length-end: 0.56
+        stack: 0.003
+        width: 1.2
+        conform: true
+      - count: 12
+        start: -1 -0.05 -0.22
+        end: -1 0.42 0.02
+        direction-start: 0.1 0.371 -0.929
+        direction-end: 0.1 0.12 -0.993
+        facing-start: -1 0.1 -0.12
+        facing-end: -1 0.35 -0.12
+        length-start: 0.46
+        length-end: 0.56
+        stack: 0.003
+        width: 1.2
+        conform: true
+        reverse: true
+  - name: covert
+    kind: feathers
+    length: 0.5
+    segments: 10
+    color-random: 0.18
+    roughness: 0.5
+    roll-random: 3
+    skin-offset: 0.006
+    feather:
+      barbs: 80
+      width: 0.40
+      asymmetry: 0.1
+      tip-taper: 0.42
+      downy: 0.08
+      looseness: 0.5
+      splits: 0.45
+      base-color: 0.62 0.32 0.02
+      middle-color: 0.92 0.53 0.02
+      tip-color: 0.95 0.66 0.09
+      shaft-color: 0.93 0.70 0.24
+    rows:
+      - count: 13
+        start: 1 -0.1 -0.06
+        end: 1 0.42 0.12
+        direction-start: -0.1 0.315 -0.949
+        direction-end: -0.1 0.0799 -0.997
+        facing-start: 1 0.1 -0.12
+        facing-end: 1 0.35 -0.12
+        length-start: 0.36
+        length-end: 0.4
+        stack: 0.003
+        width: 1.2
+        conform: true
+      - count: 13
+        start: -1 -0.1 -0.06
+        end: -1 0.42 0.12
+        direction-start: 0.1 0.315 -0.949
+        direction-end: 0.1 0.0799 -0.997
+        facing-start: -1 0.1 -0.12
+        facing-end: -1 0.35 -0.12
+        length-start: 0.36
+        length-end: 0.4
+        stack: 0.003
+        width: 1.2
+        conform: true
+        reverse: true
+      - count: 13
+        start: 1 -0.1 0.12
+        end: 1 0.42 0.28
+        direction-start: -0.1 0.247 -0.969
+        direction-end: -0.1 0.02 -1
+        facing-start: 1 0.1 -0.12
+        facing-end: 1 0.35 -0.12
+        length-start: 0.29
+        length-end: 0.33
+        stack: 0.003
+        width: 1.2
+        conform: true
+      - count: 13
+        start: -1 -0.1 0.12
+        end: -1 0.42 0.28
+        direction-start: 0.1 0.247 -0.969
+        direction-end: 0.1 0.02 -1
+        facing-start: -1 0.1 -0.12
+        facing-end: -1 0.35 -0.12
+        length-start: 0.29
+        length-end: 0.33
+        stack: 0.003
+        width: 1.2
+        conform: true
+        reverse: true
+  - name: tail
+    kind: feathers
+    length: 0.5
+    segments: 10
+    color-random: 0.18
+    roughness: 0.5
+    roll-random: 3
+    skin-offset: 0.006
+    feather:
+      barbs: 110
+      width: 0.20
+      asymmetry: 0.05
+      tip-taper: 0.35
+      downy: 0.08
+      looseness: 0.5
+      splits: 0.45
+      base-color: 0.62 0.32 0.02
+      middle-color: 0.92 0.53 0.02
+      tip-color: 0.95 0.66 0.09
+      shaft-color: 0.93 0.70 0.24
+    rows:
+      - {count: 11, start: -0.15 0.66 -1.0, end: 0.15 0.66 -1.0, direction-start: -0.42 0.50 -1, direction-end: 0.42 0.50 -1, facing-start: -0.35 1 0.5, facing-end: 0.35 1 0.5, length-start: 0.50, length-middle: 0.62, length-end: 0.50}
+      - {count: 11, start: -0.15 0.68 -0.9, end: 0.15 0.68 -0.9, direction-start: -0.42 0.54 -1, direction-end: 0.42 0.54 -1, facing-start: -0.35 1 0.5, facing-end: 0.35 1 0.5, length-start: 0.42, length-middle: 0.52, length-end: 0.42, stack: 0.002}

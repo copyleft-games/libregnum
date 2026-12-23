@@ -1,0 +1,8 @@
+# eye.shape.yaml - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# One eyeball, looking along +Z.
+version: 1
+shape: {type: ellipsoid, name: eye, radii: [0.082, 0.086, 0.060]}

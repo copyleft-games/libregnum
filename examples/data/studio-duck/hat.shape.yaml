@@ -1,0 +1,26 @@
+# hat.shape.yaml - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A top hat: a waisted crown on a brim whose sides are rolled up. The origin
+# is where the brim meets the head.
+version: 1
+shape:
+  type: union
+  smooth: 0.03
+  children:
+    - type: bend
+      axis: x
+      toward: y
+      angle: 0.62
+      children:
+        - {type: cylinder, name: brim, radius: 0.59, height: 0.026, round: 0.012}
+    - type: taper
+      axis: y
+      from: 0.20
+      to: 0.64
+      scale_from: 1.0
+      scale_to: 1.12
+      children:
+        - {type: cone, name: crown, radius: 0.358, radius2: 0.332, height: 0.66, round: 0.02, location: [0, 0.33, 0]}

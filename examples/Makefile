@@ -151,6 +151,7 @@ EXAMPLES += cookbook image-quality-showcase sdf-portrait frame-layout-poster
 EXAMPLES += path-tracer-showcase
 EXAMPLES += procedural-gallery
 EXAMPLES += sprite-bake
+EXAMPLES += studio-duck
 EXAMPLES += synthwave-song song-render song-import
 EXAMPLES += ui-showcase game-ui-menu ui-theme-editor ui-studio ui-dnd ui-property-grid level-3d-runtime pbr-showcase physics-sandbox game-showcase-3d
 EXAMPLES += game-voxel-world
@@ -447,6 +448,10 @@ $(EXAMPLES_BUILDDIR)/path-tracer-showcase$(EXE_EXT): path-tracer-showcase.c | $(
 	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/procedural-gallery$(EXE_EXT): procedural-gallery.c | $(EXAMPLES_BUILDDIR)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+# The duck in the top hat: one scene, every output of the studio modules
+$(EXAMPLES_BUILDDIR)/studio-duck$(EXE_EXT): studio-duck.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 # 3D models to pixel art sprite sheets (headless; docs/modules/atlas/sprite-baker.org)

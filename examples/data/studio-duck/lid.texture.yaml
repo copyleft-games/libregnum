@@ -1,0 +1,9 @@
+# lid.texture.yaml - examples/studio-duck.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: lid
+nodes:
+  - {id: out, type: pbr_output, inputs: {albedo: "#6a481c"}}
