@@ -602,6 +602,8 @@
 /* Scene module */
 #include "scene/lrg-mesh-data.h"
 #include "scene/lrg-mesh-surface.h"
+#include "scene/lrg-gltf-writer.h"
+#include "scene/lrg-obj-writer.h"
 #include "scene/lrg-mesh-painter.h"
 #include "scene/lrg-mesh-baker.h"
 #include "scene/lrg-auto-rig.h"

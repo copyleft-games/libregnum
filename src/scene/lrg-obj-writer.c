@@ -1,0 +1,291 @@
+/* lrg-obj-writer.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Wavefront OBJ and MTL output.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-obj-writer.h"
+
+/* Appends " x y z ..." with enough digits to read the same floats back. */
+static void
+append_floats (GString      *out,
+               const gfloat *values,
+               guint         n)
+{
+	gchar buffer[G_ASCII_DTOSTR_BUF_SIZE];
+	guint i;
+
+	for (i = 0; i < n; i++)
+	{
+		g_string_append_c (out, ' ');
+		g_string_append (out, g_ascii_formatd (buffer, sizeof buffer, "%.9g", values[i]));
+	}
+}
+
+static void
+append_value (GString     *out,
+              const gchar *key,
+              gfloat       value)
+{
+	g_string_append (out, key);
+	append_floats (out, &value, 1);
+	g_string_append_c (out, '\n');
+}
+
+/* A name without white space, as statements end at the first one. */
+static gchar *
+plain_name (const gchar *name,
+            const gchar *fallback,
+            guint        index)
+{
+	gchar *out;
+	gchar *p;
+
+	if (name == NULL || *name == '\0')
+		return g_strdup_printf ("%s_%u", fallback, index);
+	out = g_strdup (name);
+	for (p = out; *p != '\0'; p++)
+		if (g_ascii_isspace (*p) || g_ascii_iscntrl (*p))
+			*p = '_';
+	return out;
+}
+
+/* Copies a texture next to the MTL and names it there. */
+static gboolean
+append_map (GString          *out,
+            const gchar      *key,
+            LrgMaterial      *material,
+            LrgMaterialSlot   slot,
+            const gchar      *map_name,
+            const gchar      *stem,
+            guint             index,
+            GError          **error)
+{
+	const gchar      *ref = lrg_material_get_texture_ref (material, slot);
+	const gchar      *dot;
+	g_autofree gchar *source = NULL;
+	g_autofree gchar *target = NULL;
+	g_autofree gchar *base = NULL;
+	g_autofree gchar *data = NULL;
+	gsize             size = 0;
+
+	if (ref == NULL || *ref == '\0')
+		return TRUE;
+	source = lrg_material_resolve_reference (material, ref);
+	if (source == NULL)
+	{
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING,
+		             "The texture '%s' was not found", ref);
+		return FALSE;
+	}
+	base = g_path_get_basename (source);
+	dot = strrchr (base, '.');
+	target = g_strdup_printf ("%s_%u_%s%s", stem, index, map_name, dot != NULL ? dot : "");
+	if (!g_file_get_contents (source, &data, &size, error) ||
+	    !g_file_set_contents (target, data, (gssize) size, error))
+		return FALSE;
+	g_free (base);
+	base = g_path_get_basename (target);
+	g_string_append_printf (out, "%s %s\n", key, base);
+	return TRUE;
+}
+
+static gboolean
+append_material (GString      *out,
+                 LrgMaterial  *material,
+                 const gchar  *stem,
+                 guint         index,
+                 GError      **error)
+{
+	gfloat color[4];
+	gfloat emission[3];
+	gfloat metallic = lrg_material_get_metallic (material);
+	gfloat roughness = lrg_material_get_roughness (material);
+	gfloat strength = lrg_material_get_emission_strength (material);
+	gfloat specular[3];
+	guint  i;
+
+	lrg_material_get_base_color (material, color);
+	lrg_material_get_emission_color (material, emission);
+	for (i = 0; i < 3; i++)
+	{
+		specular[i] = 0.04f + (color[i] - 0.04f) * metallic;
+		emission[i] *= strength;
+	}
+	g_string_append (out, "Ka 0 0 0\nKd");
+	append_floats (out, color, 3);
+	g_string_append (out, "\nKs");
+	append_floats (out, specular, 3);
+	g_string_append (out, "\nKe");
+	append_floats (out, emission, 3);
+	g_string_append_c (out, '\n');
+	/* Blinn-Phong exponent of the same highlight size */
+	append_value (out, "Ns", CLAMP (2.0f / powf (MAX (roughness, 0.05f), 4.0f) - 2.0f, 0.0f, 1000.0f));
+	append_value (out, "d", color[3]);
+	append_value (out, "Pr", roughness);
+	append_value (out, "Pm", metallic);
+	g_string_append (out, lrg_material_get_shading_model (material) == LRG_SHADING_MODEL_UNLIT
+	                      ? "illum 0\n" : "illum 2\n");
+
+	return append_map (out, "map_Kd", material, LRG_MATERIAL_SLOT_ALBEDO, "albedo", stem, index, error) &&
+	       append_map (out, "norm", material, LRG_MATERIAL_SLOT_NORMAL, "normal", stem, index, error) &&
+	       append_map (out, "map_Ke", material, LRG_MATERIAL_SLOT_EMISSION, "emission", stem, index, error);
+}
+
+gboolean
+lrg_mesh_data_save_obj (const LrgMeshData  *self,
+                        const gchar        *path,
+                        LrgMaterial       **materials,
+                        guint               n_materials,
+                        GError            **error)
+{
+	g_autoptr(GString)   obj = NULL;
+	g_autoptr(GString)   mtl = NULL;
+	g_autofree gchar    *stem = NULL;
+	g_autofree gchar    *mtl_path = NULL;
+	g_autofree gchar    *mtl_name = NULL;
+	g_auto(GStrv)        names = NULL;
+	const gfloat        *positions;
+	const gfloat        *normals;
+	const gfloat        *uvs;
+	const gfloat        *colors;
+	const guint32       *indices;
+	guint                n_vertices;
+	guint                n_slots;
+	guint                i;
+	guint                k;
+
+	g_return_val_if_fail (self != NULL, FALSE);
+	g_return_val_if_fail (path != NULL, FALSE);
+	g_return_val_if_fail (n_materials == 0 || materials != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (lrg_mesh_data_get_n_triangles (self) == 0)
+	{
+		g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_EMPTY,
+		                     "The mesh has no triangles");
+		return FALSE;
+	}
+	if (!lrg_mesh_data_validate (self, error))
+		return FALSE;
+
+	stem = g_strdup (path);
+	if (strlen (stem) > 4 && g_ascii_strcasecmp (stem + strlen (stem) - 4, ".obj") == 0)
+		stem[strlen (stem) - 4] = '\0';
+	mtl_path = g_strdup_printf ("%s.mtl", stem);
+	mtl_name = g_path_get_basename (mtl_path);
+
+	/* the materials, with names nobody else has */
+	n_slots = lrg_mesh_data_get_n_material_slots (self);
+	names = g_new0 (gchar *, (gsize) n_slots + 1);
+	mtl = g_string_new ("# libregnum " LRG_VERSION_STRING "\n");
+	for (i = 0; i < n_slots; i++)
+	{
+		g_autoptr(LrgMaterial)  plain = NULL;
+		LrgMaterial            *material = i < n_materials ? materials[i] : NULL;
+		const gchar            *name = lrg_mesh_data_get_material_slot_name (self, i);
+
+		if (material == NULL)
+			material = plain = lrg_material_new ();
+		else if (lrg_material_get_name (material) != NULL && *lrg_material_get_name (material) != '\0')
+			name = lrg_material_get_name (material);
+		names[i] = plain_name (name, "material", i);
+		for (k = 0; k < i; k++)
+			if (strcmp (names[k], names[i]) == 0)
+			{
+				gchar *unique = g_strdup_printf ("%s_%u", names[i], i);
+
+				g_free (names[i]);
+				names[i] = unique;
+				break;
+			}
+		g_string_append_printf (mtl, "\nnewmtl %s\n", names[i]);
+		if (!append_material (mtl, material, stem, i, error))
+			return FALSE;
+	}
+
+	obj = g_string_new ("# libregnum " LRG_VERSION_STRING "\n");
+	g_string_append_printf (obj, "mtllib %s\n", mtl_name);
+	n_vertices = lrg_mesh_data_get_n_vertices (self);
+	positions = lrg_mesh_data_get_positions (self, NULL);
+	normals = lrg_mesh_data_get_normals (self, NULL);
+	uvs = lrg_mesh_data_get_uvs (self, NULL);
+	colors = lrg_mesh_data_get_colors (self, NULL);
+	indices = lrg_mesh_data_get_indices (self, NULL);
+	for (i = 0; i < n_vertices; i++)
+	{
+		g_string_append_c (obj, 'v');
+		append_floats (obj, positions + (gsize) i * 3, 3);
+		if (colors != NULL)
+		{
+			gfloat shown[4];
+
+			lrg_mesh_data_color_to_srgb (colors + (gsize) i * 4, shown);
+			append_floats (obj, shown, 3);
+		}
+		g_string_append_c (obj, '\n');
+	}
+	for (i = 0; uvs != NULL && i < n_vertices; i++)
+	{
+		gfloat uv[2];
+
+		/* OBJ counts v from the last row of the image */
+		uv[0] = uvs[(gsize) i * 2];
+		uv[1] = 1.0f - uvs[(gsize) i * 2 + 1];
+		g_string_append (obj, "vt");
+		append_floats (obj, uv, 2);
+		g_string_append_c (obj, '\n');
+	}
+	for (i = 0; normals != NULL && i < n_vertices; i++)
+	{
+		g_string_append (obj, "vn");
+		append_floats (obj, normals + (gsize) i * 3, 3);
+		g_string_append_c (obj, '\n');
+	}
+	if (normals == NULL)
+		g_string_append (obj, lrg_mesh_data_get_smooth (self) ? "s 1\n" : "s off\n");
+
+	for (i = 0; i < lrg_mesh_data_get_n_submeshes (self); i++)
+	{
+		const gchar      *name = NULL;
+		g_autofree gchar *group = NULL;
+		guint             slot = 0;
+		gsize             first = 0;
+		gsize             count = 0;
+		gsize             t;
+
+		lrg_mesh_data_get_submesh (self, i, &name, &slot, &first, &count);
+		if (count == 0)
+			continue;
+		group = plain_name (name, "part", i);
+		g_string_append_printf (obj, "g %s\nusemtl %s\n", group, names[slot]);
+		for (t = first; t < first + count; t += 3)
+		{
+			g_string_append_c (obj, 'f');
+			for (k = 0; k < 3; k++)
+			{
+				guint v = indices[t + k] + 1;
+
+				if (uvs != NULL && normals != NULL)
+					g_string_append_printf (obj, " %u/%u/%u", v, v, v);
+				else if (uvs != NULL)
+					g_string_append_printf (obj, " %u/%u", v, v);
+				else if (normals != NULL)
+					g_string_append_printf (obj, " %u//%u", v, v);
+				else
+					g_string_append_printf (obj, " %u", v);
+			}
+			g_string_append_c (obj, '\n');
+		}
+	}
+	return g_file_set_contents (mtl_path, mtl->str, (gssize) mtl->len, error) &&
+	       g_file_set_contents (path, obj->str, (gssize) obj->len, error);
+}
