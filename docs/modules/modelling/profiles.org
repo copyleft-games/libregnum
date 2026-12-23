@@ -1,0 +1,106 @@
+* Profiles - Lathe, Extrude, Sweep, Loft
+:PROPERTIES:
+:CUSTOM_ID: modelling-profiles
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Modelling]]* > Profiles
+#+end_quote
+
+Meshes from outlines. All have normals and uvs, face outward whatever way the outline was drawn, and are closed when their ends are.
+
+- *Types* - =LrgMeshProfile= (=LRG_TYPE_MESH_PROFILE=), an outline; =LrgMeshPath= (=LRG_TYPE_MESH_PATH=), a line in space; both final GObjects
+- *Header* - =modelling/lrg-mesh-profile.h=
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: profiles-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgMeshProfile) hat = lrg_mesh_profile_new (FALSE);
+	g_autoptr(LrgMeshProfile) star = lrg_mesh_profile_new_polygon (1.0f, 0.45f, 5);
+	g_autoptr(LrgMeshProfile) hole = lrg_mesh_profile_new_circle (0.2f, 24);
+	g_autoptr(LrgMeshProfile) ring = lrg_mesh_profile_new_circle (0.1f, 16);
+	g_autoptr(LrgMeshPath)    horn = lrg_mesh_path_new (FALSE);
+	g_autoptr(LrgMeshData)    hat_mesh = NULL;
+	g_autoptr(LrgMeshData)    star_mesh = NULL;
+	g_autoptr(LrgMeshData)    horn_mesh = NULL;
+	g_autoptr(GError)         error = NULL;
+
+	/* a top hat, from the brim up: x is the radius */
+	lrg_mesh_profile_add_point (hat, 0.8f, 0.05f, TRUE);
+	lrg_mesh_profile_add_point (hat, 0.6f, 0.0f, TRUE);
+	lrg_mesh_profile_add_point (hat, 0.45f, 0.02f, FALSE);
+	lrg_mesh_profile_add_point (hat, 0.42f, 0.4f, TRUE);
+	lrg_mesh_profile_add_point (hat, 0.48f, 0.8f, FALSE);
+	lrg_mesh_profile_add_point (hat, 0.0f, 0.8f, FALSE);
+	hat_mesh = lrg_mesh_data_new_lathe (hat, 64, 0.0f, (gfloat) (2.0 * G_PI), FALSE, &error);
+	g_assert_no_error (error);
+
+	/* a star with a hole and round edges */
+	lrg_mesh_profile_add_hole (star, hole);
+	star_mesh = lrg_mesh_data_new_extrude (star, 0.4f, 0.06f, 4, &error);
+	g_assert_no_error (error);
+
+	/* a horn that gets thinner */
+	lrg_mesh_path_add_point_full (horn, 0.0f, 0.0f, 0.0f, TRUE, 1.0f, 0.0f);
+	lrg_mesh_path_add_point_full (horn, 0.3f, 0.5f, 0.0f, TRUE, 0.7f, 0.0f);
+	lrg_mesh_path_add_point_full (horn, 0.2f, 1.0f, 0.0f, TRUE, 0.0f, 0.0f);
+	horn_mesh = lrg_mesh_data_new_sweep (ring, horn, TRUE, &error);
+	g_assert_no_error (error);
+	return 0;
+}
+#+end_src
+
+** Points
+:PROPERTIES:
+:CUSTOM_ID: profiles-points
+:END:
+A point is a corner or smooth. A line that touches a smooth point is drawn as a curve through it (centripetal Catmull-Rom) and shaded round there. A line between two corners stays straight.
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_profile_new()= | empty; closed (around an area) or open |
+| =lrg_mesh_profile_new_rectangle()=, =lrg_mesh_profile_new_circle()=, =lrg_mesh_profile_new_polygon()= | ready made; a polygon with an inner radius is a star |
+| =lrg_mesh_profile_add_point()=, =lrg_mesh_profile_get_n_points()=, =lrg_mesh_profile_get_point()= | the outline |
+| =lrg_mesh_profile_set_segments()=, =lrg_mesh_profile_get_segments()= | pieces for each curved line (8; the ready-made ones have 1) |
+| =lrg_mesh_profile_add_hole()= | for extrude and sweep |
+| =lrg_mesh_profile_get_closed()= | |
+| =lrg_mesh_path_new()= | open, or a loop |
+| =lrg_mesh_path_add_point()=, =lrg_mesh_path_add_point_full()=, =lrg_mesh_path_get_n_points()= | with a size and a roll of the profile at each point |
+| =lrg_mesh_path_set_segments()=, =lrg_mesh_path_get_segments()=, =lrg_mesh_path_get_closed()= | |
+
+** Meshes
+:PROPERTIES:
+:CUSTOM_ID: profiles-meshes
+:END:
+| Function | Makes |
+|----------+-------|
+| =lrg_mesh_data_new_lathe()= | the profile turned around the Y axis, all the way or part of it |
+| =lrg_mesh_data_new_extrude()= | the profile with depth along Z, with flat or round bevels |
+| =lrg_mesh_data_new_sweep()= | the profile moved along a path |
+| =lrg_mesh_data_new_loft()= | a skin over several sections, straight or curved |
+
+The parts are the submeshes "side", "start" and "end", all in slot 0. For another material on the ends: =lrg_mesh_data_set_submesh (mesh, lrg_mesh_data_find_submesh (mesh, "end"), "end", 1)=.
+
+- *Lathe.* =capped= joins the ends of an open profile to the axis, which makes it solid, and closes the sides of a part turn. A smooth end on the axis makes a round top, a corner a point.
+- *Extrude.* The bevel is cut from the outline, so the outer size stays. If it does not fit, it is made smaller.
+- *Sweep.* The profile turns no more than the path does. Its Y starts pointing up. Corners are mitred, so the thickness stays. In a loop, what is left of the turn is spread over its length.
+- *Loft.* Points at the same fraction of each outline are joined. Begin all outlines on the same side, or the skin twists.
+
+*** Texture coordinates
+:PROPERTIES:
+:CUSTOM_ID: profiles-uvs
+:END:
+On sides u goes around and v along, both from 0 to 1 by length, so a pattern is stretched when the two lengths differ: scale the uvs for square texels. Ends are projected flat, with square texels. Nothing is mirrored seen from outside.
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: profiles-limitations
+:END:
+- An outline that crosses or touches itself is an error for extrude and for capped ends. A sweep around a bend tighter than the profile overlaps itself without one; =lrg_mesh_data_remesh()= repairs that.
+- Lathe and loft take no holes.
+- Checking and filling the ends takes time with the square of the number of points: fine up to a few thousand.
+- A bevel follows the outline by shifting its lines. It stops where the narrowest part is used up, for the whole outline.

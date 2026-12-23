@@ -564,6 +564,7 @@ typedef struct _LrgSdfShape       LrgSdfShape;
 typedef struct _LrgMeshField      LrgMeshField;
 typedef struct _LrgMeshProfile    LrgMeshProfile;
 typedef struct _LrgMeshPath       LrgMeshPath;
+typedef struct _LrgMeshSculpt     LrgMeshSculpt;
 typedef struct _LrgSceneEntity    LrgSceneEntity;
 typedef struct _LrgScene          LrgScene;
 typedef struct _LrgMaterial3D     LrgMaterial3D;

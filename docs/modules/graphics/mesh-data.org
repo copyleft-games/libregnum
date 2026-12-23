@@ -303,6 +303,7 @@ The polygon functions (=lrg_mesh_data_set_vertices()=, =lrg_mesh_data_get_vertic
 :PROPERTIES:
 :CUSTOM_ID: mesh-data-see-also
 :END:
+- [[file:../modelling/index.org][Modelling]]: make and change meshes
 - [[file:uv-unwrap.org][LrgUvUnwrap and LrgUvMesh]]
 - [[file:mesh-simplify.org][LrgMeshSimplify]]
 - [[file:../world3d/components.org][World components]]

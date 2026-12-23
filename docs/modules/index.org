@@ -162,6 +162,13 @@ Window management, cameras, and rendering abstractions:
 - *[[file:graphics/image-resample.org][Image resampling]]* - Gamma-correct, premultiplied box / Mitchell / Lanczos-3 downsampling (=lrg_image_downsample()=)
 - *[[file:graphics/hdr-canvas.org][LrgHdrCanvas]]* - Float linear-light canvas with supersampled shading and tone-mapped, dithered sRGB export
 
+*** [[file:modelling/index.org][Modelling Module]] - Making and changing meshes
+- *[[file:modelling/index.org][LrgSdfMesher, LrgMeshField]]* - distance field to mesh and back
+- *[[file:modelling/sdf-shape.org][LrgSdfShape]]* - shape graphs in code or YAML
+- *[[file:modelling/profiles.org][LrgMeshProfile, LrgMeshPath]]* - lathe, extrude, sweep, loft
+- *[[file:modelling/modify.org][Changing a mesh]]* - smooth, subdivide, displace, remesh, booleans
+- *[[file:modelling/sculpt.org][LrgMeshSculpt]]* - sculpt brushes
+
 *** [[file:shading/index.org][Shading Module]] - Signed distance functions and band-limited noise (0.14)
 :PROPERTIES:
 :CUSTOM_ID: shading-module

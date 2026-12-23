@@ -616,6 +616,7 @@
 #include "modelling/lrg-mesh-field.h"
 #include "modelling/lrg-mesh-profile.h"
 #include "modelling/lrg-mesh-modify.h"
+#include "modelling/lrg-mesh-sculpt.h"
 
 /* Immediate-mode GUI toolkit */
 #include "gui/lrg-gui-types.h"
