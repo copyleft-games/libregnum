@@ -184,6 +184,7 @@ typedef struct
 	gfloat        *nrm_end;   /* nullable */
 	BvhNode       *way;
 	guint         *way_order;
+	GMutex         building;   /* of the search tree */
 } PtMesh;
 
 G_GNUC_INTERNAL PtMesh * _lrg_pt_mesh_ref   (PtMesh *m);
@@ -624,6 +625,10 @@ G_GNUC_INTERNAL void     _lrg_path_tracer_add_decal (LrgPathTracer *self,
 G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_texture (LrgPathTracer *self,
                                                            GrlTexture    *texture,
                                                            const gchar   *file);
+/* A picture that is in no file: @name tells it from others. */
+G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_image   (LrgPathTracer *self,
+                                                           const gchar   *name,
+                                                           GrlImage      *image);
 /* The same for a raylib Texture2D. */
 G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_raw     (LrgPathTracer *self,
                                                            gconstpointer  texture);

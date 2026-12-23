@@ -71,7 +71,7 @@ image-width: 4096     # of the panorama; 2048 if not given
 light: Sun            # this light node of the level gets the direction and colour of the sun
 #+end_src
 
-=lrg_backdrop_new_from_file()=, =lrg_backdrop_new_from_data()= and =lrg_backdrop_save_to_file()= are the functions; =image-width= and =light= are properties like the others.
+=lrg_backdrop_new_from_file()=, =lrg_backdrop_new_from_data()= and =lrg_backdrop_save_to_file()= are the functions; =image-width= and =light= are properties like the others. =foreground: false= leaves out trees, hedges and the first hills, for a level that has [[file:../world3d/landscape.org][land of its own]] in front.
 
 ** Skies
 :PROPERTIES:

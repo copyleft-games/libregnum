@@ -84,6 +84,7 @@ typedef struct
 	LrgEntity3D         *sign;
 	LrgEntity3D         *alex;
 	LrgPersonComponent  *driver;     /* Alex as a person */
+	LrgLandscapeComponent *land;
 	Mover                car, van, coupe;
 	gboolean             driving;
 	gfloat               speed;
@@ -122,6 +123,17 @@ place (LrgEntity3D  *entity,
 
 	lrg_entity3d_set_position (entity, at);
 	lrg_entity3d_set_rotation_euler (entity, turn);
+}
+
+/* On the ground there, wherever that is. */
+static void
+stand (Game   *game,
+       gfloat *at)
+{
+	gfloat ground;
+
+	if (lrg_landscape_component_height_at (game->land, at[0], at[2], &ground))
+		at[1] = fabsf (ground) < 0.12f ? 0.0f : ground;   /* the yard, the lane and its camber are level */
 }
 
 static gfloat
@@ -232,6 +244,7 @@ drive (Game     *game,
 	lrg_entity3d_get_position (game->car.entity, at);
 	at[0] += cosf (h) * game->speed * delta;
 	at[2] -= sinf (h) * game->speed * delta;
+	stand (game, at);
 	place (game->car.entity, at, h);
 	place (game->alex, at, h);
 	game->yaw = turn_towards (game->yaw, h, MIN (2.5f * delta, 1.0f));
@@ -251,6 +264,7 @@ walk (Game     *game,
 	lrg_entity3d_get_position (game->alex, at);
 	at[0] += dx * 1.55f * delta;
 	at[2] += dz * 1.55f * delta;
+	stand (game, at);
 	place (game->alex, at, turn_towards (heading_of (game->alex), atan2f (-dz, dx), MIN (9.0f * delta, 1.0f)));
 }
 
@@ -318,7 +332,7 @@ follow (Game     *game,
 		target[1] = p[1] + high;
 		target[2] = p[2] + c * aside - s * 2.0f;
 		want[0] = p[0] + s * aside - c * flat;
-		want[1] = MAX (p[1] + high + back * sinf (game->pitch), 0.3f);
+		want[1] = MAX (p[1] + high + back * sinf (game->pitch), p[1] + 0.3f);
 		want[2] = p[2] + c * aside + s * flat;
 	}
 	lrg_entity3d_get_position (game->camera, eye);
@@ -351,8 +365,8 @@ run_street (Game   *game,
 
 		lrg_entity3d_get_position (traffic[i]->entity, at);
 		at[0] -= (9.0f + (gfloat) i) * delta;
-		if (at[0] < -90.0f)
-			at[0] += 180.0f;
+		if (at[0] < -140.0f)
+			at[0] += 280.0f;   /* behind the trees */
 		lrg_entity3d_set_position (traffic[i]->entity, at);
 	}
 	lrg_rigid_body_component_apply_force (sign, wind);
@@ -694,6 +708,25 @@ paint (Mover       *who,
 			G_OBJECT (material));
 }
 
+/* Something to look at while the first start makes shapes, textures, grass and
+ * the sky from their files.  Later starts read them back. */
+static void
+draw_progress (gfloat       fraction,
+               const gchar *what,
+               gpointer     user_data)
+{
+	const gint width = GetScreenWidth (), y = GetScreenHeight () - 60;
+
+	(void) user_data;
+	BeginDrawing ();
+	ClearBackground ((Color) { 18, 20, 22, 255 });
+	DrawRectangle (40, y, width - 80, 3, (Color) { 60, 64, 68, 255 });
+	DrawRectangle (40, y, (gint) ((gfloat) (width - 80) * fraction), 3, (Color) { 220, 214, 196, 255 });
+	if (what != NULL)
+		DrawText (what, 40, y + 14, 10, (Color) { 150, 152, 150, 255 });
+	EndDrawing ();
+}
+
 static gboolean
 start (Game         *game,
        const gchar  *data,
@@ -708,7 +741,7 @@ start (Game         *game,
 	if (!lrg_engine_startup (lrg_engine_get_default (), error))
 		return FALSE;
 	lrg_asset_manager_add_search_path (lrg_engine_get_asset_manager (lrg_engine_get_default ()), data);
-	level = lrg_level_load_world3d (path, game->world, error);
+	level = lrg_level_load_world3d_with_progress (path, game->world, draw_progress, game, error);
 	if (level == NULL)
 		return FALSE;
 	game->alex = lrg_world3d_find_by_name (game->world, "Alex");
@@ -723,6 +756,8 @@ start (Game         *game,
 	paint (&game->coupe, "Paint", data, "paint-blue.rmat");
 	lrg_entity3d_add_tag (game->car.entity, "player-car");
 	game->camera = lrg_world3d_find_by_name (game->world, "Camera");
+	game->land = LRG_LANDSCAPE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (game->world, "Land"),
+	                                                                   LRG_TYPE_LANDSCAPE_COMPONENT));
 	game->sign = lrg_world3d_find_by_name (game->world, "Sign");
 	game->block = lrg_world3d_find_by_name (game->world, "Block");
 	game->clay = LRG_SCULPT_COMPONENT (lrg_entity3d_get_component (game->block, LRG_TYPE_SCULPT_COMPONENT));
@@ -969,7 +1004,7 @@ main (int   argc,
 	gboolean                  license = FALSE;
 	guint                     frame = 0;
 	Game                      game = { 0 };
-	gdouble                   bench = -1.0;
+	gdouble                   bench = -1.0, loaded;
 	gint                      lines = 1200;
 	const GOptionEntry        entries[] = {
 		{ "demo", 0, 0, G_OPTION_ARG_FILENAME, &demo, "Play by itself, save frames to DIR and exit", "DIR" },
@@ -1047,6 +1082,7 @@ main (int   argc,
 		g_printerr ("photoreal-game: %s\n", error->message);
 		return 1;
 	}
+	loaded = GetTime ();
 	lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (game.tracer), (guint) height * 16 / 9, (guint) height);
 	g_object_set (lrg_path_tracer_get_settings (game.tracer), "samples", (guint) MAX (samples, 1), NULL);
 	game.photo_file = g_build_filename (demo != NULL ? demo : g_get_tmp_dir (), "photoreal-game-photo.png", NULL);
@@ -1062,6 +1098,7 @@ main (int   argc,
 			while (g_main_context_iteration (NULL, FALSE))
 				;
 		}
+		g_print ("loaded after %.1f s\n", loaded);
 		measure (&game, height, level, demo);
 		if (level == NULL)
 			measure_following (&game, height);
@@ -1097,6 +1134,8 @@ main (int   argc,
 		ClearBackground (BLACK);
 		draw_world (&game, demo != NULL ? 0 : lines);
 		draw_hud (&game);
+		if (frame == 1)
+			g_print ("ready after %.1f s\n", GetTime ());
 		lrg_cutscene_director_draw (game.director, GetScreenWidth (), GetScreenHeight ());
 		if (demo != NULL && frame % (guint) every == 0)
 			save_frame (demo, frame);

@@ -27,13 +27,13 @@ Everything visible is a text file in =examples/data/photoreal-game=. There are n
 
 | Files | What |
 |-------+------|
-| =lane.rlevel= | the place: road, wall, workshop, lights, bodies, the gate with its trigger and the cameras with their lenses and rigs. =render_quality: photoreal= is in its environment |
+| =lane.rlevel= | the place: workshop, lights, bodies, the gate with its trigger and the cameras with their lenses and rigs. =render_quality: photoreal= is in its environment |
 | =lane-dusk.rlevel= | the same place after sunset in heavier rain: only what differs, over =lane.rlevel= (=base:=); lamps come on by themselves |
 | =car.rprefab= | the cars |
 | =people/= | Alex and Sam: [[file:../modules/person/index.org][who they are]] (=.person.yaml=), bones, motions, faces, clothes, hair |
 | =*.shape.yaml=, =*.mesh.yaml= | [[file:../modules/modelling/sdf-shape.org][shapes]] of the car and the block |
 | =*.texture.yaml=, =*.rmat= | [[file:../modules/shading/procedural-texture.org][surfaces]]: asphalt, gravel, bricks; car paint, skin, marble |
-| =grass.rgroom=, =leaves.rgroom= | [[file:../modules/groom/index.org][grass and leaves]] |
+| =lane.landscape.yaml=, =*.tree.yaml= | [[file:../modules/world3d/landscape.org][the land]]: hills, fields, woods, the lane, a brook, hedges and walls, and what grows |
 | =evening.backdrop.yaml=, =dusk.backdrop.yaml= | sky with its sun; the rain is the =wet_weather:= line of the level |
 | =arrival.rcutscene=, =arrival.rseq= | the cutscene |
 
@@ -85,9 +85,9 @@ Keys: W A S D walk and drive, the mouse looks, E gets in and out, the left butto
 :PROPERTIES:
 :CUSTOM_ID: photoreal-game-limits
 :END:
-- Loading takes about a minute on 16 cores: the sky and the grass are made anew at every start. A finished game would ship them as pictures and meshes.
+- The first start takes 14 to 21 seconds on 16 cores, with a bar that shows how far it is: shapes, textures, trees, the land and the sky are made from their files. Later starts read them from the [[file:../modules/core/asset-cache.org][asset cache]] and take about three seconds.
 - Light, wet surfaces, lenses and motion are convincing. The people are made of shapes, textures and hair in text files: well made, a little stylised, not photographs.
-- The far landscape is a painted sky; past the hedges the field is one flat plane.
+- You can walk and drive anywhere on the land, but only the yard and the lane near it have collision shapes: cars go through trees and walls.
 
 ** See also
 :PROPERTIES:

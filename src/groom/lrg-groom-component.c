@@ -63,6 +63,7 @@ struct _LrgGroomComponent
 	/* per detail, then per layer of the coat */
 	GPtrArray      *models[N_DETAILS];
 	GPtrArray      *materials[N_DETAILS];
+	GPtrArray      *drawn[N_DETAILS];     /* what the two above belong to */
 	LrgBoundingBox3D bounds[N_DETAILS];
 	gfloat          reach[N_DETAILS]; /* how far wind may move a vertex */
 	guint           triangles[N_DETAILS];
@@ -126,6 +127,7 @@ drop_models (LrgGroomComponent *self)
 	{
 		g_clear_pointer (&self->models[d], g_ptr_array_unref);
 		g_clear_pointer (&self->materials[d], g_ptr_array_unref);
+		g_clear_pointer (&self->drawn[d], g_ptr_array_unref);
 	}
 }
 
@@ -134,6 +136,93 @@ unref_or_null (gpointer object)
 {
 	if (object != NULL)
 		g_object_unref (object);
+}
+
+/* What is on the graphics card for one layer in one detail.  Hedges and
+ * verges of a level are the same groom on the same mesh, so components share
+ * these by the name of the coat's files. */
+typedef struct
+{
+	gchar            *name;       /* NULL for one that is not shared */
+	GrlModel         *model;      /* nullable */
+	LrgMaterial      *material;
+	LrgBoundingBox3D  bounds;
+	gfloat            reach;
+	guint             triangles;
+	guint             users;
+} Drawn;
+
+/* only used by the thread that draws */
+static GHashTable *shared = NULL;
+
+static void
+drawn_unref (gpointer data)
+{
+	Drawn *drawn = (Drawn *) data;
+
+	if (--drawn->users > 0)
+		return;
+	if (drawn->name != NULL)
+		g_hash_table_remove (shared, drawn->name);
+	g_clear_object (&drawn->model);
+	g_clear_object (&drawn->material);
+	g_free (drawn->name);
+	g_free (drawn);
+}
+
+static Drawn *
+get_drawn (LrgGroomCoat   *coat,
+           guint           layer,
+           LrgGroomDetail  detail)
+{
+	g_autoptr(LrgMeshData) mesh = NULL;
+	g_autoptr(GrlImage)    cards = NULL;
+	g_autoptr(GError)      error = NULL;
+	g_autofree gchar      *name = _lrg_groom_coat_get_layer_name (coat, layer, detail);
+	Drawn                 *drawn = name != NULL && shared != NULL ? (Drawn *) g_hash_table_lookup (shared, name) : NULL;
+	const gfloat          *sway;
+	gfloat                 lo[3];
+	gfloat                 hi[3];
+	guint                  n;
+	guint                  k;
+
+	if (drawn != NULL)
+	{
+		drawn->users++;
+		return drawn;
+	}
+	mesh = _lrg_groom_coat_prepare_layer (coat, layer, detail, &cards);
+	drawn = g_new0 (Drawn, 1);
+	drawn->users = 1;
+	drawn->triangles = lrg_mesh_data_get_n_triangles (mesh);
+	if (drawn->triangles > 0)
+	{
+		drawn->model = lrg_mesh_data_to_model (mesh, &error);
+		if (drawn->model == NULL)
+			g_warning ("LrgGroomComponent: %s", error->message);
+		drawn->material = _lrg_groom_coat_make_material (coat, layer, detail, cards);
+	}
+	if (drawn->model != NULL && lrg_mesh_data_get_bounds (mesh, lo, hi))
+	{
+		drawn->bounds.min.x = lo[0];
+		drawn->bounds.min.y = lo[1];
+		drawn->bounds.min.z = lo[2];
+		drawn->bounds.max.x = hi[0];
+		drawn->bounds.max.y = hi[1];
+		drawn->bounds.max.z = hi[2];
+		n = lrg_mesh_data_get_n_vertices (mesh);
+		sway = lrg_mesh_data_get_uv2 (mesh, NULL);
+		for (k = 0; sway != NULL && k < n; k++)
+			drawn->reach = MAX (drawn->reach, sway[(gsize) k * 2]);
+	}
+	if (name != NULL)
+	{
+		if (shared == NULL)
+			shared = g_hash_table_new (g_str_hash, g_str_equal);
+		drawn->name = g_steal_pointer (&name);
+		g_hash_table_insert (shared, drawn->name, drawn);
+	}
+	return drawn;
 }
 
 /* Builds and uploads one detail; FALSE without a window. */
@@ -151,46 +240,31 @@ ensure_models (LrgGroomComponent *self,
 		return FALSE;
 	self->models[detail] = g_ptr_array_new_with_free_func (unref_or_null);
 	self->materials[detail] = g_ptr_array_new_with_free_func (unref_or_null);
+	self->drawn[detail] = g_ptr_array_new_with_free_func (drawn_unref);
 	memset (&self->bounds[detail], 0, sizeof self->bounds[detail]);
 	self->reach[detail] = 0.0f;
 	self->triangles[detail] = 0;
 	for (i = 0; i < n; i++)
 	{
-		g_autoptr(LrgMeshData) mesh = lrg_groom_coat_layer_to_mesh (self->coat, i, (LrgGroomDetail) detail);
-		g_autoptr(GError)      error = NULL;
-		GrlModel              *model = NULL;
-		LrgMaterial           *material = NULL;
-		gfloat                 lo[3];
-		gfloat                 hi[3];
-		const gfloat          *sway;
-		guint                  n_sway;
-		guint                  k;
+		Drawn *drawn = get_drawn (self->coat, i, (LrgGroomDetail) detail);
 
-		self->triangles[detail] += lrg_mesh_data_get_n_triangles (mesh);
-		if (lrg_mesh_data_get_n_triangles (mesh) > 0)
+		g_ptr_array_add (self->drawn[detail], drawn);
+		self->triangles[detail] += drawn->triangles;
+		g_ptr_array_add (self->models[detail], drawn->model != NULL ? g_object_ref (drawn->model) : NULL);
+		g_ptr_array_add (self->materials[detail], drawn->material != NULL ? g_object_ref (drawn->material) : NULL);
+		if (drawn->model != NULL)
 		{
-			model = lrg_mesh_data_to_model (mesh, &error);
-			if (model == NULL)
-				g_warning ("LrgGroomComponent: %s", error->message);
-			material = lrg_groom_coat_create_material (self->coat, i, (LrgGroomDetail) detail);
-		}
-		g_ptr_array_add (self->models[detail], model);
-		g_ptr_array_add (self->materials[detail], material);
-		if (model != NULL && lrg_mesh_data_get_bounds (mesh, lo, hi))
-		{
-			LrgBoundingBox3D *b = &self->bounds[detail];
+			LrgBoundingBox3D       *b = &self->bounds[detail];
+			const LrgBoundingBox3D *own = &drawn->bounds;
 
-			b->min.x = any ? MIN (b->min.x, lo[0]) : lo[0];
-			b->min.y = any ? MIN (b->min.y, lo[1]) : lo[1];
-			b->min.z = any ? MIN (b->min.z, lo[2]) : lo[2];
-			b->max.x = any ? MAX (b->max.x, hi[0]) : hi[0];
-			b->max.y = any ? MAX (b->max.y, hi[1]) : hi[1];
-			b->max.z = any ? MAX (b->max.z, hi[2]) : hi[2];
+			b->min.x = any ? MIN (b->min.x, own->min.x) : own->min.x;
+			b->min.y = any ? MIN (b->min.y, own->min.y) : own->min.y;
+			b->min.z = any ? MIN (b->min.z, own->min.z) : own->min.z;
+			b->max.x = any ? MAX (b->max.x, own->max.x) : own->max.x;
+			b->max.y = any ? MAX (b->max.y, own->max.y) : own->max.y;
+			b->max.z = any ? MAX (b->max.z, own->max.z) : own->max.z;
 			any = TRUE;
-			n_sway = lrg_mesh_data_get_n_vertices (mesh);
-			sway = lrg_mesh_data_get_uv2 (mesh, NULL);
-			for (k = 0; sway != NULL && k < n_sway; k++)
-				self->reach[detail] = MAX (self->reach[detail], sway[(gsize) k * 2]);
+			self->reach[detail] = MAX (self->reach[detail], drawn->reach);
 		}
 	}
 	return TRUE;
@@ -519,7 +593,6 @@ grow_coat (LrgGroomComponent *self)
 	LrgComponent            *renderer;
 	const LrgMeshData       *mesh;
 	g_autoptr(LrgMeshData)   skin = NULL;
-	g_autoptr(LrgGroom)      groom = NULL;
 	g_autoptr(LrgGroomCoat)  coat = NULL;
 	g_autoptr(GError)        error = NULL;
 
@@ -530,8 +603,7 @@ grow_coat (LrgGroomComponent *self)
 	if (mesh == NULL)
 		return;
 	self->grown = TRUE;
-	groom = lrg_groom_new_from_file (self->groom, &error);
-	coat = groom != NULL ? lrg_groom_grow (groom, mesh, &error) : NULL;
+	coat = _lrg_groom_grow_file (self->groom, mesh, &error);
 	if (coat == NULL)
 	{
 		g_warning ("groom3d: %s", error->message);
@@ -544,6 +616,13 @@ grow_coat (LrgGroomComponent *self)
 		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (renderer), skin);
 	}
 	lrg_groom_component_set_coat (self, coat);
+	/* while the level loads, where the asset cache has them at hand */
+	if (IsWindowReady ())
+	{
+		(void) ensure_models (self, (guint) MAX (self->best, LRG_GROOM_DETAIL_CARD));
+		if (self->cast_shadows)
+			(void) ensure_models (self, MAX ((guint) LRG_GROOM_DETAIL_CARD, (guint) self->shadow_detail));
+	}
 }
 
 static void

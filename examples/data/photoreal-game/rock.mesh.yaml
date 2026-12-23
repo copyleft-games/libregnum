@@ -1,0 +1,9 @@
+# rock.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A boulder.
+shape: rock.shape.yaml
+cell-size: 0.05
+simplify: 0.004

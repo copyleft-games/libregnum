@@ -1,0 +1,9 @@
+# wall.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A piece of wall.
+shape: wall.shape.yaml
+cell-size: 0.03
+simplify: 0.0035

@@ -330,6 +330,43 @@ test_recipe (Fixture       *fixture,
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
 }
 
+/* bricks of one size on every side of a box */
+static void
+test_uv_size (Fixture       *fixture,
+              gconstpointer  data)
+{
+	g_autofree gchar       *shape = path_of (fixture, "wall.shape.yaml");
+	g_autofree gchar       *mesh = path_of (fixture, "wall.mesh.yaml");
+	g_autoptr(LrgMeshData)  made = NULL;
+	g_autoptr(GError)       error = NULL;
+	const gfloat           *p, *uv;
+	const guint32          *index;
+	gsize                   n, i;
+	guint                   k, flat = 0;
+
+	g_assert_true (g_file_set_contents (shape, "version: 1\nshape: {type: box, size: [4, 2, 1], round: 0.02}\n", -1, NULL));
+	g_assert_true (g_file_set_contents (mesh, "shape: wall.shape.yaml\ncell-size: 0.1\nuv-size: 2\n", -1, NULL));
+	made = lrg_mesh_recipe_load_mesh (mesh, &error);
+	g_assert_no_error (error);
+	p = lrg_mesh_data_get_vertices (made, NULL);
+	uv = lrg_mesh_data_get_uvs (made, NULL);
+	index = lrg_mesh_data_get_indices (made, &n);
+	g_assert_nonnull (uv);
+	for (i = 0; i + 2 < n; i += 3)
+		for (k = 0; k < 3; k++)
+		{
+			guint  a = index[i + k], b = index[i + (k + 1) % 3];
+			gfloat d[3] = { p[b * 3] - p[a * 3], p[b * 3 + 1] - p[a * 3 + 1], p[b * 3 + 2] - p[a * 3 + 2] };
+			gfloat far = sqrtf (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+			gfloat on = hypotf (uv[b * 2] - uv[a * 2], uv[b * 2 + 1] - uv[a * 2 + 1]);
+
+			/* never stretched over more than its size, exact on the flat sides */
+			g_assert_cmpfloat (on, <=, far / 2.0f + 1e-3f);
+			flat += fabsf (on - far / 2.0f) < 1e-3f;
+		}
+	g_assert_cmpuint (flat * 10, >, n * 7);
+}
+
 static void
 test_backdrop (Fixture       *fixture,
                gconstpointer  data)
@@ -393,6 +430,7 @@ main (int   argc,
 	g_test_add ("/generated-assets/level", Fixture, NULL, set_up, test_level, tear_down);
 	g_test_add ("/generated-assets/recipe", Fixture, NULL, set_up, test_recipe, tear_down);
 	g_test_add ("/generated-assets/simplify", Fixture, NULL, set_up, test_simplify, tear_down);
+	g_test_add ("/generated-assets/uv-size", Fixture, NULL, set_up, test_uv_size, tear_down);
 	g_test_add ("/generated-assets/backdrop", Fixture, NULL, set_up, test_backdrop, tear_down);
 	g_test_add ("/generated-assets/model", Fixture, NULL, set_up, test_model, tear_down);
 

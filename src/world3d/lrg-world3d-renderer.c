@@ -52,6 +52,7 @@
 #include "../graphics/lrg-depth-prepass-private.h"
 #include "../lighting/lrg-shadow-renderer-private.h"
 #include "../groom/lrg-groom-component.h"
+#include "../landscape/lrg-landscape-component.h"
 #include "components/lrg-foliage-component.h"
 #include "components/lrg-particle-component.h"
 #include "components/lrg-camera-component.h"
@@ -334,6 +335,7 @@ struct _LrgWorld3DRenderer
 	/* What the current pass draws with */
 	gboolean                 gpu;
 	Shader                   cur_shader;
+	LrgWorld3DRenderPass cur_pass;      /* of the item being drawn */
 	gboolean                 white_albedo;
 	gboolean                 depth_pass;    /* drawing depth for the post effects */
 	gfloat                   cur_view[16];
@@ -1663,6 +1665,12 @@ _lrg_world3d_renderer_get_item_shader (LrgWorld3DRenderer *self,
 
 	*(Shader *) out_shader = self->cur_shader;
 	return raw != NULL && raw->id == self->cur_shader.id && !self->white_albedo;
+}
+
+LrgWorld3DRenderPass
+_lrg_world3d_renderer_get_item_pass (LrgWorld3DRenderer *self)
+{
+	return self->cur_pass;
 }
 
 /* Lines drawn in an item's local space (rlgl immediate mode). */
@@ -3071,6 +3079,7 @@ replay_item (const LrgRenderItem *item,
 	}
 	self->cur_shader = shader;
 	self->cur_mat = mat;
+	self->cur_pass = r->pass;
 
 	/* Per item: the LOD cross-fade, and the item's layer for the lights'
 	 * layer masks (light-set shader only) */
@@ -5138,7 +5147,7 @@ check_prepass_item (const LrgRenderItem *item,
 	if (item->kind == LRG_RENDER_ITEM_CUSTOM &&
 	    !(item->component != NULL &&
 	      (LRG_IS_GROOM_COMPONENT (item->component) || LRG_IS_SKINNED_MODEL_COMPONENT (item->component) ||
-	       LRG_IS_FOLIAGE_COMPONENT (item->component))))
+	       LRG_IS_FOLIAGE_COMPONENT (item->component) || LRG_IS_LANDSCAPE_COMPONENT (item->component))))
 		*same = FALSE;
 }
 

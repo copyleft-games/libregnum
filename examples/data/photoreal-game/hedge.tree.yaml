@@ -1,0 +1,9 @@
+# hedge.tree.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Three metres of hedge.
+species: hedge
+seed: 6
+variants: 3

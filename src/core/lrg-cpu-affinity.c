@@ -20,6 +20,7 @@
 #endif
 
 #include "lrg-cpu-affinity.h"
+#include "lrg-cpu-affinity-private.h"
 #include "../lrg-log.h"
 
 /* Cores within this fraction of the fastest are "performance" cores, and
@@ -282,6 +283,16 @@ lrg_cpu_affinity_pin_to_performance_cores (GError **error)
     return TRUE;
 #else
     g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+    return FALSE;
+#endif
+}
+
+gboolean
+_lrg_cpu_affinity_widen (void)
+{
+#ifdef __linux__
+    return have_saved_mask && sched_setaffinity (0, sizeof (saved_mask), &saved_mask) == 0;
+#else
     return FALSE;
 #endif
 }

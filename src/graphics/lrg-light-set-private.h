@@ -488,4 +488,18 @@ lrg_light_set_bind_glass_private (LrgLightSet  *self,
                                   const gfloat *view,
                                   const gfloat *view_proj);
 
+/*
+ * lrg_light_set_touches_private:
+ * Whether a point or spot light or a decal can change what is in the
+ * upright column over the rectangle @x0, @z0 .. @x1, @z1 (draw space).
+ * Where none does, a program without them draws the same picture.
+ */
+G_GNUC_INTERNAL
+gboolean
+lrg_light_set_touches_private (LrgLightSet *self,
+                               gfloat       x0,
+                               gfloat       z0,
+                               gfloat       x1,
+                               gfloat       z1);
+
 G_END_DECLS

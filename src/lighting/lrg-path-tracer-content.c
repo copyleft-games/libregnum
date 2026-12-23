@@ -57,6 +57,7 @@
 #include "../voxel/lrg-voxel-components.h"
 #include "../voxel/lrg-voxel-mesh-data.h"
 #include "../voxel/lrg-voxel-mesher.h"
+#include "../landscape/lrg-landscape-private.h"
 #include "../voxel/lrg-voxel-model.h"
 #include "../voxel/lrg-voxel-private.h"
 #include "../voxel/lrg-voxel-renderer.h"
@@ -2664,6 +2665,195 @@ add_foliage_component (PtReader     *r,
 	                    _lrg_foliage_component_get_time (component));
 }
 
+/* ==========================================================================
+ * Landscapes
+ * ========================================================================== */
+
+/* trees further away than this are few pixels in a picture */
+#define LAND_TREES_REACH (1100.0f)
+
+static void
+wear (PtReader        *r,
+      LrgMaterial     *material,
+      LrgMaterialSlot  slot,
+      const gchar     *name,
+      GrlImage        *image)
+{
+	g_autofree gchar *full = g_strdup_printf ("%s:%d", name, (gint)slot);
+	PtTexture        *t = _lrg_path_tracer_load_image (r->tracer, full, image);
+
+	if (t == NULL)
+		return;
+	_lrg_path_tracer_set_texture (r->tracer, material, slot, t);
+	_lrg_pt_texture_unref (t);
+}
+
+/* One square of the ground, kept as long as the eye stays near. */
+static guint
+land_ground (PtReader          *r,
+             const LandData    *land,
+             LrgLandscape      *document,
+             LandGrounds      **grounds,
+             const gchar       *name,
+             const gfloat      *middle,
+             guint              part)
+{
+	static const LrgMaterialSlot slots[3] = { LRG_MATERIAL_SLOT_ALBEDO, LRG_MATERIAL_SLOT_NORMAL, LRG_MATERIAL_SLOT_ORM };
+	g_autoptr(LrgMeshData)       mesh = NULL;
+	g_autoptr(LrgMaterial)       material = NULL;
+	GrlImage                    *images[3] = { NULL, NULL, NULL };
+	guint                        id = _lrg_path_tracer_recall_mesh (r->tracer, name, "");
+	guint                        k;
+
+	if (id != LRG_PATH_TRACER_INVALID_ID)
+		return id;
+	if (*grounds == NULL)
+		*grounds = _lrg_landscape_load_grounds (document);
+	mesh = _lrg_landscape_trace_ground (land, *grounds, document->wetness, middle, part, images);
+	id = lrg_path_tracer_add_mesh (r->tracer, mesh);
+	material = lrg_material_new ();
+	lrg_material_set_metallic (material, 1.0f);
+	lrg_material_set_roughness (material, 1.0f);
+	for (k = 0; k < G_N_ELEMENTS (slots); k++)
+	{
+		wear (r, material, slots[k], name, images[k]);
+		g_object_unref (images[k]);
+	}
+	_lrg_path_tracer_clamp_images (r->tracer, material);
+	if (id != LRG_PATH_TRACER_INVALID_ID)
+	{
+		lrg_path_tracer_set_mesh_material (r->tracer, id, 0, G_OBJECT (material));
+		_lrg_path_tracer_name_mesh (r->tracer, id, name, "");
+	}
+	return id;
+}
+
+/* One individual of a tree in one detail. */
+static guint
+land_tree (PtReader        *r,
+           const TreeModel *model,
+           guint            variant,
+           guint            detail)
+{
+	g_autofree gchar      *name = g_strdup_printf ("tree:%s:%u:%u", model->name, variant, detail);
+	g_autofree gchar      *pictures = g_strdup_printf ("tree:%s", model->name);
+	g_autoptr(LrgMaterial) bark = NULL;
+	g_autoptr(LrgMaterial) leaves = NULL;
+	g_autoptr(GrlImage)    color = NULL;
+	g_autoptr(GrlImage)    normal = NULL;
+	guint                  id = _lrg_path_tracer_recall_mesh (r->tracer, name, "");
+
+	if (id != LRG_PATH_TRACER_INVALID_ID)
+		return id;
+	id = lrg_path_tracer_add_mesh (r->tracer, model->mesh[variant][detail]);
+	if (id == LRG_PATH_TRACER_INVALID_ID)
+		return id;
+	color = grl_image_new_from_pixels ((gint)model->size, (gint)model->size, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, model->color);
+	bark = lrg_material_new ();
+	lrg_material_set_roughness (bark, 0.9f);
+	wear (r, bark, LRG_MATERIAL_SLOT_ALBEDO, pictures, color);
+	leaves = lrg_material_new ();
+	lrg_material_set_roughness (leaves, 0.8f);
+	lrg_material_set_translucency (leaves, model->translucency);
+	lrg_material_set_translucency_color (leaves, model->glow[0], model->glow[1], model->glow[2]);
+	lrg_material_set_double_sided (leaves, TRUE);
+	lrg_material_set_blend_mode (leaves, LRG_MATERIAL_BLEND_CUTOUT);
+	lrg_material_set_alpha_cutoff (leaves, 0.45f);
+	wear (r, leaves, LRG_MATERIAL_SLOT_ALBEDO, pictures, color);
+	lrg_path_tracer_set_mesh_material (r->tracer, id, 0, G_OBJECT (bark));
+	lrg_path_tracer_set_mesh_material (r->tracer, id, 1, G_OBJECT (leaves));
+	_lrg_path_tracer_name_mesh (r->tracer, id, name, "");
+	return id;
+}
+
+static guint
+add_landscape (PtReader     *r,
+               LrgComponent *component)
+{
+	LrgLandscape  *document = NULL;
+	LandData      *land = _lrg_landscape_component_get_land (LRG_LANDSCAPE_COMPONENT (component), &document);
+	LandGrounds   *grounds = NULL;
+	const guint    layer = layer_of (component);
+	gfloat         world[16], origin[16], eye[2], middle[2];
+	guint          added = 0;
+	guint          i, k, id;
+
+	if (land == NULL)
+		return 0;
+	matrix_of (component, world);
+	/* only the place of the entity counts */
+	lrg_math3d_identity (origin);
+	memcpy (origin + 12, world + 12, 3 * sizeof (gfloat));
+	eye[0] = r->eye[0] - origin[12];
+	eye[1] = r->eye[2] - origin[14];
+	/* the same squares serve for eyes that are near each other */
+	for (k = 0; k < 2; k++)
+		middle[k] = roundf (eye[k] / 8.0f) * 8.0f;
+	for (i = 0; i < LAND_TRACE_PARTS; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("land:%u:%u:%g:%g", land->serial, i, (gdouble)middle[0], (gdouble)middle[1]);
+
+		id = land_ground (r, land, document, &grounds, name, middle, i);
+		added += place (r, id, NULL, origin, component, PT_PART_FIXED, layer, TRUE);
+	}
+	if (document->grass > 0.0f)
+	{
+		g_autofree gchar      *name = g_strdup_printf ("grass:%u:%g:%g", land->serial, (gdouble)middle[0], (gdouble)middle[1]);
+		const gfloat           white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		g_autoptr(LrgMaterial) material = leaf_material (white);
+
+		id = _lrg_path_tracer_recall_mesh (r->tracer, name, "");
+		if (id == LRG_PATH_TRACER_INVALID_ID)
+		{
+			g_autoptr(LrgMeshData) mesh = NULL;
+
+			if (grounds == NULL)
+				grounds = _lrg_landscape_load_grounds (document);
+			mesh = _lrg_landscape_trace_grass (land, grounds, document->grass, middle);
+			id = lrg_path_tracer_add_mesh (r->tracer, mesh);
+			if (id != LRG_PATH_TRACER_INVALID_ID)
+				_lrg_path_tracer_name_mesh (r->tracer, id, name, "");
+		}
+		lrg_material_set_translucency (material, 0.35f);
+		added += place (r, id, material, origin, component, PT_PART_FIXED, layer, FALSE);
+	}
+	_lrg_land_grounds_free (grounds);
+
+	for (k = 0; k < land->n_plants; k++)
+	{
+		g_autoptr(TreeModel) model = _lrg_landscape_load_plant (document, k, NULL);
+		guint                ids[TREE_MAX_VARIANTS][LRG_TREE_N_DETAILS];
+
+		if (model == NULL)
+			continue;
+		memset (ids, 0xff, sizeof ids);
+		for (i = 0; i < land->plants[k].n; i++)
+		{
+			const LandInstance *one = &land->plants[k].instances[i];
+			const gfloat        away = hypotf (one->x - eye[0], one->z - eye[1]);
+			const guint         variant = (guint)one->code % model->n_variants;
+			const guint         detail = away < 45.0f ? 0 : away < 170.0f ? 1 : 2;
+			gfloat              m[16];
+
+			if (away > LAND_TREES_REACH)
+				continue;
+			if (ids[variant][detail] == LRG_PATH_TRACER_INVALID_ID)
+				ids[variant][detail] = land_tree (r, model, variant, detail);
+			memset (m, 0, sizeof m);
+			m[0] = m[10] = one->turn[0] * one->scale;
+			m[2] = -one->turn[1] * one->scale;
+			m[8] = one->turn[1] * one->scale;
+			m[5] = one->scale;
+			m[12] = one->x + origin[12];
+			m[13] = one->y + origin[13];
+			m[14] = one->z + origin[14];
+			m[15] = 1.0f;
+			added += place (r, ids[variant][detail], NULL, m, component, PT_PART_FIXED, layer, TRUE);
+		}
+	}
+	return added;
+}
+
 /* Read by lrg-path-tracer-world.c, or not a picture. */
 static guint
 read_elsewhere (PtReader     *r,
@@ -2685,6 +2875,7 @@ _lrg_pt_add_content (PtReader *r)
 		{ LRG_TYPE_DECAL_COMPONENT, read_elsewhere },
 		{ LRG_TYPE_TERRAIN_COMPONENT, add_terrain },
 		{ LRG_TYPE_FOLIAGE_COMPONENT, add_foliage_component },
+		{ LRG_TYPE_LANDSCAPE_COMPONENT, add_landscape },
 		{ LRG_TYPE_SKINNED_MODEL_COMPONENT, add_character },
 		{ LRG_TYPE_LOD_COMPONENT, add_lod },
 		{ LRG_TYPE_BILLBOARD_COMPONENT, add_billboard },

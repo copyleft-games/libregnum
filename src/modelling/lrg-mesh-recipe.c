@@ -16,10 +16,15 @@
 #include "lrg-mesh-sculpt.h"
 #include "lrg-sdf-mesher.h"
 #include "lrg-sdf-shape.h"
+#include "../core/lrg-asset-cache-private.h"
 #include "../core/lrg-data-loader.h"
 #include "../core/lrg-object-yaml-private.h"
 #include "../graphics/lrg-mesh-simplify.h"
+#include "../scene/lrg-mesh-data-bytes-private.h"
 #include "../shading/lrg-procedural-texture.h"
+
+/* goes up when a recipe or a shape makes another mesh than before */
+#define MESH_VERSION (1)
 
 /* cells along the longest side when nothing is said */
 #define CELLS (96)
@@ -44,6 +49,7 @@ struct _LrgMeshRecipe
 	gfloat    displace;
 	gfloat    scale;
 	gfloat    crease;
+	gfloat    uv_size;
 };
 
 enum
@@ -61,6 +67,7 @@ enum
 	PROP_DISPLACE,
 	PROP_SCALE,
 	PROP_CREASE,
+	PROP_UV_SIZE,
 	N_PROPS
 };
 
@@ -90,6 +97,7 @@ lrg_mesh_recipe_get_property (GObject    *object,
 	case PROP_DISPLACE:       g_value_set_float (value, self->displace); break;
 	case PROP_SCALE:          g_value_set_float (value, self->scale); break;
 	case PROP_CREASE:         g_value_set_float (value, self->crease); break;
+	case PROP_UV_SIZE:          g_value_set_float (value, self->uv_size); break;
 	default:                  G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
 }
@@ -116,6 +124,7 @@ lrg_mesh_recipe_set_property (GObject      *object,
 	case PROP_DISPLACE:       self->displace = g_value_get_float (value); break;
 	case PROP_SCALE:          self->scale = g_value_get_float (value); break;
 	case PROP_CREASE:         self->crease = g_value_get_float (value); break;
+	case PROP_UV_SIZE:          self->uv_size = g_value_get_float (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 		return;
@@ -263,6 +272,19 @@ lrg_mesh_recipe_class_init (LrgMeshRecipeClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_CREASE] = g_param_spec_float ("crease", NULL, "Angle of hard edges", 0.0f, 180.0f, 0.0f, rw);
+
+	/**
+	 * LrgMeshRecipe:uv-size:
+	 *
+	 * Gives the mesh texture coordinates for a picture that repeats: every
+	 * triangle gets those of the side of a box it faces most, one picture on
+	 * this many units.  Bricks thus fit around the corners of a wall made as a
+	 * shape.  0 leaves the coordinates alone.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_UV_SIZE] =
+		g_param_spec_float ("uv-size", NULL, "Units a picture covers", 0.0f, 1e6f, 0.0f, rw);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
@@ -618,6 +640,57 @@ load_mesh (const gchar  *path,
            GPtrArray    *sources,
            GError      **error);
 
+/* A copy with a corner of its own for each triangle and each side of a box it
+ * faces; positions, normals and colours stay. */
+static LrgMeshData *
+box_uvs (const LrgMeshData *mesh,
+         gfloat             size)
+{
+	LrgMeshData        *out = lrg_mesh_data_new ();
+	const gfloat       *p = lrg_mesh_data_get_positions (mesh, NULL);
+	const gfloat       *n = lrg_mesh_data_get_normals (mesh, NULL);
+	const gfloat       *c = lrg_mesh_data_get_colors (mesh, NULL);
+	gsize               count = 0;
+	const guint32      *index = lrg_mesh_data_get_indices (mesh, &count);
+	const guint         n_vertices = lrg_mesh_data_get_n_vertices (mesh);
+	g_autofree guint32 *place = g_new (guint32, (gsize) MAX (n_vertices, 1) * 3);
+	g_autofree guint32 *indices = g_new (guint32, MAX (count, 1));
+	gsize               t, k;
+
+	/* a vertex is used once for each of the three axes, at most */
+	memset (place, 0xff, (gsize) MAX (n_vertices, 1) * 3 * sizeof (guint32));
+	for (t = 0; t + 2 < count; t += 3)
+	{
+		const gfloat *a = p + (gsize) index[t] * 3, *b = p + (gsize) index[t + 1] * 3, *d = p + (gsize) index[t + 2] * 3;
+		const gfloat  u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, v[3] = { d[0] - a[0], d[1] - a[1], d[2] - a[2] };
+		const gfloat  way[3] = { fabsf (u[1] * v[2] - u[2] * v[1]), fabsf (u[2] * v[0] - u[0] * v[2]),
+		                         fabsf (u[0] * v[1] - u[1] * v[0]) };
+		const guint   axis = way[0] > way[1] && way[0] > way[2] ? 0 : way[1] > way[2] ? 1 : 2;
+
+		for (k = t; k < t + 3; k++)
+		{
+			const gsize from = index[k];
+			guint32    *to = &place[from * 3 + axis];
+
+			if (*to == G_MAXUINT32)
+			{
+				const gfloat *at = p + from * 3;
+				const gfloat  uv[2] = { (axis == 0 ? at[2] : at[0]) / size, (axis == 1 ? at[2] : -at[1]) / size };
+
+				*to = lrg_mesh_data_add_vertex (out, at[0], at[1], at[2]);
+				lrg_mesh_data_set_vertex (out, LRG_MESH_ATTRIBUTE_UV, *to, uv);
+				if (n != NULL)
+					lrg_mesh_data_set_vertex (out, LRG_MESH_ATTRIBUTE_NORMAL, *to, n + from * 3);
+				if (c != NULL)
+					lrg_mesh_data_set_vertex (out, LRG_MESH_ATTRIBUTE_COLOR, *to, c + from * 4);
+			}
+			indices[k] = *to;
+		}
+	}
+	(void) lrg_mesh_data_set_indices (out, indices, count / 3 * 3);
+	return out;
+}
+
 static LrgMeshData *
 build (LrgMeshRecipe  *self,
        guint           depth,
@@ -673,6 +746,8 @@ build (LrgMeshRecipe  *self,
 		matrix[15] = 1.0f;
 		lrg_mesh_data_transform (mesh, matrix);
 	}
+	if (self->uv_size > 0.0f)
+		return box_uvs (mesh, self->uv_size);
 	return (LrgMeshData *) g_steal_pointer (&mesh);
 }
 
@@ -752,9 +827,12 @@ LrgMeshData *
 lrg_mesh_recipe_load_mesh (const gchar  *path,
                            GError      **error)
 {
-	g_autoptr(GPtrArray)  sources = NULL;
-	LrgMeshData          *mesh;
-	gfloat                quality;
+	g_autoptr(GPtrArray)   sources = NULL;
+	g_autoptr(LrgAssetKey) key = NULL;
+	g_autoptr(GBytes)      bytes = NULL;
+	LrgMeshData           *mesh;
+	gfloat                 quality;
+	gboolean               known;
 
 	g_return_val_if_fail (path != NULL, NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
@@ -767,7 +845,34 @@ lrg_mesh_recipe_load_mesh (const gchar  *path,
 	if (mesh != NULL)
 		return mesh;
 	sources = g_ptr_array_new_with_free_func (source_free);
-	mesh = load_mesh (path, 0, sources, error);
+	/* or at an earlier start: @key is taken before anything is read */
+	key = lrg_asset_key_new ("mesh", MESH_VERSION);
+	lrg_asset_key_add_number (key, quality);
+	/* the ending says what is done with the file */
+	lrg_asset_key_add_string (key, ends_with (path, ".mesh.yaml") ? "recipe" : "shape");
+	known = lrg_asset_key_add_file (key, path);
+	if (known)
+		bytes = lrg_asset_cache_load (lrg_asset_cache_get_default (), key);
+	if (bytes != NULL)
+		mesh = lrg_mesh_data_new_from_bytes (bytes, NULL);
+	if (mesh != NULL)
+	{
+		GPtrArray *files = _lrg_asset_key_get_files (key);
+		guint      i;
+
+		for (i = 0; i < files->len; i++)
+			add_source (sources, (const gchar *) g_ptr_array_index (files, i));
+	}
+	else
+	{
+		mesh = load_mesh (path, 0, sources, error);
+		if (mesh != NULL && known)
+		{
+			g_autoptr(GBytes) made = _lrg_mesh_data_encode_plain (mesh, NULL, 0);
+
+			(void) lrg_asset_cache_store (lrg_asset_cache_get_default (), key, made);
+		}
+	}
 	if (mesh != NULL)
 		keep_finished (path, quality, mesh, (GPtrArray *) g_steal_pointer (&sources));
 	return mesh;

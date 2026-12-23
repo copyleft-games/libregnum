@@ -76,6 +76,7 @@
 #include "core/lrg-args-file.h"
 #include "core/lrg-prewarmable.h"
 #include "core/lrg-prewarm.h"
+#include "core/lrg-asset-cache.h"
 #include "core/lrg-timer-manager.h"
 
 /* Graphics module */
@@ -662,6 +663,9 @@
 #include "modelling/lrg-mesh-sculpt.h"
 #include "modelling/lrg-sculpt-settings.h"
 #include "modelling/lrg-mesh-recipe.h"
+#include "landscape/lrg-tree.h"
+#include "landscape/lrg-landscape.h"
+#include "landscape/lrg-landscape-component.h"
 #include "modelling/lrg-mesh-multires.h"
 
 /* Immediate-mode GUI toolkit */

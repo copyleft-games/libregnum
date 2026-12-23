@@ -1,0 +1,10 @@
+# sills.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Sills.
+shape: sills.shape.yaml
+cell-size: 0.035
+simplify: 0.002
+uv-size: 2

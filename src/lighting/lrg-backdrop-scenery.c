@@ -60,6 +60,7 @@ struct _LrgBdScene
 	const LrgBdSky     *sky;
 	LrgBdSkyFunc        behind;
 	gpointer            user_data;
+	gboolean            far_only;
 	guint32             seed;
 	guint               n_layers;
 	TreeLayer           layers[MAX_LAYERS];   /* near ones first */
@@ -1227,7 +1228,7 @@ sample_scene (const LrgBdScene *scene,
 		}
 		if (out.alpha >= 0.995f)
 			return out;
-		if (scene->kind == LRG_BACKDROP_SCENERY_FOREST)
+		if (scene->kind == LRG_BACKDROP_SCENERY_FOREST && !scene->far_only)
 		{
 			/* the dark under the trees behind the edge */
 			gfloat flat = sqrtf (dir.x * dir.x + dir.z * dir.z);
@@ -1263,7 +1264,8 @@ sample_scene (const LrgBdScene *scene,
 		}
 		if (scene->kind == LRG_BACKDROP_SCENERY_MEADOW)
 		{
-			under (&out, hills (scene, dir, pixel, 700.0f, 48.0f, 0.9f, scene->seed ^ 0x52u));
+			if (!scene->far_only)
+				under (&out, hills (scene, dir, pixel, 700.0f, 48.0f, 0.9f, scene->seed ^ 0x52u));
 			under (&out, hills (scene, dir, pixel, 2200.0f, 230.0f, 1.0f, scene->seed ^ 0x53u));
 			under (&out, hills (scene, dir, pixel, 6500.0f, 900.0f, 0.6f, scene->seed ^ 0x54u));
 		}
@@ -1335,6 +1337,7 @@ _lrg_bd_scene_sample (const LrgBdScene *scene,
 
 LrgBdScene *
 _lrg_bd_scene_new (LrgBackdropScenery  scenery,
+                   gboolean            foreground,
                    const LrgBdSky     *sky,
                    LrgBdSkyFunc        behind,
                    gpointer            user_data)
@@ -1346,7 +1349,8 @@ _lrg_bd_scene_new (LrgBackdropScenery  scenery,
 	scene->behind = behind;
 	scene->user_data = user_data;
 	scene->seed = sky->seed;
-	switch (scenery)
+	scene->far_only = !foreground;
+	switch (foreground ? scenery : LRG_BACKDROP_SCENERY_NONE)
 	{
 	case LRG_BACKDROP_SCENERY_FOREST:
 		plant_layer (scene, 33.0f, 0.0f, 2.6f, 1.9f, 0.5f, 0.0f, TRUE);

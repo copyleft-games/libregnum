@@ -10,6 +10,7 @@
 #include "lrg-groom-component-private.h"
 #include "lrg-groom-private.h"
 #include <raylib.h>
+#include "../scene/lrg-mesh-data-bytes-private.h"
 #include "../graphics/lrg-gpu-thread-private.h"
 
 struct _LrgGroomCoat
@@ -18,7 +19,8 @@ struct _LrgGroomCoat
 
 	LrgMeshData *skin;     /* what it is rooted in, in this pose */
 	GPtrArray   *layers;   /* GroomCoatLayer */
-	guint64      serial;   /* no other coat of the process has it */
+	guint64      serial;   /* only equal coats from files have the same */
+	LrgAssetKey *key;      /* what it was made from, NULL when that is not known */
 };
 
 G_DEFINE_FINAL_TYPE (LrgGroomCoat, lrg_groom_coat, G_TYPE_OBJECT)
@@ -53,6 +55,7 @@ lrg_groom_coat_finalize (GObject *object)
 
 	g_clear_pointer (&self->skin, lrg_mesh_data_free);
 	g_clear_pointer (&self->layers, g_ptr_array_unref);
+	g_clear_pointer (&self->key, lrg_asset_key_free);
 	G_OBJECT_CLASS (lrg_groom_coat_parent_class)->finalize (object);
 }
 
@@ -693,7 +696,8 @@ lrg_groom_coat_set_layer_texture (LrgGroomCoat         *self,
 	l = get_layer (self, layer);
 	g_return_if_fail (l != NULL);
 
-	g_set_object (&l->texture, texture);
+	if (g_set_object (&l->texture, texture))
+		g_clear_pointer (&self->key, lrg_asset_key_free);
 }
 
 LrgProceduralTexture *
@@ -1059,16 +1063,27 @@ lrg_groom_coat_bake_texture (LrgGroomCoat *self,
 	                                  GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, rgba);
 }
 
-LrgMaterial *
-lrg_groom_coat_create_material (LrgGroomCoat   *self,
-                                guint           layer,
-                                LrgGroomDetail  detail)
+/* The picture on the cards of a layer. */
+static GrlImage *
+bake_cards (LrgGroomCoat *self,
+            guint         layer)
 {
-	LrgMaterial    *material;
-	GroomCoatLayer *l;
+	const GroomCoatLayer *l = get_layer (self, layer);
 
-	g_return_val_if_fail (LRG_IS_GROOM_COAT (self), NULL);
-	l = get_layer (self, layer);
+	if (l == NULL)
+		return NULL;
+	return lrg_groom_coat_bake_texture (self, layer, 512, l->kind == LRG_GROOM_KIND_FEATHERS ? 256 : 128);
+}
+
+LrgMaterial *
+_lrg_groom_coat_make_material (LrgGroomCoat   *self,
+                               guint           layer,
+                               LrgGroomDetail  detail,
+                               GrlImage       *cards)
+{
+	const GroomCoatLayer *l = get_layer (self, layer);
+	LrgMaterial          *material;
+
 	if (l == NULL)
 		return NULL;
 	material = lrg_material_new ();
@@ -1080,11 +1095,9 @@ lrg_groom_coat_create_material (LrgGroomCoat   *self,
 	{
 		lrg_material_set_blend_mode (material, LRG_MATERIAL_BLEND_CUTOUT);
 		lrg_material_set_alpha_cutoff (material, 0.35f);
-		if (IsWindowReady ())
+		if (cards != NULL && IsWindowReady ())
 		{
-			g_autoptr(GrlImage)   image = lrg_groom_coat_bake_texture (self, layer, 512,
-			                                                           l->kind == LRG_GROOM_KIND_FEATHERS ? 256 : 128);
-			g_autoptr(GrlTexture) texture = image != NULL ? grl_texture_new_from_image (image) : NULL;
+			g_autoptr(GrlTexture) texture = grl_texture_new_from_image (cards);
 
 			if (texture != NULL)
 			{
@@ -1094,6 +1107,21 @@ lrg_groom_coat_create_material (LrgGroomCoat   *self,
 		}
 	}
 	return material;
+}
+
+LrgMaterial *
+lrg_groom_coat_create_material (LrgGroomCoat   *self,
+                                guint           layer,
+                                LrgGroomDetail  detail)
+{
+	g_autoptr(GrlImage) cards = NULL;
+
+	g_return_val_if_fail (LRG_IS_GROOM_COAT (self), NULL);
+	if (get_layer (self, layer) == NULL)
+		return NULL;
+	if (detail == LRG_GROOM_DETAIL_CARD && IsWindowReady ())
+		cards = bake_cards (self, layer);
+	return _lrg_groom_coat_make_material (self, layer, detail, cards);
 }
 
 gboolean
@@ -1172,4 +1200,295 @@ lrg_groom_sway_mesh (LrgMeshData       *mesh,
 		gv_store (to + (gsize) i * 3, p);
 	}
 	return TRUE;
+}
+
+/* ==========================================================================
+ * Coats from files, and the asset cache
+ * ========================================================================== */
+
+/* go up when the same groom grows, or is drawn, differently than before */
+#define COAT_VERSION (1)
+#define CARDS_VERSION (1)
+
+/* the numbers of a layer that are no arrays, in this order */
+#define N_SCALARS (16)
+
+/* The coat without what the groom file says anyway: names and feathers.  An
+ * empty mesh carries the lists. */
+static GBytes *
+coat_to_bytes (LrgGroomCoat *self)
+{
+	static const gchar *const names[5] = { "scalars", "strands", "points", "ups", "cover" };
+	g_autoptr(LrgMeshData)    empty = lrg_mesh_data_new ();
+	g_autoptr(GPtrArray)      strings = g_ptr_array_new_with_free_func (g_free);
+	g_autofree guint32       *scalars = g_new0 (guint32, (gsize) MAX (self->layers->len, 1) * N_SCALARS);
+	g_autoptr(GArray)         lists = g_array_new (FALSE, FALSE, sizeof (LrgMeshNumbers));
+	guint                     i;
+	guint                     k;
+
+	G_STATIC_ASSERT (sizeof (GroomStrand) % 4 == 0 && sizeof (GroomV3) == 12);
+	for (i = 0; i < self->layers->len; i++)
+	{
+		const GroomCoatLayer *l = get_layer (self, i);
+		guint32              *s = scalars + (gsize) i * N_SCALARS;
+		const gsize           n = (gsize) l->n_strands * l->n_points * 3;
+		LrgMeshNumbers        list[5];
+
+		s[0] = (guint32) l->kind;
+		s[1] = l->n_strands;
+		s[2] = l->n_points;
+		s[3] = l->n_cover;
+		s[4] = l->variants;
+		s[5] = l->seed;
+		s[6] = l->sides;
+		s[7] = l->ups != NULL;
+		memcpy (s + 8, &l->area, sizeof l->area);
+		list[0].numbers = s;
+		list[0].n = N_SCALARS;
+		list[1].numbers = (const guint32 *) (gconstpointer) l->strands;
+		list[1].n = (gsize) l->n_strands * (sizeof (GroomStrand) / 4);
+		list[2].numbers = (const guint32 *) (gconstpointer) l->points;
+		list[2].n = n;
+		list[3].numbers = (const guint32 *) (gconstpointer) l->ups;
+		list[3].n = l->ups != NULL ? n : 0;
+		list[4].numbers = (const guint32 *) (gconstpointer) l->cover;
+		list[4].n = l->cover != NULL ? l->n_cover : 0;
+		for (k = 0; k < G_N_ELEMENTS (list); k++)
+		{
+			list[k].name = g_strdup_printf ("%u.%s", i, names[k]);
+			g_ptr_array_add (strings, (gpointer) list[k].name);
+		}
+		g_array_append_vals (lists, list, G_N_ELEMENTS (list));
+	}
+	return _lrg_mesh_data_encode_plain (empty, (const LrgMeshNumbers *) (gconstpointer) lists->data, lists->len);
+}
+
+/* The list @name of layer @i with exactly @n numbers, or NULL. */
+static gpointer
+take_list (GHashTable  *lists,
+           guint        i,
+           const gchar *name,
+           gsize        n)
+{
+	g_autofree gchar *key = g_strdup_printf ("%u.%s", i, name);
+	const GArray     *list = (const GArray *) g_hash_table_lookup (lists, key);
+
+	return list != NULL && list->len == n ? g_memdup2 (list->data, MAX (n, 1) * 4) : NULL;
+}
+
+static gboolean
+all_finite (const gfloat *values,
+            gsize         n)
+{
+	gsize i;
+
+	for (i = 0; i < n; i++)
+		if (!isfinite (values[i]))
+			return FALSE;
+	return TRUE;
+}
+
+/* NULL for bytes that are not a coat of @groom on @skin. */
+static LrgGroomCoat *
+coat_from_bytes (GBytes            *bytes,
+                 LrgGroom          *groom,
+                 const LrgMeshData *skin)
+{
+	g_autoptr(GHashTable)  lists = NULL;
+	g_autoptr(LrgMeshData) empty = _lrg_mesh_data_decode (bytes, NULL, &lists, NULL);
+	g_autoptr(GPtrArray)   layers = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_groom_coat_layer_free);
+	const guint            n_triangles = lrg_mesh_data_get_n_triangles (skin);
+	guint                  i;
+	guint                  k;
+
+	if (empty == NULL)
+		return NULL;
+	for (i = 0; i < lrg_groom_get_n_layers (groom); i++)
+	{
+		LrgGroomLayer      *from = lrg_groom_get_layer (groom, i);
+		g_autofree guint32 *s = NULL;
+		GroomCoatLayer     *l;
+		gsize               n;
+
+		if (from == NULL || !from->enabled)
+			continue;
+		k = layers->len;
+		s = (guint32 *) take_list (lists, k, "scalars", N_SCALARS);
+		if (s == NULL || s[0] != (guint32) from->kind || s[2] < 2 || s[2] > 4096 || s[4] != from->variants ||
+		    s[6] != from->sides || (s[3] != 0 && s[3] != lrg_mesh_data_get_n_vertices (skin)) ||
+		    (s[7] != 0) != (from->kind == LRG_GROOM_KIND_FEATHERS))
+			return NULL;
+		l = g_new0 (GroomCoatLayer, 1);
+		g_ptr_array_add (layers, l);
+		l->name = g_strdup (from->name);
+		l->kind = from->kind;
+		l->n_strands = s[1];
+		l->n_points = s[2];
+		l->n_cover = s[3];
+		l->variants = s[4];
+		l->seed = s[5];
+		l->sides = s[6];
+		memcpy (&l->area, s + 8, sizeof l->area);
+		if (from->kind == LRG_GROOM_KIND_FEATHERS)
+			l->feather = from->feather != NULL ? lrg_feather_copy (from->feather) : lrg_feather_new ();
+		l->tip_width = from->tip_width;
+		l->taper = from->taper;
+		memcpy (l->root_color, from->root_color, sizeof l->root_color);
+		memcpy (l->tip_color, from->tip_color, sizeof l->tip_color);
+		l->soften = from->soften;
+		l->roughness = from->roughness;
+		l->flex = from->flex;
+		n = (gsize) l->n_strands * l->n_points * 3;
+		l->strands = (GroomStrand *) take_list (lists, k, "strands", (gsize) l->n_strands * (sizeof (GroomStrand) / 4));
+		l->points = (GroomV3 *) take_list (lists, k, "points", n);
+		if (s[7] != 0)
+			l->ups = (GroomV3 *) take_list (lists, k, "ups", n);
+		if (l->n_cover > 0)
+			l->cover = (gfloat *) take_list (lists, k, "cover", l->n_cover);
+		if (l->strands == NULL || l->points == NULL || (s[7] != 0 && l->ups == NULL) ||
+		    (l->n_cover > 0 && l->cover == NULL) || !isfinite (l->area) ||
+		    !all_finite ((const gfloat *) l->points, n) || (l->ups != NULL && !all_finite ((const gfloat *) l->ups, n)) ||
+		    (l->cover != NULL && !all_finite (l->cover, l->n_cover)))
+			return NULL;
+		for (n = 0; n < l->n_strands; n++)
+		{
+			const GroomStrand *strand = &l->strands[n];
+
+			if (strand->triangle >= n_triangles || strand->variant >= l->variants || !isfinite (strand->u) ||
+			    !isfinite (strand->v) || !all_finite (&strand->root.x, 3) || !all_finite (&strand->normal.x, 3) ||
+			    !isfinite (strand->length) || !isfinite (strand->width) || !isfinite (strand->camber) ||
+			    !all_finite (strand->color, 3) || !all_finite (&strand->lay.x, 3))
+				return NULL;
+		}
+	}
+	return _lrg_groom_coat_new (skin, (GPtrArray *) g_steal_pointer (&layers));
+}
+
+LrgGroomCoat *
+_lrg_groom_grow_file (const gchar       *path,
+                      const LrgMeshData *skin,
+                      GError           **error)
+{
+	LrgAssetCache          *cache = lrg_asset_cache_get_default ();
+	g_autoptr(LrgAssetKey)  key = lrg_asset_key_new ("groom", COAT_VERSION);
+	g_autoptr(LrgGroom)     groom = lrg_groom_new_from_file (path, error);
+	g_autoptr(GBytes)       ground = NULL;
+	g_autoptr(GBytes)       bytes = NULL;
+	LrgGroomCoat           *coat = NULL;
+	gboolean                known;
+
+	if (groom == NULL)
+		return NULL;
+	ground = _lrg_mesh_data_encode_plain (skin, NULL, 0);
+	lrg_asset_key_add_data (key, g_bytes_get_data (ground, NULL), g_bytes_get_size (ground));
+	known = lrg_asset_key_add_file (key, path);
+	if (known)
+		bytes = lrg_asset_cache_load (cache, key);
+	if (bytes != NULL)
+		coat = coat_from_bytes (bytes, groom, skin);
+	if (coat == NULL)
+	{
+		coat = lrg_groom_grow (groom, skin, error);
+		if (coat == NULL)
+			return NULL;
+		if (known)
+		{
+			g_autoptr(GBytes) made = coat_to_bytes (coat);
+
+			(void) lrg_asset_cache_store (cache, key, made);
+		}
+	}
+	if (known)
+	{
+		g_autofree gchar *digest = lrg_asset_key_to_string (key);
+
+		/* out of the way of those that are counted */
+		digest[16] = '\0';
+		coat->serial = g_ascii_strtoull (digest, NULL, 16) | (G_GUINT64_CONSTANT (1) << 63);
+		coat->key = (LrgAssetKey *) g_steal_pointer (&key);
+	}
+	return coat;
+}
+
+static LrgAssetKey *
+layer_key (LrgGroomCoat   *self,
+           guint           layer,
+           LrgGroomDetail  detail)
+{
+	g_autofree gchar *coat = NULL;
+	LrgAssetKey      *key;
+
+	if (self->key == NULL)
+		return NULL;
+	coat = lrg_asset_key_to_string (self->key);
+	key = lrg_asset_key_new ("groom-mesh", CARDS_VERSION);
+	lrg_asset_key_add_string (key, coat);
+	lrg_asset_key_add_number (key, layer);
+	lrg_asset_key_add_number (key, detail);
+	return key;
+}
+
+gchar *
+_lrg_groom_coat_get_layer_name (LrgGroomCoat   *self,
+                                guint           layer,
+                                LrgGroomDetail  detail)
+{
+	g_autoptr(LrgAssetKey) key = layer_key (self, layer, detail);
+
+	return key != NULL ? lrg_asset_key_to_string (key) : NULL;
+}
+
+LrgMeshData *
+_lrg_groom_coat_prepare_layer (LrgGroomCoat    *self,
+                               guint            layer,
+                               LrgGroomDetail   detail,
+                               GrlImage       **out_cards)
+{
+	LrgAssetCache          *cache = lrg_asset_cache_get_default ();
+	g_autoptr(LrgAssetKey)  key = layer_key (self, layer, detail);
+	g_autoptr(GBytes)       bytes = key != NULL ? lrg_asset_cache_load (cache, key) : NULL;
+	g_autoptr(GBytes)       made = NULL;
+	g_autoptr(GHashTable)   lists = NULL;
+	LrgMeshData            *mesh = bytes != NULL ? _lrg_mesh_data_decode (bytes, NULL, &lists, NULL) : NULL;
+	LrgMeshNumbers          list[2];
+	guint32                 size[2] = { 0, 0 };
+
+	*out_cards = NULL;
+	if (mesh != NULL)
+	{
+		const GArray *shape = (const GArray *) g_hash_table_lookup (lists, "size");
+		const GArray *pixels = (const GArray *) g_hash_table_lookup (lists, "pixels");
+
+		if (shape != NULL && shape->len == 2 && pixels != NULL)
+			memcpy (size, shape->data, sizeof size);
+		if (size[0] > 0 && size[0] <= 8192 && size[1] > 0 && size[1] <= 8192 && pixels->len == size[0] * size[1])
+			*out_cards = grl_image_new_from_pixels ((gint) size[0], (gint) size[1], GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+			                                        (const guint8 *) pixels->data);
+		if (*out_cards != NULL || detail != LRG_GROOM_DETAIL_CARD || lrg_mesh_data_get_n_triangles (mesh) == 0)
+			return mesh;
+		lrg_mesh_data_free (mesh);
+	}
+	mesh = lrg_groom_coat_layer_to_mesh (self, layer, detail);
+	if (detail == LRG_GROOM_DETAIL_CARD && lrg_mesh_data_get_n_triangles (mesh) > 0)
+		*out_cards = bake_cards (self, layer);
+	if (key == NULL)
+		return mesh;
+	list[0].name = "size";
+	list[0].numbers = size;
+	list[0].n = 2;
+	list[1].name = "pixels";
+	list[1].numbers = size;
+	list[1].n = 0;
+	if (*out_cards != NULL)
+	{
+		const Image *image = (const Image *) grl_image_get_handle (*out_cards);
+
+		size[0] = (guint32) image->width;
+		size[1] = (guint32) image->height;
+		list[1].numbers = (const guint32 *) image->data;
+		list[1].n = (gsize) size[0] * size[1];
+	}
+	made = _lrg_mesh_data_encode_plain (mesh, list, 2);
+	(void) lrg_asset_cache_store (cache, key, made);
+	return mesh;
 }

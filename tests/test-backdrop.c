@@ -62,6 +62,40 @@ test_settings (void)
 	g_assert_null (lrg_backdrop_create_environment (backdrop, 0));
 }
 
+/* a level with land of its own wants the sky and the mountains only */
+static void
+test_foreground (void)
+{
+	g_autoptr(LrgBackdrop) backdrop = lrg_backdrop_new (LRG_BACKDROP_SKY_CLEAR, LRG_BACKDROP_SCENERY_MEADOW);
+	g_autoptr(LrgHdrImage) all = NULL;
+	g_autoptr(LrgHdrImage) bare = NULL;
+	gfloat                 a[3], b[3];
+	gboolean               on = FALSE;
+	guint                  x, y, sky = 0, land = 0;
+
+	g_object_get (backdrop, "foreground", &on, NULL);
+	g_assert_true (on);
+	all = lrg_backdrop_render (backdrop, 256);
+	g_object_set (backdrop, "foreground", FALSE, NULL);
+	bare = lrg_backdrop_render (backdrop, 256);
+	g_assert_nonnull (all);
+	g_assert_nonnull (bare);
+	for (y = 0; y < 128; y++)
+		for (x = 0; x < 256; x++)
+		{
+			lrg_hdr_image_get_pixel (all, x, y, a);
+			lrg_hdr_image_get_pixel (bare, x, y, b);
+			if (fabsf (a[0] - b[0]) + fabsf (a[1] - b[1]) + fabsf (a[2] - b[2]) < 1e-3f)
+				continue;
+			if (y < 32)
+				sky++;
+			else
+				land++;
+		}
+	g_assert_cmpuint (sky, ==, 0);
+	g_assert_cmpuint (land, >, 200);
+}
+
 static void
 test_sun_path (void)
 {
@@ -495,6 +529,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 
 	g_test_add_func ("/backdrop/settings", test_settings);
+	g_test_add_func ("/backdrop/foreground", test_foreground);
 	g_test_add_func ("/backdrop/sun/path", test_sun_path);
 	g_test_add_func ("/backdrop/sun/color", test_sun_color);
 	g_test_add_func ("/backdrop/sun/component", test_light_component);

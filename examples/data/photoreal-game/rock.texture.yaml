@@ -1,0 +1,29 @@
+# rock.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weathered limestone with lichen.
+version: 1
+name: rock
+seed: 45
+plane_size: 3
+height_scale: 0.06
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: bent, type: warp, inputs: {position: here.position, amount: 0.5, scale: 1.2}}
+  - {id: mass, type: fbm, params: {octaves: 7, seed: 5}, inputs: {position: bent.out, scale: 2.4}}
+  - {id: cracks, type: cellular, params: {seed: 6}, inputs: {position: bent.out, scale: 2.2, jitter: 1.0}}
+  - {id: gap, type: smoothstep, inputs: {edge0: 0.0, edge1: 0.05, x: cracks.edge}}
+  - {id: lichen, type: fbm, params: {octaves: 5, seed: 8}, inputs: {position: here.position, scale: 3}}
+  - {id: spots, type: smoothstep, inputs: {edge0: 0.58, edge1: 0.68, x: lichen.out}}
+  - id: tone
+    type: ramp
+    params: {stops: [{at: 0.2, color: "#4a463f"}, {at: 0.5, color: "#6b665b"}, {at: 0.8, color: "#8c8679"}]}
+    inputs: {t: mass.out}
+  - {id: dark, type: lerp, inputs: {a: 0.55, b: 1.0, t: gap.out}}
+  - {id: cut, type: mul, inputs: {a: tone.rgb, b: dark.out}}
+  - {id: skin, type: blend, inputs: {a: cut.out, b: "#76784f", t: spots.out}}
+  - {id: high, type: mul, inputs: {a: mass.out, b: dark.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.88, height: high.out}}

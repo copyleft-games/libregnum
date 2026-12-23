@@ -1,8 +1,0 @@
-# verge.shape.yaml - examples/photoreal-game.c
-#
-# Copyright 2026 Zach Podbielniak
-# SPDX-License-Identifier: AGPL-3.0-or-later
-#
-# The strip along the road.
-version: 1
-shape: {type: displace, amplitude: 0.05, frequency: 0.5, octaves: 3, seed: 3, children: [{type: box, size: [46, 0.8, 5.0], round: 0.12}]}

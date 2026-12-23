@@ -449,6 +449,8 @@ TEST_SOURCES := \
 	test-noise.c \
 	test-procedural-texture.c \
 	test-backdrop.c \
+	test-asset-cache.c \
+	test-landscape.c \
 	test-destruction-material.c \
 	test-damage-event.c \
 	test-destructible.c \

@@ -1,0 +1,9 @@
+# poplar.tree.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Poplars in a row.
+species: poplar
+seed: 8
+variants: 2

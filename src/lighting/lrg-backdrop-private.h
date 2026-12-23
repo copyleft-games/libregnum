@@ -177,6 +177,7 @@ typedef LrgBdVec (*LrgBdSkyFunc) (LrgBdVec dir,
                                   gpointer user_data);
 
 LrgBdScene * _lrg_bd_scene_new    (LrgBackdropScenery  scenery,
+                                   gboolean            foreground,
                                    const LrgBdSky     *sky,
                                    LrgBdSkyFunc        behind,
                                    gpointer            user_data);
@@ -193,5 +194,10 @@ LrgBdVec     _lrg_bd_studio_sample (LrgBdVec dir,
                                     gfloat   heading,
                                     guint32  seed,
                                     gfloat   pixel);
+
+/* The picture a `.backdrop.yaml` stands for, from the asset cache when it was
+ * painted before.  Any thread may call this. */
+LrgHdrImage * _lrg_backdrop_load_image (const gchar  *path,
+                                        GError      **error);
 
 G_END_DECLS

@@ -295,4 +295,43 @@ LrgLevel * lrg_level_load_world3d (const gchar  *path,
                                    LrgWorld3D   *world,
                                    GError      **error);
 
+/**
+ * LrgLevelProgressFunc:
+ * @fraction: 0 .. 1
+ * @what: (nullable): the file that is being made into something
+ * @user_data: (closure): what lrg_level_load_world3d_with_progress() was given
+ *
+ * Draws a loading screen: called by the thread that loads, some 30 times a
+ * second, while the shapes, textures, skies and grooms a level names are made
+ * by the other processors.
+ *
+ * Since: 0.34
+ */
+typedef void (*LrgLevelProgressFunc) (gfloat       fraction,
+                                      const gchar *what,
+                                      gpointer     user_data);
+
+/**
+ * lrg_level_load_world3d_with_progress:
+ * @path: path of a `.rlevel` file
+ * @world: the #LrgWorld3D to populate
+ * @func: (scope call) (closure user_data) (nullable): tells how far it is
+ * @user_data: for @func
+ * @error: (nullable): return location for an error
+ *
+ * lrg_level_load_world3d() with something to look at.  The first start
+ * makes what the level names; later ones read it from #LrgAssetCache and take
+ * a moment.
+ *
+ * Returns: (transfer full) (nullable): the loaded #LrgLevel, or %NULL on error
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLevel * lrg_level_load_world3d_with_progress (const gchar           *path,
+                                                 LrgWorld3D            *world,
+                                                 LrgLevelProgressFunc   func,
+                                                 gpointer               user_data,
+                                                 GError               **error);
+
 G_END_DECLS

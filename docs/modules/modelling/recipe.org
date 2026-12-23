@@ -23,6 +23,7 @@ displace: 0.5
 |----------+---------+---------|
 | =shape= or =mesh= | | the file to start from, relative to this one |
 | =cell-size= | 0 | size of the triangles of a shape; 0 is a 96th of its longest side |
+| =uv-size= | 0 | texture coordinates for a picture that repeats every so many units, laid on from the six sides of a box: bricks on a wall made as a shape. 0 leaves them alone |
 | =simplify= | 0 | how far the surface may move to save triangles; flat parts then have few. 0 keeps them all. Not for glass and polished metal, whose reflections show large triangles |
 | =sharp= | no | keep the hard edges of the shape |
 | =crease= | 0 | degrees between two triangles from which on their edge is a hard line in the shading; 0 keeps the normals of the shape. 30 gives panes and boxes flat reflections up to their rims |

@@ -744,6 +744,36 @@ lrg_environment_get_fog_height (LrgEnvironment *self,
                                 gfloat         *out_falloff);
 
 /**
+ * lrg_environment_set_fog_sky:
+ * @self: an #LrgEnvironment
+ * @share: 0 .. 1
+ *
+ * How much of the fog's colour is the baked sky's in the direction of what it
+ * hides, instead of the colour of lrg_environment_set_fog().  With 1 far
+ * hills fade into the sky behind them, bright toward the sun and blue away
+ * from it, which is what air does.  Needs a sky and image-based light;
+ * `sky:` in a level's `fog:` block.  0 by default.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_environment_set_fog_sky (LrgEnvironment *self,
+                             gfloat          share);
+
+/**
+ * lrg_environment_get_fog_sky:
+ * @self: an #LrgEnvironment
+ *
+ * Returns: the sky's share of the fog's colour
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat
+lrg_environment_get_fog_sky (LrgEnvironment *self);
+
+/**
  * lrg_environment_set_volumetric:
  * @self: an #LrgEnvironment
  * @enabled: whether the scene wants the volumetric fog pass
