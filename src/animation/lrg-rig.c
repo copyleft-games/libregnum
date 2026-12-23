@@ -1101,14 +1101,20 @@ static guint32 *
 weld (const gfloat *positions,
       guint         n)
 {
+	g_autofree gfloat     *places = NULL;
 	g_autoptr(GHashTable)  seen = g_hash_table_new (g_bytes_hash, g_bytes_equal);
 	g_autoptr(GPtrArray)   keys = g_ptr_array_new_with_free_func ((GDestroyNotify) g_bytes_unref);
 	guint32               *first = g_new (guint32, n);
+	gsize                  k;
 	guint                  i;
 
+	/* a mirrored half has -0 where the other has 0 */
+	places = g_new (gfloat, 3 * (gsize) n);
+	for (k = 0; k < 3 * (gsize) n; k++)
+		places[k] = positions[k] == 0.0f ? 0.0f : positions[k];
 	for (i = 0; i < n; i++)
 	{
-		GBytes   *key = g_bytes_new_static (positions + 3 * (gsize) i, 3 * sizeof (gfloat));
+		GBytes   *key = g_bytes_new_static (places + 3 * (gsize) i, 3 * sizeof (gfloat));
 		gpointer  other;
 
 		g_ptr_array_add (keys, key);
