@@ -30,6 +30,7 @@ typedef struct
 	LrgMeshSurface    *surface;
 	const LrgMeshData *mesh;
 	GroomFlow          flow;
+	GPtrArray         *trims;      /* LrgGroomShape */
 	GroomCoatLayer    *coat;
 	guint32            seed;
 	guint              segs;
@@ -312,7 +313,7 @@ style_range (guint    first,
 {
 	Grow              *g = (Grow *) data;
 	LrgGroomLayer     *l = g->layer;
-	guint              n_trims = g_list_model_get_n_items (G_LIST_MODEL (l->trims));
+	guint              n_trims = g->trims->len;
 	g_autofree GroomV3 *copy = g_new (GroomV3, g->n_points);
 	guint              i;
 
@@ -381,8 +382,8 @@ style_range (guint    first,
 		/* cut at the first trim it enters */
 		for (k = 0; k < n_trims; k++)
 		{
-			g_autoptr(LrgGroomShape) shape = (LrgGroomShape *) g_list_model_get_item (G_LIST_MODEL (l->trims), k);
-			gfloat                   last = _lrg_groom_shape_distance (shape, out[0]);
+			LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (g->trims, k);
+			gfloat         last = _lrg_groom_shape_distance (shape, out[0]);
 
 			if (last <= 0.0f)
 				cut = 0.0f;
@@ -639,7 +640,7 @@ close_gap (Closer      *c,
 	GroomSite    site;
 	gfloat       q[3];
 	gfloat       weight;
-	guint        n_shapes = g_list_model_get_n_items (c->place->exclude);
+	guint        n_shapes = c->place->exclude->len;
 	guint        k;
 
 	if (c->strands->len >= c->most)
@@ -655,7 +656,7 @@ close_gap (Closer      *c,
 	         _lrg_groom_layer_value (g->mesh, c->place->layers[1], site.point.triangle, site.point.u, site.point.v);
 	for (k = 0; k < n_shapes; k++)
 	{
-		g_autoptr(LrgGroomShape) shape = (LrgGroomShape *) g_list_model_get_item (c->place->exclude, k);
+		LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (c->place->exclude, k);
 
 		weight *= 1.0f - CLAMP (_lrg_groom_shape_amount (shape, gv_load (site.point.position)) * shape->strength, 0.0f,
 		                        1.0f);
@@ -890,7 +891,7 @@ measure_cover (Grow                 *g,
 	guint          n_triangles = lrg_mesh_data_get_n_triangles (g->mesh);
 	const guint32 *idx = lrg_mesh_data_get_indices (g->mesh, NULL);
 	const gfloat  *pos = lrg_mesh_data_get_positions (g->mesh, NULL);
-	guint          n_shapes = g_list_model_get_n_items (place->exclude);
+	guint          n_shapes = place->exclude->len;
 	gint           submesh = place->submesh != NULL ? lrg_mesh_data_find_submesh (g->mesh, place->submesh) : -1;
 	guint          t;
 	guint          k;
@@ -915,7 +916,7 @@ measure_cover (Grow                 *g,
 	}
 	for (i = 0; i < n_shapes; i++)
 	{
-		g_autoptr(LrgGroomShape) shape = (LrgGroomShape *) g_list_model_get_item (place->exclude, i);
+		LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (place->exclude, i);
 
 		for (k = 0; k < n; k++)
 			g->coat->cover[k] *= 1.0f - CLAMP (_lrg_groom_shape_amount (shape, gv_load (pos + k * 3)) *
@@ -1049,7 +1050,10 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 {
 	Grow              g;
 	GroomPlacement    place;
-	g_autoptr(GArray) sites = NULL;
+	g_autoptr(GArray)    sites = NULL;
+	g_autoptr(GPtrArray) exclude = _lrg_groom_snapshot (l->exclude);
+	g_autoptr(GPtrArray) attract = _lrg_groom_snapshot (l->attract);
+	g_autoptr(GPtrArray) trims = _lrg_groom_snapshot (l->trims);
 	gboolean          feathers = l->kind == LRG_GROOM_KIND_FEATHERS;
 	guint             n_rows = feathers ? g_list_model_get_n_items (G_LIST_MODEL (l->rows)) : 0;
 	GroomCoatLayer   *coat;
@@ -1068,7 +1072,8 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	g.reach = 2.5f * l->length / (gfloat) g.segs + l->skin_offset;
 	memcpy (g.flow.base, l->comb_direction, sizeof g.flow.base);
 	g.flow.layer = l->comb_layer;
-	g.flow.attract = G_LIST_MODEL (l->attract);
+	g.flow.attract = attract;
+	g.trims = trims;
 	g.flow.func = l->field_func;
 	g.flow.func_data = l->field_data;
 	if (!need_layer (g.mesh, l->length_layer, 1, 1, error) || !need_layer (g.mesh, l->comb_layer, 3, 3, error) ||
@@ -1089,7 +1094,7 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	place.layers[0] = l->density_layer;
 	place.layers[1] = l->mask_layer;
 	place.submesh = l->submesh;
-	place.exclude = G_LIST_MODEL (l->exclude);
+	place.exclude = exclude;
 	if (feathers && l->density <= 0.0f)
 	{
 		gfloat vane = l->length * l->length * l->feather->width * (2.0f - l->feather->asymmetry) * 0.75f;

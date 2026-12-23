@@ -79,6 +79,18 @@ _lrg_groom_parallel (guint          n,
 			g_thread_join (threads[i]);
 }
 
+GPtrArray *
+_lrg_groom_snapshot (GListStore *list)
+{
+	GPtrArray *items = g_ptr_array_new_with_free_func (g_object_unref);
+	guint      n = g_list_model_get_n_items (G_LIST_MODEL (list));
+	guint      i;
+
+	for (i = 0; i < n; i++)
+		g_ptr_array_add (items, g_list_model_get_item (G_LIST_MODEL (list), i));
+	return items;
+}
+
 /* ==========================================================================
  * Point grid
  * ========================================================================== */

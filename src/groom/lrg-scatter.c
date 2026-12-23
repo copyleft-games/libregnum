@@ -47,7 +47,7 @@ _lrg_groom_flow_at (const GroomFlow *flow,
                     GroomV3          normal)
 {
 	GroomV3 d = gv_load (flow->base);
-	guint   n = flow->attract != NULL ? g_list_model_get_n_items (flow->attract) : 0;
+	guint   n = flow->attract != NULL ? flow->attract->len : 0;
 	guint   i;
 
 	if (flow->layer != NULL)
@@ -67,7 +67,7 @@ _lrg_groom_flow_at (const GroomFlow *flow,
 	}
 	for (i = 0; i < n; i++)
 	{
-		g_autoptr(LrgGroomShape) shape = (LrgGroomShape *) g_list_model_get_item (flow->attract, i);
+		LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (flow->attract, i);
 		gfloat                   amount = _lrg_groom_shape_amount (shape, position) * shape->strength;
 		GroomV3                  to;
 
@@ -137,7 +137,7 @@ _lrg_groom_place (LrgMeshSurface        *surface,
 {
 	const LrgMeshData  *mesh = lrg_mesh_surface_get_mesh (surface);
 	guint               n_triangles = lrg_mesh_data_get_n_triangles (mesh);
-	guint               n_shapes = p->exclude != NULL ? g_list_model_get_n_items (p->exclude) : 0;
+	guint               n_shapes = p->exclude != NULL ? p->exclude->len : 0;
 	g_autoptr(GArray)   sites = g_array_new (FALSE, FALSE, sizeof (GroomSite));
 	g_autoptr(GArray)   pool = g_array_new (FALSE, FALSE, sizeof (GroomSite));
 	g_autoptr(GroomGrid) grid = NULL;
@@ -247,7 +247,7 @@ _lrg_groom_place (LrgMeshSurface        *surface,
 		lrg_mesh_surface_get_point (surface, lo, r1, r2, &site.point);
 		for (k = 0; k < n_shapes; k++)
 		{
-			g_autoptr(LrgGroomShape) shape = (LrgGroomShape *) g_list_model_get_item (p->exclude, k);
+			LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (p->exclude, k);
 
 			site.weight *= 1.0f - CLAMP (_lrg_groom_shape_amount (shape, gv_load (site.point.position)) *
 			                             shape->strength, 0.0f, 1.0f);
@@ -531,6 +531,8 @@ lrg_scatter_generate (LrgScatter      *self,
 	const LrgMeshData        *mesh;
 	g_autoptr(LrgInstanceSet) set = NULL;
 	g_autoptr(GArray)         sites = NULL;
+	g_autoptr(GPtrArray)      exclude = NULL;
+	g_autoptr(GPtrArray)      attract = NULL;
 	GroomPlacement            place;
 	GroomFlow                 flow;
 	gfloat                    total = 0.0f;
@@ -549,7 +551,9 @@ lrg_scatter_generate (LrgScatter      *self,
 	place.layers[0] = self->density_layer;
 	place.layers[1] = self->mask_layer;
 	place.submesh = self->submesh;
-	place.exclude = G_LIST_MODEL (self->exclude);
+	exclude = _lrg_groom_snapshot (self->exclude);
+	attract = _lrg_groom_snapshot (self->attract);
+	place.exclude = exclude;
 	sites = _lrg_groom_place (surface, &place, error);
 	if (sites == NULL)
 		return NULL;
@@ -557,7 +561,7 @@ lrg_scatter_generate (LrgScatter      *self,
 	memset (&flow, 0, sizeof flow);
 	memcpy (flow.base, self->direction, sizeof flow.base);
 	flow.layer = self->direction_layer;
-	flow.attract = G_LIST_MODEL (self->attract);
+	flow.attract = attract;
 	flow.func = self->field_func;
 	flow.func_data = self->field_data;
 

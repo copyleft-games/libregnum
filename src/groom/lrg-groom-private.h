@@ -231,6 +231,10 @@ void _lrg_groom_parallel (guint          n,
                           GroomRangeFunc func,
                           gpointer       data);
 
+/* The items of a list as an array.  A GListStore caches its last place and
+ * must not be read from several threads, so growing works on this. */
+GPtrArray * _lrg_groom_snapshot (GListStore *list);
+
 /* ==========================================================================
  * Point grid: a spatial hash over points that carry a normal, so the two
  * sides of a thin part (an ear, a wing) do not see each other.
@@ -530,7 +534,7 @@ typedef struct
 	guint32          seed;
 	const gchar     *layers[2];   /* 1-component weights, NULL for none */
 	const gchar     *submesh;
-	GListModel      *exclude;     /* LrgGroomShape */
+	GPtrArray       *exclude;     /* LrgGroomShape, from _lrg_groom_snapshot() */
 	GroomWeightFunc  weight;
 	gpointer         weight_data;
 } GroomPlacement;
@@ -547,7 +551,7 @@ typedef struct
 {
 	gfloat             base[3];
 	const gchar       *layer;
-	GListModel        *attract;
+	GPtrArray         *attract;   /* LrgGroomShape, from _lrg_groom_snapshot() */
 	LrgGroomFieldFunc  func;
 	gpointer           func_data;
 } GroomFlow;

@@ -787,6 +787,41 @@ test_hair_styling (void)
 	}
 }
 
+/* many shapes of every sort, read by every thread at once */
+static void
+test_threads (void)
+{
+	g_autoptr(LrgMeshData)   ground = new_ground (8);
+	g_autoptr(LrgGroomLayer) layer = plain_hair ();
+	g_autoptr(LrgGroomCoat)  first = NULL;
+	gsize                    n = 0;
+	guint                    i;
+
+	for (i = 0; i < 8; i++)
+	{
+		gfloat                   x = (gfloat) i * 0.25f - 0.9f;
+		g_autoptr(LrgGroomShape) cut = lrg_groom_shape_new_sphere (x, 0.6f, 0.0f, 0.2f);
+		g_autoptr(LrgGroomShape) pull = lrg_groom_shape_new_sphere (x, 0.0f, 0.5f, 0.05f);
+		g_autoptr(LrgGroomShape) hole = lrg_groom_shape_new_sphere (x, 0.0f, -0.5f, 0.05f);
+
+		g_object_set (pull, "falloff", 0.4f, NULL);
+		lrg_groom_layer_add_trim (layer, cut);
+		lrg_groom_layer_add_attractor (layer, pull);
+		lrg_groom_layer_add_exclusion (layer, hole);
+	}
+	g_object_set (layer, "count", 6000, "comb", 0.6f, "children", 4, NULL);
+	first = grow_layer (layer, ground);
+	for (i = 0; i < 20; i++)
+	{
+		g_autoptr(LrgGroomCoat) again = grow_layer (layer, ground);
+		guint                   last = lrg_groom_coat_get_n_strands (first, 0) - 1;
+
+		g_assert_cmpuint (lrg_groom_coat_get_n_strands (again, 0), ==, last + 1);
+		g_assert_cmpmem (lrg_groom_coat_get_strand (first, 0, last, &n), 17 * 12,
+		                 lrg_groom_coat_get_strand (again, 0, last, NULL), n * sizeof (gfloat));
+	}
+}
+
 static void
 test_hair_guides (void)
 {
@@ -1650,6 +1685,7 @@ main (int   argc,
 	g_test_add_func ("/groom/fur", test_fur);
 	g_test_add_func ("/groom/hair/styling", test_hair_styling);
 	g_test_add_func ("/groom/hair/guides", test_hair_guides);
+	g_test_add_func ("/groom/hair/threads", test_threads);
 	g_test_add_func ("/groom/feather/coat", test_feather_coat);
 	g_test_add_func ("/groom/regions", test_regions);
 	g_test_add_func ("/groom/empty", test_empty);
