@@ -799,6 +799,14 @@ PUBLIC_HEADERS := \
 	src/reel/lrg-reel-gif-exporter.h \
 	src/reel/lrg-reel-seq-exporter.h \
 	src/reel/lrg-reel-video-exporter.h \
+	src/cinematic/lrg-physical-camera.h \
+	src/cinematic/lrg-camera-shot.h \
+	src/cinematic/lrg-camera-path.h \
+	src/cinematic/lrg-camera-rig.h \
+	src/cinematic/lrg-camera-rigs.h \
+	src/cinematic/lrg-frame-renderer.h \
+	src/cinematic/lrg-world3d-frame-renderer.h \
+	src/cinematic/lrg-cinematic-renderer.h \
 	src/reel/lrg-reel-transition.h \
 	src/reel/lrg-reel-fade-transition.h \
 	src/reel/lrg-reel-wipe-transition.h \
@@ -1740,6 +1748,14 @@ SOURCES := \
 	src/reel/lrg-reel-gif-exporter.c \
 	src/reel/lrg-reel-seq-exporter.c \
 	src/reel/lrg-reel-video-exporter.c \
+	src/cinematic/lrg-physical-camera.c \
+	src/cinematic/lrg-camera-shot.c \
+	src/cinematic/lrg-camera-path.c \
+	src/cinematic/lrg-camera-rig.c \
+	src/cinematic/lrg-camera-rigs.c \
+	src/cinematic/lrg-frame-renderer.c \
+	src/cinematic/lrg-world3d-frame-renderer.c \
+	src/cinematic/lrg-cinematic-renderer.c \
 	src/reel/lrg-reel-transition.c \
 	src/reel/lrg-reel-fade-transition.c \
 	src/reel/lrg-reel-wipe-transition.c \
@@ -3326,6 +3342,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/graphics/lrg-material.h src/graphics/lrg-shader-asset.h src/graphics/lrg-shader-graph.h src/graphics/lrg-hdr-image.h src/graphics/lrg-hdr-canvas.h src/graphics/lrg-image-resample.h src/graphics/lrg-frame-layout.h src/graphics/lrg-depth-prepass.h src/graphics/lrg-ssao.h src/graphics/lrg-decal.h src/graphics/lrg-mesh-simplify.h src/graphics/lrg-lod-group.h src/lighting/lrg-environment.h src/lighting/lrg-reflection-probe.h src/lighting/lrg-volumetric-fog.h src/postprocess/lrg-post-stack.h src/world3d/components/lrg-decal-component.h src/world3d/components/lrg-lod-component.h \
 	src/shading/lrg-sdf.h src/shading/lrg-noise.h \
 	src/scene/lrg-mesh-data.h src/scene/lrg-mesh-surface.h \
+	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:

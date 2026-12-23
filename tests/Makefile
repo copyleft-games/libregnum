@@ -149,6 +149,7 @@ TEST_SOURCES := \
 	test-gltf-animation.c \
 	test-anim-graph.c \
 	test-sequence.c \
+	test-cinematic.c \
 	test-skeleton2d.c \
 	test-lip-sync.c \
 	test-skeleton2d-character.c \

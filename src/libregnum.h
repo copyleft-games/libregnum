@@ -1126,6 +1126,16 @@
 #include "reel/lrg-reel-gpu-renderer.h"
 #include "reel/lrg-reel-path.h"
 
+/* Cinematics */
+#include "cinematic/lrg-physical-camera.h"
+#include "cinematic/lrg-camera-shot.h"
+#include "cinematic/lrg-camera-path.h"
+#include "cinematic/lrg-camera-rig.h"
+#include "cinematic/lrg-camera-rigs.h"
+#include "cinematic/lrg-frame-renderer.h"
+#include "cinematic/lrg-world3d-frame-renderer.h"
+#include "cinematic/lrg-cinematic-renderer.h"
+
 /* Demo module (Phase 5) */
 #include "demo/lrg-demo-gatable.h"
 #include "demo/lrg-demo-manager.h"
