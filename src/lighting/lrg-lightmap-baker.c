@@ -41,6 +41,7 @@
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../graphics/lrg-material.h"
 #include "../scene/lrg-material3d.h"
+#include "../scene/lrg-mesh-data-private.h"
 
 #include <graylib.h>
 #include <raylib.h>
@@ -3408,6 +3409,28 @@ mesh_renderer_geometry (LrgMeshRendererComponent *mr)
 			}
 			merge_add (&m, me->vertices, me->normals, me->texcoords2, (guint)me->vertexCount, idx,
 			           (guint)MAX (me->triangleCount, 0) * 3u, mt);
+		}
+		return merge_finish (&m);
+	}
+
+	/* a mesh made in code that was not uploaded yet */
+	if (lrg_mesh_renderer_component_get_mesh_data (mr) != NULL)
+	{
+		g_autoptr(GPtrArray) chunks =
+			_lrg_mesh_data_model_chunks (lrg_mesh_renderer_component_get_mesh_data (mr));
+		guint                c;
+
+		merge_init (&m);
+		for (c = 0; c < chunks->len; c++)
+		{
+			const LrgMeshData *chunk = (const LrgMeshData *)g_ptr_array_index (chunks, c);
+			const guint32     *idx;
+			gsize              ni = 0;
+
+			idx = lrg_mesh_data_get_indices (chunk, &ni);
+			merge_add (&m, lrg_mesh_data_get_positions (chunk, NULL),
+			           lrg_mesh_data_get_normals (chunk, NULL), lrg_mesh_data_get_uv2 (chunk, NULL),
+			           lrg_mesh_data_get_n_vertices (chunk), idx, (guint)ni, NULL);
 		}
 		return merge_finish (&m);
 	}

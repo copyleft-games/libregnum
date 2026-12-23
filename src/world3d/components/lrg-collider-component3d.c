@@ -1210,7 +1210,26 @@ gather_geometry (LrgColliderComponent3D *self,
 		GrlModel     *model = NULL;
 
 		if (renderer != NULL)
+		{
+			const LrgMeshData *data =
+				lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (renderer));
+
+			/* a mesh made in code needs no window */
+			if (data != NULL && lrg_mesh_data_validate (data, NULL) && !lrg_mesh_data_is_empty (data))
+			{
+				const gfloat  *positions;
+				const guint32 *triangles;
+				gsize          n_floats = 0;
+				gsize          n_indices = 0;
+
+				positions = lrg_mesh_data_get_positions (data, &n_floats);
+				triangles = lrg_mesh_data_get_indices (data, &n_indices);
+				g_array_append_vals (verts, positions, (guint) n_floats);
+				g_array_append_vals (indices, triangles, (guint) n_indices);
+				return verts->len >= 9;
+			}
 			model = lrg_mesh_renderer_component_get_model (LRG_MESH_RENDERER_COMPONENT (renderer));
+		}
 		if (model != NULL)
 			append_model (model, verts, indices);
 	}

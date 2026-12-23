@@ -270,6 +270,7 @@ build_fracture (LrgDestructibleMeshComponent  *self,
 		return lrg_fracture_new_from_file (resolved, error);
 
 	if (mesh == NULL || lrg_mesh_renderer_component_get_mesh_asset (mesh) != NULL ||
+	    lrg_mesh_renderer_component_get_mesh_data (mesh) != NULL ||
 	    lrg_mesh_renderer_component_get_primitive (mesh) != LRG_PRIMITIVE_CUBE)
 	{
 		g_set_error_literal (error, LRG_FRACTURE_ERROR, LRG_FRACTURE_ERROR_NO_SOURCE,

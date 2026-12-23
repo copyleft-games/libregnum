@@ -280,6 +280,8 @@ With an =LrgMaterial= in the slot (see [[file:../graphics/material.org::#binding
 | =lrg_mesh_renderer_component_get_primitive()= / =lrg_mesh_renderer_component_set_primitive()= | the shape |
 | =lrg_mesh_renderer_component_get_mesh_asset()= / =lrg_mesh_renderer_component_set_mesh_asset()= | the asset (setting drops a resolved model; nullable) |
 | =lrg_mesh_renderer_component_get_model()= / =lrg_mesh_renderer_component_set_model()= | the drawn #GrlModel (transfer none; set keeps a reference, NULL resolves the asset again) |
+| =lrg_mesh_renderer_component_new_mesh_data()= / =lrg_mesh_renderer_component_set_mesh_data()= / =lrg_mesh_renderer_component_get_mesh_data()= | a mesh made in code, any size ([[file:../graphics/mesh-data.org][LrgMeshData]]; copied, uploaded when first drawn; wins over asset and primitive; bakers and mesh colliders use it without a window) |
+| =lrg_mesh_renderer_component_set_slot_material()= / =lrg_mesh_renderer_component_get_slot_material()= | the material of every mesh in one material slot (a submesh material still wins) |
 | =lrg_mesh_renderer_component_get_asset_manager()= / =lrg_mesh_renderer_component_set_asset_manager()= | the resolving manager (nullable) |
 | =lrg_mesh_renderer_component_get_size()= / =lrg_mesh_renderer_component_set_size()= | the box size (=out= is a float[3]) |
 | =lrg_mesh_renderer_component_get_local_bounds()= | local AABB; FALSE for an unresolved mesh asset |
