@@ -225,7 +225,7 @@ gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
  * @rest: (nullable): the same mesh at rest, %NULL to move @mesh from where
  *   it is
  * @wind: (array fixed-size=3): wind in the mesh's space; a length of 1
- *   bends a strand by about 45 degrees
+ *   moves a tip sideways by 0.7 of its strand's length
  * @gusts: how unsteady it is, 0 .. 1
  * @time: seconds
  *

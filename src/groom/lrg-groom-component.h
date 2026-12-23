@@ -65,7 +65,8 @@ void lrg_groom_component_set_coat (LrgGroomComponent *self,
 /**
  * lrg_groom_component_set_wind:
  * @self: an #LrgGroomComponent
- * @x: wind along world X; a length of 1 bends strands by about 45 degrees
+ * @x: wind along world X; a length of 1 moves a tip sideways by 0.7 of
+ *   its strand's length
  * @y: along world Y
  * @z: along world Z
  */

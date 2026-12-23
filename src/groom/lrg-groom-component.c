@@ -8,6 +8,10 @@
  * models with ordinary materials.  One that sways is drawn with the light
  * set's own lighting behind a vertex stage that bends the strands; shadow
  * passes and debug views use the pass's shader and see it unbent.
+ *
+ * Cards are always drawn here, with blending off: cut out texels at the
+ * edges of a barb are half transparent, and mixed with whatever was drawn
+ * before them they would show the background through the feathers behind.
  */
 
 #include "lrg-groom-private.h"
@@ -207,12 +211,12 @@ to_matrix (const gfloat *f)
 	return m;
 }
 
-/* A swaying layer: user_data is the component, params[0] and [1] are the
- * detail and the layer. */
+/* A swaying layer, or cards: user_data is the component, params[0] and [1]
+ * are the detail and the layer, params[2] is 1 for one that sways. */
 static void
-draw_swaying (const LrgRenderItem *item,
-              LrgRenderCategory    category,
-              gpointer             pass_data)
+draw_layer (const LrgRenderItem *item,
+            LrgRenderCategory    category,
+            gpointer             pass_data)
 {
 	LrgGroomComponent  *self = LRG_GROOM_COMPONENT (item->user_data);
 	LrgWorld3DRenderer *renderer = LRG_IS_WORLD3D_RENDERER (pass_data) ? LRG_WORLD3D_RENDERER (pass_data) : NULL;
@@ -234,7 +238,7 @@ draw_swaying (const LrgRenderItem *item,
 	if (model == NULL || model->meshCount == 0)
 		return;
 	lit = _lrg_world3d_renderer_get_item_shader (renderer, &shader) && category != LRG_RENDER_CATEGORY_SHADOW_CASTER &&
-	      ensure_shader (self) != NULL;
+	      item->params[2] > 0.0f && ensure_shader (self) != NULL;
 	memset (maps, 0, sizeof maps);
 	memset (&draw, 0, sizeof draw);
 	memcpy (maps, model->materials[0].maps, sizeof maps);
@@ -268,9 +272,17 @@ draw_swaying (const LrgRenderItem *item,
 	                                             (guint8) (CLAMP (item->color[2], 0.0f, 1.0f) * 255.0f + 0.5f), 255 };
 	rlDrawRenderBatchActive ();
 	rlDisableBackfaceCulling ();
+	if (category == LRG_RENDER_CATEGORY_CUTOUT)
+	{
+		/* the colour as it is; coverage adds up as with blending */
+		rlSetBlendFactorsSeparate (RL_ONE, RL_ZERO, RL_ONE, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD, RL_FUNC_ADD);
+		rlSetBlendMode (RL_BLEND_CUSTOM_SEPARATE);
+	}
 	world = lrg_draw_cull_mul (world, model->transform);
 	for (i = 0; i < model->meshCount; i++)
 		DrawMesh (model->meshes[i], draw, world);
+	if (category == LRG_RENDER_CATEGORY_CUTOUT)
+		rlSetBlendMode (RL_BLEND_ALPHA);
 	/* shadow passes choose their own culling and set it per pass */
 	if (category != LRG_RENDER_CATEGORY_SHADOW_CASTER)
 		rlEnableBackfaceCulling ();
@@ -314,6 +326,7 @@ lrg_groom_component_collect_render (LrgComponent  *component,
 		LrgRenderItem item = base;
 		LrgMaterial  *material = i < self->own_materials->len ? (LrgMaterial *) g_ptr_array_index (self->own_materials, i) : NULL;
 		guint         flags = LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED | LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW;
+		gboolean      custom = swaying;
 
 		if (g_ptr_array_index (self->models[detail], i) == NULL)
 			continue;
@@ -322,19 +335,23 @@ lrg_groom_component_collect_render (LrgComponent  *component,
 		if (self->cast_shadows)
 			flags |= LRG_RENDER_ITEM_FLAG_CAST_SHADOW;
 		if (material != NULL && lrg_material_get_blend_mode (material) == LRG_MATERIAL_BLEND_CUTOUT)
+		{
 			flags |= LRG_RENDER_ITEM_FLAG_CUTOUT;
+			custom = TRUE;
+		}
 		item.flags = (LrgRenderItemFlags) flags;
 		item.material = material;
 		if (material != NULL)
 			lrg_material_get_base_color (material, item.color);
-		item.sort_key = ((guint64) (swaying ? LRG_RENDER_ITEM_CUSTOM : LRG_RENDER_ITEM_MODEL) << 56) | (guint64) (0x200u + i);
-		if (swaying)
+		item.sort_key = ((guint64) (custom ? LRG_RENDER_ITEM_CUSTOM : LRG_RENDER_ITEM_MODEL) << 56) | (guint64) (0x200u + i);
+		if (custom)
 		{
 			item.kind = LRG_RENDER_ITEM_CUSTOM;
-			item.draw_func = draw_swaying;
+			item.draw_func = draw_layer;
 			item.user_data = self;
 			item.params[0] = (gfloat) detail;
 			item.params[1] = (gfloat) i;
+			item.params[2] = swaying ? 1.0f : 0.0f;
 		}
 		else
 		{
