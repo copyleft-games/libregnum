@@ -327,7 +327,6 @@ _lrg_groom_component_build_layer (LrgGroomComponent  *self,
                                   LrgMaterial       **out_material)
 {
 	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	LrgMaterial *own = layer < self->own_materials->len ? (LrgMaterial *) g_ptr_array_index (self->own_materials, layer) : NULL;
 	LrgMeshData *mesh;
 
 	*out_material = NULL;
@@ -343,9 +342,27 @@ _lrg_groom_component_build_layer (LrgGroomComponent  *self,
 		local_wind (self, matrix, wind);
 		lrg_groom_sway_mesh (mesh, NULL, wind, self->gusts, self->time);
 	}
-	*out_material = own != NULL ? (LrgMaterial *) g_object_ref (own) :
-	                lrg_groom_coat_create_material (self->coat, layer, detail);
+	*out_material = _lrg_groom_component_get_layer_material (self, layer, detail);
 	return mesh;
+}
+
+guint64
+_lrg_groom_component_get_layer_serial (LrgGroomComponent *self,
+                                       guint              layer)
+{
+	return self->coat != NULL && !is_swaying (self) ? _lrg_groom_coat_get_layer_serial (self->coat, layer) : 0;
+}
+
+LrgMaterial *
+_lrg_groom_component_get_layer_material (LrgGroomComponent *self,
+                                         guint              layer,
+                                         LrgGroomDetail     detail)
+{
+	LrgMaterial *own = layer < self->own_materials->len ? (LrgMaterial *) g_ptr_array_index (self->own_materials, layer) : NULL;
+
+	if (own != NULL)
+		return (LrgMaterial *) g_object_ref (own);
+	return self->coat != NULL ? lrg_groom_coat_create_material (self->coat, layer, detail) : NULL;
 }
 
 static void

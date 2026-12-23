@@ -7,6 +7,7 @@
  * LrgGroomCoat: posing, meshes, card textures, instances, wind.
  */
 
+#include "lrg-groom-component-private.h"
 #include "lrg-groom-private.h"
 #include <raylib.h>
 #include "../graphics/lrg-gpu-thread-private.h"
@@ -17,6 +18,7 @@ struct _LrgGroomCoat
 
 	LrgMeshData *skin;     /* what it is rooted in, in this pose */
 	GPtrArray   *layers;   /* GroomCoatLayer */
+	guint64      serial;   /* no other coat of the process has it */
 };
 
 G_DEFINE_FINAL_TYPE (LrgGroomCoat, lrg_groom_coat, G_TYPE_OBJECT)
@@ -63,6 +65,24 @@ lrg_groom_coat_class_init (LrgGroomCoatClass *klass)
 static void
 lrg_groom_coat_init (LrgGroomCoat *self)
 {
+	static GMutex  lock;
+	static guint64 last = 0;
+
+	g_mutex_lock (&lock);
+	self->serial = ++last;
+	g_mutex_unlock (&lock);
+}
+
+/* The number of the strands of a layer: the same as long as they and their
+ * colours cannot have changed, 0 when a texture somebody may edit colours
+ * them. */
+guint64
+_lrg_groom_coat_get_layer_serial (LrgGroomCoat *self,
+                                  guint         layer)
+{
+	GroomCoatLayer *l = layer < self->layers->len ? (GroomCoatLayer *) g_ptr_array_index (self->layers, layer) : NULL;
+
+	return l != NULL && l->texture == NULL ? self->serial : 0;
 }
 
 /* takes @layers */

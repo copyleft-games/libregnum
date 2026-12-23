@@ -766,9 +766,23 @@ add_grooms (LrgPathTracer *self,
 		for (k = 0; k < lrg_groom_coat_get_n_layers (coat); k++)
 		{
 			g_autoptr(LrgMaterial) material = NULL;
-			g_autoptr(LrgMeshData) mesh = _lrg_groom_component_build_layer (groom, k, LRG_GROOM_DETAIL_FULL, &material);
-			guint                  id = lrg_path_tracer_add_mesh (self, mesh);
+			guint64                serial = _lrg_groom_component_get_layer_serial (groom, k);
+			g_autofree gchar      *name = g_strdup_printf ("coat:%" G_GUINT64_FORMAT ":%u", serial, k);
+			guint                  id = LRG_PATH_TRACER_INVALID_ID;
 
+			/* a coat at rest is the one of the picture before */
+			if (serial != 0)
+				id = _lrg_path_tracer_recall_mesh (self, name, "");
+			if (id != LRG_PATH_TRACER_INVALID_ID)
+				material = _lrg_groom_component_get_layer_material (groom, k, LRG_GROOM_DETAIL_FULL);
+			else
+			{
+				g_autoptr(LrgMeshData) mesh = _lrg_groom_component_build_layer (groom, k, LRG_GROOM_DETAIL_FULL, &material);
+
+				id = lrg_path_tracer_add_mesh (self, mesh);
+				if (serial != 0 && id != LRG_PATH_TRACER_INVALID_ID)
+					_lrg_path_tracer_name_mesh (self, id, name, "");
+			}
 			if (id == LRG_PATH_TRACER_INVALID_ID)
 				continue;
 			id = lrg_path_tracer_add_instance (self, id, G_OBJECT (material), matrix, NULL);

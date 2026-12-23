@@ -23,4 +23,18 @@ G_GNUC_INTERNAL LrgMeshData * _lrg_groom_component_build_layer (LrgGroomComponen
                                                                 LrgGroomDetail      detail,
                                                                 LrgMaterial       **out_material);
 
+/* A number for the mesh lrg_groom_component_build_layer() would make in full
+ * detail, never used for another one; 0 while it changes from frame to
+ * frame (wind, motion) or may have changed. */
+G_GNUC_INTERNAL guint64 _lrg_groom_component_get_layer_serial (LrgGroomComponent *self,
+                                                               guint              layer);
+
+/* The material of _lrg_groom_component_build_layer() alone. */
+G_GNUC_INTERNAL LrgMaterial * _lrg_groom_component_get_layer_material (LrgGroomComponent *self,
+                                                                       guint              layer,
+                                                                       LrgGroomDetail     detail);
+
+G_GNUC_INTERNAL guint64 _lrg_groom_coat_get_layer_serial (LrgGroomCoat *coat,
+                                                          guint         layer);
+
 G_END_DECLS

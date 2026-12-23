@@ -282,6 +282,55 @@ test_sculpt_traced (void)
 	g_assert_cmpfloat_with_epsilon (traced_distance (pt, world), 4.875f, 0.01f);
 }
 
+/* Hair is kept from one picture to the next, until it is another coat or
+ * the wind bends it. */
+static void
+test_coat_kept (void)
+{
+	g_autoptr(LrgWorld3D)        world = lrg_world3d_new ();
+	g_autoptr(LrgPathTracer)     pt = lrg_path_tracer_new ();
+	g_autoptr(LrgEntity3D)       entity = lrg_entity3d_new ();
+	g_autoptr(LrgGroom)          groom = lrg_groom_new ("fur");
+	g_autoptr(LrgGroomLayer)     fur = lrg_groom_layer_new ("fur", LRG_GROOM_KIND_FUR);
+	g_autoptr(LrgSdfShape)       ball = lrg_sdf_shape_new (LRG_SDF_SHAPE_SPHERE);
+	g_autoptr(LrgMeshData)       skin = lrg_sdf_shape_to_mesh (ball, 24, NULL);
+	g_autoptr(LrgGroomCoat)      thin = NULL;
+	g_autoptr(LrgGroomCoat)      thick = NULL;
+	g_autoptr(LrgGroomComponent) component = NULL;
+	g_autoptr(GError)            error = NULL;
+	guint                        n[4];
+
+	g_object_set (fur, "count", 300u, NULL);
+	lrg_groom_add_layer (groom, fur);
+	thin = lrg_groom_grow (groom, skin, &error);
+	g_assert_no_error (error);
+	g_object_set (fur, "count", 900u, NULL);
+	thick = lrg_groom_grow (groom, skin, &error);
+	g_assert_no_error (error);
+	component = lrg_groom_component_new (thin);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
+	lrg_world3d_add_entity (world, entity);
+	lrg_path_tracer_set_keep_assets (pt, TRUE);
+
+	g_assert_true (lrg_path_tracer_add_world (pt, world));
+	n[0] = lrg_path_tracer_get_n_triangles (pt);
+	g_assert_cmpuint (n[0], >, 1000);
+	lrg_path_tracer_clear (pt);
+	g_assert_true (lrg_path_tracer_add_world (pt, world));
+	n[1] = lrg_path_tracer_get_n_triangles (pt);
+	g_assert_cmpuint (n[1], ==, n[0]);
+	lrg_groom_component_set_coat (component, thick);
+	lrg_path_tracer_clear (pt);
+	g_assert_true (lrg_path_tracer_add_world (pt, world));
+	n[2] = lrg_path_tracer_get_n_triangles (pt);
+	g_assert_cmpuint (n[2], >, 2 * n[0]);
+	lrg_groom_component_set_coat (component, thin);
+	lrg_path_tracer_clear (pt);
+	g_assert_true (lrg_path_tracer_add_world (pt, world));
+	n[3] = lrg_path_tracer_get_n_triangles (pt);
+	g_assert_cmpuint (n[3], ==, n[0]);
+}
+
 /* A tracer keeps to itself what a renderer that never drew cannot say. */
 static void
 test_follow_nothing (void)
@@ -672,6 +721,7 @@ main (int   argc,
 	}
 
 	g_test_add_func ("/photoreal/sculpt-traced", test_sculpt_traced);
+	g_test_add_func ("/photoreal/coat-kept", test_coat_kept);
 	g_test_add_func ("/photoreal/follow-nothing", test_follow_nothing);
 	g_test_add_func ("/photoreal/director-feeds", test_director_feeds);
 	g_test_add_func ("/photoreal/gpu/cutscene", test_gpu_cutscene);
