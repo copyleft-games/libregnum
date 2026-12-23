@@ -1438,6 +1438,10 @@ resolved_value (LrgEditorMaterialEditor *self,
 		v[0] = lrg_material_get_alpha_cutoff (m);
 	else if (g_strcmp0 (f->key, "height_scale") == 0)
 		v[0] = lrg_material_get_height_scale (m);
+	else if (g_strcmp0 (f->key, "translucency") == 0)
+		v[0] = lrg_material_get_translucency (m);
+	else if (g_strcmp0 (f->key, "translucency_color") == 0)
+		lrg_material_get_translucency_color (m, v);
 	else if (g_strcmp0 (f->key, "render_state.depth_test") == 0)
 		v[0] = lrg_material_get_depth_test (m) ? 1.0f : 0.0f;
 	else if (g_strcmp0 (f->key, "render_state.depth_write") == 0)
@@ -2007,6 +2011,10 @@ add_static_fields (GPtrArray *fields)
 	                                      1.0f));
 	g_ptr_array_add (fields, field_float ("height-scale", "height_scale", "Height scale", "Surface", 0, 1, 0.005,
 	                                      0.05f));
+	g_ptr_array_add (fields, field_float ("translucency", "translucency", "Translucency", "Surface", 0, 1, 0.01, 0.0f));
+	f = field_new ("translucency-color", "translucency_color", "Through colour", "Surface", F_COLOR3);
+	f->def[0] = f->def[1] = f->def[2] = 1.0f;
+	g_ptr_array_add (fields, f);
 
 	g_ptr_array_add (fields, field_new ("emission-color", "emission_color", "Colour", "Emission", F_COLOR3));
 	g_ptr_array_add (fields, field_float ("emission-strength", "emission_strength", "Strength", "Emission", 0, 1000,
@@ -3338,6 +3346,9 @@ material_to_json (LrgMaterial *m,
 	json_object_set_double_member (o, "emission_strength", lrg_material_get_emission_strength (m));
 	json_object_set_double_member (o, "alpha_cutoff", lrg_material_get_alpha_cutoff (m));
 	json_object_set_double_member (o, "height_scale", lrg_material_get_height_scale (m));
+	json_object_set_double_member (o, "translucency", lrg_material_get_translucency (m));
+	lrg_material_get_translucency_color (m, c);
+	json_object_set_array_member (o, "translucency_color", float_array (c, 3));
 	json_object_set_string_member (o, "blend_mode", blends[MIN ((guint) lrg_material_get_blend_mode (m), 4u)]);
 	json_object_set_string_member (o, "cull_mode", culls[MIN ((guint) lrg_material_get_cull_mode (m), 2u)]);
 	json_object_set_boolean_member (o, "depth_test", lrg_material_get_depth_test (m));

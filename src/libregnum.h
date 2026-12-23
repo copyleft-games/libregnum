@@ -929,6 +929,7 @@
 #include "postprocess/lrg-post-stack.h"
 #include "postprocess/effects/lrg-vignette.h"
 #include "postprocess/effects/lrg-heat-haze.h"
+#include "postprocess/effects/lrg-depth-of-field.h"
 #include "postprocess/effects/lrg-bloom.h"
 #include "postprocess/effects/lrg-film-grain.h"
 #include "postprocess/effects/lrg-screen-shake.h"

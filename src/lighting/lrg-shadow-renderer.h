@@ -281,8 +281,8 @@ lrg_shadow_spot_matrices (const gfloat *light,
  * lrg_shadow_renderer_new:
  *
  * Creates a renderer with one 2048-texel cascade reaching 80 units, no
- * point shadows, a depth bias of 0.0015, a normal offset of 1.5 texels
- * and a 3 x 3 filter.
+ * point shadows, a depth bias of 0.05 world units, a normal offset of
+ * 1.5 texels and a 3 x 3 filter.
  *
  * Returns: (transfer full): a new #LrgShadowRenderer
  */
@@ -419,9 +419,10 @@ lrg_shadow_renderer_get_spot_slot (LrgShadowRenderer *self,
 /**
  * lrg_shadow_renderer_set_bias:
  * @self: an #LrgShadowRenderer
- * @depth_bias: subtracted from a fragment's depth before the test (in
- *   0 .. 1 depth for cascades, in world units for point and spot lights;
- *   a light's own bias, lrg_light_set_set_light_shadow_bias(), wins)
+ * @depth_bias: subtracted from a fragment's distance to the light before
+ *   the test, in world units for the cascades, the cubes and the spot maps
+ *   alike (the shader converts it to each cascade's 0 .. 1 depth); a point
+ *   or spot light's own bias, lrg_light_set_set_light_shadow_bias(), wins
  * @normal_offset: how far a fragment is pushed along its normal before
  *   the lookup, in shadow texels (against acne on slopes)
  */

@@ -372,7 +372,7 @@ static const ToolSpec tools[] = {
 	  "Create a material instance whose parent is path (unset parameters fall through to it), at dest or next to it. Returns {path}.",
 	  MAT_PATH_ARG ",\"dest\":{\"type\":\"string\"}", "[\"path\"]" },
 	{ "material_get", "material.get", TOOL_PASS, TRUE, FALSE,
-	  "Everything about a material: name, parent, shading_model, shader, base_color [r,g,b,a], metallic, roughness, occlusion_strength, normal_scale, emission_color, emission_strength, alpha_cutoff, height_scale, blend_mode, cull_mode, depth_test, depth_write, double_sided, render_queue, textures {albedo, normal, orm, emission, height, metallic_gloss}, uniforms, overrides (keys set on an instance).",
+	  "Everything about a material: name, parent, shading_model, shader, base_color [r,g,b,a], metallic, roughness, occlusion_strength, normal_scale, emission_color, emission_strength, alpha_cutoff, height_scale, translucency, translucency_color [r,g,b], blend_mode, cull_mode, depth_test, depth_write, double_sided, render_queue, textures {albedo, normal, orm, emission, height, metallic_gloss}, uniforms, overrides (keys set on an instance).",
 	  MAT_PATH_ARG, "[\"path\"]" },
 	{ "material_set", "material.set", TOOL_PASS, FALSE, FALSE,
 	  "Set one .rmat key (undoable in the material editor): e.g. metallic, roughness, base_color [r,g,b,a], blend_mode, textures.albedo (a texture path or guid:), uniforms.tint. Returns {path, key, dirty}; call material_save to write the file.",

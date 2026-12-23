@@ -35,6 +35,7 @@
 #include "effects/lrg-blur.h"
 #include "effects/lrg-color-grade.h"
 #include "effects/lrg-colorblind-filter.h"
+#include "effects/lrg-depth-of-field.h"
 #include "effects/lrg-film-grain.h"
 #include "effects/lrg-fxaa.h"
 #include "effects/lrg-heat-haze.h"
@@ -229,6 +230,7 @@ ensure_registry_locked (void)
 	REG ("blur", LRG_TYPE_BLUR);
 	REG ("color-grade", LRG_TYPE_COLOR_GRADE);
 	REG ("colorblind-filter", LRG_TYPE_COLORBLIND_FILTER);
+	REG ("depth-of-field", LRG_TYPE_DEPTH_OF_FIELD);
 	REG ("film-grain", LRG_TYPE_FILM_GRAIN);
 	REG ("fxaa", LRG_TYPE_FXAA);
 	REG ("heat-haze", LRG_TYPE_HEAT_HAZE);

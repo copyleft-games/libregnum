@@ -703,7 +703,8 @@ gboolean lrg_material_set_parent_ref (LrgMaterial  *self,
  * @self: an #LrgMaterial
  * @name: a value key: a `.rmat` key (`base_color`, `metallic`,
  *   `roughness`, `occlusion_strength`, `normal_scale`, `emission_color`,
- *   `emission_strength`, `alpha_cutoff`, `height_scale`, `shading_model`,
+ *   `emission_strength`, `alpha_cutoff`, `height_scale`, `translucency`,
+ *   `translucency_color`, `shading_model`,
  *   `shader`, `blend`, `cull`, `depth_test`, `depth_write`, `double_sided`,
  *   `render_queue`), `textures.<slot>` or `uniforms.<name>`
  *
@@ -986,6 +987,62 @@ gfloat lrg_material_get_height_scale (LrgMaterial *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_material_set_height_scale (LrgMaterial *self,
                                     gfloat       scale);
+
+/**
+ * lrg_material_get_translucency:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective share of the diffuse light that passes through
+ *   the surface, 0 (opaque) .. 1
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_translucency (LrgMaterial *self);
+
+/**
+ * lrg_material_set_translucency:
+ * @self: an #LrgMaterial
+ * @translucency: 0 (opaque, the default) .. 1
+ *
+ * Sets #LrgMaterial:translucency (`lrgTranslucency.w`): the model of a
+ * thin sheet. Of the diffuse light that falls on one side, 1 -
+ * @translucency is reflected there and @translucency leaves on the other
+ * side, tinted with #LrgMaterial:translucency-color. Sun, point and spot
+ * lights and the indirect light all pass; shadows are looked up from the
+ * side the light comes from, so a solid body still blocks it. The sheet
+ * is lit for the side the camera sees, whichever way its normals point,
+ * so use one layer of polygons with #LrgMaterial:double-sided. Metals
+ * let nothing through.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_translucency (LrgMaterial *self,
+                                    gfloat       translucency);
+
+/**
+ * lrg_material_get_translucency_color:
+ * @self: an #LrgMaterial
+ * @out: (out caller-allocates) (array fixed-size=3): red, green, blue
+ *
+ * The effective tint of the light that passes through (sRGB, 0 .. 1).
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_get_translucency_color (LrgMaterial *self,
+                                          gfloat      *out);
+
+/**
+ * lrg_material_set_translucency_color:
+ * @self: an #LrgMaterial
+ * @r: red, 0 .. 1
+ * @g: green
+ * @b: blue
+ *
+ * Sets #LrgMaterial:translucency-color (sRGB), which multiplies the base
+ * colour for the light that passes through.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_translucency_color (LrgMaterial *self,
+                                          gfloat       r,
+                                          gfloat       g,
+                                          gfloat       b);
 
 /* ==========================================================================
  * Render state
@@ -1358,6 +1415,7 @@ void lrg_material_get_emission_own (LrgMaterial *self,
  *   the light set's global tint, is not touched)
  * - `alphaCutoff` float: the cutoff for cutout materials, else 0
  * - `heightScale` float: the height scale
+ * - `lrgTranslucency` vec4: the translucency colour, the translucency
  * - the custom uniforms (lrg_material_apply_custom_uniforms())
  *
  * Uniforms the program lacks are skipped. Locations are looked up by name

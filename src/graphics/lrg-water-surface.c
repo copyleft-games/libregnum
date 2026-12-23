@@ -10,6 +10,11 @@
  * are summed in the vertex shader from uniforms; wave_sum() below is
  * the same arithmetic, the reference the tests check and the answer
  * for anything that floats.
+ *
+ * Two programs: the plain one (water_vs, water_fs: four waves, one
+ * screen-space look) and the extended one (water_ex_vs, water_ex_fs) that
+ * is compiled and used once an option of the "Realistic water" group is
+ * on, so the plain surface keeps drawing exactly what it always did.
  */
 
 #include "config.h"
@@ -25,8 +30,11 @@
 #endif
 #include "graphics/lrg-water-surface.h"
 #include "graphics/lrg-light-set-private.h"
+#include "graphics/lrg-hash-noise-private.h"
+#include "lighting/lrg-environment-glsl-private.h"
 #include "graphics/lrg-draw-cull-private.h"
 #include "lrg-log.h"
+#include "core/lrg-math3d.h"
 #include "core/lrg-prewarm.h"
 #include "graphics/lrg-glsl-private.h"
 #include "graphics/lrg-raylib-free-private.h"
@@ -34,46 +42,60 @@
 /* the material map the scene copy is bound to (raylib binds every map
  * with a texture to its own unit); the albedo map stays the default */
 #define SCENE_MAP           (MATERIAL_MAP_METALNESS)
+#define RIPPLE_MAP          (MATERIAL_MAP_NORMAL)
+#define DEPTH_MAP           (MATERIAL_MAP_ROUGHNESS)
 #define GL_COLOR_BIT        (0x00004000)
 #define GL_FRAMEBUFFER_BIND (0x8D40)
+#define GL_TEXTURE_2D_ENUM  (0x0DE1)
 
-static const gchar water_vs[] =
-    LRG_GLSL_HEADER
-    "in vec3 vertexPosition;\n"
-    "in vec2 vertexTexCoord;\n"
-    "in vec4 vertexColor;\n"
-    "uniform mat4 mvp;\n"
-    "uniform mat4 matModel;\n"
-    "uniform int waveCount;\n"
-    "uniform vec4 waveA[4];\n"
-    "uniform vec4 waveB[4];\n"
-    "uniform float time;\n"
-    "uniform int lit;\n"
-    LRG_LIGHT_SAMPLE_GLSL
-    "out vec3 fragPosition;\n"
-    "out vec2 restXZ;\n"
-    "out float shore;\n"
-    "out float crest;\n"
-    "out vec3 vLight;\n"
-    "void main() {\n"
-    "    vec3 wp = vec3(matModel * vec4(vertexPosition, 1.0));\n"
-    "    vec2 q = wp.xz;\n"
-    "    vec3 off = vec3(0.0);\n"
-    "    float amp = 0.0;\n"
-    "    for (int i = 0; i < 4; i++) {\n"
-    "        if (i >= waveCount) break;\n"
-    "        float th = waveA[i].w * dot(waveA[i].xy, q) + waveB[i].z - waveB[i].x * time;\n"
-    "        off.xz += waveB[i].y * waveA[i].z * waveA[i].xy * cos(th);\n"
-    "        off.y += waveA[i].z * sin(th);\n"
-    "        amp += waveA[i].z;\n"
-    "    }\n"
-    "    crest = amp > 0.0 ? clamp(off.y / amp, -1.0, 1.0) : 0.0;\n"
-    "    fragPosition = wp + off;\n"
-    "    restXZ = q;\n"
-    "    shore = vertexColor.r;\n"
-    "    vLight = lit == 1 ? lrg_light_sample(fragPosition) : vec3(1.0);\n"
-    "    gl_Position = mvp * vec4(vertexPosition + off, 1.0);\n"
-    "}\n";
+#define TOTAL_WAVES         (LRG_WATER_SURFACE_MAX_WAVES + LRG_WATER_SURFACE_MAX_EXTRA_WAVES)
+
+/* the ripple texture: side, and the highest wave number along an axis */
+#define RIPPLE_SIZE         (256)
+#define RIPPLE_WAVES        (56)
+#define RIPPLE_MAX_K        (24)
+
+/* the vertex shader for @N waves (a string literal) */
+#define WATER_VS(N) \
+    LRG_GLSL_HEADER \
+    "in vec3 vertexPosition;\n" \
+    "in vec2 vertexTexCoord;\n" \
+    "in vec4 vertexColor;\n" \
+    "uniform mat4 mvp;\n" \
+    "uniform mat4 matModel;\n" \
+    "uniform int waveCount;\n" \
+    "uniform vec4 waveA[" N "];\n" \
+    "uniform vec4 waveB[" N "];\n" \
+    "uniform float time;\n" \
+    "uniform int lit;\n" \
+    LRG_LIGHT_SAMPLE_GLSL \
+    "out vec3 fragPosition;\n" \
+    "out vec2 restXZ;\n" \
+    "out float shore;\n" \
+    "out float crest;\n" \
+    "out vec3 vLight;\n" \
+    "void main() {\n" \
+    "    vec3 wp = vec3(matModel * vec4(vertexPosition, 1.0));\n" \
+    "    vec2 q = wp.xz;\n" \
+    "    vec3 off = vec3(0.0);\n" \
+    "    float amp = 0.0;\n" \
+    "    for (int i = 0; i < " N "; i++) {\n" \
+    "        if (i >= waveCount) break;\n" \
+    "        float th = waveA[i].w * dot(waveA[i].xy, q) + waveB[i].z - waveB[i].x * time;\n" \
+    "        off.xz += waveB[i].y * waveA[i].z * waveA[i].xy * cos(th);\n" \
+    "        off.y += waveA[i].z * sin(th);\n" \
+    "        amp += waveA[i].z;\n" \
+    "    }\n" \
+    "    crest = amp > 0.0 ? clamp(off.y / amp, -1.0, 1.0) : 0.0;\n" \
+    "    fragPosition = wp + off;\n" \
+    "    restXZ = q;\n" \
+    "    shore = vertexColor.r;\n" \
+    "    vLight = lit == 1 ? lrg_light_sample(fragPosition) : vec3(1.0);\n" \
+    "    gl_Position = mvp * vec4(vertexPosition + off, 1.0);\n" \
+    "}\n"
+
+static const gchar water_vs[] = WATER_VS ("4");
+static const gchar water_ex_vs[] = WATER_VS ("32");
 
 static const gchar water_fs[] =
     LRG_GLSL_HEADER
@@ -158,6 +180,265 @@ static const gchar water_fs[] =
     "    finalColor = vec4(mix(c, fogColor.rgb, lrg_fog_amount(fragPosition)), alpha);\n"
     "}\n";
 
+/*
+ * The extended fragment shader. In order: the normal (waves that shrink
+ * below two pixels fade into roughness, ripple slopes with the variance
+ * their mipmaps averaged away), what is reflected (sky colours or the
+ * environment, over it the marched or single look into the captured
+ * frame), what is seen through (the captured frame, absorbed by the
+ * length of water in front of it), then glint, foam and fog as in the
+ * plain shader. All colours are display-encoded like the plain one's;
+ * light is only absorbed in linear. When the bound light set writes
+ * linear colour (for a tonemap after it) the result is converted at the
+ * end, as the lit shader does.
+ */
+static const gchar water_ex_fs[] =
+    LRG_GLSL_HEADER
+    "in vec3 fragPosition;\n"
+    "in vec2 restXZ;\n"
+    "in float shore;\n"
+    "in float crest;\n"
+    "in vec3 vLight;\n"
+    "uniform int waveCount;\n"
+    "uniform vec4 waveA[32];\n"
+    "uniform vec4 waveB[32];\n"
+    "uniform float time;\n"
+    "uniform vec3 viewPos;\n"
+    "uniform vec3 shallowColor;\n"
+    "uniform vec3 deepColor;\n"
+    "uniform vec3 foamColor;\n"
+    "uniform vec3 skyHorizon;\n"
+    "uniform vec3 skyZenith;\n"
+    "uniform vec3 sunDir;\n"
+    "uniform vec3 sunColor;\n"
+    "uniform vec4 optics;\n"
+    "uniform int hasScene;\n"
+    "uniform sampler2D sceneTex;\n"
+    "uniform vec2 screenSize;\n"
+    "uniform mat4 viewProj;\n"
+    "uniform mat4 invViewProj;\n"
+    "uniform int hasDepth;\n"
+    "uniform sampler2D depthTex;\n"
+    "uniform vec3 depthLin;\n"      /* projection m10, m14; 1 = orthographic */
+    "uniform int marched;\n"
+    "uniform vec3 absorption;\n"
+    "uniform vec2 surfaceEx;\n"     /* environment share, roughness */
+    "uniform vec4 ripple;\n"        /* strength, 1 / size, drift, scene mip levels */
+    "uniform vec4 rippleShift;\n"   /* the origin's phase in both layers */
+    "uniform int outputLinear;\n"
+    "uniform sampler2D rippleTex;\n"
+    LRG_FOG_GLSL
+    "const float LRG_PI = 3.14159265;\n"
+    "vec3 lrg_to_linear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }\n"
+    "vec3 lrg_to_display(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }\n"
+    LRG_ENV_GLSL
+    "out vec4 finalColor;\n"
+    /* the captured frame, display-encoded also when the frame is linear */
+    "vec3 scene(vec2 uv, float lod) {\n"
+    "    vec3 c = textureLod(sceneTex, uv, lod).rgb;\n"
+    "    return outputLinear == 1 ? lrg_to_display(c) : c;\n"
+    "}\n"
+    "float hash12(vec2 p) {\n"
+    "    vec3 p3 = fract(vec3(p.xyx) * 0.1031);\n"
+    "    p3 += dot(p3, p3.yzx + 33.33);\n"
+    "    return fract((p3.x + p3.y) * p3.z);\n"
+    "}\n"
+    "float vnoise(vec2 p) {\n"
+    "    vec2 i = floor(p);\n"
+    "    vec2 f = fract(p);\n"
+    "    vec2 u = f * f * (3.0 - 2.0 * f);\n"
+    "    return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),\n"
+    "               mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);\n"
+    "}\n"
+    /* window depth to the distance in front of the camera */
+    "float view_dist(float d) {\n"
+    "    float z = d * 2.0 - 1.0;\n"
+    "    return depthLin.z > 0.5 ? (depthLin.y - z) / depthLin.x : depthLin.y / (z + depthLin.x);\n"
+    "}\n"
+    "vec3 project(vec3 p, out bool front) {\n"
+    "    vec4 c = viewProj * vec4(p, 1.0);\n"
+    "    front = c.w > 1e-4;\n"
+    "    return c.xyz / max(c.w, 1e-4) * 0.5 + 0.5;\n"
+    "}\n"
+    /* the reflected ray against the captured depth: steps that grow with
+     * the distance, then halving to the crossing; w is how much to trust
+     * it (0: nothing met).  Past the left and right side the frame goes on
+     * mirrored for a quarter of its width and fades out there, so there is
+     * no band where the picture ends */
+    "vec2 fold(vec2 s) { return vec2(1.0 - abs(1.0 - mod(s.x, 2.0)), s.y); }\n"
+    "vec3 march(vec3 p, vec3 r) {\n"
+    "    float reach = max(optics.w, 0.01);\n"
+    "    float t0 = 0.0;\n"
+    "    for (int i = 1; i <= 40; i++) {\n"
+    "        float k = float(i) / 40.0;\n"
+    "        float t = reach * k * k;\n"
+    "        bool front;\n"
+    "        vec3 s = project(p + r * t, front);\n"
+    "        if (!front || s.x < -0.25 || s.x > 1.25 || s.y < 0.0 || s.y > 1.0 || s.z > 1.0) return vec3(0.0);\n"
+    "        float d = textureLod(depthTex, fold(s.xy), 0.0).r;\n"
+    "        float behind = view_dist(s.z) - view_dist(d);\n"
+    "        if (d < 1.0 && behind > 0.0 && behind < 1.5 * (t - t0) + 0.05 * reach * k) {\n"
+    "            float a = t0;\n"
+    "            float b = t;\n"
+    "            for (int j = 0; j < 6; j++) {\n"
+    "                float m = 0.5 * (a + b);\n"
+    "                vec3 q = project(p + r * m, front);\n"
+    "                if (view_dist(q.z) > view_dist(textureLod(depthTex, fold(q.xy), 0.0).r)) b = m; else a = m;\n"
+    "            }\n"
+    "            s = project(p + r * b, front);\n"
+    "            vec2 e = smoothstep(vec2(-0.25, 0.0), vec2(0.0, 0.04), s.xy)\n"
+    "                   * (1.0 - smoothstep(vec2(1.0, 0.96), vec2(1.25, 1.0), s.xy));\n"
+    "            return vec3(fold(s.xy), e.x * e.y * (1.0 - smoothstep(0.8, 1.0, k)));\n"
+    "        }\n"
+    "        t0 = t;\n"
+    "    }\n"
+    "    return vec3(0.0);\n"
+    "}\n"
+    "void main() {\n"
+    "    vec3 n = vec3(0.0, 1.0, 0.0);\n"
+    "    vec2 fw = fwidth(restXZ);\n"
+    "    float pixel = max(fw.x, fw.y);\n"
+    "    float lost = 0.0;\n"
+    "    for (int i = 0; i < 32; i++) {\n"
+    "        if (i >= waveCount) break;\n"
+    "        float th = waveA[i].w * dot(waveA[i].xy, restXZ) + waveB[i].z - waveB[i].x * time;\n"
+    "        float wa = waveA[i].w * waveA[i].z;\n"
+    "        float seen = 1.0 - smoothstep(0.25, 0.5, pixel * waveA[i].w / 6.2831853);\n"
+    "        n.xz -= waveA[i].xy * (wa * seen * cos(th));\n"
+    "        n.y -= waveB[i].y * wa * seen * sin(th);\n"
+    "        lost += 0.5 * wa * wa * (1.0 - seen * seen);\n"
+    "    }\n"
+    "    if (ripple.x > 0.0) {\n"
+    "        vec2 q1 = restXZ * ripple.y;\n"
+    "        vec2 q2 = vec2(0.8 * restXZ.x - 0.6 * restXZ.y, 0.6 * restXZ.x + 0.8 * restXZ.y) * (ripple.y * 2.17);\n"
+    "        vec3 a = texture(rippleTex, q1 + rippleShift.xy + vec2(0.83, 0.56) * (ripple.z * time)).rgb;\n"
+    "        vec3 b = texture(rippleTex, q2 + rippleShift.zw - vec2(0.47, 0.88) * (ripple.z * 1.7 * time)).rgb;\n"
+    "        vec2 sa = a.rg * 2.0 - 1.0;\n"
+    "        vec2 sb = b.rg * 2.0 - 1.0;\n"
+    "        float k = ripple.x * 0.7;\n"
+    "        n.xz -= k * (sa + vec2(0.8 * sb.x + 0.6 * sb.y, 0.8 * sb.y - 0.6 * sb.x));\n"
+    "        lost += k * k * (max(2.0 * a.b - dot(sa, sa), 0.0) + max(2.0 * b.b - dot(sb, sb), 0.0));\n"
+    "    } else {\n"
+    "        vec2 r1 = restXZ * 1.7 + vec2(time * 0.31, time * 0.17);\n"
+    "        vec2 r2 = restXZ * 2.9 - vec2(time * 0.23, -time * 0.29);\n"
+    "        n.xz += 0.06 * vec2(cos(r1.x + sin(r1.y)), cos(r2.y + sin(r2.x)));\n"
+    "    }\n"
+    "    n = normalize(n);\n"
+    "    vec3 v = normalize(viewPos - fragPosition);\n"
+    "    bool under = dot(v, n) < 0.0 && v.y < 0.0;\n"
+    "    if (under) n = -n;\n"
+    /* the slopes a pixel cannot show, as GGX roughness: alpha^2 is the mean
+     * squared slope over both axes, which is what lost sums */
+    "    float rough = clamp(sqrt(sqrt(pow(surfaceEx.y, 4.0) + lost)), 0.0, 1.0);\n"
+    "    float cosv = clamp(abs(dot(n, v)), 0.0, 1.0);\n"
+    "    float fres = 0.02 + max(0.98 - rough, 0.0) * pow(1.0 - cosv, 5.0);\n"
+    "    vec3 r = reflect(-v, n);\n"
+    "    if (!under) r.y = abs(r.y);\n"
+    "    vec3 sky = mix(skyHorizon, skyZenith, sqrt(clamp(r.y, 0.0, 1.0)));\n"
+    "    if (surfaceEx.x > 0.0 && lrg_env_active()) {\n"
+    "        lrg_env_set_point(fragPosition);\n"
+    "        sky = mix(sky, lrg_to_display(lrg_env_specular(r, r, rough)), surfaceEx.x);\n"
+    "    }\n"
+    "    vec3 refl = sky;\n"
+    "    vec2 suv = gl_FragCoord.xy / screenSize;\n"
+    "    vec3 body = mix(deepColor, shallowColor, clamp(shore, 0.0, 1.0)) * vLight;\n"
+    "    vec3 refr = body;\n"
+    "    if (hasScene == 1) {\n"
+    "        float lod = rough * ripple.w;\n"
+    "        if (marched == 1 && hasDepth == 1) {\n"
+    "            vec3 hit = march(fragPosition + n * 0.02, r);\n"
+    "            if (hit.z > 0.0) refl = mix(sky, scene(hit.xy, lod), hit.z * optics.y);\n"
+    "        } else {\n"
+    "            vec4 clip = viewProj * vec4(fragPosition + r * optics.w, 1.0);\n"
+    "            if (clip.w > 0.0) {\n"
+    "                vec2 ruv = clip.xy / clip.w * 0.5 + 0.5;\n"
+    "                vec2 edge = smoothstep(vec2(0.0), vec2(0.08), ruv) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), ruv));\n"
+    "                if (marched == 1) {\n"
+    "                    edge.x = 1.0;\n"
+    "                    ruv.x = 1.0 - abs(1.0 - mod(ruv.x, 2.0));\n"
+    "                }\n"
+    "                float w = edge.x * edge.y * step(suv.y, ruv.y) * optics.y;\n"
+    "                refl = mix(sky, scene(ruv, lod), clamp(w, 0.0, 1.0));\n"
+    "            }\n"
+    "        }\n"
+    "        vec2 tuv = clamp(suv + n.xz * optics.z, vec2(0.001), vec2(0.999));\n"
+    "        if (hasDepth == 1 && dot(absorption, absorption) > 0.0) {\n"
+    "            float here = view_dist(gl_FragCoord.z);\n"
+    "            float d = textureLod(depthTex, suv, 0.0).r;\n"
+    /* less shift over shallow water, and none onto what stands in front */
+    "            tuv = clamp(suv + n.xz * optics.z * clamp((view_dist(d) - here) * 2.0, 0.0, 1.0),\n"
+    "                        vec2(0.001), vec2(0.999));\n"
+    "            float dt = textureLod(depthTex, tuv, 0.0).r;\n"
+    "            if (view_dist(dt) < here) { tuv = suv; dt = d; }\n"
+    "            vec4 bed = invViewProj * vec4(vec3(tuv, dt) * 2.0 - 1.0, 1.0);\n"
+    "            float len = distance(bed.xyz / bed.w, fragPosition);\n"
+    "            vec3 through = exp(-absorption * len);\n"
+    "            refr = lrg_to_display(lrg_to_linear(scene(tuv, 0.0)) * through\n"
+    "                                  + lrg_to_linear(body) * (1.0 - through));\n"
+    "        } else {\n"
+    "            refr = mix(scene(tuv, 0.0), body, 0.45 + 0.35 * (1.0 - shore));\n"
+    "        }\n"
+    "    }\n"
+    "    vec3 c = mix(refr, refl, fres);\n"
+    /* the plain glint's exponent, lowered as the surface gets rougher */
+    "    float a2 = max(rough * rough * rough * rough, 0.0);\n"
+    "    float ex = min(220.0, 2.0 / max(a2, 1e-4));\n"
+    "    float glint = pow(max(dot(r, -normalize(sunDir)), 0.0), ex) * (ex + 2.0) / 222.0;\n"
+    "    c += sunColor * glint * 1.5;\n"
+    "    float grain = vnoise(restXZ * 1.3 + vec2(time * 0.21, -time * 0.13));\n"
+    "    float foam = smoothstep(0.35, 0.95, shore + 0.45 * (grain - 0.5) + 0.12 * sin(time * 1.3 + restXZ.x * 0.7));\n"
+    "    foam = max(foam, smoothstep(0.75, 1.0, crest) * smoothstep(0.4, 0.9, grain));\n"
+    "    c = mix(c, foamColor * vLight, foam * 0.85);\n"
+    "    float alpha = hasScene == 1 ? 1.0 : mix(1.0 - optics.x, 1.0, max(fres, foam));\n"
+    "    c = mix(c, fogColor.rgb, lrg_fog_amount(fragPosition));\n"
+    "    finalColor = vec4(outputLinear == 1 ? lrg_to_linear(c) : c, alpha);\n"
+    "}\n";
+
+/* the depth-only draw */
+static const gchar water_depth_fs[] =
+    LRG_GLSL_HEADER
+    "in vec3 fragPosition;\n"
+    "out vec4 finalColor;\n"
+    "void main() { finalColor = vec4(fragPosition, 1.0); }\n";
+
+/* one program and everything looked up in it */
+typedef struct
+{
+    gboolean      tried;
+    gboolean      ok;
+    Shader        shader;
+    Material      material;
+    gint          loc_wave_count;
+    gint          loc_wave_a;
+    gint          loc_wave_b;
+    gint          loc_time;
+    gint          loc_lit;
+    gint          loc_view;
+    gint          loc_shallow;
+    gint          loc_deep;
+    gint          loc_foam;
+    gint          loc_horizon;
+    gint          loc_zenith;
+    gint          loc_sun_dir;
+    gint          loc_sun_color;
+    gint          loc_optics;
+    gint          loc_has_scene;
+    gint          loc_screen;
+    gint          loc_view_proj;
+    /* the extended program only (-1 in the others) */
+    gint          loc_inv_view_proj;
+    gint          loc_has_depth;
+    gint          loc_depth_lin;
+    gint          loc_marched;
+    gint          loc_absorption;
+    gint          loc_surface_ex;
+    gint          loc_ripple;
+    gint          loc_ripple_shift;
+    gint          loc_output_linear;
+    LrgLightSetSampleLocations light_locs;
+    LrgLightSetFogLocations    fog_locs;
+} Program;
+
 typedef struct
 {
     guint    columns;
@@ -191,34 +472,48 @@ struct _LrgWaterSurface
 
     GPtrArray    *patches;     /* Patch * */
 
+    /* the realistic group, all off by default */
+    LrgWaterWave   extra[LRG_WATER_SURFACE_MAX_EXTRA_WAVES];
+    guint          n_extra;
+    LrgEnvironment *environment;
+    gfloat         env_reflection;
+    gfloat         roughness;
+    gfloat         ripples[3];   /* strength, size, speed */
+    gfloat         absorption[3];
+    LrgWaterReflection reflection;
+
     /* GPU */
-    gboolean      shader_tried;
-    gboolean      shader_ok;
-    Shader        shader;
-    Material      material;
-    gint          loc_wave_count;
-    gint          loc_wave_a;
-    gint          loc_wave_b;
-    gint          loc_time;
-    gint          loc_lit;
-    gint          loc_view;
-    gint          loc_shallow;
-    gint          loc_deep;
-    gint          loc_foam;
-    gint          loc_horizon;
-    gint          loc_zenith;
-    gint          loc_sun_dir;
-    gint          loc_sun_color;
-    gint          loc_optics;
-    gint          loc_has_scene;
-    gint          loc_screen;
-    gint          loc_view_proj;
-    LrgLightSetSampleLocations light_locs;
-    LrgLightSetFogLocations    fog_locs;
+    Program         plain;
+    Program         extended;
+    Program         depth_only;
+    Texture2D       ripple_tex;
 
     RenderTexture2D scene;
     gboolean        scene_valid;   /* captured for the next draw */
+    gboolean        scene_half;    /* the copy is half float (extended) */
+    gint            scene_mips;    /* mipmap levels of the copy, 1: none */
+    Texture2D       scene_depth;   /* the frame's depth, extended only */
+    gboolean        scene_depth_valid;
 };
+
+GType
+lrg_water_reflection_get_type (void)
+{
+    static gsize type_id = 0;
+
+    if (g_once_init_enter (&type_id))
+    {
+        static const GEnumValue values[] = {
+            { LRG_WATER_REFLECTION_SIMPLE, "LRG_WATER_REFLECTION_SIMPLE", "simple" },
+            { LRG_WATER_REFLECTION_MARCHED, "LRG_WATER_REFLECTION_MARCHED", "marched" },
+            { 0, NULL, NULL }
+        };
+        GType id = g_enum_register_static (g_intern_static_string ("LrgWaterReflection"), values);
+
+        g_once_init_leave (&type_id, id);
+    }
+    return (GType)type_id;
+}
 
 static void lrg_water_surface_prewarmable_init (LrgPrewarmableInterface *iface);
 
@@ -247,21 +542,44 @@ patch_free (gpointer data)
 }
 
 static void
+program_free_cpu (Program *p)
+{
+    if (!p->ok)
+        return;
+    MemFree (p->material.maps);
+    p->material.maps = NULL;
+    lrg_shader_free_cpu (&p->shader);
+    p->ok = FALSE;
+}
+
+/* program_release: frees @p with a live context; the next use builds it */
+static void
+program_release (Program *p)
+{
+    if (p->ok)
+    {
+        MemFree (p->material.maps);
+        UnloadShader (p->shader);
+    }
+    memset (p, 0, sizeof (*p));
+}
+
+static void
 lrg_water_surface_finalize (GObject *object)
 {
     LrgWaterSurface *self = LRG_WATER_SURFACE (object);
 
     if (IsWindowReady ())
         lrg_water_surface_release_gpu (self);
-    else if (self->shader_ok)
+    else
     {
         /* the window went first: free what raylib allocated on the CPU
-         * for the shader and its material (patch_free does the meshes) */
-        MemFree (self->material.maps);
-        self->material.maps = NULL;
-        lrg_shader_free_cpu (&self->shader);
-        self->shader_ok = FALSE;
+         * for the shaders and their materials (patch_free does the meshes) */
+        program_free_cpu (&self->plain);
+        program_free_cpu (&self->extended);
+        program_free_cpu (&self->depth_only);
     }
+    g_clear_object (&self->environment);
     g_clear_pointer (&self->patches, g_ptr_array_unref);
 
     G_OBJECT_CLASS (lrg_water_surface_parent_class)->finalize (object);
@@ -302,6 +620,8 @@ lrg_water_surface_init (LrgWaterSurface *self)
     self->optics[1] = 0.8f;
     self->optics[2] = 0.03f;
     self->optics[3] = 25.0f;
+    self->ripples[1] = 4.0f;
+    self->ripples[2] = 0.25f;
 
     /* three gentle waves at uneven angles, wavelengths and speeds */
     wave.direction[0] = 1.0f; wave.direction[1] = 0.25f;
@@ -327,20 +647,14 @@ lrg_water_surface_new (void)
 
 /* --- waves --- */
 
-void
-lrg_water_surface_set_wave (LrgWaterSurface    *self,
-                            guint               index,
-                            const LrgWaterWave *wave)
+/* wave_clean: @in clamped to what the sum can take, in @w */
+static void
+wave_clean (LrgWaterWave       *w,
+            const LrgWaterWave *in)
 {
-    LrgWaterWave *w;
     gfloat len;
 
-    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
-    g_return_if_fail (wave != NULL);
-    g_return_if_fail (index < LRG_WATER_SURFACE_MAX_WAVES);
-
-    w = &self->waves[index];
-    *w = *wave;
+    *w = *in;
     len = sqrtf (w->direction[0] * w->direction[0] + w->direction[1] * w->direction[1]);
     if (!(len > 1e-6f) || !isfinite (len))
     {
@@ -356,6 +670,25 @@ lrg_water_surface_set_wave (LrgWaterSurface    *self,
     w->wavelength = isfinite (w->wavelength) ? MAX (w->wavelength, 0.01f) : 1.0f;
     w->speed = isfinite (w->speed) ? w->speed : 0.0f;
     w->steepness = isfinite (w->steepness) ? CLAMP (w->steepness, 0.0f, 1.0f) : 0.0f;
+}
+
+/* total_waves: the set waves, then the extra ones */
+static guint
+total_waves (LrgWaterSurface *self)
+{
+    return self->n_waves + self->n_extra;
+}
+
+void
+lrg_water_surface_set_wave (LrgWaterSurface    *self,
+                            guint               index,
+                            const LrgWaterWave *wave)
+{
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    g_return_if_fail (wave != NULL);
+    g_return_if_fail (index < LRG_WATER_SURFACE_MAX_WAVES);
+
+    wave_clean (&self->waves[index], wave);
     self->n_waves = MAX (self->n_waves, index + 1);
 }
 
@@ -419,7 +752,7 @@ wave_params (LrgWaterSurface *self,
              gfloat          *a,
              gfloat          *b)
 {
-    const LrgWaterWave *w = &self->waves[i];
+    const LrgWaterWave *w = i < self->n_waves ? &self->waves[i] : &self->extra[i - self->n_waves];
     gfloat amp;
     gfloat k;
 
@@ -430,7 +763,7 @@ wave_params (LrgWaterSurface *self,
     a[2] = amp;
     a[3] = k;
     b[0] = w->speed * k;
-    b[1] = amp > 0.0f ? w->steepness / (k * amp * (gfloat)MAX (self->n_waves, 1u)) : 0.0f;
+    b[1] = amp > 0.0f ? w->steepness / (k * amp * (gfloat)MAX (total_waves (self), 1u)) : 0.0f;
     /* the origin enters as a phase, reduced in double on the CPU, so
      * the shader works on small draw-space coordinates only */
     b[2] = (gfloat)fmod ((gdouble)k * ((gdouble)w->direction[0] * self->origin[0] +
@@ -454,7 +787,7 @@ lrg_water_surface_evaluate (LrgWaterSurface *self,
 
     g_return_if_fail (LRG_IS_WATER_SURFACE (self));
 
-    for (i = 0; i < self->n_waves; i++)
+    for (i = 0; i < total_waves (self); i++)
     {
         gfloat a[4];
         gfloat b[4];
@@ -503,6 +836,8 @@ lrg_water_surface_get_max_height (LrgWaterSurface *self)
     sum = 0.0f;
     for (i = 0; i < self->n_waves; i++)
         sum += self->waves[i].amplitude * self->wave_scale;
+    for (i = 0; i < self->n_extra; i++)
+        sum += self->extra[i].amplitude * self->wave_scale;
     return sum;
 }
 
@@ -819,45 +1154,106 @@ lrg_water_surface_get_patch_foam (LrgWaterSurface *self,
 
 /* --- GPU --- */
 
+/* program_load: compiles @p on first use and looks its uniforms up;
+ * FALSE when it does not compile (reported once) */
 static gboolean
-ensure_shader (LrgWaterSurface *self)
+program_load (Program     *p,
+              const gchar *vs,
+              const gchar *fs)
 {
-    if (self->shader_tried)
-        return self->shader_ok;
+    if (p->tried)
+        return p->ok;
     if (!IsWindowReady ())
         return FALSE;
-    self->shader_tried = TRUE;
+    p->tried = TRUE;
 
-    self->shader = lrg_glsl_load_shader (water_vs, water_fs);
-    if (self->shader.id == 0 || self->shader.id == rlGetShaderIdDefault ())
+    p->shader = lrg_glsl_load_shader (vs, fs);
+    if (p->shader.id == 0 || p->shader.id == rlGetShaderIdDefault ())
     {
         g_warning ("water surface: the shader did not compile (GLSL 330 needed)");
         return FALSE;
     }
-    self->loc_wave_count = GetShaderLocation (self->shader, "waveCount");
-    self->loc_wave_a = GetShaderLocation (self->shader, "waveA");
-    self->loc_wave_b = GetShaderLocation (self->shader, "waveB");
-    self->loc_time = GetShaderLocation (self->shader, "time");
-    self->loc_lit = GetShaderLocation (self->shader, "lit");
-    self->loc_view = GetShaderLocation (self->shader, "viewPos");
-    self->loc_shallow = GetShaderLocation (self->shader, "shallowColor");
-    self->loc_deep = GetShaderLocation (self->shader, "deepColor");
-    self->loc_foam = GetShaderLocation (self->shader, "foamColor");
-    self->loc_horizon = GetShaderLocation (self->shader, "skyHorizon");
-    self->loc_zenith = GetShaderLocation (self->shader, "skyZenith");
-    self->loc_sun_dir = GetShaderLocation (self->shader, "sunDir");
-    self->loc_sun_color = GetShaderLocation (self->shader, "sunColor");
-    self->loc_optics = GetShaderLocation (self->shader, "optics");
-    self->loc_has_scene = GetShaderLocation (self->shader, "hasScene");
-    self->loc_screen = GetShaderLocation (self->shader, "screenSize");
-    self->loc_view_proj = GetShaderLocation (self->shader, "viewProj");
-    self->shader.locs[SHADER_LOC_MAP_DIFFUSE + SCENE_MAP] = GetShaderLocation (self->shader, "sceneTex");
-    lrg_light_set_sample_locations (self->shader, &self->light_locs);
-    lrg_light_set_fog_locations (self->shader, &self->fog_locs);
-    self->material = LoadMaterialDefault ();
-    self->material.shader = self->shader;
-    self->shader_ok = TRUE;
+    p->loc_wave_count = GetShaderLocation (p->shader, "waveCount");
+    p->loc_wave_a = GetShaderLocation (p->shader, "waveA");
+    p->loc_wave_b = GetShaderLocation (p->shader, "waveB");
+    p->loc_time = GetShaderLocation (p->shader, "time");
+    p->loc_lit = GetShaderLocation (p->shader, "lit");
+    p->loc_view = GetShaderLocation (p->shader, "viewPos");
+    p->loc_shallow = GetShaderLocation (p->shader, "shallowColor");
+    p->loc_deep = GetShaderLocation (p->shader, "deepColor");
+    p->loc_foam = GetShaderLocation (p->shader, "foamColor");
+    p->loc_horizon = GetShaderLocation (p->shader, "skyHorizon");
+    p->loc_zenith = GetShaderLocation (p->shader, "skyZenith");
+    p->loc_sun_dir = GetShaderLocation (p->shader, "sunDir");
+    p->loc_sun_color = GetShaderLocation (p->shader, "sunColor");
+    p->loc_optics = GetShaderLocation (p->shader, "optics");
+    p->loc_has_scene = GetShaderLocation (p->shader, "hasScene");
+    p->loc_screen = GetShaderLocation (p->shader, "screenSize");
+    p->loc_view_proj = GetShaderLocation (p->shader, "viewProj");
+    p->loc_inv_view_proj = GetShaderLocation (p->shader, "invViewProj");
+    p->loc_has_depth = GetShaderLocation (p->shader, "hasDepth");
+    p->loc_depth_lin = GetShaderLocation (p->shader, "depthLin");
+    p->loc_marched = GetShaderLocation (p->shader, "marched");
+    p->loc_absorption = GetShaderLocation (p->shader, "absorption");
+    p->loc_surface_ex = GetShaderLocation (p->shader, "surfaceEx");
+    p->loc_ripple = GetShaderLocation (p->shader, "ripple");
+    p->loc_ripple_shift = GetShaderLocation (p->shader, "rippleShift");
+    p->loc_output_linear = GetShaderLocation (p->shader, "outputLinear");
+    p->shader.locs[SHADER_LOC_MAP_DIFFUSE + SCENE_MAP] = GetShaderLocation (p->shader, "sceneTex");
+    p->shader.locs[SHADER_LOC_MAP_DIFFUSE + RIPPLE_MAP] = GetShaderLocation (p->shader, "rippleTex");
+    p->shader.locs[SHADER_LOC_MAP_DIFFUSE + DEPTH_MAP] = GetShaderLocation (p->shader, "depthTex");
+    lrg_light_set_sample_locations (p->shader, &p->light_locs);
+    lrg_light_set_fog_locations (p->shader, &p->fog_locs);
+    p->material = LoadMaterialDefault ();
+    p->material.shader = p->shader;
+    p->ok = TRUE;
     return TRUE;
+}
+
+/* needs_depth: whether an option in use reads the frame's depth */
+static gboolean
+needs_depth (LrgWaterSurface *self)
+{
+    return self->reflection == LRG_WATER_REFLECTION_MARCHED || self->absorption[0] > 0.0f ||
+           self->absorption[1] > 0.0f || self->absorption[2] > 0.0f;
+}
+
+/* is_extended: whether any option of the realistic group is on */
+static gboolean
+is_extended (LrgWaterSurface *self)
+{
+    return self->n_extra > 0 || self->env_reflection > 0.0f || self->roughness > 0.0f ||
+           self->ripples[0] > 0.0f || needs_depth (self);
+}
+
+/* ensure_shader: the program the surface draws with as it is set now, or
+ * NULL without GL (the plain one stands in for an extended one that does
+ * not compile) */
+static Program *
+ensure_shader (LrgWaterSurface *self)
+{
+    if (is_extended (self) && program_load (&self->extended, water_ex_vs, water_ex_fs))
+        return &self->extended;
+    return program_load (&self->plain, water_vs, water_fs) ? &self->plain : NULL;
+}
+
+/* ensure_ripples: the ripple texture, mipmapped and repeating */
+static void
+ensure_ripples (LrgWaterSurface *self)
+{
+    g_autoptr(GrlImage) image = NULL;
+    Image *handle;
+
+    if (self->ripple_tex.id != 0)
+        return;
+    image = lrg_water_surface_new_ripple_image (RIPPLE_SIZE, 1);
+    handle = grl_image_get_handle (image);
+    self->ripple_tex = LoadTextureFromImage (*handle);
+    if (self->ripple_tex.id == 0)
+        return;
+    GenTextureMipmaps (&self->ripple_tex);
+    SetTextureFilter (self->ripple_tex, TEXTURE_FILTER_ANISOTROPIC_8X);
+    SetTextureWrap (self->ripple_tex, TEXTURE_WRAP_REPEAT);
 }
 
 /* builds and uploads one patch's raylib mesh */
@@ -962,15 +1358,72 @@ mat_identity (void)
     return m;
 }
 
+typedef void (*CopyTexSubImage2DFn) (guint target,
+                                     gint  level,
+                                     gint  xoffset,
+                                     gint  yoffset,
+                                     gint  x,
+                                     gint  y,
+                                     gint  width,
+                                     gint  height);
+typedef guint (*GetErrorFn) (void);
+
+/* capture_depth: copies @source's depth buffer into the depth texture
+ * (glCopyTexSubImage2D converts any depth format, a blit does not);
+ * FALSE when the driver refuses, as it does for a multisampled one */
+static gboolean
+capture_depth (LrgWaterSurface *self,
+               guint            source,
+               gint             w,
+               gint             h)
+{
+    CopyTexSubImage2DFn copy = (CopyTexSubImage2DFn)rlGetProcAddress ("glCopyTexSubImage2D");
+    GetErrorFn get_error = (GetErrorFn)rlGetProcAddress ("glGetError");
+    guint i;
+
+    if (copy == NULL || get_error == NULL)
+        return FALSE;
+    if (self->scene_depth.id != 0 && (self->scene_depth.width != w || self->scene_depth.height != h))
+    {
+        rlUnloadTexture (self->scene_depth.id);
+        memset (&self->scene_depth, 0, sizeof (self->scene_depth));
+    }
+    if (self->scene_depth.id == 0)
+    {
+        self->scene_depth.id = rlLoadTextureDepth (w, h, FALSE);
+        if (self->scene_depth.id == 0)
+            return FALSE;
+        self->scene_depth.width = w;
+        self->scene_depth.height = h;
+        self->scene_depth.mipmaps = 1;
+        self->scene_depth.format = PIXELFORMAT_UNCOMPRESSED_R32;
+        rlTextureParameters (self->scene_depth.id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
+        rlTextureParameters (self->scene_depth.id, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
+        rlTextureParameters (self->scene_depth.id, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
+        rlTextureParameters (self->scene_depth.id, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+    }
+    /* errors of earlier calls are not this one's */
+    for (i = 0; i < 16 && get_error () != 0; i++)
+        ;
+    rlBindFramebuffer (RL_READ_FRAMEBUFFER, source);
+    rlActiveTextureSlot (0);
+    rlEnableTexture (self->scene_depth.id);
+    copy (GL_TEXTURE_2D_ENUM, 0, 0, 0, 0, 0, w, h);
+    rlDisableTexture ();
+    return get_error () == 0;
+}
+
 gboolean
 lrg_water_surface_capture_scene (LrgWaterSurface *self)
 {
+    gboolean half;
     guint source;
     gint w;
     gint h;
 
     g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), FALSE);
 
+    self->scene_depth_valid = FALSE;
     if (!IsWindowReady ())
         return FALSE;
     rlDrawRenderBatchActive ();
@@ -978,24 +1431,57 @@ lrg_water_surface_capture_scene (LrgWaterSurface *self)
     h = rlGetFramebufferHeight ();
     if (w <= 0 || h <= 0)
         return FALSE;
-    if (self->scene.id != 0 && (self->scene.texture.width != w || self->scene.texture.height != h))
+    /* read before a new copy is created below: that binds framebuffers */
+    source = rlGetActiveFramebuffer ();
+    /* the extended program keeps highlights above 1 of an HDR frame */
+    half = is_extended (self);
+    if (self->scene.id != 0 && (self->scene.texture.width != w || self->scene.texture.height != h ||
+                                self->scene_half != half))
     {
         UnloadRenderTexture (self->scene);
         memset (&self->scene, 0, sizeof (self->scene));
     }
     if (self->scene.id == 0)
     {
-        self->scene = LoadRenderTexture (w, h);
+        if (half)
+        {
+            self->scene = LoadRenderTextureEx (w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
+            if (self->scene.id != 0 && !rlFramebufferComplete (self->scene.id))
+            {
+                UnloadRenderTexture (self->scene);
+                memset (&self->scene, 0, sizeof (self->scene));
+            }
+        }
         if (self->scene.id == 0)
+            self->scene = LoadRenderTexture (w, h);
+        if (self->scene.id == 0)
+        {
+            rlBindFramebuffer (GL_FRAMEBUFFER_BIND, source);
             return FALSE;
+        }
+        self->scene_half = half;
+        self->scene_mips = 1;
         SetTextureFilter (self->scene.texture, TEXTURE_FILTER_BILINEAR);
         SetTextureWrap (self->scene.texture, TEXTURE_WRAP_CLAMP);
     }
-    source = rlGetActiveFramebuffer ();
     rlBindFramebuffer (RL_READ_FRAMEBUFFER, source);
     rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, self->scene.id);
     rlBlitFramebuffer (0, 0, w, h, 0, 0, w, h, GL_COLOR_BIT);
+    if (half && needs_depth (self))
+        self->scene_depth_valid = capture_depth (self, source, w, h);
     rlBindFramebuffer (GL_FRAMEBUFFER_BIND, source);
+    if (half && self->roughness > 0.0f)
+    {
+        /* blurred copies for rough reflections */
+        self->scene.texture.mipmaps = 1;
+        GenTextureMipmaps (&self->scene.texture);
+        self->scene_mips = self->scene.texture.mipmaps;
+        if (self->scene_mips > 1)
+            SetTextureFilter (self->scene.texture, TEXTURE_FILTER_TRILINEAR);
+    }
+    else
+        /* smaller levels of an earlier, rough frame are not this one's */
+        self->scene_mips = 1;
     self->scene_valid = TRUE;
     return TRUE;
 }
@@ -1005,94 +1491,55 @@ lrg_water_surface_drop_scene (LrgWaterSurface *self)
 {
     g_return_if_fail (LRG_IS_WATER_SURFACE (self));
     self->scene_valid = FALSE;
+    self->scene_depth_valid = FALSE;
 }
 
-gboolean
-lrg_water_surface_draw (LrgWaterSurface *self,
-                        const gfloat    *eye,
-                        gfloat           time)
+/* set_waves: uploads the waves @program can take to it (it is active),
+ * and tells how far they move a vertex up or down and sideways */
+static void
+set_waves (LrgWaterSurface *self,
+           const Program   *program,
+           guint            capacity,
+           gfloat           time,
+           gfloat          *pad_y,
+           gfloat          *pad_xz)
 {
-    LrgLightSet *lights;
-    LrgDrawFrustum frustum;
-    gboolean cull;
-    gfloat pad_y;
-    gfloat pad_xz;
-    Matrix view_proj;
-    gfloat wa[LRG_WATER_SURFACE_MAX_WAVES * 4];
-    gfloat wb[LRG_WATER_SURFACE_MAX_WAVES * 4];
-    gfloat screen[2];
+    gfloat wa[TOTAL_WAVES * 4];
+    gfloat wb[TOTAL_WAVES * 4];
     gint count;
-    gint lit;
-    gint has_scene;
     guint i;
-
-    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), FALSE);
-    g_return_val_if_fail (eye != NULL, FALSE);
-
-    if (self->patches->len == 0)
-        return TRUE;
-    if (!ensure_shader (self))
-        return FALSE;
-
-    rlDrawRenderBatchActive ();
-    for (i = 0; i < self->patches->len; i++)
-    {
-        Patch *p = g_ptr_array_index (self->patches, i);
-
-        if (!p->uploaded)
-            upload_patch (p);
-    }
 
     memset (wa, 0, sizeof (wa));
     memset (wb, 0, sizeof (wb));
-    for (i = 0; i < self->n_waves; i++)
-        wave_params (self, i, wa + i * 4, wb + i * 4);
-    count = (gint)self->n_waves;
-    screen[0] = (gfloat)rlGetFramebufferWidth ();
-    screen[1] = (gfloat)rlGetFramebufferHeight ();
-    view_proj = mat_mul (rlGetMatrixModelview (), rlGetMatrixProjection ());
-    has_scene = self->scene_valid && self->scene.id != 0 ? 1 : 0;
-    self->material.maps[SCENE_MAP].texture = has_scene ? self->scene.texture : (Texture2D){ 0 };
-
-    lights = lrg_light_set_get_bound ();
-    rlEnableShader (self->shader.id);
-    SetShaderValue (self->shader, self->loc_wave_count, &count, SHADER_UNIFORM_INT);
-    SetShaderValueV (self->shader, self->loc_wave_a, wa, SHADER_UNIFORM_VEC4, LRG_WATER_SURFACE_MAX_WAVES);
-    SetShaderValueV (self->shader, self->loc_wave_b, wb, SHADER_UNIFORM_VEC4, LRG_WATER_SURFACE_MAX_WAVES);
-    SetShaderValue (self->shader, self->loc_time, &time, SHADER_UNIFORM_FLOAT);
-    SetShaderValue (self->shader, self->loc_view, eye, SHADER_UNIFORM_VEC3);
-    SetShaderValue (self->shader, self->loc_shallow, self->shallow, SHADER_UNIFORM_VEC3);
-    SetShaderValue (self->shader, self->loc_deep, self->deep, SHADER_UNIFORM_VEC3);
-    SetShaderValue (self->shader, self->loc_foam, self->foam, SHADER_UNIFORM_VEC3);
-    SetShaderValue (self->shader, self->loc_horizon, self->horizon, SHADER_UNIFORM_VEC3);
-    SetShaderValue (self->shader, self->loc_zenith, self->zenith, SHADER_UNIFORM_VEC3);
-    SetShaderValue (self->shader, self->loc_sun_dir, self->sun_dir, SHADER_UNIFORM_VEC3);
-    SetShaderValue (self->shader, self->loc_sun_color, self->sun_color, SHADER_UNIFORM_VEC3);
-    SetShaderValue (self->shader, self->loc_optics, self->optics, SHADER_UNIFORM_VEC4);
-    SetShaderValue (self->shader, self->loc_has_scene, &has_scene, SHADER_UNIFORM_INT);
-    SetShaderValue (self->shader, self->loc_screen, screen, SHADER_UNIFORM_VEC2);
-    rlSetUniformMatrix (self->loc_view_proj, view_proj);
-    lit = lrg_light_set_upload_sample (lights, self->shader, &self->light_locs) ? 1 : 0;
-    SetShaderValue (self->shader, self->loc_lit, &lit, SHADER_UNIFORM_INT);
-    lrg_light_set_upload_fog (lights, self->shader, &self->fog_locs);
-
-    /* translucent without a scene copy; seen from both sides; never
-     * hides what is drawn after it */
-    rlSetBlendMode (BLEND_ALPHA);
-    rlEnableColorBlend ();
-    rlDisableBackfaceCulling ();
-    rlDisableDepthMask ();
-    /* patches wholly outside the frustum draw nothing; the waves move a
-     * vertex at most the sum of the amplitudes up or down and the sum of
-     * Q x amplitude sideways, so the boxes grow by that much */
-    cull = lrg_draw_cull_frustum_current (&frustum);
-    pad_y = 0.0f;
-    pad_xz = 0.0f;
-    for (i = 0; i < self->n_waves; i++)
+    *pad_y = 0.0f;
+    *pad_xz = 0.0f;
+    count = (gint)MIN (total_waves (self), capacity);
+    for (i = 0; i < (guint)count; i++)
     {
-        pad_y += fabsf (wa[i * 4 + 2]);
-        pad_xz += fabsf (wb[i * 4 + 1] * wa[i * 4 + 2]);
+        wave_params (self, i, wa + i * 4, wb + i * 4);
+        *pad_y += fabsf (wa[i * 4 + 2]);
+        *pad_xz += fabsf (wb[i * 4 + 1] * wa[i * 4 + 2]);
     }
+    SetShaderValue (program->shader, program->loc_wave_count, &count, SHADER_UNIFORM_INT);
+    SetShaderValueV (program->shader, program->loc_wave_a, wa, SHADER_UNIFORM_VEC4, (gint)capacity);
+    SetShaderValueV (program->shader, program->loc_wave_b, wb, SHADER_UNIFORM_VEC4, (gint)capacity);
+    SetShaderValue (program->shader, program->loc_time, &time, SHADER_UNIFORM_FLOAT);
+}
+
+/* draw_patches: the patches in the frustum.  The waves move a vertex at
+ * most the sum of the amplitudes up or down (@pad_y) and the sum of
+ * Q x amplitude sideways (@pad_xz), so the boxes grow by that much. */
+static void
+draw_patches (LrgWaterSurface *self,
+              Material         material,
+              gfloat           pad_y,
+              gfloat           pad_xz)
+{
+    LrgDrawFrustum frustum;
+    gboolean cull;
+    guint i;
+
+    cull = lrg_draw_cull_frustum_current (&frustum);
     if (!isfinite (pad_y) || !isfinite (pad_xz))
         cull = FALSE;
     for (i = 0; i < self->patches->len; i++)
@@ -1113,13 +1560,197 @@ lrg_water_surface_draw (LrgWaterSurface *self,
             if (!lrg_draw_cull_frustum_box_visible (&frustum, lo, hi))
                 continue;
         }
-        DrawMesh (p->mesh, self->material, mat_identity ());
+        DrawMesh (p->mesh, material, mat_identity ());
     }
+}
+
+/* upload_patches: the meshes of patches added since the last draw */
+static void
+upload_patches (LrgWaterSurface *self)
+{
+    guint i;
+
+    for (i = 0; i < self->patches->len; i++)
+    {
+        Patch *p = g_ptr_array_index (self->patches, i);
+
+        if (!p->uploaded)
+            upload_patch (p);
+    }
+}
+
+/* set_extended: the uniforms only the extended program has, its textures
+ * and the environment (@lights' one unless the surface has its own) */
+static void
+set_extended (LrgWaterSurface *self,
+              Program         *program,
+              LrgLightSet     *lights,
+              const Matrix    *view_proj)
+{
+    LrgEnvironment *lit_env = lights != NULL ? lrg_light_set_get_environment (lights) : NULL;
+    LrgEnvironment *env = self->environment != NULL ? self->environment : lit_env;
+    Matrix projection = rlGetMatrixProjection ();
+    gfloat vp[16];
+    gfloat inv[16];
+    Matrix inverse;
+    gfloat lin[3];
+    gfloat surface[2];
+    gfloat ripple[4];
+    gfloat shift[4];
+    gdouble q[2];
+    gint has_depth;
+    gint marched;
+    gint linear;
+    gint unit;
+
+    mat_elems (view_proj, vp);
+    if (!lrg_math3d_invert (vp, inv))
+        memcpy (inv, vp, sizeof (inv));
+    inverse.m0 = inv[0];   inverse.m1 = inv[1];   inverse.m2 = inv[2];   inverse.m3 = inv[3];
+    inverse.m4 = inv[4];   inverse.m5 = inv[5];   inverse.m6 = inv[6];   inverse.m7 = inv[7];
+    inverse.m8 = inv[8];   inverse.m9 = inv[9];   inverse.m10 = inv[10]; inverse.m11 = inv[11];
+    inverse.m12 = inv[12]; inverse.m13 = inv[13]; inverse.m14 = inv[14]; inverse.m15 = inv[15];
+    rlSetUniformMatrix (program->loc_inv_view_proj, inverse);
+
+    has_depth = self->scene_valid && self->scene_depth_valid ? 1 : 0;
+    marched = self->reflection == LRG_WATER_REFLECTION_MARCHED ? 1 : 0;
+    lin[0] = projection.m10;
+    lin[1] = projection.m14;
+    lin[2] = projection.m15 > 0.5f ? 1.0f : 0.0f;
+    surface[0] = self->env_reflection;
+    surface[1] = self->roughness;
+    if (self->ripples[0] > 0.0f)
+        ensure_ripples (self);
+    ripple[0] = self->ripple_tex.id != 0 ? self->ripples[0] : 0.0f;
+    ripple[1] = 1.0f / self->ripples[1];
+    ripple[2] = self->ripples[2] / self->ripples[1];
+    ripple[3] = self->scene_mips > 1 ? 7.0f : 0.0f;
+    /* where the draw space's origin lies in each layer, in double like
+     * the waves' phase (the second layer is turned, see the shader) */
+    q[0] = self->origin[0] / self->ripples[1];
+    q[1] = self->origin[1] / self->ripples[1];
+    shift[0] = (gfloat)fmod (q[0], 1.0);
+    shift[1] = (gfloat)fmod (q[1], 1.0);
+    shift[2] = (gfloat)fmod ((0.8 * q[0] - 0.6 * q[1]) * 2.17, 1.0);
+    shift[3] = (gfloat)fmod ((0.6 * q[0] + 0.8 * q[1]) * 2.17, 1.0);
+    SetShaderValue (program->shader, program->loc_has_depth, &has_depth, SHADER_UNIFORM_INT);
+    SetShaderValue (program->shader, program->loc_depth_lin, lin, SHADER_UNIFORM_VEC3);
+    linear = lights != NULL && lrg_light_set_get_output_linear (lights) ? 1 : 0;
+    SetShaderValue (program->shader, program->loc_output_linear, &linear, SHADER_UNIFORM_INT);
+    SetShaderValue (program->shader, program->loc_marched, &marched, SHADER_UNIFORM_INT);
+    SetShaderValue (program->shader, program->loc_absorption, self->absorption, SHADER_UNIFORM_VEC3);
+    SetShaderValue (program->shader, program->loc_surface_ex, surface, SHADER_UNIFORM_VEC2);
+    SetShaderValue (program->shader, program->loc_ripple, ripple, SHADER_UNIFORM_VEC4);
+    SetShaderValue (program->shader, program->loc_ripple_shift, shift, SHADER_UNIFORM_VEC4);
+    program->material.maps[RIPPLE_MAP].texture = self->ripple_tex;
+    program->material.maps[DEPTH_MAP].texture = has_depth ? self->scene_depth : (Texture2D){ 0 };
+
+    /* the environment hook, always bound (its cube samplers must not share
+     * a unit with the 2D ones).  The scene's own environment sits on the
+     * units the lit shader left it on; another one goes above them, so what
+     * is drawn after the water still finds its own */
+    unit = lrg_light_set_hook_unit_first ();
+    if (env != lit_env && lrg_light_set_hook_unit_usable (unit + 12))
+        unit += 12;
+    lrg_environment_bind_private (self->env_reflection > 0.0f ? env : NULL, program->shader.id, &unit);
+    rlActiveTextureSlot (0);
+}
+
+gboolean
+lrg_water_surface_draw (LrgWaterSurface *self,
+                        const gfloat    *eye,
+                        gfloat           time)
+{
+    LrgLightSet *lights;
+    Program *program;
+    Matrix view_proj;
+    gfloat pad_y;
+    gfloat pad_xz;
+    gfloat screen[2];
+    gint lit;
+    gint has_scene;
+
+    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), FALSE);
+    g_return_val_if_fail (eye != NULL, FALSE);
+
+    if (self->patches->len == 0)
+        return TRUE;
+    program = ensure_shader (self);
+    if (program == NULL)
+        return FALSE;
+
+    rlDrawRenderBatchActive ();
+    upload_patches (self);
+
+    screen[0] = (gfloat)rlGetFramebufferWidth ();
+    screen[1] = (gfloat)rlGetFramebufferHeight ();
+    view_proj = mat_mul (rlGetMatrixModelview (), rlGetMatrixProjection ());
+    has_scene = self->scene_valid && self->scene.id != 0 ? 1 : 0;
+    program->material.maps[SCENE_MAP].texture = has_scene ? self->scene.texture : (Texture2D){ 0 };
+
+    lights = lrg_light_set_get_bound ();
+    rlEnableShader (program->shader.id);
+    set_waves (self, program, program == &self->extended ? TOTAL_WAVES : LRG_WATER_SURFACE_MAX_WAVES, time,
+               &pad_y, &pad_xz);
+    SetShaderValue (program->shader, program->loc_view, eye, SHADER_UNIFORM_VEC3);
+    SetShaderValue (program->shader, program->loc_shallow, self->shallow, SHADER_UNIFORM_VEC3);
+    SetShaderValue (program->shader, program->loc_deep, self->deep, SHADER_UNIFORM_VEC3);
+    SetShaderValue (program->shader, program->loc_foam, self->foam, SHADER_UNIFORM_VEC3);
+    SetShaderValue (program->shader, program->loc_horizon, self->horizon, SHADER_UNIFORM_VEC3);
+    SetShaderValue (program->shader, program->loc_zenith, self->zenith, SHADER_UNIFORM_VEC3);
+    SetShaderValue (program->shader, program->loc_sun_dir, self->sun_dir, SHADER_UNIFORM_VEC3);
+    SetShaderValue (program->shader, program->loc_sun_color, self->sun_color, SHADER_UNIFORM_VEC3);
+    SetShaderValue (program->shader, program->loc_optics, self->optics, SHADER_UNIFORM_VEC4);
+    SetShaderValue (program->shader, program->loc_has_scene, &has_scene, SHADER_UNIFORM_INT);
+    SetShaderValue (program->shader, program->loc_screen, screen, SHADER_UNIFORM_VEC2);
+    rlSetUniformMatrix (program->loc_view_proj, view_proj);
+    if (program == &self->extended)
+        set_extended (self, program, lights, &view_proj);
+    lit = lrg_light_set_upload_sample (lights, program->shader, &program->light_locs) ? 1 : 0;
+    SetShaderValue (program->shader, program->loc_lit, &lit, SHADER_UNIFORM_INT);
+    lrg_light_set_upload_fog (lights, program->shader, &program->fog_locs);
+
+    /* translucent without a scene copy; seen from both sides; never
+     * hides what is drawn after it */
+    rlSetBlendMode (BLEND_ALPHA);
+    rlEnableColorBlend ();
+    rlDisableBackfaceCulling ();
+    rlDisableDepthMask ();
+    draw_patches (self, program->material, pad_y, pad_xz);
     rlEnableDepthMask ();
     rlEnableBackfaceCulling ();
-    self->material.maps[SCENE_MAP].texture = (Texture2D){ 0 };
+    program->material.maps[SCENE_MAP].texture = (Texture2D){ 0 };
+    program->material.maps[DEPTH_MAP].texture = (Texture2D){ 0 };
     /* the copy belongs to the frame it was taken in */
     self->scene_valid = FALSE;
+    return TRUE;
+}
+
+gboolean
+lrg_water_surface_draw_depth (LrgWaterSurface *self,
+                              gfloat           time)
+{
+    Program *program = &self->depth_only;
+    gfloat pad_y;
+    gfloat pad_xz;
+
+    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), FALSE);
+
+    if (self->patches->len == 0)
+        return TRUE;
+    if (!program_load (program, water_ex_vs, water_depth_fs))
+        return FALSE;
+    rlDrawRenderBatchActive ();
+    upload_patches (self);
+    rlEnableShader (program->shader.id);
+    set_waves (self, program, TOTAL_WAVES, time, &pad_y, &pad_xz);
+
+    rlDisableBackfaceCulling ();
+    rlEnableDepthMask ();
+    rlColorMask (FALSE, FALSE, FALSE, FALSE);
+    draw_patches (self, program->material, pad_y, pad_xz);
+    rlColorMask (TRUE, TRUE, TRUE, TRUE);
+    rlEnableBackfaceCulling ();
     return TRUE;
 }
 
@@ -1141,20 +1772,324 @@ lrg_water_surface_release_gpu (LrgWaterSurface *self)
             p->uploaded = FALSE;
         }
     }
-    if (self->shader_ok)
-    {
-        self->material.maps[SCENE_MAP].texture = (Texture2D){ 0 };
-        MemFree (self->material.maps);
-        self->material.maps = NULL;
-        UnloadShader (self->shader);
-    }
-    memset (&self->shader, 0, sizeof (self->shader));
-    self->shader_ok = FALSE;
-    self->shader_tried = FALSE;
+    program_release (&self->plain);
+    program_release (&self->extended);
+    program_release (&self->depth_only);
+    if (self->ripple_tex.id != 0)
+        UnloadTexture (self->ripple_tex);
+    memset (&self->ripple_tex, 0, sizeof (self->ripple_tex));
     if (self->scene.id != 0)
         UnloadRenderTexture (self->scene);
     memset (&self->scene, 0, sizeof (self->scene));
+    if (self->scene_depth.id != 0)
+        rlUnloadTexture (self->scene_depth.id);
+    memset (&self->scene_depth, 0, sizeof (self->scene_depth));
     self->scene_valid = FALSE;
+    self->scene_depth_valid = FALSE;
+    self->scene_mips = 0;
+}
+
+/* --- the realistic group --- */
+
+void
+lrg_water_surface_set_extra_waves (LrgWaterSurface    *self,
+                                   const LrgWaterWave *waves,
+                                   guint               n_waves)
+{
+    guint i;
+
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    g_return_if_fail (waves != NULL || n_waves == 0);
+
+    self->n_extra = MIN (n_waves, (guint)LRG_WATER_SURFACE_MAX_EXTRA_WAVES);
+    for (i = 0; i < self->n_extra; i++)
+        wave_clean (&self->extra[i], &waves[i]);
+}
+
+guint
+lrg_water_surface_get_n_extra_waves (LrgWaterSurface *self)
+{
+    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), 0);
+    return self->n_extra;
+}
+
+gboolean
+lrg_water_surface_get_extra_wave (LrgWaterSurface *self,
+                                  guint            index,
+                                  LrgWaterWave    *out_wave)
+{
+    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), FALSE);
+    g_return_val_if_fail (out_wave != NULL, FALSE);
+
+    if (index >= self->n_extra)
+        return FALSE;
+    *out_wave = self->extra[index];
+    return TRUE;
+}
+
+void
+lrg_water_surface_generate_waves (LrgWaterSurface *self,
+                                  guint32          seed,
+                                  guint            n_waves,
+                                  gfloat           wind_x,
+                                  gfloat           wind_z,
+                                  gfloat           spread,
+                                  gfloat           min_wavelength,
+                                  gfloat           max_wavelength,
+                                  gfloat           height,
+                                  gfloat           steepness)
+{
+    LrgWaterWave waves[TOTAL_WAVES];
+    guint32 state = lrg_hash_mix (seed ^ 0x57a7e25fU);
+    gfloat sum = 0.0f;
+    gfloat wind;
+    guint first;
+    guint i;
+
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    g_return_if_fail (n_waves > 0);
+    g_return_if_fail (min_wavelength > 0.0f && max_wavelength >= min_wavelength);
+    g_return_if_fail (isfinite (max_wavelength) && isfinite (height));
+
+    n_waves = MIN (n_waves, (guint)TOTAL_WAVES);
+    wind = atan2f (wind_z, wind_x);
+    if (!isfinite (wind))
+        wind = 0.0f;
+    spread = CLAMP (spread, 0.0f, 1.0f);
+    for (i = 0; i < n_waves; i++)
+    {
+        /* one wave in each equal part of the octaves, the longest first */
+        gfloat part = ((gfloat)i + (gfloat)lrg_hash_next_unit (&state)) / (gfloat)n_waves;
+        gfloat u = (gfloat)lrg_hash_next_unit (&state) * 2.0f - 1.0f;
+        gfloat angle;
+
+        waves[i].wavelength = max_wavelength * powf (min_wavelength / max_wavelength, part);
+        /* most of them near the wind; short waves scatter more */
+        angle = wind + u * fabsf (u) * spread * (gfloat)G_PI_2 * (0.5f + 0.5f * part);
+        waves[i].direction[0] = cosf (angle);
+        waves[i].direction[1] = sinf (angle);
+        waves[i].speed = sqrtf (9.81f * waves[i].wavelength / (gfloat)(2.0 * G_PI));
+        waves[i].amplitude = waves[i].wavelength;
+        waves[i].steepness = steepness;
+        sum += waves[i].amplitude;
+    }
+    for (i = 0; i < n_waves; i++)
+        waves[i].amplitude *= MAX (height, 0.0f) / sum;
+
+    first = MIN (n_waves, (guint)LRG_WATER_SURFACE_MAX_WAVES);
+    lrg_water_surface_set_wave_count (self, 0);
+    for (i = 0; i < first; i++)
+        lrg_water_surface_set_wave (self, i, &waves[i]);
+    lrg_water_surface_set_extra_waves (self, waves + first, n_waves - first);
+}
+
+void
+lrg_water_surface_set_environment (LrgWaterSurface *self,
+                                   LrgEnvironment  *environment)
+{
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    g_return_if_fail (environment == NULL || LRG_IS_ENVIRONMENT (environment));
+    g_set_object (&self->environment, environment);
+}
+
+LrgEnvironment *
+lrg_water_surface_get_environment (LrgWaterSurface *self)
+{
+    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), NULL);
+    return self->environment;
+}
+
+/* unit_clean: @v in 0 .. @max, 0 for a non-finite one */
+static gfloat
+unit_clean (gfloat v,
+            gfloat max)
+{
+    return isfinite (v) ? CLAMP (v, 0.0f, max) : 0.0f;
+}
+
+void
+lrg_water_surface_set_environment_reflection (LrgWaterSurface *self,
+                                              gfloat           amount)
+{
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    self->env_reflection = unit_clean (amount, 1.0f);
+}
+
+gfloat
+lrg_water_surface_get_environment_reflection (LrgWaterSurface *self)
+{
+    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), 0.0f);
+    return self->env_reflection;
+}
+
+void
+lrg_water_surface_set_roughness (LrgWaterSurface *self,
+                                 gfloat           roughness)
+{
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    self->roughness = unit_clean (roughness, 1.0f);
+}
+
+gfloat
+lrg_water_surface_get_roughness (LrgWaterSurface *self)
+{
+    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), 0.0f);
+    return self->roughness;
+}
+
+void
+lrg_water_surface_set_ripples (LrgWaterSurface *self,
+                               gfloat           strength,
+                               gfloat           size,
+                               gfloat           speed)
+{
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    self->ripples[0] = unit_clean (strength, 2.0f);
+    if (size > 0.0f && isfinite (size))
+        self->ripples[1] = MAX (size, 0.001f);
+    self->ripples[2] = isfinite (speed) ? speed : 0.0f;
+}
+
+void
+lrg_water_surface_get_ripples (LrgWaterSurface *self,
+                               gfloat          *strength,
+                               gfloat          *size,
+                               gfloat          *speed)
+{
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    if (strength != NULL)
+        *strength = self->ripples[0];
+    if (size != NULL)
+        *size = self->ripples[1];
+    if (speed != NULL)
+        *speed = self->ripples[2];
+}
+
+GrlImage *
+lrg_water_surface_new_ripple_image (guint   size,
+                                    guint32 seed)
+{
+    g_autofree gfloat *slopes = NULL;
+    g_autofree gfloat *sine = NULL;
+    GrlColor black = { 128, 128, 0, 255 };
+    guint32 state = lrg_hash_mix (seed ^ 0x3c6ef372U);
+    GrlImage *image;
+    guint8 *pixels;
+    gsize n_bytes = 0;
+    gsize n;
+    gsize i;
+    gdouble sum = 0.0;
+    gfloat scale;
+    guint w;
+    guint x;
+    guint y;
+
+    g_return_val_if_fail (size >= 16 && size <= 1024, NULL);
+
+    n = (gsize)size * size;
+    slopes = g_new0 (gfloat, n * 2);
+    sine = g_new (gfloat, size);
+    for (x = 0; x < size; x++)
+        sine[x] = (gfloat)sin (2.0 * G_PI * (gdouble)x / (gdouble)size);
+
+    /* whole numbers of waves along both sides, so the square repeats; the
+     * table holds one period, so the sum is exact in the phase too */
+    for (w = 0; w < RIPPLE_WAVES; w++)
+    {
+        gfloat k = 2.0f * powf ((gfloat)RIPPLE_MAX_K / 2.0f, (gfloat)lrg_hash_next_unit (&state));
+        gfloat a = (gfloat)(lrg_hash_next_unit (&state) * 2.0 * G_PI);
+        gint kx = (gint)lrintf (k * cosf (a));
+        gint kz = (gint)lrintf (k * sinf (a));
+        guint phase = (guint)(lrg_hash_next_unit (&state) * (gdouble)size) % size;
+        gfloat len = sqrtf ((gfloat)(kx * kx + kz * kz));
+        gfloat weight;
+
+        if (kx == 0 && kz == 0)
+            continue;
+        weight = 1.0f / (len * sqrtf (len));   /* unit slope direction, k^-0.5 */
+        for (y = 0; y < size; y++)
+        {
+            for (x = 0; x < size; x++)
+            {
+                gint64 at = (gint64)kx * x + (gint64)kz * y + phase;
+                gfloat s = sine[((at % (gint64)size) + size) % size] * weight;
+
+                slopes[((gsize)y * size + x) * 2 + 0] += s * (gfloat)kx;
+                slopes[((gsize)y * size + x) * 2 + 1] += s * (gfloat)kz;
+            }
+        }
+    }
+    for (i = 0; i < n * 2; i++)
+        sum += (gdouble)slopes[i] * slopes[i];
+    /* a strength of 1 is a mean squared slope of 0.1 per axis: few pixels
+     * then clip */
+    scale = sum > 0.0 ? sqrtf (0.1f / (gfloat)(sum / (gdouble)(n * 2))) : 0.0f;
+
+    image = grl_image_new_color ((gint)size, (gint)size, &black);
+    pixels = grl_image_get_pixels (image, &n_bytes);
+    if (pixels == NULL || n_bytes < n * 4)
+        return image;
+    for (i = 0; i < n; i++)
+    {
+        gfloat sx = CLAMP (slopes[i * 2 + 0] * scale, -1.0f, 1.0f);
+        gfloat sz = CLAMP (slopes[i * 2 + 1] * scale, -1.0f, 1.0f);
+
+        pixels[i * 4 + 0] = (guint8)lrintf ((sx * 0.5f + 0.5f) * 255.0f);
+        pixels[i * 4 + 1] = (guint8)lrintf ((sz * 0.5f + 0.5f) * 255.0f);
+        pixels[i * 4 + 2] = (guint8)lrintf ((sx * sx + sz * sz) * 0.5f * 255.0f);
+        pixels[i * 4 + 3] = 255;
+    }
+    return image;
+}
+
+void
+lrg_water_surface_set_absorption (LrgWaterSurface *self,
+                                  gfloat           red,
+                                  gfloat           green,
+                                  gfloat           blue)
+{
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    self->absorption[0] = unit_clean (red, 1000.0f);
+    self->absorption[1] = unit_clean (green, 1000.0f);
+    self->absorption[2] = unit_clean (blue, 1000.0f);
+}
+
+void
+lrg_water_surface_get_absorption (LrgWaterSurface *self,
+                                  gfloat          *red,
+                                  gfloat          *green,
+                                  gfloat          *blue)
+{
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    if (red != NULL)
+        *red = self->absorption[0];
+    if (green != NULL)
+        *green = self->absorption[1];
+    if (blue != NULL)
+        *blue = self->absorption[2];
+}
+
+void
+lrg_water_surface_set_reflection (LrgWaterSurface    *self,
+                                  LrgWaterReflection  reflection)
+{
+    g_return_if_fail (LRG_IS_WATER_SURFACE (self));
+    self->reflection = reflection == LRG_WATER_REFLECTION_MARCHED ? LRG_WATER_REFLECTION_MARCHED
+                                                                  : LRG_WATER_REFLECTION_SIMPLE;
+}
+
+LrgWaterReflection
+lrg_water_surface_get_reflection (LrgWaterSurface *self)
+{
+    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), LRG_WATER_REFLECTION_SIMPLE);
+    return self->reflection;
+}
+
+gboolean
+lrg_water_surface_has_scene_depth (LrgWaterSurface *self)
+{
+    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), FALSE);
+    return self->scene_depth_valid;
 }
 
 /* --- prewarm --- */
@@ -1165,18 +2100,13 @@ static gboolean
 lrg_water_surface_prewarm (LrgPrewarmable *prewarmable)
 {
     LrgWaterSurface *self = LRG_WATER_SURFACE (prewarmable);
-    guint            i;
 
     /* the shader even without patches: they may come later */
-    if (!ensure_shader (self))
+    if (ensure_shader (self) == NULL)
         return TRUE;
-    for (i = 0; i < self->patches->len; i++)
-    {
-        Patch *p = g_ptr_array_index (self->patches, i);
-
-        if (!p->uploaded)
-            upload_patch (p);
-    }
+    if (self->ripples[0] > 0.0f)
+        ensure_ripples (self);
+    upload_patches (self);
     return TRUE;
 }
 

@@ -32,6 +32,38 @@ Wave i with direction D, amplitude A, wavelength L, speed c and steepness s uses
 
 The fragment shader mixes refraction and reflection by Schlick's Fresnel term (F0 = 0.02).  With a captured scene the reflection is screen space: the point at the reflection distance along the reflected ray is projected and sampled, faded at the screen edges and rejected where it lands below the fragment (that is the water itself), with the sky gradient behind; the refraction samples the scene through the normal's tilt, tinted towards the water's body colour.  Without a capture the water blends over the frame with its own colours (alpha from the transparency, Fresnel and foam).  A sun glint, shoreline foam (the shore factor broken up by moving noise) and crest foam follow; light comes from the bound light set (=LRG_LIGHT_SAMPLE_GLSL=, per vertex) and fog from its fog.  The copy belongs to the frame it was taken in: =draw()= forgets it.
 
+*** Realistic water
+:PROPERTIES:
+:CUSTOM_ID: realistic-water
+:END:
+Everything here is off in a new surface, which then draws exactly as described above. Turning any of it on selects a second shader.
+
+| Function | What it adds |
+|----------+--------------|
+| =set_extra_waves (waves, n)=, =get_n_extra_waves()=, =get_extra_wave()= | up to =LRG_WATER_SURFACE_MAX_EXTRA_WAVES= (28) more waves after the first four; they displace, move =evaluate()= and count in =get_max_height()= alike |
+| =generate_waves (seed, n, wind_x, wind_z, spread, min_wavelength, max_wavelength, height, steepness)= | replaces all waves with a random wind sea: wavelengths spread over the octaves, amplitudes proportional to them and summing to =height=, each at its deep water speed |
+| =set_environment_reflection (amount)=, =set_environment (env)= | reflects the prefiltered cubemap (and probes) of an =LrgEnvironment= instead of the two sky colours; without one of its own the surface takes the bound light set's, the one a world is lit with |
+| =set_roughness (r)= | blurs reflections, widens the glint |
+| =set_ripples (strength, size, speed)=, =new_ripple_image (size, seed)= | two drifting layers of a generated, seamless slope texture tilt the normals per pixel, in place of the two analytic ripples |
+| =set_absorption (r, g, b)= | light lost per unit of water: clear at the shore, the water's colour where it is deep |
+| =set_reflection (LRG_WATER_REFLECTION_MARCHED)= | follows the reflected ray through the captured depth to what it hits |
+| =draw_depth (time)= | writes the waves into the depth buffer only, for effects that read it ([[file:../postprocess/depth-of-field.org][LrgDepthOfField]]) |
+
+#+begin_src c
+/* a pond on a breezy day */
+lrg_water_surface_generate_waves (water, 7, 24, 1.0f, 0.4f, 0.6f, 0.6f, 9.0f, 0.2f, 0.6f);
+lrg_water_surface_set_ripples (water, 0.12f, 3.0f, 0.25f);
+lrg_water_surface_set_environment_reflection (water, 1.0f);
+lrg_water_surface_set_reflection (water, LRG_WATER_REFLECTION_MARCHED);
+lrg_water_surface_set_absorption (water, 0.45f, 0.09f, 0.06f);
+#+end_src
+
+- Waves and ripples smaller than a pixel fade out of the normal, and the slope they had goes into the roughness, so far water turns matt instead of sparkling.
+- Absorption and marched reflections need the depth of the frame. =capture_scene()= copies it along with the colour (=has_scene_depth()= tells); a multisampled window refuses, and then the shore factor and the single look stand in.
+- The plain screen-space look fades out over the outer 8 percent of the screen, which shows as bands at its sides when the sky colours differ from the picture. The marched reflection takes what the ray meets and uses the sky or the environment everywhere else; past the left and right side it goes on with the mirrored frame and fades out over a quarter of its width, so there is no band. What is really outside the picture is not known; a reflection probe covers that.
+- With a light set that writes linear colour (=lrg_light_set_set_output_linear()=) the realistic water writes linear colour too; the plain shader always writes display colour.
+- A wave needs several grid cells per wavelength to move the grid properly. Leave shorter ones to the ripples.
+
 ** LrgGrassField
 :PROPERTIES:
 :CUSTOM_ID: lrggrassfield

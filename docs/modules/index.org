@@ -228,6 +228,7 @@ Screen-space effects pipeline:
 - *[[file:postprocess/effects.org][Effects]]* - Bloom, vignette, color grade, FXAA, film grain, screen shake
 - *[[file:postprocess/accessibility.org][Accessibility]]* - Colorblind simulation and correction
 - *[[file:postprocess/blur.org][LrgBlur]]* - Separable Gaussian blur
+- *[[file:postprocess/depth-of-field.org][LrgDepthOfField]]* - Depth of field of a camera lens, round or bladed
 - *[[file:postprocess/cpu.org][CPU path]]* - The post stack on images in memory (headless and offline renders)
 
 *** [[file:animation/index.org][Animation Module]] - Skeletal Animation

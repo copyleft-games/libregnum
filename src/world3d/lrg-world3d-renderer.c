@@ -62,6 +62,8 @@
 #include "../lighting/lrg-environment-glsl-private.h"
 #include "../lighting/lrg-baked-glsl-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
+#include "../postprocess/effects/lrg-depth-of-field.h"
+#include <gio/gio.h>
 #include <math.h>
 #include <string.h>
 #include <raylib.h>
@@ -183,7 +185,26 @@ typedef struct
 	gint            width;
 	gint            height;
 	gboolean        hdr;
+	gboolean        depth;   /* scene.depth is a texture (depth of field) */
+	gboolean        no_depth;   /* the driver refused one at this size */
 } PostTargets;
+
+/*
+ * The part of a still (lrg_world3d_renderer_capture_still()) a render
+ * draws: the view has the tile's size, the projection is cut out of the
+ * whole picture's and moved by a part of a pixel.
+ */
+typedef struct
+{
+	gboolean          active;
+	gint              width;       /* the whole picture */
+	gint              height;
+	gint              x;           /* the tile's corner, from the top left */
+	gint              y;
+	gfloat            jitter[2];   /* pixels, -0.5 .. 0.5 */
+	gfloat            proj[16];    /* the whole picture's projection */
+	LrgPostProcessor *processor;   /* borrowed: use this one as it is, or NULL */
+} StillTile;
 
 struct _LrgWorld3DRenderer
 {
@@ -251,6 +272,7 @@ struct _LrgWorld3DRenderer
 	gboolean                 gpu;
 	Shader                   cur_shader;
 	gboolean                 white_albedo;
+	gboolean                 depth_pass;    /* drawing depth for the post effects */
 	gfloat                   cur_view[16];
 	LrgMaterial             *cur_mat;       /* the drawn item's LrgMaterial (borrowed), or NULL */
 	GHashTable              *faded;         /* shader ids whose lodFade is not 0 */
@@ -295,6 +317,7 @@ struct _LrgWorld3DRenderer
 	GHashTable              *custom_shaders;    /* abs .rshader path -> LrgShaderAsset, NULL = failed */
 	GHashTable              *lightmap_prims;    /* "prim:params" -> LightmapMesh (0.9.0 M3 uv2 fix) */
 	gfloat                   cur_proj[16];
+	StillTile                still;
 
 	/* Per-pass timing (lrg_world3d_renderer_set_timing()) */
 	gboolean                 timing;
@@ -336,6 +359,7 @@ enum
 {
 	SIGNAL_DRAW_BACKGROUND,
 	SIGNAL_DRAW_OVERLAY,
+	SIGNAL_DRAW_DEPTH,
 	N_SIGNALS
 };
 
@@ -900,6 +924,17 @@ ensure_gl (LrgWorld3DRenderer *self)
 
 	self->has_gl = TRUE;
 	return TRUE;
+}
+
+/* Deletes a renderbuffer (rlgl only does it with its framebuffer). */
+static void
+unload_renderbuffer (guint id)
+{
+	typedef void (*DeleteFn) (gint n, const guint *ids);
+	DeleteFn delete_ids = (DeleteFn) rlGetProcAddress ("glDeleteRenderbuffers");
+
+	if (delete_ids != NULL && id != 0)
+		delete_ids (1, &id);
 }
 
 /* Frees one processor's post images (GPU only with a live context). */
@@ -3105,14 +3140,18 @@ render_shadows (LrgWorld3DRenderer   *self,
 	GrlShader *caster = NULL;
 	Replay     r;
 	gfloat     fwd[3];
+	gfloat     aspect;
 	guint      n, p;
 
 	fwd[0] = v->target[0] - v->position[0];
 	fwd[1] = v->target[1] - v->position[1];
 	fwd[2] = v->target[2] - v->position[2];
 	normalize3 (fwd);
+	/* every tile of a still gets the shadows of the whole picture */
+	aspect = self->still.active ? (gfloat) self->still.width / (gfloat) self->still.height
+	                            : (gfloat) w / (gfloat) MAX (h, 1);
 	n = lrg_shadow_renderer_update (self->shadows, self->lights, v->position, fwd, v->up, v->fovy,
-	                                (gfloat) w / (gfloat) MAX (h, 1), MAX (v->near_plane, 0.01f));
+	                                aspect, MAX (v->near_plane, 0.01f));
 	if (n == 0)
 		return FALSE;
 	if (self->gpu)
@@ -3257,12 +3296,42 @@ render_prepass (LrgWorld3DRenderer   *self,
 	return ok;
 }
 
-/* (Re)creates a processor's scene image at @w x @h (half float first). */
+/* Puts a depth texture in place of @rt's depth renderbuffer, so effects
+ * can sample it.  FALSE (and @rt as it was) when the driver cannot. */
+static gboolean
+attach_depth_texture (RenderTexture2D *rt,
+                      gint             w,
+                      gint             h)
+{
+	guint old = rt->depth.id;
+	guint id = rlLoadTextureDepth (w, h, FALSE);
+
+	if (id == 0)
+		return FALSE;
+	rlTextureParameters (id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
+	rlTextureParameters (id, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
+	rlTextureParameters (id, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
+	rlTextureParameters (id, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+	rlFramebufferAttach (rt->id, id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+	if (!rlFramebufferComplete (rt->id))
+	{
+		rlFramebufferAttach (rt->id, old, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER, 0);
+		rlUnloadTexture (id);
+		return FALSE;
+	}
+	unload_renderbuffer (old);
+	rt->depth.id = id;
+	return TRUE;
+}
+
+/* (Re)creates a processor's scene image at @w x @h (half float first),
+ * with a depth texture when @depth. */
 static PostTargets *
 ensure_post_targets (LrgWorld3DRenderer *self,
                      LrgPostProcessor   *processor,
                      gint                w,
-                     gint                h)
+                     gint                h,
+                     gboolean            depth)
 {
 	PostTargets *t = (PostTargets *) g_object_get_qdata (G_OBJECT (processor), post_targets_quark ());
 
@@ -3273,7 +3342,7 @@ ensure_post_targets (LrgWorld3DRenderer *self,
 		g_object_weak_ref (G_OBJECT (processor), post_owner_gone, self);
 		self->post_owners = g_slist_prepend (self->post_owners, processor);
 	}
-	if (t->scene.id != 0 && t->width == w && t->height == h)
+	if (t->scene.id != 0 && t->width == w && t->height == h && (t->depth || t->no_depth || !depth))
 		return t;
 
 	/* Creating a render texture binds framebuffers: flush first */
@@ -3294,6 +3363,10 @@ ensure_post_targets (LrgWorld3DRenderer *self,
 	t->height = h;
 	if (t->scene.id == 0)
 		return NULL;
+	/* one that has a depth texture keeps it: switching an effect on and
+	 * off does not rebuild the target every time */
+	t->depth = depth && attach_depth_texture (&t->scene, w, h);
+	t->no_depth = depth && !t->depth;
 	SetTextureFilter (t->scene.texture, TEXTURE_FILTER_BILINEAR);
 	SetTextureWrap (t->scene.texture, TEXTURE_WRAP_CLAMP);
 	return t;
@@ -3311,6 +3384,8 @@ frame_post_processor (LrgWorld3DRenderer *self)
 
 	if ((self->flags & LRG_WORLD3D_RENDER_FLAG_POST) == 0)
 		return NULL;
+	if (self->still.active && self->still.processor != NULL)
+		return self->still.processor;
 	if (stack == NULL && self->frame_world != NULL)
 		stack = lrg_world3d_get_post_stack (self->frame_world);
 	if (stack == NULL)
@@ -3333,6 +3408,79 @@ frame_post_processor (LrgWorld3DRenderer *self)
 	return self->post;
 }
 
+/* What the depth pass draws: items that write depth when they can.  The
+ * prepass shader's alpha test keeps glass out and mostly solid blended
+ * surfaces in; of the custom items only those that ask for it. */
+static void
+depth_item (const LrgRenderItem *item,
+            LrgRenderCategory    category,
+            gpointer             user_data)
+{
+	if (item->kind == LRG_RENDER_ITEM_CUSTOM && (item->flags & LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH) == 0)
+		return;
+	/* seen from behind it covers what it did in colour; the solid passes
+	 * leave culling on */
+	if ((item->flags & LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED) != 0)
+	{
+		rlDrawRenderBatchActive ();
+		rlDisableBackfaceCulling ();
+	}
+	replay_item (item, category, user_data);
+	if ((item->flags & LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED) != 0)
+	{
+		rlDrawRenderBatchActive ();
+		rlEnableBackfaceCulling ();
+	}
+	/* a custom draw may have put the colour mask back, and the next item
+	 * must not paint */
+	if (item->kind == LRG_RENDER_ITEM_CUSTOM)
+	{
+		rlDrawRenderBatchActive ();
+		rlColorMask (FALSE, FALSE, FALSE, FALSE);
+		rlEnableDepthMask ();
+	}
+}
+
+/*
+ * Completes the depth of the finished scene for the effects that read it:
+ * the transparent items, which do not write depth when they are drawn,
+ * now do that alone.  The colour stays as it is.  Runs inside the 3D
+ * mode.
+ */
+static void
+render_scene_depth (LrgWorld3DRenderer   *self,
+                    LrgRenderList        *list,
+                    const LrgWorld3DView *v)
+{
+	GrlShader *shader = lrg_depth_prepass_get_shader (self->prepass);
+	Replay     r;
+
+	rlDrawRenderBatchActive ();
+	self->depth_pass = TRUE;
+	self->white_albedo = FALSE;
+	rlColorMask (FALSE, FALSE, FALSE, FALSE);
+	rlEnableDepthTest ();
+	rlEnableDepthMask ();
+	if (shader != NULL)
+	{
+		memset (&r, 0, sizeof r);
+		r.self = self;
+		r.pass = LRG_WORLD3D_RENDER_PASS_PREPASS;
+		r.mask = v->cull_mask;
+		r.casters_only = TRUE;
+		r.lit_shader = *(Shader *) grl_shader_get_handle (shader);
+		r.unlit_shader = r.lit_shader;
+		shader_set_float (r.lit_shader, "alphaCutoff", CUTOUT_ALPHA);
+		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_TRANSPARENT, depth_item, &r);
+		rlDrawRenderBatchActive ();
+		bind_lod_fade (self, r.lit_shader.id, 0.0f);
+	}
+	g_signal_emit (self, signals[SIGNAL_DRAW_DEPTH], 0, v);
+	rlDrawRenderBatchActive ();
+	rlColorMask (TRUE, TRUE, TRUE, TRUE);
+	self->depth_pass = FALSE;
+}
+
 /*
  * The post chain: lrg_post_processor_process() over the scene image, the
  * result copied into the outer target.
@@ -3348,8 +3496,15 @@ apply_post (LrgWorld3DRenderer *self,
 	guint result;
 
 	rlDrawRenderBatchActive ();
+	/* the lens is the whole picture's, also for a tile of it */
+	lrg_post_processor_set_scene_depth (processor, t->depth ? t->scene.depth.id : 0,
+	                                    self->still.active ? self->still.proj : self->cur_proj,
+	                                    (guint) (self->still.active ? self->still.height : h));
 	lrg_post_processor_resize (processor, (guint) w, (guint) h);
-	result = lrg_post_processor_process (processor, t->scene.texture.id, IsWindowReady () ? GetFrameTime () : 0.0f);
+	result = lrg_post_processor_process (processor, t->scene.texture.id,
+	                                     IsWindowReady () && !self->still.active ? GetFrameTime () : 0.0f);
+	/* the texture is this frame's and may be gone at the next */
+	lrg_post_processor_set_scene_depth (processor, 0, NULL, 0);
 
 	enter_target (outer, w, h);
 	rlDisableColorBlend ();
@@ -3537,6 +3692,37 @@ replay_category (LrgWorld3DRenderer   *self,
 	pass_clock_end (self, pass, t0);
 }
 
+/*
+ * The projection of the still's tile: the whole picture's, scaled and
+ * shifted so the tile fills the clip space, plus the sample's part of a
+ * pixel.  The whole picture without a shift gives the same matrix back.
+ */
+static void
+still_projection (LrgWorld3DRenderer   *self,
+                  const LrgWorld3DView *tile,
+                  gfloat               *out)
+{
+	LrgWorld3DView full = *tile;
+	gfloat         low_y = (gfloat) self->still.height - (gfloat) self->still.y - tile->height;
+	gfloat         sx, sy, tx, ty;
+	gint           k;
+
+	full.width = (gfloat) self->still.width;
+	full.height = (gfloat) self->still.height;
+	lrg_world3d_view_get_projection_matrix (&full, self->still.proj);
+	memcpy (out, self->still.proj, 16 * sizeof (gfloat));
+
+	sx = full.width / tile->width;
+	sy = full.height / tile->height;
+	tx = (full.width - 2.0f * (gfloat) self->still.x + 2.0f * self->still.jitter[0]) / tile->width - 1.0f;
+	ty = (full.height - 2.0f * low_y + 2.0f * self->still.jitter[1]) / tile->height - 1.0f;
+	for (k = 0; k < 4; k++)
+	{
+		out[k * 4 + 0] = out[k * 4 + 0] * sx + out[k * 4 + 3] * tx;
+		out[k * 4 + 1] = out[k * 4 + 1] * sy + out[k * 4 + 3] * ty;
+	}
+}
+
 static gboolean
 render_core (LrgWorld3DRenderer   *self,
              LrgRenderList        *list,
@@ -3584,6 +3770,8 @@ render_core (LrgWorld3DRenderer   *self,
 		outer = rlGetActiveFramebuffer ();
 	lrg_world3d_view_get_view_matrix (&v, self->cur_view);
 	lrg_world3d_view_get_projection_matrix (&v, proj_m);
+	if (self->still.active)
+		still_projection (self, &v, proj_m);
 	memcpy (self->cur_proj, proj_m, sizeof proj_m);
 
 	/* --- Lights, environment, decals ------------------------------------ */
@@ -3632,7 +3820,7 @@ render_core (LrgWorld3DRenderer   *self,
 	/* --- Where the scene goes: the post image or the target itself ----- */
 	processor = (self->gpu && !debug_view) ? frame_post_processor (self) : NULL;
 	if (processor != NULL && lrg_post_processor_get_effect_count (processor) > 0)
-		post = ensure_post_targets (self, processor, iw, ih);
+		post = ensure_post_targets (self, processor, iw, ih, lrg_post_processor_wants_depth (processor));
 	else if ((self->flags & LRG_WORLD3D_RENDER_FLAG_POST) && !self->gpu)
 		self->pass_counts[LRG_WORLD3D_RENDER_PASS_POST] = 0;
 	target = (post != NULL) ? post->scene.id : outer;
@@ -3873,6 +4061,9 @@ render_core (LrgWorld3DRenderer   *self,
 			prof_end ("world3d.debug");
 		}
 
+		if (post != NULL && post->depth && lrg_post_processor_wants_depth (processor))
+			render_scene_depth (self, list, &v);
+
 		self->white_albedo = FALSE;
 		self->cur_shader = self->has_lit ? self->lit : self->flat;
 
@@ -3970,6 +4161,425 @@ renderer_replay (LrgFrameCapture *capture,
 	EndTextureMode ();
 	lrg_frame_capture_set_replay_image (capture, self->replay_rt.texture.id, w, h);
 	return TRUE;
+}
+
+/* ==========================================================================
+ * Stills
+ * ========================================================================== */
+
+/* the pixels a tile draws beyond its own on every side, so effects that
+ * look around a pixel (SSAO, screen-space reflections, depth of field)
+ * find the same surroundings on both sides of a seam; a lens that blurs
+ * further gets more (still_margin()) */
+#define STILL_MARGIN   (128)
+/* the largest tile when the caller does not say: some 70 million pixels
+ * with the post chain's half float targets are about 2 GB */
+#define STILL_AUTO     (8192)
+#define STILL_SAMPLES  (256)
+
+/* The van der Corput sequence of @index in @base, 0 .. 1. */
+static gfloat
+still_halton (guint index,
+              guint base)
+{
+	gfloat f = 1.0f, r = 0.0f;
+
+	while (index > 0)
+	{
+		f /= (gfloat) base;
+		r += f * (gfloat) (index % base);
+		index /= base;
+	}
+	return r;
+}
+
+/* The largest texture side the driver takes. */
+static gint
+still_texture_limit (void)
+{
+	typedef void (*GetIntegerFn) (guint pname, gint *data);
+	GetIntegerFn get = (GetIntegerFn) rlGetProcAddress ("glGetIntegerv");
+	gint         limit = 0;
+
+	if (get != NULL)
+		get (0x0D33 /* GL_MAX_TEXTURE_SIZE */, &limit);
+	return limit > 0 ? limit : 4096;
+}
+
+/* An IEEE half as a float (no infinities or NaN: a picture has no use
+ * for them). */
+static gfloat
+still_half (guint16 h)
+{
+	guint  exponent = (h >> 10) & 0x1f;
+	guint  mantissa = h & 0x3ff;
+	gfloat v;
+
+	if (exponent == 31)
+		v = mantissa != 0 ? 0.0f : 65504.0f;
+	else if (exponent == 0)
+		v = ldexpf ((gfloat) mantissa, -24);
+	else
+		v = ldexpf ((gfloat) (mantissa | 0x400), (gint) exponent - 25);
+	return (h & 0x8000) != 0 ? -v : v;
+}
+
+/*
+ * Splits the chain of a tiled still.  A tile cannot run effects that
+ * belong to the whole picture (a vignette, a wide bloom), so those run at
+ * the end on the assembled picture in memory: every effect after the last
+ * one that only exists on the GPU.  @gpu gets what the tiles run, @cpu the
+ * rest (borrowed, in order).
+ */
+static void
+still_split_chain (LrgPostProcessor *processor,
+                   GPtrArray        *gpu,
+                   GPtrArray        *cpu)
+{
+	GList *l, *last = NULL;
+
+	for (l = lrg_post_processor_get_effects (processor); l != NULL; l = l->next)
+		if (lrg_post_effect_is_enabled (LRG_POST_EFFECT (l->data)) && !lrg_post_effect_has_cpu (LRG_POST_EFFECT (l->data)))
+			last = l;
+	for (l = lrg_post_processor_get_effects (processor); l != NULL; l = l->next)
+	{
+		if (lrg_post_effect_is_enabled (LRG_POST_EFFECT (l->data)))
+			g_ptr_array_add (last != NULL ? gpu : cpu, l->data);
+		if (l == last)
+			last = NULL;
+	}
+}
+
+static void
+still_enable (GPtrArray *effects,
+              gboolean   enabled)
+{
+	guint i;
+
+	for (i = 0; i < effects->len; i++)
+		lrg_post_effect_set_enabled (LRG_POST_EFFECT (g_ptr_array_index (effects, i)), enabled);
+}
+
+/* Adds the @w x @h pixels at (@sx, @sy) of a read-back tile (@tw x @th,
+ * bottom row first) times @weight to the picture at (@dx, @dy). */
+static void
+still_add (gfloat        *sum,
+           gint           width,
+           gconstpointer  pixels,
+           gboolean       half,
+           gint           tw,
+           gint           th,
+           gint           sx,
+           gint           sy,
+           gint           dx,
+           gint           dy,
+           gint           w,
+           gint           h,
+           gfloat         weight)
+{
+	gint y, i;
+
+	for (y = 0; y < h; y++)
+	{
+		gsize   from = ((gsize) (th - 1 - sy - y) * tw + sx) * 4;
+		gfloat *to = sum + ((gsize) (dy + y) * width + dx) * 4;
+
+		if (half)
+			for (i = 0; i < w * 4; i++)
+				to[i] += still_half (((const guint16 *) pixels)[from + i]) * weight;
+		else
+			for (i = 0; i < w * 4; i++)
+				to[i] += (gfloat) ((const guint8 *) pixels)[from + i] / 255.0f * weight;
+	}
+}
+
+/* The margin of the tiles that run @effects in a picture @height tall: a
+ * lens reaches as far as its largest blur, plus the texels its half
+ * resolution passes look around. */
+static gint
+still_margin (GPtrArray *effects,
+              gint       height)
+{
+	gint  margin = STILL_MARGIN;
+	guint i;
+
+	for (i = 0; i < effects->len; i++)
+	{
+		LrgPostEffect *effect = (LrgPostEffect *) g_ptr_array_index (effects, i);
+
+		if (LRG_IS_DEPTH_OF_FIELD (effect))
+			margin = MAX (margin, (gint) ceilf (lrg_depth_of_field_get_max_blur (LRG_DEPTH_OF_FIELD (effect)) *
+			                                    (gfloat) height / 1080.0f) + 32);
+	}
+	return margin;
+}
+
+/*
+ * Renders @view of the collected list into @sum (whole picture, RGBA
+ * floats, top row first): every tile and every sample.  Tiles have half
+ * float targets, a single one the RGBA8 of an ordinary render.
+ */
+static gboolean
+still_render (LrgWorld3DRenderer    *self,
+              const LrgWorld3DView  *view,
+              guint                  samples,
+              gint                   tile,
+              gboolean               tiled,
+              gint                   overlap,
+              gfloat                *sum,
+              GError               **error)
+{
+	const gint      format = tiled ? PIXELFORMAT_UNCOMPRESSED_R16G16B16A16 : PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+	const gint      width = self->still.width, height = self->still.height;
+	const gint      margin = tiled ? MIN ((overlap + 15) & ~15, tile / 4) & ~15 : 0;
+	const gint      step = tile - 2 * margin;
+	const gint      tw = MIN (tile, width + 2 * margin), th = MIN (tile, height + 2 * margin);
+	RenderTexture2D rt;
+	LrgWorld3DView  part = *view;
+	gint            x, y;
+	guint           s;
+
+	rlDrawRenderBatchActive ();
+	rt = LoadRenderTextureEx (tw, th, format);
+	if (rt.id == 0 || rt.texture.id == 0 || !rlFramebufferComplete (rt.id))
+	{
+		if (rt.id != 0 || rt.texture.id != 0)
+			UnloadRenderTexture (rt);
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+		             "Could not create a %d x %d render target; try smaller tiles", tw, th);
+		return FALSE;
+	}
+	part.width = (gfloat) tw;
+	part.height = (gfloat) th;
+	for (y = 0; y < height; y += step)
+		for (x = 0; x < width; x += step)
+		{
+			self->still.x = x - margin;
+			self->still.y = y - margin;
+			for (s = 0; s < samples; s++)
+			{
+				void *pixels;
+
+				self->still.jitter[0] = samples > 1 ? still_halton (s + 1, 2) - 0.5f : 0.0f;
+				self->still.jitter[1] = samples > 1 ? still_halton (s + 1, 3) - 0.5f : 0.0f;
+				BeginTextureMode (rt);
+				render_core (self, self->list, &part);
+				EndTextureMode ();
+				pixels = rlReadTexturePixels (rt.texture.id, tw, th, format);
+				if (pixels == NULL)
+				{
+					UnloadRenderTexture (rt);
+					g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Could not read the picture back");
+					return FALSE;
+				}
+				still_add (sum, width, pixels, tiled, tw, th, margin, margin, x, y,
+				           MIN (step, width - x), MIN (step, height - y), 1.0f / (gfloat) samples);
+				RL_FREE (pixels);
+			}
+		}
+	UnloadRenderTexture (rt);
+	return TRUE;
+}
+
+/* The still of the collected list; self->frame_world is set. */
+static GrlImage *
+capture_still (LrgWorld3DRenderer    *self,
+               const LrgWorld3DView  *view,
+               guint                  samples,
+               guint                  tile_size,
+               GError               **error)
+{
+	g_autoptr(GPtrArray) gpu = g_ptr_array_new ();
+	g_autoptr(GPtrArray) cpu = g_ptr_array_new ();
+	g_autofree gfloat   *sum = NULL;
+	LrgFrameCapture     *capture = self->capture;
+	LrgWorld3DView       last_view = self->last_view;
+	gboolean             have_view = self->have_view;
+	LrgPostProcessor    *processor = NULL;
+	GrlColor             black = { 0, 0, 0, 255 };
+	GrlImage            *image;
+	guint8              *bytes;
+	gsize                n_bytes = 0, n, i;
+	gint                 width = (gint) view->width, height = (gint) view->height, tile;
+	gboolean             tiled, ok;
+
+	tile = MIN (still_texture_limit (), tile_size > 0 ? (gint) MIN (tile_size, 65536u) : STILL_AUTO);
+	/* whole blocks of 16, so effects that work on a coarser grid (half
+	 * resolution, tiles of depth of field) have it at the same place in
+	 * every tile */
+	tile = MAX (tile, 64) & ~15;
+	tiled = width > tile || height > tile;
+	n = (gsize) width * (gsize) height;
+	sum = g_try_new0 (gfloat, n * 4);
+	if (sum == NULL)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_NO_SPACE, "No memory for a %d x %d picture", width, height);
+		return NULL;
+	}
+
+	/* the frame debugger and its replay keep the last ordinary frame */
+	self->capture = NULL;
+	memset (&self->still, 0, sizeof self->still);
+	if (tiled)
+	{
+		processor = frame_post_processor (self);
+		if (processor != NULL)
+		{
+			still_split_chain (processor, gpu, cpu);
+			still_enable (cpu, FALSE);
+		}
+	}
+	self->still.active = TRUE;
+	self->still.width = width;
+	self->still.height = height;
+	self->still.processor = processor;
+	ok = still_render (self, view, samples, tile, tiled, still_margin (gpu, height), sum, error);
+	memset (&self->still, 0, sizeof self->still);
+	self->capture = capture;
+	self->last_view = last_view;
+	self->have_view = have_view;
+
+	/* the rest of the chain on the whole picture */
+	if (processor != NULL)
+	{
+		still_enable (cpu, TRUE);
+		still_enable (gpu, FALSE);
+		if (ok && cpu->len > 0)
+			ok = lrg_post_processor_apply_to_buffer (processor, sum, (guint) width, (guint) height, 0.0f, error);
+		still_enable (gpu, TRUE);
+	}
+	if (!ok)
+		return NULL;
+
+	image = grl_image_new_color (width, height, &black);
+	bytes = image != NULL ? grl_image_get_pixels (image, &n_bytes) : NULL;
+	if (bytes == NULL || n_bytes < n * 4)
+	{
+		g_clear_object (&image);
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_NO_SPACE, "No memory for a %d x %d picture", width, height);
+		return NULL;
+	}
+	for (i = 0; i < n * 4; i++)
+		bytes[i] = (guint8) (CLAMP (sum[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+	/* what blending left in the alpha channel means nothing over an
+	 * opaque background */
+	if (self->background.a == 255 && (self->flags & LRG_WORLD3D_RENDER_FLAG_CLEAR) != 0)
+		for (i = 0; i < n; i++)
+			bytes[i * 4 + 3] = 255;
+	return image;
+}
+
+/* Checks what both still functions take. */
+static gboolean
+still_check (LrgWorld3DRenderer  *self,
+             gdouble              width,
+             gdouble              height,
+             GError             **error)
+{
+	if (!(width >= 1.0) || !(height >= 1.0) || width > 65536.0 || height > 65536.0)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+		             "A still of %g x %g pixels: 1 .. 65536 a side", width, height);
+		return FALSE;
+	}
+	/* an image counts its bytes in a signed 32-bit number */
+	if (width * height > (gdouble) (G_MAXINT / 4))
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+		             "A still of %g x %g pixels: at most %d pixels fit an image", width, height, G_MAXINT / 4);
+		return FALSE;
+	}
+	if (self->headless || !ensure_gl (self))
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_INITIALIZED, "A still needs a window (it may be hidden)");
+		return FALSE;
+	}
+	if (self->in_render)
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_BUSY, "A still cannot be taken while a frame renders");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+GrlImage *
+lrg_world3d_renderer_capture_still (LrgWorld3DRenderer  *self,
+                                    LrgWorld3D          *world,
+                                    LrgCamera3D         *camera,
+                                    guint                width,
+                                    guint                height,
+                                    guint                samples,
+                                    guint                tile_size,
+                                    GError             **error)
+{
+	LrgWorld3DView  view;
+	GrlImage       *image;
+
+	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), NULL);
+	g_return_val_if_fail (LRG_IS_WORLD3D (world), NULL);
+	g_return_val_if_fail (camera == NULL || LRG_IS_CAMERA3D (camera), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	if (!still_check (self, width, height, error))
+		return NULL;
+	if (camera == NULL)
+	{
+		LrgCamera *active = lrg_world3d_get_active_camera (world);
+
+		if (active == NULL || !LRG_IS_CAMERA3D (active))
+		{
+			g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "The world has no active 3D camera");
+			return NULL;
+		}
+		camera = LRG_CAMERA3D (active);
+	}
+	lrg_world3d_view_init_from_camera (&view, camera, (gfloat) width, (gfloat) height);
+	image = lrg_world3d_renderer_capture_still_view (self, world, &view, samples, tile_size, error);
+	return image;
+}
+
+GrlImage *
+lrg_world3d_renderer_capture_still_view (LrgWorld3DRenderer    *self,
+                                         LrgWorld3D            *world,
+                                         const LrgWorld3DView  *view,
+                                         guint                  samples,
+                                         guint                  tile_size,
+                                         GError               **error)
+{
+	g_autoptr(LrgCamera3D)  camera = NULL;
+	g_autoptr(GrlVector3)   up = NULL;
+	LrgWorld3DView          v;
+	GrlImage               *image;
+	gboolean                culling;
+
+	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), NULL);
+	g_return_val_if_fail (LRG_IS_WORLD3D (world), NULL);
+	g_return_val_if_fail (view != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	if (!still_check (self, view->width, view->height, error))
+		return NULL;
+	v = *view;
+	v.width = floorf (v.width);
+	v.height = floorf (v.height);
+
+	/* collected through a camera at the view's eye (levels of detail,
+	 * foliage and water look at it), without its frustum, which has the
+	 * aspect of the window and not the picture's */
+	camera = lrg_camera3d_new ();
+	up = grl_vector3_new (v.up[0], v.up[1], v.up[2]);
+	lrg_camera3d_set_position_xyz (camera, v.position[0], v.position[1], v.position[2]);
+	lrg_camera3d_set_target_xyz (camera, v.target[0], v.target[1], v.target[2]);
+	lrg_camera3d_set_up (camera, up);
+	lrg_camera_set_cull_mask (LRG_CAMERA (camera), v.cull_mask);
+	culling = lrg_world3d_get_frustum_culling (world);
+	lrg_world3d_set_frustum_culling (world, FALSE);
+	lrg_world3d_collect_render (world, LRG_CAMERA (camera), self->list);
+	lrg_world3d_set_frustum_culling (world, culling);
+	self->frame_world = world;
+	image = capture_still (self, &v, CLAMP (samples, 1u, (guint) STILL_SAMPLES), tile_size, error);
+	self->frame_world = NULL;
+	return image;
 }
 
 /* ==========================================================================
@@ -4397,6 +5007,22 @@ lrg_world3d_renderer_class_init (LrgWorld3DRendererClass *klass)
 	 */
 	signals[SIGNAL_DRAW_OVERLAY] =
 		g_signal_new ("draw-overlay", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		              G_TYPE_NONE, 1, LRG_TYPE_WORLD3D_VIEW | G_SIGNAL_TYPE_STATIC_SCOPE);
+
+	/**
+	 * LrgWorld3DRenderer::draw-depth:
+	 * @self: the renderer
+	 * @view: (type LrgWorld3DView): the view being drawn
+	 *
+	 * Emitted at the end of the 3D pass when an effect of the post chain
+	 * reads the frame's depth (#LrgDepthOfField): colour writes are off
+	 * and depth writes on.  Handlers draw again what they drew in
+	 * #LrgWorld3DRenderer::draw-overlay without writing depth and that the
+	 * effect should take for a surface, for example with
+	 * lrg_water_surface_draw_depth().  GPU renders only.
+	 */
+	signals[SIGNAL_DRAW_DEPTH] =
+		g_signal_new ("draw-depth", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 		              G_TYPE_NONE, 1, LRG_TYPE_WORLD3D_VIEW | G_SIGNAL_TYPE_STATIC_SCOPE);
 }
 
@@ -5344,6 +5970,13 @@ lrg_world3d_renderer_set_frame_capture (LrgWorld3DRenderer *self,
 	g_set_object (&self->capture, capture);
 	if (self->capture != NULL)
 		lrg_frame_capture_set_replay_func (self->capture, renderer_replay, self);
+}
+
+gboolean
+lrg_world3d_renderer_is_depth_pass (LrgWorld3DRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_WORLD3D_RENDERER (self), FALSE);
+	return self->depth_pass;
 }
 
 LrgFrameCapture *

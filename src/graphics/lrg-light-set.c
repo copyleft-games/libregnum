@@ -275,7 +275,10 @@ static const gchar light_vs[] =
  * 4. the model: lrg_to_linear / lrg_to_display (sRGB as gamma 2.2),
  *    lrg_brdf_direct (GGX D, Smith-Schlick G with Karis' k, Schlick F,
  *    Lambert diffuse; pi folded in so a white light on a white surface
- *    facing it is 1), lrg_light_one (one point or spot light with its
+ *    facing it is 1), lrg_thin_face and lrg_thin_direct (a translucent
+ *    sheet, lrgTranslucency.w > 0: the side the camera sees, the reflected
+ *    share plus a wrapped lobe of the light from behind; nothing of it
+ *    runs at 0), lrg_light_one (one point or spot light with its
  *    window falloff, cone, layers and shadows), lrg_light_pbr_ex /
  *    lrg_light_pbr (sun + lights + indirect + light limit, linear
  *    radiance), lrg_surface (material sampling), lrg_light_shade
@@ -327,6 +330,7 @@ static const gchar light_vs[] =
     "uniform float heightScale;\n" \
     "uniform ivec2 drawLayers;\n" \
     "uniform int outputLinear;\n" \
+    "uniform vec4 lrgTranslucency;\n" \
     LRG_FOG_GLSL \
     LRG_SHADOW_GLSL \
     LRG_LIGHT_AIR_GLSL \
@@ -370,6 +374,19 @@ static const gchar light_vs[] =
     "    return (kd * albedo + spec * LRG_PI) * nl;\n" \
     "}\n" \
     "vec3 gLrgIrradiance = vec3(0.0);\n" \
+    "void lrg_thin_face(vec3 p, vec3 v, inout vec3 ng, inout vec3 n) {\n" \
+    "    vec3 f = cross(dFdx(p), dFdy(p));\n" \
+    "    if (dot(f, v) * dot(f, ng) < 0.0) { ng = -ng; n = -n; }\n" \
+    "}\n" \
+    "vec3 lrg_thin_direct(vec3 n, vec3 v, vec3 l, vec3 albedo, float metal, float rough, vec3 rad) {\n" \
+    "    const float wrap = 0.25;\n" \
+    "    float t = lrgTranslucency.w * (1.0 - metal);\n" \
+    "    float nl = dot(n, l);\n" \
+    "    float back = max(wrap - nl, 0.0) / ((1.0 + wrap) * (1.0 + wrap));\n" \
+    "    gLrgIrradiance += rad * (max(nl, 0.0) * (1.0 - t) + back * t);\n" \
+    "    return lrg_brdf_direct(n, v, l, albedo * (1.0 - t), metal, rough) * rad\n" \
+    "           + albedo * lrg_to_linear(lrgTranslucency.rgb) * rad * (0.96 * back * t);\n" \
+    "}\n" \
     "vec3 lrg_light_one(vec3 p, vec3 ng, vec3 n, vec3 v, vec3 albedo, float metal, float rough,\n" \
     "                   vec3 lp, float r, vec3 c, int pslot, vec4 spot, vec4 extra) {\n" \
     "    if (!lrg_layers_hit(extra)) return vec3(0.0);\n" \
@@ -385,23 +402,31 @@ static const gchar light_vs[] =
     "    float fd = k * k;\n" \
     "    if (spot.w > -1.5) fd *= lrg_spot_cone(-l, spot, extra.x);\n" \
     "    float nl = max(dot(n, l), 0.0);\n" \
-    "    if (fd <= 0.0 || nl <= 0.0) return vec3(0.0);\n" \
+    "    if (fd <= 0.0 || (nl <= 0.0 && lrgTranslucency.w <= 0.0)) return vec3(0.0);\n" \
+    "    if (lrgTranslucency.w > 0.0 && dot(ng, l) < 0.0) ng = -ng;\n" \
     "    float sh = 1.0;\n" \
     "    if (pslot >= 0) sh = lrg_point_shadow(pslot, p, ng);\n" \
     "    int sslot = int(floor(extra.y + 0.5));\n" \
     "    if (sslot >= 0) sh *= lrg_spot_shadow(sslot, p, ng);\n" \
     "    vec3 rad = lrg_to_linear(c * fd) * sh;\n" \
+    "    if (lrgTranslucency.w > 0.0) return lrg_thin_direct(n, v, l, albedo, metal, rough, rad);\n" \
     "    gLrgIrradiance += rad * nl;\n" \
     "    return lrg_brdf_direct(n, v, l, albedo, metal, rough) * rad;\n" \
     "}\n" \
     "vec3 lrg_light_pbr_ex(vec3 p, vec3 ng, vec3 n, vec3 v, vec4 albedo, float metal, float rough, float ao) {\n" \
     "    vec3 alb = albedo.rgb;\n" \
     "    vec3 rad = vec3(0.0);\n" \
+    "    float thin = lrgTranslucency.w * (1.0 - metal);\n" \
+    "    vec3 thinTint = lrg_to_linear(lrgTranslucency.rgb);\n" \
     "    gLrgIrradiance = vec3(0.0);\n" \
+    "    if (lrgTranslucency.w > 0.0) lrg_thin_face(p, v, ng, n);\n" \
     "    if (dot(sunColor, sunColor) > 0.0 && !(lrgBakedSun != 0 && lrg_baked_lightmapped())) {\n" \
     "        vec3 l = -sunDirection;\n" \
     "        float nl = max(dot(n, l), 0.0);\n" \
-    "        if (nl > 0.0 || dot(ng, l) > 0.0) {\n" \
+    "        if (lrgTranslucency.w > 0.0) {\n" \
+    "            vec3 sr = lrg_to_linear(sunColor) * lrg_sun_shadow(p, dot(ng, l) < 0.0 ? -ng : ng);\n" \
+    "            rad += lrg_thin_direct(n, v, l, alb, metal, rough, sr);\n" \
+    "        } else if (nl > 0.0 || dot(ng, l) > 0.0) {\n" \
     "            vec3 sr = lrg_to_linear(sunColor) * lrg_sun_shadow(p, ng);\n" \
     "            gLrgIrradiance += sr * nl;\n" \
     "            rad += lrg_brdf_direct(n, v, l, alb, metal, rough) * sr;\n" \
@@ -447,14 +472,20 @@ static const gchar light_vs[] =
     "        vec3 irr = lrg_baked_active() ? lrg_baked_diffuse(p, n) : lrg_env_diffuse(n);\n" \
     "        gLrgIrradiance += irr * occ;\n" \
     "        ind = kd * alb * irr + lrg_env_specular(n, v, rough) * (F0 * brdf.x + brdf.y);\n" \
+    "        if (thin > 0.0) {\n" \
+    "            vec3 thru = lrg_baked_active() ? lrg_baked_diffuse(p, -n) : lrg_env_diffuse(-n);\n" \
+    "            ind += kd * alb * thin * (thru * thinTint - irr);\n" \
+    "        }\n" \
     "    } else if (lrg_baked_active()) {\n" \
     "        vec3 irr = lrg_baked_diffuse(p, n);\n" \
     "        gLrgIrradiance += irr * occ;\n" \
     "        ind = irr * alb;\n" \
+    "        if (thin > 0.0) ind += alb * thin * (lrg_baked_diffuse(p, -n) * thinTint - irr);\n" \
     "    } else {\n" \
     "        vec3 amb = lrg_to_linear(ambientColor);\n" \
     "        gLrgIrradiance += amb * occ;\n" \
     "        ind = amb * alb;\n" \
+    "        if (thin > 0.0) ind *= 1.0 - thin + thin * thinTint;\n" \
     "    }\n" \
     "    rad += ind * occ;\n" \
     "    if (lightLimit > 0.0) {\n" \

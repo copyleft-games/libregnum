@@ -1021,7 +1021,7 @@ Since 0.9.0. The =material.*= and =shadergraph.*= methods are registered when th
 | =material.open= | =path= | ={path, panel}= |
 | =material.create= | =path=, =parent?= (reference), =shading_model?= (=lit unlit custom=) | ={path}=; an existing file is =failed= |
 | =material.create_variant= | =path=, =dest?= | ={path}= of the new instance (=<stem>_variant.rmat= by default) |
-| =material.get= | =path= | effective values ={path, name, parent, shading_model, shader, base_color, metallic, roughness, occlusion_strength, normal_scale, emission_color, emission_strength, alpha_cutoff, height_scale, blend_mode, cull_mode, depth_test, depth_write, double_sided, render_queue, textures: {slot: ref}, uniforms: {name: value}, overrides: [key]}= |
+| =material.get= | =path= | effective values ={path, name, parent, shading_model, shader, base_color, metallic, roughness, occlusion_strength, normal_scale, emission_color, emission_strength, alpha_cutoff, height_scale, translucency, translucency_color, blend_mode, cull_mode, depth_test, depth_write, double_sided, render_queue, textures: {slot: ref}, uniforms: {name: value}, overrides: [key]}= |
 | =material.set= | =path=, =key= (dotted =.rmat= key, e.g. =metallic=, =base_color=, =textures.albedo=, =render_state.blend= or =blend=, =uniforms.tint=), =value= (JSON; written as YAML, numbers short) | ={path, key, dirty}= |
 | =material.revert= | =path=, =key= | ={path, key, reverted}=; the key is removed (an instance inherits it again) |
 | =material.save= | =path= | ={path}= |

@@ -53,6 +53,7 @@ It took one of the class's reserved pointers (=_reserved[8]= became =_reserved[7
 | =LrgBlur= | yes | The same separable Gaussian kernel ([[file:blur.org][blur.org]]) |
 | =LrgScreenShake= | no | Moves the picture by a per-frame trauma state; meaningless for a still |
 | =LrgHeatHaze= | no | Animated screen-space distortion; left to the GPU |
+| =LrgDepthOfField= | no | Needs the depth of the picture; =LrgPhotoDof= blurs an image with distances |
 
 ** Quick start
 :PROPERTIES:
