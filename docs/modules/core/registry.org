@@ -161,6 +161,7 @@ Names are kebab-case: the type's C prefix without =lrg_= (=lrg_point_light2d= be
 |                        | focus-rig                   | LrgFocusRig                   |
 |                        | dolly-zoom-rig              | LrgDollyZoomRig               |
 |                        | handheld-rig                | LrgHandheldRig                |
+|                        | cutscene                    | LrgCutsceneComponent          |
 |                        | rigid-body3d                | LrgRigidBodyComponent         |
 |                        | collider3d                  | LrgColliderComponent3D        |
 |                        | joint3d                     | LrgJointComponent             |

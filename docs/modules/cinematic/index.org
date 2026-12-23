@@ -33,6 +33,7 @@ camera entity: LrgPhysicalCamera ----+        look, letterbox          GIF, vide
 | =LrgFrameRenderer= | =cinematic/lrg-frame-renderer.h= | Interface: draws one sample of one frame |
 | =LrgWorld3DFrameRenderer= | =cinematic/lrg-world3d-frame-renderer.h= | That interface over =LrgWorld3DRenderer= |
 | =LrgCinematicRenderer= | =cinematic/lrg-cinematic-renderer.h= | Plays the sequence and makes the film |
+| [[file:cutscene.org][LrgCutsceneDirector]], =LrgCutscene=, =LrgCutsceneComponent= | =cinematic/lrg-cutscene-director.h= | Plays the sequence live, in a running game |
 
 The example [[file:../../examples/cinematic-render.org][cinematic-render]] is a command line tool around all of it.
 
@@ -227,6 +228,8 @@ A camera cut track cuts between cameras. Where two of its sections /overlap/, a 
 #+end_src
 
 =LrgSequencePlayer= itself still cuts to the later section at 3.5, as it always did. =LrgCinematicRenderer= blends (its =camera-blends= property turns that off), reading =lrg_sequence_player_get_camera_blend()=. A game can do the same with its own camera:
+
+In a running game [[file:cutscene.org][LrgCutsceneDirector]] shows the same blends, and those from and to the gameplay camera; the code below is for a game that uses a bare player.
 
 #+begin_src c
 static void

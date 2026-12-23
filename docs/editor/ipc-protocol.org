@@ -1868,7 +1868,7 @@ Since 0.9.0. Registered by the Sequencer panel ([[file:sequencer.org][Sequencer]
 | =sequence.add_section= | =path?=, =track= (camera cut, audio, event, animation or sub-sequence), =start=, =name= (camera: a node name / GUID becomes its GUID and a binding; sound; event name; clip; sequence name or path), =duration?=, =payload?= (events), =offset?=, =rate?=, =loop?=, =weight?= or =volume?= | ={index}= |
 | =sequence.remove= | =path?=, =track= alone (the track), or =track= + =section= (index), or =track= + =channel?= + =key= / =at= (a key), or =track= + =channel= (that channel's curve), or =binding= alone (a binding) | ={removed}= |
 | =sequence.bind= | =path?=, =node= (GUID, name path or override name), =name?= (display name), =track?= (also rebinds that track) | ={guid, name}= |
-| =sequence.play= | =path?=, =playing?= (default true; false pauses), =stop?= (true: stop, rewind and restore the level), =mode?= (=once loop ping-pong=, the preview mode), =pilot?= | ={time, frame, playing, mode, camera, events}= |
+| =sequence.play= | =path?=, =playing?= (default true; false pauses), =stop?= (true: stop, rewind and restore the level), =mode?= (=once loop ping-pong=, the preview mode), =pilot?=. While play mode runs a 3D level: the sequence plays live in it, as a cutscene | ={time, frame, playing, live, mode, camera, events}= |
 | =sequence.scrub= | =path?=, =time= or =frame= | ={time, frame, playing, mode, camera (binding of the cut at the playhead, or null), events: [{name, payload, time, reverse}]}= (events crossed; the level's bound nodes are posed; sounds stay silent) |
 | =sequence.save= | =path?=, =save_as?= | ={path}= |
 | =sequence.undo= | =redo?= (true redoes) | ={ok, dirty}= |

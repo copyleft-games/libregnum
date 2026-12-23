@@ -1219,6 +1219,21 @@ test_poses (void)
 	lrg_animator_component3d_set_skeleton (anim, sk);
 	lrg_world3d_step (g.world, DT);
 	g_assert_cmpfloat_with_epsilon (arm_height (sk), 1.0f, EPS);
+	/* a pose from elsewhere reaches the palette without the graph */
+	{
+		LrgBonePose   pose = *lrg_bone_get_local_pose (lrg_skeleton_get_bone (sk, 1));
+		const gfloat *palette;
+		guint         n = 0;
+
+		pose.position_y = 9.0f;
+		lrg_skeleton_set_pose (sk, 1, &pose);
+		lrg_skeleton_calculate_world_poses (sk);
+		g_assert_true (lrg_animator_component3d_refresh_palette (anim));
+		palette = lrg_animator_component3d_get_palette (anim, &n);
+		g_assert_cmpuint (n, ==, 2);
+		g_assert_cmpfloat_with_epsilon (palette[16 + 13], 8.0f, EPS);   /* 8 above the bind pose */
+		lrg_world3d_step (g.world, DT);
+	}
 
 	track = add_track (lrg_cutscene_get_sequence (c), LRG_SEQUENCE_TRACK_ANIMATION, "actor-1");
 	lrg_sequence_track_add_clip (track, 0.0f, 0.0f, "act", 0.0f, 1.0f, TRUE, 1.0f);
@@ -1278,6 +1293,19 @@ test_clips (void)
 	g_assert_cmpint (state->previous_clip, ==, -1);
 	before = state->time;
 	g_assert_cmpfloat (before, >, 0.2);
+
+	/* any moment can be shown */
+	{
+		LrgModelAnimState moment;
+
+		lrg_model_anim_state_reset (&moment);
+		moment.clip = 1;
+		moment.time = 1.5;
+		lrg_skinned_model_component_set_state (model, &moment);
+		g_assert_cmpint (lrg_skinned_model_component_get_state (model)->clip, ==, 1);
+		g_assert_cmpfloat (lrg_skinned_model_component_get_state (model)->time, ==, 1.5);
+		g_assert_cmpstr (lrg_skinned_model_component_get_clip (model), ==, "Idle");
+	}
 	game_teardown (&g);
 }
 

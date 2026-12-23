@@ -359,6 +359,7 @@ Plain struct (no GType). Fields: =kind=, =flags=, =layer=, =primitive=, =params[
 | =lrg_world3d_get_fixed_alpha()=                            | [0, 1)                                              |
 | =lrg_world3d_get_time()= / =lrg_world3d_get_fixed_time()=  | seconds (double)                                    |
 | =lrg_world3d_get_paused()= / =lrg_world3d_set_paused()=    |                                                     |
+| =lrg_world3d_get_time_scale()= / =lrg_world3d_set_time_scale()= | speed of =lrg_world3d_step()=, 1 normal, 0 stands still |
 | =lrg_world3d_collect_render (world, camera, list)=         | camera nullable                                     |
 | =lrg_world3d_get_frustum_culling()= / =lrg_world3d_set_frustum_culling()= | default on                           |
 | =lrg_world3d_query_box (world, box)=                       | transfer container                                  |

@@ -26,8 +26,8 @@
 #include <rlgl.h>
 #include <math.h>
 
-#define WINDOW_W (1280)
-#define WINDOW_H (720)
+#define WINDOW_W (1920)
+#define WINDOW_H (1080)
 
 static const gchar *license_text =
 	"cutscene-demo - a cutscene in a running game\n"

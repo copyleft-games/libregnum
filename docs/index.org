@@ -170,6 +170,7 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/editor-custom-panel.org][Editor Custom Panel]]* - Embedding lrgeditor: a custom dock panel (level stats), a custom action with a shortcut and a Tools menu entry, through the 0.8.1 embedding API
 - *[[file:examples/level-3d-runtime.org][Level 3D Runtime]]* - A standalone game playing an lrgeditor level with LrgWorld3D and LrgWorld3DRenderer
 - *[[file:examples/cinematic-render.org][Cinematic Render]]* - A command line tool that films a =.rseq= in a =.rlevel= to images, GIF or video: rigs, focus pulls, camera blends, a dolly zoom, motion blur
+- *[[file:examples/cutscene-demo.org][Cutscene Demo]]* - A street in which a taxi arrives in a live cutscene while traffic, physics and passers-by go on: roles, walking to a mark, camera blends, subtitles, a choice
 - *[[file:examples/pbr-showcase.org][PBR Showcase]]* - Every 0.9.0 rendering feature in one level: environment/IBL, .rmat materials, spot/point shadows, decal, reflection probe, LOD, .rpost, with toggles
 - *[[file:examples/reel-captions-demo.org][Reel Captions Demo]]* - A 720p title sequence with translucent caption bands, glass and haze, anchored titles, a dissolve and an iris, rendered on every core and exported to H.264 with whatever encoder ffmpeg can run
 - *[[file:examples/skeleton2d-talking-head.org][Skeleton2D Talking Head]]* - A 2D character built in code lip-syncs a phoneme alignment, blinks, breathes and changes mood, rendered headless on the CPU to PNG frames and an MP4
@@ -287,6 +288,7 @@ User shaders are =.rshader= assets ([[file:modules/graphics/shader-asset.org][Lr
 - [[file:guides/terrain.org][Terrain]] - .rterrain sculpt/paint/holes, foliage scattering, .rwater lakes and rivers (0.9.0)
 - [[file:guides/destruction.org][Destructible environments]] - A breakable crate, an anchored wall, a collapsing building, craters, dents, a 2D fortress, voxel demolition, destruction over the network, budgets (0.16.0); [[file:guides/destruction-recipes.org][recipes]]
 - [[file:guides/voxel-game.org][Making a voxel game]] - Blocks, streamed worlds, light, a player that digs and builds, rigged voxel characters, saves, explosions, the editor (0.15.0)
+- [[file:guides/cutscenes.org][Cutscenes in a running game]] - Playing sequences live: camera blends, roles, handing actors back, skipping, choices, subtitles, triggers, save games, networked games (0.34)
 - [[file:guides/migration-0-8-to-0-9.org][Migrating from 0.8 to 0.9]] - The runtime level module (=src/level/=), include paths, shared 3D math, and the 0.9.0 additions
 - [[file:CHANGELOG.org][Changelog]] - Release notes
 - [[file:guides/editor-migration-0-8-1.org][Editor 0.8.1 Migration]] - Embeddings, settings, prefab instances and assets from the 0.8.0 editor

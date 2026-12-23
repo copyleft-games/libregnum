@@ -115,7 +115,7 @@ capture, data-driven YAML authoring, and a command-line tool.
 :PROPERTIES:
 :CUSTOM_ID: cinematic-module
 :END:
-=LrgPhysicalCamera= (sensor, lens, shutter, exposure), camera rigs (dolly, crane, orbit, framing, focus, dolly zoom, handheld) and =LrgCinematicRenderer=: a sequence in a 3D world to image sequences, GIF or video with motion blur, depth of field and sound, through any =LrgFrameRenderer=.
+=LrgPhysicalCamera= (sensor, lens, shutter, exposure), camera rigs (dolly, crane, orbit, framing, focus, dolly zoom, handheld) and =LrgCinematicRenderer=: a sequence in a 3D world to image sequences, GIF or video with motion blur, depth of field and sound, through any =LrgFrameRenderer=. [[file:cinematic/cutscene.org][LrgCutsceneDirector]] plays the same sequences live in a running game.
 
 *** [[file:level/index.org][Runtime Level Module]] - Loading and Playing Levels and Prefabs
 :PROPERTIES:

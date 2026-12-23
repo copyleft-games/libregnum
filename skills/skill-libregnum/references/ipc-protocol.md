@@ -83,7 +83,7 @@ path = .rseq (abs or project relative; opened when not the open one; omitted = o
 - sequence.set {path?, name?, length?, fps?, play_mode?}; sequence.add_track {kind, name?, binding?, bone?, component?, property?} -> {index}
 - sequence.add_key {track, channel?, time, value?, tangent?, slope? | in?/out?} -> {index}; sequence.set_key {track, channel?, key | at, time?, value?, tangent?, slope?/in?/out?} -> {index}
 - sequence.add_section {track, start, name, duration?, payload?, offset?, rate?, loop?, weight?/volume?} -> {index}; sequence.remove {track [+ section | + channel? + key/at | + channel] | binding} -> {removed}; sequence.bind {node, name?, track?} -> {guid, name}
-- sequence.play {playing?=true, stop?, mode?: once|loop|ping-pong, pilot?} -> {time, frame, playing, mode, camera, events}; sequence.scrub {time | frame} -> {time, frame, playing, mode, camera, events:[{name,payload,time,reverse}]}
+- sequence.play {playing?=true, stop?, mode?: once|loop|ping-pong, pilot?} -> {time, frame, playing, live, mode, camera, events} (live: in play mode it is a cutscene in the running game); sequence.scrub {time | frame} -> {time, frame, playing, mode, camera, events:[{name,payload,time,reverse}]}
 - sequence.save {path?, save_as?} -> {path}; sequence.undo {redo?} -> {ok, dirty}; sequence.from_timeline {timeline, path, fps?} -> {path}
 - timeline.tangent {name?, node, time, channel?, tangent: eased|auto|user|broken|linear|constant, slope? | in?/out?} -> {changed} (level undo step)
 

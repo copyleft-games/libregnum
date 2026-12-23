@@ -423,6 +423,7 @@ void game_update(void)
 - =lrg_input_map_is_released(LrgInputMap *self, const gchar *action_name)=
 - =lrg_input_map_get_value(LrgInputMap *self, const gchar *action_name)=
 - =lrg_input_map_get_axis(LrgInputMap *self, const gchar *action_name)= - the signed analog axis value (see =lrg_input_action_get_axis()=), 0.0 for an unknown action
+- =lrg_input_map_get_enabled()=, =lrg_input_map_set_enabled()= (property =enabled=) - off, every action reads as untouched
 
 *** Serialization
 :PROPERTIES:

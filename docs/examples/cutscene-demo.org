@@ -1,0 +1,42 @@
+#+title: Cutscene Demo Example
+#+description: Walkthrough of examples/cutscene-demo.c, a small street in which a taxi arrives in a live cutscene while traffic, physics and passers-by go on
+#+authors: Ben Doty
+#+categories: libregnum examples cinematic cutscene
+#+created: 2026-12-23T09:00:00-05:00
+#+version: 1.0
+
+* Cutscene Demo Example
+:PROPERTIES:
+:CUSTOM_ID: cutscene-demo
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Examples > Cutscene Demo
+#+end_quote
+
+=examples/cutscene-demo.c= is an ordinary game loop: you walk about, cars pass, balls fall on crates. Press =C= anywhere. Your character walks to the kerb, a passer-by makes room, the camera leaves you, and your taxi comes. Answer the driver and you have your controls back. The guide [[file:../guides/cutscenes.org][Cutscenes in a running game]] explains the parts.
+
+[[file:images/cutscene-demo.png]]
+
+The four pictures are the game before, the character walking to its mark, the arriving taxi and the choice.
+
+The cutscene is data: =examples/data/cutscene/arrival.rcutscene= (roles, blends, bars, the choice), =arrival.rseq= (the shots) and =arrival-leave.rseq= (the branch for "I'd rather walk"). The cameras are in no level; the director makes them. The taxi and the player are the game's own entities, given as the roles =vehicle= and =player=.
+
+** Running
+:PROPERTIES:
+:CUSTOM_ID: cutscene-demo-run
+:END:
+#+begin_src sh
+make -C examples
+cd examples
+./build/release/examples/cutscene-demo
+./build/release/examples/cutscene-demo --shots /tmp/shots --every 60          # by itself, to pictures
+./build/release/examples/cutscene-demo --shots /tmp/shots --leave
+#+end_src
+
+| Key | |
+|-----+-|
+| =W A S D=, arrows | walk, look |
+| =C= | the cutscene |
+| =1=, =2= | answer |
+| =Space= | skip |
+| =P= | pause the cutscene, not the street |
