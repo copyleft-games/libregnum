@@ -67,7 +67,7 @@ main (void)
 | =OVERCAST= | a closed grey sheet, no sun | 10 |
 | =SUNSET= | broken heaps and streaks | when the sun is 4 degrees high |
 
-The colours are not painted. Sunlight is scattered once by air, haze and ozone, with an estimate for the light scattered more often, so noon, evening and dusk follow from the height of the sun. After dusk stars come out, and the windows and street lamps of the city are what is left. Clouds are marched through a layer of noise 1.4 to 2.5 km up and shade themselves. They never cover the sun, because the light would then not match the picture.
+The colours are not painted. Sunlight is scattered once by air, haze and ozone, with an estimate for the light scattered more often, so noon, evening and dusk follow from the height of the sun. After dusk stars come out, and the windows and street lamps of the city are what is left. Clouds are marched through a layer of noise 1.4 to 2.5 km up and shade themselves. They wear thin around the sun and never cover it, because the light would then not match the picture.
 
 ** Scenery
 :PROPERTIES:
@@ -134,6 +134,7 @@ Each setting is also a property.
 - It is a picture at infinity: nothing in it moves, casts a shadow into the scene or shifts when the camera does. Put real geometry where the viewer comes close.
 - The engine's directional light is an 8-bit colour, so a sun brighter than 1 (a positive =exposure=) is clipped by the real-time renderer.
 - There is no moon.
+- The sky is worked out again after a setting changes, some tens of milliseconds, on the first call that asks for the colour of the sun or for the image. That is too slow to move the sun every frame.
 - A panorama 1024 wide takes one to two seconds of a desktop's processors, 4096 wide ten to twenty. Keep it with =lrg_hdr_image_save_to_file()= when a game needs it.
 
 ** See also

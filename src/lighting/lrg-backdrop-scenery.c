@@ -648,9 +648,9 @@ mountain_height (const LrgBdScene *scene,
 		z = x * 0.6f + z * 0.8f;
 		x = n;
 		freq *= 2.03f;
-		amp *= 0.47f;
+		amp *= 0.4f;
 	}
-	return MAX (0.0f, rise * massif * (2300.0f + 3300.0f * sum));
+	return MAX (0.0f, rise * massif * (2350.0f + 2700.0f * sum));
 }
 
 static LrgBdLayer
@@ -724,7 +724,7 @@ mountains (const LrgBdScene *scene,
 	 * too steep to hold it */
 	wood = bd_smooth (0.35f, 0.62f, n.y + 0.25f * rock) * bd_smooth (1350.0f, 850.0f, p.y + 350.0f * rock);
 	c = bd_mix (c, bd_mix (bd_hex (0x2f4423), bd_hex (0x6f7d3c), bd_smooth (0.05f, 0.4f, rock + 0.2f)), wood);
-	snow = bd_smooth (1500.0f, 2150.0f, p.y + 600.0f * rock) * bd_smooth (0.38f, 0.6f, n.y + 0.2f * rock);
+	snow = bd_smooth (1150.0f, 1750.0f, p.y + 600.0f * rock) * bd_smooth (0.3f, 0.5f, n.y + 0.25f * rock);
 	c = bd_mix (c, bd_vec (0.86f, 0.89f, 0.94f), snow);
 	c = shade (scene->sky, c, n, visible, 0.9f);
 	return solid (hazed (scene->sky, c, dir, t));

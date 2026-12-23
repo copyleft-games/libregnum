@@ -64,6 +64,20 @@ lrg_backdrop_scenery_get_type (void)
 	return (GType) type_id;
 }
 
+/* everything the sky depends on; compared as bytes */
+typedef struct
+{
+	gint    weather;
+	guint   seed;
+	gfloat  time_of_day;
+	gfloat  latitude;
+	gfloat  sun_heading;
+	gfloat  cloud_cover;
+	gfloat  haze;
+	gfloat  exposure;
+	gint    auto_exposure;
+} SkyKey;
+
 struct _LrgBackdrop
 {
 	GObject            parent_instance;
@@ -80,6 +94,12 @@ struct _LrgBackdrop
 	gboolean           auto_exposure;
 	gboolean           include_sun;
 	guint              samples;
+
+	/* the last sky: asking for the direction, colour and light of the sun
+	 * and then for the image works it out once */
+	GMutex             lock;
+	SkyKey             key;
+	LrgBdSky          *last;       /* atomic rc box */
 };
 
 G_DEFINE_FINAL_TYPE (LrgBackdrop, lrg_backdrop, G_TYPE_OBJECT)
@@ -395,11 +415,10 @@ sun_position (LrgBackdrop *self)
 	                             -east * sinf (turn) - north * cosf (turn)));
 }
 
-/* the caller frees it */
 static LrgBdSky *
 make_sky (LrgBackdrop *self)
 {
-	LrgBdSky *sky = g_new0 (LrgBdSky, 1);
+	LrgBdSky *sky = g_atomic_rc_box_new0 (LrgBdSky);
 	gfloat gain = 1.0f;
 
 	sky->sun = sun_position (self);
@@ -449,6 +468,36 @@ make_sky (LrgBackdrop *self)
 	return sky;
 }
 
+/* the caller gives it back with g_atomic_rc_box_release() */
+static LrgBdSky *
+get_sky (LrgBackdrop *self)
+{
+	LrgBdSky *sky;
+	SkyKey key;
+
+	memset (&key, 0, sizeof (key));
+	key.weather = (gint) self->sky;
+	key.seed = self->seed;
+	key.time_of_day = self->time_of_day;
+	key.latitude = self->latitude;
+	key.sun_heading = self->sun_heading;
+	key.cloud_cover = self->cloud_cover;
+	key.haze = self->haze;
+	key.exposure = self->exposure;
+	key.auto_exposure = self->auto_exposure;
+
+	g_mutex_lock (&self->lock);
+	if (self->last == NULL || memcmp (&key, &self->key, sizeof (key)) != 0)
+	{
+		g_clear_pointer (&self->last, g_atomic_rc_box_release);
+		self->last = make_sky (self);
+		self->key = key;
+	}
+	sky = g_atomic_rc_box_acquire (self->last);
+	g_mutex_unlock (&self->lock);
+	return sky;
+}
+
 void
 lrg_backdrop_get_sun_direction (LrgBackdrop *self,
                                 gfloat      *out_direction)
@@ -469,7 +518,7 @@ void
 lrg_backdrop_get_sun_color (LrgBackdrop *self,
                             gfloat      *out_rgb)
 {
-	g_autofree LrgBdSky *sky = NULL;
+	LrgBdSky *sky = NULL;
 
 	g_return_if_fail (LRG_IS_BACKDROP (self));
 	g_return_if_fail (out_rgb != NULL);
@@ -477,10 +526,11 @@ lrg_backdrop_get_sun_color (LrgBackdrop *self,
 	memset (out_rgb, 0, 3 * sizeof (gfloat));
 	if (self->scenery == LRG_BACKDROP_SCENERY_STUDIO)
 		return;
-	sky = make_sky (self);
+	sky = get_sky (self);
 	out_rgb[0] = sky->sun_ground.x * sky->exposure;
 	out_rgb[1] = sky->sun_ground.y * sky->exposure;
 	out_rgb[2] = sky->sun_ground.z * sky->exposure;
+	g_atomic_rc_box_release (sky);
 }
 
 /* the sun's colour as lights take it: display encoded, the brightest
@@ -700,7 +750,7 @@ LrgHdrImage *
 lrg_backdrop_render (LrgBackdrop *self,
                      guint        width)
 {
-	g_autofree LrgBdSky *sky = NULL;
+	LrgBdSky *sky = NULL;
 	g_autoptr(LrgHdrImage) behind = NULL;
 	LrgHdrImage *image;
 	LrgBdScene *scene;
@@ -724,7 +774,7 @@ lrg_backdrop_render (LrgBackdrop *self,
 		return image;
 	}
 
-	sky = make_sky (self);
+	sky = get_sky (self);
 	behind = lrg_hdr_image_new (render.width, render.height);
 	render.sky = sky;
 	render.behind = behind;
@@ -734,6 +784,7 @@ lrg_backdrop_render (LrgBackdrop *self,
 	render.scene = scene;
 	lrg_parallel_rows (render.height, scene_row, &render);
 	_lrg_bd_scene_free (scene);
+	g_atomic_rc_box_release (sky);
 	return image;
 }
 
@@ -870,6 +921,17 @@ lrg_backdrop_set_property (GObject      *object,
 }
 
 static void
+lrg_backdrop_finalize (GObject *object)
+{
+	LrgBackdrop *self = LRG_BACKDROP (object);
+
+	g_clear_pointer (&self->last, g_atomic_rc_box_release);
+	g_mutex_clear (&self->lock);
+
+	G_OBJECT_CLASS (lrg_backdrop_parent_class)->finalize (object);
+}
+
+static void
 lrg_backdrop_class_init (LrgBackdropClass *klass)
 {
 	GObjectClass *object_class = G_OBJECT_CLASS (klass);
@@ -877,6 +939,7 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 
 	object_class->get_property = lrg_backdrop_get_property;
 	object_class->set_property = lrg_backdrop_set_property;
+	object_class->finalize = lrg_backdrop_finalize;
 
 	/**
 	 * LrgBackdrop:sky:
@@ -980,6 +1043,7 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 static void
 lrg_backdrop_init (LrgBackdrop *self)
 {
+	g_mutex_init (&self->lock);
 	self->time_of_day = LRG_BACKDROP_AUTO;
 	self->cloud_cover = LRG_BACKDROP_AUTO;
 	self->latitude = 45.0f;

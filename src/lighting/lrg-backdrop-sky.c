@@ -25,6 +25,7 @@
 #include "lrg-backdrop-private.h"
 #include "../graphics/lrg-hash-noise-private.h"
 #include "../shading/lrg-noise.h"
+#include "../shading/lrg-parallel-rows-private.h"
 
 /* metres */
 #define EARTH_RADIUS (6360000.0f)
@@ -228,11 +229,13 @@ _lrg_bd_sky_air (const LrgBdSky *sky,
  * Clouds
  * ========================================================================== */
 
-/* density 0 .. 1 at a point given in metres, the ground at y = 0 */
+/* density 0 .. 1 at a point given in metres, the ground at y = 0; @cover is
+ * the share of the sky under cloud there */
 static gfloat
 cloud_density (const LrgBdSky *sky,
                LrgBdVec        p,
                gfloat          height,
+               gfloat          cover,
                gint            octaves,
                gfloat          footprint)
 {
@@ -247,7 +250,7 @@ cloud_density (const LrgBdSky *sky,
 	shape = bd_smooth (0.0f, 0.12f, h) * (1.0f - h * h);
 	n = 0.5f + 0.78f * lrg_noise_fbm3 (p.x * s, height * s * 1.3f, p.z * s, octaves, 2.1f, 0.5f,
 	                                   footprint * s, sky->seed ^ 0xc10dU);
-	return bd_clamp ((n * (0.55f + 0.45f * shape) - (0.98f - 0.76f * sky->cover)) * 5.5f, 0.0f, 1.0f) *
+	return bd_clamp ((n * (0.55f + 0.45f * shape) - (0.98f - 0.76f * cover)) * 5.5f, 0.0f, 1.0f) *
 	       bd_smooth (0.0f, 0.1f, shape);
 }
 
@@ -280,6 +283,7 @@ cumulus (const LrgBdSky *sky,
 	gfloat through = 1.0f;
 	gfloat phase;
 	gfloat near_sun;
+	gfloat cover;
 	gfloat dt;
 	gfloat far_fade;
 	guint i;
@@ -295,7 +299,10 @@ cumulus (const LrgBdSky *sky,
 	t1 = MIN (t1, t0 + 7000.0f);
 	dt = (t1 - t0) / steps;
 	/* the sun is never behind a heap of cloud: its light would not match */
-	near_sun = bd_smooth (0.9995f, 0.985f, bd_dot (dir, sky->sun));
+	near_sun = bd_smooth (0.9998f, 0.998f, bd_dot (dir, sky->sun));
+	/* around it the clouds wear thin along their own shapes, so that the
+	 * gap is not a round hole */
+	cover = sky->cover * bd_smooth (0.999f, 0.95f, bd_dot (dir, sky->sun));
 	phase = cloud_phase (bd_dot (dir, sky->sun));
 	for (i = 0; i < steps && through > 0.01f; i++)
 	{
@@ -303,7 +310,7 @@ cumulus (const LrgBdSky *sky,
 		LrgBdVec p = bd_mul (dir, t);
 		gfloat height = sqrtf (p.x * p.x + p.z * p.z + (p.y + EARTH_RADIUS) * (p.y + EARTH_RADIUS)) -
 		                EARTH_RADIUS;
-		gfloat density = near_sun * cloud_density (sky, p, height, 6, t * pixel);
+		gfloat density = near_sun * cloud_density (sky, p, height, cover, 6, t * pixel);
 		gfloat depth = 0.0f;
 		gfloat lit;
 		gfloat step;
@@ -318,7 +325,7 @@ cumulus (const LrgBdSky *sky,
 			LrgBdVec q = bd_mad (p, sky->sun, 0.75f * s);
 			gfloat up = height + 0.75f * s * MAX (sky->sun.y, 0.05f);
 
-			depth += (k == 0 ? s : 0.5f * s) * cloud_density (sky, q, up, 3, 0.0f);
+			depth += (k == 0 ? s : 0.5f * s) * cloud_density (sky, q, up, sky->cover, 3, 0.0f);
 		}
 		depth *= sigma;
 		/* light reaches far into a cloud after many bounces */
@@ -484,37 +491,51 @@ sky_ambient (const LrgBdSky *sky)
 	return bd_mul (sum, 1.0f / (rows * columns));
 }
 
+typedef struct
+{
+	LrgBdSky *sky;
+	LrgBdVec  heading;
+	LrgBdVec  side;
+} AirTable;
+
+static void
+air_row (guint    r,
+         gpointer user_data)
+{
+	AirTable *table = (AirTable *) user_data;
+	gfloat el = row_elevation ((gfloat) r);
+	guint c;
+
+	for (c = 0; c < LRG_BD_SKY_COLUMNS; c++)
+	{
+		gfloat az = (gfloat) c / (LRG_BD_SKY_COLUMNS - 1) * LRG_BD_PI;
+		LrgBdVec dir = bd_mul (table->heading, cosf (az) * cosf (el));
+
+		dir = bd_mad (dir, table->side, sinf (az) * cosf (el));
+		dir.y = sinf (el);
+		scatter (table->sky, dir, &table->sky->air[r][c], &table->sky->mie[r][c]);
+	}
+}
+
 void
 _lrg_bd_sky_prepare (LrgBdSky *sky)
 {
 	gfloat flat = sqrtf (MAX (0.0f, 1.0f - sky->sun.y * sky->sun.y));
 	const LrgBdVec ground = { 0.14f, 0.13f, 0.09f };
-	LrgBdVec heading;
-	LrgBdVec side;
 	LrgBdVec level;
-	guint r;
-	guint c;
+	AirTable table;
 
 	/* two level directions: towards the sun and across */
-	heading = flat > 1e-5f ? bd_vec (sky->sun.x / flat, 0.0f, sky->sun.z / flat) : bd_vec (0.0f, 0.0f, 1.0f);
-	side = bd_vec (heading.z, 0.0f, -heading.x);
+	table.sky = sky;
+	table.heading = flat > 1e-5f ? bd_vec (sky->sun.x / flat, 0.0f, sky->sun.z / flat) : bd_vec (0.0f, 0.0f, 1.0f);
+	table.side = bd_vec (table.heading.z, 0.0f, -table.heading.x);
 
 	sky->sun_ground = bd_had (sun_above, sun_transmittance (sky, 0.0f, sky->sun.y));
 	/* half of the disc is down when its centre is on the horizon */
 	sky->sun_ground = bd_mul (sky->sun_ground, bd_smooth (-0.006f, 0.006f, sky->sun.y));
 	sky->sun_high = bd_had (sun_above, sun_transmittance (sky, CLOUD_TOP, sky->sun.y));
 	sky->night = 1.0f - bd_smooth (-0.2f, -0.06f, sky->sun.y);
-	for (r = 0; r < LRG_BD_SKY_ROWS; r++)
-		for (c = 0; c < LRG_BD_SKY_COLUMNS; c++)
-		{
-			gfloat el = row_elevation ((gfloat) r);
-			gfloat az = (gfloat) c / (LRG_BD_SKY_COLUMNS - 1) * LRG_BD_PI;
-			LrgBdVec dir = bd_mul (heading, cosf (az) * cosf (el));
-
-			dir = bd_mad (dir, side, sinf (az) * cosf (el));
-			dir.y = sinf (el);
-			scatter (sky, dir, &sky->air[r][c], &sky->mie[r][c]);
-		}
+	lrg_parallel_rows (LRG_BD_SKY_ROWS, air_row, &table);
 
 	/* first without clouds, which need the ambient light themselves */
 	sky->ambient_up = bd_vec (0.0f, 0.0f, 0.0f);

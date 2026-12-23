@@ -159,6 +159,53 @@ test_sun_color (void)
 	g_assert_cmpfloat (largest (rgb), ==, 0.0f);
 }
 
+/* the sky is kept between calls: every setting must still reach it */
+static void
+test_sun_follows_settings (void)
+{
+	static const struct { const gchar *name; gfloat value; } steps[] = {
+		{ "time-of-day", 8.0f }, { "latitude", 10.0f }, { "haze", 0.9f }, { "exposure", -1.0f }, { "cloud-cover", 1.0f },
+		{ "sun-heading", 40.0f }
+	};
+	g_autoptr(LrgBackdrop) kept = lrg_backdrop_new (LRG_BACKDROP_SKY_CLOUDY, LRG_BACKDROP_SCENERY_NONE);
+	g_autoptr(LrgHdrImage) image = NULL;
+	guint i;
+	guint k;
+
+	for (i = 0; i <= G_N_ELEMENTS (steps); i++)
+	{
+		g_autoptr(LrgBackdrop) fresh = lrg_backdrop_new (LRG_BACKDROP_SKY_CLOUDY, LRG_BACKDROP_SCENERY_NONE);
+		g_autoptr(LrgHdrImage) a = NULL;
+		g_autoptr(LrgHdrImage) b = NULL;
+		gfloat before[3];
+		gfloat after[3];
+		gsize n;
+
+		lrg_backdrop_get_sun_color (kept, before);
+		if (i < G_N_ELEMENTS (steps))
+			g_object_set (kept, steps[i].name, (gdouble) steps[i].value, NULL);
+		else
+			g_object_set (kept, "auto-exposure", FALSE, "seed", 9u, NULL);
+		for (k = 0; k <= i && k < G_N_ELEMENTS (steps); k++)
+			g_object_set (fresh, steps[k].name, (gdouble) steps[k].value, NULL);
+		if (i == G_N_ELEMENTS (steps))
+			g_object_set (fresh, "auto-exposure", FALSE, "seed", 9u, NULL);
+		lrg_backdrop_get_sun_color (kept, before);
+		lrg_backdrop_get_sun_color (fresh, after);
+		g_assert_cmpmem (before, sizeof (before), after, sizeof (after));
+		a = lrg_backdrop_render (kept, 32);
+		b = lrg_backdrop_render (fresh, 32);
+		lrg_hdr_image_get_data (a, &n);
+		g_assert_cmpmem (lrg_hdr_image_get_data (a, NULL), n * sizeof (gfloat),
+		                 lrg_hdr_image_get_data (b, NULL), n * sizeof (gfloat));
+		/* and the step did change the picture */
+		if (image != NULL)
+			g_assert_cmpint (memcmp (lrg_hdr_image_get_data (a, NULL), lrg_hdr_image_get_data (image, NULL),
+			                         n * sizeof (gfloat)), !=, 0);
+		g_set_object (&image, a);
+	}
+}
+
 static void
 test_light_component (void)
 {
@@ -451,6 +498,7 @@ main (int   argc,
 	g_test_add_func ("/backdrop/sun/path", test_sun_path);
 	g_test_add_func ("/backdrop/sun/color", test_sun_color);
 	g_test_add_func ("/backdrop/sun/component", test_light_component);
+	g_test_add_func ("/backdrop/sun/follows-settings", test_sun_follows_settings);
 	g_test_add_func ("/backdrop/image/all-scenes", test_all_scenes);
 	g_test_add_func ("/backdrop/image/repeatable", test_repeatable);
 	g_test_add_func ("/backdrop/image/sun", test_sun_in_image);
