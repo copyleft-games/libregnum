@@ -23,6 +23,49 @@
 
 G_BEGIN_DECLS
 
+/**
+ * LrgImageLayerBlend:
+ * @LRG_IMAGE_LAYER_BLEND_SCREEN: screen
+ * @LRG_IMAGE_LAYER_BLEND_OVERLAY: overlay
+ * @LRG_IMAGE_LAYER_BLEND_SOFT_LIGHT: soft light
+ * @LRG_IMAGE_LAYER_BLEND_COLOR_DODGE: color dodge
+ * @LRG_IMAGE_LAYER_BLEND_COLOR_BURN: color burn
+ * @LRG_IMAGE_LAYER_BLEND_DARKEN: the darker channel
+ * @LRG_IMAGE_LAYER_BLEND_LIGHTEN: the lighter channel
+ * @LRG_IMAGE_LAYER_BLEND_HARD_LIGHT: hard light
+ * @LRG_IMAGE_LAYER_BLEND_DIFFERENCE: difference
+ * @LRG_IMAGE_LAYER_BLEND_EXCLUSION: exclusion
+ * @LRG_IMAGE_LAYER_BLEND_DIVIDE: divide
+ * @LRG_IMAGE_LAYER_BLEND_HUE: the layer's hue
+ * @LRG_IMAGE_LAYER_BLEND_SATURATION: the layer's saturation
+ * @LRG_IMAGE_LAYER_BLEND_COLOR: the layer's hue and saturation
+ * @LRG_IMAGE_LAYER_BLEND_LUMINOSITY: the layer's luminosity
+ *
+ * Blend modes of a layer beyond #GrlImageBlendMode, numbered after it; cast
+ * one to #GrlImageBlendMode for lrg_image_layer_set_blend_mode().  They
+ * change the colours below the layer and leave its alpha as it is.
+ *
+ * Since: 0.34
+ */
+typedef enum
+{
+    LRG_IMAGE_LAYER_BLEND_SCREEN = 5,
+    LRG_IMAGE_LAYER_BLEND_OVERLAY,
+    LRG_IMAGE_LAYER_BLEND_SOFT_LIGHT,
+    LRG_IMAGE_LAYER_BLEND_COLOR_DODGE,
+    LRG_IMAGE_LAYER_BLEND_COLOR_BURN,
+    LRG_IMAGE_LAYER_BLEND_DARKEN,
+    LRG_IMAGE_LAYER_BLEND_LIGHTEN,
+    LRG_IMAGE_LAYER_BLEND_HARD_LIGHT,
+    LRG_IMAGE_LAYER_BLEND_DIFFERENCE,
+    LRG_IMAGE_LAYER_BLEND_EXCLUSION,
+    LRG_IMAGE_LAYER_BLEND_DIVIDE,
+    LRG_IMAGE_LAYER_BLEND_HUE,
+    LRG_IMAGE_LAYER_BLEND_SATURATION,
+    LRG_IMAGE_LAYER_BLEND_COLOR,
+    LRG_IMAGE_LAYER_BLEND_LUMINOSITY
+} LrgImageLayerBlend;
+
 #define LRG_TYPE_IMAGE_LAYER (lrg_image_layer_get_type ())
 
 LRG_AVAILABLE_IN_ALL
@@ -86,6 +129,31 @@ LRG_AVAILABLE_IN_ALL
 gfloat lrg_image_layer_get_opacity (LrgImageLayer *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_image_layer_set_opacity (LrgImageLayer *self, gfloat opacity);
+
+/**
+ * lrg_image_layer_get_cel_opacity:
+ * @self: a #LrgImageLayer
+ *
+ * Returns: the opacity of the layer's current contents, 0 to 1
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_image_layer_get_cel_opacity (LrgImageLayer *self);
+
+/**
+ * lrg_image_layer_set_cel_opacity:
+ * @self: a #LrgImageLayer
+ * @opacity: 0 to 1 (default 1)
+ *
+ * Sets a second opacity that multiplies the layer's.  #LrgPixelAnimation
+ * uses it for the opacity one animation frame gives the layer.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_image_layer_set_cel_opacity (LrgImageLayer *self,
+                                      gfloat         opacity);
 
 LRG_AVAILABLE_IN_ALL
 GrlImageBlendMode lrg_image_layer_get_blend_mode (LrgImageLayer *self);

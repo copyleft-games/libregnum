@@ -7,6 +7,7 @@
 
 #include "config.h"
 #include "lrg-image-document.h"
+#include "lrg-image-document-private.h"
 #include <gio/gio.h>
 #include <string.h>
 
@@ -16,7 +17,15 @@ typedef struct
 {
     guint     layer;   /* index of the snapshotted layer */
     GrlImage *image;   /* owned copy of that layer's pixels */
+    gint      x;       /* the layer's offset at that time */
+    gint      y;
 } UndoEntry;
+
+struct _LrgImageHistory
+{
+    GQueue *undo;
+    GQueue *redo;
+};
 
 struct _LrgImageDocument
 {
@@ -51,6 +60,45 @@ clear_queue (GQueue *q)
     gpointer p;
     while ((p = g_queue_pop_head (q)) != NULL)
         undo_entry_free (p);
+}
+
+void
+_lrg_image_history_free (LrgImageHistory *history)
+{
+    if (history == NULL)
+        return;
+    clear_queue (history->undo);
+    clear_queue (history->redo);
+    g_queue_free (history->undo);
+    g_queue_free (history->redo);
+    g_free (history);
+}
+
+LrgImageHistory *
+_lrg_image_document_steal_history (LrgImageDocument *self)
+{
+    LrgImageHistory *history = g_new0 (LrgImageHistory, 1);
+
+    history->undo = self->undo;
+    history->redo = self->redo;
+    self->undo = g_queue_new ();
+    self->redo = g_queue_new ();
+    return history;
+}
+
+void
+_lrg_image_document_take_history (LrgImageDocument *self,
+                                  LrgImageHistory  *history)
+{
+    clear_queue (self->undo);
+    clear_queue (self->redo);
+    if (history == NULL)
+        return;
+    g_queue_free (self->undo);
+    g_queue_free (self->redo);
+    self->undo = history->undo;
+    self->redo = history->redo;
+    g_free (history);
 }
 
 static void
@@ -243,6 +291,7 @@ lrg_image_document_duplicate_layer (LrgImageDocument *self, guint index)
     lrg_image_layer_set_visible (dup, lrg_image_layer_get_visible (src));
     lrg_image_layer_get_offset (src, &ox, &oy);
     lrg_image_layer_set_offset (dup, ox, oy);
+    lrg_image_layer_set_cel_opacity (dup, lrg_image_layer_get_cel_opacity (src));
 
     g_ptr_array_insert (self->layers, (gint) index + 1, dup);
     self->active = index + 1;
@@ -306,9 +355,100 @@ blend_ps_channel (int mode, guint dc, guint sc)
         return (sc >= 255u) ? 255u : MIN (255u, dc * 255u / (255u - sc));
     case LRG_IMGDOC_BLEND_COLOR_BURN:
         return (sc == 0u) ? 0u : 255u - MIN (255u, (255u - dc) * 255u / sc);
+    case LRG_IMAGE_LAYER_BLEND_DARKEN:
+        return MIN (dc, sc);
+    case LRG_IMAGE_LAYER_BLEND_LIGHTEN:
+        return MAX (dc, sc);
+    case LRG_IMAGE_LAYER_BLEND_HARD_LIGHT:
+        return (sc < 128u) ? (2u * dc * sc / 255u)
+                           : (255u - 2u * (255u - dc) * (255u - sc) / 255u);
+    case LRG_IMAGE_LAYER_BLEND_DIFFERENCE:
+        return dc > sc ? dc - sc : sc - dc;
+    case LRG_IMAGE_LAYER_BLEND_EXCLUSION:
+        return dc + sc - 2u * dc * sc / 255u;
+    case LRG_IMAGE_LAYER_BLEND_DIVIDE:
+        return (dc == 0u) ? 0u : (dc >= sc ? 255u : dc * 255u / sc);
     default:
         return dc;
     }
+}
+
+static gfloat
+rgb_luminosity (const gfloat *c)
+{
+    return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2];
+}
+
+static gfloat
+rgb_saturation (const gfloat *c)
+{
+    return MAX (c[0], MAX (c[1], c[2])) - MIN (c[0], MIN (c[1], c[2]));
+}
+
+/* gives C the luminosity LUM, pulling it back into range */
+static void
+rgb_set_luminosity (gfloat *c,
+                    gfloat  lum)
+{
+    gfloat d = lum - rgb_luminosity (c);
+    gfloat l;
+    gfloat lo;
+    gfloat hi;
+    guint i;
+
+    for (i = 0; i < 3; i++)
+        c[i] += d;
+    l = rgb_luminosity (c);
+    lo = MIN (c[0], MIN (c[1], c[2]));
+    hi = MAX (c[0], MAX (c[1], c[2]));
+    for (i = 0; i < 3; i++)
+    {
+        if (lo < 0.0f && l - lo > 1e-6f)
+            c[i] = l + (c[i] - l) * l / (l - lo);
+        if (hi > 1.0f && hi - l > 1e-6f)
+            c[i] = l + (c[i] - l) * (1.0f - l) / (hi - l);
+    }
+}
+
+static void
+rgb_set_saturation (gfloat *c,
+                    gfloat  sat)
+{
+    gfloat lo = MIN (c[0], MIN (c[1], c[2]));
+    gfloat hi = MAX (c[0], MAX (c[1], c[2]));
+    guint i;
+
+    for (i = 0; i < 3; i++)
+        c[i] = hi - lo > 1e-6f ? (c[i] - lo) * sat / (hi - lo) : 0.0f;
+}
+
+/* The four non-separable modes (hue, saturation, color, luminosity) of the
+ * W3C compositing specification */
+static void
+blend_hsl (int           mode,
+           const guint8 *d,
+           const guint8 *s,
+           guint        *out)
+{
+    gfloat cb[3];
+    gfloat cs[3];
+    gfloat r[3];
+    guint i;
+
+    for (i = 0; i < 3; i++)
+    {
+        cb[i] = (gfloat) d[i] / 255.0f;
+        cs[i] = (gfloat) s[i] / 255.0f;
+        r[i] = mode == LRG_IMAGE_LAYER_BLEND_HUE || mode == LRG_IMAGE_LAYER_BLEND_COLOR
+               ? cs[i] : cb[i];
+    }
+    if (mode == LRG_IMAGE_LAYER_BLEND_HUE)
+        rgb_set_saturation (r, rgb_saturation (cb));
+    else if (mode == LRG_IMAGE_LAYER_BLEND_SATURATION)
+        rgb_set_saturation (r, rgb_saturation (cs));
+    rgb_set_luminosity (r, rgb_luminosity (mode == LRG_IMAGE_LAYER_BLEND_LUMINOSITY ? cs : cb));
+    for (i = 0; i < 3; i++)
+        out[i] = (guint) (CLAMP (r[i], 0.0f, 1.0f) * 255.0f + 0.5f);
 }
 
 static void
@@ -327,6 +467,16 @@ blend_pixel (guint8                 *d,
         guint br = blend_ps_channel (mode, dr, sr);
         guint bg = blend_ps_channel (mode, dg, sg);
         guint bb = blend_ps_channel (mode, db, sb);
+
+        if (mode >= LRG_IMAGE_LAYER_BLEND_HUE && mode <= LRG_IMAGE_LAYER_BLEND_LUMINOSITY)
+        {
+            guint hsl[3];
+
+            blend_hsl (mode, d, s, hsl);
+            br = hsl[0];
+            bg = hsl[1];
+            bb = hsl[2];
+        }
         d[0] = (guint8) ((dr * (255u - sa) + br * sa) / 255u);
         d[1] = (guint8) ((dg * (255u - sa) + bg * sa) / 255u);
         d[2] = (guint8) ((db * (255u - sa) + bb * sa) / 255u);
@@ -385,6 +535,43 @@ blend_pixel (guint8                 *d,
     }
 }
 
+void
+_lrg_image_composite (guint8       *dst,
+                      gint          dst_width,
+                      gint          dst_height,
+                      const guint8 *src,
+                      gint          src_width,
+                      gint          src_height,
+                      gint          ox,
+                      gint          oy,
+                      gint          mode,
+                      guint         opacity)
+{
+    gint lx, ly;
+
+    for (ly = 0; ly < src_height; ly++)
+    {
+        gint dy = ly + oy;
+        if (dy < 0 || dy >= dst_height)
+            continue;
+        for (lx = 0; lx < src_width; lx++)
+        {
+            gint dx = lx + ox;
+            gsize sidx, didx;
+            guint sa;
+
+            if (dx < 0 || dx >= dst_width)
+                continue;
+            sidx = ((gsize) ly * src_width + lx) * 4;
+            didx = ((gsize) dy * dst_width + dx) * 4;
+            sa = (guint) src[sidx + 3] * opacity / 255u;
+            if (sa == 0u && mode != GRL_IMAGE_BLEND_REPLACE)
+                continue;
+            blend_pixel (dst + didx, src + sidx, mode, sa);
+        }
+    }
+}
+
 GrlImage *
 lrg_image_document_flatten (LrgImageDocument *self)
 {
@@ -398,6 +585,11 @@ lrg_image_document_flatten (LrgImageDocument *self)
     if (!self->dirty && self->flattened != NULL)
         return self->flattened;
 
+    /* the canvas may have been resized since the last composite */
+    if (self->flattened != NULL
+        && (grl_image_get_width (self->flattened) != self->width
+            || grl_image_get_height (self->flattened) != self->height))
+        g_clear_object (&self->flattened);
     if (self->flattened == NULL)
         self->flattened = grl_image_new_color (self->width, self->height,
                                                &transparent);
@@ -414,7 +606,7 @@ lrg_image_document_flatten (LrgImageDocument *self)
         const guint8 *src;
         gsize src_size = 0;
         GrlImageBlendMode mode;
-        gint lw, lh, ox, oy, ly, lx;
+        gint lw, lh, ox, oy;
         guint op255;
 
         if (!lrg_image_layer_get_visible (layer))
@@ -430,33 +622,25 @@ lrg_image_document_flatten (LrgImageDocument *self)
         lh = grl_image_get_height (img);
         lrg_image_layer_get_offset (layer, &ox, &oy);
         mode = lrg_image_layer_get_blend_mode (layer);
-        op255 = (guint) (lrg_image_layer_get_opacity (layer) * 255.0f + 0.5f);
+        op255 = (guint) (lrg_image_layer_get_opacity (layer)
+                         * lrg_image_layer_get_cel_opacity (layer) * 255.0f + 0.5f);
 
-        for (ly = 0; ly < lh; ly++)
-        {
-            gint dy = ly + oy;
-            if (dy < 0 || dy >= self->height)
-                continue;
-            for (lx = 0; lx < lw; lx++)
-            {
-                gint dx = lx + ox;
-                gsize sidx, didx;
-                guint sa;
-
-                if (dx < 0 || dx >= self->width)
-                    continue;
-                sidx = ((gsize) ly * lw + lx) * 4;
-                didx = ((gsize) dy * self->width + dx) * 4;
-                sa = (guint) src[sidx + 3] * op255 / 255u;
-                if (sa == 0u && mode != GRL_IMAGE_BLEND_REPLACE)
-                    continue;
-                blend_pixel (dst + didx, src + sidx, mode, sa);
-            }
-        }
+        _lrg_image_composite (dst, self->width, self->height, src, lw, lh, ox, oy,
+                              (gint) mode, op255);
     }
 
     self->dirty = FALSE;
     return self->flattened;
+}
+
+void
+_lrg_image_document_set_canvas_size (LrgImageDocument *self,
+                                     gint              width,
+                                     gint              height)
+{
+    self->width = width;
+    self->height = height;
+    self->dirty = TRUE;
 }
 
 void
@@ -620,6 +804,7 @@ lrg_image_document_push_undo (LrgImageDocument *self)
     e = g_new0 (UndoEntry, 1);
     e->layer = self->active;
     e->image = grl_image_copy (lrg_image_layer_get_image (layer));
+    lrg_image_layer_get_offset (layer, &e->x, &e->y);
     g_queue_push_tail (self->undo, e);
 
     clear_queue (self->redo);
@@ -651,7 +836,13 @@ swap_layer_image (LrgImageDocument *self, GQueue *from, GQueue *to)
     cur = g_new0 (UndoEntry, 1);
     cur->layer = e->layer;
     cur->image = grl_image_copy (lrg_image_layer_get_image (layer));
+    lrg_image_layer_get_offset (layer, &cur->x, &cur->y);
     g_queue_push_tail (to, cur);
+
+    /* a snapshot of another size belongs where the layer was then */
+    if (grl_image_get_width (cur->image) != grl_image_get_width (e->image)
+        || grl_image_get_height (cur->image) != grl_image_get_height (e->image))
+        lrg_image_layer_set_offset (layer, e->x, e->y);
 
     lrg_image_layer_set_image (layer, e->image);
     self->active = e->layer;
