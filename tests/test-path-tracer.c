@@ -1721,6 +1721,40 @@ test_denoise_sea (void)
 	g_assert_cmpfloat (e[2], <, e[1] * 0.8);
 }
 
+/* One pixel of light too bright for the squares of its samples: the fine
+ * denoiser leaves the rest of the picture alone. */
+static void
+test_denoise_blinding (void)
+{
+	g_autoptr(LrgPathTracer) pt = lrg_path_tracer_new ();
+	LrgWorld3DView           v;
+	gfloat                   m[16];
+	const gfloat             bright[3] = { 1e22f, 1e22f, 1e22f };
+	gfloat                   px[4];
+	guint                    x;
+
+	lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (pt), 48, 48);
+	g_object_set (lrg_path_tracer_get_settings (pt), "samples", 8u, "denoiser", LRG_PATH_TRACER_DENOISER_FINE, NULL);
+	lrg_path_tracer_set_sky_color (pt, 0.5f, 0.5f, 0.5f);
+	lrg_math3d_identity (m);
+	m[12] = 0.3f;
+	lrg_path_tracer_add_area_light (pt, LRG_PATH_TRACER_AREA_SPHERE, m, 0.1f, 0.1f, bright);
+	lrg_world3d_view_init (&v, 100.0f, 100.0f);
+	v.position[0] = v.position[1] = 0.0f;
+	v.position[2] = 10.0f;
+	v.orthographic = TRUE;
+	v.ortho_height = 4.0f;
+	lrg_path_tracer_set_view (pt, &v, NULL);
+	render (pt);
+	for (x = 0; x < 48; x++)
+	{
+		lrg_hdr_canvas_get_pixel (lrg_path_tracer_get_canvas (pt, LRG_PATH_TRACER_OUTPUT_COLOR), x, 24, px);
+		g_assert_true (isfinite (px[0]));
+		if (x < 8 || x > 44)
+			g_assert_cmpfloat_with_epsilon (px[0], 0.5f, 1e-3f);
+	}
+}
+
 /* ==========================================================================
  * Worlds
  * ========================================================================== */
@@ -2557,6 +2591,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/progress-and-limits", test_progress_and_limits);
 	g_test_add_func ("/path-tracer/denoise", test_denoise);
 	g_test_add_func ("/path-tracer/denoise-sea", test_denoise_sea);
+	g_test_add_func ("/path-tracer/denoise-blinding", test_denoise_blinding);
 	g_test_add_func ("/path-tracer/world/shapes", test_world);
 	g_test_add_func ("/path-tracer/world/gltf", test_world_gltf);
 	g_test_add_func ("/path-tracer/world/water", test_world_water);

@@ -1811,8 +1811,15 @@ lrg_photo_mode_capture_photoreal_async (LrgPhotoMode        *self,
                                   lrg_photo_dof_get_focus_distance (self->dof), 0, 0.0f);
     else
         lrg_path_tracer_set_lens (tracer, 0.024f, 0.0f, 10.0f, 0, 0.0f);
-    lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (tracer),
-                                       MIN (width, self->max_capture_side), MIN (height, self->max_capture_side));
+    /* too large a photo is made smaller, not cut */
+    if (MAX (width, height) > self->max_capture_side)
+    {
+        gdouble scale = (gdouble)self->max_capture_side / (gdouble)MAX (width, height);
+
+        width = MAX ((guint)((gdouble)width * scale + 0.5), 1u);
+        height = MAX ((guint)((gdouble)height * scale + 0.5), 1u);
+    }
+    lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (tracer), width, height);
 
     self->trace_cancel = g_cancellable_new ();
     if (cancellable != NULL)

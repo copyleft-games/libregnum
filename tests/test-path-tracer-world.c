@@ -15,6 +15,9 @@
 
 #include <math.h>
 #include <string.h>
+#ifdef __linux__
+#include <malloc.h>
+#endif
 #include <glib/gstdio.h>
 #include <libregnum.h>
 #include <raylib.h>
@@ -1175,6 +1178,105 @@ test_keep_assets (void)
 	render (pt);
 }
 
+/* A texture both a sprite and a floor with repeating tiles use: kept in
+ * memory once, but only the sprite ends at its edges. */
+static void
+test_keep_shared_texture (void)
+{
+	g_autofree gchar        *dir = g_dir_make_tmp ("lrg-pt-world-XXXXXX", NULL);
+	g_autofree gchar        *file = g_build_filename (dir, "tile.png", NULL);
+	g_autoptr(LrgMeshData)   quad = NULL;
+	guint                    pass;
+	static const gfloat      pos[12] = { -1.0f, -1.0f, 0.0f, 1.0f, -1.0f, 0.0f, 1.0f, 1.0f, 0.0f, -1.0f, 1.0f, 0.0f };
+	static const gfloat      uv[8] = { 2.0f, 1.0f, 4.0f, 1.0f, 4.0f, 0.0f, 2.0f, 0.0f };
+	static const guint32     idx[6] = { 0, 1, 2, 0, 2, 3 };
+
+	write_png (file, 255, 0, 0);
+	quad = lrg_mesh_data_new_from_triangles (pos, 12, idx, 6, NULL);
+	lrg_mesh_data_set_uvs (quad, uv, 8);
+	for (pass = 0; pass < 2; pass++)
+	{
+		g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+		g_autoptr(LrgPathTracer)  pt = new_tracer (32, 32, 4);
+		g_autoptr(LrgMaterial)    tiles = lrg_material_new ();
+		LrgMeshRendererComponent *mr = lrg_mesh_renderer_component_new_mesh_data (quad);
+		LrgBillboardComponent    *bc = lrg_billboard_component_new_with_texture_path (file);
+		gfloat                    px[4];
+
+		lrg_material_set_texture_ref (tiles, LRG_MATERIAL_SLOT_ALBEDO, file);
+		lrg_material_set_blend_mode (tiles, LRG_MATERIAL_BLEND_CUTOUT);
+		lrg_mesh_renderer_component_set_material (mr, G_OBJECT (tiles));
+		add (world, mr, 0.0f, 0.0f, 0.0f);
+		add (world, bc, 50.0f, 0.0f, 0.0f);
+		look (pt, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f, 0.0f, 2.0f);
+		lrg_path_tracer_set_keep_assets (pt, pass == 1);
+		g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, 2);
+		render (pt);
+		/* clear, red, clear, red */
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 4, 16, px);
+		assert_near (px[0], 0.0, 1e-6);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 12, 16, px);
+		assert_near (px[0], 10.0, 1e-3);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 20, 16, px);
+		assert_near (px[0], 0.0, 1e-6);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 28, 16, px);
+		assert_near (px[0], 10.0, 1e-3);
+	}
+	g_remove (file);
+	g_rmdir (dir);
+}
+
+/* Paint of another colour shows, and a game that digs all the time does not
+ * fill the memory with the chunks of yesterday. */
+static void
+test_keep_terrain_changes (void)
+{
+	g_autoptr(LrgWorld3D)      world = lrg_world3d_new ();
+	g_autoptr(LrgTerrainAsset) asset = new_terrain ();
+	g_autoptr(LrgPathTracer)   pt = new_tracer (16, 16, 1);
+	gfloat                     px[4];
+
+	add (world, lrg_terrain_component_new_with_asset (asset), 0.0f, 0.0f, 0.0f);
+	look (pt, 8.0f, 20.0f, 8.0f, 8.0f, 0.0f, 8.0f, 16.0f);
+	lrg_path_tracer_prepare_world (pt, world);
+	/* a dent in a corner: the other chunks are as they were */
+	lrg_terrain_asset_set_height (asset, 1, 1, 9.0f);
+	lrg_path_tracer_add_world (pt, world);
+	render (pt);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 1, 1, px);
+	g_assert_cmpfloat (px[0], <, 17.0f);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 12, 12, px);
+	assert_near (px[0], 19.0, 1e-3);
+	/* another colour */
+	lrg_terrain_layer_set_color (lrg_terrain_asset_get_layer (asset, 0), 0.0f, 0.0f, 1.0f, 1.0f);
+	lrg_path_tracer_clear (pt);
+	lrg_path_tracer_add_world (pt, world);
+	render (pt);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, 3, 12, px);
+	g_assert_cmpfloat (px[2], >, 0.9f);
+	g_assert_cmpfloat (px[0], <, 0.1f);
+#if defined (__GLIBC__) && __GLIBC_PREREQ (2, 33)
+	if (!memcheck ())
+	{
+		gsize before = 0;
+		guint i;
+
+		lrg_terrain_asset_set_bake_resolution (asset, 256);
+		for (i = 0; i < 60; i++)
+		{
+			lrg_terrain_asset_set_height (asset, 1, 1, (gfloat)i);
+			lrg_path_tracer_clear (pt);
+			lrg_path_tracer_add_world (pt, world);
+			if (i == 20)
+				before = mallinfo2 ().uordblks + mallinfo2 ().hblkhd;
+		}
+		/* one chunk is 256 kB of colours: 40 of them would be 10 MB; the
+		 * sanitizers' allocator tells nothing */
+		g_assert_cmpuint (mallinfo2 ().uordblks + mallinfo2 ().hblkhd, <, before + 3000000u);
+	}
+#endif
+}
+
 /* ==========================================================================
  * Pictures of a game that goes on
  * ========================================================================== */
@@ -1277,6 +1379,106 @@ test_capture (void)
 	g_assert_error (s.error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
 	g_clear_error (&s.error);
 	g_object_unref (world);
+}
+
+/* The lens of the world's camera is for its picture alone. */
+static void
+test_capture_lens (void)
+{
+	g_autoptr(LrgPathTracer) pt = new_tracer (16, 16, 1);
+	g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+	g_autoptr(LrgCamera3D)   plain = lrg_camera3d_new ();
+	LrgCameraComponent      *cc = lrg_camera_component_new ();
+	LrgPhysicalCamera       *lens = lrg_physical_camera_new ();
+	LrgEntity3D             *e;
+	Shot                     s = { FALSE, FALSE, NULL, 0 };
+	gfloat                   own;
+
+	lrg_physical_camera_set_f_number (lens, 1.4f);
+	lrg_physical_camera_set_focus_distance (lens, 3.0f);
+	e = add (world, cc, 0.0f, 0.0f, 6.0f);
+	lrg_entity3d_add_component (e, LRG_COMPONENT (lens));
+	g_object_unref (lens);
+	add (world, lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_UV_SPHERE), 0.0f, 0.0f, 0.0f);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_nonnull (lrg_world3d_get_active_camera (world));
+
+	/* preparing borrows it */
+	lrg_path_tracer_prepare_world (pt, world);
+	look (pt, 0.0f, 0.0f, 6.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+	assert_near (lrg_path_tracer_get_lens_radius (pt), 0.0, 1e-9);
+
+	/* a picture with it, then one of a camera without a lens */
+	lrg_path_tracer_capture_async (pt, world, NULL, NULL, on_shot, &s);
+	g_assert_cmpfloat (lrg_path_tracer_get_lens_radius (pt), >, 0.001f);
+	while (!s.done)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_no_error (s.error);
+	s.done = FALSE;
+	lrg_path_tracer_capture_async (pt, world, plain, NULL, on_shot, &s);
+	assert_near (lrg_path_tracer_get_lens_radius (pt), 0.0, 1e-9);
+	while (!s.done)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_no_error (s.error);
+
+	/* one the game chose stays */
+	lrg_path_tracer_set_lens (pt, 0.024f, 4.0f, 6.0f, 0, 0.0f);
+	own = lrg_path_tracer_get_lens_radius (pt);
+	g_assert_cmpfloat (own, >, 0.0f);
+	s.done = FALSE;
+	lrg_path_tracer_capture_async (pt, world, NULL, NULL, on_shot, &s);
+	g_assert_cmpfloat (lrg_path_tracer_get_lens_radius (pt), >, own * 1.5f);
+	while (!s.done)
+		g_main_context_iteration (NULL, TRUE);
+	s.done = FALSE;
+	lrg_path_tracer_capture_async (pt, world, plain, NULL, on_shot, &s);
+	assert_near (lrg_path_tracer_get_lens_radius (pt), own, own * 0.02f);
+	while (!s.done)
+		g_main_context_iteration (NULL, TRUE);
+}
+
+/* A storm of solid sparks: thousands of them must not hold the game. */
+static void
+test_many_sparks (void)
+{
+	g_autoptr(LrgWorld3D)       world = lrg_world3d_new ();
+	g_autoptr(LrgPathTracer)    pt = new_tracer (8, 8, 1);
+	g_autoptr(LrgCamera3D)      camera = lrg_camera3d_new ();
+	g_autoptr(LrgParticleAsset) asset = NULL;
+	g_autoptr(GError)           error = NULL;
+	Shot                        s = { FALSE, FALSE, NULL, 0 };
+
+	asset = lrg_particle_asset_new_from_data (
+		"name: sparks\n"
+		"emitters:\n"
+		"- name: sparks\n"
+		"  max-particles: 30000\n"
+		"  renderer:\n"
+		"    kind: mesh\n"
+		"    blend: additive\n"
+		"  modules:\n"
+		"  - type: burst\n"
+		"    count: 30000\n"
+		"  - type: lifetime\n"
+		"    lifetime: 100\n"
+		"  - type: size\n"
+		"    size: 0.1\n"
+		"  - type: color\n"
+		"    color: '#ff8030a0'\n", -1, "test", &error);
+	g_assert_no_error (error);
+	add (world, lrg_particle_component_new_with_asset (asset), 0.0f, 0.0f, 0.0f);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_camera3d_set_position_xyz (camera, 0.0f, 0.0f, 6.0f);
+	lrg_camera3d_set_target_xyz (camera, 0.0f, 0.0f, 0.0f);
+	lrg_path_tracer_capture_async (pt, world, camera, NULL, on_shot, &s);
+	g_test_message ("%u sparks held the game for %.1f ms", lrg_path_tracer_get_n_instances (pt),
+	                lrg_path_tracer_get_snapshot_time (pt) * 1000.0);
+	while (!s.done)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_no_error (s.error);
+	g_assert_cmpuint (lrg_path_tracer_get_n_instances (pt), ==, 30000);
+	if (!memcheck ())
+		g_assert_cmpfloat (lrg_path_tracer_get_snapshot_time (pt), <, 0.5);
 }
 
 typedef struct
@@ -1914,7 +2116,11 @@ main (int   argc,
 	g_test_add_func ("/path-tracer-world/river-waves", test_river_waves);
 	g_test_add_func ("/path-tracer-world/under-river", test_under_river);
 	g_test_add_func ("/path-tracer-world/keep-assets", test_keep_assets);
+	g_test_add_func ("/path-tracer-world/keep-shared-texture", test_keep_shared_texture);
+	g_test_add_func ("/path-tracer-world/keep-terrain-changes", test_keep_terrain_changes);
 	g_test_add_func ("/path-tracer-world/capture", test_capture);
+	g_test_add_func ("/path-tracer-world/capture-lens", test_capture_lens);
+	g_test_add_func ("/path-tracer-world/many-sparks", test_many_sparks);
 	g_test_add_func ("/path-tracer-world/photo-mode", test_photo_mode);
 	g_test_add_func ("/path-tracer-world/bright-sun", test_bright_sun);
 	g_test_add_func ("/path-tracer-world/gpu/brightness", test_brightness);

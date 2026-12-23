@@ -34,14 +34,17 @@ G_BEGIN_DECLS
 
 /* --- textures ------------------------------------------------------------- */
 
-typedef struct
+typedef struct _PtTexture PtTexture;
+
+struct _PtTexture
 {
-	gint    ref_count;
-	gint    w;
-	gint    h;
-	guint8 *rgba;
-	gboolean clamp;          /* the edge goes on outside 0 .. 1 */
-} PtTexture;
+	gint       ref_count;
+	gint       w;
+	gint       h;
+	guint8    *rgba;
+	PtTexture *owner;        /* whose pixels these are, NULL = its own */
+	gboolean   clamp;        /* the edge goes on outside 0 .. 1 */
+};
 
 /* --- water ------------------------------------------------------------------ */
 
@@ -612,22 +615,37 @@ G_GNUC_INTERNAL void     _lrg_path_tracer_add_decal (LrgPathTracer *self,
                                                      const PtDecal *decal);
 
 /* The pixels of a file or of a texture of the open window (a new
- * reference), or NULL. */
+ * reference), or NULL.  Read once while one world is read. */
 G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_texture (LrgPathTracer *self,
                                                            GrlTexture    *texture,
                                                            const gchar   *file);
+/* The same for a raylib Texture2D. */
+G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_raw     (LrgPathTracer *self,
+                                                           gconstpointer  texture);
+
+/* Forgets what was read: the pictures may change from now on. */
+G_GNUC_INTERNAL void     _lrg_path_tracer_forget_read (LrgPathTracer *self);
+
 G_GNUC_INTERNAL void     _lrg_path_tracer_set_texture (LrgPathTracer   *self,
                                                        LrgMaterial     *material,
                                                        LrgMaterialSlot  slot,
                                                        PtTexture       *texture);
 
 /* A mesh with a name: a later scene of the same tracer finds it again, with
- * its materials and their images, when it keeps assets. */
+ * its materials and their images, when it keeps assets.  The @stamp tells
+ * the state it was read in; one with another stamp takes its place. */
 G_GNUC_INTERNAL guint    _lrg_path_tracer_recall_mesh (LrgPathTracer *self,
-                                                       const gchar   *name);
+                                                       const gchar   *name,
+                                                       const gchar   *stamp);
 G_GNUC_INTERNAL void     _lrg_path_tracer_name_mesh   (LrgPathTracer *self,
                                                        guint          mesh,
-                                                       const gchar   *name);
+                                                       const gchar   *name,
+                                                       const gchar   *stamp);
+
+/* lrg_path_tracer_set_shot() with the world's own camera: the next capture
+ * puts the lens and shutter of before back. */
+G_GNUC_INTERNAL void     _lrg_path_tracer_borrow_shot (LrgPathTracer       *self,
+                                                       const LrgCameraShot *shot);
 
 /* What reading one world shares. */
 typedef struct

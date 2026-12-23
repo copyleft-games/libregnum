@@ -253,23 +253,16 @@ _lrg_pt_model_material (LrgPathTracer *self,
 	                             (gfloat)raw->maps[MATERIAL_MAP_ALBEDO].color.a / 255.0f);
 	for (i = 0; i < G_N_ELEMENTS (maps); i++)
 	{
-		Texture2D tex = raw->maps[maps[i].map].texture;
-		Image     image;
+		const Texture2D *tex = &raw->maps[maps[i].map].texture;
+		PtTexture       *t;
 
 		/* a 1 x 1 texture is raylib's white default */
-		if (tex.id == 0 || tex.width <= 1 || !IsWindowReady ())
+		if (tex->id == 0 || tex->width <= 1)
 			continue;
-		image = LoadImageFromTexture (tex);
-		if (image.data != NULL)
-		{
-			g_autoptr(GrlImage) img = NULL;
-
-			ImageFormat (&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-			img = grl_image_new_from_pixels (image.width, image.height,
-			                                 GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, image.data);
-			lrg_path_tracer_set_material_image (self, mat, maps[i].slot, img);
-			UnloadImage (image);
-		}
+		t = _lrg_path_tracer_load_raw (self, tex);
+		if (t != NULL)
+			_lrg_path_tracer_set_texture (self, mat, maps[i].slot, t);
+		_lrg_pt_texture_unref (t);
 	}
 	return mat;
 }
@@ -317,17 +310,18 @@ is_obj (const gchar *path)
 	return g_str_has_suffix (low, ".obj");
 }
 
-/* What a kept mesh of a file is called: a changed file has another name. */
+/* What a kept mesh of a file is called, and the state the file is in. */
 static gchar *
-file_name (const gchar *file,
-           gint         only)
+file_name (const gchar  *file,
+           gint          only,
+           gchar       **stamp)
 {
 	GStatBuf st;
 
 	if (g_stat (file, &st) != 0)
 		memset (&st, 0, sizeof st);
-	return g_strdup_printf ("file:%d:%" G_GINT64_FORMAT ":%" G_GINT64_FORMAT ":%s", only, (gint64)st.st_mtime,
-	                        (gint64)st.st_size, file);
+	*stamp = g_strdup_printf ("%" G_GINT64_FORMAT ":%" G_GINT64_FORMAT, (gint64)st.st_mtime, (gint64)st.st_size);
+	return g_strdup_printf ("file:%d:%s", only, file);
 }
 
 /* The material of a component's own values, with its switches. */
@@ -371,6 +365,7 @@ component_mesh (LrgPathTracer            *self,
 	gboolean                   custom = FALSE;
 	gint                       only = -1;
 	g_autofree gchar          *name = NULL;
+	g_autofree gchar          *stamp = NULL;
 	gboolean                   from_file = FALSE;
 	guint                      id = LRG_PATH_TRACER_INVALID_ID;
 	guint                      n;
@@ -448,9 +443,9 @@ component_mesh (LrgPathTracer            *self,
 
 	if (!custom && file != NULL && is_gltf (file) && data == NULL)
 	{
-		name = file_name (file, only);
+		name = file_name (file, only, &stamp);
 		if (*own_materials)
-			id = _lrg_path_tracer_recall_mesh (self, name);
+			id = _lrg_path_tracer_recall_mesh (self, name, stamp);
 		if (id != LRG_PATH_TRACER_INVALID_ID)
 		{
 			g_hash_table_insert (shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
@@ -581,7 +576,7 @@ component_mesh (LrgPathTracer            *self,
 		}
 	}
 	if (from_file && name != NULL)
-		_lrg_path_tracer_name_mesh (self, id, name);
+		_lrg_path_tracer_name_mesh (self, id, name, stamp);
 	if (!custom && key != NULL)
 		g_hash_table_insert (shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
 	return id;
@@ -676,6 +671,7 @@ _lrg_pt_file_mesh (PtReader    *r,
 {
 	g_autofree gchar           *key = NULL;
 	g_autofree gchar           *name = NULL;
+	g_autofree gchar           *stamp = NULL;
 	g_autoptr(LrgMeshData)      mesh = NULL;
 	g_autoptr(LrgGltfGeometry)  geo = NULL;
 	g_autoptr(GError)           error = NULL;
@@ -685,8 +681,8 @@ _lrg_pt_file_mesh (PtReader    *r,
 	key = g_strdup_printf ("own:%d:%s", only, file);
 	if (g_hash_table_lookup_extended (r->shared, key, NULL, &known))
 		return GPOINTER_TO_UINT (known);
-	name = file_name (file, only);
-	id = _lrg_path_tracer_recall_mesh (r->tracer, name);
+	name = file_name (file, only, &stamp);
+	id = _lrg_path_tracer_recall_mesh (r->tracer, name, stamp);
 	if (id == LRG_PATH_TRACER_INVALID_ID)
 	{
 		if (is_gltf (file))
@@ -705,7 +701,7 @@ _lrg_pt_file_mesh (PtReader    *r,
 		else if (mesh != NULL)
 			id = lrg_path_tracer_add_mesh (r->tracer, mesh);
 		if (id != LRG_PATH_TRACER_INVALID_ID)
-			_lrg_path_tracer_name_mesh (r->tracer, id, name);
+			_lrg_path_tracer_name_mesh (r->tracer, id, name, stamp);
 	}
 	g_hash_table_insert (r->shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
 	return id;
@@ -780,6 +776,7 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0);
 	g_return_val_if_fail (LRG_IS_WORLD3D (world), 0);
 
+	_lrg_path_tracer_forget_read (self);
 	/* the camera first: sprites turn to it */
 	if (!_lrg_path_tracer_has_view (self) && lrg_world3d_get_active_camera (world) != NULL
 	    && LRG_IS_CAMERA3D (lrg_world3d_get_active_camera (world)))
@@ -792,7 +789,7 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 		g_object_get (lrg_path_tracer_get_settings (self), "width", &width, "height", &height, NULL);
 		lrg_camera_shot_init_from_camera (&shot, camera, (gint)width, (gint)height, 0.0f);
 		if (shot.f_number > 0.0f || shot.shutter_angle > 0.0f)
-			lrg_path_tracer_set_shot (self, &shot, NULL);
+			_lrg_path_tracer_borrow_shot (self, &shot);
 		else
 			lrg_path_tracer_set_camera (self, camera, NULL);
 	}
@@ -877,6 +874,7 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 	reader.shared = shared;
 	_lrg_path_tracer_get_axes (self, reader.eye, reader.forward, reader.right, reader.up);
 	added += _lrg_pt_add_content (&reader);
+	_lrg_path_tracer_forget_read (self);
 	return added;
 }
 

@@ -245,8 +245,41 @@ dress (PtReader        *r,
  * Terrain
  * ========================================================================== */
 
-/* Counts the changes of a terrain, so that kept chunks are not used after
- * one: the number is part of their name. */
+/* The changes each chunk of a terrain has seen, so that kept ones are not
+ * used after one. */
+typedef struct
+{
+	guint  id;          /* an address may be used again, a number is not */
+	guint  nx;
+	guint  nz;
+	guint  grids;       /* how often the grid had another size */
+	guint *changes;
+} TerrainMarks;
+
+static void
+terrain_marks_free (gpointer data)
+{
+	g_free (((TerrainMarks *)data)->changes);
+	g_free (data);
+}
+
+static void
+terrain_marks_fit (TerrainMarks    *marks,
+                   LrgTerrainAsset *asset)
+{
+	guint nx = 0;
+	guint nz = 0;
+
+	lrg_terrain_asset_get_chunks (asset, &nx, &nz);
+	if (marks->changes != NULL && nx == marks->nx && nz == marks->nz)
+		return;
+	g_free (marks->changes);
+	marks->changes = g_new0 (guint, MAX ((gsize)nx * nz, 1u));
+	marks->nx = nx;
+	marks->nz = nz;
+	marks->grids++;
+}
+
 static void
 terrain_changed (LrgTerrainAsset    *asset,
                  LrgTerrainEditKind  kind,
@@ -255,43 +288,75 @@ terrain_changed (LrgTerrainAsset    *asset,
                  guint               z,
                  guint               width,
                  guint               height,
-                 gpointer            data)
+                 TerrainMarks       *marks)
 {
-	guint n = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (asset), "lrg-path-tracer-changes"));
+	guint res = MAX (lrg_terrain_asset_get_resolution (asset), 1u);
+	guint cx;
+	guint cz;
 
-	if (kind != LRG_TERRAIN_EDIT_FOLIAGE)
-		g_object_set_data (G_OBJECT (asset), "lrg-path-tracer-changes", GUINT_TO_POINTER (n + 1u));
+	if (kind == LRG_TERRAIN_EDIT_FOLIAGE)
+		return;
+	terrain_marks_fit (marks, asset);
+	/* a sample on the border belongs to both chunks, and a change of height
+	 * bends the normals of its neighbours (LrgTerrainComponent) */
+	for (cz = (z > 2u ? z - 2u : 0u) / res; cz < marks->nz && cz <= (z + height) / res; cz++)
+		for (cx = (x > 2u ? x - 2u : 0u) / res; cx < marks->nx && cx <= (x + width) / res; cx++)
+			marks->changes[(gsize)cz * marks->nx + cx]++;
 }
 
-static gchar *
-terrain_name (LrgTerrainAsset *asset,
-              guint            cx,
-              guint            cz)
+static TerrainMarks *
+terrain_marks (LrgTerrainAsset *asset)
 {
-	static guint serial = 0;
-	guint        id = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (asset), "lrg-path-tracer-id"));
+	static guint  serial = 0;
+	TerrainMarks *marks = g_object_get_data (G_OBJECT (asset), "lrg-path-tracer-marks");
 
-	/* an address may be used again, a number is not */
-	if (id == 0)
+	if (marks == NULL)
 	{
-		id = ++serial;
-		g_object_set_data (G_OBJECT (asset), "lrg-path-tracer-id", GUINT_TO_POINTER (id));
-		g_signal_connect (asset, "region-changed", G_CALLBACK (terrain_changed), NULL);
+		marks = g_new0 (TerrainMarks, 1);
+		marks->id = ++serial;
+		g_object_set_data_full (G_OBJECT (asset), "lrg-path-tracer-marks", marks, terrain_marks_free);
+		g_signal_connect (asset, "region-changed", G_CALLBACK (terrain_changed), marks);
 	}
-	return g_strdup_printf ("terrain:%u:%u:%u:%u:%u", id,
-	                        GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (asset), "lrg-path-tracer-changes")),
-	                        lrg_terrain_asset_get_bake_resolution (asset), cx, cz);
+	terrain_marks_fit (marks, asset);
+	return marks;
+}
+
+/* What the whole terrain is painted with, which has no signal. */
+static gchar *
+terrain_paint (LrgTerrainAsset *asset)
+{
+	GString *s = g_string_new (NULL);
+	guint    i;
+
+	g_string_append_printf (s, "%u:%u:%.9g", lrg_terrain_asset_get_bake_resolution (asset),
+	                        lrg_terrain_asset_get_resolution (asset), (gdouble)lrg_terrain_asset_get_chunk_size (asset));
+	for (i = 0; i < lrg_terrain_asset_get_n_layers (asset); i++)
+	{
+		LrgTerrainLayer *layer = lrg_terrain_asset_get_layer (asset, i);
+		const gchar     *texture = lrg_terrain_layer_get_texture (layer);
+		gfloat           c[4];
+
+		lrg_terrain_layer_get_color (layer, c);
+		g_string_append_printf (s, ";%.9g,%.9g,%.9g,%.9g,%.9g,%d,%s", (gdouble)c[0], (gdouble)c[1], (gdouble)c[2],
+		                        (gdouble)c[3], (gdouble)lrg_terrain_layer_get_tiling (layer),
+		                        lrg_terrain_layer_has_pixels (layer), texture != NULL ? texture : "");
+	}
+	return g_string_free (s, FALSE);
 }
 
 /* A chunk at full detail in the painted colours. */
 static guint
 terrain_chunk (PtReader        *r,
                LrgTerrainAsset *asset,
+               const gchar     *paint,
                guint            cx,
                guint            cz)
 {
-	g_autofree gchar       *name = terrain_name (asset, cx, cz);
-	guint                   id = _lrg_path_tracer_recall_mesh (r->tracer, name);
+	const TerrainMarks     *marks = terrain_marks (asset);
+	g_autofree gchar       *name = g_strdup_printf ("terrain:%u:%u:%u", marks->id, cx, cz);
+	g_autofree gchar       *stamp = g_strdup_printf ("%u:%u:%s", marks->grids,
+	                                                 marks->changes[(gsize)cz * marks->nx + cx], paint);
+	guint                   id = _lrg_path_tracer_recall_mesh (r->tracer, name, stamp);
 	guint                   res = lrg_terrain_asset_get_resolution (asset);
 	guint                   n_grid = (res + 1u) * (res + 1u);
 	guint                   size = lrg_terrain_asset_get_bake_resolution (asset);
@@ -344,7 +409,7 @@ terrain_chunk (PtReader        *r,
 		}
 	}
 	lrg_path_tracer_set_mesh_material (r->tracer, id, 0, G_OBJECT (material));
-	_lrg_path_tracer_name_mesh (r->tracer, id, name);
+	_lrg_path_tracer_name_mesh (r->tracer, id, name, stamp);
 	return id;
 }
 
@@ -665,6 +730,7 @@ add_terrain (PtReader     *r,
 {
 	LrgTerrainComponent *tc = LRG_TERRAIN_COMPONENT (component);
 	LrgTerrainAsset     *asset;
+	g_autofree gchar    *paint = NULL;
 	LrgBoundingBox3D     box;
 	gfloat               world[16];
 	guint                layer = layer_of (component);
@@ -685,9 +751,11 @@ add_terrain (PtReader     *r,
 	}
 	matrix_of (component, world);
 	lrg_terrain_asset_get_chunks (asset, &nx, &nz);
+	paint = terrain_paint (asset);
 	for (cz = 0; cz < nz; cz++)
 		for (cx = 0; cx < nx; cx++)
-			added += place (r, terrain_chunk (r, asset, cx, cz), NULL, world, component, PT_PART_ENTITY, layer, shadows);
+			added += place (r, terrain_chunk (r, asset, paint, cx, cz), NULL, world, component, PT_PART_ENTITY, layer,
+			                shadows);
 	if (lrg_terrain_component_get_foliage (tc))
 		added += add_foliage (r, lrg_terrain_asset_get_foliage (asset), asset, component,
 		                      _lrg_terrain_component_get_time (component));
@@ -1255,6 +1323,8 @@ mesh_particles (PtReader                *r,
 	LrgParticleMeshPrimitive shape = LRG_PARTICLE_MESH_PRIMITIVE_CUBE;
 	g_autoptr(LrgMeshData)  data = NULL;
 	guint                   id = LRG_PATH_TRACER_INVALID_ID;
+	g_autoptr(GPtrArray)    by_alpha = g_ptr_array_new_with_free_func (g_object_unref);
+	LrgMaterial            *of[256];
 	guint                   added = 0;
 	guint                   i;
 
@@ -1284,25 +1354,41 @@ mesh_particles (PtReader                *r,
 		id = lrg_path_tracer_add_mesh (r->tracer, data);
 	if (id == LRG_PATH_TRACER_INVALID_ID)
 		return 0;
+	memset (of, 0, sizeof of);
 	for (i = 0; i < n; i++)
 	{
-		const gfloat           *p = v + (gsize)i * LRG_PARTICLE_MESH_FLOATS_PER_INSTANCE;
-		g_autoptr(LrgMaterial)  material = NULL;
+		const gfloat *p = v + (gsize)i * LRG_PARTICLE_MESH_FLOATS_PER_INSTANCE;
+		gfloat        tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		guint         a;
+		guint         k;
 
 		if (!(p[19] > 0.0f))
 			continue;
-		if (blend == LRG_PARTICLE_BLEND_ALPHA)
-			material = plain (p + 16);
-		else
+		/* a material for each step of opacity, the colour in the instance:
+		 * thousands of sparks share a few */
+		a = MAX ((guint)(MIN (p[19], 1.0f) * 255.0f + 0.5f), 1u);
+		if (of[a] == NULL)
 		{
-			material = sprite_material (r, blend, NULL, NULL, FALSE);
-			lrg_path_tracer_set_material_image (r->tracer, material, LRG_MATERIAL_SLOT_ALBEDO, NULL);
-			lrg_material_set_base_color (material, p[16], p[17], p[18], p[19]);
+			tint[3] = (gfloat)a / 255.0f;
+			if (blend == LRG_PARTICLE_BLEND_ALPHA)
+				of[a] = plain (tint);
+			else
+			{
+				of[a] = sprite_material (r, blend, NULL, NULL, FALSE);
+				lrg_path_tracer_set_material_image (r->tracer, of[a], LRG_MATERIAL_SLOT_ALBEDO, NULL);
+				lrg_material_set_base_color (of[a], 1.0f, 1.0f, 1.0f, tint[3]);
+			}
+			g_ptr_array_add (by_alpha, of[a]);
+			if (texture_file != NULL || lrg_particle_mesh_renderer_get_texture (renderer) != NULL)
+				(void)dress (r, of[a], LRG_MATERIAL_SLOT_ALBEDO, lrg_particle_mesh_renderer_get_texture (renderer),
+				             texture_file);
 		}
-		if (texture_file != NULL || lrg_particle_mesh_renderer_get_texture (renderer) != NULL)
-			(void)dress (r, material, LRG_MATERIAL_SLOT_ALBEDO, lrg_particle_mesh_renderer_get_texture (renderer),
-			             texture_file);
-		added += place (r, id, material, p, component, PT_PART_FIXED, layer, blend == LRG_PARTICLE_BLEND_ALPHA);
+		if (place (r, id, of[a], p, component, PT_PART_FIXED, layer, blend == LRG_PARTICLE_BLEND_ALPHA) == 0)
+			continue;
+		for (k = 0; k < 3; k++)
+			tint[k] = CLAMP (p[16 + k], 0.0f, 1.0f);
+		tint_last (r, tint);
+		added++;
 	}
 	return added;
 }

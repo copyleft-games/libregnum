@@ -300,44 +300,84 @@ typedef struct
 	gfloat       *own[FINE_PICKS];     /* the share a pixel has in its own result */
 } Fine;
 
+/* The largest square of light that is reckoned with: an area of them still
+ * adds up in a float. */
+#define FINE_MOST    (1e30f)
+
+typedef struct
+{
+	gfloat *v;
+	gfloat *tmp;
+	gint    w;
+	gint    h;
+	gint    r;
+} BoxBlur;
+
+/* Sums are made afresh for every pixel: one that moves along keeps the
+ * rounding of a blinding pixel after it has left. */
+static void
+box_across (guint    y,
+            gpointer data)
+{
+	const BoxBlur *b = data;
+	const gfloat  *s = b->v + (gsize)y * (gsize)b->w;
+	gfloat        *o = b->tmp + (gsize)y * (gsize)b->w;
+	gint           x;
+	gint           i;
+
+	for (x = 0; x < b->w; x++)
+	{
+		gfloat sum = 0.0f;
+
+		if (x >= b->r && x + b->r < b->w)
+			for (i = -b->r; i <= b->r; i++)
+				sum += s[x + i];
+		else
+			for (i = -b->r; i <= b->r; i++)
+				sum += s[CLAMP (x + i, 0, b->w - 1)];
+		o[x] = sum / (gfloat)(2 * b->r + 1);
+	}
+}
+
+static void
+box_down (guint    y,
+          gpointer data)
+{
+	const BoxBlur *b = data;
+	gfloat        *o = b->v + (gsize)y * (gsize)b->w;
+	gint           x;
+	gint           i;
+
+	memset (o, 0, (gsize)b->w * sizeof (gfloat));
+	for (i = -b->r; i <= b->r; i++)
+	{
+		const gfloat *s = b->tmp + (gsize)CLAMP ((gint)y + i, 0, b->h - 1) * (gsize)b->w;
+
+		for (x = 0; x < b->w; x++)
+			o[x] += s[x];
+	}
+	for (x = 0; x < b->w; x++)
+		o[x] = MAX (o[x] / (gfloat)(2 * b->r + 1), 0.0f);
+}
+
 /* The mean of @v over squares of 2 @r + 1 pixels, in place. */
 static void
 box_blur (gfloat *v,
           gfloat *tmp,
           guint   w,
           guint   h,
-          gint    r)
+          gint    r,
+          guint   threads)
 {
-	gint x;
-	gint y;
-	gint i;
+	BoxBlur b;
 
-	for (y = 0; y < (gint)h; y++)
-	{
-		const gfloat *s = v + (gsize)y * w;
-		gdouble       acc = 0.0;
-
-		for (i = -r; i <= r; i++)
-			acc += (gdouble)s[CLAMP (i, 0, (gint)w - 1)];
-		for (x = 0; x < (gint)w; x++)
-		{
-			tmp[(gsize)y * w + (gsize)x] = (gfloat)(acc / (gdouble)(2 * r + 1));
-			acc += (gdouble)s[MIN (x + r + 1, (gint)w - 1)] - (gdouble)s[MAX (x - r, 0)];
-		}
-	}
-	for (x = 0; x < (gint)w; x++)
-	{
-		gdouble acc = 0.0;
-
-		for (i = -r; i <= r; i++)
-			acc += (gdouble)tmp[(gsize)CLAMP (i, 0, (gint)h - 1) * w + (gsize)x];
-		for (y = 0; y < (gint)h; y++)
-		{
-			v[(gsize)y * w + (gsize)x] = (gfloat)MAX (acc / (gdouble)(2 * r + 1), 0.0);
-			acc += (gdouble)tmp[(gsize)MIN (y + r + 1, (gint)h - 1) * w + (gsize)x]
-			       - (gdouble)tmp[(gsize)MAX (y - r, 0) * w + (gsize)x];
-		}
-	}
+	b.v = v;
+	b.tmp = tmp;
+	b.w = (gint)w;
+	b.h = (gint)h;
+	b.r = r;
+	_lrg_pt_parallel (h, threads, box_across, &b);
+	_lrg_pt_parallel (h, threads, box_down, &b);
 }
 
 /* How far apart the surfaces of two pixels are; negative: not to be mixed. */
@@ -418,7 +458,9 @@ fine_tile (guint    tile,
 
 					for (k = 0; k < 3; k++)
 						d += ((a[k] - b[k]) * (a[k] - b[k]) - (va[k] + MIN (va[k], vb[k]))) / (1e-8f + va[k] + vb[k]);
-					dist[(y + FINE_PATCH) * FINE_SIDE + x + FINE_PATCH] = d * (1.0f / 3.0f);
+					/* far beyond alike is as good as any; it must not blur
+					 * the sums below for its neighbours */
+					dist[(y + FINE_PATCH) * FINE_SIDE + x + FINE_PATCH] = MIN (d * (1.0f / 3.0f), 1e5f);
 				}
 			}
 			/* 2. the mean over the neighbourhood */
@@ -553,11 +595,11 @@ _lrg_pt_denoise_fine (gfloat       *rgb,
 			gfloat e = (half_a[at] - half_b[at]) * q;
 
 			src[at] = rgb[at] * q;
-			t1[i] = 0.5f * e * e;
-			t2[i] = noise[at] = var[at] * q * q;
+			t1[i] = MIN (0.5f * e * e, FINE_MOST);
+			t2[i] = noise[at] = MIN (var[at] * q * q, FINE_MOST);
 		}
-		box_blur (t1, t3, w, h, FINE_SPREAD);
-		box_blur (t2, t3, w, h, FINE_SPREAD);
+		box_blur (t1, t3, w, h, FINE_SPREAD, threads);
+		box_blur (t2, t3, w, h, FINE_SPREAD, threads);
 		for (i = 0; i < n; i++)
 			t2[i] = noise[i * 3u + (gsize)k] * (t2[i] > 0.0f ? MIN (t1[i] / t2[i], 1.0f) : 1.0f) * FINE_WHOLE;
 		d.var = t2;
@@ -602,29 +644,29 @@ _lrg_pt_denoise_fine (gfloat       *rgb,
 
 				sum += x * x + noise[at] * (c < FINE_PICKS ? 2.0f * f.own[c][i] - 1.0f : 1.0f);
 			}
-			e[i] = sum;
+			e[i] = CLAMP (sum, -FINE_MOST, FINE_MOST);
 		}
-		box_blur (e, t3, w, h, FINE_SPREAD);
+		box_blur (e, t3, w, h, FINE_SPREAD, threads);
 	}
 	for (i = 0; i < n; i++)
 	{
-		gfloat share[FINE_PICKS + 1];
-		gfloat all = 0.0f;
+		gdouble share[FINE_PICKS + 1];
+		gdouble all = 0.0;
 
 		for (c = 0; c <= FINE_PICKS; c++)
 		{
-			share[c] = 1.0f / (err[n * (gsize)c + i] + 0.02f * err[n * FINE_PICKS + i] + 1e-9f);
+			share[c] = 1.0 / ((gdouble)err[n * (gsize)c + i] + 0.02 * (gdouble)err[n * FINE_PICKS + i] + 1e-9);
 			share[c] *= share[c];
 			all += share[c];
 		}
 		for (k = 0; k < 3; k++)
 		{
-			gsize  at = i * 3u + (gsize)k;
-			gfloat v = share[FINE_PICKS] * src[at];
+			gsize   at = i * 3u + (gsize)k;
+			gdouble v = share[FINE_PICKS] * (gdouble)src[at];
 
 			for (c = 0; c < FINE_PICKS; c++)
-				v += share[c] * f.out[c][at];
-			rgb[at] = v / all * MAX (albedo[at], ALBEDO_FLOOR);
+				v += share[c] * (gdouble)f.out[c][at];
+			rgb[at] = (gfloat)(v / all) * MAX (albedo[at], ALBEDO_FLOOR);
 		}
 	}
 }
