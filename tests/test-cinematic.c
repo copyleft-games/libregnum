@@ -131,12 +131,14 @@ struct _TestBalls
 	gint     width;
 	gint     height;
 	GArray  *times;        /* gdouble */
+	LrgWorld3DRenderer *held;  /* as the GPU frame renderer has one */
 };
 
 enum
 {
 	BALLS_PROP_0,
-	BALLS_PROP_RADIUS
+	BALLS_PROP_RADIUS,
+	BALLS_PROP_HELD
 };
 
 static gboolean
@@ -239,9 +241,11 @@ test_balls_get_property (GObject    *object,
                          GValue     *value,
                          GParamSpec *pspec)
 {
-	(void) id;
 	(void) pspec;
-	g_value_set_float (value, TEST_BALLS (object)->radius);
+	if (id == BALLS_PROP_HELD)
+		g_value_set_object (value, TEST_BALLS (object)->held);
+	else
+		g_value_set_float (value, TEST_BALLS (object)->radius);
 }
 
 static void
@@ -250,15 +254,18 @@ test_balls_set_property (GObject      *object,
                          const GValue *value,
                          GParamSpec   *pspec)
 {
-	(void) id;
 	(void) pspec;
-	TEST_BALLS (object)->radius = g_value_get_float (value);
+	if (id == BALLS_PROP_HELD)
+		g_set_object (&TEST_BALLS (object)->held, g_value_get_object (value));
+	else
+		TEST_BALLS (object)->radius = g_value_get_float (value);
 }
 
 static void
 test_balls_finalize (GObject *object)
 {
 	g_array_unref (TEST_BALLS (object)->times);
+	g_clear_object (&TEST_BALLS (object)->held);
 	G_OBJECT_CLASS (test_balls_parent_class)->finalize (object);
 }
 
@@ -273,6 +280,9 @@ test_balls_class_init (TestBallsClass *klass)
 	g_object_class_install_property (object_class, BALLS_PROP_RADIUS,
 	                                 g_param_spec_float ("radius", NULL, NULL, 0.0f, 100.0f, 0.5f,
 	                                                     G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+	g_object_class_install_property (object_class, BALLS_PROP_HELD,
+	                                 g_param_spec_object ("held", NULL, NULL, LRG_TYPE_WORLD3D_RENDERER,
+	                                                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
 static void
@@ -969,6 +979,76 @@ test_rig_lens (void)
 	g_assert_cmpfloat_with_epsilon (lrg_physical_camera_get_focal_length (lens), 30.0f, 0.01f);
 }
 
+/* A dolly that hit the end of its track leaves it at once when the drive
+ * turns round, also when it did not start at 0. */
+static void
+test_rig_dolly_end (void)
+{
+	g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+	LrgEntity3D             *cam = add_camera (world, "cam", 0, 0, 0);
+	LrgDollyRig             *rig = add_component (cam, lrg_dolly_rig_new (NULL));
+	g_autoptr(LrgCameraPath) track = lrg_camera_path_new ();
+	const gfloat             bad[6] = { 0, 0, 0, NAN, 0, 0 };
+	gfloat                   p[3];
+	guint                    i;
+
+	lrg_camera_path_set_points (track, (const gfloat[6]) { 0, 0, 0, 10, 0, 0 }, 2);
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*isfinite*");
+	lrg_camera_path_set_points (track, bad, 2);
+	g_test_assert_expected_messages ();
+	g_assert_cmpfloat_with_epsilon (lrg_camera_path_get_length (track), 10.0f, EPS);
+
+	lrg_dolly_rig_set_track (rig, track);
+	g_object_set (rig, "progress", 0.5f, "speed", 10.0f, NULL);
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (world, 0.1f);
+	lrg_entity3d_get_world_position (cam, p);
+	g_assert_cmpfloat_with_epsilon (p[0], 10.0f, EPS);
+	g_object_set (rig, "speed", -10.0f, NULL);
+	for (i = 0; i < 3; i++)
+		lrg_world3d_step (world, 0.1f);
+	lrg_entity3d_get_world_position (cam, p);
+	g_assert_cmpfloat_with_epsilon (p[0], 7.0f, 0.01f);
+}
+
+/* A dolly zoom under an off-centre composition: the target keeps its size
+ * and its place. */
+static void
+test_rig_zoom_framed (void)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	LrgEntity3D          *cam = add_camera (world, "cam", 0, 0, 4);
+	LrgCameraRig         *zoom = add_component (cam, lrg_dolly_zoom_rig_new ());
+	LrgCameraRig         *framing = add_component (cam, lrg_framing_rig_new ());
+	const gfloat          target[3] = { 0, 0.3f, 0 };
+	gfloat                first = 0.0f, z;
+
+	lrg_camera_rig_set_target (zoom, NULL, target[0], target[1], target[2]);
+	lrg_camera_rig_set_target (framing, NULL, target[0], target[1], target[2]);
+	g_object_set (framing, "screen-x", -0.6f, "screen-y", 0.4f, NULL);
+	g_object_set (lrg_physical_camera_from_entity (cam), "aspect", 2.0f, "focal-length", 24.0f, NULL);
+	for (z = 4.0f; z <= 20.0f; z += 4.0f)
+	{
+		LrgCameraShot s;
+		gfloat        x, y, size, depth = 0.0f, f[3];
+		guint         i;
+
+		lrg_entity3d_set_position (cam, (const gfloat[3]) { 0, 0, z });
+		lrg_world3d_step (world, 0.1f);
+		shot_of (cam, 800, 400, &s);
+		g_assert_true (project (&s.view, target, &x, &y));
+		g_assert_cmpfloat_with_epsilon (x, -0.6f, 0.005f);
+		g_assert_cmpfloat_with_epsilon (y, 0.4f, 0.005f);
+		lrg_entity3d_get_forward (cam, f);
+		for (i = 0; i < 3; i++)
+			depth += (target[i] - s.view.position[i]) * f[i];
+		size = s.focal_length / depth;
+		if (first == 0.0f)
+			first = size;
+		g_assert_cmpfloat_with_epsilon (size / first, 1.0f, 0.005f);
+	}
+}
+
 /* Shake sits on top of the pose, however long it runs and whichever
  * channels a sequence writes. */
 static void
@@ -1661,6 +1741,184 @@ test_film_cuts (void)
 	film_teardown (&f);
 }
 
+/* What a film leaves behind and what it does not depend on: the game's
+ * active camera, a camera's own aspect, a paused world, a frame rate so low
+ * that the world's step limit would lose time, silly ranges. */
+static void
+test_film_world (void)
+{
+	Film          f;
+	LrgCamera    *mine;
+	LrgCameraShot shot;
+	LrgEntity3D  *stone;
+	gfloat        x, y, at[3], aspect = 0.0f;
+	const gfloat  centre[3] = { 0, 0, 0 };
+	LrgCameraRig *framing;
+	guint         first;
+
+	film_setup (&f);
+	mine = LRG_CAMERA (lrg_camera_component_get_camera ((LrgCameraComponent *)
+	                   lrg_entity3d_get_component (f.cam_b, LRG_TYPE_CAMERA_COMPONENT)));
+	lrg_world3d_set_active_camera (f.world, mine);
+	film_run (&f);
+	g_assert_true (lrg_world3d_get_active_camera (f.world) == mine);
+	lrg_world3d_set_active_camera (f.world, NULL);
+
+	/* A square game camera films wide: the target is where it was asked */
+	framing = (LrgCameraRig *) lrg_entity3d_get_component (f.cam_a, LRG_TYPE_FRAMING_RIG);
+	lrg_component_set_enabled (lrg_entity3d_get_component (f.cam_a, LRG_TYPE_HANDHELD_RIG), FALSE);
+	lrg_camera_rig_set_target (framing, NULL, 0, 0, 0);
+	lrg_camera_rig_set_damping (framing, 0.0f);
+	g_object_set (framing, "screen-x", 0.5f, NULL);
+	g_object_set (lrg_physical_camera_from_entity (f.cam_a), "aspect", 1.0f, NULL);
+	{
+		g_autoptr(GError) error = NULL;
+
+		film_forget (&f);
+		g_assert_true (lrg_cinematic_renderer_begin (f.film, NULL, &error));
+		g_assert_true (lrg_cinematic_renderer_step (f.film, &error));
+		g_assert_true (lrg_cinematic_renderer_get_shot (f.film, &shot));
+		project (&shot.view, centre, &x, &y);
+		g_assert_cmpfloat_with_epsilon (x, 0.5f, 0.005f);
+		g_assert_true (lrg_cinematic_renderer_finish (f.film, &error));
+	}
+	g_object_get (lrg_physical_camera_from_entity (f.cam_a), "aspect", &aspect, NULL);
+	g_assert_cmpfloat (aspect, ==, 1.0f);
+
+	/* Paused, the world stands still but the cameras still follow */
+	lrg_world3d_set_paused (f.world, TRUE);
+	lrg_camera_rig_set_target (framing, "ball", 0, 0, 0);
+	g_object_set (framing, "screen-x", 0.0f, NULL);
+	lrg_cinematic_renderer_set_range (f.film, 0.0, 0.0);
+	{
+		g_autoptr(GError) error = NULL;
+		gfloat            ball[3];
+
+		film_forget (&f);
+		g_assert_true (lrg_cinematic_renderer_begin (f.film, NULL, &error));
+		while (lrg_cinematic_renderer_step (f.film, &error))
+			;
+		g_assert_no_error (error);
+		g_assert_true (lrg_cinematic_renderer_get_shot (f.film, &shot));
+		lrg_entity3d_get_world_position (f.ball, ball);
+		project (&shot.view, ball, &x, &y);
+		g_assert_cmpfloat_with_epsilon (x, 0.0f, 0.005f);
+		g_assert_true (lrg_cinematic_renderer_finish (f.film, &error));
+	}
+	lrg_world3d_set_paused (f.world, FALSE);
+	film_teardown (&f);
+
+	/* Two frames a second: half a second is more than the world steps at
+	 * once, and still half a second */
+	film_setup (&f);
+	lrg_world3d_ensure_physics (f.world);
+	stone = add_entity (f.world, "stone", 5.0f, 0.0f, 0.0f);
+	add_component (stone, lrg_collider_component3d_new_sphere (0.5f));
+	add_component (stone, lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC));
+	lrg_cinematic_renderer_set_fps (f.film, 2.0);
+	film_run (&f);
+	lrg_entity3d_get_world_position (stone, at);
+	g_assert_cmpfloat_with_epsilon (at[1], -0.5f * 9.81f * 0.25f, 0.12f);
+
+	/* No range or length overflows the frame count */
+	lrg_cinematic_renderer_set_range (f.film, 1e300, 0.0);
+	g_assert_cmpuint (lrg_cinematic_renderer_get_frames (f.film, &first), ==, 0);
+	lrg_cinematic_renderer_set_range (f.film, 0.0, 0.0);
+	lrg_sequence_set_length (f.seq, 1e30f);
+	lrg_cinematic_renderer_set_fps (f.film, 1000.0);
+	g_assert_cmpuint (lrg_cinematic_renderer_get_frames (f.film, NULL), <=, G_MAXINT);
+	g_assert_cmpuint (lrg_cinematic_renderer_get_frames (f.film, NULL), >, 0);
+	film_teardown (&f);
+}
+
+typedef struct
+{
+	guint at;      /* finish when this many frames are done */
+	guint calls;
+} Ender;
+
+static void
+end_in_progress (LrgCinematicRenderer *film,
+                 guint                 done,
+                 guint                 total,
+                 Ender                *ender)
+{
+	(void) total;
+	ender->calls++;
+	if (done == ender->at)
+		g_assert_true (lrg_cinematic_renderer_finish (film, NULL));
+}
+
+static void
+end_in_frame (LrgCinematicRenderer *film,
+              guint                 frame,
+              GrlImage             *image,
+              Ender                *ender)
+{
+	(void) image;
+	ender->calls++;
+	if (frame + 1 == ender->at)
+		g_assert_true (lrg_cinematic_renderer_finish (film, NULL));
+}
+
+/* A handler may end the film: it stops there, and says so. */
+static void
+test_film_ended_by_handler (void)
+{
+	Film              f;
+	Ender             ender = { 3, 0 };
+	gulong            id;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = g_dir_make_tmp ("lrg-film-XXXXXX", NULL);
+
+	film_setup (&f);
+	id = g_signal_connect (f.film, "progress", G_CALLBACK (end_in_progress), &ender);
+	g_assert_false (lrg_cinematic_renderer_render_images (f.film, dir, "e%d", LRG_REEL_IMAGE_FORMAT_PNG, FALSE,
+	                                                      NULL, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+	g_assert_cmpuint (ender.calls, ==, 3);
+	g_clear_error (&error);
+	g_signal_handler_disconnect (f.film, id);
+
+	ender.calls = 0;
+	film_forget (&f);
+	id = g_signal_connect (f.film, "frame-rendered", G_CALLBACK (end_in_frame), &ender);
+	g_assert_true (lrg_cinematic_renderer_begin (f.film, NULL, &error));
+	while (lrg_cinematic_renderer_step (f.film, &error))
+		;
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+	g_assert_cmpuint (ender.calls, ==, 3);
+	g_clear_error (&error);
+	g_signal_handler_disconnect (f.film, id);
+
+	/* Ending it with the last frame is no failure */
+	ender.at = 8;
+	ender.calls = 0;
+	film_forget (&f);
+	id = g_signal_connect (f.film, "progress", G_CALLBACK (end_in_progress), &ender);
+	g_assert_true (lrg_cinematic_renderer_render_images (f.film, dir, "e%d", LRG_REEL_IMAGE_FORMAT_PNG, FALSE,
+	                                                     NULL, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (ender.calls, ==, 8);
+	g_signal_handler_disconnect (f.film, id);
+
+	film_forget (&f);
+	/* Stills: the last frame, and none after it */
+	{
+		g_autoptr(GrlImage) last = lrg_cinematic_renderer_render_still (f.film, 7, &error);
+
+		g_assert_no_error (error);
+		g_assert_nonnull (last);
+	}
+	g_assert_null (lrg_cinematic_renderer_render_still (f.film, 8, &error));
+	g_assert_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RANGE);
+	g_clear_error (&error);
+	g_assert_null (lrg_cinematic_renderer_render_still (f.film, G_MAXUINT, &error));
+	g_assert_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RANGE);
+	film_teardown (&f);
+	remove_dir (dir);
+}
+
 static void
 test_film_finish (void)
 {
@@ -1831,6 +2089,116 @@ test_images_resume (void)
 
 	film_teardown (&f);
 	film_teardown (&whole);
+	remove_dir (dir);
+	remove_dir (dir2);
+}
+
+/* Pictures an older film left in the directory never get into this one, and
+ * neither do settings of the renderer inside the frame renderer. */
+static void
+test_images_stale (void)
+{
+	Film                               f;
+	g_autoptr(GError)                  error = NULL;
+	g_autoptr(GCancellable)            cancellable = g_cancellable_new ();
+	g_autoptr(LrgWorld3DRenderer)      held = lrg_world3d_renderer_new ();
+	g_autofree gchar                  *dir = g_dir_make_tmp ("lrg-film-XXXXXX", NULL);
+	g_autofree gchar                  *dir2 = g_dir_make_tmp ("lrg-film-XXXXXX", NULL);
+	const gchar                       *patterns[] = { "frame", "f%s", "f%d%d", "f%n", "f%", "f%5.2f", "f%ld", "f%*d", "a/f%d" };
+	gulong                             id;
+	guint                              i;
+
+	/* The whole film at one exposure */
+	film_setup (&f);
+	g_assert_true (lrg_cinematic_renderer_render_images (f.film, dir, "s%02d", LRG_REEL_IMAGE_FORMAT_PNG,
+	                                                     FALSE, NULL, &error));
+	g_assert_no_error (error);
+	film_teardown (&f);
+	g_usleep (50000);
+
+	/* Another film over it, stopped after three frames, then resumed */
+	for (i = 0; i < 2; i++)
+	{
+		film_setup (&f);
+		lrg_cinematic_renderer_set_samples (f.film, 1, 4);
+		id = g_signal_connect (f.film, "progress", G_CALLBACK (cancel_at_three), cancellable);
+		if (i == 1)
+			g_signal_handler_disconnect (f.film, id);
+		g_assert_true (lrg_cinematic_renderer_render_images (f.film, dir, "s%02d", LRG_REEL_IMAGE_FORMAT_PNG,
+		                                                     i == 1, i == 0 ? cancellable : NULL, &error) == (i == 1));
+		if (i == 0)
+			g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+		else
+			g_assert_no_error (error);
+		g_clear_error (&error);
+		film_teardown (&f);
+	}
+	film_setup (&f);
+	lrg_cinematic_renderer_set_samples (f.film, 1, 4);
+	g_assert_true (lrg_cinematic_renderer_render_images (f.film, dir2, "s%02d", LRG_REEL_IMAGE_FORMAT_PNG,
+	                                                     FALSE, NULL, &error));
+	for (i = 0; i < 8; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("s%02u.png", i);
+		g_autoptr(GBytes) a = file_bytes (dir, name);
+		g_autoptr(GBytes) b = file_bytes (dir2, name);
+
+		g_assert_true (g_bytes_equal (a, b));
+	}
+
+	/* A pattern has one number and nothing else */
+	for (i = 0; i < G_N_ELEMENTS (patterns); i++)
+	{
+		g_assert_false (lrg_cinematic_renderer_render_images (f.film, dir2, patterns[i], LRG_REEL_IMAGE_FORMAT_PNG,
+		                                                      FALSE, NULL, &error));
+		g_assert_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_FORMAT);
+		g_clear_error (&error);
+	}
+	film_forget (&f);
+	g_assert_true (lrg_cinematic_renderer_render_images (f.film, dir2, "100%%-%04i", LRG_REEL_IMAGE_FORMAT_PNG,
+	                                                     FALSE, NULL, &error));
+	g_assert_no_error (error);
+
+	/* The settings of a renderer that the frame renderer wraps count too */
+	g_object_set (f.balls, "held", held, NULL);
+	film_forget (&f);
+	g_assert_true (lrg_cinematic_renderer_render_images (f.film, dir2, "s%02d", LRG_REEL_IMAGE_FORMAT_PNG,
+	                                                     FALSE, NULL, &error));
+	g_assert_no_error (error);
+	film_forget (&f);
+	g_assert_true (lrg_cinematic_renderer_render_images (f.film, dir2, "s%02d", LRG_REEL_IMAGE_FORMAT_PNG,
+	                                                     TRUE, NULL, &error));
+	g_assert_no_error (error);
+	lrg_world3d_renderer_set_flags (held, lrg_world3d_renderer_get_flags (held) ^ LRG_WORLD3D_RENDER_FLAG_POST);
+	g_assert_false (lrg_cinematic_renderer_render_images (f.film, dir2, "s%02d", LRG_REEL_IMAGE_FORMAT_PNG,
+	                                                      TRUE, NULL, &error));
+	g_assert_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RESUME);
+	g_clear_error (&error);
+	lrg_world3d_renderer_set_flags (held, lrg_world3d_renderer_get_flags (held) ^ LRG_WORLD3D_RENDER_FLAG_POST);
+
+	/* Two parts of one film, each started afresh, are both kept */
+	remove_dir (dir2);
+	film_forget (&f);
+	g_usleep (20000);
+	lrg_cinematic_renderer_set_range (f.film, 0.0, 0.5);
+	film_forget (&f);
+	g_assert_true (lrg_cinematic_renderer_render_images (f.film, dir2, "s%02d", LRG_REEL_IMAGE_FORMAT_PNG,
+	                                                     FALSE, NULL, &error));
+	g_usleep (20000);
+	film_forget (&f);
+	lrg_cinematic_renderer_set_range (f.film, 0.5, 0.0);
+	film_forget (&f);
+	g_assert_true (lrg_cinematic_renderer_render_images (f.film, dir2, "s%02d", LRG_REEL_IMAGE_FORMAT_PNG,
+	                                                     FALSE, NULL, &error));
+	film_forget (&f);
+	lrg_cinematic_renderer_set_range (f.film, 0.0, 0.0);
+	film_forget (&f);
+	g_assert_true (lrg_cinematic_renderer_render_images (f.film, dir2, "s%02d", LRG_REEL_IMAGE_FORMAT_PNG,
+	                                                     TRUE, NULL, &error));
+	g_assert_no_error (error);
+	/* all but the newest, which is always redone */
+	g_assert_cmpuint (f.frames->len, ==, 1);
+	film_teardown (&f);
 	remove_dir (dir);
 	remove_dir (dir2);
 }
@@ -2279,12 +2647,57 @@ test_gpu (void)
 		                                0.25f, 0.03f);
 	}
 
+	/* --- Brighter than white: a lamp two stops down is still white, and
+	 * out of focus it is a bright disc -------------------------------------- */
+	{
+		LrgEntity3D              *lamp = add_entity (world, "lamp", 0.0f, 0.6f, -3.0f);
+		LrgMeshRendererComponent *mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_UV_SPHERE);
+		g_autoptr(LrgMaterial)    glow = lrg_material_new ();
+		g_autoptr(GrlImage)       down = NULL, disc = NULL;
+		const gfloat              size[3] = { 0.12f, 0.12f, 0.12f };
+		const guint8             *p;
+		gint                      px, py;
+		gfloat                    lx, ly, t;
+		LrgCameraShot             shot;
+		const gfloat              at[3] = { 0.0f, 0.6f, -3.0f };
+
+		lrg_material_set_emission_color (glow, 1.0f, 0.9f, 0.7f);
+		lrg_material_set_emission_strength (glow, 40.0f);
+		lrg_mesh_renderer_component_set_material (mesh, G_OBJECT (glow));
+		lrg_entity3d_set_scale (lamp, size);
+		add_component (lamp, mesh);
+		shot_of (cam, GW, GH, &shot);
+		project (&shot.view, at, &lx, &ly);
+		px = (gint) ((lx + 1.0f) * 0.5f * GW);
+		py = (gint) ((1.0f - ly) * 0.5f * GH);
+		down = still (film, "lamp-dark.png");
+		p = (const guint8 *) grl_image_get_pixels (down, NULL) + 4 * (py * GW + px);
+		g_assert_cmpuint (p[1], ==, 255);
+
+		g_object_set (pc, "exposure-compensation", 0.0f, "f-number", 0.5f, "focus-distance", 1.0f, NULL);
+		shot_of (cam, GW, GH, &shot);
+		lrg_world3d_frame_renderer_set_dof (gpu, LRG_FRAME_DOF_LENS);
+		lrg_cinematic_renderer_set_samples (film, 1, 64);
+		disc = still (film, "lamp-disc.png");
+		/* half way to the rim of the disc, outside the lamp itself */
+		t = lrg_camera_shot_get_blur (&shot, 6.0f) * 0.5f;
+		p = (const guint8 *) grl_image_get_pixels (disc, NULL) + 4 * (py * GW + px + (gint) t);
+		g_test_message ("disc at %.1f px: %u %u %u", t, p[0], p[1], p[2]);
+		g_assert_cmpfloat (t, >, 6.0f);
+		g_assert_cmpuint (p[0], >=, 250);
+		g_assert_cmpuint (p[1], >=, 250);
+	}
+
 	/* --- Too large ------------------------------------------------------------ */
 	{
 		g_autoptr(GError) error = NULL;
 
 		lrg_world3d_frame_renderer_set_supersampling (gpu, 8);
 		g_assert_false (lrg_frame_renderer_begin (LRG_FRAME_RENDERER (gpu), 4096, 100, &error));
+		g_assert_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RENDER);
+		g_clear_error (&error);
+		/* each side is allowed, but 2 GB cannot be read back */
+		g_assert_false (lrg_frame_renderer_begin (LRG_FRAME_RENDERER (gpu), 2048, 2048, &error));
 		g_assert_error (error, LRG_CINEMATIC_ERROR, LRG_CINEMATIC_ERROR_RENDER);
 	}
 
@@ -2313,6 +2726,8 @@ main (int   argc,
 	g_test_add_func ("/cinematic/rig/framing", test_rig_framing);
 	g_test_add_func ("/cinematic/rig/damping", test_rig_damping);
 	g_test_add_func ("/cinematic/rig/dolly", test_rig_dolly);
+	g_test_add_func ("/cinematic/rig/dolly-end", test_rig_dolly_end);
+	g_test_add_func ("/cinematic/rig/zoom-framed", test_rig_zoom_framed);
 	g_test_add_func ("/cinematic/rig/crane-orbit", test_rig_crane_orbit);
 	g_test_add_func ("/cinematic/rig/lens", test_rig_lens);
 	g_test_add_func ("/cinematic/rig/handheld", test_rig_handheld);
@@ -2326,9 +2741,12 @@ main (int   argc,
 	g_test_add_func ("/cinematic/film/motion-blur", test_film_motion_blur);
 	g_test_add_func ("/cinematic/film/exposure-dof", test_film_exposure_dof);
 	g_test_add_func ("/cinematic/film/cuts", test_film_cuts);
+	g_test_add_func ("/cinematic/film/world", test_film_world);
 	g_test_add_func ("/cinematic/film/finish", test_film_finish);
+	g_test_add_func ("/cinematic/film/ended-by-handler", test_film_ended_by_handler);
 	g_test_add_func ("/cinematic/film/events", test_film_events);
 	g_test_add_func ("/cinematic/export/resume", test_images_resume);
+	g_test_add_func ("/cinematic/export/stale", test_images_stale);
 	g_test_add_func ("/cinematic/export/index", test_seq_exporter_index);
 	g_test_add_func ("/cinematic/export/errors", test_errors);
 	g_test_add_func ("/cinematic/export/audio", test_audio);

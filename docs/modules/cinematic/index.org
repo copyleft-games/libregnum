@@ -178,7 +178,7 @@ add_tracking_shot (LrgEntity3D *camera)
 
 Constructors: =lrg_dolly_rig_new()=, =lrg_crane_rig_new()=, =lrg_orbit_rig_new()=, =lrg_framing_rig_new()=, =lrg_focus_rig_new()=, =lrg_dolly_zoom_rig_new()=, =lrg_handheld_rig_new()=.
 
-/Limits./ A framing rig near straight up or down turns quickly around the pole (it keeps the horizon level). A target that moves in its own late update after the camera's is seen one step late. Without an =LrgPhysicalCamera= the zoom rig changes the camera component's field of view and the focus rig has nothing to do.
+/Limits./ A framing rig aims for the lens a dolly zoom on the same entity is about to choose; with your own =lens= stage rig that zooms, an off-centre target drifts, as the aim runs first. A framing rig near straight up or down turns quickly around the pole (it keeps the horizon level). A target that moves in its own late update after the camera's is seen one step late. Without an =LrgPhysicalCamera= the zoom rig changes the camera component's field of view and the focus rig has nothing to do.
 
 *** LrgCameraRig
 :PROPERTIES:
@@ -276,13 +276,13 @@ A frame is the plain average, in linear light, of motion samples x lens samples 
 | =lrg_cinematic_renderer_render_file()= | by extension: =.gif=, =.mp4=, =.webm=, =.mov= |
 | =lrg_cinematic_renderer_render_images()= | numbered images, resumable |
 | =lrg_cinematic_renderer_render()= | into any =LrgReelExporter= |
-| =lrg_cinematic_renderer_render_still()= | one frame |
+| =lrg_cinematic_renderer_render_still()= | one frame of the sequence, whatever the range |
 | =lrg_cinematic_renderer_mix_audio()= | the sequence's sound as =LrgWaveData= |
 | =lrg_cinematic_renderer_begin()=, =lrg_cinematic_renderer_step()=, =lrg_cinematic_renderer_finish()= | one frame per call, for an application that stays responsive |
 
-Video goes through =LrgReelVideoExporter=, which runs the =ffmpeg= program; it does not need a =FFMPEG=1= build. Pass a =GCancellable= to stop: the file is still closed properly and holds what was drawn. The =progress= signal counts frames; =frame-rendered= hands out every picture before it is exported, to show it or burn a timecode in.
+Video goes through =LrgReelVideoExporter=, which runs the =ffmpeg= program; it does not need a =FFMPEG=1= build. Pass a =GCancellable= to stop: the file is still closed properly and holds what was drawn. A signal handler may also call =lrg_cinematic_renderer_finish()=; the render then stops with =G_IO_ERROR_CANCELLED=. The =progress= signal counts frames; =frame-rendered= hands out every picture before it is exported, to show it or burn a timecode in.
 
-/Image sequences/ are numbered by frame of the whole sequence, so ranges rendered separately (on several machines) fit together. With =resume=, readable frames are kept, except the newest one, which an interruption may have cut short. =cinematic.ini= (=LRG_CINEMATIC_STAMP_NAME=) in the directory holds a checksum of the settings and the sequence; frames made with others are refused with =LRG_CINEMATIC_ERROR_RESUME= instead of being mixed. It cannot notice changes to the level, its assets or the contents of a lookup table.
+/Image sequences/ are numbered by frame of the whole sequence, so ranges rendered separately (on several machines) fit together. Without =resume= the pictures of the range are deleted first and all drawn anew. With it, readable frames are kept, except the newest one, which an interruption may have cut short, and any older than =cinematic.ini= (=LRG_CINEMATIC_STAMP_NAME=), which are left from an earlier film in the same directory. (Copying a directory without its file times can therefore cost a second rendering.) That file holds a checksum of the settings, those of the frame renderer and the renderer inside it, and the sequence; frames made with others are refused with =LRG_CINEMATIC_ERROR_RESUME= instead of being mixed. It cannot notice changes to the level, its assets, the effects of a post chain or the contents of a lookup table.
 
 /Sound./ The audio tracks of the sequence and its sub-sequences are mixed to the millisecond. A sound that is already playing when the range starts is joined midway. The world's own audio sources, their distance and direction are not in the mix.
 
@@ -290,9 +290,10 @@ Video goes through =LrgReelVideoExporter=, which runs the =ffmpeg= program; it d
 :PROPERTIES:
 :CUSTOM_ID: cinematic-determinism
 :END:
-The clock is the frame number, not the machine. The world always takes the same steps from the start of the sequence, also through frames that are skipped, so frame 100 is the same picture whether it is rendered alone, resumed or in a run of 200, with damping, shake and physics. To know:
+The clock is the frame number, not the machine. The world always takes the same steps from the start of the sequence, also through frames that are skipped, so frame 100 is the same picture whether it is rendered alone, resumed or in a run of 200, with damping, shake and physics. A frame longer than the world steps at once (=max-substeps=) is taken in several steps, so physics keeps time at any frame rate. To know:
 
 - Rendering moves the world. Rigs are reset at the start of a run and the sequence sets what it keys, but physics and components keep where they got to: load a fresh world for another take.
+- A paused world stands still while the sequence, cameras and rigs go on, as with =simulate= off.
 - A world that also has an =LrgSequenceComponent= playing the same sequence is driven twice. Turn its =autoplay= off.
 - GPU pixels are the same on one machine and driver, not across drivers.
 
@@ -333,9 +334,9 @@ Draws with an =LrgWorld3DRenderer=, so the film looks like the game: give =lrg_w
 | =post= | =LrgPhotoDof= on the picture | one more pass (two scene passes with a post chain) | previews, one sample |
 | =lens= (default) | each sample looks through another point of the lens | needs 32 or more samples in all | finals: right through glass, water and past foreground edges, oval highlights with =squeeze= |
 
-=lrg_world3d_frame_renderer_set_supersampling()= draws larger and averages down in linear light. Several samples antialias by themselves (each has its own place in the pixel), so supersampling is for one-sample frames and post depth of field. Getters: =lrg_world3d_frame_renderer_get_dof()=, =lrg_world3d_frame_renderer_get_supersampling()=, =lrg_world3d_frame_renderer_get_renderer()=, =lrg_world3d_frame_renderer_get_photo_dof()= (to raise or lower its largest blur).
+=lrg_world3d_frame_renderer_set_supersampling()= draws larger and averages down in linear light. Several samples antialias by themselves (each has its own place in the pixel), so supersampling is for one-sample frames and post depth of field. Width and height times the factor may be up to 16384 each, and together just under 2 GB of half-float pixels (16384 x 16384 is refused). Getters: =lrg_world3d_frame_renderer_get_dof()=, =lrg_world3d_frame_renderer_get_supersampling()=, =lrg_world3d_frame_renderer_get_renderer()=, =lrg_world3d_frame_renderer_get_photo_dof()= (to raise or lower its largest blur).
 
-The renderer's colours are read as 8-bit display values before averaging: highlights above white are already clipped, so a bright lamp out of focus makes a soft disc, not a glowing one.
+Whenever samples are averaged or the exposure is not 0, it draws into a half-float target: colours brighter than white are clipped only in the finished picture, so a bright lamp out of focus is a bright disc and one stopped down stays white. Three cases still clip at white before averaging: =post= depth of field, a post chain (=LRG_WORLD3D_RENDER_FLAG_POST=: its tone curve has already made display colours) and OpenGL ES, which cannot read such a target back.
 
 *** Writing one
 :PROPERTIES:
