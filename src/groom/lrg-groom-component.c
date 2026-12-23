@@ -1,0 +1,638 @@
+/* lrg-groom-component.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgGroomComponent implementation.  A coat at rest is drawn as ordinary
+ * models with ordinary materials.  One that sways is drawn with the light
+ * set's own lighting behind a vertex stage that bends the strands; shadow
+ * passes and debug views use the pass's shader and see it unbent.
+ */
+
+#include "lrg-groom-private.h"
+#include "lrg-groom-component.h"
+#include "../core/lrg-math3d.h"
+#include "../graphics/lrg-draw-cull-private.h"
+#include "../graphics/lrg-shader-asset.h"
+#include "../world3d/lrg-entity3d.h"
+#include "../world3d/lrg-world3d.h"
+#include "../world3d/lrg-world3d-renderer.h"
+#include "../world3d/lrg-item-shader-private.h"
+#include <raylib.h>
+#include <rlgl.h>
+
+#define N_DETAILS (3)
+
+/* raylib's MAX_MATERIAL_MAPS (its config.h is private) */
+#define RAYLIB_MATERIAL_MAPS (12)
+
+struct _LrgGroomComponent
+{
+	LrgComponent    parent_instance;
+
+	LrgGroomCoat   *coat;
+	gint            best;             /* LrgGroomDetail */
+	gfloat          card_distance;
+	gfloat          simple_distance;
+	gfloat          gusts;
+	gfloat          motion;
+	gboolean        cast_shadows;
+	gint            layer;
+
+	gfloat          wind[3];
+	gfloat          sway[3];
+	gfloat          speed[3];         /* of the sway */
+	gfloat          last[3];          /* where the entity was */
+	gboolean        has_last;
+	gfloat          time;
+
+	/* per detail, then per layer of the coat */
+	GPtrArray      *models[N_DETAILS];
+	GPtrArray      *materials[N_DETAILS];
+	LrgBoundingBox3D bounds[N_DETAILS];
+	GPtrArray      *own_materials;    /* LrgMaterial or NULL per layer */
+
+	LrgShaderAsset *shader;
+	gboolean        shader_tried;
+};
+
+G_DEFINE_FINAL_TYPE (LrgGroomComponent, lrg_groom_component, LRG_TYPE_COMPONENT)
+
+enum
+{
+	PROP_0,
+	PROP_COAT,
+	PROP_BEST_DETAIL,
+	PROP_CARD_DISTANCE,
+	PROP_SIMPLE_DISTANCE,
+	PROP_GUSTS,
+	PROP_MOTION_RESPONSE,
+	PROP_CAST_SHADOWS,
+	PROP_LAYER,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
+/* keep in step with lrg_groom_sway_mesh() */
+static const gchar sway_vertex[] =
+	"out vec2 fragTexCoord2;\n"
+	"void main() {\n"
+	"    vec3 p = vertexPosition;\n"
+	"    float phase = vertexTexCoord2.y * 6.2831853;\n"
+	"    float g = 1.0 + groomGusts * (0.6 * sin(lrgTime * 2.1 + phase * 0.35 + p.x * 1.7 + p.z * 1.3) +\n"
+	"                                  0.4 * sin(lrgTime * 5.3 + phase));\n"
+	"    vec3 w = groomWind * g;\n"
+	"    p += w * vertexTexCoord2.x / sqrt(1.0 + dot(w, w));\n"
+	"    fragPosition = vec3(matModel * vec4(p, 1.0));\n"
+	"    fragTexCoord = vertexTexCoord;\n"
+	"    fragTexCoord2 = vec2(0.0);\n"
+	"    fragColor = vertexColor;\n"
+	"    fragNormal = vec3(matNormal * vec4(vertexNormal, 0.0));\n"
+	"    gl_Position = mvp * vec4(p, 1.0);\n"
+	"}\n";
+
+static const gchar sway_fragment[] =
+	"void main() {\n"
+	"    finalColor = lrg_light_shade(fragPosition, fragNormal, fragTexCoord, fragColor);\n"
+	"}\n";
+
+static void
+drop_models (LrgGroomComponent *self)
+{
+	guint d;
+
+	for (d = 0; d < N_DETAILS; d++)
+	{
+		g_clear_pointer (&self->models[d], g_ptr_array_unref);
+		g_clear_pointer (&self->materials[d], g_ptr_array_unref);
+	}
+}
+
+static void
+unref_or_null (gpointer object)
+{
+	if (object != NULL)
+		g_object_unref (object);
+}
+
+/* Builds and uploads one detail; FALSE without a window. */
+static gboolean
+ensure_models (LrgGroomComponent *self,
+               guint              detail)
+{
+	guint    n = lrg_groom_coat_get_n_layers (self->coat);
+	gboolean any = FALSE;
+	guint    i;
+
+	if (self->models[detail] != NULL)
+		return TRUE;
+	if (!IsWindowReady ())
+		return FALSE;
+	self->models[detail] = g_ptr_array_new_with_free_func (unref_or_null);
+	self->materials[detail] = g_ptr_array_new_with_free_func (unref_or_null);
+	memset (&self->bounds[detail], 0, sizeof self->bounds[detail]);
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(LrgMeshData) mesh = lrg_groom_coat_layer_to_mesh (self->coat, i, (LrgGroomDetail) detail);
+		g_autoptr(GError)      error = NULL;
+		GrlModel              *model = NULL;
+		LrgMaterial           *material = NULL;
+		gfloat                 lo[3];
+		gfloat                 hi[3];
+
+		if (lrg_mesh_data_get_n_triangles (mesh) > 0)
+		{
+			model = lrg_mesh_data_to_model (mesh, &error);
+			if (model == NULL)
+				g_warning ("LrgGroomComponent: %s", error->message);
+			material = lrg_groom_coat_create_material (self->coat, i, (LrgGroomDetail) detail);
+		}
+		g_ptr_array_add (self->models[detail], model);
+		g_ptr_array_add (self->materials[detail], material);
+		if (model != NULL && lrg_mesh_data_get_bounds (mesh, lo, hi))
+		{
+			LrgBoundingBox3D *b = &self->bounds[detail];
+
+			b->min.x = any ? MIN (b->min.x, lo[0]) : lo[0];
+			b->min.y = any ? MIN (b->min.y, lo[1]) : lo[1];
+			b->min.z = any ? MIN (b->min.z, lo[2]) : lo[2];
+			b->max.x = any ? MAX (b->max.x, hi[0]) : hi[0];
+			b->max.y = any ? MAX (b->max.y, hi[1]) : hi[1];
+			b->max.z = any ? MAX (b->max.z, hi[2]) : hi[2];
+			any = TRUE;
+		}
+	}
+	return TRUE;
+}
+
+static LrgShaderAsset *
+ensure_shader (LrgGroomComponent *self)
+{
+	LrgShaderUniform *u;
+	g_autoptr(GError) error = NULL;
+
+	if (self->shader_tried)
+		return self->shader;
+	self->shader_tried = TRUE;
+	self->shader = lrg_shader_asset_new ();
+	lrg_shader_asset_set_name (self->shader, "groom");
+	lrg_shader_asset_set_lit (self->shader, TRUE);
+	lrg_shader_asset_set_source (self->shader, LRG_SHADER_STAGE_VERTEX, sway_vertex);
+	lrg_shader_asset_set_source (self->shader, LRG_SHADER_STAGE_FRAGMENT, sway_fragment);
+	u = lrg_shader_uniform_new ("groomWind", LRG_SHADER_UNIFORM_VEC3);
+	lrg_shader_asset_add_uniform (self->shader, u);
+	lrg_shader_uniform_free (u);
+	u = lrg_shader_uniform_new ("groomGusts", LRG_SHADER_UNIFORM_FLOAT);
+	lrg_shader_asset_add_uniform (self->shader, u);
+	lrg_shader_uniform_free (u);
+	if (!lrg_shader_asset_compile (self->shader, &error))
+	{
+		g_warning ("LrgGroomComponent: the wind shader did not compile: %s", error->message);
+		g_clear_object (&self->shader);
+	}
+	return self->shader;
+}
+
+static Matrix
+to_matrix (const gfloat *f)
+{
+	Matrix m;
+
+	m.m0 = f[0];   m.m1 = f[1];   m.m2 = f[2];   m.m3 = f[3];
+	m.m4 = f[4];   m.m5 = f[5];   m.m6 = f[6];   m.m7 = f[7];
+	m.m8 = f[8];   m.m9 = f[9];   m.m10 = f[10]; m.m11 = f[11];
+	m.m12 = f[12]; m.m13 = f[13]; m.m14 = f[14]; m.m15 = f[15];
+	return m;
+}
+
+/* A swaying layer: user_data is the component, params[0] and [1] are the
+ * detail and the layer. */
+static void
+draw_swaying (const LrgRenderItem *item,
+              LrgRenderCategory    category,
+              gpointer             pass_data)
+{
+	LrgGroomComponent  *self = LRG_GROOM_COMPONENT (item->user_data);
+	LrgWorld3DRenderer *renderer = LRG_IS_WORLD3D_RENDERER (pass_data) ? LRG_WORLD3D_RENDERER (pass_data) : NULL;
+	guint               detail = (guint) item->params[0];
+	guint               layer = (guint) item->params[1];
+	LrgMaterial        *material = item->material != NULL ? LRG_MATERIAL (item->material) : NULL;
+	Matrix              world = to_matrix (item->world_matrix);
+	Material            draw;
+	MaterialMap         maps[RAYLIB_MATERIAL_MAPS];
+	Shader              shader;
+	Model              *model;
+	gboolean            lit;
+	gint                i;
+
+	if (renderer == NULL || self->models[detail] == NULL || layer >= self->models[detail]->len ||
+	    g_ptr_array_index (self->models[detail], layer) == NULL)
+		return;
+	model = (Model *) grl_model_get_handle ((GrlModel *) g_ptr_array_index (self->models[detail], layer));
+	if (model == NULL || model->meshCount == 0)
+		return;
+	lit = _lrg_world3d_renderer_get_item_shader (renderer, &shader) && category != LRG_RENDER_CATEGORY_SHADOW_CASTER &&
+	      ensure_shader (self) != NULL;
+	memset (maps, 0, sizeof maps);
+	memset (&draw, 0, sizeof draw);
+	memcpy (maps, model->materials[0].maps, sizeof maps);
+	if (lit)
+	{
+		gfloat inverse[16];
+		gfloat wind[3];
+
+		shader = *(Shader *) grl_shader_get_handle (lrg_shader_asset_get_shader (self->shader));
+		lrg_shader_asset_bind_lights (self->shader, lrg_world3d_renderer_get_light_set (renderer));
+		memset (wind, 0, sizeof wind);
+		if (lrg_math3d_invert (item->world_matrix, inverse))
+		{
+			/* a direction in the coat's space, whatever the entity's scale */
+			lrg_math3d_transform_direction (inverse, self->sway, wind);
+			gv_store (wind, gv_scale (gv_unit_or (gv_load (wind), gv (0.0f, 0.0f, 0.0f)), gv_len (gv_load (self->sway))));
+		}
+		lrg_shader_asset_set_uniform_vec3 (self->shader, "groomWind", wind[0], wind[1], wind[2]);
+		lrg_shader_asset_set_uniform_float (self->shader, "groomGusts", self->gusts);
+		lrg_shader_asset_set_time (self->shader, self->time);
+		lrg_shader_asset_apply (self->shader, NULL);
+		if (material != NULL)
+			lrg_material_apply (material, shader.id);
+	}
+	if (material != NULL)
+		lrg_material_fill_raylib_maps (material, maps);
+	draw.shader = shader;
+	draw.maps = maps;
+	maps[MATERIAL_MAP_DIFFUSE].color = (Color) { (guint8) (CLAMP (item->color[0], 0.0f, 1.0f) * 255.0f + 0.5f),
+	                                             (guint8) (CLAMP (item->color[1], 0.0f, 1.0f) * 255.0f + 0.5f),
+	                                             (guint8) (CLAMP (item->color[2], 0.0f, 1.0f) * 255.0f + 0.5f), 255 };
+	rlDrawRenderBatchActive ();
+	rlDisableBackfaceCulling ();
+	world = lrg_draw_cull_mul (world, model->transform);
+	for (i = 0; i < model->meshCount; i++)
+		DrawMesh (model->meshes[i], draw, world);
+	/* shadow passes choose their own culling and set it per pass */
+	if (category != LRG_RENDER_CATEGORY_SHADOW_CASTER)
+		rlEnableBackfaceCulling ();
+}
+
+static void
+lrg_groom_component_collect_render (LrgComponent  *component,
+                                    LrgRenderList *list)
+{
+	LrgGroomComponent *self = LRG_GROOM_COMPONENT (component);
+	LrgEntity3D       *entity = lrg_component_get_entity (component);
+	LrgRenderItem      base;
+	LrgBoundingBox3D   local;
+	gfloat             eye[3];
+	gfloat             pad;
+	guint              detail;
+	guint              i;
+	gboolean           swaying = gv_len (gv_load (self->sway)) > 1e-3f;
+
+	if (entity == NULL || self->coat == NULL)
+		return;
+	lrg_render_list_get_eye (list, eye);
+	lrg_render_item_init_for_entity (&base, entity, component);
+	detail = (guint) lrg_groom_component_select_detail (self, gv_len (gv_sub (gv_load (eye), gv_load (base.world_matrix + 12))));
+	if (!ensure_models (self, detail))
+		return;
+	if (self->layer >= 0)
+		base.layer = (guint) self->layer;
+	local = self->bounds[detail];
+	pad = swaying ? 0.15f * MAX (MAX (local.max.x - local.min.x, local.max.y - local.min.y), local.max.z - local.min.z) : 0.0f;
+	local.min.x -= pad;
+	local.min.y -= pad;
+	local.min.z -= pad;
+	local.max.x += pad;
+	local.max.y += pad;
+	local.max.z += pad;
+	lrg_render_item_set_local_bounds (&base, &local);
+
+	for (i = 0; i < self->models[detail]->len; i++)
+	{
+		LrgRenderItem item = base;
+		LrgMaterial  *material = i < self->own_materials->len ? (LrgMaterial *) g_ptr_array_index (self->own_materials, i) : NULL;
+		guint         flags = LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED | LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW;
+
+		if (g_ptr_array_index (self->models[detail], i) == NULL)
+			continue;
+		if (material == NULL)
+			material = (LrgMaterial *) g_ptr_array_index (self->materials[detail], i);
+		if (self->cast_shadows)
+			flags |= LRG_RENDER_ITEM_FLAG_CAST_SHADOW;
+		if (material != NULL && lrg_material_get_blend_mode (material) == LRG_MATERIAL_BLEND_CUTOUT)
+			flags |= LRG_RENDER_ITEM_FLAG_CUTOUT;
+		item.flags = (LrgRenderItemFlags) flags;
+		item.material = material;
+		if (material != NULL)
+			lrg_material_get_base_color (material, item.color);
+		item.sort_key = ((guint64) (swaying ? LRG_RENDER_ITEM_CUSTOM : LRG_RENDER_ITEM_MODEL) << 56) | (guint64) (0x200u + i);
+		if (swaying)
+		{
+			item.kind = LRG_RENDER_ITEM_CUSTOM;
+			item.draw_func = draw_swaying;
+			item.user_data = self;
+			item.params[0] = (gfloat) detail;
+			item.params[1] = (gfloat) i;
+		}
+		else
+		{
+			item.kind = LRG_RENDER_ITEM_MODEL;
+			item.model = g_ptr_array_index (self->models[detail], i);
+		}
+		if (lrg_render_list_accepts (list, &item))
+			lrg_render_list_add (list, &item);
+	}
+}
+
+static void
+lrg_groom_component_update (LrgComponent *component,
+                            gfloat        delta)
+{
+	LrgGroomComponent *self = LRG_GROOM_COMPONENT (component);
+	LrgEntity3D       *entity = lrg_component_get_entity (component);
+	gfloat             target[3];
+	guint              i;
+
+	if (!isfinite (delta) || delta <= 0.0f)
+		return;
+	self->time = fmodf (self->time + delta, 3600.0f);
+	memcpy (target, self->wind, sizeof target);
+	if (entity != NULL)
+	{
+		LrgRenderItem at;
+
+		lrg_render_item_init_for_entity (&at, entity, component);
+		for (i = 0; i < 3; i++)
+		{
+			/* the coat stays behind when the body moves; a jump across the
+			 * level is not motion */
+			gfloat v = self->has_last ? (at.world_matrix[12 + i] - self->last[i]) / delta : 0.0f;
+
+			self->last[i] = at.world_matrix[12 + i];
+			target[i] -= CLAMP (v, -30.0f, 30.0f) * self->motion;
+		}
+		self->has_last = TRUE;
+	}
+	for (i = 0; i < 3; i++)
+	{
+		/* a spring that overshoots a little, in steps small enough for it */
+		gfloat left = MIN (delta, 0.25f);
+
+		while (left > 0.0f)
+		{
+			gfloat dt = MIN (left, 1.0f / 120.0f);
+
+			self->speed[i] += ((target[i] - self->sway[i]) * 60.0f - self->speed[i] * 7.0f) * dt;
+			self->sway[i] += self->speed[i] * dt;
+			left -= dt;
+		}
+	}
+}
+
+static void
+lrg_groom_component_dispose (GObject *object)
+{
+	LrgGroomComponent *self = LRG_GROOM_COMPONENT (object);
+
+	drop_models (self);
+	g_clear_object (&self->coat);
+	g_clear_object (&self->shader);
+	if (self->own_materials != NULL)
+		g_ptr_array_set_size (self->own_materials, 0);
+	G_OBJECT_CLASS (lrg_groom_component_parent_class)->dispose (object);
+}
+
+static void
+lrg_groom_component_finalize (GObject *object)
+{
+	LrgGroomComponent *self = LRG_GROOM_COMPONENT (object);
+
+	g_ptr_array_unref (self->own_materials);
+	G_OBJECT_CLASS (lrg_groom_component_parent_class)->finalize (object);
+}
+
+static void
+lrg_groom_component_get_property (GObject    *object,
+                                  guint       prop_id,
+                                  GValue     *value,
+                                  GParamSpec *pspec)
+{
+	LrgGroomComponent *self = LRG_GROOM_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_COAT:            g_value_set_object (value, self->coat); break;
+	case PROP_BEST_DETAIL:     g_value_set_enum (value, self->best); break;
+	case PROP_CARD_DISTANCE:   g_value_set_float (value, self->card_distance); break;
+	case PROP_SIMPLE_DISTANCE: g_value_set_float (value, self->simple_distance); break;
+	case PROP_GUSTS:           g_value_set_float (value, self->gusts); break;
+	case PROP_MOTION_RESPONSE: g_value_set_float (value, self->motion); break;
+	case PROP_CAST_SHADOWS:    g_value_set_boolean (value, self->cast_shadows); break;
+	case PROP_LAYER:           g_value_set_int (value, self->layer); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+		break;
+	}
+}
+
+static void
+lrg_groom_component_set_property (GObject      *object,
+                                  guint         prop_id,
+                                  const GValue *value,
+                                  GParamSpec   *pspec)
+{
+	LrgGroomComponent *self = LRG_GROOM_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_COAT:
+		lrg_groom_component_set_coat (self, g_value_get_object (value));
+		return;
+	case PROP_BEST_DETAIL:     self->best = g_value_get_enum (value); break;
+	case PROP_CARD_DISTANCE:   self->card_distance = g_value_get_float (value); break;
+	case PROP_SIMPLE_DISTANCE: self->simple_distance = g_value_get_float (value); break;
+	case PROP_GUSTS:           self->gusts = g_value_get_float (value); break;
+	case PROP_MOTION_RESPONSE: self->motion = g_value_get_float (value); break;
+	case PROP_CAST_SHADOWS:    self->cast_shadows = g_value_get_boolean (value); break;
+	case PROP_LAYER:           self->layer = g_value_get_int (value); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+		return;
+	}
+	g_object_notify_by_pspec (object, pspec);
+}
+
+static void
+lrg_groom_component_class_init (LrgGroomComponentClass *klass)
+{
+	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
+	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
+	const GParamFlags  rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY;
+
+	object_class->dispose = lrg_groom_component_dispose;
+	object_class->finalize = lrg_groom_component_finalize;
+	object_class->get_property = lrg_groom_component_get_property;
+	object_class->set_property = lrg_groom_component_set_property;
+	component_class->collect_render = lrg_groom_component_collect_render;
+	component_class->update = lrg_groom_component_update;
+
+	/**
+	 * LrgGroomComponent:coat:
+	 *
+	 * The coat drawn.
+	 */
+	properties[PROP_COAT] = g_param_spec_object ("coat", NULL, "Coat", LRG_TYPE_GROOM_COAT, rw);
+
+	/**
+	 * LrgGroomComponent:best-detail:
+	 *
+	 * The detail drawn up close.  Full strands are for close-ups: a coat of
+	 * them has millions of triangles.
+	 */
+	properties[PROP_BEST_DETAIL] = g_param_spec_enum ("best-detail", NULL, "Detail up close", LRG_TYPE_GROOM_DETAIL,
+	                                                  LRG_GROOM_DETAIL_CARD, rw);
+
+	/**
+	 * LrgGroomComponent:card-distance:
+	 *
+	 * Beyond this distance full strands become cards.
+	 */
+	properties[PROP_CARD_DISTANCE] = g_param_spec_float ("card-distance", NULL, "Where full strands end", 0.0f,
+	                                                     G_MAXFLOAT, 4.0f, rw);
+
+	/**
+	 * LrgGroomComponent:simple-distance:
+	 *
+	 * Beyond this distance everything is drawn in the simple form.
+	 */
+	properties[PROP_SIMPLE_DISTANCE] = g_param_spec_float ("simple-distance", NULL, "Where cards end", 0.0f,
+	                                                       G_MAXFLOAT, 25.0f, rw);
+
+	/**
+	 * LrgGroomComponent:gusts:
+	 *
+	 * How unsteady the wind is.
+	 */
+	properties[PROP_GUSTS] = g_param_spec_float ("gusts", NULL, "Unsteadiness of the wind", 0.0f, 1.0f, 0.5f, rw);
+
+	/**
+	 * LrgGroomComponent:motion-response:
+	 *
+	 * How far the coat stays behind the moving entity: the sway per unit of
+	 * speed.  0 turns it off.
+	 */
+	properties[PROP_MOTION_RESPONSE] = g_param_spec_float ("motion-response", NULL, "Sway per unit of speed", 0.0f,
+	                                                       10.0f, 0.05f, rw);
+
+	/**
+	 * LrgGroomComponent:cast-shadows:
+	 *
+	 * Whether the coat casts shadows.
+	 */
+	properties[PROP_CAST_SHADOWS] = g_param_spec_boolean ("cast-shadows", NULL, "Cast shadows", TRUE, rw);
+
+	/**
+	 * LrgGroomComponent:layer:
+	 *
+	 * Render layer override 0 .. 31, or -1 for the entity's layer.
+	 */
+	properties[PROP_LAYER] = g_param_spec_int ("layer", NULL, "Render layer (-1 entity)", -1, 31, -1, rw);
+
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+}
+
+static void
+lrg_groom_component_init (LrgGroomComponent *self)
+{
+	self->best = LRG_GROOM_DETAIL_CARD;
+	self->card_distance = 4.0f;
+	self->simple_distance = 25.0f;
+	self->gusts = 0.5f;
+	self->motion = 0.05f;
+	self->cast_shadows = TRUE;
+	self->layer = -1;
+	self->own_materials = g_ptr_array_new_with_free_func (unref_or_null);
+}
+
+LrgGroomComponent *
+lrg_groom_component_new (LrgGroomCoat *coat)
+{
+	g_return_val_if_fail (coat == NULL || LRG_IS_GROOM_COAT (coat), NULL);
+	return (LrgGroomComponent *) g_object_new (LRG_TYPE_GROOM_COMPONENT, "coat", coat, NULL);
+}
+
+LrgGroomCoat *
+lrg_groom_component_get_coat (LrgGroomComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_GROOM_COMPONENT (self), NULL);
+	return self->coat;
+}
+
+void
+lrg_groom_component_set_coat (LrgGroomComponent *self,
+                              LrgGroomCoat      *coat)
+{
+	g_return_if_fail (LRG_IS_GROOM_COMPONENT (self));
+	g_return_if_fail (coat == NULL || LRG_IS_GROOM_COAT (coat));
+	if (!g_set_object (&self->coat, coat))
+		return;
+	drop_models (self);
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_COAT]);
+}
+
+void
+lrg_groom_component_set_wind (LrgGroomComponent *self,
+                              gfloat             x,
+                              gfloat             y,
+                              gfloat             z)
+{
+	g_return_if_fail (LRG_IS_GROOM_COMPONENT (self));
+	g_return_if_fail (isfinite (x) && isfinite (y) && isfinite (z));
+	self->wind[0] = x;
+	self->wind[1] = y;
+	self->wind[2] = z;
+}
+
+void
+lrg_groom_component_get_wind (LrgGroomComponent *self,
+                              gfloat            *out)
+{
+	g_return_if_fail (LRG_IS_GROOM_COMPONENT (self) && out != NULL);
+	memcpy (out, self->wind, sizeof self->wind);
+}
+
+void
+lrg_groom_component_get_sway (LrgGroomComponent *self,
+                              gfloat            *out)
+{
+	g_return_if_fail (LRG_IS_GROOM_COMPONENT (self) && out != NULL);
+	memcpy (out, self->sway, sizeof self->sway);
+}
+
+LrgGroomDetail
+lrg_groom_component_select_detail (LrgGroomComponent *self,
+                                   gfloat             distance)
+{
+	g_return_val_if_fail (LRG_IS_GROOM_COMPONENT (self), LRG_GROOM_DETAIL_SIMPLE);
+	if (distance > self->simple_distance)
+		return LRG_GROOM_DETAIL_SIMPLE;
+	if (distance > self->card_distance)
+		return (LrgGroomDetail) MAX (self->best, LRG_GROOM_DETAIL_CARD);
+	return (LrgGroomDetail) self->best;
+}
+
+void
+lrg_groom_component_set_layer_material (LrgGroomComponent *self,
+                                        guint              layer,
+                                        LrgMaterial       *material)
+{
+	g_return_if_fail (LRG_IS_GROOM_COMPONENT (self));
+	g_return_if_fail (material == NULL || LRG_IS_MATERIAL (material));
+	g_return_if_fail (layer < 65536);
+	if (layer >= self->own_materials->len)
+		g_ptr_array_set_size (self->own_materials, (gint) layer + 1);
+	unref_or_null (g_ptr_array_index (self->own_materials, layer));
+	g_ptr_array_index (self->own_materials, layer) = material != NULL ? g_object_ref (material) : NULL;
+}

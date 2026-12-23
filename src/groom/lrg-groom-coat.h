@@ -1,0 +1,245 @@
+/* lrg-groom-coat.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgGroomCoat - hair, fur and feathers grown on a skin: strands that can
+ * follow the skin's movement and be turned into meshes, card textures,
+ * instances and materials.  A coat never changes after it was made.
+ */
+
+#pragma once
+
+#if !defined(LIBREGNUM_INSIDE) && !defined(LIBREGNUM_COMPILATION)
+#error "Only <libregnum.h> can be included directly."
+#endif
+
+#include <glib-object.h>
+#include <graylib.h>
+#include "../lrg-version.h"
+#include "../lrg-types.h"
+#include "../graphics/lrg-material.h"
+#include "../scene/lrg-mesh-data.h"
+#include "lrg-feather.h"
+#include "lrg-groom-layer.h"
+#include "lrg-instance-set.h"
+
+G_BEGIN_DECLS
+
+#define LRG_TYPE_GROOM_COAT (lrg_groom_coat_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_FINAL_TYPE (LrgGroomCoat, lrg_groom_coat, LRG, GROOM_COAT, GObject)
+
+/**
+ * lrg_groom_coat_get_n_layers:
+ * @self: an #LrgGroomCoat
+ *
+ * Returns: the number of layers that grew (the groom's enabled ones)
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_groom_coat_get_n_layers (LrgGroomCoat *self);
+
+/**
+ * lrg_groom_coat_get_layer_name:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ *
+ * Returns: (transfer none) (nullable): its name
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_groom_coat_get_layer_name (LrgGroomCoat *self,
+                                             guint         layer);
+
+/**
+ * lrg_groom_coat_get_layer_kind:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ *
+ * Returns: what the layer is made of
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGroomKind lrg_groom_coat_get_layer_kind (LrgGroomCoat *self,
+                                            guint         layer);
+
+/**
+ * lrg_groom_coat_get_n_strands:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ *
+ * Returns: how many hairs or feathers the layer has
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_groom_coat_get_n_strands (LrgGroomCoat *self,
+                                    guint         layer);
+
+/**
+ * lrg_groom_coat_get_strand:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ * @strand: a strand of the layer
+ * @n_floats: (out) (optional): 3 per point
+ *
+ * Gets the line of a hair, or of a feather's shaft, from its (sunken) root
+ * to its tip.  The first n strands of an even coat are evenly spread for
+ * every n.
+ *
+ * Returns: (array length=n_floats) (transfer none) (nullable): the points
+ */
+LRG_AVAILABLE_IN_ALL
+const gfloat * lrg_groom_coat_get_strand (LrgGroomCoat *self,
+                                          guint         layer,
+                                          guint         strand,
+                                          gsize        *n_floats);
+
+/**
+ * lrg_groom_coat_pose:
+ * @self: an #LrgGroomCoat
+ * @skin: the skin the coat grew on in another pose: the same vertices and
+ *   triangles, moved
+ * @error: (nullable): return location for a #GError
+ *
+ * Moves every strand with the skin at its root.
+ *
+ * Returns: (transfer full) (nullable): the posed coat, or %NULL when the
+ *   skin does not match
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGroomCoat * lrg_groom_coat_pose (LrgGroomCoat       *self,
+                                    const LrgMeshData  *skin,
+                                    GError            **error);
+
+/**
+ * lrg_groom_coat_to_mesh:
+ * @self: an #LrgGroomCoat
+ * @detail: how finely
+ *
+ * Builds the coat's mesh: a submesh and a material slot per layer, named
+ * after it, with positions, normals, uv, tangents (along the strand) and
+ * linear colours.
+ *
+ * uv2 holds how the vertex moves in wind: its bend (length times the
+ * square of the way to the tip) and the strand's phase; see
+ * lrg_groom_sway_mesh().  When the skin has joints and weights, every
+ * strand gets those of its root and is skinned with the body.
+ *
+ * %LRG_GROOM_DETAIL_CARD needs the texture of lrg_groom_coat_bake_texture()
+ * on each layer's slot.
+ *
+ * Returns: (transfer full): the mesh
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_groom_coat_to_mesh (LrgGroomCoat   *self,
+                                      LrgGroomDetail  detail);
+
+/**
+ * lrg_groom_coat_layer_to_mesh:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ * @detail: how finely
+ *
+ * Builds the mesh of one layer (one submesh, slot 0).
+ *
+ * Returns: (transfer full) (nullable): the mesh
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_groom_coat_layer_to_mesh (LrgGroomCoat   *self,
+                                            guint           layer,
+                                            LrgGroomDetail  detail);
+
+/**
+ * lrg_groom_coat_layer_to_instances:
+ * @self: an #LrgGroomCoat
+ * @layer: a feather layer of the coat
+ * @detail: how finely the feathers are modelled
+ *
+ * Gives a feather layer as placed copies of its few different feathers:
+ * far smaller than the mesh, for renderers and path tracers that take
+ * instances.  Instances are rigid, so a feather is laid along its spine
+ * but does not bend with the body; that takes the mesh.  With
+ * %LRG_GROOM_DETAIL_CARD the prototypes' uvs fit the layer's texture.
+ *
+ * Returns: (transfer full) (nullable): the instances, %NULL for a layer of
+ *   hair or fur (every strand of those is different)
+ */
+LRG_AVAILABLE_IN_ALL
+LrgInstanceSet * lrg_groom_coat_layer_to_instances (LrgGroomCoat   *self,
+                                                    guint           layer,
+                                                    LrgGroomDetail  detail);
+
+/**
+ * lrg_groom_coat_bake_texture:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ * @width: pixels from root to tip
+ * @row_height: pixels across one feather or lock; the image has a row of
+ *   them for each variant
+ *
+ * Draws the RGBA texture of a layer's cards, from its full feathers or
+ * from locks of its hair.  Works without a window.
+ *
+ * Returns: (transfer full) (nullable): the image
+ */
+LRG_AVAILABLE_IN_ALL
+GrlImage * lrg_groom_coat_bake_texture (LrgGroomCoat *self,
+                                        guint         layer,
+                                        guint         width,
+                                        guint         row_height);
+
+/**
+ * lrg_groom_coat_create_material:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ * @detail: the detail the material is for
+ *
+ * Makes a material for the layer's slot: two-sided, with the layer's
+ * roughness.  For %LRG_GROOM_DETAIL_CARD it is cut out by the baked
+ * texture, which needs an open window; without one the material is made
+ * without it.
+ *
+ * Returns: (transfer full) (nullable): the material
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMaterial * lrg_groom_coat_create_material (LrgGroomCoat   *self,
+                                              guint           layer,
+                                              LrgGroomDetail  detail);
+
+/**
+ * lrg_groom_coat_tint_skin:
+ * @self: an #LrgGroomCoat
+ * @skin: the skin the coat grew on (or a pose of it)
+ *
+ * Paints the vertex colours of @skin like the roots of what grows there,
+ * a little darker, so gaps between strands show a coat and not bare skin.
+ *
+ * Returns: %FALSE when @skin has another number of vertices
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
+                                   LrgMeshData  *skin);
+
+/**
+ * lrg_groom_sway_mesh:
+ * @mesh: a mesh made from a coat, its positions are written
+ * @rest: (nullable): the same mesh at rest, %NULL to move @mesh from where
+ *   it is
+ * @wind: (array fixed-size=3): wind in the mesh's space; a length of 1
+ *   bends a strand by about 45 degrees
+ * @gusts: how unsteady it is, 0 .. 1
+ * @time: seconds
+ *
+ * Bends a coat's mesh in the wind on the CPU, for offline frames and
+ * renderers without the shader of #LrgGroomComponent, which uses the same
+ * formula.  Normals are left as they are.
+ *
+ * Returns: %FALSE when the meshes differ or have no uv2
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_groom_sway_mesh (LrgMeshData       *mesh,
+                              const LrgMeshData *rest,
+                              const gfloat      *wind,
+                              gfloat             gusts,
+                              gfloat             time);
+
+G_END_DECLS

@@ -559,6 +559,16 @@ typedef struct _LrgMeshPoint LrgMeshPoint;
 /* Final types - no class typedef needed */
 typedef struct _LrgSceneObject    LrgSceneObject;
 typedef struct _LrgMeshSurface    LrgMeshSurface;
+typedef struct _LrgGroomShape     LrgGroomShape;
+typedef struct _LrgInstanceSet    LrgInstanceSet;
+typedef struct _LrgScatter        LrgScatter;
+typedef struct _LrgFeather        LrgFeather;
+typedef struct _LrgFeatherRow     LrgFeatherRow;
+typedef struct _LrgGroomGuide     LrgGroomGuide;
+typedef struct _LrgGroomLayer     LrgGroomLayer;
+typedef struct _LrgGroomCoat      LrgGroomCoat;
+typedef struct _LrgGroom          LrgGroom;
+typedef struct _LrgGroomComponent LrgGroomComponent;
 typedef struct _LrgSceneEntity    LrgSceneEntity;
 typedef struct _LrgScene          LrgScene;
 typedef struct _LrgMaterial3D     LrgMaterial3D;

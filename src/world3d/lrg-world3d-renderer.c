@@ -34,6 +34,7 @@
 #include "config.h"
 
 #include "lrg-world3d-renderer.h"
+#include "lrg-item-shader-private.h"
 #include "../debug/lrg-profiler.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-camera.h"
@@ -1445,6 +1446,17 @@ draw_mesh (LrgWorld3DRenderer *self,
 	m.maps[MATERIAL_MAP_DIFFUSE].color = color;
 	DrawMesh (mesh, m, transform);
 	self->drawn++;
+}
+
+gboolean
+_lrg_world3d_renderer_get_item_shader (LrgWorld3DRenderer *self,
+                                       gpointer            out_shader)
+{
+	GrlShader *lit = lrg_light_set_get_shader (self->lights);
+	Shader    *raw = lit != NULL ? (Shader *) grl_shader_get_handle (lit) : NULL;
+
+	*(Shader *) out_shader = self->cur_shader;
+	return raw != NULL && raw->id == self->cur_shader.id && !self->white_albedo;
 }
 
 /* Lines drawn in an item's local space (rlgl immediate mode). */
