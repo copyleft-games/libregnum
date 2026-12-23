@@ -245,4 +245,34 @@ LrgMeshData * lrg_mesh_data_boolean (const LrgMeshData  *a,
                                      gfloat              smooth,
                                      GError            **error);
 
+/**
+ * lrg_mesh_data_boolean_exact:
+ * @a: the first mesh, closed
+ * @b: the second mesh, closed, in the same space
+ * @operation: how to combine them
+ * @error: (nullable): return location for a #GError
+ *
+ * Combines two meshes and keeps their triangles: only those where the
+ * surfaces meet are cut.  Parts of any thinness stay, and uvs, normals,
+ * colours, layers, skins and submeshes are those of the mesh each triangle
+ * comes from.  Material slots of the same name are joined.
+ *
+ * Both meshes must be closed: every edge has as many triangles one way round
+ * as the other.  Then the result is closed too, however thin or badly placed
+ * things are, so it can be combined again.  Faces that lie in the same plane
+ * are handled.  A mesh that is open, for instance a sheet, gives
+ * %LRG_MESH_DATA_ERROR_INVALID: use lrg_mesh_data_boolean(), which takes
+ * anything and loses detail.
+ *
+ * Returns: (transfer full) (nullable): a new mesh, or %NULL on error; an
+ *   empty result is %LRG_MESH_DATA_ERROR_EMPTY
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_mesh_data_boolean_exact (const LrgMeshData  *a,
+                                           const LrgMeshData  *b,
+                                           LrgMeshBoolean      operation,
+                                           GError            **error);
+
 G_END_DECLS

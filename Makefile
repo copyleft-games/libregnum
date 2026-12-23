@@ -1592,6 +1592,7 @@ SOURCES := \
 	src/modelling/lrg-mesh-field.c \
 	src/modelling/lrg-mesh-profile.c \
 	src/modelling/lrg-mesh-modify.c \
+	src/modelling/lrg-mesh-boolean.c \
 	src/modelling/lrg-mesh-sculpt.c \
 	src/modelling/lrg-mesh-sculpt-mask.c \
 	src/modelling/lrg-sculpt-brush.c \
