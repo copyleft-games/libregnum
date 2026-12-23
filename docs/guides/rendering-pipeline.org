@@ -120,8 +120,10 @@ An [[file:../modules/world3d/render-quality.org][LrgRenderQuality]] (=lrg_world3
 - *Velocity* (=VELOCITY=): from the prepass depth and the two cameras for everything that stands still, then again for each item whose matrix changed or whose vertices do (skinned models and meshes, cloth, deformable meshes). The poses of a frame ago are kept in a buffer per mesh. Beside the way, a texel holds the distance now and then.
 - *Screen* (=SCREEN=): first contact shadows, a short march toward the sun, in one texture with the distance. Then occlusion and bounced light in one search: slices through the view direction are cut into 32 sectors of equal worth, what the depth buffer shows blocks some of them, the open ones are the visibility and the blocked ones bring the light the last picture had there. The result is averaged over the frames and smoothed along surfaces.
 
+- *Rays* (=RAYS=), with =ray-tracing=: what each smooth surface reflects, found before the colour passes, which only look it up. The smooth items are drawn once more for their normal and roughness, a ray per pixel is followed through two levels of search trees, and the result is put together with its neighbours and the frames before ([[file:../modules/world3d/ray-tracing.org][Ray traced reflections]]).
+
 *** In the lit shader
-- *Reflections* are marched per fragment, where the normal map and the roughness are known, through the distance texture; what is hit is read from the last picture, blurred by the roughness. Where the ray leaves the screen or the surface is too rough the probes and the environment take over. Their cost is part of the =OPAQUE= pass.
+- *Reflections* without rays are marched per fragment, where the normal map and the roughness are known, through the distance texture; what is hit is read from the last picture, blurred by the roughness. Where the ray leaves the screen or the surface is too rough the probes and the environment take over. Their cost is part of the =OPAQUE= pass.
 - *Soft shadows* first measure how far away what hides the sun is, then filter as wide as the sun's penumbra is there ([[file:../modules/lighting/shadow-renderer.org][LrgShadowRenderer]]).
 - *Layered materials* and *specular antialiasing*: [[file:materials-and-pbr.org::#layers][Materials and PBR]].
 

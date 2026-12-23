@@ -341,6 +341,11 @@ static const gchar rays_resolve_fs[] =
 	"    vec4 s = texelFetch(surfaceMap, px, 0);\n"
 	"    finalColor = vec4(0.0);\n"
 	"    if (s.w <= 0.0 || s.z >= blend.x) return;\n"
+	/* every pixel of a mirror has its own ray */
+	"    if (grid.x == 1 && s.z < 0.06) {\n"
+	"        finalColor = vec4(max(texelFetch(colorMap, px, 0).rgb, vec3(0.0)), s.w);\n"
+	"        return;\n"
+	"    }\n"
 	"    vec3 n = rays_normal(s.xy);\n"
 	"    vec3 p = rays_way(uv) * s.w;\n"
 	"    vec2 pos = (vec2(px) - vec2(grid.yz)) / float(grid.x);\n"
