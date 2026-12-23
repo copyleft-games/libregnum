@@ -758,6 +758,8 @@
 #include "editor/ui/lrg-editor-terrain-panel.h"
 #include "editor/ui/lrg-editor-voxel-panel.h"
 #include "editor/ui/lrg-editor-destruction-panel.h"
+#include "editor/ui/lrg-editor-render-panel.h"
+#include "editor/ui/data/lrg-editor-pixel-editor.h"
 #include "editor/ui/lrg-editor-mixer-panel.h"
 #include "editor/ui/lrg-editor-debug-panel.h"
 #include "editor/ui/lrg-editor-frame-debugger.h"

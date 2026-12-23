@@ -1,0 +1,280 @@
+/* test-editor-app-studio.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The drawing tab and the Render panel in lrgeditor, frame by frame
+ * without a window: the pointer on the canvas, keys, layers, frames, the
+ * palette, the question before a tab with changes closes, and a render
+ * started and cancelled with the panel's button.
+ */
+
+#include "editor-app-fixture.h"
+#include <math.h>
+
+static LrgEditorPixelEditor *
+open_picture (EditorAppFixture *f)
+{
+	g_autoptr(GError)     error = NULL;
+	LrgEditorPixelEditor *tab;
+	const GrlColor        red = { 200, 30, 30, 255 };
+
+	g_assert_true (lrg_editor_app_new_project (f->app, f->project, "Studio", &error));
+	g_assert_no_error (error);
+	efx_ipc_ok (f, "{'id':1,'method':'pixel.new','params':{'path':'art/hero.aseprite','width':16}}");
+	tab = lrg_editor_pixel_editor_open (f->app, "art/hero.aseprite", &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (tab);
+	efx_frames (f, 3);
+	g_assert_true (lrg_editor_pixel_editor_find (f->app, NULL) == tab);
+	g_assert_true (lrg_editor_pixel_editor_find (f->app, "art/hero.aseprite") == tab);
+	g_assert_true (lrg_editor_pixel_editor_open (f->app, "art/hero.aseprite", &error) == tab);
+	lrg_editor_pixel_document_set_color (lrg_editor_pixel_editor_get_document (tab), FALSE, &red);
+	return tab;
+}
+
+static gboolean
+is_set (LrgEditorPixelEditor *tab,
+        gint                  x,
+        gint                  y)
+{
+	g_autoptr(GrlImage) image = lrg_editor_pixel_document_render (lrg_editor_pixel_editor_get_document (tab), FALSE);
+	g_autoptr(GrlColor) c = grl_image_get_pixel (image, x, y);
+
+	return c->a > 0;
+}
+
+static void
+drag_pixels (EditorAppFixture     *f,
+             LrgEditorPixelEditor *tab,
+             gint                  x0,
+             gint                  y0,
+             gint                  x1,
+             gint                  y1)
+{
+	gfloat ax, ay, bx, by;
+
+	lrg_editor_pixel_editor_pixel_to_canvas (tab, x0, y0, &ax, &ay);
+	lrg_editor_pixel_editor_pixel_to_canvas (tab, x1, y1, &bx, &by);
+	efx_drag (f, GRL_MOUSE_BUTTON_LEFT, ax, ay, bx, by, 8);
+}
+
+static void
+test_draw (EditorAppFixture *f,
+           gconstpointer     data)
+{
+	LrgEditorPixelEditor   *tab = open_picture (f);
+	LrgEditorPixelDocument *doc = lrg_editor_pixel_editor_get_document (tab);
+	gfloat                  zoom = lrg_editor_pixel_editor_get_zoom (tab);
+	LrgEditorPixelTool      tool;
+	gfloat                  x, y;
+
+	/* fitted: whole pixels, larger than on screen */
+	g_assert_cmpfloat (zoom, >=, 2.0f);
+	g_assert_cmpfloat (zoom, ==, floorf (zoom));
+
+	drag_pixels (f, tab, 2, 3, 12, 3);
+	g_assert_true (is_set (tab, 2, 3));
+	g_assert_true (is_set (tab, 7, 3));
+	g_assert_true (is_set (tab, 12, 3));
+	g_assert_false (is_set (tab, 13, 3));
+	g_assert_true (lrg_editor_pixel_document_get_dirty (doc));
+
+	/* undo here is the picture's, not the level's */
+	efx_key (f, GRL_KEY_Z, LRG_INPUT_MODIFIER_CTRL);
+	g_assert_false (is_set (tab, 7, 3));
+	efx_key (f, GRL_KEY_Z, LRG_INPUT_MODIFIER_CTRL | LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_true (is_set (tab, 7, 3));
+
+	/* letters choose tools; the buttons do, too */
+	efx_key (f, GRL_KEY_U, 0);
+	g_object_get (doc, "tool", &tool, NULL);
+	g_assert_cmpint (tool, ==, LRG_EDITOR_PIXEL_TOOL_RECTANGLE);
+	efx_click_widget (f, efx_find (f, "pixel-filled"));
+	drag_pixels (f, tab, 4, 6, 9, 11);
+	g_assert_true (is_set (tab, 6, 8));
+	efx_click_widget (f, efx_find (f, "pixel-tool-Eraser"));
+	g_object_get (doc, "tool", &tool, NULL);
+	g_assert_cmpint (tool, ==, LRG_EDITOR_PIXEL_TOOL_ERASER);
+	lrg_editor_pixel_editor_pixel_to_canvas (tab, 6, 8, &x, &y);
+	efx_click (f, x, y);
+	g_assert_false (is_set (tab, 6, 8));
+
+	/* Escape takes a stroke back while the button is down */
+	efx_button (f, x + zoom, y, GRL_MOUSE_BUTTON_LEFT, TRUE);
+	g_assert_true (lrg_editor_pixel_document_is_drawing (doc));
+	efx_key (f, GRL_KEY_ESCAPE, 0);
+	g_assert_false (lrg_editor_pixel_document_is_drawing (doc));
+	efx_button (f, x + zoom, y, GRL_MOUSE_BUTTON_LEFT, FALSE);
+	g_assert_true (is_set (tab, 7, 8));
+
+	/* zooming keeps the pixel under the pointer in place */
+	lrg_editor_pixel_editor_set_zoom (tab, 8.0f);
+	lrg_editor_pixel_editor_pixel_to_canvas (tab, 3, 3, &x, &y);
+	efx_key (f, GRL_KEY_EQUAL, 0);
+	g_assert_cmpfloat (lrg_editor_pixel_editor_get_zoom (tab), ==, 12.0f);
+	efx_key (f, GRL_KEY_ZERO, 0);
+	g_assert_cmpfloat (lrg_editor_pixel_editor_get_zoom (tab), ==, zoom);
+}
+
+static void
+test_layers_and_frames (EditorAppFixture *f,
+                        gconstpointer     data)
+{
+	LrgEditorPixelEditor   *tab = open_picture (f);
+	LrgEditorPixelDocument *doc = lrg_editor_pixel_editor_get_document (tab);
+	LrgWidget              *layers = efx_find (f, "pixel-layers");
+	gfloat                  x, y, w, h;
+	guint                   before = 0;
+
+	drag_pixels (f, tab, 1, 1, 5, 1);
+	efx_click_widget (f, efx_find (f, "pixel-layer-add"));
+	efx_frames (f, 2);
+	g_assert_cmpuint (lrg_image_document_get_n_layers (lrg_editor_pixel_document_get_image_document (doc)), ==, 2);
+	g_assert_cmpuint (lrg_image_document_get_active_index (lrg_editor_pixel_document_get_image_document (doc)), ==, 1);
+
+	/* rows are top first: the second row is the bottom layer; its eye */
+	efx_rect_of (layers, &x, &y, &w, &h);
+	efx_click (f, x + 90.0f, y + h * 0.75f);
+	g_assert_cmpuint (lrg_image_document_get_active_index (lrg_editor_pixel_document_get_image_document (doc)), ==, 0);
+	efx_click (f, x + 12.0f, y + h * 0.75f);
+	g_assert_false (is_set (tab, 3, 1));
+	efx_click (f, x + 12.0f, y + h * 0.75f);
+	g_assert_true (is_set (tab, 3, 1));
+
+	/* frames, the strip, onion skin */
+	efx_click_widget (f, efx_find (f, "pixel-frame-copy"));
+	g_assert_cmpuint (lrg_pixel_animation_get_n_frames (lrg_editor_pixel_document_get_animation (doc)), ==, 2);
+	g_assert_cmpuint (lrg_pixel_animation_get_current_frame (lrg_editor_pixel_document_get_animation (doc)), ==, 1);
+	efx_rect_of (efx_find (f, "pixel-strip"), &x, &y, &w, &h);
+	efx_click (f, x + 20.0f, y + 20.0f);
+	g_assert_cmpuint (lrg_pixel_animation_get_current_frame (lrg_editor_pixel_document_get_animation (doc)), ==, 0);
+	efx_key (f, GRL_KEY_PERIOD, 0);
+	g_assert_cmpuint (lrg_pixel_animation_get_current_frame (lrg_editor_pixel_document_get_animation (doc)), ==, 1);
+	efx_click_widget (f, efx_find (f, "pixel-onion"));
+	g_object_get (doc, "onion-before", &before, NULL);
+	g_assert_cmpuint (before, ==, 1);
+	efx_click_widget (f, efx_find (f, "pixel-play"));
+	g_assert_true (lrg_editor_pixel_editor_get_playing (tab));
+	efx_frames (f, 20);
+	efx_click_widget (f, efx_find (f, "pixel-frame-remove"));
+	g_assert_cmpuint (lrg_pixel_animation_get_n_frames (lrg_editor_pixel_document_get_animation (doc)), ==, 1);
+
+	/* a swatch of the palette, by both buttons */
+	efx_rect_of (efx_find (f, "pixel-palette"), &x, &y, &w, &h);
+	{
+		GrlColor want, got;
+
+		lrg_palette_get_color (lrg_editor_pixel_document_get_palette (doc), 2, &want);
+		efx_click (f, x + 50.0f, y + 10.0f);
+		lrg_editor_pixel_document_get_color (doc, FALSE, &got);
+		g_assert_cmpint (got.r, ==, want.r);
+		g_assert_cmpint (got.g, ==, want.g);
+	}
+}
+
+static void
+test_close (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	LrgEditorPixelEditor *tab = open_picture (f);
+	g_autofree gchar     *path = NULL;
+	g_autoptr(GError)     error = NULL;
+
+	path = g_strdup (lrg_editor_pixel_document_get_path (lrg_editor_pixel_editor_get_document (tab)));
+
+	/* what the IPC draws shows here */
+	efx_ipc_ok (f, "{'id':2,'method':'pixel.draw','params':{'op':'pixels','points':[[4,4]],'color':'#ffffff'}}");
+	g_assert_true (is_set (tab, 4, 4));
+
+	/* asks first */
+	g_assert_false (lrg_editor_pixel_editor_close (tab, FALSE));
+	efx_frames (f, 2);
+	g_assert_cmpstr (lrg_editor_view_state_get_dialog (lrg_editor_app_get_view_state (f->app)), ==, "pixel-close");
+	efx_key (f, GRL_KEY_ESCAPE, 0);
+	efx_frames (f, 2);
+	g_assert_true (lrg_editor_pixel_editor_find (f->app, path) == tab);
+
+	/* saved with the keys, it closes at once */
+	efx_ipc_ok (f, "{'id':3,'method':'pixel.show'}");
+	efx_frames (f, 2);
+	efx_key (f, GRL_KEY_S, LRG_INPUT_MODIFIER_CTRL);
+	g_assert_false (lrg_editor_pixel_document_get_dirty (lrg_editor_pixel_editor_get_document (tab)));
+	g_assert_true (lrg_editor_pixel_editor_close (tab, FALSE));
+	g_assert_null (lrg_editor_pixel_editor_find (f->app, path));
+	g_assert_null (lrg_editor_pixel_document_find (f->editor, path));
+	efx_frames (f, 2);
+
+	/* closing the document over IPC closes the tab */
+	g_assert_nonnull (lrg_editor_pixel_editor_open (f->app, path, &error));
+	efx_ipc_ok (f, "{'id':4,'method':'pixel.close'}");
+	g_assert_null (lrg_editor_pixel_editor_find (f->app, path));
+	efx_frames (f, 2);
+}
+
+static void
+test_render_panel (EditorAppFixture *f,
+                   gconstpointer     data)
+{
+	LrgEditorRenderPanel *panel = lrg_editor_render_panel_find (f->app);
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(JsonNode)   r = NULL;
+	LrgEditorJob         *job;
+	gint                  i;
+
+	g_assert_nonnull (panel);
+	g_assert_true (lrg_editor_app_new_project (f->app, f->project, "Studio", &error));
+	efx_ipc_ok (f, "{'id':1,'method':'node.create','params':{'name':'Ball','primitive':'uv-sphere'}}");
+	r = efx_ipc_result (f, "{'id':2,'method':'render.show','params':{'mode':'still'}}");
+	g_assert_false (json_object_get_boolean_member (json_node_get_object (r), "rendering"));
+	efx_frames (f, 3);
+
+	/* the viewport, with the button: started, then cancelled */
+	lrg_spin_box_set_value (LRG_SPIN_BOX (efx_find (f, "render-samples")), 60000.0);
+	efx_click_widget (f, efx_find (f, "render-start"));
+	job = lrg_editor_job_find_running (f->editor, "render.");
+	g_assert_nonnull (job);
+	efx_frames (f, 3);
+	g_assert_true (lrg_widget_get_visible (efx_find (f, "render-progress")));
+	efx_click_widget (f, efx_find (f, "render-start"));
+	for (i = 0; i < 3000 && lrg_editor_job_get_state (job) == LRG_EDITOR_JOB_RUNNING; i++)
+	{
+		while (g_main_context_iteration (NULL, FALSE))
+			;
+		efx_frame (f);
+		g_usleep (10000);
+	}
+	g_assert_cmpint (lrg_editor_job_get_state (job), ==, LRG_EDITOR_JOB_CANCELLED);
+	efx_frames (f, 2);
+	g_assert_false (lrg_widget_get_visible (efx_find (f, "render-progress")));
+
+	/* over IPC from the viewport */
+	efx_ipc_ok (f, "{'id':3,'method':'render.still','params':{'output':'a.png','camera':'viewport','width':32,"
+	               "'height':24,'samples':2}}");
+	job = lrg_editor_job_find (f->editor, 0);
+	while (lrg_editor_job_get_state (job) == LRG_EDITOR_JOB_RUNNING)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_cmpstr (lrg_editor_job_get_error (job), ==, NULL);
+
+	/* a film without a sequence is refused with a reason */
+	lrg_editor_render_panel_set_film (panel, TRUE);
+	g_assert_null (lrg_editor_render_panel_start (panel, &error));
+	g_assert_nonnull (error);
+	g_assert_nonnull (strstr (error->message, "sequence"));
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+
+	g_test_add ("/editor-app-studio/draw", EditorAppFixture, NULL, efx_setup, test_draw, efx_teardown);
+	g_test_add ("/editor-app-studio/layers-and-frames", EditorAppFixture, NULL, efx_setup, test_layers_and_frames,
+	            efx_teardown);
+	g_test_add ("/editor-app-studio/close", EditorAppFixture, NULL, efx_setup, test_close, efx_teardown);
+	g_test_add ("/editor-app-studio/render-panel", EditorAppFixture, NULL, efx_setup, test_render_panel, efx_teardown);
+
+	return g_test_run ();
+}

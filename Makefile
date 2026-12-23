@@ -2350,6 +2350,8 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-terrain-panel.h \
 	src/editor/ui/lrg-editor-voxel-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
+	src/editor/ui/lrg-editor-render-panel.h \
+	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
 	src/editor/ui/lrg-editor-debug-panel.h \
 	src/editor/ui/lrg-editor-frame-debugger.h \
@@ -2413,6 +2415,8 @@ SOURCES += \
 	src/editor/ui/lrg-editor-terrain-panel.c \
 	src/editor/ui/lrg-editor-voxel-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
+	src/editor/ui/lrg-editor-render-panel.c \
+	src/editor/ui/data/lrg-editor-pixel-editor.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
 	src/editor/ui/lrg-editor-debug-panel.c \
 	src/editor/ui/lrg-editor-frame-debugger.c \

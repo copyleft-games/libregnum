@@ -22,10 +22,12 @@
 #include "lrg-editor-server-private.h"
 #include "lrg-editor.h"
 #include "../animation/lrg-sequence.h"
+#include "../cinematic/lrg-camera-rig.h"
 #include "../cinematic/lrg-camera-shot.h"
 #include "../cinematic/lrg-cinematic-renderer.h"
 #include "../cinematic/lrg-path-tracer-frame-renderer.h"
 #include "../cinematic/lrg-world3d-frame-renderer.h"
+#include "../core/lrg-engine.h"
 #include "../graphics/lrg-sky-dome.h"
 #include "../level/lrg-level.h"
 #include "../level/lrg-level-instantiate.h"
@@ -93,6 +95,11 @@ make_world (LrgEditorServer  *server,
 
 	if (!sp_in_file (server, params, "level", FALSE, &file, error))
 		return NULL;
+	/* the engine's registry makes the level's components; an editor that
+	 * never played has not started it */
+	if (lrg_engine_get_registry (lrg_engine_get_default ()) == NULL &&
+	    !lrg_engine_startup (lrg_engine_get_default (), &local))
+		return sp_fail (error, local);
 	lrg_level_serializer_set_project_root (serializer, project);
 	if (file != NULL)
 		level = lrg_level_serializer_load_from_file (serializer, file, &local);
@@ -290,6 +297,14 @@ read_shot (LrgEditorServer  *server,
 		if (!sp_num (params, "fov", 1.0, 170.0, &v, error))
 			return FALSE;
 		shot->view.fovy = (gfloat) v;
+		v = 0.0;
+		if (!sp_num (params, "ortho_height", 0.0, 1e6, &v, error))
+			return FALSE;
+		if (v > 0.0)
+		{
+			shot->view.orthographic = TRUE;
+			shot->view.ortho_height = (gfloat) v;
+		}
 	}
 	else if (name != NULL)
 	{
@@ -305,6 +320,8 @@ read_shot (LrgEditorServer  *server,
 			g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_NOT_FOUND, "No node '%s'", name);
 			return FALSE;
 		}
+		/* where its rigs put it */
+		lrg_camera_rig_update_entity (entity, 0.0f);
 		if (!lrg_camera_shot_init_from_entity (shot, entity, width, height, 24.0f))
 		{
 			g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_INVALID_PARAMS,

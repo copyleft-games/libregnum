@@ -54,7 +54,7 @@ static const gchar * const menu_titles[] = {
 static const gchar * const panel_entries[][2] = {
 	{ "hierarchy", "Hierarchy" }, { "inspector", "Inspector" }, { "viewport", "Viewport" },
 	{ "assets", "Assets" }, { "console", "Console" }, { "history", "History" },
-	{ "problems", "Problems" }, { "tiles", "Tiles" }, { "environment", "Environment" }, { "bake", "Lighting" }, { "physics", "Physics" }, { "terrain", "Terrain" }, { "navigation", "Navigation" }, { "ai", "AI" }, { "mixer", "Mixer" }, { "timeline", "Timeline" }, { "sequencer", "Sequencer" },
+	{ "problems", "Problems" }, { "tiles", "Tiles" }, { "environment", "Environment" }, { "bake", "Lighting" }, { "render", "Render" }, { "physics", "Physics" }, { "terrain", "Terrain" }, { "navigation", "Navigation" }, { "ai", "AI" }, { "mixer", "Mixer" }, { "timeline", "Timeline" }, { "sequencer", "Sequencer" },
 	{ "profiler", "Profiler" }, { "frame", "Frame Debugger" }, { "code", "Code" },
 	{ "debug", "Debug" }, { "memory", "Memory" }, { "network", "Network" }, { "sources", "Sources" }
 };
@@ -494,6 +494,14 @@ build_menu_model (LrgEditorWindow *self)
 		g_menu_append (section, "Navigation Panel", "editor.nav.show");
 		g_menu_append (section, "Bake Navigation", "editor.nav.bake");
 		g_menu_append (section, "Save Navigation", "editor.nav.save");
+		g_menu_append_section (menus[6], NULL, G_MENU_MODEL (section));
+	}
+	{
+		/* Making assets: registered by their panels, like Navigation */
+		g_autoptr(GMenu) section = g_menu_new ();
+
+		g_menu_append (section, "New Pixel Art", "editor.pixel.new");
+		g_menu_append (section, "Render Panel", "editor.render.show");
 		g_menu_append_section (menus[6], NULL, G_MENU_MODEL (section));
 	}
 	{

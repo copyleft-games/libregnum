@@ -115,6 +115,7 @@ static GParamSpec *properties[N_PROPS];
 enum
 {
 	SIGNAL_CHANGED,
+	SIGNAL_CLOSED,
 	N_SIGNALS
 };
 
@@ -1359,7 +1360,10 @@ lrg_editor_pixel_document_close (LrgEditor              *editor,
 	g_return_if_fail (LRG_IS_EDITOR (editor));
 	g_return_if_fail (LRG_IS_EDITOR_PIXEL_DOCUMENT (document));
 
-	g_ptr_array_remove (documents (editor), document);
+	g_object_ref (document);
+	if (g_ptr_array_remove (documents (editor), document))
+		g_signal_emit (document, signals[SIGNAL_CLOSED], 0);
+	g_object_unref (document);
 }
 
 /* ==========================================================================
@@ -1531,6 +1535,15 @@ lrg_editor_pixel_document_class_init (LrgEditorPixelDocumentClass *klass)
 	 */
 	signals[SIGNAL_CHANGED] = g_signal_new ("changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                        G_TYPE_NONE, 0);
+
+	/**
+	 * LrgEditorPixelDocument::closed:
+	 * @self: the document
+	 *
+	 * The editor forgot the document (lrg_editor_pixel_document_close()).
+	 */
+	signals[SIGNAL_CLOSED] = g_signal_new ("closed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+	                                       G_TYPE_NONE, 0);
 }
 
 static void
