@@ -358,6 +358,7 @@ test_levels (void)
 	g_autoptr(LrgRenderQuality) q = lrg_render_quality_new (LRG_RENDER_QUALITY_LEVEL_LOW);
 	g_autoptr(LrgRenderQuality) copy = NULL;
 	g_auto(GStrv)               names = NULL;
+	gfloat                      density = 0.0f, distance = 0.0f;
 	gboolean                    taa = TRUE, mb = TRUE;
 	gfloat                      scale = 0.0f, bounce = 0.0f;
 	guint                       notified = 0;
@@ -366,13 +367,20 @@ test_levels (void)
 	g_assert_false (taa);
 	g_assert_false (mb);
 
+	/* plants thin out before anything else does, but only on lower levels */
+	g_object_get (q, "foliage-density", &density, "foliage-distance", &distance, NULL);
+	g_assert_cmpfloat (density, <, 0.5f);
+	g_assert_cmpfloat (distance, <, 0.6f);
+
 	/* a new level gives what is not overridden its values */
 	g_object_set (q, "render-scale", 0.5f, "motion-blur", FALSE, NULL);
 	g_signal_connect (q, "notify::temporal-antialiasing", G_CALLBACK (count_notify), &notified);
 	lrg_render_quality_set_level (q, LRG_RENDER_QUALITY_LEVEL_PHOTOREAL);
 	g_assert_cmpuint (notified, ==, 1);
 	g_object_get (q, "temporal-antialiasing", &taa, "motion-blur", &mb, "render-scale", &scale,
-	              "indirect-light", &bounce, NULL);
+	              "indirect-light", &bounce, "foliage-density", &density, "foliage-distance", &distance, NULL);
+	g_assert_cmpfloat (density, ==, 1.0f);
+	g_assert_cmpfloat (distance, ==, 1.0f);
 	g_assert_true (taa);
 	g_assert_false (mb);
 	g_assert_cmpfloat (scale, ==, 0.5f);

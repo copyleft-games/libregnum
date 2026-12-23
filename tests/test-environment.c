@@ -500,6 +500,7 @@ static const gchar *env_yaml =
 	"  density: 0.03\n"
 	"  height_base: 2\n"
 	"  height_falloff: 0.5\n"
+	"  sky: 0.75\n"
 	"volumetric:\n"
 	"  enabled: true\n"
 	"  steps: 24\n"
@@ -536,6 +537,7 @@ check_env_yaml_fields (LrgEnvironment *env)
 	lrg_environment_get_fog_height (env, &base, &falloff);
 	g_assert_cmpfloat (base, ==, 2.0f);
 	g_assert_cmpfloat (falloff, ==, 0.5f);
+	g_assert_cmpfloat (lrg_environment_get_fog_sky (env), ==, 0.75f);
 	g_assert_true (lrg_environment_get_volumetric (env, NULL, &g, &steps, NULL, NULL));
 	g_assert_cmpuint (steps, ==, 24);
 	g_assert_cmpfloat_with_epsilon (g, 0.3f, 1e-6);
