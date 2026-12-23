@@ -456,6 +456,7 @@ TEST_SOURCES := \
 	test-destruction-2d.c \
 	test-voxel-destructible.c \
 	test-editor-destruction.c \
+	test-editor-studio.c \
 	test-destruction-golden.c \
 	test-detmath.c \
 	test-physics2d-contacts.c \

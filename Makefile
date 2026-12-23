@@ -2223,6 +2223,8 @@ PUBLIC_HEADERS += \
 	src/editor/lrg-editor-voxel-brush.h \
 	src/editor/lrg-editor-voxel-store.h \
 	src/editor/lrg-editor-destruction.h \
+	src/editor/lrg-editor-job.h \
+	src/editor/lrg-editor-pixel-document.h \
 	src/editor/lrg-editor-timeline.h \
 	src/editor/lrg-thumbnail-cache.h \
 	src/editor/lrg-editor-host.h \
@@ -2270,6 +2272,11 @@ SOURCES += \
 	src/editor/lrg-editor-server-voxel.c \
 	src/editor/lrg-editor-destruction.c \
 	src/editor/lrg-editor-server-destruction.c \
+	src/editor/lrg-editor-job.c \
+	src/editor/lrg-editor-pixel-document.c \
+	src/editor/lrg-editor-server-studio.c \
+	src/editor/lrg-editor-server-render.c \
+	src/editor/lrg-editor-server-pixel.c \
 	src/editor/lrg-editor-timeline.c \
 	src/editor/lrg-thumbnail-cache.c \
 	src/editor/lrg-editor-host.c \

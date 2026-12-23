@@ -482,6 +482,18 @@ lrg_editor_app_add_panel (LrgEditorApp *self,
  * Construction
  * ========================================================================== */
 
+/* What generate.start uses follows the preferences at once. */
+static void
+on_asset_generator (LrgEditorSettings *settings,
+                    GParamSpec        *pspec,
+                    LrgEditorServer   *server)
+{
+	g_autofree gchar *generator = NULL;
+
+	g_object_get (settings, "asset-generator", &generator, NULL);
+	lrg_editor_server_set_asset_generator (server, generator);
+}
+
 LrgEditorApp *
 lrg_editor_app_new (LrgEditor *editor)
 {
@@ -497,6 +509,7 @@ lrg_editor_app_new (LrgEditor *editor)
 	lrg_editor_export_register (self->server, NULL);
 	lrg_editor_server_set_external_editor (self->server, self->external);
 	lrg_editor_server_set_log (self->server, self->log);
+	g_signal_connect_object (self->settings, "notify::asset-generator", G_CALLBACK (on_asset_generator), self->server, 0);
 
 	/* The headless view model */
 	self->view = lrg_editor_view_state_new (self->editor);

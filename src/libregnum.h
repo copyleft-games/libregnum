@@ -685,6 +685,8 @@
 #include "editor/lrg-editor-voxel-brush.h"
 #include "editor/lrg-editor-voxel-store.h"
 #include "editor/lrg-editor-destruction.h"
+#include "editor/lrg-editor-job.h"
+#include "editor/lrg-editor-pixel-document.h"
 #include "editor/lrg-editor-timeline.h"
 #include "editor/lrg-thumbnail-cache.h"
 #include "editor/lrg-editor-host.h"
