@@ -50,6 +50,7 @@ typedef struct
 	gfloat    duck_time;
 	gfloat    clear_radius;
 	gfloat    preload_lead;
+	gboolean  camera_hears;
 } LrgCutsceneSettings;
 
 typedef struct
@@ -87,6 +88,10 @@ const LrgCutsceneRole * _lrg_cutscene_get_role (LrgCutscene *self,
 
 LrgCutsceneChoice * _lrg_cutscene_get_choice (LrgCutscene *self,
                                               const gchar *id);
+
+/* Whether an option of any choice leads to @target */
+gboolean _lrg_cutscene_has_target (LrgCutscene *self,
+                                   const gchar *target);
 
 /* @path relative to the cutscene's directory; g_free() */
 gchar * _lrg_cutscene_resolve_path (LrgCutscene *self,

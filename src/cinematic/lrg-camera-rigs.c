@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-camera-rigs.h"
+#include "lrg-camera-rig-private.h"
 #include "../core/lrg-math3d.h"
 #include "../shading/lrg-noise.h"
 #include "../world3d/lrg-entity3d.h"
@@ -458,6 +459,7 @@ lrg_crane_rig_apply (LrgCameraRig     *rig,
 {
 	LrgCraneRig  *self = (LrgCraneRig *) rig;
 	const gfloat  goal[3] = { self->v[CRANE_YAW].f * DEG, self->v[CRANE_PITCH].f * DEG, self->v[CRANE_LENGTH].f };
+	const gfloat  turn = _lrg_camera_rig_get_anchor_yaw (rig);
 	gfloat        base[3], c;
 	guint         i;
 
@@ -470,11 +472,11 @@ lrg_crane_rig_apply (LrgCameraRig     *rig,
 		self->arm[i] = self->settled ? self->arm[i] + (goal[i] - self->arm[i]) * c : goal[i];
 	self->settled = TRUE;
 
-	pose->position[0] = base[0] - sinf (self->arm[0]) * cosf (self->arm[1]) * self->arm[2];
+	pose->position[0] = base[0] - sinf (self->arm[0] + turn) * cosf (self->arm[1]) * self->arm[2];
 	pose->position[1] = base[1] + self->v[CRANE_COLUMN].f + sinf (self->arm[1]) * self->arm[2];
-	pose->position[2] = base[2] - cosf (self->arm[0]) * cosf (self->arm[1]) * self->arm[2];
+	pose->position[2] = base[2] - cosf (self->arm[0] + turn) * cosf (self->arm[1]) * self->arm[2];
 	if (self->v[CRANE_AIM].b)
-		level_rotation (self->arm[0] + self->v[CRANE_HEAD_YAW].f * DEG, self->v[CRANE_HEAD_PITCH].f * DEG,
+		level_rotation (self->arm[0] + turn + self->v[CRANE_HEAD_YAW].f * DEG, self->v[CRANE_HEAD_PITCH].f * DEG,
 		                0.0f, pose->rotation);
 }
 
@@ -544,7 +546,8 @@ lrg_orbit_rig_apply (LrgCameraRig     *rig,
 	self->settled = TRUE;
 	self->turned = fmod (self->turned + (gdouble) self->v[ORBIT_SPEED].f * (gdouble) delta, 360.0);
 
-	yaw = (gfloat) fmod ((gdouble) self->v[ORBIT_YAW].f + self->turned, 360.0) * DEG;
+	yaw = (gfloat) fmod ((gdouble) self->v[ORBIT_YAW].f + self->turned, 360.0) * DEG +
+	      _lrg_camera_rig_get_anchor_yaw (rig);
 	pitch = self->v[ORBIT_PITCH].f * DEG;
 	dist = self->v[ORBIT_DISTANCE].f;
 	pose->position[0] = self->centre[0] + sinf (yaw) * cosf (pitch) * dist;

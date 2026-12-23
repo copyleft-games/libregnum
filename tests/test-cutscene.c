@@ -2607,6 +2607,580 @@ test_controllers (void)
 }
 
 /* ==========================================================================
+ * Hard cases
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgCutscene *next;
+	guint        done;
+	guint        id;
+} Follow;
+
+/* The event that ends one cutscene and starts another */
+static void
+replace_on_key (LrgCutsceneDirector *director,
+                const gchar         *name,
+                const gchar         *payload,
+                gfloat               time,
+                gpointer             user_data)
+{
+	Follow *f = user_data;
+
+	if (f->done++ > 0)
+		return;
+	lrg_cutscene_director_stop (director);
+	f->id = lrg_cutscene_director_play (director, f->next);
+}
+
+/* A cutscene an event of another one starts is not taken for the first:
+ * not ended by its skip, and its own orders count. */
+static void
+test_replaced (void)
+{
+	Game                    g;
+	g_autoptr(LrgCutscene)  a = make_scene ();
+	g_autoptr(LrgCutscene)  b = make_scene ();
+	Follow                  f = { NULL, 0, 0 };
+	guint                   way;
+
+	g_object_set (b, "name", "b", NULL);
+	lrg_sequence_track_add_event (events_of (b), 0.0f, "cutscene.subtitle", "5|Hello");
+	f.next = b;
+	for (way = 0; way < 2; way++)
+	{
+		game_setup (&g);
+		f.done = 0;
+		g_signal_connect (g.director, "event::key", G_CALLBACK (replace_on_key), &f);
+		lrg_cutscene_director_play (g.director, a);
+		frames (&g, 30);
+		if (way == 0)
+			g_assert_true (lrg_cutscene_director_skip (g.director));
+		else
+			frame (&g, 1.2f);
+		g_assert_cmpuint (f.done, ==, 1);
+		g_assert_true (lrg_cutscene_director_is_playing (g.director));
+		g_assert_true (lrg_cutscene_director_get_cutscene (g.director) == b);
+		g_assert_cmpstr (lrg_cutscene_director_get_subtitle (g.director, NULL), ==, "Hello");
+		g_assert_cmpfloat (lrg_cutscene_director_get_time (g.director), <, 0.01);
+		g_string_truncate (g.log, 0);
+		frames (&g, 121);
+		g_assert_nonnull (strstr (g.log->str, "b:finished"));
+		game_teardown (&g);
+	}
+}
+
+static void
+stop_on_taken (LrgCutsceneDirector *director,
+               LrgEntity3D         *entity,
+               gpointer             user_data)
+{
+	(*(guint *) user_data)++;
+	lrg_cutscene_director_stop (director);
+}
+
+static void
+play_on_released (LrgCutsceneDirector *director,
+                  LrgEntity3D         *entity,
+                  gpointer             user_data)
+{
+	Follow *f = user_data;
+
+	if (f->done++ == 0)
+		f->id = lrg_cutscene_director_play (director, f->next);
+}
+
+static LrgEntity3D *
+meddle (LrgCutsceneDirector *director,
+        LrgCutscene         *cutscene,
+        const gchar         *binding,
+        const gchar         *name,
+        gpointer             user_data)
+{
+	lrg_cutscene_director_stop (director);
+	return NULL;
+}
+
+/* Handlers that hear of actors come when everything is done, and may do
+ * anything as well. */
+static void
+test_actor_handlers (void)
+{
+	Game                    g;
+	g_autoptr(LrgCutscene)  a = make_scene ();
+	g_autoptr(LrgCutscene)  b = make_scene ();
+	Follow                  f = { NULL, 0, 0 };
+	guint                   taken = 0;
+	gulong                  id;
+
+	game_setup (&g);
+	g_object_set (b, "name", "b", NULL);
+	id = g_signal_connect (g.director, "actor-taken", G_CALLBACK (stop_on_taken), &taken);
+	g_object_set (a, "blend-out", 0.5f, "freeze-tags", "guard", NULL);
+	lrg_cutscene_director_play (g.director, a);
+	g_assert_cmpuint (taken, ==, 3);
+	g_assert_false (lrg_cutscene_director_is_playing (g.director));
+	g_assert_true (lrg_component_get_enabled (component (g.player, LRG_TYPE_AI_COMPONENT)));
+	g_assert_false (lrg_cutscene_director_is_input_blocked (g.director));
+	g_signal_handler_disconnect (g.director, id);
+
+	/* The next one begins while the first is given back */
+	f.next = b;
+	id = g_signal_connect (g.director, "actor-released", G_CALLBACK (play_on_released), &f);
+	lrg_cutscene_director_play (g.director, a);
+	frames (&g, 10);
+	lrg_cutscene_director_stop (g.director);
+	g_assert_cmpuint (f.id, !=, 0);
+	g_assert_cmpint (lrg_cutscene_director_get_state (g.director), ==, LRG_CUTSCENE_STATE_PLAYING);
+	g_assert_true (lrg_cutscene_director_get_cutscene (g.director) == b);
+	g_assert_true (lrg_cutscene_director_is_actor (g.director, g.player));
+	frames (&g, 60);
+	assert_at (g.player, 2.0f, 0.5f, 0.0f);
+	lrg_cutscene_director_stop (g.director);
+	g_signal_handler_disconnect (g.director, id);
+	g_assert_true (lrg_component_get_enabled (component (g.player, LRG_TYPE_AI_COMPONENT)));
+	g_assert_cmpint (lrg_rigid_body_component_get_body_kind (component (g.player, LRG_TYPE_RIGID_BODY_COMPONENT)), ==,
+	                 LRG_DYNAMICS_BODY_DYNAMIC);
+
+	/* Stopped before it began */
+	lrg_cutscene_director_stop (g.director);
+	g_string_truncate (g.log, 0);
+	id = g_signal_connect (g.director, "resolve-binding", G_CALLBACK (meddle), NULL);
+	lrg_cutscene_director_play (g.director, b);
+	g_assert_false (lrg_cutscene_director_is_playing (g.director));
+	g_assert_cmpstr (g.log->str, ==, "begin@0.00 b:stopped ");
+	g_signal_handler_disconnect (g.director, id);
+	lrg_cutscene_director_play (g.director, b);
+	g_assert_true (lrg_cutscene_director_is_playing (g.director));
+
+	/* Leaving the world nothing new starts */
+	f.done = 0;
+	g_signal_connect (g.director, "actor-released", G_CALLBACK (play_on_released), &f);
+	lrg_cutscene_director_set_world (g.director, NULL);
+	g_assert_cmpuint (f.id, ==, 0);
+	g_assert_cmpint (lrg_cutscene_director_get_state (g.director), ==, LRG_CUTSCENE_STATE_IDLE);
+	game_teardown (&g);
+}
+
+/* One that cannot play interrupts nothing. */
+static void
+test_no_vain_interruption (void)
+{
+	Game                    g;
+	g_autoptr(LrgCutscene)  a = make_scene ();
+	g_autoptr(LrgCutscene)  high = make_scene ();
+
+	game_setup (&g);
+	g_object_set (high, "priority", 5, NULL);
+	lrg_cutscene_bind (high, "player", "role:princess");
+	lrg_cutscene_set_role_required (high, "player", TRUE);
+	lrg_cutscene_director_play (g.director, a);
+	frames (&g, 10);
+	g_assert_cmpuint (lrg_cutscene_director_play (g.director, high), ==, 0);
+	g_assert_true (lrg_cutscene_director_get_cutscene (g.director) == a);
+	lrg_cutscene_director_set_role (g.director, "princess", g.car);
+	g_assert_cmpuint (lrg_cutscene_director_play (g.director, high), !=, 0);
+	g_assert_true (lrg_cutscene_director_get_cutscene (g.director) == high);
+	game_teardown (&g);
+}
+
+/* The time to answer does not depend on the frame rate either. */
+static void
+test_choice_clock (void)
+{
+	const gfloat steps[4] = { 0.001f, 1.0f / 60.0f, 0.07f, 0.4f };
+	guint        i;
+
+	for (i = 0; i < 4; i++)
+	{
+		Game                    g;
+		g_autoptr(LrgCutscene)  c = make_choice (TRUE);
+		gdouble                 t = 0.0;
+
+		game_setup (&g);
+		lrg_cutscene_add_choice (c, "shoot", NULL, 0.5f, TRUE);
+		lrg_cutscene_add_option (c, "shoot", "a", NULL, NULL);
+		lrg_cutscene_director_play (g.director, c);
+		/* 0.75 until the question, 0.5 to answer, 0.35 after it */
+		while (t < 1.6 - 1e-9)
+		{
+			gdouble d = MIN ((gdouble) steps[i], 1.6 - t);
+
+			frame (&g, (gfloat) d);
+			t += d;
+		}
+		g_assert_null (lrg_cutscene_director_get_choice (g.director, NULL, NULL));
+		g_assert_cmpfloat_with_epsilon (lrg_cutscene_director_get_time (g.director), 1.1, 1e-3);
+		game_teardown (&g);
+	}
+}
+
+/* An open question that is written anew. */
+static void
+test_choice_replaced (void)
+{
+	Game                    g;
+	g_autoptr(LrgCutscene)  c = make_choice (TRUE);
+	const gchar            *prompt = NULL;
+
+	game_setup (&g);
+	lrg_cutscene_director_play (g.director, c);
+	frames (&g, 50);
+	lrg_cutscene_add_choice (c, "shoot", "Really?", 1.0f, TRUE);
+	g_assert_cmpstr (lrg_cutscene_director_get_choice (g.director, &prompt, NULL), ==, "shoot");
+	g_assert_cmpstr (prompt, ==, "Really?");
+	g_assert_cmpuint (lrg_cutscene_director_get_n_options (g.director), ==, 0);
+	g_assert_false (lrg_cutscene_director_choose (g.director, 0));
+	lrg_cutscene_add_option (c, "shoot", "Yes", NULL, NULL);
+	g_assert_true (lrg_cutscene_director_choose (g.director, 0));
+	game_teardown (&g);
+}
+
+/* A branch written as a sequence plays where the cutscene does, even when
+ * what it was anchored to has moved. */
+static void
+test_branch_anchor (void)
+{
+	Game                    g;
+	g_autofree gchar       *dir = g_dir_make_tmp ("cutscene-XXXXXX", NULL);
+	g_autofree gchar       *path = g_build_filename (dir, "walk.rseq", NULL);
+	g_autoptr(LrgCutscene)  walk = make_scene ();
+	g_autoptr(LrgCutscene)  c = make_scene ();
+	g_autoptr(LrgCutscene)  loaded = NULL;
+	g_autofree gchar       *text = NULL;
+	g_autofree gchar       *file = g_build_filename (dir, "first.rcutscene", NULL);
+	g_autofree gchar       *first = g_build_filename (dir, "first.rseq", NULL);
+	g_autoptr(GError)       error = NULL;
+	g_autoptr(GVariant)     sync = NULL;
+	const gchar            *name = NULL;
+
+	lrg_sequence_track_add_event (events_of (c), 1.0f, "cutscene.choice", "where");
+	g_assert_true (lrg_sequence_save_to_file (lrg_cutscene_get_sequence (walk), path, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_sequence_save_to_file (lrg_cutscene_get_sequence (c), first, &error));
+	g_assert_no_error (error);
+	g_object_set (c, "name", "first", "sequence-path", "first.rseq", "anchor", "role:player", NULL);
+	lrg_cutscene_add_choice (c, "where", NULL, 0.0f, TRUE);
+	lrg_cutscene_add_option (c, "where", "On", NULL, "walk.rseq");
+	g_assert_true (lrg_cutscene_save_to_file (c, file, &error));
+	g_assert_no_error (error);
+	loaded = lrg_cutscene_new_from_file (file, &error);
+	g_assert_no_error (error);
+
+	game_setup (&g);
+	lrg_cutscene_director_register (g.director, NULL, loaded);
+	{
+		gfloat p[3], q[3];
+
+		position_of (g.player, p);
+		lrg_cutscene_director_play (g.director, loaded);
+		frames (&g, 70);
+		position_of (g.player, q);
+		g_assert_cmpfloat_with_epsilon (q[0], p[0] + 2.0f, EPS);
+		g_assert_true (lrg_cutscene_director_choose (g.director, 0));
+		position_of (g.player, q);
+		g_assert_cmpfloat_with_epsilon (q[0], p[0], EPS);
+	}
+
+	/* Other machines know the branch by the word of the option, and may
+	 * not make us open anything else */
+	sync = lrg_cutscene_director_get_sync (g.director);
+	g_assert_true (g_variant_lookup (sync, "cutscene", "&s", &name));
+	g_assert_cmpstr (name, ==, "walk.rseq");
+	{
+		Game                 b;
+		g_autoptr(GVariant)  file_state = NULL;
+
+		game_setup (&b);
+		file_state = g_variant_ref_sink (g_variant_new_parsed ("{'cutscene': <%s>, 'time': <0.0>}", path));
+		g_assert_false (lrg_cutscene_director_apply_sync (b.director, sync, 0.0f));
+		lrg_cutscene_director_register (b.director, NULL, loaded);
+		g_assert_false (lrg_cutscene_director_apply_sync (b.director, file_state, 0.0f));
+		g_assert_true (lrg_cutscene_director_apply_sync (b.director, sync, 0.0f));
+		g_assert_true (lrg_cutscene_director_apply_sync (b.director, sync, 0.0f));
+		g_assert_cmpstr (lrg_cutscene_get_name (lrg_cutscene_director_get_cutscene (b.director)), ==, "walk.rseq");
+		game_teardown (&b);
+	}
+	game_teardown (&g);
+	g_unlink (path);
+	g_unlink (first);
+	g_unlink (file);
+	g_rmdir (dir);
+}
+
+/* States that wait, went on, or make no sense. */
+static void
+test_sync_choice (void)
+{
+	Game                    a, b;
+	g_autoptr(LrgCutscene)  c = make_choice (TRUE);
+	g_autoptr(GVariant)     before = NULL;
+	g_autoptr(GVariant)     later = NULL;
+	g_autoptr(GVariant)     nowhere = NULL;
+
+	game_setup (&a);
+	game_setup (&b);
+	lrg_cutscene_director_register (a.director, NULL, c);
+	lrg_cutscene_director_register (b.director, NULL, c);
+	nowhere = g_variant_ref_sink (g_variant_new_parsed (
+		"{'cutscene': <'scene'>, 'time': <0.0>, 'anchor': <(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)>}"));
+	g_assert_false (lrg_cutscene_director_apply_sync (b.director, nowhere, 0.0f));
+
+	/* registered by another name than its own: that one travels */
+	g_object_set (c, "name", NULL, NULL);
+	lrg_cutscene_director_play (a.director, c);
+	frames (&a, 30);
+	before = lrg_cutscene_director_get_sync (a.director);
+	lrg_cutscene_director_play (b.director, c);
+	/* late, but nobody can know the answer: it waits at the question */
+	g_assert_true (lrg_cutscene_director_apply_sync (b.director, before, 0.9f));
+	g_assert_cmpfloat_with_epsilon (lrg_cutscene_director_get_time (b.director), 0.75, 1e-4);
+	g_assert_nonnull (lrg_cutscene_director_get_choice (b.director, NULL, NULL));
+
+	/* answered there: it goes on here */
+	frames (&a, 30);
+	lrg_cutscene_director_choose (a.director, 1);
+	frames (&a, 20);
+	later = lrg_cutscene_director_get_sync (a.director);
+	g_assert_true (lrg_cutscene_director_apply_sync (b.director, later, 0.0f));
+	g_assert_null (lrg_cutscene_director_get_choice (b.director, NULL, NULL));
+	g_assert_cmpfloat_with_epsilon (lrg_cutscene_director_get_time (b.director),
+	                                lrg_cutscene_director_get_time (a.director), 1e-4);
+	frames (&b, 5);
+	g_assert_cmpfloat (lrg_cutscene_director_get_time (b.director), >, lrg_cutscene_director_get_time (a.director));
+	game_teardown (&a);
+	game_teardown (&b);
+}
+
+static void
+on_place (LrgCutsceneDirector *director,
+          const gchar         *camera,
+          gdouble              seconds,
+          gdouble              x,
+          gdouble              y,
+          gdouble              z,
+          gpointer             user_data)
+{
+	g_string_append_printf (user_data, "%s:%.2f:%.0f ", camera, seconds, x);
+}
+
+/* Everything of a sub-sequence happens at its time in the whole. */
+static void
+test_subsequence (void)
+{
+	Game                    g;
+	g_autoptr(LrgSequence)  top = lrg_sequence_new ();
+	g_autoptr(LrgCutscene)  inner = make_choice (TRUE);
+	g_autoptr(LrgCutscene)  c = NULL;
+	g_autoptr(GString)      hints = g_string_new (NULL);
+	LrgSequenceTrack       *subs;
+	gdouble                 last = -1.0;
+	guint                   i;
+
+	lrg_sequence_set_length (top, 6.0f);
+	subs = add_track (top, LRG_SEQUENCE_TRACK_SUBSEQUENCE, NULL);
+	{
+		g_autoptr(LrgSequenceSection) s = lrg_sequence_section_new (3.0f, "inner");
+
+		s->duration = 2.0f;
+		lrg_sequence_track_add_section (subs, s);
+	}
+	key_at (lrg_cutscene_get_sequence (inner), "cam-2", 2.0f, 60.0f, 2.0f, 8.0f);
+	lrg_sequence_track_add_audio (add_track (lrg_cutscene_get_sequence (inner), LRG_SEQUENCE_TRACK_AUDIO, "actor-1"),
+	                              0.25f, "voice:hello", 1.0f, 0.4f);
+	c = lrg_cutscene_new (top);
+	lrg_cutscene_add_choice (c, "shoot", NULL, 0.0f, TRUE);
+	lrg_cutscene_add_option (c, "shoot", "go on", NULL, NULL);
+
+	game_setup (&g);
+	lrg_sequence_player_add_sequence (lrg_cutscene_director_get_player (g.director), "inner",
+	                                  lrg_cutscene_get_sequence (inner));
+	g_signal_connect (g.director, "preload-hint", G_CALLBACK (on_place), hints);
+	g_signal_connect (g.director, "lip-sync", G_CALLBACK (on_voice), &last);
+	lrg_cutscene_director_prepare (g.director, c);
+	/* the second camera's keys begin at 40 and are at 50 half way */
+	g_assert_cmpstr (hints->str, ==, "cam-1:3.00:20 cam-2:4.00:50 ");
+	lrg_cutscene_director_play (g.director, c);
+	for (i = 0; i < 100 && lrg_cutscene_director_get_choice (g.director, NULL, NULL) == NULL; i++)
+		frame (&g, 0.2f);
+	/* not beside the question by a part of a frame */
+	g_assert_cmpfloat (lrg_cutscene_director_get_time (g.director), ==, 3.75);
+	g_assert_cmpfloat (last, >, 0.1);
+	g_assert_cmpfloat (last, <, 0.4);
+	/* and its people are cast by their names in it */
+	g_assert_true (lrg_cutscene_director_get_actor (g.director, "player") == g.player);
+	assert_at (g.player, 1.5f, 0.5f, 0.0f);
+	game_teardown (&g);
+}
+
+/* Somebody with a "wave" of their own */
+static LrgSkeleton *
+add_waver (LrgEntity3D *e,
+           gfloat       height)
+{
+	static const gchar *text =
+		"version: 1\nname: waver\nclips:\n  idle: {}\n  wave: {}\n"
+		"layers:\n  - name: base\n    default: idle\n    states:\n      - {name: idle, clip: idle}\n";
+	g_autoptr(LrgSkeleton)       sk = lrg_skeleton_new ();
+	g_autoptr(LrgAnimationClip)  idle = hold_clip ("idle", 0.0f);
+	g_autoptr(LrgAnimationClip)  wave = hold_clip ("wave", height);
+	g_autoptr(GError)            error = NULL;
+	g_autoptr(LrgAnimGraph)      graph = lrg_anim_graph_new_from_data (text, -1, &error);
+	LrgAnimatorComponent3D      *anim;
+
+	g_assert_no_error (error);
+	lrg_anim_graph_set_clip (graph, "idle", idle);
+	lrg_anim_graph_set_clip (graph, "wave", wave);
+	add_bone (sk, "root", 0, -1);
+	add_bone (sk, "arm", 1, 0);
+	anim = add_component (e, lrg_animator_component3d_new_with_graph (graph));
+	lrg_animator_component3d_set_skeleton (anim, sk);
+	return lrg_animator_component3d_get_skeleton (anim);
+}
+
+/* Two people with clips of one name, and then another hero with a third. */
+static void
+test_own_clips (void)
+{
+	Game                    g;
+	g_autoptr(LrgSequence)  seq = lrg_sequence_new ();
+	g_autoptr(LrgCutscene)  c = NULL;
+	LrgSkeleton            *one, *two, *three;
+	const gchar            *who[2] = { "player", "friend" };
+	LrgEntity3D            *other, *third;
+	guint                   i;
+
+	game_setup (&g);
+	other = add_entity (g.world, "friend", 5.0f, 0.0f, 0.0f);
+	third = add_entity (g.world, "stand-in", 6.0f, 0.0f, 0.0f);
+	one = add_waver (g.player, 1.0f);
+	two = add_waver (other, 2.0f);
+	three = add_waver (third, 3.0f);
+	lrg_sequence_set_length (seq, 1.0f);
+	for (i = 0; i < 2; i++)
+		add_cut (add_track (seq, LRG_SEQUENCE_TRACK_ANIMATION, who[i]), 0.0f, "wave", 0.0f);
+	c = lrg_cutscene_new (seq);
+	lrg_cutscene_director_play (g.director, c);
+	frame (&g, DT);
+	g_assert_cmpfloat_with_epsilon (arm_height (one), 1.0f, EPS);
+	g_assert_cmpfloat_with_epsilon (arm_height (two), 2.0f, EPS);
+	lrg_cutscene_director_stop (g.director);
+	lrg_cutscene_director_set_role (g.director, "player", third);
+	lrg_cutscene_director_play (g.director, c);
+	frame (&g, DT);
+	g_assert_cmpfloat_with_epsilon (arm_height (three), 3.0f, EPS);
+	game_teardown (&g);
+}
+
+/* Rigs that work on a point of the world, or go round something, belong to
+ * the anchor like everything else: turned and moved, the picture is the
+ * same picture. */
+static void
+test_rig_anchor (void)
+{
+	const gfloat  place[3] = { 100.0f, 10.0f, -30.0f };
+	LrgCameraShot shot[2];
+	guint         kind, turn, k;
+
+	for (kind = 0; kind < 3; kind++)
+	{
+		gfloat q[4], p[3];
+		const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+
+		for (turn = 0; turn < 2; turn++)
+		{
+			Game                    g;
+			g_autoptr(LrgCutscene)  c = make_scene ();
+			LrgEntity3D            *cam;
+			LrgCameraRig           *rig;
+			const gfloat            origin[3] = { 0.0f, 0.0f, 0.0f };
+
+			game_setup (&g);
+			cam = add_entity (g.world, "cam-1", 0.0f, 0.0f, 0.0f);
+			add_component (cam, lrg_camera_component_new ());
+			if (kind == 0)
+				rig = add_component (cam, lrg_framing_rig_new ());
+			else if (kind == 1)
+				rig = add_component (cam, lrg_orbit_rig_new ());
+			else
+				rig = add_component (cam, lrg_crane_rig_new ());
+			if (kind == 1)
+				g_object_set (rig, "yaw", 30.0f, NULL);
+			if (kind == 2)
+				g_object_set (rig, "arm-yaw", 30.0f, "arm-pitch", 20.0f, NULL);
+			lrg_camera_rig_set_target (rig, kind == 2 ? "player" : NULL, 3.0f, 1.0f, 2.0f);
+			lrg_cutscene_director_play_at (g.director, c, turn == 0 ? origin : place, turn == 0 ? 0.0f : 90.0f);
+			frames (&g, 10);
+			shot_of (&g, &shot[turn]);
+			lrg_cutscene_director_stop (g.director);
+			lrg_camera_rig_get_target_position (rig, p);
+			if (kind != 2)
+				g_assert_cmpfloat (p[0], ==, 3.0f);   /* the game's own again */
+			game_teardown (&g);
+		}
+		lrg_math3d_quat_from_axis_angle (up, (gfloat) G_PI * 0.5f, q);
+		lrg_math3d_quat_rotate_vector (q, shot[0].view.position, p);
+		for (k = 0; k < 3; k++)
+			g_assert_cmpfloat_with_epsilon (p[k] + place[k], shot[1].view.position[k], 2e-3f);
+		lrg_math3d_quat_rotate_vector (q, shot[0].view.target, p);
+		for (k = 0; k < 3; k++)
+			g_assert_cmpfloat_with_epsilon (p[k] + place[k], shot[1].view.target[k], 2e-3f);
+	}
+}
+
+/* Sound is heard from the camera when asked for, and from the game's ears
+ * again afterwards. */
+static void
+test_listener (void)
+{
+	Game                         g;
+	g_autoptr(LrgCutscene)       c = make_scene ();
+	g_autoptr(LrgAudioManager)   manager = g_object_new (LRG_TYPE_AUDIO_MANAGER, NULL);
+	LrgAudioListenerComponent   *ears;
+	gfloat                       p[3], ahead[3];
+
+	game_setup (&g);
+	ears = lrg_audio_listener_component_new ();
+	lrg_audio_listener_component_set_audio_manager (ears, manager);
+	add_component (g.player, ears);
+	lrg_cutscene_director_play (g.director, c);
+	frames (&g, 30);
+	lrg_audio_manager_get_listener (manager, p, NULL, NULL);
+	g_assert_cmpfloat_with_epsilon (p[0], 1.0f, EPS);
+	lrg_cutscene_director_stop (g.director);
+
+	g_object_set (c, "camera-hears", TRUE, NULL);
+	lrg_cutscene_director_play (g.director, c);
+	frames (&g, 30);
+	lrg_audio_manager_get_listener (manager, p, ahead, NULL);
+	g_assert_cmpfloat_with_epsilon (p[0], 20.0f, EPS);
+	g_assert_cmpfloat (ahead[2], <, -0.9f);
+	lrg_cutscene_director_stop (g.director);
+	frame (&g, DT);
+	lrg_audio_manager_get_listener (manager, p, NULL, NULL);
+	g_assert_cmpfloat_with_epsilon (p[0], 1.0f, 0.1f);
+	game_teardown (&g);
+}
+
+/* A setting the game changed itself is not forced back by a save. */
+static void
+test_save_keeps (void)
+{
+	Game                    g;
+	g_autoptr(LrgCutscene)  c = make_scene ();
+	g_autoptr(LrgInputMap)  map = lrg_input_map_new ();
+
+	game_setup (&g);
+	lrg_cutscene_director_add_input (g.director, G_OBJECT (map));
+	lrg_cutscene_director_play (g.director, c);
+	lrg_input_map_set_enabled (map, TRUE);
+	lrg_cutscene_director_begin_save (g.director);
+	lrg_cutscene_director_end_save (g.director);
+	g_assert_true (lrg_input_map_get_enabled (map));
+	game_teardown (&g);
+}
+
+/* ==========================================================================
  * With a window: a car, falling bodies, a player
  * ========================================================================== */
 
@@ -2852,6 +3426,18 @@ main (int   argc,
 	g_test_add_func ("/cutscene/visual-script", test_visual_script);
 	g_test_add_func ("/cutscene/hooks", test_hooks);
 	g_test_add_func ("/cutscene/controllers", test_controllers);
+	g_test_add_func ("/cutscene/replaced", test_replaced);
+	g_test_add_func ("/cutscene/actor-handlers", test_actor_handlers);
+	g_test_add_func ("/cutscene/no-vain-interruption", test_no_vain_interruption);
+	g_test_add_func ("/cutscene/choice-clock", test_choice_clock);
+	g_test_add_func ("/cutscene/choice-replaced", test_choice_replaced);
+	g_test_add_func ("/cutscene/branch-anchor", test_branch_anchor);
+	g_test_add_func ("/cutscene/sync-choice", test_sync_choice);
+	g_test_add_func ("/cutscene/subsequence", test_subsequence);
+	g_test_add_func ("/cutscene/own-clips", test_own_clips);
+	g_test_add_func ("/cutscene/rig-anchor", test_rig_anchor);
+	g_test_add_func ("/cutscene/listener", test_listener);
+	g_test_add_func ("/cutscene/save-keeps", test_save_keeps);
 	g_test_add_func ("/cutscene/gpu", test_gpu);
 	return g_test_run ();
 }

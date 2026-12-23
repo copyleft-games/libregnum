@@ -48,6 +48,7 @@ GObject properties of =LrgCutscene=; in a =.rcutscene= file the same with unders
 | =freeze-tags= | | groups whose AI and navigation stop |
 | =protect-actors=, =protect-tags= | yes, | what =is_protected()= answers for |
 | =clear-tag=, =clear-radius= | , 0 | who is kept out of the area, and how far |
+| =camera-hears= | no | positional sound is heard from the cutscene's camera instead of the game's listener |
 | =preload-lead= | 2 | seconds =preload-hint= comes before a cut |
 
 ** The file
@@ -98,7 +99,7 @@ choices:
 | =preload-hint= | camera, seconds, x, y, z | |
 | =lip-sync= | entity, sound, time | |
 
-Handlers may play, skip, stop or drop the director. Events are emitted after the sequence has moved everything, and those that were passed in one frame all arrive, even if a handler stops the cutscene at the first of them.
+Handlers may play, skip, stop or drop the director; a cutscene started by one is not touched by what is left of the one before. The exception is =resolve-binding=, which is asked in the middle of a start: a =stop()= there takes effect right after it, a =play()= is queued, and the world cannot be changed. Events are emitted after the sequence has moved everything, and those that were passed in one frame all arrive, even if a handler stops the cutscene at the first of them.
 
 The end reasons =FINISHED= and =SKIPPED= mean that every event was emitted; after =STOPPED=, =INTERRUPTED= and =LOST= the later ones were not.
 
@@ -200,7 +201,7 @@ A sequence whose play mode is =loop= or =ping-pong= goes on until it is skipped 
 | =lrg_cutscene_director_begin_save()= | puts everything it holds back for a moment, for a save game |
 | =lrg_cutscene_director_end_save()= | takes everything again |
 | =lrg_cutscene_director_get_sync()= | the running cutscene as plain data |
-| =lrg_cutscene_director_apply_sync()= | follows another machine's cutscene |
+| =lrg_cutscene_director_apply_sync()= | follows another machine's cutscene, if it is registered here |
 
 *** LrgCutsceneComponent
 | Function | |

@@ -92,9 +92,9 @@ roles:
   - {binding: extra, is: none}
 #+end_src
 
-=role:= asks the game (=lrg_cutscene_director_set_role()=; set "vehicle" whenever the player gets into another one), =name:=, =guid:= and =tag:= ask the world, =nearest:TAG= takes the closest one that has no part yet. A part nobody was named for is tried as a role, a GUID, a name and a tag, so a sequence authored in a level plays there unchanged. For anything else connect to =resolve-binding=. A cutscene whose =required= part has nobody does not start.
+=role:= asks the game (=lrg_cutscene_director_set_role()=; set "vehicle" whenever the player gets into another one), =name:=, =guid:= and =tag:= ask the world, =nearest:TAG= takes the closest one that has no part yet. A part nobody was named for is tried as a role, a GUID, a name and a tag, so a sequence authored in a level plays there unchanged. Clips are looked up in the graph or model of whoever plays the part, so two people may each have their own "wave". For anything else connect to =resolve-binding=. A cutscene whose =required= part has nobody does not start.
 
-To play it anywhere, author the sequence round the origin and give it an anchor: =anchor: "role:player"=, or =lrg_cutscene_director_play_at()= with a position and a heading. Everything at the top of the world moves with it; children follow their parents as always.
+To play it anywhere, author the sequence round the origin and give it an anchor: =anchor: "role:player"=, or =lrg_cutscene_director_play_at()= with a position and a heading. Everything at the top of the world moves with it, and so do the points, offsets and arm angles of its camera rigs; children follow their parents as always. A branch that is an =.rseq= stays at the same place, even if the hero it was anchored to has walked on.
 
 ** 4. Taking over and giving back
 :PROPERTIES:
@@ -116,7 +116,7 @@ Things go wrong in a living world, and are handled:
 - An actor leaves the world: it is made whole at once, and the cutscene goes on without it, or ends if it was =required=.
 - An actor dies: call =lrg_cutscene_director_release_actor()= before starting its ragdoll. To keep that from happening, ask =lrg_cutscene_director_is_protected()= in your damage code; it is true for actors and for =protect-tags=.
 - The level changes: =lrg_cutscene_director_set_world()=, or simply dropping the world, ends the cutscene.
-- Another one starts: a higher =priority= takes over from the picture there is; the same or a lower one waits in the queue, or is refused with =queue: false=.
+- Another one starts: a higher =priority= takes over from the picture there is (unless a part it needs has nobody: then nothing is interrupted); the same or a lower one waits in the queue, or is refused with =queue: false=.
 
 =freeze-tags= stops the AI of groups that are not in it; =clear-tag= and =clear-radius= send bystanders away.
 
@@ -131,7 +131,7 @@ lrg_cutscene_director_set_mixer (director, mixer);
 lrg_cutscene_director_set_accessibility (director, settings);         /* subtitle size ... */
 #+end_src
 
-Inputs are switched off and HUD widgets hidden while it plays. A game that reads the devices itself asks =lrg_cutscene_director_is_input_blocked()= and =lrg_cutscene_director_is_hud_hidden()=. =letterbox=, =fade-in=, =fade-out=, =duck-buses= with =duck-gain=, and =time-scale= (the world's speed; the cutscene stays in real time) are settings of the cutscene.
+Inputs are switched off and HUD widgets hidden while it plays. A game that reads the devices itself asks =lrg_cutscene_director_is_input_blocked()= and =lrg_cutscene_director_is_hud_hidden()=. =letterbox=, =fade-in=, =fade-out=, =duck-buses= with =duck-gain=, and =time-scale= (the world's speed; the cutscene stays in real time) are settings of the cutscene. =camera-hears= puts the ears at the cutscene's camera, in worlds with an =LrgAudioListenerComponent=.
 
 Everything else is an *event* on an event track, so it is authored in the sequencer next to the pictures:
 
@@ -210,7 +210,7 @@ lrg_cutscene_director_end_save (director);
 
 Loading the director's part starts the cutscene where it was, provided its name is registered or is a path that still exists. Leave the director out, and the game continues as if it had been stopped.
 
-For other machines =lrg_cutscene_director_get_sync()= gives the same state as a =GVariant=: name, time, place, open choice and who plays (so that "nearest" is the same guard everywhere). Send it however your game sends things, and hand it to =lrg_cutscene_director_apply_sync()= with its age. It starts the cutscene or puts the clock right; the library sends nothing by itself.
+For other machines =lrg_cutscene_director_get_sync()= gives the same state as a =GVariant=: name, time, place, open choice and who plays (so that "nearest" is the same guard everywhere). Send it however your game sends things, and hand it to =lrg_cutscene_director_apply_sync()= with its age. It starts the cutscene or puts the clock right, and never runs ahead of a question that is still open there; the library sends nothing by itself. Both sides must have registered the cutscene (=lrg_cutscene_director_register()=): a name that arrives is never opened as a file. The =.rseq= branches of a registered cutscene are known by the word of their option.
 
 ** 9. The same as the film
 :PROPERTIES:
@@ -222,8 +222,8 @@ The director and [[file:../modules/cinematic/index.org][LrgCinematicRenderer]] e
 :PROPERTIES:
 :CUSTOM_ID: cutscenes-limits
 :END:
-- The listener of positional sound stays where the game has it; it does not follow the cutscene's camera.
-- A rig that works on a point of the world (no target) is not moved by an anchor.
+- A dolly rig whose track is an entity of the level is not moved by an anchor; the track belongs to the level.
+- Preload hints load no models, textures or levels; they tell the game where to look.
 - Depth of field, motion blur and exposure need a renderer that reads the shot.
 - With =time-scale= physics bodies slow down; sounds do not.
 - An =LrgCharacterController= is the game's to stop: ask =is_input_blocked()= or use =actor-taken=.

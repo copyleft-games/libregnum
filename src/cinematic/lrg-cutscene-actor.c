@@ -42,6 +42,7 @@ typedef struct
 	GValue      old;
 	GValue      set;       /* unset for an animated property */
 	gboolean    watched;
+	gboolean    swapped;   /* put back by _lrg_loans_swap() */
 } Loan;
 
 struct _LrgLoans
@@ -228,10 +229,11 @@ _lrg_loans_swap (LrgLoans *self)
 
 		if (l->watched)
 			continue;
-		if (!self->swapped)
-			g_object_set_property (l->object, l->pspec->name, &l->set);
-		else if (loan_untouched (l))
-			g_object_set_property (l->object, l->pspec->name, &l->old);
+		/* What the game had changed is the game's, before and after */
+		if (self->swapped)
+			l->swapped = loan_untouched (l);
+		if (l->swapped)
+			g_object_set_property (l->object, l->pspec->name, self->swapped ? &l->old : &l->set);
 	}
 }
 
@@ -505,6 +507,7 @@ _lrg_cutscene_actor_release (LrgCutsceneActor *self,
 		LrgCameraComponent *camera =
 			(LrgCameraComponent *) lrg_entity3d_get_component (self->entity, LRG_TYPE_CAMERA_COMPONENT);
 
+		_lrg_camera_rig_set_anchor (self->entity, NULL, NULL);
 		_lrg_camera_rig_set_authored (self->entity, self->authored);
 		if (camera != NULL)
 			lrg_camera_component_sync (camera);

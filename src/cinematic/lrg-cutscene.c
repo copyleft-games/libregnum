@@ -168,7 +168,8 @@ static const Def defs[] = {
 	{ "duck-time", "Seconds the ducking takes", KIND_FLOAT, AT (duck_time), 0, 60, 0.3f },
 	{ "clear-radius", "Radius kept free of clear-tag entities, 0 for none", KIND_FLOAT, AT (clear_radius),
 	  0, 10000, 0 },
-	{ "preload-lead", "Seconds a cut is announced before it comes", KIND_FLOAT, AT (preload_lead), 0, 600, 2 }
+	{ "preload-lead", "Seconds a cut is announced before it comes", KIND_FLOAT, AT (preload_lead), 0, 600, 2 },
+	{ "camera-hears", "Positional sound is heard from the cutscene's camera", KIND_BOOL, AT (camera_hears), 0, 0, FALSE }
 };
 
 #define PROP_SEQUENCE (G_N_ELEMENTS (defs) + 1)
@@ -535,17 +536,21 @@ lrg_cutscene_add_choice (LrgCutscene *self,
 	g_return_if_fail (LRG_IS_CUTSCENE (self));
 	g_return_if_fail (id != NULL);
 
+	/* One that is there is changed in place: a director may have it open */
 	c = _lrg_cutscene_get_choice (self, id);
-	if (c != NULL)
-		g_ptr_array_remove (self->choices, c);
-	c = g_new0 (LrgCutsceneChoice, 1);
-	c->id = g_strdup (id);
+	if (c == NULL)
+	{
+		c = g_new0 (LrgCutsceneChoice, 1);
+		c->id = g_strdup (id);
+		c->options = g_ptr_array_new_with_free_func (option_free);
+		g_ptr_array_add (self->choices, c);
+	}
+	g_ptr_array_set_size (c->options, 0);
+	g_free (c->prompt);
 	c->prompt = g_strdup (prompt);
 	c->seconds = (isfinite (seconds) && seconds > 0.0f) ? seconds : 0.0f;
 	c->hold = !!hold;
 	c->fallback = -1;
-	c->options = g_ptr_array_new_with_free_func (option_free);
-	g_ptr_array_add (self->choices, c);
 }
 
 gint
@@ -624,6 +629,25 @@ _lrg_cutscene_get_choice (LrgCutscene *self,
 			return c;
 	}
 	return NULL;
+}
+
+gboolean
+_lrg_cutscene_has_target (LrgCutscene *self,
+                          const gchar *target)
+{
+	guint i, j;
+
+	for (i = 0; i < self->choices->len; i++)
+	{
+		const LrgCutsceneChoice *c = g_ptr_array_index (self->choices, i);
+
+		for (j = 0; j < c->options->len; j++)
+		{
+			if (g_strcmp0 (((LrgCutsceneOption *) g_ptr_array_index (c->options, j))->target, target) == 0)
+				return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 gchar *
@@ -882,7 +906,7 @@ lrg_cutscene_new_from_data (const gchar  *data,
 			continue;
 		lrg_cutscene_add_choice (self, id, scalar (m, "prompt"), read_float (scalar (m, "seconds"), 0.0f),
 		                         read_bool (scalar (m, "hold"), TRUE));
-		lrg_cutscene_set_choice_default (self, id, (gint) read_float (scalar (m, "default"), -1.0f));
+		lrg_cutscene_set_choice_default (self, id, (gint) CLAMP (read_float (scalar (m, "default"), -1.0f), -1.0f, 1e6f));
 		options = sequence_of (yaml_mapping_get_member (m, "options"));
 		for (j = 0; options != NULL && j < yaml_sequence_get_length (options); j++)
 		{

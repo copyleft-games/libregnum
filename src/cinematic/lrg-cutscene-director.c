@@ -22,8 +22,9 @@
  * how far to move, so the frame rate does not matter.  Where the sequence
  * waits for a choice the step is split, for the same reason.
  *
- * Handlers may do anything: events are collected while the player moves and
- * emitted when everything is consistent again.
+ * Handlers may do anything: events and the news of actors are collected and
+ * emitted when everything is consistent again.  The one question asked in
+ * the middle, "resolve-binding", locks the director (self->setting).
  */
 
 #include "config.h"
@@ -33,6 +34,7 @@
 
 #include "lrg-cutscene-director.h"
 #include "lrg-camera-rig.h"
+#include "lrg-camera-rig-private.h"
 #include "lrg-cutscene-actor-private.h"
 #include "lrg-cutscene-private.h"
 #include "lrg-physical-camera.h"
@@ -44,6 +46,7 @@
 #include "../save/lrg-saveable.h"
 #include "../text/lrg-font-manager.h"
 #include "../world3d/components/lrg-ai-component.h"
+#include "../world3d/components/lrg-audio-listener-component.h"
 #include "../world3d/components/lrg-audio-source-component.h"
 #include "../world3d/components/lrg-camera-component.h"
 #include "../world3d/lrg-world3d-camera-private.h"
@@ -63,6 +66,7 @@ typedef struct
 	gboolean     anchored;
 	gfloat       position[3];
 	gfloat       rotation[4];
+	gboolean     keep_anchor;   /* a branch of the same cutscene */
 } Pending;
 
 typedef struct
@@ -70,7 +74,16 @@ typedef struct
 	gchar  *name;
 	gchar  *payload;
 	gfloat  time;
+	guint   serial;    /* of the sequence it came from */
+	gboolean jumped;   /* passed by a skip */
 } Event;
+
+/* An actor was taken or released, and nobody was told yet */
+typedef struct
+{
+	LrgEntity3D *entity;
+	gboolean     taken;
+} Notice;
 
 typedef struct
 {
@@ -142,7 +155,13 @@ struct _LrgCutsceneDirector
 	GPtrArray                 *events;      /* Event*, not emitted yet */
 	gboolean                   in_update;
 	gboolean                   dispatching;
-	gboolean                   jumping;     /* the events come from a skip */
+	gboolean                   jumping;     /* the event comes from a skip */
+	guint                      serial;      /* counts starts, branches too */
+	GPtrArray                 *notices;     /* Notice* */
+	gboolean                   setting;     /* half way through a change */
+	gboolean                   want_stop;
+	gboolean                   leaving;     /* the world: nothing starts */
+	gboolean                   shared;      /* others know it by its name */
 	gboolean                   want_skip;
 	gboolean                   lost;        /* a required actor left */
 	gboolean                   saving;
@@ -171,6 +190,7 @@ struct _LrgCutsceneDirector
 	gchar                     *view;        /* what shot shows */
 	LrgCameraShot              from_shot;
 	gboolean                   from_fixed;  /* from from_shot, not the game */
+	gboolean                   hears;       /* the ears are at the camera */
 	gboolean                   follows;     /* one ended in this frame */
 	gchar                     *last_view;   /* and what it showed */
 	gboolean                   last_cut[2]; /* cut and cut_next before */
@@ -191,6 +211,7 @@ struct _LrgCutsceneDirector
 
 	/* Choices */
 	LrgCutsceneChoice         *choice;      /* owned by cutscene */
+	gboolean                   choice_timed;
 	gfloat                     choice_left;
 
 	/* The screen */
@@ -341,6 +362,13 @@ event_free (gpointer data)
 }
 
 static void
+notice_free (gpointer data)
+{
+	g_object_unref (((Notice *) data)->entity);
+	g_free (data);
+}
+
+static void
 hint_clear (gpointer data)
 {
 	g_free (((Hint *) data)->camera);
@@ -425,6 +453,26 @@ find_actor (LrgCutsceneDirector *self,
 
 		if (a->entity == entity)
 			return a;
+	}
+	return NULL;
+}
+
+/* What @cutscene is registered as, its own name first, or NULL. */
+static const gchar *
+registered_name (LrgCutsceneDirector *self,
+                 LrgCutscene         *cutscene)
+{
+	const gchar    *name = lrg_cutscene_get_name (cutscene);
+	GHashTableIter  iter;
+	gpointer        key, value;
+
+	if (name != NULL && g_hash_table_lookup (self->registry, name) == cutscene)
+		return name;
+	g_hash_table_iter_init (&iter, self->registry);
+	while (g_hash_table_iter_next (&iter, &key, &value))
+	{
+		if (value == cutscene)
+			return key;
 	}
 	return NULL;
 }
@@ -597,6 +645,33 @@ refresh (LrgCutsceneDirector *self)
 	}
 }
 
+/* The ears are at the camera, in worlds that have ears.  Their component
+ * has written its own place just before, and does so again in the first
+ * frame we leave alone. */
+static void
+move_listener (LrgCutsceneDirector *self)
+{
+	static const gfloat        rest[3] = { 0.0f, 0.0f, 0.0f };
+	LrgEntity3D               *ears = lrg_world3d_get_audio_listener (self->world);
+	LrgAudioListenerComponent *listener;
+	LrgAudioManager           *manager;
+	gfloat                     ahead[3];
+	guint                      i;
+
+	if (ears == NULL || !self->hears || !self->have_shot)
+		return;
+	listener = (LrgAudioListenerComponent *) lrg_entity3d_get_component (ears, LRG_TYPE_AUDIO_LISTENER_COMPONENT);
+	if (listener == NULL || !lrg_component_get_enabled (LRG_COMPONENT (listener)))
+		return;
+	manager = lrg_audio_listener_component_get_audio_manager (listener);
+	if (manager == NULL)
+		manager = lrg_audio_manager_get_default ();
+	for (i = 0; i < 3; i++)
+		ahead[i] = self->shot.view.target[i] - self->shot.view.position[i];
+	lrg_audio_manager_set_listener (manager, self->shot.view.position, ahead, self->shot.view.up);
+	lrg_audio_manager_set_listener_velocity (manager, rest);
+}
+
 static void
 run_rigs (LrgCutsceneDirector *self,
           gfloat               delta)
@@ -662,6 +737,7 @@ on_late_updated (LrgWorld3D *world,
 				run_rigs (self, rest);
 		}
 		refresh (self);
+		move_listener (self);
 		self->in_update = outer;
 	}
 	self->follows = FALSE;
@@ -1067,7 +1143,7 @@ find_query (LrgCutsceneDirector *self,
 static void
 add_part (GArray      *parts,
           LrgCutscene *cutscene,
-          LrgSequence *sequence,
+          GPtrArray   *sequences,
           const gchar *binding,
           guint        use)
 {
@@ -1088,7 +1164,9 @@ add_part (GArray      *parts,
 	}
 	memset (&part, 0, sizeof part);
 	part.binding = binding;
-	part.display = lrg_sequence_get_binding_name (sequence, binding);
+	/* Sub-sequences name their own parts */
+	for (i = 0; i < sequences->len && part.display == NULL; i++)
+		part.display = lrg_sequence_get_binding_name (g_ptr_array_index (sequences, i), binding);
 	part.role = _lrg_cutscene_get_role (cutscene, binding, part.display);
 	part.use = use;
 	g_array_append_val (parts, part);
@@ -1129,7 +1207,7 @@ make_camera (const gchar *binding,
 static void
 list_parts (GArray      *parts,
             LrgCutscene *cutscene,
-            LrgSequence *sequence,
+            GPtrArray   *sequences,
             GPtrArray   *tracks)
 {
 	guint i, j;
@@ -1142,21 +1220,21 @@ list_parts (GArray      *parts,
 		switch (lrg_sequence_track_get_kind (t))
 		{
 		case LRG_SEQUENCE_TRACK_TRANSFORM:
-			add_part (parts, cutscene, sequence, binding,
+			add_part (parts, cutscene, sequences, binding,
 			          lrg_sequence_track_get_bone (t) != NULL ? ACTOR_POSED : ACTOR_MOVED);
 			break;
 		case LRG_SEQUENCE_TRACK_ANIMATION:
-			add_part (parts, cutscene, sequence, binding, ACTOR_POSED);
+			add_part (parts, cutscene, sequences, binding, ACTOR_POSED);
 			break;
 		case LRG_SEQUENCE_TRACK_PROPERTY:
-			add_part (parts, cutscene, sequence, binding, ACTOR_ANIMATED);
+			add_part (parts, cutscene, sequences, binding, ACTOR_ANIMATED);
 			break;
 		case LRG_SEQUENCE_TRACK_CAMERA_CUT:
 			for (j = 0; j < lrg_sequence_track_get_n_sections (t); j++)
-				add_part (parts, cutscene, sequence, lrg_sequence_track_get_section (t, j)->name, ACTOR_CAMERA);
+				add_part (parts, cutscene, sequences, lrg_sequence_track_get_section (t, j)->name, ACTOR_CAMERA);
 			break;
 		case LRG_SEQUENCE_TRACK_AUDIO:
-			add_part (parts, cutscene, sequence, binding, 0);
+			add_part (parts, cutscene, sequences, binding, 0);
 			break;
 		case LRG_SEQUENCE_TRACK_EVENT:
 		case LRG_SEQUENCE_TRACK_SUBSEQUENCE:
@@ -1195,7 +1273,7 @@ find_default (LrgCutsceneDirector *self,
 static GArray *
 find_cast (LrgCutsceneDirector *self,
            LrgCutscene         *cutscene,
-           LrgSequence         *sequence,
+           GPtrArray           *sequences,
            GPtrArray           *tracks,
            GVariant            *given)
 {
@@ -1203,7 +1281,7 @@ find_cast (LrgCutsceneDirector *self,
 	guint   i;
 
 	g_array_set_clear_func (parts, part_clear);
-	list_parts (parts, cutscene, sequence, tracks);
+	list_parts (parts, cutscene, sequences, tracks);
 	for (i = 0; i < parts->len; i++)
 	{
 		Part        *part = &g_array_index (parts, Part, i);
@@ -1299,6 +1377,8 @@ take_camera (LrgCutsceneDirector *self,
 	}
 	if (lens != NULL)
 		_lrg_loans_float (actor->loans, lens, "aspect", aspect);
+	_lrg_camera_rig_set_anchor (actor->entity, self->anchored ? self->anchor_position : NULL,
+	                            self->anchored ? self->anchor_rotation : NULL);
 	point_rigs (actor, parts);
 }
 
@@ -1333,10 +1413,12 @@ watch_properties (LrgCutsceneActor *actor,
 	}
 }
 
-/* Makes the clip @name known to the player, from the actor's own ones. */
+/* Makes the clip @name known to the player, from the actor's own ones.  One
+ * the game registered itself goes first. */
 static void
 find_clip (LrgCutsceneDirector *self,
            LrgCutsceneActor    *actor,
+           const gchar         *binding,
            const gchar         *name)
 {
 	LrgAnimGraph     *graph;
@@ -1348,7 +1430,7 @@ find_clip (LrgCutsceneDirector *self,
 	graph = (actor->animator != NULL) ? lrg_animator_component3d_get_graph (actor->animator) : NULL;
 	if (graph != NULL && lrg_anim_graph_get_clip (graph, name) != NULL)
 	{
-		lrg_sequence_player_add_clip (self->player, lrg_anim_graph_get_clip (graph, name));
+		_lrg_sequence_player_set_own_clip (self->player, binding, name, lrg_anim_graph_get_clip (graph, name));
 		return;
 	}
 	if (actor->model == NULL)
@@ -1361,7 +1443,7 @@ find_clip (LrgCutsceneDirector *self,
 		g_autoptr(LrgAnimationClip) clip = lrg_animation_clip_new (name);
 
 		lrg_animation_clip_set_duration (clip, (gfloat) lrg_model_animator_get_clip_duration (models, index));
-		lrg_sequence_player_add_clip (self->player, clip);
+		_lrg_sequence_player_set_own_clip (self->player, binding, name, clip);
 	}
 }
 
@@ -1384,8 +1466,35 @@ bind_animation (LrgCutsceneDirector *self,
 		    g_strcmp0 (lrg_sequence_track_get_binding (t), binding) != 0)
 			continue;
 		for (j = 0; j < lrg_sequence_track_get_n_sections (t); j++)
-			find_clip (self, actor, lrg_sequence_track_get_section (t, j)->name);
+			find_clip (self, actor, binding, lrg_sequence_track_get_section (t, j)->name);
 	}
+}
+
+/* To be told by emit_notices(). */
+static void
+note_actor (LrgCutsceneDirector *self,
+            LrgEntity3D         *entity,
+            gboolean             taken)
+{
+	Notice *n = g_new0 (Notice, 1);
+
+	n->entity = g_object_ref (entity);
+	n->taken = taken;
+	g_ptr_array_add (self->notices, n);
+}
+
+static void
+emit_notices (LrgCutsceneDirector *self)
+{
+	g_object_ref (self);
+	while (self->notices->len > 0)
+	{
+		Notice *n = g_ptr_array_steal_index (self->notices, 0);
+
+		g_signal_emit (self, signals[n->taken ? SIGNAL_ACTOR_TAKEN : SIGNAL_ACTOR_RELEASED], 0, n->entity);
+		notice_free (n);
+	}
+	g_object_unref (self);
 }
 
 static void
@@ -1401,7 +1510,7 @@ release_actor (LrgCutsceneDirector *self,
 	after = _lrg_cutscene_actor_release (actor, in_world, velocity, self->s != NULL ? self->s->pose_blend_out : 0.0f);
 	if (after != NULL)
 		g_ptr_array_add (self->after, after);
-	g_signal_emit (self, signals[SIGNAL_ACTOR_RELEASED], 0, actor->entity);
+	note_actor (self, actor->entity, FALSE);
 	if (actor->spawned && in_world && self->world != NULL)
 		lrg_world3d_remove_entity (self->world, actor->entity);
 }
@@ -1420,6 +1529,7 @@ unbind_all (LrgCutsceneDirector *self)
 		lrg_sequence_player_set_binding_enabled (self->player, b, TRUE);
 		lrg_sequence_player_bind_skeleton (self->player, b, NULL);
 	}
+	_lrg_sequence_player_clear_own_clips (self->player);
 	g_ptr_array_set_size (self->bound, 0);
 	g_ptr_array_set_size (self->let_go, 0);
 }
@@ -1469,6 +1579,8 @@ on_player_event (LrgSequencePlayer *player,
 	e->name = g_strdup (name);
 	e->payload = g_strdup (payload);
 	e->time = time;
+	e->serial = self->serial;
+	e->jumped = self->jumping;
 	g_ptr_array_add (self->events, e);
 }
 
@@ -1480,12 +1592,14 @@ on_player_audio (LrgSequencePlayer *player,
                  gfloat             volume,
                  gpointer           user_data)
 {
-	LrgCutsceneDirector *self = LRG_CUTSCENE_DIRECTOR (user_data);
-	LrgComponent        *source;
-	Voice               *v;
-	guint                i;
+	LrgCutsceneDirector  *self = LRG_CUTSCENE_DIRECTOR (user_data);
+	g_autoptr(GPtrArray)  cues = NULL;
+	LrgComponent         *source;
+	Voice                *v;
+	guint                 i;
 
 	(void) player;
+	(void) track;
 	(void) volume;
 	if (entity == NULL)
 		return;
@@ -1495,10 +1609,11 @@ on_player_audio (LrgSequencePlayer *player,
 	v->source = (source != NULL) ? g_object_ref (LRG_AUDIO_SOURCE_COMPONENT (source)) : NULL;
 	v->sound = g_strdup (sound);
 	v->start = self->clock;
-	/* The section it is, for its start and length */
-	for (i = 0; i < lrg_sequence_track_get_n_sections (track); i++)
+	/* The section it is, for its start and length in our time */
+	cues = _lrg_sequence_player_list_cues (self->player, LRG_SEQUENCE_TRACK_AUDIO);
+	for (i = 0; i < cues->len; i++)
 	{
-		const LrgSequenceSection *s = lrg_sequence_track_get_section (track, i);
+		const LrgSequenceSection *s = g_ptr_array_index (cues, i);
 
 		if (g_strcmp0 (s->name, sound) == 0 && (gdouble) s->start <= self->clock + 1e-3)
 		{
@@ -1632,8 +1747,10 @@ open_choice (LrgCutsceneDirector *self,
 	}
 	if (self->jumping && !c->hold)
 		return;   /* a reaction nobody can be asked for any more */
+	self->jumping = FALSE;   /* what a handler starts is no part of it */
 	self->choice = c;
-	self->choice_left = (c->seconds > 0.0f) ? c->seconds : -1.0f;
+	self->choice_timed = c->seconds > 0.0f;
+	self->choice_left = self->choice_timed ? c->seconds : -1.0f;
 	g_signal_emit (self, signals[SIGNAL_CHOICE_OPENED], 0, c->id);
 }
 
@@ -1704,9 +1821,7 @@ obey (LrgCutsceneDirector *self,
 static void
 dispatch (LrgCutsceneDirector *self)
 {
-	const guint id = self->id;
-
-	if (self->dispatching)
+	if (self->dispatching || self->setting)
 		return;
 	self->dispatching = TRUE;
 	while (self->events->len > 0)
@@ -1715,8 +1830,12 @@ dispatch (LrgCutsceneDirector *self)
 
 		if (g_str_has_prefix (e->name, LRG_CUTSCENE_EVENT_PREFIX))
 		{
-			if (is_playing (self) && self->id == id)
+			if (is_playing (self) && self->serial == e->serial)
+			{
+				self->jumping = e->jumped;
 				obey (self, e->name + strlen (LRG_CUTSCENE_EVENT_PREFIX), e->payload);
+				self->jumping = FALSE;
+			}
 		}
 		else
 			g_signal_emit (self, signals[SIGNAL_EVENT], g_quark_from_string (e->name), e->name, e->payload,
@@ -1748,34 +1867,16 @@ blend_actors (LrgCutsceneDirector *self)
 /* Where the keys of @camera put it at @time; FALSE when they do not say. */
 static gboolean
 keyed_position (LrgCutsceneDirector *self,
-                GPtrArray           *tracks,
+                LrgSequencePlayer   *player,
                 const gchar         *camera,
                 gfloat               time,
                 gfloat              *out)
 {
-	gboolean keyed = FALSE;
-	guint    i, k;
+	guint k;
 
-	for (i = 0; i < tracks->len && !keyed; i++)
-	{
-		LrgSequenceTrack *t = g_ptr_array_index (tracks, i);
-
-		if (lrg_sequence_track_get_kind (t) != LRG_SEQUENCE_TRACK_TRANSFORM ||
-		    lrg_sequence_track_get_bone (t) != NULL ||
-		    g_strcmp0 (lrg_sequence_track_get_binding (t), camera) != 0)
-			continue;
-		memset (out, 0, 3 * sizeof (gfloat));
-		for (k = 0; k < 3; k++)
-		{
-			LrgSequenceCurve *c = lrg_sequence_track_get_channel_curve (t, (LrgSequenceTransformChannel) k);
-
-			if (c == NULL || lrg_sequence_curve_get_n_keys (c) == 0)
-				continue;
-			out[k] = lrg_sequence_curve_evaluate (c, time);
-			keyed = TRUE;
-		}
-	}
-	if (keyed && self->anchored)
+	if (!_lrg_sequence_player_sample_place (player, camera, time, out))
+		return FALSE;
+	if (self->anchored)
 	{
 		gfloat p[3];
 
@@ -1783,14 +1884,13 @@ keyed_position (LrgCutsceneDirector *self,
 		for (k = 0; k < 3; k++)
 			out[k] = p[k] + self->anchor_position[k];
 	}
-	return keyed;
+	return TRUE;
 }
 
 /* Where each shot is, as far as can be told before it comes. */
 static void
 find_hints (LrgCutsceneDirector *self,
             LrgSequencePlayer   *player,
-            GPtrArray           *tracks,
             GArray              *out)
 {
 	g_autoptr(GPtrArray) cuts = lrg_sequence_player_get_camera_cuts (player);
@@ -1808,7 +1908,7 @@ find_hints (LrgCutsceneDirector *self,
 		hint.camera = g_strdup (cut->name);
 		/* One that rides on something: where that is now */
 		if ((parent != NULL && self->world != NULL && parent != lrg_world3d_get_root (self->world)) ||
-		    !keyed_position (self, tracks, cut->name, cut->start, hint.position))
+		    !keyed_position (self, player, cut->name, cut->start, hint.position))
 		{
 			if (e != NULL)
 				lrg_entity3d_get_world_position (e, hint.position);
@@ -1847,31 +1947,24 @@ emit_hints (LrgCutsceneDirector *self)
 
 /* Times at which the clock stops for an answer. */
 static void
-find_holds (LrgCutsceneDirector *self,
-            GPtrArray           *tracks)
+find_holds (LrgCutsceneDirector *self)
 {
-	guint i, j;
+	g_autoptr(GPtrArray) cues = _lrg_sequence_player_list_cues (self->player, LRG_SEQUENCE_TRACK_EVENT);
+	guint                i;
 
 	g_array_set_size (self->holds, 0);
-	for (i = 0; i < tracks->len; i++)
+	for (i = 0; i < cues->len; i++)
 	{
-		LrgSequenceTrack *t = g_ptr_array_index (tracks, i);
+		const LrgSequenceSection *s = g_ptr_array_index (cues, i);
+		g_auto(GStrv)             w = NULL;
+		LrgCutsceneChoice        *c;
 
-		if (lrg_sequence_track_get_kind (t) != LRG_SEQUENCE_TRACK_EVENT)
+		if (g_strcmp0 (s->name, LRG_CUTSCENE_EVENT_PREFIX "choice") != 0)
 			continue;
-		for (j = 0; j < lrg_sequence_track_get_n_sections (t); j++)
-		{
-			const LrgSequenceSection *s = lrg_sequence_track_get_section (t, j);
-			g_autofree gchar         *id = NULL;
-			LrgCutsceneChoice        *c;
-
-			if (g_strcmp0 (s->name, LRG_CUTSCENE_EVENT_PREFIX "choice") != 0 || s->payload == NULL)
-				continue;
-			id = g_strstrip (g_strdup (s->payload));
-			c = _lrg_cutscene_get_choice (self->cutscene, id);
-			if (c != NULL && c->hold && c->options->len > 0)
-				g_array_append_val (self->holds, s->start);
-		}
+		w = words_of (s->payload, 1);   /* as obey() reads it */
+		c = _lrg_cutscene_get_choice (self->cutscene, w[0]);
+		if (c != NULL && c->hold && c->options->len > 0)
+			g_array_append_val (self->holds, s->start);
 	}
 }
 
@@ -1945,6 +2038,8 @@ find_anchor (LrgCutsceneDirector *self,
 	LrgEntity3D               *e;
 	gfloat                     q[4], d[3];
 
+	if (what->keep_anchor)
+		return;
 	self->anchored = what->anchored;
 	if (what->anchored)
 	{
@@ -1984,6 +2079,12 @@ hire (LrgCutsceneDirector *self,
 		LrgCutsceneActor *a;
 
 		g_ptr_array_add (self->bound, g_strdup (p->binding));
+		/* A handler of "resolve-binding" may have removed it again */
+		if (p->entity != NULL && !p->spawned && lrg_entity3d_get_world (p->entity) != self->world)
+		{
+			g_clear_object (&p->entity);
+			self->lost |= p->role->required;
+		}
 		if (p->entity == NULL)
 		{
 			lrg_sequence_player_set_binding_enabled (self->player, p->binding, FALSE);
@@ -2051,7 +2152,7 @@ take_actors (LrgCutsceneDirector *self,
 
 		_lrg_cutscene_actor_take (a, self->controllers);
 		if (is_new)
-			g_signal_emit (self, signals[SIGNAL_ACTOR_TAKEN], 0, a->entity);
+			note_actor (self, a->entity, TRUE);
 	}
 	for (i = 0; i < parts->len; i++)
 	{
@@ -2114,30 +2215,36 @@ start (LrgCutsceneDirector *self,
        gboolean             branch)
 {
 	LrgSequence            *sequence = (self->world != NULL) ? lrg_cutscene_get_sequence (what->cutscene) : NULL;
+	g_autoptr(LrgWorld3D)   world = NULL;
+	g_autoptr(GPtrArray)    sequences = NULL;
 	g_autoptr(GPtrArray)    tracks = NULL;
 	g_autoptr(GArray)       parts = NULL;
 	g_autoptr(GPtrArray)    old = NULL;
 	gboolean                walk;
-	guint                   i;
+	guint                   i, serial;
 
-	if (sequence == NULL)
+	if (sequence == NULL || self->leaving)
 		return FALSE;
+	world = g_object_ref (self->world);
 
 	/* --- Can it play? --------------------------------------------------- */
+	self->setting = TRUE;
+	self->want_stop = FALSE;
 	if (!branch || _lrg_cutscene_get_settings (what->cutscene)->anchor != NULL)
 		find_anchor (self, what);
 	unbind_all (self);
 	lrg_sequence_player_stop (self->player);
 	lrg_sequence_player_set_sequence (self->player, sequence);
 	tracks = _lrg_sequence_player_list_tracks (self->player);
-	parts = find_cast (self, what->cutscene, sequence, tracks, cast);
+	sequences = _lrg_sequence_player_list_sequences (self->player);
+	parts = find_cast (self, what->cutscene, sequences, tracks, cast);
 	if (parts == NULL)
 	{
+		/* A branch ends the old one, too: it must not move anybody now */
+		lrg_sequence_player_set_sequence (self->player, NULL);
 		if (!branch)
-		{
-			lrg_sequence_player_set_sequence (self->player, NULL);
 			self->anchored = FALSE;
-		}
+		self->setting = FALSE;
 		return FALSE;
 	}
 
@@ -2163,12 +2270,15 @@ start (LrgCutsceneDirector *self,
 			refresh (self);
 		}
 		self->id = what->id;
+		self->shared = registered_name (self, what->cutscene) != NULL;
 	}
 
 	/* --- The performance ------------------------------------------------- */
 	g_set_object (&self->cutscene, what->cutscene);
 	self->s = _lrg_cutscene_get_settings (self->cutscene);
 	self->state = LRG_CUTSCENE_STATE_PLAYING;
+	self->serial++;
+	self->hears = self->s->camera_hears;
 	self->clock = time;
 	self->gathered = 0.0f;
 	self->paused = FALSE;
@@ -2181,7 +2291,7 @@ start (LrgCutsceneDirector *self,
 	self->control_weight = 0.0f;
 	lrg_sequence_player_set_anchor (self->player, self->anchored ? self->anchor_position : NULL,
 	                                self->anchored ? self->anchor_rotation : NULL);
-	find_holds (self, tracks);
+	find_holds (self);
 
 	/* --- The actors ------------------------------------------------------ */
 	old = self->actors;
@@ -2194,7 +2304,7 @@ start (LrgCutsceneDirector *self,
 	/* --- The stage ------------------------------------------------------- */
 	g_array_set_size (self->hints, 0);
 	self->next_hint = 0;
-	find_hints (self, self->player, tracks, self->hints);
+	find_hints (self, self->player, self->hints);
 	freeze_groups (self);
 	if (self->scaled || self->s->time_scale != 1.0f)
 		set_time_scale (self, self->s->time_scale);
@@ -2233,9 +2343,18 @@ start (LrgCutsceneDirector *self,
 	self->world_time = lrg_world3d_get_time (self->world);
 	self->pending = 0.0f;
 	refresh (self);
+	self->setting = FALSE;
+
+	/* --- Everybody may know, and do as they like ------------------------- */
+	serial = self->serial;
 	if (!branch)
 		g_signal_emit (self, signals[SIGNAL_STARTED], 0, self->cutscene, self->id);
-	emit_hints (self);
+	emit_notices (self);
+	if (self->want_stop && self->serial == serial)
+		finish (self, LRG_CUTSCENE_END_STOPPED);
+	self->want_stop = FALSE;
+	if (self->serial == serial)
+		emit_hints (self);
 	dispatch (self);
 	return TRUE;
 }
@@ -2295,8 +2414,9 @@ finish (LrgCutsceneDirector *self,
 	gfloat                 blend_out;
 	guint                  i;
 
-	if (!is_playing (self))
+	if (!is_playing (self) || self->setting)
 		return;
+	self->setting = TRUE;
 
 	/* A sound that still rings when the pictures are over may ring on */
 	if (reason == LRG_CUTSCENE_END_FINISHED)
@@ -2367,7 +2487,9 @@ finish (LrgCutsceneDirector *self,
 	}
 	if (self->world != NULL)
 		refresh (self);
+	self->setting = FALSE;
 
+	emit_notices (self);
 	dispatch (self);   /* the last ones, when it ended in the middle of them */
 	g_signal_emit (self, signals[SIGNAL_FINISHED], 0, cutscene, id, reason);
 }
@@ -2390,11 +2512,13 @@ static void
 do_skip (LrgCutsceneDirector *self)
 {
 	const gdouble end = (gdouble) length_of (self);
+	const guint   serial = self->serial;
 	gdouble       target;
 	guint         i;
 
 	self->want_skip = FALSE;
 	self->skipping = FALSE;
+	self->jumping = TRUE;   /* events are marked as they are passed */
 	if (self->state == LRG_CUTSCENE_STATE_GATHERING)
 	{
 		for (i = 0; i < self->actors->len; i++)
@@ -2406,12 +2530,12 @@ do_skip (LrgCutsceneDirector *self)
 	/* scrub() emits the events on the way and starts no sounds */
 	lrg_sequence_player_scrub (self->player, (gfloat) target);
 	self->clock = target;
+	self->jumping = FALSE;
 	self->blend_duration = 0.0f;
-	self->jumping = TRUE;
 	blend_actors (self);
 	dispatch (self);
-	self->jumping = FALSE;
-	if (!is_playing (self))
+	/* A handler may have ended it, and even started the next one */
+	if (!is_playing (self) || self->serial != serial)
 		return;
 	settle_rigs (self);
 	flag_cut (self);
@@ -2526,18 +2650,21 @@ update_gathering (LrgCutsceneDirector *self,
 	begin_sequence (self, 0.0);
 }
 
-/* The time to answer runs. */
-static void
+/* The time to answer runs.  Returns how much of @delta comes after it: all
+ * of it when nobody is asked, and what is over when the time is up. */
+static gfloat
 update_choice (LrgCutsceneDirector *self,
                gfloat               delta)
 {
 	LrgCutsceneChoice *c = self->choice;
+	gfloat             over;
 
-	if (c == NULL || self->choice_left < 0.0f)
-		return;
+	if (c == NULL || !self->choice_timed)
+		return delta;
 	self->choice_left -= delta;
 	if (self->choice_left > 0.0f)
-		return;
+		return c->hold ? 0.0f : delta;
+	over = c->hold ? -self->choice_left : delta;
 	if (c->fallback >= 0 && (guint) c->fallback < c->options->len)
 		lrg_cutscene_director_choose (self, (guint) c->fallback);
 	else
@@ -2545,6 +2672,7 @@ update_choice (LrgCutsceneDirector *self,
 		self->choice = NULL;
 		g_signal_emit (self, signals[SIGNAL_CHOICE_MADE], 0, c->id, -1);
 	}
+	return over;
 }
 
 static void
@@ -2552,9 +2680,10 @@ update_playing (LrgCutsceneDirector *self,
                 gfloat               delta)
 {
 	const guint id = self->id;
-	gfloat      length;
+	gdouble     over = 0.0;
+	gfloat      length, moves;   /* what the clock gets of @delta */
 
-	update_choice (self, delta);
+	moves = update_choice (self, delta);
 	if (!is_playing (self) || self->id != id)
 		return;
 	if (self->control_left >= 0.0f && self->control != LRG_CUTSCENE_CONTROL_NONE)
@@ -2573,7 +2702,10 @@ update_playing (LrgCutsceneDirector *self,
 		lrg_sequence_player_evaluate (self->player);
 	else if (plays_once (self))
 	{
-		self->clock = next_hold (self, self->clock, MIN (self->clock + (gdouble) delta, (gdouble) length));
+		const gdouble goal = MIN (self->clock + (gdouble) moves, (gdouble) length);
+
+		self->clock = next_hold (self, self->clock, goal);
+		over = goal - self->clock;
 		lrg_sequence_player_advance_to (self->player, (gfloat) self->clock);
 	}
 	else
@@ -2581,7 +2713,7 @@ update_playing (LrgCutsceneDirector *self,
 		/* It goes round until somebody ends it */
 		if (!lrg_sequence_player_is_playing (self->player))
 			lrg_sequence_player_play (self->player);
-		lrg_sequence_player_advance (self->player, delta);
+		lrg_sequence_player_advance (self->player, moves);
 		self->clock = (gdouble) lrg_sequence_player_get_time (self->player);
 	}
 	blend_actors (self);
@@ -2595,6 +2727,9 @@ update_playing (LrgCutsceneDirector *self,
 	}
 
 	dispatch (self);
+	/* The rest of the frame was already spent on the question */
+	if (self->choice != NULL && self->choice->hold && self->choice_timed && self->id == id)
+		self->choice_left -= (gfloat) over;
 	if (is_playing (self) && self->id == id)
 		update_voices (self);
 	if (is_playing (self) && self->id == id)
@@ -2697,6 +2832,8 @@ drop_actor (LrgCutsceneDirector *self,
 		self->lost = TRUE;
 	release_actor (self, actor, in_world, NULL);
 	g_ptr_array_remove (self->actors, actor);
+	if (!self->setting)
+		emit_notices (self);
 }
 
 static void
@@ -2740,10 +2877,17 @@ lrg_cutscene_director_set_world (LrgCutsceneDirector *self,
 
 	if (self->world == world)
 		return;
+	if (self->setting)
+	{
+		g_warning ("LrgCutsceneDirector: the world cannot change while a cutscene is being cast");
+		return;
+	}
 	if (self->world != NULL)
 	{
 		g_ptr_array_set_size (self->queue, 0);
+		self->leaving = TRUE;
 		finish (self, LRG_CUTSCENE_END_LOST);
+		self->leaving = FALSE;
 		self->state = LRG_CUTSCENE_STATE_IDLE;
 		hide_output (self);
 		g_ptr_array_set_size (self->after, 0);
@@ -2866,6 +3010,7 @@ lrg_cutscene_director_finalize (GObject *object)
 	g_array_unref (self->holds);
 	g_array_unref (self->hints);
 	g_ptr_array_unref (self->events);
+	g_ptr_array_unref (self->notices);
 	g_array_unref (self->ducks);
 	g_ptr_array_unref (self->after);
 	g_ptr_array_unref (self->voices);
@@ -3039,7 +3184,8 @@ lrg_cutscene_director_class_init (LrgCutsceneDirectorClass *klass)
 	 * LrgCutsceneDirector::choice-made:
 	 * @self: the director
 	 * @choice: the choice's id
-	 * @option: the option, or -1 when the time ran out without a default
+	 * @option: the option, or -1 when the time ran out without a default or
+	 *   it was answered on another machine
 	 *
 	 * The player answered.
 	 *
@@ -3105,6 +3251,7 @@ lrg_cutscene_director_init (LrgCutsceneDirector *self)
 	self->hints = g_array_new (FALSE, FALSE, sizeof (Hint));
 	g_array_set_clear_func (self->hints, hint_clear);
 	self->events = g_ptr_array_new_with_free_func (event_free);
+	self->notices = g_ptr_array_new_with_free_func (notice_free);
 	self->ducks = g_array_new (FALSE, FALSE, sizeof (Duck));
 	g_array_set_clear_func (self->ducks, duck_clear);
 	self->after = g_ptr_array_new_with_free_func (_lrg_cutscene_after_pose_free);
@@ -3357,6 +3504,48 @@ new_id (LrgCutsceneDirector *self)
 	return self->last_id;
 }
 
+/*
+ * Whether every part @cutscene cannot do without has somebody, asked before
+ * a running one is interrupted for it.  A part only a handler of
+ * "resolve-binding" can fill counts as filled.
+ */
+static gboolean
+can_cast (LrgCutsceneDirector *self,
+          LrgCutscene         *cutscene)
+{
+	LrgSequence                  *sequence = lrg_cutscene_get_sequence (cutscene);
+	g_autoptr(LrgSequencePlayer)  player = lrg_sequence_player_new (sequence);
+	g_autoptr(GPtrArray)          sequences = _lrg_sequence_player_list_sequences (player);
+	g_autoptr(GPtrArray)          tracks = _lrg_sequence_player_list_tracks (player);
+	g_autoptr(GArray)             parts = g_array_new (FALSE, TRUE, sizeof (Part));
+	guint                         i;
+
+	g_array_set_clear_func (parts, part_clear);
+	list_parts (parts, cutscene, sequences, tracks);
+	for (i = 0; i < parts->len; i++)
+	{
+		Part        *part = &g_array_index (parts, Part, i);
+		LrgEntity3D *found;
+
+		if (!part->role->required || (part->use & ACTOR_CAMERA) != 0 || g_strcmp0 (part->role->query, "none") == 0)
+			continue;
+		if (part->role->query != NULL)
+			found = find_query (self, part->role->query, parts);
+		else
+		{
+			found = find_word (self, part->binding);
+			if (found == NULL)
+				found = find_word (self, part->display);
+			if (found == NULL && g_signal_has_handler_pending (self, signals[SIGNAL_RESOLVE_BINDING], 0, FALSE))
+				continue;
+		}
+		if (found == NULL)
+			return FALSE;
+		part->entity = g_object_ref (found);
+	}
+	return TRUE;
+}
+
 /* Takes @what. */
 static guint
 play (LrgCutsceneDirector *self,
@@ -3368,11 +3557,22 @@ play (LrgCutsceneDirector *self,
 	g_object_ref (self);
 	if (self->world != NULL && lrg_cutscene_get_sequence (what->cutscene) != NULL)
 	{
+		const gboolean busy = self->setting;
+
 		id = what->id = new_id (self);
+		if (!busy && is_playing (self) && s->priority > self->s->priority && !can_cast (self, what->cutscene))
+		{
+			g_message ("LrgCutsceneDirector: '%s' interrupts nothing: a part it needs has nobody",
+			           lrg_cutscene_get_name (what->cutscene) != NULL ? lrg_cutscene_get_name (what->cutscene)
+			                                                          : "cutscene");
+			pending_free (g_steal_pointer (&what));
+			g_object_unref (self);
+			return 0;
+		}
 		/* A handler of "finished" may start another one: ask again */
-		while (is_playing (self) && s->priority > self->s->priority)
+		while (!busy && is_playing (self) && s->priority > self->s->priority)
 			finish (self, LRG_CUTSCENE_END_INTERRUPTED);
-		if (is_playing (self))
+		if (busy || is_playing (self))
 		{
 			if (s->queue)
 				g_ptr_array_add (self->queue, g_steal_pointer (&what));
@@ -3472,45 +3672,11 @@ lrg_cutscene_director_lookup (LrgCutsceneDirector *self,
 	return g_hash_table_lookup (self->registry, name);
 }
 
-/* Loads the sequences @sequence plays, so that playing does not. */
-static void
-load_subsequences (LrgCutsceneDirector *self,
-                   LrgSequence         *sequence,
-                   guint                depth)
-{
-	const gchar *dir = lrg_sequence_get_base_dir (sequence);
-	guint        i, j;
-
-	for (i = 0; depth < LRG_SEQUENCE_MAX_DEPTH && i < lrg_sequence_get_n_tracks (sequence); i++)
-	{
-		LrgSequenceTrack *t = lrg_sequence_get_track (sequence, i);
-
-		if (lrg_sequence_track_get_kind (t) != LRG_SEQUENCE_TRACK_SUBSEQUENCE)
-			continue;
-		for (j = 0; j < lrg_sequence_track_get_n_sections (t); j++)
-		{
-			const gchar            *name = lrg_sequence_track_get_section (t, j)->name;
-			g_autofree gchar       *path = NULL;
-			g_autoptr(LrgSequence)  sub = NULL;
-
-			if (name == NULL || !g_str_has_suffix (name, ".rseq"))
-				continue;
-			path = (dir != NULL && !g_path_is_absolute (name)) ? g_build_filename (dir, name, NULL) : g_strdup (name);
-			sub = lrg_sequence_new_from_file (path, NULL);
-			if (sub == NULL)
-				continue;   /* the player says so when it matters */
-			lrg_sequence_player_add_sequence (self->player, name, sub);
-			load_subsequences (self, sub, depth + 1);
-		}
-	}
-}
-
 void
 lrg_cutscene_director_prepare (LrgCutsceneDirector *self,
                                LrgCutscene         *cutscene)
 {
 	g_autoptr(LrgSequencePlayer) player = NULL;
-	g_autoptr(GPtrArray)         tracks = NULL;
 	g_autoptr(GArray)            hints = NULL;
 	LrgSequence                 *sequence;
 	guint                        i;
@@ -3521,14 +3687,14 @@ lrg_cutscene_director_prepare (LrgCutsceneDirector *self,
 	sequence = lrg_cutscene_get_sequence (cutscene);
 	if (sequence == NULL)
 		return;
-	load_subsequences (self, sequence, 0);
+	/* Ours finds what this one loads */
 	player = lrg_sequence_player_new (sequence);
+	_lrg_sequence_player_load_for (player, self->player);
 	lrg_sequence_player_set_drives_camera (player, FALSE);
 	lrg_sequence_player_set_world (player, self->world);
-	tracks = _lrg_sequence_player_list_tracks (player);
 	hints = g_array_new (FALSE, FALSE, sizeof (Hint));
 	g_array_set_clear_func (hints, hint_clear);
-	find_hints (self, player, tracks, hints);
+	find_hints (self, player, hints);
 	for (i = 0; i < hints->len; i++)
 		emit_hint (self, &g_array_index (hints, Hint, i), (gdouble) g_array_index (hints, Hint, i).time);
 }
@@ -3538,7 +3704,7 @@ lrg_cutscene_director_skip (LrgCutsceneDirector *self)
 {
 	g_return_val_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self), FALSE);
 
-	if (!is_playing (self) || !self->s->skippable || self->saving || self->skipping || self->choice != NULL ||
+	if (!is_playing (self) || self->setting || !self->s->skippable || self->saving || self->skipping || self->choice != NULL ||
 	    self->clock < (gdouble) self->s->skip_after)
 		return FALSE;
 	self->paused = FALSE;
@@ -3565,6 +3731,7 @@ lrg_cutscene_director_stop (LrgCutsceneDirector *self)
 
 	g_ptr_array_set_size (self->queue, 0);
 	g_object_ref (self);
+	self->want_stop = self->setting;
 	finish (self, LRG_CUTSCENE_END_STOPPED);
 	g_object_unref (self);
 }
@@ -3655,9 +3822,9 @@ LrgEntity3D *
 lrg_cutscene_director_get_actor (LrgCutsceneDirector *self,
                                  const gchar         *binding)
 {
-	LrgSequence *seq;
-	LrgEntity3D *e;
-	guint        i;
+	g_autoptr(GPtrArray)  sequences = NULL;
+	LrgEntity3D          *e;
+	guint                 i, j;
 
 	g_return_val_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self), NULL);
 	g_return_val_if_fail (binding != NULL, NULL);
@@ -3665,13 +3832,20 @@ lrg_cutscene_director_get_actor (LrgCutsceneDirector *self,
 	if (!is_playing (self))
 		return NULL;
 	e = lrg_sequence_player_resolve_binding (self->player, binding);
-	seq = lrg_sequence_player_get_sequence (self->player);
-	for (i = 0; e == NULL && i < lrg_sequence_get_n_bindings (seq); i++)
+	if (e != NULL)
+		return e;
+	sequences = _lrg_sequence_player_list_sequences (self->player);
+	for (j = 0; j < sequences->len; j++)
 	{
-		const gchar *guid = NULL, *name = NULL;
+		LrgSequence *seq = g_ptr_array_index (sequences, j);
 
-		if (lrg_sequence_get_binding (seq, i, &guid, &name) && g_strcmp0 (name, binding) == 0)
-			e = lrg_sequence_player_resolve_binding (self->player, guid);
+		for (i = 0; e == NULL && i < lrg_sequence_get_n_bindings (seq); i++)
+		{
+			const gchar *guid = NULL, *name = NULL;
+
+			if (lrg_sequence_get_binding (seq, i, &guid, &name) && g_strcmp0 (name, binding) == 0)
+				e = lrg_sequence_player_resolve_binding (self->player, guid);
+		}
 	}
 	return e;
 }
@@ -3718,7 +3892,7 @@ lrg_cutscene_director_release_actor (LrgCutsceneDirector *self,
 	g_return_val_if_fail (LRG_IS_ENTITY3D (entity), FALSE);
 
 	a = find_actor (self, entity);
-	if (a == NULL)
+	if (a == NULL || self->setting)
 		return FALSE;
 	/* Where it is: a body falls where it was hit */
 	a->handback = LRG_CUTSCENE_HANDBACK_LEAVE;
@@ -3745,7 +3919,7 @@ lrg_cutscene_director_set_control (LrgCutsceneDirector *self,
 
 	g_return_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self));
 
-	if (self->state != LRG_CUTSCENE_STATE_PLAYING)
+	if (self->state != LRG_CUTSCENE_STATE_PLAYING || self->setting)
 		return;
 	changed = (guint) self->control ^ (guint) control;
 	self->control = control;
@@ -3786,10 +3960,11 @@ lrg_cutscene_director_set_control (LrgCutsceneDirector *self,
 					                                   lrg_animator_component3d_get_skeleton (actor->animator));
 			}
 			g_ptr_array_set_size (self->let_go, 0);
-			g_signal_emit (self, signals[SIGNAL_ACTOR_TAKEN], 0, player);
+			note_actor (self, player, TRUE);
 		}
 	}
 	update_input (self);
+	emit_notices (self);
 }
 
 /* ==========================================================================
@@ -3806,7 +3981,7 @@ lrg_cutscene_director_get_choice (LrgCutsceneDirector  *self,
 	if (out_prompt != NULL)
 		*out_prompt = (self->choice != NULL) ? translate (self->choice->prompt) : NULL;
 	if (out_remaining != NULL)
-		*out_remaining = (self->choice != NULL) ? self->choice_left : -1.0f;
+		*out_remaining = (self->choice != NULL && self->choice_timed) ? MAX (self->choice_left, 0.0f) : -1.0f;
 	return (self->choice != NULL) ? self->choice->id : NULL;
 }
 
@@ -3834,37 +4009,48 @@ lrg_cutscene_director_get_option (LrgCutsceneDirector  *self,
 	return (o != NULL) ? translate (o->text) : NULL;
 }
 
+/*
+ * What an option of @from names.  An `.rseq` plays with the settings of
+ * @from, and is called by its file here or, for a cutscene that other
+ * machines know, by the option's own word, which is the same everywhere.
+ */
+static LrgCutscene *
+load_target (LrgCutsceneDirector  *self,
+             LrgCutscene          *from,
+             const gchar          *target,
+             gboolean              shared,
+             GError              **error)
+{
+	LrgCutscene            *known = g_hash_table_lookup (self->registry, target);
+	g_autofree gchar       *path = NULL;
+	g_autoptr(LrgSequence)  sequence = NULL;
+
+	if (known != NULL)
+		return g_object_ref (known);
+	path = _lrg_cutscene_resolve_path (from, target);
+	if (!g_str_has_suffix (path, ".rseq"))
+		return lrg_cutscene_new_from_file (path, error);
+	sequence = lrg_sequence_new_from_file (path, error);
+	return (sequence != NULL) ? _lrg_cutscene_copy_with_sequence (from, sequence, shared ? target : path) : NULL;
+}
+
 /* Goes on with the cutscene an option names. */
 static void
 branch_to (LrgCutsceneDirector *self,
            const gchar         *target)
 {
-	g_autoptr(GError)  error = NULL;
-	LrgCutscene       *known = g_hash_table_lookup (self->registry, target);
-	Pending            what;
+	g_autoptr(GError) error = NULL;
+	Pending           what;
 
 	memset (&what, 0, sizeof what);
-	if (known != NULL)
-		what.cutscene = g_object_ref (known);
-	else
-	{
-		g_autofree gchar       *path = _lrg_cutscene_resolve_path (self->cutscene, target);
-		g_autoptr(LrgSequence)  sequence = NULL;
-
-		if (g_str_has_suffix (path, ".rseq"))
-		{
-			sequence = lrg_sequence_new_from_file (path, &error);
-			if (sequence != NULL)
-				what.cutscene = _lrg_cutscene_copy_with_sequence (self->cutscene, sequence, path);
-		}
-		else
-			what.cutscene = lrg_cutscene_new_from_file (path, &error);
-	}
+	what.cutscene = load_target (self, self->cutscene, target, self->shared, &error);
 	if (what.cutscene == NULL)
 	{
 		g_warning ("LrgCutsceneDirector: %s", error->message);
 		return;
 	}
+	/* The same cutscene in other words stays where it is */
+	what.keep_anchor = g_hash_table_lookup (self->registry, target) == NULL && g_str_has_suffix (target, ".rseq");
 	if (!start (self, &what, 0.0, NULL, TRUE))
 		self->lost = TRUE;   /* it cannot go on without a required part */
 	g_object_unref (what.cutscene);
@@ -3882,7 +4068,7 @@ lrg_cutscene_director_choose (LrgCutsceneDirector *self,
 	g_return_val_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self), FALSE);
 
 	c = self->choice;
-	if (c == NULL || index >= c->options->len)
+	if (c == NULL || index >= c->options->len || self->setting)
 		return FALSE;
 	id = self->id;
 	keep = g_object_ref (self->cutscene);   /* owns the choice */
@@ -4110,7 +4296,7 @@ draw_choice (LrgCutsceneDirector *self,
 		draw_box (w * 0.5f - half, top - size * 0.2f, half * 2.0f, size * 1.4f, 0, 150);
 		draw_line (label, w * 0.5f, top, size);
 	}
-	if (self->choice_left >= 0.0f && self->choice->seconds > 0.0f)
+	if (self->choice_timed && self->choice->seconds > 0.0f)
 		draw_box (w * 0.35f, bottom + size * 0.1f,
 		          w * 0.3f * CLAMP (self->choice_left / self->choice->seconds, 0.0f, 1.0f), MAX (size * 0.12f, 2.0f),
 		          255, 220);
@@ -4374,7 +4560,9 @@ lrg_cutscene_director_get_sync (LrgCutsceneDirector *self)
 	g_return_val_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self), NULL);
 
 	g_variant_builder_init (&b, G_VARIANT_TYPE_VARDICT);
-	name = is_playing (self) ? lrg_cutscene_get_name (self->cutscene) : NULL;
+	name = is_playing (self) ? registered_name (self, self->cutscene) : NULL;
+	if (name == NULL && is_playing (self))
+		name = lrg_cutscene_get_name (self->cutscene);
 	if (is_playing (self) && name == NULL)
 		g_message ("LrgCutsceneDirector: a cutscene without a name cannot be sent or saved");
 	if (name == NULL)
@@ -4395,7 +4583,7 @@ lrg_cutscene_director_get_sync (LrgCutsceneDirector *self)
 	if (self->choice != NULL)
 	{
 		g_variant_builder_add (&b, "{sv}", "choice", g_variant_new_string (self->choice->id));
-		g_variant_builder_add (&b, "{sv}", "choice-left", g_variant_new_double ((gdouble) self->choice_left));
+		g_variant_builder_add (&b, "{sv}", "choice-left", g_variant_new_double (self->choice_timed ? (gdouble) MAX (self->choice_left, 0.0f) : -1.0));
 	}
 	g_variant_builder_init (&cast, G_VARIANT_TYPE_VARDICT);
 	for (i = 0; i < self->bound->len; i++)
@@ -4411,14 +4599,34 @@ lrg_cutscene_director_get_sync (LrgCutsceneDirector *self)
 	return g_variant_ref_sink (g_variant_builder_end (&b));
 }
 
-/* Puts the clock of the running cutscene right. */
+/* Puts the clock of the running cutscene right.  @time is the other one's
+ * when it was sent, @lag how long ago that was. */
 static void
 follow_clock (LrgCutsceneDirector *self,
-              gdouble              time)
+              gdouble              time,
+              gdouble              lag,
+              gboolean             asked)
 {
-	const gdouble target = MIN (time, (gdouble) length_of (self));
+	const gdouble length = (gdouble) length_of (self);
+	const guint   serial = self->serial;
+	gdouble       target;
 
-	if (self->state != LRG_CUTSCENE_STATE_PLAYING || fabs (target - self->clock) <= SYNC_TOLERANCE)
+	time = MIN (time, length);
+	/* Nobody can tell what was answered since */
+	target = next_hold (self, time, MIN (time + lag, length));
+	if (self->state != LRG_CUTSCENE_STATE_PLAYING)
+		return;
+	/* It was answered there, and went on */
+	if (!asked && self->choice != NULL && self->choice->hold && time > self->clock + 1e-3)
+	{
+		LrgCutsceneChoice *c = self->choice;
+
+		self->choice = NULL;
+		g_signal_emit (self, signals[SIGNAL_CHOICE_MADE], 0, c->id, -1);
+		if (self->state != LRG_CUTSCENE_STATE_PLAYING || self->serial != serial)
+			return;
+	}
+	if (fabs (target - self->clock) <= SYNC_TOLERANCE)
 		return;
 	/* Forward passes the events; back does not take them back */
 	if (target > self->clock)
@@ -4438,41 +4646,68 @@ read_anchor (GVariant *sync,
              Pending  *what)
 {
 	gdouble a[7];
+	gfloat  len = 0.0f;
 	guint   i;
 
 	if (!g_variant_lookup (sync, "anchor", "(ddddddd)", &a[0], &a[1], &a[2], &a[3], &a[4], &a[5], &a[6]))
 		return TRUE;
 	for (i = 0; i < 7; i++)
 	{
-		if (!isfinite (a[i]))
+		if (!isfinite (a[i]) || fabs (a[i]) > (i < 3 ? 1e9 : 2.0))
 			return FALSE;
 	}
 	for (i = 0; i < 3; i++)
 		what->position[i] = (gfloat) a[i];
 	for (i = 0; i < 4; i++)
+	{
 		what->rotation[i] = (gfloat) a[3 + i];
+		len += what->rotation[i] * what->rotation[i];
+	}
+	if (len < 0.25f)
+		return FALSE;
+	for (i = 0; i < 4; i++)
+		what->rotation[i] /= sqrtf (len);
 	what->anchored = TRUE;
 	return TRUE;
 }
 
-gboolean
-lrg_cutscene_director_apply_sync (LrgCutsceneDirector *self,
-                                  GVariant            *sync,
-                                  gfloat               lag)
+/* The cutscene @name of another machine: one that is registered here, or
+ * what an option of one leads to.  Never just any file. */
+static LrgCutscene *
+load_known (LrgCutsceneDirector *self,
+            const gchar         *name)
+{
+	LrgCutscene    *c = g_hash_table_lookup (self->registry, name);
+	GHashTableIter  iter;
+	gpointer        value;
+
+	if (c != NULL)
+		return g_object_ref (c);
+	g_hash_table_iter_init (&iter, self->registry);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+	{
+		if (g_str_has_suffix (name, ".rseq") && _lrg_cutscene_has_target (value, name))
+			return load_target (self, value, name, TRUE, NULL);
+	}
+	return NULL;
+}
+
+/* @files: whether a name may be a file */
+static gboolean
+apply_state (LrgCutsceneDirector *self,
+             GVariant            *sync,
+             gfloat               lag,
+             gboolean             files)
 {
 	g_autoptr(LrgCutscene)  cutscene = NULL;
 	g_autoptr(GVariant)     cast = NULL;
-	g_autoptr(GError)       error = NULL;
 	const gchar            *name = NULL, *choice = NULL;
 	gdouble                 time = 0.0, left = -1.0;
 	gboolean                paused = FALSE;
 	Pending                 what;
 
-	g_return_val_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self), FALSE);
-	g_return_val_if_fail (sync != NULL, FALSE);
-
 	/* It may come from anywhere */
-	if (!g_variant_is_of_type (sync, G_VARIANT_TYPE_VARDICT) || !g_variant_is_normal_form (sync))
+	if (self->setting || !g_variant_is_of_type (sync, G_VARIANT_TYPE_VARDICT) || !g_variant_is_normal_form (sync))
 		return FALSE;
 	if (g_variant_n_children (sync) == 0)
 	{
@@ -4485,38 +4720,62 @@ lrg_cutscene_director_apply_sync (LrgCutsceneDirector *self,
 	g_variant_lookup (sync, "paused", "b", &paused);
 	g_variant_lookup (sync, "choice", "&s", &choice);
 	g_variant_lookup (sync, "choice-left", "d", &left);
-	if (!paused && choice == NULL && isfinite (lag) && lag > 0.0f)
-		time += (gdouble) lag;
+	if (paused || choice != NULL || !isfinite (lag) || lag < 0.0f)
+		lag = 0.0f;
 
-	if (is_playing (self) && g_strcmp0 (lrg_cutscene_get_name (self->cutscene), name) == 0)
+	if (is_playing (self) && (g_hash_table_lookup (self->registry, name) == self->cutscene ||
+	                          g_strcmp0 (lrg_cutscene_get_name (self->cutscene), name) == 0))
 	{
-		follow_clock (self, time);
-		if (is_playing (self))
+		const guint id = self->id;
+
+		follow_clock (self, time, (gdouble) lag, choice != NULL);
+		if (is_playing (self) && self->id == id)
 			self->paused = paused;
 		return TRUE;
 	}
 
 	memset (&what, 0, sizeof what);
-	cutscene = load_named (self, name, &error);
+	cutscene = load_known (self, name);
+	if (cutscene == NULL && files)
+		cutscene = lrg_cutscene_new_from_file (name, NULL);
 	if (cutscene == NULL || self->world == NULL || lrg_cutscene_get_sequence (cutscene) == NULL ||
 	    !read_anchor (sync, &what))
 		return FALSE;
 	what.cutscene = cutscene;
 	cast = g_variant_lookup_value (sync, "cast", G_VARIANT_TYPE_VARDICT);
-	time = MIN (time, (gdouble) lrg_sequence_get_length (lrg_cutscene_get_sequence (cutscene)));
+	time = MIN (time + (gdouble) lag, (gdouble) lrg_sequence_get_length (lrg_cutscene_get_sequence (cutscene)));
 
 	finish (self, LRG_CUTSCENE_END_INTERRUPTED);
+	if (is_playing (self))
+		return FALSE;   /* a handler had other plans */
 	what.id = new_id (self);
 	if (!start (self, &what, time, cast, FALSE))
 		return FALSE;
-	if (!is_playing (self))
+	if (!is_playing (self) || self->id != what.id)
 		return TRUE;
+	self->shared = !files || self->shared;
 	self->paused = paused;
 	if (choice != NULL && self->choice == NULL && _lrg_cutscene_get_choice (self->cutscene, choice) != NULL)
 		open_choice (self, choice);
-	if (self->choice != NULL && isfinite (left) && left >= 0.0)
-		self->choice_left = (gfloat) left;
+	if (self->choice != NULL && self->choice_timed && isfinite (left) && left >= 0.0)
+		self->choice_left = (gfloat) MIN (left, (gdouble) self->choice->seconds);
 	return TRUE;
+}
+
+gboolean
+lrg_cutscene_director_apply_sync (LrgCutsceneDirector *self,
+                                  GVariant            *sync,
+                                  gfloat               lag)
+{
+	gboolean ok;
+
+	g_return_val_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self), FALSE);
+	g_return_val_if_fail (sync != NULL, FALSE);
+
+	g_object_ref (self);
+	ok = apply_state (self, sync, lag, FALSE);
+	g_object_unref (self);
+	return ok;
 }
 
 static const gchar *
@@ -4554,7 +4813,7 @@ director_load (LrgSaveable     *saveable,
 		return FALSE;
 	/* A cutscene this version does not have is over, and no reason to
 	 * refuse the save */
-	if (!lrg_cutscene_director_apply_sync (LRG_CUTSCENE_DIRECTOR (saveable), sync, 0.0f))
+	if (!apply_state (LRG_CUTSCENE_DIRECTOR (saveable), sync, 0.0f, TRUE))
 		g_message ("LrgCutsceneDirector: the saved cutscene is not known any more");
 	return TRUE;
 }

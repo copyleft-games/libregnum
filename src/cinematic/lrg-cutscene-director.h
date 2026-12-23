@@ -968,6 +968,10 @@ GVariant * lrg_cutscene_director_get_sync (LrgCutsceneDirector *self);
  * when it is more than a tenth of a second off.  Events before that moment
  * are not emitted: what they changed belongs to the game's own state.
  *
+ * @sync may come from anybody.  Its cutscene has to be registered here
+ * (lrg_cutscene_director_register()), or be the `.rseq` an option of a
+ * registered one leads to; a name is never opened as a file.
+ *
  * Returns: %FALSE when @sync is not one, or its cutscene is not known here
  *
  * Since: 0.34

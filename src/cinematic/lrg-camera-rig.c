@@ -323,6 +323,25 @@ lrg_camera_rig_find_entity (LrgCameraRig *self,
 	return (found != NULL) ? found : lrg_world3d_find_by_name (world, name);
 }
 
+/* position, then rotation */
+static GQuark
+anchor_quark (void)
+{
+	static GQuark quark = 0;
+
+	if (quark == 0)
+		quark = g_quark_from_static_string ("lrg-camera-rig-anchor");
+	return quark;
+}
+
+static const gfloat *
+rig_anchor (LrgCameraRig *self)
+{
+	LrgEntity3D *owner = lrg_component_get_entity (LRG_COMPONENT (self));
+
+	return (owner != NULL) ? g_object_get_qdata (G_OBJECT (owner), anchor_quark ()) : NULL;
+}
+
 gboolean
 lrg_camera_rig_get_target_position (LrgCameraRig *self,
                                     gfloat       *out)
@@ -330,15 +349,22 @@ lrg_camera_rig_get_target_position (LrgCameraRig *self,
 	LrgCameraRigPrivate *priv;
 	LrgEntity3D         *entity;
 	LrgEntity3D         *owner;
+	const gfloat        *anchor;
+	gfloat               offset[3];
 	guint                i;
 
 	g_return_val_if_fail (LRG_IS_CAMERA_RIG (self), FALSE);
 	g_return_val_if_fail (out != NULL, FALSE);
 
 	priv = PRIV (self);
+	anchor = rig_anchor (self);
+	memcpy (offset, priv->offset, sizeof offset);
+	if (anchor != NULL)
+		lrg_math3d_quat_rotate_vector (anchor + 3, priv->offset, offset);
 	if (priv->target == NULL)
 	{
-		memcpy (out, priv->offset, sizeof priv->offset);
+		for (i = 0; i < 3; i++)
+			out[i] = (anchor != NULL) ? anchor[i] + offset[i] : offset[i];
 		return TRUE;
 	}
 
@@ -365,7 +391,7 @@ lrg_camera_rig_get_target_position (LrgCameraRig *self,
 	}
 	lrg_entity3d_get_world_position (entity, out);
 	for (i = 0; i < 3; i++)
-		out[i] += priv->offset[i];
+		out[i] += offset[i];
 	return TRUE;
 }
 
@@ -700,6 +726,35 @@ _lrg_camera_rig_set_authored (LrgEntity3D   *entity,
 {
 	g_object_set_qdata_full (G_OBJECT (entity), authored_quark (),
 	                         authored != NULL ? g_memdup2 (authored, sizeof (Authored)) : NULL, g_free);
+}
+
+void
+_lrg_camera_rig_set_anchor (LrgEntity3D  *entity,
+                            const gfloat *position,
+                            const gfloat *rotation)
+{
+	gfloat *anchor = NULL;
+
+	if (position != NULL && rotation != NULL)
+	{
+		anchor = g_new (gfloat, 7);
+		memcpy (anchor, position, 3 * sizeof (gfloat));
+		memcpy (anchor + 3, rotation, 4 * sizeof (gfloat));
+	}
+	g_object_set_qdata_full (G_OBJECT (entity), anchor_quark (), anchor, g_free);
+}
+
+gfloat
+_lrg_camera_rig_get_anchor_yaw (LrgCameraRig *rig)
+{
+	static const gfloat  ahead[3] = { 0.0f, 0.0f, 1.0f };
+	const gfloat        *anchor = rig_anchor (rig);
+	gfloat               d[3];
+
+	if (anchor == NULL)
+		return 0.0f;
+	lrg_math3d_quat_rotate_vector (anchor + 3, ahead, d);
+	return atan2f (d[0], d[2]);
 }
 
 gboolean
