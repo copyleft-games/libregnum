@@ -18,14 +18,17 @@
 /* the largest image a request may ask for, pixels per side */
 #define MAX_SIZE          (16384)
 /* pixels beside the removed background that may still hold some of it */
-#define SOFT_EDGE         (2)
+#define SOFT_EDGE         (3)
+/* an edge pixel with more of the subject than this is left as it is */
+#define PURE_COVER        (0.93)
 /* a key colour this far from grey is not one the subject has too, so
  * enclosed areas of it (between an arm and the body) go as well */
 #define STRONG_KEY_CHROMA (96)
 /* the part of the border that must have the background's colour */
 #define BORDER_SHARE      (0.5)
 
-/* what a pixel is while the background is removed */
+/* what a pixel is while the background is removed; the rings of the edge
+ * count up from PIXEL_EDGE */
 enum
 {
     PIXEL_KEPT,
@@ -258,12 +261,13 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
     /**
      * LrgAssetCleanup:softness:
      *
-     * How far beyond #LrgAssetCleanup:tolerance the pixels next to the
-     * background are taken for a mix of both: they become partly
-     * transparent and lose the background's tint.
+     * Pixels next to the background that mix it with the subject behind
+     * them become partly transparent and take the subject's colour. This
+     * is how far, in the units of #LrgAssetCleanup:tolerance, a pixel may
+     * be from an exact mix; 0 leaves the edge as it is.
      */
     properties[PROP_SOFTNESS] =
-        g_param_spec_double ("softness", NULL, NULL, 0.0, 1.0, 0.25, flags);
+        g_param_spec_double ("softness", NULL, NULL, 0.0, 1.0, 0.08, flags);
     /**
      * LrgAssetCleanup:min-island:
      *
@@ -320,7 +324,7 @@ lrg_asset_cleanup_init (LrgAssetCleanup *self)
     self->key_mode = LRG_ASSET_KEY_MODE_NONE;
     self->key_color = 0xff00ff;
     self->tolerance = 0.12;
-    self->softness = 0.25;
+    self->softness = 0.08;
     self->seam_width = 0.125;
 }
 
@@ -598,6 +602,177 @@ neighbour (const Buffer *buffer,
     return TRUE;
 }
 
+/* How @pixel mixes @subject and @key: the subject's part, and in @residual
+ * how far the pixel is from that mix. */
+static gdouble
+mix_cover (const guint8  *pixel,
+           const gdouble *subject,
+           const gdouble *key,
+           gdouble       *residual)
+{
+    gdouble along = 0.0;
+    gdouble length = 0.0;
+    gdouble rest = 0.0;
+    gdouble cover;
+    guint   c;
+
+    for (c = 0; c < 3; c++)
+    {
+        along += (pixel[c] - key[c]) * (subject[c] - key[c]);
+        length += (subject[c] - key[c]) * (subject[c] - key[c]);
+    }
+    cover = length > 0.0 ? CLAMP (along / length, 0.0, 1.0) : 1.0;
+    for (c = 0; c < 3; c++)
+    {
+        gdouble off = pixel[c] - key[c] - cover * (subject[c] - key[c]);
+
+        rest += off * off;
+    }
+    *residual = sqrt (rest / 3.0) / 255.0;
+    return cover;
+}
+
+/* The colour of the subject behind the edge pixel @at, when the pixel is a
+ * mix of it and the background: the mean of the pixels further inside that
+ * explain it, or else (an outline thinner than the edge) the purest one of
+ * the edge itself. */
+static gboolean
+find_subject (LrgAssetCleanup *self,
+              const Buffer    *buffer,
+              const gdouble   *key,
+              const guint8    *state,
+              guint32          at,
+              gdouble         *subject)
+{
+    const guint8 *pixel = buffer->pixels + (gsize) at * 4;
+    gint          cx = (gint) (at % buffer->width);
+    gint          cy = (gint) (at / buffer->width);
+    gdouble       own = color_distance (pixel, key);
+    gdouble       farthest = own;
+    gdouble       sum[3] = { 0.0, 0.0, 0.0 };
+    gdouble       total = 0.0;
+    gint          x;
+    gint          y;
+    guint         c;
+
+    for (y = MAX (cy - SOFT_EDGE - 1, 0); y <= MIN (cy + SOFT_EDGE + 1, (gint) buffer->height - 1); y++)
+    {
+        for (x = MAX (cx - SOFT_EDGE - 1, 0); x <= MIN (cx + SOFT_EDGE + 1, (gint) buffer->width - 1); x++)
+        {
+            gsize         other = (gsize) y * buffer->width + (gsize) x;
+            const guint8 *p = buffer->pixels + other * 4;
+            gdouble       color[3];
+            gdouble       distance;
+            gdouble       residual;
+
+            if (state[other] == PIXEL_REMOVED || (state[other] != PIXEL_KEPT && state[other] <= state[at]))
+                continue;
+            distance = color_distance (p, key);
+            if (distance <= own)
+                continue;
+            for (c = 0; c < 3; c++)
+                color[c] = p[c];
+            mix_cover (pixel, color, key, &residual);
+            if (residual > self->softness)
+                continue;
+            if (state[other] == PIXEL_KEPT)
+            {
+                /* a faint pixel is near many mixes: the best ones count */
+                gdouble weight = 1.0 / (residual * residual + 1e-4);
+
+                for (c = 0; c < 3; c++)
+                    sum[c] += weight * p[c];
+                total += weight;
+            }
+            else if (total == 0.0 && distance > farthest)
+            {
+                farthest = distance;
+                for (c = 0; c < 3; c++)
+                    subject[c] = p[c];
+            }
+        }
+    }
+    for (c = 0; c < 3 && total > 0.0; c++)
+        subject[c] = sum[c] / total;
+    return total > 0.0 || farthest > own;
+}
+
+/* Makes the pixels beside the removed background that mix it with the
+ * subject partly transparent, in the subject's colour. */
+static void
+clean_edges (LrgAssetCleanup *self,
+             Buffer          *buffer,
+             const gdouble   *key,
+             guint8          *state)
+{
+    g_autoptr(GArray)  edge = g_array_new (FALSE, FALSE, sizeof (guint32));
+    g_autofree guint8 *cleaned = NULL;
+    guint32            n = buffer->width * buffer->height;
+    guint32            next;
+    guint32            i;
+    guint              ring;
+    guint              begin = 0;
+    guint              at;
+    guint              k;
+
+    /* rings around the background, PIXEL_EDGE the outermost */
+    for (i = 0; i < n; i++)
+    {
+        gboolean beside = FALSE;
+
+        if (state[i] != PIXEL_KEPT)
+            continue;
+        FOR_NEIGHBOURS (buffer, i, next, k, 8)
+            beside = beside || state[next] == PIXEL_REMOVED;
+        if (beside)
+        {
+            state[i] = PIXEL_EDGE;
+            g_array_append_val (edge, i);
+        }
+    }
+    for (ring = 1; ring < SOFT_EDGE; ring++)
+    {
+        guint end = edge->len;
+
+        for (at = begin; at < end; at++)
+        {
+            FOR_NEIGHBOURS (buffer, g_array_index (edge, guint32, at), next, k, 8)
+            {
+                if (state[next] == PIXEL_KEPT)
+                {
+                    state[next] = (guint8) (PIXEL_EDGE + ring);
+                    g_array_append_val (edge, next);
+                }
+            }
+        }
+        begin = end;
+    }
+
+    /* aside, since every pixel is judged by its neighbours as they were */
+    cleaned = g_malloc ((gsize) edge->len * 4 + 1);
+    for (at = 0; at < edge->len; at++)
+    {
+        const guint8 *p = buffer->pixels + (gsize) g_array_index (edge, guint32, at) * 4;
+        guint8       *to = cleaned + (gsize) at * 4;
+        gdouble       subject[3];
+        gdouble       residual;
+        gdouble       cover;
+
+        memcpy (to, p, 4);
+        if (!find_subject (self, buffer, key, state, g_array_index (edge, guint32, at), subject))
+            continue;
+        cover = mix_cover (p, subject, key, &residual);
+        /* nearly pure: the subject's own shading */
+        if (cover > PURE_COVER)
+            continue;
+        for (k = 0; k < 3; k++)
+            to[k] = (guint8) (subject[k] + 0.5);
+        to[3] = (guint8) (p[3] * cover + 0.5);
+    }
+    for (at = 0; at < edge->len; at++)
+        memcpy (buffer->pixels + (gsize) g_array_index (edge, guint32, at) * 4, cleaned + (gsize) at * 4, 4);
+}
+
 static void
 remove_background (LrgAssetCleanup *self,
                    Buffer          *buffer,
@@ -611,7 +786,6 @@ remove_background (LrgAssetCleanup *self,
     guint32            i;
     guint              at;
     guint              k;
-    guint              ring;
 
     state = g_new0 (guint8, n);      /* PIXEL_KEPT */
     queue = g_array_new (FALSE, FALSE, sizeof (guint32));
@@ -651,55 +825,11 @@ remove_background (LrgAssetCleanup *self,
         }
     }
 
-    /* the pixels beside it that are a mix of both */
-    for (ring = 0; ring < SOFT_EDGE && self->softness > 0.0; ring++)
-    {
-        g_array_set_size (queue, 0);
-        for (i = 0; i < n; i++)
-        {
-            gboolean beside = FALSE;
-
-            if (state[i] != PIXEL_KEPT ||
-                color_distance (buffer->pixels + (gsize) i * 4, key) >= self->tolerance + self->softness)
-                continue;
-            FOR_NEIGHBOURS (buffer, i, next, k, 8)
-                beside = beside || state[next] != PIXEL_KEPT;
-            if (beside)
-                g_array_append_val (queue, i);
-        }
-        for (at = 0; at < queue->len; at++)
-            state[g_array_index (queue, guint32, at)] = PIXEL_EDGE;
-    }
-
+    if (self->softness > 0.0)
+        clean_edges (self, buffer, key, state);
     for (i = 0; i < n; i++)
-    {
-        guint8 *p = buffer->pixels + (gsize) i * 4;
-
         if (state[i] == PIXEL_REMOVED)
-        {
-            memset (p, 0, 4);
-        }
-        else if (state[i] == PIXEL_EDGE)
-        {
-            gdouble cover = (color_distance (p, key) - self->tolerance) / self->softness;
-            guint   c;
-
-            cover = CLAMP (cover, 0.0, 1.0);
-            if (cover * 255.0 < 1.0)
-            {
-                memset (p, 0, 4);
-                continue;
-            }
-            /* p = cover x subject + (1 - cover) x key, solved for subject */
-            for (c = 0; c < 3; c++)
-            {
-                gdouble value = (p[c] - (1.0 - cover) * key[c]) / cover;
-
-                p[c] = (guint8) (CLAMP (value, 0.0, 255.0) + 0.5);
-            }
-            p[3] = (guint8) (p[3] * cover + 0.5);
-        }
-    }
+            memset (buffer->pixels + (gsize) i * 4, 0, 4);
 }
 
 /* drops connected groups smaller than @smallest, except the largest */
@@ -957,8 +1087,8 @@ scale_to (LrgAssetCleanup *self,
         width = buffer->width + 2 * pad;
         height = buffer->height + 2 * pad;
     }
-    else if (width == buffer->width && height == buffer->height)
-        return;
+    else if (width == buffer->width && height == buffer->height && (pad == 0 || self->post != NULL))
+        return;      /* a post-process step that made the size made the margin */
     if (width != 0 && width <= 2 * pad)
         pad = 0;
     if (height != 0 && height <= 2 * pad)
