@@ -20,4 +20,8 @@ G_BEGIN_DECLS
 gboolean _lrg_world3d_renderer_get_item_shader (LrgWorld3DRenderer *self,
                                                 gpointer            out_shader);
 
+/* The pass the current item is drawn in, for items that bring a program for
+ * each: shadow maps, the depth prepass, or one of the colour passes. */
+LrgWorld3DRenderPass _lrg_world3d_renderer_get_item_pass (LrgWorld3DRenderer *self);
+
 G_END_DECLS

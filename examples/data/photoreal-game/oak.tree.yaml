@@ -1,0 +1,9 @@
+# oak.tree.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Oaks of the lane.
+species: oak
+seed: 3
+variants: 3

@@ -39,6 +39,7 @@
 #include "../core/lrg-asset-cache.h"
 #include "lrg-level-prepare-private.h"
 #include "../groom/lrg-groom-component.h"
+#include "../landscape/lrg-landscape-component.h"
 #include "../modelling/lrg-mesh-recipe.h"
 #include "../world3d/components/lrg-sculpt-component.h"
 #include "../lighting/lrg-probe-grid.h"
@@ -428,6 +429,7 @@ resolve_component_files (Instantiate3D *ctx,
                          GObject       *comp)
 {
 	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "file" : LRG_IS_GROOM_COMPONENT (comp) ? "groom" :
+	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape" :
 	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;

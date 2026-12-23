@@ -1,0 +1,16 @@
+type: level
+name: land
+default_view: 3d
+environment:
+  sky: {source: equirect, path: evening.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  fog: {enabled: true, type: exponential, color: [0.66, 0.68, 0.70, 0.96], density: 0.0006, sky: 0.9}
+nodes:
+  - name: Sun
+    guid: 9e000000-0000-4000-8000-000000000001
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Land
+    guid: 9e000000-0000-4000-8000-000000000002
+    components:
+      - {type: landscape3d, props: {landscape: lane.landscape.yaml}}

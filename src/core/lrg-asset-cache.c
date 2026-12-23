@@ -445,7 +445,10 @@ lrg_asset_cache_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
-	case PROP_DIRECTORY: self->directory = g_value_dup_string (value); break;
+	case PROP_DIRECTORY:
+		/* files in it keep their names when the process goes elsewhere */
+		self->directory = g_canonicalize_filename (g_value_get_string (value) != NULL ? g_value_get_string (value) : ".", NULL);
+		break;
 	case PROP_ENABLED:   lrg_asset_cache_set_enabled (self, g_value_get_boolean (value)); break;
 	case PROP_MAX_SIZE:
 		g_mutex_lock (&self->lock);

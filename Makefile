@@ -590,6 +590,9 @@ PUBLIC_HEADERS := \
 	src/modelling/lrg-mesh-sculpt.h \
 	src/modelling/lrg-sculpt-settings.h \
 	src/modelling/lrg-mesh-recipe.h \
+	src/landscape/lrg-tree.h \
+	src/landscape/lrg-landscape.h \
+	src/landscape/lrg-landscape-component.h \
 	src/modelling/lrg-mesh-multires.h \
 	src/scene/lrg-gltf-writer.h \
 	src/scene/lrg-obj-writer.h \
@@ -1610,6 +1613,10 @@ SOURCES := \
 	src/modelling/lrg-sculpt-refine.c \
 	src/modelling/lrg-sculpt-settings.c \
 	src/modelling/lrg-mesh-recipe.c \
+	src/landscape/lrg-tree.c \
+	src/landscape/lrg-landscape.c \
+	src/landscape/lrg-landscape-component.c \
+	src/landscape/lrg-landscape-parts.c \
 	src/modelling/lrg-mesh-multires.c \
 	src/scene/lrg-gltf-writer.c \
 	src/scene/lrg-obj-writer.c \

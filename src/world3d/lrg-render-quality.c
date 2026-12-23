@@ -48,6 +48,8 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "sun-angle", KIND_NUMBER, 0.0, 90.0, { 0.0, 0.0, 0.0, 1.0, 1.0, 0.53 } },
 	{ "shadow-samples", KIND_COUNT, 4.0, 64.0, { 16.0, 8.0, 12.0, 12.0, 16.0, 20.0 } },
 	{ "far-shadow-interval", KIND_COUNT, 1.0, 8.0, { 1.0, 3.0, 2.0, 2.0, 2.0, 2.0 } },
+	{ "foliage-density", KIND_NUMBER, 0.0, 1.0, { 1.0, 0.3, 0.6, 0.85, 1.0, 1.0 } },
+	{ "foliage-distance", KIND_NUMBER, 0.1, 4.0, { 1.0, 0.45, 0.65, 0.85, 1.0, 1.0 } },
 	{ "contact-shadows", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 0.0, 1.0, 1.0, 1.0 } },
 	{ "contact-length", KIND_NUMBER, 0.0, 100.0, { 0.25, 0.25, 0.25, 0.25, 0.25, 0.25 } },
 	{ "hdr-lighting", KIND_SWITCH, 0.0, 1.0, { 0.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
@@ -388,6 +390,22 @@ lrg_render_quality_class_init (LrgRenderQualityClass *klass)
 	 *
 	 * The frames between two drawings of the sun's third and further shadow
 	 * cascades.  Shadows of moving things far away follow in these steps.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:foliage-density:
+	 *
+	 * How much of the grass of a landscape is drawn
+	 * (#LrgLandscapeComponent).
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:foliage-distance:
+	 *
+	 * How far away a landscape still has grass, and trees that are meshes and
+	 * not pictures, as a share of what they are made for.
 	 *
 	 * Since: 0.34
 	 */

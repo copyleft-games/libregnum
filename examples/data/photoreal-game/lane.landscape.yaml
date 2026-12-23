@@ -1,0 +1,55 @@
+# lane.landscape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The land around the lane: four kilometres of hills, fields and woods.
+type: landscape
+name: lane
+seed: 12
+cells: 1536
+cell-size: 2.5
+hills: 46
+hill-size: 640
+rim: 95
+calm: 70
+calm-border: 460
+clearing: 34
+field-size: 150
+woods: 0.2
+wood-size: 280
+grass: 0.34
+wetness: 0.5
+grounds:
+  - {kind: grass, texture: turf.texture.yaml, size: 2.6}
+  - {kind: hay, texture: hay.texture.yaml, size: 3.0}
+  - {kind: earth, texture: earth.texture.yaml, size: 2.8}
+  - {kind: gravel, texture: gravel.texture.yaml, size: 3.2}
+  - {kind: rock, texture: rock.texture.yaml, size: 6.0}
+  - {kind: asphalt, texture: asphalt.texture.yaml, size: 2.2}
+lines:
+  # the lane: straight where the game is, then around the hills
+  - {kind: road, width: 7.0, shoulder: 0.55, ditch: 0.32, blend: 24, points: "-1910 420, -1500 330, -1120 90, -760 -40, -420 60, -230 14, -150 0, -60 0, 60 0, 140 0, 230 -22, 420 -140, 690 -190, 980 -60, 1300 150, 1910 260"}
+  # the yard of the workshop
+  - {kind: yard, points: "1.6 3.2, 21.4 3.2, 22.0 15.5, 20.5 19.5, 0.9 19.5, 1.1 8.0"}
+  # a brook under the lane
+  - {kind: stream, width: 1.9, depth: 1.0, points: "-330 620, -210 330, -120 190, -74 92, -58 40, -52 6, -47 -30, -60 -78, -40 -170, 30 -310, 20 -520"}
+  # a track to the fields behind the workshop
+  - {kind: path, width: 2.4, points: "20 17, 27 26, 34 48, 28 90, 52 150, 90 240, 60 380"}
+  # the old wall on the far side of the road, and the hedge behind it
+  - {kind: row, plant: wall, spacing: 2.9, points: "-44 -7.9, -22 -7.7, 8 -7.8, 34 -7.7, 66 -8.4"}
+  - {kind: row, plant: hedge, spacing: 2.7, points: "-34 -10.4, -8 -10.2, 6 -10.6"}
+  - {kind: row, plant: hedge, spacing: 2.7, points: "-44 21, -20 20.5, -3 22"}
+  - {kind: row, plant: wall, spacing: 2.9, points: "24 21, 44 19, 70 20.5"}
+plants:
+  - {name: oak, tree: oak.tree.yaml, place: woods, share: 4, spacing: 8.5, scale-min: 0.75, scale-max: 1.3, points: "-15 -17, 34 26, -60 -26, 88 24, 58 -22"}
+  - {name: birch, tree: birch.tree.yaml, place: woods, share: 3, spacing: 7.5, scale-min: 0.7, scale-max: 1.15, points: "24.5 24, 27.5 21, -36 24, 12 -19, 70 -17"}
+  - {name: spruce, tree: spruce.tree.yaml, place: woods, share: 2.2, spacing: 7.5, scale-min: 0.7, scale-max: 1.3, points: "-24 33, -29 36, -20 38"}
+  - {name: poplar, tree: poplar.tree.yaml, place: points, scale-min: 0.85, scale-max: 1.1, points: "104 -15, 113 -15.5, 122 -16, 131 -17, 140 -18, -92 16, -101 16, -110 17"}
+  - {name: field oak, tree: oak.tree.yaml, place: hedgerow, share: 3, spacing: 38, scale-min: 0.8, scale-max: 1.2}
+  - {name: field birch, tree: birch.tree.yaml, place: hedgerow, share: 1, spacing: 38, scale-min: 0.8, scale-max: 1.1}
+  - {name: lone oak, tree: oak.tree.yaml, place: fields, share: 1, spacing: 130, scale-min: 0.9, scale-max: 1.35}
+  - {name: hawthorn, tree: hawthorn.tree.yaml, place: fields, share: 3, spacing: 85, scale-min: 0.6, scale-max: 1.2, points: "-48 13, -41 -13, 40 -12, 29 15, -9 25"}
+  - {name: hedge, tree: hedge.tree.yaml, place: boundary, share: 3, spacing: 2.7, scale-min: 0.92, scale-max: 1.12, follow-slope: true}
+  - {name: wall, mesh: wall.mesh.yaml, material: stonewall.texture.yaml, material-size: 1.6, place: boundary, share: 1.2, spacing: 2.9, scale-min: 1.0, scale-max: 1.0, follow-slope: true}
+  - {name: rock, mesh: rock.mesh.yaml, material: rock.texture.yaml, material-size: 3.0, place: fields, share: 6, spacing: 45, scale-min: 0.25, scale-max: 1.1, points: "-46 9, -45.2 10.4, 22.8 5.2, -55 7.4, -49 -9"}

@@ -18,6 +18,7 @@
 #include "lrg-node-visual.h"
 #include "../core/lrg-asset-cache-private.h"
 #include "../groom/lrg-groom-private.h"
+#include "../landscape/lrg-landscape-private.h"
 #include "../lighting/lrg-backdrop-private.h"
 #include "../lighting/lrg-environment.h"
 #include "../modelling/lrg-mesh-recipe.h"
@@ -26,6 +27,7 @@
 typedef enum
 {
 	JOB_SKY,
+	JOB_LANDSCAPE,
 	JOB_GROOM,
 	JOB_TEXTURE,
 	JOB_MESH
@@ -35,7 +37,7 @@ typedef struct
 {
 	JobKind  kind;
 	gchar   *path;
-	gchar   *skin;     /* the mesh a groom grows on */
+	gchar   *skin;     /* the mesh a groom grows on; the part of a landscape */
 } Job;
 
 typedef struct
@@ -87,6 +89,20 @@ add_job (Prepare *p,
 		job_free (job);
 }
 
+/* Takes @path. */
+static void
+add_landscape (Prepare *p,
+               gchar   *path)
+{
+	g_autoptr(LrgLandscape) land = path != NULL ? lrg_landscape_new_from_file (path, NULL) : NULL;
+	guint                   n = land != NULL ? 2 + g_list_model_get_n_items (G_LIST_MODEL (land->plants)) : 0;
+	guint                   i;
+
+	for (i = 0; i < n; i++)
+		add_job (p, JOB_LANDSCAPE, g_strdup (path), g_strdup_printf ("%u", i));
+	g_free (path);
+}
+
 static void
 add_node (Prepare *p,
           LrgNode *node)
@@ -104,6 +120,15 @@ add_node (Prepare *p,
 		asset = NULL;
 	if (asset != NULL)
 		add_job (p, JOB_MESH, p->resolve (p->manager, p->base_dir, asset), NULL);
+	for (i = 0; list != NULL && i < list->len; i++)
+	{
+		LrgComponentDesc *desc = (LrgComponentDesc *) g_ptr_array_index (list, i);
+		const GValue     *land = lrg_component_desc_get_value (desc, "landscape");
+
+		if (g_strcmp0 (lrg_component_desc_get_type_name (desc), "landscape3d") == 0 && land != NULL &&
+		    G_VALUE_HOLDS_STRING (land))
+			add_landscape (p, p->resolve (p->manager, p->base_dir, g_value_get_string (land)));
+	}
 	for (i = 0; asset != NULL && list != NULL && i < list->len; i++)
 	{
 		LrgComponentDesc *desc = (LrgComponentDesc *) g_ptr_array_index (list, i);
@@ -157,6 +182,9 @@ run_job (gpointer data,
 
 		break;
 	}
+	case JOB_LANDSCAPE:
+		(void) _lrg_landscape_prepare (job->path, (guint) g_ascii_strtoull (job->skin, NULL, 10));
+		break;
 	case JOB_GROOM:
 		make_groom (job);
 		break;

@@ -287,7 +287,10 @@ static const gchar light_vs[] =
  *    lrg_light_pbr (sun + lights + indirect + light limit, linear
  *    radiance), lrg_surface (material sampling), lrg_light_shade
  *    (everything main() does: surface, decals, lighting, emission, snow,
- *    air, fog, output encoding, alpha cutout).
+ *    air, fog, output encoding, alpha cutout), which is lrg_light_surface
+ *    after lrg_surface: a lit shader that knows its surface better calls the
+ *    former alone.  lrg_fog_color is the fog's colour, or the sky's behind
+ *    it (lrg_environment_set_fog_sky()).
  *
  * Light colours (sunColor, lightColor, the grid's colour texel and
  * ambientColor) arrive in display space as before 0.9.0 (colour x
@@ -344,6 +347,13 @@ static const gchar light_vs[] =
     "vec3 lrg_to_linear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }\n" \
     "vec3 lrg_to_display(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }\n" \
     LRG_ENV_GLSL \
+    "vec3 lrg_fog_color(vec3 p) {\n" \
+    "    if (lrgEnvActive == 0 || lrgEnvParams.w <= 0.0) return fogColor.rgb;\n" \
+    "    vec3 d = normalize(p - fogCamera);\n" \
+    "    d = normalize(vec3(d.x, max(d.y, 0.0) + 0.12, d.z));\n" \
+    "    vec3 sky = textureLod(lrgEnvSpecularMap, lrg_env_rot(d), 0.45 * lrgEnvParams.z).rgb * lrgEnvParams.y;\n" \
+    "    return mix(fogColor.rgb, lrg_to_display(sky), lrgEnvParams.w);\n" \
+    "}\n" \
     LRG_BAKED_GLSL \
     LRG_SSAO_GLSL \
     LRG_DECAL_GLSL \
@@ -620,11 +630,7 @@ static const gchar light_vs[] =
     "                               * (emissionOwn.w > 0.5 ? emissionOwn.rgb : emissionColor));\n" \
     "    return s;\n" \
     "}\n" \
-    "vec4 lrg_light_shade(vec3 p, vec3 normal, vec2 uv, vec4 vcol) {\n" \
-    "    float nlen = length(normal);\n" \
-    "    vec3 ng = nlen > 0.0 ? normal / nlen : vec3(0.0, 1.0, 0.0);\n" \
-    "    LrgSurface s = lrg_surface(p, ng, uv, vcol);\n" \
-    "    if (s.albedo.a < alphaCutoff) discard;\n" \
+    "vec4 lrg_light_surface(vec3 p, vec3 ng, vec2 uv, LrgSurface s) {\n" \
     "    vec3 dv = mapCamera - p;\n" \
     "    vec3 v = dot(dv, dv) > 1e-10 ? normalize(dv) : ng;\n" \
     "    vec3 lit;\n" \
@@ -646,9 +652,17 @@ static const gchar light_vs[] =
     "        float tr = lrg_air(p, ins);\n" \
     "        col = col * tr + ins;\n" \
     "    }\n" \
-    "    col = mix(col, fogColor.rgb, lrg_fog_amount(p));\n" \
+    "    float haze = lrg_fog_amount(p);\n" \
+    "    if (haze > 0.0) col = mix(col, lrg_fog_color(p), haze);\n" \
     "    if (outputLinear != 0) col = lrg_to_linear(col);\n" \
     "    return vec4(col, s.albedo.a);\n" \
+    "}\n" \
+    "vec4 lrg_light_shade(vec3 p, vec3 normal, vec2 uv, vec4 vcol) {\n" \
+    "    float nlen = length(normal);\n" \
+    "    vec3 ng = nlen > 0.0 ? normal / nlen : vec3(0.0, 1.0, 0.0);\n" \
+    "    LrgSurface s = lrg_surface(p, ng, uv, vcol);\n" \
+    "    if (s.albedo.a < alphaCutoff) discard;\n" \
+    "    return lrg_light_surface(p, ng, uv, s);\n" \
     "}\n"
 
 static const gchar light_library[] = LIGHT_LIBRARY;
