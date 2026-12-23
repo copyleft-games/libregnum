@@ -1,0 +1,11 @@
+# canvas.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: canvas
+metallic: 0.0
+roughness: 0.62
+sheen: 0.05
+sheen_roughness: 0.5

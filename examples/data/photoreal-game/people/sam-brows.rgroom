@@ -1,0 +1,139 @@
+# sam-brows.rgroom - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+type: groom
+name: brows
+seed: 17
+layers:
+  - name: brows
+    kind: hair
+    density: 1100000
+    length: 0.0115
+    length-random: 0.35
+    segments: 3
+    width: 0.00012
+    tip-width: 0.3
+    root-depth: 0.0005
+    skin-offset: 0.0003
+    comb-direction: 0 0.35 0
+    comb: 0.92
+    comb-random: 14
+    lift: 22
+    lift-random: 8
+    children: 0
+    clump: 0.15
+    clump-size: 0.002
+    frizz: 0.0004
+    gravity: 0
+    collide: false
+    root-color: 0.040 0.034 0.028
+    tip-color: 0.10 0.09 0.08
+    color-random: 0.3
+    soften: 0.5
+    roughness: 0.5
+    attract:
+      - {kind: sphere, start: 0.03 1.625 -0.080, radius: 0.001, falloff: 0.3, strength: 1}
+    within:
+      - {kind: capsule, start: 0.094 1.6365 -0.0135, end: 0.0905 1.6405 -0.0290, radius: 0.0036, falloff: 0.0014}
+      - {kind: capsule, start: 0.0905 1.6405 -0.0290, end: 0.0790 1.6380 -0.0455, radius: 0.0022, falloff: 0.0016}
+  - name: brows right
+    kind: hair
+    density: 1100000
+    length: 0.0115
+    length-random: 0.35
+    segments: 3
+    width: 0.00012
+    tip-width: 0.3
+    root-depth: 0.0005
+    skin-offset: 0.0003
+    comb-direction: 0 0.35 0
+    comb: 0.92
+    comb-random: 14
+    lift: 22
+    lift-random: 8
+    children: 0
+    clump: 0.15
+    clump-size: 0.002
+    frizz: 0.0004
+    gravity: 0
+    collide: false
+    root-color: 0.040 0.034 0.028
+    tip-color: 0.10 0.09 0.08
+    color-random: 0.3
+    soften: 0.5
+    roughness: 0.5
+    attract:
+      - {kind: sphere, start: 0.03 1.625 0.080, radius: 0.001, falloff: 0.3, strength: 1}
+    within:
+      - {kind: capsule, start: 0.094 1.6365 0.0135, end: 0.0905 1.6405 0.0290, radius: 0.0036, falloff: 0.0014}
+      - {kind: capsule, start: 0.0905 1.6405 0.0290, end: 0.0790 1.6380 0.0455, radius: 0.0022, falloff: 0.0016}
+  - name: lashes up left
+    kind: hair
+    density: 2600000
+    length: 0.0062
+    length-random: 0.3
+    segments: 3
+    width: 0.00011
+    tip-width: 0.2
+    root-depth: 0.0002
+    skin-offset: 0.0001
+    comb-direction: 1 0.55 0
+    comb: 0.75
+    comb-random: 10
+    lift: 60
+    lift-random: 10
+    children: 0
+    clump: 0.3
+    clump-size: 0.002
+    frizz: 0.0002
+    gravity: 0.4
+    gravity-direction: 0 1 0
+    collide: false
+    root-color: 0.012 0.008 0.006
+    tip-color: 0.02 0.013 0.01
+    color-random: 0.2
+    soften: 0.2
+    roughness: 0.5
+    within:
+      - {kind: capsule, start: 0.0808 1.6196 -0.0436, end: 0.0851 1.6222 -0.0397, radius: 0.0011, falloff: 0.0003}
+      - {kind: capsule, start: 0.0851 1.6222 -0.0397, end: 0.0867 1.6238 -0.0357, radius: 0.0011, falloff: 0.0003}
+      - {kind: capsule, start: 0.0867 1.6238 -0.0357, end: 0.0872 1.6243 -0.0318, radius: 0.0011, falloff: 0.0003}
+      - {kind: capsule, start: 0.0872 1.6243 -0.0318, end: 0.0867 1.6238 -0.0279, radius: 0.0011, falloff: 0.0003}
+      - {kind: capsule, start: 0.0867 1.6238 -0.0279, end: 0.0851 1.6222 -0.0239, radius: 0.0011, falloff: 0.0003}
+      - {kind: capsule, start: 0.0851 1.6222 -0.0239, end: 0.0808 1.6196 -0.0200, radius: 0.0011, falloff: 0.0003}
+  - name: lashes up right
+    kind: hair
+    density: 2600000
+    length: 0.0062
+    length-random: 0.3
+    segments: 3
+    width: 0.00011
+    tip-width: 0.2
+    root-depth: 0.0002
+    skin-offset: 0.0001
+    comb-direction: 1 0.55 0
+    comb: 0.75
+    comb-random: 10
+    lift: 60
+    lift-random: 10
+    children: 0
+    clump: 0.3
+    clump-size: 0.002
+    frizz: 0.0002
+    gravity: 0.4
+    gravity-direction: 0 1 0
+    collide: false
+    root-color: 0.012 0.008 0.006
+    tip-color: 0.02 0.013 0.01
+    color-random: 0.2
+    soften: 0.2
+    roughness: 0.5
+    within:
+      - {kind: capsule, start: 0.0808 1.6196 0.0200, end: 0.0851 1.6222 0.0239, radius: 0.0011, falloff: 0.0003}
+      - {kind: capsule, start: 0.0851 1.6222 0.0239, end: 0.0867 1.6238 0.0279, radius: 0.0011, falloff: 0.0003}
+      - {kind: capsule, start: 0.0867 1.6238 0.0279, end: 0.0872 1.6243 0.0318, radius: 0.0011, falloff: 0.0003}
+      - {kind: capsule, start: 0.0872 1.6243 0.0318, end: 0.0867 1.6238 0.0357, radius: 0.0011, falloff: 0.0003}
+      - {kind: capsule, start: 0.0867 1.6238 0.0357, end: 0.0851 1.6222 0.0397, radius: 0.0011, falloff: 0.0003}
+      - {kind: capsule, start: 0.0851 1.6222 0.0397, end: 0.0808 1.6196 0.0436, radius: 0.0011, falloff: 0.0003}

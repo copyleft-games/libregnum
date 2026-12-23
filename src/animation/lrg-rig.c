@@ -175,6 +175,8 @@ read_bone (LrgRig        *self,
 	bone.parent = -1;
 	bone.twist_of = -1;
 	bone.twist_share = 0.5f;
+	bone.follows = -1;
+	bone.follow_share = 1.0f;
 	*out_has_to = FALSE;
 	if (!_lrg_terrain_rd_mapping (rd, node, path, &map))
 		return FALSE;
@@ -205,6 +207,10 @@ read_bone (LrgRig        *self,
 			good = read_bone_name (self, rd, member, p, &bone.twist_of);
 		else if (g_str_equal (key, "twist_share"))
 			good = _lrg_terrain_rd_number (rd, member, p, -1.0, 1.0, &bone.twist_share);
+		else if (g_str_equal (key, "follows"))
+			good = read_bone_name (self, rd, member, p, &bone.follows);
+		else if (g_str_equal (key, "follow_share"))
+			good = _lrg_terrain_rd_number (rd, member, p, 0.0, 1.0, &bone.follow_share);
 		else if (g_str_equal (key, "areas"))
 		{
 			YamlSequence *list;
@@ -276,6 +282,7 @@ mirror_bone (LrgRig   *self,
 	bone.name = name;
 	bone.parent = mirrored_bone (self, from->parent);
 	bone.twist_of = mirrored_bone (self, from->twist_of);
+	bone.follows = mirrored_bone (self, from->follows);
 	bone.at[2] = -bone.at[2];
 	bone.to[2] = -bone.to[2];
 	if (from->areas != NULL)
@@ -927,6 +934,13 @@ _lrg_rig_twist (LrgRig      *self,
 		gfloat            axis[3], twist[4], d, len;
 		guint             k;
 
+		if (bone->follows >= 0)
+		{
+			gfloat share[4];
+
+			quat_mix (none, &local[bone->follows].rotation_x, bone->follow_share, share);
+			quat_mul (share, &local[i].rotation_x, &local[i].rotation_x);
+		}
 		if (bone->twist_of < 0)
 			continue;
 		of = BONE (self, bone->twist_of);

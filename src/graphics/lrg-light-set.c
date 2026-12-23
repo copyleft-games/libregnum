@@ -458,6 +458,10 @@ static const gchar light_vs[] =
     "    }\n" \
     "    gLrgIrradiance += irr * vis + scr.rgb;\n" \
     "    vec3 res = matt * (irr * vis + scr.rgb);\n" \
+    "    if ((layers & 32) != 0) {\n" \
+    "        brdf = lrg_layers_brdf(0.75, rough) * vec2(1.0, 0.5);\n" \
+    "        spec *= mix(1.0, 0.22, lrgSubsurface.w) * mix(vec3(1.0), clamp(sqrt(alb) * 2.0, 0.0, 1.0), 0.5 * lrgSubsurface.w);\n" \
+    "    }\n" \
     "    if (coated) shine = lrg_screen_specular(shine, p, ng, v, lrgCoat.y);\n" \
     "    else spec = lrg_screen_specular(spec, p, mn, v, rough);\n" \
     "    res += spec * (F0 * brdf.x + brdf.y);\n" \

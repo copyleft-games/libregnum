@@ -1,0 +1,23 @@
+# scarf.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: knitted scarf
+seed: 1
+height_scale: 0.0022
+nodes:
+  - {id: here, type: position}
+  - {id: tone, type: vertex_color}
+  - {id: parts, type: split, inputs: {in: here.position}}
+  - {id: a, type: stripes, inputs: {in: parts.y, scale: 170, width: 1.0}}
+  - {id: s1, type: mul, inputs: {a: a.height, b: 0.005}}
+  - {id: side, type: add, inputs: {a: parts.z, b: s1.out}}
+  - {id: b, type: stripes, inputs: {in: side.out, scale: 130, width: 1.0}}
+  - {id: knit, type: lerp, inputs: {a: a.height, b: b.height, t: 0.5}}
+  - {id: fuzz, type: noise_simplex, params: {seed: 5}, inputs: {position: here.position, scale: 900}}
+  - {id: relief, type: lerp, inputs: {a: knit.out, b: fuzz.out, t: 0.14}}
+  - {id: light, type: remap, inputs: {in: relief.out, in_min: 0.1, in_max: 0.9, out_min: 0.50, out_max: 1.2}}
+  - {id: colour, type: mul, inputs: {a: tone.rgb, b: light.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: 0.95, height: relief.out}}

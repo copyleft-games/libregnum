@@ -719,7 +719,6 @@ pose_at (LrgRig            *rig,
 			_lrg_rig_to_world (rig, local, world, (guint) limb->toes);
 		}
 	}
-	_lrg_rig_twist (rig, local);
 }
 
 static LrgAnimationClip *

@@ -165,6 +165,29 @@ _lrg_groom_shapes_weight (const GroomPlacement *p,
 	return weight;
 }
 
+/* FALSE when nothing on a triangle can be in one of the only areas. */
+static gboolean
+may_reach (const GroomPlacement *p,
+           GroomV3               a,
+           GroomV3               b,
+           GroomV3               c)
+{
+	const GroomV3 middle = gv_scale (gv_add (gv_add (a, b), c), 1.0f / 3.0f);
+	const gfloat  size = MAX (gv_len (gv_sub (a, middle)), MAX (gv_len (gv_sub (b, middle)), gv_len (gv_sub (c, middle))));
+	guint         k;
+
+	if (p->within == NULL || p->within->len == 0)
+		return TRUE;
+	for (k = 0; k < p->within->len; k++)
+	{
+		LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (p->within, k);
+
+		if (_lrg_groom_shape_distance (shape, middle) <= size + shape->falloff)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static void
 fill_pool (GArray               *pool,
            LrgMeshSurface       *surface,
@@ -282,7 +305,7 @@ _lrg_groom_place (LrgMeshSurface        *surface,
 			gfloat              most[3] = { 0.0f, 0.0f, 0.0f };
 			guint               k;
 
-			if (isfinite (face) && face > 0.0f &&
+			if (isfinite (face) && face > 0.0f && may_reach (p, a, b, c) &&
 			    (p->submesh == NULL || lrg_mesh_data_get_triangle_submesh (mesh, t) == submesh))
 			{
 				for (k = 0; k < 3; k++)

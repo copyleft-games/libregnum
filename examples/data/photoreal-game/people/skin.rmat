@@ -3,7 +3,6 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Skin; the colours are in the mesh.
 version: 1
 name: skin
 base_color: [1.0, 1.0, 1.0, 1.0]

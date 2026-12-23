@@ -1,0 +1,26 @@
+# coat.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: wool coat
+seed: 3
+height_scale: 0.0045
+nodes:
+  - {id: here, type: position}
+  - {id: tone, type: vertex_color}
+  # folds hang down and run a little across
+  - {id: hang, type: transform, inputs: {position: here.position, scale: [1.0, 0.36, 1.0], rotate: [0, 0, 12]}}
+  - {id: bent, type: warp, params: {octaves: 2, seed: 4}, inputs: {position: hang.out, amount: 0.045, scale: 7}}
+  - {id: folds, type: fbm, params: {octaves: 3, gain: 0.45, seed: 8}, inputs: {position: bent.out, scale: 13}}
+  - {id: fold, type: smoothstep, inputs: {edge0: 0.30, edge1: 0.72, x: folds.out}}
+  - {id: grain, type: noise_simplex, params: {seed: 5}, inputs: {position: here.position, scale: 620}}
+  - {id: nap, type: fbm, params: {octaves: 3, seed: 6}, inputs: {position: here.position, scale: 160}}
+  - {id: cloth, type: lerp, inputs: {a: nap.out, b: grain.out, t: 0.55}}
+  - {id: relief, type: lerp, inputs: {a: fold.out, b: cloth.out, t: 0.07}}
+  - {id: worn, type: remap, inputs: {in: cloth.out, in_min: 0.25, in_max: 0.75, out_min: 0.72, out_max: 1.22}}
+  - {id: deep, type: remap, inputs: {in: folds.out, in_min: 0.3, in_max: 0.7, out_min: 0.86, out_max: 1.06}}
+  - {id: shade, type: mul, inputs: {a: worn.out, b: deep.out}}
+  - {id: colour, type: mul, inputs: {a: tone.rgb, b: shade.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: 0.93, height: relief.out}}

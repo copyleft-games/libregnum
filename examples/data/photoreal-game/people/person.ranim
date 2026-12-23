@@ -1,0 +1,69 @@
+# person.ranim - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# When people do what: LrgPersonComponent sets speed, turn, seated and
+# speaking, and asks for a wave.
+version: 1
+name: person
+clips:
+  idle: {source: person.motion.yaml}
+  stroll: {source: person.motion.yaml}
+  walk: {source: person.motion.yaml}
+  run: {source: person.motion.yaml}
+  drive: {source: person.motion.yaml}
+  get_in: {source: person.motion.yaml}
+  get_out: {source: person.motion.yaml}
+  talk: {source: person.motion.yaml}
+  wave: {source: person.motion.yaml}
+parameters:
+  - {name: speed, type: float}
+  - {name: turn, type: float}
+  - {name: seated, type: bool}
+  - {name: speaking, type: bool}
+  - {name: wave, type: trigger}
+layers:
+  - name: body
+    default: stand
+    states:
+      - {name: stand, clip: idle}
+      - name: go
+        blend_tree:
+          type: 1d
+          parameter: speed
+          children:
+            - {clip: stroll, threshold: 0.68}
+            - {clip: walk, threshold: 1.30}
+            - {clip: run, threshold: 2.70}
+      - {name: sit down, clip: get_in}
+      - {name: sit, clip: drive}
+      - {name: get up, clip: get_out}
+    transitions:
+      - {from: stand, to: go, duration: 0.22, conditions: [{parameter: speed, op: '>', value: 0.12}]}
+      - {from: go, to: stand, duration: 0.30, conditions: [{parameter: speed, op: '<', value: 0.10}]}
+      - {from: stand, to: sit down, duration: 0.15, conditions: [{parameter: seated}]}
+      - {from: go, to: sit down, duration: 0.25, conditions: [{parameter: seated}]}
+      - {from: sit down, to: sit, duration: 0.20, exit_time: 0.95}
+      - {from: sit, to: get up, duration: 0.15, conditions: [{parameter: seated, op: '!=', value: true}]}
+      - {from: sit down, to: get up, duration: 0.40, conditions: [{parameter: seated, op: '!=', value: true}]}
+      - {from: get up, to: stand, duration: 0.25, exit_time: 0.93}
+  # layers in a state called "none" fade out
+  - name: talk
+    mask: [chest]
+    default: none
+    states:
+      - {name: none, clip: idle}
+      - {name: talk, clip: talk}
+    transitions:
+      - {from: none, to: talk, duration: 0.3, conditions: [{parameter: speaking}]}
+      - {from: talk, to: none, duration: 0.4, conditions: [{parameter: speaking, op: '!=', value: true}]}
+  - name: gesture
+    mask: [clavicle.R]
+    default: none
+    states:
+      - {name: none, clip: idle}
+      - {name: wave, clip: wave}
+    transitions:
+      - {from: none, to: wave, duration: 0.1, conditions: [{parameter: wave}]}
+      - {from: wave, to: none, duration: 0.2, exit_time: 0.96}

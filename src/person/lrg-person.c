@@ -12,7 +12,7 @@
 #include <raylib.h>
 #include <yaml-glib.h>
 
-#include "lrg-person.h"
+#include "lrg-person-private.h"
 #include "../animation/lrg-rig-private.h"
 #include "../graphics/lrg-mesh-simplify.h"
 #include "../graphics/lrg-terrain-asset-private.h"
@@ -65,6 +65,8 @@ struct _LrgPerson
 	LrgRig    *rig;
 	GPtrArray *parts;
 	gboolean   built;
+	GThread   *builder;       /* building ahead, nullable */
+	GError    *problem;       /* what it met */
 };
 
 G_DEFINE_FINAL_TYPE (LrgPerson, lrg_person, G_TYPE_OBJECT)
@@ -111,6 +113,9 @@ lrg_person_finalize (GObject *object)
 {
 	LrgPerson *self = LRG_PERSON (object);
 
+	if (self->builder != NULL)
+		g_thread_join (self->builder);
+	g_clear_error (&self->problem);
 	g_free (self->directory);
 	g_free (self->name);
 	g_free (self->motion);
@@ -460,7 +465,7 @@ bake_texture (LrgPerson    *self,
 		LRG_PROCEDURAL_CHANNEL_COLOR, LRG_PROCEDURAL_CHANNEL_NORMAL, LRG_PROCEDURAL_CHANNEL_ORM
 	};
 	g_autoptr(LrgProceduralTexture) texture = lrg_procedural_texture_new_from_file (part->texture, error);
-	guint                           i;
+	guint                           i, size;
 
 	if (texture == NULL)
 		return FALSE;
@@ -468,8 +473,9 @@ bake_texture (LrgPerson    *self,
 	{
 		if (channels[i] == LRG_PROCEDURAL_CHANNEL_NORMAL && !lrg_procedural_texture_uses_height (texture))
 			continue;
-		part->images[i] = lrg_procedural_texture_render_mesh_image (texture, mesh, channels[i], part->texture_size,
-		                                                            part->texture_size, 4, error);
+		/* roughness has no fine lines */
+		size = channels[i] == LRG_PROCEDURAL_CHANNEL_ORM ? MAX (part->texture_size / 2, 16) : part->texture_size;
+		part->images[i] = lrg_procedural_texture_render_mesh_image (texture, mesh, channels[i], size, size, 4, error);
 		if (part->images[i] == NULL)
 			return FALSE;
 	}
@@ -717,32 +723,108 @@ build_groom_part (LrgPerson  *self,
 	return TRUE;
 }
 
-gboolean
-lrg_person_build (LrgPerson  *self,
-                  GError    **error)
+typedef struct
 {
-	guint i, n;
+	LrgPerson *self;
+	GMutex     lock;
+	GError    *error;      /* the first */
+} Workshop;
 
-	g_return_val_if_fail (LRG_IS_PERSON (self), FALSE);
-	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+static void
+make_part (gpointer data,
+           gpointer user_data)
+{
+	Part              *part = (Part *) data;
+	Workshop          *shop = (Workshop *) user_data;
+	const gint64       start = g_get_monotonic_time ();
+	g_autoptr(GError)  error = NULL;
 
-	if (self->built)
-		return TRUE;
+	if (!build_mesh_part (shop->self, part, &error))
+	{
+		g_prefix_error (&error, "%s: ", part->name);
+		g_mutex_lock (&shop->lock);
+		if (shop->error == NULL)
+			shop->error = (GError *) g_steal_pointer (&error);
+		g_mutex_unlock (&shop->lock);
+	}
+	g_debug ("person: %s took %.2f s", part->name, (gdouble) (g_get_monotonic_time () - start) / 1e6);
+}
+
+static gboolean
+build (LrgPerson  *self,
+       GError    **error)
+{
+	Workshop     shop = { self, { 0 }, NULL };
+	GThreadPool *pool;
+	guint        i, n;
+
+	/* what is made of shapes, side by side ... */
+	g_mutex_init (&shop.lock);
+	pool = g_thread_pool_new (make_part, &shop, (gint) CLAMP (g_get_num_processors () / 2, 1, 8), FALSE, NULL);
+	for (i = 0; i < self->parts->len; i++)
+	{
+		Part *part = (Part *) g_ptr_array_index (self->parts, i);
+
+		if (part->mesh != NULL && part->shape[0] == NULL)
+			g_thread_pool_push (pool, part, NULL);
+	}
+	g_thread_pool_free (pool, FALSE, TRUE);
+	g_mutex_clear (&shop.lock);
+	if (shop.error != NULL)
+	{
+		g_propagate_error (error, shop.error);
+		return FALSE;
+	}
+	/* ... then what grows on it */
 	for (i = 0; i < self->parts->len; i += n)
 	{
 		Part *part = (Part *) g_ptr_array_index (self->parts, i);
 
 		n = 1;
-		if (part->shape[0] != NULL)
-			continue;    /* from an earlier try */
-		if (!(part->mesh != NULL ? build_mesh_part (self, part, error) : build_groom_part (self, i, &n, error)))
+		if (part->groom != NULL && part->coat == NULL && !build_groom_part (self, i, &n, error))
 		{
 			g_prefix_error (error, "%s: ", part->name);
 			return FALSE;
 		}
 	}
-	self->built = TRUE;
 	return TRUE;
+}
+
+static gpointer
+build_ahead (gpointer data)
+{
+	LrgPerson *self = (LrgPerson *) data;
+
+	return GINT_TO_POINTER (build (self, &self->problem));
+}
+
+void
+_lrg_person_begin_build (LrgPerson *self)
+{
+	if (!self->built && self->builder == NULL)
+		self->builder = g_thread_new ("person", build_ahead, self);
+}
+
+gboolean
+lrg_person_build (LrgPerson  *self,
+                  GError    **error)
+{
+	g_return_val_if_fail (LRG_IS_PERSON (self), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (self->builder != NULL)
+	{
+		self->built = GPOINTER_TO_INT (g_thread_join (self->builder)) != 0;
+		self->builder = NULL;
+		if (!self->built)
+		{
+			g_propagate_error (error, (GError *) g_steal_pointer (&self->problem));
+			return FALSE;
+		}
+	}
+	if (!self->built)
+		self->built = build (self, error);
+	return self->built;
 }
 
 /* ==========================================================================
@@ -860,17 +942,20 @@ lrg_person_get_part_material (LrgPerson *self,
 			material = lrg_material_new ();
 		if (p->coat != NULL)
 		{
-			g_autoptr(LrgMaterial) cards = lrg_groom_coat_create_material (p->coat, p->coat_layer, LRG_GROOM_DETAIL_CARD);
-			GrlTexture            *strands = lrg_material_get_texture (cards, LRG_MATERIAL_SLOT_ALBEDO);
+			g_autoptr(LrgMaterial) cards = lrg_groom_coat_create_material (p->coat, p->coat_layer, LRG_GROOM_DETAIL_SIMPLE);
+			g_autoptr(GrlImage)    strands = NULL;
 
-			lrg_material_set_blend_mode (material, lrg_material_get_blend_mode (cards));
-			lrg_material_set_alpha_cutoff (material, lrg_material_get_alpha_cutoff (cards));
+			lrg_material_set_blend_mode (material, LRG_MATERIAL_BLEND_CUTOUT);
+			lrg_material_set_alpha_cutoff (material, 0.35f);
 			lrg_material_set_double_sided (material, TRUE);
 			lrg_material_set_cull_mode (material, LRG_MATERIAL_CULL_NONE);
 			if (p->material == NULL)
 				lrg_material_set_roughness (material, lrg_material_get_roughness (cards));
-			if (strands != NULL)
-				lrg_material_set_texture (material, LRG_MATERIAL_SLOT_ALBEDO, strands);
+			/* with mipmaps: strands finer than a pixel grow together instead
+			 * of flickering */
+			if (IsWindowReady ())
+				strands = lrg_groom_coat_bake_texture (p->coat, p->coat_layer, 512, 128);
+			give_image (material, LRG_MATERIAL_SLOT_ALBEDO, strands);
 		}
 		if (IsWindowReady ())
 		{

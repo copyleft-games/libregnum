@@ -30,6 +30,12 @@ nodes:
       - name: Rear lights
         guid: 9e000000-0000-4000-8000-000000000105
         visual: {kind: mesh_asset, asset: car-tail.shape.yaml, material: tail.rmat}
+      - name: Seat
+        guid: 9e000000-0000-4000-8000-00000000010a
+        transform: {location: [-0.38, 0.60, -0.34]}
+      - name: Wheel
+        guid: 9e000000-0000-4000-8000-00000000010b
+        transform: {location: [0.20, 0.88, -0.34], rotation: [0, 0, 1.05]}
       - name: Wheel 1
         guid: 9e000000-0000-4000-8000-000000000110
         transform: {location: [1.18, 0.325, 0.7]}

@@ -36,6 +36,8 @@ typedef struct
 	GArray *areas;        /* LrgRigArea, nullable */
 	gint    twist_of;     /* takes a share of that bone's turn about the limb, or -1 */
 	gfloat  twist_share;
+	gint    follows;      /* turns with a share of that bone's turn, or -1 */
+	gfloat  follow_share;
 } LrgRigBone;
 
 typedef struct
@@ -113,7 +115,7 @@ G_GNUC_INTERNAL void _lrg_rig_roll_foot (LrgRig *self,
                                          gfloat *target,
                                          gfloat *turn);
 
-/* Gives twist bones their share of the turn of the bones they follow. */
+/* Gives bones their share of the turn of those they twist with or follow. */
 G_GNUC_INTERNAL void _lrg_rig_twist (LrgRig      *self,
                                      LrgBonePose *local);
 

@@ -378,12 +378,14 @@ nodes:
   # --- who and what moves
   - name: Alex
     guid: 9e000000-0000-4000-8000-000000000050
-    transform: {location: [-27, 0, 5.2], rotation: [0, 0, 0]}
-    prefab: {source: person.rprefab, storage: reference}
+    transform: {location: [-26.6, 0, 1.35], rotation: [0, 0, 0]}
+    components:
+      - {type: person3d, props: {person: people/alex.person.yaml, wind: "0.9 0 0.5"}}
   - name: Sam
     guid: 9e000000-0000-4000-8000-000000000051
     transform: {location: [10.2, 0, 9.5], rotation: [0, 2.48, 0]}
-    prefab: {source: person.rprefab, storage: reference}
+    components:
+      - {type: person3d, props: {person: people/sam.person.yaml, look-at: Alex, wind: "0.9 0 0.5"}}
   - name: Car
     guid: 9e000000-0000-4000-8000-000000000052
     transform: {location: [-22, 0, 2.6], rotation: [0, 0, 0]}

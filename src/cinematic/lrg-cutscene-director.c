@@ -36,6 +36,7 @@
 #include "lrg-camera-rig.h"
 #include "lrg-camera-rig-private.h"
 #include "lrg-cutscene-actor-private.h"
+#include "../person/lrg-person-component.h"
 #include "lrg-cutscene-private.h"
 #include "lrg-physical-camera.h"
 #include "../animation/lrg-anim-graph.h"
@@ -1681,6 +1682,16 @@ clear_subtitle (LrgCutsceneDirector *self)
 	g_clear_pointer (&self->speaker, g_free);
 }
 
+/* Somebody with a face, by the name of the entity. */
+static LrgPersonComponent *
+find_person (LrgCutsceneDirector *self,
+             const gchar         *name)
+{
+	LrgEntity3D *entity = self->world != NULL && *name != '\0' ? lrg_world3d_find_by_name (self->world, name) : NULL;
+
+	return entity != NULL ? (LrgPersonComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_PERSON_COMPONENT) : NULL;
+}
+
 /* "[seconds|[speaker|]]text" */
 static void
 set_subtitle (LrgCutsceneDirector *self,
@@ -1710,6 +1721,14 @@ set_subtitle (LrgCutsceneDirector *self,
 	/* Without a length, as long as it takes to read */
 	self->subtitle_left = (seconds > 0.0) ? (gfloat) seconds
 	                                      : MAX (1.5f, (gfloat) g_utf8_strlen (text, -1) / 15.0f);
+	if (n >= 3)
+	{
+		LrgPersonComponent *person = find_person (self, parts[1]);
+
+		/* the last quarter is for reading on */
+		if (person != NULL)
+			lrg_person_component_speak (person, text, MIN (self->subtitle_left * 0.8f, 0.4f + (gfloat) g_utf8_strlen (text, -1) / 14.0f));
+	}
 }
 
 static void
@@ -1814,6 +1833,15 @@ obey (LrgCutsceneDirector *self,
 
 	if (strcmp (name, "subtitle") == 0)
 		set_subtitle (self, payload);
+	else if (strcmp (name, "perform") == 0)
+	{
+		/* "name|action" */
+		g_auto(GStrv)       who = g_strsplit (payload != NULL ? payload : "", "|", 2);
+		LrgPersonComponent *person = g_strv_length (who) == 2 ? find_person (self, g_strstrip (who[0])) : NULL;
+
+		if (person == NULL || !lrg_person_component_perform (person, g_strstrip (who[1])))
+			g_warning ("LrgCutsceneDirector: nobody can perform '%s'", payload != NULL ? payload : "");
+	}
 	else if (strcmp (name, "fade") == 0)
 		obey_fade (self, w);
 	else if (strcmp (name, "letterbox") == 0)

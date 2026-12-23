@@ -17,6 +17,9 @@
 #include <string.h>
 
 #include "lrg-person-component.h"
+#include "lrg-person-private.h"
+#include "../animation/lrg-animation-layer.h"
+#include "../animation/lrg-animation-state-machine.h"
 #include "../animation/lrg-rig-private.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
@@ -84,6 +87,7 @@ struct _LrgPersonComponent
 
 	gchar                    *file;
 	LrgPerson                *person;
+	LrgPerson                *coming;        /* being made in the background */
 	gboolean                  tried;         /* loading happened, whatever came of it */
 	LrgRig                   *rig;           /* of the person */
 	LrgSkeleton              *skeleton;
@@ -118,6 +122,10 @@ struct _LrgPersonComponent
 	LrgBonePose               from;          /* the root when it began to sit down */
 	LrgBonePose               out_of;        /* the last seat, against the entity */
 	gboolean                  sits;
+
+	gfloat                    steering;      /* degrees, to the right */
+	gfloat                    wheel_turn[4]; /* of the wheel's entity when it is straight */
+	LrgEntity3D              *wheel_known;   /* whose; only compared */
 
 	/* the gaze */
 	gchar                    *look_at;
@@ -157,6 +165,7 @@ enum
 	PROP_SEAT,
 	PROP_WHEEL,
 	PROP_WHEEL_RADIUS,
+	PROP_STEERING,
 	PROP_SEAT_TIME,
 	PROP_LOOK_AT,
 	PROP_LOOK_HEIGHT,
@@ -321,6 +330,7 @@ drop_body (LrgPersonComponent *self)
 	g_clear_object (&self->graph);
 	g_clear_object (&self->skeleton);
 	g_clear_object (&self->person);
+	g_clear_object (&self->coming);
 	self->rig = NULL;
 	g_clear_pointer (&self->local, g_free);
 	g_clear_pointer (&self->world, g_free);
@@ -373,6 +383,25 @@ get_shared (const gchar  *file,
 	return person;
 }
 
+/* Reads the person and has the body made in the background, so that
+ * several people in a level are made side by side. */
+static void
+begin_body (LrgPersonComponent *self)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (self->tried || self->person != NULL || self->coming != NULL || self->file == NULL)
+		return;
+	self->coming = get_shared (self->file, &error);
+	if (self->coming != NULL)
+		_lrg_person_begin_build (self->coming);
+	else
+	{
+		g_warning ("person: %s", error->message);
+		self->tried = TRUE;
+	}
+}
+
 static gboolean
 ensure_body (LrgPersonComponent *self)
 {
@@ -385,9 +414,12 @@ ensure_body (LrgPersonComponent *self)
 		return TRUE;
 	if (self->tried || self->file == NULL || entity == NULL)
 		return FALSE;
+	begin_body (self);
+	if (self->coming == NULL)
+		return FALSE;
 	self->tried = TRUE;
-	self->person = get_shared (self->file, &error);
-	if (self->person == NULL || !lrg_person_build (self->person, &error))
+	self->person = (LrgPerson *) g_steal_pointer (&self->coming);
+	if (!lrg_person_build (self->person, &error))
 	{
 		g_warning ("person: %s", error->message);
 		g_clear_object (&self->person);
@@ -417,6 +449,8 @@ ensure_body (LrgPersonComponent *self)
 			self->has_seated = graph_has (self->graph, "seated", LRG_ANIM_PARAMETER_BOOL);
 			self->has_speaking = graph_has (self->graph, "speaking", LRG_ANIM_PARAMETER_BOOL);
 			lrg_anim_graph_start (self->graph);
+			for (i = 1; i < lrg_anim_graph_get_layer_count (self->graph); i++)
+				lrg_animation_layer_set_weight (lrg_anim_graph_get_layer (self->graph, i), 0.0f);
 		}
 	}
 	if (self->model == NULL)
@@ -549,6 +583,12 @@ update_root (LrgPersonComponent *self,
 	sits = seat_pose (self, &seat);
 	if (sits && !self->sits)
 		self->from = self->has_last ? self->root : home;
+	if (!sits && self->sits)
+	{
+		/* the way out begins where the body is now */
+		pose_inverse (&home, &back);
+		pose_compose (&back, &self->root, &self->out_of);
+	}
 	self->sits = sits;
 	step = delta / MAX (self->seat_time, 1e-3f);
 	self->seated = CLAMP (self->seated + (sits ? step : -step), 0.0f, 1.0f);
@@ -558,9 +598,6 @@ update_root (LrgPersonComponent *self,
 	if (sits)
 	{
 		pose_mix (&self->from, &seat, ease (self->seated * 1.5f - 0.35f), &self->root);
-		/* the way out begins from where the seat is by then */
-		pose_inverse (&home, &back);
-		pose_compose (&back, &self->root, &self->out_of);
 	}
 	else if (self->seated > 0.0f)
 	{
@@ -839,9 +876,27 @@ update_face (LrgPersonComponent *self,
  * Hands on the wheel
  * ========================================================================== */
 
+static void
+turn_wheel (LrgPersonComponent *self,
+            LrgEntity3D        *wheel)
+{
+	/* seen by the driver, against the column, right is clockwise */
+	const gfloat half = -self->steering * (gfloat) G_PI / 360.0f;
+	const gfloat spin[4] = { 0.0f, sinf (half), 0.0f, cosf (half) };
+	gfloat       q[4];
+
+	if (self->wheel_known != wheel)
+	{
+		self->wheel_known = wheel;
+		lrg_entity3d_get_rotation (wheel, self->wheel_turn);
+	}
+	quat_mul (self->wheel_turn, spin, q);
+	lrg_entity3d_set_rotation (wheel, q);
+}
+
 /*
- * The wheel turns about the x axis of its entity, which points away from
- * the driver along the column.  Hands hold it at a quarter to three, go
+ * The wheel turns about the y axis of its entity, the column, which points
+ * to the driver.  Hands hold it at a quarter to three, go
  * with it as far as arms like to, and take hold again after that.
  */
 static void
@@ -851,11 +906,17 @@ update_hands (LrgPersonComponent *self)
 	LrgEntity3D              *wheel = self->seated > 0.35f && self->sits ? find_entity (self, self->wheel) : NULL;
 	const gfloat              weight = ease ((self->seated - 0.55f) / 0.4f);
 	LrgBonePose               inverse, pose;
-	gfloat                    axis[3] = { 1.0f, 0.0f, 0.0f }, up[3] = { 0.0f, 1.0f, 0.0f }, side[3], turned[3], angle, len;
+	gfloat                    axis[3] = { 0.0f, -1.0f, 0.0f }, up[3] = { 0.0f, 1.0f, 0.0f }, side[3], angle, len;
 	guint                     i, k, n;
 	const LrgRigBone         *bones = _lrg_rig_get_bones (self->rig, &n);
 
-	if (wheel == NULL || weight <= 0.0f)
+	if (wheel == NULL)
+	{
+		self->wheel_known = NULL;
+		return;
+	}
+	turn_wheel (self, wheel);
+	if (weight <= 0.0f)
 		return;
 	entity_pose (wheel, &pose);
 	pose_inverse (&self->root, &inverse);
@@ -874,14 +935,8 @@ update_hands (LrgPersonComponent *self)
 	side[0] = axis[1] * up[2] - axis[2] * up[1];     /* to the right */
 	side[1] = axis[2] * up[0] - axis[0] * up[2];
 	side[2] = axis[0] * up[1] - axis[1] * up[0];
-	turned[0] = 0.0f;
-	turned[1] = 1.0f;
-	turned[2] = 0.0f;
-	quat_rotate (&pose.rotation_x, turned, turned);
-	angle = atan2f (turned[0] * side[0] + turned[1] * side[1] + turned[2] * side[2],
-	                turned[0] * up[0] + turned[1] * up[1] + turned[2] * up[2]);
 	/* an arm goes along for a good quarter of a turn, softly */
-	angle = 1.2f * tanhf (angle / 1.2f);
+	angle = 1.2f * tanhf (self->steering * (gfloat) G_PI / 180.0f / 1.2f);
 	for (i = 0; i < 2; i++)
 	{
 		const gint        limb = _lrg_rig_find_limb (self->rig, hands[i]);
@@ -1105,6 +1160,27 @@ update_chains (LrgPersonComponent *self,
 	self->swings_fresh = TRUE;
 }
 
+/* Layers over the first come in with their states, and leave for the state
+ * "none". */
+static void
+fade_layers (LrgPersonComponent *self,
+             gfloat              delta)
+{
+	guint i;
+
+	for (i = 1; i < lrg_anim_graph_get_layer_count (self->graph); i++)
+	{
+		LrgAnimationLayer        *layer = lrg_anim_graph_get_layer (self->graph, i);
+		LrgAnimationStateMachine *machine = lrg_animation_layer_get_state_machine (layer);
+		const gchar              *state = machine != NULL ? lrg_animation_state_machine_get_current_state_name (machine) : NULL;
+		const gfloat              want = state == NULL || g_str_equal (state, "none") ? 0.0f : 1.0f;
+		const gfloat              now = lrg_animation_layer_get_weight (layer);
+
+		if (now != want)
+			lrg_animation_layer_set_weight (layer, now + CLAMP (want - now, -delta / 0.4f, delta / 0.25f));
+	}
+}
+
 /* ==========================================================================
  * LrgComponent
  * ========================================================================== */
@@ -1163,6 +1239,7 @@ lrg_person_component_update (LrgComponent *component,
 		if (self->has_speaking)
 			lrg_anim_graph_set_bool (self->graph, "speaking", self->words->len > 0);
 		lrg_anim_graph_update (self->graph, delta);
+		fade_layers (self, delta);
 		lrg_anim_graph_evaluate (self->graph, self->skeleton, self->local, self->n_bones, moved, &yaw);
 	}
 	else
@@ -1207,7 +1284,7 @@ lrg_person_component_attached_entity (LrgComponent *component,
                                       LrgEntity3D  *entity)
 {
 	(void) entity;
-	ensure_body (LRG_PERSON_COMPONENT (component));
+	begin_body (LRG_PERSON_COMPONENT (component));
 }
 
 static void
@@ -1276,6 +1353,7 @@ lrg_person_component_get_property (GObject    *object,
 	case PROP_SEAT:              g_value_set_string (value, self->seat); break;
 	case PROP_WHEEL:             g_value_set_string (value, self->wheel); break;
 	case PROP_WHEEL_RADIUS:      g_value_set_float (value, self->wheel_radius); break;
+	case PROP_STEERING:          g_value_set_float (value, self->steering); break;
 	case PROP_SEAT_TIME:         g_value_set_float (value, self->seat_time); break;
 	case PROP_LOOK_AT:           g_value_set_string (value, self->look_at); break;
 	case PROP_LOOK_HEIGHT:       g_value_set_float (value, self->look_height); break;
@@ -1318,6 +1396,7 @@ lrg_person_component_set_property (GObject      *object,
 	case PROP_SEAT:              g_set_str (&self->seat, g_value_get_string (value)); break;
 	case PROP_WHEEL:             g_set_str (&self->wheel, g_value_get_string (value)); break;
 	case PROP_WHEEL_RADIUS:      self->wheel_radius = g_value_get_float (value); break;
+	case PROP_STEERING:          self->steering = g_value_get_float (value); break;
 	case PROP_SEAT_TIME:         self->seat_time = g_value_get_float (value); break;
 	case PROP_LOOK_AT:           g_set_str (&self->look_at, g_value_get_string (value)); break;
 	case PROP_LOOK_HEIGHT:       self->look_height = g_value_get_float (value); break;
@@ -1406,9 +1485,8 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	/**
 	 * LrgPersonComponent:wheel:
 	 *
-	 * The steering wheel to hold while sitting, named as the seat is.  Its x
-	 * axis points along the column, away from the driver; the hands follow
-	 * when it turns about it.
+	 * The steering wheel to hold while sitting, named as the seat is.  Its y
+	 * axis is the column and points to the driver.
 	 *
 	 * Since: 0.34
 	 */
@@ -1422,6 +1500,17 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_WHEEL_RADIUS] = g_param_spec_float ("wheel-radius", NULL, "Radius of the wheel", 0.01f, 10.0f, 0.18f, rw);
+
+	/**
+	 * LrgPersonComponent:steering:
+	 *
+	 * Degrees the wheel is turned, to the right when positive.  The entity
+	 * of the wheel turns about its y axis, and the hands go with it.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_STEERING] = g_param_spec_float ("steering", NULL, "Turn of the wheel in degrees", -1080.0f, 1080.0f,
+	                                                0.0f, rw);
 
 	/**
 	 * LrgPersonComponent:seat-time:
