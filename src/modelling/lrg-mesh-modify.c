@@ -244,13 +244,38 @@ sorted_sides (const LrgMeshData *self,
 	return sides;
 }
 
+/* The lowest vertex that shares its normal with @v. */
+static guint32
+find_group (guint32 *groups,
+            guint32  v)
+{
+	while (groups[v] != v)
+	{
+		groups[v] = groups[groups[v]];
+		v = groups[v];
+	}
+	return v;
+}
+
+static void
+join_groups (guint32 *groups,
+             guint32  a,
+             guint32  b)
+{
+	a = find_group (groups, a);
+	b = find_group (groups, b);
+	groups[MAX (a, b)] = MIN (a, b);
+}
+
 /* The new position of every position id and, for each triangle side, of its
- * middle (Loop's rules, with creases). */
+ * middle (Loop's rules, with creases).  Where an edge is rounded, the shading
+ * groups of its two sides are joined. */
 static void
 loop_positions (const LrgMeshData *self,
                 const guint32     *ids,
                 gboolean           smooth,
                 gdouble            crease,
+                guint32           *groups,
                 gdouble           *corners,
                 gdouble           *middles)
 {
@@ -310,6 +335,16 @@ loop_positions (const LrgMeshData *self,
 			}
 			for (k = 0; k < 3; k++)
 				middle[k] = 0.75 * middle[k] + 0.125 * opposite[k];
+			/* the two sides may run the same way or not */
+			for (s = 0; s < 2; s++)
+			{
+				guint32 v = self->indices[s == 0 ? sides[first].corner : next_corner (sides[first].corner)];
+				guint32 w = self->indices[sides[first + 1].corner];
+
+				if (ids[w] != ids[v])
+					w = self->indices[next_corner (sides[first + 1].corner)];
+				join_groups (groups, v, w);
+			}
 		}
 		for (s = first; s < last; s++)
 			memcpy (middles + (gsize) sides[s].corner * 3, middle, sizeof middle);
@@ -378,7 +413,9 @@ subdivide_once (LrgMeshData  *self,
 	guint                  l;
 	gint                   k;
 
-	loop_positions (old, ids, smooth, crease, corners, middles);
+	loop_positions (old, ids, smooth, crease, groups, corners, middles);
+	for (i = 0; i < n; i++)
+		groups[i] = find_group (groups, (guint32) i);
 
 	/* one new vertex for each pair of vertices */
 	sides = sorted_sides (old, NULL);
@@ -934,5 +971,7 @@ lrg_mesh_data_boolean (const LrgMeshData  *a,
 	}
 	both = lrg_mesh_data_copy (a);
 	lrg_mesh_data_append (both, b, NULL);
-	return mesh_combination (&c, both, min, max, cell_size, smooth <= 0.0f, error);
+	/* sharp in any case: a blend is round by itself, and the edges elsewhere
+	 * should stay */
+	return mesh_combination (&c, both, min, max, cell_size, TRUE, error);
 }

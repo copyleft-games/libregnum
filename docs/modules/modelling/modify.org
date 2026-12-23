@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Modelling]]* > Changing a mesh
 #+end_quote
 
-Smooths, divides, displaces, remeshes and combines [[file:../graphics/mesh-data.org][LrgMeshData]]. Vertices doubled at a uv seam or a hard edge are found by position and move together, so nothing tears. A mesh with normals keeps its hard edges.
+Smooths, divides, displaces, remeshes and combines [[file:../graphics/mesh-data.org][LrgMeshData]]. Vertices doubled at a uv seam or a hard edge are found by position and move together, so nothing tears. A mesh with normals keeps its hard edges, except where a subdivision rounds them.
 
 - *Types* - =LrgMeshBoolean= (=LRG_TYPE_MESH_BOOLEAN=, =lrg_mesh_boolean_get_type()=), =LrgMeshDisplaceFunc=
 - *Header* - =modelling/lrg-mesh-modify.h=
@@ -66,7 +66,7 @@ main (void)
 - The result is only as fine as =cell_size=. Thinner parts disappear, and thin rims become ragged. 0 means 1/128 of the longest side.
 - All triangles are new. Large flat areas get many of them; see [[file:../graphics/mesh-simplify.org][LrgMeshSimplify]].
 - Uvs are lost: unwrap again. Colours, layers, skins, submeshes and slot names are transferred, and a cut gets those of the cutting mesh.
-- Edges are hard with =sharp= (remesh) or without =smooth= (boolean).
+- Edges are hard with =sharp= (remesh). A boolean keeps the edges of both meshes; =smooth= only rounds the seam between them.
 - A mesh that encloses nothing, such as a sheet, has no inside and gives an empty or useless result.
 
 ** Limitations
@@ -75,4 +75,5 @@ main (void)
 :END:
 - Tangents are dropped by all functions: compute them again.
 - Smoothing weighs all neighbours equally, so uneven triangles are also evened out.
+- Displacement moves each vertex on its own. Where it goes inward by more than the distance to the next vertex at an edge, triangles fold over: use a smaller distance, or =lrg_mesh_data_remesh()= after it.
 - There are no exact (triangle cutting) booleans and no Catmull-Clark subdivision.

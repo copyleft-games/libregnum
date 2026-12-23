@@ -19,12 +19,19 @@
 
 #define MAX_UNDO (128)
 
+/* and most changed points in them (36 bytes each), but the last stroke is
+ * always kept */
+#define MAX_UNDO_POINTS (1u << 23)
+
 /* how far a dab of full strength moves the centre, in radii */
 #define DAB_HEIGHT (0.1)
 #define PINCH      (0.25)
 
 /* distance between the dabs of a line, in radii */
 #define DAB_SPACING (0.25)
+
+/* a longer line of points gets fewer dabs, farther apart */
+#define MAX_DABS (65536.0)
 
 typedef struct
 {
@@ -488,7 +495,8 @@ lrg_mesh_sculpt_begin_stroke (LrgMeshSculpt *self)
 void
 lrg_mesh_sculpt_end_stroke (LrgMeshSculpt *self)
 {
-	guint i;
+	guint64 points = 0;
+	guint   i;
 
 	g_return_if_fail (LRG_IS_MESH_SCULPT (self));
 	g_return_if_fail (self->in_stroke);
@@ -502,8 +510,13 @@ lrg_mesh_sculpt_end_stroke (LrgMeshSculpt *self)
 	g_ptr_array_set_size (self->history, (gint) self->history_at);
 	g_ptr_array_add (self->history, self->stroke);
 	self->stroke = g_array_new (FALSE, FALSE, sizeof (Change));
-	if (self->history->len > MAX_UNDO)
+	for (i = 0; i < self->history->len; i++)
+		points += ((const GArray *) g_ptr_array_index (self->history, i))->len;
+	while (self->history->len > MAX_UNDO || (self->history->len > 1 && points > MAX_UNDO_POINTS))
+	{
+		points -= ((const GArray *) g_ptr_array_index (self->history, 0))->len;
 		g_ptr_array_remove_index (self->history, 0);
+	}
 	self->history_at = self->history->len;
 }
 
@@ -786,7 +799,10 @@ lrg_mesh_sculpt_apply (LrgMeshSculpt *self,
 
 	g_return_val_if_fail (LRG_IS_MESH_SCULPT (self), 0);
 	g_return_val_if_fail (center != NULL, 0);
+	g_return_val_if_fail (isfinite (center[0]) && isfinite (center[1]) && isfinite (center[2]), 0);
 	g_return_val_if_fail (self->brush != LRG_SCULPT_BRUSH_GRAB || direction != NULL, 0);
+	g_return_val_if_fail (direction == NULL || (isfinite (direction[0]) && isfinite (direction[1]) &&
+	                                            isfinite (direction[2])), 0);
 
 	if (self->brush == LRG_SCULPT_BRUSH_MASK && get_mask (self) == NULL)
 	{
@@ -849,6 +865,7 @@ lrg_mesh_sculpt_stroke (LrgMeshSculpt *self,
 {
 	gboolean alone;
 	gdouble  spacing;
+	gdouble  whole = 0.0;
 	gdouble  left = 0.0;      /* to the next dab */
 	gfloat   last[3];
 	guint    n = 0;
@@ -858,10 +875,19 @@ lrg_mesh_sculpt_stroke (LrgMeshSculpt *self,
 	g_return_val_if_fail (LRG_IS_MESH_SCULPT (self), 0);
 	g_return_val_if_fail (points != NULL && n_floats >= 3 && n_floats % 3 == 0, 0);
 
+	for (i = 0; i < n_floats; i++)
+	{
+		g_return_val_if_fail (isfinite (points[i]), 0);
+
+		/* at least as long as the line */
+		if (i >= 3)
+			whole += fabs ((gdouble) points[i] - points[i - 3]);
+	}
+
 	alone = !self->in_stroke;
 	if (alone)
 		lrg_mesh_sculpt_begin_stroke (self);
-	spacing = self->radius * DAB_SPACING;
+	spacing = MAX (self->radius * DAB_SPACING, whole / MAX_DABS);
 	memcpy (last, points, sizeof last);
 	if (self->brush != LRG_SCULPT_BRUSH_GRAB)
 	{
@@ -879,7 +905,7 @@ lrg_mesh_sculpt_stroke (LrgMeshSculpt *self,
 		for (k = 0; k < 3; k++)
 			length += ((gdouble) b[k] - a[k]) * ((gdouble) b[k] - a[k]);
 		length = sqrt (length);
-		if (!isfinite (length) || length <= 0.0)
+		if (length <= 0.0)
 			continue;
 		/* a grab must also arrive at the end of the line */
 		for (at = left; at <= length || (self->brush == LRG_SCULPT_BRUSH_GRAB && at < length + spacing);

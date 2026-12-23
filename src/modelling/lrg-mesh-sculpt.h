@@ -309,7 +309,7 @@ guint lrg_mesh_sculpt_apply (LrgMeshSculpt *self,
  *
  * Draws the brush along a line, a dab every quarter of the radius, as one
  * stroke.  The grab brush takes hold at the first point and follows the
- * line.
+ * line.  On a line of more than 65536 dabs they are farther apart.
  *
  * Returns: the number of dabs
  */
@@ -348,7 +348,8 @@ void lrg_mesh_sculpt_clear_mask (LrgMeshSculpt *self);
  * lrg_mesh_sculpt_undo:
  * @self: an #LrgMeshSculpt
  *
- * Takes the last stroke back.  The last 128 strokes are kept.
+ * Takes the last stroke back.  The last 128 strokes are kept, fewer when
+ * together they changed more than 8 million points.
  *
  * Returns: %FALSE when there is none
  */

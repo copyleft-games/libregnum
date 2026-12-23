@@ -120,7 +120,8 @@ gboolean lrg_mesh_data_smooth_taubin (LrgMeshData  *self,
  *
  * Divides every triangle.  Uvs, colours, layers and skins are interpolated
  * and submeshes kept.  Tangents are dropped: compute them again.  Open
- * borders become smooth curves.
+ * borders become smooth curves.  With @smooth, normals are smooth across every
+ * edge that is rounded; hard edges only remain at creases.
  *
  * Returns: %TRUE on success, %FALSE when the mesh is broken or would get
  *   too large
@@ -222,7 +223,8 @@ LrgMeshData * lrg_mesh_data_remesh (const LrgMeshData  *self,
  * @b: the second mesh, in the same space
  * @operation: how to combine them
  * @cell_size: size of the new triangles, or 0 for 1/128 of the longest side
- * @smooth: blend distance where the two meet, 0 for a hard edge
+ * @smooth: blend distance where the two meet, 0 for a hard edge; the hard
+ *   edges of @a and @b stay either way
  * @error: (nullable): return location for a #GError
  *
  * Combines two meshes through voxels, like lrg_mesh_data_remesh().  This

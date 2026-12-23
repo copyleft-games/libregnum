@@ -336,13 +336,18 @@ lrg_mesh_field_distance (LrgMeshField *self,
                          const gfloat *point)
 {
 	LrgBakeHit hit;
+	gfloat     winding;
 
 	g_return_val_if_fail (LRG_IS_MESH_FIELD (self), G_MAXFLOAT);
 	g_return_val_if_fail (point != NULL, G_MAXFLOAT);
 
 	if (!lrg_bake_bvh_closest_point (lrg_mesh_surface_get_bvh (self->surface), point, G_MAXFLOAT, &hit))
 		return G_MAXFLOAT;
-	return fabsf (lrg_mesh_field_winding (self, point)) > 0.5f ? -hit.t : hit.t;
+	winding = fabsf (lrg_mesh_field_winding (self, point));
+	/* exactly on a face inside another part: still inside, and -0 is not */
+	if (winding > 0.75f)
+		return -MAX (hit.t, FLT_MIN);
+	return winding > 0.5f ? -hit.t : hit.t;
 }
 
 LrgMeshSurface *

@@ -78,7 +78,7 @@ Turn on /near side only/ for thin parts, or a brush larger than the part moves i
 | =lrg_mesh_sculpt_apply()= | one dab |
 | =lrg_mesh_sculpt_stroke()= | dabs along a line |
 | =lrg_mesh_sculpt_begin_stroke()=, =lrg_mesh_sculpt_end_stroke()= | join dabs into one undo step |
-| =lrg_mesh_sculpt_undo()=, =lrg_mesh_sculpt_redo()= | the last 128 strokes |
+| =lrg_mesh_sculpt_undo()=, =lrg_mesh_sculpt_redo()= | the last 128 strokes, fewer when they changed more than 8 million points |
 | =lrg_mesh_sculpt_clear_mask()= | free all vertices |
 
 In a tool: begin a stroke when the button goes down, cast a ray and apply a dab as the mouse moves, end the stroke when it goes up. For the grab brush cast the ray once, then move the centre along with the hand and pass each movement as the direction.
