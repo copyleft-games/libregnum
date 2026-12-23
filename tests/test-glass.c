@@ -406,8 +406,11 @@ test_crease (void)
 	g_autofree gchar      *shape = g_build_filename (dir, "pane.shape.yaml", NULL);
 	g_autofree gchar      *recipe = g_build_filename (dir, "pane.mesh.yaml", NULL);
 	g_autoptr(LrgMeshData) mesh = NULL;
-	const gfloat          *normals;
-	guint                  i, n;
+	const gfloat          *normals, *positions;
+	const guint32         *indices;
+	gfloat                 seen = 0.0f;
+	gsize                  i, n = 0;
+	guint                  k;
 
 	g_assert_no_error (error);
 	g_assert_true (g_file_set_contents (shape, "version: 1\nshape: {type: box, size: [1, 0.6, 0.05]}\n", -1, NULL));
@@ -417,10 +420,22 @@ test_crease (void)
 	g_assert_no_error (error);
 	normals = lrg_mesh_data_get_normals (mesh, NULL);
 	g_assert_nonnull (normals);
-	/* rounded with its neighbours a rim would be at 0.7 */
-	n = lrg_mesh_data_get_n_vertices (mesh);
-	for (i = 0; i < n; i++)
-		g_assert_cmpfloat (MAX (fabsf (normals[i * 3]), MAX (fabsf (normals[i * 3 + 1]), fabsf (normals[i * 3 + 2]))), >, 0.96f);
+	positions = lrg_mesh_data_get_positions (mesh, NULL);
+	indices = lrg_mesh_data_get_indices (mesh, &n);
+	for (i = 0; i < n; i += 3)
+	{
+		const gfloat *a = positions + indices[i] * 3, *b = positions + indices[i + 1] * 3, *c = positions + indices[i + 2] * 3;
+		const gfloat  area = 0.5f * fabsf ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+
+		/* the slivers a cut corner is made of may face anywhere */
+		if (area < 0.001f)
+			continue;
+		seen += area;
+		for (k = 0; k < 3; k++)
+			g_assert_cmpfloat (fabsf (normals[indices[i + k] * 3 + 2]), >, 0.99f);
+	}
+	/* both sides */
+	g_assert_cmpfloat (seen, >, 2.0f * 0.6f * 0.8f);
 	g_remove (shape);
 	g_remove (recipe);
 	g_rmdir (dir);
