@@ -1690,6 +1690,7 @@ typedef struct _LrgFrameSample              LrgFrameSample;
 typedef struct _LrgFrameRenderer            LrgFrameRenderer;
 typedef struct _LrgFrameRendererInterface   LrgFrameRendererInterface;
 typedef struct _LrgWorld3DFrameRenderer     LrgWorld3DFrameRenderer;
+typedef struct _LrgPathTracerFrameRenderer  LrgPathTracerFrameRenderer;
 typedef struct _LrgCinematicRenderer        LrgCinematicRenderer;
 /* Asset generation */
 typedef struct _LrgAssetLimits              LrgAssetLimits;

@@ -3021,6 +3021,7 @@ _lrg_pt_sample (const PtScene *s,
 			gfloat ly;
 
 			sample_aperture (s, u1, u2, &lx, &ly);
+			lx /= s->squeeze;
 			for (k = 0; k < 3; k++)
 			{
 				gfloat shift = (right[k] * lx + up[k] * ly) * s->lens_radius;

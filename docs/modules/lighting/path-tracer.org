@@ -65,7 +65,7 @@ lrg_path_tracer_add_instances (tracer, mesh, NULL, matrices, 16 * n, colors, 3 *
 :END:
 =lrg_path_tracer_add_mesh()= copies an [[file:../graphics/mesh-data.org][LrgMeshData]]. It returns =LRG_PATH_TRACER_INVALID_ID= for a mesh without triangles, with a bad index or with a number that is not finite (=G_MESSAGES_DEBUG= says which). A mesh without normals is shaded smooth or flat as =lrg_mesh_data_get_smooth()= says.
 
-=lrg_path_tracer_add_instance()= places it with a column-major matrix; stretching and mirroring are fine, flattening to nothing is refused. =lrg_path_tracer_add_instances()= does it in bulk with a colour each. An instance's material covers the whole mesh; without one the mesh's materials apply slot by slot (=lrg_path_tracer_set_mesh_material()=).
+=lrg_path_tracer_add_instance()= places it with a column-major matrix; stretching and mirroring are fine, flattening to nothing is refused. =lrg_path_tracer_add_instances()= does it in bulk with a colour each. An instance's material covers the whole mesh; without one the mesh's materials apply slot by slot (=lrg_path_tracer_set_mesh_material()=). =lrg_path_tracer_add_instance_set()= takes a whole [[file:../groom/scatter.org][LrgInstanceSet]]: scattered stones, or the feathers of a coat.
 
 Every mesh has its own [[file:lightmap-baker.org::#lrgbakebvh][LrgBakeBvh]], built once by the first render and kept, and a small tree over the instances' boxes sits on top. Memory and set-up grow with the meshes, not with the triangles seen; the picture itself needs about 250 bytes per pixel while it renders. For an animation keep the tracer and move the instances with =lrg_path_tracer_set_instance_matrix()=.
 
@@ -80,10 +80,11 @@ Every mesh has its own [[file:lightmap-baker.org::#lrgbakebvh][LrgBakeBvh]], bui
 | Part | How |
 |------+-----|
 | =LrgMeshRendererComponent= | built-in shapes (spheres finer than real time), meshes made in code, glTF files with their materials and images (read from the file, no window needed), other loaded models from their CPU arrays. Components with the same shape, file or equal mesh share one mesh. Component, submesh and slot materials apply as when drawing. |
+| =LrgGroomComponent= | every strand of every layer (the full detail), bent as the wind and the motion of its entity bend it now, in the layer's material |
 | Lights | every enabled light, see [[#path-tracer-lights][lights]] |
 | Environment | the world's =LrgEnvironment= |
-| Water | the first =LrgWaterComponent= with a plane or lake body: bounds, level, waves, colours |
-| Camera | the active camera, unless one is set |
+| Water | the first =LrgWaterComponent= with a plane or lake body: bounds, level, waves (the extra ones too), colours; =absorption= of the component, when set, replaces the colour white light has after 2 units |
+| Camera | the active camera, unless one is set; an =LrgPhysicalCamera= beside it brings its lens and shutter |
 | Layers | entity layers against the camera's cull mask, and lights' layer masks |
 
 Not taken over: terrain, foliage, skinned models, LOD components, particles, billboards, decals, cloth and fog.
@@ -137,6 +138,8 @@ Direct light is estimated by aiming at sources and by following reflections, com
 :CUSTOM_ID: path-tracer-camera
 :END:
 =lrg_path_tracer_set_camera()= or =lrg_path_tracer_set_view()= give the pose and field of view, perspective or orthographic. =lrg_path_tracer_set_lens()= adds depth of field: the sensor height in world units (0.024 when a unit is a metre), the f-number (0 = everything sharp), the focus distance along the view axis, and the aperture blades. =lrg_path_tracer_get_lens_radius()= tells the resulting aperture.
+
+=lrg_path_tracer_set_shot()= takes all of it from an [[file:../cinematic/index.org::#cinematic-shot][LrgCameraShot]], as =LrgPhysicalCamera= describes it: pose, lens, focus, anamorphic squeeze and shutter. Give its =exposure= to =lrg_path_tracer_to_image()=. To film a sequence use [[file:../cinematic/index.org::#cinematic-path-tracer-frame-renderer][LrgPathTracerFrameRenderer]].
 
 *** Motion blur
 :PROPERTIES:
@@ -238,6 +241,7 @@ void   lrg_path_tracer_set_lens        (LrgPathTracer *self, gfloat sensor_heigh
                                         gfloat focus_distance, guint blades, gfloat blade_rotation);
 gfloat lrg_path_tracer_get_lens_radius (LrgPathTracer *self);
 void   lrg_path_tracer_set_shutter     (LrgPathTracer *self, gfloat open, gfloat close);
+void   lrg_path_tracer_set_shot        (LrgPathTracer *self, const LrgCameraShot *shot, const LrgCameraShot *end);
 
 /* geometry */
 guint    lrg_path_tracer_add_mesh                (LrgPathTracer *self, const LrgMeshData *mesh);
@@ -247,6 +251,8 @@ guint    lrg_path_tracer_add_instance            (LrgPathTracer *self, guint mes
 guint    lrg_path_tracer_add_instances           (LrgPathTracer *self, guint mesh, GObject *material,
                                                   const gfloat *matrices, gsize n_floats,
                                                   const gfloat *colors, gsize n_colors);
+guint    lrg_path_tracer_add_instance_set        (LrgPathTracer *self, LrgInstanceSet *set, GObject *material,
+                                                  const gfloat *matrix);
 gboolean lrg_path_tracer_set_instance_matrix     (LrgPathTracer *self, guint instance,
                                                   const gfloat *matrix, const gfloat *end_matrix);
 void     lrg_path_tracer_set_instance_color      (LrgPathTracer *self, guint instance, gfloat r, gfloat g, gfloat b);

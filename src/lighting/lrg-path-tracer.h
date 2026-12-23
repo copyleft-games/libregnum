@@ -42,6 +42,8 @@
 #include "../scene/lrg-mesh-data.h"
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
+#include "../cinematic/lrg-camera-shot.h"
+#include "../groom/lrg-instance-set.h"
 #include "lrg-environment.h"
 #include "lrg-path-tracer-water.h"
 
@@ -296,6 +298,23 @@ void lrg_path_tracer_set_shutter (LrgPathTracer *self,
                                   gfloat         open,
                                   gfloat         close);
 
+/**
+ * lrg_path_tracer_set_shot:
+ * @self: an #LrgPathTracer
+ * @shot: a camera at one moment, as an #LrgPhysicalCamera gives it
+ * @end: (nullable): the shot at the end of the frame, for motion blur
+ *
+ * Sets view, lens and shutter in one go: lrg_path_tracer_set_view(),
+ * lrg_path_tracer_set_lens() with a round aperture (oval for an
+ * anamorphic lens) and lrg_path_tracer_set_shutter().  A pinhole is sharp
+ * and a closed shutter freezes motion.  The exposure is not the tracer's:
+ * give #LrgCameraShot.exposure to lrg_path_tracer_to_image().
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_set_shot (LrgPathTracer       *self,
+                               const LrgCameraShot *shot,
+                               const LrgCameraShot *end);
+
 /* --- geometry --------------------------------------------------------------- */
 
 /**
@@ -376,6 +395,29 @@ guint lrg_path_tracer_add_instances (LrgPathTracer *self,
                                      gsize          n_floats,
                                      const gfloat  *colors,
                                      gsize          n_colors);
+
+/**
+ * lrg_path_tracer_add_instance_set:
+ * @self: an #LrgPathTracer
+ * @set: placed copies of a few meshes, from an #LrgScatter or
+ *   lrg_groom_coat_layer_to_instances()
+ * @material: (nullable): as for lrg_path_tracer_add_instance()
+ * @matrix: (array fixed-size=16) (nullable): moves the whole set, %NULL =
+ *   identity
+ *
+ * Adds the set's prototypes as meshes, in their order, and places its
+ * instances with their colours (alpha is not used).  With a %NULL
+ * @material, lrg_path_tracer_set_mesh_material() can give the prototypes
+ * theirs; the first one's number is what lrg_path_tracer_get_n_meshes()
+ * returned before the call.  An empty prototype gets no number.
+ *
+ * Returns: the number of instances added
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_path_tracer_add_instance_set (LrgPathTracer  *self,
+                                        LrgInstanceSet *set,
+                                        GObject        *material,
+                                        const gfloat   *matrix);
 
 /**
  * lrg_path_tracer_set_instance_matrix:
@@ -540,8 +582,11 @@ void lrg_path_tracer_set_water (LrgPathTracer      *self,
  *
  * Adds what @world shows: active #LrgMeshRendererComponent (built-in
  * shapes, meshes made in code, loaded models and glTF files, with their
- * materials), its lights, its environment, the first flat or lake
- * #LrgWaterComponent, and its active camera when no camera was set.
+ * materials), #LrgGroomComponent (full strands, bent by the wind as they
+ * are now), its lights, its environment, the first flat or lake
+ * #LrgWaterComponent (with its extra waves and absorption), and its active
+ * camera when no camera was set, with the lens and shutter of an
+ * #LrgPhysicalCamera beside it.
  * Terrain, foliage, skinned models, particles, billboards and decals are
  * not included.
  *

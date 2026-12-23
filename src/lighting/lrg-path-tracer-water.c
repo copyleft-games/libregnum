@@ -917,6 +917,18 @@ lrg_path_tracer_water_add_random_waves (LrgPathTracerWater *self,
 	return added;
 }
 
+/* The waves of a surface, then its extra ones. */
+static gboolean
+surface_wave (LrgWaterSurface *surface,
+              guint            index,
+              LrgWaterWave    *out)
+{
+	guint n = lrg_water_surface_get_wave_count (surface);
+
+	return index < n ? lrg_water_surface_get_wave (surface, index, out) :
+	       lrg_water_surface_get_extra_wave (surface, index - n, out);
+}
+
 guint
 lrg_path_tracer_water_add_surface_waves (LrgPathTracerWater *self,
                                          LrgWaterSurface    *surface)
@@ -931,12 +943,12 @@ lrg_path_tracer_water_add_surface_waves (LrgPathTracerWater *self,
 	g_return_val_if_fail (LRG_IS_WATER_SURFACE (surface), 0);
 
 	/* the wave scale has no getter: the highest crest tells it */
-	n = lrg_water_surface_get_wave_count (surface);
+	n = lrg_water_surface_get_wave_count (surface) + lrg_water_surface_get_n_extra_waves (surface);
 	for (i = 0; i < n; i++)
 	{
 		LrgWaterWave w;
 
-		if (lrg_water_surface_get_wave (surface, i, &w))
+		if (surface_wave (surface, i, &w))
 			sum += w.amplitude;
 	}
 	scale = sum > 0.0f ? lrg_water_surface_get_max_height (surface) / sum : 1.0f;
@@ -944,7 +956,7 @@ lrg_path_tracer_water_add_surface_waves (LrgPathTracerWater *self,
 	{
 		LrgWaterWave w;
 
-		if (!lrg_water_surface_get_wave (surface, i, &w))
+		if (!surface_wave (surface, i, &w))
 			continue;
 		w.amplitude *= scale;
 		if (lrg_path_tracer_water_add_wave (self, &w, 0.0f))

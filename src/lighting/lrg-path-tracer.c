@@ -583,6 +583,7 @@ pt_texture_new (GrlImage *image)
 typedef struct
 {
 	PtMesh    *mesh;
+	gchar     *key;             /* what it is, when meshes are kept */
 	GPtrArray *materials;       /* GObject or NULL, by slot */
 } MeshEntry;
 
@@ -628,7 +629,10 @@ struct _LrgPathTracer
 	gfloat                 focus;
 	guint                  blades;
 	gfloat                 blade_rotation;
+	gfloat                 squeeze;      /* the aperture is this much taller than wide */
 	gfloat                 shutter[2];
+
+	GHashTable            *kept;         /* by contents: meshes of the scene before, or NULL */
 
 	gboolean               running;
 	guint                  serial;
@@ -671,6 +675,7 @@ mesh_entry_free (gpointer data)
 	MeshEntry *e = data;
 
 	_lrg_pt_mesh_unref (e->mesh);
+	g_free (e->key);
 	g_ptr_array_unref (e->materials);
 	g_free (e);
 }
@@ -701,6 +706,7 @@ lrg_path_tracer_finalize (GObject *object)
 
 	g_clear_object (&self->settings);
 	g_ptr_array_unref (self->meshes);
+	g_clear_pointer (&self->kept, g_hash_table_unref);
 	g_array_unref (self->instances);
 	g_array_unref (self->lights);
 	g_ptr_array_unref (self->images);
@@ -806,6 +812,7 @@ lrg_path_tracer_init (LrgPathTracer *self)
 	self->images = g_ptr_array_new_with_free_func (image_entry_free);
 	self->sensor_height = 0.024f;
 	self->focus = 5.0f;
+	self->squeeze = 1.0f;
 	self->shutter[1] = 0.5f;
 }
 
@@ -843,6 +850,20 @@ lrg_path_tracer_clear (LrgPathTracer *self)
 	g_return_if_fail (LRG_IS_PATH_TRACER (self));
 
 	g_array_set_size (self->instances, 0);
+	if (self->kept != NULL)
+	{
+		guint i;
+
+		/* what the scene before this one had is gone for good */
+		g_hash_table_remove_all (self->kept);
+		for (i = 0; i < self->meshes->len; i++)
+		{
+			MeshEntry *e = g_ptr_array_index (self->meshes, i);
+
+			if (e->key != NULL)
+				g_hash_table_insert (self->kept, g_steal_pointer (&e->key), _lrg_pt_mesh_ref (e->mesh));
+		}
+	}
 	g_ptr_array_set_size (self->meshes, 0);
 	g_array_set_size (self->lights, 0);
 	g_ptr_array_set_size (self->images, 0);
@@ -927,6 +948,7 @@ lrg_path_tracer_set_lens (LrgPathTracer *self,
 	self->focus = CLAMP (focus_distance, 0.0f, 1e7f);
 	self->blades = blades;
 	self->blade_rotation = blade_rotation;
+	self->squeeze = 1.0f;
 }
 
 gfloat
@@ -953,23 +975,115 @@ lrg_path_tracer_set_shutter (LrgPathTracer *self,
 	self->shutter[1] = CLAMP (close, self->shutter[0], 1.0f);
 }
 
+void
+lrg_path_tracer_set_shot (LrgPathTracer       *self,
+                          const LrgCameraShot *shot,
+                          const LrgCameraShot *end)
+{
+	gboolean lens;
+
+	g_return_if_fail (LRG_IS_PATH_TRACER (self));
+	g_return_if_fail (shot != NULL);
+
+	lrg_path_tracer_set_view (self, &shot->view, end != NULL ? &end->view : NULL);
+	lens = lrg_camera_shot_get_lens_radius (shot) > 0.0f && shot->picture_height > 0.0f && shot->focus_distance > 0.0f;
+	if (lens)
+		lrg_path_tracer_set_lens (self, shot->picture_height * 0.001f / shot->meters_per_unit, shot->f_number,
+		                          shot->focus_distance, 0, 0.0f);
+	else
+		lrg_path_tracer_set_lens (self, 0.024f, 0.0f, 5.0f, 0, 0.0f);
+	if (lens && isfinite (shot->squeeze) && shot->squeeze > 0.0f)
+		self->squeeze = shot->squeeze;
+	lrg_path_tracer_set_shutter (self, 0.0f, isfinite (shot->shutter_angle) ? shot->shutter_angle / 360.0f : 0.0f);
+}
+
 /* --- geometry ----------------------------------------------------------------- */
+
+void
+_lrg_path_tracer_keep_meshes (LrgPathTracer *self)
+{
+	if (self->kept == NULL)
+		self->kept = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify)_lrg_pt_mesh_unref);
+}
+
+/* A name for everything pt_mesh_new() takes over from @mesh. */
+gchar *
+_lrg_pt_mesh_key (const LrgMeshData *mesh)
+{
+	g_autoptr(GChecksum) sum = g_checksum_new (G_CHECKSUM_SHA1);
+	const gfloat        *(*const parts[]) (const LrgMeshData *, gsize *) = {
+		lrg_mesh_data_get_positions, lrg_mesh_data_get_normals, lrg_mesh_data_get_uvs, lrg_mesh_data_get_colors
+	};
+	const guint32       *idx;
+	gsize                n = 0;
+	guint                v[2];
+	guint                i;
+
+	for (i = 0; i < G_N_ELEMENTS (parts); i++)
+	{
+		const gfloat *f = parts[i] (mesh, &n);
+
+		if (f == NULL)
+			n = 0;
+		g_checksum_update (sum, (const guchar *)&n, sizeof n);
+		if (n > 0)
+			g_checksum_update (sum, (const guchar *)f, (gssize)(n * sizeof (gfloat)));
+	}
+	idx = lrg_mesh_data_get_indices (mesh, &n);
+	g_checksum_update (sum, (const guchar *)&n, sizeof n);
+	if (idx != NULL && n > 0)
+		g_checksum_update (sum, (const guchar *)idx, (gssize)(n * sizeof (guint32)));
+	v[0] = lrg_mesh_data_get_smooth (mesh) ? 1u : 0u;
+	v[1] = lrg_mesh_data_get_n_submeshes (mesh);
+	g_checksum_update (sum, (const guchar *)v, sizeof v);
+	return g_strdup_printf ("data:%s", g_checksum_get_string (sum));
+}
+
+/* The same, and which triangles use which slot. */
+static gchar *
+kept_mesh_key (const LrgMeshData *mesh)
+{
+	g_autofree gchar *shape = _lrg_pt_mesh_key (mesh);
+	GString          *key = g_string_new (shape);
+	guint             i;
+
+	for (i = 0; i < lrg_mesh_data_get_n_submeshes (mesh); i++)
+	{
+		guint slot = 0;
+		gsize first = 0;
+		gsize count = 0;
+
+		lrg_mesh_data_get_submesh (mesh, i, NULL, &slot, &first, &count);
+		g_string_append_printf (key, ":%u,%" G_GSIZE_FORMAT ",%" G_GSIZE_FORMAT, slot, first, count);
+	}
+	return g_string_free (key, FALSE);
+}
 
 guint
 lrg_path_tracer_add_mesh (LrgPathTracer     *self,
                           const LrgMeshData *mesh)
 {
-	MeshEntry *e;
-	PtMesh    *m;
+	g_autofree gchar *key = NULL;
+	MeshEntry        *e;
+	PtMesh           *m = NULL;
 
 	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), LRG_PATH_TRACER_INVALID_ID);
 	g_return_val_if_fail (mesh != NULL, LRG_PATH_TRACER_INVALID_ID);
 
-	m = pt_mesh_new (mesh);
+	if (self->kept != NULL)
+	{
+		key = kept_mesh_key (mesh);
+		m = g_hash_table_lookup (self->kept, key);
+		if (m != NULL)
+			_lrg_pt_mesh_ref (m);
+	}
+	if (m == NULL)
+		m = pt_mesh_new (mesh);
 	if (m == NULL)
 		return LRG_PATH_TRACER_INVALID_ID;
 	e = g_new0 (MeshEntry, 1);
 	e->mesh = m;
+	e->key = g_steal_pointer (&key);
 	e->materials = g_ptr_array_new_with_free_func (unref_nullable);
 	g_ptr_array_add (self->meshes, e);
 	return self->meshes->len - 1u;
@@ -1086,6 +1200,52 @@ lrg_path_tracer_add_instances (LrgPathTracer *self,
 		if (colors != NULL)
 			lrg_path_tracer_set_instance_color (self, id, colors[i * 3u], colors[i * 3u + 1u], colors[i * 3u + 2u]);
 		added++;
+	}
+	return added;
+}
+
+guint
+lrg_path_tracer_add_instance_set (LrgPathTracer  *self,
+                                  LrgInstanceSet *set,
+                                  GObject        *material,
+                                  const gfloat   *matrix)
+{
+	const gfloat *matrices;
+	const gfloat *colors;
+	guint         count;
+	guint         added = 0;
+	guint         p;
+
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0);
+	g_return_val_if_fail (LRG_IS_INSTANCE_SET (set), 0);
+	g_return_val_if_fail (is_material (material), 0);
+
+	count = lrg_instance_set_get_count (set);
+	matrices = lrg_instance_set_get_matrices (set, NULL);
+	colors = lrg_instance_set_get_colors (set, NULL);
+	for (p = 0; p < lrg_instance_set_get_n_prototypes (set); p++)
+	{
+		g_autoptr(GArray) at = g_array_new (FALSE, FALSE, 16 * sizeof (gfloat));
+		g_autoptr(GArray) tint = g_array_new (FALSE, FALSE, 3 * sizeof (gfloat));
+		guint             mesh = lrg_path_tracer_add_mesh (self, lrg_instance_set_get_prototype (set, p));
+		guint             i;
+
+		if (mesh == LRG_PATH_TRACER_INVALID_ID)
+			continue;
+		for (i = 0; i < count; i++)
+		{
+			gfloat m[16];
+
+			if (lrg_instance_set_get_prototype_index (set, i) != p)
+				continue;
+			memcpy (m, matrices + (gsize)i * 16u, sizeof m);
+			if (matrix != NULL)
+				lrg_math3d_multiply (matrix, m, m);
+			g_array_append_vals (at, m, 1);
+			g_array_append_vals (tint, colors + (gsize)i * 4u, 1);
+		}
+		added += lrg_path_tracer_add_instances (self, mesh, material, (const gfloat *)at->data, (gsize)at->len * 16u,
+		                                        (const gfloat *)tint->data, (gsize)tint->len * 3u);
 	}
 	return added;
 }
@@ -1934,6 +2094,7 @@ scene_freeze (LrgPathTracer *self)
 	s->view_moves = self->view_moves && self->shutter[1] > 0.0f;
 	s->lens_radius = lrg_path_tracer_get_lens_radius (self);
 	s->focus = self->focus;
+	s->squeeze = self->squeeze;
 	s->blades = self->blades;
 	s->blade_rotation = self->blade_rotation * BAKE_PI / 180.0f;
 	memcpy (s->shutter, self->shutter, sizeof s->shutter);

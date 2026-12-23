@@ -16,6 +16,7 @@
 
 #include "lrg-groom-private.h"
 #include "lrg-groom-component.h"
+#include "lrg-groom-component-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-draw-cull-private.h"
 #include "../graphics/lrg-shader-asset.h"
@@ -220,6 +221,27 @@ to_matrix (const gfloat *f)
 	return m;
 }
 
+static gboolean
+is_swaying (LrgGroomComponent *self)
+{
+	return gv_len (gv_load (self->sway)) > 1e-3f;
+}
+
+/* The sway in the coat's space, whatever the entity's scale. */
+static void
+local_wind (LrgGroomComponent *self,
+            const gfloat      *world_matrix,
+            gfloat            *out)
+{
+	gfloat inverse[16];
+
+	memset (out, 0, 3 * sizeof (gfloat));
+	if (!lrg_math3d_invert (world_matrix, inverse))
+		return;
+	lrg_math3d_transform_direction (inverse, self->sway, out);
+	gv_store (out, gv_scale (gv_unit_or (gv_load (out), gv (0.0f, 0.0f, 0.0f)), gv_len (gv_load (self->sway))));
+}
+
 /* A swaying layer, or cards: user_data is the component, params[0] and [1]
  * are the detail and the layer, params[2] is 1 for one that sways. */
 static void
@@ -253,18 +275,11 @@ draw_layer (const LrgRenderItem *item,
 	memcpy (maps, model->materials[0].maps, sizeof maps);
 	if (lit)
 	{
-		gfloat inverse[16];
 		gfloat wind[3];
 
 		shader = *(Shader *) grl_shader_get_handle (lrg_shader_asset_get_shader (self->shader));
 		lrg_shader_asset_bind_lights (self->shader, lrg_world3d_renderer_get_light_set (renderer));
-		memset (wind, 0, sizeof wind);
-		if (lrg_math3d_invert (item->world_matrix, inverse))
-		{
-			/* a direction in the coat's space, whatever the entity's scale */
-			lrg_math3d_transform_direction (inverse, self->sway, wind);
-			gv_store (wind, gv_scale (gv_unit_or (gv_load (wind), gv (0.0f, 0.0f, 0.0f)), gv_len (gv_load (self->sway))));
-		}
+		local_wind (self, item->world_matrix, wind);
 		lrg_shader_asset_set_uniform_vec3 (self->shader, "groomWind", wind[0], wind[1], wind[2]);
 		lrg_shader_asset_set_uniform_float (self->shader, "groomGusts", self->gusts);
 		lrg_shader_asset_set_time (self->shader, self->time);
@@ -297,6 +312,34 @@ draw_layer (const LrgRenderItem *item,
 		rlEnableBackfaceCulling ();
 }
 
+LrgMeshData *
+_lrg_groom_component_build_layer (LrgGroomComponent  *self,
+                                  guint               layer,
+                                  LrgGroomDetail      detail,
+                                  LrgMaterial       **out_material)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgMaterial *own = layer < self->own_materials->len ? (LrgMaterial *) g_ptr_array_index (self->own_materials, layer) : NULL;
+	LrgMeshData *mesh;
+
+	*out_material = NULL;
+	if (self->coat == NULL || layer >= lrg_groom_coat_get_n_layers (self->coat))
+		return NULL;
+	mesh = lrg_groom_coat_layer_to_mesh (self->coat, layer, detail);
+	if (is_swaying (self) && entity != NULL)
+	{
+		gfloat matrix[16];
+		gfloat wind[3];
+
+		lrg_entity3d_get_world_matrix (entity, matrix);
+		local_wind (self, matrix, wind);
+		lrg_groom_sway_mesh (mesh, NULL, wind, self->gusts, self->time);
+	}
+	*out_material = own != NULL ? (LrgMaterial *) g_object_ref (own) :
+	                lrg_groom_coat_create_material (self->coat, layer, detail);
+	return mesh;
+}
+
 static void
 lrg_groom_component_collect_render (LrgComponent  *component,
                                     LrgRenderList *list)
@@ -309,7 +352,7 @@ lrg_groom_component_collect_render (LrgComponent  *component,
 	gfloat             pad;
 	guint              detail;
 	guint              i;
-	gboolean           swaying = gv_len (gv_load (self->sway)) > 1e-3f;
+	gboolean           swaying = is_swaying (self);
 
 	if (entity == NULL || self->coat == NULL)
 		return;

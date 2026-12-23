@@ -1182,6 +1182,7 @@
 #include "cinematic/lrg-camera-rigs.h"
 #include "cinematic/lrg-frame-renderer.h"
 #include "cinematic/lrg-world3d-frame-renderer.h"
+#include "cinematic/lrg-path-tracer-frame-renderer.h"
 #include "cinematic/lrg-cinematic-renderer.h"
 
 /* Demo module (Phase 5) */

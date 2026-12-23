@@ -1,5 +1,5 @@
 #+title: Cinematic Module
-#+description: Filming an LrgSequence: LrgPhysicalCamera (sensor, lens, shutter, exposure), camera rigs (dolly, crane, orbit, framing, focus, dolly zoom, handheld), LrgCameraShot, the LrgFrameRenderer interface and LrgCinematicRenderer (motion blur, depth of field, image sequences, GIF, video, sound)
+#+description: Filming an LrgSequence: LrgPhysicalCamera (sensor, lens, shutter, exposure), camera rigs (dolly, crane, orbit, framing, focus, dolly zoom, handheld), LrgCameraShot, the LrgFrameRenderer interface with a real-time and a path-traced renderer, and LrgCinematicRenderer (motion blur, depth of field, image sequences, GIF, video, sound)
 #+authors: Ben Doty
 #+categories: libregnum cinematic camera video
 #+created: 2026-12-22T22:00:00-05:00
@@ -338,11 +338,34 @@ Draws with an =LrgWorld3DRenderer=, so the film looks like the game: give =lrg_w
 
 Whenever samples are averaged or the exposure is not 0, it draws into a half-float target: colours brighter than white are clipped only in the finished picture, so a bright lamp out of focus is a bright disc and one stopped down stays white. Three cases still clip at white before averaging: =post= depth of field, a post chain (=LRG_WORLD3D_RENDER_FLAG_POST=: its tone curve has already made display colours) and OpenGL ES, which cannot read such a target back.
 
+*** LrgPathTracerFrameRenderer
+:PROPERTIES:
+:CUSTOM_ID: cinematic-path-tracer-frame-renderer
+:END:
+Draws with [[file:../lighting/path-tracer.org][LrgPathTracer]]: photoreal film, without a window.
+
+#+begin_src c
+static LrgFrameRenderer *
+photoreal (void)
+{
+	LrgPathTracerFrameRenderer *renderer = lrg_path_tracer_frame_renderer_new (NULL);
+
+	g_object_set (lrg_path_tracer_frame_renderer_get_settings (renderer), "samples", 256u, NULL);
+	return LRG_FRAME_RENDERER (renderer);
+}
+#+end_src
+
+- =samples= of its =LrgPathTracerSettings= are those of a whole frame; motion and lens samples share them. One lens sample is enough, since every path has its own point of the lens; motion blur needs motion samples.
+- It shows what =lrg_path_tracer_add_world()= takes. The world is read again for every moment; meshes that did not change keep their search tree.
+- The shot's exposure comes before the tone curve, =lrg_path_tracer_frame_renderer_set_tonemap()= (=ACES= at first; =NONE= gives the brightness of real-time drawing without a post chain). Getter: =lrg_path_tracer_frame_renderer_get_tonemap()=.
+- The same film gives the same pixels unless the settings have a =time-limit=.
+- =lrg_path_tracer_frame_renderer_get_tracer()= is the tracer, for its =progress= signal and its sky colour. A cancelled film stops between samples, not inside one.
+
 *** Writing one
 :PROPERTIES:
 :CUSTOM_ID: cinematic-frame-renderer-own
 :END:
-=LrgFrameRenderer= is what another renderer (a path tracer) implements to film sequences. The film owns time, averaging, grading and files; the renderer answers "what does this world look like through this shot, now?".
+=LrgFrameRenderer= is what another renderer implements to film sequences. The film owns time, averaging, grading and files; the renderer answers "what does this world look like through this shot, now?".
 
 - =begin= (optional): get ready for pictures of a size. =render=: draw one sample. =end= (optional): free what =begin= made; also called after an error.
 - Write linear light, RGB, rows from the top, 1.0 being the finished picture's white, into the =LrgHdrImage=. Values above 1 are welcome: they are averaged before they are clamped. Scene-referred renderers apply their own tone curve.

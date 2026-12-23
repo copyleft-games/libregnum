@@ -19,6 +19,9 @@
 #include "lrg-path-tracer-private.h"
 #include "../core/lrg-asset-manager.h"
 #include "../ecs/lrg-component.h"
+#include "../cinematic/lrg-physical-camera.h"
+#include "../groom/lrg-groom-component.h"
+#include "../groom/lrg-groom-component-private.h"
 #include "../graphics/lrg-gltf-geometry.h"
 #include "../graphics/lrg-uv-unwrap.h"
 #include "../graphics/lrg-water-body.h"
@@ -312,40 +315,6 @@ scalar_material (LrgMeshRendererComponent *mr,
 	return mat;
 }
 
-/* A name for what a mesh holds that a picture shows, equal for equal
- * meshes. */
-static gchar *
-mesh_data_key (const LrgMeshData *mesh)
-{
-	g_autoptr(GChecksum) sum = g_checksum_new (G_CHECKSUM_SHA1);
-	const gfloat        *(*const parts[]) (const LrgMeshData *, gsize *) = {
-		lrg_mesh_data_get_positions, lrg_mesh_data_get_normals, lrg_mesh_data_get_uvs, lrg_mesh_data_get_colors
-	};
-	const guint32       *idx;
-	gsize                n = 0;
-	guint                v[2];
-	guint                i;
-
-	for (i = 0; i < G_N_ELEMENTS (parts); i++)
-	{
-		const gfloat *f = parts[i] (mesh, &n);
-
-		if (f == NULL)
-			n = 0;
-		g_checksum_update (sum, (const guchar *)&n, sizeof n);
-		if (n > 0)
-			g_checksum_update (sum, (const guchar *)f, (gssize)(n * sizeof (gfloat)));
-	}
-	idx = lrg_mesh_data_get_indices (mesh, &n);
-	g_checksum_update (sum, (const guchar *)&n, sizeof n);
-	if (idx != NULL && n > 0)
-		g_checksum_update (sum, (const guchar *)idx, (gssize)(n * sizeof (guint32)));
-	v[0] = lrg_mesh_data_get_smooth (mesh) ? 1u : 0u;
-	v[1] = lrg_mesh_data_get_n_submeshes (mesh);
-	g_checksum_update (sum, (const guchar *)v, sizeof v);
-	return g_strdup_printf ("data:%s", g_checksum_get_string (sum));
-}
-
 /*
  * The mesh of a component: from @shared when another one showed the same,
  * else new.  @own_materials is set when the mesh brings its materials and
@@ -378,7 +347,7 @@ component_mesh (LrgPathTracer            *self,
 	if (data != NULL)
 	{
 		/* its slots only matter with materials of their own, see below */
-		key = mesh_data_key (data);
+		key = _lrg_pt_mesh_key (data);
 		if (!g_hash_table_contains (shared, key))
 			mesh = lrg_mesh_data_copy (data);
 	}
@@ -558,6 +527,71 @@ is_shown (LrgComponent *component)
 	return entity != NULL && lrg_entity3d_is_active_in_hierarchy (entity) && lrg_component_get_enabled (component);
 }
 
+/* The coats of the world, layer by layer, each strand its own geometry. */
+static guint
+add_grooms (LrgPathTracer *self,
+            LrgWorld3D    *world)
+{
+	g_autoptr(GPtrArray) comps = lrg_world3d_get_components_of_type (world, LRG_TYPE_GROOM_COMPONENT);
+	guint                added = 0;
+	guint                i;
+	guint                k;
+
+	for (i = 0; i < comps->len; i++)
+	{
+		LrgGroomComponent *groom = g_ptr_array_index (comps, i);
+		LrgGroomCoat      *coat = lrg_groom_component_get_coat (groom);
+		LrgEntity3D       *entity;
+		gfloat             matrix[16];
+		gboolean           shadows = TRUE;
+		gint               layer = -1;
+
+		if (!is_shown (LRG_COMPONENT (groom)) || coat == NULL)
+			continue;
+		entity = lrg_component_get_entity (LRG_COMPONENT (groom));
+		lrg_entity3d_get_world_matrix (entity, matrix);
+		g_object_get (groom, "cast-shadows", &shadows, "layer", &layer, NULL);
+		for (k = 0; k < lrg_groom_coat_get_n_layers (coat); k++)
+		{
+			g_autoptr(LrgMaterial) material = NULL;
+			g_autoptr(LrgMeshData) mesh = _lrg_groom_component_build_layer (groom, k, LRG_GROOM_DETAIL_FULL, &material);
+			guint                  id = lrg_path_tracer_add_mesh (self, mesh);
+
+			if (id == LRG_PATH_TRACER_INVALID_ID)
+				continue;
+			id = lrg_path_tracer_add_instance (self, id, G_OBJECT (material), matrix, NULL);
+			if (id == LRG_PATH_TRACER_INVALID_ID)
+				continue;
+			if (!shadows)
+				lrg_path_tracer_set_instance_visibility (self, id,
+					LRG_PATH_TRACER_VISIBLE_CAMERA | LRG_PATH_TRACER_VISIBLE_INDIRECT);
+			_lrg_path_tracer_tag_instance (self, id, groom,
+			                               layer >= 0 ? (guint)layer : lrg_entity3d_get_layer (entity));
+			added++;
+		}
+	}
+	return added;
+}
+
+/* Turns the light @surface loses per unit into the display colour (@color,
+ * else left alone) white light has after the distance returned. */
+static gfloat
+absorption_color (LrgWaterSurface *surface,
+                  gfloat          *color)
+{
+	gfloat lost[3];
+	gfloat top;
+	guint  k;
+
+	lrg_water_surface_get_absorption (surface, &lost[0], &lost[1], &lost[2]);
+	top = MAX (lost[0], MAX (lost[1], lost[2]));
+	if (top <= 0.0f)
+		return 2.0f;
+	for (k = 0; k < 3; k++)
+		color[k] = powf (expf (-lost[k] / top), 1.0f / 2.2f);
+	return 1.0f / top;
+}
+
 /* The first water of the world this renderer can show. */
 static void
 add_water (LrgPathTracer *self,
@@ -570,6 +604,10 @@ add_water (LrgPathTracer *self,
 	{
 		LrgWaterComponent *wc = g_ptr_array_index (comps, i);
 		LrgWaterBody      *body = lrg_water_component_get_body (wc);
+		LrgWaterSurface   *surface = lrg_water_component_get_surface (wc);
+		LrgWaterWave       extra[LRG_WATER_SURFACE_MAX_EXTRA_WAVES];
+		guint              n_extra;
+		guint              k;
 		g_autoptr(LrgWaterSurface)    waves = NULL;
 		g_autoptr(LrgPathTracerWater) water = NULL;
 		GrlColor           shallow;
@@ -580,6 +618,7 @@ add_water (LrgPathTracer *self,
 		gfloat             hi[3];
 		gfloat             a[3];
 		gfloat             b[3];
+		gfloat             absorption;
 
 		if (!is_shown (LRG_COMPONENT (wc)) || body == NULL
 		    || lrg_water_body_get_shape (body) == LRG_WATER_BODY_RIVER
@@ -588,6 +627,10 @@ add_water (LrgPathTracer *self,
 		lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (wc)), at);
 		waves = lrg_water_surface_new ();
 		lrg_water_body_apply_to_surface (body, waves);
+		n_extra = lrg_water_surface_get_n_extra_waves (surface);
+		for (k = 0; k < n_extra; k++)
+			lrg_water_surface_get_extra_wave (surface, k, &extra[k]);
+		lrg_water_surface_set_extra_waves (waves, extra, n_extra);
 		water = lrg_path_tracer_water_new (at[1] + lrg_water_body_get_level (body));
 		lrg_path_tracer_water_set_bounds (water, at[0] + lo[0], at[2] + lo[2], at[0] + hi[0], at[2] + hi[2]);
 		lrg_path_tracer_water_add_surface_waves (water, waves);
@@ -599,7 +642,8 @@ add_water (LrgPathTracer *self,
 		b[0] = (gfloat)deep.r / 255.0f;
 		b[1] = (gfloat)deep.g / 255.0f;
 		b[2] = (gfloat)deep.b / 255.0f;
-		lrg_path_tracer_water_set_color (water, a, 2.0f, b);
+		absorption = absorption_color (surface, a);
+		lrg_path_tracer_water_set_color (water, a, absorption, b);
 		lrg_path_tracer_set_water (self, water);
 		return;
 	}
@@ -670,6 +714,8 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 		added++;
 	}
 
+	added += add_grooms (self, world);
+
 	lights = lrg_world3d_get_lights (world);
 	for (i = 0; i < lights->len; i++)
 	{
@@ -691,7 +737,19 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 	add_water (self, world);
 	if (!_lrg_path_tracer_has_view (self) && lrg_world3d_get_active_camera (world) != NULL
 	    && LRG_IS_CAMERA3D (lrg_world3d_get_active_camera (world)))
-		lrg_path_tracer_set_camera (self, LRG_CAMERA3D (lrg_world3d_get_active_camera (world)), NULL);
+	{
+		LrgCamera3D   *camera = LRG_CAMERA3D (lrg_world3d_get_active_camera (world));
+		LrgCameraShot  shot;
+		guint          width = 0;
+		guint          height = 0;
+
+		g_object_get (lrg_path_tracer_get_settings (self), "width", &width, "height", &height, NULL);
+		lrg_camera_shot_init_from_camera (&shot, camera, (gint)width, (gint)height, 0.0f);
+		if (shot.f_number > 0.0f || shot.shutter_angle > 0.0f)
+			lrg_path_tracer_set_shot (self, &shot, NULL);
+		else
+			lrg_path_tracer_set_camera (self, camera, NULL);
+	}
 	return added;
 }
 
@@ -700,6 +758,7 @@ lrg_path_tracer_set_world_end (LrgPathTracer *self,
                                LrgWorld3D    *world)
 {
 	g_autoptr(GPtrArray)  comps = NULL;
+	g_autoptr(GPtrArray)  grooms = NULL;
 	g_autoptr(GHashTable) alive = NULL;
 	guint                 moved = 0;
 	guint                 i;
@@ -712,6 +771,9 @@ lrg_path_tracer_set_world_end (LrgPathTracer *self,
 	alive = g_hash_table_new (NULL, NULL);
 	for (i = 0; i < comps->len; i++)
 		g_hash_table_add (alive, g_ptr_array_index (comps, i));
+	grooms = lrg_world3d_get_components_of_type (world, LRG_TYPE_GROOM_COMPONENT);
+	for (i = 0; i < grooms->len; i++)
+		g_hash_table_add (alive, g_ptr_array_index (grooms, i));
 	for (i = 0; i < lrg_path_tracer_get_n_instances (self); i++)
 	{
 		gpointer     tag = _lrg_path_tracer_get_tag (self, i);

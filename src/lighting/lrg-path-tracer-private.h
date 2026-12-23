@@ -264,6 +264,7 @@ typedef struct
 	gboolean   view_moves;
 	gfloat     lens_radius;
 	gfloat     focus;
+	gfloat     squeeze;         /* the aperture is this much taller than wide */
 	guint      blades;
 	gfloat     blade_rotation;
 	gfloat     shutter[2];
@@ -385,5 +386,14 @@ G_GNUC_INTERNAL gpointer _lrg_path_tracer_get_tag (LrgPathTracer *self,
                                                    guint          instance);
 
 G_GNUC_INTERNAL gboolean _lrg_path_tracer_has_view (LrgPathTracer *self);
+
+/* A name for the shape of @mesh, equal for equal meshes. */
+G_GNUC_INTERNAL gchar *  _lrg_pt_mesh_key (const LrgMeshData *mesh);
+
+/* --- for films -------------------------------------------------------------------------- */
+
+/* From now on clear() remembers the meshes of the scene it ends, and equal
+ * ones added to the next scene bring their search tree along. */
+G_GNUC_INTERNAL void _lrg_path_tracer_keep_meshes (LrgPathTracer *self);
 
 G_END_DECLS

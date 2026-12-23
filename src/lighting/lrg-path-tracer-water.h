@@ -185,7 +185,7 @@ guint lrg_path_tracer_water_add_random_waves (LrgPathTracerWater *self,
  * @self: an #LrgPathTracerWater
  * @surface: the real-time water
  *
- * Adds the waves of @surface, with its wave scale, so that the picture
+ * Adds the waves of @surface, the extra ones too, with its wave scale, so that the picture
  * shows the water the game draws.  An origin set with
  * lrg_water_surface_set_origin() is not taken over.
  *

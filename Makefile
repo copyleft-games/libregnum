@@ -848,6 +848,7 @@ PUBLIC_HEADERS := \
 	src/cinematic/lrg-camera-rigs.h \
 	src/cinematic/lrg-frame-renderer.h \
 	src/cinematic/lrg-world3d-frame-renderer.h \
+	src/cinematic/lrg-path-tracer-frame-renderer.h \
 	src/cinematic/lrg-cinematic-renderer.h \
 	src/reel/lrg-reel-transition.h \
 	src/reel/lrg-reel-fade-transition.h \
@@ -1857,6 +1858,7 @@ SOURCES := \
 	src/cinematic/lrg-camera-rigs.c \
 	src/cinematic/lrg-frame-renderer.c \
 	src/cinematic/lrg-world3d-frame-renderer.c \
+	src/cinematic/lrg-path-tracer-frame-renderer.c \
 	src/cinematic/lrg-cinematic-renderer.c \
 	src/reel/lrg-reel-transition.c \
 	src/reel/lrg-reel-fade-transition.c \
