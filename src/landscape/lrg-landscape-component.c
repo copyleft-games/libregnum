@@ -903,6 +903,66 @@ load_trees (LrgLandscapeComponent *self)
 }
 
 static gboolean
+make_kind (Programs *out,
+           Kind      kind)
+{
+	switch (kind)
+	{
+	case KIND_GROUND:
+		return make_programs (out, "landscape-ground", LAND_GROUND_PLACE_GLSL, land_ground_fragment,
+		                      LAND_DEPTH_VERTEX (LAND_GROUND_PLACE_GLSL),
+		                      LAND_DEPTH_FRAGMENT ("uniform sampler2D landFine;\nuniform vec4 landGrid;\n"
+		                      "uniform vec3 landOrigin;\nuniform sampler2D landMap;\n" LAND_NORMAL_GLSL,
+		                      "    vec2 w = fragPosition.xz - landOrigin.xz;\n"
+		                      "    vec3 fragNormal = land_normal(w, texture(landMap, ((w + landGrid.x) / landGrid.y + 0.5) / landGrid.z), 0.0);\n"));
+	case KIND_GRASS:
+		return make_programs (out, "landscape-grass", LAND_GRASS_PLACE_GLSL, land_grass_fragment,
+		                      LAND_DEPTH_VERTEX (LAND_GRASS_PLACE_GLSL),
+		                      /* what grows hides the light like the ground does, not like walls */
+		                      LAND_DEPTH_FRAGMENT ("", "    vec3 fragNormal = vec3(0.0, 1.0, 0.0);\n"));
+	case KIND_PLANT:
+		return make_programs (out, "landscape-plant", LAND_PLANT_PLACE_GLSL, land_plant_fragment,
+		                      LAND_DEPTH_VERTEX (LAND_PLANT_PLACE_GLSL),
+		                      LAND_DEPTH_FRAGMENT (LAND_PLANT_ALPHA_GLSL "uniform sampler2D plantColors;\n",
+		                      "    float leaf;\n    if (land_cut(plantColors, fragTexCoord, leaf)) discard;\n"));
+	case KIND_IMPOSTOR:
+		return make_programs (out, "landscape-impostor", LAND_IMPOSTOR_PLACE_GLSL, land_impostor_fragment,
+		                      LAND_DEPTH_VERTEX (LAND_IMPOSTOR_PLACE_GLSL),
+		                      LAND_DEPTH_FRAGMENT (LAND_IMPOSTOR_ALPHA_GLSL,
+		                      "    vec3 to = normalize(vec3(fragNormal.x, 0.0, fragNormal.z));\n"
+		                      "    vec3 a, b;\n"
+		                      "    float k = land_frames(fragTexCoord, to.xz, fragColor, a, b);\n"
+		                      "    float lod = land_lod(fragTexCoord);\n"
+		                      "    float alpha = mix(textureLod(impostorColors, a, lod).a, textureLod(impostorColors, b, lod).a, k);\n"
+		                      "    if (land_gone(alpha, lod, fragColor.a, land_leaf(fragTexCoord * 256.0 + floor(fragColor.z) * 7.0, lod))) discard;\n"));
+	default:
+		return FALSE;
+	}
+}
+
+static void
+clear_programs (Programs *programs)
+{
+	g_clear_object (&programs->lit_asset);
+	if (programs->depth_shader.id != 0 && programs->depth_shader.id != rlGetShaderIdDefault ())
+		UnloadShader (programs->depth_shader);
+	memset (programs, 0, sizeof *programs);
+}
+
+gboolean
+_lrg_landscape_warm_programs (guint step)
+{
+	Programs programs;
+
+	if (step >= N_KINDS || !IsWindowReady () || lrg_light_set_hook_unit_first () < LRG_LIGHT_SET_HOOK_UNIT)
+		return FALSE;
+	memset (&programs, 0, sizeof programs);
+	(void) make_kind (&programs, (Kind) step);
+	clear_programs (&programs);
+	return TRUE;
+}
+
+static gboolean
 ensure_gpu (LrgLandscapeComponent *self)
 {
 	const LandData *land = get_land (self);
@@ -919,30 +979,9 @@ ensure_gpu (LrgLandscapeComponent *self)
 		g_warning ("landscape3d: this driver has not enough texture units");
 		return FALSE;
 	}
-	if (!make_programs (&self->programs[KIND_GROUND], "landscape-ground", LAND_GROUND_PLACE_GLSL, land_ground_fragment,
-	                    LAND_DEPTH_VERTEX (LAND_GROUND_PLACE_GLSL),
-	                    LAND_DEPTH_FRAGMENT ("uniform sampler2D landFine;\nuniform vec4 landGrid;\n"
-	                                         "uniform vec3 landOrigin;\nuniform sampler2D landMap;\n" LAND_NORMAL_GLSL,
-	                                         "    vec2 w = fragPosition.xz - landOrigin.xz;\n"
-	                                         "    vec3 fragNormal = land_normal(w, texture(landMap, ((w + landGrid.x) / landGrid.y + 0.5) / landGrid.z), 0.0);\n")) ||
-	    !make_programs (&self->programs[KIND_GRASS], "landscape-grass", LAND_GRASS_PLACE_GLSL, land_grass_fragment,
-	                    LAND_DEPTH_VERTEX (LAND_GRASS_PLACE_GLSL),
-	                    /* what grows hides the light like the ground does, not like walls */
-	                    LAND_DEPTH_FRAGMENT ("", "    vec3 fragNormal = vec3(0.0, 1.0, 0.0);\n")) ||
-	    !make_programs (&self->programs[KIND_PLANT], "landscape-plant", LAND_PLANT_PLACE_GLSL, land_plant_fragment,
-	                    LAND_DEPTH_VERTEX (LAND_PLANT_PLACE_GLSL),
-	                    LAND_DEPTH_FRAGMENT (LAND_PLANT_ALPHA_GLSL "uniform sampler2D plantColors;\n",
-	                                         "    float leaf;\n    if (land_cut(plantColors, fragTexCoord, leaf)) discard;\n")) ||
-	    !make_programs (&self->programs[KIND_IMPOSTOR], "landscape-impostor", LAND_IMPOSTOR_PLACE_GLSL, land_impostor_fragment,
-	                    LAND_DEPTH_VERTEX (LAND_IMPOSTOR_PLACE_GLSL),
-	                    LAND_DEPTH_FRAGMENT (LAND_IMPOSTOR_ALPHA_GLSL,
-	                                         "    vec3 to = normalize(vec3(fragNormal.x, 0.0, fragNormal.z));\n"
-	                                         "    vec3 a, b;\n"
-	                                         "    float k = land_frames(fragTexCoord, to.xz, fragColor, a, b);\n"
-	                                         "    float lod = land_lod(fragTexCoord);\n"
-	                                         "    float alpha = mix(textureLod(impostorColors, a, lod).a, textureLod(impostorColors, b, lod).a, k);\n"
-	                                         "    if (land_gone(alpha, lod, fragColor.a, land_leaf(fragTexCoord * 256.0 + floor(fragColor.z) * 7.0, lod))) discard;\n")))
-		return FALSE;
+	for (i = 0; i < N_KINDS; i++)
+		if (!make_kind (&self->programs[i], (Kind) i))
+			return FALSE;
 
 	self->heights = new_map (land->n, GL_R32F, GL_RED, GL_FLOAT, land->heights, FALSE, FALSE);
 	self->fine = new_map (LAND_NEAR_N, GL_R32F, GL_RED, GL_FLOAT, land->fine, FALSE, FALSE);
@@ -1390,7 +1429,7 @@ begin (LrgLandscapeComponent *self,
 		 * samples do, and there are many layers of them */
 		if (p->loc[U_SOFT] >= 0)
 		{
-			static const gfloat most[N_KINDS] = { 14.0f, 6.0f, 7.0f, 4.0f };
+			static const gfloat most[N_KINDS] = { 14.0f, 6.0f, 6.0f, 4.0f };
 			gfloat              soft[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 
 			gl.get_uniform (p->id, p->loc[U_SOFT], soft);

@@ -80,7 +80,7 @@ Keys: W A S D walk and drive, the mouse looks, E gets in and out, the left butto
 :PROPERTIES:
 :CUSTOM_ID: photoreal-game-limits
 :END:
-- The first start takes some 20 seconds on 16 cores, with a bar that shows how far it is: shapes, textures, trees, the land and the sky are made from their files. Later starts read them from the [[file:../modules/core/asset-cache.org][asset cache]] and take two or three seconds.
+- The first start takes 15 to 25 seconds on 16 cores, with a bar that shows how far it is: shapes, textures, trees, the land and the sky are made from their files. Later starts read them from the [[file:../modules/core/asset-cache.org][asset cache]] and take about three seconds.
 - Light, wet surfaces, lenses and motion are convincing. The people are not: they are smooth shapes with stiff limbs and no hair, cloth folds or faces that move. Photoreal people need scanned or carefully made models.
 - You can walk and drive anywhere on the land, but only the yard and the lane near it have collision shapes: cars go through trees and walls.
 

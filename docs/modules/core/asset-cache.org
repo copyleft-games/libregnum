@@ -26,7 +26,7 @@ A game does nothing for it: =lrg_level_load_world3d()= and the asset manager use
 :PROPERTIES:
 :CUSTOM_ID: loading
 :END:
-Before a level's nodes become entities, everything it names is made (or read) by a thread per processor. =lrg_level_load_world3d_with_progress()= calls back some 30 times a second meanwhile:
+Before a level's nodes become entities, everything it names is made (or read) by a thread per processor, on all of them: only frames are kept on the fast cores. The main thread compiles the programs of a landscape meanwhile, which takes a driver that has not seen them seconds. =lrg_level_load_world3d_with_progress()= calls back some 30 times a second meanwhile:
 
 #+begin_src c
 static void

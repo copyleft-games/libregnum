@@ -11,12 +11,16 @@
 
 #include "config.h"
 
+#include <time.h>
+
 #include "lrg-level-prepare-private.h"
 #include "lrg-level.h"
 #include "lrg-component-desc.h"
 #include "lrg-node.h"
 #include "lrg-node-visual.h"
 #include "../core/lrg-asset-cache-private.h"
+#include "../core/lrg-cpu-affinity.h"
+#include "../core/lrg-cpu-affinity-private.h"
 #include "../groom/lrg-groom-private.h"
 #include "../landscape/lrg-landscape-private.h"
 #include "../lighting/lrg-backdrop-private.h"
@@ -173,6 +177,8 @@ run_job (gpointer data,
 	Prepare   *p = (Prepare *) user_data;
 	gint64     start = g_get_monotonic_time ();
 
+	/* threads of the pool may come from a thread that was pinned */
+	(void) _lrg_cpu_affinity_widen ();
 	g_mutex_lock (&p->lock);
 	p->current = job;
 	g_mutex_unlock (&p->lock);
@@ -231,6 +237,10 @@ _lrg_level_prepare (LrgLevel             *level,
 	LrgEnvironment *look = lrg_level_get_environment (level);
 	GThreadPool    *pool;
 	Prepare         p;
+	gint64          start = g_get_monotonic_time ();
+	gboolean        land = FALSE;
+	gboolean        pinned;
+	guint           step = 0;
 	guint           i;
 
 	memset (&p, 0, sizeof p);
@@ -249,7 +259,11 @@ _lrg_level_prepare (LrgLevel             *level,
 	add_node (&p, lrg_level_get_root (level));
 	g_ptr_array_sort (p.jobs, compare_jobs);
 
+	/* the engine keeps the main thread on a few fast cores; this wants all */
+	pinned = _lrg_cpu_affinity_widen ();
 	pool = p.jobs->len > 0 ? g_thread_pool_new (run_job, &p, (gint) g_get_num_processors (), FALSE, NULL) : NULL;
+	for (i = 0; i < p.jobs->len; i++)
+		land = land || ((const Job *) g_ptr_array_index (p.jobs, i))->kind == JOB_LANDSCAPE;
 	for (i = 0; pool != NULL && i < p.jobs->len; i++)
 		(void) g_thread_pool_push (pool, g_ptr_array_index (p.jobs, i), NULL);
 	g_mutex_lock (&p.lock);
@@ -258,6 +272,15 @@ _lrg_level_prepare (LrgLevel             *level,
 		g_autofree gchar *name = NULL;
 		gfloat            share = (gfloat) p.done / (gfloat) p.jobs->len;
 
+		/* a first start: the driver has not seen the programs either */
+		if (land && g_get_monotonic_time () - start > 400 * G_TIME_SPAN_MILLISECOND)
+		{
+			g_mutex_unlock (&p.lock);
+			land = _lrg_landscape_warm_programs (step++);
+			g_mutex_lock (&p.lock);
+			if (p.done >= p.jobs->len)
+				break;
+		}
 		if (func == NULL)
 		{
 			g_cond_wait (&p.changed, &p.lock);
@@ -273,6 +296,10 @@ _lrg_level_prepare (LrgLevel             *level,
 	g_mutex_unlock (&p.lock);
 	if (pool != NULL)
 		g_thread_pool_free (pool, FALSE, TRUE);
+	if (pinned)
+		(void) lrg_cpu_affinity_pin_to_performance_cores (NULL);
+	lrg_debug (LRG_LOG_DOMAIN_CORE, "prepared %u things in %.2f s, processor time so far %.1f s", p.jobs->len,
+	           (gdouble) (g_get_monotonic_time () - start) / 1e6, (gdouble) clock () / CLOCKS_PER_SEC);
 	if (func != NULL)
 		func (1.0f, NULL, user_data);
 	g_ptr_array_unref (p.jobs);

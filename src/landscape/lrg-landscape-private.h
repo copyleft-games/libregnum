@@ -225,6 +225,11 @@ guint _lrg_landscape_get_n_parts (LrgLandscape *self);
 void  _lrg_landscape_prepare     (const gchar  *path,
                                   guint         part);
 
+/* Compiles the programs of kind @step, so that the driver knows them when a
+ * component asks for them; for a main thread that waits for the parts.
+ * Returns: whether there was one */
+gboolean _lrg_landscape_warm_programs (guint step);
+
 /* ==========================================================================
  * For the path tracer (lrg-landscape-trace.c)
  * ========================================================================== */
