@@ -553,6 +553,187 @@ test_gpu_cutscene (void)
 	g_assert_cmpuint (differences (before, after), <, 100);
 }
 
+/* A dull world before a camera at (0, 1.6, 7). */
+static LrgWorld3D *
+make_place (void)
+{
+	LrgWorld3D  *world = lrg_world3d_new ();
+	LrgEntity3D *camera;
+
+	add_thing (world, "floor", LRG_PRIMITIVE_CUBE, 0.0f, -20.0f, 0.0f, 40.0f, 0.4f, 0.4f, 0.4f);
+	add_thing (world, "back", LRG_PRIMITIVE_CUBE, 0.0f, 0.0f, -14.0f, 20.0f, 0.2f, 0.25f, 0.2f);
+	add_thing (world, "ball", LRG_PRIMITIVE_UV_SPHERE, 0.0f, 1.0f, 0.0f, 1.2f, 0.7f, 0.4f, 0.3f);
+	add_sun (world, 1.0f);
+	add_sky (world, 0.4f);
+	camera = add_camera (world, "camera", 0.0f, 1.6f, 7.0f);
+	lrg_camera_component_make_current (LRG_CAMERA_COMPONENT (lrg_entity3d_get_component (camera, LRG_TYPE_CAMERA_COMPONENT)));
+	return world;
+}
+
+/* Thin rain is as visible in the average over the frames as in one frame,
+ * and leaves nothing behind when it stops. */
+static void
+test_gpu_rain (void)
+{
+	static const gchar rain[] =
+		"version: 1\nname: Rain\nseed: 9\nprewarm: true\nduration: 1\nemitters:\n"
+		"  - name: drops\n    max-particles: 1200\n"
+		"    renderer: {kind: mesh, primitive: cube, mesh-scale: [0.012, 0.25, 0.012], align: none, lit: false}\n"
+		"    modules:\n"
+		"      - {type: spawn-rate, rate: 900}\n"
+		"      - {type: shape, shape: box, size: [8, 1, 5]}\n"
+		"      - {type: velocity, direction: [0.08, -1, 0.03], speed: [8, 10]}\n"
+		"      - {type: lifetime, lifetime: 0.7}\n"
+		"      - {type: color, color: '#ffffffc0'}\n";
+	g_autoptr(LrgWorld3D)           world = NULL;
+	g_autoptr(LrgWorld3DRenderer)   averaged = NULL;
+	g_autoptr(LrgWorld3DRenderer)   plain = NULL;
+	g_autoptr(LrgParticleAsset)     asset = NULL;
+	g_autoptr(LrgParticleComponent) drops = NULL;
+	g_autoptr(GError)               error = NULL;
+	g_autofree guint8              *dry = NULL;
+	g_autofree guint8              *dry_plain = NULL;
+	g_autofree guint8              *wet = NULL;
+	g_autofree guint8              *wet_plain = NULL;
+	g_autofree guint8              *after = NULL;
+	LrgEntity3D                    *cloud;
+	guint                           seen, there, i;
+
+	NEED_GPU ();
+	world = make_place ();
+	/* sharpening draws an outline round every drop, which is not a trail */
+	averaged = renderer_with ("{level: photoreal, auto_exposure: false, sharpen: 0}");
+	plain = renderer_with ("{level: photoreal, auto_exposure: false, sharpen: 0, temporal_antialiasing: false}");
+	for (i = 0; i < 160; i++)
+	{
+		lrg_world3d_step (world, DT);
+		if (i == 24 || i == 84 || i == 159)
+		{
+			guint8 *now = draw (averaged, world, "rain-1-dry");
+
+			if (dry != NULL)
+				g_test_message ("dry frame %u against the kept one before: %u pixels", i, differences (dry, now));
+			g_free (dry);
+			dry = now;
+		}
+		else
+			g_free (draw (averaged, world, NULL));
+	}
+	g_free (draw (plain, world, NULL));
+	dry_plain = draw (plain, world, NULL);
+
+	asset = lrg_particle_asset_new_from_data (rain, -1, NULL, &error);
+	g_assert_no_error (error);
+	drops = lrg_particle_component_new_with_asset (asset);
+	cloud = lrg_entity3d_new_with_name ("rain");
+	lrg_entity3d_add_component (cloud, LRG_COMPONENT (drops));
+	lrg_entity3d_set_position_xyz (cloud, 0.0f, 5.0f, 2.0f);
+	lrg_world3d_add_entity (world, cloud);
+	for (i = 0; i < 24; i++)
+	{
+		lrg_world3d_step (world, DT);
+		g_free (wet);
+		wet = draw (averaged, world, "rain-2-wet");
+	}
+	g_free (draw (plain, world, NULL));
+	wet_plain = draw (plain, world, "rain-2-wet-plain");
+	seen = differences (dry, wet);
+	there = differences (dry_plain, wet_plain);
+	g_test_message ("rain: %u pixels averaged, %u in one frame", seen, there);
+	g_assert_cmpuint (there, >, 200);
+	g_assert_cmpuint (seen, >, there / 2);
+	/* no trails either */
+	g_assert_cmpuint (seen, <, there * 2);
+
+	lrg_world3d_remove_entity (world, cloud);
+	g_object_unref (cloud);
+	for (i = 0; i < 60; i++)
+	{
+		lrg_world3d_step (world, DT);
+		g_free (after);
+		after = draw (averaged, world, "rain-3-after");
+		if (i == 5)
+		{
+			guint x, y, left = 0;
+
+			/* before the wall nothing is left at once */
+			for (y = 0; y < 85; y++)
+				for (x = 30; x < 290; x++)
+					if (ABS (after[4 * (y * W + x) + 1] - dry[4 * (y * W + x) + 1]) > 4)
+						left++;
+			g_assert_cmpuint (left, ==, 0);
+		}
+	}
+	/* edges a drop fell over have to be smoothed anew, which takes longer */
+	g_test_message ("a second after the rain: %u pixels", differences (dry, after));
+	g_assert_cmpuint (differences (dry, after), <, 10);
+}
+
+/* What is hidden is not lit any more; that must not show.  A material that
+ * cuts out more than the prepass knows switches it off for the frame. */
+static void
+test_gpu_only_seen (void)
+{
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_autofree guint8            *with = NULL;
+	g_autofree guint8            *without = NULL;
+	LrgMeshRendererComponent     *hidden;
+	LrgMaterial                  *material;
+	LrgEntity3D                  *entity;
+
+	NEED_GPU ();
+	world = make_place ();
+	add_thing (world, "near", LRG_PRIMITIVE_CUBE, 1.2f, 0.6f, 1.5f, 1.0f, 0.3f, 0.5f, 0.8f);
+	add_thing (world, "tilted", LRG_PRIMITIVE_CYLINDER, -1.8f, 0.6f, 1.0f, 1.0f, 0.8f, 0.7f, 0.2f);
+	/* inside the ball */
+	entity = add_thing (world, "hidden", LRG_PRIMITIVE_CUBE, 0.0f, 1.0f, 0.0f, 0.2f, 1.0f, 1.0f, 1.0f);
+	hidden = LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT));
+	material = LRG_MATERIAL (lrg_mesh_renderer_component_get_material (hidden));
+	r = renderer_with ("{level: high, auto_exposure: false, temporal_antialiasing: false, reflections: 0, indirect_light: 0}");
+	lrg_world3d_step (world, DT);
+	g_free (draw (r, world, NULL));
+	with = draw (r, world, "seen-1-with");
+	lrg_material_set_blend_mode (material, LRG_MATERIAL_BLEND_CUTOUT);
+	lrg_material_set_alpha_cutoff (material, 0.9f);
+	lrg_world3d_step (world, DT);
+	g_free (draw (r, world, NULL));
+	without = draw (r, world, "seen-2-without");
+	g_test_message ("lit only where seen: %u pixels differ", differences (with, without));
+	g_assert_cmpuint (differences (with, without), <, 10);
+}
+
+/* A caster behind the camera still throws its shadow into the picture. */
+static void
+test_gpu_far_caster (void)
+{
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_autofree guint8            *lit = NULL;
+	g_autofree guint8            *shaded = NULL;
+
+	NEED_GPU ();
+	world = make_place ();
+	r = renderer_with ("{level: high, auto_exposure: false, temporal_antialiasing: false}");
+	lrg_world3d_step (world, DT);
+	g_free (draw (r, world, NULL));
+	lit = draw (r, world, "caster-1-without");
+	/* up toward the sun, out of the picture */
+	{
+		gfloat sun[3];
+
+		lrg_world3d_renderer_get_sun_direction (r, sun);
+		add_thing (world, "roof", LRG_PRIMITIVE_CUBE, -sun[0] * 12.0f, 1.0f - sun[1] * 12.0f, 1.0f - sun[2] * 12.0f, 3.0f,
+		           0.5f, 0.5f, 0.5f);
+	}
+	lrg_world3d_step (world, DT);
+	g_free (draw (r, world, NULL));
+	shaded = draw (r, world, "caster-2-with");
+	g_test_message ("a caster out of sight: %u pixels", differences (lit, shaded));
+	g_assert_cmpuint (differences (lit, shaded), >, 1000);
+	g_assert_cmpfloat (brightness (shaded, W * H), <, brightness (lit, W * H));
+}
+
 /* Clay that is worked on changes in the picture and in its shadow, and is
  * blurred when it moves. */
 static void
@@ -725,6 +906,9 @@ main (int   argc,
 	g_test_add_func ("/photoreal/follow-nothing", test_follow_nothing);
 	g_test_add_func ("/photoreal/director-feeds", test_director_feeds);
 	g_test_add_func ("/photoreal/gpu/cutscene", test_gpu_cutscene);
+	g_test_add_func ("/photoreal/gpu/rain", test_gpu_rain);
+	g_test_add_func ("/photoreal/gpu/only-seen", test_gpu_only_seen);
+	g_test_add_func ("/photoreal/gpu/far-caster", test_gpu_far_caster);
 	g_test_add_func ("/photoreal/gpu/sculpt", test_gpu_sculpt);
 	g_test_add_func ("/photoreal/gpu/photo", test_gpu_photo);
 	status = g_test_run ();

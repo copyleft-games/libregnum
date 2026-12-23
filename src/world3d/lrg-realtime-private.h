@@ -158,6 +158,13 @@ guint _lrg_realtime_screen (LrgRealtime      *self,
                             const gfloat     *sun,
                             LrgScreenLight   *out);
 
+/* Keeps the scene as it is in @fbo now.  What is drawn after it moves without
+ * a velocity (particles): the average takes those pixels as they are.  Only
+ * the first call of a frame counts.  Leaves the framebuffers unbound. */
+G_GNUC_INTERNAL
+void _lrg_realtime_keep_solid (LrgRealtime *self,
+                               guint        fbo);
+
 /* From the finished scene to the picture before the game's own chain:
  * returns its texture (out_width x out_height, or the scene's own). */
 G_GNUC_INTERNAL

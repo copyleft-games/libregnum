@@ -33,6 +33,7 @@
 
 /* gl.h's names; the functions come from rlGetProcAddress() */
 #define RT_GL_TEXTURE_2D        (0x0DE1)
+#define RT_GL_COLOR_BUFFER_BIT  (0x4000)
 #define RT_GL_COPY_READ_BUFFER  (0x8F36)
 #define RT_GL_COPY_WRITE_BUFFER (0x8F37)
 
@@ -50,6 +51,7 @@ typedef enum
 	PASS_GATHER,
 	PASS_SMOOTH,
 	PASS_COPY,
+	PASS_CHANGED,
 	PASS_TEMPORAL,
 	PASS_TILE,
 	PASS_AROUND,
@@ -110,6 +112,7 @@ typedef struct
 	Target   picture[2];      /* before lens and exposure, with mipmaps */
 	Target   gathered[2];
 	Target   exposure[2];
+	Target   changed[2];      /* by see-through things that move */
 	guint    frame;
 	guint    phase;           /* frames since the last cut: the same after every cut */
 	guint    now;             /* index written this frame */
@@ -123,6 +126,7 @@ typedef struct
 	gboolean has_velocity;
 	gboolean has_gathered;
 	gboolean has_exposure;
+	gboolean has_changed[2];
 	gfloat   view[16];        /* a frame ago */
 	gfloat   proj[16];        /* without the shift */
 	gfloat   shown_scale;
@@ -153,6 +157,8 @@ struct _LrgRealtime
 	Target            fresh;
 	Target            smooth[2];
 	Target            tiles[2];
+	Target            solid;           /* the scene before what moves without a velocity */
+	gboolean          has_solid;
 
 	/* this frame */
 	LrgRealtimeFrame  f;
@@ -335,7 +341,7 @@ get_pass (LrgRealtime *self,
           PassId       id)
 {
 	static const gchar *const fragments[N_PASSES] = {
-		rt_camera_fs, rt_moving_fs, rt_contact_fs, rt_indirect_fs, rt_gather_fs, rt_smooth_fs, rt_copy_fs,
+		rt_camera_fs, rt_moving_fs, rt_contact_fs, rt_indirect_fs, rt_gather_fs, rt_smooth_fs, rt_copy_fs, rt_changed_fs,
 		rt_temporal_fs, rt_tile_fs, rt_around_fs, rt_motion_fs, rt_meter_fs, rt_expose_fs
 	};
 	Pass *p = &self->passes[id];
@@ -522,6 +528,7 @@ view_free (gpointer data)
 		target_free (&v->picture[i]);
 		target_free (&v->gathered[i]);
 		target_free (&v->exposure[i]);
+		target_free (&v->changed[i]);
 		g_array_unref (v->places[i].places);
 		g_hash_table_unref (v->places[i].heads);
 	}
@@ -594,6 +601,8 @@ _lrg_realtime_release (LrgRealtime *self,
 	self->quality = NULL;
 	target_free (&self->aux);
 	target_free (&self->fresh);
+	target_free (&self->solid);
+	self->has_solid = FALSE;
 	for (i = 0; i < 2; i++)
 	{
 		target_free (&self->smooth[i]);
@@ -1667,6 +1676,44 @@ keep_exposure (View *v)
 	v->exposure[1 - v->now] = t;
 }
 
+void
+_lrg_realtime_keep_solid (LrgRealtime *self,
+                          guint        fbo)
+{
+	gint w = self->f.width, h = self->f.height;
+
+	if (self->has_solid || self->priming || !ON (TEMPORAL_ANTIALIASING) ||
+	    !target_ensure (&self->solid, w, h, FALSE, FALSE))
+		return;
+	rlBindFramebuffer (RL_READ_FRAMEBUFFER, fbo);
+	rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, self->solid.fbo);
+	rlBlitFramebuffer (0, 0, w, h, 0, 0, w, h, RT_GL_COLOR_BUFFER_BIT);
+	self->has_solid = TRUE;
+}
+
+/* Where the things drawn after _keep_solid() changed the scene. */
+static void
+find_changed (LrgRealtime *self,
+              guint        color_texture)
+{
+	View   *v = self->view;
+	Target *t = &v->changed[v->now];
+	Pass   *p;
+
+	v->has_changed[v->now] = FALSE;
+	if (!self->has_solid)
+		return;
+	self->has_solid = FALSE;
+	if (self->solid.w != self->f.width || self->solid.h != self->f.height ||
+	    !target_ensure (t, self->f.width, self->f.height, TRUE, FALSE) ||
+	    (p = pass_begin (self, PASS_CHANGED, t)) == NULL)
+		return;
+	set_texture (p, "sourceMap", 0, color_texture);
+	set_texture (p, "solidMap", 1, self->solid.tex);
+	pass_draw (self);
+	v->has_changed[v->now] = TRUE;
+}
+
 guint
 _lrg_realtime_resolve (LrgRealtime *self,
                        guint        color_texture)
@@ -1693,7 +1740,10 @@ _lrg_realtime_resolve (LrgRealtime *self,
 	if (!target_ensure (t, w, h, TRUE, TRUE))
 		return color_texture;
 	if (average)
+	{
+		find_changed (self, color_texture);
 		p = pass_begin (self, PASS_TEMPORAL, t);
+	}
 	if (p != NULL)
 	{
 		gboolean fresh = !v->has_average || !v->has_velocity || old->tex == 0;
@@ -1706,6 +1756,10 @@ _lrg_realtime_resolve (LrgRealtime *self,
 		set_texture (p, "velocityMap", 1, v->velocity[v->now].tex);
 		set_texture (p, "beforeMap", 2, old->tex != 0 ? old->tex : color_texture);
 		set_texture (p, "oldVelocityMap", 3, v->velocity[1 - v->now].tex);
+		set_vec2 (p, "changed", v->has_changed[v->now] ? 1.0f : 0.0f, v->has_changed[1 - v->now] ? 1.0f : 0.0f);
+		set_texture (p, "changedMap", 4, v->has_changed[v->now] ? v->changed[v->now].tex : rlGetTextureIdDefault ());
+		set_texture (p, "oldChangedMap", 5,
+		             v->has_changed[1 - v->now] ? v->changed[1 - v->now].tex : rlGetTextureIdDefault ());
 		pass_draw (self);
 	}
 	else

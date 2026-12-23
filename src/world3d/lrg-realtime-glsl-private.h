@@ -321,6 +321,21 @@ static const gchar rt_copy_fs[] =
  * It is cut to the colours found around the pixel now (variance clipping)
  * and dropped where something else was in front.
  */
+/* How much the see-through things that move (rain, sparks) changed a pixel:
+ * there is no velocity for them, so the average must take them as they are. */
+static const gchar rt_changed_fs[] =
+	RT_FS
+	"uniform sampler2D sourceMap;\n"
+	"uniform sampler2D solidMap;\n"
+	"void main() {\n"
+	"    ivec2 t = ivec2(gl_FragCoord.xy);\n"
+	"    vec3 a = max(texelFetch(sourceMap, t, 0).rgb, vec3(0.0));\n"
+	"    vec3 b = max(texelFetch(solidMap, t, 0).rgb, vec3(0.0));\n"
+	"    vec3 d = abs(a - b) / (max(a, b) + 0.05);\n"
+	"    float most = max(d.r, max(d.g, d.b));\n"
+	"    finalColor = vec4(most >= 0.0 ? smoothstep(0.01, 0.12, most) : 0.0, 0.0, 0.0, 1.0);\n"
+	"}\n";
+
 static const gchar rt_temporal_fs[] =
 	RT_FS
 	"uniform sampler2D sourceMap;\n"
@@ -330,6 +345,9 @@ static const gchar rt_temporal_fs[] =
 	"uniform vec4 size;\n"         /* of the source and 1 over it */
 	"uniform vec4 outSize;\n"
 	"uniform vec4 blend;\n"        /* jitter in uv, share of the new frame, 1 without history */
+	"uniform sampler2D changedMap;\n"     /* see rt_changed_fs: now and a frame ago */
+	"uniform sampler2D oldChangedMap;\n"
+	"uniform vec2 changed;\n"      /* 1 where the map holds something */
 	"vec3 to_ycc(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }\n"
 	"vec3 to_rgb(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }\n"
 	"vec3 fetch(ivec2 t) {\n"
@@ -410,6 +428,9 @@ static const gchar rt_temporal_fs[] =
 	/* a sample far from the middle of the output pixel says little */
 	"    k *= mix(1.0, best, clamp((outSize.x / size.x - 1.0) * 4.0, 0.0, 1.0));\n"
 	"    k = max(k, 0.015);\n"
+	/* what moves without a velocity shows now, and is gone when it is gone */
+	"    if (changed.x > 0.5) k = max(k, 0.9 * textureLod(changedMap, uv + blend.xy, 0.0).r);\n"
+	"    if (changed.y > 0.5) k = max(k, textureLod(oldChangedMap, then, 0.0).r);\n"
 	"    float wn = k / (1.0 + now.x);\n"
 	"    float wh = (1.0 - k) / (1.0 + h.x);\n"
 	"    finalColor = vec4(max(to_rgb((now * wn + h * wh) / (wn + wh)), vec3(0.0)), 1.0);\n"

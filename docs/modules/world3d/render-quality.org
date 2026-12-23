@@ -44,12 +44,12 @@ lrg_render_quality_revert (quality, "motion-blur");
 | Property | Off | Low | Medium | High | Ultra | Photoreal | |
 |-+-+-+-+-+-+-+-|
 | =shadows= | yes | yes | yes | yes | yes | yes | Whether lights cast shadows |
-| =shadow-resolution= | 0 | 1024 | 2048 | 2048 | 4096 | 4096 | Texels along one side of a shadow cascade of the sun; 0 keeps the shadow renderer's own |
+| =shadow-resolution= | 0 | 1024 | 2048 | 2048 | 2048 | 2048 | Texels along one side of a shadow cascade of the sun; 0 keeps the shadow renderer's own |
 | =shadow-cascades= | 0 | 2 | 3 | 3 | 4 | 4 | Cascades of the sun's shadow; 0 keeps the shadow renderer's own |
 | =shadow-distance= | 0 | 0 | 0 | 0 | 0 | 0 | How far from the eye the sun casts shadows, in world units; 0 keeps the shadow renderer's own |
 | =shadow-strength= | -1 | 1 | 1 | 1 | 1 | 1 | How dark shadows are: 1 lets none of the light through, below 0 keeps the shadow renderer's own |
 | =sun-angle= | 0 | 0 | 0 | 1 | 1 | 0.53 | The angle in degrees the sun is seen under; above 0 its shadows are sharp at the contact and widen with the distance (=lrg_shadow_renderer_set_sun_softness()=) |
-| =shadow-samples= | 16 | 8 | 12 | 12 | 20 | 32 | Samples of one soft shadow lookup |
+| =shadow-samples= | 16 | 8 | 12 | 12 | 16 | 20 | Samples of one soft shadow lookup |
 | =contact-shadows= | no | no | no | yes | yes | yes | Whether short shadows the shadow map misses are searched on the screen |
 | =contact-length= | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | How far from the caster a contact shadow reaches, in world units |
 | =hdr-lighting= | no | yes | yes | yes | yes | yes | Whether a directional light above intensity 1 shines brighter than white, as in =LrgPathTracer=, instead of being cut off |
@@ -60,12 +60,12 @@ lrg_render_quality_revert (quality, "motion-blur");
 | =occlusion-intensity= | 1 | 1 | 1 | 1 | 1 | 1 | How much darker the occlusion is than it should be; 1 is right |
 | =indirect-light= | 0 | 0 | 0 | 1 | 1 | 1 | The strength of the light bounced once more by what is on the screen; 1 is right, 0 switches it off |
 | =indirect-samples= | 2 | 2 | 2 | 2 | 3 | 4 | Directions searched per pixel for occlusion and bounced light |
-| =indirect-half-resolution= | yes | yes | yes | yes | no | no | Whether occlusion and bounced light are searched at half the resolution |
+| =indirect-half-resolution= | yes | yes | yes | yes | yes | yes | Whether occlusion and bounced light are searched at half the resolution |
 | =reflections= | 0 | 0 | 0 | 1 | 1 | 1 | The strength of reflections of what is on the screen; probes and the environment fill in where the screen has no answer |
-| =reflection-steps= | 32 | 24 | 32 | 40 | 64 | 96 | Steps a reflected ray is followed for |
+| =reflection-steps= | 32 | 24 | 32 | 32 | 40 | 48 | Steps a reflected ray is followed for |
 | =reflection-distance= | 40 | 40 | 40 | 40 | 60 | 80 | The longest reflected ray, in world units |
 | =reflection-thickness= | 0.35 | 0.35 | 0.35 | 0.35 | 0.35 | 0.35 | How thick what is on the screen is taken to be, in world units |
-| =reflection-roughness= | 0.6 | 0.6 | 0.6 | 0.6 | 0.7 | 0.8 | The roughness from which on surfaces only reflect probes and the environment |
+| =reflection-roughness= | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | The roughness from which on surfaces only reflect probes and the environment |
 | =temporal-antialiasing= | no | no | yes | yes | yes | yes | Whether edges are smoothed, and noise removed, by averaging frames |
 | =temporal-blend= | 0.1 | 0.1 | 0.1 | 0.1 | 0.08 | 0.06 | The share of the new frame in that average |
 | =fxaa= | no | yes | no | no | no | no | Whether =LrgFxaa= smooths edges while =temporal-antialiasing= is off |
@@ -194,7 +194,8 @@ The passes, their order and their cost are in [[file:../../guides/rendering-pipe
 :CUSTOM_ID: limits
 :END:
 - Light from the screen knows only what is on it. Reflections of what is behind the camera or hidden come from probes and the environment, with a soft edge between the two.
-- Transparent surfaces, particles, billboards, swaying foliage, water and items with their own draw function have no velocity of their own: they take that of what is behind them. Fast ones can smear a little and are blurred by the camera's movement only.
+- Particles have no velocity; the average takes the pixels they change as they are, so thin rain shows and leaves no trail, but its edges are not smoothed over the frames.
+- Transparent surfaces, billboards, swaying foliage, water and items with their own draw function have no velocity of their own: they take that of what is behind them. Fast ones can smear a little and are blurred by the camera's movement only.
 - Shadows have no velocity either: under temporal antialiasing the edge of a fast shadow lags a pixel or two behind its caster. Fast edges are also a little stepped, more so with a small =render-scale=.
 - A driver with only 16 texture units has none left for occlusion, contact shadows, bounced light and reflections from the screen: they switch themselves off, and =lrg_world3d_renderer_get_feature()= says so.
 - Reflections show moving things where they were a frame ago.

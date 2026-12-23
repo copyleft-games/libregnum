@@ -49,6 +49,10 @@
 #include "components/lrg-mesh-renderer-component.h"
 #include "components/lrg-billboard-component.h"
 #include "components/lrg-skinned-model-component.h"
+#include "../graphics/lrg-depth-prepass-private.h"
+#include "../groom/lrg-groom-component.h"
+#include "components/lrg-foliage-component.h"
+#include "components/lrg-particle-component.h"
 #include "components/lrg-camera-component.h"
 #include "components/lrg-decal-component.h"
 #include "components/lrg-lod-component.h"
@@ -2353,6 +2357,8 @@ typedef struct
 	gboolean              layered;       /* lit_shader is the light set's: per-item draw layers */
 	gboolean              customs;       /* custom-shaded LrgMaterials switch to their shader asset */
 	gfloat                cutoff;        /* the pass's alphaCutoff, put back after a material */
+	guint                 moving_into;   /* the scene image while its average wants to know about particles */
+	const gfloat         *seen;          /* a shadow pass's view projection: what is outside is not drawn */
 	Shader                lit_shader;    /* what non-UNLIT items use */
 	Shader                unlit_shader;  /* what UNLIT items use in lit modes */
 } Replay;
@@ -2857,6 +2863,41 @@ capture_note_item (LrgWorld3DRenderer  *self,
 	return lrg_frame_capture_note (self->capture, &call);
 }
 
+/*
+ * Whether @box lies wholly outside one of the planes of @m, a column-major
+ * view projection.  A box that is empty or not a number may be anywhere:
+ * it is not outside.
+ */
+static gboolean
+box_is_outside (const gfloat           *m,
+                const LrgBoundingBox3D *box)
+{
+	guint axis, side;
+
+	if (!(box->min.x < box->max.x || box->min.y < box->max.y || box->min.z < box->max.z) ||
+	    !(box->min.x <= box->max.x && box->min.y <= box->max.y && box->min.z <= box->max.z))
+		return FALSE;
+	for (axis = 0; axis < 3; axis++)
+	{
+		for (side = 0; side < 2; side++)
+		{
+			const gfloat sign = side == 0 ? 1.0f : -1.0f;
+			gfloat       a = m[3] + sign * m[axis];
+			gfloat       b = m[7] + sign * m[4 + axis];
+			gfloat       c = m[11] + sign * m[8 + axis];
+			gfloat       d = m[15] + sign * m[12 + axis];
+
+			/* the corner furthest along the plane's normal */
+			d += a * (a > 0.0f ? box->max.x : box->min.x);
+			d += b * (b > 0.0f ? box->max.y : box->min.y);
+			d += c * (c > 0.0f ? box->max.z : box->min.z);
+			if (d < 0.0f)
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 static void
 replay_item (const LrgRenderItem *item,
              LrgRenderCategory    category,
@@ -2891,6 +2932,9 @@ replay_item (const LrgRenderItem *item,
 
 	record_item (self, r->pass, item);
 	if (!self->gpu)
+		return;
+	if (r->seen != NULL && (item->flags & LRG_RENDER_ITEM_FLAG_NO_CULL) == 0 &&
+	    box_is_outside (r->seen, &item->bounds))
 		return;
 
 	if (item->material != NULL && LRG_IS_MATERIAL (item->material))
@@ -3344,8 +3388,12 @@ render_shadows (LrgWorld3DRenderer   *self,
 	self->white_albedo = FALSE;
 	for (p = 0; p < n; p++)
 	{
+		gfloat seen[16];
+
 		if (self->gpu && !lrg_shadow_renderer_begin_pass (self->shadows, p))
 			continue;
+		if (self->gpu && lrg_shadow_renderer_get_pass (self->shadows, p, NULL, NULL, seen) != LRG_SHADOW_PASS_NONE)
+			r.seen = seen;
 		self->shadow_passes++;
 		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_SHADOW_CASTER, replay_item, &r);
 		if (self->gpu)
@@ -4168,6 +4216,11 @@ finish_planned (LrgWorld3DRenderer *self,
 
 /* Replays one colour category. */
 static void
+transparent_item (const LrgRenderItem *item,
+                  LrgRenderCategory    category,
+                  gpointer             user_data);
+
+static void
 replay_category (LrgWorld3DRenderer   *self,
                  LrgRenderList        *list,
                  LrgRenderCategory     category,
@@ -4177,10 +4230,106 @@ replay_category (LrgWorld3DRenderer   *self,
 	gint64 t0 = pass_clock (self);
 
 	r->pass = pass;
-	lrg_render_list_foreach (list, category, replay_item, r);
+	lrg_render_list_foreach (list, category, pass == LRG_WORLD3D_RENDER_PASS_TRANSPARENT ? transparent_item : replay_item, r);
 	if (self->gpu)
 		rlDrawRenderBatchActive ();
 	pass_clock_end (self, pass, t0);
+}
+
+/* A blended item; the picture without the particles is kept before the first
+ * of them, for the average over the frames. */
+static void
+transparent_item (const LrgRenderItem *item,
+                  LrgRenderCategory    category,
+                  gpointer             user_data)
+{
+	Replay             *r = (Replay *) user_data;
+	LrgWorld3DRenderer *self = r->self;
+
+	if (r->moving_into != 0 && item->component != NULL && LRG_IS_PARTICLE_COMPONENT (item->component))
+	{
+		rlDrawRenderBatchActive ();
+		_lrg_realtime_keep_solid (self->realtime, r->moving_into);
+		rlEnableFramebuffer (r->moving_into);
+		r->moving_into = 0;
+	}
+	replay_item (item, category, user_data);
+}
+
+/* Whether the colour passes put @item exactly where the prepass did. */
+static void
+check_prepass_item (const LrgRenderItem *item,
+                    LrgRenderCategory    category,
+                    gpointer             user_data)
+{
+	gboolean    *same = (gboolean *) user_data;
+	LrgMaterial *mat = item->material != NULL && LRG_IS_MATERIAL (item->material) ? LRG_MATERIAL (item->material) : NULL;
+
+	/* a shader of the game may move vertices or leave out pixels */
+	if (mat != NULL && lrg_material_get_shading_model (mat) == LRG_SHADING_MODEL_CUSTOM)
+		*same = FALSE;
+	/* more is cut out than the prepass knows */
+	if (mat != NULL && lrg_material_get_blend_mode (mat) == LRG_MATERIAL_BLEND_CUTOUT &&
+	    lrg_material_get_alpha_cutoff (mat) > CUTOUT_ALPHA)
+		*same = FALSE;
+	/* and a draw function may do anything: only our own are known */
+	if (item->kind == LRG_RENDER_ITEM_CUSTOM &&
+	    !(item->component != NULL &&
+	      (LRG_IS_GROOM_COMPONENT (item->component) || LRG_IS_SKINNED_MODEL_COMPONENT (item->component) ||
+	       LRG_IS_FOLIAGE_COMPONENT (item->component))))
+		*same = FALSE;
+}
+
+/* Brings what is drawn a hair nearer: the shader of the prepass and those of
+ * the colour passes may round the same place differently. */
+static void
+colour_offset (gboolean on)
+{
+	typedef void (*OffsetFn) (gfloat factor, gfloat units);
+	typedef void (*SwitchFn) (guint what);
+	static OffsetFn offset = NULL;
+	static SwitchFn enable = NULL, disable = NULL;
+
+	if (offset == NULL)
+	{
+		offset = (OffsetFn) rlGetProcAddress ("glPolygonOffset");
+		enable = (SwitchFn) rlGetProcAddress ("glEnable");
+		disable = (SwitchFn) rlGetProcAddress ("glDisable");
+	}
+	if (offset == NULL || enable == NULL || disable == NULL)
+		return;
+	rlDrawRenderBatchActive ();
+	offset (on ? -1.0f : 0.0f, on ? -4.0f : 0.0f);
+	(on ? enable : disable) (0x8037);      /* GL_POLYGON_OFFSET_FILL */
+}
+
+/*
+ * Copies the depth of the prepass into the scene image, so that only what is
+ * seen in the end is lit.
+ *
+ * Returns: whether it was done; end the solid passes with colour_offset (FALSE)
+ */
+static gboolean
+use_prepass_depth (LrgWorld3DRenderer *self,
+                   LrgRenderList      *list,
+                   guint               fbo,
+                   gint                w,
+                   gint                h)
+{
+	gboolean same = TRUE;
+
+	if (self->mode != LRG_WORLD3D_RENDER_MODE_LIT || self->capture != NULL)
+		return FALSE;
+	lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_OPAQUE, check_prepass_item, &same);
+	lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_CUTOUT, check_prepass_item, &same);
+	if (!same)
+		return FALSE;
+	rlDrawRenderBatchActive ();
+	if (!_lrg_depth_prepass_copy_depth (self->prepass, fbo, w, h))
+		return FALSE;
+	rlEnableFramebuffer (fbo);
+	colour_offset (TRUE);
+	return TRUE;
 }
 
 /*
@@ -4227,6 +4376,7 @@ render_core (LrgWorld3DRenderer   *self,
 	PostTargets      *post = NULL;
 	Replay            r;
 	gfloat            proj_m[16];
+	gboolean          filled = FALSE;
 	gboolean          wire, lit_mode, lights_mode, perspective, shadows_ok = FALSE, batched = FALSE;
 	gboolean          want_ssao, want_volumetric = FALSE, prepass_ok = FALSE, ssao_ok = FALSE;
 	gboolean          overdraw, debug_view;
@@ -4473,6 +4623,9 @@ render_core (LrgWorld3DRenderer   *self,
 		}
 	}
 
+	if (self->gpu && self->rt.active && self->rt.prepass && prepass_ok && post != NULL && !self->priming)
+		filled = use_prepass_depth (self, list, post->scene.id, iw, ih);
+
 	/* Opaque: the static batch first, then the rest front to back */
 	prof_begin ("world3d.opaque");
 	if ((self->flags & LRG_WORLD3D_RENDER_FLAG_BATCH_STATIC) && self->mode == LRG_WORLD3D_RENDER_MODE_LIT &&
@@ -4526,6 +4679,8 @@ render_core (LrgWorld3DRenderer   *self,
 	else
 		replay_category (self, list, LRG_RENDER_CATEGORY_CUTOUT, LRG_WORLD3D_RENDER_PASS_CUTOUT, &r);
 	prof_end ("world3d.cutout");
+	if (filled)
+		colour_offset (FALSE);
 
 	/* Volumetric fog over the opaque scene, before the blended items */
 	if (want_volumetric && prepass_ok)
@@ -4559,6 +4714,8 @@ render_core (LrgWorld3DRenderer   *self,
 	prof_begin ("world3d.transparent");
 	if (self->gpu && !overdraw)
 		rlDisableDepthMask ();
+	if (self->gpu && self->rt.active && post != NULL && !self->still.active)
+		r.moving_into = post->scene.id;
 	replay_category (self, list, LRG_RENDER_CATEGORY_TRANSPARENT, LRG_WORLD3D_RENDER_PASS_TRANSPARENT, &r);
 	if (self->gpu && !overdraw)
 		rlEnableDepthMask ();

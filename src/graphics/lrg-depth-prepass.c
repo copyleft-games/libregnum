@@ -23,6 +23,7 @@
 #include <rlgl.h>
 
 #include "lrg-depth-prepass.h"
+#include "lrg-depth-prepass-private.h"
 #include "lrg-camera.h"
 #include "../core/lrg-math3d.h"
 #include "lrg-lod-group.h"
@@ -59,6 +60,7 @@ struct _LrgDepthPrepass
 	/* the camera between begin() and end() (borrowed) */
 	LrgCamera *recording;
 	gboolean   valid;
+	gboolean   copy_refused;   /* the driver cannot copy the depth */
 
 	/* matrices of the last recording, column-major */
 	gfloat     projection[16];
@@ -757,4 +759,31 @@ lrg_depth_prepass_release (LrgDepthPrepass *self)
 		g_clear_object (&self->shader);
 	self->shader_tried = FALSE;
 	self->valid = FALSE;
+}
+
+/* Private (lrg-depth-prepass-private.h): copies the depth into @fbo. */
+gboolean
+_lrg_depth_prepass_copy_depth (LrgDepthPrepass *self,
+                               guint            fbo,
+                               gint             width,
+                               gint             height)
+{
+	typedef guint (*GetErrorFn) (void);
+	static GetErrorFn get_error = NULL;
+
+	if (!self->valid || self->fbo == 0 || self->gpu_width != width || self->gpu_height != height ||
+	    self->copy_refused)
+		return FALSE;
+	if (get_error == NULL)
+		get_error = (GetErrorFn) rlGetProcAddress ("glGetError");
+	if (get_error == NULL)
+		return FALSE;
+	while (get_error () != 0)
+		;
+	rlBindFramebuffer (RL_READ_FRAMEBUFFER, self->fbo);
+	rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, fbo);
+	rlBlitFramebuffer (0, 0, width, height, 0, 0, width, height, 0x0100);    /* GL_DEPTH_BUFFER_BIT */
+	/* only depth of the same format can be copied; asked once */
+	self->copy_refused = get_error () != 0;
+	return !self->copy_refused;
 }
