@@ -405,6 +405,7 @@ static void
 test_pixel_undo (void)
 {
 	g_autoptr(LrgEditorPixelDocument) doc = lrg_editor_pixel_document_new (8, 8);
+	g_autoptr(GrlImage)               cel = NULL;
 	LrgImageDocument                 *layers;
 	guint                             i, steps = 0;
 
@@ -421,7 +422,8 @@ test_pixel_undo (void)
 	g_assert_cmpuint (lrg_image_document_get_n_layers (lrg_editor_pixel_document_get_image_document (doc)), ==, 3);
 	/* the copy is there in the other frame too */
 	lrg_editor_pixel_document_set_frame (doc, 0);
-	g_assert_nonnull (lrg_pixel_animation_get_cel_image (lrg_editor_pixel_document_get_animation (doc), 1, 0, NULL, NULL));
+	cel = lrg_pixel_animation_get_cel_image (lrg_editor_pixel_document_get_animation (doc), 1, 0, NULL, NULL);
+	g_assert_nonnull (cel);
 	g_assert_true (lrg_editor_pixel_document_move_layer (doc, 2, 0));
 	g_assert_true (lrg_editor_pixel_document_remove_layer (doc, 1));
 	g_assert_true (lrg_editor_pixel_document_remove_frame (doc, 0));

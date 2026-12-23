@@ -1736,7 +1736,7 @@ sprite_bake_run (LrgEditorJob  *job,
 {
 	SpriteBake                *bake = user_data;
 	g_autoptr(LrgSpriteSheet)  sheet = NULL;
-	LrgPalette                *palette;
+	g_autoptr(LrgPalette)      palette = NULL;
 	JsonObject                *result;
 	JsonArray                 *names;
 	gint                       width = 0, height = 0, px = 0, py = 0;
