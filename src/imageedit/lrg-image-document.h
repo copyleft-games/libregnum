@@ -139,6 +139,34 @@ LrgImageLayer *lrg_image_document_get_active_layer (LrgImageDocument *self);
 LRG_AVAILABLE_IN_ALL
 GrlImage *lrg_image_document_flatten (LrgImageDocument *self);
 
+/**
+ * lrg_image_document_set_blend_over_clear:
+ * @self: a #LrgImageDocument
+ * @over_clear: whether blend modes let a layer show over transparency
+ *
+ * Chooses what a layer with a blend mode such as multiply or screen does
+ * where the layers below are transparent.  Off (the default), it changes
+ * colours only and shows nothing there.  On, it shows as with the normal
+ * mode where nothing lies below, as Aseprite, Photoshop and browsers do;
+ * documents read from Aseprite files have it on.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_image_document_set_blend_over_clear (LrgImageDocument *self,
+                                              gboolean          over_clear);
+
+/**
+ * lrg_image_document_get_blend_over_clear:
+ * @self: a #LrgImageDocument
+ *
+ * Returns: whether blend modes let a layer show over transparency
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_image_document_get_blend_over_clear (LrgImageDocument *self);
+
 /* Mark the cached flattened image stale (call after drawing into a layer). */
 LRG_AVAILABLE_IN_ALL
 void lrg_image_document_mark_dirty (LrgImageDocument *self);

@@ -65,6 +65,14 @@ PUBLIC_HEADERS := \
 	src/graphics/lrg-image-canvas.h \
 	src/imageedit/lrg-image-layer.h \
 	src/imageedit/lrg-image-document.h \
+	src/pixelart/lrg-palette.h \
+	src/pixelart/lrg-pixel-selection.h \
+	src/pixelart/lrg-pixel-scale.h \
+	src/pixelart/lrg-pixel-painter.h \
+	src/pixelart/lrg-pixel-cleanup.h \
+	src/pixelart/lrg-pixel-animation.h \
+	src/pixelart/lrg-aseprite.h \
+	src/pixelart/lrg-tile-generator.h \
 	src/graphics/lrg-vector-image.h \
 	src/graphics/lrg-gltf-info.h \
 	src/graphics/lrg-dds-image.h \
@@ -1013,6 +1021,17 @@ SOURCES := \
 	src/graphics/lrg-image-canvas.c \
 	src/imageedit/lrg-image-layer.c \
 	src/imageedit/lrg-image-document.c \
+	src/pixelart/lrg-pixelart-private.c \
+	src/pixelart/lrg-palette.c \
+	src/pixelart/lrg-palette-io.c \
+	src/pixelart/lrg-palette-image.c \
+	src/pixelart/lrg-pixel-selection.c \
+	src/pixelart/lrg-pixel-scale.c \
+	src/pixelart/lrg-pixel-painter.c \
+	src/pixelart/lrg-pixel-cleanup.c \
+	src/pixelart/lrg-pixel-animation.c \
+	src/pixelart/lrg-aseprite.c \
+	src/pixelart/lrg-tile-generator.c \
 	src/graphics/lrg-vector-image.c \
 	src/graphics/lrg-gltf-info.c \
 	src/graphics/lrg-dds-image.c \
@@ -3391,6 +3410,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/lighting/lrg-path-tracer.h src/lighting/lrg-path-tracer-water.h \
 	src/scene/lrg-gltf-writer.h src/scene/lrg-obj-writer.h src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h src/scene/lrg-auto-rig.h \
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:

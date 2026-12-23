@@ -77,6 +77,7 @@ libregnum/
 │   ├── text/                 # RichText, TextSpan, TextEffect, FontManager
 │   ├── video/                # VideoPlayer, VideoTexture, VideoSubtitles
 │   ├── atlas/                # AtlasRegion, TextureAtlas, SpriteSheet, NineSlice, AtlasPacker
+│   ├── pixelart/             # Palette, PixelPainter, PixelAnimation, Aseprite files, pixel cleanup, TileGenerator
 │   ├── tutorial/             # TutorialStep, Tutorial, TutorialManager, Highlight, InputPrompt
 │   ├── trigger2d/            # TriggerRect, TriggerCircle, TriggerPolygon, TriggerManager
 │   │

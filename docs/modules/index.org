@@ -72,6 +72,13 @@ loaded module.
 
 =LrgAuthKey=: Ed25519 keys read and written in OpenSSH's formats (=.pub= lines, =openssh-key-v1= private keys, fingerprints), signing and verifying.  =LrgAuthKeyring=: a client's keys from a directory, offered in order.  =LrgAuthAuthorizedKeys=: =authorized_keys= lists with =name="..."= ties, reloaded when edited.  =LrgAuthPolicy=: let a connection in with none, key or address methods (=LrgAuthMethods=), and check a signed challenge (=lrg_auth_new_nonce()=, =lrg_auth_build_message()=).
 
+*** [[file:pixelart/index.org][Pixel Art Module]] - drawing, palettes, clean-up, Aseprite files, autotiles
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-module
+:END:
+
+=LrgPixelPainter= draws on an =LrgImageDocument= (pixel-perfect pencil, shading ink, dithered gradients, selections, symmetry, tiled drawing); =LrgPalette= reads and writes palette files, extracts, sorts and dithers; =LrgPixelAnimation= adds frames, linked cels, tags, slices and onion skins, and loads and saves =.aseprite=; =lrg_pixel_cleanup()= turns generated or scaled "pixel art" into real sprites; =LrgTileGenerator= makes 16- and 47-tile sets for =LrgRuleTile=.  CPU only.
+
 *** [[file:music/index.org][Music Module]] - Instruments, Songs and Rendering (0.10.0)
 - *[[file:music/instruments.org][Instruments]]* - LrgSynth, LrgDrumMachine, LrgSampler, LrgSoundFontInstrument, LrgFoleyInstrument, sample-accurate notes
 - *[[file:music/song.org][LrgSong]]* - multitrack =.rsong= arrangements, offline render, stems, loudness, MIDI import/export

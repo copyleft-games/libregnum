@@ -1,0 +1,51 @@
+* Clean-up
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-cleanup
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Pixel Art]]* > Clean-up
+#+end_quote
+
+Image generators, screenshots and careless scaling give pictures that only look like pixel art: "pixels" of 11.3 real ones, blurred borders, cells of different sizes, thousands of colours.  =lrg_pixel_cleanup()= does the usual steps (=LrgPixelCleanupFlags=); each is also a function of its own.
+
+** The grid
+:PROPERTIES:
+:CUSTOM_ID: cleanup-grid
+:END:
+#+begin_src C
+g_autoptr(LrgPixelGrid) grid = lrg_pixel_detect_grid (image, 64);
+
+if (grid != NULL)       /* size 11.29, 48 x 48 art pixels, confidence 0.55 */
+	sprite = lrg_pixel_snap_to_grid (image, grid, LRG_PIXEL_VOTE_MAJORITY, TRUE);
+#+end_src
+
+=lrg_pixel_detect_grid()= looks at how much the picture changes at each column and row.  An exact enlargement is found first and loses nothing.  An edge that a blur or smooth scaling has spread over several pixels counts as one edge in its middle.  Otherwise every size, fractional ones included, is scored by the share of the changes near its lines less the share expected by chance.  It returns =NULL= for photos, noise and art at its real size, tile maps with detailed tiles included.  Images under about a hundred pixels must be clearer to be accepted.
+
+=lrg_pixel_snap_to_grid()= takes one colour per cell (=LrgPixelVote=: majority, median or centre), leaving out the cell's borders.  With =adaptive= each grid line moves to a strong edge near it.  =lrg_pixel_grid_new()= describes a grid you know; =lrg_pixel_grid_copy()= and =lrg_pixel_grid_free()=.
+
+** Pixels and lines
+:PROPERTIES:
+:CUSTOM_ID: cleanup-pixels
+:END:
+| Function | Does |
+|----------+------|
+| =lrg_pixel_threshold_alpha()= | makes alpha all or nothing |
+| =lrg_pixel_remove_orphans()= | replaces lone pixels, except those that stand out more than a limit (glints, eyes) |
+| =lrg_pixel_fix_jaggies()= | takes the spare corners out of stair-stepped lines; optionally single bumps and notches in straight edges |
+| =lrg_pixel_thin_lines()= | reduces doubled and thick lines of a colour to one pixel, leaving areas alone |
+| =lrg_pixel_remove_background()= | makes the background transparent, by a given colour or the border's |
+| =lrg_pixel_find_outline_color()= | the most common colour along the silhouette |
+
+To reduce colours use =lrg_palette_new_from_image()= and =lrg_palette_remap_image()= ([[file:palette.org][Palettes]]).
+
+** Outlines
+:PROPERTIES:
+:CUSTOM_ID: cleanup-outlines
+:END:
+=lrg_pixel_add_outline()= draws around the shape or on its own border pixels, in one colour or selectively, where each pixel is a darker shade of the colour beside it (=LrgPixelOutline=).  =lrg_pixel_pad()= makes room for an outer one.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: cleanup-limits
+:END:
+Art pixels are taken to be square.  Purely smooth (bilinear) enlargements, without a flat part in each cell, are found up to about 13 times; larger ones may give =NULL=, and so does very strong noise.  Plain tiles of one colour each cannot be told from enlarged pixels: for art known to be at its real size call the single steps instead of =lrg_pixel_cleanup()=.  Uneven step lengths in a line (1, 3, 1, 2) are not evened out: which pixel is wrong is a matter of taste.

@@ -176,6 +176,16 @@
 #include "imageedit/lrg-image-layer.h"
 #include "imageedit/lrg-image-document.h"
 
+/* Pixel art module */
+#include "pixelart/lrg-palette.h"
+#include "pixelart/lrg-pixel-selection.h"
+#include "pixelart/lrg-pixel-scale.h"
+#include "pixelart/lrg-pixel-painter.h"
+#include "pixelart/lrg-pixel-cleanup.h"
+#include "pixelart/lrg-pixel-animation.h"
+#include "pixelart/lrg-aseprite.h"
+#include "pixelart/lrg-tile-generator.h"
+
 /* ECS module */
 #include "ecs/lrg-component.h"
 #include "ecs/lrg-game-object.h"

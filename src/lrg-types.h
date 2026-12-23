@@ -472,6 +472,15 @@ typedef struct _LrgRendererClass  LrgRendererClass;
 /* LrgImageCanvas is a final type - no Class forward declaration needed */
 typedef struct _LrgImageCanvas    LrgImageCanvas;
 
+/* Pixel art: final types and boxed values */
+typedef struct _LrgPalette         LrgPalette;
+typedef struct _LrgPixelPainter    LrgPixelPainter;
+typedef struct _LrgPixelAnimation  LrgPixelAnimation;
+typedef struct _LrgTileGenerator   LrgTileGenerator;
+typedef struct _LrgPixelSelection  LrgPixelSelection;
+typedef struct _LrgPixelGrid       LrgPixelGrid;
+typedef struct _LrgPixelSliceKey   LrgPixelSliceKey;
+
 /* LrgHdrCanvas is a final type - no Class forward declaration needed */
 typedef struct _LrgHdrCanvas      LrgHdrCanvas;
 

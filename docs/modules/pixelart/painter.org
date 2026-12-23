@@ -1,0 +1,76 @@
+* Drawing
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-drawing
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Pixel Art]]* > Drawing
+#+end_quote
+
+=LrgPixelPainter= draws on the active layer of an =LrgImageDocument= (=lrg_pixel_painter_new()=, =lrg_pixel_painter_get_document()=).  Coordinates are document pixels, whatever the layer's offset.  Every operation is one undo step of the document; =lrg_pixel_painter_set_auto_undo()= turns that off to group several.  Locked layers are left alone.
+
+** Strokes
+:PROPERTIES:
+:CUSTOM_ID: painter-strokes
+:END:
+#+begin_src C
+lrg_pixel_painter_set_pixel_perfect (painter, TRUE);
+lrg_pixel_painter_stroke_begin (painter, x, y);      /* button down */
+lrg_pixel_painter_stroke_to (painter, x2, y2);       /* every motion event */
+lrg_pixel_painter_stroke_end (painter);              /* button up */
+#+end_src
+
+=lrg_pixel_painter_set_pixel_perfect()= takes back the corner of every L a freehand line leaves, so it stays one pixel thick.  =lrg_pixel_painter_set_brush()= sets a square or round brush (=LrgPixelBrushShape=), =lrg_pixel_painter_set_color()= (=lrg_pixel_painter_get_color()=) the colour.
+
+** Inks
+:PROPERTIES:
+:CUSTOM_ID: painter-inks
+:END:
+=lrg_pixel_painter_set_ink()= (=lrg_pixel_painter_get_ink()=) decides what a tool does to the pixels it covers (=LrgPixelInk=): replace, blend over, recolour visible pixels only, erase, or shade.  =LRG_PIXEL_INK_SHADE= moves each pixel along a ramp set with =lrg_pixel_painter_set_shading()= (one ramp at a time; colours outside it stay as they are, so shading red cloth cannot spoil the skin beside it).  A pixel changes once per stroke, however often the brush passes.
+
+** Shapes and fills
+:PROPERTIES:
+:CUSTOM_ID: painter-shapes
+:END:
+- =lrg_pixel_painter_draw_line()=, =lrg_pixel_painter_draw_rectangle()=, =lrg_pixel_painter_draw_ellipse()= (fits its box exactly, symmetric for even and odd sizes)
+- =lrg_pixel_painter_fill()=: the connected area, or every pixel of the colour, within a perceptual tolerance
+- =lrg_pixel_painter_draw_gradient()=: linear or radial (=LrgPixelGradient=) between the colours of a palette, in bands or dithered
+
+** Symmetry and tiled drawing
+:PROPERTIES:
+:CUSTOM_ID: painter-symmetry
+:END:
+=lrg_pixel_painter_set_mirror()= (=LrgPixelMirror=: horizontal, vertical, diagonal, any combination) repeats every pixel across the axes; =lrg_pixel_painter_set_mirror_center()= moves them.  =lrg_pixel_painter_set_tiled()= lets strokes, fills and moved pixels leave one edge and come in at the opposite one, for seamless tiles.
+
+** Selections
+:PROPERTIES:
+:CUSTOM_ID: painter-selections
+:END:
+=lrg_pixel_painter_get_selection()= gives the painter's =LrgPixelSelection=, =lrg_pixel_painter_set_selection()= replaces it (bindings get a copy from the first and hand it back with the second).  While it holds a pixel the tools only touch selected ones.
+
+- Build: =lrg_pixel_selection_select_rectangle()=, =lrg_pixel_selection_select_lasso()=, =lrg_pixel_selection_select_wand()= (or =lrg_pixel_painter_select_wand()= on the active layer), =lrg_pixel_selection_select_opaque()=, =lrg_pixel_selection_set_pixel()=, each replacing, adding to, subtracting from or intersecting with what is there (=LrgPixelSelectionMode=)
+- Change: =lrg_pixel_selection_select_all()=, =lrg_pixel_selection_clear()=, =lrg_pixel_selection_invert()=, =lrg_pixel_selection_translate()=, =lrg_pixel_selection_expand()=
+- Ask: =lrg_pixel_selection_contains()=, =lrg_pixel_selection_get_bounds()=, =lrg_pixel_selection_get_n_pixels()=, =lrg_pixel_selection_get_width()=, =lrg_pixel_selection_get_height()=
+- On its own: =lrg_pixel_selection_new()=, =lrg_pixel_selection_copy()=, =lrg_pixel_selection_free()=
+
+The pixels: =lrg_pixel_painter_move_selection()=, =lrg_pixel_painter_flip_selection()=, =lrg_pixel_painter_rotate_selection()=, =lrg_pixel_painter_delete_selection()=, =lrg_pixel_painter_copy_selection()=, =lrg_pixel_painter_paste()=.  Without a selection they work on the whole layer.
+
+** Scaling and rotating
+:PROPERTIES:
+:CUSTOM_ID: pixel-art-scaling
+:END:
+=lrg_pixel_scale()= enlarges (=LrgPixelScaler=):
+
+| Scaler | Factors | New colours |
+|--------+---------+-------------|
+| =LRG_PIXEL_SCALER_NEAREST= | 1 to 32 | no |
+| =LRG_PIXEL_SCALER_SCALEX= (Scale2x, Scale3x) | 2, 3, 4, 6, 8, 9 | no |
+| =LRG_PIXEL_SCALER_XBR= | 2, 4, 8 | yes |
+| =LRG_PIXEL_SCALER_XBR_SHARP= | 2, 4, 8 | no |
+
+=lrg_pixel_rotate()= turns by any angle the way RotSprite does (enlarge with Scale2x, rotate, sample back): lines stay whole and no colour is added.  The scalers are written from the published rules; no code of other implementations is used.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: painter-limits
+:END:
+There are no image brushes, and gradients take their colours from a palette.
