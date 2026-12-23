@@ -1131,6 +1131,36 @@ test_blend_modes (void)
 	}
 }
 
+static void
+test_small_parts (void)
+{
+	g_autoptr(LrgImageDocument) doc = lrg_image_document_new (2, 2);
+	g_autoptr(LrgPixelAnimation) a = lrg_pixel_animation_new (doc);
+	LrgImageLayer *layer = lrg_image_document_get_layer (doc, 0);
+	LrgPixelSliceKey key;
+	LrgPixelSliceKey *copy;
+
+	lrg_pixel_animation_add_frame (a, -1, -1, FALSE);
+	lrg_pixel_animation_add_tag (a, "one", 0, 0, LRG_PIXEL_TAG_FORWARD, 0);
+	lrg_pixel_animation_add_tag (a, "two", 1, 1, LRG_PIXEL_TAG_FORWARD, 0);
+	g_assert_true (lrg_pixel_animation_remove_tag (a, 0));
+	g_assert_false (lrg_pixel_animation_remove_tag (a, 1));
+	g_assert_cmpuint (lrg_pixel_animation_get_n_tags (a), ==, 1);
+	g_assert_cmpint (lrg_pixel_animation_find_tag (a, "two"), ==, 0);
+
+	memset (&key, 0, sizeof key);
+	key.width = 7;
+	copy = lrg_pixel_slice_key_copy (&key);
+	key.width = 1;
+	g_assert_cmpint (copy->width, ==, 7);
+	lrg_pixel_slice_key_free (copy);
+
+	g_assert_cmpfloat (lrg_image_layer_get_cel_opacity (layer), ==, 1.0f);
+	lrg_image_layer_set_cel_opacity (layer, 0.5f);
+	g_assert_cmpfloat (lrg_image_layer_get_cel_opacity (layer), ==, 0.5f);
+	g_assert_cmpfloat (lrg_image_layer_get_opacity (layer), ==, 1.0f);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -1141,6 +1171,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/pixel-animation/cels", test_cels);
 	g_test_add_func ("/pixel-animation/resize", test_resize);
 	g_test_add_func ("/pixel-animation/tags", test_tags);
+	g_test_add_func ("/pixel-animation/small-parts", test_small_parts);
 	g_test_add_func ("/pixel-animation/slices", test_slices);
 	g_test_add_func ("/pixel-animation/undo-removed-layer", test_undo_removed_layer);
 	g_test_add_func ("/pixel-animation/far-slices", test_far_slices);

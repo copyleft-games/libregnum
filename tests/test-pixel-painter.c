@@ -742,6 +742,51 @@ test_rotate (void)
 	g_assert_cmpuint (count, <, 267);
 }
 
+static void
+test_selection_shapes (void)
+{
+	g_autoptr(GrlImage) image = from_text ("r.rr\nr.rr\n...r\n");
+	g_autoptr(LrgPixelSelection) s = lrg_pixel_selection_new (4, 3);
+	LrgPixelSelection *copy;
+
+	lrg_pixel_selection_select_opaque (s, image, LRG_PIXEL_SELECTION_REPLACE);
+	assert_selection (s, "x.xx\nx.xx\n...x\n");
+	lrg_pixel_selection_select_wand (s, image, 0, 0, 0.0f, TRUE, LRG_PIXEL_SELECTION_SUBTRACT);
+	assert_selection (s, "..xx\n..xx\n...x\n");
+	/* a copy is on its own */
+	copy = lrg_pixel_selection_copy (s);
+	lrg_pixel_selection_select_all (s);
+	g_assert_cmpuint (lrg_pixel_selection_get_n_pixels (s), ==, 12);
+	assert_selection (copy, "..xx\n..xx\n...x\n");
+	lrg_pixel_selection_free (copy);
+}
+
+static void
+test_settings (void)
+{
+	g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 1);
+	g_autoptr(LrgPixelPainter) p = lrg_pixel_painter_new (doc);
+	GrlColor color;
+
+	g_assert_true (lrg_pixel_painter_get_document (p) == doc);
+	lrg_pixel_painter_set_color (p, &GREEN);
+	lrg_pixel_painter_get_color (p, &color);
+	g_assert_cmpmem (&color, sizeof color, &GREEN, sizeof GREEN);
+	lrg_pixel_painter_set_ink (p, LRG_PIXEL_INK_REPLACE);
+	g_assert_cmpint (lrg_pixel_painter_get_ink (p), ==, LRG_PIXEL_INK_REPLACE);
+
+	/* without automatic steps the caller makes them */
+	lrg_pixel_painter_set_auto_undo (p, FALSE);
+	lrg_pixel_painter_draw_line (p, 0, 0, 1, 0);
+	assert_picture (doc, "gg..\n");
+	g_assert_false (lrg_image_document_can_undo (doc));
+	lrg_pixel_painter_set_auto_undo (p, TRUE);
+	lrg_pixel_painter_draw_line (p, 2, 0, 3, 0);
+	g_assert_true (lrg_image_document_can_undo (doc));
+	lrg_image_document_undo (doc);
+	assert_picture (doc, "gg..\n");
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -766,6 +811,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/pixel-painter/layers", test_layers);
 	g_test_add_func ("/pixel-painter/scale", test_scale);
 	g_test_add_func ("/pixel-painter/rotate", test_rotate);
+	g_test_add_func ("/pixel-painter/selection-shapes", test_selection_shapes);
+	g_test_add_func ("/pixel-painter/settings", test_settings);
 
 	return g_test_run ();
 }

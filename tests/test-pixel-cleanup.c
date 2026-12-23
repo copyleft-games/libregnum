@@ -682,12 +682,28 @@ test_pipeline (void)
 	g_assert_cmpuint (lrg_palette_get_n_colors (palette), <=, 10);
 }
 
+static void
+test_grid_copy (void)
+{
+	LrgPixelGrid *grid = lrg_pixel_grid_new (4.0, 1.0, 2.0, 33, 34);
+	LrgPixelGrid *copy = lrg_pixel_grid_copy (grid);
+
+	grid->size = 9.0;
+	g_assert_cmpfloat (copy->size, ==, 4.0);
+	g_assert_cmpfloat (copy->offset_y, ==, 2.0);
+	g_assert_cmpint (copy->rows, ==, grid->rows);
+	lrg_pixel_grid_free (grid);
+	lrg_pixel_grid_free (copy);
+	lrg_pixel_grid_free (NULL);
+}
+
 int
 main (int argc, char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
 
 	g_test_add_func ("/pixel-cleanup/exact-grid", test_exact_grid);
+	g_test_add_func ("/pixel-cleanup/grid-copy", test_grid_copy);
 	g_test_add_func ("/pixel-cleanup/fake-grid", test_fake_grid);
 	g_test_add_func ("/pixel-cleanup/blurred-grid", test_blurred_grid);
 	g_test_add_func ("/pixel-cleanup/bilinear-grid", test_bilinear_grid);

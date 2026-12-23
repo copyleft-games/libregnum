@@ -606,6 +606,25 @@ test_index (void)
 	g_assert_cmpint (grl_image_get_height (swatch), ==, 12);
 }
 
+static void
+test_several_images (void)
+{
+	guint8 red[4] = { 200, 10, 10, 255 };
+	guint8 blue[4] = { 10, 10, 200, 255 };
+	g_autoptr(GrlImage) a = grl_image_new_from_pixels (1, 1, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, red);
+	g_autoptr(GrlImage) b = grl_image_new_from_pixels (1, 1, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, blue);
+	GrlImage *images[2] = { a, b };
+	g_autoptr(LrgPalette) p = lrg_palette_new_from_images (images, 2, 8, LRG_PALETTE_EXTRACTION_KMEANS);
+	GrlColor c = { 10, 10, 200, 255 };
+
+	g_assert_cmpuint (lrg_palette_get_n_colors (p), ==, 2);
+	g_assert_cmpint (lrg_palette_find_color (p, &c), >=, 0);
+	lrg_palette_set_name (p, "both");
+	g_assert_cmpstr (lrg_palette_get_name (p), ==, "both");
+	lrg_palette_set_columns (p, 4);
+	g_assert_cmpuint (lrg_palette_get_columns (p), ==, 4);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -620,6 +639,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/palette/ramps", test_ramps);
 	g_test_add_func ("/palette/sort", test_sort);
 	g_test_add_func ("/palette/extract", test_extract);
+	g_test_add_func ("/palette/several-images", test_several_images);
 	g_test_add_func ("/palette/dither", test_dither);
 	g_test_add_func ("/palette/threads", test_threads);
 	g_test_add_func ("/palette/index", test_index);
