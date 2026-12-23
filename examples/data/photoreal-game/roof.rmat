@@ -9,3 +9,4 @@ name: roof
 base_color: [0.24, 0.25, 0.28, 1.0]
 metallic: 0.0
 roughness: 0.45
+porosity: 0.6

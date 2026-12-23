@@ -497,6 +497,7 @@ Tests (=tests/test-weather-render.c=, with a display): =/weather-render/draw/gro
 | =src/weather/lrg-celestial.h=       | Moon phases, orbits, stars, thunder delay |
 | =src/weather/lrg-cloud-layer.h=     | Cloud deck and shadows |
 | =src/weather/lrg-cloud-layer-private.h= | Internal: the cloud noise in C and GLSL |
+| =src/weather/lrg-wet-weather.h=     | [[file:wet-weather.org][LrgWetWeather]]: rain that wets a lit 3D world, puddles, drops (0.34) |
 | =src/weather/lrg-snow-cover.h=      | Snow cover and tracks |
 | =src/weather/lrg-weather-field.h=   | Weather field |
 | =src/weather/lrg-ground-overlay.h=  | Terrain overlay pass |

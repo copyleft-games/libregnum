@@ -47,6 +47,9 @@ static const gchar *license_text =
 	"You should have received a copy of the GNU Affero General Public License\n"
 	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
 
+/* --level: lane-dusk.rlevel is the same place in the dark */
+static gchar *level_file = NULL;
+
 /* What the player wants in this frame. */
 typedef struct
 {
@@ -698,7 +701,7 @@ start (Game         *game,
 {
 	static const gchar *const limbs[4] = { "Leg left", "Leg right", "Arm left", "Arm right" };
 	static const gchar *const wheels[4] = { "Wheel 1", "Wheel 2", "Wheel 3", "Wheel 4" };
-	g_autofree gchar         *path = g_build_filename (data, "lane.rlevel", NULL);
+	g_autofree gchar         *path = g_build_filename (data, level_file != NULL ? level_file : "lane.rlevel", NULL);
 	g_autoptr(LrgLevel)       level = NULL;
 	Controls                  none = { 0 };
 
@@ -982,6 +985,7 @@ main (int   argc,
 		{ "quality", 'q', 0, G_OPTION_ARG_STRING, &level,
 		  "Instead of the level's: off .. photoreal, or YAML", "QUALITY" },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "Directory of lane.rlevel", "DIR" },
+		{ "level", 0, 0, G_OPTION_ARG_FILENAME, &level_file, "The level: lane.rlevel, or lane-dusk.rlevel for the lamps", "FILE" },
 		{ "license", 0, 0, G_OPTION_ARG_NONE, &license, "Show the license and exit", NULL },
 		{ NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL }
 	};
@@ -992,6 +996,7 @@ main (int   argc,
 		"Z undo, P photo, Space skip, 1 .. 6 quality, Esc quit.\n\n"
 		"Examples:\n"
 		"  photoreal-game\n"
+		"  photoreal-game --level lane-dusk.rlevel\n"
 		"  photoreal-game --quality high --size 1080\n"
 		"  photoreal-game --demo /tmp/frames --size 540 --from 6 --to 9\n"
 		"  photoreal-game --bench 4 --size 1080\n");
@@ -1108,6 +1113,7 @@ main (int   argc,
 	g_clear_object (&game.world);
 	g_clear_object (&game.renderer);
 	g_free (game.photo_file);
+	g_free (level_file);
 	lrg_engine_shutdown (lrg_engine_get_default ());
 	return 0;
 }

@@ -1,0 +1,18 @@
+# car-wheel.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The steering wheel round its own Y axis; car.rprefab puts it before the driver.
+version: 1
+shape:
+  type: union
+  smooth: 0.012
+  color: [0.05, 0.05, 0.052]
+  children:
+    - {type: torus, name: rim, radius: 0.18, radius2: 0.014}
+    - {type: cylinder, name: hub, radius: 0.045, height: 0.035, round: 0.012, location: [0, -0.012, 0]}
+    - {type: capsule, from: [0, -0.012, 0], to: [0.17, 0, 0.0], radius: 0.011}
+    - {type: capsule, from: [0, -0.012, 0], to: [-0.1, 0, 0.1374], radius: 0.011}
+    - {type: capsule, from: [0, -0.012, 0], to: [-0.1, 0, -0.1374], radius: 0.011}
+    - {type: capsule, name: column, from: [0, -0.02, 0], to: [0, -0.26, 0], radius: 0.022}

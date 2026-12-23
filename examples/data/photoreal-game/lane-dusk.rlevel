@@ -1,0 +1,20 @@
+# lane-dusk.rlevel - examples/photoreal-game.c --level lane-dusk.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The lane after sunset, in heavier rain. Only what differs from lane.rlevel:
+# the lamps of the cars and the workshop come on by themselves in the dark.
+type: level
+base: lane.rlevel
+name: photoreal-game at dusk
+environment:
+  sky: {path: dusk.backdrop.yaml}
+  ambient: {color: [0.10, 0.12, 0.17]}
+  fog: {color: [0.175, 0.150, 0.140, 0.80], density: 0.0065}
+  wet_weather: {rain: 0.75, wetness: 1.0, puddles: 0.62}
+  render_quality: {exposure_compensation: -0.7, bloom: 0.45}
+nodes:
+  - name: Lamp
+    components:
+      - {type: lamp3d, props: {color-r: 1.0, color-g: 0.70, color-b: 0.36, brightness: 1.9, glow: 4.0}}

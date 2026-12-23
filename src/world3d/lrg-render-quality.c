@@ -92,6 +92,15 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "bloom-threshold", KIND_NUMBER, 0.0, 10.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "tone-map", KIND_CHOICE, 0.0, 4.0, { 0.0, 3.0, 3.0, 3.0, 3.0, 4.0 } },
 	{ "sharpen", KIND_NUMBER, 0.0, 2.0, { 0.0, 0.0, 0.15, 0.2, 0.2, 0.15 } },
+	{ "glass", KIND_SWITCH, 0.0, 1.0, { 0.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
+	{ "glass-layers", KIND_COUNT, 1.0, 64.0, { 8.0, 2.0, 4.0, 8.0, 12.0, 16.0 } },
+	{ "wet-surfaces", KIND_SWITCH, 0.0, 1.0, { 0.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
+	{ "rain-ripples", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
+	{ "rain-beads", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
+	{ "rain-amount", KIND_NUMBER, 0.0, 1.0, { 1.0, 0.4, 0.7, 1.0, 1.0, 1.0 } },
+	{ "rain-cover-resolution", KIND_COUNT, 0.0, 4096.0, { 512.0, 256.0, 512.0, 512.0, 1024.0, 1024.0 } },
+	{ "rain-cover-interval", KIND_COUNT, 1.0, 64.0, { 4.0, 8.0, 6.0, 4.0, 4.0, 4.0 } },
+	{ "light-streaks", KIND_NUMBER, 0.0, 10.0, { 0.0, 0.0, 0.0, 0.0, 0.05, 0.05 } },
 };
 
 struct _LrgRenderQuality
@@ -722,6 +731,77 @@ lrg_render_quality_class_init (LrgRenderQualityClass *klass)
 	 * LrgRenderQuality:sharpen:
 	 *
 	 * How much is sharpened after temporal antialiasing.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:glass:
+	 *
+	 * Whether materials with a transmission (#LrgMaterial:transmission) are
+	 * see-through: tinted, reflecting, bending and blurring what is behind them.
+	 * Off, they are drawn as the solid surface of their base colour.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:glass-layers:
+	 *
+	 * How many times in a frame the picture behind glass is taken anew: once
+	 * for all, then for each of the nearest pieces. Those further away show the
+	 * solid things behind them, but no other glass.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:wet-surfaces:
+	 *
+	 * Whether surfaces get wet and puddles stand on them under an
+	 * #LrgWetWeather. Needs a driver with more than 16 texture units.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:rain-ripples:
+	 *
+	 * Whether drops draw rings on puddles.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:rain-beads:
+	 *
+	 * Whether drops sit on and run down materials with #LrgMaterial:rain-drops.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:rain-amount:
+	 *
+	 * The share of the falling drops and splashes that is drawn.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:rain-cover-resolution:
+	 *
+	 * Texels along one side of the map that says what stands under a roof; 0
+	 * lets it rain through everything, without splashes.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:rain-cover-interval:
+	 *
+	 * The frames between two drawings of that map. What moves keeps the rain off
+	 * in these steps.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:light-streaks:
+	 *
+	 * The strength of the streaks lamps leave in the lens (#LrgBloom:streaks);
+	 * drawn with the bloom.
 	 *
 	 * Since: 0.34
 	 */

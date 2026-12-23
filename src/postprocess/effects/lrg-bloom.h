@@ -176,4 +176,28 @@ void                lrg_bloom_set_tint              (LrgBloom       *self,
                                                      gfloat          g,
                                                      gfloat          b);
 
+/**
+ * lrg_bloom_get_streaks:
+ * @self: an #LrgBloom
+ *
+ * Returns: #LrgBloom:streaks
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat              lrg_bloom_get_streaks           (LrgBloom       *self);
+
+/**
+ * lrg_bloom_set_streaks:
+ * @self: an #LrgBloom
+ * @streaks: 0 (none, the default) .. 10
+ *
+ * Sets the strength of the horizontal streaks of bright lights.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void                lrg_bloom_set_streaks           (LrgBloom       *self,
+                                                     gfloat          streaks);
+
 G_END_DECLS

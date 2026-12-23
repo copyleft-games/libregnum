@@ -43,6 +43,7 @@ struct _LrgMeshRecipe
 	gfloat    texture_random;
 	gfloat    displace;
 	gfloat    scale;
+	gfloat    crease;
 };
 
 enum
@@ -59,6 +60,7 @@ enum
 	PROP_TEXTURE_RANDOM,
 	PROP_DISPLACE,
 	PROP_SCALE,
+	PROP_CREASE,
 	N_PROPS
 };
 
@@ -87,6 +89,7 @@ lrg_mesh_recipe_get_property (GObject    *object,
 	case PROP_TEXTURE_RANDOM: g_value_set_float (value, self->texture_random); break;
 	case PROP_DISPLACE:       g_value_set_float (value, self->displace); break;
 	case PROP_SCALE:          g_value_set_float (value, self->scale); break;
+	case PROP_CREASE:         g_value_set_float (value, self->crease); break;
 	default:                  G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
 }
@@ -112,6 +115,7 @@ lrg_mesh_recipe_set_property (GObject      *object,
 	case PROP_TEXTURE_RANDOM: self->texture_random = g_value_get_float (value); break;
 	case PROP_DISPLACE:       self->displace = g_value_get_float (value); break;
 	case PROP_SCALE:          self->scale = g_value_get_float (value); break;
+	case PROP_CREASE:         self->crease = g_value_get_float (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 		return;
@@ -247,6 +251,18 @@ lrg_mesh_recipe_class_init (LrgMeshRecipeClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_SCALE] = g_param_spec_float ("scale", NULL, "Scale", 1e-6f, 1e6f, 1.0f, rw);
+
+	/**
+	 * LrgMeshRecipe:crease:
+	 *
+	 * The angle in degrees between two triangles from which on their edge is a
+	 * hard line in the shading.  Panes, boxes and other flat things keep flat
+	 * reflections up to their rims, also after #LrgMeshRecipe:simplify.  0
+	 * keeps the normals the shape gives.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_CREASE] = g_param_spec_float ("crease", NULL, "Angle of hard edges", 0.0f, 180.0f, 0.0f, rw);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
@@ -634,6 +650,8 @@ build (LrgMeshRecipe  *self,
 	    (self->smooth > 0 && !lrg_mesh_data_smooth_taubin (mesh, self->smooth, 0.5f, 0.53f, NULL, error)) ||
 	    (self->simplify > 0.0f && !simplify (mesh, self->simplify, error)))
 		return NULL;
+	if (self->crease > 0.0f)
+		lrg_mesh_data_compute_normals (mesh, self->crease);
 	if (self->texture != NULL)
 	{
 		g_autofree gchar                *path = resolve (self, self->texture);

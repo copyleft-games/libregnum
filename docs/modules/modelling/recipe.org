@@ -25,6 +25,7 @@ displace: 0.5
 | =cell-size= | 0 | size of the triangles of a shape; 0 is a 96th of its longest side |
 | =simplify= | 0 | how far the surface may move to save triangles; flat parts then have few. 0 keeps them all. Not for glass and polished metal, whose reflections show large triangles |
 | =sharp= | no | keep the hard edges of the shape |
+| =crease= | 0 | degrees between two triangles from which on their edge is a hard line in the shading; 0 keeps the normals of the shape. 30 gives panes and boxes flat reflections up to their rims |
 | =subdivide=, =smooth= | 0 | rounds of subdivision; smoothing passes |
 | =texture=, =texture-random= | none, 0 | a texture for the vertices, and its random number |
 | =displace= | 0 | how much of the texture's height becomes shape |

@@ -1,0 +1,51 @@
+# car-lining.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What covers the inside of the shell: roof lining, door panels, carpet.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      color: [0.60, 0.57, 0.52]
+      children:
+        - type: intersect
+          smooth: 0.04
+          children:
+            - {type: box, name: roof lining, size: [3.4, 0.624, 1.56], location: [-0.4, 1.212, 0]}
+            - {type: plane, normal: [0.735, 0.678, 0], offset: 1.188}
+            - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.847}
+            - {type: plane, normal: [0, 0.251, 0.968], offset: 0.921}
+            - {type: plane, normal: [0, 0.251, -0.968], offset: 0.921}
+        - {type: box, name: door panels, size: [1.60, 0.62, 1.44], round: 0.05, location: [0.02, 0.65, 0], color: [0.34, 0.20, 0.13]}
+        - {type: box, name: footwell, size: [0.64, 0.46, 1.02], round: 0.05, location: [0.68, 0.57, 0], color: [0.10, 0.10, 0.11]}
+        - {type: box, name: back, size: [0.94, 0.66, 1.04], round: 0.05, location: [-1.05, 0.71, 0], color: [0.34, 0.20, 0.13]}
+        - {type: box, name: carpet, size: [1.6, 0.06, 1.36], location: [0.02, 0.38, 0], color: [0.10, 0.10, 0.11]}
+    - type: union
+      children:
+        - type: intersect
+          smooth: 0.05
+          children:
+            - {type: box, name: room, size: [3.4, 0.632, 1.56], location: [-0.4, 1.176, 0]}
+            - {type: plane, normal: [0.735, 0.678, 0], offset: 1.156}
+            - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.815}
+            - {type: plane, normal: [0, 0.251, 0.968], offset: 0.889}
+            - {type: plane, normal: [0, 0.251, -0.968], offset: 0.889}
+        - {type: box, size: [1.51, 0.62, 1.35], round: 0.05, location: [0.015, 0.685, 0]}
+        - {type: box, size: [0.555, 0.36, 0.935], round: 0.05, location: [0.67, 0.59, 0]}
+        - {type: box, size: [0.855, 0.56, 0.955], round: 0.05, location: [-1.05, 0.735, 0]}
+        # the openings: windscreen, rear window, a door and a rear side window on both sides
+        - {type: box, name: windscreen, size: [0.36, 0.508, 1.128], round: 0.064, location: [0.521, 1.24, 0], rotation: [0, 0, 0.7451]}
+        - {type: box, name: rear window, size: [0.36, 0.408, 1.028], round: 0.064, location: [-1.447, 1.24, 0], rotation: [0, 0, 2.5902]}
+        - type: intersect
+          smooth: 0.03
+          children:
+            - {type: box, name: door windows, size: [1.608, 0.428, 3.0], location: [0.34, 1.235, 0]}
+            - {type: plane, normal: [0.735, 0.678, 0], offset: 1.109}
+        - type: intersect
+          smooth: 0.03
+          children:
+            - {type: box, name: rear side windows, size: [1.608, 0.428, 3.0], location: [-1.36, 1.235, 0]}
+            - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.769}

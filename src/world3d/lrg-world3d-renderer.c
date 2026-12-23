@@ -77,6 +77,7 @@
 #include "components/lrg-cloth-component.h"
 #include "components/lrg-deformable-component.h"
 #include "lrg-realtime-private.h"
+#include "../weather/lrg-wet-weather-private.h"
 #include "lrg-world3d-renderer-private.h"
 #include "components/lrg-mesh-renderer-component-private.h"
 #include "components/lrg-terrain-component.h"
@@ -183,6 +184,7 @@ lrg_world3d_render_pass_get_type (void)
 			{ LRG_WORLD3D_RENDER_PASS_TEMPORAL, "LRG_WORLD3D_RENDER_PASS_TEMPORAL", "temporal" },
 			{ LRG_WORLD3D_RENDER_PASS_LENS, "LRG_WORLD3D_RENDER_PASS_LENS", "lens" },
 			{ LRG_WORLD3D_RENDER_PASS_RAYS, "LRG_WORLD3D_RENDER_PASS_RAYS", "rays" },
+			{ LRG_WORLD3D_RENDER_PASS_WEATHER, "LRG_WORLD3D_RENDER_PASS_WEATHER", "weather" },
 			{ 0, NULL, NULL }
 		};
 		GType id = g_enum_register_static (g_intern_static_string ("LrgWorld3DRenderPass"), values);
@@ -216,6 +218,8 @@ lrg_render_feature_get_type (void)
 			FEATURE (BLOOM, "bloom"),
 			FEATURE (TONE_MAP, "tone-map"),
 			FEATURE (RAY_TRACING, "ray-tracing"),
+			FEATURE (GLASS, "glass"),
+			FEATURE (WET_SURFACES, "wet-surfaces"),
 			{ 0, NULL, NULL }
 		};
 #undef FEATURE
@@ -428,6 +432,14 @@ struct _LrgWorld3DRenderer
 	const LrgRenderItem     *velocity_item;     /* its meshes go into the velocity */
 	gboolean                 velocity_deforms;
 	guint                    velocity_mesh;
+
+	/* Glass of the current frame: opaque items whose material transmits
+	 * light are drawn with the blended ones, far to near */
+	gboolean                 glass_on;
+	GPtrArray               *glass;             /* borrowed LrgRenderItem */
+	guint                    glass_copies;
+	gboolean                 glass_blurred;     /* some of it is rough */
+	LrgWetDraw              *wet;               /* rain and wet surfaces, NULL until there is some */
 
 	/* Frame debugger (0.9.0).  capture is reffed; replay_rt is ours. */
 	LrgFrameCapture         *capture;
@@ -1165,6 +1177,9 @@ release_resources (LrgWorld3DRenderer *self,
 	if (self->rays != NULL)
 		_lrg_ray_scene_release (self->rays, gl);
 	self->rays_seen = FALSE;
+	if (self->wet != NULL)
+		_lrg_wet_draw_free (self->wet, gl);
+	self->wet = NULL;
 	memset (&self->screen, 0, sizeof self->screen);
 
 	/* Engine objects: the shadow atlases, and a fresh light set (its
@@ -2382,6 +2397,7 @@ typedef struct
 	gboolean              surface;       /* writes down what reflects: nearest wins, windows too */
 	gfloat                cutoff;        /* the pass's alphaCutoff, put back after a material */
 	guint                 moving_into;   /* the scene image while its average wants to know about particles */
+	gboolean              glass;         /* drawing glass itself */
 	const gfloat         *seen;          /* a shadow pass's view projection: what is outside is not drawn */
 	Shader                lit_shader;    /* what non-UNLIT items use */
 	Shader                unlit_shader;  /* what UNLIT items use in lit modes */
@@ -2718,6 +2734,8 @@ pass_nick (LrgWorld3DRenderPass pass)
 		return "lens";
 	case LRG_WORLD3D_RENDER_PASS_RAYS:
 		return "rays";
+	case LRG_WORLD3D_RENDER_PASS_WEATHER:
+		return "weather";
 	case LRG_WORLD3D_RENDER_PASS_VOLUMETRIC:
 		return "volumetric";
 	default:
@@ -2924,6 +2942,72 @@ box_is_outside (const gfloat           *m,
 	return FALSE;
 }
 
+/* the roughness from which on glass is a surface to focus on */
+#define GLASS_FROSTED (0.35f)
+/* and that from which on it blurs what is behind it (LRG_GLASS_GLSL) */
+#define GLASS_BLURRED (0.08f)
+
+/* Whether this frame draws @item as glass. */
+static gboolean
+item_is_glass (LrgWorld3DRenderer  *self,
+               const LrgRenderItem *item)
+{
+	LrgMaterial *mat;
+
+	if (!self->glass_on || item->material == NULL || !LRG_IS_MATERIAL (item->material))
+		return FALSE;
+	mat = LRG_MATERIAL (item->material);
+	return lrg_material_get_transmission (mat) > 0.0f && lrg_material_get_shading_model (mat) == LRG_SHADING_MODEL_LIT &&
+	       item->kind != LRG_RENDER_ITEM_BILLBOARD && item->kind != LRG_RENDER_ITEM_CUSTOM;
+}
+
+/*
+ * World -> the frame drops ride in on a thing with the matrix @world: it turns
+ * and moves with the thing, but keeps the size of the world, whatever the
+ * thing's scale, and its Y axis is the one of the thing that points up most,
+ * so that drops run down on what lies on its side.  FALSE for a flat matrix.
+ */
+static gboolean
+rain_frame (const gfloat *world,
+            gfloat       *out)
+{
+	gfloat m[16], best = 0.0f;
+	guint  up = 1, i, k;
+
+	lrg_math3d_identity (m);
+	for (i = 0; i < 3; i++)
+	{
+		const gfloat *a = world + 4 * i;
+		const gfloat  n = sqrtf (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+
+		if (!(n > 1e-9f) || !isfinite (n))
+			return FALSE;
+		/* a hair in favour of Y, or a cube on its corner would flip about */
+		if (fabsf (a[1]) / n * (i == 1 ? 1.05f : 1.0f) > fabsf (best))
+		{
+			best = a[1] / n * (i == 1 ? 1.05f : 1.0f);
+			up = i;
+		}
+		for (k = 0; k < 3; k++)
+			m[4 * i + k] = a[k] / n;
+	}
+	if (up != 1)
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat t = m[4 + k];
+
+			m[4 + k] = m[4 * up + k];
+			m[4 * up + k] = t;
+		}
+	for (k = 0; k < 3; k++)
+	{
+		if (best < 0.0f)
+			m[4 + k] = -m[4 + k];
+		m[12 + k] = world[12 + k];
+	}
+	return lrg_math3d_invert (m, out);
+}
+
 static void
 replay_item (const LrgRenderItem *item,
              LrgRenderCategory    category,
@@ -2941,6 +3025,9 @@ replay_item (const LrgRenderItem *item,
 	if ((r->mask & LRG_RENDER_LAYERS_BIT (item->layer)) == 0)
 		return;
 	if (r->skip_batched && item_is_batchable (item))
+		return;
+	/* light goes through glass: it has no shadow and hides nothing */
+	if (!r->glass && self->glass_on && item_is_glass (self, item))
 		return;
 	if (r->casters_only)
 	{
@@ -3024,6 +3111,31 @@ replay_item (const LrgRenderItem *item,
 			lrg_material_apply_state (mat);
 			if (r->surface)
 				rlEnableDepthMask ();
+			/* water on each blade and hair costs far more than it shows */
+			if (item->component != NULL && LRG_IS_GROOM_COMPONENT (item->component) && self->wet != NULL)
+			{
+				const gfloat dry[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+				const gint   loc = rlGetLocationUniform (shader.id, "lrgWetTake");
+
+				rlEnableShader (shader.id);
+				if (loc >= 0)
+					rlSetUniform (loc, dry, RL_SHADER_UNIFORM_VEC4, 1);
+			}
+			/* the drops on it move with it */
+			if (lrg_material_get_rain_drops (mat) > 0.0f && self->wet != NULL && _lrg_wet_draw_get_surface (self->wet) != NULL)
+			{
+				const gint loc = rlGetLocationUniform (shader.id, "lrgWetLocal");
+				gfloat     local[16];
+
+				if (loc >= 0 && rain_frame (item->world_matrix, local))
+				{
+					rlEnableShader (shader.id);
+					rlSetUniformMatrix (loc, to_matrix (local));
+				}
+			}
+			/* the lens looks through clear glass, and at frosted glass */
+			if (r->glass && lrg_material_get_roughness (mat) < GLASS_FROSTED)
+				rlDisableDepthMask ();
 			bound = TRUE;
 		}
 		else if (m3d != NULL && shader.id == r->lit_shader.id)
@@ -4083,7 +4195,7 @@ velocity_item (const LrgRenderItem *item,
 	LrgWorld3DRenderer *self = r->self;
 
 	(void) category;
-	if ((r->mask & LRG_RENDER_LAYERS_BIT (item->layer)) == 0)
+	if ((r->mask & LRG_RENDER_LAYERS_BIT (item->layer)) == 0 || item_is_glass (self, item))
 		return;
 	self->velocity_deforms = item_deforms (item);
 	if (!self->velocity_deforms && item->entity != NULL && lrg_entity3d_get_static (item->entity))
@@ -4131,6 +4243,120 @@ velocity_item (const LrgRenderItem *item,
 		break;
 	}
 	self->velocity_item = NULL;
+}
+
+/* What stops the rain: solid things and glass, not grass and leaves. */
+static void
+cover_item (const LrgRenderItem *item,
+            LrgRenderCategory    category,
+            gpointer             user_data)
+{
+	if (item->kind != LRG_RENDER_ITEM_CUSTOM)
+		replay_item (item, category, user_data);
+}
+
+/*
+ * The weather of @env before the scene is drawn: the ripples of this moment
+ * and what stands under a roof.  Hands what is wet to the light set.
+ * Re-enters @outer.
+ */
+static void
+prepare_weather (LrgWorld3DRenderer   *self,
+                 LrgRenderList        *list,
+                 LrgEnvironment       *env,
+                 const LrgWorld3DView *v,
+                 guint                 outer,
+                 gint                  w,
+                 gint                  h)
+{
+	LrgWetWeather *weather = env != NULL ? lrg_environment_get_wet_weather (env) : NULL;
+	GrlShader     *shader;
+	guint          allowed = 0;
+	gfloat         view[16], proj[16];
+	gint64         t0;
+
+	lrg_light_set_set_wet_private (self->lights, NULL);
+	if (weather == NULL || !self->gpu ||
+	    (self->mode != LRG_WORLD3D_RENDER_MODE_LIT && self->mode != LRG_WORLD3D_RENDER_MODE_LIGHTING_ONLY))
+	{
+		if (self->wet != NULL)
+			_lrg_wet_draw_begin (self->wet, NULL, 0);
+		return;
+	}
+	prof_begin ("world3d.weather");
+	t0 = pass_clock (self);
+	if (self->wet == NULL)
+		self->wet = _lrg_wet_draw_new ();
+	if (self->rt.active && self->rt.why[LRG_RENDER_FEATURE_WET_SURFACES] == NULL)
+		allowed = LRG_WET_SURFACES | (QUALITY (RAIN_RIPPLES) != 0.0 ? LRG_WET_RIPPLES : 0) |
+		          (QUALITY (RAIN_BEADS) != 0.0 ? LRG_WET_BEADS : 0);
+	rlDrawRenderBatchActive ();
+	_lrg_wet_draw_begin (self->wet, weather, allowed);
+	shader = lrg_depth_prepass_get_shader (self->prepass);
+	if (shader != NULL &&
+	    _lrg_wet_draw_cover_begin (self->wet, v->position, (guint) QUALITY (RAIN_COVER_RESOLUTION),
+	                               (guint) QUALITY (RAIN_COVER_INTERVAL), view, proj))
+	{
+		Replay r;
+		gfloat seen[16];
+
+		memset (&r, 0, sizeof r);
+		r.self = self;
+		r.pass = LRG_WORLD3D_RENDER_PASS_WEATHER;
+		r.mask = v->cull_mask;
+		r.casters_only = TRUE;
+		r.glass = TRUE;
+		r.lit_shader = *(Shader *) grl_shader_get_handle (shader);
+		r.unlit_shader = r.lit_shader;
+		lrg_math3d_multiply (proj, view, seen);
+		r.seen = seen;
+		self->white_albedo = FALSE;
+		begin_3d (proj, view);
+		rlDisableBackfaceCulling ();
+		shader_set_float (r.lit_shader, "alphaCutoff", CUTOUT_ALPHA);
+		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_SHADOW_CASTER, cover_item, &r);
+		rlDrawRenderBatchActive ();
+		bind_lod_fade (self, r.lit_shader.id, 0.0f);
+		rlEnableBackfaceCulling ();
+		EndMode3D ();
+		_lrg_wet_draw_cover_end (self->wet);
+	}
+	enter_target (outer, w, h);
+	lrg_light_set_set_wet_private (self->lights, _lrg_wet_draw_get_surface (self->wet));
+	pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_WEATHER, t0);
+	prof_end ("world3d.weather");
+}
+
+/* The rain over the finished scene, inside the 3D mode. */
+static void
+draw_weather (LrgWorld3DRenderer   *self,
+              LrgEnvironment       *env,
+              const LrgWorld3DView *v,
+              guint                *moving_into,
+              gint                  h)
+{
+	const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat       light[3];
+	gint64       t0;
+
+	if (self->wet == NULL || env == NULL || lrg_environment_get_wet_weather (env) == NULL ||
+	    lrg_wet_weather_get_rain (lrg_environment_get_wet_weather (env)) <= 0.0f ||
+	    self->mode != LRG_WORLD3D_RENDER_MODE_LIT)
+		return;
+	t0 = pass_clock (self);
+	rlDrawRenderBatchActive ();
+	if (*moving_into != 0)
+	{
+		_lrg_realtime_keep_solid (self->realtime, *moving_into);
+		rlEnableFramebuffer (*moving_into);
+		*moving_into = 0;
+	}
+	/* a drop shows the sky all round, upside down */
+	lrg_environment_sample_diffuse (env, up, light);
+	_lrg_wet_draw_rain (self->wet, self->cur_view, self->cur_proj, v->position, h, (gfloat) QUALITY (RAIN_AMOUNT),
+	                    light, self->lights);
+	self->pass_counts[LRG_WORLD3D_RENDER_PASS_WEATHER]++;
+	pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_WEATHER, t0);
 }
 
 /*
@@ -4676,6 +4902,150 @@ finish_planned (LrgWorld3DRenderer *self,
 	prof_end ("world3d.post");
 }
 
+/*
+ * The part of the picture @item covers, as (left, bottom, right, top) in
+ * pixels, with @margin around it for what a bent or blurred look reaches.
+ * FALSE when it is out of the picture.
+ */
+static gboolean
+item_rect (LrgWorld3DRenderer  *self,
+           const LrgRenderItem *item,
+           gfloat               margin,
+           gint                 w,
+           gint                 h,
+           gint                *rect)
+{
+	const gfloat *lo = &item->bounds.min.x, *hi = &item->bounds.max.x;
+	gfloat        m[16], x0 = G_MAXFLOAT, y0 = G_MAXFLOAT, x1 = -G_MAXFLOAT, y1 = -G_MAXFLOAT;
+	guint         i;
+
+	rect[0] = rect[1] = 0;
+	rect[2] = w;
+	rect[3] = h;
+	if (!(lo[0] <= hi[0] && lo[1] <= hi[1] && lo[2] <= hi[2]) || (lo[0] == hi[0] && lo[1] == hi[1] && lo[2] == hi[2]))
+		return TRUE;
+	lrg_math3d_multiply (self->cur_proj, self->cur_view, m);
+	for (i = 0; i < 8; i++)
+	{
+		const gfloat p[3] = { (i & 1) ? hi[0] : lo[0], (i & 2) ? hi[1] : lo[1], (i & 4) ? hi[2] : lo[2] };
+		gfloat       q[4];
+		guint        k;
+
+		for (k = 0; k < 4; k++)
+			q[k] = m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k];
+		if (q[3] < 0.01f)
+			return TRUE;   /* reaches behind the eye */
+		x0 = MIN (x0, q[0] / q[3]);
+		x1 = MAX (x1, q[0] / q[3]);
+		y0 = MIN (y0, q[1] / q[3]);
+		y1 = MAX (y1, q[1] / q[3]);
+	}
+	rect[0] = (gint) (CLAMP (x0 * 0.5f + 0.5f - margin, 0.0f, 1.0f) * (gfloat) w);
+	rect[1] = (gint) (CLAMP (y0 * 0.5f + 0.5f - margin, 0.0f, 1.0f) * (gfloat) h);
+	rect[2] = (gint) ceilf (CLAMP (x1 * 0.5f + 0.5f + margin, 0.0f, 1.0f) * (gfloat) w);
+	rect[3] = (gint) ceilf (CLAMP (y1 * 0.5f + 0.5f + margin, 0.0f, 1.0f) * (gfloat) h);
+	return rect[2] > rect[0] && rect[3] > rect[1];
+}
+
+/* Draws glass over what is behind it so far. */
+static void
+draw_glass (LrgWorld3DRenderer  *self,
+            const Replay        *from,
+            const LrgRenderItem *item)
+{
+	GrlShader   *shader = self->gpu ? lrg_light_set_get_glass_shader_private (self->lights) : NULL;
+	LrgMaterial *mat = LRG_MATERIAL (item->material);
+	gboolean     blurred = lrg_material_get_roughness (mat) > GLASS_BLURRED, fresh;
+	Replay       r = *from;
+	guint        fbo, behind;
+	gint         rect[4], levels = 0;
+	gfloat       view[4], m[16];
+
+	r.glass = TRUE;
+	if (shader == NULL)
+		goto solid;
+	if (!item_rect (self, item, blurred ? 0.3f : 0.06f, self->rt.width, self->rt.height, rect))
+		return;
+	/* the first copy is of everything solid; after it the nearest pieces, which
+	 * are drawn last, get one of their own */
+	fresh = self->glass_copies == 0 || self->glass->len < (guint) QUALITY (GLASS_LAYERS) - 1;
+	if (self->glass_copies == 0)
+	{
+		rect[0] = rect[1] = 0;
+		rect[2] = self->rt.width;
+		rect[3] = self->rt.height;
+	}
+	rlDrawRenderBatchActive ();
+	fbo = rlGetActiveFramebuffer ();
+	/* the first one serves frosted pieces that get none, too */
+	behind = _lrg_realtime_glass_behind (self->realtime, fbo, fresh ? rect : NULL,
+	                                     blurred || (self->glass_copies == 0 && self->glass_blurred), &levels);
+	rlEnableFramebuffer (fbo);
+	if (behind == 0)
+		goto solid;
+	view[0] = (gfloat) self->rt.width;
+	view[1] = (gfloat) self->rt.height;
+	view[2] = (gfloat) levels;
+	view[3] = MIN (item->bounds.max.x - item->bounds.min.x,
+	               MIN (item->bounds.max.y - item->bounds.min.y, item->bounds.max.z - item->bounds.min.z));
+	view[3] = CLAMP (view[3] * 0.8f, 0.0f, 1000.0f);
+	lrg_math3d_multiply (self->cur_proj, self->cur_view, m);
+	if (!lrg_light_set_bind_glass_private (self->lights, behind, view, self->glass_copies == 0 ? m : NULL))
+		goto solid;
+	self->glass_copies++;
+	r.lit_shader = r.unlit_shader = *(Shader *) grl_shader_get_handle (shader);
+	r.layered = FALSE;
+	replay_item (item, LRG_RENDER_CATEGORY_TRANSPARENT, &r);
+	rlDrawRenderBatchActive ();
+	rlDisableDepthMask ();
+	return;
+
+solid:
+	/* the driver cannot: better a solid pane than none */
+	replay_item (item, LRG_RENDER_CATEGORY_TRANSPARENT, &r);
+}
+
+/* The glass further away than @depth, which the pass has come to. */
+static void
+draw_glass_beyond (LrgWorld3DRenderer *self,
+                   const Replay       *r,
+                   gfloat              depth)
+{
+	while (self->glass->len > 0)
+	{
+		const LrgRenderItem *item = (const LrgRenderItem *) g_ptr_array_index (self->glass, self->glass->len - 1);
+
+		if (item->view_depth < depth)
+			return;
+		g_ptr_array_set_size (self->glass, (gint) self->glass->len - 1);
+		draw_glass (self, r, item);
+	}
+}
+
+static gint
+compare_glass (gconstpointer a,
+               gconstpointer b)
+{
+	gfloat x = (*(const LrgRenderItem *const *) a)->view_depth, y = (*(const LrgRenderItem *const *) b)->view_depth;
+
+	return x < y ? -1 : x > y ? 1 : 0;
+}
+
+static void
+find_glass (const LrgRenderItem *item,
+            LrgRenderCategory    category,
+            gpointer             user_data)
+{
+	LrgWorld3DRenderer *self = (LrgWorld3DRenderer *) user_data;
+
+	(void) category;
+	if (!item_is_glass (self, item))
+		return;
+	g_ptr_array_add (self->glass, (gpointer) item);
+	if (lrg_material_get_roughness (LRG_MATERIAL (item->material)) > GLASS_BLURRED)
+		self->glass_blurred = TRUE;
+}
+
 /* Replays one colour category. */
 static void
 transparent_item (const LrgRenderItem *item,
@@ -4692,7 +5062,19 @@ replay_category (LrgWorld3DRenderer   *self,
 	gint64 t0 = pass_clock (self);
 
 	r->pass = pass;
+	if (pass == LRG_WORLD3D_RENDER_PASS_TRANSPARENT && self->glass_on)
+	{
+		g_ptr_array_set_size (self->glass, 0);
+		self->glass_copies = 0;
+		self->glass_blurred = FALSE;
+		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_OPAQUE, find_glass, self);
+		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_CUTOUT, find_glass, self);
+		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_TRANSPARENT, find_glass, self);
+		g_ptr_array_sort (self->glass, compare_glass);
+	}
 	lrg_render_list_foreach (list, category, pass == LRG_WORLD3D_RENDER_PASS_TRANSPARENT ? transparent_item : replay_item, r);
+	if (pass == LRG_WORLD3D_RENDER_PASS_TRANSPARENT && self->glass_on)
+		draw_glass_beyond (self, r, -G_MAXFLOAT);
 	if (self->gpu)
 		rlDrawRenderBatchActive ();
 	pass_clock_end (self, pass, t0);
@@ -4708,6 +5090,14 @@ transparent_item (const LrgRenderItem *item,
 	Replay             *r = (Replay *) user_data;
 	LrgWorld3DRenderer *self = r->self;
 
+	if (self->glass_on)
+	{
+		if (item_is_glass (self, item))
+			return;   /* drawn in its turn */
+		/* what falls and flies fills its room: over all glass */
+		draw_glass_beyond (self, r, item->component != NULL && LRG_IS_PARTICLE_COMPONENT (item->component)
+		                            ? -G_MAXFLOAT : item->view_depth);
+	}
 	if (r->moving_into != 0 && item->component != NULL && LRG_IS_PARTICLE_COMPONENT (item->component))
 	{
 		rlDrawRenderBatchActive ();
@@ -4718,15 +5108,25 @@ transparent_item (const LrgRenderItem *item,
 	replay_item (item, category, user_data);
 }
 
+typedef struct
+{
+	LrgWorld3DRenderer *self;
+	gboolean            same;
+} PrepassCheck;
+
 /* Whether the colour passes put @item exactly where the prepass did. */
 static void
 check_prepass_item (const LrgRenderItem *item,
                     LrgRenderCategory    category,
                     gpointer             user_data)
 {
-	gboolean    *same = (gboolean *) user_data;
-	LrgMaterial *mat = item->material != NULL && LRG_IS_MATERIAL (item->material) ? LRG_MATERIAL (item->material) : NULL;
+	PrepassCheck *check = (PrepassCheck *) user_data;
+	gboolean     *same = &check->same;
+	LrgMaterial  *mat = item->material != NULL && LRG_IS_MATERIAL (item->material) ? LRG_MATERIAL (item->material) : NULL;
 
+	/* glass is drawn after the solid passes */
+	if (item_is_glass (check->self, item))
+		return;
 	/* a shader of the game may move vertices or leave out pixels */
 	if (mat != NULL && lrg_material_get_shading_model (mat) == LRG_SHADING_MODEL_CUSTOM)
 		*same = FALSE;
@@ -4778,13 +5178,13 @@ use_prepass_depth (LrgWorld3DRenderer *self,
                    gint                w,
                    gint                h)
 {
-	gboolean same = TRUE;
+	PrepassCheck check = { self, TRUE };
 
 	if (self->mode != LRG_WORLD3D_RENDER_MODE_LIT || self->capture != NULL)
 		return FALSE;
-	lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_OPAQUE, check_prepass_item, &same);
-	lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_CUTOUT, check_prepass_item, &same);
-	if (!same)
+	lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_OPAQUE, check_prepass_item, &check);
+	lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_CUTOUT, check_prepass_item, &check);
+	if (!check.same)
 		return FALSE;
 	rlDrawRenderBatchActive ();
 	if (!_lrg_depth_prepass_copy_depth (self->prepass, fbo, w, h))
@@ -4913,6 +5313,8 @@ render_core (LrgWorld3DRenderer   *self,
 		lrg_shadow_renderer_set_noise_frame_private (self->shadows, _lrg_realtime_noise_frame (self->realtime));
 	}
 	memcpy (self->cur_proj, proj_m, sizeof proj_m);
+	self->glass_on = self->rt.active && self->rt.why[LRG_RENDER_FEATURE_GLASS] == NULL &&
+	                 self->mode == LRG_WORLD3D_RENDER_MODE_LIT;
 
 	/* --- Lights, environment, decals ------------------------------------ */
 	sync_from_list (self, list);
@@ -4952,6 +5354,9 @@ render_core (LrgWorld3DRenderer   *self,
 	if (self->gpu)
 		lrg_light_set_set_shadow_renderer (self->lights, shadows_ok ? self->shadows : NULL);
 	pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_SHADOW, t0);
+
+	/* --- Rain and what is wet ----------------------------------------------- */
+	prepare_weather (self, list, env, &v, outer, iw, ih);
 
 	/* --- Depth prepass, SSAO ---------------------------------------------- */
 	/* SSAO when it is on (lit modes), and always for the AO view, which
@@ -5200,6 +5605,8 @@ render_core (LrgWorld3DRenderer   *self,
 	if (self->gpu && self->rt.active && post != NULL && !self->still.active)
 		r.moving_into = post->scene.id;
 	replay_category (self, list, LRG_RENDER_CATEGORY_TRANSPARENT, LRG_WORLD3D_RENDER_PASS_TRANSPARENT, &r);
+	if (self->gpu)
+		draw_weather (self, env, &v, &r.moving_into, ih);
 	if (self->gpu && !overdraw)
 		rlEnableDepthMask ();
 	prof_end ("world3d.transparent");
@@ -5227,6 +5634,7 @@ render_core (LrgWorld3DRenderer   *self,
 		self->probe_env = NULL;
 		/* what was found on the screen belongs to this frame alone */
 		lrg_light_set_set_screen_private (self->lights, NULL);
+		lrg_light_set_set_wet_private (self->lights, NULL);
 
 		/* Overlays still in the 3D mode (and in wire mode, as before) */
 		if (!self->priming)
@@ -5300,6 +5708,7 @@ render_core (LrgWorld3DRenderer   *self,
 		lrg_profiler_set_counter (profiler, "world3d.shadow_passes", (gdouble) self->shadow_passes);
 	}
 	self->in_render = FALSE;
+	self->glass_on = FALSE;
 	return self->gpu;
 }
 
@@ -6010,6 +6419,7 @@ lrg_world3d_renderer_finalize (GObject *object)
 		self->resolver_destroy (self->resolver_data);
 	for (i = 0; i < LRG_WORLD3D_RENDER_PASS_COUNT; i++)
 		g_clear_pointer (&self->records[i], g_ptr_array_unref);
+	g_clear_pointer (&self->glass, g_ptr_array_unref);
 	g_clear_object (&self->lights);
 	g_clear_object (&self->shadows);
 	g_clear_object (&self->sky);
@@ -6258,6 +6668,7 @@ lrg_world3d_renderer_init (LrgWorld3DRenderer *self)
 	self->material_by_asset = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	for (i = 0; i < LRG_WORLD3D_RENDER_PASS_COUNT; i++)
 		self->records[i] = g_ptr_array_new ();
+	self->glass = g_ptr_array_new ();
 	self->list = lrg_render_list_new ();
 
 	/* Engine lighting objects: headless bookkeeping, GPU parts on use */

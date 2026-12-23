@@ -28,11 +28,12 @@ Everything visible is a text file in =examples/data/photoreal-game=. There are n
 | Files | What |
 |-------+------|
 | =lane.rlevel= | the place: road, wall, workshop, lights, bodies, the gate with its trigger and the cameras with their lenses and rigs. =render_quality: photoreal= is in its environment |
+| =lane-dusk.rlevel= | the same place after sunset in heavier rain: only what differs, over =lane.rlevel= (=base:=); lamps come on by themselves |
 | =car.rprefab=, =person.rprefab= | who and what moves, used five times |
 | =*.shape.yaml=, =*.mesh.yaml= | [[file:../modules/modelling/sdf-shape.org][shapes]] of the car, the people and the block |
-| =*.texture.yaml=, =*.rmat= | [[file:../modules/shading/procedural-texture.org][surfaces]]: wet asphalt, gravel, bricks; car paint, skin, marble |
+| =*.texture.yaml=, =*.rmat= | [[file:../modules/shading/procedural-texture.org][surfaces]]: asphalt, gravel, bricks; car paint, skin, marble |
 | =grass.rgroom=, =leaves.rgroom= | [[file:../modules/groom/index.org][grass and leaves]] |
-| =evening.backdrop.yaml=, =rain.rparticles= | sky with its sun, rain |
+| =evening.backdrop.yaml=, =dusk.backdrop.yaml= | sky with its sun; the rain is the =wet_weather:= line of the level |
 | =arrival.rcutscene=, =arrival.rseq= | the cutscene |
 
 ** The loop
@@ -62,6 +63,7 @@ lrg_cutscene_director_draw (director, GetScreenWidth (), GetScreenHeight ());
 cd examples && make
 ./build/release/examples/photoreal-game
 ./build/release/examples/photoreal-game --quality high --size 1080
+./build/release/examples/photoreal-game --level lane-dusk.rlevel
 ../build-aux/xrun.sh ./build/release/examples/photoreal-game --demo /tmp/frames --size 540 --from 5 --to 9 --photo 8
 #+end_src
 
@@ -73,6 +75,7 @@ Keys: W A S D walk and drive, the mouse looks, E gets in and out, the left butto
 | =--photo S= | takes a path traced photo at that second of the demo; =--samples= paths per pixel |
 | =--bench S= | measures every quality, or those of =--quality= between bars, at that second of the demo and exits; =--demo DIR= keeps a picture of each |
 | =-l=, =--lines= | the most lines the world is drawn with (1200); a finer screen gets that picture enlarged, with sharp texts; 0 draws them all |
+| =--level FILE= | another level of the folder: =lane-dusk.rlevel= |
 | =-q=, =--quality= | overrules the level: a level's name or YAML |
 | =-s=, =--size= | lines of the picture |
 

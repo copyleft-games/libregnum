@@ -3,7 +3,9 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# A car; the wheels turn about their local Z.
+# A small old car: a painted shell with windows, seats, a dashboard, lamps
+# behind glass, and four wheels that turn. "Seat" is where the hips of the driver
+# belong, "Wheel" the middle of the steering wheel (its Y axis is the column).
 type: prefab
 name: car
 nodes:
@@ -18,18 +20,87 @@ nodes:
       - name: Paint
         guid: 9e000000-0000-4000-8000-000000000101
         visual: {kind: mesh_asset, asset: car-body.mesh.yaml, material: paint-red.rmat}
-      - name: Glass
-        guid: 9e000000-0000-4000-8000-000000000102
-        visual: {kind: mesh_asset, asset: car-glass.mesh.yaml, material: glass.rmat}
       - name: Trim
         guid: 9e000000-0000-4000-8000-000000000103
         visual: {kind: mesh_asset, asset: car-trim.mesh.yaml, material: trim.rmat}
+      - name: Seals
+        guid: 9e000000-0000-4000-8000-000000000125
+        visual: {kind: mesh_asset, asset: car-seals.mesh.yaml, material: trim.rmat}
+      - name: Chrome
+        guid: 9e000000-0000-4000-8000-000000000106
+        visual: {kind: mesh_asset, asset: car-chrome.mesh.yaml, material: chrome.rmat}
+      - name: Lining
+        guid: 9e000000-0000-4000-8000-000000000107
+        visual: {kind: mesh_asset, asset: car-lining.mesh.yaml, material: lining.rmat}
+      - name: Seats
+        guid: 9e000000-0000-4000-8000-000000000108
+        visual: {kind: mesh_asset, asset: car-seats.mesh.yaml, material: leather.rmat}
+      - name: Dashboard
+        guid: 9e000000-0000-4000-8000-000000000109
+        visual: {kind: mesh_asset, asset: car-dash.mesh.yaml, material: leather.rmat}
+      - name: Seat
+        guid: 9e000000-0000-4000-8000-00000000010a
+        transform: {location: [-0.38, 0.60, -0.34]}
+      - name: Wheel
+        guid: 9e000000-0000-4000-8000-00000000010b
+        transform: {location: [0.20, 0.88, -0.34], rotation: [0, 0, 1.05]}
+        visual: {kind: mesh_asset, asset: car-wheel.mesh.yaml, material: leather.rmat}
+      - name: Windscreen
+        guid: 9e000000-0000-4000-8000-00000000010c
+        transform: {location: [0.4915, 1.24, 0], rotation: [0, 0, 0.7451]}
+        visual: {kind: primitive, primitive: cube, material: glass.rmat, params: {size_x: 0.005, size_y: 0.56, size_z: 1.18}}
+      - name: Rear window
+        guid: 9e000000-0000-4000-8000-00000000010d
+        transform: {location: [-1.4216, 1.24, 0], rotation: [0, 0, 2.5902]}
+        visual: {kind: primitive, primitive: cube, material: glass.rmat, params: {size_x: 0.005, size_y: 0.46, size_z: 1.08}}
+      - name: Windows left
+        guid: 9e000000-0000-4000-8000-00000000010e
+        visual: {kind: mesh_asset, asset: car-window-left.mesh.yaml, material: glass.rmat}
+      - name: Windows right
+        guid: 9e000000-0000-4000-8000-00000000010f
+        visual: {kind: mesh_asset, asset: car-window-right.mesh.yaml, material: glass.rmat}
+      - name: Inside mirror
+        guid: 9e000000-0000-4000-8000-000000000120
+        transform: {location: [0.257, 1.4, 0], rotation: [0, 0.18, -0.12]}
+        visual: {kind: primitive, primitive: cube, material: mirror.rmat, params: {size_x: 0.004, size_y: 0.05, size_z: 0.205}}
+      - name: Mirror left
+        guid: 9e000000-0000-4000-8000-000000000121
+        transform: {location: [0.48, 1.06, -0.87], rotation: [0, 0.1, 0]}
+        visual: {kind: primitive, primitive: cube, material: mirror.rmat, params: {size_x: 0.004, size_y: 0.115, size_z: 0.155}}
+      - name: Mirror right
+        guid: 9e000000-0000-4000-8000-000000000122
+        transform: {location: [0.48, 1.06, 0.87], rotation: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: cube, material: mirror.rmat, params: {size_x: 0.004, size_y: 0.115, size_z: 0.155}}
       - name: Headlights
         guid: 9e000000-0000-4000-8000-000000000104
-        visual: {kind: mesh_asset, asset: car-lamps.shape.yaml, material: lamps.rmat}
+        visual: {kind: mesh_asset, asset: car-bulbs.shape.yaml, material: lamps.rmat}
+        components:
+          - {type: lamp3d, props: {automatic: true, color-r: 1.0, color-g: 0.90, color-b: 0.74, fade: 0.25}}
+        children:
+          - name: Beam left
+            guid: 9e000000-0000-4000-8000-000000000126
+            transform: {location: [1.90, 0.73, -0.55], rotation: [-0.022, -1.5708, 0]}
+            visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.4, range: 38, outer-angle: 50, cast_shadows: true}}
+          - name: Beam right
+            guid: 9e000000-0000-4000-8000-000000000127
+            transform: {location: [1.90, 0.73, 0.55], rotation: [-0.022, -1.5708, 0]}
+            visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.4, range: 38, outer-angle: 50, cast_shadows: true}}
+          - name: Lenses
+            guid: 9e000000-0000-4000-8000-000000000123
+            visual: {kind: mesh_asset, asset: car-lenses.mesh.yaml, material: lens.rmat}
       - name: Rear lights
         guid: 9e000000-0000-4000-8000-000000000105
         visual: {kind: mesh_asset, asset: car-tail.shape.yaml, material: tail.rmat}
+        components:
+          - {type: lamp3d, props: {automatic: true, color-r: 1.0, color-g: 0.06, color-b: 0.03}}
+        children:
+          - name: Rear glow
+            guid: 9e000000-0000-4000-8000-000000000128
+            transform: {location: [-1.86, 0.72, 0], rotation: [-0.35, 1.5708, 0]}
+            visual: {kind: light, params: {light_type: spot, intensity: 0.62, range: 5.5, inner-angle: 30, outer-angle: 82}}
+      - name: Rear lenses
+        guid: 9e000000-0000-4000-8000-000000000124
+        visual: {kind: mesh_asset, asset: car-tail-lenses.mesh.yaml, material: lens-red.rmat}
       - name: Wheel 1
         guid: 9e000000-0000-4000-8000-000000000110
         transform: {location: [1.18, 0.325, 0.7]}

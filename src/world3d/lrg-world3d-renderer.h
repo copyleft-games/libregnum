@@ -168,6 +168,8 @@ GType lrg_world3d_render_flags_get_type (void) G_GNUC_CONST;
  *   bloom and tone map of an #LrgRenderQuality or camera (Since: 0.34)
  * @LRG_WORLD3D_RENDER_PASS_RAYS: ray traced reflections, with the search
  *   trees they need (Since: 0.34)
+ * @LRG_WORLD3D_RENDER_PASS_WEATHER: what stands under a roof, ripples, rain
+ *   and splashes of an #LrgWetWeather (0.34)
  *
  * The passes a render can run.  A frame runs them in this order:
  * shadow, prepass, SSAO, sky, opaque, cutout, volumetric, transparent,
@@ -189,7 +191,8 @@ typedef enum
 	LRG_WORLD3D_RENDER_PASS_SCREEN,
 	LRG_WORLD3D_RENDER_PASS_TEMPORAL,
 	LRG_WORLD3D_RENDER_PASS_LENS,
-	LRG_WORLD3D_RENDER_PASS_RAYS
+	LRG_WORLD3D_RENDER_PASS_RAYS,
+	LRG_WORLD3D_RENDER_PASS_WEATHER
 } LrgWorld3DRenderPass;
 
 LRG_AVAILABLE_IN_ALL
@@ -201,7 +204,7 @@ GType lrg_world3d_render_pass_get_type (void) G_GNUC_CONST;
  *
  * The number of #LrgWorld3DRenderPass values.
  */
-#define LRG_WORLD3D_RENDER_PASS_COUNT (14)
+#define LRG_WORLD3D_RENDER_PASS_COUNT (15)
 
 /* ==========================================================================
  * LrgWorld3DView
@@ -1460,6 +1463,9 @@ GrlImage * lrg_world3d_renderer_capture_still_view (LrgWorld3DRenderer    *self,
  * @LRG_RENDER_FEATURE_BLOOM: the quality's bloom
  * @LRG_RENDER_FEATURE_TONE_MAP: the quality's tone map
  * @LRG_RENDER_FEATURE_RAY_TRACING: reflections of what is not on the screen
+ * @LRG_RENDER_FEATURE_GLASS: see-through materials with a transmission
+ * @LRG_RENDER_FEATURE_WET_SURFACES: wetness, puddles and drops of an
+ *   #LrgWetWeather (the rain itself needs no quality)
  *
  * What an #LrgRenderQuality or a camera can ask of a frame, see
  * lrg_world3d_renderer_get_feature().
@@ -1482,7 +1488,9 @@ typedef enum
 	LRG_RENDER_FEATURE_AUTO_EXPOSURE,
 	LRG_RENDER_FEATURE_BLOOM,
 	LRG_RENDER_FEATURE_TONE_MAP,
-	LRG_RENDER_FEATURE_RAY_TRACING
+	LRG_RENDER_FEATURE_RAY_TRACING,
+	LRG_RENDER_FEATURE_GLASS,
+	LRG_RENDER_FEATURE_WET_SURFACES
 } LrgRenderFeature;
 
 /**
@@ -1492,7 +1500,7 @@ typedef enum
  *
  * Since: 0.34
  */
-#define LRG_RENDER_FEATURE_COUNT (15)
+#define LRG_RENDER_FEATURE_COUNT (17)
 
 /**
  * lrg_render_feature_get_type:

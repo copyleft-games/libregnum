@@ -137,6 +137,10 @@ typedef enum
 	P_SUBSURFACE,
 	P_SUBSURFACE_COLOR,
 	P_SUBSURFACE_RADIUS,
+	/* water (#LrgWetWeather) */
+	P_POROSITY,
+	P_PUDDLES,
+	P_RAIN_DROPS,
 	N_PARAMS
 } ParamId;
 
@@ -199,6 +203,9 @@ static const ParamInfo param_info[N_PARAMS] = {
 	{ "subsurface",           KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
 	{ "subsurface_color",     KIND_COLOR3, { 1.0f, 0.45f, 0.3f }, 0.0f, 1.0f, FALSE },
 	{ "subsurface_radius",    KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_SUBSURFACE_RADIUS }, 0.0f, 1000.0f, FALSE },
+	{ "porosity",             KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_POROSITY }, 0.0f, 1.0f, FALSE },
+	{ "puddles",              KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
+	{ "rain_drops",           KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
 };
 
 /* The `textures:` keys, in LrgMaterialSlot order. */
@@ -267,6 +274,10 @@ enum
 	LOC_SHEEN,
 	LOC_ANISO,
 	LOC_SUBSURFACE,
+	LOC_GLASS,
+	LOC_GLASS_TINT,
+	LOC_WET_TAKE,
+	LOC_WET_LOCAL,
 	LOC_SAMPLER_FIRST,
 	N_LOCS = LOC_SAMPLER_FIRST + LRG_MATERIAL_N_SLOTS
 };
@@ -353,6 +364,9 @@ enum
 	PROP_SUBSURFACE_COLOR_G,
 	PROP_SUBSURFACE_COLOR_B,
 	PROP_SUBSURFACE_RADIUS,
+	PROP_POROSITY,
+	PROP_PUDDLES,
+	PROP_RAIN_DROPS,
 	N_PROPS
 };
 
@@ -402,6 +416,9 @@ static const struct { gint prop; gint count; } param_props[N_PARAMS] = {
 	{ PROP_SUBSURFACE, 1 },
 	{ PROP_SUBSURFACE_COLOR_R, 3 },
 	{ PROP_SUBSURFACE_RADIUS, 1 },
+	{ PROP_POROSITY, 1 },
+	{ PROP_PUDDLES, 1 },
+	{ PROP_RAIN_DROPS, 1 },
 };
 
 /* ==========================================================================
@@ -952,6 +969,15 @@ lrg_material_get_property (GObject    *object,
 	case PROP_SUBSURFACE_RADIUS:
 		g_value_set_float (value, lrg_material_get_subsurface_radius (self));
 		break;
+	case PROP_POROSITY:
+		g_value_set_float (value, lrg_material_get_porosity (self));
+		break;
+	case PROP_PUDDLES:
+		g_value_set_float (value, lrg_material_get_puddles (self));
+		break;
+	case PROP_RAIN_DROPS:
+		g_value_set_float (value, lrg_material_get_rain_drops (self));
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -1071,6 +1097,15 @@ lrg_material_set_property (GObject      *object,
 		break;
 	case PROP_SUBSURFACE_RADIUS:
 		lrg_material_set_subsurface_radius (self, g_value_get_float (value));
+		break;
+	case PROP_POROSITY:
+		lrg_material_set_porosity (self, g_value_get_float (value));
+		break;
+	case PROP_PUDDLES:
+		lrg_material_set_puddles (self, g_value_get_float (value));
+		break;
+	case PROP_RAIN_DROPS:
+		lrg_material_set_rain_drops (self, g_value_get_float (value));
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1506,6 +1541,33 @@ lrg_material_class_init (LrgMaterialClass *klass)
 	 */
 	properties[PROP_SUBSURFACE_RADIUS] = float_prop ("subsurface-radius", "Subsurface radius", 0.0f, 1000.0f,
 	                                                 LRG_MATERIAL_DEFAULT_SUBSURFACE_RADIUS);
+
+	/**
+	 * LrgMaterial:porosity:
+	 *
+	 * How much water the surface takes in: wet, it gets darker and smoother.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_POROSITY] = float_prop ("porosity", "Porosity", 0.0f, 1.0f, LRG_MATERIAL_DEFAULT_POROSITY);
+
+	/**
+	 * LrgMaterial:puddles:
+	 *
+	 * How much of the water that falls on it stays on flat ground.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_PUDDLES] = float_prop ("puddles", "Puddles", 0.0f, 1.0f, 0.0f);
+
+	/**
+	 * LrgMaterial:rain-drops:
+	 *
+	 * How much drops of rain show that sit on the surface and run down.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_RAIN_DROPS] = float_prop ("rain-drops", "Rain drops", 0.0f, 1.0f, 0.0f);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
@@ -2015,6 +2077,9 @@ FLOAT_ACCESSORS (anisotropy, P_ANISOTROPY)
 FLOAT_ACCESSORS (anisotropy_rotation, P_ANISOTROPY_ROTATION)
 FLOAT_ACCESSORS (subsurface, P_SUBSURFACE)
 FLOAT_ACCESSORS (subsurface_radius, P_SUBSURFACE_RADIUS)
+FLOAT_ACCESSORS (porosity, P_POROSITY)
+FLOAT_ACCESSORS (puddles, P_PUDDLES)
+FLOAT_ACCESSORS (rain_drops, P_RAIN_DROPS)
 
 #define COLOR3_ACCESSORS(lower, ID) \
 	void \
@@ -2492,6 +2557,10 @@ cache_locations (LrgMaterial *self,
 	self->locs[LOC_SHEEN] = rlGetLocationUniform (shader_id, "lrgSheen");
 	self->locs[LOC_ANISO] = rlGetLocationUniform (shader_id, "lrgAniso");
 	self->locs[LOC_SUBSURFACE] = rlGetLocationUniform (shader_id, "lrgSubsurface");
+	self->locs[LOC_WET_TAKE] = rlGetLocationUniform (shader_id, "lrgWetTake");
+	self->locs[LOC_WET_LOCAL] = rlGetLocationUniform (shader_id, "lrgWetLocal");
+	self->locs[LOC_GLASS] = rlGetLocationUniform (shader_id, "lrgGlass");
+	self->locs[LOC_GLASS_TINT] = rlGetLocationUniform (shader_id, "lrgGlassTint");
 	for (i = 0; i < LRG_MATERIAL_N_SLOTS; i++)
 		self->locs[LOC_SAMPLER_FIRST + i] = rlGetLocationUniform (shader_id, slot_samplers[i]);
 	g_hash_table_remove_all (self->custom_locs);
@@ -2745,6 +2814,23 @@ upload_layers (LrgMaterial *self)
 	set_uniform_checked (self->locs[LOC_SUBSURFACE], under, RL_SHADER_UNIFORM_VEC4);
 }
 
+/* What only the glass program knows (lrg-glass-glsl-private.h). */
+static void
+upload_glass (LrgMaterial *self)
+{
+	gfloat glass[4], tint[3];
+
+	if (self->locs[LOC_GLASS] < 0)
+		return;
+	glass[0] = lrg_material_get_transmission (self);
+	glass[1] = lrg_material_get_ior (self);
+	glass[2] = lrg_material_get_thin_walled (self) ? 1.0f : 0.0f;
+	glass[3] = lrg_material_get_attenuation_distance (self);
+	lrg_material_get_attenuation_color (self, tint);
+	rlSetUniform (self->locs[LOC_GLASS], glass, RL_SHADER_UNIFORM_VEC4, 1);
+	set_uniform_checked (self->locs[LOC_GLASS_TINT], tint, RL_SHADER_UNIFORM_VEC3);
+}
+
 void
 lrg_material_apply (LrgMaterial *self,
                     guint        shader_id)
@@ -2804,6 +2890,22 @@ lrg_material_apply (LrgMaterial *self,
 	thin[3] = lrg_material_get_translucency (self);
 	set_uniform_checked (self->locs[LOC_TRANSLUCENCY], thin, RL_SHADER_UNIFORM_VEC4);
 	upload_layers (self);
+	upload_glass (self);
+	{
+		const gfloat take[4] = { lrg_material_get_porosity (self), lrg_material_get_puddles (self),
+		                         lrg_material_get_rain_drops (self), 1.0f };
+		const gfloat dry[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+		set_uniform_checked (self->locs[LOC_WET_TAKE], take[0] + take[1] + take[2] > 0.0f ? take : dry, RL_SHADER_UNIFORM_VEC4);
+		/* drops lie in the world until the renderer says what they ride on */
+		if (take[2] > 0.0f && self->locs[LOC_WET_LOCAL] >= 0)
+		{
+			const Matrix same = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+			                      0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+
+			rlSetUniformMatrix (self->locs[LOC_WET_LOCAL], same);
+		}
+	}
 
 	unit = LRG_MATERIAL_CUSTOM_TEXTURE_UNIT;
 	lrg_material_apply_custom_uniforms (self, shader_id, &unit);
@@ -2813,7 +2915,8 @@ void
 lrg_material_reset_uniforms (guint shader_id)
 {
 	static guint  cached_shader = 0;
-	static gint   locs[6];
+	static gint   locs[7];
+	static const gfloat take[4] = { LRG_MATERIAL_DEFAULT_POROSITY, 0.0f, 0.0f, 1.0f };
 	static const gfloat params[4] = {
 		LRG_MATERIAL_DEFAULT_METALLIC, LRG_MATERIAL_DEFAULT_ROUGHNESS,
 		LRG_MATERIAL_DEFAULT_OCCLUSION_STRENGTH, LRG_MATERIAL_DEFAULT_NORMAL_SCALE
@@ -2838,6 +2941,7 @@ lrg_material_reset_uniforms (guint shader_id)
 		locs[3] = rlGetLocationUniform (shader_id, "alphaCutoff");
 		locs[4] = rlGetLocationUniform (shader_id, "lrgTranslucency");
 		locs[5] = rlGetLocationUniform (shader_id, "lrgLayers");
+		locs[6] = rlGetLocationUniform (shader_id, "lrgWetTake");
 	}
 	rlEnableShader (shader_id);
 	set_uniform_checked (locs[0], params, RL_SHADER_UNIFORM_VEC4);
@@ -2846,6 +2950,7 @@ lrg_material_reset_uniforms (guint shader_id)
 	set_uniform_checked (locs[3], &cutoff, RL_SHADER_UNIFORM_FLOAT);
 	set_uniform_checked (locs[4], none, RL_SHADER_UNIFORM_VEC4);
 	set_uniform_checked (locs[5], &flags, RL_SHADER_UNIFORM_INT);
+	set_uniform_checked (locs[6], take, RL_SHADER_UNIFORM_VEC4);
 
 	/* Empty the material units (not 0, which every draw rebinds): the
 	 * lit shader always samples emissionMap, and an empty unit reads

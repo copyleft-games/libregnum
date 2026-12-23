@@ -1,0 +1,62 @@
+# car-seals.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rubber round the windows: it holds the panes and covers the cut edges of the
+# shell.
+version: 1
+shape:
+  type: subtract
+  color: [0.03, 0.03, 0.032]
+  children:
+    - type: intersect
+      children:
+        - type: union
+          children:
+            # the openings: windscreen, rear window, a door and a rear side window on both sides
+            - {type: box, name: windscreen, size: [0.36, 0.528, 1.148], round: 0.074, location: [0.521, 1.24, 0], rotation: [0, 0, 0.7451]}
+            - {type: box, name: rear window, size: [0.36, 0.428, 1.048], round: 0.074, location: [-1.447, 1.24, 0], rotation: [0, 0, 2.5902]}
+            - type: intersect
+              smooth: 0.03
+              children:
+                - {type: box, name: door windows, size: [1.628, 0.448, 3.0], location: [0.34, 1.235, 0]}
+                - {type: plane, normal: [0.735, 0.678, 0], offset: 1.119}
+            - type: intersect
+              smooth: 0.03
+              children:
+                - {type: box, name: rear side windows, size: [1.628, 0.448, 3.0], location: [-1.36, 1.235, 0]}
+                - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.779}
+        - type: subtract
+          children:
+            - type: intersect
+              smooth: 0.09
+              children:
+                - {type: box, name: outside, size: [3.4, 1.068, 1.56], location: [-0.4, 1.034, 0]}
+                - {type: plane, normal: [0.735, 0.678, 0], offset: 1.232}
+                - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.891}
+                - {type: plane, normal: [0, 0.251, 0.968], offset: 0.965}
+                - {type: plane, normal: [0, 0.251, -0.968], offset: 0.965}
+            - type: intersect
+              smooth: 0.05
+              children:
+                - {type: box, name: inside, size: [3.4, 0.994, 1.56], location: [-0.4, 0.997, 0]}
+                - {type: plane, normal: [0.735, 0.678, 0], offset: 1.158}
+                - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.817}
+                - {type: plane, normal: [0, 0.251, 0.968], offset: 0.891}
+                - {type: plane, normal: [0, 0.251, -0.968], offset: 0.891}
+    - type: union
+      children:
+        # the openings: windscreen, rear window, a door and a rear side window on both sides
+        - {type: box, name: windscreen, size: [0.36, 0.48, 1.1], round: 0.05, location: [0.521, 1.24, 0], rotation: [0, 0, 0.7451]}
+        - {type: box, name: rear window, size: [0.36, 0.38, 1.0], round: 0.05, location: [-1.447, 1.24, 0], rotation: [0, 0, 2.5902]}
+        - type: intersect
+          smooth: 0.03
+          children:
+            - {type: box, name: door windows, size: [1.58, 0.4, 3.0], location: [0.34, 1.235, 0]}
+            - {type: plane, normal: [0.735, 0.678, 0], offset: 1.095}
+        - type: intersect
+          smooth: 0.03
+          children:
+            - {type: box, name: rear side windows, size: [1.58, 0.4, 3.0], location: [-1.36, 1.235, 0]}
+            - {type: plane, normal: [-0.852, 0.524, 0], offset: 1.755}

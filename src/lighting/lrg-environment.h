@@ -49,6 +49,7 @@
 #include "../graphics/lrg-sky-dome.h"
 #include "../graphics/lrg-light-set.h"
 #include "lrg-reflection-probe.h"
+#include "../weather/lrg-wet-weather.h"
 
 G_BEGIN_DECLS
 
@@ -835,6 +836,34 @@ lrg_environment_set_render_quality (LrgEnvironment   *self,
 LRG_AVAILABLE_IN_ALL
 LrgRenderQuality *
 lrg_environment_get_render_quality (LrgEnvironment *self);
+
+/**
+ * lrg_environment_set_wet_weather:
+ * @self: an #LrgEnvironment
+ * @weather: (nullable): the rain and how wet things are, %NULL for a dry world
+ *
+ * The `wet_weather:` block of a level's `environment:` block, a mapping of
+ * the properties of #LrgWetWeather. lrg_world3d_step() lets its time go on
+ * and #LrgWorld3DRenderer draws it.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_environment_set_wet_weather (LrgEnvironment *self,
+                                 LrgWetWeather  *weather);
+
+/**
+ * lrg_environment_get_wet_weather:
+ * @self: an #LrgEnvironment
+ *
+ * Returns: (transfer none) (nullable): the weather, %NULL when it is dry
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgWetWeather *
+lrg_environment_get_wet_weather (LrgEnvironment *self);
 
 /**
  * lrg_environment_apply_to_light_set:

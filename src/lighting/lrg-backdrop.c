@@ -76,6 +76,7 @@ typedef struct
 	gfloat  sun_heading;
 	gfloat  cloud_cover;
 	gfloat  haze;
+	gfloat  stars;
 	gfloat  exposure;
 	gint    auto_exposure;
 } SkyKey;
@@ -92,6 +93,7 @@ struct _LrgBackdrop
 	gfloat             sun_heading;
 	gfloat             cloud_cover;
 	gfloat             haze;
+	gfloat             stars;
 	gfloat             exposure;
 	gboolean           auto_exposure;
 	gboolean           include_sun;
@@ -119,6 +121,7 @@ enum
 	PROP_SUN_HEADING,
 	PROP_CLOUD_COVER,
 	PROP_HAZE,
+	PROP_STARS,
 	PROP_EXPOSURE,
 	PROP_AUTO_EXPOSURE,
 	PROP_INCLUDE_SUN,
@@ -430,6 +433,7 @@ make_sky (LrgBackdrop *self)
 	sky->sun = sun_position (self);
 	sky->seed = self->seed;
 	sky->haze = self->haze;
+	sky->stars = self->stars;
 	switch (self->sky)
 	{
 	case LRG_BACKDROP_SKY_CLOUDY:
@@ -489,6 +493,7 @@ get_sky (LrgBackdrop *self)
 	key.sun_heading = self->sun_heading;
 	key.cloud_cover = self->cloud_cover;
 	key.haze = self->haze;
+	key.stars = self->stars;
 	key.exposure = self->exposure;
 	key.auto_exposure = self->auto_exposure;
 
@@ -856,6 +861,9 @@ lrg_backdrop_get_property (GObject    *object,
 	case PROP_HAZE:
 		g_value_set_float (value, self->haze);
 		break;
+	case PROP_STARS:
+		g_value_set_float (value, self->stars);
+		break;
 	case PROP_EXPOSURE:
 		g_value_set_float (value, self->exposure);
 		break;
@@ -913,6 +921,13 @@ lrg_backdrop_set_property (GObject      *object,
 		break;
 	case PROP_HAZE:
 		lrg_backdrop_set_haze (self, g_value_get_float (value));
+		break;
+	case PROP_STARS:
+		if (self->stars != g_value_get_float (value))
+		{
+			self->stars = g_value_get_float (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
 		break;
 	case PROP_EXPOSURE:
 		lrg_backdrop_set_exposure (self, g_value_get_float (value));
@@ -1022,6 +1037,17 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 		"Share of the sky under cloud, or -1 for what suits the sky.",
 		LRG_BACKDROP_AUTO, 1.0f, LRG_BACKDROP_AUTO, flags);
 	/**
+	 * LrgBackdrop:stars:
+	 *
+	 * How bright the stars are when the sun is down; 0 for none. In a picture
+	 * with few pixels they are larger than they should be.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_STARS] = g_param_spec_float ("stars", "Stars", "Brightness of the stars", 0.0f, 100.0f, 1.0f,
+	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
+	/**
 	 * LrgBackdrop:haze:
 	 *
 	 * From mountain air (0) to fog (1).
@@ -1093,6 +1119,7 @@ lrg_backdrop_init (LrgBackdrop *self)
 	self->cloud_cover = LRG_BACKDROP_AUTO;
 	self->latitude = 45.0f;
 	self->haze = 0.3f;
+	self->stars = 1.0f;
 	self->auto_exposure = TRUE;
 	self->samples = 2;
 	self->image_width = 2048;

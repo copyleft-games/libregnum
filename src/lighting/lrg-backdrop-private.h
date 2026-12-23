@@ -142,7 +142,8 @@ typedef struct
 	gboolean overcast;
 	guint32  seed;
 	gfloat   exposure;     /* everything but the lamps is multiplied by it */
-	gfloat   night;        /* 0 by day .. 1 */
+	gfloat   night;
+	gfloat   stars;        /* 0 by day .. 1 */
 
 	LrgBdVec sun_ground;   /* radiance / albedo of a surface facing the sun, no exposure */
 	LrgBdVec sun_high;     /* the same at the clouds */

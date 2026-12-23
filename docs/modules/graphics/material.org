@@ -62,10 +62,13 @@ Every value of a material (a "param") has a set bit. A getter walks the material
 | =subsurface=         | 0..1           | 0               | =lrg_material_get_subsurface()=         |
 | =subsurface_color=   | RGB 0..1       | =[1, 0.45, 0.3]= | =lrg_material_get_subsurface_color()=  |
 | =subsurface_radius=  | world units    | 0.05            | =lrg_material_get_subsurface_radius()=  |
+| =porosity=           | 0..1           | 0.5             | =lrg_material_get_porosity()=           |
+| =puddles=            | 0..1           | 0               | =lrg_material_get_puddles()=            |
+| =rain_drops=         | 0..1           | 0               | =lrg_material_get_rain_drops()=         |
 
-Floats are clamped to their range when set. Colours are in sRGB (display) space, the way a colour picker shows them; the lit shader linearizes them. The defaults are also exported as =LRG_MATERIAL_DEFAULT_METALLIC=, =LRG_MATERIAL_DEFAULT_ROUGHNESS=, =LRG_MATERIAL_DEFAULT_OCCLUSION_STRENGTH=, =LRG_MATERIAL_DEFAULT_NORMAL_SCALE=, =LRG_MATERIAL_DEFAULT_ALPHA_CUTOFF=, =LRG_MATERIAL_DEFAULT_HEIGHT_SCALE=, =LRG_MATERIAL_DEFAULT_IOR=, =LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS= and =LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS=.
+Floats are clamped to their range when set. Colours are in sRGB (display) space, the way a colour picker shows them; the lit shader linearizes them. The defaults are also exported as =LRG_MATERIAL_DEFAULT_METALLIC=, =LRG_MATERIAL_DEFAULT_ROUGHNESS=, =LRG_MATERIAL_DEFAULT_OCCLUSION_STRENGTH=, =LRG_MATERIAL_DEFAULT_NORMAL_SCALE=, =LRG_MATERIAL_DEFAULT_ALPHA_CUTOFF=, =LRG_MATERIAL_DEFAULT_HEIGHT_SCALE=, =LRG_MATERIAL_DEFAULT_IOR=, =LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS= =LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS= and =LRG_MATERIAL_DEFAULT_POROSITY=.
 
-The values from =translucency= to =sheen_roughness= describe how light travels through and over the surface. [[file:../lighting/path-tracer.org::#path-tracer-materials][LrgPathTracer]] uses all of them; the lit shader always draws the [[#translucency][translucency]] and its colour. The clear coat, the sheen, the index of refraction, the anisotropy and the subsurface scattering are drawn in real time while layered shading is on ([[file:../../guides/materials-and-pbr.org::#layers][Layers]]). The rest are for the path tracer alone.
+The values from =translucency= to =sheen_roughness= describe how light travels through and over the surface. [[file:../lighting/path-tracer.org::#path-tracer-materials][LrgPathTracer]] uses all of them; the lit shader always draws the [[#translucency][translucency]] and its colour. The clear coat, the sheen, the index of refraction, the anisotropy and the subsurface scattering are drawn in real time while layered shading is on ([[file:../../guides/materials-and-pbr.org::#layers][Layers]]). The transmission, the thin wall and the attenuation are drawn in real time as [[file:../world3d/render-quality.org::#glass][glass]] while a render quality has =glass= on. =porosity=, =puddles= and =rain_drops= say how the surface takes [[file:../weather/wet-weather.org][rain]] (0.34).
 
 *** Shading models
 :PROPERTIES:
@@ -368,6 +371,12 @@ void            lrg_material_get_subsurface_color   (LrgMaterial *self, gfloat *
 void            lrg_material_set_subsurface_color   (LrgMaterial *self, gfloat r, gfloat g, gfloat b);
 gfloat          lrg_material_get_subsurface_radius  (LrgMaterial *self);
 void            lrg_material_set_subsurface_radius  (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_porosity           (LrgMaterial *self);
+void            lrg_material_set_porosity           (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_puddles            (LrgMaterial *self);
+void            lrg_material_set_puddles            (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_rain_drops         (LrgMaterial *self);
+void            lrg_material_set_rain_drops         (LrgMaterial *self, gfloat value);
 gboolean        lrg_material_get_thin_walled        (LrgMaterial *self);
 void            lrg_material_set_thin_walled        (LrgMaterial *self, gboolean thin_walled);
 #+end_src
@@ -487,7 +496,7 @@ void lrg_material_fill_raylib_maps       (LrgMaterial *self, gpointer maps);  /*
 :PROPERTIES:
 :CUSTOM_ID: api-properties
 :END:
-Properties read the effective value and write an override: =name=, =path= (read-only), =parent=, =asset-manager=, =shading-model=, =shader=, =base-color-r= / =-g= / =-b= / =-a=, =metallic=, =roughness=, =occlusion-strength=, =normal-scale=, =emission-color-r= / =-g= / =-b=, =emission-strength=, =alpha-cutoff=, =height-scale=, =blend-mode=, =cull-mode= (as set), =depth-test=, =depth-write=, =double-sided=, =render-queue=, =translucency=, =translucency-color-r= / =-g= / =-b=, =transmission=, =ior=, =thin-walled=, =attenuation-color-r= / =-g= / =-b=, =attenuation-distance=, =clearcoat=, =clearcoat-roughness=, =sheen=, =sheen-color-r= / =-g= / =-b=, =sheen-roughness=, =anisotropy=, =anisotropy-rotation=, =subsurface=, =subsurface-color-r= / =-g= / =-b=, =subsurface-radius=. All notify explicitly (=G_PARAM_EXPLICIT_NOTIFY=).
+Properties read the effective value and write an override: =name=, =path= (read-only), =parent=, =asset-manager=, =shading-model=, =shader=, =base-color-r= / =-g= / =-b= / =-a=, =metallic=, =roughness=, =occlusion-strength=, =normal-scale=, =emission-color-r= / =-g= / =-b=, =emission-strength=, =alpha-cutoff=, =height-scale=, =blend-mode=, =cull-mode= (as set), =depth-test=, =depth-write=, =double-sided=, =render-queue=, =translucency=, =translucency-color-r= / =-g= / =-b=, =transmission=, =ior=, =thin-walled=, =attenuation-color-r= / =-g= / =-b=, =attenuation-distance=, =clearcoat=, =clearcoat-roughness=, =sheen=, =sheen-color-r= / =-g= / =-b=, =sheen-roughness=, =anisotropy=, =anisotropy-rotation=, =subsurface=, =subsurface-color-r= / =-g= / =-b=, =subsurface-radius=, =porosity=, =puddles=, =rain-drops=. All notify explicitly (=G_PARAM_EXPLICIT_NOTIFY=).
 
 Signal =changed= (no arguments): any value, texture, uniform, name or parent change of the material, and every =changed= of its parent.
 

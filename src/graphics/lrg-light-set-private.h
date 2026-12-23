@@ -145,11 +145,31 @@ lrg_light_set_upload_fog (LrgLightSet                   *self,
  * light to the point).  @spot = (the light's unit direction, cos of the
  * outer half-angle), with w below -1.5 for a point light (factor 1);
  * smoothstep from the outer to the inner cosine.  lrg_light_set_spot_factor()
- * is the same curve on the CPU.
+ * is the same curve on the CPU.  A light with a beam (#LrgLightBeam) has 4
+ * times it added to @cosInner; lrg_beam() is its shape, and
+ * lrg_light_set_beam_factor_private() that on the CPU.
  */
 #define LRG_LIGHT_SPOT_GLSL \
+    "float lrg_beam(vec3 dir, vec4 spot, float kind) {\n" \
+    "    float ahead = dot(dir, spot.xyz);\n" \
+    "    if (ahead <= spot.w || ahead <= 0.05) return 0.0;\n" \
+    "    vec3 right = cross(spot.xyz, vec3(0.0, 1.0, 0.0));\n" \
+    "    right = dot(right, right) > 1e-6 ? normalize(right) : vec3(1.0, 0.0, 0.0);\n" \
+    "    float h = dot(dir, right) / ahead;\n" \
+    "    float v = dot(dir, cross(right, spot.xyz)) / ahead;\n" \
+    "    float wide = exp(-3.2 * h * h);\n" \
+    "    float deep = kind > 1.5 ? exp(-60.0 * v * v) : exp(-14.0 * v * v);\n" \
+    "    float hot = exp(-22.0 * h * h - 420.0 * (v + 0.035) * (v + 0.035));\n" \
+    "    float f = 0.55 * wide * deep + 0.45 * hot;\n" \
+    "    if (kind < 1.5) {\n" \
+    "        float edge = clamp(h * 0.27, 0.0, 0.05);\n" \
+    "        f *= mix(0.12, 1.0, smoothstep(edge + 0.012, edge - 0.012, v));\n" \
+    "    }\n" \
+    "    return f * smoothstep(spot.w, spot.w + 0.15, ahead);\n" \
+    "}\n" \
     "float lrg_spot_cone(vec3 dir, vec4 spot, float cosInner) {\n" \
     "    if (spot.w < -1.5) return 1.0;\n" \
+    "    if (cosInner > 2.0) return lrg_beam(dir, spot, floor(cosInner * 0.25 + 0.5));\n" \
     "    return smoothstep(spot.w, max(cosInner, spot.w + 1e-4), dot(dir, spot.xyz));\n" \
     "}\n"
 
@@ -431,5 +451,41 @@ lrg_light_set_hook_unit_usable (gint unit);
 G_GNUC_INTERNAL
 gint
 lrg_light_set_hook_unit_first (void);
+
+/*
+ * lrg_light_set_beam_factor_private:
+ * How bright a spot of @beam with the unit direction @spot and the outer
+ * half-angle @outer_degrees is along the unit direction @dir.
+ */
+G_GNUC_INTERNAL
+gfloat
+lrg_light_set_beam_factor_private (LrgLightBeam  beam,
+                                   const gfloat *spot,
+                                   gfloat        outer_degrees,
+                                   const gfloat *dir);
+
+/*
+ * lrg_light_set_get_glass_shader_private:
+ * The lit program for materials with a transmission (lrg-glass-glsl-private.h),
+ * compiled on first use; NULL without a context or when it does not compile.
+ */
+G_GNUC_INTERNAL
+GrlShader *
+lrg_light_set_get_glass_shader_private (LrgLightSet *self);
+
+/*
+ * lrg_light_set_bind_glass_private:
+ * Uploads the last selection to the glass program, with @texture (a copy of
+ * the picture so far) behind it.  @view is lrgGlassView, @view_proj the
+ * column-major view projection of the draw; NULL when only @view changed
+ * since the last call.  Returns FALSE when the driver
+ * has no texture unit left for the copy.
+ */
+G_GNUC_INTERNAL
+gboolean
+lrg_light_set_bind_glass_private (LrgLightSet  *self,
+                                  guint         texture,
+                                  const gfloat *view,
+                                  const gfloat *view_proj);
 
 G_END_DECLS

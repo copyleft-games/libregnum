@@ -11,3 +11,4 @@ metallic: 0.0
 roughness: 0.92
 sheen: 0.06
 sheen_roughness: 0.5
+porosity: 0.6

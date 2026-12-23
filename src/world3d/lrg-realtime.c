@@ -167,6 +167,7 @@ struct _LrgRealtime
 	Target            smooth[2];
 	Target            tiles[2];
 	Target            solid;           /* the scene before what moves without a velocity */
+	Target            behind;          /* the scene behind the glass drawn next */
 	gboolean          has_solid;
 
 	/* reflections with rays */
@@ -660,6 +661,7 @@ _lrg_realtime_release (LrgRealtime *self,
 	target_free (&self->aux);
 	target_free (&self->fresh);
 	target_free (&self->solid);
+	target_free (&self->behind);
 	self->has_solid = FALSE;
 	for (i = 0; i < 2; i++)
 	{
@@ -918,6 +920,9 @@ _lrg_realtime_plan (LrgRealtime            *self,
 	else
 		scale = 1.0f;
 	self->view->shown_scale = scale;
+	WANT (GLASS, Q (GLASS) != 0.0, in->plain ? image : screen);
+	WANT (WET_SURFACES, Q (WET_SURFACES) != 0.0,
+	      target != NULL ? target : in->units ? NULL : "the driver has too few texture units");
 #undef WANT
 
 	f->history = f->why[LRG_RENDER_FEATURE_INDIRECT_LIGHT] == NULL || f->why[LRG_RENDER_FEATURE_REFLECTIONS] == NULL;
@@ -2014,6 +2019,33 @@ _lrg_realtime_keep_solid (LrgRealtime *self,
 	self->has_solid = TRUE;
 }
 
+guint
+_lrg_realtime_glass_behind (LrgRealtime *self,
+                            guint        fbo,
+                            const gint  *rect,
+                            gboolean     blurred,
+                            gint        *levels)
+{
+	gint w = self->f.width, h = self->f.height;
+
+	if (!target_ensure (&self->behind, w, h, TRUE, FALSE))
+		return 0;
+	if (rect != NULL && rect[2] > rect[0] && rect[3] > rect[1])
+	{
+		rlBindFramebuffer (RL_READ_FRAMEBUFFER, fbo);
+		rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, self->behind.fbo);
+		/* raylib hands these on as corners */
+		rlBlitFramebuffer (rect[0], rect[1], rect[2], rect[3],
+		                   rect[0], rect[1], rect[2], rect[3], RT_GL_COLOR_BUFFER_BIT);
+		if (blurred)
+			target_mipmaps (self, &self->behind);
+		rlTextureParameters (self->behind.tex, RL_TEXTURE_MIN_FILTER,
+		                     blurred ? RL_TEXTURE_FILTER_MIP_LINEAR : RL_TEXTURE_FILTER_LINEAR);
+	}
+	*levels = blurred ? MAX ((gint) log2f ((gfloat) MAX (MIN (w, h), 1)) - 2, 0) : 0;
+	return self->behind.tex;
+}
+
 /* Where the things drawn after _keep_solid() changed the scene. */
 static void
 find_changed (LrgRealtime *self,
@@ -2183,6 +2215,7 @@ _lrg_realtime_finish (LrgRealtime *self,
 	{
 		lrg_bloom_set_intensity (self->bloom, (gfloat) Q (BLOOM));
 		lrg_bloom_set_threshold (self->bloom, (gfloat) Q (BLOOM_THRESHOLD));
+		lrg_bloom_set_streaks (self->bloom, (gfloat) Q (LIGHT_STREAKS));
 		lrg_post_effect_set_quality_tier (LRG_POST_EFFECT (self->bloom), (LrgPostQuality) (gint) Q (EFFECT_QUALITY));
 	}
 	if (ON (TONE_MAP))

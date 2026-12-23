@@ -109,6 +109,36 @@ static const gchar bloom_composite_fs[] =
     "    finalColor = vec4(c.rgb + b * tint, c.a);\n"
     "}\n";
 
+/* The streak of a bright light through a lens, along x: seven taps a pass,
+ * each pass reaching four times as far. */
+static const gchar bloom_streak_fs[] =
+    LRG_GLSL_HEADER
+    "in vec2 fragTexCoord;\n"
+    "uniform sampler2D texture0;\n"
+    "uniform vec2 texel;\n"
+    "uniform float reach;\n"
+    "out vec4 finalColor;\n"
+    "void main()\n"
+    "{\n"
+    "    vec3 c = vec3(0.0);\n"
+    "    float sum = 0.0;\n"
+    "    for (int i = -3; i <= 3; i++)\n"
+    "    {\n"
+    "        float w = exp(-0.45 * abs(float(i)));\n"
+    "        c += texture(texture0, fragTexCoord + vec2(float(i) * reach * texel.x, 0.0)).rgb * w;\n"
+    "        sum += w;\n"
+    "    }\n"
+    "    finalColor = vec4(c / sum, 1.0);\n"
+    "}\n";
+
+static const gchar bloom_streak_add_fs[] =
+    LRG_GLSL_HEADER
+    "in vec2 fragTexCoord;\n"
+    "uniform sampler2D texture0;\n"
+    "uniform vec3 tint;\n"
+    "out vec4 finalColor;\n"
+    "void main() { finalColor = vec4(texture(texture0, fragTexCoord).rgb * tint, 1.0); }\n";
+
 enum
 {
     BLOOM_PASS_PREFILTER,
@@ -157,6 +187,12 @@ struct _LrgBloom
     gfloat         tint_r;
     gfloat         tint_g;
     gfloat         tint_b;
+    gfloat         streaks;         /* 0.34 */
+
+    GrlShader      *streak;         /* made when there are streaks */
+    GrlShader      *streak_add;
+    gboolean        streak_tried;
+    RenderTexture2D streak_rt[2];
 
     /* GPU: one shader per pass, the mip chain */
     GrlShader      *shaders[N_BLOOM_PASSES];
@@ -191,6 +227,7 @@ enum
     PROP_TINT_R,
     PROP_TINT_G,
     PROP_TINT_B,
+    PROP_STREAKS,
     N_PROPS
 };
 
@@ -219,6 +256,10 @@ free_chain (LrgBloom *self)
         if (self->mips[i].id != 0 && IsWindowReady ())
             UnloadRenderTexture (self->mips[i]);
     memset (self->mips, 0, sizeof self->mips);
+    for (i = 0; i < 2; i++)
+        if (self->streak_rt[i].id != 0 && IsWindowReady ())
+            UnloadRenderTexture (self->streak_rt[i]);
+    memset (self->streak_rt, 0, sizeof self->streak_rt);
     self->mip_count = 0;
     self->chain_width = 0;
     self->chain_height = 0;
@@ -351,6 +392,44 @@ lrg_bloom_real_shutdown (LrgPostEffect *effect)
     for (i = 0; i < N_BLOOM_PASSES; i++)
         g_clear_object (&self->shaders[i]);
     self->shaders_tried = FALSE;
+    g_clear_object (&self->streak);
+    g_clear_object (&self->streak_add);
+    self->streak_tried = FALSE;
+}
+
+/*
+ * Draws the streaks of what the prefilter left, at a quarter of the picture's
+ * size.  Returns the texture, 0 without streaks.
+ */
+static guint
+draw_streaks (LrgBloom *self)
+{
+    const RenderTexture2D *source = &self->mips[self->mip_count > 1 ? 1 : 0];
+    gfloat                 reach = 1.0f;
+    guint                  i, src = source->texture.id;
+
+    if (self->streaks <= 0.0f)
+        return 0;
+    if (!self->streak_tried)
+    {
+        self->streak_tried = TRUE;
+        self->streak = lrg_post_effect_compile_shader (bloom_streak_fs, NULL);
+        self->streak_add = lrg_post_effect_compile_shader (bloom_streak_add_fs, NULL);
+    }
+    if (self->streak == NULL || self->streak_add == NULL)
+        return 0;
+    for (i = 0; i < 2; i++)
+        if (self->streak_rt[i].id == 0 &&
+            !load_mip (&self->streak_rt[i], (guint)source->texture.width, (guint)source->texture.height))
+            return 0;
+    for (i = 0; i < 4; i++, reach *= 3.6f)
+    {
+        grl_shader_set_value_float (self->streak, grl_shader_get_location (self->streak, "reach"), reach);
+        run_pass (self->streak, grl_shader_get_location (self->streak, "texel"), src,
+                  (guint)source->texture.width, (guint)source->texture.height, &self->streak_rt[i & 1]);
+        src = self->streak_rt[i & 1].texture.id;
+    }
+    return src;
 }
 
 static void
@@ -366,6 +445,7 @@ lrg_bloom_real_apply (LrgPostEffect *effect,
     Shader *handle;
     Texture2D bloom_tex;
     guint target_fbo;
+    guint streaks;
     gfloat k;
     gint i;
 
@@ -398,6 +478,8 @@ lrg_bloom_real_apply (LrgPostEffect *effect,
         run_pass (self->shaders[BLOOM_PASS_DOWN], self->loc_texel[BLOOM_PASS_DOWN],
                   self->mips[i - 1].texture.id, (guint)self->mips[i - 1].texture.width,
                   (guint)self->mips[i - 1].texture.height, &self->mips[i]);
+
+    streaks = draw_streaks (self);
 
     /* 3. upsample, added onto each larger level */
     if (self->mip_count > 1)
@@ -432,6 +514,23 @@ lrg_bloom_real_apply (LrgPostEffect *effect,
     SetShaderValueTexture (*handle, self->loc_bloom_map, bloom_tex);
     lrg_post_effect_draw_fullscreen (source_texture_id, width, height);
     grl_shader_end (composite);
+
+    /* 5. the streaks over it, a little blue like the coating of a lens */
+    if (streaks != 0)
+    {
+        const gfloat s = self->streaks * lrg_post_effect_get_intensity (effect);
+
+        rlDrawRenderBatchActive ();
+        rlEnableColorBlend ();
+        BeginBlendMode (BLEND_ADDITIVE);
+        grl_shader_set_value_vec3 (self->streak_add, grl_shader_get_location (self->streak_add, "tint"),
+                                   0.75f * s, 0.88f * s, s);
+        grl_shader_begin (self->streak_add);
+        lrg_post_effect_draw_fullscreen (streaks, width, height);
+        grl_shader_end (self->streak_add);
+        EndBlendMode ();
+        rlDisableColorBlend ();
+    }
 }
 
 /* ==========================================================================
@@ -695,6 +794,9 @@ lrg_bloom_get_property (GObject    *object,
     case PROP_TINT_B:
         g_value_set_float (value, self->tint_b);
         break;
+    case PROP_STREAKS:
+        g_value_set_float (value, self->streaks);
+        break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -733,6 +835,9 @@ lrg_bloom_set_property (GObject      *object,
         break;
     case PROP_TINT_B:
         lrg_bloom_set_tint (self, self->tint_r, self->tint_g, g_value_get_float (value));
+        break;
+    case PROP_STREAKS:
+        lrg_bloom_set_streaks (self, g_value_get_float (value));
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -825,6 +930,19 @@ lrg_bloom_class_init (LrgBloomClass *klass)
      */
     properties[PROP_TINT_B] =
         g_param_spec_float ("tint-b", "Tint B", "Glow blue multiplier", 0.0f, 1.0f, 1.0f,
+                            G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
+    /**
+     * LrgBloom:streaks:
+     *
+     * The strength of the horizontal streaks lights brighter than the threshold
+     * leave in a lens; 0 for none. The processor path
+     * (lrg_post_effect_apply_cpu()) draws none.
+     *
+     * Since: 0.34
+     */
+    properties[PROP_STREAKS] =
+        g_param_spec_float ("streaks", "Streaks", "Streaks of bright lights", 0.0f, 10.0f, 0.0f,
                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
     g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -1014,4 +1132,24 @@ lrg_bloom_set_tint (LrgBloom *self,
         self->tint_b = b;
         g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_TINT_B]);
     }
+}
+
+gfloat
+lrg_bloom_get_streaks (LrgBloom *self)
+{
+    g_return_val_if_fail (LRG_IS_BLOOM (self), 0.0f);
+    return self->streaks;
+}
+
+void
+lrg_bloom_set_streaks (LrgBloom *self,
+                       gfloat    streaks)
+{
+    g_return_if_fail (LRG_IS_BLOOM (self));
+
+    streaks = CLAMP (streaks, 0.0f, 10.0f);
+    if (self->streaks == streaks)
+        return;
+    self->streaks = streaks;
+    g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_STREAKS]);
 }

@@ -579,6 +579,7 @@
 #include "world3d/components/lrg-destructible-mesh-component.h"
 #include "world3d/components/lrg-deformable-component.h"
 #include "world3d/components/lrg-sculpt-component.h"
+#include "world3d/components/lrg-lamp-component.h"
 #include "world3d/components/lrg-destructible-terrain-component.h"
 
 /* Destructible environments (0.16) */
@@ -1088,6 +1089,7 @@
 #include "weather/lrg-cloud-layer.h"
 #include "weather/lrg-snow-cover.h"
 #include "weather/lrg-weather-field.h"
+#include "weather/lrg-wet-weather.h"
 #include "weather/lrg-ground-overlay.h"
 
 /* Lighting module (Phase 4) */

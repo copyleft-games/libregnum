@@ -27,6 +27,7 @@
 #include "../world3d/lrg-render-quality-private.h"
 #include "../core/lrg-asset-manager.h"
 #include "../core/lrg-math3d.h"
+#include "../core/lrg-object-yaml-private.h"
 #include "../graphics/lrg-light-set-private.h"
 #include "graphics/lrg-glsl-private.h"
 #include "../graphics/lrg-gpu-thread-private.h"
@@ -104,6 +105,7 @@ struct _LrgEnvironment
 	gfloat       vol_intensity;
 	gchar       *post_stack;
 	LrgRenderQuality *quality;   /* how good its frames look (ref), or NULL */
+	LrgWetWeather    *wet;       /* rain and what it leaves (ref), or NULL */
 
 	/* probes */
 	GPtrArray   *probes;	/* LrgReflectionProbe* (owned) */
@@ -336,6 +338,7 @@ lrg_environment_finalize (GObject *object)
 	g_clear_pointer (&self->sky_path, g_free);
 	g_clear_pointer (&self->post_stack, g_free);
 	g_clear_object (&self->quality);
+	g_clear_object (&self->wet);
 	g_clear_pointer (&self->probes, g_ptr_array_unref);
 	g_clear_pointer (&self->extras, g_ptr_array_unref);
 
@@ -408,6 +411,7 @@ set_defaults (LrgEnvironment *self)
 	self->vol_intensity = 1.0f;
 	g_clear_pointer (&self->post_stack, g_free);
 	g_clear_object (&self->quality);
+	g_clear_object (&self->wet);
 	self->dirty = TRUE;
 }
 
@@ -1157,6 +1161,25 @@ lrg_environment_get_render_quality (LrgEnvironment *self)
 	g_return_val_if_fail (LRG_IS_ENVIRONMENT (self), NULL);
 
 	return self->quality;
+}
+
+void
+lrg_environment_set_wet_weather (LrgEnvironment *self,
+                                 LrgWetWeather  *weather)
+{
+	g_return_if_fail (LRG_IS_ENVIRONMENT (self));
+	g_return_if_fail (weather == NULL || LRG_IS_WET_WEATHER (weather));
+
+	if (g_set_object (&self->wet, weather))
+		emit_changed (self, FALSE);
+}
+
+LrgWetWeather *
+lrg_environment_get_wet_weather (LrgEnvironment *self)
+{
+	g_return_val_if_fail (LRG_IS_ENVIRONMENT (self), NULL);
+
+	return self->wet;
 }
 
 static guint8
@@ -3020,7 +3043,8 @@ lrg_environment_bind_private (LrgEnvironment *env,
  * YAML
  * ========================================================================== */
 
-static const gchar *top_keys[] = { "sky", "ibl", "ambient", "fog", "volumetric", "post_stack", "render_quality", NULL };
+static const gchar *top_keys[] = { "sky", "ibl", "ambient", "fog", "volumetric", "post_stack", "render_quality",
+                                  "wet_weather", NULL };
 static const gchar *sky_keys[] = { "source", "color", "zenith", "horizon", "ground", "path",
                                    "faces", "exposure", "rotation", NULL };
 static const gchar *ibl_keys[] = { "enabled", "diffuse_intensity", "specular_intensity",
@@ -3377,6 +3401,20 @@ lrg_environment_from_yaml_private (LrgEnvironment  *self,
 		}
 	}
 
+	if (yaml_mapping_has_member (map, "wet_weather"))
+	{
+		g_autoptr(YamlGenerator) gen = yaml_generator_new ();
+		g_autofree gchar        *text = NULL;
+		g_autoptr(LrgWetWeather) wet = lrg_wet_weather_new ();
+
+		yaml_generator_set_root (gen, yaml_mapping_get_member (map, "wet_weather"));
+		text = yaml_generator_to_data (gen, NULL, NULL);
+		if (!_lrg_object_yaml_read (G_OBJECT (wet), text != NULL ? text : "", -1, "wet_weather", NULL,
+		                            LRG_ENVIRONMENT_ERROR, LRG_ENVIRONMENT_ERROR_PARSE, error))
+			return FALSE;
+		self->wet = (LrgWetWeather *) g_steal_pointer (&wet);
+	}
+
 	emit_changed (self, TRUE);
 	return TRUE;
 }
@@ -3468,6 +3506,12 @@ lrg_environment_to_yaml_private (LrgEnvironment *self)
 		g_autoptr(YamlNode) node = _lrg_render_quality_to_node (self->quality);
 
 		yaml_mapping_set_member (map, "render_quality", node);
+	}
+	if (self->wet != NULL)
+	{
+		g_autoptr(YamlNode) node = _lrg_object_yaml_write (G_OBJECT (self->wet), NULL);
+
+		yaml_mapping_set_member (map, "wet_weather", node);
 	}
 	write_extras (self, NULL, map);
 	return map;

@@ -32,6 +32,7 @@ struct _LrgLightComponent
 	gfloat          shadow_bias;   /* world units, 0: the shadow renderer's */
 	guint32         layer_mask;
 	LrgLightMode    bake_mode;     /* 0.9.0 M3 */
+	LrgLightBeam    beam;          /* 0.34 */
 
 	LrgWorld3D     *world;         /* weak: the world the light is registered with */
 };
@@ -53,6 +54,7 @@ enum
 	PROP_LAYER_MASK,
 	PROP_SHADOW_BIAS,
 	PROP_BAKE_MODE,
+	PROP_BEAM,
 	N_PROPS
 };
 
@@ -157,6 +159,7 @@ lrg_light_component_get_property (GObject    *object,
 	case PROP_LAYER_MASK:   g_value_set_uint (value, (guint) self->layer_mask); break;
 	case PROP_SHADOW_BIAS:  g_value_set_float (value, self->shadow_bias); break;
 	case PROP_BAKE_MODE:    g_value_set_enum (value, (gint) self->bake_mode); break;
+	case PROP_BEAM:         g_value_set_enum (value, (gint) self->beam); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -214,6 +217,13 @@ lrg_light_component_set_property (GObject      *object,
 		break;
 	case PROP_BAKE_MODE:
 		lrg_light_component_set_bake_mode (self, (LrgLightMode) g_value_get_enum (value));
+		break;
+	case PROP_BEAM:
+		if ((gint) self->beam != g_value_get_enum (value))
+		{
+			self->beam = (LrgLightBeam) g_value_get_enum (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -340,6 +350,17 @@ lrg_light_component_class_init (LrgLightComponentClass *klass)
 	properties[PROP_BAKE_MODE] =
 		g_param_spec_enum ("bake-mode", NULL, "Bake mode", LRG_TYPE_LIGHT_MODE,
 		                   LRG_LIGHT_MODE_REALTIME, rw);
+
+	/**
+	 * LrgLightComponent:beam:
+	 *
+	 * How the light of a spot spreads in its cone: round, or like the low or
+	 * the high beam of a headlight.  Node parameter `beam`.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_BEAM] =
+		g_param_spec_enum ("beam", NULL, "Beam of a spot", LRG_TYPE_LIGHT_BEAM, LRG_LIGHT_BEAM_ROUND, rw);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }

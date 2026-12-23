@@ -12,3 +12,4 @@ roughness: 0.38
 subsurface: 0.6
 subsurface_color: [1.0, 0.86, 0.72]
 subsurface_radius: 0.03
+porosity: 0.25

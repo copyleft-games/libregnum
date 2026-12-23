@@ -186,6 +186,17 @@ G_GNUC_INTERNAL
 void _lrg_realtime_keep_solid (LrgRealtime *self,
                                guint        fbo);
 
+/* Copies the pixels @rect (left, bottom, right, top; NULL: none) of the scene
+ * in @fbo to where glass finds what is behind it, with mipmaps when it is
+ * @blurred.  Returns the texture and in @levels its coarsest useful mip level.
+ * Leaves the framebuffers unbound. */
+G_GNUC_INTERNAL
+guint _lrg_realtime_glass_behind (LrgRealtime *self,
+                                  guint        fbo,
+                                  const gint  *rect,
+                                  gboolean     blurred,
+                                  gint        *levels);
+
 /* From the finished scene to the picture before the game's own chain:
  * returns its texture (out_width x out_height, or the scene's own). */
 G_GNUC_INTERNAL

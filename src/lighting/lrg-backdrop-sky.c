@@ -449,7 +449,7 @@ _lrg_bd_sky_radiance (const LrgBdSky *sky,
 	c = _lrg_bd_sky_air (sky, dir);
 	if (sky->night > 0.0f && dir.y > 0.0f)
 	{
-		gfloat s = star (sky, dir, pixel) * sky->night * bd_smooth (0.0f, 0.2f, dir.y);
+		gfloat s = star (sky, dir, pixel) * sky->stars * sky->night * bd_smooth (0.0f, 0.2f, dir.y);
 
 		c = bd_add (c, bd_vec (s, s, s));
 	}

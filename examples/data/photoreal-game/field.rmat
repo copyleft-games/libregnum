@@ -9,3 +9,4 @@ name: field
 base_color: [1.0, 1.0, 1.0, 1.0]
 metallic: 0.0
 roughness: 0.95
+porosity: 0.6

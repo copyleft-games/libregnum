@@ -56,9 +56,31 @@ nodes:
 | =type= | string | Yes | Always ="level"= |
 | =name= | string | No | Level display name |
 | =default_view= | string | Yes | ="3d"= or ="2d"= (controls IDE viewport hint) |
+| =base= | string | No | Another level this one is laid over (0.34, see [[#base][Levels based on another]]) |
 | =nodes= | sequence | Yes | Root-level node sequence (children of the implicit root) |
 | =timelines= | sequence | No | Keyframed animation clips (see [[#timelines][Timelines]]); omitted when the level has none |
 | =environment= | mapping | No | Sky, image-based lighting, ambient, fog, volumetric fog and post stack of the level (0.9.0, see [[#environment][Environment]]); omitted when the level has none |
+
+** Levels based on another
+:PROPERTIES:
+:CUSTOM_ID: base
+:END:
+A level with =base:= starts as the level it names (a path relative to it) and says only what is different: the same street at night, in snow, or without the market.
+
+#+begin_src yaml
+type: level
+base: street.rlevel
+environment:
+  sky: {path: night.backdrop.yaml}          # the rest of the environment stays
+nodes:
+  - name: Lamp                              # changes the node of that name, or guid
+    visual: {params: {intensity: 3.0}}
+  - {name: Market, remove: true}
+  - name: Moon                              # not in the base: new
+    visual: {kind: light, params: {light_type: directional, intensity: 0.1}}
+#+end_src
+
+Mappings go together member by member, =nodes= and =children= node by node; any other list is replaced as a whole. A base may have a base. References resolve against the level that is loaded, so keep them in one folder. Only a level loaded from a file can have one; =lrg_level_serializer_load_from_data()= refuses it. The editor saves such a level complete, without its =base:=.
 
 ** Node Fields
 :PROPERTIES:

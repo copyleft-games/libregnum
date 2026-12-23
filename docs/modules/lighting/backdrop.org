@@ -135,6 +135,7 @@ With =auto-exposure= (the default) dim hours are brightened most of the way, so 
 | =lrg_backdrop_get_sun_heading()=, =lrg_backdrop_set_sun_heading()= | turn of the sun's path |
 | =lrg_backdrop_get_cloud_cover()=, =lrg_backdrop_set_cloud_cover()= | 0 .. 1, or =LRG_BACKDROP_AUTO= |
 | =lrg_backdrop_get_haze()=, =lrg_backdrop_set_haze()= | 0 clear .. 1 fog (0.3) |
+| property =stars= | how bright the stars are when the sun is down; 0 for none (1, since 0.34) |
 | =lrg_backdrop_get_exposure()=, =lrg_backdrop_set_exposure()= | stops |
 | =lrg_backdrop_get_auto_exposure()=, =lrg_backdrop_set_auto_exposure()= | see above |
 | =lrg_backdrop_get_include_sun()=, =lrg_backdrop_set_include_sun()= | see above |

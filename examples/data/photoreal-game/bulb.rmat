@@ -11,3 +11,4 @@ metallic: 0.0
 roughness: 0.3
 emission_color: [1.0, 0.72, 0.38]
 emission_strength: 2.2
+porosity: 0.0

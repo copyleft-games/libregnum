@@ -172,6 +172,7 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-deformable-mesh.h \
 	src/world3d/components/lrg-deformable-component.h \
 	src/world3d/components/lrg-sculpt-component.h \
+	src/world3d/components/lrg-lamp-component.h \
 	src/world3d/components/lrg-destructible-terrain-component.h \
 	src/world3d/components/lrg-destructible-mesh-component.h \
 	src/ecs/lrg-component.h \
@@ -796,6 +797,7 @@ PUBLIC_HEADERS := \
 	src/weather/lrg-cloud-layer.h \
 	src/weather/lrg-snow-cover.h \
 	src/weather/lrg-weather-field.h \
+	src/weather/lrg-wet-weather.h \
 	src/weather/lrg-ground-overlay.h \
 	src/lighting/lrg-shadow-caster.h \
 	src/lighting/lrg-light2d.h \
@@ -1167,6 +1169,7 @@ SOURCES := \
 	src/destruction/lrg-deformable-mesh.c \
 	src/world3d/components/lrg-deformable-component.c \
 	src/world3d/components/lrg-sculpt-component.c \
+	src/world3d/components/lrg-lamp-component.c \
 	src/world3d/components/lrg-sculpt-parts.c \
 	src/world3d/components/lrg-destructible-terrain-component.c \
 	src/world3d/components/lrg-destructible-mesh-component.c \
@@ -1822,6 +1825,8 @@ SOURCES := \
 	src/weather/lrg-cloud-layer.c \
 	src/weather/lrg-snow-cover.c \
 	src/weather/lrg-weather-field.c \
+	src/weather/lrg-wet-weather.c \
+	src/weather/lrg-wet-weather-draw.c \
 	src/weather/lrg-ground-overlay.c \
 	src/lighting/lrg-shadow-caster.c \
 	src/lighting/lrg-light2d.c \

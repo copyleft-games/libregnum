@@ -31,6 +31,7 @@ Every 3D frame in libregnum, a game's and the editor viewport's, is drawn by one
    ├─ decals       world decal components -> decal set -> select around the eye -> hook
    ├─ SHADOW       cascades of the sun, cube faces of shadowed points, spot maps:
    │               SHADOW_CASTER replayed with the caster shader
+   ├─ WEATHER      what stands under a roof, rings on puddles   (wet weather)
    ├─ PREPASS      OPAQUE + CUTOUT into depth + view normals    (SSAO, volumetric or a quality)
    ├─ VELOCITY     where every pixel was a frame ago            (quality or shutter)
    ├─ SCREEN       occlusion, bounced light, contact shadows    (quality)
@@ -42,7 +43,8 @@ Every 3D frame in libregnum, a game's and the editor viewport's, is drawn by one
    │               draw layer, probe pick per item
    ├─ CUTOUT       alpha tested at 0.5 (or the material's cutoff)
    ├─ VOLUMETRIC   ray march of the prepass depth, composited   (environment volumetric)
-   ├─ TRANSPARENT  back to front, depth writes off
+   ├─ TRANSPARENT  back to front, depth writes off; glass over copies of what is behind it
+   ├─ WEATHER      falling drops and splashes                    (wet weather)
    ├─ draw-overlay signal (editor icons), debug draw, labels
    ├─ TEMPORAL     average with the frames before, upscaling     (quality)
    ├─ LENS         depth of field, motion blur, exposure, bloom, tone map (quality or camera)

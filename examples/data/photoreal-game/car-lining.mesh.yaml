@@ -1,0 +1,11 @@
+# car-lining.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Seen through glass.
+shape: car-lining.shape.yaml
+cell-size: 0.02
+sharp: true
+simplify: 0.001
+crease: 40

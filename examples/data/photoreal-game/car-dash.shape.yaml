@@ -1,0 +1,36 @@
+# car-dash.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Dashboard with two dials, gear lever, pedals, mirror and its stem.
+version: 1
+shape:
+  type: union
+  color: [0.055, 0.055, 0.06]
+  children:
+    - type: subtract
+      smooth: 0.01
+      children:
+        - type: union
+          smooth: 0.05
+          children:
+            - {type: box, name: top, size: [0.44, 0.10, 1.34], round: 0.04, location: [0.655, 0.905, 0], rotation: [0, 0, -0.05]}
+            - {type: box, name: face, size: [0.16, 0.22, 1.32], round: 0.04, location: [0.56, 0.80, 0], rotation: [0, 0, 0.12]}
+            - {type: box, name: hood over the dials, size: [0.22, 0.09, 0.40], round: 0.04, location: [0.53, 0.95, -0.34]}
+        - {type: cylinder, name: speed, radius: 0.058, height: 0.1, location: [0.45, 0.90, -0.41], rotation: [0, 0, 1.45]}
+        - {type: cylinder, name: revolutions, radius: 0.058, height: 0.1, location: [0.45, 0.90, -0.27], rotation: [0, 0, 1.45]}
+        - {type: box, name: glove box, size: [0.06, 0.012, 0.44], location: [0.47, 0.86, 0.36]}
+    - {type: cylinder, radius: 0.054, height: 0.012, location: [0.485, 0.905, -0.41], rotation: [0, 0, 1.45], color: [0.86, 0.84, 0.76]}
+    - {type: cylinder, radius: 0.054, height: 0.012, location: [0.485, 0.905, -0.27], rotation: [0, 0, 1.45], color: [0.86, 0.84, 0.76]}
+    - {type: capsule, from: [0.474, 0.905, -0.41], to: [0.470, 0.935, -0.435], radius: 0.004, color: [0.6, 0.05, 0.03]}
+    - {type: capsule, from: [0.474, 0.905, -0.27], to: [0.474, 0.890, -0.310], radius: 0.004, color: [0.6, 0.05, 0.03]}
+    - {type: box, name: strip, size: [0.02, 0.012, 1.20], round: 0.004, location: [0.462, 0.785, 0], color: [0.75, 0.75, 0.76]}
+    - {type: box, name: cowl, size: [0.12, 0.10, 1.34], round: 0.03, location: [0.700, 0.940, 0]}
+    - {type: box, name: tunnel, size: [1.0, 0.16, 0.16], round: 0.05, location: [0.10, 0.42, 0]}
+    - {type: capsule, name: gear lever, from: [0.24, 0.48, 0], to: [0.20, 0.68, -0.01], radius: 0.009, color: [0.7, 0.7, 0.72]}
+    - {type: sphere, name: knob, radius: 0.026, location: [0.20, 0.69, -0.01]}
+    - {type: box, name: brake, size: [0.02, 0.07, 0.07], round: 0.006, location: [0.74, 0.50, -0.38], rotation: [0, 0, 0.5]}
+    - {type: box, name: accelerator, size: [0.02, 0.11, 0.045], round: 0.006, location: [0.76, 0.48, -0.24], rotation: [0, 0, 0.5]}
+    - {type: capsule, name: stem of the mirror, from: [0.295, 1.475, 0], to: [0.27, 1.41, 0], radius: 0.007}
+    - {type: box, name: mirror, size: [0.022, 0.062, 0.22], round: 0.01, location: [0.27, 1.40, 0], rotation: [0, 0.18, -0.12]}
