@@ -16,6 +16,7 @@
 #include <string.h>
 #include "../scene/lrg-mesh-data.h"
 #include "../scene/lrg-mesh-surface.h"
+#include "../core/lrg-asset-cache.h"
 #include "../shading/lrg-procedural-texture.h"
 #include "../graphics/lrg-hash-noise-private.h"
 #include "lrg-groom-shape.h"
@@ -627,6 +628,33 @@ void _lrg_groom_coat_layer_free (GroomCoatLayer *layer);
 
 LrgGroomCoat * _lrg_groom_coat_new (const LrgMeshData *skin,
                                     GPtrArray         *layers);
+
+/* The coat the groom file at @path grows on @skin, from the asset cache when
+ * it grew there before.  Any thread may call this. */
+LrgGroomCoat * _lrg_groom_grow_file (const gchar       *path,
+                                     const LrgMeshData *skin,
+                                     GError           **error);
+
+/* What one layer of such a coat looks like in one detail, from the asset
+ * cache when it is there: the mesh, and for cards the picture on them
+ * (nullable). */
+LrgMeshData * _lrg_groom_coat_prepare_layer (LrgGroomCoat    *coat,
+                                             guint            layer,
+                                             LrgGroomDetail   detail,
+                                             GrlImage       **out_cards);
+
+/* A name nothing that looks different has, or NULL for a coat that is not
+ * from a file or was changed since. */
+gchar * _lrg_groom_coat_get_layer_name (LrgGroomCoat   *coat,
+                                        guint           layer,
+                                        LrgGroomDetail  detail);
+
+/* lrg_groom_coat_create_material() with the picture for the cards
+ * (nullable). */
+LrgMaterial * _lrg_groom_coat_make_material (LrgGroomCoat   *coat,
+                                             guint           layer,
+                                             LrgGroomDetail  detail,
+                                             GrlImage       *cards);
 
 /* Grows one layer (placement, guides, children, styling, or feathers). */
 GroomCoatLayer * _lrg_groom_grow_layer (LrgGroomLayer   *layer,

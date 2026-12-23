@@ -193,4 +193,9 @@ LrgBdVec     _lrg_bd_studio_sample (LrgBdVec dir,
                                     guint32  seed,
                                     gfloat   pixel);
 
+/* The picture a `.backdrop.yaml` stands for, from the asset cache when it was
+ * painted before.  Any thread may call this. */
+LrgHdrImage * _lrg_backdrop_load_image (const gchar  *path,
+                                        GError      **error);
+
 G_END_DECLS

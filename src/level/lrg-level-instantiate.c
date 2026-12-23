@@ -36,6 +36,8 @@
 #include "../world3d/components/lrg-lod-component.h"
 #include "../lighting/lrg-environment.h"
 #include "../lighting/lrg-backdrop.h"
+#include "../core/lrg-asset-cache.h"
+#include "lrg-level-prepare-private.h"
 #include "../groom/lrg-groom-component.h"
 #include "../modelling/lrg-mesh-recipe.h"
 #include "../world3d/components/lrg-sculpt-component.h"
@@ -2157,24 +2159,26 @@ lrg_level_instantiate_3d (LrgLevel    *level,
 	return lrg_level_instantiate_3d_with_base_dir (level, world, engine, NULL, error);
 }
 
-gboolean
-lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
-                                        LrgWorld3D   *world,
-                                        LrgEngine    *engine,
-                                        const gchar  *base_dir,
-                                        GError      **error)
+static gboolean
+instantiate_level (LrgLevel              *level,
+                   LrgWorld3D            *world,
+                   LrgEngine             *engine,
+                   const gchar           *base_dir,
+                   LrgLevelProgressFunc   func,
+                   gpointer               user_data,
+                   GError               **error)
 {
+	LrgAssetCache *cache = lrg_asset_cache_get_default ();
 	Instantiate3D  ctx;
 	LrgEntity3D   *world_root;
-
-	g_return_val_if_fail (LRG_IS_LEVEL (level), FALSE);
-	g_return_val_if_fail (LRG_IS_WORLD3D (world), FALSE);
-	g_return_val_if_fail (engine == NULL || LRG_IS_ENGINE (engine), FALSE);
-	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 
 	instantiate_3d_init (&ctx, world, engine);
 	ctx.base_dir = base_dir;
 	world_root = lrg_world3d_get_root (world);
+
+	/* what takes time, on all processors; the nodes then find it made */
+	lrg_asset_cache_hold (cache);
+	_lrg_level_prepare (level, ctx.assets, base_dir, resolve_asset_ref, func, user_data);
 
 	/* probe-volume nodes stand in for baked grids until the first bake */
 	{
@@ -2200,6 +2204,7 @@ lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
 
 	/* navigation last: a bake on load needs the geometry */
 	apply_level_navigation (&ctx, level);
+	lrg_asset_cache_release (cache);
 
 	/* a named mixer replaces the manager's; a missing name does not */
 	if (!apply_level_mixer (&ctx, level, error))
@@ -2210,6 +2215,21 @@ lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
 
 	g_hash_table_unref (ctx.used_guids);
 	return TRUE;
+}
+
+gboolean
+lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
+                                        LrgWorld3D   *world,
+                                        LrgEngine    *engine,
+                                        const gchar  *base_dir,
+                                        GError      **error)
+{
+	g_return_val_if_fail (LRG_IS_LEVEL (level), FALSE);
+	g_return_val_if_fail (LRG_IS_WORLD3D (world), FALSE);
+	g_return_val_if_fail (engine == NULL || LRG_IS_ENGINE (engine), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	return instantiate_level (level, world, engine, base_dir, NULL, NULL, error);
 }
 
 /*
@@ -2257,6 +2277,16 @@ lrg_level_load_world3d (const gchar  *path,
                         LrgWorld3D   *world,
                         GError      **error)
 {
+	return lrg_level_load_world3d_with_progress (path, world, NULL, NULL, error);
+}
+
+LrgLevel *
+lrg_level_load_world3d_with_progress (const gchar           *path,
+                                      LrgWorld3D            *world,
+                                      LrgLevelProgressFunc   func,
+                                      gpointer               user_data,
+                                      GError               **error)
+{
 	g_autoptr(LrgLevelSerializer) serializer = NULL;
 	g_autoptr(LrgLevel)           level = NULL;
 	g_autofree gchar             *dir = NULL;
@@ -2270,7 +2300,7 @@ lrg_level_load_world3d (const gchar  *path,
 	if (level == NULL)
 		return NULL;
 	dir = g_path_get_dirname (path);
-	if (!lrg_level_instantiate_3d_with_base_dir (level, world, NULL, dir, error))
+	if (!instantiate_level (level, world, NULL, dir, func, user_data, error))
 		return NULL;
 	return g_steal_pointer (&level);
 }

@@ -22,7 +22,7 @@
 #include <rlgl.h>
 
 #include "lrg-environment.h"
-#include "lrg-backdrop.h"
+#include "lrg-backdrop-private.h"
 #include "lrg-environment-glsl-private.h"
 #include "../world3d/lrg-render-quality-private.h"
 #include "../core/lrg-asset-manager.h"
@@ -725,15 +725,7 @@ load_sky_image (const gchar  *path,
 	gsize        i;
 
 	if (g_str_has_suffix (path, ".backdrop.yaml"))
-	{
-		g_autoptr(LrgBackdrop) backdrop = lrg_backdrop_new_from_file (path, error);
-		guint                  width = 0;
-
-		if (backdrop == NULL)
-			return NULL;
-		g_object_get (backdrop, "image-width", &width, NULL);
-		return lrg_backdrop_render (backdrop, width);
-	}
+		return _lrg_backdrop_load_image (path, error);
 	if (g_str_has_suffix (path, ".hdr") || g_str_has_suffix (path, ".HDR"))
 	{
 		g_autoptr(GError) hdr_error = NULL;

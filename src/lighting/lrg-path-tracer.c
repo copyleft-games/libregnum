@@ -551,6 +551,7 @@ _lrg_pt_mesh_unref (PtMesh *m)
 	g_free (m->nrm_end);
 	g_free (m->way);
 	g_free (m->way_order);
+	g_mutex_clear (&m->building);
 	g_free (m);
 }
 
@@ -571,6 +572,7 @@ pt_mesh_new (const LrgMeshData *mesh)
 	}
 	m = g_new0 (PtMesh, 1);
 	m->ref_count = 1;
+	g_mutex_init (&m->building);
 	m->data = lrg_mesh_data_copy (mesh);
 	if (!lrg_mesh_data_has_attribute (m->data, LRG_MESH_ATTRIBUTE_NORMAL) && lrg_mesh_data_get_smooth (m->data))
 		lrg_mesh_data_compute_normals (m->data, 180.0f);
@@ -3628,18 +3630,36 @@ build_mesh (guint    index,
 	gsize   n_floats = 0;
 	gsize   n_indices = 0;
 
+	/* lrg_path_tracer_prepare_world() may be at it */
+	g_mutex_lock (&m->building);
 	if (m->pos_end != NULL)
 	{
 		if (m->way == NULL)
 			_lrg_pt_mesh_build_way (m);
+		g_mutex_unlock (&m->building);
 		return;
 	}
 	if (m->bvh != NULL)
+	{
+		g_mutex_unlock (&m->building);
 		return;
+	}
 	(void)lrg_mesh_data_get_positions (m->data, &n_floats);
 	(void)lrg_mesh_data_get_indices (m->data, &n_indices);
 	m->bvh = lrg_bake_bvh_new ();
 	(void)lrg_bake_bvh_build (m->bvh, m->pos, n_floats, m->idx, n_indices);
+	g_mutex_unlock (&m->building);
+}
+
+/* The search trees of the meshes of a world, while the game goes on. */
+static gpointer
+build_ahead (gpointer data)
+{
+	GPtrArray *meshes = data;
+
+	_lrg_pt_parallel (meshes->len, MAX ((guint)g_get_num_processors () / 2u, 1u), build_mesh, meshes);
+	g_ptr_array_unref (meshes);
+	return NULL;
 }
 
 /* The whole render; on failure what was drawn so far is still there. */
@@ -3878,6 +3898,7 @@ lrg_path_tracer_prepare_world (LrgPathTracer *self,
                                LrgWorld3D    *world)
 {
 	g_autoptr(GPtrArray) meshes = NULL;
+	GThread             *thread;
 	GHashTableIter       iter;
 	gpointer             named;
 	gboolean             had_view;
@@ -3893,11 +3914,17 @@ lrg_path_tracer_prepare_world (LrgPathTracer *self,
 	(void)lrg_path_tracer_add_world (self, world);
 	/* textures of materials are read when a scene is frozen */
 	scene_free (scene_freeze (self));
-	meshes = g_ptr_array_new ();
+	meshes = g_ptr_array_new_with_free_func ((GDestroyNotify)_lrg_pt_mesh_unref);
 	g_hash_table_iter_init (&iter, self->named);
 	while (g_hash_table_iter_next (&iter, NULL, &named))
-		g_ptr_array_add (meshes, ((NamedMesh *)named)->mesh);
-	_lrg_pt_parallel (meshes->len, MAX ((guint)g_get_num_processors (), 1u), build_mesh, meshes);
+		g_ptr_array_add (meshes, _lrg_pt_mesh_ref (((NamedMesh *)named)->mesh));
+	/* grass and leaves take seconds: a picture that comes first waits for
+	 * what it needs */
+	thread = g_thread_try_new ("lrg-path-trees", build_ahead, g_ptr_array_ref (meshes), NULL);
+	if (thread != NULL)
+		g_thread_unref (thread);
+	else
+		build_ahead (g_ptr_array_ref (meshes));
 	lrg_path_tracer_clear (self);
 	/* the camera of the world was only borrowed */
 	self->has_view = had_view;

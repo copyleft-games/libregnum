@@ -76,6 +76,7 @@
 #include "core/lrg-args-file.h"
 #include "core/lrg-prewarmable.h"
 #include "core/lrg-prewarm.h"
+#include "core/lrg-asset-cache.h"
 #include "core/lrg-timer-manager.h"
 
 /* Graphics module */

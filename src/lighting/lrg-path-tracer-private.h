@@ -184,6 +184,7 @@ typedef struct
 	gfloat        *nrm_end;   /* nullable */
 	BvhNode       *way;
 	guint         *way_order;
+	GMutex         building;   /* of the search tree */
 } PtMesh;
 
 G_GNUC_INTERNAL PtMesh * _lrg_pt_mesh_ref   (PtMesh *m);

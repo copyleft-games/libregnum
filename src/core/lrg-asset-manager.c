@@ -13,6 +13,7 @@
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_CORE
 
 #include "lrg-asset-manager.h"
+#include "lrg-asset-cache-private.h"
 #include "../modelling/lrg-mesh-recipe.h"
 #include "../shading/lrg-procedural-texture.h"
 #include "lrg-asset-meta.h"
@@ -2398,48 +2399,63 @@ lrg_asset_manager_load_model_animations (LrgAssetManager  *self,
     return clips;
 }
 
+/* goes up when a procedural texture bakes to other maps than before */
+#define TEXTURE_VERSION (1)
+
 /*
- * bake_texture_material:
+ * _lrg_bake_texture_material:
  *
  * A procedural texture as a material: its maps are baked once into the
- * user's cache, in a folder named after the contents of the file, and used
- * from there afterwards.
+ * asset cache, in a folder named after what the file and the files it names
+ * contain, and used from there afterwards.  Any thread may do it ahead.
  *
  * Returns: (transfer full) (nullable): the .rmat file made
  */
-static gchar *
-bake_texture_material (const gchar  *path,
-                       GError      **error)
+gchar *
+_lrg_bake_texture_material (const gchar  *path,
+                            GError      **error)
 {
+    LrgAssetCache                  *cache = lrg_asset_cache_get_default ();
+    g_autoptr(LrgAssetKey)          key = lrg_asset_key_new ("texture", TEXTURE_VERSION);
     g_autoptr(LrgProceduralTexture) texture = NULL;
     g_autoptr(LrgMaterial)          material = NULL;
-    g_autofree gchar               *contents = NULL;
-    g_autofree gchar               *sum = NULL;
     g_autofree gchar               *folder = NULL;
+    g_autofree gchar               *made = NULL;
     g_autofree gchar               *file = NULL;
-    gsize                           length = 0;
+    guint                           i;
 
-    if (!g_file_get_contents (path, &contents, &length, error))
-        return NULL;
-    sum = g_compute_checksum_for_data (G_CHECKSUM_SHA256, (const guchar *) contents, length);
-    folder = g_build_filename (g_get_user_cache_dir (), "libregnum", "procedural", LRG_VERSION_STRING, sum, NULL);
-    file = g_build_filename (folder, "material.rmat", NULL);
-    if (g_file_test (file, G_FILE_TEST_IS_REGULAR))
-        return g_steal_pointer (&file);
-    if (g_mkdir_with_parents (folder, 0755) != 0)
+    if (!lrg_asset_key_add_file (key, path))
     {
-        g_set_error (error, LRG_ASSET_MANAGER_ERROR, LRG_ASSET_MANAGER_ERROR_LOAD_FAILED,
-                     "Cannot make the folder %s", folder);
+        g_set_error (error, LRG_ASSET_MANAGER_ERROR, LRG_ASSET_MANAGER_ERROR_NOT_FOUND,
+                     "Cannot read %s", path);
         return NULL;
     }
+    made = lrg_asset_cache_find_folder (cache, key);
+    if (made != NULL)
+        return g_build_filename (made, "material.rmat", NULL);
     texture = lrg_procedural_texture_new_from_file (path, error);
     if (texture == NULL)
         return NULL;
-    material = lrg_procedural_texture_save_material (texture, folder, 1024, 1024, error);
-    /* the material last: without it the folder does not count */
-    if (material == NULL || !lrg_material_save_to_file (material, file, error))
+    folder = lrg_asset_cache_begin_folder (cache, key, error);
+    if (folder == NULL)
         return NULL;
-    return g_steal_pointer (&file);
+    material = lrg_procedural_texture_save_material (texture, folder, 1024, 1024, error);
+    if (material == NULL)
+        return NULL;
+    /* its maps are beside it, wherever the folder goes */
+    for (i = LRG_MATERIAL_SLOT_ALBEDO; i < LRG_MATERIAL_N_SLOTS; i++)
+    {
+        const gchar      *map = lrg_material_get_texture_ref (material, (LrgMaterialSlot) i);
+        g_autofree gchar *name = map != NULL ? g_path_get_basename (map) : NULL;
+
+        if (name != NULL)
+            lrg_material_set_texture_ref (material, (LrgMaterialSlot) i, name);
+    }
+    file = g_build_filename (folder, "material.rmat", NULL);
+    if (!lrg_material_save_to_file (material, file, error))
+        return NULL;
+    made = lrg_asset_cache_finish_folder (cache, key, folder);
+    return g_build_filename (made, "material.rmat", NULL);
 }
 
 /*
@@ -2480,9 +2496,25 @@ lrg_asset_manager_load_material (LrgAssetManager  *self,
 
     if (g_str_has_suffix (key, ".texture.yaml"))
     {
-        g_autofree gchar *made = bake_texture_material (key, error);
+        g_autofree gchar *made = _lrg_bake_texture_material (key, error);
 
         material = made != NULL ? lrg_material_new_from_file (made, self, error) : NULL;
+        if (material != NULL && IsWindowReady ())
+        {
+            guint i;
+
+            /* the ground runs to the horizon: without smaller copies its
+             * stones glitter there */
+            for (i = LRG_MATERIAL_SLOT_ALBEDO; i < LRG_MATERIAL_N_SLOTS; i++)
+            {
+                GrlTexture *map = lrg_material_get_texture (material, (LrgMaterialSlot) i);
+
+                if (map == NULL)
+                    continue;
+                grl_texture_gen_mipmaps (map);
+                grl_texture_set_filter (map, GRL_TEXTURE_FILTER_ANISOTROPIC_8X);
+            }
+        }
     }
     else
         material = lrg_material_new_from_file (key, self, error);

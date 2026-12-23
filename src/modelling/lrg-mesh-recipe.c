@@ -16,10 +16,15 @@
 #include "lrg-mesh-sculpt.h"
 #include "lrg-sdf-mesher.h"
 #include "lrg-sdf-shape.h"
+#include "../core/lrg-asset-cache-private.h"
 #include "../core/lrg-data-loader.h"
 #include "../core/lrg-object-yaml-private.h"
 #include "../graphics/lrg-mesh-simplify.h"
+#include "../scene/lrg-mesh-data-bytes-private.h"
 #include "../shading/lrg-procedural-texture.h"
+
+/* goes up when a recipe or a shape makes another mesh than before */
+#define MESH_VERSION (1)
 
 /* cells along the longest side when nothing is said */
 #define CELLS (96)
@@ -734,9 +739,12 @@ LrgMeshData *
 lrg_mesh_recipe_load_mesh (const gchar  *path,
                            GError      **error)
 {
-	g_autoptr(GPtrArray)  sources = NULL;
-	LrgMeshData          *mesh;
-	gfloat                quality;
+	g_autoptr(GPtrArray)   sources = NULL;
+	g_autoptr(LrgAssetKey) key = NULL;
+	g_autoptr(GBytes)      bytes = NULL;
+	LrgMeshData           *mesh;
+	gfloat                 quality;
+	gboolean               known;
 
 	g_return_val_if_fail (path != NULL, NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
@@ -749,7 +757,34 @@ lrg_mesh_recipe_load_mesh (const gchar  *path,
 	if (mesh != NULL)
 		return mesh;
 	sources = g_ptr_array_new_with_free_func (source_free);
-	mesh = load_mesh (path, 0, sources, error);
+	/* or at an earlier start: @key is taken before anything is read */
+	key = lrg_asset_key_new ("mesh", MESH_VERSION);
+	lrg_asset_key_add_number (key, quality);
+	/* the ending says what is done with the file */
+	lrg_asset_key_add_string (key, ends_with (path, ".mesh.yaml") ? "recipe" : "shape");
+	known = lrg_asset_key_add_file (key, path);
+	if (known)
+		bytes = lrg_asset_cache_load (lrg_asset_cache_get_default (), key);
+	if (bytes != NULL)
+		mesh = lrg_mesh_data_new_from_bytes (bytes, NULL);
+	if (mesh != NULL)
+	{
+		GPtrArray *files = _lrg_asset_key_get_files (key);
+		guint      i;
+
+		for (i = 0; i < files->len; i++)
+			add_source (sources, (const gchar *) g_ptr_array_index (files, i));
+	}
+	else
+	{
+		mesh = load_mesh (path, 0, sources, error);
+		if (mesh != NULL && known)
+		{
+			g_autoptr(GBytes) made = _lrg_mesh_data_encode_plain (mesh, NULL, 0);
+
+			(void) lrg_asset_cache_store (lrg_asset_cache_get_default (), key, made);
+		}
+	}
 	if (mesh != NULL)
 		keep_finished (path, quality, mesh, (GPtrArray *) g_steal_pointer (&sources));
 	return mesh;

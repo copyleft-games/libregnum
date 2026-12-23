@@ -691,6 +691,25 @@ paint (Mover       *who,
 			G_OBJECT (material));
 }
 
+/* Something to look at while the first start makes shapes, textures, grass and
+ * the sky from their files.  Later starts read them back. */
+static void
+draw_progress (gfloat       fraction,
+               const gchar *what,
+               gpointer     user_data)
+{
+	const gint width = GetScreenWidth (), y = GetScreenHeight () - 60;
+
+	(void) user_data;
+	BeginDrawing ();
+	ClearBackground ((Color) { 18, 20, 22, 255 });
+	DrawRectangle (40, y, width - 80, 3, (Color) { 60, 64, 68, 255 });
+	DrawRectangle (40, y, (gint) ((gfloat) (width - 80) * fraction), 3, (Color) { 220, 214, 196, 255 });
+	if (what != NULL)
+		DrawText (what, 40, y + 14, 10, (Color) { 150, 152, 150, 255 });
+	EndDrawing ();
+}
+
 static gboolean
 start (Game         *game,
        const gchar  *data,
@@ -706,7 +725,7 @@ start (Game         *game,
 	if (!lrg_engine_startup (lrg_engine_get_default (), error))
 		return FALSE;
 	lrg_asset_manager_add_search_path (lrg_engine_get_asset_manager (lrg_engine_get_default ()), data);
-	level = lrg_level_load_world3d (path, game->world, error);
+	level = lrg_level_load_world3d_with_progress (path, game->world, draw_progress, game, error);
 	if (level == NULL)
 		return FALSE;
 	mover_init (game, &game->alex, "Alex", limbs);
@@ -967,7 +986,7 @@ main (int   argc,
 	gboolean                  license = FALSE;
 	guint                     frame = 0;
 	Game                      game = { 0 };
-	gdouble                   bench = -1.0;
+	gdouble                   bench = -1.0, loaded;
 	gint                      lines = 1200;
 	const GOptionEntry        entries[] = {
 		{ "demo", 0, 0, G_OPTION_ARG_FILENAME, &demo, "Play by itself, save frames to DIR and exit", "DIR" },
@@ -1043,6 +1062,7 @@ main (int   argc,
 		g_printerr ("photoreal-game: %s\n", error->message);
 		return 1;
 	}
+	loaded = GetTime ();
 	lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (game.tracer), (guint) height * 16 / 9, (guint) height);
 	g_object_set (lrg_path_tracer_get_settings (game.tracer), "samples", (guint) MAX (samples, 1), NULL);
 	game.photo_file = g_build_filename (demo != NULL ? demo : g_get_tmp_dir (), "photoreal-game-photo.png", NULL);
@@ -1058,6 +1078,7 @@ main (int   argc,
 			while (g_main_context_iteration (NULL, FALSE))
 				;
 		}
+		g_print ("loaded after %.1f s\n", loaded);
 		measure (&game, height, level, demo);
 		if (level == NULL)
 			measure_following (&game, height);
@@ -1093,6 +1114,8 @@ main (int   argc,
 		ClearBackground (BLACK);
 		draw_world (&game, demo != NULL ? 0 : lines);
 		draw_hud (&game);
+		if (frame == 1)
+			g_print ("ready after %.1f s\n", GetTime ());
 		lrg_cutscene_director_draw (game.director, GetScreenWidth (), GetScreenHeight ());
 		if (demo != NULL && frame % (guint) every == 0)
 			save_frame (demo, frame);

@@ -868,7 +868,8 @@ gboolean lrg_path_tracer_render_finish (LrgPathTracer  *self,
  * Reads the models, terrain and textures of @world and builds their search
  * trees, and keeps them (lrg_path_tracer_set_keep_assets()), so that
  * lrg_path_tracer_capture_async() finds them ready.  For a loading screen:
- * it takes as long as the files need.  Clears the scene.
+ * it takes as long as reading does, the search trees are built by other threads
+ * after that.  Clears the scene.
  *
  * Since: 0.34
  */

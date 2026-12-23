@@ -48,6 +48,7 @@ PUBLIC_HEADERS := \
 	src/core/lrg-args-file.h \
 	src/core/lrg-prewarmable.h \
 	src/core/lrg-prewarm.h \
+	src/core/lrg-asset-cache.h \
 	src/core/lrg-timer-manager.h \
 	src/graphics/lrg-drawable.h \
 	src/graphics/lrg-window.h \
@@ -1033,6 +1034,7 @@ SOURCES := \
 	src/core/lrg-args-file.c \
 	src/core/lrg-prewarmable.c \
 	src/core/lrg-prewarm.c \
+	src/core/lrg-asset-cache.c \
 	src/core/lrg-timer-manager.c \
 	src/graphics/lrg-drawable.c \
 	src/graphics/lrg-window.c \
@@ -2222,6 +2224,7 @@ SOURCES += \
 	src/level/lrg-level-serializer.c \
 	src/level/lrg-level-stream.c \
 	src/level/lrg-level-instantiate.c \
+	src/level/lrg-level-prepare.c \
 	src/level/lrg-prefab.c
 
 # Old src/editor/ paths of the headers above (thin "#include ../level/..."
@@ -3484,7 +3487,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/world3d/lrg-entity3d.h src/world3d/lrg-world3d.h src/ecs/lrg-component.h \
 	src/world3d/lrg-render-quality.h src/world3d/lrg-world3d-renderer.h \
 	$(filter-out %-private.h,$(wildcard src/world3d/components/*.h)) \
-	src/core/lrg-asset-meta.h src/core/lrg-pack-writer.h src/core/lrg-asset-manager.h \
+	src/core/lrg-asset-cache.h src/core/lrg-asset-meta.h src/core/lrg-pack-writer.h src/core/lrg-asset-manager.h \
 	$(wildcard src/ai/*.h) \
 	src/graphics/lrg-light-set.h src/scene/lrg-material3d.h src/postprocess/lrg-post-processor.h src/postprocess/lrg-post-effect.h src/postprocess/effects/lrg-blur.h src/postprocess/effects/lrg-depth-of-field.h \
 	$(filter-out %-private.h,$(wildcard src/generate/*.h)) \

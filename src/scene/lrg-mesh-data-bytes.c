@@ -26,6 +26,7 @@
 #define MAGIC_SIZE (8)
 #define FLAG_BASE   (1u << 0)
 #define FLAG_SMOOTH (1u << 1)
+#define FLAG_PLAIN  (1u << 2)   /* arrays as they are in memory, for this machine alone */
 #define NO_STRING   (G_MAXUINT32)
 
 /* zlib cannot shrink more than this, so a size that claims it is a lie */
@@ -176,19 +177,24 @@ put_array (GByteArray    *out,
            gfloat         standard,
            gconstpointer  data,
            gconstpointer  base,
-           gsize          n)
+           gsize          n,
+           gboolean       plain)
 {
 	g_autoptr(GConverter) zlib = G_CONVERTER (g_zlib_compressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB, 5));
-	g_autofree guint8    *work = (guint8 *) g_memdup2 (data, MAX (n * width, 1));
+	g_autofree guint8    *work = NULL;
 	g_autofree guint8    *planes = NULL;
 	g_autofree guint8    *packed = NULL;
 	guint32               bits;
-	gsize                 length = 0;
+	gsize                 length = n * width;
 
-	relate (work, (const guint8 *) base, n * width, kind, FALSE);
-	planes = shuffle (work, n, width, FALSE);
-	/* cannot fail: there is always room */
-	packed = convert (zlib, planes, n * width, 0, &length, NULL);
+	if (!plain)
+	{
+		work = (guint8 *) g_memdup2 (data, MAX (n * width, 1));
+		relate (work, (const guint8 *) base, n * width, kind, FALSE);
+		planes = shuffle (work, n, width, FALSE);
+		/* cannot fail: there is always room */
+		packed = convert (zlib, planes, n * width, 0, &length, NULL);
+	}
 	memcpy (&bits, &standard, sizeof bits);
 	put_u32 (out, kind);
 	put_string (out, name);
@@ -197,7 +203,8 @@ put_array (GByteArray    *out,
 	put_u32 (out, bits);
 	put_u32 (out, (guint32) n);
 	put_u32 (out, (guint32) length);
-	g_byte_array_append (out, packed, (guint) length);
+	if (length > 0)
+		g_byte_array_append (out, plain ? (const guint8 *) data : packed, (guint) length);
 }
 
 static guint64
@@ -236,12 +243,13 @@ hash_mesh (const LrgMeshData *mesh)
 	return hash ^ mesh->n_vertices;
 }
 
-GBytes *
-_lrg_mesh_data_encode (const LrgMeshData    *mesh,
-                       const LrgMeshData    *base,
-                       gboolean              normals,
-                       const LrgMeshNumbers *numbers,
-                       guint                 n_numbers)
+static GBytes *
+encode (const LrgMeshData    *mesh,
+        const LrgMeshData    *base,
+        gboolean              normals,
+        const LrgMeshNumbers *numbers,
+        guint                 n_numbers,
+        gboolean              plain)
 {
 	GByteArray *out = g_byte_array_new ();
 	guint64     hash = base != NULL ? hash_mesh (base) : 0;
@@ -252,7 +260,8 @@ _lrg_mesh_data_encode (const LrgMeshData    *mesh,
 	for (i = 0; i < LRG_MESH_N_ATTRIBUTES; i++)
 		n_arrays += mesh->attrs[i] != NULL && mesh->n_vertices > 0 && (normals || i != LRG_MESH_ATTRIBUTE_NORMAL);
 	g_byte_array_append (out, (const guint8 *) MAGIC, MAGIC_SIZE);
-	put_u32 (out, (base != NULL ? FLAG_BASE : 0) | (mesh->smooth ? FLAG_SMOOTH : 0));
+	put_u32 (out, (base != NULL ? FLAG_BASE : 0) | (mesh->smooth ? FLAG_SMOOTH : 0) |
+	              (plain ? FLAG_PLAIN : 0));
 	put_u32 (out, mesh->n_vertices);
 	put_u32 (out, (guint32) (mesh->n_indices / 3));
 	put_u32 (out, (guint32) hash);
@@ -280,7 +289,7 @@ _lrg_mesh_data_encode (const LrgMeshData    *mesh,
 		if (mesh->attrs[i] != NULL && mesh->n_vertices > 0 && (normals || i != LRG_MESH_ATTRIBUTE_NORMAL))
 			put_array (out, KIND_ATTRIBUTE, name, n,
 			           (guint) (_lrg_mesh_attribute_stride ((LrgMeshAttribute) i) / n), 0.0f, mesh->attrs[i],
-			           same_vertices ? base->attrs[i] : NULL, (gsize) mesh->n_vertices * n);
+			           same_vertices ? base->attrs[i] : NULL, (gsize) mesh->n_vertices * n, plain);
 	}
 	for (i = 0; i < mesh->layers->len; i++)
 	{
@@ -289,13 +298,31 @@ _lrg_mesh_data_encode (const LrgMeshData    *mesh,
 
 		put_array (out, KIND_LAYER, layer->name, layer->n_components, 4, layer->default_value, layer->data,
 		           other != NULL && other->n_components == layer->n_components ? other->data : NULL,
-		           (gsize) mesh->n_vertices * layer->n_components);
+		           (gsize) mesh->n_vertices * layer->n_components, plain);
 	}
 	put_array (out, KIND_INDICES, NULL, 3, 4, 0.0f, mesh->indices,
-	           base != NULL && base->n_indices == mesh->n_indices ? base->indices : NULL, mesh->n_indices);
+	           base != NULL && base->n_indices == mesh->n_indices ? base->indices : NULL, mesh->n_indices, plain);
 	for (i = 0; i < n_numbers; i++)
-		put_array (out, KIND_NUMBERS, numbers[i].name, 1, 4, 0.0f, numbers[i].numbers, NULL, numbers[i].n);
+		put_array (out, KIND_NUMBERS, numbers[i].name, 1, 4, 0.0f, numbers[i].numbers, NULL, numbers[i].n, plain);
 	return g_byte_array_free_to_bytes (out);
+}
+
+GBytes *
+_lrg_mesh_data_encode (const LrgMeshData    *mesh,
+                       const LrgMeshData    *base,
+                       gboolean              normals,
+                       const LrgMeshNumbers *numbers,
+                       guint                 n_numbers)
+{
+	return encode (mesh, base, normals, numbers, n_numbers, FALSE);
+}
+
+GBytes *
+_lrg_mesh_data_encode_plain (const LrgMeshData    *mesh,
+                             const LrgMeshNumbers *numbers,
+                             guint                 n_numbers)
+{
+	return encode (mesh, NULL, TRUE, numbers, n_numbers, TRUE);
 }
 
 /* ==========================================================================
@@ -362,7 +389,8 @@ get_array (Reader            *reader,
            const LrgMeshData *base,
            guint              n_vertices,
            gsize              n_indices,
-           GHashTable        *numbers)
+           GHashTable        *numbers,
+           gboolean           plain)
 {
 	g_autoptr(GConverter) zlib = NULL;
 	g_autofree guint8    *planes = NULL;
@@ -382,7 +410,8 @@ get_array (Reader            *reader,
 	if (reader->failed)
 		return FALSE;
 	size = (gsize) n * width;
-	if (packed > reader->left || (width != 2 && width != 4) || size > (gsize) packed * MAX_RATIO)
+	if (packed > reader->left || (width != 2 && width != 4) || size > (gsize) packed * MAX_RATIO ||
+	    (plain && size != packed))
 		return broken (reader, "the size of an array");
 	switch (kind)
 	{
@@ -422,15 +451,23 @@ get_array (Reader            *reader,
 		return broken (reader, "an unknown array");
 	}
 
-	zlib = G_CONVERTER (g_zlib_decompressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB));
-	/* one byte more, so that data that is too long shows */
-	planes = convert (zlib, reader->data, packed, size + 1, &length, NULL);
-	if (planes == NULL || length != size)
-		return broken (reader, "the contents of an array");
+	if (plain)
+	{
+		data = (guint8 *) g_malloc (MAX (size, 1));
+		memcpy (data, reader->data, size);
+	}
+	else
+	{
+		zlib = G_CONVERTER (g_zlib_decompressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB));
+		/* one byte more, so that data that is too long shows */
+		planes = convert (zlib, reader->data, packed, size + 1, &length, NULL);
+		if (planes == NULL || length != size)
+			return broken (reader, "the contents of an array");
+		data = shuffle (planes, n, width, TRUE);
+		relate (data, (const guint8 *) other, size, (ArrayKind) kind, TRUE);
+	}
 	reader->data += packed;
 	reader->left -= packed;
-	data = shuffle (planes, n, width, TRUE);
-	relate (data, (const guint8 *) other, size, (ArrayKind) kind, TRUE);
 
 	if (kind == KIND_ATTRIBUTE && n > 0)
 	{
@@ -570,7 +607,7 @@ _lrg_mesh_data_decode (GBytes             *bytes,
 	if (n > MAX_ARRAYS)
 		broken (&reader, "too many arrays");
 	for (i = 0; i < n && !reader.failed; i++)
-		get_array (&reader, mesh, base, n_vertices, (gsize) n_triangles * 3, numbers);
+		get_array (&reader, mesh, base, n_vertices, (gsize) n_triangles * 3, numbers, (flags & FLAG_PLAIN) != 0);
 	if (!reader.failed && mesh->n_indices != (gsize) n_triangles * 3)
 		broken (&reader, "no triangles");
 	if (reader.failed)

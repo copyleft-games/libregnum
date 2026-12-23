@@ -12,10 +12,14 @@
 #include "config.h"
 
 #include "lrg-backdrop-private.h"
+#include "../core/lrg-asset-cache.h"
 #include "../core/lrg-data-loader.h"
 #include "../core/lrg-object-yaml-private.h"
 #include "../shading/lrg-parallel-rows-private.h"
 #include "../world3d/lrg-entity3d.h"
+
+/* goes up when the same settings paint another picture than before */
+#define IMAGE_VERSION (1)
 
 #define SUN_RADIUS  (0.00465f)
 #define DECLINATION (15.0f)
@@ -1162,4 +1166,63 @@ lrg_backdrop_save_to_file (LrgBackdrop  *self,
 
 	root = _lrg_object_yaml_write (G_OBJECT (self), "sky");
 	return lrg_data_yaml_to_file (root, path, error);
+}
+
+LrgHdrImage *
+_lrg_backdrop_load_image (const gchar  *path,
+                          GError      **error)
+{
+	LrgAssetCache          *cache = lrg_asset_cache_get_default ();
+	g_autoptr(LrgAssetKey)  key = lrg_asset_key_new ("backdrop", IMAGE_VERSION);
+	g_autoptr(LrgBackdrop)  self = lrg_backdrop_new_from_file (path, error);
+	g_autoptr(GBytes)       bytes = NULL;
+	g_autoptr(GBytes)       made = NULL;
+	LrgHdrImage            *image;
+	const gfloat           *pixels;
+	guint32                 size[2];
+	guint8                 *data;
+	gsize                   length = 0;
+	gsize                   i;
+
+	if (self == NULL)
+		return NULL;
+	if (lrg_asset_key_add_file (key, path))
+		bytes = lrg_asset_cache_load (cache, key);
+	if (bytes != NULL)
+	{
+		const guint8 *from = (const guint8 *) g_bytes_get_data (bytes, &length);
+
+		if (length > sizeof size)
+			memcpy (size, from, sizeof size);
+		else
+			memset (size, 0, sizeof size);
+		if (size[0] >= 16 && size[0] <= 8192 && size[1] >= 1 && size[1] <= 8192 &&
+		    length == sizeof size + (gsize) size[0] * size[1] * 3 * sizeof (gfloat))
+		{
+			image = lrg_hdr_image_new (size[0], size[1]);
+			memcpy (lrg_hdr_image_get_data (image, NULL), from + sizeof size, length - sizeof size);
+			pixels = lrg_hdr_image_get_data (image, &length);
+			for (i = 0; i < length && isfinite (pixels[i]); i++)
+				;
+			if (i == length)
+				return image;
+			g_object_unref (image);
+		}
+	}
+	image = lrg_backdrop_render (self, self->image_width);
+	if (image == NULL)
+	{
+		g_set_error (error, LRG_ENVIRONMENT_ERROR, LRG_ENVIRONMENT_ERROR_SOURCE, "%s: a picture %u wide", path,
+		             self->image_width);
+		return NULL;
+	}
+	size[0] = lrg_hdr_image_get_width (image);
+	size[1] = lrg_hdr_image_get_height (image);
+	pixels = lrg_hdr_image_get_data (image, &length);
+	data = (guint8 *) g_malloc (sizeof size + length * sizeof (gfloat));
+	memcpy (data, size, sizeof size);
+	memcpy (data + sizeof size, pixels, length * sizeof (gfloat));
+	made = g_bytes_new_take (data, sizeof size + length * sizeof (gfloat));
+	(void) lrg_asset_cache_store (cache, key, made);
+	return image;
 }
