@@ -40,6 +40,7 @@ G_BEGIN_DECLS
 #define LRG_SCREEN_LIGHT_INDIRECT     (1)
 #define LRG_SCREEN_LIGHT_REFLECTIONS  (2)
 #define LRG_SCREEN_LIGHT_CONTACT      (4)
+#define LRG_SCREEN_LIGHT_RAYS         (8)   /* color_texture holds finished reflections */
 
 /*
  * LRG_LAYERS_GLSL:
@@ -201,6 +202,9 @@ G_BEGIN_DECLS
  *   something or the surface is too rough: the caller mixes in its probes
  *   and environment there.
  *
+ * With LRG_SCREEN_LIGHT_RAYS lrgScreenColor is no picture but what this very
+ * surface reflects (linear, alpha its distance), found with rays before.
+ *
  * Every one checks that the fragment is the surface the textures were made
  * for (a blended surface in front of it is not).
  */
@@ -236,6 +240,11 @@ G_BEGIN_DECLS
 	"vec4 lrg_screen_reflect(vec3 p, vec3 n, vec3 v, float rough) {\n" \
 	"    if ((lrgScreenOn & 2) == 0 || rough >= lrgScreenRough.y) return vec4(0.0);\n" \
 	"    float here = 1.0 / gl_FragCoord.w;\n" \
+	"    if ((lrgScreenOn & 8) != 0) {\n" \
+	"        vec4 q = textureLod(lrgScreenColor, gl_FragCoord.xy / lrgScreenView.xy, 0.0);\n" \
+	"        if (abs(q.a - here) > 0.02 * here) return vec4(0.0);\n" \
+	"        return vec4(q.rgb, (1.0 - smoothstep(lrgScreenRough.x, lrgScreenRough.y, rough)) * lrgScreenRough.w);\n" \
+	"    }\n" \
 	"    if (here > textureLod(lrgScreenAux, gl_FragCoord.xy / lrgScreenView.xy, 0.0).g * 1.02) return vec4(0.0);\n" \
 	"    vec3 r = reflect(-v, n);\n" \
 	"    float len = lrgScreenTrace.x;\n" \
@@ -309,7 +318,7 @@ typedef struct
 {
 	guint  aux_texture;
 	guint  indirect_texture;
-	guint  color_texture;        /* the picture before, for the reflections */
+	guint  color_texture;        /* the picture before, for the reflections; or with _RAYS those */
 	guint  parts;                /* LRG_SCREEN_LIGHT_* */
 	gfloat view_proj[16];        /* column-major, as rendered (jitter included) */
 	gfloat prev_view_proj[16];

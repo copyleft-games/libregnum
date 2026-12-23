@@ -19,6 +19,9 @@
 
 #include "lrg-realtime-private.h"
 #include "lrg-realtime-glsl-private.h"
+#include "lrg-realtime-rays-glsl-private.h"
+#include "../graphics/lrg-depth-prepass-private.h"
+#include "../graphics/lrg-ray-glsl-private.h"
 #include "../core/lrg-math3d.h"
 #include "../postprocess/lrg-post-effect.h"
 #include "../postprocess/effects/lrg-bloom.h"
@@ -58,10 +61,12 @@ typedef enum
 	PASS_MOTION,
 	PASS_METER,
 	PASS_EXPOSE,
+	PASS_RESOLVE,
+	PASS_SHOW,
 	N_PASSES
 } PassId;
 
-#define MAX_LOCS (16)
+#define MAX_LOCS (32)
 
 typedef struct
 {
@@ -113,6 +118,7 @@ typedef struct
 	Target   gathered[2];
 	Target   exposure[2];
 	Target   changed[2];      /* by see-through things that move */
+	Target   mirrored[2];     /* what smooth surfaces reflect */
 	guint    frame;
 	guint    phase;           /* frames since the last cut: the same after every cut */
 	guint    now;             /* index written this frame */
@@ -127,6 +133,9 @@ typedef struct
 	gboolean has_gathered;
 	gboolean has_exposure;
 	gboolean has_changed[2];
+	gboolean has_mirrored;
+	gfloat   jitter[2];       /* a frame ago, uv */
+	gfloat   jitter_now[2];
 	gfloat   view[16];        /* a frame ago */
 	gfloat   proj[16];        /* without the shift */
 	gfloat   shown_scale;
@@ -159,6 +168,19 @@ struct _LrgRealtime
 	Target            tiles[2];
 	Target            solid;           /* the scene before what moves without a velocity */
 	gboolean          has_solid;
+
+	/* reflections with rays */
+	GrlShader        *surface_shader;
+	Pass              trace;           /* its shader is @trace_shader's */
+	GrlShader        *trace_shader;
+	gboolean          rays_tried;
+	Target            surface;         /* full floats, with a depth texture */
+	guint             surface_depth;
+	Target            rays;            /* colours, the ways of the images beside them */
+	guint             rays_way;
+	gboolean          has_rays;        /* of this frame */
+	LrgLightSet      *rays_lights;     /* knows the two programs (weak) */
+	gboolean          still;
 
 	/* this frame */
 	LrgRealtimeFrame  f;
@@ -342,7 +364,7 @@ get_pass (LrgRealtime *self,
 {
 	static const gchar *const fragments[N_PASSES] = {
 		rt_camera_fs, rt_moving_fs, rt_contact_fs, rt_indirect_fs, rt_gather_fs, rt_smooth_fs, rt_copy_fs, rt_changed_fs,
-		rt_temporal_fs, rt_tile_fs, rt_around_fs, rt_motion_fs, rt_meter_fs, rt_expose_fs
+		rt_temporal_fs, rt_tile_fs, rt_around_fs, rt_motion_fs, rt_meter_fs, rt_expose_fs, rays_resolve_fs, rays_show_fs
 	};
 	Pass *p = &self->passes[id];
 
@@ -497,6 +519,38 @@ supported (LrgRealtime *self)
 	return TRUE;
 }
 
+/* The programs of the rays go with the context, their targets too. */
+static void
+release_rays (LrgRealtime *self,
+              gboolean     gl)
+{
+	GrlShader **programs[2] = { &self->surface_shader, &self->trace_shader };
+	guint       i;
+
+	for (i = 0; i < 2; i++)
+	{
+		if (*programs[i] == NULL)
+			continue;
+		if (self->rays_lights != NULL)
+			lrg_light_set_forget_shader (self->rays_lights, *programs[i]);
+		if (gl)
+			g_clear_object (programs[i]);
+		else
+			*programs[i] = NULL;   /* leaked with the dead context */
+	}
+	g_clear_weak_pointer (&self->rays_lights);
+	memset (&self->trace, 0, sizeof self->trace);
+	self->rays_tried = FALSE;
+	target_free (&self->surface);
+	target_free (&self->rays);
+	if (self->surface_depth != 0 && gl)
+		rlUnloadTexture (self->surface_depth);
+	if (self->rays_way != 0 && gl)
+		rlUnloadTexture (self->rays_way);
+	self->surface_depth = self->rays_way = 0;
+	self->has_rays = FALSE;
+}
+
 /* ==========================================================================
  * Views
  * ========================================================================== */
@@ -529,6 +583,7 @@ view_free (gpointer data)
 		target_free (&v->gathered[i]);
 		target_free (&v->exposure[i]);
 		target_free (&v->changed[i]);
+		target_free (&v->mirrored[i]);
 		g_array_unref (v->places[i].places);
 		g_hash_table_unref (v->places[i].heads);
 	}
@@ -599,6 +654,7 @@ _lrg_realtime_release (LrgRealtime *self,
 	self->mesh_vao = 0;
 	self->supported = -1;
 	self->quality = NULL;
+	release_rays (self, gl);
 	target_free (&self->aux);
 	target_free (&self->fresh);
 	target_free (&self->solid);
@@ -776,6 +832,8 @@ _lrg_realtime_plan (LrgRealtime            *self,
 	forget_views (self);
 	self->quality = in->quality;
 	self->priming = in->priming;
+	self->still = in->still;
+	self->has_rays = FALSE;
 	self->frame_time = in->frame_time;
 	memset (f, 0, sizeof *f);
 	f->out_width = f->width = in->width;
@@ -817,6 +875,8 @@ _lrg_realtime_plan (LrgRealtime            *self,
 	      Q (AMBIENT_OCCLUSION) != LRG_AMBIENT_OCCLUSION_GROUND_TRUTH ? "it needs ground truth ambient occlusion" :
 	      in->plain ? image : screen);
 	WANT (REFLECTIONS, Q (REFLECTIONS) > 0.0, in->plain ? image : screen);
+	WANT (RAY_TRACING, Q (RAY_TRACING) != 0.0,
+	      Q (REFLECTIONS) <= 0.0 ? "it needs reflections" : in->plain ? image : screen != NULL ? screen : in->no_rays);
 	WANT (TEMPORAL_ANTIALIASING, Q (TEMPORAL_ANTIALIASING) != 0.0,
 	      in->still ? "a still averages its own samples" : in->plain ? image : geometry);
 
@@ -874,6 +934,14 @@ _lrg_realtime_plan (LrgRealtime            *self,
 }
 
 #define ON(feature) (self->f.why[LRG_RENDER_FEATURE_##feature] == NULL)
+
+/* Pixels a ray stands for, each way.  A single view has no other frames to
+ * fill in the rest from. */
+static gint
+rays_each (LrgRealtime *self)
+{
+	return ON (TEMPORAL_ANTIALIASING) ? CLAMP ((gint) roundf (1.0f / (gfloat) Q (RAY_RESOLUTION)), 1, 4) : 1;
+}
 
 /* ==========================================================================
  * Matrices of the frame
@@ -948,6 +1016,7 @@ _lrg_realtime_matrices (LrgRealtime            *self,
 	{
 		v->phase = 0;
 		v->has_camera = v->has_picture = v->has_average = v->has_velocity = v->has_gathered = v->has_exposure = FALSE;
+		v->has_mirrored = FALSE;
 	}
 	v->cut = FALSE;
 	v->switched = 0.0f;
@@ -973,6 +1042,8 @@ _lrg_realtime_matrices (LrgRealtime            *self,
 		memcpy (v->proj, proj, sizeof v->proj);
 	}
 
+	v->jitter[0] = v->jitter_now[0];
+	v->jitter[1] = v->jitter_now[1];
 	self->jitter[0] = self->jitter[1] = 0.0f;
 	if (ON (TEMPORAL_ANTIALIASING) && !self->priming)
 	{
@@ -988,6 +1059,8 @@ _lrg_realtime_matrices (LrgRealtime            *self,
 			proj[k * 4 + 1] += 2.0f * self->jitter[1] * proj[k * 4 + 3];
 		}
 	}
+	v->jitter_now[0] = self->jitter[0];
+	v->jitter_now[1] = self->jitter[1];
 	memcpy (self->cur_proj, proj, sizeof self->cur_proj);
 	lrg_math3d_multiply (proj, view, self->view_proj);
 	lrg_math3d_multiply (self->true_proj, view, self->true_view_proj);
@@ -1352,6 +1425,8 @@ _lrg_realtime_screen (LrgRealtime     *self,
 
 	memset (out, 0, sizeof *out);
 	v->has_gathered = FALSE;
+	if (!ON (RAY_TRACING))
+		v->has_mirrored = FALSE;
 	if (velocity == 0 || (!contact && !reflect && !occlude))
 		return 0;
 
@@ -1473,6 +1548,244 @@ done:
 	out->view[2] = self->true_proj[5] * 0.5f * (gfloat) v->picture[1 - v->now].h;
 	out->view[3] = (gfloat) noise;
 	return passes;
+}
+
+/* ==========================================================================
+ * Reflections with rays
+ * ========================================================================== */
+
+static GrlShader *
+lit_program (const gchar *vertex,
+             const gchar *head,
+             const gchar *more,
+             const gchar *main_code)
+{
+	g_autoptr(GError)    error = NULL;
+	g_autofree gchar    *fs = g_strconcat (head, lrg_light_set_get_glsl_library (), more, main_code, NULL);
+	g_autoptr(GrlShader) shader = lrg_glsl_shader_new_from_memory (vertex, fs, &error);
+	Shader              *handle = shader != NULL ? (Shader *) grl_shader_get_handle (shader) : NULL;
+
+	if (handle == NULL || handle->id == 0 || handle->id == rlGetShaderIdDefault ())
+	{
+		g_log (RT_LOG_DOMAIN, G_LOG_LEVEL_WARNING, "A program of the ray traced reflections does not compile%s%s",
+		       error != NULL ? ": " : "", error != NULL ? error->message : "");
+		return NULL;
+	}
+	return (GrlShader *) g_steal_pointer (&shader);
+}
+
+/* The two programs made of the lit library, and the targets. */
+static gboolean
+ensure_rays (LrgRealtime *self,
+             LrgLightSet *lights)
+{
+	const gint w = self->f.width, h = self->f.height;
+	const gint each = rays_each (self);
+	const gint rw = (w + each - 1) / each, rh = (h + each - 1) / each;
+
+	if (!self->rays_tried)
+	{
+		self->rays_tried = TRUE;
+		self->surface_shader = lit_program (lrg_light_set_get_vertex_source (), rays_surface_head, "", rays_surface_main);
+		self->trace_shader = lit_program (rt_screen_vs, rays_trace_head, LRG_RAY_GLSL LRG_RAY_LIGHT_GLSL, rays_trace_main);
+		if (self->trace_shader != NULL)
+			self->trace.shader = *(Shader *) grl_shader_get_handle (self->trace_shader);
+		g_set_weak_pointer (&self->rays_lights, lights);
+	}
+	if (self->surface_shader == NULL || self->trace_shader == NULL || get_pass (self, PASS_RESOLVE) == NULL)
+		return FALSE;
+	if (self->surface.fbo == 0 || self->surface.w != w || self->surface.h != h)
+	{
+		target_free (&self->surface);
+		if (self->surface_depth != 0)
+			rlUnloadTexture (self->surface_depth);
+		self->surface.fbo = rlLoadFramebuffer ();
+		self->surface.tex = rlLoadTexture (NULL, w, h, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
+		self->surface_depth = rlLoadTextureDepth (w, h, false);
+		rlFramebufferAttach (self->surface.fbo, self->surface.tex, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+		rlFramebufferAttach (self->surface.fbo, self->surface_depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+		if (!rlFramebufferComplete (self->surface.fbo))
+		{
+			rlDisableFramebuffer ();
+			target_free (&self->surface);
+			return FALSE;
+		}
+		rlDisableFramebuffer ();
+		self->surface.w = w;
+		self->surface.h = h;
+	}
+	if (self->rays.fbo == 0 || self->rays.w != rw || self->rays.h != rh)
+	{
+		target_free (&self->rays);
+		if (self->rays_way != 0)
+			rlUnloadTexture (self->rays_way);
+		self->rays_way = 0;
+		if (!target_ensure (&self->rays, rw, rh, FALSE, FALSE))
+			return FALSE;
+		self->rays_way = rlLoadTexture (NULL, rw, rh, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+		rlTextureParameters (self->rays_way, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
+		rlTextureParameters (self->rays_way, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+		rlFramebufferAttach (self->rays.fbo, self->rays_way, RL_ATTACHMENT_COLOR_CHANNEL1, RL_ATTACHMENT_TEXTURE2D, 0);
+		rlEnableFramebuffer (self->rays.fbo);
+		rlActiveDrawBuffers (2);
+		rlDisableFramebuffer ();
+	}
+	return TRUE;
+}
+
+GrlShader *
+_lrg_realtime_rays_begin (LrgRealtime     *self,
+                          LrgDepthPrepass *prepass,
+                          LrgLightSet     *lights)
+{
+	if (!ON (RAY_TRACING) || self->priming || !ensure_rays (self, lights))
+		return NULL;
+	rlDrawRenderBatchActive ();
+	rlEnableFramebuffer (self->surface.fbo);
+	rlViewport (0, 0, self->surface.w, self->surface.h);
+	rlClearColor (0, 0, 0, 0);
+	rlClearScreenBuffers ();
+	/* what hides a smooth thing hides it here too */
+	(void) _lrg_depth_prepass_copy_depth (prepass, self->surface.fbo, self->surface.w, self->surface.h);
+	rlEnableFramebuffer (self->surface.fbo);
+	if (!lrg_light_set_bind_shader (lights, self->surface_shader))
+		return NULL;
+	return self->surface_shader;
+}
+
+/* Through a pixel: one unit deep, in the world. */
+static void
+set_ways (Pass         *p,
+          const gchar  *x_name,
+          const gchar  *y_name,
+          const gchar  *z_name,
+          const gfloat *view,
+          const gfloat *proj)
+{
+	gfloat x[3], y[3], z[3];
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		x[k] = view[k * 4] / proj[0];
+		y[k] = view[k * 4 + 1] / proj[5];
+		z[k] = x[k] * proj[8] + y[k] * proj[9] - view[k * 4 + 2];
+	}
+	rlSetUniform (loc (p, x_name), x, RL_SHADER_UNIFORM_VEC3, 1);
+	rlSetUniform (loc (p, y_name), y, RL_SHADER_UNIFORM_VEC3, 1);
+	rlSetUniform (loc (p, z_name), z, RL_SHADER_UNIFORM_VEC3, 1);
+}
+
+static void
+set_grid (LrgRealtime *self,
+          Pass        *p)
+{
+	const guint each = (guint) rays_each (self);
+	/* another pixel of the square each frame, far from the last one */
+	const guint at = ON (TEMPORAL_ANTIALIASING) ? self->view->phase * (each * each > 4 ? 7 : 3) % (each * each) : 0;
+	const gint  grid[4] = { (gint) each, (gint) (at % each), (gint) (at / each), 0 };
+
+	rlSetUniform (loc (p, "grid"), grid, RL_SHADER_UNIFORM_IVEC4, 1);
+	set_vec4 (p, "size", (gfloat) self->surface.w, (gfloat) self->surface.h,
+	          1.0f / (gfloat) self->surface.w, 1.0f / (gfloat) self->surface.h);
+}
+
+guint
+_lrg_realtime_rays_end (LrgRealtime    *self,
+                        LrgRayScene    *scene,
+                        LrgLightSet    *lights,
+                        LrgScreenLight *out)
+{
+	enum { RAY_UNIT = 4 };
+	View         *v = self->view;
+	Pass         *p = &self->trace;
+	Target       *t = &v->mirrored[v->now], *old = &v->mirrored[1 - v->now];
+	const Target *picture = &v->picture[1 - v->now];
+	const gfloat  end = MAX ((gfloat) Q (REFLECTION_ROUGHNESS), 1e-3f);
+	const gboolean average = ON (TEMPORAL_ANTIALIASING);
+	/* a still looks many times: each time elsewhere */
+	const guint   noise = self->still ? self->plans % 64 : _lrg_realtime_noise_frame (self);
+	gdouble       inverse[16];
+	gfloat        eye[3];
+	guint         k;
+
+	state_restore ();
+	if (!target_ensure (t, self->f.width, self->f.height, TRUE, FALSE) || !lrg_light_set_bind_shader (lights, self->trace_shader))
+		return 0;
+	rlEnableFramebuffer (self->rays.fbo);
+	rlViewport (0, 0, self->rays.w, self->rays.h);
+	rlDisableDepthTest ();
+	rlDisableDepthMask ();
+	rlDisableColorBlend ();
+	rlDisableBackfaceCulling ();
+	rlEnableShader (p->shader.id);
+	set_grid (self, p);
+	set_ways (p, "wayX", "wayY", "wayZ", self->cur_view, self->cur_proj);
+	set_ways (p, "oldWayX", "oldWayY", "oldWayZ", v->view, v->proj);
+	invert_view (v->view, inverse);
+	for (k = 0; k < 3; k++)
+		eye[k] = (gfloat) inverse[12 + k];
+	rlSetUniform (loc (p, "oldEye"), eye, RL_SHADER_UNIFORM_VEC3, 1);
+	rlSetUniformMatrix (loc (p, "viewProj"), matrix_from_float (self->view_proj));
+	rlSetUniformMatrix (loc (p, "trueViewProj"), matrix_from_float (self->true_view_proj));
+	rlSetUniformMatrix (loc (p, "prevViewProj"), matrix_from_float (self->prev_view_proj));
+	set_vec4 (p, "jitter", self->jitter[0], self->jitter[1], v->jitter[0], v->jitter[1]);
+	set_vec4 (p, "march", (gfloat) Q (REFLECTION_DISTANCE), (gfloat) Q (REFLECTION_THICKNESS), (gfloat) Q (REFLECTION_STEPS),
+	          Q (RAY_SCREEN_FIRST) != 0.0 ? 1.0f : 0.0f);
+	set_vec4 (p, "limits", MIN ((gfloat) Q (RAY_ROUGHNESS), end), end, (gfloat) Q (RAY_DISTANCE), (gfloat) Q (RAY_BOUNCES));
+	set_vec4 (p, "look", 16.0f, MAX (floorf (log2f ((gfloat) MAX (MAX (picture->w, picture->h), 1))) - 3.0f, 0.0f),
+	          self->true_proj[5] * 0.5f * (gfloat) self->f.height, (gfloat) noise);
+	{
+		const gfloat has = v->has_picture ? 1.0f : 0.0f;
+
+		rlSetUniform (loc (p, "hasPicture"), &has, RL_SHADER_UNIFORM_FLOAT, 1);
+	}
+	set_texture (p, "surfaceMap", 0, self->surface.tex);
+	set_texture (p, "velocityMap", 1, v->velocity[v->now].tex);
+	set_texture (p, "oldVelocityMap", 2, v->velocity[1 - v->now].tex != 0 ? v->velocity[1 - v->now].tex : v->velocity[v->now].tex);
+	set_texture (p, "pictureMap", 3, v->has_picture ? picture->tex : rlGetTextureIdDefault ());
+	_lrg_ray_scene_bind (scene, p->shader.id, RAY_UNIT);
+	pass_draw (self);
+	_lrg_ray_scene_unbind (scene, RAY_UNIT);
+
+	p = pass_begin (self, PASS_RESOLVE, t);
+	set_grid (self, p);
+	set_ways (p, "wayX", "wayY", "wayZ", self->cur_view, self->cur_proj);
+	set_vec4 (p, "blend", end, average && v->has_mirrored && old->tex != 0 ? 0.0f : 1.0f, 0.0f, 0.0f);
+	set_texture (p, "surfaceMap", 0, self->surface.tex);
+	set_texture (p, "colorMap", 1, self->rays.tex);
+	set_texture (p, "wayMap", 2, self->rays_way);
+	set_texture (p, "beforeMap", 3, old->tex != 0 ? old->tex : self->rays.tex);
+	set_texture (p, "velocityMap", 4, v->velocity[v->now].tex);
+	pass_draw (self);
+	rlDisableFramebuffer ();
+	v->has_mirrored = average;
+	self->has_rays = TRUE;
+	if (out->parts & LRG_SCREEN_LIGHT_REFLECTIONS)
+	{
+		out->color_texture = t->tex;
+		out->parts |= LRG_SCREEN_LIGHT_RAYS;
+	}
+	return 3;
+}
+
+void
+_lrg_realtime_rays_show (LrgRealtime *self)
+{
+	Pass *p = pass_begin (self, PASS_SHOW, NULL);
+
+	if (p == NULL)
+		return;
+	if (!self->has_rays)
+	{
+		state_restore ();
+		rlClearColor (0, 0, 0, 255);
+		rlClearScreenBuffers ();
+		return;
+	}
+	set_texture (p, "colorMap", 0, self->rays.tex);
+	set_texture (p, "wayMap", 1, self->rays_way);
+	pass_draw (self);
 }
 
 /* ==========================================================================

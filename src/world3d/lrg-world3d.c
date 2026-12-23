@@ -19,6 +19,7 @@
 #include "lrg-octree.h"
 #include "lrg-world3d-physics-private.h"
 #include "lrg-world3d-camera-private.h"
+#include "lrg-world3d-renderer-private.h"
 #include "../core/lrg-math3d.h"
 #include "../ecs/lrg-component.h"
 #include "../graphics/lrg-camera.h"
@@ -326,6 +327,7 @@ struct _LrgRenderList
 	gboolean    has_frustum;
 	gfloat      view_projection[16];
 	gfloat      planes[6][4];                        /* normalised */
+	gfloat      keep;                                /* items out of sight this near stay in the list */
 };
 
 G_DEFINE_BOXED_TYPE (LrgRenderList, lrg_render_list,
@@ -458,7 +460,30 @@ lrg_render_list_accepts (LrgRenderList       *self,
 		return FALSE;
 	if (item->flags & LRG_RENDER_ITEM_FLAG_CAST_SHADOW)
 		return TRUE;
+	if (self->keep > 0.0f)
+	{
+		gfloat dx = self->eye[0] - CLAMP (self->eye[0], item->bounds.min.x, item->bounds.max.x);
+		gfloat dy = self->eye[1] - CLAMP (self->eye[1], item->bounds.min.y, item->bounds.max.y);
+		gfloat dz = self->eye[2] - CLAMP (self->eye[2], item->bounds.min.z, item->bounds.max.z);
+
+		if (dx * dx + dy * dy + dz * dz < self->keep * self->keep)
+			return TRUE;
+	}
 	return item_in_view (self, item);
+}
+
+void
+_lrg_render_list_set_keep (LrgRenderList *self,
+                           gfloat         distance)
+{
+	self->keep = distance;
+}
+
+const LrgRenderItem *
+_lrg_render_list_peek_item (LrgRenderList *self,
+                            guint          index)
+{
+	return &g_array_index (self->items, LrgRenderItem, index);
 }
 
 guint

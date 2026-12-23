@@ -10,6 +10,7 @@
 #pragma once
 
 #include "lrg-world3d-renderer.h"
+#include "../graphics/lrg-ray-scene-private.h"
 
 G_BEGIN_DECLS
 
@@ -25,5 +26,25 @@ G_GNUC_INTERNAL
 void _lrg_world3d_renderer_set_sampling (LrgWorld3DRenderer *self,
                                          gboolean            sampling,
                                          gboolean            plain);
+
+/*
+ * _lrg_render_list_set_keep:
+ * From the next lrg_world3d_collect_render() on, what is nearer than
+ * @distance to the eye is in @self though it is out of sight, in no category:
+ * mirrors show it.  0 leaves it out, as ever.
+ */
+G_GNUC_INTERNAL
+void _lrg_render_list_set_keep (LrgRenderList *self,
+                                gfloat         distance);
+
+/* Every item, whatever its category; see lrg_render_list_get_total_items(). */
+G_GNUC_INTERNAL
+const LrgRenderItem * _lrg_render_list_peek_item (LrgRenderList *self,
+                                                  guint          index);
+
+/* What the rays of the last frame could hit; FALSE without ray tracing. */
+G_GNUC_INTERNAL
+gboolean _lrg_world3d_renderer_get_ray_stats (LrgWorld3DRenderer *self,
+                                              LrgRaySceneStats   *out);
 
 G_END_DECLS

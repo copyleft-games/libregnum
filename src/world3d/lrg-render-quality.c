@@ -64,6 +64,13 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "reflection-distance", KIND_NUMBER, 0.1, 10000.0, { 40.0, 40.0, 40.0, 40.0, 60.0, 80.0 } },
 	{ "reflection-thickness", KIND_NUMBER, 0.001, 100.0, { 0.35, 0.35, 0.35, 0.35, 0.35, 0.35 } },
 	{ "reflection-roughness", KIND_NUMBER, 0.0, 1.0, { 0.6, 0.6, 0.6, 0.6, 0.6, 0.6 } },
+	{ "ray-tracing", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0 } },
+	{ "ray-resolution", KIND_NUMBER, 0.25, 1.0, { 0.5, 0.5, 0.5, 0.5, 0.5, 0.5 } },
+	{ "ray-roughness", KIND_NUMBER, 0.0, 1.0, { 0.4, 0.4, 0.4, 0.4, 0.3, 0.4 } },
+	{ "ray-bounces", KIND_COUNT, 1.0, 4.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 2.0 } },
+	{ "ray-distance", KIND_NUMBER, 1.0, 100000.0, { 200.0, 200.0, 200.0, 200.0, 200.0, 200.0 } },
+	{ "ray-triangles", KIND_COUNT, 1000.0, 1000000.0, { 200000.0, 200000.0, 200000.0, 200000.0, 200000.0, 200000.0 } },
+	{ "ray-screen-first", KIND_SWITCH, 0.0, 1.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "temporal-antialiasing", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "temporal-blend", KIND_NUMBER, 0.01, 1.0, { 0.1, 0.1, 0.1, 0.1, 0.08, 0.06 } },
 	{ "fxaa", KIND_SWITCH, 0.0, 1.0, { 0.0, 1.0, 0.0, 0.0, 0.0, 0.0 } },
@@ -506,6 +513,62 @@ lrg_render_quality_class_init (LrgRenderQualityClass *klass)
 	 * LrgRenderQuality:reflection-roughness:
 	 *
 	 * The roughness from which on surfaces only reflect probes and the environment.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:ray-tracing:
+	 *
+	 * Whether reflections are found with rays through the scene, so that they show
+	 * what is hidden, behind the camera or out of the picture too. Needs
+	 * #LrgRenderQuality:reflections above 0.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:ray-resolution:
+	 *
+	 * The share of the picture's width and height reflections are searched at: 1 is
+	 * a ray for every pixel, 0.5 one for every four, the frames put together.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:ray-roughness:
+	 *
+	 * The roughness from which on surfaces get no rays, only what is on the screen
+	 * (up to #LrgRenderQuality:reflection-roughness).
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:ray-bounces:
+	 *
+	 * How often a ray is reflected: 2 shows mirrors in mirrors.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:ray-distance:
+	 *
+	 * The longest ray, and how far from the eye things are still found, in world
+	 * units.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:ray-triangles:
+	 *
+	 * Triangles of all meshes together that rays look for; finer meshes are
+	 * simplified.  Another number builds the scene again.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:ray-screen-first:
+	 *
+	 * Whether what is on the screen is searched before a ray is sent: it has the
+	 * grass and the fur, which rays do not find, but no backs.
 	 *
 	 * Since: 0.34
 	 */
