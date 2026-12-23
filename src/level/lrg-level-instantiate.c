@@ -1031,7 +1031,10 @@ resolve_material_ref (const gchar     *ref,
 	/* next to the level, as other references */
 	if (base_dir != NULL && !g_str_has_prefix (ref, LRG_ASSET_GUID_PREFIX) && !g_path_is_absolute (ref))
 	{
-		path = g_build_filename (base_dir, ref, NULL);
+		g_autofree gchar *beside = g_build_filename (base_dir, ref, NULL);
+
+		/* absolute: the manager looks up relative names elsewhere */
+		path = g_canonicalize_filename (beside, NULL);
 		if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
 			ref = path;
 	}

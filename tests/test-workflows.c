@@ -215,6 +215,28 @@ test_stream (void)
 	                                        &load, &unload));
 	g_assert_cmpuint (g_strv_length (load), ==, 0);
 	g_assert_cmpuint (g_strv_length (unload), ==, 0);
+	g_strfreev (load);
+	g_strfreev (unload);
+	load = NULL;
+	unload = NULL;
+
+	/* seen from two places, then from none */
+	{
+		const gfloat points[6] = { 5.0f, 5.0f, 5.0f, 25.0f, 5.0f, 5.0f };
+
+		g_assert_true (lrg_level_stream_update_points (stream, points, 6, 0.0f, &load, &unload));
+		g_assert_true (strv_has (load, "A"));
+		g_assert_false (strv_has (load, "B"));
+		g_assert_cmpuint (g_strv_length (unload), ==, 0);
+		g_strfreev (load);
+		g_strfreev (unload);
+		load = NULL;
+		unload = NULL;
+		g_assert_true (lrg_level_stream_update_points (stream, NULL, 0, 0.0f, &load, &unload));
+		g_assert_cmpuint (g_strv_length (load), ==, 0);
+		g_assert_true (strv_has (unload, "A"));
+		g_assert_true (strv_has (unload, "B"));
+	}
 }
 
 typedef struct

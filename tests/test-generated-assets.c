@@ -191,6 +191,24 @@ test_level (Fixture       *fixture,
 	g_assert_true (lrg_sculpt_component_dent (LRG_SCULPT_COMPONENT (lrg_entity3d_get_component (entity,
 		LRG_TYPE_SCULPT_COMPONENT)), (const gfloat[3]) { 0, 0.9f, 0 }, (const gfloat[3]) { 0, -1, 0 }, 0.3f, 0.3f));
 	g_assert_cmpfloat (top_of (mesh_of (world, "Live")), <, 0.75f);
+
+	/* a level named relative to where the game runs finds its files too */
+	{
+		g_autoptr(LrgWorld3D) near_world = lrg_world3d_new ();
+		g_autoptr(LrgLevel)   near_level = NULL;
+		g_autofree gchar     *before = g_get_current_dir ();
+		g_autofree gchar     *parent = g_path_get_dirname (fixture->directory);
+		g_autofree gchar     *folder = g_path_get_basename (fixture->directory);
+		g_autofree gchar     *relative = g_build_filename (folder, "made.rlevel", NULL);
+
+		g_assert_cmpint (g_chdir (parent), ==, 0);
+		near_level = lrg_level_load_world3d (relative, near_world, &error);
+		g_assert_cmpint (g_chdir (before), ==, 0);
+		g_assert_no_error (error);
+		material = lrg_mesh_renderer_component_get_material (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (
+			lrg_world3d_find_by_name (near_world, "Ball"), LRG_TYPE_MESH_RENDERER_COMPONENT)));
+		g_assert_true (LRG_IS_MATERIAL (material));
+	}
 	lrg_engine_shutdown (lrg_engine_get_default ());
 }
 
