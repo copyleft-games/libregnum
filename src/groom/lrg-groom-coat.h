@@ -21,6 +21,7 @@
 #include "../lrg-types.h"
 #include "../graphics/lrg-material.h"
 #include "../scene/lrg-mesh-data.h"
+#include "../shading/lrg-procedural-texture.h"
 #include "lrg-feather.h"
 #include "lrg-groom-layer.h"
 #include "lrg-instance-set.h"
@@ -92,6 +93,39 @@ const gfloat * lrg_groom_coat_get_strand (LrgGroomCoat *self,
                                           guint         layer,
                                           guint         strand,
                                           gsize        *n_floats);
+
+/**
+ * lrg_groom_coat_set_layer_texture:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ * @texture: (nullable): what colours its strands, %NULL for the colours of
+ *   the groom
+ *
+ * Colours the meshes, instances and feather cards built from now on (an
+ * #LrgGroomComponent builds them when it first draws the coat).  Beside
+ * the usual values of a mesh the graph reads three layers: `shaft`, 0 at
+ * the root and 1 at the tip; `barb`, 0 at a feather's shaft and 1 at the
+ * edge of its vane (0 on hair); and `random`, one number per strand (per
+ * variant on instances and cards).  The colour the strand would have had
+ * is the vertex colour.  %LRG_PROCEDURAL_PRESET_FEATHER is made for this.
+ * The texture is not copied and must not change while meshes are built.
+ * Cards of hair keep the groom's colours.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_groom_coat_set_layer_texture (LrgGroomCoat         *self,
+                                       guint                 layer,
+                                       LrgProceduralTexture *texture);
+
+/**
+ * lrg_groom_coat_get_layer_texture:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ *
+ * Returns: (transfer none) (nullable): what colours the layer's strands
+ */
+LRG_AVAILABLE_IN_ALL
+LrgProceduralTexture * lrg_groom_coat_get_layer_texture (LrgGroomCoat *self,
+                                                         guint         layer);
 
 /**
  * lrg_groom_coat_pose:

@@ -19,6 +19,7 @@
 
 #include "lrg-parallel-rows-private.h"
 #include "lrg-procedural-texture-private.h"
+#include "../scene/lrg-texel-map-private.h"
 
 #define MAX_IMAGE_SIZE (16384u)
 #define TILE_MARGIN    (0.25f)
@@ -1158,4 +1159,172 @@ lrg_procedural_texture_displace_mesh (LrgProceduralTexture  *self,
 			positions[(gsize) i * 3 + c] += move * places[place].normal[c];
 	}
 	return TRUE;
+}
+
+/* ==========================================================================
+ * Images for the uvs of a mesh
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgProceduralTexture *texture;
+	const LrgPtProgram   *program;
+	const LrgMeshData    *mesh;
+	const LrgTexelMap    *map;
+	LrgProceduralChannel  channel;
+	guint8               *rgba;
+} AtlasJob;
+
+/* the normal with the height in it, seen from the mesh's own */
+static void
+atlas_normal (const AtlasJob           *job,
+              const LrgProceduralPoint *point,
+              gfloat                   *out)
+{
+	const gfloat *n = point->normal;
+	gfloat bent[3];
+	gfloat t[3];
+	gfloat b[3];
+	gfloat along;
+	guint c;
+
+	out[0] = out[1] = 0.0f;
+	out[2] = 1.0f;
+	lrg_procedural_texture_evaluate_normal (job->texture, point, bent, NULL);
+	along = dot3 (point->dpdu, n);
+	for (c = 0; c < 3; c++)
+		t[c] = point->dpdu[c] - along * n[c];
+	if (!normalize3 (t))
+		return;
+	/* v runs to the side @dpdv is on, also on mirrored charts */
+	cross3 (n, t, b);
+	if (dot3 (b, point->dpdv) < 0.0f)
+		for (c = 0; c < 3; c++)
+			b[c] = -b[c];
+	out[0] = dot3 (bent, t);
+	out[1] = dot3 (bent, b);
+	out[2] = MAX (dot3 (bent, n), 0.0f);
+}
+
+static void
+atlas_range (gsize    first,
+             gsize    last,
+             gpointer user_data)
+{
+	const AtlasJob *job = (const AtlasJob *) user_data;
+	gsize i;
+
+	for (i = first; i < last; i++)
+	{
+		const LrgTexelSample *at = &job->map->samples[i];
+		guint8 *px = job->rgba + (gsize) at->texel * 4;
+		LrgProceduralPoint point;
+		LrgProceduralSample s;
+		gfloat value[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+		guint c;
+
+		lrg_procedural_point_init (&point);
+		lrg_procedural_point_set_from_mesh (&point, job->mesh, at->triangle, at->u, at->v);
+		point.uv_footprint = 1.0f / MIN (job->map->width, job->map->height);
+		point.footprint = MAX (sqrtf (dot3 (point.dpdu, point.dpdu)) / job->map->width,
+		                       sqrtf (dot3 (point.dpdv, point.dpdv)) / job->map->height);
+		if (job->channel == LRG_PROCEDURAL_CHANNEL_NORMAL)
+		{
+			atlas_normal (job, &point, value);
+			for (c = 0; c < 3; c++)
+				value[c] = 0.5f + 0.5f * value[c];
+		}
+		else
+		{
+			_lrg_pt_program_evaluate (job->program, &point, &s);
+			switch (job->channel)
+			{
+			case LRG_PROCEDURAL_CHANNEL_ROUGHNESS:
+				value[0] = value[1] = value[2] = s.roughness;
+				break;
+			case LRG_PROCEDURAL_CHANNEL_METALLIC:
+				value[0] = value[1] = value[2] = s.metallic;
+				break;
+			case LRG_PROCEDURAL_CHANNEL_OCCLUSION:
+				value[0] = value[1] = value[2] = s.occlusion;
+				break;
+			case LRG_PROCEDURAL_CHANNEL_HEIGHT:
+				value[0] = value[1] = value[2] = s.height;
+				break;
+			case LRG_PROCEDURAL_CHANNEL_ORM:
+				value[0] = s.occlusion;
+				value[1] = s.roughness;
+				value[2] = s.metallic;
+				break;
+			case LRG_PROCEDURAL_CHANNEL_EMISSION:
+				memcpy (value, s.emission, sizeof (s.emission));
+				lrg_mesh_data_color_to_srgb (value, value);
+				break;
+			case LRG_PROCEDURAL_CHANNEL_NORMAL:
+			case LRG_PROCEDURAL_CHANNEL_COLOR:
+			default:
+				lrg_mesh_data_color_to_srgb (s.color, value);
+				break;
+			}
+		}
+		for (c = 0; c < 4; c++)
+			px[c] = to_byte (value[c]);
+	}
+}
+
+GrlImage *
+lrg_procedural_texture_render_mesh_image (LrgProceduralTexture  *self,
+                                          const LrgMeshData     *mesh,
+                                          LrgProceduralChannel   channel,
+                                          guint                  width,
+                                          guint                  height,
+                                          guint                  padding,
+                                          GError               **error)
+{
+	g_autoptr(LrgMeshData) curved = NULL;
+	g_autofree guint8 *rgba = NULL;
+	g_autofree guint8 *covered = NULL;
+	g_autofree LrgTexelCopy *copies = NULL;
+	LrgTexelMap *map;
+	AtlasJob job;
+	gsize n_copies = 0;
+	gsize i;
+
+	g_return_val_if_fail (LRG_IS_PROCEDURAL_TEXTURE (self), NULL);
+	g_return_val_if_fail (mesh != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	if (width == 0 || height == 0 || width > MAX_IMAGE_SIZE || height > MAX_IMAGE_SIZE)
+	{
+		g_set_error (error, LRG_PROCEDURAL_TEXTURE_ERROR, LRG_PROCEDURAL_TEXTURE_ERROR_LIMIT,
+		             "cannot render %u x %u pixels", width, height);
+		return NULL;
+	}
+	job.program = _lrg_procedural_texture_get_program (self, error);
+	if (job.program == NULL)
+		return NULL;
+	map = _lrg_texel_map_new (mesh, LRG_MESH_ATTRIBUTE_UV, width, height, FALSE, TRUE, error);
+	if (map == NULL)
+		return NULL;
+	if (job.program->uses_curvature && lrg_mesh_data_get_layer (mesh, "curvature", NULL, NULL) == NULL)
+	{
+		curved = lrg_mesh_data_copy (mesh);
+		lrg_procedural_texture_compute_curvature (curved, NULL);
+		mesh = curved;
+	}
+	rgba = g_malloc0 ((gsize) width * height * 4);
+	covered = g_malloc0 ((gsize) width * height);
+	job.texture = self;
+	job.mesh = mesh;
+	job.map = map;
+	job.channel = channel;
+	job.rgba = rgba;
+	_lrg_parallel_for (map->n_samples, 1024, 0, atlas_range, &job);
+	for (i = 0; i < map->n_samples; i++)
+		covered[map->samples[i].texel] = 1;
+	copies = _lrg_texel_gutter (covered, width, height, padding, &n_copies);
+	for (i = 0; i < n_copies; i++)
+		memcpy (rgba + (gsize) copies[i].texel * 4, rgba + (gsize) copies[i].source * 4, 4);
+	_lrg_texel_map_free (map);
+	return grl_image_new_from_pixels ((gint) width, (gint) height, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, rgba);
 }

@@ -16,6 +16,7 @@
 #include <string.h>
 #include "../scene/lrg-mesh-data.h"
 #include "../scene/lrg-mesh-surface.h"
+#include "../shading/lrg-procedural-texture.h"
 #include "../graphics/lrg-hash-noise-private.h"
 #include "lrg-groom-shape.h"
 #include "lrg-feather.h"
@@ -619,6 +620,7 @@ typedef struct
 	gfloat       soften;
 	gfloat       roughness;
 	gfloat       flex;
+	LrgProceduralTexture *texture;   /* colours the strands, nullable */
 } GroomCoatLayer;
 
 void _lrg_groom_coat_layer_free (GroomCoatLayer *layer);
@@ -646,11 +648,29 @@ GroomV3 _lrg_feather_normal (LrgFeather *self,
 
 /* The atlas of all variants (one row each, root at the left), and the
  * rectangle of the vane each row shows: min x, max x, min y, max y. */
+/* How far each vertex of a built feather is from the shaft, 0 .. 1 at the
+ * edge of its vane. */
+gfloat * _lrg_feather_barbs (const LrgMeshData *feather);
+
+/* Colours a strand mesh: the layers `barb`, `shaft` and `random` a graph
+ * may read are only there while it runs. @barb may be NULL (hair). */
+void _lrg_groom_paint (LrgMeshData          *mesh,
+                       LrgProceduralTexture *texture,
+                       const gfloat         *barb,
+                       const gfloat         *shaft,
+                       const gfloat         *random);
+
+/* _lrg_groom_paint() of one built feather. */
+void _lrg_feather_paint (LrgMeshData          *feather,
+                         LrgProceduralTexture *texture,
+                         guint32               key);
+
 GrlImage * _lrg_feather_bake_atlas (LrgFeather *self,
                                     guint32     seed,
                                     guint       variants,
                                     guint       width,
                                     guint       row_height,
+                                    LrgProceduralTexture *texture,
                                     gfloat     *out_bounds);
 
 /* Rasterizes @mesh seen from +Z into a row of @pixels (linear RGBA floats

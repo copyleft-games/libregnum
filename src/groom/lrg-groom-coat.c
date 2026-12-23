@@ -39,6 +39,7 @@ _lrg_groom_coat_layer_free (GroomCoatLayer *layer)
 	g_free (layer->ups);
 	g_free (layer->cover);
 	g_clear_object (&layer->feather);
+	g_clear_object (&layer->texture);
 	g_free (layer);
 }
 
@@ -244,6 +245,8 @@ copy_layer (const GroomCoatLayer *from)
 		to->cover = (gfloat *) g_memdup2 (from->cover, MAX (from->n_cover, 1) * sizeof (gfloat));
 	if (from->feather != NULL)
 		g_object_ref (to->feather);   /* a private copy nobody edits */
+	if (from->texture != NULL)
+		g_object_ref (to->texture);
 	return to;
 }
 
@@ -335,6 +338,10 @@ typedef struct
 	guint16           *joints;
 	gfloat            *weights;
 	guint32           *indices;
+
+	/* for a layer with a texture: how far a vertex is along its barb */
+	GPtrArray         *proto_barbs;
+	gfloat            *barbs;
 } MeshJob;
 
 static void
@@ -582,6 +589,8 @@ feather_range (guint    first,
 			job->uvs[(v0 + k) * 2 + 1] = uv[k * 2 + 1];
 			if (job->detail == LRG_GROOM_DETAIL_CARD)
 				job->uvs[(v0 + k) * 2 + 1] = ((gfloat) s->variant + uv[k * 2 + 1]) / (gfloat) l->variants;
+			if (job->barbs != NULL)
+				job->barbs[v0 + k] = ((const gfloat *) g_ptr_array_index (job->proto_barbs, s->variant))[k];
 			for (c = 0; c < 3; c++)
 				job->colors[(v0 + k) * 4 + c] = col[k * 4 + c] * s->color[c];
 			job->colors[(v0 + k) * 4 + 3] = 1.0f;
@@ -622,6 +631,34 @@ hair_card_width (const GroomCoatLayer *l,
 	return (gfloat) (CLAMP (3.5 * spacing / MAX (mean, 1e-9), 2.1, 2.8) * spacing);
 }
 
+void
+lrg_groom_coat_set_layer_texture (LrgGroomCoat         *self,
+                                  guint                 layer,
+                                  LrgProceduralTexture *texture)
+{
+	GroomCoatLayer *l;
+
+	g_return_if_fail (LRG_IS_GROOM_COAT (self));
+	g_return_if_fail (texture == NULL || LRG_IS_PROCEDURAL_TEXTURE (texture));
+	l = get_layer (self, layer);
+	g_return_if_fail (l != NULL);
+
+	g_set_object (&l->texture, texture);
+}
+
+LrgProceduralTexture *
+lrg_groom_coat_get_layer_texture (LrgGroomCoat *self,
+                                  guint         layer)
+{
+	GroomCoatLayer *l;
+
+	g_return_val_if_fail (LRG_IS_GROOM_COAT (self), NULL);
+	l = get_layer (self, layer);
+	g_return_val_if_fail (l != NULL, NULL);
+
+	return l->texture;
+}
+
 static LrgMeshData *
 build_layer (LrgGroomCoat   *self,
              GroomCoatLayer *l,
@@ -633,6 +670,9 @@ build_layer (LrgGroomCoat   *self,
 	g_autofree gsize      *first_index = NULL;
 	g_autofree gfloat     *positions = NULL;
 	g_autofree guint32    *indices = NULL;
+	g_autofree gfloat     *barbs = NULL;
+	g_autoptr(GPtrArray)   proto_barbs = NULL;
+	gboolean               paint = l->texture != NULL && detail != LRG_GROOM_DETAIL_CARD;
 	MeshJob                job;
 	GroomRangeFunc         func;
 	guint64                n_vertices = 0;
@@ -712,8 +752,30 @@ build_layer (LrgGroomCoat   *self,
 	}
 	indices = g_new (guint32, (gsize) n_indices);
 	job.indices = indices;
+	if (paint && protos != NULL)
+	{
+		proto_barbs = g_ptr_array_new_with_free_func (g_free);
+		for (i = 0; i < protos->len; i++)
+			g_ptr_array_add (proto_barbs, _lrg_feather_barbs ((const LrgMeshData *) g_ptr_array_index (protos, i)));
+		barbs = g_new (gfloat, (gsize) n_vertices);
+		job.proto_barbs = proto_barbs;
+		job.barbs = barbs;
+	}
 	_lrg_groom_parallel (job.n_strands, func == feather_range ? 16 : 256, func, &job);
 	lrg_mesh_data_add_indices (mesh, indices, (gsize) n_indices);
+	if (paint)
+	{
+		g_autofree gfloat *shaft = g_new (gfloat, (gsize) n_vertices);
+		g_autofree gfloat *random = g_new (gfloat, (gsize) n_vertices);
+		gsize              v;
+
+		for (v = 0; v < n_vertices; v++)
+		{
+			shaft[v] = job.uvs[v * 2];
+			random[v] = job.uv2[v * 2 + 1];
+		}
+		_lrg_groom_paint (mesh, l->texture, barbs, shaft, random);
+	}
 	return mesh;
 }
 
@@ -807,6 +869,8 @@ lrg_groom_coat_layer_to_instances (LrgGroomCoat   *self,
 			for (k = 0; k < lrg_mesh_data_get_n_vertices (proto); k++)
 				uv[k * 2 + 1] = ((gfloat) i + uv[k * 2 + 1]) / (gfloat) l->variants;
 		}
+		else if (l->texture != NULL)
+			_lrg_feather_paint (proto, l->texture, l->seed + i);
 		lrg_instance_set_add_prototype (set, proto);
 	}
 	for (i = 0; i < l->n_strands; i++)
@@ -817,6 +881,7 @@ lrg_groom_coat_layer_to_instances (LrgGroomCoat   *self,
 		GroomV3            along = gv_unit_or (gv_sub (line[l->n_points - 1], line[0]), gv_perp (s->normal));
 		GroomV3            up = gv_unit_or (gv_reject (ups[l->n_points / 2], along), gv_perp (along));
 		GroomV3            side = gv_cross (along, up);
+		guint              k;
 		gfloat             m[16];
 		gfloat             color[4];
 
@@ -826,7 +891,9 @@ lrg_groom_coat_layer_to_instances (LrgGroomCoat   *self,
 		gv_store (m + 8, gv_scale (up, s->length));
 		gv_store (m + 12, line[0]);
 		m[15] = 1.0f;
-		memcpy (color, s->color, 3 * sizeof (gfloat));
+		/* a texture has the last word, as on the mesh */
+		for (k = 0; k < 3; k++)
+			color[k] = l->texture != NULL ? 1.0f : s->color[k];
 		color[3] = 1.0f;
 		lrg_instance_set_add (set, m, color, s->variant);
 	}
@@ -905,7 +972,7 @@ lrg_groom_coat_bake_texture (LrgGroomCoat *self,
 	width = CLAMP (width, 16, 4096);
 	row_height = CLAMP (row_height, 8, MIN (4096 / MIN (l->variants, 512), GROOM_MAX_ROW));
 	if (l->kind == LRG_GROOM_KIND_FEATHERS)
-		return _lrg_feather_bake_atlas (l->feather, l->seed, l->variants, width, row_height, NULL);
+		return _lrg_feather_bake_atlas (l->feather, l->seed, l->variants, width, row_height, l->texture, NULL);
 
 	/* strands no thinner than a texture can show */
 	thickness = 0.03f;

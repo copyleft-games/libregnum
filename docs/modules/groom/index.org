@@ -142,6 +142,7 @@ lrg_groom_layer_add_row (tail, fan);
 | =lrg_groom_coat_to_mesh()=, =lrg_groom_coat_layer_to_mesh()= | meshes; a submesh and slot per layer |
 | =lrg_groom_coat_layer_to_instances()= | a feather layer as an =LrgInstanceSet= |
 | =lrg_groom_coat_bake_texture()=, =lrg_groom_coat_create_material()= | cards |
+| =lrg_groom_coat_set_layer_texture()=, =lrg_groom_coat_get_layer_texture()= | an [[file:../shading/procedural-texture.org][LrgProceduralTexture]] that colours the strands from =shaft= (root to tip), =barb= (0 at a feather's shaft, 1 at the edge) and =random= |
 | =lrg_groom_coat_tint_skin()= | colour the skin like the coat, so gaps do not show |
 | =lrg_groom_sway_mesh()= | wind on the CPU |
 
@@ -379,7 +380,7 @@ A solid that keeps an area free, cuts strands or attracts them: =lrg_groom_shape
 - Wind and motion bend strands by a formula. They do not collide with the body, and a strong wind stretches long hair. There is no strand simulation.
 - Strands do not push each other away, and layers do not know of each other. Exclude the area under a wing if the coat shows through it.
 - Shadows and the debug views show a swaying coat at rest.
-- The engine's lit shader has no hair or translucency model: strands are lit as thin solids. The tangents are there for a shader or a path tracer that has one.
+- There is no hair reflection model, in the lit shader or in [[file:../lighting/path-tracer.org][LrgPathTracer]]: strands are lit as thin solids. A layer material with =translucency= lets light through feathers in both. The tangents are there for a shader that has more.
 - Setting a new coat uploads its meshes again. Move an animated body by skinning, not by posing the coat every frame.
 - Trims are for hair and fur. Feathers are kept whole.
 - Where a comb field begins (a crown, the front of a head) feathers point away from one spot on all sides. A few that lie across it hide the roots there; with =count= or rows no feathers are added.

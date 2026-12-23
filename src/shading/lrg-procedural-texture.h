@@ -999,6 +999,36 @@ gboolean lrg_procedural_texture_apply_to_mesh (LrgProceduralTexture  *self,
                                                GError               **error);
 
 /**
+ * lrg_procedural_texture_render_mesh_image:
+ * @self: an #LrgProceduralTexture
+ * @mesh: a mesh whose uvs give every place a texel of its own
+ *   (#LrgUvUnwrap's, or a profile's); uvs outside 0 .. 1 are left out
+ * @channel: what to show
+ * @width: width in pixels
+ * @height: height in pixels
+ * @padding: how many texels around the uv charts repeat their edge
+ * @error: return location for a #GError
+ *
+ * Bakes the texture as the surface of @mesh shows it into an image for
+ * its uvs: more detail than lrg_procedural_texture_apply_to_mesh() has
+ * vertices for, and for renderers and files that take textures.  Each
+ * texel is evaluated once, with its size on the surface as the footprint.
+ * %LRG_PROCEDURAL_CHANNEL_NORMAL is relative to the mesh's normals.
+ *
+ * Returns: (transfer full) (nullable): an RGBA8 image, transparent outside
+ *   the charts and their padding, or %NULL when the graph has an error or
+ *   the mesh no uvs
+ */
+LRG_AVAILABLE_IN_ALL
+GrlImage * lrg_procedural_texture_render_mesh_image (LrgProceduralTexture  *self,
+                                                     const LrgMeshData     *mesh,
+                                                     LrgProceduralChannel   channel,
+                                                     guint                  width,
+                                                     guint                  height,
+                                                     guint                  padding,
+                                                     GError               **error);
+
+/**
  * lrg_procedural_texture_displace_mesh:
  * @self: an #LrgProceduralTexture
  * @mesh: the mesh to displace

@@ -560,12 +560,97 @@ lrg_feather_build (LrgFeather     *self,
 	return mesh;
 }
 
+gfloat *
+_lrg_feather_barbs (const LrgMeshData *feather)
+{
+	enum { ROWS = 48 };
+	guint         n = lrg_mesh_data_get_n_vertices (feather);
+	const gfloat *pos = lrg_mesh_data_get_positions (feather, NULL);
+	gfloat       *out = g_new0 (gfloat, MAX (n, 1));
+	gfloat        lo[3];
+	gfloat        hi[3];
+	gfloat        edge[2][ROWS];
+	guint         i;
+
+	if (!lrg_mesh_data_get_bounds (feather, lo, hi) || hi[1] <= lo[1])
+		return out;
+	/* how wide each vane is along the shaft, from the vertices there */
+	memset (edge, 0, sizeof edge);
+	for (i = 0; i < n; i++)
+	{
+		gfloat  x = pos[(gsize) i * 3];
+		guint   row = MIN ((guint) ((pos[(gsize) i * 3 + 1] - lo[1]) / (hi[1] - lo[1]) * ROWS), ROWS - 1U);
+		gfloat *e = &edge[x < 0.0f ? 1 : 0][row];
+
+		*e = MAX (*e, fabsf (x));
+	}
+	for (i = 0; i < n; i++)
+	{
+		gfloat x = pos[(gsize) i * 3];
+		guint  row = MIN ((guint) ((pos[(gsize) i * 3 + 1] - lo[1]) / (hi[1] - lo[1]) * ROWS), ROWS - 1U);
+		gfloat e = edge[x < 0.0f ? 1 : 0][row];
+
+		out[i] = e > 0.0f ? fabsf (x) / e : 0.0f;
+	}
+	return out;
+}
+
+void
+_lrg_groom_paint (LrgMeshData          *mesh,
+                  LrgProceduralTexture *texture,
+                  const gfloat         *barb,
+                  const gfloat         *shaft,
+                  const gfloat         *random)
+{
+	static const gchar *const names[3] = { "barb", "shaft", "random" };
+	const gfloat             *values[3];
+	g_autoptr(GError)         error = NULL;
+	guint                     n = lrg_mesh_data_get_n_vertices (mesh);
+	guint                     k;
+
+	if (n == 0)
+		return;
+	values[0] = barb;
+	values[1] = shaft;
+	values[2] = random;
+	for (k = 0; k < 3; k++)
+		if (values[k] != NULL)
+			lrg_mesh_data_set_layer (mesh, names[k], 1, values[k], n);
+		else
+			lrg_mesh_data_add_layer (mesh, names[k], 1, 0.0f);
+	if (!lrg_procedural_texture_apply_to_mesh (texture, mesh, 0.0f, FALSE, &error))
+		g_warning ("The texture of a groom layer: %s", error->message);
+	for (k = 0; k < 3; k++)
+		lrg_mesh_data_remove_layer (mesh, names[k]);
+}
+
+void
+_lrg_feather_paint (LrgMeshData          *feather,
+                    LrgProceduralTexture *texture,
+                    guint32               key)
+{
+	guint              n = lrg_mesh_data_get_n_vertices (feather);
+	const gfloat      *uv = lrg_mesh_data_get_uvs (feather, NULL);
+	g_autofree gfloat *barb = _lrg_feather_barbs (feather);
+	g_autofree gfloat *shaft = g_new (gfloat, MAX (n, 1));
+	g_autofree gfloat *random = g_new (gfloat, MAX (n, 1));
+	guint              i;
+
+	for (i = 0; i < n; i++)
+	{
+		shaft[i] = uv[(gsize) i * 2];
+		random[i] = groom_rnd (lrg_hash_mix (key), 60);
+	}
+	_lrg_groom_paint (feather, texture, barb, shaft, random);
+}
+
 GrlImage *
 _lrg_feather_bake_atlas (LrgFeather *self,
                          guint32     seed,
                          guint       variants,
                          guint       width,
                          guint       row_height,
+                         LrgProceduralTexture *texture,
                          gfloat     *out_bounds)
 {
 	const guint        s = GROOM_SUPERSAMPLE;
@@ -579,6 +664,11 @@ _lrg_feather_bake_atlas (LrgFeather *self,
 		gfloat                 bounds[4];
 
 		measure (full, bounds);
+		if (texture != NULL)
+		{
+			finish (full, bounds);
+			_lrg_feather_paint (full, texture, seed + i);
+		}
 		_lrg_groom_raster (full, bounds, samples, width * s, row_height * s);
 		_lrg_groom_resolve (samples, width, row_height, rgba + (gsize) i * row_height * width * 4, width * 4);
 		if (out_bounds != NULL)
@@ -597,5 +687,5 @@ lrg_feather_bake_texture (LrgFeather *self,
 	g_return_val_if_fail (LRG_IS_FEATHER (self), NULL);
 	width = CLAMP (width, 16, 4096);
 	height = CLAMP (height, 8, GROOM_MAX_ROW);
-	return _lrg_feather_bake_atlas (self, seed, 1, width, height, NULL);
+	return _lrg_feather_bake_atlas (self, seed, 1, width, height, NULL, NULL);
 }
