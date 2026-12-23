@@ -26,6 +26,7 @@
 #include "../voxel/lrg-voxel-rig.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-skinned-model-component.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 
 /* the rate a voxel flipbook is measured in */
 #define FLIPBOOK_FPS (10.0)

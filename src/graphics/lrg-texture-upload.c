@@ -26,6 +26,7 @@
 #include "graphics/lrg-texture-upload.h"
 #include "graphics/lrg-texture-codec.h"
 #include "graphics/lrg-gpu-caps.h"
+#include "lrg-gpu-thread-private.h"
 
 /* the lrg_texture_set_default_fallback() value; DEFAULT = not set */
 static gint default_fallback = LRG_TEXTURE_FALLBACK_DEFAULT;

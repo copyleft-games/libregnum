@@ -34,6 +34,9 @@
 #include "lrg-editor-terrain-panel.h"
 #include "lrg-editor-nav-panel.h"
 #include "lrg-editor-voxel-panel.h"
+#include "lrg-editor-render-panel.h"
+#include "data/lrg-editor-pixel-editor.h"
+#include "../lrg-editor-server-params-private.h"
 #include "lrg-editor-destruction-panel.h"
 #include "../lrg-editor-destruction.h"
 #include "lrg-editor-ai-debug-panel.h"
@@ -250,6 +253,7 @@ create_panels (LrgEditorApp *self)
 	make_panel (self, LRG_EDITOR_VOXEL_PANEL_ID, "Voxels", "star", LRG_WIDGET (lrg_editor_voxel_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_DESTRUCTION_PANEL_ID, "Destruction", "warning",
 	            LRG_WIDGET (lrg_editor_destruction_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_RENDER_PANEL_ID, "Render", "eye", LRG_WIDGET (lrg_editor_render_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_BAKE_PANEL_ID, "Lighting", "refresh", LRG_WIDGET (lrg_editor_bake_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_NAV_PANEL_ID, "Navigation", "arrow-right", LRG_WIDGET (lrg_editor_nav_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_PHYSICS_PANEL_ID, "Physics", "download", LRG_WIDGET (lrg_editor_physics_panel_new (self)), TRUE);
@@ -322,6 +326,7 @@ dock_default (LrgEditorApp *self,
 		{ "ai", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "voxels", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "destruction", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "render", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "sources", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "inspector-2", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "vcs", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
@@ -360,7 +365,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 	static const gchar *order[] = {
 		"viewport", "hierarchy", "inspector", "assets", "console", "problems", "history",
 		"timeline", "sequencer", "profiler", "frame", "code", "debug", "memory", "network",
-		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "destruction", "sources",
+		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "destruction", "render", "sources",
 		"inspector-2", "vcs", "game-view", "scenes", NULL
 	};
 	LrgDockArea   *dock = lrg_editor_window_get_dock (self->window);
@@ -482,6 +487,18 @@ lrg_editor_app_add_panel (LrgEditorApp *self,
  * Construction
  * ========================================================================== */
 
+/* What generate.start uses follows the preferences at once. */
+static void
+on_asset_generator (LrgEditorSettings *settings,
+                    GParamSpec        *pspec,
+                    LrgEditorServer   *server)
+{
+	g_autofree gchar *generator = NULL;
+
+	g_object_get (settings, "asset-generator", &generator, NULL);
+	lrg_editor_server_set_asset_generator (server, generator);
+}
+
 LrgEditorApp *
 lrg_editor_app_new (LrgEditor *editor)
 {
@@ -497,6 +514,7 @@ lrg_editor_app_new (LrgEditor *editor)
 	lrg_editor_export_register (self->server, NULL);
 	lrg_editor_server_set_external_editor (self->server, self->external);
 	lrg_editor_server_set_log (self->server, self->log);
+	g_signal_connect_object (self->settings, "notify::asset-generator", G_CALLBACK (on_asset_generator), self->server, 0);
 
 	/* The headless view model */
 	self->view = lrg_editor_view_state_new (self->editor);
@@ -1460,6 +1478,38 @@ editor_app_perform_pending (LrgEditorApp  *self,
 	}
 }
 
+/* Open pixel art with unsaved changes. */
+static guint
+dirty_pictures (LrgEditorApp *self)
+{
+	g_autoptr(GList)  docs = lrg_editor_pixel_document_list (self->editor);
+	guint             n = 0;
+	GList            *l;
+
+	for (l = docs; l != NULL; l = l->next)
+		n += lrg_editor_pixel_document_get_dirty (l->data) ? 1 : 0;
+	return n;
+}
+
+static gboolean
+save_pictures (LrgEditorApp *self)
+{
+	g_autoptr(GList)  docs = lrg_editor_pixel_document_list (self->editor);
+	GList            *l;
+
+	for (l = docs; l != NULL; l = l->next)
+	{
+		g_autoptr(GError) error = NULL;
+
+		if (lrg_editor_pixel_document_get_dirty (l->data) && !lrg_editor_pixel_document_save (l->data, NULL, &error))
+		{
+			editor_app_notify (self, EDITOR_NOTIFY_ERROR, "%s", error->message);
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
 void
 editor_app_request (LrgEditorApp  *self,
                     EditorPending  what,
@@ -1470,16 +1520,20 @@ editor_app_request (LrgEditorApp  *self,
 	g_object_get (self->settings, "confirm-on-close", &confirm, NULL);
 
 	/* Ask before throwing away unsaved work (not possible headless) */
-	if (lrg_editor_is_dirty (self->editor) && confirm && !editor_app_is_headless (self))
+	if ((lrg_editor_is_dirty (self->editor) || (what == EDITOR_PENDING_QUIT && dirty_pictures (self) > 0)) && confirm &&
+	    !editor_app_is_headless (self))
 	{
 		g_autofree gchar *message = NULL;
 
 		self->pending = what;
 		g_free (self->pending_path);
 		self->pending_path = g_strdup (path);
-		message = g_strdup_printf ("\"%s\" has unsaved changes.",
-		                           lrg_editor_get_path (self->editor) != NULL
-		                           ? lrg_editor_get_path (self->editor) : "untitled");
+		if (lrg_editor_is_dirty (self->editor))
+			message = g_strdup_printf ("\"%s\" has unsaved changes.",
+			                           lrg_editor_get_path (self->editor) != NULL
+			                           ? lrg_editor_get_path (self->editor) : "untitled");
+		else
+			message = g_strdup_printf ("%u picture(s) have unsaved changes.", dirty_pictures (self));
 		editor_dialog_confirm (self, message);
 		return;
 	}
@@ -1516,6 +1570,17 @@ editor_app_confirm_choice (LrgEditorApp *self,
 	if (choice == 2)
 	{
 		self->quit_requested = FALSE;
+		return;
+	}
+	if (choice == 0 && what == EDITOR_PENDING_QUIT && !save_pictures (self))
+	{
+		self->quit_requested = FALSE;
+		return;
+	}
+	if (choice == 0 && !lrg_editor_is_dirty (self->editor))
+	{
+		/* only pictures were unsaved */
+		editor_app_perform_pending (self, what, path);
 		return;
 	}
 	if (choice == 0 && lrg_editor_get_path (self->editor) == NULL)
@@ -2157,6 +2222,8 @@ tick_timers (LrgEditorApp *self,
 		}
 	}
 	editor_thumbnails_pump (self);
+	/* a film drawn on the GPU: one frame of it per frame of ours */
+	editor_render_pump (self->editor);
 	autosave_tick (self);
 	if (self->problems_dirty && self->time - self->problems_time > PROBLEMS_DEBOUNCE)
 		editor_app_validate_now (self);
@@ -2404,6 +2471,7 @@ lrg_editor_app_run (LrgEditorApp *self)
 	/* GL objects go before the context: thumbnails, the scene renderer,
 	 * the viewport's render texture (leaving render mode frees it) */
 	editor_dialog_close_all (self);
+	editor_render_abort (self->editor);
 	editor_thumbnails_window_closing (self);
 	lrg_editor_scene_renderer_release (self->renderer);
 	{

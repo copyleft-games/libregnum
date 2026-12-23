@@ -18,6 +18,7 @@
 #include "../lrg-entity3d.h"
 #include "../../scene/lrg-material3d.h"
 #include "../../core/lrg-asset-manager.h"
+#include "../../graphics/lrg-gpu-thread-private.h"
 
 struct _LrgMeshRendererComponent
 {

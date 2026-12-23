@@ -18,6 +18,7 @@
 #include "lrg-mesh-data-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-mesh-simplify.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 
 /* ==========================================================================
  * LrgUvMesh

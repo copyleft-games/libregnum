@@ -53,6 +53,7 @@
 #include "../../destruction/lrg-destruction-world.h"
 #include "../../destruction/lrg-destruction-material.h"
 #include "../../destruction/lrg-destructible-structure.h"
+#include "../../graphics/lrg-gpu-thread-private.h"
 
 #define STRUCTURES_KEY "lrg-destruction-structures"
 

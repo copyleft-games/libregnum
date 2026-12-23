@@ -24,6 +24,7 @@
 #include "../scene/lrg-material3d.h"
 
 #include <raylib.h>
+#include "../graphics/lrg-gpu-thread-private.h"
 
 /* ==========================================================================
  * Enums

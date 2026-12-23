@@ -79,7 +79,7 @@ static const GOptionEntry entries[] = {
 	{ "tail", 0, 0, G_OPTION_ARG_INT, &opt_tail, "Log records to show first (default 50)", "N" },
 	{ "window", 0, 0, G_OPTION_ARG_NONE, &opt_window, "Screenshot the whole window, not just the viewport", NULL },
 	{ "force", 0, 0, G_OPTION_ARG_NONE, &opt_force, "Discard unsaved changes (open, new, quit)", NULL },
-	{ "wait", 0, 0, G_OPTION_ARG_NONE, &opt_wait, "Wait for a started job to finish (env bake, bake start)", NULL },
+	{ "wait", 0, 0, G_OPTION_ARG_NONE, &opt_wait, "Wait for a started job to finish and print its result (env bake, bake start, mesh build, render ...)", NULL },
 	{ "level", 'l', 0, G_OPTION_ARG_STRING, &opt_level,
 	  "Toast level for notify: info, success, warning, error (or 0-3)", "LEVEL" },
 	{ "type", 't', 0, G_OPTION_ARG_STRING, &opt_type, "Asset type filter for get assets", "TYPE" },
@@ -242,6 +242,23 @@ static const gchar *description =
 	"  network stats|history|enable|reset|show ... [key=value...]\n"
 	"                                   network stats (Network panel)\n"
 	/* m67e-usage: end */
+	"  job list|status|cancel|wait [ID]\n"
+	"                                   long work of the editor (the commands below marked *); --wait on them\n"
+	"                                   waits and prints the result\n"
+	"  mesh build* SHAPE.yaml OUT.glb | mesh profile lathe|extrude|sweep OUT.glb points=... |\n"
+	"       mesh export MODEL OUT.glb | mesh info MODEL ... [key=value...]\n"
+	"                                   models from shape files and outlines (.glb, .gltf, .obj)\n"
+	"  groom apply* FILE.rgroom OUT.glb mesh=MODEL [detail=card|full|simple] [--node N] | groom info FILE\n"
+	"                                   hair, fur and feathers on a model\n"
+	"  render still* OUT.png [camera=NODE] [samples=N] | render sequence* FILE.rseq OUT [path_traced=N] | render show\n"
+	"                                   path traced pictures of the level, films (.mp4 .webm .mov .gif or a directory)\n"
+	"  texture presets | texture bake* PRESET|FILE DIR [size=N] [mesh=MODEL]   procedural textures and their .rmat\n"
+	"  backdrop bake* OUT.hdr [sky=S] [scenery=S] [time_of_day=H] [preview=P.png]   skies with scenery\n"
+	"  sprite bake* MODEL OUT.rsprite [directions=N] [frame_width=N] [palette=P] ...   a model as pixel art\n"
+	"  pixel new|open|show|info|list|get|draw|select|transform|layer|frame|tag|resize|palette|fix|undo|redo|tool|save|\n"
+	"        export|convert|cleanup*|close ... [key=value...]\n"
+	"                                   pixel art and Aseprite files (path=... for one not used last)\n"
+	"  generate status | generate start* KIND PROMPT output=DIR   assets from a prompt (off unless configured)\n"
 	"  asset new KIND [path=P] [name=N] [image=I]  a new asset file (bt fsm particles weather mixer song foley tileset\n"
 	"                                   sprite water nav-settings terrain ...)\n"
 	"  logs [--tail N] [-w]             editor log; -w follows\n"
@@ -314,6 +331,14 @@ static const gchar *description =
 	"  lrgeditorctl tileset rule-tile preset grass preset=blob47 first=16 path=tiles/ground.rtileset\n"
 	"  lrgeditorctl sprite clip add walk frames=[0,1,2,3] fps=10 path=sprites/hero.rsprite\n"
 	"  lrgeditorctl asset new bt path=ai/guard.rbt; lrgeditorctl asset new sprite image=sprites/hero.png\n"
+	"  lrgeditorctl mesh build shapes/duck.yaml models/duck.glb resolution=128 --wait\n"
+	"  lrgeditorctl mesh profile lathe hat.glb 'points=[[0.8,0],[0.45,0.02],[0.45,0.8],[0,0.8]]' color=#202028\n"
+	"  lrgeditorctl groom apply down.rgroom models/furry.glb --node Duck --wait\n"
+	"  lrgeditorctl render still shots/duck.png camera=Camera width=1280 height=720 samples=128 --wait\n"
+	"  lrgeditorctl render sequence seq/intro.rseq intro.mp4 fps=24 motion_samples=8 --wait\n"
+	"  lrgeditorctl sprite bake models/hero.glb sprites/hero.rsprite directions=8 palette=studio32 --wait\n"
+	"  lrgeditorctl pixel new art/gem.aseprite 16; lrgeditorctl pixel draw fill at=[8,8] color=#3060ff\n"
+	"  lrgeditorctl pixel convert art/hero.aseprite sprites/hero.rsprite\n"
 	"  lrgeditorctl notify 'Build finished' --level success\n"
 	"  claude mcp add libregnum -- lrgeditorctl mcp\n";
 
@@ -3809,6 +3834,7 @@ static const M67Verb m67_sprite_verbs[] = {
 	{ "event", "sprite.event", { "clip", "op", "~frame", NULL }, NULL, { NULL }, FALSE },
 	{ "play", "sprite.play", { NULL }, NULL, { NULL }, FALSE },
 	{ "save", "sprite.save", { NULL }, NULL, { NULL }, FALSE },
+	{ "bake", "sprite.bake", { "@path", "@output", NULL }, NULL, { NULL }, FALSE },
 };
 
 /* debug state|show|breakpoints|set-breakpoint|remove-breakpoint|toggle-breakpoint|clear-breakpoints|continue|pause|step-over|step-in|step-out|stop|stack|scopes|variables|evaluate|watches|add-watch|remove-watch|dap-start|dap-stop */
@@ -3997,6 +4023,80 @@ static const M67Verb m67_network_verbs[] = {
 	{ "show", "network.show", { NULL }, NULL, { NULL }, FALSE },
 };
 
+/* job list|status|cancel|wait (long work of the editor; wait is not a method, see m67_run()) */
+static const M67Verb m67_job_verbs[] = {
+	{ "list", "job.list", { NULL }, NULL, { NULL }, FALSE },
+	{ "status", "job.status", { "~job", NULL }, NULL, { NULL }, FALSE },
+	{ "cancel", "job.cancel", { "~job", NULL }, NULL, { NULL }, FALSE },
+	{ "wait", "job.status", { "~job", NULL }, NULL, { NULL }, FALSE },
+};
+
+/* mesh build|profile|export|info (shape YAML and outlines to models) */
+static const M67Verb m67_mesh_verbs[] = {
+	{ "build", "mesh.build", { "@path", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "profile", "mesh.profile", { "kind", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "export", "mesh.export", { "@path", "@output", NULL }, NULL, { NULL }, TRUE },
+	{ "info", "mesh.info", { "@path", NULL }, NULL, { NULL }, FALSE },
+};
+
+/* groom apply|info (.rgroom hair, fur and feathers on a model) */
+static const M67Verb m67_groom_verbs[] = {
+	{ "apply", "groom.apply", { "@path", "@output", NULL }, NULL, { NULL }, TRUE },
+	{ "info", "groom.info", { "@path", NULL }, NULL, { NULL }, FALSE },
+};
+
+/* render still|sequence|show (path traced stills, films) */
+static const M67Verb m67_render_verbs[] = {
+	{ "still", "render.still", { "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "sequence", "render.sequence", { "@sequence", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "show", "render.show", { "mode", NULL }, NULL, { NULL }, FALSE },
+};
+
+/* texture presets|bake (procedural textures) */
+static const M67Verb m67_texture_verbs[] = {
+	{ "presets", "texture.presets", { NULL }, NULL, { NULL }, FALSE },
+	{ "bake", "texture.bake", { "texture", "@output", NULL }, NULL, { NULL }, FALSE },
+};
+
+/* backdrop bake (procedural skies and scenery) */
+static const M67Verb m67_backdrop_verbs[] = {
+	{ "bake", "backdrop.bake", { "@output", NULL }, NULL, { NULL }, FALSE },
+};
+
+/* pixel new|open|show|info|list|get|draw|select|transform|layer|frame|tag|resize|palette|fix|cleanup|undo|redo|tool|
+ * save|export|convert|close (pixel art; without path= the picture used last) */
+static const M67Verb m67_pixel_verbs[] = {
+	{ "new", "pixel.new", { "@path", "~width", "~height", NULL }, NULL, { NULL }, FALSE },
+	{ "open", "pixel.open", { "@path", NULL }, NULL, { NULL }, FALSE },
+	{ "show", "pixel.show", { "@path", NULL }, NULL, { NULL }, FALSE },
+	{ "info", "pixel.info", { "@path", NULL }, NULL, { NULL }, FALSE },
+	{ "list", "pixel.list", { NULL }, NULL, { NULL }, FALSE },
+	{ "get", "pixel.get", { "@path", NULL }, NULL, { NULL }, FALSE },
+	{ "draw", "pixel.draw", { "op", NULL }, NULL, { NULL }, FALSE },
+	{ "select", "pixel.select", { "op", NULL }, NULL, { NULL }, FALSE },
+	{ "transform", "pixel.transform", { "op", NULL }, NULL, { NULL }, FALSE },
+	{ "layer", "pixel.layer", { "op", NULL }, NULL, { NULL }, FALSE },
+	{ "frame", "pixel.frame", { "op", NULL }, NULL, { NULL }, FALSE },
+	{ "tag", "pixel.tag", { "op", "name", NULL }, NULL, { NULL }, FALSE },
+	{ "resize", "pixel.resize", { "~width", "~height", NULL }, NULL, { NULL }, FALSE },
+	{ "palette", "pixel.palette", { "op", "name", NULL }, NULL, { NULL }, FALSE },
+	{ "fix", "pixel.fix", { "op", NULL }, NULL, { NULL }, FALSE },
+	{ "cleanup", "pixel.cleanup", { "@path", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "undo", "pixel.undo", { NULL }, NULL, { NULL }, FALSE },
+	{ "redo", "pixel.redo", { NULL }, NULL, { NULL }, FALSE },
+	{ "tool", "pixel.tool", { "tool", NULL }, NULL, { NULL }, FALSE },
+	{ "save", "pixel.save", { "@as", NULL }, NULL, { NULL }, FALSE },
+	{ "export", "pixel.export", { "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "convert", "pixel.convert", { "@path", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "close", "pixel.close", { "@path", NULL }, NULL, { NULL }, FALSE },
+};
+
+/* generate status|start (assets from a prompt; off unless the preferences name a generator) */
+static const M67Verb m67_generate_verbs[] = {
+	{ "status", "generate.status", { NULL }, NULL, { NULL }, FALSE },
+	{ "start", "generate.start", { "kind", "prompt", NULL }, NULL, { NULL }, FALSE },
+};
+
 /* the M6/M7/M8 families: lrgeditorctl FAMILY VERB ... */
 static const struct
 {
@@ -4029,6 +4129,14 @@ static const struct
 	{ "foley", m67_foley_verbs, G_N_ELEMENTS (m67_foley_verbs) },
 	{ "memory", m67_memory_verbs, G_N_ELEMENTS (m67_memory_verbs) },
 	{ "network", m67_network_verbs, G_N_ELEMENTS (m67_network_verbs) },
+	{ "job", m67_job_verbs, G_N_ELEMENTS (m67_job_verbs) },
+	{ "mesh", m67_mesh_verbs, G_N_ELEMENTS (m67_mesh_verbs) },
+	{ "groom", m67_groom_verbs, G_N_ELEMENTS (m67_groom_verbs) },
+	{ "render", m67_render_verbs, G_N_ELEMENTS (m67_render_verbs) },
+	{ "texture", m67_texture_verbs, G_N_ELEMENTS (m67_texture_verbs) },
+	{ "backdrop", m67_backdrop_verbs, G_N_ELEMENTS (m67_backdrop_verbs) },
+	{ "pixel", m67_pixel_verbs, G_N_ELEMENTS (m67_pixel_verbs) },
+	{ "generate", m67_generate_verbs, G_N_ELEMENTS (m67_generate_verbs) },
 };
 /* m67e-generated: end */
 
@@ -4128,6 +4236,55 @@ m67_params (const M67Verb  *row,
 }
 
 /*
+ * job_wait:
+ * Asks about a job until it ends, then prints what it made.  Exits 1 when
+ * it failed or was cancelled.  Interrupting the wait leaves the job alone.
+ */
+static gboolean
+job_wait (gint64   id,
+          GError **error)
+{
+	gboolean tty = isatty (STDERR_FILENO);
+	guint    pause = 50;
+
+	for (;;)
+	{
+		g_autoptr(JsonObject) p = json_object_new ();
+		g_autoptr(JsonNode)   r = NULL;
+		JsonObject           *o;
+		const gchar          *state;
+
+		json_object_set_int_member (p, "job", id);
+		r = call ("job.status", p, error);
+		if (r == NULL)
+			return FALSE;
+		o = json_node_get_object (r);
+		state = str_member (o, "state");
+		if (g_strcmp0 (state, "running") == 0)
+		{
+			if (tty)
+				g_printerr ("\r%3.0f%%  %s\033[K", json_object_get_double_member_with_default (o, "progress", 0.0) * 100.0,
+				            str_member (o, "stage") != NULL ? str_member (o, "stage") : "");
+			g_usleep (pause * 1000);
+			pause = MIN (pause * 2, 500);
+			continue;
+		}
+		if (tty)
+			g_printerr ("\r\033[K");
+		if (g_strcmp0 (state, "done") != 0)
+		{
+			g_set_error (error, LRG_CTL_ERROR, LRG_CTL_ERROR_REMOTE, "job %" G_GINT64_FORMAT " %s%s%s", id,
+			             state != NULL ? state : "is gone", str_member (o, "error") != NULL ? ": " : "",
+			             str_member (o, "error") != NULL ? str_member (o, "error") : "");
+			return FALSE;
+		}
+		lrg_ctl_print (json_object_has_member (o, "result") ? json_object_get_member (o, "result") : r,
+		               output == LRG_CTL_FORMAT_DEFAULT ? LRG_CTL_FORMAT_YAML : output);
+		return TRUE;
+	}
+}
+
+/*
  * m67_run:
  * Runs "FAMILY VERB ..." of an M6/M7 family; a bare FAMILY runs its
  * "get" (or "state") verb. The result prints as YAML by default.
@@ -4160,6 +4317,10 @@ m67_run (const gchar   *family,
 		r = call (table[i].method, p, error);
 		if (r == NULL)
 			return FALSE;
+		/* methods that start a job answer with it */
+		if ((opt_wait || (table == m67_job_verbs && g_strcmp0 (verb, "wait") == 0)) && JSON_NODE_HOLDS_OBJECT (r) &&
+		    json_object_has_member (json_node_get_object (r), "job"))
+			return job_wait (json_object_get_int_member (json_node_get_object (r), "job"), error);
 		lrg_ctl_print (r, output == LRG_CTL_FORMAT_DEFAULT ? LRG_CTL_FORMAT_YAML : output);
 		return TRUE;
 	}
@@ -4334,7 +4495,7 @@ static const gchar *completion_script =
 	"\tesac\n"
 	"\tif [[ ${COMP_CWORD} -eq 1 ]]\n"
 	"\tthen\n"
-	"\t\tmapfile -t COMPREPLY < <(compgen -W 'sessions get describe create delete set rename move duplicate edit apply select run play stop game undo redo save reload validate open new view screenshot logs events call notify quit mcp completion version tiles timeline thumbnail meta vcs prefab code inspector hierarchy asset source profiler data palette preferences material shader shadergraph env post lod bake seq skel2d anim bonemap clip physics physasset nav bt fsm ai particles weather terrain voxel water mixer audio tileset sprite debug lsp frame script vscript song foley memory network merge po collab scenes gizmo' -- \"${cur}\")\n"
+	"\t\tmapfile -t COMPREPLY < <(compgen -W 'sessions get describe create delete set rename move duplicate edit apply select run play stop game undo redo save reload validate open new view screenshot logs events call notify quit mcp completion version tiles timeline thumbnail meta vcs prefab code inspector hierarchy asset source profiler data palette preferences material shader shadergraph env post lod bake seq skel2d anim bonemap clip physics physasset nav bt fsm ai particles weather terrain voxel water mixer audio tileset sprite debug lsp frame script vscript song foley memory network job mesh groom render texture backdrop pixel generate merge po collab scenes gizmo' -- \"${cur}\")\n"
 	"\t\treturn\n"
 	"\tfi\n"
 	"\tcase \"${verb}\" in\n"
@@ -4391,7 +4552,15 @@ static const gchar *completion_script =
 	"\t\taudio) mapfile -t COMPREPLY < <(compgen -W 'get set curve buses formats' -- \"${cur}\") ;;\n"
 	"\t\ttiles) mapfile -t COMPREPLY < <(compgen -W 'state grid brush autopaint refresh cell-at tile-info' -- \"${cur}\") ;;\n"
 	"\t\ttileset) mapfile -t COMPREPLY < <(compgen -W 'create open get set select tile collision rule-tile rule preview save' -- \"${cur}\") ;;\n"
-	"\t\tsprite) mapfile -t COMPREPLY < <(compgen -W 'create open get slice frame clip clip-frame event play save' -- \"${cur}\") ;;\n"
+	"\t\tjob) mapfile -t COMPREPLY < <(compgen -W 'list status cancel wait' -- \"${cur}\") ;;\n"
+	"\t\tmesh) mapfile -t COMPREPLY < <(compgen -W 'build profile export info' -- \"${cur}\") ;;\n"
+	"\t\tgroom) mapfile -t COMPREPLY < <(compgen -W 'apply info' -- \"${cur}\") ;;\n"
+	"\t\trender) mapfile -t COMPREPLY < <(compgen -W 'still sequence show' -- \"${cur}\") ;;\n"
+	"\t\ttexture) mapfile -t COMPREPLY < <(compgen -W 'presets bake' -- \"${cur}\") ;;\n"
+	"\t\tbackdrop) mapfile -t COMPREPLY < <(compgen -W 'bake' -- \"${cur}\") ;;\n"
+	"\t\tpixel) mapfile -t COMPREPLY < <(compgen -W 'new open show info list get draw select transform layer frame tag resize palette fix cleanup undo redo tool save export convert close' -- \"${cur}\") ;;\n"
+	"\t\tgenerate) mapfile -t COMPREPLY < <(compgen -W 'status start' -- \"${cur}\") ;;\n"
+	"\t\tsprite) mapfile -t COMPREPLY < <(compgen -W 'create open get slice frame clip clip-frame event play save bake' -- \"${cur}\") ;;\n"
 	"\t\tdebug) mapfile -t COMPREPLY < <(compgen -W 'state show breakpoints set-breakpoint remove-breakpoint toggle-breakpoint clear-breakpoints continue pause step-over step-in step-out stop stack scopes variables evaluate watches add-watch remove-watch dap-start dap-stop' -- \"${cur}\") ;;\n"
 	"\t\tlsp) mapfile -t COMPREPLY < <(compgen -W 'servers status diagnostics complete hover definition references rename format restart' -- \"${cur}\") ;;\n"
 	"\t\tprofiler) mapfile -t COMPREPLY < <(compgen -W 'sample set capture save load frames frame compare view' -- \"${cur}\") ;;\n"

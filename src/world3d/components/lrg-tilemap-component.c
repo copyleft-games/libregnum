@@ -22,6 +22,7 @@
 #include "../../tilemap/lrg-tilemap-layer.h"
 #include "../../tilemap/lrg-tileset.h"
 #include "../../core/lrg-asset-manager.h"
+#include "../../graphics/lrg-gpu-thread-private.h"
 
 struct _LrgTilemapComponent
 {

@@ -31,6 +31,7 @@
 #include "../world3d/components/lrg-water-component.h"
 
 #include <raylib.h>
+#include "../graphics/lrg-gpu-thread-private.h"
 
 /* A sphere fine enough for a close-up; the built-in one has 24 sides. */
 static LrgMeshData *

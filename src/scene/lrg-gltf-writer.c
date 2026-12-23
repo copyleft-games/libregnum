@@ -22,6 +22,7 @@
 #include "lrg-gltf-writer.h"
 #include "../lrg-enums.h"
 #include "../core/lrg-math3d.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 
 #define GLB_MAGIC      (0x46546C67u)
 #define GLB_CHUNK_JSON (0x4E4F534Au)

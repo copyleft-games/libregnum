@@ -15,7 +15,11 @@ description: >
   voxel art (chunks, block registries, .vox/.qb models, rigged voxel
   characters), making environments destructible (breakable meshes,
   collapsing buildings, craters, debris, .rdmat materials, damage
-  events), controlling or scripting the editor, or hacking on the
+  events), making game assets from the command line (3D models from
+  shape files, fur and feathers, pixel art and Aseprite files, sprite
+  sheets of 3D models, procedural textures and skies, path traced
+  pictures and films of a level, assets from a prompt), controlling or
+  scripting the editor, or hacking on the
   libregnum codebase itself.
 ---
 
@@ -34,6 +38,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - `references/cross-targets.md`: building and testing for Windows, Linux aarch64 and Android (build containers, profiles, APKs) and the rules that keep the native build unchanged
 - `references/voxel.md`: voxel worlds and voxel assets (0.15): chunks, worlds, block registries and palettes, ray casts, edit batches, region saves, meshing, rendering, generation, streaming, flood-fill lighting, models (.rvoxel/.vox/.qb), voxelizing, skeleton rigs, collision, pathfinding, destruction, saves/rollback, world3d components and level kinds; rules that keep them deterministic and thread safe
 - `references/destruction.md`: destructible environments (0.16): materials and `.rdmat`, damage events, the `LrgDestructible` interface, the destruction world (routing, queueing, contact damage, event log, rollback), debris budgets and the default effects; fracture, structures and the stress solver, dents and craters, 2D pixel terrain, tilemaps and sprite shatter, voxel destruction, network and replays, the editor Destruction panel and `lrgeditorctl destruction`; the determinism rules; and the systems 0.17 built on it (section "Systems on destruction"): fire and heat (`LrgFireSystem`), build-and-destroy bases (`LrgBuildingDestruction`), AI that reacts to destruction (`LrgDestructionSense`, the breach planner, four behaviour-tree leaves), vehicle damage (`LrgVehicleDamage`), MMO replication (`LrgMmoDestructionReplicator` / `LrgMmoDestructionReplica`), generated destructible buildings (`lrg_procgen_structure_build()`, `lrg_procgen_building_generate()`) and weapon damage in the shooter templates (`LrgWeaponDamage`), plus occupancy queries, snapshots and per-member repair on destructibles
+- `references/studio.md`: making assets through the editor (jobs and `--wait`, `mesh`, `groom`, `render`, `texture`, `backdrop`, `sprite bake`, `pixel`, `generate`): recipes, how to draw and check pixel art as text, what to look at before saying it is done
 - `references/image-quality.md`: generating polished still images on the CPU (quality canvas and supersampling, HDR shading with SDFs and band-limited noise, the CPU post stack and tone maps, `LrgFrameLayout` checks), checklists and snippets; the reference scenes are `examples/cookbook/`
 
 ## When to Use
@@ -45,6 +50,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - The user wants to author a material, animation graph, cutscene, ragdoll, navmesh, behaviour tree, particle effect, terrain, mixer, tileset, visual script, song or sound effect for a libregnum game.
 - The user is building a voxel game or voxel assets (block worlds, digging/building, `.vox`/`.qb` models, voxel characters): read `references/voxel.md`.
 - The user wants things to break (walls, props, buildings, terrain, glass, metal, 2D terrain, voxel worlds), debris, damage, explosions or `.rdmat` materials: read `references/destruction.md`.
+- The user wants a model, a sprite, pixel art, a texture, a sky, a picture or a film of a level, or an asset from a prompt: read `references/studio.md`.
 - The user wants something that builds on destruction: fire that spreads and burns buildings down, a base-building game whose pieces can be shot away and repaired, AI that hears blasts, loses cover or breaches walls, cars that dent and lose parts, destruction replicated from a server to clients, generated buildings that break, or template weapons that damage the level: read "Systems on destruction (0.17.0)" in `references/destruction.md`.
 - Building, testing or changing libregnum's C code (engine, editor, GUI toolkit, music/audio, tools).
 - Building libregnum for another platform (`make WINDOWS=1`, `ARM64=1`, `ANDROID=1`, an APK), or changing the build system.
@@ -79,7 +85,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
    - Many nodes at once: write YAML documents (`node:` plus fields; missing nodes are created under the parent in the path) and `lrgeditorctl apply -f file.yaml`.
    - Anything else (components, scripts, prefabs, play mode, camera): `lrgeditorctl run ACTION`, `play`, `view`, or `call METHOD key=value`.
    - Editor 0.8.1 additions: `inspector set NODE NAME section=... value=...` edits a property exactly as the inspector would (several nodes in one undo step); `prefab overrides|apply|revert|sync` manages linked prefab instances (apply overwrites the prefab file: ask first); `meta get|set PATH` reads and changes an asset's `.meta` import settings; `asset rename|move|duplicate|trash PATH` keeps sidecars and GUIDs with their assets (never move asset files with `mv` while an editor runs); data files (input maps, locales, dialog trees, ...) are edited with `data open PATH`, then `data get|set|edit|validate|save` by YAML path (MCP: `data_*` tools).
-   - Engine assets (0.9.0+): `lrgeditorctl asset new KIND` (`bt fsm particles weather mixer tileset sprite water terrain nav-settings vscript song foley`), then the family verbs in `references/workflows.md`.
+   - Engine assets (0.9.0+): `lrgeditorctl asset new KIND` (`bt fsm particles weather mixer tileset sprite water terrain nav-settings vscript song foley pixel`), then the family verbs in `references/workflows.md`.
    - Units: metres; `rotation_degrees` is Euler XYZ in degrees (`rotation` is radians); primitives are 1 m unit shapes, so size them with `scale`.
 
 5. **Verify.** `lrgeditorctl get node PATH`, `get problems` / `validate` (exit 1 on errors). With a windowed editor, `lrgeditorctl screenshot /tmp/v.png [--window]` and look at it (MCP: the `screenshot` tool returns the image); `view layout quad` shows perspective, top, front and right at once and `view render-mode wireframe viewport=1` helps with overlaps. `lrgeditorctl undo` reverts a mistake.
@@ -117,6 +123,7 @@ Step-by-step recipes live in `references/workflows.md` (music in `references/mus
 | Building voxel worlds in the editor (Voxels panel, brush, import/export) | Voxel worlds (`references/workflows.md`) | `voxel.create`, `voxel.box`, `voxel.apply`, `voxel.save` |
 | Destruction: materials, damage events, destructibles, debris, effects | `references/destruction.md` | `LrgDestructionWorld`, `LrgDamageEvent`, `LrgDestructionMaterial` |
 | Fire, build-and-destroy, AI on destruction, vehicle damage, MMO replication, generated structures, template weapons (0.17) | Systems on destruction (`references/destruction.md`); examples `destruction-fire`, `destruction-builder`, `destruction-ai`, `vehicle-damage`, `destruction-replication`, `destruction-procgen` | `LrgFireSystem`, `LrgBuildingDestruction`, `LrgDestructionSense`, `LrgBTBreach`, `LrgVehicleDamage`, `LrgMmoDestructionReplicator`, `lrg_procgen_building_generate()`, `LrgWeaponDamage` |
+| Models, grooms, renders, films, textures, skies, baked sprites, pixel art, generated assets | `references/studio.md` | `mesh build --wait`, `render still`, `pixel draw`, `sprite bake`, `job status` |
 | New engine-backed asset of any kind | Engine-backed assets | `asset new KIND` |
 
 Common rules across these tools: every edit is one undo step (file documents: `data undo PATH`; level edits: `undo`); saves write the engine's canonical bytes (YAML comments in those files are not kept); textures, bakes that need GL, and screenshots need a windowed editor; never call `song.play` / `foley.play` / `play start` in CI unless asked. Play-in-editor uses the same runtime renderer games use (section "Play-in-editor" in `references/workflows.md`).

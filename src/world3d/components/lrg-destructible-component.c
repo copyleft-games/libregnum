@@ -29,6 +29,7 @@
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
 #include "../../core/lrg-math3d.h"
+#include "../../graphics/lrg-gpu-thread-private.h"
 
 struct _LrgDestructibleComponent
 {

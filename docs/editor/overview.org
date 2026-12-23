@@ -107,6 +107,7 @@ The window is an =LrgEditorWindow=: an =LrgMenuBar= (File, Edit, Create, Node, V
 | Environment | right (tab of the Inspector) | The level's sky, IBL, ambient, fog, volumetric fog and post stack, undoable, with a sky preview and a Bake progress bar (0.9.0) | [[file:environment.org::#environment-panel][Environment panel]] |
 | Physics | right (tab of the Inspector) | The selected node's =physics:= block: body, shapes, joints, fit to mesh, undoable; live body state while playing (0.9.0) | [[file:physics.org::#editor-physics-panel][Physics panel]] |
 | Terrain | right (tab of the Inspector) | The selected terrain's brushes (sculpt, paint, holes, foliage), surface and foliage layers, chunk grid, Rebake, Save; water outline handles in the viewport (0.9.0) | [[file:terrain.org::#editor-terrain-panel][Terrain panel]] |
+| Render | right (tab beside Terrain) | Path traced stills from the viewport or a camera, films of sequences, with a live picture, progress and cancel | [[file:studio-tools.org::#studio-render-panel][studio-tools.org]] |
 | Voxels | right (tab beside Terrain) | The selected voxel world's tools (add, remove, paint, replace, raise, lower, box, line, fill, extrude, pick), brush size, mirror planes, blocks, statistics, Save (0.15.0) | [[file:voxel-tools.org::#editor-voxel-panel][Voxels panel]] |
 | Destruction | right (tab beside Terrain) | The selected node's destructible-mesh3d: material, Preview / Play / Step / Restore, the Detonate viewport tool (blast, hammer, cut), exploded view, stress overlay, anchors, Bake (0.16.0) | [[file:destruction-tools.org::#editor-destruction-panel][Destruction panel]] |
 | Navigation | right (tab of the Inspector) | The level's =navigation:= block and =.rnav= settings: areas, links, Bake, Save; agents and ORCA debug while playing (0.9.0) | [[file:navigation.org][Navigation]] |
@@ -287,6 +288,7 @@ The Fedora packages the application needs beyond the base build are listed in [[
 - [[file:vfx.org][Effects in the Editor]]: the particle and weather editors, =particles.*= / =weather.*= IPC
 - [[file:audio.org][Audio in the Editor]]: the mixer editor and Mixer panel, the attenuation gizmo, =mixer.*= / =audio.*= IPC
 - [[file:music.org][Music in the Editor]]: the =.rsong= song editor and the =.rfoley= Foley designer, =song.*= / =foley.*= / =audio.formats= IPC (0.10.0)
+- [[file:studio-tools.org][Studio Tools]]: the pixel art drawing tab, the Render panel, and models, grooms, textures, skies, sprites and generated assets from the command line
 - [[file:voxel-tools.org][Voxel Worlds in the Editor]]: Create > Voxel World / Voxel Model, the Voxels panel and viewport tools, saving to region files, import / export, =voxel.*= IPC (0.15.0)
 - [[file:terrain.org][Terrain and Water in the Editor]]: Create > Terrain / Water, the Terrain panel and viewport brushes, foliage layers, water handles, the =.rwater= editor, =terrain.*= / =water.*= IPC
 - [[file:physics-asset-editor.org][Physics Asset Editor and Layers]]: =.rphysasset= ragdolls, Project Settings > Physics, =physasset.*= and =physics.layers.*= IPC

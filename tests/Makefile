@@ -390,6 +390,7 @@ TEST_SOURCES := \
 	test-editor-app-terrain.c \
 	test-editor-app-voxel.c \
 	test-editor-app-destruction.c \
+	test-editor-app-studio.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \
@@ -456,6 +457,7 @@ TEST_SOURCES := \
 	test-destruction-2d.c \
 	test-voxel-destructible.c \
 	test-editor-destruction.c \
+	test-editor-studio.c \
 	test-destruction-golden.c \
 	test-detmath.c \
 	test-physics2d-contacts.c \

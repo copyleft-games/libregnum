@@ -28,7 +28,9 @@
 # terrain, water, mixer, audio, tileset, sprite, tiles; likewise skipped),
 # the 0.9.0 M8 verbs (debug, lsp, profiler, frame, script, vscript,
 # memory, network; likewise skipped), the 0.10.0 music verbs (song,
-# foley, audio formats: a loop composed and exported over the CLI)
+# foley, audio formats: a loop composed and exported over the CLI), the
+# studio verbs (job, mesh, groom, render, texture, backdrop, sprite bake,
+# pixel, generate)
 # and the MCP bridge (lrgeditorctl mcp)
 # and in-process MCP (lrgeditor --mcp) when built in.
 
@@ -782,6 +784,80 @@ else
 	skip 'network'
 fi
 
+# Studio: models, grooms, renders, textures, sprites, pixel art. The long
+# ones are jobs; --wait prints what they made.
+if has_method mesh.build
+then
+	cat >"${work}/game/egg.yaml" <<-'YAML'
+		version: 1
+		shape:
+		  type: union
+		  smooth: 0.1
+		  color: [0.9, 0.7, 0.2]
+		  children:
+		    - { type: ellipsoid, radii: [0.5, 0.6, 0.7] }
+		    - { type: sphere, radius: 0.3, location: [0, 0.7, 0.4] }
+	YAML
+	printf 'type: groom\nname: fur\nlayers:\n- name: coat\n  kind: fur\n  density: 60\n  length: 0.12\n' \
+		>"${work}/game/fur.rgroom"
+	check 'mesh build --wait' "$(ctl mesh build egg.yaml models/egg.glb resolution=24 --wait -o json)" '"triangles"'
+	check 'mesh build file' "$(test -s "${work}/game/models/egg.glb" && echo written)" 'written'
+	check 'mesh info' "$(ctl mesh info models/egg.glb -o json)" '"submeshes"'
+	check 'mesh profile' \
+		"$(ctl mesh profile lathe hat.glb 'points=[[0.8,0],[0.45,0.02],[0.45,0.8],[0,0.8]]' color='#202028' -o json)" 'hat.glb'
+	check 'mesh export' "$(ctl mesh export models/egg.glb egg.obj -o json)" 'egg.obj'
+	check 'groom info' "$(ctl groom info fur.rgroom -o json)" '"coat"'
+	check 'groom apply --wait' "$(ctl groom apply fur.rgroom furry.glb mesh=models/egg.glb --wait -o json)" '"strands"'
+	check 'texture presets' "$(ctl texture presets -o json)" '"wood"'
+	check 'texture bake --wait' "$(ctl texture bake wood textures name=oak size=32 --wait -o json)" 'oak.rmat'
+	check 'backdrop bake --wait' "$(ctl backdrop bake sky.hdr sky=sunset width=64 --wait -o json)" '"sun_direction"'
+	check 'sprite bake --wait' \
+		"$(ctl sprite bake models/egg.glb sprites/egg.rsprite directions=2 frame_width=16 frame_height=16 --wait -o json)" \
+		'"animations"'
+	check 'render still (a job)' \
+		"$(ctl render still shots/box.png 'position=[4,3,4]' width=32 height=24 samples=2 -o json)" '"state"'
+	check 'job wait' "$(ctl job wait -o json)" '"samples" : 2'
+	check 'job list' "$(ctl job list -o json)" '"render.still"'
+	check 'render still file' "$(test -s "${work}/game/shots/box.png" && echo written)" 'written'
+	ctl render still shots/long.png 'position=[4,3,4]' width=640 height=480 samples=60000 >/dev/null
+	check 'job cancel' "$(ctl job cancel -o json)" '"render.still"'
+	"${ctl}" job wait >/dev/null 2>&1 && status=0 || status=$?
+	check 'waiting for a cancelled job exits 1' "status=${status}" 'status=1'
+	check 'render sequence without a window explains itself' \
+		"$(ctl seq create seq/pan.rseq length=1 >/dev/null; ctl seq save seq/pan.rseq >/dev/null; ctl render sequence seq/pan.rseq film)" 'path_traced'
+	check 'generate status (off)' "$(ctl generate status -o json)" '"enabled" : false'
+	check 'generate start (off)' "$(ctl generate start sprite 'a barrel' output=art)" 'asset-generator'
+
+	check 'pixel new' "$(ctl pixel new art/gem.aseprite 8 -o json)" '"width" : 8'
+	check 'pixel draw' "$(ctl pixel draw rows 'at=[2,2]' 'rows=["ab","ba"]' 'legend={"a":"#ff0000","b":"#0000ff"}' -o json)" \
+		'"changed" : true'
+	check 'pixel draw (shape)' "$(ctl pixel draw line 'from=[0,7]' 'to=[7,7]' color='#00ff00' -o json)" '"changed" : true'
+	check 'pixel get' "$(ctl pixel get -o json)" '"..ab...."'
+	check 'pixel undo' "$(ctl pixel undo -o json)" '"redo" : "Draw"'
+	check 'pixel redo' "$(ctl pixel redo -o json)" '"undo" : "Draw"'
+	check 'pixel select' "$(ctl pixel select rectangle 'at=[2,2]' 'size=[2,2]' -o json)" '"selected_pixels" : 4'
+	check 'pixel transform' "$(ctl pixel transform move 'by=[1,0]' -o json)" '"changed" : true'
+	ctl pixel select none >/dev/null
+	check 'pixel layer' "$(ctl pixel layer add name=Shine -o json)" '"Shine"'
+	check 'pixel frame' "$(ctl pixel frame duplicate -o json)" '"frame" : 1'
+	check 'pixel tag' "$(ctl pixel tag add spin direction=ping-pong -o json)" '"ping-pong"'
+	check 'pixel palette' "$(ctl pixel palette builtin gameboy -o json)" '"#0f380f"'
+	ctl pixel layer select layer=0 >/dev/null
+	check 'pixel fix' "$(ctl pixel fix outline color='#101010' -o json)" '"pixels"'
+	check 'pixel resize' "$(ctl pixel resize 12 10 -o json)" '"height" : 10'
+	check 'pixel tool' "$(ctl pixel tool ellipse filled=true -o json)" '"ellipse"'
+	check 'pixel save' "$(ctl pixel save -o json)" '"dirty" : false'
+	check 'pixel export' "$(ctl pixel export art/gem.gif scale=4 -o json)" 'gem.gif'
+	check 'pixel show' "$(ctl pixel show art/gem.aseprite -o json)" '"panel" : "pixel:'
+	check 'pixel list' "$(ctl pixel list -o json)" 'gem.aseprite'
+	check 'pixel close' "$(ctl pixel close -o json)" '"closed"'
+	check 'pixel convert' "$(ctl pixel convert art/gem.aseprite sprites/gem.rsprite -o json)" 'gem.png'
+	check 'pixel cleanup --wait' "$(ctl pixel cleanup sprites/gem.png art/clean.png colors=4 --wait -o json)" '"colors"'
+	check 'asset new pixel' "$(ctl asset new pixel path=art/blank.aseprite -o json)" 'blank.aseprite'
+else
+	skip 'studio'
+fi
+
 # 0.8.3: asset sources (none registered without a game module).
 check 'source list empty' "$(ctl source list -o json)" '[]'
 "${ctl}" source ls nope >/dev/null 2>&1 && status=0 || status=$?
@@ -870,6 +946,11 @@ else
 	check 'mcp tiles tools' "${out}" '"name":"tiles_refresh"'
 	check 'mcp tileset tools' "${out}" '"name":"tileset_rule_tile"'
 	check 'mcp sprite tools' "${out}" '"name":"sprite_clip_frame"'
+	check 'mcp mesh and groom tools' "${out}" '"name":"groom_apply"'
+	check 'mcp render tools' "${out}" '"name":"render_sequence"'
+	check 'mcp job tools' "${out}" '"name":"job_status"'
+	check 'mcp pixel tools' "${out}" '"name":"pixel_draw"'
+	check 'mcp bake and generate tools' "${out}" '"name":"generate_start"'
 	check 'mcp asset_new' "${out}" '"name":"asset_new"'
 	check 'mcp debugger tools' "${out}" '"name":"debug_set_breakpoint"'
 	check 'mcp language server tools' "${out}" '"name":"lsp_definition"'

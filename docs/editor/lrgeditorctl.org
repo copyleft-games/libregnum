@@ -596,6 +596,57 @@ lrgeditorctl weather set-param fx/sky.rweather storm 0 density 0.8
 lrgeditorctl weather preview fx/sky.rweather preset=clear transition_to=storm
 #+end_src
 
+**** Studio
+:PROPERTIES:
+:CUSTOM_ID: verbs-studio
+:END:
+Making assets ([[file:studio-tools.org][Studio Tools]] with examples; parameters in the [[file:ipc-protocol.org::#ipc-studio][IPC protocol]]). Everything not listed as a positional goes in as =key=value=. Verbs that start a job (=mesh build=, =groom apply=, =render still= and =sequence=, =texture bake=, =backdrop bake=, =sprite bake=, =pixel cleanup=, =generate start=) print it; with =--wait= they wait and print its result, and exit 1 when it failed or was cancelled. Interrupting the wait leaves the job running. =--node= names the node of =mesh export= and =groom apply=. =pixel= verbs without =path== mean the picture used last.
+
+| Command | Method |
+|---------+--------|
+| =job list= | =job.list= |
+| =job status JOB= | =job.status= |
+| =job cancel JOB= | =job.cancel= |
+| =job wait JOB= | =job.status= |
+| =mesh build PATH OUTPUT= | =mesh.build= |
+| =mesh profile KIND OUTPUT= | =mesh.profile= |
+| =mesh export PATH OUTPUT= | =mesh.export= |
+| =mesh info PATH= | =mesh.info= |
+| =groom apply PATH OUTPUT= | =groom.apply= |
+| =groom info PATH= | =groom.info= |
+| =render still OUTPUT= | =render.still= |
+| =render sequence SEQUENCE OUTPUT= | =render.sequence= |
+| =render show MODE= | =render.show= |
+| =texture presets= | =texture.presets= |
+| =texture bake TEXTURE OUTPUT= | =texture.bake= |
+| =backdrop bake OUTPUT= | =backdrop.bake= |
+| =pixel new PATH WIDTH HEIGHT= | =pixel.new= |
+| =pixel open PATH= | =pixel.open= |
+| =pixel show PATH= | =pixel.show= |
+| =pixel info PATH= | =pixel.info= |
+| =pixel list= | =pixel.list= |
+| =pixel get PATH= | =pixel.get= |
+| =pixel draw OP= | =pixel.draw= |
+| =pixel select OP= | =pixel.select= |
+| =pixel transform OP= | =pixel.transform= |
+| =pixel layer OP= | =pixel.layer= |
+| =pixel frame OP= | =pixel.frame= |
+| =pixel tag OP NAME= | =pixel.tag= |
+| =pixel resize WIDTH HEIGHT= | =pixel.resize= |
+| =pixel palette OP NAME= | =pixel.palette= |
+| =pixel fix OP= | =pixel.fix= |
+| =pixel cleanup PATH OUTPUT= | =pixel.cleanup= |
+| =pixel undo= | =pixel.undo= |
+| =pixel redo= | =pixel.redo= |
+| =pixel tool TOOL= | =pixel.tool= |
+| =pixel save AS= | =pixel.save= |
+| =pixel export OUTPUT= | =pixel.export= |
+| =pixel convert PATH OUTPUT= | =pixel.convert= |
+| =pixel close PATH= | =pixel.close= |
+| =generate status= | =generate.status= |
+| =generate start KIND PROMPT= | =generate.start= |
+| =sprite bake PATH OUTPUT= | =sprite.bake= |
+
 **** voxel
 :PROPERTIES:
 :CUSTOM_ID: verbs-voxel

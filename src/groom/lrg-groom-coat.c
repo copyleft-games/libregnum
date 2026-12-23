@@ -9,6 +9,7 @@
 
 #include "lrg-groom-private.h"
 #include <raylib.h>
+#include "../graphics/lrg-gpu-thread-private.h"
 
 struct _LrgGroomCoat
 {
