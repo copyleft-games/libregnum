@@ -102,7 +102,8 @@ save_character (LrgMeshData       *mesh,
 - *Extensions*: =KHR_materials_unlit= and =KHR_materials_emissive_strength=, only when needed. Additive and multiply blending become =BLEND= with a note in =extras.blendMode=.
 - *Skeletons*: bones hang under one node with the skeleton's name. They are numbered first, so readers that rename duplicates leave them alone.
 - *Clips*: channel tracks keep their keys and interpolation. Tracks of whole poses move along Hermite curves with the keys' tangents in the engine; they become cubic splines, and rotations linear. A clip longer than its last key gets a key at its end. Events are not written.
-- *Placement*: translation, rotation and scale; a matrix only for a sheared one.
+- *Placement*: translation, rotation and scale; a matrix only for a sheared one, whose node glTF then does not allow to be animated (its tracks count as skipped).
+- *Bad numbers*: NaN or infinity in a mesh, placement, bone, clip or material is an error; JSON has no such values.
 
 *** Normal maps
 :PROPERTIES:

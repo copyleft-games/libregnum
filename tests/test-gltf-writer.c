@@ -936,6 +936,125 @@ test_rigged (void)
  * OBJ
  * ========================================================================== */
 
+/* JSON has no NaN: such a file must not be written, whatever holds one. */
+static void
+test_not_finite (void)
+{
+	guint kind;
+
+	for (kind = 0; kind < 4; kind++)
+	{
+		g_autoptr(LrgGltfWriter) writer = lrg_gltf_writer_new ();
+		g_autoptr(LrgMeshData)   mesh = kind == 2 ? new_tower () : new_flag ();
+		g_autoptr(LrgSkeleton)   skeleton = new_tower_skeleton ();
+		g_autoptr(GError)        error = NULL;
+		gfloat                   matrix[16];
+
+		lrg_math3d_identity (matrix);
+		if (kind == 0)
+			matrix[12] = NAN;
+		lrg_gltf_writer_add_mesh (writer, "it", mesh, matrix);
+		if (kind == 1)
+		{
+			g_autoptr(LrgAnimationClip) clip = lrg_animation_clip_new ("bad");
+			const gfloat                times[2] = { 0.0f, 1.0f };
+			const gfloat                moves[6] = { 0, 0, 0, 0, INFINITY, 0 };
+			guint                       track = lrg_animation_clip_add_track (clip, "it");
+
+			g_assert_true (lrg_animation_clip_set_track_channel (clip, track, LRG_ANIMATION_CHANNEL_TRANSLATION,
+			                                                     LRG_ANIMATION_INTERPOLATION_LINEAR, 2, times,
+			                                                     moves, NULL));
+			lrg_gltf_writer_add_clip (writer, clip, -1);
+		}
+		if (kind == 2)
+		{
+			LrgBone     *bone = lrg_skeleton_get_bone (skeleton, 1);
+			LrgBonePose  pose = *lrg_bone_get_bind_pose (bone);
+
+			pose.position_y = NAN;
+			lrg_bone_set_bind_pose (bone, &pose);
+			lrg_gltf_writer_add_skeleton (writer, skeleton);
+		}
+		if (kind == 3)
+		{
+			g_autoptr(GBytes) glb = lrg_gltf_writer_to_glb (writer, &error);
+
+			g_assert_no_error (error);
+			g_assert_nonnull (glb);
+			continue;
+		}
+		g_assert_null (lrg_gltf_writer_to_glb (writer, &error));
+		g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	}
+}
+
+/* glTF forbids animating a node that has a matrix. */
+static void
+test_sheared_not_animated (void)
+{
+	g_autoptr(LrgGltfWriter)    writer = lrg_gltf_writer_new ();
+	g_autoptr(LrgMeshData)      mesh = new_flag ();
+	g_autoptr(LrgAnimationClip) clip = lrg_animation_clip_new ("slide");
+	g_autoptr(LrgGltfAnimation) file = NULL;
+	g_autoptr(GBytes)           glb = NULL;
+	g_autoptr(GError)           error = NULL;
+	const gfloat                shear[16] = { 1, 0, 0, 0, 0.5f, 1, 0, 0, 0, 0, 1, 0, 4, 0, 0, 1 };
+	const gfloat                times[2] = { 0.0f, 1.0f };
+	const gfloat                moves[6] = { 0, 0, 0, 1, 0, 0 };
+	const gchar *const          names[2] = { "straight", "leaning" };
+	guint                       i;
+
+	lrg_gltf_writer_add_mesh (writer, "straight", mesh, NULL);
+	lrg_gltf_writer_add_instance (writer, 0, "leaning", shear);
+	for (i = 0; i < 2; i++)
+	{
+		guint track = lrg_animation_clip_add_track (clip, names[i]);
+
+		g_assert_true (lrg_animation_clip_set_track_channel (clip, track, LRG_ANIMATION_CHANNEL_TRANSLATION,
+		                                                     LRG_ANIMATION_INTERPOLATION_LINEAR, 2, times, moves,
+		                                                     NULL));
+	}
+	lrg_gltf_writer_add_clip (writer, clip, -1);
+	glb = lrg_gltf_writer_to_glb (writer, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_gltf_writer_get_n_skipped_tracks (writer), ==, 1);
+	file = lrg_gltf_animation_new_from_bytes (glb, NULL, &error);
+	g_assert_no_error (error);
+}
+
+/* Slots whose made-up name is one another slot already has. */
+static void
+test_obj_names (void)
+{
+	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
+	g_autoptr(GError)      error = NULL;
+	g_autoptr(GHashTable)  seen = g_hash_table_new (g_str_hash, g_str_equal);
+	g_autofree gchar      *path = work_path ("names.obj");
+	g_autofree gchar      *mtl_path = work_path ("names.mtl");
+	g_autofree gchar      *mtl = NULL;
+	g_auto(GStrv)          lines = NULL;
+	const gchar *const     names[4] = { "a_2", "a", "a", "a" };
+	guint                  i;
+
+	for (i = 0; i < 4; i++)
+	{
+		lrg_mesh_data_begin_submesh (mesh, NULL, i);
+		lrg_mesh_data_set_material_slot_name (mesh, i, names[i]);
+		lrg_mesh_data_add_vertex (mesh, 0.0f, 0.0f, i);
+		lrg_mesh_data_add_vertex (mesh, 1.0f, 0.0f, i);
+		lrg_mesh_data_add_vertex (mesh, 0.0f, 1.0f, i);
+		lrg_mesh_data_add_triangle (mesh, i * 3, i * 3 + 1, i * 3 + 2);
+	}
+	g_assert_true (lrg_mesh_data_save_obj (mesh, path, NULL, 0, &error));
+	g_assert_no_error (error);
+	g_assert_true (g_file_get_contents (mtl_path, &mtl, NULL, NULL));
+	lines = g_strsplit (mtl, "\n", -1);
+	for (i = 0; lines[i] != NULL; i++)
+		if (g_str_has_prefix (lines[i], "newmtl "))
+			g_assert_true (g_hash_table_add (seen, lines[i]));
+	g_assert_cmpuint (g_hash_table_size (seen), ==, 4);
+}
+
 static void
 test_obj (void)
 {
@@ -1157,7 +1276,10 @@ main (int   argc,
 	g_test_add_func ("/gltf-writer/skin-and-clips", test_skin_and_clips);
 	g_test_add_func ("/gltf-writer/morph-targets", test_morph_targets);
 	g_test_add_func ("/gltf-writer/rigged", test_rigged);
+	g_test_add_func ("/gltf-writer/not-finite", test_not_finite);
+	g_test_add_func ("/gltf-writer/sheared-not-animated", test_sheared_not_animated);
 	g_test_add_func ("/obj-writer/save", test_obj);
+	g_test_add_func ("/obj-writer/names", test_obj_names);
 	g_test_add_func ("/gltf-writer/gpu/loader", test_gpu_loader);
 	g_test_add_func ("/gltf-writer/gpu/texture", test_gpu_texture);
 

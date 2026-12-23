@@ -153,6 +153,7 @@ lrg_mesh_data_save_obj (const LrgMeshData  *self,
 	g_autofree gchar    *mtl_path = NULL;
 	g_autofree gchar    *mtl_name = NULL;
 	g_auto(GStrv)        names = NULL;
+	g_autoptr(GHashTable) taken = NULL;
 	const gfloat        *positions;
 	const gfloat        *normals;
 	const gfloat        *uvs;
@@ -186,6 +187,7 @@ lrg_mesh_data_save_obj (const LrgMeshData  *self,
 	/* the materials, with names nobody else has */
 	n_slots = lrg_mesh_data_get_n_material_slots (self);
 	names = g_new0 (gchar *, (gsize) n_slots + 1);
+	taken = g_hash_table_new (g_str_hash, g_str_equal);
 	mtl = g_string_new ("# libregnum " LRG_VERSION_STRING "\n");
 	for (i = 0; i < n_slots; i++)
 	{
@@ -198,15 +200,14 @@ lrg_mesh_data_save_obj (const LrgMeshData  *self,
 		else if (lrg_material_get_name (material) != NULL && *lrg_material_get_name (material) != '\0')
 			name = lrg_material_get_name (material);
 		names[i] = plain_name (name, "material", i);
-		for (k = 0; k < i; k++)
-			if (strcmp (names[k], names[i]) == 0)
-			{
-				gchar *unique = g_strdup_printf ("%s_%u", names[i], i);
+		for (k = i; g_hash_table_contains (taken, names[i]); k++)
+		{
+			gchar *unique = g_strdup_printf ("%s_%u", names[i], k);
 
-				g_free (names[i]);
-				names[i] = unique;
-				break;
-			}
+			g_free (names[i]);
+			names[i] = unique;
+		}
+		g_hash_table_add (taken, names[i]);
 		g_string_append_printf (mtl, "\nnewmtl %s\n", names[i]);
 		if (!append_material (mtl, material, stem, i, error))
 			return FALSE;

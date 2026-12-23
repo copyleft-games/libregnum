@@ -251,7 +251,8 @@ gboolean lrg_gltf_writer_set_mesh_morph_targets (LrgGltfWriter   *self,
  * otherwise the mesh node with that name; morph weight channels go to the
  * mesh with their target's name.  Interpolation is kept exactly.  Tracks
  * nothing in the file answers to are left out and counted, see
- * lrg_gltf_writer_get_n_skipped_tracks().  Events have no place in glTF.
+ * lrg_gltf_writer_get_n_skipped_tracks(); so are those of a mesh node
+ * with a sheared matrix, which glTF cannot animate.  Events have no place in glTF.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_gltf_writer_add_clip (LrgGltfWriter    *self,

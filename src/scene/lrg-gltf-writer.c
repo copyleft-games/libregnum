@@ -115,6 +115,7 @@ typedef struct
 	LrgGltfWriter *self;
 	GByteArray    *bin;
 	gboolean       overflow;
+	gboolean       not_finite;       /* JSON has no such numbers */
 
 	JsonArray     *views;
 	JsonArray     *accessors;
@@ -590,8 +591,19 @@ set_name (JsonObject  *object,
 	}
 }
 
+static gdouble
+number (Build   *b,
+        gdouble  value)
+{
+	if (isfinite (value))
+		return value;
+	b->not_finite = TRUE;
+	return 0.0;
+}
+
 static void
-set_floats (JsonObject   *object,
+set_floats (Build        *b,
+            JsonObject   *object,
             const gchar  *member,
             const gfloat *values,
             guint         n)
@@ -600,7 +612,7 @@ set_floats (JsonObject   *object,
 	guint      i;
 
 	for (i = 0; i < n; i++)
-		json_array_add_double_element (array, values[i]);
+		json_array_add_double_element (array, number (b, values[i]));
 	json_object_set_array_member (object, member, array);
 }
 
@@ -666,6 +678,17 @@ add_accessor (Build         *b,
 		json_object_set_boolean_member (accessor, "normalized", TRUE);
 	json_object_set_int_member (accessor, "count", (gint64) count);
 	json_object_set_string_member (accessor, "type", type);
+	if (component == TYPE_F32)
+	{
+		const gfloat *values = (const gfloat *) data;
+		gsize         n = element_size / sizeof (gfloat) * count;
+		gsize         i;
+
+		for (i = 0; i < n && isfinite (values[i]); i++)
+			;
+		if (i < n)
+			b->not_finite = TRUE;
+	}
 	if (bounds > 0 && count > 0)
 	{
 		const gfloat *values = (const gfloat *) data;
@@ -682,8 +705,8 @@ add_accessor (Build         *b,
 				lo[c] = MIN (lo[c], values[i * bounds + c]);
 				hi[c] = MAX (hi[c], values[i * bounds + c]);
 			}
-		set_floats (accessor, "min", lo, bounds);
-		set_floats (accessor, "max", hi, bounds);
+		set_floats (b, accessor, "min", lo, bounds);
+		set_floats (b, accessor, "max", hi, bounds);
 	}
 	json_array_add_object_element (b->accessors, accessor);
 	return json_array_get_length (b->accessors) - 1;
@@ -1015,16 +1038,16 @@ write_material (Build        *b,
 		linear[3] = color[3];
 		for (i = 0; i < 4; i++)
 			linear[i] = CLAMP (linear[i], 0.0f, 1.0f);
-		set_floats (pbr, "baseColorFactor", linear, 4);
+		set_floats (b, pbr, "baseColorFactor", linear, 4);
 	}
 	if (texture[LRG_MATERIAL_SLOT_ALBEDO] >= 0)
 		json_object_set_object_member (pbr, "baseColorTexture",
 		                               texture_info (texture[LRG_MATERIAL_SLOT_ALBEDO]));
 	/* the older map replaces the factors instead of scaling them */
 	json_object_set_double_member (pbr, "metallicFactor",
-	                               gloss >= 0 ? 1.0 : lrg_material_get_metallic (material));
+	                               gloss >= 0 ? 1.0 : number (b, lrg_material_get_metallic (material)));
 	json_object_set_double_member (pbr, "roughnessFactor",
-	                               gloss >= 0 ? 1.0 : lrg_material_get_roughness (material));
+	                               gloss >= 0 ? 1.0 : number (b, lrg_material_get_roughness (material)));
 	if (texture[LRG_MATERIAL_SLOT_ORM] >= 0 || gloss >= 0)
 		json_object_set_object_member (pbr, "metallicRoughnessTexture",
 		                               texture_info (gloss >= 0 ? gloss : texture[LRG_MATERIAL_SLOT_ORM]));
@@ -1034,14 +1057,15 @@ write_material (Build        *b,
 	{
 		JsonObject *info = texture_info (texture[LRG_MATERIAL_SLOT_ORM]);
 
-		json_object_set_double_member (info, "strength", lrg_material_get_occlusion_strength (material));
+		json_object_set_double_member (info, "strength",
+		                               number (b, lrg_material_get_occlusion_strength (material)));
 		json_object_set_object_member (object, "occlusionTexture", info);
 	}
 	if (texture[LRG_MATERIAL_SLOT_NORMAL] >= 0)
 	{
 		JsonObject *info = texture_info (texture[LRG_MATERIAL_SLOT_NORMAL]);
 
-		json_object_set_double_member (info, "scale", lrg_material_get_normal_scale (material));
+		json_object_set_double_member (info, "scale", number (b, lrg_material_get_normal_scale (material)));
 		json_object_set_object_member (object, "normalTexture", info);
 	}
 
@@ -1059,7 +1083,7 @@ write_material (Build        *b,
 		emission[i] = CLAMP (emission[i], 0.0f, 1.0f);
 	if (emission[0] > 0.0f || emission[1] > 0.0f || emission[2] > 0.0f)
 	{
-		set_floats (object, "emissiveFactor", emission, 3);
+		set_floats (b, object, "emissiveFactor", emission, 3);
 		if (texture[LRG_MATERIAL_SLOT_EMISSION] >= 0)
 			json_object_set_object_member (object, "emissiveTexture",
 			                               texture_info (texture[LRG_MATERIAL_SLOT_EMISSION]));
@@ -1067,7 +1091,7 @@ write_material (Build        *b,
 		{
 			JsonObject *extension = json_object_new ();
 
-			json_object_set_double_member (extension, "emissiveStrength", strength);
+			json_object_set_double_member (extension, "emissiveStrength", number (b, strength));
 			use_extension (b, object, "KHR_materials_emissive_strength", extension);
 		}
 	}
@@ -1077,7 +1101,8 @@ write_material (Build        *b,
 	{
 	case LRG_MATERIAL_BLEND_CUTOUT:
 		json_object_set_string_member (object, "alphaMode", "MASK");
-		json_object_set_double_member (object, "alphaCutoff", lrg_material_get_alpha_cutoff (material));
+		json_object_set_double_member (object, "alphaCutoff",
+		                               number (b, lrg_material_get_alpha_cutoff (material)));
 		break;
 	case LRG_MATERIAL_BLEND_ALPHA:
 	case LRG_MATERIAL_BLEND_ADDITIVE:
@@ -1134,7 +1159,8 @@ default_material (Build        *b,
  * ========================================================================== */
 
 static void
-write_pose (JsonObject        *node,
+write_pose (Build             *b,
+            JsonObject        *node,
             const LrgBonePose *pose)
 {
 	gfloat t[3];
@@ -1153,9 +1179,9 @@ write_pose (JsonObject        *node,
 	s[1] = pose->scale_y;
 	s[2] = pose->scale_z;
 	lrg_math3d_quat_normalize (r, q);
-	set_floats (node, "translation", t, 3);
-	set_floats (node, "rotation", q, 4);
-	set_floats (node, "scale", s, 3);
+	set_floats (b, node, "translation", t, 3);
+	set_floats (b, node, "rotation", q, 4);
+	set_floats (b, node, "scale", s, 3);
 }
 
 static gint
@@ -1255,7 +1281,7 @@ write_skeleton (Build        *b,
 		if (bone_name != NULL && !g_hash_table_contains (by_name, bone_name))
 			g_hash_table_insert (by_name, g_strdup (bone_name), GUINT_TO_POINTER (first + i + 1));
 		set_name (node, bone_name);
-		write_pose (node, lrg_bone_get_bind_pose (bone));
+		write_pose (b, node, lrg_bone_get_bind_pose (bone));
 		json_array_add_object_element (b->nodes, node);
 		json_array_add_int_element (joints, first + i);
 
@@ -1728,7 +1754,8 @@ write_mesh (Build        *b,
 			const gchar *name = lrg_morph_targets_get_target_name (m->targets, i);
 
 			json_array_add_string_element (names, name != NULL ? name : "");
-			json_array_add_double_element (weights, lrg_morph_targets_get_default_weight (m->targets, i));
+			json_array_add_double_element (weights,
+			                               number (b, lrg_morph_targets_get_default_weight (m->targets, i)));
 		}
 		json_object_set_array_member (object, "weights", weights);
 		json_object_set_array_member (extras, "targetNames", names);
@@ -1780,12 +1807,12 @@ write_instances (Build *b)
 				gfloat unit[4];
 
 				lrg_math3d_quat_normalize (rotation, unit);
-				set_floats (node, "translation", location, 3);
-				set_floats (node, "rotation", unit, 4);
-				set_floats (node, "scale", scale, 3);
+				set_floats (b, node, "translation", location, 3);
+				set_floats (b, node, "rotation", unit, 4);
+				set_floats (b, node, "scale", scale, 3);
 			}
 			else
-				set_floats (node, "matrix", instance->matrix, 16);
+				set_floats (b, node, "matrix", instance->matrix, 16);
 		}
 		b->instance_nodes[i] = json_array_get_length (b->nodes);
 		json_array_add_int_element (b->roots, b->instance_nodes[i]);
@@ -2054,7 +2081,9 @@ find_track_node (Build       *b,
 	{
 		WriterInstance *instance = g_ptr_array_index (b->self->instances, i);
 
-		if (g_strcmp0 (instance->name, name) == 0)
+		/* a node with a matrix may not be animated */
+		if (g_strcmp0 (instance->name, name) == 0 &&
+		    !json_object_has_member (json_array_get_object_element (b->nodes, b->instance_nodes[i]), "matrix"))
 			return (gint) b->instance_nodes[i];
 	}
 	return -1;
@@ -2334,9 +2363,15 @@ build_json (Build       *b,
 }
 
 static gboolean
-check_overflow (Build   *b,
-                GError **error)
+check_data (Build   *b,
+            GError **error)
 {
+	if (b->not_finite)
+	{
+		g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID,
+		                     "A material, placement, bone, clip or morph target has a value that is not finite");
+		return FALSE;
+	}
 	if (!b->overflow)
 		return TRUE;
 	g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT,
@@ -2380,7 +2415,7 @@ lrg_gltf_writer_to_glb (LrgGltfWriter  *self,
 
 		image_views[i] = add_view (&b, data, size, TARGET_NONE);
 	}
-	if (!check_overflow (&b, error))
+	if (!check_data (&b, error))
 		goto done;
 
 	json = build_json (&b, NULL, image_views, &length);
@@ -2388,7 +2423,7 @@ lrg_gltf_writer_to_glb (LrgGltfWriter  *self,
 	if ((guint64) padded + b.bin->len + 28 > MAX_BINARY)
 	{
 		b.overflow = TRUE;
-		check_overflow (&b, error);
+		check_data (&b, error);
 		goto done;
 	}
 	out = g_byte_array_new ();
@@ -2417,7 +2452,8 @@ save_separate (LrgGltfWriter  *self,
 {
 	Build             b;
 	g_autofree gchar *stem = g_strndup (path, strlen (path) - strlen (".gltf"));
-	g_autofree gchar *base = g_path_get_basename (stem);
+	g_autofree gchar *file_name = g_path_get_basename (path);
+	g_autofree gchar *base = g_strndup (file_name, strlen (file_name) - strlen (".gltf"));
 	g_autofree gchar *escaped = g_uri_escape_string (base, NULL, FALSE);
 	g_autofree gchar *json = NULL;
 	gsize             length = 0;
@@ -2425,7 +2461,7 @@ save_separate (LrgGltfWriter  *self,
 	guint             i;
 
 	build_init (&b, self);
-	if (!build_content (&b, error) || !check_overflow (&b, error))
+	if (!build_content (&b, error) || !check_data (&b, error))
 		goto done;
 	if (b.bin->len > 0)
 	{
