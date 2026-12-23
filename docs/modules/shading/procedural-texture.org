@@ -213,7 +213,7 @@ Any number of threads may evaluate one graph while nobody changes it.
 :END:
 =lrg_procedural_texture_render_image()= renders one =LrgProceduralChannel=: =COLOR NORMAL ROUGHNESS METALLIC OCCLUSION HEIGHT EMISSION ORM=. The image shows the square of =plane-size= in the plane z = 0, seen from +Z: u runs along +X, v along -Y. Normal maps have red along +u and green along +v (down), which is what the engine's lit shader expects.
 
-=lrg_procedural_texture_save_material()= evaluates the graph once, writes the maps as PNG files into a directory and returns an [[file:../graphics/material.org][LrgMaterial]] that refers to them.
+=lrg_procedural_texture_save_material()= evaluates the graph once, writes the maps as PNG files into a directory and returns an [[file:../graphics/material.org][LrgMaterial]] that refers to them. The output node's =blend=, =cull= and constant =alpha_clip= become the material's blend mode, culling and alpha cutoff; an =unlit_output= gives an unlit material with one map. An =alpha_clip= that is linked to a node cannot be carried over.
 
 A tileable image dissolves its first quarter in u and v into the piece past the opposite edge, so the edges meet. Patterns with whole counts repeat by themselves and stay sharp; =bricks= needs an even number of rows for that.
 

@@ -395,6 +395,197 @@ test_maths (void)
 #undef CHECK
 }
 
+/* what an unlinked input reads is what the shader graph's reads */
+static void
+test_defaults (void)
+{
+	static const struct { const gchar *node; gfloat value; } cases[] = {
+		{ "{id: a, type: add}", 0.0f }, { "{id: a, type: sub}", 0.0f }, { "{id: a, type: mul}", 1.0f },
+		{ "{id: a, type: div}", 0.0f }, { "{id: a, type: lerp}", 0.5f }, { "{id: a, type: dot}", 0.0f },
+		{ "{id: a, type: pow}", 0.0f }, { "{id: a, type: pow, inputs: {a: 0.3}}", 0.3f },
+		{ "{id: a, type: clamp, inputs: {in: 4}}", 1.0f }, { "{id: a, type: clamp, inputs: {in: -4}}", 0.0f },
+		{ "{id: a, type: step, inputs: {b: 0.49}}", 0.0f }, { "{id: a, type: step, inputs: {b: 0.51}}", 1.0f },
+		{ "{id: a, type: smoothstep, inputs: {x: 0.5}}", 0.5f }, { "{id: a, type: min, inputs: {a: 3}}", 0.0f },
+		{ "{id: a, type: max, inputs: {a: -3}}", 0.0f },
+		/* 60 degrees off: (1 - 0.5)^5 */
+		{ "{id: a, type: fresnel, inputs: {normal: [0, 1, 0], view_dir: [0.8660254, 0.5, 0]}}", 0.03125f }
+	};
+	g_autoptr(LrgProceduralTexture) empty = load ("- {id: out, type: pbr_output}\n");
+	LrgProceduralSample sample = evaluate_at (empty, 0, 0, 0, 0);
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autofree gchar *nodes = g_strdup_printf ("- %s\n", cases[i].node);
+
+		g_test_message ("%s", cases[i].node);
+		g_assert_cmpfloat_with_epsilon (height_of (nodes, "a.out"), cases[i].value, 1e-5f);
+	}
+	g_assert_cmpfloat (sample.color[0], ==, 1.0f);
+	g_assert_cmpfloat (sample.color[3], ==, 1.0f);
+	g_assert_cmpfloat (sample.emission[0], ==, 0.0f);
+	g_assert_cmpfloat (sample.roughness, ==, 0.5f);
+	g_assert_cmpfloat (sample.metallic, ==, 0.0f);
+	g_assert_cmpfloat (sample.occlusion, ==, 1.0f);
+}
+
+/* every node with absurd numbers everywhere: always a finite sample */
+static void
+test_extreme_numbers (void)
+{
+	static const gfloat values[] = { 0.0f, -1.0f, 1e-30f, 1e12f, -1e20f, 3e38f, -3e38f };
+	g_auto(GStrv) types = lrg_procedural_texture_list_node_types ();
+	guint i;
+	guint k;
+	guint v;
+	guint c;
+
+	for (i = 0; types[i] != NULL; i++)
+	{
+		g_auto(GStrv) in = lrg_procedural_texture_node_type_get_inputs (types[i]);
+		g_auto(GStrv) out = lrg_procedural_texture_node_type_get_outputs (types[i]);
+
+		if (out[0] == NULL)
+			continue;
+		g_test_message ("%s", types[i]);
+		for (v = 0; v < 2 * G_N_ELEMENTS (values); v++)
+		{
+			g_autoptr(LrgProceduralTexture) texture = lrg_procedural_texture_new ();
+			g_autoptr(GError) error = NULL;
+			const gfloat x = values[v % G_N_ELEMENTS (values)];
+			const gfloat all[4] = { x, -x, x, x };
+
+			lrg_procedural_texture_add_node (texture, types[i], "a", &error);
+			lrg_procedural_texture_add_node (texture, "pbr_output", "out", &error);
+			for (k = 0; in[k] != NULL; k++)
+				/* the second round leaves the first input to the point, where it may be */
+				if (v < G_N_ELEMENTS (values) || k > 0 || g_str_equal (types[i], "swizzle"))
+					g_assert_true (lrg_procedural_texture_set_input_value (texture, "a", in[k], all, 4));
+			lrg_procedural_texture_set_node_param (texture, "a", "name", "x");
+			lrg_procedural_texture_set_node_param (texture, "a", "mask", "xyz");
+			lrg_procedural_texture_set_node_values (texture, "a", "value", all, 3);
+			for (k = 0; out[k] != NULL; k++)
+			{
+				LrgProceduralPoint point;
+				LrgProceduralSample s;
+				guint odd;
+
+				lrg_procedural_texture_connect (texture, "a", out[k], "out", "height", &error);
+				lrg_procedural_texture_connect (texture, "a", out[k], "out", "roughness", &error);
+				lrg_procedural_texture_connect (texture, "a", out[k], "out", "alpha_clip", &error);
+				g_assert_no_error (error);
+				/* only what is a float or three wide fits here */
+				if (!g_str_equal (out[k], "uv") && !g_str_equal (out[k], "xy"))
+				{
+					lrg_procedural_texture_connect (texture, "a", out[k], "out", "albedo", &error);
+					lrg_procedural_texture_connect (texture, "a", out[k], "out", "emission", &error);
+				}
+				for (odd = 0; odd < 3; odd++)
+				{
+					lrg_procedural_point_init (&point);
+					point.position[0] = odd == 2 ? NAN : odd == 1 ? 1e30f : 0.3f;
+					point.uv[0] = point.uv[1] = point.random = point.curvature = point.position[0];
+					point.footprint = point.uv_footprint = odd == 1 ? 1e30f : 0.01f;
+					g_assert_true (lrg_procedural_texture_evaluate (texture, &point, &s, &error));
+					g_assert_no_error (error);
+					for (c = 0; c < 4; c++)
+						g_assert_true (isfinite (s.color[c]));
+					for (c = 0; c < 3; c++)
+						g_assert_true (isfinite (s.emission[c]) && isfinite (s.normal[c]));
+					g_assert_true (isfinite (s.height) && isfinite (s.alpha_clip));
+					g_assert_true (s.roughness >= 0.0f && s.roughness <= 1.0f);
+				}
+				{
+					g_autoptr(GrlImage) image =
+						lrg_procedural_texture_render_image (texture, LRG_PROCEDURAL_CHANNEL_NORMAL, 4, 4, &error);
+
+					g_assert_no_error (error);
+					g_assert_nonnull (image);
+				}
+			}
+		}
+	}
+}
+
+/* numbers that are none are refused, not stored and lost in the file */
+static void
+test_refused_numbers (void)
+{
+	g_autoptr(LrgProceduralTexture) texture = lrg_procedural_texture_new_preset (LRG_PROCEDURAL_PRESET_METAL);
+	const gfloat bad[4] = { 0.5f, NAN, 0.0f, 1.0f };
+	const gfloat inf = INFINITY;
+	const gfloat at = 0.0f;
+
+	g_assert_false (lrg_procedural_texture_set_parameter (texture, "color", bad, 3));
+	g_assert_false (lrg_procedural_texture_set_parameter (texture, "wear", &inf, 1));
+	g_assert_nonnull (lrg_procedural_texture_add_node (texture, "ramp", "r", NULL));
+	g_assert_false (lrg_procedural_texture_set_ramp (texture, "r", &at, bad, 1));
+	g_assert_false (lrg_procedural_texture_set_input_value (texture, "r", "t", &inf, 1));
+	g_assert_nonnull (lrg_procedural_texture_add_node (texture, "constant", "c", NULL));
+	g_assert_false (lrg_procedural_texture_set_node_values (texture, "c", "value", bad, 4));
+	/* a double, but no float */
+	assert_error ("- {id: a, type: ramp, params: {stops: [{at: 1e300, color: 1}]}}\n",
+	              LRG_PROCEDURAL_TEXTURE_ERROR_PARSE);
+	assert_error ("- {id: a, type: pbr_output, params: {blend: glass}}\n",
+	              LRG_PROCEDURAL_TEXTURE_ERROR_INVALID_PARAM);
+}
+
+/* names that YAML could take for something else */
+static void
+test_names (void)
+{
+	static const gchar *const names[] = { "", " ", "null", "~", "true", "12", "a: b", "#fff", "[x", "two\nlines", "\"q\"" };
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (names); i++)
+	{
+		g_autoptr(LrgProceduralTexture) texture = lrg_procedural_texture_new ();
+		g_autoptr(LrgProceduralTexture) again = NULL;
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *data = NULL;
+
+		lrg_procedural_texture_set_name (texture, names[i]);
+		lrg_procedural_texture_add_node (texture, "layer", "a", NULL);
+		lrg_procedural_texture_set_node_param (texture, "a", "name", names[i]);
+		data = lrg_procedural_texture_to_data (texture);
+		again = lrg_procedural_texture_new_from_data (data, -1, &error);
+		g_assert_no_error (error);
+		g_assert_cmpstr (lrg_procedural_texture_get_name (again), ==, names[i]);
+	}
+}
+
+/* a gain below 0 is still an average of ridges */
+static void
+test_negative_gain (void)
+{
+	g_autoptr(LrgProceduralTexture) texture =
+		load ("- {id: a, type: ridged, params: {gain: -0.98, octaves: 2}}\n"
+		      "- {id: out, type: pbr_output, inputs: {height: a.out}}\n");
+	guint i;
+
+	for (i = 0; i < 200; i++)
+	{
+		gfloat h = evaluate_at (texture, i * 0.17f, i * 0.05f, 0.3f, 0.0f).height;
+
+		g_assert_cmpfloat (h, >=, 0.0f);
+		g_assert_cmpfloat (h, <=, 1.0f);
+	}
+}
+
+/* far past its last stop a filtered ramp is that stop */
+static void
+test_ramp_far_out (void)
+{
+	g_autoptr(LrgProceduralTexture) texture =
+		load ("- {id: u, type: uv}\n- {id: p, type: split, inputs: {in: u.uv}}\n"
+		      "- {id: a, type: ramp, params: {stops: [{at: 0, color: 0.25}, {at: 1, color: 0.75}]}, inputs: {t: p.x}}\n"
+		      "- {id: out, type: pbr_output, inputs: {height: a.r}}\n");
+
+	g_assert_cmpfloat_with_epsilon (evaluate_at (texture, 1e20f, 0, 0, 0.5f).height, 0.75f, 1e-5f);
+	g_assert_cmpfloat_with_epsilon (evaluate_at (texture, -1e20f, 0, 0, 0.5f).height, 0.25f, 1e-5f);
+	g_assert_cmpfloat_with_epsilon (evaluate_at (texture, 0.5f, 0, 0, 1e20f).height, 0.5f, 1e-3f);
+}
+
 /* the inputs that describe the point */
 static void
 test_point_inputs (void)
@@ -840,6 +1031,64 @@ test_save_material (void)
 	g_rmdir (dir);
 }
 
+static void
+test_material_state (void)
+{
+	static const struct
+	{
+		const gchar          *output;
+		LrgShadingModel       model;
+		LrgMaterialBlendMode  blend;
+		LrgMaterialCullMode   cull;
+		gfloat                cutoff;
+	} cases[] = {
+		{ "type: pbr_output", LRG_SHADING_MODEL_LIT, LRG_MATERIAL_BLEND_OPAQUE, LRG_MATERIAL_CULL_BACK, -1.0f },
+		{ "type: pbr_output, params: {blend: alpha, cull: none}, inputs: {alpha: 0.5}", LRG_SHADING_MODEL_LIT,
+		  LRG_MATERIAL_BLEND_ALPHA, LRG_MATERIAL_CULL_NONE, -1.0f },
+		{ "type: pbr_output, inputs: {alpha_clip: 0.25}", LRG_SHADING_MODEL_LIT, LRG_MATERIAL_BLEND_CUTOUT,
+		  LRG_MATERIAL_CULL_BACK, 0.25f },
+		{ "type: unlit_output, params: {blend: additive, cull: front}, inputs: {color: [1, 0.5, 0], alpha: 0.5}",
+		  LRG_SHADING_MODEL_UNLIT, LRG_MATERIAL_BLEND_ADDITIVE, LRG_MATERIAL_CULL_FRONT, -1.0f }
+	};
+	g_autofree gchar *dir = g_dir_make_tmp ("lrg-procedural-XXXXXX", NULL);
+	guint i;
+	guint slot;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autofree gchar *nodes = g_strdup_printf ("- {id: out, %s}\n", cases[i].output);
+		g_autoptr(LrgProceduralTexture) texture = load (nodes);
+		g_autoptr(GError) error = NULL;
+		g_autoptr(LrgMaterial) material = lrg_procedural_texture_save_material (texture, dir, 4, 4, &error);
+		static const LrgMaterialSlot slots[4] = { LRG_MATERIAL_SLOT_ALBEDO, LRG_MATERIAL_SLOT_ORM,
+		                                          LRG_MATERIAL_SLOT_NORMAL, LRG_MATERIAL_SLOT_EMISSION };
+
+		g_assert_no_error (error);
+		g_assert_cmpint (lrg_material_get_shading_model (material), ==, cases[i].model);
+		g_assert_cmpint (lrg_material_get_blend_mode (material), ==, cases[i].blend);
+		g_assert_cmpint (lrg_material_get_cull_mode (material), ==, cases[i].cull);
+		if (cases[i].cutoff >= 0.0f)
+			g_assert_cmpfloat (lrg_material_get_alpha_cutoff (material), ==, cases[i].cutoff);
+		if (cases[i].model == LRG_SHADING_MODEL_UNLIT)
+		{
+			g_autoptr(GrlImage) image =
+				grl_image_new_from_file (lrg_material_get_texture_ref (material, LRG_MATERIAL_SLOT_ALBEDO));
+			const guint8 *pixel = grl_image_get_pixels (image, NULL);
+
+			g_assert_cmpint (pixel[0], ==, 255);
+			g_assert_cmpint (ABS ((gint) pixel[1] - 128), <=, 1);
+			g_assert_cmpint (pixel[2], ==, 0);
+			g_assert_cmpint (ABS ((gint) pixel[3] - 128), <=, 1);
+			g_assert_null (lrg_material_get_texture_ref (material, LRG_MATERIAL_SLOT_ORM));
+			g_assert_null (lrg_material_get_texture_ref (material, LRG_MATERIAL_SLOT_EMISSION));
+		}
+		for (slot = 0; slot < 4; slot++)
+			if (lrg_material_get_texture_ref (material, slots[slot]) != NULL)
+				g_unlink (lrg_material_get_texture_ref (material, slots[slot]));
+	}
+	g_rmdir (dir);
+}
+
 /* ==========================================================================
  * Meshes
  * ========================================================================== */
@@ -986,6 +1235,20 @@ test_displace (void)
 	g_assert_cmpfloat (high - low, >, 0.1f);
 }
 
+/* a height nobody linked moves the surface too */
+static void
+test_displace_constant (void)
+{
+	g_autoptr(LrgMeshData) mesh = make_ball (1.0f);
+	g_autoptr(LrgProceduralTexture) texture = load ("- {id: out, type: pbr_output, inputs: {height: 0.5}}\n");
+	const gfloat *p;
+
+	lrg_procedural_texture_set_height_scale (texture, 0.2f);
+	g_assert_true (lrg_procedural_texture_displace_mesh (texture, mesh, 0.0f, 0.0f, NULL));
+	p = lrg_mesh_data_get_positions (mesh, NULL) + 200 * 3;
+	g_assert_cmpfloat_with_epsilon (sqrtf (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]), 1.1f, 1e-3f);
+}
+
 static void
 test_point_from_mesh (void)
 {
@@ -1080,6 +1343,14 @@ main (int   argc,
 	g_test_add_func ("/procedural-texture/mesh/displace", test_displace);
 	g_test_add_func ("/procedural-texture/mesh/point", test_point_from_mesh);
 	g_test_add_func ("/procedural-texture/threads", test_threads);
+	g_test_add_func ("/procedural-texture/library/defaults", test_defaults);
+	g_test_add_func ("/procedural-texture/graph/refused-numbers", test_refused_numbers);
+	g_test_add_func ("/procedural-texture/graph/names", test_names);
+	g_test_add_func ("/procedural-texture/kernels/extreme-numbers", test_extreme_numbers);
+	g_test_add_func ("/procedural-texture/kernels/negative-gain", test_negative_gain);
+	g_test_add_func ("/procedural-texture/kernels/ramp-far-out", test_ramp_far_out);
+	g_test_add_func ("/procedural-texture/image/material-state", test_material_state);
+	g_test_add_func ("/procedural-texture/mesh/displace-constant", test_displace_constant);
 
 	return g_test_run ();
 }

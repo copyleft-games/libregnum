@@ -36,6 +36,7 @@ typedef struct
 	guint               samples;
 	gfloat              size;
 	gboolean            tileable;
+	gboolean            glow_as_color;  /* the colour is the emission */
 	/* one entry per pixel; the ones nobody asked for are NULL */
 	guint8             *color;     /* RGBA */
 	guint8             *orm;       /* occlusion, roughness, metallic, 255 */
@@ -47,7 +48,8 @@ typedef struct
 static inline guint8
 to_byte (gfloat x)
 {
-	return (guint8) (CLAMP (x, 0.0f, 1.0f) * 255.0f + 0.5f);
+	/* NaN, the slope between two huge heights, is 0 */
+	return x > 0.0f ? (guint8) (MIN (x, 1.0f) * 255.0f + 0.5f) : 0;
 }
 
 static void
@@ -149,6 +151,8 @@ bake_row (guint    y,
 
 		if (bake->color != NULL)
 		{
+			if (bake->glow_as_color)
+				memcpy (sum.color, sum.emission, sizeof (sum.emission));
 			lrg_mesh_data_color_to_srgb (sum.color, color);
 			bake->color[at * 4 + 0] = to_byte (color[0]);
 			bake->color[at * 4 + 1] = to_byte (color[1]);
@@ -420,6 +424,9 @@ lrg_procedural_texture_save_material (LrgProceduralTexture  *self,
 	g_autoptr(LrgMaterial) material = NULL;
 	g_autofree gchar *base = NULL;
 	Bake bake;
+	const LrgPtInst *output;
+	const LrgPtInput *clip;
+	gboolean unlit;
 	gboolean relief;
 	gboolean ok;
 	gsize n;
@@ -438,10 +445,15 @@ lrg_procedural_texture_save_material (LrgProceduralTexture  *self,
 	if (!bake_begin (&bake, self, width, height, error))
 		return NULL;
 	n = (gsize) width * height;
-	relief = bake.program->uses_height || bake.program->uses_normal;
+	output = &bake.program->inst[bake.program->n - 1];
+	unlit = output->op == LRG_PT_UNLIT_OUTPUT;
+	clip = &output->in[unlit ? 2 : LRG_PT_OUT_ALPHA_CLIP];
+	relief = !unlit && (bake.program->uses_height || bake.program->uses_normal);
+	bake.glow_as_color = unlit;
 	bake.color = g_malloc (n * 4);
-	bake.orm = g_malloc (n * 4);
-	if (bake.program->uses_emission)
+	if (!unlit)
+		bake.orm = g_malloc (n * 4);
+	if (!unlit && bake.program->uses_emission)
 		bake.emission = g_malloc (n * 4);
 	if (relief)
 	{
@@ -458,17 +470,33 @@ lrg_procedural_texture_save_material (LrgProceduralTexture  *self,
 
 	material = lrg_material_new ();
 	lrg_material_set_name (material, lrg_procedural_texture_get_name (self));
-	/* the ORM map scales these */
-	lrg_material_set_metallic (material, 1.0f);
-	lrg_material_set_roughness (material, 1.0f);
+	/* the render state of the output node, whose choices are in the order
+	 * of the enumerations */
+	lrg_material_set_blend_mode (material, (LrgMaterialBlendMode) (gint) output->p[0]);
+	lrg_material_set_cull_mode (material, (LrgMaterialCullMode) (gint) output->p[1]);
+	if (clip->source == LRG_PT_SRC_CONSTANT && clip->k[0] > 0.0f)
+	{
+		lrg_material_set_alpha_cutoff (material, MIN (clip->k[0], 1.0f));
+		/* the shader cuts whatever the mode; a material only when asked */
+		if (output->p[0] == 0.0f)
+			lrg_material_set_blend_mode (material, LRG_MATERIAL_BLEND_CUTOUT);
+	}
+	if (unlit)
+		lrg_material_set_shading_model (material, LRG_SHADING_MODEL_UNLIT);
+	else
+	{
+		/* the ORM map scales these */
+		lrg_material_set_metallic (material, 1.0f);
+		lrg_material_set_roughness (material, 1.0f);
+	}
 	{
 		g_autoptr(GrlImage) color = to_image (&bake, bake.color);
-		g_autoptr(GrlImage) orm = to_image (&bake, bake.orm);
+		g_autoptr(GrlImage) orm = unlit ? NULL : to_image (&bake, bake.orm);
 		g_autoptr(GrlImage) normal = NULL;
 		g_autoptr(GrlImage) emission = NULL;
 
 		ok = save_map (material, LRG_MATERIAL_SLOT_ALBEDO, color, directory, base, "albedo", error) &&
-		     save_map (material, LRG_MATERIAL_SLOT_ORM, orm, directory, base, "orm", error);
+		     (unlit || save_map (material, LRG_MATERIAL_SLOT_ORM, orm, directory, base, "orm", error));
 		if (ok && relief)
 		{
 			normal = to_normal_image (&bake, lrg_procedural_texture_get_height_scale (self));

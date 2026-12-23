@@ -959,6 +959,11 @@ GrlImage * lrg_procedural_texture_render_image (LrgProceduralTexture  *self,
  * something glows) into @directory and gives a material that refers to
  * them by path.  The graph is evaluated once for all of them.
  *
+ * The `blend` and `cull` parameters of the output node become the
+ * material's, and a constant `alpha_clip` its alpha cutoff (a cutout
+ * material, unless `blend` says otherwise).  An `unlit_output` gives an
+ * unlit material with its colour in the albedo map and no other maps.
+ *
  * Returns: (transfer full) (nullable): the material, or %NULL
  */
 LRG_AVAILABLE_IN_ALL

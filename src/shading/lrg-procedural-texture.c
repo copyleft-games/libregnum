@@ -269,10 +269,12 @@ static const NodeDef node_defs[] = {
 	  { { "albedo", V3, "1" }, { "normal", V3, "@normal" }, { "metallic", F, "0" },
 	    { "roughness", F, "0.5" }, { "ao", F, "1" }, { "emission", V3, "0" }, { "alpha", F, "1" },
 	    { "alpha_clip", F, "0" }, { "height", F, "0" } },
-	  NO_OUT, { { "blend", PARAM_TEXT, NULL }, { "cull", PARAM_TEXT, NULL } } },
+	  NO_OUT, { { "blend", PARAM_CHOICE, "opaque|cutout|alpha|additive|multiply" },
+	            { "cull", PARAM_CHOICE, "back|front|none" } } },
 	{ "unlit_output", LRG_PT_UNLIT_OUTPUT,
 	  { { "color", V3, "1" }, { "alpha", F, "1" }, { "alpha_clip", F, "0" } },
-	  NO_OUT, { { "blend", PARAM_TEXT, NULL }, { "cull", PARAM_TEXT, NULL } } },
+	  NO_OUT, { { "blend", PARAM_CHOICE, "opaque|cutout|alpha|additive|multiply" },
+	            { "cull", PARAM_CHOICE, "back|front|none" } } },
 };
 
 static const NodeDef *
@@ -787,6 +789,19 @@ lrg_procedural_texture_disconnect (LrgProceduralTexture *self,
 	return TRUE;
 }
 
+/* anything else could not be written to a file and read again */
+static gboolean
+all_finite (const gfloat *values,
+            guint         n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		if (!isfinite (values[i]))
+			return FALSE;
+	return TRUE;
+}
+
 static void
 set_numbers (Numbers      *out,
              const gfloat *values,
@@ -814,7 +829,7 @@ lrg_procedural_texture_set_input_value (LrgProceduralTexture *self,
 
 	node = find_node (self, id);
 	in = node != NULL ? find_input (node->def, port) : -1;
-	if (node == NULL || in < 0)
+	if (node == NULL || in < 0 || !all_finite (values, n_values))
 		return FALSE;
 	set_numbers (&node->inputs[in], values, n_values);
 	changed (self);
@@ -844,7 +859,8 @@ lrg_procedural_texture_set_node_param (LrgProceduralTexture *self,
 		return FALSE;
 	/* @value may be the string being replaced */
 	{
-		gchar *copy = g_strdup (value);
+		/* an empty text is none, as in a file */
+		gchar *copy = value != NULL && value[0] != '\0' ? g_strdup (value) : NULL;
 
 		g_free (node->params[i].text);
 		node->params[i].text = copy;
@@ -869,7 +885,7 @@ lrg_procedural_texture_set_node_values (LrgProceduralTexture *self,
 
 	node = find_node (self, id);
 	i = node != NULL ? find_param (node->def, key) : -1;
-	if (node == NULL || i < 0)
+	if (node == NULL || i < 0 || !all_finite (values, n_values))
 		return FALSE;
 	def = &node->def->params[i];
 	if (def->kind != PARAM_NUMBERS && !(def->kind == PARAM_NUMBER && n_values <= 1))
@@ -887,7 +903,6 @@ lrg_procedural_texture_set_ramp (LrgProceduralTexture *self,
                                  guint                 n_stops)
 {
 	Node *node;
-	guint i;
 
 	g_return_val_if_fail (LRG_IS_PROCEDURAL_TEXTURE (self), FALSE);
 	g_return_val_if_fail (positions != NULL && colors != NULL, FALSE);
@@ -896,9 +911,8 @@ lrg_procedural_texture_set_ramp (LrgProceduralTexture *self,
 	if (node == NULL || node->def->op != LRG_PT_RAMP || n_stops == 0 ||
 	    n_stops > LRG_PROCEDURAL_TEXTURE_MAX_STOPS)
 		return FALSE;
-	for (i = 0; i < n_stops; i++)
-		if (!isfinite (positions[i]))
-			return FALSE;
+	if (!all_finite (positions, n_stops) || !all_finite (colors, 4 * n_stops))
+		return FALSE;
 	g_free (node->ramp);
 	node->ramp = g_new0 (LrgPtRamp, 1);
 	node->ramp->n = n_stops;
@@ -1021,7 +1035,8 @@ lrg_procedural_texture_set_parameter (LrgProceduralTexture *self,
 		return FALSE;
 	width = parameter_width (node);
 	if (n_values == 0 || (n_values != width &&
-	    !(n_values == 3 && g_strcmp0 (node->params[P_TYPE].text, "color") == 0)))
+	    !(n_values == 3 && g_strcmp0 (node->params[P_TYPE].text, "color") == 0)) ||
+	    !all_finite (values, n_values))
 		return FALSE;
 	/* the same name may stand on several nodes */
 	for (i = 0; i < self->nodes->len; i++)
@@ -1521,8 +1536,9 @@ yaml_number (YamlNode *node,
 	value = g_ascii_strtod (text, &end);
 	if (end == text || *end != '\0' || !isfinite (value))
 		return FALSE;
+	/* finite as a double may still be too much for a float */
 	*out = (gfloat) value;
-	return TRUE;
+	return isfinite (*out);
 }
 
 /* "#rrggbb" or "#rrggbbaa" */
@@ -1889,9 +1905,14 @@ parse_root (LrgProceduralTexture  *self,
 			ok = yaml_number (value, &number) && number == 1.0f;
 		else if (g_str_equal (key, "name"))
 		{
-			ok = yaml_text (value) != NULL;
+			/* an empty name is a name */
+			ok = yaml_node_get_node_type (value) == YAML_NODE_SCALAR;
 			if (ok)
-				lrg_procedural_texture_set_name (self, yaml_text (value));
+			{
+				const gchar *text = yaml_node_get_scalar (value);
+
+				lrg_procedural_texture_set_name (self, text != NULL ? text : "");
+			}
 		}
 		else if (g_str_equal (key, "seed"))
 		{

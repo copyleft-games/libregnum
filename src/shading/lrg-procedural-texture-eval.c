@@ -36,6 +36,8 @@
 #define MEAN_F2          (0.7161f)
 #define MEAN_F1_GRID     (0.4804f)   /* cellular, jitter 0 */
 #define MEAN_F2_GRID     (0.7027f)
+/* the largest linear colour a sample holds; sums of many still fit a float */
+#define MAX_COLOR        (1e30f)
 #define SIMPLEX_SLOPE    (1.4f)      /* typical slope of simplex noise */
 
 /* ==========================================================================
@@ -85,6 +87,13 @@ static inline gint64
 lattice (gfloat x)
 {
 	return fabsf (x) < 1e15f ? (gint64) floorf (x) : 0;
+}
+
+/* the whole number of cells after which a pattern starts again */
+static inline gint64
+repeats (gfloat count)
+{
+	return lattice (count + 0.5f);
 }
 
 static inline gint64
@@ -243,8 +252,8 @@ fbm_change (gint   octaves,
 		return 0.0f;
 	for (i = 0; i < octaves; i++)
 	{
-		sum += amp * freq * detail (freq * d);
-		norm += amp;
+		sum += fabsf (amp) * freq * detail (freq * d);
+		norm += fabsf (amp);
 		freq *= lacunarity;
 		amp *= gain;
 	}
@@ -280,8 +289,9 @@ turbulence (const gfloat *p,
 				n = (1.0f - n) * (1.0f - n);
 			n = mixf (mean, n, w);
 		}
-		sum += amp * n;
-		norm += amp;
+		/* every octave counts, also with a negative gain */
+		sum += fabsf (amp) * n;
+		norm += fabsf (amp);
 		freq *= lacunarity;
 		amp *= gain;
 	}
@@ -437,6 +447,10 @@ ramp_lookup (const LrgPtRamp *ramp,
 		gdouble a[4];
 		gdouble b[4];
 
+		/* past the ends nothing changes; far out the difference of the
+		 * integrals would drown in rounding */
+		d = MIN (d, 1e6f);
+		t = CLAMP (t, ramp->position[0] - 0.5f * d, ramp->position[ramp->n - 1] + 0.5f * d);
 		ramp_integral (ramp, (gdouble) t - 0.5 * d, a);
 		ramp_integral (ramp, (gdouble) t + 0.5 * d, b);
 		for (c = 0; c < 4; c++)
@@ -603,13 +617,13 @@ weave (const LrgPtInst *inst,
 	{
 		height = warp;
 		direction = 1.0f;
-		id = lrg_hash_unit (lrg_hash_2d (inst->seed, wrap (i, (gint64) in[1].v[0]), 1));
+		id = lrg_hash_unit (lrg_hash_2d (inst->seed, wrap (i, repeats (in[1].v[0])), 1));
 	}
 	else
 	{
 		height = weft;
 		direction = 0.0f;
-		id = lrg_hash_unit (lrg_hash_2d (inst->seed, wrap (j, (gint64) in[2].v[0]), 2));
+		id = lrg_hash_unit (lrg_hash_2d (inst->seed, wrap (j, repeats (in[2].v[0])), 2));
 	}
 	out->v[0] = cover;
 	out->v[1] = mixf (0.8f * mean_cover, sat (height) * cover, w);
@@ -649,8 +663,8 @@ bricks (const LrgPtInst *inst,
 	edge = MIN (MIN (fx - mx, 1.0f - mx - fx) * rows / columns, MIN (fy - my, 1.0f - my - fy));
 	out->v[0] = mask;
 	out->v[1] = mixf (mask, smooth_edge (0.0f, bevel, edge, d, &ignored), w);
-	out->v[2] = mixf (0.5f, lrg_hash_unit (lrg_hash_2d (inst->seed, wrap (col, (gint64) roundf (columns)),
-	                                                    wrap (row, (gint64) roundf (rows)))), w);
+	out->v[2] = mixf (0.5f, lrg_hash_unit (lrg_hash_2d (inst->seed, wrap (col, repeats (columns)),
+	                                                    wrap (row, repeats (rows)))), w);
 	out->v[3] = 0.0f;
 	out->d[0] = out->d[1] = MIN (1.0f, d);
 	out->d[2] = out->d[3] = 0.0f;
@@ -894,7 +908,7 @@ run (const LrgPtInst          *inst,
 	case LRG_PT_RANDOM:
 		out->v[0] = point->random;
 		if (inst->p[0] != 0.0f)
-			out->v[0] = lrg_hash_unit (lrg_hash_2d (inst->seed, (gint64) (sat (point->random) * 16777216.0f), 3));
+			out->v[0] = lrg_hash_unit (lrg_hash_2d (inst->seed, lattice (sat (point->random) * 16777216.0f), 3));
 		break;
 
 	case LRG_PT_ADD:
@@ -1243,7 +1257,7 @@ run (const LrgPtInst          *inst,
 		out->v[0] = pulse (x, 0.5f - 0.5f * duty, 0.5f + 0.5f * duty, d);
 		out->v[1] = 0.5f - 0.5f * cosf (2.0f * (gfloat) G_PI * fractf (x)) * sinc_cycles (d);
 		out->v[2] = mixf (0.5f, lrg_hash_unit (lrg_hash_2d (inst->seed,
-		                                                    wrap (lattice (x), (gint64) roundf (in[1].v[0])), 5)),
+		                                                    wrap (lattice (x), repeats (in[1].v[0])), 5)),
 		                  detail (d));
 		out->d[0] = MIN (1.0f, 2.0f * d);
 		out->d[1] = MIN (1.0f, 2.0f * d);
@@ -1316,6 +1330,20 @@ finite_or (gfloat x,
 	return isfinite (x) ? x : fallback;
 }
 
+/* display encoded to linear; what overflows stays a number */
+static void
+to_linear (const gfloat *color,
+           gfloat       *out)
+{
+	gfloat linear[4];
+	guint c;
+
+	lrg_mesh_data_color_from_srgb (color, linear);
+	for (c = 0; c < 3; c++)
+		out[c] = MIN (linear[c], MAX_COLOR);
+	out[3] = linear[3];
+}
+
 void
 _lrg_pt_program_evaluate (const LrgPtProgram       *program,
                           const LrgProceduralPoint *point,
@@ -1343,19 +1371,19 @@ _lrg_pt_program_evaluate (const LrgPtProgram       *program,
 		for (c = 0; c < 3; c++)
 			color[c] = finite_or (in[0].v[c], 0.0f);
 		color[3] = 1.0f;
-		lrg_mesh_data_color_from_srgb (color, color);
+		to_linear (color, color);
 		memcpy (out->emission, color, sizeof (out->emission));
 		out->color[3] = sat (finite_or (in[1].v[0], 1.0f));
-		out->alpha_clip = in[2].v[0];
+		out->alpha_clip = finite_or (in[2].v[0], 0.0f);
 		return;
 	}
 	for (c = 0; c < 3; c++)
 		color[c] = finite_or (in[LRG_PT_OUT_ALBEDO].v[c], 0.0f);
 	color[3] = sat (finite_or (in[LRG_PT_OUT_ALPHA].v[0], 1.0f));
-	lrg_mesh_data_color_from_srgb (color, out->color);
+	to_linear (color, out->color);
 	for (c = 0; c < 3; c++)
 		color[c] = finite_or (in[LRG_PT_OUT_EMISSION].v[c], 0.0f);
-	lrg_mesh_data_color_from_srgb (color, color);
+	to_linear (color, color);
 	memcpy (out->emission, color, sizeof (out->emission));
 	len = 0.0f;
 	for (c = 0; c < 3; c++)
@@ -1367,7 +1395,7 @@ _lrg_pt_program_evaluate (const LrgPtProgram       *program,
 	out->metallic = sat (finite_or (in[LRG_PT_OUT_METALLIC].v[0], 0.0f));
 	out->occlusion = sat (finite_or (in[LRG_PT_OUT_AO].v[0], 1.0f));
 	out->height = finite_or (in[LRG_PT_OUT_HEIGHT].v[0], 0.0f);
-	out->alpha_clip = in[LRG_PT_OUT_ALPHA_CLIP].v[0];
+	out->alpha_clip = finite_or (in[LRG_PT_OUT_ALPHA_CLIP].v[0], 0.0f);
 }
 
 gfloat
@@ -1378,9 +1406,11 @@ _lrg_pt_program_height (const LrgPtProgram       *program,
 	LrgPtReg in;
 	const LrgPtInst *output = &program->inst[program->n - 1];
 
-	if (!program->uses_height)
+	if (output->op != LRG_PT_PBR_OUTPUT)
 		return 0.0f;
-	run_program (program, point, regs, TRUE);
+	/* an unlinked height is a constant, and nothing has to run for it */
+	if (program->uses_height)
+		run_program (program, point, regs, TRUE);
 	fetch (&output->in[LRG_PT_OUT_HEIGHT], regs, point, &in);
 	return finite_or (in.v[0], 0.0f);
 }
