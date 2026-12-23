@@ -74,12 +74,30 @@ nodes:
       - name: Headlights
         guid: 9e000000-0000-4000-8000-000000000104
         visual: {kind: mesh_asset, asset: car-bulbs.shape.yaml, material: lamps.rmat}
+        components:
+          - {type: lamp3d, props: {automatic: true, color-r: 1.0, color-g: 0.90, color-b: 0.74, fade: 0.25}}
+        children:
+          - name: Beam left
+            guid: 9e000000-0000-4000-8000-000000000126
+            transform: {location: [1.90, 0.73, -0.55], rotation: [-0.022, -1.5708, 0]}
+            visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.4, range: 38, outer-angle: 50, cast_shadows: true}}
+          - name: Beam right
+            guid: 9e000000-0000-4000-8000-000000000127
+            transform: {location: [1.90, 0.73, 0.55], rotation: [-0.022, -1.5708, 0]}
+            visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.4, range: 38, outer-angle: 50, cast_shadows: true}}
       - name: Lenses
         guid: 9e000000-0000-4000-8000-000000000123
         visual: {kind: mesh_asset, asset: car-lenses.mesh.yaml, material: lens.rmat}
       - name: Rear lights
         guid: 9e000000-0000-4000-8000-000000000105
         visual: {kind: mesh_asset, asset: car-tail.shape.yaml, material: tail.rmat}
+        components:
+          - {type: lamp3d, props: {automatic: true, color-r: 1.0, color-g: 0.06, color-b: 0.03}}
+        children:
+          - name: Rear glow
+            guid: 9e000000-0000-4000-8000-000000000128
+            transform: {location: [-1.86, 0.72, 0], rotation: [-0.35, 1.5708, 0]}
+            visual: {kind: light, params: {light_type: spot, intensity: 0.62, range: 5.5, inner-angle: 30, outer-angle: 82}}
       - name: Rear lenses
         guid: 9e000000-0000-4000-8000-000000000124
         visual: {kind: mesh_asset, asset: car-tail-lenses.mesh.yaml, material: lens-red.rmat}

@@ -11,5 +11,6 @@ metallic: 0.0
 roughness: 0.06
 transmission: 0.85
 ior: 1.5
+thin_walled: true
 porosity: 0.0
 rain_drops: 1.0

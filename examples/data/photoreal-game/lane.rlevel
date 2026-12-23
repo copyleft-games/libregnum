@@ -307,14 +307,18 @@ nodes:
     guid: 9e000000-0000-4000-8000-000000000043
     transform: {location: [10.4, 5.15, 15.0], rotation: [-0.42, 0, 0]}
     visual: {kind: primitive, primitive: cube, material: roof.rmat, params: {size_x: 17.6, size_y: 0.12, size_z: 3.4}}
+  # one switch for the bulb and what it lights
   - name: Lamp
     guid: 9e000000-0000-4000-8000-000000000044
     transform: {location: [9.2, 2.72, 13.85]}
     visual: {kind: primitive, primitive: uv_sphere, material: bulb.rmat, params: {radius: 0.09}}
-  - name: Lamp light
-    guid: 9e000000-0000-4000-8000-000000000045
-    transform: {location: [9.2, 2.6, 13.55]}
-    visual: {kind: light, material: {color: [1.0, 0.74, 0.42, 1.0]}, params: {light_type: point, intensity: 1.1, range: 7.0}}
+    components:
+      - {type: lamp3d, props: {color-r: 1.0, color-g: 0.74, color-b: 0.42}}
+    children:
+      - name: Lamp light
+        guid: 9e000000-0000-4000-8000-000000000045
+        transform: {location: [0, -0.12, -0.3]}
+        visual: {kind: light, params: {light_type: point, intensity: 1.1, range: 7.0}}
   # the sign swings in the wind
   - name: Sign arm
     guid: 9e000000-0000-4000-8000-000000000046
