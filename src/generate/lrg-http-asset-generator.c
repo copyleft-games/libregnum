@@ -15,6 +15,7 @@
 
 #include "config.h"
 
+#include <math.h>
 #include <string.h>
 #include <json-glib/json-glib.h>
 #include <yaml-glib.h>
@@ -245,6 +246,17 @@ reference_base64 (GBytes      *file,
     return g_steal_pointer (&text);
 }
 
+/* a number as JSON writes one: "007" and "0x10" are texts */
+static gboolean
+is_number (const gchar *text)
+{
+    const gchar *digits = *text == '-' ? text + 1 : text;
+
+    if (strspn (text, "0123456789+-.eE") != strlen (text) || !g_ascii_isdigit (*digits))
+        return FALSE;
+    return *digits != '0' || !g_ascii_isdigit (digits[1]);
+}
+
 /* A variable as JSON: a number where it is one.  NULL: it has no value. */
 static JsonNode *
 variable_node (Job         *job,
@@ -305,11 +317,12 @@ variable_node (Job         *job,
             return NULL;
         if (strcmp (value, "true") == 0 || strcmp (value, "false") == 0)
             return json_node_init_boolean (json_node_alloc (), *value == 't');
+        if (!is_number (value))
+            return string_node (value);
         if (g_ascii_string_to_signed (value, 10, G_MININT64, G_MAXINT64, &integer, NULL))
             return int_node (integer);
         number = g_ascii_strtod (value, &end);
-        if (end != value && *end == '\0' && (g_ascii_isdigit (*value) || *value == '-' || *value == '.') &&
-            number - number == 0.0)
+        if (*end == '\0' && isfinite (number))
             return json_node_init_double (json_node_alloc (), number);
         return string_node (value);
     }
@@ -357,6 +370,8 @@ variable_node (Job         *job,
 static gchar *
 node_text (JsonNode *node)
 {
+    gchar number[G_ASCII_DTOSTR_BUF_SIZE];
+
     if (node == NULL || !JSON_NODE_HOLDS_VALUE (node))
         return NULL;
     if (json_node_get_value_type (node) == G_TYPE_STRING)
@@ -365,7 +380,8 @@ node_text (JsonNode *node)
         return g_strdup (json_node_get_boolean (node) ? "true" : "false");
     if (json_node_get_value_type (node) == G_TYPE_INT64)
         return g_strdup_printf ("%" G_GINT64_FORMAT, json_node_get_int (node));
-    return g_strdup_printf ("%g", json_node_get_double (node));
+    /* not printf: some languages write a decimal comma */
+    return g_strdup (g_ascii_dtostr (number, sizeof (number), json_node_get_double (node)));
 }
 
 /* the name when @text is one variable and nothing else */
