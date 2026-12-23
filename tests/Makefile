@@ -117,6 +117,7 @@ TEST_SOURCES := \
 	test-render-quality.c \
 	test-photoreal.c \
 	test-glass.c \
+	test-wet-weather.c \
 	test-level-look.c \
 	test-shape.c \
 	test-broadphase.c \

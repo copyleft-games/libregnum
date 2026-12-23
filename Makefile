@@ -796,6 +796,7 @@ PUBLIC_HEADERS := \
 	src/weather/lrg-cloud-layer.h \
 	src/weather/lrg-snow-cover.h \
 	src/weather/lrg-weather-field.h \
+	src/weather/lrg-wet-weather.h \
 	src/weather/lrg-ground-overlay.h \
 	src/lighting/lrg-shadow-caster.h \
 	src/lighting/lrg-light2d.h \
@@ -1821,6 +1822,8 @@ SOURCES := \
 	src/weather/lrg-cloud-layer.c \
 	src/weather/lrg-snow-cover.c \
 	src/weather/lrg-weather-field.c \
+	src/weather/lrg-wet-weather.c \
+	src/weather/lrg-wet-weather-draw.c \
 	src/weather/lrg-ground-overlay.c \
 	src/lighting/lrg-shadow-caster.c \
 	src/lighting/lrg-light2d.c \

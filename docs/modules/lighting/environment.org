@@ -187,6 +187,9 @@ void   lrg_environment_set_post_stack  (LrgEnvironment *self, const gchar *path)
 const gchar *lrg_environment_get_post_stack (LrgEnvironment *self);
 void   lrg_environment_set_render_quality (LrgEnvironment *self, LrgRenderQuality *quality);
 LrgRenderQuality *lrg_environment_get_render_quality (LrgEnvironment *self);
+/* rain and wet surfaces, the wet_weather: block (0.34) */
+void   lrg_environment_set_wet_weather (LrgEnvironment *self, LrgWetWeather *weather);
+LrgWetWeather *lrg_environment_get_wet_weather (LrgEnvironment *self);
 void   lrg_environment_apply_to_light_set (LrgEnvironment *self, LrgLightSet *light_set);
 
 /* reflection probes */

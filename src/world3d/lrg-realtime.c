@@ -857,6 +857,8 @@ _lrg_realtime_plan (LrgRealtime            *self,
 		scale = 1.0f;
 	self->view->shown_scale = scale;
 	WANT (GLASS, Q (GLASS) != 0.0, in->plain ? image : screen);
+	WANT (WET_SURFACES, Q (WET_SURFACES) != 0.0,
+	      target != NULL ? target : in->units ? NULL : "the driver has too few texture units");
 #undef WANT
 
 	f->history = f->why[LRG_RENDER_FEATURE_INDIRECT_LIGHT] == NULL || f->why[LRG_RENDER_FEATURE_REFLECTIONS] == NULL;

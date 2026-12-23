@@ -77,6 +77,7 @@
 #include "components/lrg-cloth-component.h"
 #include "components/lrg-deformable-component.h"
 #include "lrg-realtime-private.h"
+#include "../weather/lrg-wet-weather-private.h"
 #include "lrg-world3d-renderer-private.h"
 #include <gio/gio.h>
 #include <math.h>
@@ -177,6 +178,7 @@ lrg_world3d_render_pass_get_type (void)
 			{ LRG_WORLD3D_RENDER_PASS_SCREEN, "LRG_WORLD3D_RENDER_PASS_SCREEN", "screen" },
 			{ LRG_WORLD3D_RENDER_PASS_TEMPORAL, "LRG_WORLD3D_RENDER_PASS_TEMPORAL", "temporal" },
 			{ LRG_WORLD3D_RENDER_PASS_LENS, "LRG_WORLD3D_RENDER_PASS_LENS", "lens" },
+			{ LRG_WORLD3D_RENDER_PASS_WEATHER, "LRG_WORLD3D_RENDER_PASS_WEATHER", "weather" },
 			{ 0, NULL, NULL }
 		};
 		GType id = g_enum_register_static (g_intern_static_string ("LrgWorld3DRenderPass"), values);
@@ -210,6 +212,7 @@ lrg_render_feature_get_type (void)
 			FEATURE (BLOOM, "bloom"),
 			FEATURE (TONE_MAP, "tone-map"),
 			FEATURE (GLASS, "glass"),
+			FEATURE (WET_SURFACES, "wet-surfaces"),
 			{ 0, NULL, NULL }
 		};
 #undef FEATURE
@@ -426,6 +429,7 @@ struct _LrgWorld3DRenderer
 	gboolean                 glass_on;
 	GPtrArray               *glass;             /* borrowed LrgRenderItem */
 	guint                    glass_copies;
+	LrgWetDraw              *wet;               /* rain and wet surfaces, NULL until there is some */
 
 	/* Frame debugger (0.9.0).  capture is reffed; replay_rt is ours. */
 	LrgFrameCapture         *capture;
@@ -1160,6 +1164,9 @@ release_resources (LrgWorld3DRenderer *self,
 
 	if (self->realtime != NULL)
 		_lrg_realtime_release (self->realtime, gl);
+	if (self->wet != NULL)
+		_lrg_wet_draw_free (self->wet, gl);
+	self->wet = NULL;
 	memset (&self->screen, 0, sizeof self->screen);
 
 	/* Engine objects: the shadow atlases, and a fresh light set (its
@@ -2701,6 +2708,8 @@ pass_nick (LrgWorld3DRenderPass pass)
 		return "temporal";
 	case LRG_WORLD3D_RENDER_PASS_LENS:
 		return "lens";
+	case LRG_WORLD3D_RENDER_PASS_WEATHER:
+		return "weather";
 	case LRG_WORLD3D_RENDER_PASS_VOLUMETRIC:
 		return "volumetric";
 	default:
@@ -3025,6 +3034,28 @@ replay_item (const LrgRenderItem *item,
 		{
 			lrg_material_apply (mat, shader.id);
 			lrg_material_apply_state (mat);
+			/* water on each blade and hair costs far more than it shows */
+			if (item->component != NULL && LRG_IS_GROOM_COMPONENT (item->component) && self->wet != NULL)
+			{
+				const gfloat dry[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+				const gint   loc = rlGetLocationUniform (shader.id, "lrgWetTake");
+
+				rlEnableShader (shader.id);
+				if (loc >= 0)
+					rlSetUniform (loc, dry, RL_SHADER_UNIFORM_VEC4, 1);
+			}
+			/* the drops on it move with it */
+			if (lrg_material_get_rain_drops (mat) > 0.0f && self->wet != NULL && _lrg_wet_draw_get_surface (self->wet) != NULL)
+			{
+				const gint loc = rlGetLocationUniform (shader.id, "lrgWetLocal");
+				gfloat     local[16];
+
+				if (loc >= 0 && lrg_math3d_invert (item->world_matrix, local))
+				{
+					rlEnableShader (shader.id);
+					rlSetUniformMatrix (loc, to_matrix (local));
+				}
+			}
 			/* the lens looks through clear glass, and at frosted glass */
 			if (r->glass && lrg_material_get_roughness (mat) < GLASS_FROSTED)
 				rlDisableDepthMask ();
@@ -4124,6 +4155,120 @@ velocity_item (const LrgRenderItem *item,
 	self->velocity_item = NULL;
 }
 
+/* What stops the rain: solid things and glass, not grass and leaves. */
+static void
+cover_item (const LrgRenderItem *item,
+            LrgRenderCategory    category,
+            gpointer             user_data)
+{
+	if (item->kind != LRG_RENDER_ITEM_CUSTOM)
+		replay_item (item, category, user_data);
+}
+
+/*
+ * The weather of @env before the scene is drawn: the ripples of this moment
+ * and what stands under a roof.  Hands what is wet to the light set.
+ * Re-enters @outer.
+ */
+static void
+prepare_weather (LrgWorld3DRenderer   *self,
+                 LrgRenderList        *list,
+                 LrgEnvironment       *env,
+                 const LrgWorld3DView *v,
+                 guint                 outer,
+                 gint                  w,
+                 gint                  h)
+{
+	LrgWetWeather *weather = env != NULL ? lrg_environment_get_wet_weather (env) : NULL;
+	GrlShader     *shader;
+	guint          allowed = 0;
+	gfloat         view[16], proj[16];
+	gint64         t0;
+
+	lrg_light_set_set_wet_private (self->lights, NULL);
+	if (weather == NULL || !self->gpu ||
+	    (self->mode != LRG_WORLD3D_RENDER_MODE_LIT && self->mode != LRG_WORLD3D_RENDER_MODE_LIGHTING_ONLY))
+	{
+		if (self->wet != NULL)
+			_lrg_wet_draw_begin (self->wet, NULL, 0);
+		return;
+	}
+	prof_begin ("world3d.weather");
+	t0 = pass_clock (self);
+	if (self->wet == NULL)
+		self->wet = _lrg_wet_draw_new ();
+	if (self->rt.active && self->rt.why[LRG_RENDER_FEATURE_WET_SURFACES] == NULL)
+		allowed = LRG_WET_SURFACES | (QUALITY (RAIN_RIPPLES) != 0.0 ? LRG_WET_RIPPLES : 0) |
+		          (QUALITY (RAIN_BEADS) != 0.0 ? LRG_WET_BEADS : 0);
+	rlDrawRenderBatchActive ();
+	_lrg_wet_draw_begin (self->wet, weather, allowed);
+	shader = lrg_depth_prepass_get_shader (self->prepass);
+	if (shader != NULL &&
+	    _lrg_wet_draw_cover_begin (self->wet, v->position, (guint) QUALITY (RAIN_COVER_RESOLUTION),
+	                               (guint) QUALITY (RAIN_COVER_INTERVAL), view, proj))
+	{
+		Replay r;
+		gfloat seen[16];
+
+		memset (&r, 0, sizeof r);
+		r.self = self;
+		r.pass = LRG_WORLD3D_RENDER_PASS_WEATHER;
+		r.mask = v->cull_mask;
+		r.casters_only = TRUE;
+		r.glass = TRUE;
+		r.lit_shader = *(Shader *) grl_shader_get_handle (shader);
+		r.unlit_shader = r.lit_shader;
+		lrg_math3d_multiply (proj, view, seen);
+		r.seen = seen;
+		self->white_albedo = FALSE;
+		begin_3d (proj, view);
+		rlDisableBackfaceCulling ();
+		shader_set_float (r.lit_shader, "alphaCutoff", CUTOUT_ALPHA);
+		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_SHADOW_CASTER, cover_item, &r);
+		rlDrawRenderBatchActive ();
+		bind_lod_fade (self, r.lit_shader.id, 0.0f);
+		rlEnableBackfaceCulling ();
+		EndMode3D ();
+		_lrg_wet_draw_cover_end (self->wet);
+	}
+	enter_target (outer, w, h);
+	lrg_light_set_set_wet_private (self->lights, _lrg_wet_draw_get_surface (self->wet));
+	pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_WEATHER, t0);
+	prof_end ("world3d.weather");
+}
+
+/* The rain over the finished scene, inside the 3D mode. */
+static void
+draw_weather (LrgWorld3DRenderer   *self,
+              LrgEnvironment       *env,
+              const LrgWorld3DView *v,
+              guint                *moving_into,
+              gint                  h)
+{
+	const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat       light[3];
+	gint64       t0;
+
+	if (self->wet == NULL || env == NULL || lrg_environment_get_wet_weather (env) == NULL ||
+	    lrg_wet_weather_get_rain (lrg_environment_get_wet_weather (env)) <= 0.0f ||
+	    self->mode != LRG_WORLD3D_RENDER_MODE_LIT)
+		return;
+	t0 = pass_clock (self);
+	rlDrawRenderBatchActive ();
+	if (*moving_into != 0)
+	{
+		_lrg_realtime_keep_solid (self->realtime, *moving_into);
+		rlEnableFramebuffer (*moving_into);
+		*moving_into = 0;
+	}
+	/* a drop shows the sky all round, upside down */
+	lrg_environment_sample_diffuse (env, up, light);
+	_lrg_wet_draw_rain (self->wet, self->cur_view, self->cur_proj, v->position, h, (gfloat) QUALITY (RAIN_AMOUNT),
+	                    light, self->lights);
+	self->pass_counts[LRG_WORLD3D_RENDER_PASS_WEATHER]++;
+	pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_WEATHER, t0);
+}
+
 /*
  * After the prepass of a planned frame: velocity, then the light found on
  * the screen, which the lit shader reads.  Re-enters @outer.
@@ -4665,6 +4810,9 @@ render_core (LrgWorld3DRenderer   *self,
 		lrg_light_set_set_shadow_renderer (self->lights, shadows_ok ? self->shadows : NULL);
 	pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_SHADOW, t0);
 
+	/* --- Rain and what is wet ----------------------------------------------- */
+	prepare_weather (self, list, env, &v, outer, iw, ih);
+
 	/* --- Depth prepass, SSAO ---------------------------------------------- */
 	/* SSAO when it is on (lit modes), and always for the AO view, which
 	 * would show nothing without it */
@@ -4907,6 +5055,8 @@ render_core (LrgWorld3DRenderer   *self,
 	if (self->gpu && self->rt.active && post != NULL && !self->still.active)
 		r.moving_into = post->scene.id;
 	replay_category (self, list, LRG_RENDER_CATEGORY_TRANSPARENT, LRG_WORLD3D_RENDER_PASS_TRANSPARENT, &r);
+	if (self->gpu)
+		draw_weather (self, env, &v, &r.moving_into, ih);
 	if (self->gpu && !overdraw)
 		rlEnableDepthMask ();
 	prof_end ("world3d.transparent");
@@ -4934,6 +5084,7 @@ render_core (LrgWorld3DRenderer   *self,
 		self->probe_env = NULL;
 		/* what was found on the screen belongs to this frame alone */
 		lrg_light_set_set_screen_private (self->lights, NULL);
+		lrg_light_set_set_wet_private (self->lights, NULL);
 
 		/* Overlays still in the 3D mode (and in wire mode, as before) */
 		if (!self->priming)

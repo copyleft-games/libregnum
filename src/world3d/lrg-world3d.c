@@ -2267,6 +2267,8 @@ lrg_world3d_step (LrgWorld3D *self,
 	lrg_world3d_fixed_update (self, delta);
 	lrg_world3d_update (self, delta);
 	lrg_world3d_late_update (self, delta);
+	if (self->environment != NULL && lrg_environment_get_wet_weather (self->environment) != NULL)
+		lrg_wet_weather_advance (lrg_environment_get_wet_weather (self->environment), delta);
 }
 
 gfloat

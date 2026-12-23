@@ -228,6 +228,15 @@ G_BEGIN_DECLS
  * ========================================================================== */
 
 /**
+ * LRG_MATERIAL_DEFAULT_POROSITY:
+ *
+ * The porosity of a material that does not say: earth, plaster, stone.
+ *
+ * Since: 0.34
+ */
+#define LRG_MATERIAL_DEFAULT_POROSITY (0.5f)
+
+/**
  * LrgShadingModel:
  * @LRG_SHADING_MODEL_LIT: the engine's lit metallic-roughness shader
  * @LRG_SHADING_MODEL_UNLIT: albedo times colour plus emission, no lighting
@@ -1440,6 +1449,85 @@ gfloat lrg_material_get_subsurface_radius (LrgMaterial *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_material_set_subsurface_radius (LrgMaterial *self,
                                          gfloat       value);
+
+/**
+ * lrg_material_get_porosity:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:porosity
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_porosity (LrgMaterial *self);
+
+/**
+ * lrg_material_set_porosity:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1
+ *
+ * How much water the surface takes in under an #LrgWetWeather: 0 for
+ * paint, glass, metal and everything that stays dry (the seats of a car),
+ * 1 for earth and brick. Wet, it gets darker and smoother. Drawn in real
+ * time while a render quality has #LrgRenderQuality:wet-surfaces on.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_porosity (LrgMaterial *self,
+                                gfloat       value);
+
+/**
+ * lrg_material_get_puddles:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:puddles
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_puddles (LrgMaterial *self);
+
+/**
+ * lrg_material_set_puddles:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1
+ *
+ * Where the surface lies flat, water stands on it as high as
+ * #LrgWetWeather:puddles says times this value, first where a slow noise and
+ * the height map are low.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_puddles (LrgMaterial *self,
+                               gfloat       value);
+
+/**
+ * lrg_material_get_rain_drops:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:rain-drops
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_rain_drops (LrgMaterial *self);
+
+/**
+ * lrg_material_set_rain_drops:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1
+ *
+ * Drops of rain sit on the surface and run down its sides: paint, glass,
+ * plastic. They bend what it mirrors and what is seen through it. They keep
+ * their place on a thing that moves, and are too small to show from afar.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_rain_drops (LrgMaterial *self,
+                                  gfloat       value);
 
 /* ==========================================================================
  * Render state

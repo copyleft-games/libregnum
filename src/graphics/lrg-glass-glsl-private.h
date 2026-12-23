@@ -66,6 +66,12 @@
 	"    vec3 v = dv / dist;\n" \
 	"    if (dot(ng, v) < 0.0) { ng = -ng; s.normal = -s.normal; }\n" \
 	"    bool thin = lrgGlass.z > 0.5;\n" \
+	"    if (lrgWetOn != 0 && lrgWetTake.z > 0.0) {\n" \
+	"        LrgSurface w = s;\n" \
+	"        vec3 coat = ng;\n" \
+	"        lrg_wet_surface(p, 0.5, w, coat);\n" \
+	"        s.normal = w.normal;\n" \
+	"    }\n" \
 	"    float open = clamp(lrgGlass.x * (1.0 - s.metallic), 0.0, 1.0);\n" \
 	"    vec3 n = s.normal;\n" \
 	"    float nv = max(dot(n, v), 1e-3);\n" \

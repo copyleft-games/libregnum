@@ -44,6 +44,7 @@
 #include "lighting/lrg-shadow-renderer.h"
 #include "lighting/lrg-shadow-renderer-private.h"
 #include "weather/lrg-ground-overlay-private.h"
+#include "weather/lrg-wet-weather-private.h"
 #include "core/lrg-prewarm.h"
 #include "graphics/lrg-camera.h"
 #include "world3d/lrg-world3d.h"
@@ -205,6 +206,7 @@ struct _LrgLightSet
     gboolean    output_linear;
     LrgLightShading       shading;
     const LrgScreenLight *screen;   /* borrowed from the renderer */
+    const LrgWetSurface  *wet;      /* the same */
 
     GrlShader  *shader;
     gboolean    shader_tried;
@@ -363,6 +365,8 @@ static const gchar light_vs[] =
     "    float occlusion;\n" \
     "    vec3 emission;\n" \
     "};\n" \
+    "float gLrgHeight = 0.5;\n" \
+    LRG_WET_GLSL \
     "bool lrg_layers_hit(vec4 extra) {\n" \
     "    ivec2 m = ivec2(int(extra.z + 0.5), int(extra.w + 0.5));\n" \
     "    return ((m.x & drawLayers.x) | (m.y & drawLayers.y)) != 0;\n" \
@@ -595,6 +599,7 @@ static const gchar light_vs[] =
     "        if ((mapFlags & 4) != 0) {\n" \
     "            vec3 vt = normalize(mapCamera - p) * tbn;\n" \
     "            float h = texture(heightMap, uv).r;\n" \
+    "            gLrgHeight = h;\n" \
     "            uv -= vt.xy / max(vt.z, 0.25) * (h - 0.5) * heightScale;\n" \
     "        }\n" \
     "        if ((mapFlags & 1) != 0) {\n" \
@@ -638,6 +643,7 @@ static const gchar light_vs[] =
     "        lit = s.albedo.rgb + s.emission;\n" \
     "    } else {\n" \
     "        lrg_decals_apply(p, ng, s.albedo, s.normal, s.roughness, s.metallic);\n" \
+    "        if (lrgWetOn != 0 && lrgWetTake.w > 0.0) lrg_wet_surface(p, gLrgHeight, s, ng);\n" \
     "        if (lrgShading != 0) {\n" \
     "            s.roughness = lrg_layers_roughness(s.normal, s.roughness);\n" \
     "            lrg_layers_tangent(p, uv, s.normal);\n" \
@@ -2016,6 +2022,7 @@ bind_hooks (LrgLightSet *self,
     lrg_ssao_bind_private (self->ssao, shader_id, &unit);
     lrg_decal_set_bind_private (self->decals, shader_id, &unit);
     lrg_screen_light_bind_private (self->screen, shader_id, &unit);
+    _lrg_wet_surface_bind (self->wet, shader_id, &unit);
     self->next_unit = unit;
     rlActiveTextureSlot (0);
 }
@@ -3551,6 +3558,13 @@ lrg_light_set_set_screen_private (LrgLightSet          *self,
                                   const LrgScreenLight *screen)
 {
     self->screen = screen;
+}
+
+void
+lrg_light_set_set_wet_private (LrgLightSet          *self,
+                               const LrgWetSurface  *wet)
+{
+    self->wet = wet;
 }
 
 /* column-major floats as raylib's Matrix, by field name */

@@ -90,6 +90,12 @@ lrg_render_quality_revert (quality, "motion-blur");
 | =sharpen= | 0 | 0 | 0.15 | 0.2 | 0.2 | 0.15 | How much is sharpened after temporal antialiasing |
 | =glass= | no | yes | yes | yes | yes | yes | Whether materials with a transmission are see-through ([[#glass][Glass]]); off, they are solid |
 | =glass-layers= | 8 | 2 | 4 | 8 | 12 | 16 | How many times in a frame the picture behind glass is taken anew; further glass does not show the glass behind it |
+| =wet-surfaces= | no | yes | yes | yes | yes | yes | Whether surfaces get wet and puddles stand on them under an [[file:../weather/wet-weather.org][LrgWetWeather]] |
+| =rain-ripples= | no | no | yes | yes | yes | yes | Whether drops draw rings on puddles |
+| =rain-beads= | no | no | yes | yes | yes | yes | Whether drops sit on and run down materials with =rain_drops= |
+| =rain-amount= | 1 | 0.4 | 0.7 | 1 | 1 | 1 | The share of the falling drops and splashes that is drawn |
+| =rain-cover-resolution= | 512 | 256 | 512 | 512 | 1024 | 1024 | Texels along one side of the map that says what stands under a roof; 0 lets it rain through everything, without splashes |
+| =rain-cover-interval= | 4 | 8 | 6 | 4 | 4 | 4 | Frames between two drawings of that map |
 
 As YAML a quality is a level's name, or a mapping with =level= and what differs from it. Names take dashes or underscores, choices are the names in the table. An unknown key or value is an error (=LRG_RENDER_QUALITY_ERROR=).
 

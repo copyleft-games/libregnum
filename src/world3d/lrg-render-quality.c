@@ -87,6 +87,12 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "sharpen", KIND_NUMBER, 0.0, 2.0, { 0.0, 0.0, 0.15, 0.2, 0.2, 0.15 } },
 	{ "glass", KIND_SWITCH, 0.0, 1.0, { 0.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "glass-layers", KIND_COUNT, 1.0, 64.0, { 8.0, 2.0, 4.0, 8.0, 12.0, 16.0 } },
+	{ "wet-surfaces", KIND_SWITCH, 0.0, 1.0, { 0.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
+	{ "rain-ripples", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
+	{ "rain-beads", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
+	{ "rain-amount", KIND_NUMBER, 0.0, 1.0, { 1.0, 0.4, 0.7, 1.0, 1.0, 1.0 } },
+	{ "rain-cover-resolution", KIND_COUNT, 0.0, 4096.0, { 512.0, 256.0, 512.0, 512.0, 1024.0, 1024.0 } },
+	{ "rain-cover-interval", KIND_COUNT, 1.0, 64.0, { 4.0, 8.0, 6.0, 4.0, 4.0, 4.0 } },
 };
 
 struct _LrgRenderQuality
@@ -679,6 +685,51 @@ lrg_render_quality_class_init (LrgRenderQualityClass *klass)
 	 * How many times in a frame the picture behind glass is taken anew. Glass
 	 * seen through glass beyond that number shows what was there before the first
 	 * of them.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:wet-surfaces:
+	 *
+	 * Whether surfaces get wet and puddles stand on them under an
+	 * #LrgWetWeather. Needs a driver with more than 16 texture units.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:rain-ripples:
+	 *
+	 * Whether drops draw rings on puddles.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:rain-beads:
+	 *
+	 * Whether drops sit on and run down materials with #LrgMaterial:rain-drops.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:rain-amount:
+	 *
+	 * The share of the falling drops and splashes that is drawn.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:rain-cover-resolution:
+	 *
+	 * Texels along one side of the map that says what stands under a roof; 0
+	 * lets it rain through everything, without splashes.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:rain-cover-interval:
+	 *
+	 * The frames between two drawings of that map. What moves keeps the rain off
+	 * in these steps.
 	 *
 	 * Since: 0.34
 	 */

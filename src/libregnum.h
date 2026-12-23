@@ -1088,6 +1088,7 @@
 #include "weather/lrg-cloud-layer.h"
 #include "weather/lrg-snow-cover.h"
 #include "weather/lrg-weather-field.h"
+#include "weather/lrg-wet-weather.h"
 #include "weather/lrg-ground-overlay.h"
 
 /* Lighting module (Phase 4) */

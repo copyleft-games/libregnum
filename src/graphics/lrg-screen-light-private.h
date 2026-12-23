@@ -199,13 +199,15 @@ G_BEGIN_DECLS
  * - vec4 lrg_screen_reflect (p, n, v, rough): radiance and how much of it
  *   to believe, 0 where the ray leaves the screen, passes behind
  *   something or the surface is too rough: the caller mixes in its probes
- *   and environment there.
+ *   and environment there.  gLrgCrooked: the surface is too small and
+ *   crooked for a ray to matter (a drop of water).
  *
  * Every one checks that the fragment is the surface the textures were made
  * for (a blended surface in front of it is not).
  */
 #define LRG_SCREEN_GLSL \
 	"uniform int lrgScreenOn;\n" \
+	"bool gLrgCrooked = false;\n" \
 	"uniform sampler2D lrgScreenAux;\n" \
 	"uniform sampler2D lrgScreenIndirect;\n" \
 	"uniform sampler2D lrgScreenColor;\n" \
@@ -234,7 +236,7 @@ G_BEGIN_DECLS
 	"    return fract(52.9829189 * fract(dot(q, vec2(0.06711056, 0.00583715))));\n" \
 	"}\n" \
 	"vec4 lrg_screen_reflect(vec3 p, vec3 n, vec3 v, float rough) {\n" \
-	"    if ((lrgScreenOn & 2) == 0 || rough >= lrgScreenRough.y) return vec4(0.0);\n" \
+	"    if ((lrgScreenOn & 2) == 0 || gLrgCrooked || rough >= lrgScreenRough.y) return vec4(0.0);\n" \
 	"    float here = 1.0 / gl_FragCoord.w;\n" \
 	"    if (here > textureLod(lrgScreenAux, gl_FragCoord.xy / lrgScreenView.xy, 0.0).g * 1.02) return vec4(0.0);\n" \
 	"    vec3 r = reflect(-v, n);\n" \
