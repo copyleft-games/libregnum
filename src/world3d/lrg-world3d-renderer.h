@@ -1450,6 +1450,7 @@ GrlImage * lrg_world3d_renderer_capture_still_view (LrgWorld3DRenderer    *self,
  * @LRG_RENDER_FEATURE_AUTO_EXPOSURE: the exposure follows the scene
  * @LRG_RENDER_FEATURE_BLOOM: the quality's bloom
  * @LRG_RENDER_FEATURE_TONE_MAP: the quality's tone map
+ * @LRG_RENDER_FEATURE_GLASS: see-through materials with a transmission
  *
  * What an #LrgRenderQuality or a camera can ask of a frame, see
  * lrg_world3d_renderer_get_feature().
@@ -1471,7 +1472,8 @@ typedef enum
 	LRG_RENDER_FEATURE_MOTION_BLUR,
 	LRG_RENDER_FEATURE_AUTO_EXPOSURE,
 	LRG_RENDER_FEATURE_BLOOM,
-	LRG_RENDER_FEATURE_TONE_MAP
+	LRG_RENDER_FEATURE_TONE_MAP,
+	LRG_RENDER_FEATURE_GLASS
 } LrgRenderFeature;
 
 /**
@@ -1481,7 +1483,7 @@ typedef enum
  *
  * Since: 0.34
  */
-#define LRG_RENDER_FEATURE_COUNT (14)
+#define LRG_RENDER_FEATURE_COUNT (15)
 
 /**
  * lrg_render_feature_get_type:

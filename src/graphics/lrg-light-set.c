@@ -39,6 +39,7 @@
 #include "graphics/lrg-light-set.h"
 #include "graphics/lrg-light-set-private.h"
 #include "graphics/lrg-screen-light-private.h"
+#include "graphics/lrg-glass-glsl-private.h"
 #include "graphics/lrg-lod-group.h"
 #include "lighting/lrg-shadow-renderer.h"
 #include "lighting/lrg-shadow-renderer-private.h"
@@ -207,6 +208,9 @@ struct _LrgLightSet
 
     GrlShader  *shader;
     gboolean    shader_tried;
+    GrlShader  *glass;          /* the same lights on see-through surfaces */
+    gboolean    glass_tried;
+    gint        next_unit;      /* the first hook unit the last program left free */
     LitLocations locs;          /* of the light set's own program */
     GHashTable *foreign;        /* program id -> LitLocations, lrg_light_set_bind_shader() */
 };
@@ -235,6 +239,8 @@ static void build_grid (LrgLightSet *self,
 /* The bound light set (lrg_light_set_bind()); drawing is single
  * threaded, like raylib's own current-shader state. */
 static LrgLightSet *bound_light_set = NULL;
+
+static Matrix to_raylib_matrix (const gfloat *m);
 
 /* GLSL 330 with raylib's default attribute and uniform names. Also the
  * vertex source of user lit shaders (lrg_light_set_get_vertex_source()). */
@@ -653,6 +659,20 @@ static const gchar light_vs[] =
 
 static const gchar light_library[] = LIGHT_LIBRARY;
 
+/* LRG_GLASS_GLSL: a program of its own, made when the first glass is drawn */
+static const gchar glass_fs[] =
+    LRG_GLSL_HEADER
+    "in vec3 fragPosition;\n"
+    "in vec2 fragTexCoord;\n"
+    "in vec4 fragColor;\n"
+    "in vec3 fragNormal;\n"
+    "out vec4 finalColor;\n"
+    LIGHT_LIBRARY
+    LRG_GLASS_GLSL
+    "void main() {\n"
+    "    finalColor = lrg_glass_shade(fragPosition, fragNormal, fragTexCoord, fragColor);\n"
+    "}\n";
+
 static const gchar light_fs[] =
     LRG_GLSL_HEADER
     "in vec3 fragPosition;\n"
@@ -701,6 +721,7 @@ lrg_light_set_finalize (GObject *object)
     LrgLightSet *self = LRG_LIGHT_SET (object);
 
     g_clear_object (&self->shader);
+    g_clear_object (&self->glass);
     g_clear_object (&self->shadows);
     g_clear_object (&self->overlay);
     g_clear_object (&self->environment);
@@ -1995,6 +2016,7 @@ bind_hooks (LrgLightSet *self,
     lrg_ssao_bind_private (self->ssao, shader_id, &unit);
     lrg_decal_set_bind_private (self->decals, shader_id, &unit);
     lrg_screen_light_bind_private (self->screen, shader_id, &unit);
+    self->next_unit = unit;
     rlActiveTextureSlot (0);
 }
 
@@ -3472,6 +3494,56 @@ lrg_light_set_get_shading (LrgLightSet *self)
     g_return_val_if_fail (LRG_IS_LIGHT_SET (self), LRG_LIGHT_SHADING_PLAIN);
 
     return self->shading;
+}
+
+GrlShader *
+lrg_light_set_get_glass_shader_private (LrgLightSet *self)
+{
+    if (!self->glass_tried && IsWindowReady ())
+    {
+        g_autoptr(GError) error = NULL;
+        g_autofree gchar *fs = light_fs_with_lod (glass_fs);
+
+        self->glass_tried = TRUE;
+        self->glass = lrg_glsl_shader_new_from_memory (light_vs, fs, &error);
+        if (self->glass != NULL && (((Shader *)grl_shader_get_handle (self->glass))->id == 0
+                                    || ((Shader *)grl_shader_get_handle (self->glass))->id == rlGetShaderIdDefault ()))
+            g_clear_object (&self->glass);
+    }
+    return self->glass;
+}
+
+gboolean
+lrg_light_set_bind_glass_private (LrgLightSet  *self,
+                                  guint         texture,
+                                  const gfloat *view,
+                                  const gfloat *view_proj)
+{
+    static const gchar *const names[] = { "lrgGlassMap", "lrgGlassView", "lrgGlassProj" };
+    GrlShader *shader = lrg_light_set_get_glass_shader_private (self);
+    guint      id;
+    gint       unit;
+
+    if (shader == NULL)
+        return FALSE;
+    id = ((Shader *)grl_shader_get_handle (shader))->id;
+    if (view_proj == NULL)
+    {
+        rlEnableShader (id);
+        rlSetUniform (rlGetLocationUniform (id, names[1]), view, RL_SHADER_UNIFORM_VEC4, 1);
+        return TRUE;
+    }
+    if (!lrg_light_set_bind_shader (self, shader) || !lrg_light_set_hook_unit_usable (self->next_unit))
+        return FALSE;
+    unit = self->next_unit;
+    rlEnableShader (id);
+    rlActiveTextureSlot (unit);
+    rlEnableTexture (texture);
+    rlActiveTextureSlot (0);
+    rlSetUniform (rlGetLocationUniform (id, names[0]), &unit, RL_SHADER_UNIFORM_INT, 1);
+    rlSetUniform (rlGetLocationUniform (id, names[1]), view, RL_SHADER_UNIFORM_VEC4, 1);
+    rlSetUniformMatrix (rlGetLocationUniform (id, names[2]), to_raylib_matrix (view_proj));
+    return TRUE;
 }
 
 void

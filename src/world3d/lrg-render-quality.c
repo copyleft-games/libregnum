@@ -85,6 +85,8 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "bloom-threshold", KIND_NUMBER, 0.0, 10.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "tone-map", KIND_CHOICE, 0.0, 4.0, { 0.0, 3.0, 3.0, 3.0, 3.0, 4.0 } },
 	{ "sharpen", KIND_NUMBER, 0.0, 2.0, { 0.0, 0.0, 0.15, 0.2, 0.2, 0.15 } },
+	{ "glass", KIND_SWITCH, 0.0, 1.0, { 0.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
+	{ "glass-layers", KIND_COUNT, 1.0, 64.0, { 8.0, 2.0, 4.0, 8.0, 12.0, 16.0 } },
 };
 
 struct _LrgRenderQuality
@@ -659,6 +661,24 @@ lrg_render_quality_class_init (LrgRenderQualityClass *klass)
 	 * LrgRenderQuality:sharpen:
 	 *
 	 * How much is sharpened after temporal antialiasing.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:glass:
+	 *
+	 * Whether materials with a transmission (#LrgMaterial:transmission) are
+	 * see-through: tinted, reflecting, bending and blurring what is behind them.
+	 * Off, they are drawn as the solid surface of their base colour.
+	 *
+	 * Since: 0.34
+	 */
+	/**
+	 * LrgRenderQuality:glass-layers:
+	 *
+	 * How many times in a frame the picture behind glass is taken anew. Glass
+	 * seen through glass beyond that number shows what was there before the first
+	 * of them.
 	 *
 	 * Since: 0.34
 	 */

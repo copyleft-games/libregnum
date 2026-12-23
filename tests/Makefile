@@ -116,6 +116,7 @@ TEST_SOURCES := \
 	test-render-pipeline.c \
 	test-render-quality.c \
 	test-photoreal.c \
+	test-glass.c \
 	test-level-look.c \
 	test-shape.c \
 	test-broadphase.c \

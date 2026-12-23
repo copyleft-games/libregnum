@@ -432,4 +432,28 @@ G_GNUC_INTERNAL
 gint
 lrg_light_set_hook_unit_first (void);
 
+/*
+ * lrg_light_set_get_glass_shader_private:
+ * The lit program for materials with a transmission (lrg-glass-glsl-private.h),
+ * compiled on first use; NULL without a context or when it does not compile.
+ */
+G_GNUC_INTERNAL
+GrlShader *
+lrg_light_set_get_glass_shader_private (LrgLightSet *self);
+
+/*
+ * lrg_light_set_bind_glass_private:
+ * Uploads the last selection to the glass program, with @texture (a copy of
+ * the picture so far) behind it.  @view is lrgGlassView, @view_proj the
+ * column-major view projection of the draw; NULL when only @view changed
+ * since the last call.  Returns FALSE when the driver
+ * has no texture unit left for the copy.
+ */
+G_GNUC_INTERNAL
+gboolean
+lrg_light_set_bind_glass_private (LrgLightSet  *self,
+                                  guint         texture,
+                                  const gfloat *view,
+                                  const gfloat *view_proj);
+
 G_END_DECLS

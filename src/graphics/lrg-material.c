@@ -267,6 +267,8 @@ enum
 	LOC_SHEEN,
 	LOC_ANISO,
 	LOC_SUBSURFACE,
+	LOC_GLASS,
+	LOC_GLASS_TINT,
 	LOC_SAMPLER_FIRST,
 	N_LOCS = LOC_SAMPLER_FIRST + LRG_MATERIAL_N_SLOTS
 };
@@ -2492,6 +2494,8 @@ cache_locations (LrgMaterial *self,
 	self->locs[LOC_SHEEN] = rlGetLocationUniform (shader_id, "lrgSheen");
 	self->locs[LOC_ANISO] = rlGetLocationUniform (shader_id, "lrgAniso");
 	self->locs[LOC_SUBSURFACE] = rlGetLocationUniform (shader_id, "lrgSubsurface");
+	self->locs[LOC_GLASS] = rlGetLocationUniform (shader_id, "lrgGlass");
+	self->locs[LOC_GLASS_TINT] = rlGetLocationUniform (shader_id, "lrgGlassTint");
 	for (i = 0; i < LRG_MATERIAL_N_SLOTS; i++)
 		self->locs[LOC_SAMPLER_FIRST + i] = rlGetLocationUniform (shader_id, slot_samplers[i]);
 	g_hash_table_remove_all (self->custom_locs);
@@ -2745,6 +2749,23 @@ upload_layers (LrgMaterial *self)
 	set_uniform_checked (self->locs[LOC_SUBSURFACE], under, RL_SHADER_UNIFORM_VEC4);
 }
 
+/* What only the glass program knows (lrg-glass-glsl-private.h). */
+static void
+upload_glass (LrgMaterial *self)
+{
+	gfloat glass[4], tint[3];
+
+	if (self->locs[LOC_GLASS] < 0)
+		return;
+	glass[0] = lrg_material_get_transmission (self);
+	glass[1] = lrg_material_get_ior (self);
+	glass[2] = lrg_material_get_thin_walled (self) ? 1.0f : 0.0f;
+	glass[3] = lrg_material_get_attenuation_distance (self);
+	lrg_material_get_attenuation_color (self, tint);
+	rlSetUniform (self->locs[LOC_GLASS], glass, RL_SHADER_UNIFORM_VEC4, 1);
+	set_uniform_checked (self->locs[LOC_GLASS_TINT], tint, RL_SHADER_UNIFORM_VEC3);
+}
+
 void
 lrg_material_apply (LrgMaterial *self,
                     guint        shader_id)
@@ -2804,6 +2825,7 @@ lrg_material_apply (LrgMaterial *self,
 	thin[3] = lrg_material_get_translucency (self);
 	set_uniform_checked (self->locs[LOC_TRANSLUCENCY], thin, RL_SHADER_UNIFORM_VEC4);
 	upload_layers (self);
+	upload_glass (self);
 
 	unit = LRG_MATERIAL_CUSTOM_TEXTURE_UNIT;
 	lrg_material_apply_custom_uniforms (self, shader_id, &unit);

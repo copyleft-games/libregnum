@@ -1096,7 +1096,9 @@ gfloat lrg_material_get_transmission (LrgMaterial *self);
  *
  * Glass and liquids. The base colour tints the light that crosses and the
  * roughness frosts it. The mesh must be closed unless the material is
- * thin walled. Read by #LrgPathTracer; real-time drawing ignores it.
+ * thin walled. Read by #LrgPathTracer, and by real-time drawing while a
+ * render quality has #LrgRenderQuality:glass on; without one the surface is
+ * a solid of its base colour.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_material_set_transmission (LrgMaterial *self,
@@ -1141,7 +1143,8 @@ gboolean lrg_material_get_thin_walled (LrgMaterial *self);
  *   solid body
  *
  * Light crosses a thin-walled transmissive surface without bending, and
- * the mesh need not be closed. Read by #LrgPathTracer.
+ * the mesh need not be closed. Read by #LrgPathTracer and, as the
+ * transmission, by real-time drawing.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_material_set_thin_walled (LrgMaterial *self,
@@ -1187,7 +1190,8 @@ gfloat lrg_material_get_attenuation_distance (LrgMaterial *self);
  * @value: world units: the distance over which light takes the
  *   attenuation colour; 0 = perfectly clear
  *
- * Absorption inside a transmissive body. Read by #LrgPathTracer.
+ * Absorption inside a transmissive body. Read by #LrgPathTracer; real-time
+ * drawing takes the thickness of the body from its bounds.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_material_set_attenuation_distance (LrgMaterial *self,
