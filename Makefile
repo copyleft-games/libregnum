@@ -2241,6 +2241,7 @@ PUBLIC_HEADERS += \
 	src/editor/lrg-editor-tile-painter.h \
 	src/editor/lrg-editor-voxel-brush.h \
 	src/editor/lrg-editor-voxel-store.h \
+	src/editor/lrg-editor-sculptor.h \
 	src/editor/lrg-editor-destruction.h \
 	src/editor/lrg-editor-job.h \
 	src/editor/lrg-editor-pixel-document.h \
@@ -2294,6 +2295,8 @@ SOURCES += \
 	src/editor/lrg-editor-job.c \
 	src/editor/lrg-editor-pixel-document.c \
 	src/editor/lrg-editor-server-studio.c \
+	src/editor/lrg-editor-server-sculpt.c \
+	src/editor/lrg-editor-sculptor.c \
 	src/editor/lrg-editor-server-render.c \
 	src/editor/lrg-editor-server-pixel.c \
 	src/editor/lrg-editor-timeline.c \
@@ -2368,6 +2371,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-ai-debug-panel.h \
 	src/editor/ui/lrg-editor-terrain-panel.h \
 	src/editor/ui/lrg-editor-voxel-panel.h \
+	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
@@ -2433,6 +2437,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-ai-debug-panel.c \
 	src/editor/ui/lrg-editor-terrain-panel.c \
 	src/editor/ui/lrg-editor-voxel-panel.c \
+	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \

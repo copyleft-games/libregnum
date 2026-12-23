@@ -408,6 +408,7 @@ _lrg_mesh_sculpt_close_edit (LrgMeshSculpt *self,
 	/* a new stroke ends what could be done again */
 	while (self->history->len > self->history_at)
 		drop_step (self, self->history->len - 1);
+	edit->id = ++self->n_steps;
 	g_ptr_array_add (self->history, edit);
 	self->history_at++;
 	self->history_size += _lrg_sculpt_edit_size (edit);

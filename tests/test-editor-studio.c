@@ -1108,6 +1108,164 @@ test_ipc_generate (Fixture       *f,
 	refused (f, "generate.start", "{'prompt':'x','output':'art'}", "failed", "service.yaml");
 }
 
+/* Sculpting, booleans and remeshing from file to file. */
+static void
+test_ipc_mesh_work (Fixture       *f,
+                    gconstpointer  data)
+{
+	g_autoptr(JsonObject) r = NULL;
+	gint64                n;
+
+	write_file (f, "ball.yaml", "version: 1\nshape: { type: sphere, radius: 1 }\n");
+	r = run (f, "mesh.build", "{'path':'ball.yaml','output':'ball.glb','cell_size':0.1,'smooth':2}");
+	n = json_object_get_int_member (r, "triangles");
+	g_assert_cmpint (n, >, 1000);
+
+	g_clear_pointer (&r, json_object_unref);
+	r = run (f, "mesh.sculpt", "{'path':'ball.glb','output':'horn.rmesh','strokes':["
+	         "{'brush':'inflate','radius':0.4,'strength':1,'points':[[0,1,0]]},"
+	         "{'brush':'grab','radius':0.5,'strength':1,'points':[[0,1,0]],'by':[0,1,0]},"
+	         "{'brush':'draw','radius':0.2,'strength':0.5,'view':'front','symmetry':'x','detail':0.05,"
+	         "'points':[[0,0],[0.5,0.2,0.5],[5,5]]}]}");
+	g_assert_cmpint (json_object_get_int_member (r, "strokes"), ==, 3);
+	g_assert_cmpint (json_object_get_int_member (r, "triangles"), >, n);
+	g_assert_true (exists (f, "horn.rmesh"));
+	{
+		g_autofree gchar       *path = in_dir (f, "horn.rmesh");
+		g_autoptr(GError)       error = NULL;
+		g_autoptr(LrgMeshData)  mesh = lrg_mesh_data_new_from_file (path, &error);
+		gfloat                  min[3];
+		gfloat                  max[3];
+
+		g_assert_no_error (error);
+		lrg_mesh_data_get_bounds (mesh, min, max);
+		g_assert_cmpfloat (max[1], >, 1.7f);
+		g_assert_cmpfloat (max[2], >, 1.0f);
+	}
+	refused (f, "mesh.sculpt", "{'path':'ball.glb','output':'x.glb'}", "invalid-params", "strokes");
+	refused (f, "mesh.sculpt", "{'path':'ball.glb','output':'x.glb','strokes':[{'points':[[1,2]]}]}", "invalid-params",
+	         "points");
+	refused (f, "mesh.sculpt", "{'path':'ball.glb','output':'x.glb','strokes':[{'points':[[1,2,'x']]}]}",
+	         "invalid-params", "points");
+	refused (f, "mesh.sculpt", "{'path':'ball.glb','output':'x.glb','strokes':[{'size':3,'points':[[1,2,3]]}]}",
+	         "invalid-params", "size");
+	refused (f, "mesh.sculpt", "{'path':'ball.glb','output':'x.glb','strokes':[{'radius':-3,'points':[[1,2,3]]}]}",
+	         "invalid-params", "radius");
+	refused (f, "mesh.sculpt", "{'path':'ball.glb','output':'x.glb','strokes':[{'brush':'spoon','points':[[1,2,3]]}]}",
+	         "invalid-params", "brush");
+	refused (f, "mesh.sculpt", "{'path':'ball.glb','output':'x.glb','strokes':[{'symmetry':'w','points':[[1,2,3]]}]}",
+	         "invalid-params", "symmetry");
+	refused (f, "mesh.sculpt", "{'path':'ball.glb','output':'x.glb','strokes':[{'view':'up','points':[[1,2]]}]}",
+	         "invalid-params", "view");
+
+	/* a ball less one beside it: both ways */
+	g_clear_pointer (&r, json_object_unref);
+	r = run (f, "mesh.boolean", "{'path':'ball.glb','with':'ball.glb','operation':'subtract','location':[1,0,0],"
+	         "'scale':[0.7,0.7,0.7],'output':'bite.glb'}");
+	g_assert_cmpint (json_object_get_int_member (r, "triangles"), >, 1000);
+	{
+		g_autoptr(JsonObject) voxel = run (f, "mesh.boolean", "{'path':'ball.glb','with':'ball.glb','exact':false,"
+		                                   "'operation':'union','location':[1,0,0],'output':'two.obj'}");
+
+		g_assert_cmpint (json_object_get_int_member (voxel, "triangles"), >, 100);
+	}
+	refused (f, "mesh.boolean", "{'path':'ball.glb','with':'ball.glb','operation':'xor','output':'x.glb'}",
+	         "invalid-params", "operation");
+	refused (f, "mesh.boolean", "{'path':'ball.glb','with':'gone.glb','output':'x.glb'}", "not-found", "gone");
+	refused (f, "mesh.boolean", "{'path':'ball.glb','with':'ball.glb','smooth':1,'output':'x.glb'}", "invalid-params",
+	         "smooth");
+
+	g_clear_pointer (&r, json_object_unref);
+	r = run (f, "mesh.remesh", "{'path':'bite.glb','size':0.2,'output':'even.glb'}");
+	g_assert_cmpint (json_object_get_int_member (r, "triangles"), >, 100);
+	g_assert_cmpint (json_object_get_int_member (r, "triangles"), <, 1500);
+	json_object_unref (run (f, "mesh.remesh", "{'path':'bite.glb','mode':'voxel','size':0.1,'output':'voxel.glb'}"));
+	refused (f, "mesh.remesh", "{'path':'bite.glb','mode':'quad','output':'x.glb'}", "invalid-params", "mode");
+}
+
+/* A figure gets bones, a texture painted on and maps baked. */
+static void
+test_ipc_mesh_dress (Fixture       *f,
+                     gconstpointer  data)
+{
+	g_autoptr(JsonObject) r = NULL;
+	JsonObject           *maps;
+
+	write_file (f, "ball.yaml", "version: 1\nshape: { type: sphere, radius: 1 }\n");
+	json_object_unref (run (f, "mesh.build", "{'path':'ball.yaml','output':'high.glb','cell_size':0.08}"));
+	json_object_unref (run (f, "mesh.build", "{'path':'ball.yaml','output':'low.glb','cell_size':0.25}"));
+
+	r = run (f, "mesh.paint", "{'path':'low.glb','output':'painted.glb','size':128,'strokes':["
+	         "{'radius':0.5,'strength':1,'color-r':1,'color-g':0,'color-b':0,'view':'front','points':[[0,0],[0.2,0]]}]}");
+	g_assert_true (exists (f, "painted.glb"));
+	{
+		g_autofree gchar       *path = in_dir (f, "painted.glb");
+		g_autoptr(GError)       error = NULL;
+		g_autoptr(LrgGltfGeometry) scene = lrg_gltf_geometry_new_from_file (path, &error);
+
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_gltf_geometry_get_image_count (scene), ==, 1);
+		{
+			g_autoptr(GrlImage) image = lrg_gltf_geometry_load_image (scene, 0, &error);
+			guint               reds = 0;
+			gint                x;
+			gint                y;
+
+			g_assert_no_error (error);
+			g_assert_cmpint (grl_image_get_width (image), ==, 128);
+			for (y = 0; y < 128; y++)
+				for (x = 0; x < 128; x++)
+				{
+					g_autoptr(GrlColor) c = grl_image_get_pixel (image, x, y);
+
+					reds += c->r > 200 && c->g < 60;
+				}
+			g_assert_cmpuint (reds, >, 50);
+			g_assert_cmpuint (reds, <, 128 * 64);
+		}
+	}
+	g_clear_pointer (&r, json_object_unref);
+	refused (f, "mesh.paint", "{'path':'low.glb','output':'x.obj'}", "invalid-params", "output");
+	refused (f, "mesh.paint", "{'path':'low.glb','output':'x.glb','size':3}", "invalid-params", "size");
+
+	/* painted.glb has the uvs a bake needs */
+	r = run (f, "mesh.bake", "{'path':'painted.glb','from':'high.glb','output':'maps','size':64,"
+	         "'maps':['normal','height'],'name':'ball'}");
+	maps = json_object_get_object_member (r, "maps");
+	g_assert_cmpuint (json_object_get_size (maps), ==, 2);
+	g_assert_true (exists (f, "maps/ball-normal.png"));
+	g_assert_true (exists (f, "maps/ball-height.png"));
+	refused (f, "mesh.bake", "{'path':'low.glb','from':'high.glb','output':'maps','maps':['smell']}", "invalid-params",
+	         "maps");
+	refused (f, "mesh.bake", "{'path':'low.glb','output':'maps'}", "invalid-params", "from");
+
+	refused (f, "mesh.rig", "{'path':'high.glb','output':'x.glb','markers':{'tail':[0,0,0]}}", "invalid-params",
+	         "markers");
+	refused (f, "mesh.rig", "{'path':'high.glb','output':'x.obj'}", "invalid-params", "output");
+	/* something with arms and legs, two metres tall */
+	write_file (f, "man.yaml",
+	            "version: 1\nshape:\n  type: union\n  children:\n"
+	            "    - { type: capsule, from: [0, 0.9, 0], to: [0, 1.4, 0], radius: 0.17 }\n"
+	            "    - { type: sphere, location: [0, 1.75, 0], radius: 0.14 }\n"
+	            "    - { type: capsule, from: [0, 1.4, 0], to: [0, 1.7, 0], radius: 0.07 }\n"
+	            "    - { type: capsule, from: [0.1, 1.4, 0], to: [0.8, 1.4, 0], radius: 0.06 }\n"
+	            "    - { type: capsule, from: [-0.1, 1.4, 0], to: [-0.8, 1.4, 0], radius: 0.06 }\n"
+	            "    - { type: capsule, from: [0.12, 0.9, 0], to: [0.14, 0.08, 0], radius: 0.08 }\n"
+	            "    - { type: capsule, from: [-0.12, 0.9, 0], to: [-0.14, 0.08, 0], radius: 0.08 }\n");
+	json_object_unref (run (f, "mesh.build", "{'path':'man.yaml','output':'man.glb','cell_size':0.03}"));
+	g_clear_pointer (&r, json_object_unref);
+	r = run (f, "mesh.rig", "{'path':'man.glb','output':'rigged.glb','skeleton':'biped'}");
+	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (r, "bones")), >, 10);
+	{
+		g_autofree gchar       *path = in_dir (f, "rigged.glb");
+		g_autoptr(GError)       error = NULL;
+		g_autoptr(LrgGltfGeometry) scene = lrg_gltf_geometry_new_from_file (path, &error);
+
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_gltf_geometry_get_skin_count (scene), ==, 1);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1122,6 +1280,8 @@ main (int   argc,
 	g_test_add ("/editor-studio/ipc-pixel", Fixture, NULL, set_up, test_ipc_pixel, tear_down);
 	g_test_add ("/editor-studio/ipc-pixel-import", Fixture, NULL, set_up, test_ipc_pixel_import, tear_down);
 	g_test_add ("/editor-studio/ipc-mesh", Fixture, NULL, set_up, test_ipc_mesh, tear_down);
+	g_test_add ("/editor-studio/ipc-mesh-work", Fixture, NULL, set_up, test_ipc_mesh_work, tear_down);
+	g_test_add ("/editor-studio/ipc-mesh-dress", Fixture, NULL, set_up, test_ipc_mesh_dress, tear_down);
 	g_test_add ("/editor-studio/ipc-groom", Fixture, NULL, set_up, test_ipc_groom, tear_down);
 	g_test_add ("/editor-studio/ipc-texture", Fixture, NULL, set_up, test_ipc_texture, tear_down);
 	g_test_add ("/editor-studio/ipc-sprite", Fixture, NULL, set_up, test_ipc_sprite, tear_down);

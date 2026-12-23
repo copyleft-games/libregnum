@@ -13,6 +13,7 @@
 #include "config.h"
 
 #include "lrg-editor-server-params-private.h"
+#include "lrg-editor-server-model-private.h"
 #include "lrg-editor-server-private.h"
 #include "lrg-editor.h"
 #include "../atlas/lrg-sprite-baker.h"
@@ -30,6 +31,7 @@
 #include "../level/lrg-node-visual.h"
 #include "../lighting/lrg-backdrop.h"
 #include "../modelling/lrg-mesh-modify.h"
+#include "../modelling/lrg-mesh-recipe.h"
 #include "../modelling/lrg-mesh-profile.h"
 #include "../modelling/lrg-sdf-mesher.h"
 #include "../modelling/lrg-sdf-shape.h"
@@ -333,19 +335,9 @@ read_texture (LrgEditorServer       *server,
  * Models: a mesh with its materials and their images
  * ========================================================================== */
 
-typedef struct
-{
-	LrgMaterial     *material;
-	LrgMaterialSlot  slot;
-	GrlImage        *image;
-} ModelImage;
+typedef EditorModel Model;
 
-typedef struct
-{
-	LrgMeshData *mesh;
-	GPtrArray   *materials;   /* LrgMaterial or NULL, by slot */
-	GPtrArray   *images;      /* ModelImage */
-} Model;
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (Model, editor_model_free)
 
 static void
 model_image_free (gpointer data)
@@ -364,8 +356,8 @@ unref_or_null (gpointer data)
 		g_object_unref (data);
 }
 
-static Model *
-model_new (LrgMeshData *mesh)
+Model *
+editor_model_new (LrgMeshData *mesh)
 {
 	Model *model = g_new0 (Model, 1);
 
@@ -375,8 +367,8 @@ model_new (LrgMeshData *mesh)
 	return model;
 }
 
-static void
-model_free (Model *model)
+void
+editor_model_free (Model *model)
 {
 	if (model == NULL)
 		return;
@@ -386,13 +378,11 @@ model_free (Model *model)
 	g_free (model);
 }
 
-G_DEFINE_AUTOPTR_CLEANUP_FUNC (Model, model_free)
-
-static void
-model_add_image (Model           *model,
-                 LrgMaterial     *material,
-                 LrgMaterialSlot  slot,
-                 GrlImage        *image)
+void
+editor_model_add_image (EditorModel     *model,
+                        LrgMaterial     *material,
+                        LrgMaterialSlot  slot,
+                        GrlImage        *image)
 {
 	ModelImage *m = g_new0 (ModelImage, 1);
 
@@ -421,7 +411,7 @@ gltf_image (Model           *model,
 	g_autoptr(GrlImage) image = index >= 0 ? lrg_gltf_geometry_load_image (geo, (guint) index, NULL) : NULL;
 
 	if (image != NULL)
-		model_add_image (model, material, slot, image);
+		editor_model_add_image (model, material, slot, image);
 }
 
 /* The materials of a glTF file, as the renderer reads them. */
@@ -474,9 +464,9 @@ gltf_materials (Model           *model,
 	}
 }
 
-static Model *
-model_load (const gchar  *path,
-            GError      **error)
+Model *
+editor_model_load (const gchar  *path,
+                   GError      **error)
 {
 	if (ends_with (path, ".glb") || ends_with (path, ".gltf"))
 	{
@@ -489,7 +479,7 @@ model_load (const gchar  *path,
 		mesh = lrg_mesh_data_new_from_gltf_geometry (geo, error);
 		if (mesh == NULL)
 			return NULL;
-		model = model_new (mesh);
+		model = editor_model_new (mesh);
 		gltf_materials (model, geo);
 		return model;
 	}
@@ -497,33 +487,41 @@ model_load (const gchar  *path,
 	{
 		LrgMeshData *mesh = lrg_mesh_data_new_from_obj (path, error);
 
-		return mesh != NULL ? model_new (mesh) : NULL;
+		return mesh != NULL ? editor_model_new (mesh) : NULL;
+	}
+	if (lrg_mesh_recipe_is_mesh_file (path))
+	{
+		LrgMeshData *mesh = lrg_mesh_recipe_load_mesh (path, error);
+
+		return mesh != NULL ? editor_model_new (mesh) : NULL;
 	}
 	if (ends_with (path, ".yaml") || ends_with (path, ".yml"))
 	{
 		g_autoptr(LrgSdfShape) shape = lrg_sdf_shape_new_from_file (path, error);
 		LrgMeshData           *mesh = shape != NULL ? lrg_sdf_shape_to_mesh (shape, 96, error) : NULL;
 
-		return mesh != NULL ? model_new (mesh) : NULL;
+		return mesh != NULL ? editor_model_new (mesh) : NULL;
 	}
-	g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "%s is none of .glb, .gltf, .obj and a shape's .yaml",
+	g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "%s is none of .glb, .gltf, .obj, .rmesh, .mesh.yaml and a shape's .yaml",
 	             path);
 	return NULL;
 }
 
-static const gchar *const model_exts[] = { ".glb", ".gltf", ".obj", NULL };
+const gchar *const editor_model_exts[] = { ".glb", ".gltf", ".obj", ".rmesh", NULL };
 
-static gboolean
-model_save (Model        *model,
-            const gchar  *path,
-            gboolean      nearest,
-            GError      **error)
+gboolean
+editor_model_save (Model        *model,
+                   const gchar  *path,
+                   gboolean      nearest,
+                   GError      **error)
 {
 	g_autoptr(LrgGltfWriter)  writer = NULL;
 	g_autofree gchar         *name = NULL;
 	gchar                    *dot;
 	guint                     mesh, i;
 
+	if (ends_with (path, ".rmesh"))
+		return lrg_mesh_data_save_to_file (model->mesh, path, error);
 	if (ends_with (path, ".obj"))
 		return lrg_mesh_data_save_obj (model->mesh, path, (LrgMaterial **) model->materials->pdata,
 		                               model->materials->len, error);
@@ -546,8 +544,8 @@ model_save (Model        *model,
 	return lrg_gltf_writer_save (writer, path, error);
 }
 
-static JsonObject *
-mesh_json (const LrgMeshData *mesh)
+JsonObject *
+editor_mesh_to_json (const LrgMeshData *mesh)
 {
 	JsonObject *o = json_object_new ();
 	JsonArray  *parts = json_array_new ();
@@ -624,7 +622,7 @@ finish_read (LrgEditorServer  *server,
 	       sp_color (params, "color", &finish->color, &finish->has_color, error) &&
 	       read_texture (server, params, "texture", FALSE, &finish->texture, error) &&
 	       sp_in_file (server, params, "material", FALSE, &finish->material, error) &&
-	       sp_out_file (server, params, "output", TRUE, model_exts, &finish->output, error);
+	       sp_out_file (server, params, "output", TRUE, editor_model_exts, &finish->output, error);
 }
 
 /* Takes MESH, also when it fails. */
@@ -635,10 +633,10 @@ finish_mesh (Finish        *finish,
              JsonObject   **out,
              GError       **error)
 {
-	g_autoptr(Model) model = model_new (mesh);
+	g_autoptr(Model) model = editor_model_new (mesh);
 	JsonObject      *result;
 
-	if (finish->smooth > 0 && !lrg_mesh_data_smooth_taubin (mesh, (guint) finish->smooth, 0.5f, -0.53f, NULL, error))
+	if (finish->smooth > 0 && !lrg_mesh_data_smooth_taubin (mesh, (guint) finish->smooth, 0.5f, 0.53f, NULL, error))
 		return FALSE;
 	if (finish->subdivide > 0 && !lrg_mesh_data_subdivide (mesh, (guint) finish->subdivide, TRUE, 60.0f, error))
 		return FALSE;
@@ -672,9 +670,9 @@ finish_mesh (Finish        *finish,
 	}
 	if (job != NULL)
 		lrg_editor_job_report (job, 0.9, "Writing");
-	if (!model_save (model, finish->output, FALSE, error))
+	if (!editor_model_save (model, finish->output, FALSE, error))
 		return FALSE;
-	result = mesh_json (mesh);
+	result = editor_mesh_to_json (mesh);
 	json_object_set_string_member (result, "output", finish->output);
 	*out = result;
 	return TRUE;
@@ -991,21 +989,21 @@ m_mesh_info (LrgEditorServer  *server,
 
 	if (!sp_in_file (server, params, "path", TRUE, &path, error))
 		return NULL;
-	model = model_load (path, &local);
+	model = editor_model_load (path, &local);
 	if (model == NULL)
 		return sp_fail (error, local);
-	o = mesh_json (model->mesh);
+	o = editor_mesh_to_json (model->mesh);
 	json_object_set_string_member (o, "path", path);
 	json_object_set_int_member (o, "materials", model->materials->len);
 	return sp_node (o);
 }
 
 /* The model file of a mesh-asset node, or NULL with an error. */
-static gchar *
-node_model (LrgEditorServer  *server,
-            const gchar      *ref,
-            LrgNode         **out_node,
-            GError          **error)
+gchar *
+editor_node_model (LrgEditorServer  *server,
+                   const gchar      *ref,
+                   LrgNode         **out_node,
+                   GError          **error)
 {
 	LrgNode          *node = lrg_editor_find_node (lrg_editor_server_get_editor (server), ref);
 	LrgNodeVisual    *visual = node != NULL ? lrg_node_get_visual (node) : NULL;
@@ -1053,21 +1051,21 @@ m_mesh_export (LrgEditorServer  *server,
 		return NULL;
 	if (node != NULL)
 	{
-		path = node_model (server, node, NULL, error);
+		path = editor_node_model (server, node, NULL, error);
 		if (path == NULL)
 			return NULL;
 	}
 	else if (!sp_in_file (server, params, "path", TRUE, &path, error))
 		return NULL;
 	if (!sp_in_file (server, params, "material", FALSE, &material, error) ||
-	    !sp_out_file (server, params, "output", TRUE, model_exts, &output, error))
+	    !sp_out_file (server, params, "output", TRUE, editor_model_exts, &output, error))
 		return NULL;
 	if (g_strcmp0 (path, output) == 0)
 	{
 		sp_bad (error, "output", "another file than the model");
 		return NULL;
 	}
-	model = model_load (path, &local);
+	model = editor_model_load (path, &local);
 	if (model == NULL)
 		return sp_fail (error, local);
 	if (material != NULL)
@@ -1080,9 +1078,9 @@ m_mesh_export (LrgEditorServer  *server,
 		g_ptr_array_set_size (model->materials, 0);
 		g_ptr_array_add (model->materials, m);
 	}
-	if (!model_save (model, output, nearest, &local))
+	if (!editor_model_save (model, output, nearest, &local))
 		return sp_fail (error, local);
-	o = mesh_json (model->mesh);
+	o = editor_mesh_to_json (model->mesh);
 	json_object_set_string_member (o, "output", output);
 	return sp_node (o);
 }
@@ -1135,7 +1133,7 @@ dress_run (LrgEditorJob  *job,
 	gboolean                 ok;
 
 	lrg_editor_job_report (job, 0.05, "Reading the model");
-	skin = model_load (dress->mesh, error);
+	skin = editor_model_load (dress->mesh, error);
 	if (skin != NULL && !lrg_mesh_data_has_attribute (skin->mesh, LRG_MESH_ATTRIBUTE_NORMAL))
 		lrg_mesh_data_compute_normals (skin->mesh, 180.0f);
 	lrg_editor_job_report (job, 0.1, "Growing");
@@ -1190,7 +1188,7 @@ dress_run (LrgEditorJob  *job,
 			g_autoptr(GrlImage) card = lrg_groom_coat_bake_texture (coat, i, 512, feathers ? 256 : 128);
 
 			if (card != NULL)
-				model_add_image (skin, material, LRG_MATERIAL_SLOT_ALBEDO, card);
+				editor_model_add_image (skin, material, LRG_MATERIAL_SLOT_ALBEDO, card);
 		}
 		json_object_set_string_member (layer, "name", lrg_groom_coat_get_layer_name (coat, i));
 		json_object_set_string_member (layer, "kind",
@@ -1203,7 +1201,7 @@ dress_run (LrgEditorJob  *job,
 	else
 	{
 		lrg_editor_job_report (job, 0.9, "Writing");
-		ok = model_save (skin, dress->output, FALSE, error);
+		ok = editor_model_save (skin, dress->output, FALSE, error);
 	}
 	if (!ok)
 	{
@@ -1211,7 +1209,7 @@ dress_run (LrgEditorJob  *job,
 		return FALSE;
 	}
 	dress->written = TRUE;
-	result = mesh_json (skin->mesh);
+	result = editor_mesh_to_json (skin->mesh);
 	json_object_set_string_member (result, "output", dress->output);
 	json_object_set_array_member (result, "layers", layers);
 	lrg_editor_job_set_result (job, sp_node (result));
@@ -1238,9 +1236,9 @@ dress_done (gpointer data)
 }
 
 /* PATH as a level refers to it: relative below the project. */
-static gchar *
-asset_ref (LrgEditorServer *server,
-           const gchar     *path)
+gchar *
+editor_asset_ref (LrgEditorServer *server,
+                  const gchar     *path)
 {
 	const gchar *dir = lrg_editor_server_get_project_dir (server);
 	gsize        n = dir != NULL ? strlen (dir) : 0;
@@ -1276,7 +1274,7 @@ m_groom_apply (LrgEditorServer  *server,
 	    !sp_out_file (server, params, "output", TRUE, exts, &dress->output, error))
 		goto fail;
 	if (ref != NULL)
-		dress->mesh = node_model (server, ref, &node, error);
+		dress->mesh = editor_node_model (server, ref, &node, error);
 	else
 		sp_in_file (server, params, "mesh", TRUE, &dress->mesh, error);
 	if (dress->mesh == NULL)
@@ -1304,7 +1302,7 @@ m_groom_apply (LrgEditorServer  *server,
 	if (node != NULL)
 	{
 		dress->node = g_strdup (lrg_node_get_guid (node));
-		dress->asset = asset_ref (server, dress->output);
+		dress->asset = editor_asset_ref (server, dress->output);
 	}
 	name = g_path_get_basename (dress->output);
 	label = g_strdup_printf ("Groom %s", name);
@@ -1448,7 +1446,7 @@ texture_bake_run (LrgEditorJob  *job,
 			{ LRG_PROCEDURAL_CHANNEL_COLOR, LRG_MATERIAL_SLOT_ALBEDO, "albedo" },
 			{ LRG_PROCEDURAL_CHANNEL_ORM, LRG_MATERIAL_SLOT_ORM, "orm" }
 		};
-		g_autoptr(Model) model = model_load (bake->mesh, error);
+		g_autoptr(Model) model = editor_model_load (bake->mesh, error);
 
 		if (model == NULL)
 			return FALSE;

@@ -393,6 +393,7 @@ TEST_SOURCES := \
 	test-editor-app-vfx.c \
 	test-editor-app-terrain.c \
 	test-editor-app-voxel.c \
+	test-editor-app-sculpt.c \
 	test-editor-app-destruction.c \
 	test-editor-app-studio.c \
 	test-editor-app-audio.c \

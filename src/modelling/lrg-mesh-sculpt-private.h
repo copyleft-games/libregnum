@@ -60,6 +60,7 @@ struct _LrgMeshSculpt
 	guint              history_at;      /* strokes that are done */
 	gsize              history_size;
 	gsize              undo_limit;
+	guint64            n_steps;         /* made so far */
 
 	/* the stroke in progress */
 	gboolean           in_stroke;

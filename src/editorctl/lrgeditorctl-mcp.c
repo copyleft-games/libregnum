@@ -1760,7 +1760,7 @@ static const ToolSpec tools[] = {
 	  ",\"material\":{\"type\":\"string\",\"description\":\".rmat for slot 0\"}"
 	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf or .obj, project-relative or absolute\"}", "[\"kind\",\"output\"]" },
 	{ "mesh_export", "mesh.export", TOOL_PASS, FALSE, FALSE,
-	  "Convert a model file (.glb, .gltf, .obj or a shape .yaml), or the one a mesh-asset node shows, to .glb, .gltf or .obj with its materials and textures.",
+	  "Convert a model file (.glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml), or the one a mesh-asset node shows, to .glb, .gltf, .obj or .rmesh with its materials and textures.",
 	  "\"path\":{\"type\":\"string\"},\"node\":{\"type\":\"string\"}"
 	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf or .obj, project-relative or absolute\"}"
 	  ",\"material\":{\"type\":\"string\",\"description\":\"Use this .rmat instead\"}"
@@ -1768,6 +1768,69 @@ static const ToolSpec tools[] = {
 	{ "mesh_info", "mesh.info", TOOL_PASS, TRUE, FALSE,
 	  "What a model file holds: vertices, triangles, submeshes, bounds, uvs, colours, materials.",
 	  "\"path\":{\"type\":\"string\"}", "[\"path\"]" },
+	{ "mesh_sculpt", "mesh.sculpt", TOOL_PASS, FALSE, FALSE,
+	  "Sculpt a model file with a list of strokes and write the result. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"Model: .glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml\"}"
+	  ",\"strokes\":{\"type\":\"array\",\"description\":\"[{brush, radius, strength, falloff, symmetry (x, x+z ...), detail (edge length, adds triangles), points: [[x,y,z],...] or with view front|back|left|right|top|bottom [[a,b],...], by: [x,y,z] (drags the last point further, for grab), ...}]\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}", "[\"path\",\"strokes\",\"output\"]" },
+	{ "mesh_boolean", "mesh.boolean", TOOL_PASS, FALSE, FALSE,
+	  "Join two models, cut one out of the other, or keep what both have. Exact: untouched triangles, uvs and materials stay, thin parts too; both must be closed. exact=false works on a grid of cell_size and can blend the seam with smooth. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"Model: .glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml\"}"
+	  ",\"with\":{\"type\":\"string\",\"description\":\"The second model\"}"
+	  ",\"operation\":{\"type\":\"string\",\"enum\":[\"union\",\"subtract\",\"intersect\"]}"
+	  ",\"location\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"description\":\"Where the second one goes\"}"
+	  ",\"rotation\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"description\":\"Degrees\"}"
+	  ",\"scale\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}"
+	  ",\"exact\":{\"type\":\"boolean\"},\"cell_size\":{\"type\":\"number\"},\"smooth\":{\"type\":\"number\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}", "[\"path\",\"with\",\"output\"]" },
+	{ "mesh_remesh", "mesh.remesh", TOOL_PASS, FALSE, FALSE,
+	  "New triangles for a model: mode even keeps the surface and makes edges about size long (sharp edges above crease_angle stay), voxel makes one closed skin of cells of size. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"Model: .glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml\"}"
+	  ",\"mode\":{\"type\":\"string\",\"enum\":[\"even\",\"voxel\"]},\"size\":{\"type\":\"number\",\"description\":\"Edge or cell length, 0 = chosen\"},\"crease_angle\":{\"type\":\"number\"},\"iterations\":{\"type\":\"integer\"},\"sharp\":{\"type\":\"boolean\",\"description\":\"voxel: keep hard edges\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb, .gltf, .obj or .rmesh, project-relative or absolute\"}", "[\"path\",\"output\"]" },
+	{ "mesh_rig", "mesh.rig", TOOL_PASS, FALSE, FALSE,
+	  "Fit a skeleton into a standing model that looks along +Z and bind it, ready for animations. markers put joints by name where the guess is wrong. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"Model: .glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml\"}"
+	  ",\"skeleton\":{\"type\":\"string\",\"enum\":[\"biped\",\"quadruped\",\"bird\"]},\"symmetric\":{\"type\":\"boolean\"},\"resolution\":{\"type\":\"integer\"},\"markers\":{\"type\":\"object\",\"description\":\"{name: [x,y,z]}\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb or .gltf, project-relative or absolute\"}", "[\"path\",\"output\"]" },
+	{ "mesh_paint", "mesh.paint", TOOL_PASS, FALSE, FALSE,
+	  "Give a model a texture: its vertex colours or a procedural texture as the ground, then strokes with radius, strength and color_r/g/b on top. Makes uvs when there are none. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"Model: .glb, .gltf, .obj, .rmesh, .mesh.yaml or a shape .yaml\"}"
+	  ",\"texture\":{\"type\":\"string\",\"description\":\"A procedural texture .yaml\"},\"colors\":{\"type\":\"boolean\",\"description\":\"Start from the vertex colours (true)\"},\"size\":{\"type\":\"integer\",\"description\":\"Pixels (1024)\"},\"width\":{\"type\":\"integer\"},\"height\":{\"type\":\"integer\"}"
+	  ",\"strokes\":{\"type\":\"array\",\"description\":\"[{brush, radius, strength, falloff, symmetry (x, x+z ...), detail (edge length, adds triangles), points: [[x,y,z],...] or with view front|back|left|right|top|bottom [[a,b],...], by: [x,y,z] (drags the last point further, for grab), ...}]\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Model file to write: .glb or .gltf, project-relative or absolute\"}", "[\"path\",\"output\"]" },
+	{ "mesh_bake", "mesh.bake", TOOL_PASS, FALSE, FALSE,
+	  "Bake the detail of a fine model onto the uvs of a simple one as images. Starts a job: ask job_status with the returned job until state is done, then read result.",
+	  "\"path\":{\"type\":\"string\",\"description\":\"The simple model, with uvs\"},\"from\":{\"type\":\"string\",\"description\":\"The detailed model\"}"
+	  ",\"maps\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"normal\",\"occlusion\",\"color\",\"curvature\",\"height\"]},\"description\":\"Default normal and occlusion\"},\"size\":{\"type\":\"integer\"},\"width\":{\"type\":\"integer\"},\"height\":{\"type\":\"integer\"},\"samples\":{\"type\":\"integer\"},\"distance\":{\"type\":\"number\",\"description\":\"How far apart the two may be\"},\"name\":{\"type\":\"string\"}"
+	  ",\"output\":{\"type\":\"string\",\"description\":\"Directory\"}", "[\"path\",\"from\",\"output\"]" },
+	{ "sculpt_open", "sculpt.open", TOOL_PASS, FALSE, FALSE,
+	  "Make a node with a primitive or mesh ready to sculpt: its mesh becomes sculpts/NAME.rmesh (undoable). Returns size, bounds and the brush. The other sculpt tools do this by themselves.",
+	  "\"node\":{\"type\":\"string\",\"description\":\"Default: the selected one\"}", NULL },
+	{ "sculpt_brush", "sculpt.brush", TOOL_PASS, FALSE, FALSE,
+	  "Read or change the brush shared with the Sculpt panel. save writes it as a preset .yaml.",
+	  "\"brush\":{\"type\":\"string\",\"enum\":[\"draw\",\"inflate\",\"smooth\",\"flatten\",\"crease\",\"grab\",\"mask\",\"clay\",\"clay-strips\",\"layer\",\"blob\",\"pinch\",\"elastic-grab\",\"snake-hook\",\"thumb\",\"twist\",\"scrape\",\"fill\",\"surface-smooth\",\"face-set\",\"paint\"]},\"preset\":{\"type\":\"string\",\"description\":\"A brush .yaml\"},\"radius\":{\"type\":\"number\"},\"strength\":{\"type\":\"number\",\"description\":\"-1..1, below 0 the other way\"},\"falloff\":{\"type\":\"string\"},\"symmetry\":{\"type\":\"string\",\"description\":\"none, x, x+z ...\"},\"radial_count\":{\"type\":\"integer\"},\"auto_smooth\":{\"type\":\"number\"},\"spacing\":{\"type\":\"number\"},\"detail\":{\"type\":\"number\",\"description\":\"Edge length the brush adds or takes away triangles for, 0 = off\"},\"front_only\":{\"type\":\"boolean\"},\"color_r\":{\"type\":\"number\"},\"color_g\":{\"type\":\"number\"},\"color_b\":{\"type\":\"number\"},\"alpha\":{\"type\":\"string\",\"description\":\"A .png\"}"
+	  ",\"save\":{\"type\":\"string\"}", NULL },
+	{ "sculpt_stroke", "sculpt.stroke", TOOL_PASS, FALSE, FALSE,
+	  "One stroke on a node's mesh, one undo step. points are in the space of the mesh: [[x,y,z(,pressure)],...], or [[a,b],...] on what is seen with view. Settings given here count for this stroke only.",
+	  "\"node\":{\"type\":\"string\"}"
+	  ",\"points\":{\"type\":\"array\"},\"view\":{\"type\":\"string\",\"enum\":[\"front\",\"back\",\"left\",\"right\",\"top\",\"bottom\"]},\"by\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"description\":\"Drag the last point by this, for grab\"}"
+	  ",\"brush\":{\"type\":\"string\",\"enum\":[\"draw\",\"inflate\",\"smooth\",\"flatten\",\"crease\",\"grab\",\"mask\",\"clay\",\"clay-strips\",\"layer\",\"blob\",\"pinch\",\"elastic-grab\",\"snake-hook\",\"thumb\",\"twist\",\"scrape\",\"fill\",\"surface-smooth\",\"face-set\",\"paint\"]},\"preset\":{\"type\":\"string\",\"description\":\"A brush .yaml\"},\"radius\":{\"type\":\"number\"},\"strength\":{\"type\":\"number\",\"description\":\"-1..1, below 0 the other way\"},\"falloff\":{\"type\":\"string\"},\"symmetry\":{\"type\":\"string\",\"description\":\"none, x, x+z ...\"},\"radial_count\":{\"type\":\"integer\"},\"auto_smooth\":{\"type\":\"number\"},\"spacing\":{\"type\":\"number\"},\"detail\":{\"type\":\"number\",\"description\":\"Edge length the brush adds or takes away triangles for, 0 = off\"},\"front_only\":{\"type\":\"boolean\"},\"color_r\":{\"type\":\"number\"},\"color_g\":{\"type\":\"number\"},\"color_b\":{\"type\":\"number\"},\"alpha\":{\"type\":\"string\",\"description\":\"A .png\"}", "[\"points\"]" },
+	{ "sculpt_mask", "sculpt.mask", TOOL_PASS, FALSE, FALSE,
+	  "The mask protects from brushes. op fill (value), clear, invert, blur and grow and shrink (steps), from-face-set and to-face-set (face_set), extract (the masked part as a model of its own: output, thickness).",
+	  "\"node\":{\"type\":\"string\"}"
+	  ",\"op\":{\"type\":\"string\",\"enum\":[\"fill\",\"clear\",\"invert\",\"blur\",\"grow\",\"shrink\",\"from-face-set\",\"to-face-set\",\"extract\"]}"
+	  ",\"value\":{\"type\":\"number\"},\"steps\":{\"type\":\"integer\"},\"face_set\":{\"type\":\"integer\"},\"output\":{\"type\":\"string\"},\"thickness\":{\"type\":\"number\"}", "[\"op\"]" },
+	{ "sculpt_refine", "sculpt.refine", TOOL_PASS, FALSE, FALSE,
+	  "Bring all edges of a node's mesh to about the length detail (one undo step): mode refine, coarsen or both.",
+	  "\"node\":{\"type\":\"string\"}"
+	  ",\"detail\":{\"type\":\"number\"},\"mode\":{\"type\":\"string\"}", "[\"detail\"]" },
+	{ "sculpt_save", "sculpt.save", TOOL_PASS, FALSE, FALSE,
+	  "Write the changed sculpts to their files (saving the level does it too).",
+	  "", NULL },
+	{ "sculpt_show", "sculpt.show", TOOL_PASS, FALSE, FALSE,
+	  "Show the Sculpt panel; active true hands the left button of the viewport to the brush.",
+	  "\"active\":{\"type\":\"boolean\"}", NULL },
 	{ "groom_apply", "groom.apply", TOOL_PASS, FALSE, FALSE,
 	  "Grow the hair, fur or feathers of a .rgroom on a model and write both as one GLB. With node, the node's model is used and then replaced by the result (undoable). Starts a job: ask job_status with the returned job until state is done, then read result.",
 	  "\"path\":{\"type\":\"string\",\"description\":\"The .rgroom\"},\"mesh\":{\"type\":\"string\",\"description\":\"The bare model\"}"

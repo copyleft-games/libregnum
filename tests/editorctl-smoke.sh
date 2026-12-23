@@ -806,6 +806,22 @@ then
 	check 'mesh profile' \
 		"$(ctl mesh profile lathe hat.glb 'points=[[0.8,0],[0.45,0.02],[0.45,0.8],[0,0.8]]' color='#202028' -o json)" 'hat.glb'
 	check 'mesh export' "$(ctl mesh export models/egg.glb egg.obj -o json)" 'egg.obj'
+	check 'mesh sculpt --wait' \
+		"$(ctl mesh sculpt models/egg.glb horn.rmesh 'strokes=[{"brush":"clay","radius":0.2,"view":"front","points":[[0,0]]}]' --wait -o json)" \
+		'"strokes" : 1'
+	check 'mesh boolean --wait' \
+		"$(ctl mesh boolean models/egg.glb models/egg.glb bite.glb operation=subtract 'location=[0.4,0,0]' --wait -o json)" 'bite.glb'
+	check 'mesh remesh --wait' "$(ctl mesh remesh models/egg.glb even.glb size=0.1 --wait -o json)" 'even.glb'
+	check 'mesh paint --wait' "$(ctl mesh paint models/egg.glb painted.glb size=64 --wait -o json)" '"coverage"'
+	check 'mesh bake --wait' "$(ctl mesh bake painted.glb models/egg.glb maps size=32 --wait -o json)" 'painted-normal.png'
+	check 'mesh rig (an egg)' "$(ctl mesh rig models/egg.glb egg-man.obj)" "output"
+	ctl create node Clay --kind primitive >/dev/null
+	check 'sculpt open' "$(ctl sculpt open --node Clay -o json)" 'sculpts/clay.rmesh'
+	check 'sculpt brush' "$(ctl sculpt brush clay radius=0.2 symmetry=x -o json)" '"clay"'
+	check 'sculpt stroke' "$(ctl sculpt stroke view=front 'points=[[0,0],[0.1,0.1]]' --node Clay -o json)" '"changed" : true'
+	check 'sculpt mask' "$(ctl sculpt mask fill --node Clay -o json)" '"dirty" : true'
+	check 'sculpt save' "$(ctl sculpt save -o json)" '"saved" : true'
+	check 'sculpt file' "$(test -s "${work}/game/sculpts/clay.rmesh" && echo written)" 'written'
 	check 'groom info' "$(ctl groom info fur.rgroom -o json)" '"coat"'
 	check 'groom apply --wait' "$(ctl groom apply fur.rgroom furry.glb mesh=models/egg.glb --wait -o json)" '"strands"'
 	check 'texture presets' "$(ctl texture presets -o json)" '"wood"'

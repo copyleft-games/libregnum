@@ -2309,6 +2309,7 @@ register_builtin (LrgEditorServer *self)
 	editor_server_register_voxel_tools (self);
 	editor_server_register_destruction (self);
 	editor_server_register_studio (self);
+	editor_server_register_sculpt (self);
 	editor_server_register_render (self);
 	editor_server_register_pixel (self);
 }

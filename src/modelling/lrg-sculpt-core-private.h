@@ -90,6 +90,7 @@ typedef struct
 	guint32   *submesh_counts;   /* with triangle records only */
 	guint      n_submeshes;
 	gboolean   undone;
+	guint64    id;               /* set by LrgMeshSculpt, never used twice */
 } ScEdit;
 
 typedef struct
