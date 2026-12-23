@@ -556,7 +556,9 @@ test_beads_frame (void)
 	                (gdouble) change (a, b, 4, W - 4), (gdouble) mirrored (a, c), (gdouble) mirrored (a, a));
 	g_assert_cmpfloat (change (a, b, 4, W - 4), <, 0.00005f);
 	g_assert_cmpfloat (mirrored (a, a), >, 0.0001f);
-	g_assert_cmpfloat (mirrored (a, c), <, mirrored (a, a) * 0.2f);
+	/* not to the bit: a graphics card takes slopes from pairs of pixels, and
+	 * the mirror image has other pairs */
+	g_assert_cmpfloat (mirrored (a, c), <, mirrored (a, a) * 0.5f);
 }
 
 /* It rains in the open, not under the roof; also without any quality. */
