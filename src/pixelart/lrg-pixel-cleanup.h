@@ -316,7 +316,8 @@ guint lrg_pixel_add_outline (GrlImage        *image,
  * @image: an image
  * @pixels: transparent pixels to add on every side
  *
- * Returns: (transfer full): the larger image
+ * Returns: (transfer full) (nullable): the larger image, or %NULL when it
+ *   would hold more than 2^28 pixels
  *
  * Since: 0.34
  */

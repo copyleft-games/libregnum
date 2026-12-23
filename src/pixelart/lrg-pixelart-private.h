@@ -23,6 +23,9 @@ typedef struct
 	gfloat b;
 } LrgOklab;
 
+/* the largest image made here: a gigabyte, within raylib's int sizes */
+#define LRG_PIXEL_MAX_AREA (G_GINT64_CONSTANT (268435456))
+
 /* sRGB bytes to OKLab and back (out of gamut colours lose chroma) */
 G_GNUC_INTERNAL
 void _lrg_oklab_from_rgb (const guint8 *rgb,

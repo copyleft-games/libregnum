@@ -56,7 +56,7 @@ GType lrg_pixel_scaler_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full) (nullable): the new image, or %NULL when @scaler
  *   does not support @factor or the result would exceed 32768 pixels on a
- *   side
+ *   side or 2^28 in all
  *
  * Since: 0.34
  */

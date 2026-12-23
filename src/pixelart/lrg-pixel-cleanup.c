@@ -108,6 +108,16 @@ lrg_pixel_grid_free (LrgPixelGrid *self)
 	g_free (self);
 }
 
+/* how different two neighbouring pixels are, 0 to 765 */
+static gint
+pixel_step (const guint8 *a,
+            const guint8 *b)
+{
+	gint d = ABS ((gint) a[0] - b[0]) + ABS ((gint) a[1] - b[1]) + ABS ((gint) a[2] - b[2]);
+
+	return d * MIN (a[3], b[3]) / 255 + 3 * ABS ((gint) a[3] - b[3]);
+}
+
 /*
  * How much the picture changes across each grid position: entry i is the
  * sum of the differences between lines i - 1 and i.  Small differences are
@@ -136,10 +146,8 @@ edge_profile (const guint8 *px,
 		for (k = 0; k < m; k++)
 		{
 			const guint8 *b = px + (gsize) i * step + (gsize) k * across;
-			const guint8 *a = b - step;
-			gint d = ABS ((gint) a[0] - b[0]) + ABS ((gint) a[1] - b[1]) + ABS ((gint) a[2] - b[2]);
+			gint d = pixel_step (b - step, b);
 
-			d = d * MIN (a[3], b[3]) / 255 + 3 * ABS ((gint) a[3] - b[3]);
 			if (d > 36)
 				sum += (guint64) d;
 		}
@@ -389,6 +397,59 @@ search_size (const Search *x,
 	return best;
 }
 
+/*
+ * Whether the cells are full of detail.  A tile map or a brick wall in its
+ * real size has strong lines on a grid too, but its cells are pictures; the
+ * cells of enlarged art are plain, so strong edges are rare inside them.
+ */
+static gboolean
+cells_have_detail (const guint8 *px,
+                   gint          w,
+                   gint          h,
+                   gdouble       size,
+                   gdouble       offset_x,
+                   gdouble       offset_y)
+{
+	gdouble margin = MAX (size * 0.25, 1.0);
+	guint64 pairs[2] = { 0, 0 };        /* all, and inside the cells */
+	guint64 strong[2] = { 0, 0 };
+	guint axis;
+
+	for (axis = 0; axis < 2; axis++)
+	{
+		gint n = axis == 0 ? w : h;
+		gint m = axis == 0 ? h : w;
+		gsize step = axis == 0 ? 4 : (gsize) w * 4;
+		gsize across = axis == 0 ? (gsize) w * 4 : 4;
+		gint i;
+		gint k;
+
+		for (i = 1; i < n; i++)
+		{
+			gdouble at = (i - (axis == 0 ? offset_x : offset_y)) / size;
+			gboolean inside = fabs (at - floor (at + 0.5)) * size >= margin;
+			guint64 count = 0;
+
+			for (k = 0; k < m; k++)
+			{
+				const guint8 *b = px + (gsize) i * step + (gsize) k * across;
+
+				/* twice what compression noise reaches */
+				count += pixel_step (b - step, b) > 72;
+			}
+			pairs[0] += (guint64) m;
+			strong[0] += count;
+			if (inside)
+			{
+				pairs[1] += (guint64) m;
+				strong[1] += count;
+			}
+		}
+	}
+	return pairs[1] > 0
+	       && (gdouble) strong[1] / pairs[1] > 0.5 * (gdouble) strong[0] / pairs[0];
+}
+
 LrgPixelGrid *
 lrg_pixel_detect_grid (GrlImage *image,
                        gint      max_size)
@@ -484,6 +545,8 @@ lrg_pixel_detect_grid (GrlImage *image,
 	/* by chance a short profile fits some grid quite well */
 	if (score < MAX (0.22, 5.0 / sqrt (MIN (MAX (w, h), 1024))))
 		return NULL;
+	if (cells_have_detail (px, w, h, size, ox, oy))
+		return NULL;
 	grid = lrg_pixel_grid_new (size, ox, oy, w, h);
 	grid->confidence = MIN (score, 1.0);
 	return grid;
@@ -504,9 +567,9 @@ grid_lines (const LrgPixelGrid *grid,
 
 	grid_count_cells (grid->size, offset, length, &first, &count);
 	for (k = 0; k <= n; k++)
-		lines[k] = CLAMP ((gint) floor (first + k * grid->size + 0.5), 0, length);
+		lines[k] = (gint) CLAMP (floor (first + k * grid->size + 0.5), 0.0, (gdouble) length);
 
-	if (profile != NULL && grid->size >= 3.0 && n >= 2)
+	if (profile != NULL && grid->size >= 3.0 && grid->size <= length && n >= 2)
 	{
 		/* Each line may move to an edge near it; keeping the cells even
 		 * pulls against that.  Best path over all lines at once. */
@@ -748,6 +811,10 @@ lrg_pixel_snap_to_grid (GrlImage           *image,
 	g_return_val_if_fail (grid->columns <= 65536 && grid->rows <= 65536, NULL);
 
 	if (!open_image (image, &px, &w, &h))
+		return NULL;
+	/* the fields can be written: no more cells than the image has pixels */
+	if (grid->columns > w + 1 || grid->rows > h + 1
+	    || !isfinite (grid->size) || !isfinite (grid->offset_x) || !isfinite (grid->offset_y))
 		return NULL;
 	if (adaptive)
 	{
@@ -1045,6 +1112,63 @@ lrg_pixel_fix_jaggies (GrlImage *image,
 	return changed;
 }
 
+/* how many line pixels lie in a row through (x, y), counted to 128 each way */
+static gint
+line_run (const guint8 *line,
+          gint          w,
+          gint          h,
+          gint          x,
+          gint          y,
+          gint          dx,
+          gint          dy)
+{
+	gint n = 1;
+	gint side;
+	gint k;
+
+	for (side = -1; side <= 1; side += 2)
+		for (k = 1; k <= 128; k++)
+		{
+			gint nx = x + k * side * dx;
+			gint ny = y + k * side * dy;
+
+			if (nx < 0 || ny < 0 || nx >= w || ny >= h || line[(gsize) ny * w + nx] == 0)
+				break;
+			n++;
+		}
+	return n;
+}
+
+/* whether a line pixel can go without breaking or shortening the line */
+static gboolean
+is_spare (const guint8 *mask,
+          gint          w,
+          gint          h,
+          gint          x,
+          gint          y)
+{
+	/* clockwise from north */
+	static const gint ring[8][2] = {
+		{ 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 }
+	};
+	gboolean p[8];
+	guint set = 0;
+	guint turns = 0;
+	guint k;
+
+	for (k = 0; k < 8; k++)
+	{
+		gint nx = x + ring[k][0];
+		gint ny = y + ring[k][1];
+
+		p[k] = nx >= 0 && ny >= 0 && nx < w && ny < h && mask[(gsize) ny * w + nx] != 0;
+		set += p[k];
+	}
+	for (k = 0; k < 8; k++)
+		turns += !p[k] && p[(k + 1) % 8];
+	return set >= 2 && turns == 1;
+}
+
 guint
 lrg_pixel_thin_lines (GrlImage       *image,
                       const GrlColor *color,
@@ -1089,53 +1213,45 @@ lrg_pixel_thin_lines (GrlImage       *image,
 		}
 	line = g_memdup2 (mask, (gsize) w * h);
 
-	/* Zhang and Suen's thinning */
+	/* Peel the lines from below, right, above and left in turn.  A pixel goes
+	 * when the ones around it stay connected without it, and only across the
+	 * line, so that lines keep their length. */
 	while (again)
 	{
 		guint pass;
 
 		again = FALSE;
-		for (pass = 0; pass < 2; pass++)
+		for (pass = 0; pass < 4; pass++)
 		{
+			static const gint sides[4][2] = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } };
 			g_autoptr(GArray) drop = g_array_new (FALSE, FALSE, sizeof (gint));
+			guint at;
 
+			/* the pixels on this side as the pass begins */
 			for (y = 0; y < h; y++)
 				for (x = 0; x < w; x++)
 				{
-					/* clockwise from north */
-					static const gint ring[8][2] = {
-						{ 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 },
-						{ 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 }
-					};
-					gboolean p[8];
-					guint set = 0;
-					guint turns = 0;
-					guint k;
+					gint nx = x + sides[pass][0];
+					gint ny = y + sides[pass][1];
+					gint across;
+					gint along;
 
 					i = y * w + x;
-					if (mask[i] != 1)
+					if (mask[i] != 1 || (nx >= 0 && ny >= 0 && nx < w && ny < h && mask[(gsize) ny * w + nx] != 0))
 						continue;
-					for (k = 0; k < 8; k++)
-					{
-						gint nx = x + ring[k][0];
-						gint ny = y + ring[k][1];
-
-						p[k] = nx >= 0 && ny >= 0 && nx < w && ny < h
-						       && mask[(gsize) ny * w + nx] != 0;
-						set += p[k];
-					}
-					for (k = 0; k < 8; k++)
-						turns += !p[k] && p[(k + 1) % 8];
-					if (set < 2 || set > 6 || turns != 1)
-						continue;
-					if (pass == 0 ? ((p[0] && p[2] && p[4]) || (p[2] && p[4] && p[6]))
-					              : ((p[0] && p[2] && p[6]) || (p[0] && p[4] && p[6])))
-						continue;
-					g_array_append_val (drop, i);
+					across = line_run (line, w, h, x, y, sides[pass][0], sides[pass][1]);
+					along = line_run (line, w, h, x, y, sides[pass][1], sides[pass][0]);
+					if (across <= along)
+						g_array_append_val (drop, i);
 				}
-			for (i = 0; i < (gint) drop->len; i++)
-				mask[g_array_index (drop, gint, i)] = 0;
-			again = again || drop->len > 0;
+			for (at = 0; at < drop->len; at++)
+			{
+				i = g_array_index (drop, gint, at);
+				if (!is_spare (mask, w, h, i % w, i / w))
+					continue;
+				mask[i] = 0;
+				again = TRUE;
+			}
 		}
 	}
 
@@ -1460,9 +1576,10 @@ lrg_pixel_pad (GrlImage *image,
 	g_return_val_if_fail (GRL_IS_IMAGE (image), NULL);
 	g_return_val_if_fail (pixels >= 0 && pixels <= 4096, NULL);
 
-	if (!open_image (image, &px, &w, &h))
+	if (!open_image (image, &px, &w, &h)
+	    || ((gint64) w + 2 * pixels) * ((gint64) h + 2 * pixels) > LRG_PIXEL_MAX_AREA)
 		return NULL;
-	out = g_malloc0 ((gsize) (w + 2 * pixels) * (h + 2 * pixels) * 4);
+	out = g_malloc0 ((gsize) (w + 2 * pixels) * (gsize) (h + 2 * pixels) * 4);
 	for (y = 0; y < h; y++)
 		memcpy (out + ((gsize) (y + pixels) * (w + 2 * pixels) + pixels) * 4,
 		        px + (gsize) y * w * 4, (gsize) w * 4);
@@ -1480,7 +1597,7 @@ lrg_pixel_cleanup (GrlImage             *image,
 	g_return_val_if_fail (GRL_IS_IMAGE (image), NULL);
 	g_return_val_if_fail (max_colors <= 256, NULL);
 
-	grid = lrg_pixel_detect_grid (image, 64);
+	grid = lrg_pixel_detect_grid (image, 256);
 	out = grid != NULL ? lrg_pixel_snap_to_grid (image, grid, LRG_PIXEL_VOTE_MAJORITY, TRUE)
 	                   : grl_image_copy (image);
 	if (out == NULL)

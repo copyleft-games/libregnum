@@ -318,6 +318,80 @@ test_no_grid (void)
 	g_rand_free (rand);
 }
 
+/* tile maps in their real size have lines on a grid, and must stay whole */
+static void
+test_native_tiles (void)
+{
+	gint edge;
+
+	for (edge = 8; edge <= 32; edge *= 2)
+	{
+		guint kind;
+
+		for (kind = 0; kind < 2; kind++)
+		{
+			static const guint8 base[3][3] = { { 128, 96, 64 }, { 64, 128, 64 }, { 96, 96, 128 } };
+			g_autofree guint8 *px = g_malloc (256 * 192 * 4);
+			g_autoptr(GrlImage) map = NULL;
+			g_autoptr(GrlImage) clean = NULL;
+			GRand *rand = g_rand_new_with_seed (5);
+			gint x;
+			gint y;
+			gint c;
+
+			for (y = 0; y < 192; y++)
+				for (x = 0; x < 256; x++)
+				{
+					guint8 *p = px + (y * 256 + x) * 4;
+					gint tile = (x / edge * 7 + y / edge * 13) % 3;
+					gboolean light = kind == 0 ? g_rand_int_range (rand, 0, 100) < 12
+					                           : (x % edge * 3 + y % edge * 5 + tile) % 7 == 0;
+
+					for (c = 0; c < 3; c++)
+						p[c] = (guint8) (base[tile][c] + (light ? 32 : 0));
+					if (kind == 0 && (x % edge == 0 || y % edge == 0))
+						memset (p, 32, 3);
+					p[3] = 255;
+				}
+			g_rand_free (rand);
+			map = grl_image_new_from_pixels (256, 192, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, px);
+			g_assert_null (lrg_pixel_detect_grid (map, 64));
+			clean = lrg_pixel_cleanup (map, 0, LRG_PIXEL_CLEANUP_NONE);
+			g_assert_cmpint (grl_image_get_width (clean), ==, 256);
+		}
+	}
+}
+
+static void
+test_large_cells (void)
+{
+	/* 16 x 16 art at 2048 x 2048 */
+	g_autoptr(GrlImage) sprite = make_sprite (16);
+	g_autoptr(GrlImage) big = lrg_pixel_scale (sprite, LRG_PIXEL_SCALER_NEAREST, 32);
+	g_autoptr(GrlImage) huge = lrg_pixel_scale (big, LRG_PIXEL_SCALER_NEAREST, 4);
+	g_autoptr(GrlImage) small = lrg_pixel_cleanup (huge, 0, LRG_PIXEL_CLEANUP_NONE);
+
+	g_assert_cmpfloat (recovered (sprite, small, 0), ==, 1.0);
+}
+
+static void
+test_bad_grid (void)
+{
+	g_autoptr(GrlImage) sprite = make_sprite (16);
+	g_autoptr(LrgPixelGrid) grid = lrg_pixel_grid_new (1e12, 0.0, 0.0, 16, 16);
+	g_autoptr(GrlImage) one = lrg_pixel_snap_to_grid (sprite, grid, LRG_PIXEL_VOTE_MAJORITY, TRUE);
+
+	g_assert_cmpint (grl_image_get_width (one), ==, 1);
+	/* a grid that belongs to another image */
+	grid->columns = 60000;
+	grid->rows = 60000;
+	g_assert_null (lrg_pixel_snap_to_grid (sprite, grid, LRG_PIXEL_VOTE_MAJORITY, TRUE));
+	grid->columns = grid->rows = 16;
+	g_clear_object (&one);
+	one = lrg_pixel_snap_to_grid (sprite, grid, LRG_PIXEL_VOTE_MEDIAN, TRUE);
+	g_assert_nonnull (one);
+}
+
 static void
 test_orphans (void)
 {
@@ -403,6 +477,40 @@ test_thin (void)
 		lrg_image_document_get_pixel (doc, 4, 4, &inside);
 		g_assert_cmpuint (inside.r, ==, 255);
 	}
+}
+
+/* lines keep their length, and a dot does not vanish */
+static void
+test_thin_ends (void)
+{
+	g_autoptr(GrlImage) image = from_text (
+		"............\n"
+		".......##...\n"
+		"..##...##...\n"
+		"..##...##...\n"
+		".......##...\n"
+		".#.....##...\n"
+		".#.....##...\n"
+		".#..........\n"
+		"............\n"
+		".########...\n"
+		".########...\n"
+		"............\n");
+
+	lrg_pixel_thin_lines (image, &INK, 0.0f, 2);
+	assert_image (image,
+		"............\n"
+		".......#....\n"
+		"..##...#....\n"
+		".......#....\n"
+		".......#....\n"
+		".#.....#....\n"
+		".#.....#....\n"
+		".#..........\n"
+		"............\n"
+		".########...\n"
+		"............\n"
+		"............\n");
 }
 
 static void
@@ -508,6 +616,10 @@ main (int argc, char *argv[])
 	g_test_add_func ("/pixel-cleanup/fake-grid", test_fake_grid);
 	g_test_add_func ("/pixel-cleanup/large-grid", test_large_grid);
 	g_test_add_func ("/pixel-cleanup/no-grid", test_no_grid);
+	g_test_add_func ("/pixel-cleanup/native-tiles", test_native_tiles);
+	g_test_add_func ("/pixel-cleanup/large-cells", test_large_cells);
+	g_test_add_func ("/pixel-cleanup/bad-grid", test_bad_grid);
+	g_test_add_func ("/pixel-cleanup/thin-ends", test_thin_ends);
 	g_test_add_func ("/pixel-cleanup/orphans", test_orphans);
 	g_test_add_func ("/pixel-cleanup/jaggies", test_jaggies);
 	g_test_add_func ("/pixel-cleanup/thin", test_thin);

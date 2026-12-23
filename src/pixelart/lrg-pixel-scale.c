@@ -267,7 +267,8 @@ lrg_pixel_scale (GrlImage       *image,
 	w = grl_image_get_width (image);
 	h = grl_image_get_height (image);
 	if (px == NULL || factor < 1 || factor > 32
-	    || (gint64) w * factor > MAX_EDGE || (gint64) h * factor > MAX_EDGE)
+	    || (gint64) w * factor > MAX_EDGE || (gint64) h * factor > MAX_EDGE
+	    || (gint64) w * h * factor * factor > LRG_PIXEL_MAX_AREA)
 		return NULL;
 	if (scaler == LRG_PIXEL_SCALER_NEAREST)
 		return _lrg_pixel_image_take (w * (gint) factor, h * (gint) factor,
