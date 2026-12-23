@@ -2221,10 +2221,31 @@ draw_layer (const LrgRenderItem *item,
 	rlDisableDepthMask ();
 }
 
+#define PLANT_RINGS (256)
+
+/* The square of how far a plant is from the eye. */
+static gfloat
+plant_distance (const LayerDraw          *ld,
+                const LrgFoliageInstance *in)
+{
+	const gfloat *m = ld->world, *p = in->position;
+	gfloat        d2 = 0.0f;
+	guint         k;
+
+	for (k = 0; k < 3; k++)
+	{
+		gfloat d = m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k] - ld->eye[k];
+
+		d2 += d * d;
+	}
+	return d2;
+}
+
 gboolean
 _lrg_foliage_foreach_plant (const LrgRenderItem *item,
                             gpointer             renderer,
                             gfloat               distance,
+                            guint                most,
                             LrgFoliagePlantFunc  func,
                             gpointer             data)
 {
@@ -2232,7 +2253,8 @@ _lrg_foliage_foreach_plant (const LrgRenderItem *item,
 	LrgFoliageLayer *layer;
 	const LayerMesh *lm;
 	gfloat           color[4];
-	guint            p, i, k;
+	guint            rings[PLANT_RINGS] = { 0 };
+	guint            p, i, n = 0;
 
 	if (item->draw_func != draw_layer)
 		return FALSE;
@@ -2254,22 +2276,31 @@ _lrg_foliage_foreach_plant (const LrgRenderItem *item,
 	color[1] *= (gfloat) lm->color.g / 255.0f;
 	color[2] *= (gfloat) lm->color.b / 255.0f;
 	distance = MIN (distance, layer->fade[1]);
+	/* how many stand in rings of the same area: where the nearest end */
 	for (p = 0; p < layer->n_patches; p++)
-	{
-		const Patch *patch = &layer->patches[p];
-
-		for (i = 0; i < patch->instances->len; i++)
+		for (i = 0; i < layer->patches[p].instances->len; i++)
 		{
-			gfloat local[16], world[16], d2 = 0.0f;
+			gfloat d2 = plant_distance (ld, &g_array_index (layer->patches[p].instances, LrgFoliageInstance, i));
 
-			lrg_foliage_instance_get_matrix (&g_array_index (patch->instances, LrgFoliageInstance, i), local);
-			lrg_math3d_multiply (ld->world, local, world);
-			for (k = 0; k < 3; k++)
-				d2 += (world[12 + k] - ld->eye[k]) * (world[12 + k] - ld->eye[k]);
 			if (d2 < distance * distance)
-				func (&lm->mesh, lm->texture, color, world, data);
+				rings[MIN ((guint) (d2 / (distance * distance) * PLANT_RINGS), PLANT_RINGS - 1)]++;
 		}
-	}
+	for (i = 0; i < PLANT_RINGS && n + rings[i] <= most; i++)
+		n += rings[i];
+	distance *= sqrtf ((gfloat) MAX (i, 1) / PLANT_RINGS);
+	n = 0;
+	for (p = 0; p < layer->n_patches; p++)
+		for (i = 0; i < layer->patches[p].instances->len; i++)
+		{
+			const LrgFoliageInstance *in = &g_array_index (layer->patches[p].instances, LrgFoliageInstance, i);
+			gfloat                    local[16], world[16];
+
+			if (plant_distance (ld, in) >= distance * distance || n++ >= most)
+				continue;
+			lrg_foliage_instance_get_matrix (in, local);
+			lrg_math3d_multiply (ld->world, local, world);
+			func (&lm->mesh, lm->texture, color, world, data);
+		}
 	return TRUE;
 }
 

@@ -398,6 +398,7 @@ struct _LrgWorld3DRenderer
 	LrgPostProcessor        *rt_owner;          /* carries the scene image of planned frames */
 	LrgScreenLight           screen;
 	LrgRayScene             *rays;              /* what reflected rays can hit, or NULL */
+	gboolean                 rays_seen;         /* a first frame waited for its trees */
 	guint                    history_id;
 	gboolean                 priming;           /* drawing the picture before a first frame */
 	gboolean                 primed;
@@ -1163,6 +1164,7 @@ release_resources (LrgWorld3DRenderer *self,
 		_lrg_realtime_release (self->realtime, gl);
 	if (self->rays != NULL)
 		_lrg_ray_scene_release (self->rays, gl);
+	self->rays_seen = FALSE;
 	memset (&self->screen, 0, sizeof self->screen);
 
 	/* Engine objects: the shadow atlases, and a fresh light set (its
@@ -4396,13 +4398,6 @@ ray_skinned (LrgWorld3DRenderer  *self,
 	_lrg_ray_scene_add (self->rays, &t);
 }
 
-/* What the plants of an item have in common. */
-typedef struct
-{
-	LrgWorld3DRenderer *self;
-	guint               n;
-} RayPlants;
-
 /* One plant of a foliage item. */
 static void
 ray_plant (gconstpointer  mesh_data,
@@ -4412,11 +4407,9 @@ ray_plant (gconstpointer  mesh_data,
            gpointer       data)
 {
 	const Mesh *mesh = (const Mesh *) mesh_data;
-	RayPlants  *plants = (RayPlants *) data;
 	LrgRayThing t;
 
-	/* the rest of the scene wants room too */
-	if (mesh->vertices == NULL || plants->n >= LRG_RAY_SCENE_MAX_THINGS / 2)
+	if (mesh->vertices == NULL)
 		return;
 	memset (&t, 0, sizeof t);
 	t.shape.positions = mesh->vertices;
@@ -4434,8 +4427,7 @@ ray_plant (gconstpointer  mesh_data,
 	t.material.roughness = 0.9f;
 	t.material.albedo = texture;
 	t.material.cutoff = texture != 0 ? 0.3f : 0.0f;
-	_lrg_ray_scene_add (plants->self->rays, &t);
-	plants->n++;
+	_lrg_ray_scene_add (((LrgWorld3DRenderer *) data)->rays, &t);
 }
 
 static void
@@ -4445,13 +4437,10 @@ ray_item (LrgWorld3DRenderer  *self,
 	const gfloat box[6] = { item->bounds.min.x, item->bounds.min.y, item->bounds.min.z,
 	                        item->bounds.max.x, item->bounds.max.y, item->bounds.max.z };
 
-	if (item->kind == LRG_RENDER_ITEM_CUSTOM)
-	{
-		RayPlants plants = { self, 0 };
-
-		if (_lrg_foliage_foreach_plant (item, self, (gfloat) QUALITY (RAY_DISTANCE), ray_plant, &plants))
-			return;
-	}
+	/* the rest of the scene wants room too */
+	if (item->kind == LRG_RENDER_ITEM_CUSTOM &&
+	    _lrg_foliage_foreach_plant (item, self, (gfloat) QUALITY (RAY_DISTANCE), LRG_RAY_SCENE_MAX_THINGS / 2, ray_plant, self))
+		return;
 	/* see-through things let rays pass; coats stand on a skin that is in
 	 * the scene itself, in their colours */
 	if ((item->flags & (LRG_RENDER_ITEM_FLAG_SHADOW_ONLY | LRG_RENDER_ITEM_FLAG_TRANSPARENT)) != 0 ||
@@ -4602,6 +4591,8 @@ render_rays (LrgWorld3DRenderer   *self,
 		EndMode3D ();
 		self->pass_counts[LRG_WORLD3D_RENDER_PASS_RAYS] += _lrg_realtime_rays_end (self->realtime, self->rays, self->lights, &self->screen);
 	}
+	else
+		self->rt.why[LRG_RENDER_FEATURE_RAY_TRACING] = "its shaders or images failed on this driver";
 	enter_target (outer, w, h);
 	pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_RAYS, t0);
 	prof_end ("world3d.rays");
@@ -4690,7 +4681,6 @@ static void
 transparent_item (const LrgRenderItem *item,
                   LrgRenderCategory    category,
                   gpointer             user_data);
-
 
 static void
 replay_category (LrgWorld3DRenderer   *self,
@@ -4941,8 +4931,11 @@ render_core (LrgWorld3DRenderer   *self,
 	{
 		t0 = pass_clock (self);
 		update_ray_scene (self, list, &v, hurry);
-		if (self->priming && !_lrg_ray_scene_wait (self->rays, 500))
+		/* long before the first picture or for one that is kept; a cut in
+		 * a running game must not stop it */
+		if (self->priming && !_lrg_ray_scene_wait (self->rays, !self->rays_seen || self->still.active || self->sampling ? 500 : 30))
 			g_log (RENDER_LOG_DOMAIN, G_LOG_LEVEL_DEBUG, "The first frame goes without some reflections");
+		self->rays_seen = self->rays_seen || self->priming;
 		pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_RAYS, t0);
 	}
 

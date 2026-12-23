@@ -27,6 +27,7 @@
 
 #include "../src/graphics/lrg-ray-scene-private.h"
 #include "../src/world3d/lrg-world3d-renderer-private.h"
+#include "../src/graphics/lrg-terrain-asset-private.h"
 
 #define W (240)
 #define H (136)
@@ -368,6 +369,117 @@ test_budget (void)
 		g_assert_cmpuint (which, ==, i);
 		g_assert_cmpfloat_with_epsilon (at, 9.0f, 0.08f);
 	}
+	_lrg_ray_scene_free (scene);
+	soup_clear (&s);
+}
+
+/* A posed mesh that is exchanged for one with fewer vertices while the workers
+ * are still busy: the old tree must not be moved by the new vertices. */
+static void
+test_exchange (void)
+{
+	LrgRayScene     *scene = _lrg_ray_scene_new ();
+	Soup             many = ball (220, 160, 0.1f), few = ball (200, 140, 0.0f);
+	gfloat           world[16], at;
+	LrgRayThing      t, next;
+	LrgRaySceneStats stats;
+	const gfloat     down[3] = { 0.0f, -1.0f, 0.0f };
+	const gfloat     above[3] = { 0.13f, 20.0f, 0.07f };
+	guint            i, which;
+
+	lrg_math3d_identity (world);
+	t = thing_of (&many, 1, 1, world);
+	t.deforms = TRUE;
+	frame (scene, &t, 1);
+	next = thing_of (&few, 1, 1, world);
+	next.deforms = TRUE;
+	/* the workers need longer for the new one than these frames take */
+	for (i = 0; i < 6; i++)
+	{
+		g_autofree gfloat *exact = g_memdup2 (few.positions, (gsize) few.n_vertices * 3 * sizeof (gfloat));
+		LrgRayThing        moved = next;
+
+		/* no byte more than there are: a sanitizer sees the rest */
+		moved.shape.positions = exact;
+		moved.revision = 100 + i;
+		_lrg_ray_scene_begin (scene, eye, 100.0f, 50000, FALSE);
+		_lrg_ray_scene_add (scene, &moved);
+		_lrg_ray_scene_end (scene);
+		_lrg_ray_scene_get_stats (scene, &stats);
+		g_assert_cmpuint (stats.things, ==, 1);
+		g_assert_true (_lrg_ray_scene_trace_cpu (scene, above, down, 60.0f, &at, &which));
+		/* one of the two balls, never a mixture */
+		g_assert_cmpfloat (at, >, 18.5f);
+		g_assert_cmpfloat (at, <, 19.6f);
+	}
+	frame (scene, &next, 1);
+	_lrg_ray_scene_get_stats (scene, &stats);
+	g_assert_cmpuint (stats.waiting, ==, 0);
+	g_assert_true (_lrg_ray_scene_trace_cpu (scene, above, down, 60.0f, &at, &which));
+	g_assert_cmpfloat_with_epsilon (at, 19.0f, 0.05f);
+	_lrg_ray_scene_free (scene);
+	soup_clear (&many);
+	soup_clear (&few);
+}
+
+/* Hundreds of large meshes at once are handed to the workers in turns, and
+ * one there was no room for gets it when others are gone. */
+static void
+test_turns (void)
+{
+	LrgRayScene     *scene = _lrg_ray_scene_new ();
+	Soup             s = ball (200, 140, 0.05f);
+	gfloat           world[16];
+	LrgRayThing      things[120];
+	LrgRaySceneStats stats;
+	guint            i, k;
+
+	for (i = 0; i < G_N_ELEMENTS (things); i++)
+	{
+		lrg_math3d_identity (world);
+		world[12] = 0.5f * (gfloat) i;
+		things[i] = thing_of (&s, i + 1, i + 1, world);
+	}
+	_lrg_ray_scene_begin (scene, eye, 100.0f, 1000000, FALSE);
+	for (i = 0; i < G_N_ELEMENTS (things); i++)
+		_lrg_ray_scene_add (scene, &things[i]);
+	_lrg_ray_scene_end (scene);
+	_lrg_ray_scene_get_stats (scene, &stats);
+	g_assert_cmpuint (stats.waiting, ==, 120);
+	/* those of one frame only */
+	g_assert_true (_lrg_ray_scene_wait (scene, 60000));
+	_lrg_ray_scene_begin (scene, eye, 100.0f, 1000000, TRUE);
+	for (i = 0; i < G_N_ELEMENTS (things); i++)
+		_lrg_ray_scene_add (scene, &things[i]);
+	_lrg_ray_scene_end (scene);
+	_lrg_ray_scene_get_stats (scene, &stats);
+	g_assert_cmpuint (stats.things, >, 0);
+	g_assert_cmpuint (stats.things, <, 60);
+	g_assert_true (_lrg_ray_scene_wait (scene, 60000));
+	_lrg_ray_scene_free (scene);
+
+	/* no room for the last ones, then the first ones go */
+	scene = _lrg_ray_scene_new ();
+	for (k = 0; k < 3; k++)
+	{
+		_lrg_ray_scene_begin (scene, eye, 100.0f, 1000, TRUE);
+		for (i = 0; i < G_N_ELEMENTS (things); i++)
+			_lrg_ray_scene_add (scene, &things[i]);
+		_lrg_ray_scene_end (scene);
+		g_assert_true (_lrg_ray_scene_wait (scene, 60000));
+	}
+	_lrg_ray_scene_get_stats (scene, &stats);
+	g_assert_cmpuint (stats.triangles, <=, 1100);
+	g_assert_cmpuint (stats.things, <, 120);
+	for (k = 0; k < 400; k++)
+	{
+		_lrg_ray_scene_begin (scene, eye, 100.0f, 1000, TRUE);
+		_lrg_ray_scene_add (scene, &things[119]);
+		_lrg_ray_scene_end (scene);
+		g_assert_true (_lrg_ray_scene_wait (scene, 60000));
+	}
+	_lrg_ray_scene_get_stats (scene, &stats);
+	g_assert_cmpuint (stats.things, ==, 1);
 	_lrg_ray_scene_free (scene);
 	soup_clear (&s);
 }
@@ -982,6 +1094,75 @@ test_gpu_window (void)
 	g_assert_cmpfloat (none[0], <, none[1] * 1.3f);
 }
 
+/* Of a wood with more trees than rays are given, the near ones count. */
+static void
+one_plant (gconstpointer  mesh,
+           guint          texture,
+           const gfloat  *color,
+           const gfloat  *world,
+           gpointer       data)
+{
+	gfloat *far = (gfloat *) data;
+
+	(void) mesh;
+	(void) texture;
+	(void) color;
+	far[0] = MAX (far[0], sqrtf (world[12] * world[12] + world[14] * world[14]));
+	far[1] += 1.0f;
+}
+
+static void
+test_gpu_forest (void)
+{
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgCamera3D)        camera = lrg_camera3d_new ();
+	g_autoptr(LrgFoliage)         plants = lrg_foliage_new ();
+	g_autoptr(LrgFoliageLayer)    trees = lrg_foliage_layer_new ("trees", LRG_FOLIAGE_KIND_MESH);
+	g_autoptr(LrgWorld3DRenderer) r = lrg_world3d_renderer_new ();
+	LrgFoliageComponent          *forest = lrg_foliage_component_new ();
+	LrgRenderList                *list = lrg_render_list_new ();
+	LrgFoliageInstance            in;
+	LrgEntity3D                  *entity;
+	gfloat                        far[2] = { 0.0f, 0.0f };
+	guint                         i, n, found = 0;
+	gint                          x, z;
+
+	NEED_GPU ();
+	lrg_foliage_set_grid (plants, 100, 100, 1.0f);
+	lrg_foliage_layer_set_mesh (trees, "builtin:conifer");
+	lrg_foliage_add_layer (plants, trees);
+	memset (&in, 0, sizeof in);
+	in.up[1] = 1.0f;
+	in.scale = 1.0f;
+	for (z = -50; z < 50; z++)
+		for (x = -50; x < 50; x++)
+		{
+			in.position[0] = (gfloat) x + 50.5f;
+			in.position[2] = (gfloat) z + 50.5f;
+			g_assert_true (lrg_foliage_add_instance (plants, 0, &in));
+		}
+	lrg_foliage_component_set_foliage_set (forest, plants);
+	entity = lrg_entity3d_new_with_name ("wood");
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (forest));
+	lrg_entity3d_set_position_xyz (entity, -50.0f, 0.0f, -50.0f);
+	lrg_world3d_add_entity (world, entity);
+	g_object_unref (entity);
+	lrg_camera3d_set_position_xyz (camera, 0.0f, 0.0f, 0.0f);
+	lrg_camera3d_set_target_xyz (camera, 0.0f, 0.0f, -1.0f);
+	lrg_world3d_collect_render (world, LRG_CAMERA (camera), list);
+	n = lrg_render_list_get_total_items (list);
+	for (i = 0; i < n; i++)
+		found += _lrg_foliage_foreach_plant (_lrg_render_list_peek_item (list, i), r, 200.0f, 2048, one_plant, far);
+	g_assert_cmpuint (found, ==, 1);
+	g_test_message ("%.0f trees, the last %.1f away", (gdouble) far[1], (gdouble) far[0]);
+	/* 2048 of them on a disc are 25.5 away at most */
+	g_assert_cmpfloat (far[1], >, 1500.0f);
+	g_assert_cmpfloat (far[1], <=, 2048.0f);
+	g_assert_cmpfloat (far[0], <, 26.0f);
+	g_object_unref (forest);
+	lrg_render_list_unref (list);
+}
+
 /* A character posed by the graphics card, a tree, a furry ball and a thing
  * that swings, all behind the camera: the wall mirror has them. */
 static void
@@ -1139,6 +1320,8 @@ main (int   argc,
 	g_test_add_func ("/ray-tracing/search", test_search);
 	g_test_add_func ("/ray-tracing/changes", test_changes);
 	g_test_add_func ("/ray-tracing/budget", test_budget);
+	g_test_add_func ("/ray-tracing/exchange", test_exchange);
+	g_test_add_func ("/ray-tracing/turns", test_turns);
 	g_test_add_func ("/ray-tracing/quality", test_quality);
 	g_test_add_func ("/ray-tracing/keep", test_keep);
 	g_test_add_func ("/ray-tracing/gpu/ball", test_gpu_ball);
@@ -1146,6 +1329,7 @@ main (int   argc,
 	g_test_add_func ("/ray-tracing/gpu/still", test_gpu_still);
 	g_test_add_func ("/ray-tracing/gpu/window", test_gpu_window);
 	g_test_add_func ("/ray-tracing/gpu/gallery", test_gpu_gallery);
+	g_test_add_func ("/ray-tracing/gpu/forest", test_gpu_forest);
 
 	gpu_ready = gpu_init ();
 	result = g_test_run ();

@@ -346,7 +346,7 @@ void      _lrg_foliage_refresh (LrgFoliage      *self,
                                 LrgTerrainAsset *terrain);
 
 /* The plants (not the grass) of a render item of foliage nearer than
- * @distance to the eye, for tracing rays: the mesh (a raylib Mesh, borrowed),
+ * @distance to the eye, about the nearest @most of them when there are more, for tracing rays: the mesh (a raylib Mesh, borrowed),
  * its GL texture (0: none), its tint and where each stands.  FALSE when @item
  * is no foliage. */
 typedef void (*LrgFoliagePlantFunc) (gconstpointer  mesh,
@@ -358,6 +358,7 @@ G_GNUC_INTERNAL
 gboolean  _lrg_foliage_foreach_plant (const LrgRenderItem *item,
                                       gpointer             renderer,
                                       gfloat               distance,
+                                      guint                most,
                                       LrgFoliagePlantFunc  func,
                                       gpointer             data);
 

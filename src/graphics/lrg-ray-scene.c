@@ -48,6 +48,8 @@
 #define UPLOAD_ROWS      (96)      /* of the geometry in one frame: 3 MB */
 #define LAYERS_A_FRAME   (4)
 #define FORGET_AFTER     (240)     /* frames */
+#define COPY_VERTICES    (250000)  /* for the workers in one frame */
+#define TRY_AGAIN        (30)      /* frames after there was no room */
 #define FRAME_TEXELS     (LRG_RAY_SCENE_MAX_THINGS * (LRG_RAY_THING_TEXELS + 4))
 
 /* gl.h's names; the functions come from rlGetProcAddress() */
@@ -70,6 +72,7 @@ typedef struct
 	guint    n_nodes;
 	guint    n_triangles;
 	guint   *corners;      /* vertex of each corner, in the order of the tree: deforming ones */
+	guint    n_vertices;   /* what those number */
 	gfloat   bounds[6];
 	gfloat   slack;        /* how far the simplified surface is from the real one */
 } RayMesh;
@@ -97,6 +100,7 @@ typedef struct
 	Job     *job;
 	guint    source;       /* triangles before they were simplified */
 	guint    source_vertices;
+	guint    later;        /* the frame to ask for room again, or 0 */
 	gint     row;
 	gint     rows;
 	guint    seen;         /* frame */
@@ -131,6 +135,7 @@ typedef struct
 	gint           layer;
 	gint           glow;
 	gboolean       mapped;
+	gboolean       plain;          /* its texture is white */
 } Thing;
 
 typedef void (*TexImage3DFn) (guint target, gint level, gint format, gint w, gint h, gint d, gint border, guint from,
@@ -180,6 +185,7 @@ struct _LrgRayScene
 	guint                      n_nodes;
 	guint                      row_budget;
 	guint                      layer_budget;
+	guint                      copy_budget;    /* vertices */
 	LrgRaySceneStats           stats;
 };
 
@@ -461,7 +467,10 @@ build (Job *job)
 	tris = m->texels + (gsize) m->n_nodes * 16u;
 	corners = tris + (gsize) n * 12u;
 	if (job->deforms)
+	{
 		m->corners = g_new (guint, (gsize) n * 3u);
+		m->n_vertices = job->n_vertices;
+	}
 	for (i = 0; i < n; i++)
 	{
 		const guint32 *index = job->indices + (gsize) order[i] * 3u;
@@ -1050,6 +1059,7 @@ _lrg_ray_scene_begin (LrgRayScene  *self,
 	g_array_set_size (self->boxes, 0);
 	self->row_budget = hurry ? G_MAXINT : UPLOAD_ROWS;
 	self->layer_budget = hurry ? N_LAYERS : LAYERS_A_FRAME;
+	self->copy_budget = hurry ? G_MAXUINT : COPY_VERTICES;
 	self->stats.uploads = 0;
 	self->stats.waiting = 0;
 	self->stats.left_out = 0;
@@ -1116,7 +1126,8 @@ extent (const LrgRayThing *thing)
 	return isfinite (most) ? most : 0.0f;
 }
 
-static void
+/* FALSE: there is no room for it. */
+static gboolean
 start_job (LrgRayScene       *self,
            Shape             *s,
            const LrgRayThing *thing)
@@ -1130,7 +1141,7 @@ start_job (LrgRayScene       *self,
 	if (left < 12)
 	{
 		self->stats.left_out++;
-		return;
+		return FALSE;
 	}
 	job = g_new0 (Job, 1);
 	job->refs = 2;
@@ -1165,6 +1176,8 @@ start_job (LrgRayScene       *self,
 	if (self->pool == NULL)
 		self->pool = g_thread_pool_new (work, self, 2, FALSE, NULL);
 	g_thread_pool_push (self->pool, job, NULL);
+	self->copy_budget -= MIN (shape->n_vertices, self->copy_budget);
+	return TRUE;
 }
 
 /* The world to world matrix that takes a thing back to where it was. */
@@ -1239,25 +1252,36 @@ _lrg_ray_scene_add (LrgRayScene       *self,
 	s->seen = self->frame;
 	if (s->job != NULL && g_atomic_int_get (&s->job->state) == 1)
 		(void) take_result (self, s);
-	if (s->job == NULL && (s->source == 0 || s->source_vertices != thing->shape.n_vertices ||
-	                       (!thing->deforms && s->stamp != thing->revision)))
+	if (s->job == NULL && s->later <= self->frame && (s->source == 0 || s->source_vertices != thing->shape.n_vertices ||
+	                                                  (!thing->deforms && s->stamp != thing->revision)))
 	{
-		const guint64 sum = checksum (&thing->shape);
+		/* many at once take turns: their vertices are copied here */
+		if (self->copy_budget == 0)
+			s->later = self->frame + 1;
+		else
+		{
+			const guint64 sum = checksum (&thing->shape);
 
-		/* the number may say that something of a larger thing changed */
-		if (s->source == 0 || sum != s->checksum || s->source_vertices != thing->shape.n_vertices)
-			start_job (self, s, thing);
-		s->stamp = thing->revision;
-		s->checksum = sum;
+			/* the number may say that something of a larger thing changed */
+			if ((s->source != 0 && sum == s->checksum && s->source_vertices == thing->shape.n_vertices) ||
+			    start_job (self, s, thing))
+			{
+				s->stamp = thing->revision;
+				s->checksum = sum;
+				s->later = 0;
+			}
+			else
+				s->later = self->frame + TRY_AGAIN;
+		}
 	}
 	if (s->mesh == NULL)
 	{
-		if (s->job != NULL)
+		if (s->job != NULL || s->later == self->frame + 1)
 			self->stats.waiting++;
 		return;
 	}
 	if (thing->deforms && s->mesh->corners != NULL && s->stamp != thing->revision &&
-	    s->source_vertices == thing->shape.n_vertices)
+	    s->mesh->n_vertices == thing->shape.n_vertices)
 	{
 		refit (s->mesh, &thing->shape);
 		upload_rows (self, s->row, s->mesh->texels, mesh_texels (s->mesh));
@@ -1289,6 +1313,7 @@ _lrg_ray_scene_add (LrgRayScene       *self,
 	t.layer = get_layer (self, thing->material.albedo, thing->material.cutoff > 0.0f ? 0 : thing->material.orm,
 	                     thing->material.cutoff > 0.0f ? 0 : thing->material.metallic_gloss, thing->material.cutoff > 0.0f);
 	t.glow = get_layer (self, thing->material.emission_map, 0, 0, TRUE);
+	t.plain = self->layers_texture == 0 || thing->material.albedo == rlGetTextureIdDefault ();
 	t.mapped = t.layer >= 0 && thing->material.cutoff <= 0.0f;
 	g_array_append_val (self->things, t);
 	g_array_append_vals (self->boxes, box, 1);
@@ -1343,7 +1368,8 @@ _lrg_ray_scene_end (LrgRayScene *self)
 		{
 			put_row (out + k * 4, t->inverse, k);
 			put_row (out + 16 + k * 4, t->back, k);
-			out[28 + k] = t->material.color[k];
+			/* a map without a copy so far: neither white nor black */
+			out[28 + k] = t->material.color[k] * (t->layer < 0 && t->material.albedo != 0 && !t->plain ? 0.5f : 1.0f);
 			out[36 + k] = t->material.emission[k];
 		}
 		out[12] = (gfloat) at;

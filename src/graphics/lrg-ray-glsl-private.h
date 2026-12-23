@@ -71,7 +71,9 @@ G_BEGIN_DECLS
 	"    return textureLod(lrgRayTextures, vec3(uv, layer), 1.0).a < lrg_ray_f(base + 7).w;\n" \
 	"}\n" \
 	/* One loop over both trees.  The stack holds nodes (0 and up), leaves
-	 * (below 0: first * 4 + count - 1) and the mark where a mesh ends. */ \
+	 * (below 0: first * 4 + count - 1) and the mark where a mesh ends.  The
+	 * upper tree leaves room for that mark: without it the ray would go on
+	 * with nodes of the wrong tree. */ \
 	"bool lrg_ray_trace(vec3 o, vec3 d, float longest, bool once, out LrgRayHit h) {\n" \
 	"    h.t = longest;\n" \
 	"    h.thing = -1;\n" \
@@ -129,7 +131,7 @@ G_BEGIN_DECLS
 	"            if (in0 && in1) {\n" \
 	"                bool swap = s1 < s0;\n" \
 	"                cur = swap ? r1 : r0;\n" \
-	"                if (sp < 31) stack[sp++] = swap ? r0 : r1;\n" \
+	"                if (sp < (low ? 32 : 24)) stack[sp++] = swap ? r0 : r1;\n" \
 	"                pop = false;\n" \
 	"            } else if (in0 || in1) {\n" \
 	"                cur = in0 ? r0 : r1;\n" \
@@ -166,7 +168,7 @@ G_BEGIN_DECLS
 	"                }\n" \
 	"            } else {\n" \
 	"                for (int i = more; i > 0; i--)\n" \
-	"                    if (sp < 31) stack[sp++] = -((first + i) * 4) - 1;\n" \
+	"                    if (sp < 24) stack[sp++] = -((first + i) * 4) - 1;\n" \
 	"                thing = first;\n" \
 	"                int base = int(lrgRayScene.x) + thing * 12;\n" \
 	"                vec4 m0 = lrg_ray_f(base);\n" \
@@ -182,7 +184,7 @@ G_BEGIN_DECLS
 	"                holes = info.w > 0.5;\n" \
 	"                low = true;\n" \
 	"                cur = 0;\n" \
-	"                if (sp < 31) stack[sp++] = UP;\n" \
+	"                stack[sp++] = UP;\n" \
 	"                pop = false;\n" \
 	"            }\n" \
 	"        }\n" \

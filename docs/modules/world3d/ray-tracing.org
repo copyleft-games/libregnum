@@ -38,7 +38,7 @@ What a surface reflects is decided by its material alone: its roughness (also fr
 |-------+-----------------|
 | Shapes, models, live sculptures, LOD levels, terrain chunks, destructible parts | Their triangles, simplified when there are many ([[#budget][budget]]) |
 | Skinned models and meshes, cloth, deformable meshes | At most 4000 triangles, moved along every frame |
-| Trees and cards of foliage | The coarser of the two meshes; at most 2048 plants per foliage component |
+| Trees and cards of foliage | The coarser of the two meshes; the nearest 2048 plants of each foliage layer |
 | Grooms | The skin below in the colours of the coat |
 | Cutout materials | With their holes |
 | Grass, particles, billboards, water, tilemaps, voxels, blended things, materials with a =transmission= of 0.5 or more, draw functions of a game | Not at all. Where a ray hits nothing the screen is asked (=ray-screen=), which has them when they are in the picture |
@@ -55,7 +55,7 @@ The properties are in the [[file:render-quality.org::#levels][table of LrgRender
 - =ray-roughness=: below =reflection-roughness= the surfaces between the two are searched on the screen only.
 - =ray-bounces=: 1 gives a mirror in a mirror only the environment.
 
-=lrg_world3d_renderer_get_feature (renderer, LRG_RENDER_FEATURE_RAY_TRACING, &why)= tells whether the last frame had it and why not. =LRG_WORLD3D_RENDER_MODE_RAYS= shows where every reflection came from: red a ray that hit something, yellow the same with its colour from the last picture, blue the sky, green the screen, grey the environment alone.
+=lrg_world3d_renderer_get_feature (renderer, LRG_RENDER_FEATURE_RAY_TRACING, &why)= tells whether the last frame had it and why not. =LRG_WORLD3D_RENDER_MODE_RAYS= shows where every reflection came from: red a ray that hit something, yellow the same with its colour from the last picture, blue the sky, green the screen, grey the environment alone. The editor has it in the list of render modes of a viewport (=Rays=).
 
 *** Budget
 :PROPERTIES:
@@ -63,7 +63,7 @@ The properties are in the [[file:render-quality.org::#levels][table of LrgRender
 :END:
 =ray-triangles= limits the triangles of all meshes together (a mesh counts once, however often it stands around). No mesh gets more than a thirty-second part of it, one smaller than a hundredth of =ray-distance= less; when it runs out the last ones get simpler still, down to a box. The textures for it are made at once: 60 MB for 200000 triangles, with the copies of the material maps.
 
-The search tree of a new mesh is made on a worker thread: it appears in reflections a few frames later, without a hitch. A mesh that changes keeps its old shape until the new one is ready. The first frame of a view and the first after a cut wait for the workers, half a second at most.
+The search tree of a new mesh is made on a worker thread: it appears in reflections a few frames later, without a hitch. A mesh that changes keeps its old shape until the new one is ready. Many new meshes at once are handed over in turns, 250000 vertices a frame. The first frame of a renderer, stills and film frames wait for the workers, half a second at most; a cut in a running game waits 30 milliseconds.
 
 ** What it costs
 :PROPERTIES:

@@ -519,6 +519,8 @@ supported (LrgRealtime *self)
 	return TRUE;
 }
 
+static const gchar rays_broken[] = "the shaders do not compile on this driver";
+
 /* The programs of the rays go with the context, their targets too. */
 static void
 release_rays (LrgRealtime *self,
@@ -876,7 +878,9 @@ _lrg_realtime_plan (LrgRealtime            *self,
 	      in->plain ? image : screen);
 	WANT (REFLECTIONS, Q (REFLECTIONS) > 0.0, in->plain ? image : screen);
 	WANT (RAY_TRACING, Q (RAY_TRACING) != 0.0,
-	      Q (REFLECTIONS) <= 0.0 ? "it needs reflections" : in->plain ? image : screen != NULL ? screen : in->no_rays);
+	      Q (REFLECTIONS) <= 0.0 ? "it needs reflections" : in->plain ? image : screen != NULL ? screen :
+	      in->no_rays != NULL ? in->no_rays :
+	      self->rays_tried && (self->surface_shader == NULL || self->trace_shader == NULL) ? rays_broken : NULL);
 	WANT (TEMPORAL_ANTIALIASING, Q (TEMPORAL_ANTIALIASING) != 0.0,
 	      in->still ? "a still averages its own samples" : in->plain ? image : geometry);
 
@@ -1638,8 +1642,14 @@ _lrg_realtime_rays_begin (LrgRealtime     *self,
                           LrgDepthPrepass *prepass,
                           LrgLightSet     *lights)
 {
-	if (!ON (RAY_TRACING) || self->priming || !ensure_rays (self, lights))
+	if (!ON (RAY_TRACING) || self->priming)
 		return NULL;
+	if (!ensure_rays (self, lights))
+	{
+		self->f.why[LRG_RENDER_FEATURE_RAY_TRACING] = self->surface_shader == NULL || self->trace_shader == NULL ? rays_broken :
+		                                              "the driver has no room for the images";
+		return NULL;
+	}
 	rlDrawRenderBatchActive ();
 	rlEnableFramebuffer (self->surface.fbo);
 	rlViewport (0, 0, self->surface.w, self->surface.h);
