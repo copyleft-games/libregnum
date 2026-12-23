@@ -22,6 +22,7 @@
 #include <glib/gstdio.h>
 
 #include "lrg-path-tracer-private.h"
+#include "lrg-path-tracer-look-private.h"
 #include "../scene/lrg-material3d.h"
 
 #ifdef __linux__
@@ -156,6 +157,7 @@ enum
 	SPROP_INVERSE_SQUARE,
 	SPROP_CAUSTICS,
 	SPROP_BACKFACE_CULLING,
+	SPROP_HDR_LIGHTING,
 	N_SPROPS
 };
 
@@ -193,6 +195,7 @@ settings_field (LrgPathTracerSettings *self,
 	case SPROP_INVERSE_SQUARE:         return &v->inverse_square;
 	case SPROP_CAUSTICS:               return &v->caustics;
 	case SPROP_BACKFACE_CULLING:       return &v->backface_culling;
+	case SPROP_HDR_LIGHTING:           return &v->hdr_lighting;
 	default:                           return NULL;
 	}
 }
@@ -477,6 +480,18 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 	setting_props[SPROP_BACKFACE_CULLING] =
 		g_param_spec_boolean ("backface-culling", NULL, "Single-sided surfaces", FALSE, SETTING_FLAGS);
 
+	/**
+	 * LrgPathTracerSettings:hdr-lighting:
+	 *
+	 * Whether directional lights shine brighter than white.  %FALSE cuts
+	 * their colour times intensity off at 1, as #LrgWorld3DRenderer does
+	 * without #LrgRenderQuality:hdr-lighting.
+	 *
+	 * Since: 0.34
+	 */
+	setting_props[SPROP_HDR_LIGHTING] =
+		g_param_spec_boolean ("hdr-lighting", NULL, "Suns brighter than white", TRUE, SETTING_FLAGS);
+
 	g_object_class_install_properties (object_class, N_SPROPS, setting_props);
 }
 
@@ -745,6 +760,11 @@ struct _LrgPathTracer
 	LrgHdrCanvas          *canvas[LRG_PATH_TRACER_OUTPUT_DEPTH + 1];
 	guint                  samples_done;
 	gdouble                render_time;
+
+	/* the renderer whose pictures these belong to */
+	LrgWorld3DRenderer *follows;     /* weak */
+	LrgTonemapOperator  tone;        /* of its last frame at the last capture */
+	gfloat              stops;
 };
 
 G_DEFINE_FINAL_TYPE (LrgPathTracer, lrg_path_tracer, G_TYPE_OBJECT)
@@ -853,6 +873,7 @@ lrg_path_tracer_finalize (GObject *object)
 	g_clear_pointer (&self->kept, g_hash_table_unref);
 	g_free (self->base_dir);
 	g_array_unref (self->instances);
+	g_clear_weak_pointer (&self->follows);
 	g_array_unref (self->lights);
 	g_hash_table_unref (self->images);
 	g_clear_object (&self->environment);
@@ -2579,6 +2600,7 @@ mat_init (PtMat *m)
 	m->translucency_color[0] = m->translucency_color[1] = m->translucency_color[2] = 1.0f;
 	m->clearcoat_roughness = LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS;
 	m->sheen_roughness = LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS;
+	m->turn[0] = 1.0f;
 }
 
 static void
@@ -2636,6 +2658,15 @@ mat_from_material (Freeze      *fr,
 	for (k = 0; k < 3; k++)
 		m->sheen[k] = to_linear (c[k]) * f;
 	m->sheen_roughness = lrg_material_get_sheen_roughness (src);
+	m->anisotropy = lrg_material_get_anisotropy (src);
+	f = lrg_material_get_anisotropy_rotation (src) * BAKE_PI / 180.0f;
+	m->turn[0] = cosf (f);
+	m->turn[1] = sinf (f);
+	m->subsurface = lrg_material_get_subsurface (src);
+	lrg_material_get_subsurface_color (src, c);
+	f = lrg_material_get_subsurface_radius (src);
+	for (k = 0; k < 3; k++)
+		m->reach[k] = to_linear (c[k]) * f;
 	m->unlit = lrg_material_get_shading_model (src) == LRG_SHADING_MODEL_UNLIT;
 	m->two_sided = lrg_material_get_cull_mode (src) == LRG_MATERIAL_CULL_NONE;
 	m->cull_front = lrg_material_get_cull_mode (src) == LRG_MATERIAL_CULL_FRONT;
@@ -2992,6 +3023,7 @@ scene_freeze (LrgPathTracer *self)
 	PtScene *s = g_new0 (PtScene, 1);
 	Freeze   fr;
 	guint    i;
+	guint    k;
 
 	s->v = self->settings->v;
 	/* a game that goes on needs cores of its own */
@@ -3031,6 +3063,8 @@ scene_freeze (LrgPathTracer *self)
 			a = (gdouble)l->radius * G_PI / 180.0;
 			l->sun_cos = (gfloat)cos (a);
 			l->sun_sin2 = (gfloat)(sin (a) * sin (a));
+			for (k = 0; k < 3 && !s->v.hdr_lighting; k++)
+				l->rad[k] = MIN (l->rad[k], 1.0f);
 		}
 		else if (l->radius < 0.0f)
 			l->radius = s->v.light_radius;
@@ -3870,6 +3904,71 @@ lrg_path_tracer_prepare_world (LrgPathTracer *self,
 	return_lens (self);
 }
 
+/* Takes over how the renderer looks right now, and with @through what it
+ * draws through when that is a shot. */
+static void
+catch_up (LrgPathTracer *self,
+          gboolean       through)
+{
+	LrgRenderQuality    *quality;
+	const LrgCameraShot *shot;
+	gboolean             hdr = FALSE;
+	gfloat               angle = 0.0f;
+
+	if (self->follows == NULL)
+		return;
+	quality = lrg_world3d_renderer_get_active_quality (self->follows);
+	self->tone = LRG_TONEMAP_OPERATOR_NONE;
+	if (quality != NULL)
+		g_object_get (quality, "hdr-lighting", &hdr, "sun-angle", &angle, "tone-map", &self->tone, NULL);
+	g_object_set (self->settings, "hdr-lighting", hdr, NULL);
+	if (angle > 0.0f)
+		g_object_set (self->settings, "sun-angle", 0.5f * angle, NULL);   /* from the middle to the rim */
+	self->stops = lrg_world3d_renderer_get_exposure (self->follows);
+	shot = lrg_world3d_renderer_get_camera_shot (self->follows);
+	if (shot != NULL && through)
+		_lrg_path_tracer_borrow_shot (self, shot);
+}
+
+void
+lrg_path_tracer_follow_renderer (LrgPathTracer      *self,
+                                 LrgWorld3DRenderer *renderer)
+{
+	g_return_if_fail (LRG_IS_PATH_TRACER (self));
+	g_return_if_fail (renderer == NULL || LRG_IS_WORLD3D_RENDERER (renderer));
+
+	g_set_weak_pointer (&self->follows, renderer);
+	if (renderer == NULL)
+	{
+		self->tone = LRG_TONEMAP_OPERATOR_NONE;
+		self->stops = 0.0f;
+	}
+	else if (!self->running)
+		catch_up (self, FALSE);
+}
+
+LrgWorld3DRenderer *
+lrg_path_tracer_get_followed_renderer (LrgPathTracer *self)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), NULL);
+
+	return self->follows;
+}
+
+GrlImage *
+lrg_path_tracer_develop (LrgPathTracer *self)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), NULL);
+
+	return lrg_path_tracer_to_image (self, self->tone, self->stops);
+}
+
+gfloat
+_lrg_path_tracer_get_stops (LrgPathTracer *self)
+{
+	return self->stops;
+}
+
 void
 lrg_path_tracer_capture_async (LrgPathTracer       *self,
                                LrgWorld3D          *world,
@@ -3893,6 +3992,7 @@ lrg_path_tracer_capture_async (LrgPathTracer       *self,
 		return_lens (self);
 		if (camera != NULL)
 			lrg_path_tracer_set_camera (self, camera, NULL);
+		catch_up (self, camera == NULL);
 		(void)lrg_path_tracer_add_world (self, world);
 	}
 	self->background = TRUE;

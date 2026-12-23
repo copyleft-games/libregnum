@@ -1320,8 +1320,8 @@ gfloat lrg_material_get_anisotropy (LrgMaterial *self);
  * Brushed metal, hair, satin: stretches the highlight along the direction
  * the texture coordinate u grows in (above 0) or across it (below 0).
  * Drawn in real time while layered shading is on
- * (lrg_light_set_set_shading(), #LrgRenderQuality); #LrgPathTracer does
- * not read it.
+ * (lrg_light_set_set_shading(), #LrgRenderQuality); #LrgPathTracer
+ * stretches it always.
  *
  * Since: 0.34
  */
@@ -1374,9 +1374,9 @@ gfloat lrg_material_get_subsurface (LrgMaterial *self);
  * and sunlight shines through parts thinner than a few times the
  * subsurface radius (the shadow map tells how thick the body is; without
  * sun shadows only the softening is drawn). Drawn in real time while
- * layered shading is on (lrg_light_set_set_shading(), #LrgRenderQuality);
- * #LrgPathTracer does not read it. For sheets without a thickness use
- * lrg_material_set_translucency().
+ * layered shading is on (lrg_light_set_set_shading(), #LrgRenderQuality).
+ * #LrgPathTracer follows the light through the body instead, which has to be
+ * closed. For sheets without a thickness use lrg_material_set_translucency().
  *
  * Since: 0.34
  */

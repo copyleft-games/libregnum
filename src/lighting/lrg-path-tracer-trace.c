@@ -1114,7 +1114,8 @@ smith_root (gfloat a2,
  * space), by the spherical cap method (Dupuy and Benyoub 2023). */
 static inline void
 sample_vndf (const gfloat *v,
-             gfloat        alpha,
+             gfloat        ax,
+             gfloat        ay,
              gfloat        u1,
              gfloat        u2,
              gfloat       *h)
@@ -1124,14 +1125,14 @@ sample_vndf (const gfloat *v,
 	gfloat z;
 	gfloat s;
 
-	w[0] = v[0] * alpha;
-	w[1] = v[1] * alpha;
+	w[0] = v[0] * ax;
+	w[1] = v[1] * ay;
 	w[2] = v[2];
 	normalize3 (w);
 	z = (1.0f - u2) * (1.0f + w[2]) - w[2];
 	s = sqrtf (CLAMP (1.0f - z * z, 0.0f, 1.0f));
-	h[0] = (s * cosf (phi) + w[0]) * alpha;
-	h[1] = (s * sinf (phi) + w[1]) * alpha;
+	h[0] = (s * cosf (phi) + w[0]) * ax;
+	h[1] = (s * sinf (phi) + w[1]) * ay;
 	h[2] = MAX (z + w[2], 1e-9f);
 	normalize3 (h);
 }
@@ -1202,7 +1203,7 @@ _lrg_pt_tables_init (void)
 					gfloat s;
 
 					/* GGX: the weight of a visible-normal sample is G2 / G1 */
-					sample_vndf (v, alpha, u1, u2, h);
+					sample_vndf (v, alpha, alpha, u1, u2, h);
 					vh = dot3 (v, h);
 					lz = 2.0f * vh * h[2] - v[2];
 					if (lz > 0.0f)
@@ -1269,7 +1270,13 @@ typedef struct
 	gfloat       coat;
 	gfloat       coat_alpha;
 	gfloat       coat_boost;
-	gfloat       pick[5];       /* chances: coat, sheen, specular, reflection, transmission */
+	gfloat       skin[3];       /* light that enters the body, before its colour */
+	gfloat       pick[6];       /* chances: coat, sheen, specular, reflection, transmission, body */
+	gboolean     brushed;       /* the highlight is stretched: */
+	gfloat       tx[3];         /* along this */
+	gfloat       ty[3];
+	gfloat       ax;
+	gfloat       ay;
 } Surf;
 
 /* Turns @n so that it does not face away from the viewer. */
@@ -1633,6 +1640,43 @@ surface_at (const PtScene *s,
 	face_viewer (f->nc, wo);
 	face_viewer (f->n, wo);
 
+	f->brushed = FALSE;
+	if (mat->anisotropy != 0.0f)
+	{
+		gfloat t[3] = { 0.0f, 0.0f, 0.0f };
+
+		/* the direction the texture coordinate u grows in, as the lit
+		 * shader has it */
+		if (mesh->uv != NULL)
+		{
+			const gfloat *t0 = mesh->uv + (gsize)ix[0] * 2u;
+			const gfloat *t1 = mesh->uv + (gsize)ix[1] * 2u;
+			const gfloat *t2 = mesh->uv + (gsize)ix[2] * 2u;
+			gfloat        b = t1[1] - t0[1];
+			gfloat        dd = t2[1] - t0[1];
+			gfloat        det = (t1[0] - t0[0]) * dd - b * (t2[0] - t0[0]);
+
+			for (k = 0; k < 3 && fabsf (det) > 1e-20f; k++)
+				t[k] = (e1[k] * dd - e2[k] * b) / det;
+			xform_vector (m, t, t);
+		}
+		big = dot3 (t, f->n);
+		for (k = 0; k < 3; k++)
+			t[k] -= big * f->n[k];
+		if (normalize3 (t) < 1e-12f)
+		{
+			const gfloat up[3] = { fabsf (f->n[1]) < 0.9f ? 0.0f : 1.0f, fabsf (f->n[1]) < 0.9f ? 1.0f : 0.0f, 0.0f };
+
+			cross3 (up, f->n, t);
+			normalize3 (t);
+		}
+		cross3 (f->n, t, f->ty);
+		for (k = 0; k < 3; k++)
+			f->tx[k] = t[k] * mat->turn[0] + f->ty[k] * mat->turn[1];
+		cross3 (f->n, f->tx, f->ty);
+		f->brushed = TRUE;
+	}
+
 	/* colours and maps */
 	surface_base (in, mat, hit->tri, hit->u, hit->v, f->base, &f->metallic, &f->roughness);
 	memcpy (f->emission, mat->emission, sizeof f->emission);
@@ -1656,19 +1700,25 @@ surface_layers (Surf         *f,
 {
 	const PtMat *mat = f->mat;
 	gfloat nv = dot3 (f->n, wo);
-	gfloat a = lut_read (lut_a, f->roughness, nv);
-	gfloat b = lut_read (lut_b, f->roughness, nv);
+	/* facets that lean one way hide each other like rougher ones */
+	gfloat rough = f->brushed ? MIN (f->roughness * powf (1.0f + mat->anisotropy * mat->anisotropy, 0.25f), 1.0f)
+	                          : f->roughness;
+	gfloat a = lut_read (lut_a, rough, nv);
+	gfloat b = lut_read (lut_b, rough, nv);
 	gfloat ess = MAX (a + b, 1e-3f);
 	gfloat d0 = (mat->ior - 1.0f) / (mat->ior + 1.0f);
 	gfloat top = 0.0f;
 	gfloat coat_albedo = 0.0f;
 	gfloat sheen_albedo = 0.0f;
 	gfloat dielectric;
+	gfloat tint[3];
 	gfloat sum;
 	gint   k;
 
 	d0 *= d0;
 	f->alpha = ggx_alpha (f->roughness);
+	f->ax = MAX (f->alpha * (1.0f + mat->anisotropy), 0.002f);
+	f->ay = MAX (f->alpha * (1.0f - mat->anisotropy), 0.002f);
 	f->under = 1.0f;
 
 	f->coat = mat->clearcoat;
@@ -1714,6 +1764,20 @@ surface_layers (Surf         *f,
 		       * (1.0f - MIN ((d0 * a + b) * dielectric, 1.0f));
 		f->refl[k] = matt * (1.0f - mat->translucency);
 		f->tran[k] = matt * mat->translucency * mat->translucency_color[k];
+		f->skin[k] = 0.0f;
+	}
+	f->pick[5] = 0.0f;
+	if (mat->subsurface > 0.0f && f->front)
+	{
+		/* a part of the matt light goes in instead */
+		for (k = 0; k < 3; k++)
+		{
+			f->skin[k] = (1.0f - f->metallic) * f->under * (1.0f - MIN ((d0 * a + b) * dielectric, 1.0f))
+			             * (1.0f - mat->translucency) * mat->subsurface;
+			f->refl[k] *= 1.0f - mat->subsurface;
+			tint[k] = f->skin[k] * f->base[k];
+		}
+		f->pick[5] = luminance (tint);
 	}
 
 	f->pick[0] = coat_albedo;
@@ -1721,8 +1785,8 @@ surface_layers (Surf         *f,
 	f->pick[2] = luminance (f->spec) * f->under;
 	f->pick[3] = luminance (f->refl);
 	f->pick[4] = luminance (f->tran);
-	sum = f->pick[0] + f->pick[1] + f->pick[2] + f->pick[3] + f->pick[4];
-	for (k = 0; k < 5; k++)
+	sum = f->pick[0] + f->pick[1] + f->pick[2] + f->pick[3] + f->pick[4] + f->pick[5];
+	for (k = 0; k < 6; k++)
 		f->pick[k] = sum > 1e-9f ? f->pick[k] / sum : (k == 2 ? 1.0f : 0.0f);
 }
 
@@ -1770,6 +1834,49 @@ ggx_lobe (const gfloat *n,
 	return d * nl / (2.0f * (nv * rl + nl * rv));
 }
 
+/* The same for a brushed surface, whose facets lean further one way. */
+static gfloat
+brushed_lobe (const Surf   *f,
+              const gfloat *wo,
+              const gfloat *wi,
+              gfloat       *pdf,
+              gfloat       *vh)
+{
+	gfloat nv = dot3 (f->n, wo);
+	gfloat nl = dot3 (f->n, wi);
+	gfloat h[3];
+	gfloat q[3];
+	gfloat d;
+	gfloat rv;
+	gfloat rl;
+
+	*pdf = 0.0f;
+	*vh = 1.0f;
+	if (nv <= 0.0f || nl <= 0.0f)
+		return 0.0f;
+	h[0] = wo[0] + wi[0];
+	h[1] = wo[1] + wi[1];
+	h[2] = wo[2] + wi[2];
+	if (normalize3 (h) < 1e-9f)
+		return 0.0f;
+	*vh = CLAMP (dot3 (wo, h), 0.0f, 1.0f);
+	q[0] = dot3 (h, f->tx) / f->ax;
+	q[1] = dot3 (h, f->ty) / f->ay;
+	q[2] = dot3 (h, f->n);
+	d = dot3 (q, q);
+	d = 1.0f / (PT_PI * f->ax * f->ay * d * d);
+	q[0] = dot3 (wo, f->tx) * f->ax;
+	q[1] = dot3 (wo, f->ty) * f->ay;
+	q[2] = nv;
+	rv = sqrtf (dot3 (q, q));
+	q[0] = dot3 (wi, f->tx) * f->ax;
+	q[1] = dot3 (wi, f->ty) * f->ay;
+	q[2] = nl;
+	rl = sqrtf (dot3 (q, q));
+	*pdf = d / (2.0f * (nv + rv));
+	return d * nl / (2.0f * (nv * rl + nl * rv));
+}
+
 /*
  * Reflection of light from @wi towards @wo times the cosine, and the
  * density of surface_sample() choosing @wi.
@@ -1802,7 +1909,7 @@ surface_eval (const Surf   *f,
 		return 0.0f;
 	if (nl > 0.0f)
 	{
-		g = ggx_lobe (f->n, f->alpha, wo, wi, &p, &vh);
+		g = f->brushed ? brushed_lobe (f, wo, wi, &p, &vh) : ggx_lobe (f->n, f->alpha, wo, wi, &p, &vh);
 		pdf += f->pick[2] * p + (f->pick[1] + f->pick[3]) * nl * PT_INV_PI;
 		if (g > 0.0f)
 		{
@@ -1836,7 +1943,38 @@ surface_eval (const Surf   *f,
 	return pdf;
 }
 
-/* A direction in proportion to the visible GGX reflection around @n. */
+/* A direction in proportion to the visible reflection of facets around @n
+ * that lean @ax along @t and @ay along @b. */
+static void
+sample_facets (const gfloat *n,
+               const gfloat *t,
+               const gfloat *b,
+               gfloat        ax,
+               gfloat        ay,
+               const gfloat *wo,
+               gfloat        u1,
+               gfloat        u2,
+               gfloat       *wi)
+{
+	gfloat v[3];
+	gfloat h[3];
+	gfloat hw[3];
+	gfloat c;
+	gint   k;
+
+	v[0] = dot3 (wo, t);
+	v[1] = dot3 (wo, b);
+	v[2] = MAX (dot3 (wo, n), 1e-4f);
+	sample_vndf (v, ax, ay, u1, u2, h);
+	for (k = 0; k < 3; k++)
+		hw[k] = t[k] * h[0] + b[k] * h[1] + n[k] * h[2];
+	c = 2.0f * dot3 (wo, hw);
+	for (k = 0; k < 3; k++)
+		wi[k] = c * hw[k] - wo[k];
+	normalize3 (wi);
+}
+
+/* The same for facets that lean every way alike. */
 static void
 sample_ggx (const gfloat *n,
             gfloat        alpha,
@@ -1847,23 +1985,9 @@ sample_ggx (const gfloat *n,
 {
 	gfloat t[3];
 	gfloat b[3];
-	gfloat v[3];
-	gfloat h[3];
-	gfloat hw[3];
-	gfloat c;
-	gint   k;
 
 	onb (n, t, b);
-	v[0] = dot3 (wo, t);
-	v[1] = dot3 (wo, b);
-	v[2] = MAX (dot3 (wo, n), 1e-4f);
-	sample_vndf (v, alpha, u1, u2, h);
-	for (k = 0; k < 3; k++)
-		hw[k] = t[k] * h[0] + b[k] * h[1] + n[k] * h[2];
-	c = 2.0f * dot3 (wo, hw);
-	for (k = 0; k < 3; k++)
-		wi[k] = c * hw[k] - wo[k];
-	normalize3 (wi);
+	sample_facets (n, t, b, alpha, alpha, wo, u1, u2, wi);
 }
 
 /* Picks a direction to follow; FALSE when the light is lost. */
@@ -1882,7 +2006,12 @@ surface_sample (const Surf   *f,
 	if (u3 < f->pick[0])
 		sample_ggx (f->nc, f->coat_alpha, wo, u1, u2, wi);
 	else if ((u3 -= f->pick[0]) < f->pick[2])
-		sample_ggx (f->n, f->alpha, wo, u1, u2, wi);
+	{
+		if (f->brushed)
+			sample_facets (f->n, f->tx, f->ty, f->ax, f->ay, wo, u1, u2, wi);
+		else
+			sample_ggx (f->n, f->alpha, wo, u1, u2, wi);
+	}
 	else if ((u3 -= f->pick[2]) < f->pick[4])
 	{
 		gfloat back[3];
@@ -2015,7 +2144,7 @@ _lrg_pt_glass_table (gfloat ior)
 						gfloat z[2];
 						gint   k;
 
-						sample_vndf (v, alpha, ((gfloat)a + 0.5f) / 12.0f, ((gfloat)b + 0.5f) / 12.0f, h);
+						sample_vndf (v, alpha, alpha, ((gfloat)a + 0.5f) / 12.0f, ((gfloat)b + 0.5f) / 12.0f, h);
 						vh = CLAMP (dot3 (v, h), 0.0f, 1.0f);
 						f = fresnel_dielectric (vh, eta, &ct);
 						/* heights of the reflected and of the bent ray */
@@ -3005,7 +3134,7 @@ path_cross_rough (Path          *p,
 	v[0] = dot3 (wo, t);
 	v[1] = dot3 (wo, b);
 	v[2] = MAX (dot3 (wo, f->n), 1e-4f);
-	sample_vndf (v, f->alpha, u1, u2, h);
+	sample_vndf (v, f->alpha, f->alpha, u1, u2, h);
 	for (k = 0; k < 3; k++)
 		hw[k] = t[k] * h[0] + b[k] * h[1] + f->n[k] * h[2];
 	vh = CLAMP (dot3 (wo, hw), 0.0f, 1.0f);
@@ -3045,6 +3174,149 @@ path_mark_rough (Path       *p,
 	p->mirrored = FALSE;
 	p->layer_bit = f->layer_bit;
 	memcpy (p->at, f->p, sizeof p->at);
+}
+
+/* The nearest surface of one instance, whichever way it faces. */
+static gboolean
+intersect_one (const PtScene *s,
+               guint          id,
+               const PtRay   *ray,
+               gfloat         t_max,
+               PtHit         *hit)
+{
+	const PtInst *in = &s->insts[id];
+	const gfloat *m;
+	const gfloat *inv;
+	gfloat        ma[16];
+	gfloat        mb[16];
+	gfloat        o[3];
+	gfloat        d[3];
+	LrgBakeHit    h;
+
+	inst_transform (in, ray->time, ma, mb, &m, &inv);
+	xform_point (inv, ray->o, o);
+	xform_vector (inv, ray->d, d);
+	if (!mesh_trace (in->mesh, ray->time, o, d, t_max, FALSE, NULL, NULL, &h))
+		return FALSE;
+	hit->t = h.t;
+	hit->inst = id;
+	hit->tri = h.triangle;
+	hit->u = h.u;
+	hit->v = h.v;
+	hit->backface = h.backface;
+	return TRUE;
+}
+
+/*
+ * Light that went into a body wanders about in it until it comes out, a
+ * little away from where it entered: skin, wax, marble, milk.  @f is where
+ * it goes in, and becomes a matt point where it comes out.  The free way of
+ * each colour follows from how far it gets, and what every scattering keeps
+ * from the colour the whole body is to have (Chiang et al. 2016).  A sheet
+ * has no inside: light comes out where it went in.  FALSE: it got lost.
+ */
+static gboolean
+path_through_body (Path  *p,
+                   guint  id,
+                   Surf  *f)
+{
+	const PtScene *s = p->s;
+	gfloat         keep[3];
+	gfloat         sigma[3];
+	gfloat         w[3] = { 1.0f, 1.0f, 1.0f };
+	gfloat         back[3];
+	PtRay          ray = p->ray;
+	PtHit          hit;
+	gfloat         u1;
+	gfloat         u2;
+	guint          step;
+	gint           k;
+
+	for (k = 0; k < 3; k++)
+	{
+		gfloat c = CLAMP (f->base[k], 0.0f, 0.999f);
+
+		keep[k] = 1.0f - expf (-5.09406f * c + 2.61188f * c * c - 4.31805f * c * c * c);
+		sigma[k] = 1.0f / (MAX (f->mat->reach[k], 1e-5f) * (1.9f - c + 3.5f * (c - 0.8f) * (c - 0.8f)));
+		back[k] = -f->ng[k];
+		ray.o[k] = f->p[k] - f->ng[k] * f->eps;
+	}
+	sample2 (&p->smp, &u1, &u2);
+	cosine_dir (back, u1, u2, ray.d);
+	if (!intersect_one (s, id, &ray, PT_FAR, &hit))
+	{
+		for (k = 0; k < 3; k++)
+			w[k] = f->base[k];
+	}
+	else
+	{
+		for (step = 0;; step++)
+		{
+			gfloat sum = w[0] + w[1] + w[2];
+			gfloat u = sample1 (&p->smp) * sum;
+			gfloat pdf = 0.0f;
+			gfloat t;
+			gfloat z;
+			gfloat r;
+			gint   c = u < w[0] ? 0 : u < w[0] + w[1] ? 1 : 2;
+
+			if (!(sum > 0.0f) || step >= 1024u)
+				return FALSE;
+			t = -logf (MAX (1.0f - sample1 (&p->smp), 1e-12f)) / sigma[c];
+			if (intersect_one (s, id, &ray, t, &hit))
+			{
+				for (k = 0; k < 3; k++)
+					pdf += w[k] / sum * expf (-sigma[k] * hit.t);
+				for (k = 0; k < 3 && pdf > 0.0f; k++)
+					w[k] *= expf (-sigma[k] * hit.t) / pdf;
+				if (!(pdf > 0.0f))
+					return FALSE;
+				surface_at (s, &ray, &hit, f);
+				break;
+			}
+			for (k = 0; k < 3; k++)
+				pdf += w[k] / sum * sigma[k] * expf (-sigma[k] * t);
+			if (!(pdf > 0.0f))
+				return FALSE;
+			for (k = 0; k < 3; k++)
+			{
+				w[k] *= keep[k] * sigma[k] * expf (-sigma[k] * t) / pdf;
+				ray.o[k] += ray.d[k] * t;
+			}
+			sum = MAX (w[0], MAX (w[1], w[2]));
+			if (step > 16u && sum < 0.5f)
+			{
+				if (sample1 (&p->smp) >= sum)
+					return FALSE;
+				for (k = 0; k < 3; k++)
+					w[k] /= sum;
+			}
+			sample2 (&p->smp, &u1, &u2);
+			z = 1.0f - 2.0f * u1;
+			r = sqrtf (MAX (1.0f - z * z, 0.0f));
+			ray.d[0] = r * cosf (2.0f * PT_PI * u2);
+			ray.d[1] = z;
+			ray.d[2] = r * sinf (2.0f * PT_PI * u2);
+		}
+		/* surface_at() took the inside for the viewer's side */
+		for (k = 0; k < 3; k++)
+		{
+			f->ng[k] = -f->ng[k];
+			f->nc[k] = f->n[k] = -f->nc[k];
+		}
+		memcpy (f->lift, f->p, sizeof f->lift);
+	}
+	for (k = 0; k < 3; k++)
+	{
+		p->thr[k] *= w[k];
+		f->refl[k] = 1.0f;
+		f->tran[k] = f->skin[k] = f->sheen[k] = f->spec[k] = f->spec0[k] = f->spec1[k] = 0.0f;
+	}
+	memset (f->pick, 0, sizeof f->pick);
+	f->pick[3] = 1.0f;
+	f->coat = 0.0f;
+	f->brushed = FALSE;
+	return TRUE;
 }
 
 /* --- air ------------------------------------------------------------------ */
@@ -3477,7 +3749,8 @@ path_trace (Path  *p,
 				{ 0.5f, 0.5f, 0.5f }, 1.0f, PT_ALPHA_NONE, 0.5f, 0.0f, 1.0f, 1.0f, { 0.0f, 0.0f, 0.0f },
 				1.0f, 0.0f, FALSE, { 0.0f, 0.0f, 0.0f }, 0.0f, { 1.0f, 1.0f, 1.0f }, 0.0f, 0.0f,
 				{ 0.0f, 0.0f, 0.0f }, 0.5f, FALSE, TRUE, FALSE, NULL, PT_SPRITE_NONE, FALSE, { 0.0f, 0.0f, 0.0f },
-				{ 0.0f, 0.0f, 0.0f }, { FALSE, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0.0f, { 0.0f, 0.0f, 0.0f } }, { NULL }
+				{ 0.0f, 0.0f, 0.0f }, { FALSE, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0.0f, { 0.0f, 0.0f, 0.0f } }, { NULL },
+				0.0f, { 1.0f, 0.0f }, 0.0f, { 0.0f, 0.0f, 0.0f }
 			};
 
 			memset (&f, 0, sizeof f);
@@ -3587,7 +3860,8 @@ path_trace (Path  *p,
 			 * detail to keep */
 			for (k = 0; k < 3; k++)
 				aux->albedo[k] = MIN (veil[k] + tint_seen[k] * (sc.glass ? sc.tint[k]
-				                      : CLAMP (f.spec[k] * f.under + f.refl[k] + f.tran[k], 0.0f, 1.0f)), 1.0f);
+				                      : CLAMP (f.spec[k] * f.under + f.refl[k] + f.tran[k] + f.skin[k] * f.base[k],
+				                               0.0f, 1.0f)), 1.0f);
 			memcpy (aux->normal, f.n, sizeof f.n);
 			aux->typical = !p->unlikely;
 			seen = TRUE;
@@ -3613,6 +3887,16 @@ path_trace (Path  *p,
 			gfloat u2;
 			gfloat u3 = sample1 (&p->smp);
 
+			if (f.pick[5] > 0.0f && u3 >= 1.0f - f.pick[5])
+			{
+				for (k = 0; k < 3; k++)
+					p->thr[k] *= f.skin[k] / f.pick[5];
+				if (!path_through_body (p, hit.inst, &f))
+					break;
+				memcpy (wo, f.n, sizeof wo);
+				path_direct (p, &sc, wo);
+				u3 = 0.5f;
+			}
 			sample2 (&p->smp, &u1, &u2);
 			if (!surface_sample (&f, wo, u1, u2, u3, wi, val, &p->pdf))
 				break;

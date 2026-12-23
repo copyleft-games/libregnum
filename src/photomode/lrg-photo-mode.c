@@ -15,6 +15,7 @@
 #include <glib/gstdio.h>
 
 #include "lrg-photo-mode.h"
+#include "../lighting/lrg-path-tracer-look-private.h"
 #include "../lrg-log.h"
 
 struct _LrgPhotoMode
@@ -1739,7 +1740,7 @@ on_traced (GObject      *source,
         g_task_return_error (task, error);
         return;
     }
-    image = lrg_path_tracer_to_image (tracer, p->tonemap, 0.0f);
+    image = lrg_path_tracer_to_image (tracer, p->tonemap, _lrg_path_tracer_get_stops (tracer));
     if (image == NULL)
     {
         g_task_return_new_error (task, LRG_PHOTO_MODE_ERROR, LRG_PHOTO_MODE_ERROR_CAPTURE, "The picture is empty");

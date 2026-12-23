@@ -359,25 +359,32 @@ typedef struct
 	gfloat       transmission;
 	gboolean     thin;
 	gdouble      low;
+	gfloat       anisotropy;
+	gfloat       subsurface;
 } Furnace;
 
 static const Furnace furnaces[] = {
-	{ "matt", 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.99 },
-	{ "plastic", 0.0f, 0.3f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.99 },
-	{ "polished", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.99 },
-	{ "metal-smooth", 1.0f, 0.05f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.99 },
-	{ "metal-half", 1.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.985 },
-	{ "metal-rough", 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.975 },
-	{ "half-metal", 0.5f, 0.6f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.985 },
-	{ "coated", 0.0f, 0.6f, 1.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.99 },
-	{ "coated-metal", 1.0f, 0.4f, 1.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.985 },
-	{ "velvet", 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, FALSE, 0.985 },
-	{ "leaf", 0.0f, 0.5f, 0.0f, 0.0f, 0.5f, 0.0f, FALSE, 0.985 },
-	{ "glass", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, FALSE, 0.99 },
-	{ "glass-mixed", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, FALSE, 0.985 },
-	{ "bubble", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, TRUE, 0.99 },
-	{ "frosted", 0.0f, 0.4f, 0.0f, 0.0f, 0.0f, 1.0f, FALSE, 0.97 },
-	{ "frosted-rough", 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, FALSE, 0.95 }
+	{ "matt", 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.99, 0.0f, 0.0f },
+	{ "plastic", 0.0f, 0.3f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.99, 0.0f, 0.0f },
+	{ "polished", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.99, 0.0f, 0.0f },
+	{ "metal-smooth", 1.0f, 0.05f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.99, 0.0f, 0.0f },
+	{ "metal-half", 1.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.985, 0.0f, 0.0f },
+	{ "metal-rough", 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.975, 0.0f, 0.0f },
+	{ "half-metal", 0.5f, 0.6f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.985, 0.0f, 0.0f },
+	{ "coated", 0.0f, 0.6f, 1.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.99, 0.0f, 0.0f },
+	{ "coated-metal", 1.0f, 0.4f, 1.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.985, 0.0f, 0.0f },
+	{ "velvet", 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, FALSE, 0.985, 0.0f, 0.0f },
+	{ "leaf", 0.0f, 0.5f, 0.0f, 0.0f, 0.5f, 0.0f, FALSE, 0.985, 0.0f, 0.0f },
+	{ "glass", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, FALSE, 0.99, 0.0f, 0.0f },
+	{ "glass-mixed", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, FALSE, 0.985, 0.0f, 0.0f },
+	{ "bubble", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, TRUE, 0.99, 0.0f, 0.0f },
+	{ "frosted", 0.0f, 0.4f, 0.0f, 0.0f, 0.0f, 1.0f, FALSE, 0.97, 0.0f, 0.0f },
+	{ "frosted-rough", 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, FALSE, 0.95, 0.0f, 0.0f },
+	{ "hardly-brushed", 1.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.985, 0.0005f, 0.0f },
+	{ "brushed", 1.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.975, 0.8f, 0.0f },
+	{ "brushed-across", 1.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.975, -0.8f, 0.0f },
+	{ "skin", 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.96, 0.0f, 1.0f },
+	{ "half-skin", 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE, 0.97, 0.0f, 0.5f }
 };
 
 static void
@@ -397,6 +404,9 @@ test_furnace (gconstpointer data)
 	lrg_material_set_translucency (mat, f->translucency);
 	lrg_material_set_transmission (mat, f->transmission);
 	lrg_material_set_thin_walled (mat, f->thin);
+	lrg_material_set_anisotropy (mat, f->anisotropy);
+	lrg_material_set_subsurface (mat, f->subsurface);
+	lrg_material_set_subsurface_color (mat, 1.0f, 1.0f, 1.0f);
 
 	g_object_set (lrg_path_tracer_get_settings (pt), "caustics", TRUE, "max-bounces", 1000u, NULL);
 	lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, sphere), G_OBJECT (mat), NULL, NULL);
@@ -827,6 +837,126 @@ test_translucency (void)
 		assert_near (m[0], i == 0 ? 0.3 : 0.7, 0.01);
 		assert_near (m[1], i == 0 ? 0.15 : 0.7, 0.01);
 		assert_near (m[2], i == 0 ? 0.0 : 0.7, 0.01);
+	}
+}
+
+/* Skin: the whole body has its base colour, light shines through what is
+ * thin in the colour that gets furthest, and a sheet has no inside. */
+static void
+test_subsurface (void)
+{
+	g_autoptr(LrgMeshData) sphere = new_sphere (1.0f, 48, 96);
+	g_autoptr(LrgMeshData) box = new_box ();
+	g_autoptr(LrgMeshData) sheet = new_plane (20.0f, 20.0f);
+	gdouble                m[4];
+	guint                  i;
+
+	/* 1. in an even sky a ball much larger than the scattering */
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (24, 256);
+		g_autoptr(LrgMaterial)   mat = lrg_material_new ();
+
+		lrg_material_set_ior (mat, 1.0f);
+		lrg_material_set_roughness (mat, 1.0f);
+		lrg_material_set_base_color (mat, powf (0.8f, 1.0f / 2.2f), powf (0.5f, 1.0f / 2.2f), powf (0.2f, 1.0f / 2.2f), 1.0f);
+		lrg_material_set_subsurface (mat, 1.0f);
+		lrg_material_set_subsurface_color (mat, 1.0f, 1.0f, 1.0f);
+		lrg_material_set_subsurface_radius (mat, 0.02f);
+		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, sphere), G_OBJECT (mat), NULL, NULL);
+		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
+		set_ortho (pt, 0.0f, 0.0f, 5.0f, 1.38f);
+		if (memory_only (pt))
+			return;
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+		g_test_message ("body colour: %.3f %.3f %.3f", m[0], m[1], m[2]);
+		assert_near (m[0], 0.8, 0.05);
+		assert_near (m[1], 0.5, 0.05);
+		assert_near (m[2], 0.2, 0.03);
+	}
+	/* 2. a slab lit from behind: thin and thick */
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (8, 1024);
+		g_autoptr(LrgMaterial)   wax = lrg_material_new ();
+		LrgLight3DDesc           d;
+		gfloat                   shape[16];
+
+		lrg_material_set_base_color (wax, 0.9f, 0.9f, 0.9f, 1.0f);
+		lrg_material_set_subsurface (wax, 1.0f);
+		lrg_material_set_subsurface_radius (wax, 0.2f);
+		lrg_math3d_identity (shape);
+		shape[0] = shape[10] = 4.0f;
+		shape[5] = i == 0 ? 0.05f : 3.0f;   /* half a radius, and thirty */
+		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, box), G_OBJECT (wax), shape, NULL);
+		lrg_light3d_desc_init (&d);
+		d.kind = LRG_LIGHT3D_DIRECTIONAL;
+		d.color[0] = d.color[1] = d.color[2] = 1.0f;
+		d.intensity = 1.0f;
+		d.direction[0] = d.direction[2] = 0.0f;
+		d.direction[1] = 1.0f;
+		lrg_path_tracer_add_light (pt, &d, 0.0f);
+		set_ortho (pt, 0.0f, 5.0f, 0.0f, 1.0f);
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+		g_test_message ("%s slab from behind: %.4f %.4f %.4f", i == 0 ? "thin" : "thick", m[0], m[1], m[2]);
+		if (i == 0)
+		{
+			g_assert_cmpfloat (m[0], >, 0.2);
+			g_assert_cmpfloat (m[0], >, m[2] * 1.5);
+		}
+		else
+			g_assert_cmpfloat (m[0], <, 0.02);
+	}
+	/* 3. a sheet: as without */
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (8, 256);
+		g_autoptr(LrgMaterial)   mat = lrg_material_new ();
+
+		lrg_material_set_ior (mat, 1.0f);
+		lrg_material_set_roughness (mat, 1.0f);
+		lrg_material_set_base_color (mat, powf (0.5f, 1.0f / 2.2f), 0.0f, 0.0f, 1.0f);
+		lrg_material_set_subsurface (mat, 1.0f);
+		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, sheet), G_OBJECT (mat), NULL, NULL);
+		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
+		set_ortho (pt, 0.0f, 5.0f, 0.0f, 1.0f);
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+		assert_near (m[0], 0.5, 0.02);
+	}
+}
+
+/* Suns above white are cut off like in a renderer without HDR light. */
+static void
+test_hdr_switch (void)
+{
+	guint i;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (4, 16);
+		g_autoptr(LrgMeshData)   floor = new_plane (20.0f, 20.0f);
+		g_autoptr(LrgMaterial)   mat = lrg_material_new ();
+		LrgLight3DDesc           d;
+		gdouble                  m[4];
+
+		lrg_material_set_ior (mat, 1.0f);
+		lrg_material_set_roughness (mat, 1.0f);
+		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, floor), G_OBJECT (mat), NULL, NULL);
+		lrg_light3d_desc_init (&d);
+		d.kind = LRG_LIGHT3D_DIRECTIONAL;
+		d.color[0] = d.color[1] = 1.0f;
+		d.color[2] = 0.5f;
+		d.intensity = 1.5f;
+		d.direction[0] = d.direction[2] = 0.0f;
+		d.direction[1] = -1.0f;
+		lrg_path_tracer_add_light (pt, &d, 0.0f);
+		set_ortho (pt, 0.0f, 5.0f, 0.0f, 1.0f);
+		g_object_set (lrg_path_tracer_get_settings (pt), "hdr-lighting", i == 0, NULL);
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_RAW, m);
+		assert_near (m[0], i == 0 ? lin (1.5f) : 1.0, 0.01);
+		assert_near (m[2], lin (0.75f), 0.01);
 	}
 }
 
@@ -2563,6 +2693,8 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/settings", test_settings);
 	g_test_add_func ("/path-tracer/bad-input", test_bad_input);
 	g_test_add_func ("/path-tracer/material-params", test_material_params);
+	g_test_add_func ("/path-tracer/subsurface", test_subsurface);
+	g_test_add_func ("/path-tracer/hdr-switch", test_hdr_switch);
 	for (i = 0; i < G_N_ELEMENTS (furnaces); i++)
 	{
 		g_autofree gchar *path = g_strdup_printf ("/path-tracer/furnace/%s", furnaces[i].name);

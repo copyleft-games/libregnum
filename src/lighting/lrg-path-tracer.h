@@ -983,6 +983,54 @@ GrlImage * lrg_path_tracer_to_image (LrgPathTracer      *self,
                                      gfloat              exposure);
 
 /**
+ * lrg_path_tracer_follow_renderer:
+ * @self: an #LrgPathTracer
+ * @renderer: (nullable) (transfer none): what the game draws with, or %NULL
+ *
+ * Makes the pictures of lrg_path_tracer_capture_async() belong to the ones
+ * on the screen.  Every capture takes over, from the quality the last frame
+ * of @renderer had, #LrgPathTracerSettings:hdr-lighting and (from the
+ * apparent size of the sun) #LrgPathTracerSettings:sun-angle, notes tone map
+ * and exposure, automatic part included, for lrg_path_tracer_develop(), and
+ * looks through the shot of lrg_world3d_renderer_set_camera_shot() when it
+ * is given no camera.  A renderer without a quality has no tone map and cuts
+ * suns off at white.  The renderer's own post chain, glow and sharpening are
+ * not taken over.  @renderer is not kept alive.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_follow_renderer (LrgPathTracer      *self,
+                                      LrgWorld3DRenderer *renderer);
+
+/**
+ * lrg_path_tracer_get_followed_renderer:
+ * @self: an #LrgPathTracer
+ *
+ * Returns: (transfer none) (nullable): the renderer of
+ *   lrg_path_tracer_follow_renderer(), while it exists
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgWorld3DRenderer * lrg_path_tracer_get_followed_renderer (LrgPathTracer *self);
+
+/**
+ * lrg_path_tracer_develop:
+ * @self: an #LrgPathTracer
+ *
+ * lrg_path_tracer_to_image() with the tone map and the exposure the
+ * followed renderer had at the capture; without one with neither.
+ *
+ * Returns: (transfer full) (nullable): an RGBA image, or %NULL before a
+ *   render
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+GrlImage * lrg_path_tracer_develop (LrgPathTracer *self);
+
+/**
  * lrg_path_tracer_get_samples:
  * @self: an #LrgPathTracer
  *

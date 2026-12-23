@@ -1673,14 +1673,14 @@ test_gpu_skinned (void)
 static void
 test_gpu_layers (void)
 {
-	static const gchar *const names[] = { "coat", "sheen", "glass-like", "plain" };
+	static const gchar *const names[] = { "coat", "sheen", "glass-like", "plain", "brushed", "brushed-across" };
 	guint                     i;
 
 	NEED_GPU ();
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 6; i++)
 	{
 		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
-		g_autoptr(LrgMaterial)        m = paint (0.35f, 0.08f, 0.06f, 0.0f, 0.7f);
+		g_autoptr(LrgMaterial)        m = paint (0.35f, 0.08f, 0.06f, i > 3 ? 1.0f : 0.0f, i > 3 ? 0.6f : 0.7f);
 		g_autoptr(LrgWorld3DRenderer) r = renderer_with ("{hdr_lighting: true, layered_materials: true, shadows: false}");
 		g_autoptr(LrgWorld3DRenderer) off = renderer_with ("{hdr_lighting: true, shadows: false}");
 		g_autoptr(LrgPathTracer)      pt = lrg_path_tracer_new ();
@@ -1705,6 +1705,8 @@ test_gpu_layers (void)
 		}
 		else if (i == 2)
 			lrg_material_set_ior (m, 2.4f);
+		else if (i > 3)
+			lrg_material_set_anisotropy (m, i == 4 ? 0.8f : -0.8f);
 		add_shape (world, LRG_PRIMITIVE_UV_SPHERE, 0.0f, 0.6f, 0.0f, 2.4f, 2.4f, 2.4f, m);
 		add_sun (world, -0.5f, -0.7f, -0.6f, 0.9f);
 		front_view (&view);
@@ -1738,9 +1740,13 @@ test_gpu_layers (void)
 		traced /= (gfloat) (W * H);
 		g_test_message ("%s: real time %.5f (without layers %.5f), path traced %.5f", names[i], (gdouble) real,
 		                (gdouble) plain, (gdouble) traced);
-		g_assert_cmpfloat_with_epsilon (real / traced, 1.0f, 0.12f);
+		/* the shader loses the light that the facets of rough metal pass on
+		 * to each other: 18 % here without any brushing */
+		g_assert_cmpfloat_with_epsilon (real / traced, 1.0f, i > 3 ? 0.26f : 0.12f);
 		if (i < 3)
 			g_assert_cmpfloat (fabsf (real - plain), >, plain * 0.05f);
+		else if (i > 3)
+			g_assert_cmpfloat (difference (&a, &b, NULL), >, 1.0f);
 		else
 			g_assert_cmpfloat_with_epsilon (real / plain, 1.0f, 0.001f);
 	}

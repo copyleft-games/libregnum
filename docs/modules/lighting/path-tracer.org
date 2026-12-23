@@ -109,7 +109,18 @@ Set another camera /before/ adding the world: sprites turn to it. Hidden and ina
 :END:
 The same world, camera and environment give the same brightness: on plain lit ground the two agree within 4 % (=/path-tracer-world/gpu/brightness=; the path tracer is 2 to 4 % brighter). Use =LRG_TONEMAP_OPERATOR_NONE= to compare with a renderer that has no post chain.
 
-The rule both follow: a white matt surface that faces a light shows the /display/ value colour x intensity, whose linear light is that to the power of 2.2. The path tracer applies it without an upper limit, so a sun of intensity 1.5 gives 2.44 times the light of one of 1. The real-time light set stores the sun in 8 bits and cuts it at 1: up to there the pictures match, above it the path traced one is brighter.
+The rule both follow: a white matt surface that faces a light shows the /display/ value colour x intensity, whose linear light is that to the power of 2.2. The path tracer applies it without an upper limit, so a sun of intensity 1.5 gives 2.44 times the light of one of 1. The real-time light set stores the sun in 8 bits and cuts it at 1: up to there the pictures match, above it the path traced one is brighter, unless the renderer has a [[file:../world3d/render-quality.org][quality]] with =hdr-lighting=, or the tracer's =hdr-lighting= is off.
+
+=lrg_path_tracer_follow_renderer()= settles this for a game: every capture takes over the renderer's =hdr-lighting=, the size of its sun and the shot of a running cutscene, and =lrg_path_tracer_develop()= makes the image with its tone map and the exposure it had at that moment, the automatic part included.
+
+#+begin_src C
+lrg_path_tracer_follow_renderer (tracer, renderer);           /* once */
+lrg_path_tracer_capture_async (tracer, world, NULL, NULL, on_picture, game);
+/* in on_picture, after capture_finish () */
+image = lrg_path_tracer_develop (tracer);
+#+end_src
+
+Reading the exposure waits for the graphics card once per capture. Bloom, sharpening and the effects of a post stack are not taken over.
 
 What differs on purpose: light bounces, everything casts shadows (foliage too, which has none in real time), shadows are soft, water refracts and reflects what is there.
 
@@ -128,6 +139,8 @@ What differs on purpose: light bounces, everything casts shadows (foliage too, w
 | =attenuation_color=, =attenuation_distance= | absorption inside glass |
 | =clearcoat=, =clearcoat_roughness= | varnish over the surface, following the mesh normal |
 | =sheen=, =sheen_color=, =sheen_roughness= | the light rim of cloth and down |
+| =anisotropy=, =anisotropy_rotation= | brushed metal: the highlight is stretched along the direction the texture's u grows in |
+| =subsurface=, =subsurface_color=, =subsurface_radius= | skin, wax, marble: that share of the matt light enters, wanders about and comes out elsewhere. The radius is the way red, green and blue get when the colour is 1. The mesh must be closed; on a sheet the light comes out where it went in |
 
 Images made in code go in with =lrg_path_tracer_set_material_image()=; texture references are loaded from files, also without a window. A texture that exists only on the GPU is read back when the window that owns it is open.
 
@@ -303,6 +316,7 @@ Properties of =LrgPathTracerSettings=:
 | =inverse-square= | false | physical falloff |
 | =caustics= | false | |
 | =backface-culling= | false | |
+| =hdr-lighting= | true | false cuts suns off at white, as the renderer does without a quality |
 
 ** API reference
 :PROPERTIES:
@@ -385,6 +399,10 @@ gboolean       lrg_path_tracer_capture_finish  (LrgPathTracer *self, GAsyncResul
 gdouble        lrg_path_tracer_get_snapshot_time (LrgPathTracer *self);
 LrgHdrCanvas * lrg_path_tracer_get_canvas      (LrgPathTracer *self, LrgPathTracerOutput output);
 GrlImage *     lrg_path_tracer_to_image        (LrgPathTracer *self, LrgTonemapOperator op, gfloat exposure);
+/* pictures that belong to a renderer's */
+void                 lrg_path_tracer_follow_renderer       (LrgPathTracer *self, LrgWorld3DRenderer *renderer);
+LrgWorld3DRenderer * lrg_path_tracer_get_followed_renderer (LrgPathTracer *self);
+GrlImage *           lrg_path_tracer_develop               (LrgPathTracer *self);
 guint          lrg_path_tracer_get_samples     (LrgPathTracer *self);
 gdouble        lrg_path_tracer_get_render_time (LrgPathTracer *self);
 

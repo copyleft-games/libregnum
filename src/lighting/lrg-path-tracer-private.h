@@ -240,6 +240,10 @@ typedef struct
 	gfloat      glow[3];         /* that times the light from above */
 	PtDetail    detail;
 	PtTexture  *tex[LRG_MATERIAL_N_SLOTS];
+	gfloat      anisotropy;
+	gfloat      turn[2];         /* cosine and sine of its direction */
+	gfloat      subsurface;
+	gfloat      reach[3];        /* how far each colour gets inside, in world units */
 } PtMat;
 
 /* The parts of a moving transform (a: moment 0, b: moment 1). */
@@ -377,6 +381,7 @@ typedef struct
 	gboolean inverse_square;
 	gboolean caustics;
 	gboolean backface_culling;
+	gboolean hdr_lighting;
 } PtValues;
 
 typedef struct
