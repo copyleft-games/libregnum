@@ -574,6 +574,8 @@ typedef struct _LrgMeshField      LrgMeshField;
 typedef struct _LrgMeshProfile    LrgMeshProfile;
 typedef struct _LrgMeshPath       LrgMeshPath;
 typedef struct _LrgMeshSculpt     LrgMeshSculpt;
+typedef struct _LrgSculptSettings LrgSculptSettings;
+typedef struct _LrgSculptStroke   LrgSculptStroke;
 typedef struct _LrgGltfWriter     LrgGltfWriter;
 typedef struct _LrgMeshPainter    LrgMeshPainter;
 typedef struct _LrgMeshBaker      LrgMeshBaker;

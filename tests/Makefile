@@ -148,6 +148,7 @@ TEST_SOURCES := \
 	test-lightmap-bake.c \
 	test-mesh-data.c \
 	test-modelling.c \
+	test-sculpt.c \
 	test-path-tracer.c \
 	test-gltf-writer.c \
 	test-mesh-painter.c \

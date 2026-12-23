@@ -154,8 +154,8 @@ layer_free (gpointer data)
     g_free (layer);
 }
 
-static void
-submesh_clear (gpointer data)
+void
+_lrg_mesh_submesh_clear (gpointer data)
 {
     LrgMeshSubmesh *submesh = (LrgMeshSubmesh *) data;
 
@@ -503,7 +503,7 @@ lrg_mesh_data_copy (const LrgMeshData *self)
     {
         copy->submeshes = g_array_sized_new (FALSE, TRUE, sizeof (LrgMeshSubmesh),
                                              self->submeshes->len);
-        g_array_set_clear_func (copy->submeshes, submesh_clear);
+        g_array_set_clear_func (copy->submeshes, _lrg_mesh_submesh_clear);
         for (i = 0; i < self->submeshes->len; i++)
         {
             LrgMeshSubmesh submesh = g_array_index (self->submeshes, LrgMeshSubmesh, i);
@@ -1372,7 +1372,7 @@ make_submeshes (LrgMeshData *self)
     if (self->submeshes != NULL)
         return;
     self->submeshes = g_array_new (FALSE, TRUE, sizeof (LrgMeshSubmesh));
-    g_array_set_clear_func (self->submeshes, submesh_clear);
+    g_array_set_clear_func (self->submeshes, _lrg_mesh_submesh_clear);
     if (self->n_indices > 0)
     {
         LrgMeshSubmesh whole = { NULL, 0, 0, 0 };

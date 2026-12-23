@@ -585,6 +585,7 @@ PUBLIC_HEADERS := \
 	src/modelling/lrg-mesh-profile.h \
 	src/modelling/lrg-mesh-modify.h \
 	src/modelling/lrg-mesh-sculpt.h \
+	src/modelling/lrg-sculpt-settings.h \
 	src/scene/lrg-gltf-writer.h \
 	src/scene/lrg-obj-writer.h \
 	src/scene/lrg-mesh-painter.h \
@@ -1576,6 +1577,7 @@ SOURCES := \
 	src/scene/lrg-scene-serializer-yaml.c \
 	src/scene/lrg-scene-serializer-blender.c \
 	src/scene/lrg-mesh-data.c \
+	src/scene/lrg-mesh-data-bytes.c \
 	src/scene/lrg-mesh-data-ops.c \
 	src/scene/lrg-mesh-data-convert.c \
 	src/scene/lrg-mesh-surface.c \
@@ -1586,6 +1588,11 @@ SOURCES := \
 	src/modelling/lrg-mesh-profile.c \
 	src/modelling/lrg-mesh-modify.c \
 	src/modelling/lrg-mesh-sculpt.c \
+	src/modelling/lrg-mesh-sculpt-mask.c \
+	src/modelling/lrg-sculpt-brush.c \
+	src/modelling/lrg-sculpt-core.c \
+	src/modelling/lrg-sculpt-refine.c \
+	src/modelling/lrg-sculpt-settings.c \
 	src/scene/lrg-gltf-writer.c \
 	src/scene/lrg-obj-writer.c \
 	src/scene/lrg-texel-map.c \
