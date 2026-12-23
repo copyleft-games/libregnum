@@ -6,12 +6,13 @@
  *
  * Live cutscenes: LrgCutscene, LrgCutsceneDirector, LrgCutsceneComponent,
  * and what they add to LrgSequencePlayer, LrgWorld3D and LrgInputMap.
- * No display is needed; test-cutscene-gpu.c draws one.
+ * Only /gpu needs a display; LRG_TEST_CUTSCENE_OUT=DIR keeps its pictures.
  */
 
 #include <libregnum.h>
 #include <glib/gstdio.h>
 #include <math.h>
+#include <raylib.h>
 #include <string.h>
 
 #define EPS (1e-3f)
@@ -2316,6 +2317,338 @@ test_loop (void)
 	game_teardown (&g);
 }
 
+/* What the engine classes got for this, on their own. */
+static void
+count_event (LrgSequencePlayer *player,
+             LrgSequenceTrack  *track,
+             const gchar       *name,
+             const gchar       *payload,
+             gfloat             time,
+             gboolean           reverse,
+             gpointer           user_data)
+{
+	(*(guint *) user_data)++;
+}
+
+static void
+count_late (LrgWorld3D *world,
+            gfloat      delta,
+            gpointer    user_data)
+{
+	*(gfloat *) user_data += delta;
+}
+
+static void
+test_hooks (void)
+{
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgCutscene)        c = make_scene ();
+	g_autoptr(LrgSequencePlayer)  player = lrg_sequence_player_new (lrg_cutscene_get_sequence (c));
+	g_autoptr(GPtrArray)          cuts = NULL;
+	LrgEntity3D                  *e = add_entity (world, "actor-1", 0.0f, 0.0f, 0.0f);
+	LrgEntity3D                  *cam = add_entity (world, "cam-1", 0.0f, 0.0f, 0.0f);
+	const gfloat                  place[3] = { 0.0f, 0.0f, 7.0f };
+	gfloat                        late = 0.0f;
+	guint                         n = 0;
+
+	/* The clock of the caller; the world's camera is not touched */
+	add_component (cam, lrg_camera_component_new ());
+	lrg_sequence_player_set_world (player, world);
+	g_assert_true (lrg_sequence_player_get_drives_camera (player));
+	lrg_sequence_player_set_drives_camera (player, FALSE);
+	g_signal_connect (player, "event", G_CALLBACK (count_event), &n);
+	lrg_sequence_player_advance_to (player, 0.0f);
+	g_assert_cmpuint (n, ==, 1);
+	lrg_sequence_player_advance_to (player, 1.0f);
+	g_assert_cmpuint (n, ==, 2);
+	g_assert_cmpfloat (lrg_sequence_player_get_time (player), ==, 1.0f);
+	g_assert_null (lrg_sequence_player_get_camera_binding (player));
+	assert_at (e, 2.0f, 0.5f, 0.0f);
+	lrg_sequence_player_advance_to (player, 0.5f);   /* not backwards */
+	g_assert_cmpfloat (lrg_sequence_player_get_time (player), ==, 1.0f);
+	lrg_sequence_player_advance_to (player, 99.0f);
+	g_assert_cmpfloat (lrg_sequence_player_get_time (player), ==, 2.0f);
+	g_assert_cmpuint (n, ==, 4);
+
+	lrg_sequence_player_set_binding_enabled (player, "actor-1", FALSE);
+	lrg_sequence_player_set_time (player, 0.0f);
+	assert_at (e, 4.0f, 0.5f, 0.0f);
+	lrg_sequence_player_set_binding_enabled (player, "actor-1", TRUE);
+	lrg_sequence_player_set_anchor (player, place, NULL);
+	lrg_sequence_player_set_time (player, 1.0f);
+	assert_at (e, 2.0f, 0.5f, 7.0f);
+	lrg_sequence_player_set_anchor (player, NULL, NULL);
+	lrg_sequence_player_set_time (player, 1.0f);
+	assert_at (e, 2.0f, 0.5f, 0.0f);
+
+	cuts = lrg_sequence_player_get_camera_cuts (player);
+	g_assert_cmpuint (cuts->len, ==, 2);
+	g_assert_cmpstr (((LrgSequenceSection *) g_ptr_array_index (cuts, 1))->name, ==, "cam-2");
+
+	g_signal_connect (world, "late-updated", G_CALLBACK (count_late), &late);
+	lrg_world3d_set_time_scale (world, 0.25f);
+	lrg_world3d_step (world, 1.0f);
+	g_assert_cmpfloat (late, ==, 0.25f);
+	lrg_world3d_set_time_scale (world, -3.0f);
+	g_assert_cmpfloat (lrg_world3d_get_time_scale (world), ==, 0.0f);
+}
+
+/* A game's own controller stops like the engine's do, late comers too. */
+static void
+test_controllers (void)
+{
+	Game                    g;
+	g_autoptr(LrgCutscene)  c = lrg_cutscene_new (NULL);
+	g_autoptr(LrgCutscene)  scene = make_scene ();
+	g_autoptr(LrgInputMap)  map = lrg_input_map_new ();
+	g_autoptr(LrgLabel)     hud = lrg_label_new ("x");
+	g_autoptr(GError)       error = NULL;
+	LrgComponent           *own;
+
+	game_setup (&g);
+	own = add_component (g.player, lrg_spawn_component_new ());
+	lrg_cutscene_director_add_controller_type (g.director, LRG_TYPE_SPAWN_COMPONENT);
+	g_assert_cmpuint (lrg_cutscene_director_play (g.director, c), ==, 0);   /* no sequence */
+	lrg_cutscene_set_sequence (c, lrg_cutscene_get_sequence (scene));
+	lrg_cutscene_set_role_mark (c, "player", LRG_CUTSCENE_MARK_BLEND);
+	lrg_cutscene_director_register (g.director, "own", c);
+	g_assert_true (lrg_cutscene_director_lookup (g.director, "own") == c);
+	g_assert_null (lrg_cutscene_director_lookup (g.director, "other"));
+	g_assert_cmpuint (lrg_cutscene_director_play_name (g.director, "other.rcutscene", &error), ==, 0);
+	g_assert_error (error, LRG_SEQUENCE_ERROR, LRG_SEQUENCE_ERROR_IO);
+	g_assert_cmpuint (lrg_cutscene_director_play_name (g.director, "own", NULL), !=, 0);
+	assert_at (g.player, 1.0f, 0.5f, 2.0f);   /* the role's mark: it glides */
+	g_assert_false (lrg_component_get_enabled (own));
+	g_assert_true (lrg_sequence_player_get_sequence (lrg_cutscene_director_get_player (g.director)) ==
+	               lrg_cutscene_get_sequence (c));
+
+	lrg_cutscene_director_add_input (g.director, G_OBJECT (map));
+	lrg_cutscene_director_add_hud (g.director, G_OBJECT (hud));
+	g_assert_false (lrg_input_map_get_enabled (map));
+	g_assert_false (lrg_widget_get_visible (LRG_WIDGET (hud)));
+	lrg_cutscene_director_remove_input (g.director, G_OBJECT (map));
+	lrg_cutscene_director_remove_hud (g.director, G_OBJECT (hud));
+	g_assert_true (lrg_input_map_get_enabled (map));
+	g_assert_true (lrg_widget_get_visible (LRG_WIDGET (hud)));
+
+	/* From code, without a blend: a cut to the game's camera and back */
+	lrg_cutscene_director_set_control (g.director, LRG_CUTSCENE_CONTROL_CAMERA, 0.0f);
+	g_assert_true (lrg_cutscene_director_get_cut (g.director));
+	frame (&g, DT);
+	g_assert_cmpfloat_with_epsilon (view_x (&g), 0.0f, EPS);
+	lrg_cutscene_director_set_control (g.director, LRG_CUTSCENE_CONTROL_NONE, 0.0f);
+	frame (&g, DT);
+	g_assert_cmpfloat_with_epsilon (view_x (&g), 20.0f, EPS);
+	lrg_cutscene_director_stop (g.director);
+	g_assert_true (lrg_component_get_enabled (own));
+	game_teardown (&g);
+}
+
+/* ==========================================================================
+ * With a window: a car, falling bodies, a player
+ * ========================================================================== */
+
+#define GW (320)
+#define GH (180)
+
+static void
+add_look (LrgEntity3D      *e,
+          LrgPrimitiveType  shape,
+          gfloat            size,
+          gfloat            r,
+          gfloat            g,
+          gfloat            b)
+{
+	LrgMeshRendererComponent *mesh = lrg_mesh_renderer_component_new_primitive (shape);
+
+	if (shape == LRG_PRIMITIVE_CUBE)
+		lrg_mesh_renderer_component_set_size (mesh, size, size, size);
+	else
+		g_object_set (mesh, "radius", (gdouble) size, NULL);
+	lrg_mesh_renderer_component_set_color (mesh, r, g, b, 1.0f);
+	add_component (e, mesh);
+}
+
+/* Draws the frame the way a game does that knows nothing of cutscenes but
+ * the overlay: through the world's active camera. */
+static Image
+draw_frame (Game               *g,
+            LrgWorld3DRenderer *renderer,
+            RenderTexture2D     target,
+            gboolean            overlay,
+            const gchar        *name)
+{
+	const gchar *dir = g_getenv ("LRG_TEST_CUTSCENE_OUT");
+	Image        image;
+
+	BeginTextureMode (target);
+	g_assert_true (lrg_world3d_renderer_render (renderer, g->world, NULL, NULL, GW, GH));
+	if (overlay)
+		lrg_cutscene_director_draw (g->director, GW, GH);
+	EndTextureMode ();
+	image = LoadImageFromTexture (target.texture);
+	ImageFlipVertical (&image);
+	if (dir != NULL)
+	{
+		g_autofree gchar *path = g_strdup_printf ("%s/%s.png", dir, name);
+
+		g_assert_true (ExportImage (image, path));
+	}
+	return image;
+}
+
+/* Pixels that differ by more than a rounding. */
+static guint
+differences (Image a,
+             Image b)
+{
+	const guint8 *p = a.data, *q = b.data;
+	guint         n = 0, i;
+
+	g_assert_cmpint (a.format, ==, b.format);
+	for (i = 0; i < GW * GH; i++)
+	{
+		if (ABS (p[4 * i] - q[4 * i]) + ABS (p[4 * i + 1] - q[4 * i + 1]) + ABS (p[4 * i + 2] - q[4 * i + 2]) > 6)
+			n++;
+	}
+	return n;
+}
+
+static void
+test_gpu (void)
+{
+	Game                           g;
+	g_autoptr(LrgCutscene)         c = NULL;
+	g_autoptr(LrgWorld3DRenderer)  renderer = NULL;
+	RenderTexture2D                target;
+	Image                          before, first, middle, direct, bars, blend, after, moving, still;
+	LrgCameraShot                  shot;
+	LrgEntity3D                   *ball;
+	const guint8                  *p;
+	guint                          i;
+
+	if (g_getenv ("DISPLAY") == NULL && g_getenv ("WAYLAND_DISPLAY") == NULL)
+	{
+		g_test_skip ("No display (run under build-aux/xrun.sh)");
+		return;
+	}
+	SetConfigFlags (FLAG_WINDOW_HIDDEN);
+	SetTraceLogLevel (LOG_WARNING);
+	InitWindow (64, 64, "test-cutscene");
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("No GL context");
+		return;
+	}
+
+	game_setup (&g);
+	target = LoadRenderTexture (GW, GH);
+	renderer = lrg_world3d_renderer_new ();
+	add_look (lrg_world3d_find_by_name (g.world, "ground"), LRG_PRIMITIVE_CUBE, 1.0f, 0.4f, 0.5f, 0.35f);
+	{
+		const gfloat wide[3] = { 200.0f, 1.0f, 200.0f };
+
+		lrg_entity3d_set_scale (lrg_world3d_find_by_name (g.world, "ground"), wide);
+	}
+	add_look (g.player, LRG_PRIMITIVE_UV_SPHERE, 0.5f, 0.2f, 0.4f, 0.9f);
+	add_look (g.car, LRG_PRIMITIVE_CUBE, 1.0f, 0.9f, 0.7f, 0.1f);
+	lrg_cutscene_director_set_view_size (g.director, GW, GH);
+
+	/* A shot from the left, then one from the right of the hero */
+	{
+		g_autoptr(LrgSequence)  seq = lrg_sequence_new ();
+		LrgSequenceTrack       *cuts;
+
+		lrg_sequence_set_length (seq, 2.0f);
+		lrg_sequence_add_binding (seq, "actor-1", "player");
+		key_at (seq, "actor-1", 0.0f, 0.0f, 0.5f, 0.0f);
+		key_at (seq, "actor-1", 2.0f, 2.0f, 0.5f, 0.0f);
+		key_at (seq, "left", 0.0f, -1.0f, 1.0f, 4.0f);
+		key_at (seq, "right", 0.0f, 3.0f, 1.5f, 6.0f);
+		cuts = add_track (seq, LRG_SEQUENCE_TRACK_CAMERA_CUT, NULL);
+		add_cut (cuts, 0.0f, "left", 0.0f);
+		add_cut (cuts, 1.0f, "right", 0.0f);
+		c = lrg_cutscene_new (seq);
+		g_object_set (c, "handback", LRG_CUTSCENE_HANDBACK_RESTORE, "letterbox", 2.4f, "letterbox-time", 0.1f, NULL);
+	}
+
+	/* The first picture of the cutscene, in the frame it is asked for */
+	lrg_world3d_set_paused (g.world, TRUE);   /* so that before and after can be the same */
+	before = draw_frame (&g, renderer, target, TRUE, "1-before");
+	lrg_cutscene_director_play (g.director, c);
+	first = draw_frame (&g, renderer, target, TRUE, "2-first");
+	g_assert_cmpuint (differences (before, first), >, 2000);
+	/* the hero is where the lens says: at 1 right, 0.5 down, 4 away */
+	shot_of (&g, &shot);
+	{
+		gfloat t = tanf (shot.view.fovy * (gfloat) G_PI / 360.0f);
+		gint   x = (gint) (GW * 0.5f * (1.0f + 0.25f / t * (gfloat) GH / (gfloat) GW));
+		gint   y = (gint) (GH * 0.5f * (1.0f + 0.125f / t));
+
+		p = (const guint8 *) first.data + 4 * (y * GW + x);
+		g_test_message ("hero at %d %d: %u %u %u", x, y, p[0], p[1], p[2]);
+		g_assert_cmpuint (p[2], >, p[0] + 40);
+	}
+
+	/* The active camera and the shot are one picture */
+	for (i = 0; i < 70; i++)
+		lrg_cutscene_director_update (g.director, DT);
+	middle = draw_frame (&g, renderer, target, FALSE, "3-middle");
+	shot_of (&g, &shot);
+	BeginTextureMode (target);
+	lrg_world3d_renderer_render_view (renderer, g.world, &shot.view);
+	EndTextureMode ();
+	direct = LoadImageFromTexture (target.texture);
+	ImageFlipVertical (&direct);
+	g_assert_cmpuint (differences (middle, direct), ==, 0);
+	/* bars: 23 rows of black at either end */
+	bars = draw_frame (&g, renderer, target, TRUE, "4-bars");
+	p = (const guint8 *) bars.data + 4 * (20 * GW + GW / 2);
+	g_assert_cmpuint (p[0] + p[1] + p[2], ==, 0);
+	p = (const guint8 *) bars.data + 4 * (26 * GW + GW / 2);
+	g_assert_cmpuint (p[0] + p[1] + p[2], >, 100);
+
+	/* Over: the same picture as before, bars and all gone */
+	lrg_cutscene_director_stop (g.director);
+	for (i = 0; i < 10; i++)
+		lrg_cutscene_director_update (g.director, DT);
+	after = draw_frame (&g, renderer, target, TRUE, "5-after");
+	g_assert_cmpuint (differences (before, after), ==, 0);
+
+	/* And with the world running: things fall and drive in the picture */
+	lrg_world3d_set_paused (g.world, FALSE);
+	ball = add_body (g.world, "ball", 1.0f, 6.0f, -1.0f);
+	add_look (ball, LRG_PRIMITIVE_UV_SPHERE, 0.5f, 0.9f, 0.1f, 0.1f);
+	g_object_set (c, "blend-in", 0.5f, "letterbox", 0.0f, NULL);
+	lrg_cutscene_director_play (g.director, c);
+	for (i = 0; i < 15; i++)
+		frame (&g, DT);
+	blend = draw_frame (&g, renderer, target, TRUE, "6-blend");
+	g_assert_cmpuint (differences (blend, before), >, 1000);
+	for (i = 0; i < 50; i++)
+		frame (&g, DT);
+	still = draw_frame (&g, renderer, target, TRUE, "7-running");
+	for (i = 0; i < 25; i++)
+		frame (&g, DT);
+	moving = draw_frame (&g, renderer, target, TRUE, "8-running");
+	g_assert_cmpuint (differences (still, moving), >, 100);
+
+	UnloadImage (before);
+	UnloadImage (first);
+	UnloadImage (middle);
+	UnloadImage (direct);
+	UnloadImage (bars);
+	UnloadImage (blend);
+	UnloadImage (after);
+	UnloadImage (moving);
+	UnloadImage (still);
+	UnloadRenderTexture (target);
+	lrg_world3d_renderer_release (renderer);
+	g_clear_object (&renderer);
+	game_teardown (&g);
+	CloseWindow ();
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -2353,5 +2686,8 @@ main (int   argc,
 	g_test_add_func ("/cutscene/story", test_story);
 	g_test_add_func ("/cutscene/hints", test_hints);
 	g_test_add_func ("/cutscene/loop", test_loop);
+	g_test_add_func ("/cutscene/hooks", test_hooks);
+	g_test_add_func ("/cutscene/controllers", test_controllers);
+	g_test_add_func ("/cutscene/gpu", test_gpu);
 	return g_test_run ();
 }

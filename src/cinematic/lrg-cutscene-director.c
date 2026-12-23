@@ -827,13 +827,26 @@ freeze_groups (LrgCutsceneDirector *self)
  * Keeping bystanders out
  * ========================================================================== */
 
+/* Where it happens: at the anchor, else round the player if in it, else
+ * round the first actor. */
 static void
 scene_center (LrgCutsceneDirector *self,
               gfloat              *out)
 {
-	guint i;
+	LrgEntity3D *player = lrg_cutscene_director_get_role (self, "player");
+	guint        i;
 
 	memset (out, 0, 3 * sizeof (gfloat));
+	if (self->anchored)
+	{
+		memcpy (out, self->anchor_position, 3 * sizeof (gfloat));
+		return;
+	}
+	if (player != NULL && find_actor (self, player) != NULL)
+	{
+		lrg_entity3d_get_world_position (player, out);
+		return;
+	}
 	for (i = 0; i < self->actors->len; i++)
 	{
 		LrgCutsceneActor *a = g_ptr_array_index (self->actors, i);
@@ -844,8 +857,6 @@ scene_center (LrgCutsceneDirector *self,
 			return;
 		}
 	}
-	if (self->anchored)
-		memcpy (out, self->anchor_position, 3 * sizeof (gfloat));
 }
 
 /* Sends @e out of the circle: on foot when it can find its way, by a push
@@ -2505,6 +2516,7 @@ update_gathering (LrgCutsceneDirector *self,
 		if (a->walking && !_lrg_cutscene_actor_walk (a, self->world, self->s->walk_speed, delta))
 			ready = FALSE;
 	}
+	clear_area (self, delta);
 	if (!ready && self->gathered < self->s->walk_timeout)
 		return;
 	for (i = 0; i < self->actors->len; i++)
