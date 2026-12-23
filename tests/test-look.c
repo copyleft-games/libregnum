@@ -1155,6 +1155,115 @@ test_dof_sees_water (void)
 	pond_clear (&p);
 }
 
+/* The depth pass of the lens draws blended things again: none of them may
+ * leave a colour, whatever is drawn before it. */
+static void
+test_dof_depth_only (void)
+{
+	Pond                        p;
+	g_autoptr(LrgPostProcessor) post = NULL;
+	g_autoptr(LrgDepthOfField)  dof = NULL;
+	g_autoptr(LrgMaterial)      pane = NULL;
+	g_autofree guint8          *off = NULL;
+	g_autofree guint8          *on = NULL;
+
+	SKIP_WITHOUT_GPU ();
+
+	/* a mostly solid pane between the camera and the water: drawn after it */
+	pond_init (&p);
+	pane = new_material (0.9f, 0.8f, 0.1f);
+	lrg_material_set_base_color (pane, 0.9f, 0.8f, 0.1f, 0.8f);
+	lrg_material_set_blend_mode (pane, LRG_MATERIAL_BLEND_ALPHA);
+	add_shape (p.world, LRG_PRIMITIVE_CUBE, pane, -0.8f, 0.6f, 2.5f, 0.7f, 0.7f, 0.05f, 0.0f);
+	post = lrg_post_processor_new (W, H);
+	dof = lrg_depth_of_field_new ();
+	lrg_post_processor_add_effect (post, LRG_POST_EFFECT (dof));
+	/* everything in the sharp range: the lens changes nothing */
+	lrg_depth_of_field_set_focus_range (dof, 100000.0f);
+	lrg_world3d_renderer_set_post_processor (p.r, post);
+	lrg_world3d_renderer_set_flags (p.r, LRG_WORLD3D_RENDER_FLAG_CLEAR | LRG_WORLD3D_RENDER_FLAG_POST);
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (dof), FALSE);
+	off = render_pixels (p.r, p.world, p.cam, W, H);
+	lrg_post_effect_set_enabled (LRG_POST_EFFECT (dof), TRUE);
+	on = render_pixels (p.r, p.world, p.cam, W, H);
+	g_assert_cmpuint (count_diff (off, on, W * H, 1), ==, 0);
+	lrg_world3d_renderer_set_post_processor (p.r, NULL);
+	lrg_post_processor_release (post);
+	pond_clear (&p);
+}
+
+/* A double-sided blended pane is a surface from behind too: with the pane
+ * in focus it stays sharp whichever way it faces. */
+static void
+test_dof_pane_from_behind (void)
+{
+	Shelf                  s;
+	g_autoptr(LrgMaterial) pane = NULL;
+	guint                  changed[2] = { 0, 0 };
+	gint                   i, x, y;
+
+	SKIP_WITHOUT_GPU ();
+
+	pane = new_material (0.0f, 0.0f, 0.0f);
+	lrg_material_set_base_color (pane, 0.0f, 0.0f, 0.0f, 0.8f);
+	lrg_material_set_emission_color (pane, 0.0f, 1.0f, 0.0f);
+	lrg_material_set_emission_strength (pane, 0.8f);
+	lrg_material_set_blend_mode (pane, LRG_MATERIAL_BLEND_ALPHA);
+	lrg_material_set_double_sided (pane, TRUE);
+	lrg_material_set_depth_write (pane, FALSE);   /* only the depth pass does */
+	for (i = 0; i < 2; i++)
+	{
+		g_autofree guint8 *sharp = NULL;
+		g_autofree guint8 *lens = NULL;
+
+		shelf_init (&s);
+		g_clear_object (&s.world);
+		s.world = lrg_world3d_new ();
+		add_shape (s.world, LRG_PRIMITIVE_PLANE, pane, 0.0f, 0.0f, 0.0f, 1.5f, 1.0f, 1.5f,
+		           (gfloat) G_PI * (i == 0 ? 0.5f : -0.5f));
+		lrg_post_effect_set_enabled (LRG_POST_EFFECT (s.dof), FALSE);
+		sharp = render_pixels (s.r, s.world, s.cam, W, H);
+		lrg_post_effect_set_enabled (LRG_POST_EFFECT (s.dof), TRUE);
+		lens = render_pixels (s.r, s.world, s.cam, W, H);
+		g_assert_cmpuint (sharp[((H / 2) * W + W / 2) * 4 + 1], >, 60);
+		for (y = 0; y < H; y++)
+			for (x = 0; x < W; x++)
+				if (sharp[(y * W + x) * 4 + 1] > 60 &&
+				    ABS ((gint) sharp[(y * W + x) * 4 + 1] - (gint) lens[(y * W + x) * 4 + 1]) > 12)
+					changed[i]++;
+		shelf_clear (&s);
+	}
+	g_test_message ("pixels of the pane blurred: %u from the front, %u from behind", changed[0], changed[1]);
+	g_assert_cmpuint (changed[0], <, 12);
+	g_assert_cmpuint (changed[1], <, 12);
+}
+
+/* A highlight past what a half float holds stays a disc: no NaN around it. */
+static void
+test_dof_infinite_light (void)
+{
+	g_autoptr(LrgMaterial) lamp = NULL;
+	Shelf                  s;
+	g_autofree guint8     *px = NULL;
+	guint                  dark = 0;
+	gint                   i;
+
+	SKIP_WITHOUT_GPU ();
+
+	shelf_init (&s);
+	lamp = glow (1.0f, 1.0f, 1.0f, 1000.0f);
+	add_shape (s.world, LRG_PRIMITIVE_UV_SPHERE, lamp, 0.5f, 2.5f, -11.0f, 0.6f, 0.6f, 0.6f, 0.0f);
+	lrg_light_set_set_output_linear (lrg_world3d_renderer_get_light_set (s.r), TRUE);
+	px = render_pixels (s.r, s.world, s.cam, W, H);
+	/* walls, slabs and lamp all have a bright channel; NaN has none */
+	for (i = 0; i < W * H; i++)
+		if (MAX (px[i * 4], MAX (px[i * 4 + 1], px[i * 4 + 2])) < 40)
+			dark++;
+	g_test_message ("%u black pixels around an infinite lamp", dark);
+	g_assert_cmpuint (dark, ==, 0);
+	shelf_clear (&s);
+}
+
 /* ==========================================================================
  * Stills
  * ========================================================================== */
@@ -1180,6 +1289,14 @@ test_still_errors (void)
 	g_autoptr(GError)             error = NULL;
 
 	g_assert_null (lrg_world3d_renderer_capture_still (r, world, cam, 0, 10, 1, 0, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+	g_clear_error (&error);
+	/* each side is allowed, the picture is more than an image can hold:
+	 * said before anything is rendered */
+	g_assert_null (lrg_world3d_renderer_capture_still (r, world, cam, 65536, 65536, 1, 0, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+	g_clear_error (&error);
+	g_assert_null (lrg_world3d_renderer_capture_still (r, world, cam, 23171, 23171, 1, 0, &error));
 	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
 	g_clear_error (&error);
 	lrg_world3d_renderer_set_headless (r, TRUE);
@@ -1310,6 +1427,39 @@ test_still_chain (void)
 	shelf_clear (&s);
 }
 
+/* A blur wider than the usual overlap: the tiles grow theirs, so the
+ * light of a lamp just past a seam is not cut off. */
+static void
+test_still_wide_blur (void)
+{
+	g_autoptr(LrgMaterial) lamp = NULL;
+	Shelf                  s;
+	g_autoptr(GrlImage)    whole = NULL;
+	g_autoptr(GrlImage)    tiles = NULL;
+	g_autoptr(GError)      error = NULL;
+	guint                  off;
+	gint                   i;
+
+	SKIP_WITHOUT_GPU ();
+
+	shelf_init (&s);
+	lamp = glow (1.0f, 0.8f, 0.5f, 20.0f);
+	for (i = 0; i < 40; i++)
+		add_shape (s.world, LRG_PRIMITIVE_UV_SPHERE, lamp, -7.0f + 2.0f * (gfloat) (i % 8), -5.0f + 2.5f * (gfloat) (i / 8),
+		           -11.0f, 0.4f, 0.4f, 0.4f, 0.0f);
+	lrg_depth_of_field_set_max_blur (s.dof, 128.0f);
+	lrg_depth_of_field_set_strength (s.dof, 60.0f);
+	lrg_post_processor_set_quality (s.post, LRG_POST_QUALITY_LOW);
+	whole = lrg_world3d_renderer_capture_still (s.r, s.world, s.cam, 2400, 1800, 1, 4096, &error);
+	g_assert_no_error (error);
+	tiles = lrg_world3d_renderer_capture_still (s.r, s.world, s.cam, 2400, 1800, 1, 1024, &error);
+	g_assert_no_error (error);
+	off = image_diff (tiles, grl_image_get_pixels (whole, NULL), 10);
+	g_test_message ("a 213 pixel blur in tiles: %u of %d colour bytes differ by more than 10", off, 2400 * 1800 * 3);
+	g_assert_cmpuint (off, <, 2400 * 1800 * 3 / 1000);
+	shelf_clear (&s);
+}
+
 /* ==========================================================================
  * Main
  * ========================================================================== */
@@ -1356,9 +1506,13 @@ main (int   argc,
 	g_test_add_func ("/look/dof/layers", test_dof_layers);
 	g_test_add_func ("/look/dof/bokeh", test_dof_bokeh);
 	g_test_add_func ("/look/dof/sees-water", test_dof_sees_water);
+	g_test_add_func ("/look/dof/depth-only", test_dof_depth_only);
+	g_test_add_func ("/look/dof/pane-from-behind", test_dof_pane_from_behind);
+	g_test_add_func ("/look/dof/infinite-light", test_dof_infinite_light);
 	g_test_add_func ("/look/still/errors", test_still_errors);
 	g_test_add_func ("/look/still/capture", test_still_capture);
 	g_test_add_func ("/look/still/chain", test_still_chain);
+	g_test_add_func ("/look/still/wide-blur", test_still_wide_blur);
 
 	result = g_test_run ();
 	if (gpu_ready)

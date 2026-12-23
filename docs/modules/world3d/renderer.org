@@ -270,7 +270,7 @@ if (image != NULL)
 	grl_image_export (image, "still.png");
 #+end_src
 
-A picture larger than =tile_size= (0: 8192, or the driver's limit) is drawn in tiles that overlap by 128 pixels, with the shadows and the lens of the whole picture. The tiles run the post effects up to the last one that only exists on the GPU; the rest runs on the finished picture in memory, so a vignette or a wide bloom has no seam. What is left: screen-space reflections of the water only find what is in the same tile, and effects that look further than 128 pixels end there. Use one tile while the graphics memory allows it.
+A picture larger than =tile_size= (0: 8192, or the driver's limit) is drawn in tiles that overlap by 128 pixels (more when an =LrgDepthOfField= blurs further, at most a quarter of a tile), with the shadows and the lens of the whole picture. The tiles run the post effects up to the last one that only exists on the GPU; the rest runs on the finished picture in memory, so a vignette or a wide bloom has no seam. That part sees the average of the samples instead of being averaged itself, so with a tonemap in it the edges of very bright things come out harder than in one tile. What is left: screen-space reflections of the water only find what is in the same tile, and effects that look further than the overlap end there. An image holds at most 536870911 pixels (23170 x 23170). Use one tile while the graphics memory allows it.
 
 *** Lighting
 :PROPERTIES:

@@ -67,6 +67,8 @@
     "    return clamp(lensB.x * off / d, -lensB.y, lensB.y);\n" \
     "}\n"
 
+/* The colour is limited to what a half float holds: an infinite highlight
+ * times a weight of 0 would be NaN all over its disc. */
 static const gchar dof_setup_fs[] =
     LRG_GLSL_HEADER
     "in vec2 fragTexCoord;\n"
@@ -91,7 +93,7 @@ static const gchar dof_setup_fs[] =
     "    float sum = 0.0;\n"
     "    for (int i = 0; i < 4; i++) {\n"
     "        float w = max(1.0 - abs(r[i] - near) / max(0.5 * abs(near), 1.0), 0.0);\n"
-    "        c += textureLod(texture0, uv[i], 0.0).rgb * w;\n"
+    "        c += min(max(textureLod(texture0, uv[i], 0.0).rgb, vec3(0.0)), vec3(60000.0)) * w;\n"
     "        sum += w;\n"
     "    }\n"
     "    finalColor = vec4(c / max(sum, 0.0001), near);\n"
@@ -293,7 +295,7 @@ static const gchar dof_composite_fs[] =
     "        }\n"
     "    }\n"
     "    vec4 front = dof_fill(frontMap, 0.8);\n"
-    "    vec3 c = sharp.rgb;\n"
+    "    vec3 c = min(sharp.rgb, vec3(60000.0));\n"
     "    if (back.a > 0.001) c = mix(c, back.rgb / back.a, smoothstep(0.5, 1.5, abs(r)));\n"
     "    finalColor = vec4(c * (1.0 - front.a) + front.rgb, sharp.a);\n"
     "}\n";
@@ -565,6 +567,7 @@ typedef struct
 {
     guint            source;
     gfloat           texel[2];
+    gfloat           tile;       /* texels a tile */
     RenderTexture2D *target;     /* NULL: the processor's */
     gint             extra_loc[2];
     Texture2D        extra[2];
@@ -585,7 +588,7 @@ run_pass (LrgDepthOfField *self,
     Shader *handle = grl_shader_get_handle (shader);
     static const guint rings[] = { 3, 5, 8, 20 };
     gfloat shape[4];
-    gfloat tile = (gfloat)self->for_tile;
+    gfloat tile = pass->tile;
     guint i;
 
     if (pass->target != NULL)
@@ -655,7 +658,7 @@ lrg_depth_of_field_apply (LrgPostEffect *effect,
     lens_a[1] = self->projection[14];
     lens_a[2] = 0.0f;
     lens_a[3] = self->focus_distance;
-    lens_b[0] = lens_scale (self, 1.0f / MAX (self->projection[5], 1e-4f), (gint)frame_height) *
+    lens_b[0] = lens_scale (self, 1.0f / MAX (fabsf (self->projection[5]), 1e-4f), (gint)frame_height) *
                 lrg_post_effect_get_intensity (effect);
     lens_b[1] = largest_blur (self, (gint)frame_height);
     lens_b[2] = self->focus_range;
@@ -684,11 +687,15 @@ lrg_depth_of_field_apply (LrgPostEffect *effect,
     p.source = self->half[0].texture.id;
     p.texel[0] = 1.0f / (gfloat)hw;
     p.texel[1] = 1.0f / (gfloat)hh;
+    p.tile = (gfloat)tile;
     p.target = &self->tiles[0];
     run_pass (self, DOF_TILE, &p, lens_a, lens_b, 0, 0, 0);
     p.source = self->tiles[0].texture.id;
     p.texel[0] = 1.0f / (gfloat)self->tiles[0].texture.width;
     p.texel[1] = 1.0f / (gfloat)self->tiles[0].texture.height;
+    /* the tiles are stretched over the picture: they lie a little closer
+     * than their size when it is not a multiple of it */
+    p.tile = MIN ((gfloat)hw * p.texel[0], (gfloat)hh * p.texel[1]);
     p.target = &self->tiles[1];
     run_pass (self, DOF_SPREAD, &p, lens_a, lens_b, 0, 0, 0);
 

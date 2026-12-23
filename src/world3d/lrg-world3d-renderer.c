@@ -62,6 +62,7 @@
 #include "../lighting/lrg-environment-glsl-private.h"
 #include "../lighting/lrg-baked-glsl-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
+#include "../postprocess/effects/lrg-depth-of-field.h"
 #include <gio/gio.h>
 #include <math.h>
 #include <string.h>
@@ -185,6 +186,7 @@ typedef struct
 	gint            height;
 	gboolean        hdr;
 	gboolean        depth;   /* scene.depth is a texture (depth of field) */
+	gboolean        no_depth;   /* the driver refused one at this size */
 } PostTargets;
 
 /*
@@ -3340,7 +3342,7 @@ ensure_post_targets (LrgWorld3DRenderer *self,
 		g_object_weak_ref (G_OBJECT (processor), post_owner_gone, self);
 		self->post_owners = g_slist_prepend (self->post_owners, processor);
 	}
-	if (t->scene.id != 0 && t->width == w && t->height == h && (t->depth || !depth))
+	if (t->scene.id != 0 && t->width == w && t->height == h && (t->depth || t->no_depth || !depth))
 		return t;
 
 	/* Creating a render texture binds framebuffers: flush first */
@@ -3364,6 +3366,7 @@ ensure_post_targets (LrgWorld3DRenderer *self,
 	/* one that has a depth texture keeps it: switching an effect on and
 	 * off does not rebuild the target every time */
 	t->depth = depth && attach_depth_texture (&t->scene, w, h);
+	t->no_depth = depth && !t->depth;
 	SetTextureFilter (t->scene.texture, TEXTURE_FILTER_BILINEAR);
 	SetTextureWrap (t->scene.texture, TEXTURE_WRAP_CLAMP);
 	return t;
@@ -3415,7 +3418,27 @@ depth_item (const LrgRenderItem *item,
 {
 	if (item->kind == LRG_RENDER_ITEM_CUSTOM && (item->flags & LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH) == 0)
 		return;
+	/* seen from behind it covers what it did in colour; the solid passes
+	 * leave culling on */
+	if ((item->flags & LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED) != 0)
+	{
+		rlDrawRenderBatchActive ();
+		rlDisableBackfaceCulling ();
+	}
 	replay_item (item, category, user_data);
+	if ((item->flags & LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED) != 0)
+	{
+		rlDrawRenderBatchActive ();
+		rlEnableBackfaceCulling ();
+	}
+	/* a custom draw may have put the colour mask back, and the next item
+	 * must not paint */
+	if (item->kind == LRG_RENDER_ITEM_CUSTOM)
+	{
+		rlDrawRenderBatchActive ();
+		rlColorMask (FALSE, FALSE, FALSE, FALSE);
+		rlEnableDepthMask ();
+	}
 }
 
 /*
@@ -3452,8 +3475,6 @@ render_scene_depth (LrgWorld3DRenderer   *self,
 		rlDrawRenderBatchActive ();
 		bind_lod_fade (self, r.lit_shader.id, 0.0f);
 	}
-	/* an item may have put the colour mask back */
-	rlColorMask (FALSE, FALSE, FALSE, FALSE);
 	g_signal_emit (self, signals[SIGNAL_DRAW_DEPTH], 0, v);
 	rlDrawRenderBatchActive ();
 	rlColorMask (TRUE, TRUE, TRUE, TRUE);
@@ -3482,6 +3503,8 @@ apply_post (LrgWorld3DRenderer *self,
 	lrg_post_processor_resize (processor, (guint) w, (guint) h);
 	result = lrg_post_processor_process (processor, t->scene.texture.id,
 	                                     IsWindowReady () && !self->still.active ? GetFrameTime () : 0.0f);
+	/* the texture is this frame's and may be gone at the next */
+	lrg_post_processor_set_scene_depth (processor, 0, NULL, 0);
 
 	enter_target (outer, w, h);
 	rlDisableColorBlend ();
@@ -4146,7 +4169,8 @@ renderer_replay (LrgFrameCapture *capture,
 
 /* the pixels a tile draws beyond its own on every side, so effects that
  * look around a pixel (SSAO, screen-space reflections, depth of field)
- * find the same surroundings on both sides of a seam */
+ * find the same surroundings on both sides of a seam; a lens that blurs
+ * further gets more (still_margin()) */
 #define STILL_MARGIN   (128)
 /* the largest tile when the caller does not say: some 70 million pixels
  * with the post chain's half float targets are about 2 GB */
@@ -4269,6 +4293,27 @@ still_add (gfloat        *sum,
 	}
 }
 
+/* The margin of the tiles that run @effects in a picture @height tall: a
+ * lens reaches as far as its largest blur, plus the texels its half
+ * resolution passes look around. */
+static gint
+still_margin (GPtrArray *effects,
+              gint       height)
+{
+	gint  margin = STILL_MARGIN;
+	guint i;
+
+	for (i = 0; i < effects->len; i++)
+	{
+		LrgPostEffect *effect = (LrgPostEffect *) g_ptr_array_index (effects, i);
+
+		if (LRG_IS_DEPTH_OF_FIELD (effect))
+			margin = MAX (margin, (gint) ceilf (lrg_depth_of_field_get_max_blur (LRG_DEPTH_OF_FIELD (effect)) *
+			                                    (gfloat) height / 1080.0f) + 32);
+	}
+	return margin;
+}
+
 /*
  * Renders @view of the collected list into @sum (whole picture, RGBA
  * floats, top row first): every tile and every sample.  Tiles have half
@@ -4280,12 +4325,13 @@ still_render (LrgWorld3DRenderer    *self,
               guint                  samples,
               gint                   tile,
               gboolean               tiled,
+              gint                   overlap,
               gfloat                *sum,
               GError               **error)
 {
 	const gint      format = tiled ? PIXELFORMAT_UNCOMPRESSED_R16G16B16A16 : PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
 	const gint      width = self->still.width, height = self->still.height;
-	const gint      margin = tiled ? MIN (STILL_MARGIN, tile / 4) & ~15 : 0;
+	const gint      margin = tiled ? MIN ((overlap + 15) & ~15, tile / 4) & ~15 : 0;
 	const gint      step = tile - 2 * margin;
 	const gint      tw = MIN (tile, width + 2 * margin), th = MIN (tile, height + 2 * margin);
 	RenderTexture2D rt;
@@ -4387,7 +4433,7 @@ capture_still (LrgWorld3DRenderer    *self,
 	self->still.width = width;
 	self->still.height = height;
 	self->still.processor = processor;
-	ok = still_render (self, view, samples, tile, tiled, sum, error);
+	ok = still_render (self, view, samples, tile, tiled, still_margin (gpu, height), sum, error);
 	memset (&self->still, 0, sizeof self->still);
 	self->capture = capture;
 	self->last_view = last_view;
@@ -4434,6 +4480,13 @@ still_check (LrgWorld3DRenderer  *self,
 	{
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
 		             "A still of %g x %g pixels: 1 .. 65536 a side", width, height);
+		return FALSE;
+	}
+	/* an image counts its bytes in a signed 32-bit number */
+	if (width * height > (gdouble) (G_MAXINT / 4))
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+		             "A still of %g x %g pixels: at most %d pixels fit an image", width, height, G_MAXINT / 4);
 		return FALSE;
 	}
 	if (self->headless || !ensure_gl (self))

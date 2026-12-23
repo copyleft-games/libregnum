@@ -1348,7 +1348,8 @@ gboolean lrg_world3d_renderer_is_depth_pass (LrgWorld3DRenderer *self);
  * @world: the world to draw
  * @camera: (nullable): the camera, or %NULL for the world's active camera
  * @width: the picture's width, 1 .. 65536
- * @height: the picture's height, 1 .. 65536
+ * @height: the picture's height, 1 .. 65536; at most 536870911 pixels
+ *   in all (23170 x 23170), and 16 bytes of memory for each
  * @samples: renders averaged per pixel, 1 .. 256: 1 is the picture an
  *   ordinary render gives, 16 has smooth edges
  * @tile_size: the largest side rendered at once in pixels, or 0 for 8192
@@ -1365,11 +1366,14 @@ gboolean lrg_world3d_renderer_is_depth_pass (LrgWorld3DRenderer *self);
  * edges, cutouts and the taps of screen-space effects.
  *
  * A picture larger than @tile_size is drawn in tiles that overlap by 128
- * pixels (at most a quarter of a tile), all with the shadows of the whole
+ * pixels, or as far as the largest blur of an #LrgDepthOfField reaches
+ * (at most a quarter of a tile), all with the shadows of the whole
  * picture. Of the post chain the tiles run what only exists on the GPU
  * and everything before it; what comes after runs on the finished picture
  * in memory (lrg_post_processor_apply_to_buffer()), so a vignette or a
- * wide bloom has no seams. Screen-space reflections only find what lies in
+ * wide bloom has no seams. That part gets the average of the samples, so with
+ * a tonemap in it the edges of very bright things are harder than in one
+ * tile. Screen-space reflections only find what lies in
  * the same tile. Prefer one tile while the graphics memory allows it.
  *
  * Do not call it between a renderer's own begin and end or from one of its
