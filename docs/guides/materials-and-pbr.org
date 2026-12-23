@@ -96,6 +96,7 @@ With =lrg_light_set_set_shading (lights, LRG_LIGHT_SHADING_LAYERS)=, or the =lay
 | =ior= | how much light the surface reflects when seen straight on, for water, gems, skin |
 | =anisotropy=, =anisotropy_rotation= | stretches the highlight along (above 0) or across (below 0) the direction the texture's u grows in: brushed metal, hair, satin. The direction comes from the texture coordinates of each triangle, so coarse meshes show their facets |
 | =subsurface=, =subsurface_color=, =subsurface_radius= | thick bodies light enters and leaves elsewhere: skin, wax, marble. The shaded side softens in the subsurface colour, and the sun shines through what is thinner than a few radii; the shadow map tells how thin. Lamps only get the softening |
+| =hair= | strands along u, as on the cards of a [[file:../modules/groom/index.org][groom]]: a white highlight towards the root, a second one in the colour of the hair towards the tip, light from behind comes through. In real time with layered shading; the path tracer does not know it |
 
 =LrgPathTracer= draws all of them; subsurface scattering it follows through the body, where the shader only estimates it. Sums over a ball agree with it within 12 % for the coat, the sheen and the index of refraction (=tests/test-render-quality.c=); rough metal is up to a quarter darker in real time, brushed or not. For leaves and paper use =translucency=, which wins over the layers.
 

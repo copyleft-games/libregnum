@@ -219,6 +219,7 @@ A level can name things that are made while it loads (0.34). They are ordinary f
 | =material:= of a visual | =.texture.yaml= | [[file:../shading/procedural-texture.org][LrgProceduralTexture]] |
 | =path:= of an =equirect= sky | =.backdrop.yaml= | [[file:../lighting/backdrop.org::#backdrop-files][LrgBackdrop]] |
 | a =groom3d= component, =groom:= | =.rgroom= | [[file:../groom/index.org::#groom-component][LrgGroomComponent]] |
+| a =person3d= component, =person:= | =.person.yaml= | [[file:../person/index.org][LrgPersonComponent]] |
 | a =sculpt3d= component, =file:= | a saved sculpt | [[file:../world3d/components.org::#sculpt-component][LrgSculptComponent]] |
 
 =examples/data/studio-duck/studio-duck.rlevel= uses most of them. A mesh that many nodes name is made once (up to 64 MiB are remembered), but every node has its own copy in memory.

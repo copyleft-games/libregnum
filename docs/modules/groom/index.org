@@ -73,7 +73,7 @@ Fur, hair, and feathers with wings and a tail, in full detail, drawn by the worl
 | =lrg_groom_layer_scale()= | fit those settings to another size |
 | =lrg_groom_layer_set_vector()=, =lrg_groom_layer_get_vector()= | the three-number properties |
 | =lrg_groom_layer_get_feather()=, =lrg_groom_layer_set_feather()= | what a feather layer grows |
-| =lrg_groom_layer_add_row()=, =lrg_groom_layer_add_guide()=, =lrg_groom_layer_add_exclusion()=, =lrg_groom_layer_add_trim()=, =lrg_groom_layer_add_attractor()= | parts of a layer, also list properties (=rows=, =guides=, =exclude=, =trims=, =attract=) |
+| =lrg_groom_layer_add_row()=, =lrg_groom_layer_add_guide()=, =lrg_groom_layer_add_exclusion()=, =lrg_groom_layer_add_area()=, =lrg_groom_layer_add_trim()=, =lrg_groom_layer_add_attractor()= | parts of a layer, also list properties (=rows=, =guides=, =exclude=, =within= (the only places with roots: brows, a beard), =trims=, =attract=) |
 | =lrg_groom_layer_set_field_func()= | a comb field in code (=LrgGroomFieldFunc=); called on the growing thread, which then works alone; not saved |
 
 The same groom, seed and skin always give the same coat, whatever the number of threads. =LrgGroom:seed= gives another individual. A hundred thousand strands of hair take a second or two and a million some 20 seconds, most of it keeping them out of the skin; the full mesh of a million takes 4 GB. Grow once, then keep or pose the coat.
@@ -387,7 +387,7 @@ A solid that keeps an area free, cuts strands or attracts them: =lrg_groom_shape
 - Wind and motion bend strands by a formula. They do not collide with the body, and a strong wind stretches long hair. There is no strand simulation.
 - Strands do not push each other away, and layers do not know of each other. Exclude the area under a wing if the coat shows through it.
 - Shadows and the debug views show a swaying coat at rest.
-- There is no hair reflection model, in the lit shader or in [[file:../lighting/path-tracer.org][LrgPathTracer]]: strands are lit as thin solids. A layer material with =translucency= lets light through feathers in both. The tangents are there for a shader that has more.
+- The two highlights of hair are a setting of the layer's material (=hair:= in an =.rmat=, [[file:../../guides/materials-and-pbr.org::#layers][layers]]) and need layered shading. [[file:../lighting/path-tracer.org][LrgPathTracer]] lights strands as thin solids. A layer material with =translucency= lets light through feathers in both.
 - Setting a new coat uploads its meshes again. Move an animated body by skinning, not by posing the coat every frame.
 - Trims are for hair and fur. Feathers are kept whole.
 - Where a comb field begins (a crown, the front of a head) feathers point away from one spot on all sides. A few that lie across it hide the roots there; with =count= or rows no feathers are added.

@@ -14,9 +14,12 @@ fps: 30
 bindings:
   - {guid: car, name: vehicle}
   - {guid: hero, name: player}
+  - {guid: host, name: Sam}
   - {guid: road, name: Shot road}
   - {guid: yard, name: Shot yard}
   - {guid: talk, name: Shot talk}
+  - {guid: sams face, name: Shot Sam}
+  - {guid: alexs face, name: Shot Alex}
 tracks:
   - kind: camera-cut
     name: Cuts
@@ -24,6 +27,9 @@ tracks:
       - {start: 0, camera: road}
       - {start: 2.5, camera: yard}
       - {start: 8.0, camera: talk}
+      - {start: 9.1, camera: sams face}
+      - {start: 10.7, camera: alexs face}
+      - {start: 12.3, camera: talk}
   - kind: transform
     name: The car turns in and stops
     binding: car
@@ -97,6 +103,24 @@ tracks:
       - {time: 2.5, value: 0}
       - {time: 3.2, value: 0}
       - {time: 4, value: 1}
+  - kind: property
+    name: Sam is glad
+    binding: host
+    component: LrgPersonComponent
+    property: expression-weight
+    keys:
+      - {time: 5.5, value: 0}
+      - {time: 6.2, value: 1}
+      - {time: 11, value: 0.8}
+  - kind: property
+    name: Alex smiles
+    binding: hero
+    component: LrgPersonComponent
+    property: expression-weight
+    keys:
+      - {time: 7.5, value: 0}
+      - {time: 9.8, value: 0.9}
+      - {time: 13, value: 0.6}
   - kind: event
     name: Cues
     events:

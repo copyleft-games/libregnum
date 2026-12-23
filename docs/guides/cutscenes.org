@@ -139,6 +139,7 @@ Everything else is an *event* on an event track, so it is authored in the sequen
 | Event | Payload | |
 |-------+---------+-|
 | =cutscene.subtitle= | =2.5\vert{}Driver\vert{}taxi.line1= | seconds, speaker and a [[file:../modules/i18n/index.org][localization]] key or the words; the first two may be left out |
+| =cutscene.perform= | =Sam\vert{}wave= | a trigger for the [[file:../modules/person/index.org][person]] of that name. Who has the name of a subtitle's speaker moves the mouth to it |
 | =cutscene.fade= | =out 0.5 #000000=, =in 0.5= | |
 | =cutscene.letterbox= | =2.39=, =0= | |
 | =cutscene.hud= | =show=, =hide= | |
