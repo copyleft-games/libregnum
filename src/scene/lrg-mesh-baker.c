@@ -25,6 +25,8 @@
 #define DEFAULT_PADDING  (8)
 #define MAX_SIZE         (16384)
 #define MAX_BACK_HITS    (16)
+/* points of one bake: 16384 x 16384, or 8192 x 8192 with 2 x 2 each */
+#define MAX_POINTS       (G_GUINT64_CONSTANT (0x10000000))
 
 /* Where the ray of a point met the high mesh. */
 typedef struct
@@ -733,6 +735,12 @@ ensure_hits (LrgMeshBaker  *self,
 
 	if (self->hits != NULL)
 		return TRUE;
+	if ((guint64) n > MAX_POINTS)
+	{
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT,
+		             "%u x %u points are too many for one bake: use less supersampling", width, height);
+		return FALSE;
+	}
 	self->map = _lrg_texel_map_new (self->low, LRG_MESH_ATTRIBUTE_UV, width, height, TRUE, error);
 	if (self->map == NULL)
 		return FALSE;

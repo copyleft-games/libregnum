@@ -59,6 +59,7 @@ struct _LrgMeshPainter
 
 	/* the running stroke */
 	gboolean          painting;
+	LrgImageLayer    *stroke_layer;  /* the one it began on */
 	gfloat            stroke_opacity;
 	guint8           *base;          /* the layer before the stroke */
 	gfloat           *mask;          /* strongest paint, per texel */
@@ -97,6 +98,7 @@ clear_stroke (LrgMeshPainter *self)
 	g_clear_pointer (&self->base, g_free);
 	g_clear_pointer (&self->mask, g_free);
 	g_clear_pointer (&self->paint, g_free);
+	g_clear_object (&self->stroke_layer);
 	self->painting = FALSE;
 	self->has_last = FALSE;
 }
@@ -282,8 +284,10 @@ sample_position (const gfloat         *positions,
 		out[i] = a[i] * w + b[i] * sample->u + c[i] * sample->v;
 }
 
+/* The unit normal there; the triangle's where the mesh has a zero one. */
 static void
-sample_normal (const gfloat         *normals,
+sample_normal (const gfloat         *positions,
+               const gfloat         *normals,
                const guint32        *indices,
                const LrgTexelSample *sample,
                gfloat               *out)
@@ -292,6 +296,26 @@ sample_normal (const gfloat         *normals,
 
 	sample_position (normals, indices, sample, out);
 	length = sqrtf (out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+	if (!(length > 1e-12f))
+	{
+		const guint32 *corner = indices + (gsize) sample->triangle * 3;
+		const gfloat  *a = positions + (gsize) corner[0] * 3;
+		const gfloat  *b = positions + (gsize) corner[1] * 3;
+		const gfloat  *c = positions + (gsize) corner[2] * 3;
+		gfloat         e[3];
+		gfloat         f[3];
+		guint          i;
+
+		for (i = 0; i < 3; i++)
+		{
+			e[i] = b[i] - a[i];
+			f[i] = c[i] - a[i];
+		}
+		out[0] = e[1] * f[2] - e[2] * f[1];
+		out[1] = e[2] * f[0] - e[0] * f[2];
+		out[2] = e[0] * f[1] - e[1] * f[0];
+		length = sqrtf (out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+	}
 	if (length > 1e-12f)
 	{
 		out[0] /= length;
@@ -715,7 +739,9 @@ show_paint (LrgMeshPainter *self)
 
 	if (r[2] <= r[0])
 		return;
-	pixels = layer_pixels (self);
+	/* the copy from before belongs to one layer: paint no other with it */
+	pixels = lrg_image_document_get_active_layer (self->document) == self->stroke_layer
+	         ? layer_pixels (self) : NULL;
 	if (pixels == NULL)
 	{
 		memset (self->update, 0, sizeof self->update);
@@ -832,6 +858,7 @@ lrg_mesh_painter_begin_stroke (LrgMeshPainter *self)
 	if (pixels == NULL)
 		return FALSE;
 	lrg_image_document_push_undo (self->document);
+	self->stroke_layer = g_object_ref (lrg_image_document_get_active_layer (self->document));
 	n = (gsize) self->width * self->height;
 	self->base = g_memdup2 (pixels, n * 4);
 	self->mask = g_new0 (gfloat, n);
@@ -937,7 +964,7 @@ dab (LrgMeshPainter *self,
 			distance = sqrtf (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 			if (distance > reach)
 				continue;
-			sample_normal (normals, indices, sample, n);
+			sample_normal (positions, normals, indices, sample, n);
 			if (n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2] < least)
 				continue;
 
@@ -1175,7 +1202,7 @@ project_range (gsize    first,
 		length = sqrtf (to_eye[0] * to_eye[0] + to_eye[1] * to_eye[1] + to_eye[2] * to_eye[2]);
 		if (length > 1e-12f)
 		{
-			sample_normal (normals, indices, sample, n);
+			sample_normal (positions, normals, indices, sample, n);
 			facing = (n[0] * to_eye[0] + n[1] * to_eye[1] + n[2] * to_eye[2]) / length;
 			angle = acosf (CLAMP (facing, -1.0f, 1.0f)) * 180.0f / (gfloat) G_PI;
 			fade = self->max_angle >= 180.0f ? 1.0f

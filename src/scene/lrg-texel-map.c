@@ -14,10 +14,11 @@
 
 #include "lrg-texel-map-private.h"
 
-/* A triangle may repeat the texture this often, and a map hold so many
- * samples, before the uvs are called a mistake. */
+/* A triangle may repeat the texture this often, a map hold so many samples
+ * and look at so many texels before the uvs are called a mistake. */
 #define MAX_REPEAT  (64.0)
-#define MAX_SAMPLES (G_GUINT64_CONSTANT (0x10000000))
+#define MAX_SAMPLES ((gdouble) 0x10000000)
+#define MAX_VISITS  (16.0 * MAX_SAMPLES)
 
 typedef struct
 {
@@ -207,6 +208,7 @@ _lrg_texel_map_new (const LrgMeshData  *mesh,
 	const guint32     *indices;
 	guint              n_triangles = lrg_mesh_data_get_n_triangles (mesh);
 	guint              t;
+	gdouble            visits = 0.0;
 	gboolean           ok = TRUE;
 
 	uvs = target == LRG_MESH_ATTRIBUTE_UV2 ? lrg_mesh_data_get_uv2 (mesh, NULL)
@@ -262,7 +264,15 @@ _lrg_texel_map_new (const LrgMeshData  *mesh,
 				continue;
 		}
 		if (hi_x - lo_x > MAX_REPEAT * width || hi_y - lo_y > MAX_REPEAT * height ||
-		    fabs (lo_x) > 1e15 || fabs (lo_y) > 1e15 || samples->len > MAX_SAMPLES)
+		    fabs (lo_x) > 1e15 || fabs (lo_y) > 1e15)
+		{
+			ok = FALSE;
+			break;
+		}
+		/* before the work, not after: one triangle can be too much */
+		visits += (hi_x - lo_x + 2.0) * (hi_y - lo_y + 2.0);
+		if (visits > MAX_VISITS ||
+		    samples->len + (wrap ? 0.5 * fabs (tri.area) : 0.0) > MAX_SAMPLES)
 		{
 			ok = FALSE;
 			break;

@@ -459,6 +459,34 @@ test_curvature_and_height (void)
 	g_assert_cmpfloat (lrg_mesh_baker_get_miss_ratio (plate), ==, 1.0);
 }
 
+/* Asked for too much: an error, not an attempt to get 64 GiB. */
+static void
+test_limits (void)
+{
+	g_autoptr(LrgMeshData)  low = new_floor (1, FALSE, 0.0f);
+	g_autoptr(LrgMeshBaker) baker = lrg_mesh_baker_new (low, NULL, NULL);
+	g_autoptr(LrgMeshBaker) repeating = NULL;
+	g_autoptr(GError)       error = NULL;
+	gfloat                 *uvs;
+	guint                   i;
+
+	lrg_mesh_baker_set_size (baker, 16384, 16384);
+	lrg_mesh_baker_set_supersampling (baker, 4);
+	g_assert_null (lrg_mesh_baker_bake (baker, LRG_MESH_BAKE_NORMAL, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+	g_clear_error (&error);
+
+	/* two triangles that repeat the texture 60 x 60 times */
+	uvs = lrg_mesh_data_edit_uvs (low);
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (low) * 2; i++)
+		uvs[i] *= 60.0f;
+	repeating = lrg_mesh_baker_new (low, NULL, &error);
+	g_assert_no_error (error);
+	lrg_mesh_baker_set_size (repeating, 2048, 2048);
+	g_assert_null (lrg_mesh_baker_bake (repeating, LRG_MESH_BAKE_NORMAL, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -471,6 +499,8 @@ main (int   argc,
 	g_test_add_func ("/mesh-baker/occlusion", test_occlusion);
 	g_test_add_func ("/mesh-baker/color", test_color);
 	g_test_add_func ("/mesh-baker/curvature-and-height", test_curvature_and_height);
+
+	g_test_add_func ("/mesh-baker/limits", test_limits);
 
 	return g_test_run ();
 }

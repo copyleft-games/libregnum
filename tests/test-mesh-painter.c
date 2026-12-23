@@ -551,6 +551,46 @@ test_vertex_colors (void)
 	g_assert_nonnull (lrg_mesh_painter_get_surface (painter));
 }
 
+/* Another layer chosen in the middle of a stroke stays as it is. */
+static void
+test_layer_change_in_stroke (void)
+{
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new ();
+	g_autoptr(LrgMeshPainter) painter = NULL;
+	LrgImageDocument         *document;
+	const gfloat              middle[3] = { 0.5f, 0.5f, 0.0f };
+
+	add_card (mesh, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, TRUE, whole);
+	painter = lrg_mesh_painter_new (mesh, 64, 64, NULL);
+	document = lrg_mesh_painter_get_document (painter);
+	lrg_mesh_painter_set_brush_color (painter, 1.0f, 0.0f, 0.0f, 1.0f);
+	lrg_mesh_painter_fill (painter, -1);
+	lrg_mesh_painter_set_brush_color (painter, 0.0f, 0.0f, 1.0f, 0.5f);
+	g_assert_true (lrg_mesh_painter_begin_stroke (painter));
+	lrg_image_document_add_layer (document, "other");
+	lrg_mesh_painter_stroke_to (painter, middle, 1.0f);
+	lrg_mesh_painter_end_stroke (painter);
+	g_assert_cmpuint (alpha_at (active_image (painter), 32, 32), ==, 0);
+}
+
+/* Normals of no length: the triangle's own are used. */
+static void
+test_zero_normals (void)
+{
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new ();
+	g_autoptr(LrgMeshPainter) painter = NULL;
+	g_autoptr(GrlImage)       quarters = new_quarters (32);
+	const gfloat              middle[3] = { 0.5f, 0.5f, 0.0f };
+	const gfloat              normal[3] = { 0.0f, 0.0f, 1.0f };
+	const gfloat              up[3] = { 0.0f, 1.0f, 0.0f };
+
+	add_card (mesh, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, TRUE, whole);
+	memset (lrg_mesh_data_edit_normals (mesh), 0, 4 * 3 * sizeof (gfloat));
+	painter = lrg_mesh_painter_new (mesh, 64, 64, NULL);
+	g_assert_true (lrg_mesh_painter_project_decal (painter, quarters, middle, normal, up, 1.0f, 1.0f, 0.1f, 1.0f));
+	assert_color (active_image (painter), 5, 5, 255, 0, 0, 255);
+}
+
 /* An unwrapped body: a stroke is whole in 3D however the charts lie. */
 static void
 test_unwrapped (void)
@@ -640,6 +680,8 @@ main (int   argc,
 	g_test_add_func ("/mesh-painter/projection-shadow", test_projection_shadow);
 	g_test_add_func ("/mesh-painter/vertex-colors", test_vertex_colors);
 	g_test_add_func ("/mesh-painter/unwrapped", test_unwrapped);
+	g_test_add_func ("/mesh-painter/layer-change-in-stroke", test_layer_change_in_stroke);
+	g_test_add_func ("/mesh-painter/zero-normals", test_zero_normals);
 
 	return g_test_run ();
 }

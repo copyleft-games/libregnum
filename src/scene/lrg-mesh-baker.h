@@ -112,7 +112,8 @@ void lrg_mesh_baker_get_size (LrgMeshBaker *self,
  * @self: an #LrgMeshBaker
  * @factor: 1 .. 4 (default 1); factor x factor points per texel
  *
- * Smooths the textures by baking them larger and averaging.
+ * Smooths the textures by baking them larger and averaging.  Width x
+ * height x factor x factor may be at most 16384 x 16384.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mesh_baker_set_supersampling (LrgMeshBaker *self,
@@ -275,6 +276,9 @@ void lrg_mesh_baker_set_slot_image (LrgMeshBaker *self,
  * high mesh.  Texels outside the charts get a neutral value (for
  * %LRG_MESH_BAKE_COLOR: transparent).
  *
+ * Errors are #LrgMeshDataError: uvs that repeat the texture too often, or
+ * too many points (lrg_mesh_baker_set_supersampling()).
+ *
  * To see a normal map as it was baked, keep the low mesh's normals and
  * uvs.  Its tangents are the mesh's own, or those of
  * lrg_mesh_data_compute_tangents().
@@ -291,7 +295,8 @@ GrlImage * lrg_mesh_baker_bake (LrgMeshBaker    *self,
  * @self: an #LrgMeshBaker
  *
  * Returns: the part of the points of the last bake, 0 .. 1, for which no
- *   high surface was in reach; they show the low mesh
+ *   high surface was in reach; they are neutral, as the low mesh is
+ *   (for %LRG_MESH_BAKE_COLOR: transparent)
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_mesh_baker_get_miss_ratio (LrgMeshBaker *self);

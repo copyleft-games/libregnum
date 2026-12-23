@@ -92,6 +92,7 @@ A brush is a ball in the space of the mesh. What lies inside is painted, whereve
 
 - Colours are display colours (sRGB), and layers blend in display space, as in an image editor.
 - Opacity is that of the whole stroke: going over a place twice does not darken it. A second stroke does.
+- A stroke belongs to the layer it began on; once another layer is active it paints nothing.
 - Several places may share texels (mirrored uvs, uvs that repeat). Painting one paints all.
 - A projection fades out over the last 15 degrees before =max-angle=, where it would smear.
 - A picture much larger than its place on the texture is not filtered down: scale it first.
@@ -114,7 +115,7 @@ A brush is a ball in the space of the mesh. What lies inside is painted, whereve
 | =lrg_mesh_baker_bake()= | one map (=LrgMeshBakeMap=); more maps after it reuse the search (GType: =lrg_mesh_bake_map_get_type()=) |
 | =lrg_mesh_baker_get_miss_ratio()= | the part of the texels that found no high mesh |
 | =lrg_mesh_baker_set_size()=, =lrg_mesh_baker_get_size()= | texture size, 1024 x 1024 by default |
-| =lrg_mesh_baker_set_supersampling()=, =lrg_mesh_baker_get_supersampling()= | 1 .. 4 points per texel and side |
+| =lrg_mesh_baker_set_supersampling()=, =lrg_mesh_baker_get_supersampling()= | 1 .. 4 points per texel and side, at most 16384 x 16384 points in all |
 | =lrg_mesh_baker_set_padding()=, =lrg_mesh_baker_get_padding()= | texels around the charts, 8 by default |
 | =lrg_mesh_baker_set_ray_distance()=, =lrg_mesh_baker_get_ray_distance()= | how far off the high mesh may be, 5 % of the diagonal by default |
 | =lrg_mesh_baker_set_occlusion()= | rays per point and how far they reach |
