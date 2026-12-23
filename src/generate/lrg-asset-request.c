@@ -92,8 +92,9 @@ add_reference (LrgAssetRequest *self,
     reference = g_new0 (Reference, 1);
     reference->data = g_bytes_ref (data);
     reference->mime_type = mime_type;
-    reference->role = g_strdup (role);
-    reference->name = g_strdup (name);
+    /* a file's name can be any bytes */
+    reference->role = role != NULL ? g_utf8_make_valid (role, -1) : NULL;
+    reference->name = name != NULL ? g_utf8_make_valid (name, -1) : NULL;
     g_ptr_array_add (self->references, reference);
 }
 
@@ -549,6 +550,9 @@ lrg_asset_request_build_prompt (LrgAssetRequest  *self,
             g_string_append_c (out, *p);
         }
     }
+    /* a picture alone: no separators for a prompt that is not there */
+    if (self->prompt == NULL)
+        g_string_erase (out, 0, (gssize) strspn (out->str, " ,.;:"));
     if (bracket)
     {
         g_set_error_literal (error, LRG_ASSET_GENERATION_ERROR,
@@ -559,11 +563,21 @@ lrg_asset_request_build_prompt (LrgAssetRequest  *self,
     return g_string_free (g_steal_pointer (&out), FALSE);
 }
 
+static gboolean
+is_text (const gchar *text)
+{
+    return text == NULL || g_utf8_validate (text, -1, NULL);
+}
+
 gboolean
 lrg_asset_request_validate (LrgAssetRequest  *self,
                             GError          **error)
 {
     g_autofree gchar *prompt = NULL;
+    GHashTableIter    iter;
+    gpointer          key;
+    gpointer          value;
+    gboolean          valid = TRUE;
 
     g_return_val_if_fail (LRG_IS_ASSET_REQUEST (self), FALSE);
     g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
@@ -573,6 +587,19 @@ lrg_asset_request_validate (LrgAssetRequest  *self,
         g_set_error_literal (error, LRG_ASSET_GENERATION_ERROR,
                              LRG_ASSET_GENERATION_ERROR_INVALID_REQUEST,
                              "the request has neither a prompt nor a reference image");
+        return FALSE;
+    }
+    if (!is_text (self->prompt) || !is_text (self->negative_prompt) || !is_text (self->style) ||
+        !is_text (self->template) || !is_text (self->model) || !is_text (self->licence))
+        valid = FALSE;
+    g_hash_table_iter_init (&iter, self->parameters);
+    while (valid && g_hash_table_iter_next (&iter, &key, &value))
+        valid = is_text (key) && is_text (value);
+    if (!valid)
+    {
+        g_set_error_literal (error, LRG_ASSET_GENERATION_ERROR,
+                             LRG_ASSET_GENERATION_ERROR_INVALID_REQUEST,
+                             "the request has a text that is not UTF-8");
         return FALSE;
     }
     prompt = lrg_asset_request_build_prompt (self, error);

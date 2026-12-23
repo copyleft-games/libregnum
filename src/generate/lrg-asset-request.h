@@ -62,8 +62,8 @@ lrg_asset_request_copy (LrgAssetRequest *self);
  * @self: an #LrgAssetRequest
  * @error: (nullable): return location for a #GError
  *
- * Checks that there is a prompt or a reference image and that the template
- * can be expanded. lrg_asset_generator_generate_async() does this first.
+ * Checks that there is a prompt or a reference image, that every text is
+ * UTF-8 and that the template can be expanded. lrg_asset_generator_generate_async() does this first.
  *
  * Returns: %FALSE with %LRG_ASSET_GENERATION_ERROR_INVALID_REQUEST
  */

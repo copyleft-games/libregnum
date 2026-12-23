@@ -22,6 +22,11 @@
 #define GLB_CHUNK_HEADER    (8)
 #define GLB_CHUNK_JSON      (0x4E4F534Au)
 
+/* unpacked at a time to measure a PNG */
+#define PNG_SCRATCH         (65536)
+/* real progressive files have about ten */
+#define JPEG_MAX_SCANS      (128)
+
 /* values read by the animation samplers and skins of one model */
 #define MAX_ANIMATION_VALUES (16777216u)
 
@@ -116,6 +121,45 @@ read_le32 (const guint8 *p)
     return ((guint32) p[3] << 24) | ((guint32) p[2] << 16) | ((guint32) p[1] << 8) | p[0];
 }
 
+/* the bytes of the pixels before compression, with the filter byte of each
+ * row; 0 for a header that is not allowed */
+static guint64
+png_raw_size (const guint8 *header)
+{
+    static const guint8 channels[7] = { 1, 0, 3, 1, 2, 0, 4 };
+    /* the passes of Adam7: first column and row, steps */
+    static const guint8 passes[7][4] = {
+        { 0, 0, 8, 8 }, { 4, 0, 8, 8 }, { 0, 4, 4, 8 }, { 2, 0, 4, 4 }, { 0, 2, 2, 4 }, { 1, 0, 2, 2 }, { 0, 1, 1, 2 }
+    };
+    guint64 width = read_be32 (header);
+    guint64 height = read_be32 (header + 4);
+    guint8  depth = header[8];
+    guint8  type = header[9];
+    guint64 bits;
+    guint64 size = 0;
+    guint   i;
+
+    if (width == 0 || height == 0 || width > G_MAXINT32 || height > G_MAXINT32 || type > 6 || channels[type] == 0 ||
+        (depth != 1 && depth != 2 && depth != 4 && depth != 8 && depth != 16) ||
+        header[10] != 0 || header[11] != 0 || header[12] > 1)
+        return 0;
+    bits = (guint64) depth * channels[type];
+    if (header[12] == 0)
+        return height > G_MAXUINT64 / ((width * bits + 7) / 8 + 1) ? 0 : height * ((width * bits + 7) / 8 + 1);
+    for (i = 0; i < 7; i++)
+    {
+        guint64 columns = (width + passes[i][2] - 1 - passes[i][0]) / passes[i][2];
+        guint64 rows = (height + passes[i][3] - 1 - passes[i][1]) / passes[i][3];
+
+        if (columns == 0 || rows == 0)
+            continue;
+        if (rows > (G_MAXUINT64 - size) / ((columns * bits + 7) / 8 + 1))
+            return 0;
+        size += rows * ((columns * bits + 7) / 8 + 1);
+    }
+    return size;
+}
+
 /* the size in the header; every chunk whole and with the right checksum */
 static gboolean
 inspect_png (const guint8  *data,
@@ -160,6 +204,58 @@ inspect_png (const guint8  *data,
     return invalid (error, "the PNG is truncated");
 }
 
+/* The compressed pixels of a PNG inspect_png() accepted hold as much as the
+ * header says.  The decoder unpacks all there is before it looks: a file of
+ * a few MB could take GBs. */
+static gboolean
+check_png_pixels (const guint8  *data,
+                  GError       **error)
+{
+    g_autofree guint8 *scratch = g_malloc (PNG_SCRATCH);
+    z_stream           stream;
+    guint64            expected = png_raw_size (data + 16);
+    guint64            total = 0;
+    gsize              at;
+    gint               status = Z_OK;
+
+    if (expected == 0)
+        return invalid (error, "the PNG's header is damaged");
+    memset (&stream, 0, sizeof (stream));
+    if (inflateInit (&stream) != Z_OK)
+        return invalid (error, "the PNG cannot be unpacked");
+    for (at = 8; memcmp (data + at + 4, "IEND", 4) != 0 && status == Z_OK && total <= expected;
+         at += (gsize) read_be32 (data + at) + 12)
+    {
+        if (memcmp (data + at + 4, "IDAT", 4) != 0)
+            continue;
+        stream.next_in = (Bytef *) (data + at + 8);
+        stream.avail_in = read_be32 (data + at);
+        do
+        {
+            stream.next_out = scratch;
+            stream.avail_out = PNG_SCRATCH;
+            status = inflate (&stream, Z_NO_FLUSH);
+            total += PNG_SCRATCH - stream.avail_out;
+        }
+        while (status == Z_OK && stream.avail_out == 0 && total <= expected);
+        if (status == Z_BUF_ERROR)
+            status = Z_OK;      /* it wants the next chunk */
+    }
+    inflateEnd (&stream);
+    if (total > expected)
+        return invalid (error, "the PNG has more pixels than its header says");
+    if (total < expected || status != Z_STREAM_END)
+        return invalid (error, "the PNG's pixels are damaged");
+    return TRUE;
+}
+
+/* SOF0..SOF15 without DHT (c4), JPG (c8) and DAC (cc) */
+static gboolean
+is_frame_marker (guint8 marker)
+{
+    return marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc;
+}
+
 /* the size in the frame header, which must come before the pixels */
 static gboolean
 inspect_jpeg (const guint8  *data,
@@ -188,8 +284,7 @@ inspect_jpeg (const guint8  *data,
         length = ((guint) data[at + 2] << 8) | data[at + 3];
         if (length < 2 || length > size - at - 2)
             return invalid (error, "the JPEG is truncated");
-        /* SOF0..SOF15 without DHT (c4), JPG (c8) and DAC (cc) */
-        if (marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc)
+        if (is_frame_marker (marker))
         {
             if (length < 8)
                 return invalid (error, "the JPEG is damaged");
@@ -200,6 +295,52 @@ inspect_jpeg (const guint8  *data,
         at += (gsize) length + 2;
     }
     return invalid (error, "the JPEG has no frame");
+}
+
+/* every segment of a JPEG as far as its end; one frame, not too many scans */
+static gboolean
+check_jpeg_pixels (const guint8  *data,
+                   gsize          size,
+                   GError       **error)
+{
+    gsize at = 2;
+    guint frames = 0;
+    guint scans = 0;
+
+    while (at + 2 <= size)
+    {
+        guint8 marker = data[at + 1];
+        guint  length;
+
+        if (data[at] != 0xff)
+            return invalid (error, "the JPEG is damaged");
+        if (marker == 0xff)
+        {
+            at++;
+            continue;
+        }
+        if (marker == 0xd9)
+            return scans > 0 || invalid (error, "the JPEG has no pixels");
+        if (at + 4 > size)
+            break;
+        length = ((guint) data[at + 2] << 8) | data[at + 3];
+        if (length < 2 || length > size - at - 2)
+            break;
+        /* a second frame could have another size than the one checked */
+        if (is_frame_marker (marker) && ++frames > 1)
+            return invalid (error, "the JPEG has more than one frame");
+        at += (gsize) length + 2;
+        if (marker != 0xda)
+            continue;
+        /* each scan makes the decoder visit every block again */
+        if (++scans > JPEG_MAX_SCANS)
+            return invalid (error, "the JPEG has too many scans");
+        /* the pixels, up to a marker that is no stuffed zero and no restart */
+        while (at + 2 <= size && (data[at] != 0xff || data[at + 1] == 0 ||
+                                  (data[at + 1] >= 0xd0 && data[at + 1] <= 0xd7)))
+            at++;
+    }
+    return invalid (error, "the JPEG is truncated");
 }
 
 GrlImage *
@@ -248,6 +389,8 @@ lrg_asset_validate_image (GBytes                *data,
                      width, height, limits->max_dimension);
         return NULL;
     }
+    if (png ? !check_png_pixels (bytes, error) : !check_jpeg_pixels (bytes, size, error))
+        return NULL;
 
     image = grl_image_new_from_memory (png ? ".png" : ".jpg", bytes, size);
     if (image == NULL || !grl_image_is_valid (image) ||
@@ -291,6 +434,13 @@ _lrg_asset_parse_json (const gchar  *text,
         }
         else if (c == '"')
             quoted = TRUE;
+        else if (c == '/' || c == '\'')
+        {
+            /* comments and '...' are no JSON, but the parser may take them
+             * and then sees other brackets than this loop */
+            invalid (error, "not valid JSON: a character outside of a string");
+            return NULL;
+        }
         else if (c == '[' || c == '{')
         {
             if (++depth > JSON_MAX_DEPTH)
@@ -394,6 +544,40 @@ accessor_count (JsonArray   *accessors,
                 (guint64) G_MAXINT32);
 }
 
+/* the array @member of every element of the array @name holds indices only:
+ * the reader takes that for granted */
+static gboolean
+check_indices (JsonObject   *root,
+               const gchar  *name,
+               const gchar  *member,
+               GError      **error)
+{
+    JsonArray *array;
+    JsonArray *indices;
+    guint      n;
+    guint      n_indices;
+    guint      i;
+    guint      k;
+
+    n = array_size (root, name, &array);
+    for (i = 0; i < n; i++)
+    {
+        n_indices = array_size (element_object (array, i), member, &indices);
+        for (k = 0; k < n_indices; k++)
+        {
+            JsonNode *node = json_array_get_element (indices, k);
+
+            if (!JSON_NODE_HOLDS_VALUE (node) || json_node_get_value_type (node) != G_TYPE_INT64)
+            {
+                g_set_error (error, LRG_ASSET_GENERATION_ERROR, LRG_ASSET_GENERATION_ERROR_INVALID_DATA,
+                             "the model's %s have %s that are no indices", name, member);
+                return FALSE;
+            }
+        }
+    }
+    return TRUE;
+}
+
 /* everything is in the file, and in a form the engine reads */
 static gboolean
 check_model_references (JsonObject  *root,
@@ -444,7 +628,8 @@ check_model_references (JsonObject  *root,
         if (object == NULL || !json_object_has_member (object, "bufferView"))
             return invalid (error, "the model has geometry without data");
     }
-    return TRUE;
+    return check_indices (root, "scenes", "nodes", error) && check_indices (root, "nodes", "children", error) &&
+           check_indices (root, "skins", "joints", error);
 }
 
 /* the geometry as declared, before any of it is read */

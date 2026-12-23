@@ -256,8 +256,13 @@ put_string (YamlMapping *mapping,
             const gchar *name,
             const gchar *value)
 {
-    if (value != NULL)
-        yaml_mapping_set_string_member (mapping, name, value);
+    g_autofree gchar *valid = NULL;
+
+    if (value == NULL)
+        return;
+    /* one stray byte must not cost the whole record */
+    valid = g_utf8_make_valid (value, -1);
+    yaml_mapping_set_string_member (mapping, name, valid);
 }
 
 static const gchar *
