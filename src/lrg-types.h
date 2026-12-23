@@ -476,6 +476,7 @@ typedef struct _LrgImageCanvas    LrgImageCanvas;
 typedef struct _LrgPalette         LrgPalette;
 typedef struct _LrgPixelPainter    LrgPixelPainter;
 typedef struct _LrgPixelSelection  LrgPixelSelection;
+typedef struct _LrgPixelGrid       LrgPixelGrid;
 
 /* LrgHdrCanvas is a final type - no Class forward declaration needed */
 typedef struct _LrgHdrCanvas      LrgHdrCanvas;

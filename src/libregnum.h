@@ -181,6 +181,7 @@
 #include "pixelart/lrg-pixel-selection.h"
 #include "pixelart/lrg-pixel-scale.h"
 #include "pixelart/lrg-pixel-painter.h"
+#include "pixelart/lrg-pixel-cleanup.h"
 
 /* ECS module */
 #include "ecs/lrg-component.h"

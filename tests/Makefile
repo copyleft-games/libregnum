@@ -476,6 +476,7 @@ TEST_SOURCES := \
 	test-image-document.c \
 	test-palette.c \
 	test-pixel-painter.c \
+	test-pixel-cleanup.c \
 	test-vector-image.c \
 	test-reel.c \
 	test-term.c \
