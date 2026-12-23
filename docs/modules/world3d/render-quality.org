@@ -67,6 +67,13 @@ lrg_render_quality_revert (quality, "motion-blur");
 | =reflection-distance= | 40 | 40 | 40 | 40 | 60 | 80 | The longest reflected ray, in world units |
 | =reflection-thickness= | 0.35 | 0.35 | 0.35 | 0.35 | 0.35 | 0.35 | How thick what is on the screen is taken to be, in world units |
 | =reflection-roughness= | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | The roughness from which on surfaces only reflect probes and the environment |
+| =ray-tracing= | no | no | no | no | yes | yes | Whether reflections are found with rays through the scene, so that they show what is hidden, behind the camera or out of the picture too ([[file:ray-tracing.org][Ray traced reflections]]) |
+| =ray-resolution= | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 | 1 | The share of the width and height drawn at that reflections are searched at: 1 is a ray for every pixel, 0.5 one for every four |
+| =ray-roughness= | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | The roughness from which on surfaces get no rays, only what is on the screen |
+| =ray-bounces= | 1 | 1 | 1 | 1 | 1 | 2 | How often a ray is reflected: 2 shows mirrors in mirrors |
+| =ray-distance= | 200 | 200 | 200 | 200 | 200 | 200 | The longest ray, and how far from the eye things are still found, in world units |
+| =ray-triangles= | 200000 | 200000 | 200000 | 200000 | 200000 | 200000 | Triangles of all meshes together that rays look for; finer meshes are simplified |
+| =ray-screen= | yes | yes | yes | yes | yes | yes | Whether a ray that hits nothing is looked for on the screen, which has the grass, leaves and fur rays do not find |
 | =temporal-antialiasing= | no | no | yes | yes | yes | yes | Whether edges are smoothed, and noise removed, by averaging frames |
 | =temporal-blend= | 0.1 | 0.1 | 0.1 | 0.1 | 0.08 | 0.06 | The share of the new frame in that average |
 | =fxaa= | no | yes | no | no | no | no | Whether =LrgFxaa= smooths edges while =temporal-antialiasing= is off |
@@ -127,7 +134,9 @@ What a driver or a view cannot do switches itself off; the rest of the frame is 
 |-------+----------|
 | A lit view | all |
 | Half-float render targets and mipmaps (every OpenGL 3.3 driver; OpenGL ES 3 with =EXT_color_buffer_half_float= or =EXT_color_buffer_float=) | all but the first three of the enumeration, which are in the lit shader |
-| A perspective view | contact shadows, occlusion, bounced light, reflections, temporal antialiasing, motion blur |
+| Full-float render targets, texture arrays (every OpenGL 3.3 driver; OpenGL ES 3 with =EXT_color_buffer_float=) | ray tracing |
+| Reflections | ray tracing |
+| A perspective view | contact shadows, occlusion, bounced light, reflections, ray tracing, temporal antialiasing, motion blur |
 | Ground truth occlusion | bounced light (the same search finds both) |
 
 =LRG_WORLD3D_RENDER_FLAG_POST= has no say in it: that flag switches the game's own post stack, which runs after the quality's effects. A bloom or tone map in it replaces the quality's.
@@ -194,12 +203,12 @@ The passes, their order and their cost are in [[file:../../guides/rendering-pipe
 :PROPERTIES:
 :CUSTOM_ID: limits
 :END:
-- Light from the screen knows only what is on it. Reflections of what is behind the camera or hidden come from probes and the environment, with a soft edge between the two.
+- Light from the screen knows only what is on it. Without =ray-tracing=, reflections of what is behind the camera or hidden come from probes and the environment, with a soft edge between the two; with it, see [[file:ray-tracing.org::#limits][its limits]]. Bounced light and contact shadows stay on the screen either way.
 - Particles have no velocity; the average takes the pixels they change as they are, so thin rain shows and leaves no trail, but its edges are not smoothed over the frames.
 - Transparent surfaces, billboards, swaying foliage, water and items with their own draw function have no velocity of their own: they take that of what is behind them. Fast ones can smear a little and are blurred by the camera's movement only.
 - Shadows have no velocity either: under temporal antialiasing the edge of a fast shadow lags a pixel or two behind its caster. Fast edges are also a little stepped, more so with a small =render-scale=.
 - A driver with only 16 texture units has none left for occlusion, contact shadows, bounced light and reflections from the screen: they switch themselves off, and =lrg_world3d_renderer_get_feature()= says so.
-- Reflections show moving things where they were a frame ago.
+- Reflections without rays show moving things where they were a frame ago.
 - Depth of field ignores the anamorphic squeeze.
 - A game that changes the shadow renderer's sun, filter or strength while a quality is in force loses the change: the quality sets them. Override =shadow-distance= and its neighbours instead.
 - Tried on Mesa's software OpenGL; the shaders also compile as GLSL ES 3.00.
@@ -225,5 +234,5 @@ Types: =LrgRenderQualityLevel= (=LRG_TYPE_RENDER_QUALITY_LEVEL=, =lrg_render_qua
 :PROPERTIES:
 :CUSTOM_ID: see-also
 :END:
-- [[file:renderer.org][LrgWorld3DRenderer]], [[file:../cinematic/index.org][Cinematics]], [[file:../graphics/material.org][LrgMaterial]]
+- [[file:ray-tracing.org][Ray traced reflections]], [[file:renderer.org][LrgWorld3DRenderer]], [[file:../cinematic/index.org][Cinematics]], [[file:../graphics/material.org][LrgMaterial]]
 - =tests/test-render-quality.c=: each feature with a check of what it does to the light

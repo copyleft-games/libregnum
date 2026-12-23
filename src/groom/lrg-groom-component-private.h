@@ -37,4 +37,12 @@ G_GNUC_INTERNAL LrgMaterial * _lrg_groom_component_get_layer_material (LrgGroomC
 G_GNUC_INTERNAL guint64 _lrg_groom_coat_get_layer_serial (LrgGroomCoat *coat,
                                                           guint         layer);
 
+/* The mean linear colour of the coat and, last, the share of the skin it
+ * hides: how a skin stands in for its coat.  FALSE without a coat, or when
+ * the skin has its colours already (#LrgGroomComponent:tint-skin). */
+G_GNUC_INTERNAL gboolean _lrg_groom_component_get_tint (LrgGroomComponent *self,
+                                                        gfloat            *out);
+G_GNUC_INTERNAL void _lrg_groom_coat_get_tint (LrgGroomCoat *coat,
+                                               gfloat       *out);
+
 G_END_DECLS

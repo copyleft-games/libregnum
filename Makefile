@@ -1104,6 +1104,7 @@ SOURCES := \
 	src/graphics/lrg-decal.c \
 	src/graphics/lrg-mesh-simplify.c \
 	src/graphics/lrg-lod-group.c \
+	src/graphics/lrg-ray-scene.c \
 	src/graphics/lrg-texture-sampling.c \
 	src/shading/lrg-sdf.c \
 	src/shading/lrg-noise.c \

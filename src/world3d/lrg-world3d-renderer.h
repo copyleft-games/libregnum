@@ -69,10 +69,15 @@ G_BEGIN_DECLS
  *   environment's prefiltered reflection (blended with the nearest
  *   reflection probes) at each surface's own roughness, without Fresnel;
  *   black without an environment
+ * @LRG_WORLD3D_RENDER_MODE_RAYS: a lit frame, shown as where its
+ *   reflections come from: a ray that hit something (red; yellow when its
+ *   colour could be taken from the last picture), a ray that saw the sky
+ *   (blue), the screen (green), the environment alone (grey); black
+ *   without #LrgRenderQuality:ray-tracing (Since: 0.34)
  *
  * How the colour passes shade surfaces.  The values match
  * #LrgEditorRenderMode one to one, so the editor's viewport modes map
- * straight onto the runtime renderer.  The last five are debug views:
+ * straight onto the runtime renderer.  OVERDRAW to REFLECTIONS are debug views:
  * they replace the colour passes' shading, clear to black and skip the
  * sky and the post chain, so their colours read as they are.
  */
@@ -87,7 +92,8 @@ typedef enum
 	LRG_WORLD3D_RENDER_MODE_UV,
 	LRG_WORLD3D_RENDER_MODE_LIGHT_COMPLEXITY,
 	LRG_WORLD3D_RENDER_MODE_AO,
-	LRG_WORLD3D_RENDER_MODE_REFLECTIONS
+	LRG_WORLD3D_RENDER_MODE_REFLECTIONS,
+	LRG_WORLD3D_RENDER_MODE_RAYS
 } LrgWorld3DRenderMode;
 
 LRG_AVAILABLE_IN_ALL
@@ -160,6 +166,8 @@ GType lrg_world3d_render_flags_get_type (void) G_GNUC_CONST;
  *   and the measuring of the exposure (Since: 0.34)
  * @LRG_WORLD3D_RENDER_PASS_LENS: depth of field, motion blur, exposure,
  *   bloom and tone map of an #LrgRenderQuality or camera (Since: 0.34)
+ * @LRG_WORLD3D_RENDER_PASS_RAYS: ray traced reflections, with the search
+ *   trees they need (Since: 0.34)
  *
  * The passes a render can run.  A frame runs them in this order:
  * shadow, prepass, SSAO, sky, opaque, cutout, volumetric, transparent,
@@ -180,7 +188,8 @@ typedef enum
 	LRG_WORLD3D_RENDER_PASS_VELOCITY,
 	LRG_WORLD3D_RENDER_PASS_SCREEN,
 	LRG_WORLD3D_RENDER_PASS_TEMPORAL,
-	LRG_WORLD3D_RENDER_PASS_LENS
+	LRG_WORLD3D_RENDER_PASS_LENS,
+	LRG_WORLD3D_RENDER_PASS_RAYS
 } LrgWorld3DRenderPass;
 
 LRG_AVAILABLE_IN_ALL
@@ -192,7 +201,7 @@ GType lrg_world3d_render_pass_get_type (void) G_GNUC_CONST;
  *
  * The number of #LrgWorld3DRenderPass values.
  */
-#define LRG_WORLD3D_RENDER_PASS_COUNT (13)
+#define LRG_WORLD3D_RENDER_PASS_COUNT (14)
 
 /* ==========================================================================
  * LrgWorld3DView
@@ -1450,6 +1459,7 @@ GrlImage * lrg_world3d_renderer_capture_still_view (LrgWorld3DRenderer    *self,
  * @LRG_RENDER_FEATURE_AUTO_EXPOSURE: the exposure follows the scene
  * @LRG_RENDER_FEATURE_BLOOM: the quality's bloom
  * @LRG_RENDER_FEATURE_TONE_MAP: the quality's tone map
+ * @LRG_RENDER_FEATURE_RAY_TRACING: reflections of what is not on the screen
  *
  * What an #LrgRenderQuality or a camera can ask of a frame, see
  * lrg_world3d_renderer_get_feature().
@@ -1471,7 +1481,8 @@ typedef enum
 	LRG_RENDER_FEATURE_MOTION_BLUR,
 	LRG_RENDER_FEATURE_AUTO_EXPOSURE,
 	LRG_RENDER_FEATURE_BLOOM,
-	LRG_RENDER_FEATURE_TONE_MAP
+	LRG_RENDER_FEATURE_TONE_MAP,
+	LRG_RENDER_FEATURE_RAY_TRACING
 } LrgRenderFeature;
 
 /**
@@ -1481,7 +1492,7 @@ typedef enum
  *
  * Since: 0.34
  */
-#define LRG_RENDER_FEATURE_COUNT (14)
+#define LRG_RENDER_FEATURE_COUNT (15)
 
 /**
  * lrg_render_feature_get_type:

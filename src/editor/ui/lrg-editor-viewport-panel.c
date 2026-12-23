@@ -136,7 +136,7 @@ static const gchar * const preset_labels[N_PRESETS] = {
  * included); a mode without a label here shows its enum nick. */
 static const gchar * const mode_labels[] = {
 	"Lit", "Unlit", "Wireframe", "Normals", "Lighting",
-	"Overdraw", "UV", "Light Count", "AO", "Reflections"
+	"Overdraw", "UV", "Light Count", "AO", "Reflections", "Rays"
 };
 
 /* Render layers with an engine name (lrg-camera.h); the rest are

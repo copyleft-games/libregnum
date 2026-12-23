@@ -16,6 +16,8 @@
  *   velocity  from the prepass depth and the camera, then every item that
  *             moved or deforms
  *   screen    indirect light and occlusion, contact shadows -> LrgScreenLight
+ *   rays      what smooth surfaces reflect, through an LrgRayScene, into the
+ *             same LrgScreenLight
  *   (the colour passes)
  *   finish    average with the frames before, depth of field, motion blur,
  *             exposure, bloom and tone map
@@ -32,6 +34,7 @@
 #include "../cinematic/lrg-camera-shot.h"
 #include "../graphics/lrg-depth-prepass.h"
 #include "../graphics/lrg-screen-light-private.h"
+#include "../graphics/lrg-ray-scene-private.h"
 #include "../postprocess/lrg-post-processor.h"
 
 G_BEGIN_DECLS
@@ -72,6 +75,7 @@ typedef struct
 	gboolean             plain;           /* must be drawn into the target itself */
 	gboolean             gpu;
 	gboolean             units;           /* the lit shader has texture units for the screen's light */
+	const gchar         *no_rays;         /* why the driver cannot trace rays, or NULL */
 	gboolean             replay;          /* the frame debugger draws the last frame again */
 	gboolean             priming;         /* draws only the picture before a first frame */
 	gboolean             primed;          /* that picture was just drawn */
@@ -157,6 +161,23 @@ guint _lrg_realtime_screen (LrgRealtime      *self,
                             LrgDepthPrepass  *prepass,
                             const gfloat     *sun,
                             LrgScreenLight   *out);
+
+/* Reflections with rays, after _screen(): _begin() binds the target that takes
+ * what reflects and returns the program (of the lit library, its lights
+ * bound) to draw the smooth things with, solid ones first, or NULL; _end()
+ * traces and changes @out for the lit shader.  Returns the passes drawn. */
+G_GNUC_INTERNAL
+GrlShader * _lrg_realtime_rays_begin (LrgRealtime     *self,
+                                      LrgDepthPrepass *prepass,
+                                      LrgLightSet     *lights);
+G_GNUC_INTERNAL
+guint _lrg_realtime_rays_end (LrgRealtime    *self,
+                              LrgRayScene    *scene,
+                              LrgLightSet    *lights,
+                              LrgScreenLight *out);
+/* Draws where this frame's reflections come from over the bound target. */
+G_GNUC_INTERNAL
+void _lrg_realtime_rays_show (LrgRealtime *self);
 
 /* Keeps the scene as it is in @fbo now.  What is drawn after it moves without
  * a velocity (particles): the average takes those pixels as they are.  Only

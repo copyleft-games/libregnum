@@ -1792,6 +1792,7 @@ view_label (const LrgEditorViewCamera *cam,
 		case LRG_WORLD3D_RENDER_MODE_LIGHT_COMPLEXITY: suffix = " | Light count"; break;
 		case LRG_WORLD3D_RENDER_MODE_AO:               suffix = " | AO";          break;
 		case LRG_WORLD3D_RENDER_MODE_REFLECTIONS:      suffix = " | Reflections"; break;
+		case LRG_WORLD3D_RENDER_MODE_RAYS:             suffix = " | Rays";        break;
 		default:                                       suffix = "";               break;
 		}
 		break;

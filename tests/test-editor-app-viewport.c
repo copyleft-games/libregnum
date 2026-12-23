@@ -939,7 +939,7 @@ test_ed2_view_modes (EditorAppFixture *f,
 
 	g_assert_nonnull (split);
 	g_assert_nonnull (combo);
-	g_assert_cmpuint (lrg_combo_box_get_n_items (combo), ==, 10);
+	g_assert_cmpuint (lrg_combo_box_get_n_items (combo), ==, 11);
 	lrg_combo_box_set_selected (combo, (gint) LRG_EDITOR_RENDER_MODE_OVERDRAW);
 	g_assert_cmpint (lrg_editor_view_state_get_render_mode (view, 0), ==, LRG_EDITOR_RENDER_MODE_OVERDRAW);
 
@@ -950,7 +950,7 @@ test_ed2_view_modes (EditorAppFixture *f,
 		JsonObject         *o = json_node_get_object (r);
 
 		g_assert_cmpstr (json_object_get_string_member (o, "mode"), ==, "light-complexity");
-		g_assert_cmpuint (json_array_get_length (json_object_get_array_member (o, "modes")), ==, 10);
+		g_assert_cmpuint (json_array_get_length (json_object_get_array_member (o, "modes")), ==, 11);
 	}
 	g_assert_cmpint (lrg_editor_view_state_get_render_mode (view, 0), ==, LRG_EDITOR_RENDER_MODE_LIGHT_COMPLEXITY);
 	efx_frames (f, 2);

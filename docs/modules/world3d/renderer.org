@@ -80,7 +80,7 @@ Flags: =UNLIT= items use the unlit shader in the lit modes, =DOUBLE_SIDED= turns
 14. *Debug draw*: =lrg_debug_draw_draw_3d()= with =LRG_WORLD3D_RENDER_FLAG_DEBUG_DRAW= and a debug draw set; after the 3D mode ends, =lrg_debug_draw_draw_labels()=.
 15. *Post* (=POST=): with =LRG_WORLD3D_RENDER_FLAG_POST= and a post processor with effects (not in the debug views), the colour passes drew into a half-float scene image (RGBA16F, RGBA8 when the driver cannot render to it) of the view's size; =lrg_post_processor_process()= runs every enabled effect over it in priority order and the result is copied into the original target. The pass count is the number of effect passes that ran.
 
-With an [[file:render-quality.org][LrgRenderQuality]] or a camera with a lens, further passes run: =VELOCITY= and =SCREEN= after the prepass, =TEMPORAL= and =LENS= between the colour passes and the post chain ([[file:../../guides/rendering-pipeline.org::#photoreal][Photoreal frames]]).
+With an [[file:render-quality.org][LrgRenderQuality]] or a camera with a lens, further passes run: =VELOCITY=, =SCREEN= and =RAYS= after the prepass, =TEMPORAL= and =LENS= between the colour passes and the post chain ([[file:../../guides/rendering-pipeline.org::#photoreal][Photoreal frames]]).
 
 The view and projection matrices are loaded straight into rlgl (the same =lrg_math3d_look_at()= / =lrg_math3d_perspective()= the editor's picking uses), so the image and picking agree pixel for pixel. The target is left bound with its 2D projection, ready for 2D overlays.
 
@@ -100,8 +100,9 @@ The view and projection matrices are loaded straight into rlgl (the same =lrg_ma
 | =LRG_WORLD3D_RENDER_MODE_LIGHT_COMPLEXITY= | The lit library walking the grid cell (or the active list) and counting the point and spot lights whose range reaches the fragment | Ramp: near black 0, blue 1, green 2-3, yellow 4-7, red 8 or more |
 | =LRG_WORLD3D_RENDER_MODE_AO= | The material occlusion times =lrg_ssao()= on white | Runs the prepass and SSAO even while SSAO is off, with =lrg_world3d_renderer_get_ssao()='s parameters |
 | =LRG_WORLD3D_RENDER_MODE_REFLECTIONS= | =lrg_env_specular()= at each surface's roughness (environment blended with the picked probes), no Fresnel | Black without an environment |
+| =LRG_WORLD3D_RENDER_MODE_RAYS= | A lit frame, then where its reflections come from: red a ray that hit something, yellow the same with its colour from the last picture, blue a ray that saw the sky, green the screen, grey the environment alone | Black without [[file:ray-tracing.org][ray tracing]] |
 
-The values equal =LrgEditorRenderMode= one to one. The five debug views (overdraw to reflections) clear to black and skip the sky and the post chain so their colours read as they are; light complexity, AO and reflections are programs built from =lrg_light_set_get_glsl_library()= and bound with =lrg_light_set_bind_shader()=, so they see exactly the lights, SSAO and environment the lit pass sees. The scene GLSL is built in (=lrg_world3d_renderer_get_shader_source()=: =scene.vs=, =lit.fs=, =unlit.fs=, =normals.fs=); the readable copies are =data/editor/shaders/*.glsl=. The 0.8 one-pass post shader (=post.fs=) is gone.
+The values up to =REFLECTIONS= equal =LrgEditorRenderMode= one to one. The five debug views (overdraw to reflections) clear to black and skip the sky and the post chain so their colours read as they are; light complexity, AO and reflections are programs built from =lrg_light_set_get_glsl_library()= and bound with =lrg_light_set_bind_shader()=, so they see exactly the lights, SSAO and environment the lit pass sees. The scene GLSL is built in (=lrg_world3d_renderer_get_shader_source()=: =scene.vs=, =lit.fs=, =unlit.fs=, =normals.fs=); the readable copies are =data/editor/shaders/*.glsl=. The 0.8 one-pass post shader (=post.fs=) is gone.
 
 *** Lights
 :PROPERTIES:
@@ -179,9 +180,9 @@ The renderer has no file format of its own: it draws render lists. What it draws
 |------+------+-------------|
 | =LrgWorld3DRenderer= | Final =GObject= (=LRG_TYPE_WORLD3D_RENDERER=) | The renderer |
 | =LrgWorld3DView= | Boxed struct (=LRG_TYPE_WORLD3D_VIEW=, =lrg_world3d_view_get_type()=) | =position[3]=, =target[3]=, =up[3]=, =fovy= (degrees), =ortho_height=, =orthographic=, =near_plane=, =far_plane=, =width=, =height= (pixels), =cull_mask= (bit N = layer N) |
-| =LrgWorld3DRenderMode= | Enum (=LRG_TYPE_WORLD3D_RENDER_MODE=, =lrg_world3d_render_mode_get_type()=) | =LIT=, =UNLIT=, =WIREFRAME=, =NORMALS=, =LIGHTING_ONLY=, =OVERDRAW=, =UV=, =LIGHT_COMPLEXITY=, =AO=, =REFLECTIONS= (nicks =lit=, =unlit=, =wireframe=, =normals=, =lighting-only=, =overdraw=, =uv=, =light-complexity=, =ao=, =reflections=) |
+| =LrgWorld3DRenderMode= | Enum (=LRG_TYPE_WORLD3D_RENDER_MODE=, =lrg_world3d_render_mode_get_type()=) | =LIT=, =UNLIT=, =WIREFRAME=, =NORMALS=, =LIGHTING_ONLY=, =OVERDRAW=, =UV=, =LIGHT_COMPLEXITY=, =AO=, =REFLECTIONS=, =RAYS= (nicks =lit=, =unlit=, =wireframe=, =normals=, =lighting-only=, =overdraw=, =uv=, =light-complexity=, =ao=, =reflections=, =rays=) |
 | =LrgWorld3DRenderFlags= | Flags (=LRG_TYPE_WORLD3D_RENDER_FLAGS=, =lrg_world3d_render_flags_get_type()=) | =NONE=, =SHADOWS=, =SKY=, =POST=, =CLEAR=, =DEBUG_DRAW=, =BATCH_STATIC=; =LRG_WORLD3D_RENDER_FLAGS_DEFAULT= = shadows, sky, clear, debug draw |
-| =LrgWorld3DRenderPass= | Enum (=LRG_TYPE_WORLD3D_RENDER_PASS=, =lrg_world3d_render_pass_get_type()=) | =SHADOW=, =SKY=, =OPAQUE=, =CUTOUT=, =TRANSPARENT=, =POST=, =PREPASS=, =SSAO=, =VOLUMETRIC= (values in the order they were added; the frame order is in [[#concepts-passes][Passes]]); =LRG_WORLD3D_RENDER_PASS_COUNT= (9) |
+| =LrgWorld3DRenderPass= | Enum (=LRG_TYPE_WORLD3D_RENDER_PASS=, =lrg_world3d_render_pass_get_type()=) | =SHADOW=, =SKY=, =OPAQUE=, =CUTOUT=, =TRANSPARENT=, =POST=, =PREPASS=, =SSAO=, =VOLUMETRIC=, =VELOCITY=, =SCREEN=, =TEMPORAL=, =LENS=, =RAYS= (values in the order they were added; the frame order is in [[#concepts-passes][Passes]]); =LRG_WORLD3D_RENDER_PASS_COUNT= (14) |
 | =LrgWorld3DAssetResolver= | Callback | =gchar * (*) (const gchar *asset, gpointer user_data)=: an absolute path (transfer full) or =NULL= for the default resolution |
 
 *** Views

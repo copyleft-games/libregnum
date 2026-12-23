@@ -16,6 +16,7 @@
 #include <rlgl.h>
 
 #include "lrg-skinned-model-component.h"
+#include "../lrg-world3d-renderer-private.h"
 #include "../lrg-entity3d.h"
 #include "../../core/lrg-asset-manager.h"
 
@@ -239,6 +240,14 @@ item_set_material (LrgSkinnedModelComponent *self,
 	item->flags = (LrgRenderItemFlags) flags;
 }
 
+void
+_lrg_skinned_model_component_pose_mesh (LrgSkinnedModelComponent *self)
+{
+	if (self->skinned_mesh != NULL && self->palette->len > 0 &&
+	    self->palette->len >= 16 * lrg_skinned_mesh_get_bone_count (self->skinned_mesh))
+		lrg_skinned_mesh_set_palette (self->skinned_mesh, (const gfloat *) (gpointer) self->palette->data);
+}
+
 /* Draws the skinned mesh of a CUSTOM item with the component's palette. */
 static void
 draw_skinned_mesh (const LrgRenderItem *item,
@@ -251,9 +260,7 @@ draw_skinned_mesh (const LrgRenderItem *item,
 
 	if (self->skinned_mesh == NULL)
 		return;
-	if (self->palette->len >= 16 * lrg_skinned_mesh_get_bone_count (self->skinned_mesh) &&
-	    self->palette->len > 0)
-		lrg_skinned_mesh_set_palette (self->skinned_mesh, (const gfloat *) (gpointer) self->palette->data);
+	_lrg_skinned_model_component_pose_mesh (self);
 	lrg_skinned_mesh_set_tint (self->skinned_mesh,
 	                           (guint8) (CLAMP (item->color[0], 0.0f, 1.0f) * 255.0f),
 	                           (guint8) (CLAMP (item->color[1], 0.0f, 1.0f) * 255.0f),

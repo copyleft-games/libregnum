@@ -1,0 +1,115 @@
+#+title: Ray traced reflections
+#+description: Mirrors, car paint, windows and puddles in LrgWorld3DRenderer that show what is hidden, behind the camera or out of the picture, with rays traced in a fragment shader on OpenGL 3.3: how to switch it on, what is in the reflections, what it costs, how it works
+#+authors: Zach Podbielniak
+#+categories: libregnum modules world3d rendering graphics performance
+#+created: 2026-12-23T16:00:00-05:00
+#+version: 0.1
+
+* Ray traced reflections
+:PROPERTIES:
+:CUSTOM_ID: ray-tracing
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:index.org][World3D]]* > Ray traced reflections
+#+end_quote
+
+** Overview
+:PROPERTIES:
+:CUSTOM_ID: overview
+:END:
+Reflections taken from the screen end where the screen ends: a car door shows no road, a window not who stands before it. With =ray-tracing= of an [[file:render-quality.org][LrgRenderQuality]], [[file:renderer.org][LrgWorld3DRenderer]] sends rays from every smooth surface through the scene instead. It is on at the levels =ultra= and =photoreal=, needs no special hardware, no baking and no change to a game.
+
+#+begin_src yaml
+# in the environment block of a .rlevel
+render_quality: {level: high, ray_tracing: true}
+#+end_src
+
+#+begin_src c
+g_object_set (quality, "ray-tracing", TRUE, "ray-resolution", 0.5f, NULL);
+#+end_src
+
+What a surface reflects is decided by its material alone: its roughness (also from a map, so a puddle in a rough road mirrors), its metal, its [[file:../graphics/material.org][clear coat]]. Blended surfaces such as window panes ask for rays too.
+
+** What is in a reflection
+:PROPERTIES:
+:CUSTOM_ID: content
+:END:
+| Thing | How rays see it |
+|-------+-----------------|
+| Shapes, models, live sculptures, LOD levels, terrain chunks, destructible parts | Their triangles, simplified when there are many ([[#budget][budget]]) |
+| Skinned models and meshes, cloth, deformable meshes | At most 4000 triangles, moved along every frame |
+| Trees and cards of foliage | The coarser of the two meshes; the nearest 2048 plants of each foliage layer |
+| Grooms | The skin below in the colours of the coat |
+| Cutout materials | With their holes |
+| Grass, particles, billboards, water, tilemaps, voxels, blended things, materials with a =transmission= of 0.5 or more, draw functions of a game | Not at all. Where a ray hits nothing the screen is asked (=ray-screen=), which has them when they are in the picture |
+
+Off-screen things are there up to =ray-distance= from the eye, whether they cast shadows or not. The colour of what is hit comes from the last picture when it was in sight there; else it is lit on the spot: sun with a shadow ray, point and spot lights, environment, emission, fog, the material's colours from a 256 x 256 copy of its maps. A ray that leaves the scene sees the environment, not the reflection probes.
+
+** Settings
+:PROPERTIES:
+:CUSTOM_ID: settings
+:END:
+The properties are in the [[file:render-quality.org::#levels][table of LrgRenderQuality]]. The ones that matter for speed:
+
+- =ray-resolution=: a ray for every pixel (1) or for one in four (0.5), the rest filled in over the frames. Mirrors are visibly softer with 0.5.
+- =ray-roughness=: below =reflection-roughness= the surfaces between the two are searched on the screen only.
+- =ray-bounces=: 1 gives a mirror in a mirror only the environment.
+
+=lrg_world3d_renderer_get_feature (renderer, LRG_RENDER_FEATURE_RAY_TRACING, &why)= tells whether the last frame had it and why not. =LRG_WORLD3D_RENDER_MODE_RAYS= shows where every reflection came from: red a ray that hit something, yellow the same with its colour from the last picture, blue the sky, green the screen, grey the environment alone. The editor has it in the list of render modes of a viewport (=Rays=).
+
+*** Budget
+:PROPERTIES:
+:CUSTOM_ID: budget
+:END:
+=ray-triangles= limits the triangles of all meshes together (a mesh counts once, however often it stands around). No mesh gets more than a thirty-second part of it, one smaller than a hundredth of =ray-distance= less; when it runs out the last ones get simpler still, down to a box. The textures for it are made at once: 60 MB for 200000 triangles, with the copies of the material maps.
+
+The search tree of a new mesh is made on a worker thread: it appears in reflections a few frames later, without a hitch. A mesh that changes keeps its old shape until the new one is ready. Many new meshes at once are handed over in turns, 250000 vertices a frame. The first frame of a renderer, stills and film frames wait for the workers, half a second at most; a cut in a running game waits 30 milliseconds.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: cost
+:END:
+=photoreal-game --bench 4 --size 1200= on an Intel Arc B390 (picture of 2133 x 1200, level =photoreal=, 126 things, 64 meshes):
+
+| Drawn at | Rays | Frame (ms) | =RAYS= pass (ms) |
+|----------+------+-----------:+-----------------:|
+| 1280 x 720 | none, the screen only | 15.1 | |
+| 1280 x 720 | one per four pixels | 15.0 | 3.7 |
+| 1280 x 720 | one per pixel | 16.5 | 5.1 |
+| 2133 x 1200 | none, the screen only | 25.8 | |
+| 2133 x 1200 | one per pixel | 29.5 | 11.4 |
+
+Much of the pass replaces the search on the screen in the lit shader, which falls away: the opaque pass gets 2 to 3 ms faster. Passes are waited for one by one, which adds to their times. At 1280 x 720 about 2 ms are the rays themselves, the rest the surface, the filter and the trees. Ten new meshes of 20000 triangles in one frame cost no extra pause. The first frame with rays compiles two programs, which took 1.5 seconds without a shader cache.
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: how
+:END:
+The pass is =LRG_WORLD3D_RENDER_PASS_RAYS=, between =SCREEN= and the colour passes.
+
+1. /Scene/ (=src/graphics/lrg-ray-scene.c=, processor): each mesh has a bounding volume hierarchy in its own space (the builder of =LrgBakeBvh=, two boxes per node), the things of the frame one over it, made anew every frame. Both lie in float textures, read with =texelFetch=: no compute shader, no storage buffer. Meshes that deform keep their tree and get new boxes.
+2. /Surface/: items smooth enough are drawn once more, against the depth of the prepass, into normal, roughness and distance of what mirrors, the clear coat or the surface with its normal map. Of blended surfaces the nearest wins.
+3. /Trace/: a direction from the visible normals of the roughness, a ray through both trees in one loop with a stack of 32, shading, further bounces. The second output is where the image was on the screen a frame ago: behind a flat mirror as far as the thing is in front, nearer in a bulging one, moved with the mirror and with the thing.
+4. /Resolve/: neighbours on the same surface with the same roughness, then the frames before at that place, cut to the colours found now. Mirrors use no frames before when every pixel has a ray: temporal antialiasing does it.
+5. The lit shader looks the result up where it would search the screen.
+
+=LRG_RAY_GLSL= and =LRG_RAY_LIGHT_GLSL= in =src/graphics/lrg-ray-glsl-private.h= are the search and the shading as GLSL functions for other shaders of the library: =lrg_ray_trace()=, =lrg_ray_surface()=, =lrg_ray_light()= and =lrg_ray_look()=, which returns the colour seen along a ray.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: limits
+:END:
+- One surface per pixel reflects with rays. Behind a window pane that is the pane: a puddle seen through it shows the environment and the probes.
+- The simplified surface may differ from the drawn one; hits closer than that difference are taken for the surface itself, so a thing loses reflections of its own parts that nearly touch.
+- Hits are not darkened by ambient occlusion, and only the first four lights of a cell of the light grid reach them.
+- Skinned meshes with a shader of their own and the custom shaders of a game get no rays on them, but are found by them.
+- Decals are in reflections only where the screen shows them.
+- A still (=lrg_world3d_renderer_capture_still()=) sends a ray per sample.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:render-quality.org][LrgRenderQuality]], [[file:renderer.org][LrgWorld3DRenderer]], [[file:../../guides/rendering-pipeline.org::#photoreal][The rendering pipeline]]
+- [[file:../lighting/path-tracer.org][LrgPathTracer]], the reference the results are compared with
+- =tests/test-ray-tracing.c=
