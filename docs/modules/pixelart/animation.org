@@ -6,9 +6,9 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Pixel Art]]* > Animation
 #+end_quote
 
-=LrgPixelAnimation= puts frames on top of an =LrgImageDocument= (=lrg_pixel_animation_new()=, =lrg_pixel_animation_get_document()=).  The document always shows the current frame; whatever draws on documents keeps working.  Switching with =lrg_pixel_animation_set_current_frame()= stores the layers and shows another frame's.  Each frame has its own undo steps.
+=LrgPixelAnimation= puts frames on top of an =LrgImageDocument= (=lrg_pixel_animation_new()=, =lrg_pixel_animation_get_document()=).  The document always shows the current frame; whatever draws on documents keeps working.  Switching with =lrg_pixel_animation_set_current_frame()= stores the layers and shows another frame's.  Each frame has its own undo steps; undoing one on a linked cel also takes back what was drawn on that cel in other frames since.
 
-Layers belong to the document and are shared by all frames: add, remove, reorder or rename them there at any time.  What one layer holds in one frame is a /cel/.
+Layers belong to the document and are shared by all frames: add, remove, reorder or rename them there at any time (a duplicated layer has the original's picture in the shown frame only).  What one layer holds in one frame is a /cel/.
 
 ** Frames
 :PROPERTIES:
@@ -55,4 +55,6 @@ g_autoptr(LrgPixelAnimation) hero =
 
 Every length in a file is checked.  Damaged files fail with =LRG_ASEPRITE_ERROR_CORRUPT= (=lrg_aseprite_error_quark()=), files that would need more than about a gigabyte with =LRG_ASEPRITE_ERROR_LIMIT=.
 
-The document's blend modes other than normal, add and replace leave alpha alone, so a /multiply/ or /screen/ layer shows nothing where there is nothing below it; Aseprite shows the layer itself there.
+By default a document's blend modes other than normal, add and replace leave alpha alone, so a /multiply/ or /screen/ layer shows nothing where there is nothing below it.  Aseprite shows the layer itself there, and so do documents read from its files: the reader turns on =lrg_image_document_set_blend_over_clear()= (=lrg_image_document_get_blend_over_clear()=).  Turn it on for a new document too when its file is meant to look the same in Aseprite.
+
+The z-index is used by =lrg_pixel_animation_flatten_frame()=, the onion skin and the sprite sheet; the document itself always shows its layers in their own order.

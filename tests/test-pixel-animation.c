@@ -294,6 +294,105 @@ test_slices (void)
 	g_assert_cmpuint (lrg_pixel_animation_get_n_slices (a), ==, 0);
 }
 
+/* steps kept for a hidden frame must not land on another layer */
+static void
+test_undo_removed_layer (void)
+{
+	g_autoptr(LrgImageDocument) doc = lrg_image_document_new (2, 1);
+	g_autoptr(LrgPixelAnimation) a = lrg_pixel_animation_new (doc);
+
+	lrg_image_document_add_layer (doc, "middle");
+	dot (a, 0, 0, &RED);
+	lrg_image_document_add_layer (doc, "top");
+	lrg_pixel_animation_add_frame (a, -1, 0, FALSE);
+	lrg_pixel_animation_set_current_frame (a, 1);
+	g_assert_true (lrg_image_document_remove_layer (doc, 1));
+	lrg_image_document_set_active_index (doc, 1);
+	lrg_pixel_animation_set_current_frame (a, 0);
+	lrg_image_document_fill_active (doc, &GREEN);
+	g_assert_false (lrg_image_document_undo (doc));
+	assert_pixel (lrg_image_document_flatten (doc), 0, 0, 0, 255, 0, 255);
+}
+
+/* whatever a slice is set to, the file written can be read again */
+static void
+test_far_slices (void)
+{
+	g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 4);
+	g_autoptr(LrgPixelAnimation) a = lrg_pixel_animation_new (doc);
+	g_autoptr(LrgPixelAnimation) b = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) error = NULL;
+	LrgPixelSliceKey key;
+	guint i;
+
+	memset (&key, 0, sizeof key);
+	key.width = G_MAXINT;
+	key.height = 2;
+	key.x = G_MININT;
+	lrg_pixel_animation_add_slice (a, "far", &key);
+	for (i = 0; i < 3; i++)
+		lrg_pixel_animation_resize_canvas (a, 4, 4, G_MININT, G_MAXINT);
+	bytes = lrg_pixel_animation_to_aseprite (a, &error);
+	g_assert_no_error (error);
+	b = lrg_pixel_animation_new_from_aseprite (bytes, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_pixel_animation_get_slice (b, 0, 0, &key));
+	g_assert_cmpint (key.height, ==, 2);
+}
+
+/* keys set in any order end up by frame, and setting one again replaces it */
+static void
+test_slice_key_order (void)
+{
+	static const guint order[] = { 3, 1, 4, 2, 3, 0 };
+	g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 4);
+	g_autoptr(LrgPixelAnimation) a = lrg_pixel_animation_new (doc);
+	LrgPixelSliceKey key;
+	guint i;
+
+	memset (&key, 0, sizeof key);
+	key.width = key.height = 1;
+	lrg_pixel_animation_add_slice (a, "s", &key);
+	for (i = 0; i < 4; i++)
+		lrg_pixel_animation_add_frame (a, -1, -1, FALSE);
+	for (i = 0; i < G_N_ELEMENTS (order); i++)
+	{
+		key.frame = order[i];
+		key.x = (gint) (order[i] * 10 + i);
+		lrg_pixel_animation_set_slice_key (a, 0, &key);
+	}
+	for (i = 0; i < 5; i++)
+	{
+		static const gint want[] = { 5, 11, 23, 34, 42 };
+
+		g_assert_true (lrg_pixel_animation_get_slice (a, 0, i, &key));
+		g_assert_cmpuint (key.frame, ==, i);
+		g_assert_cmpint (key.x, ==, want[i]);
+	}
+}
+
+static void
+test_ase_blend_over_clear (void)
+{
+	g_autoptr(LrgImageDocument) doc = lrg_image_document_new (2, 1);
+	g_autoptr(LrgPixelAnimation) a = lrg_pixel_animation_new (doc);
+	g_autoptr(LrgPixelAnimation) b = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GrlImage) flat = NULL;
+
+	dot (a, 0, 0, &GREEN);
+	lrg_image_layer_set_blend_mode (lrg_image_document_get_layer (doc, 0), GRL_IMAGE_BLEND_MULTIPLY);
+	bytes = lrg_pixel_animation_to_aseprite (a, NULL);
+	b = lrg_pixel_animation_new_from_aseprite (bytes, NULL);
+	g_assert_nonnull (b);
+	/* Aseprite shows the layer; the shown document and a flattened frame do too */
+	flat = lrg_pixel_animation_flatten_frame (b, 0);
+	assert_pixel (flat, 0, 0, 0, 255, 0, 255);
+	assert_pixel (lrg_image_document_flatten (lrg_pixel_animation_get_document (b)), 0, 0,
+	              0, 255, 0, 255);
+}
+
 static void
 test_onion (void)
 {
@@ -948,6 +1047,29 @@ test_ase_hostile (void)
 	lrg_byte_writer_write_zeros (w, 8);
 	put_chunk (chunks, 0x2019, done (w));
 	expect_failure (wrap (4, 4, 8, 0, 1, chunks), LRG_ASEPRITE_ERROR_CORRUPT);
+	/* nested groups: each path holds all names around it */
+	{
+		g_autofree gchar *name = g_strnfill (20000, 'g');
+
+		chunks = le ();
+		for (i = 0; i < 400; i++)
+			put_chunk (chunks, 0x2004, layer_payload (1, 1, i, name, -1));
+		expect_failure (wrap (4, 4, 32, 0, 400, chunks), LRG_ASEPRITE_ERROR_LIMIT);
+	}
+	/* a palette grown to its limit and dropped again, over and over */
+	chunks = le ();
+	for (i = 0; i < 10000; i++)
+	{
+		guint32 last = i % 2 == 0 ? 65535 : 0;
+
+		w = le ();
+		lrg_byte_writer_write_u32 (w, 1);
+		lrg_byte_writer_write_u32 (w, last);
+		lrg_byte_writer_write_u32 (w, last);
+		lrg_byte_writer_write_zeros (w, 8 + 6);
+		put_chunk (chunks, 0x2019, done (w));
+	}
+	expect_failure (wrap (4, 4, 8, 0, 10000, chunks), LRG_ASEPRITE_ERROR_LIMIT);
 	/* more chunks than there are */
 	expect_failure (wrap (4, 4, 32, 0, 65535, le ()), LRG_ASEPRITE_ERROR_CORRUPT);
 }
@@ -1020,6 +1142,10 @@ main (int argc, char *argv[])
 	g_test_add_func ("/pixel-animation/resize", test_resize);
 	g_test_add_func ("/pixel-animation/tags", test_tags);
 	g_test_add_func ("/pixel-animation/slices", test_slices);
+	g_test_add_func ("/pixel-animation/undo-removed-layer", test_undo_removed_layer);
+	g_test_add_func ("/pixel-animation/far-slices", test_far_slices);
+	g_test_add_func ("/pixel-animation/slice-key-order", test_slice_key_order);
+	g_test_add_func ("/pixel-animation/ase-blend-over-clear", test_ase_blend_over_clear);
 	g_test_add_func ("/pixel-animation/onion", test_onion);
 	g_test_add_func ("/pixel-animation/sprite-sheet", test_sprite_sheet);
 	g_test_add_func ("/pixel-animation/blend-modes", test_blend_modes);

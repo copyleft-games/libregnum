@@ -11,7 +11,8 @@
 
 G_BEGIN_DECLS
 
-/* Blends SRC onto DST at (OX, OY).  OPACITY is 0 to 255. */
+/* Blends SRC onto DST at (OX, OY).  OPACITY is 0 to 255; for OVER_CLEAR see
+ * lrg_image_document_set_blend_over_clear(). */
 G_GNUC_INTERNAL
 void _lrg_image_composite (guint8       *dst,
                            gint          dst_width,
@@ -22,7 +23,8 @@ void _lrg_image_composite (guint8       *dst,
                            gint          ox,
                            gint          oy,
                            gint          mode,
-                           guint         opacity);
+                           guint         opacity,
+                           gboolean      over_clear);
 
 /* An undo and redo stack taken out of a document, so each animation frame
  * keeps its own. */

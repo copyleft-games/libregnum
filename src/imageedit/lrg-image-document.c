@@ -15,7 +15,7 @@
 
 typedef struct
 {
-    guint     layer;   /* index of the snapshotted layer */
+    LrgImageLayer *layer; /* the snapshotted layer (ref); may be gone since */
     GrlImage *image;   /* owned copy of that layer's pixels */
     gint      x;       /* the layer's offset at that time */
     gint      y;
@@ -37,6 +37,7 @@ struct _LrgImageDocument
     guint       active;
     GrlImage   *flattened;   /* cached RGBA8 composite */
     gboolean    dirty;
+    gboolean    blend_over_clear;
 
     GQueue     *undo;        /* of UndoEntry* (tail = most recent) */
     GQueue     *redo;
@@ -50,6 +51,7 @@ undo_entry_free (gpointer p)
     UndoEntry *e = p;
     if (e == NULL)
         return;
+    g_clear_object (&e->layer);
     g_clear_object (&e->image);
     g_free (e);
 }
@@ -455,10 +457,30 @@ static void
 blend_pixel (guint8                 *d,
              const guint8           *s,
              gint                    mode,
-             guint                   sa)
+             guint                   sa,
+             gboolean                over_clear)
 {
     guint sr = s[0], sg = s[1], sb = s[2];
     guint dr = d[0], dg = d[1], db = d[2], da = d[3];
+
+    if (over_clear && da < 255u && mode != GRL_IMAGE_BLEND_REPLACE
+        && mode != GRL_IMAGE_BLEND_OVER)
+    {
+        /* W3C compositing: the mode acts where something lies below; the
+           rest of the source shows as it is */
+        guint out_a = sa * 255u + da * (255u - sa);
+        guint8 mixed[4];
+        guint i;
+
+        memcpy (mixed, d, 3);
+        mixed[3] = 255;
+        blend_pixel (mixed, s, mode, 255u, FALSE);
+        for (i = 0; i < 3 && out_a > 0u; i++)
+            d[i] = (guint8) ((s[i] * sa * (255u - da) + mixed[i] * sa * da
+                              + d[i] * da * (255u - sa) + out_a / 2u) / out_a);
+        d[3] = (guint8) ((out_a + 127u) / 255u);
+        return;
+    }
 
     if (mode >= LRG_IMGDOC_BLEND_SCREEN)
     {
@@ -545,7 +567,8 @@ _lrg_image_composite (guint8       *dst,
                       gint          ox,
                       gint          oy,
                       gint          mode,
-                      guint         opacity)
+                      guint         opacity,
+                      gboolean      over_clear)
 {
     gint lx, ly;
 
@@ -567,7 +590,7 @@ _lrg_image_composite (guint8       *dst,
             sa = (guint) src[sidx + 3] * opacity / 255u;
             if (sa == 0u && mode != GRL_IMAGE_BLEND_REPLACE)
                 continue;
-            blend_pixel (dst + didx, src + sidx, mode, sa);
+            blend_pixel (dst + didx, src + sidx, mode, sa, over_clear);
         }
     }
 }
@@ -626,11 +649,28 @@ lrg_image_document_flatten (LrgImageDocument *self)
                          * lrg_image_layer_get_cel_opacity (layer) * 255.0f + 0.5f);
 
         _lrg_image_composite (dst, self->width, self->height, src, lw, lh, ox, oy,
-                              (gint) mode, op255);
+                              (gint) mode, op255, self->blend_over_clear);
     }
 
     self->dirty = FALSE;
     return self->flattened;
+}
+
+void
+lrg_image_document_set_blend_over_clear (LrgImageDocument *self,
+                                         gboolean          over_clear)
+{
+    g_return_if_fail (LRG_IS_IMAGE_DOCUMENT (self));
+
+    self->blend_over_clear = over_clear != FALSE;
+    self->dirty = TRUE;
+}
+
+gboolean
+lrg_image_document_get_blend_over_clear (LrgImageDocument *self)
+{
+    g_return_val_if_fail (LRG_IS_IMAGE_DOCUMENT (self), FALSE);
+    return self->blend_over_clear;
 }
 
 void
@@ -802,7 +842,7 @@ lrg_image_document_push_undo (LrgImageDocument *self)
         return;
 
     e = g_new0 (UndoEntry, 1);
-    e->layer = self->active;
+    e->layer = g_object_ref (layer);
     e->image = grl_image_copy (lrg_image_layer_get_image (layer));
     lrg_image_layer_get_offset (layer, &e->x, &e->y);
     g_queue_push_tail (self->undo, e);
@@ -820,21 +860,20 @@ swap_layer_image (LrgImageDocument *self, GQueue *from, GQueue *to)
     UndoEntry *e;
     LrgImageLayer *layer;
     UndoEntry *cur;
+    guint index = 0;
 
-    e = g_queue_pop_tail (from);
+    /* steps of layers that were removed have nothing to restore */
+    while ((e = g_queue_pop_tail (from)) != NULL
+           && !g_ptr_array_find (self->layers, e->layer, &index))
+        undo_entry_free (e);
     if (e == NULL)
         return FALSE;
-    if (e->layer >= self->layers->len)
-    {
-        undo_entry_free (e);
-        return FALSE;
-    }
-    layer = g_ptr_array_index (self->layers, e->layer);
+    layer = e->layer;
 
     /* Save the current image onto the opposite stack, then restore the
      * snapshot.  grl_image_copy keeps the layer's image independent. */
     cur = g_new0 (UndoEntry, 1);
-    cur->layer = e->layer;
+    cur->layer = g_object_ref (layer);
     cur->image = grl_image_copy (lrg_image_layer_get_image (layer));
     lrg_image_layer_get_offset (layer, &cur->x, &cur->y);
     g_queue_push_tail (to, cur);
@@ -845,7 +884,7 @@ swap_layer_image (LrgImageDocument *self, GQueue *from, GQueue *to)
         lrg_image_layer_set_offset (layer, e->x, e->y);
 
     lrg_image_layer_set_image (layer, e->image);
-    self->active = e->layer;
+    self->active = index;
     self->dirty = TRUE;
 
     undo_entry_free (e);

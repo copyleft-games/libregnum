@@ -202,7 +202,10 @@ cel_render (LrgPixelAnimation *self,
 		gint x1 = MAX (cel->x + cel->w, cw);
 		gint y1 = MAX (cel->y + cel->h, ch);
 
-		if ((gint64) (x1 - x0) * (y1 - y0) <= ((gint64) cw * ch + (gint64) cel->w * cel->h) * 8)
+		gint64 area = (gint64) (x1 - x0) * (y1 - y0);
+		gint64 needed = (gint64) cw * ch + (gint64) cel->w * cel->h;
+
+		if (area <= needed * 2 || (area <= needed * 8 && area <= 1024 * 1024))
 		{
 			*x = x0;
 			*y = y0;
@@ -284,13 +287,20 @@ is_foreign_layer (gpointer key,
                   gpointer value,
                   gpointer data)
 {
-	LrgImageDocument *document = data;
+	return !g_hash_table_contains (data, key);
+}
+
+/* forgets the cels of layers the document has dropped */
+static void
+frame_drop_foreign (LrgPixelAnimation *self,
+                    Frame             *frame)
+{
+	g_autoptr(GHashTable) layers = g_hash_table_new (NULL, NULL);
 	guint i;
 
-	for (i = 0; i < lrg_image_document_get_n_layers (document); i++)
-		if (lrg_image_document_get_layer (document, i) == key)
-			return FALSE;
-	return TRUE;
+	for (i = 0; i < lrg_image_document_get_n_layers (self->document); i++)
+		g_hash_table_add (layers, lrg_image_document_get_layer (self->document, i));
+	g_hash_table_foreach_remove (frame->cels, is_foreign_layer, layers);
 }
 
 void
@@ -494,8 +504,7 @@ lrg_pixel_animation_set_current_frame (LrgPixelAnimation *self,
 	_lrg_pixel_animation_commit (self);
 	FRAME (self, self->current)->history = _lrg_image_document_steal_history (self->document);
 	self->current = frame;
-	/* cels of layers the document has dropped */
-	g_hash_table_foreach_remove (FRAME (self, frame)->cels, is_foreign_layer, self->document);
+	frame_drop_foreign (self, FRAME (self, frame));
 	_lrg_pixel_animation_show (self);
 	_lrg_image_document_take_history (self->document,
 	                                  g_steal_pointer (&FRAME (self, frame)->history));
@@ -641,6 +650,13 @@ lrg_pixel_animation_set_frame_duration (LrgPixelAnimation *self,
 	FRAME (self, frame)->duration = CLAMP (milliseconds, 1, 65535);
 }
 
+static gint
+move_position (gint at,
+               gint by)
+{
+	return (gint) CLAMP ((gint64) at + by, -LRG_PIXEL_MAX_POSITION, LRG_PIXEL_MAX_POSITION);
+}
+
 void
 lrg_pixel_animation_resize_canvas (LrgPixelAnimation *self,
                                    gint               width,
@@ -671,16 +687,18 @@ lrg_pixel_animation_resize_canvas (LrgPixelAnimation *self,
 			/* a shared cel moves once */
 			if (g_hash_table_add (moved, cel))
 			{
-				cel->x += offset_x;
-				cel->y += offset_y;
+				cel->x = move_position (cel->x, offset_x);
+				cel->y = move_position (cel->y, offset_y);
 			}
 		}
 	}
 	for (i = 0; i < self->slices->len; i++)
 		for (k = 0; k < SLICE (self, i)->keys->len; k++)
 		{
-			g_array_index (SLICE (self, i)->keys, LrgPixelSliceKey, k).x += offset_x;
-			g_array_index (SLICE (self, i)->keys, LrgPixelSliceKey, k).y += offset_y;
+			LrgPixelSliceKey *key = &g_array_index (SLICE (self, i)->keys, LrgPixelSliceKey, k);
+
+			key->x = move_position (key->x, offset_x);
+			key->y = move_position (key->y, offset_y);
 		}
 	_lrg_image_document_set_canvas_size (self->document, width, height);
 	_lrg_image_document_take_history (self->document, NULL);
@@ -929,7 +947,8 @@ draw_frame (LrgPixelAnimation *self,
 		                      cel->pixels, cel->w, cel->h, cel->x, cel->y,
 		                      (gint) lrg_image_layer_get_blend_mode (layer),
 		                      (guint) (lrg_image_layer_get_opacity (layer) * cel->opacity
-		                               * 255.0f + 0.5f));
+		                               * 255.0f + 0.5f),
+		                      lrg_image_document_get_blend_over_clear (self->document));
 	}
 }
 
@@ -976,7 +995,7 @@ draw_ghost (LrgPixelAnimation *self,
 		p[2] = (guint8) ((p[2] + 2 * tint->b) / 3);
 	}
 	_lrg_image_composite (dst, w, h, ghost, w, h, 0, 0, GRL_IMAGE_BLEND_OVER,
-	                      (guint) (CLAMP (opacity, 0.0f, 1.0f) * 255.0f + 0.5f));
+	                      (guint) (CLAMP (opacity, 0.0f, 1.0f) * 255.0f + 0.5f), FALSE);
 }
 
 GrlImage *
@@ -1016,7 +1035,7 @@ lrg_pixel_animation_render_onion_skin (LrgPixelAnimation *self,
 	}
 	top = g_malloc0 ((gsize) w * h * 4);
 	draw_frame (self, frame, top);
-	_lrg_image_composite (out, w, h, top, w, h, 0, 0, GRL_IMAGE_BLEND_OVER, 255);
+	_lrg_image_composite (out, w, h, top, w, h, 0, 0, GRL_IMAGE_BLEND_OVER, 255, FALSE);
 	return _lrg_pixel_image_take (w, h, out);
 }
 
@@ -1242,6 +1261,21 @@ lrg_pixel_animation_remove_tag (LrgPixelAnimation *self,
  * Slices
  * ========================================================================== */
 
+/* keeps a slice where it can be computed with and written to a file */
+static LrgPixelSliceKey
+sane_slice_key (const LrgPixelSliceKey *key)
+{
+	LrgPixelSliceKey sane = *key;
+
+	sane.x = move_position (key->x, 0);
+	sane.y = move_position (key->y, 0);
+	sane.width = CLAMP (key->width, 0, LRG_PIXEL_MAX_POSITION);
+	sane.height = CLAMP (key->height, 0, LRG_PIXEL_MAX_POSITION);
+	sane.center_width = CLAMP (key->center_width, 0, LRG_PIXEL_MAX_POSITION);
+	sane.center_height = CLAMP (key->center_height, 0, LRG_PIXEL_MAX_POSITION);
+	return sane;
+}
+
 gint
 lrg_pixel_animation_add_slice (LrgPixelAnimation      *self,
                                const gchar            *name,
@@ -1253,7 +1287,7 @@ lrg_pixel_animation_add_slice (LrgPixelAnimation      *self,
 	g_return_val_if_fail (LRG_IS_PIXEL_ANIMATION (self), -1);
 	g_return_val_if_fail (name != NULL && key != NULL, -1);
 
-	first = *key;
+	first = sane_slice_key (key);
 	first.frame = 0;
 	slice = g_new0 (Slice, 1);
 	slice->name = g_strdup (name);
@@ -1268,6 +1302,7 @@ lrg_pixel_animation_set_slice_key (LrgPixelAnimation      *self,
                                    guint                   slice,
                                    const LrgPixelSliceKey *key)
 {
+	LrgPixelSliceKey sane;
 	GArray *keys;
 	guint i;
 
@@ -1275,20 +1310,22 @@ lrg_pixel_animation_set_slice_key (LrgPixelAnimation      *self,
 	g_return_if_fail (slice < self->slices->len);
 	g_return_if_fail (key != NULL);
 
+	sane = sane_slice_key (key);
 	keys = SLICE (self, slice)->keys;
-	for (i = 0; i < keys->len; i++)
+	/* from the end: files list the keys in order */
+	for (i = keys->len; i > 0; i--)
 	{
-		LrgPixelSliceKey *old = &g_array_index (keys, LrgPixelSliceKey, i);
+		LrgPixelSliceKey *old = &g_array_index (keys, LrgPixelSliceKey, i - 1);
 
 		if (old->frame == key->frame)
 		{
-			*old = *key;
+			*old = sane;
 			return;
 		}
-		if (old->frame > key->frame)
+		if (old->frame < key->frame)
 			break;
 	}
-	g_array_insert_val (keys, i, *key);
+	g_array_insert_val (keys, i, sane);
 }
 
 guint

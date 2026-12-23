@@ -283,6 +283,16 @@ convert_pixel (const Reader *self,
 	}
 }
 
+/* counts something small but numerous against the memory allowed */
+static gboolean
+spend (Reader  *self,
+       gsize    count,
+       GError **error)
+{
+	self->budget -= (gint64) count + 1;
+	return self->budget >= 0 || too_large (error, "the Aseprite file needs too much memory");
+}
+
 static gboolean
 read_layer (Reader         *self,
             LrgByteReader  *r,
@@ -312,6 +322,10 @@ read_layer (Reader         *self,
 		visible = visible && parent->visible;
 		group = parent->path;
 	}
+	/* each path holds those of all groups around it, so that deeply nested
+	 * groups would add up to far more than the file */
+	if (!spend (self, (group != NULL ? strlen (group) : 0) + strlen (name), error))
+		return FALSE;
 	if (type == 1)
 	{
 		FileGroup opened;
@@ -419,6 +433,9 @@ read_palette (Reader         *self,
 	/* every entry takes at least six bytes */
 	if ((gsize) (last - first + 1) * 6 > lrg_byte_reader_get_remaining (r))
 		return corrupt (error, "the palette is cut short");
+	/* a tiny chunk may ask for all entries, and the next drop them again */
+	if (!spend (self, (gsize) last + 1, error))
+		return FALSE;
 	self->new_palette = TRUE;
 	while (lrg_palette_get_n_colors (self->palette) > MAX (size, last + 1))
 		lrg_palette_remove_color (self->palette, lrg_palette_get_n_colors (self->palette) - 1);
@@ -763,8 +780,10 @@ read_slice (Reader         *self,
 		        && !read_fields (r, "lldd", &key.center_x, &key.center_y, &cw, &ch))
 		    || ((flags & 2) != 0 && !read_fields (r, "ll", &key.pivot_x, &key.pivot_y)))
 			return corrupt (error, "a slice is cut short");
-		if (w > G_MAXUINT16 || h > G_MAXUINT16 || cw > G_MAXUINT16 || ch > G_MAXUINT16
-		    || ABS ((gint64) key.x) > G_MAXUINT16 || ABS ((gint64) key.y) > G_MAXUINT16)
+		if (w > LRG_PIXEL_MAX_POSITION || h > LRG_PIXEL_MAX_POSITION
+		    || cw > LRG_PIXEL_MAX_POSITION || ch > LRG_PIXEL_MAX_POSITION
+		    || ABS ((gint64) key.x) > LRG_PIXEL_MAX_POSITION
+		    || ABS ((gint64) key.y) > LRG_PIXEL_MAX_POSITION)
 			return corrupt (error, "a slice has an impossible size");
 		if (frame >= self->n_frames)
 			continue;
@@ -937,6 +956,8 @@ lrg_pixel_animation_new_from_aseprite (GBytes  *bytes,
 		}
 		lrg_image_document_set_active_index (document, 0);
 	}
+	/* Aseprite shows a multiply layer where nothing lies below it */
+	lrg_image_document_set_blend_over_clear (document, TRUE);
 	if (ok)
 		_lrg_pixel_animation_show (animation);
 	g_array_unref (self.layers);
@@ -1049,6 +1070,7 @@ indexed_palette (LrgPixelAnimation  *animation,
 	LrgPalette *kept = lrg_pixel_animation_get_palette (animation);
 	g_autoptr(LrgPalette) palette = NULL;
 	g_autoptr(GPtrArray) images = NULL;
+	g_autoptr(GHashTable) seen = NULL;
 	GrlColor clear = { 0, 0, 0, 0 };
 	guint n_layers = lrg_image_document_get_n_layers (lrg_pixel_animation_get_document (animation));
 	guint i;
@@ -1069,12 +1091,13 @@ indexed_palette (LrgPixelAnimation  *animation,
 		return g_steal_pointer (&palette);
 	}
 	images = g_ptr_array_new_with_free_func (g_object_unref);
+	seen = g_hash_table_new (NULL, NULL);
 	for (i = 0; i < lrg_pixel_animation_get_n_frames (animation); i++)
 		for (k = 0; k < n_layers; k++)
 		{
 			const LrgPixelCel *cel = _lrg_pixel_animation_peek_cel (animation, k, i);
 
-			if (cel != NULL && cel->pixels != NULL && lrg_pixel_animation_get_cel_link (animation, k, i) == (gint) i)
+			if (cel != NULL && cel->pixels != NULL && g_hash_table_add (seen, (gpointer) cel))
 				g_ptr_array_add (images,
 				                 grl_image_new_from_pixels (cel->w, cel->h,
 				                                            GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
@@ -1391,6 +1414,7 @@ lrg_pixel_animation_to_aseprite (LrgPixelAnimation  *self,
 {
 	g_autoptr(LrgByteWriter) w = lrg_byte_writer_new (LRG_BYTE_ORDER_LITTLE_ENDIAN);
 	g_autoptr(LrgPalette) palette = NULL;
+	g_autoptr(GHashTable) written = NULL;
 	g_autofree guint *index = NULL;
 	Writer writer;
 	gboolean background;
@@ -1451,6 +1475,7 @@ lrg_pixel_animation_to_aseprite (LrgPixelAnimation  *self,
 	lrg_byte_writer_write_zeros (w, 84);
 
 	index = g_new0 (guint, MAX (n_layers, 1));
+	written = g_hash_table_new (NULL, NULL);    /* cel to its first frame + 1 */
 	background = is_background (&writer);
 	for (i = 0; i < n_frames; i++)
 	{
@@ -1478,14 +1503,13 @@ lrg_pixel_animation_to_aseprite (LrgPixelAnimation  *self,
 		for (k = 0; k < n_layers; k++)
 		{
 			const LrgPixelCel *cel = _lrg_pixel_animation_peek_cel (self, k, i);
-			gint link = -1;
-			guint f;
+			gint link;
 
 			if (cel == NULL || cel->pixels == NULL)
 				continue;
-			for (f = 0; f < i && cel->ref_count > 1 && link < 0; f++)
-				if (_lrg_pixel_animation_peek_cel (self, k, f) == cel)
-					link = (gint) f;
+			link = GPOINTER_TO_INT (g_hash_table_lookup (written, cel)) - 1;
+			if (link < 0)
+				g_hash_table_insert (written, (gpointer) cel, GINT_TO_POINTER ((gint) i + 1));
 			if (!write_cel (&writer, cel, index[k], link, background && k == 0, error))
 				return NULL;
 		}

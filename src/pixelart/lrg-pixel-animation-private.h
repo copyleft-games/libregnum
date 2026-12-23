@@ -11,6 +11,10 @@
 
 G_BEGIN_DECLS
 
+/* Cels and slices lie within this distance of the canvas's corner, so that
+ * sums of positions and sizes cannot overflow */
+#define LRG_PIXEL_MAX_POSITION (1 << 24)
+
 /* What a layer holds in one or more frames, without transparent margins */
 typedef struct
 {
