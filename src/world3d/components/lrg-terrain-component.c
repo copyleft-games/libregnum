@@ -29,6 +29,7 @@
 #include "../lrg-world3d-physics-private.h"
 #include "../../graphics/lrg-terrain-asset-private.h"
 #include "../../physics/lrg-physics-shape.h"
+#include "../../graphics/lrg-gpu-thread-private.h"
 
 /* One chunk's GPU-side cache. */
 typedef struct

@@ -18,6 +18,7 @@
 #define LIBREGNUM_COMPILATION
 #endif
 #include "graphics/lrg-texture-sampling.h"
+#include "lrg-gpu-thread-private.h"
 
 gboolean
 lrg_texture_sampling_uses_mipmaps (LrgTextureSampling sampling)

@@ -35,6 +35,7 @@
 #include "../lrg-world3d-physics-private.h"
 #include "../../core/lrg-math3d.h"
 #include "../../lrg-log.h"
+#include "../../graphics/lrg-gpu-thread-private.h"
 
 #define MIN_DIMENSION (0.001f)
 

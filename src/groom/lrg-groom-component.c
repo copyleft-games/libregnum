@@ -26,6 +26,7 @@
 #include "../world3d/lrg-item-shader-private.h"
 #include <raylib.h>
 #include <rlgl.h>
+#include "../graphics/lrg-gpu-thread-private.h"
 
 #define N_DETAILS (3)
 

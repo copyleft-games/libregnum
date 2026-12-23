@@ -27,6 +27,7 @@
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-light-set-private.h"
 #include "graphics/lrg-glsl-private.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 
 #define ENV_PI           (3.14159265358979323846)
 #define ENV_CHAIN_MAX    (8)

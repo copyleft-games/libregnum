@@ -24,6 +24,7 @@
 #include <rlgl.h>
 #include "../lrg-log.h"
 #include "../lrg-portable-private.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 
 typedef struct
 {

@@ -25,6 +25,7 @@
 #include "lrg-material.h"
 #include "../core/lrg-asset-manager.h"
 #include "lrg-texture-upload.h"
+#include "lrg-gpu-thread-private.h"
 
 /* ==========================================================================
  * Enumerations

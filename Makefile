@@ -1086,6 +1086,7 @@ SOURCES := \
 	src/graphics/lrg-shader-graph.c \
 	src/graphics/lrg-hdr-image.c \
 	src/graphics/lrg-hdr-canvas.c \
+	src/graphics/lrg-gpu-thread.c \
 	src/graphics/lrg-image-resample.c \
 	src/graphics/lrg-frame-layout.c \
 	src/graphics/lrg-depth-prepass.c \
