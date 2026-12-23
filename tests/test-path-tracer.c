@@ -1635,13 +1635,16 @@ test_denoise (void)
 	g_autoptr(LrgPathTracer) reference = new_mixed (4, 99);
 	g_autoptr(LrgPathTracer) noisy = new_mixed (4, 1);
 	g_autoptr(LrgPathTracer) clean = new_mixed (4, 1);
+	g_autoptr(LrgPathTracer) fine = new_mixed (4, 1);
 	gdouble                  before;
 	gdouble                  after;
+	gdouble                  best;
 
 	g_object_set (lrg_path_tracer_get_settings (reference), "samples", 1024u, NULL);
 	g_object_set (lrg_path_tracer_get_settings (noisy), "samples", 16u, "denoise", FALSE, NULL);
 	g_object_set (lrg_path_tracer_get_settings (clean), "samples", 16u, NULL);
-	if (memory_only (clean))
+	g_object_set (lrg_path_tracer_get_settings (fine), "samples", 16u, "denoiser", LRG_PATH_TRACER_DENOISER_FINE, NULL);
+	if (memory_only (fine) && memory_only (clean))
 		return;
 	render (reference);
 	render (noisy);
@@ -1649,10 +1652,73 @@ test_denoise (void)
 	save_shot (reference, "reference");
 	save_shot (noisy, "noisy");
 	save_shot (clean, "denoised");
+	render (fine);
+	save_shot (fine, "denoised-fine");
+	best = error_to (fine, reference);
 	before = error_to (noisy, reference);
 	after = error_to (clean, reference);
-	g_test_message ("error %.4f before, %.4f after", before, after);
+	g_test_message ("error %.4f before, %.4f after, %.4f with the fine one", before, after, best);
 	g_assert_cmpfloat (after, <, before * 0.8);
+	g_assert_cmpfloat (best, <, before * 0.8);
+}
+
+/* Far water with small waves, where every pixel shows many: the fast
+ * denoiser smears it, the fine one is nearer to the truth than the noise. */
+static LrgPathTracer *
+new_sea (guint samples,
+         guint seed)
+{
+	LrgPathTracer                *pt = lrg_path_tracer_new ();
+	g_autoptr(LrgPathTracerWater) water = lrg_path_tracer_water_new (0.0f);
+	g_autoptr(LrgEnvironment)     env = lrg_environment_new ();
+	const gfloat                  zenith[3] = { 0.1f, 0.25f, 0.6f };
+	const gfloat                  horizon[3] = { 0.7f, 0.75f, 0.8f };
+	const gfloat                  color[3] = { 0.6f, 0.85f, 0.85f };
+	const gfloat                  deep[3] = { 0.05f, 0.2f, 0.25f };
+	LrgWorld3DView                v;
+
+	lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (pt), 120, 68);
+	g_object_set (lrg_path_tracer_get_settings (pt), "samples", samples, "seed", seed, "threads", 4u, NULL);
+	lrg_environment_set_sky_source (env, LRG_ENVIRONMENT_SKY_GRADIENT);
+	lrg_environment_set_gradient (env, zenith, horizon, deep);
+	lrg_path_tracer_set_environment (pt, env);
+	lrg_path_tracer_water_set_color (water, color, 3.0f, deep);
+	lrg_path_tracer_water_add_random_waves (water, 40, 0.3f, 6.0f, 0.06f, 30.0f, 25.0f, 3);
+	lrg_path_tracer_set_water (pt, water);
+	lrg_world3d_view_init (&v, 160.0f, 90.0f);
+	v.position[0] = v.target[0] = 0.0f;
+	v.position[1] = 3.0f;
+	v.position[2] = 10.0f;
+	v.target[1] = 1.0f;
+	v.target[2] = -20.0f;
+	v.fovy = 40.0f;
+	lrg_path_tracer_set_view (pt, &v, NULL);
+	return pt;
+}
+
+static void
+test_denoise_sea (void)
+{
+	g_autoptr(LrgPathTracer) reference = new_sea (512, 99);
+	g_autoptr(LrgPathTracer) raw = new_sea (16, 1);
+	g_autoptr(LrgPathTracer) fast = new_sea (16, 1);
+	g_autoptr(LrgPathTracer) fine = new_sea (16, 1);
+	gdouble                  e[3];
+
+	g_object_set (lrg_path_tracer_get_settings (raw), "denoise", FALSE, NULL);
+	g_object_set (lrg_path_tracer_get_settings (fine), "denoiser", LRG_PATH_TRACER_DENOISER_FINE, NULL);
+	if (memory_only (fine))
+		return;
+	render (reference);
+	render (raw);
+	render (fast);
+	render (fine);
+	e[0] = error_to (raw, reference);
+	e[1] = error_to (fast, reference);
+	e[2] = error_to (fine, reference);
+	g_test_message ("sea: noise %.5f, fast %.5f, fine %.5f", e[0], e[1], e[2]);
+	g_assert_cmpfloat (e[2], <, e[0] * 0.8);
+	g_assert_cmpfloat (e[2], <, e[1] * 0.8);
 }
 
 /* ==========================================================================
@@ -2490,6 +2556,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/repeatable", test_repeatable);
 	g_test_add_func ("/path-tracer/progress-and-limits", test_progress_and_limits);
 	g_test_add_func ("/path-tracer/denoise", test_denoise);
+	g_test_add_func ("/path-tracer/denoise-sea", test_denoise_sea);
 	g_test_add_func ("/path-tracer/world/shapes", test_world);
 	g_test_add_func ("/path-tracer/world/gltf", test_world_gltf);
 	g_test_add_func ("/path-tracer/world/water", test_world_water);
