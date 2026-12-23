@@ -110,7 +110,7 @@ result:
 - *=result=* has exactly one of =body: true= (the answer to =submit= is the file), =base64= (the file is in the JSON, with or without =data:...;base64,=), =url= (the JSON has its address) and =path= (it is at an address of the endpoint, like =/jobs/${id}/result=).
 - *=done=* and *=failed=* default to the usual words; upper and lower case do not matter. An answer without a state counts as not done yet.
 - A poll that fails with a network error, 429 or 5xx is repeated, five times in a row at most. =submit= is never repeated: it may cost money.
-- =cancel= is sent when the generation is cancelled or passes its deadline.
+- =cancel= is sent when the generation is cancelled or passes its deadline; the generation ends when it is answered, or after five seconds.
 
 *** Variables
 :PROPERTIES:
@@ -126,7 +126,7 @@ result:
 | =${width}=, =${height}=                                   | The size of the finished image, nothing when it is not set            |
 | =${reference.N.base64}=, =.data_uri=, =.mime=, =.role=, =.name= | Reference image N, from 0                                       |
 | =${references.base64}=, =${references.data_uri}=          | All of them, as an array                                              |
-| =${param.NAME}=                                           | =lrg_asset_request_set_parameter()=; numbers and true/false are sent as such |
+| =${param.NAME}=                                           | =lrg_asset_request_set_parameter()=; numbers and true/false are sent as such; =007= and =0x10= are texts |
 | =${id}=                                                   | The job's id: in =poll=, =cancel= and =result=                        |
 
 A text in =body= that is one variable and nothing else becomes a value of its type, and is left out when the variable has no value. Inside a longer text a variable without a value is empty. In a =path= values are escaped and must exist. =$$= is a dollar sign.

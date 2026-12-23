@@ -9,6 +9,7 @@
  * scripts it, well or badly. No request leaves the machine. No window.
  */
 
+#include <locale.h>
 #include <math.h>
 #include <string.h>
 #include <glib/gstdio.h>
@@ -265,6 +266,8 @@ test_prompt (void)
 {
     g_autoptr(LrgAssetRequest) request = lrg_asset_request_new (LRG_ASSET_KIND_SPRITE, "a ${style} [fox]");
     g_autoptr(GError)          error = NULL;
+    g_autoptr(LrgAssetRequest) picture = lrg_asset_request_new (LRG_ASSET_KIND_SPRITE, NULL);
+    g_autofree gchar          *wordless = NULL;
     g_autofree gchar          *plain = NULL;
     g_autofree gchar          *styled = NULL;
     g_autofree gchar          *custom = NULL;
@@ -290,6 +293,11 @@ test_prompt (void)
     custom = lrg_asset_request_build_prompt (request, &error);
     g_assert_no_error (error);
     g_assert_cmpstr (custom, ==, "$5 [sprite] 32x");
+
+    /* a picture without words leaves no separators behind */
+    wordless = lrg_asset_request_build_prompt (picture, &error);
+    g_assert_no_error (error);
+    g_assert_true (g_str_has_prefix (wordless, "A single game sprite"));
 
     g_object_set (request, "template", "${prompt} ${nonsense}", NULL);
     bad = lrg_asset_request_build_prompt (request, &error);
@@ -350,6 +358,21 @@ test_request (void)
     g_assert_null (lrg_asset_request_get_reference (copy, 1, &mime, NULL, NULL));
     names = lrg_asset_request_list_parameters (copy);
     g_assert_cmpuint (g_strv_length (names), ==, 1);
+
+    /* a file name that is no UTF-8 is recorded as well as it can be; a
+     * prompt like that is refused, no service could read it */
+    g_assert_true (lrg_asset_request_add_reference (copy, png, NULL, "d\xffuck.png", &error));
+    lrg_asset_request_get_reference (copy, 1, NULL, NULL, &name);
+    g_assert_true (g_utf8_validate (name, -1, NULL));
+    g_assert_true (lrg_asset_request_validate (copy, &error));
+    lrg_asset_request_set_parameter (copy, "steps", "3\xff");
+    g_assert_false (lrg_asset_request_validate (copy, &error));
+    g_assert_error (error, LRG_ASSET_GENERATION_ERROR, LRG_ASSET_GENERATION_ERROR_INVALID_REQUEST);
+    g_clear_error (&error);
+    lrg_asset_request_set_parameter (copy, "steps", NULL);
+    g_object_set (copy, "prompt", "a d\xffuck", NULL);
+    g_assert_false (lrg_asset_request_validate (copy, &error));
+    g_assert_error (error, LRG_ASSET_GENERATION_ERROR, LRG_ASSET_GENERATION_ERROR_INVALID_REQUEST);
 }
 
 /* ==========================================================================
@@ -432,6 +455,149 @@ expect_bad_model (GBytes               *data,
         g_error ("\"%s\" is not in \"%s\"", message, error->message);
 }
 
+/* an 8 x 8 progressive JPEG in 0xc02010 */
+static const gchar small_jpeg[] =
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVk"
+    "VGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8"
+    "fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wgARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAT/xA"
+    "AVAQEBAAAAAAAAAAAAAAAAAAADBP/aAAwDAQACEAMQAAABlAX/AP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEA"
+    "AQUCf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Bf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQIBAT"
+    "8Bf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEABj8Cf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAT8h"
+    "f//aAAwDAQACAAMAAAAQD//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Qf//EABQRAQAAAAAAAAAAAAAAAA"
+    "AAAAD/2gAIAQIBAT8Qf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAT8Qf//Z";
+
+static guint32
+png_checksum (const guint8 *data,
+              guint         size)
+{
+    guint32 value = 0xffffffffu;
+    guint   i;
+    guint   bit;
+
+    for (i = 0; i < size; i++)
+    {
+        value ^= data[i];
+        for (bit = 0; bit < 8; bit++)
+            value = (value >> 1) ^ ((value & 1) != 0 ? 0xedb88320u : 0);
+    }
+    return ~value;
+}
+
+static void
+put_chunk (GByteArray   *png,
+           const gchar  *type,
+           const guint8 *data,
+           guint         size)
+{
+    guint32 word = GUINT32_TO_BE (size);
+    guint   at;
+
+    g_byte_array_append (png, (const guint8 *) &word, 4);
+    at = png->len;
+    g_byte_array_append (png, (const guint8 *) type, 4);
+    if (size > 0)
+        g_byte_array_append (png, data, size);
+    word = GUINT32_TO_BE (png_checksum (png->data + at, size + 4));
+    g_byte_array_append (png, (const guint8 *) &word, 4);
+}
+
+/* an RGBA PNG of 9 x 9 whose compressed pixels hold @raw zeros, in chunks */
+static GBytes *
+zero_png (gsize    raw,
+          gboolean interlaced)
+{
+    static const guint8        magic[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
+    guint8                     header[13] = { 0, 0, 0, 9, 0, 0, 0, 9, 8, 6, 0, 0, 0 };
+    g_autoptr(GBytes)          zeros = g_bytes_new_take (g_malloc0 (raw), raw);
+    g_autoptr(GZlibCompressor) zlib = g_zlib_compressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB, 9);
+    g_autoptr(GBytes)          compressed = NULL;
+    g_autoptr(GError)          error = NULL;
+    GByteArray                *png = g_byte_array_new ();
+    const guint8              *packed;
+    gsize                      size;
+
+    compressed = g_converter_convert_bytes (G_CONVERTER (zlib), zeros, &error);
+    g_assert_no_error (error);
+    packed = g_bytes_get_data (compressed, &size);
+    header[12] = interlaced;
+    g_byte_array_append (png, magic, 8);
+    put_chunk (png, "IHDR", header, 13);
+    put_chunk (png, "IDAT", packed, 5);
+    put_chunk (png, "IDAT", packed + 5, (guint) size - 5);
+    put_chunk (png, "IEND", NULL, 0);
+    return g_byte_array_free_to_bytes (png);
+}
+
+/* files that are whole but not what they say */
+static void
+test_validate_hostile (void)
+{
+    static const guint8 end[2] = { 0xff, 0xd9 };
+    /* 9 rows of 9 pixels, each with its filter; the 7 passes of the same:
+     * rows x (1 + 4 x columns) */
+    const gsize         plain_size = 9 * 37;
+    const gsize         passes_size = 2 * 9 + 2 * 5 + 1 * 13 + 3 * 9 + 2 * 21 + 5 * 17 + 4 * 37;
+    g_autofree guint8  *decoded = NULL;
+    g_autoptr(GBytes)   jpeg = NULL;
+    g_autoptr(GrlImage) image = NULL;
+    g_autoptr(GrlImage) plain = NULL;
+    g_autoptr(GrlImage) passes = NULL;
+    g_autoptr(GError)   error = NULL;
+    GByteArray         *many;
+    gsize               size;
+    guint               i;
+
+#define BAD(data)                                                                       \
+    G_STMT_START {                                                                      \
+        g_autoptr(GBytes) bad = data;                                                   \
+        expect_bad_image (bad, NULL, LRG_ASSET_GENERATION_ERROR_INVALID_DATA);          \
+    } G_STMT_END
+
+    {
+        g_autoptr(GBytes) good = zero_png (plain_size, FALSE);
+
+        plain = lrg_asset_validate_image (good, NULL, &error);
+        g_assert_no_error (error);
+        g_assert_cmpint (grl_image_get_width (plain), ==, 9);
+    }
+    {
+        g_autoptr(GBytes) good = zero_png (passes_size, TRUE);
+
+        passes = lrg_asset_validate_image (good, NULL, &error);
+        g_assert_no_error (error);
+        g_assert_cmpint (grl_image_get_width (passes), ==, 9);
+    }
+    /* 32 MB behind a header of 9 x 9 (a few kB as a file), and too little */
+    BAD (zero_png (32 * 1024 * 1024, FALSE));
+    BAD (zero_png (plain_size + 1, FALSE));
+    BAD (zero_png (plain_size - 1, FALSE));
+    BAD (zero_png (passes_size + 1, TRUE));
+
+    decoded = g_base64_decode (small_jpeg, &size);
+    jpeg = g_bytes_new (decoded, size);
+    image = lrg_asset_validate_image (jpeg, NULL, &error);
+    g_assert_no_error (error);
+    g_assert_cmpint (grl_image_get_width (image), ==, 8);
+    BAD (g_bytes_new (decoded, size - 2));      /* only its end is missing */
+    BAD (g_bytes_new (decoded, size - 20));
+
+    /* a scan again and again costs the decoder all blocks each time */
+    many = g_byte_array_new ();
+    for (i = 0; i + 1 < size && !(decoded[i] == 0xff && decoded[i + 1] == 0xda); i++)
+        ;
+    g_byte_array_append (many, decoded, i);
+    {
+        guint scan = i;
+        guint length = 2 + (((guint) decoded[scan + 2] << 8) | decoded[scan + 3]) + 1;
+
+        for (i = 0; i < 1000; i++)
+            g_byte_array_append (many, decoded + scan, length);
+    }
+    g_byte_array_append (many, end, 2);
+    BAD (g_byte_array_free_to_bytes (many));
+#undef BAD
+}
+
 /* one triangle; @accessor and @extra go into the JSON */
 static GBytes *
 triangle_glb (const gfloat *positions,
@@ -501,11 +667,16 @@ test_validate_model (void)
                    "\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}],\"buffers\":[{\"byteLength\":36}]}",
                    large, 36), INVALID_DATA, "finite");
     BAD (triangle_glb (point, "3", ""), INVALID_DATA, "extent");
+    BAD (triangle_glb (corners, "3", "\"scenes\":[{\"nodes\":[{}]}],"), INVALID_DATA, "scenes");
+    BAD (triangle_glb (corners, "3", "\"skins\":[{\"joints\":[null]}],"), INVALID_DATA, "skins");
     BAD (triangle_glb (corners, "3", "\"images\":[{\"uri\":\"/etc/passwd\"}],"), INVALID_DATA, "another file");
     BAD (triangle_glb (corners, "3", "\"images\":[{\"uri\":\"http://127.0.0.1:1/x.png\"}],"), INVALID_DATA, "another file");
     BAD (triangle_glb (corners, "3", "\"images\":[{\"uri\":\"data:image/png;base64,AAAA\"}],"), INVALID_DATA, "image 0");
     BAD (triangle_glb (corners, "3", "\"extensionsRequired\":[\"EXT_meshopt_compression\"],"), INVALID_DATA, "meshopt");
     BAD (make_glb (deep->str, NULL, 0), INVALID_DATA, "nested");
+    /* a comment that hides brackets from whoever counts them */
+    g_string_prepend (deep, "/*\"*/");
+    BAD (make_glb (deep->str, NULL, 0), INVALID_DATA, "not valid JSON");
     BAD (make_glb ("{\"asset\":{\"version\":\"2.0\"},\"accessors\":[{\"componentType\":5126,\"count\":9,\"type\":\"VEC3\"}]}",
                    NULL, 0), INVALID_DATA, "without data");
     BAD (make_glb ("{\"asset\":{\"version\":\"2.0\"}}", NULL, 0), INVALID_DATA, "no triangles");
@@ -546,9 +717,11 @@ test_cleanup_key (void)
     g_assert_cmpuint (pixel_at (keyed, 12, 12)[1], ==, 0xa0);
     /* the source is untouched */
     g_assert_cmpuint (pixel_at (image, 0, 0)[3], ==, 255);
-    /* what remains of the mixed pixel is less purple than it was */
-    g_assert_cmpint (pixel_at (keyed, 9, 20)[0], <=, 0x8c);
-    g_assert_cmpint (pixel_at (keyed, 9, 20)[1], >=, 0x54);
+    /* the mixed pixel is half of the subject, and nothing of the purple */
+    g_assert_cmpint (ABS (pixel_at (keyed, 9, 20)[3] - 128), <=, 3);
+    g_assert_cmpuint (pixel_at (keyed, 9, 20)[0], ==, 0x20);
+    g_assert_cmpuint (pixel_at (keyed, 9, 20)[1], ==, 0xa0);
+    g_assert_cmpuint (pixel_at (keyed, 9, 20)[2], ==, 0x40);
 
     /* white background: the white inside the subject stays */
     fill_rect (white, 10, 10, 20, 20, 0x203040);
@@ -576,6 +749,7 @@ test_cleanup_sprite (void)
     g_autoptr(GrlImage)        sprite = NULL;
     g_autoptr(GrlImage)        natural = NULL;
     g_autoptr(GrlImage)        wide = NULL;
+    g_autoptr(GrlImage)        exact = NULL;
     g_autoptr(GrlImage)        blank = filled_image (50, 50, 0xff00ff);
     g_autoptr(GrlImage)        nothing = NULL;
     g_autoptr(GError)          error = NULL;
@@ -608,9 +782,74 @@ test_cleanup_sprite (void)
     wide = lrg_asset_cleanup_apply (cleanup, image, 0, 32, &error);
     g_assert_cmpint (grl_image_get_width (wide), ==, 12);
 
+    /* the margin is there too when the crop has the size asked for */
+    exact = lrg_asset_cleanup_apply (cleanup, image, 20, 60, &error);
+    g_assert_no_error (error);
+    for (y = 0; y < 60; y++)
+        for (x = 0; x < 20; x++)       /* 18 x 54 of 18 x 58 */
+            g_assert_cmpuint (pixel_at (exact, x, y)[3], ==, x >= 1 && x < 19 && y >= 3 && y < 57 ? 255 : 0);
+
     nothing = lrg_asset_cleanup_apply (cleanup, blank, 0, 0, &error);
     g_assert_null (nothing);
     g_assert_error (error, LRG_ASSET_GENERATION_ERROR, LRG_ASSET_GENERATION_ERROR_INVALID_DATA);
+}
+
+/* discs with a soft rim, as models paint them: no trace of the background's
+ * colour may stay, whatever the subject's, and an outline is no rim */
+static void
+test_cleanup_edges (void)
+{
+    static const guint8 key[3] = { 255, 0, 255 };
+    static const guint8 subjects[4][3] = { { 40, 160, 60 }, { 240, 240, 230 }, { 20, 20, 30 }, { 220, 60, 40 } };
+    static const guint8 black[3] = { 10, 10, 10 };
+    guint               s;
+    guint               outline;
+
+    for (s = 0; s < G_N_ELEMENTS (subjects); s++)
+    {
+        for (outline = 0; outline < 2; outline++)
+        {
+            g_autoptr(LrgAssetCleanup) cleanup = lrg_asset_cleanup_new ();
+            g_autoptr(GrlImage)        image = filled_image (80, 80, 0xff00ff);
+            g_autoptr(GrlImage)        cleaned = NULL;
+            g_autoptr(GError)          error = NULL;
+            gdouble                    area = 0.0;
+            gint                       x;
+            gint                       y;
+            gint                       c;
+
+            for (y = 0; y < 80; y++)
+            {
+                for (x = 0; x < 80; x++)
+                {
+                    gdouble       away = hypot (x - 39.5, y - 39.5);
+                    gdouble       cover = CLAMP ((30.0 - away) / 2.0 + 0.5, 0.0, 1.0);
+                    const guint8 *color = outline && away > 26.0 ? black : subjects[s];
+
+                    for (c = 0; c < 3; c++)
+                        ((guint8 *) pixel_at (image, x, y))[c] = (guint8) (cover * color[c] + (1.0 - cover) * key[c] + 0.5);
+                }
+            }
+            g_object_set (cleanup, "key-mode", LRG_ASSET_KEY_MODE_AUTO, NULL);
+            cleaned = lrg_asset_cleanup_apply (cleanup, image, 0, 0, &error);
+            g_assert_no_error (error);
+            for (y = 0; y < 80; y++)
+            {
+                for (x = 0; x < 80; x++)
+                {
+                    const guint8 *p = pixel_at (cleaned, x, y);
+                    const guint8 *color = outline && hypot (x - 39.5, y - 39.5) > 26.0 ? black : subjects[s];
+
+                    area += p[3] / 255.0;
+                    /* a pixel with 7 % of the background counts as pure */
+                    for (c = 0; c < 3 && p[3] >= 8; c++)
+                        g_assert_cmpint (ABS (p[c] - color[c]), <=, 18);
+                }
+            }
+            /* and the disc keeps its size */
+            g_assert_cmpfloat_with_epsilon (area, G_PI * 30.0 * 30.0, 60.0);
+        }
+    }
 }
 
 /* the largest step between a side and the opposite one, and inside */
@@ -1343,6 +1582,9 @@ expect_failure (Server       *server,
     "    label: 'n-${seed}-${style}!'\n"                                                \
     "    steps: ${param.steps}\n"                                                       \
     "    fast: ${param.fast}\n"                                                         \
+    "    postcode: ${param.postcode}\n"                                                 \
+    "    code: ${param.code}\n"                                                         \
+    "    scale: ${param.scale}\n"                                                       \
     "    missing: ${param.missing}\n"                                                   \
     "    constant: 1.5\n"                                                               \
     "  id: job.id\n"                                                                    \
@@ -1412,6 +1654,9 @@ test_http_job (void)
     g_assert_true (lrg_asset_request_add_reference (request, png, NULL, "duck.png", &error));
     lrg_asset_request_set_parameter (request, "steps", "30");
     lrg_asset_request_set_parameter (request, "fast", "true");
+    lrg_asset_request_set_parameter (request, "postcode", "01067");
+    lrg_asset_request_set_parameter (request, "code", "0x1F");
+    lrg_asset_request_set_parameter (request, "scale", "-7.5e-1");
 
     /* a kind it does not make is refused before anything is sent */
     none = lrg_asset_generator_generate (LRG_ASSET_GENERATOR (service), tile, NULL, &error);
@@ -1449,6 +1694,10 @@ test_http_job (void)
     g_assert_cmpint (json_object_get_int_member (body, "steps"), ==, 30);
     g_assert_true (json_node_get_value_type (json_object_get_member (body, "steps")) == G_TYPE_INT64);
     g_assert_true (json_object_get_boolean_member (body, "fast"));
+    /* what only looks like a number is not changed */
+    g_assert_cmpstr (json_object_get_string_member (body, "postcode"), ==, "01067");
+    g_assert_cmpstr (json_object_get_string_member (body, "code"), ==, "0x1F");
+    g_assert_cmpfloat (json_object_get_double_member (body, "scale"), ==, -0.75);
     g_assert_false (json_object_has_member (body, "missing"));
     g_assert_cmpfloat (json_object_get_double_member (body, "constant"), ==, 1.5);
     g_assert_cmpstr (json_object_get_string_member (body, "model"), ==, "m-default");
@@ -1626,6 +1875,14 @@ test_http_bad_answers (void)
     /* an id that would climb out of its place */
     server->text = "{\"id\":\"..\"}";
     EXPECT ("submit: {path: /json, id: id}\nresult: {path: '/r/${id}/file'}\n", REMOTE, "no usable value");
+    /* a number as an id reads the same where people write 1,5 */
+    if (setlocale (LC_NUMERIC, "de_DE.UTF-8") == NULL)
+        g_test_message ("no German locale: checked in the C locale only");
+    server->text = "{\"id\":1.5}";
+    EXPECT ("submit: {path: /json, id: id}\nresult: {path: '/r/${id}/file'}\n", REMOTE, "HTTP 404");
+    setlocale (LC_NUMERIC, "C");
+    g_assert_cmpuint (server_count (server, "GET", "/api/r/1.5/file"), ==, 1);
+
     server->text = "{\"id\":null}";
     EXPECT ("submit: {path: /json, id: id}\nresult: {path: '/r/${id}/file'}\n", REMOTE, "no job id");
 #undef EXPECT
@@ -1975,8 +2232,10 @@ main (int   argc,
     g_test_add_func ("/asset-generation/prompt", test_prompt);
     g_test_add_func ("/asset-generation/request", test_request);
     g_test_add_func ("/asset-generation/validate/image", test_validate_image);
+    g_test_add_func ("/asset-generation/validate/hostile", test_validate_hostile);
     g_test_add_func ("/asset-generation/validate/model", test_validate_model);
     g_test_add_func ("/asset-generation/cleanup/key", test_cleanup_key);
+    g_test_add_func ("/asset-generation/cleanup/edges", test_cleanup_edges);
     g_test_add_func ("/asset-generation/cleanup/sprite", test_cleanup_sprite);
     g_test_add_func ("/asset-generation/cleanup/seamless", test_cleanup_seamless);
     g_test_add_func ("/asset-generation/cleanup/post-process", test_cleanup_post_process);
