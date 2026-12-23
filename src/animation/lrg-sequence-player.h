@@ -361,4 +361,46 @@ void lrg_sequence_player_add_sequence (LrgSequencePlayer *self,
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_sequence_player_get_camera_binding (LrgSequencePlayer *self);
 
+/**
+ * lrg_sequence_player_get_camera_blend:
+ * @self: an #LrgSequencePlayer
+ * @out_from: (out) (optional) (nullable) (transfer none): the binding of
+ *   the camera being left, or %NULL when nothing is blended
+ * @out_to: (out) (optional) (nullable) (transfer none): the binding of the
+ *   camera the sequence shows now
+ * @out_weight: (out) (optional): how much of @out_to shows, 0 .. 1 (1
+ *   without a blend), eased at both ends
+ *
+ * The camera cut at the playhead, read as a blend where two sections of a
+ * camera cut track overlap: while a section that runs out (its duration is
+ * set, and it ends before the later one does) is still running, the later
+ * one fades in over the overlap.  The player itself always cuts, to the
+ * later section, as its #LrgWorld3D has one active camera; a caller that
+ * wants the blend mixes the two cameras (lrg_camera_shot_blend()), as
+ * #LrgCinematicRenderer does.
+ *
+ * Returns: %TRUE when the sequence asks for a camera now
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_sequence_player_get_camera_blend (LrgSequencePlayer  *self,
+                                               const gchar       **out_from,
+                                               const gchar       **out_to,
+                                               gfloat             *out_weight);
+
+/**
+ * lrg_sequence_player_get_audio_cues:
+ * @self: an #LrgSequencePlayer
+ *
+ * Every sound the sequence starts when played once from its beginning,
+ * muted tracks left out, sub-sequences included (their sounds at the time
+ * of this sequence, at normal speed).  For mixing a sequence's sound
+ * without playing it.
+ *
+ * Returns: (transfer full) (element-type LrgSequenceSection): sections in
+ *   order of start: start, duration (0: to the sound's end), name ("bank:sound"
+ *   or a file path) and weight (the volume)
+ */
+LRG_AVAILABLE_IN_ALL
+GPtrArray * lrg_sequence_player_get_audio_cues (LrgSequencePlayer *self);
+
 G_END_DECLS

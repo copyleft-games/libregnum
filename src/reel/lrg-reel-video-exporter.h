@@ -65,6 +65,17 @@ lrg_reel_video_exporter_set_audio (LrgReelVideoExporter *self,
                                    LrgWaveData          *audio);
 
 /**
+ * lrg_reel_video_exporter_get_audio:
+ * @self: a #LrgReelVideoExporter
+ *
+ * Returns: (transfer none) (nullable): the audio set with
+ *   lrg_reel_video_exporter_set_audio()
+ */
+LRG_AVAILABLE_IN_ALL
+LrgWaveData *
+lrg_reel_video_exporter_get_audio (LrgReelVideoExporter *self);
+
+/**
  * lrg_reel_video_exporter_set_crf:
  * @self: a #LrgReelVideoExporter
  * @crf: constant-rate-factor quality (lower = higher quality; 0..51 for H.264).

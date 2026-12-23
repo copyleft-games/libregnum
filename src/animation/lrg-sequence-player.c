@@ -1491,3 +1491,130 @@ lrg_sequence_player_advance (LrgSequencePlayer *self,
 	self->time = t;
 	lrg_sequence_player_evaluate (self);
 }
+
+/* ==========================================================================
+ * Reading the sequence: camera blends, sounds
+ * ========================================================================== */
+
+/* The last cut track of @seq (sub-sequences included) decides, in the
+ * order eval_sequence() walks them. */
+static gboolean
+find_camera (LrgSequencePlayer  *self,
+             LrgSequence        *seq,
+             gfloat              t,
+             guint               depth,
+             const gchar       **from,
+             const gchar       **to,
+             gfloat             *weight)
+{
+	gfloat   length = lrg_sequence_get_length (seq);
+	gboolean seen = FALSE;
+	guint    i;
+
+	if (depth >= LRG_SEQUENCE_MAX_DEPTH)
+		return FALSE;
+
+	for (i = 0; i < lrg_sequence_get_n_tracks (seq); i++)
+	{
+		LrgSequenceTrack    *track = lrg_sequence_get_track (seq, i);
+		LrgSequenceTrackKind kind = lrg_sequence_track_get_kind (track);
+		gint                 idx, j;
+
+		if (lrg_sequence_track_get_muted (track) ||
+		    (kind != LRG_SEQUENCE_TRACK_CAMERA_CUT && kind != LRG_SEQUENCE_TRACK_SUBSEQUENCE))
+			continue;
+		idx = lrg_sequence_track_find_section_at (track, t, length);
+
+		if (kind == LRG_SEQUENCE_TRACK_SUBSEQUENCE)
+		{
+			const LrgSequenceSection *s;
+			LrgSequence              *sub;
+
+			if (idx < 0)
+				continue;
+			s = lrg_sequence_track_get_section (track, (guint) idx);
+			sub = resolve_subsequence (self, seq, s->name);
+			if (sub != NULL && sub != seq &&
+			    find_camera (self, sub, section_local_time (s, t, lrg_sequence_get_length (sub)), depth + 1,
+			                 from, to, weight))
+				seen = TRUE;
+			continue;
+		}
+
+		seen = TRUE;
+		*from = NULL;
+		*to = NULL;
+		*weight = 1.0f;
+		if (idx < 0)
+			continue;
+		*to = lrg_sequence_track_get_section (track, (guint) idx)->name;
+		for (j = idx - 1; j >= 0; j--)
+		{
+			const LrgSequenceSection *a = lrg_sequence_track_get_section (track, (guint) j);
+			gfloat                    start = lrg_sequence_track_get_section (track, (guint) idx)->start;
+			gfloat                    end = lrg_sequence_track_get_section_end (track, (guint) j, length);
+			gfloat                    u;
+
+			if (a->duration <= 0.0f || end <= t || end <= start ||
+			    end >= lrg_sequence_track_get_section_end (track, (guint) idx, length))
+				continue;
+			u = CLAMP ((t - start) / (end - start), 0.0f, 1.0f);
+			*from = a->name;
+			*weight = u * u * (3.0f - 2.0f * u);
+			break;
+		}
+	}
+	return seen;
+}
+
+gboolean
+lrg_sequence_player_get_camera_blend (LrgSequencePlayer  *self,
+                                      const gchar       **out_from,
+                                      const gchar       **out_to,
+                                      gfloat             *out_weight)
+{
+	const gchar *from = NULL, *to = NULL;
+	gfloat       weight = 1.0f;
+
+	g_return_val_if_fail (LRG_IS_SEQUENCE_PLAYER (self), FALSE);
+
+	if (self->sequence != NULL)
+		find_camera (self, self->sequence, self->time, 0, &from, &to, &weight);
+	if (out_from != NULL)
+		*out_from = from;
+	if (out_to != NULL)
+		*out_to = to;
+	if (out_weight != NULL)
+		*out_weight = weight;
+	return to != NULL;
+}
+
+GPtrArray *
+lrg_sequence_player_get_audio_cues (LrgSequencePlayer *self)
+{
+	GPtrArray        *out;
+	g_autoptr(GArray) cues = NULL;
+	guint             i;
+
+	g_return_val_if_fail (LRG_IS_SEQUENCE_PLAYER (self), NULL);
+
+	out = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_sequence_section_free);
+	if (self->sequence == NULL)
+		return out;
+	cues = g_array_new (FALSE, FALSE, sizeof (Cue));
+	collect_cues (self, self->sequence, 0.0f, seq_length (self), TRUE, TRUE, 1.0f, 0.0f, 0, cues);
+	g_array_sort (cues, cue_cmp_forward);
+	for (i = 0; i < cues->len; i++)
+	{
+		const Cue          *cue = &g_array_index (cues, Cue, i);
+		LrgSequenceSection *s;
+
+		if (lrg_sequence_track_get_kind (cue->track) != LRG_SEQUENCE_TRACK_AUDIO)
+			continue;
+		s = lrg_sequence_section_copy (lrg_sequence_track_get_section (cue->track, cue->section));
+		s->start = cue->time;
+		s->duration = (cue->local_end > 0.0f) ? cue->local_end - cue->time : 0.0f;
+		g_ptr_array_add (out, s);
+	}
+	return out;
+}
