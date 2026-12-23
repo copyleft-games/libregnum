@@ -223,3 +223,9 @@ lrg_foliage_component_set_terrain (LrgFoliageComponent *self,
 	}
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_TERRAIN]);
 }
+
+gfloat
+_lrg_foliage_component_get_time (LrgComponent *component)
+{
+	return LRG_FOLIAGE_COMPONENT (component)->time;
+}

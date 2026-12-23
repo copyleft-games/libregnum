@@ -339,4 +339,21 @@ void      _lrg_foliage_collect_render (LrgFoliage      *self,
                                        gint             layer_override,
                                        gfloat           time);
 
+/* Scatters what is dirty on @terrain (nullable), as drawing would, and
+ * takes the terrain's directory for relative paths when it has none. */
+G_GNUC_INTERNAL
+void      _lrg_foliage_refresh (LrgFoliage      *self,
+                                LrgTerrainAsset *terrain);
+
+/* The path of a mesh or texture reference of a layer (nullable). */
+G_GNUC_INTERNAL
+gchar    *_lrg_foliage_resolve (LrgFoliage  *self,
+                                const gchar *ref);
+
+/* The time the wind of these components has reached. */
+G_GNUC_INTERNAL
+gfloat    _lrg_terrain_component_get_time (LrgComponent *component);
+G_GNUC_INTERNAL
+gfloat    _lrg_foliage_component_get_time (LrgComponent *component);
+
 G_END_DECLS

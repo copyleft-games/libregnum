@@ -1812,6 +1812,7 @@ SOURCES := \
 	src/lighting/lrg-bake-bvh.c \
 	src/lighting/lrg-path-tracer.c \
 	src/lighting/lrg-path-tracer-world.c \
+	src/lighting/lrg-path-tracer-content.c \
 	src/lighting/lrg-path-tracer-trace.c \
 	src/lighting/lrg-path-tracer-denoise.c \
 	src/lighting/lrg-path-tracer-water.c \

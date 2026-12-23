@@ -2221,6 +2221,24 @@ draw_layer (const LrgRenderItem *item,
 }
 
 void
+_lrg_foliage_refresh (LrgFoliage      *self,
+                      LrgTerrainAsset *terrain)
+{
+	if (terrain == NULL || lrg_foliage_get_dirty_patches (self) == 0)
+		return;
+	if (self->base_dir == NULL && lrg_terrain_asset_get_base_dir (terrain) != NULL)
+		self->base_dir = g_strdup (lrg_terrain_asset_get_base_dir (terrain));
+	_lrg_foliage_scatter (self, terrain);
+}
+
+gchar *
+_lrg_foliage_resolve (LrgFoliage  *self,
+                      const gchar *ref)
+{
+	return resolve_ref (self, ref);
+}
+
+void
 _lrg_foliage_collect_render (LrgFoliage      *self,
                              LrgTerrainAsset *terrain,
                              LrgRenderList   *list,
@@ -2234,12 +2252,7 @@ _lrg_foliage_collect_render (LrgFoliage      *self,
 
 	if (self->layers->len == 0)
 		return;
-	if (terrain != NULL && lrg_foliage_get_dirty_patches (self) > 0)
-	{
-		if (self->base_dir == NULL && lrg_terrain_asset_get_base_dir (terrain) != NULL)
-			self->base_dir = g_strdup (lrg_terrain_asset_get_base_dir (terrain));
-		_lrg_foliage_scatter (self, terrain);
-	}
+	_lrg_foliage_refresh (self, terrain);
 	lrg_render_list_get_eye (list, eye);
 
 	for (i = 0; i < self->layers->len; i++)

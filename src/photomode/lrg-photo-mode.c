@@ -62,6 +62,10 @@ struct _LrgPhotoMode
     gfloat timer_seconds;
     gfloat timer_remaining;
     gboolean timer_running;
+
+    /* the photoreal shot */
+    LrgPathTracer *tracer;      /* made on demand */
+    GCancellable *trace_cancel; /* while one is made */
 };
 
 enum
@@ -95,6 +99,7 @@ enum
     SIGNAL_CAPTURE_REQUESTED,
     SIGNAL_TIMER_TICK,
     SIGNAL_PHOTO_SAVED,
+    SIGNAL_PHOTOREAL_PROGRESS,
     N_SIGNALS
 };
 
@@ -122,6 +127,10 @@ lrg_photo_mode_finalize (GObject *object)
     g_clear_pointer (&self->extra_meta, g_hash_table_unref);
     g_clear_object (&self->look);
     g_clear_object (&self->dof);
+    if (self->tracer != NULL)
+        g_signal_handlers_disconnect_by_data (self->tracer, self);
+    g_clear_object (&self->tracer);
+    g_clear_object (&self->trace_cancel);
     g_clear_weak_pointer (&self->host);
 
     if (default_instance == self)
@@ -510,6 +519,19 @@ lrg_photo_mode_class_init (LrgPhotoModeClass *klass)
     signals[SIGNAL_PHOTO_SAVED] =
         g_signal_new ("photo-saved", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
                       0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+
+    /**
+     * LrgPhotoMode::photoreal-progress:
+     * @self: the #LrgPhotoMode
+     * @fraction: how much of the picture is made, 0 .. 1
+     *
+     * Emitted while lrg_photo_mode_capture_photoreal_async() works.
+     *
+     * Since: 0.34
+     */
+    signals[SIGNAL_PHOTOREAL_PROGRESS] =
+        g_signal_new ("photoreal-progress", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
+                      0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_DOUBLE);
 
     /**
      * LrgPhotoMode::entered:
@@ -1441,28 +1463,19 @@ describe_photo (LrgPhotoMode *self,
         lrg_screenshot_set_metadata (shot, key, value);
 }
 
-gchar *
-lrg_photo_mode_finish_capture (LrgPhotoMode  *self,
-                               GrlImage      *image,
-                               gboolean       apply_look,
-                               GError       **error)
+/* Develops and saves a picture.  @notes (nullable) are entries for the file
+ * that were true when the shutter was pressed. */
+static gchar *
+save_photo (LrgPhotoMode  *self,
+            GrlImage      *image,
+            gboolean       apply_look,
+            GHashTable    *notes,
+            GError       **error)
 {
     g_autoptr(LrgScreenshot) shot = NULL;
     g_autofree gchar *path = NULL;
     g_autoptr(GrlImage) copy = NULL;
     GError *local = NULL;
-
-    g_return_val_if_fail (LRG_IS_PHOTO_MODE (self), NULL);
-    g_return_val_if_fail (GRL_IS_IMAGE (image), NULL);
-
-    if (!self->capture_pending)
-    {
-        g_set_error_literal (error, LRG_PHOTO_MODE_ERROR, LRG_PHOTO_MODE_ERROR_NOT_ACTIVE,
-                             "No capture was requested");
-        return NULL;
-    }
-    /* the request is over whatever happens next */
-    self->capture_pending = FALSE;
 
     if (grl_image_get_width (image) <= 0 || grl_image_get_height (image) <= 0)
     {
@@ -1502,6 +1515,16 @@ lrg_photo_mode_finish_capture (LrgPhotoMode  *self,
 
     shot = lrg_screenshot_new_from_image (copy);
     describe_photo (self, copy, shot);
+    if (notes != NULL)
+    {
+        GHashTableIter iter;
+        gpointer key;
+        gpointer value;
+
+        g_hash_table_iter_init (&iter, notes);
+        while (g_hash_table_iter_next (&iter, &key, &value))
+            lrg_screenshot_set_metadata (shot, key, value);
+    }
     if (!lrg_screenshot_save_png (shot, path, &local))
     {
         g_propagate_error (error, local);
@@ -1512,6 +1535,26 @@ lrg_photo_mode_finish_capture (LrgPhotoMode  *self,
     g_signal_emit (self, signals[SIGNAL_SCREENSHOT_TAKEN], 0, shot);
     g_signal_emit (self, signals[SIGNAL_PHOTO_SAVED], 0, path);
     return (gchar *)g_steal_pointer (&path);
+}
+
+gchar *
+lrg_photo_mode_finish_capture (LrgPhotoMode  *self,
+                               GrlImage      *image,
+                               gboolean       apply_look,
+                               GError       **error)
+{
+    g_return_val_if_fail (LRG_IS_PHOTO_MODE (self), NULL);
+    g_return_val_if_fail (GRL_IS_IMAGE (image), NULL);
+
+    if (!self->capture_pending)
+    {
+        g_set_error_literal (error, LRG_PHOTO_MODE_ERROR, LRG_PHOTO_MODE_ERROR_NOT_ACTIVE,
+                             "No capture was requested");
+        return NULL;
+    }
+    /* the request is over whatever happens next */
+    self->capture_pending = FALSE;
+    return save_photo (self, image, apply_look, NULL, error);
 }
 
 const gchar *
@@ -1601,4 +1644,200 @@ lrg_photo_mode_cancel_timer (LrgPhotoMode *self)
 
     self->timer_running = FALSE;
     self->timer_remaining = 0.0f;
+}
+
+/* ==========================================================================
+ * Photoreal shots
+ * ========================================================================== */
+
+typedef struct
+{
+    LrgTonemapOperator tonemap;
+    GHashTable *notes;          /* the camera at the time of the shot */
+    GCancellable *outer;        /* nullable: the caller's */
+    gulong outer_id;
+} Photoreal;
+
+static void
+photoreal_free (gpointer data)
+{
+    Photoreal *p = data;
+
+    if (p->outer != NULL)
+        g_cancellable_disconnect (p->outer, p->outer_id);
+    g_clear_object (&p->outer);
+    g_hash_table_unref (p->notes);
+    g_free (p);
+}
+
+static void
+on_trace_progress (LrgPathTracer *tracer,
+                   gdouble        fraction,
+                   guint          samples,
+                   LrgPhotoMode  *self)
+{
+    if (self->trace_cancel != NULL)
+        g_signal_emit (self, signals[SIGNAL_PHOTOREAL_PROGRESS], 0, fraction);
+}
+
+LrgPathTracer *
+lrg_photo_mode_get_path_tracer (LrgPhotoMode *self)
+{
+    g_return_val_if_fail (LRG_IS_PHOTO_MODE (self), NULL);
+
+    if (self->tracer == NULL)
+    {
+        self->tracer = lrg_path_tracer_new ();
+        /* a photo is looked at closely */
+        g_object_set (lrg_path_tracer_get_settings (self->tracer),
+                      "denoiser", LRG_PATH_TRACER_DENOISER_FINE, NULL);
+        g_signal_connect (self->tracer, "progress", G_CALLBACK (on_trace_progress), self);
+    }
+    return self->tracer;
+}
+
+gboolean
+lrg_photo_mode_is_photoreal_running (LrgPhotoMode *self)
+{
+    g_return_val_if_fail (LRG_IS_PHOTO_MODE (self), FALSE);
+
+    return self->trace_cancel != NULL;
+}
+
+void
+lrg_photo_mode_cancel_photoreal (LrgPhotoMode *self)
+{
+    g_return_if_fail (LRG_IS_PHOTO_MODE (self));
+
+    if (self->trace_cancel != NULL)
+        g_cancellable_cancel (self->trace_cancel);
+}
+
+static void
+on_outer_cancelled (GCancellable *outer,
+                    gpointer      inner)
+{
+    g_cancellable_cancel (inner);
+}
+
+static void
+on_traced (GObject      *source,
+           GAsyncResult *result,
+           gpointer      user_data)
+{
+    g_autoptr(GTask) task = user_data;
+    LrgPhotoMode *self = g_task_get_source_object (task);
+    Photoreal *p = g_task_get_task_data (task);
+    LrgPathTracer *tracer = LRG_PATH_TRACER (source);
+    g_autoptr(GrlImage) image = NULL;
+    GError *error = NULL;
+    gchar *path;
+
+    g_clear_object (&self->trace_cancel);
+    if (!lrg_path_tracer_capture_finish (tracer, result, &error))
+    {
+        g_task_return_error (task, error);
+        return;
+    }
+    image = lrg_path_tracer_to_image (tracer, p->tonemap, 0.0f);
+    if (image == NULL)
+    {
+        g_task_return_new_error (task, LRG_PHOTO_MODE_ERROR, LRG_PHOTO_MODE_ERROR_CAPTURE, "The picture is empty");
+        return;
+    }
+    g_hash_table_replace (p->notes, g_strdup ("Photo.Renderer"), g_strdup ("path tracer"));
+    g_hash_table_replace (p->notes, g_strdup ("Photo.Samples"),
+                          g_strdup_printf ("%u", lrg_path_tracer_get_samples (tracer)));
+    path = save_photo (self, image, TRUE, p->notes, &error);
+    if (path == NULL)
+        g_task_return_error (task, error);
+    else
+        g_task_return_pointer (task, path, g_free);
+}
+
+void
+lrg_photo_mode_capture_photoreal_async (LrgPhotoMode        *self,
+                                        LrgWorld3D          *world,
+                                        guint                width,
+                                        guint                height,
+                                        LrgTonemapOperator   tonemap,
+                                        GCancellable        *cancellable,
+                                        GAsyncReadyCallback  callback,
+                                        gpointer             user_data)
+{
+    g_autoptr(GTask) task = NULL;
+    g_autoptr(GrlVector3) pos = NULL;
+    LrgPathTracer *tracer;
+    LrgCamera3D *camera;
+    Photoreal *p;
+
+    g_return_if_fail (LRG_IS_PHOTO_MODE (self));
+    g_return_if_fail (LRG_IS_WORLD3D (world));
+    g_return_if_fail (width > 0 && height > 0);
+
+    /* no cancellable: a cancelled shot is reported by the tracer */
+    task = g_task_new (self, NULL, callback, user_data);
+    g_task_set_source_tag (task, lrg_photo_mode_capture_photoreal_async);
+    if (!self->active || self->camera_controller == NULL)
+    {
+        g_task_return_new_error (task, LRG_PHOTO_MODE_ERROR, LRG_PHOTO_MODE_ERROR_NOT_ACTIVE,
+                                 "Photo mode is not active");
+        return;
+    }
+    tracer = lrg_photo_mode_get_path_tracer (self);
+    if (self->trace_cancel != NULL || lrg_path_tracer_is_running (tracer))
+    {
+        g_task_return_new_error (task, LRG_PHOTO_MODE_ERROR, LRG_PHOTO_MODE_ERROR_BUSY,
+                                 "A photoreal shot is already being made");
+        return;
+    }
+
+    /* what the file says about the camera, which moves on */
+    camera = lrg_photo_camera_controller_get_camera (self->camera_controller);
+    pos = lrg_photo_camera_controller_get_position (self->camera_controller);
+    p = g_new0 (Photoreal, 1);
+    p->tonemap = tonemap;
+    p->notes = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+    g_hash_table_replace (p->notes, g_strdup ("Camera.Position"),
+                          g_strdup_printf ("%.3f %.3f %.3f", (gdouble)pos->x, (gdouble)pos->y, (gdouble)pos->z));
+    g_hash_table_replace (p->notes, g_strdup ("Camera.Fov"),
+                          g_strdup_printf ("%.2f", (gdouble)lrg_photo_camera_controller_get_fov (self->camera_controller)));
+    g_task_set_task_data (task, p, photoreal_free);
+
+    /* the lens of the depth of field, in the units of the world */
+    if (lrg_photo_dof_get_enabled (self->dof))
+        lrg_path_tracer_set_lens (tracer, 0.024f / MAX (lrg_photo_dof_get_meters_per_unit (self->dof), 1e-6f),
+                                  lrg_photo_dof_get_aperture (self->dof),
+                                  lrg_photo_dof_get_focus_distance (self->dof), 0, 0.0f);
+    else
+        lrg_path_tracer_set_lens (tracer, 0.024f, 0.0f, 10.0f, 0, 0.0f);
+    /* too large a photo is made smaller, not cut */
+    if (MAX (width, height) > self->max_capture_side)
+    {
+        gdouble scale = (gdouble)self->max_capture_side / (gdouble)MAX (width, height);
+
+        width = MAX ((guint)((gdouble)width * scale + 0.5), 1u);
+        height = MAX ((guint)((gdouble)height * scale + 0.5), 1u);
+    }
+    lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (tracer), width, height);
+
+    self->trace_cancel = g_cancellable_new ();
+    if (cancellable != NULL)
+    {
+        p->outer = g_object_ref (cancellable);
+        p->outer_id = g_cancellable_connect (cancellable, G_CALLBACK (on_outer_cancelled),
+                                             g_object_ref (self->trace_cancel), g_object_unref);
+    }
+    lrg_path_tracer_capture_async (tracer, world, camera, self->trace_cancel, on_traced, g_steal_pointer (&task));
+}
+
+gchar *
+lrg_photo_mode_capture_photoreal_finish (LrgPhotoMode  *self,
+                                         GAsyncResult  *result,
+                                         GError       **error)
+{
+    g_return_val_if_fail (LRG_IS_PHOTO_MODE (self), NULL);
+    g_return_val_if_fail (g_task_is_valid (result, self), NULL);
+
+    return g_task_propagate_pointer (G_TASK (result), error);
 }

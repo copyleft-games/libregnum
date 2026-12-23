@@ -19,9 +19,14 @@
 
 #include <math.h>
 #include <string.h>
+#include <glib/gstdio.h>
 
 #include "lrg-path-tracer-private.h"
 #include "../scene/lrg-material3d.h"
+
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
 
 #include <raylib.h>
 #include "../graphics/lrg-gpu-thread-private.h"
@@ -46,6 +51,25 @@ lrg_path_tracer_output_get_type (void)
 	if (g_once_init_enter (&type_id))
 	{
 		GType id = g_enum_register_static (g_intern_static_string ("LrgPathTracerOutput"), values);
+
+		g_once_init_leave (&type_id, id);
+	}
+	return (GType)type_id;
+}
+
+GType
+lrg_path_tracer_denoiser_get_type (void)
+{
+	static gsize type_id = 0;
+
+	if (g_once_init_enter (&type_id))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_PATH_TRACER_DENOISER_FAST, "LRG_PATH_TRACER_DENOISER_FAST", "fast" },
+			{ LRG_PATH_TRACER_DENOISER_FINE, "LRG_PATH_TRACER_DENOISER_FINE", "fine" },
+			{ 0, NULL, NULL }
+		};
+		GType id = g_enum_register_static ("LrgPathTracerDenoiser", values);
 
 		g_once_init_leave (&type_id, id);
 	}
@@ -126,6 +150,7 @@ enum
 	SPROP_ENVIRONMENT_SIZE,
 	SPROP_DENOISE,
 	SPROP_DENOISE_STRENGTH,
+	SPROP_DENOISER,
 	SPROP_TRANSPARENT_BACKGROUND,
 	SPROP_VISIBLE_LIGHTS,
 	SPROP_INVERSE_SQUARE,
@@ -162,6 +187,7 @@ settings_field (LrgPathTracerSettings *self,
 	case SPROP_ENVIRONMENT_SIZE:       return &v->environment_size;
 	case SPROP_DENOISE:                return &v->denoise;
 	case SPROP_DENOISE_STRENGTH:       return &v->denoise_strength;
+	case SPROP_DENOISER:               return &v->denoiser;
 	case SPROP_TRANSPARENT_BACKGROUND: return &v->transparent_background;
 	case SPROP_VISIBLE_LIGHTS:         return &v->visible_lights;
 	case SPROP_INVERSE_SQUARE:         return &v->inverse_square;
@@ -183,6 +209,8 @@ lrg_path_tracer_settings_get_property (GObject    *object,
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	else if (G_VALUE_HOLDS_UINT (value))
 		g_value_set_uint (value, *(guint *)field);
+	else if (G_VALUE_HOLDS_ENUM (value))
+		g_value_set_enum (value, (gint)*(guint *)field);
 	else if (G_VALUE_HOLDS_FLOAT (value))
 		g_value_set_float (value, *(gfloat *)field);
 	else
@@ -207,6 +235,12 @@ lrg_path_tracer_settings_set_property (GObject      *object,
 		if (*(guint *)field == g_value_get_uint (value))
 			return;
 		*(guint *)field = g_value_get_uint (value);
+	}
+	else if (G_VALUE_HOLDS_ENUM (value))
+	{
+		if (*(guint *)field == (guint)g_value_get_enum (value))
+			return;
+		*(guint *)field = (guint)g_value_get_enum (value);
 	}
 	else if (G_VALUE_HOLDS_FLOAT (value))
 	{
@@ -386,6 +420,17 @@ lrg_path_tracer_settings_class_init (LrgPathTracerSettingsClass *klass)
 		g_param_spec_float ("denoise-strength", NULL, "Denoiser strength", 0.0f, 8.0f, 1.0f, SETTING_FLAGS);
 
 	/**
+	 * LrgPathTracerSettings:denoiser:
+	 *
+	 * How the noise is removed; the default is the fast way.
+	 *
+	 * Since: 0.34
+	 */
+	setting_props[SPROP_DENOISER] =
+		g_param_spec_enum ("denoiser", NULL, "Kind of denoiser", LRG_TYPE_PATH_TRACER_DENOISER,
+		                   LRG_PATH_TRACER_DENOISER_FAST, SETTING_FLAGS);
+
+	/**
 	 * LrgPathTracerSettings:transparent-background:
 	 *
 	 * Whether the sky lights the scene but is left out of the picture,
@@ -487,6 +532,10 @@ _lrg_pt_mesh_unref (PtMesh *m)
 	lrg_mesh_data_free (m->data);
 	g_free (m->tri_slot);
 	g_clear_object (&m->bvh);
+	g_free (m->pos_end);
+	g_free (m->nrm_end);
+	g_free (m->way);
+	g_free (m->way_order);
 	g_free (m);
 }
 
@@ -541,14 +590,17 @@ pt_mesh_new (const LrgMeshData *mesh)
 	return m;
 }
 
-static void
-pt_texture_unref (gpointer data)
+void
+_lrg_pt_texture_unref (gpointer data)
 {
 	PtTexture *t = data;
 
 	if (t == NULL || !g_atomic_int_dec_and_test (&t->ref_count))
 		return;
-	g_free (t->rgba);
+	if (t->owner != NULL)
+		_lrg_pt_texture_unref (t->owner);
+	else
+		g_free (t->rgba);
 	g_free (t);
 }
 
@@ -601,6 +653,7 @@ typedef struct
 	gboolean light;             /* an area light */
 	gfloat   radiance[3];
 	gpointer tag;               /* where it came from; compared only */
+	guint    part;              /* and which part of that */
 } Instance;
 
 typedef struct
@@ -608,6 +661,45 @@ typedef struct
 	LrgMaterial *material;
 	PtTexture   *tex[LRG_MATERIAL_N_SLOTS];
 } ImageEntry;
+
+/* Scenes something may stay out of before its memory is given back. */
+#define KEEP_SCENES (16u)
+
+/* A mesh of an earlier scene with everything it is drawn with. */
+typedef struct
+{
+	gchar     *stamp;           /* the state of the file or terrain */
+	guint      scene;           /* the last one it was in */
+	PtMesh    *mesh;
+	GPtrArray *materials;       /* GObject or NULL, by slot */
+	GPtrArray *images;          /* ImageEntry */
+} NamedMesh;
+
+typedef struct
+{
+	gint64     time;            /* of the file */
+	gint64     size;
+	guint      scene;
+	PtTexture *texture;
+} KeptFile;
+
+typedef struct
+{
+	guint64 number;
+	guint   scene;
+	gchar  *key;
+} NumberedKey;
+
+typedef struct
+{
+	gfloat sensor_height;
+	gfloat f_number;
+	gfloat focus;
+	guint  blades;
+	gfloat blade_rotation;
+	gfloat squeeze;             /* the aperture is this much taller than wide */
+	gfloat shutter[2];
+} Lens;
 
 struct _LrgPathTracer
 {
@@ -617,26 +709,37 @@ struct _LrgPathTracer
 	GPtrArray             *meshes;       /* MeshEntry */
 	GArray                *instances;    /* Instance */
 	GArray                *lights;       /* PtLight */
-	GPtrArray             *images;       /* ImageEntry */
+	GHashTable            *images;       /* LrgMaterial -> ImageEntry */
 	LrgEnvironment        *environment;
 	gfloat                 sky[3];
-	LrgPathTracerWater    *water;
+	GPtrArray             *waters;       /* LrgPathTracerWater */
+	GArray                *decals;       /* PtDecal */
+	PtAir                  air;
+	GHashTable            *left_out;     /* what: why -> count */
+
+	gboolean               keep_assets;
+	GHashTable            *named;        /* name -> NamedMesh */
+	GHashTable            *files;        /* path -> KeptFile */
+	GHashTable            *numbers;      /* NumberedKey, by its number */
+	GHashTable            *read;         /* texture -> PtTexture, while one world is read */
+	guint                  scene;        /* counts them */
+	gchar                 *sky_name;     /* what the kept sky was sampled from */
+	GPtrArray             *sky_images;   /* its pictures: kept, so that their addresses stay theirs */
+	gfloat                *sky_kept;
 
 	PtView                 view[2];
 	gboolean               has_view;
 	gboolean               view_moves;
-	gfloat                 sensor_height;
-	gfloat                 f_number;
-	gfloat                 focus;
-	guint                  blades;
-	gfloat                 blade_rotation;
-	gfloat                 squeeze;      /* the aperture is this much taller than wide */
-	gfloat                 shutter[2];
+	Lens                   lens;
+	Lens                   own_lens;     /* while that is the lens of the world's camera */
+	gboolean               borrowed;
 
 	gchar                 *base_dir;     /* nullable */
 	GHashTable            *kept;         /* by contents: meshes of the scene before, or NULL */
 
 	gboolean               running;
+	gboolean               background;   /* the next job leaves the game its cores */
+	gdouble                snapshot_time;
 	guint                  serial;
 	gdouble                last_fraction;
 	LrgHdrCanvas          *canvas[LRG_PATH_TRACER_OUTPUT_DEPTH + 1];
@@ -651,6 +754,7 @@ enum
 	PROP_0,
 	PROP_SETTINGS,
 	PROP_RUNNING,
+	PROP_KEEP_ASSETS,
 	N_PROPS
 };
 
@@ -695,9 +799,47 @@ image_entry_free (gpointer data)
 	guint       i;
 
 	for (i = 0; i < LRG_MATERIAL_N_SLOTS; i++)
-		pt_texture_unref (e->tex[i]);
+		_lrg_pt_texture_unref (e->tex[i]);
 	g_object_unref (e->material);
 	g_free (e);
+}
+
+static void
+named_mesh_free (gpointer data)
+{
+	NamedMesh *n = data;
+
+	g_free (n->stamp);
+	_lrg_pt_mesh_unref (n->mesh);
+	g_ptr_array_unref (n->materials);
+	g_ptr_array_unref (n->images);
+	g_free (n);
+}
+
+static void
+numbered_key_free (gpointer data)
+{
+	g_free (((NumberedKey *)data)->key);
+	g_free (data);
+}
+
+static void
+kept_file_free (gpointer data)
+{
+	KeptFile *f = data;
+
+	_lrg_pt_texture_unref (f->texture);
+	g_free (f);
+}
+
+static void
+decal_clear (gpointer data)
+{
+	PtDecal *d = data;
+	guint    i;
+
+	for (i = 0; i < G_N_ELEMENTS (d->tex); i++)
+		g_clear_pointer (&d->tex[i], _lrg_pt_texture_unref);
 }
 
 static void
@@ -712,9 +854,18 @@ lrg_path_tracer_finalize (GObject *object)
 	g_free (self->base_dir);
 	g_array_unref (self->instances);
 	g_array_unref (self->lights);
-	g_ptr_array_unref (self->images);
+	g_hash_table_unref (self->images);
 	g_clear_object (&self->environment);
-	g_clear_object (&self->water);
+	g_ptr_array_unref (self->waters);
+	g_array_unref (self->decals);
+	g_hash_table_unref (self->left_out);
+	g_hash_table_unref (self->named);
+	g_hash_table_unref (self->files);
+	g_hash_table_unref (self->numbers);
+	g_hash_table_unref (self->read);
+	g_clear_pointer (&self->sky_images, g_ptr_array_unref);
+	g_free (self->sky_name);
+	g_free (self->sky_kept);
 	for (i = 0; i < G_N_ELEMENTS (self->canvas); i++)
 		g_clear_object (&self->canvas[i]);
 	G_OBJECT_CLASS (lrg_path_tracer_parent_class)->finalize (object);
@@ -736,6 +887,9 @@ lrg_path_tracer_get_property (GObject    *object,
 	case PROP_RUNNING:
 		g_value_set_boolean (value, self->running);
 		break;
+	case PROP_KEEP_ASSETS:
+		g_value_set_boolean (value, self->keep_assets);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -752,6 +906,9 @@ lrg_path_tracer_set_property (GObject      *object,
 	{
 	case PROP_SETTINGS:
 		lrg_path_tracer_set_settings (LRG_PATH_TRACER (object), g_value_get_object (value));
+		break;
+	case PROP_KEEP_ASSETS:
+		lrg_path_tracer_set_keep_assets (LRG_PATH_TRACER (object), g_value_get_boolean (value));
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -786,6 +943,18 @@ lrg_path_tracer_class_init (LrgPathTracerClass *klass)
 		g_param_spec_boolean ("running", NULL, "Rendering", FALSE,
 		                      G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
+	/**
+	 * LrgPathTracer:keep-assets:
+	 *
+	 * Whether model files, terrain and textures stay in memory for the
+	 * next scene, see lrg_path_tracer_set_keep_assets().
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_KEEP_ASSETS] =
+		g_param_spec_boolean ("keep-assets", NULL, "Keep assets between scenes", FALSE,
+		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**
@@ -812,11 +981,19 @@ lrg_path_tracer_init (LrgPathTracer *self)
 	self->instances = g_array_new (FALSE, TRUE, sizeof (Instance));
 	g_array_set_clear_func (self->instances, instance_clear);
 	self->lights = g_array_new (FALSE, FALSE, sizeof (PtLight));
-	self->images = g_ptr_array_new_with_free_func (image_entry_free);
-	self->sensor_height = 0.024f;
-	self->focus = 5.0f;
-	self->squeeze = 1.0f;
-	self->shutter[1] = 0.5f;
+	self->images = g_hash_table_new_full (NULL, NULL, NULL, image_entry_free);
+	self->waters = g_ptr_array_new_with_free_func (g_object_unref);
+	self->decals = g_array_new (FALSE, TRUE, sizeof (PtDecal));
+	g_array_set_clear_func (self->decals, decal_clear);
+	self->left_out = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->named = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, named_mesh_free);
+	self->files = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, kept_file_free);
+	self->numbers = g_hash_table_new_full (g_int64_hash, g_int64_equal, NULL, numbered_key_free);
+	self->read = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, _lrg_pt_texture_unref);
+	self->lens.sensor_height = 0.024f;
+	self->lens.focus = 5.0f;
+	self->lens.squeeze = 1.0f;
+	self->lens.shutter[1] = 0.5f;
 }
 
 LrgPathTracer *
@@ -847,11 +1024,35 @@ lrg_path_tracer_set_settings (LrgPathTracer         *self,
 		g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_SETTINGS]);
 }
 
+/* What no scene has shown for long goes: the levels and terrain of before. */
+static void
+drop_old_assets (LrgPathTracer *self)
+{
+	GHashTableIter iter;
+	gpointer       value;
+
+	g_hash_table_iter_init (&iter, self->named);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		if (self->scene - ((NamedMesh *)value)->scene > KEEP_SCENES)
+			g_hash_table_iter_remove (&iter);
+	g_hash_table_iter_init (&iter, self->files);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		if (self->scene - ((KeptFile *)value)->scene > KEEP_SCENES)
+			g_hash_table_iter_remove (&iter);
+	g_hash_table_iter_init (&iter, self->numbers);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		if (self->scene - ((NumberedKey *)value)->scene > KEEP_SCENES)
+			g_hash_table_iter_remove (&iter);
+}
+
 void
 lrg_path_tracer_clear (LrgPathTracer *self)
 {
 	g_return_if_fail (LRG_IS_PATH_TRACER (self));
 
+	self->scene++;
+	drop_old_assets (self);
+	g_hash_table_remove_all (self->read);
 	g_array_set_size (self->instances, 0);
 	if (self->kept != NULL)
 	{
@@ -869,9 +1070,41 @@ lrg_path_tracer_clear (LrgPathTracer *self)
 	}
 	g_ptr_array_set_size (self->meshes, 0);
 	g_array_set_size (self->lights, 0);
-	g_ptr_array_set_size (self->images, 0);
+	g_hash_table_remove_all (self->images);
 	g_clear_object (&self->environment);
-	g_clear_object (&self->water);
+	g_ptr_array_set_size (self->waters, 0);
+	g_array_set_size (self->decals, 0);
+	memset (&self->air, 0, sizeof self->air);
+	g_hash_table_remove_all (self->left_out);
+}
+
+void
+lrg_path_tracer_set_keep_assets (LrgPathTracer *self,
+                                 gboolean       keep)
+{
+	g_return_if_fail (LRG_IS_PATH_TRACER (self));
+
+	keep = !!keep;
+	if (self->keep_assets == keep)
+		return;
+	self->keep_assets = keep;
+	if (!keep)
+	{
+		g_hash_table_remove_all (self->named);
+		g_hash_table_remove_all (self->files);
+		g_hash_table_remove_all (self->numbers);
+		g_clear_pointer (&self->sky_images, g_ptr_array_unref);
+		g_clear_pointer (&self->sky_name, g_free);
+		g_clear_pointer (&self->sky_kept, g_free);
+	}
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_KEEP_ASSETS]);
+}
+
+gboolean
+lrg_path_tracer_get_keep_assets (LrgPathTracer *self)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), FALSE);
+	return self->keep_assets;
 }
 
 /* --- camera ----------------------------------------------------------------- */
@@ -945,13 +1178,22 @@ lrg_path_tracer_set_lens (LrgPathTracer *self,
 	g_return_if_fail (LRG_IS_PATH_TRACER (self));
 	g_return_if_fail (f_number <= 0.0f || (sensor_height > 0.0f && focus_distance > 0.0f));
 
-	self->sensor_height = sensor_height;
-	self->f_number = MAX (f_number, 0.0f);
+	self->borrowed = FALSE;
+	self->lens.sensor_height = sensor_height;
+	self->lens.f_number = MAX (f_number, 0.0f);
 	/* far enough for infinity */
-	self->focus = CLAMP (focus_distance, 0.0f, 1e7f);
-	self->blades = blades;
-	self->blade_rotation = blade_rotation;
-	self->squeeze = 1.0f;
+	self->lens.focus = CLAMP (focus_distance, 0.0f, 1e7f);
+	self->lens.blades = blades;
+	self->lens.blade_rotation = blade_rotation;
+	self->lens.squeeze = 1.0f;
+}
+
+static void
+return_lens (LrgPathTracer *self)
+{
+	if (self->borrowed)
+		self->lens = self->own_lens;
+	self->borrowed = FALSE;
 }
 
 gfloat
@@ -961,10 +1203,10 @@ lrg_path_tracer_get_lens_radius (LrgPathTracer *self)
 
 	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0.0f);
 
-	if (!self->has_view || self->view[0].ortho || self->f_number <= 0.0f)
+	if (!self->has_view || self->view[0].ortho || self->lens.f_number <= 0.0f)
 		return 0.0f;
-	focal = self->sensor_height / (2.0f * tanf (0.5f * self->view[0].fovy * BAKE_PI / 180.0f));
-	return focal / (2.0f * self->f_number);
+	focal = self->lens.sensor_height / (2.0f * tanf (0.5f * self->view[0].fovy * BAKE_PI / 180.0f));
+	return focal / (2.0f * self->lens.f_number);
 }
 
 void
@@ -974,8 +1216,9 @@ lrg_path_tracer_set_shutter (LrgPathTracer *self,
 {
 	g_return_if_fail (LRG_IS_PATH_TRACER (self));
 
-	self->shutter[0] = CLAMP (open, 0.0f, 1.0f);
-	self->shutter[1] = CLAMP (close, self->shutter[0], 1.0f);
+	self->borrowed = FALSE;
+	self->lens.shutter[0] = CLAMP (open, 0.0f, 1.0f);
+	self->lens.shutter[1] = CLAMP (close, self->lens.shutter[0], 1.0f);
 }
 
 void
@@ -996,8 +1239,19 @@ lrg_path_tracer_set_shot (LrgPathTracer       *self,
 	else
 		lrg_path_tracer_set_lens (self, 0.024f, 0.0f, 5.0f, 0, 0.0f);
 	if (lens && isfinite (shot->squeeze) && shot->squeeze > 0.0f)
-		self->squeeze = shot->squeeze;
+		self->lens.squeeze = shot->squeeze;
 	lrg_path_tracer_set_shutter (self, 0.0f, isfinite (shot->shutter_angle) ? shot->shutter_angle / 360.0f : 0.0f);
+}
+
+void
+_lrg_path_tracer_borrow_shot (LrgPathTracer       *self,
+                              const LrgCameraShot *shot)
+{
+	Lens own = self->borrowed ? self->own_lens : self->lens;
+
+	lrg_path_tracer_set_shot (self, shot, NULL);
+	self->own_lens = own;
+	self->borrowed = TRUE;
 }
 
 /* --- geometry ----------------------------------------------------------------- */
@@ -1040,6 +1294,27 @@ _lrg_pt_mesh_key (const LrgMeshData *mesh)
 	v[1] = lrg_mesh_data_get_n_submeshes (mesh);
 	g_checksum_update (sum, (const guchar *)v, sizeof v);
 	return g_strdup_printf ("data:%s", g_checksum_get_string (sum));
+}
+
+gchar *
+_lrg_path_tracer_numbered_key (LrgPathTracer     *self,
+                               guint64            number,
+                               const LrgMeshData *mesh)
+{
+	NumberedKey *k;
+
+	if (!self->keep_assets)
+		return _lrg_pt_mesh_key (mesh);
+	k = g_hash_table_lookup (self->numbers, &number);
+	if (k == NULL)
+	{
+		k = g_new0 (NumberedKey, 1);
+		k->number = number;
+		k->key = _lrg_pt_mesh_key (mesh);
+		g_hash_table_insert (self->numbers, &k->number, k);
+	}
+	k->scene = self->scene;
+	return g_strdup (k->key);
 }
 
 /* The same, and which triangles use which slot. */
@@ -1304,34 +1579,37 @@ lrg_path_tracer_set_instance_visibility (LrgPathTracer           *self,
 	g_array_index (self->instances, Instance, instance).visibility = (guint)visibility;
 }
 
+/* The images of @material, made on demand. */
+static ImageEntry *
+image_entry (LrgPathTracer *self,
+             LrgMaterial   *material)
+{
+	ImageEntry *e = g_hash_table_lookup (self->images, material);
+
+	if (e == NULL)
+	{
+		e = g_new0 (ImageEntry, 1);
+		e->material = g_object_ref (material);
+		g_hash_table_insert (self->images, material, e);
+	}
+	return e;
+}
+
 void
 lrg_path_tracer_set_material_image (LrgPathTracer   *self,
                                     LrgMaterial     *material,
                                     LrgMaterialSlot  slot,
                                     GrlImage        *image)
 {
-	ImageEntry *e = NULL;
-	guint       i;
+	ImageEntry *e;
 
 	g_return_if_fail (LRG_IS_PATH_TRACER (self));
 	g_return_if_fail (LRG_IS_MATERIAL (material));
 	g_return_if_fail (slot < LRG_MATERIAL_N_SLOTS);
 	g_return_if_fail (image == NULL || GRL_IS_IMAGE (image));
 
-	for (i = 0; i < self->images->len; i++)
-	{
-		ImageEntry *c = g_ptr_array_index (self->images, i);
-
-		if (c->material == material)
-			e = c;
-	}
-	if (e == NULL)
-	{
-		e = g_new0 (ImageEntry, 1);
-		e->material = g_object_ref (material);
-		g_ptr_array_add (self->images, e);
-	}
-	pt_texture_unref (e->tex[slot]);
+	e = image_entry (self, material);
+	_lrg_pt_texture_unref (e->tex[slot]);
 	e->tex[slot] = image != NULL ? pt_texture_new (image) : NULL;
 }
 
@@ -1514,7 +1792,66 @@ lrg_path_tracer_set_water (LrgPathTracer      *self,
 	g_return_if_fail (LRG_IS_PATH_TRACER (self));
 	g_return_if_fail (water == NULL || LRG_IS_PATH_TRACER_WATER (water));
 
-	g_set_object (&self->water, water);
+	if (water != NULL)
+		g_object_ref (water);
+	g_ptr_array_set_size (self->waters, 0);
+	if (water != NULL)
+		g_ptr_array_add (self->waters, water);
+}
+
+void
+lrg_path_tracer_add_water (LrgPathTracer      *self,
+                           LrgPathTracerWater *water)
+{
+	g_return_if_fail (LRG_IS_PATH_TRACER (self));
+	g_return_if_fail (LRG_IS_PATH_TRACER_WATER (water));
+
+	g_ptr_array_add (self->waters, g_object_ref (water));
+}
+
+guint
+lrg_path_tracer_get_n_waters (LrgPathTracer *self)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0);
+	return self->waters->len;
+}
+
+void
+lrg_path_tracer_set_atmosphere (LrgPathTracer  *self,
+                                LrgEnvironment *environment)
+{
+	PtAir   *a;
+	gfloat   rgba[4];
+	gfloat   ambient[3];
+	gfloat   k;
+	gfloat   intensity = 1.0f;
+	gboolean on;
+	guint    i;
+
+	g_return_if_fail (LRG_IS_PATH_TRACER (self));
+	g_return_if_fail (environment == NULL || LRG_IS_ENVIRONMENT (environment));
+
+	a = &self->air;
+	memset (a, 0, sizeof *a);
+	if (environment == NULL)
+		return;
+	a->fog = lrg_environment_get_fog (environment, &a->type, rgba, &a->density, &a->start, &a->end);
+	lrg_environment_get_fog_height (environment, &a->base, &a->falloff);
+	a->most = CLAMP (rgba[3], 0.0f, 1.0f);
+	on = lrg_environment_get_volumetric (environment, &a->s_density, &a->s_g, NULL, &a->s_far, &intensity);
+	/* the limits LrgVolumetricFog puts on them */
+	a->s_density = MAX (a->s_density, 0.0f);
+	a->s_g = CLAMP (a->s_g, -0.95f, 0.95f);
+	a->s_far = MAX (a->s_far, 0.01f);
+	a->scatter = on && a->s_density > 0.0f;
+	lrg_environment_get_ambient (environment, ambient, &k);
+	k *= exp2f (lrg_environment_get_exposure (environment));
+	for (i = 0; i < 3; i++)
+	{
+		a->color[i] = to_linear (CLAMP (rgba[i], 0.0f, 1.0f));
+		a->s_tint[i] = to_linear (MAX (rgba[i], 0.0f)) * MAX (intensity, 0.0f);
+		a->s_ambient[i] = to_linear (ambient[i]) * k / (4.0f * BAKE_PI);
+	}
 }
 
 /* --- counts ------------------------------------------------------------------------- */
@@ -1601,6 +1938,38 @@ _lrg_path_tracer_end_instance (LrgPathTracer *self,
 	return in->moves;
 }
 
+void
+_lrg_path_tracer_set_part (LrgPathTracer *self,
+                           guint          instance,
+                           guint          part)
+{
+	g_array_index (self->instances, Instance, instance).part = part;
+}
+
+guint
+_lrg_path_tracer_get_part (LrgPathTracer *self,
+                           guint          instance)
+{
+	return g_array_index (self->instances, Instance, instance).part;
+}
+
+guint
+_lrg_path_tracer_get_n_materials (LrgPathTracer *self,
+                                  guint          mesh)
+{
+	return ((MeshEntry *)g_ptr_array_index (self->meshes, mesh))->materials->len;
+}
+
+GObject *
+_lrg_path_tracer_get_mesh_material (LrgPathTracer *self,
+                                    guint          mesh,
+                                    guint          slot)
+{
+	GPtrArray *m = ((MeshEntry *)g_ptr_array_index (self->meshes, mesh))->materials;
+
+	return slot < m->len ? g_ptr_array_index (m, slot) : NULL;
+}
+
 gpointer
 _lrg_path_tracer_get_tag (LrgPathTracer *self,
                           guint          instance)
@@ -1612,6 +1981,448 @@ gboolean
 _lrg_path_tracer_has_view (LrgPathTracer *self)
 {
 	return self->has_view;
+}
+
+void
+_lrg_path_tracer_get_axes (LrgPathTracer *self,
+                           gfloat        *eye,
+                           gfloat        *forward,
+                           gfloat        *right,
+                           gfloat        *up)
+{
+	const PtView *v = &self->view[0];
+	gint          k;
+
+	memset (eye, 0, 3 * sizeof (gfloat));
+	forward[0] = forward[1] = 0.0f;
+	forward[2] = -1.0f;
+	up[0] = up[2] = 0.0f;
+	up[1] = 1.0f;
+	if (self->has_view)
+	{
+		memcpy (eye, v->pos, sizeof v->pos);
+		memcpy (up, v->up, sizeof v->up);
+		for (k = 0; k < 3; k++)
+			forward[k] = v->target[k] - v->pos[k];
+		if (!(normalize3 (forward) > 1e-20f))
+		{
+			forward[0] = forward[1] = 0.0f;
+			forward[2] = -1.0f;
+		}
+	}
+	cross3 (forward, up, right);
+	if (normalize3 (right) < 1e-6f)
+		onb (forward, right, up);
+	cross3 (right, forward, up);
+}
+
+void
+_lrg_path_tracer_leave_out (LrgPathTracer *self,
+                            const gchar   *what,
+                            const gchar   *why)
+{
+	gchar *key = g_strdup_printf ("%s: %s", what, why);
+	guint  n = GPOINTER_TO_UINT (g_hash_table_lookup (self->left_out, key));
+
+	g_debug ("LrgPathTracer: left out %s", key);
+	g_hash_table_insert (self->left_out, key, GUINT_TO_POINTER (n + 1u));
+}
+
+gchar **
+lrg_path_tracer_get_left_out (LrgPathTracer *self)
+{
+	g_autoptr(GPtrArray) out = NULL;
+	GHashTableIter       iter;
+	gpointer             key;
+	gpointer             count;
+
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), NULL);
+
+	out = g_ptr_array_new_with_free_func (g_free);
+	g_hash_table_iter_init (&iter, self->left_out);
+	while (g_hash_table_iter_next (&iter, &key, &count))
+	{
+		if (GPOINTER_TO_UINT (count) > 1u)
+			g_ptr_array_add (out, g_strdup_printf ("%s (%u times)", (const gchar *)key, GPOINTER_TO_UINT (count)));
+		else
+			g_ptr_array_add (out, g_strdup (key));
+	}
+	g_ptr_array_sort_values (out, (GCompareFunc)g_strcmp0);
+	g_ptr_array_add (out, NULL);
+	return (gchar **)g_ptr_array_free (g_steal_pointer (&out), FALSE);
+}
+
+void
+_lrg_path_tracer_clamp_images (LrgPathTracer *self,
+                               LrgMaterial   *material)
+{
+	ImageEntry *e = g_hash_table_lookup (self->images, material);
+	guint       i;
+
+	for (i = 0; e != NULL && i < LRG_MATERIAL_N_SLOTS; i++)
+	{
+		PtTexture *t = e->tex[i];
+
+		if (t == NULL || t->clamp)
+			continue;
+		if (g_atomic_int_get (&t->ref_count) > 1)
+		{
+			/* the others repeat it, perhaps in a render under way */
+			PtTexture *view = g_new0 (PtTexture, 1);
+
+			view->ref_count = 1;
+			view->w = t->w;
+			view->h = t->h;
+			view->rgba = t->rgba;
+			view->owner = t;
+			e->tex[i] = t = view;
+		}
+		t->clamp = TRUE;
+	}
+}
+
+guint
+_lrg_path_tracer_get_mesh_of (LrgPathTracer *self,
+                              guint          instance)
+{
+	return g_array_index (self->instances, Instance, instance).mesh;
+}
+
+gboolean
+_lrg_path_tracer_bend_mesh (LrgPathTracer *self,
+                            guint          mesh,
+                            const gfloat  *positions,
+                            const gfloat  *normals,
+                            guint          n_vertices)
+{
+	MeshEntry *e = g_ptr_array_index (self->meshes, mesh);
+	PtMesh    *m;
+	gsize      bytes = (gsize)n_vertices * 3u * sizeof (gfloat);
+	guint      i;
+	gint       k;
+
+	if (n_vertices == 0 || n_vertices != lrg_mesh_data_get_n_vertices (e->mesh->data))
+		return FALSE;
+	for (i = 0; i < n_vertices * 3u; i++)
+		if (!isfinite (positions[i]))
+			return FALSE;
+	if (memcmp (positions, e->mesh->pos, bytes) == 0)
+		return FALSE;
+	/* never the mesh another render or scene may be using */
+	m = pt_mesh_new (e->mesh->data);
+	if (m == NULL)
+		return FALSE;
+	_lrg_pt_mesh_unref (e->mesh);
+	e->mesh = m;
+	m->pos_end = g_memdup2 (positions, bytes);
+	if (normals != NULL && m->nrm != NULL)
+		m->nrm_end = g_memdup2 (normals, bytes);
+	for (i = 0; i < n_vertices; i++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			m->bmin[k] = MIN (m->bmin[k], positions[i * 3u + (guint)k]);
+			m->bmax[k] = MAX (m->bmax[k], positions[i * 3u + (guint)k]);
+		}
+	}
+	return TRUE;
+}
+
+static GQuark
+sprite_quark (void)
+{
+	return g_quark_from_static_string ("lrg-path-tracer-sprite");
+}
+
+static GQuark
+water_quark (void)
+{
+	return g_quark_from_static_string ("lrg-path-tracer-water");
+}
+
+void
+_lrg_pt_material_set_sprite (LrgMaterial  *material,
+                             PtSpriteMode  mode)
+{
+	g_object_set_qdata (G_OBJECT (material), sprite_quark (), GUINT_TO_POINTER ((guint)mode));
+}
+
+typedef struct
+{
+	gfloat   deep[3];
+	PtDetail detail;
+} StreamLook;
+
+static void
+stream_look_free (gpointer data)
+{
+	StreamLook *l = data;
+
+	_lrg_pt_texture_unref (l->detail.map);
+	g_free (l);
+}
+
+void
+_lrg_pt_material_set_water (LrgMaterial    *material,
+                            const gfloat   *deep,
+                            const PtDetail *detail)
+{
+	StreamLook *l = g_new0 (StreamLook, 1);
+
+	memcpy (l->deep, deep, sizeof l->deep);
+	l->detail = *detail;
+	if (l->detail.map != NULL)
+		g_atomic_int_inc (&l->detail.map->ref_count);
+	g_object_set_qdata_full (G_OBJECT (material), water_quark (), l, stream_look_free);
+}
+
+void
+_lrg_path_tracer_add_decal (LrgPathTracer *self,
+                            const PtDecal *decal)
+{
+	g_array_append_vals (self->decals, decal, 1);
+}
+
+guint
+lrg_path_tracer_get_n_decals (LrgPathTracer *self)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0);
+	return self->decals->len;
+}
+
+/* The pixels of a texture of the open window. */
+static PtTexture *
+texture_from_gpu (const Texture2D *raw)
+{
+	PtTexture *t;
+	Image      image;
+
+	if (raw == NULL || raw->id == 0 || !IsWindowReady ())
+		return NULL;
+	image = LoadImageFromTexture (*raw);
+	if (image.data == NULL)
+		return NULL;
+	ImageFormat (&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+	t = g_new0 (PtTexture, 1);
+	t->ref_count = 1;
+	t->w = image.width;
+	t->h = image.height;
+	t->rgba = g_memdup2 (image.data, (gsize)image.width * (gsize)image.height * 4u);
+	UnloadImage (image);
+	return t;
+}
+
+/* The pixels of a file, from the kept ones when it has not changed. */
+static PtTexture *
+texture_from_file (LrgPathTracer *self,
+                   const gchar   *path)
+{
+	g_autoptr(GrlImage)  image = NULL;
+	PtTexture           *t;
+	GStatBuf             st;
+
+	if (self->keep_assets)
+	{
+		KeptFile *known = g_hash_table_lookup (self->files, path);
+
+		if (g_stat (path, &st) != 0)
+			return NULL;
+		if (known != NULL && known->time == (gint64)st.st_mtime && known->size == (gint64)st.st_size)
+		{
+			known->scene = self->scene;
+			g_atomic_int_inc (&known->texture->ref_count);
+			return known->texture;
+		}
+	}
+	image = grl_image_new_from_file (path);
+	t = image != NULL ? pt_texture_new (image) : NULL;
+	if (t != NULL && self->keep_assets)
+	{
+		KeptFile *f = g_new0 (KeptFile, 1);
+
+		f->time = (gint64)st.st_mtime;
+		f->size = (gint64)st.st_size;
+		f->scene = self->scene;
+		f->texture = t;
+		g_atomic_int_inc (&t->ref_count);
+		g_hash_table_replace (self->files, g_strdup (path), f);
+	}
+	return t;
+}
+
+/* A hundred signs with one picture need it once.  What cannot be read is
+ * remembered too.  Takes @key and @t, which it returns. */
+static PtTexture *
+remember_read (LrgPathTracer *self,
+               gchar         *key,
+               PtTexture     *t)
+{
+	if (t != NULL)
+		g_atomic_int_inc (&t->ref_count);
+	g_hash_table_replace (self->read, key, t);
+	return t;
+}
+
+static gboolean
+was_read (LrgPathTracer  *self,
+          const gchar    *key,
+          PtTexture     **out)
+{
+	gpointer t;
+
+	if (!g_hash_table_lookup_extended (self->read, key, NULL, &t))
+		return FALSE;
+	*out = t;
+	if (*out != NULL)
+		g_atomic_int_inc (&(*out)->ref_count);
+	return TRUE;
+}
+
+void
+_lrg_path_tracer_forget_read (LrgPathTracer *self)
+{
+	g_hash_table_remove_all (self->read);
+}
+
+PtTexture *
+_lrg_path_tracer_load_raw (LrgPathTracer *self,
+                           gconstpointer  texture)
+{
+	const Texture2D  *raw = texture;
+	g_autofree gchar *key = NULL;
+	PtTexture        *t = NULL;
+
+	if (raw == NULL || raw->id == 0)
+		return NULL;
+	key = g_strdup_printf ("gpu:%u", raw->id);
+	if (was_read (self, key, &t))
+		return t;
+	return remember_read (self, g_steal_pointer (&key), texture_from_gpu (raw));
+}
+
+static PtTexture *
+load_file (LrgPathTracer *self,
+           const gchar   *file)
+{
+	g_autofree gchar *key = g_strdup_printf ("file:%s", file);
+	PtTexture        *t = NULL;
+
+	if (was_read (self, key, &t))
+		return t;
+	return remember_read (self, g_steal_pointer (&key), texture_from_file (self, file));
+}
+
+PtTexture *
+_lrg_path_tracer_load_texture (LrgPathTracer *self,
+                               GrlTexture    *texture,
+                               const gchar   *file)
+{
+	PtTexture *t = NULL;
+
+	/* kept pixels of a file cost nothing, reading the GPU always does */
+	if (file != NULL && self->keep_assets)
+		t = load_file (self, file);
+	if (t == NULL && texture != NULL)
+		t = _lrg_path_tracer_load_raw (self, grl_texture_get_handle (texture));
+	if (t == NULL && file != NULL)
+		t = load_file (self, file);
+	return t;
+}
+
+void
+_lrg_path_tracer_set_texture (LrgPathTracer   *self,
+                              LrgMaterial     *material,
+                              LrgMaterialSlot  slot,
+                              PtTexture       *texture)
+{
+	ImageEntry *e = image_entry (self, material);
+
+	_lrg_pt_texture_unref (e->tex[slot]);
+	e->tex[slot] = texture;
+	if (texture != NULL)
+		g_atomic_int_inc (&texture->ref_count);
+}
+
+/* --- meshes with names ---------------------------------------------------- */
+
+static ImageEntry *
+image_entry_copy (const ImageEntry *e)
+{
+	ImageEntry *c = g_new0 (ImageEntry, 1);
+	guint       i;
+
+	c->material = g_object_ref (e->material);
+	for (i = 0; i < LRG_MATERIAL_N_SLOTS; i++)
+	{
+		c->tex[i] = e->tex[i];
+		if (c->tex[i] != NULL)
+			g_atomic_int_inc (&c->tex[i]->ref_count);
+	}
+	return c;
+}
+
+static gpointer
+copy_nullable (gconstpointer object,
+               gpointer      data)
+{
+	return object != NULL ? g_object_ref ((gpointer)object) : NULL;
+}
+
+void
+_lrg_path_tracer_name_mesh (LrgPathTracer *self,
+                            guint          mesh,
+                            const gchar   *name,
+                            const gchar   *stamp)
+{
+	MeshEntry *e = g_ptr_array_index (self->meshes, mesh);
+	NamedMesh *n;
+	guint      i;
+
+	if (!self->keep_assets)
+		return;
+	n = g_new0 (NamedMesh, 1);
+	n->stamp = g_strdup (stamp);
+	n->scene = self->scene;
+	n->mesh = _lrg_pt_mesh_ref (e->mesh);
+	n->materials = g_ptr_array_copy (e->materials, copy_nullable, NULL);
+	g_ptr_array_set_free_func (n->materials, unref_nullable);
+	n->images = g_ptr_array_new_with_free_func (image_entry_free);
+	for (i = 0; i < n->materials->len; i++)
+	{
+		gpointer    m = g_ptr_array_index (n->materials, i);
+		ImageEntry *im = m != NULL ? g_hash_table_lookup (self->images, m) : NULL;
+
+		if (im != NULL)
+			g_ptr_array_add (n->images, image_entry_copy (im));
+	}
+	g_hash_table_replace (self->named, g_strdup (name), n);
+}
+
+guint
+_lrg_path_tracer_recall_mesh (LrgPathTracer *self,
+                              const gchar   *name,
+                              const gchar   *stamp)
+{
+	NamedMesh *n = self->keep_assets ? g_hash_table_lookup (self->named, name) : NULL;
+	MeshEntry *e;
+	guint      i;
+
+	if (n == NULL || strcmp (n->stamp, stamp) != 0)
+		return LRG_PATH_TRACER_INVALID_ID;
+	n->scene = self->scene;
+	e = g_new0 (MeshEntry, 1);
+	e->mesh = _lrg_pt_mesh_ref (n->mesh);
+	e->materials = g_ptr_array_copy (n->materials, copy_nullable, NULL);
+	g_ptr_array_set_free_func (e->materials, unref_nullable);
+	for (i = 0; i < n->images->len; i++)
+	{
+		const ImageEntry *im = g_ptr_array_index (n->images, i);
+
+		if (!g_hash_table_contains (self->images, im->material))
+			g_hash_table_insert (self->images, im->material, image_entry_copy (im));
+	}
+	g_ptr_array_add (self->meshes, e);
+	return self->meshes->len - 1u;
 }
 
 /* ==========================================================================
@@ -1629,8 +2440,9 @@ scene_free (PtScene *s)
 	for (i = 0; i < s->n_mats; i++)
 	{
 		g_free (s->mats[i].glass_table);
+		_lrg_pt_texture_unref (s->mats[i].detail.map);
 		for (k = 0; k < LRG_MATERIAL_N_SLOTS; k++)
-			pt_texture_unref (s->mats[i].tex[k]);
+			_lrg_pt_texture_unref (s->mats[i].tex[k]);
 	}
 	g_free (s->mats);
 	for (i = 0; i < s->n_insts; i++)
@@ -1649,7 +2461,16 @@ scene_free (PtScene *s)
 	g_free (s->env_rows);
 	g_free (s->env_marginal);
 	g_free (s->env_pdf);
-	_lrg_pt_water_unref (s->water);
+	for (i = 0; i < s->n_waters; i++)
+		_lrg_pt_water_unref (s->waters[i]);
+	g_free (s->waters);
+	g_free (s->water_glow);
+	for (i = 0; i < s->n_decals; i++)
+		for (k = 0; k < G_N_ELEMENTS (s->decals[i].tex); k++)
+			_lrg_pt_texture_unref (s->decals[i].tex[k]);
+	g_free (s->decals);
+	g_free (s->decal_top);
+	g_free (s->decal_order);
 	g_free (s);
 }
 
@@ -1676,28 +2497,25 @@ freeze_texture (Freeze          *fr,
 	const gchar      *ref;
 	g_autofree gchar *name = NULL;
 	PtTexture        *t;
-	guint             i;
 
 	/* an image given for the material, or for one it inherits from unless
 	 * it has its own texture */
 	for (m = material; m != NULL; m = lrg_material_get_parent (m))
 	{
-		for (i = 0; i < fr->self->images->len; i++)
-		{
-			ImageEntry *e = g_ptr_array_index (fr->self->images, i);
+		const ImageEntry *e = g_hash_table_lookup (fr->self->images, m);
 
-			if (e->material == m && e->tex[slot] != NULL)
-			{
-				g_atomic_int_inc (&e->tex[slot]->ref_count);
-				return e->tex[slot];
-			}
+		if (e != NULL && e->tex[slot] != NULL)
+		{
+			g_atomic_int_inc (&e->tex[slot]->ref_count);
+			return e->tex[slot];
 		}
 		if (lrg_material_is_overridden (m, slot_names[slot]))
 			break;
 	}
 
-	/* a texture on the GPU: only its owner's window can tell what is in it */
-	if (IsWindowReady ())
+	/* a texture on the GPU: only its owner's window can tell what is in it;
+	 * when files are kept, theirs are at hand without asking */
+	if (IsWindowReady () && !(fr->self->keep_assets && lrg_material_get_texture_ref (material, slot) != NULL))
 	{
 		GrlTexture *texture = lrg_material_get_texture (material, slot);
 
@@ -1709,19 +2527,9 @@ freeze_texture (Freeze          *fr,
 			t = g_hash_table_lookup (fr->textures, name);
 			if (t == NULL)
 			{
-				Image image = LoadImageFromTexture (*raw);
-
-				if (image.data != NULL)
-				{
-					ImageFormat (&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-					t = g_new0 (PtTexture, 1);
-					t->ref_count = 1;
-					t->w = image.width;
-					t->h = image.height;
-					t->rgba = g_memdup2 (image.data, (gsize)image.width * (gsize)image.height * 4u);
-					UnloadImage (image);
+				t = texture_from_gpu (raw);
+				if (t != NULL)
 					g_hash_table_insert (fr->textures, g_steal_pointer (&name), t);
-				}
 			}
 			if (t != NULL)
 			{
@@ -1746,9 +2554,7 @@ freeze_texture (Freeze          *fr,
 	t = g_hash_table_lookup (fr->textures, name);
 	if (t == NULL)
 	{
-		g_autoptr(GrlImage) image = grl_image_new_from_file (name);
-
-		t = image != NULL ? pt_texture_new (image) : NULL;
+		t = texture_from_file (fr->self, name);
 		if (t == NULL)
 		{
 			g_warning ("LrgPathTracer: cannot read texture %s", name);
@@ -1780,9 +2586,10 @@ mat_from_material (Freeze      *fr,
                    LrgMaterial *src,
                    PtMat       *m)
 {
-	gfloat c[4];
-	gfloat f;
-	gint   k;
+	const StreamLook *stream;
+	gfloat            c[4];
+	gfloat            f;
+	gint              k;
 
 	lrg_material_get_base_color (src, c);
 	for (k = 0; k < 3; k++)
@@ -1836,6 +2643,16 @@ mat_from_material (Freeze      *fr,
 	{
 		if (k != LRG_MATERIAL_SLOT_HEIGHT)
 			m->tex[k] = freeze_texture (fr, src, (LrgMaterialSlot)k);
+	}
+	m->sprite = (PtSpriteMode)GPOINTER_TO_UINT (g_object_get_qdata (G_OBJECT (src), sprite_quark ()));
+	stream = g_object_get_qdata (G_OBJECT (src), water_quark ());
+	if (stream != NULL)
+	{
+		m->water = TRUE;
+		memcpy (m->deep, stream->deep, sizeof m->deep);
+		m->detail = stream->detail;
+		if (m->detail.map != NULL)
+			g_atomic_int_inc (&m->detail.map->ref_count);
 	}
 	if (m->transmission > 0.0f && !m->thin
 	    && (m->roughness > 0.0f || m->tex[LRG_MATERIAL_SLOT_METALLIC_GLOSS] != NULL))
@@ -1894,6 +2711,10 @@ instance_flags (const PtScene *s,
 	{
 		const PtMat *m = &s->mats[s->inst_mats[in->mats + i]];
 
+		if (m->sprite != PT_SPRITE_NONE)
+			flags |= PT_INST_FILTER;
+		if (m->water)
+			flags |= PT_INST_WATER;
 		if (m->alpha_mode != PT_ALPHA_NONE
 		    && (m->alpha < 1.0f || m->tex[LRG_MATERIAL_SLOT_ALBEDO] != NULL || in->mesh->col != NULL))
 			flags |= PT_INST_FILTER;
@@ -1948,7 +2769,7 @@ freeze_instances (Freeze  *fr,
 {
 	LrgPathTracer        *self = fr->self;
 	g_autoptr(GArray)     slots = g_array_new (FALSE, FALSE, sizeof (guint));
-	g_autoptr(GArray)     light_mats = g_array_new (FALSE, FALSE, sizeof (guint));
+	g_autoptr(GHashTable) slot_of = g_hash_table_new (NULL, NULL);
 	g_autofree guint     *mesh_first = g_new (guint, MAX (self->meshes->len, 1u));
 	guint                 i;
 	guint                 n = 0;
@@ -2012,20 +2833,16 @@ freeze_instances (Freeze  *fr,
 		}
 		else if (src->material != NULL)
 		{
-			guint id = freeze_material (fr, src->material);
+			guint    id = freeze_material (fr, src->material);
+			gpointer slot;
 
 			/* one entry per material is enough */
-			for (k = (gint)light_mats->len - 1; k >= 0; k--)
-			{
-				if (g_array_index (slots, guint, g_array_index (light_mats, guint, k)) == id)
-					break;
-			}
-			if (k >= 0)
-				in->mats = g_array_index (light_mats, guint, k);
+			if (g_hash_table_lookup_extended (slot_of, GUINT_TO_POINTER (id), NULL, &slot))
+				in->mats = GPOINTER_TO_UINT (slot);
 			else
 			{
 				in->mats = slots->len;
-				g_array_append_val (light_mats, in->mats);
+				g_hash_table_insert (slot_of, GUINT_TO_POINTER (id), GUINT_TO_POINTER (in->mats));
 				g_array_append_val (slots, id);
 			}
 		}
@@ -2044,16 +2861,69 @@ freeze_instances (Freeze  *fr,
 		s->insts[i].flags = instance_flags (s, &s->insts[i]);
 }
 
+typedef struct
+{
+	LrgEnvironment *environment;
+	PtScene        *s;
+} SkyRows;
+
+static void
+sky_row (guint    y,
+         gpointer data)
+{
+	SkyRows *r = data;
+	PtScene *s = r->s;
+	gfloat   theta = ((gfloat)y + 0.5f) / (gfloat)s->env_h * BAKE_PI;
+	guint    x;
+
+	for (x = 0; x < s->env_w; x++)
+	{
+		gfloat  phi = (((gfloat)x + 0.5f) / (gfloat)s->env_w - 0.5f) * 2.0f * BAKE_PI;
+		gfloat *c = s->env + ((gsize)y * s->env_w + x) * 3u;
+		gfloat  d[3];
+		gint    k;
+
+		d[0] = sinf (theta) * cosf (phi);
+		d[1] = cosf (theta);
+		d[2] = sinf (theta) * sinf (phi);
+		lrg_environment_sample_sky (r->environment, d, c);
+		for (k = 0; k < 3; k++)
+			c[k] = isfinite (c[k]) ? MAX (c[k], 0.0f) : 0.0f;
+	}
+}
+
+/* A name for the settings of an even or gradient sky or of a picture; a
+ * dome moves with the hour and has none. */
+static gchar *
+sky_name (LrgEnvironment *env,
+          guint           width)
+{
+	LrgEnvironmentSkySource source = lrg_environment_get_sky_source (env);
+	g_autofree gchar       *text = NULL;
+	gpointer                images[7];
+	guint                   i;
+
+	if (source == LRG_ENVIRONMENT_SKY_DOME)
+		return NULL;
+	text = lrg_environment_to_data (env);
+	images[6] = lrg_environment_get_equirect (env);
+	for (i = 0; i < 6; i++)
+		images[i] = lrg_environment_get_cubemap_face (env, i);
+	return g_strdup_printf ("%u:%p:%p:%p:%p:%p:%p:%p:%s", width, images[0], images[1], images[2], images[3], images[4],
+	                        images[5], images[6], text != NULL ? text : "");
+}
+
 static void
 freeze_sky (LrgPathTracer *self,
             PtScene       *s)
 {
-	guint x;
 	guint y;
 
 	if (self->environment != NULL)
 	{
-		guint w = s->v.environment_size;
+		g_autofree gchar *name = NULL;
+		SkyRows           rows;
+		guint             w = s->v.environment_size;
 
 		if (w == 0)
 		{
@@ -2066,24 +2936,32 @@ freeze_sky (LrgPathTracer *self,
 		s->env_w = w;
 		s->env_h = w / 2u;
 		s->env = g_new (gfloat, (gsize)s->env_w * s->env_h * 3u);
-		for (y = 0; y < s->env_h; y++)
+		if (self->keep_assets)
+			name = sky_name (self->environment, w);
+		if (name != NULL && g_strcmp0 (name, self->sky_name) == 0)
 		{
-			gfloat theta = ((gfloat)y + 0.5f) / (gfloat)s->env_h * BAKE_PI;
-
-			for (x = 0; x < s->env_w; x++)
+			memcpy (s->env, self->sky_kept, (gsize)s->env_w * s->env_h * 3u * sizeof (gfloat));
+			return;
+		}
+		rows.environment = self->environment;
+		rows.s = s;
+		/* the environment stands still while this thread waits here */
+		_lrg_pt_parallel (s->env_h, s->v.threads, sky_row, &rows);
+		if (name != NULL)
+		{
+			g_free (self->sky_name);
+			g_free (self->sky_kept);
+			self->sky_name = g_steal_pointer (&name);
+			g_clear_pointer (&self->sky_images, g_ptr_array_unref);
+			self->sky_images = g_ptr_array_new_with_free_func (unref_nullable);
+			for (y = 0; y < 7; y++)
 			{
-				gfloat  phi = (((gfloat)x + 0.5f) / (gfloat)s->env_w - 0.5f) * 2.0f * BAKE_PI;
-				gfloat *c = s->env + ((gsize)y * s->env_w + x) * 3u;
-				gfloat  d[3];
-				gint    k;
+				GObject *image = y < 6 ? (GObject *)lrg_environment_get_cubemap_face (self->environment, y)
+				                 : (GObject *)lrg_environment_get_equirect (self->environment);
 
-				d[0] = sinf (theta) * cosf (phi);
-				d[1] = cosf (theta);
-				d[2] = sinf (theta) * sinf (phi);
-				lrg_environment_sample_sky (self->environment, d, c);
-				for (k = 0; k < 3; k++)
-					c[k] = isfinite (c[k]) ? MAX (c[k], 0.0f) : 0.0f;
+				g_ptr_array_add (self->sky_images, image != NULL ? g_object_ref (image) : NULL);
 			}
+			self->sky_kept = g_memdup2 (s->env, (gsize)s->env_w * s->env_h * 3u * sizeof (gfloat));
 		}
 		return;
 	}
@@ -2097,6 +2975,16 @@ freeze_sky (LrgPathTracer *self,
 	}
 }
 
+static gint
+compare_decals (gconstpointer a,
+                gconstpointer b)
+{
+	const PtDecal *da = a;
+	const PtDecal *db = b;
+
+	return (da->order > db->order) - (da->order < db->order);
+}
+
 /* Copies everything a render reads (calling thread). */
 static PtScene *
 scene_freeze (LrgPathTracer *self)
@@ -2106,21 +2994,23 @@ scene_freeze (LrgPathTracer *self)
 	guint    i;
 
 	s->v = self->settings->v;
+	/* a game that goes on needs cores of its own */
 	if (s->v.threads == 0)
-		s->v.threads = MAX ((guint)g_get_num_processors (), 1u);
+		s->v.threads = MAX ((guint)g_get_num_processors () / (self->background ? 2u : 1u), 1u);
+	s->background = self->background;
 	memcpy (s->view, self->view, sizeof s->view);
-	s->view_moves = self->view_moves && self->shutter[1] > 0.0f;
+	s->view_moves = self->view_moves && self->lens.shutter[1] > 0.0f;
 	s->lens_radius = lrg_path_tracer_get_lens_radius (self);
-	s->focus = self->focus;
-	s->squeeze = self->squeeze;
-	s->blades = self->blades;
-	s->blade_rotation = self->blade_rotation * BAKE_PI / 180.0f;
-	memcpy (s->shutter, self->shutter, sizeof s->shutter);
+	s->focus = self->lens.focus;
+	s->squeeze = self->lens.squeeze;
+	s->blades = self->lens.blades;
+	s->blade_rotation = self->lens.blade_rotation * BAKE_PI / 180.0f;
+	memcpy (s->shutter, self->lens.shutter, sizeof s->shutter);
 
 	fr.self = self;
 	fr.mats = g_array_new (FALSE, FALSE, sizeof (PtMat));
 	fr.by_object = g_hash_table_new (NULL, NULL);
-	fr.textures = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, pt_texture_unref);
+	fr.textures = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, _lrg_pt_texture_unref);
 	freeze_instances (&fr, s);
 	g_hash_table_unref (fr.by_object);
 	g_hash_table_unref (fr.textures);
@@ -2146,8 +3036,22 @@ scene_freeze (LrgPathTracer *self)
 			l->radius = s->v.light_radius;
 	}
 	freeze_sky (self, s);
-	if (self->water != NULL)
-		s->water = _lrg_pt_water_ref (_lrg_pt_water_get (self->water));
+	s->air = self->air;
+	s->n_decals = self->decals->len;
+	if (s->n_decals > 0)
+	{
+		/* a stable sort: equal ones stay in their order */
+		g_array_sort (self->decals, compare_decals);
+		s->decals = g_memdup2 (self->decals->data, s->n_decals * sizeof (PtDecal));
+		for (i = 0; i < s->n_decals; i++)
+		{
+			guint k;
+
+			for (k = 0; k < G_N_ELEMENTS (s->decals[i].tex); k++)
+				if (s->decals[i].tex[k] != NULL)
+					g_atomic_int_inc (&s->decals[i].tex[k]->ref_count);
+		}
+	}
 	return s;
 }
 
@@ -2216,6 +3120,11 @@ typedef struct
 	gfloat  normal[3];
 	gfloat  depth;
 	guint   n_depth;
+	gfloat  front[3];
+	gfloat  fog;
+	gfloat  c2[3];              /* the light of every other sample, for the denoiser */
+	gfloat  sq[3];              /* squares of the light */
+	guint   n2;
 	guint   n_typical;          /* samples in albedo and normal */
 	guint   n;
 } Pixel;
@@ -2228,6 +3137,8 @@ typedef struct
 	guint          serial;
 	GCancellable  *cancellable;
 	PtScene       *scene;
+	GPtrArray     *waters;       /* the tracer's, and copies a thread may prepare */
+	GPtrArray     *water_copies;
 	Pixel         *pixels;
 	guint          tiles_x;
 	guint          tiles_y;
@@ -2259,6 +3170,8 @@ job_free (gpointer data)
 	g_main_context_unref (job->context);
 	g_object_unref (job->cancellable);
 	scene_free (job->scene);
+	g_ptr_array_unref (job->waters);
+	g_ptr_array_unref (job->water_copies);
 	g_free (job->pixels);
 	for (i = 0; i < G_N_ELEMENTS (job->canvas); i++)
 		g_clear_object (&job->canvas[i]);
@@ -2272,7 +3185,8 @@ job_new (LrgPathTracer *self,
          GCancellable  *cancellable,
          gboolean       sync)
 {
-	Job *job = g_new0 (Job, 1);
+	Job  *job = g_new0 (Job, 1);
+	guint i;
 
 	job->tracer = g_object_ref (self);
 	job->context = g_main_context_ref_thread_default ();
@@ -2281,6 +3195,15 @@ job_new (LrgPathTracer *self,
 	job->cancellable = cancellable != NULL ? g_object_ref (cancellable) : g_cancellable_new ();
 	job->start = g_get_monotonic_time ();
 	job->scene = scene_freeze (self);
+	job->waters = g_ptr_array_new_with_free_func (g_object_unref);
+	job->water_copies = g_ptr_array_new_with_free_func (g_object_unref);
+	for (i = 0; i < self->waters->len; i++)
+	{
+		LrgPathTracerWater *w = g_ptr_array_index (self->waters, i);
+
+		g_ptr_array_add (job->waters, g_object_ref (w));
+		g_ptr_array_add (job->water_copies, _lrg_pt_water_copy (w));
+	}
 	g_mutex_init (&job->lock);
 	g_cond_init (&job->cond);
 	self->last_fraction = 0.0;
@@ -2388,6 +3311,16 @@ render_tile (Job  *job,
 				_lrg_pt_sample (s, x, y, job->first + i, c, &aux);
 				l = luminance (c);
 				for (k = 0; k < 3; k++)
+					p->sq[k] += c[k] * c[k];
+				/* indices with an odd number of ones: a half that is as
+				 * evenly spread as the whole */
+				if (__builtin_popcount (job->first + i) & 1)
+				{
+					for (k = 0; k < 3; k++)
+						p->c2[k] += c[k];
+					p->n2++;
+				}
+				for (k = 0; k < 3; k++)
 				{
 					p->c[k] += (gdouble)c[k];
 					if (aux.typical)
@@ -2399,6 +3332,9 @@ render_tile (Job  *job,
 				p->n_typical += aux.typical ? 1u : 0u;
 				p->l2 += (gdouble)l * (gdouble)l;
 				p->alpha += aux.alpha;
+				p->fog += aux.fog;
+				for (k = 0; k < 3; k++)
+					p->front[k] += aux.front[k];
 				if (aux.depth > 0.0f)
 				{
 					p->depth += aux.depth;
@@ -2498,6 +3434,29 @@ run_pass (Job     *job,
 	return TRUE;
 }
 
+/* The fog over a finished pixel, mixed as the lit shader mixes it, and the
+ * sprites in front of both. */
+static void
+compose_pixel (const PtScene *s,
+               const Pixel   *p,
+               gfloat        *rgb)
+{
+	gfloat q = p->n > 0 ? 1.0f / (gfloat)p->n : 0.0f;
+	gfloat fog = p->fog * q;
+	gint   k;
+
+	for (k = 0; k < 3; k++)
+	{
+		if (fog > 0.0f)
+		{
+			gfloat d = powf (MAX (rgb[k], 0.0f), 1.0f / 2.2f);
+
+			rgb[k] = to_linear (d + (powf (s->air.color[k], 1.0f / 2.2f) - d) * fog);
+		}
+		rgb[k] += p->front[k] * q;
+	}
+}
+
 /* The picture so far. */
 static LrgHdrCanvas *
 canvas_from_pixels (const Job *job)
@@ -2516,6 +3475,7 @@ canvas_from_pixels (const Job *job)
 
 		for (k = 0; k < 3; k++)
 			out[i * 4u + (gsize)k] = (gfloat)(p->c[k] * s);
+		compose_pixel (job->scene, p, out + i * 4u);
 		out[i * 4u + 3u] = (gfloat)MIN ((gdouble)p->alpha * s, 1.0);
 	}
 	return canvas;
@@ -2561,7 +3521,9 @@ finish_outputs (Job *job)
 			out[k][i * 4u + 3u] = 1.0f;
 	}
 
-	if (!s->v.denoise || s->v.denoise_strength <= 0.0f)
+	/* a player who stops a photo does not wait for its last touch */
+	if (!s->v.denoise || s->v.denoise_strength <= 0.0f
+	    || (s->background && g_cancellable_is_cancelled (job->cancellable)))
 	{
 		job->canvas[LRG_PATH_TRACER_OUTPUT_COLOR] = g_object_ref (job->canvas[LRG_PATH_TRACER_OUTPUT_RAW]);
 		return;
@@ -2583,7 +3545,34 @@ finish_outputs (Job *job)
 		else
 			var[i] = (gfloat)(mean * mean);
 	}
-	_lrg_pt_denoise (rgb, var, albedo, normal, depth, w, h, s->v.denoise_strength, s->v.threads);
+	if (s->v.denoiser == LRG_PATH_TRACER_DENOISER_FINE && job->samples >= 4u)
+	{
+		g_autofree gfloat *half_a = g_new (gfloat, n * 3u);
+		g_autofree gfloat *half_b = g_new (gfloat, n * 3u);
+		g_autofree gfloat *var3 = g_new (gfloat, n * 3u);
+
+		for (i = 0; i < n; i++)
+		{
+			const Pixel *p = &job->pixels[i];
+			gdouble      na = (gdouble)(p->n - p->n2);
+
+			for (k = 0; k < 3; k++)
+			{
+				gdouble mean = p->c[k] / (gdouble)p->n;
+
+				/* of the mean of half the samples; squares may be past what
+				 * a float holds */
+				var3[i * 3u + (gsize)k] = (gfloat)MIN (MAX ((gdouble)p->sq[k] / (gdouble)p->n - mean * mean, 0.0) * 2.0
+				                                       / (gdouble)(p->n - 1u), 1e30);
+				half_a[i * 3u + (gsize)k] = na > 0.0 ? (gfloat)((p->c[k] - (gdouble)p->c2[k]) / na) : 0.0f;
+				half_b[i * 3u + (gsize)k] = p->n2 > 0 ? p->c2[k] / (gfloat)p->n2 : 0.0f;
+			}
+		}
+		_lrg_pt_denoise_fine (rgb, half_a, half_b, var3, albedo, normal, depth, w, h, s->v.denoise_strength,
+		                      s->v.threads);
+	}
+	else
+		_lrg_pt_denoise (rgb, var, albedo, normal, depth, w, h, s->v.denoise_strength, s->v.threads);
 	job->canvas[LRG_PATH_TRACER_OUTPUT_COLOR] = lrg_hdr_canvas_new (w, h);
 	out[0] = lrg_hdr_canvas_get_data (job->canvas[LRG_PATH_TRACER_OUTPUT_COLOR], NULL);
 	for (i = 0; i < n; i++)
@@ -2592,6 +3581,7 @@ finish_outputs (Job *job)
 
 		for (k = 0; k < 3; k++)
 			out[0][i * 4u + (gsize)k] = rgb[i * 3u + (gsize)k];
+		compose_pixel (s, p, out[0] + i * 4u);
 		out[0][i * 4u + 3u] = p->n > 0 ? MIN (p->alpha / (gfloat)p->n, 1.0f) : 0.0f;
 	}
 }
@@ -2604,6 +3594,12 @@ build_mesh (guint    index,
 	gsize   n_floats = 0;
 	gsize   n_indices = 0;
 
+	if (m->pos_end != NULL)
+	{
+		if (m->way == NULL)
+			_lrg_pt_mesh_build_way (m);
+		return;
+	}
 	if (m->bvh != NULL)
 		return;
 	(void)lrg_mesh_data_get_positions (m->data, &n_floats);
@@ -2627,6 +3623,10 @@ run_job (Job     *job,
 		job->deadline = job->start + (gint64)((gdouble)s->v.time_limit * G_TIME_SPAN_SECOND);
 	_lrg_pt_tables_init ();
 	_lrg_pt_parallel (s->meshes->len, s->v.threads, build_mesh, s->meshes);
+	s->n_waters = job->water_copies->len;
+	s->waters = g_new0 (PtWater *, MAX (s->n_waters, 1u));
+	for (i = 0; i < s->n_waters; i++)
+		s->waters[i] = _lrg_pt_water_ref (_lrg_pt_water_get (g_ptr_array_index (job->water_copies, i)));
 	_lrg_pt_scene_prepare (s);
 
 	job->pixels = g_try_new0 (Pixel, n);
@@ -2690,6 +3690,8 @@ install_results (LrgPathTracer *self,
 {
 	guint i;
 
+	for (i = 0; i < job->waters->len; i++)
+		_lrg_pt_water_adopt (g_ptr_array_index (job->waters, i), g_ptr_array_index (job->water_copies, i));
 	if (job->canvas[LRG_PATH_TRACER_OUTPUT_COLOR] == NULL)
 		return;
 	for (i = 0; i < G_N_ELEMENTS (self->canvas); i++)
@@ -2744,15 +3746,45 @@ lrg_path_tracer_render (LrgPathTracer  *self,
 	return ok;
 }
 
+typedef struct
+{
+	Job     *job;
+	GError **error;
+} Behind;
+
+static gpointer
+run_behind (gpointer data)
+{
+	Behind *b = data;
+
+#ifdef __linux__
+	/* behind the threads of the game: the threads this one starts, for the
+	 * search trees, the passes and the denoiser, inherit it */
+	(void)setpriority (PRIO_PROCESS, 0, 10);
+#endif
+	return GINT_TO_POINTER (run_job (b->job, b->error));
+}
+
 static void
 render_thread (GTask        *task,
                gpointer      source,
                gpointer      task_data,
                GCancellable *cancellable)
 {
-	GError *error = NULL;
+	Job     *job = task_data;
+	GError  *error = NULL;
+	GThread *thread = NULL;
+	Behind   behind;
+	gboolean ok;
 
-	if (run_job (task_data, &error))
+	/* a thread of its own: this one goes back to GLib's pool, and nobody can
+	 * give it its priority back */
+	behind.job = job;
+	behind.error = &error;
+	if (job->scene->background)
+		thread = g_thread_try_new ("lrg-path-tracer", run_behind, &behind, NULL);
+	ok = thread != NULL ? GPOINTER_TO_INT (g_thread_join (thread)) : run_job (job, &error);
+	if (ok)
 		g_task_return_boolean (task, TRUE);
 	else
 		g_task_return_error (task, error);
@@ -2805,6 +3837,83 @@ lrg_path_tracer_render_async (LrgPathTracer       *self,
 	g_task_set_task_data (inner, job, job_free);
 	g_task_run_in_thread (inner, render_thread);
 	g_object_unref (inner);
+}
+
+void
+lrg_path_tracer_prepare_world (LrgPathTracer *self,
+                               LrgWorld3D    *world)
+{
+	g_autoptr(GPtrArray) meshes = NULL;
+	GHashTableIter       iter;
+	gpointer             named;
+	gboolean             had_view;
+
+	g_return_if_fail (LRG_IS_PATH_TRACER (self));
+	g_return_if_fail (LRG_IS_WORLD3D (world));
+	g_return_if_fail (!self->running);
+
+	had_view = self->has_view;
+
+	lrg_path_tracer_set_keep_assets (self, TRUE);
+	lrg_path_tracer_clear (self);
+	(void)lrg_path_tracer_add_world (self, world);
+	/* textures of materials are read when a scene is frozen */
+	scene_free (scene_freeze (self));
+	meshes = g_ptr_array_new ();
+	g_hash_table_iter_init (&iter, self->named);
+	while (g_hash_table_iter_next (&iter, NULL, &named))
+		g_ptr_array_add (meshes, ((NamedMesh *)named)->mesh);
+	_lrg_pt_parallel (meshes->len, MAX ((guint)g_get_num_processors (), 1u), build_mesh, meshes);
+	lrg_path_tracer_clear (self);
+	/* the camera of the world was only borrowed */
+	self->has_view = had_view;
+	return_lens (self);
+}
+
+void
+lrg_path_tracer_capture_async (LrgPathTracer       *self,
+                               LrgWorld3D          *world,
+                               LrgCamera3D         *camera,
+                               GCancellable        *cancellable,
+                               GAsyncReadyCallback  callback,
+                               gpointer             user_data)
+{
+	gint64 start = g_get_monotonic_time ();
+
+	g_return_if_fail (LRG_IS_PATH_TRACER (self));
+	g_return_if_fail (LRG_IS_WORLD3D (world));
+	g_return_if_fail (camera == NULL || LRG_IS_CAMERA3D (camera));
+
+	if (!self->running)
+	{
+		lrg_path_tracer_set_keep_assets (self, TRUE);
+		lrg_path_tracer_clear (self);
+		/* the world's own camera brings its lens, for this picture */
+		self->has_view = FALSE;
+		return_lens (self);
+		if (camera != NULL)
+			lrg_path_tracer_set_camera (self, camera, NULL);
+		(void)lrg_path_tracer_add_world (self, world);
+	}
+	self->background = TRUE;
+	lrg_path_tracer_render_async (self, cancellable, callback, user_data);
+	self->background = FALSE;
+	self->snapshot_time = (gdouble)(g_get_monotonic_time () - start) / (gdouble)G_TIME_SPAN_SECOND;
+}
+
+gboolean
+lrg_path_tracer_capture_finish (LrgPathTracer  *self,
+                                GAsyncResult   *result,
+                                GError        **error)
+{
+	return lrg_path_tracer_render_finish (self, result, error);
+}
+
+gdouble
+lrg_path_tracer_get_snapshot_time (LrgPathTracer *self)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0.0);
+	return self->snapshot_time;
 }
 
 gboolean

@@ -22,6 +22,7 @@
 #include "../lrg-enums.h"
 #include "lrg-screenshot.h"
 #include "lrg-photo-camera-controller.h"
+#include "../lighting/lrg-path-tracer.h"
 #include "lrg-photo-host.h"
 #include "lrg-photo-look.h"
 #include "lrg-photo-dof.h"
@@ -995,5 +996,100 @@ lrg_photo_mode_get_timer_remaining (LrgPhotoMode *self);
 LRG_AVAILABLE_IN_ALL
 void
 lrg_photo_mode_cancel_timer (LrgPhotoMode *self);
+
+/* ==========================================================================
+ * Photoreal shots
+ * ========================================================================== */
+
+/**
+ * lrg_photo_mode_get_path_tracer:
+ * @self: an #LrgPhotoMode
+ *
+ * The path tracer that makes photoreal shots, made on demand.  Its
+ * settings are the quality of the shots (lrg_path_tracer_get_settings());
+ * lrg_path_tracer_prepare_world() behind a loading screen makes the first
+ * shot start at once; lrg_path_tracer_get_canvas() shows the picture so
+ * far during #LrgPhotoMode::photoreal-progress.
+ *
+ * Returns: (transfer none): the path tracer
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgPathTracer *
+lrg_photo_mode_get_path_tracer (LrgPhotoMode *self);
+
+/**
+ * lrg_photo_mode_capture_photoreal_async:
+ * @self: an #LrgPhotoMode that is active
+ * @world: the world of the game
+ * @width: the width of the photo in pixels
+ * @height: its height
+ * @tonemap: the tone curve; %LRG_TONEMAP_OPERATOR_NONE is what the
+ *   real-time renderer shows without a post chain
+ * @cancellable: (nullable): stops the shot
+ * @callback: (scope async): called when the photo is saved
+ * @user_data: data for @callback
+ *
+ * Takes the photo again, path traced: with the photo camera, the depth of
+ * field as a real lens, then the look and the frame, saved like any other
+ * photo.  The world is copied during this call; the game may go on, photo
+ * mode may be left and the world may even be freed while the picture is
+ * made.  #LrgPhotoMode::photoreal-progress reports.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_photo_mode_capture_photoreal_async (LrgPhotoMode        *self,
+                                        LrgWorld3D          *world,
+                                        guint                width,
+                                        guint                height,
+                                        LrgTonemapOperator   tonemap,
+                                        GCancellable        *cancellable,
+                                        GAsyncReadyCallback  callback,
+                                        gpointer             user_data);
+
+/**
+ * lrg_photo_mode_capture_photoreal_finish:
+ * @self: an #LrgPhotoMode
+ * @result: the result given to the callback
+ * @error: (nullable): return location for error
+ *
+ * Returns: (transfer full) (nullable): the path of the photo, or %NULL with
+ *   #LRG_PHOTO_MODE_ERROR (not active, busy, saving) or #G_IO_ERROR
+ *   (cancelled)
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gchar *
+lrg_photo_mode_capture_photoreal_finish (LrgPhotoMode  *self,
+                                         GAsyncResult  *result,
+                                         GError       **error);
+
+/**
+ * lrg_photo_mode_is_photoreal_running:
+ * @self: an #LrgPhotoMode
+ *
+ * Returns: whether a photoreal shot is being made
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_photo_mode_is_photoreal_running (LrgPhotoMode *self);
+
+/**
+ * lrg_photo_mode_cancel_photoreal:
+ * @self: an #LrgPhotoMode
+ *
+ * Stops a photoreal shot; its callback gets #G_IO_ERROR_CANCELLED.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_photo_mode_cancel_photoreal (LrgPhotoMode *self);
 
 G_END_DECLS

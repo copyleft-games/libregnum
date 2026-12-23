@@ -15,6 +15,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <glib/gstdio.h>
 
 #include "lrg-path-tracer-private.h"
 #include "../core/lrg-asset-manager.h"
@@ -28,6 +29,7 @@
 #include "../scene/lrg-material3d.h"
 #include "../scene/lrg-obj-writer.h"
 #include "../world3d/lrg-entity3d.h"
+#include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-water-component.h"
 
 #include <raylib.h>
@@ -223,11 +225,12 @@ gltf_material (LrgPathTracer   *self,
 }
 
 /* The colour and textures of a loaded model's material. */
-static LrgMaterial *
-model_material (LrgPathTracer *self,
-                const Model   *model,
-                gint           mesh)
+LrgMaterial *
+_lrg_pt_model_material (LrgPathTracer *self,
+                        gconstpointer  data,
+                        gint           mesh)
 {
+	const Model *model = data;
 	static const struct
 	{
 		gint            map;
@@ -251,35 +254,27 @@ model_material (LrgPathTracer *self,
 	                             (gfloat)raw->maps[MATERIAL_MAP_ALBEDO].color.a / 255.0f);
 	for (i = 0; i < G_N_ELEMENTS (maps); i++)
 	{
-		Texture2D tex = raw->maps[maps[i].map].texture;
-		Image     image;
+		const Texture2D *tex = &raw->maps[maps[i].map].texture;
+		PtTexture       *t;
 
 		/* a 1 x 1 texture is raylib's white default */
-		if (tex.id == 0 || tex.width <= 1 || !IsWindowReady ())
+		if (tex->id == 0 || tex->width <= 1)
 			continue;
-		image = LoadImageFromTexture (tex);
-		if (image.data != NULL)
-		{
-			g_autoptr(GrlImage) img = NULL;
-
-			ImageFormat (&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-			img = grl_image_new_from_pixels (image.width, image.height,
-			                                 GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, image.data);
-			lrg_path_tracer_set_material_image (self, mat, maps[i].slot, img);
-			UnloadImage (image);
-		}
+		t = _lrg_path_tracer_load_raw (self, tex);
+		if (t != NULL)
+			_lrg_path_tracer_set_texture (self, mat, maps[i].slot, t);
+		_lrg_pt_texture_unref (t);
 	}
 	return mat;
 }
 
-/* The file of a mesh asset, or NULL. */
-static gchar *
-asset_file (LrgPathTracer            *self,
-            LrgMeshRendererComponent *mr)
+/* The file of an asset, or NULL. */
+gchar *
+_lrg_pt_find_file (LrgPathTracer   *self,
+                   LrgAssetManager *manager,
+                   const gchar     *asset)
 {
-	const gchar     *dir = lrg_path_tracer_get_base_dir (self);
-	const gchar     *asset = lrg_mesh_renderer_component_get_mesh_asset (mr);
-	LrgAssetManager *manager = lrg_mesh_renderer_component_get_asset_manager (mr);
+	const gchar *dir = lrg_path_tracer_get_base_dir (self);
 
 	if (asset == NULL || *asset == '\0')
 		return NULL;
@@ -316,6 +311,20 @@ is_obj (const gchar *path)
 	return g_str_has_suffix (low, ".obj");
 }
 
+/* What a kept mesh of a file is called, and the state the file is in. */
+static gchar *
+file_name (const gchar  *file,
+           gint          only,
+           gchar       **stamp)
+{
+	GStatBuf st;
+
+	if (g_stat (file, &st) != 0)
+		memset (&st, 0, sizeof st);
+	*stamp = g_strdup_printf ("%" G_GINT64_FORMAT ":%" G_GINT64_FORMAT, (gint64)st.st_mtime, (gint64)st.st_size);
+	return g_strdup_printf ("file:%d:%s", only, file);
+}
+
 /* The material of a component's own values, with its switches. */
 static LrgMaterial *
 scalar_material (LrgMeshRendererComponent *mr,
@@ -348,14 +357,18 @@ component_mesh (LrgPathTracer            *self,
 	const LrgMeshData         *data = lrg_mesh_renderer_component_get_mesh_data (mr);
 	GrlModel                  *grl = lrg_mesh_renderer_component_get_model (mr);
 	GObject                   *material = lrg_mesh_renderer_component_get_material (mr);
-	g_autofree gchar          *file = asset_file (self, mr);
+	g_autofree gchar          *file = _lrg_pt_find_file (self, lrg_mesh_renderer_component_get_asset_manager (mr),
+	                                                             lrg_mesh_renderer_component_get_mesh_asset (mr));
 	g_autoptr(LrgMeshData)     mesh = NULL;
 	g_autoptr(LrgGltfGeometry) geo = NULL;
 	const Model               *model = NULL;
 	g_autofree gchar          *key = NULL;
 	gboolean                   custom = FALSE;
 	gint                       only = -1;
-	guint                      id;
+	g_autofree gchar          *name = NULL;
+	g_autofree gchar          *stamp = NULL;
+	gboolean                   from_file = FALSE;
+	guint                      id = LRG_PATH_TRACER_INVALID_ID;
 	guint                      n;
 	guint                      i;
 
@@ -366,9 +379,7 @@ component_mesh (LrgPathTracer            *self,
 	if (data != NULL)
 	{
 		/* its slots only matter with materials of their own, see below */
-		key = _lrg_pt_mesh_key (data);
-		if (!g_hash_table_contains (shared, key))
-			mesh = lrg_mesh_data_copy (data);
+		key = _lrg_path_tracer_numbered_key (self, _lrg_mesh_renderer_component_get_mesh_data_serial (mr), data);
 	}
 	else if (file != NULL && is_gltf (file))
 	{
@@ -429,9 +440,36 @@ component_mesh (LrgPathTracer            *self,
 	if (!custom && key != NULL && g_hash_table_contains (shared, key))
 		return GPOINTER_TO_UINT (g_hash_table_lookup (shared, key));
 
+	if (!custom && file != NULL && is_gltf (file) && data == NULL)
+	{
+		name = file_name (file, only, &stamp);
+		if (*own_materials)
+			id = _lrg_path_tracer_recall_mesh (self, name, stamp);
+		if (id != LRG_PATH_TRACER_INVALID_ID)
+		{
+			g_hash_table_insert (shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
+			return id;
+		}
+	}
+	else if (data != NULL)
+	{
+		/* a mesh made in code, kept as a shape without materials; with
+		 * materials of single parts each part has its slot */
+		name = custom ? g_strdup_printf ("parts:%" G_GUINT64_FORMAT, _lrg_mesh_renderer_component_get_mesh_data_serial (mr))
+		       : g_strdup (key);
+		id = _lrg_path_tracer_recall_mesh (self, name, "");
+		if (id != LRG_PATH_TRACER_INVALID_ID && !custom)
+		{
+			g_hash_table_insert (shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
+			return id;
+		}
+	}
+
+	from_file = *own_materials;
+
 	/* 3. geometry of files and models */
-	if (mesh == NULL && data != NULL)
-		mesh = lrg_mesh_data_copy (data);
+	if (data != NULL)
+		mesh = id == LRG_PATH_TRACER_INVALID_ID ? lrg_mesh_data_copy (data) : NULL;
 	else if (mesh == NULL && file != NULL && is_gltf (file))
 	{
 		g_autoptr(GError) error = NULL;
@@ -455,10 +493,10 @@ component_mesh (LrgPathTracer            *self,
 			return LRG_PATH_TRACER_INVALID_ID;
 		}
 	}
-	if (mesh == NULL)
+	if (mesh == NULL && id == LRG_PATH_TRACER_INVALID_ID)
 		return LRG_PATH_TRACER_INVALID_ID;
 
-	n = lrg_mesh_data_get_n_submeshes (mesh);
+	n = lrg_mesh_data_get_n_submeshes (mesh != NULL ? mesh : data);
 	if (only >= 0 && data == NULL && (guint)only < n)
 	{
 		LrgMeshData *part = lrg_mesh_data_extract_submesh (mesh, (guint)only);
@@ -474,16 +512,23 @@ component_mesh (LrgPathTracer            *self,
 
 		for (i = 0; i < n; i++)
 		{
-			const gchar      *name = NULL;
+			const gchar      *part = NULL;
 			g_autofree gchar *kept = NULL;
 
-			lrg_mesh_data_get_submesh (mesh, i, &name, &slots[i], NULL, NULL);
-			kept = g_strdup (name);
+			lrg_mesh_data_get_submesh (mesh != NULL ? mesh : data, i, &part, &slots[i], NULL, NULL);
+			if (mesh == NULL)
+				continue;
+			kept = g_strdup (part);
 			lrg_mesh_data_set_submesh (mesh, i, kept, i);
 		}
-		id = lrg_path_tracer_add_mesh (self, mesh);
-		if (id == LRG_PATH_TRACER_INVALID_ID)
-			return id;
+		if (mesh != NULL)
+		{
+			id = lrg_path_tracer_add_mesh (self, mesh);
+			if (id == LRG_PATH_TRACER_INVALID_ID)
+				return id;
+			if (data != NULL)
+				_lrg_path_tracer_name_mesh (self, id, name, "");
+		}
 		{
 			GObject               *whole = lrg_mesh_renderer_component_get_effective_material (mr);
 			g_autoptr(LrgMaterial) plain = NULL;
@@ -520,7 +565,7 @@ component_mesh (LrgPathTracer            *self,
 						if (geo != NULL)
 							m = gltf_material (self, geo, lrg_gltf_geometry_get_primitive_material (geo, i));
 						else
-							m = model_material (self, model, (gint)i);
+							m = _lrg_pt_model_material (self, model, (gint)i);
 						g_ptr_array_add (mine, m);
 					}
 					by_part[i] = m;
@@ -534,9 +579,13 @@ component_mesh (LrgPathTracer            *self,
 	}
 	else
 	{
-		id = lrg_path_tracer_add_mesh (self, mesh);
+		/* a kept one that was named for its parts is the same shape */
+		if (mesh != NULL)
+			id = lrg_path_tracer_add_mesh (self, mesh);
 		if (id == LRG_PATH_TRACER_INVALID_ID)
 			return id;
+		if (data != NULL)
+			_lrg_path_tracer_name_mesh (self, id, name, "");
 		if (*own_materials)
 		{
 			g_autoptr(LrgMaterial) made = NULL;
@@ -545,21 +594,149 @@ component_mesh (LrgPathTracer            *self,
 			if (geo != NULL)
 				made = gltf_material (self, geo, lrg_gltf_geometry_get_primitive_material (geo, (guint)at));
 			else
-				made = model_material (self, model, at);
+				made = _lrg_pt_model_material (self, model, at);
 			lrg_path_tracer_set_mesh_material (self, id, 0, G_OBJECT (made));
 		}
 	}
+	if (from_file && name != NULL)
+		_lrg_path_tracer_name_mesh (self, id, name, stamp);
 	if (!custom && key != NULL)
 		g_hash_table_insert (shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
 	return id;
 }
 
-static gboolean
-is_shown (LrgComponent *component)
+/* Every part of @mesh in a slot of its own, with its material from the file
+ * or the loaded model. */
+static guint
+add_parts (LrgPathTracer   *self,
+           LrgMeshData     *mesh,
+           LrgGltfGeometry *geo,
+           const Model     *model,
+           gint             only)
+{
+	g_autoptr(GPtrArray) made = g_ptr_array_new_with_free_func (g_object_unref);
+	guint                n = lrg_mesh_data_get_n_submeshes (mesh);
+	guint                id;
+	guint                i;
+	guint                j;
+
+	for (i = 0; i < n; i++)
+	{
+		const gchar      *name = NULL;
+		g_autofree gchar *kept = NULL;
+
+		lrg_mesh_data_get_submesh (mesh, i, &name, NULL, NULL, NULL);
+		kept = g_strdup (name);
+		lrg_mesh_data_set_submesh (mesh, i, kept, i);
+	}
+	id = lrg_path_tracer_add_mesh (self, mesh);
+	if (id == LRG_PATH_TRACER_INVALID_ID)
+		return id;
+	for (i = 0; i < MAX (n, 1u); i++)
+	{
+		gint         part = only >= 0 ? only : (gint)i;
+		LrgMaterial *m = NULL;
+
+		/* primitives of one material share it */
+		for (j = 0; geo != NULL && only < 0 && j < i && m == NULL; j++)
+			if (lrg_gltf_geometry_get_primitive_material (geo, j) == lrg_gltf_geometry_get_primitive_material (geo, i))
+				m = g_object_ref (g_ptr_array_index (made, j));
+		if (m == NULL)
+			m = geo != NULL ? gltf_material (self, geo, lrg_gltf_geometry_get_primitive_material (geo, (guint)part))
+			    : _lrg_pt_model_material (self, model, part);
+		g_ptr_array_add (made, m);
+		lrg_path_tracer_set_mesh_material (self, id, i, G_OBJECT (m));
+	}
+	return id;
+}
+
+/* One part of @mesh, which is freed, or all of it. */
+static LrgMeshData *
+take_part (LrgMeshData *mesh,
+           gint         only)
+{
+	LrgMeshData *part;
+
+	if (only < 0)
+		return mesh;
+	part = (guint)only < lrg_mesh_data_get_n_submeshes (mesh) ? lrg_mesh_data_extract_submesh (mesh, (guint)only) : NULL;
+	lrg_mesh_data_free (mesh);
+	return part;
+}
+
+guint
+_lrg_pt_model_mesh (PtReader *r,
+                    GrlModel *model,
+                    gint      only)
+{
+	g_autofree gchar       *key = g_strdup_printf ("own:%d:%p", only, (gconstpointer)model);
+	g_autoptr(LrgMeshData)  mesh = NULL;
+	const Model            *raw = model != NULL ? (const Model *)grl_model_get_handle (model) : NULL;
+	gpointer                known;
+	guint                   id;
+
+	if (raw == NULL)
+		return LRG_PATH_TRACER_INVALID_ID;
+	if (g_hash_table_lookup_extended (r->shared, key, NULL, &known))
+		return GPOINTER_TO_UINT (known);
+	mesh = lrg_mesh_data_new_from_model (model, NULL);
+	if (mesh != NULL)
+		mesh = take_part (g_steal_pointer (&mesh), only);
+	id = mesh != NULL ? add_parts (r->tracer, mesh, NULL, raw, only) : LRG_PATH_TRACER_INVALID_ID;
+	g_hash_table_insert (r->shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
+	return id;
+}
+
+guint
+_lrg_pt_file_mesh (PtReader    *r,
+                   const gchar *file,
+                   gint         only)
+{
+	g_autofree gchar           *key = NULL;
+	g_autofree gchar           *name = NULL;
+	g_autofree gchar           *stamp = NULL;
+	g_autoptr(LrgMeshData)      mesh = NULL;
+	g_autoptr(LrgGltfGeometry)  geo = NULL;
+	g_autoptr(GError)           error = NULL;
+	gpointer                    known;
+	guint                       id = LRG_PATH_TRACER_INVALID_ID;
+
+	key = g_strdup_printf ("own:%d:%s", only, file);
+	if (g_hash_table_lookup_extended (r->shared, key, NULL, &known))
+		return GPOINTER_TO_UINT (known);
+	name = file_name (file, only, &stamp);
+	id = _lrg_path_tracer_recall_mesh (r->tracer, name, stamp);
+	if (id == LRG_PATH_TRACER_INVALID_ID)
+	{
+		if (is_gltf (file))
+		{
+			geo = lrg_gltf_geometry_new_from_file (file, &error);
+			mesh = geo != NULL ? gltf_mesh (geo) : NULL;
+		}
+		else if (is_obj (file))
+			mesh = lrg_mesh_data_new_from_obj (file, &error);
+		if (error != NULL)
+			g_warning ("LrgPathTracer: %s: %s", file, error->message);
+		if (mesh != NULL)
+			mesh = take_part (g_steal_pointer (&mesh), only);
+		if (mesh != NULL && geo != NULL)
+			id = add_parts (r->tracer, mesh, geo, NULL, only);
+		else if (mesh != NULL)
+			id = lrg_path_tracer_add_mesh (r->tracer, mesh);
+		if (id != LRG_PATH_TRACER_INVALID_ID)
+			_lrg_path_tracer_name_mesh (r->tracer, id, name, stamp);
+	}
+	g_hash_table_insert (r->shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
+	return id;
+}
+
+gboolean
+_lrg_pt_is_shown (LrgComponent *component)
 {
 	LrgEntity3D *entity = lrg_component_get_entity (component);
 
-	return entity != NULL && lrg_entity3d_is_active_in_hierarchy (entity) && lrg_component_get_enabled (component);
+	return entity != NULL && lrg_entity3d_is_active_in_hierarchy (entity)
+	       && lrg_entity3d_is_visible_in_hierarchy (entity) && lrg_component_get_enabled (component);
 }
 
 /* The coats of the world, layer by layer, each strand its own geometry. */
@@ -581,7 +758,7 @@ add_grooms (LrgPathTracer *self,
 		gboolean           shadows = TRUE;
 		gint               layer = -1;
 
-		if (!is_shown (LRG_COMPONENT (groom)) || coat == NULL)
+		if (!_lrg_pt_is_shown (LRG_COMPONENT (groom)) || coat == NULL)
 			continue;
 		entity = lrg_component_get_entity (LRG_COMPONENT (groom));
 		lrg_entity3d_get_world_matrix (entity, matrix);
@@ -608,82 +785,6 @@ add_grooms (LrgPathTracer *self,
 	return added;
 }
 
-/* Turns the light @surface loses per unit into the display colour (@color,
- * else left alone) white light has after the distance returned. */
-static gfloat
-absorption_color (LrgWaterSurface *surface,
-                  gfloat          *color)
-{
-	gfloat lost[3];
-	gfloat top;
-	guint  k;
-
-	lrg_water_surface_get_absorption (surface, &lost[0], &lost[1], &lost[2]);
-	top = MAX (lost[0], MAX (lost[1], lost[2]));
-	if (top <= 0.0f)
-		return 2.0f;
-	for (k = 0; k < 3; k++)
-		color[k] = powf (expf (-lost[k] / top), 1.0f / 2.2f);
-	return 1.0f / top;
-}
-
-/* The first water of the world this renderer can show. */
-static void
-add_water (LrgPathTracer *self,
-           LrgWorld3D    *world)
-{
-	g_autoptr(GPtrArray) comps = lrg_world3d_get_components_of_type (world, LRG_TYPE_WATER_COMPONENT);
-	guint                i;
-
-	for (i = 0; i < comps->len; i++)
-	{
-		LrgWaterComponent *wc = g_ptr_array_index (comps, i);
-		LrgWaterBody      *body = lrg_water_component_get_body (wc);
-		LrgWaterSurface   *surface = lrg_water_component_get_surface (wc);
-		LrgWaterWave       extra[LRG_WATER_SURFACE_MAX_EXTRA_WAVES];
-		guint              n_extra;
-		guint              k;
-		g_autoptr(LrgWaterSurface)    waves = NULL;
-		g_autoptr(LrgPathTracerWater) water = NULL;
-		GrlColor           shallow;
-		GrlColor           deep;
-		GrlColor           foam;
-		gfloat             at[3];
-		gfloat             lo[3];
-		gfloat             hi[3];
-		gfloat             a[3];
-		gfloat             b[3];
-		gfloat             absorption;
-
-		if (!is_shown (LRG_COMPONENT (wc)) || body == NULL
-		    || lrg_water_body_get_shape (body) == LRG_WATER_BODY_RIVER
-		    || !lrg_water_body_get_bounds (body, lo, hi))
-			continue;
-		lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (wc)), at);
-		waves = lrg_water_surface_new ();
-		lrg_water_body_apply_to_surface (body, waves);
-		n_extra = lrg_water_surface_get_n_extra_waves (surface);
-		for (k = 0; k < n_extra; k++)
-			lrg_water_surface_get_extra_wave (surface, k, &extra[k]);
-		lrg_water_surface_set_extra_waves (waves, extra, n_extra);
-		water = lrg_path_tracer_water_new (at[1] + lrg_water_body_get_level (body));
-		lrg_path_tracer_water_set_bounds (water, at[0] + lo[0], at[2] + lo[2], at[0] + hi[0], at[2] + hi[2]);
-		lrg_path_tracer_water_add_surface_waves (water, waves);
-		g_object_set (water, "time", lrg_water_component_get_time (wc), NULL);
-		lrg_water_body_get_colors (body, &shallow, &deep, &foam);
-		a[0] = (gfloat)shallow.r / 255.0f;
-		a[1] = (gfloat)shallow.g / 255.0f;
-		a[2] = (gfloat)shallow.b / 255.0f;
-		b[0] = (gfloat)deep.r / 255.0f;
-		b[1] = (gfloat)deep.g / 255.0f;
-		b[2] = (gfloat)deep.b / 255.0f;
-		absorption = absorption_color (surface, a);
-		lrg_path_tracer_water_set_color (water, a, absorption, b);
-		lrg_path_tracer_set_water (self, water);
-		return;
-	}
-}
-
 guint
 lrg_path_tracer_add_world (LrgPathTracer *self,
                            LrgWorld3D    *world)
@@ -691,12 +792,30 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 	g_autoptr(GHashTable) shared = NULL;
 	g_autoptr(GPtrArray)  comps = NULL;
 	g_autoptr(GPtrArray)  lights = NULL;
+	PtReader              reader;
 	guint                 added = 0;
 	guint                 i;
 
 	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0);
 	g_return_val_if_fail (LRG_IS_WORLD3D (world), 0);
 
+	_lrg_path_tracer_forget_read (self);
+	/* the camera first: sprites turn to it */
+	if (!_lrg_path_tracer_has_view (self) && lrg_world3d_get_active_camera (world) != NULL
+	    && LRG_IS_CAMERA3D (lrg_world3d_get_active_camera (world)))
+	{
+		LrgCamera3D   *camera = LRG_CAMERA3D (lrg_world3d_get_active_camera (world));
+		LrgCameraShot  shot;
+		guint          width = 0;
+		guint          height = 0;
+
+		g_object_get (lrg_path_tracer_get_settings (self), "width", &width, "height", &height, NULL);
+		lrg_camera_shot_init_from_camera (&shot, camera, (gint)width, (gint)height, 0.0f);
+		if (shot.f_number > 0.0f || shot.shutter_angle > 0.0f)
+			_lrg_path_tracer_borrow_shot (self, &shot);
+		else
+			lrg_path_tracer_set_camera (self, camera, NULL);
+	}
 	shared = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	comps = lrg_world3d_get_components_of_type (world, LRG_TYPE_MESH_RENDERER_COMPONENT);
 	for (i = 0; i < comps->len; i++)
@@ -711,12 +830,13 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 		guint                     mesh;
 		guint                     id;
 
-		if (!is_shown (LRG_COMPONENT (mr)))
+		if (!_lrg_pt_is_shown (LRG_COMPONENT (mr)))
 			continue;
 		entity = lrg_component_get_entity (LRG_COMPONENT (mr));
 		mesh = component_mesh (self, mr, shared, &own);
 		if (mesh == LRG_PATH_TRACER_INVALID_ID)
 		{
+			_lrg_path_tracer_leave_out (self, G_OBJECT_TYPE_NAME (mr), "no geometry in CPU memory or in a file");
 			if (lrg_mesh_renderer_component_get_mesh_asset (mr) != NULL)
 				g_warning ("LrgPathTracer: no geometry for %s",
 				           lrg_mesh_renderer_component_get_mesh_asset (mr));
@@ -768,23 +888,16 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 	}
 
 	if (lrg_world3d_get_environment (world) != NULL)
-		lrg_path_tracer_set_environment (self, lrg_world3d_get_environment (world));
-	add_water (self, world);
-	if (!_lrg_path_tracer_has_view (self) && lrg_world3d_get_active_camera (world) != NULL
-	    && LRG_IS_CAMERA3D (lrg_world3d_get_active_camera (world)))
 	{
-		LrgCamera3D   *camera = LRG_CAMERA3D (lrg_world3d_get_active_camera (world));
-		LrgCameraShot  shot;
-		guint          width = 0;
-		guint          height = 0;
-
-		g_object_get (lrg_path_tracer_get_settings (self), "width", &width, "height", &height, NULL);
-		lrg_camera_shot_init_from_camera (&shot, camera, (gint)width, (gint)height, 0.0f);
-		if (shot.f_number > 0.0f || shot.shutter_angle > 0.0f)
-			lrg_path_tracer_set_shot (self, &shot, NULL);
-		else
-			lrg_path_tracer_set_camera (self, camera, NULL);
+		lrg_path_tracer_set_environment (self, lrg_world3d_get_environment (world));
+		lrg_path_tracer_set_atmosphere (self, lrg_world3d_get_environment (world));
 	}
+	reader.tracer = self;
+	reader.world = world;
+	reader.shared = shared;
+	_lrg_path_tracer_get_axes (self, reader.eye, reader.forward, reader.right, reader.up);
+	added += _lrg_pt_add_content (&reader);
+	_lrg_path_tracer_forget_read (self);
 	return added;
 }
 
@@ -809,6 +922,8 @@ lrg_path_tracer_set_world_end (LrgPathTracer *self,
 	grooms = lrg_world3d_get_components_of_type (world, LRG_TYPE_GROOM_COMPONENT);
 	for (i = 0; i < grooms->len; i++)
 		g_hash_table_add (alive, g_ptr_array_index (grooms, i));
+	/* the shapes first; the loop below moves the instances of the rest */
+	moved = _lrg_pt_end_content (self, world);
 	for (i = 0; i < lrg_path_tracer_get_n_instances (self); i++)
 	{
 		gpointer     tag = _lrg_path_tracer_get_tag (self, i);
