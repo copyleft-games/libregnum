@@ -1,0 +1,11 @@
+# workshop.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Bricks go around its corners.
+shape: workshop.shape.yaml
+cell-size: 0.1
+sharp: true
+simplify: 0.003
+uv-size: 2.4

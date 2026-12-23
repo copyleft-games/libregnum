@@ -48,6 +48,7 @@ struct _LrgMeshRecipe
 	gfloat    texture_random;
 	gfloat    displace;
 	gfloat    scale;
+	gfloat    uv_size;
 };
 
 enum
@@ -64,6 +65,7 @@ enum
 	PROP_TEXTURE_RANDOM,
 	PROP_DISPLACE,
 	PROP_SCALE,
+	PROP_UV_SIZE,
 	N_PROPS
 };
 
@@ -92,6 +94,7 @@ lrg_mesh_recipe_get_property (GObject    *object,
 	case PROP_TEXTURE_RANDOM: g_value_set_float (value, self->texture_random); break;
 	case PROP_DISPLACE:       g_value_set_float (value, self->displace); break;
 	case PROP_SCALE:          g_value_set_float (value, self->scale); break;
+	case PROP_UV_SIZE:          g_value_set_float (value, self->uv_size); break;
 	default:                  G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
 }
@@ -117,6 +120,7 @@ lrg_mesh_recipe_set_property (GObject      *object,
 	case PROP_TEXTURE_RANDOM: self->texture_random = g_value_get_float (value); break;
 	case PROP_DISPLACE:       self->displace = g_value_get_float (value); break;
 	case PROP_SCALE:          self->scale = g_value_get_float (value); break;
+	case PROP_UV_SIZE:          self->uv_size = g_value_get_float (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 		return;
@@ -252,6 +256,19 @@ lrg_mesh_recipe_class_init (LrgMeshRecipeClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_SCALE] = g_param_spec_float ("scale", NULL, "Scale", 1e-6f, 1e6f, 1.0f, rw);
+
+	/**
+	 * LrgMeshRecipe:uv-size:
+	 *
+	 * Gives the mesh texture coordinates for a picture that repeats: every
+	 * triangle gets those of the side of a box it faces most, one picture on
+	 * this many units.  Bricks thus fit around the corners of a wall made as a
+	 * shape.  0 leaves the coordinates alone.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_UV_SIZE] =
+		g_param_spec_float ("uv-size", NULL, "Units a picture covers", 0.0f, 1e6f, 0.0f, rw);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
@@ -607,6 +624,57 @@ load_mesh (const gchar  *path,
            GPtrArray    *sources,
            GError      **error);
 
+/* A copy with a corner of its own for each triangle and each side of a box it
+ * faces; positions, normals and colours stay. */
+static LrgMeshData *
+box_uvs (const LrgMeshData *mesh,
+         gfloat             size)
+{
+	LrgMeshData        *out = lrg_mesh_data_new ();
+	const gfloat       *p = lrg_mesh_data_get_positions (mesh, NULL);
+	const gfloat       *n = lrg_mesh_data_get_normals (mesh, NULL);
+	const gfloat       *c = lrg_mesh_data_get_colors (mesh, NULL);
+	gsize               count = 0;
+	const guint32      *index = lrg_mesh_data_get_indices (mesh, &count);
+	const guint         n_vertices = lrg_mesh_data_get_n_vertices (mesh);
+	g_autofree guint32 *place = g_new (guint32, (gsize) MAX (n_vertices, 1) * 3);
+	g_autofree guint32 *indices = g_new (guint32, MAX (count, 1));
+	gsize               t, k;
+
+	/* a vertex is used once for each of the three axes, at most */
+	memset (place, 0xff, (gsize) MAX (n_vertices, 1) * 3 * sizeof (guint32));
+	for (t = 0; t + 2 < count; t += 3)
+	{
+		const gfloat *a = p + (gsize) index[t] * 3, *b = p + (gsize) index[t + 1] * 3, *d = p + (gsize) index[t + 2] * 3;
+		const gfloat  u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, v[3] = { d[0] - a[0], d[1] - a[1], d[2] - a[2] };
+		const gfloat  way[3] = { fabsf (u[1] * v[2] - u[2] * v[1]), fabsf (u[2] * v[0] - u[0] * v[2]),
+		                         fabsf (u[0] * v[1] - u[1] * v[0]) };
+		const guint   axis = way[0] > way[1] && way[0] > way[2] ? 0 : way[1] > way[2] ? 1 : 2;
+
+		for (k = t; k < t + 3; k++)
+		{
+			const gsize from = index[k];
+			guint32    *to = &place[from * 3 + axis];
+
+			if (*to == G_MAXUINT32)
+			{
+				const gfloat *at = p + from * 3;
+				const gfloat  uv[2] = { (axis == 0 ? at[2] : at[0]) / size, (axis == 1 ? at[2] : -at[1]) / size };
+
+				*to = lrg_mesh_data_add_vertex (out, at[0], at[1], at[2]);
+				lrg_mesh_data_set_vertex (out, LRG_MESH_ATTRIBUTE_UV, *to, uv);
+				if (n != NULL)
+					lrg_mesh_data_set_vertex (out, LRG_MESH_ATTRIBUTE_NORMAL, *to, n + from * 3);
+				if (c != NULL)
+					lrg_mesh_data_set_vertex (out, LRG_MESH_ATTRIBUTE_COLOR, *to, c + from * 4);
+			}
+			indices[k] = *to;
+		}
+	}
+	(void) lrg_mesh_data_set_indices (out, indices, count / 3 * 3);
+	return out;
+}
+
 static LrgMeshData *
 build (LrgMeshRecipe  *self,
        guint           depth,
@@ -660,6 +728,8 @@ build (LrgMeshRecipe  *self,
 		matrix[15] = 1.0f;
 		lrg_mesh_data_transform (mesh, matrix);
 	}
+	if (self->uv_size > 0.0f)
+		return box_uvs (mesh, self->uv_size);
 	return (LrgMeshData *) g_steal_pointer (&mesh);
 }
 

@@ -1,0 +1,169 @@
+#+title: Landscapes
+#+description: LrgLandscape, LrgTree and LrgLandscapeComponent: hills, fields, woods, roads and streams to the horizon from one small file, with grown trees, impostors, grass and the shadows of clouds
+#+authors: Zach Podbielniak
+#+categories: libregnum modules world3d rendering landscape trees
+#+created: 2026-12-23T16:00:00-05:00
+#+version: 0.1
+
+* Landscapes
+:PROPERTIES:
+:CUSTOM_ID: landscapes
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:index.org][World3D]]* > Landscapes
+#+end_quote
+
+** Overview
+:PROPERTIES:
+:CUSTOM_ID: overview
+:END:
+A =.landscape.yaml= file says what the land around a place is like: how high its hills are, where a road or a brook runs, what grows where. =LrgLandscapeComponent= makes and draws it, some four kilometres of it, with a level's node:
+
+#+begin_src yaml
+  - name: Land
+    components:
+      - {type: landscape3d, props: {landscape: lane.landscape.yaml, cloud-cover: 0.5}}
+#+end_src
+
+No code is needed. The land is made on all processors when the level loads for the first time and read from the [[file:../core/asset-cache.org][asset cache]] afterwards. The example is =examples/data/photoreal-game/lane.landscape.yaml=.
+
+For ground that is sculpted by hand, tiled or changed by the game use [[file:../graphics/terrain-asset.org][LrgTerrainAsset]]; this one is grown from a description and stays as it is.
+
+| Type | Header | |
+|------+--------+--|
+| =LrgLandscape=, =LrgLandscapeGround=, =LrgLandscapeLine=, =LrgLandscapePlant= | =landscape/lrg-landscape.h= | the document |
+| =LrgTree= | =landscape/lrg-tree.h= | grows a tree (=.tree.yaml=) |
+| =LrgLandscapeComponent= | =landscape/lrg-landscape-component.h= | draws it |
+
+** The file
+:PROPERTIES:
+:CUSTOM_ID: file
+:END:
+#+begin_src yaml
+type: landscape
+seed: 12              # another number, another land
+cells: 1536           # heights along one side, a multiple of 64
+cell-size: 2.5        # units between two of them
+hills: 46             # height and size of the hills
+hill-size: 640
+rim: 95               # the land rises toward its edge
+calm: 70              # flat around the origin, where the game is ...
+calm-border: 460      # ... and hilly this much further out
+clearing: 34          # nothing grows by itself this near to the origin
+field-size: 150       # 0 for open land
+woods: 0.2            # share of the land
+wood-size: 280
+grass: 0.34           # height of tall grass, 0 for none
+wetness: 0.5          # puddles on roads and yards
+grounds:
+  - {kind: grass, texture: turf.texture.yaml, size: 2.6}
+lines:
+  - {kind: road, width: 7, shoulder: 0.55, ditch: 0.32, blend: 24, points: "-1900 420, -60 0, 60 0, 1900 260"}
+plants:
+  - {name: oak, tree: oak.tree.yaml, place: woods, share: 4, spacing: 8.5, points: "-15 -17"}
+#+end_src
+
+Units are those of the world. The middle of the land is the entity's position; its rotation and scale do not count. Every error names the place: =lane.landscape.yaml: /lines/2/plant: no plant has this name=.
+
+*** Grounds
+=kind= is =grass=, =hay=, =earth=, =gravel=, =rock= or =asphalt=, =texture= a [[file:../shading/procedural-texture.org][procedural texture]] and =size= the units one picture of it covers. Which ground is where follows from fields, woods, slopes and lines. The shader lays each one twice, the second time turned and larger, in patches, so that no stone is seen again.
+
+*** Lines
+| =kind= | |
+|--------+--|
+| =road= | Levels the ground, with a camber, gravel shoulders and ditches. Cracks, mended places, worn paint, holes and puddles are drawn where the way along the road says, so nothing repeats |
+| =path= | Two wheel tracks |
+| =stream= | Water in a bed =depth= units deep |
+| =yard= | A flat place of gravel; the points are its outline |
+| =row= | The =plant= of that name every =spacing= units |
+
+A smooth curve goes through the =points= (=x z= pairs). Roads cross streams on a causeway.
+
+*** Plants
+A plant is a =tree= (=.tree.yaml=), or a =mesh= (=.mesh.yaml=, =.shape.yaml=) with a =material= (=.texture.yaml=) of =material-size= units: rocks, pieces of wall. =place= says where it grows:
+
+| =place= | |
+|---------+--|
+| =woods= | In the woods, by =share= among those of the woods |
+| =boundary= | One after the other between fields, with a gate in the middle; the =share= decides what a boundary consists of |
+| =hedgerow= | Now and then between fields, every =spacing= units or so |
+| =fields= | Alone in the open |
+| =points= | Only at its =points=, or in rows that name it |
+
+=points= add single ones to any place. Nothing grows by itself on roads, yards and streams or in the =clearing=. =follow-slope= sinks pieces of a row to the lower ground beside them.
+
+** Trees
+:PROPERTIES:
+:CUSTOM_ID: trees
+:END:
+#+begin_src yaml
+species: birch        # oak, birch, spruce, poplar, hawthorn, hedge
+seed: 5
+variants: 2           # individuals, at most 4
+#+end_src
+
+=height=, =crown-width=, =crown-base=, =trunk-radius=, =foliage=, =twig-size=, =leaf-size=, =leaf-color=, =bark-color= and =color-random= change what the species says. =lrg_tree_build()= returns a mesh of an individual in one of =LRG_TREE_N_DETAILS= details, =lrg_tree_bake_texture()= the picture they share: a strip of bark and four twigs, whose leaves are drawn one by one. Both work without a window and give the same tree every time.
+
+** What is drawn
+:PROPERTIES:
+:CUSTOM_ID: drawing
+:END:
+| | |
+|-+-|
+| Ground | A quadtree of squares with one mesh of 32 x 32 cells, from 25 cm to 64 m a cell. A square turns into the coarser one before it is replaced, so nothing pops and there are no cracks. Heights are a texture, finer within 128 units of the middle |
+| Grass | Made by the vertex shader in three rings around the eye, denser near it; low on verges, high in meadows, with flowers in company |
+| Trees near | Meshes; the leaves of one detail shrink and grow into those of the next. Leaves let light through and move in the wind |
+| Trees far | Impostors: eight pictures around each individual, taken when the land is loaded, with normals, so they are lit like the meshes. One turns into the next as the eye goes around. All of them are one draw |
+| Shadows | Plants within 85 units cast shadows with their coarsest mesh |
+| Clouds | =cloud-cover= above 0 lets the shadows of clouds drift over everything the renderer lights ([[file:../weather/index.org][LrgGroundOverlay]]) |
+
+All of it takes part in the depth prepass, ambient occlusion, soft shadows, reflections on puddles and temporal antialiasing of an [[file:render-quality.org][LrgRenderQuality]]. Far hills fade into the sky behind them with =sky: 0.9= in the level's =fog:= block ([[file:../lighting/environment.org][lrg_environment_set_fog_sky()]]). [[file:../lighting/path-tracer.org][LrgPathTracer]] traces the land too, with its grass near the eye and trees up to 1100 units away.
+
+** Properties of the component
+:PROPERTIES:
+:CUSTOM_ID: component
+:END:
+| Property | Default | |
+|----------+---------+--|
+| =landscape= | | The file |
+| =grass-density= | 1 | How much grass there is |
+| =grass-distance= | 1 | How far away: 1 is 95 units |
+| =detail-distance= | 1 | How far away trees are meshes: 1 is 4.6 times their size |
+| =wind= | =0.35 0.15 0.5= | Along x and z, and how much leaves tremble |
+| =cast-shadows= | true | |
+| =cloud-cover= / =cloud-shadow= | 0 / 0.45 | Clouds that cast shadows, and how dark these are |
+| =layer= | -1 | Render layer, -1 for the entity's |
+
+=foliage-density= and =foliage-distance= of the [[file:render-quality.org][quality]] multiply the first three.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: api
+:END:
+| Function | |
+|----------+--|
+| =lrg_landscape_component_height_at (self, x, z, &y)= | The ground at a place of the world, to stand on |
+| =lrg_landscape_component_get_n_plants (self)= | How many plants there are |
+| =lrg_landscape_component_get_drawn (self, &near, &far, &triangles)= | What the last picture needed |
+| =lrg_landscape_new_from_file()=, =lrg_landscape_new_from_data()=, =lrg_landscape_save_to_file()= | The document |
+| =lrg_landscape_add_ground()=, =lrg_landscape_add_line()=, =lrg_landscape_add_plant()= | A document from code |
+| =lrg_landscape_make_heights()= | The heights alone, for instance for a collision shape |
+| =lrg_tree_new()=, =lrg_tree_new_from_file()=, =lrg_tree_new_from_data()=, =lrg_tree_save_to_file()= | A tree's settings |
+| =lrg_tree_get_n_variants()=, =lrg_tree_build()=, =lrg_tree_bake_texture()= | The tree |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: limits
+:END:
+- One height at a place: no overhangs, tunnels or bridges.
+- There is no collision with the land by itself; ask =lrg_landscape_component_height_at()=, or make a shape from =lrg_landscape_make_heights()=.
+- Swaying leaves and grass have no velocity for temporal antialiasing; with a strong wind they blur a little.
+- At most 32 individuals over all trees and stones. Drivers with only 16 texture units do not draw landscapes.
+- A road's looks (cracks, paint) are part of the shader; only its materials can be changed.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: see-also
+:END:
+- [[file:../../examples/photoreal-game.org][photoreal-game]]
+- =tests/test-landscape.c=

@@ -102,7 +102,8 @@ static const gchar land_ground_fragment[] =
     "    float s = 1.0 / landScale[k];\n"
     "    a = textureGrad(landColors, vec3(w * s, float(k)), dx * s, dy * s);\n"
     "    d = textureGrad(landDetails, vec3(w * s, float(k)), dx * s, dy * s);\n"
-    "    mat2 m = mat2(0.248, 0.186, -0.186, 0.248) * s;\n"
+    /* stones may be turned, but not made larger */
+    "    mat2 m = (k == 3 || k == 5 ? mat2(0.64, 0.48, -0.48, 0.64) : mat2(0.248, 0.186, -0.186, 0.248)) * s;\n"
     "    vec4 a2 = textureGrad(landColors, vec3(m * w, float(k)), m * dx, m * dy);\n"
     "    vec4 d2 = textureGrad(landDetails, vec3(m * w, float(k)), m * dx, m * dy);\n"
     "    d2.xy = mat2(0.8, -0.6, 0.6, 0.8) * (d2.xy - 0.5) + 0.5;\n"
@@ -125,6 +126,15 @@ static const gchar land_ground_fragment[] =
     "    float e = sqrt(second) - sqrt(best);\n"
     "    return smoothstep(0.035 + px, 0.008, e);\n"
     "}\n"
+    /* Whether a signed distance near 0 is a line: beyond its end, or far from
+     * it, the sign flips too, but between samples that are far away. */
+    "bool land_line(sampler2D map, vec2 uv, int channel) {\n"
+    "    ivec2 c = ivec2(floor(uv * landGrid.z - 0.5)), most = ivec2(int(landGrid.z) - 1);\n"
+    "    float a = 0.0;\n"
+    "    for (int i = 0; i < 4; i++)\n"
+    "        a = max(a, abs(texelFetch(map, clamp(c + ivec2(i & 1, i >> 1), ivec2(0), most), 0)[channel] - 0.5));\n"
+    "    return a * 32.0 < 2.6 * landGrid.y;\n"
+    "}\n"
     "void main() {\n"
     "    vec3 p = fragPosition;\n"
     "    vec2 w = p.xz - landOrigin.xz;\n"
@@ -142,12 +152,13 @@ static const gchar land_ground_fragment[] =
     "    float k[5];\n"
     "    k[1] = splat.r; k[2] = splat.g; k[3] = splat.b; k[4] = splat.a;\n"
     "    float path = (tint.a - 0.5) * 32.0;\n"
-    "    if (abs(path) < 4.0) {\n"
+    "    if (abs(path) < 2.5 && splat.b < 0.5 && land_line(landTint, uv, 3)) {\n"
     "        float track = (abs(path) - 0.27 * landLines.w) / (0.17 * landLines.w);\n"
     "        k[2] = max(k[2], 1.25 * exp(-track * track) + 0.4 * rough);\n"
     "    }\n"
     "    float stream = (map.b - 0.5) * 32.0;\n"
     "    float bank = abs(stream) - landLines.z;\n"
+    "    if (bank < 2.5 && !land_line(landMap, uv, 2)) bank = 9.0;\n"
     "    if (bank < 2.5) k[2] = max(k[2], 1.0 - smoothstep(0.2, 1.2, bank + rough));\n"
     "    float side = abs(road.x);\n"
     "    float verge = side - landLines.x;\n"
@@ -181,7 +192,7 @@ static const gchar land_ground_fragment[] =
     "    color *= 0.90 + 0.20 * n3 + 0.10 * (n2 - 0.5);\n"
     /* standing grass hides the ground, and is a little darker than it */
     "    float tall = map.a * landGrass * k[0] * smoothstep(0.0, 1.5, verge) * smoothstep(0.3, 1.5, bank);\n"
-    "    color *= 1.0 - 0.38 * clamp(tall, 0.0, 1.0);\n"
+    "    color *= 1.0 - 0.45 * clamp(tall * 1.4, 0.0, 1.0);\n"
     "    vec2 bump = (d.xy * 2.0 - 1.0) * mix(0.35, 1.0, near);\n"
     "    float shine = d.z;\n"
     "    float occ = mix(1.0, d.w, 0.8);\n"
@@ -216,13 +227,13 @@ static const gchar land_ground_fragment[] =
     "            tar *= 1.0 - 0.5 * smoothstep(0.05, 0.0, abs(edge)) * near;\n"
     "        }\n"
     /* cracks where it is old */
-    "        float old = smoothstep(0.52, 0.72, noise(w * 0.17 + 9.0) + 0.18 * smoothstep(0.5, 1.0, side / landLines.x));\n"
+    "        float old = smoothstep(0.74, 0.92, noise(w * 0.17 + 9.0) + 0.18 * smoothstep(0.5, 1.0, side / landLines.x));\n"
     "        if (old > 0.0 && near > 0.0) {\n"
     "            vec2 v = vec2(road.y * 1.9, road.x * 2.6) + 0.7 * vec2(noise(w * 3.1 + 3.0), noise(w * 3.1 + 40.0));\n"
     "            float crack = land_cracks(v, 1.6 * length(dx + dy));\n"
     /* most of them only in places, as the ground below gives way */
     "            crack *= smoothstep(0.35, 0.7, noise(w * 0.9 + 60.0));\n"
-    "            tar *= 1.0 - 0.55 * crack * old * near;\n"
+    "            tar *= 1.0 - 0.42 * crack * old * near;\n"
     "            tr += 0.1 * crack;\n"
     "        }\n"
     /* paint: lines at the edges and dashes in the middle, half gone */
@@ -439,12 +450,21 @@ static const gchar land_grass_fragment[] =
  * seen up close. */
 #define LAND_PLANT_ALPHA_GLSL \
     "uniform float plantCut;\n" \
-    "bool land_cut(sampler2D map, vec2 uv) {\n" \
+    /* leaves too small for the picture to tell apart: a number for each */ \
+    "float land_leaf(vec2 at, float lod) {\n" \
+    "    ivec2 c = ivec2(floor(at / exp2(floor(lod) + 1.0)));\n" \
+    "    uint h = uint(c.x & 4095) * 374761393u + uint(c.y & 4095) * 668265263u;\n" \
+    "    h = (h ^ (h >> 13u)) * 1274126177u;\n" \
+    "    return float((h ^ (h >> 16u)) & 255u) / 255.0;\n" \
+    "}\n" \
+    "bool land_cut(sampler2D map, vec2 uv, out float leaf) {\n" \
+    "    leaf = 0.5;\n" \
     "    if (plantCut <= 0.0) return false;\n" \
     "    vec2 size = vec2(textureSize(map, 0));\n" \
     "    vec2 dx = dFdx(uv * size), dy = dFdy(uv * size);\n" \
     "    float lod = max(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0);\n" \
-    "    return texture(map, uv).a * (1.0 + 0.10 * min(lod, 6.0)) < plantCut;\n" \
+    "    leaf = mix(0.5, land_leaf(uv * size, lod), smoothstep(1.0, 3.0, lod));\n" \
+    "    return texture(map, uv).a * (1.0 + 0.05 * min(lod, 6.0)) < plantCut + 0.7 * (leaf - 0.5);\n" \
     "}\n"
 
 static const gchar land_plant_fragment[] =
@@ -453,7 +473,8 @@ static const gchar land_plant_fragment[] =
     "uniform sampler2D plantColors;\n"
     "uniform float plantBump;\n"
     "void main() {\n"
-    "    if (land_cut(plantColors, fragTexCoord)) discard;\n"
+    "    float leaf;\n"
+    "    if (land_cut(plantColors, fragTexCoord, leaf)) discard;\n"
     "    vec3 p = fragPosition;\n"
     "    vec3 ng = normalize(fragNormal);\n"
     "    vec4 c = texture(plantColors, fragTexCoord);\n"
@@ -466,7 +487,7 @@ static const gchar land_plant_fragment[] =
     "    vec2 k = (d.xy * 2.0 - 1.0) * plantBump;\n"
     "    vec3 n = normalize(ng + tt * inv * k.x - bb * inv * k.y);\n"
     "    LrgSurface s;\n"
-    "    s.albedo = vec4(lrg_to_linear(c.rgb) * fragColor.rgb, 1.0);\n"
+    "    s.albedo = vec4(lrg_to_linear(c.rgb) * fragColor.rgb * (0.62 + 0.76 * leaf), 1.0);\n"
     "    s.normal = n;\n"
     "    s.metallic = 0.0;\n"
     "    s.roughness = d.z;\n"
@@ -523,8 +544,14 @@ static const gchar land_plant_fragment[] =
     "    return clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0, 5.0);\n" \
     "}\n" \
     /* it grows out of its middle where it takes over from the mesh */ \
-    "bool land_gone(float alpha, float lod, float fade) {\n" \
-    "    return alpha * (1.0 + 0.14 * lod) < mix(0.98, 0.5, clamp(fade, 0.0, 1.0));\n" \
+    "bool land_gone(float alpha, float lod, float fade, float leaf) {\n" \
+    "    return alpha * (1.0 + 0.10 * lod) < mix(0.98, 0.5 + 0.6 * (leaf - 0.5), clamp(fade, 0.0, 1.0));\n" \
+    "}\n" \
+    "float land_leaf(vec2 at, float lod) {\n" \
+    "    ivec2 c = ivec2(floor(at / exp2(floor(lod) + 0.6)));\n" \
+    "    uint h = uint(c.x & 4095) * 374761393u + uint(c.y & 4095) * 668265263u;\n" \
+    "    h = (h ^ (h >> 13u)) * 1274126177u;\n" \
+    "    return float((h ^ (h >> 16u)) & 255u) / 255.0;\n" \
     "}\n"
 
 static const gchar land_impostor_fragment[] =
@@ -537,7 +564,8 @@ static const gchar land_impostor_fragment[] =
     "    float lod = land_lod(fragTexCoord);\n"
     "    vec4 ca = textureLod(impostorColors, a, lod), cb = textureLod(impostorColors, b, lod);\n"
     "    float wa = ca.a * (1.0 - k), wb = cb.a * k;\n"
-    "    if (land_gone(wa + wb, lod, fragColor.a)) discard;\n"
+    "    float leaf = land_leaf(fragTexCoord * 256.0 + floor(fragColor.z) * 7.0, lod);\n"
+    "    if (land_gone(wa + wb, lod, fragColor.a, leaf)) discard;\n"
     "    float share = wb / max(wa + wb, 1e-4);\n"
     "    vec3 c = mix(ca.rgb, cb.rgb, share);\n"
     "    vec3 n = mix(textureLod(impostorNormals, a, lod).xyz, textureLod(impostorNormals, b, lod).xyz, share) * 2.0 - 1.0;\n"
@@ -545,7 +573,7 @@ static const gchar land_impostor_fragment[] =
     "    n = normalize(vec3(cs.x * n.x + cs.y * n.z, n.y, cs.x * n.z - cs.y * n.x));\n"
     "    float chance = fract(fragColor.z);\n"
     "    LrgSurface s;\n"
-    "    s.albedo = vec4(lrg_to_linear(c) * (0.86 + 0.28 * chance), 1.0);\n"
+    "    s.albedo = vec4(lrg_to_linear(c) * (0.86 + 0.28 * chance) * (0.62 + 0.76 * leaf), 1.0);\n"
     "    s.normal = normalize(n + 0.45 * normalize(mapCamera - fragPosition));\n"
     "    s.metallic = 0.0;\n"
     "    s.roughness = 0.85;\n"

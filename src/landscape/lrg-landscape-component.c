@@ -33,6 +33,8 @@
 #include "../graphics/lrg-light-set-private.h"
 #include "../graphics/lrg-material.h"
 #include "../graphics/lrg-shader-asset.h"
+#include "../weather/lrg-cloud-layer.h"
+#include "../weather/lrg-ground-overlay.h"
 #include "../world3d/lrg-item-shader-private.h"
 #include "../world3d/lrg-render-quality.h"
 #include "../world3d/lrg-world3d.h"
@@ -348,12 +350,19 @@ struct _LrgLandscapeComponent
 	gfloat         detail_distance;
 	gfloat         wind[3];          /* x, z, unsteadiness */
 	gboolean       cast_shadows;
+	gfloat         cloud_cover;
+	gfloat         cloud_shadow;
 	gint           layer;
 
 	LrgLandscape  *document;
 	LandData      *land;
 	gboolean       tried;
 	gfloat         time;
+
+	/* shadows of clouds, for everything the renderer lights */
+	LrgCloudLayer    *clouds;
+	LrgGroundOverlay *overlay;
+	LrgLightSet      *shaded;        /* what has the overlay */
 
 	/* what the quality in use asked for in the last frame */
 	gfloat         quality_density;
@@ -405,6 +414,8 @@ enum
 	PROP_DETAIL_DISTANCE,
 	PROP_WIND,
 	PROP_CAST_SHADOWS,
+	PROP_CLOUD_COVER,
+	PROP_CLOUD_SHADOW,
 	PROP_LAYER,
 	N_PROPS
 };
@@ -542,7 +553,7 @@ static void
 upload_tuft (LrgLandscapeComponent *self,
              guint                  ring)
 {
-	static const guint  blades[N_RINGS] = { 12, 9, 7 };
+	static const guint  blades[N_RINGS] = { 15, 12, 8 };
 	static const guint  steps[N_RINGS] = { 3, 2, 1 };
 	static const gfloat wide[N_RINGS] = { 1.0f, 1.9f, 4.4f };
 	g_autoptr(GArray)   data = g_array_new (FALSE, TRUE, sizeof (gfloat));
@@ -883,11 +894,13 @@ ensure_gpu (LrgLandscapeComponent *self)
 	                                         "    vec2 w = fragPosition.xz - landOrigin.xz;\n"
 	                                         "    vec3 fragNormal = land_normal(w, texture(landMap, ((w + landGrid.x) / landGrid.y + 0.5) / landGrid.z), 0.0);\n")) ||
 	    !make_programs (&self->programs[KIND_GRASS], "landscape-grass", LAND_GRASS_PLACE_GLSL, land_grass_fragment,
-	                    LAND_DEPTH_VERTEX (LAND_GRASS_PLACE_GLSL), LAND_DEPTH_FRAGMENT ("", "")) ||
+	                    LAND_DEPTH_VERTEX (LAND_GRASS_PLACE_GLSL),
+	                    /* what grows hides the light like the ground does, not like walls */
+	                    LAND_DEPTH_FRAGMENT ("", "    vec3 fragNormal = vec3(0.0, 1.0, 0.0);\n")) ||
 	    !make_programs (&self->programs[KIND_PLANT], "landscape-plant", LAND_PLANT_PLACE_GLSL, land_plant_fragment,
 	                    LAND_DEPTH_VERTEX (LAND_PLANT_PLACE_GLSL),
 	                    LAND_DEPTH_FRAGMENT (LAND_PLANT_ALPHA_GLSL "uniform sampler2D plantColors;\n",
-	                                         "    if (land_cut(plantColors, fragTexCoord)) discard;\n")) ||
+	                                         "    float leaf;\n    if (land_cut(plantColors, fragTexCoord, leaf)) discard;\n")) ||
 	    !make_programs (&self->programs[KIND_IMPOSTOR], "landscape-impostor", LAND_IMPOSTOR_PLACE_GLSL, land_impostor_fragment,
 	                    LAND_DEPTH_VERTEX (LAND_IMPOSTOR_PLACE_GLSL),
 	                    LAND_DEPTH_FRAGMENT (LAND_IMPOSTOR_ALPHA_GLSL,
@@ -896,7 +909,7 @@ ensure_gpu (LrgLandscapeComponent *self)
 	                                         "    float k = land_frames(fragTexCoord, to.xz, fragColor, a, b);\n"
 	                                         "    float lod = land_lod(fragTexCoord);\n"
 	                                         "    float alpha = mix(textureLod(impostorColors, a, lod).a, textureLod(impostorColors, b, lod).a, k);\n"
-	                                         "    if (land_gone(alpha, lod, fragColor.a)) discard;\n")))
+	                                         "    if (land_gone(alpha, lod, fragColor.a, land_leaf(fragTexCoord * 256.0 + floor(fragColor.z) * 7.0, lod))) discard;\n")))
 		return FALSE;
 
 	self->heights = new_map (land->n, GL_R32F, GL_RED, GL_FLOAT, land->heights, FALSE, FALSE);
@@ -1388,6 +1401,10 @@ end (void)
 }
 
 static void
+update_clouds (LrgLandscapeComponent *self,
+               LrgWorld3DRenderer    *renderer);
+
+static void
 draw_ground (const LrgRenderItem *item,
              LrgRenderCategory    category,
              gpointer             pass_data)
@@ -1399,6 +1416,8 @@ draw_ground (const LrgRenderItem *item,
 	if (!self->gpu || !LRG_IS_WORLD3D_RENDERER (pass_data) || self->nodes->len == 0 ||
 	    (p = begin (self, LRG_WORLD3D_RENDERER (pass_data), KIND_GROUND, face)) == NULL)
 		return;
+	if (p == &self->programs[KIND_GROUND].lit)
+		update_clouds (self, LRG_WORLD3D_RENDERER (pass_data));
 	bind_land (self);
 	bind (uniforms[U_COLORS].unit, self->colors, TRUE);
 	bind (uniforms[U_DETAILS].unit, self->details, TRUE);
@@ -1417,7 +1436,7 @@ draw_grass (const LrgRenderItem *item,
             LrgRenderCategory    category,
             gpointer             pass_data)
 {
-	static const gfloat    wide[N_RINGS] = { 0.0085f, 0.0095f, 0.0140f };
+	static const gfloat    wide[N_RINGS] = { 0.0105f, 0.0115f, 0.0165f };
 	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (item->user_data);
 	const Program         *p;
 	const gfloat           far = self->grass_distance * self->quality_distance;
@@ -1519,7 +1538,7 @@ draw_plants (const LrgRenderItem *item,
 					if (p->loc[U_MORPH] >= 0)
 						rlSetUniform (p->loc[U_MORPH], morph, RL_SHADER_UNIFORM_VEC2, 1);
 					set_float (p, U_CUT, 0.45f);
-					set_float (p, U_BUMP, 0.55f);
+					set_float (p, U_BUMP, 0.8f);
 					set_vector (p, U_THIN, thin, 4);
 					rlDisableBackfaceCulling ();
 					rlDrawVertexArrayElementsInstanced (shape->n_bark, shape->n_leaves, NULL, (gint) run->n);
@@ -1669,9 +1688,64 @@ drop_land (LrgLandscapeComponent *self)
 	self->tried = FALSE;
 }
 
+/* Hands the shadows of the clouds to @lights, or takes them back. */
+static void
+shade (LrgLandscapeComponent *self,
+       LrgLightSet           *lights)
+{
+	if (lights == self->shaded)
+		return;
+	if (self->shaded != NULL)
+	{
+		if (lrg_light_set_get_ground_overlay (self->shaded) == self->overlay)
+			lrg_light_set_set_ground_overlay (self->shaded, NULL);
+		g_clear_weak_pointer (&self->shaded);
+	}
+	/* one that has its own weather keeps it */
+	if (lights != NULL && lrg_light_set_get_ground_overlay (lights) == NULL)
+	{
+		lrg_light_set_set_ground_overlay (lights, self->overlay);
+		g_set_weak_pointer (&self->shaded, lights);
+	}
+}
+
+static void
+update_clouds (LrgLandscapeComponent *self,
+               LrgWorld3DRenderer    *renderer)
+{
+	gfloat way[3];
+
+	if (self->cloud_cover <= 0.0f || self->cloud_shadow <= 0.0f)
+	{
+		shade (self, NULL);
+		return;
+	}
+	if (self->clouds == NULL)
+	{
+		self->clouds = lrg_cloud_layer_new (self->document->seed);
+		self->overlay = lrg_ground_overlay_new ();
+		lrg_cloud_layer_set_altitude (self->clouds, 900.0f, 1300.0f);
+		lrg_cloud_layer_set_scale (self->clouds, 420.0f);
+		lrg_ground_overlay_set_cloud_layer (self->overlay, self->clouds);
+	}
+	lrg_cloud_layer_set_coverage (self->clouds, self->cloud_cover);
+	lrg_cloud_layer_set_shadow_strength (self->clouds, self->cloud_shadow);
+	/* clouds are faster than what blows through the grass */
+	lrg_cloud_layer_set_offset (self->clouds, (gdouble) (self->wind[0] * 25.0f * self->time), (gdouble) (self->wind[1] * 25.0f * self->time));
+	lrg_world3d_renderer_get_sun_direction (renderer, way);
+	way[0] = -way[0];
+	way[1] = -way[1];
+	way[2] = -way[2];
+	lrg_ground_overlay_set_sun_direction (self->overlay, way);
+	shade (self, lrg_world3d_renderer_get_light_set (renderer));
+}
+
 static void
 lrg_landscape_component_dispose (GObject *object)
 {
+	shade (LRG_LANDSCAPE_COMPONENT (object), NULL);
+	g_clear_object (&LRG_LANDSCAPE_COMPONENT (object)->overlay);
+	g_clear_object (&LRG_LANDSCAPE_COMPONENT (object)->clouds);
 	drop_land (LRG_LANDSCAPE_COMPONENT (object));
 	G_OBJECT_CLASS (lrg_landscape_component_parent_class)->dispose (object);
 }
@@ -1705,6 +1779,8 @@ lrg_landscape_component_get_property (GObject    *object,
 	case PROP_DETAIL_DISTANCE: g_value_set_float (value, self->detail_distance); break;
 	case PROP_WIND:            g_value_take_string (value, _lrg_groom_numbers_to_text (self->wind, 3)); break;
 	case PROP_CAST_SHADOWS:    g_value_set_boolean (value, self->cast_shadows); break;
+	case PROP_CLOUD_COVER:     g_value_set_float (value, self->cloud_cover); break;
+	case PROP_CLOUD_SHADOW:    g_value_set_float (value, self->cloud_shadow); break;
 	case PROP_LAYER:           g_value_set_int (value, self->layer); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1744,6 +1820,8 @@ lrg_landscape_component_set_property (GObject      *object,
 		break;
 	}
 	case PROP_CAST_SHADOWS:    self->cast_shadows = g_value_get_boolean (value); break;
+	case PROP_CLOUD_COVER:     self->cloud_cover = g_value_get_float (value); break;
+	case PROP_CLOUD_SHADOW:    self->cloud_shadow = g_value_get_float (value); break;
 	case PROP_LAYER:           self->layer = g_value_get_int (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1828,6 +1906,25 @@ lrg_landscape_component_class_init (LrgLandscapeComponentClass *klass)
 	properties[PROP_CAST_SHADOWS] = g_param_spec_boolean ("cast-shadows", NULL, "Cast shadows", TRUE, rw);
 
 	/**
+	 * LrgLandscapeComponent:cloud-cover:
+	 *
+	 * How much of the sky is clouds whose shadows move over the land, and over
+	 * everything else the renderer lights, with the wind.  0 for none.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_CLOUD_COVER] = g_param_spec_float ("cloud-cover", NULL, "Clouds that cast shadows", 0.0f, 1.0f, 0.0f, rw);
+
+	/**
+	 * LrgLandscapeComponent:cloud-shadow:
+	 *
+	 * How dark their shadows are.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_CLOUD_SHADOW] = g_param_spec_float ("cloud-shadow", NULL, "Darkness of their shadows", 0.0f, 1.0f, 0.45f, rw);
+
+	/**
 	 * LrgLandscapeComponent:layer:
 	 *
 	 * Render layer override 0 .. 31, or -1 for the entity's layer.
@@ -1851,6 +1948,7 @@ lrg_landscape_component_init (LrgLandscapeComponent *self)
 	self->wind[1] = 0.15f;
 	self->wind[2] = 0.5f;
 	self->cast_shadows = TRUE;
+	self->cloud_shadow = 0.45f;
 	self->layer = -1;
 	self->instances = g_array_new (FALSE, FALSE, sizeof (LandInstance));
 	self->nodes = g_array_new (FALSE, FALSE, sizeof (Node));

@@ -20,10 +20,10 @@ nodes:
   - {id: spots, type: smoothstep, inputs: {edge0: 0.58, edge1: 0.68, x: lichen.out}}
   - id: tone
     type: ramp
-    params: {stops: [{at: 0.2, color: "#5a564e"}, {at: 0.5, color: "#7e796e"}, {at: 0.8, color: "#a19b8d"}]}
+    params: {stops: [{at: 0.2, color: "#4a463f"}, {at: 0.5, color: "#6b665b"}, {at: 0.8, color: "#8c8679"}]}
     inputs: {t: mass.out}
   - {id: dark, type: lerp, inputs: {a: 0.55, b: 1.0, t: gap.out}}
   - {id: cut, type: mul, inputs: {a: tone.rgb, b: dark.out}}
-  - {id: skin, type: blend, inputs: {a: cut.out, b: "#8f8f62", t: spots.out}}
+  - {id: skin, type: blend, inputs: {a: cut.out, b: "#76784f", t: spots.out}}
   - {id: high, type: mul, inputs: {a: mass.out, b: dark.out}}
   - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.88, height: high.out}}

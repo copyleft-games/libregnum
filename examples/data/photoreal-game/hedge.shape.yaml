@@ -1,8 +1,0 @@
-# hedge.shape.yaml - examples/photoreal-game.c
-#
-# Copyright 2026 Zach Podbielniak
-# SPDX-License-Identifier: AGPL-3.0-or-later
-#
-# What the leaves of the hedge grow on.
-version: 1
-shape: {type: displace, amplitude: 0.16, frequency: 1.1, octaves: 3, seed: 5, children: [{type: box, size: [9, 1.7, 1.0], round: 0.4}]}

@@ -1,0 +1,28 @@
+# tiles.texture.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Clay tiles, some darker than others, with moss.
+version: 1
+name: tiles
+seed: 12
+plane_size: 1.9
+height_scale: 0.014
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: rows, type: bricks, params: {offset: 0.5}, inputs: {columns: 10, rows: 7, mortar: 0.05, bevel: 0.25}}
+  - {id: grain, type: fbm, params: {octaves: 6, seed: 2}, inputs: {position: here.position, scale: 12}}
+  - {id: old, type: fbm, params: {octaves: 5, seed: 3}, inputs: {position: here.position, scale: 1.7}}
+  - id: tone
+    type: ramp
+    params: {stops: [{at: 0, color: "#5c3527"}, {at: 0.35, color: "#7c4531"}, {at: 0.7, color: "#8f563d"}, {at: 1, color: "#4d3a33"}]}
+    inputs: {t: rows.id}
+  - {id: clay, type: blend, params: {mode: overlay}, inputs: {a: tone.rgb, b: grain.out, t: 0.55}}
+  - {id: moss, type: smoothstep, inputs: {edge0: 0.52, edge1: 0.70, x: old.out}}
+  - {id: skin, type: blend, inputs: {a: clay.out, b: "#4c5230", t: moss.out}}
+  - {id: gap, type: lerp, inputs: {a: 0.35, b: 1.0, t: rows.out}}
+  - {id: lit, type: mul, inputs: {a: skin.out, b: gap.out}}
+  - {id: bump, type: lerp, inputs: {a: rows.height, b: grain.out, t: 0.3}}
+  - {id: out, type: pbr_output, inputs: {albedo: lit.out, roughness: 0.82, height: bump.out}}

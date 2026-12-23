@@ -23,7 +23,7 @@
 #include "../shading/lrg-parallel-rows-private.h"
 
 /* goes up when the same document makes another land than before */
-#define LAND_VERSION (2)
+#define LAND_VERSION (4)
 
 #define PI_F ((gfloat) G_PI)
 
@@ -916,7 +916,7 @@ level_chains (Making *m)
 	{
 		const LrgLandscapeLine *line = (const LrgLandscapeLine *) g_ptr_array_index (m->lines, i);
 		Chain                  *c = &g_array_index (m->chains, Chain, i);
-		const gint              window = line->kind == LRG_LANDSCAPE_LINE_ROAD ? 14 : 5;
+		const gint              window = line->kind == LRG_LANDSCAPE_LINE_ROAD ? 28 : 5;
 		g_autofree gfloat      *sum = NULL;
 
 		if (c->n == 0)
@@ -936,6 +936,13 @@ level_chains (Making *m)
 				sum[k] = total / (gfloat) (2 * window + 1);
 			}
 			memcpy (c->y, sum, c->n * sizeof (gfloat));
+		}
+		/* what is flat already stays at its height */
+		for (k = 0; k < c->n; k++)
+		{
+			const gfloat raw = hill_at (m, c->x[k], c->z[k]);
+
+			c->y[k] = raw + (c->y[k] - raw) * groom_smooth (m->self->calm, m->self->calm + 80.0f, hypotf (c->x[k], c->z[k]));
 		}
 	}
 }
@@ -1458,7 +1465,7 @@ making_init (Making       *m,
 		if (points->len < 2)
 			g_array_set_size (points, 2);
 		if (line->kind != LRG_LANDSCAPE_LINE_YARD)
-			chain = chain_new (points, line->kind == LRG_LANDSCAPE_LINE_ROW ? 1.0f : 4.0f);
+			chain = chain_new (points, line->kind == LRG_LANDSCAPE_LINE_ROW ? 1.0f : line->kind == LRG_LANDSCAPE_LINE_ROAD ? 2.0f : 4.0f);
 		g_ptr_array_add (m->points, points);
 		g_array_append_val (m->chains, chain);
 		if (line->kind == LRG_LANDSCAPE_LINE_ROAD)

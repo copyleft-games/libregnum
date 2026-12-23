@@ -22,7 +22,7 @@
 #include "../shading/lrg-parallel-rows-private.h"
 
 /* goes up when the same settings grow another tree than before */
-#define TREE_VERSION (3)
+#define TREE_VERSION (4)
 
 #define TEXTURE_SIZE (1024)
 
@@ -87,22 +87,22 @@ typedef struct
 
 static const Species species[] = {
 	/* oak */
-	{ 13.0f, 0.95f, 0.20f, 0.030f, 1, 13, 82, 28, 0.30f, 0.30f, 8, 12, 0.92f, 0.10f, 0.115f, 0.60f, 80, 4,
+	{ 13.0f, 0.95f, 0.20f, 0.030f, 1, 13, 82, 28, 0.30f, 0.30f, 8, 15, 0.86f, 0.10f, 0.082f, 0.60f, 96, 4,
 	  { 0.29f, 0.37f, 0.13f }, { 0.36f, 0.31f, 0.26f }, 1.0f, 0.42f, { 0.42f, 0.13f } },
 	/* birch */
-	{ 14.0f, 0.42f, 0.24f, 0.012f, 1, 26, 62, 30, 0.10f, 0.14f, 4, 10, 0.85f, 0.75f, 0.085f, 0.76f, 72, 0,
+	{ 14.0f, 0.42f, 0.24f, 0.012f, 1, 26, 62, 30, 0.10f, 0.14f, 4, 14, 0.66f, 0.85f, 0.080f, 0.76f, 80, 0,
 	  { 0.40f, 0.47f, 0.17f }, { 0.80f, 0.78f, 0.73f }, 0.35f, 0.50f, { 0.42f, 0.13f } },
 	/* spruce */
 	{ 17.0f, 0.36f, 0.07f, 0.014f, 1, 78, 102, 48, 0.10f, 0.06f, 0, 9, 1.25f, 0.28f, 0.085f, 0.06f, 260, 0,
 	  { 0.17f, 0.26f, 0.13f }, { 0.37f, 0.29f, 0.24f }, 0.8f, 0.18f, { 0.55f, 0.20f } },
 	/* poplar */
-	{ 19.0f, 0.18f, 0.09f, 0.014f, 1, 44, 32, 16, 0.32f, 0.10f, 3, 8, 0.90f, -0.10f, 0.09f, 0.85f, 70, 0,
+	{ 19.0f, 0.18f, 0.09f, 0.014f, 1, 44, 32, 16, 0.32f, 0.10f, 3, 11, 0.74f, -0.10f, 0.082f, 0.85f, 84, 0,
 	  { 0.34f, 0.43f, 0.16f }, { 0.46f, 0.43f, 0.37f }, 0.8f, 0.46f, { 0.42f, 0.13f } },
 	/* hawthorn */
-	{ 4.2f, 1.05f, 0.05f, 0.012f, 6, 8, 70, 32, 0.18f, 0.35f, 4, 7, 0.60f, 0.10f, 0.105f, 0.80f, 72, 3,
+	{ 4.2f, 1.05f, 0.05f, 0.012f, 6, 8, 70, 32, 0.18f, 0.35f, 4, 10, 0.50f, 0.10f, 0.085f, 0.80f, 90, 3,
 	  { 0.27f, 0.35f, 0.12f }, { 0.34f, 0.30f, 0.26f }, 0.8f, 0.42f, { 0.45f, 0.15f } },
 	/* hedge */
-	{ 1.75f, 1.75f, 0.0f, 0.012f, 7, 0, 60, 30, 0.10f, 0.30f, 0, 60, 0.40f, 0.0f, 0.13f, 0.78f, 70, 3,
+	{ 1.75f, 1.75f, 0.0f, 0.012f, 7, 0, 60, 30, 0.10f, 0.30f, 0, 60, 0.38f, 0.0f, 0.095f, 0.78f, 90, 3,
 	  { 0.24f, 0.33f, 0.11f }, { 0.32f, 0.28f, 0.24f }, 0.8f, 0.42f, { 0.55f, 0.22f } }
 };
 
@@ -146,7 +146,7 @@ static const GroomField fields[] = {
 	  "Colour of the leaves as displayed, \"0 0 0\" for the species'" },
 	{ "bark-color", GROOM_FIELD_VEC3, F (bark_color), 0, 1, 0, 0, 0, NULL,
 	  "Colour of the bark as displayed, \"0 0 0\" for the species'" },
-	{ "color-random", GROOM_FIELD_FLOAT, F (color_random), 0, 1, 0.35, 0, 0, NULL, "How much leaves differ in colour" },
+	{ "color-random", GROOM_FIELD_FLOAT, F (color_random), 0, 1, 0.45, 0, 0, NULL, "How much leaves differ in colour" },
 };
 
 #undef F
@@ -474,7 +474,7 @@ grow_hedge (Skeleton *k,
 {
 	const gfloat h = k->s.height;
 	const gfloat w = 0.5f * MIN (k->s.crown_width * h * 0.36f, h);
-	const guint  n = (guint) (310.0f * k->foliage);
+	const guint  n = (guint) (400.0f * k->foliage);
 	guint        i;
 
 	for (i = 0; i < k->s.stems; i++)
@@ -580,7 +580,7 @@ grow (LrgTree  *self,
 			if (k->s.stems > 1)
 				length *= 0.6f;
 			grow_branch (k, at, direction_of ((gfloat) i * 2.39996f + 0.5f * groom_rnd2 (limb, 4), angle), length,
-			             MIN (thick * 0.72f, 0.045f * length + 0.01f), k->s.rise * 0.45f, 1, limb);
+			             MIN (thick * 0.72f, (self->species == LRG_TREE_SPECIES_SPRUCE ? 0.011f : 0.042f) * length + 0.01f), k->s.rise * 0.45f, 1, limb);
 		}
 		last = k->branches->len;
 		for (i = first; i < last; i++)
@@ -922,7 +922,7 @@ twig_mesh (const Species *s,
            gfloat         random,
            guint32        seed)
 {
-	const guint  shoots = kind == LRG_TREE_SPECIES_SPRUCE ? 9 : 7;
+	const guint  shoots = kind == LRG_TREE_SPECIES_SPRUCE ? 9 : 11;
 	LrgMeshData *mesh = lrg_mesh_data_new ();
 	gfloat       leaf[4] = { 0.0f, 0.0f, 0.0f, 1.0f }, bark[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 	Pile         pile;
@@ -946,8 +946,8 @@ twig_mesh (const Species *s,
 		const guint32 key = lrg_hash_mix (seed ^ (i * 0x9e3779b9U + 1U));
 		const gfloat  t = i == shoots ? 0.5f : 0.05f + 0.78f * ((gfloat) i + 0.5f * groom_rnd (key, 1)) / (gfloat) shoots;
 		const gfloat  sign = i % 2 == 0 ? 1.0f : -1.0f;
-		const gfloat  angle = i == shoots ? 0.0f : sign * (0.85f + 0.35f * groom_rnd2 (key, 2));
-		const gfloat  length = i == shoots ? 0.46f : MIN (0.38f * (1.15f - t), 0.33f) * (0.8f + 0.4f * groom_rnd (key, 3));
+		const gfloat  angle = i == shoots ? 0.0f : sign * (0.80f + (kind == LRG_TREE_SPECIES_SPRUCE ? 0.2f : 0.55f) * groom_rnd2 (key, 2));
+		const gfloat  length = i == shoots ? 0.46f : MIN (0.38f * (1.15f - t), 0.33f) * (kind == LRG_TREE_SPECIES_SPRUCE ? 0.8f + 0.4f * groom_rnd (key, 3) : 0.45f + 0.75f * groom_rnd (key, 3));
 		const GroomV3 from = gv (0.0f, t, 0.01f);
 		const GroomV3 way = gv (sinf (angle), cosf (angle), 0.0f);
 		const guint   leaves = s->leaves / (shoots + 1);

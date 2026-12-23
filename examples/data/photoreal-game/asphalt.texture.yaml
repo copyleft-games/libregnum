@@ -8,11 +8,11 @@ version: 1
 name: asphalt
 seed: 46
 plane_size: 2.2
-height_scale: 0.008
+height_scale: 0.0035
 tileable: true
 nodes:
   - {id: here, type: position}
-  - {id: stones, type: cellular, params: {seed: 2}, inputs: {position: here.position, scale: 62}}
+  - {id: stones, type: cellular, params: {seed: 2}, inputs: {position: here.position, scale: 130}}
   - {id: grit, type: fbm, params: {octaves: 5, seed: 4}, inputs: {position: here.position, scale: 14}}
   - {id: wear, type: fbm, params: {octaves: 4, seed: 8}, inputs: {position: here.position, scale: 1.6}}
   - {id: mix, type: lerp, inputs: {a: stones.id, b: wear.out, t: 0.45}}

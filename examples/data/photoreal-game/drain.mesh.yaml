@@ -1,0 +1,9 @@
+# drain.mesh.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A drain.
+shape: drain.shape.yaml
+cell-size: 0.011
+simplify: 0.0007
