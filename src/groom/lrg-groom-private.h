@@ -438,6 +438,7 @@ struct _LrgGroomLayer
 	guint    segments;
 	gfloat   width;
 	gfloat   tip_width;
+	gfloat   root_spread;
 	gfloat   taper;
 	guint    sides;
 	gfloat   root_depth;
@@ -543,6 +544,16 @@ typedef struct
 	gpointer         weight_data;
 } GroomPlacement;
 
+/* lrg_groom_coat_tint_skin() that begins where the coat covers @from of the
+ * skin, 0 .. 1: colours at the vertices of a coarse mesh spread wide. */
+gboolean _lrg_groom_coat_tint_skin_from (LrgGroomCoat *self,
+                                         LrgMeshData  *skin,
+                                         gfloat        from);
+
+/* The triangles of one card of a layer, 0 for feathers. */
+guint _lrg_groom_coat_get_card_triangles (LrgGroomCoat *self,
+                                          guint         layer);
+
 /* How much of the density the shapes of @p leave at a point, 0 .. 1. */
 gfloat _lrg_groom_shapes_weight (const GroomPlacement *p,
                                  GroomV3               point);
@@ -620,6 +631,7 @@ typedef struct
 	guint32      seed;
 	guint        sides;
 	gfloat       tip_width;
+	gfloat       root_spread;
 	gfloat       taper;
 	gfloat       root_color[3];
 	gfloat       tip_color[3];

@@ -249,6 +249,7 @@ Strands:
 | =segments=      | 1 .. 256   | 12      | Segments of a strand                                       |
 | =width=         | 0 ..       | 0.004   | Thickness of a strand at the root                          |
 | =tip-width=     | 0 .. 4     | 0.25    | Thickness at the tip, as a part of the root's              |
+| =root-spread=   | 0 .. 0.9   | 0       | Cards: over which part of the length strands begin, for hairlines without a hard edge |
 | =taper=         | 0.05 .. 16 | 1.5     | Where it thins: over 1 near the tip, under 1 near the root |
 | =sides=         | 3 .. 16    | 3       | Sides of a full-detail strand                              |
 | =root-depth=    | 0 ..       | 0.01    | How deep roots sit in the skin                             |

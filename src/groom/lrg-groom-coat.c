@@ -680,6 +680,16 @@ lrg_groom_coat_get_layer_texture (LrgGroomCoat *self,
 	return l->texture;
 }
 
+guint
+_lrg_groom_coat_get_card_triangles (LrgGroomCoat *self,
+                                    guint         layer)
+{
+	const GroomCoatLayer *l = get_layer (self, layer);
+
+	/* two halves of two triangles for each segment */
+	return l == NULL || l->kind == LRG_GROOM_KIND_FEATHERS ? 0 : MIN (l->n_points - 1, CARD_SEGMENTS) * 4;
+}
+
 static LrgMeshData *
 build_layer (LrgGroomCoat   *self,
              GroomCoatLayer *l,
@@ -943,24 +953,31 @@ build_lock (const GroomCoatLayer *l,
 		gfloat  end = 1.0f - 0.45f * groom_rnd (key, 2) * groom_rnd (key, 2);
 		gfloat  depth = groom_rnd (key, 3);
 		gfloat  shade = 0.7f + 0.3f * depth + 0.25f * l->soften * groom_rnd2 (key, 4);
+		gfloat  start = l->root_spread * groom_rnd (key, 7);
 		guint   row = 0;
 
+		end = MAX (end, start + 0.1f);
 		for (j = 0; j <= SEGS; j++)
 		{
-			gfloat t = (gfloat) j / SEGS;
+			gfloat t = start + (1.0f - start) * (gfloat) j / SEGS;
 			gfloat x = x0 * (1.0f - 0.35f * t * t) + 0.035f * sinf (4.0f * t + 6.28f * groom_rnd (key, 5)) * t +
 			           0.1f * groom_rnd2 (key, 6) * t * t;
 			gfloat w = 0.5f * thickness * (1.0f + (l->tip_width - 1.0f) * powf (t, l->taper));
 			gfloat color[4];
 			gfloat up[3] = { 0.0f, 0.0f, 1.0f };
+			gfloat y = start > 0.0f ? start + (end - start) * (gfloat) j / SEGS : t * end;
 			guint  a;
 			guint  c;
+
+			/* one that begins on the card grows out of a point */
+			if (start > 0.0f)
+				w *= MIN (0.3f + (gfloat) j * 0.35f, 1.0f);
 
 			for (c = 0; c < 3; c++)
 				color[c] = (l->root_color[c] + (l->tip_color[c] - l->root_color[c]) * t) * shade;
 			color[3] = 1.0f;
-			a = lrg_mesh_data_add_vertex (mesh, x - w, t * end, depth);
-			lrg_mesh_data_add_vertex (mesh, x + w, t * end, depth);
+			a = lrg_mesh_data_add_vertex (mesh, x - w, y, depth);
+			lrg_mesh_data_add_vertex (mesh, x + w, y, depth);
 			lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_COLOR, a, color);
 			lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_COLOR, a + 1, color);
 			lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_NORMAL, a, up);
@@ -1054,6 +1071,14 @@ gboolean
 lrg_groom_coat_tint_skin (LrgGroomCoat *self,
                           LrgMeshData  *skin)
 {
+	return _lrg_groom_coat_tint_skin_from (self, skin, 0.0f);
+}
+
+gboolean
+_lrg_groom_coat_tint_skin_from (LrgGroomCoat *self,
+                                LrgMeshData  *skin,
+                                gfloat        from)
+{
 	gfloat *colors;
 	guint   n;
 	guint   i;
@@ -1075,7 +1100,8 @@ lrg_groom_coat_tint_skin (LrgGroomCoat *self,
 			tint = gv_load (l->feather->middle_color);
 		tint = gv_scale (tint, 0.8f);
 		for (v = 0; v < n; v++)
-			gv_store (colors + (gsize) v * 4, gv_mix (gv_load (colors + (gsize) v * 4), tint, l->cover[v]));
+			gv_store (colors + (gsize) v * 4, gv_mix (gv_load (colors + (gsize) v * 4), tint,
+			                                              MAX (l->cover[v] - from, 0.0f) / (1.0f - from)));
 	}
 	return TRUE;
 }

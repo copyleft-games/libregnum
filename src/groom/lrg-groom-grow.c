@@ -1138,6 +1138,7 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	coat->seed = g.seed;
 	coat->sides = l->sides;
 	coat->tip_width = l->tip_width;
+	coat->root_spread = l->root_spread;
 	coat->taper = l->taper;
 	memcpy (coat->root_color, l->root_color, sizeof coat->root_color);
 	memcpy (coat->tip_color, l->tip_color, sizeof coat->tip_color);

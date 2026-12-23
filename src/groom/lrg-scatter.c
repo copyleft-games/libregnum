@@ -135,8 +135,6 @@ check_layer (const LrgMeshData  *mesh,
 	return FALSE;
 }
 
-/* Throws @n_tries points on the surface and keeps them as often as the weight
- * there says. */
 gfloat
 _lrg_groom_shapes_weight (const GroomPlacement *p,
                           GroomV3               point)
@@ -188,6 +186,8 @@ may_reach (const GroomPlacement *p,
 	return FALSE;
 }
 
+/* Throws @n_tries points on the surface and keeps them as often as the weight
+ * there says. */
 static void
 fill_pool (GArray               *pool,
            LrgMeshSurface       *surface,

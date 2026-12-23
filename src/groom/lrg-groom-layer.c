@@ -287,6 +287,7 @@ static const GroomField fields[] = {
 	{ "segments", GROOM_FIELD_UINT, F (segments), 1, 256, 12, 0, 0, NULL, "Segments of a strand" },
 	{ "width", GROOM_FIELD_FLOAT, F (width), 0, 1e6, 0.004, 0, 0, NULL, "Thickness of a strand at the root" },
 	{ "tip-width", GROOM_FIELD_FLOAT, F (tip_width), 0, 4, 0.25, 0, 0, NULL, "Thickness at the tip, as a part of the root's" },
+	{ "root-spread", GROOM_FIELD_FLOAT, F (root_spread), 0, 0.9, 0, 0, 0, NULL, "Cards: over which part of the length strands begin, for hairlines without a hard edge" },
 	{ "taper", GROOM_FIELD_FLOAT, F (taper), 0.05, 16, 1.5, 0, 0, NULL, "Where it thins: over 1 near the tip, under 1 near the root" },
 	{ "sides", GROOM_FIELD_UINT, F (sides), 3, 16, 3, 0, 0, NULL, "Sides of a full-detail strand" },
 	{ "root-depth", GROOM_FIELD_FLOAT, F (root_depth), 0, 1e6, 0.01, 0, 0, NULL, "How deep roots sit in the skin" },
