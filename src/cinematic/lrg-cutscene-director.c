@@ -50,6 +50,7 @@
 #include "../world3d/components/lrg-audio-source-component.h"
 #include "../world3d/components/lrg-camera-component.h"
 #include "../world3d/lrg-world3d-camera-private.h"
+#include "../world3d/lrg-world3d-renderer.h"
 
 /* The view when no camera of the sequence shows */
 #define VIEW_GAME "\001game"
@@ -118,6 +119,8 @@ struct _LrgCutsceneDirector
 	gint                       width;
 	gint                       height;
 	LrgCamera3D               *gameplay_camera;
+	LrgWorld3DRenderer        *renderer;    /* weak */
+	gboolean                   on_renderer; /* it has our shot */
 	LrgCutsceneCameraFunc      camera_func;
 	gpointer                   camera_data;
 	GDestroyNotify             camera_destroy;
@@ -583,6 +586,32 @@ hide_output (LrgCutsceneDirector *self)
 	g_clear_object (&self->camera_before);
 }
 
+/* The renderer draws with the game's camera again. */
+static void
+release_renderer (LrgCutsceneDirector *self)
+{
+	if (self->renderer != NULL && self->on_renderer)
+		lrg_world3d_renderer_set_camera_shot (self->renderer, NULL);
+	self->on_renderer = FALSE;
+}
+
+/* Lens, shutter and exposure of the frame to come, for the renderer. */
+static void
+feed_renderer (LrgCutsceneDirector *self)
+{
+	if (self->renderer == NULL)
+		return;
+	if (self->state != LRG_CUTSCENE_STATE_IDLE && self->have_shot)
+	{
+		lrg_world3d_renderer_set_camera_shot (self->renderer, &self->shot);
+		self->on_renderer = TRUE;
+	}
+	else
+		release_renderer (self);
+	if (self->cut)
+		lrg_world3d_renderer_reset_history (self->renderer);
+}
+
 /* Composes self->shot from where everything is now. */
 static void
 refresh (LrgCutsceneDirector *self)
@@ -740,6 +769,7 @@ on_late_updated (LrgWorld3D *world,
 		move_listener (self);
 		self->in_update = outer;
 	}
+	feed_renderer (self);
 	self->follows = FALSE;
 	self->world_time = now;
 	self->pending = 0.0f;
@@ -2484,6 +2514,7 @@ finish (LrgCutsceneDirector *self,
 		self->state = LRG_CUTSCENE_STATE_IDLE;
 		self->from_fixed = FALSE;
 		hide_output (self);
+		release_renderer (self);
 	}
 	if (self->world != NULL)
 		refresh (self);
@@ -2890,6 +2921,7 @@ lrg_cutscene_director_set_world (LrgCutsceneDirector *self,
 		self->leaving = FALSE;
 		self->state = LRG_CUTSCENE_STATE_IDLE;
 		hide_output (self);
+		release_renderer (self);
 		g_ptr_array_set_size (self->after, 0);
 		g_clear_signal_handler (&self->removed_id, self->world);
 		g_clear_signal_handler (&self->late_id, self->world);
@@ -2985,6 +3017,7 @@ lrg_cutscene_director_dispose (GObject *object)
 	self->camera_destroy = NULL;
 	self->camera_func = NULL;
 	g_clear_object (&self->gameplay_camera);
+	g_clear_weak_pointer (&self->renderer);
 	g_clear_object (&self->mixer);
 	g_clear_object (&self->accessibility);
 	g_clear_object (&self->output);
@@ -3836,6 +3869,27 @@ lrg_cutscene_director_get_shot (LrgCutsceneDirector *self,
 	}
 	*out = self->shot;
 	return self->have_shot;
+}
+
+void
+lrg_cutscene_director_set_renderer (LrgCutsceneDirector *self,
+                                    LrgWorld3DRenderer  *renderer)
+{
+	g_return_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self));
+	g_return_if_fail (renderer == NULL || LRG_IS_WORLD3D_RENDERER (renderer));
+
+	if (renderer == self->renderer)
+		return;
+	release_renderer (self);
+	g_set_weak_pointer (&self->renderer, renderer);
+}
+
+LrgWorld3DRenderer *
+lrg_cutscene_director_get_renderer (LrgCutsceneDirector *self)
+{
+	g_return_val_if_fail (LRG_IS_CUTSCENE_DIRECTOR (self), NULL);
+
+	return self->renderer;
 }
 
 gboolean

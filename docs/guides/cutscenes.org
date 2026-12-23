@@ -34,6 +34,7 @@ Make a director with the world, tell it who the player is, and update it once pe
 #+begin_src c
 director = lrg_cutscene_director_new (world);
 lrg_cutscene_director_set_role (director, "player", hero);
+lrg_cutscene_director_set_renderer (director, renderer);  /* lens, focus, shutter, cuts */
 
 /* every frame */
 lrg_cutscene_director_set_view_size (director, width, height);
@@ -66,7 +67,7 @@ if (lrg_cutscene_director_get_cut (director))
 	forget_last_frame ();             /* motion blur, temporal filters */
 #+end_src
 
-=get_shot()= answers with the gameplay camera when nothing plays, so it can be the only camera the drawing code knows. The active camera carries pose, field of view and clip planes; focus, aperture, shutter and exposure are only in the shot.
+=get_shot()= answers with the gameplay camera when nothing plays, so it can be the only camera the drawing code knows. The active camera carries pose, field of view and clip planes; focus, aperture, shutter and exposure are only in the shot. =lrg_cutscene_director_set_renderer()= hands the shot to an =LrgWorld3DRenderer= after every step, starts its history anew at cuts and takes the shot back at the end; how the lens looks is described under [[file:../modules/world3d/render-quality.org][render quality]].
 
 Where the gameplay camera is, the director finds out by itself if it is the world's active camera. Otherwise give it any =LrgCamera3D= (first person, third person ...) with =lrg_cutscene_director_set_gameplay_camera()=, or a function with =lrg_cutscene_director_set_gameplay_camera_func()=. It is read every frame: keep moving the gameplay camera during the cutscene, and the way back ends where it belongs by then.
 
@@ -233,6 +234,6 @@ The director and [[file:../modules/cinematic/index.org][LrgCinematicRenderer]] e
 :END:
 - A dolly rig whose track is an entity of the level is not moved by an anchor; the track belongs to the level.
 - Preload hints and =update_stream()= load nothing themselves; they tell the game what to load, and it needs a lead long enough for its disk.
-- Depth of field, motion blur and exposure need a renderer that reads the shot.
+- Depth of field, motion blur and exposure are drawn by an =LrgWorld3DRenderer= given to =lrg_cutscene_director_set_renderer()=; another renderer has to read the shot.
 - With =time-scale= physics bodies slow down; sounds do not.
 - An =LrgCharacterController= is the game's to stop: ask =is_input_blocked()= or use =actor-taken=.

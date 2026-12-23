@@ -182,6 +182,8 @@ A sequence whose play mode is =loop= or =ping-pong= goes on until it is skipped 
 | =lrg_cutscene_director_get_time()= | seconds into the sequence |
 | =lrg_cutscene_director_get_shot()= | the camera to draw this frame with |
 | =lrg_cutscene_director_get_cut()= | whether this frame's view does not continue the last one's, so that motion blur, temporal filters and interpolation have to start anew |
+| =lrg_cutscene_director_set_renderer()= | the =LrgWorld3DRenderer= that gets the shot of every frame and hears of cuts |
+| =lrg_cutscene_director_get_renderer()= | that renderer |
 | =lrg_cutscene_director_get_actor()= | who plays it now |
 | =lrg_cutscene_director_is_actor()= | whether the cutscene holds =entity= |
 | =lrg_cutscene_director_is_protected()= | for the game's damage code |

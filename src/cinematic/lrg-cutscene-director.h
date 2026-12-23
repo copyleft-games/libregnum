@@ -33,6 +33,7 @@
 #include "../graphics/lrg-camera3d.h"
 #include "../quest/lrg-quest-log.h"
 #include "../world3d/lrg-world3d.h"
+#include "../world3d/lrg-world3d-renderer.h"
 #include "lrg-camera-shot.h"
 #include "../level/lrg-level-stream.h"
 #include "lrg-cutscene.h"
@@ -678,6 +679,35 @@ gboolean lrg_cutscene_director_get_shot (LrgCutsceneDirector *self,
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cutscene_director_get_cut (LrgCutsceneDirector *self);
+
+/**
+ * lrg_cutscene_director_set_renderer:
+ * @self: an #LrgCutsceneDirector
+ * @renderer: (nullable) (transfer none): what the game draws the world with
+ *
+ * Lets cutscenes be drawn with their lens, focus, shutter and exposure:
+ * after every lrg_world3d_step() the director gives @renderer the shot with
+ * lrg_world3d_renderer_set_camera_shot(), calls
+ * lrg_world3d_renderer_reset_history() at cuts, and takes the shot back when
+ * the cutscene has ended.  Without a cutscene @renderer is left alone.  It
+ * is not kept alive.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_cutscene_director_set_renderer (LrgCutsceneDirector *self,
+                                         LrgWorld3DRenderer  *renderer);
+
+/**
+ * lrg_cutscene_director_get_renderer:
+ * @self: an #LrgCutsceneDirector
+ *
+ * Returns: (transfer none) (nullable): the renderer cutscenes are drawn with
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgWorld3DRenderer * lrg_cutscene_director_get_renderer (LrgCutsceneDirector *self);
 
 /* --- Who is in it --------------------------------------------------------- */
 
