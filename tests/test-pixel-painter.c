@@ -451,6 +451,140 @@ test_selection (void)
 }
 
 static void
+test_extremes (void)
+{
+	g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 3);
+	g_autoptr(LrgPixelPainter) p = lrg_pixel_painter_new (doc);
+	g_autoptr(LrgPixelSelection) s = lrg_pixel_selection_new (4, 3);
+
+	/* rectangles whose far side does not fit an integer */
+	lrg_pixel_selection_select_rectangle (s, G_MININT, 0, -5, 3, LRG_PIXEL_SELECTION_REPLACE);
+	g_assert_cmpuint (lrg_pixel_selection_get_n_pixels (s), ==, 0);
+	lrg_pixel_selection_select_rectangle (s, 0, G_MININT, 4, G_MININT, LRG_PIXEL_SELECTION_REPLACE);
+	g_assert_cmpuint (lrg_pixel_selection_get_n_pixels (s), ==, 0);
+	lrg_pixel_selection_select_rectangle (s, 1, 1, G_MAXINT, G_MAXINT, LRG_PIXEL_SELECTION_REPLACE);
+	g_assert_cmpuint (lrg_pixel_selection_get_n_pixels (s), ==, 6);
+	lrg_pixel_selection_expand (s, G_MAXINT);
+	g_assert_cmpuint (lrg_pixel_selection_get_n_pixels (s), ==, 12);
+	lrg_pixel_selection_set_pixel (s, 0, 0, FALSE);
+	lrg_pixel_selection_expand (s, G_MININT);
+	g_assert_cmpuint (lrg_pixel_selection_get_n_pixels (s), ==, 0);
+
+	/* a wide line from far away only costs what is on the canvas */
+	lrg_pixel_painter_set_color (p, &RED);
+	lrg_pixel_painter_set_brush (p, LRG_PIXEL_BRUSH_SQUARE, 256);
+	g_assert_true (lrg_pixel_painter_draw_line (p, G_MININT, 1, G_MAXINT, 1));
+	assert_picture (doc, "rrrr\nrrrr\nrrrr\n");
+}
+
+/* leaving out what cannot show must not leave out anything that does: a
+ * filled shape is compared with the symmetry and tiling worked out here */
+static void
+test_reach (void)
+{
+	GRand *rand = g_rand_new_with_seed (11);
+	guint round;
+
+	for (round = 0; round < 400; round++)
+	{
+		g_autoptr(LrgImageDocument) one = lrg_image_document_new (7, 5);
+		g_autoptr(LrgPixelPainter) p = lrg_pixel_painter_new (one);
+		gchar want[] = ".......\n.......\n.......\n.......\n.......\n";
+		gint c[2] = { 7, 5 };           /* the axes, times two */
+		gint x0 = g_rand_int_range (rand, -20, 20);
+		gint y0 = g_rand_int_range (rand, -20, 20);
+		gint w = g_rand_int_range (rand, 1, 9);
+		gint h = g_rand_int_range (rand, 1, 9);
+		gint x;
+		gint y;
+
+		lrg_pixel_painter_set_mirror (p, (LrgPixelMirror) (round % 8));
+		lrg_pixel_painter_set_tiled (p, (round & 8) != 0, (round & 16) != 0);
+		if ((round & 32) != 0)
+		{
+			c[0] = g_rand_int_range (rand, -20, 20);
+			c[1] = g_rand_int_range (rand, -20, 20);
+			lrg_pixel_painter_set_mirror_center (p, (gfloat) c[0] * 0.5f, (gfloat) c[1] * 0.5f);
+		}
+		lrg_pixel_painter_draw_rectangle (p, x0, y0, w, h, TRUE);
+		for (y = y0; y < y0 + h; y++)
+			for (x = x0; x < x0 + w; x++)
+			{
+				gint image;
+
+				for (image = 0; image < 8; image++)
+				{
+					gint at[2] = { x, y };
+
+					if ((image & ~(round % 8)) != 0)
+						continue;
+					if ((image & 1) != 0)
+						at[0] = c[0] - 1 - at[0];
+					if ((image & 2) != 0)
+						at[1] = c[1] - 1 - at[1];
+					if ((image & 4) != 0)
+					{
+						gint shift = (c[0] - c[1]) / 2;
+						gint swap = at[0];
+
+						at[0] = at[1] + shift;
+						at[1] = swap - shift;
+					}
+					if ((round & 8) != 0)
+						at[0] = ((at[0] % 7) + 7) % 7;
+					if ((round & 16) != 0)
+						at[1] = ((at[1] % 5) + 5) % 5;
+					if (at[0] >= 0 && at[1] >= 0 && at[0] < 7 && at[1] < 5)
+						want[at[1] * 8 + at[0]] = '#';
+				}
+			}
+		assert_picture (one, want);
+	}
+	g_rand_free (rand);
+}
+
+/* huge shapes cost what is visible of them, whatever the symmetry */
+static void
+test_huge_shapes (void)
+{
+	g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 3);
+	g_autoptr(LrgPixelPainter) p = lrg_pixel_painter_new (doc);
+
+	lrg_pixel_painter_set_mirror (p, LRG_PIXEL_MIRROR_HORIZONTAL | LRG_PIXEL_MIRROR_VERTICAL
+	                              | LRG_PIXEL_MIRROR_DIAGONAL);
+	g_assert_true (lrg_pixel_painter_draw_rectangle (p, -30000, -30000, 65536, 65536, TRUE));
+	assert_picture (doc, "####\n####\n####\n");
+	lrg_image_document_undo (doc);
+	lrg_pixel_painter_set_brush (p, LRG_PIXEL_BRUSH_SQUARE, 256);
+	g_assert_true (lrg_pixel_painter_draw_line (p, G_MININT, 1, G_MAXINT, 1));
+	assert_picture (doc, "####\n####\n####\n");
+	lrg_image_document_undo (doc);
+	lrg_pixel_painter_set_mirror (p, LRG_PIXEL_MIRROR_HORIZONTAL);
+	lrg_pixel_painter_set_tiled (p, TRUE, TRUE);
+	g_assert_true (lrg_pixel_painter_draw_ellipse (p, -30000, -30000, 65536, 65536, TRUE));
+	assert_picture (doc, "####\n####\n####\n");
+}
+
+static void
+test_set_selection (void)
+{
+	g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 3);
+	g_autoptr(LrgPixelPainter) p = lrg_pixel_painter_new (doc);
+	g_autoptr(LrgPixelSelection) s = lrg_pixel_selection_new (4, 3);
+
+	lrg_pixel_selection_select_rectangle (s, 1, 1, 2, 1, LRG_PIXEL_SELECTION_REPLACE);
+	lrg_pixel_painter_set_selection (p, s);
+	lrg_pixel_selection_clear (s);
+	/* the painter's own is allowed too */
+	lrg_pixel_painter_set_selection (p, lrg_pixel_painter_get_selection (p));
+	lrg_pixel_painter_set_color (p, &RED);
+	lrg_pixel_painter_draw_rectangle (p, 0, 0, 4, 3, TRUE);
+	assert_picture (doc, "....\n.rr.\n....\n");
+	lrg_pixel_painter_set_selection (p, NULL);
+	g_assert_cmpuint (lrg_pixel_selection_get_n_pixels (lrg_pixel_painter_get_selection (p)), ==, 0);
+}
+
+static void
 test_wand (void)
 {
 	g_autoptr(GrlImage) image = from_text ("r.rr\nr.rr\n...r\n");
@@ -561,6 +695,13 @@ test_scale (void)
 	g_assert_null (strchr (text, '?'));
 	g_assert_null (lrg_pixel_scale (image, LRG_PIXEL_SCALER_SCALEX, 5));
 	g_assert_null (lrg_pixel_scale (image, LRG_PIXEL_SCALER_XBR, 3));
+	{
+		/* 22400 x 22400: each side fits, two gigabytes do not */
+		GrlColor clear = { 0, 0, 0, 0 };
+		g_autoptr(GrlImage) wide = grl_image_new_color (700, 700, &clear);
+
+		g_assert_null (lrg_pixel_scale (wide, LRG_PIXEL_SCALER_NEAREST, 32));
+	}
 	g_assert_null (lrg_pixel_scale (image, LRG_PIXEL_SCALER_NEAREST, 0));
 	/* a flat image stays flat */
 	{
@@ -616,6 +757,10 @@ main (int argc, char *argv[])
 	g_test_add_func ("/pixel-painter/inks", test_inks);
 	g_test_add_func ("/pixel-painter/gradient", test_gradient);
 	g_test_add_func ("/pixel-painter/selection", test_selection);
+	g_test_add_func ("/pixel-painter/extremes", test_extremes);
+	g_test_add_func ("/pixel-painter/reach", test_reach);
+	g_test_add_func ("/pixel-painter/huge-shapes", test_huge_shapes);
+	g_test_add_func ("/pixel-painter/set-selection", test_set_selection);
 	g_test_add_func ("/pixel-painter/wand", test_wand);
 	g_test_add_func ("/pixel-painter/move", test_move);
 	g_test_add_func ("/pixel-painter/layers", test_layers);

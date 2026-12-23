@@ -45,7 +45,7 @@ lrg_pixel_painter_stroke_end (painter);              /* button up */
 :PROPERTIES:
 :CUSTOM_ID: painter-selections
 :END:
-=lrg_pixel_painter_get_selection()= gives the painter's =LrgPixelSelection=.  While it holds a pixel the tools only touch selected ones.
+=lrg_pixel_painter_get_selection()= gives the painter's =LrgPixelSelection=, =lrg_pixel_painter_set_selection()= replaces it (bindings get a copy from the first and hand it back with the second).  While it holds a pixel the tools only touch selected ones.
 
 - Build: =lrg_pixel_selection_select_rectangle()=, =lrg_pixel_selection_select_lasso()=, =lrg_pixel_selection_select_wand()= (or =lrg_pixel_painter_select_wand()= on the active layer), =lrg_pixel_selection_select_opaque()=, =lrg_pixel_selection_set_pixel()=, each replacing, adding to, subtracting from or intersecting with what is there (=LrgPixelSelectionMode=)
 - Change: =lrg_pixel_selection_select_all()=, =lrg_pixel_selection_clear()=, =lrg_pixel_selection_invert()=, =lrg_pixel_selection_translate()=, =lrg_pixel_selection_expand()=

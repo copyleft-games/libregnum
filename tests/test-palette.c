@@ -538,6 +538,43 @@ test_dither (void)
 	}
 }
 
+static gpointer
+remap_thread (gpointer data)
+{
+	LrgPalette *palette = data;
+	GrlColor color = { 120, 90, 200, 255 };
+	g_autoptr(GrlImage) image = grl_image_new_color (8, 8, &color);
+
+	lrg_palette_remap_image (palette, image, LRG_PIXEL_DITHER_NONE, 0.0f);
+	return GUINT_TO_POINTER (grl_image_get_pixels (image, NULL)[2] + 1u);
+}
+
+/* one palette may serve several threads, the first use included */
+static void
+test_threads (void)
+{
+	guint round;
+
+	for (round = 0; round < 50; round++)
+	{
+		g_autoptr(LrgPalette) palette = lrg_palette_new_builtin ("rgb332", NULL);
+		GThread *threads[4];
+		gpointer first = NULL;
+		guint i;
+
+		for (i = 0; i < G_N_ELEMENTS (threads); i++)
+			threads[i] = g_thread_new ("remap", remap_thread, palette);
+		for (i = 0; i < G_N_ELEMENTS (threads); i++)
+		{
+			gpointer got = g_thread_join (threads[i]);
+
+			if (i == 0)
+				first = got;
+			g_assert_true (got == first);
+		}
+	}
+}
+
 static void
 test_index (void)
 {
@@ -558,6 +595,12 @@ test_index (void)
 	g_assert_cmpuint (d[1], ==, 7);
 	g_assert_cmpuint (d[2], ==, 5);
 	g_assert_cmpuint (d[3], ==, 1);
+	/* an index the palette does not have counts as none */
+	g_clear_pointer (&indices, g_bytes_unref);
+	lrg_palette_set_transparent_index (p, 300);
+	indices = lrg_palette_index_image (p, image);
+	d = g_bytes_get_data (indices, &size);
+	g_assert_cmpuint (d[2], ==, 0);
 	swatch = lrg_palette_render_swatch (p, 4, 3);
 	g_assert_cmpint (grl_image_get_width (swatch), ==, 12);
 	g_assert_cmpint (grl_image_get_height (swatch), ==, 12);
@@ -578,6 +621,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/palette/sort", test_sort);
 	g_test_add_func ("/palette/extract", test_extract);
 	g_test_add_func ("/palette/dither", test_dither);
+	g_test_add_func ("/palette/threads", test_threads);
 	g_test_add_func ("/palette/index", test_index);
 
 	return g_test_run ();

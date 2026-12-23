@@ -687,7 +687,9 @@ lrg_palette_index_image (LrgPalette *self,
 	px = grl_image_get_pixels (image, &size);
 	if (px == NULL)
 		return NULL;
-	transparent = MAX (lrg_palette_get_transparent_index (self), 0);
+	transparent = lrg_palette_get_transparent_index (self);
+	if (transparent < 0 || transparent >= (gint) lrg_palette_get_n_colors (self))
+		transparent = 0;
 	cache = g_hash_table_new (NULL, NULL);
 	out = g_malloc (size / 4);
 	for (i = 0; i < size / 4; i++)

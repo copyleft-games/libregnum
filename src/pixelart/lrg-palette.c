@@ -445,15 +445,19 @@ _lrg_palette_get_entry (LrgPalette *self,
 const LrgOklab *
 _lrg_palette_get_labs (LrgPalette *self)
 {
-	if (self->labs == NULL)
-	{
-		guint i;
+	LrgOklab *labs = g_atomic_pointer_get (&self->labs);
+	guint i;
 
-		self->labs = g_new (LrgOklab, MAX (self->entries->len, 1));
-		for (i = 0; i < self->entries->len; i++)
-			_lrg_oklab_from_rgb (&ENTRY (self, i)->color.r, &self->labs[i]);
-	}
-	return self->labs;
+	if (labs != NULL)
+		return labs;
+	labs = g_new (LrgOklab, MAX (self->entries->len, 1));
+	for (i = 0; i < self->entries->len; i++)
+		_lrg_oklab_from_rgb (&ENTRY (self, i)->color.r, &labs[i]);
+	/* threads may read one palette at the same time: the first one's stays */
+	if (g_atomic_pointer_compare_and_exchange (&self->labs, NULL, labs))
+		return labs;
+	g_free (labs);
+	return g_atomic_pointer_get (&self->labs);
 }
 
 gint

@@ -259,6 +259,27 @@ lrg_pixel_painter_get_selection (LrgPixelPainter *self)
 	return self->selection;
 }
 
+void
+lrg_pixel_painter_set_selection (LrgPixelPainter         *self,
+                                 const LrgPixelSelection *selection)
+{
+	LrgPixelSelection *copy;
+
+	g_return_if_fail (LRG_IS_PIXEL_PAINTER (self));
+	g_return_if_fail (selection == NULL
+	                  || (lrg_pixel_selection_get_width (selection)
+	                      == lrg_image_document_get_width (self->document)
+	                      && lrg_pixel_selection_get_height (selection)
+	                         == lrg_image_document_get_height (self->document)));
+
+	/* SELECTION may be the painter's own */
+	copy = selection != NULL ? lrg_pixel_selection_copy (selection) : NULL;
+	g_clear_pointer (&self->selection, lrg_pixel_selection_free);
+	self->selection = copy;
+	if (copy == NULL)
+		lrg_pixel_painter_get_selection (self);
+}
+
 /* ==========================================================================
  * Operations
  * ========================================================================== */
@@ -477,6 +498,77 @@ plot (LrgPixelPainter *self,
 		plot_one (self, images[i][0], images[i][1], change);
 }
 
+/*
+ * The rectangle of positions that can show on the canvas, directly or by
+ * symmetry: X from LO[0] up to HI[0], Y from LO[1] up to HI[1].  Shapes far
+ * outside would otherwise take forever to draw nothing.
+ */
+static void
+get_reach (LrgPixelPainter *self,
+           gint             lo[2],
+           gint             hi[2])
+{
+	const gint size[2] = { self->canvas_w, self->canvas_h };
+	const gint center[2] = { self->mirror_x2, self->mirror_y2 };
+	const gboolean tiled[2] = { self->tiled_x, self->tiled_y };
+	gboolean diagonal = (self->mirror & LRG_PIXEL_MIRROR_DIAGONAL) != 0;
+	guint a;
+
+	for (a = 0; a < 2; a++)
+	{
+		if (tiled[a] || (diagonal && tiled[1 - a]))
+		{
+			lo[a] = G_MININT / 2;
+			hi[a] = G_MAXINT / 2;
+			continue;
+		}
+		lo[a] = 0;
+		hi[a] = size[a];
+		if (diagonal)
+		{
+			gint shift = (self->mirror_x2 - self->mirror_y2) / 2 * (a == 0 ? 1 : -1);
+
+			lo[a] = MIN (lo[a], shift);
+			hi[a] = MAX (hi[a], size[1 - a] + shift);
+		}
+		if ((self->mirror & (a == 0 ? LRG_PIXEL_MIRROR_HORIZONTAL : LRG_PIXEL_MIRROR_VERTICAL)) != 0)
+		{
+			gint from = lo[a];
+
+			lo[a] = MIN (lo[a], center[a] - hi[a]);
+			hi[a] = MAX (hi[a], center[a] - from);
+		}
+	}
+}
+
+/* fills X up to X1 in the rows Y up to Y1, leaving out what cannot show */
+static void
+plot_block (LrgPixelPainter *self,
+            gint             x,
+            gint             y,
+            gint             x1,
+            gint             y1)
+{
+	gint lo[2];
+	gint hi[2];
+	gint i;
+
+	get_reach (self, lo, hi);
+	if ((self->mirror & LRG_PIXEL_MIRROR_DIAGONAL) == 0)
+	{
+		/* on a tiled canvas the rest would only repeat */
+		if (self->tiled_x)
+			x1 = MIN (x1, x + self->canvas_w);
+		if (self->tiled_y)
+			y1 = MIN (y1, y + self->canvas_h);
+	}
+	x1 = MIN (x1, hi[0]);
+	y1 = MIN (y1, hi[1]);
+	for (y = MAX (y, lo[1]); y < y1; y++)
+		for (i = MAX (x, lo[0]); i < x1; i++)
+			plot (self, i, y, 1);
+}
+
 static void
 stamp (LrgPixelPainter *self,
        gint             x,
@@ -485,9 +577,15 @@ stamp (LrgPixelPainter *self,
 {
 	gint size = self->brush_size;
 	gint half = size / 2;
+	gint lo[2];
+	gint hi[2];
 	gint i;
 	gint k;
 
+	get_reach (self, lo, hi);
+	if (x - half >= hi[0] || x - half + size <= lo[0]
+	    || y - half >= hi[1] || y - half + size <= lo[1])
+		return;
 	if (size == 1)
 	{
 		plot (self, x, y, change);
@@ -691,17 +789,7 @@ lrg_pixel_painter_draw_rectangle (LrgPixelPainter *self,
 	if (!operation_begin (self))
 		return FALSE;
 	if (filled)
-	{
-		/* outside a tiled canvas nothing shows: skip it */
-		gint x0 = self->mirror == 0 && !self->tiled_x ? MAX (x, 0) : x;
-		gint y0 = self->mirror == 0 && !self->tiled_y ? MAX (y, 0) : y;
-		gint x1 = self->mirror == 0 && !self->tiled_x ? MIN (x + width, self->canvas_w) : x + width;
-		gint y1 = self->mirror == 0 && !self->tiled_y ? MIN (y + height, self->canvas_h) : y + height;
-
-		for (k = y0; k < y1; k++)
-			for (i = x0; i < x1; i++)
-				plot (self, i, k, 1);
-	}
+		plot_block (self, x, y, x + width, y + height);
 	else
 	{
 		for (i = 0; i < width; i++)
@@ -761,10 +849,7 @@ lrg_pixel_painter_draw_ellipse (LrgPixelPainter *self,
 		gint i;
 
 		if (filled)
-		{
-			for (i = inset[k]; i < width - inset[k]; i++)
-				plot (self, x + i, y + k, 1);
-		}
+			plot_block (self, x + inset[k], y + k, x + width - inset[k], y + k + 1);
 		else
 		{
 			/* the border runs up to where the row outside it begins */

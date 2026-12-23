@@ -478,6 +478,22 @@ LRG_AVAILABLE_IN_ALL
 LrgPixelSelection *lrg_pixel_painter_get_selection (LrgPixelPainter *self);
 
 /**
+ * lrg_pixel_painter_set_selection:
+ * @self: an #LrgPixelPainter
+ * @selection: (nullable) (transfer none): a selection of the document's size,
+ *   or %NULL to select nothing
+ *
+ * Replaces the selection by a copy.  C code can also change the one
+ * lrg_pixel_painter_get_selection() returns; language bindings get a copy
+ * from that function and hand the changed selection back with this one.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_pixel_painter_set_selection (LrgPixelPainter         *self,
+                                      const LrgPixelSelection *selection);
+
+/**
  * lrg_pixel_painter_select_wand:
  * @self: an #LrgPixelPainter
  * @x: column to start from

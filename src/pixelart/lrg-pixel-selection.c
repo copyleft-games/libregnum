@@ -225,8 +225,8 @@ lrg_pixel_selection_select_rectangle (LrgPixelSelection     *self,
 	shape = g_malloc0 (N_PIXELS (self));
 	x0 = MAX (x, 0);
 	y0 = MAX (y, 0);
-	x1 = (gint) MIN ((gint64) x + width, self->width);
-	y1 = (gint) MIN ((gint64) y + height, self->height);
+	x1 = (gint) CLAMP ((gint64) x + width, 0, self->width);
+	y1 = (gint) CLAMP ((gint64) y + height, 0, self->height);
 	for (; y0 < y1; y0++)
 		if (x1 > x0)
 			memset (shape + (gsize) y0 * self->width + x0, 1, (gsize) (x1 - x0));
@@ -432,28 +432,38 @@ void
 lrg_pixel_selection_expand (LrgPixelSelection *self,
                             gint               pixels)
 {
-	gint rounds = MIN (ABS (pixels), self != NULL ? self->width + self->height : 0);
 	guint8 on = pixels > 0 ? 1 : 0;
+	gboolean changed = TRUE;
+	gint most;
+	gint rounds;
 
 	g_return_if_fail (self != NULL);
 
-	for (; rounds > 0; rounds--)
+	most = self->width + self->height;
+	rounds = ABS (CLAMP (pixels, -most, most));
+	for (; rounds > 0 && changed; rounds--)
 	{
 		guint8 *old = g_memdup2 (self->mask, N_PIXELS (self));
 		gint x;
 		gint y;
 
+		changed = FALSE;
 		for (y = 0; y < self->height; y++)
 			for (x = 0; x < self->width; x++)
 			{
 				gsize i = (gsize) y * self->width + x;
 
+				if (old[i] == on)
+					continue;
 				/* the canvas edge counts as selected when shrinking */
 				if ((x > 0 && old[i - 1] == on)
 				    || (x < self->width - 1 && old[i + 1] == on)
 				    || (y > 0 && old[i - self->width] == on)
 				    || (y < self->height - 1 && old[i + self->width] == on))
+				{
 					self->mask[i] = on;
+					changed = TRUE;
+				}
 			}
 		g_free (old);
 	}
