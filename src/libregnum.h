@@ -172,6 +172,7 @@
 #include "voxel/lrg-voxel-physics.h"
 #include "voxel/lrg-voxel-nav.h"
 #include "voxel/lrg-voxel-body.h"
+#include "voxel/lrg-voxel-grid.h"
 #include "voxel/lrg-voxel-components.h"
 #include "imageedit/lrg-image-layer.h"
 #include "imageedit/lrg-image-document.h"

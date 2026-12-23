@@ -140,6 +140,7 @@ PUBLIC_HEADERS := \
 	src/voxel/lrg-voxel-physics.h \
 	src/voxel/lrg-voxel-nav.h \
 	src/voxel/lrg-voxel-body.h \
+	src/voxel/lrg-voxel-grid.h \
 	src/voxel/lrg-voxel-components.h \
 	src/destruction/lrg-destruction-types.h \
 	src/destruction/lrg-destruction-material.h \
@@ -1065,6 +1066,7 @@ SOURCES := \
 	src/voxel/lrg-voxel-physics.c \
 	src/voxel/lrg-voxel-nav.c \
 	src/voxel/lrg-voxel-body.c \
+	src/voxel/lrg-voxel-grid.c \
 	src/voxel/lrg-voxel-components.c \
 	src/destruction/lrg-destruction-types.c \
 	src/destruction/lrg-destruction-material.c \

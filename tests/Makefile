@@ -447,6 +447,7 @@ TEST_SOURCES := \
 	test-voxel-chunk.c \
 	test-voxel-world.c \
 	test-voxel-raycast.c \
+	test-voxel-grid.c \
 	test-voxel-region.c \
 	test-voxel-blocks.c \
 	test-voxel-mesher.c \
