@@ -235,6 +235,7 @@ test_collider (void)
 	g_autoptr(LrgRigidBodyComponent)   body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
 	const gfloat                       gravity[3] = { 0.0f, -9.8f, 0.0f };
 	const gfloat                       middle[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat                             middle_of_ball[3] = { 0.0f, 0.0f, 0.0f };
 	const gfloat                       down[3] = { 0.0f, -1.0f, 0.0f };
 	LrgEntity3D                       *entity;
 	LrgSculptComponent                *clay = add_clay (world, LRG_PRIMITIVE_PLANE, NULL, &entity);
@@ -270,7 +271,26 @@ test_collider (void)
 		lrg_world3d_step (world, 1.0f / 60.0f);
 	lrg_entity3d_get_world_position (ball, at);
 	g_assert_cmpfloat (at[1], <, -0.2f);
+	/* the plate comes up through the ball, which would fall out below */
+	lrg_entity3d_set_position_xyz (ball, 0.0f, 0.2f, 0.0f);
 	lrg_sculpt_component_refresh_collider (clay);
+	for (i = 0; i < 60; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_entity3d_get_world_position (ball, at);
+	g_assert_cmpfloat (at[1], >, 0.05f);
+
+	/* made on another thread: the ball sinks once it is there */
+	g_object_set (clay, "collider-interval", 0.0f, "collider-thread", TRUE, NULL);
+	middle_of_ball[0] = at[0];
+	middle_of_ball[2] = at[2];
+	g_assert_true (lrg_sculpt_component_dent (clay, middle_of_ball, down, 1.0f, 0.4f));
+	for (i = 0; i < 400 && at[1] > -0.2f; i++)
+	{
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		lrg_entity3d_get_world_position (ball, at);
+		g_usleep (5000);
+	}
+	g_assert_cmpfloat (at[1], <=, -0.2f);
 }
 
 /* Components come and go in any order. */

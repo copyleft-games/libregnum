@@ -251,6 +251,15 @@ lrg_mesh_sculpt_face_set_from_mask (LrgMeshSculpt *self,
 	return n;
 }
 
+/* g_int64_hash() puts neighbouring numbers into the same few buckets. */
+static guint
+hash_edge (gconstpointer key)
+{
+	guint64 h = *(const guint64 *) key * G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+
+	return (guint) (h ^ (h >> 32));
+}
+
 LrgMeshData *
 lrg_mesh_sculpt_extract_mask (LrgMeshSculpt  *self,
                               gfloat          thickness,
@@ -321,7 +330,7 @@ lrg_mesh_sculpt_extract_mask (LrgMeshSculpt  *self,
 				positions[(gsize) i * 3 + (gsize) k] += (gfloat) (thickness * ways[(gsize) ids[i] * 3 + (gsize) k]);
 	}
 	/* an edge without its opposite is open */
-	edges = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	edges = g_hash_table_new_full (hash_edge, g_int64_equal, g_free, NULL);
 	for (i = 0; i < n_triangles * 3; i++)
 	{
 		const guint32 *indices = lrg_mesh_data_get_indices (mesh, NULL);

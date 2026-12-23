@@ -17,6 +17,7 @@
 
 #include "lrg-sculpt-component.h"
 #include "lrg-collider-component3d.h"
+#include "lrg-collider-component3d-private.h"
 #include "lrg-mesh-renderer-component.h"
 #include "lrg-mesh-renderer-component-private.h"
 #include "lrg-sculpt-parts-private.h"
@@ -25,12 +26,25 @@
 #include "../../modelling/lrg-sdf-mesher.h"
 #include "../../modelling/lrg-sdf-shape.h"
 
+/* A collider being made on another thread, from copies. */
+typedef struct
+{
+	GArray           *positions;
+	GArray           *indices;
+	gboolean          convex;
+	gfloat            scale[3];
+	GThread          *thread;
+	LrgPhysicsShape  *shape;
+	gint              done;
+} ColliderJob;
+
 struct _LrgSculptComponent
 {
 	LrgComponent              parent_instance;
 
 	gchar                    *file;
 	gfloat                    collider_interval;
+	gboolean                  collider_thread;
 
 	LrgSculptSettings        *settings;
 	LrgMeshSculpt            *sculpt;
@@ -42,6 +56,7 @@ struct _LrgSculptComponent
 	gfloat                    plane[4];       /* a holding brush moves on it */
 	guint64                   collider_serial; /* the colliders have this shape */
 	gfloat                    since_collider;
+	ColliderJob              *job;
 };
 
 enum
@@ -49,6 +64,7 @@ enum
 	PROP_0,
 	PROP_FILE,
 	PROP_COLLIDER_INTERVAL,
+	PROP_COLLIDER_THREAD,
 	N_PROPS
 };
 
@@ -683,29 +699,132 @@ lrg_sculpt_component_load (LrgSculptComponent  *self,
  * The rest
  * ========================================================================== */
 
+static gpointer
+make_collider (gpointer data)
+{
+	ColliderJob *job = (ColliderJob *) data;
+
+	job->shape = job->convex
+	           ? lrg_physics_shape_new_convex_hull ((const gfloat *) (gpointer) job->positions->data,
+	                                                job->positions->len, 0.0f, NULL)
+	           : lrg_physics_shape_new_triangle_mesh ((const gfloat *) (gpointer) job->positions->data,
+	                                                  job->positions->len,
+	                                                  (const guint *) (gpointer) job->indices->data,
+	                                                  job->indices->len, NULL);
+	g_atomic_int_set (&job->done, 1);
+	return NULL;
+}
+
+/* Waits for a collider that is being made and forgets it. */
+static void
+drop_job (LrgSculptComponent *self)
+{
+	ColliderJob *job = self->job;
+
+	if (job == NULL)
+		return;
+	self->job = NULL;
+	g_thread_join (job->thread);
+	g_array_unref (job->positions);
+	g_array_unref (job->indices);
+	g_clear_object (&job->shape);
+	g_free (job);
+}
+
+/* The colliders of the entity that take its mesh. */
+static GPtrArray *
+get_colliders (LrgSculptComponent *self)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	GPtrArray   *all;
+	guint        i;
+
+	if (entity == NULL)
+		return g_ptr_array_new ();
+	all = lrg_entity3d_get_components_of_type (entity, LRG_TYPE_COLLIDER_COMPONENT3D);
+	for (i = all->len; i-- > 0; )
+	{
+		LrgCollider3DKind kind = lrg_collider_component3d_get_kind (
+			LRG_COLLIDER_COMPONENT3D (g_ptr_array_index (all, i)));
+
+		if (kind != LRG_COLLIDER3D_MESH && kind != LRG_COLLIDER3D_CONVEX)
+			g_ptr_array_remove_index (all, i);
+	}
+	return all;
+}
+
 void
 lrg_sculpt_component_refresh_collider (LrgSculptComponent *self)
 {
 	g_autoptr(GPtrArray) colliders = NULL;
-	LrgEntity3D         *entity;
 	guint                i;
 
 	g_return_if_fail (LRG_IS_SCULPT_COMPONENT (self));
 
-	entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	if (self->sculpt == NULL || entity == NULL)
+	if (self->sculpt == NULL)
 		return;
+	drop_job (self);
 	self->collider_serial = lrg_mesh_sculpt_get_revision (self->sculpt);
 	self->since_collider = 0.0f;
-	colliders = lrg_entity3d_get_components_of_type (entity, LRG_TYPE_COLLIDER_COMPONENT3D);
+	colliders = get_colliders (self);
 	for (i = 0; i < colliders->len; i++)
-	{
-		LrgColliderComponent3D *collider = LRG_COLLIDER_COMPONENT3D (g_ptr_array_index (colliders, i));
-		LrgCollider3DKind       kind = lrg_collider_component3d_get_kind (collider);
+		lrg_collider_component3d_rebuild (LRG_COLLIDER_COMPONENT3D (g_ptr_array_index (colliders, i)));
+}
 
-		if (kind == LRG_COLLIDER3D_MESH || kind == LRG_COLLIDER3D_CONVEX)
-			lrg_collider_component3d_rebuild (collider);
+/* Begins to make the collider on another thread; only for one of them. */
+static gboolean
+start_job (LrgSculptComponent *self)
+{
+	g_autoptr(GPtrArray)  colliders = get_colliders (self);
+	const LrgMeshData    *mesh = lrg_mesh_sculpt_get_mesh (self->sculpt);
+	const gfloat         *positions;
+	const guint32        *indices;
+	ColliderJob          *job;
+	gsize                 n_floats;
+	gsize                 n_indices;
+	guint                 i;
+
+	if (colliders->len != 1)
+		return FALSE;
+	positions = lrg_mesh_data_get_positions (mesh, &n_floats);
+	indices = lrg_mesh_data_get_indices (mesh, &n_indices);
+	job = g_new0 (ColliderJob, 1);
+	job->convex = lrg_collider_component3d_get_kind (LRG_COLLIDER_COMPONENT3D (g_ptr_array_index (colliders, 0))) ==
+	              LRG_COLLIDER3D_CONVEX;
+	lrg_entity3d_get_world_scale (lrg_component_get_entity (LRG_COMPONENT (self)), job->scale);
+	job->positions = g_array_sized_new (FALSE, FALSE, sizeof (gfloat), (guint) n_floats);
+	g_array_append_vals (job->positions, positions, (guint) n_floats);
+	for (i = 0; i < n_floats; i++)
+		g_array_index (job->positions, gfloat, i) *= fabsf (job->scale[i % 3]);
+	job->indices = g_array_sized_new (FALSE, FALSE, sizeof (guint32), (guint) n_indices);
+	g_array_append_vals (job->indices, indices, (guint) n_indices);
+	job->thread = g_thread_try_new ("lrg-sculpt-collider", make_collider, job, NULL);
+	if (job->thread == NULL)
+	{
+		g_array_unref (job->positions);
+		g_array_unref (job->indices);
+		g_free (job);
+		return FALSE;
 	}
+	self->job = job;
+	self->collider_serial = lrg_mesh_sculpt_get_revision (self->sculpt);
+	self->since_collider = 0.0f;
+	return TRUE;
+}
+
+/* Hands a finished collider over. */
+static void
+finish_job (LrgSculptComponent *self)
+{
+	g_autoptr(GPtrArray) colliders = NULL;
+
+	if (self->job == NULL || !g_atomic_int_get (&self->job->done))
+		return;
+	colliders = get_colliders (self);
+	if (colliders->len == 1 && self->job->shape != NULL)
+		_lrg_collider_component3d_rebuild_with (LRG_COLLIDER_COMPONENT3D (g_ptr_array_index (colliders, 0)),
+		                                        self->job->shape, self->job->scale);
+	drop_job (self);
 }
 
 static void
@@ -725,9 +844,11 @@ lrg_sculpt_component_fixed_update (LrgComponent *component,
 		return;
 	/* a renderer that came later */
 	connect_renderer (self);
+	finish_job (self);
 	self->since_collider += delta;
-	if (self->collider_interval >= 0.0f && self->since_collider >= self->collider_interval &&
-	    self->collider_serial != lrg_mesh_sculpt_get_revision (self->sculpt))
+	if (self->job == NULL && self->collider_interval >= 0.0f && self->since_collider >= self->collider_interval &&
+	    self->collider_serial != lrg_mesh_sculpt_get_revision (self->sculpt) &&
+	    !(self->collider_thread && start_job (self)))
 		lrg_sculpt_component_refresh_collider (self);
 }
 
@@ -822,6 +943,9 @@ lrg_sculpt_component_get_property (GObject    *object,
 	case PROP_COLLIDER_INTERVAL:
 		g_value_set_float (value, self->collider_interval);
 		break;
+	case PROP_COLLIDER_THREAD:
+		g_value_set_boolean (value, self->collider_thread);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -849,6 +973,13 @@ lrg_sculpt_component_set_property (GObject      *object,
 			g_object_notify_by_pspec (object, pspec);
 		}
 		break;
+	case PROP_COLLIDER_THREAD:
+		if (self->collider_thread != g_value_get_boolean (value))
+		{
+			self->collider_thread = g_value_get_boolean (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -860,6 +991,7 @@ lrg_sculpt_component_dispose (GObject *object)
 	LrgSculptComponent *self = LRG_SCULPT_COMPONENT (object);
 
 	lrg_sculpt_component_detached (LRG_COMPONENT (self), NULL);
+	drop_job (self);
 	g_clear_pointer (&self->parts, _lrg_sculpt_parts_free);
 	g_clear_object (&self->sculpt);
 	g_clear_object (&self->settings);
@@ -915,6 +1047,19 @@ lrg_sculpt_component_class_init (LrgSculptComponentClass *klass)
 	 */
 	properties[PROP_COLLIDER_INTERVAL] =
 		g_param_spec_float ("collider-interval", NULL, "Seconds between collider updates", -1.0f, 3600.0f, 0.25f, rw);
+
+	/**
+	 * LrgSculptComponent:collider-thread:
+	 *
+	 * Makes the collider on another thread, so that no frame waits for the
+	 * one of a large mesh (about 0.3 s for 130000 triangles).  It then
+	 * arrives when it is ready: leave this off where the physics must do
+	 * the same in every run.  Only with one mesh collider on the entity.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_COLLIDER_THREAD] =
+		g_param_spec_boolean ("collider-thread", NULL, "Make colliders on another thread", FALSE, rw);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
