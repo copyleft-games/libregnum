@@ -1,0 +1,183 @@
+# cinematic-demo.rlevel - the set examples/cinematic-render.c films.
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A row of columns with a gold ring and a crystal, and three cameras. Each
+# camera has a lens (physical-camera) and the rigs that move it; the
+# sequence beside this file (cinematic-demo.rseq) keys their settings and
+# cuts between them. Rigs find their targets by entity name.
+type: level
+name: cinematic-demo
+default_view: 3d
+nodes:
+  - name: Sun
+    guid: 7b000000-0000-4000-8000-000000000001
+    transform:
+      location: [6.0, 12.0, 6.0]
+      rotation: [-0.6, 0.9, 0.0]
+    visual:
+      kind: light
+      material:
+        color: [1.0, 0.86, 0.68, 1.0]
+      params:
+        light_type: directional
+        intensity: 2.0
+        cast_shadows: true
+
+  - name: Ground
+    guid: 7b000000-0000-4000-8000-000000000002
+    transform:
+      scale: [120.0, 1.0, 120.0]
+    visual:
+      kind: primitive
+      primitive: plane
+      material:
+        color: [0.46, 0.43, 0.38, 1.0]
+        roughness: 0.9
+
+  # --- The cast ---------------------------------------------------------------
+  - name: Ring
+    guid: 7b000000-0000-4000-8000-000000000003
+    transform:
+      location: [0.0, 1.5, 0.0]
+      rotation: [1.3, 0.0, 0.0]
+      scale: [1.3, 1.3, 1.3]
+    visual:
+      kind: primitive
+      primitive: torus
+      material:
+        color: [0.95, 0.66, 0.16, 1.0]
+        roughness: 0.25
+        metallic: 0.7
+
+  - name: Crystal
+    guid: 7b000000-0000-4000-8000-000000000004
+    transform:
+      location: [-1.5, 0.9, 7.0]
+      scale: [0.8, 0.8, 0.8]
+    visual:
+      kind: mesh-asset
+      asset: assets/crystal.obj
+      material:
+        color: [0.35, 0.85, 0.9, 1.0]
+        roughness: 0.2
+
+  - name: Plinth
+    guid: 7b000000-0000-4000-8000-000000000005
+    transform:
+      location: [0.0, 0.25, 0.0]
+      scale: [2.4, 0.5, 2.4]
+    visual:
+      kind: primitive
+      primitive: cube
+      material:
+        color: [0.72, 0.68, 0.6, 1.0]
+        roughness: 0.7
+
+  # --- Two rows of columns ---------------------------------------------------
+  - name: Columns
+    guid: 7b000000-0000-4000-8000-000000000006
+    children:
+      - name: Column
+        guid: 7b000000-0000-4000-8000-000000000010
+        transform: {location: [-5.0, 2.5, -14.0], scale: [1.1, 5.0, 1.1]}
+        visual:
+          kind: primitive
+          primitive: cylinder
+          material: {color: [0.8, 0.74, 0.64, 1.0], roughness: 0.8}
+      - name: Column
+        guid: 7b000000-0000-4000-8000-000000000011
+        transform: {location: [5.0, 2.5, -14.0], scale: [1.1, 5.0, 1.1]}
+        visual:
+          kind: primitive
+          primitive: cylinder
+          material: {color: [0.8, 0.74, 0.64, 1.0], roughness: 0.8}
+      - name: Column
+        guid: 7b000000-0000-4000-8000-000000000012
+        transform: {location: [-5.0, 2.5, -8.0], scale: [1.1, 5.0, 1.1]}
+        visual:
+          kind: primitive
+          primitive: cylinder
+          material: {color: [0.8, 0.74, 0.64, 1.0], roughness: 0.8}
+      - name: Column
+        guid: 7b000000-0000-4000-8000-000000000013
+        transform: {location: [5.0, 2.5, -8.0], scale: [1.1, 5.0, 1.1]}
+        visual:
+          kind: primitive
+          primitive: cylinder
+          material: {color: [0.8, 0.74, 0.64, 1.0], roughness: 0.8}
+      - name: Column
+        guid: 7b000000-0000-4000-8000-000000000014
+        transform: {location: [-5.0, 2.5, -2.0], scale: [1.1, 5.0, 1.1]}
+        visual:
+          kind: primitive
+          primitive: cylinder
+          material: {color: [0.8, 0.74, 0.64, 1.0], roughness: 0.8}
+      - name: Column
+        guid: 7b000000-0000-4000-8000-000000000015
+        transform: {location: [5.0, 2.5, -2.0], scale: [1.1, 5.0, 1.1]}
+        visual:
+          kind: primitive
+          primitive: cylinder
+          material: {color: [0.8, 0.74, 0.64, 1.0], roughness: 0.8}
+
+  # --- The dolly's rails: its children are the points of the curve ------------
+  - name: Rails
+    guid: 7b000000-0000-4000-8000-000000000020
+    children:
+      - {name: Rail1, guid: 7b000000-0000-4000-8000-000000000021, transform: {location: [-4.5, 1.1, 13.0]}}
+      - {name: Rail2, guid: 7b000000-0000-4000-8000-000000000022, transform: {location: [-0.5, 1.3, 12.0]}}
+      - {name: Rail3, guid: 7b000000-0000-4000-8000-000000000023, transform: {location: [3.0, 1.6, 12.5]}}
+
+  # --- The cameras -------------------------------------------------------------
+  # Rides the rails, keeps the ring on the left third, pulls the focus from
+  # the crystal in front to the ring.
+  - name: DollyCam
+    guid: 7b000000-0000-4000-8000-000000000030
+    visual:
+      kind: camera
+      params: {near: 0.1, far: 400.0}
+    components:
+      - type: physical-camera
+        props: {focal-length: 50.0, f-number: 1.4, shutter-angle: 180.0}
+      - type: dolly-rig
+        props: {path: Rails}
+      - type: framing-rig
+        props: {target: Ring, screen-x: -0.2, screen-y: 0.05}
+      - type: focus-rig
+        props: {target: Crystal, target-b: Ring}
+
+  # Circles the ring.
+  - name: OrbitCam
+    guid: 7b000000-0000-4000-8000-000000000031
+    visual:
+      kind: camera
+      params: {near: 0.1, far: 400.0}
+    components:
+      - type: physical-camera
+        props: {focal-length: 28.0, f-number: 4.0}
+      - type: orbit-rig
+        props: {target: Ring, distance: 5.0, pitch: 12.0, yaw: 40.0, yaw-speed: 14.0}
+      - type: focus-rig
+        props: {target: Ring}
+
+  # Backs away while zooming in: the columns close in on the ring.
+  - name: VertigoCam
+    guid: 7b000000-0000-4000-8000-000000000032
+    transform:
+      location: [0.0, 1.5, 4.5]
+    visual:
+      kind: camera
+      params: {near: 0.1, far: 400.0}
+    components:
+      - type: physical-camera
+        props: {focal-length: 20.0, f-number: 8.0}
+      - type: framing-rig
+        props: {target: Ring}
+      - type: dolly-zoom-rig
+        props: {target: Ring, reference-focal-length: 20.0, reference-distance: 4.5}
+      - type: focus-rig
+        props: {target: Ring}
+      - type: handheld-rig
+        props: {position-amount: 0.02, rotation-amount: 0.35, seed: 5}
