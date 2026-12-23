@@ -155,6 +155,7 @@ TEST_SOURCES := \
 	test-auto-rig.c \
 	test-groom.c \
 	test-asset-generation.c \
+	test-studio.c \
 	test-probe-grid.c \
 	test-gltf-animation.c \
 	test-anim-graph.c \

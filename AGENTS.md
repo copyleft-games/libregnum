@@ -65,7 +65,7 @@ libregnum/
 │   │ # Visual Effects
 │   ├── particles/            # ParticleEmitter, Particle, ParticleSystem, ParticleForce
 │   ├── postprocess/          # PostProcessor, PostEffect, PostStack (.rpost), Bloom, Tonemap, ColorGrade, FXAA, ...
-│   ├── lighting/             # Light2D, PointLight2D, SpotLight2D, DirectionalLight2D, ShadowMap
+│   ├── lighting/             # Light2D, PointLight2D, SpotLight2D, DirectionalLight2D, ShadowMap, PathTracer (photoreal stills), Backdrop
 │   ├── weather/              # Rain, Snow, Fog, Lightning, Weather, DayNightCycle
 │   │
 │   │ # Animation & Transitions
@@ -76,7 +76,7 @@ libregnum/
 │   │ # Content & UI
 │   ├── text/                 # RichText, TextSpan, TextEffect, FontManager
 │   ├── video/                # VideoPlayer, VideoTexture, VideoSubtitles
-│   ├── atlas/                # AtlasRegion, TextureAtlas, SpriteSheet, NineSlice, AtlasPacker
+│   ├── atlas/                # AtlasRegion, TextureAtlas, SpriteSheet, NineSlice, AtlasPacker, SpriteBaker (3D to pixel art)
 │   ├── pixelart/             # Palette, PixelPainter, PixelAnimation, Aseprite files, pixel cleanup, TileGenerator
 │   ├── tutorial/             # TutorialStep, Tutorial, TutorialManager, Highlight, InputPrompt
 │   ├── trigger2d/            # TriggerRect, TriggerCircle, TriggerPolygon, TriggerManager
@@ -87,6 +87,8 @@ libregnum/
 │   ├── replay/               # Simulation, SimStateful, StateBuffer, InputSnapshot, Replay, RollbackSession, loopback/UDP transports
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
+│   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet
+│   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
 │   ├── scene/                # Scene, SceneObject, SceneSerializer interface
 │   ├── mod/                  # ModManifest, Mod, ModLoader, Modable interface, Providers
 │   ├── debug/                # Profiler, DebugConsole, DebugOverlay, Inspector
@@ -105,7 +107,7 @@ libregnum/
 │   ├── analytics/            # Analytics, AnalyticsEvent, Consent, AnalyticsBackend
 │   ├── achievement/          # Achievement, AchievementProgress, AchievementManager, Notification
 │   ├── photomode/            # Screenshot, PhotoCameraController, PhotoMode
-│   ├── cinematic/            # PhysicalCamera, camera rigs, CameraShot, FrameRenderer interface, CinematicRenderer (sequence to film)
+│   ├── cinematic/            # PhysicalCamera, camera rigs, CameraShot, FrameRenderer interface (real time, path traced), CinematicRenderer (sequence to film)
 │   ├── demo/                 # DemoGatable interface, DemoManager
 │   ├── vr/                   # VRService interface, VRStub, VRComfort
 │   │
