@@ -3,8 +3,8 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# The first two camera cuts overlap from 3.5 to 4.5: rendered to film that
-# is a blend (a running game cuts at 3.5).
+# The first two camera cuts overlap from 3.5 to 4.5: a blend, on film and
+# when a cutscene director plays it (a bare player cuts at 3.5).
 type: sequence
 version: 1
 name: cinematic-demo

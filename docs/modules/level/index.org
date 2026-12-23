@@ -419,7 +419,7 @@ Every type of the module, with the page that documents it in depth. The GIR comm
 | =lrg-level-serializer.h= | =LrgLevelSerializer=: load/save file and data | [[file:../../editor/yaml-format.org][.rlevel YAML Format]], [[file:../../editor/level-model.org::#level-model-api-lrg-level-serializer][API]] |
 | =lrg-prefab.h= | =LrgPrefabLink=, =lrg_prefab_load=, =lrg_prefab_load_resolved=, =lrg_prefab_instantiate=, =lrg_prefab_instantiate_linked=, overrides, sync, apply/revert | [[file:../../editor/prefabs.org][Prefabs]], [[file:../../editor/prefabs.org::#prefabs-api-lrg-prefab][API]] |
 | =lrg-level-instantiate.h= | =lrg_level_instantiate_3d=, =lrg_level_instantiate_3d_with_base_dir=, =lrg_level_instantiate_node_3d=, =lrg_level_load_world3d=, =lrg_level_visual_get_component_type=, =lrg_level_visual_create_component=, =lrg_level_visual_store_property=, =lrg_level_instantiate=, =lrg_level_to_scene= | [[#level-instantiate-3d][3D instantiation]], [[file:../editor/index.org::#bridge-functions][Bridge functions]] |
-| =lrg-level-stream.h= | =lrg_level_stream_new=, =lrg_level_stream_add_cell=, =lrg_level_stream_update=, =lrg_level_stream_load_async=, =lrg_level_stream_load_finish=, =lrg_level_instance_mount= | [[file:streaming.org][Streaming and level instances]] |
+| =lrg-level-stream.h= | =lrg_level_stream_new=, =lrg_level_stream_add_cell=, =lrg_level_stream_update=, =lrg_level_stream_update_points=, =lrg_level_stream_load_async=, =lrg_level_stream_load_finish=, =lrg_level_instance_mount= | [[file:streaming.org][Streaming and level instances]] |
 
 ** Performance
 :PROPERTIES:

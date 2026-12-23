@@ -1,0 +1,238 @@
+#+title: Cutscenes in a running game
+#+description: Playing an LrgSequence live: LrgCutsceneDirector in the game loop, roles and anchors, blends, handing actors back, skipping, choices, interactive parts, subtitles and HUD, triggers, dialogs and quests, save games, preloading and networked games
+#+authors: Ben Doty
+#+categories: libregnum guides cinematic cutscene sequence
+#+created: 2026-12-23T09:00:00-05:00
+
+* Cutscenes in a running game
+:PROPERTIES:
+:CUSTOM_ID: cutscenes
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Cutscenes
+#+end_quote
+
+A cutscene starts in the frame you ask for it, in the world the player is standing in, with the player's own character, clothes and car. Traffic, weather, physics and everybody who is not in it carry on. At the end the player has the controls back; nothing was loaded and nothing was copied.
+
+The pieces:
+
+| Piece | What it is |
+|-------+------------|
+| =.rseq= / =LrgSequence= | what moves and which camera shows it: [[file:../modules/animation/sequence.org][Sequences]], authored in the [[file:../editor/sequencer.org][Sequencer]] |
+| =.rcutscene= / =LrgCutscene= | a sequence and how a game plays it: roles, blends, handback, choices: [[file:../modules/cinematic/cutscene.org][reference]] |
+| =LrgCutsceneDirector= | plays cutscenes in an =LrgWorld3D= |
+| =LrgCutsceneComponent= | starts one from a place in a level |
+
+The example [[file:../examples/cutscene-demo.org][cutscene-demo]] has all of it in one small street.
+
+** 1. One more line in the loop
+:PROPERTIES:
+:CUSTOM_ID: cutscenes-loop
+:END:
+Make a director with the world, tell it who the player is, and update it once per frame *before* the world steps, whether a cutscene plays or not:
+
+#+begin_src c
+director = lrg_cutscene_director_new (world);
+lrg_cutscene_director_set_role (director, "player", hero);
+
+/* every frame */
+lrg_cutscene_director_set_view_size (director, width, height);
+lrg_cutscene_director_update (director, delta);
+lrg_world3d_step (world, delta);
+lrg_world3d_renderer_render (renderer, world, NULL, NULL, width, height);
+lrg_cutscene_director_draw (director, width, height);     /* bars, fades, words */
+#+end_src
+
+and to play one:
+
+#+begin_src c
+lrg_cutscene_director_play_name (director, "cutscenes/arrival.rcutscene", &error);
+#+end_src
+
+An =.rseq= alone works as well; every setting then has its default, which is to cut in, cut out and leave the actors where the sequence left them.
+
+** 2. The camera
+:PROPERTIES:
+:CUSTOM_ID: cutscenes-camera
+:END:
+While a cutscene plays the director makes its own camera the world's active one. A game that draws through the active camera, as above, shows the cutscene without knowing about it, blends included. A game with a renderer of its own asks for the shot after the world stepped:
+
+#+begin_src c
+LrgCameraShot shot;
+
+if (lrg_cutscene_director_get_shot (director, &shot))
+	draw_my_world (&shot.view);       /* and shot.f_number, shot.focus_distance ... */
+if (lrg_cutscene_director_get_cut (director))
+	forget_last_frame ();             /* motion blur, temporal filters */
+#+end_src
+
+=get_shot()= answers with the gameplay camera when nothing plays, so it can be the only camera the drawing code knows. The active camera carries pose, field of view and clip planes; focus, aperture, shutter and exposure are only in the shot.
+
+Where the gameplay camera is, the director finds out by itself if it is the world's active camera. Otherwise give it any =LrgCamera3D= (first person, third person ...) with =lrg_cutscene_director_set_gameplay_camera()=, or a function with =lrg_cutscene_director_set_gameplay_camera_func()=. It is read every frame: keep moving the gameplay camera during the cutscene, and the way back ends where it belongs by then.
+
+- =blend-in=, =blend-out=: seconds from the gameplay camera into the first shot and back. 0 cuts.
+- Two camera cut sections that overlap blend into each other, as they do on film. =camera-blends= off cuts at the start of the later one.
+- [[file:../modules/cinematic/index.org::#cinematic-rigs][Camera rigs]], handheld noise, focus pulls and [[file:../modules/cinematic/index.org::#cinematic-physical-camera][lenses]] work as in a film. A rig whose target is a part of the sequence follows whoever plays it.
+- A camera the sequence names but the level does not have is made for the performance, with the components its property tracks name.
+
+** 3. Who plays, and where
+:PROPERTIES:
+:CUSTOM_ID: cutscenes-cast
+:END:
+A sequence names its parts by GUID and display name. When the cutscene starts, each part finds a live entity:
+
+#+begin_src yaml
+type: cutscene
+version: 1
+sequence_path: arrival.rseq
+roles:
+  - {binding: player, is: "role:player", required: true}
+  - {binding: car, is: "role:vehicle"}
+  - {binding: guard, is: "nearest:guard", handback: restore, mark: walk}
+  - {binding: extra, is: none}
+#+end_src
+
+=role:= asks the game (=lrg_cutscene_director_set_role()=; set "vehicle" whenever the player gets into another one), =name:=, =guid:= and =tag:= ask the world, =nearest:TAG= takes the closest one that has no part yet. A part nobody was named for is tried as a role, a GUID, a name and a tag, so a sequence authored in a level plays there unchanged. Clips are looked up in the graph or model of whoever plays the part, so two people may each have their own "wave". For anything else connect to =resolve-binding=. A cutscene whose =required= part has nobody does not start.
+
+To play it anywhere, author the sequence round the origin and give it an anchor: =anchor: "role:player"=, or =lrg_cutscene_director_play_at()= with a position and a heading. Everything at the top of the world moves with it, and so do the points, offsets and arm angles of its camera rigs; children follow their parents as always. A branch that is an =.rseq= stays at the same place, even if the hero it was anchored to has walked on.
+
+** 4. Taking over and giving back
+:PROPERTIES:
+:CUSTOM_ID: cutscenes-handback
+:END:
+From the first frame on an actor belongs to the sequence: its =LrgAiComponent= and =LrgNavAgentComponent= stop, its dynamic body becomes kinematic (it pushes, and is not pushed), its animation is the sequence's. At the end, *however* it ends, each of them is as it was. A component that was off stays off; a setting the game changed meanwhile keeps the game's value.
+
+| Setting | Values |
+|---------+--------|
+| =handback= | =leave=: the actor stays where the sequence left it, and a body goes on at the speed it had there; =restore=: back to where it was taken, with its old speed |
+| =hold= (per role) | =ai=, =navigation=, =physics=, =animation=, =none= |
+| =mark= | how it gets to its first pose: =warp=, =blend= over =mark-time=, =walk= there first, or =hidden=: warp unless the player would see it |
+| =pose-blend-in=, =pose-blend-out= | seconds between the gameplay animation and the cutscene's |
+
+Your own controllers are components? Name their type once: =lrg_cutscene_director_add_controller_type()=. They are not? Listen to =actor-taken= and =actor-released=.
+
+Things go wrong in a living world, and are handled:
+
+- An actor leaves the world: it is made whole at once, and the cutscene goes on without it, or ends if it was =required=.
+- An actor dies: call =lrg_cutscene_director_release_actor()= before starting its ragdoll. To keep that from happening, ask =lrg_cutscene_director_is_protected()= in your damage code; it is true for actors and for =protect-tags=.
+- The level changes: =lrg_cutscene_director_set_world()=, or simply dropping the world, ends the cutscene.
+- Another one starts: a higher =priority= takes over from the picture there is (unless a part it needs has nobody: then nothing is interrupted); the same or a lower one waits in the queue, or is refused with =queue: false=.
+
+=freeze-tags= stops the AI of groups that are not in it; =clear-tag= and =clear-radius= send bystanders away.
+
+** 5. The player's controls, and the screen
+:PROPERTIES:
+:CUSTOM_ID: cutscenes-presentation
+:END:
+#+begin_src c
+lrg_cutscene_director_add_input (director, G_OBJECT (gameplay_map));  /* not the menu map */
+lrg_cutscene_director_add_hud (director, G_OBJECT (health_bar));
+lrg_cutscene_director_set_mixer (director, mixer);
+lrg_cutscene_director_set_accessibility (director, settings);         /* subtitle size ... */
+#+end_src
+
+Inputs are switched off and HUD widgets hidden while it plays. A game that reads the devices itself asks =lrg_cutscene_director_is_input_blocked()= and =lrg_cutscene_director_is_hud_hidden()=. =letterbox=, =fade-in=, =fade-out=, =duck-buses= with =duck-gain=, and =time-scale= (the world's speed; the cutscene stays in real time) are settings of the cutscene. =camera-hears= puts the ears at the cutscene's camera, in worlds with an =LrgAudioListenerComponent=.
+
+Everything else is an *event* on an event track, so it is authored in the sequencer next to the pictures:
+
+| Event | Payload | |
+|-------+---------+-|
+| =cutscene.subtitle= | =2.5\vert{}Driver\vert{}taxi.line1= | seconds, speaker and a [[file:../modules/i18n/index.org][localization]] key or the words; the first two may be left out |
+| =cutscene.fade= | =out 0.5 #000000=, =in 0.5= | |
+| =cutscene.letterbox= | =2.39=, =0= | |
+| =cutscene.hud= | =show=, =hide= | |
+| =cutscene.time-scale= | =0.3= | |
+| =cutscene.control= | =camera=, =move=, =both=, =none=, and seconds | the player may look round or walk |
+| =cutscene.choice= | the id of a choice | |
+
+All other events are yours. They arrive once and in order, also when the player skips:
+
+#+begin_src c
+g_signal_connect (director, "event::give-key", G_CALLBACK (on_give_key), game);
+#+end_src
+
+=lrg_cutscene_director_draw()= draws bars, fades, subtitles and choices with the default font. For a look of your own use the getters: =get_bars()=, =get_fade()=, =get_subtitle()=, =get_choice()=, =get_option()=.
+
+For lips, =lip-sync= is emitted every frame while an audio track's sound comes from an entity, with the time in the sound. Feed it into the clip an [[file:../modules/animation/lip-sync.org][LrgLipSync]] made, or into your face rig.
+
+** 6. Skip, choose, take part
+:PROPERTIES:
+:CUSTOM_ID: cutscenes-interaction
+:END:
+=lrg_cutscene_director_skip()= jumps to the end state: every actor where it would have ended, every event of the game emitted. It stops at a choice that waits, because only the player can make it. =skip-fade= hides the jump behind black, =skip-after= and =skippable= say when it may happen.
+
+#+begin_src yaml
+choices:
+  - id: ride
+    prompt: Get in?
+    seconds: 6
+    default: 1
+    options:
+      - {text: "Sure.", action: confirm}
+      - {text: "I'd rather walk.", action: cancel, target: arrival-leave.rseq}
+#+end_src
+
+The clock waits at the =cutscene.choice= event. Give it presses with =lrg_cutscene_director_handle_action (director, "confirm")=, or an index with =lrg_cutscene_director_choose()=. A =target= is another cutscene or sequence; it follows without a gap, and actors who are in both stay in their parts. With =hold: false= the sequence plays on while the player may react: a quick-time event.
+
+** 7. What starts it
+:PROPERTIES:
+:CUSTOM_ID: cutscenes-start
+:END:
+- *Code or scripts*: =lrg_cutscene_director_play()= and friends. Any introspected language can call them; a visual script uses a Call node on =Libregnum.CutsceneComponent.play=. =lrg_cutscene_director_get_for_world()= finds the director.
+- *A place in the level*: a node with a =trigger= and a =cutscene= component.
+
+#+begin_src yaml
+components:
+  - type: trigger
+    props: {shape: sphere, radius: 3.0, filter-tag: hero}
+  - type: cutscene
+    props: {cutscene-path: cutscenes/arrival.rcutscene, once: true}
+#+end_src
+
+- *A dialog*: =lrg_cutscene_director_watch_dialog()=, then the metadata =cutscene= on a node. With =cutscene-then: advance= the dialog goes on when the cutscene ends.
+- *A quest*: =lrg_cutscene_director_watch_quests()=, then register cutscenes as =quest:ID:started=, =quest:ID:completed=, =quest:ID:failed= or =quest:ID:OBJECTIVE=.
+- *The editor*: press Play, then Play in the [[file:../editor/sequencer.org::#sequencer-live][Sequencer]].
+
+** 8. Loading, saving, sending
+:PROPERTIES:
+:CUSTOM_ID: cutscenes-systems
+:END:
+A cut to a place that is not loaded hitches. =preload-hint= tells you where the camera will be, =preload-lead= seconds (2) before each cut; =lrg_cutscene_director_prepare()= emits all of them at once and loads the sub-sequences, for a cutscene that will come soon. Give the position to whatever streams your world. A world in [[file:../modules/level/streaming.org][streaming cells]] needs no handler; ask the director instead of the stream, every frame, cutscene or not:
+
+#+begin_src c
+g_auto(GStrv) load = NULL, unload = NULL;
+
+lrg_cutscene_director_update_stream (director, stream, 20.0f, &load, &unload);
+/* lrg_level_stream_load_async() for the first, drop the others */
+#+end_src
+
+It wants the cells at the gameplay camera, at the cutscene's camera and at the shots of the next =preload-lead= seconds, so the way back is loaded, too.
+
+To save during a cutscene, put the calls round your own saving:
+
+#+begin_src c
+lrg_cutscene_director_begin_save (director);   /* actors are the game's again */
+save_world (game);
+lrg_saveable_save (LRG_SAVEABLE (director), context, &error);
+lrg_cutscene_director_end_save (director);
+#+end_src
+
+Loading the director's part starts the cutscene where it was, provided its name is registered or is a path that still exists. Leave the director out, and the game continues as if it had been stopped.
+
+For other machines =lrg_cutscene_director_get_sync()= gives the same state as a =GVariant=: name, time, place, open choice and who plays (so that "nearest" is the same guard everywhere). Send it however your game sends things, and hand it to =lrg_cutscene_director_apply_sync()= with its age. It starts the cutscene or puts the clock right, and never runs ahead of a question that is still open there; the library sends nothing by itself. Both sides must have registered the cutscene (=lrg_cutscene_director_register()=): a name that arrives is never opened as a file. The =.rseq= branches of a registered cutscene are known by the word of their option.
+
+** 9. The same as the film
+:PROPERTIES:
+:CUSTOM_ID: cutscenes-film
+:END:
+The director and [[file:../modules/cinematic/index.org][LrgCinematicRenderer]] evaluate a sequence in the same order, so the same =.rseq= in the same world gives the same cameras, lenses and actors at the same times, and any frame rate gives the same pose at the same time. What differs is what the game does besides: blends from the gameplay camera, marks, other bodies in the way.
+
+** What it does not do
+:PROPERTIES:
+:CUSTOM_ID: cutscenes-limits
+:END:
+- A dolly rig whose track is an entity of the level is not moved by an anchor; the track belongs to the level.
+- Preload hints and =update_stream()= load nothing themselves; they tell the game what to load, and it needs a lead long enough for its disk.
+- Depth of field, motion blur and exposure need a renderer that reads the shot.
+- With =time-scale= physics bodies slow down; sounds do not.
+- An =LrgCharacterController= is the game's to stop: ask =is_input_blocked()= or use =actor-taken=.

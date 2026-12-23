@@ -166,6 +166,7 @@ EXAMPLES += destruction-replication
 EXAMPLES += destruction-fire
 EXAMPLES += destruction-ai
 EXAMPLES += cinematic-render
+EXAMPLES += cutscene-demo
 
 # Editor standalone (only built when BUILD_EDITOR_UI=1)
 ifeq ($(BUILD_EDITOR_UI),1)
@@ -287,6 +288,10 @@ $(EXAMPLES_BUILDDIR)/level-3d-runtime$(EXE_EXT): level-3d-runtime.c | $(EXAMPLES
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/cinematic-render$(EXE_EXT): cinematic-render.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/cutscene-demo$(EXE_EXT): cutscene-demo.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

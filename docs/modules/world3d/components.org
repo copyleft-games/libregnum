@@ -692,6 +692,7 @@ An animated glTF model. The component holds an #LrgModelAnimator (created from =
 | =lrg_skinned_model_component_set_asset_manager()= | the loader |
 | =lrg_skinned_model_component_get_animator()= / =lrg_skinned_model_component_set_animator()= | the animator |
 | =lrg_skinned_model_component_get_clip()= / =lrg_skinned_model_component_set_clip()= | requested clip |
+| =lrg_skinned_model_component_set_state (self, state)= | shows an exact clip, time and crossfade |
 | =lrg_skinned_model_component_play()= | switch clip and loop now; FALSE when not found |
 | =lrg_skinned_model_component_get_state()= | the #LrgModelAnimState (transfer none) |
 | =lrg_skinned_model_component_get_current_clip_name()= | the clip actually playing |
@@ -766,6 +767,7 @@ Runs an [[file:../animation/anim-graph.org][LrgAnimGraph]] (.ranim) on the entit
 | =lrg_animator_component3d_set_raycast_func (self, func, data, destroy)= | the ground probe of foot goals |
 | =lrg_animator_component3d_evaluate (self, dt)= | one step by hand (editor preview, tests) |
 | =lrg_animator_component3d_get_palette (self, &n)= | the last palette |
+| =lrg_animator_component3d_refresh_palette()= | shows the pose the skeleton has, without the graph |
 
 *Signals:* =event (layer_name, state_name, LrgAnimationEvent *event)=, detailed by the event name, and =state-changed (layer_name, state_name)=.
 

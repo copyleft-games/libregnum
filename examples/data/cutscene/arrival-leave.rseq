@@ -1,0 +1,50 @@
+# arrival-leave.rseq - the taxi drives off without anybody
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: sequence
+version: 1
+name: arrival-leave
+length: 3
+fps: 30
+bindings:
+  - {guid: hero, name: player}
+  - {guid: car, name: vehicle}
+  - {guid: cam-leave, name: Leave}
+tracks:
+  - kind: camera-cut
+    name: Cuts
+    sections:
+      - {start: 0, camera: cam-leave}
+  - kind: transform
+    name: Off it goes
+    binding: car
+    channels:
+      location.x:
+        - {time: 0, value: -1.2, tangent: user, in_tangent: 0, out_tangent: 0}
+        - {time: 3, value: 14, tangent: user, in_tangent: 9, out_tangent: 9}
+  - kind: transform
+    name: The hero looks on
+    binding: hero
+    channels:
+      rotation.y:
+        - {time: 0.3, value: 3.1416}
+        - {time: 2, value: 1.9}
+  - kind: transform
+    name: Leave
+    binding: cam-leave
+    channels:
+      location.x:
+        - {time: 0, value: -5}
+      location.y:
+        - {time: 0, value: 1.7}
+      location.z:
+        - {time: 0, value: 5.4}
+      rotation.y:
+        - {time: 0, value: -0.95}
+        - {time: 3, value: -1.2}
+  - kind: event
+    name: Cues
+    events:
+      - {time: 0.3, name: cutscene.subtitle, payload: "2|Driver|Suit yourself."}
+      - {time: 1, name: refused}

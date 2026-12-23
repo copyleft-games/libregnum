@@ -168,6 +168,21 @@ LRG_AVAILABLE_IN_ALL
 const LrgModelAnimState * lrg_skinned_model_component_get_state (LrgSkinnedModelComponent *self);
 
 /**
+ * lrg_skinned_model_component_set_state:
+ * @self: an #LrgSkinnedModelComponent
+ * @state: the playback state to take
+ *
+ * Shows an exact moment (clip, time and crossfade) without changing the
+ * component's settings.  With #LrgSkinnedModelComponent:playing it goes on
+ * from there.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_skinned_model_component_set_state (LrgSkinnedModelComponent *self,
+                                            const LrgModelAnimState  *state);
+
+/**
  * lrg_skinned_model_component_get_current_clip_name:
  * @self: an #LrgSkinnedModelComponent
  *

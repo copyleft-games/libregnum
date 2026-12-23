@@ -18,6 +18,7 @@
 #include "lrg-entity3d.h"
 #include "lrg-octree.h"
 #include "lrg-world3d-physics-private.h"
+#include "lrg-world3d-camera-private.h"
 #include "../core/lrg-math3d.h"
 #include "../ecs/lrg-component.h"
 #include "../graphics/lrg-camera.h"
@@ -783,6 +784,7 @@ struct _LrgWorld3D
 	gdouble      time;
 	gdouble      fixed_time;
 	gboolean     paused;
+	gfloat       time_scale;
 	gboolean     frustum_culling;
 
 	/* Registries */
@@ -842,6 +844,7 @@ enum
 	PROP_AUDIO_LISTENER,
 	PROP_PHYSICS,
 	PROP_PHYSICS_INTERPOLATION,
+	PROP_TIME_SCALE,
 	N_PROPS
 };
 
@@ -851,6 +854,7 @@ enum
 {
 	SIGNAL_ENTITY_ADDED,
 	SIGNAL_ENTITY_REMOVED,
+	SIGNAL_LATE_UPDATED,
 	N_SIGNALS
 };
 
@@ -1137,6 +1141,9 @@ lrg_world3d_get_property (GObject    *object,
 	case PROP_PHYSICS_INTERPOLATION:
 		g_value_set_boolean (value, self->physics_interpolation);
 		break;
+	case PROP_TIME_SCALE:
+		g_value_set_float (value, self->time_scale);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1177,6 +1184,9 @@ lrg_world3d_set_property (GObject      *object,
 		break;
 	case PROP_PHYSICS_INTERPOLATION:
 		lrg_world3d_set_physics_interpolation (self, g_value_get_boolean (value));
+		break;
+	case PROP_TIME_SCALE:
+		lrg_world3d_set_time_scale (self, g_value_get_float (value));
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1293,6 +1303,18 @@ lrg_world3d_class_init (LrgWorld3DClass *klass)
 		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS |
 		                      G_PARAM_EXPLICIT_NOTIFY);
 
+	/**
+	 * LrgWorld3D:time-scale:
+	 *
+	 * How fast time passes in lrg_world3d_step(): 1 as given, 0.25 slow
+	 * motion, 0 not at all.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_TIME_SCALE] =
+		g_param_spec_float ("time-scale", "Time scale", "Speed of lrg_world3d_step()", 0.0f, 100.0f, 1.0f,
+		                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**
@@ -1318,6 +1340,20 @@ lrg_world3d_class_init (LrgWorld3DClass *klass)
 	signals[SIGNAL_ENTITY_REMOVED] =
 		g_signal_new ("entity-removed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
 		              0, NULL, NULL, NULL, G_TYPE_NONE, 1, LRG_TYPE_ENTITY3D);
+
+	/**
+	 * LrgWorld3D::late-updated:
+	 * @self: the world
+	 * @delta: the seconds the late update ran with
+	 *
+	 * Emitted at the end of lrg_world3d_late_update(), when everything of
+	 * this frame is where it will be drawn.
+	 *
+	 * Since: 0.34
+	 */
+	signals[SIGNAL_LATE_UPDATED] =
+		g_signal_new ("late-updated", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST,
+		              0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_FLOAT);
 }
 
 static void
@@ -1334,6 +1370,7 @@ lrg_world3d_init (LrgWorld3D *self)
 
 	self->fixed_step = 1.0f / 60.0f;
 	self->max_substeps = 8;
+	self->time_scale = 1.0f;
 	self->frustum_culling = TRUE;
 	self->physics_clients = g_ptr_array_new_with_free_func (g_free);
 	self->body_entities = g_hash_table_new (g_direct_hash, g_direct_equal);
@@ -2211,6 +2248,7 @@ lrg_world3d_late_update (LrgWorld3D *self,
 	g_object_ref (self);
 	run_phase (self->root, PHASE_LATE, delta);
 	flush_transforms (self);
+	g_signal_emit (self, signals[SIGNAL_LATE_UPDATED], 0, delta);
 	g_object_unref (self);
 }
 
@@ -2222,6 +2260,8 @@ lrg_world3d_step (LrgWorld3D *self,
 
 	if (self->paused)
 		return;
+	if (self->time_scale != 1.0f)
+		delta *= self->time_scale;
 
 	lrg_world3d_fixed_update (self, delta);
 	lrg_world3d_update (self, delta);
@@ -2295,6 +2335,28 @@ lrg_world3d_get_paused (LrgWorld3D *self)
 {
 	g_return_val_if_fail (LRG_IS_WORLD3D (self), FALSE);
 	return self->paused;
+}
+
+gfloat
+lrg_world3d_get_time_scale (LrgWorld3D *self)
+{
+	g_return_val_if_fail (LRG_IS_WORLD3D (self), 1.0f);
+
+	return self->time_scale;
+}
+
+void
+lrg_world3d_set_time_scale (LrgWorld3D *self,
+                            gfloat      scale)
+{
+	g_return_if_fail (LRG_IS_WORLD3D (self));
+	g_return_if_fail (isfinite (scale));
+
+	scale = CLAMP (scale, 0.0f, 100.0f);
+	if (self->time_scale == scale)
+		return;
+	self->time_scale = scale;
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_TIME_SCALE]);
 }
 
 void
@@ -2824,15 +2886,26 @@ lrg_world3d_set_active_camera (LrgWorld3D *self,
 }
 
 LrgCamera *
+_lrg_world3d_get_forced_camera (LrgWorld3D *self)
+{
+	return self->active_camera;
+}
+
+LrgCamera *
 lrg_world3d_get_active_camera (LrgWorld3D *self)
 {
-	CameraEntry *best;
-	guint i;
-
 	g_return_val_if_fail (LRG_IS_WORLD3D (self), NULL);
 
 	if (self->active_camera != NULL)
 		return self->active_camera;
+	return _lrg_world3d_get_priority_camera (self);
+}
+
+LrgCamera *
+_lrg_world3d_get_priority_camera (LrgWorld3D *self)
+{
+	CameraEntry *best;
+	guint i;
 
 	/* Highest priority; earliest registered wins ties (strict >). */
 	best = NULL;

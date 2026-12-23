@@ -61,6 +61,7 @@
 #include "../world3d/components/lrg-sequence-component.h"
 #include "../cinematic/lrg-physical-camera.h"
 #include "../cinematic/lrg-camera-rigs.h"
+#include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/components/lrg-collider-component3d.h"
 #include "../world3d/components/lrg-joint-component.h"
@@ -543,6 +544,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "focus-rig",                 lrg_focus_rig_get_type },
     { "dolly-zoom-rig",            lrg_dolly_zoom_rig_get_type },
     { "handheld-rig",              lrg_handheld_rig_get_type },
+    { "cutscene",                  lrg_cutscene_component_get_type },
     /* physics components (0.9.0 M5): "3d" because the 2D names are taken */
     { "rigid-body3d",              lrg_rigid_body_component_get_type },
     { "collider3d",                lrg_collider_component3d_get_type },

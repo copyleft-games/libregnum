@@ -933,6 +933,18 @@ lrg_skinned_model_component_get_state (LrgSkinnedModelComponent *self)
 	return &self->state;
 }
 
+void
+lrg_skinned_model_component_set_state (LrgSkinnedModelComponent *self,
+                                       const LrgModelAnimState  *state)
+{
+	g_return_if_fail (LRG_IS_SKINNED_MODEL_COMPONENT (self));
+	g_return_if_fail (state != NULL);
+
+	ensure_animator (self);
+	self->state = *state;
+	self->clip_dirty = FALSE;
+}
+
 const gchar *
 lrg_skinned_model_component_get_current_clip_name (LrgSkinnedModelComponent *self)
 {

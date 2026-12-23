@@ -139,19 +139,36 @@ lrg_level_stream_update (LrgLevelStream  *self,
                          GStrv           *load,
                          GStrv           *unload)
 {
+	const gfloat point[3] = { x, y, z };
+
+	return lrg_level_stream_update_points (self, point, 3, margin, load, unload);
+}
+
+gboolean
+lrg_level_stream_update_points (LrgLevelStream  *self,
+                                const gfloat    *points,
+                                guint            n_floats,
+                                gfloat           margin,
+                                GStrv           *load,
+                                GStrv           *unload)
+{
 	GPtrArray *loads;
 	GPtrArray *unloads;
-	guint      i;
+	guint      i, j;
 
 	g_return_val_if_fail (LRG_IS_LEVEL_STREAM (self), FALSE);
+	g_return_val_if_fail (points != NULL || n_floats == 0, FALSE);
+	g_return_val_if_fail (n_floats % 3 == 0, FALSE);
 
 	loads = g_ptr_array_new_with_free_func (g_free);
 	unloads = g_ptr_array_new_with_free_func (g_free);
 	for (i = 0; i < self->cells->len; i++)
 	{
 		Cell    *cell = g_ptr_array_index (self->cells, i);
-		gboolean want = contains (cell, x, y, z, margin);
+		gboolean want = FALSE;
 
+		for (j = 0; j < n_floats && !want; j += 3)
+			want = contains (cell, points[j], points[j + 1], points[j + 2], margin);
 		if (want && !cell->loaded)
 		{
 			cell->loaded = TRUE;

@@ -569,7 +569,7 @@ static const ToolSpec tools[] = {
 	  "Bind a level node (GUID or name path) to the sequence, optionally under a name and onto a track. Returns {guid, name}.",
 	  "\"path\":{\"type\":\"string\",\"description\":\"The .rseq, absolute or relative to the project; omit for the sequence open in the sequencer\"},\"node\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"track\":{\"type\":\"integer\"}", "[\"node\"]" },
 	{ "sequence_play", "sequence.play", TOOL_PASS, FALSE, FALSE,
-	  "Preview playback: playing (false pauses), stop (stop and rewind), mode once / loop / ping-pong. Returns {time, playing, mode}.",
+	  "Preview playback: playing (false pauses), stop (stop and rewind), mode once / loop / ping-pong. While play mode runs a 3D level it plays live, as a cutscene in the running game. Returns {time, playing, live, mode}.",
 	  "\"path\":{\"type\":\"string\",\"description\":\"The .rseq, absolute or relative to the project; omit for the sequence open in the sequencer\"},\"playing\":{\"type\":\"boolean\"},\"stop\":{\"type\":\"boolean\"},\"mode\":{\"type\":\"string\"}", NULL },
 	{ "sequence_scrub", "sequence.scrub", TOOL_PASS, FALSE, FALSE,
 	  "Scrub the preview to time (seconds) or frame. Returns {time, frame, events [{name, payload, time}]} (the events crossed).",

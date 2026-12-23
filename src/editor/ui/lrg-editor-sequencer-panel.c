@@ -166,6 +166,7 @@ struct _LrgEditorSequencerPanel
 	LrgSequencePlayer    *player;
 	LrgSequencePlayMode   mode;
 	gboolean              playing;
+	guint                 live;           /* performance in the running game, 0: none */
 	gboolean              previewing;   /* nodes are posed */
 	gboolean              snap;
 	gboolean              pilot;
@@ -1041,6 +1042,111 @@ on_player_finished (LrgSequencePlayer *player,
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_PLAYING]);
 }
 
+/* ==========================================================================
+ * Live: in the game that runs in the editor
+ * ========================================================================== */
+
+/* Plays cutscenes of the running play mode, or NULL. */
+static LrgCutsceneDirector *
+live_director (LrgEditorSequencerPanel *self)
+{
+	if (self->app == NULL || !editor_play_is_playing (self->app))
+		return NULL;
+	return lrg_editor_play_session_get_cutscene_director (self->app->play);
+}
+
+static void
+on_live_event (LrgCutsceneDirector *director,
+               const gchar         *name,
+               const gchar         *payload,
+               gfloat               time,
+               gpointer             user_data)
+{
+	(void) director;
+	on_player_event (NULL, NULL, name, payload, time, FALSE, user_data);
+}
+
+static void
+on_live_finished (LrgCutsceneDirector *director,
+                  LrgCutscene         *cutscene,
+                  guint                id,
+                  LrgCutsceneEnd       reason,
+                  gpointer             user_data)
+{
+	LrgEditorSequencerPanel *self = LRG_EDITOR_SEQUENCER_PANEL (user_data);
+
+	(void) cutscene;
+	(void) reason;
+	if (id != self->live)
+		return;
+	g_signal_handlers_disconnect_by_data (director, self);
+	self->live = 0;
+	self->playing = FALSE;
+	lrg_sequence_player_set_time (self->player, 0.0f);
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_PLAYING]);
+}
+
+/* Play and pause while the game runs: the sequence as it is edited now is
+ * a cutscene in it. */
+static void
+set_playing_live (LrgEditorSequencerPanel *self,
+                  gboolean                 playing)
+{
+	LrgCutsceneDirector    *director = live_director (self);
+	g_autoptr(LrgSequence)  copy = NULL;
+	g_autoptr(LrgCutscene)  cutscene = NULL;
+
+	if (director == NULL)
+	{
+		if (playing)
+			editor_app_notify (self->app, EDITOR_NOTIFY_ERROR, "Cutscenes play in 3D levels only");
+		return;
+	}
+	if (self->live != 0)
+	{
+		lrg_cutscene_director_set_paused (director, !playing);
+		self->playing = playing;
+		g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_PLAYING]);
+		return;
+	}
+	copy = lrg_sequence_copy (self->seq);
+	lrg_sequence_set_play_mode (copy, self->mode);
+	cutscene = lrg_cutscene_new (copy);
+	/* What is being worked on comes first, and does not wait */
+	g_object_set (cutscene, "name", lrg_sequence_get_name (self->seq), "priority", 1000000, NULL);
+	json_array_unref (self->fired);
+	self->fired = json_array_new ();
+	g_signal_connect (director, "event", G_CALLBACK (on_live_event), self);
+	g_signal_connect (director, "finished", G_CALLBACK (on_live_finished), self);
+	lrg_cutscene_director_stop (director);
+	self->live = lrg_cutscene_director_play (director, cutscene);
+	if (self->live == 0)
+	{
+		g_signal_handlers_disconnect_by_data (director, self);
+		editor_app_notify (self->app, EDITOR_NOTIFY_ERROR, "The sequence cannot play");
+		return;
+	}
+	self->playing = TRUE;
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_PLAYING]);
+}
+
+/* The playhead follows the running game. */
+static void
+follow_live (LrgEditorSequencerPanel *self)
+{
+	LrgCutsceneDirector *director = live_director (self);
+
+	if (director == NULL)
+	{
+		/* the game was stopped under it */
+		self->live = 0;
+		self->playing = FALSE;
+		g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_PLAYING]);
+		return;
+	}
+	lrg_sequence_player_set_time (self->player, (gfloat) lrg_cutscene_director_get_time (director));
+}
+
 void
 lrg_editor_sequencer_panel_scrub (LrgEditorSequencerPanel *self,
                                   gfloat                   time)
@@ -1077,8 +1183,11 @@ lrg_editor_sequencer_panel_set_playing (LrgEditorSequencerPanel *self,
 	playing = !!playing;
 	if (self->playing == playing)
 		return;
-	if (playing && self->app != NULL && editor_play_is_playing (self->app))
+	if (self->app != NULL && editor_play_is_playing (self->app) && (playing || self->live != 0))
+	{
+		set_playing_live (self, playing);
 		return;
+	}
 	self->playing = playing;
 	if (playing)
 	{
@@ -1101,6 +1210,8 @@ lrg_editor_sequencer_panel_stop (LrgEditorSequencerPanel *self)
 	g_return_if_fail (LRG_IS_EDITOR_SEQUENCER_PANEL (self));
 
 	lrg_editor_sequencer_panel_set_playing (self, FALSE);
+	if (self->live != 0 && live_director (self) != NULL)
+		lrg_cutscene_director_stop (live_director (self));
 	lrg_sequence_player_stop (self->player);
 	lrg_sequence_player_set_time (self->player, 0.0f);
 	if (self->previewing && self->app != NULL)
@@ -3451,7 +3562,9 @@ lrg_editor_sequencer_panel_step (LrgWidget *widget,
 	flush_ops (self);
 
 	/* Playback: the player wraps, turns and fires events; we pose */
-	if (self->playing)
+	if (self->live != 0)
+		follow_live (self);
+	else if (self->playing)
 	{
 		if (self->app != NULL && editor_play_is_playing (self->app))
 			lrg_editor_sequencer_panel_set_playing (self, FALSE);
@@ -3592,6 +3705,9 @@ lrg_editor_sequencer_panel_dispose (GObject *object)
 		g_signal_handlers_disconnect_by_data (self->view_state, self);
 	if (self->player != NULL)
 		g_signal_handlers_disconnect_by_data (self->player, self);
+	if (self->live != 0 && live_director (self) != NULL)
+		g_signal_handlers_disconnect_by_data (live_director (self), self);
+	self->live = 0;
 	if (self->track_menu != NULL)
 		lrg_menu_close (self->track_menu);
 	g_clear_object (&self->track_menu);
@@ -4912,6 +5028,7 @@ transport_json (LrgEditorSequencerPanel *self)
 	json_object_set_double_member (o, "time", t);
 	json_object_set_int_member (o, "frame", lrg_sequence_time_to_frame (self->seq, t));
 	json_object_set_boolean_member (o, "playing", self->playing);
+	json_object_set_boolean_member (o, "live", self->live != 0);
 	json_object_set_string_member (o, "mode", mode);
 	if (self->cut_camera != NULL)
 		json_object_set_string_member (o, "camera", self->cut_camera);

@@ -2293,7 +2293,11 @@ lrg_vscript_priv_gi_invoke (const gchar   *function,
 		gi_base_info_unref (arg);
 	}
 	ret_ti = gi_callable_info_get_return_type (callable);
-	ok = gi_callable_info_invoke (callable, NULL, in_args, in_i, NULL, 0, &ret_arg, error);
+	/* (gi_callable_info_invoke() wants the address of the function) */
+	if (GI_IS_FUNCTION_INFO (info))
+		ok = gi_function_info_invoke ((GIFunctionInfo *) info, in_args, in_i, NULL, 0, &ret_arg, error);
+	else
+		ok = FALSE;
 	if (!ok && error != NULL && *error != NULL && (*error)->domain != VS_ERROR_DOMAIN)
 	{
 		GError *gi_err = g_steal_pointer (error);

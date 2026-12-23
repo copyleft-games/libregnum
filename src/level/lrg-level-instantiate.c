@@ -50,6 +50,7 @@
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
+#include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-water-component.h"
 #include "../voxel/lrg-voxel-components.h"
 #include "../lrg-enums.h"
@@ -418,19 +419,21 @@ resolve_asset_ref (LrgAssetManager *manager,
                    const gchar     *ref);
 
 /* Makes the files a component names absolute, so that it can load them
- * wherever the game runs. */
+ * wherever the game runs.  A name that is no file stays as it is: a
+ * cutscene may be a registered one. */
 static void
 resolve_component_files (Instantiate3D *ctx,
                          GObject       *comp)
 {
-	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "file" : LRG_IS_GROOM_COMPONENT (comp) ? "groom" : NULL;
+	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "file" : LRG_IS_GROOM_COMPONENT (comp) ? "groom" :
+	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
 
 	if (property == NULL)
 		return;
 	g_object_get (comp, property, &ref, NULL);
-	path = resolve_asset_ref (ctx->assets, ctx->base_dir, ref);
+	path = ref != NULL ? resolve_asset_ref (ctx->assets, ctx->base_dir, ref) : NULL;
 	if (path != NULL)
 		g_object_set (comp, property, path, NULL);
 }
