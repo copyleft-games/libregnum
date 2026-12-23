@@ -394,7 +394,7 @@ lrg_hdr_canvas_to_image (LrgHdrCanvas       *self,
 	guint              x, y, c;
 
 	g_return_val_if_fail (LRG_IS_HDR_CANVAS (self), NULL);
-	g_return_val_if_fail (op <= LRG_TONEMAP_OPERATOR_ACES, NULL);
+	g_return_val_if_fail (op <= LRG_TONEMAP_OPERATOR_AGX, NULL);
 
 	/* exposure in stops, the convention of LrgTonemap:exposure */
 	if (!isfinite (exposure))

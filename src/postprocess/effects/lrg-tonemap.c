@@ -12,7 +12,10 @@
  *   filmic    h(2x) / h(W), h(x) = (x(Ax+CB)+DE)/(x(Ax+B)+DF) - E/F
  *             A .15 B .50 C .10 D .20 E .02 F .30          (Hable)
  *   aces      x (2.51x + .03) / (x (2.43x + .59) + .14)     (Narkowicz)
- * applied per channel. lrg_tonemap_operator_apply_rgb() holds the curves
+ *   agx       the AgX film curve (Sobotka; the polynomial fit of Wrensch):
+ *             log2 between -12.47 and +4.03 stops, through a matrix that
+ *             lets very bright colours lose their saturation
+ * applied per channel, AgX apart. lrg_tonemap_operator_apply_rgb() holds the curves
  * on the CPU (with the 0..1 clamp); lrg_tonemap_apply_rgb() wraps it in
  * the shader's decode / exposure / encode / mix, and the tests compare
  * the GPU result with it.
@@ -39,6 +42,20 @@ static const gchar tonemap_fs[] =
 	"    const float A = 0.15, B = 0.50, C = 0.10, D = 0.20, E = 0.02, F = 0.30;\n"
 	"    return ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F)) - E / F;\n"
 	"}\n"
+	"vec3 agx(vec3 x)\n"
+	"{\n"
+	"    const mat3 inset = mat3(0.842479062, 0.0423282423, 0.0423756549,\n"
+	"                            0.0784336000, 0.878468636, 0.0784336000,\n"
+	"                            0.0792237451, 0.0791661275, 0.879142974);\n"
+	"    const mat3 outset = mat3(1.19687901, -0.0528968518, -0.0529716355,\n"
+	"                             -0.0980208811, 1.15190313, -0.0980434501,\n"
+	"                             -0.0990297441, -0.0989611768, 1.15107367);\n"
+	"    vec3 v = clamp((log2(max(inset * x, vec3(1e-10))) + 12.47393) / 16.499999, 0.0, 1.0);\n"
+	"    vec3 v2 = v * v;\n"
+	"    vec3 v4 = v2 * v2;\n"
+	"    v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;\n"
+	"    return pow(max(outset * v, vec3(0.0)), vec3(2.2));\n"
+	"}\n"
 	"void main()\n"
 	"{\n"
 	"    vec4 c = texture(texture0, fragTexCoord);\n"
@@ -54,6 +71,8 @@ static const gchar tonemap_fs[] =
 	"        m = hable(x * 2.0) / hable(vec3(w)).x;\n"
 	"    else if (op == 3)\n"
 	"        m = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);\n"
+	"    else if (op == 4)\n"
+	"        m = agx(x);\n"
 	"    else\n"
 	"        m = x;\n"
 	"    m = pow(clamp(m, 0.0, 1.0), vec3(1.0 / 2.2));\n"
@@ -105,6 +124,7 @@ lrg_tonemap_operator_get_type (void)
 			{ LRG_TONEMAP_OPERATOR_REINHARD, "LRG_TONEMAP_OPERATOR_REINHARD", "reinhard" },
 			{ LRG_TONEMAP_OPERATOR_FILMIC, "LRG_TONEMAP_OPERATOR_FILMIC", "filmic" },
 			{ LRG_TONEMAP_OPERATOR_ACES, "LRG_TONEMAP_OPERATOR_ACES", "aces" },
+			{ LRG_TONEMAP_OPERATOR_AGX, "LRG_TONEMAP_OPERATOR_AGX", "agx" },
 			{ 0, NULL, NULL }
 		};
 		GType id = g_enum_register_static (g_intern_static_string ("LrgTonemapOperator"), values);
@@ -126,6 +146,37 @@ hable (gfloat x)
 	return ((x * (a * x + c * b) + d * e) / (x * (a * x + b) + d * f)) - e / f;
 }
 
+/* The shader's agx(): the matrices are column by column, as there. */
+static void
+agx (const gfloat *x,
+     gfloat       *out)
+{
+	static const gfloat inset[9] = {
+		0.842479062f, 0.0423282423f, 0.0423756549f,
+		0.0784336000f, 0.878468636f, 0.0784336000f,
+		0.0792237451f, 0.0791661275f, 0.879142974f
+	};
+	static const gfloat outset[9] = {
+		1.19687901f, -0.0528968518f, -0.0529716355f,
+		-0.0980208811f, 1.15190313f, -0.0980434501f,
+		-0.0990297441f, -0.0989611768f, 1.15107367f
+	};
+	gfloat v[3];
+	gint   i;
+
+	for (i = 0; i < 3; i++)
+	{
+		gfloat a = inset[i] * x[0] + inset[3 + i] * x[1] + inset[6 + i] * x[2];
+		gfloat t = CLAMP ((log2f (MAX (a, 1e-10f)) + 12.47393f) / 16.499999f, 0.0f, 1.0f);
+		gfloat t2 = t * t;
+		gfloat t4 = t2 * t2;
+
+		v[i] = 15.5f * t4 * t2 - 40.14f * t4 * t + 31.96f * t4 - 6.868f * t2 * t + 0.4298f * t2 + 0.1191f * t - 0.00232f;
+	}
+	for (i = 0; i < 3; i++)
+		out[i] = powf (MAX (outset[i] * v[0] + outset[3 + i] * v[1] + outset[6 + i] * v[2], 0.0f), 2.2f);
+}
+
 static gfloat
 curve (LrgTonemapOperator op,
        gfloat             x,
@@ -139,6 +190,7 @@ curve (LrgTonemapOperator op,
 		return hable (x * 2.0f) / hable (w);
 	case LRG_TONEMAP_OPERATOR_ACES:
 		return (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f);
+	case LRG_TONEMAP_OPERATOR_AGX:   /* not per channel, see agx() */
 	case LRG_TONEMAP_OPERATOR_NONE:
 	default:
 		return x;
@@ -165,6 +217,8 @@ lrg_tonemap_operator_apply_rgb (LrgTonemapOperator  op,
 	/* copy first: in and out may alias; MAX() also turns NaN into 0 */
 	for (i = 0; i < 3; i++)
 		x[i] = MAX (in[i], 0.0f);
+	if (op == LRG_TONEMAP_OPERATOR_AGX)
+		agx (x, x);
 	for (i = 0; i < 3; i++)
 		out[i] = CLAMP (curve (op, x[i], white_point), 0.0f, 1.0f);
 }
@@ -471,7 +525,7 @@ lrg_tonemap_set_operator (LrgTonemap         *self,
                           LrgTonemapOperator  op)
 {
 	g_return_if_fail (LRG_IS_TONEMAP (self));
-	g_return_if_fail (op <= LRG_TONEMAP_OPERATOR_ACES);
+	g_return_if_fail (op <= LRG_TONEMAP_OPERATOR_AGX);
 
 	if (self->op == op)
 		return;
