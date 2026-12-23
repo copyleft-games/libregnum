@@ -22,7 +22,7 @@
 #include "../shading/lrg-parallel-rows-private.h"
 
 /* goes up when the same settings grow another tree than before */
-#define TREE_VERSION (4)
+#define TREE_VERSION (5)
 
 #define TEXTURE_SIZE (1024)
 
@@ -30,6 +30,9 @@
 #define BARK_WIDTH (0.25f)
 
 #define PI_F ((gfloat) G_PI)
+
+/* the graphics card counts the vertices of a mesh in 16 bits */
+#define MOST_VERTICES (65535)
 
 GType
 lrg_tree_species_get_type (void)
@@ -87,7 +90,7 @@ typedef struct
 
 static const Species species[] = {
 	/* oak */
-	{ 13.0f, 0.95f, 0.20f, 0.030f, 1, 13, 82, 28, 0.30f, 0.30f, 8, 15, 0.86f, 0.10f, 0.082f, 0.60f, 96, 4,
+	{ 13.0f, 0.95f, 0.20f, 0.030f, 1, 13, 82, 28, 0.30f, 0.30f, 8, 15, 0.86f, 0.10f, 0.062f, 0.60f, 168, 4,
 	  { 0.29f, 0.37f, 0.13f }, { 0.36f, 0.31f, 0.26f }, 1.0f, 0.42f, { 0.42f, 0.13f } },
 	/* birch */
 	{ 14.0f, 0.42f, 0.24f, 0.012f, 1, 26, 62, 30, 0.10f, 0.14f, 4, 14, 0.66f, 0.85f, 0.080f, 0.76f, 80, 0,
@@ -99,10 +102,10 @@ static const Species species[] = {
 	{ 19.0f, 0.18f, 0.09f, 0.014f, 1, 44, 32, 16, 0.32f, 0.10f, 3, 11, 0.74f, -0.10f, 0.082f, 0.85f, 84, 0,
 	  { 0.34f, 0.43f, 0.16f }, { 0.46f, 0.43f, 0.37f }, 0.8f, 0.46f, { 0.42f, 0.13f } },
 	/* hawthorn */
-	{ 4.2f, 1.05f, 0.05f, 0.012f, 6, 8, 70, 32, 0.18f, 0.35f, 4, 10, 0.50f, 0.10f, 0.085f, 0.80f, 90, 3,
+	{ 4.2f, 1.05f, 0.05f, 0.012f, 6, 8, 70, 32, 0.18f, 0.35f, 4, 10, 0.50f, 0.10f, 0.070f, 0.80f, 132, 3,
 	  { 0.27f, 0.35f, 0.12f }, { 0.34f, 0.30f, 0.26f }, 0.8f, 0.42f, { 0.45f, 0.15f } },
 	/* hedge */
-	{ 1.75f, 1.75f, 0.0f, 0.012f, 7, 0, 60, 30, 0.10f, 0.30f, 0, 60, 0.38f, 0.0f, 0.095f, 0.78f, 90, 3,
+	{ 1.75f, 1.75f, 0.0f, 0.012f, 7, 0, 60, 30, 0.10f, 0.30f, 0, 60, 0.38f, 0.0f, 0.080f, 0.78f, 126, 3,
 	  { 0.24f, 0.33f, 0.11f }, { 0.32f, 0.28f, 0.24f }, 0.8f, 0.42f, { 0.55f, 0.22f } }
 };
 
@@ -770,12 +773,14 @@ mesh_of (LrgTree        *self,
          const Skeleton *k,
          guint           detail)
 {
-	const gfloat        keep = detail == 0 ? 1.0f : k->s.keep[detail - 1];
+	gfloat              keep = detail == 0 ? 1.0f : k->s.keep[detail - 1];
+	const gboolean      crossed = detail < 2 && k->kind != LRG_TREE_SPECIES_SPRUCE;
 	static const guint  sides[LRG_TREE_N_DETAILS][3] = { { 10, 6, 3 }, { 6, 3, 0 }, { 4, 0, 0 } };
 	static const guint  strides[LRG_TREE_N_DETAILS] = { 1, 2, 5 };
+	const gfloat        larger = larger_of (keep);
 	LrgMeshData        *mesh = lrg_mesh_data_new ();
 	Pile                pile;
-	guint               i, n, split;
+	guint               i, n, split, n_twigs = 0, most;
 
 	pile.p = g_array_new (FALSE, FALSE, 4);
 	pile.n = g_array_new (FALSE, FALSE, 4);
@@ -793,12 +798,20 @@ mesh_of (LrgTree        *self,
 			put_tube (&pile, k, b, sides[detail][b->level], strides[detail]);
 	}
 	split = pile.index->len;
+	/* a tree with more foliage than fits gets fewer twigs, all over */
+	most = (MOST_VERTICES - MIN (pile.p->len / 3, MOST_VERTICES)) / (crossed ? 8 : 4);
 	for (i = 0; i < k->twigs->len; i++)
+		n_twigs += groom_rnd (g_array_index (k->twigs, Twig, i).key, 43) < keep;
+	if (n_twigs > most)
+		keep *= 0.97f * (gfloat) most / (gfloat) n_twigs;
+	for (i = 0, n = 0; i < k->twigs->len && n < most; i++)
 	{
 		const Twig *twig = &g_array_index (k->twigs, Twig, i);
 
-		if (groom_rnd (twig->key, 43) < keep)
-			put_twig (&pile, k, twig, larger_of (keep), detail < 2 && k->kind != LRG_TREE_SPECIES_SPRUCE, self->color_random);
+		if (groom_rnd (twig->key, 43) >= keep)
+			continue;
+		put_twig (&pile, k, twig, larger, crossed, self->color_random);
+		n++;
 	}
 	n = pile.p->len / 3;
 	(void) lrg_mesh_data_set_positions (mesh, (const gfloat *) (gpointer) pile.p->data, (gsize) n * 3);
@@ -1096,10 +1109,11 @@ bark_height (const Picture *pic,
 
 		return 1.0f - groom_smooth (0.16f, 0.42f, line) + 0.1f * lrg_noise_simplex3 (x * 6.0f, cosf (a) * 9.0f, sinf (a) * 9.0f, seed + 1U);
 	}
-	/* long ridges that part and meet */
+	/* long ridges that part and meet, much longer than wide, and finer ones
+	 * on them */
 	h = lrg_noise_fbm3 (x * 1.0f, cosf (a) * 1.1f, sinf (a) * 1.1f, 3, 2.0f, 0.5f, 0.0f, seed);
-	h = fabsf (lrg_noise_simplex3 (x * 3.2f + h * 1.6f, cosf (a) * 1.0f, sinf (a) * 1.0f, seed + 2U));
-	h = groom_smooth (0.02f, 0.55f, h);
+	h = groom_smooth (0.0f, 0.42f, fabsf (lrg_noise_simplex3 (x * 6.4f + h * 1.1f, cosf (a) * 0.72f, sinf (a) * 0.72f, seed + 2U))) *
+	    (0.62f + 0.38f * groom_smooth (0.0f, 0.4f, fabsf (lrg_noise_simplex3 (x * 13.0f, cosf (a) * 2.4f, sinf (a) * 2.4f, seed + 5U))));
 	return CLAMP (h * 0.8f + 0.25f * lrg_noise_fbm3 (x * 9.0f, cosf (a) * 7.0f, sinf (a) * 7.0f, 3, 2.0f, 0.55f, 0.0f, seed + 3U), 0.0f, 1.0f);
 }
 
@@ -1265,7 +1279,7 @@ _lrg_tree_model_from_bytes (TreeModel *model,
 			part = g_bytes_new_from_bytes (bytes, at, (gsize) length);
 			at += (gsize) length;
 			model->mesh[v][d] = _lrg_mesh_data_decode (part, NULL, &lists, NULL);
-			if (model->mesh[v][d] == NULL || lrg_mesh_data_get_n_submeshes (model->mesh[v][d]) != 2 ||
+			if (model->mesh[v][d] == NULL || lrg_mesh_data_get_n_vertices (model->mesh[v][d]) > MOST_VERTICES || lrg_mesh_data_get_n_submeshes (model->mesh[v][d]) != 2 ||
 			    lrg_mesh_data_get_uv2 (model->mesh[v][d], NULL) == NULL || lrg_mesh_data_get_colors (model->mesh[v][d], NULL) == NULL ||
 			    lrg_mesh_data_get_normals (model->mesh[v][d], NULL) == NULL || lrg_mesh_data_get_uvs (model->mesh[v][d], NULL) == NULL)
 				return FALSE;

@@ -190,6 +190,30 @@ test_tree_settings (void)
 	g_assert_nonnull (error);
 }
 
+/* The graphics card counts vertices in 16 bits: the most foliage there is
+ * thins out instead of breaking. */
+static void
+test_tree_full (void)
+{
+	static const gchar *const kinds[] = { "hawthorn", "oak", "spruce" };
+	guint i, d;
+
+	for (i = 0; i < G_N_ELEMENTS (kinds); i++)
+	{
+		g_autofree gchar  *text = g_strdup_printf ("species: %s\nfoliage: 4\n", kinds[i]);
+		g_autoptr(LrgTree) tree = lrg_tree_new_from_data (text, -1, NULL);
+
+		for (d = 0; d < LRG_TREE_N_DETAILS; d++)
+		{
+			g_autoptr(LrgMeshData) mesh = lrg_tree_build (tree, 0, d);
+
+			g_assert_cmpuint (lrg_mesh_data_get_n_vertices (mesh), <=, 65535);
+			if (d == 0)
+				g_assert_cmpuint (lrg_mesh_data_get_n_vertices (mesh), >, 15000);
+		}
+	}
+}
+
 static void
 test_tree_picture (void)
 {
@@ -287,6 +311,9 @@ test_mistakes (void)
 		{ "type: landscape\nplants:\n  - {name: nothing}\n", "either a tree or a mesh" },
 		{ "type: landscape\ncells: 100000\n", "cells" },
 		{ "type: landscape\nmountains: 3\n", "mountains" },
+		/* what would take the memory of the machine */
+		{ "type: landscape\ncells: 4096\ncell-size: 32\nfield-size: 3\n", "field-size" },
+		{ "type: landscape\nlines:\n  - {kind: road, points: \"-900000 0, 900000 0, -900000 9\"}\n", "too far apart" },
 	};
 	guint i;
 
@@ -492,6 +519,152 @@ difference (const Image *a,
 	return sum / n;
 }
 
+/* A plant that finds no place is no reason to make the land again. */
+static void
+test_nowhere (Fixture       *f,
+              gconstpointer  data)
+{
+	LrgAssetCache        *cache = lrg_asset_cache_get_default ();
+	LrgLandscapeComponent *land = NULL;
+	guint                  misses = 0, i;
+
+	put_file (f->dir, "small.landscape.yaml",
+	          "type: landscape\nseed: 77\ncells: 256\ncell-size: 2\nwoods: 0\nfield-size: 0\n"
+	          "plants:\n  - {name: oak, tree: oak.tree.yaml, place: woods}\n");
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgWorld3D) world = load (f, &land);
+
+		g_assert_cmpuint (lrg_landscape_component_get_n_plants (land), ==, 0);
+		if (i == 0)
+			misses = lrg_asset_cache_get_misses (cache);
+	}
+	g_assert_cmpuint (lrg_asset_cache_get_misses (cache), ==, misses);
+}
+
+/* More individuals than there is room for pictures of. */
+static void
+test_many (Fixture       *f,
+           gconstpointer  data)
+{
+	const gfloat                  eye[3] = { 60.0f, 5.0f, 0.0f }, target[3] = { 110.0f, 2.0f, 0.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(GrlRenderTexture)   a = NULL;
+	g_autoptr(GString)            text = g_string_new ("type: landscape\nseed: 3\ncells: 256\ncell-size: 2\nwoods: 0\nfield-size: 0\nplants:\n");
+	Image                         image;
+	GLogLevelFlags                fatal;
+	guint                         near_plants = 0, i;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	for (i = 0; i < 10; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("many%u.tree.yaml", i);
+		g_autofree gchar *tree = g_strdup_printf ("species: birch\nseed: %u\nvariants: 4\nfoliage: 0.1\n", i + 20);
+
+		put_file (f->dir, name, tree);
+		g_string_append_printf (text, "  - {tree: %s, points: \"%u -6, %u 6, %u 9, %u -9\"}\n", name, i * 3, i * 3, i * 3, i * 3);
+	}
+	put_file (f->dir, "small.landscape.yaml", text->str);
+	/* it warns about them */
+	fatal = g_log_set_always_fatal (G_LOG_FATAL_MASK);
+	world = load (f, &land);
+	g_log_set_always_fatal (fatal);
+	renderer = lrg_world3d_renderer_new ();
+	a = draw (renderer, world, eye, target, &image);
+	lrg_landscape_component_get_drawn (land, &near_plants, NULL, NULL);
+	/* the first eight are drawn, the others left out */
+	g_assert_cmpuint (near_plants, >, 20);
+	g_assert_cmpuint (near_plants, <=, 32);
+	UnloadImage (image);
+	lrg_world3d_renderer_release (renderer);
+}
+
+/* The occlusion of an eye that looks up a little, and a lamp. */
+static void
+test_light (Fixture       *f,
+            gconstpointer  data)
+{
+	/* down the road, the horizon low in the picture */
+	const gfloat                  eye[3] = { 78.0f, 3.6f, 0.5f }, target[3] = { 110.0f, 9.0f, 0.5f };
+	const gfloat                  down[3] = { 110.0f, 2.0f, 0.5f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(LrgRenderQuality)   with = NULL, without = NULL;
+	g_autoptr(GrlRenderTexture)   a = NULL, b = NULL, c = NULL, d = NULL;
+	g_autoptr(LrgEntity3D)        lamp = lrg_entity3d_new_with_name ("Lamp");
+	g_autoptr(LrgLightComponent)  light = lrg_light_component_new ();
+	Image                         plain, occluded, dark, lit;
+	gdouble                       x[3], y[3];
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	world = load (f, &land);
+	g_object_set (land, "grass-density", 0.0, NULL);
+	renderer = lrg_world3d_renderer_new ();
+	without = lrg_render_quality_new_from_data ("{level: high, auto_exposure: false, tone_map: none, bloom: 0, ambient_occlusion: off}", -1, NULL);
+	with = lrg_render_quality_new_from_data ("{level: high, auto_exposure: false, tone_map: none, bloom: 0, ambient_occlusion: ground-truth}", -1, NULL);
+	/* by the light of the sky alone, which is what occlusion takes away */
+	lrg_component_set_enabled (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Sun"), LRG_TYPE_LIGHT_COMPONENT), FALSE);
+	lrg_world3d_renderer_set_fallback_sun (renderer, FALSE);
+	lrg_world3d_renderer_set_quality (renderer, without);
+	a = draw (renderer, world, eye, target, &plain);
+	lrg_world3d_renderer_set_quality (renderer, with);
+	b = draw (renderer, world, eye, target, &occluded);
+	mean_of (&plain, 130, 165, 190, 179, x);
+	mean_of (&occluded, 130, 165, 190, 179, y);
+	g_test_message ("open road %.0f, with occlusion %.0f", x[1], y[1]);
+	/* nothing stands on it */
+	g_assert_cmpfloat (y[1], >, 0.85 * x[1]);
+
+	lrg_component_set_enabled (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Sun"), LRG_TYPE_LIGHT_COMPONENT), TRUE);
+
+	/* squares a lamp reaches are drawn with another program */
+	lrg_world3d_renderer_set_quality (renderer, NULL);
+	c = draw (renderer, world, eye, down, &dark);
+	g_object_set (light, "range", 7.0, "intensity", 8.0, NULL);
+	lrg_entity3d_add_component (lamp, LRG_COMPONENT (light));
+	lrg_entity3d_set_position_xyz (lamp, 86.0f, 3.5f, 0.5f);
+	lrg_world3d_add_entity (world, lamp);
+	d = draw (renderer, world, eye, down, &lit);
+	mean_of (&dark, 130, 130, 190, 179, x);
+	mean_of (&lit, 130, 130, 190, 179, y);
+	g_test_message ("road %.0f, with a lamp %.0f", x[1], y[1]);
+	g_assert_cmpfloat (y[1], >, x[1] + 8.0);
+	/* and the others look as before */
+	mean_of (&dark, 0, 93, 320, 97, x);
+	mean_of (&lit, 0, 93, 320, 97, y);
+	g_assert_cmpfloat (fabs (x[1] - y[1]), <, 1.0);
+
+	/* air that is switched on later is seen */
+	{
+		g_autoptr(GrlRenderTexture) e = NULL;
+		Image                       misty;
+
+		lrg_light_set_set_air (lrg_world3d_renderer_get_light_set (renderer), 0.05f, 0.3f, 1.0f, 8, 60.0f, NULL);
+		e = draw (renderer, world, eye, down, &misty);
+		mean_of (&misty, 0, 93, 320, 110, x);
+		mean_of (&lit, 0, 93, 320, 110, y);
+		g_test_message ("land %.0f, in thick air %.0f", y[1], x[1]);
+		g_assert_cmpfloat (fabs (x[1] - y[1]), >, 5.0);
+		UnloadImage (misty);
+	}
+	UnloadImage (plain);
+	UnloadImage (occluded);
+	UnloadImage (dark);
+	UnloadImage (lit);
+	lrg_world3d_renderer_release (renderer);
+}
+
 static void
 test_draw (Fixture       *f,
            gconstpointer  data)
@@ -595,11 +768,15 @@ main (int   argc,
 	}
 	g_test_add_func ("/landscape/tree/details", test_tree_details);
 	g_test_add_func ("/landscape/tree/settings", test_tree_settings);
+	g_test_add_func ("/landscape/tree/full", test_tree_full);
 	g_test_add_func ("/landscape/tree/picture", test_tree_picture);
 	g_test_add_func ("/landscape/heights", test_heights);
 	g_test_add_func ("/landscape/mistakes", test_mistakes);
 	g_test_add ("/landscape/save", Fixture, NULL, set_up, test_save, tear_down);
 	g_test_add ("/landscape/component", Fixture, NULL, set_up, test_component, tear_down);
+	g_test_add ("/landscape/nowhere", Fixture, NULL, set_up, test_nowhere, tear_down);
+	g_test_add ("/landscape/gpu/many", Fixture, NULL, set_up, test_many, tear_down);
+	g_test_add ("/landscape/gpu/light", Fixture, NULL, set_up, test_light, tear_down);
 	g_test_add ("/landscape/gpu/draw", Fixture, NULL, set_up, test_draw, tear_down);
 	g_test_add ("/landscape/trace", Fixture, NULL, set_up, test_trace, tear_down);
 	result = g_test_run ();

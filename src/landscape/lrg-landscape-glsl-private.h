@@ -129,7 +129,7 @@ static const gchar land_ground_fragment[] =
     "            else if (d < second) second = d;\n"
     "        }\n"
     "    float e = sqrt(second) - sqrt(best);\n"
-    "    return smoothstep(0.035 + px, 0.008, e);\n"
+    "    return smoothstep(0.014 + px, 0.002, e) * min(0.016 / (0.008 + px), 1.0);\n"
     "}\n"
     /* Whether a signed distance near 0 is a line: beyond its end, or far from
      * it, the sign flips too, but between samples that are far away. */
@@ -195,13 +195,14 @@ static const gchar land_ground_fragment[] =
     "    }\n"
     "    vec3 color = c.rgb * mix(vec3(1.0), tint.rgb * 2.0, grown);\n"
     "    color *= 0.90 + 0.20 * n3 + 0.10 * (n2 - 0.5);\n"
-    /* standing grass hides the ground, and is a little darker than it */
-    "    float tall = map.a * landGrass * k[0] * smoothstep(0.0, 1.5, verge) * smoothstep(0.3, 1.5, bank);\n"
+    /* standing grass hides the ground, which is a little darker than it; where
+     * no more of it is drawn the ground is what grass looks like */
+    "    float tall = map.a * (1.0 - smoothstep(0.45 * landGrass, landGrass + 0.01, away)) * k[0] * smoothstep(0.0, 1.5, verge) * smoothstep(0.3, 1.5, bank);\n"
     "    color *= 1.0 - 0.45 * clamp(tall * 1.4, 0.0, 1.0);\n"
     "    vec2 bump = (d.xy * 2.0 - 1.0) * mix(0.35, 1.0, near);\n"
     "    float shine = d.z;\n"
     "    float occ = mix(1.0, d.w, 0.8);\n"
-    "    float wet = 0.0, water = 0.0;\n"
+    "    float wet = 0.0, water = 0.0, soft = grown;\n"
 
     /* the road */
     "    if (verge < 0.9) {\n"
@@ -234,11 +235,11 @@ static const gchar land_ground_fragment[] =
     /* cracks where it is old */
     "        float old = smoothstep(0.74, 0.92, noise(w * 0.17 + 9.0) + 0.18 * smoothstep(0.5, 1.0, side / landLines.x));\n"
     "        if (old > 0.0 && near > 0.0) {\n"
-    "            vec2 v = vec2(road.y * 1.9, road.x * 2.6) + 0.7 * vec2(noise(w * 3.1 + 3.0), noise(w * 3.1 + 40.0));\n"
-    "            float crack = land_cracks(v, 1.6 * length(dx + dy));\n"
+    "            vec2 v = vec2(road.y * 3.1, road.x * 3.9) + 0.8 * vec2(noise(w * 4.3 + 3.0), noise(w * 4.3 + 40.0)) + 0.16 * vec2(noise(w * 19.0), noise(w * 19.0 + 9.0));\n"
+    "            float crack = land_cracks(v, 2.4 * length(dx + dy));\n"
     /* most of them only in places, as the ground below gives way */
-    "            crack *= smoothstep(0.35, 0.7, noise(w * 0.9 + 60.0));\n"
-    "            tar *= 1.0 - 0.42 * crack * old * near;\n"
+    "            crack *= smoothstep(0.42, 0.72, noise(w * 0.9 + 60.0)) * (0.45 + 0.8 * noise(w * 6.0 + 20.0));\n"
+    "            tar *= 1.0 - 0.55 * crack * old * near;\n"
     "            tr += 0.1 * crack;\n"
     "        }\n"
     /* paint: lines at the edges and dashes in the middle, half gone */
@@ -271,6 +272,7 @@ static const gchar land_ground_fragment[] =
     "        bump = mix(bump, tb * mix(0.3, 0.8, near), paved);\n"
     "        shine = mix(shine, tr, paved);\n"
     "        occ = mix(occ, 1.0, paved);\n"
+    "        soft *= 1.0 - paved;\n"
     /* what is lower fills first: holes, tyre tracks, the edges */
     "        float low = noise(w * 0.15 + 7.0) * 0.55 + noise(w * 0.52 + 21.0) * 0.33 + n1 * 0.06 + t.a * 0.05;\n"
     "        low += 0.10 * smoothstep(landLines.x * 0.62, landLines.x, side) + 0.05 * tyre + 0.55 * hole;\n"
@@ -301,12 +303,17 @@ static const gchar land_ground_fragment[] =
     "        color = mix(color, vec3(0.20, 0.21, 0.15), in0);\n"
     "        bump = mix(bump, vec2(h0 - hx, h0 - hy) * 1.1, in0);\n"
     "        shine = mix(shine, 0.05, in0);\n"
+    "        soft *= 1.0 - in0;\n"
     "        occ = mix(occ, 1.0, in0);\n"
     "        ng = normalize(mix(ng, vec3(0.0, 1.0, 0.0), in0));\n"
     "    }\n"
     "    LrgSurface s;\n"
     "    s.albedo = vec4(lrg_to_linear(color), 1.0);\n"
     "    s.normal = normalize(ng + vec3(bump.x, 0.0, bump.y) * 0.8);\n"
+    /* turf, stubble and clods stand up: seen at a flat angle they show their
+     * sides and no glare */
+    "    vec3 v = normalize(mapCamera - p);\n"
+    "    s.normal = normalize(s.normal + soft * (1.0 - water) * (0.35 + 0.25 * max(dot(v, sunDirection), 0.0)) * v);\n"
     "    s.metallic = 0.0;\n"
     "    s.roughness = clamp(shine, 0.04, 1.0);\n"
     "    s.occlusion = occ;\n"
@@ -365,6 +372,12 @@ static const gchar land_ground_fragment[] =
     "    if (flower && (bed < 0.62 || r.x > 0.55 || splat.r > 0.5)) gone = true;\n" \
     "    float len = grassForm.x * (0.30 + 0.85 * tall) * vertexColor.g * (0.65 + 0.6 * r.y) * sqrt(grown);\n" \
     "    if (flower) len *= 1.15;\n" \
+    /* half of what is asked for does not stand; it needs no height and wind */ \
+    "    if (gone) {\n" \
+    "        p = vec3(w.x, -4000.0, w.y) + landOrigin;\n" \
+    "        n = vec3(0.0, 1.0, 0.0); uv = c; data = vec4(0.0);\n" \
+    "        return;\n" \
+    "    }\n" \
     "    vec2 gust = grassWind.xy * (0.55 + 0.45 * sin(landTime * 1.7 - dot(c, grassWind.xy) * 0.35 + 2.0 * sin(c.x * 0.13 + c.y * 0.09)));\n" \
     "    vec2 lean = way * vertexNormal.z + gust * (0.6 + 0.8 * vertexColor.r) + 0.05 * grassWind.z * vec2(sin(landTime * 5.1 + r.x * 40.0), cos(landTime * 4.3 + r.y * 40.0));\n" \
     "    float bend = min(length(lean), 1.2);\n" \
@@ -372,14 +385,27 @@ static const gchar land_ground_fragment[] =
     "    vec2 across = vec2(-way.y, way.x);\n" \
     "    p.xz = w + out2 + across * vertexPosition.x * grassForm.y;\n" \
     "    p.y = landHeight(w) - 0.015 + len * t * (1.0 - 0.32 * bend * bend * t);\n" \
-    "    if (gone) p = vec3(w.x, -4000.0, w.y);\n" \
     "    p += landOrigin;\n" \
     "    n = normalize(vec3(way.x * 0.55 + across.x * vertexPosition.z, 0.75, way.y * 0.55 + across.y * vertexPosition.z));\n" \
     "    uv = c;\n" \
     "    data = vec4(t, vertexColor.r, flower ? 1.0 + floor(bed * 97.0) : 0.0, r.z);\n" \
     "}\n"
 
+/* Leaves and blades are bent to the round thing they are part of, so the
+ * normal of a card says little about which side of it is seen.  @ng comes out
+ * on the side of the eye, or the lit library would turn both normals away from
+ * it and a leaf would glare like snow; the other one leans to the eye, more so
+ * with the sun behind the leaf, where it is the dark side that is seen. */
+#define LAND_LEAF_NORMAL_GLSL \
+    "vec3 land_leaf_normal(vec3 p, vec3 n, vec3 v, float to, inout vec3 ng) {\n" \
+    "    vec3 f = cross(dFdx(p), dFdy(p));\n" \
+    "    f *= (dot(f, v) < 0.0 ? -1.0 : 1.0) * inversesqrt(max(dot(f, f), 1e-20));\n" \
+    "    ng -= 2.0 * min(dot(f, ng), 0.0) * f;\n" \
+    "    return normalize(n + (to + 0.9 * max(dot(v, sunDirection), 0.0) - min(dot(n, v), 0.0)) * v);\n" \
+    "}\n"
+
 static const gchar land_grass_fragment[] =
+    LAND_LEAF_NORMAL_GLSL
     "uniform sampler2D landHeights;\n"
     "uniform sampler2D landFine;\n"
     "uniform vec4 landGrid;\n"
@@ -408,7 +434,7 @@ static const gchar land_grass_fragment[] =
     "    }\n"
     "    LrgSurface s;\n"
     "    s.albedo = vec4(lrg_to_linear(color), 1.0);\n"
-    "    s.normal = normalize(ng + blade * 0.55 + 0.3 * v);\n"
+    "    s.normal = land_leaf_normal(fragPosition, ng + blade * 0.55, v, 0.3, ng);\n"
     "    s.metallic = 0.0;\n"
     "    s.roughness = 0.75;\n"
     "    s.occlusion = mix(0.45, 1.0, t);\n"
@@ -473,6 +499,7 @@ static const gchar land_grass_fragment[] =
     "}\n"
 
 static const gchar land_plant_fragment[] =
+    LAND_LEAF_NORMAL_GLSL
     LAND_PLANT_ALPHA_GLSL
     "uniform sampler2D plantNormals;\n"
     "uniform sampler2D plantColors;\n"
@@ -497,7 +524,7 @@ static const gchar land_plant_fragment[] =
     "    s.metallic = 0.0;\n"
     "    s.roughness = d.z;\n"
     /* a leaf seen from its edge does not shine like glass */
-    "    if (plantCut > 0.0) s.normal = normalize(n + 0.45 * normalize(mapCamera - p));\n"
+    "    if (plantCut > 0.0) s.normal = land_leaf_normal(p, n, normalize(mapCamera - p), 0.45, ng);\n"
     "    s.occlusion = clamp(fragColor.g, 0.0, 1.0);\n"
     "    s.emission = vec3(0.0);\n"
     "    finalColor = lrg_light_surface(p, ng, fragTexCoord, s);\n"
@@ -560,6 +587,7 @@ static const gchar land_plant_fragment[] =
     "}\n"
 
 static const gchar land_impostor_fragment[] =
+    LAND_LEAF_NORMAL_GLSL
     LAND_IMPOSTOR_ALPHA_GLSL
     "uniform sampler2DArray impostorNormals;\n"
     "void main() {\n"
@@ -579,7 +607,7 @@ static const gchar land_impostor_fragment[] =
     "    float chance = fract(fragColor.z);\n"
     "    LrgSurface s;\n"
     "    s.albedo = vec4(lrg_to_linear(c) * (0.86 + 0.28 * chance) * (0.62 + 0.76 * leaf), 1.0);\n"
-    "    s.normal = normalize(n + 0.45 * normalize(mapCamera - fragPosition));\n"
+    "    s.normal = land_leaf_normal(fragPosition, n, normalize(mapCamera - fragPosition), 0.45, n);\n"
     "    s.metallic = 0.0;\n"
     "    s.roughness = 0.85;\n"
     "    s.occlusion = 0.6;\n"
@@ -635,7 +663,8 @@ static const gchar land_impostor_fragment[] =
     cut \
     "    if (landPass == 0) {\n" \
     "        vec3 n = mat3(landView) * normalize(fragNormal);\n" \
-    "        if (n.z < 0.0) n = -n;\n" \
+    /* the side that is seen; an eye that looks up a little still sees the ground from above */ \
+    "        if (dot(n, (landView * vec4(fragPosition, 1.0)).xyz) > 0.0) n = -n;\n" \
     "        finalColor = vec4(n * 0.5 + 0.5, 1.0);\n" \
     "    } else {\n" \
     "        float d = landPass == 2 ? length(fragPosition - landLight.xyz) / landLight.w : gl_FragCoord.z;\n" \

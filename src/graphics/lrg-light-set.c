@@ -3495,6 +3495,40 @@ lrg_light_set_set_screen_private (LrgLightSet          *self,
     self->screen = screen;
 }
 
+gboolean
+lrg_light_set_touches_private (LrgLightSet *self,
+                               gfloat       x0,
+                               gfloat       z0,
+                               gfloat       x1,
+                               gfloat       z1)
+{
+    guint i;
+
+    for (i = 0; i < self->lights->len; i++)
+    {
+        const PointLight *pl = &g_array_index (self->lights, PointLight, i);
+        const gdouble     x = pl->position[0] - self->origin[0];
+        const gdouble     z = pl->position[2] - self->origin[2];
+        const gdouble     dx = MAX (MAX (x0 - x, x - x1), 0.0);
+        const gdouble     dz = MAX (MAX (z0 - z, z - z1), 0.0);
+
+        if (pl->used && pl->enabled && dx * dx + dz * dz < (gdouble)pl->radius * pl->radius)
+            return TRUE;
+    }
+    for (i = 0; self->decals != NULL && i < lrg_decal_set_get_active_count (self->decals); i++)
+    {
+        LrgDecal *decal = lrg_decal_set_get_active_decal (self->decals, i);
+        gfloat    low[3];
+        gfloat    high[3];
+
+        lrg_decal_get_world_bounds (decal, low, high);
+        if (low[0] - self->origin[0] <= x1 && high[0] - self->origin[0] >= x0 &&
+            low[2] - self->origin[2] <= z1 && high[2] - self->origin[2] >= z0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 /* column-major floats as raylib's Matrix, by field name */
 static Matrix
 to_raylib_matrix (const gfloat *m)

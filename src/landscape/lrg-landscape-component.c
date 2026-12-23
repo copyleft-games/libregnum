@@ -223,6 +223,7 @@ typedef enum
 	KIND_GRASS,
 	KIND_PLANT,
 	KIND_IMPOSTOR,
+	KIND_AWAY,        /* the ground where no lamp and no decal reaches it */
 	N_KINDS
 } Kind;
 
@@ -251,8 +252,34 @@ find_uniforms (Program *program,
 	rlDisableShader ();
 }
 
+/* The library of lit shaders without what the land never has: layers of
+ * paint, light through solid ground, and the march through the air unless
+ * there is one.  Switched off by a uniform, that code still cost the ground a
+ * third of its time: it takes registers. */
+static gchar *
+lean_library (Kind     kind,
+              gboolean air)
+{
+	GString *text = g_string_new (lrg_light_set_get_glsl_library ());
+
+	g_string_replace (text, "uniform int lrgLayers;", "const int lrgLayers = 0;", 1);
+	if (kind == KIND_GROUND || kind == KIND_AWAY)
+		g_string_replace (text, "uniform vec4 lrgTranslucency;", "const vec4 lrgTranslucency = vec4(0.0);", 1);
+	if (!air)
+		g_string_replace (text, "uniform vec4 airParams;", "const vec4 airParams = vec4(0.0);", 1);
+	if (kind == KIND_AWAY)
+	{
+		g_string_replace (text, "uniform int useGrid;", "const int useGrid = 0;", 1);
+		g_string_replace (text, "uniform int lightCount;", "const int lightCount = 0;", 1);
+		g_string_replace (text, "uniform int lrgDecalOn;", "const int lrgDecalOn = 0;", 1);
+	}
+	return g_string_free_and_steal (text);
+}
+
 static gboolean
 make_programs (Programs    *out,
+               Kind         kind,
+               gboolean     air,
                const gchar *name,
                const gchar *place,
                const gchar *fragment,
@@ -260,11 +287,13 @@ make_programs (Programs    *out,
                const gchar *depth_fragment)
 {
 	g_autofree gchar  *vertex = g_strconcat (place, LAND_LIT_MAIN_GLSL, NULL);
+	g_autofree gchar  *library = lean_library (kind, air);
 	g_autoptr(GError)  error = NULL;
 
 	out->lit_asset = lrg_shader_asset_new ();
 	lrg_shader_asset_set_name (out->lit_asset, name);
 	lrg_shader_asset_set_lit (out->lit_asset, TRUE);
+	lrg_shader_asset_set_library_source (out->lit_asset, library);
 	lrg_shader_asset_set_source (out->lit_asset, LRG_SHADER_STAGE_VERTEX, vertex);
 	lrg_shader_asset_set_source (out->lit_asset, LRG_SHADER_STAGE_FRAGMENT, fragment);
 	if (!lrg_shader_asset_compile (out->lit_asset, &error))
@@ -272,13 +301,15 @@ make_programs (Programs    *out,
 		g_warning ("LrgLandscapeComponent: %s: %s", name, error->message);
 		return FALSE;
 	}
+	find_uniforms (&out->lit, lrg_shader_asset_get_shader_id (out->lit_asset));
+	if (depth_vertex == NULL)
+		return TRUE;
 	out->depth_shader = lrg_glsl_load_shader (depth_vertex, depth_fragment);
 	if (out->depth_shader.id == 0 || out->depth_shader.id == rlGetShaderIdDefault ())
 	{
 		g_warning ("LrgLandscapeComponent: the depth program of %s did not compile", name);
 		return FALSE;
 	}
-	find_uniforms (&out->lit, lrg_shader_asset_get_shader_id (out->lit_asset));
 	find_uniforms (&out->depth, out->depth_shader.id);
 	return TRUE;
 }
@@ -319,6 +350,7 @@ typedef struct
 	guint      color, normal;    /* textures */
 	Shape      shape[TREE_MAX_VARIANTS][LRG_TREE_N_DETAILS];
 	guint      layer;            /* the first impostor */
+	guint      n_variants;       /* those that have one */
 	gfloat     size;             /* the larger of height and width */
 } Tree;
 
@@ -383,6 +415,7 @@ struct _LrgLandscapeComponent
 	gboolean       gpu_tried;
 	gboolean       gpu;
 	Programs       programs[N_KINDS];
+	gboolean       air;              /* whether they know volumetric air */
 	guint          heights, fine, map, splat, tint, road, colors, details;
 	gfloat         scale[LAND_N_GROUNDS];
 	gfloat         grass_color[3];
@@ -402,6 +435,7 @@ struct _LrgLandscapeComponent
 	/* what this frame draws */
 	GArray        *instances;        /* LandInstance: plants, then impostors, then shadows */
 	GArray        *nodes;            /* Node */
+	GArray        *touched;          /* guint8 for each: a lamp or a decal reaches it */
 	GArray        *patches;          /* Patch */
 	GArray       **buckets;          /* LandInstance per tree, variant and detail, then their shadows */
 	GArray        *far;              /* impostors */
@@ -752,7 +786,7 @@ bake_impostors (LrgLandscapeComponent *self)
 		const guint array = pass == 0 ? self->impostor_colors : self->impostor_normals;
 
 		for (i = 0; i < self->n_trees; i++)
-			for (v = 0; v < self->trees[i].model->n_variants; v++)
+			for (v = 0; v < self->trees[i].n_variants; v++)
 			{
 				const Tree   *tree = &self->trees[i];
 				/* what is far away need not be finer than it is seen */
@@ -761,8 +795,6 @@ bake_impostors (LrgLandscapeComponent *self)
 				const guint8 *mean = tree->model->color + ((gsize) tree->model->size / 8 * tree->model->size + tree->model->size / 2) * 4;
 				gint          is_normals = (gint) pass;
 
-				if (layer >= MAX_LAYERS)
-					continue;
 				BeginTextureMode (large);
 				/* what is empty has a leaf's colour, for the smaller copies */
 				if (pass == 0)
@@ -842,15 +874,25 @@ load_trees (LrgLandscapeComponent *self)
 		for (k = 0; k < self->n_trees; k++)
 			if (strcmp (self->trees[k].model->name, model->name) == 0)
 				break;
-		self->plants[i].tree = k;
 		if (k < self->n_trees)
+		{
+			self->plants[i].tree = k;
 			continue;
+		}
+		/* each individual needs a layer of pictures of its own */
+		if (self->n_layers + model->n_variants > MAX_LAYERS)
+			g_warning ("landscape3d: plant %u: only %d individuals can be told apart, %u are drawn", i, MAX_LAYERS,
+			           MAX_LAYERS - self->n_layers);
+		if (self->n_layers == MAX_LAYERS)
+			continue;
+		self->plants[i].tree = k;
 		tree = &self->trees[self->n_trees++];
+		tree->n_variants = MIN (model->n_variants, MAX_LAYERS - self->n_layers);
 		tree->model = (TreeModel *) g_steal_pointer (&model);
 		tree->layer = self->n_layers;
 		tree->color = new_map (tree->model->size, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, tree->model->color, TRUE, TRUE);
 		tree->normal = new_map (tree->model->size, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, tree->model->normal, TRUE, TRUE);
-		for (v = 0; v < tree->model->n_variants; v++)
+		for (v = 0; v < tree->n_variants; v++)
 		{
 			const LrgMeshData *mesh = tree->model->mesh[v][0];
 			const gfloat      *p = lrg_mesh_data_get_positions (mesh, NULL);
@@ -863,15 +905,10 @@ load_trees (LrgLandscapeComponent *self)
 				memset (low, 0, sizeof low), memset (high, 0, sizeof high);
 			for (j = 0; j < lrg_mesh_data_get_n_vertices (mesh); j++)
 				wide = MAX (wide, hypotf (p[j * 3], p[j * 3 + 2]));
-			if (self->n_layers < MAX_LAYERS)
-			{
-				self->forms[self->n_layers][0] = wide;
-				self->forms[self->n_layers][1] = low[1];
-				self->forms[self->n_layers][2] = MAX (high[1] - low[1], 0.1f);
-				self->n_layers++;
-			}
-			else
-				g_warning ("landscape3d: more than %d kinds of tree", MAX_LAYERS);
+			self->forms[self->n_layers][0] = wide;
+			self->forms[self->n_layers][1] = low[1];
+			self->forms[self->n_layers][2] = MAX (high[1] - low[1], 0.1f);
+			self->n_layers++;
 			tree->size = MAX (tree->size, MAX (high[1] - low[1], 2.0f * wide));
 		}
 	}
@@ -892,7 +929,7 @@ load_trees (LrgLandscapeComponent *self)
 		{
 			LandInstance *one = &plant->instances[k];
 
-			one->code = (gfloat) MIN (tree->layer + (guint) one->code % tree->model->n_variants, MAX_LAYERS - 1u) +
+			one->code = (gfloat) (tree->layer + (guint) one->code % tree->n_variants) +
 			            (one->code - floorf (one->code));
 		}
 	}
@@ -904,29 +941,30 @@ load_trees (LrgLandscapeComponent *self)
 
 static gboolean
 make_kind (Programs *out,
-           Kind      kind)
+           Kind      kind,
+           gboolean  air)
 {
 	switch (kind)
 	{
 	case KIND_GROUND:
-		return make_programs (out, "landscape-ground", LAND_GROUND_PLACE_GLSL, land_ground_fragment,
+		return make_programs (out, kind, air, "landscape-ground", LAND_GROUND_PLACE_GLSL, land_ground_fragment,
 		                      LAND_DEPTH_VERTEX (LAND_GROUND_PLACE_GLSL),
 		                      LAND_DEPTH_FRAGMENT ("uniform sampler2D landFine;\nuniform vec4 landGrid;\n"
 		                      "uniform vec3 landOrigin;\nuniform sampler2D landMap;\n" LAND_NORMAL_GLSL,
 		                      "    vec2 w = fragPosition.xz - landOrigin.xz;\n"
 		                      "    vec3 fragNormal = land_normal(w, texture(landMap, ((w + landGrid.x) / landGrid.y + 0.5) / landGrid.z), 0.0);\n"));
 	case KIND_GRASS:
-		return make_programs (out, "landscape-grass", LAND_GRASS_PLACE_GLSL, land_grass_fragment,
+		return make_programs (out, kind, air, "landscape-grass", LAND_GRASS_PLACE_GLSL, land_grass_fragment,
 		                      LAND_DEPTH_VERTEX (LAND_GRASS_PLACE_GLSL),
 		                      /* what grows hides the light like the ground does, not like walls */
 		                      LAND_DEPTH_FRAGMENT ("", "    vec3 fragNormal = vec3(0.0, 1.0, 0.0);\n"));
 	case KIND_PLANT:
-		return make_programs (out, "landscape-plant", LAND_PLANT_PLACE_GLSL, land_plant_fragment,
+		return make_programs (out, kind, air, "landscape-plant", LAND_PLANT_PLACE_GLSL, land_plant_fragment,
 		                      LAND_DEPTH_VERTEX (LAND_PLANT_PLACE_GLSL),
 		                      LAND_DEPTH_FRAGMENT (LAND_PLANT_ALPHA_GLSL "uniform sampler2D plantColors;\n",
 		                      "    float leaf;\n    if (land_cut(plantColors, fragTexCoord, leaf)) discard;\n"));
 	case KIND_IMPOSTOR:
-		return make_programs (out, "landscape-impostor", LAND_IMPOSTOR_PLACE_GLSL, land_impostor_fragment,
+		return make_programs (out, kind, air, "landscape-impostor", LAND_IMPOSTOR_PLACE_GLSL, land_impostor_fragment,
 		                      LAND_DEPTH_VERTEX (LAND_IMPOSTOR_PLACE_GLSL),
 		                      LAND_DEPTH_FRAGMENT (LAND_IMPOSTOR_ALPHA_GLSL,
 		                      "    vec3 to = normalize(vec3(fragNormal.x, 0.0, fragNormal.z));\n"
@@ -935,6 +973,8 @@ make_kind (Programs *out,
 		                      "    float lod = land_lod(fragTexCoord);\n"
 		                      "    float alpha = mix(textureLod(impostorColors, a, lod).a, textureLod(impostorColors, b, lod).a, k);\n"
 		                      "    if (land_gone(alpha, lod, fragColor.a, land_leaf(fragTexCoord * 256.0 + floor(fragColor.z) * 7.0, lod))) discard;\n"));
+	case KIND_AWAY:
+		return make_programs (out, kind, air, "landscape-away", LAND_GROUND_PLACE_GLSL, land_ground_fragment, NULL, NULL);
 	default:
 		return FALSE;
 	}
@@ -957,7 +997,7 @@ _lrg_landscape_warm_programs (guint step)
 	if (step >= N_KINDS || !IsWindowReady () || lrg_light_set_hook_unit_first () < LRG_LIGHT_SET_HOOK_UNIT)
 		return FALSE;
 	memset (&programs, 0, sizeof programs);
-	(void) make_kind (&programs, (Kind) step);
+	(void) make_kind (&programs, (Kind) step, FALSE);
 	clear_programs (&programs);
 	return TRUE;
 }
@@ -980,7 +1020,7 @@ ensure_gpu (LrgLandscapeComponent *self)
 		return FALSE;
 	}
 	for (i = 0; i < N_KINDS; i++)
-		if (!make_kind (&self->programs[i], (Kind) i))
+		if (!make_kind (&self->programs[i], (Kind) i, self->air))
 			return FALSE;
 
 	self->heights = new_map (land->n, GL_R32F, GL_RED, GL_FLOAT, land->heights, FALSE, FALSE);
@@ -1047,7 +1087,7 @@ release_gpu (LrgLandscapeComponent *self)
 		{
 			rlUnloadTexture (self->trees[i].color);
 			rlUnloadTexture (self->trees[i].normal);
-			for (v = 0; v < self->trees[i].model->n_variants; v++)
+			for (v = 0; v < self->trees[i].n_variants; v++)
 				for (d = 0; d < LRG_TREE_N_DETAILS; d++)
 				{
 					rlUnloadVertexArray (self->trees[i].shape[v][d].vao);
@@ -1187,6 +1227,34 @@ choose_nodes (Choice *c,
 static const gfloat ring_cell[N_RINGS] = { 0.15f, 0.30f, 0.75f };
 static const gfloat ring_ends[N_RINGS + 1] = { 0.0f, 11.0f, 32.0f, 95.0f };
 
+/* Whether no tuft of a patch stands, as the vertex stage would find out one by
+ * one: all of it lies on a road, in a yard, on earth or on rock. */
+static gboolean
+is_bare (const LandData *land,
+         gfloat          x,
+         gfloat          z,
+         gfloat          size)
+{
+	const gint   n = (gint) land->n;
+	const gint   x0 = (gint) floorf ((x + land->half) / land->cell), x1 = (gint) ceilf ((x + size + land->half) / land->cell);
+	const gint   z0 = (gint) floorf ((z + land->half) / land->cell), z1 = (gint) ceilf ((z + size + land->half) / land->cell);
+	const gfloat road = MAX (0.5f * land->road_width, 0.01f) + 0.55f * land->shoulder - 0.35f;
+	guint        still = 15;
+	gint         ix, iz;
+
+	for (iz = z0; still != 0 && iz <= z1; iz++)
+		for (ix = x0; still != 0 && ix <= x1; ix++)
+		{
+			const gsize   at = (gsize) CLAMP (iz, 0, n - 1) * land->n + (gsize) CLAMP (ix, 0, n - 1);
+			const guint8 *splat = land->splat + at * 4;
+
+			/* what holds at every sample holds between them */
+			still &= (fabsf (land->road[at * 2]) <= road ? 1u : 0u) | (splat[1] >= 192 ? 2u : 0u) |
+			         (splat[2] >= 128 ? 4u : 0u) | (splat[3] >= 154 ? 8u : 0u);
+		}
+	return still != 0;
+}
+
 static void
 choose_grass (Choice *c)
 {
@@ -1216,7 +1284,8 @@ choose_grass (Choice *c)
 				Patch        patch;
 
 				if (nearest > to || furthest < from || !_lrg_land_height (self->land, x + 0.5f * size, z + 0.5f * size, &h) ||
-				    !is_seen (c, x - 0.5f, z - 0.5f, x + size + 0.5f, z + size + 0.5f, h - 0.4f * size - 0.5f, h + 0.4f * size + 1.0f))
+				    !is_seen (c, x - 0.5f, z - 0.5f, x + size + 0.5f, z + size + 0.5f, h - 0.4f * size - 0.5f, h + 0.4f * size + 1.0f) ||
+				    is_bare (self->land, x, z, size))
 					continue;
 				patch.corner[0] = x;
 				patch.corner[1] = z;
@@ -1361,6 +1430,31 @@ gather (LrgLandscapeComponent *self)
  * Drawing
  * ========================================================================== */
 
+/* Programs that know volumetric air, once there is some. */
+static void
+learn_air (LrgLandscapeComponent *self,
+           LrgLightSet           *lights)
+{
+	guint i;
+
+	if (self->air || lights == NULL || !lrg_light_set_get_air (lights, NULL, NULL, NULL))
+		return;
+	self->air = TRUE;
+	for (i = 0; i < N_KINDS; i++)
+	{
+		Programs made;
+
+		memset (&made, 0, sizeof made);
+		if (make_kind (&made, (Kind) i, TRUE))
+		{
+			clear_programs (&self->programs[i]);
+			self->programs[i] = made;
+		}
+		else
+			clear_programs (&made);
+	}
+}
+
 /* Which program the pass needs, bound and with what all of them share; NULL
  * when there is nothing to do. */
 static const Program *
@@ -1417,6 +1511,7 @@ begin (LrgLandscapeComponent *self,
 	{
 		LrgRenderQuality *quality = lrg_world3d_renderer_get_active_quality (renderer);
 
+		learn_air (self, lrg_world3d_renderer_get_light_set (renderer));
 		if (quality != NULL)
 			g_object_get (quality, "foliage-density", &self->quality_density, "foliage-distance", &self->quality_distance, NULL);
 		else
@@ -1429,7 +1524,7 @@ begin (LrgLandscapeComponent *self,
 		 * samples do, and there are many layers of them */
 		if (p->loc[U_SOFT] >= 0)
 		{
-			static const gfloat most[N_KINDS] = { 14.0f, 6.0f, 6.0f, 4.0f };
+			static const gfloat most[N_KINDS] = { 14.0f, 6.0f, 6.0f, 4.0f, 14.0f };
 			gfloat              soft[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 
 			gl.get_uniform (p->id, p->loc[U_SOFT], soft);
@@ -1488,31 +1583,81 @@ static void
 update_clouds (LrgLandscapeComponent *self,
                LrgWorld3DRenderer    *renderer);
 
+/* The squares of the ground: all, or those whose entry of @touched is what
+ * @kind is for. */
 static void
-draw_ground (const LrgRenderItem *item,
-             LrgRenderCategory    category,
-             gpointer             pass_data)
+draw_nodes (LrgLandscapeComponent *self,
+            LrgWorld3DRenderer    *renderer,
+            Kind                   kind,
+            const guint8          *touched)
 {
-	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (item->user_data);
-	const Program         *p;
-	gfloat                 face[4];
+	const guint8   wanted = kind == KIND_GROUND;
+	const Program *p;
+	gfloat         face[4];
+	guint          first, last;
 
-	if (!self->gpu || !LRG_IS_WORLD3D_RENDERER (pass_data) || self->nodes->len == 0 ||
-	    (p = begin (self, LRG_WORLD3D_RENDERER (pass_data), KIND_GROUND, face)) == NULL)
+	p = begin (self, renderer, kind, face);
+	if (p == NULL)
 		return;
-	if (p == &self->programs[KIND_GROUND].lit)
-		update_clouds (self, LRG_WORLD3D_RENDERER (pass_data));
 	bind_land (self);
 	bind (uniforms[U_COLORS].unit, self->colors, TRUE);
 	bind (uniforms[U_DETAILS].unit, self->details, TRUE);
 	if (p->loc[U_SCALE] >= 0)
 		rlSetUniform (p->loc[U_SCALE], self->scale, RL_SHADER_UNIFORM_FLOAT, LAND_N_GROUNDS);
 	set_float (p, U_WET, self->document->wetness);
-	set_float (p, U_GRASS, self->grass_density * self->quality_density > 0.0f && self->document->grass > 0.0f ? 1.0f : 0.0f);
+	/* how far away there is grass */
+	set_float (p, U_GRASS, self->grass_density * self->quality_density > 0.0f && self->document->grass > 0.0f
+	           ? ring_ends[N_RINGS] * self->grass_distance * self->quality_distance : 0.0f);
 	rlEnableVertexArray (self->node_vao);
-	instance_layout (self, 0);
-	rlDrawVertexArrayElementsInstanced (0, (gint) self->node_n, NULL, (gint) self->nodes->len);
+	for (first = 0; first < self->nodes->len; first = last)
+	{
+		/* neighbours are mostly alike */
+		for (last = first + 1; last < self->nodes->len && (touched == NULL || touched[last] == touched[first]); last++)
+			;
+		if (touched != NULL && touched[first] != wanted)
+			continue;
+		instance_layout (self, (gsize) first * sizeof (Node));
+		rlDrawVertexArrayElementsInstanced (0, (gint) self->node_n, NULL, (gint) (last - first));
+	}
 	end ();
+}
+
+static void
+draw_ground (const LrgRenderItem *item,
+             LrgRenderCategory    category,
+             gpointer             pass_data)
+{
+	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (item->user_data);
+	LrgWorld3DRenderPass   pass;
+	LrgLightSet           *lights;
+	guint                  i, n;
+
+	if (!self->gpu || !LRG_IS_WORLD3D_RENDERER (pass_data) || self->nodes->len == 0)
+		return;
+	pass = _lrg_world3d_renderer_get_item_pass (LRG_WORLD3D_RENDERER (pass_data));
+	if (pass == LRG_WORLD3D_RENDER_PASS_SHADOW || pass == LRG_WORLD3D_RENDER_PASS_PREPASS)
+	{
+		draw_nodes (self, LRG_WORLD3D_RENDERER (pass_data), KIND_GROUND, NULL);
+		return;
+	}
+	update_clouds (self, LRG_WORLD3D_RENDERER (pass_data));
+	/* squares that a lamp or a decal touches, then the others */
+	lights = lrg_world3d_renderer_get_light_set (LRG_WORLD3D_RENDERER (pass_data));
+	g_array_set_size (self->touched, self->nodes->len);
+	for (i = n = 0; i < self->nodes->len; i++)
+	{
+		const Node  *node = &g_array_index (self->nodes, Node, i);
+		const gfloat x = node->corner[0] + self->origin[0], z = node->corner[1] + self->origin[2];
+		/* where it is not yet its coarser parent it stays within itself */
+		const gboolean touched = lights != NULL && lrg_light_set_touches_private (lights, x, z, x + node->size, z + node->size);
+
+		g_array_index (self->touched, guint8, i) = touched;
+		n += touched;
+	}
+	if (n > 0)
+		draw_nodes (self, LRG_WORLD3D_RENDERER (pass_data), KIND_GROUND, &g_array_index (self->touched, guint8, 0));
+	if (n < self->nodes->len)
+		draw_nodes (self, LRG_WORLD3D_RENDERER (pass_data), KIND_AWAY, &g_array_index (self->touched, guint8, 0));
 }
 
 static void
@@ -1591,7 +1736,7 @@ draw_plants (const LrgRenderItem *item,
 		const gfloat thin[4] = { tree->model->glow[0], tree->model->glow[1], tree->model->glow[2], tree->model->translucency };
 		gboolean     bound = FALSE;
 
-		for (v = 0; v < tree->model->n_variants; v++)
+		for (v = 0; v < tree->n_variants; v++)
 			for (d = shadow ? LRG_TREE_N_DETAILS : 0; d < (shadow ? LRG_TREE_N_DETAILS + 1 : LRG_TREE_N_DETAILS); d++)
 			{
 				const Run   *run = &self->runs[BUCKET (i, v, d)];
@@ -1845,6 +1990,7 @@ lrg_landscape_component_finalize (GObject *object)
 	g_free (self->path);
 	g_array_unref (self->instances);
 	g_array_unref (self->nodes);
+	g_array_unref (self->touched);
 	g_array_unref (self->patches);
 	g_array_unref (self->far);
 	G_OBJECT_CLASS (lrg_landscape_component_parent_class)->finalize (object);
@@ -2039,6 +2185,7 @@ lrg_landscape_component_init (LrgLandscapeComponent *self)
 	self->layer = -1;
 	self->instances = g_array_new (FALSE, FALSE, sizeof (LandInstance));
 	self->nodes = g_array_new (FALSE, FALSE, sizeof (Node));
+	self->touched = g_array_new (FALSE, TRUE, sizeof (guint8));
 	self->patches = g_array_new (FALSE, FALSE, sizeof (Patch));
 	self->far = g_array_new (FALSE, FALSE, sizeof (LandInstance));
 }
