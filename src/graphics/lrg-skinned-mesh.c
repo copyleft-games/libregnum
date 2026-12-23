@@ -29,6 +29,7 @@
 #define LIBREGNUM_COMPILATION
 #endif
 #include "graphics/lrg-skinned-mesh.h"
+#include "graphics/lrg-skinned-mesh-private.h"
 #include "animation/lrg-skeleton.h"
 #include "animation/lrg-bone.h"
 #include "animation/lrg-bone-pose.h"
@@ -1567,4 +1568,22 @@ lrg_morph_targets_apply (LrgMorphTargets *self,
             }
         }
     }
+}
+
+void
+_lrg_skinned_mesh_get_surface (LrgSkinnedMesh        *self,
+                               LrgSkinnedMeshSurface *out)
+{
+    out->texcoords = self->texcoords;
+    out->colors = self->colors;
+    out->indices = self->indices;
+    out->n_indices = self->n_indices;
+    out->has_normals = self->normals != NULL;
+    out->tint[0] = self->tint.r;
+    out->tint[1] = self->tint.g;
+    out->tint[2] = self->tint.b;
+    out->tint[3] = self->tint.a;
+    out->alpha_cutoff = self->alpha_cutoff;
+    out->texture = self->texture;
+    out->material = self->material;
 }

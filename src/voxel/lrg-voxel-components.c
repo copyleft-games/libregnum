@@ -1109,3 +1109,9 @@ lrg_voxel_model_component_get_frame (LrgVoxelModelComponent *self)
 	g_return_val_if_fail (LRG_IS_VOXEL_MODEL_COMPONENT (self), 0);
 	return (self->flipbook != NULL) ? lrg_voxel_frame_animation_get_frame (self->flipbook) : 0;
 }
+
+LrgSkinnedMesh *
+_lrg_voxel_model_component_get_skinned (LrgVoxelModelComponent *self)
+{
+	return self->skinned;
+}

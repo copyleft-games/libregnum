@@ -61,6 +61,8 @@ struct _LrgPathTracerWater
 	GArray   *ripples;    /* PtRipple */
 
 	PtWater  *cache;      /* the prepared surface, NULL after a change */
+	guint     changes;
+	PtDetail  detail;     /* set by the reader of worlds */
 };
 
 G_DEFINE_FINAL_TYPE (LrgPathTracerWater, lrg_path_tracer_water, G_TYPE_OBJECT)
@@ -95,7 +97,169 @@ _lrg_pt_water_unref (PtWater *w)
 		return;
 	g_free (w->table);
 	g_free (w->ripples);
+	_lrg_pt_texture_unref (w->detail.map);
 	g_free (w);
+}
+
+/* --- the ripples of the shaders ------------------------------------------- */
+
+/* The picture every LrgWaterSurface uses, made once (it takes a while). */
+static PtTexture *
+ripple_map (void)
+{
+	static gsize made = 0;
+
+	if (g_once_init_enter (&made))
+	{
+		g_autoptr(GrlImage) image = lrg_water_surface_new_ripple_image (256, 1);
+		gsize               n = 0;
+		const guint8       *px = image != NULL ? grl_image_get_pixels (image, &n) : NULL;
+		PtTexture          *map = g_new0 (PtTexture, 1);
+
+		map->ref_count = 1;
+		if (px != NULL && n >= 256u * 256u * 4u)
+		{
+			map->w = map->h = 256;
+			map->rgba = g_memdup2 (px, 256u * 256u * 4u);
+		}
+		g_once_init_leave (&made, (gsize)map);
+	}
+	return (PtTexture *)made;
+}
+
+void
+_lrg_pt_detail_init (PtDetail        *d,
+                     LrgWaterSurface *surface,
+                     gfloat           time)
+{
+	gfloat size = 1.0f;
+
+	memset (d, 0, sizeof *d);
+	d->on = TRUE;
+	d->time = time;
+	lrg_water_surface_get_ripples (surface, &d->strength, &size, &d->speed);
+	d->inv_size = 1.0f / MAX (size, 1e-3f);
+	if (d->strength > 0.0f && ripple_map ()->rgba != NULL)
+	{
+		d->map = ripple_map ();
+		g_atomic_int_inc (&d->map->ref_count);
+	}
+}
+
+/* The slopes the fragment shader of LrgWaterSurface adds to its normal. */
+void
+_lrg_pt_detail_slopes (const PtDetail *d,
+                       gfloat          x,
+                       gfloat          z,
+                       gfloat         *out)
+{
+	out[0] = out[1] = 0.0f;
+	if (!d->on)
+		return;
+	if (d->strength > 0.0f && d->map != NULL)
+	{
+		gfloat k = d->strength * 0.7f;
+		gfloat t = d->speed * d->time;
+		gfloat s2 = d->inv_size * 2.17f;
+		gfloat a[4];
+		gfloat b[4];
+
+		_lrg_pt_tex_sample (d->map, x * d->inv_size + 0.83f * t, z * d->inv_size + 0.56f * t, FALSE, a);
+		_lrg_pt_tex_sample (d->map, (0.8f * x - 0.6f * z) * s2 - 0.47f * 1.7f * t,
+		                    (0.6f * x + 0.8f * z) * s2 - 0.88f * 1.7f * t, FALSE, b);
+		a[0] = a[0] * 2.0f - 1.0f;
+		a[1] = a[1] * 2.0f - 1.0f;
+		b[0] = b[0] * 2.0f - 1.0f;
+		b[1] = b[1] * 2.0f - 1.0f;
+		/* the shader's normal falls by the slope, so the slope is its opposite */
+		out[0] = k * (a[0] + 0.8f * b[0] + 0.6f * b[1]);
+		out[1] = k * (a[1] + 0.8f * b[1] - 0.6f * b[0]);
+		return;
+	}
+	{
+		gfloat r1x = x * 1.7f + d->time * 0.31f;
+		gfloat r1y = z * 1.7f + d->time * 0.17f;
+		gfloat r2x = x * 2.9f - d->time * 0.23f;
+		gfloat r2y = z * 2.9f + d->time * 0.29f;
+
+		out[0] = -0.06f * cosf (r1x + sinf (r1y));
+		out[1] = -0.06f * cosf (r2y + sinf (r2x));
+	}
+}
+
+/* vnoise() of the water shaders. */
+static inline gfloat
+foam_hash (gfloat x,
+           gfloat y)
+{
+	gfloat a = x * 0.1031f - floorf (x * 0.1031f);
+	gfloat b = y * 0.1031f - floorf (y * 0.1031f);
+	gfloat c = a;
+	gfloat s = a * (b + 33.33f) + b * (c + 33.33f) + c * (a + 33.33f);
+	gfloat v;
+
+	a += s;
+	b += s;
+	c += s;
+	v = (a + b) * c;
+	return v - floorf (v);
+}
+
+static gfloat
+foam_noise (gfloat x,
+            gfloat y)
+{
+	gfloat ix = floorf (x);
+	gfloat iy = floorf (y);
+	gfloat fx = x - ix;
+	gfloat fy = y - iy;
+	gfloat a = foam_hash (ix, iy);
+	gfloat b = foam_hash (ix + 1.0f, iy);
+	gfloat c = foam_hash (ix, iy + 1.0f);
+	gfloat d = foam_hash (ix + 1.0f, iy + 1.0f);
+
+	fx = fx * fx * (3.0f - 2.0f * fx);
+	fy = fy * fy * (3.0f - 2.0f * fy);
+	return (a + (b - a) * fx) * (1.0f - fy) + (c + (d - c) * fx) * fy;
+}
+
+static inline gfloat
+foam_step (gfloat a,
+           gfloat b,
+           gfloat x)
+{
+	x = CLAMP ((x - a) / (b - a), 0.0f, 1.0f);
+	return x * x * (3.0f - 2.0f * x);
+}
+
+gfloat
+_lrg_pt_detail_foam (const PtDetail *d,
+                     gfloat          x,
+                     gfloat          z,
+                     gfloat          shore,
+                     gfloat          crest)
+{
+	gfloat grain;
+	gfloat foam;
+
+	if (!d->on)
+		return 0.0f;
+	grain = foam_noise (x * 1.3f + d->time * 0.21f, z * 1.3f - d->time * 0.13f);
+	foam = foam_step (0.35f, 0.95f, shore + 0.45f * (grain - 0.5f) + 0.12f * sinf (d->time * 1.3f + x * 0.7f));
+	foam = MAX (foam, foam_step (0.75f, 1.0f, crest) * foam_step (0.4f, 0.9f, grain));
+	return foam * 0.85f;
+}
+
+void
+_lrg_pt_water_set_detail (LrgPathTracerWater *self,
+                          const PtDetail     *detail)
+{
+	if (detail->map != NULL)
+		g_atomic_int_inc (&detail->map->ref_count);
+	_lrg_pt_texture_unref (self->detail.map);
+	self->detail = *detail;
+	self->changes++;
+	g_clear_pointer (&self->cache, _lrg_pt_water_unref);
 }
 
 /* Bilinear lookup of @n floats per cell at table coordinates. */
@@ -379,6 +543,9 @@ _lrg_pt_water_get (LrgPathTracerWater *self)
 		w->floor_color[k] = to_linear (self->floor_color[k]);
 	}
 	w->floor_depth = self->floor_depth;
+	w->detail = self->detail;
+	if (w->detail.map != NULL)
+		g_atomic_int_inc (&w->detail.map->ref_count);
 	build_table (self, w);
 	if (!(w->reach > 0.0f))
 		w->reach = 1e6f;      /* flat */
@@ -405,6 +572,32 @@ _lrg_pt_water_get (LrgPathTracerWater *self)
 	w->bend += 1e-9f;
 	self->cache = w;
 	return w;
+}
+
+gfloat
+_lrg_pt_water_foam (const PtWater *w,
+                    gfloat         x,
+                    gfloat         z)
+{
+	gfloat shore = 0.0f;
+	gfloat crest = 0.0f;
+
+	if (!w->detail.on)
+		return 0.0f;
+	if (w->bounded && w->detail.foam_width > 0.0f)
+	{
+		gfloat edge = MIN (MIN (x - w->bounds[0], w->bounds[2] - x), MIN (z - w->bounds[1], w->bounds[3] - z));
+
+		shore = 1.0f - CLAMP (edge / w->detail.foam_width, 0.0f, 1.0f);
+	}
+	if (w->table != NULL && w->amplitude > 1e-3f)
+	{
+		gfloat h[3];
+
+		water_height (w, x, z, h);
+		crest = CLAMP (h[0] / w->amplitude, -1.0f, 1.0f);
+	}
+	return _lrg_pt_detail_foam (&w->detail, x, z, shore, crest);
 }
 
 gboolean
@@ -604,6 +797,14 @@ _lrg_pt_water_hit (const PtWater *w,
 		}
 	}
 	water_height (w, o[0] + d[0] * t, o[2] + d[2] * t, h);
+	if (w->detail.on)
+	{
+		gfloat s[2];
+
+		_lrg_pt_detail_slopes (&w->detail, o[0] + d[0] * t, o[2] + d[2] * t, s);
+		h[1] += s[0];
+		h[2] += s[1];
+	}
 	*out_t = t;
 	out_n[0] = -h[1] * side;
 	out_n[1] = side;
@@ -631,7 +832,45 @@ _lrg_pt_water_hit (const PtWater *w,
 static void
 invalidate (LrgPathTracerWater *self)
 {
+	self->changes++;
 	g_clear_pointer (&self->cache, _lrg_pt_water_unref);
+}
+
+LrgPathTracerWater *
+_lrg_pt_water_copy (LrgPathTracerWater *self)
+{
+	LrgPathTracerWater *c = lrg_path_tracer_water_new (self->level);
+
+	memcpy (c->bounds, self->bounds, sizeof c->bounds);
+	c->bounded = self->bounded;
+	c->ior = self->ior;
+	c->time = self->time;
+	c->tile_size = self->tile_size;
+	memcpy (c->color, self->color, sizeof c->color);
+	c->distance = self->distance;
+	memcpy (c->deep, self->deep, sizeof c->deep);
+	c->floor_depth = self->floor_depth;
+	memcpy (c->floor_color, self->floor_color, sizeof c->floor_color);
+	g_array_set_size (c->waves, 0);
+	g_array_append_vals (c->waves, self->waves->data, self->waves->len);
+	g_array_set_size (c->ripples, 0);
+	g_array_append_vals (c->ripples, self->ripples->data, self->ripples->len);
+	g_clear_pointer (&c->cache, _lrg_pt_water_unref);
+	if (self->cache != NULL)
+		c->cache = _lrg_pt_water_ref (self->cache);
+	c->detail = self->detail;
+	if (c->detail.map != NULL)
+		g_atomic_int_inc (&c->detail.map->ref_count);
+	c->changes = self->changes;
+	return c;
+}
+
+void
+_lrg_pt_water_adopt (LrgPathTracerWater *self,
+                     LrgPathTracerWater *copy)
+{
+	if (self->cache == NULL && copy->cache != NULL && self->changes == copy->changes)
+		self->cache = _lrg_pt_water_ref (copy->cache);
 }
 
 static void
@@ -642,6 +881,7 @@ lrg_path_tracer_water_finalize (GObject *object)
 	invalidate (self);
 	g_array_unref (self->waves);
 	g_array_unref (self->ripples);
+	_lrg_pt_texture_unref (self->detail.map);
 	G_OBJECT_CLASS (lrg_path_tracer_water_parent_class)->finalize (object);
 }
 

@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "lrg-water-body.h"
+#include "lrg-water-body-private.h"
 #include "lrg-terrain-asset-private.h"
 #include "../core/lrg-data-loader.h"
 
@@ -707,6 +708,15 @@ shape_query (LrgWaterBody *self,
 	if (out_edge != NULL)
 		*out_edge = edge;
 	return inside;
+}
+
+void
+_lrg_water_body_get_edge (LrgWaterBody *self,
+                          gfloat        x,
+                          gfloat        z,
+                          gfloat       *out_edge)
+{
+	shape_query (self, x, z, NULL, out_edge);
 }
 
 gboolean

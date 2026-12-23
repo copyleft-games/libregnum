@@ -8,7 +8,9 @@
  * between its files:
  *
  *   lrg-path-tracer.c          objects, scene description, driver
- *   lrg-path-tracer-world.c    reading an LrgWorld3D
+ *   lrg-path-tracer-world.c    reading an LrgWorld3D: meshes, grooms, lights
+ *   lrg-path-tracer-content.c  the rest of a world: terrain, foliage, skins,
+ *                              sprites, cloth, debris, voxels, decals, water
  *   lrg-path-tracer-trace.c    rays, surfaces, reflection, light paths
  *   lrg-path-tracer-denoise.c  the denoiser
  *   lrg-path-tracer-water.c    water
@@ -23,7 +25,9 @@
 #include "lrg-path-tracer.h"
 #include "lrg-bake-bvh-private.h"
 #include "lrg-trace-private.h"
+#include "../core/lrg-asset-manager.h"
 #include "../core/lrg-math3d.h"
+#include "../ecs/lrg-component.h"
 #include "../graphics/lrg-light-set.h"
 
 G_BEGIN_DECLS
@@ -36,6 +40,7 @@ typedef struct
 	gint    w;
 	gint    h;
 	guint8 *rgba;
+	gboolean clamp;          /* the edge goes on outside 0 .. 1 */
 } PtTexture;
 
 /* --- water ------------------------------------------------------------------ */
@@ -51,9 +56,42 @@ typedef struct
 	gfloat fade;
 } PtRipple;
 
+/* The fine ripples the water shaders put on the normal, not on the height:
+ * the two sines every water has, or the ripple picture. */
+typedef struct
+{
+	gboolean   on;
+	gfloat     time;
+	gfloat     strength;      /* 0 = the sines */
+	gfloat     inv_size;
+	gfloat     speed;
+	PtTexture *map;           /* nullable */
+	gfloat     foam_width;    /* the band along the shore */
+	gfloat     foam[3];       /* its linear colour */
+} PtDetail;
+
+/* The share of foam at a point: @shore falls from 1 at the edge to 0 where
+ * the band ends, @crest is the height of the waves, -1 .. 1. */
+G_GNUC_INTERNAL gfloat _lrg_pt_detail_foam (const PtDetail *d,
+                                            gfloat          x,
+                                            gfloat          z,
+                                            gfloat          shore,
+                                            gfloat          crest);
+
+G_GNUC_INTERNAL void _lrg_pt_detail_slopes (const PtDetail *d,
+                                            gfloat          x,
+                                            gfloat          z,
+                                            gfloat         *out);
+
+/* What @surface draws at @time. */
+G_GNUC_INTERNAL void _lrg_pt_detail_init   (PtDetail        *d,
+                                            LrgWaterSurface *surface,
+                                            gfloat           time);
+
 typedef struct
 {
 	gint      ref_count;
+	PtDetail  detail;
 	gfloat    level;
 	gboolean  bounded;
 	gfloat    bounds[4];     /* min x, min z, max x, max z */
@@ -79,6 +117,16 @@ typedef struct
 /* The prepared surface of @self, made on demand (borrowed). */
 G_GNUC_INTERNAL PtWater * _lrg_pt_water_get   (LrgPathTracerWater *self);
 G_GNUC_INTERNAL PtWater * _lrg_pt_water_ref   (PtWater *w);
+
+/* Takes a reference on the map of @detail. */
+G_GNUC_INTERNAL void      _lrg_pt_water_set_detail (LrgPathTracerWater *self,
+                                                    const PtDetail     *detail);
+
+/* A copy another thread may prepare, and taking what it prepared back
+ * unless the original has changed since. */
+G_GNUC_INTERNAL LrgPathTracerWater * _lrg_pt_water_copy  (LrgPathTracerWater *self);
+G_GNUC_INTERNAL void                 _lrg_pt_water_adopt (LrgPathTracerWater *self,
+                                                          LrgPathTracerWater *copy);
 G_GNUC_INTERNAL void      _lrg_pt_water_unref (PtWater *w);
 
 /* Where the ray first crosses the surface from above (or below, @inside).
@@ -90,6 +138,11 @@ G_GNUC_INTERNAL gboolean  _lrg_pt_water_hit   (const PtWater *w,
                                                gboolean       inside,
                                                gfloat        *out_t,
                                                gfloat        *out_n);
+
+/* The share of foam on the surface at (@x, @z). */
+G_GNUC_INTERNAL gfloat    _lrg_pt_water_foam  (const PtWater *w,
+                                               gfloat         x,
+                                               gfloat         z);
 
 /* Where the ray enters and leaves the rectangle of the water, seen from
  * above; FALSE when it misses it.  Endless water has no sides. */
@@ -118,13 +171,23 @@ typedef struct
 	guint          n_tris;
 	guint16       *tri_slot;  /* nullable: all slot 0 */
 	guint          n_slots;
-	gfloat         bmin[3];
+	gfloat         bmin[3];   /* of both shapes when it bends */
 	gfloat         bmax[3];
 	LrgBakeBvh    *bvh;       /* built by the first render */
+
+	/* a mesh that changes its shape during the frame: the vertices at
+	 * moment 1, and a tree over the way of each triangle */
+	gfloat        *pos_end;   /* nullable */
+	gfloat        *nrm_end;   /* nullable */
+	BvhNode       *way;
+	guint         *way_order;
 } PtMesh;
 
 G_GNUC_INTERNAL PtMesh * _lrg_pt_mesh_ref   (PtMesh *m);
 G_GNUC_INTERNAL void     _lrg_pt_mesh_unref (PtMesh *m);
+
+/* The tree of a mesh that changes its shape. */
+G_GNUC_INTERNAL void     _lrg_pt_mesh_build_way (PtMesh *m);
 
 typedef enum
 {
@@ -132,6 +195,16 @@ typedef enum
 	PT_ALPHA_CUTOUT,
 	PT_ALPHA_BLEND
 } PtAlphaMode;
+
+/* How a flat picture in the world (a particle, a sprite) mixes with what
+ * is behind it.  The ray goes on through it, so many layers add no noise. */
+typedef enum
+{
+	PT_SPRITE_NONE,
+	PT_SPRITE_ALPHA,
+	PT_SPRITE_ADD,
+	PT_SPRITE_MULTIPLY
+} PtSpriteMode;
 
 /* A material as numbers. */
 typedef struct
@@ -158,6 +231,11 @@ typedef struct
 	gboolean    two_sided;       /* emits and draws on both sides */
 	gboolean    cull_front;      /* the back is the drawn side */
 	gfloat     *glass_table;     /* light rough glass keeps, NULL = not glass */
+	PtSpriteMode sprite;
+	gboolean    water;           /* the surface of a river or lake */
+	gfloat      deep[3];         /* water: what bottomless water shows */
+	gfloat      glow[3];         /* that times the light from above */
+	PtDetail    detail;
 	PtTexture  *tex[LRG_MATERIAL_N_SLOTS];
 } PtMat;
 
@@ -174,6 +252,7 @@ typedef struct
 #define PT_INST_FILTER   (1u)    /* a hit may be passed through (alpha, culling) */
 #define PT_INST_CLEAR    (2u)    /* shadow rays may cross it (glass) */
 #define PT_INST_EMISSIVE (4u)
+#define PT_INST_WATER    (8u)    /* a river or lake */
 
 typedef struct
 {
@@ -215,6 +294,58 @@ typedef struct
 	guint tri;
 } PtEmitter;
 
+/* --- decals ------------------------------------------------------------------- */
+
+/* A box that paints the surfaces inside it (LRG_DECAL_GLSL). */
+typedef struct
+{
+	gfloat     inv[16];          /* world to box, -0.5 .. 0.5 */
+	gfloat     x[3];             /* unit axes of the box in the world */
+	gfloat     up[3];
+	gfloat     z[3];
+	gfloat     color[4];         /* display colour, alpha */
+	gfloat     opacity;
+	gfloat     fade_start;       /* cosines of the angle fade */
+	gfloat     fade_end;
+	gfloat     depth_fade;
+	gint       blend;            /* LrgDecalBlend */
+	guint      channels;         /* LrgDecalChannels */
+	gfloat     normal_strength;
+	gfloat     roughness;
+	gfloat     metallic;
+	gfloat     rect[4];
+	gint       order;
+	guint32    layers;
+	PtTexture *tex[3];           /* albedo, normal, ORM; nullable */
+	gfloat     box[6];
+} PtDecal;
+
+G_GNUC_INTERNAL void _lrg_pt_texture_unref (gpointer texture);
+
+/* --- air ------------------------------------------------------------------------ */
+
+typedef struct
+{
+	/* distance and height fog, as the lit shader draws it */
+	gboolean   fog;
+	LrgFogType type;
+	gfloat     color[3];         /* linear */
+	gfloat     most;             /* its largest share */
+	gfloat     density;
+	gfloat     start;
+	gfloat     end;
+	gfloat     base;
+	gfloat     falloff;
+
+	/* light scattered on the way, as LrgVolumetricFog does it */
+	gboolean   scatter;
+	gfloat     s_density;
+	gfloat     s_g;
+	gfloat     s_far;
+	gfloat     s_tint[3];        /* with the intensity */
+	gfloat     s_ambient[3];     /* over 4 pi */
+} PtAir;
+
 /* --- the scene ----------------------------------------------------------------- */
 
 /* The values of LrgPathTracerSettings. */
@@ -236,6 +367,7 @@ typedef struct
 	gfloat   sun_angle;
 	guint    environment_size;
 	gfloat   denoise_strength;
+	guint    denoiser;          /* LrgPathTracerDenoiser */
 	gboolean denoise;
 	gboolean transparent_background;
 	gboolean visible_lights;
@@ -258,6 +390,7 @@ typedef struct
 typedef struct
 {
 	PtValues   v;
+	gboolean   background;
 
 	/* camera */
 	PtView     view[2];
@@ -297,8 +430,19 @@ typedef struct
 	gfloat    *env_marginal;    /* cumulative chance of the rows (h + 1) */
 	gfloat    *env_pdf;         /* density per unit square */
 
-	PtWater   *water;
-	gfloat     water_glow[3];   /* light scattered back by deep water */
+	PtWater  **waters;
+	gfloat   (*water_glow)[3];  /* light scattered back by deep water */
+	guint      n_waters;
+	gboolean   has_streams;     /* there are rivers or lakes with a shape */
+	gboolean   has_sprites;
+	guint      start_in;        /* the one the camera is in, or G_MAXUINT */
+
+	PtDecal   *decals;          /* by sort order */
+	guint      n_decals;
+	BvhNode   *decal_top;
+	guint     *decal_order;
+
+	PtAir      air;
 } PtScene;
 
 /* What one camera sample returns besides its light. */
@@ -310,6 +454,8 @@ typedef struct
 	gfloat normal[3];
 	gfloat depth;               /* 0 = nothing hit */
 	gfloat alpha;
+	gfloat front[3];            /* light of the sprites before everything else */
+	gfloat fog;                 /* the share of the fog's colour over the rest */
 } PtAux;
 
 /* Prepares lookup tables; call before the first sample. */
@@ -370,6 +516,21 @@ G_GNUC_INTERNAL void _lrg_pt_denoise (gfloat       *rgb,
                                       gfloat        strength,
                                       guint         threads);
 
+/* The same from two halves of the samples (each w * h x 3), of which it
+ * leaves the mean of both in @rgb.  @var is the variance of one half, by
+ * channel. */
+G_GNUC_INTERNAL void _lrg_pt_denoise_fine (gfloat       *rgb,
+                                           const gfloat *half_a,
+                                           const gfloat *half_b,
+                                           const gfloat *var,
+                                           const gfloat *albedo,
+                                           const gfloat *normal,
+                                           const gfloat *depth,
+                                           guint         w,
+                                           guint         h,
+                                           gfloat        strength,
+                                           guint         threads);
+
 /* --- for reading worlds ------------------------------------------------------------- */
 
 G_GNUC_INTERNAL void _lrg_path_tracer_tag_instance (LrgPathTracer *self,
@@ -386,6 +547,121 @@ G_GNUC_INTERNAL gpointer _lrg_path_tracer_get_tag (LrgPathTracer *self,
                                                    guint          instance);
 
 G_GNUC_INTERNAL gboolean _lrg_path_tracer_has_view (LrgPathTracer *self);
+
+/* The view a render would start with: position, forward, right, up (unit). */
+G_GNUC_INTERNAL void     _lrg_path_tracer_get_axes (LrgPathTracer *self,
+                                                    gfloat        *eye,
+                                                    gfloat        *forward,
+                                                    gfloat        *right,
+                                                    gfloat        *up);
+
+/* Remembers that something of the world is not in the picture. */
+G_GNUC_INTERNAL void     _lrg_path_tracer_leave_out (LrgPathTracer *self,
+                                                     const gchar   *what,
+                                                     const gchar   *why);
+
+/* The images of @material end at their edges instead of repeating. */
+G_GNUC_INTERNAL void     _lrg_path_tracer_clamp_images (LrgPathTracer *self,
+                                                        LrgMaterial   *material);
+
+/* The mesh has these vertices at the end of the frame (nothing happens when
+ * the count differs).  Returns whether anything moved. */
+G_GNUC_INTERNAL gboolean _lrg_path_tracer_bend_mesh (LrgPathTracer *self,
+                                                     guint          mesh,
+                                                     const gfloat  *positions,
+                                                     const gfloat  *normals,
+                                                     guint          n_vertices);
+
+G_GNUC_INTERNAL guint    _lrg_path_tracer_get_mesh_of (LrgPathTracer *self,
+                                                       guint          instance);
+
+/* What an instance is of its component: a piece (its number), or one of
+ * these. */
+enum
+{
+	PT_PART_FIXED = 0xfffffff0u,     /* made for this moment, does not move */
+	PT_PART_ENTITY,                  /* moves with the entity */
+	PT_PART_SHAPE,                   /* and changes its shape */
+	PT_PART_SHAPE_WORLD,             /* changes its shape, in world space */
+	PT_PART_SHAPE_RIGID              /* like SHAPE, without the entity's scale */
+};
+
+G_GNUC_INTERNAL void      _lrg_path_tracer_set_part          (LrgPathTracer *self,
+                                                              guint          instance,
+                                                              guint          part);
+G_GNUC_INTERNAL guint     _lrg_path_tracer_get_part          (LrgPathTracer *self,
+                                                              guint          instance);
+
+/* The materials set on a mesh, by slot. */
+G_GNUC_INTERNAL guint     _lrg_path_tracer_get_n_materials   (LrgPathTracer *self,
+                                                              guint          mesh);
+G_GNUC_INTERNAL GObject * _lrg_path_tracer_get_mesh_material (LrgPathTracer *self,
+                                                              guint          mesh,
+                                                              guint          slot);
+
+/* Marks a material the reader made as a picture that mixes with what is
+ * behind it, or as the surface of water. */
+G_GNUC_INTERNAL void     _lrg_pt_material_set_sprite (LrgMaterial  *material,
+                                                      PtSpriteMode  mode);
+G_GNUC_INTERNAL void     _lrg_pt_material_set_water  (LrgMaterial    *material,
+                                                      const gfloat   *deep,
+                                                      const PtDetail *detail);
+
+/* Takes @decal, whose textures it now owns. */
+G_GNUC_INTERNAL void     _lrg_path_tracer_add_decal (LrgPathTracer *self,
+                                                     const PtDecal *decal);
+
+/* The pixels of a file or of a texture of the open window (a new
+ * reference), or NULL. */
+G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_texture (LrgPathTracer *self,
+                                                           GrlTexture    *texture,
+                                                           const gchar   *file);
+G_GNUC_INTERNAL void     _lrg_path_tracer_set_texture (LrgPathTracer   *self,
+                                                       LrgMaterial     *material,
+                                                       LrgMaterialSlot  slot,
+                                                       PtTexture       *texture);
+
+/* A mesh with a name: a later scene of the same tracer finds it again, with
+ * its materials and their images, when it keeps assets. */
+G_GNUC_INTERNAL guint    _lrg_path_tracer_recall_mesh (LrgPathTracer *self,
+                                                       const gchar   *name);
+G_GNUC_INTERNAL void     _lrg_path_tracer_name_mesh   (LrgPathTracer *self,
+                                                       guint          mesh,
+                                                       const gchar   *name);
+
+/* What reading one world shares. */
+typedef struct
+{
+	LrgPathTracer *tracer;
+	LrgWorld3D    *world;
+	GHashTable    *shared;       /* what a mesh shows -> its number */
+	gfloat         eye[3];
+	gfloat         forward[3];
+	gfloat         right[3];
+	gfloat         up[3];
+} PtReader;
+
+/* lrg-path-tracer-world.c, used by the other reader too */
+G_GNUC_INTERNAL gboolean      _lrg_pt_is_shown       (LrgComponent *component);
+G_GNUC_INTERNAL LrgMaterial * _lrg_pt_model_material (LrgPathTracer *self,
+                                                      gconstpointer  model,
+                                                      gint           mesh);
+/* a loaded model or a glTF / OBJ file, one slot per mesh, in its own
+ * materials; @only is one mesh or -1 */
+G_GNUC_INTERNAL guint         _lrg_pt_model_mesh     (PtReader    *r,
+                                                      GrlModel    *model,
+                                                      gint         only);
+G_GNUC_INTERNAL guint         _lrg_pt_file_mesh      (PtReader    *r,
+                                                      const gchar *file,
+                                                      gint         only);
+G_GNUC_INTERNAL gchar *       _lrg_pt_find_file      (LrgPathTracer   *self,
+                                                      LrgAssetManager *manager,
+                                                      const gchar     *asset);
+
+/* lrg-path-tracer-content.c */
+G_GNUC_INTERNAL guint _lrg_pt_add_content (PtReader *r);
+G_GNUC_INTERNAL guint _lrg_pt_end_content (LrgPathTracer *self,
+                                           LrgWorld3D    *world);
 
 /* A name for the shape of @mesh, equal for equal meshes. */
 G_GNUC_INTERNAL gchar *  _lrg_pt_mesh_key (const LrgMeshData *mesh);

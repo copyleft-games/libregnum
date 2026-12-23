@@ -83,6 +83,29 @@ GType lrg_path_tracer_output_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_PATH_TRACER_OUTPUT (lrg_path_tracer_output_get_type ())
 
 /**
+ * LrgPathTracerDenoiser:
+ * @LRG_PATH_TRACER_DENOISER_FAST: a wavelet filter steered by surfaces and
+ *   noise: quick, made for few samples; it softens fine detail
+ * @LRG_PATH_TRACER_DENOISER_FINE: compares whole neighbourhoods in two
+ *   halves of the samples and only averages what is alike beyond the
+ *   noise: keeps detail, and smooths grain where surfaces say little, as on
+ *   far water.  Some seconds for a large picture
+ *
+ * How #LrgPathTracerSettings:denoise removes noise.
+ *
+ * Since: 0.34
+ */
+typedef enum
+{
+	LRG_PATH_TRACER_DENOISER_FAST,
+	LRG_PATH_TRACER_DENOISER_FINE
+} LrgPathTracerDenoiser;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_path_tracer_denoiser_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_PATH_TRACER_DENOISER (lrg_path_tracer_denoiser_get_type ())
+
+/**
  * LrgPathTracerVisibility: (type flags)
  * @LRG_PATH_TRACER_VISIBLE_NONE: nowhere
  * @LRG_PATH_TRACER_VISIBLE_CAMERA: seen directly by the camera
@@ -541,11 +564,33 @@ guint lrg_path_tracer_add_area_light (LrgPathTracer          *self,
  * @environment: (nullable): the sky, %NULL for the flat sky colour
  *
  * Lights the scene with an environment and shows it behind.  It is sampled
- * when a render starts.  Fog is not rendered.
+ * when a render starts.  Its fog takes lrg_path_tracer_set_atmosphere().
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_environment (LrgPathTracer  *self,
                                       LrgEnvironment *environment);
+
+/**
+ * lrg_path_tracer_set_atmosphere:
+ * @self: an #LrgPathTracer
+ * @environment: (nullable): where the settings come from, %NULL for clear
+ *   air
+ *
+ * Takes over the fog of @environment (lrg_environment_set_fog(),
+ * lrg_environment_set_fog_height()) and its light shafts
+ * (lrg_environment_set_volumetric()) as they are now, each when it is on.
+ * Both look as in real time: the fog covers surfaces and leaves the sky
+ * alone, the scattered light of the directional lights lies over
+ * everything and is cut by shadows.  They are seen by the camera, in
+ * mirrors and through glass; light bouncing between surfaces does not
+ * meet them.  lrg_path_tracer_add_world() calls this,
+ * lrg_path_tracer_set_environment() does not.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_set_atmosphere (LrgPathTracer  *self,
+                                     LrgEnvironment *environment);
 
 /**
  * lrg_path_tracer_set_sky_color:
@@ -567,10 +612,24 @@ void lrg_path_tracer_set_sky_color (LrgPathTracer *self,
  * @self: an #LrgPathTracer
  * @water: (nullable): the water, %NULL for none
  *
- * Adds one body of water.
+ * Replaces every body of water by this one.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_water (LrgPathTracer      *self,
+                                LrgPathTracerWater *water);
+
+/**
+ * lrg_path_tracer_add_water:
+ * @self: an #LrgPathTracer
+ * @water: another body of water
+ *
+ * Adds a body of water to those there are: a pool beside a lake, basins at
+ * several heights.  They should not overlap.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_add_water (LrgPathTracer      *self,
                                 LrgPathTracerWater *water);
 
 /* --- worlds ------------------------------------------------------------------- */
@@ -604,15 +663,18 @@ const gchar * lrg_path_tracer_get_base_dir (LrgPathTracer *self);
  * @self: an #LrgPathTracer
  * @world: the world
  *
- * Adds what @world shows: active #LrgMeshRendererComponent (built-in
- * shapes, meshes made in code, loaded models, glTF and OBJ files, with their
- * materials), #LrgGroomComponent (full strands, bent by the wind as they
- * are now), its lights, its environment, the first flat or lake
- * #LrgWaterComponent (with its extra waves and absorption), and its active
- * camera when no camera was set, with the lens and shutter of an
- * #LrgPhysicalCamera beside it.
- * Terrain, foliage, skinned models, particles, billboards and decals are
- * not included.
+ * Adds what @world shows at this moment: meshes, models, coats, terrain
+ * with its painted layers and holes, foliage, posed characters, the finest
+ * level of LOD objects, billboards and particles (turned to the camera),
+ * tile maps, cloth, bent and broken things, voxel worlds, decals, every
+ * body of water with the waves of its real-time surface, lights,
+ * environment and fog, and the active camera when no camera was set, with
+ * the lens and shutter of an #LrgPhysicalCamera beside it.  Components of
+ * the game's own are asked for their render items.
+ *
+ * Sprites are turned to the camera as it is now, so set another camera
+ * before.  What cannot be shown is listed by
+ * lrg_path_tracer_get_left_out().
  *
  * Returns: the number of instances added
  */
@@ -621,12 +683,59 @@ guint lrg_path_tracer_add_world (LrgPathTracer *self,
                                  LrgWorld3D    *world);
 
 /**
+ * lrg_path_tracer_get_left_out:
+ * @self: an #LrgPathTracer
+ *
+ * What the worlds of this scene contain and the picture will not show, one
+ * line each: the kind of component and why.  Empty when nothing is
+ * missing.
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the lines, sorted
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gchar ** lrg_path_tracer_get_left_out (LrgPathTracer *self);
+
+/**
+ * lrg_path_tracer_set_keep_assets:
+ * @self: an #LrgPathTracer
+ * @keep: whether to keep them
+ *
+ * Keeps model files, terrain chunks and texture files in memory after
+ * lrg_path_tracer_clear(), with their search trees, so that the next
+ * lrg_path_tracer_add_world() only copies what moves or changes.  For a
+ * game that takes pictures while it runs: read the world once behind a
+ * loading screen and every later picture starts quickly.  Files and
+ * terrain that change are read again.  Off by default; turning it off
+ * frees the memory.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_set_keep_assets (LrgPathTracer *self,
+                                      gboolean       keep);
+
+/**
+ * lrg_path_tracer_get_keep_assets:
+ * @self: an #LrgPathTracer
+ *
+ * Returns: whether assets stay in memory between scenes
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_path_tracer_get_keep_assets (LrgPathTracer *self);
+
+/**
  * lrg_path_tracer_set_world_end:
  * @self: an #LrgPathTracer
  * @world: a world given to lrg_path_tracer_add_world(), one frame later
  *
- * Takes the present transforms of its entities as the end of their motion:
- * add the world, step it, call this, render.
+ * Takes the present transforms of its entities as the end of their motion,
+ * and the present shapes of characters, cloth and bent things as the end
+ * of their movement: add the world, step it, call this, render.  Particles
+ * and water stand still.
  *
  * Returns: the number of instances that moved
  */
@@ -672,6 +781,29 @@ guint64 lrg_path_tracer_get_n_triangles (LrgPathTracer *self);
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_path_tracer_get_n_lights (LrgPathTracer *self);
+
+/**
+ * lrg_path_tracer_get_n_waters:
+ * @self: an #LrgPathTracer
+ *
+ * Returns: the number of flat bodies of water; rivers and lakes with an
+ *   outline are instances
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_path_tracer_get_n_waters (LrgPathTracer *self);
+
+/**
+ * lrg_path_tracer_get_n_decals:
+ * @self: an #LrgPathTracer
+ *
+ * Returns: the number of decals
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_path_tracer_get_n_decals (LrgPathTracer *self);
 
 /* --- rendering -------------------------------------------------------------------- */
 
@@ -726,6 +858,88 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_path_tracer_render_finish (LrgPathTracer  *self,
                                         GAsyncResult   *result,
                                         GError        **error);
+
+/**
+ * lrg_path_tracer_prepare_world:
+ * @self: an #LrgPathTracer
+ * @world: the world pictures will be taken of
+ *
+ * Reads the models, terrain and textures of @world and builds their search
+ * trees, and keeps them (lrg_path_tracer_set_keep_assets()), so that
+ * lrg_path_tracer_capture_async() finds them ready.  For a loading screen:
+ * it takes as long as the files need.  Clears the scene.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_prepare_world (LrgPathTracer *self,
+                                    LrgWorld3D    *world);
+
+/**
+ * lrg_path_tracer_capture_async:
+ * @self: an #LrgPathTracer
+ * @world: the world of a running game
+ * @camera: (nullable): the camera, %NULL for the world's active one with
+ *   its lens
+ * @cancellable: (nullable): stops the render
+ * @callback: (scope async): called when the picture is done
+ * @user_data: data for @callback
+ *
+ * Takes a picture of a game that goes on.  This call copies what the
+ * picture needs, on the thread of the game: afterwards the world may move,
+ * change or be freed.  The picture is made by half of the processor's
+ * cores (#LrgPathTracerSettings:threads chooses another number), behind
+ * the game's own threads.
+ * #LrgPathTracer::progress reports, and lrg_path_tracer_get_canvas() has
+ * the picture so far.  Call lrg_path_tracer_capture_finish() in @callback;
+ * while a picture is made another one fails with #G_IO_ERROR_PENDING.
+ *
+ * The callback and the progress need the main context of this thread to
+ * run, as a game's loop does or g_main_context_iteration() between frames.
+ *
+ * The first picture of a world reads its files and builds its terrain,
+ * which can take longer than a frame:
+ * lrg_path_tracer_prepare_world() does that ahead.
+ * lrg_path_tracer_get_snapshot_time() tells how long the copy took.
+ *
+ * Replaces the scene of @self and turns #LrgPathTracer:keep-assets on.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_capture_async (LrgPathTracer       *self,
+                                    LrgWorld3D          *world,
+                                    LrgCamera3D         *camera,
+                                    GCancellable        *cancellable,
+                                    GAsyncReadyCallback  callback,
+                                    gpointer             user_data);
+
+/**
+ * lrg_path_tracer_capture_finish:
+ * @self: an #LrgPathTracer
+ * @result: the result given to the callback
+ * @error: (nullable): return location for error
+ *
+ * Returns: %TRUE when the picture is done, see lrg_path_tracer_render()
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_path_tracer_capture_finish (LrgPathTracer  *self,
+                                         GAsyncResult   *result,
+                                         GError        **error);
+
+/**
+ * lrg_path_tracer_get_snapshot_time:
+ * @self: an #LrgPathTracer
+ *
+ * Returns: the seconds the last lrg_path_tracer_capture_async() kept its
+ *   caller
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_path_tracer_get_snapshot_time (LrgPathTracer *self);
 
 /**
  * lrg_path_tracer_is_running:

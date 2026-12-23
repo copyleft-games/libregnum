@@ -999,3 +999,9 @@ lrg_terrain_component_release_gpu (LrgTerrainComponent *self)
 	if (self->asset != NULL)
 		lrg_foliage_release_gpu (lrg_terrain_asset_get_foliage (self->asset));
 }
+
+gfloat
+_lrg_terrain_component_get_time (LrgComponent *component)
+{
+	return LRG_TERRAIN_COMPONENT (component)->time;
+}

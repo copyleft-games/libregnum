@@ -31,9 +31,12 @@
 #include "config.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "lrg-path-tracer-private.h"
+#include "../graphics/lrg-decal.h"
+#include "../graphics/lrg-light-set-private.h"
 
 #define PT_PI          BAKE_PI
 #define PT_INV_PI      (0.31830988618379067154f)
@@ -44,7 +47,11 @@
 #define LUT_N          (64)
 #define MEDIA_MAX      (6)
 #define PT_EMIT_MAX    (1u << 24)  /* glowing triangles aimed at */
-#define MEDIUM_WATER   (G_MAXUINT)
+#define MEDIUM_WATER   (G_MAXUINT - 0xffffu)   /* + the number of the water */
+#define WATERS_MAX     (0xffffu)
+#define SPRITES_MAX    (128)       /* layers on one ray; the nearest count */
+#define AIR_STEPS      (16)
+#define DECALS_MAX     (32)        /* on one point */
 
 /* ==========================================================================
  * Samples
@@ -132,6 +139,8 @@ typedef struct
 	gfloat  time;
 	guint   vis;        /* LrgPathTracerVisibility bits it looks for */
 	guint32 salt;       /* random number for blended alpha */
+	struct _PtLayers *layers;  /* where sprites on the way are noted; NULL:
+	                            * the ray does not see them */
 } PtRay;
 
 typedef struct
@@ -143,6 +152,42 @@ typedef struct
 	gfloat   v;
 	gboolean backface;
 } PtHit;
+
+/* The sprites a ray went through, in no order.  All of them come from one
+ * search, so any number may lie on one spot. */
+typedef struct _PtLayers
+{
+	guint n;
+	PtHit hit[SPRITES_MAX];
+} PtLayers;
+
+static void
+note_layer (PtLayers         *l,
+            guint             inst,
+            const LrgBakeHit *h)
+{
+	guint at = l->n;
+	guint i;
+
+	if (l->n == SPRITES_MAX)
+	{
+		/* instead of the farthest one */
+		at = 0;
+		for (i = 1; i < SPRITES_MAX; i++)
+			if (l->hit[i].t > l->hit[at].t)
+				at = i;
+		if (l->hit[at].t <= h->t)
+			return;
+	}
+	else
+		l->n++;
+	l->hit[at].t = h->t;
+	l->hit[at].inst = inst;
+	l->hit[at].tri = h->triangle;
+	l->hit[at].u = h->u;
+	l->hit[at].v = h->v;
+	l->hit[at].backface = h->backface;
+}
 
 static inline void
 xform_point (const gfloat *m,
@@ -205,6 +250,187 @@ inst_transform (const PtInst  *in,
 	_lrg_pt_motion_at (in->motion, time, m, inv);
 	*out_m = m;
 	*out_inv = inv;
+}
+
+/* --- meshes that change their shape ---------------------------------------- */
+
+/* A corner of a triangle at @time. */
+static inline void
+mesh_corner (const PtMesh *mesh,
+             guint32       vertex,
+             gfloat        time,
+             gfloat       *out)
+{
+	const gfloat *p = mesh->pos + (gsize)vertex * 3u;
+	gint          k;
+
+	if (mesh->pos_end == NULL)
+	{
+		memcpy (out, p, 3 * sizeof (gfloat));
+		return;
+	}
+	for (k = 0; k < 3; k++)
+		out[k] = p[k] + (mesh->pos_end[(gsize)vertex * 3u + (gsize)k] - p[k]) * time;
+}
+
+static inline void
+mesh_normal (const PtMesh *mesh,
+             guint32       vertex,
+             gfloat        time,
+             gfloat       *out)
+{
+	const gfloat *p = mesh->nrm + (gsize)vertex * 3u;
+	gint          k;
+
+	if (mesh->nrm_end == NULL)
+	{
+		memcpy (out, p, 3 * sizeof (gfloat));
+		return;
+	}
+	for (k = 0; k < 3; k++)
+		out[k] = p[k] + (mesh->nrm_end[(gsize)vertex * 3u + (gsize)k] - p[k]) * time;
+}
+
+void
+_lrg_pt_mesh_build_way (PtMesh *m)
+{
+	g_autofree gfloat *boxes = g_new (gfloat, (gsize)m->n_tris * 6u);
+	guint              t;
+	gint               j;
+	gint               k;
+
+	for (t = 0; t < m->n_tris; t++)
+	{
+		gfloat *b = boxes + (gsize)t * 6u;
+
+		b[0] = b[1] = b[2] = G_MAXFLOAT;
+		b[3] = b[4] = b[5] = -G_MAXFLOAT;
+		for (j = 0; j < 6; j++)
+		{
+			gfloat p[3];
+
+			mesh_corner (m, m->idx[(gsize)t * 3u + (gsize)(j % 3)], j < 3 ? 0.0f : 1.0f, p);
+			for (k = 0; k < 3; k++)
+			{
+				b[k] = MIN (b[k], p[k]);
+				b[3 + k] = MAX (b[3 + k], p[k]);
+			}
+		}
+		for (k = 0; k < 3; k++)
+		{
+			gfloat pad = 1e-6f * MAX (fabsf (b[k]), fabsf (b[3 + k])) + 1e-9f;
+
+			b[k] -= pad;
+			b[3 + k] += pad;
+		}
+	}
+	m->way = _lrg_bake_bvh_build_boxes (boxes, m->n_tris, &m->way_order);
+}
+
+/* _lrg_bake_bvh_trace() for a mesh that changes its shape. */
+static gboolean
+way_trace (const PtMesh *mesh,
+           gfloat        time,
+           const gfloat *o,
+           const gfloat *d,
+           gfloat        t_max,
+           gboolean      any,
+           BvhPassFunc   pass,
+           gpointer      data,
+           LrgBakeHit   *out)
+{
+	BvhRay   r;
+	guint    stack[BVH_STACK];
+	guint    sp = 0;
+	gfloat   best = t_max;
+	gboolean found = FALSE;
+
+	if (mesh->way == NULL)
+		return FALSE;
+	ray_init (&r, o, d);
+	stack[sp++] = 0;
+	while (sp > 0)
+	{
+		const BvhNode *n = &mesh->way[stack[--sp]];
+		gint           i;
+
+		if (slab (&r, n, 0.0f, best) == G_MAXFLOAT)
+			continue;
+		if (n->count == 0)
+		{
+			if (sp + 2u <= BVH_STACK)
+			{
+				stack[sp++] = (guint)n->first + 1u;
+				stack[sp++] = (guint)n->first;
+			}
+			continue;
+		}
+		for (i = 0; i < n->count; i++)
+		{
+			guint          tri = mesh->way_order[n->first + i];
+			const guint32 *ix = mesh->idx + (gsize)tri * 3u;
+			LrgBakeHit     h;
+			gfloat         p[3][3];
+			gfloat         e1[3];
+			gfloat         e2[3];
+			gfloat         a[3];
+			gfloat         b[3];
+			gfloat         c[3];
+			gfloat         det;
+			gint           k;
+
+			for (k = 0; k < 3; k++)
+				mesh_corner (mesh, ix[k], time, p[k]);
+			for (k = 0; k < 3; k++)
+			{
+				e1[k] = p[1][k] - p[0][k];
+				e2[k] = p[2][k] - p[0][k];
+				c[k] = o[k] - p[0][k];
+			}
+			/* Moller-Trumbore */
+			cross3 (d, e2, a);
+			det = dot3 (e1, a);
+			if (det == 0.0f || !isfinite (det))
+				continue;
+			h.u = dot3 (c, a) / det;
+			if (h.u < 0.0f || h.u > 1.0f)
+				continue;
+			cross3 (c, e1, b);
+			h.v = dot3 (d, b) / det;
+			if (h.v < 0.0f || h.u + h.v > 1.0f)
+				continue;
+			h.t = dot3 (e2, b) / det;
+			if (!(h.t > 0.0f) || h.t >= best)
+				continue;
+			h.triangle = tri;
+			h.backface = det < 0.0f;
+			if (pass != NULL && pass (&h, data))
+				continue;
+			if (any)
+				return TRUE;
+			best = h.t;
+			found = TRUE;
+			if (out != NULL)
+				*out = h;
+		}
+	}
+	return found;
+}
+
+static inline gboolean
+mesh_trace (const PtMesh *mesh,
+            gfloat        time,
+            const gfloat *o,
+            const gfloat *d,
+            gfloat        t_max,
+            gboolean      any,
+            BvhPassFunc   pass,
+            gpointer      data,
+            LrgBakeHit   *out)
+{
+	if (mesh->pos_end != NULL)
+		return way_trace (mesh, time, o, d, t_max, any, pass, data, out);
+	return _lrg_bake_bvh_trace (mesh->bvh, o, d, 0.0f, t_max, any, pass, data, out);
 }
 
 static inline const PtMat *
@@ -282,6 +508,11 @@ _lrg_pt_tex_sample (const PtTexture *t,
 	gint          i;
 	gint          k;
 
+	if (t->clamp)
+	{
+		u = CLAMP (u, 0.5f / (gfloat)t->w, 1.0f - 0.5f / (gfloat)t->w);
+		v = CLAMP (v, 0.5f / (gfloat)t->h, 1.0f - 0.5f / (gfloat)t->h);
+	}
 	/* repeat, bilinear between texel centres */
 	u -= floorf (u);
 	v -= floorf (v);
@@ -428,10 +659,17 @@ passes (const PtScene    *s,
         const PtInst     *in,
         guint             inst,
         const LrgBakeHit *h,
-        guint32           salt)
+        guint32           salt,
+        PtLayers         *layers)
 {
 	const PtMat *mat = inst_material (s, in, h->triangle);
 
+	if (mat->sprite != PT_SPRITE_NONE)
+	{
+		if (layers != NULL && surface_alpha (mat, in->mesh, h->triangle, h->u, h->v) > 0.002f)
+			note_layer (layers, inst, h);
+		return TRUE;
+	}
 	if (is_culled (s, mat, h->backface))
 		return TRUE;
 	switch (mat->alpha_mode)
@@ -454,6 +692,7 @@ typedef struct
 	const PtInst  *in;
 	guint          inst;
 	guint32        salt;
+	PtLayers      *layers;
 } Filter;
 
 static gboolean
@@ -462,7 +701,7 @@ filter_hit (const LrgBakeHit *h,
 {
 	const Filter *f = data;
 
-	return passes (f->s, f->in, f->inst, h, f->salt);
+	return passes (f->s, f->in, f->inst, h, f->salt, f->layers);
 }
 
 static gboolean
@@ -513,8 +752,9 @@ intersect (const PtScene *s,
 				filter.in = in;
 				filter.inst = id;
 				filter.salt = ray->salt;
-				if (!_lrg_bake_bvh_trace (in->mesh->bvh, o, d, 0.0f, best, FALSE,
-				                          (in->flags & PT_INST_FILTER) ? filter_hit : NULL, &filter, &h))
+				filter.layers = ray->layers;
+				if (!mesh_trace (in->mesh, ray->time, o, d, best, FALSE,
+				                 (in->flags & PT_INST_FILTER) ? filter_hit : NULL, &filter, &h))
 					continue;
 				best = h.t;
 				hit->t = h.t;
@@ -640,15 +880,18 @@ shade_hit (const LrgBakeHit *h,
 		if (clear)
 		{
 			const guint32 *ix = in->mesh->idx + (gsize)h->triangle * 3u;
-			const gfloat  *p0 = in->mesh->pos + (gsize)ix[0] * 3u;
-			const gfloat  *p1 = in->mesh->pos + (gsize)ix[1] * 3u;
-			const gfloat  *p2 = in->mesh->pos + (gsize)ix[2] * 3u;
+			gfloat         p0[3];
+			gfloat         p1[3];
+			gfloat         p2[3];
 			gfloat         e1[3];
 			gfloat         e2[3];
 			gfloat         ng[3];
 			gfloat         ct;
 			gfloat         f;
 
+			mesh_corner (in->mesh, ix[0], sh->ray->time, p0);
+			mesh_corner (in->mesh, ix[1], sh->ray->time, p1);
+			mesh_corner (in->mesh, ix[2], sh->ray->time, p2);
 			for (k = 0; k < 3; k++)
 			{
 				e1[k] = p1[k] - p0[k];
@@ -683,11 +926,11 @@ shade_hit (const LrgBakeHit *h,
 
 /* What water leaves of the light on the way; FALSE when it blocks it. */
 static gboolean
-shade_water (Shade    *sh,
-             gfloat    t_max,
-             gboolean  in_water)
+shade_water (Shade         *sh,
+             const PtWater *w,
+             gfloat         t_max,
+             gboolean       in_water)
 {
-	const PtWater *w = sh->s->water;
 	const gfloat  *d = sh->ray->d;
 	gfloat         enter = -G_MAXFLOAT;
 	gfloat         end = G_MAXFLOAT;
@@ -752,13 +995,13 @@ shade_water (Shade    *sh,
 /*
  * How much light crosses the segment: @open what met nothing or only
  * holes, @clear what went through clear glass or water.  @in_water: the
- * segment starts in the water.
+ * number of the water the segment starts in, or G_MAXUINT.
  */
 static gboolean
 shadow (const PtScene *s,
         const PtRay   *ray,
         gfloat         t_max,
-        gboolean       in_water,
+        guint          in_water,
         gfloat        *open,
         gfloat        *clear)
 {
@@ -766,6 +1009,7 @@ shadow (const PtScene *s,
 	Shade  sh;
 	guint  stack[BVH_STACK];
 	guint  sp = 0;
+	guint  w;
 	gint   k;
 
 	memset (&sh, 0, sizeof sh);
@@ -773,8 +1017,9 @@ shadow (const PtScene *s,
 	sh.ray = ray;
 	for (k = 0; k < 3; k++)
 		sh.open[k] = sh.tr[k] = 1.0f;
-	if (s->water != NULL && !shade_water (&sh, t_max, in_water))
-		return FALSE;
+	for (w = 0; w < s->n_waters; w++)
+		if (!shade_water (&sh, s->waters[w], t_max, w == in_water))
+			return FALSE;
 
 	ray_init (&r, ray->o, ray->d);
 	if (s->top != NULL)
@@ -811,8 +1056,8 @@ shadow (const PtScene *s,
 			xform_vector (sh.inv, ray->d, d);
 			sh.in = in;
 			sh.n_seen = 0;
-			if (_lrg_bake_bvh_trace (in->mesh->bvh, o, d, 0.0f, t_max, TRUE,
-			                         (in->flags & (PT_INST_FILTER | PT_INST_CLEAR)) ? shade_hit : NULL, &sh, NULL))
+			if (mesh_trace (in->mesh, ray->time, o, d, t_max, TRUE,
+			                (in->flags & (PT_INST_FILTER | PT_INST_CLEAR)) ? shade_hit : NULL, &sh, NULL))
 				return FALSE;
 		}
 	}
@@ -1042,6 +1287,171 @@ face_viewer (gfloat       *n,
 	normalize3 (n);
 }
 
+static inline gfloat
+smooth (gfloat a,
+        gfloat b,
+        gfloat x)
+{
+	x = CLAMP ((x - a) / (b - a), 0.0f, 1.0f);
+	return x * x * (3.0f - 2.0f * x);
+}
+
+/* The colour of a decal's map at box coordinates @u, @v. */
+static void
+decal_texel (const PtDecal *d,
+             guint          map,
+             gfloat         u,
+             gfloat         v,
+             gfloat        *out)
+{
+	const PtTexture *t = d->tex[map];
+	gfloat           hx = 0.5f / (gfloat)t->w;
+	gfloat           hy = 0.5f / (gfloat)t->h;
+
+	/* never past the edge of the rectangle */
+	u = CLAMP (d->rect[0] + u * d->rect[2], d->rect[0] + hx, MAX (d->rect[0] + d->rect[2] - hx, d->rect[0] + hx));
+	v = CLAMP (d->rect[1] + v * d->rect[3], d->rect[1] + hy, MAX (d->rect[1] + d->rect[3] - hy, d->rect[1] + hy));
+	_lrg_pt_tex_sample (t, u, v, FALSE, out);
+}
+
+/* lrg_decal_one() of LRG_DECAL_GLSL. */
+static void
+paint_decal (const PtDecal *d,
+             Surf          *f)
+{
+	gfloat l[3];
+	gfloat col[4];
+	gfloat t[4];
+	gfloat a;
+	gfloat w;
+	gint   k;
+
+	if ((d->layers & f->layer_bit) == 0)
+		return;
+	xform_point (d->inv, f->p, l);
+	if (fabsf (l[0]) > 0.5f || fabsf (l[1]) > 0.5f || fabsf (l[2]) > 0.5f)
+		return;
+	a = d->opacity * smooth (d->fade_end - 1e-4f, d->fade_start, dot3 (f->ng, d->up));
+	if (d->depth_fade > 0.0f)
+		a *= 1.0f - smooth (1.0f - d->depth_fade, 1.0f, fabsf (l[1]) * 2.0f);
+	if (!(a > 0.0f))
+		return;
+	memcpy (col, d->color, sizeof col);
+	if (d->tex[0] != NULL)
+	{
+		decal_texel (d, 0, l[0] + 0.5f, l[2] + 0.5f, t);
+		for (k = 0; k < 4; k++)
+			col[k] *= t[k];
+	}
+	w = CLAMP (a * col[3], 0.0f, 1.0f);
+	if (!(w > 0.0f))
+		return;
+	if (d->channels & LRG_DECAL_CHANNEL_ALBEDO)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			gfloat c = to_linear (col[k]);
+
+			if (d->blend == LRG_DECAL_BLEND_MULTIPLY)
+				f->base[k] *= 1.0f + (c - 1.0f) * w;
+			else if (d->blend == LRG_DECAL_BLEND_ADD)
+				f->base[k] += c * w;
+			else
+				f->base[k] += (c - f->base[k]) * w;
+			f->base[k] = CLAMP (f->base[k], 0.0f, 1.0f);
+		}
+	}
+	if ((d->channels & LRG_DECAL_CHANNEL_NORMAL) && d->tex[1] != NULL)
+	{
+		gfloat n[3];
+		gfloat share = CLAMP (w * d->normal_strength, 0.0f, 1.0f);
+
+		decal_texel (d, 1, l[0] + 0.5f, l[2] + 0.5f, t);
+		for (k = 0; k < 3; k++)
+			n[k] = d->x[k] * (t[0] * 2.0f - 1.0f) - d->z[k] * (t[1] * 2.0f - 1.0f) + d->up[k] * (t[2] * 2.0f - 1.0f);
+		if (normalize3 (n) > 1e-6f)
+		{
+			for (k = 0; k < 3; k++)
+				n[k] = f->n[k] + (n[k] - f->n[k]) * share;
+			if (normalize3 (n) > 1e-6f)
+				memcpy (f->n, n, sizeof n);
+		}
+	}
+	if (d->channels & (LRG_DECAL_CHANNEL_ROUGHNESS | LRG_DECAL_CHANNEL_METALLIC))
+	{
+		gfloat rough = d->roughness;
+		gfloat metal = d->metallic;
+
+		if (d->tex[2] != NULL)
+		{
+			decal_texel (d, 2, l[0] + 0.5f, l[2] + 0.5f, t);
+			rough = t[1];
+			metal = t[2];
+		}
+		if (d->channels & LRG_DECAL_CHANNEL_ROUGHNESS)
+			f->roughness += (CLAMP (rough, 0.0f, 1.0f) - f->roughness) * w;
+		if (d->channels & LRG_DECAL_CHANNEL_METALLIC)
+			f->metallic += (CLAMP (metal, 0.0f, 1.0f) - f->metallic) * w;
+	}
+}
+
+/* Every decal over the point, in their order. */
+static void
+paint_decals (const PtScene *s,
+              Surf          *f)
+{
+	guint stack[BVH_STACK];
+	guint found[DECALS_MAX];
+	guint n_found = 0;
+	guint sp = 0;
+	guint i;
+
+	if (s->decal_top == NULL)
+		return;
+	stack[sp++] = 0;
+	while (sp > 0)
+	{
+		const BvhNode *n = &s->decal_top[stack[--sp]];
+
+		if (f->p[0] < n->bmin[0] || f->p[1] < n->bmin[1] || f->p[2] < n->bmin[2]
+		    || f->p[0] > n->bmax[0] || f->p[1] > n->bmax[1] || f->p[2] > n->bmax[2])
+			continue;
+		if (n->count == 0)
+		{
+			if (sp + 2u <= BVH_STACK)
+			{
+				stack[sp++] = (guint)n->first + 1u;
+				stack[sp++] = (guint)n->first;
+			}
+			continue;
+		}
+		for (i = 0; i < (guint)n->count; i++)
+		{
+			guint          id = s->decal_order[(guint)n->first + i];
+			const PtDecal *d = &s->decals[id];
+			guint          at;
+
+			if (f->p[0] < d->box[0] || f->p[1] < d->box[1] || f->p[2] < d->box[2]
+			    || f->p[0] > d->box[3] || f->p[1] > d->box[4] || f->p[2] > d->box[5])
+				continue;
+			/* full: the topmost ones count */
+			if (n_found == DECALS_MAX)
+			{
+				if (id < found[0])
+					continue;
+				memmove (found, found + 1, (DECALS_MAX - 1) * sizeof found[0]);
+				n_found--;
+			}
+			for (at = n_found; at > 0 && found[at - 1u] > id; at--)
+				found[at] = found[at - 1u];
+			found[at] = id;
+			n_found++;
+		}
+	}
+	for (i = 0; i < n_found; i++)
+		paint_decal (&s->decals[found[i]], f);
+}
+
 /* Fills the material of a hit. */
 static void
 surface_at (const PtScene *s,
@@ -1053,7 +1463,7 @@ surface_at (const PtScene *s,
 	const PtMesh  *mesh = in->mesh;
 	const PtMat   *mat = inst_material (s, in, hit->tri);
 	const guint32 *ix = mesh->idx + (gsize)hit->tri * 3u;
-	const gfloat  *p[3];
+	gfloat         p[3][3];
 	gfloat         w[3];
 	gfloat         ma[16];
 	gfloat         mb[16];
@@ -1077,7 +1487,7 @@ surface_at (const PtScene *s,
 	w[1] = hit->u;
 	w[2] = hit->v;
 	for (j = 0; j < 3; j++)
-		p[j] = mesh->pos + (gsize)ix[j] * 3u;
+		mesh_corner (mesh, ix[j], ray->time, p[j]);
 	for (k = 0; k < 3; k++)
 	{
 		e1[k] = p[1][k] - p[0][k];
@@ -1110,14 +1520,18 @@ surface_at (const PtScene *s,
 	if (mesh->nrm != NULL)
 	{
 		gfloat lift[3] = { 0.0f, 0.0f, 0.0f };
+		gfloat vn[3][3];
 		gfloat side;
 		gfloat reach;
 
 		for (k = 0; k < 3; k++)
 			n[k] = 0.0f;
 		for (j = 0; j < 3; j++)
+		{
+			mesh_normal (mesh, ix[j], ray->time, vn[j]);
 			for (k = 0; k < 3; k++)
-				n[k] += mesh->nrm[(gsize)ix[j] * 3u + (guint)k] * w[j];
+				n[k] += vn[j][k] * w[j];
+		}
 		side = dot3 (n, ng) < 0.0f ? -1.0f : 1.0f;
 		for (k = 0; k < 3; k++)
 			n[k] *= side;
@@ -1131,7 +1545,7 @@ surface_at (const PtScene *s,
 			 * not shade each other where the light grazes them */
 			for (j = 0; j < 3; j++)
 			{
-				const gfloat *nv = mesh->nrm + (gsize)ix[j] * 3u;
+				const gfloat *nv = vn[j];
 				gfloat        q[3];
 				gfloat        dist;
 
@@ -1205,6 +1619,17 @@ surface_at (const PtScene *s,
 				memcpy (f->n, f->nc, sizeof f->n);
 		}
 	}
+	if (mat->detail.on)
+	{
+		/* ripples of the water shader on a river */
+		gfloat s2[2];
+		gfloat side = f->n[1] < 0.0f ? -1.0f : 1.0f;
+
+		_lrg_pt_detail_slopes (&mat->detail, f->p[0], f->p[2], s2);
+		f->n[0] -= side * s2[0];
+		f->n[2] -= side * s2[1];
+		normalize3 (f->n);
+	}
 	face_viewer (f->nc, wo);
 	face_viewer (f->n, wo);
 
@@ -1216,6 +1641,11 @@ surface_at (const PtScene *s,
 		_lrg_pt_tex_sample (mat->tex[LRG_MATERIAL_SLOT_EMISSION], uv[0], uv[1], TRUE, c);
 		for (k = 0; k < 3; k++)
 			f->emission[k] *= c[k];
+	}
+	if (s->n_decals > 0 && !mat->unlit && mat->transmission <= 0.0f)
+	{
+		paint_decals (s, f);
+		face_viewer (f->n, wo);
 	}
 }
 
@@ -1890,13 +2320,17 @@ emitter_triangle (const PtScene   *s,
 	gfloat         e1[3];
 	gfloat         e2[3];
 	gfloat         no[3];
+	gfloat         own[3][3];
 	gfloat         area;
 	gint           j;
 	gint           k;
 
 	inst_transform (in, time, ma, mb, &m, &inv);
 	for (j = 0; j < 3; j++)
-		xform_point (m, in->mesh->pos + (gsize)ix[j] * 3u, p[j]);
+	{
+		mesh_corner (in->mesh, ix[j], time, own[j]);
+		xform_point (m, own[j], p[j]);
+	}
 	for (k = 0; k < 3; k++)
 	{
 		e1[k] = p[1][k] - p[0][k];
@@ -1907,10 +2341,8 @@ emitter_triangle (const PtScene   *s,
 	/* a mirroring transform keeps the outside outside */
 	for (k = 0; k < 3; k++)
 	{
-		const gfloat *a = in->mesh->pos + (gsize)ix[0] * 3u;
-
-		e1[k] = in->mesh->pos[(gsize)ix[1] * 3u + (guint)k] - a[k];
-		e2[k] = in->mesh->pos[(gsize)ix[2] * 3u + (guint)k] - a[k];
+		e1[k] = own[1][k] - own[0][k];
+		e2[k] = own[2][k] - own[0][k];
 	}
 	cross3 (e1, e2, no);
 	xform_normal (inv, no, no);
@@ -1943,6 +2375,11 @@ typedef struct
 	gboolean       crossed;       /* went through clear glass or water */
 	gboolean       mirrored;      /* was reflected by it */
 
+	/* the air in front of the camera, and past mirrors and glass */
+	gfloat         air_o[3];      /* where this stretch of it begins */
+	gfloat         air_way;       /* of the stretches before */
+	gfloat         air_left;      /* what the fog has left so far */
+
 	/* the bodies the ray is inside of, innermost last */
 	guint          n_media;
 	struct
@@ -1953,10 +2390,39 @@ typedef struct
 	}              media[MEDIA_MAX];
 } Path;
 
-static inline gboolean
-path_in_water (const Path *p)
+/* The number of the water the path is in, or G_MAXUINT. */
+static inline guint
+path_water (const Path *p)
 {
-	return p->n_media > 0 && p->media[p->n_media - 1u].id == MEDIUM_WATER;
+	guint id = p->n_media > 0 ? p->media[p->n_media - 1u].id : 0u;
+
+	return id >= MEDIUM_WATER ? id - MEDIUM_WATER : G_MAXUINT;
+}
+
+static inline gboolean
+path_is_in (const Path *p,
+            guint       id)
+{
+	guint i;
+
+	for (i = 0; i < p->n_media; i++)
+		if (p->media[i].id == id)
+			return TRUE;
+	return FALSE;
+}
+
+/* The light the body around the path gives back, or NULL. */
+static inline const gfloat *
+path_glow (const Path *p)
+{
+	const PtScene *s = p->s;
+	guint          id = p->media[p->n_media - 1u].id;
+
+	if (id >= MEDIUM_WATER)
+		return s->water_glow[id - MEDIUM_WATER];
+	if (s->insts[id].flags & PT_INST_WATER)
+		return s->mats[s->inst_mats[s->insts[id].mats]].glow;
+	return NULL;
 }
 
 /* Adds light to the picture, limiting outliers. */
@@ -2192,7 +2658,8 @@ path_try_light (Path          *p,
 	ray.time = p->ray.time;
 	ray.vis = LRG_PATH_TRACER_VISIBLE_SHADOW;
 	ray.salt = 0;
-	if (!shadow (p->s, &ray, t_max, path_in_water (p), open, clear))
+	ray.layers = NULL;
+	if (!shadow (p->s, &ray, t_max, path_water (p), open, clear))
 		return;
 	/* following the reflection finds the open part as well */
 	w = single ? 1.0f : power_weight (pdf, follow);
@@ -2580,6 +3047,220 @@ path_mark_rough (Path       *p,
 	memcpy (p->at, f->p, sizeof p->at);
 }
 
+/* --- air ------------------------------------------------------------------ */
+
+/* Henyey-Greenstein, as LrgVolumetricFog has it. */
+static inline gfloat
+air_phase (gfloat g,
+           gfloat c)
+{
+	gfloat d = 1.0f + g * g - 2.0f * g * c;
+
+	return (1.0f - g * g) / (4.0f * PT_PI * powf (MAX (d, 1e-6f), 1.5f));
+}
+
+/* Sunlight that reaches a point in the air, scattered towards the viewer. */
+static void
+air_sun (Path         *p,
+         const gfloat *at,
+         gfloat       *out)
+{
+	const PtScene *s = p->s;
+	gfloat         total = 0.0f;
+	gfloat         u;
+	guint          i;
+	gint           k;
+
+	out[0] = out[1] = out[2] = 0.0f;
+	for (i = 0; i < s->n_lights; i++)
+		if (s->lights[i].kind == LRG_LIGHT3D_DIRECTIONAL)
+			total += luminance (s->lights[i].rad);
+	if (!(total > 0.0f))
+		return;
+	u = sample1 (&p->smp) * total;
+	for (i = 0; i < s->n_lights; i++)
+	{
+		const PtLight *l = &s->lights[i];
+		gfloat         w = l->kind == LRG_LIGHT3D_DIRECTIONAL ? luminance (l->rad) : 0.0f;
+		PtRay          ray;
+		gfloat         open[3];
+		gfloat         clear[3];
+		gfloat         ph;
+
+		if (!(w > 0.0f))
+			continue;
+		if (u >= w && total - w > 0.0f)
+		{
+			u -= w;
+			continue;
+		}
+		memset (&ray, 0, sizeof ray);
+		memcpy (ray.o, at, sizeof ray.o);
+		for (k = 0; k < 3; k++)
+			ray.d[k] = -l->dir[k];
+		ray.time = p->ray.time;
+		ray.vis = LRG_PATH_TRACER_VISIBLE_SHADOW;
+		if (!shadow (s, &ray, PT_FAR, G_MAXUINT, open, clear))
+			return;
+		ph = air_phase (s->air.s_g, -dot3 (l->dir, p->ray.d)) * total / w;
+		for (k = 0; k < 3; k++)
+			out[k] = l->rad[k] * ph * (open[k] + clear[k]);
+		return;
+	}
+}
+
+/*
+ * What the air between the last clear surface and the point @len further
+ * on the ray adds and takes: light scattered on the way (over everything),
+ * then the fog of the lit shader (over surfaces, not over the sky).  @veil
+ * and @tint collect the same for the denoiser.  The shaders mix the fog
+ * with display colours, which no sum over paths can do, so its share in
+ * front of the camera goes to @aux and is applied to the finished pixel.
+ */
+static void
+path_air (Path     *p,
+          gfloat    len,
+          gboolean  sky,
+          gfloat   *tint,
+          gfloat   *veil,
+          PtAux    *aux)
+{
+	const PtScene *s = p->s;
+	const PtAir   *a = &s->air;
+	gint           k;
+
+	if (a->scatter)
+	{
+		gfloat far_end = sky ? a->s_far : MIN (len, a->s_far);
+		gfloat dt = far_end / (gfloat)AIR_STEPS;
+		gfloat jitter = sample1 (&p->smp);
+		gfloat pick = sample1 (&p->smp);
+		gfloat share[AIR_STEPS];
+		gfloat left = 1.0f;
+		gfloat sum = 0.0f;
+		gint   i;
+
+		for (i = 0; i < AIR_STEPS; i++)
+		{
+			gfloat y = p->air_o[1] + p->ray.d[1] * ((gfloat)i + jitter) * dt;
+			gfloat keep = expf (-a->s_density * expf (-a->falloff * MAX (y - a->base, 0.0f)) * dt);
+
+			share[i] = left * (1.0f - keep);
+			sum += share[i];
+			left *= keep;
+		}
+		if (sum > 0.0f)
+		{
+			gfloat at[3];
+			gfloat c[3];
+
+			pick *= sum;
+			for (i = 0; i < AIR_STEPS - 1 && pick >= share[i]; i++)
+				pick -= share[i];
+			for (k = 0; k < 3; k++)
+				at[k] = p->air_o[k] + p->ray.d[k] * ((gfloat)i + jitter) * dt;
+			air_sun (p, at, c);
+			for (k = 0; k < 3; k++)
+				c[k] = (c[k] + a->s_ambient[k]) * a->s_tint[k] * sum;
+			path_add (p, c, 1.0f);
+		}
+		for (k = 0; k < 3; k++)
+		{
+			veil[k] += tint[k] * (1.0f - left);
+			tint[k] *= left;
+			p->thr[k] *= left;
+		}
+	}
+	if (a->fog && !sky)
+	{
+		gfloat way = p->air_way + len;
+		gfloat y = p->ray.o[1] + p->ray.d[1] * len;
+		gfloat now = 1.0f - a->most * lrg_fog_amount (a->type, a->density, a->start, a->end, a->base, a->falloff, way, y);
+		gfloat keep = p->air_left > 1e-6f ? CLAMP (now / p->air_left, 0.0f, 1.0f) : 0.0f;
+
+		if (p->air_way == 0.0f && p->depth == 0)
+		{
+			aux->fog = (1.0f - keep) * luminance (tint);
+			keep = 1.0f;
+		}
+		path_add (p, a->color, 1.0f - keep);
+		for (k = 0; k < 3; k++)
+		{
+			veil[k] += tint[k] * a->color[k] * (1.0f - keep);
+			tint[k] *= keep;
+			p->thr[k] *= keep;
+		}
+		p->air_left = MIN (p->air_left, now);
+	}
+	p->air_way += len;
+}
+
+static gint
+compare_layers (gconstpointer a,
+                gconstpointer b)
+{
+	gfloat ta = ((const PtHit *)a)->t;
+	gfloat tb = ((const PtHit *)b)->t;
+
+	return (ta > tb) - (ta < tb);
+}
+
+/*
+ * The sprites before the distance @t, from the first to the last: each adds
+ * its light and takes some from what is behind it.  Like every unlit
+ * surface they light nothing.  Light straight to the camera has no noise
+ * and goes to @aux, past the denoiser and in front of the fog.
+ */
+static void
+path_sprites (Path     *p,
+              PtLayers *layers,
+              gfloat    t,
+              gfloat   *tint,
+              gfloat   *veil,
+              gfloat   *cover,
+              PtAux    *aux)
+{
+	const PtScene *s = p->s;
+	gboolean       first = p->depth == 0 && p->air_way == 0.0f;
+	guint          i;
+	gint           k;
+
+	if (layers->n > 1)
+		qsort (layers->hit, layers->n, sizeof layers->hit[0], compare_layers);
+	for (i = 0; i < layers->n && layers->hit[i].t < t; i++)
+	{
+		const PtHit  *hit = &layers->hit[i];
+		const PtInst *in = &s->insts[hit->inst];
+		const PtMat  *mat = inst_material (s, in, hit->tri);
+		gfloat        a = CLAMP (surface_alpha (mat, in->mesh, hit->tri, hit->u, hit->v), 0.0f, 1.0f);
+		gfloat        base[3];
+		gfloat        metallic;
+		gfloat        roughness;
+		gfloat        big;
+
+		surface_base (in, mat, hit->tri, hit->u, hit->v, base, &metallic, &roughness);
+		if (mat->sprite != PT_SPRITE_MULTIPLY && !first)
+			path_add (p, base, a);
+		for (k = 0; k < 3; k++)
+		{
+			gfloat keep = 1.0f;
+
+			if (mat->sprite == PT_SPRITE_ALPHA)
+				keep = 1.0f - a;
+			else if (mat->sprite == PT_SPRITE_MULTIPLY)
+				keep = base[k] + 1.0f - a;
+			if (mat->sprite != PT_SPRITE_MULTIPLY && first)
+				aux->front[k] += p->thr[k] * base[k] * a;
+			else if (mat->sprite != PT_SPRITE_MULTIPLY)
+				veil[k] += tint[k] * base[k] * a;
+			tint[k] *= keep;
+			p->thr[k] *= keep;
+		}
+		big = MAX (base[0], MAX (base[1], base[2]));
+		*cover *= mat->sprite == PT_SPRITE_ADD ? 1.0f - a * big : 1.0f - a;
+	}
+}
+
 static void
 path_trace (Path  *p,
             PtAux *aux)
@@ -2590,8 +3271,13 @@ path_trace (Path  *p,
 	guint          clear_bounces = 0;
 	gboolean       last = FALSE;      /* only looks for light any more */
 	gfloat         gone = 0.0f;       /* way through the sides of water */
+	gfloat         veil[3] = { 0.0f, 0.0f, 0.0f };   /* fog and sprites in front of what is seen */
+	gfloat         cover = 1.0f;      /* what sprites leave of the background */
+	gboolean       misty = s->air.fog || s->air.scatter;
+	PtLayers       layers;
 	gint           k;
 
+	p->air_left = 1.0f;
 	for (;;)
 	{
 		PtHit    hit;
@@ -2606,36 +3292,51 @@ path_trace (Path  *p,
 		gboolean water = FALSE;
 		gboolean edge = FALSE;
 		gboolean floor_hit = FALSE;
+		gboolean foamy = FALSE;
+		guint    which = 0;
+		guint    i;
 
 		/* numbers too large or broken: nothing to see there */
 		if (!isfinite (dot3 (p->ray.d, p->ray.d)) || !isfinite (p->ray.o[0] + p->ray.o[1] + p->ray.o[2]))
 			break;
 		p->ray.salt = hash32 (p->smp.seed ^ hash32 (p->smp.index * 0x9e3779b9u + p->smp.dim));
 		p->ray.vis = p->depth == 0 ? LRG_PATH_TRACER_VISIBLE_CAMERA : LRG_PATH_TRACER_VISIBLE_INDIRECT;
+		layers.n = 0;
+		p->ray.layers = s->has_sprites && (!p->rough || p->mirrored) ? &layers : NULL;
+		if (misty)
+			memcpy (p->air_o, p->ray.o, sizeof p->air_o);
 		solid = intersect (s, &p->ray, PT_FAR, &hit);
 		if (solid)
 			t = hit.t;
 
 		/* water: its surface, its floor and its open sides */
-		if (s->water != NULL)
+		for (i = 0; i < s->n_waters; i++)
 		{
-			gboolean inside = path_in_water (p);
+			const PtWater *w = s->waters[i];
+			gboolean       inside = path_is_in (p, MEDIUM_WATER + i);
+			gfloat         n[3];
 
-			water = _lrg_pt_water_hit (s->water, p->ray.o, p->ray.d, t, inside, &tw, nw);
-			if (water)
-				t = tw;
-			if (inside && s->water->floor_depth > 0.0f && p->ray.d[1] < 0.0f)
+			if (_lrg_pt_water_hit (w, p->ray.o, p->ray.d, t, inside, &tw, n))
 			{
-				gfloat tf = (s->water->level - s->water->floor_depth - p->ray.o[1]) / p->ray.d[1];
+				t = tw;
+				memcpy (nw, n, sizeof nw);
+				water = TRUE;
+				floor_hit = edge = FALSE;
+				which = i;
+			}
+			if (inside && w->floor_depth > 0.0f && p->ray.d[1] < 0.0f)
+			{
+				gfloat tf = (w->level - w->floor_depth - p->ray.o[1]) / p->ray.d[1];
 
 				if (tf > 0.0f && tf < t)
 				{
 					t = tf;
-					water = FALSE;
 					floor_hit = TRUE;
+					water = edge = FALSE;
+					which = i;
 				}
 			}
-			if (inside && s->water->bounded)
+			if (inside && w->bounded)
 			{
 				for (k = 0; k < 2; k++)
 				{
@@ -2644,30 +3345,32 @@ path_trace (Path  *p,
 
 					if (d == 0.0f)
 						continue;
-					side = (s->water->bounds[d > 0.0f ? k + 2 : k] - p->ray.o[k * 2]) / d;
+					side = (w->bounds[d > 0.0f ? k + 2 : k] - p->ray.o[k * 2]) / d;
 					if (side < t)
 					{
 						t = MAX (side, 0.0f);
 						water = floor_hit = FALSE;
 						edge = TRUE;
+						which = i;
 					}
 				}
 			}
-			else if (s->water->bounded)
+			else if (w->bounded)
 			{
 				gfloat enter;
 				gfloat out;
 				gfloat at[3];
 
-				if (_lrg_pt_water_sides (s->water, p->ray.o, p->ray.d, &enter, &out) && enter > 0.0f && enter < t)
+				if (_lrg_pt_water_sides (w, p->ray.o, p->ray.d, &enter, &out) && enter > 0.0f && enter < t)
 				{
 					for (k = 0; k < 3; k++)
 						at[k] = p->ray.o[k] + p->ray.d[k] * enter;
-					if (_lrg_pt_water_below (s->water, at))
+					if (_lrg_pt_water_below (w, at))
 					{
 						t = enter;
-						water = FALSE;
+						water = floor_hit = FALSE;
 						edge = TRUE;
+						which = i;
 					}
 				}
 			}
@@ -2679,18 +3382,19 @@ path_trace (Path  *p,
 		if (p->n_media > 0)
 		{
 			const gfloat *sigma = p->media[p->n_media - 1u].sigma;
+			const gfloat *back = path_glow (p);
 			gfloat        glow[3];
 
 			for (k = 0; k < 3; k++)
 			{
 				gfloat tr = sigma[k] > 0.0f ? expf (-sigma[k] * t) : 1.0f;
 
-				glow[k] = path_in_water (p) ? s->water_glow[k] * (1.0f - tr) : 0.0f;
-				if (path_in_water (p))
+				glow[k] = back != NULL ? back[k] * (1.0f - tr) : 0.0f;
+				if (back != NULL)
 					glow[k] *= p->thr[k];
 				p->thr[k] *= tr;
 			}
-			if (path_in_water (p))
+			if (back != NULL)
 			{
 				gfloat one[3];
 
@@ -2702,6 +3406,12 @@ path_trace (Path  *p,
 			}
 		}
 
+		if (layers.n > 0)
+			path_sprites (p, &layers, t, tint_seen, veil, &cover, aux);
+
+		if (misty && !p->rough && p->n_media == 0)
+			path_air (p, t, !solid && !water && !floor_hit && !edge, tint_seen, veil, aux);
+
 		if (s->n_lights > 0)
 			path_meet_lights (p, solid || water || floor_hit || edge ? t : PT_FAR);
 
@@ -2710,10 +3420,10 @@ path_trace (Path  *p,
 			for (k = 0; k < 3; k++)
 				p->ray.o[k] += p->ray.d[k] * (t + PT_EPS * MAX (t, 1.0f));
 			gone += t;
-			if (path_in_water (p))
-				media_pop (p, MEDIUM_WATER);
+			if (path_is_in (p, MEDIUM_WATER + which))
+				media_pop (p, MEDIUM_WATER + which);
 			else
-				media_push (p, MEDIUM_WATER, s->water->ior, s->water->sigma);
+				media_push (p, MEDIUM_WATER + which, s->waters[which]->ior, s->waters[which]->sigma);
 			if (++clear_bounces > s->v.max_specular_bounces)
 				break;
 			continue;
@@ -2726,9 +3436,12 @@ path_trace (Path  *p,
 				if (p->depth == 0)
 					aux->alpha = 1.0f;
 			}
+			else
+				aux->alpha = 1.0f - cover;
 			if (!seen)
 			{
-				memcpy (aux->albedo, tint_seen, sizeof tint_seen);
+				for (k = 0; k < 3; k++)
+					aux->albedo[k] = MIN (veil[k] + tint_seen[k], 1.0f);
 				aux->typical = !p->unlikely;
 			}
 			break;
@@ -2737,29 +3450,34 @@ path_trace (Path  *p,
 		if (p->depth == 0)
 			aux->depth = gone + t;
 
-		if (water)
+		/* foam lies on the water like paint; from below it is not seen */
+		if (water && s->waters[which]->detail.on && !path_is_in (p, MEDIUM_WATER + which))
+			foamy = sample1 (&p->smp) < _lrg_pt_water_foam (s->waters[which], p->ray.o[0] + p->ray.d[0] * t,
+			                                                p->ray.o[2] + p->ray.d[2] * t);
+		if (water && !foamy)
 		{
 			static const gfloat white[3] = { 1.0f, 1.0f, 1.0f };
 			gfloat   at[3];
-			gboolean inside = path_in_water (p);
+			gboolean inside = path_is_in (p, MEDIUM_WATER + which);
 			gfloat   big;
 
 			for (k = 0; k < 3; k++)
 				at[k] = p->ray.o[k] + p->ray.d[k] * t;
 			big = MAX (fabsf (at[0]), MAX (fabsf (at[1]), fabsf (at[2])));
-			path_cross (p, at, nw, nw, 4.0f * PT_EPS * MAX (big, 0.1f) + 1e-5f, MEDIUM_WATER, !inside,
-			            s->water->ior, s->water->sigma, white);
+			path_cross (p, at, nw, nw, 4.0f * PT_EPS * MAX (big, 0.1f) + 1e-5f, MEDIUM_WATER + which,
+			            !inside, s->waters[which]->ior, s->waters[which]->sigma, white);
 			if (++clear_bounces > s->v.max_specular_bounces)
 				break;
 			continue;
 		}
 
-		if (floor_hit)
+		if (floor_hit || foamy)
 		{
 			static const PtMat sand = {
 				{ 0.5f, 0.5f, 0.5f }, 1.0f, PT_ALPHA_NONE, 0.5f, 0.0f, 1.0f, 1.0f, { 0.0f, 0.0f, 0.0f },
 				1.0f, 0.0f, FALSE, { 0.0f, 0.0f, 0.0f }, 0.0f, { 1.0f, 1.0f, 1.0f }, 0.0f, 0.0f,
-				{ 0.0f, 0.0f, 0.0f }, 0.5f, FALSE, TRUE, FALSE, NULL, { NULL }
+				{ 0.0f, 0.0f, 0.0f }, 0.5f, FALSE, TRUE, FALSE, NULL, PT_SPRITE_NONE, FALSE, { 0.0f, 0.0f, 0.0f },
+				{ 0.0f, 0.0f, 0.0f }, { FALSE, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0.0f, { 0.0f, 0.0f, 0.0f } }, { NULL }
 			};
 
 			memset (&f, 0, sizeof f);
@@ -2769,9 +3487,15 @@ path_trace (Path  *p,
 			for (k = 0; k < 3; k++)
 			{
 				f.p[k] = f.lift[k] = p->ray.o[k] + p->ray.d[k] * t;
-				f.base[k] = s->water->floor_color[k];
+				f.base[k] = foamy ? s->waters[which]->detail.foam[k] : s->waters[which]->floor_color[k];
 			}
 			f.ng[1] = f.n[1] = f.nc[1] = 1.0f;
+			if (foamy)
+			{
+				memcpy (f.n, nw, sizeof f.n);
+				memcpy (f.nc, nw, sizeof f.nc);
+				memcpy (f.ng, nw, sizeof f.ng);
+			}
 			f.roughness = 1.0f;
 			f.eps = 1e-4f + PT_EPS * MAX (fabsf (f.p[0]), fabsf (f.p[2]));
 		}
@@ -2792,17 +3516,33 @@ path_trace (Path  *p,
 			if (!seen)
 			{
 				for (k = 0; k < 3; k++)
-					aux->albedo[k] = CLAMP (tint_seen[k] * c[k], 0.0f, 1.0f);
+					aux->albedo[k] = CLAMP (veil[k] + tint_seen[k] * c[k], 0.0f, 1.0f);
 				memcpy (aux->normal, f.n, sizeof f.n);
 				aux->typical = !p->unlikely;
 			}
 			break;
 		}
-		if (!floor_hit)
+		if (!floor_hit && !foamy)
 			path_meet_emitter (p, &hit, &f);
 
 		/* glass or not: a mixture is one or the other for each path */
 		q = f.mat->transmission * (1.0f - f.metallic);
+		if (f.mat->water && f.front)
+		{
+			/* a river: its mesh carries the way to the shore as alpha and
+			 * the height of the waves as a texture coordinate */
+			gfloat look[4];
+			gfloat uv[2];
+
+			mesh_color (s->insts[hit.inst].mesh, hit.tri, hit.u, hit.v, look);
+			mesh_uv (s->insts[hit.inst].mesh, hit.tri, hit.u, hit.v, uv);
+			if (sample1 (&p->smp) < _lrg_pt_detail_foam (&f.mat->detail, f.p[0], f.p[2], look[3], uv[0]))
+			{
+				q = 0.0f;
+				f.roughness = 1.0f;
+				memcpy (f.base, f.mat->detail.foam, sizeof f.base);
+			}
+		}
 		sc.f = &f;
 		sc.glass = q > 0.0f && (q >= 1.0f || sample1 (&p->smp) < q);
 		if (sc.glass)
@@ -2846,8 +3586,8 @@ path_trace (Path  *p,
 			/* mirrors are looked through as well: what they show is the
 			 * detail to keep */
 			for (k = 0; k < 3; k++)
-				aux->albedo[k] = tint_seen[k] * (sc.glass ? sc.tint[k]
-				                 : CLAMP (f.spec[k] * f.under + f.refl[k] + f.tran[k], 0.0f, 1.0f));
+				aux->albedo[k] = MIN (veil[k] + tint_seen[k] * (sc.glass ? sc.tint[k]
+				                      : CLAMP (f.spec[k] * f.under + f.refl[k] + f.tran[k], 0.0f, 1.0f)), 1.0f);
 			memcpy (aux->normal, f.n, sizeof f.n);
 			aux->typical = !p->unlikely;
 			seen = TRUE;
@@ -2964,6 +3704,7 @@ _lrg_pt_sample (const PtScene *s,
 	gfloat        u2;
 	gfloat        t = 0.0f;
 	gfloat        axis;
+	guint         i;
 	gint          k;
 
 	memset (&p, 0, sizeof p);
@@ -3035,8 +3776,15 @@ _lrg_pt_sample (const PtScene *s,
 	}
 
 	/* a camera under water starts in it */
-	if (s->water != NULL && _lrg_pt_water_below (s->water, p.ray.o))
-		media_push (&p, MEDIUM_WATER, s->water->ior, s->water->sigma);
+	for (i = 0; i < s->n_waters; i++)
+		if (_lrg_pt_water_below (s->waters[i], p.ray.o))
+			media_push (&p, MEDIUM_WATER + i, s->waters[i]->ior, s->waters[i]->sigma);
+	if (s->start_in != G_MAXUINT)
+	{
+		const PtMat *m = &s->mats[s->inst_mats[s->insts[s->start_in].mats]];
+
+		media_push (&p, s->start_in, m->ior, m->sigma);
+	}
 
 	axis = dot3 (p.ray.d, fwd);
 	path_trace (&p, aux);
@@ -3341,6 +4089,7 @@ build_sky (PtScene *s)
 		s->env_pdf[i] = (gfloat)((gdouble)s->env_pdf[i] * (gdouble)n / total);
 }
 
+/* The light deep water gives back, and the river the camera is under. */
 static void
 build_water (PtScene *s)
 {
@@ -3350,8 +4099,14 @@ build_water (PtScene *s)
 	guint   i;
 	gint    k;
 
-	if (s->water == NULL)
+	s->start_in = G_MAXUINT;
+	for (i = 0; i < s->n_insts; i++)
+		s->has_streams |= (s->insts[i].flags & PT_INST_WATER) != 0;
+	for (i = 0; i < s->n_mats; i++)
+		s->has_sprites |= s->mats[i].sprite != PT_SPRITE_NONE;
+	if (s->n_waters == 0 && !s->has_streams)
 		return;
+	s->n_waters = MIN (s->n_waters, WATERS_MAX);
 	/* the light on a flat surface, as `rad` */
 	for (y = 0; s->env != NULL && y < s->env_h / 2u; y++)
 	{
@@ -3370,8 +4125,43 @@ build_water (PtScene *s)
 			for (k = 0; k < 3; k++)
 				light[k] += (gdouble)(l->rad[k] * MAX (-l->dir[1], 0.0f));
 	}
-	for (k = 0; k < 3; k++)
-		s->water_glow[k] = s->water->deep[k] * (gfloat)light[k];
+	s->water_glow = g_malloc (MAX (s->n_waters, 1u) * sizeof *s->water_glow);
+	for (i = 0; i < s->n_waters; i++)
+		for (k = 0; k < 3; k++)
+			s->water_glow[i][k] = s->waters[i]->deep[k] * (gfloat)light[k];
+	for (i = 0; i < s->n_mats; i++)
+		for (k = 0; k < 3 && s->mats[i].water; k++)
+			s->mats[i].glow[k] = s->mats[i].deep[k] * (gfloat)light[k];
+	if (s->has_streams)
+	{
+		PtRay ray;
+		PtHit hit;
+
+		/* straight up: the back of a river's surface first */
+		memset (&ray, 0, sizeof ray);
+		memcpy (ray.o, s->view[0].pos, sizeof ray.o);
+		ray.d[0] = 0.0123f;
+		ray.d[1] = 1.0f;
+		ray.d[2] = 0.0071f;
+		normalize3 (ray.d);
+		ray.vis = LRG_PATH_TRACER_VISIBLE_CAMERA;
+		if (intersect (s, &ray, PT_FAR, &hit) && hit.backface && (s->insts[hit.inst].flags & PT_INST_WATER))
+			s->start_in = hit.inst;
+	}
+}
+
+static void
+build_decals (PtScene *s)
+{
+	g_autofree gfloat *boxes = NULL;
+	guint              i;
+
+	if (s->n_decals == 0)
+		return;
+	boxes = g_new (gfloat, (gsize)s->n_decals * 6u);
+	for (i = 0; i < s->n_decals; i++)
+		memcpy (boxes + (gsize)i * 6u, s->decals[i].box, 6u * sizeof (gfloat));
+	s->decal_top = _lrg_bake_bvh_build_boxes (boxes, s->n_decals, &s->decal_order);
 }
 
 void
@@ -3381,4 +4171,5 @@ _lrg_pt_scene_prepare (PtScene *s)
 	build_emitters (s);
 	build_sky (s);
 	build_water (s);
+	build_decals (s);
 }
