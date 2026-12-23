@@ -72,6 +72,7 @@ PUBLIC_HEADERS := \
 	src/pixelart/lrg-pixel-cleanup.h \
 	src/pixelart/lrg-pixel-animation.h \
 	src/pixelart/lrg-aseprite.h \
+	src/pixelart/lrg-tile-generator.h \
 	src/graphics/lrg-vector-image.h \
 	src/graphics/lrg-gltf-info.h \
 	src/graphics/lrg-dds-image.h \
@@ -1006,6 +1007,7 @@ SOURCES := \
 	src/pixelart/lrg-pixel-cleanup.c \
 	src/pixelart/lrg-pixel-animation.c \
 	src/pixelart/lrg-aseprite.c \
+	src/pixelart/lrg-tile-generator.c \
 	src/graphics/lrg-vector-image.c \
 	src/graphics/lrg-gltf-info.c \
 	src/graphics/lrg-dds-image.c \

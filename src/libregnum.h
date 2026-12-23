@@ -184,6 +184,7 @@
 #include "pixelart/lrg-pixel-cleanup.h"
 #include "pixelart/lrg-pixel-animation.h"
 #include "pixelart/lrg-aseprite.h"
+#include "pixelart/lrg-tile-generator.h"
 
 /* ECS module */
 #include "ecs/lrg-component.h"

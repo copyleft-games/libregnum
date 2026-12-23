@@ -478,6 +478,7 @@ TEST_SOURCES := \
 	test-pixel-painter.c \
 	test-pixel-cleanup.c \
 	test-pixel-animation.c \
+	test-tile-generator.c \
 	test-vector-image.c \
 	test-reel.c \
 	test-term.c \

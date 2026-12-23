@@ -476,6 +476,7 @@ typedef struct _LrgImageCanvas    LrgImageCanvas;
 typedef struct _LrgPalette         LrgPalette;
 typedef struct _LrgPixelPainter    LrgPixelPainter;
 typedef struct _LrgPixelAnimation  LrgPixelAnimation;
+typedef struct _LrgTileGenerator   LrgTileGenerator;
 typedef struct _LrgPixelSelection  LrgPixelSelection;
 typedef struct _LrgPixelGrid       LrgPixelGrid;
 typedef struct _LrgPixelSliceKey   LrgPixelSliceKey;
