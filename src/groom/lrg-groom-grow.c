@@ -27,6 +27,10 @@
 /* points of one layer: 1.6 GB of them, and as much again while growing */
 #define MAX_POINTS (1U << 27)
 
+/* strands of one layer, however few points they have: placing them takes
+ * several times the memory of the strands */
+#define MAX_STRANDS (1U << 24)
+
 typedef struct
 {
 	LrgGroomLayer     *layer;
@@ -558,6 +562,18 @@ roll_spine (const GroomV3 *points,
 	}
 }
 
+static GroomV3
+feather_direction (Grow              *g,
+                   const GroomStrand *s)
+{
+	LrgMeshPoint at;
+
+	if (gv_dot (s->lay, s->lay) > 0.0f)
+		return gv_unit_or (gv_reject (s->lay, s->normal), gv_perp (s->normal));
+	lrg_mesh_surface_get_point (g->surface, s->triangle, s->u, s->v, &at);
+	return flow_at (g, &at, s->normal);
+}
+
 static void
 feather_range (guint    first,
                guint    end,
@@ -577,7 +593,7 @@ feather_range (guint    first,
 		gfloat        loft = l->loft * (1.0f + 0.15f * groom_rnd2 (s->key, 40));
 
 		lrg_mesh_surface_get_point (g->surface, s->triangle, s->u, s->v, &at);
-		dir = gv_rotate (flow_at (g, &at, s->normal), s->normal, l->comb_random * DEG * groom_rnd2 (s->key, 41));
+		dir = gv_rotate (feather_direction (g, s), s->normal, l->comb_random * DEG * groom_rnd2 (s->key, 41));
 		lay_spine (g, &at, dir, s->length, loft, points, ups);
 		s->camber = fit_camber (g, points, ups, s->length, g->feather->camber);
 		roll_spine (points, ups, g->n_points, l->roll_random * DEG * groom_rnd2 (s->key, 42));
@@ -633,25 +649,17 @@ count_over (Closer  *c,
 	return over;
 }
 
-static GroomV3
-feather_direction (Grow        *g,
-                   GroomStrand *s)
-{
-	LrgMeshPoint at;
-
-	lrg_mesh_surface_get_point (g->surface, s->triangle, s->u, s->v, &at);
-	return flow_at (g, &at, s->normal);
-}
-
 /* Roots a feather ahead of @spot so that it lies over it, when that is
- * inside the region. */
-static void
+ * inside the region.  With @across it points along @dir even where the field
+ * does not.  FALSE when the field there leads elsewhere. */
+static gboolean
 close_gap (Closer      *c,
            GroomV3      spot,
            GroomV3      dir,
            gfloat       length,
            guint32      key,
-           gfloat       from)
+           gfloat       from,
+           gboolean     across)
 {
 	Grow        *g = c->g;
 	GroomStrand  add;
@@ -662,14 +670,14 @@ close_gap (Closer      *c,
 	guint        k;
 
 	if (c->strands->len >= c->most)
-		return;
+		return TRUE;
 	memset (&site, 0, sizeof site);
 	memset (&add, 0, sizeof add);
 	gv_store (q, gv_mad (spot, dir, -0.5f * length));
 	if (!lrg_mesh_surface_closest_point (g->surface, q, length, &site.point))
-		return;
+		return TRUE;
 	if (c->submesh >= 0 && lrg_mesh_data_get_triangle_submesh (g->mesh, site.point.triangle) != (guint) c->submesh)
-		return;
+		return TRUE;
 	weight = _lrg_groom_layer_value (g->mesh, c->place->layers[0], site.point.triangle, site.point.u, site.point.v) *
 	         _lrg_groom_layer_value (g->mesh, c->place->layers[1], site.point.triangle, site.point.u, site.point.v);
 	for (k = 0; k < n_shapes; k++)
@@ -680,7 +688,7 @@ close_gap (Closer      *c,
 		                        1.0f);
 	}
 	if (weight < 0.5f)
-		return;
+		return TRUE;
 	add.key = key;
 	add.triangle = site.point.triangle;
 	add.u = site.point.u;
@@ -690,14 +698,16 @@ close_gap (Closer      *c,
 	add.length = local_length (g, &site) * (1.0f - g->layer->length_random * groom_rnd (key, 51));
 	add.width = 1.0f;
 	if (!(add.length > 0.0f))
-		return;
-	/* where the flow begins (a beak, a crown) nothing can lie over a root */
+		return TRUE;
+	if (across)
+		add.lay = dir;
 	dir = feather_direction (g, &add);
 	if (!lies_over (g, &add, dir, spot, from))
-		return;
+		return FALSE;
 	g_array_append_val (c->strands, add);
 	g_array_append_val (c->dirs, dir);
 	_lrg_groom_grid_add (c->grid, add.root, add.normal);
+	return TRUE;
 }
 
 /* Even placement still leaves gaps: roots, with the loose down around them,
@@ -747,7 +757,8 @@ close_gaps (Grow                 *g,
 		GroomV3          spot = gv_load (at.position);
 
 		if (s->weight > 0.0f && count_over (&c, spot, n, 0.15f) < 2)
-			close_gap (&c, spot, flow_at (g, &at, n), local_length (g, s), lrg_hash_mix (s->key ^ 0xc105eU), 0.15f);
+			close_gap (&c, spot, flow_at (g, &at, n), local_length (g, s), lrg_hash_mix (s->key ^ 0xc105eU), 0.15f,
+			           FALSE);
 	}
 
 	/* then the roots, those just added too: the list grows while it is
@@ -759,12 +770,19 @@ close_gaps (Grow                 *g,
 			GroomV3     dir = g_array_index (dirs, GroomV3, i);
 			GroomV3     side = gv_cross (dir, s.normal);
 			GroomV3     spot;
+			guint32     key;
 
 			/* in the middle of its down, and to the left and right */
 			spot = gv_mad (s.root, dir, 0.12f * s.length);
 			spot = gv_mad (spot, side, ((gfloat) ((k + 1) % 3) - 1.0f) * 0.45f * g->feather->width * s.length);
-			if (count_over (&c, spot, s.normal, 0.3f) == 0)
-				close_gap (&c, spot, dir, s.length, lrg_hash_mix (s.key ^ (0xadd5eedU + k)), 0.3f);
+			if (count_over (&c, spot, s.normal, 0.3f) > 0)
+				continue;
+			key = lrg_hash_mix (s.key ^ (0xadd5eedU + k));
+			/* where the field begins (a crown, the front of a head) no
+			 * feather that follows it lies over a root: one that comes from
+			 * the other side does, and its own root is under these */
+			if (!close_gap (&c, spot, dir, s.length, key, 0.3f, FALSE))
+				close_gap (&c, spot, dir, s.length, key, 0.3f, TRUE);
 		}
 	g_free (coat->strands);
 	coat->n_strands = c.strands->len;
@@ -901,7 +919,7 @@ strand_color (Grow        *g,
 			lrg_mesh_data_interpolate (g->mesh, LRG_MESH_ATTRIBUTE_COLOR, s->triangle, s->u, s->v, skin);
 	}
 	for (i = 0; i < 3; i++)
-		s->color[i] = shade * (1.0f + (skin[i] - 1.0f) * l->skin_color);
+		s->color[i] = shade * (1.0f + ((isfinite (skin[i]) ? skin[i] : 1.0f) - 1.0f) * l->skin_color);
 }
 
 /* How covered each vertex of the skin is, for tinting it. */
@@ -1109,7 +1127,7 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	place.density = l->density;
 	place.count = l->count;
 	place.max_count = l->max_count;
-	place.limit = MAX_POINTS / g.n_points;
+	place.limit = MIN (MAX_POINTS / g.n_points, MAX_STRANDS);
 	place.seed = g.seed;
 	place.layers[0] = l->density_layer;
 	place.layers[1] = l->mask_layer;

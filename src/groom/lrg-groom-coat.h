@@ -127,6 +127,9 @@ LrgGroomCoat * lrg_groom_coat_pose (LrgGroomCoat       *self,
  * %LRG_GROOM_DETAIL_CARD needs the texture of lrg_groom_coat_bake_texture()
  * on each layer's slot.
  *
+ * A layer of more than 134 million vertices, or one with which the mesh
+ * would get that many, is left out with a warning.
+ *
  * Returns: (transfer full): the mesh
  */
 LRG_AVAILABLE_IN_ALL
@@ -139,7 +142,8 @@ LrgMeshData * lrg_groom_coat_to_mesh (LrgGroomCoat   *self,
  * @layer: a layer of the coat
  * @detail: how finely
  *
- * Builds the mesh of one layer (one submesh, slot 0).
+ * Builds the mesh of one layer (one submesh, slot 0).  It is empty, with a
+ * warning, when the layer takes more than 134 million vertices.
  *
  * Returns: (transfer full) (nullable): the mesh
  */
@@ -172,9 +176,10 @@ LrgInstanceSet * lrg_groom_coat_layer_to_instances (LrgGroomCoat   *self,
  * lrg_groom_coat_bake_texture:
  * @self: an #LrgGroomCoat
  * @layer: a layer of the coat
- * @width: pixels from root to tip
- * @row_height: pixels across one feather or lock; the image has a row of
- *   them for each variant
+ * @width: pixels from root to tip (16 .. 4096, clamped)
+ * @row_height: pixels across one feather or lock (8 .. 1024, clamped, and
+ *   4096 for all rows together); the image has a row of them for each
+ *   variant
  *
  * Draws the RGBA texture of a layer's cards, from its full feathers or
  * from locks of its hair.  Works without a window.

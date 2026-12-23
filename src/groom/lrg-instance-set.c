@@ -154,7 +154,12 @@ lrg_instance_set_to_mesh (LrgInstanceSet *self)
 			n_triangles += lrg_mesh_data_get_n_triangles (mesh);
 		}
 	}
-	lrg_mesh_data_reserve (out, (guint) MIN (n_vertices, G_MAXINT32), (guint) MIN (n_triangles, G_MAXINT32));
+	if (n_vertices > GROOM_MAX_VERTICES || n_triangles > 2 * (guint64) GROOM_MAX_VERTICES)
+	{
+		g_warning ("Instances of %" G_GUINT64_FORMAT " vertices are too many for one mesh", n_vertices);
+		return out;
+	}
+	lrg_mesh_data_reserve (out, (guint) n_vertices, (guint) n_triangles);
 
 	for (p = 0; p < self->prototypes->len; p++)
 	{

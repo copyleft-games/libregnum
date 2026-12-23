@@ -156,8 +156,8 @@ LrgMeshData * lrg_feather_build (LrgFeather     *self,
  * lrg_feather_bake_texture:
  * @self: an #LrgFeather
  * @seed: which individual
- * @width: pixels from root to tip (at least 16)
- * @height: pixels across (at least 8)
+ * @width: pixels from root to tip (16 .. 4096, clamped)
+ * @height: pixels across (8 .. 1024, clamped)
  *
  * Draws the full feather into an RGBA image for the card of the same
  * seed.  Works without a window.

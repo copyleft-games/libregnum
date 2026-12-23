@@ -655,7 +655,7 @@ build_layer (LrgGroomCoat   *self,
 		{
 			const LrgMeshData *proto = (const LrgMeshData *) g_ptr_array_index (protos, l->strands[i].variant);
 
-			first_vertex[i] = (guint) MIN (n_vertices, G_MAXINT32);
+			first_vertex[i] = (guint) MIN (n_vertices, GROOM_MAX_VERTICES);
 			first_index[i] = (gsize) n_indices;
 			n_vertices += lrg_mesh_data_get_n_vertices (proto);
 			n_indices += (guint64) lrg_mesh_data_get_n_triangles (proto) * 3;
@@ -688,7 +688,7 @@ build_layer (LrgGroomCoat   *self,
 		n_vertices = (guint64) job.n_strands * (job.segs + 1) * job.sides;
 		n_indices = (guint64) job.n_strands * job.segs * job.sides * 6;
 	}
-	if (n_vertices > G_MAXINT32 || n_vertices == 0)
+	if (n_vertices > GROOM_MAX_VERTICES || n_vertices == 0)
 	{
 		if (n_vertices > 0)
 			g_warning ("A coat of %" G_GUINT64_FORMAT " vertices is more than a mesh can hold", n_vertices);
@@ -696,8 +696,8 @@ build_layer (LrgGroomCoat   *self,
 	}
 
 	positions = g_new0 (gfloat, (gsize) n_vertices * 3);
-	indices = g_new (guint32, (gsize) n_indices);
 	lrg_mesh_data_add_vertices (mesh, positions, (gsize) n_vertices * 3);
+	g_clear_pointer (&positions, g_free);
 	job.positions = lrg_mesh_data_edit_positions (mesh);
 	job.normals = lrg_mesh_data_edit_normals (mesh);
 	job.uvs = lrg_mesh_data_edit_uvs (mesh);
@@ -710,6 +710,7 @@ build_layer (LrgGroomCoat   *self,
 		job.joints = lrg_mesh_data_edit_joints (mesh);
 		job.weights = lrg_mesh_data_edit_weights (mesh);
 	}
+	indices = g_new (guint32, (gsize) n_indices);
 	job.indices = indices;
 	_lrg_groom_parallel (job.n_strands, func == feather_range ? 16 : 256, func, &job);
 	lrg_mesh_data_add_indices (mesh, indices, (gsize) n_indices);
@@ -743,6 +744,9 @@ lrg_groom_coat_to_mesh (LrgGroomCoat   *self,
 	guint        i;
 
 	g_return_val_if_fail (LRG_IS_GROOM_COAT (self), NULL);
+	/* the same mesh, without a second copy of it in memory */
+	if (self->layers->len == 1)
+		return lrg_groom_coat_layer_to_mesh (self, 0, detail);
 	mesh = lrg_mesh_data_new ();
 	for (i = 0; i < self->layers->len; i++)
 	{
@@ -756,10 +760,11 @@ lrg_groom_coat_to_mesh (LrgGroomCoat   *self,
 
 		/* the slots are the layers, by number: two layers of one name stay
 		 * apart, and an empty one keeps its place */
-		if ((guint64) first + lrg_mesh_data_get_n_vertices (part) > G_MAXINT32)
+		if ((guint64) first + lrg_mesh_data_get_n_vertices (part) > GROOM_MAX_VERTICES)
 		{
-			g_warning ("The coat does not fit in one mesh; build its layers one by one");
-			break;
+			g_warning ("Layer '%s' does not fit in the mesh; build the layers one by one", l->name != NULL ? l->name : "");
+			lrg_mesh_data_set_material_slot_name (mesh, i, l->name);
+			continue;
 		}
 		for (k = 0; k < n; k++)
 			moved[k] = idx[k] + first;
@@ -898,7 +903,7 @@ lrg_groom_coat_bake_texture (LrgGroomCoat *self,
 	if (l == NULL)
 		return NULL;
 	width = CLAMP (width, 16, 4096);
-	row_height = CLAMP (row_height, 8, 4096 / MIN (l->variants, 512));
+	row_height = CLAMP (row_height, 8, MIN (4096 / MIN (l->variants, 512), GROOM_MAX_ROW));
 	if (l->kind == LRG_GROOM_KIND_FEATHERS)
 		return _lrg_feather_bake_atlas (l->feather, l->seed, l->variants, width, row_height, NULL);
 

@@ -596,6 +596,6 @@ lrg_feather_bake_texture (LrgFeather *self,
 {
 	g_return_val_if_fail (LRG_IS_FEATHER (self), NULL);
 	width = CLAMP (width, 16, 4096);
-	height = CLAMP (height, 8, 2048);
+	height = CLAMP (height, 8, GROOM_MAX_ROW);
 	return _lrg_feather_bake_atlas (self, seed, 1, width, height, NULL);
 }

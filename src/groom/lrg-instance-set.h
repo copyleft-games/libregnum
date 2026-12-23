@@ -136,7 +136,8 @@ guint lrg_instance_set_get_prototype_index (LrgInstanceSet *self,
  * order and material slots; the triangles of one prototype's instances
  * are together.
  *
- * Returns: (transfer full): the mesh, empty for an empty set
+ * Returns: (transfer full): the mesh, empty for an empty set and, with a
+ *   warning, for one of more than 134 million vertices
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_instance_set_to_mesh (LrgInstanceSet *self);

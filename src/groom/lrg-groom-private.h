@@ -591,6 +591,7 @@ typedef struct
 	guint32 key;
 	guint   variant;
 	gfloat  color[3];      /* multiplies the strand's own colour */
+	GroomV3 lay;           /* feather: points this way whatever the field, when set */
 } GroomStrand;
 
 typedef struct
@@ -659,6 +660,12 @@ void _lrg_groom_raster (const LrgMeshData *mesh,
                         gfloat            *pixels,
                         guint              width,
                         guint              height);
+
+/* most vertices one mesh of a coat or of instances may get: some 15 GB */
+#define GROOM_MAX_VERTICES (1U << 27)
+
+/* widest row of a card texture; its samples take 1.3 GB while it is drawn */
+#define GROOM_MAX_ROW (1024)
 
 #define GROOM_SUPERSAMPLE (4)   /* samples per pixel along each axis */
 

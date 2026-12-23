@@ -76,7 +76,7 @@ Fur, hair, and feathers with wings and a tail, in full detail, drawn by the worl
 | =lrg_groom_layer_add_row()=, =lrg_groom_layer_add_guide()=, =lrg_groom_layer_add_exclusion()=, =lrg_groom_layer_add_trim()=, =lrg_groom_layer_add_attractor()= | parts of a layer, also list properties (=rows=, =guides=, =exclude=, =trims=, =attract=) |
 | =lrg_groom_layer_set_field_func()= | a comb field in code (=LrgGroomFieldFunc=); called on the growing thread, which then works alone; not saved |
 
-The same groom, seed and skin always give the same coat, whatever the number of threads. =LrgGroom:seed= gives another individual. A million strands take seconds: grow once, then keep or pose the coat.
+The same groom, seed and skin always give the same coat, whatever the number of threads. =LrgGroom:seed= gives another individual. A hundred thousand strands of hair take a second or two and a million some 20 seconds, most of it keeping them out of the skin; the full mesh of a million takes 4 GB. Grow once, then keep or pose the coat.
 
 The skin needs outward faces and smooth normals. Named layers of the mesh steer the groom:
 
@@ -87,7 +87,7 @@ The skin needs outward faces and smooth normals. Named layers of the mesh steer 
 | =comb-layer= | 3 values | direction; its length up to 1 is how far it overrides =comb-direction=, 0 is unpainted |
 | =color-layer= | 3 or 4 values | linear colour, used as far as =skin-color= says (vertex colours without a layer) |
 
-A layer the mesh does not have is an error (=LRG_MESH_DATA_ERROR_MISSING=), and so are more than 134 million points in one layer (=LRG_MESH_DATA_ERROR_LIMIT=; strands times segments + 1). =submesh= keeps a coat to one submesh.
+A layer the mesh does not have is an error (=LRG_MESH_DATA_ERROR_MISSING=), and so are more than 16 million strands or 134 million points (strands times segments + 1) in one layer (=LRG_MESH_DATA_ERROR_LIMIT=). =submesh= keeps a coat to one submesh.
 
 *** Hair and fur
 :PROPERTIES:
@@ -104,7 +104,7 @@ Hair and fur are grown the same way and differ in their defaults. Guides grow fi
 :PROPERTIES:
 :CUSTOM_ID: groom-feathers
 :END:
-An even coat: =density= 0 places as many feathers as =overlap= needs for their size, then adds one over each root and each spot that would still show. A feather's shaft follows the skin: it is lifted by it at once, and falls away only as fast as =conform= allows. Its height grows from root to tip up to =loft=, so each feather lies on those behind it.
+An even coat: =density= 0 places as many feathers as =overlap= needs for their size, then adds one over each root and each spot that would still show, across the comb field where nothing else reaches. A feather's shaft follows the skin: it is lifted by it at once, and falls away only as fast as =conform= allows. Its height grows from root to tip up to =loft=, so each feather lies on those behind it.
 
 Rows: a layer with =LrgFeatherRow= objects grows only those. A row (=lrg_feather_row_new()=) runs from =start= to =end=, through =middle= when =curved=. Direction and facing change evenly along it, so a wide range of directions is a fan. =lrg_feather_row_mirrored()= makes the other wing. =roll= turns each feather a little so that it slips under the next.
 
@@ -382,7 +382,7 @@ A solid that keeps an area free, cuts strands or attracts them: =lrg_groom_shape
 - The engine's lit shader has no hair or translucency model: strands are lit as thin solids. The tangents are there for a shader or a path tracer that has one.
 - Setting a new coat uploads its meshes again. Move an animated body by skinning, not by posing the coat every frame.
 - Trims are for hair and fur. Feathers are kept whole.
-- Where a comb field begins (a crown, the front of a head) feathers point away from one spot on all sides, so the down at their roots shows there. Put a beak or a crest over it, or exclude it.
+- Where a comb field begins (a crown, the front of a head) feathers point away from one spot on all sides. A few that lie across it hide the roots there; with =count= or rows no feathers are added.
 - Card textures have no mipmaps, so distant cards can shimmer. =LrgGroomComponent= draws cards without blending; through another component the soft edges of a cutout material blend with whatever was drawn before them, which shows as a fringe.
 
 ** See also

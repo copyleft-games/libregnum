@@ -38,7 +38,8 @@ _lrg_groom_layer_value (const LrgMeshData *mesh,
 	if (layer == NULL || !lrg_mesh_data_interpolate_layer (mesh, layer, triangle, u, v, value) ||
 	    !isfinite (value[0]))
 		return 1.0f;
-	return MAX (value[0], 0.0f);
+	/* products of a few of them stay finite */
+	return CLAMP (value[0], 0.0f, 1.0e9f);
 }
 
 GroomV3
