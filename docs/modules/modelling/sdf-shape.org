@@ -122,13 +122,13 @@ A shape without a colour shows that of its parent. Smooth combinations blend col
 :PROPERTIES:
 :CUSTOM_ID: sdf-shape-files
 :END:
-=lrg_sdf_shape_new_from_file()= and =lrg_sdf_shape_new_from_data()= read, =lrg_sdf_shape_save_to_file()= and =lrg_sdf_shape_to_data()= write version =LRG_SDF_SHAPE_FORMAT_VERSION=. Reading is strict: unknown keys, missing types and values out of range are errors that name the place, such as =/shape/children[2]/radius=. Files are at most 64 levels deep.
+=lrg_sdf_shape_new_from_file()= and =lrg_sdf_shape_new_from_data()= read, =lrg_sdf_shape_save_to_file()= and =lrg_sdf_shape_to_data()= write version =LRG_SDF_SHAPE_FORMAT_VERSION=. Reading is strict: unknown keys, missing types and values out of range are errors that name the place, such as =/shape/children[2]/radius=. Files are at most 64 levels deep, and refused when one distance has to visit more than 65536 shapes, counting those in mirrors twice and those in bends three times. A graph over these limits is not written either.
 
 ** Evaluation
 :PROPERTIES:
 :CUSTOM_ID: sdf-shape-evaluation
 :END:
-=lrg_sdf_shape_distance()= evaluates one point, for picking or ray marching. =lrg_sdf_shape_get_bounds()= gives a box around the shape, which the mesher uses; a plane has none, and then the bounds of the mesher count.
+=lrg_sdf_shape_distance()= evaluates one point, for picking or ray marching. =lrg_sdf_shape_get_bounds()= gives a box around the shape, which may be much larger than the shape after deformations. The mesher shrinks it to the shape before it lays its grid, except where strong bends or twists inside each other leave the slope of the distance uncertain: there, set a cell size instead of a resolution. A plane has no box, and then the bounds of the mesher count.
 
 ** Limitations
 :PROPERTIES:

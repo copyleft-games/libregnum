@@ -35,6 +35,16 @@
 
 #define NEWTON_STEPS (4)
 
+/* cosine of two normals in a cell under which an edge runs through it */
+#define EDGE_COSINE (0.9)
+
+/* Cosine between the gradient at a point and across its cell over which
+ * there is no need to look for an edge */
+#define SMOOTH_COSINE (0.9995)
+
+/* how far from the surface, in cells, faces may meet to be an edge */
+#define EDGE_ERROR (0.1)
+
 struct _LrgSdfMesher
 {
 	GObject             parent_instance;
@@ -606,7 +616,7 @@ typedef struct
 	GArray             *normals;        /* gfloat[3] */
 	GArray             *colors;         /* gfloat[4] */
 	GArray             *slots;          /* guint32 */
-	GArray             *features;       /* guint8: on a hard edge */
+	GArray             *features;       /* guint8: on an edge of the shape */
 	GArray             *quads;          /* guint32[4] */
 } Build;
 
@@ -711,10 +721,11 @@ sample_block (Build       *b,
 
 		grid_point (b, lo[0] + (size[0] - 1) * 0.5, lo[1] + (size[1] - 1) * 0.5,
 		            b->slab_z + lo[2] + (size[2] - 1) * 0.5, p);
-		/* one cell more, so that no edge to a neighbour is crossed */
+		/* the diagonal of a cell more, so that no cell with one of these
+		 * samples is crossed: they are not exact */
 		for (k = 0; k < 3; k++)
 			reach += (gdouble) (size[k] - 1) * (size[k] - 1);
-		reach = (sqrt (reach) * 0.5 + 1.001) * b->cell;
+		reach = (sqrt (reach) * 0.5 + 1.733) * b->cell;
 		d = field (b, p);
 		if (fabs (d) > reach * b->lipschitz)
 		{
@@ -890,6 +901,212 @@ sample_material (const Build  *b,
 	*slot = MIN (found, 65535u);
 }
 
+/* The gradient at @p of what the corners of a cell say. */
+static void
+cell_gradient (const Build   *b,
+               const gfloat  *base,
+               const gdouble *lo,
+               const gdouble *p,
+               gdouble       *out)
+{
+	gdouble t[3];
+	guint   c;
+	gint    k;
+
+	for (k = 0; k < 3; k++)
+	{
+		t[k] = (p[k] - lo[k]) / b->cell;
+		out[k] = 0.0;
+	}
+	for (c = 0; c < 8; c++)
+	{
+		gdouble v = base[((c >> 2) & 1) * b->slice + ((c >> 1) & 1) * b->row + (c & 1)];
+		gdouble w[3];
+
+		for (k = 0; k < 3; k++)
+			w[k] = (c >> k) & 1 ? t[k] : 1.0 - t[k];
+		out[0] += (c & 1 ? v : -v) * w[1] * w[2];
+		out[1] += ((c >> 1) & 1 ? v : -v) * w[0] * w[2];
+		out[2] += ((c >> 2) & 1 ? v : -v) * w[0] * w[1];
+	}
+	for (k = 0; k < 3; k++)
+		out[k] /= b->cell;
+}
+
+/* A crossed edge of a cell. */
+typedef struct
+{
+	guint   axis;
+	gdouble t;       /* place along the edge */
+	gdouble v0;      /* the field at its ends */
+	gdouble v1;
+} Crossing;
+
+/* Finds the crossings exactly, since the field may bend along an edge, and
+ * the normals there.  Returns the least agreement of two of them. */
+static gdouble
+refine_crossings (const Build    *b,
+                  const Crossing *crossings,
+                  guint           n,
+                  const gdouble  *lo,
+                  gdouble         points[12][3],
+                  gdouble         normals[12][3])
+{
+	gdouble least = 1.0;
+	guint   i;
+	guint   j;
+
+	for (i = 0; i < n; i++)
+	{
+		guint   axis = crossings[i].axis;
+		gdouble v0 = crossings[i].v0;
+		gdouble v1 = crossings[i].v1;
+		gdouble t = crossings[i].t;
+		gdouble t0 = 0.0;
+		gdouble t1 = 1.0;
+		gdouble at = points[i][axis];
+		gint    step;
+
+		for (step = 0; step < 6; step++)
+		{
+			gdouble d;
+
+			points[i][axis] = at;
+			d = field (b, points[i]);
+			if (fabs (d) < 1e-4 * b->cell)
+				break;
+			if ((d < 0.0) == (v0 < 0.0))
+			{
+				t0 = t;
+				v0 = d;
+			}
+			else
+			{
+				t1 = t;
+				v1 = d;
+			}
+			t = t0 + (t1 - t0) * CLAMP (v0 / (v0 - v1), 0.05, 0.95);
+			at = lo[axis] + b->cell * t;
+		}
+		gradient (b, points[i], normals[i]);
+		if (!_lrg_mv_normalize (normals[i]))
+			normals[i][0] = normals[i][1] = normals[i][2] = 0.0;
+		for (j = 0; j < i; j++)
+			least = MIN (least, _lrg_mv_dot (normals[j], normals[i]));
+	}
+	return least;
+}
+
+/* The mean of the crossings, moved to where their planes meet. */
+static void
+meet_planes (gdouble  points[12][3],
+             gdouble  normals[12][3],
+             guint    n,
+             gdouble *p)
+{
+	guint i;
+	gint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		p[k] = 0.0;
+		for (i = 0; i < n; i++)
+			p[k] += points[i][k];
+		p[k] /= n;
+	}
+	solve_planes (points, normals, n, p);
+}
+
+/* Moves @p onto the surface.  It stays in its cell so that nothing folds. */
+static void
+move_to_surface (const Build   *b,
+                 const gdouble *lo,
+                 gdouble       *p)
+{
+	gdouble d;
+	gint    step;
+	gint    k;
+
+	for (k = 0; k < 3; k++)
+		p[k] = CLAMP (p[k], lo[k], lo[k] + b->cell);
+	d = field (b, p);
+	for (step = 0; step < NEWTON_STEPS && fabs (d) > 1e-5 * b->cell; step++)
+	{
+		gdouble g[3];
+		gdouble q[3];
+		gdouble dq;
+		gdouble gg;
+		gdouble scale;
+
+		gradient (b, p, g);
+		gg = _lrg_mv_dot (g, g);
+		if (!(gg > 1e-12) || !isfinite (gg))
+			break;
+		scale = CLAMP (d / sqrt (gg), -0.5 * b->cell, 0.5 * b->cell) / sqrt (gg);
+		for (k = 0; k < 3; k++)
+			q[k] = CLAMP (p[k] - g[k] * scale, lo[k], lo[k] + b->cell);
+		dq = field (b, q);
+		if (!(fabs (dq) < fabs (d)))
+			break;
+		memcpy (p, q, sizeof q);
+		d = dq;
+	}
+}
+
+/* Without sharp edges a vertex goes from the mean of the crossings straight
+ * to the surface.  At an edge of the shape that is one side or the other, as
+ * it happens, and the edge would come out torn.  There this puts @p on the
+ * edge and @normal, with which the edge looks round, between the sides, and
+ * returns %TRUE. */
+static gboolean
+settle_on_edge (const Build    *b,
+                const Crossing *crossings,
+                guint           n,
+                gboolean        one_sheet,
+                const gfloat   *base,
+                const gdouble  *lo,
+                gdouble         points[12][3],
+                gdouble        *p,
+                gdouble        *normal)
+{
+	gdouble normals[12][3];
+	gdouble wide[3];
+	gdouble edge[3];
+	gdouble sum[3] = { 0.0, 0.0, 0.0 };
+	gdouble slope;
+	guint   i;
+	gint    k;
+
+	/* the corners of the cell see both sides */
+	cell_gradient (b, base, lo, p, wide);
+	slope = sqrt (_lrg_mv_dot (wide, wide));
+	if (one_sheet && _lrg_mv_normalize (wide) && _lrg_mv_dot (wide, normal) > SMOOTH_COSINE)
+		return FALSE;
+	if (refine_crossings (b, crossings, n, lo, points, normals) >= EDGE_COSINE)
+		return FALSE;
+	meet_planes (points, normals, n, edge);
+	/* the planes at a tight curve meet outside it */
+	if (!(fabs (field (b, edge)) <= EDGE_ERROR * b->cell * slope))
+		return FALSE;
+	/* every side counts once, however many crossings it has */
+	for (i = 0; i < n; i++)
+	{
+		guint alike = 0;
+		guint j;
+
+		for (j = 0; j < n; j++)
+			alike += _lrg_mv_dot (normals[i], normals[j]) > EDGE_COSINE;
+		for (k = 0; k < 3 && alike > 0; k++)
+			sum[k] += normals[i][k] / alike;
+	}
+	if (!_lrg_mv_normalize (sum))
+		return FALSE;
+	move_to_surface (b, lo, edge);
+	memcpy (p, edge, sizeof edge);
+	memcpy (normal, sum, sizeof sum);
+	return TRUE;
+}
+
 static void
 place_site (Build      *b,
             const Site *site,
@@ -898,15 +1115,14 @@ place_site (Build      *b,
 	const CellCase *cell = &cell_cases[site->mask];
 	const gfloat   *base = b->samples + (site->cell[2] - b->slab_z) * b->slice +
 	                       site->cell[1] * b->row + site->cell[0];
+	Crossing        crossings[12];
 	gdouble         points[12][3];
 	gdouble         normals[12][3];
 	gdouble         lo[3];
 	gdouble         p[3] = { 0.0, 0.0, 0.0 };
 	gdouble         g[3];
-	gdouble         d;
 	guint           n = 0;
 	guint           e;
-	gint            step;
 	gint            k;
 	gfloat         *position = &g_array_index (b->positions, gfloat, (gsize) vertex * 3);
 	gfloat         *normal = &g_array_index (b->normals, gfloat, (gsize) vertex * 3);
@@ -931,36 +1147,10 @@ place_site (Build      *b,
 			t = 0.5;
 		for (k = 0; k < 3; k++)
 			points[n][k] = lo[k] + b->cell * ((c0 >> k & 1) + ((guint) k == e / 4 ? t : 0.0));
-		if (b->sharp)
-		{
-			/* the field may bend along the edge: find the crossing */
-			gdouble t0 = 0.0;
-			gdouble t1 = 1.0;
-			gdouble at = points[n][e / 4];
-
-			for (step = 0; step < 6; step++)
-			{
-				points[n][e / 4] = at;
-				d = field (b, points[n]);
-				if (fabs (d) < 1e-4 * b->cell)
-					break;
-				if ((d < 0.0) == (v0 < 0.0))
-				{
-					t0 = t;
-					v0 = d;
-				}
-				else
-				{
-					t1 = t;
-					v1 = d;
-				}
-				t = t0 + (t1 - t0) * CLAMP (v0 / (v0 - v1), 0.05, 0.95);
-				at = lo[e / 4] + b->cell * t;
-			}
-			gradient (b, points[n], normals[n]);
-			if (!_lrg_mv_normalize (normals[n]))
-				normals[n][0] = normals[n][1] = normals[n][2] = 0.0;
-		}
+		crossings[n].axis = e / 4;
+		crossings[n].t = t;
+		crossings[n].v0 = v0;
+		crossings[n].v1 = v1;
 		for (k = 0; k < 3; k++)
 			p[k] += points[n][k];
 		n++;
@@ -969,42 +1159,12 @@ place_site (Build      *b,
 		p[k] /= n;
 	if (b->sharp)
 	{
-		gdouble least = 1.0;
-		guint   i;
-		guint   j;
-
-		for (i = 0; i < n; i++)
-			for (j = i + 1; j < n; j++)
-				least = MIN (least, _lrg_mv_dot (normals[i], normals[j]));
-		g_array_index (b->features, guint8, vertex) = least < 0.9;
-		solve_planes (points, normals, n, p);
-		for (k = 0; k < 3; k++)
-			p[k] = CLAMP (p[k], lo[k], lo[k] + b->cell);
+		g_array_index (b->features, guint8, vertex) =
+			refine_crossings (b, crossings, n, lo, points, normals) < EDGE_COSINE;
+		meet_planes (points, normals, n, p);
 	}
 
-	/* onto the surface, staying in the cell so that nothing folds */
-	d = field (b, p);
-	for (step = 0; step < NEWTON_STEPS && fabs (d) > 1e-5 * b->cell; step++)
-	{
-		gdouble q[3];
-		gdouble dq;
-		gdouble gg;
-		gdouble scale;
-
-		gradient (b, p, g);
-		gg = _lrg_mv_dot (g, g);
-		if (!(gg > 1e-12) || !isfinite (gg))
-			break;
-		scale = CLAMP (d / sqrt (gg), -0.5 * b->cell, 0.5 * b->cell) / sqrt (gg);
-		for (k = 0; k < 3; k++)
-			q[k] = CLAMP (p[k] - g[k] * scale, lo[k], lo[k] + b->cell);
-		dq = field (b, q);
-		if (!(fabs (dq) < fabs (d)))
-			break;
-		memcpy (p, q, sizeof p);
-		d = dq;
-	}
-
+	move_to_surface (b, lo, p);
 	gradient (b, p, g);
 	if (!_lrg_mv_normalize (g))
 	{
@@ -1016,6 +1176,9 @@ place_site (Build      *b,
 		if (!_lrg_mv_normalize (g))
 			g[1] = 1.0;
 	}
+	if (!b->sharp)
+		g_array_index (b->features, guint8, vertex) =
+			settle_on_edge (b, crossings, n, cell->n_sheets == 1, base, lo, points, p, g);
 	for (k = 0; k < 3; k++)
 	{
 		position[k] = (gfloat) p[k];
@@ -1179,8 +1342,7 @@ scan_grid (Build *b,
 				g_array_set_size (b->colors, (guint) (total * 4));
 				g_array_set_size (b->slots, (guint) total);
 			}
-			if (b->sharp)
-				g_array_set_size (b->features, (guint) total);
+			g_array_set_size (b->features, (guint) total);
 			_lrg_modelling_parallel (b->sites->len, 256, b->n_threads, place_sites, b);
 			b->site_base = (guint32) total;
 		}
@@ -1235,6 +1397,8 @@ split_quads (const Build *b)
 		gdouble        d2 = 0.0;
 		gdouble        a1;
 		gdouble        a2;
+		gboolean       on1;
+		gboolean       on2;
 		gint           k;
 
 		one[0] = q[0]; one[1] = q[1]; one[2] = q[2];
@@ -1251,10 +1415,15 @@ split_quads (const Build *b)
 		}
 		a1 = MIN (quad_agreement (b, one), quad_agreement (b, one + 3));
 		a2 = MIN (quad_agreement (b, two), quad_agreement (b, two + 3));
-		/* the shorter diagonal, unless the other follows the surface
-		 * clearly better */
+		/* along an edge of the shape, never across; otherwise the
+		 * shorter diagonal, unless the other follows the surface clearly
+		 * better */
+		on1 = g_array_index (b->features, guint8, q[0]) && g_array_index (b->features, guint8, q[2]);
+		on2 = g_array_index (b->features, guint8, q[1]) && g_array_index (b->features, guint8, q[3]);
 		use = d1 <= d2 ? one : two;
-		if (a1 > a2 + 0.05)
+		if (on1 != on2 && (on1 ? a1 : a2) > 0.0)
+			use = on1 ? one : two;
+		else if (a1 > a2 + 0.05)
 			use = one;
 		else if (a2 > a1 + 0.05)
 			use = two;
@@ -1431,7 +1600,8 @@ build (LrgSdfMesher       *self,
 	b.material_data = material_data;
 	b.capped = self->capped;
 	b.sharp = self->sharp;
-	b.lipschitz = lipschitz;
+	/* the bounds that cut the shape are a true distance */
+	b.lipschitz = lipschitz > 0.0 && self->capped ? MAX (lipschitz, 1.0) : lipschitz;
 	b.n_threads = _lrg_modelling_n_threads (threads);
 	for (k = 0; k < 3; k++)
 	{
@@ -1558,21 +1728,29 @@ lrg_sdf_mesher_build_shape (LrgSdfMesher  *self,
                             LrgSdfShape   *shape,
                             GError       **error)
 {
-	LrgSdfMaterialFunc material;
-	gpointer           material_data;
-	gfloat             min[3];
-	gfloat             max[3];
-	guint              threads;
-	gint               k;
+	g_autoptr(LrgSdfShape) frozen = NULL;
+	LrgSdfMaterialFunc     material;
+	gpointer               material_data;
+	gfloat                 min[3];
+	gfloat                 max[3];
+	gfloat                 wide_min[3];
+	gfloat                 wide_max[3];
+	gfloat                 longest = 0.0f;
+	guint                  threads;
+	gint                   k;
 
 	g_return_val_if_fail (LRG_IS_SDF_MESHER (self), NULL);
 	g_return_val_if_fail (LRG_IS_SDF_SHAPE (shape), NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
+	frozen = _lrg_sdf_shape_freeze (shape);
 	if (lrg_sdf_shape_get_bounds (shape, min, max))
 	{
 		gfloat pad = 0.0f;
 
+		/* the box of a deformed graph can be many times too large, which
+		 * would waste the resolution */
+		_lrg_sdf_shape_tighten_bounds (frozen, min, max);
 		/* the surface must not touch the bounds, or capping flattens it */
 		for (k = 0; k < 3; k++)
 			pad = MAX (pad, (max[k] - min[k]) * 0.01f);
@@ -1593,14 +1771,23 @@ lrg_sdf_mesher_build_shape (LrgSdfMesher  *self,
 		memcpy (min, self->min, sizeof min);
 		memcpy (max, self->max, sizeof max);
 	}
+	/* the grid reaches a little over the bounds */
+	for (k = 0; k < 3; k++)
+		longest = MAX (longest, max[k] - min[k]);
+	longest = self->cell_size > 0.0f ? self->cell_size : longest / (gfloat) self->resolution;
+	for (k = 0; k < 3; k++)
+	{
+		wide_min[k] = min[k] - longest;
+		wide_max[k] = max[k] + longest;
+	}
 	threads = _lrg_sdf_shape_is_thread_safe (shape) ? self->threads : 1;
 	material = self->material_func;
 	material_data = self->material_data;
 	if (material == NULL && _lrg_sdf_shape_has_material (shape))
 	{
 		material = shape_material;
-		material_data = shape;
+		material_data = frozen;
 	}
-	return build (self, min, max, _lrg_sdf_shape_get_lipschitz (shape, min, max), threads,
-	              shape_field, shape, material, material_data, error);
+	return build (self, min, max, _lrg_sdf_shape_get_lipschitz (shape, wide_min, wide_max), threads,
+	              shape_field, frozen, material, material_data, error);
 }

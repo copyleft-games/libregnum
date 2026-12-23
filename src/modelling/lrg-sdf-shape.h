@@ -560,7 +560,8 @@ gboolean lrg_sdf_shape_get_bounds (LrgSdfShape *self,
 /**
  * lrg_sdf_shape_to_mesh:
  * @self: an #LrgSdfShape
- * @resolution: cells along the longest side of the shape
+ * @resolution: cells along the longest side of the shape (fewer for some
+ *   strong deformations, see lrg_sdf_mesher_build_shape())
  * @error: (nullable): return location for a #GError
  *
  * Meshes the shape on all processors.  Use an #LrgSdfMesher for sharp

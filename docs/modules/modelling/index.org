@@ -97,7 +97,7 @@ In full: =lrg_sdf_mesher_new()=, =lrg_sdf_mesher_set_bounds()=, =lrg_sdf_mesher_
 
 - *Result.* Triangles face outward, normals are the gradient of the field, and no edge is open except at the bounds with =capped= off. There are no uvs: call =lrg_mesh_data_unwrap()=.
 - *Method.* Dual marching cubes: a cell gets one vertex for each sheet of surface in it, moved onto the surface.
-- *Edges.* Normally they are rounded over about a cell. With =sharp= vertices are put on them (dual contouring) and normals split there.
+- *Edges.* Normally they are shaded round, over about a cell. With =sharp= the normals are split there, and vertices are put on every edge and corner (dual contouring).
 - *Threads.* The result is the same with any number. With more than one, the function and the material function must be safe to call at once.
 - *Lipschitz* says how many times too large the reported distance may be: 1 for a true distance, larger for estimates. Too small a number makes holes. With 0 every grid point is evaluated.
 - *Memory.* The grid is worked off in slabs, so memory grows with its area, not its volume. If one layer of cells does not fit, the build fails with =LRG_MESH_DATA_ERROR_LIMIT=.

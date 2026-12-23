@@ -37,6 +37,20 @@
 
 #define BEND_SAMPLES (64)
 
+/* bounds are searched in cells of 1 / 32 of their size, a few times */
+#define TIGHTEN_DEPTH  (5)
+#define TIGHTEN_PASSES (4)
+
+/* most nodes that one distance of a shape from a file may look at */
+#define MAX_VISITS (65536.0)
+
+/* An empty box has min above max. */
+typedef struct
+{
+	gfloat min[3];
+	gfloat max[3];
+} Box;
+
 struct _LrgSdfShape
 {
 	GObject          parent_instance;
@@ -57,6 +71,11 @@ struct _LrgSdfShape
 	gfloat           color[4];      /* as on screen */
 	gfloat           linear[4];
 	gint             slot;
+
+	/* a frozen copy knows the box of its children (see children_extent()) */
+	gboolean         frozen;
+	gboolean         has_extent;
+	Box              extent;
 
 	/* LRG_SDF_SHAPE_MESH */
 	LrgMeshField    *field;
@@ -706,6 +725,11 @@ static gfloat eval (const LrgSdfShape *self,
                     const Material    *given,
                     Material          *out);
 
+/* The box of the children of a deformation, in its own space.  FALSE when
+ * they are empty or without end.  A frozen copy has it at hand. */
+static gboolean children_extent (const LrgSdfShape *self,
+                                 Box               *extent);
+
 static gfloat
 length2 (gfloat x,
          gfloat y)
@@ -840,6 +864,24 @@ eval_mirror (const LrgSdfShape *self,
 	return blend (d, b, self->values[2], 1.0f, out, &other);
 }
 
+/* Largest distance of a box from the line along @axis. */
+static gfloat
+box_reach (const Box *box,
+           gint       axis)
+{
+	gfloat sum = 0.0f;
+	gint   k;
+
+	for (k = 0; k < 3; k++)
+	{
+		gfloat reach = MAX (fabsf (box->min[k]), fabsf (box->max[k]));
+
+		if (k != axis)
+			sum += reach * reach;
+	}
+	return sqrtf (sum);
+}
+
 static gfloat
 eval_twist (const LrgSdfShape *self,
             const gfloat      *p,
@@ -852,13 +894,27 @@ eval_twist (const LrgSdfShape *self,
 	gfloat rate = self->values[1];
 	gfloat s = sinf (-rate * p[axis]);
 	gfloat co = cosf (-rate * p[axis]);
-	gfloat r = rate * length2 (p[b], p[c]);
+	gfloat away = length2 (p[b], p[c]);
+	gfloat r = rate * away;
 	gfloat q[3];
+	gfloat d;
+	Box    extent;
 
 	q[axis] = p[axis];
 	q[b] = co * p[b] - s * p[c];
 	q[c] = s * p[b] + co * p[c];
-	return eval_children (self, q, given, 0.0f, out) / sqrtf (1.0f + r * r);
+	d = eval_children (self, q, given, 0.0f, out) / sqrtf (1.0f + r * r);
+	/* Far from the axis that is much too small, and a blend or a shell would
+	 * find a surface there.  The distance to the cylinder that the children
+	 * turn in is never too large. */
+	if (d > 0.0f && rate != 0.0f && children_extent (self, &extent))
+	{
+		gfloat side = MAX (away - box_reach (&extent, axis), 0.0f);
+		gfloat end = MAX (MAX (extent.min[axis] - p[axis], p[axis] - extent.max[axis]), 0.0f);
+
+		d = MAX (d, length2 (side, end));
+	}
+	return d;
 }
 
 static gfloat
@@ -941,6 +997,7 @@ bend_candidate (const LrgSdfShape *self,
                 gfloat             a,
                 gfloat             b,
                 gfloat             divide,
+                gfloat             least,
                 gfloat             add,
                 Nearest           *nearest)
 {
@@ -952,6 +1009,8 @@ bend_candidate (const LrgSdfShape *self,
 	q[bend->b] = b * bend->sign;
 	q[bend->c] = p[bend->c];
 	d = eval_children (self, q, given, 0.0f, given != NULL ? &material : NULL) / divide;
+	if (d > 0.0f)
+		d = MAX (d, least);
 	if (add > 0.0f)
 		d = MAX (d, 0.0f) + add;
 	if (d < nearest->d)
@@ -976,7 +1035,9 @@ eval_bend (const LrgSdfShape *self,
 	gfloat   theta;
 	gfloat   divide;
 	gfloat   radius;
+	gfloat   least = 0.0f;
 	gboolean inside = FALSE;
+	Box      extent;
 	gint     i;
 
 	if (!get_bend (self, &bend))
@@ -988,6 +1049,10 @@ eval_bend (const LrgSdfShape *self,
 	theta = atan2f (pa, radius - pb);
 	/* near the centre a small step is a long way along the shape */
 	divide = r < radius ? radius / MAX (r, 1e-3f * radius) : 1.0f;
+	/* at the centre that alone is near 0, as if there were a surface: but the
+	 * children do not come closer to it than their box */
+	if (r < radius && children_extent (self, &extent))
+		least = radius - r - (bend.sign > 0.0f ? extent.max[bend.b] : -extent.min[bend.b]);
 	nearest.d = FLT_MAX;
 	if (given != NULL)
 		nearest.material = *given;
@@ -1003,7 +1068,7 @@ eval_bend (const LrgSdfShape *self,
 		else if (i != 0 && (i > 0) == (theta > 0.0f))
 			continue;   /* only the way round the other side */
 		inside = TRUE;
-		bend_candidate (self, &bend, p, given, a, radius - r, divide, 0.0f, &nearest);
+		bend_candidate (self, &bend, p, given, a, radius - r, divide, least, 0.0f, &nearest);
 	}
 	if (bend.limited)
 	{
@@ -1024,11 +1089,11 @@ eval_bend (const LrgSdfShape *self,
 			if (i == 0 ? a[i] <= 0.0f : a[i] >= 0.0f)
 			{
 				inside = TRUE;
-				bend_candidate (self, &bend, p, given, end + a[i], b[i], 1.0f, 0.0f, &nearest);
+				bend_candidate (self, &bend, p, given, end + a[i], b[i], 1.0f, 0.0f, 0.0f, &nearest);
 			}
 		}
 		for (i = 0; i < 2 && !inside; i++)
-			bend_candidate (self, &bend, p, given, i == 0 ? bend.lo : bend.hi, b[i], 1.0f,
+			bend_candidate (self, &bend, p, given, i == 0 ? bend.lo : bend.hi, b[i], 1.0f, 0.0f,
 			                fabsf (a[i]) + 1e-6f, &nearest);
 	}
 	if (out != NULL)
@@ -1329,13 +1394,6 @@ lrg_sdf_shape_distance (LrgSdfShape  *self,
  * Bounds
  * ========================================================================== */
 
-/* An empty box has min above max. */
-typedef struct
-{
-	gfloat min[3];
-	gfloat max[3];
-} Box;
-
 static const Box empty_box = { { FLT_MAX, FLT_MAX, FLT_MAX }, { -FLT_MAX, -FLT_MAX, -FLT_MAX } };
 
 static gboolean
@@ -1391,30 +1449,14 @@ box_transform (Box          *box,
 	*box = out;
 }
 
-/* Largest distance of a box from the line along @axis. */
-static gfloat
-box_reach (const Box *box,
-           gint       axis)
-{
-	gfloat sum = 0.0f;
-	gint   k;
-
-	for (k = 0; k < 3; k++)
-	{
-		gfloat reach = MAX (fabsf (box->min[k]), fabsf (box->max[k]));
-
-		if (k != axis)
-			sum += reach * reach;
-	}
-	return sqrtf (sum);
-}
-
 static gboolean get_box (const LrgSdfShape *self,
+                         gfloat             within,
                          Box               *box);
 
 /* The union of the children's boxes.  FALSE: without end. */
 static gboolean
 children_box (const LrgSdfShape *self,
+              gfloat             within,
               Box               *box)
 {
 	guint i;
@@ -1424,7 +1466,7 @@ children_box (const LrgSdfShape *self,
 	{
 		Box child;
 
-		if (!get_box ((const LrgSdfShape *) g_ptr_array_index (self->children, i), &child))
+		if (!get_box ((const LrgSdfShape *) g_ptr_array_index (self->children, i), within, &child))
 			return FALSE;
 		if (!box_is_empty (&child))
 		{
@@ -1478,8 +1520,78 @@ bend_box (const LrgSdfShape *self,
 	*box = out;
 }
 
+/* What a twist can reach: the box turned round the axis. */
+static void
+twist_box (const LrgSdfShape *self,
+           Box               *box)
+{
+	gint   axis = (gint) self->values[0];
+	gfloat reach = box_reach (box, axis);
+	gint   k;
+
+	for (k = 0; k < 3; k++)
+		if (k != axis)
+		{
+			box->min[k] = -reach;
+			box->max[k] = reach;
+		}
+}
+
+/* The children of a bend within the distance @within, bent. */
+static gboolean
+bent_children_box (const LrgSdfShape *self,
+                   gfloat             within,
+                   Box               *box)
+{
+	Bend     bend;
+	Box      extent;
+	Box      wide;
+	gfloat   inner;
+	gfloat   centre;
+	gboolean known = children_extent (self, &extent);
+
+	if (!children_box (self, within, box))
+		return FALSE;
+	if (!get_bend (self, &bend))
+		return TRUE;
+	if (!box_is_empty (box))
+		bend_box (self, box);
+	if (!(within > 0.0f))
+		return TRUE;
+
+	/* toward the centre of the circle distances shrink: more of the children
+	 * is within reach, but only inside the circle */
+	inner = 1e-3f * bend.radius;
+	if (known)
+		inner = MAX (inner, bend.radius - within -
+		                    (bend.sign > 0.0f ? extent.max[bend.b] : -extent.min[bend.b]));
+	if (inner >= bend.radius)
+		return TRUE;
+	if (!children_box (self, within * bend.radius / inner, &wide))
+		return FALSE;
+	if (box_is_empty (&wide))
+		return TRUE;
+	bend_box (self, &wide);
+	centre = bend.radius * bend.sign;
+	wide.min[bend.a] = MAX (wide.min[bend.a], bend.anchor - bend.radius);
+	wide.max[bend.a] = MIN (wide.max[bend.a], bend.anchor + bend.radius);
+	wide.min[bend.b] = MAX (wide.min[bend.b], centre - bend.radius);
+	wide.max[bend.b] = MIN (wide.max[bend.b], centre + bend.radius);
+	if (!box_is_empty (&wide))
+	{
+		box_add (box, wide.min);
+		box_add (box, wide.max);
+	}
+	return TRUE;
+}
+
+/* The box of all points whose distance, as eval() gives it, is at most
+ * @within: 0 for the shape itself, more below a node that grows it.  Uneven
+ * scale and deformations give distances that are too small, so growing the
+ * finished box by the same amount would cut the shape off. */
 static gboolean
 get_box (const LrgSdfShape *self,
+         gfloat             within,
          Box               *box)
 {
 	const gfloat *v = self->values;
@@ -1491,43 +1603,52 @@ get_box (const LrgSdfShape *self,
 	gboolean      bounded = TRUE;
 
 	*box = empty_box;
+	within /= self->smallest;
 	switch (self->type)
 	{
 	case LRG_SDF_SHAPE_SPHERE:
 		for (k = 0; k < 3; k++)
 		{
-			box->max[k] = v[0];
-			box->min[k] = -v[0];
+			box->max[k] = v[0] + within;
+			box->min[k] = -box->max[k];
 		}
 		break;
 	case LRG_SDF_SHAPE_ELLIPSOID:
+		/* the estimate is at least the smallest radius times the excess */
+		r = 1.0f + MAX (within, 0.0f) / MIN (v[0], MIN (v[1], v[2]));
+		for (k = 0; k < 3; k++)
+		{
+			box->max[k] = v[k] * r;
+			box->min[k] = -box->max[k];
+		}
+		break;
 	case LRG_SDF_SHAPE_BOX:
 		for (k = 0; k < 3; k++)
 		{
-			box->max[k] = self->type == LRG_SDF_SHAPE_BOX ? v[k] * 0.5f : v[k];
+			box->max[k] = v[k] * 0.5f + within;
 			box->min[k] = -box->max[k];
 		}
 		break;
 	case LRG_SDF_SHAPE_CAPSULE:
 	case LRG_SDF_SHAPE_ROUND_CONE:
-		r = self->type == LRG_SDF_SHAPE_CAPSULE ? v[6] : v[7];
+		r = (self->type == LRG_SDF_SHAPE_CAPSULE ? v[6] : v[7]) + within;
 		for (k = 0; k < 3; k++)
 		{
-			box->min[k] = MIN (v[k] - v[6], v[3 + k] - r);
-			box->max[k] = MAX (v[k] + v[6], v[3 + k] + r);
+			box->min[k] = MIN (v[k] - v[6] - within, v[3 + k] - r);
+			box->max[k] = MAX (v[k] + v[6] + within, v[3 + k] + r);
 		}
 		break;
 	case LRG_SDF_SHAPE_CYLINDER:
 	case LRG_SDF_SHAPE_CONE:
 		r = self->type == LRG_SDF_SHAPE_CONE ? MAX (v[0], v[1]) : v[0];
-		box->max[0] = box->max[2] = r;
-		box->max[1] = 0.5f * (self->type == LRG_SDF_SHAPE_CONE ? v[2] : v[1]);
+		box->max[0] = box->max[2] = r + within;
+		box->max[1] = 0.5f * (self->type == LRG_SDF_SHAPE_CONE ? v[2] : v[1]) + within;
 		for (k = 0; k < 3; k++)
 			box->min[k] = -box->max[k];
 		break;
 	case LRG_SDF_SHAPE_TORUS:
-		box->max[0] = box->max[2] = v[0] + v[1];
-		box->max[1] = v[1];
+		box->max[0] = box->max[2] = v[0] + v[1] + within;
+		box->max[1] = v[1] + within;
 		for (k = 0; k < 3; k++)
 			box->min[k] = -box->max[k];
 		break;
@@ -1536,20 +1657,28 @@ get_box (const LrgSdfShape *self,
 	case LRG_SDF_SHAPE_MESH:
 		lrg_mesh_data_get_bounds (lrg_mesh_surface_get_mesh (lrg_mesh_field_get_surface (self->field)),
 		                          box->min, box->max);
+		box_grow (box, MAX (within, 0.0f));
 		break;
 	case LRG_SDF_SHAPE_FUNCTION:
 		memcpy (box->min, self->func_min, sizeof box->min);
 		memcpy (box->max, self->func_max, sizeof box->max);
+		box_grow (box, MAX (within, 0.0f));
+		break;
+	case LRG_SDF_SHAPE_UNION:
+		/* every blend adds at most a quarter of its width */
+		if (self->children->len > 1)
+			within += 0.25f * v[0] * (gfloat) (self->children->len - 1);
+		bounded = children_box (self, within, box);
 		break;
 	case LRG_SDF_SHAPE_SUBTRACT:
 		if (self->children->len > 0)
-			bounded = get_box ((const LrgSdfShape *) g_ptr_array_index (self->children, 0), box);
+			bounded = get_box ((const LrgSdfShape *) g_ptr_array_index (self->children, 0), within, box);
 		break;
 	case LRG_SDF_SHAPE_INTERSECT:
 		bounded = self->children->len == 0;
 		for (i = 0; i < self->children->len; i++)
 		{
-			if (!get_box ((const LrgSdfShape *) g_ptr_array_index (self->children, i), &other))
+			if (!get_box ((const LrgSdfShape *) g_ptr_array_index (self->children, i), within, &other))
 				continue;
 			for (k = 0; k < 3; k++)
 			{
@@ -1559,54 +1688,43 @@ get_box (const LrgSdfShape *self,
 			bounded = TRUE;
 		}
 		break;
-	default:
-		bounded = children_box (self, box);
-		break;
-	}
-	if (!bounded)
-		return FALSE;
-	if (box_is_empty (box))
-	{
-		*box = empty_box;
-		return TRUE;
-	}
-
-	switch (self->type)
-	{
-	case LRG_SDF_SHAPE_UNION:
-		/* every blend adds at most a quarter of its width */
-		if (self->children->len > 1)
-			box_grow (box, 0.25f * v[0] * (gfloat) (self->children->len - 1));
-		break;
 	case LRG_SDF_SHAPE_ROUND:
-		box_grow (box, v[0]);
+		bounded = children_box (self, within + v[0], box);
 		break;
 	case LRG_SDF_SHAPE_SHELL:
-		box_grow (box, 0.5f * v[0]);
+		bounded = children_box (self, within + 0.5f * v[0], box);
 		break;
 	case LRG_SDF_SHAPE_DISPLACE:
-		box_grow (box, fabsf (v[0]));
+		bounded = children_box (self, within + fabsf (v[0]), box);
 		break;
 	case LRG_SDF_SHAPE_MIRROR:
+		bounded = children_box (self, within + 0.25f * v[2], box);
+		if (!bounded || box_is_empty (box))
+			break;
 		axis = (gint) v[0];
 		other = *box;
 		other.min[axis] = 2.0f * v[1] - box->max[axis];
 		other.max[axis] = 2.0f * v[1] - box->min[axis];
 		box_add (box, other.min);
 		box_add (box, other.max);
-		box_grow (box, 0.25f * v[2]);
 		break;
 	case LRG_SDF_SHAPE_TWIST:
-		axis = (gint) v[0];
-		r = box_reach (box, axis);
-		for (k = 0; k < 3; k++)
-			if (k != axis)
-			{
-				box->min[k] = -r;
-				box->max[k] = r;
-			}
+		if (within > 0.0f && children_extent (self, box))
+		{
+			/* eval_twist() is never below the distance to this */
+			twist_box (self, box);
+			box_grow (box, within);
+			break;
+		}
+		bounded = children_box (self, within, box);
+		if (bounded && !box_is_empty (box))
+			twist_box (self, box);
 		break;
 	case LRG_SDF_SHAPE_TAPER:
+		r = MIN (MIN (v[3], v[4]), 1.0f);
+		bounded = children_box (self, within > 0.0f ? within / r : within, box);
+		if (!bounded || box_is_empty (box))
+			break;
 		axis = (gint) v[0];
 		for (k = 0; k < 3; k++)
 			if (k != axis)
@@ -1619,11 +1737,13 @@ get_box (const LrgSdfShape *self,
 			}
 		break;
 	case LRG_SDF_SHAPE_BEND:
-		bend_box (self, box);
+		bounded = bent_children_box (self, within, box);
 		break;
 	default:
 		break;
 	}
+	if (!bounded)
+		return FALSE;
 	if (box_is_empty (box))
 	{
 		*box = empty_box;
@@ -1639,6 +1759,49 @@ get_box (const LrgSdfShape *self,
 	return TRUE;
 }
 
+static gboolean
+children_extent (const LrgSdfShape *self,
+                 Box               *extent)
+{
+	if (self->frozen)
+	{
+		*extent = self->extent;
+		return self->has_extent;
+	}
+	return children_box (self, 0.0f, extent) && !box_is_empty (extent);
+}
+
+LrgSdfShape *
+_lrg_sdf_shape_freeze (const LrgSdfShape *self)
+{
+	LrgSdfShape *copy = new_of_type (self->type);
+	guint        i;
+
+	memcpy (copy->values, self->values, sizeof copy->values);
+	memcpy (copy->location, self->location, sizeof copy->location);
+	memcpy (copy->rotation, self->rotation, sizeof copy->rotation);
+	memcpy (copy->scale, self->scale, sizeof copy->scale);
+	update_transform (copy);
+	copy->has_color = self->has_color;
+	memcpy (copy->color, self->color, sizeof copy->color);
+	memcpy (copy->linear, self->linear, sizeof copy->linear);
+	copy->slot = self->slot;
+	if (self->field != NULL)
+		copy->field = (LrgMeshField *) g_object_ref (self->field);
+	/* the data stays with the original, which outlives the copy */
+	copy->func = self->func;
+	copy->func_data = self->func_data;
+	memcpy (copy->func_min, self->func_min, sizeof copy->func_min);
+	memcpy (copy->func_max, self->func_max, sizeof copy->func_max);
+	for (i = 0; i < self->children->len; i++)
+		g_ptr_array_add (copy->children,
+		                 _lrg_sdf_shape_freeze ((const LrgSdfShape *) g_ptr_array_index (self->children, i)));
+	if (self->type == LRG_SDF_SHAPE_TWIST || self->type == LRG_SDF_SHAPE_BEND)
+		copy->has_extent = children_extent (copy, &copy->extent);
+	copy->frozen = TRUE;
+	return copy;
+}
+
 gboolean
 lrg_sdf_shape_get_bounds (LrgSdfShape *self,
                           gfloat      *out_min,
@@ -1650,7 +1813,7 @@ lrg_sdf_shape_get_bounds (LrgSdfShape *self,
 	g_return_val_if_fail (LRG_IS_SDF_SHAPE (self), FALSE);
 	g_return_val_if_fail (out_min != NULL && out_max != NULL, FALSE);
 
-	bounded = get_box (self, &box);
+	bounded = get_box (self, 0.0f, &box);
 	if (!bounded || box_is_empty (&box))
 		memset (&box, 0, sizeof box);
 	memcpy (out_min, box.min, sizeof box.min);
@@ -1774,6 +1937,90 @@ _lrg_sdf_shape_get_lipschitz (const LrgSdfShape *self,
 	memcpy (region.max, max, sizeof region.max);
 	most = 1.05 * too_large (self, region);
 	return most <= MAX_LIPSCHITZ ? most : 0.0;
+}
+
+/* Adds the parts of @cell that may contain some of the shape to @found. */
+static void
+find_shape (const LrgSdfShape *self,
+            const Box         *cell,
+            gint               depth,
+            gdouble            slope,
+            Box               *found)
+{
+	gfloat  middle[3];
+	gdouble reach = 0.0;
+	gdouble d;
+	guint   i;
+	gint    k;
+
+	for (k = 0; k < 3; k++)
+		if (cell->min[k] < found->min[k] || cell->max[k] > found->max[k])
+			break;
+	if (k == 3)
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		gdouble half = 0.5 * ((gdouble) cell->max[k] - cell->min[k]);
+
+		middle[k] = 0.5f * (cell->min[k] + cell->max[k]);
+		reach += half * half;
+	}
+	reach = 1.001 * slope * sqrt (reach);
+	d = eval (self, middle, NULL, NULL);
+	if (d > reach)
+		return;
+	if (depth == 0 || d < -reach)
+	{
+		box_add (found, cell->min);
+		box_add (found, cell->max);
+		return;
+	}
+	for (i = 0; i < 8; i++)
+	{
+		Box part;
+
+		for (k = 0; k < 3; k++)
+		{
+			part.min[k] = (i >> k) & 1 ? middle[k] : cell->min[k];
+			part.max[k] = (i >> k) & 1 ? cell->max[k] : middle[k];
+		}
+		find_shape (self, &part, depth - 1, slope, found);
+	}
+}
+
+void
+_lrg_sdf_shape_tighten_bounds (const LrgSdfShape *self,
+                               gfloat            *min,
+                               gfloat            *max)
+{
+	gint pass;
+
+	for (pass = 0; pass < TIGHTEN_PASSES; pass++)
+	{
+		gdouble slope = _lrg_sdf_shape_get_lipschitz (self, min, max);
+		gfloat  before = 0.0f;
+		gfloat  after = 0.0f;
+		Box     box;
+		Box     found = empty_box;
+		gint    k;
+
+		if (!(slope > 0.0))
+			return;
+		memcpy (box.min, min, sizeof box.min);
+		memcpy (box.max, max, sizeof box.max);
+		find_shape (self, &box, TIGHTEN_DEPTH, slope, &found);
+		if (box_is_empty (&found))
+			return;
+		for (k = 0; k < 3; k++)
+		{
+			before = MAX (before, max[k] - min[k]);
+			after = MAX (after, found.max[k] - found.min[k]);
+			min[k] = found.min[k];
+			max[k] = found.max[k];
+		}
+		if (after > 0.9f * before)
+			return;
+	}
 }
 
 LrgMeshData *
@@ -1982,6 +2229,22 @@ read_shape (TerrainReader *rd,
 	return (LrgSdfShape *) g_steal_pointer (&self);
 }
 
+/* How many nodes one distance looks at, when that is no more than
+ * MAX_VISITS.  A mirror asks its children twice and a bend up to three times,
+ * so a short file could take forever; so could a child with many parents. */
+static gdouble
+count_visits (const LrgSdfShape *self,
+              gdouble            times)
+{
+	gdouble sum = times;
+	guint   i;
+
+	times *= self->type == LRG_SDF_SHAPE_MIRROR ? 2.0 : self->type == LRG_SDF_SHAPE_BEND ? 3.0 : 1.0;
+	for (i = 0; i < self->children->len && sum <= MAX_VISITS; i++)
+		sum += count_visits ((const LrgSdfShape *) g_ptr_array_index (self->children, i), times);
+	return sum;
+}
+
 static LrgSdfShape *
 load_text (const gchar  *data,
            gssize        length,
@@ -1994,6 +2257,7 @@ load_text (const gchar  *data,
 	YamlNode             *root;
 	YamlMapping          *map;
 	YamlNode             *shape = NULL;
+	LrgSdfShape          *self;
 	guint                 i;
 
 	if (!yaml_parser_load_from_data (parser, data, length, &local))
@@ -2033,7 +2297,13 @@ load_text (const gchar  *data,
 		_lrg_terrain_rd_fail (&rd, "/shape", "missing");
 		return NULL;
 	}
-	return read_shape (&rd, shape, "/shape", 1);
+	self = read_shape (&rd, shape, "/shape", 1);
+	if (self != NULL && count_visits (self, 1.0) > MAX_VISITS)
+	{
+		_lrg_terrain_rd_fail (&rd, "/shape", "too many shapes, or mirrors and bends inside each other");
+		g_clear_object (&self);
+	}
+	return self;
 }
 
 LrgSdfShape *
@@ -2064,6 +2334,7 @@ lrg_sdf_shape_new_from_file (const gchar  *path,
 
 static YamlNode *
 write_shape (const LrgSdfShape  *self,
+             guint               depth,
              GError            **error)
 {
 	g_autoptr(YamlNode) node = NULL;
@@ -2072,6 +2343,12 @@ write_shape (const LrgSdfShape  *self,
 	const gchar        *nick = _lrg_terrain_enum_nick (LRG_TYPE_SDF_SHAPE_TYPE, (gint) self->type);
 	guint               i;
 
+	if (depth > MAX_DEPTH)
+	{
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID,
+		             "a graph of more than %d levels cannot be written to a file", MAX_DEPTH);
+		return NULL;
+	}
 	if (self->type == LRG_SDF_SHAPE_MESH || self->type == LRG_SDF_SHAPE_FUNCTION)
 	{
 		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID,
@@ -2114,7 +2391,8 @@ write_shape (const LrgSdfShape  *self,
 		_lrg_terrain_set_member (map, "children", list);
 		for (i = 0; i < self->children->len; i++)
 		{
-			YamlNode *child = write_shape ((const LrgSdfShape *) g_ptr_array_index (self->children, i), error);
+			YamlNode *child = write_shape ((const LrgSdfShape *) g_ptr_array_index (self->children, i), depth + 1,
+			                               error);
 
 			if (child == NULL)
 				return NULL;
@@ -2130,8 +2408,16 @@ write_document (const LrgSdfShape  *self,
                 GError            **error)
 {
 	YamlNode *root;
-	YamlNode *shape = write_shape (self, error);
+	YamlNode *shape;
 
+	/* nothing is written that could not be read again */
+	if (count_visits (self, 1.0) > MAX_VISITS)
+	{
+		g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID,
+		                     "the graph has too many shapes, or mirrors and bends inside each other");
+		return NULL;
+	}
+	shape = write_shape (self, 1, error);
 	if (shape == NULL)
 		return NULL;
 	root = yaml_node_new_mapping (NULL);

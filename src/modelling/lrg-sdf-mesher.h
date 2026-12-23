@@ -172,7 +172,8 @@ guint lrg_sdf_mesher_get_threads (LrgSdfMesher *self);
  *
  * Lets the mesher skip space.  With a value the surface is never closer
  * than the reported distance divided by @lipschitz, so blocks far from it
- * need one evaluation instead of hundreds.  A value that is too small
+ * need one evaluation instead of hundreds.  With capped bounds, which are a
+ * true distance, a value under 1 counts as 1.  A value that is too small
  * makes holes.  0, the default, evaluates every grid point.
  */
 LRG_AVAILABLE_IN_ALL
@@ -214,9 +215,10 @@ gboolean lrg_sdf_mesher_get_capped (LrgSdfMesher *self);
  * @self: an #LrgSdfMesher
  * @sharp: %TRUE to reproduce hard edges and corners
  *
- * Without this, edges are rounded over about one cell.  With it, vertices
- * are put on edges and corners, and the normals are split where the
- * surface turns by the crease angle.
+ * Without this, edges are shaded round over about one cell, and features
+ * finer than that are softened.  With it, vertices are put on every edge and
+ * corner, and the normals are split where the surface turns by the crease
+ * angle.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_sdf_mesher_set_sharp (LrgSdfMesher *self,
@@ -326,6 +328,10 @@ LrgMeshData * lrg_sdf_mesher_build (LrgSdfMesher  *self,
  * space skipping come from @shape; the bounds of @self are only used for a
  * shape without its own (a plane).  Colours and material slots come from
  * the shape unless a material function is set.
+ *
+ * The resolution counts along the shape.  Only where a strong bend or twist
+ * leaves its size uncertain (see lrg_sdf_shape_get_bounds()) it counts along
+ * a larger box: set a cell size there.
  *
  * Shapes made from a C function are always evaluated on one thread.
  *
