@@ -85,6 +85,7 @@ libregnum/
 │   ├── net/                  # NetMessage, NetPeer, NetServer, NetClient
 │   ├── replay/               # Simulation, SimStateful, StateBuffer, InputSnapshot, Replay, RollbackSession, loopback/UDP transports
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
+│   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
 │   ├── scene/                # Scene, SceneObject, SceneSerializer interface
 │   ├── mod/                  # ModManifest, Mod, ModLoader, Modable interface, Providers
 │   ├── debug/                # Profiler, DebugConsole, DebugOverlay, Inspector

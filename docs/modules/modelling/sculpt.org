@@ -1,0 +1,101 @@
+* LrgMeshSculpt - Sculpt Brushes
+:PROPERTIES:
+:CUSTOM_ID: lrgmeshsculpt
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Modelling]]* > Sculpting
+#+end_quote
+
+Shapes a mesh with brushes, from a tool with a mouse or from a script.
+
+- *Types* - =LrgMeshSculpt= (final GObject, =LRG_TYPE_MESH_SCULPT=), =LrgSculptBrush= (=LRG_TYPE_SCULPT_BRUSH=, =lrg_sculpt_brush_get_type()=), =LrgSculptFalloff= (=LRG_TYPE_SCULPT_FALLOFF=, =lrg_sculpt_falloff_get_type()=), =LrgSculptSymmetry= (=LRG_TYPE_SCULPT_SYMMETRY=, =lrg_sculpt_symmetry_get_type()=)
+- *Header* - =modelling/lrg-mesh-sculpt.h=
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: sculpt-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgSdfShape)   ball = lrg_sdf_shape_new (LRG_SDF_SHAPE_SPHERE);
+	g_autoptr(LrgMeshData)   mesh = lrg_sdf_shape_to_mesh (ball, 80, NULL);
+	g_autoptr(LrgMeshSculpt) sculpt = lrg_mesh_sculpt_new (mesh, NULL);
+	const gfloat             ear[3] = { 0.5f, 0.85f, 0.0f };
+	const gfloat             up[3] = { 0.2f, 0.5f, 0.0f };
+	const gfloat             mouth[9] = { 0.0f, -0.35f, 0.93f, 0.3f, -0.3f, 0.9f, 0.5f, -0.15f, 0.85f };
+
+	/* two ears and a mouth */
+	lrg_mesh_sculpt_set_symmetry (sculpt, LRG_SCULPT_SYMMETRY_X);
+	lrg_mesh_sculpt_set_strength (sculpt, 1.0f);
+	lrg_mesh_sculpt_set_brush (sculpt, LRG_SCULPT_BRUSH_GRAB);
+	lrg_mesh_sculpt_set_radius (sculpt, 0.35f);
+	lrg_mesh_sculpt_apply (sculpt, ear, up);
+	lrg_mesh_sculpt_set_brush (sculpt, LRG_SCULPT_BRUSH_CREASE);
+	lrg_mesh_sculpt_set_radius (sculpt, 0.12f);
+	lrg_mesh_sculpt_stroke (sculpt, mouth, 9);
+	g_assert_true (lrg_mesh_sculpt_undo (sculpt));      /* no mouth */
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (lrg_mesh_sculpt_get_mesh (sculpt)), >, 0);
+	return 0;
+}
+#+end_src
+
+** Brushes
+:PROPERTIES:
+:CUSTOM_ID: sculpt-brushes
+:END:
+| =LRG_SCULPT_BRUSH_= | Effect | Negative strength |
+|---------------------+--------+-------------------|
+| =DRAW= | moves the surface out along its average normal | in |
+| =INFLATE= | moves every vertex along its own normal | deflate |
+| =SMOOTH= | evens out bumps | same |
+| =FLATTEN= | moves the surface to its average plane | same |
+| =CREASE= | presses a groove and pulls its sides together | a ridge |
+| =GRAB= | moves the surface by a direction | same |
+| =MASK= | paints the protecting mask | erases it |
+
+| Setting | Functions | Default |
+|---------+-----------+---------|
+| brush | =lrg_mesh_sculpt_set_brush()=, =lrg_mesh_sculpt_get_brush()= | draw |
+| radius | =lrg_mesh_sculpt_set_radius()=, =lrg_mesh_sculpt_get_radius()= | a tenth of the longest side |
+| strength | =lrg_mesh_sculpt_set_strength()=, =lrg_mesh_sculpt_get_strength()= | 0.5 |
+| falloff | =lrg_mesh_sculpt_set_falloff()=, =lrg_mesh_sculpt_get_falloff()= | =LRG_SCULPT_FALLOFF_SMOOTH=; =SPHERE=, =LINEAR=, =SHARP=, =CONSTANT= |
+| symmetry | =lrg_mesh_sculpt_set_symmetry()=, =lrg_mesh_sculpt_get_symmetry()= | =LRG_SCULPT_SYMMETRY_NONE=; =X=, =Y=, =Z= and combinations |
+| near side only | =lrg_mesh_sculpt_set_front_only()=, =lrg_mesh_sculpt_get_front_only()= | no |
+
+Turn on /near side only/ for thin parts, or a brush larger than the part moves its back as well.
+
+** Working
+:PROPERTIES:
+:CUSTOM_ID: sculpt-working
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_mesh_sculpt_new()= | start from a copy of a mesh |
+| =lrg_mesh_sculpt_get_mesh()= | the present shape, with normals |
+| =lrg_mesh_sculpt_ray_cast()= | the point under a cursor |
+| =lrg_mesh_sculpt_apply()= | one dab |
+| =lrg_mesh_sculpt_stroke()= | dabs along a line |
+| =lrg_mesh_sculpt_begin_stroke()=, =lrg_mesh_sculpt_end_stroke()= | join dabs into one undo step |
+| =lrg_mesh_sculpt_undo()=, =lrg_mesh_sculpt_redo()= | the last 128 strokes, fewer when they changed more than 8 million points |
+| =lrg_mesh_sculpt_clear_mask()= | free all vertices |
+
+In a tool: begin a stroke when the button goes down, cast a ray and apply a dab as the mouse moves, end the stroke when it goes up. For the grab brush cast the ray once, then move the centre along with the hand and pass each movement as the direction.
+
+To see the change, hand the mesh to =lrg_mesh_renderer_component_set_mesh_data()= again.
+
+*** The mask
+:PROPERTIES:
+:CUSTOM_ID: sculpt-mask
+:END:
+The mask is the layer =LRG_MESH_SCULPT_MASK_LAYER= of the mesh. It *protects*: a vertex at 1 does not move. The masks of the [[file:modify.org][other functions]] work the other way round, 1 for the full effect.
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: sculpt-limitations
+:END:
+- Brushes move vertices and never add any. After pulling far, =lrg_mesh_data_remesh()= the result and sculpt on.
+- A brush reaches everything within its radius through space, also a part that is only near by.
+- Uvs do not follow: a texture stretches with the surface.
+- Every dab looks at all vertices once, and a ray at all triangles.
