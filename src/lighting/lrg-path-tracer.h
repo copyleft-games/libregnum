@@ -576,12 +576,36 @@ void lrg_path_tracer_set_water (LrgPathTracer      *self,
 /* --- worlds ------------------------------------------------------------------- */
 
 /**
+ * lrg_path_tracer_set_base_dir:
+ * @self: an #LrgPathTracer
+ * @dir: (nullable) (type filename): the directory relative asset paths
+ *   resolve against, or %NULL for the working directory
+ *
+ * What lrg_world3d_renderer_set_base_dir() is to real-time drawing: where
+ * the model files of a level lie.  Components with an asset manager ask it
+ * first.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_set_base_dir (LrgPathTracer *self,
+                                   const gchar   *dir);
+
+/**
+ * lrg_path_tracer_get_base_dir:
+ * @self: an #LrgPathTracer
+ *
+ * Returns: (transfer none) (nullable) (type filename): the directory
+ *   relative asset paths resolve against
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_path_tracer_get_base_dir (LrgPathTracer *self);
+
+/**
  * lrg_path_tracer_add_world:
  * @self: an #LrgPathTracer
  * @world: the world
  *
  * Adds what @world shows: active #LrgMeshRendererComponent (built-in
- * shapes, meshes made in code, loaded models and glTF files, with their
+ * shapes, meshes made in code, loaded models, glTF and OBJ files, with their
  * materials), #LrgGroomComponent (full strands, bent by the wind as they
  * are now), its lights, its environment, the first flat or lake
  * #LrgWaterComponent (with its extra waves and absorption), and its active

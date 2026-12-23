@@ -26,6 +26,7 @@
 #include "../graphics/lrg-uv-unwrap.h"
 #include "../graphics/lrg-water-body.h"
 #include "../scene/lrg-material3d.h"
+#include "../scene/lrg-obj-writer.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/components/lrg-water-component.h"
 
@@ -272,8 +273,10 @@ model_material (LrgPathTracer *self,
 
 /* The file of a mesh asset, or NULL. */
 static gchar *
-asset_file (LrgMeshRendererComponent *mr)
+asset_file (LrgPathTracer            *self,
+            LrgMeshRendererComponent *mr)
 {
+	const gchar     *dir = lrg_path_tracer_get_base_dir (self);
 	const gchar     *asset = lrg_mesh_renderer_component_get_mesh_asset (mr);
 	LrgAssetManager *manager = lrg_mesh_renderer_component_get_asset_manager (mr);
 
@@ -286,6 +289,13 @@ asset_file (LrgMeshRendererComponent *mr)
 		if (path != NULL)
 			return path;
 	}
+	if (dir != NULL && !g_path_is_absolute (asset))
+	{
+		g_autofree gchar *path = g_build_filename (dir, asset, NULL);
+
+		if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
+			return g_steal_pointer (&path);
+	}
 	return g_file_test (asset, G_FILE_TEST_IS_REGULAR) ? g_strdup (asset) : NULL;
 }
 
@@ -295,6 +305,14 @@ is_gltf (const gchar *path)
 	g_autofree gchar *low = g_ascii_strdown (path, -1);
 
 	return g_str_has_suffix (low, ".gltf") || g_str_has_suffix (low, ".glb");
+}
+
+static gboolean
+is_obj (const gchar *path)
+{
+	g_autofree gchar *low = g_ascii_strdown (path, -1);
+
+	return g_str_has_suffix (low, ".obj");
 }
 
 /* The material of a component's own values, with its switches. */
@@ -329,7 +347,7 @@ component_mesh (LrgPathTracer            *self,
 	const LrgMeshData         *data = lrg_mesh_renderer_component_get_mesh_data (mr);
 	GrlModel                  *grl = lrg_mesh_renderer_component_get_model (mr);
 	GObject                   *material = lrg_mesh_renderer_component_get_material (mr);
-	g_autofree gchar          *file = asset_file (mr);
+	g_autofree gchar          *file = asset_file (self, mr);
 	g_autoptr(LrgMeshData)     mesh = NULL;
 	g_autoptr(LrgGltfGeometry) geo = NULL;
 	const Model               *model = NULL;
@@ -355,6 +373,22 @@ component_mesh (LrgPathTracer            *self,
 	{
 		*own_materials = material == NULL;
 		key = g_strdup_printf ("file:%d:%s", only, file);
+	}
+	else if (file != NULL && is_obj (file))
+	{
+		/* drawn in the component's colour: its .mtl file is not read */
+		key = g_strdup_printf ("obj:%d:%s", only, file);
+		if (!g_hash_table_contains (shared, key))
+		{
+			g_autoptr(GError) error = NULL;
+
+			mesh = lrg_mesh_data_new_from_obj (file, &error);
+			if (mesh == NULL)
+			{
+				g_warning ("LrgPathTracer: %s", error->message);
+				return LRG_PATH_TRACER_INVALID_ID;
+			}
+		}
 	}
 	else if (grl != NULL && grl_model_get_handle (grl) != NULL)
 	{

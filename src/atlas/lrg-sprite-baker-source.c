@@ -20,6 +20,7 @@
 #include "../groom/lrg-groom-component-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
 #include "../scene/lrg-material3d.h"
+#include "../scene/lrg-obj-writer.h"
 #include "../voxel/lrg-voxel-components.h"
 #include "../voxel/lrg-voxel-mesher.h"
 #include "../voxel/lrg-voxel-rig.h"
@@ -961,6 +962,16 @@ add_mesh_renderer (BakerSource              *self,
 			part = add_gltf (self, gltf, matrix);
 			part->still = TRUE;
 			materials_from_renderer (self, part, mr, TRUE);
+			return TRUE;
+		}
+	}
+	if (asset != NULL && g_str_has_suffix (asset, ".obj") && g_file_test (asset, G_FILE_TEST_IS_REGULAR))
+	{
+		g_autoptr(LrgMeshData) copy = lrg_mesh_data_new_from_obj (asset, NULL);
+
+		if (copy != NULL)
+		{
+			materials_from_renderer (self, add_mesh (self, copy, NULL, matrix), mr, FALSE);
 			return TRUE;
 		}
 	}

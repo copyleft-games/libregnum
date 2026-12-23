@@ -150,11 +150,13 @@ LrgSpriteBaker * lrg_sprite_baker_new (void);
 /**
  * lrg_sprite_baker_set_model_file:
  * @self: an #LrgSpriteBaker
- * @path: (type filename): a .glb, .gltf, .vox, .qb or .rvoxel file
+ * @path: (type filename): a .glb, .gltf, .obj, .vox, .qb or .rvoxel file
  * @error: return location for a #GError
  *
  * Takes the model of a file.  glTF files bring their materials, base colour
- * and emissive textures, skins, morph targets and animations.
+ * and emissive textures, skins, morph targets and animations.  OBJ files
+ * bring their shape only: colour it with
+ * lrg_sprite_baker_set_slot_material().
  *
  * Returns: %FALSE and an error when the file cannot be read; the source set
  *   before then stays

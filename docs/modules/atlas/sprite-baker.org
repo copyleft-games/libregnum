@@ -56,7 +56,7 @@ Each call replaces the source before it.
 
 | Function | Takes |
 |----------+-------|
-| =lrg_sprite_baker_set_model_file()= | a =.glb=, =.gltf=, =.vox=, =.qb= or =.rvoxel= file |
+| =lrg_sprite_baker_set_model_file()= | a =.glb=, =.gltf=, =.obj= (shape only), =.vox=, =.qb= or =.rvoxel= file |
 | =lrg_sprite_baker_set_gltf()= | a loaded =LrgGltfGeometry=: materials, base colour and emissive textures, skins, morph targets, clips |
 | =lrg_sprite_baker_set_model()= | a =GrlModel= as it is now; its textures only when there is a graphics context |
 | =lrg_sprite_baker_set_mesh_data()= | an [[file:../graphics/mesh-data.org][LrgMeshData]] with vertex colours, submeshes and slots, and with an =LrgSkeleton= the joints to pose it. A three component layer called =emission= glows |

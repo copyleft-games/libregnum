@@ -16,6 +16,7 @@
 #include "lrg-cinematic-renderer.h"
 #include "../lighting/lrg-path-tracer-private.h"
 #include "../graphics/lrg-hash-noise-private.h"
+#include "../graphics/lrg-sky-dome.h"
 
 struct _LrgPathTracerFrameRenderer
 {
@@ -23,6 +24,7 @@ struct _LrgPathTracerFrameRenderer
 
 	LrgPathTracerSettings *settings;
 	LrgPathTracer         *tracer;
+	LrgEnvironment        *environment;  /* of worlds without one, nullable */
 	LrgTonemapOperator     tonemap;
 
 	/* between begin() and end() */
@@ -44,6 +46,7 @@ enum
 	PROP_0,
 	PROP_SETTINGS,
 	PROP_TONEMAP,
+	PROP_ENVIRONMENT,
 	N_PROPS
 };
 
@@ -126,6 +129,8 @@ frame_renderer_render (LrgFrameRenderer      *iface,
 	{
 		lrg_path_tracer_clear (self->tracer);
 		lrg_path_tracer_add_world (self->tracer, world);
+		if (lrg_world3d_get_environment (world) == NULL)
+			lrg_path_tracer_set_environment (self->tracer, self->environment);
 		self->loaded = TRUE;
 		self->world = world;
 		self->frame = sample->frame;
@@ -180,6 +185,7 @@ lrg_path_tracer_frame_renderer_dispose (GObject *object)
 
 	g_clear_object (&self->settings);
 	g_clear_object (&self->tracer);
+	g_clear_object (&self->environment);
 
 	G_OBJECT_CLASS (lrg_path_tracer_frame_renderer_parent_class)->dispose (object);
 }
@@ -199,6 +205,9 @@ lrg_path_tracer_frame_renderer_get_property (GObject    *object,
 		break;
 	case PROP_TONEMAP:
 		g_value_set_enum (value, (gint) self->tonemap);
+		break;
+	case PROP_ENVIRONMENT:
+		g_value_set_object (value, self->environment);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -223,6 +232,9 @@ lrg_path_tracer_frame_renderer_set_property (GObject      *object,
 		break;
 	case PROP_TONEMAP:
 		lrg_path_tracer_frame_renderer_set_tonemap (self, (LrgTonemapOperator) g_value_get_enum (value));
+		break;
+	case PROP_ENVIRONMENT:
+		lrg_path_tracer_frame_renderer_set_environment (self, g_value_get_object (value));
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -257,13 +269,27 @@ lrg_path_tracer_frame_renderer_class_init (LrgPathTracerFrameRendererClass *klas
 		g_param_spec_enum ("tonemap", NULL, "Tone curve", LRG_TYPE_TONEMAP_OPERATOR, LRG_TONEMAP_OPERATOR_ACES,
 		                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
+	/**
+	 * LrgPathTracerFrameRenderer:environment:
+	 *
+	 * The sky of worlds without one.
+	 */
+	properties[PROP_ENVIRONMENT] =
+		g_param_spec_object ("environment", NULL, "Sky of worlds without one", LRG_TYPE_ENVIRONMENT,
+		                     G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
 static void
 lrg_path_tracer_frame_renderer_init (LrgPathTracerFrameRenderer *self)
 {
+	g_autoptr(LrgSkyDome) dome = lrg_sky_dome_new ();
+
 	self->tonemap = LRG_TONEMAP_OPERATOR_ACES;
+	self->environment = lrg_environment_new ();
+	lrg_environment_set_sky_source (self->environment, LRG_ENVIRONMENT_SKY_DOME);
+	lrg_environment_set_sky_dome (self->environment, dome);
 	self->tracer = lrg_path_tracer_new ();
 	_lrg_path_tracer_keep_meshes (self->tracer);
 }
@@ -295,6 +321,25 @@ lrg_path_tracer_frame_renderer_get_tracer (LrgPathTracerFrameRenderer *self)
 	g_return_val_if_fail (LRG_IS_PATH_TRACER_FRAME_RENDERER (self), NULL);
 
 	return self->tracer;
+}
+
+LrgEnvironment *
+lrg_path_tracer_frame_renderer_get_environment (LrgPathTracerFrameRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER_FRAME_RENDERER (self), NULL);
+
+	return self->environment;
+}
+
+void
+lrg_path_tracer_frame_renderer_set_environment (LrgPathTracerFrameRenderer *self,
+                                                LrgEnvironment             *environment)
+{
+	g_return_if_fail (LRG_IS_PATH_TRACER_FRAME_RENDERER (self));
+	g_return_if_fail (environment == NULL || LRG_IS_ENVIRONMENT (environment));
+
+	if (g_set_object (&self->environment, environment))
+		g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ENVIRONMENT]);
 }
 
 LrgTonemapOperator

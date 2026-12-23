@@ -760,6 +760,10 @@ test_film (void)
 	              "threads", 4u, NULL);
 	g_assert_cmpint (lrg_path_tracer_frame_renderer_get_tonemap (renderer), ==, LRG_TONEMAP_OPERATOR_ACES);
 	lrg_path_tracer_frame_renderer_set_tonemap (renderer, LRG_TONEMAP_OPERATOR_NONE);
+	/* a world without a sky gets the one the engine draws, unless told not to */
+	g_assert_nonnull (lrg_path_tracer_frame_renderer_get_environment (renderer));
+	lrg_path_tracer_frame_renderer_set_environment (renderer, NULL);
+	g_assert_null (lrg_path_tracer_frame_renderer_get_environment (renderer));
 
 	/* no window; the ball crosses the picture */
 	film_shoot (&f, renderer, 1, 1);
@@ -1082,6 +1086,108 @@ test_generated_pixel_art (void)
 }
 
 /* ==========================================================================
+ * Files
+ * ========================================================================== */
+
+/* An OBJ is read back as it was written, and a level's shows up in the path
+ * tracer without a window. */
+static void
+test_obj (void)
+{
+	static const gchar     text[] =
+		"# two walls and a roof \\\n still the comment\n"
+		"v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0 1\nv 0.5 2 0 1 0 0\n"
+		"g wall\nusemtl brick\nf 1 2 \\\r\n 3 4\n"
+		"usemtl tin\nf -3 -1 -2\nl 1 2\n";
+	static const gchar    *broken[] = {
+		"v 0 0\nf 1 1 1\n", "v 0 0 0\nf 1 2 3\n", "v 0 0 0\nf 1 1 -2\n", "v 0 0 0\nf 1/1 1/1 1/1\n",
+		"v 0 0 nan\n", "v 0 0 0\nf 1 1\n", "v 0 0 0\nf 1 1 99999999999999999999\n", "v 0 0 0\nf 1x 1 1\n", "", "v 0 0 0"
+	};
+	g_autoptr(LrgMeshData) vase = new_vase ();
+	g_autoptr(LrgMeshData) again = NULL;
+	g_autoptr(LrgMeshData) house = NULL;
+	g_autoptr(GError)      error = NULL;
+	g_autofree gchar      *dir = g_dir_make_tmp ("lrg-studio-XXXXXX", &error);
+	g_autofree gchar      *path = g_build_filename (dir, "thing.obj", NULL);
+	g_autofree gchar      *mtl = g_build_filename (dir, "thing.mtl", NULL);
+	const gchar           *name = NULL;
+	guint                  slot = 0;
+	gsize                  n = 0;
+	guint                  i;
+	guint                  c;
+
+	g_assert_true (lrg_mesh_data_save_obj (vase, path, NULL, 0, &error));
+	g_assert_no_error (error);
+	again = lrg_mesh_data_new_from_obj (path, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_mesh_data_validate (again, NULL));
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (again), ==, lrg_mesh_data_get_n_triangles (vase));
+	for (i = 0; i < lrg_mesh_data_get_n_triangles (vase) * 3; i++)
+	{
+		guint a = lrg_mesh_data_get_indices (vase, NULL)[i];
+		guint b = lrg_mesh_data_get_indices (again, NULL)[i];
+
+		for (c = 0; c < 3; c++)
+		{
+			g_assert_cmpfloat (lrg_mesh_data_get_positions (vase, NULL)[a * 3 + c], ==,
+			                   lrg_mesh_data_get_positions (again, NULL)[b * 3 + c]);
+			g_assert_cmpfloat_with_epsilon (lrg_mesh_data_get_normals (vase, NULL)[a * 3 + c],
+			                                lrg_mesh_data_get_normals (again, NULL)[b * 3 + c], 1e-5f);
+			if (c < 2)
+				g_assert_cmpfloat_with_epsilon (lrg_mesh_data_get_uvs (vase, NULL)[a * 2 + c],
+				                                lrg_mesh_data_get_uvs (again, NULL)[b * 2 + c], 1e-5f);
+		}
+	}
+
+	g_assert_true (g_file_set_contents (path, text, -1, &error));
+	house = lrg_mesh_data_new_from_obj (path, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (house), ==, 3);
+	g_assert_cmpuint (lrg_mesh_data_get_n_submeshes (house), ==, 2);
+	g_assert_true (lrg_mesh_data_get_submesh (house, 1, &name, &slot, NULL, &n));
+	g_assert_cmpstr (name, ==, "wall");
+	g_assert_cmpuint (slot, ==, 1);
+	g_assert_cmpuint (n, ==, 3);
+	g_assert_cmpstr (lrg_mesh_data_get_material_slot_name (house, 1), ==, "tin");
+	for (i = 0; i < G_N_ELEMENTS (broken); i++)
+	{
+		g_assert_true (g_file_set_contents (path, broken[i], -1, NULL));
+		g_assert_null (lrg_mesh_data_new_from_obj (path, &error));
+		g_assert_true (error != NULL && error->domain == LRG_MESH_DATA_ERROR);
+		g_clear_error (&error);
+	}
+
+	/* the sprite baker takes it too */
+	{
+		g_autoptr(LrgSpriteBaker) baker = lrg_sprite_baker_new ();
+
+		g_assert_false (lrg_sprite_baker_set_model_file (baker, path, &error));
+		g_clear_error (&error);
+		g_assert_true (g_file_set_contents (path, text, -1, NULL));
+		g_assert_true (lrg_sprite_baker_set_model_file (baker, path, &error));
+		g_assert_no_error (error);
+	}
+
+	/* a component with a path relative to the level */
+	{
+		g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+		g_autoptr(LrgPathTracer)  pt = new_tracer (1);
+		LrgMeshRendererComponent *mr = add_component (add_entity (world, "vase", 0.0f, 0.0f, 0.0f),
+		                                              lrg_mesh_renderer_component_new ());
+
+		g_assert_true (lrg_mesh_data_save_obj (vase, path, NULL, 0, &error));
+		lrg_mesh_renderer_component_set_mesh_asset (mr, "thing.obj");
+		lrg_path_tracer_set_base_dir (pt, dir);
+		g_assert_cmpstr (lrg_path_tracer_get_base_dir (pt), ==, dir);
+		g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, 1);
+		g_assert_cmpuint (lrg_path_tracer_get_n_triangles (pt), ==, lrg_mesh_data_get_n_triangles (vase));
+	}
+	g_unlink (path);
+	g_unlink (mtl);
+	g_rmdir (dir);
+}
+
+/* ==========================================================================
  * Drawn by the engine
  * ========================================================================== */
 
@@ -1190,6 +1296,7 @@ main (int   argc,
 	g_test_add_func ("/studio/sprite/groom", test_bake_groomed_entity);
 	g_test_add_func ("/studio/groom/bones", test_groom_with_bones);
 	g_test_add_func ("/studio/generate/pixel-art", test_generated_pixel_art);
+	g_test_add_func ("/studio/files/obj", test_obj);
 	g_test_add_func ("/studio/gpu/groom-depth-of-field", test_gpu_groom_depth_of_field);
 
 	return g_test_run ();

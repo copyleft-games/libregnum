@@ -20,6 +20,7 @@
 #include "lrg-sprite-baker-private.h"
 #include "lrg-sprite-animation.h"
 #include "lrg-sprite-sheet-builder.h"
+#include "../scene/lrg-obj-writer.h"
 #include "../photomode/lrg-screenshot.h"
 #include "../lrg-log.h"
 
@@ -740,10 +741,19 @@ lrg_sprite_baker_set_model_file (LrgSpriteBaker  *self,
 		lrg_sprite_baker_set_voxel_model (self, model, NULL);
 		return TRUE;
 	}
+	if (g_str_has_suffix (lower, ".obj"))
+	{
+		g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new_from_obj (path, error);
+
+		if (mesh == NULL)
+			return FALSE;
+		lrg_sprite_baker_set_mesh_data (self, mesh, NULL);
+		return TRUE;
+	}
 	if (!g_str_has_suffix (lower, ".glb") && !g_str_has_suffix (lower, ".gltf"))
 	{
 		g_set_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SOURCE,
-		             "'%s' is not a .glb, .gltf, .vox, .qb or .rvoxel file", path);
+		             "'%s' is not a .glb, .gltf, .obj, .vox, .qb or .rvoxel file", path);
 		return FALSE;
 	}
 	geometry = lrg_gltf_geometry_new_from_file (path, error);

@@ -63,13 +63,35 @@ LrgPathTracerSettings * lrg_path_tracer_frame_renderer_get_settings (LrgPathTrac
  * @self: an #LrgPathTracerFrameRenderer
  *
  * The path tracer behind it, for its #LrgPathTracer::progress signal and
- * lrg_path_tracer_set_sky_color().  The scene, the camera and the settings
+ * lrg_path_tracer_set_base_dir().  The scene, the camera and the settings
  * are replaced at every frame.
  *
  * Returns: (transfer none): the path tracer
  */
 LRG_AVAILABLE_IN_ALL
 LrgPathTracer * lrg_path_tracer_frame_renderer_get_tracer (LrgPathTracerFrameRenderer *self);
+
+/**
+ * lrg_path_tracer_frame_renderer_get_environment:
+ * @self: an #LrgPathTracerFrameRenderer
+ *
+ * Returns: (transfer none) (nullable): the sky of worlds without one
+ */
+LRG_AVAILABLE_IN_ALL
+LrgEnvironment * lrg_path_tracer_frame_renderer_get_environment (LrgPathTracerFrameRenderer *self);
+
+/**
+ * lrg_path_tracer_frame_renderer_set_environment:
+ * @self: an #LrgPathTracerFrameRenderer
+ * @environment: (nullable): the sky and light around a world that has no
+ *   #LrgEnvironment of its own, or %NULL for the tracer's flat sky colour
+ *
+ * At first it is the sky dome #LrgWorld3DRenderer draws behind such a
+ * world.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_frame_renderer_set_environment (LrgPathTracerFrameRenderer *self,
+                                                     LrgEnvironment             *environment);
 
 /**
  * lrg_path_tracer_frame_renderer_get_tonemap:

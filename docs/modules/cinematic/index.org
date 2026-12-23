@@ -356,7 +356,8 @@ photoreal (void)
 #+end_src
 
 - =samples= of its =LrgPathTracerSettings= are those of a whole frame; motion and lens samples share them. One lens sample is enough, since every path has its own point of the lens; motion blur needs motion samples.
-- It shows what =lrg_path_tracer_add_world()= takes. The world is read again for every moment; meshes that did not change keep their search tree.
+- It shows what =lrg_path_tracer_add_world()= takes. The world is read again for every moment; meshes that did not change keep their search tree. Give its tracer the level's directory with =lrg_path_tracer_set_base_dir()=.
+- A world without an =LrgEnvironment= gets the sky dome the real-time renderer draws, as a sky that also lights; =lrg_path_tracer_frame_renderer_set_environment()= changes or removes it (=lrg_path_tracer_frame_renderer_get_environment()=).
 - The shot's exposure comes before the tone curve, =lrg_path_tracer_frame_renderer_set_tonemap()= (=ACES= at first; =NONE= gives the brightness of real-time drawing without a post chain). Getter: =lrg_path_tracer_frame_renderer_get_tonemap()=.
 - The same film gives the same pixels unless the settings have a =time-limit=.
 - =lrg_path_tracer_frame_renderer_get_tracer()= is the tracer, for its =progress= signal and its sky colour. A cancelled film stops between samples, not inside one.

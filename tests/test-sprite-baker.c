@@ -1101,7 +1101,7 @@ test_gltf (void)
 	g_assert_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_CLIP);
 	g_clear_error (&error);
 
-	g_assert_false (lrg_sprite_baker_set_model_file (baker, "/nowhere/model.obj", &error));
+	g_assert_false (lrg_sprite_baker_set_model_file (baker, "/nowhere/model.stl", &error));
 	g_assert_error (error, LRG_SPRITE_BAKER_ERROR, LRG_SPRITE_BAKER_ERROR_SOURCE);
 	g_clear_error (&error);
 	g_assert_false (lrg_sprite_baker_set_model_file (baker, "/nowhere/model.glb", &error));

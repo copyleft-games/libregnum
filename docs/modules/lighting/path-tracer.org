@@ -79,7 +79,7 @@ Every mesh has its own [[file:lightmap-baker.org::#lrgbakebvh][LrgBakeBvh]], bui
 
 | Part | How |
 |------+-----|
-| =LrgMeshRendererComponent= | built-in shapes (spheres finer than real time), meshes made in code, glTF files with their materials and images (read from the file, no window needed), other loaded models from their CPU arrays. Components with the same shape, file or equal mesh share one mesh. Component, submesh and slot materials apply as when drawing. |
+| =LrgMeshRendererComponent= | built-in shapes (spheres finer than real time), meshes made in code, glTF files with their materials and images (read from the file, no window needed), OBJ files (the shape; the component gives the colour), other loaded models from their CPU arrays. Relative paths resolve against =lrg_path_tracer_set_base_dir()=. Components with the same shape, file or equal mesh share one mesh. Component, submesh and slot materials apply as when drawing. |
 | =LrgGroomComponent= | every strand of every layer (the full detail), bent as the wind and the motion of its entity bend it now, in the layer's material |
 | Lights | every enabled light, see [[#path-tracer-lights][lights]] |
 | Environment | the world's =LrgEnvironment= |
@@ -267,6 +267,8 @@ guint    lrg_path_tracer_add_area_light  (LrgPathTracer *self, LrgPathTracerArea
 void     lrg_path_tracer_set_environment (LrgPathTracer *self, LrgEnvironment *environment);
 void     lrg_path_tracer_set_sky_color   (LrgPathTracer *self, gfloat r, gfloat g, gfloat b);
 void     lrg_path_tracer_set_water       (LrgPathTracer *self, LrgPathTracerWater *water);
+void          lrg_path_tracer_set_base_dir (LrgPathTracer *self, const gchar *dir);
+const gchar * lrg_path_tracer_get_base_dir (LrgPathTracer *self);
 guint    lrg_path_tracer_add_world       (LrgPathTracer *self, LrgWorld3D *world);
 guint    lrg_path_tracer_set_world_end   (LrgPathTracer *self, LrgWorld3D *world);
 

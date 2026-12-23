@@ -84,6 +84,7 @@ save_character (LrgMeshData       *mesh,
 | =lrg_mesh_data_save_gltf()= | one mesh with plain materials |
 | =lrg_mesh_data_new_from_gltf_geometry()= | the reverse: a file read by [[file:gltf-geometry.org][LrgGltfGeometry]] as one =LrgMeshData= |
 | =lrg_mesh_data_save_obj()= | OBJ, MTL and copies of the textures |
+| =lrg_mesh_data_new_from_obj()= | the shape in an OBJ file, without a window |
 
 | Property         | Functions                                                                      | Default | Meaning |
 |------------------+--------------------------------------------------------------------------------+---------+---------|
@@ -116,6 +117,8 @@ Normal maps are written as they are, and glTF wants green to point to the top of
 :CUSTOM_ID: obj-writer
 :END:
 OBJ has no skins, animations or second uvs, and leaves much undefined. The writer follows what most programs read: v counted from the bottom, material and vertex colours as shown on screen, vertex colours after the position, =Pr=, =Pm= and =norm= for roughness, metallic and normal map. Numbers have nine digits, so floats survive.
+
+=lrg_mesh_data_new_from_obj()= reads an OBJ back: polygons, uvs, normals, vertex colours, groups as submeshes and material names as slot names. The =.mtl= file is not read.
 
 ** See also
 :PROPERTIES:

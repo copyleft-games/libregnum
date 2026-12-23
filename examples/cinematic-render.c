@@ -159,6 +159,7 @@ main (int   argc,
 	g_autoptr(LrgSequence)             sequence = NULL;
 	g_autoptr(LrgWorld3DRenderer)      renderer = NULL;
 	g_autoptr(LrgWorld3DFrameRenderer) pictures = NULL;
+	g_autoptr(LrgPathTracerFrameRenderer) traced = NULL;
 	g_autoptr(LrgCinematicRenderer)    film = NULL;
 	g_autoptr(GCancellable)            cancellable = g_cancellable_new ();
 	g_autoptr(GTimer)                  timer = g_timer_new ();
@@ -172,6 +173,7 @@ main (int   argc,
 	g_autofree gchar                  *level_dir = NULL;
 	gdouble                            opt_fps = 0.0, opt_from = 0.0, opt_to = 0.0, opt_letterbox = 0.0;
 	gint                               opt_motion = 8, opt_lens = 4, opt_super = 1, opt_still = -1;
+	gint                               opt_paths = 0;
 	gboolean                           opt_resume = FALSE, opt_post = FALSE, opt_safe = FALSE;
 	gboolean                           opt_quiet = FALSE, opt_license = FALSE;
 	gint                               width = 1280, height = 720, dof = LRG_FRAME_DOF_LENS, preset = 0;
@@ -198,6 +200,8 @@ main (int   argc,
 		{ "dof", 0, 0, G_OPTION_ARG_STRING, &opt_dof, "Depth of field: off, post or lens (default lens)", "KIND" },
 		{ "look", 0, 0, G_OPTION_ARG_STRING, &opt_look, "Film look, a photo preset such as noir", "PRESET" },
 		{ "letterbox", 0, 0, G_OPTION_ARG_DOUBLE, &opt_letterbox, "Mask to this aspect, such as 2.39", "ASPECT" },
+		{ "path-traced", 't', 0, G_OPTION_ARG_INT, &opt_paths,
+		  "Photoreal, with N light paths per pixel and frame; needs no display", "N" },
 		{ "post", 0, 0, G_OPTION_ARG_NONE, &opt_post, "Run the level's post stack", NULL },
 		{ "safe-areas", 0, 0, G_OPTION_ARG_NONE, &opt_safe, "Draw the safe areas (review copies)", NULL },
 		{ "resume", 0, 0, G_OPTION_ARG_NONE, &opt_resume, "Keep the finished frames of the directory", NULL },
@@ -218,7 +222,8 @@ main (int   argc,
 		"  cinematic-render -o frames/ --resume\n"
 		"  cinematic-render -o wide.mp4 --size 1920x1080 -m 16 --letterbox 2.39 --look noir\n"
 		"  cinematic-render -l cave.rlevel -q intro.rseq -o preview.gif -s 480x270 -r 12 -m 1 -n 1\n"
-		"  cinematic-render -o frame.png --still 36 -n 64\n");
+		"  cinematic-render -o frame.png --still 36 -n 64\n"
+		"  cinematic-render -o frame.png --still 36 --path-traced 256 -n 1\n");
 	if (!g_option_context_parse (ctx, &argc, &argv, &error))
 	{
 		g_printerr ("cinematic-render: %s\n", error->message);
@@ -255,7 +260,7 @@ main (int   argc,
 		g_printerr ("cinematic-render: %s\n", error->message);
 		return 1;
 	}
-	if (!open_hidden_window ())
+	if (opt_paths <= 0 && !open_hidden_window ())
 	{
 		g_printerr ("cinematic-render: no display to draw with; run it under Xvfb (build-aux/xrun.sh)\n");
 		return 1;
@@ -281,7 +286,15 @@ main (int   argc,
 	lrg_world3d_frame_renderer_set_supersampling (pictures, (guint) MAX (opt_super, 1));
 	lrg_world3d_frame_renderer_set_dof (pictures, (LrgFrameDof) dof);
 
-	film = lrg_cinematic_renderer_new (world, sequence, LRG_FRAME_RENDERER (pictures));
+	if (opt_paths > 0)
+	{
+		traced = lrg_path_tracer_frame_renderer_new (NULL);
+		g_object_set (lrg_path_tracer_frame_renderer_get_settings (traced), "samples", (guint) opt_paths, NULL);
+		lrg_path_tracer_set_base_dir (lrg_path_tracer_frame_renderer_get_tracer (traced), level_dir);
+	}
+
+	film = lrg_cinematic_renderer_new (world, sequence, traced != NULL ? LRG_FRAME_RENDERER (traced) :
+	                                   LRG_FRAME_RENDERER (pictures));
 	lrg_cinematic_renderer_set_size (film, width, height);
 	lrg_cinematic_renderer_set_fps (film, opt_fps);
 	lrg_cinematic_renderer_set_range (film, opt_from, opt_to);
@@ -342,6 +355,7 @@ main (int   argc,
 	g_clear_object (&pictures);
 	g_clear_object (&renderer);
 	g_clear_object (&world);
-	CloseWindow ();
+	if (IsWindowReady ())
+		CloseWindow ();
 	return ok ? 0 : 1;
 }

@@ -52,4 +52,24 @@ gboolean lrg_mesh_data_save_obj (const LrgMeshData  *self,
                                  guint               n_materials,
                                  GError            **error);
 
+/**
+ * lrg_mesh_data_new_from_obj:
+ * @path: (type filename): an .obj file
+ * @error: (nullable): return location for a #GError
+ *
+ * Reads the polygons of a Wavefront OBJ without a window: positions, uvs,
+ * normals and the colours some programs write behind a position.  Every
+ * group and every change of material starts a submesh; each material of the
+ * file (its .mtl file is not read) has a slot of its name.  Faces with more
+ * than three corners are cut into a fan; lines, points and curves are left
+ * out.  A mesh without normals is flat or smooth as its first "s" line
+ * says, smooth when there is none.
+ *
+ * Returns: (transfer full) (nullable): the mesh, or %NULL with an
+ *   #LrgMeshDataError or a #GFileError
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_mesh_data_new_from_obj (const gchar  *path,
+                                          GError      **error);
+
 G_END_DECLS

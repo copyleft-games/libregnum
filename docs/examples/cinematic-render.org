@@ -60,6 +60,7 @@ It draws in a hidden window. Without a display run it through =build-aux/xrun.sh
 | =--look PRESET=, =--letterbox ASPECT=, =--post= | | film look, bars, the level's post stack |
 | =--safe-areas= | | guides for review copies |
 | =--resume= | | keep the finished frames of the directory |
+| =-t=, =--path-traced N= | | photoreal, with =LrgPathTracer= and N light paths per pixel and frame; no display needed |
 | =--still N= | | only frame N |
 | =--audio FILE= | | also write the sound as =.wav= |
 | =--quiet=, =--license=, =--help= | | |

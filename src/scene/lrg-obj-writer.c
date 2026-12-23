@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Wavefront OBJ and MTL output.
+ * Wavefront OBJ and MTL output, and reading the geometry of an OBJ.
  */
 
 #include "config.h"
@@ -289,4 +289,322 @@ lrg_mesh_data_save_obj (const LrgMeshData  *self,
 	}
 	return g_file_set_contents (mtl_path, mtl->str, (gssize) mtl->len, error) &&
 	       g_file_set_contents (path, obj->str, (gssize) obj->len, error);
+}
+
+/* ==========================================================================
+ * Reading
+ * ========================================================================== */
+
+typedef struct
+{
+	GArray      *v;           /* 7 floats: position, linear RGBA */
+	GArray      *vt;          /* 2 */
+	GArray      *vn;          /* 3 */
+	GHashTable  *corners;     /* "v/vt/vn" as three numbers -> vertex + 1 */
+	GHashTable  *slots;       /* material name -> slot */
+	LrgMeshData *mesh;
+	gchar       *group;
+	guint        slot;
+	gboolean     colored;
+	gboolean     open;        /* a submesh takes the next face */
+} ObjReader;
+
+typedef struct
+{
+	gint v;
+	gint vt;
+	gint vn;
+} ObjCorner;
+
+static guint
+corner_hash (gconstpointer key)
+{
+	const ObjCorner *c = key;
+
+	return (guint) c->v * 73856093u ^ (guint) c->vt * 19349663u ^ (guint) c->vn * 83492791u;
+}
+
+static gboolean
+corner_equal (gconstpointer a,
+              gconstpointer b)
+{
+	return memcmp (a, b, sizeof (ObjCorner)) == 0;
+}
+
+/* Reads up to @most finite numbers; how many there were. */
+static guint
+read_floats (const gchar *text,
+             gfloat      *out,
+             guint        most)
+{
+	guint n = 0;
+
+	while (n < most)
+	{
+		gchar   *end = NULL;
+		gdouble  value = g_ascii_strtod (text, &end);
+
+		if (end == text || !isfinite ((gfloat) value))
+			break;
+		out[n++] = (gfloat) value;
+		text = end;
+	}
+	return n;
+}
+
+/* One number of a face: from 1, or from the end when negative; 0 none. */
+static gboolean
+read_index (const gchar **text,
+            guint         count,
+            gint         *out)
+{
+	gchar  *end = NULL;
+	gint64  value = g_ascii_strtoll (*text, &end, 10);
+
+	*out = 0;
+	if (end == *text)
+		return TRUE;
+	*text = end;
+	if (value < 0)
+		value += (gint64) count + 1;
+	if (value < 1 || value > (gint64) count)
+		return FALSE;
+	*out = (gint) value;
+	return TRUE;
+}
+
+/* The vertex of a corner "v", "v/vt", "v//vn" or "v/vt/vn". */
+static gboolean
+read_corner (ObjReader    *r,
+             const gchar **text,
+             guint32      *out)
+{
+	static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	static const gfloat origin[2] = { 0.0f, 0.0f };
+	ObjCorner           corner = { 0, 0, 0 };
+	const gfloat       *p;
+	gpointer            known;
+
+	if (!read_index (text, r->v->len, &corner.v) || corner.v == 0)
+		return FALSE;
+	if (**text == '/')
+	{
+		(*text)++;
+		if (!read_index (text, r->vt->len, &corner.vt))
+			return FALSE;
+		if (**text == '/')
+		{
+			(*text)++;
+			if (!read_index (text, r->vn->len, &corner.vn))
+				return FALSE;
+		}
+	}
+	if (**text != '\0' && !g_ascii_isspace (**text))
+		return FALSE;
+	known = g_hash_table_lookup (r->corners, &corner);
+	if (known != NULL)
+	{
+		*out = GPOINTER_TO_UINT (known) - 1u;
+		return TRUE;
+	}
+	p = (const gfloat *) (gconstpointer) r->v->data + (gsize) (corner.v - 1) * 7;
+	*out = lrg_mesh_data_add_vertex (r->mesh, p[0], p[1], p[2]);
+	if (r->vt->len > 0)
+		lrg_mesh_data_set_vertex (r->mesh, LRG_MESH_ATTRIBUTE_UV, *out, corner.vt > 0 ?
+		                          (const gfloat *) (gconstpointer) r->vt->data + (gsize) (corner.vt - 1) * 2 : origin);
+	if (r->vn->len > 0)
+		lrg_mesh_data_set_vertex (r->mesh, LRG_MESH_ATTRIBUTE_NORMAL, *out, corner.vn > 0 ?
+		                          (const gfloat *) (gconstpointer) r->vn->data + (gsize) (corner.vn - 1) * 3 : up);
+	if (r->colored)
+		lrg_mesh_data_set_vertex (r->mesh, LRG_MESH_ATTRIBUTE_COLOR, *out, p + 3);
+	g_hash_table_insert (r->corners, g_memdup2 (&corner, sizeof corner), GUINT_TO_POINTER (*out + 1u));
+	return TRUE;
+}
+
+static gboolean
+read_face (ObjReader   *r,
+           const gchar *text)
+{
+	guint32 fan[2] = { 0, 0 };
+	guint32 at = 0;
+	guint   n = 0;
+
+	for (;;)
+	{
+		while (g_ascii_isspace (*text))
+			text++;
+		if (*text == '\0')
+			break;
+		if (!read_corner (r, &text, &at))
+			return FALSE;
+		if (n >= 2)
+		{
+			if (!r->open)
+			{
+				lrg_mesh_data_begin_submesh (r->mesh, r->group, r->slot);
+				r->open = TRUE;
+			}
+			lrg_mesh_data_add_triangle (r->mesh, fan[0], fan[1], at);
+		}
+		if (n == 0)
+			fan[0] = at;
+		else
+			fan[1] = at;
+		n++;
+	}
+	return n >= 3;
+}
+
+static gboolean
+read_line (ObjReader *r,
+           gchar     *line,
+           gboolean  *smooth_known)
+{
+	gchar *rest;
+
+	line = g_strstrip (line);
+	for (rest = line; *rest != '\0' && !g_ascii_isspace (*rest); rest++)
+		;
+	if (*rest != '\0')
+		*rest++ = '\0';
+	rest = g_strchug (rest);
+	if (strcmp (line, "v") == 0)
+	{
+		gfloat p[7] = { 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+		guint  n = read_floats (rest, p, 6);
+
+		if (n < 3)
+			return FALSE;
+		if (n < 6)
+			p[3] = p[4] = p[5] = 1.0f;      /* a fourth number is a weight */
+		else
+		{
+			gfloat srgb[4];
+
+			memcpy (srgb, p + 3, sizeof srgb);
+			lrg_mesh_data_color_from_srgb (srgb, p + 3);
+			r->colored = TRUE;
+		}
+		g_array_append_vals (r->v, p, 1);
+	}
+	else if (strcmp (line, "vt") == 0)
+	{
+		gfloat uv[2] = { 0.0f, 0.0f };
+
+		if (read_floats (rest, uv, 2) < 1)
+			return FALSE;
+		uv[1] = 1.0f - uv[1];
+		g_array_append_vals (r->vt, uv, 1);
+	}
+	else if (strcmp (line, "vn") == 0)
+	{
+		gfloat n[3];
+		gfloat length;
+
+		if (read_floats (rest, n, 3) < 3)
+			return FALSE;
+		length = sqrtf (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+		if (length > 0.0f && isfinite (length))
+		{
+			n[0] /= length;
+			n[1] /= length;
+			n[2] /= length;
+		}
+		else
+		{
+			n[0] = n[2] = 0.0f;
+			n[1] = 1.0f;
+		}
+		g_array_append_vals (r->vn, n, 1);
+	}
+	else if (strcmp (line, "f") == 0)
+		return read_face (r, rest);
+	else if (strcmp (line, "g") == 0 || strcmp (line, "o") == 0)
+	{
+		g_free (r->group);
+		r->group = g_utf8_make_valid (rest, -1);
+		r->open = FALSE;
+	}
+	else if (strcmp (line, "usemtl") == 0)
+	{
+		g_autofree gchar *name = g_utf8_make_valid (rest, -1);
+		gpointer          slot = NULL;
+
+		if (!g_hash_table_lookup_extended (r->slots, name, NULL, &slot))
+		{
+			slot = GUINT_TO_POINTER (g_hash_table_size (r->slots));
+			lrg_mesh_data_set_material_slot_name (r->mesh, GPOINTER_TO_UINT (slot), name);
+			g_hash_table_insert (r->slots, g_steal_pointer (&name), slot);
+		}
+		r->slot = GPOINTER_TO_UINT (slot);
+		r->open = FALSE;
+	}
+	else if (strcmp (line, "s") == 0 && !*smooth_known)
+	{
+		lrg_mesh_data_set_smooth (r->mesh, strcmp (rest, "off") != 0 && strcmp (rest, "0") != 0);
+		*smooth_known = TRUE;
+	}
+	return TRUE;
+}
+
+LrgMeshData *
+lrg_mesh_data_new_from_obj (const gchar  *path,
+                            GError      **error)
+{
+	g_autofree gchar *text = NULL;
+	ObjReader         r;
+	LrgMeshData      *mesh = NULL;
+	gchar            *line;
+	gboolean          smooth_known = FALSE;
+	gboolean          good = TRUE;
+	guint             number = 0;
+
+	g_return_val_if_fail (path != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	if (!g_file_get_contents (path, &text, NULL, error))
+		return NULL;
+	memset (&r, 0, sizeof r);
+	r.v = g_array_new (FALSE, FALSE, 7 * sizeof (gfloat));
+	r.vt = g_array_new (FALSE, FALSE, 2 * sizeof (gfloat));
+	r.vn = g_array_new (FALSE, FALSE, 3 * sizeof (gfloat));
+	r.corners = g_hash_table_new_full (corner_hash, corner_equal, g_free, NULL);
+	r.slots = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	r.mesh = lrg_mesh_data_new ();
+	lrg_mesh_data_set_smooth (r.mesh, TRUE);
+
+	for (line = text; line != NULL && good;)
+	{
+		gchar *end = strchr (line, '\n');
+
+		/* a backslash joins the next line */
+		while (end != NULL && ((end > line && end[-1] == '\\') || (end - line >= 2 && end[-1] == '\r' && end[-2] == '\\')))
+		{
+			gchar *back = end[-1] == '\r' ? end - 2 : end - 1;
+
+			memset (back, ' ', (gsize) (end - back) + 1u);
+			end = strchr (end, '\n');
+			number++;
+		}
+		if (end != NULL)
+			*end = '\0';
+		number++;
+		if (*line != '#')
+			good = read_line (&r, line, &smooth_known);
+		line = end != NULL ? end + 1 : NULL;
+	}
+	if (!good)
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID, "%s:%u: a broken line", path, number);
+	else if (lrg_mesh_data_get_n_triangles (r.mesh) == 0)
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_EMPTY, "%s has no faces", path);
+	else
+		mesh = g_steal_pointer (&r.mesh);
+	g_clear_pointer (&r.mesh, lrg_mesh_data_free);
+	g_array_unref (r.v);
+	g_array_unref (r.vt);
+	g_array_unref (r.vn);
+	g_hash_table_unref (r.corners);
+	g_hash_table_unref (r.slots);
+	g_free (r.group);
+	return mesh;
 }

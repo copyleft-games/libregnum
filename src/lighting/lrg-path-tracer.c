@@ -632,6 +632,7 @@ struct _LrgPathTracer
 	gfloat                 squeeze;      /* the aperture is this much taller than wide */
 	gfloat                 shutter[2];
 
+	gchar                 *base_dir;     /* nullable */
 	GHashTable            *kept;         /* by contents: meshes of the scene before, or NULL */
 
 	gboolean               running;
@@ -707,6 +708,7 @@ lrg_path_tracer_finalize (GObject *object)
 	g_clear_object (&self->settings);
 	g_ptr_array_unref (self->meshes);
 	g_clear_pointer (&self->kept, g_hash_table_unref);
+	g_free (self->base_dir);
 	g_array_unref (self->instances);
 	g_array_unref (self->lights);
 	g_ptr_array_unref (self->images);
@@ -1552,6 +1554,21 @@ lrg_path_tracer_get_n_lights (LrgPathTracer *self)
 {
 	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), 0);
 	return self->lights->len;
+}
+
+void
+lrg_path_tracer_set_base_dir (LrgPathTracer *self,
+                              const gchar   *dir)
+{
+	g_return_if_fail (LRG_IS_PATH_TRACER (self));
+	g_set_str (&self->base_dir, dir);
+}
+
+const gchar *
+lrg_path_tracer_get_base_dir (LrgPathTracer *self)
+{
+	g_return_val_if_fail (LRG_IS_PATH_TRACER (self), NULL);
+	return self->base_dir;
 }
 
 /* --- for lrg-path-tracer-world.c ------------------------------------------------------ */
