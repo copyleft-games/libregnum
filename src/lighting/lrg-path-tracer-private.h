@@ -145,6 +145,7 @@ typedef struct
 	gboolean    unlit;
 	gboolean    two_sided;       /* emits and draws on both sides */
 	gboolean    cull_front;      /* the back is the drawn side */
+	gfloat     *glass_table;     /* light rough glass keeps, NULL = not glass */
 	PtTexture  *tex[LRG_MATERIAL_N_SLOTS];
 } PtMat;
 
@@ -300,6 +301,11 @@ typedef struct
 
 /* Prepares lookup tables; call before the first sample. */
 G_GNUC_INTERNAL void _lrg_pt_tables_init (void);
+
+/* The share of light single scattering keeps at a rough boundary, from
+ * outside and from inside, by roughness and cosine (g_free()). */
+#define PT_GLASS_N (32)
+G_GNUC_INTERNAL gfloat * _lrg_pt_glass_table (gfloat ior);
 
 /* Builds sky densities, emitters and the tree over the instances. */
 G_GNUC_INTERNAL void _lrg_pt_scene_prepare (PtScene *s);

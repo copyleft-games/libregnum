@@ -1416,6 +1416,91 @@ glass_eval (const gfloat *n,
 	}
 }
 
+gfloat *
+_lrg_pt_glass_table (gfloat ior)
+{
+	gfloat *table = g_new (gfloat, 2 * PT_GLASS_N * PT_GLASS_N);
+	gint    side;
+	gint    i;
+	gint    j;
+	gint    a;
+	gint    b;
+
+	for (side = 0; side < 2; side++)
+	{
+		gfloat eta = side == 0 ? ior : 1.0f / ior;
+
+		for (j = 0; j < PT_GLASS_N; j++)
+		{
+			gfloat rough = (gfloat)j / (gfloat)(PT_GLASS_N - 1);
+			gfloat alpha = MAX (rough * rough, ALPHA_CLEAR);
+			gfloat a2 = alpha * alpha;
+
+			for (i = 0; i < PT_GLASS_N; i++)
+			{
+				gfloat  nv = MAX ((gfloat)i / (gfloat)(PT_GLASS_N - 1), 1e-3f);
+				gfloat  v[3];
+				gdouble sum = 0.0;
+
+				v[0] = sqrtf (1.0f - nv * nv);
+				v[1] = 0.0f;
+				v[2] = nv;
+				for (a = 0; a < 12; a++)
+				{
+					for (b = 0; b < 12; b++)
+					{
+						gfloat h[3];
+						gfloat vh;
+						gfloat ct;
+						gfloat f;
+						gfloat z[2];
+						gint   k;
+
+						sample_vndf (v, alpha, ((gfloat)a + 0.5f) / 12.0f, ((gfloat)b + 0.5f) / 12.0f, h);
+						vh = CLAMP (dot3 (v, h), 0.0f, 1.0f);
+						f = fresnel_dielectric (vh, eta, &ct);
+						/* heights of the reflected and of the bent ray */
+						z[0] = 2.0f * vh * h[2] - nv;
+						z[1] = -(h[2] * (vh / eta - ct) - nv / eta);
+						for (k = 0; k < 2; k++)
+						{
+							if (z[k] <= 0.0f)
+								continue;
+							sum += (gdouble)((k == 0 ? f : 1.0f - f) * z[k] * (nv + smith_root (a2, nv))
+							                 / (nv * smith_root (a2, z[k]) + z[k] * smith_root (a2, nv)));
+						}
+					}
+				}
+				table[(side * PT_GLASS_N + j) * PT_GLASS_N + i] = (gfloat)MAX (sum / 144.0, 0.05);
+			}
+		}
+	}
+	return table;
+}
+
+/* What the single-scattering model of rough glass must be multiplied by to
+ * keep the light its facets pass on to each other. */
+static gfloat
+glass_boost (const PtMat *mat,
+             gboolean     front,
+             gfloat       rough,
+             gfloat       cosine)
+{
+	const gfloat *t = mat->glass_table;
+	gfloat        y = CLAMP (rough, 0.0f, 1.0f) * (gfloat)(PT_GLASS_N - 1);
+	gfloat        x = CLAMP (cosine, 0.0f, 1.0f) * (gfloat)(PT_GLASS_N - 1);
+	gint          j = MIN ((gint)y, PT_GLASS_N - 2);
+	gint          i = MIN ((gint)x, PT_GLASS_N - 2);
+
+	if (t == NULL)
+		return 1.0f;
+	t += ((front ? 0 : PT_GLASS_N) + j) * PT_GLASS_N + i;
+	y -= (gfloat)j;
+	x -= (gfloat)i;
+	return 1.0f / ((t[0] * (1.0f - x) + t[1] * x) * (1.0f - y)
+	               + (t[PT_GLASS_N] * (1.0f - x) + t[PT_GLASS_N + 1] * x) * y);
+}
+
 /* ==========================================================================
  * Sky
  * ========================================================================== */
@@ -1900,7 +1985,8 @@ typedef struct
 {
 	const Surf *f;
 	gboolean    glass;
-	gfloat      eta;            /* glass only */
+	gfloat      eta;            /* glass only, like the rest */
+	gfloat      boost;
 	gfloat      tint[3];
 } Scatter;
 
@@ -1918,7 +2004,14 @@ scatter_eval (const Scatter *c,
 			out[0] = out[1] = out[2] = 0.0f;
 			return 0.0f;
 		}
-		return glass_eval (c->f->n, c->f->alpha, c->eta, wo, wi, c->tint, out);
+		{
+			gfloat pdf = glass_eval (c->f->n, c->f->alpha, c->eta, wo, wi, c->tint, out);
+
+			out[0] *= c->boost;
+			out[1] *= c->boost;
+			out[2] *= c->boost;
+			return pdf;
+		}
 	}
 	return surface_eval (c->f, wo, wi, out);
 }
@@ -2303,6 +2396,7 @@ path_cross_rough (Path          *p,
 	gfloat      fr;
 	gfloat      ct;
 	gfloat      pdf;
+	gboolean    back;
 	gint        k;
 
 	sample2 (&p->smp, &u1, &u2);
@@ -2315,17 +2409,13 @@ path_cross_rough (Path          *p,
 		hw[k] = t[k] * h[0] + b[k] * h[1] + f->n[k] * h[2];
 	vh = CLAMP (dot3 (wo, hw), 0.0f, 1.0f);
 	fr = fresnel_dielectric (vh, sc->eta, &ct);
-	if (sample1 (&p->smp) < fr)
-	{
-		for (k = 0; k < 3; k++)
-			wi[k] = 2.0f * vh * hw[k] - wo[k];
-	}
-	else
-	{
-		for (k = 0; k < 3; k++)
-			wi[k] = -wo[k] / sc->eta + hw[k] * (vh / sc->eta - ct);
-	}
+	back = sample1 (&p->smp) < fr;
+	for (k = 0; k < 3; k++)
+		wi[k] = back ? 2.0f * vh * hw[k] - wo[k] : -wo[k] / sc->eta + hw[k] * (vh / sc->eta - ct);
 	normalize3 (wi);
+	/* a steep facet sends light to the wrong side: into its neighbours */
+	if ((dot3 (f->n, wi) > 0.0f) != back)
+		return FALSE;
 	pdf = scatter_eval (sc, wo, wi, val);
 	if (!(pdf > 0.0f))
 		return FALSE;
@@ -2508,7 +2598,7 @@ path_trace (Path  *p,
 			static const PtMat sand = {
 				{ 0.5f, 0.5f, 0.5f }, 1.0f, PT_ALPHA_NONE, 0.5f, 0.0f, 1.0f, 1.0f, { 0.0f, 0.0f, 0.0f },
 				1.0f, 0.0f, FALSE, { 0.0f, 0.0f, 0.0f }, 0.0f, { 1.0f, 1.0f, 1.0f }, 0.0f, 0.0f,
-				{ 0.0f, 0.0f, 0.0f }, 0.5f, FALSE, TRUE, FALSE, { NULL }
+				{ 0.0f, 0.0f, 0.0f }, 0.5f, FALSE, TRUE, FALSE, NULL, { NULL }
 			};
 
 			memset (&f, 0, sizeof f);
@@ -2581,6 +2671,7 @@ path_trace (Path  *p,
 			}
 			sc.eta = media_outside (p, hit.inst);
 			sc.eta = f.front ? f.mat->ior / sc.eta : sc.eta / f.mat->ior;
+			sc.boost = glass_boost (f.mat, f.front, f.roughness, dot3 (f.n, wo));
 		}
 		else
 			surface_layers (&f, wo);

@@ -257,6 +257,10 @@ test_settings (void)
 	guint    samples = 0;
 	gboolean denoise = FALSE;
 
+	g_assert_true (G_TYPE_IS_ENUM (LRG_TYPE_PATH_TRACER_OUTPUT));
+	g_assert_true (G_TYPE_IS_ENUM (LRG_TYPE_PATH_TRACER_AREA_SHAPE));
+	g_assert_true (G_TYPE_IS_FLAGS (LRG_TYPE_PATH_TRACER_VISIBILITY));
+
 	g_object_get (s, "width", &w, "height", &h, "samples", &samples, "denoise", &denoise, NULL);
 	g_assert_cmpuint (w, ==, 640);
 	g_assert_cmpuint (h, ==, 360);
@@ -354,7 +358,7 @@ typedef struct
 	gfloat       translucency;
 	gfloat       transmission;
 	gboolean     thin;
-	gdouble      low;          /* what single-scattering glass may lose */
+	gdouble      low;
 } Furnace;
 
 static const Furnace furnaces[] = {
@@ -372,7 +376,8 @@ static const Furnace furnaces[] = {
 	{ "glass", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, FALSE, 0.99 },
 	{ "glass-mixed", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, FALSE, 0.985 },
 	{ "bubble", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, TRUE, 0.99 },
-	{ "frosted", 0.0f, 0.4f, 0.0f, 0.0f, 0.0f, 1.0f, FALSE, 0.90 }
+	{ "frosted", 0.0f, 0.4f, 0.0f, 0.0f, 0.0f, 1.0f, FALSE, 0.97 },
+	{ "frosted-rough", 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, FALSE, 0.95 }
 };
 
 static void
@@ -1160,6 +1165,38 @@ test_motion (void)
 	lrg_hdr_canvas_get_pixel (c, 34, 32, px);
 	assert_near (px[0], 0.0, 1e-4);
 
+	/* a camera that moves past a still sheet sees the same as a still one
+	 * a moving sheet passes by */
+	{
+		LrgWorld3DView a;
+		LrgWorld3DView b;
+
+		lrg_world3d_view_init (&a, 1.0f, 1.0f);
+		a.position[0] = a.target[0] = 0.5f;
+		a.position[1] = 5.0f;
+		a.position[2] = a.target[1] = a.target[2] = 0.0f;
+		a.up[0] = a.up[1] = 0.0f;
+		a.up[2] = -1.0f;
+		a.orthographic = TRUE;
+		a.ortho_height = 4.0f;
+		b = a;
+		b.position[0] = b.target[0] = -1.5f;
+		lrg_path_tracer_set_view (pt, &a, &b);
+		translation (from, 0.0f, 0.0f, 0.0f);
+		g_assert_true (lrg_path_tracer_set_instance_matrix (pt, id, from, NULL));
+		lrg_path_tracer_set_shutter (pt, 0.0f, 0.5f);
+		render (pt);
+		c = lrg_path_tracer_get_canvas (pt, LRG_PATH_TRACER_OUTPUT_RAW);
+		for (i = 8; i < 64; i += 8)
+		{
+			gfloat x = ((gfloat)i + 0.5f) / 16.0f - 2.0f;
+
+			lrg_hdr_canvas_get_pixel (c, (gint)i, 32, px);
+			assert_near (px[0], CLAMP (1.0f - fabsf (x), 0.0f, 1.0f), 0.01);
+		}
+		set_ortho (pt, 0.0f, 5.0f, 0.0f, 4.0f);
+	}
+
 	/* turning does not shrink: at a quarter turn half way the sheet's
 	 * middle stays covered and its reach stays the same */
 	{
@@ -1276,6 +1313,11 @@ test_water_shape (void)
 	lrg_path_tracer_water_evaluate (water, 3.0f, -2.0f, &h, n);
 	assert_near (h, 1.5, 1e-6);
 	assert_near (n[1], 1.0, 1e-6);
+	lrg_path_tracer_water_set_level (water, 2.5f);
+	g_assert_cmpfloat (lrg_path_tracer_water_get_level (water), ==, 2.5f);
+	lrg_path_tracer_water_evaluate (water, 3.0f, -2.0f, &h, NULL);
+	assert_near (h, 2.5, 1e-6);
+	lrg_path_tracer_water_set_level (water, 1.5f);
 	g_assert_false (lrg_path_tracer_water_get_bounds (water, bounds));
 	g_assert_false (lrg_path_tracer_water_add_wave (water, &bad, 0.0f));
 

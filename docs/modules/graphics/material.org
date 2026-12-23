@@ -45,8 +45,22 @@ Every value of a material (a "param") has a set bit. A getter walks the material
 | =depth_write=        | bool           | true            | =lrg_material_get_depth_write()=        |
 | =double_sided=       | bool           | false           | =lrg_material_get_double_sided()=       |
 | =render_queue=       | enum           | =auto=          | =lrg_material_get_render_queue()=       |
+| =translucency=       | 0..1           | 0               | =lrg_material_get_translucency()=       |
+| =translucency_color= | RGB 0..1       | =[1, 1, 1]=     | =lrg_material_get_translucency_color()= |
+| =transmission=       | 0..1           | 0               | =lrg_material_get_transmission()=       |
+| =ior=                | 1..4           | 1.5             | =lrg_material_get_ior()=                |
+| =thin_walled=        | bool           | false           | =lrg_material_get_thin_walled()=        |
+| =attenuation_color=  | RGB 0..1       | =[1, 1, 1]=     | =lrg_material_get_attenuation_color()=  |
+| =attenuation_distance= | world units    | 0 (none)        | =lrg_material_get_attenuation_distance()= |
+| =clearcoat=          | 0..1           | 0               | =lrg_material_get_clearcoat()=          |
+| =clearcoat_roughness= | 0..1           | 0.03            | =lrg_material_get_clearcoat_roughness()= |
+| =sheen=              | 0..1           | 0               | =lrg_material_get_sheen()=              |
+| =sheen_color=        | RGB 0..1       | =[1, 1, 1]=     | =lrg_material_get_sheen_color()=        |
+| =sheen_roughness=    | 0..1           | 0.5             | =lrg_material_get_sheen_roughness()=    |
 
-Floats are clamped to their range when set. Colours are in sRGB (display) space, the way a colour picker shows them; the lit shader linearizes them. The defaults are also exported as =LRG_MATERIAL_DEFAULT_METALLIC=, =LRG_MATERIAL_DEFAULT_ROUGHNESS=, =LRG_MATERIAL_DEFAULT_OCCLUSION_STRENGTH=, =LRG_MATERIAL_DEFAULT_NORMAL_SCALE=, =LRG_MATERIAL_DEFAULT_ALPHA_CUTOFF= and =LRG_MATERIAL_DEFAULT_HEIGHT_SCALE=.
+Floats are clamped to their range when set. Colours are in sRGB (display) space, the way a colour picker shows them; the lit shader linearizes them. The defaults are also exported as =LRG_MATERIAL_DEFAULT_METALLIC=, =LRG_MATERIAL_DEFAULT_ROUGHNESS=, =LRG_MATERIAL_DEFAULT_OCCLUSION_STRENGTH=, =LRG_MATERIAL_DEFAULT_NORMAL_SCALE=, =LRG_MATERIAL_DEFAULT_ALPHA_CUTOFF=, =LRG_MATERIAL_DEFAULT_HEIGHT_SCALE=, =LRG_MATERIAL_DEFAULT_IOR=, =LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS= and =LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS=.
+
+The values from =translucency= to =sheen_roughness= describe how light travels through and over the surface. [[file:../lighting/path-tracer.org::#path-tracer-materials][LrgPathTracer]] uses them; the lit shader draws the material without them.
 
 *** Shading models
 :PROPERTIES:
@@ -312,6 +326,32 @@ gfloat          lrg_material_get_alpha_cutoff       (LrgMaterial *self);
 void            lrg_material_set_alpha_cutoff       (LrgMaterial *self, gfloat cutoff);
 gfloat          lrg_material_get_height_scale       (LrgMaterial *self);
 void            lrg_material_set_height_scale       (LrgMaterial *self, gfloat scale);
+
+/* light transport, read by LrgPathTracer */
+gfloat          lrg_material_get_translucency       (LrgMaterial *self);
+void            lrg_material_set_translucency       (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_transmission       (LrgMaterial *self);
+void            lrg_material_set_transmission       (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_ior                (LrgMaterial *self);
+void            lrg_material_set_ior                (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_attenuation_distance (LrgMaterial *self);
+void            lrg_material_set_attenuation_distance (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_clearcoat          (LrgMaterial *self);
+void            lrg_material_set_clearcoat          (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_clearcoat_roughness (LrgMaterial *self);
+void            lrg_material_set_clearcoat_roughness (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_sheen              (LrgMaterial *self);
+void            lrg_material_set_sheen              (LrgMaterial *self, gfloat value);
+gfloat          lrg_material_get_sheen_roughness    (LrgMaterial *self);
+void            lrg_material_set_sheen_roughness    (LrgMaterial *self, gfloat value);
+void            lrg_material_get_translucency_color (LrgMaterial *self, gfloat *out /* [3] */);
+void            lrg_material_set_translucency_color (LrgMaterial *self, gfloat r, gfloat g, gfloat b);
+void            lrg_material_get_attenuation_color  (LrgMaterial *self, gfloat *out /* [3] */);
+void            lrg_material_set_attenuation_color  (LrgMaterial *self, gfloat r, gfloat g, gfloat b);
+void            lrg_material_get_sheen_color        (LrgMaterial *self, gfloat *out /* [3] */);
+void            lrg_material_set_sheen_color        (LrgMaterial *self, gfloat r, gfloat g, gfloat b);
+gboolean        lrg_material_get_thin_walled        (LrgMaterial *self);
+void            lrg_material_set_thin_walled        (LrgMaterial *self, gboolean thin_walled);
 #+end_src
 
 Getters return effective values (own, else inherited, else default); setters make the value an override and emit =::changed= only when something changed.
@@ -409,7 +449,7 @@ void lrg_material_fill_raylib_maps       (LrgMaterial *self, gpointer maps);  /*
 :PROPERTIES:
 :CUSTOM_ID: api-properties
 :END:
-Properties read the effective value and write an override: =name=, =path= (read-only), =parent=, =asset-manager=, =shading-model=, =shader=, =base-color-r= / =-g= / =-b= / =-a=, =metallic=, =roughness=, =occlusion-strength=, =normal-scale=, =emission-color-r= / =-g= / =-b=, =emission-strength=, =alpha-cutoff=, =height-scale=, =blend-mode=, =cull-mode= (as set), =depth-test=, =depth-write=, =double-sided=, =render-queue=. All notify explicitly (=G_PARAM_EXPLICIT_NOTIFY=).
+Properties read the effective value and write an override: =name=, =path= (read-only), =parent=, =asset-manager=, =shading-model=, =shader=, =base-color-r= / =-g= / =-b= / =-a=, =metallic=, =roughness=, =occlusion-strength=, =normal-scale=, =emission-color-r= / =-g= / =-b=, =emission-strength=, =alpha-cutoff=, =height-scale=, =blend-mode=, =cull-mode= (as set), =depth-test=, =depth-write=, =double-sided=, =render-queue=, =translucency=, =translucency-color-r= / =-g= / =-b=, =transmission=, =ior=, =thin-walled=, =attenuation-color-r= / =-g= / =-b=, =attenuation-distance=, =clearcoat=, =clearcoat-roughness=, =sheen=, =sheen-color-r= / =-g= / =-b=, =sheen-roughness=. All notify explicitly (=G_PARAM_EXPLICIT_NOTIFY=).
 
 Signal =changed= (no arguments): any value, texture, uniform, name or parent change of the material, and every =changed= of its parent.
 

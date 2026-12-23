@@ -430,3 +430,4 @@ on_time_changed (LrgDayNightCycle   *cycle,
 | =src/lighting/lrg-light-probe.h=         | Light probe       |
 | =src/lighting/lrg-lighting-manager.h=    | Manager           |
 - [[file:lightmap-baker.org][LrgLightmapBaker]] - CPU path-traced lightmaps and SH probe grids (multithreaded, async with progress/cancel); LrgBakeBvh ray-tracing BVH
+- [[file:path-tracer.org][LrgPathTracer]] - photoreal stills of a world on the CPU: instances, glass, translucency, area lights, lens and motion blur, water, denoiser

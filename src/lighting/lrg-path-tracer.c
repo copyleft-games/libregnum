@@ -1422,8 +1422,11 @@ scene_free (PtScene *s)
 	if (s == NULL)
 		return;
 	for (i = 0; i < s->n_mats; i++)
+	{
+		g_free (s->mats[i].glass_table);
 		for (k = 0; k < LRG_MATERIAL_N_SLOTS; k++)
 			pt_texture_unref (s->mats[i].tex[k]);
+	}
 	g_free (s->mats);
 	for (i = 0; i < s->n_insts; i++)
 		g_free (s->insts[i].motion);
@@ -1606,6 +1609,9 @@ mat_from_material (Freeze      *fr,
 	m->ior = lrg_material_get_ior (src);
 	m->transmission = lrg_material_get_transmission (src);
 	m->thin = lrg_material_get_thin_walled (src);
+	if (m->transmission > 0.0f && !m->thin
+	    && (m->roughness > 0.0f || lrg_material_get_texture_ref (src, LRG_MATERIAL_SLOT_METALLIC_GLOSS) != NULL))
+		m->glass_table = _lrg_pt_glass_table (m->ior);
 	lrg_material_get_attenuation_color (src, c);
 	f = lrg_material_get_attenuation_distance (src);
 	for (k = 0; k < 3 && f > 0.0f; k++)
