@@ -110,6 +110,7 @@ PUBLIC_HEADERS := \
 	src/graphics/lrg-texture-sampling.h \
 	src/shading/lrg-sdf.h \
 	src/shading/lrg-noise.h \
+	src/shading/lrg-procedural-texture.h \
 	src/voxel/lrg-voxel-types.h \
 	src/voxel/lrg-voxel-chunk.h \
 	src/voxel/lrg-voxel-source.h \
@@ -773,6 +774,7 @@ PUBLIC_HEADERS := \
 	src/lighting/lrg-path-tracer-water.h \
 	src/lighting/lrg-path-tracer.h \
 	src/lighting/lrg-environment.h \
+	src/lighting/lrg-backdrop.h \
 	src/lighting/lrg-reflection-probe.h \
 	src/lighting/lrg-volumetric-fog.h \
 	src/lighting/lrg-lightmap.h \
@@ -1043,6 +1045,10 @@ SOURCES := \
 	src/graphics/lrg-texture-sampling.c \
 	src/shading/lrg-sdf.c \
 	src/shading/lrg-noise.c \
+	src/shading/lrg-procedural-texture.c \
+	src/shading/lrg-procedural-texture-eval.c \
+	src/shading/lrg-procedural-texture-bake.c \
+	src/shading/lrg-procedural-presets.c \
 	src/voxel/lrg-voxel-types.c \
 	src/voxel/lrg-voxel-chunk.c \
 	src/voxel/lrg-voxel-chunk-snapshot.c \
@@ -1727,6 +1733,9 @@ SOURCES := \
 	src/lighting/lrg-path-tracer-denoise.c \
 	src/lighting/lrg-path-tracer-water.c \
 	src/lighting/lrg-environment.c \
+	src/lighting/lrg-backdrop.c \
+	src/lighting/lrg-backdrop-sky.c \
+	src/lighting/lrg-backdrop-scenery.c \
 	src/lighting/lrg-reflection-probe.c \
 	src/lighting/lrg-volumetric-fog.c \
 	src/lighting/lrg-lightmap.c \
@@ -3347,6 +3356,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/lighting/lrg-lightmap3d.h src/lighting/lrg-probe-grid.h src/lighting/lrg-lightmap-baker.h src/lighting/lrg-bake-bvh.h src/graphics/lrg-uv-unwrap.h src/graphics/lrg-skinned-sprite.h src/graphics/lrg-image-raster.h src/reel/lrg-reel-skeleton2d-clip.h src/animation/lrg-gltf-animation.h src/animation/lrg-retargeter.h src/animation/lrg-anim-graph.h src/animation/lrg-sequence.h src/animation/lrg-sequence-player.h src/animation/lrg-skeleton2d.h src/world3d/components/lrg-animator-component3d.h src/world3d/components/lrg-sequence-component.h src/ecs/components/lrg-skeleton2d-component.h \
 	src/graphics/lrg-material.h src/graphics/lrg-shader-asset.h src/graphics/lrg-shader-graph.h src/graphics/lrg-hdr-image.h src/graphics/lrg-hdr-canvas.h src/graphics/lrg-image-resample.h src/graphics/lrg-frame-layout.h src/graphics/lrg-depth-prepass.h src/graphics/lrg-ssao.h src/graphics/lrg-decal.h src/graphics/lrg-mesh-simplify.h src/graphics/lrg-lod-group.h src/lighting/lrg-environment.h src/lighting/lrg-reflection-probe.h src/lighting/lrg-volumetric-fog.h src/postprocess/lrg-post-stack.h src/world3d/components/lrg-decal-component.h src/world3d/components/lrg-lod-component.h \
 	src/shading/lrg-sdf.h src/shading/lrg-noise.h \
+	src/shading/lrg-procedural-texture.h src/lighting/lrg-backdrop.h \
 	src/scene/lrg-mesh-data.h src/scene/lrg-mesh-surface.h \
 	$(filter-out %-private.h,$(wildcard src/modelling/*.h)) \
 	src/lighting/lrg-path-tracer.h src/lighting/lrg-path-tracer-water.h \

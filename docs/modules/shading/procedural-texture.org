@@ -1,0 +1,241 @@
+#+title: LrgProceduralTexture - procedural surfaces
+#+description: A graph of noise, patterns, ramps and maths evaluated on the CPU: at points, into texture images and material maps, and onto the vertex colours of an LrgMeshData; YAML format, node reference, presets
+#+authors: Ben Doty
+#+categories: libregnum shading textures
+#+created: 2026-12-22T22:00:00-05:00
+
+* LrgProceduralTexture - procedural surfaces
+:PROPERTIES:
+:CUSTOM_ID: lrgproceduraltexture
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Shading]]* > Procedural textures
+#+end_quote
+
+=LrgProceduralTexture= describes a surface as a graph: the position, normal, uv, mesh layers, curvature and a random number of a point go through noise, patterns, colour ramps and maths into one output node, which gives the colour, roughness, metallic, height, normal and emission there. The same graph paints a mesh, fills texture images, displaces geometry, or answers a ray caster point by point. No window is needed.
+
+[[file:../../examples/images/procedural-gallery-textures.jpg]]
+
+- *Header* - =shading/lrg-procedural-texture.h=
+- *Types* - =LrgProceduralTexture= (final GObject, =LRG_TYPE_PROCEDURAL_TEXTURE=), =LrgProceduralPoint= and =LrgProceduralSample= (boxed: =lrg_procedural_point_get_type()=, =lrg_procedural_sample_get_type()=)
+- *Enums* - =LrgProceduralPreset= (=lrg_procedural_preset_get_type()=), =LrgProceduralChannel= (=lrg_procedural_channel_get_type()=), =LrgProceduralTextureError= (=lrg_procedural_texture_error_get_type()=, domain =LRG_PROCEDURAL_TEXTURE_ERROR= from =lrg_procedural_texture_error_quark()=)
+
+It is the CPU sibling of [[file:../graphics/shader-graph.org][LrgShaderGraph]]. The document format is the same, and each node type the two share has the same name, ports, defaults and meaning; a graph of shared nodes loads into both. As there, colours on the output node are in display space (what you pick on screen). What comes out, =LrgProceduralSample.color= and mesh colours, is linear.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	static const gchar *const rust =
+		"name: rusty paint\n"
+		"height_scale: 0.01\n"
+		"nodes:\n"
+		"- {id: patches, type: fbm, params: {octaves: 7, seed: 3}, inputs: {scale: 3}}\n"
+		"- {id: bare, type: smoothstep, inputs: {edge0: 0.5, edge1: 0.56, x: patches.out}}\n"
+		"- {id: rust, type: ramp, inputs: {t: patches.out},\n"
+		"   params: {stops: [{at: 0.5, color: \"#3a1c10\"}, {at: 0.8, color: \"#a5522a\"}]}}\n"
+		"- {id: skin, type: blend, inputs: {a: [0.1, 0.35, 0.45], b: rust.rgb, t: bare.out}}\n"
+		"- {id: rough, type: lerp, inputs: {a: 0.3, b: 0.9, t: bare.out}}\n"
+		"- {id: paint, type: one_minus, inputs: {in: bare.out}}\n"
+		"- {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: paint.out}}\n";
+	g_autoptr(LrgProceduralTexture) texture = NULL;
+	g_autoptr(LrgProceduralTexture) wood = NULL;
+	g_autoptr(LrgMeshData)          mesh = lrg_mesh_data_new ();
+	g_autoptr(GrlImage)             image = NULL;
+	g_autoptr(GError)               error = NULL;
+	const gfloat                    birch[3] = { 0.9f, 0.8f, 0.62f };
+	guint                           i;
+
+	texture = lrg_procedural_texture_new_from_data (rust, -1, &error);
+	g_assert_no_error (error);
+
+	/* a tile that repeats */
+	lrg_procedural_texture_set_tileable (texture, TRUE);
+	image = lrg_procedural_texture_render_image (texture, LRG_PROCEDURAL_CHANNEL_COLOR, 128, 128, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (grl_image_get_width (image), ==, 128);
+
+	/* a preset in another colour, onto a strip of triangles */
+	wood = lrg_procedural_texture_new_preset (LRG_PROCEDURAL_PRESET_WOOD);
+	lrg_procedural_texture_set_parameter (wood, "light", birch, 3);
+	for (i = 0; i < 40; i++)
+		lrg_mesh_data_add_vertex (mesh, i / 2 * 0.05f, i % 2 * 0.1f, 0.0f);
+	for (i = 0; i + 3 < 40; i += 2)
+		lrg_mesh_data_add_quad (mesh, i, i + 2, i + 3, i + 1);
+	g_assert_true (lrg_procedural_texture_apply_to_mesh (wood, mesh, 0.0f, FALSE, &error));
+	g_assert_true (lrg_mesh_data_has_attribute (mesh, LRG_MESH_ATTRIBUTE_COLOR));
+	return 0;
+}
+#+end_src
+
+** Presets
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-presets
+:END:
+=lrg_procedural_texture_new_preset()= gives a copy that you may change. They suit an object, or a tile, about one unit across; =scale= fits them to anything else.
+
+| Preset | Surface | Parameters |
+|--------+---------+------------|
+| =FELT= | pressed wool, fibres in every direction, pale at the rim | =color= =scale= =fuzz= |
+| =RIBBON= | grosgrain, ribs along u | =color= =ribs= =threads= =sheen= |
+| =BILL= | keratin of a bill, hoof or claw | =color= =deep= =scale= |
+| =FEATHER= | tint from the shaft to the edge and from the root to the tip | =color= =edge= =shaft_color= =down= =barbs= =variation= |
+| =SKIN= | blotches, pores, creases, freckles | =color= =blood= =spots= =scale= =freckles= |
+| =METAL= | brushed along x, tarnished, worn on convex edges | =color= =tarnish= =scale= =roughness= =wear= |
+| =STONE= | lumps, mineral grains, cracks | =color= =dirt= =scale= =cracks= |
+| =WOOD= | rings around Y, fibres and pores | =light= =dark= =scale= =rings= =offset= |
+
+=FEATHER= reads two one-component layers when the mesh or the point has them: =barb=, the place on the barb (0 at the shaft, 1 at the edge), and =shaft=, the place along the feather (0 at the root, 1 at the tip). Without them it uses =|2u - 1|= and =v=. The random number of the instance makes each feather a little lighter or darker and warmer or colder.
+
+** Detail and pixels
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-footprint
+:END:
+Every value in the graph carries an estimate of how much it changes across a pixel. It starts from =LrgProceduralPoint.footprint= (the size of the pixel on the surface) and =.uv_footprint=, and follows the maths. Noise octaves that are too fine fade to their mean, as in [[file:noise.org][lrg_noise_fbm3()]]; =step=, =smoothstep=, =ramp=, =stripes=, =checker= and =bricks= return their average over the pixel. So a texture seen from far away becomes its mean colour and does not sparkle. A footprint of 0 evaluates everything.
+
+Images and meshes set the footprint themselves: for an image it is the pixel, for a mesh the mean length of the edges at the vertex. A mesh therefore never shows detail its triangles cannot carry; subdivide it, or use images.
+
+** Format
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-format
+:END:
+#+begin_src yaml
+version: 1
+name: bricks
+seed: 0                 # mixed into the seed of every node
+height_scale: 0.02      # the distance a height of 1 stands for
+plane_size: 1           # edge length of the square an image covers
+tileable: true          # images repeat without a seam
+samples: 1              # per pixel and axis, for images
+nodes:
+- id: wall
+  type: bricks
+  params: {offset: 0.5}
+  inputs: {columns: 4, rows: 12}      # values of unlinked inputs
+- id: tone
+  type: ramp
+  params:
+    interpolation: smooth             # linear smooth constant
+    stops:
+    - {at: 0, color: [0.35, 0.12, 0.08]}
+    - {at: 1, color: "#b5654a"}
+  inputs: {t: wall.id}                # an input may name its source
+- id: colour
+  type: blend
+  inputs: {a: "#a09a90", b: tone.rgb, t: wall.out}
+- id: out
+  type: pbr_output
+  inputs: {albedo: colour.out, roughness: 0.9}
+links:                                # or links as in .rshadergraph
+- {from: wall.height, to: out.height}
+#+end_src
+
+Naming a source inside =inputs:=, =#rrggbb= colours and =stops= are additions to the shader graph's format; =lrg_procedural_texture_to_data()= writes links and numbers, so a graph of shared nodes stays readable for =LrgShaderGraph=. Members of the document that are not known are kept.
+
+Mistakes in the structure (unknown types, ports and parameters, links to missing nodes) are errors when loading. Cycles, vectors that are too short, and a missing or second output node are reported by =lrg_procedural_texture_prepare()= and by everything that evaluates.
+
+** Nodes
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-nodes
+:END:
+=lrg_procedural_texture_list_node_types()=, =lrg_procedural_texture_node_type_get_inputs()=, =lrg_procedural_texture_node_type_get_outputs()= and =lrg_procedural_texture_node_type_get_params()= list them. Widths convert as in the shader graph: a float fills a vector, a longer vector is cut, a shorter one is an error; the ports marked /any/ share the widest source.
+
+*Shared with =LrgShaderGraph=*, described in its [[file:../graphics/shader-graph.org::#library][node reference]]: =uv position normal view_dir time vertex_color parameter constant add sub mul div lerp dot cross normalize pow clamp saturate one_minus fresnel step smoothstep sin cos abs fract floor min max split combine swizzle noise pbr_output unlit_output=. =pbr_output= has one more input, =height=. =texture_sample= does not exist here. =position= is in the space of the points you pass, usually the object's own.
+
+| Type | Inputs [default] | Outputs | Parameters |
+|------+------------------+---------+------------|
+| =layer= | =default= any [0], used when the point has no such layer | =value= =xy= =xyz= =xyzw= | =name= |
+| =curvature= | =scale= [1] | =curvature= (1 / length), =convex=, =concave= (scaled, 0 .. 1) | |
+| =random= | | =out= | =seed= (0: the instance's number itself) |
+| =remap= | =in= any, =in_min= [0], =in_max= [1], =out_min= [0], =out_max= [1] | =out= | =clamp= [true] |
+| =transform= | =position=, =scale= [1], =rotate= [0] degrees about x, y, z, =offset= [0] | =out= | |
+| =ramp= | =t= [0] | =color= =rgb= =alpha= =r= | =stops=, =interpolation= |
+| =blend= | =a= =b= any, =t= [1] | =out= | =mode=: mix multiply screen overlay soft_light add subtract darken lighten difference |
+| =hsv_adjust= | =color=, =hue= [0] (turns), =saturation= [1], =value= [1] | =out= | |
+| =to_linear=, =to_display= | =in= | =out= | |
+| =noise_value=, =noise_simplex= | =position=, =scale= [10] | =out= 0 .. 1, =signed= -1 .. 1 | =seed= |
+| =fbm= | =position=, =scale= [4] | =out=, =signed= | =octaves= [6], =lacunarity= [2], =gain= [0.5], =seed= |
+| =ridged= | =position=, =scale= [4] | =out= | as =fbm= |
+| =cellular= | =position=, =scale= [8], =jitter= [1] | =f1=, =f2= distances, =edge= (f2 - f1), =id= of the cell | =seed= |
+| =warp= | =position=, =amount= [0.1], =scale= [3] | =out=, the bent position | =octaves= [3], =seed= |
+| =gradient= | =position=, =from= [0 0 0], =to= [0 1 0] | =out= 0 .. 1, =raw= | =kind=: linear spherical |
+| =checker= | =uv=, =scale= [8] | =out= | |
+| =stripes= | =in= [u], =scale= [10], =width= [0.5], =phase= [0] | =out=, =height= (round), =id= | =seed= |
+| =bricks= | =uv=, =columns= [4], =rows= [8], =mortar= [0.08], =bevel= [0.08] (parts of a row) | =out= (1 on a brick), =height=, =id= | =offset= [0.5], =seed= |
+| =weave= | =uv=, =columns= =rows= [20], =width= [0.85] | =out= (thread or gap), =height=, =id=, =direction= (1: along v) | =pattern=: plain twill satin basket, =seed= |
+| =wood= | =position=, =scale= [10] rings per unit, =distortion= [1] | =out= (dark late wood), =fiber=, =id= of the year | =axis= [y], =seed= |
+| =marble= | =position=, =scale= [2], =distortion= [2], =sharpness= [3] | =out= (veins), =turbulence= | =seed= |
+
+=noise= follows the recipe of the shader's value noise in double precision. The pattern is the same kind, but GPU and CPU do not agree value by value, because the shader's hash depends on the precision of =sin=.
+
+** Building and changing a graph
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-graph
+:END:
+| Function | Does |
+|----------+------|
+| =lrg_procedural_texture_new()= | an empty graph |
+| =lrg_procedural_texture_new_from_data()=, =lrg_procedural_texture_new_from_file()= | reads YAML |
+| =lrg_procedural_texture_to_data()=, =lrg_procedural_texture_save_to_file()= | writes it |
+| =lrg_procedural_texture_add_node()=, =lrg_procedural_texture_remove_node()= | nodes; without an id one is made up |
+| =lrg_procedural_texture_get_node_ids()=, =lrg_procedural_texture_get_node_type()= | what is there |
+| =lrg_procedural_texture_connect()=, =lrg_procedural_texture_disconnect()= | links |
+| =lrg_procedural_texture_set_input_value()= | the value of an unlinked input |
+| =lrg_procedural_texture_set_node_param()=, =lrg_procedural_texture_set_node_values()= | text and number parameters |
+| =lrg_procedural_texture_set_ramp()= | the stops of a ramp |
+| =lrg_procedural_texture_list_parameters()=, =lrg_procedural_texture_get_parameter()=, =lrg_procedural_texture_set_parameter()= | the graph's =parameter= nodes by name |
+| =lrg_procedural_texture_prepare()= | checks and compiles; otherwise done when first evaluated |
+| =lrg_procedural_texture_uses_curvature()=, =lrg_procedural_texture_uses_height()=, =lrg_procedural_texture_list_layers()= | what the graph needs and gives |
+
+Settings, also properties: =lrg_procedural_texture_set_name()= / =lrg_procedural_texture_get_name()=, =lrg_procedural_texture_set_seed()= / =lrg_procedural_texture_get_seed()=, =lrg_procedural_texture_set_height_scale()= / =lrg_procedural_texture_get_height_scale()=, =lrg_procedural_texture_set_plane_size()= / =lrg_procedural_texture_get_plane_size()=, =lrg_procedural_texture_set_tileable()= / =lrg_procedural_texture_get_tileable()=, =lrg_procedural_texture_set_samples()= / =lrg_procedural_texture_get_samples()=.
+
+Limits: =LRG_PROCEDURAL_TEXTURE_MAX_NODES= (256), =LRG_PROCEDURAL_TEXTURE_MAX_STOPS= (32), =LRG_PROCEDURAL_POINT_MAX_LAYERS= (8).
+
+** At a point
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-points
+:END:
+Fill an =LrgProceduralPoint= (start with =lrg_procedural_point_init()=, or =lrg_procedural_point_new()= from a binding) and call =lrg_procedural_texture_evaluate()=. =lrg_procedural_texture_evaluate_normal()= gives the normal bent by the height, which needs no texture and no uv.
+
+- =lrg_procedural_point_set_from_mesh()= fills a point from a triangle and barycentric weights: what =lrg_bake_bvh_intersect()= returns for a ray, or an =LrgMeshPoint=.
+- =lrg_procedural_point_set_layer()= adds a named layer by hand.
+- =lrg_procedural_point_copy()=, =lrg_procedural_point_free()=, =lrg_procedural_sample_copy()= and =lrg_procedural_sample_free()= are for boxed copies.
+
+Any number of threads may evaluate one graph while nobody changes it.
+
+** Images and materials
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-images
+:END:
+=lrg_procedural_texture_render_image()= renders one =LrgProceduralChannel=: =COLOR NORMAL ROUGHNESS METALLIC OCCLUSION HEIGHT EMISSION ORM=. The image shows the square of =plane-size= in the plane z = 0, seen from +Z: u runs along +X, v along -Y. Normal maps have red along +u and green along +v (down), which is what the engine's lit shader expects.
+
+=lrg_procedural_texture_save_material()= evaluates the graph once, writes the maps as PNG files into a directory and returns an [[file:../graphics/material.org][LrgMaterial]] that refers to them. The output node's =blend=, =cull= and constant =alpha_clip= become the material's blend mode, culling and alpha cutoff; an =unlit_output= gives an unlit material with one map. An =alpha_clip= that is linked to a node cannot be carried over.
+
+A tileable image dissolves its first quarter in u and v into the piece past the opposite edge, so the edges meet. Patterns with whole counts repeat by themselves and stay sharp; =bricks= needs an even number of rows for that.
+
+** Meshes
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-meshes
+:END:
+- =lrg_procedural_texture_apply_to_mesh()= writes the linear vertex colours, and on request the layers =roughness=, =metallic=, =occlusion= and =height=. Mesh layers feed the =layer= nodes. A layer =random= gives each part of a joined mesh its own instance number, a layer =curvature= replaces the computed one.
+- =lrg_procedural_texture_displace_mesh()= moves the vertices along their normals. Vertices at one place move together, so uv seams stay closed.
+- =lrg_procedural_texture_compute_curvature()= writes the curvature as a layer.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-cost
+:END:
+A preset costs about 0.5 to 5 microseconds per point, nearly all of it noise. Images and meshes use every processor; a 1024 x 1024 map takes a fraction of a second.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: procedural-texture-see-also
+:END:
+- [[file:noise.org][Noise]] - the functions underneath
+- [[file:../lighting/backdrop.org][LrgBackdrop]] - surroundings to light the result with
+- [[file:../graphics/mesh-data.org][LrgMeshData]] - meshes, their layers and colours
+- [[file:../../examples/procedural-gallery.org][Procedural gallery]] - the example that made the picture

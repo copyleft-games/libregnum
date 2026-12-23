@@ -602,6 +602,7 @@
 /* Scene module */
 #include "scene/lrg-mesh-data.h"
 #include "scene/lrg-mesh-surface.h"
+#include "shading/lrg-procedural-texture.h"
 #include "scene/lrg-material3d.h"
 #include "scene/lrg-scene-object.h"
 #include "scene/lrg-scene-entity.h"
@@ -1057,6 +1058,7 @@
 #include "lighting/lrg-path-tracer-water.h"
 #include "lighting/lrg-path-tracer.h"
 #include "lighting/lrg-environment.h"
+#include "lighting/lrg-backdrop.h"
 #include "lighting/lrg-reflection-probe.h"
 #include "lighting/lrg-volumetric-fog.h"
 #include "lighting/lrg-lightmap.h"
