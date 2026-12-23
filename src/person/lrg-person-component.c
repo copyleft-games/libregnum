@@ -1756,6 +1756,13 @@ lrg_person_component_is_speaking (LrgPersonComponent *self)
 }
 
 gboolean
+lrg_person_component_is_seated (LrgPersonComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_PERSON_COMPONENT (self), FALSE);
+	return self->sits && self->seated >= 1.0f;
+}
+
+gboolean
 lrg_person_component_get_bone_position (LrgPersonComponent *self,
                                         const gchar        *bone,
                                         gfloat             *out_position)

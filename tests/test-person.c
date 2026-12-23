@@ -1,0 +1,938 @@
+/* test-person.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgRig, motion files, LrgPerson and LrgPersonComponent: bones, skin
+ * weights and clips from text, a small person made without a window, who
+ * walks, sits, looks and speaks; and on the GPU (under xrun.sh) that a
+ * body bent by the graphics card is the one the processor bends.
+ */
+
+#include <glib/gstdio.h>
+#include <math.h>
+#include <raylib.h>
+#include <rlgl.h>
+#include <string.h>
+
+#include <libregnum.h>
+
+static gboolean gpu_ready = FALSE;
+
+static const gchar rig_text[] =
+	"version: 1\n"
+	"name: doll\n"
+	"mirror: true\n"
+	"bones:\n"
+	"- {name: hips, at: [0, 0.9, 0], to: [0, 1.0, 0], radius: 0.12}\n"
+	"- {name: chest, parent: hips, at: [0, 1.1, 0], to: [0, 1.4, 0], radius: 0.12}\n"
+	"- {name: neck, parent: chest, at: [0, 1.45, 0], radius: 0.05}\n"
+	"- {name: head, parent: neck, at: [0, 1.55, 0], to: [0, 1.7, 0], radius: 0.09}\n"
+	"- {name: upper_arm.L, parent: chest, at: [0, 1.4, -0.18], radius: 0.05}\n"
+	"- {name: lower_arm.L, parent: upper_arm.L, at: [0, 1.12, -0.2], radius: 0.04}\n"
+	"- {name: hand.L, parent: lower_arm.L, at: [0, 0.86, -0.2], to: [0, 0.78, -0.2], radius: 0.03}\n"
+	"- {name: twist.L, parent: lower_arm.L, at: [0, 0.98, -0.2], twist_of: hand.L, twist_share: 0.5}\n"
+	"- {name: upper_leg.L, parent: hips, at: [0, 0.88, -0.09], radius: 0.07}\n"
+	"- {name: lower_leg.L, parent: upper_leg.L, at: [0.01, 0.48, -0.09], radius: 0.05}\n"
+	"- {name: foot.L, parent: lower_leg.L, at: [0, 0.08, -0.09], to: [0.1, 0.03, -0.09], radius: 0.04}\n"
+	"- {name: eye.L, parent: head, at: [0.07, 1.62, -0.03], radius: 0.012}\n"
+	"- {name: lid_up.L, parent: head, at: [0.07, 1.62, -0.03],\n"
+	"   areas: [{at: [0.09, 1.63, -0.03], radii: 0.02, soft: 0.5, side: [0, 1, 0], edge: 0.004}]}\n"
+	"- {name: jaw, parent: head, at: [0.01, 1.6, 0], areas: [{at: [0.07, 1.56, 0], radii: [0.05, 0.03, 0.05]}]}\n"
+	"- {name: hem, parent: hips, at: [-0.12, 0.85, 0], to: [-0.12, 0.6, 0], radius: 0.05, follows: upper_leg.L, follow_share: 0.5}\n"
+	"limbs:\n"
+	"- {name: hand.L, bones: [upper_arm.L, lower_arm.L, hand.L], pole: [-1, 0, 0]}\n"
+	"- {name: foot.L, bones: [upper_leg.L, lower_leg.L, foot.L], pole: [1, 0, 0], heel: [-0.05, 0, -0.09], ball: [0.1, 0, -0.09]}\n"
+	"chains:\n"
+	"- {name: hem, bones: [hem], stiffness: 40, damping: 3, gravity: 5}\n"
+	"colliders: [hips, upper_leg.L, upper_leg.R]\n";
+
+static const gchar motion_text[] =
+	"version: 1\n"
+	"rig: doll.rig.yaml\n"
+	"rate: 60\n"
+	"clips:\n"
+	"- name: idle\n"
+	"  length: 2\n"
+	"  loop: true\n"
+	"  bones: {chest: {turn: [[0, 0, 0, 0], [1, 0, 0, 2]]}}\n"
+	"- name: walk\n"
+	"  length: 1\n"
+	"  loop: true\n"
+	"  mirror: 0.5\n"
+	"  events: [[0, footstep], [0.5, footstep]]\n"
+	"  bones:\n"
+	"    hips: {move: [0, -0.05, 0]}\n"
+	"  limbs:\n"
+	"    foot.L:\n"
+	"      by: [[0, 0.2, 0, 0, linear], [0.6, -0.3, 0, 0], [0.8, 0, 0.1, 0]]\n"
+	"      roll: [[0, 0], [0.45, 0], [0.6, 30], [0.8, 0]]\n"
+	"- name: reach\n"
+	"  length: 0.5\n"
+	"  limbs: {hand.L: {at: [[0, 0.2, 1.1, -0.2], [0.5, 0.3, 1.3, -0.1]], turn: [0, 0, 90]}}\n"
+	"- name: wave\n"
+	"  length: 0.5\n"
+	"  bones: {upper_arm.R: {turn: [0, 0, 90]}}\n";
+
+static const gchar graph_text[] =
+	"version: 1\n"
+	"name: doll\n"
+	"clips:\n"
+	"  idle: {source: doll.motion.yaml}\n"
+	"  walk: {source: doll.motion.yaml}\n"
+	"  wave: {source: doll.motion.yaml}\n"
+	"parameters:\n"
+	"- {name: speed, type: float}\n"
+	"- {name: seated, type: bool}\n"
+	"- {name: speaking, type: bool}\n"
+	"- {name: wave, type: trigger}\n"
+	"layers:\n"
+	"- name: body\n"
+	"  default: stand\n"
+	"  states:\n"
+	"  - {name: stand, clip: idle}\n"
+	"  - {name: go, clip: walk}\n"
+	"  transitions:\n"
+	"  - {from: stand, to: go, duration: 0.1, conditions: [{parameter: speed, op: '>', value: 0.1}]}\n"
+	"  - {from: go, to: stand, duration: 0.1, conditions: [{parameter: speed, op: '<', value: 0.1}]}\n"
+	"- name: arm\n"
+	"  mask: [upper_arm.R]\n"
+	"  default: none\n"
+	"  states:\n"
+	"  - {name: none, clip: idle}\n"
+	"  - {name: wave, clip: wave}\n"
+	"  transitions:\n"
+	"  - {from: none, to: wave, duration: 0.05, conditions: [{parameter: wave}]}\n"
+	"  - {from: wave, to: none, duration: 0.05, exit_time: 1}\n";
+
+static const gchar body_text[] =
+	"version: 1\n"
+	"shape:\n"
+	"  type: union\n"
+	"  smooth: 0.03\n"
+	"  color: [0.2, 0.4, 0.8]\n"
+	"  children:\n"
+	"  - {type: capsule, from: [0, 0.9, 0], to: [0, 1.4, 0], radius: 0.12}\n"
+	"  - {type: capsule, from: [0, 1.4, 0], to: [0, 1.55, 0], radius: 0.05}\n"
+	"  - {type: ellipsoid, radii: [0.09, 0.12, 0.08], location: [0, 1.62, 0], color: [0.8, 0.6, 0.5]}\n"
+	"  - type: mirror\n"
+	"    axis: z\n"
+	"    children:\n"
+	"    - {type: capsule, from: [0, 1.4, 0.18], to: [0, 0.8, 0.2], radius: 0.04}\n"
+	"    - {type: capsule, from: [0, 0.88, 0.09], to: [0, 0.05, 0.09], radius: 0.06}\n";
+
+static const gchar person_text[] =
+	"version: 1\n"
+	"name: Doll\n"
+	"rig: doll.rig.yaml\n"
+	"motion: doll.ranim\n"
+	"parts:\n"
+	"- {name: body, mesh: body.mesh.yaml, texture: cloth.texture.yaml, texture_size: 128}\n"
+	"- {name: eyes, mesh: ball.shape.yaml, at: [0.07, 1.62, -0.03], scale: [0.012, 0.012, 0.012], mirror: true,\n"
+	"   bones: eye.*, color: [0.5, 0.5, 0.5], levels: [0.5, 0, 0]}\n"
+	"- {name: hair, groom: hair.rgroom, on: body, tint_skin: true}\n";
+
+static const gchar hair_text[] =
+	"type: groom\n"
+	"name: hair\n"
+	"layers:\n"
+	"- name: hair\n"
+	"  kind: hair\n"
+	"  density: 40000\n"
+	"  length: 0.05\n"
+	"  segments: 3\n"
+	"  within:\n"
+	"  - {kind: sphere, start: -0.02 1.72 0, radius: 0.08}\n";
+
+/* All the files of the doll in a new folder. */
+static gchar *
+write_doll (void)
+{
+	const struct { const gchar *name, *text; } files[] = {
+		{ "doll.rig.yaml", rig_text }, { "doll.motion.yaml", motion_text }, { "doll.ranim", graph_text },
+		{ "body.shape.yaml", body_text }, { "body.mesh.yaml", "shape: body.shape.yaml\ncell-size: 0.02\n" },
+		{ "ball.shape.yaml", "version: 1\nshape: {type: sphere, radius: 1}\n" },
+		{ "hair.rgroom", hair_text }, { "doll.person.yaml", person_text },
+		{ "cloth.texture.yaml",
+		  "version: 1\nname: cloth\nheight_scale: 0.001\nnodes:\n"
+		  "- {id: tone, type: vertex_color}\n"
+		  "- {id: bump, type: noise_simplex, inputs: {scale: 200}}\n"
+		  "- {id: out, type: pbr_output, inputs: {albedo: tone.rgb, roughness: 0.7, height: bump.out}}\n" }
+	};
+	g_autoptr(GError)  error = NULL;
+	gchar             *dir = g_dir_make_tmp ("person-XXXXXX", &error);
+	guint              i;
+
+	g_assert_no_error (error);
+	for (i = 0; i < G_N_ELEMENTS (files); i++)
+	{
+		g_autofree gchar *path = g_build_filename (dir, files[i].name, NULL);
+
+		g_file_set_contents (path, files[i].text, -1, &error);
+		g_assert_no_error (error);
+	}
+	return dir;
+}
+
+static void
+remove_doll (gchar *dir)
+{
+	g_autoptr(GDir) d = g_dir_open (dir, 0, NULL);
+	const gchar    *name;
+
+	while ((name = g_dir_read_name (d)) != NULL)
+	{
+		g_autofree gchar *path = g_build_filename (dir, name, NULL);
+
+		g_unlink (path);
+	}
+	g_rmdir (dir);
+	g_free (dir);
+}
+
+static LrgRig *
+new_rig (void)
+{
+	g_autoptr(GError) error = NULL;
+	LrgRig           *rig = lrg_rig_new_from_data (rig_text, -1, &error);
+
+	g_assert_no_error (error);
+	return rig;
+}
+
+/* ==========================================================================
+ * Bones
+ * ========================================================================== */
+
+static void
+test_rig (void)
+{
+	g_autoptr(LrgRig)      rig = new_rig ();
+	g_autoptr(LrgSkeleton) skeleton = lrg_rig_create_skeleton (rig);
+	const LrgBonePose     *pose;
+	LrgBone               *bone;
+	guint                  i;
+	static const struct { const gchar *text, *message; } wrong[] = {
+		{ "bones: []\n", "empty" },
+		{ "name: x\n", "/bones" },
+		{ "bones: [{name: a, at: [0, 0]}]\n", "/bones[0]/at" },
+		{ "bones: [{name: a, at: [0, 0, 0], parent: b}]\n", "no bone \"b\"" },
+		{ "bones: [{name: a, at: [0, 0, 0]}, {name: a, at: [0, 0, 0]}]\n", "already" },
+		{ "bones: [{name: a, at: [0, 0, 0], colour: red}]\n", "unknown key" },
+		{ "bones: [{name: a, at: [0, 0, 0], areas: [{at: [0, 0, 0]}]}]\n", "radii" },
+		{ "bones: [{name: a, at: [0, 0, 0]}]\nlimbs: [{name: l, bones: [a, a]}]\n", "/limbs[0]/bones" }
+	};
+
+	g_assert_cmpstr (lrg_rig_get_name (rig), ==, "doll");
+	/* the left ones twice */
+	g_assert_cmpuint (lrg_rig_get_n_bones (rig), ==, 24);
+	g_assert_cmpint (lrg_rig_find_bone (rig, "hand.R"), >, 0);
+	g_assert_cmpint (lrg_rig_find_bone (rig, "tail"), ==, -1);
+	g_assert_cmpuint (lrg_skeleton_get_bone_count (skeleton), ==, 24);
+	for (i = 0; i < 24; i++)
+		g_assert_cmpstr (lrg_bone_get_name (lrg_skeleton_get_bone (skeleton, (gint) i)), ==, lrg_rig_get_bone_name (rig, i));
+	bone = lrg_skeleton_get_bone_by_name (skeleton, "hand.R");
+	pose = lrg_bone_get_world_pose (bone);
+	g_assert_cmpfloat_with_epsilon (pose->position_y, 0.86f, 1e-5f);
+	g_assert_cmpfloat_with_epsilon (pose->position_z, 0.2f, 1e-5f);
+	g_assert_cmpstr (lrg_bone_get_name (lrg_skeleton_get_bone (skeleton, lrg_bone_get_parent_index (bone))), ==, "lower_arm.R");
+
+	for (i = 0; i < G_N_ELEMENTS (wrong); i++)
+	{
+		g_autoptr(GError) error = NULL;
+
+		g_assert_null (lrg_rig_new_from_data (wrong[i].text, -1, &error));
+		g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+		g_assert_nonnull (strstr (error->message, wrong[i].message));
+	}
+}
+
+static guint
+heaviest (const LrgMeshData *mesh,
+          guint              vertex,
+          gfloat            *out_weight)
+{
+	const guint16 *joints = lrg_mesh_data_get_joints (mesh, NULL);
+	const gfloat  *weights = lrg_mesh_data_get_weights (mesh, NULL);
+	guint          k, best = 0;
+
+	for (k = 1; k < 4; k++)
+		if (weights[vertex * 4 + k] > weights[vertex * 4 + best])
+			best = k;
+	*out_weight = weights[vertex * 4 + best];
+	return joints[vertex * 4 + best];
+}
+
+static void
+test_bind (void)
+{
+	g_autoptr(LrgRig)      rig = new_rig ();
+	g_autoptr(LrgSdfShape) shape = lrg_sdf_shape_new_from_data (body_text, -1, NULL);
+	g_autoptr(LrgMeshData) mesh = lrg_sdf_shape_to_mesh (shape, 96, NULL);
+	g_autoptr(GError)      error = NULL;
+	const gfloat          *p, *w;
+	const guint16         *j;
+	guint                  i, k, lids = 0, bends = 0;
+
+	g_assert_true (lrg_rig_bind (rig, mesh, NULL, &error));
+	g_assert_no_error (error);
+	p = lrg_mesh_data_get_positions (mesh, NULL);
+	w = lrg_mesh_data_get_weights (mesh, NULL);
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (mesh); i++)
+	{
+		gfloat       sum = w[i * 4] + w[i * 4 + 1] + w[i * 4 + 2] + w[i * 4 + 3], most;
+		const gchar *name = lrg_rig_get_bone_name (rig, heaviest (mesh, i, &most));
+
+		g_assert_cmpfloat_with_epsilon (sum, 1.0f, 1e-4f);
+		/* the middle of a shin follows the shin of its side alone */
+		if (fabsf (p[i * 3 + 1] - 0.28f) < 0.05f)
+		{
+			g_assert_cmpstr (name, ==, p[i * 3 + 2] < 0.0f ? "lower_leg.L" : "lower_leg.R");
+			g_assert_cmpfloat (most, >, 0.95f);
+		}
+		/* a knee is shared */
+		if (fabsf (p[i * 3 + 1] - 0.48f) < 0.01f && most < 0.9f)
+			bends++;
+		if (g_str_equal (name, "lid_up.L"))
+		{
+			g_assert_cmpfloat (p[i * 3 + 1], >, 1.625f);
+			g_assert_cmpfloat (p[i * 3 + 2], <, 0.0f);
+			lids++;
+		}
+	}
+	g_assert_cmpuint (lids, >, 0);
+	g_assert_cmpuint (bends, >, 0);
+
+	/* only some bones */
+	g_assert_true (lrg_rig_bind (rig, mesh, "upper_leg.* hips", &error));
+	j = lrg_mesh_data_get_joints (mesh, NULL);
+	w = lrg_mesh_data_get_weights (mesh, NULL);
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (mesh) * 4; i++)
+		if (w[i] > 0.0f)
+		{
+			const gchar *name = lrg_rig_get_bone_name (rig, j[i]);
+
+			g_assert_true (g_str_equal (name, "hips") || g_str_has_prefix (name, "upper_leg."));
+		}
+	g_assert_false (lrg_rig_bind (rig, mesh, "tail", &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING);
+	(void) k;
+}
+
+/* ==========================================================================
+ * Clips
+ * ========================================================================== */
+
+static LrgAnimationClip *
+find_clip (GPtrArray   *clips,
+           const gchar *name)
+{
+	guint i;
+
+	for (i = 0; i < clips->len; i++)
+		if (g_str_equal (lrg_animation_clip_get_name (g_ptr_array_index (clips, i)), name))
+			return g_ptr_array_index (clips, i);
+	g_assert_not_reached ();
+}
+
+/* Where a bone is @time into a clip. */
+static void
+bone_at (LrgAnimationClip *clip,
+         LrgSkeleton      *skeleton,
+         gfloat            time,
+         const gchar      *name,
+         LrgBonePose      *out)
+{
+	const guint             n = lrg_skeleton_get_bone_count (skeleton);
+	g_autofree LrgBonePose *poses = g_new0 (LrgBonePose, n);
+
+	lrg_anim_pose_sample_clip (clip, skeleton, time, poses, n);
+	lrg_anim_pose_apply (skeleton, poses, n);
+	*out = *lrg_bone_get_world_pose (lrg_skeleton_get_bone_by_name (skeleton, name));
+}
+
+static void
+test_motion (void)
+{
+	g_autoptr(LrgRig)      rig = new_rig ();
+	g_autoptr(LrgSkeleton) skeleton = lrg_rig_create_skeleton (rig);
+	g_autoptr(GError)      error = NULL;
+	g_autoptr(GPtrArray)   clips = lrg_motion_read_clips (motion_text, -1, rig, &error);
+	LrgAnimationClip      *walk, *reach;
+	LrgBonePose            a, b;
+	gfloat                 t;
+	guint                  i;
+	static const struct { const gchar *text, *message; } wrong[] = {
+		{ "clips: [{name: a, bones: {tail: {}}}]\n", "no such bone" },
+		{ "clips: [{name: a, limbs: {hand.L: {turn: [0, 0, 0]}}}]\n", "either" },
+		{ "clips: [{name: a, bones: {hips: {turn: [[0, 0, 0, 0], [0, 1, 1, 1]]}}}]\n", "order" },
+		{ "clips: [{name: a, bones: {hips: {turn: [[0, 0, 0, 0, quickly]]}}}]\n", "quickly" },
+		{ "clips: [{length: 1}]\n", "name" }
+	};
+
+	g_assert_no_error (error);
+	g_assert_cmpuint (clips->len, ==, 4);
+	walk = find_clip (clips, "walk");
+	g_assert_cmpfloat_with_epsilon (lrg_animation_clip_get_duration (walk), 1.0f, 1e-5f);
+	g_assert_cmpint (lrg_animation_clip_get_loop_mode (walk), ==, LRG_ANIMATION_LOOP_REPEAT);
+	g_assert_cmpuint (lrg_animation_clip_get_event_count (walk), ==, 2);
+
+	/* the planted foot goes back evenly and stays on the ground: a body
+	 * that moves on at that speed leaves it where it is */
+	for (t = 0.0f; t < 0.44f; t += 0.02f)
+	{
+		bone_at (walk, skeleton, t, "foot.L", &a);
+		g_assert_cmpfloat_with_epsilon (a.position_x, 0.2f - t / 0.6f * 0.5f, 0.002f);
+		g_assert_cmpfloat_with_epsilon (a.position_y, 0.08f, 0.002f);
+		/* the other one half a clip later, on its side */
+		bone_at (walk, skeleton, fmodf (t + 0.5f, 1.0f), "foot.R", &b);
+		g_assert_cmpfloat_with_epsilon (a.position_x, b.position_x, 0.003f);
+		g_assert_cmpfloat_with_epsilon (a.position_z, -b.position_z, 0.003f);
+	}
+	/* rolling over the ball lifts the ankle, not the ball */
+	bone_at (walk, skeleton, 0.6f, "foot.L", &a);
+	g_assert_cmpfloat (a.position_y, >, 0.11f);
+	g_assert_cmpfloat (a.rotation_z, <, -0.2f);
+
+	reach = find_clip (clips, "reach");
+	bone_at (reach, skeleton, 0.5f, "hand.L", &a);
+	g_assert_cmpfloat_with_epsilon (a.position_x, 0.3f, 0.002f);
+	g_assert_cmpfloat_with_epsilon (a.position_y, 1.3f, 0.002f);
+	g_assert_cmpfloat_with_epsilon (a.position_z, -0.1f, 0.002f);
+	g_assert_cmpfloat_with_epsilon (a.rotation_z, sinf ((gfloat) G_PI / 4.0f), 0.002f);
+	/* the elbow points back, where the pole is */
+	bone_at (reach, skeleton, 0.0f, "lower_arm.L", &a);
+	g_assert_cmpfloat (a.position_x, <, 0.1f);
+
+	for (i = 0; i < G_N_ELEMENTS (wrong); i++)
+	{
+		g_autoptr(GError) bad = NULL;
+
+		g_assert_null (lrg_motion_read_clips (wrong[i].text, -1, rig, &bad));
+		g_assert_error (bad, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+		g_assert_nonnull (strstr (bad->message, wrong[i].message));
+	}
+}
+
+/* ==========================================================================
+ * The document
+ * ========================================================================== */
+
+static void
+test_person (void)
+{
+	gchar                *dir = write_doll ();
+	g_autofree gchar     *path = g_build_filename (dir, "doll.person.yaml", NULL);
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgPerson)  person = lrg_person_new_from_file (path, &error);
+	const LrgMeshData    *body, *hair;
+	const gfloat         *p;
+	guint                 i, l;
+
+	g_assert_no_error (error);
+	g_assert_cmpstr (lrg_person_get_name (person), ==, "Doll");
+	g_assert_null (lrg_person_get_part_mesh (person, 0, 0));
+	g_assert_true (lrg_person_build (person, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_person_get_n_parts (person), ==, 3);
+	for (l = 1; l < LRG_PERSON_LEVELS; l++)
+		g_assert_cmpuint (lrg_person_get_n_triangles (person, l), <, lrg_person_get_n_triangles (person, l - 1));
+	body = lrg_person_get_part_mesh (person, 0, 0);
+	g_assert_true (lrg_mesh_data_has_attribute (body, LRG_MESH_ATTRIBUTE_JOINTS));
+	g_assert_true (lrg_mesh_data_has_attribute (body, LRG_MESH_ATTRIBUTE_UV));
+	/* eyes only close by */
+	g_assert_nonnull (lrg_person_get_part_mesh (person, 1, 0));
+	g_assert_null (lrg_person_get_part_mesh (person, 1, 1));
+	/* hair only in its area, and with the bones of the head */
+	hair = lrg_person_get_part_mesh (person, 2, 0);
+	g_assert_nonnull (hair);
+	p = lrg_mesh_data_get_positions (hair, NULL);
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (hair); i++)
+	{
+		gfloat most;
+
+		g_assert_cmpfloat (p[i * 3 + 1], >, 1.55f);
+		g_assert_cmpstr (lrg_rig_get_bone_name (lrg_person_get_rig (person), heaviest (hair, i, &most)), ==, "head");
+	}
+
+	{
+		g_autoptr(GError) bad = NULL;
+
+		g_assert_null (lrg_person_new_from_data ("rig: doll.rig.yaml\nparts: [{name: a, groom: x, on: b}]\n", -1, dir, &bad));
+		g_assert_error (bad, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	}
+	{
+		g_autoptr(GError)    bad = NULL;
+		g_autoptr(LrgPerson) lost = lrg_person_new_from_data ("rig: doll.rig.yaml\nparts: [{name: a, mesh: no.mesh.yaml}]\n",
+		                                                      -1, dir, &bad);
+
+		g_assert_no_error (bad);
+		g_assert_false (lrg_person_build (lost, &bad));
+		g_assert_nonnull (bad);
+	}
+	remove_doll (dir);
+}
+
+/* ==========================================================================
+ * In a world
+ * ========================================================================== */
+
+typedef struct
+{
+	gchar              *dir;
+	LrgWorld3D         *world;
+	LrgEntity3D        *entity;
+	LrgPersonComponent *person;
+} Stage;
+
+static LrgEntity3D *
+add_entity (LrgWorld3D  *world,
+            const gchar *name,
+            gfloat       x,
+            gfloat       y,
+            gfloat       z)
+{
+	g_autoptr(LrgEntity3D) entity = lrg_entity3d_new ();
+
+	lrg_entity3d_set_name (entity, name);
+	lrg_entity3d_set_position_xyz (entity, x, y, z);
+	lrg_world3d_add_entity (world, entity);
+	return entity;     /* the world has it */
+}
+
+static void
+stage_begin (Stage *s)
+{
+	g_autofree gchar *path = NULL;
+
+	s->dir = write_doll ();
+	path = g_build_filename (s->dir, "doll.person.yaml", NULL);
+	s->world = lrg_world3d_new ();
+	s->entity = add_entity (s->world, "Doll", 0.0f, 0.0f, 0.0f);
+	s->person = lrg_person_component_new (path);
+	lrg_entity3d_add_component (s->entity, LRG_COMPONENT (s->person));
+}
+
+static void
+stage_end (Stage *s)
+{
+	g_object_unref (s->person);
+	g_object_unref (s->world);
+	remove_doll (s->dir);
+}
+
+static void
+run (Stage  *s,
+     gfloat  seconds,
+     gfloat  speed)
+{
+	guint i;
+
+	for (i = 0; i < (guint) (seconds * 60.0f + 0.5f); i++)
+	{
+		gfloat p[3];
+
+		lrg_entity3d_get_position (s->entity, p);
+		p[0] += speed / 60.0f;
+		lrg_entity3d_set_position (s->entity, p);
+		lrg_world3d_step (s->world, 1.0f / 60.0f);
+	}
+}
+
+static const gchar *
+state_of (Stage *s)
+{
+	LrgAnimGraph *graph = lrg_person_component_get_graph (s->person);
+
+	return lrg_animation_state_machine_get_current_state_name (lrg_anim_graph_get_machine (graph));
+}
+
+static void
+test_walk (void)
+{
+	Stage                     s;
+	LrgSkinnedModelComponent *model;
+	gfloat                    a[3], b[3];
+	guint                     n = 0, i;
+
+	stage_begin (&s);
+	run (&s, 0.5f, 0.0f);
+	g_assert_nonnull (lrg_person_component_get_person (s.person));
+	g_assert_cmpstr (state_of (&s), ==, "stand");
+	model = LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (s.entity, LRG_TYPE_SKINNED_MODEL_COMPONENT));
+	g_assert_nonnull (model);
+	g_assert_nonnull (lrg_skinned_model_component_get_palette (model, &n));
+	g_assert_cmpuint (n, ==, 24);
+
+	/* the graph sees the speed of the entity, whoever moves it */
+	run (&s, 1.0f, 5.0f / 6.0f);
+	g_assert_cmpstr (state_of (&s), ==, "go");
+	g_assert_cmpfloat_with_epsilon (lrg_anim_graph_get_float (lrg_person_component_get_graph (s.person), "speed"), 5.0f / 6.0f,
+	                                0.02f);
+	/* and one of the feet always stands in the world: an ankle moves a
+	 * little when its heel lifts, the body 14 mm a step */
+	for (i = 0; i < 20; i++)
+	{
+		gfloat c[3], d[3];
+
+		g_assert_true (lrg_person_component_get_bone_position (s.person, "foot.L", a));
+		g_assert_true (lrg_person_component_get_bone_position (s.person, "foot.R", b));
+		run (&s, 1.0f / 60.0f, 5.0f / 6.0f);
+		lrg_person_component_get_bone_position (s.person, "foot.L", c);
+		lrg_person_component_get_bone_position (s.person, "foot.R", d);
+		g_assert_cmpfloat (MIN (fabsf (c[0] - a[0]), fabsf (d[0] - b[0])), <, 0.006f);
+	}
+	run (&s, 0.8f, 0.0f);
+	g_assert_cmpstr (state_of (&s), ==, "stand");
+
+	/* a gesture lifts the arm and lets it go again */
+	lrg_person_component_get_bone_position (s.person, "hand.R", a);
+	g_assert_true (lrg_person_component_perform (s.person, "wave"));
+	g_assert_false (lrg_person_component_perform (s.person, "fly"));
+	run (&s, 0.45f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", b);
+	g_assert_cmpfloat (b[1] - a[1], >, 0.2f);
+	run (&s, 1.5f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", b);
+	g_assert_cmpfloat_with_epsilon (a[1], b[1], 0.02f);
+	g_assert_false (lrg_person_component_get_bone_position (s.person, "tail", b));
+	stage_end (&s);
+}
+
+static void
+test_seat (void)
+{
+	Stage                   s;
+	LrgEntity3D            *car;
+	g_autoptr(LrgEntity3D)  seat = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)  wheel = lrg_entity3d_new ();
+	const gfloat            tilt[3] = { 0.0f, 0.0f, 1.0f };
+	gfloat                  at[3], hub[3], left[3], right[3], before[3], q[4], r[4];
+
+	stage_begin (&s);
+	car = add_entity (s.world, "Car", 3.0f, 0.0f, 1.0f);
+	lrg_entity3d_set_name (seat, "Seat");
+	lrg_entity3d_set_position_xyz (seat, 0.0f, 0.5f, 0.0f);
+	lrg_entity3d_set_name (wheel, "Wheel");
+	lrg_entity3d_set_position_xyz (wheel, 0.38f, 0.75f, 0.0f);
+	lrg_entity3d_set_rotation_euler (wheel, tilt);
+	lrg_entity3d_add_child (car, seat);
+	lrg_entity3d_add_child (car, wheel);
+	run (&s, 0.2f, 0.0f);
+	g_object_set (s.person, "seat", "Car/Seat", "wheel", "Car/Wheel", "seat-time", 0.5, "wheel-radius", 0.15, NULL);
+	run (&s, 0.1f, 0.0f);
+	/* not in one jump */
+	lrg_person_component_get_bone_position (s.person, "hips", at);
+	g_assert_cmpfloat (at[0], <, 2.5f);
+	g_assert_false (lrg_person_component_is_seated (s.person));
+	run (&s, 0.6f, 0.0f);
+	g_assert_true (lrg_person_component_is_seated (s.person));
+	lrg_person_component_get_bone_position (s.person, "hips", at);
+	g_assert_cmpfloat_with_epsilon (at[0], 3.0f, 0.005f);
+	g_assert_cmpfloat_with_epsilon (at[1], 0.5f, 0.005f);
+	g_assert_cmpfloat_with_epsilon (at[2], 1.0f, 0.005f);
+
+	/* a hand on each side of the wheel, which turns with it */
+	lrg_entity3d_get_world_position (wheel, hub);
+	lrg_person_component_get_bone_position (s.person, "hand.L", left);
+	lrg_person_component_get_bone_position (s.person, "hand.R", right);
+	g_assert_cmpfloat (left[2], <, hub[2] - 0.1f);
+	g_assert_cmpfloat (right[2], >, hub[2] + 0.1f);
+	g_assert_cmpfloat_with_epsilon (left[1], right[1], 0.01f);
+	lrg_entity3d_get_rotation (wheel, q);
+	g_object_set (s.person, "steering", 40.0, NULL);
+	run (&s, 0.1f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.L", before);
+	g_assert_cmpfloat (before[1], >, left[1] + 0.03f);     /* to the right: the left hand goes up */
+	lrg_entity3d_get_rotation (wheel, r);
+	g_assert_cmpfloat (fabsf (q[0] * r[0] + q[1] * r[1] + q[2] * r[2] + q[3] * r[3]), <, 0.96f);
+	g_object_set (s.person, "steering", 0.0, NULL);
+	run (&s, 0.05f, 0.0f);
+	lrg_entity3d_get_rotation (wheel, r);
+	g_assert_cmpfloat (fabsf (q[0] * r[0] + q[1] * r[1] + q[2] * r[2] + q[3] * r[3]), >, 0.99999f);
+
+	/* the body goes where the car goes */
+	lrg_entity3d_set_position_xyz (car, 5.0f, 0.0f, 1.0f);
+	run (&s, 0.05f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hips", at);
+	g_assert_cmpfloat_with_epsilon (at[0], 5.0f, 0.005f);
+
+	/* and out again to where the entity is by then */
+	lrg_entity3d_set_position_xyz (s.entity, 5.0f, 0.0f, 0.0f);
+	g_object_set (s.person, "seat", NULL, NULL);
+	run (&s, 0.02f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hips", at);
+	g_assert_cmpfloat_with_epsilon (at[2], 1.0f, 0.05f);
+	run (&s, 1.0f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hips", at);
+	g_assert_cmpfloat_with_epsilon (at[2], 0.0f, 0.005f);
+	g_assert_cmpfloat_with_epsilon (at[1], 0.9f, 0.005f);
+	stage_end (&s);
+}
+
+/* The turn of a bone against its parent, about z in degrees. */
+static gfloat
+nod_of (Stage       *s,
+        const gchar *name,
+        const gchar *parent)
+{
+	/* from the palette: bone and parent have no turn at rest */
+	LrgSkinnedModelComponent *model =
+		LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (s->entity, LRG_TYPE_SKINNED_MODEL_COMPONENT));
+	LrgRig                   *rig = lrg_person_get_rig (lrg_person_component_get_person (s->person));
+	const gfloat             *m = lrg_skinned_model_component_get_palette (model, NULL);
+	const gfloat             *a = m + 16 * lrg_rig_find_bone (rig, name);
+	const gfloat             *b = m + 16 * lrg_rig_find_bone (rig, parent);
+
+	/* the x axis of the one seen in the other */
+	return atan2f (a[0] * b[4] + a[1] * b[5] + a[2] * b[6], a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) * 180.0f / (gfloat) G_PI;
+}
+
+static void
+test_face (void)
+{
+	Stage                    s;
+	LrgCutsceneDirector     *director;
+	g_autoptr(LrgSequence)   sequence = lrg_sequence_new ();
+	g_autoptr(LrgCutscene)   cutscene = NULL;
+	LrgSequenceTrack        *events;
+	gfloat                   widest = 0.0f, shut = 0.0f, open = 0.0f;
+	guint                    i, blinks = 0;
+	gboolean                 closed = FALSE;
+
+	stage_begin (&s);
+	run (&s, 0.1f, 0.0f);
+
+	/* eyes blink now and then, and are open most of the time */
+	for (i = 0; i < 60 * 20; i++)
+	{
+		const gfloat lid = nod_of (&s, "lid_up.L", "head");
+
+		if (lid < -25.0f && !closed)
+			blinks++;
+		closed = lid < -25.0f;
+		shut += closed ? 1.0f : 0.0f;
+		run (&s, 1.0f / 60.0f, 0.0f);
+	}
+	g_assert_cmpuint (blinks, >=, 3);
+	g_assert_cmpuint (blinks, <=, 15);
+	g_assert_cmpfloat (shut, <, 60.0f * 20.0f * 0.1f);
+
+	/* the mouth moves while somebody speaks, and only then */
+	g_assert_false (lrg_person_component_is_speaking (s.person));
+	lrg_person_component_speak (s.person, "Banana, mamma!", 1.0f);
+	for (i = 0; i < 60; i++)
+	{
+		const gfloat jaw = -nod_of (&s, "jaw", "head");
+
+		widest = MAX (widest, jaw);
+		open += jaw > 1.0f ? 1.0f : 0.0f;
+		run (&s, 1.0f / 60.0f, 0.0f);
+	}
+	g_assert_cmpfloat (widest, >, 3.0f);
+	g_assert_cmpfloat (open, >, 20.0f);
+	run (&s, 0.5f, 0.0f);
+	g_assert_false (lrg_person_component_is_speaking (s.person));
+	g_assert_cmpfloat_with_epsilon (nod_of (&s, "jaw", "head"), 0.0f, 0.2f);
+
+	/* a subtitle is spoken by the entity with the name of the speaker */
+	director = lrg_cutscene_director_new (s.world);
+	lrg_sequence_set_length (sequence, 2.0f);
+	events = lrg_sequence_track_new (LRG_SEQUENCE_TRACK_EVENT, NULL);
+	lrg_sequence_add_track (sequence, events);
+	lrg_sequence_track_add_event (events, 0.0f, "cutscene.subtitle", "1.5|Doll|Good evening");
+	lrg_sequence_track_add_event (events, 0.1f, "cutscene.perform", "Doll|wave");
+	cutscene = lrg_cutscene_new (sequence);
+	g_assert_cmpuint (lrg_cutscene_director_play (director, cutscene), >, 0);
+	lrg_cutscene_director_update (director, 0.05f);
+	g_assert_true (lrg_person_component_is_speaking (s.person));
+	lrg_cutscene_director_update (director, 0.1f);
+	run (&s, 0.2f, 0.0f);
+	{
+		LrgAnimGraph      *graph = lrg_person_component_get_graph (s.person);
+		LrgAnimationLayer *layer = lrg_anim_graph_get_layer_by_name (graph, "arm");
+
+		g_assert_cmpfloat (lrg_animation_layer_get_weight (layer), >, 0.3f);
+	}
+	g_object_unref (director);
+	stage_end (&s);
+}
+
+static void
+test_gaze (void)
+{
+	Stage        s;
+	LrgEntity3D *ball;
+	gfloat       eye[2], q[4];
+
+	stage_begin (&s);
+	ball = add_entity (s.world, "Ball", 2.0f, 1.64f, -2.0f);      /* half left */
+	(void) ball;
+	g_object_set (s.person, "look-at", "Ball", NULL);
+	run (&s, 1.5f, 0.0f);
+	{
+		LrgSkinnedModelComponent *model =
+			LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (s.entity, LRG_TYPE_SKINNED_MODEL_COMPONENT));
+		LrgRig                   *rig = lrg_person_get_rig (lrg_person_component_get_person (s.person));
+		const gfloat             *m = lrg_skinned_model_component_get_palette (model, NULL);
+		const gfloat             *head = m + 16 * lrg_rig_find_bone (rig, "head");
+		const gfloat             *one = m + 16 * lrg_rig_find_bone (rig, "eye.L");
+
+		eye[0] = atan2f (-head[2], head[0]) * 180.0f / (gfloat) G_PI;
+		eye[1] = atan2f (-one[2], one[0]) * 180.0f / (gfloat) G_PI;
+	}
+	/* the head most of the way, the eyes all of it */
+	g_assert_cmpfloat (eye[0], >, 25.0f);
+	g_assert_cmpfloat (eye[0], <, 44.0f);
+	g_assert_cmpfloat_with_epsilon (eye[1], 45.0f, 5.0f);
+	(void) q;
+	stage_end (&s);
+}
+
+static void
+test_swing (void)
+{
+	Stage  s;
+	gfloat still, moving;
+
+	stage_begin (&s);
+	run (&s, 2.0f, 0.0f);
+	still = nod_of (&s, "hem", "hips");
+	run (&s, 0.25f, 3.0f);
+	moving = nod_of (&s, "hem", "hips");
+	/* it stays behind: its end goes back, which is a turn to -z ... */
+	g_assert_cmpfloat (moving, <, still - 4.0f);
+	run (&s, 3.0f, 0.0f);
+	/* ... and hangs again */
+	g_assert_cmpfloat_with_epsilon (nod_of (&s, "hem", "hips"), still, 2.0f);
+	stage_end (&s);
+}
+
+/* ==========================================================================
+ * Drawing
+ * ========================================================================== */
+
+#define SIZE (240)
+
+static guchar *
+picture (LrgWorld3DRenderer *renderer,
+         LrgWorld3D         *world,
+         LrgCamera3D        *camera,
+         GrlRenderTexture   *target)
+{
+	guchar *pixels, *copy;
+
+	g_assert_true (lrg_world3d_renderer_render (renderer, world, camera, target, SIZE, SIZE));
+	grl_render_texture_begin (target);
+	pixels = rlReadScreenPixels (SIZE, SIZE);
+	grl_render_texture_end (target);
+	copy = g_memdup2 (pixels, SIZE * SIZE * 4);
+	MemFree (pixels);
+	return copy;
+}
+
+static void
+test_drawing (void)
+{
+	Stage                         s;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(LrgCamera3D)        camera = NULL;
+	g_autoptr(GrlRenderTexture)   target = NULL;
+	g_autofree guchar            *card = NULL, *processor = NULL, *empty = NULL;
+	LrgSkinnedModelComponent     *model;
+	guint                         i, different = 0, person = 0, bent = 0;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("no graphics context");
+		return;
+	}
+	renderer = lrg_world3d_renderer_new ();
+	target = grl_render_texture_new (SIZE, SIZE);
+	camera = lrg_camera3d_new ();
+	stage_begin (&s);
+	lrg_camera3d_set_position_xyz (camera, 2.6f, 1.2f, 1.0f);
+	lrg_camera3d_set_target_xyz (camera, 0.0f, 0.9f, 0.0f);
+	lrg_camera3d_set_fovy (camera, 45.0f);
+	lrg_entity3d_set_visible (s.entity, FALSE);
+	empty = picture (renderer, s.world, camera, target);
+	lrg_entity3d_set_visible (s.entity, TRUE);
+	run (&s, 0.3f, 0.0f);
+	lrg_person_component_perform (s.person, "wave");
+	run (&s, 0.4f, 0.0f);
+	model = LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (s.entity, LRG_TYPE_SKINNED_MODEL_COMPONENT));
+	card = picture (renderer, s.world, camera, target);
+	g_object_set (model, "gpu-skinning", FALSE, NULL);
+	processor = picture (renderer, s.world, camera, target);
+	for (i = 0; i < SIZE * SIZE; i++)
+	{
+		const gint d = abs (card[i * 4] - processor[i * 4]) + abs (card[i * 4 + 1] - processor[i * 4 + 1]) +
+		               abs (card[i * 4 + 2] - processor[i * 4 + 2]);
+
+		different += d > 24 ? 1 : 0;
+		person += memcmp (card + i * 4, empty + i * 4, 3) != 0 ? 1 : 0;
+	}
+	g_assert_cmpuint (person, >, 1500);
+	g_assert_cmpuint (different, <, 12);
+
+	/* far away with fewer triangles, near the same place */
+	g_object_set (s.person, "middle-distance", 0.0, "far-distance", 1.0, NULL);
+	{
+		g_autofree guchar *far = picture (renderer, s.world, camera, target);
+
+		for (i = 0; i < SIZE * SIZE; i++)
+			bent += (memcmp (far + i * 4, empty + i * 4, 3) != 0) != (memcmp (card + i * 4, empty + i * 4, 3) != 0) ? 1 : 0;
+	}
+	g_assert_cmpuint (bent, <, person / 5);
+	lrg_world3d_renderer_release (renderer);
+	stage_end (&s);
+}
+
+static void
+test_hair_material (void)
+{
+	g_autoptr(LrgMaterial) material = lrg_material_new_from_data ("version: 1\nname: h\nhair: 0.8\n", -1, NULL, NULL, NULL);
+	g_autoptr(LrgMaterial) again = NULL;
+	g_autofree gchar      *text = NULL;
+
+	g_assert_nonnull (material);
+	g_assert_cmpfloat_with_epsilon (lrg_material_get_hair (material), 0.8f, 1e-6f);
+	lrg_material_set_hair (material, 0.5f);
+	text = lrg_material_save_to_data (material, NULL);
+	again = lrg_material_new_from_data (text, -1, NULL, NULL, NULL);
+	g_assert_cmpfloat_with_epsilon (lrg_material_get_hair (again), 0.5f, 1e-6f);
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	gint result;
+
+	g_test_init (&argc, &argv, NULL);
+	if (g_getenv ("DISPLAY") != NULL || g_getenv ("WAYLAND_DISPLAY") != NULL)
+	{
+		SetTraceLogLevel (LOG_NONE);
+		SetConfigFlags (FLAG_WINDOW_HIDDEN);
+		InitWindow (64, 64, "test-person");
+		gpu_ready = IsWindowReady ();
+	}
+
+	g_test_add_func ("/person/rig", test_rig);
+	g_test_add_func ("/person/bind", test_bind);
+	g_test_add_func ("/person/motion", test_motion);
+	g_test_add_func ("/person/document", test_person);
+	g_test_add_func ("/person/walk", test_walk);
+	g_test_add_func ("/person/seat", test_seat);
+	g_test_add_func ("/person/face", test_face);
+	g_test_add_func ("/person/gaze", test_gaze);
+	g_test_add_func ("/person/swing", test_swing);
+	g_test_add_func ("/person/hair-material", test_hair_material);
+	g_test_add_func ("/person/drawing", test_drawing);
+
+	result = g_test_run ();
+	if (gpu_ready)
+		CloseWindow ();
+	return result;
+}

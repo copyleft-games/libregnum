@@ -143,6 +143,17 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_person_component_is_speaking (LrgPersonComponent *self);
 
 /**
+ * lrg_person_component_is_seated:
+ * @self: an #LrgPersonComponent
+ *
+ * Returns: whether it has arrived on its #LrgPersonComponent:seat
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_person_component_is_seated (LrgPersonComponent *self);
+
+/**
  * lrg_person_component_get_bone_position:
  * @self: an #LrgPersonComponent
  * @bone: the name of a bone

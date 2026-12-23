@@ -111,7 +111,7 @@ read_area (TerrainReader *rd,
            LrgRigArea    *area)
 {
 	YamlMapping *map;
-	guint        i, n = 0;
+	guint        i;
 
 	memset (area, 0, sizeof *area);
 	area->soft = 0.7f;
@@ -130,11 +130,14 @@ read_area (TerrainReader *rd,
 			good = read_vector (rd, member, p, area->at);
 		else if (g_str_equal (key, "radii"))
 		{
-			good = _lrg_terrain_rd_numbers (rd, member, p, 1, 3, area->radii, &n);
-			if (good && n == 1)
+			/* one number for a ball */
+			if (yaml_node_get_node_type (member) == YAML_NODE_SCALAR)
+			{
+				good = _lrg_terrain_rd_number (rd, member, p, 0.0, 1e6, &area->radii[0]);
 				area->radii[1] = area->radii[2] = area->radii[0];
-			else if (good && n == 2)
-				good = _lrg_terrain_rd_fail (rd, p, "one number or three");
+			}
+			else
+				good = read_vector (rd, member, p, area->radii);
 		}
 		else if (g_str_equal (key, "soft"))
 			good = _lrg_terrain_rd_number (rd, member, p, 0.0, 1.0, &area->soft);

@@ -220,6 +220,8 @@ drive (Game     *game,
 {
 	gfloat at[3], h = heading_of (game->car.entity), steering;
 
+	if (!lrg_person_component_is_seated (game->driver))
+		return;
 	g_object_get (game->driver, "steering", &steering, NULL);
 	g_object_set (game->driver, "steering", steering + (in->aside * 75.0f - steering) * MIN (4.0f * delta, 1.0f), NULL);
 	game->speed += (in->ahead * 5.5f - game->speed * 0.45f) * delta;
