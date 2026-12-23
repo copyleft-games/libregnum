@@ -177,21 +177,6 @@ headless_stack () {
 	shift
 	mkdir -m 700 "${comp_run}" "${base}/comp-config" "${base}/comp-data" "${base}/comp-cache"
 
-	# A display number nobody uses (socket and lock file both free).
-	for n in $(seq 90 199)
-	do
-		if [[ ! -e "/tmp/.X11-unix/X${n}" && ! -e "/tmp/.X${n}-lock" ]]
-		then
-			display_num="${n}"
-			break
-		fi
-	done
-	if [[ -z "${display_num}" ]]
-	then
-		echo 'xrun.sh: no free X display number in 90..199' >&2
-		exit 1
-	fi
-
 	# The compositor: its own runtime/config dirs, no input devices, the
 	# software renderer (it only has to exist; clients render with Mesa).
 	if command -v gowl >/dev/null 2>&1
@@ -222,14 +207,35 @@ headless_stack () {
 		exit 1
 	fi
 
-	XDG_RUNTIME_DIR="${comp_run}" WAYLAND_DISPLAY="${sock##*/}" \
-		Xwayland ":${display_num}" -noreset > "${base}/xwayland.log" 2>&1 &
-	x_pid=$!
-	for _ in $(seq 100)
+	# A display number nobody uses. Another xrun.sh may pick the same one in
+	# the same moment: the X server that comes second gives up, so a number
+	# is ours only once its lock file holds the process id of our server.
+	for n in $(seq 90 199)
 	do
-		[[ -S "/tmp/.X11-unix/X${display_num}" ]] && break
-		sleep 0.1
+		[[ -e "/tmp/.X11-unix/X${n}" || -e "/tmp/.X${n}-lock" ]] && continue
+		XDG_RUNTIME_DIR="${comp_run}" WAYLAND_DISPLAY="${sock##*/}" \
+			Xwayland ":${n}" -noreset > "${base}/xwayland.log" 2>&1 &
+		x_pid=$!
+		for _ in $(seq 100)
+		do
+			kill -0 "${x_pid}" 2>/dev/null || break
+			if [[ -S "/tmp/.X11-unix/X${n}" ]] \
+				&& [[ "$(tr -d ' \n' 2>/dev/null < "/tmp/.X${n}-lock")" == "${x_pid}" ]]
+			then
+				display_num="${n}"
+				break 2
+			fi
+			sleep 0.1
+		done
+		kill "${x_pid}" 2>/dev/null || true
+		wait "${x_pid}" 2>/dev/null || true
 	done
+	if [[ -z "${display_num}" ]]
+	then
+		echo "xrun.sh: no free X display number in 90..199 (see ${base}/xwayland.log)" >&2
+		kill "${comp_pid}" 2>/dev/null || true
+		exit 1
+	fi
 
 	env -u WAYLAND_DISPLAY DISPLAY=":${display_num}" XDG_SESSION_TYPE=x11 "$@" || rc=$?
 
