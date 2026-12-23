@@ -90,7 +90,7 @@ _lrg_groom_flow_at (const GroomFlow *flow,
 		gv_store (p, position);
 		gv_store (q, normal);
 		gv_store (o, d);
-		flow->func (p, q, o, flow->func_data);
+		flow->func (p, q, &o[0], &o[1], &o[2], flow->func_data);
 		if (isfinite (o[0]) && isfinite (o[1]) && isfinite (o[2]))
 			d = gv_load (o);
 	}

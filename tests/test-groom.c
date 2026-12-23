@@ -345,12 +345,14 @@ test_scatter_count (void)
 static void
 toward_x (const gfloat *position,
           const gfloat *normal,
-          gfloat       *direction,
+          gfloat       *x,
+          gfloat       *y,
+          gfloat       *z,
           gpointer      user_data)
 {
-	direction[0] = 1.0f;
-	direction[1] = 0.0f;
-	direction[2] = 0.0f;
+	*x = 1.0f;
+	*y = 0.0f;
+	*z = 0.0f;
 }
 
 static void
@@ -914,13 +916,15 @@ test_hair_region_locks (void)
 static void
 note_thread (const gfloat *position,
              const gfloat *normal,
-             gfloat       *direction,
+             gfloat       *x,
+             gfloat       *y,
+             gfloat       *z,
              gpointer      user_data)
 {
 	if (g_thread_self () != user_data)
 		g_error ("called on another thread");
-	direction[0] = 1.0f;
-	direction[1] = direction[2] = 0.0f;
+	*x = 1.0f;
+	*y = *z = 0.0f;
 }
 
 /* a comb function stays on the thread that grows, for scripts */

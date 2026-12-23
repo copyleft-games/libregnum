@@ -30,8 +30,10 @@ G_BEGIN_DECLS
  * LrgGroomFieldFunc:
  * @position: (array fixed-size=3): a point of the surface
  * @normal: (array fixed-size=3): the surface normal there
- * @direction: (inout) (array fixed-size=3): the direction so far, to be
- *   changed or replaced; its length does not matter
+ * @x: (inout): X of the direction so far, to be changed or replaced; the
+ *   direction's length does not matter
+ * @y: (inout): its Y
+ * @z: (inout): its Z
  * @user_data: the data given with the function
  *
  * Gives the direction things lie in at a point of a body.  It is called
@@ -41,7 +43,9 @@ G_BEGIN_DECLS
  */
 typedef void (*LrgGroomFieldFunc) (const gfloat *position,
                                    const gfloat *normal,
-                                   gfloat       *direction,
+                                   gfloat       *x,
+                                   gfloat       *y,
+                                   gfloat       *z,
                                    gpointer      user_data);
 
 #define LRG_TYPE_SCATTER (lrg_scatter_get_type ())
