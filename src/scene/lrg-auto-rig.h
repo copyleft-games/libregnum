@@ -225,7 +225,8 @@ guint lrg_auto_rig_get_smoothing (LrgAutoRig *self);
  * X, Y or Z means the same for every bone.  Inverse bind matrices are set.
  *
  * Returns: (transfer full) (nullable): the skeleton, or %NULL when the
- *   mesh has no triangles or is not sound
+ *   mesh has no triangles, is not sound, or is too far from the origin for
+ *   its size (%LRG_MESH_DATA_ERROR_LIMIT)
  */
 LRG_AVAILABLE_IN_ALL
 LrgSkeleton * lrg_auto_rig_fit (LrgAutoRig         *self,
@@ -245,7 +246,8 @@ LrgSkeleton * lrg_auto_rig_fit (LrgAutoRig         *self,
  * closed.  A part that does not touch the rest (a hat, an eye) follows,
  * stiffly, the place it is nearest to.
  *
- * Returns: %TRUE on success
+ * Returns: %TRUE on success; %FALSE also for a skeleton that lacks an
+ *   index or has a bone at no place (%LRG_MESH_DATA_ERROR_INVALID)
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_auto_rig_bind (LrgAutoRig   *self,

@@ -51,11 +51,11 @@ The figure stands upright (+Y) and looks along +Z, or wherever =lrg_auto_rig_set
 
 | =LrgRigTemplate= | Bones | Expects |
 |------------------+-------+---------|
-| =LRG_RIG_TEMPLATE_BIPED= (21) | =hips=, =spine=, =chest=, =neck=, =head=; =shoulder=, =upper_arm=, =lower_arm=, =hand=, =upper_leg=, =lower_leg=, =foot=, =toes= | arms away from the body: T-pose or A-pose |
+| =LRG_RIG_TEMPLATE_BIPED= (21) | =hips=, =spine=, =chest=, =neck=, =head=; =shoulder=, =upper_arm=, =lower_arm=, =hand=, =upper_leg=, =lower_leg=, =foot=, =toes= | arms away from the body: T-pose, A-pose, or hanging with a gap to the trunk |
 | =LRG_RIG_TEMPLATE_QUADRUPED= (20) | =hips=, =spine=, =chest=, =neck=, =head=, =tail_1= .. =tail_3=; =front_upper_leg=, =front_lower_leg=, =front_foot=, =back_upper_leg=, =back_lower_leg=, =back_foot= | standing on all four |
 | =LRG_RIG_TEMPLATE_BIRD= (17) | =hips=, =chest=, =neck=, =head=, =tail=; =wing_upper=, =wing_lower=, =wing_tip=, =upper_leg=, =lower_leg=, =foot= | wings spread or folded; legs may be hidden (a swimming duck) |
 
-The joints come from measuring the body: extremes for hands, feet, nose and tail, the narrowest place for the neck, the gap between the legs for the hips, and the middle of the limb for everything between. Unusual figures need markers: arms hanging down, a robe to the ground, a hat that touches the head.
+The joints come from measuring the body: extremes for hands, feet, nose and tail, the narrowest place for the neck, the gap between the legs for the hips, and the middle of the limb for everything between. Unusual figures need markers: arms that touch the trunk or the hips, a robe to the ground, a hat that touches the head.
 
 ** Functions
 :PROPERTIES:
@@ -83,6 +83,7 @@ The body is divided into cells. From each bone the distance to every point of th
 - Vertices at one position get the same weights, so uv seams stay closed.
 - A part that touches nothing (a floating hat, an eye) takes one set of weights from the nearest place and stays stiff.
 - Parts closer than a cell grow together: raise the resolution for fingers or legs that nearly touch.
+- A mesh further from the origin than its size allows for in single precision, or a skeleton with a missing index, is an error, not a guess.
 - Bending is plain linear blending: strong twists narrow the limb, as with any four-weight skin.
 
 ** See also

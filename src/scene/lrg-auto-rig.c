@@ -16,6 +16,7 @@
 
 #include "config.h"
 
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -27,6 +28,8 @@
 #define DEFAULT_SMOOTHING  (4)
 #define MAX_RAY_HITS       (4096)
 #define FAR_AWAY           (1e30f)
+/* a weight for every bone and position is kept while they are computed */
+#define MAX_WEIGHTS        (G_GUINT64_CONSTANT (0x20000000))
 
 #define AXIS_X (1)
 #define AXIS_Y (2)
@@ -635,6 +638,7 @@ voxels_new (const LrgMeshData  *mesh,
 	gfloat                 lo[3];
 	gfloat                 hi[3];
 	gfloat                 largest;
+	gfloat                 furthest = 0.0f;
 	gsize                  i;
 	guint                  t;
 	guint                  axis;
@@ -650,6 +654,16 @@ voxels_new (const LrgMeshData  *mesh,
 	{
 		g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_EMPTY,
 		                     "The mesh has no size");
+		return NULL;
+	}
+	/* steps of a cell must be steps for a float, or walks never end */
+	for (axis = 0; axis < 3; axis++)
+		furthest = MAX (furthest, MAX (fabsf (lo[axis]), fabsf (hi[axis])));
+	if (!isfinite (largest) || !(largest / resolution > 1e-30f) ||
+	    largest / resolution < 4.0f * FLT_EPSILON * furthest)
+	{
+		g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT,
+		                     "The mesh is too large, too small, or too far from the origin for its size");
 		return NULL;
 	}
 
@@ -1252,6 +1266,18 @@ fit_biped (Fit *fit)
 		}
 		if (!find_extreme (fit, box_lo, box_hi, 0, side, tip))
 			set3 (tip, fit->cx + side * 2.0f * torso, bottom + 0.45f * h, middle_z);
+		/* a hanging arm: its outermost point is anywhere along it, its end
+		 * is the lowest; a robe or a wide hip goes on down and is left out */
+		if (neck_y - tip[1] > 1.5f * (fabsf (tip[0] - fit->cx) - torso))
+		{
+			gfloat least = bottom + 0.3f * h;
+			gfloat inner = MAX (fabsf (tip[0] - fit->cx) - 0.05f * h, 1.1f * torso);
+
+			set3 (box_lo, side > 0 ? fit->cx + inner : -OPEN, least, -OPEN);
+			set3 (box_hi, side > 0 ? OPEN : fit->cx - inner, neck_y, OPEN);
+			if (find_extreme (fit, box_lo, box_hi, 1, -1, p) && p[1] > least + 2.0f * fit->vox->cell)
+				memcpy (tip, p, sizeof tip);
+		}
 		if (!side_marker (fit, "hand@", side, hand))
 			memcpy (hand, tip, sizeof hand);
 		reach = fabsf (hand[0] - fit->cx);
@@ -1898,7 +1924,7 @@ measure_bone (const BindJob *job,
 
 		if (item.distance > distance[item.id])
 			continue;
-		/* the grid has an empty border, so neighbours always exist */
+		/* the grid has an empty border, but a border is cheap to check */
 		for (dz = -1; dz <= 1; dz++)
 		for (dy = -1; dy <= 1; dy++)
 		for (dx = -1; dx <= 1; dx++)
@@ -1961,6 +1987,39 @@ measure_range (gsize    first,
 		measure_bone ((const BindJob *) user_data, (guint) first);
 }
 
+/* Whether each index has its bone, at a place that is a number. */
+static gboolean
+check_bones (LrgSkeleton  *skeleton,
+             GError      **error)
+{
+	guint n_bones = lrg_skeleton_get_bone_count (skeleton);
+	guint i;
+
+	for (i = 0; i < n_bones; i++)
+	{
+		LrgBone           *bone = lrg_skeleton_get_bone (skeleton, (gint) i);
+		const LrgBonePose *pose;
+
+		if (bone == NULL)
+		{
+			g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID,
+			             "The skeleton has no bone %u, but another index twice", i);
+			return FALSE;
+		}
+		pose = lrg_bone_get_bind_pose (bone);
+		if (!isfinite (pose->position_x) || !isfinite (pose->position_y) || !isfinite (pose->position_z) ||
+		    !isfinite (pose->rotation_x) || !isfinite (pose->rotation_y) || !isfinite (pose->rotation_z) ||
+		    !isfinite (pose->rotation_w) || !isfinite (pose->scale_x) || !isfinite (pose->scale_y) ||
+		    !isfinite (pose->scale_z))
+		{
+			g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID,
+			             "The bind pose of bone %u is not finite", i);
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
 /* Segments of the bones in the bind pose: to each child, or to the tip. */
 static GArray *
 bone_segments (LrgAutoRig  *self,
@@ -1980,6 +2039,8 @@ bone_segments (LrgAutoRig  *self,
 		                     "The skeleton needs bones with indices 0 .. count - 1");
 		return NULL;
 	}
+	if (!check_bones (skeleton, error))
+		return NULL;
 	segments = g_array_new (FALSE, TRUE, sizeof (Segment));
 	for (i = 0; i < n_bones; i++)
 	{
@@ -2378,6 +2439,12 @@ lrg_auto_rig_bind (LrgAutoRig   *self,
 	indices = lrg_mesh_data_get_indices (mesh, &n_indices);
 	group = g_new (guint32, n_vertices);
 	n_points = _lrg_position_map (positions, n_vertices, group);
+	if ((guint64) n_points * n_bones > MAX_WEIGHTS)
+	{
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT,
+		             "%u positions and %u bones are too many to bind at once", n_points, n_bones);
+		return FALSE;
+	}
 	points = g_new (gfloat, (gsize) n_points * 3);
 	for (i = 0; i < n_vertices; i++)
 		memcpy (points + (gsize) group[i] * 3, positions + (gsize) i * 3, 3 * sizeof (gfloat));
@@ -2505,6 +2572,8 @@ lrg_mesh_data_new_posed (const LrgMeshData  *self,
 		                     "The skeleton needs bones with indices 0 .. count - 1");
 		return NULL;
 	}
+	if (!check_bones (skeleton, error))
+		return NULL;
 	lrg_skeleton_calculate_world_poses (skeleton);
 	palette = g_new (gfloat, (gsize) n_bones * 16);
 	for (i = 0; i < n_bones; i++)

@@ -36,6 +36,21 @@ static const ShapeCone t_pose[] = {
 	{ { -0.13f, 0.05f, 0.0f }, { -0.13f, 0.035f, 0.17f }, 0.045f, 0.03f }
 };
 
+/* the same with the arms hanging beside the body */
+static const ShapeCone hanging[] = {
+	{ { 0.0f, 0.95f, 0.0f }, { 0.0f, 1.35f, 0.0f }, 0.14f, 0.15f },
+	{ { 0.0f, 1.4f, 0.0f }, { 0.0f, 1.56f, 0.0f }, 0.055f, 0.05f },
+	{ { 0.0f, 1.65f, 0.01f }, { 0.0f, 1.69f, 0.01f }, 0.105f, 0.11f },
+	{ { 0.17f, 1.4f, 0.0f }, { 0.27f, 1.1f, 0.0f }, 0.055f, 0.045f },
+	{ { 0.27f, 1.1f, 0.0f }, { 0.3f, 0.8f, 0.03f }, 0.045f, 0.035f },
+	{ { -0.17f, 1.4f, 0.0f }, { -0.27f, 1.1f, 0.0f }, 0.055f, 0.045f },
+	{ { -0.27f, 1.1f, 0.0f }, { -0.3f, 0.8f, 0.03f }, 0.045f, 0.035f },
+	{ { 0.1f, 0.92f, 0.0f }, { 0.13f, 0.08f, 0.0f }, 0.085f, 0.04f },
+	{ { 0.13f, 0.05f, 0.0f }, { 0.13f, 0.035f, 0.17f }, 0.045f, 0.03f },
+	{ { -0.1f, 0.92f, 0.0f }, { -0.13f, 0.08f, 0.0f }, 0.085f, 0.04f },
+	{ { -0.13f, 0.05f, 0.0f }, { -0.13f, 0.035f, 0.17f }, 0.045f, 0.03f }
+};
+
 /* the same with the arms 45 degrees down */
 static const ShapeCone a_pose[] = {
 	{ { 0.0f, 0.95f, 0.0f }, { 0.0f, 1.35f, 0.0f }, 0.14f, 0.15f },
@@ -516,6 +531,32 @@ test_biped_a_pose (void)
 	g_assert_cmpfloat (worst_stretch (mesh, bent), <, 2.0f);
 }
 
+/* Arms beside the body, with daylight between: found without markers. */
+static void
+test_biped_hanging (void)
+{
+	g_autoptr(LrgAutoRig)  rig = lrg_auto_rig_new (LRG_RIG_TEMPLATE_BIPED);
+	g_autoptr(LrgMeshData) mesh = shape_body (hanging, N (hanging), 0.022f, 0.03f);
+	g_autoptr(LrgMeshData) bent = NULL;
+	g_autoptr(LrgSkeleton) skeleton = NULL;
+	g_autoptr(GError)      error = NULL;
+
+	skeleton = lrg_auto_rig_rig (rig, mesh, &error);
+	g_assert_no_error (error);
+	show (mesh, skeleton, from_front, "rig-biped-hanging");
+	assert_joints_inside (skeleton, mesh);
+	assert_bone_near (skeleton, "upper_arm.L", 0.17f, 1.4f, 0.0f, 0.08f);
+	assert_bone_near (skeleton, "lower_arm.L", 0.27f, 1.1f, 0.0f, 0.07f);
+	assert_bone_near (skeleton, "hand.L", 0.29f, 0.9f, 0.02f, 0.07f);
+	assert_bone_near (skeleton, "hand.R", -0.29f, 0.9f, 0.02f, 0.07f);
+	turn_bone (skeleton, "lower_arm.L", 1.0f, 0.0f, 0.0f, -80.0f);
+	turn_bone (skeleton, "upper_leg.R", 1.0f, 0.0f, 0.0f, -50.0f);
+	bent = lrg_mesh_data_new_posed (mesh, skeleton, &error);
+	g_assert_no_error (error);
+	show (bent, skeleton, from_front, "rig-biped-hanging-bent");
+	g_assert_cmpfloat (worst_stretch (mesh, bent), <, 2.0f);
+}
+
 static void
 test_markers (void)
 {
@@ -660,6 +701,88 @@ test_seams_holes_parts (void)
 		g_assert_cmpuint (n_shared, >, n_body / 2);
 	}
 	g_assert_cmpfloat (worst_stretch (soup, bent), <, 2.0f);
+}
+
+/* Skeletons and meshes that cannot work: an error, no crash and no hang. */
+static void
+test_hostile (void)
+{
+	g_autoptr(LrgAutoRig)  rig = lrg_auto_rig_new (LRG_RIG_TEMPLATE_BIPED);
+	g_autoptr(LrgMeshData) mesh = shape_body (t_pose, N (t_pose), 0.04f, 0.05f);
+	g_autoptr(LrgMeshData) far_away = lrg_mesh_data_copy (mesh);
+	g_autoptr(LrgMeshData) huge = lrg_mesh_data_new ();
+	g_autoptr(LrgSkeleton) twice = lrg_skeleton_new ();
+	g_autoptr(LrgSkeleton) lost = NULL;
+	g_autoptr(GError)      error = NULL;
+	const gfloat           shift[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1e7f, 0, 1e7f, 1 };
+	LrgBonePose            pose;
+	guint                  i;
+
+	/* two bones of index 0 */
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgBone) bone = lrg_bone_new (i == 0 ? "a" : "b", 0);
+
+		lrg_skeleton_add_bone (twice, bone);
+	}
+	g_assert_false (lrg_auto_rig_bind (rig, mesh, twice, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+
+	lost = lrg_auto_rig_rig (rig, mesh, &error);
+	g_assert_no_error (error);
+	g_assert_null (lrg_mesh_data_new_posed (mesh, twice, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+
+	/* a bone that is nowhere */
+	pose = *lrg_bone_get_bind_pose (lrg_skeleton_get_bone (lost, 3));
+	pose.position_x = NAN;
+	lrg_bone_set_bind_pose (lrg_skeleton_get_bone (lost, 3), &pose);
+	g_assert_false (lrg_auto_rig_bind (rig, mesh, lost, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
+	g_clear_error (&error);
+
+	/* so far out that a step of one cell is no step for a float */
+	lrg_mesh_data_transform (far_away, shift);
+	g_assert_null (lrg_auto_rig_fit (rig, far_away, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+	g_clear_error (&error);
+
+	lrg_mesh_data_add_vertex (huge, -3e38f, 0.0f, 0.0f);
+	lrg_mesh_data_add_vertex (huge, 3e38f, 0.0f, 0.0f);
+	lrg_mesh_data_add_vertex (huge, 0.0f, 3e38f, 0.0f);
+	lrg_mesh_data_add_triangle (huge, 0, 1, 2);
+	g_assert_null (lrg_auto_rig_fit (rig, huge, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+}
+
+/* The same figure a thousand times smaller and larger. */
+static void
+test_scale (void)
+{
+	static const gfloat sizes[2] = { 0.001f, 1000.0f };
+	guint               i;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgAutoRig)  rig = lrg_auto_rig_new (LRG_RIG_TEMPLATE_BIPED);
+		g_autoptr(LrgMeshData) mesh = shape_body (t_pose, N (t_pose), 0.03f, 0.05f);
+		g_autoptr(LrgSkeleton) skeleton = NULL;
+		g_autoptr(GError)      error = NULL;
+		gfloat                 s = sizes[i];
+		const gfloat           matrix[16] = { s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1 };
+		guint                  hand;
+
+		lrg_mesh_data_transform (mesh, matrix);
+		skeleton = lrg_auto_rig_rig (rig, mesh, &error);
+		g_assert_no_error (error);
+		assert_bone_near (skeleton, "hand.L", 0.75f * s, 1.4f * s, 0.0f, 0.07f * s);
+		assert_bone_near (skeleton, "head", 0.0f, 1.57f * s, 0.0f, 0.06f * s);
+		assert_weights_sound (mesh, 21);
+		hand = furthest_vertex (mesh, 1.0f, 0.0f, 0.0f);
+		g_assert_cmpfloat (weight_of (mesh, skeleton, hand, "hand.L"), >, 0.9f);
+	}
 }
 
 /* A hand beside the hip follows the arm, not the hip. */
@@ -891,6 +1014,10 @@ main (int   argc,
 	g_test_add_func ("/auto-rig/bird", test_bird);
 	g_test_add_func ("/auto-rig/duck", test_duck);
 	g_test_add_func ("/auto-rig/posed-normals", test_posed_normals);
+
+	g_test_add_func ("/auto-rig/biped/hanging", test_biped_hanging);
+	g_test_add_func ("/auto-rig/hostile", test_hostile);
+	g_test_add_func ("/auto-rig/scale", test_scale);
 
 	return g_test_run ();
 }
