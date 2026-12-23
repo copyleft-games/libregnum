@@ -14,6 +14,9 @@
 #include <graylib.h>
 #include <string.h>
 
+#include "lrg-palette.h"
+#include "lrg-pixel-cleanup.h"
+
 G_BEGIN_DECLS
 
 typedef struct
@@ -129,5 +132,13 @@ name##_get_type (void)                                                          
 	}                                                                            \
 	return (GType) type_id;                                                      \
 }
+
+/* What lrg_pixel_cleanup() does to an image whose pixels are art pixels
+ * already, in place.  @given, when there is one, is the palette. */
+G_GNUC_INTERNAL
+void _lrg_pixel_clean (GrlImage             *out,
+                       guint                 max_colors,
+                       LrgPalette           *given,
+                       LrgPixelCleanupFlags  flags);
 
 G_END_DECLS

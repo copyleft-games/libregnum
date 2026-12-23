@@ -11,6 +11,9 @@
 #include <string.h>
 
 #include "lrg-mock-asset-generator.h"
+#include "../graphics/lrg-material.h"
+#include "../scene/lrg-gltf-writer.h"
+#include "../scene/lrg-mesh-data.h"
 
 /* reports made while the delay passes */
 #define STEPS          (10)
@@ -389,49 +392,21 @@ make_image (LrgAssetRequest *request)
     return g_bytes_new_take (png, size);
 }
 
-static void
-append_le32 (GByteArray *out,
-             guint32     value)
-{
-    value = GUINT32_TO_LE (value);
-    g_byte_array_append (out, (const guint8 *) &value, 4);
-}
-
-static void
-append_floats (GByteArray   *out,
-               const gfloat *values,
-               guint         n)
-{
-    guint i;
-
-    for (i = 0; i < n; i++)
-    {
-        guint32 bits;
-
-        memcpy (&bits, &values[i], 4);
-        append_le32 (out, bits);
-    }
-}
-
-/* A ball with bumps as a GLB: positions, uvs and indices in one buffer.
- * The smallest file that is a model, not a general writer. */
+/* A ball with bumps as a GLB. */
 static GBytes *
-make_model (LrgAssetRequest *request)
+make_model (LrgAssetRequest *request,
+            GError         **error)
 {
-    g_autoptr(GRand)      random = request_random (request);
-    g_autoptr(GByteArray) binary = g_byte_array_new ();
-    g_autoptr(GString)    json = g_string_new (NULL);
-    GByteArray           *glb;
-    gfloat                min[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
-    gfloat                max[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
-    gdouble               bumps[4];
-    guint8                rgb[3];
-    gchar                 numbers[9][G_ASCII_DTOSTR_BUF_SIZE];
-    const guint           n_vertices = (BALL_RINGS + 1) * (BALL_SEGMENTS + 1);
-    const guint           n_indices = BALL_RINGS * BALL_SEGMENTS * 6;
-    guint                 ring;
-    guint                 segment;
-    guint                 c;
+    g_autoptr(GRand)         random = request_random (request);
+    g_autoptr(LrgMeshData)   mesh = lrg_mesh_data_new ();
+    g_autoptr(LrgGltfWriter) writer = lrg_gltf_writer_new ();
+    g_autoptr(LrgMaterial)   material = lrg_material_new ();
+    gdouble                  bumps[4];
+    guint8                   rgb[3];
+    guint                    index;
+    guint                    ring;
+    guint                    segment;
+    guint                    c;
 
     for (c = 0; c < 4; c++)
         bumps[c] = g_rand_double_range (random, 0.0, 2.0 * G_PI);
@@ -444,31 +419,18 @@ make_model (LrgAssetRequest *request)
             gdouble polar = G_PI * ring / BALL_RINGS;
             gdouble around = 2.0 * G_PI * (segment % BALL_SEGMENTS) / BALL_SEGMENTS;
             gdouble radius;
-            gfloat  p[3];
+            gfloat  uv[2];
+            guint   v;
 
             /* the bumps fade out at the poles, where every segment meets */
             radius = 0.5 + 0.08 * sin (polar) * (sin (around * 3.0 + bumps[0]) * sin (polar * 4.0 + bumps[1]) +
                                                  0.5 * sin (around * 5.0 + bumps[2]) * sin (polar * 7.0 + bumps[3]));
-            p[0] = (gfloat) (radius * sin (polar) * cos (around));
-            p[1] = (gfloat) (radius * cos (polar));
-            p[2] = (gfloat) (radius * sin (polar) * sin (around));
-            for (c = 0; c < 3; c++)
-            {
-                min[c] = MIN (min[c], p[c]);
-                max[c] = MAX (max[c], p[c]);
-            }
-            append_floats (binary, p, 3);
-        }
-    }
-    for (ring = 0; ring <= BALL_RINGS; ring++)
-    {
-        for (segment = 0; segment <= BALL_SEGMENTS; segment++)
-        {
-            gfloat uv[2];
-
+            v = lrg_mesh_data_add_vertex (mesh, (gfloat) (radius * sin (polar) * cos (around)),
+                                          (gfloat) (radius * cos (polar)),
+                                          (gfloat) (radius * sin (polar) * sin (around)));
             uv[0] = (gfloat) segment / BALL_SEGMENTS;
             uv[1] = (gfloat) ring / BALL_RINGS;
-            append_floats (binary, uv, 2);
+            lrg_mesh_data_set_vertex (mesh, LRG_MESH_ATTRIBUTE_UV, v, uv);
         }
     }
     for (ring = 0; ring < BALL_RINGS; ring++)
@@ -479,54 +441,17 @@ make_model (LrgAssetRequest *request)
             guint32 b = a + BALL_SEGMENTS + 1;
 
             /* counter-clockwise from outside */
-            append_le32 (binary, a);
-            append_le32 (binary, a + 1);
-            append_le32 (binary, b);
-            append_le32 (binary, a + 1);
-            append_le32 (binary, b + 1);
-            append_le32 (binary, b);
+            lrg_mesh_data_add_triangle (mesh, a, a + 1, b);
+            lrg_mesh_data_add_triangle (mesh, a + 1, b + 1, b);
         }
     }
 
-    for (c = 0; c < 3; c++)
-    {
-        g_ascii_dtostr (numbers[c], G_ASCII_DTOSTR_BUF_SIZE, min[c]);
-        g_ascii_dtostr (numbers[3 + c], G_ASCII_DTOSTR_BUF_SIZE, max[c]);
-        g_ascii_dtostr (numbers[6 + c], G_ASCII_DTOSTR_BUF_SIZE, pow (rgb[c] / 255.0, 2.2));
-    }
-    g_string_append (json, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"libregnum mock\"},\"scene\":0,"
-                           "\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"name\":\"placeholder\",\"mesh\":0}],");
-    g_string_append_printf (json, "\"materials\":[{\"name\":\"placeholder\",\"pbrMetallicRoughness\":"
-                                  "{\"baseColorFactor\":[%s,%s,%s,1],\"metallicFactor\":0}}],",
-                            numbers[6], numbers[7], numbers[8]);
-    g_string_append (json, "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},"
-                           "\"indices\":2,\"material\":0}]}],");
-    g_string_append_printf (json, "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%u,"
-                                  "\"type\":\"VEC3\",\"min\":[%s,%s,%s],\"max\":[%s,%s,%s]},"
-                                  "{\"bufferView\":1,\"componentType\":5126,\"count\":%u,\"type\":\"VEC2\"},"
-                                  "{\"bufferView\":2,\"componentType\":5125,\"count\":%u,\"type\":\"SCALAR\"}],",
-                            n_vertices, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5],
-                            n_vertices, n_indices);
-    g_string_append_printf (json, "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":%u},"
-                                  "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u},"
-                                  "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u}],"
-                                  "\"buffers\":[{\"byteLength\":%u}]}",
-                            n_vertices * 12, n_vertices * 12, n_vertices * 8,
-                            n_vertices * 20, n_indices * 4, binary->len);
-    while (json->len % 4 != 0)
-        g_string_append_c (json, ' ');
-
-    glb = g_byte_array_new ();
-    g_byte_array_append (glb, (const guint8 *) "glTF", 4);
-    append_le32 (glb, 2);
-    append_le32 (glb, 12 + 8 + (guint32) json->len + 8 + binary->len);
-    append_le32 (glb, (guint32) json->len);
-    g_byte_array_append (glb, (const guint8 *) "JSON", 4);
-    g_byte_array_append (glb, (const guint8 *) json->str, (guint) json->len);
-    append_le32 (glb, binary->len);
-    g_byte_array_append (glb, (const guint8 *) "BIN\0", 4);
-    g_byte_array_append (glb, binary->data, binary->len);
-    return g_byte_array_free_to_bytes (glb);
+    lrg_material_set_name (material, "placeholder");
+    lrg_material_set_base_color (material, rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f, 1.0f);
+    lrg_material_set_metallic (material, 0.0f);
+    index = lrg_gltf_writer_add_mesh (writer, "placeholder", mesh, NULL);
+    lrg_gltf_writer_set_material (writer, index, 0, material);
+    return lrg_gltf_writer_to_glb (writer, error);
 }
 
 /* ==========================================================================
@@ -566,9 +491,14 @@ run_job (GTask        *task,
     if (job->response != NULL)
         data = g_bytes_ref (job->response);
     else if (lrg_asset_request_get_kind (job->request) == LRG_ASSET_KIND_MODEL)
-        data = make_model (job->request);
+        data = make_model (job->request, &error);
     else
         data = make_image (job->request);
+    if (data == NULL)
+    {
+        g_task_return_error (task, error);
+        return;
+    }
     if (job->progress != NULL)
         lrg_asset_progress_report (job->progress, 0.95, "processing");
     asset = lrg_generated_asset_new (job->request, "mock", data, NULL, &error);

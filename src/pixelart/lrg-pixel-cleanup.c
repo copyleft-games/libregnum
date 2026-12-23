@@ -22,6 +22,7 @@ LRG_PIXELART_DEFINE_ENUM (LrgPixelVote, lrg_pixel_vote,
 	V (LRG_PIXEL_VOTE_CENTER, "center"))
 
 LRG_PIXELART_DEFINE_ENUM (LrgPixelOutline, lrg_pixel_outline,
+	V (LRG_PIXEL_OUTLINE_NONE, "none")
 	V (LRG_PIXEL_OUTLINE_OUTER, "outer")
 	V (LRG_PIXEL_OUTLINE_INNER, "inner")
 	V (LRG_PIXEL_OUTLINE_SELECTIVE_OUTER, "selective-outer")
@@ -1664,7 +1665,7 @@ lrg_pixel_add_outline (GrlImage        *image,
 
 	g_return_val_if_fail (GRL_IS_IMAGE (image), 0);
 
-	if (!open_image (image, &px, &w, &h))
+	if (kind == LRG_PIXEL_OUTLINE_NONE || !open_image (image, &px, &w, &h))
 		return 0;
 	old = g_memdup2 (px, (gsize) w * h * 4);
 	for (y = 0; y < h; y++)
@@ -1775,6 +1776,32 @@ merge_shades (LrgPalette *palette,
 	}
 }
 
+void
+_lrg_pixel_clean (GrlImage             *out,
+                  guint                 max_colors,
+                  LrgPalette           *given,
+                  LrgPixelCleanupFlags  flags)
+{
+	if ((flags & LRG_PIXEL_CLEANUP_ALPHA) != 0)
+		lrg_pixel_threshold_alpha (out, 128);
+	if ((flags & LRG_PIXEL_CLEANUP_BACKGROUND) != 0)
+		lrg_pixel_remove_background (out, NULL, 0.08f, TRUE);
+	if (given != NULL)
+		lrg_palette_remap_image (given, out, LRG_PIXEL_DITHER_NONE, 0.0f);
+	else if (max_colors > 0)
+	{
+		g_autoptr(LrgPalette) palette =
+			lrg_palette_new_from_image (out, max_colors, LRG_PALETTE_EXTRACTION_KMEANS);
+
+		merge_shades (palette, out);
+		lrg_palette_remap_image (palette, out, LRG_PIXEL_DITHER_NONE, 0.0f);
+	}
+	if ((flags & LRG_PIXEL_CLEANUP_ORPHANS) != 0)
+		lrg_pixel_remove_orphans (out, 1, 0.12f);
+	if ((flags & LRG_PIXEL_CLEANUP_JAGGIES) != 0)
+		lrg_pixel_fix_jaggies (out, FALSE);
+}
+
 GrlImage *
 lrg_pixel_cleanup (GrlImage             *image,
                    guint                 max_colors,
@@ -1791,21 +1818,6 @@ lrg_pixel_cleanup (GrlImage             *image,
 	                   : grl_image_copy (image);
 	if (out == NULL)
 		return NULL;
-	if ((flags & LRG_PIXEL_CLEANUP_ALPHA) != 0)
-		lrg_pixel_threshold_alpha (out, 128);
-	if ((flags & LRG_PIXEL_CLEANUP_BACKGROUND) != 0)
-		lrg_pixel_remove_background (out, NULL, 0.08f, TRUE);
-	if (max_colors > 0)
-	{
-		g_autoptr(LrgPalette) palette =
-			lrg_palette_new_from_image (out, max_colors, LRG_PALETTE_EXTRACTION_KMEANS);
-
-		merge_shades (palette, out);
-		lrg_palette_remap_image (palette, out, LRG_PIXEL_DITHER_NONE, 0.0f);
-	}
-	if ((flags & LRG_PIXEL_CLEANUP_ORPHANS) != 0)
-		lrg_pixel_remove_orphans (out, 1, 0.12f);
-	if ((flags & LRG_PIXEL_CLEANUP_JAGGIES) != 0)
-		lrg_pixel_fix_jaggies (out, FALSE);
+	_lrg_pixel_clean (out, max_colors, NULL, flags);
 	return out;
 }

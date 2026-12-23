@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-asset-cleanup.h"
+#include "../pixelart/lrg-pixelart-private.h"
 
 /* the largest image a request may ask for, pixels per side */
 #define MAX_SIZE          (16384)
@@ -64,6 +65,9 @@ struct _LrgAssetCleanup
     gboolean         trim;
     guint            padding;
     gdouble          alpha_threshold;
+    gboolean         pixel_art;
+    guint            pixel_colors;
+    LrgPalette      *palette;          /* nullable */
     PostProcess     *post;             /* atomic reference counted box */
 };
 
@@ -80,6 +84,9 @@ enum
     PROP_TRIM,
     PROP_PADDING,
     PROP_ALPHA_THRESHOLD,
+    PROP_PIXEL_ART,
+    PROP_PIXEL_COLORS,
+    PROP_PALETTE,
     N_PROPS
 };
 
@@ -129,6 +136,7 @@ lrg_asset_cleanup_finalize (GObject *object)
     LrgAssetCleanup *self = LRG_ASSET_CLEANUP (object);
 
     g_clear_pointer (&self->post, post_process_unref);
+    g_clear_object (&self->palette);
 
     G_OBJECT_CLASS (lrg_asset_cleanup_parent_class)->finalize (object);
 }
@@ -172,6 +180,15 @@ lrg_asset_cleanup_get_property (GObject    *object,
         break;
     case PROP_ALPHA_THRESHOLD:
         g_value_set_double (value, self->alpha_threshold);
+        break;
+    case PROP_PIXEL_ART:
+        g_value_set_boolean (value, self->pixel_art);
+        break;
+    case PROP_PIXEL_COLORS:
+        g_value_set_uint (value, self->pixel_colors);
+        break;
+    case PROP_PALETTE:
+        g_value_set_object (value, self->palette);
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -218,6 +235,15 @@ lrg_asset_cleanup_set_property (GObject      *object,
         break;
     case PROP_ALPHA_THRESHOLD:
         self->alpha_threshold = g_value_get_double (value);
+        break;
+    case PROP_PIXEL_ART:
+        self->pixel_art = g_value_get_boolean (value);
+        break;
+    case PROP_PIXEL_COLORS:
+        self->pixel_colors = g_value_get_uint (value);
+        break;
+    case PROP_PALETTE:
+        lrg_asset_cleanup_set_palette (self, g_value_get_object (value));
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -314,6 +340,31 @@ lrg_asset_cleanup_class_init (LrgAssetCleanupClass *klass)
      */
     properties[PROP_ALPHA_THRESHOLD] =
         g_param_spec_double ("alpha-threshold", NULL, NULL, 0.0, 1.0, 0.0, flags);
+    /**
+     * LrgAssetCleanup:pixel-art:
+     *
+     * Turns the image into real pixel art, as lrg_pixel_cleanup() does:
+     * finds the grid an image model drew its large pixels on (or lays one
+     * that gives the requested size) and takes one colour per cell, makes
+     * alpha all or nothing, reduces the colours and removes stray pixels.
+     */
+    properties[PROP_PIXEL_ART] =
+        g_param_spec_boolean ("pixel-art", NULL, NULL, FALSE, flags);
+    /**
+     * LrgAssetCleanup:pixel-colors:
+     *
+     * The most colours pixel art keeps, 0 for all. Not used with a
+     * #LrgAssetCleanup:palette.
+     */
+    properties[PROP_PIXEL_COLORS] =
+        g_param_spec_uint ("pixel-colors", NULL, NULL, 0, 256, 32, flags);
+    /**
+     * LrgAssetCleanup:palette:
+     *
+     * The only colours pixel art may have.
+     */
+    properties[PROP_PALETTE] =
+        g_param_spec_object ("palette", NULL, NULL, LRG_TYPE_PALETTE, flags);
 
     g_object_class_install_properties (object_class, N_PROPS, properties);
 }
@@ -326,6 +377,7 @@ lrg_asset_cleanup_init (LrgAssetCleanup *self)
     self->tolerance = 0.12;
     self->softness = 0.08;
     self->seam_width = 0.125;
+    self->pixel_colors = 32;
 }
 
 LrgAssetCleanup *
@@ -372,6 +424,9 @@ lrg_asset_cleanup_copy (LrgAssetCleanup *self)
     copy->trim = self->trim;
     copy->padding = self->padding;
     copy->alpha_threshold = self->alpha_threshold;
+    copy->pixel_art = self->pixel_art;
+    copy->pixel_colors = self->pixel_colors;
+    lrg_asset_cleanup_set_palette (copy, self->palette);
     if (self->post != NULL)
         copy->post = g_atomic_rc_box_acquire (self->post);
     return copy;
@@ -397,6 +452,20 @@ lrg_asset_cleanup_set_post_process (LrgAssetCleanup         *self,
     {
         destroy (user_data);
     }
+}
+
+void
+lrg_asset_cleanup_set_palette (LrgAssetCleanup *self,
+                               LrgPalette      *palette)
+{
+    g_return_if_fail (LRG_IS_ASSET_CLEANUP (self));
+    g_return_if_fail (palette == NULL || LRG_IS_PALETTE (palette));
+
+    /* a worker thread reads it: nobody else may write to it */
+    if (palette != NULL)
+        palette = lrg_palette_copy (palette);
+    g_clear_object (&self->palette);
+    self->palette = palette;
 }
 
 LrgAssetKeyMode
@@ -1105,6 +1174,9 @@ scale_to (LrgAssetCleanup *self,
     if (self->trim)
     {
         scale = MIN ((gdouble) w / buffer->width, (gdouble) h / buffer->height);
+        /* pixels of one size, or it is no pixel art */
+        if (self->pixel_art && scale >= 1.0)
+            scale = floor (scale);
         w = CLAMP ((guint) (buffer->width * scale + 0.5), 1, w);
         h = CLAMP ((guint) (buffer->height * scale + 0.5), 1, h);
     }
@@ -1116,6 +1188,63 @@ scale_to (LrgAssetCleanup *self,
 /* ==========================================================================
  * All steps
  * ========================================================================== */
+
+/* one pixel per art pixel, few colours; no larger than @width x @height
+ * (0: any) leaves room for */
+static gboolean
+make_pixel_art (LrgAssetCleanup  *self,
+                Buffer           *buffer,
+                guint             width,
+                guint             height,
+                GError          **error)
+{
+    g_autoptr(GrlImage)     image = buffer_to_image (buffer);
+    g_autoptr(GrlImage)     art = NULL;
+    g_autoptr(LrgPixelGrid) grid = lrg_pixel_detect_grid (image, 256);
+    gboolean                found = grid != NULL;
+    const guint             pad = self->trim ? self->padding : 0;
+    gdouble                 size = 1.0;
+    Buffer                  made;
+
+    if (width > 2 * pad)
+        width -= 2 * pad;
+    if (height > 2 * pad)
+        height -= 2 * pad;
+    if ((width != 0 && (guint) (found ? grid->columns : (gint) buffer->width) > width) ||
+        (height != 0 && (guint) (found ? grid->rows : (gint) buffer->height) > height))
+    {
+        /* no grid, or one too fine for the size asked for */
+        if (width != 0)
+            size = MAX (size, (gdouble) buffer->width / width);
+        if (height != 0)
+            size = MAX (size, (gdouble) buffer->height / height);
+        g_clear_pointer (&grid, lrg_pixel_grid_free);
+        grid = lrg_pixel_grid_new (size, 0.0, 0.0, (gint) buffer->width, (gint) buffer->height);
+        found = FALSE;
+    }
+    if (grid != NULL)
+        art = lrg_pixel_snap_to_grid (image, grid, LRG_PIXEL_VOTE_MAJORITY, found);
+    else
+        art = g_steal_pointer (&image);
+    if (art != NULL)
+        _lrg_pixel_clean (art, self->pixel_colors, self->palette,
+                          LRG_PIXEL_CLEANUP_ALPHA | LRG_PIXEL_CLEANUP_ORPHANS | LRG_PIXEL_CLEANUP_JAGGIES);
+    if (art == NULL || !buffer_from_image (&made, art))
+    {
+        g_set_error_literal (error, LRG_ASSET_GENERATION_ERROR,
+                             LRG_ASSET_GENERATION_ERROR_INVALID_DATA, "the image gave no pixel art");
+        return FALSE;
+    }
+    buffer_replace (buffer, &made);
+    /* thin edges may have lost the vote */
+    if (self->trim && !trim_transparent (buffer))
+    {
+        g_set_error_literal (error, LRG_ASSET_GENERATION_ERROR,
+                             LRG_ASSET_GENERATION_ERROR_INVALID_DATA, "nothing is left of the image as pixel art");
+        return FALSE;
+    }
+    return TRUE;
+}
 
 /* hands the image to the post-process function and takes back its result */
 static gboolean
@@ -1194,6 +1323,8 @@ lrg_asset_cleanup_apply (LrgAssetCleanup  *self,
                              "nothing is left of the image without its background");
         goto out;
     }
+    if (self->pixel_art && !make_pixel_art (self, &buffer, width, height, error))
+        goto out;
     if (self->post != NULL && !run_post_process (self, &buffer, error))
         goto out;
     scale_to (self, &buffer, width, height);

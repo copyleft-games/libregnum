@@ -94,9 +94,10 @@ An image model paints a large opaque picture. =lrg_asset_cleanup_apply()= runs t
 2. *Specks* (=min-island=). Loose groups of fewer pixels are dropped.
 3. *Seamless* (=seamless=, =seam-width=). Blends a band of one side into the other, so the image repeats without an edge. A large pattern shows as a soft band there; ask for small, even ones.
 4. *Trim* (=trim=, =padding=). Crops to what is visible and leaves a margin.
-5. *Your step* (=lrg_asset_cleanup_set_post_process()=): an =LrgAssetPostProcessFunc= gets the image before it is scaled. When it returns the size asked for, no scaling follows: that is the place for a pixel art tool that finds the pixel grid itself. It runs on a worker thread.
-6. *Scale.* Down by averaging, weighted by alpha; up by repeating pixels. A trimmed image keeps its proportions.
-7. *Alpha* (=alpha-threshold=). Makes edges hard.
+5. *Pixel art* (=pixel-art=, =pixel-colors=, =palette=). Off by default. Finds the grid of the large soft pixels an image model draws, or lays one that gives the requested size, takes one colour per cell and reduces the colours, as [[file:../pixelart/cleanup.org][lrg_pixel_cleanup()]] does. =lrg_asset_cleanup_set_palette()= gives every asset the colours of one =LrgPalette=. A trimmed sprite is then only enlarged by whole factors.
+6. *Your step* (=lrg_asset_cleanup_set_post_process()=): an =LrgAssetPostProcessFunc= gets the image before it is scaled. When it returns the size asked for, no scaling follows. It runs on a worker thread.
+7. *Scale.* Down by averaging, weighted by alpha; up by repeating pixels. A trimmed image keeps its proportions.
+8. *Alpha* (=alpha-threshold=). Makes edges hard.
 
 =lrg_asset_cleanup_new_for_kind()= gives the defaults: sprites are keyed, freed of specks, trimmed with a pixel of margin and hard edged; tiles and textures are made seamless; concepts and models are left alone. =lrg_asset_cleanup_new()= starts with every step off. =lrg_asset_cleanup_copy()=, =lrg_asset_cleanup_get_key_mode()=, =lrg_asset_cleanup_get_key_color()=. It works on any =GrlImage=, not only on generated ones.
 

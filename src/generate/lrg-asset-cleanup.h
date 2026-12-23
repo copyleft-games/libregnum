@@ -19,6 +19,7 @@
 #include <graylib.h>
 #include "../lrg-version.h"
 #include "../lrg-types.h"
+#include "../pixelart/lrg-palette.h"
 #include "lrg-asset-generation.h"
 
 G_BEGIN_DECLS
@@ -121,6 +122,20 @@ lrg_asset_cleanup_set_post_process (LrgAssetCleanup         *self,
                                     GDestroyNotify           destroy);
 
 /**
+ * lrg_asset_cleanup_set_palette:
+ * @self: an #LrgAssetCleanup
+ * @palette: (nullable): the only colours pixel art may have (copied), or
+ *   %NULL to choose #LrgAssetCleanup:pixel-colors from the image
+ *
+ * Sets #LrgAssetCleanup:palette, so that every asset of a game shares its
+ * colours. Used with #LrgAssetCleanup:pixel-art.
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_asset_cleanup_set_palette (LrgAssetCleanup *self,
+                               LrgPalette      *palette);
+
+/**
  * lrg_asset_cleanup_get_key_mode:
  * @self: an #LrgAssetCleanup
  *
@@ -155,12 +170,14 @@ lrg_asset_cleanup_get_key_color (LrgAssetCleanup *self,
  * @height: height of the result, 0 for the height it has by then
  * @error: (nullable): return location for a #GError
  *
- * Runs the steps in this order: key, specks, seamless, trim, post-process,
- * scale, alpha threshold. A trimmed image keeps its proportions when it is
+ * Runs the steps in this order: key, specks, seamless, trim, pixel art,
+ * post-process, scale, alpha threshold. A trimmed image keeps its proportions when it is
  * scaled and is centred on transparency; any other image is stretched to
  * the size. With only one of @width and @height the other follows.
  * Scaling down averages (weighted by alpha, so the removed background does
- * not bleed in), scaling up repeats pixels. Needs no window.
+ * not bleed in), scaling up repeats pixels. With
+ * #LrgAssetCleanup:pixel-art the reduction chooses whole art pixels, and a
+ * trimmed image only grows by a whole factor. Needs no window.
  *
  * Fails with %LRG_ASSET_GENERATION_ERROR_INVALID_DATA when nothing is left
  * of the image, or with the post-process function's error.

@@ -268,6 +268,7 @@ guint lrg_pixel_remove_background (GrlImage       *image,
 
 /**
  * LrgPixelOutline:
+ * @LRG_PIXEL_OUTLINE_NONE: no outline
  * @LRG_PIXEL_OUTLINE_OUTER: around the shape, on transparent pixels
  * @LRG_PIXEL_OUTLINE_INNER: on the shape's own border pixels
  * @LRG_PIXEL_OUTLINE_SELECTIVE_OUTER: around the shape, each pixel a darker
@@ -280,6 +281,7 @@ guint lrg_pixel_remove_background (GrlImage       *image,
  */
 typedef enum
 {
+	LRG_PIXEL_OUTLINE_NONE,
 	LRG_PIXEL_OUTLINE_OUTER,
 	LRG_PIXEL_OUTLINE_INNER,
 	LRG_PIXEL_OUTLINE_SELECTIVE_OUTER,
