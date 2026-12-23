@@ -168,6 +168,12 @@ Window management, cameras, and rendering abstractions:
 :END:
 CPU shading maths as pure functions: 2D and 3D signed distance primitives (exact ellipse, ellipsoid bound, capsule, round cone, box, torus, ...), hard and smooth operators, normals, ray marching, soft shadows and ambient occlusion ([[file:shading/sdf.org][sdf.org]]); seeded value and simplex noise and fBm that takes a pixel footprint so fine octaves fade out instead of aliasing ([[file:shading/noise.org][noise.org]]). =lrg_image_canvas_fill_sdf()= draws a 2D field into an =LrgImageCanvas= with analytic anti-aliasing.
 
+*** [[file:groom/index.org][Groom Module]] - Hair, fur, feathers and scattering on any mesh
+:PROPERTIES:
+:CUSTOM_ID: groom-module
+:END:
+=LrgGroom= (=.rgroom=) grows layers of hair, short fur and feathers on an =LrgMeshData=; the =LrgGroomCoat= follows the body and becomes a mesh in three details, card textures, instances or materials. =LrgGroomComponent= draws it with wind. =LrgScatter= places anything over a mesh by blue noise ([[file:groom/scatter.org][scatter.org]]).
+
 *** [[file:voxel/index.org][Voxel Module]] - Voxel worlds and voxel assets (0.15)
 :PROPERTIES:
 :CUSTOM_ID: voxel-module

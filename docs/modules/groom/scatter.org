@@ -1,0 +1,86 @@
+* LrgScatter and LrgInstanceSet - Placing Things on a Mesh
+:PROPERTIES:
+:CUSTOM_ID: lrgscatter
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Groom]]* > Scatter
+#+end_quote
+
+=LrgScatter= puts copies of meshes on the surface of any [[file:../graphics/mesh-data.org][LrgMeshData]]: barnacles on a hull, moss on a rock, scales, rivets, trees on a hill. The points are blue noise, evenly spaced without a pattern. The result is an =LrgInstanceSet=: a matrix, a colour and a prototype for each copy.
+
+- *Types* - =LrgScatter=, =LrgInstanceSet= (final GObjects), =LrgGroomFieldFunc= (callback)
+- *Headers* - =groom/lrg-scatter.h=, =groom/lrg-instance-set.h=
+
+#+begin_src c
+static LrgMeshData *
+add_barnacles (const LrgMeshData  *hull,
+               const LrgMeshData  *barnacle,
+               GError            **error)
+{
+	g_autoptr(LrgScatter)     scatter = lrg_scatter_new ();
+	g_autoptr(LrgMeshSurface) surface = lrg_mesh_surface_new (hull, NULL, error);
+	g_autoptr(LrgInstanceSet) set = NULL;
+
+	if (surface == NULL)
+		return NULL;
+	lrg_scatter_add_prototype (scatter, barnacle, 1.0f);
+	g_object_set (scatter, "density", 40.0f, "scale-min", 0.4f, "tilt-random", 15.0f, NULL);
+	set = lrg_scatter_generate (scatter, surface, error);
+	return set != NULL ? lrg_instance_set_to_mesh (set) : NULL;
+}
+#+end_src
+
+A prototype stands on its origin with +Y up. Up becomes the surface normal (or =up=, by =align=), and +Z the direction field: =direction=, the =direction-layer=, attractors, then the callback, laid along the surface.
+
+| Function | Purpose |
+|----------+---------|
+| =lrg_scatter_new()=, =lrg_scatter_generate()= | make, place |
+| =lrg_scatter_set_vector()=, =lrg_scatter_get_vector()= | =direction=, =up=, =color= |
+| =lrg_scatter_add_prototype()= | what to place, and how often |
+| =lrg_scatter_add_exclusion()= | keep a shape free |
+| =lrg_scatter_add_attractor()= | turn towards a shape |
+| =lrg_scatter_set_field_func()= | directions in code |
+
+| Property          | Range     | Default | Meaning                                                       |
+|-------------------+-----------+---------+---------------------------------------------------------------|
+| =density=         | 0 ..      | 10      | Instances per square unit                                     |
+| =count=           | 0 ..      | 0       | Exact number instead of a density (0: by density)             |
+| =max-count=       | 1 ..      | 1000000 | Never place more than this                                    |
+| =seed=            | 0 ..      | 0       | Random seed                                                   |
+| =density-layer=   | name      |         | 1-component mesh layer that multiplies the density            |
+| =mask-layer=      | name      |         | A second density layer                                        |
+| =submesh=         | name      |         | Only on this submesh                                          |
+| =align=           | 0 .. 1    | 1       | 0 stands along up, 1 along the surface normal                 |
+| =up=              | x y z     | 0 1 0   | The up direction align mixes with the normal                  |
+| =direction=       | x y z     | 0 0 1   | Where the front of an instance points, laid along the surface |
+| =direction-layer= | name      |         | 3-component mesh layer of directions                          |
+| =turn-random=     | 0 .. 180  | 180     | Random turn around the up axis, degrees either way            |
+| =tilt-random=     | 0 .. 90   | 0       | Random lean, degrees                                          |
+| =offset=          | -1e+06 .. | 0       | Distance above the surface (negative sinks in)                |
+| =scale-min=       | 0 ..      | 1       | Smallest size                                                 |
+| =scale-max=       | 0 ..      | 1       | Largest size                                                  |
+| =scale-layer=     | name      |         | 1-component mesh layer that multiplies the size               |
+| =color=           | x y z     | 1 1 1   | Linear colour that multiplies the mesh's                      |
+| =color-random=    | 0 .. 1    | 0       | How much the brightness varies                                |
+
+The number placed is the density times the area it applies to, or exactly =count=. The first n instances are evenly spread for every n, so a lower detail is the start of the list. The same settings, seed and mesh give the same instances. The two sides of a thin part do not count as neighbours.
+
+** LrgInstanceSet
+:PROPERTIES:
+:CUSTOM_ID: lrginstanceset
+:END:
+| Function | Purpose |
+|----------+---------|
+| =lrg_instance_set_new()=, =lrg_instance_set_add()=, =lrg_instance_set_add_prototype()= | build by hand |
+| =lrg_instance_set_get_count()=, =lrg_instance_set_get_matrices()=, =lrg_instance_set_get_colors()=, =lrg_instance_set_get_prototype_index()= | arrays for an instance buffer: 16 column-major floats and 4 linear ones per instance |
+| =lrg_instance_set_get_n_prototypes()=, =lrg_instance_set_get_prototype()= | the meshes |
+| =lrg_instance_set_to_mesh()= | everything as one mesh |
+
+The engine's world renderer has no component that draws a set as instances yet; give it the merged mesh.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: scatter-see-also
+:END:
+- [[file:index.org][Groom module]]
+- [[file:../graphics/foliage.org][LrgFoliage]] for plants on a terrain
