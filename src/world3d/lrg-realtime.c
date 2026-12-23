@@ -1731,7 +1731,7 @@ _lrg_realtime_rays_end (LrgRealtime    *self,
 	rlSetUniformMatrix (loc (p, "prevViewProj"), matrix_from_float (self->prev_view_proj));
 	set_vec4 (p, "jitter", self->jitter[0], self->jitter[1], v->jitter[0], v->jitter[1]);
 	set_vec4 (p, "march", (gfloat) Q (REFLECTION_DISTANCE), (gfloat) Q (REFLECTION_THICKNESS), (gfloat) Q (REFLECTION_STEPS),
-	          Q (RAY_SCREEN_FIRST) != 0.0 ? 1.0f : 0.0f);
+	          Q (RAY_SCREEN) != 0.0 ? 1.0f : 0.0f);
 	set_vec4 (p, "limits", MIN ((gfloat) Q (RAY_ROUGHNESS), end), end, (gfloat) Q (RAY_DISTANCE), (gfloat) Q (RAY_BOUNCES));
 	set_vec4 (p, "look", 16.0f, MAX (floorf (log2f ((gfloat) MAX (MAX (picture->w, picture->h), 1))) - 3.0f, 0.0f),
 	          self->true_proj[5] * 0.5f * (gfloat) self->f.height, (gfloat) noise);

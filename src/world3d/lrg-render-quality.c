@@ -65,12 +65,12 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "reflection-thickness", KIND_NUMBER, 0.001, 100.0, { 0.35, 0.35, 0.35, 0.35, 0.35, 0.35 } },
 	{ "reflection-roughness", KIND_NUMBER, 0.0, 1.0, { 0.6, 0.6, 0.6, 0.6, 0.6, 0.6 } },
 	{ "ray-tracing", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0 } },
-	{ "ray-resolution", KIND_NUMBER, 0.25, 1.0, { 0.5, 0.5, 0.5, 0.5, 0.5, 0.5 } },
+	{ "ray-resolution", KIND_NUMBER, 0.25, 1.0, { 0.5, 0.5, 0.5, 0.5, 0.5, 1.0 } },
 	{ "ray-roughness", KIND_NUMBER, 0.0, 1.0, { 0.4, 0.4, 0.4, 0.4, 0.3, 0.4 } },
 	{ "ray-bounces", KIND_COUNT, 1.0, 4.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 2.0 } },
 	{ "ray-distance", KIND_NUMBER, 1.0, 100000.0, { 200.0, 200.0, 200.0, 200.0, 200.0, 200.0 } },
 	{ "ray-triangles", KIND_COUNT, 1000.0, 1000000.0, { 200000.0, 200000.0, 200000.0, 200000.0, 200000.0, 200000.0 } },
-	{ "ray-screen-first", KIND_SWITCH, 0.0, 1.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
+	{ "ray-screen", KIND_SWITCH, 0.0, 1.0, { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "temporal-antialiasing", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "temporal-blend", KIND_NUMBER, 0.01, 1.0, { 0.1, 0.1, 0.1, 0.1, 0.08, 0.06 } },
 	{ "fxaa", KIND_SWITCH, 0.0, 1.0, { 0.0, 1.0, 0.0, 0.0, 0.0, 0.0 } },
@@ -565,10 +565,10 @@ lrg_render_quality_class_init (LrgRenderQualityClass *klass)
 	 * Since: 0.34
 	 */
 	/**
-	 * LrgRenderQuality:ray-screen-first:
+	 * LrgRenderQuality:ray-screen:
 	 *
-	 * Whether what is on the screen is searched before a ray is sent: it has the
-	 * grass and the fur, which rays do not find, but no backs.
+	 * Whether a ray that hits nothing is looked for on the screen, which has the
+	 * grass, leaves and fur rays do not find.
 	 *
 	 * Since: 0.34
 	 */
