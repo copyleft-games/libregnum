@@ -784,6 +784,42 @@ gradient (const LrgPtInst *inst,
 	len2 = MAX (len2, 1e-20f);
 	if ((gint) inst->p[0] == 1)       /* spherical */
 		t = sqrtf ((rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2]) / len2);
+	else if ((gint) inst->p[0] >= 2)  /* about the axis */
+	{
+		const gfloat away[3] = { rel[0] - axis[0] * dot / len2, rel[1] - axis[1] * dot / len2,
+		                         rel[2] - axis[2] * dot / len2 };
+		const gfloat len = sqrtf (len2);
+		const gfloat far = sqrtf (away[0] * away[0] + away[1] * away[1] + away[2] * away[2]);
+
+		t = far / len;
+		if ((gint) inst->p[0] == 3)
+		{
+			/* 0 on the side of x (of z for an axis along x), once around */
+			const guint  a = fabsf (axis[0]) < 0.9f * len ? 0 : 2;
+			gfloat       u[3], v[3], n = 0.0f, x = 0.0f, y = 0.0f;
+
+			for (c = 0; c < 3; c++)
+			{
+				u[c] = (c == a ? 1.0f : 0.0f) - axis[c] * axis[a] / len2;
+				n += u[c] * u[c];
+			}
+			n = sqrtf (n) * len;
+			v[0] = (axis[1] * u[2] - axis[2] * u[1]) / n;
+			v[1] = (axis[2] * u[0] - axis[0] * u[2]) / n;
+			v[2] = (axis[0] * u[1] - axis[1] * u[0]) / n;
+			for (c = 0; c < 3; c++)
+			{
+				x += away[c] * u[c] / n * len;
+				y += away[c] * v[c];
+			}
+			t = atan2f (y, x) / (2.0f * (gfloat) G_PI);
+			if (t < 0.0f)
+				t += 1.0f;
+			out->v[0] = out->v[1] = t;
+			out->d[0] = out->d[1] = MIN (0.5f, max3 (in[0].d) / (2.0f * (gfloat) G_PI * MAX (far, 1e-9f)));
+			return;
+		}
+	}
 	else                              /* linear */
 		t = dot / len2;
 	out->v[0] = sat (t);

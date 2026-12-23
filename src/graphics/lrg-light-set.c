@@ -485,7 +485,7 @@ static const gchar light_vs[] =
     "            rad += lrg_thin_direct(n, v, l, alb, metal, rough, sr);\n" \
     "        } else if (layers != 0) {\n" \
     "            vec3 full = lrg_to_linear(sunColor);\n" \
-    "            float sh = dot(ng, l) > 0.0 ? lrg_sun_shade(p, ng) * lrg_screen_contact() : 0.0;\n" \
+    "            float sh = dot(ng, l) > 0.0 || (layers & 32) != 0 ? lrg_sun_shade(p, ng) * lrg_screen_contact() : 0.0;\n" \
     "            float thick = (layers & 8) != 0 ? lrg_sun_thickness(p, 0.4 * lrgAniso.w) : -1.0;\n" \
     "            gLrgIrradiance += full * (sh * nl);\n" \
     "            rad += lrg_layers_direct(ng, n, v, l, alb, metal, rough, full, sh, thick);\n" \

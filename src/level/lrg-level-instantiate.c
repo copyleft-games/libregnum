@@ -37,6 +37,7 @@
 #include "../lighting/lrg-environment.h"
 #include "../lighting/lrg-backdrop.h"
 #include "../groom/lrg-groom-component.h"
+#include "../person/lrg-person-component.h"
 #include "../modelling/lrg-mesh-recipe.h"
 #include "../world3d/components/lrg-sculpt-component.h"
 #include "../lighting/lrg-probe-grid.h"
@@ -426,7 +427,8 @@ resolve_component_files (Instantiate3D *ctx,
                          GObject       *comp)
 {
 	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "file" : LRG_IS_GROOM_COMPONENT (comp) ? "groom" :
-	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" : NULL;
+	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" :
+	                              LRG_IS_PERSON_COMPONENT (comp) ? "person" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
 

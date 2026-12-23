@@ -1414,6 +1414,35 @@ void lrg_material_set_subsurface_color (LrgMaterial *self,
                                         gfloat       b);
 
 /**
+ * lrg_material_get_hair:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:hair
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_hair (LrgMaterial *self);
+
+/**
+ * lrg_material_set_hair:
+ * @self: an #LrgMaterial
+ * @hair: 0 for a surface .. 1 for strands
+ *
+ * Hair and fur whose strands run along u of the texture, as the cards of an
+ * #LrgGroomCoat do.  A strand shines twice: a white highlight towards its
+ * root and one in the colour of the hair towards its tip, both across the
+ * strands and as wide as #LrgMaterial:roughness says; light from behind
+ * comes through.  Shown while layered shading is on
+ * (lrg_light_set_set_shading()), and then instead of the subsurface.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_hair (LrgMaterial *self,
+                            gfloat       hair);
+
+/**
  * lrg_material_get_subsurface_radius:
  * @self: an #LrgMaterial
  *

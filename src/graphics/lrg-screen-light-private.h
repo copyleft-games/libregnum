@@ -35,6 +35,7 @@ G_BEGIN_DECLS
 #define LRG_MATERIAL_LAYER_ANISOTROPY (4)
 #define LRG_MATERIAL_LAYER_SUBSURFACE (8)
 #define LRG_MATERIAL_LAYER_IOR        (16)
+#define LRG_MATERIAL_LAYER_HAIR       (32)
 
 /* bits of `lrgScreenOn` */
 #define LRG_SCREEN_LIGHT_INDIRECT     (1)
@@ -94,7 +95,7 @@ G_BEGIN_DECLS
 	"    return (1.0 - lrg_layers_coat(ng, v)) * (1.0 - min(top, 1.0));\n" \
 	"}\n" \
 	"void lrg_layers_tangent(vec3 p, vec2 uv, vec3 n) {\n" \
-	"    if ((lrg_layers() & 4) == 0) return;\n" \
+	"    if ((lrg_layers() & 36) == 0) return;\n" \
 	"    vec3 dp1 = dFdx(p);\n" \
 	"    vec3 dp2 = dFdy(p);\n" \
 	"    vec2 du1 = dFdx(uv);\n" \
@@ -134,8 +135,47 @@ G_BEGIN_DECLS
 	"                     + nv * length(vec3(at * dot(l, t), ab * dot(l, b), nl)));\n" \
 	"    return V / (at * ab * d2 * d2);\n" \
 	"}\n" \
+	"float lrg_hair_lobe(float width, float off) {\n" \
+	"    return exp(-0.5 * off * off / (width * width)) / (2.5066 * width);\n" \
+	"}\n" \
+	"vec3 lrg_hair(vec3 v, vec3 l, vec3 color, float rough, float sh) {\n" \
+	"    vec3 t = gLrgTangent;\n" \
+	"    float sl = clamp(dot(t, l), -1.0, 1.0);\n" \
+	"    float sv = clamp(dot(t, v), -1.0, 1.0);\n" \
+	"    float vl = dot(v, l);\n" \
+	"    float cd = max(cos(0.5 * abs(asin(sv) - asin(sl))), 0.05);\n" \
+	"    vec3 lp = l - sl * t;\n" \
+	"    vec3 vp = v - sv * t;\n" \
+	"    float cp = clamp(dot(lp, vp) * inversesqrt(dot(lp, lp) * dot(vp, vp) + 1e-4), -1.0, 1.0);\n" \
+	"    float ch = sqrt(clamp(0.5 + 0.5 * cp, 0.0, 1.0));\n" \
+	"    float b = clamp(rough * rough, 0.02, 1.0);\n" \
+	"    const float tilt = 0.035;\n" \
+	"    vec3 c = clamp(color, vec3(0.001), vec3(0.999));\n" \
+	"    float back = clamp(-vl, 0.0, 1.0);\n" \
+	"    float sa = sin(-2.0 * tilt);\n" \
+	"    float shift = 2.0 * sa * (cos(2.0 * tilt) * ch * sqrt(1.0 - sv * sv) + sa * sv);\n" \
+	"    float f = 0.0465 + 0.9535 * pow(1.0 - sqrt(clamp(0.5 + 0.5 * vl, 0.0, 1.0)), 5.0);\n" \
+	"    vec3 s = vec3(lrg_hair_lobe(max(b * 1.4142 * ch, 0.01), sl + sv - shift) * 0.25 * ch * f * 2.0);\n" \
+	"    float a = 1.0 / (1.19 / cd + 0.36 * cd);\n" \
+	"    float h = clamp(ch * (1.0 + a * (0.6 - 0.8 * cp)), -1.0, 1.0);\n" \
+	"    f = 0.0465 + 0.9535 * pow(1.0 - cd * sqrt(1.0 - h * h), 5.0);\n" \
+	"    s += lrg_hair_lobe(0.5 * b, sl + sv + tilt) * exp(-3.65 * cp - 3.98) * (1.0 - f) * (1.0 - f) * back\n" \
+	"         * pow(c, vec3(0.5 * sqrt(max(1.0 - h * h * a * a, 0.0)) / cd));\n" \
+	"    f = 0.0465 + 0.9535 * pow(1.0 - 0.5 * cd, 5.0);\n" \
+	"    s += lrg_hair_lobe(2.0 * b, sl + sv - 4.0 * tilt) * exp(17.0 * cp - 16.78) * (1.0 - f) * (1.0 - f) * f\n" \
+	"         * pow(c, vec3(0.8 / cd));\n" \
+	"    vec3 n = normalize(v - t * sv + vec3(1e-5));\n" \
+	"    float soft = mix(clamp((dot(n, l) + 1.0) * 0.25, 0.0, 1.0), 1.0 - abs(sl), 0.33);\n" \
+	"    float luma = max(dot(c, vec3(0.3, 0.59, 0.11)), 1e-3);\n" \
+	"    s += sqrt(c) * pow(c / luma, vec3(1.0 - sh)) * (soft * 0.3183 * 0.55);\n" \
+	"    return s * 3.14159;\n" \
+	"}\n" \
 	"vec3 lrg_layers_direct(vec3 ng, vec3 n, vec3 v, vec3 l, vec3 albedo, float metal, float rough,\n" \
 	"                       vec3 rad, float sh, float thick) {\n" \
+	"    if ((lrgLayers & 32) != 0) {\n" \
+	"        float in_front = smoothstep(-0.55, 0.25, dot(n, l));\n" \
+	"        return mix(albedo * max(dot(n, l), 0.0), lrg_hair(v, l, albedo, rough, sh) * in_front, lrgSubsurface.w) * rad * sh;\n" \
+	"    }\n" \
 	"    vec3 h = normalize(l + v);\n" \
 	"    float vh = max(dot(v, h), 0.0);\n" \
 	"    float fc = pow(1.0 - vh, 5.0);\n" \

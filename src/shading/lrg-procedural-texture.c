@@ -242,7 +242,7 @@ static const NodeDef node_defs[] = {
 	  { { "out", 0, V3 } }, { { "octaves", PARAM_NUMBER, "3" }, SEED } },
 	{ "gradient", LRG_PT_GRADIENT,
 	  { { "position", V3, "@position" }, { "from", V3, "0" }, { "to", V3, "0 1 0" } },
-	  { { "out", 0, F }, { "raw", 1, F } }, { { "kind", PARAM_CHOICE, "linear|spherical" } } },
+	  { { "out", 0, F }, { "raw", 1, F } }, { { "kind", PARAM_CHOICE, "linear|spherical|cylindrical|angular" } } },
 	{ "checker", LRG_PT_CHECKER, { { "uv", V2, "@uv" }, { "scale", F, "8" } }, { { "out", 0, F } }, NO_PARAM },
 	{ "stripes", LRG_PT_STRIPES,
 	  { { "in", F, "@uv" }, { "scale", F, "10" }, { "width", F, "0.5" }, { "phase", F, "0" } },

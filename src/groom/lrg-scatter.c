@@ -137,6 +137,34 @@ check_layer (const LrgMeshData  *mesh,
 
 /* Throws @n_tries points on the surface and keeps them as often as the weight
  * there says. */
+gfloat
+_lrg_groom_shapes_weight (const GroomPlacement *p,
+                          GroomV3               point)
+{
+	gfloat weight = 1.0f;
+	guint  k;
+
+	for (k = 0; p->exclude != NULL && k < p->exclude->len; k++)
+	{
+		LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (p->exclude, k);
+
+		weight *= 1.0f - CLAMP (_lrg_groom_shape_amount (shape, point) * shape->strength, 0.0f, 1.0f);
+	}
+	if (p->within != NULL && p->within->len > 0)
+	{
+		gfloat most = 0.0f;
+
+		for (k = 0; k < p->within->len; k++)
+		{
+			LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (p->within, k);
+
+			most = MAX (most, CLAMP (_lrg_groom_shape_amount (shape, point) * shape->strength, 0.0f, 1.0f));
+		}
+		weight *= most;
+	}
+	return weight;
+}
+
 static void
 fill_pool (GArray               *pool,
            LrgMeshSurface       *surface,
@@ -147,7 +175,6 @@ fill_pool (GArray               *pool,
 {
 	const LrgMeshData *mesh = lrg_mesh_surface_get_mesh (surface);
 	guint              n_triangles = lrg_mesh_data_get_n_triangles (mesh);
-	guint              n_shapes = p->exclude != NULL ? p->exclude->len : 0;
 	gdouble            total = sum[n_triangles - 1];
 	guint              i;
 
@@ -161,7 +188,6 @@ fill_pool (GArray               *pool,
 		GroomSite site;
 		guint     lo = 0;
 		guint     hi = n_triangles - 1;
-		guint     k;
 
 		while (lo < hi)
 		{
@@ -183,13 +209,7 @@ fill_pool (GArray               *pool,
 		if (site.weight <= 0.0f)
 			continue;
 		lrg_mesh_surface_get_point (surface, lo, r1, r2, &site.point);
-		for (k = 0; k < n_shapes; k++)
-		{
-			LrgGroomShape *shape = (LrgGroomShape *) g_ptr_array_index (p->exclude, k);
-
-			site.weight *= 1.0f - CLAMP (_lrg_groom_shape_amount (shape, gv_load (site.point.position)) *
-			                             shape->strength, 0.0f, 1.0f);
-		}
+		site.weight *= _lrg_groom_shapes_weight (p, gv_load (site.point.position));
 		if (groom_rnd (key, 4) * bound[lo] >= site.weight)
 			continue;
 		site.key = key;

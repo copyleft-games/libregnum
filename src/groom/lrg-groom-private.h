@@ -484,6 +484,7 @@ struct _LrgGroomLayer
 	GListStore *rows;      /* LrgFeatherRow */
 	GListStore *guides;    /* LrgGroomGuide */
 	GListStore *exclude;   /* LrgGroomShape */
+	GListStore *within;    /* LrgGroomShape */
 	GListStore *trims;     /* LrgGroomShape */
 	GListStore *attract;   /* LrgGroomShape */
 
@@ -537,9 +538,14 @@ typedef struct
 	const gchar     *layers[2];   /* 1-component weights, NULL for none */
 	const gchar     *submesh;
 	GPtrArray       *exclude;     /* LrgGroomShape, from _lrg_groom_snapshot() */
+	GPtrArray       *within;      /* the same: only there, when not empty; nullable */
 	GroomWeightFunc  weight;
 	gpointer         weight_data;
 } GroomPlacement;
+
+/* How much of the density the shapes of @p leave at a point, 0 .. 1. */
+gfloat _lrg_groom_shapes_weight (const GroomPlacement *p,
+                                 GroomV3               point);
 
 /* Blue noise: the first n sites of the answer are evenly spread for every
  * n.  @out_density gets the sites per unit of area at weight 1 that came of

@@ -595,6 +595,10 @@ PUBLIC_HEADERS := \
 	src/scene/lrg-mesh-painter.h \
 	src/scene/lrg-mesh-baker.h \
 	src/scene/lrg-auto-rig.h \
+	src/animation/lrg-rig.h \
+	src/animation/lrg-motion.h \
+	src/person/lrg-person.h \
+	src/person/lrg-person-component.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1077,6 +1081,7 @@ SOURCES := \
 	src/graphics/lrg-grass-field.c \
 	src/graphics/lrg-tree-mesh.c \
 	src/graphics/lrg-horizon-ring.c \
+	src/graphics/lrg-gpu-skin.c \
 	src/graphics/lrg-skinned-mesh.c \
 	src/graphics/lrg-billboard-batch.c \
 	src/graphics/lrg-beam.c \
@@ -1615,6 +1620,10 @@ SOURCES := \
 	src/scene/lrg-mesh-painter.c \
 	src/scene/lrg-mesh-baker.c \
 	src/scene/lrg-auto-rig.c \
+	src/animation/lrg-rig.c \
+	src/animation/lrg-motion.c \
+	src/person/lrg-person.c \
+	src/person/lrg-person-component.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -3499,6 +3508,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/modelling/*.h)) \
 	src/lighting/lrg-path-tracer.h src/lighting/lrg-path-tracer-water.h \
 	src/scene/lrg-gltf-writer.h src/scene/lrg-obj-writer.h src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h src/scene/lrg-auto-rig.h \
+	src/animation/lrg-rig.h src/animation/lrg-motion.h $(filter-out %-private.h,$(wildcard src/person/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \

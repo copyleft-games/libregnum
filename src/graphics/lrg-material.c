@@ -137,6 +137,7 @@ typedef enum
 	P_SUBSURFACE,
 	P_SUBSURFACE_COLOR,
 	P_SUBSURFACE_RADIUS,
+	P_HAIR,
 	N_PARAMS
 } ParamId;
 
@@ -199,6 +200,7 @@ static const ParamInfo param_info[N_PARAMS] = {
 	{ "subsurface",           KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
 	{ "subsurface_color",     KIND_COLOR3, { 1.0f, 0.45f, 0.3f }, 0.0f, 1.0f, FALSE },
 	{ "subsurface_radius",    KIND_FLOAT,  { LRG_MATERIAL_DEFAULT_SUBSURFACE_RADIUS }, 0.0f, 1000.0f, FALSE },
+	{ "hair",                 KIND_FLOAT,  { 0.0f }, 0.0f, 1.0f, FALSE },
 };
 
 /* The `textures:` keys, in LrgMaterialSlot order. */
@@ -353,6 +355,7 @@ enum
 	PROP_SUBSURFACE_COLOR_G,
 	PROP_SUBSURFACE_COLOR_B,
 	PROP_SUBSURFACE_RADIUS,
+	PROP_HAIR,
 	N_PROPS
 };
 
@@ -402,6 +405,7 @@ static const struct { gint prop; gint count; } param_props[N_PARAMS] = {
 	{ PROP_SUBSURFACE, 1 },
 	{ PROP_SUBSURFACE_COLOR_R, 3 },
 	{ PROP_SUBSURFACE_RADIUS, 1 },
+	{ PROP_HAIR, 1 },
 };
 
 /* ==========================================================================
@@ -949,6 +953,9 @@ lrg_material_get_property (GObject    *object,
 	case PROP_SUBSURFACE_COLOR_B:
 		g_value_set_float (value, param_values (self, P_SUBSURFACE_COLOR)[prop_id - PROP_SUBSURFACE_COLOR_R]);
 		break;
+	case PROP_HAIR:
+		g_value_set_float (value, lrg_material_get_hair (self));
+		break;
 	case PROP_SUBSURFACE_RADIUS:
 		g_value_set_float (value, lrg_material_get_subsurface_radius (self));
 		break;
@@ -1068,6 +1075,9 @@ lrg_material_set_property (GObject      *object,
 	case PROP_SUBSURFACE_COLOR_G:
 	case PROP_SUBSURFACE_COLOR_B:
 		set_color3_component (self, P_SUBSURFACE_COLOR, prop_id - PROP_SUBSURFACE_COLOR_R, g_value_get_float (value));
+		break;
+	case PROP_HAIR:
+		lrg_material_set_hair (self, g_value_get_float (value));
 		break;
 	case PROP_SUBSURFACE_RADIUS:
 		lrg_material_set_subsurface_radius (self, g_value_get_float (value));
@@ -1496,6 +1506,16 @@ lrg_material_class_init (LrgMaterialClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_SUBSURFACE_COLOR_B] = float_prop ("subsurface-color-b", "Subsurface color blue", 0.0f, 1.0f, 0.3f);
+
+	/**
+	 * LrgMaterial:hair:
+	 *
+	 * How much of the light comes back as it does from hair, see
+	 * lrg_material_set_hair().
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_HAIR] = float_prop ("hair", "Hair", 0.0f, 1.0f, 0.0f);
 
 	/**
 	 * LrgMaterial:subsurface-radius:
@@ -2015,6 +2035,7 @@ FLOAT_ACCESSORS (anisotropy, P_ANISOTROPY)
 FLOAT_ACCESSORS (anisotropy_rotation, P_ANISOTROPY_ROTATION)
 FLOAT_ACCESSORS (subsurface, P_SUBSURFACE)
 FLOAT_ACCESSORS (subsurface_radius, P_SUBSURFACE_RADIUS)
+FLOAT_ACCESSORS (hair, P_HAIR)
 
 #define COLOR3_ACCESSORS(lower, ID) \
 	void \
@@ -2734,6 +2755,12 @@ upload_layers (LrgMaterial *self)
 		layers |= LRG_MATERIAL_LAYER_ANISOTROPY;
 	if (under[3] > 0.0f)
 		layers |= LRG_MATERIAL_LAYER_SUBSURFACE;
+	if (lrg_material_get_hair (self) > 0.0f)
+	{
+		/* strands have no body: the value takes the place of its */
+		under[3] = lrg_material_get_hair (self);
+		layers = (layers & ~LRG_MATERIAL_LAYER_SUBSURFACE) | LRG_MATERIAL_LAYER_HAIR;
+	}
 	if (fabsf (ior - LRG_MATERIAL_DEFAULT_IOR) > 1e-4f)
 		layers |= LRG_MATERIAL_LAYER_IOR;
 	rlSetUniform (self->locs[LOC_LAYERS], &layers, RL_SHADER_UNIFORM_INT, 1);

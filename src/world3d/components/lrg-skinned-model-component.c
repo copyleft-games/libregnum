@@ -16,6 +16,7 @@
 #include <rlgl.h>
 
 #include "lrg-skinned-model-component.h"
+#include "../../graphics/lrg-gpu-skin-private.h"
 #include "../lrg-entity3d.h"
 #include "../../core/lrg-asset-manager.h"
 
@@ -51,6 +52,12 @@ struct _LrgSkinnedModelComponent
 	guint              palette_serial;
 	guint              skinned_serial;  /* palette the model was last skinned with */
 	GrlModel          *skinned_model;   /* the model that serial belongs to */
+
+	/* 0.34: posed on the graphics card */
+	gboolean           gpu_skinning;
+	LrgGpuSkin        *gpu_skin;        /* nullable */
+	GrlModel          *gpu_model;       /* the model it belongs to, or that cannot (a reference) */
+	LrgBoundingBox3D   rest_bounds;     /* of that model at rest */
 };
 
 G_DEFINE_FINAL_TYPE (LrgSkinnedModelComponent, lrg_skinned_model_component, LRG_TYPE_COMPONENT)
@@ -76,6 +83,7 @@ enum
 	PROP_MATERIAL,
 	PROP_SKELETON,
 	PROP_SKINNED_MESH,
+	PROP_GPU_SKINNING,
 	N_PROPS
 };
 
@@ -164,15 +172,38 @@ lrg_skinned_model_component_update (LrgComponent *component,
 	lrg_model_animator_advance (self->animator, &self->state, (gdouble) delta);
 }
 
+static void
+drop_gpu_skin (LrgSkinnedModelComponent *self)
+{
+	g_clear_pointer (&self->gpu_skin, _lrg_gpu_skin_free);
+	g_clear_object (&self->gpu_model);
+}
+
 static gboolean
 lrg_skinned_model_component_get_bounds (LrgComponent     *component,
                                         LrgBoundingBox3D *out_local)
 {
-	GrlModel       *model = lrg_skinned_model_component_get_model (LRG_SKINNED_MODEL_COMPONENT (component));
-	GrlBoundingBox *box;
+	LrgSkinnedModelComponent *self = LRG_SKINNED_MODEL_COMPONENT (component);
+	GrlModel                 *model = lrg_skinned_model_component_get_model (self);
+	GrlBoundingBox           *box;
 
 	if (model == NULL)
 		return FALSE;
+	if (self->gpu_skin != NULL && self->gpu_model == model && self->palette->len > 0)
+	{
+		/* nobody read the pose back: the box at rest, and room for limbs */
+		const LrgBoundingBox3D *rest = &self->rest_bounds;
+		const gfloat            room = 0.2f * MAX (rest->max.x - rest->min.x,
+		                                           MAX (rest->max.y - rest->min.y, rest->max.z - rest->min.z));
+
+		out_local->min.x = rest->min.x - room;
+		out_local->min.y = rest->min.y - room;
+		out_local->min.z = rest->min.z - room;
+		out_local->max.x = rest->max.x + room;
+		out_local->max.y = rest->max.y + room;
+		out_local->max.z = rest->max.z + room;
+		return TRUE;
+	}
 	box = grl_model_get_bounding_box (model);
 	if (box == NULL)
 		return FALSE;
@@ -324,6 +355,30 @@ skin_model_with_palette (LrgSkinnedModelComponent *self,
 		return FALSE;
 	if (self->skinned_model == grl && self->skinned_serial == self->palette_serial)
 		return FALSE;
+	if (self->gpu_skinning && n_bones <= LRG_GPU_SKIN_MAX_BONES)
+	{
+		if (self->gpu_model != grl)
+		{
+			GrlBoundingBox *box = grl_model_get_bounding_box (grl);
+
+			drop_gpu_skin (self);
+			self->gpu_model = g_object_ref (grl);
+			if (box != NULL)
+			{
+				self->rest_bounds.min = box->min;
+				self->rest_bounds.max = box->max;
+				self->gpu_skin = _lrg_gpu_skin_new (model);
+				grl_bounding_box_free (box);
+			}
+		}
+		if (self->gpu_skin != NULL)
+		{
+			_lrg_gpu_skin_run (self->gpu_skin, pal, n_bones);
+			self->skinned_model = grl;
+			self->skinned_serial = self->palette_serial;
+			return TRUE;
+		}
+	}
 
 	for (mi = 0; mi < model->meshCount; mi++)
 	{
@@ -483,6 +538,7 @@ lrg_skinned_model_component_dispose (GObject *object)
 {
 	LrgSkinnedModelComponent *self = LRG_SKINNED_MODEL_COMPONENT (object);
 
+	drop_gpu_skin (self);
 	g_clear_object (&self->animator);
 	g_clear_object (&self->skeleton);
 	g_clear_object (&self->skinned_mesh);
@@ -561,6 +617,7 @@ lrg_skinned_model_component_get_property (GObject    *object,
 	case PROP_MATERIAL:        g_value_set_object (value, self->material); break;
 	case PROP_SKELETON:        g_value_set_object (value, self->skeleton); break;
 	case PROP_SKINNED_MESH:    g_value_set_object (value, self->skinned_mesh); break;
+	case PROP_GPU_SKINNING:    g_value_set_boolean (value, self->gpu_skinning); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -627,6 +684,13 @@ lrg_skinned_model_component_set_property (GObject      *object,
 		break;
 	case PROP_SKINNED_MESH:
 		lrg_skinned_model_component_set_skinned_mesh (self, g_value_get_object (value));
+		break;
+	case PROP_GPU_SKINNING:
+		if (set_bool (self, &self->gpu_skinning, g_value_get_boolean (value), prop_id))
+		{
+			drop_gpu_skin (self);
+			self->skinned_model = NULL;
+		}
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -785,6 +849,20 @@ lrg_skinned_model_component_class_init (LrgSkinnedModelComponentClass *klass)
 	 */
 	properties[PROP_SKINNED_MESH] =
 		g_param_spec_object ("skinned-mesh", NULL, "Skinned mesh", LRG_TYPE_SKINNED_MESH, rw);
+
+	/**
+	 * LrgSkinnedModelComponent:gpu-skinning:
+	 *
+	 * Bends a model that is posed by a palette (an #LrgAnimatorComponent3D)
+	 * on the graphics card, once a frame, into the buffers every pass draws
+	 * from.  Needs transform feedback and at most 256 bones; otherwise, and
+	 * by default, the processor does it.  The model must not be shared with
+	 * other components.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_GPU_SKINNING] =
+		g_param_spec_boolean ("gpu-skinning", NULL, "Pose on the graphics card", FALSE, rw);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
