@@ -66,6 +66,9 @@ PUBLIC_HEADERS := \
 	src/imageedit/lrg-image-layer.h \
 	src/imageedit/lrg-image-document.h \
 	src/pixelart/lrg-palette.h \
+	src/pixelart/lrg-pixel-selection.h \
+	src/pixelart/lrg-pixel-scale.h \
+	src/pixelart/lrg-pixel-painter.h \
 	src/graphics/lrg-vector-image.h \
 	src/graphics/lrg-gltf-info.h \
 	src/graphics/lrg-dds-image.h \
@@ -994,6 +997,9 @@ SOURCES := \
 	src/pixelart/lrg-palette.c \
 	src/pixelart/lrg-palette-io.c \
 	src/pixelart/lrg-palette-image.c \
+	src/pixelart/lrg-pixel-selection.c \
+	src/pixelart/lrg-pixel-scale.c \
+	src/pixelart/lrg-pixel-painter.c \
 	src/graphics/lrg-vector-image.c \
 	src/graphics/lrg-gltf-info.c \
 	src/graphics/lrg-dds-image.c \

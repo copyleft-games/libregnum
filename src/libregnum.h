@@ -178,6 +178,9 @@
 
 /* Pixel art module */
 #include "pixelart/lrg-palette.h"
+#include "pixelart/lrg-pixel-selection.h"
+#include "pixelart/lrg-pixel-scale.h"
+#include "pixelart/lrg-pixel-painter.h"
 
 /* ECS module */
 #include "ecs/lrg-component.h"
