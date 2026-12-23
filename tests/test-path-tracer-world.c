@@ -21,6 +21,7 @@
 #include <glib/gstdio.h>
 #include <libregnum.h>
 #include <raylib.h>
+#include "lrg-test-glb.h"
 
 static gboolean gpu_ready = FALSE;
 
@@ -193,6 +194,26 @@ is_left_out (LrgPathTracer *pt,
 	return FALSE;
 }
 
+static void
+save_pair (LrgPathTracer *pt,
+           GrlImage      *other,
+           const gchar   *name)
+{
+	const gchar         *dir = g_getenv ("LRG_TEST_PATH_TRACER_SHOT");
+	g_autoptr(GrlImage)  image = NULL;
+	g_autofree gchar    *a = NULL;
+	g_autofree gchar    *b = NULL;
+
+	if (dir == NULL)
+		return;
+	a = g_strdup_printf ("%s/%s-traced.png", dir, name);
+	b = g_strdup_printf ("%s/%s-real-time.png", dir, name);
+	image = lrg_path_tracer_to_image (pt, LRG_TONEMAP_OPERATOR_NONE, 0.0f);
+	g_assert_true (grl_image_export (image, a));
+	if (other != NULL)
+		g_assert_true (grl_image_export (other, b));
+}
+
 static gfloat
 lin (gfloat c)
 {
@@ -331,6 +352,61 @@ test_foliage (void)
 	pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, 22, 38, px);
 	g_assert_cmpfloat (px[1], >, 0.1f);
 	g_assert_cmpfloat (px[1], >, 2.0f * px[0]);
+}
+
+/* Plants of a texture: the picture stands on its foot and its clear half is
+ * clear. */
+static void
+test_foliage_cards (void)
+{
+	g_autofree gchar          *dir = g_dir_make_tmp ("lrg-pt-world-XXXXXX", NULL);
+	g_autofree gchar          *file = g_build_filename (dir, "fern.png", NULL);
+	g_autoptr(LrgWorld3D)      world = lrg_world3d_new ();
+	g_autoptr(LrgPathTracer)   pt = new_tracer (32, 32, 4);
+	g_autoptr(LrgFoliage)      set = lrg_foliage_new ();
+	g_autoptr(LrgFoliageLayer) ferns = lrg_foliage_layer_new ("ferns", LRG_FOLIAGE_KIND_BILLBOARD);
+	LrgFoliageComponent       *fc = lrg_foliage_component_new ();
+	LrgFoliageInstance         in;
+	guint8                     px8[4 * 4 * 4];
+	gfloat                     px[4];
+	guint                      i;
+
+	/* clear above, green below */
+	for (i = 0; i < 16; i++)
+	{
+		px8[i * 4] = px8[i * 4 + 2] = 0;
+		px8[i * 4 + 1] = 255;
+		px8[i * 4 + 3] = i < 8 ? 0 : 255;
+	}
+	{
+		g_autoptr(GrlImage) image = grl_image_new_from_pixels (4, 4, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, px8);
+
+		g_assert_true (grl_image_export (image, file));
+	}
+	lrg_foliage_set_grid (set, 16, 16, 1.0f);
+	lrg_foliage_layer_set_texture (ferns, file);
+	lrg_foliage_layer_set_size (ferns, 2.0f, 4.0f);
+	lrg_foliage_add_layer (set, ferns);
+	memset (&in, 0, sizeof in);
+	in.up[1] = 1.0f;
+	in.scale = 1.0f;
+	in.position[0] = in.position[2] = 8.0f;
+	g_assert_true (lrg_foliage_add_instance (set, 0, &in));
+	lrg_foliage_component_set_foliage_set (fc, set);
+	add (world, fc, 0.0f, 0.0f, 0.0f);
+	look (pt, 8.0f, 2.0f, 30.0f, 8.0f, 2.0f, 0.0f, 8.0f);
+	g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, 1);
+	assert_complete (pt);
+	render (pt);
+	/* 0.6 units to the side of the stem: below there, above clear */
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 18, 21, px);
+	assert_near (px[0], 22.0, 0.3);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, 18, 21, px);
+	g_assert_cmpfloat (px[1], >, px[0] * 5.0f);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 18, 10, px);
+	assert_near (px[0], 0.0, 1e-6);
+	g_remove (file);
+	g_rmdir (dir);
 }
 
 /* ==========================================================================
@@ -603,6 +679,83 @@ test_mesh_particles (void)
 	assert_near (px[0], 9.0, 0.5);
 }
 
+/* Smoke that darkens, and a trail behind a moving spark. */
+static void
+test_dark_and_trailing (void)
+{
+	g_autoptr(LrgWorld3D)       world = lrg_world3d_new ();
+	g_autoptr(LrgPathTracer)    pt = new_tracer (33, 33, 4);
+	g_autoptr(LrgParticleAsset) smoke = new_effect ("multiply", "billboard");
+	gfloat                      px[4];
+
+	add (world, lrg_particle_component_new_with_asset (smoke), 0.0f, 0.0f, 0.0f);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	look (pt, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f, 0.0f, 4.0f);
+	lrg_path_tracer_set_sky_color (pt, 0.25f, 0.25f, 0.25f);
+	g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, 1);
+	assert_complete (pt);
+	render (pt);
+	/* five layers, each leaving about lin (0.5) of what is behind */
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_RAW, 16, 16, px);
+	g_assert_cmpfloat (px[0], <, 0.25f * 0.02f);
+	g_assert_cmpfloat (px[0], >=, 0.0f);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_RAW, 1, 1, px);
+	assert_near (px[0], 0.25, 1e-3);
+
+	{
+		g_autoptr(LrgWorld3D)       other = lrg_world3d_new ();
+		g_autoptr(LrgParticleAsset) trail = NULL;
+		g_autoptr(GError)           error = NULL;
+		guint                       lit = 0;
+		guint                       above = 0;
+		guint                       i;
+
+		trail = lrg_particle_asset_new_from_data (
+			"name: trail\n"
+			"emitters:\n"
+			"- name: trail\n"
+			"  renderer:\n"
+			"    kind: ribbon\n"
+			"    width: 0.4\n"
+			"    blend: additive\n"
+			"  modules:\n"
+			"  - type: burst\n"
+			"    count: 1\n"
+			"  - type: shape\n"
+			"    shape: point\n"
+			"  - type: velocity\n"
+			"    direction:\n"
+			"    - 1\n"
+			"    - 0\n"
+			"    - 0\n"
+			"    speed: 2\n"
+			"  - type: lifetime\n"
+			"    lifetime: 10\n"
+			"  - type: color\n"
+			"    color: '#00ff00'\n", -1, "trail", &error);
+		g_assert_no_error (error);
+		add (other, lrg_particle_component_new_with_asset (trail), 0.0f, 0.0f, 0.0f);
+		for (i = 0; i < 45; i++)
+			lrg_world3d_step (other, 1.0f / 60.0f);
+		lrg_path_tracer_clear (pt);
+		lrg_path_tracer_set_sky_color (pt, 0.0f, 0.0f, 0.0f);
+		g_assert_cmpuint (lrg_path_tracer_add_world (pt, other), ==, 1);
+		assert_complete (pt);
+		render (pt);
+		save_pair (pt, NULL, "trail");
+		for (i = 17; i < 33; i++)
+		{
+			pixel (pt, LRG_PATH_TRACER_OUTPUT_RAW, i, 16, px);
+			g_assert_cmpfloat (px[0], <, 0.01f);
+			lit += px[1] > 0.1f ? 1u : 0u;
+			pixel (pt, LRG_PATH_TRACER_OUTPUT_RAW, i, 8, px);
+			above += px[1] > 0.01f ? 1u : 0u;
+		}
+		g_assert_cmpuint (lit, >, 5);
+		g_assert_cmpuint (above, ==, 0);
+	}
+}
+
 /* ==========================================================================
  * Things that break, voxels, tile maps, components of the game
  * ========================================================================== */
@@ -710,6 +863,110 @@ test_voxels (void)
 	pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 16, 16, px);
 	assert_near (px[0], 20.0 - 3.0 * (gdouble)lrg_voxel_world_get_voxel_size (voxels), 1e-3);
 	pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 2, 2, px);
+	assert_near (px[0], 0.0, 1e-6);
+}
+
+/* A wall of a LrgDestructibleMesh that lost some chunks: the hole is a hole
+ * and what still stands is there. */
+static void
+test_rubble (void)
+{
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgPathTracer)      pt = new_tracer (64, 64, 4);
+	g_autoptr(LrgDamageEvent)     ev = NULL;
+	LrgDestructibleMeshComponent *dc = lrg_destructible_mesh_component_new ();
+	LrgMeshRendererComponent     *cube = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	LrgDestructibleMesh          *mesh;
+	LrgEntity3D                  *e;
+	const gdouble                 at[3] = { 0.0, 2.0, 0.2 };
+	gfloat                        px[4];
+	guint                         whole;
+	guint                         i;
+
+	lrg_world3d_ensure_physics (world);
+	lrg_mesh_renderer_component_set_size (cube, 4.0f, 4.0f, 0.4f);
+	lrg_mesh_renderer_component_set_color (cube, 1.0f, 0.0f, 0.0f, 1.0f);
+	g_object_set (dc, "material", "brick", "chunk-count", 24u, NULL);
+	e = add (world, cube, 0.0f, 2.0f, 0.0f);
+	lrg_entity3d_add_component (e, LRG_COMPONENT (dc));
+	g_object_unref (dc);
+	for (i = 0; i < 4; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	mesh = lrg_destructible_mesh_component_get_destructible (dc);
+	g_assert_nonnull (mesh);
+	look (pt, 0.0f, 2.0f, 10.0f, 0.0f, 2.0f, 0.0f, 5.0f);
+	lrg_path_tracer_set_sky_color (pt, 0.6f, 0.7f, 0.9f);
+	whole = lrg_path_tracer_add_world (pt, world);
+	g_assert_cmpuint (whole, ==, lrg_destructible_mesh_get_chunk_count (mesh));
+	assert_complete (pt);
+	render (pt);
+	/* no gaps between the chunks, in the colour of the cube */
+	for (i = 10; i < 54; i++)
+	{
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, i, 32, px);
+		assert_near (px[0], 9.8, 0.05);
+	}
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, 20, 20, px);
+	g_assert_cmpfloat (px[0], >, 0.8f);
+	g_assert_cmpfloat (px[1], <, 0.1f);
+
+	ev = lrg_damage_event_new_explosion (at, 0.8, 5.0e6);
+	lrg_destruction_world_apply_damage (lrg_world3d_get_destruction (world), ev, NULL);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpuint (lrg_destructible_mesh_count_chunks (mesh, LRG_DESTRUCTION_CHUNK_GONE), >, 0);
+	lrg_path_tracer_clear (pt);
+	lrg_path_tracer_add_world (pt, world);
+	assert_complete (pt);
+	render (pt);
+	save_pair (pt, NULL, "rubble");
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 32, 32, px);
+	g_assert_true (!(px[0] > 0.0f) || fabsf (px[0] - 9.8f) > 0.05f);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 10, 10, px);
+	assert_near (px[0], 9.8, 0.1);
+}
+
+/* A model of 3 x 3 x 3 voxels in one colour. */
+static void
+test_voxel_model (void)
+{
+	g_autoptr(LrgWorld3D)      world = lrg_world3d_new ();
+	g_autoptr(LrgPathTracer)   pt = new_tracer (32, 32, 4);
+	g_autoptr(LrgVoxelModel)   model = lrg_voxel_model_new ();
+	g_autoptr(LrgVoxelVolume)  vol = lrg_voxel_volume_new (3, 3, 3);
+	g_autoptr(LrgVoxelPalette) pal = lrg_voxel_palette_new ();
+	LrgVoxelModelComponent    *vc = lrg_voxel_model_component_new ();
+	gfloat                     px[4];
+	gint                       i;
+
+	lrg_voxel_palette_set_color (pal, 1, 0, 0, 255, 255);
+	for (i = 0; i < 27; i++)
+		lrg_voxel_volume_set (vol, i % 3, i / 3 % 3, i / 9, 1);
+	lrg_voxel_model_set_palette (model, pal);
+	lrg_voxel_model_set_voxel_size (model, 1.0f);
+	lrg_voxel_model_add_part (model, "crate", vol, 0, 0, 0);
+	lrg_voxel_model_component_set_model (vc, model);
+	add (world, vc, 0.0f, 0.0f, 0.0f);
+	look (pt, 0.0f, 1.5f, 20.0f, 0.0f, 1.5f, 0.0f, 12.0f);
+	g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, 1);
+	assert_complete (pt);
+	render (pt);
+	{
+		LrgBoundingBox3D box;
+		gfloat           cx;
+		gfloat           cy;
+
+		g_assert_true (lrg_component_get_bounds (LRG_COMPONENT (vc), &box));
+		cx = 0.5f * (box.min.x + box.max.x);
+		cy = 0.5f * (box.min.y + box.max.y);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, (guint)((cx / 12.0f + 0.5f) * 32.0f),
+		       (guint)((0.5f - (cy - 1.5f) / 12.0f) * 32.0f), px);
+		assert_near (px[0], 20.0f - box.max.z, 0.05);
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, (guint)((cx / 12.0f + 0.5f) * 32.0f),
+		       (guint)((0.5f - (cy - 1.5f) / 12.0f) * 32.0f), px);
+		g_assert_cmpfloat (px[2], >, 0.5f);
+		g_assert_cmpfloat (px[0], <, 0.05f);
+	}
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 1, 1, px);
 	assert_near (px[0], 0.0, 1e-6);
 }
 
@@ -886,6 +1143,76 @@ test_decals (void)
 	g_assert_cmpfloat (px[1], >, 0.9f);
 	g_assert_cmpfloat (px[2], <, 0.1f);
 	g_remove (file);
+	g_rmdir (dir);
+}
+
+/* One colour over all of a picture. */
+static void
+write_plain_png (const gchar *path,
+                 guint8       r,
+                 guint8       g,
+                 guint8       b)
+{
+	guint8              px[4 * 4 * 4];
+	guint               i;
+	g_autoptr(GrlImage) image = NULL;
+
+	for (i = 0; i < 16; i++)
+	{
+		px[i * 4] = r;
+		px[i * 4 + 1] = g;
+		px[i * 4 + 2] = b;
+		px[i * 4 + 3] = 255;
+	}
+	image = grl_image_new_from_pixels (4, 4, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, px);
+	g_assert_true (grl_image_export (image, path));
+}
+
+/* A decal that only bends the light and one that turns the ground into a
+ * mirror, from their maps. */
+static void
+test_decal_maps (void)
+{
+	g_autofree gchar        *dir = g_dir_make_tmp ("lrg-pt-world-XXXXXX", NULL);
+	g_autofree gchar        *bent = g_build_filename (dir, "normal.png", NULL);
+	g_autofree gchar        *orm = g_build_filename (dir, "orm.png", NULL);
+	g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+	g_autoptr(LrgPathTracer) pt = new_tracer (32, 32, 16);
+	LrgDecalComponent       *lean = lrg_decal_component_new ();
+	LrgDecalComponent       *metal = lrg_decal_component_new ();
+	gfloat                   px[4];
+
+	/* leaning 45 degrees to +x; roughness 0, metal 1 */
+	write_plain_png (bent, 218, 128, 218);
+	write_plain_png (orm, 255, 0, 255);
+	add_ground (world, 1.0f);
+	lrg_decal_component_set_size (lean, 2.0f, 1.0f, 2.0f);
+	lrg_decal_component_set_normal_path (lean, "normal.png");
+	lrg_decal_set_channels (lrg_decal_component_get_decal (lean), LRG_DECAL_CHANNEL_NORMAL);
+	add (world, lean, -2.0f, 0.0f, 0.0f);
+	lrg_decal_component_set_size (metal, 2.0f, 1.0f, 2.0f);
+	lrg_decal_component_set_orm_path (metal, "orm.png");
+	lrg_decal_set_channels (lrg_decal_component_get_decal (metal), LRG_DECAL_CHANNEL_ROUGHNESS
+	                                                               | LRG_DECAL_CHANNEL_METALLIC);
+	add (world, metal, 2.0f, 0.0f, 0.0f);
+	/* light from above alone, which a mirror seen from above shows */
+	lrg_path_tracer_set_base_dir (pt, dir);
+	lrg_path_tracer_set_sky_color (pt, 0.5f, 0.5f, 0.5f);
+	look (pt, 0.0f, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 8.0f);
+	lrg_path_tracer_add_world (pt, world);
+	assert_complete (pt);
+	render (pt);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_NORMAL, 8, 16, px);
+	assert_near (px[0], sqrt (0.5), 0.02);
+	assert_near (px[1], sqrt (0.5), 0.02);
+	assert_near (px[2], 0.0, 0.02);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_NORMAL, 16, 16, px);
+	assert_near (px[1], 1.0, 0.01);
+	/* a mirror shows the sky itself, without noise */
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_RAW, 24, 16, px);
+	assert_near (px[0], 0.5, 0.01);
+	g_remove (bent);
+	g_remove (orm);
 	g_rmdir (dir);
 }
 
@@ -1637,26 +1964,6 @@ mean_image (GrlImage *image,
 				          / (gdouble)((x1 - x0) * (y1 - y0));
 }
 
-static void
-save_pair (LrgPathTracer *pt,
-           GrlImage      *other,
-           const gchar   *name)
-{
-	const gchar         *dir = g_getenv ("LRG_TEST_PATH_TRACER_SHOT");
-	g_autoptr(GrlImage)  image = NULL;
-	g_autofree gchar    *a = NULL;
-	g_autofree gchar    *b = NULL;
-
-	if (dir == NULL)
-		return;
-	a = g_strdup_printf ("%s/%s-traced.png", dir, name);
-	b = g_strdup_printf ("%s/%s-real-time.png", dir, name);
-	image = lrg_path_tracer_to_image (pt, LRG_TONEMAP_OPERATOR_NONE, 0.0f);
-	g_assert_true (grl_image_export (image, a));
-	if (other != NULL)
-		g_assert_true (grl_image_export (other, b));
-}
-
 static LrgCamera3D *
 new_camera (gfloat ex,
             gfloat ey,
@@ -1773,6 +2080,101 @@ test_models (void)
 	lrg_path_tracer_clear (pt);
 	lrg_path_tracer_add_world (pt, world);
 	g_assert_cmpuint (lrg_path_tracer_get_n_triangles (pt), ==, 2u + 12u);
+}
+
+/* A character of a file in the middle of its walk, and a map with the
+ * picture of its tiles. */
+static void
+test_clip_and_tiles (void)
+{
+	static const gchar *const clips[1] = { "rise" };
+	g_autofree gchar         *dir = NULL;
+	g_autofree gchar         *body = NULL;
+	g_autofree gchar         *tiles = NULL;
+	g_autoptr(LrgWorld3D)     world = NULL;
+	g_autoptr(LrgPathTracer)  pt = NULL;
+	g_autoptr(LrgNodeTilemap) grid = NULL;
+	g_autoptr(LrgAssetManager) assets = NULL;
+	LrgSkinnedModelComponent *sc;
+	LrgTilemapComponent      *tc;
+	gfloat                    px[4];
+	gdouble                   low;
+	guint                     i;
+
+	if (no_window ())
+		return;
+	dir = g_dir_make_tmp ("lrg-pt-world-XXXXXX", NULL);
+	body = g_build_filename (dir, "body.glb", NULL);
+	tiles = g_build_filename (dir, "tiles.png", NULL);
+	test_glb_write_skinned_triangle (body, clips, 1);
+	{
+		/* two tiles of 4 x 4: red, blue */
+		guint8              raw[8 * 4 * 4];
+		g_autoptr(GrlImage) image = NULL;
+
+		for (i = 0; i < 32; i++)
+		{
+			raw[i * 4] = i % 8 < 4 ? 255 : 0;
+			raw[i * 4 + 1] = 0;
+			raw[i * 4 + 2] = i % 8 < 4 ? 0 : 255;
+			raw[i * 4 + 3] = 255;
+		}
+		image = grl_image_new_from_pixels (8, 4, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, raw);
+		g_assert_true (grl_image_export (image, tiles));
+	}
+	world = lrg_world3d_new ();
+	sc = lrg_skinned_model_component_new ();
+	assets = lrg_asset_manager_new ();
+	lrg_asset_manager_add_search_path (assets, dir);
+	lrg_skinned_model_component_set_asset_manager (sc, assets);
+	lrg_skinned_model_component_set_model_path (sc, "body.glb");
+	lrg_skinned_model_component_play (sc, "rise", FALSE);
+	add (world, sc, 0.0f, 0.0f, 0.0f);
+	grid = lrg_node_tilemap_new (2, 1);
+	lrg_node_tilemap_set_tile_size (grid, 4, 4);
+	lrg_node_tilemap_set_tile (grid, 0, 0, 0, 1);
+	lrg_node_tilemap_set_tile (grid, 0, 1, 0, 2);
+	tc = lrg_tilemap_component_new_from_node_tilemap (grid, 1.0f);
+	g_object_set (tc, "tileset-path", "tiles.png", "asset-manager", assets, NULL);
+	add (world, tc, 0.0f, 4.0f, 0.0f);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	pt = new_tracer (64, 64, 4);
+	look (pt, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f, 0.0f, 8.0f);
+	for (i = 0; i < 2; i++)
+	{
+		guint y;
+		guint n = 0;
+
+		lrg_path_tracer_clear (pt);
+		g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, 2);
+		assert_complete (pt);
+		render (pt);
+		/* the foot of the triangle, at x = 0.2 */
+		for (y = 63; y > 16; y--)
+		{
+			pixel (pt, LRG_PATH_TRACER_OUTPUT_DEPTH, 33, y, px);
+			if (px[0] > 0.0f)
+				break;
+			n++;
+		}
+		low = -4.0 + (gdouble)n / 8.0;
+		g_test_message ("the foot stands at %.2f", low);
+		/* the clip lifts it by 1 in half a second */
+		assert_near (low, i == 0 ? 0.0 : 1.0, 0.2);
+		while (i == 0 && n < 100000u && lrg_world3d_get_time (world) < 0.8)
+			lrg_world3d_step (world, 1.0f / 60.0f);
+	}
+	/* cells 0 .. 1 and 1 .. 2 right of the entity, below it: pixels 32 .. 48
+	 * and rows 0 .. 8 */
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, 36, 4, px);
+	g_assert_cmpfloat (px[0], >, 0.9f);
+	g_assert_cmpfloat (px[2], <, 0.1f);
+	pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, 44, 4, px);
+	g_assert_cmpfloat (px[2], >, 0.9f);
+	g_assert_cmpfloat (px[0], <, 0.1f);
+	g_remove (body);
+	g_remove (tiles);
+	g_rmdir (dir);
 }
 
 /* The brightness of plain ground under a sun and an even sky: the light of
@@ -2098,18 +2500,23 @@ main (int   argc,
 
 	g_test_add_func ("/path-tracer-world/terrain", test_terrain);
 	g_test_add_func ("/path-tracer-world/foliage", test_foliage);
+	g_test_add_func ("/path-tracer-world/foliage-cards", test_foliage_cards);
 	g_test_add_func ("/path-tracer-world/character", test_character);
 	g_test_add_func ("/path-tracer-world/cloth", test_cloth);
 	g_test_add_func ("/path-tracer-world/billboard", test_billboard);
 	g_test_add_func ("/path-tracer-world/particles", test_particles);
 	g_test_add_func ("/path-tracer-world/mesh-particles", test_mesh_particles);
+	g_test_add_func ("/path-tracer-world/dark-and-trailing", test_dark_and_trailing);
 	g_test_add_func ("/path-tracer-world/pieces", test_pieces);
+	g_test_add_func ("/path-tracer-world/rubble", test_rubble);
 	g_test_add_func ("/path-tracer-world/bent", test_bent);
 	g_test_add_func ("/path-tracer-world/voxels", test_voxels);
+	g_test_add_func ("/path-tracer-world/voxel-model", test_voxel_model);
 	g_test_add_func ("/path-tracer-world/tilemap", test_tilemap);
 	g_test_add_func ("/path-tracer-world/own-component", test_own_component);
 	g_test_add_func ("/path-tracer-world/hidden", test_hidden);
 	g_test_add_func ("/path-tracer-world/decals", test_decals);
+	g_test_add_func ("/path-tracer-world/decal-maps", test_decal_maps);
 	g_test_add_func ("/path-tracer-world/fog", test_fog);
 	g_test_add_func ("/path-tracer-world/volumetric", test_volumetric);
 	g_test_add_func ("/path-tracer-world/waters", test_waters);
@@ -2125,6 +2532,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer-world/bright-sun", test_bright_sun);
 	g_test_add_func ("/path-tracer-world/gpu/brightness", test_brightness);
 	g_test_add_func ("/path-tracer-world/gpu/models", test_models);
+	g_test_add_func ("/path-tracer-world/gpu/clip-and-tiles", test_clip_and_tiles);
 	g_test_add_func ("/path-tracer-world/gpu/valley", test_valley);
 
 	result = g_test_run ();

@@ -158,6 +158,24 @@ tint_last (PtReader     *r,
 		                                    to_linear (display[2]));
 }
 
+/* Some components load their files when they are first drawn.  One that has
+ * not been, in a world that was just made, does it now; without a window
+ * nothing can be loaded. */
+static void
+settle (PtReader     *r,
+        LrgComponent *component)
+{
+	LrgComponentClass *klass = LRG_COMPONENT_GET_CLASS (component);
+	LrgRenderList     *list;
+
+	if (!IsWindowReady () || klass->collect_render == NULL)
+		return;
+	list = lrg_render_list_new ();
+	lrg_render_list_set_view (list, r->eye, LRG_RENDER_LAYERS_MASK_ALL, NULL);
+	klass->collect_render (component, list);
+	lrg_render_list_unref (list);
+}
+
 static GPtrArray *
 components (PtReader *r,
             GType     type)
@@ -1018,6 +1036,8 @@ add_character (PtReader     *r,
 	file = _lrg_pt_find_file (r->tracer, manager, path);
 	g_clear_object (&manager);
 
+	if (lrg_skinned_model_component_get_model (sc) == NULL && lrg_skinned_model_component_get_skinned_mesh (sc) == NULL)
+		settle (r, component);
 	if (!character_shape (sc, &shape))
 	{
 		shape_clear (&shape);
@@ -1108,6 +1128,11 @@ add_lod (PtReader     *r,
 	guint             level = 0;
 	guint             i;
 
+	if (group == NULL)
+	{
+		settle (r, component);
+		group = lrg_lod_component_get_group (lc);
+	}
 	matrix_of (component, world);
 	lrg_lod_component_get_color (lc, color);
 	if (group != NULL && lrg_lod_group_get_n_levels (group) > 0)
@@ -1500,6 +1525,11 @@ add_tilemap (PtReader     *r,
 	guint                  y;
 	guint                  i;
 
+	if (tiles == NULL)
+	{
+		settle (r, component);
+		tiles = lrg_tilemap_component_get_tileset (tc);
+	}
 	matrix_of (component, world);
 	lrg_tilemap_component_get_grid_size (tc, &w, &h);
 	texture = tiles != NULL ? lrg_tileset_get_texture (tiles) : NULL;
