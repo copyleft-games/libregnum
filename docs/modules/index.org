@@ -406,6 +406,7 @@ Engagement systems for player retention:
 - *AI Module* - Behavior trees and decision making
 - *Pathfinding Module* - A* navigation and path smoothing
 - *[[file:procgen/index.org][Procedural Generation Module]]* - Seeded, platform-identical BSP dungeons, cellular-automaton caves, wave function collapse, drunkard's walk and noise maps; connectivity, start/exit and spawn placement; tilemap (autotile), nav grid and ECS conversion; YAML recipes
+- *[[file:generate/index.org][Asset Generation Module]]* - Sprites, tiles, textures, concept images and 3D models from a prompt or a picture: prompt templates, background removal and seamless edges, validation, provenance records; image models through ai-glib, self-hosted services described in YAML, an offline mock
 - *[[file:physics/index.org][Physics Module]]* - 2D/3D rigid body simulation and static XZ wall collision ([[file:physics/wall-set.org][LrgWallSet]]), triangle mesh collision ([[file:physics/collision-mesh.org][LrgCollisionMesh]]), closed solids ([[file:physics/solid-geometry.org][LrgSolidGeometry]]), a capsule character controller ([[file:physics/character-controller.org][LrgCharacterController]]) and bounded 3D sphere and caller-axis sphyl dynamics ([[file:physics/dynamics.org][LrgDynamicsWorld]])
 - *[[file:i18n/index.org][I18N Module]]* - Localization, translations and [[file:i18n/po.org][gettext PO]]
 - *Networking Module* - Client/server multiplayer

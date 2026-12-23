@@ -1,0 +1,147 @@
+#+title: Generation Services over HTTP
+#+description: Describe a self-hosted image or image-to-3D service in YAML for LrgHttpAssetGenerator: requests, variables, polling, results, limits and keys
+#+authors: Ben Doty
+#+categories: libregnum modules generate
+#+created: 2026-12-22T22:30:00-05:00
+
+* LrgHttpAssetGenerator
+:PROPERTIES:
+:CUSTOM_ID: lrghttpassetgenerator
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Asset Generation]]* > HTTP services
+#+end_quote
+
+Generation servers differ in their addresses and JSON, hardly in anything else: something is sent, perhaps a job is asked about until it is done, a file comes back. =LrgHttpAssetGenerator= does that from a description in YAML. libregnum has no description built in and knows no service.
+
+#+begin_src c
+static LrgAssetGenerator *
+open_service (const gchar *path, GError **error)
+{
+	LrgHttpAssetGenerator *service = lrg_http_asset_generator_new_from_file (path, error);
+
+	if (service != NULL)
+		g_print ("requests go to %s\n", lrg_http_asset_generator_get_endpoint (service));
+	return service != NULL ? LRG_ASSET_GENERATOR (service) : NULL;
+}
+#+end_src
+
+=lrg_http_asset_generator_new_from_data()= takes the text itself. A description with an unknown key, a misspelt variable or a missing part is refused with =LRG_ASSET_GENERATION_ERROR_CONFIG= when it is loaded. =lrg_http_asset_generator_is_built_in()= is false in a =SOUP=0= build: descriptions load, generations fail with =LRG_ASSET_GENERATION_ERROR_UNSUPPORTED=.
+
+** A server that answers at once
+:PROPERTIES:
+:CUSTOM_ID: answers-at-once
+:END:
+For example an image server with the Stable Diffusion web UI's API on this machine:
+
+#+begin_src yaml
+name: sd-webui
+kinds: [sprite, tile, texture, concept]
+endpoint: http://127.0.0.1:7860
+licence: "look up the licence of the checkpoint you use"
+limits: {timeout: 600}
+submit:
+  path: /sdapi/v1/txt2img
+  body:
+    prompt: ${prompt}
+    negative_prompt: ${negative_prompt}
+    seed: ${seed}
+    width: ${source_width}
+    height: ${source_height}
+    steps: ${param.steps}
+result:
+  base64: images.0
+#+end_src
+
+** A server with jobs
+:PROPERTIES:
+:CUSTOM_ID: jobs
+:END:
+An image-to-3D service, with everything a description can have:
+
+#+begin_src yaml
+name: my-image-to-3d
+kinds: [model]                       # what it makes
+endpoint: https://gpu.example.org/api
+model: v2                            # ${model}, unless the request has one
+licence: "own server, model under MIT"
+auth:
+  env: MY_3D_KEY                     # or  file: ~/.config/my-3d-key
+  header: Authorization              # the default
+  prefix: "Bearer "                  # the default for Authorization
+headers: {X-Client: my-game}
+download-hosts: [files.example.org]  # results may also be here
+limits:
+  timeout: 60                        # seconds without any traffic
+  deadline: 900                      # seconds for the whole job
+  poll-interval: 2                   # seconds
+  max-bytes: 67108864
+  max-dimension: 8192
+  max-vertices: 2000000
+  max-triangles: 2000000
+  max-images: 64
+error: error.message                 # where an answer says what went wrong
+submit:
+  method: POST                       # or PUT
+  path: /jobs
+  body:
+    image: ${reference.0.data_uri}
+    prompt: ${user_prompt}
+    seed: ${seed}
+    quality: ${param.quality}
+  id: job.id                         # where the answer has the job's id
+poll:
+  path: /jobs/${id}
+  status: job.state
+  done: [succeeded]
+  failed: [failed, cancelled]
+  progress: job.percent
+  progress-scale: 100                # the value that means finished
+cancel:
+  method: DELETE                     # or POST
+  path: /jobs/${id}
+result:
+  url: job.files.0.url
+  model: job.model                   # recorded instead of ${model}
+  seed: job.seed
+#+end_src
+
+- *Places in an answer* are member names and array positions joined with dots: =job.files.0.url=. =${id}= may be a part, for servers that list jobs by id.
+- *=result=* has exactly one of =body: true= (the answer to =submit= is the file), =base64= (the file is in the JSON, with or without =data:...;base64,=), =url= (the JSON has its address) and =path= (it is at an address of the endpoint, like =/jobs/${id}/result=).
+- *=done=* and *=failed=* default to the usual words; upper and lower case do not matter. An answer without a state counts as not done yet.
+- A poll that fails with a network error, 429 or 5xx is repeated, five times in a row at most. =submit= is never repeated: it may cost money.
+- =cancel= is sent when the generation is cancelled or passes its deadline.
+
+*** Variables
+:PROPERTIES:
+:CUSTOM_ID: variables
+:END:
+| Variable                                                  | Value                                                                 |
+|-----------------------------------------------------------+-----------------------------------------------------------------------|
+| =${prompt}=                                               | The prompt after the template                                         |
+| =${user_prompt}=, =${negative_prompt}=, =${style}=        | As they are in the request                                            |
+| =${model}=, =${kind}=                                     | The model; =sprite=, =model=, ...                                     |
+| =${seed}=                                                 | The seed; when the request has none, one is chosen and recorded       |
+| =${source_width}=, =${source_height}=                     | The size to generate in                                               |
+| =${width}=, =${height}=                                   | The size of the finished image, nothing when it is not set            |
+| =${reference.N.base64}=, =.data_uri=, =.mime=, =.role=, =.name= | Reference image N, from 0                                       |
+| =${references.base64}=, =${references.data_uri}=          | All of them, as an array                                              |
+| =${param.NAME}=                                           | =lrg_asset_request_set_parameter()=; numbers and true/false are sent as such |
+| =${id}=                                                   | The job's id: in =poll=, =cancel= and =result=                        |
+
+A text in =body= that is one variable and nothing else becomes a value of its type, and is left out when the variable has no value. Inside a longer text a variable without a value is empty. In a =path= values are escaped and must exist. =$$= is a dollar sign.
+
+** Safety
+:PROPERTIES:
+:CUSTOM_ID: safety
+:END:
+- *Where requests go.* Only http and https, only to =endpoint=. Redirects are followed for downloads and polls when they stay on the same scheme, host and port; any other redirect ends the generation. A result elsewhere is fetched only from a host in =download-hosts=, without the key and without =headers=.
+- *Keys.* A key comes from an environment variable or a file that holds nothing else (relative to the description), and is read again for every generation. A key written into the description is refused, as is a header that looks like one under =headers=. It is sent in one header to the endpoint, never logged, and cut out of every message the server sends before it can reach an error or a record. Sending one over plain http to another machine works but logs a warning.
+- *Sizes and times.* Answers are read up to =max-bytes= (JSON: 4 MiB more than the file it may hold), and the whole job ends at =deadline= even when the server keeps sending a byte now and then.
+- *Contents.* The file goes through [[file:index.org::#validation][validation]] whatever type the server claims. Ids are escaped before they become part of an address; names from the server are never used for files.
+
+** Not supported
+:PROPERTIES:
+:CUSTOM_ID: not-supported
+:END:
+Multipart uploads and request bodies other than JSON, WebSockets and server-sent events, more than one result per request, and certificates outside the system's trust store.
