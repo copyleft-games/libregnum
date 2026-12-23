@@ -55,6 +55,7 @@ struct _LrgGroomComponent
 	GPtrArray      *models[N_DETAILS];
 	GPtrArray      *materials[N_DETAILS];
 	LrgBoundingBox3D bounds[N_DETAILS];
+	gfloat          reach[N_DETAILS]; /* how far wind may move a vertex */
 	GPtrArray      *own_materials;    /* LrgMaterial or NULL per layer */
 
 	LrgShaderAsset *shader;
@@ -137,6 +138,7 @@ ensure_models (LrgGroomComponent *self,
 	self->models[detail] = g_ptr_array_new_with_free_func (unref_or_null);
 	self->materials[detail] = g_ptr_array_new_with_free_func (unref_or_null);
 	memset (&self->bounds[detail], 0, sizeof self->bounds[detail]);
+	self->reach[detail] = 0.0f;
 	for (i = 0; i < n; i++)
 	{
 		g_autoptr(LrgMeshData) mesh = lrg_groom_coat_layer_to_mesh (self->coat, i, (LrgGroomDetail) detail);
@@ -145,6 +147,9 @@ ensure_models (LrgGroomComponent *self,
 		LrgMaterial           *material = NULL;
 		gfloat                 lo[3];
 		gfloat                 hi[3];
+		const gfloat          *sway;
+		guint                  n_sway;
+		guint                  k;
 
 		if (lrg_mesh_data_get_n_triangles (mesh) > 0)
 		{
@@ -166,6 +171,10 @@ ensure_models (LrgGroomComponent *self,
 			b->max.y = any ? MAX (b->max.y, hi[1]) : hi[1];
 			b->max.z = any ? MAX (b->max.z, hi[2]) : hi[2];
 			any = TRUE;
+			n_sway = lrg_mesh_data_get_n_vertices (mesh);
+			sway = lrg_mesh_data_get_uv2 (mesh, NULL);
+			for (k = 0; sway != NULL && k < n_sway; k++)
+				self->reach[detail] = MAX (self->reach[detail], sway[(gsize) k * 2]);
 		}
 	}
 	return TRUE;
@@ -312,7 +321,8 @@ lrg_groom_component_collect_render (LrgComponent  *component,
 	if (self->layer >= 0)
 		base.layer = (guint) self->layer;
 	local = self->bounds[detail];
-	pad = swaying ? 0.15f * MAX (MAX (local.max.x - local.min.x, local.max.y - local.min.y), local.max.z - local.min.z) : 0.0f;
+	/* the formula never moves a vertex further than this, in any wind */
+	pad = swaying ? self->reach[detail] : 0.0f;
 	local.min.x -= pad;
 	local.min.y -= pad;
 	local.min.z -= pad;
