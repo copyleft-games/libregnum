@@ -302,6 +302,46 @@ test_scatter_density (void)
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING);
 }
 
+/* a count is exact, and as even, where shapes leave little room */
+static void
+test_scatter_count (void)
+{
+	const gfloat              middle[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              rooms[3] = { 0.1f, 0.02f, 0.0f };   /* free part of the ground */
+	g_autoptr(LrgMeshData)    ground = new_ground (20);
+	g_autoptr(LrgMeshSurface) surface = lrg_mesh_surface_new (ground, NULL, NULL);
+	guint                     r;
+
+	for (r = 0; r < G_N_ELEMENTS (rooms); r++)
+	{
+		const gfloat              size[3] = { 2.0f - 2.0f * rooms[r] + (r == 2 ? 1.0f : 0.0f), 1.0f, 3.0f };
+		g_autoptr(LrgScatter)     scatter = lrg_scatter_new ();
+		g_autoptr(LrgGroomShape)  hole = lrg_groom_shape_new_box (middle, size);
+		g_autoptr(LrgInstanceSet) set = NULL;
+		const gfloat             *m;
+		gfloat                    packed = sqrtf (4.0f * rooms[r] / 1000.0f) * 1.07f;
+		gfloat                    least = G_MAXFLOAT;
+		guint                     i;
+		guint                     j;
+
+		g_object_set (scatter, "count", 1000, NULL);
+		lrg_scatter_add_exclusion (scatter, hole);
+		set = lrg_scatter_generate (scatter, surface, NULL);
+		if (r == 2)
+		{
+			g_assert_cmpuint (lrg_instance_set_get_count (set), ==, 0);
+			continue;
+		}
+		g_assert_cmpuint (lrg_instance_set_get_count (set), ==, 1000);
+		m = lrg_instance_set_get_matrices (set, NULL);
+		for (i = 0; i < 1000; i++)
+			for (j = 0; j < i; j++)
+				least = MIN (least, distance3 (m + i * 16 + 12, m + j * 16 + 12));
+		g_test_message ("%.2f free: nearest %.4f of %.4f", rooms[r], least, packed);
+		g_assert_cmpfloat (least, >, 0.55f * packed);
+	}
+}
+
 static void
 toward_x (const gfloat *position,
           const gfloat *normal,
@@ -822,6 +862,89 @@ test_threads (void)
 	}
 }
 
+/* the number of places the tips gather in */
+static guint
+count_locks (LrgGroomCoat *coat)
+{
+	guint n = lrg_groom_coat_get_n_strands (coat, 0);
+	guint locks = 0;
+	guint i;
+	guint j;
+
+	for (i = 0; i < n; i++)
+	{
+		gsize         f = 0;
+		const gfloat *p = lrg_groom_coat_get_strand (coat, 0, i, &f);
+
+		for (j = 0; j < i; j++)
+			if (distance3 (p + f - 3, lrg_groom_coat_get_strand (coat, 0, j, NULL) + f - 3) < 0.01f)
+				break;
+		locks += j == i;
+	}
+	return locks;
+}
+
+/* locks keep their distance on a small region too, by count as by density */
+static void
+test_hair_region_locks (void)
+{
+	g_autoptr(LrgMeshData)   ground = new_ground (20);
+	g_autoptr(LrgGroomLayer) layer = plain_hair ();
+	g_autoptr(LrgGroomCoat)  by_count = NULL;
+	g_autoptr(LrgGroomCoat)  by_density = NULL;
+	guint                    a;
+	guint                    b;
+	guint                    i;
+
+	lrg_mesh_data_add_layer (ground, "strip", 1, 0.0f);
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (ground); i++)
+		lrg_mesh_data_edit_layer (ground, "strip")[i] = lrg_mesh_data_get_positions (ground, NULL)[i * 3] > 0.75f;
+	g_object_set (layer, "mask-layer", "strip", "clump", 1.0f, "clump-size", 0.3f, "children", 0, "count", 1000, NULL);
+	by_count = grow_layer (layer, ground);
+	g_assert_cmpuint (lrg_groom_coat_get_n_strands (by_count, 0), ==, 1000);
+	g_object_set (layer, "count", 0, "density", 2000.0f, NULL);
+	by_density = grow_layer (layer, ground);
+	a = count_locks (by_count);
+	b = count_locks (by_density);
+	g_test_message ("%u locks by count, %u by density", a, b);
+	g_assert_cmpuint (a, <=, b + 2);
+	g_assert_cmpuint (b, <=, a + 2);
+}
+
+static void
+note_thread (const gfloat *position,
+             const gfloat *normal,
+             gfloat       *direction,
+             gpointer      user_data)
+{
+	if (g_thread_self () != user_data)
+		g_error ("called on another thread");
+	direction[0] = 1.0f;
+	direction[1] = direction[2] = 0.0f;
+}
+
+/* a comb function stays on the thread that grows, for scripts */
+static void
+test_field_func (void)
+{
+	g_autoptr(LrgMeshData)   ground = new_ground (8);
+	g_autoptr(LrgGroomLayer) layer = plain_hair ();
+	g_autoptr(LrgGroomLayer) feathers = lrg_groom_layer_new ("f", LRG_GROOM_KIND_FEATHERS);
+	g_autoptr(LrgGroomCoat)  coat = NULL;
+	g_autoptr(LrgGroomCoat)  plumage = NULL;
+	gsize                    n = 0;
+	const gfloat            *p;
+
+	g_object_set (layer, "count", 5000, "comb", 1.0f, NULL);
+	lrg_groom_layer_set_field_func (layer, note_thread, g_thread_self (), NULL);
+	coat = grow_layer (layer, ground);
+	p = lrg_groom_coat_get_strand (coat, 0, 0, &n);
+	g_assert_cmpfloat (p[n - 3] - p[0], >, 0.5f);
+	lrg_groom_layer_set_field_func (feathers, note_thread, g_thread_self (), NULL);
+	plumage = grow_layer (feathers, ground);
+	g_assert_cmpuint (lrg_groom_coat_get_n_strands (plumage, 0), >, 100);
+}
+
 static void
 test_hair_guides (void)
 {
@@ -1105,6 +1228,56 @@ test_regions (void)
 	g_assert_false (lrg_groom_remove_layer (groom, 2));
 	g_assert_cmpuint (lrg_groom_get_n_layers (groom), ==, 2);
 	g_assert_true (lrg_groom_get_layer (groom, 1) == b);
+}
+
+/* max-count holds for every way of growing, and what cannot fit in memory
+ * is an error, not an abort */
+static void
+test_limits (void)
+{
+	g_autoptr(LrgMeshData)   skin = new_ball (24, 48, NULL);
+	g_autoptr(LrgGroomLayer) feathers = lrg_groom_layer_new ("f", LRG_GROOM_KIND_FEATHERS);
+	g_autoptr(LrgGroom)      groom = NULL;
+	g_autoptr(LrgGroomCoat)  coat = NULL;
+	g_autoptr(GError)        error = NULL;
+	guint                    i;
+
+	g_object_set (feathers, "max-count", 200, NULL);
+	coat = grow_layer (feathers, skin);
+	g_assert_cmpuint (lrg_groom_coat_get_n_strands (coat, 0), ==, 200);
+	g_clear_object (&coat);
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgFeatherRow) row = lrg_feather_row_new (90);
+
+		lrg_groom_layer_add_row (feathers, row);
+	}
+	coat = grow_layer (feathers, skin);
+	g_assert_cmpuint (lrg_groom_coat_get_n_strands (coat, 0), ==, 200);
+	g_clear_object (&coat);
+
+	groom = lrg_groom_new_from_data ("layers:\n- name: big\n  segments: 256\n  count: 100000000\n  max-count: 100000000\n",
+	                                 -1, &error);
+	g_assert_no_error (error);
+	g_assert_null (lrg_groom_grow (groom, skin, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+	g_test_message ("%s", error->message);
+}
+
+/* growing leaves the document as it was */
+static void
+test_grow_keeps_document (void)
+{
+	g_autoptr(LrgMeshData)  skin = new_ball (16, 32, NULL);
+	g_autoptr(LrgGroom)     groom = lrg_groom_new_from_data ("layers:\n- name: a\n  kind: feathers\n  count: 50\n", -1, NULL);
+	g_autoptr(LrgGroomCoat) coat = NULL;
+	g_autofree gchar       *before = lrg_groom_save_to_data (groom, NULL, NULL);
+	g_autofree gchar       *after = NULL;
+
+	coat = grow (groom, skin);
+	g_assert_cmpuint (lrg_groom_coat_get_n_strands (coat, 0), ==, 50);
+	after = lrg_groom_save_to_data (groom, NULL, NULL);
+	g_assert_cmpstr (before, ==, after);
 }
 
 /* nothing to grow on, and nothing to grow */
@@ -1667,6 +1840,76 @@ test_gpu_bird (void)
 	UnloadImage (bare);
 }
 
+/* Two sheets of cards, the upper one first in the list: the background must
+ * not show through its soft edges where the lower one is behind them. */
+static void
+test_gpu_card_edges (void)
+{
+	const gfloat             eye[3] = { 0.0f, 2.2f, 0.01f };
+	const gfloat             at[3] = { 0.0f, 0.0f, 0.0f };
+	g_autoptr(LrgMeshData)   speck = NULL;
+	g_autoptr(LrgGroom)      groom = NULL;
+	g_autoptr(LrgGroomCoat)  coat = NULL;
+	g_autoptr(LrgMeshData)   ground = NULL;
+	Image                    image;
+	const guint8            *px;
+	guint                    seen = 0;
+	guint                    mixed = 0;
+	guint                    k;
+	gint                     x;
+	gint                     y;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("needs the isolated X display (build-aux/xrun.sh)");
+		return;
+	}
+	ground = new_ground (8);
+	groom = lrg_groom_new ("sheets");
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgGroomLayer) layer = lrg_groom_layer_new (k == 0 ? "upper" : "lower", LRG_GROOM_KIND_FEATHERS);
+		g_autoptr(LrgFeather)    feather = lrg_feather_new_preset (LRG_FEATHER_PRESET_TAIL);
+		g_autoptr(LrgFeatherRow) row = lrg_feather_row_new (k == 0 ? 5 : 25);
+		gfloat                   height = k == 0 ? 0.3f : 0.1f;
+
+		/* one colour, so any blue is the background */
+		lrg_feather_set_vector (feather, "base-color", 0.5f, 0.1f, 0.0f);
+		lrg_feather_set_vector (feather, "middle-color", 0.5f, 0.1f, 0.0f);
+		lrg_feather_set_vector (feather, "tip-color", 0.5f, 0.1f, 0.0f);
+		lrg_feather_set_vector (feather, "shaft-color", 0.5f, 0.1f, 0.0f);
+		g_object_set (feather, "splits", 0.0f, "downy", 0.0f, NULL);
+		lrg_groom_layer_set_feather (layer, feather);
+		lrg_feather_row_set_vector (row, "start", -0.6f, height, 0.9f);
+		lrg_feather_row_set_vector (row, "end", 0.6f, height, 0.9f);
+		g_object_set (row, "length-start", 1.8f, "length-end", 1.8f, "snap", FALSE, "jitter", 0.0f, "roll", 0.0f,
+		              "stack", k == 0 ? 0.001f : 0.004f, NULL);
+		lrg_groom_layer_add_row (layer, row);
+		lrg_groom_add_layer (groom, layer);
+	}
+	coat = grow (groom, ground);
+	/* no skin in the picture, only the feathers */
+	speck = lrg_mesh_data_new ();
+	lrg_mesh_data_add_vertex (speck, 50.0f, 0.0f, 0.0f);
+	lrg_mesh_data_add_vertex (speck, 50.0f, 0.0f, 0.1f);
+	lrg_mesh_data_add_vertex (speck, 50.1f, 0.0f, 0.0f);
+	lrg_mesh_data_add_triangle (speck, 0, 1, 2);
+	image = shoot (speck, coat, LRG_GROOM_DETAIL_CARD, NULL, eye, at, "card-edges");
+	px = (const guint8 *) image.data;
+	for (y = GPU_H * 2 / 5; y < GPU_H * 3 / 5; y++)
+		for (x = GPU_W * 2 / 5; x < GPU_W * 3 / 5; x++)
+		{
+			const guint8 *p = px + ((gsize) y * image.width + x) * 4;
+
+			seen += p[0] > 40;
+			mixed += p[2] > 60;
+		}
+	g_test_message ("%u pixels of feathers, %u with background", seen, mixed);
+	g_assert_cmpuint (seen, >, GPU_W * GPU_H / 25 * 9 / 10);
+	g_assert_cmpuint (mixed, <, seen / 200);
+	UnloadImage (image);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1678,6 +1921,7 @@ main (int   argc,
 
 	g_test_add_func ("/groom/scatter/spacing", test_scatter_spacing);
 	g_test_add_func ("/groom/scatter/density", test_scatter_density);
+	g_test_add_func ("/groom/scatter/count", test_scatter_count);
 	g_test_add_func ("/groom/scatter/orientation", test_scatter_orientation);
 	g_test_add_func ("/groom/shapes", test_shapes);
 	g_test_add_func ("/groom/feather/build", test_feather);
@@ -1686,17 +1930,22 @@ main (int   argc,
 	g_test_add_func ("/groom/hair/styling", test_hair_styling);
 	g_test_add_func ("/groom/hair/guides", test_hair_guides);
 	g_test_add_func ("/groom/hair/threads", test_threads);
+	g_test_add_func ("/groom/hair/region-locks", test_hair_region_locks);
+	g_test_add_func ("/groom/field-func", test_field_func);
 	g_test_add_func ("/groom/feather/coat", test_feather_coat);
 	g_test_add_func ("/groom/regions", test_regions);
+	g_test_add_func ("/groom/limits", test_limits);
 	g_test_add_func ("/groom/empty", test_empty);
 	g_test_add_func ("/groom/pose", test_pose);
 	g_test_add_func ("/groom/wind", test_wind);
 	g_test_add_func ("/groom/component", test_component);
 	g_test_add_func ("/groom/document/round-trip", test_document);
 	g_test_add_func ("/groom/document/errors", test_document_errors);
+	g_test_add_func ("/groom/document/grow", test_grow_keeps_document);
 	g_test_add_func ("/groom/gpu/fur", test_gpu_fur);
 	g_test_add_func ("/groom/gpu/hair", test_gpu_hair);
 	g_test_add_func ("/groom/gpu/bird", test_gpu_bird);
+	g_test_add_func ("/groom/gpu/card-edges", test_gpu_card_edges);
 
 	result = g_test_run ();
 	if (gpu_ready)
