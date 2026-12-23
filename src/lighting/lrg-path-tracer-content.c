@@ -2547,6 +2547,9 @@ add_item (PtReader            *r,
 	guint                   id = LRG_PATH_TRACER_INVALID_ID;
 	guint                   made;
 
+	/* the thing itself casts the shadows here */
+	if (item->flags & LRG_RENDER_ITEM_FLAG_SHADOW_ONLY)
+		return 0;
 	switch (item->kind)
 	{
 	case LRG_RENDER_ITEM_PRIMITIVE:

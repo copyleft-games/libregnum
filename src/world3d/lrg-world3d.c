@@ -84,6 +84,7 @@ lrg_render_item_flags_get_type (void)
 		{ LRG_RENDER_ITEM_FLAG_UNLIT, "LRG_RENDER_ITEM_FLAG_UNLIT", "unlit" },
 		{ LRG_RENDER_ITEM_FLAG_NO_CULL, "LRG_RENDER_ITEM_FLAG_NO_CULL", "no-cull" },
 		{ LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH, "LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH", "draws-depth" },
+		{ LRG_RENDER_ITEM_FLAG_SHADOW_ONLY, "LRG_RENDER_ITEM_FLAG_SHADOW_ONLY", "shadow-only" },
 		{ 0, NULL, NULL }
 	};
 
@@ -475,7 +476,7 @@ lrg_render_list_add (LrgRenderList       *self,
 
 	/* A shadow caster outside the view goes only to SHADOW_CASTER. */
 	main_category = lrg_render_item_get_category (item);
-	if (item_in_view (self, item))
+	if ((item->flags & LRG_RENDER_ITEM_FLAG_SHADOW_ONLY) == 0 && item_in_view (self, item))
 		g_array_append_val (self->categories[main_category], index);
 	if (item->flags & LRG_RENDER_ITEM_FLAG_CAST_SHADOW)
 	{

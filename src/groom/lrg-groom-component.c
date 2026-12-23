@@ -49,6 +49,7 @@ struct _LrgGroomComponent
 	gfloat          gusts;
 	gfloat          motion;
 	gboolean        cast_shadows;
+	LrgGroomDetail  shadow_detail;
 	gint            layer;
 
 	gfloat          wind[3];
@@ -63,6 +64,7 @@ struct _LrgGroomComponent
 	GPtrArray      *materials[N_DETAILS];
 	LrgBoundingBox3D bounds[N_DETAILS];
 	gfloat          reach[N_DETAILS]; /* how far wind may move a vertex */
+	guint           triangles[N_DETAILS];
 	GPtrArray      *own_materials;    /* LrgMaterial or NULL per layer */
 
 	LrgShaderAsset *shader;
@@ -81,6 +83,7 @@ enum
 	PROP_GUSTS,
 	PROP_MOTION_RESPONSE,
 	PROP_CAST_SHADOWS,
+	PROP_SHADOW_DETAIL,
 	PROP_LAYER,
 	PROP_GROOM,
 	PROP_TINT_SKIN,
@@ -148,6 +151,7 @@ ensure_models (LrgGroomComponent *self,
 	self->materials[detail] = g_ptr_array_new_with_free_func (unref_or_null);
 	memset (&self->bounds[detail], 0, sizeof self->bounds[detail]);
 	self->reach[detail] = 0.0f;
+	self->triangles[detail] = 0;
 	for (i = 0; i < n; i++)
 	{
 		g_autoptr(LrgMeshData) mesh = lrg_groom_coat_layer_to_mesh (self->coat, i, (LrgGroomDetail) detail);
@@ -160,6 +164,7 @@ ensure_models (LrgGroomComponent *self,
 		guint                  n_sway;
 		guint                  k;
 
+		self->triangles[detail] += lrg_mesh_data_get_n_triangles (mesh);
 		if (lrg_mesh_data_get_n_triangles (mesh) > 0)
 		{
 			model = lrg_mesh_data_to_model (mesh, &error);
@@ -365,32 +370,21 @@ _lrg_groom_component_get_layer_material (LrgGroomComponent *self,
 	return self->coat != NULL ? lrg_groom_coat_create_material (self->coat, layer, detail) : NULL;
 }
 
+/* The items of one detail: what is seen, what casts the shadows, or both. */
 static void
-lrg_groom_component_collect_render (LrgComponent  *component,
-                                    LrgRenderList *list)
+collect_detail (LrgGroomComponent   *self,
+                LrgRenderList       *list,
+                const LrgRenderItem *entity_item,
+                guint                detail,
+                guint                shadow_flags)
 {
-	LrgGroomComponent *self = LRG_GROOM_COMPONENT (component);
-	LrgEntity3D       *entity = lrg_component_get_entity (component);
-	LrgRenderItem      base;
-	LrgBoundingBox3D   local;
-	gfloat             eye[3];
-	gfloat             pad;
-	guint              detail;
-	guint              i;
-	gboolean           swaying = is_swaying (self);
-
-	if (entity == NULL || self->coat == NULL)
-		return;
-	lrg_render_list_get_eye (list, eye);
-	lrg_render_item_init_for_entity (&base, entity, component);
-	detail = (guint) lrg_groom_component_select_detail (self, gv_len (gv_sub (gv_load (eye), gv_load (base.world_matrix + 12))));
-	if (!ensure_models (self, detail))
-		return;
-	if (self->layer >= 0)
-		base.layer = (guint) self->layer;
-	local = self->bounds[detail];
+	LrgRenderItem    base = *entity_item;
+	LrgBoundingBox3D local = self->bounds[detail];
+	gboolean         swaying = is_swaying (self);
 	/* the formula never moves a vertex further than this, in any wind */
-	pad = swaying ? self->reach[detail] : 0.0f;
+	gfloat           pad = swaying ? self->reach[detail] : 0.0f;
+	guint            i;
+
 	local.min.x -= pad;
 	local.min.y -= pad;
 	local.min.z -= pad;
@@ -403,15 +397,13 @@ lrg_groom_component_collect_render (LrgComponent  *component,
 	{
 		LrgRenderItem item = base;
 		LrgMaterial  *material = i < self->own_materials->len ? (LrgMaterial *) g_ptr_array_index (self->own_materials, i) : NULL;
-		guint         flags = LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED | LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW;
+		guint         flags = LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED | LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW | shadow_flags;
 		gboolean      custom = swaying;
 
 		if (g_ptr_array_index (self->models[detail], i) == NULL)
 			continue;
 		if (material == NULL)
 			material = (LrgMaterial *) g_ptr_array_index (self->materials[detail], i);
-		if (self->cast_shadows)
-			flags |= LRG_RENDER_ITEM_FLAG_CAST_SHADOW;
 		if (material != NULL && lrg_material_get_blend_mode (material) == LRG_MATERIAL_BLEND_CUTOUT)
 		{
 			flags |= LRG_RENDER_ITEM_FLAG_CUTOUT;
@@ -438,6 +430,41 @@ lrg_groom_component_collect_render (LrgComponent  *component,
 		}
 		if (lrg_render_list_accepts (list, &item))
 			lrg_render_list_add (list, &item);
+	}
+}
+
+static void
+lrg_groom_component_collect_render (LrgComponent  *component,
+                                    LrgRenderList *list)
+{
+	LrgGroomComponent *self = LRG_GROOM_COMPONENT (component);
+	LrgEntity3D       *entity = lrg_component_get_entity (component);
+	LrgRenderItem      base;
+	gfloat             eye[3];
+	guint              detail;
+	guint              shadow;
+
+	if (entity == NULL || self->coat == NULL)
+		return;
+	lrg_render_list_get_eye (list, eye);
+	lrg_render_item_init_for_entity (&base, entity, component);
+	detail = (guint) lrg_groom_component_select_detail (self, gv_len (gv_sub (gv_load (eye), gv_load (base.world_matrix + 12))));
+	if (!ensure_models (self, detail))
+		return;
+	if (self->layer >= 0)
+		base.layer = (guint) self->layer;
+	shadow = MAX (detail, (guint) self->shadow_detail);
+	if (!self->cast_shadows)
+		collect_detail (self, list, &base, detail, 0);
+	/* tubes of few sides can be more triangles than cards */
+	else if (shadow == detail || !ensure_models (self, shadow) ||
+	         self->triangles[shadow] >= self->triangles[detail])
+		collect_detail (self, list, &base, detail, LRG_RENDER_ITEM_FLAG_CAST_SHADOW);
+	else
+	{
+		collect_detail (self, list, &base, detail, 0);
+		collect_detail (self, list, &base, shadow,
+		                LRG_RENDER_ITEM_FLAG_CAST_SHADOW | LRG_RENDER_ITEM_FLAG_SHADOW_ONLY);
 	}
 }
 
@@ -569,6 +596,7 @@ lrg_groom_component_get_property (GObject    *object,
 	case PROP_GUSTS:           g_value_set_float (value, self->gusts); break;
 	case PROP_MOTION_RESPONSE: g_value_set_float (value, self->motion); break;
 	case PROP_CAST_SHADOWS:    g_value_set_boolean (value, self->cast_shadows); break;
+	case PROP_SHADOW_DETAIL:   g_value_set_enum (value, self->shadow_detail); break;
 	case PROP_LAYER:           g_value_set_int (value, self->layer); break;
 	case PROP_GROOM:           g_value_set_string (value, self->groom); break;
 	case PROP_TINT_SKIN:       g_value_set_boolean (value, self->tint_skin); break;
@@ -597,6 +625,7 @@ lrg_groom_component_set_property (GObject      *object,
 	case PROP_GUSTS:           self->gusts = g_value_get_float (value); break;
 	case PROP_MOTION_RESPONSE: self->motion = g_value_get_float (value); break;
 	case PROP_CAST_SHADOWS:    self->cast_shadows = g_value_get_boolean (value); break;
+	case PROP_SHADOW_DETAIL:   self->shadow_detail = (LrgGroomDetail) g_value_get_enum (value); break;
 	case PROP_LAYER:           self->layer = g_value_get_int (value); break;
 	case PROP_GROOM:
 		if (!g_set_str (&self->groom, g_value_get_string (value)))
@@ -682,6 +711,18 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	properties[PROP_CAST_SHADOWS] = g_param_spec_boolean ("cast-shadows", NULL, "Cast shadows", TRUE, rw);
 
 	/**
+	 * LrgGroomComponent:shadow-detail:
+	 *
+	 * The detail that casts the shadows, when it is simpler than the one
+	 * that is seen.  Every shadow map draws the coat again, and a strand is
+	 * thinner than a pixel of most of them.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SHADOW_DETAIL] = g_param_spec_enum ("shadow-detail", NULL, "Detail of the shadows",
+	                                                    LRG_TYPE_GROOM_DETAIL, LRG_GROOM_DETAIL_SIMPLE, rw);
+
+	/**
 	 * LrgGroomComponent:layer:
 	 *
 	 * Render layer override 0 .. 31, or -1 for the entity's layer.
@@ -722,6 +763,7 @@ lrg_groom_component_init (LrgGroomComponent *self)
 	self->gusts = 0.5f;
 	self->motion = 0.05f;
 	self->cast_shadows = TRUE;
+	self->shadow_detail = LRG_GROOM_DETAIL_SIMPLE;
 	self->layer = -1;
 	self->own_materials = g_ptr_array_new_with_free_func (unref_or_null);
 }

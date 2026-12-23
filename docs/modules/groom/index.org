@@ -175,6 +175,7 @@ A skin with joints and weights gives every strand those of its root. The mesh is
 | =lrg_groom_component_get_sway()= | wind and motion after the spring |
 | =lrg_groom_component_set_layer_material()= | another material for a layer |
 | =cast-shadows=, =layer= | as in the mesh renderer |
+| =shadow-detail= | the detail that casts the shadows, =simple= by default: every shadow map draws the coat again |
 | =groom= | an =.rgroom= file: the coat is grown on the mesh of the entity when it enters the world |
 | =tint-skin= | colour the mesh like the roots of the coat then |
 

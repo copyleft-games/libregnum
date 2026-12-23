@@ -90,6 +90,8 @@ GType lrg_render_item_kind_get_type (void) G_GNUC_CONST;
  *   also draw its depth alone: its draw function is called a second time
  *   while lrg_world3d_renderer_is_depth_pass() when an effect such as
  *   depth of field reads the depth of the frame (water)
+ * @LRG_RENDER_ITEM_FLAG_SHADOW_ONLY: only a shadow caster, never seen itself:
+ *   the simpler stand-in of something drawn by another item. Since: 0.34
  *
  * Render state flags of a render item.  TRANSPARENT wins over CUTOUT when
  * both are set.
@@ -104,7 +106,8 @@ typedef enum /*< flags >*/
 	LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED   = 1 << 4,
 	LRG_RENDER_ITEM_FLAG_UNLIT          = 1 << 5,
 	LRG_RENDER_ITEM_FLAG_NO_CULL        = 1 << 6,
-	LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH    = 1 << 7
+	LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH    = 1 << 7,
+	LRG_RENDER_ITEM_FLAG_SHADOW_ONLY    = 1 << 8
 } LrgRenderItemFlags;
 
 LRG_AVAILABLE_IN_ALL
