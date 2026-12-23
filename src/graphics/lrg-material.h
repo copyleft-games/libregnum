@@ -193,6 +193,27 @@ G_BEGIN_DECLS
  */
 #define LRG_MATERIAL_DEFAULT_HEIGHT_SCALE (0.05f)
 
+/**
+ * LRG_MATERIAL_DEFAULT_IOR:
+ *
+ * The index of refraction of a material without its own.
+ */
+#define LRG_MATERIAL_DEFAULT_IOR (1.5f)
+
+/**
+ * LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS:
+ *
+ * The clear coat roughness of a material without its own.
+ */
+#define LRG_MATERIAL_DEFAULT_CLEARCOAT_ROUGHNESS (0.03f)
+
+/**
+ * LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS:
+ *
+ * The sheen roughness of a material without its own.
+ */
+#define LRG_MATERIAL_DEFAULT_SHEEN_ROUGHNESS (0.5f)
+
 /* ==========================================================================
  * Enumerations
  * ========================================================================== */
@@ -986,6 +1007,278 @@ gfloat lrg_material_get_height_scale (LrgMaterial *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_material_set_height_scale (LrgMaterial *self,
                                     gfloat       scale);
+
+/* ==========================================================================
+ * Light transport (offline rendering)
+ * ========================================================================== */
+
+/**
+ * lrg_material_get_translucency:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:translucency
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_translucency (LrgMaterial *self);
+
+/**
+ * lrg_material_set_translucency:
+ * @self: an #LrgMaterial
+ * @value: 0 (opaque) .. 1: the fraction of the diffuse light that crosses the
+ *   surface instead of being reflected
+ *
+ * Thin surfaces lit from behind: feathers, leaves, paper, cloth. The
+ * light that crosses has the base colour times the translucency colour.
+ * Read by #LrgPathTracer.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_translucency (LrgMaterial *self,
+                                   gfloat       value);
+
+/**
+ * lrg_material_get_translucency_color:
+ * @self: an #LrgMaterial
+ * @out: (out caller-allocates) (array fixed-size=3): the effective colour
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_get_translucency_color (LrgMaterial *self,
+                                          gfloat      *out);
+
+/**
+ * lrg_material_set_translucency_color:
+ * @self: an #LrgMaterial
+ * @r: red, 0 .. 1
+ * @g: green
+ * @b: blue
+ *
+ * Tints the light that crosses a translucent surface (display colour, on
+ * top of the base colour; default white).
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_translucency_color (LrgMaterial *self,
+                                          gfloat       r,
+                                          gfloat       g,
+                                          gfloat       b);
+
+/**
+ * lrg_material_get_transmission:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:transmission
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_transmission (LrgMaterial *self);
+
+/**
+ * lrg_material_set_transmission:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: the fraction of the light that refracts through the
+ *   surface
+ *
+ * Glass and liquids. The base colour tints the light that crosses and the
+ * roughness frosts it. The mesh must be closed unless the material is
+ * thin walled. Read by #LrgPathTracer; real-time drawing ignores it.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_transmission (LrgMaterial *self,
+                                   gfloat       value);
+
+/**
+ * lrg_material_get_ior:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:ior
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_ior (LrgMaterial *self);
+
+/**
+ * lrg_material_set_ior:
+ * @self: an #LrgMaterial
+ * @value: 1 .. 4: the index of refraction (glass 1.5, water 1.33,
+ *   diamond 2.4)
+ *
+ * It bends transmitted light and sets how reflective a dielectric is; the
+ * default 1.5 is the 4 % reflectance real-time drawing uses. Read by
+ * #LrgPathTracer.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_ior (LrgMaterial *self,
+                          gfloat       value);
+
+/**
+ * lrg_material_get_thin_walled:
+ * @self: an #LrgMaterial
+ *
+ * Returns: whether a transmissive surface is a thin sheet
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_material_get_thin_walled (LrgMaterial *self);
+
+/**
+ * lrg_material_set_thin_walled:
+ * @self: an #LrgMaterial
+ * @thin_walled: %TRUE for a pane or a bubble, %FALSE for the boundary of a
+ *   solid body
+ *
+ * Light crosses a thin-walled transmissive surface without bending, and
+ * the mesh need not be closed. Read by #LrgPathTracer.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_thin_walled (LrgMaterial *self,
+                                   gboolean     thin_walled);
+
+/**
+ * lrg_material_get_attenuation_color:
+ * @self: an #LrgMaterial
+ * @out: (out caller-allocates) (array fixed-size=3): the effective colour
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_get_attenuation_color (LrgMaterial *self,
+                                         gfloat      *out);
+
+/**
+ * lrg_material_set_attenuation_color:
+ * @self: an #LrgMaterial
+ * @r: red, 0 .. 1
+ * @g: green
+ * @b: blue
+ *
+ * The colour (display) white light has left after
+ * #LrgMaterial:attenuation-distance inside the body.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_attenuation_color (LrgMaterial *self,
+                                         gfloat       r,
+                                         gfloat       g,
+                                         gfloat       b);
+
+/**
+ * lrg_material_get_attenuation_distance:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:attenuation-distance
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_attenuation_distance (LrgMaterial *self);
+
+/**
+ * lrg_material_set_attenuation_distance:
+ * @self: an #LrgMaterial
+ * @value: world units: the distance over which light takes the
+ *   attenuation colour; 0 = perfectly clear
+ *
+ * Absorption inside a transmissive body. Read by #LrgPathTracer.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_attenuation_distance (LrgMaterial *self,
+                                           gfloat       value);
+
+/**
+ * lrg_material_get_clearcoat:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:clearcoat
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_clearcoat (LrgMaterial *self);
+
+/**
+ * lrg_material_set_clearcoat:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: the strength of a clear varnish over the surface
+ *
+ * Car paint, lacquer, a wet eye. The coat follows the mesh normal, not
+ * the normal map. Read by #LrgPathTracer; real-time drawing ignores it.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_clearcoat (LrgMaterial *self,
+                                gfloat       value);
+
+/**
+ * lrg_material_get_clearcoat_roughness:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:clearcoat-roughness
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_clearcoat_roughness (LrgMaterial *self);
+
+/**
+ * lrg_material_set_clearcoat_roughness:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: the roughness of the varnish
+ *
+ * See lrg_material_set_clearcoat().
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_clearcoat_roughness (LrgMaterial *self,
+                                          gfloat       value);
+
+/**
+ * lrg_material_get_sheen:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:sheen
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_sheen (LrgMaterial *self);
+
+/**
+ * lrg_material_set_sheen:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: the strength of the soft rim of light of fibres
+ *
+ * Velvet, felt, down. Read by #LrgPathTracer; real-time drawing ignores
+ * it.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_sheen (LrgMaterial *self,
+                            gfloat       value);
+
+/**
+ * lrg_material_get_sheen_color:
+ * @self: an #LrgMaterial
+ * @out: (out caller-allocates) (array fixed-size=3): the effective colour
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_get_sheen_color (LrgMaterial *self,
+                                   gfloat      *out);
+
+/**
+ * lrg_material_set_sheen_color:
+ * @self: an #LrgMaterial
+ * @r: red, 0 .. 1
+ * @g: green
+ * @b: blue
+ *
+ * The colour (display) of the sheen.
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_sheen_color (LrgMaterial *self,
+                                   gfloat       r,
+                                   gfloat       g,
+                                   gfloat       b);
+
+/**
+ * lrg_material_get_sheen_roughness:
+ * @self: an #LrgMaterial
+ *
+ * Returns: the effective #LrgMaterial:sheen-roughness
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_material_get_sheen_roughness (LrgMaterial *self);
+
+/**
+ * lrg_material_set_sheen_roughness:
+ * @self: an #LrgMaterial
+ * @value: 0 .. 1: how wide the rim of light is
+ *
+ * See lrg_material_set_sheen().
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_material_set_sheen_roughness (LrgMaterial *self,
+                                      gfloat       value);
 
 /* ==========================================================================
  * Render state
