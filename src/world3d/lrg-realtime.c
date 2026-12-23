@@ -6,7 +6,8 @@
  *
  * See lrg-realtime-private.h.  Everything draws one triangle over a
  * half-float target with rlgl's state restored afterwards; the caller binds
- * its own target again.
+ * its own target again.  The shaders are in lrg-realtime-glsl-private.h and
+ * start with LRG_GLSL_HEADER; `make test-shaders' finds them by that word.
  */
 
 #include "config.h"
@@ -26,6 +27,7 @@
 #include "../postprocess/effects/lrg-sharpen.h"
 #include "../postprocess/effects/lrg-tonemap.h"
 #include "../photomode/lrg-photo-dof.h"
+#include "../graphics/lrg-raylib-free-private.h"
 
 #define RT_LOG_DOMAIN "Libregnum-World3D-Render"
 
@@ -572,6 +574,13 @@ _lrg_realtime_release (LrgRealtime *self,
 			rlUnloadVertexArray (self->mesh_vao);
 		if (self->chain != NULL)
 			lrg_post_processor_release (self->chain);
+	}
+	else
+	{
+		/* the window went first; the arrays raylib made are still ours */
+		for (i = 0; i < N_PASSES; i++)
+			if (self->passes[i].shader.id != 0)
+				lrg_shader_free_cpu (&self->passes[i].shader);
 	}
 	memset (self->passes, 0, sizeof self->passes);
 	self->vao = 0;

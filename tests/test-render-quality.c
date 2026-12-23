@@ -728,6 +728,78 @@ test_material (void)
 	g_assert_cmpfloat_with_epsilon (c[0], 0.25f, 1e-5f);
 }
 
+/* The switches for code that draws with a light set of its own. */
+static void
+test_parts (void)
+{
+	g_autoptr(LrgLightSet)        lights = lrg_light_set_new ();
+	g_autoptr(LrgShadowRenderer)  shadows = lrg_shadow_renderer_new ();
+	g_autoptr(LrgDepthPrepass)    prepass = lrg_depth_prepass_new (8, 8);
+	g_autoptr(LrgWorld3DRenderer) r = lrg_world3d_renderer_new ();
+	g_autoptr(LrgRenderQuality)   q = lrg_render_quality_new (LRG_RENDER_QUALITY_LEVEL_LOW);
+	g_autoptr(LrgEnvironment)     env = lrg_environment_new ();
+	GrlVector3                    down = { 0.0f, -2.0f, 0.0f };
+	gfloat                        direction[3];
+	gfloat                        rgb[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat                        angle = 1.0f, widest = 0.0f;
+	guint                         taps = 0;
+
+	/* brighter than white, and never less than nothing */
+	lrg_light_set_set_directional_rgb (lights, &down, 1.5f, 0.5f, -1.0f);
+	g_assert_true (lrg_light_set_get_directional (lights, direction, rgb));
+	g_assert_cmpfloat_with_epsilon (direction[1], -1.0f, 1e-6f);
+	g_assert_cmpfloat (rgb[0], ==, 1.5f);
+	g_assert_cmpfloat (rgb[2], ==, 0.0f);
+	lrg_light_set_set_directional_rgb (lights, NULL, 1.0f, 1.0f, 1.0f);
+	g_assert_false (lrg_light_set_get_directional (lights, NULL, NULL));
+
+	g_assert_cmpint (lrg_light_set_get_shading (lights), ==, LRG_LIGHT_SHADING_PLAIN);
+	lrg_light_set_set_shading (lights, LRG_LIGHT_SHADING_LAYERS | LRG_LIGHT_SHADING_SPECULAR_AA);
+	g_assert_cmpint (lrg_light_set_get_shading (lights), ==, LRG_LIGHT_SHADING_LAYERS | LRG_LIGHT_SHADING_SPECULAR_AA);
+
+	lrg_shadow_renderer_get_sun_softness (shadows, &angle, NULL, NULL);
+	g_assert_cmpfloat (angle, ==, 0.0f);
+	lrg_shadow_renderer_set_sun_softness (shadows, 2.0f, 0.5f, 1000);
+	lrg_shadow_renderer_get_sun_softness (shadows, &angle, &widest, &taps);
+	g_assert_cmpfloat (angle, ==, 2.0f);
+	g_assert_cmpfloat (widest, ==, 0.5f);
+	g_assert_cmpuint (taps, ==, 64);
+	lrg_shadow_renderer_set_filter (shadows, 2);
+	g_assert_cmpuint (lrg_shadow_renderer_get_filter (shadows), ==, 2);
+	lrg_shadow_renderer_set_sun (shadows, 1024, 2, 30.0f, 0.4f);
+	g_assert_cmpfloat (lrg_shadow_renderer_get_sun_split (shadows), ==, 0.4f);
+
+	g_assert_false (lrg_depth_prepass_get_high_precision (prepass));
+	lrg_depth_prepass_set_high_precision (prepass, TRUE);
+	g_assert_true (lrg_depth_prepass_get_high_precision (prepass));
+
+	/* a game's own switch survives the quality coming and going */
+	{
+		g_autoptr(LrgWorld3D) world = plain_world (NULL);
+		LrgLightSet          *own = lrg_world3d_renderer_get_light_set (r);
+		LrgWorld3DView        view;
+
+		front_view (&view);
+		lrg_world3d_renderer_set_headless (r, TRUE);
+		lrg_light_set_set_shading (own, LRG_LIGHT_SHADING_LAYERS);
+		lrg_world3d_renderer_set_quality (r, q);
+		g_assert_true (lrg_world3d_renderer_get_quality (r) == q);
+		lrg_world3d_renderer_render_view (r, world, &view);
+		g_assert_cmpint (lrg_light_set_get_shading (own), ==, LRG_LIGHT_SHADING_LAYERS | LRG_LIGHT_SHADING_SPECULAR_AA);
+		lrg_world3d_renderer_set_quality (r, NULL);
+		lrg_world3d_renderer_render_view (r, world, &view);
+		g_assert_cmpint (lrg_light_set_get_shading (own), ==, LRG_LIGHT_SHADING_LAYERS);
+	}
+
+	g_assert_null (lrg_environment_get_render_quality (env));
+	lrg_environment_set_render_quality (env, q);
+	g_assert_true (lrg_environment_get_render_quality (env) == q);
+	lrg_environment_set_render_quality (env, NULL);
+	g_assert_null (lrg_environment_get_render_quality (env));
+	g_assert_nonnull (g_type_name (LRG_TYPE_RENDER_FEATURE));
+	g_assert_cmpstr (g_type_name (lrg_render_feature_get_type ()), ==, "LrgRenderFeature");
+}
+
 /* ==========================================================================
  * GPU
  * ========================================================================== */
@@ -937,6 +1009,47 @@ test_gpu_temporal (void)
 		g_test_message ("pixels in between: %u, without it %u", between, stairs);
 		g_assert_cmpuint (between, >, stairs + 40);
 	}
+}
+
+/* With every noisy feature on, a picture where nothing moves does not
+ * crawl: the change from frame to frame over a whole round of the noise. */
+static void
+test_gpu_flicker (void)
+{
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_autoptr(LrgMaterial)        gloss = NULL;
+	g_auto(Pic)                   a = { NULL, 0, 0 };
+	LrgWorld3DView                view;
+	gfloat                        worst = 0.0f;
+	gint                          i, top = 0;
+	guint                         many = 0;
+
+	NEED_GPU ();
+	world = plain_world (NULL);
+	gloss = paint (0.5f, 0.5f, 0.55f, 1.0f, 0.3f);
+	add_shape (world, LRG_PRIMITIVE_CUBE, -1.6f, 0.1f, 0.4f, 1.6f, 0.2f, 1.6f, gloss);
+	front_view (&view);
+	r = renderer_with ("high");
+	a = shoot (r, world, &view, 60, "flicker");
+	for (i = 0; i < 64; i++)
+	{
+		g_auto(Pic) b = shoot (r, world, &view, 1, NULL);
+		gint        most = 0;
+		gsize       k;
+
+		worst = MAX (worst, difference (&a, &b, &most));
+		top = MAX (top, most);
+		for (k = 0; k < (gsize) W * H * 4; k++)
+			many += k % 4 != 3 && ABS ((gint) a.px[k] - (gint) b.px[k]) > 10;
+		pic_clear (&a);
+		a = b;
+		b.px = NULL;
+	}
+	g_test_message ("frame to frame: mean %.3f, most %d, %.2f channels a frame by more than 10", (gdouble) worst, top,
+	                (gdouble) many / 64.0);
+	g_assert_cmpfloat (worst, <, 0.35f);
+	g_assert_cmpfloat ((gfloat) many / 64.0f, <, (gfloat) (W * H * 3) * 0.0005f);
 }
 
 /* A cube crosses the picture: where it was, the floor is the floor again. */
@@ -1800,11 +1913,13 @@ main (int   argc,
 	g_test_add_func ("/render-quality/shot", test_shot_api);
 	g_test_add_func ("/render-quality/agx", test_agx);
 	g_test_add_func ("/render-quality/material", test_material);
+	g_test_add_func ("/render-quality/parts", test_parts);
 	g_test_add_func ("/render-quality/gpu/identical", test_gpu_identical);
 	g_test_add_func ("/render-quality/gpu/all", test_gpu_all);
 	g_test_add_func ("/render-quality/gpu/es", test_gpu_es);
 	g_test_add_func ("/render-quality/gpu/hdr", test_gpu_hdr);
 	g_test_add_func ("/render-quality/gpu/temporal", test_gpu_temporal);
+	g_test_add_func ("/render-quality/gpu/flicker", test_gpu_flicker);
 	g_test_add_func ("/render-quality/gpu/ghosts", test_gpu_ghosts);
 	g_test_add_func ("/render-quality/gpu/cut", test_gpu_cut);
 	g_test_add_func ("/render-quality/gpu/reflections", test_gpu_reflections);

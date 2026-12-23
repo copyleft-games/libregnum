@@ -4560,6 +4560,8 @@ render_core (LrgWorld3DRenderer   *self,
 			bind_lod_fade (self, ((Shader *) grl_shader_get_handle (light_shader))->id, 0.0f);
 
 		self->probe_env = NULL;
+		/* what was found on the screen belongs to this frame alone */
+		lrg_light_set_set_screen_private (self->lights, NULL);
 
 		/* Overlays still in the 3D mode (and in wire mode, as before) */
 		if (!self->priming)
