@@ -896,7 +896,7 @@ turn_wheel (LrgPersonComponent *self,
 
 /*
  * The wheel turns about the y axis of its entity, the column, which points
- * to the driver.  Hands hold it at a quarter to three, go
+ * to the driver.  Hands hold it a little below its middle, go
  * with it as far as arms like to, and take hold again after that.
  */
 static void
@@ -942,7 +942,7 @@ update_hands (LrgPersonComponent *self)
 		const gint        limb = _lrg_rig_find_limb (self->rig, hands[i]);
 		const LrgRigLimb *l;
 		const gfloat      s = i == 0 ? -1.0f : 1.0f;
-		const gfloat      a = angle + s * 1.36f;                 /* from the top, clockwise */
+		const gfloat      a = angle + s * 1.72f;                 /* from the top, clockwise */
 		gfloat            out[3], along[3], target[3], q[4], r[4], rest[3], palm[3], want[3], back[3], c, d;
 
 		if (limb < 0)
@@ -954,9 +954,9 @@ update_hands (LrgPersonComponent *self)
 			along[k] = (side[k] * cosf (a) - up[k] * sinf (a)) * -s;        /* up along the rim for both */
 			rest[k] = bones[l->bones[2]].to[k] - bones[l->bones[2]].at[k];
 		}
-		/* fingers point forwards and a little up the rim, the palm to the hub */
+		/* fingers go past the rim and close around it, the palm to the hub */
 		for (k = 0; k < 3; k++)
-			want[k] = axis[k] * 0.80f + along[k] * 0.52f - out[k] * 0.28f;
+			want[k] = axis[k] * 0.95f + along[k] * 0.24f - out[k] * 0.12f;
 		len = sqrtf (want[0] * want[0] + want[1] * want[1] + want[2] * want[2]);
 		c = sqrtf (rest[0] * rest[0] + rest[1] * rest[1] + rest[2] * rest[2]);
 		for (k = 0; k < 3; k++)
@@ -1220,6 +1220,7 @@ lrg_person_component_update (LrgComponent *component,
 	LrgPersonComponent *self = LRG_PERSON_COMPONENT (component);
 	LrgEntity3D        *entity = lrg_component_get_entity (component);
 	gfloat              moved[3], yaw;
+	gboolean            first;
 
 	if (entity == NULL || !ensure_body (self) || self->model == NULL)
 		return;
@@ -1227,9 +1228,19 @@ lrg_person_component_update (LrgComponent *component,
 		delta = 0.0f;
 	delta = MIN (delta, 0.25f);
 	self->time = fmodf (self->time + delta, 3600.0f);
+	first = !self->has_last;
 	update_root (self, entity, delta);
 	if (self->graph != NULL)
 	{
+		if (first && self->sits && self->has_seated)
+		{
+			/* it was made sitting: the way there is behind it */
+			guint i;
+
+			lrg_anim_graph_set_bool (self->graph, "seated", TRUE);
+			for (i = 0; i < 100; i++)
+				lrg_anim_graph_update (self->graph, 0.1f);
+		}
 		if (self->has_speed)
 			lrg_anim_graph_set_float (self->graph, "speed", self->speed);
 		if (self->has_turn)

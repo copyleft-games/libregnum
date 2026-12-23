@@ -9,8 +9,8 @@ shape:
   smooth: 0.008
   color: [0.60, 0.17, 0.11]
   children:
-    - {type: torus, name: first turn, radius: 0.066, radius2: 0.029, location: [-0.024, 1.500, 0], rotation: [0.06, 0, -0.26], scale: [1.02, 1.05, 0.98]}
-    - {type: torus, name: second turn, radius: 0.070, radius2: 0.027, location: [-0.016, 1.462, 0], rotation: [-0.10, 0.3, -0.40], scale: [1.04, 1.0, 1.0]}
+    - {type: torus, name: first turn, radius: 0.059, radius2: 0.026, location: [-0.024, 1.500, 0], rotation: [0.06, 0, -0.26], scale: [1.02, 1.05, 0.98]}
+    - {type: torus, name: second turn, radius: 0.063, radius2: 0.026, location: [-0.016, 1.462, 0], rotation: [-0.10, 0.3, -0.40], scale: [1.04, 1.0, 1.0]}
     - {type: ellipsoid, name: knot, radii: [0.028, 0.034, 0.036], location: [0.072, 1.432, -0.020], rotation: [0.3, 0, 0.2]}
     - {type: box, name: end, size: [0.022, 0.300, 0.088], round: 0.010, location: [0.1285, 1.275, -0.050], rotation: [0.05, 0.12, 0.035]}
     - {type: box, name: end 2, size: [0.020, 0.200, 0.082], round: 0.009, location: [0.1215, 1.320, 0.020], rotation: [-0.10, -0.10, 0.06]}

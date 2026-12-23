@@ -38,15 +38,15 @@ shape:
         - type: mirror
           axis: z
           children:
-            - {type: box, name: pocket, size: [0.030, 0.052, 0.150], round: 0.007, location: [0.110, 0.905, 0.118], rotation: [0.05, -0.62, 0.10]}
+            - {type: box, name: pocket, size: [0.026, 0.052, 0.140], round: 0.007, location: [0.106, 0.905, 0.118], rotation: [0.05, -0.62, 0.10]}
             - {type: torus, name: cuff, radius: 0.037, radius2: 0.0125, location: [0.003, 1.000, 0.4635], rotation: [0.61, 0, 0]}
         # the collar stands up around the scarf
         - type: subtract
           smooth: 0.004
           name: collar
           children:
-            - {type: cone, radius: 0.092, radius2: 0.106, height: 0.085, round: 0.006, location: [-0.020, 1.490, 0], rotation: [0, 0, -0.22], scale: [1, 1, 0.98]}
-            - {type: cone, radius: 0.080, radius2: 0.097, height: 0.12, round: 0.004, location: [-0.019, 1.500, 0], rotation: [0, 0, -0.22], scale: [1, 1, 0.98]}
+            - {type: cone, radius: 0.094, radius2: 0.108, height: 0.125, round: 0.006, location: [-0.024, 1.472, 0], rotation: [0, 0, -0.22], scale: [1, 1, 0.98]}
+            - {type: cone, radius: 0.081, radius2: 0.100, height: 0.16, round: 0.004, location: [-0.023, 1.482, 0], rotation: [0, 0, -0.22], scale: [1, 1, 0.98]}
             - {type: box, name: opening, size: [0.12, 0.2, 0.070], round: 0.012, location: [0.095, 1.530, 0], rotation: [0, 0, 0]}
     - {type: cone, name: inside, radius: 0.222, radius2: 0.120, height: 0.40, location: [-0.006, 0.795, 0], scale: [0.755, 1, 1]}
     - type: mirror
