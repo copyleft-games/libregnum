@@ -312,6 +312,40 @@ scalar_material (LrgMeshRendererComponent *mr,
 	return mat;
 }
 
+/* A name for what a mesh holds that a picture shows, equal for equal
+ * meshes. */
+static gchar *
+mesh_data_key (const LrgMeshData *mesh)
+{
+	g_autoptr(GChecksum) sum = g_checksum_new (G_CHECKSUM_SHA1);
+	const gfloat        *(*const parts[]) (const LrgMeshData *, gsize *) = {
+		lrg_mesh_data_get_positions, lrg_mesh_data_get_normals, lrg_mesh_data_get_uvs, lrg_mesh_data_get_colors
+	};
+	const guint32       *idx;
+	gsize                n = 0;
+	guint                v[2];
+	guint                i;
+
+	for (i = 0; i < G_N_ELEMENTS (parts); i++)
+	{
+		const gfloat *f = parts[i] (mesh, &n);
+
+		if (f == NULL)
+			n = 0;
+		g_checksum_update (sum, (const guchar *)&n, sizeof n);
+		if (n > 0)
+			g_checksum_update (sum, (const guchar *)f, (gssize)(n * sizeof (gfloat)));
+	}
+	idx = lrg_mesh_data_get_indices (mesh, &n);
+	g_checksum_update (sum, (const guchar *)&n, sizeof n);
+	if (idx != NULL && n > 0)
+		g_checksum_update (sum, (const guchar *)idx, (gssize)(n * sizeof (guint32)));
+	v[0] = lrg_mesh_data_get_smooth (mesh) ? 1u : 0u;
+	v[1] = lrg_mesh_data_get_n_submeshes (mesh);
+	g_checksum_update (sum, (const guchar *)v, sizeof v);
+	return g_strdup_printf ("data:%s", g_checksum_get_string (sum));
+}
+
 /*
  * The mesh of a component: from @shared when another one showed the same,
  * else new.  @own_materials is set when the mesh brings its materials and
@@ -342,7 +376,12 @@ component_mesh (LrgPathTracer            *self,
 
 	/* 1. name what it shows, to share it */
 	if (data != NULL)
-		mesh = lrg_mesh_data_copy (data);
+	{
+		/* its slots only matter with materials of their own, see below */
+		key = mesh_data_key (data);
+		if (!g_hash_table_contains (shared, key))
+			mesh = lrg_mesh_data_copy (data);
+	}
 	else if (file != NULL && is_gltf (file))
 	{
 		*own_materials = material == NULL;
@@ -387,7 +426,9 @@ component_mesh (LrgPathTracer            *self,
 		return GPOINTER_TO_UINT (g_hash_table_lookup (shared, key));
 
 	/* 3. geometry of files and models */
-	if (mesh == NULL && file != NULL && is_gltf (file))
+	if (mesh == NULL && data != NULL)
+		mesh = lrg_mesh_data_copy (data);
+	else if (mesh == NULL && file != NULL && is_gltf (file))
 	{
 		g_autoptr(GError) error = NULL;
 
@@ -423,7 +464,7 @@ component_mesh (LrgPathTracer            *self,
 	}
 
 	/* 4. every submesh in a slot of its own, then its material */
-	if (n > 0 && only < 0 && (custom || *own_materials || data != NULL))
+	if (n > 0 && only < 0 && (custom || *own_materials))
 	{
 		g_autofree guint *slots = g_new0 (guint, n);
 
@@ -442,13 +483,14 @@ component_mesh (LrgPathTracer            *self,
 		{
 			GObject               *whole = lrg_mesh_renderer_component_get_effective_material (mr);
 			g_autoptr(LrgMaterial) plain = NULL;
+			g_autoptr(GPtrArray)   mine = g_ptr_array_new_with_free_func (g_object_unref);
+			g_autofree LrgMaterial **by_part = g_new0 (LrgMaterial *, n);
 
 			if (!LRG_IS_MATERIAL (whole) && !*own_materials)
 				plain = scalar_material (mr, whole);
 			for (i = 0; i < n; i++)
 			{
 				LrgMaterial           *m = lrg_mesh_renderer_component_get_submesh_material (mr, i);
-				g_autoptr(LrgMaterial) made = NULL;
 
 				if (m == NULL)
 				{
@@ -463,17 +505,21 @@ component_mesh (LrgPathTracer            *self,
 					guint j;
 
 					/* primitives of one material share it */
-					for (j = 0; geo != NULL && j < i && made == NULL; j++)
+					for (j = 0; geo != NULL && j < i && m == NULL; j++)
 					{
 						if (lrg_gltf_geometry_get_primitive_material (geo, j)
 						    == lrg_gltf_geometry_get_primitive_material (geo, i))
-							break;
+							m = by_part[j];
 					}
-					if (geo != NULL)
-						made = gltf_material (self, geo, lrg_gltf_geometry_get_primitive_material (geo, i));
-					else
-						made = model_material (self, model, (gint)i);
-					m = made;
+					if (m == NULL)
+					{
+						if (geo != NULL)
+							m = gltf_material (self, geo, lrg_gltf_geometry_get_primitive_material (geo, i));
+						else
+							m = model_material (self, model, (gint)i);
+						g_ptr_array_add (mine, m);
+					}
+					by_part[i] = m;
 				}
 				lrg_path_tracer_set_mesh_material (self, id, i, m != NULL ? G_OBJECT (m)
 				                                   : LRG_IS_MATERIAL (whole) ? whole : G_OBJECT (plain));
