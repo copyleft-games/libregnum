@@ -67,7 +67,7 @@ LrgMeshProfile * lrg_mesh_profile_new_rectangle (gfloat width,
 /**
  * lrg_mesh_profile_new_circle:
  * @radius: the radius
- * @segments: number of points, at least 3
+ * @segments: number of points, 3 .. 65536
  *
  * Creates a circle around the origin that is shaded round.
  *
@@ -82,7 +82,7 @@ LrgMeshProfile * lrg_mesh_profile_new_circle (gfloat radius,
  * @radius: distance of the corners from the origin
  * @inner_radius: distance of a second set of corners between them, for a
  *   star, or 0 for a regular polygon
- * @sides: number of outer corners, at least 3
+ * @sides: number of outer corners, 3 .. 32768
  *
  * Creates a regular polygon or a star with sharp corners, one of them up.
  *
@@ -284,7 +284,7 @@ gboolean lrg_mesh_path_get_closed (LrgMeshPath *self);
 /**
  * lrg_mesh_data_new_lathe:
  * @profile: the outline: X is the distance from the axis, Y the height
- * @segments: steps around the axis, at least 3 for a full turn
+ * @segments: steps around the axis; raised to one for each third of a turn
  * @start: angle of the first step in radians; 0 is +X, a quarter turn +Z
  * @sweep: how far to turn, up to 2 pi for a full turn
  * @capped: %TRUE to join the ends of an open profile to the axis and close

@@ -23,8 +23,25 @@
 #define DEFAULT_SEGMENTS (8)
 #define MAX_SEGMENTS     (256)
 #define MAX_LATHE_STEPS  (65536)
+#define MAX_POINTS       (65536)
 
 #define FULL_TURN (2.0 * G_PI)
+
+/* most points of a drawn outline times rows */
+#define MAX_GRID (G_GUINT64_CONSTANT (1) << 24)
+
+/* FALSE when the walls would get too large: checked before any allocation. */
+static gboolean
+check_grid (guint64   n_rows,
+            guint64   n_columns,
+            GError  **error)
+{
+	if (n_columns == 0 || n_rows <= MAX_GRID / n_columns)
+		return TRUE;
+	g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT,
+	             "%" G_GUINT64_FORMAT " sections of %" G_GUINT64_FORMAT " points are too many", n_rows, n_columns);
+	return FALSE;
+}
 
 /* ==========================================================================
  * LrgMeshProfile
@@ -134,7 +151,7 @@ lrg_mesh_profile_new_circle (gfloat radius,
 
 	self = lrg_mesh_profile_new (TRUE);
 	self->segments = 1;
-	segments = MAX (segments, 3);
+	segments = CLAMP (segments, 3, MAX_POINTS);
 	for (i = 0; i < segments; i++)
 	{
 		gdouble angle = FULL_TURN * i / segments;
@@ -156,7 +173,7 @@ lrg_mesh_profile_new_polygon (gfloat radius,
 	g_return_val_if_fail (radius > 0.0f, NULL);
 
 	self = lrg_mesh_profile_new (TRUE);
-	sides = MAX (sides, 3);
+	sides = CLAMP (sides, 3, MAX_POINTS / 2);
 	n = inner_radius > 0.0f ? sides * 2 : sides;
 	for (i = 0; i < n; i++)
 	{
@@ -622,6 +639,8 @@ outline_add_ring (Outline         *outline,
 	guint               i;
 	gdouble            *points;
 
+	/* a line to the axis and back does not make one point an outline */
+	to_axis = to_axis && profile->points->len > 1;
 	for (i = 0; i < profile->points->len; i++)
 	{
 		const ProfilePoint *p = &g_array_index (profile->points, ProfilePoint, i);
@@ -933,7 +952,7 @@ skin_grid (const Grid *grid)
 			gdouble        up = grid->u_is_row ? columns[c].at : 1.0 - rows[r].at;
 
 			for (k = 0; k < 3; k++)
-				positions[v * 3 + (gsize) k] = (gfloat) p[k];
+				positions[v * 3 + (gsize) k] = (gfloat) p[k] + 0.0f;   /* never -0 */
 			if (grid->u_is_row)
 			{
 				/* half a turn of the image keeps it readable */
@@ -1260,8 +1279,12 @@ lrg_mesh_data_new_lathe (LrgMeshProfile  *profile,
 		start += (gfloat) turn;
 		turn = -turn;
 	}
-	segments = CLAMP (segments, full ? 3u : 1u, MAX_LATHE_STEPS);
+	/* a step of half a turn or more would go round the other way */
+	segments = CLAMP (segments, full ? 3u : (guint) ceil (turn * 3.0 / FULL_TURN - 1e-6), MAX_LATHE_STEPS);
+	segments = MAX (segments, 1);
 	n_rows = full ? segments : segments + 1;
+	if (!check_grid (n_rows, n, error))
+		return NULL;
 	points = g_new (gdouble, (gsize) n_rows * n * 3);
 	row_at = g_new (gdouble, n_rows);
 	for (r = 0; r < n_rows; r++)
@@ -1344,18 +1367,22 @@ inset_ring (const gdouble *points,
 	}
 }
 
-/* The outline moved inward by @by into @out; FALSE when a line turned
- * round or two lines meet. */
-static gboolean
-inset_outline (const Outline *outline,
-               gdouble        by,
-               gdouble       *out)
+/* The rings of a closed outline moved inward by @by.  With 0 they are only
+ * copied, which also works for an open one. */
+static void
+inset_rings (const Outline *outline,
+             gdouble        by,
+             gdouble       *out)
 {
-	const gdouble    *points = (const gdouble *) (gpointer) outline->points->data;
-	g_autofree guint *next = NULL;
-	guint             start = 0;
-	guint             i;
+	const gdouble *points = (const gdouble *) (gpointer) outline->points->data;
+	guint          start = 0;
+	guint          i;
 
+	if (by == 0.0)
+	{
+		memcpy (out, points, outline->points->len * sizeof (gdouble));
+		return;
+	}
 	for (i = 0; i < outline->ends->len; i++)
 	{
 		guint end = g_array_index (outline->ends, guint, i);
@@ -1363,10 +1390,23 @@ inset_outline (const Outline *outline,
 		inset_ring (points + (gsize) start * 2, end - start, by, out + (gsize) start * 2);
 		start = end;
 	}
+}
+
+/* inset_rings(); FALSE when a line turned round or two lines meet. */
+static gboolean
+inset_outline (const Outline *outline,
+               gdouble        by,
+               gdouble       *out)
+{
+	const gdouble    *points = (const gdouble *) (gpointer) outline->points->data;
+	g_autofree guint *next = NULL;
+	guint             i;
+
+	inset_rings (outline, by, out);
 	if (by == 0.0)
 		return TRUE;
 	next = ring_successors (outline);
-	for (i = 0; i < start; i++)
+	for (i = 0; i < outline->sharp->len; i++)
 	{
 		const gdouble *a = points + (gsize) i * 2;
 		const gdouble *b = points + (gsize) next[i] * 2;
@@ -1416,6 +1456,11 @@ lrg_mesh_data_new_extrude (LrgMeshProfile  *profile,
 	n = outline->sharp->len;
 	size = profile->closed ? CLAMP (bevel, 0.0, 0.5 * depth) : 0.0;
 	bevel_segments = CLAMP (bevel_segments, 1, MAX_SEGMENTS);
+	if (!check_grid (2 * ((guint64) bevel_segments + 1), n, error))
+		return NULL;
+	/* a bevel can pull lines that touch apart, so look before it does */
+	if (size > 0.0 && !rings_are_simple (outline, (const gdouble *) (gpointer) outline->points->data))
+		return check_result (lrg_mesh_data_new (), FALSE, error);
 	flat = g_new (gdouble, (gsize) n * 2 * (2 * ((gsize) bevel_segments + 1)));
 	if (size > 0.0 && !inset_outline (outline, size, flat))
 	{
@@ -1454,7 +1499,7 @@ lrg_mesh_data_new_extrude (LrgMeshProfile  *profile,
 
 		if (end)
 			z = -z;
-		inset_outline (outline, inset, row);
+		inset_rings (outline, inset, row);
 		for (c = 0; c < n; c++)
 		{
 			gdouble *p = points + ((gsize) r * n + c) * 3;
@@ -1572,6 +1617,8 @@ lrg_mesh_data_new_sweep (LrgMeshProfile  *profile,
 		             "a path needs %d different points", path->closed ? 3 : 2);
 		return NULL;
 	}
+	if (!check_grid ((guint64) chain.n * chain.segments + 1, n, error))
+		return NULL;
 	chain_draw (&chain, drawn, sharp_rows);
 	n_rows = sharp_rows->len;
 	n_pieces = path->closed ? n_rows : n_rows - 1;
@@ -1768,6 +1815,7 @@ lrg_mesh_data_new_loft (LrgMeshProfile *const  *profiles,
 	gdouble                length = 0.0;
 	gboolean               clean = TRUE;
 	gsize                  stride;
+	gsize                  at;
 	guint                  n_rows;
 	guint                  n;
 	guint                  i;
@@ -1779,6 +1827,13 @@ lrg_mesh_data_new_loft (LrgMeshProfile *const  *profiles,
 	g_return_val_if_fail (matrices != NULL && n_floats == (gsize) n_profiles * 16, NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
+	for (at = 0; at < n_floats; at++)
+		if (!isfinite (matrices[at]))
+		{
+			g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID,
+			             "the matrix of section %" G_GSIZE_FORMAT " is not finite", at / 16);
+			return NULL;
+		}
 	for (i = 0; i < n_profiles; i++)
 	{
 		Outline *outline;
@@ -1817,6 +1872,9 @@ lrg_mesh_data_new_loft (LrgMeshProfile *const  *profiles,
 	g_array_set_size (shared->sharp, n);
 	memset (shared->sharp->data, 0, n);
 
+	segments = CLAMP (segments, 1, MAX_SEGMENTS);
+	if (!check_grid ((guint64) n_profiles * segments + 1, n, error))
+		return NULL;
 	flat = g_new (gdouble, (gsize) n_profiles * n * 2);
 	stride = ((gsize) n + 1) * 3;
 	values = g_new0 (gdouble, n_profiles * stride);
@@ -1859,7 +1917,7 @@ lrg_mesh_data_new_loft (LrgMeshProfile *const  *profiles,
 	chain.n_place = (guint) stride;
 	chain.n = n_profiles;
 	chain.closed = FALSE;
-	chain.segments = CLAMP (segments, 1, MAX_SEGMENTS);
+	chain.segments = segments;
 	chain.round_ends = FALSE;
 	chain.values = values;
 	chain.smooth = smooth;

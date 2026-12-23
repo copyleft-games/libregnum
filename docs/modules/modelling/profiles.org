@@ -102,5 +102,6 @@ On sides u goes around and v along, both from 0 to 1 by length, so a pattern is 
 :END:
 - An outline that crosses or touches itself is an error for extrude and for capped ends. A sweep around a bend tighter than the profile overlaps itself without one; =lrg_mesh_data_remesh()= repairs that.
 - Lathe and loft take no holes.
+- More than 16.7 million points (sections times outline) are refused with =LRG_MESH_DATA_ERROR_LIMIT=.
 - Checking and filling the ends takes time with the square of the number of points: fine up to a few thousand.
 - A bevel follows the outline by shifting its lines. It stops where the narrowest part is used up, for the whole outline.
