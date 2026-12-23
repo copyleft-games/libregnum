@@ -474,6 +474,7 @@ TEST_SOURCES := \
 	test-image-raster.c \
 	test-cookbook.c \
 	test-image-document.c \
+	test-palette.c \
 	test-vector-image.c \
 	test-reel.c \
 	test-term.c \

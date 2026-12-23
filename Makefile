@@ -65,6 +65,7 @@ PUBLIC_HEADERS := \
 	src/graphics/lrg-image-canvas.h \
 	src/imageedit/lrg-image-layer.h \
 	src/imageedit/lrg-image-document.h \
+	src/pixelart/lrg-palette.h \
 	src/graphics/lrg-vector-image.h \
 	src/graphics/lrg-gltf-info.h \
 	src/graphics/lrg-dds-image.h \
@@ -989,6 +990,10 @@ SOURCES := \
 	src/graphics/lrg-image-canvas.c \
 	src/imageedit/lrg-image-layer.c \
 	src/imageedit/lrg-image-document.c \
+	src/pixelart/lrg-pixelart-private.c \
+	src/pixelart/lrg-palette.c \
+	src/pixelart/lrg-palette-io.c \
+	src/pixelart/lrg-palette-image.c \
 	src/graphics/lrg-vector-image.c \
 	src/graphics/lrg-gltf-info.c \
 	src/graphics/lrg-dds-image.c \
@@ -3326,6 +3331,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/graphics/lrg-material.h src/graphics/lrg-shader-asset.h src/graphics/lrg-shader-graph.h src/graphics/lrg-hdr-image.h src/graphics/lrg-hdr-canvas.h src/graphics/lrg-image-resample.h src/graphics/lrg-frame-layout.h src/graphics/lrg-depth-prepass.h src/graphics/lrg-ssao.h src/graphics/lrg-decal.h src/graphics/lrg-mesh-simplify.h src/graphics/lrg-lod-group.h src/lighting/lrg-environment.h src/lighting/lrg-reflection-probe.h src/lighting/lrg-volumetric-fog.h src/postprocess/lrg-post-stack.h src/world3d/components/lrg-decal-component.h src/world3d/components/lrg-lod-component.h \
 	src/shading/lrg-sdf.h src/shading/lrg-noise.h \
 	src/scene/lrg-mesh-data.h src/scene/lrg-mesh-surface.h \
+	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:

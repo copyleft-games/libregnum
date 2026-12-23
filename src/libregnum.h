@@ -176,6 +176,9 @@
 #include "imageedit/lrg-image-layer.h"
 #include "imageedit/lrg-image-document.h"
 
+/* Pixel art module */
+#include "pixelart/lrg-palette.h"
+
 /* ECS module */
 #include "ecs/lrg-component.h"
 #include "ecs/lrg-game-object.h"
