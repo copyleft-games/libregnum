@@ -524,6 +524,8 @@ _lrg_wet_draw_begin (LrgWetDraw    *self,
 	s->parts = 0;
 	if (weather == NULL)
 		return;
+	/* before the first drop falls, or the game would stop for a moment then */
+	ensure (self);
 	rain = _lrg_wet_weather_get (weather, LRG_WET_RAIN);
 	s->state[0] = _lrg_wet_weather_get (weather, LRG_WET_WETNESS);
 	s->state[1] = _lrg_wet_weather_get (weather, LRG_WET_PUDDLES);
@@ -532,7 +534,6 @@ _lrg_wet_draw_begin (LrgWetDraw    *self,
 	if (rain <= 0.0f && s->state[0] <= 0.0f && s->state[1] <= 0.0f)
 		return;
 	self->on = TRUE;
-	ensure (self);
 	s->scale[0] = 1.0f / _lrg_wet_weather_get (weather, LRG_WET_PUDDLE_SIZE);
 	s->scale[1] = 1.0f / RIPPLE_TILE;
 	lrg_wet_weather_get_direction (weather, s->fall);

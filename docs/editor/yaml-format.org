@@ -80,7 +80,7 @@ nodes:
     visual: {kind: light, params: {light_type: directional, intensity: 0.1}}
 #+end_src
 
-Mappings go together member by member, =nodes= and =children= node by node; any other list is replaced as a whole. A base may have a base. References resolve against the level that is loaded, so keep them in one folder. The editor saves such a level complete, without its =base:=.
+Mappings go together member by member, =nodes= and =children= node by node; any other list is replaced as a whole. A base may have a base. References resolve against the level that is loaded, so keep them in one folder. Only a level loaded from a file can have one; =lrg_level_serializer_load_from_data()= refuses it. The editor saves such a level complete, without its =base:=.
 
 ** Node Fields
 :PROPERTIES:

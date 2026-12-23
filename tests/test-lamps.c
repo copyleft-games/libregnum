@@ -390,6 +390,54 @@ test_base (void)
 	g_rmdir (dir);
 }
 
+/* Whatever a file lays over another, loading it says no or gives a level. */
+static void
+test_base_hostile (void)
+{
+	static const gchar *const over[] = {
+		"type: level\nbase: [day.rlevel]\n",
+		"type: level\nbase: {a: day.rlevel}\n",
+		"type: level\nbase:\n",
+		"type: level\nbase: ''\n",
+		"type: level\nbase: nowhere.rlevel\n",
+		"type: level\nbase: .\n",
+		"type: level\nbase: day.rlevel\nnodes: 3\n",
+		"type: level\nbase: day.rlevel\nnodes: {name: Lamp}\n",
+		"type: level\nbase: day.rlevel\nnodes: [3, [Lamp], null, {name: [Lamp]}, {guid: {a: b}, name: Lamp}]\n",
+		"type: level\nbase: day.rlevel\nnodes: [{name: Lamp, remove: maybe}, {name: Lamp, remove: [true]}]\n",
+		"type: level\nbase: day.rlevel\nnodes: [{name: Lamp, children: {a: b}, visual: 7}]\n",
+		"- base: day.rlevel\n",
+	};
+	g_autoptr(GError)             error = NULL;
+	g_autofree gchar             *dir = g_dir_make_tmp ("lamps-XXXXXX", &error);
+	g_autofree gchar             *day = g_build_filename (dir, "day.rlevel", NULL);
+	g_autofree gchar             *bad = g_build_filename (dir, "bad.rlevel", NULL);
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	guint                         i;
+
+	g_assert_no_error (error);
+	g_assert_true (g_file_set_contents (day, "type: level\nname: day\ndefault_view: 3d\n"
+	                                         "nodes: [{name: Lamp, children: [{name: Bulb}]}]\n", -1, NULL));
+	for (i = 0; i < G_N_ELEMENTS (over); i++)
+	{
+		g_autoptr(LrgLevel) level = NULL;
+
+		g_assert_true (g_file_set_contents (bad, over[i], -1, NULL));
+		level = lrg_level_serializer_load_from_file (serializer, bad, &error);
+		g_test_message ("%u: %s", i, level != NULL ? "a level" : error != NULL ? error->message : "(nothing)");
+		g_assert_true ((level != NULL) == (error == NULL));
+		if (i < 6)
+			g_assert_null (level);
+		g_clear_error (&error);
+	}
+	/* text has no place to look for a base from, and says so */
+	g_assert_null (lrg_level_serializer_load_from_data (serializer, "type: level\nbase: day.rlevel\n", -1, &error));
+	g_assert_error (error, LRG_LEVEL_ERROR, LRG_LEVEL_ERROR_PARSE);
+	g_remove (day);
+	g_remove (bad);
+	g_rmdir (dir);
+}
+
 /* A bright spot leaves a line of light beside it, not above it. */
 static void
 test_streaks (void)
@@ -441,6 +489,7 @@ main (int   argc,
 	g_test_add_func ("/lamps/component", test_component);
 	g_test_add_func ("/lamps/black-night", test_black_night);
 	g_test_add_func ("/lamps/base", test_base);
+	g_test_add_func ("/lamps/base-hostile", test_base_hostile);
 	g_test_add_func ("/lamps/streaks", test_streaks);
 	gpu_ready = gpu_init ();
 	result = g_test_run ();

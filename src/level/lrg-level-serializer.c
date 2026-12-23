@@ -2999,6 +2999,13 @@ lrg_level_serializer_load_from_data (LrgLevelSerializer  *self,
 		return NULL;
 	}
 
+	if (yaml_node_get_node_type (root) == YAML_NODE_MAPPING &&
+	    yaml_mapping_has_member (yaml_node_get_mapping (root), "base"))
+	{
+		g_set_error (error, LRG_LEVEL_ERROR, LRG_LEVEL_ERROR_PARSE, "base: works only in a file");
+		return NULL;
+	}
+
 	parse_ctx_init (&ctx, self, NULL);
 	level = parse_level_from_root (root, &ctx, error);
 	parse_ctx_clear (&ctx);
