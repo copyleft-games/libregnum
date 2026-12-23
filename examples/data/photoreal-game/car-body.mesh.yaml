@@ -3,7 +3,8 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Fine enough for clean highlights.
+# Fine enough for clean highlights. It is not simplified: large triangles
+# show in polished paint.
 shape: car-body.shape.yaml
 cell-size: 0.024
 smooth: 2

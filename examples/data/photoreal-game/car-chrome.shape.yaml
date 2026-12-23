@@ -1,0 +1,23 @@
+# car-chrome.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Reflectors and rims of the headlights, door handles, bezels of the rear
+# lights.
+version: 1
+shape:
+  type: mirror
+  axis: z
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, name: reflector, radius: 0.112, height: 0.16, location: [1.77, 0.73, 0.55], rotation: [0, 0, 1.5708]}
+            - {type: ellipsoid, radii: [0.145, 0.100, 0.100], location: [1.85, 0.73, 0.55]}
+        - {type: torus, name: rim, radius: 0.114, radius2: 0.016, location: [1.852, 0.73, 0.55], rotation: [0, 0, 1.5708]}
+        - {type: torus, name: rim of the rear light, radius: 0.088, radius2: 0.010, location: [-1.874, 0.72, 0.58], rotation: [0, 0, 1.5708]}
+        - {type: capsule, name: door handle, from: [-0.30, 0.93, 0.795], to: [-0.16, 0.93, 0.795], radius: 0.011}
+        - {type: capsule, from: [-0.30, 0.93, 0.795], to: [-0.30, 0.93, 0.745], radius: 0.010}
+        - {type: capsule, from: [-0.16, 0.93, 0.795], to: [-0.16, 0.93, 0.745], radius: 0.010}

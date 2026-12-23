@@ -1,0 +1,46 @@
+# car-seats.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Two seats in front and a bench behind, in leather.
+version: 1
+shape:
+  type: union
+  color: [0.42, 0.22, 0.12]
+  children:
+    - type: union
+      smooth: 0.03
+      location: [-0.34, 0, -0.34]
+      children:
+        - {type: box, name: cushion, size: [0.50, 0.13, 0.48], round: 0.055, location: [0.04, 0.475, 0], rotation: [0, 0, 0.10]}
+        - type: mirror
+          axis: z
+          children: [{type: capsule, name: side of the cushion, from: [-0.12, 0.50, 0.21], to: [0.24, 0.535, 0.21], radius: 0.045}]
+        - {type: box, name: back, size: [0.12, 0.58, 0.46], round: 0.055, location: [-0.29, 0.80, 0], rotation: [0, 0, 0.24]}
+        - type: mirror
+          axis: z
+          children: [{type: capsule, name: side of the back, from: [-0.17, 0.62, 0.21], to: [-0.27, 0.98, 0.20], radius: 0.045}]
+        - {type: box, name: head rest, size: [0.09, 0.15, 0.26], round: 0.04, location: [-0.40, 1.17, 0], rotation: [0, 0, 0.18]}
+        - {type: capsule, from: [-0.37, 1.00, 0.06], to: [-0.40, 1.14, 0.06], radius: 0.008}
+        - {type: capsule, from: [-0.37, 1.00, -0.06], to: [-0.40, 1.14, -0.06], radius: 0.008}
+    - type: union
+      smooth: 0.03
+      location: [-0.34, 0, 0.34]
+      children:
+        - {type: box, name: cushion, size: [0.50, 0.13, 0.48], round: 0.055, location: [0.04, 0.475, 0], rotation: [0, 0, 0.10]}
+        - type: mirror
+          axis: z
+          children: [{type: capsule, name: side of the cushion, from: [-0.12, 0.50, 0.21], to: [0.24, 0.535, 0.21], radius: 0.045}]
+        - {type: box, name: back, size: [0.12, 0.58, 0.46], round: 0.055, location: [-0.29, 0.80, 0], rotation: [0, 0, 0.24]}
+        - type: mirror
+          axis: z
+          children: [{type: capsule, name: side of the back, from: [-0.17, 0.62, 0.21], to: [-0.27, 0.98, 0.20], radius: 0.045}]
+        - {type: box, name: head rest, size: [0.09, 0.15, 0.26], round: 0.04, location: [-0.40, 1.17, 0], rotation: [0, 0, 0.18]}
+        - {type: capsule, from: [-0.37, 1.00, 0.06], to: [-0.40, 1.14, 0.06], radius: 0.008}
+        - {type: capsule, from: [-0.37, 1.00, -0.06], to: [-0.40, 1.14, -0.06], radius: 0.008}
+    - type: union
+      smooth: 0.03
+      children:
+        - {type: box, name: bench, size: [0.46, 0.14, 0.94], round: 0.055, location: [-1.10, 0.52, 0], rotation: [0, 0, 0.08]}
+        - {type: box, name: back of the bench, size: [0.12, 0.50, 0.94], round: 0.055, location: [-1.37, 0.80, 0], rotation: [0, 0, 0.22]}

@@ -1,0 +1,16 @@
+# car-lenses.shape.yaml - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The glass before the headlights, slightly domed.
+version: 1
+shape:
+  type: mirror
+  axis: z
+  children:
+    - type: intersect
+      children:
+        - {type: cylinder, radius: 0.102, height: 0.2, location: [1.85, 0.73, 0.55], rotation: [0, 0, 1.5708]}
+        - {type: ellipsoid, radii: [0.045, 0.15, 0.15], location: [1.845, 0.73, 0.55]}
+        - {type: plane, normal: [-1, 0, 0], offset: -1.845}

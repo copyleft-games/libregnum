@@ -1,0 +1,13 @@
+# lens.rmat - examples/photoreal-game.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The glass before a lamp.
+version: 1
+name: lens
+base_color: [0.97, 0.98, 0.97, 1.0]
+metallic: 0.0
+roughness: 0.03
+transmission: 1.0
+ior: 1.5
