@@ -429,6 +429,7 @@ struct _LrgWorld3DRenderer
 	gboolean                 glass_on;
 	GPtrArray               *glass;             /* borrowed LrgRenderItem */
 	guint                    glass_copies;
+	gboolean                 glass_blurred;     /* some of it is rough */
 	LrgWetDraw              *wet;               /* rain and wet surfaces, NULL until there is some */
 
 	/* Frame debugger (0.9.0).  capture is reffed; replay_rt is ours. */
@@ -2918,6 +2919,8 @@ box_is_outside (const gfloat           *m,
 
 /* the roughness from which on glass is a surface to focus on */
 #define GLASS_FROSTED (0.35f)
+/* and that from which on it blurs what is behind it (LRG_GLASS_GLSL) */
+#define GLASS_BLURRED (0.08f)
 
 /* Whether this frame draws @item as glass. */
 static gboolean
@@ -2931,6 +2934,53 @@ item_is_glass (LrgWorld3DRenderer  *self,
 	mat = LRG_MATERIAL (item->material);
 	return lrg_material_get_transmission (mat) > 0.0f && lrg_material_get_shading_model (mat) == LRG_SHADING_MODEL_LIT &&
 	       item->kind != LRG_RENDER_ITEM_BILLBOARD && item->kind != LRG_RENDER_ITEM_CUSTOM;
+}
+
+/*
+ * World -> the frame drops ride in on a thing with the matrix @world: it turns
+ * and moves with the thing, but keeps the size of the world, whatever the
+ * thing's scale, and its Y axis is the one of the thing that points up most,
+ * so that drops run down on what lies on its side.  FALSE for a flat matrix.
+ */
+static gboolean
+rain_frame (const gfloat *world,
+            gfloat       *out)
+{
+	gfloat m[16], best = 0.0f;
+	guint  up = 1, i, k;
+
+	lrg_math3d_identity (m);
+	for (i = 0; i < 3; i++)
+	{
+		const gfloat *a = world + 4 * i;
+		const gfloat  n = sqrtf (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+
+		if (!(n > 1e-9f) || !isfinite (n))
+			return FALSE;
+		/* a hair in favour of Y, or a cube on its corner would flip about */
+		if (fabsf (a[1]) / n * (i == 1 ? 1.05f : 1.0f) > fabsf (best))
+		{
+			best = a[1] / n * (i == 1 ? 1.05f : 1.0f);
+			up = i;
+		}
+		for (k = 0; k < 3; k++)
+			m[4 * i + k] = a[k] / n;
+	}
+	if (up != 1)
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat t = m[4 + k];
+
+			m[4 + k] = m[4 * up + k];
+			m[4 * up + k] = t;
+		}
+	for (k = 0; k < 3; k++)
+	{
+		if (best < 0.0f)
+			m[4 + k] = -m[4 + k];
+		m[12 + k] = world[12 + k];
+	}
+	return lrg_math3d_invert (m, out);
 }
 
 static void
@@ -3050,7 +3100,7 @@ replay_item (const LrgRenderItem *item,
 				const gint loc = rlGetLocationUniform (shader.id, "lrgWetLocal");
 				gfloat     local[16];
 
-				if (loc >= 0 && lrg_math3d_invert (item->world_matrix, local))
+				if (loc >= 0 && rain_frame (item->world_matrix, local))
 				{
 					rlEnableShader (shader.id);
 					rlSetUniformMatrix (loc, to_matrix (local));
@@ -4449,7 +4499,7 @@ draw_glass (LrgWorld3DRenderer  *self,
 {
 	GrlShader   *shader = self->gpu ? lrg_light_set_get_glass_shader_private (self->lights) : NULL;
 	LrgMaterial *mat = LRG_MATERIAL (item->material);
-	gboolean     blurred = lrg_material_get_roughness (mat) > 0.08f, fresh;
+	gboolean     blurred = lrg_material_get_roughness (mat) > GLASS_BLURRED, fresh;
 	Replay       r = *from;
 	guint        fbo, behind;
 	gint         rect[4], levels = 0;
@@ -4457,10 +4507,7 @@ draw_glass (LrgWorld3DRenderer  *self,
 
 	r.glass = TRUE;
 	if (shader == NULL)
-	{
-		replay_item (item, LRG_RENDER_CATEGORY_TRANSPARENT, &r);
-		return;
-	}
+		goto solid;
 	if (!item_rect (self, item, blurred ? 0.3f : 0.06f, self->rt.width, self->rt.height, rect))
 		return;
 	/* the first copy is of everything solid; after it the nearest pieces, which
@@ -4474,10 +4521,12 @@ draw_glass (LrgWorld3DRenderer  *self,
 	}
 	rlDrawRenderBatchActive ();
 	fbo = rlGetActiveFramebuffer ();
-	behind = _lrg_realtime_glass_behind (self->realtime, fbo, fresh ? rect : NULL, blurred, &levels);
+	/* the first one serves frosted pieces that get none, too */
+	behind = _lrg_realtime_glass_behind (self->realtime, fbo, fresh ? rect : NULL,
+	                                     blurred || (self->glass_copies == 0 && self->glass_blurred), &levels);
 	rlEnableFramebuffer (fbo);
 	if (behind == 0)
-		return;
+		goto solid;
 	view[0] = (gfloat) self->rt.width;
 	view[1] = (gfloat) self->rt.height;
 	view[2] = (gfloat) levels;
@@ -4486,13 +4535,18 @@ draw_glass (LrgWorld3DRenderer  *self,
 	view[3] = CLAMP (view[3] * 0.8f, 0.0f, 1000.0f);
 	lrg_math3d_multiply (self->cur_proj, self->cur_view, m);
 	if (!lrg_light_set_bind_glass_private (self->lights, behind, view, self->glass_copies == 0 ? m : NULL))
-		return;
+		goto solid;
 	self->glass_copies++;
 	r.lit_shader = r.unlit_shader = *(Shader *) grl_shader_get_handle (shader);
 	r.layered = FALSE;
 	replay_item (item, LRG_RENDER_CATEGORY_TRANSPARENT, &r);
 	rlDrawRenderBatchActive ();
 	rlDisableDepthMask ();
+	return;
+
+solid:
+	/* the driver cannot: better a solid pane than none */
+	replay_item (item, LRG_RENDER_CATEGORY_TRANSPARENT, &r);
 }
 
 /* The glass further away than @depth, which the pass has come to. */
@@ -4529,8 +4583,11 @@ find_glass (const LrgRenderItem *item,
 	LrgWorld3DRenderer *self = (LrgWorld3DRenderer *) user_data;
 
 	(void) category;
-	if (item_is_glass (self, item))
-		g_ptr_array_add (self->glass, (gpointer) item);
+	if (!item_is_glass (self, item))
+		return;
+	g_ptr_array_add (self->glass, (gpointer) item);
+	if (lrg_material_get_roughness (LRG_MATERIAL (item->material)) > GLASS_BLURRED)
+		self->glass_blurred = TRUE;
 }
 
 /* Replays one colour category. */
@@ -4553,6 +4610,7 @@ replay_category (LrgWorld3DRenderer   *self,
 	{
 		g_ptr_array_set_size (self->glass, 0);
 		self->glass_copies = 0;
+		self->glass_blurred = FALSE;
 		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_OPAQUE, find_glass, self);
 		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_CUTOUT, find_glass, self);
 		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_TRANSPARENT, find_glass, self);
@@ -4594,17 +4652,24 @@ transparent_item (const LrgRenderItem *item,
 	replay_item (item, category, user_data);
 }
 
+typedef struct
+{
+	LrgWorld3DRenderer *self;
+	gboolean            same;
+} PrepassCheck;
+
 /* Whether the colour passes put @item exactly where the prepass did. */
 static void
 check_prepass_item (const LrgRenderItem *item,
                     LrgRenderCategory    category,
                     gpointer             user_data)
 {
-	gboolean    *same = (gboolean *) user_data;
-	LrgMaterial *mat = item->material != NULL && LRG_IS_MATERIAL (item->material) ? LRG_MATERIAL (item->material) : NULL;
+	PrepassCheck *check = (PrepassCheck *) user_data;
+	gboolean     *same = &check->same;
+	LrgMaterial  *mat = item->material != NULL && LRG_IS_MATERIAL (item->material) ? LRG_MATERIAL (item->material) : NULL;
 
 	/* glass is drawn after the solid passes */
-	if (mat != NULL && lrg_material_get_transmission (mat) > 0.0f)
+	if (item_is_glass (check->self, item))
 		return;
 	/* a shader of the game may move vertices or leave out pixels */
 	if (mat != NULL && lrg_material_get_shading_model (mat) == LRG_SHADING_MODEL_CUSTOM)
@@ -4657,13 +4722,13 @@ use_prepass_depth (LrgWorld3DRenderer *self,
                    gint                w,
                    gint                h)
 {
-	gboolean same = TRUE;
+	PrepassCheck check = { self, TRUE };
 
 	if (self->mode != LRG_WORLD3D_RENDER_MODE_LIT || self->capture != NULL)
 		return FALSE;
-	lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_OPAQUE, check_prepass_item, &same);
-	lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_CUTOUT, check_prepass_item, &same);
-	if (!same)
+	lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_OPAQUE, check_prepass_item, &check);
+	lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_CUTOUT, check_prepass_item, &check);
+	if (!check.same)
 		return FALSE;
 	rlDrawRenderBatchActive ();
 	if (!_lrg_depth_prepass_copy_depth (self->prepass, fbo, w, h))

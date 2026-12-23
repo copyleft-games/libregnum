@@ -307,6 +307,30 @@ test_component (void)
 	g_assert_cmpfloat (lrg_light_component_get_intensity (light), ==, 3.0f);
 }
 
+/* A night without any light is dark, too, once its sky was drawn; an
+ * environment nobody has drawn yet says nothing. */
+static void
+test_black_night (void)
+{
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_autoptr(LrgEntity3D)        lamp = lrg_entity3d_new_with_name ("Lamp");
+	g_autoptr(LrgLampComponent)   c = lrg_lamp_component_new ();
+	g_autofree gfloat            *p = NULL;
+
+	NEED_GPU ();
+	g_object_set (c, "automatic", TRUE, NULL);
+	lrg_entity3d_add_component (lamp, LRG_COMPONENT (c));
+	lrg_world3d_add_entity (world, lamp);
+	sky (world, 0.0f);
+	lrg_world3d_step (world, 0.1f);
+	g_assert_cmpfloat (lrg_lamp_component_get_level (c), ==, 0.0f);
+	r = renderer_with ("{level: high, " PLAIN "}");
+	p = shoot (r, world, 1, NULL);
+	lrg_world3d_step (world, 0.1f);
+	g_assert_cmpfloat (lrg_lamp_component_get_level (c), ==, 1.0f);
+}
+
 /* A level over another: what it says changes, what it does not stays. */
 static void
 test_base (void)
@@ -415,6 +439,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/lamps/beam", test_beam);
 	g_test_add_func ("/lamps/component", test_component);
+	g_test_add_func ("/lamps/black-night", test_black_night);
 	g_test_add_func ("/lamps/base", test_base);
 	g_test_add_func ("/lamps/streaks", test_streaks);
 	gpu_ready = gpu_init ();

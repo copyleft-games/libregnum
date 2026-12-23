@@ -148,6 +148,12 @@ static const gchar wet_rain_vs[] =
 	"    q += dot(q, q.yxz + 33.33);\n"
 	"    return fract((q.xxy + q.yzz) * q.zyx);\n"
 	"}\n"
+	/* a drop scatters some of a lamp's light; before the lamp it is bright, but
+	 * no lamp itself */
+	"vec3 lamps(vec3 p) {\n"
+	"    vec3 l = pow(max(lrg_light_sample(p), vec3(0.0)), vec3(2.2));\n"
+	"    return l * (1.2 / (1.0 + 0.8 * max(l.r, max(l.g, l.b))));\n"
+	"}\n"
 	/* how far below the first thing in the way @p is, along the rain */
 	"float below(vec3 p) {\n"
 	"    if (coverOn == 0) return -1000.0;\n"
@@ -193,7 +199,7 @@ static const gchar wet_rain_vs[] =
 	"        q += side * (corner.x * 0.5 * width * grown / px);\n"
 	"        gl_Position = viewProj * vec4(q, 1.0);\n"
 	"        float far = smoothstep(0.5 * box.x, 0.3 * box.x, length(p.xz - eye.xz));\n"
-	"        tint = vec4(sky + pow(lrg_light_sample(p), vec3(2.2)) * 1.5, 0.62 * min(px / grown * 2.6, 1.0) * far);\n"
+	"        tint = vec4(sky + lamps(p), 0.62 * min(px / grown * 2.6, 1.0) * far);\n"
 	"        seed = vec4(0.0, 0.0, 0.0, 0.0);\n"
 	"        return;\n"
 	"    }\n"
@@ -217,7 +223,7 @@ static const gchar wet_rain_vs[] =
 	"    vec3 rise = normalize(cross(side, to));\n"
 	"    p += side * (corner.x * size) + rise * ((corner.y * 2.0 - 0.35) * size);\n"
 	"    gl_Position = viewProj * vec4(p, 1.0);\n"
-	"    tint = vec4(sky + pow(lrg_light_sample(p), vec3(2.2)) * 1.5, 0.75 * smoothstep(0.5 * reach, 0.35 * reach, length(p.xz - eye.xz)));\n"
+	"    tint = vec4(sky + lamps(p), 0.75 * smoothstep(0.5 * reach, 0.35 * reach, length(p.xz - eye.xz)));\n"
 	"    seed = vec4(age, 1.0, k.x, size * eye.w / dist);\n"
 	"}\n";
 
@@ -246,8 +252,10 @@ static const gchar wet_rain_fs[] =
 	"            vec2 w = normalize(vec2(v.x, v.y - 8.4 * t));\n"
 	"            vec2 d = p - q;\n"
 	"            d = vec2(dot(d, w) * 0.6, dot(d, vec2(-w.y, w.x)));\n"
-	"            float s = 0.012 + 0.022 * r.z * r.z;\n"
-	"            a = max(a, (1.0 - smoothstep(s, s + soft, length(d))) * min(1.0, s * seed.w));\n"
+	"            float s = (0.012 + 0.022 * r.z * r.z) * seed.w;\n"
+	/* in pixels: smaller than one it gets fainter, not wider */
+	"            float shown = max(s, 0.6);\n"
+	"            a = max(a, (1.0 - smoothstep(shown * 0.6, shown + 0.7, length(d) * seed.w)) * min(1.0, s / 0.6));\n"
 	"        }\n"
 	/* the sheet that stands up for a moment */
 	"        float w = 0.12 + 0.5 * t;\n"
@@ -584,8 +592,14 @@ _lrg_wet_draw_cover_begin (LrgWetDraw   *self,
 	const gfloat   up[3] = { 0.0f, 0.0f, 1.0f };
 	guint          k;
 
-	if (!self->on || resolution < 16 || !ensure_cover (self, resolution))
+	if (!self->on)
 		return FALSE;
+	if (resolution < 16 || !ensure_cover (self, resolution))
+	{
+		/* one drawn before says nothing about this frame */
+		self->cover_ready = FALSE;
+		return FALSE;
+	}
 	area = _lrg_wet_weather_get (self->weather, LRG_WET_AREA) * 1.5f;
 	for (k = 0; k < 3; k++)
 	{

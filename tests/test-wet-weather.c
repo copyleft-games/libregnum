@@ -492,6 +492,73 @@ test_beads (void)
 	g_assert_cmpfloat (with, >, without * 3.0f + 1.0f);
 }
 
+/* The box of the close-up, @size times @scale large and turned by @turn round Z. */
+static LrgWorld3D *
+yard_with_box (LrgMaterial   *ground,
+               LrgMaterial   *red,
+               LrgWetWeather *w,
+               gfloat         size,
+               gfloat         scale,
+               gfloat         turn)
+{
+	LrgWorld3D  *world = yard (ground, NULL, w);
+	const gfloat here[3] = { 1.2f, 0.4f, 0.6f }, by[3] = { scale, scale, scale }, turned[3] = { 0.0f, 0.0f, turn };
+	LrgEntity3D *box = add (world, LRG_PRIMITIVE_CUBE, here, by, red);
+
+	g_object_set (lrg_entity3d_get_component (box, LRG_TYPE_MESH_RENDERER_COMPONENT), "size-x", size, "size-y", size,
+	              "size-z", size, NULL);
+	lrg_entity3d_set_rotation_euler (box, turned);
+	return world;
+}
+
+/* How much the front of the box in @a differs from the mirror image of that
+ * in @b. */
+static gfloat
+mirrored (const gfloat *a,
+          const gfloat *b)
+{
+	gfloat sum = 0.0f;
+	gint   x, y;
+
+	for (y = 75; y < H - 6; y++)
+		for (x = 40; x < W - 40; x++)
+			sum += fabsf (a[(y * W + x) * 3 + 1] - b[(y * W + W - 1 - x) * 3 + 1]);
+	return sum / (gfloat) ((H - 81) * (W - 80));
+}
+
+/* Drops are as large on a small model that was scaled up, and sit the same way
+ * on a thing that lies on its side. */
+static void
+test_beads_frame (void)
+{
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_autoptr(LrgWetWeather)      w = weather_with (0.0f, 1.0f, 0.0f);
+	g_autoptr(LrgMaterial)        ground = matt (0.3f, 0.3f, 0.3f), red = matt (0.5f, 0.05f, 0.05f);
+	g_autoptr(LrgWorld3D)         one = NULL, scaled = NULL, lying = NULL;
+	g_autofree gfloat            *a = NULL, *b = NULL, *c = NULL;
+
+	NEED_GPU ();
+	lrg_material_set_roughness (red, 0.1f);
+	lrg_material_set_porosity (red, 0.0f);
+	lrg_material_set_rain_drops (red, 1.0f);
+	one = yard_with_box (ground, red, w, 0.8f, 1.0f, 0.0f);
+	scaled = yard_with_box (ground, red, w, 0.1f, 8.0f, 0.0f);
+	lying = yard_with_box (ground, red, w, 0.8f, 1.0f, (gfloat) G_PI_2);
+	r = renderer_with ("{level: high, temporal_antialiasing: false, " BARE "}");
+	close_up = TRUE;
+	a = shoot (r, one, 2, "beads-one");
+	b = shoot (r, scaled, 2, "beads-scaled");
+	c = shoot (r, lying, 2, "beads-lying");
+	close_up = FALSE;
+	/* its X axis points up now and its Y axis to the left: the same pattern,
+	 * seen in a mirror */
+	g_test_message ("scaled differs by %.5f, lying by %.5f, standing from its own mirror image by %.5f",
+	                (gdouble) change (a, b, 4, W - 4), (gdouble) mirrored (a, c), (gdouble) mirrored (a, a));
+	g_assert_cmpfloat (change (a, b, 4, W - 4), <, 0.00005f);
+	g_assert_cmpfloat (mirrored (a, a), >, 0.0001f);
+	g_assert_cmpfloat (mirrored (a, c), <, mirrored (a, a) * 0.2f);
+}
+
 /* It rains in the open, not under the roof; also without any quality. */
 static void
 test_rain (void)
@@ -516,6 +583,33 @@ test_rain (void)
 		g_assert_cmpfloat (change (dry, wet, 150, W - 4), >, 0.0001f);
 		g_assert_cmpfloat (change (dry, wet, 4, 50), <, change (dry, wet, 150, W - 4) * 0.1f);
 	}
+}
+
+/* Without a cover map it rains under roofs, also when there was one before. */
+static void
+test_no_cover (void)
+{
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_autoptr(LrgRenderQuality)   none = NULL;
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgWetWeather)      w = weather_with (1.0f, 0.0f, 0.0f);
+	g_autoptr(LrgMaterial)        ground = matt (0.02f, 0.02f, 0.02f);
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autofree gfloat            *dry = NULL, *with = NULL, *without = NULL;
+
+	NEED_GPU ();
+	world = yard (ground, NULL, w);
+	r = renderer_with ("{level: high, wet_surfaces: false, " BARE "}");
+	with = shoot (r, world, 3, NULL);
+	none = lrg_render_quality_new_from_data ("{level: high, wet_surfaces: false, rain_cover_resolution: 0, " BARE "}", -1, &error);
+	g_assert_no_error (error);
+	lrg_world3d_renderer_set_quality (r, none);
+	without = shoot (r, world, 3, NULL);
+	lrg_wet_weather_set_rain (w, 0.0f);
+	dry = shoot (r, world, 3, NULL);
+	g_test_message ("under the roof: %.6f with a map, %.6f without", (gdouble) change (dry, with, 4, 50),
+	                (gdouble) change (dry, without, 4, 50));
+	g_assert_cmpfloat (change (dry, without, 4, 50), >, change (dry, with, 4, 50) * 4.0f + 0.00002f);
 }
 
 /* Dry weather draws nothing at all. */
@@ -568,7 +662,9 @@ main (int   argc,
 	g_test_add_func ("/wet-weather/puddles", test_puddles);
 	g_test_add_func ("/wet-weather/ripples", test_ripples);
 	g_test_add_func ("/wet-weather/beads", test_beads);
+	g_test_add_func ("/wet-weather/beads-frame", test_beads_frame);
 	g_test_add_func ("/wet-weather/rain", test_rain);
+	g_test_add_func ("/wet-weather/no-cover", test_no_cover);
 	g_test_add_func ("/wet-weather/dry", test_dry);
 	gpu_ready = gpu_init ();
 	result = g_test_run ();

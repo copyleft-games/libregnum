@@ -277,6 +277,7 @@ enum
 	LOC_GLASS,
 	LOC_GLASS_TINT,
 	LOC_WET_TAKE,
+	LOC_WET_LOCAL,
 	LOC_SAMPLER_FIRST,
 	N_LOCS = LOC_SAMPLER_FIRST + LRG_MATERIAL_N_SLOTS
 };
@@ -2557,6 +2558,7 @@ cache_locations (LrgMaterial *self,
 	self->locs[LOC_ANISO] = rlGetLocationUniform (shader_id, "lrgAniso");
 	self->locs[LOC_SUBSURFACE] = rlGetLocationUniform (shader_id, "lrgSubsurface");
 	self->locs[LOC_WET_TAKE] = rlGetLocationUniform (shader_id, "lrgWetTake");
+	self->locs[LOC_WET_LOCAL] = rlGetLocationUniform (shader_id, "lrgWetLocal");
 	self->locs[LOC_GLASS] = rlGetLocationUniform (shader_id, "lrgGlass");
 	self->locs[LOC_GLASS_TINT] = rlGetLocationUniform (shader_id, "lrgGlassTint");
 	for (i = 0; i < LRG_MATERIAL_N_SLOTS; i++)
@@ -2895,6 +2897,14 @@ lrg_material_apply (LrgMaterial *self,
 		const gfloat dry[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 
 		set_uniform_checked (self->locs[LOC_WET_TAKE], take[0] + take[1] + take[2] > 0.0f ? take : dry, RL_SHADER_UNIFORM_VEC4);
+		/* drops lie in the world until the renderer says what they ride on */
+		if (take[2] > 0.0f && self->locs[LOC_WET_LOCAL] >= 0)
+		{
+			const Matrix same = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+			                      0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+
+			rlSetUniformMatrix (self->locs[LOC_WET_LOCAL], same);
+		}
 	}
 
 	unit = LRG_MATERIAL_CUSTOM_TEXTURE_UNIT;

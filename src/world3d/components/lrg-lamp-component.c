@@ -185,9 +185,9 @@ is_dark (LrgLampComponent *self)
 		lrg_environment_compute_sh (env, 8, NULL);
 		lrg_environment_sample_diffuse (env, up, light);
 	}
-	/* nothing at all: there is no sky yet */
+	/* nothing at all: a black night, or a sky nobody has seen yet */
 	if (light[0] + light[1] + light[2] <= 0.0f)
-		return FALSE;
+		return lrg_environment_is_baked (env);
 	return 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2] < self->darkness;
 }
 
