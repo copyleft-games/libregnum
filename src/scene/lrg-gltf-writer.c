@@ -22,6 +22,14 @@
 #include "lrg-gltf-writer.h"
 #include "../lrg-enums.h"
 #include "../core/lrg-math3d.h"
+#include "../ecs/lrg-component.h"
+#include "../graphics/lrg-material.h"
+#include "../groom/lrg-groom-component.h"
+#include "../groom/lrg-groom-component-private.h"
+#include "../lighting/lrg-trace-private.h"
+#include "../scene/lrg-material3d.h"
+#include "../world3d/lrg-entity3d.h"
+#include "../world3d/components/lrg-mesh-renderer-component.h"
 
 #define GLB_MAGIC      (0x46546C67u)
 #define GLB_CHUNK_JSON (0x4E4F534Au)
@@ -442,6 +450,146 @@ lrg_gltf_writer_add_instance (LrgGltfWriter *self,
 	              name != NULL && *name != '\0' ? g_strdup (name)
 	              : g_strdup_printf ("%s_%u", m->name, self->instances->len),
 	              matrix);
+}
+
+/* What a mesh renderer draws, without a window when it can. */
+static LrgMeshData *
+renderer_mesh (LrgMeshRendererComponent *renderer)
+{
+	const LrgMeshData *mesh = lrg_mesh_renderer_component_get_mesh_data (renderer);
+	const gchar       *asset = lrg_mesh_renderer_component_get_mesh_asset (renderer);
+	GrlModel          *model;
+
+	if (mesh != NULL)
+		return lrg_mesh_data_copy (mesh);
+	model = lrg_mesh_renderer_component_get_model (renderer);
+	if (model != NULL)
+		return lrg_mesh_data_new_from_model (model, NULL);
+	if (asset == NULL || *asset == '\0')
+	{
+		g_autoptr(LrgUvMesh) uv = NULL;
+		LrgPrimitiveType     primitive = lrg_mesh_renderer_component_get_primitive (renderer);
+		gfloat               params[4];
+
+		_lrg_trace_primitive_params (renderer, primitive, params);
+		uv = lrg_uv_mesh_new_primitive (primitive, params);
+		return uv != NULL ? lrg_mesh_data_new_from_uv_mesh (uv) : NULL;
+	}
+	return NULL;
+}
+
+static guint
+add_renderer (LrgGltfWriter            *self,
+              LrgMeshRendererComponent *renderer,
+              const gchar              *name,
+              const gfloat             *matrix)
+{
+	g_autoptr(LrgMeshData) mesh = renderer_mesh (renderer);
+	g_autoptr(LrgMaterial) other = NULL;
+	GObject               *shown = lrg_mesh_renderer_component_get_effective_material (renderer);
+	guint                  id;
+	guint                  i;
+
+	if (mesh == NULL || lrg_mesh_data_get_n_triangles (mesh) == 0)
+		return 0;
+	if (LRG_IS_MATERIAL (shown))
+		other = LRG_MATERIAL (g_object_ref (shown));
+	else if (LRG_IS_MATERIAL3D (shown))
+		other = lrg_material3d_to_material (LRG_MATERIAL3D (shown));
+	id = lrg_gltf_writer_add_mesh (self, name, mesh, matrix);
+	for (i = 0; i < MAX (lrg_mesh_data_get_n_material_slots (mesh), 1); i++)
+	{
+		LrgMaterial *slot = lrg_mesh_renderer_component_get_slot_material (renderer, i);
+
+		lrg_gltf_writer_set_material (self, id, i, slot != NULL ? slot : other);
+	}
+	return 1;
+}
+
+static guint
+add_groom (LrgGltfWriter     *self,
+           LrgGroomComponent *groom,
+           LrgGroomDetail     detail,
+           const gfloat      *matrix)
+{
+	LrgGroomCoat *coat = lrg_groom_component_get_coat (groom);
+	guint         n = 0;
+	guint         i;
+
+	for (i = 0; coat != NULL && i < lrg_groom_coat_get_n_layers (coat); i++)
+	{
+		g_autoptr(LrgMaterial) material = NULL;
+		g_autoptr(LrgMeshData) mesh = _lrg_groom_component_build_layer (groom, i, detail, &material);
+		guint                  id;
+
+		if (mesh == NULL || lrg_mesh_data_get_n_triangles (mesh) == 0)
+			continue;
+		/* uv2 is how the strands sway, which only the engine reads */
+		lrg_mesh_data_remove_attribute (mesh, LRG_MESH_ATTRIBUTE_UV2);
+		id = lrg_gltf_writer_add_mesh (self, lrg_groom_coat_get_layer_name (coat, i), mesh, matrix);
+		lrg_gltf_writer_set_material (self, id, 0, material);
+		if (detail == LRG_GROOM_DETAIL_CARD && material != NULL &&
+		    lrg_material_get_texture_ref (material, LRG_MATERIAL_SLOT_ALBEDO) == NULL)
+		{
+			g_autoptr(GrlImage) image = lrg_groom_coat_bake_texture (coat, i, 512,
+				lrg_groom_coat_get_layer_kind (coat, i) == LRG_GROOM_KIND_FEATHERS ? 256 : 128);
+
+			if (image != NULL)
+				lrg_gltf_writer_set_material_image (self, material, LRG_MATERIAL_SLOT_ALBEDO, image);
+		}
+		n++;
+	}
+	return n;
+}
+
+static guint
+add_entity (LrgGltfWriter  *self,
+            LrgEntity3D    *entity,
+            LrgGroomDetail  detail,
+            const gfloat   *to_root)
+{
+	g_autoptr(GPtrArray) components = NULL;
+	gfloat               matrix[16];
+	guint                n = 0;
+	guint                i;
+
+	if (!lrg_entity3d_get_active (entity) || !lrg_entity3d_get_visible (entity))
+		return 0;
+	lrg_entity3d_get_world_matrix (entity, matrix);
+	lrg_math3d_multiply (to_root, matrix, matrix);
+	components = lrg_entity3d_get_components (entity);
+	for (i = 0; components != NULL && i < components->len; i++)
+	{
+		LrgComponent *component = g_ptr_array_index (components, i);
+
+		if (!lrg_component_get_enabled (component))
+			continue;
+		if (LRG_IS_MESH_RENDERER_COMPONENT (component))
+			n += add_renderer (self, LRG_MESH_RENDERER_COMPONENT (component), lrg_entity3d_get_name (entity),
+			                   matrix);
+		else if (LRG_IS_GROOM_COMPONENT (component))
+			n += add_groom (self, LRG_GROOM_COMPONENT (component), detail, matrix);
+	}
+	for (i = 0; i < lrg_entity3d_get_n_children (entity); i++)
+		n += add_entity (self, lrg_entity3d_get_child (entity, i), detail, to_root);
+	return n;
+}
+
+guint
+lrg_gltf_writer_add_entity (LrgGltfWriter  *self,
+                            LrgEntity3D    *entity,
+                            LrgGroomDetail  detail)
+{
+	gfloat matrix[16];
+	gfloat to_root[16];
+
+	g_return_val_if_fail (LRG_IS_GLTF_WRITER (self), 0);
+	g_return_val_if_fail (LRG_IS_ENTITY3D (entity), 0);
+
+	lrg_entity3d_get_world_matrix (entity, matrix);
+	if (!lrg_math3d_invert (matrix, to_root))
+		lrg_math3d_identity (to_root);
+	return add_entity (self, entity, detail, to_root);
 }
 
 void

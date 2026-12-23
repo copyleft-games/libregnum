@@ -75,6 +75,7 @@ save_character (LrgMeshData       *mesh,
 | =lrg_gltf_writer_new()= | an empty writer |
 | =lrg_gltf_writer_add_mesh()= | a mesh and its node; the mesh is copied |
 | =lrg_gltf_writer_add_instance()= | the same mesh at another place |
+| =lrg_gltf_writer_add_entity()= | what an [[file:../world3d/entity3d.org][entity]] and its children draw: mesh renderers and [[file:../groom/index.org][grooms]], with their materials; cards get their texture |
 | =lrg_gltf_writer_set_material()= | the material of a slot; without one: white, not metallic, roughness 0.5, named after the slot |
 | =lrg_gltf_writer_set_material_image()= | an image in memory for a texture slot, such as one from the [[file:mesh-painting.org][painter or baker]] |
 | =lrg_gltf_writer_add_skeleton()=, =lrg_gltf_writer_set_mesh_skeleton()= | bones as nodes, a skin, and the mesh bound to it |
