@@ -113,6 +113,32 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_depth_prepass_get_normals (LrgDepthPrepass *self);
 
 /**
+ * lrg_depth_prepass_set_high_precision:
+ * @self: an #LrgDepthPrepass
+ * @precise: %TRUE for half-float normals
+ *
+ * The normals have 8 bits a channel, enough for ambient occlusion; rays
+ * reflected on them hit in steps. Half floats take twice the memory; a
+ * driver that cannot draw into them keeps 8 bits.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_depth_prepass_set_high_precision (LrgDepthPrepass *self,
+                                           gboolean         precise);
+
+/**
+ * lrg_depth_prepass_get_high_precision:
+ * @self: an #LrgDepthPrepass
+ *
+ * Returns: whether the normals are half floats
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_depth_prepass_get_high_precision (LrgDepthPrepass *self);
+
+/**
  * lrg_depth_prepass_set_alpha_cutoff:
  * @self: an #LrgDepthPrepass
  * @cutoff: 0 .. 1; fragments whose albedo alpha is below it write no

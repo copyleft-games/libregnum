@@ -90,6 +90,10 @@ struct _LrgShadowRenderer
     gfloat   view_proj[LRG_SHADOW_MAX_CASCADES][16];
     gfloat   texel_world[LRG_SHADOW_MAX_CASCADES];
     gfloat   depth_per_world[LRG_SHADOW_MAX_CASCADES];
+    gfloat   sun_angle;      /* degrees the sun is seen under, 0: plain filter */
+    gfloat   sun_widest;
+    guint    sun_taps;
+    guint    noise_frame;    /* turns the taps, 0 while nothing averages frames */
     guint    n_points;
     guint    point_ids[LRG_SHADOW_MAX_POINT_LIGHTS];
     gfloat   point_pos[LRG_SHADOW_MAX_POINT_LIGHTS][3];
@@ -532,6 +536,8 @@ lrg_shadow_renderer_class_init (LrgShadowRendererClass *klass)
 static void
 lrg_shadow_renderer_init (LrgShadowRenderer *self)
 {
+    self->sun_widest = 1.0f;
+    self->sun_taps = 16;
     self->sun_resolution = 2048;
     self->cascades = 1;
     self->distance = 80.0f;
@@ -1679,6 +1685,7 @@ lrg_shadow_locations (Shader              shader,
     out_locs->spot_info = GetShaderLocation (shader, "spotShadowInfo");
     out_locs->spot_params = GetShaderLocation (shader, "spotShadowParams");
     out_locs->spot_map = GetShaderLocation (shader, "spotShadowMap");
+    out_locs->soft = GetShaderLocation (shader, "shadowSoft");
 
     unit = LRG_SHADOW_SUN_UNIT;
     SetShaderValue (shader, out_locs->sun_map, &unit, SHADER_UNIFORM_INT);
@@ -1710,6 +1717,16 @@ lrg_shadow_renderer_upload (LrgShadowRenderer        *self,
     filter = (gint)self->filter;
     SetShaderValue (shader, locs->filter, &filter, SHADER_UNIFORM_INT);
     SetShaderValue (shader, locs->strength, &self->strength, SHADER_UNIFORM_FLOAT);
+    if (locs->soft >= 0)
+    {
+        gfloat soft[4];
+
+        soft[0] = tanf (self->sun_angle * 0.5f * (gfloat)G_PI / 180.0f);
+        soft[1] = self->sun_widest;
+        soft[2] = (gfloat)self->sun_taps;
+        soft[3] = (gfloat)self->noise_frame;
+        SetShaderValue (shader, locs->soft, soft, SHADER_UNIFORM_VEC4);
+    }
 
     if (self->n_cascades > 0 && self->sun.color != 0)
     {
@@ -1849,4 +1866,61 @@ static void
 lrg_shadow_renderer_prewarmable_init (LrgPrewarmableInterface *iface)
 {
     iface->prewarm = lrg_shadow_renderer_prewarm;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Soft shadows                                                             */
+/* ------------------------------------------------------------------------ */
+
+void
+lrg_shadow_renderer_set_sun_softness (LrgShadowRenderer *self,
+                                      gfloat             angle,
+                                      gfloat             widest,
+                                      guint              taps)
+{
+    g_return_if_fail (LRG_IS_SHADOW_RENDERER (self));
+    g_return_if_fail (isfinite (angle) && isfinite (widest));
+
+    self->sun_angle = CLAMP (angle, 0.0f, 90.0f);
+    self->sun_widest = MAX (widest, 0.001f);
+    self->sun_taps = CLAMP (taps, 4, 64);
+}
+
+void
+lrg_shadow_renderer_get_sun_softness (LrgShadowRenderer *self,
+                                      gfloat            *angle,
+                                      gfloat            *widest,
+                                      guint             *taps)
+{
+    g_return_if_fail (LRG_IS_SHADOW_RENDERER (self));
+
+    if (angle != NULL)
+        *angle = self->sun_angle;
+    if (widest != NULL)
+        *widest = self->sun_widest;
+    if (taps != NULL)
+        *taps = self->sun_taps;
+}
+
+gfloat
+lrg_shadow_renderer_get_sun_split (LrgShadowRenderer *self)
+{
+    g_return_val_if_fail (LRG_IS_SHADOW_RENDERER (self), 0.6f);
+
+    return self->lambda;
+}
+
+guint
+lrg_shadow_renderer_get_filter (LrgShadowRenderer *self)
+{
+    g_return_val_if_fail (LRG_IS_SHADOW_RENDERER (self), 0);
+
+    return self->filter;
+}
+
+void
+lrg_shadow_renderer_set_noise_frame_private (LrgShadowRenderer *self,
+                                             guint              frame)
+{
+    self->noise_frame = frame;
 }
