@@ -207,6 +207,36 @@ test_get_pixel_bounds (void)
 }
 
 static void
+test_undo_limit (void)
+{
+    g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 4);
+    guint i;
+
+    g_assert_cmpuint (lrg_image_document_get_undo_limit (doc), ==, 64);
+    for (i = 0; i < 70; i++)
+        lrg_image_document_push_undo (doc);
+    for (i = 0; lrg_image_document_undo (doc); i++)
+        ;
+    g_assert_cmpuint (i, ==, 64);
+
+    /* a lower one drops the oldest at once, on both sides */
+    lrg_image_document_set_undo_limit (doc, 3);
+    for (i = 0; lrg_image_document_redo (doc); i++)
+        ;
+    g_assert_cmpuint (i, ==, 3);
+    for (i = 0; i < 9; i++)
+        lrg_image_document_push_undo (doc);
+    for (i = 0; lrg_image_document_undo (doc); i++)
+        ;
+    g_assert_cmpuint (i, ==, 3);
+
+    lrg_image_document_set_undo_limit (doc, 0);
+    lrg_image_document_push_undo (doc);
+    g_assert_false (lrg_image_document_can_undo (doc));
+    g_assert_false (lrg_image_document_can_redo (doc));
+}
+
+static void
 test_export_roundtrip (void)
 {
     g_autoptr(LrgImageDocument) doc = lrg_image_document_new (4, 4);
@@ -251,6 +281,7 @@ main (int argc, char *argv[])
     g_test_add_func ("/imagedoc/visibility", test_visibility);
     g_test_add_func ("/imagedoc/offset", test_offset);
     g_test_add_func ("/imagedoc/undo-redo", test_undo_redo);
+    g_test_add_func ("/imagedoc/undo-limit", test_undo_limit);
     g_test_add_func ("/imagedoc/get-pixel-bounds", test_get_pixel_bounds);
     g_test_add_func ("/imagedoc/export-roundtrip", test_export_roundtrip);
 

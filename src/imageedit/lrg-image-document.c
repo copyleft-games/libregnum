@@ -31,6 +31,7 @@ struct _LrgImageDocument
 
     GQueue     *undo;        /* of UndoEntry* (tail = most recent) */
     GQueue     *redo;
+    guint       undo_limit;
 };
 
 G_DEFINE_TYPE (LrgImageDocument, lrg_image_document, G_TYPE_OBJECT)
@@ -90,6 +91,7 @@ lrg_image_document_init (LrgImageDocument *self)
     self->dirty = TRUE;
     self->undo = g_queue_new ();
     self->redo = g_queue_new ();
+    self->undo_limit = UNDO_LIMIT;
 }
 
 LrgImageDocument *
@@ -625,8 +627,29 @@ lrg_image_document_push_undo (LrgImageDocument *self)
     clear_queue (self->redo);
 
     /* Cap memory: drop the oldest snapshots. */
-    while (g_queue_get_length (self->undo) > UNDO_LIMIT)
+    while (g_queue_get_length (self->undo) > self->undo_limit)
         undo_entry_free (g_queue_pop_head (self->undo));
+}
+
+void
+lrg_image_document_set_undo_limit (LrgImageDocument *self,
+                                   guint             limit)
+{
+    g_return_if_fail (LRG_IS_IMAGE_DOCUMENT (self));
+
+    self->undo_limit = limit;
+    while (g_queue_get_length (self->undo) > limit)
+        undo_entry_free (g_queue_pop_head (self->undo));
+    while (g_queue_get_length (self->redo) > limit)
+        undo_entry_free (g_queue_pop_head (self->redo));
+}
+
+guint
+lrg_image_document_get_undo_limit (LrgImageDocument *self)
+{
+    g_return_val_if_fail (LRG_IS_IMAGE_DOCUMENT (self), 0);
+
+    return self->undo_limit;
 }
 
 static gboolean
