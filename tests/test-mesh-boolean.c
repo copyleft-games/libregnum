@@ -362,6 +362,96 @@ test_large (void)
 	g_assert_cmpfloat_with_epsilon (volume_of (out), 4.0 / 3.0 * G_PI - lens, 0.03);
 }
 
+/* ==========================================================================
+ * Even triangles
+ * ========================================================================== */
+
+/* How far edges are from one length: standard deviation over mean, of the
+ * whole mesh. */
+static gdouble
+unevenness (const LrgMeshData *mesh,
+            gdouble           *out_mean)
+{
+	const gfloat *p = lrg_mesh_data_get_positions (mesh, NULL);
+	gsize         n;
+	const guint32 *indices = lrg_mesh_data_get_indices (mesh, &n);
+	gdouble       sum = 0.0;
+	gdouble       squares = 0.0;
+	gsize         i;
+
+	for (i = 0; i < n; i++)
+	{
+		const gfloat *a = p + (gsize) indices[i] * 3;
+		const gfloat *b = p + (gsize) indices[i % 3 == 2 ? i - 2 : i + 1] * 3;
+		gdouble       d2 = (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
+
+		sum += sqrt (d2);
+		squares += d2;
+	}
+	*out_mean = sum / (gdouble) n;
+	return sqrt (MAX (squares / (gdouble) n - *out_mean * *out_mean, 0.0)) / *out_mean;
+}
+
+static void
+test_even (void)
+{
+	g_autoptr(LrgMeshData)    box = new_box (0, 0, 0, 1, 1, 1);
+	g_autoptr(LrgMeshData)    hole = new_ball (0.35f, 0.5f, 0.5f, 1.0f, 40);
+	g_autoptr(LrgMeshData)    part = NULL;
+	g_autoptr(LrgMeshData)    even = NULL;
+	g_autoptr(LrgMeshSurface) surface = NULL;
+	g_autoptr(GError)         error = NULL;
+	gdouble                   mean;
+	gdouble                   before;
+	gdouble                   after;
+	guint                     i;
+
+	/* long slivers and small triangles, as booleans leave */
+	part = combine (box, hole, LRG_MESH_BOOLEAN_SUBTRACT);
+	before = unevenness (part, &mean);
+	even = lrg_mesh_data_remesh_even (part, 0.05f, 180.0f, 10, &error);
+	g_assert_no_error (error);
+	assert_closed (even);
+	after = unevenness (even, &mean);
+	g_test_message ("unevenness %.3f, then %.3f around %.4f", before, after, mean);
+	g_assert_cmpfloat (after, <, 0.25);
+	g_assert_cmpfloat (after, <, before * 0.4);
+	g_assert_cmpfloat_with_epsilon (mean, 0.05, 0.01);
+	/* the same surface: corners, edges and all */
+	g_assert_cmpfloat_with_epsilon (lrg_mesh_data_get_volume (even), lrg_mesh_data_get_volume (part), 2e-3);
+	g_assert_cmpfloat_with_epsilon (lrg_mesh_data_get_surface_area (even), lrg_mesh_data_get_surface_area (part), 0.02);
+	surface = lrg_mesh_surface_new (part, NULL, NULL);
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (even); i++)
+	{
+		LrgMeshPoint point;
+
+		g_assert_true (lrg_mesh_surface_closest_point (surface, lrg_mesh_data_get_positions (even, NULL) + i * 3, 1.0f,
+		                                               &point));
+		g_assert_cmpfloat (point.distance, <, 2e-3f);
+	}
+	/* uvs still say where a place on the lid is */
+	for (i = 0; i < lrg_mesh_data_get_n_vertices (even); i++)
+	{
+		const gfloat *at = lrg_mesh_data_get_positions (even, NULL) + i * 3;
+
+		/* the side x = 1: u is y, v is z */
+		if (at[0] > 1.0f - 1e-6f && lrg_mesh_data_get_normals (even, NULL)[i * 3] > 0.99f)
+			g_assert_cmpfloat_with_epsilon (lrg_mesh_data_get_uvs (even, NULL)[i * 2] +
+			                                lrg_mesh_data_get_uvs (even, NULL)[i * 2 + 1], at[1] + at[2], 1e-3);
+	}
+	/* a sheet a thousandth thick keeps both its sides */
+	{
+		g_autoptr(LrgMeshData) sheet = new_box (0, 0, 0, 1, 0.001f, 1);
+		g_autoptr(LrgMeshData) out = lrg_mesh_data_remesh_even (sheet, 0.1f, 30.0f, 5, &error);
+
+		g_assert_no_error (error);
+		assert_closed (out);
+		g_assert_cmpfloat_with_epsilon (lrg_mesh_data_get_volume (out), 0.001, 1e-5);
+	}
+	g_assert_null (lrg_mesh_data_remesh_even (box, 1e-9f, 180.0f, 1, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -373,6 +463,7 @@ main (int   argc,
 	g_test_add_func ("/mesh-boolean/open", test_open);
 	g_test_add_func ("/mesh-boolean/random", test_random);
 	g_test_add_func ("/mesh-boolean/large", test_large);
+	g_test_add_func ("/mesh-boolean/even", test_even);
 
 	return g_test_run ();
 }

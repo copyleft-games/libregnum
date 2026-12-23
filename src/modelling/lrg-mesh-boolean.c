@@ -1888,9 +1888,10 @@ make_mesh (const Result      *result,
 		for (c = 0; c < out->layers->len; c++)
 		{
 			LrgMeshLayer *layer = (LrgMeshLayer *) g_ptr_array_index (out->layers, c);
+			gfloat        value[4];
 
-			lrg_mesh_data_interpolate_layer (both, layer->name, source, u, v,
-			                                 layer->data + (gsize) i * layer->n_components);
+			lrg_mesh_data_interpolate_layer (both, layer->name, source, u, v, value);
+			memcpy (layer->data + (gsize) i * layer->n_components, value, layer->n_components * sizeof (gfloat));
 		}
 	}
 #undef SOURCE

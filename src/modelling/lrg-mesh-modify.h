@@ -246,6 +246,33 @@ LrgMeshData * lrg_mesh_data_boolean (const LrgMeshData  *a,
                                      GError            **error);
 
 /**
+ * lrg_mesh_data_remesh_even:
+ * @self: an #LrgMeshData
+ * @edge_length: how long edges should be, or 0 for a 64th of the longest side
+ * @crease_angle: bends of more than this many degrees are kept as edges, on
+ *   top of the ones the normals show; 180 for no others
+ * @iterations: how often, 1 .. 100; 10 is usual
+ * @error: (nullable): return location for a #GError
+ *
+ * Replaces the triangles by ones of even size and shape that lie on the same
+ * surface: long edges are cut, short ones joined, thin triangles turned, and
+ * vertices slide until they are spread evenly.  Unlike lrg_mesh_data_remesh()
+ * thin parts stay, and so do open borders, hard edges, seams of the uvs,
+ * submeshes, and all attributes and layers.  Vertices on borders, seams and
+ * hard edges stay on them, so triangles there are less even.
+ *
+ * Returns: (transfer full) (nullable): a new mesh, or %NULL on error
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_mesh_data_remesh_even (const LrgMeshData  *self,
+                                         gfloat              edge_length,
+                                         gfloat              crease_angle,
+                                         guint               iterations,
+                                         GError            **error);
+
+/**
  * lrg_mesh_data_boolean_exact:
  * @a: the first mesh, closed
  * @b: the second mesh, closed, in the same space

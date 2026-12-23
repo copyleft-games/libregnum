@@ -232,6 +232,22 @@ is_feature (const LrgSculptCore *core,
 	       (core->sets != NULL && core->sets[t0] != core->sets[t1]);
 }
 
+gboolean
+_lrg_sculpt_core_is_free (LrgSculptCore *self,
+                          guint32        point,
+                          GArray        *scratch)
+{
+	guint i;
+
+	if (self->next[point] != SC_NONE || self->first[point] == SC_NONE)
+		return FALSE;
+	_lrg_sculpt_core_neighbours (self, point, TRUE, scratch, NULL);
+	for (i = 0; i < scratch->len; i++)
+		if (is_feature (self, point, g_array_index (scratch, guint32, i)))
+			return FALSE;
+	return TRUE;
+}
+
 static void
 changed (Refine  *refine,
          guint32  point)
@@ -857,6 +873,7 @@ join_edge (Refine  *refine,
 		const gfloat *r;
 		gdouble       e1[3];
 		gdouble       e2[3];
+		gdouble       bend;
 
 		if (n_kept == 0)
 			return FALSE;      /* the caller tries the other way round */
@@ -870,8 +887,17 @@ join_edge (Refine  *refine,
 			e1[k] = (gdouble) q[k] - p[k];
 			e2[k] = (gdouble) r[k] - p[k];
 		}
-		if (!_lrg_mv_normalize (e1) || !_lrg_mv_normalize (e2) || _lrg_mv_dot (e1, e2) > -0.95)
+		if (!_lrg_mv_normalize (e1) || !_lrg_mv_normalize (e2))
 			return FALSE;
+		bend = _lrg_mv_dot (e1, e2);
+		if (bend > -0.95)
+		{
+			/* short pieces of a round line bend a lot and mean little */
+			gdouble here[3] = { p[0], p[1], p[2] };
+
+			if (bend > 0.0 || _lrg_sculpt_segment_distance2 (here, q, r) > 4e-4 * refine->longest * refine->longest)
+				return FALSE;
+		}
 	}
 	else
 		middle = n_kept == 0;

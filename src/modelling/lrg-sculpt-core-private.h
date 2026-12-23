@@ -226,6 +226,12 @@ G_GNUC_INTERNAL guint _lrg_sculpt_core_refine (LrgSculptCore *self,
                                                gdouble        shortest,
                                                guint          max_vertices);
 
+/* Whether a point may slide on the surface: not on a border, a seam, a hard
+ * edge or between submeshes or face sets. */
+G_GNUC_INTERNAL gboolean _lrg_sculpt_core_is_free (LrgSculptCore *self,
+                                                   guint32        point,
+                                                   GArray        *scratch);
+
 /* Checks every invariant above, for tests; what is wrong goes to @error. */
 G_GNUC_INTERNAL gboolean _lrg_sculpt_core_check (LrgSculptCore  *self,
                                                  GError        **error);
