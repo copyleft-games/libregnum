@@ -18,6 +18,7 @@
 #include "lrg-sdf-shape.h"
 #include "../core/lrg-data-loader.h"
 #include "../core/lrg-object-yaml-private.h"
+#include "../graphics/lrg-mesh-simplify.h"
 #include "../shading/lrg-procedural-texture.h"
 
 /* cells along the longest side when nothing is said */
@@ -38,6 +39,7 @@ struct _LrgMeshRecipe
 	gboolean  sharp;
 	guint     subdivide;
 	guint     smooth;
+	gfloat    simplify;
 	gfloat    texture_random;
 	gfloat    displace;
 	gfloat    scale;
@@ -53,6 +55,7 @@ enum
 	PROP_SHARP,
 	PROP_SUBDIVIDE,
 	PROP_SMOOTH,
+	PROP_SIMPLIFY,
 	PROP_TEXTURE_RANDOM,
 	PROP_DISPLACE,
 	PROP_SCALE,
@@ -80,6 +83,7 @@ lrg_mesh_recipe_get_property (GObject    *object,
 	case PROP_SHARP:          g_value_set_boolean (value, self->sharp); break;
 	case PROP_SUBDIVIDE:      g_value_set_uint (value, self->subdivide); break;
 	case PROP_SMOOTH:         g_value_set_uint (value, self->smooth); break;
+	case PROP_SIMPLIFY:       g_value_set_float (value, self->simplify); break;
 	case PROP_TEXTURE_RANDOM: g_value_set_float (value, self->texture_random); break;
 	case PROP_DISPLACE:       g_value_set_float (value, self->displace); break;
 	case PROP_SCALE:          g_value_set_float (value, self->scale); break;
@@ -104,6 +108,7 @@ lrg_mesh_recipe_set_property (GObject      *object,
 	case PROP_SHARP:          self->sharp = g_value_get_boolean (value); break;
 	case PROP_SUBDIVIDE:      self->subdivide = g_value_get_uint (value); break;
 	case PROP_SMOOTH:         self->smooth = g_value_get_uint (value); break;
+	case PROP_SIMPLIFY:       self->simplify = g_value_get_float (value); break;
 	case PROP_TEXTURE_RANDOM: self->texture_random = g_value_get_float (value); break;
 	case PROP_DISPLACE:       self->displace = g_value_get_float (value); break;
 	case PROP_SCALE:          self->scale = g_value_get_float (value); break;
@@ -200,6 +205,19 @@ lrg_mesh_recipe_class_init (LrgMeshRecipeClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_SMOOTH] = g_param_spec_uint ("smooth", NULL, "Smoothing passes", 0, 1000, 0, rw);
+
+	/**
+	 * LrgMeshRecipe:simplify:
+	 *
+	 * How far the surface may move, in units of the mesh, to get rid of
+	 * triangles it does not need: flat parts end up with few.  0 keeps them
+	 * all.  Happens after smoothing and before the texture, whose colours
+	 * need vertices to sit on.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SIMPLIFY] =
+		g_param_spec_float ("simplify", NULL, "Largest error of fewer triangles", 0.0f, 1e6f, 0.0f, rw);
 
 	/**
 	 * LrgMeshRecipe:texture-random:
@@ -540,6 +558,44 @@ mesh_shape (const gchar  *path,
 	return lrg_sdf_mesher_build_shape (mesher, shape, error);
 }
 
+/* Fewer triangles where the surface stays within @distance of what it is. */
+static gboolean
+simplify (LrgMeshData  *mesh,
+          gfloat        distance,
+          GError      **error)
+{
+	g_autoptr(LrgMeshSimplify) simplifier = lrg_mesh_simplify_new ();
+	g_autofree guint32        *fewer = NULL;
+	const guint32             *indices;
+	const gfloat              *positions;
+	gsize                      n_indices = 0, n_fewer = 0;
+	gfloat                     min[3], max[3], extent;
+
+	if (lrg_mesh_data_is_empty (mesh) || !lrg_mesh_data_get_bounds (mesh, min, max))
+		return TRUE;
+	if (lrg_mesh_data_get_n_submeshes (mesh) > 1)
+	{
+		g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID,
+		                     "simplify: a mesh of several materials cannot be simplified");
+		return FALSE;
+	}
+	extent = MAX (max[0] - min[0], MAX (max[1] - min[1], max[2] - min[2]));
+	if (!(extent > 0.0f))
+		return TRUE;
+	indices = lrg_mesh_data_get_indices (mesh, &n_indices);
+	positions = lrg_mesh_data_get_positions (mesh, NULL);
+	lrg_mesh_simplify_set_target_ratio (simplifier, 0.0f);
+	lrg_mesh_simplify_set_target_error (simplifier, distance / extent);
+	if (!lrg_mesh_simplify_indices (simplifier, indices, n_indices, positions,
+	                                (gsize) lrg_mesh_data_get_n_vertices (mesh) * 3, 3, &fewer, &n_fewer, error))
+		return FALSE;
+	/* a surface smaller than the error would be gone */
+	if (n_fewer == 0 || !lrg_mesh_data_set_indices (mesh, fewer, n_fewer))
+		return TRUE;
+	lrg_mesh_data_remove_unused_vertices (mesh);
+	return TRUE;
+}
+
 static LrgMeshData *
 load_mesh (const gchar  *path,
            guint         depth,
@@ -575,7 +631,8 @@ build (LrgMeshRecipe  *self,
 	}
 	if (mesh == NULL ||
 	    (self->subdivide > 0 && !lrg_mesh_data_subdivide (mesh, self->subdivide, TRUE, 60.0f, error)) ||
-	    (self->smooth > 0 && !lrg_mesh_data_smooth_taubin (mesh, self->smooth, 0.5f, 0.53f, NULL, error)))
+	    (self->smooth > 0 && !lrg_mesh_data_smooth_taubin (mesh, self->smooth, 0.5f, 0.53f, NULL, error)) ||
+	    (self->simplify > 0.0f && !simplify (mesh, self->simplify, error)))
 		return NULL;
 	if (self->texture != NULL)
 	{

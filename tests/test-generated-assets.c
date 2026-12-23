@@ -137,6 +137,39 @@ top_of (const LrgMeshData *mesh)
 	return max[1];
 }
 
+/* Flat sides need few triangles, and stay where they were. */
+static void
+test_simplify (Fixture       *fixture,
+               gconstpointer  data)
+{
+	g_autofree gchar       *shape = path_of (fixture, "box.shape.yaml");
+	g_autofree gchar       *all = path_of (fixture, "all.mesh.yaml");
+	g_autofree gchar       *few = path_of (fixture, "few.mesh.yaml");
+	g_autoptr(LrgMeshData)  fine = NULL;
+	g_autoptr(LrgMeshData)  coarse = NULL;
+	g_autoptr(GError)       error = NULL;
+	gfloat                  a[6], b[6];
+	guint                   k;
+
+	g_assert_true (g_file_set_contents (shape, "version: 1\nshape: {type: box, size: [1, 0.5, 2], round: 0.1}\n", -1, NULL));
+	g_assert_true (g_file_set_contents (all, "shape: box.shape.yaml\ncell-size: 0.04\n", -1, NULL));
+	g_assert_true (g_file_set_contents (few, "shape: box.shape.yaml\ncell-size: 0.04\nsimplify: 0.002\n", -1, NULL));
+	fine = lrg_mesh_recipe_load_mesh (all, &error);
+	g_assert_no_error (error);
+	coarse = lrg_mesh_recipe_load_mesh (few, &error);
+	g_assert_no_error (error);
+	g_test_message ("%u triangles, simplified %u", lrg_mesh_data_get_n_triangles (fine),
+	                lrg_mesh_data_get_n_triangles (coarse));
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (coarse), >, 12);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (coarse) * 3, <, lrg_mesh_data_get_n_triangles (fine));
+	g_assert_cmpuint (lrg_mesh_data_get_n_vertices (coarse), <, lrg_mesh_data_get_n_vertices (fine));
+	g_assert_nonnull (lrg_mesh_data_get_normals (coarse, NULL));
+	g_assert_true (lrg_mesh_data_get_bounds (fine, a, a + 3));
+	g_assert_true (lrg_mesh_data_get_bounds (coarse, b, b + 3));
+	for (k = 0; k < 6; k++)
+		g_assert_cmpfloat_with_epsilon (a[k], b[k], 0.005f);
+}
+
 static void
 test_level (Fixture       *fixture,
             gconstpointer  data)
@@ -359,6 +392,7 @@ main (int   argc,
 
 	g_test_add ("/generated-assets/level", Fixture, NULL, set_up, test_level, tear_down);
 	g_test_add ("/generated-assets/recipe", Fixture, NULL, set_up, test_recipe, tear_down);
+	g_test_add ("/generated-assets/simplify", Fixture, NULL, set_up, test_simplify, tear_down);
 	g_test_add ("/generated-assets/backdrop", Fixture, NULL, set_up, test_backdrop, tear_down);
 	g_test_add ("/generated-assets/model", Fixture, NULL, set_up, test_model, tear_down);
 
