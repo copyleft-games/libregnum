@@ -704,8 +704,12 @@ lrg_render_quality_new_from_settings (LrgGraphicsSettings *settings)
 {
 	LrgRenderQualityLevel level = LRG_RENDER_QUALITY_LEVEL_HIGH;
 	LrgRenderQuality     *self;
+	gboolean              custom;
+	gint                  shadows;
 
 	g_return_val_if_fail (LRG_IS_GRAPHICS_SETTINGS (settings), NULL);
+
+	custom = lrg_graphics_settings_get_quality_preset (settings) == LRG_QUALITY_CUSTOM;
 
 	switch (lrg_graphics_settings_get_quality_preset (settings))
 	{
@@ -723,21 +727,47 @@ lrg_render_quality_new_from_settings (LrgGraphicsSettings *settings)
 	default:
 		break;
 	}
+	shadows = CLAMP (lrg_graphics_settings_get_shadow_quality (settings), 0, 3);
+	if (custom)
+	{
+		/* one switch thrown in a preset makes it a custom one: the texture
+		 * quality still tells which it was, so that a slow machine does not
+		 * get the high level for switching something off */
+		level = (LrgRenderQualityLevel) (LRG_RENDER_QUALITY_LEVEL_LOW +
+		                                 CLAMP (lrg_graphics_settings_get_texture_quality (settings), 0, 3));
+	}
 	self = lrg_render_quality_new (level);
 
-	/* motion blur is a matter of comfort: the player's word is final.  The
-	 * other switches only take away */
+	/* motion blur is a matter of comfort: the player's word is final, and no
+	 * shadows are no shadows */
 	set_value (self, LRG_QUALITY_MOTION_BLUR, lrg_graphics_settings_get_motion_blur_enabled (settings) ? 1.0 : 0.0);
-	if (level == LRG_RENDER_QUALITY_LEVEL_LOW)
+	if (shadows == 0)
+		set_value (self, LRG_QUALITY_SHADOWS, 0.0);
+	if (!custom)
 		return self;
-	if (lrg_graphics_settings_get_quality_preset (settings) == LRG_QUALITY_CUSTOM)
+
+	if (shadows != 0 && LRG_RENDER_QUALITY_LEVEL_LOW + shadows != (gint) level)
 	{
-		if (!lrg_graphics_settings_get_bloom_enabled (settings))
-			set_value (self, LRG_QUALITY_BLOOM, 0.0);
-		if (!lrg_graphics_settings_get_ambient_occlusion_enabled (settings))
-			set_value (self, LRG_QUALITY_AMBIENT_OCCLUSION, LRG_AMBIENT_OCCLUSION_OFF);
-		if (lrg_graphics_settings_get_anti_aliasing (settings) == LRG_AA_NONE)
-			set_value (self, LRG_QUALITY_TEMPORAL_ANTIALIASING, 0.0);
+		static const LrgQualityValue values[] = {
+			LRG_QUALITY_SHADOW_RESOLUTION, LRG_QUALITY_SHADOW_CASCADES, LRG_QUALITY_SUN_ANGLE, LRG_QUALITY_SHADOW_SAMPLES
+		};
+		guint i;
+
+		for (i = 0; i < G_N_ELEMENTS (values); i++)
+			set_value (self, values[i], infos[values[i]].levels[LRG_RENDER_QUALITY_LEVEL_LOW + shadows]);
+	}
+	if (!lrg_graphics_settings_get_bloom_enabled (settings))
+		set_value (self, LRG_QUALITY_BLOOM, 0.0);
+	else if (_lrg_render_quality_get (self, LRG_QUALITY_BLOOM) == 0.0)
+		set_value (self, LRG_QUALITY_BLOOM, infos[LRG_QUALITY_BLOOM].levels[LRG_RENDER_QUALITY_LEVEL_MEDIUM]);
+	if (!lrg_graphics_settings_get_ambient_occlusion_enabled (settings))
+		set_value (self, LRG_QUALITY_AMBIENT_OCCLUSION, LRG_AMBIENT_OCCLUSION_OFF);
+	else if (_lrg_render_quality_get (self, LRG_QUALITY_AMBIENT_OCCLUSION) == LRG_AMBIENT_OCCLUSION_OFF)
+		set_value (self, LRG_QUALITY_AMBIENT_OCCLUSION, LRG_AMBIENT_OCCLUSION_SSAO);
+	if (lrg_graphics_settings_get_anti_aliasing (settings) == LRG_AA_NONE)
+	{
+		set_value (self, LRG_QUALITY_TEMPORAL_ANTIALIASING, 0.0);
+		set_value (self, LRG_QUALITY_FXAA, 0.0);
 	}
 	return self;
 }

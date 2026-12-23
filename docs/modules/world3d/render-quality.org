@@ -102,7 +102,7 @@ tone_map: agx
 :CUSTOM_ID: who-decides
 :END:
 - *The level*: =render_quality:= in the =environment:= block of a =.rlevel=, a name or a mapping as above. It lands on the world's =LrgEnvironment= (=lrg_environment_set_render_quality()=).
-- *The player*: =lrg_world3d_renderer_set_quality()=, which wins over the level's. =lrg_render_quality_new_from_settings()= makes one from =LrgGraphicsSettings=: the preset picks the level, and the switches for motion blur, bloom, ambient occlusion and antialiasing are respected.
+- *The player*: =lrg_world3d_renderer_set_quality()=, which wins over the level's. =lrg_render_quality_new_from_settings()= makes one from =LrgGraphicsSettings=: the preset picks the level (with a custom preset the texture quality does), and the settings for shadows, motion blur, bloom, ambient occlusion and no antialiasing are respected.
 
 =lrg_world3d_renderer_get_active_quality()= returns the one the last frame used.
 

@@ -133,9 +133,11 @@ LrgRenderQuality * lrg_render_quality_new (LrgRenderQualityLevel level);
  * lrg_render_quality_new_from_settings:
  * @settings: a game's graphics settings
  *
- * The quality a settings menu asks for: the quality preset picks the level
- * (custom counts as high), and the player's switches for motion blur,
- * bloom, ambient occlusion and antialiasing override it.  Connect it to
+ * The quality a settings menu asks for: the quality preset picks the level.
+ * Motion blur follows its switch, and a shadow quality of 0 is no shadows.
+ * With a custom preset the texture quality picks the level, and shadow
+ * quality, bloom, ambient occlusion and "no antialiasing" override it (any
+ * other antialiasing leaves the choice to the level).  Connect it to
  * the settings' `changed` signal, or build a new one there.
  *
  * Returns: (transfer full): a new #LrgRenderQuality

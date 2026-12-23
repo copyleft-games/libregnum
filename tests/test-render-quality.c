@@ -538,6 +538,29 @@ test_settings (void)
 	g_object_get (q, "bloom", &bloom, NULL);
 	g_assert_cmpfloat (bloom, ==, 0.0f);
 	g_assert_true (lrg_render_quality_is_overridden (q, "bloom"));
+	g_assert_cmpint (lrg_render_quality_get_level (q), ==, LRG_RENDER_QUALITY_LEVEL_ULTRA);
+	g_clear_object (&q);
+
+	/* a slow machine stays on the low level when one switch is thrown */
+	{
+		gboolean                shadows = TRUE;
+		LrgAmbientOcclusionMode occlusion = LRG_AMBIENT_OCCLUSION_OFF;
+		guint                   resolution = 0;
+
+		lrg_graphics_settings_set_quality_preset (settings, LRG_QUALITY_LOW);
+		q = lrg_render_quality_new_from_settings (settings);
+		g_object_get (q, "shadows", &shadows, NULL);
+		g_assert_false (shadows);
+		g_clear_object (&q);
+		lrg_graphics_settings_set_ambient_occlusion_enabled (settings, TRUE);
+		lrg_graphics_settings_set_shadow_quality (settings, 2);
+		q = lrg_render_quality_new_from_settings (settings);
+		g_assert_cmpint (lrg_render_quality_get_level (q), ==, LRG_RENDER_QUALITY_LEVEL_LOW);
+		g_object_get (q, "shadows", &shadows, "ambient-occlusion", &occlusion, "shadow-resolution", &resolution, NULL);
+		g_assert_true (shadows);
+		g_assert_cmpint (occlusion, ==, LRG_AMBIENT_OCCLUSION_SSAO);
+		g_assert_cmpuint (resolution, ==, 2048);
+	}
 }
 
 /* What runs, and what is said about what does not. */
