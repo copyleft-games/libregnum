@@ -595,7 +595,7 @@ lrg_photo_mode_capture_photoreal_async (mode, world, 1920, 1080, LRG_TONEMAP_OPE
 lrg_photo_mode_cancel_photoreal (mode);
 #+end_src
 
-=lrg_photo_mode_capture_photoreal_finish()= returns the path; =photo-saved= is emitted too. The picture so far is in =lrg_path_tracer_get_canvas()= of the mode's tracer. Its settings start with the =fine= denoiser. A second shot while one is made fails with =LRG_PHOTO_MODE_ERROR_BUSY=. The game must run its main context, see there.
+=lrg_photo_mode_capture_photoreal_finish()= returns the path; =photo-saved= is emitted too. The picture so far is in =lrg_path_tracer_get_canvas()= of the mode's tracer. Its settings start with the =fine= denoiser. A photo with a side above =max-capture-side= is made smaller in proportion. A second shot while one is made fails with =LRG_PHOTO_MODE_ERROR_BUSY=. The game must run its main context, see there.
 
 ** Tests
 :PROPERTIES:

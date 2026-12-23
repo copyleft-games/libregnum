@@ -261,7 +261,17 @@ on_picture (GObject *source, GAsyncResult *result, gpointer game)
 }
 #+end_src
 
-The main context of the calling thread must run: a game loop without GLib calls =while (g_main_context_iteration (NULL, FALSE));= once a frame. =lrg_path_tracer_get_snapshot_time()= tells how long the copy took: 5 ms for the valley of the tests (nine terrain chunks, 1000 plants, a river, a character) on 16 cores, 31 ms when nothing was prepared. What keeps it short is =lrg_path_tracer_set_keep_assets()=, which both calls turn on: model files, texture files and terrain stay in memory with their trees until the tracer is freed or the setting is turned off. Textures that exist only on the GPU are read back each time, which waits for the graphics card.
+The main context of the calling thread must run: a game loop without GLib calls =while (g_main_context_iteration (NULL, FALSE));= once a frame. =lrg_path_tracer_get_snapshot_time()= tells how long the copy took: 5 ms for the valley of the tests (nine terrain chunks, 1000 plants, a river, a character) on 16 cores, 31 ms when nothing was prepared. What keeps it short is =lrg_path_tracer_set_keep_assets()=, which both calls turn on: model files, texture files, terrain chunks and meshes made in code stay in memory with their trees. A change of one replaces it alone; what no picture has shown for 16 pictures is freed, and all of it when the setting is turned off. Textures that exist only on the GPU are read back each time, once each, which waits for the graphics card.
+
+| What the call does (32 x 32 picture, 16 cores, without a window) | first | later |
+|------------------------------------------------------------------+-------+-------|
+| a terrain of 256 chunks of 64 x 64 cells                         | 570 ms | 0.6 ms |
+| the same after one dig                                           |       | 3 ms |
+| four sculpted meshes of 760000 triangles in code                 | 135 ms | 0.1 ms |
+| 30000 solid particles                                            |       | 6 to 10 ms |
+| 20000 entities with a cube each                                  | 60 ms | 60 ms |
+
+Every entity costs about 3 microseconds: draw thousands of small things as foliage or particles. Characters are skinned and cloth is copied at every picture. The lens and shutter of the world's camera are used for its picture only; =lrg_path_tracer_set_lens()= is the lens of other cameras. A capture shows one instant, without motion blur.
 
 [[file:../photomode/index.org::#photoreal][Photo mode]] offers the same with its camera, lens, look and file.
 
@@ -407,4 +417,4 @@ void     lrg_path_tracer_water_evaluate                 (LrgPathTracerWater *sel
 :END:
 =tests/test-path-tracer.c= runs without a display: furnace tests for 16 surfaces, exact answers for each kind of light and of glowing surface, the glass slab, stained and blended glass, a pool seen from above and from the side, coverage of blended and moving shapes, the blur circle of the lens, water against =LrgWaterSurface=, worlds with glTF files, and byte-equal pictures with 1, 3 and 8 threads. =LRG_TEST_PATH_TRACER_SHOT=DIR= keeps pictures.
 
-=tests/test-path-tracer-world.c= has a test for every kind of component above, for fog against =lrg_light_set_sample_fog()=, light shafts against =lrg_volumetric_fog_sample()=, river waves against =lrg_water_surface_evaluate()=, capture, cancelling and photo mode. Under =build-aux/xrun.sh= it also draws the same worlds with =LrgWorld3DRenderer=: brightness on plain ground, and a valley of which =LRG_TEST_PATH_TRACER_SHOT= keeps both pictures.
+=tests/test-path-tracer-world.c= has a test for every kind of component above (glTF clips and tile sets need the display), for what is kept between pictures, for fog against =lrg_light_set_sample_fog()=, light shafts against =lrg_volumetric_fog_sample()=, river waves against =lrg_water_surface_evaluate()=, capture, cancelling and photo mode. Under =build-aux/xrun.sh= it also draws the same worlds with =LrgWorld3DRenderer=: brightness on plain ground, and a valley of which =LRG_TEST_PATH_TRACER_SHOT= keeps both pictures.

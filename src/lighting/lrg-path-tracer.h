@@ -702,13 +702,14 @@ gchar ** lrg_path_tracer_get_left_out (LrgPathTracer *self);
  * @self: an #LrgPathTracer
  * @keep: whether to keep them
  *
- * Keeps model files, terrain chunks and texture files in memory after
- * lrg_path_tracer_clear(), with their search trees, so that the next
- * lrg_path_tracer_add_world() only copies what moves or changes.  For a
- * game that takes pictures while it runs: read the world once behind a
- * loading screen and every later picture starts quickly.  Files and
- * terrain that change are read again.  Off by default; turning it off
- * frees the memory.
+ * Keeps model files, terrain chunks, texture files and meshes made in code
+ * in memory after lrg_path_tracer_clear(), with their search trees, so that
+ * the next lrg_path_tracer_add_world() only copies what moves or changes.
+ * For a game that takes pictures while it runs: read the world once behind
+ * a loading screen and every later picture starts quickly.  Files, meshes
+ * and terrain chunks that change are read again and replace the old ones;
+ * what no scene has shown for 16 scenes is freed.  Off by default; turning
+ * it off frees all of it.
  *
  * Since: 0.34
  */
@@ -880,7 +881,8 @@ void lrg_path_tracer_prepare_world (LrgPathTracer *self,
  * @self: an #LrgPathTracer
  * @world: the world of a running game
  * @camera: (nullable): the camera, %NULL for the world's active one with
- *   its lens
+ *   its lens and shutter; with another camera the lens is the one of
+ *   lrg_path_tracer_set_lens()
  * @cancellable: (nullable): stops the render
  * @callback: (scope async): called when the picture is done
  * @user_data: data for @callback
