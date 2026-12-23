@@ -2317,6 +2317,24 @@ lrg_editor_scene_renderer_has_scene_sun (LrgEditorSceneRenderer *self)
 	return lrg_world3d_renderer_has_scene_sun (self->runtime);
 }
 
+/* The editor's own camera, for cutscenes to come from and go back to. */
+static gboolean
+viewport_shot (LrgCutsceneDirector *director,
+               gint                 width,
+               gint                 height,
+               LrgCameraShot       *out,
+               gpointer             user_data)
+{
+	const LrgWorld3DView *view = user_data;
+
+	(void) director;
+	out->view = *view;
+	out->view.width = (gfloat) width;
+	out->view.height = (gfloat) height;
+	out->focal_length = out->picture_height * 0.5f / tanf (view->fovy * (gfloat) G_PI / 360.0f);
+	return TRUE;
+}
+
 /*
  * The whole render: the authoring nodes (or the play world) through the
  * runtime renderer, then the legacy 2D overlays.
@@ -2340,6 +2358,7 @@ render_core (LrgEditorSceneRenderer    *self,
 	LrgLevel              *level;
 	LrgWorld3D            *world = NULL;
 	LrgWorld3DRenderFlags  flags = LRG_WORLD3D_RENDER_FLAG_CLEAR;
+	LrgCutsceneDirector   *director = NULL;
 	LrgEditorSelection    *selection;
 	GrlColor               bg;
 	gboolean               perspective;
@@ -2369,6 +2388,33 @@ render_core (LrgEditorSceneRenderer    *self,
 	rv.near_plane = v.near_plane;
 	rv.far_plane = v.far_plane;
 	rv.cull_mask = (slot < N_POST_SLOTS) ? self->cull_mask[slot] : LRG_RENDER_LAYERS_MASK_ALL;
+
+	/* While a cutscene plays, the active viewport is the game's screen */
+	if (world != NULL && active && perspective)
+		director = lrg_editor_play_session_get_cutscene_director (self->play);
+	if (director != NULL && lrg_cutscene_director_get_state (director) != LRG_CUTSCENE_STATE_IDLE)
+	{
+		LrgCameraShot shot;
+
+		lrg_cutscene_director_set_view_size (director, (gint) v.width, (gint) v.height);
+		if (lrg_cutscene_director_get_shot (director, &shot))
+		{
+			shot.view.width = rv.width;
+			shot.view.height = rv.height;
+			rv = shot.view;
+			memcpy (v.position, rv.position, sizeof v.position);
+			memcpy (v.target, rv.target, sizeof v.target);
+			memcpy (v.up, rv.up, sizeof v.up);
+			v.fovy = rv.fovy;
+			v.orthographic = rv.orthographic;
+			v.ortho_height = rv.ortho_height;
+		}
+	}
+	else if (director != NULL)
+	{
+		/* Coming and going: the editor's camera is the gameplay camera */
+		lrg_cutscene_director_set_gameplay_camera_func (director, viewport_shot, g_memdup2 (&rv, sizeof rv), g_free);
+	}
 
 	/* --- Viewport overlays -> render settings ---------------------------- */
 	if ((overlays & LRG_EDITOR_VIEW_OVERLAY_SHADOWS) && perspective)
@@ -2454,6 +2500,8 @@ render_core (LrgEditorSceneRenderer    *self,
 		probes_detach (self);
 	}
 	self->drawn = lrg_world3d_renderer_get_drawn (self->runtime) + self->tile_draws;
+	if (director != NULL)
+		lrg_cutscene_director_draw (director, (gint) v.width, (gint) v.height);
 
 	/* --- Legacy 2D pass, viewport-local pixels ---------------------------- */
 	if (self->draw_overlays && self->editor != NULL)
