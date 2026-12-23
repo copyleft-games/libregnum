@@ -58,9 +58,9 @@ State of the branch =epic/studio= on 2026-12-23, after all tracks were merged. E
 | export     | Automatic skeleton and skin weights           | delivered | Biped, quadruped and bird; tried on synthetic bodies only; no fingers or jaw; C API only                                       |
 | groom      | Scatter over any mesh                         | delivered | C API only; no component draws the instances                                                                                   |
 | groom      | Hair, fur, feathers with all listed controls  | delivered | Wind is a formula, not a simulation; strands do not push each other apart                                                      |
-| pathtracer | Stills of an =LrgWorld3D=                     | partial   | Leaves out terrain, foliage, skinned models, LOD components, particles, billboards, decals, cloth and fog                      |
+| pathtracer | Stills of an =LrgWorld3D=                     | delivered | Every built-in component; what draws with its own GPU code is listed by =lrg_path_tracer_get_left_out()=                       |
 | pathtracer | Materials, sky, sun, translucency, lens       | delivered |                                                                                                                                |
-| pathtracer | Water, denoise                                | partial   | One still body of water, no rivers; grain stays along far water and fine detail softens                                        |
+| pathtracer | Water, denoise                                | delivered | Several bodies and rivers; the =fine= denoiser is opt-in; water stands still during the exposure                               |
 | look       | Translucency                                  | delivered | Thin sheets, not thick bodies                                                                                                  |
 | look       | Water: environment reflection, more waves     | partial   | 32 waves in code and as component properties; =.rwater= files and the water editor still have four and none of the new options |
 | look       | HDR depth of field that sees water            | delivered | Ignores particles; perspective cameras only                                                                                    |
