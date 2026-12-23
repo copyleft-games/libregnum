@@ -1047,6 +1047,7 @@
 #include "lighting/lrg-lightmap-baker.h"
 #include "lighting/lrg-bake-bvh.h"
 #include "lighting/lrg-environment.h"
+#include "lighting/lrg-backdrop.h"
 #include "lighting/lrg-reflection-probe.h"
 #include "lighting/lrg-volumetric-fog.h"
 #include "lighting/lrg-lightmap.h"

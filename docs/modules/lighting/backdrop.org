@@ -1,0 +1,145 @@
+#+title: LrgBackdrop - procedural surroundings
+#+description: Seeded HDR panoramas for LrgEnvironment: clear, cloudy, overcast and sunset skies at a time of day over a forest edge, meadow, mountains, city, pond or studio, with the matching sun light
+#+authors: Ben Doty
+#+categories: libregnum lighting environment
+#+created: 2026-12-22T22:00:00-05:00
+
+* LrgBackdrop - procedural surroundings
+:PROPERTIES:
+:CUSTOM_ID: lrgbackdrop
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Lighting]]* > Backdrops
+#+end_quote
+
+=LrgBackdrop= makes what a scene stands in: a sky at a time of day over some scenery, as a linear equirectangular [[file:../graphics/hdr-image.org][LrgHdrImage]], together with the direction and colour of the sun that belongs to it. It replaces the photographed panorama that image-based lighting usually needs. No window is needed, and the same settings, seed and size always give the same image.
+
+[[file:../../examples/images/procedural-gallery-backdrops.jpg]]
+
+- *Header* - =lighting/lrg-backdrop.h=
+- *Type* - =LrgBackdrop= (final GObject, =LRG_TYPE_BACKDROP=)
+- *Enums* - =LrgBackdropSky= (=lrg_backdrop_sky_get_type()=), =LrgBackdropScenery= (=lrg_backdrop_scenery_get_type()=)
+- *Constant* - =LRG_BACKDROP_AUTO= (-1)
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: backdrop-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgBackdrop)       backdrop = NULL;
+	g_autoptr(LrgWorld3D)        world = lrg_world3d_new ();
+	g_autoptr(LrgEnvironment)    environment = NULL;
+	g_autoptr(LrgEntity3D)       entity = lrg_entity3d_new_with_name ("Sun");
+	g_autoptr(LrgLightComponent) sun = lrg_light_component_new ();
+
+	backdrop = lrg_backdrop_new (LRG_BACKDROP_SKY_CLOUDY, LRG_BACKDROP_SCENERY_WATERSIDE);
+	lrg_backdrop_set_time_of_day (backdrop, 16.5f);
+	lrg_backdrop_set_seed (backdrop, 4);
+
+	/* the sky, and the light it gives; use 2048 or 4096 for a picture */
+	environment = lrg_backdrop_create_environment (backdrop, 256);
+	g_assert_nonnull (environment);
+	lrg_world3d_set_environment (world, environment);
+
+	/* the sun, which casts the shadows */
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (sun));
+	lrg_world3d_add_entity (world, entity);
+	lrg_backdrop_apply_to_light (backdrop, sun);
+	lrg_light_component_set_cast_shadows (sun, TRUE);
+	g_assert_cmpfloat (lrg_light_component_get_intensity (sun), >, 0.5f);
+	return 0;
+}
+#+end_src
+
+=lrg_environment_set_resolution()= decides how sharp the sky is when the engine draws it; the default of 128 is meant for lighting.
+
+** Skies
+:PROPERTIES:
+:CUSTOM_ID: backdrop-skies
+:END:
+| =LrgBackdropSky= | Clouds | Time by default |
+|------------------+--------+-----------------|
+| =CLEAR= | thin high streaks | 10 |
+| =CLOUDY= | heaps, half of the sky | 10 |
+| =OVERCAST= | a closed grey sheet, no sun | 10 |
+| =SUNSET= | broken heaps and streaks | when the sun is 4 degrees high |
+
+The colours are not painted. Sunlight is scattered once by air, haze and ozone, with an estimate for the light scattered more often, so noon, evening and dusk follow from the height of the sun. After dusk stars come out, and the windows and street lamps of the city are what is left. Clouds are marched through a layer of noise 1.4 to 2.5 km up and shade themselves. They never cover the sun, because the light would then not match the picture.
+
+** Scenery
+:PROPERTIES:
+:CUSTOM_ID: backdrop-scenery
+:END:
+| =LrgBackdropScenery= | Shows |
+|----------------------+-------|
+| =NONE= | bare ground to the horizon |
+| =FOREST= | a clearing; mixed trees and bushes 33 to 72 m away |
+| =MEADOW= | grass with flowers, hedges, single trees, three ranges of hills |
+| =MOUNTAINS= | a valley, firs, and snow-capped mountains traced as a height field |
+| =CITY= | a paved square; blocks with windows that mirror the sky, towers, streets, shadows |
+| =WATERSIDE= | on a pond beside its bank: reeds and grass behind (+Z), trees on the far side, everything mirrored in the ripples |
+| =STUDIO= | a grey room with a key, a fill, two rim lights and one overhead |
+
+The eye is 1.7 m above the ground. A camera that looks down -Z sees the middle of the panorama.
+
+** Sun and exposure
+:PROPERTIES:
+:CUSTOM_ID: backdrop-sun
+:END:
+The sun rises near +X, is highest over +Z and sets near -X, on the path of an early summer day at =latitude=. =sun-heading= turns that path under the scenery; =lrg_environment_set_rotation()= turns everything, but does not turn the light.
+
+The image normally shows a disc that is bright but gives practically no light, since the sun's light should come from a light source that casts shadows. There are three ways to get it:
+
+- =lrg_backdrop_apply_to_light()= sets up an =LrgLightComponent= and turns its entity;
+- =lrg_backdrop_get_sun_light()= fills an =LrgLight3DDesc=;
+- =lrg_backdrop_get_sun_direction()= and =lrg_backdrop_get_sun_color()= give plain numbers: the direction /to/ the sun and the linear radiance a white surface facing it gains.
+
+For a renderer that has only the image, =lrg_backdrop_set_include_sun()= puts all of the sun's light into the disc. In a studio all light is in the image and the sun's colour is 0; the direction is that of the key light.
+
+With =auto-exposure= (the default) dim hours are brightened most of the way, so that a white surface in the sun is about 1 and a sunset is usable as it is. Off, noon is about 60 times brighter than dusk, and night is black. =exposure= adds stops to either.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: backdrop-api
+:END:
+| Function | Does |
+|----------+------|
+| =lrg_backdrop_new()= | a backdrop of a sky and a scenery |
+| =lrg_backdrop_render()= | the panorama, 16 to 8192 wide |
+| =lrg_backdrop_create_environment()= | the panorama as an [[file:environment.org][LrgEnvironment]] |
+| =lrg_backdrop_get_sky()=, =lrg_backdrop_set_sky()= | weather |
+| =lrg_backdrop_get_scenery()=, =lrg_backdrop_set_scenery()= | surroundings |
+| =lrg_backdrop_get_seed()=, =lrg_backdrop_set_seed()= | another cloud, tree and window everywhere |
+| =lrg_backdrop_get_time_of_day()=, =lrg_backdrop_set_time_of_day()= | solar time, 0 .. 24, or =LRG_BACKDROP_AUTO= |
+| =lrg_backdrop_get_latitude()=, =lrg_backdrop_set_latitude()= | how high the sun climbs (45) |
+| =lrg_backdrop_get_sun_heading()=, =lrg_backdrop_set_sun_heading()= | turn of the sun's path |
+| =lrg_backdrop_get_cloud_cover()=, =lrg_backdrop_set_cloud_cover()= | 0 .. 1, or =LRG_BACKDROP_AUTO= |
+| =lrg_backdrop_get_haze()=, =lrg_backdrop_set_haze()= | 0 clear .. 1 fog (0.3) |
+| =lrg_backdrop_get_exposure()=, =lrg_backdrop_set_exposure()= | stops |
+| =lrg_backdrop_get_auto_exposure()=, =lrg_backdrop_set_auto_exposure()= | see above |
+| =lrg_backdrop_get_include_sun()=, =lrg_backdrop_set_include_sun()= | see above |
+| =lrg_backdrop_get_samples()=, =lrg_backdrop_set_samples()= | scenery samples per pixel and axis (2) |
+| =lrg_backdrop_get_sun_direction()=, =lrg_backdrop_get_sun_color()= | the sun |
+| =lrg_backdrop_get_sun_light()=, =lrg_backdrop_apply_to_light()= | the sun as a light |
+
+Each setting is also a property.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: backdrop-limits
+:END:
+- It is a picture at infinity: nothing in it moves, casts a shadow into the scene or shifts when the camera does. Put real geometry where the viewer comes close.
+- The engine's directional light is an 8-bit colour, so a sun brighter than 1 (a positive =exposure=) is clipped by the real-time renderer.
+- There is no moon.
+- A panorama 1024 wide takes one to two seconds of a desktop's processors, 4096 wide ten to twenty. Keep it with =lrg_hdr_image_save_to_file()= when a game needs it.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: backdrop-see-also
+:END:
+- [[file:environment.org][LrgEnvironment]] - image-based lighting
+- [[file:../shading/procedural-texture.org][LrgProceduralTexture]] - procedural surfaces
+- [[file:../../examples/procedural-gallery.org][Procedural gallery]] - every scenery with a matte, a glossy and a mirroring ball
