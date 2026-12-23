@@ -1286,7 +1286,7 @@ Registry name =lamp3d=, since 0.34. What glows and what it lights are two things
 
 =lrg_lamp_component_new()=, =lrg_lamp_component_set_on()=, =lrg_lamp_component_get_on()=; =lrg_lamp_component_get_level()= is how bright it is now; =lrg_lamp_component_refresh()= looks for its lights and materials again after some were added.
 
-The =beam= of a spot light (=LrgLightComponent:beam=, =LrgLightBeam=) is =round=, =dipped= or =full=: the low beam of a headlight is wide and flat, with a sharp upper edge that climbs on the right, the high beam has no edge. Both stand upright however the lamp turns. =lrg_light_set_set_light_beam()= and =lrg_light_set_get_light_beam()= do it on a light set. The path tracer and the lightmap baker take every beam for a round one.
+The =beam= of a spot light (=LrgLightComponent:beam=, =LrgLightBeam=, =LRG_TYPE_LIGHT_BEAM=, =lrg_light_beam_get_type()=) is =round=, =dipped= or =full=: the low beam of a headlight is wide and flat, with a sharp upper edge that climbs on the right, the high beam has no edge. Both stand upright however the lamp turns. =lrg_light_set_set_light_beam()= and =lrg_light_set_get_light_beam()= do it on a light set. The path tracer and the lightmap baker take every beam for a round one.
 
 ** LrgSculptComponent
 :PROPERTIES:
