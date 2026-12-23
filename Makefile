@@ -562,6 +562,7 @@ PUBLIC_HEADERS := \
 	src/scene/lrg-mesh-surface.h \
 	src/scene/lrg-mesh-painter.h \
 	src/scene/lrg-mesh-baker.h \
+	src/scene/lrg-auto-rig.h \
 	src/scripting/lrg-scripting.h \
 	src/scripting/lrg-scripting-manager.h \
 	src/scripting/lrg-script-module.h \
@@ -1505,6 +1506,7 @@ SOURCES := \
 	src/scene/lrg-texel-map.c \
 	src/scene/lrg-mesh-painter.c \
 	src/scene/lrg-mesh-baker.c \
+	src/scene/lrg-auto-rig.c \
 	src/scripting/lrg-scripting.c \
 	src/scripting/lrg-scriptable.c \
 	src/scripting/lrg-scripting-manager.c \
@@ -3331,7 +3333,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/graphics/lrg-material.h src/graphics/lrg-shader-asset.h src/graphics/lrg-shader-graph.h src/graphics/lrg-hdr-image.h src/graphics/lrg-hdr-canvas.h src/graphics/lrg-image-resample.h src/graphics/lrg-frame-layout.h src/graphics/lrg-depth-prepass.h src/graphics/lrg-ssao.h src/graphics/lrg-decal.h src/graphics/lrg-mesh-simplify.h src/graphics/lrg-lod-group.h src/lighting/lrg-environment.h src/lighting/lrg-reflection-probe.h src/lighting/lrg-volumetric-fog.h src/postprocess/lrg-post-stack.h src/world3d/components/lrg-decal-component.h src/world3d/components/lrg-lod-component.h \
 	src/shading/lrg-sdf.h src/shading/lrg-noise.h \
 	src/scene/lrg-mesh-data.h src/scene/lrg-mesh-surface.h \
-	 src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h \
+	 src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h src/scene/lrg-auto-rig.h \
 	$(filter-out %-private.h,$(wildcard src/voxel/*.h)) $(filter-out %-private.h,$(wildcard src/destruction/*.h))
 
 docs-check:

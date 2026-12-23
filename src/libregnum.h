@@ -604,6 +604,7 @@
 #include "scene/lrg-mesh-surface.h"
 #include "scene/lrg-mesh-painter.h"
 #include "scene/lrg-mesh-baker.h"
+#include "scene/lrg-auto-rig.h"
 #include "scene/lrg-material3d.h"
 #include "scene/lrg-scene-object.h"
 #include "scene/lrg-scene-entity.h"

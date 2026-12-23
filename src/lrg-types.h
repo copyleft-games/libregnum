@@ -561,6 +561,7 @@ typedef struct _LrgSceneObject    LrgSceneObject;
 typedef struct _LrgMeshSurface    LrgMeshSurface;
 typedef struct _LrgMeshPainter    LrgMeshPainter;
 typedef struct _LrgMeshBaker      LrgMeshBaker;
+typedef struct _LrgAutoRig        LrgAutoRig;
 typedef struct _LrgSceneEntity    LrgSceneEntity;
 typedef struct _LrgScene          LrgScene;
 typedef struct _LrgMaterial3D     LrgMaterial3D;
