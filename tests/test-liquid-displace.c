@@ -329,6 +329,12 @@ test_bell (void)
 		/* the air went on cooling meanwhile, and water came in for that */
 		g_assert_true (lrg_bond_get_vessel (p.bond, bell, &v));
 		g_assert_cmpfloat (fabs (lrg_liquid_flow_get_volume (p.flow) + v.liquid_volume - 9.0), <, 1e-3);
+		/* something solid around it does it instead */
+		lrg_bond_set_vessel_displaces (p.bond, bell, FALSE);
+		for (i = 0; i < 40u * 60u; i++)
+			pool_step (&p);
+		g_assert_true (lrg_bond_get_vessel (p.bond, bell, &v));
+		g_assert_cmpfloat (fabs (pool_level (&p, NULL) - 1.0 + v.liquid_volume / 9.0), <, 3e-3);
 		pool_close (&p);
 	}
 }

@@ -238,6 +238,69 @@ test_moving_mesh (void)
 	}
 }
 
+/* Liquid as a body, seen from the side: what is behind 40 cm of it is as dark as 40 cm make it,
+ * and not as all from there to the wall; with a hole of 20 cm in it as 20 cm. */
+static void
+test_body (void)
+{
+	static const gfloat        c[8][3] = { { -0.5f, 0.0f, -0.2f }, { 0.5f, 0.0f, -0.2f }, { 0.5f, 0.0f, 0.2f }, { -0.5f, 0.0f, 0.2f },
+		                                   { -0.5f, 1.0f, -0.2f }, { 0.5f, 1.0f, -0.2f }, { 0.5f, 1.0f, 0.2f }, { -0.5f, 1.0f, 0.2f } };
+	static const guint8        faces[4][4] = { { 3, 2, 6, 7 }, { 1, 0, 4, 5 }, { 0, 3, 7, 4 }, { 2, 1, 5, 6 } };
+	static const guint8        order[6] = { 0, 1, 2, 0, 2, 3 };
+	static const guint32       top[6] = { 0, 3, 2, 0, 2, 1 };
+	const gfloat               hole[5] = { 0.0f, 0.0f, 0.1f, -0.1f, 0.9f };
+	const gfloat               eye[3] = { 0.0f, 0.5f, 3.0f };
+	const Camera3D             camera = { { 0.0f, 0.5f, 3.0f }, { 0.0f, 0.5f, 0.0f }, { 0.0f, 1.0f, 0.0f }, 45.0f, CAMERA_PERSPECTIVE };
+	const GrlColor             black = { 0, 0, 0, 255 };
+	g_autoptr(LrgWaterSurface) surface = lrg_water_surface_new ();
+	gfloat                     body[4 * 6 * 3];
+	gdouble                    seen[3];
+	guint                      k;
+	guint                      i;
+
+	for (i = 0; i < 24; i++)
+		memcpy (&body[i * 3], c[faces[i / 6][order[i % 6]]], 3 * sizeof (gfloat));
+	lrg_water_surface_set_colors (surface, &black, &black, &black);
+	lrg_water_surface_set_absorption (surface, 5.0f, 5.0f, 5.0f);
+	lrg_water_surface_set_wave_count (surface, 0);
+	for (k = 0; k < 3; k++)
+	{
+		g_autoptr(GrlRenderTexture) target = grl_render_texture_new (W, H);
+		Image                       shot;
+
+		if (k > 0)
+		{
+			lrg_water_surface_set_moving_mesh (surface, c[4], 12, NULL, NULL, top, 6);
+			lrg_water_surface_set_body (surface, body, G_N_ELEMENTS (body));
+		}
+		lrg_water_surface_set_holes (surface, k == 2 ? hole : NULL, k == 2 ? 1 : 0);
+		grl_render_texture_begin (target);
+		ClearBackground (WHITE);
+		BeginMode3D (camera);
+		DrawCube ((Vector3) { 0.0f, 0.5f, -2.0f }, 8.0f, 8.0f, 0.1f, (Color) { 200, 200, 200, 255 });
+		rlDrawRenderBatchActive ();
+		g_assert_true (lrg_water_surface_capture_scene (surface));
+		g_assert_true (lrg_water_surface_draw (surface, eye, 0.0f));
+		EndMode3D ();
+		memset (&shot, 0, sizeof shot);
+		shot.data = rlReadScreenPixels (W, H);
+		grl_render_texture_end (target);
+		shot.width = W;
+		shot.height = H;
+		shot.mipmaps = 1;
+		shot.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+		seen[k] = GetImageColor (shot, W / 2, H / 2).g;
+		/* nothing beside it */
+		g_assert_cmpint (GetImageColor (shot, 10, 10).g, ==, 200);
+		UnloadImage (shot);
+	}
+	g_test_message ("behind nothing %.0f, behind 40 cm %.0f, with a hole of 20 cm %.0f", seen[0], seen[1], seen[2]);
+	g_assert_cmpfloat (seen[0], ==, 200.0);
+	g_assert_cmpfloat (fabs (seen[1] - 200.0 * exp (-5.0 * 0.4 / 2.2)), <, 5.0);
+	g_assert_cmpfloat (fabs (seen[2] - 200.0 * exp (-5.0 * 0.2 / 2.2)), <, 5.0);
+	lrg_water_surface_release_gpu (surface);
+}
+
 /* Bubbles are seen through the water and steam above it; as much steam comes as
  * the heat makes, and it is in the picture only while there is some. */
 static void
@@ -338,6 +401,7 @@ main (int   argc,
 	g_test_add_func ("/liquid/look/component", test_component);
 	g_test_add_func ("/liquid/look/bubbles", test_bubbles);
 	g_test_add_func ("/liquid/look/moving-mesh", test_moving_mesh);
+	g_test_add_func ("/liquid/look/body", test_body);
 	status = g_test_run ();
 	g_clear_object (&window);
 	return status;
