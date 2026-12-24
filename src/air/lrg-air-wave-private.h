@@ -30,6 +30,12 @@ G_GNUC_INTERNAL void _lrg_air_paths_get_decay_of_waves (LrgAirPaths  *self,
                                                         guint         n_bins,
                                                         gfloat       *out);
 
+/* Eight factors for what is in the air at the listener, against rooms that are
+ * as loud everywhere: long rooms are quieter further from where it comes in. */
+G_GNUC_INTERNAL void _lrg_air_paths_get_spread    (LrgAirPaths  *self,
+                                                   const gfloat *source,
+                                                   gfloat       *out);
+
 G_GNUC_INTERNAL void _lrg_air_paths_get_listener  (LrgAirPaths *self,
                                                    gfloat      *out);
 

@@ -868,6 +868,40 @@ lrg_air_snapshot_trace (LrgAirSnapshot *self,
 		guint          mat = 1;
 		guint          i;
 
+		/* Most points have no surface beside them, and inside a brick four
+		 * bytes say so. */
+		{
+			const guint x = (guint) p[0] % AIR_B;
+			const guint y = (guint) p[1] % AIR_B;
+			const guint z = (guint) p[2] % AIR_B;
+
+			if (x > 0 && y > 0 && z > 0 && p[0] + 1 < size[0] && p[1] + 1 < size[1] && p[2] + 1 < size[2])
+			{
+				const guint8 *flags;
+				const guint   point = x + AIR_B * (y + AIR_B * z);
+
+				if (p[0] / AIR_B != known[0] || p[1] / AIR_B != known[1] || p[2] / AIR_B != known[2])
+				{
+					known[0] = p[0] / AIR_B;
+					known[1] = p[1] / AIR_B;
+					known[2] = p[2] / AIR_B;
+					fine = air_fine (self, air_brick_index (self->n, known[0], known[1], known[2]));
+				}
+				flags = fine->flags + point;
+				if (((flags[0] & (AIR_BLOCKED (0) | AIR_BLOCKED (1) | AIR_BLOCKED (2))) | (flags[-1] & AIR_BLOCKED (0))
+				     | (flags[-(gint) AIR_B] & AIR_BLOCKED (1)) | (flags[-(gint) (AIR_B * AIR_B)] & AIR_BLOCKED (2))) == 0)
+				{
+					axis = next[0] < next[1] ? (next[0] < next[2] ? 0u : 2u) : (next[1] < next[2] ? 1u : 2u);
+					at = MAX (next[axis], before);
+					if (at > limit)
+						return FALSE;
+					p[axis] += step[axis];
+					next[axis] += delta[axis];
+					before = at;
+					continue;
+				}
+			}
+		}
 		/* The surfaces beside this point, each a plane.  What lies between a
 		 * point and a surface belongs to the point, also behind the middle of
 		 * the way to the next one, so there is no leaving on that side.  Of

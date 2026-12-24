@@ -1319,6 +1319,7 @@ test_no_clicks (void)
 	{
 		const gdouble rest = all[i] - turn * all[i - 1u] + all[i - 2u];
 
+		g_assert_true (isfinite (all[i]));
 		most = MAX (most, fabs (all[i]));
 		if (fabs (rest) > worst)
 		{

@@ -28,7 +28,7 @@
 #define SPEED        343.2f
 #define EDGE         88.388f      /* Hz, the upper end of the octave of 62.5 */
 #define MAX_WAVE     4u           /* octaves waves are kept for */
-#define SEEN         3u           /* places a point is made of */
+#define SEEN         6u           /* places around a point that are looked at */
 #define PACK         32u
 #define MAX_STATES   6u           /* sets of doors kept for a place */
 #define MAX_HOLES    64u
@@ -71,6 +71,7 @@ typedef struct
 	/* made when it is first used */
 	gfloat  *low;
 	gfloat   octave[MAX_WAVE];           /* energy in each */
+	gfloat   tail[MAX_WAVE];             /* of each at the end, |H|^2 a second */
 	gfloat  *envelope;                   /* of the highest, |H|^2 a second, for each ms from the first arrival */
 	guint    n_envelope;
 } Pair;
@@ -1654,16 +1655,22 @@ prepare (Pair *pair)
 			const gfloat g = share_of (f, b);
 
 			pair->octave[b] += (i == 0 || i == size / 2u ? 1.0f : 2.0f) * g * (re[i] * re[i] + im[i] * im[i]);
-			if (b + 1u == pair->bands)
-			{
-				re2[i] = re[i] * sqrtf (g);
-				im2[i] = im[i] * sqrtf (g);
-			}
+			re2[i] = re[i] * sqrtf (g);
+			im2[i] = im[i] * sqrtf (g);
 		}
 		/* the mean of |H|^2 over the octave */
 		pair->octave[b] *= rate / (2.0f * wide) / (gfloat) size;
+		_lrg_air_fft_inverse (fft, re2, im2, time, work);
+		/* from 90 to 10 ms before the end */
+		{
+			const guint last = pair->n - MIN ((guint) (0.01f * rate), pair->n);
+			const guint first = last - MIN ((guint) (0.08f * rate), last);
+
+			for (i = first; i < last; i++)
+				pair->tail[b] += time[i] * time[i];
+			pair->tail[b] *= rate * rate / (2.0f * wide) / (gfloat) MAX (last - first, 1u);
+		}
 	}
-	_lrg_air_fft_inverse (fft, re2, im2, time, work);
 	_lrg_air_fft_free (fft);
 	{
 		/* squares, smoothed over half a wave of the octave or so */
@@ -1715,7 +1722,9 @@ typedef struct
 	gfloat *highest;                       /* its octave above 250 Hz, which is not in @low, or NULL */
 	guint   n_low;
 	gfloat *envelope;                      /* |H|^2 a second for each ms */
+	gfloat  tail[MAX_WAVE];                /* the same for each octave, 50 ms before the end */
 	guint   n_envelope;
+	guint   end;                           /* ms the samples last */
 	gfloat  lift;                          /* what the octaves above @envelope take of it */
 	gfloat  hidden;                        /* 0 .. 1: how much of it is out of sight */
 	gfloat  fresh;                         /* how much is for the doors as they are */
@@ -1726,14 +1735,50 @@ typedef struct
 	Pair    *pair;
 	gfloat   weight;
 	gboolean valid;
+	gboolean other;        /* for places in another room */
 	Run     *run;
 } Choice;
+
+/* What the energy of a response is to be multiplied with to stand for another
+ * place, or for doors that have moved: as the rooms alone say. */
+static gfloat
+as_here (const Choice *choice,
+         const gfloat *model,
+         guint         band)
+{
+	const gfloat ratio = model[band] / MAX (choice->pair->model[band], 1e-20f);
+
+	if (choice->valid)
+		return choice->other ? CLAMP (ratio, 0.05f, 4.0f) : 1.0f;
+	return CLAMP (ratio, 1e-12f, 4.0f);
+}
+
+/* Which of the places are in another room than @point. */
+static void
+keep_to_room (LrgAirResponses *store,
+              LrgAirSnapshot  *snap,
+              const gfloat    *point,
+              const guint     *places,
+              gboolean        *out_other,
+              guint            n)
+{
+	const guint room = lrg_air_snapshot_get_room_at (snap, point);
+	guint       i;
+
+	for (i = 0; i < n; i++)
+	{
+		gfloat at[3];
+
+		out_other[i] = room != 0 && lrg_air_responses_get_place (store, places[i], at) && lrg_air_snapshot_get_room_at (snap, at) != room;
+	}
+}
 
 static void
 find_waves (LrgAirResponses *store,
             LrgAirPaths     *paths,
             const gfloat    *source,
             const gfloat    *listener,
+            gboolean         in_sight,
             const gfloat    *model,
             Waves           *out)
 {
@@ -1742,6 +1787,8 @@ find_waves (LrgAirResponses *store,
 	guint              at_listener[SEEN];
 	gfloat             far_source[SEEN];
 	gfloat             far_listener[SEEN];
+	gboolean           other_source[SEEN];
+	gboolean           other_listener[SEEN];
 	Choice             choices[SEEN * SEEN];
 	guint              n_choices = 0;
 	guint              n_source;
@@ -1759,13 +1806,15 @@ find_waves (LrgAirResponses *store,
 		return;
 	n_source = find_places (store, snap, source, 5.0f, at_source, far_source, SEEN);
 	n_listener = find_places (store, snap, listener, 5.0f, at_listener, far_listener, SEEN);
+	keep_to_room (store, snap, source, at_source, other_source, n_source);
+	keep_to_room (store, snap, listener, at_listener, other_listener, n_listener);
 	g_mutex_lock (&store->lock);
 	for (i = 0; i < n_source; i++)
 		for (k = 0; k < n_listener; k++)
 		{
 			const guint64 key = key_of (at_source[i], at_listener[k]);
 			GPtrArray    *list = g_hash_table_lookup (store->pairs, &key);
-			Choice        choice = { NULL, 0.0f, FALSE, NULL };
+			Choice        choice = { NULL, 0.0f, FALSE, FALSE, NULL };
 			guint         j;
 
 			for (j = 0; list != NULL && j < list->len; j++)
@@ -1784,17 +1833,40 @@ find_waves (LrgAirResponses *store,
 			if (choice.pair == NULL)
 				continue;
 			choice.weight = 1.0f / ((far_source[i] * far_source[i] + 0.04f) * (far_listener[k] * far_listener[k] + 0.04f));
-			/* what is for other doors only when there is nothing better */
+			/* Through a door much changes in a step: places of the next room,
+			 * and those that see each other when these two do not, or do not
+			 * when these do, are for want of better ones. */
+			choice.other = other_source[i] || other_listener[k];
+			if (other_source[i])
+				choice.weight *= 0.03f;
+			if (other_listener[k])
+				choice.weight *= 0.03f;
+			if (choice.pair->in_sight != in_sight)
+				choice.weight *= 0.03f;
+			/* and what is for other doors only when there is nothing else */
 			if (!choice.valid)
-				choice.weight *= 1e-3f;
+				choice.weight *= 1e-6f;
 			choices[n_choices++] = choice;
-			most = MAX (most, choice.weight);
 		}
-	for (i = 0; i < n_choices; i++)
-		if (choices[i].weight >= 0.05f * most)
-			out->bands = MAX (out->bands, choices[i].pair->bands);
+	/* An octave more from the waves is worth going half again as far for, not
+	 * more.  All that are used go equally high. */
+	{
+		gfloat top = 0.0f;
+
+		for (i = 0; i < n_choices; i++)
+		{
+			const gfloat worth = choices[i].weight * powf (5.0f, (gfloat) choices[i].pair->bands);
+
+			if (worth > top)
+			{
+				top = worth;
+				out->bands = choices[i].pair->bands;
+				most = choices[i].weight;
+			}
+		}
+	}
 	for (i = 0, k = 0; i < n_choices; i++)
-		if (choices[i].weight >= 0.05f * most && choices[i].pair->bands == out->bands)
+		if (choices[i].weight >= 0.1f * most && choices[i].pair->bands == out->bands)
 		{
 			choices[k++] = choices[i];
 			total += choices[k - 1u].weight;
@@ -1818,6 +1890,8 @@ find_waves (LrgAirResponses *store,
 		out->hidden += choices[i].pair->in_sight ? 0.0f : choices[i].weight;
 		out->fresh += choices[i].valid ? choices[i].weight : 0.0f;
 	}
+	/* weights add up to 1 but for rounding */
+	out->hidden = MIN (out->hidden, 1.0f);
 	/* levels between places go in decibels, octave by octave; the samples are
 	 * those of the pair that counts most, so nothing cancels */
 	for (b = 0; b < out->bands; b++)
@@ -1828,11 +1902,11 @@ find_waves (LrgAirResponses *store,
 		{
 			gfloat e = MAX (choices[i].pair->octave[b], 1e-20f);
 
-			if (!choices[i].valid)
-				e *= CLAMP (model[b] / MAX (choices[i].pair->model[b], 1e-20f), 0.0f, 4.0f) + 1e-12f;
+			e *= as_here (&choices[i], model, b);
 			sum += choices[i].weight * logf (e);
 		}
 		gain[b] = sqrtf (expf (sum) / MAX (choices[best].pair->octave[b], 1e-20f));
+		out->tail[b] = choices[best].pair->tail[b] * gain[b] * gain[b];
 	}
 	/* Two octaves of a room are a few modes, and a listener may stand where
 	 * the highest of them is silent: what is above then goes by both, each
@@ -1846,6 +1920,7 @@ find_waves (LrgAirResponses *store,
 			apart[b] = logf (MAX (choices[best].pair->octave[b] * gain[b] * gain[b], 1e-20f) / MAX (model[b], 1e-20f));
 		out->lift = expf (CLAMP (0.5f * (apart[0] - apart[1]), -2.0f, 2.0f));
 	}
+	out->end = choices[best].pair->n_envelope;
 	out->envelope = g_new0 (gfloat, out->n_envelope + 1u);
 	for (k = 0; k < out->n_envelope; k++)
 	{
@@ -1861,9 +1936,7 @@ find_waves (LrgAirResponses *store,
 			/* past its end it goes on falling */
 			if (k >= pair->n_envelope)
 				e *= expf (-0.05f * (gfloat) (k - pair->n_envelope));
-			b = out->bands - 1u;
-			if (!choices[i].valid)
-				e *= CLAMP (model[b] / MAX (pair->model[b], 1e-20f), 0.0f, 4.0f) + 1e-12f;
+			e *= as_here (&choices[i], model, out->bands - 1u);
 			sum += choices[i].weight * logf (e);
 		}
 		out->envelope[k] = expf (sum);
@@ -1891,6 +1964,13 @@ find_waves (LrgAirResponses *store,
 		re2 = g_new (gfloat, size / 2u + 1u);
 		im2 = g_new (gfloat, size / 2u + 1u);
 		work = g_new (gfloat, 2u * size);
+		/* noise takes over in the last 30 ms */
+		{
+			const guint fade = MIN ((guint) (0.03f * rate), pair->n);
+
+			for (i = 0; i < fade; i++)
+				out->low[pair->n - 1u - i] *= sqrtf ((gfloat) i / (gfloat) fade);
+		}
 		_lrg_air_fft_forward (fft, out->low, re, im, work);
 		for (i = 0; i <= size / 2u; i++)
 		{
@@ -2023,6 +2103,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	g_autofree gfloat *solver = NULL;
 	gfloat            *mono[2];
 	gfloat             model[LRG_AIR_N_BANDS] = { 0.0f };
+	gfloat             spread[LRG_AIR_N_BANDS];
 	gfloat             faster = 0.0f;
 	Waves              waves;
 	guint              used = n_bins;
@@ -2047,7 +2128,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 			model[b] += open[b * n_bins + i] * 1e-3f;
 	memset (&waves, 0, sizeof waves);
 	if (impulse->has_path)
-		find_waves (store, paths, source, listener, model, &waves);
+		find_waves (store, paths, source, listener, impulse->path.in_sight, model, &waves);
 	impulse->top = top_of (waves.bands);
 	if (waves.bands > 0)
 	{
@@ -2073,12 +2154,14 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	if (impulse->has_path && impulse->path.in_sight)
 		impulse->n_echoes = lrg_air_paths_find_echoes (paths, source, impulse->echoes, AIR_MAX_ECHOES);
 
+	_lrg_air_paths_get_spread (paths, source, spread);
 	for (b = 0; b < LRG_AIR_N_BANDS; b++)
 	{
 		gfloat *out = energy + (gsize) b * n_bins;
 
 		if (waves.bands == 0)
-			memcpy (out, open + (gsize) b * n_bins, n_bins * sizeof (gfloat));
+			for (i = 0; i < n_bins; i++)
+				out[i] = open[(gsize) b * n_bins + i] * spread[b];
 		else
 		{
 			const guint   t = waves.bands - 1u;
@@ -2093,12 +2176,13 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 
 				if (b <= t)
 				{
-					/* the waves have it, to their end; then it goes on */
-					if (i + fade < end)
+					/* the waves have it, to their end; then it goes on from
+					 * there as its room does */
+					if (i + fade < waves.end)
 						continue;
-					v = waves.envelope[end > fade ? end - fade : 0] * mine[i] / MAX (highest[MIN (end > fade ? end - fade : 0, n_bins - 1u)], 1e-25f);
-					if (i < end)
-						v *= (gfloat) (i + fade - end) / (gfloat) fade;
+					v = waves.tail[b] * mine[i] / MAX (mine[MIN (waves.end > 50u ? waves.end - 50u : 0, n_bins - 1u)], 1e-25f);
+					if (i < waves.end)
+						v *= (gfloat) (i + fade - waves.end) / (gfloat) fade;
 				}
 				else
 				{
