@@ -212,6 +212,11 @@ void lrg_cutscene_director_set_world (LrgCutsceneDirector *self,
  * lrg_cutscene_director_get_player:
  * @self: an #LrgCutsceneDirector
  *
+ * The player emits its signals while the sequence moves the actors.  In
+ * their handlers lrg_cutscene_director_stop(), a skip and playing something
+ * more important take effect when the player is done with this step; the
+ * director's own signals have no such limits.
+ *
  * Returns: (transfer none): the sequence player, to register clips and
  *   sub-sequences with, or to hear of its sounds.  Leave the playhead to
  *   the director.
@@ -413,6 +418,21 @@ LRG_AVAILABLE_IN_ALL
 void lrg_cutscene_director_add_controller_type (LrgCutsceneDirector *self,
                                                 GType                type);
 
+/**
+ * lrg_cutscene_director_remove_controller_type:
+ * @self: an #LrgCutsceneDirector
+ * @type: a type from lrg_cutscene_director_add_controller_type()
+ *
+ * Leaves components of that type alone from the next cutscene on.
+ *
+ * Returns: whether it had been added
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_cutscene_director_remove_controller_type (LrgCutsceneDirector *self,
+                                                       GType                type);
+
 /* --- Playing -------------------------------------------------------------- */
 
 /**
@@ -483,6 +503,21 @@ LRG_AVAILABLE_IN_ALL
 void lrg_cutscene_director_register (LrgCutsceneDirector *self,
                                      const gchar         *name,
                                      LrgCutscene         *cutscene);
+
+/**
+ * lrg_cutscene_director_unregister:
+ * @self: an #LrgCutsceneDirector
+ * @name: a name from lrg_cutscene_director_register()
+ *
+ * Forgets the name.  The cutscene goes on if it plays.
+ *
+ * Returns: whether there was one
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_cutscene_director_unregister (LrgCutsceneDirector *self,
+                                           const gchar         *name);
 
 /**
  * lrg_cutscene_director_lookup:
@@ -961,6 +996,22 @@ void lrg_cutscene_director_watch_dialog (LrgCutsceneDirector *self,
                                          LrgDialogRunner     *runner);
 
 /**
+ * lrg_cutscene_director_unwatch_dialog:
+ * @self: an #LrgCutsceneDirector
+ * @runner: a runner from lrg_cutscene_director_watch_dialog()
+ *
+ * Leaves the runner alone again.  A cutscene it started goes on, and does
+ * not advance the dialog any more.
+ *
+ * Returns: whether it was watched
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_cutscene_director_unwatch_dialog (LrgCutsceneDirector *self,
+                                               LrgDialogRunner     *runner);
+
+/**
  * lrg_cutscene_director_watch_quests:
  * @self: an #LrgCutsceneDirector
  * @log: a quest log
@@ -976,13 +1027,30 @@ void lrg_cutscene_director_watch_quests (LrgCutsceneDirector *self,
                                          LrgQuestLog         *log);
 
 /**
+ * lrg_cutscene_director_unwatch_quests:
+ * @self: an #LrgCutsceneDirector
+ * @log: a log from lrg_cutscene_director_watch_quests()
+ *
+ * Leaves the quest log alone again.
+ *
+ * Returns: whether it was watched
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_cutscene_director_unwatch_quests (LrgCutsceneDirector *self,
+                                               LrgQuestLog         *log);
+
+/**
  * lrg_cutscene_director_begin_save:
  * @self: an #LrgCutsceneDirector
  *
  * Puts everything the cutscene holds back for a moment, so that a save
  * game written now has actors with their AI and physics (and, where they
  * will be restored, their places) instead of a cutscene's puppets.  Call
- * lrg_cutscene_director_end_save() before the next frame.
+ * lrg_cutscene_director_end_save() before the next frame.  Pairs nest.
+ *
+ * #LrgSaveManager calls this for a director that is registered with it.
  *
  * Since: 0.34
  */
@@ -1001,14 +1069,47 @@ LRG_AVAILABLE_IN_ALL
 void lrg_cutscene_director_end_save (LrgCutsceneDirector *self);
 
 /**
+ * lrg_cutscene_director_begin_load:
+ * @self: an #LrgCutsceneDirector
+ *
+ * Ends the running cutscene, and those that wait, for a save game that is
+ * about to be loaded: everything goes back to the game before the save
+ * game puts it elsewhere.  Until lrg_cutscene_director_end_load() nothing
+ * can be played.  Pairs nest.
+ *
+ * #LrgSaveManager calls this for a director that is registered with it.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_cutscene_director_begin_load (LrgCutsceneDirector *self);
+
+/**
+ * lrg_cutscene_director_end_load:
+ * @self: an #LrgCutsceneDirector
+ *
+ * Everything is loaded: a cutscene that played when the save game was made
+ * goes on, with actors that are where the save game put them.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_cutscene_director_end_load (LrgCutsceneDirector *self);
+
+/**
  * lrg_cutscene_director_get_sync:
  * @self: an #LrgCutsceneDirector
  *
- * The running cutscene as plain data, to send to other machines or to keep
- * in a save game (#LrgCutsceneDirector is #LrgSaveable and does so): its
- * name, time, place, open choice and who plays which part.
+ * The running cutscene as plain data, to send to other machines: its name,
+ * time, place, open choice, fade, bars and control, and who plays which
+ * part.  Not those that wait: that is up to each machine.
+ * docs/modules/cinematic/cutscene.org has all keys.
  *
- * Returns: (transfer full): an "a{sv}" variant, empty when none plays
+ * This is not for save games.  #LrgCutsceneDirector is #LrgSaveable and
+ * saves more.
+ *
+ * Returns: (transfer full): an "a{sv}" variant, without the key "cutscene"
+ *   when none plays
  *
  * Since: 0.34
  */
@@ -1023,8 +1124,10 @@ GVariant * lrg_cutscene_director_get_sync (LrgCutsceneDirector *self);
  *
  * Follows another machine's cutscene: starts it at the same moment with
  * the same actors (by GUID), or puts the clock of the running one right
- * when it is more than a tenth of a second off.  Events before that moment
- * are not emitted: what they changed belongs to the game's own state.
+ * when it is more than a tenth of a second off.  When it has to go back,
+ * nothing that was heard is emitted again.  One that starts late does not
+ * emit the events before that moment: what they changed belongs to the
+ * game's own state.
  *
  * @sync may come from anybody.  Its cutscene has to be registered here
  * (lrg_cutscene_director_register()), or be the `.rseq` an option of a

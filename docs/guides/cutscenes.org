@@ -210,18 +210,23 @@ lrg_cutscene_director_update_stream (director, stream, 20.0f, &load, &unload);
 
 It wants the cells at the gameplay camera, at the cutscene's camera and at the shots of the next =preload-lead= seconds, so the way back is loaded, too.
 
-To save during a cutscene, put the calls round your own saving:
+The director is an =LrgSaveable=. Register it with the game's =LrgSaveManager= and saving and loading work in the middle of a cutscene, too: actors are saved with their AI and physics (and, with =handback: restore=, where they will be afterwards), and after loading the cutscene goes on where it was, with its fade, bars, speed, control, open choice, and those that wait. A game that saves by itself makes the calls the manager would make:
 
 #+begin_src c
 lrg_cutscene_director_begin_save (director);   /* actors are the game's again */
 save_world (game);
 lrg_saveable_save (LRG_SAVEABLE (director), context, &error);
 lrg_cutscene_director_end_save (director);
+
+lrg_cutscene_director_begin_load (director);   /* what plays now ends */
+load_world (game);
+lrg_saveable_load (LRG_SAVEABLE (director), context, &error);
+lrg_cutscene_director_end_load (director);     /* the saved one goes on */
 #+end_src
 
-Loading the director's part starts the cutscene where it was, provided its name is registered or is a path that still exists. Leave the director out, and the game continues as if it had been stopped.
+A save game without the director's part is one in which nothing plays. Register cutscenes (=lrg_cutscene_director_register()=) before loading: an unregistered one is saved by the path of its file, which has to be there still. What is in the save game is in [[file:../modules/cinematic/cutscene.org::#cutscene-state][the reference]].
 
-For other machines =lrg_cutscene_director_get_sync()= gives the same state as a =GVariant=: name, time, place, open choice and who plays (so that "nearest" is the same guard everywhere). Send it however your game sends things, and hand it to =lrg_cutscene_director_apply_sync()= with its age. It starts the cutscene or puts the clock right, and never runs ahead of a question that is still open there; the library sends nothing by itself. Both sides must have registered the cutscene (=lrg_cutscene_director_register()=): a name that arrives is never opened as a file. The =.rseq= branches of a registered cutscene are known by the word of their option.
+For other machines =lrg_cutscene_director_get_sync()= gives the running one as a =GVariant=: name, time, place, stage, open choice and who plays (so that "nearest" is the same guard everywhere). Send it however your game sends things, and hand it to =lrg_cutscene_director_apply_sync()= with its age. It starts the cutscene or puts the clock right, waits with the first picture while actors there still walk to their marks, and never runs ahead of a question that is still open there; a clock that is put back repeats no event. The library sends nothing by itself. Both sides must have registered the cutscene (=lrg_cutscene_director_register()=): a name that arrives is never opened as a file. The =.rseq= branches of a registered cutscene are known by the word of their option.
 
 ** 9. The same as the film
 :PROPERTIES:

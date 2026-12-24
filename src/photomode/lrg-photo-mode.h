@@ -1033,7 +1033,8 @@ lrg_photo_mode_get_path_tracer (LrgPhotoMode *self);
  *
  * Takes the photo again, path traced: with the photo camera, the depth of
  * field as a real lens, then the look and the frame, saved like any other
- * photo.  The world is copied during this call; the game may go on, photo
+ * photo.  The world is copied during this call, and so are the look, the
+ * frame and what the file says about them; the game may go on, photo
  * mode may be left and the world may even be freed while the picture is
  * made.  #LrgPhotoMode::photoreal-progress reports.  When the path tracer
  * follows the game's renderer (lrg_path_tracer_follow_renderer() on

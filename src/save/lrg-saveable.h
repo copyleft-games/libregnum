@@ -35,11 +35,17 @@ G_DECLARE_INTERFACE (LrgSaveable, lrg_saveable, LRG, SAVEABLE, GObject)
  * @get_save_id: returns a unique identifier for this saveable object
  * @save: serializes the object's state to the save context
  * @load: deserializes the object's state from the save context
+ * @begin_save: (nullable): a save game is about to be made
+ * @end_save: (nullable): the save game was made
+ * @begin_load: (nullable): a save game is about to be loaded
+ * @end_load: (nullable): the save game was loaded
  *
  * Interface structure for #LrgSaveable.
  *
- * Implementors must provide all three methods. The save_id should be
- * unique across all saveable objects in the application.
+ * Implementors must provide the first three methods. The save_id should be
+ * unique across all saveable objects in the application. The last four are
+ * optional: they are for objects that depend on other ones, because saveables
+ * are saved and loaded in no particular order.
  */
 struct _LrgSaveableInterface
 {
@@ -95,6 +101,49 @@ struct _LrgSaveableInterface
     gboolean (*load) (LrgSaveable      *self,
                       LrgSaveContext   *context,
                       GError          **error);
+
+    /**
+     * LrgSaveableInterface::begin_save:
+     * @self: a #LrgSaveable
+     *
+     * Called on every saveable before the first one is saved. Optional.
+     *
+     * Since: 0.34
+     */
+    void (*begin_save) (LrgSaveable *self);
+
+    /**
+     * LrgSaveableInterface::end_save:
+     * @self: a #LrgSaveable
+     *
+     * Called on every saveable after the last one was saved, or saving
+     * failed. Optional.
+     *
+     * Since: 0.34
+     */
+    void (*end_save) (LrgSaveable *self);
+
+    /**
+     * LrgSaveableInterface::begin_load:
+     * @self: a #LrgSaveable
+     *
+     * Called on every saveable before the first one is loaded, also on
+     * those the save game has no data for. Optional.
+     *
+     * Since: 0.34
+     */
+    void (*begin_load) (LrgSaveable *self);
+
+    /**
+     * LrgSaveableInterface::end_load:
+     * @self: a #LrgSaveable
+     *
+     * Called on every saveable after the last one was loaded, or loading
+     * failed. Optional.
+     *
+     * Since: 0.34
+     */
+    void (*end_load) (LrgSaveable *self);
 };
 
 /* ==========================================================================
@@ -141,5 +190,55 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_saveable_load (LrgSaveable      *self,
                             LrgSaveContext   *context,
                             GError          **error);
+
+/**
+ * lrg_saveable_begin_save:
+ * @self: a #LrgSaveable
+ *
+ * Tells the object that a save game is about to be made. Call it on all
+ * saveables before the first lrg_saveable_save(), and lrg_saveable_end_save()
+ * after the last one. #LrgSaveManager does so by itself. Does nothing for
+ * objects that do not care.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_saveable_begin_save (LrgSaveable *self);
+
+/**
+ * lrg_saveable_end_save:
+ * @self: a #LrgSaveable
+ *
+ * Tells the object that the save game was made.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_saveable_end_save (LrgSaveable *self);
+
+/**
+ * lrg_saveable_begin_load:
+ * @self: a #LrgSaveable
+ *
+ * Tells the object that a save game is about to be loaded. Call it on all
+ * saveables before the first lrg_saveable_load(), and lrg_saveable_end_load()
+ * after the last one. #LrgSaveManager does so by itself. Does nothing for
+ * objects that do not care.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_saveable_begin_load (LrgSaveable *self);
+
+/**
+ * lrg_saveable_end_load:
+ * @self: a #LrgSaveable
+ *
+ * Tells the object that everything was loaded.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_saveable_end_load (LrgSaveable *self);
 
 G_END_DECLS

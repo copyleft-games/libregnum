@@ -184,6 +184,9 @@ LrgCutscene * lrg_cutscene_new_from_file (const gchar  *path,
  * @base_dir: (nullable) (type filename): where relative paths start
  * @error: return location for a #GError
  *
+ * A key that does not exist and a value that makes no sense there are
+ * warned about, and the setting keeps its default.
+ *
  * Returns: (transfer full) (nullable): the cutscene, or %NULL with an
  *   #LRG_SEQUENCE_ERROR
  *
@@ -201,7 +204,8 @@ LrgCutscene * lrg_cutscene_new_from_data (const gchar  *data,
  * @error: return location for a #GError
  *
  * The cutscene as the text of a `.rcutscene` file.  The sequence is named
- * by #LrgCutscene:sequence-path, not included.
+ * by #LrgCutscene:sequence-path, not included: save one that was made in
+ * memory with lrg_sequence_save_to_file() and set the path first.
  *
  * Returns: (transfer full) (nullable): the text
  *
@@ -216,6 +220,9 @@ gchar * lrg_cutscene_to_data (LrgCutscene  *self,
  * @self: an #LrgCutscene
  * @path: (type filename): the file to write
  * @error: return location for a #GError
+ *
+ * Writes lrg_cutscene_to_data().  A relative #LrgCutscene:sequence-path
+ * is written as it is, and starts at the directory of the new file.
  *
  * Returns: whether the file was written
  *

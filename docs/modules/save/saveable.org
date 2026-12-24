@@ -68,6 +68,19 @@ Deserializes the object's state from the save context. Should restore the object
 
 *Returns:* =TRUE= on success, =FALSE= with @error set on failure
 
+*** begin_save(), end_save(), begin_load(), end_load()
+:PROPERTIES:
+:CUSTOM_ID: begin-end
+:END:
+#+begin_src C
+void (*begin_save) (LrgSaveable *self);   /* Since: 0.34 */
+void (*end_save)   (LrgSaveable *self);
+void (*begin_load) (LrgSaveable *self);
+void (*end_load)   (LrgSaveable *self);
+#+end_src
+
+Optional. =LrgSaveManager= saves and loads its objects in no particular order, so one that depends on others, or that holds something of theirs, uses these: they are called on /all/ registered objects before the first and after the last one is saved or loaded, and =begin_load= and =end_load= also on objects the save game has no data for. =LrgCutsceneDirector= gives its actors back in =begin_save= and =begin_load=, and goes on with the saved cutscene in =end_load=, when everybody is where the save game put them. An object that leaves them =NULL= notices nothing.
+
 ** Public Functions
 :PROPERTIES:
 :CUSTOM_ID: public-functions
@@ -127,6 +140,19 @@ Loads the object's state from the save context.
 - =error= - (optional) Return location for error
 
 *Returns:* =TRUE= on success, =FALSE= with @error set on failure
+
+*** lrg_saveable_begin_save(), lrg_saveable_end_save(), lrg_saveable_begin_load(), lrg_saveable_end_load()
+:PROPERTIES:
+:CUSTOM_ID: lrg_saveable_begin_end
+:END:
+#+begin_src C
+void lrg_saveable_begin_save (LrgSaveable *self);   /* Since: 0.34 */
+void lrg_saveable_end_save   (LrgSaveable *self);
+void lrg_saveable_begin_load (LrgSaveable *self);
+void lrg_saveable_end_load   (LrgSaveable *self);
+#+end_src
+
+For a game that saves without an =LrgSaveManager=: call them on every object around all calls of =lrg_saveable_save()= or =lrg_saveable_load()=. They do nothing for an object that does not implement them.
 
 ** Implementation Example
 :PROPERTIES:
