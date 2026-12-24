@@ -34,6 +34,15 @@ G_GNUC_INTERNAL gdouble     _lrg_liquid_boil         (const LrgLiquid *self,
 G_GNUC_INTERNAL gfloat      _lrg_liquid_particles_fit_cell (const gfloat *size,
                                                             gfloat        cell);
 
+struct _LrgLiquidBubbles;
+
+/* The fire that lrg_liquid_bubbles_set_boiling() lit is elsewhere, or hotter;
+ * what is over it stays as warm as it is. */
+G_GNUC_INTERNAL void        _lrg_liquid_bubbles_move_fire (struct _LrgLiquidBubbles *self,
+                                                           const gfloat             *point);
+G_GNUC_INTERNAL void        _lrg_liquid_bubbles_set_power (struct _LrgLiquidBubbles *self,
+                                                           gdouble                   power);
+
 /* FALSE when one of the three is not finite. */
 static inline gboolean
 liquid_is_finite3 (const gfloat *v)

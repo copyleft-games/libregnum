@@ -198,6 +198,20 @@ lrg_liquid_bubbles_set_boiling (LrgLiquidBubbles *self,
 	self->power = MAX (power, 0.0f);
 }
 
+void
+_lrg_liquid_bubbles_move_fire (LrgLiquidBubbles *self,
+                               const gfloat     *point)
+{
+	memcpy (self->fire, point, sizeof self->fire);
+}
+
+void
+_lrg_liquid_bubbles_set_power (LrgLiquidBubbles *self,
+                               gdouble           power)
+{
+	self->power = isfinite (power) ? MAX (power, 0.0) : 0.0;
+}
+
 gfloat
 lrg_liquid_bubbles_get_temperature (LrgLiquidBubbles *self)
 {
@@ -248,10 +262,12 @@ lrg_liquid_bubbles_advance (LrgLiquidBubbles *self,
 		self->owed += made / (self->liquid->vapour_density * pressure / 101325.0);
 		if (self->owed > one)
 		{
-			/* more than can be shown rises as larger bubbles */
+			/* More than can be shown rises as larger bubbles: no more a step
+			 * than are gone again when their time, some two seconds, is over,
+			 * or it would come in bursts. */
 			LrgLiquidSample s;
 			gdouble p;
-			gdouble room = MAX ((gdouble) (self->max - MIN (self->bubbles->len, self->max)) / 8.0, 1.0);
+			gdouble room = MAX (MIN ((gdouble) (self->max - MIN (self->bubbles->len, self->max)), self->max * MIN (dt, 0.1) / 2.0), 1.0);
 			guint   n;
 
 			if (self->owed / one > room)

@@ -32,6 +32,7 @@ G_GNUC_INTERNAL void     _lrg_air_sound_component_immerse (LrgAirSoundComponent 
                                                            gfloat                share,
                                                            gfloat                surface,
                                                            const gfloat         *gains);
+G_GNUC_INTERNAL gboolean _lrg_air_sound_component_is_under (LrgAirSoundComponent *self);
 /* Where the listener's head is; FALSE when there is none. */
 G_GNUC_INTERNAL gboolean _lrg_air_sound_component_get_head (LrgAirSoundComponent *self,
                                                             gfloat               *out_position);

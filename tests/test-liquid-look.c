@@ -238,6 +238,88 @@ test_moving_mesh (void)
 	}
 }
 
+/* Bubbles are seen through the water and steam above it; as much steam comes as
+ * the heat makes, and it is in the picture only while there is some. */
+static void
+test_bubbles (void)
+{
+	g_autoptr(LrgWorld3D)                world = new_scene ();
+	g_autoptr(LrgWorld3DRenderer)        renderer = lrg_world3d_renderer_new ();
+	g_autoptr(LrgEntity3D)               lake = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)               fire = lrg_entity3d_new ();
+	g_autoptr(LrgLiquidParticlesComponent) tank = NULL;
+	g_autoptr(LrgLiquidBubblesComponent) pot = NULL;
+	const gfloat                         middle[3] = { 0.0f, 0.4f, 0.0f };
+	const gfloat                         bottom[3] = { 0.0f, 0.05f, 0.0f };
+	Image                                before;
+	Image                                after;
+	guint                                n;
+	guint                                i;
+	gint                                 x;
+	gint                                 y;
+	guint                                under = 0;
+	guint                                over = 0;
+
+	tank = g_object_new (LRG_TYPE_LIQUID_PARTICLES_COMPONENT, "size-x", 0.8f, "size-y", 0.8f, "size-z", 0.4f, "cell", 0.05f,
+	                     "fill", 0.45f, "max-particles", 20000, NULL);
+	lrg_entity3d_set_position (lake, middle);
+	lrg_entity3d_add_component (lake, LRG_COMPONENT (tank));
+	lrg_world3d_add_entity (world, lake);
+	lrg_world3d_ensure_physics (world);
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	before = draw (world, renderer);
+
+	pot = g_object_new (LRG_TYPE_LIQUID_BUBBLES_COMPONENT, "power", 6000.0f, "mass", 5.0f, "temperature", 373.1f, "radius", 0.15f, NULL);
+	lrg_entity3d_set_position (fire, bottom);
+	lrg_entity3d_add_component (fire, LRG_COMPONENT (pot));
+	lrg_world3d_add_entity (world, fire);
+	for (i = 0; i < 300; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	(void) lrg_liquid_bubbles_get (lrg_liquid_bubbles_component_get_bubbles (pot), &n);
+	after = draw (world, renderer);
+	if (g_getenv ("LRG_TEST_PICTURES") != NULL)
+	{
+		g_autofree gchar *path = g_build_filename (g_getenv ("LRG_TEST_PICTURES"), "bubbles.png", NULL);
+
+		ExportImage (after, path);
+	}
+	for (y = 0; y < H; y++)
+		for (x = 0; x < W; x++)
+		{
+			const Color a = GetImageColor (before, x, y);
+			const Color b = GetImageColor (after, x, y);
+
+			if (abs (a.r - b.r) + abs (a.g - b.g) + abs (a.b - b.b) < 24)
+				continue;
+			if (y < H / 3)
+				over++;
+			else
+				under++;
+		}
+	/* 6 kW make 2.66 g a second, less the first bubbles on their way */
+	g_test_message ("%u bubbles; %u pixels changed above, %u below; %.2f g of steam, true 13.3 less what rises", n / 4, over, under,
+	                1000.0 * lrg_liquid_bubbles_component_get_steam (pot));
+	g_assert_cmpuint (n, >, 40);
+	g_assert_cmpuint (over, >, 40);
+	g_assert_cmpuint (under, >, 40);
+	g_assert_cmpfloat (lrg_liquid_bubbles_component_get_steam (pot), <=, 5.0 * 6000.0 / 2.257e6);
+	g_assert_cmpfloat (lrg_liquid_bubbles_component_get_steam (pot), >, 0.6 * 5.0 * 6000.0 / 2.257e6);
+
+	/* taken away it leaves nothing behind */
+	lrg_component_set_enabled (LRG_COMPONENT (pot), FALSE);
+	g_assert_null (lrg_liquid_bubbles_component_get_bubbles (pot));
+	UnloadImage (after);
+	after = draw (world, renderer);
+	lrg_component_set_enabled (LRG_COMPONENT (pot), TRUE);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_nonnull (lrg_liquid_bubbles_component_get_bubbles (pot));
+	UnloadImage (before);
+	UnloadImage (after);
+	lrg_liquid_renderer_release_gpu (lrg_liquid_particles_component_get_renderer (tank));
+	lrg_world3d_renderer_release (renderer);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -254,6 +336,7 @@ main (int   argc,
 	}
 	g_test_add_func ("/liquid/look/particles", test_particles);
 	g_test_add_func ("/liquid/look/component", test_component);
+	g_test_add_func ("/liquid/look/bubbles", test_bubbles);
 	g_test_add_func ("/liquid/look/moving-mesh", test_moving_mesh);
 	status = g_test_run ();
 	g_clear_object (&window);

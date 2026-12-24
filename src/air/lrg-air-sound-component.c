@@ -383,6 +383,12 @@ _lrg_air_sound_component_get_head (LrgAirSoundComponent *self,
 	return self->has_head;
 }
 
+gboolean
+_lrg_air_sound_component_is_under (LrgAirSoundComponent *self)
+{
+	return self->sunk_by != NULL;
+}
+
 void
 _lrg_air_sound_component_immerse (LrgAirSoundComponent *self,
                                   gconstpointer         owner,

@@ -687,6 +687,85 @@ test_dam (void)
 	}
 }
 
+/* A pot in the pool: what the heat boils away comes out as steam, to the gram,
+ * and is in the air of the room; a hose gives bubbles; both may come and go. */
+static void
+test_boiling (void)
+{
+	g_autoptr(LrgWorld3D)                world = pool_new (0.25f);
+	g_autoptr(LrgEntity3D)               fire = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)               air = lrg_entity3d_new ();
+	g_autoptr(LrgLiquidBubblesComponent) pot = lrg_liquid_bubbles_component_new (0.0f, 20000.0f);
+	g_autoptr(LrgAirFlowComponent)       flow = g_object_new (LRG_TYPE_AIR_FLOW_COMPONENT, "size-x", 6.0f, "size-y", 4.0f, "size-z", 6.0f, NULL);
+	const gfloat                         low[3] = { -1.0f, 0.1f, 0.0f };
+	const gfloat                         bottom[3] = { 0.0f, -0.5f, 0.0f };
+	LrgAirGas                           *gas;
+	gdouble                              boiled;
+	gfloat                               temperature;
+	guint                                n;
+	guint                                i;
+	LrgAirSample                         room;
+	gdouble                              before;
+	const gfloat                         above[3] = { -1.0f, 1.8f, 0.5f };
+
+	/* a lid, so that what is over the pool is a room */
+	add_wall (world, "Lid", -3.0f, 3.0f, -3.0f, 3.0f, 3.4f, 3.0f);
+	add_wall (world, "A", -3.0f, 0.0f, -3.0f, -2.75f, 3.0f, 3.0f);
+	add_wall (world, "B", 2.75f, 0.0f, -3.0f, 3.0f, 3.0f, 3.0f);
+	add_wall (world, "C", -3.0f, 0.0f, -3.0f, 3.0f, 3.0f, -2.75f);
+	add_wall (world, "D", -3.0f, 0.0f, 2.75f, 3.0f, 3.0f, 3.0f);
+	lrg_entity3d_set_position (air, bottom);
+	lrg_entity3d_add_component (air, LRG_COMPONENT (flow));
+	lrg_world3d_add_entity (world, air);
+	run (world, 1.0);
+	g_assert_nonnull (lrg_air_flow_component_get_flow (flow));
+	gas = lrg_air_flow_get_gas (lrg_air_flow_component_get_flow (flow));
+	g_assert_true (lrg_air_flow_sample (lrg_air_flow_component_get_flow (flow), above, &room));
+	g_assert_false (room.outside);
+	before = room.content[LRG_AIR_WATER_VAPOUR];
+	g_object_set (pot, "mass", 10.0f, "temperature", 373.15f, NULL);
+	lrg_entity3d_set_position (fire, low);
+	lrg_entity3d_add_component (fire, LRG_COMPONENT (pot));
+	lrg_world3d_add_entity (world, fire);
+	run (world, 10.0);
+	/* the fire goes out, and the last bubbles come up */
+	g_object_set (pot, "power", 0.0f, NULL);
+	run (world, 10.0);
+	boiled = 20000.0 * 10.0 / 2.257e6;
+	(void) lrg_liquid_bubbles_get (lrg_liquid_bubbles_component_get_bubbles (pot), &n);
+	g_assert_true (lrg_air_flow_sample (lrg_air_flow_component_get_flow (flow), above, &room));
+	g_assert_true (lrg_air_gas_get_room (gas, room.room, &room));
+	g_object_get (pot, "temperature", &temperature, NULL);
+	g_test_message ("%.2f g of steam, true %.2f, %u bubbles left; the room has %.3f g/m3 more; %.2f K", 1000.0 * lrg_liquid_bubbles_component_get_steam (pot),
+	                1000.0 * boiled, n / 4, 1000.0 * (room.content[LRG_AIR_WATER_VAPOUR] - before), temperature);
+	g_assert_cmpuint (n, ==, 0);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_bubbles_component_get_steam (pot), boiled, 0.01 * boiled);
+	g_assert_cmpfloat (room.content[LRG_AIR_WATER_VAPOUR] - before, >, 0.2 * boiled / 90.0);
+	g_assert_cmpfloat (room.content[LRG_AIR_WATER_VAPOUR] - before, <, 2.0 * boiled / 60.0);
+	g_assert_cmpfloat_with_epsilon (temperature, 373.15f, 0.01f);
+
+	/* a hose: a tenth of a litre a second */
+	g_object_set (pot, "rate", 0.0001f, "diameter", 0.006f, NULL);
+	run (world, 2.0);
+	(void) lrg_liquid_bubbles_get (lrg_liquid_bubbles_component_get_bubbles (pot), &n);
+	g_test_message ("%u bubbles of a hose", n / 4);
+	g_assert_cmpuint (n, >, 100);
+	for (i = 0; i < 60; i++)
+	{
+		if (i % 4 == 0)
+			lrg_entity3d_remove_component (fire, LRG_COMPONENT (pot));
+		else if (i % 4 == 1)
+			lrg_entity3d_add_component (fire, LRG_COMPONENT (pot));
+		else if (i % 4 == 2)
+			lrg_component_set_enabled (LRG_COMPONENT (pot), FALSE);
+		else
+			lrg_component_set_enabled (LRG_COMPONENT (pot), TRUE);
+		if (i == 30)
+			lrg_entity3d_remove_component (find (world, "Flood"), LRG_COMPONENT (liquid_of (world)));
+		run (world, 0.05);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -707,5 +786,6 @@ main (int   argc,
 	g_test_add_func ("/liquid/life/hour", test_hour);
 	g_test_add_func ("/liquid/life/particles", test_particles);
 	g_test_add_func ("/liquid/life/dam", test_dam);
+	g_test_add_func ("/liquid/life/boiling", test_boiling);
 	return g_test_run ();
 }
