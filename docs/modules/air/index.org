@@ -23,6 +23,7 @@ One grid of solid and open space, shared by everything that moves through air. T
 - [[file:microphone.org][LrgAirMicrophone]]: a worn camera, a phone, an ear
 - [[file:flow.org][LrgAirFlow]]: the air of a level, one question for all of it, =air-flow3d=, and what follows the wind
 - [[file:gas.org][LrgAirGas]]: pressure, temperature and mixture of rooms, tanks, fires, lost air
+- [[file:layers.org][LrgAirLayers]]: what the air of a room is made of at a height: propane in cellars, methane under ceilings
 - [[file:wind.org][LrgAirWind]]: wind round buildings and hills, gusts, pressure on facades
 - [[file:forces.org][LrgAirForces]]: drag, lift and pressure on rigid bodies
 - [[file:smoke.org][LrgAirSmoke]]: air in detail near the action, with smoke that is lit

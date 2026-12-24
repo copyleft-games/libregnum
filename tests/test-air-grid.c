@@ -1537,6 +1537,59 @@ test_walls (void)
 	}
 }
 
+/* A room that was open to the outside and is closed again is a room again, and
+ * one of its own: _lrg_air_rooms_update() never floods the outside, so the
+ * space behind what closed has to be found from the change itself. */
+static void
+test_shut_in (void)
+{
+	const gfloat              min[3] = { -2.0f, -1.0f, -2.0f };
+	const gfloat              size[3] = { 12.0f, 7.0f, 12.0f };
+	const gfloat              inside[3] = { 2.0f, 1.0f, 2.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	guint                     wall;
+	guint                     closed = 0;
+	guint                     turn;
+
+	/* a box of 4 x 3 x 4 m whose far wall comes and goes */
+	box (grid, -0.25f, -0.25f, -0.25f, 4.25f, 0.0f, 4.25f, 1);
+	box (grid, -0.25f, 3.0f, -0.25f, 4.25f, 3.25f, 4.25f, 1);
+	box (grid, -0.25f, 0.0f, -0.25f, 0.0f, 3.0f, 4.25f, 1);
+	box (grid, 4.0f, 0.0f, -0.25f, 4.25f, 3.0f, 4.25f, 1);
+	box (grid, 0.0f, 0.0f, -0.25f, 4.0f, 3.0f, 0.0f, 1);
+	wall = box (grid, 0.0f, 0.0f, 4.0f, 4.0f, 3.0f, 4.25f, 1);
+	for (turn = 0; turn < 5; turn++)
+	{
+		const LrgAirRoom *found;
+		guint             id;
+
+		if (turn > 0)
+			lrg_air_grid_set_shape_enabled (grid, wall, turn % 2 == 0);
+		while (lrg_air_grid_update (grid))
+			;
+		g_clear_pointer (&snap, lrg_air_snapshot_unref);
+		snap = lrg_air_grid_ref_snapshot (grid);
+		id = lrg_air_snapshot_get_room_at (snap, inside);
+		found = id != 0 ? lrg_air_snapshot_find_room (snap, id) : NULL;
+		if (found == NULL)
+			g_error ("no room at all after turn %u", turn);
+		g_test_message ("turn %u, wall %s: room %u, outside %d, %.2f m3", turn, turn % 2 == 0 ? "closed" : "open", id,
+		                found->outside, (gdouble) found->volume);
+		if (turn % 2 == 0)
+		{
+			/* closed: a room of its own, with the volume of the box */
+			g_assert_false (found->outside);
+			g_assert_cmpfloat (fabs ((gdouble) found->volume - 48.0), <, 1.0);
+			if (turn > 0)
+				g_assert_cmpuint (id, !=, closed);        /* the air in it is new */
+			closed = id;
+		}
+		else
+			g_assert_true (found->outside);
+	}
+}
+
 static void
 test_memory (void)
 {
@@ -1622,6 +1675,7 @@ main (int   argc,
 	g_test_add_func ("/air-grid/threads", test_threads);
 	g_test_add_func ("/air-grid/walls", test_walls);
 	g_test_add_func ("/air-grid/memory", test_memory);
+	g_test_add_func ("/air-grid/shut-in", test_shut_in);
 	g_test_add_func ("/air-grid/same-place", test_same_place);
 	return g_test_run ();
 }

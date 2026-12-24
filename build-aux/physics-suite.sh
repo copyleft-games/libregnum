@@ -29,6 +29,10 @@ test-air-gas /air-gas/ventilation
 test-air-gas /air-gas/decompression
 test-air-gas /air-gas/walls
 test-air-gas /air-gas/flames
+test-air-layers /air-layers/doorway
+test-air-layers /air-layers/creep
+test-air-layers /air-layers/breathing
+test-air-layers /air-layers/plume
 test-air-tools /air-tools/vent
 test-air-tools /air-tools/tank
 test-air-tools /air-tools/source

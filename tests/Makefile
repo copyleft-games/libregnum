@@ -175,6 +175,7 @@ TEST_SOURCES := \
 	test-air-gun.c \
 	test-air-shot-limits.c \
 	test-air-gas.c \
+	test-air-layers.c \
 	test-air-wind.c \
 	test-air-forces.c \
 	test-air-flow.c \

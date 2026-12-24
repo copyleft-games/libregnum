@@ -637,6 +637,9 @@ _lrg_air_flow_write_rooms (LrgAirFlow   *flow,
 		}
 		(void) lrg_air_gas_fill (lrg_air_flow_get_gas (flow), room, &air);
 	}
+	/* the layers would write what they had back over it */
+	if (lrg_air_flow_get_layers (flow) != NULL)
+		lrg_air_layers_take_from_gas (lrg_air_flow_get_layers (flow));
 	lrg_air_flow_step (flow, 0.0);
 }
 

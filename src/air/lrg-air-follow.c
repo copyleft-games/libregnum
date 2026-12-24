@@ -653,18 +653,20 @@ fire_air (LrgFireSystem *fire,
 	const gfloat          at[3] = { (gfloat) position[0], (gfloat) position[1], (gfloat) position[2] };
 	LrgAirSample          sample;
 	LrgAirGas            *gas;
+	LrgAirLayers         *layers;
 	gboolean              rich;
 	gdouble               got;
+	gfloat                near[3] = { 0.0f, 0.0f, 0.0f };
 	guint                 k;
 
 	if (flow == NULL)
 		return 1.0;
 	gas = lrg_air_flow_get_gas (flow);
+	layers = lrg_air_flow_get_layers (flow);
 	/* a cell in a wall burns with the air in front of it */
 	for (k = 0; k < 7; k++)
 	{
-		gfloat near[3] = { at[0], at[1], at[2] };
-
+		memcpy (near, at, sizeof near);
 		if (k > 0)
 			near[(k - 1u) / 2u] += k & 1u ? 0.6f : -0.6f;
 		if (lrg_air_flow_sample (flow, near, &sample) && !sample.outside)
@@ -673,10 +675,17 @@ fire_air (LrgFireSystem *fire,
 	if (k == 7)
 		return 1.0;
 	/* 0.015 kg of soot for a kg of wood: 0.02 for a kg of oxygen (SFPE
-	 * Handbook, yields of fuels) */
-	got = lrg_air_gas_burn (gas, sample.room, air->power * energy, 0.02);
+	 * Handbook, yields of fuels).  Where the rooms have layers the fire burns
+	 * the air it stands in and not the mean of the room */
+	got = layers != NULL ? lrg_air_layers_burn (layers, sample.room, (gdouble) near[1], air->power * energy, 0.02)
+	                     : lrg_air_gas_burn (gas, sample.room, air->power * energy, 0.02);
 	if (lrg_air_sample_get_flammability (&sample, &rich) >= 1.0 && !rich)
-		(void) lrg_air_gas_ignite (gas, sample.room);
+	{
+		if (layers != NULL)
+			(void) lrg_air_layers_ignite (layers, sample.room, (gdouble) near[1]);
+		else
+			(void) lrg_air_gas_ignite (gas, sample.room);
+	}
 	return got / (air->power * energy);
 }
 

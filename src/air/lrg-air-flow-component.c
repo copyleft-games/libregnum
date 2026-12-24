@@ -37,6 +37,8 @@ struct _LrgAirFlowComponent
 	gfloat        humidity;
 	gfloat        gravity;
 	gboolean      push;
+	gboolean      layered;
+	gfloat        thickness;
 	gboolean      follow_all;
 	gboolean      live;
 	gboolean      smoky;
@@ -79,6 +81,8 @@ enum
 	PROP_HUMIDITY,
 	PROP_GRAVITY,
 	PROP_PUSH_BODIES,
+	PROP_LAYERS,
+	PROP_LAYER_THICKNESS,
 	PROP_FOLLOW_ALL,
 	PROP_LIVE,
 	PROP_SMOKE,
@@ -152,6 +156,23 @@ apply_settings (LrgAirFlowComponent *self)
 		lrg_air_gas_set_outside (lrg_air_flow_get_gas (self->flow), &air);
 		g_object_set (lrg_air_flow_get_gas (self->flow), "gravity", (gdouble) self->gravity, NULL);
 	}
+	if (self->layered != (lrg_air_flow_get_layers (self->flow) != NULL))
+	{
+		if (self->layered)
+		{
+			lrg_air_flow_set_layered (self->flow, TRUE);
+			g_object_set (lrg_air_flow_get_layers (self->flow), "thickness", (gdouble) self->thickness, NULL);
+			/* the layers of a room follow from how thick they are */
+			if (lrg_air_flow_get_grid (self->flow) != NULL)
+			{
+				g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (self->flow));
+
+				lrg_air_layers_set_snapshot (lrg_air_flow_get_layers (self->flow), snap);
+			}
+		}
+		else
+			lrg_air_flow_set_layered (self->flow, FALSE);
+	}
 	self->wind_new = self->outside_new = FALSE;
 }
 
@@ -196,6 +217,8 @@ lrg_air_flow_component_get_flow (LrgAirFlowComponent *self)
 		air.pressure = 101325.0;
 	lrg_air_sample_init_standard (&air, air.pressure, 293.15, 0.5);
 	(void) lrg_air_gas_fill (lrg_air_flow_get_gas (self->flow), 0, &air);
+	if (lrg_air_flow_get_layers (self->flow) != NULL)
+		lrg_air_layers_take_from_gas (lrg_air_flow_get_layers (self->flow));
 	lrg_air_flow_step (self->flow, 0.0);
 	self->forces = lrg_air_forces_new (self->flow);
 	return self->flow;
@@ -440,6 +463,14 @@ _lrg_air_flow_component_burst (LrgAirFlowComponent *self,
 	}
 	if (i == 4 || air.outside)
 		return;
+	/* where the rooms have layers it goes in at the height of the blast */
+	if (lrg_air_flow_get_layers (flow) != NULL)
+	{
+		lrg_air_layers_heat (lrg_air_flow_get_layers (flow), air.room, (gdouble) point[1], joules);
+		(void) lrg_air_layers_release (lrg_air_flow_get_layers (flow), air.room, (gdouble) point[1], LRG_AIR_SOOT, soot,
+		                               air.temperature);
+		return;
+	}
 	lrg_air_gas_heat (lrg_air_flow_get_gas (flow), air.room, joules);
 	(void) lrg_air_gas_release (lrg_air_flow_get_gas (flow), air.room, LRG_AIR_SOOT, soot, air.temperature);
 }
@@ -546,6 +577,8 @@ lrg_air_flow_component_get_property (GObject    *object,
 	case PROP_HUMIDITY:     g_value_set_float (value, self->humidity); break;
 	case PROP_GRAVITY:      g_value_set_float (value, self->gravity); break;
 	case PROP_PUSH_BODIES:  g_value_set_boolean (value, self->push); break;
+	case PROP_LAYERS:       g_value_set_boolean (value, self->layered); break;
+	case PROP_LAYER_THICKNESS: g_value_set_float (value, self->thickness); break;
 	case PROP_FOLLOW_ALL:   g_value_set_boolean (value, self->follow_all); break;
 	case PROP_LIVE:         g_value_set_boolean (value, self->live); break;
 	case PROP_SMOKE:        g_value_set_boolean (value, self->smoky); break;
@@ -597,6 +630,12 @@ lrg_air_flow_component_set_property (GObject      *object,
 	case PROP_HUMIDITY:     self->humidity = g_value_get_float (value); self->outside_new = TRUE; break;
 	case PROP_GRAVITY:      self->gravity = g_value_get_float (value); self->outside_new = TRUE; break;
 	case PROP_PUSH_BODIES:  self->push = g_value_get_boolean (value); break;
+	case PROP_LAYERS:       self->layered = g_value_get_boolean (value); break;
+	case PROP_LAYER_THICKNESS:
+		self->thickness = g_value_get_float (value);
+		if (self->flow != NULL && lrg_air_flow_get_layers (self->flow) != NULL)
+			g_object_set (lrg_air_flow_get_layers (self->flow), "thickness", (gdouble) self->thickness, NULL);
+		break;
 	case PROP_FOLLOW_ALL:   self->follow_all = g_value_get_boolean (value); break;
 	case PROP_LIVE:         self->live = g_value_get_boolean (value); break;
 	case PROP_SMOKE:        self->smoky = g_value_get_boolean (value); drop_smoke (self); break;
@@ -751,6 +790,29 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 	properties[PROP_PUSH_BODIES] = g_param_spec_boolean ("push-bodies", NULL, "Forces on rigid bodies", TRUE, flags);
 
 	/**
+	 * LrgAirFlowComponent:layers:
+	 *
+	 * Whether the rooms have horizontal layers (#LrgAirLayers), so that propane
+	 * and carbon dioxide sink into cellars and pits and methane, hydrogen and
+	 * hot air gather under ceilings, and every question about the air is
+	 * answered for the height it is asked at.  It costs some tenths of a
+	 * millisecond a frame for a building.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_LAYERS] = g_param_spec_boolean ("layers", NULL, "Air by height in rooms", FALSE, flags);
+
+	/**
+	 * LrgAirFlowComponent:layer-thickness:
+	 *
+	 * #LrgAirLayers:thickness: metres of one layer.  A room gets as many as its
+	 * height needs, at most %LRG_AIR_MOST_LAYERS.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_LAYER_THICKNESS] = g_param_spec_float ("layer-thickness", NULL, "m of a layer", 0.25f, 100.0f, 0.6f, flags);
+
+	/**
 	 * LrgAirFlowComponent:follow-all:
 	 *
 	 * Whether all cloth, grooms, landscapes and particles of the level follow
@@ -834,6 +896,7 @@ lrg_air_flow_component_init (LrgAirFlowComponent *self)
 	self->humidity = 0.5f;
 	self->gravity = 9.81f;
 	self->push = TRUE;
+	self->thickness = 0.6f;
 	self->live = TRUE;
 	self->smoke_size[0] = self->smoke_size[2] = 6.0f;
 	self->smoke_size[1] = 4.0f;

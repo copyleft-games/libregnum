@@ -74,6 +74,18 @@ static const Species species_table[LRG_AIR_N_SPECIES] = {
 	{ 0.0, 700.0, 0.0, 0, 0, 0, 0, 0, 0, 0 }
 };
 
+/* What came into a zone that no flow brought, for LrgAirLayers: the masses, the
+ * height they came in at where that is known, and the energy likewise. */
+typedef struct
+{
+	gdouble  mass[LRG_AIR_N_SPECIES];
+	gdouble  moment[LRG_AIR_N_SPECIES];     /* mass times height, of the mass below */
+	gdouble  placed[LRG_AIR_N_SPECIES];     /* of it whose height is known */
+	gdouble  energy;
+	gdouble  energy_moment;
+	gdouble  energy_placed;
+} Given;
+
 typedef struct
 {
 	guint    room;                /* 0: a tank */
@@ -82,6 +94,7 @@ typedef struct
 	gdouble  height;              /* of the middle */
 	gdouble  mass[LRG_AIR_N_SPECIES];
 	gdouble  energy;
+	Given    given;
 	gdouble  flame;               /* radius of a burning ball, < 0: none */
 	/* follow from these */
 	gdouble  total;
@@ -457,18 +470,71 @@ enthalpy_of (guint   species,
 	return energy_of (species, temperature) + (s->molar > 0.0 ? GAS_CONSTANT / s->molar * temperature : 0.0);
 }
 
+/* What a zone holds, to see afterwards what something did to it. */
+typedef struct
+{
+	gdouble mass[LRG_AIR_N_SPECIES];
+	gdouble energy;
+} ZoneSum;
+
+static void
+zone_sum (const Zone *zone,
+          ZoneSum    *out)
+{
+	memcpy (out->mass, zone->mass, sizeof out->mass);
+	out->energy = zone->energy;
+}
+
+/* Notes what came into a zone from somewhere else than a flow, for the layers
+ * (_lrg_air_gas_take_given()).  @height is where that was, or a number that is
+ * none when nobody knows. */
+static void
+note_given (Zone          *zone,
+            const ZoneSum *before,
+            gdouble        height)
+{
+	gdouble energy = zone->energy - before->energy;
+	guint   s;
+
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+	{
+		gdouble mass = zone->mass[s] - before->mass[s];
+
+		if (mass == 0.0)
+			continue;
+		zone->given.mass[s] += mass;
+		if (isfinite (height))
+		{
+			zone->given.moment[s] += mass * height;
+			zone->given.placed[s] += mass;
+		}
+	}
+	if (energy == 0.0)
+		return;
+	zone->given.energy += energy;
+	if (isfinite (height))
+	{
+		zone->given.energy_moment += energy * height;
+		zone->given.energy_placed += energy;
+	}
+}
+
 /* Puts @mass kg of @species with @energy joules into a zone, as far as it holds
- * them.  Returns the kg that came in. */
+ * them.  @height: where it comes in, or a number that is none.  Returns the kg
+ * that came in. */
 static gdouble
 put (Zone   *zone,
      guint   species,
      gdouble mass,
-     gdouble energy)
+     gdouble energy,
+     gdouble height)
 {
+	ZoneSum before;
 	gdouble a = 0.0;
 	gdouble b = 0.0;
 	guint   i;
 
+	zone_sum (zone, &before);
 	if (mass > 0.0 && zone->total + mass > DENSEST * zone->volume)
 	{
 		const gdouble some = MAX (DENSEST * zone->volume - zone->total, 0.0);
@@ -485,16 +551,18 @@ put (Zone   *zone,
 	/* a zone that something else made hotter stays so */
 	zone->energy = CLAMP (zone->energy + energy, 0.0, MAX (zone->energy, HOTTEST * (a + 0.5 * b * HOTTEST)));
 	settle (zone);
+	note_given (zone, &before, height);
 	return mass;
 }
 
 /* Heat for a zone, or cold: that not below 50 K. */
 static void
 warm (Zone    *zone,
-      gdouble  joules)
+      gdouble  joules,
+      gdouble  height)
 {
 	joules = MAX (joules, MIN (0.0, zone->energy * (50.0 / MAX (zone->temperature, 50.0) - 1.0)));
-	(void) put (zone, LRG_AIR_NITROGEN, 0.0, joules);
+	(void) put (zone, LRG_AIR_NITROGEN, 0.0, joules, height);
 }
 
 /* What burning a kg of @species adds to the energy of a zone: the heat, and
@@ -1309,13 +1377,15 @@ apply_things (LrgAirGas *self,
 			continue;
 		z = zone_at (self, thing->zone);
 		in = MAX (thing->rate * dt, -z->mass[thing->species]);
-		(void) put (z, thing->species, in, in * enthalpy_of (thing->species, in >= 0.0 ? thing->temperature : z->temperature));
+		(void) put (z, thing->species, in, in * enthalpy_of (thing->species, in >= 0.0 ? thing->temperature : z->temperature),
+		            (gdouble) thing->at[1]);
 		if (thing->watts != 0.0)
-			warm (z, thing->watts * dt);
+			warm (z, thing->watts * dt, (gdouble) thing->at[1]);
 	}
 	for (i = 0; i < self->zones->len; i++)
 	{
 		Zone   *z = &g_array_index (self->zones, Zone, i);
+		ZoneSum before;
 		gdouble radius;
 		gdouble part;
 		gdouble speed = 0.0;
@@ -1324,6 +1394,7 @@ apply_things (LrgAirGas *self,
 
 		if (z->flame < 0.0)
 			continue;
+		zone_sum (z, &before);
 		/* the ball grows by the speed of the flame against the gas that it
 		 * blows up, 7.5 times as large */
 		for (s = 0; s < LRG_AIR_N_SPECIES; s++)
@@ -1353,6 +1424,7 @@ apply_things (LrgAirGas *self,
 		}
 		z->flame = part >= 1.0 || fuel < 1e-9 * z->total ? -1.0 : radius;
 		settle (z);
+		note_given (z, &before, (gdouble) NAN);
 	}
 }
 
@@ -1575,6 +1647,7 @@ heat_walls (LrgAirGas *self,
 		{
 			heat = MIN (heat, 0.5 * a->energy);
 			a->energy -= heat;
+			a->given.energy -= heat;
 			self->lost_energy += heat;
 			settle (a);
 		}
@@ -1583,6 +1656,7 @@ heat_walls (LrgAirGas *self,
 		{
 			heat = MIN (heat, 0.5 * b->energy);
 			b->energy -= heat;
+			b->given.energy -= heat;
 			self->lost_energy += heat;
 			settle (b);
 		}
@@ -2125,7 +2199,7 @@ lrg_air_gas_release (LrgAirGas     *self,
 		mass = MAX (mass, -z->mass[species]);
 		temperature = z->temperature;
 	}
-	return put (z, species, mass, mass * energy_of (species, MIN (temperature, HOTTEST)));
+	return put (z, species, mass, mass * energy_of (species, MIN (temperature, HOTTEST)), (gdouble) NAN);
 }
 
 void
@@ -2142,7 +2216,7 @@ lrg_air_gas_heat (LrgAirGas *self,
 	if (number == OUTSIDE)
 		return;
 	z = zone_at (self, number);
-	warm (z, joules);
+	warm (z, joules, (gdouble) NAN);
 }
 
 gdouble
@@ -2151,44 +2225,20 @@ lrg_air_gas_burn (LrgAirGas *self,
                   gdouble    joules,
                   gdouble    soot)
 {
-	LrgAirSample air;
-	gint         number;
-	Zone        *z;
-	gdouble      kg;
-	gdouble      share;
-	gdouble      poor;
+	ZoneSum burnt_before;
+	gint    number;
+	Zone   *z;
 
 	g_return_val_if_fail (LRG_IS_AIR_GAS (self) && isfinite (joules) && isfinite (soot), 0.0);
 
-	/* a kilogram of oxygen does not burn more than its own weight of fuel */
-	soot = CLAMP (soot, 0.0, 1.0);
 	number = zone_of_room (self, room);
 	if (number == OUTSIDE)
 		return joules;             /* there is enough outside */
 	z = zone_at (self, number);
-	read_zone (z, &air);
-	share = lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN);
-	if (share <= 0.13 || joules <= 0.0)
-		return 0.0;
-	/* less and less from 17 % down */
-	joules *= MIN ((share - 0.13) / 0.04, 1.0);
-	kg = MIN (joules / 13.1e6, z->mass[LRG_AIR_OXYGEN] * (1.0 - 0.13 / share));
-	joules = kg * 13.1e6;
-	poor = CLAMP ((0.19 - share) / 0.06, 0.0, 1.0);
-	/* wood, CH1.7O0.74: 1.30 kg of carbon dioxide and 0.45 of water for a kg
-	 * of oxygen; the fuel adds the rest of their mass.  With little oxygen up
-	 * to a tenth of a kg of carbon monoxide (Pitts, NIST Monograph 179). */
-	z->mass[LRG_AIR_OXYGEN] -= kg;
-	z->mass[LRG_AIR_CARBON_DIOXIDE] += kg * 1.30;
-	z->mass[LRG_AIR_WATER_VAPOUR] += kg * 0.45;
-	z->mass[LRG_AIR_CARBON_MONOXIDE] += kg * 0.1 * poor;
-	z->mass[LRG_AIR_SOOT] += kg * soot;
-	/* what the fuel brings comes at 298 K */
-	z->energy += joules + kg * (1.30 * energy_of (LRG_AIR_CARBON_DIOXIDE, 298.15) + 0.45 * energy_of (LRG_AIR_WATER_VAPOUR, 298.15)
-	                            + 0.1 * poor * energy_of (LRG_AIR_CARBON_MONOXIDE, 298.15)
-	                            + soot * energy_of (LRG_AIR_SOOT, 298.15)
-	                            - energy_of (LRG_AIR_OXYGEN, 298.15));
+	zone_sum (z, &burnt_before);
+	joules = _lrg_air_burn_solid (z->mass, &z->energy, joules, soot);
 	settle (z);
+	note_given (z, &burnt_before, (gdouble) NAN);
 	return joules;
 }
 
@@ -2339,6 +2389,296 @@ lrg_air_gas_remove (LrgAirGas *self,
 		if (g_array_index (self->zones, Zone, i - 1u).room == 0 && g_array_index (self->zones, Zone, i - 1u).tank == id)
 			g_array_remove_index (self->zones, i - 1u);
 	place_things (self);
+}
+
+/* ==========================================================================
+ * What LrgAirLayers reads and writes
+ * ========================================================================== */
+
+gdouble
+_lrg_air_species_molar (guint species)
+{
+	return species < LRG_AIR_N_SPECIES ? species_table[species].molar : 0.0;
+}
+
+gdouble
+_lrg_air_species_energy (guint   species,
+                         gdouble temperature)
+{
+	return species < LRG_AIR_N_SPECIES ? energy_of (species, temperature) : 0.0;
+}
+
+gdouble
+_lrg_air_species_enthalpy (guint   species,
+                           gdouble temperature)
+{
+	return species < LRG_AIR_N_SPECIES ? enthalpy_of (species, temperature) : 0.0;
+}
+
+gdouble
+_lrg_air_energy_of (const gdouble *mass,
+                    gdouble        temperature)
+{
+	gdouble sum = 0.0;
+	guint   s;
+
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		sum += mass[s] * energy_of (s, temperature);
+	return sum;
+}
+
+gdouble
+_lrg_air_temperature_of (const gdouble *mass,
+                         gdouble        energy)
+{
+	gdouble a = 0.0;
+	gdouble b = 0.0;
+	guint   s;
+
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+	{
+		a += mass[s] * species_table[s].cv;
+		b += mass[s] * species_table[s].slope;
+	}
+	if (!(a > 0.0) || !(energy > 0.0))
+		return 2.725;
+	/* the same line as settle () */
+	return b > 0.0 ? 2.0 * energy / (a + sqrt (a * a + 2.0 * b * energy)) : energy / a;
+}
+
+/* Burns @share of what can burn in @mass, as far as there is oxygen for it;
+ * the heat of it goes into @energy.  Returns the kg that burnt. */
+gdouble
+_lrg_air_burn_mixture (gdouble *mass,
+                       gdouble *energy,
+                       gdouble  share)
+{
+	gdouble burnt = 0.0;
+	guint   s;
+
+	share = CLAMP (share, 0.0, 1.0);
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+	{
+		const Species *kind = &species_table[s];
+		gdouble        take;
+
+		if (kind->heat <= 0.0 || mass[s] <= 0.0 || kind->oxygen <= 0.0)
+			continue;
+		take = MIN (share * mass[s], MAX (mass[LRG_AIR_OXYGEN], 0.0) / kind->oxygen);
+		if (take <= 0.0)
+			continue;
+		mass[s] -= take;
+		mass[LRG_AIR_OXYGEN] -= take * kind->oxygen;
+		mass[LRG_AIR_CARBON_DIOXIDE] += take * kind->carbon_dioxide;
+		mass[LRG_AIR_WATER_VAPOUR] += take * (1.0 + kind->oxygen - kind->carbon_dioxide);
+		*energy += take * heat_of (s);
+		burnt += take;
+	}
+	return burnt;
+}
+
+/* m/s that a flame goes through the mixture of @mass, laminar. */
+/* The share of the molecules of @mass that are @species. */
+static gdouble
+fraction_of (const gdouble *mass,
+             guint          species)
+{
+	gdouble sum = 0.0;
+	guint   s;
+
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		if (species_table[s].molar > 0.0)
+			sum += mass[s] / species_table[s].molar;
+	return sum > 0.0 && species_table[species].molar > 0.0 ? mass[species] / species_table[species].molar / sum : 0.0;
+}
+
+gdouble
+_lrg_air_burn_solid (gdouble *mass,
+                     gdouble *energy,
+                     gdouble  joules,
+                     gdouble  soot)
+{
+	const gdouble share = fraction_of (mass, LRG_AIR_OXYGEN);
+	gdouble       kg;
+	gdouble       poor;
+
+	soot = CLAMP (soot, 0.0, 1.0);
+	if (share <= 0.13 || joules <= 0.0)
+		return 0.0;
+	/* less and less from 17 % down */
+	joules *= MIN ((share - 0.13) / 0.04, 1.0);
+	kg = MIN (joules / 13.1e6, mass[LRG_AIR_OXYGEN] * (1.0 - 0.13 / share));
+	joules = kg * 13.1e6;
+	poor = CLAMP ((0.19 - share) / 0.06, 0.0, 1.0);
+	/* wood, CH1.7O0.74: 1.30 kg of carbon dioxide and 0.45 of water for a kg
+	 * of oxygen; the fuel adds the rest of their mass.  With little oxygen up
+	 * to a tenth of a kg of carbon monoxide (Pitts, NIST Monograph 179). */
+	mass[LRG_AIR_OXYGEN] -= kg;
+	mass[LRG_AIR_CARBON_DIOXIDE] += kg * 1.30;
+	mass[LRG_AIR_WATER_VAPOUR] += kg * 0.45;
+	mass[LRG_AIR_CARBON_MONOXIDE] += kg * 0.1 * poor;
+	mass[LRG_AIR_SOOT] += kg * soot;
+	/* what the fuel brings comes at 298 K */
+	*energy += joules + kg * (1.30 * energy_of (LRG_AIR_CARBON_DIOXIDE, 298.15) + 0.45 * energy_of (LRG_AIR_WATER_VAPOUR, 298.15)
+	                          + 0.1 * poor * energy_of (LRG_AIR_CARBON_MONOXIDE, 298.15)
+	                          + soot * energy_of (LRG_AIR_SOOT, 298.15)
+	                          - energy_of (LRG_AIR_OXYGEN, 298.15));
+	return joules;
+}
+
+gdouble
+_lrg_air_flame_speed (const gdouble *mass)
+{
+	gdouble speed = 0.0;
+	gdouble fuel = 0.0;
+	guint   s;
+
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		if (species_table[s].heat > 0.0)
+		{
+			speed += mass[s] * species_table[s].flame;
+			fuel += mass[s];
+		}
+	return fuel > 0.0 ? speed / fuel : 0.0;
+}
+
+gdouble
+_lrg_air_gas_constant (const gdouble *mass)
+{
+	gdouble sum = 0.0;
+	guint   s;
+
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		if (species_table[s].molar > 0.0)
+			sum += mass[s] * GAS_CONSTANT / species_table[s].molar;
+	return sum;
+}
+
+guint
+_lrg_air_gas_get_ways (LrgAirGas *self,
+                       GArray    *out)
+{
+	guint i;
+
+	g_array_set_size (out, 0);
+	for (i = 0; i < self->links->len; i++)
+	{
+		const Link *link = &g_array_index (self->links, Link, i);
+		AirGasWay   way;
+		guint       side;
+
+		memset (&way, 0, sizeof way);
+		way.kind = link->kind == LINK_CRACK ? AIR_WAY_CRACK
+		           : link->kind == LINK_FAN ? AIR_WAY_FAN
+		           : link->kind == LINK_TANK ? AIR_WAY_TANK : AIR_WAY_OPENING;
+		for (side = 0; side < 2; side++)
+		{
+			const Zone *zone = zone_at (self, side == 0 ? link->a : link->b);
+
+			way.room[side] = zone->room;
+			way.tank[side] = zone->room == 0 ? zone->tank : 0;
+		}
+		way.source = link->source;
+		way.low = link->low;
+		way.high = MAX (link->high, link->low);
+		way.area = link->area;
+		way.net = link->ab - link->ba;
+		if (way.room[0] != 0 || way.room[1] != 0)
+			g_array_append_val (out, way);
+	}
+	return out->len;
+}
+
+gdouble
+_lrg_air_gas_get_discharge (LrgAirGas *self)
+{
+	return self->opening;
+}
+
+gdouble
+_lrg_air_gas_get_gravity (LrgAirGas *self)
+{
+	return self->gravity;
+}
+
+gboolean
+_lrg_air_gas_get_room_state (LrgAirGas *self,
+                             guint      room,
+                             gdouble   *out_mass,
+                             gdouble   *out_energy,
+                             gdouble   *out_volume,
+                             gdouble   *out_height)
+{
+	const Zone *zone;
+	gint        number = zone_of_room (self, room);
+
+	if (number == OUTSIDE)
+		return FALSE;
+	zone = zone_at (self, number);
+	memcpy (out_mass, zone->mass, sizeof zone->mass);
+	*out_energy = zone->energy;
+	*out_volume = zone->volume;
+	*out_height = zone->height;
+	return TRUE;
+}
+
+void
+_lrg_air_gas_set_room_state (LrgAirGas     *self,
+                             guint          room,
+                             const gdouble *mass,
+                             gdouble        energy)
+{
+	gint  number = zone_of_room (self, room);
+	Zone *zone;
+	guint s;
+
+	if (number == OUTSIDE)
+		return;
+	zone = zone_at (self, number);
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+	{
+		if (!(mass[s] >= 0.0) || !isfinite (mass[s]))
+			return;
+		self->lost_mass[s] += zone->mass[s] - mass[s];
+		zone->mass[s] = mass[s];
+	}
+	if (!(energy >= 0.0) || !isfinite (energy))
+		return;
+	self->lost_energy += zone->energy - energy;
+	zone->energy = energy;
+	settle (zone);
+}
+
+void
+_lrg_air_gas_take_given (LrgAirGas *self,
+                         guint      room,
+                         gdouble   *out_mass,
+                         gdouble   *out_height,
+                         gdouble   *out_energy,
+                         gdouble   *out_energy_height)
+{
+	gint  number = zone_of_room (self, room);
+	Zone *zone;
+	guint s;
+
+	*out_energy = 0.0;
+	*out_energy_height = (gdouble) NAN;
+	memset (out_mass, 0, LRG_AIR_N_SPECIES * sizeof *out_mass);
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		out_height[s] = (gdouble) NAN;
+	if (number == OUTSIDE)
+		return;
+	zone = zone_at (self, number);
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+	{
+		out_mass[s] = zone->given.mass[s];
+		if (fabs (zone->given.placed[s]) > 1e-12 * MAX (fabs (zone->given.mass[s]), 1e-9))
+			out_height[s] = zone->given.moment[s] / zone->given.placed[s];
+	}
+	*out_energy = zone->given.energy;
+	if (fabs (zone->given.energy_placed) > 1e-12 * MAX (fabs (zone->given.energy), 1.0))
+		*out_energy_height = zone->given.energy_moment / zone->given.energy_placed;
+	memset (&zone->given, 0, sizeof zone->given);
 }
 
 /* ==========================================================================

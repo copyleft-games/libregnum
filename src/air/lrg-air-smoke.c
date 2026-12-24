@@ -1564,11 +1564,19 @@ lrg_air_smoke_step (LrgAirSmoke *self,
 		/* the room gets it too */
 		if (find_room (self, state, source->point, &air) && !air.outside)
 		{
-			LrgAirGas *gas = lrg_air_flow_get_gas (self->flow);
+			LrgAirGas    *gas = lrg_air_flow_get_gas (self->flow);
+			LrgAirLayers *layers = lrg_air_flow_get_layers (self->flow);
 
-			if (source->owed_smoke != 0.0f)
+			/* where the rooms have layers it goes in at the height it came out
+			 * at, and rises or sinks from there by its own weight */
+			if (source->owed_smoke != 0.0f && layers != NULL)
+				(void) lrg_air_layers_release (layers, air.room, (gdouble) source->point[1], LRG_AIR_SOOT,
+				                               source->owed_smoke, air.temperature);
+			else if (source->owed_smoke != 0.0f)
 				(void) lrg_air_gas_release (gas, air.room, LRG_AIR_SOOT, source->owed_smoke, air.temperature);
-			if (source->owed_heat != 0.0f)
+			if (source->owed_heat != 0.0f && layers != NULL)
+				lrg_air_layers_heat (layers, air.room, (gdouble) source->point[1], source->owed_heat);
+			else if (source->owed_heat != 0.0f)
 				lrg_air_gas_heat (gas, air.room, source->owed_heat);
 		}
 		source->owed_smoke = source->owed_heat = 0.0f;

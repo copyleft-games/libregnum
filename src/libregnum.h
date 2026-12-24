@@ -651,6 +651,8 @@
 #include "air/lrg-air-gun-component.h"
 #include "air/lrg-air-charge-component.h"
 #include "air/lrg-air-gas.h"
+#include "air/lrg-air-layers.h"
+#include "air/lrg-air-breath.h"
 #include "air/lrg-air-wind.h"
 #include "air/lrg-air-flow.h"
 #include "air/lrg-air-forces.h"

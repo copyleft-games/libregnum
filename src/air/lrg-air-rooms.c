@@ -1712,6 +1712,147 @@ spread (LrgAirSnapshot *snap,
 	}
 }
 
+/* Cells of a space that was open to the outside and is closed again; beyond
+ * that many it counts as open country still. */
+#define MOST_SHUT 40000u
+
+/* Whether the space of cell @c goes on beyond the grid. */
+static gboolean
+at_open_side (const LrgAirSnapshot *snap,
+              const gint           *c)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		if (c[k] <= 0 && (snap->sides & (LRG_AIR_SIDE_X_MIN << (2u * k))) != 0)
+			return TRUE;
+		if (c[k] >= snap->n[k] * AIR_L1 - 1 && (snap->sides & (LRG_AIR_SIDE_X_MAX << (2u * k))) != 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* Whether cell @c holds air that belongs to the outside or to no room yet. */
+static gboolean
+is_open_space (const LrgAirSnapshot *snap,
+               const LrgAirSnapshot *before,
+               const gint           *c)
+{
+	const LrgAirRoom *room;
+	guint16           id;
+	guint             k;
+
+	for (k = 0; k < 3; k++)
+		if (c[k] < 0 || c[k] >= snap->n[k] * AIR_L1)
+			return FALSE;
+	if (cell_at (snap, c)->volume == 0)
+		return FALSE;
+	id = label_at (snap, c);
+	if (id == AIR_NO_ROOM)
+		return TRUE;
+	room = lrg_air_snapshot_find_room ((LrgAirSnapshot *) before, id);
+	return room != NULL && room->outside;
+}
+
+static gsize
+cell_key (const LrgAirSnapshot *snap,
+          const gint           *c)
+{
+	return (gsize) c[0] + (gsize) (snap->n[0] * AIR_L1) * ((gsize) c[1] + (gsize) (snap->n[1] * AIR_L1) * (gsize) c[2]);
+}
+
+/* A space that was open to the outside and is closed again: from the cells
+ * @from (3 gint each) all air of the outside that is still reached is looked
+ * for, and when it does not go on beyond the grid it becomes a room of its own.
+ * The outside itself keeps its number.  Space larger than %MOST_SHUT cells, and
+ * an update that opened something, are left to the flooding.  Returns whether
+ * a room was found. */
+static gboolean
+shut_in (LrgAirSnapshot       *snap,
+         const LrgAirSnapshot *before,
+         const GArray         *from,         /* gint, 3 a cell */
+         GHashTable           *used,
+         guint                *next_room,
+         GHashTable           *edited)
+{
+	g_autoptr(GHashTable) seen = g_hash_table_new (NULL, NULL);
+	g_autoptr(GArray)     queue = g_array_new (FALSE, FALSE, sizeof (gint));
+	g_autoptr(GArray)     seeds = g_array_new (FALSE, FALSE, sizeof (gint));
+	gboolean              any = FALSE;
+	guint                 i;
+	guint                 k;
+
+#define SHUT_PUSH(list, at) \
+	G_STMT_START { \
+		if (is_open_space (snap, before, (at)) \
+		    && !g_hash_table_contains (seen, GSIZE_TO_POINTER (cell_key (snap, (at))))) \
+		{ \
+			g_hash_table_add (seen, GSIZE_TO_POINTER (cell_key (snap, (at)))); \
+			g_array_append_vals ((list), (at), 3); \
+		} \
+	} G_STMT_END
+
+	/* the air beside what changed; both sides of a wall that closed are looked
+	 * at, each as a space of its own */
+	for (i = 0; i + 2u < from->len; i += 3u)
+	{
+		const gint *c = &g_array_index (from, gint, i);
+
+		g_array_append_vals (seeds, c, 3);
+		for (k = 0; k < 6; k++)
+		{
+			gint d[3] = { c[0], c[1], c[2] };
+
+			d[k / 2u] += k & 1u ? 1 : -1;
+			g_array_append_vals (seeds, d, 3);
+		}
+	}
+	for (i = 0; i + 2u < seeds->len; i += 3u)
+	{
+		gboolean open = FALSE;
+		guint16  id;
+		guint    head;
+
+		g_array_set_size (queue, 0);
+		SHUT_PUSH (queue, &g_array_index (seeds, gint, i));
+		for (head = 0; !open && 3u * head + 2u < queue->len; head++)
+		{
+			gint c[3];
+
+			memcpy (c, &g_array_index (queue, gint, 3u * head), sizeof c);
+			if (at_open_side (snap, c) || queue->len / 3u > MOST_SHUT)
+			{
+				open = TRUE;
+				break;
+			}
+			for (k = 0; k < 6; k++)
+			{
+				const guint          axis = k / 2u;
+				const AirCoarseCell *cell = cell_at (snap, c);
+				gint                 d[3] = { c[0], c[1], c[2] };
+
+				d[axis] += k & 1u ? 1 : -1;
+				if (d[axis] < 0 || d[axis] >= snap->n[axis] * AIR_L1)
+					continue;
+				if ((k & 1u ? cell->face[axis] : cell_at (snap, d)->face[axis]) == 0)
+					continue;
+				SHUT_PUSH (queue, d);
+			}
+		}
+		if (open || queue->len == 0)
+			continue;
+		id = fresh_id (used, next_room);
+		if (id == AIR_NO_ROOM)
+			break;
+		for (k = 0; k + 2u < queue->len; k += 3u)
+			set_label (snap, &g_array_index (queue, gint, k), id, edited);
+		any = TRUE;
+	}
+#undef SHUT_PUSH
+	return any;
+}
+
 /* Looks for the borders near cells @lo to @hi again, between the rooms there
  * are. */
 static void
@@ -1798,6 +1939,7 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 	g_autoptr(GHashTable) touched = g_hash_table_new (NULL, NULL);
 	g_autoptr(GArray)     cells = g_array_new (FALSE, FALSE, sizeof (guint32));
 	g_autoptr(GArray)     orphans = g_array_new (FALSE, FALSE, sizeof (gint));
+	g_autoptr(GArray)     changed = g_array_new (FALSE, FALSE, sizeof (gint));
 	g_autoptr(GArray)     basins = NULL;
 	g_autoptr(GHashTable) fixed = g_hash_table_new (NULL, NULL);
 	g_autoptr(GHashTable) recount = g_hash_table_new (NULL, NULL);
@@ -1840,12 +1982,15 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 					guint16           old = label_at (snap, c);
 					const LrgAirRoom *room;
 
-					if (!settle && memcmp (cell_at (snap, c), cell_at (before, c), sizeof (AirCoarseCell)) != 0)
-						for (k = 0; k < 3; k++)
+					if (memcmp (cell_at (snap, c), cell_at (before, c), sizeof (AirCoarseCell)) != 0)
+					{
+						g_array_append_vals (changed, c, 3);
+						for (k = 0; !settle && k < 3; k++)
 						{
 							near_lo[k] = MIN (near_lo[k], c[k]);
 							near_hi[k] = MAX (near_hi[k], c[k]);
 						}
+					}
 					if (cell_at (snap, c)->volume == 0)
 					{
 						if (old != AIR_NO_ROOM)
@@ -1870,6 +2015,9 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 	if (before != NULL && g_hash_table_size (touched) == 0)
 	{
 		spread (snap, orphans, edited);
+		/* a room that was open to the outside and is closed again: the flooding
+		 * never looks at the outside, so it is found from the change itself */
+		(void) shut_in (snap, before, changed, used, next_room, edited);
 		if (near_hi[0] >= 0 && near_hi[0] - near_lo[0] + near_hi[1] - near_lo[1] + near_hi[2] - near_lo[2] < 120)
 			move_borders (snap, near_lo, near_hi, stop, edited);
 	}
