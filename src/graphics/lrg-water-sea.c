@@ -642,7 +642,9 @@ draw_caustics (WaterSea           *self,
 	self->caustic.material.maps[RIPPLE_MAP].texture = look->ripples;
 	for (slice = first; slice < last; slice++)
 	{
-		const gfloat bend[4] = { self->input.ripples, caustic_depths[slice] * (1.0f - 1.0f / self->input.refraction) / caustic_size (self),
+		const gfloat bend[4] = { self->input.ripples,
+			                     /* no further than the net goes over the square, or light is lost */
+			                     MIN (caustic_depths[slice] * (1.0f - 1.0f / self->input.refraction) / caustic_size (self), 0.15f / MAX (self->input.ripples, 0.01f)),
 			                     (gfloat) fmod (self->input.time * 0.7, 1000.0), CAUSTIC_PIXELS };
 
 		rlColorMask (slice == 0, slice == 1, slice == 2, slice == 3);
@@ -667,41 +669,6 @@ draw_caustics (WaterSea           *self,
 	GenTextureMipmaps (&self->caustics.texture);
 	SetTextureFilter (self->caustics.texture, TEXTURE_FILTER_TRILINEAR);
 	self->caustic_time = self->input.time;
-}
-
-gboolean
-_lrg_water_sea_read_caustics (WaterSea           *self,
-                              const WaterSeaLook *look,
-                              guint               slice,
-                              gfloat             *out_mean,
-                              gfloat             *out_most)
-{
-	const guint   n = CAUSTIC_PIXELS * CAUSTIC_PIXELS;
-	guint16      *pixels;
-	gdouble       sum = 0.0;
-	gfloat        most = 0.0f;
-	guint         i;
-
-	make_meshes (self);
-	self->caustic_time = -1.0;
-	draw_caustics (self, look);
-	if (self->caustics.id == 0 || slice > 3)
-		return FALSE;
-	pixels = rlReadTexturePixels (self->caustics.texture.id, CAUSTIC_PIXELS, CAUSTIC_PIXELS, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16);
-	if (pixels == NULL)
-		return FALSE;
-	for (i = 0; i < n; i++)
-	{
-		const guint16 h = pixels[i * 4 + slice];
-		const gfloat  v = ldexpf ((gfloat) ((h & 0x3ffu) | ((h & 0x7c00u) != 0 ? 0x400u : 0u)), MAX ((gint) ((h >> 10) & 31u), 1) - 25);
-
-		sum += v;
-		most = MAX (most, v);
-	}
-	RL_FREE (pixels);
-	*out_mean = (gfloat) (sum / n);
-	*out_most = most;
-	return TRUE;
 }
 
 /* ==========================================================================

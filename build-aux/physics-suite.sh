@@ -98,7 +98,37 @@ test-liquid-sound /liquid/bubbles/rising
 test-liquid-particles /liquid/particles/column
 test-liquid-particles /liquid/particles/cup
 test-liquid-particles /liquid/particles/honey
-test-liquid-particles /liquid/particles/drop"
+test-liquid-particles /liquid/particles/drop
+test-ocean-sea /ocean/sea/speed
+test-ocean-sea /ocean/sea/decay
+test-ocean-sea /ocean/sea/shape
+test-ocean-sea /ocean/sea/drift
+test-ocean-sea /ocean/sea/grown
+test-ocean-sea /ocean/sea/growing
+test-ocean-sea /ocean/sea/shallow
+test-ocean-patch /ocean/patch/edges
+test-ocean-patch /ocean/patch/energy
+test-ocean-patch /ocean/patch/wake
+test-ocean-patch /ocean/patch/resistance
+test-ocean-patch /ocean/patch/current
+test-ocean-surf /ocean/surf/rest
+test-ocean-surf /ocean/surf/dam
+test-ocean-surf /ocean/surf/run-up
+test-ocean-surf /ocean/surf/volume
+test-ocean-surf /ocean/surf/edge
+test-ocean-bodies /ocean/bodies/circles
+test-ocean-bodies /ocean/bodies/raft
+test-ocean-bodies /ocean/bodies/rides
+test-ocean-raft /ocean/raft/parts
+test-ocean-raft /ocean/raft/deck-water
+test-ocean-raft /ocean/raft/swamped
+test-ocean-raft /ocean/raft/open-boat
+test-ocean-sound /ocean/sound/below
+test-ocean-swimmer /ocean/swimmer/floats
+test-ocean-swimmer /ocean/swimmer/speeds
+test-ocean-swimmer /ocean/swimmer/breath
+test-ocean-swimmer /ocean/swimmer/cold
+test-ocean-swimmer /ocean/swimmer/decompression"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

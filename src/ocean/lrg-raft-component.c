@@ -299,7 +299,7 @@ static GParamSpec *props[N_PROPS];
 
 /* The parts below an entity, not those of a raft that lies on this one. */
 static void
-find_parts (LrgEntity3D *entity,
+find_below (LrgEntity3D *entity,
             GPtrArray   *out)
 {
 	GPtrArray *children = lrg_entity3d_get_children (entity);
@@ -314,8 +314,20 @@ find_parts (LrgEntity3D *entity,
 			continue;
 		if (part != NULL && lrg_component_get_enabled (part) && lrg_entity3d_is_active_in_hierarchy (child))
 			g_ptr_array_add (out, part);
-		find_parts (child, out);
+		find_below (child, out);
 	}
+}
+
+/* All of a raft; it may be a part itself. */
+static void
+find_parts (LrgEntity3D *raft,
+            GPtrArray   *out)
+{
+	LrgComponent *part = LRG_COMPONENT (lrg_entity3d_get_component (raft, LRG_TYPE_RAFT_PART_COMPONENT));
+
+	if (part != NULL && lrg_component_get_enabled (part))
+		g_ptr_array_add (out, part);
+	find_below (raft, out);
 }
 
 /* Where a part is in the space of the raft. */

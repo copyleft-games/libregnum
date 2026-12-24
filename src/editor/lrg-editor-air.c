@@ -59,7 +59,11 @@ static const EditorAirItem items[] = {
 	{ "-", NULL, NULL, NULL },
 	{ "liquid", "Liquid (flowing)", "Water", "A box in which water flows over floors and down stairs" },
 	{ "liquid-tap", "Tap", "Tap", "0.2 litres a second" },
-	{ "liquid-drain", "Drain", "Drain", "Takes a litre a second away" }
+	{ "liquid-drain", "Drain", "Drain", "Takes a litre a second away" },
+	{ "-", NULL, NULL, NULL },
+	{ "ocean", "Ocean", "Ocean", "Open water to the horizon at this height, with waves, swell and tide" },
+	{ "ocean-raft", "Raft", "Raft", "A foam raft; put raft-part3d entities below it to build it" },
+	{ "ocean-swimmer", "Swimmer", "Swimmer", "Somebody who walks, swims, dives and climbs" }
 };
 
 static const Recipe recipes[] = {
@@ -79,7 +83,10 @@ static const Recipe recipes[] = {
 	{ "air-smoke", 0.1f, "air-smoke3d:soot=0.5;watts=500", { 0 }, { 0 } },
 	{ "liquid", 1.5f, "liquid3d:liquid=water;size-x=10;size-y=4;size-z=10;cell=0.25", { 0 }, { 0 } },
 	{ "liquid-tap", 1.0f, "liquid-source3d:rate=0.0002;radius=0.01", { 0 }, { 0 } },
-	{ "liquid-drain", 0.0f, "liquid-source3d:rate=-0.001;radius=0.1", { 0 }, { 0 } }
+	{ "liquid-drain", 0.0f, "liquid-source3d:rate=-0.001;radius=0.1", { 0 }, { 0 } },
+	{ "ocean", 0.0f, "ocean3d:wind-speed=7;depth=30", { 0 }, { 0 } },
+	{ "ocean-raft", 0.3f, "raft3d:friction=0.7|raft-part3d:kind=foam;size-x=3;size-y=0.4;size-z=2", { 3.0f, 0.4f, 2.0f }, { 0.85f, 0.83f, 0.75f, 1.0f } },
+	{ "ocean-swimmer", 0.0f, "swimmer3d:training=0.3", { 0 }, { 0 } }
 };
 
 const EditorAirItem *
@@ -483,7 +490,64 @@ static const EditorAirField fields[] = {
 	{ "liquid-source3d", "velocity-z", "Speed z (m/s)", "Source", "range:-100,100,0.1" },
 	{ "liquid-source3d", "volume", "At the start (m\302\263)", "Source", "range:0,1000000000,0.1" },
 	{ "liquid-source3d", "fill", "Filled up to (m)", "Source", "range:0,10000,0.1" },
-	{ "liquid-source3d", "jet", "As a 3D jet", "Source", NULL }
+	{ "liquid-source3d", "jet", "As a 3D jet", "Source", NULL },
+	{ "ocean3d", "wind-speed", "Wind (m/s)", "Wind and waves", "range:0,80,0.5" },
+	{ "ocean3d", "wind-direction", "Blows to (degrees)", "Wind and waves", "range:-360,360,5" },
+	{ "ocean3d", "follow-wind", "Takes the wind of the air", "Wind and waves", NULL },
+	{ "ocean3d", "fetch", "Open water upwind (m)", "Wind and waves", "range:1,100000000,1000" },
+	{ "ocean3d", "hours", "Has blown for (h, below 0: for ever)", "Wind and waves", "range:-1,100000,1" },
+	{ "ocean3d", "growth", "Grows faster than in nature (times)", "Wind and waves", "range:0,1000000,1" },
+	{ "ocean3d", "spectrum", "Spectrum", "Wind and waves", NULL },
+	{ "ocean3d", "peakedness", "Peak (gamma)", "Wind and waves", "range:1,10,0.1" },
+	{ "ocean3d", "seed", "Seed", "Wind and waves", NULL },
+	{ "ocean3d", "swell-height", "Height (m)", "Swell", "range:0,30,0.1" },
+	{ "ocean3d", "swell-period", "Period (s)", "Swell", "range:1,60,0.5" },
+	{ "ocean3d", "swell-direction", "Travels to (degrees)", "Swell", "range:-360,360,5" },
+	{ "ocean3d", "depth", "Depth (m)", "Water", "range:0.1,20000,1" },
+	{ "ocean3d", "ground", "The level is its ground", "Water", NULL },
+	{ "ocean3d", "current-x", "Current x (m/s)", "Water", "range:-20,20,0.1" },
+	{ "ocean3d", "current-z", "Current z (m/s)", "Water", "range:-20,20,0.1" },
+	{ "ocean3d", "algae", "Algae (mg/m\302\263)", "Water", "range:0,500,0.1" },
+	{ "ocean3d", "sediment", "Sand and mud (g/m\302\263)", "Water", "range:0,100000,0.5" },
+	{ "ocean3d", "floating", "Bodies float", "Water", NULL },
+	{ "ocean3d", "tide-range", "Low to high (m)", "Tide", "range:0,20,0.1" },
+	{ "ocean3d", "tide-period", "Period (s)", "Tide", "range:1,10000000,60" },
+	{ "ocean3d", "tide-phase", "Begins at (0 high, 0.5 low)", "Tide", "range:0,1,0.05" },
+	{ "ocean3d", "tide-current-x", "Stream x (m/s)", "Tide", "range:-20,20,0.1" },
+	{ "ocean3d", "tide-current-z", "Stream z (m/s)", "Tide", "range:-20,20,0.1" },
+	{ "ocean3d", "quality", "Drawn", "Quality", "range:0,1,0.05" },
+	{ "ocean3d", "near-cells", "Wakes: cells", "Quality", NULL },
+	{ "ocean3d", "near-cell", "Wakes: cell (m)", "Quality", "range:0.02,32,0.05" },
+	{ "ocean3d", "surf-cells", "Surf: cells", "Quality", NULL },
+	{ "ocean3d", "surf-cell", "Surf: cell (m)", "Quality", "range:0.02,32,0.05" },
+	{ "ocean3d", "lens-drops", "Drops on the lens", "Quality", NULL },
+	{ "swimmer3d", "mass", "Weighs (kg)", "Body", "range:10,300,1" },
+	{ "swimmer3d", "height", "Height (m)", "Body", "range:0.8,2.4,0.01" },
+	{ "swimmer3d", "fat", "Fat (share)", "Body", "range:0.03,0.6,0.01" },
+	{ "swimmer3d", "training", "Training (0 can swim, 1 free diver)", "Body", "range:0,1,0.05" },
+	{ "swimmer3d", "walk-speed", "Runs (m/s)", "Body", "range:0,20,0.1" },
+	{ "swimmer3d", "hold-breath", "Holds the breath", "Body", NULL },
+	{ "swimmer3d", "clothes", "Clothes (kg)", "Worn and carried", "range:0,50,0.1" },
+	{ "swimmer3d", "clothes-air", "Air in them (m\302\263)", "Worn and carried", "range:0,0.1,0.001" },
+	{ "swimmer3d", "neoprene", "Diving suit (m thick)", "Worn and carried", "range:0,0.03,0.001" },
+	{ "swimmer3d", "fins", "Fins", "Worn and carried", NULL },
+	{ "swimmer3d", "load", "Load (kg)", "Worn and carried", "range:0,500,0.5" },
+	{ "swimmer3d", "load-volume", "Its volume (m\302\263)", "Worn and carried", "range:0,0.5,0.001" },
+	{ "swimmer3d", "bottle", "Bottle (m\302\263)", "Worn and carried", "range:0,1,0.001" },
+	{ "swimmer3d", "bottle-pressure", "In it (Pa)", "Worn and carried", "range:0,100000000,100000" },
+	{ "swimmer3d", "water-temperature", "Temperature (K)", "Water", "range:250,400,1" },
+	{ "raft3d", "well-length", "Length x (m)", "Well", "range:0,100,0.1" },
+	{ "raft3d", "well-width", "Width z (m)", "Well", "range:0,100,0.1" },
+	{ "raft3d", "well-height", "Sides (m high)", "Well", "range:0,20,0.05" },
+	{ "raft3d", "well-floor", "Floor at (m)", "Well", "range:-50,50,0.05" },
+	{ "raft3d", "scuppers", "Holes (m\302\262)", "Well", "range:0,100,0.001" },
+	{ "raft3d", "pump", "Pump (m\302\263/s)", "Well", "range:0,100,0.001" },
+	{ "raft3d", "friction", "Friction", "Deck", "range:0,10,0.05" },
+	{ "raft-part3d", "kind", "Kind", "Part", NULL },
+	{ "raft-part3d", "size-x", "Size x (m)", "Part", "range:0.01,100,0.1" },
+	{ "raft-part3d", "size-y", "Size y (m)", "Part", "range:0.01,100,0.05" },
+	{ "raft-part3d", "size-z", "Size z (m)", "Part", "range:0.01,100,0.05" },
+	{ "raft-part3d", "density", "Density (kg/m\302\263, 0: of its kind)", "Part", "range:0,25000,10" }
 };
 
 const EditorAirField *
@@ -569,7 +633,16 @@ static const EditorAirPreset presets[] = {
 	{ "liquid-source3d", "Tap (0.2 l/s)", "rate=0.0002;radius=0.01" },
 	{ "liquid-source3d", "Garden hose (0.5 l/s)", "rate=0.0005;radius=0.01;velocity-x=4;jet=TRUE" },
 	{ "liquid-source3d", "Burst main (50 l/s)", "rate=0.05;radius=0.2;velocity-y=3" },
-	{ "liquid-source3d", "Drain (1 l/s)", "rate=-0.001;radius=0.1" }
+	{ "liquid-source3d", "Drain (1 l/s)", "rate=-0.001;radius=0.1" },
+	{ "ocean3d", "Calm lagoon", "wind-speed=2;swell-height=0;depth=5;algae=0.05" },
+	{ "ocean3d", "Breeze", "wind-speed=7;swell-height=0.5;depth=50" },
+	{ "ocean3d", "Bay, 10 km wide", "wind-speed=10;fetch=10000;swell-height=0;depth=15;algae=2;sediment=1" },
+	{ "ocean3d", "Gale", "wind-speed=20;swell-height=3;swell-period=12;depth=200" },
+	{ "raft-part3d", "Barrel, 200 l", "kind=barrel;size-x=0.9;size-y=0.58;size-z=0.58" },
+	{ "raft-part3d", "Log, 4 m", "kind=log;size-x=4;size-y=0.35;size-z=0.35" },
+	{ "raft-part3d", "Planks, 1 m2", "kind=plank;size-x=1;size-y=0.05;size-z=1" },
+	{ "swimmer3d", "Life vest", "load=1;load-volume=0.016" },
+	{ "swimmer3d", "Diver", "neoprene=0.005;fins=TRUE;bottle=0.012;load=22;load-volume=0.014" }
 };
 
 const EditorAirPreset *

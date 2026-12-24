@@ -2460,7 +2460,7 @@ add_air_rows (LrgEditorInspectorPanel *self,
 
 	if (strrchr (type, '#') != NULL)
 		*strrchr (type, '#') = '\0';
-	if (self->app != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid") || strcmp (type, "audio-source") == 0))
+	if (self->app != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid") || g_str_has_prefix (type, "ocean") || g_str_has_prefix (type, "raft") || g_str_has_prefix (type, "swimmer") || strcmp (type, "audio-source") == 0))
 		(void) add_owned (box, editor_air_warning_new (self->app, type));
 	presets = editor_air_presets (type, &n);
 	if (presets == NULL)

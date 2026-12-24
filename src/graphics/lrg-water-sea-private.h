@@ -105,23 +105,10 @@ G_GNUC_INTERNAL gboolean   _lrg_water_sea_draw_depth  (WaterSea            *self
 /* Drops on the lens, over everything. */
 G_GNUC_INTERNAL gboolean   _lrg_water_sea_draw_lens   (WaterSea            *self,
                                                        const WaterSeaLook  *look);
-/* The caustic picture, for tests: its mean and its largest number at a depth
- * (0 to 3). */
-G_GNUC_INTERNAL gboolean   _lrg_water_sea_read_caustics (WaterSea          *self,
-                                                       const WaterSeaLook  *look,
-                                                       guint                slice,
-                                                       gfloat              *out_mean,
-                                                       gfloat              *out_most);
-
 /* Of the surface (lrg-water-surface.c). */
 G_GNUC_INTERNAL void       _lrg_water_surface_set_sea (LrgWaterSurface     *surface,
                                                        const WaterSeaInput *input);
 G_GNUC_INTERNAL gboolean   _lrg_water_surface_draw_below (LrgWaterSurface  *surface,
                                                        const gfloat        *eye);
 G_GNUC_INTERNAL gboolean   _lrg_water_surface_draw_lens (LrgWaterSurface   *surface);
-G_GNUC_INTERNAL gboolean   _lrg_water_surface_read_caustics (LrgWaterSurface *surface,
-                                                       guint                slice,
-                                                       gfloat              *out_mean,
-                                                       gfloat              *out_most);
-
 G_END_DECLS

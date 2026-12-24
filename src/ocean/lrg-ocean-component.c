@@ -181,7 +181,7 @@ ground_at (gfloat   x,
 	{
 		const gfloat      from[3] = { x, level + 100.0f, z };
 		const gfloat      down[3] = { 0.0f, -1.0f, 0.0f };
-		g_autoptr(GArray) hits = lrg_dynamics_world_raycast_all (physics, from, down, 100.0f + self->depth, G_MAXUINT32, G_MAXUINT);
+		g_autoptr(GArray) hits = lrg_dynamics_world_raycast_all (physics, from, down, 300.0f + 2.0f * self->depth, G_MAXUINT32, G_MAXUINT);
 
 		for (i = 0; hits != NULL && i < hits->len; i++)
 		{

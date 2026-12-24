@@ -1910,20 +1910,6 @@ _lrg_water_surface_draw_lens (LrgWaterSurface *self)
 }
 
 gboolean
-_lrg_water_surface_read_caustics (LrgWaterSurface *self,
-                                  guint            slice,
-                                  gfloat          *out_mean,
-                                  gfloat          *out_most)
-{
-    WaterSeaLook look;
-
-    if (self->sea == NULL || !IsWindowReady ())
-        return FALSE;
-    sea_look (self, &look);
-    return _lrg_water_sea_read_caustics (self->sea, &look, slice, out_mean, out_most);
-}
-
-gboolean
 lrg_water_surface_draw (LrgWaterSurface *self,
                         const gfloat    *eye,
                         gfloat           time)
