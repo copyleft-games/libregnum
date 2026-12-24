@@ -379,8 +379,8 @@ test_levels (void)
 	g_assert_cmpuint (notified, ==, 1);
 	g_object_get (q, "temporal-antialiasing", &taa, "motion-blur", &mb, "render-scale", &scale,
 	              "indirect-light", &bounce, "foliage-density", &density, "foliage-distance", &distance, NULL);
-	g_assert_cmpfloat (density, ==, 1.0f);
-	g_assert_cmpfloat (distance, ==, 1.0f);
+	g_assert_cmpfloat (density, >, 0.8f);
+	g_assert_cmpfloat (distance, >, 0.75f);
 	g_assert_true (taa);
 	g_assert_false (mb);
 	g_assert_cmpfloat (scale, ==, 0.5f);

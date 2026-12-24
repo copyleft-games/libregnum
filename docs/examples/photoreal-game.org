@@ -73,7 +73,7 @@ Keys: W A S D walk and drive, the mouse looks, E gets in and out, the left butto
 
 | Option | Meaning |
 |--------+---------|
-| =--demo DIR= | plays by itself with the same controls and saves frames; =--from=, =--to=, =--every= choose which |
+| =--demo DIR= | plays by itself with the same controls and saves frames of =--size= lines at full resolution, whatever the size of the screen; =--from=, =--to=, =--every= choose which |
 | =--photo S= | takes a path traced photo at that second of the demo; =--samples= paths per pixel |
 | =--bench S= | measures every quality, or those of =--quality= between bars, at that second of the demo and exits; =--demo DIR= keeps a picture of each |
 | =-l=, =--lines= | the most lines the world is drawn with (1200); a finer screen gets that picture enlarged, with sharp texts; 0 draws them all |
@@ -85,7 +85,7 @@ Keys: W A S D walk and drive, the mouse looks, E gets in and out, the left butto
 :PROPERTIES:
 :CUSTOM_ID: photoreal-game-limits
 :END:
-- The first start takes 14 to 21 seconds on 16 cores, with a bar that shows how far it is: shapes, textures, trees, the land and the sky are made from their files. Later starts read them from the [[file:../modules/core/asset-cache.org][asset cache]] and take about three seconds.
+- The first start takes half a minute on 16 cores, with a bar that shows how far it is: shapes, textures, trees, the land and the sky are made from their files. Later starts read them from the [[file:../modules/core/asset-cache.org][asset cache]] and take three to four seconds.
 - Light, wet surfaces, lenses and motion are convincing. The people are made of shapes, textures and hair in text files: well made, a little stylised, not photographs.
 - You can walk and drive anywhere on the land, but only the yard and the lane near it have collision shapes: cars go through trees and walls.
 

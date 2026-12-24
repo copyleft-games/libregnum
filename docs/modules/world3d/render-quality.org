@@ -49,10 +49,10 @@ lrg_render_quality_revert (quality, "motion-blur");
 | =shadow-distance= | 0 | 0 | 0 | 0 | 0 | 0 | How far from the eye the sun casts shadows, in world units; 0 keeps the shadow renderer's own |
 | =shadow-strength= | -1 | 1 | 1 | 1 | 1 | 1 | How dark shadows are: 1 lets none of the light through, below 0 keeps the shadow renderer's own |
 | =sun-angle= | 0 | 0 | 0 | 1 | 1 | 0.53 | The angle in degrees the sun is seen under; above 0 its shadows are sharp at the contact and widen with the distance (=lrg_shadow_renderer_set_sun_softness()=) |
-| =shadow-samples= | 16 | 8 | 12 | 12 | 16 | 20 | Samples of one soft shadow lookup |
-| =far-shadow-interval= | 1 | 3 | 2 | 2 | 2 | 2 | Frames between two drawings of the sun's third and further cascades; shadows of moving things far away follow in these steps |
-| =foliage-density= | 1 | 0.3 | 0.6 | 0.85 | 1 | 1 | How much of the grass of a [[file:landscape.org][landscape]] is drawn |
-| =foliage-distance= | 1 | 0.45 | 0.65 | 0.85 | 1 | 1 | How far away a landscape has grass, and trees that are meshes and not pictures |
+| =shadow-samples= | 16 | 8 | 12 | 12 | 16 | 16 | Samples of one soft shadow lookup |
+| =far-shadow-interval= | 1 | 3 | 2 | 3 | 3 | 3 | Frames between two drawings of the sun's third and further cascades; shadows of moving things far away follow in these steps |
+| =foliage-density= | 1 | 0.3 | 0.6 | 0.8 | 0.85 | 0.85 | How much of the grass of a [[file:landscape.org][landscape]] is drawn |
+| =foliage-distance= | 1 | 0.45 | 0.65 | 0.75 | 0.8 | 0.8 | How far away a landscape has grass, and trees that are meshes and not pictures |
 | =contact-shadows= | no | no | no | yes | yes | yes | Whether short shadows the shadow map misses are searched on the screen |
 | =contact-length= | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | How far from the caster a contact shadow reaches, in world units |
 | =hdr-lighting= | no | yes | yes | yes | yes | yes | Whether a directional light above intensity 1 shines brighter than white, as in =LrgPathTracer=, instead of being cut off |
@@ -62,10 +62,10 @@ lrg_render_quality_revert (quality, "motion-blur");
 | =occlusion-radius= | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 | How far away something still occludes and lights a point, in world units (ground truth occlusion and the bounce of light) |
 | =occlusion-intensity= | 1 | 1 | 1 | 1 | 1 | 1 | How much darker the occlusion is than it should be; 1 is right |
 | =indirect-light= | 0 | 0 | 0 | 1 | 1 | 1 | The strength of the light bounced once more by what is on the screen; 1 is right, 0 switches it off |
-| =indirect-samples= | 2 | 2 | 2 | 2 | 2 | 3 | Directions searched per pixel for occlusion and bounced light |
+| =indirect-samples= | 2 | 2 | 2 | 2 | 2 | 2 | Directions searched per pixel for occlusion and bounced light |
 | =indirect-half-resolution= | yes | yes | yes | yes | yes | yes | Whether occlusion and bounced light are searched at half the resolution |
 | =reflections= | 0 | 0 | 0 | 1 | 1 | 1 | The strength of reflections of what is on the screen; probes and the environment fill in where the screen has no answer |
-| =reflection-steps= | 32 | 24 | 32 | 32 | 40 | 48 | Steps a reflected ray is followed for |
+| =reflection-steps= | 32 | 24 | 32 | 32 | 32 | 36 | Steps a reflected ray is followed for |
 | =reflection-distance= | 40 | 40 | 40 | 40 | 60 | 80 | The longest reflected ray, in world units |
 | =reflection-thickness= | 0.35 | 0.35 | 0.35 | 0.35 | 0.35 | 0.35 | How thick what is on the screen is taken to be, in world units |
 | =reflection-roughness= | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | The roughness from which on surfaces only reflect probes and the environment |
@@ -84,7 +84,7 @@ lrg_render_quality_revert (quality, "motion-blur");
 | =min-render-scale= | 0.5 | 0.5 | 0.5 | 0.5 | 0.6 | 0.6 | The smallest share =dynamic-resolution= goes down to |
 | =target-frame-time= | 16.67 | 16.67 | 16.67 | 16.67 | 16.67 | 16.67 | The frame time in milliseconds =dynamic-resolution= keeps |
 | =motion-blur= | yes | no | yes | yes | yes | yes | Whether a camera's shutter blurs motion |
-| =motion-blur-samples= | 12 | 8 | 10 | 12 | 14 | 16 | Samples along the way of a moving pixel |
+| =motion-blur-samples= | 12 | 8 | 10 | 12 | 12 | 12 | Samples along the way of a moving pixel |
 | =depth-of-field= | yes | yes | yes | yes | yes | yes | Whether a camera's lens blurs what is out of focus |
 | =effect-quality= | high | low | medium | high | ultra | ultra | The tier of the depth of field and the bloom |
 | =auto-exposure= | no | no | yes | yes | yes | yes | Whether the picture brightens and darkens to suit the scene, as an eye does |

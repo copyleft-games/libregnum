@@ -28,7 +28,7 @@ render_quality: {level: high, ray_tracing: true}
 g_object_set (quality, "ray-tracing", TRUE, "ray-resolution", 0.5f, NULL);
 #+end_src
 
-What a surface reflects is decided by its material alone: its roughness (also from a map, so a puddle in a rough road mirrors), its metal, its [[file:../graphics/material.org][clear coat]]. Blended surfaces such as window panes ask for rays too.
+What a surface reflects is decided by its material alone: its roughness (also from a map, so a puddle in a rough road mirrors), its metal, its [[file:../graphics/material.org][clear coat]]. Blended surfaces and [[file:render-quality.org::#glass][glass]] ask for rays too, and so do the puddles of [[file:../weather/wet-weather.org][wet weather]] and of landscapes, and brooks. A thing smaller than ten pixels keeps to the probes.
 
 ** What is in a reflection
 :PROPERTIES:
@@ -38,6 +38,8 @@ What a surface reflects is decided by its material alone: its roughness (also fr
 |-------+-----------------|
 | Shapes, models, live sculptures, LOD levels, terrain chunks, destructible parts | Their triangles, simplified when there are many ([[#budget][budget]]) |
 | Skinned models and meshes, cloth, deformable meshes | At most 4000 triangles, moved along every frame |
+| [[file:../person/index.org][People]] | Their simplest level of detail in the pose of the frame, hair cards included |
+| [[file:landscape.org][Landscapes]] | The ground in squares of 2 and 4 metres' detail in the mean colours of what lies there, one-sided; the nearest 640 plants up to 110 units (60 for hedges and walls) in their coarsest detail, with their holes. Grass is the colour of its ground |
 | Trees and cards of foliage | The coarser of the two meshes; the nearest 2048 plants of each foliage layer |
 | Grooms | The skin below in the colours of the coat |
 | Cutout materials | With their holes |
@@ -51,7 +53,7 @@ Off-screen things are there up to =ray-distance= from the eye, whether they cast
 :END:
 The properties are in the [[file:render-quality.org::#levels][table of LrgRenderQuality]]. The ones that matter for speed:
 
-- =ray-resolution=: a ray for every pixel (1) or for one in four (0.5), the rest filled in over the frames. Mirrors are visibly softer with 0.5.
+- =ray-resolution=: a ray for every pixel of a mirror (1) or for one in four (0.5), the rest filled in over the frames. Mirrors are visibly softer with 0.5. Surfaces from a roughness of 0.15 on, which show no sharp picture, get one ray for four pixels in either case, in a pass of their own at half the size.
 - =ray-roughness=: below =reflection-roughness= the surfaces between the two are searched on the screen only.
 - =ray-bounces=: 1 gives a mirror in a mirror only the environment.
 
@@ -69,15 +71,16 @@ The search tree of a new mesh is made on a worker thread: it appears in reflecti
 :PROPERTIES:
 :CUSTOM_ID: cost
 :END:
-=photoreal-game --bench 4 --size 1200= on an Intel Arc B390 (picture of 2133 x 1200, level =photoreal=, 126 things, 64 meshes):
+=photoreal-game --bench 4 --size 1200= on an Intel Arc B390 (picture of 2133 x 1200 drawn at 0.6 of that, level =photoreal=), while the picture had land, people, glass and rain in it (420 things, 165 meshes, 197000 triangles):
 
-| Drawn at | Rays | Frame (ms) | =RAYS= pass (ms) |
-|----------+------+-----------:+-----------------:|
-| 1280 x 720 | none, the screen only | 15.1 | |
-| 1280 x 720 | one per four pixels | 15.0 | 3.7 |
-| 1280 x 720 | one per pixel | 16.5 | 5.1 |
-| 2133 x 1200 | none, the screen only | 25.8 | |
-| 2133 x 1200 | one per pixel | 29.5 | 11.4 |
+| Rays | Frame (ms) |
+|------+-----------:|
+| no reflections at all | 15.5 |
+| none, the screen only | 20.1 |
+| one per pixel, rough surfaces too | 22.2 |
+| one per four pixels | 18.9 |
+
+One ray for four pixels of the rough surfaces only, as it is now, took 1.4 ms off a frame drawn at 0.54 (18.8 to 17.4 ms).
 
 Much of the pass replaces the search on the screen in the lit shader, which falls away: the opaque pass gets 2 to 3 ms faster. Passes are waited for one by one, which adds to their times. At 1280 x 720 about 2 ms are the rays themselves, the rest the surface, the filter and the trees. Ten new meshes of 20000 triangles in one frame cost no extra pause. The first frame with rays compiles two programs, which took 1.5 seconds without a shader cache.
 

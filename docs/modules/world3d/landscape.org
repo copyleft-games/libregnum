@@ -54,7 +54,7 @@ field-size: 150       # 0 for open land
 woods: 0.2            # share of the land
 wood-size: 280
 grass: 0.34           # height of tall grass, 0 for none
-wetness: 0.5          # puddles on roads and yards
+wetness: 0.5          # puddles on roads and yards, in a world without wet weather
 grounds:
   - {kind: grass, texture: turf.texture.yaml, size: 2.6}
 lines:
@@ -117,7 +117,7 @@ variants: 2           # individuals, at most 4
 | Shadows | Plants within 85 units cast shadows with their coarsest mesh |
 | Clouds | =cloud-cover= above 0 lets the shadows of clouds drift over everything the renderer lights ([[file:../weather/index.org][LrgGroundOverlay]]) |
 
-All of it takes part in the depth prepass, ambient occlusion, soft shadows, reflections on puddles and temporal antialiasing of an [[file:render-quality.org][LrgRenderQuality]]. Far hills fade into the sky behind them with =sky: 0.9= in the level's =fog:= block ([[file:../lighting/environment.org][lrg_environment_set_fog_sky()]]). [[file:../lighting/path-tracer.org][LrgPathTracer]] traces the land too, with its grass near the eye and trees up to 1100 units away.
+All of it takes part in the depth prepass, ambient occlusion, soft shadows, reflections on puddles and temporal antialiasing of an [[file:render-quality.org][LrgRenderQuality]]. Far hills fade into the sky behind them with =sky: 0.9= in the level's =fog:= block ([[file:../lighting/environment.org][lrg_environment_set_fog_sky()]]). With an [[file:../weather/wet-weather.org][LrgWetWeather]] in the environment the weather says how much water stands on roads and yards; the ground gets damp, and drops draw rings on it. [[file:ray-tracing.org][Ray traced reflections]] show the ground and the nearer plants. [[file:../lighting/path-tracer.org][LrgPathTracer]] traces the land too, with as many puddles, with its grass near the eye and trees up to 1100 units away.
 
 ** Properties of the component
 :PROPERTIES:

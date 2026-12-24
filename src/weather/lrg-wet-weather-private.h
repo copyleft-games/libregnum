@@ -183,7 +183,7 @@ typedef struct
 	"           + texture(lrgWetRipple, p.zx * (lrgWetScale.y * 0.73) + 0.41).gr;\n" \
 	/* rings finer than a few pixels would only sparkle */ \
 	"    vec2 wide = fwidth(p.xz);\n" \
-	"    r *= open * (1.0 - smoothstep(0.012, 0.05, max(wide.x, wide.y)));\n" \
+	"    r *= open * (1.0 - smoothstep(0.025, 0.08, sqrt(wide.x * wide.y)));\n" \
 	"    return normalize(vec3(-r.x, 1.0, -r.y));\n" \
 	"}\n" \
 	"void lrg_wet_surface(vec3 p, float height, inout LrgSurface s, inout vec3 coat) {\n" \
