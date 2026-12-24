@@ -1,0 +1,84 @@
+#+title: Flow List
+#+description: LrgFlowList: a virtualised list whose rows have their own heights
+#+authors: Zach Podbielniak
+#+categories: libregnum ui widgets
+#+created: 2026-12-24T14:40:00-05:00
+#+updated: 2026-12-24T14:40:00-05:00
+#+version: 0.1
+
+* Flow List
+:PROPERTIES:
+:CUSTOM_ID: flow-list
+:END:
+=LrgFlowList= shows a =GListModel= with one row per item, each as tall as it needs: a chat, a feed, a log with wrapped lines. Only the rows on screen, and a few near it, exist as widgets. When all rows are equal, [[file:list-view.org][LrgListView]] is simpler and has selection.
+
+It keeps its place by item, not by offset. A row that grows when its picture arrives, or older items added above, never move what is being read.
+
+** Creation
+:PROPERTIES:
+:CUSTOM_ID: flow-list-creation
+:END:
+#+begin_src C
+static LrgWidget *
+create_row (LrgFlowList *list,
+            gpointer     item,
+            gpointer     user_data)
+{
+	return LRG_WIDGET (my_message_row_new (MY_MESSAGE (item)));
+}
+
+LrgFlowList *list = lrg_flow_list_new ();
+
+lrg_flow_list_set_stick_to_end (list, TRUE);
+lrg_flow_list_set_funcs (list, create_row, NULL, NULL, NULL);
+lrg_flow_list_set_model (list, G_LIST_MODEL (messages));
+#+end_src
+
+A row is given its width first and then asked for its preferred height, so a row that wraps text measures at =lrg_widget_get_width()=. A row whose height changes calls =lrg_widget_queue_layout()=.
+
+** Updating rows
+:PROPERTIES:
+:CUSTOM_ID: flow-list-rebind
+:END:
+When the model replaces items (=items-changed= with as many added as removed), the =rebind= function of =lrg_flow_list_set_funcs()= is offered the row and the item. Return =TRUE= after updating it in place, which keeps its animations and state; =FALSE=, or no function, makes a new row.
+
+** Following the end
+:PROPERTIES:
+:CUSTOM_ID: flow-list-end
+:END:
+With =stick-to-end= the list starts at its end and stays there while items are appended; up to three at a time slide in. Scrolling up stops the following, reaching the end resumes it. =at-end= (=lrg_flow_list_get_at_end()=, with =notify::at-end=) tells when to show a "jump to latest" button.
+
+** Scrolling
+:PROPERTIES:
+:CUSTOM_ID: flow-list-scrolling
+:END:
+- =lrg_flow_list_scroll_to (list, index, align, animate)=: =align= 0 puts the row at the top, 0.5 in the middle, 1 at the bottom. Rows far away are jumped to.
+- =lrg_flow_list_scroll_by()=, =lrg_flow_list_scroll_to_end()=.
+- =lrg_flow_list_get_visible_range()= and the =scrolled= signal: load older items when the first row comes near 0.
+- =lrg_flow_list_get_row()= gives a row that exists, else =NULL=; =lrg_flow_list_get_n_rows()= counts them.
+- The wheel, PageUp, PageDown, Home, End, touch and the scrollbar work by themselves.
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: flow-list-properties
+:END:
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =model= | none | the items (=lrg_flow_list_get_model()=) |
+| =stick-to-end= | =FALSE= | follow new items (=lrg_flow_list_get_stick_to_end()=) |
+| =row-spacing= | 0 | gap between rows (=lrg_flow_list_get_row_spacing()=, =lrg_flow_list_set_row_spacing()=) |
+| =at-end= | | read-only |
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: flow-list-pitfalls
+:END:
+- Rows never shown count with the average height, so the scrollbar's thumb settles as rows are measured.
+- State that must survive scrolling away belongs in the item, not in the row.
+- Do not add children with =lrg_container_add_child()=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: flow-list-see-also
+:END:
+- [[file:list-view.org][List view]], [[file:text-layout.org][Text layout]], [[file:scroll-box.org][Scroll box]]

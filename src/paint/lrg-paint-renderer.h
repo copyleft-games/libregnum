@@ -97,4 +97,27 @@ guint lrg_paint_renderer_get_backdrop_passes (LrgPaintRenderer *self);
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_paint_renderer_is_available (void);
 
+/**
+ * lrg_paint_renderer_check_effect:
+ * @self: an #LrgPaintRenderer
+ * @glsl_snippet: source for lrg_paint_effect_register() or
+ *   lrg_paint_effect_update()
+ * @replace_id: the user effect it is to replace, or -1 for a new one
+ * @error: return location for a #GError
+ *
+ * Compiles a snippet together with the effects there are, and throws the
+ * result away. User effects share one program, which one mistake spoils
+ * for all of them; this finds it before it does. Needs a window.
+ *
+ * Returns: %FALSE with %G_IO_ERROR_INVALID_DATA when it does not compile,
+ *   or %G_IO_ERROR_NOT_INITIALIZED without a window
+ *
+ * Since: 0.35.1
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_paint_renderer_check_effect (LrgPaintRenderer  *self,
+                                          const gchar       *glsl_snippet,
+                                          gint               replace_id,
+                                          GError           **error);
+
 G_END_DECLS

@@ -37,6 +37,9 @@ The base class (=LrgWidget=: geometry, layout hints, state, looks) is in [[file:
 | =LrgImage= | =src/ui/lrg-image.h= | [[#wref-image][LrgImage]] |
 | =LrgLabel= | =src/ui/lrg-label.h= | [[#wref-label][LrgLabel]] |
 | =LrgListView= | =src/ui/lrg-list-view.h= | [[#wref-list-view][LrgListView]] |
+| =LrgFlowList= | =src/ui/lrg-flow-list.h= | [[file:widgets/flow-list.org][LrgFlowList]] |
+| =LrgTextArea= | =src/ui/lrg-text-area.h= | [[file:widgets/text-area.org][LrgTextArea]] |
+| =LrgTextLayout= | =src/ui/lrg-text-layout.h= | [[file:widgets/text-layout.org][LrgTextLayout]] |
 | =LrgOverlay= | =src/ui/lrg-overlay.h= | [[#wref-overlay][LrgOverlay]] |
 | =LrgPanel= | =src/ui/lrg-panel.h= | [[#wref-panel][LrgPanel]] |
 | =LrgProgressBar= | =src/ui/lrg-progress-bar.h= | [[#wref-progress-bar][LrgProgressBar]] |

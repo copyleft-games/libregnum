@@ -1,0 +1,85 @@
+#+title: Text Area
+#+description: LrgTextArea: multi-line entry and read-only text in proportional fonts
+#+authors: Zach Podbielniak
+#+categories: libregnum ui widgets
+#+created: 2026-12-24T14:40:00-05:00
+#+updated: 2026-12-24T14:40:00-05:00
+#+version: 0.1
+
+* Text Area
+:PROPERTIES:
+:CUSTOM_ID: text-area
+:END:
+=LrgTextArea= is for prose: a message being written, or text to read, select and copy. It draws through a [[file:text-layout.org][text layout]], so it uses proportional fonts and real wrapping. For code, use [[file:text-editor.org][LrgTextEditor]]: a monospace grid with line numbers, find and syntax colours.
+
+** Creation
+:PROPERTIES:
+:CUSTOM_ID: text-area-creation
+:END:
+#+begin_src C
+LrgTextArea *entry = lrg_text_area_new ();
+
+lrg_text_area_set_placeholder (entry, "Message");
+lrg_text_area_set_submit_on_enter (entry, TRUE);
+lrg_text_area_set_max_height (entry, 200.0f);
+g_signal_connect (entry, "submit", G_CALLBACK (on_submit), NULL);
+#+end_src
+
+It grows with its text up to =max-height=, then scrolls.
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: text-area-properties
+:END:
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =text= | empty | setting it clears the undo history and all spans |
+| =placeholder= | empty | shown while empty |
+| =editable= | =TRUE= | read-only text can still be selected, copied and its links followed |
+| =submit-on-enter= | =FALSE= | Enter submits; Shift+Enter always breaks the line, Ctrl+Enter always submits |
+| =max-height= | 0 | height it grows to, 0 for no limit |
+| =padding= | 10 | room around the text |
+
+** Signals
+:PROPERTIES:
+:CUSTOM_ID: text-area-signals
+:END:
+- =changed=: the text changed. Editing drops spans, so add highlights again here.
+- =cursor-moved=: the caret or the selection moved.
+- =submit=: Enter with =submit-on-enter=, or Ctrl+Enter.
+- =link-activated (link)=: a span with a link was clicked. The widget opens nothing itself. A drag that selects is not a click.
+
+** Keys
+:PROPERTIES:
+:CUSTOM_ID: text-area-keys
+:END:
+Arrows, Home and End move; with Ctrl by word or to the ends of the text; with Shift they select. Ctrl+A, C, X, V, Z, Shift+Z and Y do what they usually do. A double click selects a word, a triple click a line. Keys with Alt or Super are left to the application.
+
+** From code
+:PROPERTIES:
+:CUSTOM_ID: text-area-code
+:END:
+- =lrg_text_area_insert()= types at the caret, =lrg_text_area_replace_range()= swaps a range (a completion); each is one undo step. =lrg_text_area_undo()=, =lrg_text_area_redo()=.
+- =lrg_text_area_get_cursor()=, =lrg_text_area_set_cursor()=, =lrg_text_area_select()=, =lrg_text_area_get_selection()=, =lrg_text_area_get_selected_text()=.
+- =lrg_text_area_copy()=, =lrg_text_area_cut()=, =lrg_text_area_paste()=. Pasted text is cleaned: line ends become =\n=, control characters are dropped.
+- =lrg_text_area_get_cursor_rect()= says where a completion popup goes.
+- =lrg_text_area_get_layout()= gives the layout for fonts and spans; call =lrg_text_area_layout_changed()= afterwards.
+
+** Parts
+:PROPERTIES:
+:CUSTOM_ID: text-area-parts
+:END:
+=BOX= the field (none when read-only), =LABEL= the text, =HEADER= the placeholder, =FILL= the selection, =MARK= the caret.
+
+** Pitfalls
+:PROPERTIES:
+:CUSTOM_ID: text-area-pitfalls
+:END:
+- Input methods: only committed characters arrive; there is no pre-edit text.
+- Do not change the text through the layout: the caret and the undo history would not know.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: text-area-see-also
+:END:
+- [[file:text-layout.org][Text layout]], [[file:text-editor.org][Text editor]], [[file:text-input.org][Text input]]

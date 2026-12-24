@@ -264,6 +264,7 @@ PUBLIC_HEADERS := \
 	src/ui/lrg-dialog.h \
 	src/ui/lrg-toast.h \
 	src/ui/lrg-toast-queue.h \
+	src/ui/lrg-flow-list.h \
 	src/ui/lrg-list-view.h \
 	src/ui/lrg-table.h \
 	src/ui/lrg-tree-view.h \
@@ -287,7 +288,9 @@ PUBLIC_HEADERS := \
 	src/ui/lrg-anchor-layout.h \
 	src/ui/lrg-switcher.h \
 	src/ui/lrg-size-box.h \
+	src/ui/lrg-text-area.h \
 	src/ui/lrg-text-editor.h \
+	src/ui/lrg-text-layout.h \
 	src/ui/lrg-syntax.h \
 	src/ui/lrg-node-graph.h \
 	src/ui/lrg-timeline-view.h \
@@ -1272,6 +1275,7 @@ SOURCES := \
 	src/ui/lrg-dialog.c \
 	src/ui/lrg-toast.c \
 	src/ui/lrg-toast-queue.c \
+	src/ui/lrg-flow-list.c \
 	src/ui/lrg-list-view.c \
 	src/ui/lrg-table.c \
 	src/ui/lrg-tree-view.c \
@@ -1295,7 +1299,9 @@ SOURCES := \
 	src/ui/lrg-anchor-layout.c \
 	src/ui/lrg-switcher.c \
 	src/ui/lrg-size-box.c \
+	src/ui/lrg-text-area.c \
 	src/ui/lrg-text-editor.c \
+	src/ui/lrg-text-layout.c \
 	src/ui/lrg-syntax.c \
 	src/ui/lrg-node-graph.c \
 	src/ui/lrg-timeline-view.c \
