@@ -906,18 +906,20 @@ render_slot (LrgAirSound *self,
 {
 	const gfloat share = 1.0f - expf (-(gfloat) AIR_BLOCK / ((gfloat) self->rate * GLIDE));
 	gfloat       late[2][AIR_BLOCK];
-	AirFilter   *old;
+	/* the game may have put it there just now */
+	AirConvolver *convolver = g_atomic_pointer_get (&slot->convolver);
+	AirFilter    *old;
 	guint        ear;
 	guint        i;
 
-	if (slot->convolver == NULL)
+	if (convolver == NULL)
 		return;
-	old = _lrg_air_convolver_steal (slot->convolver);
+	old = _lrg_air_convolver_steal (convolver);
 	if (old != NULL)
 		(void) give_back (self, GONE_FILTER, 0, 0, old, NULL);
-	if (slot->has_waiting && !_lrg_air_convolver_is_busy (slot->convolver))
+	if (slot->has_waiting && !_lrg_air_convolver_is_busy (convolver))
 	{
-		_lrg_air_convolver_change (slot->convolver, slot->waiting, FADE_BLOCKS);
+		_lrg_air_convolver_change (convolver, slot->waiting, FADE_BLOCKS);
 		slot->waiting = NULL;
 		slot->has_waiting = FALSE;
 	}
@@ -926,7 +928,7 @@ render_slot (LrgAirSound *self,
 	memset (late, 0, sizeof late);
 	if (!slot->fed)
 		memset (slot->input, 0, sizeof slot->input);
-	if (!_lrg_air_convolver_run (slot->convolver, slot->input, slot->early + AIR_BLOCK, late[0], late[1]))
+	if (!_lrg_air_convolver_run (convolver, slot->input, slot->early + AIR_BLOCK, late[0], late[1]))
 	{
 		if (!slot->loud)
 		{
