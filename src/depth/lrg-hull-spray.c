@@ -327,7 +327,24 @@ burst (HullSpray *self,
 			v[k] = fast * (0.8f * (in[k] - along * way->normal[k]) + 0.9f * (aside[k] - off * way->normal[k])
 			               + (0.15f + 0.45f * unit (self)) * way->normal[k]);
 		}
-		add_drop (self, DROP_STREAK, way->room, p, v, 0.0011f + 0.0022f * powf (unit (self), 3.0f), 0.75f, 1.3f);
+		add_drop (self, DROP_STREAK, way->room, p, v, 0.0013f + 0.0032f * powf (unit (self), 3.0f), 0.9f, 1.3f);
+	}
+	/* what the air tears off on the way flies beside it */
+	for (drops = CLAMP (260.0f * powf (way->rate, 0.6f), 12.0f, 800.0f) * dt + unit (self); drops >= 1.0f && way->n > 2; drops -= 1.0f)
+	{
+		const gfloat x = unit (self) * (gfloat) (way->n - 2u);
+		const guint  at = (guint) x;
+		const gfloat place = way->length * 0.5f * both (self);
+		const gfloat fast = way->speed * (0.35f + 0.5f * unit (self));
+		gfloat       p[3];
+		gfloat       v[3];
+
+		for (k = 0; k < 3; k++)
+		{
+			p[k] = way->p[at][k] + (x - (gfloat) at) * (way->p[at + 1u][k] - way->p[at][k]) + way->along[k] * place;
+			v[k] = fast * (in[k] + 0.09f * both (self));
+		}
+		add_drop (self, DROP_STREAK, way->room, p, v, 0.0010f + 0.0014f * unit (self), 0.5f, 0.5f);
 	}
 	mist += unit (self);
 	for (; mist >= 1.0f; mist -= 1.0f)
@@ -787,8 +804,8 @@ static const gchar spray_fs[] =
 	"        float torn = how.y;\n"
 	"        float thread = noise(vec3(corner.x * 5.0, along * 2.2, lit.r * 7.0 + torn * 3.0));\n"
 	"        float across = 1.0 - corner.x * corner.x;\n"
-	"        float glass = 0.45 + 0.55 * smoothstep(0.35, 0.9, abs(corner.x));\n"
-	"        float white = across * mix(1.0, smoothstep(0.12, 0.75, thread), 0.75);\n"
+	"        float glass = 0.62 + 0.38 * smoothstep(0.35, 0.9, abs(corner.x));\n"
+	"        float white = across * mix(1.0, smoothstep(0.10, 0.62, thread), 0.70);\n"
 	"        a *= mix(glass * smoothstep(1.0, 0.92, abs(corner.x)), white, torn);\n"
 	"    }\n"
 	"    float clear = exp(-fog.w * away);\n"
@@ -841,7 +858,7 @@ light_at (GPtrArray    *lights,
 			const gfloat edge = r2 / MAX (l->range * l->range, 1e-6f);
 			const gfloat fade = MAX (1.0f - edge * edge, 0.0f);
 
-			strong = 0.45f * l->intensity * fade * fade / (r2 + 0.25f);
+			strong = 0.75f * l->intensity * fade * fade / (r2 + 0.25f);
 			if (l->kind == LRG_LIGHT3D_SPOT)
 			{
 				const gfloat r = sqrtf (MAX (r2, 1e-9f));
@@ -957,8 +974,8 @@ draw_way (HullSpray    *self,
 				/* the water, and the drops the air has torn off round about: half as
 				 * wide as a tenth of the way (Rajaratnam 1994) */
 				const gfloat wide = pass == 0 ? way->wide + 0.004f + 0.012f * (gone + 0.5f * length) : way->wide + 0.050f * (gone + 0.5f * length);
-				const gfloat thick = pass == 0 ? share * (0.35f + 0.45f * torn) / (1.0f + 0.25f * gone)
-				                               : 0.13f * share * torn;
+				const gfloat thick = pass == 0 ? share * (0.75f + 0.25f * torn) / (1.0f + 0.12f * gone)
+				                               : 0.20f * share * torn;
 
 				if (thick > 0.004f)
 					add_quad (self, 4u, middle, half, wide, light, thick, pass == 0 ? torn : 1.0f,

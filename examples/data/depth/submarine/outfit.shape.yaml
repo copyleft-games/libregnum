@@ -67,4 +67,4 @@ shape:
         - {type: box, size: [0.4, 0.02, 0.1], round: 0.008, color: [0.1, 0.105, 0.11], location: [-0.1838, -0.1838, 4.44], rotation: [0, 0, 3.927]}
         - {type: box, size: [0.62, 0.028, 0.3], round: 0.012, color: [0.8, 0.55, 0.07], location: [0, -0.62, 4.14], rotation: [0, 0, 4.7124]}
         - {type: box, size: [0.4, 0.02, 0.1], round: 0.008, color: [0.1, 0.105, 0.11], location: [0.1838, -0.1838, 4.44], rotation: [0, 0, 5.4978]}
-    - {type: capsule, from: [0, 0, -3], to: [0, 0, 3], radius: 0.995}
+    - {type: capsule, from: [0, 0, -3], to: [0, 0, 3], radius: 1.03}

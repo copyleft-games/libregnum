@@ -156,72 +156,75 @@ nodes:
           - name: Faces
             guid: de000000-0000-4000-8000-000000000061
             visual: {kind: mesh_asset, asset: submarine/gauge-faces.mesh.yaml, material: submarine/painted.rmat}
-          - name: Motor
+          - name: Marks
             guid: de000000-0000-4000-8000-000000000062
+            visual: {kind: mesh_asset, asset: submarine/gauge-marks.mesh.yaml, material: submarine/painted.rmat}
+          - name: Motor
+            guid: de000000-0000-4000-8000-000000000063
             visual: {kind: mesh_asset, asset: submarine/motor.mesh.yaml, material: submarine/painted.rmat}
           - name: Hatch things aft
-            guid: de000000-0000-4000-8000-000000000063
+            guid: de000000-0000-4000-8000-000000000064
             visual: {kind: mesh_asset, asset: submarine/hatch-aft.mesh.yaml, material: submarine/painted.rmat}
           - name: Needle depth
-            guid: de000000-0000-4000-8000-000000000064
+            guid: de000000-0000-4000-8000-000000000065
             transform: {location: [-0.7355, 0.047, 0.6], rotation: [0, 0, -0.12]}
             visual: {kind: mesh_asset, asset: submarine/needle.mesh.yaml, material: submarine/painted.rmat}
           - name: Needle load
-            guid: de000000-0000-4000-8000-000000000065
+            guid: de000000-0000-4000-8000-000000000066
             transform: {location: [-0.7355, 0.047, 0.8], rotation: [0, 0, -0.12]}
             visual: {kind: mesh_asset, asset: submarine/needle.mesh.yaml, material: submarine/painted.rmat}
           - name: Needle air
-            guid: de000000-0000-4000-8000-000000000066
+            guid: de000000-0000-4000-8000-000000000067
             transform: {location: [-0.7355, 0.047, 0.98], rotation: [0, 0, -0.12]}
             visual: {kind: mesh_asset, asset: submarine/needle.mesh.yaml, material: submarine/painted.rmat}
           - name: String
-            guid: de000000-0000-4000-8000-000000000067
+            guid: de000000-0000-4000-8000-000000000068
             transform: {location: [-0.985, 0.17, 1.98]}
             visual: {kind: primitive, primitive: cube, material: submarine/string.rmat, params: {size_x: 0.01, size_y: 0.01, size_z: 0.01}}
             components:
               - {type: hull-mount3d, props: {kind: string, to-x: 1.97, to-y: 0, to-z: 0, radius: 0.0022}}
           - name: Rail
-            guid: de000000-0000-4000-8000-000000000068
+            guid: de000000-0000-4000-8000-000000000069
             transform: {location: [-0.87, 0.49, 1.27]}
             visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.50, 0.22, 1.0], roughness: 0.3, metallic: 1.0}, params: {size_x: 0.01, size_y: 0.01, size_z: 0.01}}
             components:
               - {type: hull-mount3d, props: {kind: pipe, to-x: 1.74, to-y: 0, to-z: 0, radius: 0.012, holds: 0.12}}
           - name: Lamp aft
-            guid: de000000-0000-4000-8000-000000000069
+            guid: de000000-0000-4000-8000-00000000006a
             transform: {location: [-0.12, 0.925, 1.55]}
             visual: {kind: mesh_asset, asset: submarine/lamp-cage.mesh.yaml, material: submarine/painted.rmat}
             children:
               - name: Glass aft
-                guid: de000000-0000-4000-8000-00000000006a
+                guid: de000000-0000-4000-8000-00000000006b
                 visual: {kind: mesh_asset, asset: submarine/lamp-glass.mesh.yaml, material: submarine/glow.rmat}
               - name: Light aft
-                guid: de000000-0000-4000-8000-00000000006b
+                guid: de000000-0000-4000-8000-00000000006c
                 transform: {location: [0, -0.26, 0]}
                 visual: {kind: light, params: {light_type: point, cast_shadows: true, intensity: 1.5, range: 6, color: [1.0, 0.84, 0.62]}}
       - name: Things fore
-        guid: de000000-0000-4000-8000-00000000006c
+        guid: de000000-0000-4000-8000-00000000006d
         children:
           - name: Console
-            guid: de000000-0000-4000-8000-00000000006d
+            guid: de000000-0000-4000-8000-00000000006e
             visual: {kind: mesh_asset, asset: submarine/console.mesh.yaml, material: submarine/painted.rmat}
           - name: Screens
-            guid: de000000-0000-4000-8000-00000000006e
+            guid: de000000-0000-4000-8000-00000000006f
             visual: {kind: mesh_asset, asset: submarine/screens.mesh.yaml, material: submarine/screen.rmat}
           - name: Charts
-            guid: de000000-0000-4000-8000-00000000006f
+            guid: de000000-0000-4000-8000-000000000070
             visual: {kind: mesh_asset, asset: submarine/charts.mesh.yaml, material: submarine/painted.rmat}
           - name: Hatch things fore
-            guid: de000000-0000-4000-8000-000000000070
+            guid: de000000-0000-4000-8000-000000000071
             visual: {kind: mesh_asset, asset: submarine/hatch-fore.mesh.yaml, material: submarine/painted.rmat}
           - name: Lamp fore
-            guid: de000000-0000-4000-8000-000000000071
+            guid: de000000-0000-4000-8000-000000000072
             transform: {location: [0, 0.925, -1.55]}
             visual: {kind: mesh_asset, asset: submarine/lamp-cage.mesh.yaml, material: submarine/painted.rmat}
             children:
               - name: Glass fore
-                guid: de000000-0000-4000-8000-000000000072
+                guid: de000000-0000-4000-8000-000000000073
                 visual: {kind: mesh_asset, asset: submarine/lamp-glass.mesh.yaml, material: submarine/glow.rmat}
               - name: Light fore
-                guid: de000000-0000-4000-8000-000000000073
+                guid: de000000-0000-4000-8000-000000000074
                 transform: {location: [0, -0.26, 0]}
                 visual: {kind: light, params: {light_type: point, cast_shadows: true, intensity: 1.5, range: 6, color: [1.0, 0.84, 0.62]}}

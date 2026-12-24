@@ -20,6 +20,7 @@
 #define TAU     (2.0f * (gfloat) G_PI)
 #define DIMPLES 14.0f              /* round a tube, of the skin between frames */
 #define PETALS  5u
+#define FRAME   56u                /* corners of a frame round about */
 
 /* ==========================================================================
  * Where the points of a wall go
@@ -273,6 +274,9 @@ put_vertex (Maker        *self,
 
 				aside += off * off;
 			}
+			/* far away: nothing, and nothing to work out */
+			if (aside > 0.15f || below < -0.4f)
+				continue;
 			if (below > 0.0f)
 				wet = MAX (wet, exp2f (-aside / (0.02f + 0.03f * below)) * exp2f (-0.4f * below));
 			else
@@ -309,6 +313,14 @@ put_grid (Maker    *self,
 		}
 }
 
+/* Rings along a tube: six for each bay, so that a belly between two frames is
+ * round. */
+static guint
+tube_steps (const HullBend *bend)
+{
+	return (guint) CLAMP (bend->bays * 6.0f, 24.0f, bend->fold > 0.0f ? 48.0f : 96.0f);
+}
+
 /* Both sides of the skin of a tube or ball, and its frames. */
 static void
 make_shell (Maker *self)
@@ -317,8 +329,8 @@ make_shell (Maker *self)
 	const LrgHullWall *w = &bend->wall;
 	const gboolean     tube = w->shape == LRG_HULL_CYLINDER;
 	const gboolean     folding = bend->fold > 0.0f;
-	const guint        nu = tube ? (guint) CLAMP (bend->bays * 8.0f, 24.0f, folding ? 72.0f : 96.0f) : 32u;
-	const guint        nv = tube ? (folding ? 96u : 84u) : 48u;
+	const guint        nu = tube ? tube_steps (bend) : 28u;
+	const guint        nv = tube ? (folding ? 80u : 72u) : 48u;
 	const gfloat       r = (gfloat) w->radius;
 	const gfloat       round = MAX (floorf (TAU * r + 0.5f), 1.0f);     /* metres of texture round about, whole ones */
 	guint              side;
@@ -374,13 +386,13 @@ make_shell (Maker *self)
 		const gfloat flange = MIN (MAX (2.0f * web, 0.006f), 0.3f * high);
 		const gfloat outline[8][2] = { { -web, 0.0f }, { -web, high - flange }, { -wide, high - flange }, { -wide, high },
 		                               { wide, high }, { wide, high - flange }, { web, high - flange }, { web, 0.0f } };
-		const guint  nr = 72;
+		const guint  nr = FRAME;
 		guint        b;
 
 		for (b = 1; b < (guint) bend->bays; b++)
 		{
 			const gfloat u = (gfloat) b / bend->bays;
-			gfloat       moves[73][3];
+			gfloat       moves[FRAME + 1u][3];
 
 			for (j = 0; j <= nr; j++)
 				_lrg_hull_bend_at (bend, u, (gfloat) j / (gfloat) nr, moves[j]);
@@ -660,14 +672,14 @@ _lrg_hull_bend_make_mesh (const HullBend *self,
 	if (self->wall.shape == LRG_HULL_CYLINDER || self->wall.shape == LRG_HULL_SPHERE)
 	{
 		const gboolean tube = self->wall.shape == LRG_HULL_CYLINDER;
-		const guint    nu = tube ? (guint) CLAMP (self->bays * 8.0f, 24.0f, self->fold > 0.0f ? 72.0f : 96.0f) : 32u;
-		const guint    nv = tube ? (self->fold > 0.0f ? 96u : 84u) : 48u;
+		const guint    nu = tube ? tube_steps (self) : 28u;
+		const guint    nv = tube ? (self->fold > 0.0f ? 80u : 72u) : 48u;
 		guint          at;
 
 		close_seam (normals, 0, nu, nv);
 		close_seam (normals, (nu + 1u) * (nv + 1u), nu, nv);
-		for (at = 2u * (nu + 1u) * (nv + 1u); at < n; at += 2u * 73u)
-			close_seam (normals, at, 1, 72);
+		for (at = 2u * (nu + 1u) * (nv + 1u); at < n; at += 2u * (FRAME + 1u))
+			close_seam (normals, at, 1, FRAME);
 	}
 	for (i = 0; i < n; i++)
 	{

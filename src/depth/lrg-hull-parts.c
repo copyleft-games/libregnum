@@ -782,8 +782,7 @@ _lrg_hull_part_component_show (LrgHullPartComponent *self,
 	 * steel each 5 cm of a crack */
 	if (self->shown != G_MAXFLOAT && fabsf (looks - self->shown) < MAX (5e-4f, 0.02f * self->shown) && fabsf (cracks - self->cracks) < 0.5f)
 		return FALSE;
-	/* one that falls in cannot wait, others can */
-	if (!may && !(part->fold.x > 0.0) && !(part->driven > 0.0) && self->shown != G_MAXFLOAT)
+	if (!may && self->shown != G_MAXFLOAT)
 		return FALSE;
 	mesh = make_bent (self, &bend, part, hull->pose);
 	if (mesh == NULL)

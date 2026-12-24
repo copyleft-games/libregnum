@@ -162,7 +162,7 @@ add_fan (LrgMeshData *mesh,
 	guint   order[3 * ROUND];
 	guint   split = beat <= 0.0f ? 1u : n < 12u ? 8u : 3u;
 	guint   round = n * split;
-	guint   rings = beat > 0.0f ? 16u : 1u;
+	guint   rings = beat > 0.0f ? 12u : 1u;
 	guint   i;
 	guint   j;
 	guint   k;

@@ -29,7 +29,7 @@
 #define SLICES    6u
 #define LONGEST   (1.0 / 60.0)     /* s of a step */
 #define SHORTEST  1e-5
-#define MOST      600u             /* steps in a call */
+#define MOST      600u             /* steps in a call, for a few rooms */
 #define ROUNDS    12u
 #define CALM      2.0              /* Pa, below which flow is linear */
 
@@ -868,10 +868,14 @@ _lrg_hull_flow (LrgHull *self,
 	gdouble     left = dt;
 	gdouble     h = MIN (dt, LONGEST);
 	guint       steps;
+	guint       most;
 	guint       i;
 
 	if (n == 0 || !(dt > 0.0))
 		return;
+	/* many rooms cost the cube of their number each: a ship that is lost as a whole
+	 * takes longer steps through its worst hundredth of a second */
+	most = CLAMP (3000u / (n * n), 12u, MOST);
 	s.n = n;
 	s.x = g_new0 (gdouble, 2 * n + 2 * n + 4 * n * n + 3 * n + n);
 	s.f = s.x + 2 * n;
@@ -881,15 +885,15 @@ _lrg_hull_flow (LrgHull *self,
 	s.gas = g_new (Gas, n + 1);
 	sums = g_new0 (gdouble, 4 * MAX (self->links->len, 1u));
 
-	for (steps = 0; steps < MOST && left > 1e-12; steps++)
+	for (steps = 0; steps < most && left > 1e-12; steps++)
 	{
 		gdouble worst;
 
 		h = MIN (h, left);
 		/* so that the steps there may be are enough */
-		h = MAX (h, MIN (left / (MOST - steps), left));
+		h = MAX (h, MIN (left / (most - steps), left));
 		worst = find_flows (self, &s, h);
-		while (worst > 0.25 && h > SHORTEST && h * 0.5 * (MOST - steps) > left)
+		while (worst > 0.25 && h > SHORTEST && h * 0.5 * (most - steps) > left)
 		{
 			h *= MAX (0.2 / worst, 0.1);
 			worst = find_flows (self, &s, h);

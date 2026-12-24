@@ -354,13 +354,13 @@ crew (Boat *boat)
 		g_object_set (part_of (boat, "Trim tank", LRG_TYPE_HULL_ROOM_COMPONENT), "pump", -1.0f, NULL);
 	if (boat->lost)
 		return;
-	if (!boat->stopped && g.depth > 114.0)
+	if (!boat->stopped && g.depth > 108.0)
 	{
 		boat->stopped = TRUE;
 		g_object_set (part_of (boat, "Trim tank", LRG_TYPE_HULL_ROOM_COMPONENT), "pump", 1.0f, NULL);
 		g_print ("%6.1f s, %5.1f m: the trim pump runs the other way\n", boat->time, g.depth);
 	}
-	if (!boat->blown && aft.water > 220.0)
+	if (!boat->blown && aft.water > 40.0)
 	{
 		boat->blown = TRUE;
 		g_object_set (boat->vessel, "ballast", -1.0f, "throttle", 1.0f, NULL);
@@ -732,6 +732,7 @@ run (const gchar *film,
      gboolean     lost,
      gboolean     story,
      gint         first,
+     guint        every,
      gint         width,
      gint         height,
      guint        rate)
@@ -847,7 +848,7 @@ run (const gchar *film,
 		for (frame = 0; live && steer ? TRUE : (gdouble) frame < s->length * 60.0; frame++)
 		{
 			const gdouble          since = frame * STEP;
-			const gboolean         keep = film != NULL ? frame % (60u / rate) == 0 : pictures != NULL && frame % 60u == 40u;
+			const gboolean         keep = film != NULL ? frame % (60u / rate) == 0 : pictures != NULL && frame % (60u * every) == 30u * every;
 			g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
 			gint64                 start = g_get_monotonic_time ();
 			LrgVesselGauges        g;
@@ -887,7 +888,8 @@ run (const gchar *film,
 			spent[0] += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 			steps++;
 			/* what is drawn takes light and shadow from the pictures before it */
-			if (!draws || (!live && !keep && !(pictures != NULL && frame % 60u > 32u && frame % 60u < 40u)))
+			if (!draws || (!live && !keep && !(pictures != NULL && frame % (60u * every) >= 30u * every - MIN (6u, 30u * every)
+			                             && frame % (60u * every) < 30u * every)))
 				continue;
 			start = g_get_monotonic_time ();
 			(void) lrg_vessel_component_get_gauges (boat.vessel, &g);
@@ -964,6 +966,7 @@ main (int   argc,
 	gboolean                  story = FALSE;
 	gboolean                  license = FALSE;
 	gint                      scene = 0;
+	gint                      every = 2;
 	gint                      width = 1920;
 	gint                      height = 1080;
 	gint                      rate = 60;
@@ -972,6 +975,7 @@ main (int   argc,
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film with its sound to FILE.mp4 (needs ffmpeg)", "FILE" },
 		{ "sound", 's', 0, G_OPTION_ARG_FILENAME, &sound, "Write the sound to FILE.wav; without --film no window is needed", "FILE" },
 		{ "pictures", 'p', 0, G_OPTION_ARG_FILENAME, &pictures, "Write pictures to DIR", "DIR" },
+		{ "every", 0, 0, G_OPTION_ARG_INT, &every, "Seconds from one of them to the next (2)", "S" },
 		{ "scene", 0, 0, G_OPTION_ARG_INT, &scene, "Only this scene, from 1", "N" },
 		{ "font", 0, 0, G_OPTION_ARG_FILENAME, &font, "A .ttf file for the gauges", "FILE" },
 		{ "lost", 0, 0, G_OPTION_ARG_NONE, &lost, "Nobody stops it", NULL },
@@ -1003,9 +1007,9 @@ main (int   argc,
 		g_print ("%s", license_text);
 		return 0;
 	}
-	if ((rate != 60 && rate != 30 && rate != 20) || width < 64 || height < 64 || width > 8192 || height > 8192)
+	if ((rate != 60 && rate != 30 && rate != 20) || every < 1 || every > 1000 || width < 64 || height < 64 || width > 8192 || height > 8192)
 	{
-		g_printerr ("submarine: see --help for what --rate, --width and --height can be\n");
+		g_printerr ("submarine: see --help for what --rate, --every, --width and --height can be\n");
 		return 1;
 	}
 	if (steer && (film != NULL || pictures != NULL || sound != NULL))
@@ -1022,5 +1026,5 @@ main (int   argc,
 	if (level == NULL)
 		level = g_strdup (g_file_test ("data/depth/submarine.rlevel", G_FILE_TEST_EXISTS) ? "data/depth/submarine.rlevel"
 		                                                                                  : "examples/data/depth/submarine.rlevel");
-	return run (film, sound, pictures, font, level, steer, lost, story, scene, width, height, (guint) rate);
+	return run (film, sound, pictures, font, level, steer, lost, story, scene, (guint) every, width, height, (guint) rate);
 }

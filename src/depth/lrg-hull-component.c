@@ -129,6 +129,7 @@ struct _LrgHullComponent
 	gdouble            drawn;          /* the levels that are drawn, added up */
 	gfloat             cracked;        /* the same of cracks */
 	gboolean           had_runs;
+	gdouble            wave;           /* s since the water moved */
 	guint              turn;           /* the wall that may be drawn anew first */
 	gdouble            taken;          /* kg from the sea that is outside */
 	GArray            *clouds;         /* Cloud: hollows whose walls have not met yet */
@@ -1457,18 +1458,24 @@ show (LrgHullComponent *self)
 	gdouble  sum = 0.0;
 	gfloat   cracks = 0.0f;
 	gboolean runs = FALSE;
-	gboolean may = TRUE;
+	gboolean moves;
+	guint    may = 1;
 	guint    i;
 	guint    k;
 
-	/* one wall a step gets a new mesh, each in its turn */
+	/* One wall a step gets a new mesh, each in its turn, and two while a shell falls
+	 * in: when all of a ship is lost at once some of it is seen a hundredth of a
+	 * second late */
+	for (i = 0; i < self->hull->parts->len; i++)
+		if (((HullPart *) g_ptr_array_index (self->hull->parts, i))->folding)
+			may = 2;
 	for (i = 0; i < self->walls->len; i++)
 	{
 		const guint which = (self->turn + i) % self->walls->len;
 
-		if (_lrg_hull_part_component_show (g_ptr_array_index (self->walls, which), self->hull, self->strain_scale, may) && may)
+		if (_lrg_hull_part_component_show (g_ptr_array_index (self->walls, which), self->hull, self->strain_scale, may > 0) && may > 0)
 		{
-			may = FALSE;
+			may--;
 			self->turn = which + 1u;
 		}
 	}
@@ -1506,13 +1513,17 @@ show (LrgHullComponent *self)
 				runs = runs || _lrg_hull_crack_leaks (part, &part->cracks[k]);
 			}
 	}
-	/* water that is beaten moves all the time */
-	if (fabs (sum - self->drawn) > 5e-4 || (sum != 0.0 && runs))
+	/* water that is beaten moves all the time, thirty times a second */
+	self->wave += self->step;
+	moves = self->wave > 1.0 / 31.0;
+	if (moves)
+		self->wave = 0.0;
+	if (fabs (sum - self->drawn) > 5e-4 || (sum != 0.0 && runs && moves))
 	{
 		show_mesh (self, LOOK_WATER, _lrg_hull_make_water (self->hull, self->spray, self->time), 0.0f);
 		self->drawn = sum;
 	}
-	if (runs || self->had_runs)
+	if ((runs && moves) || (!runs && self->had_runs))
 		show_mesh (self, LOOK_RUNS, _lrg_hull_make_runs (self->hull, self->time), 0.0f);
 	self->had_runs = runs;
 	if (fabsf (cracks - self->cracked) > 0.01f)
