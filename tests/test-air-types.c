@@ -29,27 +29,27 @@ typedef struct
 	gsize        size;
 } Value;
 
-#define VALUE(Type, prefix) { #Type, prefix##_get_type, (CopyFunc) prefix##_copy, (FreeFunc) prefix##_free, sizeof (Type) }
+#define VALUE(Type, type, copy, free) { #Type, type, (CopyFunc) copy, (FreeFunc) free, sizeof (Type) }
 
 static const Value values[] = {
-	VALUE (LrgAirCell, lrg_air_cell),
-	VALUE (LrgAirRoom, lrg_air_room),
-	VALUE (LrgAirOpening, lrg_air_opening),
-	VALUE (LrgAirWall, lrg_air_wall),
-	VALUE (LrgAirHit, lrg_air_hit),
-	VALUE (LrgAirSample, lrg_air_sample),
-	VALUE (LrgAirPath, lrg_air_path),
-	VALUE (LrgAirEcho, lrg_air_echo),
-	VALUE (LrgBlastWave, lrg_blast_wave),
-	VALUE (LrgImpact, lrg_impact),
-	VALUE (LrgShotCrack, lrg_shot_crack),
-	VALUE (LrgLiquid, lrg_liquid),
-	VALUE (LrgLiquidHearing, lrg_liquid_hearing),
-	VALUE (LrgLiquidSample, lrg_liquid_sample),
-	VALUE (LrgLiquidFall, lrg_liquid_fall),
-	VALUE (LrgLiquidSubmerged, lrg_liquid_submerged),
-	VALUE (LrgBuoyancyState, lrg_buoyancy_state),
-	VALUE (LrgLiquidSplash, lrg_liquid_splash)
+	VALUE (LrgAirCell, lrg_air_cell_get_type, lrg_air_cell_copy, lrg_air_cell_free),
+	VALUE (LrgAirRoom, lrg_air_room_get_type, lrg_air_room_copy, lrg_air_room_free),
+	VALUE (LrgAirOpening, lrg_air_opening_get_type, lrg_air_opening_copy, lrg_air_opening_free),
+	VALUE (LrgAirWall, lrg_air_wall_get_type, lrg_air_wall_copy, lrg_air_wall_free),
+	VALUE (LrgAirHit, lrg_air_hit_get_type, lrg_air_hit_copy, lrg_air_hit_free),
+	VALUE (LrgAirSample, lrg_air_sample_get_type, lrg_air_sample_copy, lrg_air_sample_free),
+	VALUE (LrgAirPath, lrg_air_path_get_type, lrg_air_path_copy, lrg_air_path_free),
+	VALUE (LrgAirEcho, lrg_air_echo_get_type, lrg_air_echo_copy, lrg_air_echo_free),
+	VALUE (LrgBlastWave, lrg_blast_wave_get_type, lrg_blast_wave_copy, lrg_blast_wave_free),
+	VALUE (LrgImpact, lrg_impact_get_type, lrg_impact_copy, lrg_impact_free),
+	VALUE (LrgShotCrack, lrg_shot_crack_get_type, lrg_shot_crack_copy, lrg_shot_crack_free),
+	VALUE (LrgLiquid, lrg_liquid_get_type, lrg_liquid_copy, lrg_liquid_free),
+	VALUE (LrgLiquidHearing, lrg_liquid_hearing_get_type, lrg_liquid_hearing_copy, lrg_liquid_hearing_free),
+	VALUE (LrgLiquidSample, lrg_liquid_sample_get_type, lrg_liquid_sample_copy, lrg_liquid_sample_free),
+	VALUE (LrgLiquidFall, lrg_liquid_fall_get_type, lrg_liquid_fall_copy, lrg_liquid_fall_free),
+	VALUE (LrgLiquidSubmerged, lrg_liquid_submerged_get_type, lrg_liquid_submerged_copy, lrg_liquid_submerged_free),
+	VALUE (LrgBuoyancyState, lrg_buoyancy_state_get_type, lrg_buoyancy_state_copy, lrg_buoyancy_state_free),
+	VALUE (LrgLiquidSplash, lrg_liquid_splash_get_type, lrg_liquid_splash_copy, lrg_liquid_splash_free)
 };
 
 static void
@@ -315,7 +315,8 @@ test_nonsense (gconstpointer data)
 	const gchar            *part = data;
 	g_autoptr(LrgWorld3D)   world = make_house ();
 	LrgEntity3D            *entity = lrg_world3d_find_by_name (world, "Part");
-	LrgComponent           *component = g_object_new (type_of (part), NULL);
+	g_autoptr(LrgComponent) made = g_object_new (type_of (part), NULL);
+	LrgComponent           *component = made;
 	g_autofree GParamSpec **specs = NULL;
 	guint                   n = 0;
 	guint                   tried = 0;
