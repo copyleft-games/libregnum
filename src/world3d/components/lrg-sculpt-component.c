@@ -497,7 +497,7 @@ lrg_sculpt_component_begin_stroke (LrgSculptComponent *self,
 	g_return_val_if_fail (origin != NULL && direction != NULL, FALSE);
 	g_return_val_if_fail (!self->stroking, FALSE);
 
-	if (!get_local_ray (self, origin, direction, from, way) ||
+	if (!get_local_ray (self, origin, direction, from, way) || self->sculpt->in_stroke ||
 	    !lrg_mesh_sculpt_ray_cast (self->sculpt, from, way, &point))
 		return FALSE;
 	self->plane[3] = 0.0f;
@@ -526,7 +526,7 @@ lrg_sculpt_component_continue_stroke (LrgSculptComponent *self,
 	g_return_val_if_fail (LRG_IS_SCULPT_COMPONENT (self), FALSE);
 	g_return_val_if_fail (origin != NULL && direction != NULL, FALSE);
 
-	if (!self->stroking || !get_local_ray (self, origin, direction, from, way))
+	if (!self->stroking || !self->sculpt->in_stroke || !get_local_ray (self, origin, direction, from, way))
 		return FALSE;
 	switch (self->settings->brush)
 	{
@@ -583,10 +583,25 @@ lrg_sculpt_component_end_stroke (LrgSculptComponent *self)
 	self->stroking = FALSE;
 	lrg_mesh_sculpt_end_stroke (self->sculpt);
 	announce (self);
+	/* somebody else who has the sculpt may have ended it */
+	if (!self->sculpt->in_stroke)
+		return;
 }
 
 gboolean
 lrg_sculpt_component_dent (LrgSculptComponent *self,
+void
+lrg_sculpt_component_cancel_stroke (LrgSculptComponent *self)
+{
+	g_return_if_fail (LRG_IS_SCULPT_COMPONENT (self));
+
+	if (!self->stroking)
+		return;
+	self->stroking = FALSE;
+	if (self->sculpt->in_stroke)
+		lrg_mesh_sculpt_cancel_stroke (self->sculpt);
+}
+
                            const gfloat       *point,
                            const gfloat       *direction,
                            gfloat              radius,

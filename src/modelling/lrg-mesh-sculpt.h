@@ -349,6 +349,18 @@ LRG_AVAILABLE_IN_ALL
 void lrg_mesh_sculpt_end_stroke (LrgMeshSculpt *self);
 
 /**
+ * lrg_mesh_sculpt_cancel_stroke:
+ * @self: an #LrgMeshSculpt with a stroke begun
+ *
+ * Ends a stroke and takes it back.  It leaves no step behind, and what could
+ * be done again with lrg_mesh_sculpt_redo() before it still can.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_mesh_sculpt_cancel_stroke (LrgMeshSculpt *self);
+
+/**
  * lrg_mesh_sculpt_apply:
  * @self: an #LrgMeshSculpt
  * @center: (array fixed-size=3): the middle of the brush

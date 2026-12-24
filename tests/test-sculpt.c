@@ -1668,6 +1668,51 @@ test_leaves_in_stroke (void)
 	assert_same (lrg_mesh_sculpt_get_mesh (sculpt), lrg_mesh_sculpt_get_mesh (fresh));
 }
 
+/* A cancelled stroke leaves the shape, the steps before it and those that can
+ * be done again as they were. */
+static void
+test_cancel (void)
+{
+	g_autoptr(LrgMeshData)   ball = new_ball (32, FALSE);
+	g_autoptr(LrgMeshSculpt) sculpt = lrg_mesh_sculpt_new (ball, NULL);
+	g_autofree gfloat       *flat = NULL;
+	g_autofree gfloat       *up = NULL;
+	const gfloat             top[3] = { 0, 1, 0 };
+	const gfloat             side[3] = { 1, 0, 0 };
+	const gfloat            *p;
+	guint64                  revision;
+	gsize                    n = 0;
+	gsize                    m = 0;
+	guint                    i;
+
+	lrg_mesh_sculpt_set_radius (sculpt, 0.4f);
+	p = lrg_mesh_data_get_positions (lrg_mesh_sculpt_get_mesh (sculpt), &n);
+	flat = g_memdup2 (p, n * sizeof (gfloat));
+	lrg_mesh_sculpt_apply (sculpt, top, NULL);
+	p = lrg_mesh_data_get_positions (lrg_mesh_sculpt_get_mesh (sculpt), &n);
+	up = g_memdup2 (p, n * sizeof (gfloat));
+	g_assert_true (lrg_mesh_sculpt_undo (sculpt));
+
+	for (i = 0; i < 2; i++)
+	{
+		revision = lrg_mesh_sculpt_get_revision (sculpt);
+		lrg_mesh_sculpt_begin_stroke (sculpt);
+		/* the second one touches nothing */
+		if (i == 0)
+			g_assert_cmpuint (lrg_mesh_sculpt_apply (sculpt, side, NULL), >, 0);
+		lrg_mesh_sculpt_cancel_stroke (sculpt);
+		if (i == 0)
+			g_assert_cmpuint (lrg_mesh_sculpt_get_revision (sculpt), >, revision);
+		p = lrg_mesh_data_get_positions (lrg_mesh_sculpt_get_mesh (sculpt), &m);
+		g_assert_cmpmem (p, m * sizeof (gfloat), flat, n * sizeof (gfloat));
+	}
+	g_assert_null (lrg_mesh_sculpt_get_last_stroke (sculpt));
+	g_assert_false (lrg_mesh_sculpt_undo (sculpt));
+	g_assert_true (lrg_mesh_sculpt_redo (sculpt));
+	p = lrg_mesh_data_get_positions (lrg_mesh_sculpt_get_mesh (sculpt), &m);
+	g_assert_cmpmem (p, m * sizeof (gfloat), up, n * sizeof (gfloat));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1684,6 +1729,7 @@ main (int   argc,
 	g_test_add_func ("/sculpt/detail/border", test_detail_border);
 	g_test_add_func ("/sculpt/detail/hook", test_detail_hook);
 	g_test_add_func ("/sculpt/undo-limit", test_undo_limit);
+	g_test_add_func ("/sculpt/cancel", test_cancel);
 	g_test_add_func ("/sculpt/masks-and-sets", test_masks_and_sets);
 	g_test_add_func ("/sculpt/save", test_save);
 	g_test_add_func ("/sculpt/settings", test_settings);

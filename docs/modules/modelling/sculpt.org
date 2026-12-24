@@ -124,6 +124,7 @@ The older functions change the same object: =lrg_mesh_sculpt_set_brush()=, =lrg_
 | =lrg_mesh_sculpt_get_mesh()= | the present shape, with normals |
 | =lrg_mesh_sculpt_ray_cast()= | the point under a cursor |
 | =lrg_mesh_sculpt_begin_stroke()=, =lrg_mesh_sculpt_end_stroke()= | one undo step |
+| =lrg_mesh_sculpt_cancel_stroke()= | takes the stroke back instead: no step, and redo stays as it was |
 | =lrg_mesh_sculpt_stroke_to()= | moves the hand, with a pressure; places dabs by =spacing= |
 | =lrg_mesh_sculpt_apply()= | one dab, wherever and whenever |
 | =lrg_mesh_sculpt_stroke()= | dabs along a line |
