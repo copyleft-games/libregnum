@@ -221,7 +221,17 @@ test_rig (void)
 		{ "bones: [{name: a, at: [0, 0, 0]}, {name: a, at: [0, 0, 0]}]\n", "already" },
 		{ "bones: [{name: a, at: [0, 0, 0], colour: red}]\n", "unknown key" },
 		{ "bones: [{name: a, at: [0, 0, 0], areas: [{at: [0, 0, 0]}]}]\n", "radii" },
-		{ "bones: [{name: a, at: [0, 0, 0]}]\nlimbs: [{name: l, bones: [a, a]}]\n", "/limbs[0]/bones" }
+		{ "bones: [{name: a, at: [0, 0, 0]}]\nlimbs: [{name: l, bones: [a, a]}]\n", "/limbs[0]/bones" },
+		{ "bones: [{name: a, at: [0, 2, 0]}, {name: b, parent: a, at: [0, 1, 0]}, {name: c, at: [0, 0, 0]}]\n"
+		  "limbs: [{name: l, bones: [a, b, c]}]\n", "\"c\" does not hang on \"b\"" },
+		{ "bones: [{name: a, at: [0, 2, 0]}, {name: b, parent: a, at: [0, 1, 0]}, {name: c, parent: b, at: [0, 0, 0]}]\n"
+		  "limbs: [{name: l, bones: [b, a, c]}]\n", "\"a\" does not hang on \"b\"" },
+		/* the right side has a hand of its own that hangs on nothing */
+		{ "mirror: true\nbones: [{name: c.R, at: [0, 0, 1]}, {name: a.L, at: [0, 2, 0]}, {name: b.L, parent: a.L, at: [0, 1, 0]},\n"
+		  " {name: c.L, parent: b.L, at: [0, 0, 0]}]\nlimbs: [{name: l.L, bones: [a.L, b.L, c.L]}]\n",
+		  "\"c.R\" does not hang on \"b.R\"" },
+		{ "bones: [{name: a, at: [0, 2, 0]}, {name: b, parent: a, at: [0, 1, 0]}, {name: c, parent: b, at: [0, 0, 0]}]\n"
+		  "limbs: [{name: l, bones: [a, b, c], heel: [0, 0, 0]}]\n", "both a heel and a ball" }
 	};
 
 	g_assert_cmpstr (lrg_rig_get_name (rig), ==, "doll");
@@ -383,7 +393,10 @@ test_motion (void)
 		{ "clips: [{name: a, limbs: {hand.L: {turn: [0, 0, 0]}}}]\n", "either" },
 		{ "clips: [{name: a, bones: {hips: {turn: [[0, 0, 0, 0], [0, 1, 1, 1]]}}}]\n", "order" },
 		{ "clips: [{name: a, bones: {hips: {turn: [[0, 0, 0, 0, quickly]]}}}]\n", "quickly" },
-		{ "clips: [{length: 1}]\n", "name" }
+		{ "clips: [{length: 1}]\n", "name" },
+		/* a few words that would fill the memory, in one clip or in several */
+		{ "rate: 240\nclips: [{name: a, length: 3600}]\n", "864001 samples" },
+		{ "rate: 240\nclips: [{name: a, length: 400}, {name: b, length: 400}]\n", "/clips[1]" }
 	};
 
 	g_assert_no_error (error);
@@ -427,6 +440,118 @@ test_motion (void)
 		g_assert_null (lrg_motion_read_clips (wrong[i].text, -1, rig, &bad));
 		g_assert_error (bad, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
 		g_assert_nonnull (strstr (bad->message, wrong[i].message));
+	}
+}
+
+/* What the right side does when the file only has the left. */
+static void
+test_mirrored_motion (void)
+{
+	static const gchar text[] =
+		"clips:\n"
+		"- name: carried\n"
+		"  mirror: 0\n"
+		"  bones: {upper_leg.L: {turn: [0, 0, 40]}, upper_leg.R: {turn: [0, 0, 0]}}\n"
+		"  limbs: {hand.L: {with: upper_leg.L, at: [0.2, 1.0, -0.2]}}\n"
+		"- name: held\n"
+		"  loop: true\n"
+		"  mirror: 0.5\n"
+		"  bones: {upper_leg.L: {turn: [[0, 0, 0, 0, hold], [0.5, 0, 0, 40], [1, 0, 0, 0]]}}\n"
+		"- name: once\n"
+		"  mirror: 0\n"
+		"  bones: {upper_leg.L: {turn: [[0, 0, 0, 0], [1, 0, 0, 40]]}}\n";
+	g_autoptr(LrgRig)      rig = new_rig ();
+	g_autoptr(LrgSkeleton) skeleton = lrg_rig_create_skeleton (rig);
+	g_autoptr(GError)      error = NULL;
+	g_autoptr(GPtrArray)   clips = lrg_motion_read_clips (text, -1, rig, &error);
+	LrgBonePose            a, b;
+	guint                  i;
+
+	g_assert_no_error (error);
+	/* the left hand goes with the left leg, the right one with the right leg, which stands */
+	bone_at (find_clip (clips, "carried"), skeleton, 0.5f, "hand.R", &b);
+	g_assert_cmpfloat_with_epsilon (b.position_x, 0.2f, 0.002f);
+	g_assert_cmpfloat_with_epsilon (b.position_y, 1.0f, 0.002f);
+	g_assert_cmpfloat_with_epsilon (b.position_z, 0.2f, 0.002f);
+	/* what is held at the seam is held on the other side */
+	for (i = 0; i < 20; i++)
+	{
+		const gfloat t = ((gfloat) i + 0.5f) / 20.0f;
+
+		bone_at (find_clip (clips, "held"), skeleton, t, "upper_leg.L", &a);
+		bone_at (find_clip (clips, "held"), skeleton, fmodf (t + 0.5f, 1.0f), "upper_leg.R", &b);
+		g_assert_cmpfloat_with_epsilon (a.rotation_z, b.rotation_z, 0.01f);
+	}
+	/* a clip that does not go round ends on both sides */
+	for (i = 0; i <= 4; i++)
+	{
+		bone_at (find_clip (clips, "once"), skeleton, 0.25f * (gfloat) i, "upper_leg.L", &a);
+		bone_at (find_clip (clips, "once"), skeleton, 0.25f * (gfloat) i, "upper_leg.R", &b);
+		g_assert_cmpfloat_with_epsilon (a.rotation_z, b.rotation_z, 1e-4f);
+	}
+}
+
+/* The person the photoreal example ships: many more bones than the doll, so
+ * that arrays grow at every point while it is read. */
+static void
+test_shipped (void)
+{
+	static const gchar *const folders[] = { "", "../", "../../", "../../../" };
+	g_autofree gchar      *rig_path = NULL;
+	g_autofree gchar      *motion_path = NULL;
+	g_autoptr(LrgRig)      rig = NULL;
+	g_autoptr(LrgSkeleton) skeleton = NULL;
+	g_autoptr(GPtrArray)   clips = NULL;
+	g_autoptr(GError)      error = NULL;
+	guint                  i, k, n;
+
+	for (i = 0; i < G_N_ELEMENTS (folders) && rig_path == NULL; i++)
+	{
+		g_autofree gchar *path = g_strconcat (folders[i], "examples/data/photoreal-game/people/person.rig.yaml", NULL);
+
+		if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
+		{
+			rig_path = (gchar *) g_steal_pointer (&path);
+			motion_path = g_strconcat (folders[i], "examples/data/photoreal-game/people/person.motion.yaml", NULL);
+		}
+	}
+	g_assert_nonnull (rig_path);
+	rig = lrg_rig_new_from_file (rig_path, &error);
+	g_assert_no_error (error);
+	n = lrg_rig_get_n_bones (rig);
+	g_assert_cmpuint (n, >, 64);
+	skeleton = lrg_rig_create_skeleton (rig);
+	/* every left bone has its right one, as long and on the other side */
+	for (i = 0; i < n; i++)
+	{
+		const gchar      *name = lrg_rig_get_bone_name (rig, i);
+		g_autofree gchar *other = NULL;
+		LrgBone          *a, *b;
+
+		if (!g_str_has_suffix (name, ".L"))
+			continue;
+		other = g_strdup_printf ("%.*s.R", (gint) strlen (name) - 2, name);
+		a = lrg_skeleton_get_bone_by_name (skeleton, name);
+		b = lrg_skeleton_get_bone_by_name (skeleton, other);
+		g_assert_nonnull (b);
+		g_assert_cmpfloat_with_epsilon (lrg_bone_get_length (a), lrg_bone_get_length (b), 1e-5f);
+		g_assert_cmpfloat_with_epsilon (lrg_bone_get_world_pose (a)->position_z, -lrg_bone_get_world_pose (b)->position_z, 1e-5f);
+	}
+	clips = lrg_motion_load_clips (motion_path, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (clips->len, >, 5);
+	for (i = 0; i < clips->len; i++)
+	{
+		LrgAnimationClip *clip = (LrgAnimationClip *) g_ptr_array_index (clips, i);
+
+		for (k = 0; k <= 4; k++)
+		{
+			LrgBonePose pose;
+
+			bone_at (clip, skeleton, lrg_animation_clip_get_duration (clip) * (gfloat) k / 4.0f, "hand.R", &pose);
+			g_assert_true (isfinite (pose.position_x + pose.position_y + pose.position_z));
+			g_assert_cmpfloat (fabsf (pose.position_x) + fabsf (pose.position_z), <, 3.0f);
+		}
 	}
 }
 
@@ -1221,6 +1346,8 @@ main (int   argc,
 	g_test_add_func ("/person/rig", test_rig);
 	g_test_add_func ("/person/bind", test_bind);
 	g_test_add_func ("/person/motion", test_motion);
+	g_test_add_func ("/person/mirrored-motion", test_mirrored_motion);
+	g_test_add_func ("/person/shipped", test_shipped);
 	g_test_add_func ("/person/document", test_person);
 	g_test_add_func ("/person/walk", test_walk);
 	g_test_add_func ("/person/seat", test_seat);
