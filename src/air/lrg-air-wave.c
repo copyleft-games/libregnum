@@ -21,8 +21,13 @@
  * has one state for a cell whatever the materials in it, because wc is the
  * same for all; with a >= 0 and a + b >= 0 it can only take energy.
  *
- * The layer is the perfectly matched layer of Grote and Sim ("Efficient PML
- * for the wave equation", 2010) for the second-order equation.
+ * The layer at open sides is a stretch of air with friction and leakage: each
+ * of its cells is longer than it looks, and takes from the pressure and from
+ * the flow.  All of its numbers are positive, so it can only take energy,
+ * whatever it is joined to.  A perfectly matched layer sends back far less in
+ * the open, but it works against waves that die out with distance instead of
+ * travelling, as in a corridor below its first cross mode: with walls around
+ * it, such a field grows without end.
  */
 
 #include "config.h"
@@ -36,11 +41,32 @@
 #define COURANT      0.57
 #define WALL_CORNER  125.0           /* Hz, wc of every wall */
 #define LAYER        7               /* cells of the absorbing layer */
-#define LAYER_LEFT   1e-4            /* what it sends back at right angles */
 #define EDGE         8               /* cells along a brick */
 #define G_UNIT       16384.0f        /* of an open face */
 #define RECORD_STEPS 1024            /* steps of recordings on the graphics card */
+#define N_BINDINGS   13u             /* storage buffers bound at once */
 #define MAX_INJECT   512             /* cells that sounds enter at */
+
+/* The layer, from the inside out: how much longer than a cell each is, how
+ * much longer the way through the face before it, and what the middle and that
+ * face take in a step.  Found by a search for the least largest reflection of
+ * waves of 5.5 to 100 cells at angles up to 60 degrees, with the scheme's own
+ * dispersion: a tenth of the pressure (-20 dB); a fifth at 70 degrees, 0.45 at
+ * 78. */
+static const gdouble layer_long[LAYER] = { 2.8126, 2.7007, 3.9835, 4.4330, 5.2430, 4.6044, 21.0855 };
+static const gdouble layer_way[LAYER] = { 1.0231, 1.0706, 1.0066, 1.0175, 1.0023, 1.0043, 1.4992 };
+static const gdouble layer_leak[LAYER] = { 0.0019, 0.0058, 0.0041, 0.0044, 0.0009, 0.0542, 0.0195 };
+static const gdouble layer_friction[LAYER] = { 0.3492, 0.0060, 0.1148, 0.0287, 0.0510, 0.0081, 0.2198 };
+
+/* Values of a cell along an axis. */
+enum
+{
+	DAMP_MIDDLE,         /* what the pressure loses in a step */
+	DAMP_FACE,           /* what the flow through the far face loses */
+	DAMP_BACK,           /* how much less the near face counts, for its length */
+	DAMP_AHEAD,          /* and the far one */
+	DAMP
+};
 
 #define FLAG_OPEN    1u
 #define FLAG_WALL    2u
@@ -104,7 +130,7 @@ struct _LrgAirWave
 	Coef            *coef;
 	gfloat          *k;
 	gfloat          *wall;          /* 2 a cell */
-	gfloat          *damp[3];       /* 2 a cell of each axis: middle, far face */
+	gfloat          *damp[3];       /* DAMP a cell of each axis */
 	gfloat          *damp_all;
 
 	/* bricks in the order sound gets to them */
@@ -123,14 +149,15 @@ struct _LrgAirWave
 	LrgWorkerTeam   *team;
 	gfloat          *p[2];
 	gfloat          *q;             /* state of the walls */
-	gfloat          *phi[2];        /* 4 a cell, only in layers: the flow through
-	                                 * its far faces, and the pressure so far */
+	gfloat          *phi[2];        /* 3 a cell, only in layers: what friction does
+	                                 * to the flow through its far faces */
 
 	/* the graphics card */
 	LrgGpuCompute   *compute;
 	LrgGpuProgram   *programs[N_BRICK_KINDS];
 	LrgGpuProgram   *inject_program;
 	LrgGpuProgram   *point_program;
+	LrgGpuProgram   *clean_program;
 	LrgGpuBuffer    *g_p[2];
 	LrgGpuBuffer    *g_coef;
 	LrgGpuBuffer    *g_k;
@@ -218,7 +245,9 @@ lrg_air_wall_admittance (gfloat absorption)
 }
 
 /* The a and b of a material that come nearest to its admittance at 63, 125
- * and 250 Hz. */
+ * and 250 Hz.  Errors count in proportion: soft things let in ten times as
+ * much at 250 Hz as an octave below, and a fit of the plain numbers would only
+ * see that. */
 static void
 fit_wall (LrgAirMaterial *material,
           gdouble        *a,
@@ -226,6 +255,8 @@ fit_wall (LrgAirMaterial *material,
 {
 	gdouble x[3];
 	gdouble y[3];
+	gdouble w[3];
+	gdouble s = 0.0;
 	gdouble sx = 0.0;
 	gdouble sy = 0.0;
 	gdouble sxx = 0.0;
@@ -238,13 +269,15 @@ fit_wall (LrgAirMaterial *material,
 
 		x[i] = 1.0 / (1.0 + f * f);
 		y[i] = lrg_air_wall_admittance (lrg_air_material_get_absorption (material, i));
-		sx += x[i];
-		sy += y[i];
-		sxx += x[i] * x[i];
-		sxy += x[i] * y[i];
+		w[i] = 1.0 / MAX (y[i] * y[i], 1e-8);
+		s += w[i];
+		sx += w[i] * x[i];
+		sy += w[i] * y[i];
+		sxx += w[i] * x[i] * x[i];
+		sxy += w[i] * x[i] * y[i];
 	}
-	*b = (3.0 * sxy - sx * sy) / (3.0 * sxx - sx * sx);
-	*a = (sy - *b * sx) / 3.0;
+	*b = (s * sxy - sx * sy) / (s * sxx - sx * sx);
+	*a = (sy - *b * sx) / s;
 	if (*a < 0.0)
 	{
 		*a = 0.0;
@@ -258,8 +291,8 @@ fit_wall (LrgAirMaterial *material,
 
 		for (i = 0; i < 3; i++)
 		{
-			num += y[i] * (1.0 - x[i]);
-			den += (1.0 - x[i]) * (1.0 - x[i]);
+			num += w[i] * y[i] * (1.0 - x[i]);
+			den += w[i] * (1.0 - x[i]) * (1.0 - x[i]);
 		}
 		*a = num / den;
 		*b = -*a;
@@ -372,7 +405,8 @@ coef_range (guint    first,
 					coef->g[k] = (guint16) CLAMP (open * G_UNIT + 0.5f, 0.0f, 65535.0f);
 				}
 				for (k = 0; k < 3; k++)
-					if (self->damp[k][c[k] * 2] > 0.0f || self->damp[k][c[k] * 2 + 1] > 0.0f)
+					if (self->damp[k][c[k] * DAMP + DAMP_FACE] > 0.0f || self->damp[k][c[k] * DAMP + DAMP_BACK] < 1.0f
+					    || self->damp[k][c[k] * DAMP + DAMP_AHEAD] < 1.0f)
 						coef->flags |= FLAG_LAYER;
 				if (cell.wall_area <= 0.0f)
 					continue;
@@ -456,34 +490,53 @@ make_coefficients (LrgAirWave *self,
 	self->order_stale = TRUE;
 }
 
-/* The damping of each axis, times the step. */
+/* The layer number of cell @i along axis @k, from 0 inside; -1 for none. */
+static gint
+layer_of (LrgAirWave *self,
+          guint       k,
+          gint        i)
+{
+	gint depth = -1;
+
+	if (self->below[k] && i < self->layer_lo[k])
+		depth = self->layer_lo[k] - 1 - i;
+	else if (self->above[k] && i >= self->layer_hi[k])
+		depth = i - self->layer_hi[k];
+	return depth < LAYER ? depth : -1;
+}
+
 static void
 make_layers (LrgAirWave *self)
 {
-	/* c / d ln (1 / R), with a profile that begins smoothly */
-	const gdouble most = COURANT / LAYER * log (1.0 / LAYER_LEFT);
-	gsize         size = (gsize) (self->n[0] + self->n[1] + self->n[2]) * 2u;
-	guint         k;
-	gint          i;
+	guint k;
+	gint  i;
 
-	self->damp_all = g_new0 (gfloat, size);
+	self->damp_all = g_new0 (gfloat, (gsize) (self->n[0] + self->n[1] + self->n[2]) * DAMP);
 	self->damp[0] = self->damp_all;
-	self->damp[1] = self->damp[0] + self->n[0] * 2;
-	self->damp[2] = self->damp[1] + self->n[1] * 2;
+	self->damp[1] = self->damp[0] + self->n[0] * DAMP;
+	self->damp[2] = self->damp[1] + self->n[1] * DAMP;
 	for (k = 0; k < 3; k++)
-		for (i = 0; i < self->n[k] * 2; i++)
+	{
+		for (i = 0; i < self->n[k]; i++)
 		{
-			/* in cells: the middle of cell i / 2, or its far face */
-			gdouble x = 0.5 * i + 0.5;
-			gdouble depth = MAX (self->below[k] ? self->layer_lo[k] - x : 0.0,
-			                     self->above[k] ? x - self->layer_hi[k] : 0.0) / LAYER;
+			gint here = layer_of (self, k, i);
+			gint next = i + 1 < self->n[k] ? layer_of (self, k, i + 1) : -1;
+			gint face = MAX (here, next);    /* the one between belongs to the outer cell */
 
-			if (depth > 1e-9)
-			{
-				depth = MIN (depth, 1.0);
-				self->damp[k][i] = (gfloat) (most * (depth - sin (2.0 * G_PI * depth) / (2.0 * G_PI)));
-			}
+			self->damp[k][i * DAMP + DAMP_MIDDLE] = here >= 0 ? (gfloat) layer_leak[here] : 0.0f;
+			self->damp[k][i * DAMP + DAMP_FACE] = face >= 0 ? (gfloat) layer_friction[face] : 0.0f;
+			self->damp[k][i * DAMP + DAMP_AHEAD] = (gfloat) (1.0 / ((here >= 0 ? layer_long[here] : 1.0)
+			                                                        * (face >= 0 ? layer_way[face] : 1.0)));
 		}
+		for (i = 0; i < self->n[k]; i++)
+		{
+			gint here = layer_of (self, k, i);
+			gint face = MAX (here, i > 0 ? layer_of (self, k, i - 1) : -1);
+
+			self->damp[k][i * DAMP + DAMP_BACK] = (gfloat) (1.0 / ((here >= 0 ? layer_long[here] : 1.0)
+			                                                       * (face >= 0 ? layer_way[face] : 1.0)));
+		}
+	}
 }
 
 /* ==========================================================================
@@ -786,8 +839,8 @@ free_bricks (const guint  *corners,
 	}
 }
 
-/* The mean flow through the far face of @cell along @axis over the half steps
- * around now; @out gets the new one. */
+/* What drives air through the far face of @cell along @axis now: the pressure
+ * and the friction, the mean of the half steps around; @out gets the new one. */
 static inline gfloat
 layer_flow (const StepJob *job,
             gint           cell,
@@ -796,20 +849,14 @@ layer_flow (const StepJob *job,
             gint           stride,
             gfloat        *out)
 {
-	const LrgAirWave *self = job->self;
-	const guint       u = (axis + 1u) % 3u;
-	const guint       v = (axis + 2u) % 3u;
-	const gfloat      z = self->damp[axis][c[axis] * 2 + 1];
-	const gfloat      zu = self->damp[u][c[u] * 2];
-	const gfloat      zv = self->damp[v][c[v] * 2];
-	const gfloat      was = job->flow[cell * 4 + (gint) axis];
-	gfloat            is;
+	const gfloat z = job->self->damp[axis][c[axis] * DAMP + DAMP_FACE];
+	const gfloat push = job->now[cell + stride] - job->now[cell];
+	const gfloat was = job->flow[cell * 3 + (gint) axis];
+	const gfloat is = ((1.0f - 0.5f * z) * was - z * push) / (1.0f + 0.5f * z);
 
-	is = ((1.0f - 0.5f * z) * was + (zu + zv - z) * (job->now[cell + stride] - job->now[cell])
-	      + zu * zv * (job->flow[(cell + stride) * 4 + 3] - job->flow[cell * 4 + 3])) / (1.0f + 0.5f * z);
 	if (out != NULL)
 		*out = is;
-	return 0.5f * (was + is);
+	return push + 0.5f * (was + is);
 }
 
 static void
@@ -826,7 +873,6 @@ step_cell (const StepJob *job,
 	gfloat        sum = 0.0f;
 	gfloat        right = 2.0f * p;
 	gfloat        loss = 0.0f;
-	gfloat        own = 1.0f;
 	gfloat        next;
 	guint         k;
 
@@ -835,44 +881,33 @@ step_cell (const StepJob *job,
 		job->next[cell] = 0.0f;
 		return;
 	}
-	for (k = 0; k < 3; k++)
-		sum += (gfloat) self->coef[cell].g[k] / G_UNIT * (job->now[cell + stride[k]] - p)
-		       + (gfloat) self->coef[cell - stride[k]].g[k] / G_UNIT * (job->now[cell - stride[k]] - p);
 	if (flags & FLAG_LAYER)
-	{
-		const gfloat zx = self->damp[0][c[0] * 2];
-		const gfloat zy = self->damp[1][c[1] * 2];
-		const gfloat zz = self->damp[2][c[2] * 2];
-		/* the mean over three steps: with the present alone the corners would
-		 * be beyond the limit of the step */
-		const gfloat stiff = 0.25f * (zx * zy + zy * zz + zz * zx);
-
-		loss += zx + zy + zz;
-		own += stiff;
-		right -= 2.0f * stiff * p + zx * zy * zz * job->flow[cell * 4 + 3];
 		for (k = 0; k < 3; k++)
 		{
-			gint   d[3] = { c[0], c[1], c[2] };
-			gfloat out = layer_flow (job, cell, c, k, stride[k], &job->new_flow[cell * 4 + (gint) k]);
-			gfloat in;
+			const gfloat *damp = &self->damp[k][c[k] * DAMP];
+			gint          d[3] = { c[0], c[1], c[2] };
+			gfloat        ahead = layer_flow (job, cell, c, k, stride[k], &job->new_flow[cell * 3 + (gint) k]);
+			gfloat        back;
 
 			d[k]--;
-			in = layer_flow (job, cell - stride[k], d, k, stride[k], NULL);
-			sum += (gfloat) self->coef[cell].g[k] / G_UNIT * out - (gfloat) self->coef[cell - stride[k]].g[k] / G_UNIT * in;
+			back = layer_flow (job, cell - stride[k], d, k, stride[k], NULL);
+			sum += (gfloat) self->coef[cell].g[k] / G_UNIT * damp[DAMP_AHEAD] * ahead
+			       - (gfloat) self->coef[cell - stride[k]].g[k] / G_UNIT * damp[DAMP_BACK] * back;
+			loss += damp[DAMP_MIDDLE];
 		}
-	}
+	else
+		for (k = 0; k < 3; k++)
+			sum += (gfloat) self->coef[cell].g[k] / G_UNIT * (job->now[cell + stride[k]] - p)
+			       + (gfloat) self->coef[cell - stride[k]].g[k] / G_UNIT * (job->now[cell - stride[k]] - p);
 	if (flags & FLAG_WALL)
 	{
 		loss += self->wall[cell * 2];
 		right -= self->wall[cell * 2 + 1] * self->q[cell];
 	}
 	right += self->k[cell] * sum;
-	next = (right - past * (own - 0.5f * loss)) / (own + 0.5f * loss);
+	next = (right - past * (1.0f - 0.5f * loss)) / (1.0f + 0.5f * loss);
 	if (flags & FLAG_WALL)
 		self->q[cell] = 2.0f * (self->q[cell] + kq * 0.5f * (next - past)) / (1.0f + kq) - self->q[cell];
-	/* the pressure so far, which the next step of the layer needs */
-	if (flags & FLAG_LAYER)
-		job->new_flow[cell * 4 + 3] = job->flow[cell * 4 + 3] + 0.5f * (p + next);
 	job->next[cell] = next;
 }
 
@@ -937,16 +972,10 @@ static const gchar *run_source =
 	"layout(std430, binding = 6) readonly buffer Flows { vec4 flow[]; };\n"
 	"layout(std430, binding = 7) writeonly buffer NewFlows { vec4 new_flow[]; };\n"
 	"layout(std430, binding = 8) readonly buffer Damps { float damp[]; };\n"
-	"int base (int axis) { return axis == 0 ? 0 : axis == 1 ? 2 * u_size.x : 2 * (u_size.x + u_size.y); }\n"
-	"float middle (int axis, int i) { return damp[base (axis) + 2 * i]; }\n"
-	"float face (int axis, int i) { return damp[base (axis) + 2 * i + 1]; }\n"
-	/* the new flow through the far face of a cell; zu and zv are the damping of
-	 * the other axes */
-	"float ahead_flow (int axis, int at, int stride, float was, float z, float zu, float zv)\n"
-	"{\n"
-	"	return ((1.0 - 0.5 * z) * was + (zu + zv - z) * (now[at + stride] - now[at])\n"
-	"	        + zu * zv * (flow[at + stride].w - flow[at].w)) / (1.0 + 0.5 * z);\n"
-	"}\n"
+	"int base (int axis) { return axis == 0 ? 0 : axis == 1 ? 4 * u_size.x : 4 * (u_size.x + u_size.y); }\n"
+	"vec4 along (int axis, int i) { int at = base (axis) + 4 * i; return vec4 (damp[at], damp[at + 1], damp[at + 2], damp[at + 3]); }\n"
+	/* what friction makes of the flow through a face */
+	"vec3 rub (vec3 was, vec3 push, vec3 z) { return ((1.0 - 0.5 * z) * was - z * push) / (1.0 + 0.5 * z); }\n"
 	"#endif\n"
 	"void main ()\n"
 	"{\n"
@@ -980,25 +1009,22 @@ static const gchar *run_source =
 	"	float past = next[at];\n"
 	"	float right = 2.0 * p;\n"
 	"	float loss = 0.0;\n"
-	"	float own = 1.0;\n"
 	"#if KIND > 1\n"
 	"	if ((f & 4u) != 0u)\n"
 	"	{\n"
-	"		vec3 z = vec3 (middle (0, c.x), middle (1, c.y), middle (2, c.z));\n"
-	"		vec4 was = flow[at];\n"
-	"		float stiff = 0.25 * (z.x * z.y + z.y * z.z + z.z * z.x);\n"
-	"		loss += z.x + z.y + z.z;\n"
-	"		own += stiff;\n"
-	"		right -= 2.0 * stiff * p + z.x * z.y * z.z * was.w;\n"
-	"		vec3 is = vec3 (ahead_flow (0, at, 1, was.x, face (0, c.x), z.y, z.z),\n"
-	"		                ahead_flow (1, at, sy, was.y, face (1, c.y), z.z, z.x),\n"
-	"		                ahead_flow (2, at, sz, was.z, face (2, c.z), z.x, z.y));\n"
+	"		vec4 dx = along (0, c.x);\n"
+	"		vec4 dy = along (1, c.y);\n"
+	"		vec4 dz = along (2, c.z);\n"
+	"		vec3 push = vec3 (now[at + 1], now[at + sy], now[at + sz]) - p;\n"
+	"		vec3 pull = p - vec3 (now[at - 1], now[at - sy], now[at - sz]);\n"
+	"		vec3 was = flow[at].xyz;\n"
 	"		vec3 old = vec3 (flow[at - 1].x, flow[at - sy].y, flow[at - sz].z);\n"
-	"		vec3 back = vec3 (ahead_flow (0, at - 1, 1, old.x, face (0, c.x - 1), z.y, z.z),\n"
-	"		                  ahead_flow (1, at - sy, sy, old.y, face (1, c.y - 1), z.z, z.x),\n"
-	"		                  ahead_flow (2, at - sz, sz, old.z, face (2, c.z - 1), z.x, z.y));\n"
-	"		sum += 0.5 * (dot (a, was.xyz + is) - dot (o, old + back));\n"
-	"		new_flow[at].xyz = is;\n"
+	"		vec3 is = rub (was, push, vec3 (dx.y, dy.y, dz.y));\n"
+	"		vec3 back = rub (old, pull, vec3 (along (0, c.x - 1).y, along (1, c.y - 1).y, along (2, c.z - 1).y));\n"
+	"		sum = dot (a * vec3 (dx.w, dy.w, dz.w), push + 0.5 * (was + is))\n"
+	"		    - dot (o * vec3 (dx.z, dy.z, dz.z), pull + 0.5 * (old + back));\n"
+	"		loss += dx.x + dy.x + dz.x;\n"
+	"		new_flow[at] = vec4 (is, 0.0);\n"
 	"	}\n"
 	"#endif\n"
 	"	vec2 w = vec2 (0.0);\n"
@@ -1011,13 +1037,9 @@ static const gchar *run_source =
 	"		right -= w.y * state;\n"
 	"	}\n"
 	"	right += k[at] * sum;\n"
-	"	float ahead = (right - past * (own - 0.5 * loss)) / (own + 0.5 * loss);\n"
+	"	float ahead = (right - past * (1.0 - 0.5 * loss)) / (1.0 + 0.5 * loss);\n"
 	"	if ((f & 2u) != 0u)\n"
 	"		q[at] = 2.0 * (state + u_kq * 0.5 * (ahead - past)) / (1.0 + u_kq) - state;\n"
-	"#if KIND > 1\n"
-	"	if ((f & 4u) != 0u)\n"
-	"		new_flow[at].w = flow[at].w + 0.5 * (p + ahead);\n"
-	"#endif\n"
 	"	next[at] = ahead;\n"
 	"#endif\n"
 	"}\n";
@@ -1055,6 +1077,35 @@ static const gchar *inject_source =
 	"		next[inject[i]] += uintBitsToFloat (inject[512 + u_step * 512 + i]);\n"
 	"}\n";
 
+/* Takes the sound out of what is solid now, and the memory out of walls that
+ * are gone: neither may come back when they do. */
+static const gchar *clean_source =
+	"layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;\n"
+	"layout(std430, binding = 0) buffer Now { float now[]; };\n"
+	"layout(std430, binding = 1) buffer Next { float next[]; };\n"
+	"struct Cell { uint gxy; uint gzf; };\n"
+	"layout(std430, binding = 2) readonly buffer Coefs { Cell cells[]; };\n"
+	"layout(std430, binding = 5) buffer States { float q[]; };\n"
+	"layout(std430, binding = 6) buffer Flows { vec4 flow[]; };\n"
+	"layout(std430, binding = 7) buffer NewFlows { vec4 new_flow[]; };\n"
+	"uniform ivec3 u_size;\n"
+	"uniform ivec3 u_from;\n"
+	"void main ()\n"
+	"{\n"
+	"	ivec3 c = u_from + ivec3 (gl_GlobalInvocationID);\n"
+	"	int at = c.x + u_size.x * (c.y + u_size.y * c.z);\n"
+	"	uint f = cells[at].gzf >> 16;\n"
+	"	if ((f & 1u) == 0u)\n"
+	"	{\n"
+	"		now[at] = 0.0;\n"
+	"		next[at] = 0.0;\n"
+	"		flow[at] = vec4 (0.0);\n"
+	"		new_flow[at] = vec4 (0.0);\n"
+	"	}\n"
+	"	if ((f & 2u) == 0u)\n"
+	"		q[at] = 0.0;\n"
+	"}\n";
+
 static gboolean
 make_gpu (LrgAirWave  *self,
           GError     **error)
@@ -1064,10 +1115,11 @@ make_gpu (LrgAirWave  *self,
 	guint                     bricks = self->total / (EDGE * EDGE * EDGE);
 	guint                     i;
 
-	if (lrg_gpu_compute_get_max_buffers (self->compute) < 10u)
+	/* ten in one program, but bound at 0 to 12 */
+	if (lrg_gpu_compute_get_max_buffers (self->compute) < N_BINDINGS)
 	{
 		g_set_error (error, LRG_GPU_COMPUTE_ERROR, LRG_GPU_COMPUTE_ERROR_LIMIT,
-		             "the wave program needs 10 storage buffers, the driver allows %u",
+		             "the wave program needs %u storage buffers, the driver allows %u", N_BINDINGS,
 		             lrg_gpu_compute_get_max_buffers (self->compute));
 		return FALSE;
 	}
@@ -1082,7 +1134,9 @@ make_gpu (LrgAirWave  *self,
 	self->point_program = lrg_gpu_program_new (self->compute, "air wave listeners", point_source, NULL, error);
 	self->inject_program = self->point_program != NULL
 	                       ? lrg_gpu_program_new (self->compute, "air wave sounds", inject_source, NULL, error) : NULL;
-	if (self->inject_program == NULL)
+	self->clean_program = self->inject_program != NULL
+	                      ? lrg_gpu_program_new (self->compute, "air wave changes", clean_source, NULL, error) : NULL;
+	if (self->clean_program == NULL)
 		return FALSE;
 #define BUFFER(field, size, data) \
 	do { \
@@ -1099,7 +1153,7 @@ make_gpu (LrgAirWave  *self,
 	BUFFER (g_k, n * sizeof (gfloat), self->k);
 	BUFFER (g_wall, n * 2u * sizeof (gfloat), self->wall);
 	BUFFER (g_q, n * sizeof (gfloat), NULL);
-	BUFFER (g_damp, (gsize) (self->n[0] + self->n[1] + self->n[2]) * 2u * sizeof (gfloat), self->damp_all);
+	BUFFER (g_damp, (gsize) (self->n[0] + self->n[1] + self->n[2]) * DAMP * sizeof (gfloat), self->damp_all);
 	BUFFER (g_order, bricks * sizeof (guint), NULL);
 	BUFFER (g_inject, (gsize) MAX_INJECT * (RECORD_STEPS + 1u) * sizeof (guint32), NULL);
 	BUFFER (g_listen, LRG_AIR_WAVE_MAX_POINTS * sizeof (Point), NULL);
@@ -1150,6 +1204,7 @@ drop_gpu (LrgAirWave *self)
 	g_clear_object (&self->g_record);
 	g_clear_object (&self->point_program);
 	g_clear_object (&self->inject_program);
+	g_clear_object (&self->clean_program);
 	g_clear_object (&self->compute);
 }
 
@@ -1278,8 +1333,8 @@ lrg_air_wave_new (LrgAirSnapshot  *snapshot,
 		self->p[0] = g_new0 (gfloat, self->total);
 		self->p[1] = g_new0 (gfloat, self->total);
 		self->q = g_new0 (gfloat, self->total);
-		self->phi[0] = g_new0 (gfloat, (gsize) self->total * 4u);
-		self->phi[1] = g_new0 (gfloat, (gsize) self->total * 4u);
+		self->phi[0] = g_new0 (gfloat, (gsize) self->total * 3u);
+		self->phi[1] = g_new0 (gfloat, (gsize) self->total * 3u);
 	}
 	return g_steal_pointer (&self);
 }
@@ -1330,6 +1385,60 @@ lrg_air_wave_get_origin (LrgAirWave *self,
 	return self->h;
 }
 
+/* What clean_source does, for cells @from to @to. */
+static void
+clean_cpu (LrgAirWave *self,
+           const gint *from,
+           const gint *to)
+{
+	gint  c[3];
+	guint i;
+
+	for (c[2] = from[2]; c[2] < to[2]; c[2]++)
+		for (c[1] = from[1]; c[1] < to[1]; c[1]++)
+			for (c[0] = from[0]; c[0] < to[0]; c[0]++)
+			{
+				gsize at = (gsize) c[0] + (gsize) self->n[0] * ((gsize) c[1] + (gsize) self->n[1] * (gsize) c[2]);
+				guint flags = self->coef[at].flags;
+
+				if (!(flags & FLAG_WALL))
+					self->q[at] = 0.0f;
+				if (flags & FLAG_OPEN)
+					continue;
+				for (i = 0; i < 2; i++)
+				{
+					self->p[i][at] = 0.0f;
+					memset (&self->phi[i][at * 3u], 0, 3u * sizeof (gfloat));
+				}
+			}
+}
+
+static void
+clean_gpu (LrgAirWave *self,
+           const gint *from,
+           const gint *to)
+{
+	gint  corner[3];
+	guint groups[3];
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		corner[k] = from[k] / EDGE * EDGE;
+		groups[k] = (guint) ((to[k] - corner[k] + EDGE - 1) / EDGE);
+	}
+	lrg_gpu_program_set_ints (self->clean_program, "u_size", self->n, 3);
+	lrg_gpu_program_set_ints (self->clean_program, "u_from", corner, 3);
+	lrg_gpu_buffer_bind (self->g_p[self->now], 0);
+	lrg_gpu_buffer_bind (self->g_p[1u - self->now], 1);
+	lrg_gpu_buffer_bind (self->g_coef, 2);
+	lrg_gpu_buffer_bind (self->g_q, 5);
+	lrg_gpu_buffer_bind (self->g_phi[0], 6);
+	lrg_gpu_buffer_bind (self->g_phi[1], 7);
+	lrg_gpu_compute_dispatch (self->compute, self->clean_program, groups[0], groups[1], groups[2]);
+	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
+}
+
 void
 lrg_air_wave_set_snapshot (LrgAirWave     *self,
                            LrgAirSnapshot *snapshot)
@@ -1372,13 +1481,17 @@ lrg_air_wave_set_snapshot (LrgAirWave     *self,
 	}
 	make_coefficients (self, from, to);
 	if (self->backend != LRG_AIR_BACKEND_GPU)
+	{
+		clean_cpu (self, from, to);
 		return;
+	}
 	plane = (gsize) self->n[0] * (gsize) self->n[1];
 	first = (gsize) MAX (from[2] - 1, 0) * plane;
 	n = (gsize) MIN (to[2] + 1, self->n[2]) * plane - first;
 	lrg_gpu_buffer_write (self->g_coef, first * sizeof (Coef), &self->coef[first], n * sizeof (Coef));
 	lrg_gpu_buffer_write (self->g_k, first * sizeof (gfloat), &self->k[first], n * sizeof (gfloat));
 	lrg_gpu_buffer_write (self->g_wall, first * 2u * sizeof (gfloat), &self->wall[first * 2u], n * 2u * sizeof (gfloat));
+	clean_gpu (self, from, to);
 }
 
 gboolean
@@ -1413,7 +1526,7 @@ lrg_air_wave_play (LrgAirWave   *self,
 		c[1] = (gint) (cell / (guint) self->n[0] % (guint) self->n[1]);
 		c[2] = (gint) (cell / (guint) self->n[0] / (guint) self->n[1]);
 		for (k = 0; k < 3; k++)
-			loss += self->damp[k][c[k] * 2];
+			loss += self->damp[k][c[k] * DAMP + DAMP_MIDDLE];
 		/* p = rho Q' / (4 pi r): a source of 4 pi p(1 m) spread over a cell */
 		sound.point.weight[i] *= self->k[cell] * 4.0f * (gfloat) G_PI / self->h / (1.0f + 0.5f * loss);
 	}
@@ -1824,6 +1937,6 @@ lrg_air_wave_reset (LrgAirWave *self)
 	memset (self->p[0], 0, (gsize) self->total * sizeof (gfloat));
 	memset (self->p[1], 0, (gsize) self->total * sizeof (gfloat));
 	memset (self->q, 0, (gsize) self->total * sizeof (gfloat));
-	memset (self->phi[0], 0, (gsize) self->total * 4u * sizeof (gfloat));
-	memset (self->phi[1], 0, (gsize) self->total * 4u * sizeof (gfloat));
+	memset (self->phi[0], 0, (gsize) self->total * 3u * sizeof (gfloat));
+	memset (self->phi[1], 0, (gsize) self->total * 3u * sizeof (gfloat));
 }

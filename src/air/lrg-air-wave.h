@@ -101,7 +101,7 @@ G_DECLARE_FINAL_TYPE (LrgAirWave, lrg_air_wave, LRG, AIR_WAVE, GObject)
  * @error: return location for a #GError
  *
  * Creates a still field.  Where space goes on beyond the part, a layer of
- * cells around it swallows what arrives.  With %LRG_AIR_BACKEND_AUTO a
+ * cells around it swallows nine tenths of the pressure that arrives.  With %LRG_AIR_BACKEND_AUTO a
  * software renderer is not used: the processor does it faster by itself.
  *
  * Returns: (transfer full) (nullable): a new #LrgAirWave; %NULL only with
@@ -208,7 +208,8 @@ void lrg_air_wave_set_snapshot (LrgAirWave     *self,
  *
  * Starts a sound now.  What is above lrg_air_wave_get_max_frequency() must
  * not be in it: use lrg_air_wave_make_impulse() and convolve the response, or
- * filter it first.
+ * filter it first.  Samples that do not add up to nothing let air in: a closed
+ * room keeps a higher pressure.
  *
  * Returns: %FALSE when there is no open space at @point or there are too many
  *   sounds
@@ -230,7 +231,9 @@ gboolean lrg_air_wave_play (LrgAirWave   *self,
  *
  * The shortest click the field can carry: an impulse without the notes above
  * @cutoff.  What a listener records of it is, moved by @out_delay, the low
- * part of the response of the place, for any sound to be convolved with.
+ * part of the response of the place, for any sound to be convolved with.  Its
+ * samples add up to 1, so a closed room is left at a higher pressure: that is
+ * no echo, and a sound that adds up to nothing takes it away again.
  *
  * Returns: (transfer full) (array length=out_n): the samples
  *

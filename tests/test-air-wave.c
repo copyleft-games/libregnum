@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * LrgAirWave against known results: the modes of a closed box, the speed of
- * a front, 1 / r, a wall of known absorption, Sabine and Eyring, an aperture
+ * a front, 1 / r, a wall of known absorption, the decay of a room, an aperture
  * in a wall, reciprocity, energy, what the open sides send back, and the
  * graphics card against the processor.
  */
@@ -103,6 +103,61 @@ windowed_tone (const gfloat *x,
 	return sqrt (re * re + im * im);
 }
 
+/* A click that lets no air in for good: what is below @low is not in it.  The
+ * plain click leaves a closed room at a higher pressure, which no echo is. */
+static gfloat *
+make_tap (LrgAirWave *wave,
+          gfloat      low,
+          gfloat      high,
+          guint      *out_n,
+          guint      *out_delay)
+{
+	guint              n;
+	guint              delay;
+	gfloat            *tap = lrg_air_wave_make_impulse (wave, low, out_n, out_delay);
+	g_autofree gfloat *click = lrg_air_wave_make_impulse (wave, high, &n, &delay);
+	guint              i;
+
+	for (i = 0; i < *out_n; i++)
+		tap[i] = -tap[i];
+	for (i = 0; i < n; i++)
+		tap[*out_delay - delay + i] += click[i];
+	return tap;
+}
+
+static void
+fill_flat (LrgAirGrid   *grid,
+           gboolean      furnished)
+{
+	g_autoptr(LrgAirMaterial) wood = lrg_air_material_new_preset ("wood");
+	g_autoptr(LrgAirMaterial) board = lrg_air_material_new_preset ("gypsum-board");
+	guint                     a = lrg_air_grid_add_material (grid, wood);
+	guint                     b = lrg_air_grid_add_material (grid, board);
+
+	box (grid, -1.0f, -1.0f, -1.0f, 13.0f, 0.4f, 9.0f, a);
+	box (grid, 1.9f, 0.4f, 1.3f, 10.1f, 3.1f, 1.43f, b);
+	box (grid, 1.9f, 0.4f, 6.0f, 10.1f, 3.1f, 6.1f, b);
+	box (grid, 1.9f, 0.4f, 1.3f, 2.0f, 3.1f, 6.1f, b);
+	box (grid, 1.9f, 3.0f, 1.3f, 10.1f, 3.1f, 6.1f, b);
+	box (grid, 5.95f, 0.4f, 1.3f, 6.05f, 3.1f, 3.2f, b);
+	box (grid, 5.95f, 0.4f, 4.1f, 6.05f, 3.1f, 6.1f, b);
+	if (furnished)
+		box (grid, 7.0f, 0.4f, 4.9f, 8.1f, 1.7f, 6.0f, a);
+}
+
+/* A place with a doorway, an open end, wood and board. */
+static LrgAirSnapshot *
+make_flat (gboolean furnished)
+{
+	const gfloat          min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat          size[3] = { 12.0f, 4.0f, 8.0f };
+	g_autoptr(LrgAirGrid) grid = lrg_air_grid_new (min, size, 0.125f);
+
+	fill_flat (grid, furnished);
+	lrg_air_grid_update (grid);
+	return lrg_air_grid_ref_snapshot (grid);
+}
+
 /* ==========================================================================
  * The numbers
  * ========================================================================== */
@@ -147,14 +202,16 @@ test_box_modes (void)
 	g_autoptr(LrgAirWave)     wave = wave_on (snap, 1);
 	g_autofree gfloat        *click = NULL;
 	const gfloat              from[3] = { 0.3f, 0.3f, 0.3f };
-	const gfloat              to[3] = { 7.7f, 3.7f, 5.7f };
+	/* 0 1 0 and 2 0 0 are one note: here they add up, in the corner above they
+	 * would cancel */
+	const gfloat              to[3] = { 7.7f, 0.3f, 5.7f };
 	const gfloat             *heard;
 	const gdouble             rate = lrg_air_wave_get_rate (wave);
 	guint                     n = 0;
 	guint                     delay = 0;
 	guint                     i;
 
-	click = lrg_air_wave_make_impulse (wave, 150.0f, &n, &delay);
+	click = make_tap (wave, 10.0f, 150.0f, &n, &delay);
 	g_assert_true (lrg_air_wave_play (wave, from, click, n));
 	g_assert_cmpint (lrg_air_wave_add_listener (wave, to), ==, 0);
 	lrg_air_wave_run (wave, (guint) (rate * 8.0));
@@ -225,7 +282,7 @@ test_modes_off_lattice (void)
 		guint                 n;
 		guint                 delay;
 
-		click = lrg_air_wave_make_impulse (wave, 60.0f, &n, &delay);
+		click = make_tap (wave, 10.0f, 60.0f, &n, &delay);
 		g_assert_true (lrg_air_wave_play (wave, from, click, n));
 		lrg_air_wave_add_listener (wave, to);
 		lrg_air_wave_run (wave, (guint) (rate * 6.0));
@@ -246,15 +303,19 @@ test_modes_off_lattice (void)
 	}
 }
 
-/* Open space: p = p(1 m) / r, r / c later. */
+/* Open space: p = p(1 m) / r, r / c later.  Each listener is heard until the
+ * first sound can come back from an edge, so this is the scheme alone. */
 static void
 test_open_space (void)
 {
-	g_autoptr(LrgAirSnapshot) snap = empty_place (24.0f, 12.0f, 12.0f, 0.125f, LRG_AIR_SIDE_ALL);
+	g_autoptr(LrgAirSnapshot) snap = empty_place (34.0f, 20.0f, 20.0f, 0.125f, LRG_AIR_SIDE_ALL);
 	g_autoptr(LrgAirWave)     wave = wave_on (snap, 1);
 	const gdouble             rate = lrg_air_wave_get_rate (wave);
-	const gfloat              from[3] = { 4.0f, 6.0f, 6.0f };
-	static const gfloat       far[] = { 2.0f, 4.0f, 8.0f, 16.0f };
+	const gfloat              from[3] = { 10.0f, 10.0f, 10.0f };
+	static const gfloat       ways[][3] = {
+		{ 2.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }, { 16.0f, 0.0f, 0.0f },
+		{ 4.0f, 4.0f, 4.0f }, { 5.0f, 0.0f, 5.0f }
+	};
 	g_autofree gfloat        *click = NULL;
 	guint                     n = 0;
 	guint                     delay = 0;
@@ -263,31 +324,34 @@ test_open_space (void)
 
 	click = lrg_air_wave_make_impulse (wave, 120.0f, &n, &delay);
 	g_assert_true (lrg_air_wave_play (wave, from, click, n));
-	for (i = 0; i < G_N_ELEMENTS (far); i++)
+	for (i = 0; i < G_N_ELEMENTS (ways); i++)
 	{
-		const gfloat to[3] = { 4.0f + far[i], 6.0f, 6.0f };
+		const gfloat to[3] = { from[0] + ways[i][0], from[1] + ways[i][1], from[2] + ways[i][2] };
 
 		g_assert_cmpint (lrg_air_wave_add_listener (wave, to), ==, (gint) i);
 	}
-	lrg_air_wave_run (wave, (guint) (rate * 0.25));
-	for (i = 0; i < G_N_ELEMENTS (far); i++)
+	lrg_air_wave_run (wave, (guint) (rate * 0.1));
+	for (i = 0; i < G_N_ELEMENTS (ways); i++)
 	{
 		static const gdouble tones[] = { 20.0, 40.0, 63.0, 100.0 };
+		const gdouble        far = sqrt (ways[i][0] * ways[i][0] + ways[i][1] * ways[i][1] + ways[i][2] * ways[i][2]);
 		guint                count = 0;
 		const gfloat        *heard = lrg_air_wave_get_recording (wave, i, TRUE, &count);
 
+		count = MIN (count, (guint) (rate * far / C) + n + 4u);
 		for (k = 0; k < G_N_ELEMENTS (tones); k++)
 		{
 			gdouble sent_phase;
 			gdouble phase;
 			gdouble sent = tone (click, n, tones[k], rate, &sent_phase);
 			gdouble got = tone (heard, count, tones[k], rate, &phase);
-			gdouble db = 20.0 * log10 (got / sent * far[i]);
-			gdouble turn = 2.0 * G_PI * tones[k] * far[i] / C;
+			gdouble db = 20.0 * log10 (got / sent * far);
+			gdouble turn = 2.0 * G_PI * tones[k] * far / C;
 			gdouble late = remainder (sent_phase - phase - turn, 2.0 * G_PI);
 			gdouble speed = turn / (turn + late) * C;
 
-			g_test_message ("%4.0f m, %3.0f Hz: %+.2f dB of 1 / r, %.1f m/s", (gdouble) far[i], tones[k], db, speed);
+			g_test_message ("%4.1f m %s, %3.0f Hz: %+.2f dB of 1 / r, %.1f m/s", far, i < 4 ? "along x" : "slanted", tones[k], db,
+			                speed);
 			g_assert_cmpfloat (fabs (db), <, 0.5);
 			/* the phase of a wave along an axis: 3 % late at six cells, here at
 			 * least 13.7 */
@@ -297,55 +361,137 @@ test_open_space (void)
 	}
 }
 
-/* What open sides send back, against a place so large that nothing returns in
- * time. */
+
+/* What an open side sends back: a duct so narrow that only plane waves are in
+ * it, against one so long that nothing returns in time.  The layer is made for
+ * a tenth (-20 dB) up to 60 degrees. */
 static void
 test_open_sides (void)
 {
-	g_autoptr(LrgAirSnapshot) small = empty_place (8.0f, 8.0f, 8.0f, 0.25f, LRG_AIR_SIDE_ALL);
-	g_autoptr(LrgAirSnapshot) large = empty_place (64.0f, 64.0f, 64.0f, 0.25f, LRG_AIR_SIDE_ALL);
-	g_autoptr(LrgAirWave)     a = wave_on (small, 1);
-	g_autoptr(LrgAirWave)     b = wave_on (large, 1);
-	const gfloat              from[3] = { 4.0f, 4.0f, 4.0f };
-	const gfloat              to[3] = { 7.25f, 6.75f, 4.25f };
-	const gfloat              from_b[3] = { 32.0f, 32.0f, 32.0f };
-	const gfloat              to_b[3] = { 35.25f, 34.75f, 32.25f };
-	g_autofree gfloat        *click = NULL;
-	const gfloat             *x;
-	const gfloat             *y;
-	static const gdouble      tones[] = { 15.0, 31.5, 63.0, 100.0 };
-	guint                     n = 0;
-	guint                     delay = 0;
-	guint                     steps = (guint) (lrg_air_wave_get_rate (a) * 0.16);
-	g_autofree gfloat        *diff = g_new (gfloat, steps);
-	guint                     i;
+	gfloat              *heard[2] = { NULL, NULL };
+	static const gdouble tones[] = { 15.0, 31.5, 63.0, 100.0 };
+	gdouble              rate = 0.0;
+	guint                steps = 0;
+	guint                i;
+	guint                k;
 
-	click = lrg_air_wave_make_impulse (a, 0.0f, &n, &delay);
-	g_assert_true (lrg_air_wave_play (a, from, click, n));
-	g_assert_true (lrg_air_wave_play (b, from_b, click, n));
-	lrg_air_wave_add_listener (a, to);
-	lrg_air_wave_add_listener (b, to_b);
-	lrg_air_wave_run (a, steps);
-	lrg_air_wave_run (b, steps);
-	x = lrg_air_wave_get_recording (a, 0, TRUE, &n);
-	y = lrg_air_wave_get_recording (b, 0, TRUE, &n);
-	for (i = 0; i < steps; i++)
-		diff[i] = x[i] - y[i];
-	for (i = 0; i < G_N_ELEMENTS (tones); i++)
+	for (i = 0; i < 2; i++)
 	{
-		gdouble db = 20.0 * log10 (tone (diff, steps, tones[i], lrg_air_wave_get_rate (a), NULL)
-		                           / tone (y, steps, tones[i], lrg_air_wave_get_rate (a), NULL));
+		g_autoptr(LrgAirSnapshot) snap = empty_place (i == 0 ? 60.0f : 120.0f, 2.0f, 2.0f, 0.125f, LRG_AIR_SIDE_X_MAX);
+		g_autoptr(LrgAirWave)     wave = wave_on (snap, 1);
+		g_autofree gfloat        *click = NULL;
+		const gfloat              from[3] = { 0.1f, 1.0f, 1.0f };
+		const gfloat              to[3] = { 55.0f, 1.0f, 1.0f };
+		guint                     n;
+		guint                     delay;
 
-		g_test_message ("%.1f Hz: open sides send back %.1f dB of the direct sound", tones[i], db);
-		g_assert_cmpfloat (db, <, -30.0);
+		rate = lrg_air_wave_get_rate (wave);
+		/* the first cross mode the middle of the duct can hear is at 172 Hz */
+		click = make_tap (wave, 8.0f, 110.0f, &n, &delay);
+		lrg_air_wave_play (wave, from, click, n);
+		lrg_air_wave_add_listener (wave, to);
+		steps = (guint) (rate * 0.5);
+		lrg_air_wave_run (wave, steps);
+		heard[i] = g_memdup2 (lrg_air_wave_get_recording (wave, 0, TRUE, &n), steps * sizeof (gfloat));
+	}
+	for (i = 0; i < steps; i++)
+		heard[0][i] -= heard[1][i];
+	for (k = 0; k < G_N_ELEMENTS (tones); k++)
+	{
+		gdouble db = 20.0 * log10 (tone (heard[0], steps, tones[k], rate, NULL) / tone (heard[1], steps, tones[k], rate, NULL));
+
+		g_test_message ("%.1f Hz: an open side sends back %.1f dB", tones[k], db);
+		g_assert_cmpfloat (db, <, -17.0);
+	}
+	g_free (heard[0]);
+	g_free (heard[1]);
+}
+
+/* Corridors, shafts and yards that run into open sides, hard and soft: with
+ * walls around the layer its field must die out too, not only in the open. */
+static void
+test_walls_in_open_sides (void)
+{
+	static const LrgAirSides sides[] = { LRG_AIR_SIDE_X_MAX, LRG_AIR_SIDE_Y_MAX, LRG_AIR_SIDE_X_MAX | LRG_AIR_SIDE_Z_MAX, LRG_AIR_SIDE_ALL };
+	const gfloat             min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat             size[3] = { 8.0f, 4.0f, 8.0f };
+	const gfloat             from[3] = { 6.1f, 1.7f, 1.6f };
+	const gfloat             none[LRG_AIR_N_BANDS] = { 0.0f, };
+	guint                    soft;
+	guint                    i;
+	guint                    k;
+
+	for (soft = 0; soft < 2; soft++)
+		for (i = 0; i < G_N_ELEMENTS (sides); i++)
+		{
+			g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+			g_autoptr(LrgAirMaterial) wall = lrg_air_material_new_preset ("mineral-wool");
+			g_autoptr(LrgAirSnapshot) snap = NULL;
+			g_autoptr(LrgAirWave)     wave = NULL;
+			g_autofree gfloat        *click = NULL;
+			gdouble                   first;
+			gdouble                   most = 0.0;
+			gdouble                   last = 0.0;
+			guint                     n;
+			guint                     delay;
+			guint                     m;
+
+			if (!soft)
+				lrg_air_material_set_absorption (wall, none);
+			m = lrg_air_grid_add_material (grid, wall);
+			box (grid, -1.0f, -1.0f, -1.0f, 9.0f, 0.4f, 9.0f, m);
+			box (grid, -1.0f, 0.4f, 3.03f, 9.0f, 3.1f, 3.2f, m);
+			box (grid, 4.0f, 0.4f, -1.0f, 4.13f, 9.0f, 9.0f, m);
+			lrg_air_grid_set_open_sides (grid, sides[i]);
+			lrg_air_grid_update (grid);
+			snap = lrg_air_grid_ref_snapshot (grid);
+			wave = wave_on (snap, 2);
+			click = lrg_air_wave_make_impulse (wave, 0.0f, &n, &delay);
+			g_assert_true (lrg_air_wave_play (wave, from, click, n));
+			lrg_air_wave_run (wave, n);
+			first = lrg_air_wave_get_energy (wave);
+			for (k = 0; k < 8; k++)
+			{
+				lrg_air_wave_run (wave, 1000);
+				last = lrg_air_wave_get_energy (wave);
+				most = MAX (most, last);
+			}
+			g_test_message ("%s walls, open sides %#x: %.1e of the energy is left after %.1f s", soft ? "soft" : "hard",
+			                (guint) sides[i], last / first, 8000.0 / lrg_air_wave_get_rate (wave));
+			g_assert_cmpfloat (most, <, first);
+			g_assert_cmpfloat (last, <, 1e-2 * first);
+		}
+	/* a part cut out of the middle of rooms: its edges are open sides */
+	{
+		const gfloat              lo[3] = { 3.0f, 0.0f, 1.5f };
+		const gfloat              hi[3] = { 9.0f, 3.0f, 5.5f };
+		const gfloat              here[3] = { 5.1f, 1.7f, 3.6f };
+		g_autoptr(LrgAirSnapshot) snap = make_flat (TRUE);
+		g_autoptr(LrgAirWave)     wave = lrg_air_wave_new (snap, 1, lo, hi, (gfloat) C, LRG_AIR_BACKEND_CPU, NULL, NULL);
+		g_autofree gfloat        *click = NULL;
+		gdouble                   first;
+		guint                     n;
+		guint                     delay;
+
+		click = lrg_air_wave_make_impulse (wave, 0.0f, &n, &delay);
+		g_assert_true (lrg_air_wave_play (wave, here, click, n));
+		lrg_air_wave_run (wave, n);
+		first = lrg_air_wave_get_energy (wave);
+		lrg_air_wave_run (wave, 10000);
+		g_assert_cmpfloat (lrg_air_wave_get_energy (wave), <, 1e-6 * first);
 	}
 }
 
-/* A long duct ending in a wall: R = (1 - y) / (1 + y) at right angles. */
+
+/* A duct ending in a wall, so narrow that only plane waves are in it: it sends
+ * back R = (1 - y) / (1 + y).  The admittance y is compared, not R, which is
+ * near 1 for any wall. */
 static void
 test_wall (void)
 {
-	static const gchar *const names[] = { "tile", "wood", "carpet", "mineral-wool" };
+	static const gchar *const names[] = { "tile", "wood", "glass", "concrete-block", "gypsum-board", "mineral-wool" };
+	/* how far one wall state can follow the table: soft things rise too fast */
+	static const gdouble      allowed[] = { 0.2, 0.2, 0.2, 0.2, 0.35, 0.5 };
 	guint                     m;
 
 	for (m = 0; m < G_N_ELEMENTS (names); m++)
@@ -353,8 +499,9 @@ test_wall (void)
 		const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
 		const gfloat              size[3] = { 64.0f, 2.0f, 2.0f };
 		static const gdouble      tones[] = { 63.0, 125.0 };
-		LrgAirMaterial           *kinds[2];
 		const gfloat              rigid[LRG_AIR_N_BANDS] = { 0.0f, };
+		g_autoptr(LrgAirMaterial) hard = lrg_air_material_new ("rigid");
+		g_autoptr(LrgAirMaterial) wall = lrg_air_material_new_preset (names[m]);
 		gfloat                   *heard[2];
 		guint                     n = 0;
 		guint                     delay;
@@ -362,188 +509,227 @@ test_wall (void)
 		gdouble                   rate = 0.0;
 		guint                     steps = 0;
 
-		kinds[0] = lrg_air_material_new ("rigid");
-		lrg_air_material_set_absorption (kinds[0], rigid);
-		kinds[1] = lrg_air_material_new_preset (names[m]);
+		lrg_air_material_set_absorption (hard, rigid);
 		for (k = 0; k < 2; k++)
 		{
 			g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
 			g_autoptr(LrgAirSnapshot) snap = NULL;
 			g_autoptr(LrgAirWave)     wave = NULL;
 			g_autofree gfloat        *click = NULL;
-			const gfloat              from[3] = { 38.0f, 1.0f, 1.0f };
-			const gfloat              to[3] = { 48.0f, 1.0f, 1.0f };
-			const gfloat             *record;
+			const gfloat              from[3] = { 38.0f, 0.25f, 0.25f };
+			const gfloat              to[3] = { 48.0f, 0.25f, 0.25f };
+			guint                     h = lrg_air_grid_add_material (grid, hard);
 
 			lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_NONE);
-			box (grid, 60.0f, -1.0f, -1.0f, 66.0f, 3.0f, 3.0f, lrg_air_grid_add_material (grid, kinds[k]));
+			box (grid, 60.0f, -1.0f, -1.0f, 66.0f, 3.0f, 3.0f, k == 0 ? h : lrg_air_grid_add_material (grid, wall));
+			/* 0.5 m wide: the first cross mode is at 343 Hz */
+			box (grid, -1.0f, 0.5f, -1.0f, 66.0f, 3.0f, 3.0f, h);
+			box (grid, -1.0f, -1.0f, 0.5f, 66.0f, 3.0f, 3.0f, h);
 			lrg_air_grid_update (grid);
 			snap = lrg_air_grid_ref_snapshot (grid);
 			wave = wave_on (snap, 1);
 			rate = lrg_air_wave_get_rate (wave);
-			/* below the first cross mode of the duct at 86 Hz there are plane
-			 * waves only; above it 125 Hz has some of others, the same in both */
-			click = lrg_air_wave_make_impulse (wave, 200.0f, &n, &delay);
+			click = lrg_air_wave_make_impulse (wave, 100.0f, &n, &delay);
 			lrg_air_wave_play (wave, from, click, n);
 			lrg_air_wave_add_listener (wave, to);
 			/* until the other end answers: 38 + 48 m */
-			steps = (guint) (rate * 0.24);
+			steps = (guint) (rate * 0.25);
 			lrg_air_wave_run (wave, steps);
-			record = lrg_air_wave_get_recording (wave, 0, TRUE, &n);
-			heard[k] = g_memdup2 (record, steps * sizeof (gfloat));
+			heard[k] = g_memdup2 (lrg_air_wave_get_recording (wave, 0, TRUE, &n), steps * sizeof (gfloat));
+			/* a click pushes the air in a duct for good: only its changes are
+			 * waves */
+			for (n = steps - 1u; n > 0; n--)
+				heard[k][n] -= heard[k][n - 1u];
 		}
 		for (k = 0; k < G_N_ELEMENTS (tones); k++)
 		{
-			/* the direct wave ends 10 m, the reflected one begins 34 m after */
-			guint   cut = (guint) (rate * (22.0 / C + 0.02));
-			gdouble r = tone (heard[1] + cut, steps - cut, tones[k], rate, NULL)
-			            / tone (heard[0] + cut, steps - cut, tones[k], rate, NULL);
-			gdouble y = lrg_air_wall_admittance (lrg_air_material_get_absorption (kinds[1], k));
-			gdouble want = (1.0 - y) / (1.0 + y);
+			/* the direct wave ends 20 m, the reflected one begins 34 m after */
+			guint    cut = (guint) (rate * 22.0 / C);
+			gdouble  r = tone (heard[1] + cut, steps - cut, tones[k], rate, NULL)
+			             / tone (heard[0] + cut, steps - cut, tones[k], rate, NULL);
+			gdouble  y = (1.0 - r) / (1.0 + r);
+			gdouble  want = lrg_air_wall_admittance (lrg_air_material_get_absorption (wall, k));
 
-			g_test_message ("%s, %.0f Hz: reflects %.3f, from its absorption %.3f", names[m], tones[k], r, want);
-			g_assert_cmpfloat_with_epsilon (r, want, 0.05);
+			g_test_message ("%s, %.0f Hz: admittance %.4f, from its absorption %.4f (%+.0f %%)", names[m], tones[k], y, want,
+			                100.0 * (y / want - 1.0));
+			g_assert_cmpfloat (fabs (y / want - 1.0), <, allowed[m]);
 		}
-		for (k = 0; k < 2; k++)
-		{
-			g_free (heard[k]);
-			g_object_unref (kinds[k]);
-		}
+		g_free (heard[0]);
+		g_free (heard[1]);
 	}
 }
 
-/* The decay of a room with even walls against Sabine and Eyring: T60 in the
- * band around 80 Hz from Schroeder's backward integral. */
+
+/* T60 from -5 to -25 dB of Schroeder's backward integral (T20, ISO 3382). */
+static gdouble
+decay_time (const gfloat *heard,
+            guint         n,
+            gdouble       rate)
+{
+	g_autofree gdouble *left = g_new (gdouble, n + 1u);
+	gdouble             sx = 0.0;
+	gdouble             sy = 0.0;
+	gdouble             sxx = 0.0;
+	gdouble             sxy = 0.0;
+	guint               count = 0;
+	guint               s;
+
+	left[n] = 0.0;
+	for (s = n; s > 0; s--)
+		left[s - 1u] = left[s] + (gdouble) heard[s - 1u] * heard[s - 1u];
+	for (s = 0; s < n; s++)
+	{
+		gdouble db = 10.0 * log10 (left[s] / left[0]);
+
+		if (db > -5.0 || db < -25.0)
+			continue;
+		sx += s / rate;
+		sy += db;
+		sxx += s / rate * s / rate;
+		sxy += s / rate * db;
+		count++;
+	}
+	return -60.0 / ((count * sxy - sx * sy) / (count * sxx - sx * sx));
+}
+
+/* What theory hears of @tap in a bare box with walls of the small admittance
+ * @y: the sum over its modes, each falling at the rate c y (sum of e / L), e
+ * being 1 along an axis the mode does not swing in and 2 along others (Morse
+ * and Ingard; Kuttruff, Room Acoustics, 3.2). */
+static gfloat *
+sum_of_modes (const gdouble *l,
+              gdouble        y,
+              const gdouble *from,
+              const gdouble *to,
+              const gfloat  *tap,
+              guint          n_tap,
+              gdouble        rate,
+              guint          n)
+{
+	gfloat *out = g_new0 (gfloat, n);
+	gint    m[3];
+
+	for (m[0] = 0; m[0] < 20; m[0]++)
+		for (m[1] = 0; m[1] < 20; m[1]++)
+			for (m[2] = 0; m[2] < 20; m[2]++)
+			{
+				gdouble k2 = 0.0;
+				gdouble shape = 1.0;
+				gdouble fall = 0.0;
+				gdouble w;
+				gdouble size;
+				gdouble phase;
+				guint   i;
+
+				for (i = 0; i < 3; i++)
+				{
+					gdouble k = m[i] * G_PI / l[i];
+
+					k2 += k * k;
+					fall += C * y * (m[i] > 0 ? 2.0 : 1.0) / l[i];
+					shape *= (m[i] > 0 ? 2.0 : 1.0) * cos (k * from[i]) * cos (k * to[i]);
+				}
+				w = C * sqrt (k2);
+				if (m[0] + m[1] + m[2] == 0 || w > 2.0 * G_PI * 400.0)
+					continue;
+				/* a source of 4 pi p(1 m): c^2 / V 4 pi sin (w t) / w */
+				size = tone (tap, n_tap, w / (2.0 * G_PI), rate, &phase) / rate * 4.0 * G_PI * C * C / (l[0] * l[1] * l[2]) / w * shape;
+				for (i = n_tap; i < n; i++)
+					out[i] += (gfloat) (size * exp (-fall * i / rate) * sin (w * i / rate + phase));
+			}
+	return out;
+}
+
+/* A bare box against the sum of its modes, and one with things in it against
+ * Eyring, whose even field there is not at such low notes: he is only a
+ * guide.  A longer run must not change either. */
 static void
 test_reverberation (void)
 {
 	static const gdouble absorption[] = { 0.05, 0.1, 0.2 };
 	guint                a;
+	guint                full;
 
-	for (a = 0; a < G_N_ELEMENTS (absorption); a++)
-	{
-		const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
-		const gfloat              size[3] = { 14.0f, 10.0f, 12.0f };
-		const gdouble             volume = 12.1 * 7.3 * 9.7;
-		const gdouble             surface = 2.0 * (12.1 * 7.3 + 12.1 * 9.7 + 7.3 * 9.7);
-		g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
-		g_autoptr(LrgAirMaterial) material = lrg_air_material_new ("even");
-		g_autoptr(LrgAirSnapshot) snap = NULL;
-		g_autoptr(LrgAirWave)     wave = NULL;
-		gfloat                    bands[LRG_AIR_N_BANDS];
-		g_autofree gfloat        *click = NULL;
-		static const gfloat       from[3] = { 2.3f, 1.9f, 2.1f };
-		static const gfloat       points[4][3] = { { 11.0f, 6.9f, 9.3f }, { 9.4f, 3.1f, 4.2f }, { 4.1f, 6.2f, 8.8f }, { 7.0f, 2.4f, 9.9f } };
-		gdouble                   rate;
-		gdouble                   sabine;
-		gdouble                   eyring;
-		gdouble                   sum = 0.0;
-		guint                     number;
-		guint                     n;
-		guint                     delay;
-		guint                     i;
-		guint                     steps;
-
-		for (i = 0; i < LRG_AIR_N_BANDS; i++)
-			bands[i] = (gfloat) absorption[a];
-		lrg_air_material_set_absorption (material, bands);
-		number = lrg_air_grid_add_material (grid, material);
-		box (grid, -1.0f, -1.0f, -1.0f, 15.0f, 1.0f, 13.0f, number);
-		box (grid, -1.0f, 8.3f, -1.0f, 15.0f, 11.0f, 13.0f, number);
-		box (grid, -1.0f, -1.0f, -1.0f, 1.0f, 11.0f, 13.0f, number);
-		box (grid, 13.1f, -1.0f, -1.0f, 15.0f, 11.0f, 13.0f, number);
-		box (grid, -1.0f, -1.0f, -1.0f, 15.0f, 11.0f, 1.0f, number);
-		box (grid, -1.0f, -1.0f, 10.7f, 15.0f, 11.0f, 13.0f, number);
-		/* things in it mix the directions, as the formulas ask for */
-		box (grid, 5.0f, 1.0f, 3.0f, 6.2f, 5.2f, 4.7f, number);
-		box (grid, 9.0f, 5.2f, 6.4f, 11.1f, 8.3f, 7.7f, number);
-		box (grid, 2.5f, 1.0f, 7.0f, 3.9f, 3.6f, 10.0f, number);
-		lrg_air_grid_update (grid);
-		snap = lrg_air_grid_ref_snapshot (grid);
-		wave = wave_on (snap, 1);
-		rate = lrg_air_wave_get_rate (wave);
+	for (full = 0; full < 2; full++)
+		for (a = 0; a < G_N_ELEMENTS (absorption); a++)
 		{
-			const LrgAirRoom *room = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, from));
+			const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+			const gfloat              size[3] = { 14.0f, 10.0f, 12.0f };
+			const gdouble             l[3] = { 12.1, 7.3, 9.7 };
+			const gdouble             y = lrg_air_wall_admittance ((gfloat) absorption[a]);
+			g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+			g_autoptr(LrgAirMaterial) material = lrg_air_material_new ("even");
+			g_autoptr(LrgAirSnapshot) snap = NULL;
+			g_autoptr(LrgAirWave)     wave = NULL;
+			gfloat                    bands[LRG_AIR_N_BANDS];
+			g_autofree gfloat        *tap = NULL;
+			static const gfloat       from[3] = { 2.3f, 1.9f, 2.1f };
+			static const gfloat       points[4][3] = { { 11.0f, 6.9f, 9.3f }, { 9.4f, 3.1f, 4.2f }, { 4.1f, 6.2f, 8.8f }, { 7.0f, 2.4f, 9.9f } };
+			const LrgAirRoom         *room;
+			gdouble                   rate;
+			gdouble                   eyring;
+			gdouble                   found = 0.0;
+			gdouble                   half = 0.0;
+			gdouble                   theory = 0.0;
+			guint                     number;
+			guint                     n_tap;
+			guint                     n;
+			guint                     delay;
+			guint                     i;
+			guint                     steps;
 
-			g_assert_nonnull (room);
-			/* with what stands in it */
-			sabine = 24.0 * log (10.0) / C * room->volume / (room->surface * absorption[a]);
-			eyring = 24.0 * log (10.0) / C * room->volume / (-room->surface * log (1.0 - absorption[a]));
-			g_test_message ("%.0f m3 (box %.0f), %.0f m2 (box %.0f)", room->volume, volume, room->surface, surface);
-		}
-		click = lrg_air_wave_make_impulse (wave, 180.0f, &n, &delay);
-		g_assert_true (lrg_air_wave_play (wave, from, click, n));
-		for (i = 0; i < 4; i++)
-			g_assert_cmpint (lrg_air_wave_add_listener (wave, points[i]), ==, (gint) i);
-		steps = (guint) (rate * MIN (eyring * 0.8, 3.0));
-		lrg_air_wave_run (wave, steps);
-		for (i = 0; i < 4; i++)
-		{
-			const gfloat      *heard = lrg_air_wave_get_recording (wave, i, TRUE, &n);
-			g_autofree gdouble *left = g_new (gdouble, n + 1u);
-			gdouble            sx = 0.0;
-			gdouble            sy = 0.0;
-			gdouble            sxx = 0.0;
-			gdouble            sxy = 0.0;
-			guint              count = 0;
-			guint              s;
-
-			left[n] = 0.0;
-			for (s = n; s > 0; s--)
-				left[s - 1u] = left[s] + (gdouble) heard[s - 1u] * heard[s - 1u];
-			/* from -5 to -25 dB (T20, ISO 3382) */
-			for (s = 0; s < n; s++)
+			for (i = 0; i < LRG_AIR_N_BANDS; i++)
+				bands[i] = (gfloat) absorption[a];
+			lrg_air_material_set_absorption (material, bands);
+			number = lrg_air_grid_add_material (grid, material);
+			box (grid, -1.0f, -1.0f, -1.0f, 15.0f, 1.0f, 13.0f, number);
+			box (grid, -1.0f, 8.3f, -1.0f, 15.0f, 11.0f, 13.0f, number);
+			box (grid, -1.0f, -1.0f, -1.0f, 1.0f, 11.0f, 13.0f, number);
+			box (grid, 13.1f, -1.0f, -1.0f, 15.0f, 11.0f, 13.0f, number);
+			box (grid, -1.0f, -1.0f, -1.0f, 15.0f, 11.0f, 1.0f, number);
+			box (grid, -1.0f, -1.0f, 10.7f, 15.0f, 11.0f, 13.0f, number);
+			if (full)
 			{
-				gdouble db = 10.0 * log10 (left[s] / left[0]);
-
-				if (db > -5.0 || db < -25.0)
-					continue;
-				sx += s / rate;
-				sy += db;
-				sxx += s / rate * s / rate;
-				sxy += s / rate * db;
-				count++;
+				box (grid, 5.0f, 1.0f, 3.0f, 6.2f, 5.2f, 4.7f, number);
+				box (grid, 9.0f, 5.2f, 6.4f, 11.1f, 8.3f, 7.7f, number);
+				box (grid, 2.5f, 1.0f, 7.0f, 3.9f, 3.6f, 10.0f, number);
 			}
-			sum += -60.0 / ((count * sxy - sx * sy) / (count * sxx - sx * sx));
+			lrg_air_grid_update (grid);
+			snap = lrg_air_grid_ref_snapshot (grid);
+			wave = wave_on (snap, 1);
+			rate = lrg_air_wave_get_rate (wave);
+			room = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, from));
+			g_assert_nonnull (room);
+			eyring = 24.0 * log (10.0) / C * room->volume / (-room->surface * log (1.0 - absorption[a]));
+			tap = make_tap (wave, 40.0f, 120.0f, &n_tap, &delay);
+			g_assert_true (lrg_air_wave_play (wave, from, tap, n_tap));
+			for (i = 0; i < 4; i++)
+				g_assert_cmpint (lrg_air_wave_add_listener (wave, points[i]), ==, (gint) i);
+			steps = (guint) (rate * eyring * 1.6);
+			lrg_air_wave_run (wave, steps);
+			for (i = 0; i < 4; i++)
+			{
+				const gfloat *heard = lrg_air_wave_get_recording (wave, i, TRUE, &n);
+
+				/* without the tap itself, which the modes are not */
+				found += 0.25 * decay_time (heard + n_tap, n - n_tap, rate);
+				half += 0.25 * decay_time (heard + n_tap, (n - n_tap) * 5u / 8u, rate);
+				if (!full)
+				{
+					const gdouble      x[3] = { from[0] - 1.0, from[1] - 1.0, from[2] - 1.0 };
+					const gdouble      z[3] = { points[i][0] - 1.0, points[i][1] - 1.0, points[i][2] - 1.0 };
+					g_autofree gfloat *want = sum_of_modes (l, y, x, z, tap, n_tap, rate, n);
+
+					theory += 0.25 * decay_time (want + n_tap, n - n_tap, rate);
+				}
+			}
+			if (full)
+				theory = eyring;
+			g_test_message ("%s, absorption %.2f: T60 %.2f s, %s %.2f s (%+.0f %%)", full ? "things in it" : "bare", absorption[a],
+			                found, full ? "Eyring" : "sum of modes", theory, 100.0 * (found / theory - 1.0));
+			g_assert_cmpfloat (fabs (half / found - 1.0), <, 0.05);
+			g_assert_cmpfloat (fabs (found / theory - 1.0), <, full ? 0.25 : 0.1);
 		}
-		sum /= 4.0;
-		g_test_message ("absorption %.2f: T60 %.2f s; Sabine %.2f s, Eyring %.2f s (%+.0f %%)", absorption[a], sum, sabine, eyring,
-		                100.0 * (sum / eyring - 1.0));
-		g_assert_cmpfloat (fabs (sum / eyring - 1.0), <, 0.25);
-	}
-}
-
-static void
-fill_flat (LrgAirGrid   *grid,
-           gboolean      furnished)
-{
-	g_autoptr(LrgAirMaterial) wood = lrg_air_material_new_preset ("wood");
-	g_autoptr(LrgAirMaterial) board = lrg_air_material_new_preset ("gypsum-board");
-	guint                     a = lrg_air_grid_add_material (grid, wood);
-	guint                     b = lrg_air_grid_add_material (grid, board);
-
-	box (grid, -1.0f, -1.0f, -1.0f, 13.0f, 0.4f, 9.0f, a);
-	box (grid, 1.9f, 0.4f, 1.3f, 10.1f, 3.1f, 1.43f, b);
-	box (grid, 1.9f, 0.4f, 6.0f, 10.1f, 3.1f, 6.1f, b);
-	box (grid, 1.9f, 0.4f, 1.3f, 2.0f, 3.1f, 6.1f, b);
-	box (grid, 1.9f, 3.0f, 1.3f, 10.1f, 3.1f, 6.1f, b);
-	box (grid, 5.95f, 0.4f, 1.3f, 6.05f, 3.1f, 3.2f, b);
-	box (grid, 5.95f, 0.4f, 4.1f, 6.05f, 3.1f, 6.1f, b);
-	if (furnished)
-		box (grid, 7.0f, 0.4f, 4.9f, 8.1f, 1.7f, 6.0f, a);
-}
-
-/* A place with a doorway, an open end, wood and board. */
-static LrgAirSnapshot *
-make_flat (gboolean furnished)
-{
-	const gfloat          min[3] = { 0.0f, 0.0f, 0.0f };
-	const gfloat          size[3] = { 12.0f, 4.0f, 8.0f };
-	g_autoptr(LrgAirGrid) grid = lrg_air_grid_new (min, size, 0.125f);
-
-	fill_flat (grid, furnished);
-	lrg_air_grid_update (grid);
-	return lrg_air_grid_ref_snapshot (grid);
 }
 
 /* What A hears of B is what B hears of A. */
@@ -708,8 +894,10 @@ test_aperture (void)
 			lrg_air_wave_run (wave, 1000);
 			heard[i] = g_memdup2 (lrg_air_wave_get_recording (wave, 0, TRUE, &n), 1000 * sizeof (gfloat));
 		}
-		passed = tone (heard[1], 1000, 20.0, rate, NULL);
-		want = tone (heard[0], 1000, 20.0, rate, NULL) * k / (2.0 * G_PI * 3.0);
+		/* the click is 28 ms long and 4 or 7 m on its way; the sides, 8 m off,
+		 * answer 30 ms later at the soonest */
+		passed = tone (heard[1], (guint) (rate * (7.0 / C + 0.030)), 20.0, rate, NULL);
+		want = tone (heard[0], (guint) (rate * (4.0 / C + 0.030)), 20.0, rate, NULL) * k / (2.0 * G_PI * 3.0);
 		g_test_message ("hole %.1f m wide at 20 Hz: %+.1f dB of Rayleigh's conductivity", wide[w], 20.0 * log10 (passed / want));
 		g_assert_cmpfloat (fabs (20.0 * log10 (passed / want)), <, 3.0);
 		g_free (heard[0]);
@@ -801,6 +989,58 @@ test_change (void)
 	g_assert_cmpfloat (after, <, 10.0);
 }
 
+/* A place that is filled with stone and dug out again is silent. */
+static void
+fill_and_empty (LrgAirBackend  backend,
+                LrgGpuCompute *compute)
+{
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 24.0f, 8.0f, 8.0f };
+	const gfloat              from[3] = { 18.1f, 3.7f, 3.6f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirMaterial) wood = lrg_air_material_new_preset ("wood");
+	g_autoptr(LrgAirWave)     wave = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autofree gfloat        *click = NULL;
+	gdouble                   before = 0.0;
+	guint                     stone;
+	guint                     n;
+	guint                     delay;
+	guint                     i;
+
+	lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_NONE);
+	stone = box (grid, 8.0f, -1.0f, -1.0f, 25.0f, 9.0f, 9.0f, lrg_air_grid_add_material (grid, wood));
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+
+		lrg_air_grid_set_shape_enabled (grid, stone, i == 1);
+		lrg_air_grid_update (grid);
+		snap = lrg_air_grid_ref_snapshot (grid);
+		if (i == 0)
+		{
+			wave = lrg_air_wave_new (snap, 1, NULL, NULL, (gfloat) C, backend, compute, &error);
+			g_assert_no_error (error);
+			click = lrg_air_wave_make_impulse (wave, 0.0f, &n, &delay);
+			g_assert_true (lrg_air_wave_play (wave, from, click, n));
+			lrg_air_wave_run (wave, n + 5u);
+			before = lrg_air_wave_get_energy (wave);
+		}
+		else
+			lrg_air_wave_set_snapshot (wave, snap);
+	}
+	g_assert_cmpfloat (before, >, 0.0);
+	g_assert_cmpfloat (lrg_air_wave_get_energy (wave), <, 1e-3 * before);
+	lrg_air_wave_run (wave, 50);
+	g_assert_cmpfloat (lrg_air_wave_get_energy (wave), <, 1e-3 * before);
+}
+
+static void
+test_fill (void)
+{
+	fill_and_empty (LRG_AIR_BACKEND_CPU, NULL);
+}
+
 static void
 compare_backends (LrgGpuCompute *compute)
 {
@@ -881,6 +1121,7 @@ test_backends (void)
 	}
 	g_test_message ("%s", lrg_gpu_compute_get_renderer (compute));
 	compare_backends (compute);
+	fill_and_empty (LRG_AIR_BACKEND_GPU, compute);
 }
 
 int
@@ -895,12 +1136,14 @@ main (int   argc,
 	g_test_add_func ("/air-wave/modes-off-lattice", test_modes_off_lattice);
 	g_test_add_func ("/air-wave/open-space", test_open_space);
 	g_test_add_func ("/air-wave/open-sides", test_open_sides);
+	g_test_add_func ("/air-wave/walls-in-open-sides", test_walls_in_open_sides);
 	g_test_add_func ("/air-wave/wall", test_wall);
 	g_test_add_func ("/air-wave/reverberation", test_reverberation);
 	g_test_add_func ("/air-wave/reciprocity", test_reciprocity);
 	g_test_add_func ("/air-wave/energy", test_energy);
 	g_test_add_func ("/air-wave/aperture", test_aperture);
 	g_test_add_func ("/air-wave/change", test_change);
+	g_test_add_func ("/air-wave/fill", test_fill);
 	g_test_add_func ("/air-wave/backends", test_backends);
 	return g_test_run ();
 }

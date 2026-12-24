@@ -49,15 +49,15 @@ main (void)
 }
 #+end_src
 
-What a listener records of the click is, =delay= samples later, the low part of the response of the place: convolve any sound with it. Signals have the rate of the steps (=lrg_air_wave_get_rate()=). =lrg_air_wave_play()= also takes the sound itself, as the pressure 1 m away in open air, if nothing above the highest frequency is in it.
+What a listener records of the click is, =delay= samples later, the low part of the response of the place: convolve any sound with it. The click lets some air in for good, as every push that is not followed by a pull does: a closed room keeps a higher pressure afterwards, and its response ends on a step instead of silence. A sound whose samples add up to nothing, as recorded sound does, takes the step out again; measure decay with such a one. Signals have the rate of the steps (=lrg_air_wave_get_rate()=). =lrg_air_wave_play()= also takes the sound itself, as the pressure 1 m away in open air, if nothing above the highest frequency is in it.
 
 ** How it works
 :PROPERTIES:
 :CUSTOM_ID: air-wave-method
 :END:
 - Finite volumes in space, with the volumes and open faces of the grid, and the leapfrog scheme in time at 0.57 of a cell a step. In open air that is the well-known seven-point scheme. It keeps a discrete energy (=lrg_air_wave_get_energy()=) exactly.
-- Walls react locally with the admittance Y = a + b / (1 + j f / 125 Hz), fitted to the absorption at 63, 125 and 250 Hz through Paris' formula (=lrg_air_wall_admittance()=). One state a cell holds any mix of materials. They can only take energy.
-- Where space goes on, seven cells of the perfectly matched layer of Grote and Sim (2010) swallow what arrives.
+- Walls react locally with the admittance Y = a + b / (1 + j f / 125 Hz), fitted to the absorption at 63, 125 and 250 Hz, errors in proportion, through Paris' formula (=lrg_air_wall_admittance()=). One state a cell holds any mix of materials. They can only take energy.
+- Where space goes on, seven cells that count for up to 21 of their size, with friction and leakage, take what arrives. They can only take energy, so a field cannot grow, whatever walls run into them. A perfectly matched layer sends back a thousandth in the open, but feeds waves that cannot travel, as in corridors and shafts: with walls around it the field grew without end.
 - Work is done in bricks of 8^{3} cells of three kinds (open air, walls, layer), in the order in which sound gets to them: at the start only the ball the sound has reached costs anything.
 - Recordings come back from the graphics card without waiting (=lrg_air_wave_get_recording()= with =wait= off).
 
@@ -73,18 +73,21 @@ What a listener records of the click is, =delay= samples later, the low part of 
 |-------+---------+--------|
 | Seven modes of a box of 8 x 4 x 6 m, 21 to 56 Hz | f = c/2 sqrt(sum (n/L)^{2}) | 0.09 % off at worst |
 | Mode between walls off the lattice, 5.27 m apart, 32.56 Hz | the same | -0.25 %, also with 0.5 m |
-| Pressure 2 to 16 m from a source in the open | 1/r | -0.02 dB at 20 Hz, -0.18 at 63, -0.48 at 100 |
+| Pressure 2 to 16 m from a source in the open | 1/r | -0.02 dB at 20 Hz, -0.18 at 63, -0.46 at 100 |
 | Speed of the wave | 343.2 m/s | -0.6 % at 100 Hz, less below |
-| What open sides send back | a place too large to answer | -80 dB at 15 Hz, -60 dB at 100 Hz |
-| Reflection of tile, wood, carpet, mineral wool at 63 and 125 Hz | (1 - Y) / (1 + Y) | within 0.042 |
-| T60 of a room of 829 m^{3} with things in it, absorption 0.05, 0.1, 0.2 | Eyring | -19 %, -7 %, -6 % |
+| What an open side sends back at right angles, 15 to 100 Hz | a place too large to answer | -19 to -23 dB |
+| Corridors, shafts, yards that run into open sides, hard and soft | the field dies out | yes, in every one |
+| Y of tile, wood, glass, concrete block at 63 and 125 Hz, from what a wall sends back | Paris' formula | within 17 % |
+| Y of gypsum board; mineral wool | the same | within 31 %; 13 % |
+| T60 of a bare room of 857 m^{3}, 40 to 120 Hz, absorption 0.05, 0.1, 0.2 | the sum of its modes | -1 %, -1 %, +2 % |
+| T60 with things in it | Eyring | +21 %, +20 %, +20 % |
 | Source and listener change places | the same sound | 2e-5 of the peak |
 | Energy, hard walls, 2.5 s | stays | 1.00000 of it left |
 | Energy, wood and board | falls at every look | yes |
 | Hole in a thin wall at 20 Hz, 0.5, 1.0, 1.5 m wide | Rayleigh's conductivity, 2 sqrt(S / pi) | -2.8, -1.4, -1.0 dB |
-| Graphics card and processor | each other | 1e-6 of the peak |
+| Graphics card and processor | each other | 1e-5 of the peak |
 
-The high frequencies lose 0.4 dB where a source or listener lies between cells.
+Eyring's formula is for sound that comes evenly from everywhere, above some 150 Hz in that room; below it single modes decide, and those along one axis last longer. The high frequencies lose 0.4 dB where a source or listener lies between cells.
 
 ** Where it stops being right
 :PROPERTIES:
@@ -93,6 +96,7 @@ The high frequencies lose 0.4 dB where a source or listener lies between cells.
 - Above the highest frequency: waves along the axes are 3 % late there, and soon worse.
 - Holes narrower than about three cells are too quiet, see the table: a door of 0.9 m needs cells of 0.25 m.
 - Cells of 0.5 m give the flat's responses between 22 and 100 Hz within 4 dB of cells of 0.125 m, cells of 0.25 m within 1.1 dB.
+- An open side sends back about a tenth of the pressure up to 60 degrees off its normal, a fifth at 70 and nearly half at 78. With several near the source and the listener that is 1 dB or so. Keep them some metres away from what matters.
 - Sound is linear. A blast above some 165 dB is not, and steepens.
 - Sound does not go through walls; panes and thin walls do not swing.
 - Absorption at 63 Hz is a guess in every table ([[file:materials.org::#air-material-table][materials]]).
@@ -105,18 +109,19 @@ The high frequencies lose 0.4 dB where a source or listener lies between cells.
 
 | Place and cells | Cells | 1 s of sound | the same, processor | 50 ms known | 250 ms known |
 |-----------------+-------+--------------+---------------------+-------------+--------------|
-| Town 64 x 32 x 64 m, 0.5 m | 1.66 M | 872 | 5144 | 11.4 | 158 |
-| Flat 20 x 6 x 18 m, 0.25 m | 0.34 M | 378 | 2229 | 18.8 | 96 |
-| Flat, 0.5 m | 0.08 M | 67 | 345 | 5.1 | 21 |
-| Hall 30 x 12 x 24 m, 0.25 m | 0.97 M | 1051 | 6863 | 29 | 243 |
-| Hall, 0.5 m | 0.20 M | 137 | 792 | 8.2 | 38 |
+| Town 64 x 32 x 64 m, 0.5 m | 1.66 M | 1011 | 4310 | 11.3 | 179 |
+| Flat 20 x 6 x 18 m, 0.25 m | 0.34 M | 390 | 1538 | 18.6 | 98 |
+| Flat, 0.5 m | 0.08 M | 66 | 220 | 5.1 | 21 |
+| Hall 30 x 12 x 24 m, 0.25 m | 0.97 M | 1154 | 5683 | 31 | 263 |
+| Hall, 0.5 m | 0.20 M | 147 | 537 | 8.6 | 38 |
 
-Beside photoreal frames (=air-prototype --bench-frames data/photoreal-game/lane.rlevel=, 1280 x 720, 15.1 ms without a field):
+Beside photoreal frames (=air-prototype --bench-frames data/photoreal-game/lane.rlevel=, 1280 x 720, 14.9 ms without a field):
 
 | Field | Share of real time | Frame |
 |-------+--------------------+-------|
-| Town, 0.5 m | 1/8, 1/4, 1/2, 1 | 15.2, 16.5, 20.2, 27.9 ms |
-| Flat, 0.25 m | 1/8, 1/4, 1/2, 1 | 14.8, 15.0, 16.3, 19.5 ms |
+| Town, 0.5 m | 1/8, 1/4, 1/2, 1 | 15.0, 16.8, 21.0, 29.9 ms |
+| Flat, 0.25 m | 1/8, 1/4, 1/2, 1 | 14.8, 15.1, 15.9, 19.6 ms |
+| Flat, 0.5 m | 1/8, 1/4, 1/2, 1 | 14.9, 15.0, 15.2, 14.9 ms |
 
 So a live game can afford about 2 ms of the graphics card a frame: a building at 0.5 m in real time, a town at an eighth of it. Sound needs 2.9 ms a metre, and a result is a frame or two late, so a listener nearer than about 10 m would hear the low part late. What follows from that for phase 3:
 
