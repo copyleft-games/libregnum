@@ -1564,7 +1564,19 @@ test_mixer (void)
 			g_assert_cmpfloat (out[n - 1u], ==, 0.5f);
 	}
 	g_assert_cmpuint (calls, >, 0);
+	/* one that plays and one that has not begun */
+	lrg_air_sound_play_wave (sound, wave, 94.0f, TRUE, source);
 	lrg_audio_source_reset (LRG_AUDIO_SOURCE (sound));
+	for (round = 0; round < 8; round++)
+	{
+		g_autofree gfloat *out = NULL;
+		gsize              n;
+
+		lrg_air_sound_update (sound);
+		out = lrg_audio_mixer_render (mixer, 9600, &n);
+	}
+	lrg_air_sound_update (sound);
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (sound), ==, 0);
 	g_type_ensure (LRG_TYPE_AIR_EARS);
 }
 

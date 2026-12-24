@@ -282,6 +282,7 @@ struct _LrgAirSound
 	/* the solver's */
 	GMutex           solving;
 	AirRun          *run;
+	gboolean         run_begun;
 	gfloat           settled[3];      /* where places were made around */
 	guint64          settled_serial;
 	gboolean         has_settled;
@@ -307,6 +308,7 @@ struct _LrgAirSound
 	gfloat           full_scale;      /* pascal */
 
 	gint             clock;           /* blocks rendered; it wraps */
+	gint             ends;            /* every sound is to stop */
 
 	/* microseconds, in tenths, for the game to read */
 	gint             load_sum;
@@ -1011,14 +1013,8 @@ lrg_air_sound_render (LrgAudioSource *source,
 static void
 lrg_air_sound_reset (LrgAudioSource *source)
 {
-	LrgAirSound *self = LRG_AIR_SOUND (source);
-	guint        i;
-
-	g_mutex_lock (&self->lock);
-	for (i = 0; i < self->max_sounds; i++)
-		if (self->sounds[i].state != SOUND_FREE)
-			self->sounds[i].state = SOUND_ENDING;
-	g_mutex_unlock (&self->lock);
+	/* this may be the audio thread: the planner does it */
+	g_atomic_int_set (&LRG_AIR_SOUND (source)->ends, 1);
 }
 
 static void
@@ -1565,6 +1561,21 @@ by_wish (gconstpointer a,
 	return (x->loudness < y->loudness) - (x->loudness > y->loudness);
 }
 
+/* With the lock. */
+static void
+end_sound (Sound *sound)
+{
+	if (sound->state == SOUND_NEW)
+	{
+		/* the audio thread does not know of it */
+		g_clear_pointer (&sound->samples, g_free);
+		g_clear_object (&sound->source);
+		sound->state = SOUND_FREE;
+	}
+	else if (sound->state == SOUND_PLAYING)
+		sound->state = SOUND_ENDING;
+}
+
 /* One round: every sound's arrivals, and the response that needs it most (all
  * of them with @all).  Returns whether more is to be done. */
 static gboolean
@@ -1586,6 +1597,9 @@ plan (LrgAirSound *self,
 	collect (self);
 	sounds = g_new (Sound, self->max_sounds);
 	g_mutex_lock (&self->lock);
+	if (g_atomic_int_compare_and_exchange (&self->ends, 1, 0))
+		for (i = 0; i < self->max_sounds; i++)
+			end_sound (&self->sounds[i]);
 	memcpy (sounds, self->sounds, self->max_sounds * sizeof (Sound));
 	for (i = 0; i < self->max_sounds; i++)
 		if (self->sounds[i].state == SOUND_NEW && self->has_listener)
@@ -1824,12 +1838,10 @@ planner_main (gpointer data)
  * yet. */
 static AirRun *
 next_run (LrgAirSound *self,
-          gboolean     ahead,
-          guint        threads)
+          gboolean     ahead)
 {
 	g_autoptr(LrgAirSnapshot)  snap = NULL;
 	g_autoptr(LrgAirResponses) store = NULL;
-	g_autoptr(LrgGpuCompute)   compute = NULL;
 	gfloat                     listener[3];
 	gfloat                     sources[MAX_SLOTS][3];
 	guint                      n_sources = 0;
@@ -1852,7 +1864,6 @@ next_run (LrgAirSound *self,
 	}
 	snap = lrg_air_snapshot_ref (self->snapshot);
 	store = g_object_ref (self->responses);
-	compute = self->compute != NULL ? g_object_ref (self->compute) : NULL;
 	memcpy (listener, self->listener, sizeof listener);
 	cell = self->live_cell;
 	seconds = self->live_seconds;
@@ -1927,10 +1938,43 @@ next_run (LrgAirSound *self,
 			}
 		}
 		if (place >= 0)
-			return _lrg_air_run_new (store, snap, levels[l], (guint) place, seconds, reach,
-			                         compute != NULL ? LRG_AIR_BACKEND_GPU : LRG_AIR_BACKEND_CPU, compute, threads, NULL);
+			return _lrg_air_run_prepare (store, snap, levels[l], (guint) place, seconds, reach, NULL);
 	}
 	return NULL;
+}
+
+/* What the solver thread does in one go; returns FALSE when it can rest.  With
+ * the graphics card the waves themselves run in lrg_air_sound_update(). */
+static gboolean
+solve (LrgAirSound *self,
+       gboolean     gpu)
+{
+	if (self->run == NULL)
+	{
+		self->run = next_run (self, TRUE);
+		self->run_begun = FALSE;
+		return self->run != NULL && !gpu;
+	}
+	if (_lrg_air_run_is_recorded (self->run))
+	{
+		_lrg_air_run_finish (self->run);
+		g_clear_pointer (&self->run, _lrg_air_run_free);
+		return TRUE;
+	}
+	if (gpu)
+		return FALSE;
+	if (!self->run_begun)
+	{
+		self->run_begun = TRUE;
+		if (!_lrg_air_run_begin (self->run, LRG_AIR_BACKEND_CPU, NULL, MAX (g_get_num_processors () / 4u, 1u), NULL))
+		{
+			g_clear_pointer (&self->run, _lrg_air_run_free);
+			return FALSE;
+		}
+		return TRUE;
+	}
+	(void) _lrg_air_run_step (self->run, 32, TRUE);
+	return TRUE;
 }
 
 static gpointer
@@ -1941,29 +1985,22 @@ solver_main (gpointer data)
 	g_mutex_lock (&self->lock);
 	while (!self->quit)
 	{
-		if (self->offline || self->compute != NULL || self->live_cell <= 0.0f)
+		const gboolean gpu = self->compute != NULL;
+		gboolean       more;
+
+		if (self->offline || self->live_cell <= 0.0f)
 		{
 			g_cond_wait (&self->wake_solver, &self->lock);
 			continue;
 		}
 		g_mutex_unlock (&self->lock);
-
 		g_mutex_lock (&self->solving);
-		if (self->run == NULL)
-			self->run = next_run (self, TRUE, MAX (g_get_num_processors () / 4u, 1u));
-		if (self->run != NULL && _lrg_air_run_step (self->run, 32, TRUE))
-			g_clear_pointer (&self->run, _lrg_air_run_free);
-		else if (self->run == NULL)
-		{
-			g_mutex_unlock (&self->solving);
-			g_mutex_lock (&self->lock);
-			/* nothing to do: look again now and then */
-			if (!self->quit)
-				g_cond_wait_until (&self->wake_solver, &self->lock, g_get_monotonic_time () + 100000);
-			continue;
-		}
+		more = solve (self, gpu);
 		g_mutex_unlock (&self->solving);
 		g_mutex_lock (&self->lock);
+		/* nothing to do: look again now and then */
+		if (!more && !self->quit)
+			g_cond_wait_until (&self->wake_solver, &self->lock, g_get_monotonic_time () + (gpu ? 8000 : 100000));
 	}
 	g_mutex_unlock (&self->lock);
 	return NULL;
@@ -2467,14 +2504,8 @@ lrg_air_sound_stop (LrgAirSound *self,
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
 	g_mutex_lock (&self->lock);
 	sound = find_sound (self, id);
-	if (sound != NULL && sound->state == SOUND_NEW)
-	{
-		g_clear_pointer (&sound->samples, g_free);
-		g_clear_object (&sound->source);
-		sound->state = SOUND_FREE;
-	}
-	else if (sound != NULL)
-		sound->state = SOUND_ENDING;
+	if (sound != NULL)
+		end_sound (sound);
 	g_mutex_unlock (&self->lock);
 }
 
@@ -2531,8 +2562,9 @@ lrg_air_sound_get_quality (LrgAirSound *self,
 void
 lrg_air_sound_update (LrgAirSound *self)
 {
-	gboolean offline;
-	gboolean gpu;
+	g_autoptr(LrgGpuCompute) compute = NULL;
+	gboolean                 offline;
+	gboolean                 gpu;
 
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
 
@@ -2551,6 +2583,8 @@ lrg_air_sound_update (LrgAirSound *self)
 	}
 	offline = self->offline;
 	gpu = self->compute != NULL;
+	if (gpu)
+		compute = g_object_ref (self->compute);
 	self->news++;
 	g_cond_signal (&self->wake);
 	g_mutex_unlock (&self->lock);
@@ -2559,10 +2593,24 @@ lrg_air_sound_update (LrgAirSound *self)
 	{
 		/* what is not known is worked out now, but nothing ahead */
 		g_mutex_lock (&self->solving);
-		while (self->run != NULL || (self->run = next_run (self, FALSE, 0)) != NULL)
+		for (;;)
 		{
+			if (self->run == NULL)
+			{
+				self->run = next_run (self, FALSE);
+				self->run_begun = FALSE;
+			}
+			if (self->run == NULL)
+				break;
+			if (!self->run_begun && !_lrg_air_run_is_recorded (self->run)
+			    && !_lrg_air_run_begin (self->run, gpu ? LRG_AIR_BACKEND_GPU : LRG_AIR_BACKEND_CPU, compute, 0, NULL))
+			{
+				g_clear_pointer (&self->run, _lrg_air_run_free);
+				break;
+			}
 			while (!_lrg_air_run_step (self->run, 256, TRUE))
 				;
+			_lrg_air_run_finish (self->run);
 			g_clear_pointer (&self->run, _lrg_air_run_free);
 		}
 		g_mutex_unlock (&self->solving);
@@ -2570,10 +2618,14 @@ lrg_air_sound_update (LrgAirSound *self)
 	}
 	else if (gpu && g_mutex_trylock (&self->solving))
 	{
-		if (self->run == NULL)
-			self->run = next_run (self, TRUE, 0);
-		if (self->run != NULL && _lrg_air_run_step (self->run, 24, FALSE))
-			g_clear_pointer (&self->run, _lrg_air_run_free);
+		if (self->run != NULL && !self->run_begun)
+		{
+			self->run_begun = TRUE;
+			if (!_lrg_air_run_begin (self->run, LRG_AIR_BACKEND_GPU, compute, 0, NULL))
+				g_clear_pointer (&self->run, _lrg_air_run_free);
+		}
+		else if (self->run != NULL && !_lrg_air_run_is_recorded (self->run))
+			(void) _lrg_air_run_step (self->run, 24, FALSE);
 		g_mutex_unlock (&self->solving);
 	}
 }

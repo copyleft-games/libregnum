@@ -758,6 +758,7 @@ typedef struct
 	gint     open_listener;   /* of the one without walls, -1 for none */
 	gboolean in_sight;
 	gfloat   length;
+	gfloat   at[3];           /* the middle of its cell */
 	gfloat   model[LRG_AIR_N_BANDS];
 } Target;
 
@@ -775,6 +776,13 @@ struct _AirRun
 	guint            open_left;
 	gfloat           seconds;
 	gfloat           cell;
+	guint            level;
+	gfloat           reach;
+	gfloat           at[3];
+	gfloat           farthest;      /* target in sight */
+	LrgAirSnapshot  *empty;
+	GPtrArray       *heard;         /* GArray of gfloat, two for each target; NULL until all is recorded */
+	gdouble          rate;
 };
 
 void
@@ -785,6 +793,8 @@ _lrg_air_run_free (AirRun *run)
 	g_clear_object (&run->wave);
 	g_clear_object (&run->open);
 	g_clear_pointer (&run->snapshot, lrg_air_snapshot_unref);
+	g_clear_pointer (&run->empty, lrg_air_snapshot_unref);
+	g_clear_pointer (&run->heard, g_ptr_array_unref);
 	g_clear_object (&run->store);
 	g_clear_pointer (&run->run, run_free);
 	g_array_unref (run->targets);
@@ -850,27 +860,21 @@ open_space (LrgAirSnapshot *snap,
 }
 
 AirRun *
-_lrg_air_run_new (LrgAirResponses  *store,
-                  LrgAirSnapshot   *snapshot,
-                  guint             level,
-                  guint             place,
-                  gfloat            seconds,
-                  gfloat            reach,
-                  LrgAirBackend     backend,
-                  LrgGpuCompute    *compute,
-                  guint             threads,
-                  GError          **error)
+_lrg_air_run_prepare (LrgAirResponses  *store,
+                      LrgAirSnapshot   *snapshot,
+                      guint             level,
+                      guint             place,
+                      gfloat            seconds,
+                      gfloat            reach,
+                      GError          **error)
 {
 	AirRun                 *run = g_new0 (AirRun, 1);
 	g_autoptr(LrgAirPaths)  paths = NULL;
 	const LrgAirRoom       *room;
 	const gfloat            cell = lrg_air_snapshot_get_cell_size (snapshot, level);
-	gfloat                  at[3];
+	const gfloat            margin = 3.0f;
 	gfloat                  lo[3];
 	gfloat                  hi[3];
-	gfloat                  farthest = 0.0f;
-	g_autofree gfloat      *click = NULL;
-	guint                   n_click;
 	guint                   n_places;
 	guint                   i;
 	guint                   k;
@@ -880,31 +884,23 @@ _lrg_air_run_new (LrgAirResponses  *store,
 	run->snapshot = lrg_air_snapshot_ref (snapshot);
 	run->seconds = seconds;
 	run->cell = cell;
-	if (!lrg_air_responses_get_place (store, place, at))
+	run->level = level;
+	run->reach = reach;
+	if (!lrg_air_responses_get_place (store, place, run->at))
 	{
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "There is no place %u", place);
 		goto fail;
 	}
-	snap_to_cell (snapshot, level, at);
+	snap_to_cell (snapshot, level, run->at);
 	if (bands_of_cell (cell) == 0)
 	{
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "Cells of %.2f m are too large for sound", (gdouble) cell);
 		goto fail;
 	}
-	for (k = 0; k < 3; k++)
-	{
-		lo[k] = at[k] - reach;
-		hi[k] = at[k] + reach;
-	}
-	run->wave = lrg_air_wave_new (snapshot, level, reach > 0.0f ? lo : NULL, reach > 0.0f ? hi : NULL, SPEED, backend, compute, error);
-	if (run->wave == NULL)
-		goto fail;
-	if (threads > 0)
-		_lrg_air_wave_set_threads (run->wave, threads);
 
 	/* who listens: every place there is a way to, the nearest first */
 	paths = lrg_air_paths_new (snapshot);
-	lrg_air_paths_set_listener (paths, at, reach > 0.0f ? 1.5f * reach : 200.0f);
+	lrg_air_paths_set_listener (paths, run->at, reach > 0.0f ? 1.5f * reach : 200.0f);
 	n_places = lrg_air_responses_get_n_places (store);
 	for (i = 0; i < n_places; i++)
 	{
@@ -915,8 +911,8 @@ _lrg_air_run_new (LrgAirResponses  *store,
 		if (!lrg_air_responses_get_place (store, i, to))
 			break;
 		snap_to_cell (snapshot, level, to);
-		if (reach > 0.0f && (fabsf (to[0] - at[0]) > reach - 1.0f || fabsf (to[1] - at[1]) > reach - 1.0f
-		                     || fabsf (to[2] - at[2]) > reach - 1.0f))
+		if (reach > 0.0f && (fabsf (to[0] - run->at[0]) > reach - 1.0f || fabsf (to[1] - run->at[1]) > reach - 1.0f
+		                     || fabsf (to[2] - run->at[2]) > reach - 1.0f))
 			continue;
 		if (!lrg_air_paths_find (paths, to, &path))
 			continue;
@@ -924,91 +920,46 @@ _lrg_air_run_new (LrgAirResponses  *store,
 		target.place = i;
 		target.in_sight = path.in_sight;
 		target.length = i == place ? 0.0f : path.length;
+		target.listener = -1;
+		target.open_listener = -1;
+		memcpy (target.at, to, sizeof target.at);
 		g_array_append_val (run->targets, target);
 	}
 	g_array_sort (run->targets, by_length);
 	if (run->targets->len > LRG_AIR_WAVE_MAX_POINTS)
 		g_array_set_size (run->targets, LRG_AIR_WAVE_MAX_POINTS);
+	for (k = 0; k < 3; k++)
+	{
+		lo[k] = run->at[k] - margin;
+		hi[k] = run->at[k] + margin;
+	}
 	for (i = 0; i < run->targets->len; i++)
 	{
-		Target            *target = &g_array_index (run->targets, Target, i);
-		g_autofree gfloat *decay = g_new (gfloat, LRG_AIR_N_BANDS * 64u);
-		gfloat             to[3];
-		guint              b;
+		Target *target = &g_array_index (run->targets, Target, i);
+		gfloat  decay[LRG_AIR_N_BANDS * 64];
+		guint   b;
 
-		(void) lrg_air_responses_get_place (store, target->place, to);
-		snap_to_cell (snapshot, level, to);
-		target->listener = lrg_air_wave_add_listener (run->wave, to);
-		target->open_listener = -1;
-		if (target->in_sight)
-			farthest = MAX (farthest, target->length);
-		lrg_air_paths_get_decay (paths, to, FALSE, 0.02f, 64, decay);
+		lrg_air_paths_get_decay (paths, target->at, FALSE, 0.02f, 64, decay);
 		for (b = 0; b < LRG_AIR_N_BANDS; b++)
 			for (k = 0; k < 64; k++)
 				target->model[b] += decay[b * 64u + k] * 0.02f;
-	}
-
-	/* higher than the cells are good for, so that the click takes nothing from
-	 * what is kept; the rest is filtered out afterwards */
-	click = lrg_air_wave_make_impulse (run->wave, 2.0f * lrg_air_wave_get_max_frequency (run->wave), &n_click, &run->delay);
-	if (!lrg_air_wave_play (run->wave, at, click, n_click))
-	{
-		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "Place %u is not in open space", place);
-		goto fail;
-	}
-	run->left = (guint) ceil ((seconds + farthest / SPEED) * lrg_air_wave_get_rate (run->wave)) + 2u * run->delay;
-	/* the same without walls */
-	{
-		g_autoptr(LrgAirSnapshot) empty = NULL;
-		const gfloat              margin = 3.0f;
-
+		if (!target->in_sight)
+			continue;
+		run->farthest = MAX (run->farthest, target->length);
 		for (k = 0; k < 3; k++)
 		{
-			lo[k] = at[k] - margin;
-			hi[k] = at[k] + margin;
+			lo[k] = MIN (lo[k], target->at[k] - margin);
+			hi[k] = MAX (hi[k], target->at[k] + margin);
 		}
-		for (i = 0; i < run->targets->len; i++)
-		{
-			const Target *target = &g_array_index (run->targets, Target, i);
-			gfloat        to[3];
-
-			if (!target->in_sight || !lrg_air_responses_get_place (store, target->place, to))
-				continue;
-			snap_to_cell (snapshot, level, to);
-			for (k = 0; k < 3; k++)
-			{
-				lo[k] = MIN (lo[k], to[k] - margin);
-				hi[k] = MAX (hi[k], to[k] + margin);
-			}
-		}
-		empty = open_space (snapshot, lo, hi);
-		run->open = lrg_air_wave_new (empty, level, NULL, NULL, SPEED, backend, compute, error);
-		if (run->open == NULL)
-			goto fail;
-		if (threads > 0)
-			_lrg_air_wave_set_threads (run->open, threads);
-		(void) lrg_air_wave_play (run->open, at, click, n_click);
-		for (i = 0; i < run->targets->len; i++)
-		{
-			Target *target = &g_array_index (run->targets, Target, i);
-			gfloat  to[3];
-
-			if (target->in_sight && lrg_air_responses_get_place (store, target->place, to))
-			{
-				snap_to_cell (snapshot, level, to);
-				target->open_listener = lrg_air_wave_add_listener (run->open, to);
-			}
-		}
-		run->open_left = MIN ((guint) ceil ((1.05f * farthest / SPEED + 0.008f) * lrg_air_wave_get_rate (run->wave)) + 2u * run->delay,
-		                      run->left);
 	}
+	run->empty = open_space (snapshot, lo, hi);
 
 	run->run = g_new0 (Run, 1);
 	run->run->place = place;
 	run->run->bands = bands_of_cell (cell);
 	run->run->reach = reach;
-	run->run->holes = holes_near (snapshot, at, reach);
-	room = lrg_air_snapshot_find_room (snapshot, lrg_air_snapshot_get_room_at (snapshot, at));
+	run->run->holes = holes_near (snapshot, run->at, reach);
+	room = lrg_air_snapshot_find_room (snapshot, lrg_air_snapshot_get_room_at (snapshot, run->at));
 	if (room != NULL)
 	{
 		run->run->room[0] = room->volume;
@@ -1019,6 +970,61 @@ _lrg_air_run_new (LrgAirResponses  *store,
 fail:
 	_lrg_air_run_free (run);
 	return NULL;
+}
+
+gboolean
+_lrg_air_run_begin (AirRun         *run,
+                    LrgAirBackend   backend,
+                    LrgGpuCompute  *compute,
+                    guint           threads,
+                    GError        **error)
+{
+	g_autofree gfloat *click = NULL;
+	guint              n_click;
+	gfloat             lo[3];
+	gfloat             hi[3];
+	guint              i;
+	guint              k;
+
+	for (k = 0; k < 3; k++)
+	{
+		lo[k] = run->at[k] - run->reach;
+		hi[k] = run->at[k] + run->reach;
+	}
+	run->wave = lrg_air_wave_new (run->snapshot, run->level, run->reach > 0.0f ? lo : NULL, run->reach > 0.0f ? hi : NULL, SPEED,
+	                              backend, compute, error);
+	if (run->wave == NULL)
+		return FALSE;
+	/* the same without walls */
+	run->open = lrg_air_wave_new (run->empty, run->level, NULL, NULL, SPEED, backend, compute, error);
+	if (run->open == NULL)
+		return FALSE;
+	if (threads > 0)
+	{
+		_lrg_air_wave_set_threads (run->wave, threads);
+		_lrg_air_wave_set_threads (run->open, threads);
+	}
+	run->rate = lrg_air_wave_get_rate (run->wave);
+	/* higher than the cells are good for, so that the click takes nothing from
+	 * what is kept; the rest is filtered out afterwards */
+	click = lrg_air_wave_make_impulse (run->wave, 2.0f * lrg_air_wave_get_max_frequency (run->wave), &n_click, &run->delay);
+	if (!lrg_air_wave_play (run->wave, run->at, click, n_click))
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "Place %u is not in open space", run->run->place);
+		return FALSE;
+	}
+	(void) lrg_air_wave_play (run->open, run->at, click, n_click);
+	for (i = 0; i < run->targets->len; i++)
+	{
+		Target *target = &g_array_index (run->targets, Target, i);
+
+		target->listener = lrg_air_wave_add_listener (run->wave, target->at);
+		if (target->in_sight)
+			target->open_listener = lrg_air_wave_add_listener (run->open, target->at);
+	}
+	run->left = (guint) ceil ((run->seconds + run->farthest / SPEED) * run->rate) + 2u * run->delay;
+	run->open_left = MIN ((guint) ceil ((1.05f * run->farthest / SPEED + 0.008f) * run->rate) + 2u * run->delay, run->left);
+	return TRUE;
 }
 
 /* A recording as the response from the first arrival on, at the rate it is
@@ -1032,7 +1038,7 @@ make_pair (AirRun       *run,
            guint         n_x)
 {
 	const guint        bands = run->run->bands;
-	const gdouble      rate = lrg_air_wave_get_rate (run->wave);
+	const gdouble      rate = run->rate;
 	const gdouble      low_rate = rate_of (bands);
 	const gdouble      ratio = rate / low_rate;
 	const gdouble      cut = 0.46 / ratio;                     /* of the samples of @x */
@@ -1108,17 +1114,33 @@ make_pair (AirRun       *run,
 	return pair;
 }
 
+/* A recording of its own. */
+static GArray *
+keep_recording (LrgAirWave *wave,
+                gint        listener)
+{
+	GArray *out = g_array_new (FALSE, FALSE, sizeof (gfloat));
+
+	if (listener >= 0)
+	{
+		guint         n;
+		const gfloat *x = lrg_air_wave_get_recording (wave, (guint) listener, TRUE, &n);
+
+		g_array_append_vals (out, x, n);
+	}
+	return out;
+}
+
 gboolean
 _lrg_air_run_step (AirRun   *run,
                    guint     steps,
                    gboolean  wait)
 {
-	LrgAirResponses     *store = run->store;
-	g_autoptr(GPtrArray) made = NULL;
-	guint                n;
-	guint                need;
-	guint                i;
+	guint n;
+	guint i;
 
+	if (run->heard != NULL)
+		return TRUE;
 	if (run->open_left > 0)
 	{
 		n = MIN (steps, run->open_left);
@@ -1134,32 +1156,48 @@ _lrg_air_run_step (AirRun   *run,
 	}
 	if (run->left > 0 || run->open_left > 0)
 		return FALSE;
-	need = (guint) lrg_air_wave_get_step (run->wave);
 	if (run->targets->len > 0)
 	{
 		(void) lrg_air_wave_get_recording (run->wave, 0, wait, &n);
-		if (n < need)
+		if (n < (guint) lrg_air_wave_get_step (run->wave))
 			return FALSE;
 	}
-
-	made = g_ptr_array_new ();
+	run->heard = g_ptr_array_new_with_free_func ((GDestroyNotify) g_array_unref);
 	for (i = 0; i < run->targets->len; i++)
 	{
 		const Target *target = &g_array_index (run->targets, Target, i);
-		const gfloat *x;
-		const gfloat *y = NULL;
-		guint         n_x = 0;
-		guint         n_y = 0;
 
-		if (target->listener < 0)
-		{
-			g_ptr_array_add (made, NULL);
-			continue;
-		}
-		x = lrg_air_wave_get_recording (run->wave, (guint) target->listener, TRUE, &n_x);
-		if (target->open_listener >= 0)
-			y = lrg_air_wave_get_recording (run->open, (guint) target->open_listener, TRUE, &n_y);
-		g_ptr_array_add (made, make_pair (run, target, x, y, n_y, n_x));
+		g_ptr_array_add (run->heard, keep_recording (run->wave, target->listener));
+		g_ptr_array_add (run->heard, keep_recording (run->open, target->open_listener));
+	}
+	/* here, where they were made */
+	g_clear_object (&run->wave);
+	g_clear_object (&run->open);
+	return TRUE;
+}
+
+gboolean
+_lrg_air_run_is_recorded (AirRun *run)
+{
+	return run->heard != NULL;
+}
+
+void
+_lrg_air_run_finish (AirRun *run)
+{
+	LrgAirResponses     *store = run->store;
+	g_autoptr(GPtrArray) made = g_ptr_array_new ();
+	guint                i;
+
+	for (i = 0; i < run->targets->len; i++)
+	{
+		const Target *target = &g_array_index (run->targets, Target, i);
+		const GArray *x = g_ptr_array_index (run->heard, 2u * i);
+		const GArray *y = g_ptr_array_index (run->heard, 2u * i + 1u);
+
+		g_ptr_array_add (made, x->len == 0 ? NULL
+		                       : make_pair (run, target, (const gfloat *) (void *) x->data,
+		                                    y->len > 0 ? (const gfloat *) (void *) y->data : NULL, y->len, x->len));
 	}
 
 	g_mutex_lock (&store->lock);
@@ -1209,7 +1247,6 @@ _lrg_air_run_step (AirRun   *run,
 	g_ptr_array_add (store->runs, g_steal_pointer (&run->run));
 	store->stamp++;
 	g_mutex_unlock (&store->lock);
-	return TRUE;
 }
 
 gboolean
@@ -1223,17 +1260,23 @@ lrg_air_responses_measure (LrgAirResponses  *self,
                            LrgGpuCompute    *compute,
                            GError          **error)
 {
-	AirRun *run;
+	AirRun  *run;
+	gboolean done;
 
 	g_return_val_if_fail (LRG_IS_AIR_RESPONSES (self) && snapshot != NULL && level < LRG_AIR_N_LEVELS && seconds > 0.0f, FALSE);
 
-	run = _lrg_air_run_new (self, snapshot, level, place, seconds, reach, backend, compute, 0, error);
+	run = _lrg_air_run_prepare (self, snapshot, level, place, seconds, reach, error);
 	if (run == NULL)
 		return FALSE;
-	while (!_lrg_air_run_step (run, 512, TRUE))
-		;
+	done = _lrg_air_run_begin (run, backend, compute, 0, error);
+	if (done)
+	{
+		while (!_lrg_air_run_step (run, 512, TRUE))
+			;
+		_lrg_air_run_finish (run);
+	}
 	_lrg_air_run_free (run);
-	return TRUE;
+	return done;
 }
 
 gboolean

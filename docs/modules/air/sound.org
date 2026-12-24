@@ -223,7 +223,7 @@ On 16 cores and an Intel Arc B390:
 | 32 | 844 us | 996 |
 | 32, listener walking | 955 us | 1329 |
 
-The planner thread takes 4 to 6 ms a frame while the listener walks. Half a second of live waves takes 0.32 s of the graphics card or 0.87 s of the processor at 25 cm, 0.11 or 0.18 s at 50 cm; live waves run at 50 cm first. A bake of the flat, 24 places at 12.5 cm, takes 70 s and 0.3 MiB; at 6.25 cm a place takes 37 s.
+The planner thread takes 4 to 6 ms a frame while the listener walks. Half a second of live waves takes 0.32 s of the graphics card or 0.87 s of the processor at 25 cm, 0.11 or 0.18 s at 50 cm; live waves run at 50 cm first. With the graphics card their steps take about 1 ms of a frame, but setting up a run takes 8 to 26 ms of one, some dozen times for a flat; the processor's threads, the default, cost the frame nothing. A bake of the flat, 24 places at 12.5 cm, takes 70 s and 0.3 MiB; at 6.25 cm a place takes 37 s.
 
 ** Where it stops being right
 :PROPERTIES:

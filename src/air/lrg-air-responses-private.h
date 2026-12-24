@@ -16,24 +16,32 @@ G_BEGIN_DECLS
 
 #define AIR_MAX_ECHOES 6
 
-/* A run of the waves from one place. */
+/* A run of the waves from one place, in parts that can be done by different
+ * threads: only those that begin and go on need the one of the graphics card. */
 typedef struct _AirRun AirRun;
 
-G_GNUC_INTERNAL AirRun   * _lrg_air_run_new   (LrgAirResponses  *store,
-                                               LrgAirSnapshot   *snapshot,
-                                               guint             level,
-                                               guint             place,
-                                               gfloat            seconds,
-                                               gfloat            reach,
+/* Finds out who listens. */
+G_GNUC_INTERNAL AirRun   * _lrg_air_run_prepare (LrgAirResponses  *store,
+                                                 LrgAirSnapshot   *snapshot,
+                                                 guint             level,
+                                                 guint             place,
+                                                 gfloat            seconds,
+                                                 gfloat            reach,
+                                                 GError          **error);
+/* @threads of the processor, 0 for all. */
+G_GNUC_INTERNAL gboolean   _lrg_air_run_begin (AirRun           *run,
                                                LrgAirBackend     backend,
                                                LrgGpuCompute    *compute,
                                                guint             threads,
                                                GError          **error);
-/* Goes on for some steps.  Returns TRUE when it is done and the responses are
- * in the store.  Without @wait the end can take some calls longer. */
+/* Goes on for some steps.  Returns TRUE when all is recorded.  Without @wait
+ * the end can take some calls longer. */
 G_GNUC_INTERNAL gboolean   _lrg_air_run_step  (AirRun           *run,
                                                guint             steps,
                                                gboolean          wait);
+G_GNUC_INTERNAL gboolean   _lrg_air_run_is_recorded (AirRun     *run);
+/* Puts the responses into the store. */
+G_GNUC_INTERNAL void       _lrg_air_run_finish (AirRun          *run);
 G_GNUC_INTERNAL void       _lrg_air_run_free  (AirRun           *run);
 
 /* The nearest place within @radius that @point sees, or -1. */
