@@ -275,6 +275,8 @@ mirror_bone (LrgRig   *self,
 	const LrgRigBone *from = BONE (self, self->bones->len - 1);
 	LrgRigBone        bone = *from;
 	gchar            *name = other_side (from->name);
+	/* not in the array when that grows */
+	const gboolean    to = g_array_index (has_to, gboolean, has_to->len - 1);
 	guint             i;
 
 	if (name == NULL || lrg_rig_find_bone (self, name) >= 0 || self->bones->len >= MAX_BONES)
@@ -301,7 +303,7 @@ mirror_bone (LrgRig   *self,
 		}
 	}
 	g_array_append_val (self->bones, bone);
-	g_array_append_val (has_to, g_array_index (has_to, gboolean, has_to->len - 1));
+	g_array_append_val (has_to, to);
 }
 
 static gboolean
