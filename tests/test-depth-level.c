@@ -59,6 +59,58 @@ on_pulse (LrgAirSoundBus *bus,
 	(void) bus;
 }
 
+/* The level of the example without what is only to be looked at, whose shapes and
+ * textures take seconds to make.  All files it names have to be there. */
+static gchar *
+make_plain (void)
+{
+	static const gchar   from[] = "../examples/data/depth/submarine.rlevel";
+	g_autoptr(GError)    error = NULL;
+	g_autofree gchar    *text = NULL;
+	g_auto(GStrv)        lines = NULL;
+	GString             *out = g_string_new (NULL);
+	gchar               *path;
+	guint                files = 0;
+	guint                i;
+	gint                 fd;
+
+	g_assert_true (g_file_get_contents (from, &text, NULL, &error));
+	g_assert_no_error (error);
+	lines = g_strsplit (text, "\n", -1);
+	for (i = 0; lines[i] != NULL; i++)
+	{
+		gchar *name = strstr (lines[i], "submarine/");
+
+		for (; name != NULL && strstr (lines[i], "visual:") != NULL; name = strstr (name + 1, "submarine/"))
+		{
+			g_autofree gchar *file = g_strndup (name, strcspn (name, ",} "));
+			g_autofree gchar *full = g_build_filename ("../examples/data/depth", file, NULL);
+
+			g_assert_true (g_file_test (full, G_FILE_TEST_EXISTS));
+			files++;
+		}
+		if (strstr (lines[i], "kind: mesh_asset") != NULL)
+			continue;
+		name = strstr (lines[i], "material: submarine/");
+		if (name != NULL)
+		{
+			const gchar *rest = name + strcspn (name, ",}");
+
+			g_string_append_len (out, lines[i], name - lines[i]);
+			g_string_append_printf (out, "material: {color: [0.6, 0.6, 0.6, 1.0]}%s\n", rest);
+		}
+		else
+			g_string_append_printf (out, "%s\n", lines[i]);
+	}
+	g_assert_cmpuint (files, >, 20);
+	fd = g_file_open_tmp ("lrg-submarine-XXXXXX.rlevel", &path, &error);
+	g_assert_no_error (error);
+	(void) g_close (fd, NULL);
+	g_assert_true (g_file_set_contents (path, out->str, -1, NULL));
+	g_string_free (out, TRUE);
+	return path;
+}
+
 static void
 open_boat (Boat   *boat,
            gfloat  depth)
@@ -69,7 +121,12 @@ open_boat (Boat   *boat,
 
 	memset (boat, 0, sizeof *boat);
 	boat->world = lrg_world3d_new ();
-	level = lrg_level_load_world3d ("../examples/data/depth/submarine.rlevel", boat->world, &error);
+	{
+		g_autofree gchar *path = make_plain ();
+
+		level = lrg_level_load_world3d (path, boat->world, &error);
+		(void) g_remove (path);
+	}
 	g_assert_no_error (error);
 	g_assert_nonnull (level);
 	boat->ship = lrg_world3d_find_by_name (boat->world, "Submarine");

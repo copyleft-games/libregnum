@@ -5,5 +5,5 @@
 #
 # Their marks, red where it gets dangerous.
 shape: gauge-marks.shape.yaml
-cell-size: 0.001
+cell-size: 0.0014
 simplify: 0.0001
