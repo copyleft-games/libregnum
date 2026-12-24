@@ -787,6 +787,59 @@ test_draw (Fixture       *f,
 	lrg_world3d_renderer_release (renderer);
 }
 
+/* The shadows of the clouds drift on when the wind changes a little, also after
+ * ten minutes and when the clock begins anew after an hour; they do not begin
+ * from somewhere else. */
+static void
+test_clouds (Fixture       *f,
+             gconstpointer  data)
+{
+	const gfloat                  up[3] = { 100.0f, 300.0f, 0.5f }, down[3] = { 100.0f, 0.0f, 0.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	GrlRenderTexture             *shot[5];
+	Image                         image[5];
+	gdouble                       gust, wrap, later;
+	guint                         i;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	world = load (f, &land);
+	renderer = lrg_world3d_renderer_new ();
+	g_object_set (land, "grass-density", 0.0, "cloud-cover", 0.5, "cloud-shadow", 0.9, "wind", "0.35 0.15 0", NULL);
+	for (i = 0; i < 600; i++)
+		lrg_world3d_update (world, 1.0f);
+	shot[0] = draw (renderer, world, up, down, &image[0]);
+	g_object_set (land, "wind", "0.55 0.25 0", NULL);
+	lrg_world3d_update (world, 0.02f);
+	shot[1] = draw (renderer, world, up, down, &image[1]);
+	for (i = 0; i < 60; i++)
+		lrg_world3d_update (world, 1.0f);
+	shot[2] = draw (renderer, world, up, down, &image[2]);
+	for (i = 0; i < 2939; i++)
+		lrg_world3d_update (world, 1.0f);
+	shot[3] = draw (renderer, world, up, down, &image[3]);
+	lrg_world3d_update (world, 1.0f);
+	shot[4] = draw (renderer, world, up, down, &image[4]);
+	gust = difference (&image[0], &image[1]);
+	later = difference (&image[1], &image[2]);
+	wrap = difference (&image[3], &image[4]);
+	g_test_message ("a gust %.2f, an hour %.2f, a minute %.2f", gust, wrap, later);
+	g_assert_cmpfloat (later, >, 2.0);
+	g_assert_cmpfloat (gust, <, 0.25 * later);
+	g_assert_cmpfloat (wrap, <, 0.4 * later);
+	for (i = 0; i < 5; i++)
+	{
+		UnloadImage (image[i]);
+		g_object_unref (shot[i]);
+	}
+	lrg_world3d_renderer_release (renderer);
+}
+
 /* The picture of a photo: ground, blades and trees are there. */
 static void
 test_trace (Fixture       *f,
@@ -991,6 +1044,7 @@ main (int   argc,
 	g_test_add ("/landscape/gpu/light", Fixture, NULL, set_up, test_light, tear_down);
 	g_test_add ("/landscape/gpu/mirror", Fixture, NULL, set_up, test_mirror, tear_down);
 	g_test_add ("/landscape/gpu/draw", Fixture, NULL, set_up, test_draw, tear_down);
+	g_test_add ("/landscape/gpu/clouds", Fixture, NULL, set_up, test_clouds, tear_down);
 	g_test_add ("/landscape/trace", Fixture, NULL, set_up, test_trace, tear_down);
 	g_test_add ("/landscape/made", Fixture, NULL, set_up, test_made, tear_down);
 	g_test_add ("/landscape/progress", Fixture, NULL, set_up, test_progress, tear_down);
