@@ -27,6 +27,10 @@ One component, =air3d= (=LrgAirComponent=), switches the air of a level on: soun
 | high | 12.5 cm | 25 cm, 12 m, 8 | 6 x 4 x 6 m in 12.5 cm | 48 |
 | ultra | 12.5 cm | 25 cm, 16 m, 12 | 8 x 4 x 8 m in 12.5 cm | 96 |
 
+The cells of the table are for boxes of up to some 100 x 32 x 100 m. Finding rooms takes 36 bytes for each cell of twice that size, so larger boxes get larger cells, with a message that says which: 1000 x 32 x 1000 m has 0.75 m, where doors are lost. Put the box round the place that is played in.
+
+A level has one =air3d= that runs, the first that is switched on; others wait, with a warning, until it is gone or off.
+
 =sound=, =flow= and =smoke= leave parts out, =cell= sets the cells by hand, =follow-all= (on) has everything soft follow the wind, =microphone= and =responses= are those of [[file:sound.org][air-sound3d]]. A level that has an =air-sound3d= or =air-flow3d= of its own keeps it with its settings; =air3d= only adds what is missing.
 
 ** In code
@@ -44,7 +48,7 @@ begin_level (LrgWorld3D *world)
 	if (air == NULL)
 		return;
 	g_object_set (air, "quality", LRG_AIR_QUALITY_MEDIUM, "budget", 3.0f, NULL);
-	/* reads the level now and not in the first frame */
+	/* reads the level and starts the smoke now and not in the first frame */
 	(void) lrg_air_component_prepare (air);
 	g_object_set (air, "wind-speed", 24.0f, NULL);
 }
@@ -52,7 +56,7 @@ begin_level (LrgWorld3D *world)
 
 - *Budget*: when the thread of the game spends more than =budget= milliseconds a frame on it, the smoke takes longer steps and then fewer places have a response of their own; it takes them up again when there is time (=lrg_air_component_get_thrift()=, =lrg_air_component_get_cost()=). What the graphics card does is not counted.
 - *Films*: =lrg_air_component_set_offline()= waits for everything in each step and ignores the budget.
-- *Saved games*: it is an =LrgSaveable=. Pressure, temperature and mixture of every room, the panes that broke and the liquid on floors are in it; gusts, visible smoke and shards are not.
+- *Saved games*: it is an =LrgSaveable=. Pressure, temperature and mixture of every room, the panes that broke and the liquid on floors are in it; gusts, visible smoke and shards are not. What a level file names is found by its GUID. Without one =air3d= is saved as "air", and panes by their place in the level, which has to be built the same way again.
 
 ** How the parts meet
 :PROPERTIES:

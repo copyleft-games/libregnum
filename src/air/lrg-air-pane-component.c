@@ -35,6 +35,7 @@ struct _LrgAirPaneComponent
 	gfloat        strength;         /* MPa */
 	guint         shards;
 	GPtrArray    *unknown;          /* LrgEntity3D: shards the contact sounds do not know yet */
+	GPtrArray    *pieces;           /* LrgEntity3D: all of its shards */
 	gulong        stepped;
 	gboolean      broken;
 	gdouble       holds;            /* Pa, < 0: not worked out */
@@ -283,7 +284,8 @@ make_shards (LrgAirPaneComponent *self,
 {
 	const guint  a = (thin + 1u) % 3u;
 	const guint  b = (thin + 2u) % 3u;
-	const guint  rows = MAX ((guint) (sqrtf ((gfloat) self->shards * size[b] / size[a]) + 0.5f), 1u);
+	/* a strip has one column of them, not more pieces */
+	const guint  rows = (guint) CLAMP (sqrtf ((gfloat) self->shards * size[b] / size[a]) + 0.5f, 1.0f, (gfloat) self->shards);
 	const guint  columns = MAX (self->shards / rows, 1u);
 	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	LrgComponent *looks = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
@@ -348,6 +350,7 @@ make_shards (LrgAirPaneComponent *self,
 			}
 			lrg_rigid_body_component_set_angular_velocity (body, w);
 			g_ptr_array_add (self->unknown, g_object_ref (shard));
+			g_ptr_array_add (self->pieces, g_object_ref (shard));
 		}
 	}
 	if (self->stepped == 0 && self->unknown->len > 0)
@@ -378,7 +381,9 @@ _lrg_air_pane_component_shatter (LrgAirPaneComponent *self,
 		lrg_entity3d_set_active (entity, FALSE);
 	if (whole)
 	{
-		guint64 rng = lrg_dsp_rng_seed ((guint64) (lrg_world3d_get_fixed_time (world) * 1000.0) + g_str_hash (lrg_entity3d_get_guid (entity)));
+		/* one made by a game may have no GUID */
+		const gchar *guid = lrg_entity3d_get_guid (entity);
+		guint64      rng = lrg_dsp_rng_seed ((guint64) (lrg_world3d_get_fixed_time (world) * 1000.0) + (guid != NULL ? g_str_hash (guid) : 0u));
 
 		sound_of_breaking (self, world, m + 12, (gdouble) size[(thin + 1u) % 3u] * size[(thin + 2u) % 3u]);
 		if (self->shards > 0)
@@ -430,6 +435,7 @@ lrg_air_pane_component_finalize (GObject *object)
 {
 	g_weak_ref_clear (&LRG_AIR_PANE_COMPONENT (object)->air);
 	g_ptr_array_unref (LRG_AIR_PANE_COMPONENT (object)->unknown);
+	g_ptr_array_unref (LRG_AIR_PANE_COMPONENT (object)->pieces);
 	G_OBJECT_CLASS (lrg_air_pane_component_parent_class)->finalize (object);
 }
 
@@ -572,6 +578,7 @@ lrg_air_pane_component_init (LrgAirPaneComponent *self)
 	self->holds = -1.0;
 	self->shards = 20;
 	self->unknown = g_ptr_array_new_with_free_func (g_object_unref);
+	self->pieces = g_ptr_array_new_with_free_func (g_object_unref);
 }
 
 LrgAirPaneComponent *
@@ -605,9 +612,23 @@ _lrg_air_pane_component_set_broken (LrgAirPaneComponent *self,
                                     gboolean             broken)
 {
 	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	guint        i;
 
 	if (self->broken == broken)
 		return;
+	/* whole again, its shards do not lie about */
+	for (i = 0; !broken && i < self->pieces->len; i++)
+	{
+		LrgEntity3D *piece = g_ptr_array_index (self->pieces, i);
+
+		if (lrg_entity3d_get_world (piece) != NULL)
+			(void) lrg_world3d_remove_entity (lrg_entity3d_get_world (piece), piece);
+	}
+	if (!broken)
+	{
+		g_ptr_array_set_size (self->pieces, 0);
+		g_ptr_array_set_size (self->unknown, 0);
+	}
 	self->broken = broken;
 	self->load = broken ? 1.0 : 0.0;
 	if (entity != NULL)

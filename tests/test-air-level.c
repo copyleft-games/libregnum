@@ -1,0 +1,447 @@
+/* test-air-level.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * air3d in levels that are too large, broken, or taken apart while they run,
+ * and saved games that are damaged.  What could take all memory or never end
+ * runs in a child process with a limit for both.
+ */
+
+#include <glib.h>
+#include <glib/gstdio.h>
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+#ifdef G_OS_UNIX
+#include <sys/resource.h>
+#endif
+
+#define STEP      (1.0f / 60.0f)
+#define MOST_TIME (100 * G_TIME_SPAN_SECOND)
+#define MOST_DATA ((rlim_t) 3 << 30)
+
+/* The rest of a test in a child: TRUE in the child. */
+static gboolean
+in_child (void)
+{
+	if (!g_test_subprocess ())
+	{
+		g_test_trap_subprocess (NULL, MOST_TIME, G_TEST_SUBPROCESS_DEFAULT);
+		g_test_trap_assert_passed ();
+		return FALSE;
+	}
+#if defined(G_OS_UNIX) && !defined(__SANITIZE_ADDRESS__)
+	{
+		struct rlimit limit = { MOST_DATA, MOST_DATA };
+
+		g_assert_cmpint (setrlimit (RLIMIT_DATA, &limit), ==, 0);
+	}
+#endif
+	return TRUE;
+}
+
+static void
+run (LrgWorld3D *world,
+     guint       steps)
+{
+	for (; steps > 0; steps--)
+		lrg_world3d_step (world, STEP);
+}
+
+static void
+add_box (LrgWorld3D *world,
+         gfloat      x,
+         gfloat      y,
+         gfloat      z,
+         gfloat      w,
+         gfloat      h,
+         gfloat      d)
+{
+	g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new_with_name ("Wall");
+	g_autoptr(LrgMeshRendererComponent) mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	g_autoptr(LrgAirSurfaceComponent)   surface = lrg_air_surface_component_new ("concrete");
+	const gfloat                        at[3] = { x + 0.5f * w, y + 0.5f * h, z + 0.5f * d };
+
+	g_object_set (mesh, "size-x", w, "size-y", h, "size-z", d, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (surface));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (mesh));
+	lrg_entity3d_set_position (entity, at);
+	lrg_world3d_add_entity (world, entity);
+}
+
+/* A room of 4 x 2.5 x 4 m. */
+static LrgWorld3D *
+make_room (void)
+{
+	LrgWorld3D *world = lrg_world3d_new ();
+
+	add_box (world, -0.2f, -0.2f, -0.2f, 4.4f, 0.2f, 4.4f);
+	add_box (world, -0.2f, 2.5f, -0.2f, 4.4f, 0.2f, 4.4f);
+	add_box (world, -0.2f, 0.0f, -0.2f, 0.2f, 2.5f, 4.4f);
+	add_box (world, 4.0f, 0.0f, -0.2f, 0.2f, 2.5f, 4.4f);
+	add_box (world, 0.0f, 0.0f, -0.2f, 4.0f, 2.5f, 0.2f);
+	add_box (world, 0.0f, 0.0f, 4.0f, 4.0f, 2.5f, 0.2f);
+	return world;
+}
+
+static LrgAirComponent *
+add_air (LrgWorld3D   *world,
+         const gchar  *name,
+         const gfloat *size,
+         LrgAirQuality quality)
+{
+	const gfloat               at[3] = { 2.0f, -1.0f, 2.0f };
+	g_autoptr(LrgEntity3D)     entity = lrg_entity3d_new_with_name (name);
+	g_autoptr(LrgAirComponent) air = lrg_air_component_new (quality);
+
+	g_object_set (air, "size-x", size[0], "size-y", size[1], "size-z", size[2], NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (air));
+	lrg_entity3d_set_position (entity, at);
+	lrg_world3d_add_entity (world, entity);
+	return air;
+}
+
+static const gfloat small[3] = { 8.0f, 5.0f, 8.0f };
+
+/* A pane beside the room, made by a game: it has no GUID. */
+static LrgAirPaneComponent *
+add_pane (LrgWorld3D *world,
+          gfloat      height,
+          guint       shards)
+{
+	const gfloat                   at[3] = { 5.0f, 1.0f, 2.0f };
+	g_autoptr(LrgEntity3D)         entity = lrg_entity3d_new_with_name ("Pane");
+	g_autoptr(LrgAirPaneComponent) pane = lrg_air_pane_component_new ();
+
+	g_object_set (pane, "size-x", 0.02f, "size-y", height, "size-z", 0.05f, "shards", shards, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (pane));
+	lrg_entity3d_set_position (entity, at);
+	lrg_world3d_add_entity (world, entity);
+	return pane;
+}
+
+static LrgAirSnapshot *
+snapshot_of (LrgAirComponent *air)
+{
+	return lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air))));
+}
+
+/* A box of a kilometre in cells of 12.5 cm would take some 200 GB. */
+static void
+test_kilometres (void)
+{
+	const gfloat               size[3] = { 1000.0f, 32.0f, 1000.0f };
+	g_autoptr(LrgWorld3D)      world = NULL;
+	g_autoptr(LrgAirSnapshot)  snap = NULL;
+	LrgAirComponent           *air;
+
+	if (!in_child ())
+		return;
+	world = make_room ();
+	air = add_air (world, "Air", size, LRG_AIR_QUALITY_HIGH);
+	g_assert_true (lrg_air_component_prepare (air));
+	run (world, 3);
+	snap = snapshot_of (air);
+	/* as fine as it can be, and all of it */
+	g_assert_cmpfloat (lrg_air_snapshot_get_cell_size (snap, 0), >, 0.3f);
+	g_assert_cmpfloat (lrg_air_snapshot_get_cell_size (snap, 0), <, 1.0f);
+	{
+		guint n[3];
+
+		lrg_air_snapshot_get_n_cells (snap, 0, n);
+		g_assert_cmpfloat (n[0] * lrg_air_snapshot_get_cell_size (snap, 0), >=, 999.0f);
+	}
+}
+
+/* So would cells of a hundredth of a millimetre. */
+static void
+test_tiny_cells (void)
+{
+	g_autoptr(LrgWorld3D) world = NULL;
+	LrgAirComponent      *air;
+
+	if (!in_child ())
+		return;
+	world = make_room ();
+	air = add_air (world, "Air", small, LRG_AIR_QUALITY_LOW);
+	g_object_set (air, "cell", 1e-5f, NULL);
+	g_assert_true (lrg_air_component_prepare (air));
+	run (world, 2);
+}
+
+/* An entity that a game has put nowhere. */
+static void
+test_nowhere (void)
+{
+	static const gfloat places[][3] = { { NAN, 0.0f, 0.0f }, { INFINITY, -INFINITY, 0.0f }, { 1e30f, 0.0f, 0.0f }, { 0.0f, NAN, 1e7f } };
+	guint               i;
+
+	if (!in_child ())
+		return;
+	for (i = 0; i < G_N_ELEMENTS (places); i++)
+	{
+		g_autoptr(LrgWorld3D) world = make_room ();
+		LrgAirComponent      *air = add_air (world, "Air", small, LRG_AIR_QUALITY_MEDIUM);
+
+		lrg_entity3d_set_position (lrg_component_get_entity (LRG_COMPONENT (air)), places[i]);
+		(void) lrg_air_component_prepare (air);
+		run (world, 5);
+	}
+}
+
+/* One runs, the other waits and takes over. */
+static void
+test_two (void)
+{
+	g_autoptr(LrgWorld3D)  world = make_room ();
+	g_autoptr(LrgEntity3D) entity = NULL;
+	LrgAirComponent       *first = add_air (world, "First", small, LRG_AIR_QUALITY_LOW);
+	LrgAirComponent       *second = add_air (world, "Second", small, LRG_AIR_QUALITY_LOW);
+
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*a level has one air: \"Second\" waits*");
+	run (world, 2);
+	g_test_assert_expected_messages ();
+	g_assert_nonnull (lrg_air_component_get_sound_component (first));
+	g_assert_null (lrg_air_component_get_sound_component (second));
+	g_assert_null (lrg_air_component_get_flow_component (second));
+
+	/* what is asked of the second does nothing to the first */
+	{
+		LrgAirGrid *grid = lrg_air_sound_component_get_grid (lrg_air_component_get_sound_component (first));
+
+		g_object_set (second, "size-z", 6.0f, NULL);
+		run (world, 2);
+		g_assert_true (lrg_air_sound_component_get_grid (lrg_air_component_get_sound_component (first)) == grid);
+	}
+	entity = g_object_ref (lrg_component_get_entity (LRG_COMPONENT (first)));
+	g_assert_true (lrg_world3d_remove_entity (world, entity));
+	g_assert_true (lrg_air_component_find (world) == second);
+	run (world, 2);
+	g_assert_nonnull (lrg_air_component_get_sound_component (second));
+	g_assert_true (lrg_air_sound_component_find (world) == lrg_air_component_get_sound_component (second));
+	g_assert_true (lrg_air_flow_component_find (world) == lrg_air_component_get_flow_component (second));
+}
+
+/* Its parts are components that anybody can take out of the level. */
+static void
+test_taken_apart (void)
+{
+	g_autoptr(LrgWorld3D) world = make_room ();
+	LrgAirComponent      *air = add_air (world, "Air", small, LRG_AIR_QUALITY_MEDIUM);
+	LrgEntity3D          *entity = lrg_component_get_entity (LRG_COMPONENT (air));
+	LrgAirFlowComponent  *flow;
+	guint                 i;
+
+	run (world, 2);
+	for (i = 0; i < 3; i++)
+	{
+		g_assert_true (lrg_entity3d_remove_component (entity, i == 1 ? LRG_COMPONENT (lrg_air_component_get_sound_component (air))
+		                                                             : LRG_COMPONENT (lrg_air_component_get_flow_component (air))));
+		run (world, 2);
+		flow = lrg_air_flow_component_find (world);
+		g_assert_nonnull (flow);
+		g_assert_true (flow == lrg_air_component_get_flow_component (air));
+		g_assert_nonnull (lrg_air_flow_component_get_flow (flow));
+		g_assert_nonnull (lrg_air_sound_component_find (world));
+	}
+	/* the same settings once more change nothing */
+	flow = lrg_air_component_get_flow_component (air);
+	g_object_set (air, "quality", LRG_AIR_QUALITY_MEDIUM, "size-x", small[0], "smoke", TRUE, "responses", NULL, NULL);
+	g_assert_true (lrg_air_component_get_flow_component (air) == flow);
+}
+
+/* The light of a shot and of a blast is no wall. */
+static void
+test_flashes (void)
+{
+	const gfloat                     at[3] = { 2.0f, 1.2f, 2.0f };
+	g_autoptr(LrgWorld3D)            world = make_room ();
+	g_autoptr(LrgEntity3D)           gun_entity = lrg_entity3d_new_with_name ("Gun");
+	g_autoptr(LrgEntity3D)           bomb = lrg_entity3d_new_with_name ("Bomb");
+	g_autoptr(LrgAirGunComponent)    gun = g_object_new (LRG_TYPE_AIR_GUN_COMPONENT, NULL);
+	g_autoptr(LrgAirChargeComponent) charge = lrg_air_charge_component_new (0.1, "tnt");
+	LrgAirComponent                 *air = add_air (world, "Air", small, LRG_AIR_QUALITY_MEDIUM);
+	guint64                          serial;
+	guint                            turn;
+
+	lrg_entity3d_add_component (gun_entity, LRG_COMPONENT (gun));
+	lrg_entity3d_set_position (gun_entity, at);
+	lrg_world3d_add_entity (world, gun_entity);
+	lrg_entity3d_add_component (bomb, LRG_COMPONENT (charge));
+	lrg_entity3d_set_position (bomb, at);
+	lrg_world3d_add_entity (world, bomb);
+	run (world, 5);
+	for (turn = 0; turn < 2; turn++)
+	{
+		g_autoptr(LrgAirSnapshot) before = snapshot_of (air);
+		g_autoptr(LrgAirSnapshot) after = NULL;
+
+		serial = lrg_air_snapshot_get_serial (before);
+		if (turn == 0)
+			(void) lrg_air_gun_component_fire (gun, 1, 0.0);
+		else
+			g_assert_true (lrg_air_charge_component_detonate (charge, 0.0));
+		run (world, 1);
+		g_assert_nonnull (lrg_world3d_find_by_name (world, turn == 0 ? "Muzzle flash" : "Explosion"));
+		run (world, 10);
+		after = snapshot_of (air);
+		g_assert_cmpuint (lrg_air_snapshot_get_serial (after), ==, serial);
+	}
+}
+
+/* A strip of glass falls in as many pieces as were asked for, also when its
+ * entity has no GUID. */
+static void
+test_strip (void)
+{
+	g_autoptr(LrgWorld3D) world = NULL;
+	LrgAirPaneComponent  *pane;
+	guint                 before;
+
+	if (!in_child ())
+		return;
+	world = lrg_world3d_new ();
+	pane = add_pane (world, 100.0f, 30);
+	before = lrg_world3d_get_entity_count (world);
+	lrg_air_pane_component_break (pane);
+	g_assert_cmpuint (lrg_world3d_get_entity_count (world) - before, <=, 30);
+	g_assert_cmpuint (lrg_world3d_get_entity_count (world) - before, >=, 20);
+	run (world, 3);
+}
+
+static gchar *
+save_air (LrgAirComponent *air)
+{
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
+	g_autoptr(GError)         error = NULL;
+	gchar                    *text;
+
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (air), context, &error));
+	g_assert_no_error (error);
+	text = lrg_save_context_to_string (context, &error);
+	g_assert_no_error (error);
+	return text;
+}
+
+static gboolean
+load_air (LrgAirComponent *air,
+          const gchar     *text)
+{
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, NULL);
+
+	return context != NULL && lrg_saveable_load (LRG_SAVEABLE (air), context, NULL);
+}
+
+/* A level made in code has no GUIDs: it is found again all the same, and what
+ * broke after the game was saved is whole again without its shards. */
+static void
+test_save_from_code (void)
+{
+	g_autofree gchar *whole = NULL;
+	g_autofree gchar *broken = NULL;
+	g_autofree gchar *id = NULL;
+	guint             turn;
+
+	for (turn = 0; turn < 2; turn++)
+	{
+		g_autoptr(LrgWorld3D) world = make_room ();
+		LrgAirComponent      *air = add_air (world, "Air", small, LRG_AIR_QUALITY_LOW);
+		LrgAirPaneComponent  *pane = add_pane (world, 1.0f, 8);
+		LrgEntity3D          *entity = lrg_component_get_entity (LRG_COMPONENT (pane));
+		guint                 n;
+
+		run (world, 2);
+		if (turn == 1)
+		{
+			g_assert_cmpstr (lrg_saveable_get_save_id (LRG_SAVEABLE (air)), ==, id);
+			g_assert_true (load_air (air, broken));
+			g_assert_false (lrg_entity3d_get_active (entity));
+			continue;
+		}
+		id = g_strdup (lrg_saveable_get_save_id (LRG_SAVEABLE (air)));
+		n = lrg_world3d_get_entity_count (world);
+		whole = save_air (air);
+		lrg_air_pane_component_break (pane);
+		run (world, 3);
+		g_assert_cmpuint (lrg_world3d_get_entity_count (world), >, n);
+		broken = save_air (air);
+		g_assert_true (load_air (air, whole));
+		g_assert_true (lrg_entity3d_get_active (entity));
+		g_assert_cmpuint (lrg_world3d_get_entity_count (world), ==, n);
+		run (world, 3);
+	}
+}
+
+/* Files that lost their end, or have other numbers in them. */
+static void
+test_save_damaged (void)
+{
+	static const gchar *const wrong[] = { "nan", "inf", "-1", "1e30", "1e-30", "99999999999999999999", "", "x" };
+	g_autoptr(LrgWorld3D)     world = NULL;
+	g_autoptr(GRand)          random = g_rand_new_with_seed (7);
+	g_autofree gchar         *text = NULL;
+	LrgAirComponent          *air;
+	guint                     i;
+
+	if (!in_child ())
+		return;
+	world = make_room ();
+	air = add_air (world, "Air", small, LRG_AIR_QUALITY_LOW);
+	run (world, 2);
+	text = save_air (air);
+	for (i = 0; i < 300; i++)
+	{
+		g_autoptr(GString) bad = g_string_new (text);
+		const gfloat       middle[3] = { 2.0f, 1.2f, 2.0f };
+		LrgAirSample       sample;
+		guint              k;
+
+		if (i % 3u == 0)
+			g_string_truncate (bad, (gsize) g_rand_int_range (random, 0, (gint32) bad->len));
+		else if (i % 3u == 1)
+			bad->str[g_rand_int_range (random, 0, (gint32) bad->len)] = (gchar) g_rand_int_range (random, 32, 127);
+		else
+		{
+			/* one of the numbers */
+			gsize at = (gsize) g_rand_int_range (random, 0, (gint32) bad->len);
+			gsize end;
+
+			while (at < bad->len && !g_ascii_isdigit (bad->str[at]))
+				at++;
+			for (end = at; end < bad->len && strchr ("0123456789.e+-", bad->str[end]) != NULL; end++)
+				;
+			g_string_erase (bad, (gssize) at, (gssize) (end - at));
+			g_string_insert (bad, (gssize) at, wrong[g_rand_int_range (random, 0, G_N_ELEMENTS (wrong))]);
+		}
+		(void) load_air (air, bad->str);
+		run (world, 1);
+		(void) lrg_air_flow_sample (lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air)), middle, &sample);
+		if (!(isfinite (sample.pressure) && isfinite (sample.temperature)))
+			g_error ("%s\ngives %g Pa, %g K", bad->str, sample.pressure, (gdouble) sample.temperature);
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+			g_assert_true (isfinite (sample.content[k]));
+	}
+	/* and the right one still works */
+	g_assert_true (load_air (air, text));
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	g_test_add_func ("/air/level/kilometres", test_kilometres);
+	g_test_add_func ("/air/level/tiny-cells", test_tiny_cells);
+	g_test_add_func ("/air/level/nowhere", test_nowhere);
+	g_test_add_func ("/air/level/two", test_two);
+	g_test_add_func ("/air/level/taken-apart", test_taken_apart);
+	g_test_add_func ("/air/level/flashes", test_flashes);
+	g_test_add_func ("/air/level/strip", test_strip);
+	g_test_add_func ("/air/level/save-from-code", test_save_from_code);
+	g_test_add_func ("/air/level/save-damaged", test_save_damaged);
+	return g_test_run ();
+}

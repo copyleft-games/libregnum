@@ -89,10 +89,22 @@ static GParamSpec *properties[N_PROPS];
 static void
 drop_smoke (LrgAirFlowComponent *self)
 {
-	if (self->shown_in != NULL)
+	if (self->shown_in != NULL && g_object_get_data (G_OBJECT (self->shown_in), "lrg-air-smoke") == self->smoke)
 		g_object_set_data (G_OBJECT (self->shown_in), "lrg-air-smoke", NULL);
 	self->shown_in = NULL;
 	g_clear_object (&self->smoke);
+}
+
+/* Switched off, its smoke does not hang in the air as it was. */
+static void
+on_enabled (LrgAirFlowComponent *self)
+{
+	if (self->shown_in == NULL)
+		return;
+	if (lrg_component_get_enabled (LRG_COMPONENT (self)))
+		g_object_set_data (G_OBJECT (self->shown_in), "lrg-air-smoke", self->smoke);
+	else if (g_object_get_data (G_OBJECT (self->shown_in), "lrg-air-smoke") == self->smoke)
+		g_object_set_data (G_OBJECT (self->shown_in), "lrg-air-smoke", NULL);
 }
 
 static void
@@ -664,6 +676,7 @@ lrg_air_flow_component_class_init (LrgAirFlowComponentClass *klass)
 static void
 lrg_air_flow_component_init (LrgAirFlowComponent *self)
 {
+	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 	self->size[0] = self->size[2] = 64.0f;
 	self->size[1] = 16.0f;
 	self->cell = 0.125f;
