@@ -944,23 +944,39 @@ _lrg_ocean_set_lens (LrgOcean *self,
 	self->lens = lens;
 }
 
-/* The ground around the camera, some rows a frame and at first all of it. */
+/* The ground around the camera, a row a frame and at first all of it.  Where the
+ * camera goes the map goes too, sixteen places at a time: what is new in it is
+ * half a kilometre away and may be read a second later. */
 static void
 read_bed (LrgOcean     *self,
           const gfloat *eye)
 {
 	const gint64 to[2] = { (gint64) floor (eye[0] / BED_CELL / 16.0 + 0.5) * 16 - BED_N / 2, (gint64) floor (eye[2] / BED_CELL / 16.0 + 0.5) * 16 - BED_N / 2 };
-	guint        rows = 2;
+	guint        rows = 1;
 	guint        x;
 
-	if (self->bed == NULL || to[0] != self->bed_corner[0] || to[1] != self->bed_corner[1])
+	if (self->bed == NULL || ABS (to[0] - self->bed_corner[0]) >= BED_N / 2 || ABS (to[1] - self->bed_corner[1]) >= BED_N / 2)
 	{
 		if (self->bed == NULL)
 			self->bed = g_new0 (gfloat, BED_N * BED_N);
-		self->bed_corner[0] = to[0];
-		self->bed_corner[1] = to[1];
 		rows = BED_N;
 	}
+	else if (to[0] != self->bed_corner[0] || to[1] != self->bed_corner[1])
+	{
+		const gint64       by[2] = { to[0] - self->bed_corner[0], to[1] - self->bed_corner[1] };
+		g_autofree gfloat *old = g_memdup2 (self->bed, BED_N * BED_N * sizeof (gfloat));
+		gint64             i, j;
+
+		for (j = 0; j < BED_N; j++)
+			for (i = 0; i < BED_N; i++)
+				self->bed[j * BED_N + i] = old[CLAMP (j + by[1], 0, BED_N - 1) * BED_N + CLAMP (i + by[0], 0, BED_N - 1)];
+		self->bed_serial++;
+		/* the new ones first */
+		if (by[1] != 0)
+			self->bed_row = by[1] > 0 ? (guint) (BED_N - by[1]) : 0u;
+	}
+	self->bed_corner[0] = to[0];
+	self->bed_corner[1] = to[1];
 	while (rows-- > 0)
 	{
 		gfloat  *row = self->bed + self->bed_row * BED_N;

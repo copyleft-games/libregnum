@@ -288,6 +288,43 @@ test_built (void)
 	g_assert_cmpfloat_with_epsilon (lrg_ocean_get_ground (sea, 60.0f, 20.0f), -4.0f, 0.01f);
 }
 
+static gfloat
+count_ground (gfloat   x,
+              gfloat   z,
+              gpointer data)
+{
+	(*(guint *) data)++;
+	return -20.0f + 0.01f * x + 0.02f * z;
+}
+
+/* Each look at the ground is a ray through a level.  A camera that travels asks
+ * for a row of them a frame, not for a square kilometre whenever it has gone some
+ * way. */
+static void
+test_travels (void)
+{
+	g_autoptr(LrgOcean)        ocean = lrg_ocean_new (NULL);
+	g_autoptr(LrgWaterSurface) surface = lrg_water_surface_new ();
+	gfloat                     eye[3] = { 0.0f, 3.0f, 0.0f };
+	guint                      looks = 0;
+	guint                      most = 0;
+	guint                      i;
+
+	lrg_ocean_set_ground (ocean, count_ground, &looks, NULL);
+	lrg_ocean_update_surface (ocean, surface, eye, 0.5f);
+	g_assert_cmpuint (looks, >=, 128 * 128);
+	for (i = 0; i < 600; i++)
+	{
+		looks = 0;
+		eye[0] += 0.7f;
+		eye[2] -= 0.9f;
+		lrg_ocean_update_surface (ocean, surface, eye, 0.5f);
+		most = MAX (most, looks);
+	}
+	g_test_message ("%u looks in a frame at most", most);
+	g_assert_cmpuint (most, <=, 256);
+}
+
 /* The surface goes to the card, away with the window's things, and back. */
 static void
 test_release (void)
@@ -351,6 +388,7 @@ main (int    argc,
 	g_test_add_func ("/ocean/level/file", test_file);
 	g_test_add_func ("/ocean/level/save", test_save);
 	g_test_add_func ("/ocean/level/drawn", test_drawn);
+	g_test_add_func ("/ocean/level/travels", test_travels);
 	g_test_add_func ("/ocean/level/built", test_built);
 	g_test_add_func ("/ocean/level/release", test_release);
 	g_test_add_func ("/ocean/level/sight", test_sight);

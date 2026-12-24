@@ -315,6 +315,16 @@ ground_at (gfloat   x,
 	iz = (gint) floor (fz);
 	u = (gfloat) (fx - ix);
 	v = (gfloat) (fz - iz);
+	if (u == 0.0f && v == 0.0f)
+	{
+		/* One of the places itself, and one ray.  The map of the ground for
+		 * drawing asks for places far apart: no tile is kept for each of them. */
+		gint64      key = ((gint64) (ix >> 5) << 32) | (guint32) (iz >> 5);
+		const Tile *tile = g_hash_table_lookup (self->tiles, &key);
+		gfloat      y = tile != NULL ? tile->height[(iz & (TILE - 1)) * TILE + (ix & (TILE - 1))] : NAN;
+
+		return isnan (y) ? look_down (self, x, z) : y;
+	}
 	return (1.0f - v) * ((1.0f - u) * height_of (self, ix, iz) + u * height_of (self, ix + 1, iz)) +
 	       v * ((1.0f - u) * height_of (self, ix, iz + 1) + u * height_of (self, ix + 1, iz + 1));
 }
