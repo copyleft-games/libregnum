@@ -717,6 +717,80 @@ test_load_world3d (void)
 	g_rmdir (dir);
 }
 
+static void
+write_bar (const gchar *path,
+           gfloat       length)
+{
+	g_autoptr(LrgMeshProfile) square = lrg_mesh_profile_new_rectangle (1.0f, 1.0f, 0.0f, 1);
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new_extrude (square, length, 0.0f, 1, NULL);
+	g_autofree gchar         *dir = g_path_get_dirname (path);
+
+	g_assert_cmpint (g_mkdir_with_parents (dir, 0755), ==, 0);
+	g_assert_true (lrg_mesh_data_save_to_file (mesh, path, NULL));
+}
+
+/* The length of what the level in @path shows. */
+static gfloat
+loaded_length (const gchar *path)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgLevel)   level = lrg_level_load_world3d (path, world, &error);
+	LrgComponent         *renderer;
+	const LrgMeshData    *mesh;
+	gfloat                min[3];
+	gfloat                max[3];
+
+	g_assert_no_error (error);
+	g_assert_nonnull (level);
+	renderer = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Head"), LRG_TYPE_MESH_RENDERER_COMPONENT);
+	mesh = lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (renderer));
+	g_assert_nonnull (mesh);
+	lrg_mesh_data_get_bounds (mesh, min, max);
+	return max[2] - min[2];
+}
+
+/* A level in a folder of its project finds what is relative to the project,
+ * and first what is beside it. */
+static void
+test_project_relative (void)
+{
+	static const gchar *yaml =
+		"type: level\n"
+		"name: folder\n"
+		"default_view: 3d\n"
+		"nodes:\n"
+		"  - name: Head\n"
+		"    visual:\n"
+		"      kind: mesh_asset\n"
+		"      asset: sculpts/head.rmesh\n";
+	g_autofree gchar *dir = g_dir_make_tmp ("lrg-inst3d-XXXXXX", NULL);
+	g_autofree gchar *manifest = g_build_filename (dir, "project.ryaml", NULL);
+	g_autofree gchar *levels = g_build_filename (dir, "levels", NULL);
+	g_autofree gchar *path = g_build_filename (levels, "a.rlevel", NULL);
+	g_autofree gchar *shared = g_build_filename (dir, "sculpts", "head.rmesh", NULL);
+	g_autofree gchar *beside = g_build_filename (levels, "sculpts", "head.rmesh", NULL);
+	g_autofree gchar *shared_dir = g_path_get_dirname (shared);
+	g_autofree gchar *beside_dir = g_path_get_dirname (beside);
+
+	write_bar (shared, 2.0f);
+	g_assert_cmpint (g_mkdir (levels, 0755), ==, 0);
+	g_assert_true (g_file_set_contents (manifest, "project:\n  name: folder\n", -1, NULL));
+	g_assert_true (g_file_set_contents (path, yaml, -1, NULL));
+	g_assert_cmpfloat_with_epsilon (loaded_length (path), 2.0f, 1e-4f);
+	write_bar (beside, 3.0f);
+	g_assert_cmpfloat_with_epsilon (loaded_length (path), 3.0f, 1e-4f);
+
+	g_unlink (beside);
+	g_rmdir (beside_dir);
+	g_unlink (shared);
+	g_rmdir (shared_dir);
+	g_unlink (path);
+	g_rmdir (levels);
+	g_unlink (manifest);
+	g_rmdir (dir);
+}
+
 /* store_property() is the inverse of create_component(). */
 static void
 test_store_property (void)
@@ -955,6 +1029,7 @@ main (int   argc,
 	g_test_add_func ("/level/instantiate-3d/guid-conflicts", test_guid_conflicts);
 	g_test_add_func ("/level/instantiate-3d/instantiate-node", test_instantiate_node);
 	g_test_add_func ("/level/instantiate-3d/load-world3d", test_load_world3d);
+	g_test_add_func ("/level/instantiate-3d/project-relative", test_project_relative);
 	g_test_add_func ("/level/instantiate-3d/audio-mixer", test_level_audio_mixer);
 	g_test_add_func ("/level/instantiate-3d/store-property", test_store_property);
 

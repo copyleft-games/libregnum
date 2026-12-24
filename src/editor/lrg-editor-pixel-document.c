@@ -15,10 +15,11 @@
 
 #include "config.h"
 
+#include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
 
-#include "lrg-editor-pixel-document.h"
+#include "lrg-editor-pixel-document-private.h"
 #include "lrg-editor.h"
 #include "../atlas/lrg-sprite-animation.h"
 #include "../atlas/lrg-sprite-sheet.h"
@@ -26,6 +27,7 @@
 #include "../pixelart/lrg-aseprite.h"
 
 #define DOCUMENTS_KEY    "lrg-editor-pixel-documents"
+#define OPENED_KEY       "lrg-editor-pixel-opened"
 #define MAX_STEPS        (200)
 #define MAX_STEP_BYTES   ((gsize) 256 * 1024 * 1024)
 #define IMAGE_COLORS     (64)
@@ -78,6 +80,7 @@ struct _LrgEditorPixelDocument
 	guint               state;
 	guint               next_state;
 	guint               saved_state;
+	guint               autosaved_state;  /* 0 for none */
 
 	/* the tool is down */
 	gboolean            down;
@@ -1318,12 +1321,35 @@ lrg_editor_pixel_document_find (LrgEditor   *editor,
 	return NULL;
 }
 
+typedef struct
+{
+	EditorPixelOpened func;
+	gpointer          user_data;
+} OpenedHook;
+
+void
+editor_pixel_documents_set_opened_func (LrgEditor         *editor,
+                                        EditorPixelOpened  func,
+                                        gpointer           user_data)
+{
+	OpenedHook *hook = NULL;
+
+	if (func != NULL)
+	{
+		hook = g_new0 (OpenedHook, 1);
+		hook->func = func;
+		hook->user_data = user_data;
+	}
+	g_object_set_data_full (G_OBJECT (editor), OPENED_KEY, hook, g_free);
+}
+
 LrgEditorPixelDocument *
 lrg_editor_pixel_document_open (LrgEditor    *editor,
                                 const gchar  *path,
                                 GError      **error)
 {
 	LrgEditorPixelDocument *doc;
+	const OpenedHook       *hook;
 
 	g_return_val_if_fail (LRG_IS_EDITOR (editor), NULL);
 	g_return_val_if_fail (path != NULL, NULL);
@@ -1333,8 +1359,12 @@ lrg_editor_pixel_document_open (LrgEditor    *editor,
 	if (doc != NULL)
 		return doc;
 	doc = lrg_editor_pixel_document_new_from_file (path, error);
-	if (doc != NULL)
-		g_ptr_array_add (documents (editor), doc);
+	if (doc == NULL)
+		return NULL;
+	g_ptr_array_add (documents (editor), doc);
+	hook = (const OpenedHook *) g_object_get_data (G_OBJECT (editor), OPENED_KEY);
+	if (hook != NULL)
+		hook->func (doc, hook->user_data);
 	return doc;
 }
 
@@ -1364,6 +1394,85 @@ lrg_editor_pixel_document_close (LrgEditor              *editor,
 	if (g_ptr_array_remove (documents (editor), document))
 		g_signal_emit (document, signals[SIGNAL_CLOSED], 0);
 	g_object_unref (document);
+}
+
+/* ==========================================================================
+ * Autosave
+ * ========================================================================== */
+
+/* The picture as .aseprite, through memory like the others. */
+static gboolean
+write_autosave (LrgEditorPixelDocument  *self,
+                const gchar             *path,
+                GError                 **error)
+{
+	g_autoptr(GBytes)  bytes = lrg_pixel_animation_to_aseprite (self->animation, error);
+	g_autofree gchar  *dir = g_path_get_dirname (path);
+
+	if (bytes == NULL)
+		return FALSE;
+	if (g_mkdir_with_parents (dir, 0755) != 0)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Cannot create %s", dir);
+		return FALSE;
+	}
+	return g_file_set_contents (path, (const gchar *) g_bytes_get_data (bytes, NULL),
+	                            (gssize) g_bytes_get_size (bytes), error);
+}
+
+gboolean
+editor_pixel_documents_autosave (LrgEditor           *editor,
+                                 EditorAutosaveMode   mode,
+                                 EditorAutosaveName   name,
+                                 gpointer             user_data,
+                                 GError             **error)
+{
+	GPtrArray *all = documents (editor);
+	gboolean   ok = TRUE;
+	guint      i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgEditorPixelDocument *doc = (LrgEditorPixelDocument *) g_ptr_array_index (all, i);
+		g_autofree gchar       *path = doc->path != NULL ? name (doc->path, user_data) : NULL;
+
+		if (path == NULL)
+			continue;
+		/* what was undone since must not come back */
+		if (mode == EDITOR_AUTOSAVE_DROP || !lrg_editor_pixel_document_get_dirty (doc))
+		{
+			g_unlink (path);
+			doc->autosaved_state = 0;
+		}
+		else if (mode == EDITOR_AUTOSAVE_WRITE && !doc->down && doc->open == NULL && doc->autosaved_state != doc->state)
+		{
+			if (write_autosave (doc, path, ok ? error : NULL))
+				doc->autosaved_state = doc->state;
+			else
+				ok = FALSE;
+		}
+	}
+	return ok;
+}
+
+gboolean
+editor_pixel_document_restore (LrgEditorPixelDocument  *self,
+                               const gchar             *autosave,
+                               GError                 **error)
+{
+	g_autofree gchar             *contents = NULL;
+	g_autoptr(GBytes)             bytes = NULL;
+	g_autoptr(LrgPixelAnimation)  animation = NULL;
+	gsize                         length = 0;
+
+	if (!g_file_get_contents (autosave, &contents, &length, error))
+		return FALSE;
+	bytes = g_bytes_new_take (g_steal_pointer (&contents), length);
+	animation = lrg_pixel_animation_new_from_aseprite (bytes, error);
+	if (animation == NULL || !lrg_editor_pixel_document_begin (self, "Restore Autosave", TRUE, error))
+		return FALSE;
+	adopt (self, (LrgPixelAnimation *) g_steal_pointer (&animation));
+	return lrg_editor_pixel_document_end (self, TRUE);
 }
 
 /* ==========================================================================

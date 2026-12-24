@@ -1080,13 +1080,27 @@ apply_material_ref (LrgNodeVisual   *visual,
 		g_object_set (comp, "material", material, NULL);
 }
 
+/* The file @ref names in the project (the folder with the project.ryaml)
+ * that @base_dir is in: levels usually are in a folder of it, and what they
+ * name is relative to the project. */
+static gchar *
+find_in_project (const gchar *base_dir,
+                 const gchar *ref)
+{
+	g_autofree gchar *manifest = base_dir != NULL ? lrg_physics_settings_find_project (base_dir) : NULL;
+	g_autofree gchar *root = manifest != NULL ? g_path_get_dirname (manifest) : NULL;
+	g_autofree gchar *path = root != NULL ? g_build_filename (root, ref, NULL) : NULL;
+
+	return path != NULL && g_file_test (path, G_FILE_TEST_EXISTS) ? g_canonicalize_filename (path, NULL) : NULL;
+}
+
 /*
  * resolve_asset_ref:
  *
  * The existing file an authored reference names: `guid:` through the
  * manager's GUID index; an absolute path as is; a relative one tried
- * against @base_dir, the manager's search paths, its project root and
- * finally the working directory.
+ * against @base_dir, the manager's search paths, its project root, the
+ * project @base_dir is in and finally the working directory.
  *
  * Returns: (transfer full) (nullable): the canonical path, or NULL
  */
@@ -1140,7 +1154,12 @@ resolve_asset_ref (LrgAssetManager *manager,
 		}
 	}
 
-	/* 3. the working directory */
+	/* 3. the project the level is in, for a manager that has none */
+	path = find_in_project (base_dir, ref);
+	if (path != NULL)
+		return path;
+
+	/* 4. the working directory */
 	if (g_file_test (ref, G_FILE_TEST_EXISTS))
 		return g_canonicalize_filename (ref, NULL);
 	return NULL;

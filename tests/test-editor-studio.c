@@ -1266,6 +1266,206 @@ test_ipc_mesh_dress (Fixture       *f,
 	}
 }
 
+/* A box of one colour whose material has no name. */
+static void
+write_box (Fixture     *f,
+           const gchar *name,
+           gfloat       red,
+           gfloat       blue)
+{
+	g_autofree gchar         *path = in_dir (f, name);
+	g_autoptr(LrgGltfWriter)  writer = lrg_gltf_writer_new ();
+	g_autoptr(LrgMeshProfile) square = lrg_mesh_profile_new_rectangle (1.0f, 1.0f, 0.0f, 1);
+	g_autoptr(LrgMeshData)    mesh = lrg_mesh_data_new_extrude (square, 1.0f, 0.0f, 1, NULL);
+	g_autoptr(LrgMaterial)    material = lrg_material_new ();
+	g_autoptr(GError)         error = NULL;
+
+	lrg_mesh_data_clear_submeshes (mesh);
+	lrg_material_set_base_color (material, red, 0.0f, blue, 1.0f);
+	lrg_gltf_writer_set_material (writer, lrg_gltf_writer_add_mesh (writer, "box", mesh, NULL), 0, material);
+	g_assert_true (lrg_gltf_writer_save (writer, path, &error));
+	g_assert_no_error (error);
+}
+
+/* Each half keeps its material, also when neither has a name. */
+static void
+test_ipc_boolean_materials (Fixture       *f,
+                            gconstpointer  data)
+{
+	static const gchar *const ways[] = { "true", "false" };
+	guint                     w;
+
+	write_box (f, "red.glb", 1.0f, 0.0f);
+	write_box (f, "blue.glb", 0.0f, 1.0f);
+	for (w = 0; w < G_N_ELEMENTS (ways); w++)
+	{
+		g_autofree gchar           *params = g_strdup_printf ("{'path':'red.glb','with':'blue.glb','exact':%s,"
+		                                                      "'location':[0.5,0,0],'output':'both.glb'}", ways[w]);
+		g_autoptr(JsonObject)       r = run (f, "mesh.boolean", params);
+		g_autofree gchar           *path = in_dir (f, "both.glb");
+		g_autoptr(LrgGltfGeometry)  geo = lrg_gltf_geometry_new_from_file (path, NULL);
+		g_autoptr(LrgMeshData)      mesh = NULL;
+		gboolean                    seen[2] = { FALSE, FALSE };
+		guint                       i;
+
+		g_assert_nonnull (geo);
+		mesh = lrg_mesh_data_new_from_gltf_geometry (geo, NULL);
+		g_assert_nonnull (mesh);
+		g_assert_cmpuint (lrg_mesh_data_get_n_submeshes (mesh), ==, 2);
+		for (i = 0; i < 2; i++)
+		{
+			guint  slot = 0;
+			gfloat c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+			lrg_mesh_data_get_submesh (mesh, i, NULL, &slot, NULL, NULL);
+			g_assert_true (lrg_gltf_geometry_get_material_color (geo, (gint) slot, c));
+			seen[c[0] > 0.5f ? 0 : 1] = TRUE;
+		}
+		g_assert_true (seen[0] && seen[1]);
+	}
+}
+
+/* Sizes nothing can be made of are refused with a reason. */
+static void
+test_ipc_profile_empty (Fixture       *f,
+                        gconstpointer  data)
+{
+	refused (f, "mesh.profile", "{'kind':'extrude','outline':'circle','radius':0,'output':'x.glb'}", "invalid-params",
+	         "radius");
+	refused (f, "mesh.profile", "{'kind':'extrude','outline':'polygon','radius':0,'output':'x.glb'}", "invalid-params",
+	         "radius");
+	refused (f, "mesh.profile", "{'kind':'extrude','outline':'rectangle','size':[1,0],'output':'x.glb'}",
+	         "invalid-params", "size");
+	does (f, "mesh.profile", "{'kind':'extrude','outline':'rectangle','radius':0,'output':'x.glb'}");
+}
+
+/* ==========================================================================
+ * What lrgeditorctl mcp tells of the methods
+ * ========================================================================== */
+
+/* Adds the names of the parameters @function of a source file reads, itself
+ * or in functions of the same file. */
+static void
+add_params (const gchar *source,
+            const gchar *function,
+            GHashTable  *seen,
+            GHashTable  *names)
+{
+	static const gchar *const  read = "\\b(?:sp|json_object|read|get)_\\w+\\s*\\((?:server, )?(?:params|op|own),\\s*\"(\\w+)\"";
+	g_autofree gchar          *pattern = NULL;
+	g_autoptr(GRegex)          regex = NULL;
+	g_autoptr(GMatchInfo)      found = NULL;
+	g_autofree gchar          *body = NULL;
+	guint                      pass;
+
+	if (!g_hash_table_add (seen, g_strdup (function)))
+		return;
+	pattern = g_strdup_printf ("^%s \\([^{};]*\\)\\s*\\{\\n(.*?)^\\}", function);
+	regex = g_regex_new (pattern, G_REGEX_MULTILINE | G_REGEX_DOTALL, 0, NULL);
+	g_assert_nonnull (regex);
+	if (!g_regex_match (regex, source, 0, &found))
+		return;
+	body = g_match_info_fetch (found, 1);
+	for (pass = 0; pass < 2; pass++)
+	{
+		g_autoptr(GRegex)     inner = g_regex_new (pass == 0 ? read : "\\b(\\w+) \\(", 0, 0, NULL);
+		g_autoptr(GMatchInfo) each = NULL;
+
+		g_assert_nonnull (inner);
+		for (g_regex_match (inner, body, 0, &each); g_match_info_matches (each); g_match_info_next (each, NULL))
+		{
+			g_autofree gchar *word = g_match_info_fetch (each, 1);
+
+			if (pass == 0)
+				g_hash_table_add (names, g_steal_pointer (&word));
+			else
+				add_params (source, word, seen, names);
+		}
+	}
+}
+
+/* The tools of the MCP bridge know every parameter the methods read.  Both
+ * are tables written by hand, so this reads the sources. */
+static void
+test_mcp_schemas (void)
+{
+	static const gchar *const files[] = { "editor/lrg-editor-server-studio.c", "editor/lrg-editor-server-sculpt.c",
+		"editor/lrg-editor-server-render.c", "editor/lrg-editor-server-pixel.c",
+		"editor/ui/lrg-editor-render-panel.c", "editor/ui/lrg-editor-sculpt-panel.c",
+		"editor/ui/data/lrg-editor-pixel-editor.c" };
+	/* read by a function that serves both, or in the list "strokes" */
+	static const gchar *const stroke = " alpha brush by points preset view ";
+	static const gchar *const still = " fps from lens_samples letterbox look motion_samples path_traced post resume "
+		"safe_areas sequence supersampling to ";
+	static const gchar *const film = " camera denoise exposure f_number focus_distance fov max_bounces ortho_height "
+		"position samples seed target time_limit tonemap transparent up ";
+	g_autofree gchar         *tools_path = g_test_build_filename (G_TEST_DIST, "..", "src", "editorctl",
+	                                                              "lrgeditorctl-mcp.c", NULL);
+	g_autofree gchar         *tools = NULL;
+	guint                     n_methods = 0;
+	guint                     n_missing = 0;
+	guint                     i;
+
+	if (!g_file_get_contents (tools_path, &tools, NULL, NULL))
+	{
+		g_test_skip ("The sources are not here");
+		return;
+	}
+	for (i = 0; i < G_N_ELEMENTS (files); i++)
+	{
+		g_autofree gchar      *path = g_test_build_filename (G_TEST_DIST, "..", "src", files[i], NULL);
+		g_autofree gchar      *source = NULL;
+		g_autoptr(GRegex)      entry = g_regex_new ("\"([\\w]+\\.[\\w]+)\", (m_\\w+)", 0, 0, NULL);
+		g_autoptr(GMatchInfo)  each = NULL;
+
+		g_assert_true (g_file_get_contents (path, &source, NULL, NULL));
+		for (g_regex_match (entry, source, 0, &each); g_match_info_matches (each); g_match_info_next (each, NULL))
+		{
+			g_autofree gchar      *method = g_match_info_fetch (each, 1);
+			g_autofree gchar      *function = g_match_info_fetch (each, 2);
+			g_autofree gchar      *head = g_strdup_printf ("\"%s\", TOOL_PASS", method);
+			g_autoptr(GHashTable)  seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+			g_autoptr(GHashTable)  names = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+			const gchar           *tool = strstr (tools, head);
+			const gchar           *end = tool != NULL ? strstr (tool, "\n\t{ \"") : NULL;
+			g_autofree gchar      *text = NULL;
+			const gchar           *skip = "";
+			GHashTableIter         iter;
+			gpointer               name;
+
+			n_methods++;
+			if (tool == NULL)
+			{
+				g_test_message ("%s has no tool", method);
+				n_missing++;
+				continue;
+			}
+			text = end != NULL ? g_strndup (tool, (gsize) (end - tool)) : g_strdup (tool);
+			if (strcmp (method, "mesh.sculpt") == 0 || strcmp (method, "mesh.paint") == 0)
+				skip = stroke;
+			else if (strcmp (method, "render.still") == 0)
+				skip = still;
+			else if (strcmp (method, "render.sequence") == 0)
+				skip = film;
+			add_params (source, function, seen, names);
+			g_hash_table_iter_init (&iter, names);
+			while (g_hash_table_iter_next (&iter, &name, NULL))
+			{
+				g_autofree gchar *known = g_strdup_printf ("\\\"%s\\\":{", (const gchar *) name);
+				g_autofree gchar *word = g_strdup_printf (" %s ", (const gchar *) name);
+
+				if (strstr (text, known) == NULL && strstr (skip, word) == NULL)
+				{
+					g_test_message ("%s: the tool lacks %s", method, (const gchar *) name);
+					n_missing++;
+				}
+			}
+		}
+	}
+	g_assert_cmpuint (n_methods, >, 50);
+	g_assert_cmpuint (n_missing, ==, 0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1281,6 +1481,9 @@ main (int   argc,
 	g_test_add ("/editor-studio/ipc-pixel-import", Fixture, NULL, set_up, test_ipc_pixel_import, tear_down);
 	g_test_add ("/editor-studio/ipc-mesh", Fixture, NULL, set_up, test_ipc_mesh, tear_down);
 	g_test_add ("/editor-studio/ipc-mesh-work", Fixture, NULL, set_up, test_ipc_mesh_work, tear_down);
+	g_test_add ("/editor-studio/ipc-boolean-materials", Fixture, NULL, set_up, test_ipc_boolean_materials, tear_down);
+	g_test_add ("/editor-studio/ipc-profile-empty", Fixture, NULL, set_up, test_ipc_profile_empty, tear_down);
+	g_test_add_func ("/editor-studio/mcp-schemas", test_mcp_schemas);
 	g_test_add ("/editor-studio/ipc-mesh-dress", Fixture, NULL, set_up, test_ipc_mesh_dress, tear_down);
 	g_test_add ("/editor-studio/ipc-groom", Fixture, NULL, set_up, test_ipc_groom, tear_down);
 	g_test_add ("/editor-studio/ipc-texture", Fixture, NULL, set_up, test_ipc_texture, tear_down);

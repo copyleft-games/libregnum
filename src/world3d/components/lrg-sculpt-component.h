@@ -195,6 +195,18 @@ LRG_AVAILABLE_IN_ALL
 void lrg_sculpt_component_end_stroke (LrgSculptComponent *self);
 
 /**
+ * lrg_sculpt_component_cancel_stroke:
+ * @self: an #LrgSculptComponent
+ *
+ * Lifts the brush and takes the stroke back, see
+ * lrg_mesh_sculpt_cancel_stroke().  Emits nothing.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_sculpt_component_cancel_stroke (LrgSculptComponent *self);
+
+/**
  * lrg_sculpt_component_dent:
  * @self: an #LrgSculptComponent
  * @point: (array fixed-size=3): where, in the world

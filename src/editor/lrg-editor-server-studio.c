@@ -882,6 +882,16 @@ read_profile (JsonObject   *params,
 		if (!add_points (profile, json_object_get_member (params, "points"), "points", error))
 			return NULL;
 	}
+	else if (radius <= 0.0 && (strcmp (outline, "circle") == 0 || strcmp (outline, "polygon") == 0))
+	{
+		sp_bad (error, "radius", "larger than 0 for a circle or polygon");
+		return NULL;
+	}
+	else if (strcmp (outline, "rectangle") == 0 && (size[0] <= 0.0f || size[1] <= 0.0f))
+	{
+		sp_bad (error, "size", "two numbers larger than 0");
+		return NULL;
+	}
 	else if (strcmp (outline, "circle") == 0)
 		profile = lrg_mesh_profile_new_circle ((gfloat) radius, (guint) sides);
 	else if (strcmp (outline, "rectangle") == 0)

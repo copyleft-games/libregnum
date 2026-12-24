@@ -518,6 +518,27 @@ lrg_mesh_sculpt_end_stroke (LrgMeshSculpt *self)
 	g_clear_object (&self->stroke);
 }
 
+void
+lrg_mesh_sculpt_cancel_stroke (LrgMeshSculpt *self)
+{
+	ScEdit *edit;
+
+	g_return_if_fail (LRG_IS_MESH_SCULPT (self));
+	g_return_if_fail (self->in_stroke);
+
+	_lrg_mesh_sculpt_end_dabs (self);
+	self->in_stroke = FALSE;
+	/* not through the history: a step there would end what can be redone */
+	edit = _lrg_sculpt_core_finish (self->core);
+	if (edit != NULL)
+	{
+		_lrg_sculpt_core_swap (self->core, edit);
+		_lrg_sculpt_edit_free (edit);
+	}
+	g_clear_object (&self->last_stroke);
+	g_clear_object (&self->stroke);
+}
+
 /* One dab of the present brush, remembered for a replay. */
 static guint
 add_dab (LrgMeshSculpt *self,

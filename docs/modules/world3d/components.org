@@ -1297,7 +1297,7 @@ Registry name =sculpt3d=, since 0.34. Lets a running game change the mesh of its
 
 | Property | Default | Meaning |
 |----------+---------+---------|
-| =file= | none | a saved sculpt to start with |
+| =file= | none | a saved sculpt to start with, as soon as the entity has loaded its mesh |
 | =collider-interval= | 0.25 | seconds between updates of the entity's mesh colliders while the shape changes; 0 for every step, -1 for never |
 | =collider-thread= | no | make them on another thread: no hitch, but not at the same moment in every run |
 
@@ -1306,6 +1306,7 @@ Registry name =sculpt3d=, since 0.34. Lets a running game change the mesh of its
 | =lrg_sculpt_component_new()=, =lrg_sculpt_component_start()= | start while loading, or the first stroke does |
 | =lrg_sculpt_component_pick()= | what a ray from the camera hits on the present shape |
 | =lrg_sculpt_component_begin_stroke()=, =lrg_sculpt_component_continue_stroke()=, =lrg_sculpt_component_end_stroke()= | a brush under a cursor or crosshair |
+| =lrg_sculpt_component_cancel_stroke()= | takes a stroke back that is not ended yet |
 | =lrg_sculpt_component_dent()= | pushes the surface in, for a hit |
 | =lrg_sculpt_component_apply_stroke()= | a stroke another player made |
 | =lrg_sculpt_component_undo()=, =lrg_sculpt_component_redo()= | |

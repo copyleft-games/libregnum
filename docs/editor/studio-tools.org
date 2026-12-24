@@ -65,7 +65,7 @@ In C, =lrg_editor_job_start()= runs an =LrgEditorJobFunc= on a thread and =lrg_e
 | I | pick a colour | Ctrl+A, Ctrl+D | select all, nothing |
 | M, W, V | select a box, by colour, move | Delete | clear the selection |
 
-Ctrl+Z, Ctrl+Shift+Z, Ctrl+S and Ctrl+W act on the picture, not on the level. One undo list covers drawing, layers, frames, tags and the palette. Closing a tab or quitting with unsaved changes asks first.
+Ctrl+Z, Ctrl+Shift+Z, Ctrl+S and Ctrl+W act on the picture, not on the level. One undo list covers drawing, layers, frames, tags and the palette. Closing a tab or quitting with unsaved changes asks first. Exporting a sprite sheet again replaces the sheet from before; a picture of the same name that is not a sheet is left alone, and the sheet gets =-sheet= in its name.
 
 A =.png= holds one layer and one frame, so a picture with more is not saved as one: save it as =.aseprite=, or export. "Sprite Sheet" writes =NAME.rsprite= and =NAME.png= beside the picture (=NAME-sheet= when there is a =NAME.png= already), with a clip per tag, for the [[file:2d-tools.org][sprite editor]] and the game.
 
@@ -117,7 +117,7 @@ The tab: =lrg_editor_pixel_editor_open()=, =lrg_editor_pixel_editor_find()=, =lr
 [[file:images/render-panel.png]]
 
 - *Path Trace* photographs the level from the viewport or one of its cameras with the [[file:../modules/lighting/path-tracer.org][path tracer]]. A camera's lens (=physical-camera=) and rigs count.
-- *Film* renders a =.rseq= to =.mp4=, =.webm=, =.mov= (these need =ffmpeg=), =.gif=, or numbered images when the output has no extension. The GPU draws it, one frame per frame of the editor; with "Path Tracer" it is as good as a still and takes as long for every frame.
+- *Film* renders a =.rseq= to =.mp4=, =.webm=, =.mov= (these need =ffmpeg=), =.gif=, or numbered images when the output has no extension. The GPU draws it, one frame per frame of the editor; with "Path Tracer" it is as good as a still and takes as long for every frame. The film is made from the file, so a sequence with unsaved changes in the Sequencer has to be saved first.
 
 The picture appears while it renders. The button cancels. The panel never replaces a file: =still.png= is followed by =still-2.png=. The methods do write over =output=.
 
@@ -180,7 +180,7 @@ lrgeditorctl mesh bake models/low.glb models/high.glb textures 'maps=["normal","
 #+caption: The Sculpt panel, with the ring of the brush on the surface (catppuccin-mocha)
 [[file:images/sculpt-panel.png]]
 
-Select a primitive or a mesh and press "Sculpt" in the panel. A mesh that is not a =.rmesh= yet is copied to =sculpts/NAME.rmesh=, which the node then shows; this is one step of undo.
+Select a primitive or a mesh and press "Sculpt" in the panel. A mesh that is not a =.rmesh= yet is copied to =sculpts/NAME.rmesh=, which the node then shows; this is one step of undo. The folder is made in the project, or beside the level when there is no project; an untitled level without a project has to be saved first. A click beside the shape copies nothing.
 
 | Input in the viewport | Does |
 |-----------------------+------|
@@ -191,7 +191,9 @@ Select a primitive or a mesh and press "Sculpt" in the panel. A mesh that is not
 | Escape, another button | takes the running stroke back |
 | Alt | leaves the button to the camera |
 
-The outer ring is the radius, the inner one the strength. The panel has the [[file:../modules/modelling/sculpt.org::#sculpt-brushes][brushes]], mirror planes, mask buttons and all [[file:../modules/modelling/sculpt.org::#sculpt-settings][settings]]. Set /Detail/ above 0 to let brushes add triangles. Each stroke is one step in the editor's history. Saving the level, or Save in the panel, writes the shapes; playing the level and path tracing it use the saved files.
+The outer ring is the radius, the inner one the strength. The panel has the [[file:../modules/modelling/sculpt.org::#sculpt-brushes][brushes]], mirror planes, mask buttons and all [[file:../modules/modelling/sculpt.org::#sculpt-settings][settings]]. Set /Detail/ above 0 to let brushes add triangles. Each stroke is one step in the editor's history. Saving the level, or Save in the panel, writes the shapes; playing the level and path tracing it use the saved files. A game finds them as [[file:../modules/level/index.org][levels]] find other files of the project.
+
+A sculpt belongs to its file. Nodes that show the same =.rmesh= show and change the same sculpt, and showing another file for a while, or deleting the node, does not drop what is not saved. Saving tries every sculpt; when one cannot be written the save fails with its name and the level stays unsaved. While the level plays, sculpts can be neither changed nor saved, because Stop does not bring them back.
 
 #+begin_src sh
 lrgeditorctl sculpt open --node Head
