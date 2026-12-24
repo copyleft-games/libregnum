@@ -166,6 +166,8 @@ struct _LrgBond
 	GHashTable     *room_index;     /* room -> index + 1 */
 	GHashTable     *fog;            /* room -> BondFog */
 	LrgAirSnapshot *place;          /* of the gas, in this step */
+	gconstpointer   marked_flow;    /* whose columns know their rooms, only compared */
+	guint64         marked_place;   /* the serial of the snapshot those are of */
 	gdouble         flow_temperature;
 	gdouble         flow_solved[BOND_N];
 	gdouble         flow_mixed[BOND_K];    /* kg of other liquids in the flow */

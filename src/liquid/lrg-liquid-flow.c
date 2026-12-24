@@ -169,6 +169,7 @@ struct _LrgLiquidFlow
 	guint16           *pocket;         /* per span: its number, 0 for none */
 	guint32           *pocket_round;   /* the advance that is of */
 	guint32            pockets_asked;
+	guint32           *mark;           /* per span, for _lrg_liquid_flow_visit() */
 
 	gdouble            displaced;      /* m3 bodies take */
 	gdouble            owed;           /* m3 they left without room to fill */
@@ -581,6 +582,7 @@ resize_state (LrgLiquidFlow *self)
 	self->gust_round = more_of (self->gust_round, sizeof (guint32), old, n);
 	self->pocket = more_of (self->pocket, sizeof (guint16), old, n);
 	self->pocket_round = more_of (self->pocket_round, sizeof (guint32), old, n);
+	self->mark = more_of (self->mark, sizeof (guint32), old, n);
 }
 
 /* Puts a volume as near to a span as there is room, for liquid a solid pushed
@@ -820,6 +822,7 @@ rebuild (LrgLiquidFlow *self,
 				const guint32 number = first + i;
 
 				*SPAN (self, number) = g_array_index (fresh, Span, i);
+				self->mark[number] = 0;
 				g_array_append_val (touched, number);
 			}
 		}
@@ -1712,7 +1715,7 @@ find_pocket (LrgLiquidFlow *self,
 	p[0] = (gfloat) (self->origin[0] + (sp->x + 0.5) * self->dx);
 	p[1] = (gfloat) (sp->floor + MIN (self->h[s] + 0.25 * self->dx, 0.9 * sp->room));
 	p[2] = (gfloat) (self->origin[2] + (sp->z + 0.5) * self->dx);
-	number = self->pocket_func (p, self->pocket_data);
+	number = self->pocket_func (p, self->mark[s], self->pocket_data);
 	self->pocket[s] = (guint16) (number <= self->pockets->len ? number : 0);
 	self->pocket_round[s] = self->round;
 }
@@ -2213,6 +2216,7 @@ lrg_liquid_flow_finalize (GObject *object)
 	g_free (self->gust_round);
 	g_free (self->pocket);
 	g_free (self->pocket_round);
+	g_free (self->mark);
 	g_array_unref (self->pockets);
 	G_OBJECT_CLASS (lrg_liquid_flow_parent_class)->finalize (object);
 }
@@ -2635,6 +2639,8 @@ _lrg_liquid_flow_visit (LrgLiquidFlow   *self,
 		c.area = sp->area * cell;
 		c.volume = self->h[s] * c.area;
 		c.full = self->h[s] >= sp->room;
+		c.room = sp->room;
+		c.mark = &self->mark[s];
 		change = func (&c, data);
 		if (change == 0.0)
 			continue;
@@ -2652,6 +2658,13 @@ _lrg_liquid_flow_visit (LrgLiquidFlow   *self,
 	self->surface_dirty |= most > 0.0;
 	if (most > 1e-4)
 		disturb (self);
+}
+
+void
+_lrg_liquid_flow_clear_marks (LrgLiquidFlow *self)
+{
+	if (self->mark != NULL)
+		memset (self->mark, 0, self->room * sizeof *self->mark);
 }
 
 gdouble

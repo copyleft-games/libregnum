@@ -106,7 +106,7 @@ Bodies float in it through [[file:bodies.org][LrgBuoyancy]]: they raise the leve
 | A dam of 1 m breaks onto dry ground, after 4 s | Ritter 1892 | 1.4 mm off on average, 9 mm at worst |
 | The same onto 0.1 m of water | Stoker 1957 | 1.6 mm on average; the bore is one cell wide |
 | Longest wave of a basin of 16 m | 2 L / \radic(g h) | period -0.04 %, 99 % of its height left after 6 periods |
-| Water at rest over steps, sills, walls off the lattice | rest | nothing moves |
+| Water at rest over steps, sills, walls off the lattice, over and under a block that hangs in it | rest | nothing moves |
 | Weir, 1 m^{3}/s over 4 m | critical flow | head 0.277 m, true 0.278 |
 | Slit of 9 cm in a wall, cells of 25 cm, steps of 2.5 to 33 ms | critical flow | -2 % |
 | Tank that empties through a hole of 0.5 x 0.5 m | 0.61 A \radic(2 g h) | 6 % too slow |
@@ -147,7 +147,7 @@ Making the floors of the house takes 11 ms. When something changes only its colu
 - One velocity from floor to surface: no undertow, no breaking waves. Near the action use [[file:particles.org][particles]].
 - What falls arrives at once, unless particles take it.
 - A room under pressure holds up to a hundredth more than fits, for each 0.25 m of head.
-- No air is trapped under ceilings, and no pressure of the gas acts on the surface.
+- No air is trapped under ceilings, and no pressure of the gas acts on the surface, unless an [[file:../bond/index.org::#bond-rooms][LrgBond]] joins the two.
 - Floors are level within a cell; holes in floors smaller than a third of a cell are closed.
 - One liquid in one flow.
 - Waves in a basin go on for minutes, as they do in life: a flood with things afloat in it rarely comes to rest.

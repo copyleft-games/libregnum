@@ -1,0 +1,119 @@
+* Evaporation, dew, bubbles, fire
+:PROPERTIES:
+:CUSTOM_ID: bond-life
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Bond]]* > Life between liquid and air
+#+end_quote
+
+What goes on in an =LrgBond= by itself, wherever liquid and air touch: in vessels, on floors, on windows, in slicks. =LrgVolatility= has the numbers of a liquid.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: bond-life-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat             at[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat             rim[3] = { 0.0f, 0.2f, 0.0f };
+	const gfloat             over[3] = { 0.0f, 0.25f, 0.0f };
+	g_autoptr(LrgVolatility) water = lrg_volatility_new_preset ("water");
+	g_autoptr(LrgBond)       bond = lrg_bond_new ();
+	LrgBondVessel            v;
+	LrgBondWay               way;
+	guint                    pot;
+	guint                    i;
+
+	/* on a mountain of 3000 m water boils at 90 degrees */
+	g_assert_cmpfloat_with_epsilon (lrg_volatility_get_boiling (water, 70000.0) - 273.15, 89.9, 0.2);
+
+	/* a litre in an open pot on 2 kW */
+	pot = lrg_bond_add_vessel (bond, at, 0.03, 0.2, NULL);
+	lrg_bond_way_init (&way, pot, rim, 0, over, 0.19f, 0.0f);
+	way.direction[1] = 1.0f;
+	(void) lrg_bond_add_way (bond, &way, FALSE);
+	(void) lrg_bond_fill (bond, pot, 0, 1.0, 293.15);
+	lrg_bond_set_heat (bond, pot, 2000.0, 0.0);
+	for (i = 0; i < 60 * 240; i++)
+		lrg_bond_step (bond, 1.0 / 60.0);
+	g_assert_true (lrg_bond_get_vessel (bond, pot, &v));
+	g_assert_cmpfloat_with_epsilon (v.temperature - 273.15, 100.0, 0.5);
+	g_assert_cmpfloat_with_epsilon (v.steam, 2000.0 / 2.257e6, 5e-5);
+	return 0;
+}
+#+end_src
+
+** Vapour
+:PROPERTIES:
+:CUSTOM_ID: bond-vapour
+:END:
+| Call | |
+|------+-|
+| =lrg_volatility_new_preset()= | for each liquid of [[file:../liquid/liquids.org][LrgLiquid]]; every number can be changed |
+| =lrg_volatility_get_pressure()= | Antoine: water within 1.4 % of the steam tables from 0 to 200 °C, ethanol of Ambrose and Sprake (1970), petrol of EPA AP-42 (Reid 10 psi) |
+| =lrg_volatility_get_boiling()= | the same, turned round |
+| =lrg_volatility_get_latent_heat()= | Kirchhoff's law from that at the boiling point |
+| =lrg_volatility_get_evaporation()= | kg/(m^{2} s) of a level surface: in still air by the heavier or lighter mixture that rises or stays (Lloyd and Moran 1974), in wind by Mackay and Matsugu (1973) |
+
+- Air holds water until it is full; what is more is fog, which settles as drops of 20 \mu{}m do.
+- Liquid gets colder by what evaporates. What is hotter than it can be under its pressure boils until it is not, in a closed pot at a higher temperature.
+- In mixtures each has its share of the pressure (Raoult): alcohol in water gives less vapour. A layer of oil keeps water from drying.
+- The vapours of petrol and alcohol are gases of the air (=LRG_AIR_PETROL_VAPOUR=, =LRG_AIR_ETHANOL_VAPOUR=): heavier than it, and =lrg_air_gas_ignite()= lights them.
+
+** Dew
+:PROPERTIES:
+:CUSTOM_ID: bond-dew
+:END:
+Steam condenses on panes and on the walls of rooms that are colder than its dew point, by the heat that still air brings there (Walton 1983) and Lewis' rule, warms them, and dries again. A pane has its two sides, a conductance and a heat capacity. From 5 g/m^{2} it is white; from 100 it runs down to the floor.
+
+[[file:images/kitchen.png]]
+
+A kettle of 3 kW after five minutes, 5 °C of frost outside.
+
+** Bubbles
+:PROPERTIES:
+:CUSTOM_ID: bond-bubbles
+:END:
+=lrg_bond_release()= lets gas out at a point, a pipe that ends under water does so too. Under water it rises in clouds: each bubble at the speed of [[file:../liquid/liquids.org][lrg_liquid_bubble_rise_speed()]] for its size, which grows as the pressure falls (Boyle), giving gas to water that has less of it (Higbie 1935). At the top it joins the air of the room there. =lrg_bond_get_bubbles()= has them to draw, and =bond3d= lets each one ring as it bursts.
+
+A cloud muffles: =lrg_bond_get_muffling()= gives what it leaves of a sound under water in eight octaves (Commander and Prosperetti 1989), =lrg_liquid_bubbly_sound_speed()= the speed in it for low notes (Wood 1930). A game applies it to the sounds it plays under water; =LrgAirSound= does not ask for it yet.
+
+** Solution
+:PROPERTIES:
+:CUSTOM_ID: bond-solution
+:END:
+Oxygen, carbon dioxide and the other gases go into water, and come out, until it holds what Henry's law says (=lrg_air_species_get_solubility()=, Sander 2015), through a film that lets 2 cm an hour through, as lakes in the calm do (Cole and Caraco 1998). A metre of water takes days.
+
+** Fire
+:PROPERTIES:
+:CUSTOM_ID: bond-fire
+:END:
+=lrg_bond_ignite()= holds a flame to vessels, slicks and the air. A liquid catches when the vapour over it is above the lower limit of flames, or at its flash point; oil also by itself when it is hot enough.
+
+- It burns as pools do: m (1 - e^{-kD}) (Babrauskas 1983, =lrg_volatility_get_burn_rate()=), slower with less oxygen (Peatross and Beyler 1997).
+- A flame needs air that lets it be 1710 K hotter than its surroundings. That is one rule for all that smothers: 22 % of carbon dioxide put petrol out, 31.5 % of nitrogen, which is what cup burners find (NFPA 2001: 21.5 and 32). A lid does it too, and steam.
+- 70 % of the heat goes into the air of the room, with carbon dioxide, water and soot. The rest is radiated and not followed.
+- Oil spreads on water by Fay's law (1971), on floors by Huppert's (1982), and goes out on water when it is a millimetre thin (Buist 1999).
+- Water poured on it (=lrg_bond_pour()=) cools it, and puts out oil that falls below its flash point. Petrol burns on. When the oil is hotter than water boils, some of the water turns to steam under it and throws oil up, which burns at once.
+
+[[file:images/oil.png]]
+
+Crude oil on water, 2 m across: 6 MW.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: bond-life-limits
+:END:
+- Estimates, for want of measurements: a third of the water poured on burning fat turns to steam at once and throws as much oil as there was water; a slick is as warm as what it lies on within minutes; how a burning liquid warms itself.
+- Petrol is one vapour: its light parts do not go first. Crude oil gives none.
+- Evaporation from floors and slicks is that of still air: the wind is not asked yet.
+- Slicks are discs. They do not drift with the current, do not flow through doors and do not know the walls of a pool. When floors hold several liquids, they should be one of them.
+- Ice does not form: water cools below 0 °C in a vessel and stays at it on floors.
+- Dew on the walls of a room belongs to the room: the grid has no places for it.
+** API
+:PROPERTIES:
+:CUSTOM_ID: bond-life-api
+:END:
+=lrg_volatility_copy()=, =lrg_volatility_free()=, =lrg_volatility_get_type()=

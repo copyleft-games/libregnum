@@ -118,13 +118,16 @@ test-bond /bond/kettle
 test-bond /bond/pressure-cooker
 test-bond /bond/humid
 test-bond /bond/bubbles
+test-bond /bond/muffled
 test-bond /bond/pool-fire
 test-bond /bond/smother
 test-bond /bond/oil-on-water
 test-bond /bond/full
 test-bond-rooms /bond/rooms/cabin
 test-bond-rooms /bond/rooms/push
-test-bond-rooms /bond/rooms/vented"
+test-bond-rooms /bond/rooms/vented
+test-bond-level /bond/level/plays
+test-bond-level /bond/level/bell"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

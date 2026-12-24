@@ -99,6 +99,8 @@ level (LrgBond *bond,
 	return v.surface - v.position[1];
 }
 
+static LrgBond * make_plant (void);
+
 /* The sums that never change. */
 typedef struct
 {
@@ -516,6 +518,40 @@ test_tube (void)
 	}
 }
 
+/* What is taken away is in the books as gone. */
+static void
+test_taken_away (void)
+{
+	g_autoptr(LrgBond)        bond = make_plant ();
+	const gfloat              low[3] = { -5.0f, -5.0f, -5.0f };
+	const gfloat              high[3] = { 5.0f, 0.0f, 5.0f };
+	const gfloat              deep[3] = { 0.0f, -2.0f, 0.0f };
+	g_autoptr(LrgLiquidBasin) sea = lrg_liquid_basin_new (NULL, low, high);
+	LrgBondVessel             v;
+	gboolean                  wet;
+	Books                     before;
+	Books                     after;
+	guint                     i;
+
+	lrg_bond_add_water (bond, LRG_LIQUID_FIELD (sea), NULL);
+	physics_check ("bond", "Pressure 2 m under water", "p0 + rho g h", "Pa", 101325.0 + RHO * G * 2.0, lrg_bond_get_pressure (bond, deep, &wet), 5.0);
+	g_assert_true (wet);
+	lrg_bond_remove_water (bond, LRG_LIQUID_FIELD (sea));
+	(void) lrg_bond_get_pressure (bond, deep, &wet);
+	g_assert_false (wet);
+	read_books (bond, &before);
+	for (i = 4; i > 0; i--)
+	{
+		run (bond, 2.0, 1.0 / 60.0);
+		lrg_bond_remove_vessel (bond, i);
+		g_assert_false (lrg_bond_get_vessel (bond, i, &v));
+		read_books (bond, &after);
+		before.scale = MAX (before.scale, after.scale);
+		compare_books (&before, &after, 1e-9);
+	}
+	run (bond, 1.0, 1.0 / 60.0);
+}
+
 static void
 test_glug (void)
 {
@@ -775,6 +811,90 @@ test_bubbles (void)
 	lrg_bond_get_ledger (bond, &books);
 	/* some stays in the water; the rest came out: all of it is on the outside of the books */
 	g_assert_cmpfloat (fabs (books.gas_left[LRG_AIR_PROPANE]), <, 1e-12);
+}
+
+static void
+test_muffled (void)
+{
+	g_autoptr(LrgBond)        bond = lrg_bond_new ();
+	g_autoptr(LrgLiquid)      water = lrg_liquid_new_preset ("water");
+	const gfloat              low[3] = { -50.0f, -40.0f, -50.0f };
+	const gfloat              high[3] = { 50.0f, 0.0f, 50.0f };
+	g_autoptr(LrgLiquidBasin) sea = lrg_liquid_basin_new (NULL, low, high);
+	const gfloat              leak[3] = { 0.0f, -3.0f, 0.0f };
+	const gfloat              left[3] = { -2.0f, -2.9f, 0.0f };
+	const gfloat              right[3] = { 2.0f, -2.9f, 0.0f };
+	const gfloat              off[3] = { -2.0f, -2.9f, 5.0f };
+	const gfloat              off2[3] = { 2.0f, -2.9f, 5.0f };
+	gfloat                    clear[8];
+	gfloat                    gain[8];
+	guint                     i;
+
+	/* Wood 1930: 1 / c2 = rho (x / (1.4 p)) with half of each */
+	physics_check ("bond", "Sound in water that is half air", "Wood 1930", "m/s", sqrt (1.4 * 101325.0 / (0.25 * (998.2 + 1.2))),
+	               lrg_liquid_bubbly_sound_speed (water, 0.5, 101325.0), 0.5);
+	physics_check ("bond", "Sound in water with 1 % of air", "Wood 1930", "m/s", sqrt (1.4 * 101325.0 / (0.01 * 0.99 * 998.2)),
+	               lrg_liquid_bubbly_sound_speed (water, 0.01, 101325.0), 1.5);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_bubbly_sound_speed (water, 0.0, 101325.0), 1482.0, 1.0);
+	lrg_bond_add_water (bond, LRG_LIQUID_FIELD (sea), NULL);
+	lrg_bond_get_muffling (bond, left, right, clear);
+	for (i = 0; i < 8; i++)
+		g_assert_cmpfloat (clear[i], ==, 1.0f);
+	/* 20 l of air in bubbles of 4 mm */
+	for (i = 0; i < 30; i++)
+	{
+		lrg_bond_release (bond, leak, LRG_AIR_NITROGEN, 0.001, 290.0, 0.004);
+		lrg_bond_step (bond, 1.0 / 60.0);
+	}
+	lrg_bond_get_muffling (bond, left, right, gain);
+	/* notes near that of the bubbles, 1.6 kHz, are swallowed */
+	g_test_message ("%.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f", (gdouble) gain[0], (gdouble) gain[1], (gdouble) gain[2], (gdouble) gain[3], (gdouble) gain[4],
+	                (gdouble) gain[5], (gdouble) gain[6], (gdouble) gain[7]);
+	for (i = 0; i < 8; i++)
+	{
+		g_assert_cmpfloat (gain[i], >=, 0.0f);
+		g_assert_cmpfloat (gain[i], <=, 1.0f);
+	}
+	g_assert_cmpfloat (gain[5], <, 0.1f);
+	/* what goes past it is not touched */
+	lrg_bond_get_muffling (bond, off, off2, gain);
+	g_assert_cmpfloat (gain[5], ==, 1.0f);
+}
+
+/* Everything that is copied and named. */
+static void
+test_boxed (void)
+{
+	g_autoptr(LrgBond)       bond = lrg_bond_new ();
+	g_autoptr(LrgVolatility) oil = lrg_volatility_new_preset ("oil");
+	g_autoptr(LrgVolatility) same = lrg_volatility_copy (oil);
+	LrgBondWay               way;
+	LrgBondFlow              flow = { 1.0, 0.0, 0.0, 0.0, 0.0 };
+	LrgBondVessel            vessel;
+	LrgBondSlick             slick;
+	LrgBondLedger            ledger;
+	gpointer                 copy;
+
+	g_assert_cmpfloat (same->burn_rate, ==, oil->burn_rate);
+	g_assert_cmpfloat (lrg_volatility_get_burn_rate (oil, 1.0, 0.10), ==, 0.0);
+	g_assert_cmpstr (lrg_bond_get_liquid_name (bond, 0), ==, "water");
+	g_assert_null (lrg_bond_get_liquid_name (bond, 3));
+	g_assert_cmpint (lrg_bond_find_liquid (bond, "nonsense"), ==, -1);
+	lrg_bond_way_init (&way, 0, origin, 0, origin, 0.1f, 1.0f);
+	copy = lrg_bond_way_copy (&way);
+	g_assert_cmpfloat (((LrgBondWay *) copy)->area, ==, way.area);
+	lrg_bond_way_free (copy);
+	copy = lrg_bond_flow_copy (&flow);
+	g_assert_cmpfloat (((LrgBondFlow *) copy)->liquid, ==, 1.0);
+	lrg_bond_flow_free (copy);
+	memset (&vessel, 0, sizeof vessel);
+	lrg_bond_vessel_free (lrg_bond_vessel_copy (&vessel));
+	memset (&slick, 0, sizeof slick);
+	lrg_bond_slick_free (lrg_bond_slick_copy (&slick));
+	lrg_bond_get_ledger (bond, &ledger);
+	lrg_bond_ledger_free (lrg_bond_ledger_copy (&ledger));
+	g_assert_cmpstr (g_type_name (LRG_TYPE_BOND_WAY), ==, "LrgBondWay");
+	g_assert_cmpstr (g_type_name (LRG_TYPE_VOLATILITY), ==, "LrgVolatility");
 }
 
 /* ----- Fire ----- */
@@ -1146,6 +1266,7 @@ main (int    argc,
 	g_test_add_func ("/bond/siphon", test_siphon);
 	g_test_add_func ("/bond/siphon-breaks", test_siphon_breaks);
 	g_test_add_func ("/bond/tube", test_tube);
+	g_test_add_func ("/bond/taken-away", test_taken_away);
 	g_test_add_func ("/bond/glug", test_glug);
 	g_test_add_func ("/bond/pump", test_pump);
 	g_test_add_func ("/bond/gas-pipe", test_gas_pipe);
@@ -1154,6 +1275,8 @@ main (int    argc,
 	g_test_add_func ("/bond/pressure-cooker", test_pressure_cooker);
 	g_test_add_func ("/bond/humid", test_humid);
 	g_test_add_func ("/bond/bubbles", test_bubbles);
+	g_test_add_func ("/bond/muffled", test_muffled);
+	g_test_add_func ("/bond/boxed", test_boxed);
 	g_test_add_func ("/bond/pool-fire", test_pool_fire);
 	g_test_add_func ("/bond/smother", test_smother);
 	g_test_add_func ("/bond/oil-on-water", test_oil_on_water);

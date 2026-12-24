@@ -45,6 +45,7 @@ main (void)
 | =blood= | 1060 | 4.0 | 55 | |
 | =mercury= | 13534 | 1.5 | 487 | |
 | =lava= | 2650 | 100000 | 350 | basalt |
+| =crude-oil= | 860 | 10 | 28 | a medium one |
 
 They do not change with temperature by themselves.
 

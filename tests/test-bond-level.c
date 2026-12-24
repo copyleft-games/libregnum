@@ -363,6 +363,55 @@ test_comes_and_goes (void)
 	}
 }
 
+/* Made by code, as a game does. */
+static void
+test_made (void)
+{
+	g_autoptr(LrgWorld3D)             world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)            entity = lrg_entity3d_new_with_name ("Tank");
+	g_autoptr(LrgEntity3D)            shown = lrg_entity3d_new_with_name ("Water in it");
+	g_autoptr(LrgBondComponent)       bond = lrg_bond_component_new ();
+	g_autoptr(LrgVesselComponent)     tank = lrg_vessel_component_new (0.5f, 1.0f);
+	g_autoptr(LrgPipeComponent)       pipe = lrg_pipe_component_new ("Tank", NULL, 0.02f);
+	g_autoptr(LrgHatchComponent)      hatch = lrg_hatch_component_new (1.0f, 2.0f);
+	g_autoptr(LrgDewComponent)        dew = lrg_dew_component_new (2.0f);
+	g_autoptr(LrgBondSourceComponent) leak = lrg_bond_source_component_new ("crude-oil", 0.0f);
+	LrgBondVessel                     v;
+	LrgBondFlow                       f;
+	gfloat                            scale[3];
+
+	g_assert_false (lrg_vessel_component_get_state (tank, &v));
+	g_assert_false (lrg_pipe_component_get_flow (pipe, &f));
+	g_object_set (tank, "fill", 0.5f, "open-top", TRUE, "shows", "Water in it", NULL);
+	g_object_set (pipe, "to-x", 3.0f, "to-y", -1.0f, NULL);
+	g_object_set (leak, "mass", 5.0f, "lit", TRUE, "flames", "Water in it", NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (bond));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (tank));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (pipe));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (hatch));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (dew));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (leak));
+	lrg_world3d_add_entity (world, entity);
+	lrg_world3d_add_entity (world, shown);
+	run (world, 5.0);
+	lrg_world3d_update (world, 1.0f / 60.0f);
+	g_assert_true (lrg_vessel_component_get_state (tank, &v));
+	g_assert_true (lrg_pipe_component_get_flow (pipe, &f));
+	g_assert_cmpfloat (f.liquid, >, 1e-4);
+	g_assert_cmpfloat (v.liquid[0], <, 249.0);
+	lrg_entity3d_get_scale (shown, scale);
+	g_assert_cmpfloat_with_epsilon (scale[1], v.surface - v.position[1], 0.01);
+	g_assert_cmpfloat (lrg_dew_component_get_fog (dew), ==, 0.0f);
+	g_assert_cmpfloat (fabs (lrg_hatch_component_get_load (hatch, NULL)), <, 1e-3);
+	g_assert_cmpuint (lrg_bond_get_slicks (lrg_bond_component_get_bond (bond))->len, ==, 1);
+	g_assert_cmpfloat (g_array_index (lrg_bond_get_slicks (lrg_bond_component_get_bond (bond)), LrgBondSlick, 0).fire, >, 1e4);
+	/* numbers that are none stay out */
+	g_object_set (pipe, "diameter", NAN, "open", 0.5f, NULL);
+	run (world, 1.0);
+	g_assert_true (lrg_pipe_component_get_flow (pipe, &f));
+	g_assert_true (isfinite (f.liquid));
+}
+
 /* Everything there is, from frames of a millisecond to half a second. */
 static void
 test_frames (void)
@@ -394,6 +443,7 @@ main (int    argc,
 	g_test_add_func ("/bond/level/bell", test_bell);
 	g_test_add_func ("/bond/level/save", test_save);
 	g_test_add_func ("/bond/level/comes-and-goes", test_comes_and_goes);
+	g_test_add_func ("/bond/level/made", test_made);
 	g_test_add_func ("/bond/level/frames", test_frames);
 	return g_test_run ();
 }

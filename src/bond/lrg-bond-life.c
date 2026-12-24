@@ -493,7 +493,9 @@ raise_clouds (LrgBond *self,
 				if (_lrg_air_species_molar (s) > 0.0)
 					moles += c->gas[s] / _lrg_air_species_molar (s);
 			volume = moles * GAS_CONSTANT * c->temperature / MAX (pressure, 1.0);
-			c->share = MIN (volume / (4.0 / 3.0 * G_PI * pow (c->spread, 3.0)), 0.6);
+			/* bubbles push each other apart until a third of the cloud is gas */
+			c->spread = MAX (c->spread, cbrt (volume / (0.3 * 4.0 / 3.0 * G_PI)));
+			c->share = volume / (4.0 / 3.0 * G_PI * pow (c->spread, 3.0));
 			/* its skin gives gas to water that has less of it (Higbie) */
 			for (s = 0; s < BOND_N && self->liquids[k].vol->mixes; s++)
 			{
@@ -1213,7 +1215,7 @@ dry_column (const LiquidColumn *c,
 
 	if (c->full || self->place == NULL)
 		return 0.0;
-	room = lrg_air_snapshot_get_room_at (self->place, p);
+	room = *c->mark != 0 && *c->mark != G_MAXUINT32 ? *c->mark : lrg_air_snapshot_get_room_at (self->place, p);
 	at = room != 0 ? GPOINTER_TO_UINT (g_hash_table_lookup (self->room_index, GUINT_TO_POINTER (room))) : 0;
 	if (at == 0)
 		return 0.0;

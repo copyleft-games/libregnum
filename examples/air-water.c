@@ -95,6 +95,14 @@ part (Works       *works,
 	return found;
 }
 
+/* From when on the level has to run to be right at @time: the things in it do not know of
+ * each other, and only the bell needs the basin that was filled before. */
+static gdouble
+begins_at (gdouble time)
+{
+	return time >= 56.0 ? 56.0 : time >= 45.0 ? 45.0 : time >= 9.0 ? 9.0 : 0.0;
+}
+
 static const Shot *
 shot_at (gdouble time)
 {
@@ -440,7 +448,7 @@ run_pictures (const gchar *data,
 		canvas = grl_render_texture_new (WIDTH, HEIGHT);
 	if (film != NULL)
 		pipe = open_film (silent);
-	for (frame = 0; frame < (guint) (until * 60.0); frame++)
+	for (frame = (guint) (60.0 * begins_at (picture != NULL ? moment : from)); frame < (guint) (until * 60.0); frame++)
 	{
 		const gdouble time = frame / 60.0;
 		const Shot   *shot = shot_at (time);
@@ -452,8 +460,12 @@ run_pictures (const gchar *data,
 		if (works.mixer != NULL)
 		{
 			gsize              n = 0;
+			gsize              k;
 			g_autofree gfloat *piece = lrg_audio_mixer_render (works.mixer, RATE / 60u, &n);
 
+			/* a picture may jump, a sound has to go out and come in */
+			for (k = 0; k < MIN (n, RATE / 60u * 2u); k++)
+				piece[k] *= (gfloat) CLAMP ((time - shot->from) / 0.3, 0.0, 1.0);
 			if (time >= from)
 				g_array_append_vals (sound, piece, (guint) MIN (n, RATE / 60u * 2u));
 		}

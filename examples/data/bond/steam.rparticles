@@ -9,7 +9,7 @@ emitters:
   modules:
   - {type: spawn-rate, rate: 34}
   - {type: shape, shape: circle, radius: 0.05}
-  - {type: velocity, speed: [0.35, 0.7]}
+  - {type: velocity, speed: [0.35, 0.7], direction: [0, 1, 0]}
   - {type: lifetime, lifetime: [1.0, 1.9]}
   - {type: size, size: [0.10, 0.18]}
   - {type: rotation, rotation: [0, 360]}

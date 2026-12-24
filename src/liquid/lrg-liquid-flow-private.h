@@ -61,6 +61,7 @@ typedef struct
 
 /* The number of the pocket the air at @point is in, from 1 on; 0 for the open. */
 typedef guint (*LiquidPocketFunc) (const gfloat *point,
+                                   guint32       mark,          /* of its column, see LiquidColumn */
                                    gpointer      data);
 
 /* From now on; 0 of them for none.  Pressure drives the liquid where it is another
@@ -77,7 +78,10 @@ typedef struct
 	gfloat   floor;
 	gdouble  area;       /* m2 */
 	gdouble  volume;
+	gfloat   room;       /* metres from the floor to the ceiling */
 	gboolean full;       /* up to the ceiling */
+	guint32 *mark;       /* what the visitor wants to know of it next time: 0 at first and after it has
+	                      * changed */
 } LiquidColumn;
 
 /* Returns how many m3 come to the column, less than 0 for what goes. */
@@ -88,6 +92,9 @@ typedef gdouble (*LiquidVisitFunc) (const LiquidColumn *column,
 G_GNUC_INTERNAL void _lrg_liquid_flow_visit        (LrgLiquidFlow      *self,
                                                     LiquidVisitFunc     func,
                                                     gpointer            data);
+
+/* All marks are 0 again. */
+G_GNUC_INTERNAL void _lrg_liquid_flow_clear_marks  (LrgLiquidFlow      *self);
 
 /* lrg_liquid_flow_add_volume() in double precision. */
 G_GNUC_INTERNAL gdouble _lrg_liquid_flow_exchange  (LrgLiquidFlow      *self,
