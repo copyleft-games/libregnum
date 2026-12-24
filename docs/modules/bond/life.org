@@ -100,7 +100,7 @@ Oxygen, carbon dioxide and the other gases go into water, and come out, until it
 
 [[file:images/oil.png]]
 
-Crude oil on water, 2 m across: 6 MW.
+Crude oil on water, 1.7 m across: 4.4 MW.
 
 ** Limits
 :PROPERTIES:
