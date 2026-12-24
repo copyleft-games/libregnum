@@ -7,6 +7,7 @@
 
 #include "config.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "lrg-air-sound-bus.h"
@@ -99,6 +100,7 @@ lrg_air_sound_bus_set_listener (LrgAirSoundBus *self,
                                 const gfloat   *position)
 {
 	g_return_if_fail (LRG_IS_AIR_SOUND_BUS (self));
+	g_return_if_fail (position == NULL || (isfinite (position[0]) && isfinite (position[1]) && isfinite (position[2])));
 
 	self->has_listener = position != NULL;
 	if (position == NULL)

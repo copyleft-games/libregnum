@@ -69,28 +69,10 @@ lrg_synth_taps (void)
 
 /* The parts of @fine below 21 kHz, at the output rate: out[i] stands for
  * fine sample (i - LRG_AIR_PULSE_LEAD) * 8.  @out is added to. */
-static inline void
-lrg_synth_decimate (const gdouble *fine,
-                    guint          n_fine,
-                    gfloat        *out,
-                    guint          n_out)
-{
-	const gdouble *taps = lrg_synth_taps ();
-	guint          i;
-
-	for (i = 0; i < n_out; i++)
-	{
-		gint    at = ((gint) i - LRG_AIR_PULSE_LEAD) * LRG_SYNTH_OVER;
-		gint    from = MAX (-LRG_SYNTH_HALF, -at);
-		gint    to = MIN (LRG_SYNTH_HALF, (gint) n_fine - 1 - at);
-		gdouble y = 0.0;
-		gint    k;
-
-		for (k = from; k <= to; k++)
-			y += taps[k + LRG_SYNTH_HALF] * fine[at + k];
-		out[i] += (gfloat) y;
-	}
-}
+G_GNUC_INTERNAL void lrg_synth_decimate (const gdouble *fine,
+                                         guint          n_fine,
+                                         gfloat        *out,
+                                         guint          n_out);
 
 #define LRG_SYNTH_FFT_LOG2 (12)      /* the longest */
 

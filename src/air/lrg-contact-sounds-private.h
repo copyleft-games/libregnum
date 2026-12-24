@@ -16,4 +16,12 @@ G_BEGIN_DECLS
 G_GNUC_INTERNAL LrgImpactMaterial _lrg_air_body_material (LrgWorld3D *world,
                                                           guint       body);
 
+/* The walls of a box of @size with @mass in all; 0 when it must be solid. */
+G_GNUC_INTERNAL gdouble _lrg_impact_find_wall (LrgImpactMaterial material,
+                                               gdouble           mass,
+                                               gdouble           size);
+
+/* How many samples lrg_impact_synthesize() makes of a blow. */
+G_GNUC_INTERNAL guint _lrg_impact_count_samples (const LrgImpact *self);
+
 G_END_DECLS

@@ -223,6 +223,7 @@ lrg_air_flow_component_get_smoke (LrgAirFlowComponent *self)
 	center[0] = matrix[12];
 	center[1] = matrix[13] + 0.5f * self->smoke_size[1];
 	center[2] = matrix[14];
+	_lrg_air_share_tame_place (center, center);
 	self->smoke = lrg_air_smoke_new (self->flow, center, self->smoke_size, self->smoke_level, LRG_AIR_BACKEND_AUTO, NULL, &error);
 	if (self->smoke == NULL)
 	{

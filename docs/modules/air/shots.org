@@ -56,6 +56,7 @@ magazine_dump (LrgEntity3D         *muzzle,
 | =spread= | 0 | degrees, on top of the weapon's |
 | =max-casings= | 60 | the oldest go first |
 | =flash= | yes | a light and a cone for two frames |
+| =penetrates= | no | bullets go through what is thin or soft enough (below) |
 
 =lrg_air_gun_component_fire()= takes the number of shots (0: until =lrg_air_gun_component_release()= or empty) and the time between them (0: as fast as it can). Shots of a burst are timed to the sample, not to the frame. =lrg_air_gun_component_reload()=, =lrg_air_gun_component_get_rounds()=, =lrg_air_gun_component_get_shot_profile()= and =lrg_air_gun_component_set_shot_profile()= do what they say. Bullets leave the moving body that holds the gun without hitting it. A =bullet-speed= of 0 is a blank. Signals: =shot=, =hit= (decals, dust) and =smoke= (place, direction, mass and temperature of the gas, for whatever makes smoke).
 
@@ -129,7 +130,15 @@ main (void)
 - the air the body pushes while it is stopped: the field of an accelerated sphere (Koss and Alfredson, 1973);
 - the surface: a plate driven at a point, rho F / (2 pi m'' r), and the notes of a panel, one set for all blows on it, which die away by what is lost in it, at its edges and into what holds it, m'' / (485 sqrt f) (EN 12354-1);
 - the body's own notes (=lrg_impact_get_ring_frequency()=): a casing goes oval at f = 6 / sqrt(5) h c / (2 pi sqrt(12) R^{2}), 6.9 kHz for 9 mm, 4.2 kHz for .45;
-- under a bullet, pieces that break off, each a blow of its own. =lrg_impact_can_ricochet()= and =lrg_impact_make_ricochet()= for those that fly on.
+- a block with a =wall= is a box: its boards bend, so a crate meets the floor for milliseconds and not with the force of a solid block, and they ring;
+- a panel moves air only above its lowest note, where its edges do not hold it, and its higher notes move ever less: hills and valleys cancel;
+- under a bullet, pieces that break off, each a blow of its own, 90 at most, with the energy of all. =lrg_impact_can_ricochet()= and =lrg_impact_make_ricochet()= for those that fly on.
+
+** Through things
+:PROPERTIES:
+:CUSTOM_ID: air-impact-through
+:END:
+=lrg_impact_get_speed_through()= says what is left of a bullet behind something of a thickness, =lrg_impact_get_depth()= how far it gets. Poncelet's rule: the force is the face of the bullet times (H + rho v^{2} / 2), with H the pressure the material yields at. With =penetrates= the gun component measures the thickness of the body along the flight; the bullet flies on slower, =hit= comes for each thing, and body and destructible get only what the bullet lost. Off unless asked for. Panes (=air-pane3d=) let bullets through in any case. A level that is one mesh counts as one body, as thick as its last wall within reach.
 
 ** Contacts of any game
 :PROPERTIES:
@@ -137,9 +146,9 @@ main (void)
 :END:
 =air-contacts3d= (=LrgAirContactsComponent=, =lrg_air_contacts_component_new()=) in a level, or =lrg_contact_sounds_get()= from code, and every new contact of the physics is heard. What a body is made of comes from the first of these that knows: =lrg_contact_sounds_set_body()=, an =air-surface3d= component on its entity or above, the =LrgDestructionMaterial= of what it is part of, the entity's name. Pieces of destructibles are heard without any setting.
 
-Without =LrgWorld3D=: =lrg_contact_sounds_new()=, and around each step =lrg_contact_sounds_set_time()= and =lrg_contact_sounds_flush()=. =lrg_contact_sounds_set_limits()= keeps piles cheap: contacts under 0.25 m/s are silent and only the 8 strongest of a step sound. Descriptions of bodies that are gone are dropped.
+Without =LrgWorld3D=: =lrg_contact_sounds_new()=, and around each step =lrg_contact_sounds_set_time()= and =lrg_contact_sounds_flush()=. =lrg_contact_sounds_set_limits()= keeps piles cheap: contacts under 0.25 m/s are silent, and at most 8 of a step sound, fewer when they ring for long. The others are not dropped: each gives its energy to the nearest of those of the same materials, so a heap is as loud as all of it. A body that rattles is heard again within 20 ms only for a much harder blow. Descriptions of bodies that are gone are dropped.
 
-The physics reports no new contact for small fast bodies swept through a step (CCD). Bodies that were described are therefore also watched for sudden turns.
+The physics brakes what it sees coming one step before it touches, and then reports only the rest of its speed; the speed of the step before counts here. It reports no new contact for small fast bodies swept through a step (CCD). Bodies that were described are therefore also watched for sudden turns.
 
 ** Checks
 :PROPERTIES:
@@ -160,6 +169,10 @@ The physics reports no new contact for small fast bodies swept through a step (C
 | Steel on steel, contact time | Hertz, the formula in the code | 56.1 us | 56.1 |
 | Note of a 9 mm casing in the sound | Rayleigh's ring | 6.92 kHz | 7.12 (each note is two, 3 % apart) |
 | 15 kHz over distances that are no whole samples | the same | | 0.01 dB apart |
+| 9 mm through a wall of siding, board and plaster board | "about 15 % loss of velocity" (Canadian Police Research Centre, 1998) | 15 % | 13.7 % |
+| .45 at 240 m/s into soil; into wood | US Army FM 23-35 (1940): moist loam 10 in; white pine, softer than the wood here, 6 in | 25; < 15 cm | 28; 10.9 cm |
+| A blow of an ISO hammer (0.5 kg, 4 cm) on floorboards | ISO 717-2, light reference floors 1 and 2, below their ceiling: 1.2e-4 J of sound; bare joists some 10 to 16 dB more | between | 6.8e-4 J, 7.6 dB more |
+| 400 blocks that land at once, as 8 sounds | 16 times the energy of 25 | 0 dB | within 3 dB |
 | Air over 199 m: 1, 4, 8 kHz | ISO 9613-1 | 0.93, 5.85, 20.7 dB | 0.93, 5.90, 20.95 |
 
 The levels were not adjusted to the levels: the numbers of a preset are heights and times read from waveforms, the check is the effective pressure printed beside them. The losses to the rear are put in and only show that they come out.
@@ -174,7 +187,8 @@ The levels were not adjusted to the levels: the numbers of a preset are heights 
 - Above 20 kHz there is nothing, and the filter of the air is right to half a sample.
 - The .22 rifle of the same paper is left out: its printed level and its waveforms do not agree.
 - Suppressed presets have a published loss and a guessed shape.
-- Bullets fly straight and hit at once in the physics; their sounds come at the right time. They do not go through things.
+- Bullets fly straight and hit at once in the physics; their sounds come at the right time. Those that go through things neither tumble nor bend nor break up. Slower than 30 m/s they are gone.
+- Concrete here is ground or rock: the notes of a slab between walls are missing. Below a slab of 14 cm ISO 717-2 has 11 dB more of a hammer's blow than comes off the surface here.
 
 ** What it costs
 :PROPERTIES:
@@ -182,10 +196,12 @@ The levels were not adjusted to the levels: the numbers of a preset are heights 
 :END:
 =air-range --bench=, one core of an Intel Core Ultra X9 388H, milliseconds:
 
-| A shot (blast, crack, action) | 0.27 |
-| A casing on tile, on wood | 0.21, 0.33 |
-| A bullet into tile, soil, glass | 0.44, 0.31, 1.2 |
-| Carrying a blast, a casing on tile, a ringing pane to the listener | 0.09, 0.6, 3 |
+| A shot (blast, crack, action) | 0.24 |
+| A casing on tile, on wood, on glass | 0.12, 0.21, 0.5 |
+| A bullet into tile, soil, glass | 0.6, 0.3, 1.3 |
+| Carrying a ringing pane to the listener | 1 |
+
+These were taken while other programs kept the machine busy; alone they are lower. The directivity of a weapon takes some 5 ms once, when the level begins. Twelve rifles that fire in step at 750 rounds a minute at a pane do not fit into a frame: each such volley is twelve shots and twelve hits in one step.
 
 The level of =air-range= (48 tiles, 23 shots, physics, breaking and all sounds) takes 0.35 to 0.6 ms a step and 4 to 7 ms at the longest, after some 70 ms in its first step, in which the tiles are cracked.
 

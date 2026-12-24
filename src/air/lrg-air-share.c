@@ -90,10 +90,9 @@ _lrg_air_share_fit_cell (const gfloat *size,
 	return (gfloat) fit;
 }
 
-/* Every place of a box has to be a number, whatever moved its entity. */
-static void
-tame_place (const gfloat *min,
-            gfloat       *out)
+void
+_lrg_air_share_tame_place (const gfloat *min,
+                           gfloat       *out)
 {
 	guint k;
 
@@ -112,7 +111,7 @@ _lrg_air_share_set_box (LrgWorld3D   *world,
 	level->has_box = min != NULL;
 	if (min == NULL)
 		return;
-	tame_place (min, level->min);
+	_lrg_air_share_tame_place (min, level->min);
 	memcpy (level->size, size, sizeof level->size);
 	level->cell = cell;
 }
@@ -139,7 +138,7 @@ _lrg_air_share_join (LrgWorld3D   *world,
 	guint     i;
 	guint     k;
 
-	tame_place (min, place);
+	_lrg_air_share_tame_place (min, place);
 	min = place;
 	/* a charge far from the box of the level needs a place of its own */
 	for (k = 0; k < 3 && level->has_box && finer; k++)
