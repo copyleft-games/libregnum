@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "../air/lrg-air-share-private.h"
 #include "lrg-liquid-flow.h"
 
 G_BEGIN_DECLS
@@ -22,5 +23,23 @@ G_GNUC_INTERNAL void _lrg_liquid_flow_add_taker    (LrgLiquidFlow      *self,
                                                     gpointer            user_data);
 G_GNUC_INTERNAL void _lrg_liquid_flow_remove_taker (LrgLiquidFlow      *self,
                                                     gpointer            user_data);
+
+/* Fills @out with AirPool: boxes of what is at least @least metres deep, its
+ * surface in steps of @step, so that it changes seldom. */
+G_GNUC_INTERNAL void _lrg_liquid_flow_find_pools   (LrgLiquidFlow      *self,
+                                                    gdouble             least,
+                                                    gdouble             step,
+                                                    GArray             *out);
+
+/* For saved games: every wet column, and back.  Text that is none changes
+ * nothing and gives FALSE. */
+G_GNUC_INTERNAL gchar *  _lrg_liquid_flow_to_text   (LrgLiquidFlow *self);
+G_GNUC_INTERNAL gboolean _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
+                                                     const gchar   *text);
+
+/* lrg-liquid-component.c: likewise, when the component has a flow or gets
+ * one. */
+G_GNUC_INTERNAL void     _lrg_liquid_component_restore (gpointer     component,
+                                                        const gchar *text);
 
 G_END_DECLS

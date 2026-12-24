@@ -805,8 +805,9 @@ guint lrg_air_grid_sync_world (LrgAirGrid *self,
  *
  * Leaves what moves by itself, dynamic bodies and loose pieces, out of
  * lrg_air_grid_sync_world().  A grid for liquids wants this: a crate floats in
- * the water, it is not a wall to it.  Off at first; set it before the first
- * sync.
+ * the water, it is not a wall to it.  So does one that systems share, or every
+ * casing on its way down would be a change of the level.  What hangs on a joint
+ * stays in: a door.  Off at first; set it before the first sync.
  *
  * Since: 0.34
  */

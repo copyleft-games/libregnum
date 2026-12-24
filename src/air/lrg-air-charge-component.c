@@ -11,8 +11,13 @@
 #include <string.h>
 
 #include "lrg-air-charge-component.h"
+#include "lrg-air-flow-component-private.h"
+#include "lrg-air-flow-private.h"
 #include "lrg-air-grid.h"
+#include "lrg-air-pane-component-private.h"
+#include "lrg-air-share-private.h"
 #include "lrg-air-sound-bus.h"
+#include "../audio/lrg-audio-dsp-private.h"
 #include "../world3d/lrg-world3d.h"
 #include "../graphics/lrg-material.h"
 #include "../world3d/components/lrg-light-component.h"
@@ -37,12 +42,22 @@ struct _LrgAirChargeComponent
 	gboolean        gone;
 	gdouble         delay;           /* s, until the clock is known */
 	gdouble         when;            /* on the level's fixed clock */
-	LrgAirGrid     *grid;
+	AirShare       *share;
 	LrgAirSnapshot *snapshot;        /* the game's */
 	LrgBlastField  *field;
+	GArray         *panes;           /* Doomed */
 	LrgEntity3D    *flash;
 	gdouble         flash_until;
 };
+
+/* A pane that the wave breaks when it gets there. */
+typedef struct
+{
+	LrgAirPaneComponent *pane;       /* ref */
+	gdouble              when;
+	gdouble              pressure;   /* along the axis through it */
+	gfloat               velocity[3];
+} Doomed;
 
 G_DEFINE_FINAL_TYPE (LrgAirChargeComponent, lrg_air_charge_component, LRG_TYPE_COMPONENT)
 
@@ -79,17 +94,125 @@ look_around (LrgAirChargeComponent *self,
 
 	if (self->snapshot != NULL || self->walls <= 0.0)
 		return;
-	if (self->grid == NULL)
+	if (self->share == NULL)
 	{
 		min[0] = at[0] - reach;
 		min[1] = at[1] - MIN (reach, 3.0f);
 		min[2] = at[2] - reach;
 		size[0] = size[2] = 2.0f * reach;
 		size[1] = MIN (reach, 3.0f) + 0.5f * reach;
-		self->grid = lrg_air_grid_new (min, size, CELL);
+		self->share = _lrg_air_share_join (world, min, size, CELL, TRUE);
 	}
-	(void) lrg_air_grid_sync_world (self->grid, world);
-	(void) lrg_air_grid_update (self->grid);
+	/* also in the same moment: its own shape has just gone */
+	_lrg_air_share_sync (self->share, TRUE);
+}
+
+static void
+doomed_clear (gpointer data)
+{
+	g_clear_object (&((Doomed *) data)->pane);
+}
+
+/* Which panes of the level will break, and when. */
+static void
+doom_panes (LrgAirChargeComponent *self,
+            LrgWorld3D            *world,
+            const gfloat          *at)
+{
+	g_autoptr(GPtrArray) panes = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_PANE_COMPONENT);
+	guint64              luck = lrg_dsp_rng_seed ((guint64) (self->when * 48000.0) + 1u);
+	guint                i;
+	guint                k;
+
+	self->panes = g_array_new (FALSE, TRUE, sizeof (Doomed));
+	g_array_set_clear_func (self->panes, doomed_clear);
+	for (i = 0; i < panes->len; i++)
+	{
+		LrgAirPaneComponent *pane = g_ptr_array_index (panes, i);
+		const gdouble        throw = lrg_dsp_rng_unit (&luck);
+		g_autoptr(GPtrArray) waves = NULL;
+		LrgBlastWave        *wave;
+		gfloat               middle[3];
+		gfloat               normal[3];
+		gfloat               front[3];
+		gfloat               way[3];
+		gfloat               far = 0.0f;
+		gfloat               across = 0.0f;
+		gdouble              area;
+		gdouble              weaker;
+		Doomed               doomed;
+
+		if (!lrg_component_get_enabled (LRG_COMPONENT (pane))
+		    || !_lrg_air_pane_component_describe (pane, middle, normal, &area, &weaker))
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			way[k] = middle[k] - at[k];
+			across += way[k] * normal[k];
+		}
+		/* on the side the wave comes from: it is a wall itself until it goes */
+		for (k = 0; k < 3; k++)
+			front[k] = middle[k] - normal[k] * (across > 0.0f ? 0.2f : -0.2f);
+		waves = lrg_blast_field_get_waves (self->field, front);
+		if (waves->len == 0)
+			continue;
+		wave = g_ptr_array_index (waves, 0);
+		/* the measured chance is that of ordinary glass */
+		if (throw >= lrg_blast_get_window_probability (wave->peak * weaker, area))
+			continue;
+		far = sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+		doomed.pane = g_object_ref (pane);
+		doomed.when = wave->arrival;
+		doomed.pressure = across > 0.0f ? wave->reflected : -wave->reflected;
+		/* what the push makes of 10 kg in a square metre, less what breaking
+		 * takes */
+		for (k = 0; k < 3; k++)
+			doomed.velocity[k] = way[k] / MAX (far, 0.1f) * (gfloat) CLAMP (0.7 * wave->reflected_impulse / 10.0, 0.0, 40.0);
+		g_array_append_val (self->panes, doomed);
+	}
+}
+
+/* What it does to the air: a wind that cloth and people feel, soot and heat. */
+static void
+stir (LrgAirChargeComponent *self,
+      LrgWorld3D            *world,
+      const gfloat          *at,
+      gdouble                tnt)
+{
+	LrgAirFlowComponent *air = lrg_air_flow_component_find (world);
+	LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+	const gdouble        size = cbrt (tnt);
+	const gdouble        over = lrg_blast_field_get_room_pressure (self->field, at) / 101325.0;
+	LrgAirSample         here;
+	LrgBlastWave         wave;
+	gdouble              strength;
+	gdouble              joules = 0.3 * 4.6e6 * tnt;        /* what the fireball keeps in the open: an estimate */
+
+	if (flow == NULL)
+		return;
+	if (!lrg_air_flow_sample (flow, at, &here) || here.outside)
+		;
+	else if (over <= 0.0)
+		/* all of the heat of detonation, which leaves by a door */
+		joules = 4.6e6 * tnt;
+	else
+	{
+		/* in a closed room the gas ends at the pressure that was measured in
+		 * such: p V / (gamma - 1), more heat, for what is left of the charge
+		 * burns with the air */
+		g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
+		const LrgAirRoom         *room = lrg_air_snapshot_find_room (snap, here.room);
+
+		if (room != NULL)
+			joules = over * 101325.0 * room->volume / 0.4;
+	}
+	(void) lrg_blast_wave_init (&wave, tnt, 5.0 * size, self->on_ground ? LRG_BLAST_BURST_GROUND : LRG_BLAST_BURST_AIR);
+	strength = wave.peak / 101325.0;
+	/* the air behind the front, by Rankine and Hugoniot */
+	_lrg_air_flow_blast (flow, at, (gfloat) (5.0 * size),
+	                     (gfloat) MIN (343.2 * 5.0 / 7.0 * strength / sqrt (1.0 + 6.0 / 7.0 * strength), 300.0),
+	                     (gfloat) MAX (2.0 * wave.duration, 0.02));
+	_lrg_air_flow_component_burst (air, at, (gfloat) (1.75 * size), NULL, (gfloat) (0.05 * tnt), (gfloat) joules);
 }
 
 static void
@@ -155,8 +278,8 @@ explode (LrgAirChargeComponent *self,
 	look_around (self, world, at);
 	if (self->snapshot != NULL)
 		place = lrg_air_snapshot_ref (self->snapshot);
-	else if (self->grid != NULL)
-		place = lrg_air_grid_ref_snapshot (self->grid);
+	else if (self->share != NULL)
+		place = lrg_air_grid_ref_snapshot (_lrg_air_share_get_grid (self->share));
 	self->field = lrg_blast_field_new (place);
 	if (body != NULL)
 		lrg_blast_field_ignore_body (self->field, lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)));
@@ -172,6 +295,8 @@ explode (LrgAirChargeComponent *self,
 	for (i = 0; i < sounds->len; i++)
 		lrg_air_sound_bus_emit (bus, g_ptr_array_index (sounds, i));
 	show_flash (self, world, at, tnt);
+	doom_panes (self, world, at);
+	stir (self, world, at, tnt);
 	g_signal_emit (self, signals[SIGNAL_EXPLODED], 0, tnt, self->when);
 }
 
@@ -183,6 +308,7 @@ lrg_air_charge_component_fixed_update (LrgComponent *component,
 	LrgEntity3D           *entity = lrg_component_get_entity (component);
 	LrgWorld3D            *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
 	gdouble                time;
+	guint                  i;
 
 	if (world == NULL)
 		return;
@@ -217,13 +343,24 @@ lrg_air_charge_component_fixed_update (LrgComponent *component,
 	}
 	if (self->flash != NULL && time >= self->flash_until)
 		end_flash (self, world);
+	for (i = self->panes != NULL ? self->panes->len : 0; i > 0; i--)
+	{
+		Doomed doomed = g_array_index (self->panes, Doomed, i - 1u);
+
+		if (doomed.when >= time + step)
+			continue;
+		g_object_ref (doomed.pane);
+		g_array_remove_index_fast (self->panes, i - 1u);
+		_lrg_air_pane_component_shatter (doomed.pane, doomed.pressure, doomed.velocity);
+		g_object_unref (doomed.pane);
+	}
 	if (self->field != NULL &&
 	    !lrg_blast_field_advance (self->field, lrg_world3d_ensure_physics (world),
 	                              lrg_world3d_has_destruction (world) ? lrg_world3d_get_destruction (world) : NULL,
 	                              time + step, self->damage, (guint64) (self->when * 48000.0)))
 	{
 		g_clear_object (&self->field);
-		g_clear_object (&self->grid);
+		g_clear_pointer (&self->share, _lrg_air_share_leave);
 	}
 }
 
@@ -235,7 +372,8 @@ lrg_air_charge_component_world_exited (LrgComponent *component,
 
 	end_flash (self, world);
 	g_clear_object (&self->field);
-	g_clear_object (&self->grid);
+	g_clear_pointer (&self->panes, g_array_unref);
+	g_clear_pointer (&self->share, _lrg_air_share_leave);
 	self->started = FALSE;
 }
 
@@ -246,7 +384,8 @@ lrg_air_charge_component_finalize (GObject *object)
 
 	g_clear_object (&self->flash);
 	g_clear_object (&self->field);
-	g_clear_object (&self->grid);
+	g_clear_pointer (&self->panes, g_array_unref);
+	g_clear_pointer (&self->share, _lrg_air_share_leave);
 	g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
 	g_free (self->explosive);
 	G_OBJECT_CLASS (lrg_air_charge_component_parent_class)->finalize (object);

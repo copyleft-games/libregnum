@@ -19,6 +19,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "../audio/lrg-audio-source.h"
 #include "lrg-buoyancy.h"
 #include "lrg-liquid.h"
 #include "lrg-liquid-flow.h"
@@ -36,7 +37,8 @@ G_DECLARE_FINAL_TYPE (LrgLiquidSound, lrg_liquid_sound, LRG, LIQUID_SOUND, GObje
  * @rate: samples a second, 48000
  * @seed: the same seed and events give the same sound
  *
- * One place that sounds.  Events may come from one thread and
+ * One place that sounds, an #LrgAudioSource whose samples are pascal: give it
+ * to lrg_air_sound_play_source() with 94 dB.  Events may come from one thread and
  * lrg_liquid_sound_render() run in another; neither waits.
  *
  * Returns: (transfer full): a new #LrgLiquidSound

@@ -10,14 +10,31 @@
 
 #include "config.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "../audio/lrg-audio-manager.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../graphics/lrg-camera3d.h"
+#include "lrg-air-flow-component-private.h"
+#include "lrg-air-microphone.h"
+#include "lrg-air-share-private.h"
+#include "lrg-air-sound-bus.h"
 #include "lrg-air-sound-component.h"
+#include "lrg-air-sound-private.h"
+#include "lrg-air-wind-noise.h"
 
 #define WORLD_KEY "lrg-air-sound-component"
+
+/* What listens, on the audio thread.  The sound keeps it, and the mixer keeps
+ * the sound, so it outlives the component when it has to. */
+typedef struct
+{
+	LrgAirWindNoise  *wind;
+	LrgAirMicrophone *recorder;
+	gint              records;     /* whether it goes through @recorder */
+	gfloat            full_scale;  /* pascal, without it */
+} Ear;
 
 struct _LrgAirSoundComponent
 {
@@ -33,8 +50,22 @@ struct _LrgAirSoundComponent
 	gfloat         full_scale;
 	LrgAirEars     ears;
 
+	gchar         *microphone;     /* nick of an LrgAirMicrophoneKind, or NULL */
+	guint          max_sources;
+
 	LrgAirSound   *sound;
-	LrgAirGrid    *grid;
+	AirShare      *share;
+	LrgAirGrid    *grid;           /* its */
+	LrgAirSoundBus *hears;
+	gulong         heard;
+	GWeakRef       air;            /* the LrgAirFlowComponent found last */
+	guint          wait;
+	gdouble        cost;           /* ms */
+	gdouble        before;         /* the level's time after the last frame */
+	gfloat         stood[3];       /* the listener then */
+	gfloat         walks[3];       /* m/s */
+	gboolean       has_stood;
+	Ear           *ear;            /* the sound's */
 	LrgAudioMixer *mixer;          /* set by the game */
 	LrgAudioMixer *playing_in;
 	guint64        voice;
@@ -45,6 +76,7 @@ struct _LrgAirSoundComponent
 G_DEFINE_FINAL_TYPE (LrgAirSoundComponent, lrg_air_sound_component, LRG_TYPE_COMPONENT)
 
 #define RATE 48000u
+#define MOST_SOURCES 96u
 
 enum
 {
@@ -60,6 +92,8 @@ enum
 	PROP_MAX_RESPONSES,
 	PROP_FULL_SCALE,
 	PROP_EARS,
+	PROP_MICROPHONE,
+	PROP_MAX_SOURCES,
 	N_PROPS
 };
 
@@ -81,7 +115,106 @@ drop_grid (LrgAirSoundComponent *self)
 	if (self->grid == NULL)
 		return;
 	lrg_air_sound_set_grid (self->sound, NULL);
-	g_clear_object (&self->grid);
+	self->grid = NULL;
+	g_clear_pointer (&self->share, _lrg_air_share_leave);
+}
+
+/* What listens, on the audio thread: the wind in it, then what turns pressure
+ * into samples. */
+static void
+hear (gfloat   *samples,
+      guint     frames,
+      guint     channels,
+      guint     rate,
+      gpointer  user_data)
+{
+	Ear *ear = user_data;
+
+	lrg_audio_effect_process (LRG_AUDIO_EFFECT (ear->wind), samples, frames, channels, rate);
+	if (g_atomic_int_get (&ear->records))
+		lrg_audio_effect_process (LRG_AUDIO_EFFECT (ear->recorder), samples, frames, channels, rate);
+	else
+		_lrg_air_plain_ear (samples, frames * channels, ear->full_scale);
+}
+
+static void
+ear_free (gpointer data)
+{
+	Ear *ear = data;
+
+	g_object_unref (ear->wind);
+	g_object_unref (ear->recorder);
+	g_free (ear);
+}
+
+/* Something in the level makes a sound. */
+static void
+on_pulse (LrgAirSoundBus       *bus,
+          LrgAirPulse          *pulse,
+          LrgAirSoundComponent *self)
+{
+	(void) bus;
+	if (!lrg_component_get_enabled (LRG_COMPONENT (self)))
+		return;
+	/* when there is much to hear, small things are the first to go */
+	if (lrg_air_sound_get_n_playing (self->sound) >= (lrg_air_pulse_get_kind (pulse) == LRG_AIR_PULSE_CONTACT ? self->max_sources * 3u / 4u
+	                                                                                                          : self->max_sources))
+		return;
+	if (!_lrg_air_sound_is_following (self->sound))
+		lrg_air_sound_follow (self->sound, lrg_world3d_get_fixed_time (self->world));
+	(void) lrg_air_sound_play_pulse (self->sound, pulse);
+}
+
+/* The air sound goes through, and what of its wind is on the listener. */
+static void
+follow_air (LrgAirSoundComponent *self,
+            gfloat                delta)
+{
+	LrgAirFlowComponent   *air = _lrg_air_flow_component_seek (&self->air, &self->wait, self->world);
+	LrgAirFlow            *flow;
+	g_autoptr(LrgAirState) state = NULL;
+	gfloat                 at[3];
+	gfloat                 v[3];
+	guint                  k;
+
+	flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+	if (flow != NULL)
+		state = lrg_air_flow_ref_state (flow);
+	lrg_air_sound_set_state (self->sound, state);
+	if (state == NULL || !lrg_air_sound_bus_get_listener (self->hears, at))
+	{
+		lrg_air_wind_noise_set_speed (self->ear->wind, 0.0f);
+		return;
+	}
+	lrg_air_state_get_velocity (state, at, v);
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat step = delta > 0.0f && self->has_stood ? (at[k] - self->stood[k]) / delta : 0.0f;
+
+		/* who is put somewhere else does not run */
+		if (fabsf (step) < 100.0f)
+			self->walks[k] += (step - self->walks[k]) * (1.0f - expf (-delta / 0.1f));
+		self->stood[k] = at[k];
+		v[k] -= self->walks[k];
+	}
+	self->has_stood = TRUE;
+	lrg_air_wind_noise_set_speed (self->ear->wind, sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+}
+
+/* The microphone that is asked for, or the ears of a player. */
+static void
+choose_ear (LrgAirSoundComponent *self)
+{
+	g_autoptr(GEnumClass) klass = g_type_class_ref (LRG_TYPE_AIR_MICROPHONE_KIND);
+	const GEnumValue     *kind = self->microphone != NULL ? g_enum_get_value_by_nick (klass, self->microphone) : NULL;
+	const gboolean        body = kind == NULL || kind->value == LRG_AIR_MICROPHONE_EAR;
+
+	if (kind != NULL)
+		lrg_air_microphone_set_kind (self->ear->recorder, (LrgAirMicrophoneKind) kind->value);
+	g_atomic_int_set (&self->ear->records, kind != NULL);
+	/* a recorder has no head */
+	lrg_air_sound_set_ears (self->sound, body ? self->ears : LRG_AIR_EARS_POINT);
+	lrg_air_wind_noise_set_diameter (self->ear->wind, body ? 0.18f : kind->value == LRG_AIR_MICROPHONE_MEASURING ? 0.09f : 0.03f);
 }
 
 /* Plays into the mixer there is now. */
@@ -148,6 +281,7 @@ follow_listener (LrgAirSoundComponent *self)
 		const gfloat length = forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2];
 
 		lrg_air_sound_set_listener (self->sound, position, length > 1e-9f ? forward : NULL, up);
+		lrg_air_sound_bus_set_listener (self->hears, position);
 	}
 }
 
@@ -162,7 +296,8 @@ make_grid (LrgAirSoundComponent *self)
 		lrg_entity3d_get_world_position (entity, at);
 	for (k = 0; k < 3; k++)
 		at[k] -= 0.5f * self->size[k];
-	self->grid = lrg_air_grid_new (at, self->size, self->cell);
+	self->share = _lrg_air_share_join (self->world, at, self->size, self->cell, FALSE);
+	self->grid = _lrg_air_share_get_grid (self->share);
 	lrg_air_sound_set_grid (self->sound, self->grid);
 }
 
@@ -191,6 +326,9 @@ lrg_air_sound_component_world_entered (LrgComponent *component,
 	/* the first one has it */
 	if (lrg_air_sound_component_find (world) == NULL)
 		g_object_set_data (G_OBJECT (world), WORLD_KEY, self);
+	self->hears = g_object_ref (lrg_air_sound_bus_get (world));
+	self->heard = g_signal_connect (self->hears, "sound", G_CALLBACK (on_pulse), self);
+	self->has_stood = FALSE;
 }
 
 static void
@@ -202,17 +340,55 @@ lrg_air_sound_component_world_exited (LrgComponent *component,
 	if (lrg_air_sound_component_find (world) == self)
 		g_object_set_data (G_OBJECT (world), WORLD_KEY, NULL);
 	stop (self);
-	lrg_air_sound_set_grid (self->sound, NULL);
-	g_clear_object (&self->grid);
+	g_clear_signal_handler (&self->heard, self->hears);
+	g_clear_object (&self->hears);
+	g_weak_ref_set (&self->air, NULL);
+	lrg_air_sound_set_state (self->sound, NULL);
+	drop_grid (self);
 	self->world = NULL;
+}
+
+/* Grid and sound as the level is; with @now also when no time has passed. */
+static void
+look (LrgAirSoundComponent *self,
+      gboolean              now)
+{
+	if (self->grid == NULL)
+		make_grid (self);
+	_lrg_air_share_sync (self->share, now);
+	follow_mixer (self);
+	lrg_air_sound_update (self->sound);
 }
 
 static void
 lrg_air_sound_component_late_update (LrgComponent *component,
                                      gfloat        delta)
 {
-	(void) delta;
-	lrg_air_sound_component_sync (LRG_AIR_SOUND_COMPONENT (component));
+	LrgAirSoundComponent *self = LRG_AIR_SOUND_COMPONENT (component);
+	gdouble               time;
+	gint64                start;
+
+	if (self->world == NULL)
+		return;
+	start = g_get_monotonic_time ();
+	time = lrg_world3d_get_fixed_time (self->world);
+	/* a film renders this frame now; a game plays what is there now */
+	lrg_air_sound_follow (self->sound, _lrg_air_sound_is_offline (self->sound) ? self->before : time);
+	self->before = time;
+	follow_listener (self);
+	follow_air (self, delta);
+	look (self, FALSE);
+	/* the grid counts for itself */
+	self->cost += (gdouble) (g_get_monotonic_time () - start) * 1e-3 - _lrg_air_share_get_last (self->share);
+}
+
+gdouble
+_lrg_air_sound_component_take_cost (LrgAirSoundComponent *self)
+{
+	const gdouble cost = self->cost;
+
+	self->cost = 0.0;
+	return cost;
 }
 
 static void
@@ -221,9 +397,12 @@ lrg_air_sound_component_dispose (GObject *object)
 	LrgAirSoundComponent *self = LRG_AIR_SOUND_COMPONENT (object);
 
 	stop (self);
+	g_clear_signal_handler (&self->heard, self->hears);
+	g_clear_object (&self->hears);
 	g_clear_object (&self->mixer);
+	if (self->sound != NULL)
+		drop_grid (self);
 	g_clear_object (&self->sound);
-	g_clear_object (&self->grid);
 	G_OBJECT_CLASS (lrg_air_sound_component_parent_class)->dispose (object);
 }
 
@@ -234,6 +413,8 @@ lrg_air_sound_component_finalize (GObject *object)
 
 	g_free (self->responses);
 	g_free (self->bus);
+	g_free (self->microphone);
+	g_weak_ref_clear (&self->air);
 	G_OBJECT_CLASS (lrg_air_sound_component_parent_class)->finalize (object);
 }
 
@@ -258,6 +439,8 @@ lrg_air_sound_component_get_property (GObject    *object,
 	case PROP_MAX_RESPONSES: g_value_set_uint (value, self->max_responses); break;
 	case PROP_FULL_SCALE:    g_value_set_float (value, self->full_scale); break;
 	case PROP_EARS:          g_value_set_enum (value, (gint) self->ears); break;
+	case PROP_MICROPHONE:    g_value_set_string (value, self->microphone); break;
+	case PROP_MAX_SOURCES:   g_value_set_uint (value, self->max_sources); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -307,11 +490,29 @@ lrg_air_sound_component_set_property (GObject      *object,
 		break;
 	case PROP_FULL_SCALE:
 		self->full_scale = g_value_get_float (value);
-		lrg_air_sound_set_full_scale (self->sound, self->full_scale);
+		self->ear->full_scale = 20e-6f * powf (10.0f, 0.05f * self->full_scale);
 		break;
 	case PROP_EARS:
 		self->ears = (LrgAirEars) g_value_get_enum (value);
-		lrg_air_sound_set_ears (self->sound, self->ears);
+		choose_ear (self);
+		break;
+	case PROP_MICROPHONE:
+	{
+		g_autoptr(GEnumClass) klass = g_type_class_ref (LRG_TYPE_AIR_MICROPHONE_KIND);
+		const gchar          *nick = g_value_get_string (value);
+
+		if (nick != NULL && *nick != '\0' && g_enum_get_value_by_nick (klass, nick) == NULL)
+		{
+			g_warning ("LrgAirSoundComponent: no microphone is called \"%s\"", nick);
+			break;
+		}
+		g_free (self->microphone);
+		self->microphone = nick != NULL && *nick != '\0' ? g_strdup (nick) : NULL;
+		choose_ear (self);
+		break;
+	}
+	case PROP_MAX_SOURCES:
+		self->max_sources = g_value_get_uint (value);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -433,6 +634,28 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_EARS] = g_param_spec_enum ("ears", NULL, "What hears", LRG_TYPE_AIR_EARS, LRG_AIR_EARS_HEADPHONES, rw);
+
+	/**
+	 * LrgAirSoundComponent:microphone:
+	 *
+	 * An #LrgAirMicrophoneKind by its nick, "body-camera", "phone", "measuring"
+	 * or "ear": the level is heard as that has it, overload and all.  %NULL
+	 * for #LrgAirSoundComponent:full-scale alone.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_MICROPHONE] = g_param_spec_string ("microphone", NULL, "What records", NULL, rw);
+
+	/**
+	 * LrgAirSoundComponent:max-sources:
+	 *
+	 * The most sounds at a time; what touches and falls leaves a quarter of
+	 * them to the rest.  A magazine emptied into a wall in a small room has
+	 * some 60.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_MAX_SOURCES] = g_param_spec_uint ("max-sources", NULL, "Sounds at a time", 1, MOST_SOURCES, 48, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -447,7 +670,14 @@ lrg_air_sound_component_init (LrgAirSoundComponent *self)
 	self->reach = 12.0f;
 	self->max_responses = 8;
 	self->full_scale = 120.0f;
-	self->sound = lrg_air_sound_new (RATE, 32);
+	g_weak_ref_init (&self->air, NULL);
+	self->ear = g_new0 (Ear, 1);
+	self->ear->wind = lrg_air_wind_noise_new (0.18f);
+	self->ear->recorder = lrg_air_microphone_new (LRG_AIR_MICROPHONE_EAR);
+	self->ear->full_scale = 20.0f;
+	self->max_sources = 48;
+	self->sound = lrg_air_sound_new (RATE, MOST_SOURCES);
+	lrg_air_sound_set_ear_func (self->sound, hear, self->ear, ear_free);
 }
 
 LrgAirSoundComponent *
@@ -484,13 +714,9 @@ lrg_air_sound_component_sync (LrgAirSoundComponent *self)
 
 	if (self->world == NULL)
 		return;
-	if (self->grid == NULL)
-		make_grid (self);
-	(void) lrg_air_grid_sync_world (self->grid, self->world);
-	(void) lrg_air_grid_update (self->grid);
 	follow_listener (self);
-	follow_mixer (self);
-	lrg_air_sound_update (self->sound);
+	follow_air (self, 0.0f);
+	look (self, TRUE);
 }
 
 void
@@ -537,8 +763,7 @@ lrg_air_sound_component_bake (LrgAirSoundComponent  *self,
 		return FALSE;
 	if (self->grid == NULL)
 		make_grid (self);
-	(void) lrg_air_grid_sync_world (self->grid, self->world);
-	(void) lrg_air_grid_update (self->grid);
+	_lrg_air_share_sync (self->share, TRUE);
 	/* rooms that a wall parts are found one call later */
 	(void) lrg_air_grid_update (self->grid);
 	snapshot = lrg_air_grid_ref_snapshot (self->grid);

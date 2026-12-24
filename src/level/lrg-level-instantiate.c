@@ -46,6 +46,7 @@
 #include "../lighting/lrg-probe-grid.h"
 #include "../postprocess/lrg-post-stack.h"
 #include "../air/lrg-air-sound-component.h"
+#include "../air/lrg-air-component.h"
 #include "../pathfinding/lrg-nav-bake.h"
 #include "../pathfinding/lrg-nav-poly-mesh.h"
 #include "../audio/lrg-audio-manager.h"
@@ -434,7 +435,7 @@ resolve_component_files (Instantiate3D *ctx,
 	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "file" : LRG_IS_GROOM_COMPONENT (comp) ? "groom" :
 	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" :
 	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape" :
-	                              LRG_IS_AIR_SOUND_COMPONENT (comp) ? "responses" :
+	                              LRG_IS_AIR_SOUND_COMPONENT (comp) || LRG_IS_AIR_COMPONENT (comp) ? "responses" :
 	                              LRG_IS_PERSON_COMPONENT (comp) ? "person" :
 	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "file" : NULL;
 	g_autofree gchar *ref = NULL;

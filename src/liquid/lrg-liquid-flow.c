@@ -135,7 +135,7 @@ struct _LrgLiquidFlow
 	gdouble            rain;           /* m/s */
 	GArray            *sources;
 
-	LrgLiquidWindFunc  wind;
+	LrgAirVelocityFunc wind;
 	gpointer           wind_data;
 	GDestroyNotify     wind_destroy;
 	GArray            *takers;
@@ -1392,12 +1392,12 @@ state_pass (guint    first,
 			if (self->wind != NULL)
 			{
 				gfloat p[3];
-				gfloat v[3];
+				gfloat v[3] = { 0.0f, 0.0f, 0.0f };
 
 				p[0] = (gfloat) (self->origin[0] + (sp->x + 0.5) * self->dx);
 				p[1] = (gfloat) (sp->floor + h + 0.1);
 				p[2] = (gfloat) (self->origin[2] + (sp->z + 0.5) * self->dx);
-				if (self->wind (p, v, self->wind_data))
+				self->wind (p, v, self->wind_data);
 				{
 					/* stress 1.2 kg/m3 x 0.0013 U2 (Large and Pond) */
 					gdouble pull = dt * 1.2 * 0.0013 * hypot (v[0], v[2]) / self->liquid->density;
@@ -1986,10 +1986,10 @@ lrg_liquid_flow_set_rain (LrgLiquidFlow *self,
 }
 
 void
-lrg_liquid_flow_set_wind (LrgLiquidFlow     *self,
-                          LrgLiquidWindFunc  func,
-                          gpointer           user_data,
-                          GDestroyNotify     destroy)
+lrg_liquid_flow_set_wind (LrgLiquidFlow      *self,
+                          LrgAirVelocityFunc  func,
+                          gpointer            user_data,
+                          GDestroyNotify      destroy)
 {
 	g_return_if_fail (LRG_IS_LIQUID_FLOW (self));
 	if (self->wind_destroy != NULL)
@@ -2703,4 +2703,221 @@ lrg_liquid_wind_waves (LrgWaterSurface *surface,
 		                                  (gfloat) (height * height / (4.0 * sqrt (sum))), 0.25f);
 	lrg_water_surface_set_ripples (surface, (gfloat) sqrt (0.003 + 5.12e-3 * u), 2.0f, (gfloat) (0.03 * u));
 	return (gfloat) height;
+}
+
+/* ==========================================================================
+ * What the air takes for a floor
+ * ========================================================================== */
+
+static gint
+compare_keys (gconstpointer a,
+              gconstpointer b)
+{
+	const guint64 x = *(const guint64 *) a;
+	const guint64 y = *(const guint64 *) b;
+
+	return x < y ? -1 : x > y;
+}
+
+static guint64
+deep_key (gint   x,
+          gint   z,
+          gint32 floor)
+{
+	return ((guint64) (guint16) x << 48) | ((guint64) (guint16) z << 32) | (guint32) floor;
+}
+
+void
+_lrg_liquid_flow_find_pools (LrgLiquidFlow *self,
+                             gdouble        least,
+                             gdouble        step,
+                             GArray        *out)
+{
+	g_autofree guint8   *seen = NULL;
+	g_autoptr(GArray)    queue = g_array_new (FALSE, FALSE, sizeof (guint32));
+	guint                w;
+
+	g_array_set_size (out, 0);
+	if (self->spans->len == 0)
+		return;
+	seen = g_malloc0 (self->spans->len);
+	for (w = 0; w < self->wet->len; w++)
+	{
+		const guint32          first = g_array_index (self->wet, guint32, w);
+		g_autoptr(GHashTable)  cells = NULL;
+		g_autoptr(GArray)      deep = NULL;
+		gdouble                sum = 0.0;
+		gdouble                area = 0.0;
+		gdouble                level;
+		guint                  i;
+
+		if (seen[first] || self->h[first] < least)
+			continue;
+		/* all that stands at one height, waves aside */
+		g_array_set_size (queue, 0);
+		g_array_append_val (queue, first);
+		seen[first] = 1;
+		for (i = 0; i < queue->len; i++)
+		{
+			const guint32 s = g_array_index (queue, guint32, i);
+			const gdouble eta = SPAN (self, s)->floor + self->h[s];
+			guint32       e;
+
+			sum += eta * SPAN (self, s)->area;
+			area += SPAN (self, s)->area;
+			for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
+			{
+				const Link   *l = LINK (self, LINK_OF (self, e));
+				const guint32 t = l->a == s ? l->b : l->a;
+
+				if (seen[t] || self->h[t] < least || fabs (SPAN (self, t)->floor + self->h[t] - eta) > 0.1)
+					continue;
+				seen[t] = 1;
+				g_array_append_val (queue, t);
+			}
+		}
+		level = floor (sum / MAX (area, 1e-6) / step + 0.1) * step;
+		/* its columns as few boxes, over floors of one height */
+		cells = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+		deep = g_array_sized_new (FALSE, FALSE, sizeof (guint64), queue->len);
+		for (i = 0; i < queue->len; i++)
+		{
+			const Span *sp = SPAN (self, g_array_index (queue, guint32, i));
+			guint64     key = deep_key (sp->x, sp->z, (gint32) floor (sp->floor * 100.0 + 0.5));
+
+			g_hash_table_insert (cells, g_memdup2 (&key, sizeof key), GUINT_TO_POINTER (g_array_index (queue, guint32, i) + 1u));
+			g_array_append_val (deep, key);
+		}
+		g_array_sort (deep, compare_keys);
+		for (i = 0; i < deep->len; i++)
+		{
+			const guint64 key = g_array_index (deep, guint64, i);
+			const guint   found = GPOINTER_TO_UINT (g_hash_table_lookup (cells, &key));
+			const Span   *sp;
+			AirPool       pool;
+			gint32        ground;
+			gint          nx;
+			gint          nz;
+			gint          x;
+			gint          z;
+			gboolean      whole = TRUE;
+
+			if (found == 0)
+				continue;
+			sp = SPAN (self, found - 1u);
+			ground = (gint32) floor (sp->floor * 100.0 + 0.5);
+			for (nz = 1;; nz++)
+			{
+				const guint64 next = deep_key (sp->x, sp->z + nz, ground);
+
+				if (!g_hash_table_contains (cells, &next))
+					break;
+			}
+			for (nx = 1;; nx++)
+			{
+				for (z = 0; z < nz && whole; z++)
+				{
+					const guint64 next = deep_key (sp->x + nx, sp->z + z, ground);
+
+					whole = g_hash_table_contains (cells, &next);
+				}
+				if (!whole)
+					break;
+			}
+			for (x = 0; x < nx; x++)
+				for (z = 0; z < nz; z++)
+				{
+					const guint64 taken = deep_key (sp->x + x, sp->z + z, ground);
+
+					g_hash_table_remove (cells, &taken);
+				}
+			/* full to the ceiling */
+			pool.max[1] = (gfloat) (level > sp->floor + 0.95 * sp->room ? sp->floor + sp->room : level);
+			pool.min[1] = sp->floor;
+			if (pool.max[1] - pool.min[1] < 0.5 * least)
+				continue;
+			pool.min[0] = (gfloat) (self->origin[0] + sp->x * self->dx);
+			pool.max[0] = (gfloat) (self->origin[0] + (sp->x + nx) * self->dx);
+			pool.min[2] = (gfloat) (self->origin[2] + sp->z * self->dx);
+			pool.max[2] = (gfloat) (self->origin[2] + (sp->z + nz) * self->dx);
+			g_array_append_val (out, pool);
+		}
+	}
+}
+
+/* ==========================================================================
+ * Saved games
+ * ========================================================================== */
+
+typedef struct
+{
+	gint32 x;
+	gint32 z;
+	gfloat floor;
+	gfloat h;
+	gfloat mx;
+	gfloat mz;
+} Column;
+
+gchar *
+_lrg_liquid_flow_to_text (LrgLiquidFlow *self)
+{
+	g_autoptr(GArray) all = g_array_new (FALSE, FALSE, sizeof (Column));
+	guint             i;
+
+	for (i = 0; i < self->wet->len; i++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, i);
+		const Span   *sp = SPAN (self, s);
+		Column        c;
+
+		if (self->h[s] <= DRY)
+			continue;
+		c.x = sp->x;
+		c.z = sp->z;
+		c.floor = sp->floor;
+		c.h = (gfloat) self->h[s];
+		c.mx = (gfloat) self->mx[s];
+		c.mz = (gfloat) self->mz[s];
+		g_array_append_val (all, c);
+	}
+	return g_base64_encode ((const guchar *) all->data, all->len * sizeof (Column));
+}
+
+gboolean
+_lrg_liquid_flow_from_text (LrgLiquidFlow *self,
+                            const gchar   *text)
+{
+	gsize              size = 0;
+	g_autofree guchar *data = g_base64_decode (text, &size);
+	const Column      *all = (const Column *) (gconstpointer) data;
+	const guint        n = (guint) (size / sizeof (Column));
+	guint              i;
+
+	if (size % sizeof (Column) != 0)
+		return FALSE;
+	for (i = 0; i < self->wet->len; i++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, i);
+
+		self->left += self->h[s] * SPAN (self, s)->area * self->dx * self->dx;
+		self->h[s] = self->mx[s] = self->mz[s] = 0.0;
+	}
+	for (i = 0; i < n; i++)
+	{
+		gint s;
+
+		if (!isfinite (all[i].floor) || !isfinite (all[i].h) || !isfinite (all[i].mx) || !isfinite (all[i].mz) || all[i].h <= 0.0f)
+			continue;
+		s = span_at (self, all[i].x, all[i].z, all[i].floor + 0.01f);
+		if (s < 0 || fabsf (SPAN (self, s)->floor - all[i].floor) > 0.05f)
+			continue;
+		self->h[s] = MIN (all[i].h, SPAN (self, s)->room);
+		self->mx[s] = all[i].mx;
+		self->mz[s] = all[i].mz;
+		self->added += self->h[s] * SPAN (self, s)->area * self->dx * self->dx;
+		activate (self, (guint32) s);
+	}
+	disturb (self);
+	return TRUE;
 }

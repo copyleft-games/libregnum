@@ -32,8 +32,8 @@ G_BEGIN_DECLS
  *   #LrgCloth, #LrgGroomComponent, #LrgLandscapeComponent,
  *   #LrgParticleComponent, #LrgParticleSystem, #LrgGpuParticles,
  *   #LrgBillboardBatch, #LrgGrassField, #LrgWeather, #LrgWeatherManager,
- *   #LrgWeatherEffect, #LrgWetWeather, #LrgCloudLayer, #LrgVoxelWeatherFx or
- *   #LrgFireSystem
+ *   #LrgWeatherEffect, #LrgWetWeather, #LrgCloudLayer, #LrgVoxelWeatherFx,
+ *   #LrgFoliage, #LrgFoliageComponent, #LrgWaterComponent or #LrgFireSystem
  * @point: (array fixed-size=3) (nullable): where the air is looked at for
  *   things that have no place (a batch of trees, the weather); %NULL for
  *   10 m over the ground.  Components know where they are, cloth and particles

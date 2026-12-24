@@ -9,7 +9,7 @@
 
 #include "config.h"
 
-#include "lrg-air-flow-component.h"
+#include "lrg-air-flow-component-private.h"
 #include "lrg-air-smoke-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
@@ -40,27 +40,6 @@ enum
 
 static GParamSpec *properties[N_PROPS];
 
-/* The air of the level.  Looking for it goes through all of the level, so it is
- * remembered, and with none there it looks twice a second. */
-static LrgAirFlowComponent *
-find_air (LrgAirSmokeComponent *self,
-          LrgWorld3D           *world)
-{
-	g_autoptr(GObject)   known = g_weak_ref_get (&self->air);
-	LrgAirFlowComponent *air = (LrgAirFlowComponent *) known;
-
-	if (air != NULL && lrg_component_get_enabled (LRG_COMPONENT (air)) && lrg_component_get_world3d (LRG_COMPONENT (air)) == world)
-		return air;                 /* its entity holds it */
-	if (self->wait > 0)
-	{
-		self->wait--;
-		return NULL;
-	}
-	self->wait = 30;
-	air = lrg_air_flow_component_find (world);
-	g_weak_ref_set (&self->air, air);
-	return air;
-}
 
 /* What it gives in this step.  An entity that is switched off gives nothing
  * because it is not asked. */
@@ -70,7 +49,7 @@ lrg_air_smoke_component_fixed_update (LrgComponent *component,
 {
 	LrgAirSmokeComponent *self = LRG_AIR_SMOKE_COMPONENT (component);
 	LrgWorld3D           *world = lrg_component_get_world3d (component);
-	LrgAirFlowComponent  *air = world != NULL ? find_air (self, world) : NULL;
+	LrgAirFlowComponent  *air = world != NULL ? _lrg_air_flow_component_seek (&self->air, &self->wait, world) : NULL;
 	LrgAirSmoke          *smoke = air != NULL ? lrg_air_flow_component_get_smoke (air) : NULL;
 	gfloat                m[16];
 	gfloat                velocity[3];

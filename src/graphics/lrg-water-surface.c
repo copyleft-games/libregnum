@@ -780,6 +780,13 @@ lrg_water_surface_set_wave_scale (LrgWaterSurface *self,
     self->wave_scale = isfinite (scale) ? MAX (scale, 0.0f) : 0.0f;
 }
 
+gfloat
+lrg_water_surface_get_wave_scale (LrgWaterSurface *self)
+{
+    g_return_val_if_fail (LRG_IS_WATER_SURFACE (self), 1.0f);
+    return self->wave_scale;
+}
+
 void
 lrg_water_surface_set_origin (LrgWaterSurface *self,
                               gdouble          x,

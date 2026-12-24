@@ -13,9 +13,10 @@
 #include <math.h>
 #include <string.h>
 
-#include "lrg-air-flow-component.h"
+#include "lrg-air-flow-component-private.h"
 #include "lrg-air-flow-private.h"
 #include "lrg-air-follow.h"
+#include "lrg-air-share-private.h"
 #include "lrg-air-smoke-component.h"
 #include "../world3d/lrg-entity3d.h"
 
@@ -40,7 +41,7 @@ struct _LrgAirFlowComponent
 	gfloat        smoke_size[3];
 	guint         smoke_level;
 
-	LrgAirGrid   *grid;
+	AirShare     *share;
 	LrgAirFlow   *flow;
 	LrgAirForces *forces;
 	LrgAirSmoke  *smoke;
@@ -48,6 +49,11 @@ struct _LrgAirFlowComponent
 	gboolean      wind_new;
 	gboolean      outside_new;
 	guint         turn;
+	gfloat        action[3];        /* where something went off, */
+	gdouble       action_until;     /* and how long that is looked at */
+	guint         pace;             /* steps of the level for one of the smoke */
+	guint         waited;
+	gdouble       cost[2];          /* ms */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirFlowComponent, lrg_air_flow_component, LRG_TYPE_COMPONENT)
@@ -97,7 +103,7 @@ drop (LrgAirFlowComponent *self)
 		_lrg_air_follow_drop_level (self->flow);
 	g_clear_object (&self->forces);
 	g_clear_object (&self->flow);
-	g_clear_object (&self->grid);
+	g_clear_pointer (&self->share, _lrg_air_share_leave);
 }
 
 static void
@@ -138,11 +144,9 @@ lrg_air_flow_component_get_flow (LrgAirFlowComponent *self)
 	min[0] = matrix[12] - 0.5f * self->size[0];
 	min[1] = matrix[13];
 	min[2] = matrix[14] - 0.5f * self->size[2];
-	self->grid = lrg_air_grid_new (min, self->size, self->cell);
-	lrg_air_grid_sync_world (self->grid, world);
-	while (lrg_air_grid_update (self->grid))
-		;
-	self->flow = lrg_air_flow_new (self->grid);
+	self->share = _lrg_air_share_join (world, min, self->size, self->cell, FALSE);
+	_lrg_air_share_sync (self->share, FALSE);
+	self->flow = lrg_air_flow_new (_lrg_air_share_get_grid (self->share));
 	self->wind_new = self->outside_new = TRUE;
 	apply_settings (self);
 	lrg_air_gas_get_outside (lrg_air_flow_get_gas (self->flow), &air);
@@ -194,7 +198,27 @@ lrg_air_flow_component_get_smoke (LrgAirFlowComponent *self)
 	return self->smoke;
 }
 
-/* The box stands round what smokes. */
+/* Whether a point is well inside the box of detailed air. */
+static gboolean
+smoke_has (LrgAirFlowComponent *self,
+           const gfloat        *point)
+{
+	gfloat min[3];
+	gfloat max[3];
+	guint  k;
+
+	lrg_air_smoke_get_box (self->smoke, min, max, NULL);
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat edge = MIN (0.15f * (max[k] - min[k]), 1.0f);
+
+		if (point[k] < min[k] + (k == 1 ? 0.0f : edge) || point[k] > max[k] - edge)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* The box stands round what smokes, or where something just went off. */
 static void
 lead_smoke (LrgAirFlowComponent *self,
             LrgWorld3D          *world)
@@ -206,6 +230,12 @@ lead_smoke (LrgAirFlowComponent *self,
 	guint                i;
 	guint                k;
 
+	if (lrg_world3d_get_fixed_time (world) < self->action_until)
+	{
+		if (!smoke_has (self, self->action))
+			lrg_air_smoke_set_center (self->smoke, self->action);
+		return;
+	}
 	for (i = 0; i < sources->len; i++)
 	{
 		LrgComponent *c = g_ptr_array_index (sources, i);
@@ -243,6 +273,72 @@ lrg_air_flow_component_find (LrgWorld3D *world)
 	return NULL;
 }
 
+LrgAirFlowComponent *
+_lrg_air_flow_component_seek (GWeakRef   *known,
+                              guint      *wait,
+                              LrgWorld3D *world)
+{
+	g_autoptr(GObject)   last = g_weak_ref_get (known);
+	LrgAirFlowComponent *air = (LrgAirFlowComponent *) last;
+
+	if (air != NULL && lrg_component_get_enabled (LRG_COMPONENT (air)) && lrg_component_get_world3d (LRG_COMPONENT (air)) == world)
+		return air;
+	if (*wait > 0)
+	{
+		(*wait)--;
+		return NULL;
+	}
+	*wait = 30;
+	air = lrg_air_flow_component_find (world);
+	g_weak_ref_set (known, air);
+	return air;
+}
+
+void
+_lrg_air_flow_component_burst (LrgAirFlowComponent *self,
+                               const gfloat        *point,
+                               gfloat               radius,
+                               const gfloat        *velocity,
+                               gfloat               soot,
+                               gfloat               joules)
+{
+	LrgAirFlow  *flow = lrg_air_flow_component_get_flow (self);
+	LrgAirSample air;
+
+	if (flow == NULL)
+		return;
+	if (lrg_air_flow_component_get_smoke (self) != NULL)
+	{
+		memcpy (self->action, point, sizeof self->action);
+		self->action_until = lrg_world3d_get_fixed_time (lrg_component_get_world3d (LRG_COMPONENT (self))) + 20.0;
+		if (!smoke_has (self, point))
+			lrg_air_smoke_set_center (self->smoke, point);
+		lrg_air_smoke_puff (self->smoke, point, radius, velocity, soot, joules);
+		return;
+	}
+	if (!lrg_air_flow_sample (flow, point, &air) || air.outside)
+		return;
+	lrg_air_gas_heat (lrg_air_flow_get_gas (flow), air.room, joules);
+	(void) lrg_air_gas_release (lrg_air_flow_get_gas (flow), air.room, LRG_AIR_SOOT, soot, air.temperature);
+}
+
+void
+_lrg_air_flow_component_set_pace (LrgAirFlowComponent *self,
+                                  guint                every)
+{
+	self->pace = MAX (every, 1u);
+}
+
+void
+_lrg_air_flow_component_take_cost (LrgAirFlowComponent *self,
+                                   gdouble             *out_rooms,
+                                   gdouble             *out_smoke)
+{
+	*out_rooms = self->cost[0];
+	*out_smoke = self->cost[1];
+	self->cost[0] = self->cost[1] = 0.0;
+}
+
 static void
 lrg_air_flow_component_fixed_update (LrgComponent *component,
                                      gfloat        step)
@@ -250,28 +346,36 @@ lrg_air_flow_component_fixed_update (LrgComponent *component,
 	LrgAirFlowComponent *self = LRG_AIR_FLOW_COMPONENT (component);
 	LrgWorld3D          *world = lrg_component_get_world3d (component);
 	LrgDynamicsWorld    *physics;
+	gint64               start;
 
 	if (!lrg_component_get_enabled (component) || world == NULL || lrg_air_flow_component_get_flow (self) == NULL)
 		return;
+	start = g_get_monotonic_time ();
 	apply_settings (self);
 	if (self->live)
-	{
-		lrg_air_grid_sync_world (self->grid, world);
-		lrg_air_grid_update (self->grid);
-	}
+		_lrg_air_share_sync (self->share, FALSE);
+	/* the grid counts for itself */
+	self->cost[0] -= _lrg_air_share_get_last (self->share);
 	/* who follows changes seldom */
 	if (self->turn++ % 30u == 0)
 		_lrg_air_follow_world (self->flow, lrg_world3d_get_root (world), self->follow_all);
 	lrg_air_flow_step (self->flow, step);
+	physics = lrg_world3d_get_physics (world);
+	if (self->push && physics != NULL)
+		(void) lrg_air_forces_apply (self->forces, physics, step);
+	self->cost[0] += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+	start = g_get_monotonic_time ();
 	if (lrg_air_flow_component_get_smoke (self) != NULL)
 	{
 		if (self->turn % 15u == 0)
 			lead_smoke (self, world);
-		lrg_air_smoke_step (self->smoke, step);
+		if (++self->waited >= self->pace)
+		{
+			lrg_air_smoke_step (self->smoke, MIN (step * (gfloat) self->waited, 0.1f));
+			self->waited = 0;
+		}
 	}
-	physics = lrg_world3d_get_physics (world);
-	if (self->push && physics != NULL)
-		(void) lrg_air_forces_apply (self->forces, physics, step);
+	self->cost[1] += (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 }
 
 static void
@@ -563,6 +667,7 @@ lrg_air_flow_component_init (LrgAirFlowComponent *self)
 	self->size[0] = self->size[2] = 64.0f;
 	self->size[1] = 16.0f;
 	self->cell = 0.125f;
+	self->pace = 1;
 	self->roughness = 0.05f;
 	self->turbulence = 1.0f;
 	self->pressure = 101325.0f;

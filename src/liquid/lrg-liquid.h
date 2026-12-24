@@ -21,22 +21,6 @@
 
 G_BEGIN_DECLS
 
-/**
- * LrgLiquidWindFunc:
- * @point: (array fixed-size=3): a point in the world
- * @out_velocity: (out caller-allocates) (array fixed-size=3): m/s
- * @user_data: what was given with the function
- *
- * The velocity of the air at a point, by which wind makes waves and drift.
- *
- * Returns: %FALSE where there is no air
- *
- * Since: 0.34
- */
-typedef gboolean (*LrgLiquidWindFunc) (const gfloat *point,
-                                       gfloat       *out_velocity,
-                                       gpointer      user_data);
-
 typedef struct _LrgLiquid LrgLiquid;
 
 /**

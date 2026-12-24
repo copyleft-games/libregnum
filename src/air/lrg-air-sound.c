@@ -37,7 +37,7 @@
 #include "lrg-air-convolver-private.h"
 #include "lrg-air-grid-private.h"
 #include "lrg-air-responses-private.h"
-#include "lrg-air-sound.h"
+#include "lrg-air-sound-private.h"
 #include "lrg-air-wave-private.h"
 
 #if defined (__GNUC__) && !defined (__clang__) && defined (__x86_64__) && defined (__GLIBC__)
@@ -73,6 +73,9 @@
 #define GLIDE        0.030f       /* s, time constant of everything that glides */
 #define REST         0.25         /* s a door has to be still before waves run */
 #define REACH_OF_WAYS 230.0f      /* m: as late as a sound can be */
+#define MARGIN       0.03         /* s a pulse of a live level is late, so that none is too late */
+#define DRIFT        0.05         /* s the clocks may be apart before they are set anew */
+#define WARMING      1.0f         /* s, time constant of the speed of sound */
 
 /* ==========================================================================
  * Messages
@@ -108,6 +111,8 @@ typedef struct
 	gboolean        loop;
 	LrgAudioSource *source;
 	gfloat          scale;
+	gboolean        timed;        /* its first sample is @begins of what is handed out; it wraps */
+	guint           begins;
 	/* plan */
 	guint           jumps;        /* bits of taps that are another arrival now */
 	TapPlan         taps[N_TAPS];
@@ -168,7 +173,10 @@ typedef struct
 	gfloat          scale;
 	gfloat          fade;         /* of the sound itself, for stopping */
 	gboolean        stopping;
-	guint           ring_out;     /* samples until the line is empty */
+	gboolean        timed;
+	guint           begins;
+	guint           wait;         /* samples until its first */
+	guint           silent;       /* samples since its last */
 
 	gfloat         *line;
 	guint           written;      /* wraps with the line */
@@ -228,6 +236,8 @@ typedef struct
 	gboolean        loop;
 	LrgAudioSource *source;
 	gfloat          scale;
+	gboolean        timed;
+	guint           begins;
 	/* the planner's own */
 	gboolean        started;
 	gboolean        stop_sent;
@@ -235,6 +245,7 @@ typedef struct
 	gint64          when;
 	gfloat          velocity[3];
 	gfloat          moved;                /* metres since the last round */
+	gfloat          speed;                /* of sound on the way to the listener; 0: not known */
 	gfloat          send_delay;           /* s; below 0 before the first */
 	gfloat          lengths[N_TAPS];      /* of the arrivals in the taps, 0 for a free one */
 	gfloat          ways[N_TAPS][3];
@@ -260,6 +271,7 @@ typedef struct
 	gfloat   top;
 	gfloat   lead;
 	gfloat   arrival;             /* of the first arrival, that is not in the response */
+	guint    rate;                /* it was made at, for the speed of sound there */
 } Zone;
 
 struct _LrgAirSound
@@ -280,6 +292,9 @@ struct _LrgAirSound
 	LrgAirSnapshot  *snapshot;
 	gboolean         new_grid;        /* it is of another one than the last */
 	LrgAirResponses *responses;
+	LrgAirState     *air;             /* how warm it is, and the wind; NULL: 20 degrees, calm */
+	gboolean         following;
+	gdouble          offset_of_level; /* s from the clock of the level to the samples handed out */
 	gfloat           listener[3];
 	gfloat           forward[3];
 	gfloat           up[3];
@@ -307,6 +322,8 @@ struct _LrgAirSound
 
 	/* the planner's, under planning */
 	LrgAirPaths     *paths;
+	gfloat           paths_air[3];    /* kelvin, humidity, pascal they work with */
+	LrgAirState     *plan_air;        /* of this round */
 	Zone             zones[MAX_SLOTS];
 	gfloat           stood[3];        /* the listener in the last round, and when that was */
 	gint64           stood_when;
@@ -440,8 +457,9 @@ begin_voice (LrgAirSound   *self,
 	voice->loop = message->loop;
 	voice->source = message->source;
 	voice->scale = message->scale;
+	voice->timed = message->timed;
+	voice->begins = message->begins;
 	voice->fade = 1.0f;
-	voice->ring_out = self->line_size;
 	voice->sends[0].slot = -1;
 	voice->sends[1].slot = -1;
 }
@@ -592,6 +610,17 @@ feed (LrgAirSound *self,
 	guint   i = 0;
 
 	memset (out, 0, AIR_BLOCK * sizeof (gfloat));
+	if (voice->timed)
+	{
+		/* the one block that knows where it is */
+		voice->wait = (guint) MAX ((gint) (voice->begins - (guint) self->made), 0);
+		voice->timed = FALSE;
+	}
+	if (voice->wait > 0)
+	{
+		i = MIN (voice->wait, AIR_BLOCK);
+		voice->wait -= i;
+	}
 	if (!voice->over && voice->source != NULL)
 		voice->over = !lrg_audio_source_render (voice->source, out, AIR_BLOCK, 1, self->rate);
 	while (!voice->over && voice->samples != NULL && i < AIR_BLOCK)
@@ -629,9 +658,31 @@ feed (LrgAirSound *self,
 		memcpy (voice->line + self->line_size, out, TAPS * sizeof (gfloat));
 	voice->written = (voice->written + AIR_BLOCK) & (self->line_size - 1u);
 	if (peak > 0.0f || !voice->over)
-		voice->ring_out = self->line_size;
+		voice->silent = 0;
 	else
-		voice->ring_out -= MIN (AIR_BLOCK, voice->ring_out);
+		voice->silent = MIN (voice->silent + AIR_BLOCK, self->line_size);
+}
+
+/* Whether the last of a sound has been heard on every way. */
+static gboolean
+is_heard (const LrgAirSound *self,
+          const Voice       *voice)
+{
+	gfloat longest = 0.0f;
+	guint  t;
+	guint  s;
+
+	if (!voice->over || voice->silent == 0)
+		return FALSE;
+	for (t = 0; t < N_TAPS; t++)
+		if (voice->now[t].base > 0.0f || voice->goal[t].base > 0.0f)
+			for (s = 0; s < 2; s++)
+				longest = MAX (longest, MAX (voice->now[t].delay + voice->now[t].late[s], voice->goal[t].delay + voice->goal[t].late[s]));
+	for (s = 0; s < N_SENDS; s++)
+		if (voice->sends[s].slot >= 0)
+			longest = MAX (longest, MAX (voice->sends[s].delay, voice->sends[s].delay_goal));
+	/* and the filters after it */
+	return voice->silent >= MIN ((guint) longest + 1024u, self->line_size);
 }
 
 /* A block of the line with a delay that goes from @from to @to samples. */
@@ -1038,7 +1089,7 @@ render_block (LrgAirSound *self)
 		render_taps (self, voice, self->block);
 		render_sends (self, voice);
 		voice->ramp -= 1.0f;
-		if (voice->over && voice->ring_out == 0
+		if (is_heard (self, voice)
 		    && give_back (self, GONE_SOUND, i, voice->id, voice->samples, voice->source))
 		{
 			voice->used = FALSE;
@@ -1092,6 +1143,23 @@ lrg_air_sound_render_pressure (LrgAirSound *self,
 	}
 }
 
+void
+_lrg_air_plain_ear (gfloat *samples,
+                    guint   n,
+                    gfloat  full_scale)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+	{
+		const gfloat v = samples[i] / full_scale;
+		const gfloat size = fabsf (v);
+
+		/* straight to a half, then never quite one */
+		samples[i] = size <= 0.5f ? v : (v > 0.0f ? 1.0f : -1.0f) * (0.5f + 0.5f * tanhf (2.0f * (size - 0.5f)));
+	}
+}
+
 static gboolean
 lrg_air_sound_render (LrgAudioSource *source,
                       gfloat         *out,
@@ -1115,14 +1183,7 @@ lrg_air_sound_render (LrgAudioSource *source,
 		if (self->ear != NULL)
 			self->ear (part, n, channels, self->rate, self->ear_data);
 		else
-			for (i = 0; i < n * channels; i++)
-			{
-				const gfloat v = part[i] / self->full_scale;
-				const gfloat size = fabsf (v);
-
-				/* straight to a half, then never quite one */
-				part[i] = size <= 0.5f ? v : (v > 0.0f ? 1.0f : -1.0f) * (0.5f + 0.5f * tanhf (2.0f * (size - 0.5f)));
-			}
+			_lrg_air_plain_ear (part, n * channels, self->full_scale);
 		for (i = 0; i < n * channels; i++)
 			out[i] += part[i];
 		out += n * channels;
@@ -1327,7 +1388,48 @@ delay_of (const Sound  *sound,
 {
 	const gfloat toward = sound->velocity[0] * away[0] + sound->velocity[1] * away[1] + sound->velocity[2] * away[2];
 
-	return length / (SPEED - CLAMP (toward, -3.0f * SPEED, 0.8f * SPEED));
+	return length / (sound->speed - CLAMP (toward, -3.0f * SPEED, 0.8f * sound->speed));
+}
+
+/* The speed of sound in the air at a point. */
+static gfloat
+speed_at (LrgAirState  *air,
+          const gfloat *point,
+          LrgAirSample *out)
+{
+	(void) lrg_air_state_sample (air, point, out);
+	/* in space nothing is heard, but nothing is divided by 0 either */
+	return out->pressure > 1.0 ? (gfloat) CLAMP (lrg_air_sample_get_speed_of_sound (out), 150.0, 1300.0) : SPEED;
+}
+
+/* How fast a sound gets from its source to the listener: the mean of the air
+ * at both ends, and what the wind adds along the way.  It follows slowly, for
+ * a gust is not heard as pitch. */
+static void
+find_speed (Sound              *sound,
+            LrgAirState        *air,
+            const Head         *head,
+            gfloat              seconds)
+{
+	const gfloat length = distance3 (sound->at, head->position);
+	LrgAirSample a;
+	LrgAirSample b;
+	gfloat       speed = SPEED;
+	guint        k;
+
+	if (air != NULL)
+	{
+		gfloat wind = 0.0f;
+
+		speed = 0.5f * (speed_at (air, sound->at, &a) + speed_at (air, head->position, &b));
+		for (k = 0; k < 3 && length > 1.0f; k++)
+			wind += 0.5f * (a.velocity[k] + b.velocity[k]) * (head->position[k] - sound->at[k]) / length;
+		speed += CLAMP (wind, -0.3f * speed, 0.3f * speed);
+	}
+	if (sound->speed <= 0.0f)
+		sound->speed = speed;
+	else
+		sound->speed += (speed - sound->speed) * (1.0f - expf (-MAX (seconds, 0.0f) / WARMING));
 }
 
 /* How a sound moves, from where it was at the last two updates. */
@@ -1399,7 +1501,7 @@ plan_arrivals (LrgAirSound *self,
 			path.loss[k] = lrg_air_attenuation (lrg_air_band_frequency (k), 293.15f, 0.5f, 101325.0f) * path.length;
 	}
 	length = has_path ? path.length : distance3 (sound->at, head->position);
-	late = has_path ? delay_of (sound, length, path.away) : length / SPEED;
+	late = has_path ? delay_of (sound, length, path.away) : length / sound->speed;
 
 	if (has_path)
 	{
@@ -1552,6 +1654,18 @@ zone_for (LrgAirSound *self,
 	}
 	if (best >= 0 && least < reach)
 		return best;
+	/* what was made for this very place and still is there: the next shot, the
+	 * next step */
+	for (i = 0; i < self->max_slots; i++)
+	{
+		Zone *zone = &self->zones[i];
+
+		if (zone->users == 0 && zone->ready && zone->room == room && distance3 (zone->source, sound->at) < reach)
+		{
+			memcpy (zone->wanted, sound->at, sizeof zone->wanted);
+			return (gint) i;
+		}
+	}
 	/* the first of its room takes one of those that are kept */
 	if (least >= 1000.0f)
 		kept = 0;
@@ -1567,7 +1681,42 @@ zone_for (LrgAirSound *self,
 			self->zones[i].room = room;
 			return (gint) i;
 		}
+	/* rather something a little further off than what rings on in the slot of
+	 * another place; but sooner that than another room */
+	if (best >= 0 && least < 3.0f * reach)
+		return best;
+	{
+		gint idle = -1;
+
+		for (i = 0; i < self->max_slots; i++)
+			if (self->zones[i].users == 0 && (idle < 0 || self->zones[i].loudness < self->zones[idle].loudness))
+				idle = (gint) i;
+		if (idle >= 0 && self->zones[idle].loudness < 0.1f * MAX (sound->gain * sound->peak, 1e-6f) / MAX (distance3 (sound->at, head->position), 0.5f))
+		{
+			memcpy (self->zones[idle].wanted, sound->at, sizeof sound->at);
+			self->zones[idle].room = room;
+			self->zones[idle].loudness = 0.0f;
+			self->zones[idle].ready = FALSE;
+			return idle;
+		}
+	}
 	return best;
+}
+
+/* Samples a second to make the response of a zone with, in steps of 1 %. */
+static guint
+rate_for (LrgAirSound *self,
+          const Zone  *zone,
+          const Head  *head)
+{
+	gfloat       speed;
+	LrgAirSample air;
+
+	if (self->plan_air == NULL)
+		return self->rate;
+	speed = 0.5f * (speed_at (self->plan_air, zone->wanted, &air) + speed_at (self->plan_air, head->position, &air));
+	/* a room full of helium is as far as this goes */
+	return (guint) (0.01f * (gfloat) self->rate * roundf (100.0f * CLAMP (SPEED / speed, 0.33f, 1.5f)));
 }
 
 static void
@@ -1580,7 +1729,12 @@ plan_zone (LrgAirSound *self,
 	Message     message;
 	gfloat      seconds = 3.0f;
 
-	impulse = _lrg_air_impulse_new (self->responses, self->paths, zone->wanted, head->position, self->rate, seconds);
+	/* responses are made for 343.2 m/s.  Where sound is faster everything in
+	 * them comes sooner and higher: they are made with fewer samples a second
+	 * and played with as many as ever. */
+	zone->rate = rate_for (self, zone, head);
+	impulse = _lrg_air_impulse_new (self->responses, self->paths, zone->wanted, head->position, zone->rate,
+	                                seconds * MIN ((gfloat) self->rate / (gfloat) zone->rate, 1.0f));
 	memset (&message, 0, sizeof message);
 	message.kind = MESSAGE_RESPONSE;
 	message.at = number;
@@ -1595,7 +1749,7 @@ plan_zone (LrgAirSound *self,
 	zone->made = g_get_monotonic_time ();
 	zone->quality = impulse->quality;
 	zone->top = impulse->top;
-	zone->lead = impulse->lead;
+	zone->lead = impulse->lead * (gfloat) zone->rate / (gfloat) self->rate;
 	zone->arrival = impulse->has_path && !impulse->path.in_sight ? impulse->arrival_gain : 0.0f;
 	if (send_message (self, &message))
 		zone->ready = TRUE;
@@ -1606,6 +1760,15 @@ plan_zone (LrgAirSound *self,
 		zone->stamp = 0;
 	}
 	_lrg_air_impulse_free (impulse);
+}
+
+/* Relative humidity, by the formula of ISO 9613-1. */
+static gfloat
+humidity_of (const LrgAirSample *air)
+{
+	const gdouble most = 101325.0 * pow (10.0, -6.8346 * pow (273.16 / MAX (air->temperature, 100.0f), 1.261) + 4.6151);
+
+	return (gfloat) CLAMP (lrg_air_sample_get_fraction (air, LRG_AIR_WATER_VAPOUR) * air->pressure / most, 0.0, 1.0);
 }
 
 /* Whether the response of a zone is for other places than it should be. */
@@ -1627,6 +1790,9 @@ staleness (LrgAirSound *self,
 	stale = MAX (distance3 (zone->source, zone->wanted), distance3 (zone->listener, head->position)) / step;
 	if (zone->serial != serial)
 		stale += 2.0f;
+	/* a step of its rate is at the edge: two are not */
+	if (ABS ((gint) zone->rate - (gint) rate_for (self, zone, head)) > (gint) self->rate / 70)
+		stale += 1.5f;
 	if (zone->stamp != stamp && g_get_monotonic_time () - zone->made > 200000)
 		stale += 1.5f;
 	else if (zone->stamp != stamp && self->offline)
@@ -1714,6 +1880,7 @@ plan (LrgAirSound *self,
 	gboolean                   has_listener;
 	gboolean                   more = FALSE;
 	gboolean                   new_grid;
+	gboolean                   new_paths = FALSE;
 	gboolean                   offline;
 	gint64                     when;
 	guint                      when_frames;
@@ -1747,6 +1914,9 @@ plan (LrgAirSound *self,
 		}
 	if (self->snapshot != NULL)
 		snapshot = lrg_air_snapshot_ref (self->snapshot);
+	g_clear_pointer (&self->plan_air, lrg_air_state_unref);
+	if (self->air != NULL)
+		self->plan_air = lrg_air_state_ref (self->air);
 	memcpy (head.position, self->heard_at, sizeof head.position);
 	memcpy (head.forward, self->faces, sizeof head.forward);
 	head.right[0] = self->faces[1] * self->above[2] - self->faces[2] * self->above[1];
@@ -1780,9 +1950,26 @@ plan (LrgAirSound *self,
 			g_autoptr(LrgAirPaths) old = g_steal_pointer (&self->paths);
 
 			self->paths = lrg_air_paths_new (snapshot);
+			new_paths = TRUE;
 			/* a door that turns makes a new snapshot every frame */
 			if (old != NULL && !new_grid)
 				_lrg_air_paths_take_over (self->paths, old);
+		}
+		if (self->plan_air != NULL)
+		{
+			LrgAirSample air;
+			gfloat       now[3];
+
+			(void) speed_at (self->plan_air, head.position, &air);
+			now[0] = CLAMP (air.temperature, 200.0f, 400.0f);
+			now[1] = humidity_of (&air);
+			now[2] = (gfloat) CLAMP (air.pressure, 1000.0, 1e7);
+			if (new_paths || fabsf (now[0] - self->paths_air[0]) > 1.0f || fabsf (now[1] - self->paths_air[1]) > 0.05f
+			    || fabsf (now[2] - self->paths_air[2]) > 0.02f * now[2])
+			{
+				lrg_air_paths_set_air (self->paths, now[0], now[1], now[2]);
+				memcpy (self->paths_air, now, sizeof now);
+			}
 		}
 		lrg_air_paths_set_listener (self->paths, head.position, REACH_OF_WAYS);
 	}
@@ -1885,6 +2072,7 @@ plan (LrgAirSound *self,
 
 		if (sound->state == SOUND_FREE)
 			continue;
+		find_speed (sound, self->plan_air, &head, sound->started ? (gfloat) (when - sound->when) * 1e-6f : 0.0f);
 		find_velocity (sound, when);
 		sound->moved += walked;
 		if (!sound->started)
@@ -1898,6 +2086,8 @@ plan (LrgAirSound *self,
 			message.loop = sound->loop;
 			message.source = sound->source;
 			message.scale = sound->scale;
+			message.timed = sound->timed;
+			message.begins = sound->begins;
 			if (!send_message (self, &message))
 			{
 				/* the ring is full, nobody renders: give it up */
@@ -1941,6 +2131,7 @@ plan (LrgAirSound *self,
 			memcpy (mine->was, sound->was, sizeof mine->was);
 			mine->when = sound->when;
 			mine->send_delay = sound->send_delay;
+			mine->speed = sound->speed;
 			memcpy (mine->velocity, sound->velocity, sizeof mine->velocity);
 			memcpy (mine->lengths, sound->lengths, sizeof mine->lengths);
 			memcpy (mine->ways, sound->ways, sizeof mine->ways);
@@ -2238,6 +2429,8 @@ lrg_air_sound_finalize (GObject *object)
 	g_clear_object (&self->paths);
 	g_clear_object (&self->grid);
 	g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
+	g_clear_pointer (&self->air, lrg_air_state_unref);
+	g_clear_pointer (&self->plan_air, lrg_air_state_unref);
 	g_clear_object (&self->responses);
 	g_clear_object (&self->compute);
 	if (self->ear_destroy != NULL)
@@ -2402,6 +2595,8 @@ lrg_air_sound_set_offline (LrgAirSound *self,
 {
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
 	g_mutex_lock (&self->lock);
+	if (self->offline != offline)
+		self->following = FALSE;
 	self->offline = offline;
 	g_cond_broadcast (&self->wake_solver);
 	g_mutex_unlock (&self->lock);
@@ -2484,6 +2679,33 @@ lrg_air_sound_set_ear_func (LrgAirSound    *self,
  * Sounds
  * ========================================================================== */
 
+/* Where a pulse goes, and when it begins.  With the lock. */
+static void
+describe_pulse (LrgAirSound *self,
+                Sound       *sound,
+                LrgAirPulse *pulse)
+{
+	guint b;
+	guint a;
+
+	if (lrg_air_pulse_get_direction (pulse, sound->forward))
+	{
+		sound->directed = TRUE;
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			for (a = 0; a < LRG_AIR_N_ANGLES; a++)
+				sound->directivity[b][a] = 20.0f * log10f (MAX (lrg_air_pulse_get_gain (pulse, (gfloat) a * (gfloat) G_PI / 6.0f, b), 1e-3f));
+	}
+	/* it was measured on the ground, which gives half of it: in a place the
+	 * ground is there and does that itself */
+	if (self->grid != NULL && lrg_air_pulse_get_grounded (pulse))
+		sound->gain = 0.5f;
+	if (self->following)
+	{
+		sound->timed = TRUE;
+		sound->begins = (guint) (gint64) floor ((lrg_air_pulse_get_time (pulse) + self->offset_of_level) * self->rate + 0.5);
+	}
+}
+
 static guint
 add_sound (LrgAirSound    *self,
            gfloat         *samples,
@@ -2492,7 +2714,8 @@ add_sound (LrgAirSound    *self,
            LrgAudioSource *source,
            gfloat          scale,
            gfloat          peak,
-           const gfloat   *position)
+           const gfloat   *position,
+           LrgAirPulse    *pulse)
 {
 	guint id = 0;
 	guint i;
@@ -2519,6 +2742,8 @@ add_sound (LrgAirSound    *self,
 		sound->source = source;
 		sound->scale = scale;
 		sound->slot = -1;
+		if (pulse != NULL)
+			describe_pulse (self, sound, pulse);
 		break;
 	}
 	g_mutex_unlock (&self->lock);
@@ -2544,7 +2769,85 @@ lrg_air_sound_play (LrgAirSound  *self,
 
 	for (i = 0; i < n; i++)
 		peak = MAX (peak, fabsf (pascal[i]));
-	return add_sound (self, g_memdup2 (pascal, n * sizeof (gfloat)), n, loop, NULL, 1.0f, peak, position);
+	return add_sound (self, g_memdup2 (pascal, n * sizeof (gfloat)), n, loop, NULL, 1.0f, peak, position, NULL);
+}
+
+guint
+lrg_air_sound_play_pulse (LrgAirSound *self,
+                          LrgAirPulse *pulse)
+{
+	const gfloat *samples;
+	gfloat        at[3];
+	gfloat        peak = 0.0f;
+	guint         n;
+	guint         i;
+
+	g_return_val_if_fail (LRG_IS_AIR_SOUND (self) && pulse != NULL, 0);
+	g_return_val_if_fail (self->rate == LRG_AIR_PULSE_RATE, 0);
+
+	samples = lrg_air_pulse_get_samples (pulse, &n);
+	for (i = 0; i < n; i++)
+		peak = MAX (peak, fabsf (samples[i]));
+	if (peak <= 0.0f)
+		return 0;
+	lrg_air_pulse_get_position (pulse, at);
+	return add_sound (self, g_memdup2 (samples, n * sizeof (gfloat)), n, FALSE, NULL, 1.0f, peak, at, pulse);
+}
+
+void
+lrg_air_sound_follow (LrgAirSound *self,
+                      gdouble      time)
+{
+	gdouble want;
+
+	g_return_if_fail (LRG_IS_AIR_SOUND (self));
+
+	g_mutex_lock (&self->lock);
+	/* a block is begun already, also offline */
+	want = (gdouble) (guint) g_atomic_int_get (&self->handed) / self->rate + (self->offline ? (gdouble) AIR_BLOCK / self->rate : MARGIN) - time;
+	if (!self->following || fabs (want - self->offset_of_level) > DRIFT)
+		self->offset_of_level = want;
+	else if (!self->offline)
+		self->offset_of_level += (want - self->offset_of_level) * 0.005;
+	self->following = TRUE;
+	g_mutex_unlock (&self->lock);
+}
+
+gboolean
+_lrg_air_sound_is_offline (LrgAirSound *self)
+{
+	gboolean offline;
+
+	g_mutex_lock (&self->lock);
+	offline = self->offline;
+	g_mutex_unlock (&self->lock);
+	return offline;
+}
+
+gboolean
+_lrg_air_sound_is_following (LrgAirSound *self)
+{
+	gboolean following;
+
+	g_mutex_lock (&self->lock);
+	following = self->following;
+	g_mutex_unlock (&self->lock);
+	return following;
+}
+
+void
+lrg_air_sound_set_state (LrgAirSound *self,
+                         LrgAirState *state)
+{
+	LrgAirState *old;
+
+	g_return_if_fail (LRG_IS_AIR_SOUND (self));
+
+	g_mutex_lock (&self->lock);
+	old = self->air;
+	self->air = state != NULL ? lrg_air_state_ref (state) : NULL;
+	g_mutex_unlock (&self->lock);
+	g_clear_pointer (&old, lrg_air_state_unref);
 }
 
 guint
@@ -2567,7 +2870,7 @@ lrg_air_sound_play_wave (LrgAirSound  *self,
 	if (samples == NULL || n == 0)
 		return 0;
 	return add_sound (self, g_steal_pointer (&samples), n, loop, NULL, 20e-6f * powf (10.0f, 0.05f * decibels),
-	                  20e-6f * powf (10.0f, 0.05f * decibels), position);
+	                  20e-6f * powf (10.0f, 0.05f * decibels), position, NULL);
 }
 
 guint
@@ -2580,7 +2883,7 @@ lrg_air_sound_play_source (LrgAirSound    *self,
 
 	g_return_val_if_fail (LRG_IS_AIR_SOUND (self) && LRG_IS_AUDIO_SOURCE (source) && position != NULL, 0);
 	g_return_val_if_fail ((gpointer) source != (gpointer) self, 0);
-	return add_sound (self, NULL, 0, FALSE, g_object_ref (source), scale, scale, position);
+	return add_sound (self, NULL, 0, FALSE, g_object_ref (source), scale, scale, position, NULL);
 }
 
 /* With the lock. */

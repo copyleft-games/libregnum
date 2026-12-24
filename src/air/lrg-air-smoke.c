@@ -1292,6 +1292,30 @@ burn_cell (const gdouble *position,
 		add_ball (job->self, job->balls, at, 0.45f, NULL, 0.0f, job->self->fire_smoke * job->dt, job->self->fire_watts * job->dt);
 }
 
+/* The room a source gives to.  What lies on a floor or hangs on a wall can be in
+ * a cell that is solid: then it is that of the air beside it, above first. */
+static gboolean
+find_room (LrgAirSmoke  *self,
+           LrgAirState  *state,
+           const gfloat *point,
+           LrgAirSample *out)
+{
+	static const gint8 way[][3] = { { 0, 0, 0 }, { 0, 1, 0 }, { 1, 0, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 } };
+	guint              i;
+	guint              k;
+
+	for (i = 0; i < G_N_ELEMENTS (way); i++)
+	{
+		gfloat at[3];
+
+		for (k = 0; k < 3; k++)
+			at[k] = point[k] + (gfloat) way[i][k] * self->h;
+		if (lrg_air_state_sample (state, at, out))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 void
 lrg_air_smoke_step (LrgAirSmoke *self,
                     gfloat       dt)
@@ -1320,7 +1344,7 @@ lrg_air_smoke_step (LrgAirSmoke *self,
 		add_ball (self, balls, source->point, source->radius, source->velocity, source->blows ? 1.0f : 0.0f,
 		          share * source->smoke, share * source->watts);
 		/* the room gets it too */
-		if (lrg_air_state_sample (state, source->point, &air) && !air.outside)
+		if (find_room (self, state, source->point, &air) && !air.outside)
 		{
 			LrgAirGas *gas = lrg_air_flow_get_gas (self->flow);
 

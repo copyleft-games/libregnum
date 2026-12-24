@@ -53,6 +53,14 @@ G_GNUC_INTERNAL gboolean _lrg_air_state_sample    (LrgAirState  *self,
                                                    gboolean      coarse,
                                                    LrgAirSample *out);
 
+/* lrg_air_flow_puff() for things that a blast has pushed already: only what is
+ * soft, and people, feel it. */
+G_GNUC_INTERNAL void     _lrg_air_flow_blast      (LrgAirFlow   *self,
+                                                   const gfloat *point,
+                                                   gfloat        radius,
+                                                   gfloat        speed,
+                                                   gfloat        duration);
+
 /* What wind adds on a facade now, 0 in the calm. */
 G_GNUC_INTERNAL gdouble  _lrg_air_flow_get_facade (LrgAirFlow   *self,
                                                    const gfloat *point,

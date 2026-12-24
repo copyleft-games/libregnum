@@ -33,6 +33,7 @@
 #include "../world3d/components/lrg-collider-component3d.h"
 #include "../world3d/components/lrg-destructible-component.h"
 #include "../world3d/components/lrg-destructible-mesh-component.h"
+#include "../world3d/components/lrg-joint-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
@@ -139,7 +140,8 @@ name_of_material (LrgMeshRendererComponent *mr)
  * Parts
  * ========================================================================== */
 
-/* Whether an entity, or one it hangs on, is a free body of the physics. */
+/* Whether an entity, or one it hangs on, is a free body of the physics.  What
+ * hangs on a joint is not: a door or a shutter is a wall that turns. */
 static gboolean
 moves_by_itself (LrgEntity3D *entity)
 {
@@ -149,7 +151,11 @@ moves_by_itself (LrgEntity3D *entity)
 
 		if (body != NULL && lrg_component_get_enabled (body) &&
 		    lrg_rigid_body_component_get_body_kind (LRG_RIGID_BODY_COMPONENT (body)) == LRG_DYNAMICS_BODY_DYNAMIC)
-			return TRUE;
+		{
+			LrgComponent *joint = lrg_entity3d_get_component (entity, LRG_TYPE_JOINT_COMPONENT);
+
+			return joint == NULL || !lrg_component_get_enabled (joint) || lrg_joint_component_get_broken (LRG_JOINT_COMPONENT (joint));
+		}
 	}
 	return FALSE;
 }

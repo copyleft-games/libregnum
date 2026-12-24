@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-air-free-field.h"
+#include "lrg-air-paths.h"
 #include "lrg-air-synth-private.h"
 
 typedef struct
@@ -186,24 +187,6 @@ lrg_air_free_field_reset (LrgAudioEffect *effect)
  * The other thread
  * ========================================================================== */
 
-/* What the air takes in dB/m at 20 degrees Celsius, 50 % humidity and
- * 1013 hPa: ISO 9613-1. */
-static gdouble
-air_loss (gdouble f)
-{
-	const gdouble t = 293.15;
-	const gdouble t0 = 293.15;
-	const gdouble t01 = 273.16;
-	const gdouble psat = pow (10.0, -6.8346 * pow (t01 / t, 1.261) + 4.6151);
-	const gdouble h = 50.0 * psat;
-	const gdouble o = 24.0 + 4.04e4 * h * (0.02 + h) / (0.391 + h);
-	const gdouble n = pow (t / t0, -0.5) * (9.0 + 280.0 * h * exp (-4.170 * (pow (t / t0, -1.0 / 3.0) - 1.0)));
-
-	return 8.686 * f * f *
-	       (1.84e-11 * sqrt (t / t0) +
-	        pow (t / t0, -2.5) * (0.01275 * exp (-2239.1 / t) / (o + f * f / o) + 0.1068 * exp (-3352.0 / t) / (n + f * f / n)));
-}
-
 /* gains of bands between their middles, by the logarithm of frequency */
 static gdouble
 between_bands (const gfloat *gains,
@@ -244,7 +227,7 @@ make_way (Way          *way,
 	{
 		gdouble f = (gdouble) i * LRG_SYNTH_RATE / LRG_SYNTH_FIR;
 
-		mag[i] = between_bands (gains, f) * pow (10.0, -air_loss (f) * distance / 20.0) / MAX (distance, 0.1);
+		mag[i] = between_bands (gains, f) * pow (10.0, -(gdouble) lrg_air_attenuation ((gfloat) f, 293.15f, 0.5f, 101325.0f) * distance / 20.0) / MAX (distance, 0.1);
 	}
 	way->whole = (guint) at;
 	lrg_synth_minimum_phase (mag, EARLY + at - way->whole, way->re);

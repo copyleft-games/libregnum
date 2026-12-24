@@ -17,6 +17,7 @@
 #include "lrg-air-follow.h"
 #include "../graphics/lrg-billboard-batch.h"
 #include "../graphics/lrg-grass-field.h"
+#include "../graphics/lrg-foliage.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
 #include "../particles/lrg-gpu-particles.h"
@@ -28,8 +29,14 @@
 #include "../weather/lrg-weather-manager.h"
 #include "../weather/lrg-wet-weather.h"
 #include "../world3d/lrg-entity3d.h"
+#include "../graphics/lrg-terrain-asset.h"
+#include "../lighting/lrg-environment.h"
+#include "../world3d/lrg-world3d.h"
 #include "../world3d/components/lrg-cloth-component.h"
+#include "../world3d/components/lrg-foliage-component.h"
 #include "../world3d/components/lrg-particle-component.h"
+#include "../world3d/components/lrg-terrain-component.h"
+#include "../world3d/components/lrg-water-component.h"
 
 #define CLOUDS 1000.0f           /* m */
 
@@ -282,11 +289,28 @@ lead_particles (Follower *f,
 		lrg_particle_system_add_force (lrg_particle_effect_get_system (effect, f->count), LRG_PARTICLE_FORCE (f->force));
 }
 
+/* The trees and grass of a thing that has some. */
+static LrgFoliage *
+foliage_of (GObject *object)
+{
+	if (LRG_IS_FOLIAGE (object))
+		return LRG_FOLIAGE (object);
+	if (LRG_IS_FOLIAGE_COMPONENT (object))
+		return lrg_foliage_component_get_foliage_set (LRG_FOLIAGE_COMPONENT (object));
+	if (LRG_IS_TERRAIN_COMPONENT (object) && lrg_terrain_component_get_asset (LRG_TERRAIN_COMPONENT (object)) != NULL)
+		return lrg_terrain_asset_get_foliage (lrg_terrain_component_get_asset (LRG_TERRAIN_COMPONENT (object)));
+	return NULL;
+}
+
 static gboolean
 keep (Follower *f,
       GObject  *object)
 {
-	if (LRG_IS_GROOM_COMPONENT (object))
+	if (foliage_of (object) != NULL)
+		lrg_foliage_get_wind (foliage_of (object), &f->before[0], &f->before[2]);
+	else if (LRG_IS_WATER_COMPONENT (object))
+		f->before[0] = lrg_water_surface_get_wave_scale (lrg_water_component_get_surface (LRG_WATER_COMPONENT (object)));
+	else if (LRG_IS_GROOM_COMPONENT (object))
 		lrg_groom_component_get_wind (LRG_GROOM_COMPONENT (object), f->before);
 	else if (LRG_IS_LANDSCAPE_COMPONENT (object))
 		g_object_get (object, "wind", &f->text, NULL);
@@ -323,7 +347,9 @@ blow (GObject      *object,
 {
 	const gfloat flat = sqrtf (v[0] * v[0] + v[2] * v[2]);
 
-	if (LRG_IS_GROOM_COMPONENT (object))
+	if (foliage_of (object) != NULL)
+		lrg_foliage_set_wind (foliage_of (object), v[0], v[2]);
+	else if (LRG_IS_GROOM_COMPONENT (object))
 		/* a length of 1 bends a strand by 0.7: a wind of 10 m/s */
 		lrg_groom_component_set_wind (LRG_GROOM_COMPONENT (object), 0.1f * v[0], 0.1f * v[1], 0.1f * v[2]);
 	else if (LRG_IS_LANDSCAPE_COMPONENT (object))
@@ -379,6 +405,8 @@ let_go (Follower *f,
 
 	if (cloth_of (object) != NULL)
 		lrg_cloth_set_wind_func (cloth_of (object), NULL, NULL, NULL);
+	else if (LRG_IS_WATER_COMPONENT (object))
+		lrg_water_surface_set_wave_scale (lrg_water_component_get_surface (LRG_WATER_COMPONENT (object)), f->before[0]);
 	else if (LRG_IS_PARTICLE_SYSTEM (object))
 		lrg_particle_system_remove_force (LRG_PARTICLE_SYSTEM (object), LRG_PARTICLE_FORCE (f->force));
 	else if (LRG_IS_PARTICLE_COMPONENT (object))
@@ -562,10 +590,21 @@ _lrg_air_follow_step (LrgAirFlow *self,
 		lrg_air_state_get_velocity (state, at, v);
 		/* leaves and clouds have a phase that jumps when the wind does */
 		share = LRG_IS_GROOM_COMPONENT (object) || LRG_IS_GPU_PARTICLES (object) ? 1.0f : 1.0f - expf (-1.5f * dt);
-		if (LRG_IS_CLOUD_LAYER (object))
+		if (LRG_IS_CLOUD_LAYER (object) || LRG_IS_WATER_COMPONENT (object))
 			share = 1.0f - expf (-0.1f * dt);
 		for (k = 0; k < 3; k++)
 			f->now[k] += share * (f->strength * v[k] - f->now[k]);
+		if (LRG_IS_WATER_COMPONENT (object))
+		{
+			/* the waves a level has are those of a breeze of 5 m/s; how high
+			 * they get goes with the square of the wind (Pierson and Moskowitz
+			 * 1964).  Their way and length stay. */
+			const gfloat square = (f->now[0] * f->now[0] + f->now[2] * f->now[2]) / 25.0f;
+
+			lrg_water_surface_set_wave_scale (lrg_water_component_get_surface (LRG_WATER_COMPONENT (object)),
+			                                  f->before[0] * CLAMP (square, 0.05f, 6.0f));
+			continue;
+		}
 		blow (object, f->now);
 	}
 }
@@ -787,7 +826,8 @@ lead_entity (LrgAirFlow  *flow,
 		Follower *f;
 
 		if (!LRG_IS_CLOTH_COMPONENT (component) && !LRG_IS_GROOM_COMPONENT (component)
-		    && !LRG_IS_LANDSCAPE_COMPONENT (component) && !LRG_IS_PARTICLE_COMPONENT (component))
+		    && !LRG_IS_LANDSCAPE_COMPONENT (component) && !LRG_IS_PARTICLE_COMPONENT (component)
+		    && !LRG_IS_WATER_COMPONENT (component) && foliage_of (component) == NULL)
 			continue;
 		f = find_follower (followers_of (flow), component);
 		/* what a game leads itself is not the business of the level */
@@ -812,5 +852,18 @@ _lrg_air_follow_world (LrgAirFlow  *self,
                        LrgEntity3D *root,
                        gboolean     follow)
 {
+	LrgWorld3D     *world = lrg_entity3d_get_world (root);
+	LrgEnvironment *environment = world != NULL ? lrg_world3d_get_environment (world) : NULL;
+	LrgWetWeather  *wet = environment != NULL ? lrg_environment_get_wet_weather (environment) : NULL;
+
 	lead_entity (self, root, follow, 1.0f);
+	/* the rain of a level is on no entity */
+	if (wet != NULL && follow && find_follower (followers_of (self), G_OBJECT (wet)) == NULL
+	    && lrg_air_flow_lead (self, G_OBJECT (wet), NULL, 1.0f))
+	{
+		Follower *f = find_follower (followers_of (self), G_OBJECT (wet));
+
+		if (f != NULL)
+			f->of_level = TRUE;
+	}
 }

@@ -350,6 +350,14 @@ _lrg_air_convolver_change (AirConvolver *self,
                            AirFilter    *filter,
                            guint         blocks)
 {
+	/* with nothing ringing in it there is nothing to fade, and a shot that
+	 * comes with its own response must not lose the first of it */
+	if (self->old == NULL && (self->now == NULL || self->quiet > MAX (self->now->n_early, self->now->n_late)))
+	{
+		self->old = self->now;
+		self->now = filter;
+		return;
+	}
 	self->next = filter;
 	self->changing = TRUE;
 	self->fade = 0;

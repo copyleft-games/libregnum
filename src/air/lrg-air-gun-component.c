@@ -12,8 +12,9 @@
 
 #include "lrg-air-gun-component.h"
 #include "lrg-air-sound-bus.h"
-#include "lrg-air-surface-component.h"
-#include "lrg-contact-sounds.h"
+#include "lrg-air-flow-component-private.h"
+#include "lrg-air-pane-component.h"
+#include "lrg-contact-sounds-private.h"
 #include "lrg-air-synth-private.h"
 #include "../lrg-log.h"
 #include "../world3d/lrg-world3d.h"
@@ -112,35 +113,6 @@ free_casing (Casing *casing)
 /* ==========================================================================
  * One shot
  * ========================================================================== */
-
-static LrgImpactMaterial
-material_of_body (LrgWorld3D *world,
-                  guint       body)
-{
-	LrgEntity3D *entity = lrg_world3d_find_body_entity (world, body);
-	LrgEntity3D *up;
-
-	for (up = entity; up != NULL; up = lrg_entity3d_get_parent (up))
-	{
-		LrgComponent *surface = lrg_entity3d_get_component (up, LRG_TYPE_AIR_SURFACE_COMPONENT);
-
-		if (surface != NULL)
-		{
-			g_autoptr(LrgAirMaterial) m = lrg_air_surface_component_ref_material (LRG_AIR_SURFACE_COMPONENT (surface));
-
-			if (m != NULL)
-				return lrg_impact_material_from_name (lrg_air_material_get_name (m));
-		}
-	}
-	if (lrg_world3d_has_destruction (world))
-	{
-		LrgDestructible *owner = lrg_destruction_world_get_body_owner (lrg_world3d_get_destruction (world), body);
-
-		if (owner != NULL && lrg_destructible_get_material (owner) != NULL)
-			return lrg_impact_material_from_name (lrg_destruction_material_get_name (lrg_destructible_get_material (owner)));
-	}
-	return lrg_impact_material_from_name (entity != NULL ? lrg_entity3d_get_name (entity) : NULL);
-}
 
 static void
 emit_samples (LrgAirSoundBus  *bus,
@@ -249,7 +221,7 @@ fly (LrgAirGunComponent *self,
 		time += reach / v * (exp (length / reach) - 1.0);
 		v *= exp (-length / reach);
 
-		lrg_impact_init (&blow, LRG_IMPACT_BODY_BULLET, LRG_IMPACT_MATERIAL_LEAD, material_of_body (world, hit.body));
+		lrg_impact_init (&blow, LRG_IMPACT_BODY_BULLET, LRG_IMPACT_MATERIAL_LEAD, _lrg_air_body_material (world, hit.body));
 		blow.mass = mass;
 		blow.size = lrg_shot_profile_get (self->profile, "bullet-diameter") * 1e-3;
 		blow.length = lrg_shot_profile_get (self->profile, "bullet-length") * 1e-3;
@@ -289,6 +261,21 @@ fly (LrgAirGunComponent *self,
 				event->energy *= self->damage;
 				event->seed = lrg_dsp_rng_next (&self->rng);
 				(void) lrg_destruction_world_queue_damage (lrg_world3d_get_destruction (world), event, NULL);
+			}
+		}
+
+		{
+			/* glass is no wall to it: it takes the pane and flies on */
+			LrgEntity3D  *entity = lrg_world3d_find_body_entity (world, hit.body);
+			LrgComponent *pane = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_AIR_PANE_COMPONENT) : NULL;
+
+			if (pane != NULL && lrg_component_get_enabled (pane))
+			{
+				lrg_air_pane_component_break (LRG_AIR_PANE_COMPONENT (pane));
+				v *= 0.95;
+				for (k = 0; k < 3; k++)
+					from[k] = hit.point[k] + d[k] * 0.03f;
+				continue;
 			}
 		}
 
@@ -558,6 +545,27 @@ shoot (LrgAirGunComponent *self,
 
 	show_flash (self, entity, time);
 	eject (self, world, entity);
+	{
+		LrgAirFlowComponent *air = lrg_air_flow_component_find (world);
+		const gdouble        v = lrg_shot_profile_get (self->profile, "bullet-speed");
+		const gdouble        energy = 0.5e-3 * lrg_shot_profile_get (self->profile, "bullet-mass") * pellets * v * v;
+
+		/* Of what the powder gives a bullet gets some 30 % and the gas keeps
+		 * some 34 % (Hatcher's Notebook, 1947).  The jet takes air along: 20
+		 * m/s in a ball of 15 cm is the momentum of a pistol's gas. */
+		if (air != NULL && energy > 1.0)
+		{
+			gfloat velocity[3];
+			gfloat middle[3];
+
+			for (k = 0; k < 3; k++)
+			{
+				velocity[k] = ahead[k] * (gfloat) CLAMP (20.0 * sqrt (energy / 500.0), 3.0, 60.0);
+				middle[k] = at[k] + 0.15f * ahead[k];
+			}
+			_lrg_air_flow_component_burst (air, middle, 0.15f, velocity, (gfloat) (2e-5 * energy / 1700.0), (gfloat) (1.1 * energy));
+		}
+	}
 	/* powder is a third to a half of a rifle's bullet by weight, a twentieth
 	 * of a pistol's; its gas carries what is left of its heat */
 	g_signal_emit (self, signals[SIGNAL_SMOKE], 0, at, ahead,

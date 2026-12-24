@@ -13,7 +13,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "lrg-contact-sounds.h"
+#include "lrg-contact-sounds-private.h"
 #include "lrg-air-surface-component.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
@@ -63,6 +63,35 @@ now (LrgContactSounds *self)
 	return self->world != NULL ? lrg_world3d_get_fixed_time (self->world) : self->time;
 }
 
+LrgImpactMaterial
+_lrg_air_body_material (LrgWorld3D *world,
+                        guint       body)
+{
+	LrgEntity3D *entity = lrg_world3d_find_body_entity (world, body);
+	LrgEntity3D *up;
+
+	for (up = entity; up != NULL; up = lrg_entity3d_get_parent (up))
+	{
+		LrgComponent *surface = lrg_entity3d_get_component (up, LRG_TYPE_AIR_SURFACE_COMPONENT);
+
+		if (surface != NULL)
+		{
+			g_autoptr(LrgAirMaterial) m = lrg_air_surface_component_ref_material (LRG_AIR_SURFACE_COMPONENT (surface));
+
+			if (m != NULL)
+				return lrg_impact_material_from_name (lrg_air_material_get_name (m));
+		}
+	}
+	if (lrg_world3d_has_destruction (world))
+	{
+		LrgDestructible *owner = lrg_destruction_world_get_body_owner (lrg_world3d_get_destruction (world), body);
+
+		if (owner != NULL && lrg_destructible_get_material (owner) != NULL)
+			return lrg_impact_material_from_name (lrg_destruction_material_get_name (lrg_destructible_get_material (owner)));
+	}
+	return lrg_impact_material_from_name (entity != NULL ? lrg_entity3d_get_name (entity) : NULL);
+}
+
 /* what a body is: shape, material, sizes; mass 0 when it cannot move */
 static void
 find_out (LrgContactSounds *self,
@@ -72,43 +101,11 @@ find_out (LrgContactSounds *self,
 	const Known         *known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (id));
 	LrgImpactMaterial    material = LRG_IMPACT_MATERIAL_CONCRETE;
 	LrgDynamicsBodyKind  kind = LRG_DYNAMICS_BODY_STATIC;
-	gboolean             found = FALSE;
 	gfloat               low[3];
 	gfloat               high[3];
 
 	if (known == NULL && self->world != NULL)
-	{
-		LrgEntity3D *entity = lrg_world3d_find_body_entity (self->world, id);
-		LrgEntity3D *up;
-
-		for (up = entity; up != NULL && !found; up = lrg_entity3d_get_parent (up))
-		{
-			LrgComponent *surface = lrg_entity3d_get_component (up, LRG_TYPE_AIR_SURFACE_COMPONENT);
-
-			if (surface != NULL)
-			{
-				g_autoptr(LrgAirMaterial) m = lrg_air_surface_component_ref_material (LRG_AIR_SURFACE_COMPONENT (surface));
-
-				if (m != NULL)
-				{
-					material = lrg_impact_material_from_name (lrg_air_material_get_name (m));
-					found = TRUE;
-				}
-			}
-		}
-		if (!found && lrg_world3d_has_destruction (self->world))
-		{
-			LrgDestructible *owner = lrg_destruction_world_get_body_owner (lrg_world3d_get_destruction (self->world), id);
-
-			if (owner != NULL && lrg_destructible_get_material (owner) != NULL)
-			{
-				material = lrg_impact_material_from_name (lrg_destruction_material_get_name (lrg_destructible_get_material (owner)));
-				found = TRUE;
-			}
-		}
-		if (!found && entity != NULL)
-			material = lrg_impact_material_from_name (lrg_entity3d_get_name (entity));
-	}
+		material = _lrg_air_body_material (self->world, id);
 
 	lrg_impact_init (out, LRG_IMPACT_BODY_BLOCK, material, LRG_IMPACT_MATERIAL_CONCRETE);
 	(void) lrg_dynamics_world_get_body_kind (self->dynamics, id, &kind, NULL);

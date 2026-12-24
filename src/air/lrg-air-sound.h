@@ -21,7 +21,9 @@
 #include "../audio/lrg-audio-source.h"
 #include "../audio/lrg-wave-data.h"
 #include "../graphics/lrg-gpu-compute.h"
+#include "lrg-air-flow.h"
 #include "lrg-air-grid.h"
+#include "lrg-air-pulse.h"
 #include "lrg-air-responses.h"
 
 G_BEGIN_DECLS
@@ -274,6 +276,55 @@ guint lrg_air_sound_play (LrgAirSound  *self,
                           gsize         n,
                           gboolean      loop,
                           const gfloat *position);
+
+/**
+ * lrg_air_sound_play_pulse:
+ * @self: an #LrgAirSound with 48000 samples a second
+ * @pulse: a shot, a blast, a thing that fell
+ *
+ * Plays a pulse with its directivity, from its place and at its time, to the
+ * sample, once lrg_air_sound_follow() has said how the clocks lie; without
+ * that at once, as what comes too late is.
+ *
+ * Returns: its number, 0 when too many are playing
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_air_sound_play_pulse (LrgAirSound *self,
+                                LrgAirPulse *pulse);
+
+/**
+ * lrg_air_sound_follow:
+ * @self: an #LrgAirSound
+ * @time: the level's time of the next sample that is rendered
+ *
+ * Says how the clock of the level (lrg_world3d_get_fixed_time()) lies against
+ * the samples, before each lrg_air_sound_update().  Live, where they are played
+ * by another clock, pulses are heard 30 ms late so that they keep their distance
+ * from each other; offline (lrg_air_sound_set_offline()) all by the same 256 samples.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_sound_follow (LrgAirSound *self,
+                           gdouble      time);
+
+/**
+ * lrg_air_sound_set_state:
+ * @self: an #LrgAirSound
+ * @state: (nullable): the air of the level now, %NULL for 20 degrees and calm
+ *
+ * What sound goes through: how fast it is by temperature and mixture, what the
+ * air takes of it by humidity, and the wind that carries it along.  Rooms sound
+ * higher when they are warm, as the waves in them are faster.  Set it as often
+ * as it changes.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_sound_set_state (LrgAirSound *self,
+                              LrgAirState *state);
 
 /**
  * lrg_air_sound_play_wave:

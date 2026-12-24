@@ -19,6 +19,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "../air/lrg-air-flow.h"
 #include "../air/lrg-air-grid.h"
 #include "../graphics/lrg-water-surface.h"
 #include "../scene/lrg-mesh-data.h"
@@ -206,15 +207,16 @@ void lrg_liquid_flow_set_rain (LrgLiquidFlow *self,
  * @user_data: data for @func
  * @destroy: (nullable): frees @user_data
  *
- * Lets the wind drag the surface along.
+ * Lets the wind drag the surface along: lrg_air_flow_get_velocity() with an
+ * #LrgAirFlow for one.  It is called from several threads at a time.
  *
  * Since: 0.34
  */
 LRG_AVAILABLE_IN_ALL
-void lrg_liquid_flow_set_wind (LrgLiquidFlow     *self,
-                               LrgLiquidWindFunc  func,
-                               gpointer           user_data,
-                               GDestroyNotify     destroy);
+void lrg_liquid_flow_set_wind (LrgLiquidFlow      *self,
+                               LrgAirVelocityFunc  func,
+                               gpointer            user_data,
+                               GDestroyNotify      destroy);
 
 /**
  * lrg_liquid_flow_set_spill:

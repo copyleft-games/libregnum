@@ -72,6 +72,7 @@
 #include "../person/lrg-person-component.h"
 #include "../world3d/components/lrg-sculpt-component.h"
 #include "../air/lrg-air-surface-component.h"
+#include "../air/lrg-air-component.h"
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-shot-profile.h"
 #include "../air/lrg-contact-sounds.h"
@@ -571,6 +572,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "sculpt3d",                  lrg_sculpt_component_get_type },
     { "groom3d",                   lrg_groom_component_get_type },
     { "air-surface3d",             lrg_air_surface_component_get_type },
+    { "air3d",                     lrg_air_component_get_type },
     { "air-sound3d",               lrg_air_sound_component_get_type },
     { "shot-profile",              lrg_shot_profile_get_type },
     { "air-contacts3d",            lrg_air_contacts_component_get_type },

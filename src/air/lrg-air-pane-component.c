@@ -11,10 +11,17 @@
 
 #include <math.h>
 
-#include "lrg-air-flow-component.h"
-#include "lrg-air-pane-component.h"
+#include "lrg-air-flow-component-private.h"
+#include "lrg-air-pane-component-private.h"
+#include "lrg-air-sound-bus.h"
+#include "lrg-air-synth-private.h"
+#include "lrg-contact-sounds.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "../world3d/components/lrg-collider-component3d.h"
+#include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-rigid-body-component.h"
+#include "lrg-air-surface-component.h"
 
 #define POISSON 0.22        /* glass */
 #define TERMS   60u
@@ -26,6 +33,9 @@ struct _LrgAirPaneComponent
 	gfloat        size[3];
 	gfloat        thickness;
 	gfloat        strength;         /* MPa */
+	guint         shards;
+	GPtrArray    *unknown;          /* LrgEntity3D: shards the contact sounds do not know yet */
+	gulong        stepped;
 	gboolean      broken;
 	gdouble       holds;            /* Pa, < 0: not worked out */
 	gdouble       load;
@@ -43,6 +53,7 @@ enum
 	PROP_SIZE_Z,
 	PROP_THICKNESS,
 	PROP_STRENGTH,
+	PROP_SHARDS,
 	N_PROPS
 };
 
@@ -88,40 +99,251 @@ lrg_air_pane_get_strength (gdouble width,
 	return strength * thickness * thickness / (96.0 / pow (G_PI, 4.0) * sum * b * b);
 }
 
-static LrgAirFlowComponent *
-find_air (LrgAirPaneComponent *self,
-          LrgWorld3D          *world)
-{
-	g_autoptr(GObject)   known = g_weak_ref_get (&self->air);
-	LrgAirFlowComponent *air = (LrgAirFlowComponent *) known;
 
-	if (air != NULL && lrg_component_get_enabled (LRG_COMPONENT (air)) && lrg_component_get_world3d (LRG_COMPONENT (air)) == world)
-		return air;
-	/* it goes through all of the level */
-	if (self->wait > 0)
-	{
-		self->wait--;
-		return NULL;
-	}
-	self->wait = 30;
-	air = lrg_air_flow_component_find (world);
-	g_weak_ref_set (&self->air, air);
-	return air;
-}
-
-static void
-shatter (LrgAirPaneComponent *self,
-         gdouble              pressure)
+/* The middle, the axes with their lengths, which of them goes through, and the
+ * sizes in metres. */
+static gboolean
+measure (LrgAirPaneComponent *self,
+         gfloat              *m,
+         gfloat              *size,
+         guint               *out_thin)
 {
 	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	guint        k;
+
+	if (entity == NULL)
+		return FALSE;
+	lrg_entity3d_get_world_matrix (entity, m);
+	*out_thin = 0;
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat scale = sqrtf (m[4u * k] * m[4u * k] + m[4u * k + 1u] * m[4u * k + 1u] + m[4u * k + 2u] * m[4u * k + 2u]);
+		guint        j;
+
+		if (scale <= 0.0f)
+			return FALSE;
+		size[k] = self->size[k] * scale;
+		for (j = 0; j < 3; j++)
+			m[4u * k + j] /= scale;
+		if (size[k] < size[*out_thin])
+			*out_thin = k;
+	}
+	return TRUE;
+}
+
+gboolean
+_lrg_air_pane_component_describe (LrgAirPaneComponent *self,
+                                  gfloat              *out_middle,
+                                  gfloat              *out_normal,
+                                  gdouble             *out_area,
+                                  gdouble             *out_weaker)
+{
+	gfloat  m[16];
+	gfloat  size[3];
+	gdouble width;
+	gdouble height;
+	guint   thin;
+
+	if (self->broken || !measure (self, m, size, &thin))
+		return FALSE;
+	memcpy (out_middle, m + 12, 3 * sizeof (gfloat));
+	memcpy (out_normal, m + 4u * thin, 3 * sizeof (gfloat));
+	width = size[(thin + 1u) % 3u];
+	height = size[(thin + 2u) % 3u];
+	*out_area = width * height;
+	*out_weaker = lrg_air_pane_get_strength (width, height, 0.004, 45e6)
+	              / lrg_air_pane_get_strength (width, height, self->thickness, 1e6 * self->strength);
+	return TRUE;
+}
+
+/* The crack: pieces that part and knock together within a tenth of a second.
+ * How many and how fast are estimates; what falls is heard when it lands. */
+static void
+sound_of_breaking (LrgAirPaneComponent *self,
+                   LrgWorld3D          *world,
+                   const gfloat        *at,
+                   gdouble              area,
+                   guint64             *rng)
+{
+	const guint            n = 48000u;
+	const gdouble          mass = 2500.0 * area * self->thickness;
+	const guint            blows = 16;
+	g_autofree gfloat     *all = g_new0 (gfloat, n);
+	g_autoptr(LrgAirPulse) pulse = NULL;
+	guint                  i;
+	guint                  k;
+
+	for (i = 0; i < blows; i++)
+	{
+		const guint        from = (guint) (-0.03 * log (1.0 - 0.95 * lrg_dsp_rng_unit (rng)) * LRG_AIR_PULSE_RATE);
+		LrgImpact          blow;
+		g_autofree gfloat *one = NULL;
+		guint              m;
+
+		lrg_impact_init (&blow, LRG_IMPACT_BODY_SHARD, LRG_IMPACT_MATERIAL_GLASS, LRG_IMPACT_MATERIAL_GLASS);
+		blow.mass = mass / blows * exp (0.8 * lrg_synth_gauss (rng));
+		blow.wall = self->thickness;
+		blow.size = sqrt (blow.mass / (2500.0 * self->thickness));
+		blow.speed = 1.5 * exp (0.5 * lrg_synth_gauss (rng));
+		blow.seed = lrg_dsp_rng_next (rng);
+		one = lrg_impact_synthesize (&blow, &m);
+		for (k = 0; one != NULL && k < m && (i == 0 ? 0u : from) + k < n; k++)
+			all[(i == 0 ? 0u : from) + k] += one[k];
+	}
+	/* what rings on after a second goes out softly */
+	for (k = 0; k < 4800; k++)
+		all[n - 1u - k] *= (gfloat) k / 4800.0f;
+	pulse = lrg_air_pulse_new (LRG_AIR_PULSE_HIT, all, n, at,
+	                           lrg_world3d_get_fixed_time (world) - (gdouble) LRG_AIR_PULSE_LEAD / LRG_AIR_PULSE_RATE);
+	lrg_air_sound_bus_emit (lrg_air_sound_bus_get (world), pulse);
+}
+
+/* Once they have a body, the contact sounds hear what shards are. */
+static void
+on_stepped (LrgWorld3D          *world,
+            gfloat               delta,
+            LrgAirPaneComponent *self)
+{
+	guint i;
+
+	(void) delta;
+	for (i = self->unknown->len; i > 0; i--)
+	{
+		LrgEntity3D  *shard = g_ptr_array_index (self->unknown, i - 1u);
+		LrgComponent *body = lrg_entity3d_get_component (shard, LRG_TYPE_RIGID_BODY_COMPONENT);
+		LrgImpact     as;
+
+		if (body == NULL || lrg_entity3d_get_world (shard) == NULL)
+		{
+			g_ptr_array_remove_index_fast (self->unknown, i - 1u);
+			continue;
+		}
+		if (lrg_rigid_body_component_get_physics (LRG_RIGID_BODY_COMPONENT (body)) == NULL)
+			continue;
+		lrg_impact_init (&as, LRG_IMPACT_BODY_SHARD, LRG_IMPACT_MATERIAL_GLASS, LRG_IMPACT_MATERIAL_CONCRETE);
+		as.wall = self->thickness;
+		as.size = sqrt (lrg_rigid_body_component_get_mass (LRG_RIGID_BODY_COMPONENT (body)) / (2500.0 * self->thickness));
+		lrg_contact_sounds_set_body (lrg_contact_sounds_get (world), lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)),
+		                             &as);
+		g_ptr_array_remove_index_fast (self->unknown, i - 1u);
+	}
+	if (self->unknown->len == 0)
+		g_clear_signal_handler (&self->stepped, world);
+}
+
+/* The pieces take the place of the pane, in rows of uneven ones. */
+static void
+make_shards (LrgAirPaneComponent *self,
+             LrgWorld3D          *world,
+             const gfloat        *m,
+             const gfloat        *size,
+             guint                thin,
+             const gfloat        *velocity,
+             guint64             *rng)
+{
+	const guint  a = (thin + 1u) % 3u;
+	const guint  b = (thin + 2u) % 3u;
+	const guint  rows = MAX ((guint) (sqrtf ((gfloat) self->shards * size[b] / size[a]) + 0.5f), 1u);
+	const guint  columns = MAX (self->shards / rows, 1u);
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent *looks = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	gfloat       color[4] = { 0.75f, 0.87f, 0.92f, 0.45f };
+	guint        r;
+	guint        c;
+	guint        k;
+
+	if (looks != NULL)
+		lrg_mesh_renderer_component_get_color (LRG_MESH_RENDERER_COMPONENT (looks), color);
+	for (r = 0; r < rows; r++)
+	{
+		gfloat edge = -0.5f;
+
+		for (c = 0; c < columns; c++)
+		{
+			const gfloat                        end = c + 1u == columns ? 0.5f : ((gfloat) c + 1.0f + 0.3f * (gfloat) lrg_dsp_rng_noise (rng))
+			                                                                     / (gfloat) columns - 0.5f;
+			g_autoptr(LrgEntity3D)              shard = lrg_entity3d_new_with_name ("Glass shard");
+			g_autoptr(LrgMeshRendererComponent) mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+			g_autoptr(LrgColliderComponent3D)   collider = lrg_collider_component3d_new (LRG_COLLIDER3D_BOX);
+			g_autoptr(LrgRigidBodyComponent)    body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+			g_autoptr(LrgAirSurfaceComponent)   surface = lrg_air_surface_component_new ("glass");
+			gfloat                              piece[3];
+			gfloat                              at[3];
+			gfloat                              w[3];
+			gfloat                              turned[16];
+			const gfloat                        along = 0.5f * (edge + end) * size[a];
+			const gfloat                        up = (((gfloat) r + 0.5f) / (gfloat) rows - 0.5f) * size[b];
+
+			piece[thin] = MAX (self->thickness, 0.004f);
+			piece[a] = MAX ((end - edge) * size[a] * 0.97f, 0.01f);
+			piece[b] = size[b] / (gfloat) rows * 0.97f;
+			edge = end;
+			memcpy (turned, m, sizeof turned);
+			for (k = 0; k < 3; k++)
+			{
+				at[k] = m[12u + k] + m[4u * a + k] * along + m[4u * b + k] * up;
+				turned[12u + k] = at[k];
+				w[k] = 1.5f * (gfloat) lrg_dsp_rng_noise (rng);
+			}
+			lrg_entity3d_set_local_matrix (shard, turned);
+			g_object_set (mesh, "size-x", piece[0], "size-y", piece[1], "size-z", piece[2], "roughness", 0.05f, NULL);
+			lrg_mesh_renderer_component_set_color (mesh, color[0], color[1], color[2], color[3]);
+			lrg_collider_component3d_set_half_extents (collider, 0.5f * piece[0], 0.5f * piece[1], 0.5f * piece[2]);
+			lrg_rigid_body_component_set_mass (body, 2500.0f * piece[a] * piece[b] * self->thickness);
+			lrg_rigid_body_component_set_friction (body, 0.5f);
+			lrg_rigid_body_component_set_restitution (body, 0.2f);
+			g_object_set (surface, "solid", FALSE, NULL);
+			lrg_entity3d_add_component (shard, LRG_COMPONENT (surface));
+			lrg_entity3d_add_component (shard, LRG_COMPONENT (mesh));
+			lrg_entity3d_add_component (shard, LRG_COMPONENT (collider));
+			lrg_entity3d_add_component (shard, LRG_COMPONENT (body));
+			lrg_world3d_add_entity (world, shard);
+			if (velocity != NULL)
+			{
+				gfloat v[3];
+
+				for (k = 0; k < 3; k++)
+					v[k] = velocity[k] * (0.7f + 0.6f * (gfloat) lrg_dsp_rng_unit (rng));
+				lrg_rigid_body_component_set_linear_velocity (body, v);
+			}
+			lrg_rigid_body_component_set_angular_velocity (body, w);
+			g_ptr_array_add (self->unknown, g_object_ref (shard));
+		}
+	}
+	if (self->stepped == 0 && self->unknown->len > 0)
+	{
+		self->stepped = g_signal_connect_object (world, "late-updated", G_CALLBACK (on_stepped), self, 0);
+	}
+}
+
+void
+_lrg_air_pane_component_shatter (LrgAirPaneComponent *self,
+                                 gdouble              pressure,
+                                 const gfloat        *velocity)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D  *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	gfloat       m[16];
+	gfloat       size[3];
+	guint        thin = 0;
+	gboolean     whole;
 
 	if (self->broken)
 		return;
 	g_object_ref (self);
 	self->broken = TRUE;
 	self->load = 1.0;
+	whole = world != NULL && measure (self, m, size, &thin);
 	if (entity != NULL)
 		lrg_entity3d_set_active (entity, FALSE);
+	if (whole)
+	{
+		guint64 rng = lrg_dsp_rng_seed ((guint64) (lrg_world3d_get_fixed_time (world) * 1000.0) + g_str_hash (lrg_entity3d_get_guid (entity)));
+
+		sound_of_breaking (self, world, m + 12, (gdouble) size[(thin + 1u) % 3u] * size[(thin + 2u) % 3u], &rng);
+		if (self->shards > 0)
+			make_shards (self, world, m, size, thin, velocity, &rng);
+	}
 	g_signal_emit (self, signals[SIGNAL_BROKE], 0, pressure);
 	g_object_unref (self);
 }
@@ -136,47 +358,35 @@ lrg_air_pane_component_fixed_update (LrgComponent *component,
 	LrgAirFlowComponent *air;
 	LrgAirFlow          *flow;
 	gfloat               m[16];
-	gfloat               normal[3];
-	gfloat               scale[3];
+	gfloat               size[3];
 	gdouble              drop;
-	guint                thin = 0;
-	guint                k;
+	guint                thin;
 
 	if (self->broken || world == NULL || entity == NULL || !lrg_component_get_enabled (component))
 		return;
-	air = find_air (self, world);
+	air = _lrg_air_flow_component_seek (&self->air, &self->wait, world);
 	flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
 	if (flow == NULL)
 		return;
-	lrg_entity3d_get_world_matrix (entity, m);
-	for (k = 0; k < 3; k++)
-	{
-		scale[k] = sqrtf (m[4u * k] * m[4u * k] + m[4u * k + 1u] * m[4u * k + 1u] + m[4u * k + 2u] * m[4u * k + 2u]);
-		if (self->size[k] * scale[k] < self->size[thin] * scale[thin])
-			thin = k;
-	}
-	if (scale[thin] <= 0.0f)
+	if (!measure (self, m, size, &thin))
 		return;
 	if (self->holds < 0.0)
-		self->holds = lrg_air_pane_get_strength (self->size[(thin + 1u) % 3u] * MAX (scale[(thin + 1u) % 3u], 1e-3f),
-		                                         self->size[(thin + 2u) % 3u] * MAX (scale[(thin + 2u) % 3u], 1e-3f),
-		                                         self->thickness, 1e6 * self->strength);
-	for (k = 0; k < 3; k++)
-		normal[k] = m[4u * thin + k] / scale[thin];
-	if (!lrg_air_flow_get_pressure_drop (flow, m + 12, normal, 0.5f * self->size[thin] * scale[thin], &drop))
+		self->holds = lrg_air_pane_get_strength (size[(thin + 1u) % 3u], size[(thin + 2u) % 3u], self->thickness, 1e6 * self->strength);
+	if (!lrg_air_flow_get_pressure_drop (flow, m + 12, m + 4u * thin, 0.5f * size[thin], &drop))
 	{
 		self->load = 0.0;
 		return;
 	}
 	self->load = fabs (drop) / self->holds;
 	if (self->load >= 1.0)
-		shatter (self, drop);
+		_lrg_air_pane_component_shatter (self, drop, NULL);
 }
 
 static void
 lrg_air_pane_component_finalize (GObject *object)
 {
 	g_weak_ref_clear (&LRG_AIR_PANE_COMPONENT (object)->air);
+	g_ptr_array_unref (LRG_AIR_PANE_COMPONENT (object)->unknown);
 	G_OBJECT_CLASS (lrg_air_pane_component_parent_class)->finalize (object);
 }
 
@@ -195,6 +405,7 @@ lrg_air_pane_component_get_property (GObject    *object,
 	case PROP_SIZE_Z:    g_value_set_float (value, self->size[2]); break;
 	case PROP_THICKNESS: g_value_set_float (value, self->thickness); break;
 	case PROP_STRENGTH:  g_value_set_float (value, self->strength); break;
+	case PROP_SHARDS:    g_value_set_uint (value, self->shards); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -215,6 +426,7 @@ lrg_air_pane_component_set_property (GObject      *object,
 	case PROP_SIZE_Z:    self->size[2] = g_value_get_float (value); break;
 	case PROP_THICKNESS: self->thickness = g_value_get_float (value); break;
 	case PROP_STRENGTH:  self->strength = g_value_get_float (value); break;
+	case PROP_SHARDS:    self->shards = g_value_get_uint (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -279,6 +491,16 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "MPa", 0.01f, 10000.0f, 45.0f, flags);
+
+	/**
+	 * LrgAirPaneComponent:shards:
+	 *
+	 * In how many pieces it falls: bodies that the wind carries and that are
+	 * heard when they land.  0 for none, when a game makes its own.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SHARDS] = g_param_spec_uint ("shards", NULL, "Pieces it breaks into", 0, 400, 20, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**
@@ -305,6 +527,8 @@ lrg_air_pane_component_init (LrgAirPaneComponent *self)
 	self->thickness = 0.004f;
 	self->strength = 45.0f;
 	self->holds = -1.0;
+	self->shards = 20;
+	self->unknown = g_ptr_array_new_with_free_func (g_object_unref);
 }
 
 LrgAirPaneComponent *
@@ -324,5 +548,25 @@ void
 lrg_air_pane_component_break (LrgAirPaneComponent *self)
 {
 	g_return_if_fail (LRG_IS_AIR_PANE_COMPONENT (self));
-	shatter (self, 0.0);
+	_lrg_air_pane_component_shatter (self, 0.0, NULL);
+}
+
+gboolean
+_lrg_air_pane_component_is_broken (LrgAirPaneComponent *self)
+{
+	return self->broken;
+}
+
+void
+_lrg_air_pane_component_set_broken (LrgAirPaneComponent *self,
+                                    gboolean             broken)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+
+	if (self->broken == broken)
+		return;
+	self->broken = broken;
+	self->load = broken ? 1.0 : 0.0;
+	if (entity != NULL)
+		lrg_entity3d_set_active (entity, !broken);
 }

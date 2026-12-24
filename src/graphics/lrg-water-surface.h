@@ -196,6 +196,18 @@ lrg_water_surface_set_wave_scale (LrgWaterSurface *self,
                                   gfloat           scale);
 
 /**
+ * lrg_water_surface_get_wave_scale:
+ * @self: an #LrgWaterSurface
+ *
+ * Returns: what lrg_water_surface_set_wave_scale() set, 1 at first
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat
+lrg_water_surface_get_wave_scale (LrgWaterSurface *self);
+
+/**
  * lrg_water_surface_set_origin:
  * @self: an #LrgWaterSurface
  * @x: placement X of the draw-space origin

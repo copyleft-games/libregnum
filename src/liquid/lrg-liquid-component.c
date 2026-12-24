@@ -15,6 +15,8 @@
 
 #include "lrg-liquid-component.h"
 #include "lrg-liquid-component-private.h"
+#include "lrg-liquid-air-private.h"
+#include "lrg-liquid-flow-private.h"
 #include "../graphics/lrg-light-set.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
@@ -231,6 +233,8 @@ struct _LrgLiquidComponent
 	guint64          serial;
 	LrgLiquidFlow   *flow;
 	LrgLiquidFloating *floats;      /* shared with others in the world */
+	LiquidAir       *air;           /* wind, sound, what is closed to the air */
+	gchar           *saved;         /* what a saved game had on these floors */
 	GHashTable      *sources;       /* LrgLiquidSourceComponent -> number + 1 */
 	LrgWaterSurface *surface;
 	gfloat           min[3];
@@ -304,6 +308,7 @@ reset (LrgLiquidComponent *self)
 {
 	if (self->floats != NULL && self->flow != NULL)
 		lrg_buoyancy_remove_field (self->floats->buoyancy, LRG_LIQUID_FIELD (self->flow));
+	_lrg_liquid_air_leave (self->air, lrg_component_get_world3d (LRG_COMPONENT (self)));
 	g_clear_object (&self->flow);
 	if (!self->shared)
 		g_clear_object (&self->grid);
@@ -485,14 +490,17 @@ ensure_buoyancy (LrgLiquidComponent *self,
 static void
 on_enabled (LrgLiquidComponent *self)
 {
-	if (!lrg_component_get_enabled (LRG_COMPONENT (self)))
-		stop_floating (self);
+	if (lrg_component_get_enabled (LRG_COMPONENT (self)))
+		return;
+	_lrg_liquid_air_leave (self->air, lrg_component_get_world3d (LRG_COMPONENT (self)));
+	stop_floating (self);
 }
 
 static void
 lrg_liquid_component_world_exited (LrgComponent *component,
                                    LrgWorld3D   *world)
 {
+	_lrg_liquid_air_leave (LRG_LIQUID_COMPONENT (component)->air, world);
 	stop_floating (LRG_LIQUID_COMPONENT (component));
 }
 
@@ -508,9 +516,16 @@ lrg_liquid_component_fixed_update (LrgComponent *component,
 		return;
 	ensure_flow (self, world, entity);
 	ensure_buoyancy (self, world);
+	_lrg_liquid_air_step (self->air, world, self->flow, self->floats != NULL ? self->floats->buoyancy : NULL, self->grid, step);
 	if (self->flow == NULL)
 		return;
 	ensure_sources (self, world);
+	/* after what a level begins with */
+	if (self->saved != NULL)
+	{
+		(void) _lrg_liquid_flow_from_text (self->flow, self->saved);
+		g_clear_pointer (&self->saved, g_free);
+	}
 	lrg_liquid_flow_advance (self->flow, step);
 }
 
@@ -727,6 +742,7 @@ lrg_liquid_component_dispose (GObject *object)
 {
 	LrgLiquidComponent *self = LRG_LIQUID_COMPONENT (object);
 
+	g_clear_pointer (&self->air, _lrg_liquid_air_free);
 	stop_floating (self);
 	g_clear_object (&self->flow);
 	g_clear_object (&self->grid);
@@ -739,6 +755,7 @@ static void
 lrg_liquid_component_finalize (GObject *object)
 {
 	g_free (LRG_LIQUID_COMPONENT (object)->liquid);
+	g_free (LRG_LIQUID_COMPONENT (object)->saved);
 	G_OBJECT_CLASS (lrg_liquid_component_parent_class)->finalize (object);
 }
 
@@ -873,6 +890,7 @@ lrg_liquid_component_init (LrgLiquidComponent *self)
 	self->manning = 0.012f;
 	self->capture = TRUE;
 	self->surface = lrg_water_surface_new ();
+	self->air = _lrg_liquid_air_new ();
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 	self->sources = g_hash_table_new_full (NULL, NULL, g_object_unref, NULL);
 	lrg_water_surface_set_ripples (self->surface, 0.05f, 1.5f, 0.1f);
@@ -900,6 +918,16 @@ lrg_liquid_component_set_grid (LrgLiquidComponent *self,
 	g_set_object (&self->grid, grid);
 	self->shared = grid != NULL;
 	self->level = level;
+}
+
+void
+_lrg_liquid_component_restore (gpointer     component,
+                               const gchar *text)
+{
+	LrgLiquidComponent *self = LRG_LIQUID_COMPONENT (component);
+
+	g_free (self->saved);
+	self->saved = g_strdup (text);
 }
 
 LrgLiquidFlow *

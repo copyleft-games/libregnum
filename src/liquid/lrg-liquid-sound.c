@@ -77,7 +77,10 @@ struct _LrgLiquidSound
 	gint       sounding;
 };
 
-G_DEFINE_FINAL_TYPE (LrgLiquidSound, lrg_liquid_sound, G_TYPE_OBJECT)
+static void lrg_liquid_sound_source_init (LrgAudioSourceInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgLiquidSound, lrg_liquid_sound, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_AUDIO_SOURCE, lrg_liquid_sound_source_init))
 
 static gdouble
 next_random (LrgLiquidSound *self)
@@ -522,4 +525,38 @@ lrg_liquid_sound_get_n_bubbles (LrgLiquidSound *self)
 {
 	g_return_val_if_fail (LRG_IS_LIQUID_SOUND (self), 0);
 	return (guint) g_atomic_int_get (&self->sounding);
+}
+
+/* As a source of an LrgAirSound: a sample of 1 is a pascal. */
+static gboolean
+lrg_liquid_sound_source_render (LrgAudioSource *source,
+                                gfloat         *out,
+                                guint           frames,
+                                guint           channels,
+                                guint           sample_rate)
+{
+	LrgLiquidSound *self = LRG_LIQUID_SOUND (source);
+	gfloat          part[256];
+
+	(void) sample_rate;
+	while (frames > 0)
+	{
+		const guint n = MIN (frames, G_N_ELEMENTS (part));
+		guint       i;
+		guint       c;
+
+		lrg_liquid_sound_render (self, FALSE, part, n);
+		for (i = 0; i < n; i++)
+			for (c = 0; c < channels; c++)
+				out[i * channels + c] += part[i];
+		out += n * channels;
+		frames -= n;
+	}
+	return TRUE;
+}
+
+static void
+lrg_liquid_sound_source_init (LrgAudioSourceInterface *iface)
+{
+	iface->render = lrg_liquid_sound_source_render;
 }

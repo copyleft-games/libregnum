@@ -35,6 +35,7 @@ typedef struct
 	gfloat speed;
 	gfloat duration;
 	gfloat left;
+	gboolean soft;             /* bodies have had their push */
 } Puff;
 
 typedef struct
@@ -320,7 +321,8 @@ _lrg_air_state_sample (LrgAirState  *self,
 	for (i = 0; i < self->n_details && !coarse; i++)
 		add_detail (self->details[i], point, out);
 	for (i = 0; i < self->n_puffs; i++)
-		add_puff (&self->puffs[i], point, out->velocity);
+		if (!self->puffs[i].soft || (skip == AIR_NO_MOVER && !coarse))
+			add_puff (&self->puffs[i], point, out->velocity);
 	for (i = 0; i < self->n_movers; i++)
 		if (self->movers[i].id != skip)
 			add_mover (&self->movers[i], point, out->velocity);
@@ -628,6 +630,24 @@ lrg_air_flow_remove_jet (LrgAirFlow *self,
 			g_array_remove_index (self->jets, i - 1u);
 }
 
+static void
+puff (LrgAirFlow   *self,
+      const gfloat *point,
+      gfloat        radius,
+      gfloat        speed,
+      gfloat        duration,
+      gboolean      soft)
+{
+	Puff puff;
+
+	memcpy (puff.center, point, sizeof puff.center);
+	puff.radius = radius;
+	puff.speed = speed;
+	puff.duration = puff.left = duration;
+	puff.soft = soft;
+	g_array_append_val (self->puffs, puff);
+}
+
 void
 lrg_air_flow_puff (LrgAirFlow   *self,
                    const gfloat *point,
@@ -635,14 +655,18 @@ lrg_air_flow_puff (LrgAirFlow   *self,
                    gfloat        speed,
                    gfloat        duration)
 {
-	Puff puff;
-
 	g_return_if_fail (LRG_IS_AIR_FLOW (self) && point != NULL && radius > 0.0f && duration > 0.0f);
-	memcpy (puff.center, point, sizeof puff.center);
-	puff.radius = radius;
-	puff.speed = speed;
-	puff.duration = puff.left = duration;
-	g_array_append_val (self->puffs, puff);
+	puff (self, point, radius, speed, duration, FALSE);
+}
+
+void
+_lrg_air_flow_blast (LrgAirFlow   *self,
+                     const gfloat *point,
+                     gfloat        radius,
+                     gfloat        speed,
+                     gfloat        duration)
+{
+	puff (self, point, radius, speed, duration, TRUE);
 }
 
 void

@@ -609,6 +609,8 @@ PUBLIC_HEADERS := \
 	src/air/lrg-air-surface-component.h \
 	src/air/lrg-air-grid.h \
 	src/air/lrg-air-wave.h \
+	src/air/lrg-air-wind-noise.h \
+	src/air/lrg-air-component.h \
 	src/air/lrg-air-paths.h \
 	src/air/lrg-air-responses.h \
 	src/air/lrg-air-sound.h \
@@ -1687,6 +1689,9 @@ SOURCES := \
 	src/air/lrg-air-grid.c \
 	src/air/lrg-air-grid-world.c \
 	src/air/lrg-air-wave.c \
+	src/air/lrg-air-share.c \
+	src/air/lrg-air-wind-noise.c \
+	src/air/lrg-air-component.c \
 	src/air/lrg-air-paths.c \
 	src/air/lrg-air-responses.c \
 	src/air/lrg-air-convolver.c \
@@ -1719,6 +1724,7 @@ SOURCES := \
 	src/liquid/lrg-buoyancy.c \
 	src/liquid/lrg-liquid-flow.c \
 	src/liquid/lrg-liquid-component.c \
+	src/liquid/lrg-liquid-air.c \
 	src/liquid/lrg-liquid-particles.c \
 	src/liquid/lrg-liquid-renderer.c \
 	src/liquid/lrg-liquid-sound.c \
