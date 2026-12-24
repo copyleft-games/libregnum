@@ -14,6 +14,7 @@
 #include <rlgl.h>
 
 #include "lrg-liquid-component.h"
+#include "lrg-liquid-renderer.h"
 #include "lrg-liquid-component-private.h"
 #include "lrg-liquid-air-private.h"
 #include "lrg-liquid-flow-private.h"
@@ -192,7 +193,8 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 * LrgLiquidSourceComponent:jet:
 	 *
 	 * Whether it is a jet of the #LrgLiquidParticlesComponent whose box it is
-	 * in, with its radius and velocity; a rate of 0 closes it.
+	 * in, with its radius and velocity; a rate of 0 closes it.  In no such
+	 * box as much of it comes out on the floor.
 	 *
 	 * Since: 0.36
 	 */
@@ -572,6 +574,35 @@ ensure_flow (LrgLiquidComponent *self,
 		join_floating (self);
 }
 
+/* Whether a place is in the box of 3D liquid of the level, which has the jets. */
+static gboolean
+in_particles (LrgWorld3D   *world,
+              const gfloat *p)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_PARTICLES_COMPONENT);
+	guint                i;
+	guint                k;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgComponent *c = g_ptr_array_index (all, i);
+		LrgEntity3D  *entity = lrg_component_get_entity (c);
+		gfloat        size[3];
+		gfloat        at[3];
+
+		if (entity == NULL || !lrg_component_get_enabled (c) || !lrg_entity3d_is_active_in_hierarchy (entity))
+			continue;
+		g_object_get (c, "size-x", &size[0], "size-y", &size[1], "size-z", &size[2], NULL);
+		lrg_entity3d_get_world_position (entity, at);
+		for (k = 0; k < 3; k++)
+			if (!(fabsf (p[k] - at[k]) <= 0.5f * size[k]))
+				break;
+		if (k == 3)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* Springs, baths and drains in the box. */
 static void
 ensure_sources (LrgLiquidComponent *self,
@@ -601,7 +632,7 @@ ensure_sources (LrgLiquidComponent *self,
 		gfloat                    rate;
 		guint                     number;
 
-		if (entity == NULL || s->jet)
+		if (entity == NULL)
 			continue;
 		lrg_entity3d_get_world_position (entity, p);
 		if (p[0] < self->min[0] || p[0] > self->max[0] || p[1] < self->min[1] || p[1] > self->max[1] ||
@@ -609,6 +640,20 @@ ensure_sources (LrgLiquidComponent *self,
 			continue;
 		rate = lrg_component_get_enabled (LRG_COMPONENT (s)) && lrg_entity3d_is_active_in_hierarchy (entity) ? s->rate : 0.0f;
 		number = GPOINTER_TO_UINT (g_hash_table_lookup (self->sources, s));
+		/* a jet comes out as particles; where nobody has any, for they cost too much
+		 * or are switched off, the same liquid comes out on the floor */
+		if (s->jet)
+		{
+			if (in_particles (world, p))
+			{
+				if (number == 0)
+					continue;
+				rate = 0.0f;
+			}
+			else if (rate > 0.0f)
+				rate = (gfloat) G_PI * s->radius * s->radius
+				       * sqrtf (s->velocity[0] * s->velocity[0] + s->velocity[1] * s->velocity[1] + s->velocity[2] * s->velocity[2]);
+		}
 		/* a bath that is not there yet is not full either */
 		if (number == 0 && !(lrg_component_get_enabled (LRG_COMPONENT (s)) && lrg_entity3d_is_active_in_hierarchy (entity)))
 			continue;

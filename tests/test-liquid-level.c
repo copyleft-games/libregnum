@@ -150,6 +150,14 @@ test_level (void)
 	run (world, 10.0);
 	g_object_set (tap, "rate", 0.0f, NULL);
 	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), before + 1.0, 0.02);
+	/* a jet where nothing in the level has particles: pi r2 v on the floor */
+	before = lrg_liquid_flow_get_volume (flow);
+	g_object_set (tap, "jet", TRUE, "radius", 0.05f, "velocity-y", -4.0f, "rate", 1.0f, NULL);
+	run (world, 10.0);
+	g_object_set (tap, "rate", 0.0f, NULL);
+	g_test_message ("a jet without particles gave %.4f m3", lrg_liquid_flow_get_volume (flow) - before);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow) - before, G_PI * 0.0025 * 4.0 * 10.0, 0.01);
+	before = lrg_liquid_flow_get_volume (flow) - 1.0;
 	g_object_set (liquid, "rain", 3600.0f, NULL);
 	run (world, 10.0);
 	g_test_message ("rain gave %.3f m3", lrg_liquid_flow_get_volume (flow) - before - 1.0);

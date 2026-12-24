@@ -59,7 +59,7 @@ A wall between a tank and a flat has broken; the furniture floats (=examples/liq
 
 All =liquid3d= and =liquid-particles3d= of a world share one =LrgBuoyancy=, so nothing is lifted twice. It makes a grid of its own that leaves out what moves by itself (=lrg_air_grid_set_skip_movers()=): a crate floats in the water, it is not a wall to it. =lrg_liquid_component_set_grid()= shares one instead. =lrg_liquid_component_get_flow()=, =lrg_liquid_component_get_buoyancy()= and =lrg_liquid_component_get_surface()= give what it is made of.
 
-=liquid-source3d= (=LrgLiquidSourceComponent=, =lrg_liquid_source_component_new()=): =rate= (m^{3}/s, below 0 a drain, may change at any time), =radius=, =velocity-x=, =velocity-y=, =velocity-z=; =volume= and =fill= are there when the level begins; =jet= makes it a jet of the =liquid-particles3d= it is in.
+=liquid-source3d= (=LrgLiquidSourceComponent=, =lrg_liquid_source_component_new()=): =rate= (m^{3}/s, below 0 a drain, may change at any time), =radius=, =velocity-x=, =velocity-y=, =velocity-z=; =volume= and =fill= are there when the level begins; =jet= makes it a jet of the =liquid-particles3d= it is in, of as much as its =radius= and velocity give (pi r^{2} v; =rate= only opens and shuts it). Where no such box is, as in a level without 3D water, the same liquid comes out on the floor.
 
 Floors are read when the level begins: at once in boxes of less than 131000 cells, by a thread in larger ones, and then liquid comes when they are there. =lrg_liquid_component_prepare()= waits, for loading screens, films and whatever has to come out the same every time. Levels with voxels are always read at once. A box may have 17 million cells and 4 million columns; a larger one gets larger cells, with a warning.
 
