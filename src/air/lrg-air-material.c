@@ -273,6 +273,13 @@ lrg_air_material_get_absorption (LrgAirMaterial *self,
 	return self->absorption[band];
 }
 
+/* From 0 to 1; what is no number is nothing. */
+static gfloat
+share_of (gfloat v)
+{
+	return v > 0.0f ? MIN (v, 1.0f) : 0.0f;
+}
+
 static void
 set_bands (gfloat       *to,
            const gfloat *from)
@@ -280,7 +287,7 @@ set_bands (gfloat       *to,
 	guint i;
 
 	for (i = 0; i < LRG_AIR_N_BANDS; i++)
-		to[i] = CLAMP (from[i], 0.0f, 1.0f);
+		to[i] = share_of (from[i]);
 }
 
 void
@@ -354,7 +361,7 @@ lrg_air_material_set_leakage (LrgAirMaterial *self,
                               gfloat          leakage)
 {
 	g_return_if_fail (LRG_IS_AIR_MATERIAL (self));
-	self->leakage = CLAMP (leakage, 0.0f, 1.0f);
+	self->leakage = share_of (leakage);
 }
 
 void
@@ -379,6 +386,8 @@ lrg_air_material_set_thermal (LrgAirMaterial *self,
                               gfloat          heat_capacity)
 {
 	g_return_if_fail (LRG_IS_AIR_MATERIAL (self));
+	g_return_if_fail (isfinite (conductivity) && conductivity >= 0.0f);
+	g_return_if_fail (isfinite (density) && density > 0.0f && isfinite (heat_capacity) && heat_capacity > 0.0f);
 	self->conductivity = conductivity;
 	self->density = density;
 	self->heat_capacity = heat_capacity;

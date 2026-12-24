@@ -77,6 +77,17 @@
 #define DRIFT        0.05         /* s the clocks may be apart before they are set anew */
 #define WARMING      1.0f         /* s, time constant of the speed of sound */
 
+#define LOUDEST      1e7f         /* Pa: a hundred atmospheres are no sound */
+#define FURTHEST     1e7f         /* m */
+
+/* Whether something can be there.  One place that is no number would go into
+ * every filter it meets, and stay. */
+static gboolean
+is_place (const gfloat *p)
+{
+	return fabsf (p[0]) < FURTHEST && fabsf (p[1]) < FURTHEST && fabsf (p[2]) < FURTHEST;
+}
+
 /* ==========================================================================
  * Messages
  * ========================================================================== */
@@ -651,6 +662,9 @@ feed (LrgAirSound *self,
 	for (i = 0; i < AIR_BLOCK; i++)
 	{
 		out[i] *= voice->scale;
+		/* a source or a recording can hold anything */
+		if (!(fabsf (out[i]) < LOUDEST))
+			out[i] = 0.0f;
 		peak = MAX (peak, fabsf (out[i]));
 	}
 	/* a block again at the end, so that reading never wraps inside a sample */
@@ -1399,7 +1413,12 @@ speed_at (LrgAirState  *air,
 {
 	(void) lrg_air_state_sample (air, point, out);
 	/* in space nothing is heard, but nothing is divided by 0 either */
-	return out->pressure > 1.0 ? (gfloat) CLAMP (lrg_air_sample_get_speed_of_sound (out), 150.0, 1300.0) : SPEED;
+	if (!(out->pressure > 1.0 && isfinite (out->velocity[0] + out->velocity[1] + out->velocity[2])))
+	{
+		memset (out->velocity, 0, sizeof out->velocity);
+		return SPEED;
+	}
+	return (gfloat) CLAMP (lrg_air_sample_get_speed_of_sound (out), 150.0, 1300.0);
 }
 
 /* How fast a sound gets from its source to the listener: the mean of the air
@@ -2580,9 +2599,9 @@ lrg_air_sound_set_live (LrgAirSound   *self,
 	g_mutex_lock (&self->solving);
 	g_clear_pointer (&self->run, _lrg_air_run_free);
 	g_mutex_lock (&self->lock);
-	self->live_cell = MAX (cell, 0.0f);
-	self->live_seconds = CLAMP (seconds, 0.05f, 10.0f);
-	self->live_reach = MAX (reach, 3.0f);
+	self->live_cell = cell > 0.0f ? MIN (cell, 1000.0f) : 0.0f;
+	self->live_seconds = seconds > 0.05f ? MIN (seconds, 10.0f) : 0.05f;
+	self->live_reach = reach > 3.0f ? MIN (reach, 1000.0f) : 3.0f;
 	g_set_object (&self->compute, compute);
 	g_cond_broadcast (&self->wake_solver);
 	g_mutex_unlock (&self->lock);
@@ -2635,10 +2654,12 @@ lrg_air_sound_set_listener (LrgAirSound  *self,
 
 	g_return_if_fail (LRG_IS_AIR_SOUND (self) && position != NULL);
 
+	if (!is_place (position))
+		return;
 	g_mutex_lock (&self->lock);
 	memcpy (self->listener, position, sizeof self->listener);
-	memcpy (self->forward, forward != NULL ? forward : ahead, sizeof self->forward);
-	memcpy (self->up, up != NULL ? up : above, sizeof self->up);
+	memcpy (self->forward, forward != NULL && is_place (forward) ? forward : ahead, sizeof self->forward);
+	memcpy (self->up, up != NULL && is_place (up) ? up : above, sizeof self->up);
 	self->has_listener = TRUE;
 	g_mutex_unlock (&self->lock);
 }
@@ -2658,7 +2679,7 @@ lrg_air_sound_set_full_scale (LrgAirSound *self,
                               gfloat       decibels)
 {
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
-	self->full_scale = 20e-6f * powf (10.0f, 0.05f * CLAMP (decibels, 40.0f, 200.0f));
+	self->full_scale = 20e-6f * powf (10.0f, 0.05f * (decibels > 40.0f ? MIN (decibels, 200.0f) : 40.0f));
 }
 
 void
@@ -2721,7 +2742,7 @@ add_sound (LrgAirSound    *self,
 	guint i;
 
 	g_mutex_lock (&self->lock);
-	for (i = 0; i < self->max_sounds; i++)
+	for (i = 0; i < self->max_sounds && is_place (position) && isfinite (scale); i++)
 	{
 		Sound *sound = &self->sounds[i];
 
@@ -2768,7 +2789,8 @@ lrg_air_sound_play (LrgAirSound  *self,
 	g_return_val_if_fail (LRG_IS_AIR_SOUND (self) && pascal != NULL && n > 0 && position != NULL, 0);
 
 	for (i = 0; i < n; i++)
-		peak = MAX (peak, fabsf (pascal[i]));
+		if (fabsf (pascal[i]) < LOUDEST)
+			peak = MAX (peak, fabsf (pascal[i]));
 	return add_sound (self, g_memdup2 (pascal, n * sizeof (gfloat)), n, loop, NULL, 1.0f, peak, position, NULL);
 }
 
@@ -2802,6 +2824,9 @@ lrg_air_sound_follow (LrgAirSound *self,
 
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
 
+	/* 30 years */
+	if (!(fabs (time) < 1e9))
+		return;
 	g_mutex_lock (&self->lock);
 	/* a block is begun already, also offline */
 	want = (gdouble) (guint) g_atomic_int_get (&self->handed) / self->rate + (self->offline ? (gdouble) AIR_BLOCK / self->rate : MARGIN) - time;
@@ -2911,10 +2936,10 @@ lrg_air_sound_move (LrgAirSound  *self,
 
 	g_mutex_lock (&self->lock);
 	sound = find_sound (self, id);
-	if (sound != NULL)
+	if (sound != NULL && is_place (position))
 	{
 		memcpy (sound->at, position, sizeof sound->at);
-		if (forward != NULL)
+		if (forward != NULL && is_place (forward))
 		{
 			const gfloat length = sqrtf (forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]);
 			guint        k;
@@ -2937,7 +2962,7 @@ lrg_air_sound_set_gain (LrgAirSound *self,
 	g_mutex_lock (&self->lock);
 	sound = find_sound (self, id);
 	if (sound != NULL)
-		sound->gain = MAX (gain, 0.0f);
+		sound->gain = gain > 0.0f ? MIN (gain, 1e6f) : 0.0f;
 	g_mutex_unlock (&self->lock);
 }
 
@@ -2953,9 +2978,12 @@ lrg_air_sound_set_directivity (LrgAirSound  *self,
 	sound = find_sound (self, id);
 	if (sound != NULL)
 	{
+		guint i;
+
 		sound->directed = decibels != NULL;
-		if (decibels != NULL)
-			memcpy (sound->directivity, decibels, sizeof sound->directivity);
+		for (i = 0; decibels != NULL && i < LRG_AIR_N_BANDS * LRG_AIR_N_ANGLES; i++)
+			sound->directivity[i / LRG_AIR_N_ANGLES][i % LRG_AIR_N_ANGLES] = isfinite (decibels[i]) ? CLAMP (decibels[i], -200.0f, 60.0f)
+			                                                                : -200.0f;
 	}
 	g_mutex_unlock (&self->lock);
 }

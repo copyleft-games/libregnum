@@ -609,7 +609,8 @@ sync_terrain (Sync         *sync,
 	follow_entity (sync, part, matrix);
 }
 
-/* The ground of a landscape under the grid, a sample every half metre. */
+/* The ground of a landscape under the grid, a sample every half metre, or 2048
+ * along a very large one. */
 static void
 sync_landscape (Sync         *sync,
                 LrgComponent *component)
@@ -622,7 +623,7 @@ sync_landscape (Sync         *sync,
 	g_autofree gfloat        *heights = NULL;
 	gfloat                    origin[3];
 	guint                     cells[3];
-	const gfloat              step = 0.5f;
+	gfloat                    step;
 	guint                     nx;
 	guint                     nz;
 	guint                     x;
@@ -641,6 +642,7 @@ sync_landscape (Sync         *sync,
 	snap = lrg_air_grid_ref_snapshot (sync->grid);
 	lrg_air_snapshot_get_origin (snap, origin);
 	lrg_air_snapshot_get_n_cells (snap, 0, cells);
+	step = MAX (0.5f, (gfloat) MAX (cells[0], cells[2]) * lrg_air_snapshot_get_cell_size (snap, 0) / 2048.0f);
 	nx = (guint) ceilf ((gfloat) cells[0] * lrg_air_snapshot_get_cell_size (snap, 0) / step) + 3u;
 	nz = (guint) ceilf ((gfloat) cells[2] * lrg_air_snapshot_get_cell_size (snap, 0) / step) + 3u;
 	mesh = lrg_mesh_data_new ();

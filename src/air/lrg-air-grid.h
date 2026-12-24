@@ -624,7 +624,10 @@ G_DECLARE_FINAL_TYPE (LrgAirGrid, lrg_air_grid, LRG, AIR_GRID, GObject)
  * @cell: the edge of the finest cell in metres: 0.125 for buildings, 0.25 for
  *   large levels
  *
- * Creates an empty grid, open on every side but the bottom.
+ * Creates an empty grid, open on every side but the bottom.  It has at most
+ * 262144 bricks, 1024 along an edge: 256 x 32 x 256 m with cells of 0.125 m,
+ * twice that with 0.25.  When @size needs more, cells are made larger until it
+ * fits, and a warning says so (lrg_air_snapshot_get_cell_size()).
  *
  * Returns: (transfer full): a new #LrgAirGrid
  *
@@ -680,9 +683,11 @@ guint lrg_air_grid_add_material (LrgAirGrid     *self,
  *
  * Adds a triangle mesh.  Inside a closed mesh whose triangles face outward is
  * solid; open meshes and those that face inward (a room modelled from inside)
- * are walls without thickness.
+ * are walls without thickness.  A number that is no material counts as
+ * @material.
  *
- * Returns: the id of the shape, %LRG_AIR_NO_SHAPE for no triangles
+ * Returns: the id of the shape, %LRG_AIR_NO_SHAPE for no triangles or a matrix
+ *   that is not finite
  *
  * Since: 0.34
  */
@@ -740,7 +745,8 @@ guint lrg_air_grid_add_voxels (LrgAirGrid    *self,
  * @shape: the id of a mesh or box
  * @matrix: (array fixed-size=16): from its space to the world
  *
- * Moves a shape: a door that turns.  Counts with the next update.
+ * Moves a shape: a door that turns.  Counts with the next update.  A matrix
+ * that is not finite leaves it where it is.
  *
  * Since: 0.34
  */

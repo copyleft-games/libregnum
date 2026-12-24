@@ -47,6 +47,7 @@
 #define RECORD_STEPS 1024            /* steps of recordings on the graphics card */
 #define N_BINDINGS   13u             /* storage buffers bound at once */
 #define MAX_INJECT   512             /* cells that sounds enter at */
+#define MOST_CELLS   (1u << 26)      /* 56 bytes each: 3.5 GiB */
 #define AT_ONCE      400000000u      /* cells times steps sent off in one go */
 
 /* The layer, from the inside out: how much longer than a cell each is, how
@@ -727,7 +728,8 @@ find_point (LrgAirWave   *self,
 		at[k] = (point[k] - origin[k]) / self->h;
 		if (out_cell != NULL)
 			out_cell[k] = at[k];
-		if (at[k] < 1.0f || at[k] > (gfloat) (self->n[k] - 1))
+		/* also false for what is no number */
+		if (!(at[k] >= 1.0f && at[k] <= (gfloat) (self->n[k] - 1)))
 			return FALSE;
 		base[k] = (gint) floorf (at[k] - 0.5f);
 	}
@@ -1298,6 +1300,7 @@ lrg_air_wave_new (LrgAirSnapshot  *snapshot,
 	guint                 size[3];
 	const gint            zero[3] = { 0, 0, 0 };
 	LrgAirSides           sides;
+	gdouble               cells = 1.0;
 	guint                 k;
 
 	g_return_val_if_fail (snapshot != NULL && level < LRG_AIR_N_LEVELS, NULL);
@@ -1307,18 +1310,20 @@ lrg_air_wave_new (LrgAirSnapshot  *snapshot,
 	self->snap = lrg_air_snapshot_ref (snapshot);
 	self->level = level;
 	self->h = lrg_air_snapshot_get_cell_size (snapshot, level);
-	self->c = speed > 0.0f ? speed : 343.2;
+	self->c = speed >= 1.0f && speed <= 1e5f ? speed : 343.2;
 	self->dt = COURANT * self->h / self->c;
-	self->team = _lrg_worker_team_new (0);
 	lrg_air_snapshot_get_origin (snapshot, origin);
 	lrg_air_snapshot_get_n_cells (snapshot, level, size);
 	sides = lrg_air_snapshot_get_open_sides (snapshot);
-	self->total = 1;
 	for (k = 0; k < 3; k++)
 	{
-		gint     from = min != NULL ? CLAMP ((gint) floorf ((min[k] - origin[k]) / self->h + 1e-3f), 0, (gint) size[k] - 1) : 0;
-		gint     to = max != NULL ? CLAMP ((gint) ceilf ((max[k] - origin[k]) / self->h - 1e-3f), from + 1, (gint) size[k])
-		                          : (gint) size[k];
+		/* bounds in floats: a corner may be further away than a gint counts */
+		const gfloat last = (gfloat) size[k];
+		gint         from = min != NULL && min[k] > origin[k] ? (gint) MIN (floorf ((min[k] - origin[k]) / self->h + 1e-3f), last - 1.0f) : 0;
+		gint         to = max != NULL && max[k] < origin[k] + self->h * last
+		                  ? (gint) MAX (ceilf ((max[k] - origin[k]) / self->h - 1e-3f), 0.0f) : (gint) size[k];
+
+		to = CLAMP (to, from + 1, (gint) size[k]);
 
 		/* a layer where space goes on, also where only the part ends */
 		self->below[k] = from > 0 || (sides & (LRG_AIR_SIDE_X_MIN << (2u * k)) ? TRUE : FALSE);
@@ -1329,8 +1334,17 @@ lrg_air_wave_new (LrgAirSnapshot  *snapshot,
 		self->layer_hi[k] = self->layer_lo[k] + to - from;
 		self->first[k] = from - self->layer_lo[k];
 		self->n[k] = (self->layer_hi[k] + (self->above[k] ? LAYER : 0) + 1 + EDGE - 1) / EDGE * EDGE;
-		self->total *= (guint) self->n[k];
+		cells *= self->n[k];
 	}
+	if (cells > MOST_CELLS)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+		             "%d x %d x %d cells are more than the %u of a field: take a coarser level or a part of the place", self->n[0],
+		             self->n[1], self->n[2], MOST_CELLS);
+		return NULL;
+	}
+	self->total = (guint) cells;
+	self->team = _lrg_worker_team_new (0);
 	self->coef = g_new0 (Coef, self->total);
 	self->k = g_new0 (gfloat, self->total);
 	self->wall = g_new0 (gfloat, (gsize) self->total * 2u);
@@ -1566,6 +1580,10 @@ lrg_air_wave_play (LrgAirWave   *self,
 		sound.point.weight[i] *= self->k[cell] * 4.0f * (gfloat) G_PI / self->h / (1.0f + 0.5f * loss);
 	}
 	sound.samples = g_memdup2 (pressure, n * sizeof (gfloat));
+	/* one of them would fill the field and stay */
+	for (i = 0; i < n; i++)
+		if (!(fabsf (sound.samples[i]) < 1e12f))
+			sound.samples[i] = 0.0f;
 	sound.n = n;
 	sound.start = self->step;
 	g_array_append_val (self->sounds, sound);

@@ -237,7 +237,8 @@ lrg_air_responses_add_place (LrgAirResponses *self,
 {
 	guint number;
 
-	g_return_val_if_fail (LRG_IS_AIR_RESPONSES (self) && point != NULL, 0);
+	g_return_val_if_fail (LRG_IS_AIR_RESPONSES (self) && point != NULL, G_MAXUINT);
+	g_return_val_if_fail (isfinite (point[0]) && isfinite (point[1]) && isfinite (point[2]), G_MAXUINT);
 
 	g_mutex_lock (&self->lock);
 	g_array_append_vals (self->places, point, 1);

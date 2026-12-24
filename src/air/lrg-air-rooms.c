@@ -78,18 +78,31 @@ area_position (const Area *area,
 	c[2] = area->first[2] + (gint) (at / (gsize) area->size[0] / (gsize) area->size[1]);
 }
 
+/* Notes a cell of the area: there are never 2^32. */
+static inline void
+add_cell (GArray *cells,
+          gsize   at)
+{
+	const guint32 number = (guint32) at;
+
+	g_array_append_val (cells, number);
+}
+
 /* ==========================================================================
  * Distance to the walls
  * ========================================================================== */
 
 typedef struct
 {
-	Area   *area;
-	guint   axis;
-	gfloat *walls;       /* the nearest point of a wall: 3 a cell, in cells of the area */
+	Area     *area;
+	guint     axis;
+	guint32  *nearest;     /* 1 a cell: the number of the nearest point of a wall */
+	gfloat   *walls;       /* those: 3 each, in cells of the area */
+	GArray  **found;       /* the same, those of each slice along z */
+	guint32  *before;      /* how many the slices before one have */
 } DistanceJob;
 
-#define NO_WALL G_MAXFLOAT
+#define NO_WALL G_MAXUINT32
 
 /*
  * One axis of the distance transform of Felzenszwalb and Huttenlocher
@@ -110,7 +123,7 @@ distance_lines (gsize    first,
 	const guint        v = a == 2 ? 1u : 2u;
 	const gint         n = area->size[a];
 	const gsize        step = area->stride[a];
-	g_autofree gfloat *points = g_new (gfloat, (gsize) n * 3u);
+	g_autofree guint32 *points = g_new (guint32, n);
 	g_autofree gfloat *vertex = g_new (gfloat, n);
 	g_autofree gfloat *base = g_new (gfloat, n);
 	g_autofree gfloat *from = g_new (gfloat, n + 1);
@@ -122,7 +135,7 @@ distance_lines (gsize    first,
 	{
 		const gsize cu = line % (gsize) area->size[u];
 		const gsize cv = line / (gsize) area->size[u];
-		gfloat     *w = job->walls + 3u * (cu * area->stride[u] + cv * area->stride[v]);
+		guint32    *w = job->nearest + cu * area->stride[u] + cv * area->stride[v];
 		gint        count = 0;
 		gint        k = -1;
 		gint        q;
@@ -130,13 +143,15 @@ distance_lines (gsize    first,
 
 		for (q = 0; q < n; q++)
 		{
-			const gfloat *p = w + (gsize) q * step * 3u;
+			const guint32 mine = w[(gsize) q * step];
+			const gfloat *p;
 			gfloat        du;
 			gfloat        dv;
 
-			if (p[0] == NO_WALL)
+			if (mine == NO_WALL)
 				continue;
-			memcpy (&points[count * 3], p, 3u * sizeof (gfloat));
+			p = job->walls + (gsize) mine * 3u;
+			points[count] = mine;
 			du = p[u] - ((gfloat) cu + 0.5f);
 			dv = p[v] - ((gfloat) cv + 0.5f);
 			/* in order of where they stand, which is nearly that of the cells */
@@ -184,7 +199,7 @@ distance_lines (gsize    first,
 		{
 			while (from[k + 1] < (gfloat) q + 0.5f)
 				k++;
-			memcpy (w + (gsize) q * step * 3u, &points[which[hull[k]] * 3], 3u * sizeof (gfloat));
+			w[(gsize) q * step] = points[which[hull[k]]];
 		}
 	}
 }
@@ -203,23 +218,25 @@ seed_range (gsize    first,
 
 	for (z = first; z < last; z++)
 	{
-		gfloat *w = job->walls + 3u * z * area->stride[2];
+		guint32 *nearest = job->nearest + z * area->stride[2];
+		GArray  *found = g_array_new (FALSE, FALSE, 3 * sizeof (gfloat));
 
+		job->found[z] = found;
 		c[2] = area->first[2] + (gint) z;
 		for (c[1] = area->first[1]; c[1] < area->first[1] + area->size[1]; c[1]++)
-			for (c[0] = area->first[0]; c[0] < area->first[0] + area->size[0]; c[0]++, w += 3)
+			for (c[0] = area->first[0]; c[0] < area->first[0] + area->size[0]; c[0]++, nearest++)
 			{
 				const AirCoarseCell *cell = cell_at (area->snap, c);
-				gfloat               nearest = G_MAXFLOAT;
+				gfloat               least = G_MAXFLOAT;
+				gfloat               w[3];
 
-				w[0] = w[1] = w[2] = NO_WALL;
+				*nearest = NO_WALL;
 				if (cell->volume > 0 && cell->wall == 0)
 					continue;
+				*nearest = found->len;
 				for (k = 0; k < 3; k++)
 					w[k] = (gfloat) (c[k] - area->first[k]) + 0.5f;
-				if (cell->volume == 0)
-					continue;
-				for (k = 0; k < 3; k++)
+				for (k = 0; k < 3 && cell->volume > 0; k++)
 				{
 					gint     d[3] = { c[0], c[1], c[2] };
 					gboolean ahead = cell->face[k] < AIR_UNIT * 0.3f && c[k] < area->snap->n[k] * AIR_L1 - 1;
@@ -232,15 +249,40 @@ seed_range (gsize    first,
 						continue;
 					/* what the cell holds reaches from its open side to the wall */
 					off = ahead && behind ? 0.5f : CLAMP ((gfloat) cell->volume / AIR_UNIT - 0.5f, 0.05f, 1.2f);
-					if (off >= nearest)
+					if (off >= least)
 						continue;
-					nearest = off;
+					least = off;
 					w[0] = (gfloat) (c[0] - area->first[0]) + 0.5f;
 					w[1] = (gfloat) (c[1] - area->first[1]) + 0.5f;
 					w[2] = (gfloat) (c[2] - area->first[2]) + 0.5f;
 					w[k] += ahead ? off : -off;
 				}
+				g_array_append_vals (found, w, 1);
 			}
+	}
+}
+
+/* The points of all slices one after the other. */
+static void
+gather_range (gsize    first,
+              gsize    last,
+              gpointer data)
+{
+	const DistanceJob *job = data;
+	const gsize        plane = job->area->stride[2];
+	gsize              z;
+	gsize              i;
+
+	for (z = first; z < last; z++)
+	{
+		guint32 *nearest = job->nearest + z * plane;
+
+		if (job->found[z]->len > 0)
+			memcpy (job->walls + (gsize) job->before[z] * 3u, job->found[z]->data, (gsize) job->found[z]->len * 3u * sizeof (gfloat));
+		g_array_unref (job->found[z]);
+		for (i = 0; i < plane; i++)
+			if (nearest[i] != NO_WALL)
+				nearest[i] += job->before[z];
 	}
 }
 
@@ -255,7 +297,8 @@ measure_range (gsize    first,
 
 	for (at = first; at < last; at++)
 	{
-		const gfloat *w = &job->walls[at * 3u];
+		const gboolean none = job->nearest[at] == NO_WALL;
+		const gfloat  *w = none ? NULL : &job->walls[(gsize) job->nearest[at] * 3u];
 		gint          c[3];
 		gfloat        sum = 0.0f;
 		guint         k;
@@ -263,7 +306,7 @@ measure_range (gsize    first,
 		area_position (area, at, c);
 		for (k = 0; k < 3; k++)
 		{
-			gfloat d = w[0] == NO_WALL ? 1e4f : w[k] - ((gfloat) (c[k] - area->first[k]) + 0.5f);
+			gfloat d = none ? 1e4f : w[k] - ((gfloat) (c[k] - area->first[k]) + 0.5f);
 
 			sum += d * d;
 		}
@@ -276,14 +319,30 @@ find_distances (Area *area)
 {
 	DistanceJob job;
 	guint       threads = area->n < 60000u ? 1u : 0u;
+	guint32     total = 0;
+	gint        z;
 
-	area->distance = g_new (gfloat, area->n);
+	/* a number and not the point itself: a level has a hundred million cells
+	 * of air and few of wall */
 	job.area = area;
-	job.walls = g_new (gfloat, area->n * 3u);
+	job.nearest = g_new (guint32, area->n);
+	job.found = g_new (GArray *, area->size[2]);
+	job.before = g_new (guint32, area->size[2]);
 	_lrg_parallel_for ((gsize) area->size[2], 4, threads, seed_range, &job);
+	for (z = 0; z < area->size[2]; z++)
+	{
+		job.before[z] = total;
+		total += job.found[z]->len;
+	}
+	job.walls = g_new (gfloat, (gsize) MAX (total, 1u) * 3u);
+	_lrg_parallel_for ((gsize) area->size[2], 4, threads, gather_range, &job);
+	g_free (job.found);
+	g_free (job.before);
 	for (job.axis = 0; job.axis < 3; job.axis++)
 		_lrg_parallel_for (area->n / (gsize) area->size[job.axis], 256, threads, distance_lines, &job);
+	area->distance = g_new (gfloat, area->n);
 	_lrg_parallel_for (area->n, 16384, threads, measure_range, &job);
+	g_free (job.nearest);
 	g_free (job.walls);
 }
 
@@ -339,7 +398,7 @@ unite (GArray  *basins,
 	into->volume += from->volume;
 }
 
-/* Floods @cells (gsize) of @area; other cells are walls or in a basin that is
+/* Floods @cells (guint32) of @area; other cells are walls or in a basin that is
  * fixed. */
 static void
 flood (Area   *area,
@@ -347,7 +406,7 @@ flood (Area   *area,
        GArray *basins)
 {
 	g_autofree guint  *count = NULL;
-	g_autofree gsize  *order = g_new (gsize, MAX (cells->len, 1u));
+	g_autofree guint32 *order = g_new (guint32, MAX (cells->len, 1u));
 	const gfloat       face = area->snap->cell * 2.0f * area->snap->cell * 2.0f;
 	const gfloat       volume = face * area->snap->cell * 2.0f;
 	guint              i;
@@ -357,12 +416,12 @@ flood (Area   *area,
 	count = g_new0 (guint, 16385);
 #define LEVEL(at) (16383u - (guint) MIN (area->distance[at] * 32.0f, 16383.0f))
 	for (i = 0; i < cells->len; i++)
-		count[LEVEL (g_array_index (cells, gsize, i)) + 1u]++;
+		count[LEVEL (g_array_index (cells, guint32, i)) + 1u]++;
 	for (i = 0; i < 16384; i++)
 		count[i + 1u] += count[i];
 	for (i = 0; i < cells->len; i++)
 	{
-		gsize at = g_array_index (cells, gsize, i);
+		gsize at = g_array_index (cells, guint32, i);
 
 		order[count[LEVEL (at)]++] = at;
 	}
@@ -497,7 +556,7 @@ tidy (Area   *area,
 		again = FALSE;
 		for (i = 0; i < cells->len; i++)
 		{
-			gsize                at = g_array_index (cells, gsize, i);
+			gsize                at = g_array_index (cells, guint32, i);
 			const AirCoarseCell *cell;
 			guint32              me = root_of (basins, area->basin[at]);
 			gint                 c[3];
@@ -877,7 +936,7 @@ cut_border (Area    *area,
 			g_array_index (basins, Basin, root_of (basins, area->basin[at])).volume -= volume;
 			g_array_index (basins, Basin, to).volume += volume;
 			if (g_array_index (basins, Basin, area->basin[at]).fixed)
-				g_array_append_val (cells, at);
+				add_cell (cells, at);
 			area->basin[at] = to;
 		}
 	}
@@ -926,7 +985,7 @@ narrow (Area   *area,
 
 	for (i = 0; i < n; i++)
 	{
-		gsize   at = g_array_index (cells, gsize, i);
+		gsize   at = g_array_index (cells, guint32, i);
 		guint32 me = root_of (basins, area->basin[at]);
 		gint    c[3];
 
@@ -1051,7 +1110,7 @@ name_basins (Area                 *area,
 
 	for (i = 0; before != NULL && i < cells->len; i++)
 	{
-		gsize   at = g_array_index (cells, gsize, i);
+		gsize   at = g_array_index (cells, guint32, i);
 		gint    c[3];
 		gint64  pair;
 		guint16 old;
@@ -1644,7 +1703,7 @@ move_borders (LrgAirSnapshot *snap,
               GHashTable     *edited)
 {
 	g_autoptr(GArray)     basins = g_array_new (FALSE, TRUE, sizeof (Basin));
-	g_autoptr(GArray)     cells = g_array_new (FALSE, FALSE, sizeof (gsize));
+	g_autoptr(GArray)     cells = g_array_new (FALSE, FALSE, sizeof (guint32));
 	g_autoptr(GHashTable) numbers = g_hash_table_new (NULL, NULL);
 	Area                  area;
 	gint                  c[3];
@@ -1685,7 +1744,7 @@ move_borders (LrgAirSnapshot *snap,
 			g_hash_table_insert (numbers, GUINT_TO_POINTER ((guint) id), GUINT_TO_POINTER (number));
 		}
 		area.basin[at] = number;
-		g_array_append_val (cells, at);
+		add_cell (cells, at);
 	}
 	if (basins->len > 2)
 	{
@@ -1694,7 +1753,7 @@ move_borders (LrgAirSnapshot *snap,
 		{
 			guint16 id;
 
-			at = g_array_index (cells, gsize, i);
+			at = g_array_index (cells, guint32, i);
 			id = (guint16) g_array_index (basins, Basin, area.basin[at]).id;
 			area_position (&area, at, c);
 			if (label_at (snap, c) != id)
@@ -1715,7 +1774,7 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 	g_autoptr(GHashTable) edited = g_hash_table_new (NULL, NULL);
 	g_autoptr(GHashTable) used = g_hash_table_new (NULL, NULL);
 	g_autoptr(GHashTable) touched = g_hash_table_new (NULL, NULL);
-	g_autoptr(GArray)     cells = g_array_new (FALSE, FALSE, sizeof (gsize));
+	g_autoptr(GArray)     cells = g_array_new (FALSE, FALSE, sizeof (guint32));
 	g_autoptr(GArray)     orphans = g_array_new (FALSE, FALSE, sizeof (gint));
 	g_autoptr(GArray)     basins = NULL;
 	g_autoptr(GHashTable) fixed = g_hash_table_new (NULL, NULL);
@@ -1851,7 +1910,7 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 			    && !g_hash_table_contains (edited, GSIZE_TO_POINTER (air_brick_index (snap->n, c[0] / AIR_L1, c[1] / AIR_L1,
 			                                                                          c[2] / AIR_L1))))
 				continue;
-			g_array_append_val (cells, at);
+			add_cell (cells, at);
 		}
 
 		/* 2. flood, tidy, name */
@@ -1865,7 +1924,7 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 		{
 			guint16 id;
 
-			at = g_array_index (cells, gsize, i);
+			at = g_array_index (cells, guint32, i);
 			id = (guint16) g_array_index (basins, Basin, root_of (basins, area.basin[at])).id;
 			area_position (&area, at, c);
 			if (label_at (snap, c) != id)

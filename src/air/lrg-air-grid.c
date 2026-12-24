@@ -33,6 +33,24 @@
  * no point lies on a surface and no line on an edge.  In cells. */
 static const gdouble offsets[3] = { 1.3171e-4, 2.0963e-4, 0.7407e-4 };
 
+/* 1e9 cells.  Finding the rooms of so many takes 3 GB for a moment, and each
+ * needs a number of 32 bits. */
+#define MOST_BRICKS  262144.0
+#define MOST_ALONG   1024.0
+#define ROWS_AT_ONCE 512       /* of lines that meet the triangles of a shape */
+
+static gboolean
+are_finite (const gfloat *v,
+            guint         n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		if (!isfinite (v[i]))
+			return FALSE;
+	return TRUE;
+}
+
 /* One crossing. */
 typedef struct
 {
@@ -355,117 +373,125 @@ raster_mesh (Shape         *shape,
 	{
 		const guint u = (axis + 1u) % 3u;
 		const guint v = (axis + 2u) % 3u;
-		guint       first;
-		guint       last;
+		gint        row;
 
-		g_array_set_size (meetings, 0);
-		for (i = 0; i < shape->n_triangles; i++)
+		/* some rows of lines at a time: the ground of a large level is met by
+		 * millions */
+		for (row = 0; row < n_bricks[v] * AIR_B; row += ROWS_AT_ONCE)
 		{
-			const gdouble *t[3];
-			gdouble        lo[2] = { G_MAXDOUBLE, G_MAXDOUBLE };
-			gdouble        hi[2] = { -G_MAXDOUBLE, -G_MAXDOUBLE };
-			gdouble        corner[3][2];
-			gint           from[2];
-			gint           to[2];
-			Meeting        meeting;
+				guint first;
+			guint last;
 
-			if (facing[i * 3u + axis] == 0.0)
-				continue;
-			for (k = 0; k < 3; k++)
+			g_array_set_size (meetings, 0);
+			for (i = 0; i < shape->n_triangles; i++)
 			{
-				t[k] = &points[shape->indices[i * 3u + k] * 3u];
-				corner[k][0] = t[k][u];
-				corner[k][1] = t[k][v];
-				lo[0] = MIN (lo[0], corner[k][0]);
-				hi[0] = MAX (hi[0], corner[k][0]);
-				lo[1] = MIN (lo[1], corner[k][1]);
-				hi[1] = MAX (hi[1], corner[k][1]);
-			}
-			from[0] = (gint) ceil (MAX (lo[0], 0.0));
-			from[1] = (gint) ceil (MAX (lo[1], 0.0));
-			to[0] = (gint) floor (MIN (hi[0], n_bricks[u] * AIR_B - 1.0));
-			to[1] = (gint) floor (MIN (hi[1], n_bricks[v] * AIR_B - 1.0));
-			meeting.triangle = (guint32) i;
-			meeting.turn = facing[i * 3u + axis] < 0.0 ? 1 : -1;
-			for (meeting.line[1] = from[1]; meeting.line[1] <= to[1]; meeting.line[1]++)
-				for (meeting.line[0] = from[0]; meeting.line[0] <= to[0]; meeting.line[0]++)
-				{
-					gdouble w0 = edge_side (corner[1], corner[2], meeting.line[0], meeting.line[1]);
-					gdouble w1 = edge_side (corner[2], corner[0], meeting.line[0], meeting.line[1]);
-					gdouble w2 = edge_side (corner[0], corner[1], meeting.line[0], meeting.line[1]);
-					gdouble sum = w0 + w1 + w2;
+				const gdouble *t[3];
+				gdouble        lo[2] = { G_MAXDOUBLE, G_MAXDOUBLE };
+				gdouble        hi[2] = { -G_MAXDOUBLE, -G_MAXDOUBLE };
+				gdouble        corner[3][2];
+				gint           from[2];
+				gint           to[2];
+				Meeting        meeting;
 
-					if (!((w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0)) || sum == 0.0)
-						continue;
-					meeting.at = (w0 * t[0][axis] + w1 * t[1][axis] + w2 * t[2][axis]) / sum;
-					g_array_append_val (meetings, meeting);
+				if (facing[i * 3u + axis] == 0.0)
+					continue;
+				for (k = 0; k < 3; k++)
+				{
+					t[k] = &points[shape->indices[i * 3u + k] * 3u];
+					corner[k][0] = t[k][u];
+					corner[k][1] = t[k][v];
+					lo[0] = MIN (lo[0], corner[k][0]);
+					hi[0] = MAX (hi[0], corner[k][0]);
+					lo[1] = MIN (lo[1], corner[k][1]);
+					hi[1] = MAX (hi[1], corner[k][1]);
 				}
-		}
-		g_array_sort (meetings, compare_meetings);
-
-		for (first = 0; first < meetings->len; first = last)
-		{
-			const Meeting *head = &g_array_index (meetings, Meeting, first);
-			gint           inside = 0;
-			gint           sum = 0;
-			gint           p[3];
-			guint          j;
-
-			for (last = first; last < meetings->len; last++)
-			{
-				const Meeting *one = &g_array_index (meetings, Meeting, last);
-
-				if (one->line[0] != head->line[0] || one->line[1] != head->line[1])
-					break;
-				sum += one->turn;
-			}
-			p[u] = head->line[0];
-			p[v] = head->line[1];
-			if (shape->ground)
-				/* solid from below up to the surface */
-				inside = axis == 1 ? -sum : 0;
-			for (j = first; j < last; j++)
-			{
-				const Meeting *one = &g_array_index (meetings, Meeting, j);
-				gdouble        whole = floor (one->at);
-				gint           end;
-
-				if (whole >= -1.0 && whole < (gdouble) n_bricks[axis] * AIR_B)
-				{
-					p[axis] = (gint) whole;
-					add_crossing (shape, n_bricks, p, axis, one->at - whole, &normals[one->triangle * 2u],
-					              shape->materials != NULL ? shape->materials[one->triangle] : shape->material);
-				}
-				if (shape->ground && axis == 1 && j == first && inside > 0)
-				{
-					end = (gint) CLAMP (whole, -1.0, n_bricks[axis] * AIR_B - 1.0);
-					for (p[axis] = 0; p[axis] <= end; p[axis]++)
-						add_solid (shape, n_bricks, p);
-				}
-				inside += one->turn;
-				/* a line that never comes out went through an open mesh */
-				if (inside > 0 && j + 1u < last && (sum == 0 || (shape->ground && axis == 1)))
-				{
-					gint from = (gint) CLAMP (whole + 1.0, 0.0, n_bricks[axis] * AIR_B);
-
-					end = (gint) CLAMP (floor (one[1].at), -1.0, n_bricks[axis] * AIR_B - 1.0);
-					for (p[axis] = from; p[axis] <= end; p[axis]++)
+				/* a triangle can be further away than a gint counts */
+				from[0] = (gint) ceil (CLAMP (lo[0], 0.0, n_bricks[u] * AIR_B));
+				from[1] = (gint) ceil (CLAMP (lo[1], (gdouble) row, n_bricks[v] * AIR_B));
+				to[0] = (gint) floor (CLAMP (hi[0], -1.0, n_bricks[u] * AIR_B - 1.0));
+				to[1] = (gint) floor (CLAMP (hi[1], -1.0, MIN (n_bricks[v] * AIR_B, row + ROWS_AT_ONCE) - 1.0));
+				meeting.triangle = (guint32) i;
+				meeting.turn = facing[i * 3u + axis] < 0.0 ? 1 : -1;
+				for (meeting.line[1] = from[1]; meeting.line[1] <= to[1]; meeting.line[1]++)
+					for (meeting.line[0] = from[0]; meeting.line[0] <= to[0]; meeting.line[0]++)
 					{
-						guint   brick = (guint) air_brick_index (n_bricks, p[0] / AIR_B, p[1] / AIR_B, p[2] / AIR_B);
-						guint8 *count;
+						gdouble w0 = edge_side (corner[1], corner[2], meeting.line[0], meeting.line[1]);
+						gdouble w1 = edge_side (corner[2], corner[0], meeting.line[0], meeting.line[1]);
+						gdouble w2 = edge_side (corner[0], corner[1], meeting.line[0], meeting.line[1]);
+						gdouble sum = w0 + w1 + w2;
 
-						if (shape->ground)
-						{
-							add_solid (shape, n_bricks, p);
+						if (!((w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0)) || sum == 0.0)
 							continue;
-						}
-						count = g_hash_table_lookup (votes, GUINT_TO_POINTER (brick));
-						if (count == NULL)
+						meeting.at = (w0 * t[0][axis] + w1 * t[1][axis] + w2 * t[2][axis]) / sum;
+						g_array_append_val (meetings, meeting);
+					}
+			}
+			g_array_sort (meetings, compare_meetings);
+
+			for (first = 0; first < meetings->len; first = last)
+			{
+				const Meeting *head = &g_array_index (meetings, Meeting, first);
+				gint           inside = 0;
+				gint           sum = 0;
+				gint           p[3];
+				guint          j;
+
+				for (last = first; last < meetings->len; last++)
+				{
+					const Meeting *one = &g_array_index (meetings, Meeting, last);
+
+					if (one->line[0] != head->line[0] || one->line[1] != head->line[1])
+						break;
+					sum += one->turn;
+				}
+				p[u] = head->line[0];
+				p[v] = head->line[1];
+				if (shape->ground)
+					/* solid from below up to the surface */
+					inside = axis == 1 ? -sum : 0;
+				for (j = first; j < last; j++)
+				{
+					const Meeting *one = &g_array_index (meetings, Meeting, j);
+					gdouble        whole = floor (one->at);
+					gint           end;
+
+					if (whole >= -1.0 && whole < (gdouble) n_bricks[axis] * AIR_B)
+					{
+						p[axis] = (gint) whole;
+						add_crossing (shape, n_bricks, p, axis, one->at - whole, &normals[one->triangle * 2u],
+						              shape->materials != NULL ? shape->materials[one->triangle] : shape->material);
+					}
+					if (shape->ground && axis == 1 && j == first && inside > 0)
+					{
+						end = (gint) CLAMP (whole, -1.0, n_bricks[axis] * AIR_B - 1.0);
+						for (p[axis] = 0; p[axis] <= end; p[axis]++)
+							add_solid (shape, n_bricks, p);
+					}
+					inside += one->turn;
+					/* a line that never comes out went through an open mesh */
+					if (inside > 0 && j + 1u < last && (sum == 0 || (shape->ground && axis == 1)))
+					{
+						gint from = (gint) CLAMP (whole + 1.0, 0.0, n_bricks[axis] * AIR_B);
+
+						end = (gint) CLAMP (floor (one[1].at), -1.0, n_bricks[axis] * AIR_B - 1.0);
+						for (p[axis] = from; p[axis] <= end; p[axis]++)
 						{
-							count = g_malloc0 (AIR_POINTS);
-							g_hash_table_insert (votes, GUINT_TO_POINTER (brick), count);
+							guint   brick = (guint) air_brick_index (n_bricks, p[0] / AIR_B, p[1] / AIR_B, p[2] / AIR_B);
+							guint8 *count;
+
+							if (shape->ground)
+							{
+								add_solid (shape, n_bricks, p);
+								continue;
+							}
+							count = g_hash_table_lookup (votes, GUINT_TO_POINTER (brick));
+							if (count == NULL)
+							{
+								count = g_malloc0 (AIR_POINTS);
+								g_hash_table_insert (votes, GUINT_TO_POINTER (brick), count);
+							}
+							count[p[0] % AIR_B + AIR_B * (p[1] % AIR_B + AIR_B * (p[2] % AIR_B))]++;
 						}
-						count[p[0] % AIR_B + AIR_B * (p[1] % AIR_B + AIR_B * (p[2] % AIR_B))]++;
 					}
 				}
 			}
@@ -1481,13 +1507,30 @@ lrg_air_grid_new (const gfloat *min,
 {
 	LrgAirGrid     *self;
 	LrgAirSnapshot *snap;
+	gdouble         bricks[3];
+	const gfloat    wanted = cell;
 	gsize           n;
 	gsize           i;
 	guint           k;
 
 	g_return_val_if_fail (min != NULL && size != NULL, NULL);
-	g_return_val_if_fail (cell > 0.0f, NULL);
+	g_return_val_if_fail (isfinite (cell) && cell > 0.0f, NULL);
+	g_return_val_if_fail (are_finite (min, 3) && are_finite (size, 3), NULL);
 	g_return_val_if_fail (size[0] > 0.0f && size[1] > 0.0f && size[2] > 0.0f, NULL);
+
+	/* one brick holds everything then */
+	cell = MIN (cell, MAX (size[0], MAX (size[1], size[2])));
+	for (;; cell *= 2.0f)
+	{
+		for (k = 0; k < 3; k++)
+			bricks[k] = MAX (ceil ((gdouble) size[k] / ((gdouble) cell * AIR_B) - 1e-4), 1.0);
+		if (bricks[0] <= MOST_ALONG && bricks[1] <= MOST_ALONG && bricks[2] <= MOST_ALONG
+		    && bricks[0] * bricks[1] * bricks[2] <= MOST_BRICKS)
+			break;
+	}
+	if (cell > wanted)
+		g_warning ("LrgAirGrid: %g x %g x %g m are too many cells of %g m: they are %g m", (gdouble) size[0], (gdouble) size[1],
+		           (gdouble) size[2], (gdouble) wanted, (gdouble) cell);
 
 	self = g_object_new (LRG_TYPE_AIR_GRID, NULL);
 	snap = g_atomic_rc_box_new0 (LrgAirSnapshot);
@@ -1496,7 +1539,7 @@ lrg_air_grid_new (const gfloat *min,
 	for (k = 0; k < 3; k++)
 	{
 		snap->origin[k] = min[k];
-		snap->n[k] = (gint) CLAMP (ceil ((gdouble) size[k] / (cell * AIR_B) - 1e-4), 1.0, 1024.0);
+		snap->n[k] = (gint) bricks[k];
 	}
 	n = air_n_bricks (snap->n);
 	snap->pages = g_new (AirPage *, air_n_pages (snap->n));
@@ -1565,6 +1608,9 @@ lrg_air_grid_add_mesh (LrgAirGrid    *self,
 		g_return_val_if_fail (indices[i] < n_floats / 3u, LRG_AIR_NO_SHAPE);
 	for (i = 0; i < n_floats; i++)
 		g_return_val_if_fail (isfinite (positions[i]), LRG_AIR_NO_SHAPE);
+	/* what the physics lost is nowhere */
+	if (matrix != NULL && !are_finite (matrix, 16))
+		return LRG_AIR_NO_SHAPE;
 
 	shape = shape_new (self, SHAPE_MESH);
 	shape->material = (guint8) material;
@@ -1575,7 +1621,12 @@ lrg_air_grid_add_mesh (LrgAirGrid    *self,
 	for (i = 0; i < shape->n_triangles * 3u; i++)
 		shape->indices[i] = indices != NULL ? indices[i] : (guint32) i;
 	if (triangle_materials != NULL)
+	{
 		shape->materials = g_memdup2 (triangle_materials, shape->n_triangles);
+		for (i = 0; i < shape->n_triangles; i++)
+			if (shape->materials[i] == 0 || shape->materials[i] > self->materials->len)
+				shape->materials[i] = (guint8) material;
+	}
 	if (matrix != NULL)
 		memcpy (shape->matrix, matrix, sizeof shape->matrix);
 	return shape->id;
@@ -1652,7 +1703,7 @@ lrg_air_grid_set_shape_matrix (LrgAirGrid   *self,
 	s = find_shape (self, shape);
 	g_return_if_fail (s != NULL && s->kind == SHAPE_MESH);
 
-	if (memcmp (s->matrix, matrix, sizeof s->matrix) == 0)
+	if (memcmp (s->matrix, matrix, sizeof s->matrix) == 0 || !are_finite (matrix, 16))
 		return;
 	memcpy (s->matrix, matrix, sizeof s->matrix);
 	s->stale = TRUE;
