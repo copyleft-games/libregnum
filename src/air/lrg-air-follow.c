@@ -18,8 +18,10 @@
 #include "../graphics/lrg-billboard-batch.h"
 #include "../graphics/lrg-grass-field.h"
 #include "../graphics/lrg-foliage.h"
+#include "../graphics/lrg-wind-private.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
+#include "../landscape/lrg-landscape-private.h"
 #include "../particles/lrg-gpu-particles.h"
 #include "../particles/lrg-particle-system.h"
 #include "../physics/lrg-cloth.h"
@@ -49,12 +51,14 @@ typedef struct
 	gboolean  has_point;
 	gfloat    point[3];
 	gfloat    strength;
-	gfloat    before[4];         /* the wind it had */
+	gfloat    before[5];         /* the wind it had */
+	guint     pass;              /* the last look through the level that met it */
 	gchar    *text;              /* likewise, of a landscape */
 	GObject  *force;             /* of particles */
 	gpointer  cloth;             /* that has the wind, not a reference */
 	gfloat    now[3];            /* smoothed, for things that bend slowly */
 	guint     count;             /* systems of particles that have the force */
+	GObject  *effect;            /* that they are of */
 } Follower;
 
 static void
@@ -64,6 +68,7 @@ follower_free (gpointer data)
 
 	g_weak_ref_clear (&f->object);
 	g_clear_object (&f->force);
+	g_clear_object (&f->effect);
 	g_free (f->text);
 	g_free (f);
 }
@@ -72,6 +77,7 @@ typedef struct
 {
 	GPtrArray  *list;            /* of Follower, owns them */
 	GHashTable *table;           /* address of the object to Follower */
+	guint       pass;
 } Followers;
 
 static void
@@ -284,6 +290,9 @@ lead_particles (Follower *f,
 		return;
 	}
 	effect = lrg_particle_component_get_effect (LRG_PARTICLE_COMPONENT (object));
+	/* another asset has made itself another effect */
+	if (g_set_object (&f->effect, (GObject *) effect))
+		f->count = 0;
 	n = effect != NULL ? lrg_particle_effect_get_n_systems (effect) : 0;
 	for (; f->count < n; f->count++)
 		lrg_particle_system_add_force (lrg_particle_effect_get_system (effect, f->count), LRG_PARTICLE_FORCE (f->force));
@@ -307,7 +316,24 @@ keep (Follower *f,
       GObject  *object)
 {
 	if (foliage_of (object) != NULL)
+	{
 		lrg_foliage_get_wind (foliage_of (object), &f->before[0], &f->before[2]);
+		f->before[3] = _lrg_foliage_has_wind (foliage_of (object)) ? 1.0f : 0.0f;
+	}
+	else if (LRG_IS_BILLBOARD_BATCH (object))
+		_lrg_billboard_batch_get_wind (LRG_BILLBOARD_BATCH (object), f->before);
+	else if (LRG_IS_GRASS_FIELD (object))
+		_lrg_grass_field_get_wind (LRG_GRASS_FIELD (object), f->before);
+	else if (LRG_IS_GPU_PARTICLES (object))
+		g_object_get (object, "wind-x", &f->before[0], "wind-y", &f->before[1], "wind-z", &f->before[2], NULL);
+	else if (LRG_IS_VOXEL_WEATHER_FX (object))
+	{
+		gfloat wind[2];
+
+		_lrg_voxel_weather_fx_get_wind (LRG_VOXEL_WEATHER_FX (object), wind);
+		f->before[0] = wind[0];
+		f->before[2] = wind[1];
+	}
 	else if (LRG_IS_WATER_COMPONENT (object))
 		f->before[0] = lrg_water_surface_get_wave_scale (lrg_water_component_get_surface (LRG_WATER_COMPONENT (object)));
 	else if (LRG_IS_GROOM_COMPONENT (object))
@@ -334,9 +360,7 @@ keep (Follower *f,
 			f->before[k] = (gfloat) wind[k];
 	}
 	else
-		return cloth_of (object) != NULL || LRG_IS_PARTICLE_COMPONENT (object) || LRG_IS_PARTICLE_SYSTEM (object)
-		       || LRG_IS_GPU_PARTICLES (object) || LRG_IS_BILLBOARD_BATCH (object) || LRG_IS_GRASS_FIELD (object)
-		       || LRG_IS_VOXEL_WEATHER_FX (object);
+		return cloth_of (object) != NULL || LRG_IS_PARTICLE_COMPONENT (object) || LRG_IS_PARTICLE_SYSTEM (object);
 	return TRUE;
 }
 
@@ -355,28 +379,25 @@ blow (GObject      *object,
 	else if (LRG_IS_LANDSCAPE_COMPONENT (object))
 	{
 		/* 1 is a fresh breeze: 9 m/s */
-		gchar x[G_ASCII_DTOSTR_BUF_SIZE];
-		gchar z[G_ASCII_DTOSTR_BUF_SIZE];
-		gchar u[G_ASCII_DTOSTR_BUF_SIZE];
-		g_autofree gchar *text = g_strdup_printf ("%s %s %s", g_ascii_formatd (x, sizeof x, "%.3f", v[0] / 9.0f),
-		                                          g_ascii_formatd (z, sizeof z, "%.3f", v[2] / 9.0f),
-		                                          g_ascii_formatd (u, sizeof u, "%.3f", CLAMP (flat / 14.0f, 0.1f, 1.0f)));
+		const gfloat wind[3] = { v[0] / 9.0f, v[2] / 9.0f, CLAMP (flat / 14.0f, 0.1f, 1.0f) };
 
-		g_object_set (object, "wind", text, NULL);
+		_lrg_landscape_component_blow (LRG_LANDSCAPE_COMPONENT (object), wind);
 	}
 	else if (LRG_IS_GPU_PARTICLES (object))
 		lrg_gpu_particles_set_wind (LRG_GPU_PARTICLES (object), v[0], v[1], v[2]);
 	else if (LRG_IS_BILLBOARD_BATCH (object))
 	{
 		/* the drag on a tree goes with the square of the speed until its
-		 * leaves fold, then with the speed; 0.05 is a breeze of 5 m/s */
+		 * leaves fold, then with the speed; 0.05 is a breeze of 5 m/s.  How
+		 * often it swings is its own: a frequency that goes with the wind
+		 * would turn the phase by all the time that went by */
 		gfloat lean = flat < 10.0f ? 0.002f * flat * flat : 0.02f * flat;
 
 		lrg_billboard_batch_set_wind (LRG_BILLBOARD_BATCH (object), v[0], v[2], MIN (lean, 0.6f), 0.4f * MIN (lean, 0.6f),
-		                              1.2f + 0.08f * flat);
+		                              1.6f);
 	}
 	else if (LRG_IS_GRASS_FIELD (object))
-		lrg_grass_field_set_wind (LRG_GRASS_FIELD (object), MIN (0.016f * flat, 0.3f), 1.2f + 0.12f * flat);
+		lrg_grass_field_set_wind (LRG_GRASS_FIELD (object), MIN (0.016f * flat, 0.3f), 1.6f);
 	else if (LRG_IS_WEATHER (object))
 		lrg_weather_set_wind (LRG_WEATHER (object), v[0], v[2]);
 	else if (LRG_IS_WEATHER_MANAGER (object))
@@ -413,7 +434,7 @@ let_go (Follower *f,
 	{
 		LrgParticleEffect *effect = lrg_particle_component_get_effect (LRG_PARTICLE_COMPONENT (object));
 
-		for (i = 0; effect != NULL && i < MIN (f->count, lrg_particle_effect_get_n_systems (effect)); i++)
+		for (i = 0; effect != NULL && (GObject *) effect == f->effect && i < MIN (f->count, lrg_particle_effect_get_n_systems (effect)); i++)
 			lrg_particle_system_remove_force (lrg_particle_effect_get_system (effect, i), LRG_PARTICLE_FORCE (f->force));
 	}
 	else if (LRG_IS_LANDSCAPE_COMPONENT (object))
@@ -421,9 +442,11 @@ let_go (Follower *f,
 	else if (LRG_IS_GROOM_COMPONENT (object))
 		lrg_groom_component_set_wind (LRG_GROOM_COMPONENT (object), f->before[0], f->before[1], f->before[2]);
 	else if (LRG_IS_BILLBOARD_BATCH (object))
-		lrg_billboard_batch_set_wind (LRG_BILLBOARD_BATCH (object), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+		lrg_billboard_batch_set_wind (LRG_BILLBOARD_BATCH (object), f->before[0], f->before[1], f->before[2], f->before[3], f->before[4]);
 	else if (LRG_IS_GRASS_FIELD (object))
-		lrg_grass_field_set_wind (LRG_GRASS_FIELD (object), 0.08f, 1.6f);
+		lrg_grass_field_set_wind (LRG_GRASS_FIELD (object), f->before[0], f->before[1]);
+	else if (foliage_of (object) != NULL && f->before[3] <= 0.0f)
+		_lrg_foliage_unset_wind (foliage_of (object));
 	else
 		blow (object, f->before);
 }
@@ -837,7 +860,10 @@ lead_entity (LrgAirFlow  *flow,
 		{
 			f = find_follower (followers_of (flow), component);
 			if (f != NULL)
+			{
 				f->of_level = TRUE;
+				f->pass = followers_of (flow)->pass;
+			}
 		}
 		else if (!here && f != NULL)
 			lrg_air_flow_release (flow, component);
@@ -855,15 +881,37 @@ _lrg_air_follow_world (LrgAirFlow  *self,
 	LrgWorld3D     *world = lrg_entity3d_get_world (root);
 	LrgEnvironment *environment = world != NULL ? lrg_world3d_get_environment (world) : NULL;
 	LrgWetWeather  *wet = environment != NULL ? lrg_environment_get_wet_weather (environment) : NULL;
+	Followers      *all = followers_of (self);
+	guint           i;
 
+	all->pass++;
 	lead_entity (self, root, follow, 1.0f);
 	/* the rain of a level is on no entity */
-	if (wet != NULL && follow && find_follower (followers_of (self), G_OBJECT (wet)) == NULL
-	    && lrg_air_flow_lead (self, G_OBJECT (wet), NULL, 1.0f))
+	if (wet != NULL && follow)
 	{
-		Follower *f = find_follower (followers_of (self), G_OBJECT (wet));
+		Follower *f = find_follower (all, G_OBJECT (wet));
 
+		if (f == NULL && lrg_air_flow_lead (self, G_OBJECT (wet), NULL, 1.0f))
+		{
+			f = find_follower (all, G_OBJECT (wet));
+			if (f != NULL)
+				f->of_level = TRUE;
+		}
 		if (f != NULL)
-			f->of_level = TRUE;
+			f->pass = all->pass;
+	}
+	/* what is not in the level any more, or is not to follow, has its own wind
+	 * again */
+	for (i = all->list->len; i > 0; i--)
+	{
+		Follower          *f = g_ptr_array_index (all->list, i - 1u);
+		g_autoptr(GObject) object = NULL;
+
+		if (!f->of_level || f->pass == all->pass)
+			continue;
+		object = g_weak_ref_get (&f->object);
+		if (object != NULL)
+			let_go (f, object);
+		forget (all, f);
 	}
 }

@@ -54,6 +54,7 @@
 #include "../core/lrg-data-loader.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "graphics/lrg-glsl-private.h"
+#include "lrg-wind-private.h"
 
 /* ==========================================================================
  * Enums and boxed types
@@ -220,7 +221,11 @@ static const gchar foliage_vs[] =
 	"    lp.x += sin(time * 1.3 + ph) * sway * h * h;\n"
 	"    lp.z += cos(time * 1.1 + ph * 1.37) * sway * h * h * 0.6;\n"
 	"    float gust = 1.0 + wind.z * (0.6 * sin(time * 1.7 + ph * 2.3) + 0.4 * sin(time * 4.1 + ph * 5.7));\n"
-	"    lp.xz += wind.xy * gust * h * h;\n"
+	/* a trunk bends and does not get longer, and holds at half of its height */
+	"    vec2 lean = wind.xy * gust * h * h;\n"
+	"    lean /= sqrt(1.0 + dot(lean, lean) / max(0.25 * h * h, 1e-8));\n"
+	"    lp.xz += lean;\n"
+	"    lp.y -= dot(lean, lean) / max(h + sqrt(max(h * h - dot(lean, lean), 0.0)), 1e-6);\n"
 	"    vec4 wp = model * lp;\n"
 	"    vec3 n = normalize(mat3(model) * mat3(instanceTransform) * vertexNormal);\n"
 	"    float lam = 0.55 + 0.45 * max(dot(n, -sunDir), 0.0);\n"
@@ -2092,7 +2097,10 @@ draw_grass (LrgFoliage         *self,
 	{
 		const gfloat speed = sqrtf (self->blows[0] * self->blows[0] + self->blows[1] * self->blows[1]);
 
-		lrg_grass_field_set_wind (layer->grass, MIN (0.016f * speed, 0.3f), 1.2f + 0.12f * speed);
+		/* the stronger the wind the further it swings, at the same pace: that is
+		 * the blade's own, and a pace that changes would make the phase jump by
+		 * all the time that went by */
+		lrg_grass_field_set_wind (layer->grass, MIN (0.016f * speed, 0.3f), 1.6f);
 	}
 	lrg_grass_field_draw (layer->grass, ld->eye, ld->time);
 	rlDrawRenderBatchActive ();
@@ -2422,6 +2430,8 @@ lrg_foliage_set_wind (LrgFoliage *self,
 
 	g_return_if_fail (LRG_IS_FOLIAGE (self));
 
+	if (!isfinite (x) || !isfinite (z))
+		return;
 	speed = sqrtf (x * x + z * z);
 	/* the drag on a tree goes with the square of the speed until its leaves
 	 * fold, then with the speed: 20 cm at the top of 5 m in 10 m/s */
@@ -2432,6 +2442,30 @@ lrg_foliage_set_wind (LrgFoliage *self,
 	self->wind[1] = lean * z;
 	self->wind[2] = 0.5f;
 	self->has_wind = TRUE;
+}
+
+gboolean
+_lrg_foliage_has_wind (LrgFoliage *self)
+{
+	return self->has_wind;
+}
+
+void
+_lrg_foliage_unset_wind (LrgFoliage *self)
+{
+	guint i;
+
+	self->has_wind = FALSE;
+	memset (self->wind, 0, sizeof self->wind);
+	memset (self->blows, 0, sizeof self->blows);
+	for (i = 0; i < self->layers->len; i++)
+	{
+		LrgFoliageLayer *layer = g_ptr_array_index (self->layers, i);
+
+		/* what a grass field begins with */
+		if (layer->grass != NULL)
+			lrg_grass_field_set_wind (layer->grass, 0.08f, 1.6f);
+	}
 }
 
 void

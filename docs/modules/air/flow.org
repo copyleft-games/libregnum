@@ -35,14 +35,14 @@ One =air-flow3d= (=LrgAirFlowComponent=) gives a level wind, rooms with air, dra
 
 | Property | Default | |
 |----------+---------+-|
-| =size-x=, =size-y=, =size-z= | 64, 16, 64 | metres. Outside of it the wind blows over open land |
+| =size-x=, =size-y=, =size-z= | 64, 16, 64 | metres. Outside of it the wind blows over open land. Changed while the level runs, they and =cell= begin with new air |
 | =cell= | 0.125 | of the [[file:grid.org][grid]] |
 | =wind-speed=, =wind-heading=, =roughness=, =turbulence= | 0, 0, 0.05, 1 | of the [[file:wind.org][wind]] |
 | =pressure=, =temperature=, =humidity= | 101325, 293.15, 0.5 | outside; a pressure of 0 is space |
 | =gravity= | 9.81 | |
 | =push-bodies= | yes | [[file:forces.org][forces]] on rigid bodies |
 | =follow-all= | no | cloth, grooms, landscapes and particles of the level take this wind |
-| =live= | yes | looks every step for doors that move and walls that break |
+| =live= | yes | looks every step for doors that move and walls that break; they count two steps later, for another thread finds the rooms |
 | =smoke=, =smoke-size-x=, =smoke-size-y=, =smoke-size-z=, =smoke-level= | no, 6, 4, 6, 0 | the box of [[file:smoke.org][detailed air]] |
 
 =lrg_air_flow_component_new()=, =lrg_air_flow_component_find()=, =lrg_air_flow_component_get_flow()=, =lrg_air_flow_component_get_forces()=, =lrg_air_flow_component_get_smoke()=.
@@ -76,8 +76,9 @@ main (void)
 #+end_src
 
 - =LrgAirState= is the air of one moment (=lrg_air_state_ref()=, =lrg_air_state_unref()=): it never changes, and =lrg_air_state_sample()= and =lrg_air_state_get_velocity()= take no lock. A question costs 0.1 to 0.3 microseconds; a step of gusty wind and 61 rooms with 160 openings 0.13 to 0.2 ms, 0.5 at the worst; a town of 512 rooms with 1279 openings 1.8 ms, and 2.3 to 3.5 ms while a door turns, besides 5 to 8 ms for its grid. =lrg_air_flow_ref_state()= takes a short lock: a sound thread gets its state from another one.
+- A place, a direction or a speed that is no number is refused with a warning, and a question about such a place answers that there is no air; what blows or moves goes 3000 m/s at most.
 - =lrg_air_flow_get_velocity()= has the shape =LrgAirVelocityFunc=, for things that want a function: water, a game's own particles. =lrg_air_flow_sample()= asks the newest state.
-- =lrg_air_flow_add_jet()=, =lrg_air_flow_set_jet()=, =lrg_air_flow_remove_jet()=: rotors, table fans, engines. =lrg_air_flow_puff()=: the wind behind a blast. =lrg_air_flow_set_mover()=: something that moves pushes the air away.
+- =lrg_air_flow_add_jet()=, =lrg_air_flow_set_jet()=, =lrg_air_flow_remove_jet()=: rotors, table fans, engines. =lrg_air_flow_puff()=: the wind behind a blast, the same push at every frame rate. =lrg_air_flow_set_mover()=: something that moves pushes the air away.
 - =lrg_air_flow_get_pressure_drop()=: what presses on a wall, a door or a pane.
 - =lrg_air_flow_get_grid()=, =lrg_air_flow_get_gas()=, =lrg_air_flow_get_wind()= are its parts. =lrg_air_flow_finish()= waits for what other threads do, for renders that come out the same every time.
 
@@ -91,6 +92,8 @@ Nothing takes this wind unless it is asked to: =follow-all= for a level, =air-fo
 |-------+--------------|
 | =LrgClothComponent=, =LrgCloth= | the air at each vertex (=lrg_cloth_set_wind_func()=, =LrgClothWindFunc=) |
 | =LrgGroomComponent= | the air at its entity, 10 m/s for a sway of 1 |
+| =LrgFoliageComponent=, =LrgTerrainComponent=, =LrgFoliage= | trees lean, 20 cm at the top of 5 m in 10 m/s, and hold at half of their height; grass swings further |
+| =LrgWaterComponent= | the height of its waves, with the square of the wind: 1 for 5 m/s |
 | =LrgLandscapeComponent= | wind in 10 m, 9 m/s for 1: grass, plants, trees, clouds |
 | =LrgParticleComponent=, =LrgParticleSystem= | an =LrgAirParticleForce= (=lrg_air_particle_force_new()=): each particle goes with the air where it is |
 | =LrgGpuParticles=, =LrgBillboardBatch=, =LrgGrassField=, =LrgVoxelWeatherFx= | the air at the point that is given |
@@ -100,6 +103,6 @@ Nothing takes this wind unless it is asked to: =follow-all= for a level, =air-fo
 
 =lrg_air_flow_add_fire()= joins a fire to the air: it takes oxygen from its room, gives it heat, soot, carbon dioxide and, as oxygen gets scarce, carbon monoxide, dies down below 17 % of oxygen, and lights gas that can burn. =lrg_fire_system_set_air_func()= (=LrgFireAirFunc=) is the hook in the fire.
 
-Water surfaces take no wind yet, and the trees and plants of =LrgFoliageComponent= have no sway that could follow.
+What sways keeps its own frequency in every wind and only swings further. =lrg_air_flow_release()=, a component that leaves the level or is switched off, and =follow-all= switched off give a thing back the wind it had.
 
 GTypes: =lrg_air_state_get_type()=.

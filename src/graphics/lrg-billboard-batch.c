@@ -50,6 +50,7 @@
 #include "weather/lrg-ground-overlay-private.h"
 #include "core/lrg-prewarm.h"
 #include "graphics/lrg-glsl-private.h"
+#include "lrg-wind-private.h"
 
 /* Below this horizontal distance the camera is "above" the billboard and
  * the axis-locked facing is undefined; a fixed basis is used instead. */
@@ -810,6 +811,14 @@ lrg_billboard_batch_set_wind (LrgBillboardBatch *self,
     self->wind[2] = lean;
     self->wind[3] = gust;
     self->wind_frequency = frequency;
+}
+
+void
+_lrg_billboard_batch_get_wind (LrgBillboardBatch *self,
+                               gfloat            *out)
+{
+    memcpy (out, self->wind, sizeof self->wind);
+    out[4] = self->wind_frequency;
 }
 
 void

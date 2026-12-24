@@ -356,6 +356,7 @@ static const gchar land_ground_fragment[] =
     "uniform vec4 grassRing;\n"       /* distances: grows from, to; shrinks from, to */ \
     "uniform vec4 grassForm;\n"       /* height of tall grass, width, density */ \
     "uniform vec3 grassWind;\n" \
+    "uniform vec3 grassWave;\n"         /* the way its waves go: does not change with each gust */ \
     "uint grass_hash(uint x) {\n" \
     "    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;\n" \
     "    return x;\n" \
@@ -400,7 +401,7 @@ static const gchar land_ground_fragment[] =
     "        n = vec3(0.0, 1.0, 0.0); uv = c; data = vec4(0.0);\n" \
     "        return;\n" \
     "    }\n" \
-    "    vec2 gust = grassWind.xy * (0.55 + 0.45 * sin(landTime * 1.7 - dot(c, grassWind.xy) * 0.35 + 2.0 * sin(c.x * 0.13 + c.y * 0.09)));\n" \
+    "    vec2 gust = grassWind.xy * (0.55 + 0.45 * sin(landTime * 1.7 - dot(c, grassWave.xy) * 0.35 + 2.0 * sin(c.x * 0.13 + c.y * 0.09)));\n" \
     "    vec2 lean = way * vertexNormal.z + gust * (0.6 + 0.8 * vertexColor.r) + 0.05 * grassWind.z * vec2(sin(landTime * 5.1 + r.x * 40.0), cos(landTime * 4.3 + r.y * 40.0));\n" \
     "    float bend = min(length(lean), 1.2);\n" \
     "    vec2 out2 = lean * t * t * len * 0.8;\n" \

@@ -189,7 +189,7 @@ new_array (guint         width,
 typedef enum
 {
 	U_MVP, U_VIEW, U_PASS, U_LIGHT, U_ORIGIN, U_EYE, U_TIME, U_GRID, U_LINES, U_SCALE, U_WET, U_GRASS,
-	U_PATCH, U_RING, U_FORM, U_GRASS_WIND, U_GRASS_COLOR,
+	U_PATCH, U_RING, U_FORM, U_GRASS_WIND, U_GRASS_WAVE, U_GRASS_COLOR,
 	U_PLANT_WIND, U_CUT, U_MORPH, U_BUMP, U_IMPOSTOR_FORM, U_FACE, U_THIN, U_SOFT,
 	U_HEIGHTS, U_FINE, U_MAP, U_SPLAT, U_TINT, U_ROAD, U_COLORS, U_DETAILS,
 	U_PLANT_COLORS, U_PLANT_NORMALS, U_IMPOSTOR_COLORS, U_IMPOSTOR_NORMALS,
@@ -206,7 +206,7 @@ static const struct
 } uniforms[N_UNIFORMS] = {
 	{ "mvp", 0 }, { "landView", 0 }, { "landPass", 0 }, { "landLight", 0 }, { "landOrigin", 0 }, { "landEye", 0 }, { "landTime", 0 },
 	{ "landGrid", 0 }, { "landLines", 0 }, { "landScale", 0 }, { "landWet", 0 }, { "landGrass", 0 },
-	{ "grassPatch", 0 }, { "grassRing", 0 }, { "grassForm", 0 }, { "grassWind", 0 }, { "grassColor", 0 },
+	{ "grassPatch", 0 }, { "grassRing", 0 }, { "grassForm", 0 }, { "grassWind", 0 }, { "grassWave", 0 }, { "grassColor", 0 },
 	{ "plantWind", 0 }, { "plantCut", 0 }, { "plantMorph", 0 }, { "plantBump", 0 }, { "impostorForm", 0 }, { "impostorFace", 0 }, { "lrgTranslucency", 0 }, { "shadowSoft", 0 },
 	{ "landHeights", 1 }, { "landFine", 2 }, { "landMap", 4 }, { "landSplat", 5 }, { "landTint", 6 }, { "landRoad", 7 },
 	{ "landColors", 8 }, { "landDetails", 9 },
@@ -395,6 +395,8 @@ struct _LrgLandscapeComponent
 	gfloat         grass_distance;
 	gfloat         detail_distance;
 	gfloat         wind[3];          /* x, z, unsteadiness */
+	gfloat         wave[3];          /* what was asked for: the waves in the grass go with it */
+	gdouble        drift[2];         /* of the clouds, from winds before this one */
 	gboolean       cast_shadows;
 	gfloat         cloud_cover;
 	gfloat         cloud_shadow;
@@ -471,6 +473,8 @@ enum
 
 static GParamSpec *properties[N_PROPS];
 
+/* m/s of the clouds for a wind of 1 */
+#define CLOUD_SPEED (25.0f)
 #define N_BUCKETS(self) ((self)->n_trees * TREE_MAX_VARIANTS * (LRG_TREE_N_DETAILS + 1))
 #define BUCKET(tree, variant, detail) (((tree) * TREE_MAX_VARIANTS + (variant)) * (LRG_TREE_N_DETAILS + 1) + (detail))
 
@@ -1801,6 +1805,7 @@ draw_grass (const LrgRenderItem *item,
 		return;
 	bind_land (self);
 	set_vector (p, U_GRASS_WIND, self->wind, 3);
+	set_vector (p, U_GRASS_WAVE, self->wave, 3);
 	set_vector (p, U_GRASS_COLOR, self->grass_color, 3);
 	set_vector (p, U_THIN, thin, 4);
 	rlDisableBackfaceCulling ();
@@ -2018,8 +2023,14 @@ lrg_landscape_component_update (LrgComponent *component,
 {
 	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (component);
 
+	const gfloat           before = self->time;
+	guint                  k;
+
 	if (isfinite (delta) && delta > 0.0f)
 		self->time = fmodf (self->time + delta, 3600.0f);
+	/* the clouds do not begin anew with the clock */
+	for (k = 0; self->time < before && k < 2; k++)
+		self->drift[k] += (gdouble) self->wind[k] * CLOUD_SPEED * 3600.0;
 }
 
 static void
@@ -2085,7 +2096,8 @@ update_clouds (LrgLandscapeComponent *self,
 	lrg_cloud_layer_set_coverage (self->clouds, self->cloud_cover);
 	lrg_cloud_layer_set_shadow_strength (self->clouds, self->cloud_shadow);
 	/* clouds are faster than what blows through the grass */
-	lrg_cloud_layer_set_offset (self->clouds, (gdouble) (self->wind[0] * 25.0f * self->time), (gdouble) (self->wind[1] * 25.0f * self->time));
+	lrg_cloud_layer_set_offset (self->clouds, self->drift[0] + (gdouble) (self->wind[0] * CLOUD_SPEED * self->time),
+	                            self->drift[1] + (gdouble) (self->wind[1] * CLOUD_SPEED * self->time));
 	lrg_world3d_renderer_get_sun_direction (renderer, way);
 	way[0] = -way[0];
 	way[1] = -way[1];
@@ -2143,6 +2155,25 @@ lrg_landscape_component_get_property (GObject    *object,
 	}
 }
 
+/* Another wind.  The clouds go on from where they are. */
+static void
+take_wind (LrgLandscapeComponent *self,
+           const gfloat          *wind)
+{
+	guint k;
+
+	for (k = 0; k < 2; k++)
+		self->drift[k] += (gdouble) (self->wind[k] * CLOUD_SPEED * self->time) - (gdouble) (wind[k] * CLOUD_SPEED * self->time);
+	memcpy (self->wind, wind, sizeof self->wind);
+}
+
+void
+_lrg_landscape_component_blow (LrgLandscapeComponent *self,
+                               const gfloat          *wind)
+{
+	take_wind (self, wind);
+}
+
 static void
 lrg_landscape_component_set_property (GObject      *object,
                                       guint         prop_id,
@@ -2171,7 +2202,8 @@ lrg_landscape_component_set_property (GObject      *object,
 			g_warning ("landscape3d: wind: expected \"x z unsteadiness\"");
 			return;
 		}
-		memcpy (self->wind, numbers->data, sizeof self->wind);
+		take_wind (self, (const gfloat *) (gconstpointer) numbers->data);
+		memcpy (self->wave, self->wind, sizeof self->wave);
 		break;
 	}
 	case PROP_CAST_SHADOWS:    self->cast_shadows = g_value_get_boolean (value); break;
@@ -2302,6 +2334,7 @@ lrg_landscape_component_init (LrgLandscapeComponent *self)
 	self->wind[0] = 0.35f;
 	self->wind[1] = 0.15f;
 	self->wind[2] = 0.5f;
+	memcpy (self->wave, self->wind, sizeof self->wave);
 	self->cast_shadows = TRUE;
 	self->cloud_shadow = 0.45f;
 	self->layer = -1;
