@@ -122,10 +122,22 @@ add_pane (LrgWorld3D *world,
 	return pane;
 }
 
+/* Another thread makes the first grid, and on a machine that is slow or has much
+ * to do it is not there yet: then this waits. */
+static LrgAirFlow *
+flow_of (LrgAirComponent *air)
+{
+	LrgAirFlowComponent *flow = lrg_air_component_get_flow_component (air);
+
+	if (flow == NULL || lrg_air_flow_component_get_flow (flow) == NULL)
+		g_assert_true (lrg_air_component_prepare (air));
+	return lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air));
+}
+
 static LrgAirSnapshot *
 snapshot_of (LrgAirComponent *air)
 {
-	return lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air))));
+	return lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow_of (air)));
 }
 
 /* A box of a kilometre in cells of 12.5 cm would take some 200 GB. */
@@ -839,7 +851,7 @@ test_save_damaged (void)
 		}
 		(void) load_air (air, bad->str);
 		run (world, 1);
-		(void) lrg_air_flow_sample (lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air)), middle, &sample);
+		(void) lrg_air_flow_sample (flow_of (air), middle, &sample);
 		if (!(isfinite (sample.pressure) && isfinite (sample.temperature)))
 			g_error ("%s\ngives %g Pa, %g K", bad->str, sample.pressure, (gdouble) sample.temperature);
 		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
@@ -915,7 +927,7 @@ test_load_order (void)
 	/* no other thread: each step has seen what moved */
 	lrg_air_component_set_offline (air, TRUE);
 	run (world, 2);
-	flow = lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air));
+	flow = flow_of (air);
 	{
 		g_autoptr(LrgAirSnapshot) snap = snapshot_of (air);
 
@@ -1059,7 +1071,7 @@ test_unseen_smoke (void)
 		g_assert_true (lrg_air_component_prepare (air));
 		run (world, 300);
 		/* of the room, not of the box of smoke */
-		g_assert_true (lrg_air_gas_get_room (lrg_air_flow_get_gas (lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air))),
+		g_assert_true (lrg_air_gas_get_room (lrg_air_flow_get_gas (flow_of (air)),
 		                                     lrg_air_snapshot_get_room_at (snapshot_of (air), at), &sample));
 		warm[i] = sample.temperature - 293.15;
 		soot[i] = sample.content[LRG_AIR_SOOT] * 40.0;
@@ -1190,7 +1202,7 @@ test_other_quality (void)
 	run (world, 60);
 	g_object_set (tank, "open", FALSE, NULL);
 	run (world, 2);
-	flow = lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air));
+	flow = flow_of (air);
 	g_assert_true (lrg_air_flow_sample (flow, at, &first));
 	(void) lrg_air_tank_component_get_content (tank, &there);
 	left[0] = there.pressure;
@@ -1209,7 +1221,7 @@ test_other_quality (void)
 			g_usleep (1000);
 		}
 		run (world, 2);
-		flow = lrg_air_flow_component_get_flow (lrg_air_component_get_flow_component (air));
+		flow = flow_of (air);
 		g_assert_true (lrg_air_flow_sample (flow, at, &now));
 		(void) lrg_air_tank_component_get_content (tank, &there);
 		left[1] = there.pressure;
