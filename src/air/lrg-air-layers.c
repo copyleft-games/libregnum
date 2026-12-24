@@ -58,7 +58,10 @@
 #define PLUME         0.16               /* of F^(1/3) z^(5/3) that a plume drags along: Morton, Taylor and
                                           * Turner 1956, with the entrainment constant 0.083 (Linden 1999) */
 #define DIFFUSION     2.1e-5             /* m2/s, methane in air at 20 C (CRC) */
-#define STIR_TIME     1.0                /* s that lrg_air_layers_stir() lasts */
+#define STIR_TIME     1.0                /* s that stirring lasts after what made it stopped */
+#define EDDY          0.1                /* of u' l: the eddy diffusivity of turbulence of a scale l
+                                          * (Kolmogorov scaling, Tennekes and Lumley 1972) */
+#define BLUFF         1.0                /* drag coefficient of a body that is no wing (Hoerner 1965) */
 #define SWEEPS        4u                 /* of the hydrostatic balance */
 #define STEADY        0.02               /* Pa that the balance leaves alone: shuffling mass to and fro for less than
                                           * that would mix the layers for nothing */
@@ -126,6 +129,7 @@ struct _LrgAirLayers
 	GArray         *raw;                 /* AirGasWay, as the gas gives them */
 	gdouble         thickness;
 	gdouble         mixing;              /* m2/s that is always there */
+	gdouble         stirring;            /* how much what moves and what blows stirs the layers */
 	gdouble         gravity;
 	gdouble         lost_mass[LRG_AIR_N_SPECIES];
 	gdouble         lost_energy;
@@ -141,6 +145,7 @@ enum
 	PROP_0,
 	PROP_THICKNESS,
 	PROP_MIXING,
+	PROP_STIRRING,
 	N_PROPS
 };
 
@@ -882,6 +887,67 @@ take_given (LrgAirLayers *self,
 }
 
 /* ==========================================================================
+ * What stirs a room
+ * ========================================================================== */
+
+/* Something that moves in a room or blows into it leaves turbulence behind,
+ * and turbulence mixes the layers.  A thing that puts @watts of power into the
+ * air of a room, in eddies of a size @scale, dissipates
+ * \varepsilon = P / (rho V) of it in each kilogram, which stirs with
+ * u' = (\varepsilon l)^(1/3) and therefore mixes with an eddy diffusivity of
+ * K = 0.1 u' l (Kolmogorov's scaling, Tennekes and Lumley 1972).  It holds for
+ * a second after whatever made it has stopped.
+ *
+ * A person of 0.3 m walking at 1.2 m/s through a room of 72 m3 gives 0.29 W,
+ * which is 0.008 m2/s: half a minute to mix two layers of 0.6 m, as somebody
+ * walking through a cold fog stirs it but does not blow it away. */
+static void
+churn (LrgAirLayers *self,
+       Room         *room,
+       gdouble       watts,
+       gdouble       scale,
+       gdouble       density)
+{
+	gdouble rate;
+	gdouble eddy;
+
+	if (room == NULL || !(watts > 0.0) || !(scale > 0.0) || !(room->volume > 0.0) || !(self->stirring > 0.0)
+	    || !isfinite (watts))
+		return;
+	rate = watts / (MAX (density, 0.01) * room->volume);
+	eddy = self->stirring * EDDY * cbrt (rate * scale) * scale;
+	if (!(eddy > 0.0) || !isfinite (eddy))
+		return;
+	room->stir = MAX (room->stir_left > 0.0 ? room->stir : 0.0, eddy);
+	room->stir_left = STIR_TIME;
+}
+
+void
+_lrg_air_layers_wake (LrgAirLayers *self,
+                      const gfloat *center,
+                      gdouble       radius,
+                      const gfloat *velocity)
+{
+	gdouble      speed;
+	LrgAirSample air;
+	Room        *room;
+
+	if (self->snap == NULL || !(radius > 0.0) || !isfinite (radius))
+		return;
+	speed = sqrt ((gdouble) velocity[0] * velocity[0] + (gdouble) velocity[1] * velocity[1]
+	              + (gdouble) velocity[2] * velocity[2]);
+	if (!(speed > 0.0) || !isfinite (speed) || !isfinite (center[0]) || !isfinite (center[1]) || !isfinite (center[2]))
+		return;
+	room = room_of (self, lrg_air_snapshot_get_room_at (self->snap, center));
+	if (room == NULL || !lrg_air_layers_get_at (self, room->room, (gdouble) center[1], &air))
+		return;
+	/* what it costs to push the air out of the way, all of which stays behind
+	 * it as eddies of its own size */
+	churn (self, room, 0.5 * (gdouble) air.density * BLUFF * G_PI * radius * radius * speed * speed * speed,
+	       2.0 * radius, (gdouble) air.density);
+}
+
+/* ==========================================================================
  * Through the ways
  * ========================================================================== */
 
@@ -1523,6 +1589,34 @@ one_part (LrgAirLayers *self,
 		take_given (self, &g_array_index (self->rooms, Room, i), whole);
 	for (i = 0; i < self->ways->len; i++)
 		through_way (self, &g_array_index (self->ways, Way, i), &outside, dt);
+	/* what is blown in through a way stirs the room it comes into: the whole
+	 * of the kinetic energy of that jet becomes turbulence of the size of the
+	 * opening.  Only what a fan, the wind or a pressure difference drives
+	 * through counts, which is the net: the exchange that the weight of the
+	 * air itself drives is a gravity current that lies down where it belongs
+	 * instead of mixing the room (that is what keeps the rooms of Brown and
+	 * Solvason's doorway apart). */
+	for (i = 0; i < self->ways->len; i++)
+	{
+		const Way *way = &g_array_index (self->ways, Way, i);
+		guint      side;
+
+		for (side = 0; side < 2; side++)
+		{
+			Room        *into = room_of (self, way->way.room[side]);
+			const gdouble kg = side == 0 ? MAX (-way->way.net, 0.0) : MAX (way->way.net, 0.0);
+			const Layer *layer;
+			gdouble      speed;
+
+			if (into == NULL || !(kg > 0.0) || !(way->way.area > 0.0))
+				continue;
+			layer = layer_of (self, into, layer_at (self, into, 0.5 * (way->way.low + way->way.high)));
+			if (!(layer->density > 0.0))
+				continue;
+			speed = kg / (layer->density * way->way.area);
+			churn (self, into, 0.5 * kg * speed * speed, sqrt (way->way.area), layer->density);
+		}
+	}
 	for (i = 0; i < self->rooms->len; i++)
 	{
 		Room *room = &g_array_index (self->rooms, Room, i);
@@ -2038,6 +2132,9 @@ lrg_air_layers_get_property (GObject    *object,
 	case PROP_MIXING:
 		g_value_set_double (value, self->mixing);
 		break;
+	case PROP_STIRRING:
+		g_value_set_double (value, self->stirring);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -2058,6 +2155,9 @@ lrg_air_layers_set_property (GObject      *object,
 		break;
 	case PROP_MIXING:
 		self->mixing = g_value_get_double (value);
+		break;
+	case PROP_STIRRING:
+		self->stirring = g_value_get_double (value);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -2095,6 +2195,19 @@ lrg_air_layers_class_init (LrgAirLayersClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_MIXING] = g_param_spec_double ("mixing", NULL, "m2/s everywhere", 0.0, 10.0, 0.0, flags);
+
+	/**
+	 * LrgAirLayers:stirring:
+	 *
+	 * How much what moves in a room (people, doors, cars, anything that
+	 * lrg_air_flow_set_mover() says) and what blows into it through its
+	 * openings stirs its layers: 1 as the turbulence of it says, 0 to leave
+	 * the layers to themselves, more to mix a room faster.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_STIRRING] = g_param_spec_double ("stirring", NULL, "What moves mixes the layers", 0.0, 100.0, 1.0,
+	                                                 flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -2107,6 +2220,7 @@ lrg_air_layers_init (LrgAirLayers *self)
 	self->ways = g_array_new (FALSE, TRUE, sizeof (Way));
 	self->raw = g_array_new (FALSE, TRUE, sizeof (AirGasWay));
 	self->thickness = 0.6;
+	self->stirring = 1.0;
 	self->gravity = 9.81;
 }
 

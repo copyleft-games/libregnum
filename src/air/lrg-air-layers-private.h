@@ -35,4 +35,11 @@ G_GNUC_INTERNAL gboolean        _lrg_air_layer_state_at   (const AirLayerState *
                                                            gfloat               height,
                                                            LrgAirSample        *out);
 
+/* Something that moves through a room leaves a wake, and that mixes the layers
+ * it goes through: LrgAirFlow says so for every mover of a step. */
+G_GNUC_INTERNAL void            _lrg_air_layers_wake      (LrgAirLayers        *self,
+                                                           const gfloat        *center,
+                                                           gdouble              radius,
+                                                           const gfloat        *velocity);
+
 G_END_DECLS

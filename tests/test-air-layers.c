@@ -605,6 +605,106 @@ test_extractor (void)
 	clear_house (&h);
 }
 
+/* Somebody walking through a room stirs its layers.  A body of frontal area A
+ * at v m/s puts P = 1/2 rho C_d A v^3 into the air of the room; all of it ends
+ * up as turbulence of the size of the body, which mixes with an eddy
+ * diffusivity of K = 0.1 (eps l)^(1/3) l (Kolmogorov's scaling, Tennekes and
+ * Lumley 1972).  A pool of carbon dioxide that lies still for an hour
+ * (/air-layers/slow) is stirred up in a minute or two when somebody walks
+ * through it, and :stirring 0 leaves it alone. */
+static void
+walk (LrgAirFlow *flow,
+      gdouble     seconds,
+      gboolean    anybody)
+{
+	const gdouble step = 1.0 / 60.0;
+	guint         i;
+
+	for (i = 0; i < (guint) (seconds / step); i++)
+	{
+		/* a person of 0.3 m walking up and down the room at 1.2 m/s */
+		const gdouble t = (gdouble) i * step;
+		const gfloat  where[3] = { (gfloat) (2.0 + 1.2 * sin (1.2 * t)), 0.9f, 2.0f };
+		const gfloat  how[3] = { (gfloat) (1.2 * 1.2 * cos (1.2 * t)), 0.0f, 0.0f };
+
+		if (anybody)
+			lrg_air_flow_set_mover (flow, 1, where, 0.3f, how);
+		lrg_air_flow_step (flow, step);
+	}
+}
+
+/* The share of the carbon dioxide of a room that lies above @height. */
+static gdouble
+above (LrgAirLayers  *layers,
+       guint          room,
+       gdouble        height)
+{
+	gdouble all = 0.0;
+	gdouble up = 0.0;
+	guint   i;
+
+	for (i = 0; i < lrg_air_layers_get_n_layers (layers, room); i++)
+	{
+		LrgAirSample air;
+		gdouble      low;
+		gdouble      high;
+		gdouble      volume;
+		gdouble      kg;
+
+		g_assert_true (lrg_air_layers_get_layer (layers, room, i, &air, &low, &high, &volume));
+		kg = (gdouble) air.content[LRG_AIR_CARBON_DIOXIDE] * volume;
+		all += kg;
+		if (0.5 * (low + high) > height)
+			up += kg;
+	}
+	return all > 0.0 ? up / all : 0.0;
+}
+
+static void
+test_stirred (void)
+{
+	const gfloat  low[3] = { 2.0f, 0.3f, 2.0f };
+	House         h;
+	LrgAirSample  air;
+	gdouble       share[3] = { 0.0, 0.0, 0.0 };
+	guint         room;
+	guint         turn;
+
+	for (turn = 0; turn < 3; turn++)
+	{
+		g_autoptr(LrgAirFlow) flow = NULL;
+		LrgAirLayers         *layers;
+
+		make_house (&h, FALSE);
+		lrg_air_grid_set_shape_enabled (h.grid, h.door, TRUE);
+		look (&h);
+		flow = lrg_air_flow_new (h.grid);
+		lrg_air_flow_set_layered (flow, TRUE);
+		layers = lrg_air_flow_get_layers (flow);
+		if (turn == 2)
+			g_object_set (layers, "stirring", 0.0, NULL);
+		g_assert_true (lrg_air_flow_sample (flow, low, &air));
+		room = air.room;
+		/* two kilograms of carbon dioxide on the floor, left to settle */
+		g_assert_cmpfloat (lrg_air_layers_release (layers, room, 0.2, LRG_AIR_CARBON_DIOXIDE, 2.0, 293.15), >, 1.9);
+		walk (flow, 10.0, FALSE);
+		if (turn == 0)
+			g_assert_cmpfloat (above (layers, room, 1.5), <, 0.02);
+		/* two minutes with somebody walking through it, or without */
+		walk (flow, 120.0, turn > 0);
+		share[turn] = above (layers, room, 1.5);
+		clear_house (&h);
+	}
+	g_test_message ("of the carbon dioxide, above 1.5 m: %.4f with nobody there, %.4f with somebody walking, %.4f with"
+	                " stirring off", share[0], share[1], share[2]);
+	/* nobody there: it stays on the floor.  Somebody walking: it is stirred up */
+	g_assert_cmpfloat (share[0], <, 0.05);
+	g_assert_cmpfloat (share[1], >, 5.0 * share[0]);
+	g_assert_cmpfloat (share[1], >, 0.1);
+	/* and a game that wants none of it says so */
+	near_share ("stirring off against nobody there", share[2], share[0], 0.05);
+}
+
 /* Diffusion is as slow as it is: without wind or anybody stirring, a layer of
  * carbon dioxide on the floor is still there after an hour.  Molecular
  * diffusion spreads it sqrt (2 D t) = 0.39 m in an hour. */
@@ -1221,6 +1321,7 @@ main (int   argc,
 	g_test_add_func ("/air-layers/cellar", test_cellar);
 	g_test_add_func ("/air-layers/plume", test_plume);
 	g_test_add_func ("/air-layers/extractor", test_extractor);
+	g_test_add_func ("/air-layers/stirred", test_stirred);
 	g_test_add_func ("/air-layers/slow", test_slow);
 	g_test_add_func ("/air-layers/ignite", test_ignite);
 	g_test_add_func ("/air-layers/fire", test_fire);

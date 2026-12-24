@@ -503,7 +503,17 @@ lrg_air_flow_step (LrgAirFlow *self,
 	self->now = _lrg_air_wind_state_new (self->wind);
 	lrg_air_gas_step (self->gas, dt);
 	if (self->layers != NULL)
+	{
+		/* people, doors and cars drag a wake behind them, and that mixes the
+		 * layers of the room they go through */
+		for (i = 0; i < self->movers->len; i++)
+		{
+			const Mover *mover = &g_array_index (self->movers, Mover, i);
+
+			_lrg_air_layers_wake (self->layers, mover->center, (gdouble) mover->radius, mover->velocity);
+		}
 		lrg_air_layers_step (self->layers, dt);
+	}
 	for (i = self->puffs->len; i > 0; i--)
 	{
 		Puff        *puff = &g_array_index (self->puffs, Puff, i - 1u);
