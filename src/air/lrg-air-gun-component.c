@@ -28,6 +28,8 @@
 
 #define FLASH_TIME  (0.030)     /* s a flash is seen: two frames at 60 Hz */
 #define MAX_BOUNCES (2)
+#define MAX_HITS    (8)         /* of one bullet, through things and off them */
+#define SLOWEST     (30.0)      /* m/s: a bullet that slow has fallen */
 
 typedef struct
 {
@@ -44,11 +46,13 @@ struct _LrgAirGunComponent
 	gchar          *file;
 	LrgShotProfile *profile;
 	gboolean        stale;           /* preset or file changed since */
+	gboolean        ready;           /* what takes long about it is done */
 	gdouble         range;
 	gdouble         damage;
 	gdouble         spread;
 	guint           max_casings;
 	gboolean        flash;
+	gboolean        penetrates;
 
 	guint           rounds;
 	gboolean        trigger;
@@ -76,6 +80,7 @@ enum
 	PROP_SPREAD,
 	PROP_MAX_CASINGS,
 	PROP_FLASH,
+	PROP_PENETRATES,
 	N_PROPS
 };
 
@@ -96,7 +101,7 @@ make_unit (gfloat *v)
 	gfloat length = sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
 	guint  k;
 
-	if (length < 1e-9f)
+	if (!(length >= 1e-9f) || !isfinite (length))
 		return FALSE;
 	for (k = 0; k < 3; k++)
 		v[k] /= length;
@@ -175,6 +180,50 @@ load_profile (LrgAirGunComponent *self)
 		profile = lrg_shot_profile_new_preset (self->preset);
 	g_set_object (&self->profile, profile);
 	self->rounds = (guint) lrg_shot_profile_get (self->profile, "magazine");
+	self->ready = FALSE;
+}
+
+/* Whether the gun is still where it was: whoever hears of a shot may take it,
+ * or all, away. */
+static gboolean
+still_there (LrgAirGunComponent *self,
+             LrgWorld3D         *world,
+             LrgEntity3D        *entity)
+{
+	return lrg_component_get_entity (LRG_COMPONENT (self)) == entity && lrg_entity3d_get_world (entity) == world;
+}
+
+/* How thick what was hit is along the flight; 0 when a bullet as @blow does
+ * not get through it. */
+static gdouble
+thickness_of (LrgDynamicsWorld *physics,
+              const LrgImpact  *blow,
+              const LrgRayHit  *hit,
+              const gfloat     *d)
+{
+	const gdouble     deepest = MIN (lrg_impact_get_depth (blow), 10.0) + 1e-3;
+	g_autoptr(GArray) hits = NULL;
+	gfloat            from[3];
+	gfloat            back[3];
+	guint             k;
+
+	/* the last place it could get to, and from there back */
+	for (k = 0; k < 3; k++)
+	{
+		from[k] = hit->point[k] + d[k] * (gfloat) deepest;
+		back[k] = -d[k];
+	}
+	hits = lrg_dynamics_world_raycast_all (physics, from, back, (gfloat) deepest, G_MAXUINT32, G_MAXUINT);
+	for (k = 0; hits != NULL && k < hits->len; k++)
+	{
+		const LrgRayHit *other = &g_array_index (hits, LrgRayHit, k);
+
+		/* at once: that place is still inside */
+		if (other->body == hit->body)
+			return other->fraction > 1e-5f ? MAX (deepest - other->fraction, 1e-4) : 0.0;
+	}
+	/* a sheet without a back */
+	return hits != NULL ? 1e-3 : 0.0;
 }
 
 /* one bullet from the muzzle to where it stops; returns how far it flies
@@ -182,6 +231,7 @@ load_profile (LrgAirGunComponent *self)
 static gdouble
 fly (LrgAirGunComponent *self,
      LrgWorld3D         *world,
+     LrgEntity3D        *entity,
      LrgAirSoundBus     *bus,
      const gfloat       *muzzle,
      const gfloat       *direction,
@@ -196,6 +246,8 @@ fly (LrgAirGunComponent *self,
 	gdouble           first = self->range;
 	gfloat            from[3];
 	gfloat            d[3];
+	gdouble           left = self->range;
+	guint             bounces = 0;
 	guint             bounce;
 	guint             k;
 
@@ -204,18 +256,25 @@ fly (LrgAirGunComponent *self,
 		return 0.0;
 	memcpy (from, muzzle, sizeof from);
 	memcpy (d, direction, sizeof d);
-	for (bounce = 0; bounce < MAX_BOUNCES; bounce++)
+	for (bounce = 0; bounce < MAX_HITS && v > SLOWEST; bounce++)
 	{
 		LrgRayHit hit;
 		LrgImpact blow;
 		gdouble   length;
 		gdouble   into;
+		gdouble   behind;
+		gdouble   thick;
 		gfloat    out[3];
 		guint     n;
 
-		if (!lrg_dynamics_world_raycast (physics, from, d, (gfloat) self->range, G_MAXUINT32, bounce == 0 ? shooter : G_MAXUINT, &hit))
+		/* until it is too slow: exp (range / reach) has no end otherwise */
+		left = MIN (left, reach * log (v / SLOWEST));
+		if (!(left > 1e-3))
+			break;
+		if (!lrg_dynamics_world_raycast (physics, from, d, (gfloat) left, G_MAXUINT32, bounce == 0 ? shooter : G_MAXUINT, &hit))
 			break;
 		length = hit.fraction;
+		left -= length;
 		if (bounce == 0)
 			first = length;
 		time += reach / v * (exp (length / reach) - 1.0);
@@ -233,13 +292,23 @@ fly (LrgAirGunComponent *self,
 
 			emit_samples (bus, LRG_AIR_PULSE_HIT, samples, n, hit.point, time);
 		}
+		into = -(d[0] * hit.normal[0] + d[1] * hit.normal[1] + d[2] * hit.normal[2]);
+		thick = 0.0;
+		behind = 0.0;
+		if (self->penetrates && !lrg_impact_can_ricochet (&blow, asin (CLAMP (into, -1.0, 1.0))))
+		{
+			thick = thickness_of (physics, &blow, &hit, d);
+			behind = thick > 0.0 ? lrg_impact_get_speed_through (&blow, thick) : 0.0;
+		}
 		g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, time);
+		if (!still_there (self, world, entity))
+			break;
 
 		{
 			gfloat push[3];
 
 			for (k = 0; k < 3; k++)
-				push[k] = d[k] * (gfloat) (mass * v);
+				push[k] = d[k] * (gfloat) (mass * (v - behind));
 			(void) lrg_dynamics_world_apply_impulse (physics, hit.body, push, hit.point, NULL);
 		}
 		if (self->damage > 0.0 && lrg_world3d_has_destruction (world))
@@ -258,7 +327,8 @@ fly (LrgAirGunComponent *self,
 			event = lrg_damage_event_new_projectile (origin, line, mass, v, 0.03, 0.12);
 			if (event != NULL)
 			{
-				event->energy *= self->damage;
+				/* what flies on takes its own along */
+				event->energy *= self->damage * (1.0 - behind * behind / (v * v));
 				event->seed = lrg_dsp_rng_next (&self->rng);
 				(void) lrg_destruction_world_queue_damage (lrg_world3d_get_destruction (world), event, NULL);
 			}
@@ -279,7 +349,18 @@ fly (LrgAirGunComponent *self,
 			}
 		}
 
-		into = -(d[0] * hit.normal[0] + d[1] * hit.normal[1] + d[2] * hit.normal[2]);
+		if (behind > 0.0)
+		{
+			time += thick * 2.0 / (v + behind);
+			v = behind;
+			left -= thick;
+			for (k = 0; k < 3; k++)
+				from[k] = hit.point[k] + d[k] * (gfloat) (thick + 1e-3);
+			continue;
+		}
+		if (bounces + 1 >= MAX_BOUNCES)
+			break;
+		bounces++;
 		if (!lrg_impact_can_ricochet (&blow, asin (CLAMP (into, -1.0, 1.0))))
 			break;
 		/* it leaves flatter than it came and with most of its speed */
@@ -522,6 +603,8 @@ shoot (LrgAirGunComponent *self,
 	lrg_entity3d_get_forward (entity, ahead);
 	lrg_entity3d_get_right (entity, right);
 	lrg_entity3d_get_up (entity, up);
+	if (!isfinite (at[0] + at[1] + at[2]))
+		return;
 	for (i = 0; i < pellets; i++)
 	{
 		gfloat  d[3];
@@ -531,9 +614,12 @@ shoot (LrgAirGunComponent *self,
 
 		for (k = 0; k < 3; k++)
 			d[k] = ahead[k] + (gfloat) (tan (r) * cos (a)) * right[k] + (gfloat) (tan (r) * sin (a)) * up[k];
-		(void) make_unit (d);
+		if (!make_unit (d))
+			return;      /* scaled to nothing: it points nowhere */
 		/* a load of shot hits as one: three of its sounds are enough */
-		flown = fly (self, world, bus, at, d, time, shooter, i < 3);
+		flown = fly (self, world, entity, bus, at, d, time, shooter, i < 3);
+		if (!still_there (self, world, entity))
+			return;
 		if (i == 0)
 			range = flown;
 	}
@@ -542,6 +628,8 @@ shoot (LrgAirGunComponent *self,
 	                                       self->first_shot + self->count);
 	for (i = 0; i < sounds->len; i++)
 		lrg_air_sound_bus_emit (bus, g_ptr_array_index (sounds, i));
+	if (!still_there (self, world, entity))
+		return;
 
 	show_flash (self, entity, time);
 	eject (self, world, entity);
@@ -587,13 +675,33 @@ lrg_air_gun_component_fixed_update (LrgComponent *component,
 	LrgEntity3D        *entity = lrg_component_get_entity (component);
 	LrgWorld3D         *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
 	gdouble             time;
+	g_autoptr(LrgAirGunComponent) keep = NULL;
+	g_autoptr(LrgEntity3D)        keep_entity = NULL;
+	g_autoptr(LrgWorld3D)         keep_world = NULL;
 
 	if (world == NULL)
 		return;
+	/* its signals may end any of them */
+	keep = g_object_ref (self);
+	keep_entity = g_object_ref (entity);
+	keep_world = g_object_ref (world);
 	load_profile (self);
+	if (!self->ready)
+	{
+		gfloat gains[LRG_AIR_PULSE_ANGLES * LRG_AIR_N_BANDS];
+
+		/* while the level begins, not at the first shot */
+		lrg_shot_profile_get_directivity (self->profile, gains);
+		self->ready = TRUE;
+	}
 	time = lrg_world3d_get_fixed_time (world);
 	introduce_casings (self, world);
 	lift_casings (self, world);
+	/* a clock that began anew: another level, or the same once more */
+	if (self->next > time + self->interval)
+		self->next = time;
+	if (self->flash_until > time + step + FLASH_TIME)
+		self->flash_until = time;
 	if (self->flash_entity != NULL && time >= self->flash_until)
 	{
 		/* a light that is not active any more keeps shining */
@@ -612,6 +720,8 @@ lrg_air_gun_component_fixed_update (LrgComponent *component,
 		}
 		self->rounds--;
 		shoot (self, world, entity, self->next);
+		if (!still_there (self, world, entity))
+			return;
 		self->next += self->interval;
 		if (self->left > 0 && --self->left == 0)
 			self->trigger = FALSE;
@@ -644,6 +754,7 @@ static void
 lrg_air_gun_component_world_exited (LrgComponent *component,
                                     LrgWorld3D   *world)
 {
+	LRG_AIR_GUN_COMPONENT (component)->trigger = FALSE;
 	/* casings stay where they are; they are only no longer counted.  The flash
 	 * may be burning. */
 	if (LRG_AIR_GUN_COMPONENT (component)->flash_entity != NULL)
@@ -684,6 +795,7 @@ lrg_air_gun_component_get_property (GObject    *object,
 	case PROP_SPREAD:      g_value_set_double (value, self->spread); break;
 	case PROP_MAX_CASINGS: g_value_set_uint (value, self->max_casings); break;
 	case PROP_FLASH:       g_value_set_boolean (value, self->flash); break;
+	case PROP_PENETRATES:  g_value_set_boolean (value, self->penetrates); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -725,6 +837,7 @@ lrg_air_gun_component_set_property (GObject      *object,
 	case PROP_SPREAD:      self->spread = g_value_get_double (value); break;
 	case PROP_MAX_CASINGS: self->max_casings = g_value_get_uint (value); break;
 	case PROP_FLASH:       self->flash = g_value_get_boolean (value); break;
+	case PROP_PENETRATES:  self->penetrates = g_value_get_boolean (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -814,6 +927,18 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 */
 	properties[PROP_FLASH] = g_param_spec_boolean ("flash", NULL, "Whether the muzzle flashes", TRUE,
 	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirGunComponent:penetrates:
+	 *
+	 * Whether bullets go through what is thin or soft enough, by
+	 * lrg_impact_get_speed_through() and the thickness of the body along the
+	 * flight.  Panes (`air-pane3d`) let them through in any case.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_PENETRATES] = g_param_spec_boolean ("penetrates", NULL, "Whether bullets go through thin things", FALSE,
+	                                                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**
@@ -897,6 +1022,7 @@ lrg_air_gun_component_set_shot_profile (LrgAirGunComponent *self,
 	g_return_if_fail (LRG_IS_AIR_GUN_COMPONENT (self) && LRG_IS_SHOT_PROFILE (profile));
 	g_set_object (&self->profile, profile);
 	self->stale = FALSE;
+	self->ready = FALSE;
 	lrg_air_gun_component_reload (self);
 }
 

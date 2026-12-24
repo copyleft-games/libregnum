@@ -120,6 +120,9 @@ LrgShotProfile * lrg_shot_profile_new_preset (const gchar *name);
  *   `preset` first, to begin with one
  * @error: (nullable): return location for a #GError
  *
+ * A number out of its range, a word in its place, a preset there is none of
+ * and another `type` are errors; a property there is none of is a warning.
+ *
  * Returns: (transfer full) (nullable): the profile, or %NULL
  *
  * Since: 0.34

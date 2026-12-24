@@ -26,6 +26,7 @@
 #include "lrg-air-synth-private.h"
 #include "../core/lrg-data-loader.h"
 #include "../core/lrg-registry.h"
+#include <yaml-glib.h>
 
 #define MEASURED_AT  (3.0)       /* m */
 #define DECAY        (0.5)       /* of the blast above the air's pressure */
@@ -285,6 +286,66 @@ lrg_shot_profile_new_preset (const gchar *name)
 	return self;
 }
 
+/* What the loader would take without a word: words for numbers are 0 to it, a
+ * wrong preset is another weapon, and a misspelt property is nothing. */
+static gboolean
+check_file (const gchar  *path,
+            GError      **error)
+{
+	g_autoptr(YamlParser) parser = yaml_parser_new ();
+	YamlNode             *root;
+	YamlMapping          *mapping;
+	guint                 k;
+
+	if (!yaml_parser_load_from_file (parser, path, error))
+		return FALSE;
+	root = yaml_parser_get_root (parser);
+	mapping = root != NULL && yaml_node_get_node_type (root) == YAML_NODE_MAPPING ? yaml_node_get_mapping (root) : NULL;
+	if (mapping == NULL)
+	{
+		g_set_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PARSE, "%s: no shot profile in it", path);
+		return FALSE;
+	}
+	for (k = 0; k < yaml_mapping_get_size (mapping); k++)
+	{
+		const gchar      *key = yaml_mapping_get_key (mapping, k);
+		YamlNode         *node = yaml_mapping_get_value (mapping, k);
+		const gchar      *value = node != NULL && yaml_node_get_node_type (node) == YAML_NODE_SCALAR ? yaml_node_get_scalar (node) : NULL;
+		g_autofree gchar *name = g_strdelimit (g_strdup (key != NULL ? key : ""), "_", '-');
+		gchar            *end = NULL;
+		gdouble           x;
+		guint             i;
+
+		if (g_str_equal (name, "type") || g_str_equal (name, "preset"))
+		{
+			gboolean known = g_strcmp0 (value, "shot-profile") == 0;
+
+			if (name[0] == 'p')
+				known = value != NULL && g_strv_contains (preset_names, value);
+			if (known)
+				continue;
+			g_set_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PROPERTY, "%s: %s: \"%s\" is none", path, key,
+			             value != NULL ? value : "");
+			return FALSE;
+		}
+		for (i = 0; i < N_FIELDS && !g_str_equal (fields[i].name, name); i++)
+			;
+		if (i == N_FIELDS)
+		{
+			g_warning ("%s: a shot profile has no \"%s\"", path, key != NULL ? key : "");
+			continue;
+		}
+		x = value != NULL ? g_ascii_strtod (value, &end) : 0.0;
+		if (value == NULL || end == value || *end != '\0' || !(x >= fields[i].min && x <= fields[i].max))
+		{
+			g_set_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PROPERTY, "%s: %s: \"%s\" is no number from %g to %g", path,
+			             key, value != NULL ? value : "", fields[i].min, fields[i].max);
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
 LrgShotProfile *
 lrg_shot_profile_new_from_file (const gchar  *path,
                                 GError      **error)
@@ -293,6 +354,9 @@ lrg_shot_profile_new_from_file (const gchar  *path,
 	g_autoptr(LrgRegistry)   registry = NULL;
 
 	g_return_val_if_fail (path != NULL, NULL);
+
+	if (!check_file (path, error))
+		return NULL;
 
 	registry = lrg_registry_new ();
 	lrg_registry_register (registry, "shot-profile", LRG_TYPE_SHOT_PROFILE);
@@ -505,6 +569,47 @@ lrg_shot_profile_make_muzzle (LrgShotProfile *self,
 	return make_muzzle (self, azimuth, shot, TRUE, out_n_samples);
 }
 
+/* Twenty soldiers have the same rifle, and its directivity takes 5 ms: the
+ * last ones are kept for all. */
+#define KEPT (16)
+
+static struct
+{
+	GMutex  lock;
+	guint   next;
+	Numbers of[KEPT];
+	gfloat  gains[KEPT][LRG_AIR_PULSE_ANGLES * LRG_AIR_N_BANDS];
+} kept;
+
+static gboolean
+find_gains (const Numbers *n,
+            gfloat        *out_gains)
+{
+	gboolean found = FALSE;
+	guint    i;
+
+	g_mutex_lock (&kept.lock);
+	for (i = 0; i < KEPT && !found; i++)
+		if (memcmp (&kept.of[i], n, sizeof *n) == 0)
+		{
+			memcpy (out_gains, kept.gains[i], sizeof kept.gains[i]);
+			found = TRUE;
+		}
+	g_mutex_unlock (&kept.lock);
+	return found;
+}
+
+static void
+keep_gains (const Numbers *n,
+            const gfloat  *gains)
+{
+	g_mutex_lock (&kept.lock);
+	kept.of[kept.next] = *n;
+	memcpy (kept.gains[kept.next], gains, sizeof kept.gains[0]);
+	kept.next = (kept.next + 1u) % KEPT;
+	g_mutex_unlock (&kept.lock);
+}
+
 void
 lrg_shot_profile_get_directivity (LrgShotProfile *self,
                                   gfloat         *out_gains)
@@ -522,6 +627,12 @@ lrg_shot_profile_get_directivity (LrgShotProfile *self,
 	if (memcmp (&self->gains_for, &self->n, sizeof self->n) == 0)
 	{
 		memcpy (out_gains, self->gains, sizeof self->gains);
+		return;
+	}
+	if (find_gains (&self->n, out_gains))
+	{
+		memcpy (self->gains, out_gains, sizeof self->gains);
+		self->gains_for = self->n;
 		return;
 	}
 	for (a = 0; a < LRG_AIR_PULSE_ANGLES; a++)
@@ -549,6 +660,7 @@ lrg_shot_profile_get_directivity (LrgShotProfile *self,
 			out_gains[a * LRG_AIR_N_BANDS + b] = (gfloat) sqrt (e / MAX (front[b], 1e-30));
 		}
 	}
+	keep_gains (&self->n, out_gains);
 	memcpy (self->gains, out_gains, sizeof self->gains);
 	self->gains_for = self->n;
 }
@@ -639,7 +751,7 @@ lrg_shot_profile_make_crack (LrgShotProfile     *self,
                              const LrgShotCrack *crack,
                              guint              *out_n_samples)
 {
-	const guint         n = 128;
+	guint               n;
 	g_autofree gdouble *fine = NULL;
 	gdouble             peak;
 	gdouble             length;
@@ -649,9 +761,11 @@ lrg_shot_profile_make_crack (LrgShotProfile     *self,
 
 	g_return_val_if_fail (LRG_IS_SHOT_PROFILE (self) && crack != NULL && out_n_samples != NULL, NULL);
 
+	/* all of it: that of a large shell takes some milliseconds */
+	n = MAX ((guint) (CLAMP (crack->duration, 0.0, 0.1) * LRG_SYNTH_RATE) + 4u * LRG_AIR_PULSE_LEAD, 128u);
 	fine = g_new0 (gdouble, n * LRG_SYNTH_OVER);
 	peak = crack->peak * crack->distance;
-	length = crack->duration * LRG_SYNTH_FINE;
+	length = CLAMP (crack->duration, 0.0, 0.1) * LRG_SYNTH_FINE;
 	for (i = 0; i < n * LRG_SYNTH_OVER; i++)
 	{
 		gdouble sum = 0.0;
