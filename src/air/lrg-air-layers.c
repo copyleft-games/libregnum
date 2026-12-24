@@ -25,9 +25,13 @@
  *      The one number dp (low) is found by bisection so that the sum of it is
  *      what the gas moved: the net is the gas's, the profile is the layers'.
  *      Heavy gas therefore leaves through the bottom of a doorway while light
- *      air comes back in above it, with no net flow at all,
- *   3. the column is brought back into hydrostatic balance, which moves mass
- *      between layers and carries what they hold with it,
+ *      air comes back in above it, with no net flow at all.  An opening that
+ *      lies flat (a hatch, a stairwell) lets heavy air down and light air up by
+ *      Epstein 1988, whatever the pressure says,
+ *   3. what comes into a room settles where it weighs as much as its
+ *      surroundings, which is where a plume ends up, and the column is brought
+ *      back into hydrostatic balance, which moves mass between layers and
+ *      carries what they hold with it,
  *   4. a layer that is lighter than the one above it changes places with it, at
  *      the speed of a gravity current, 0.5 sqrt (g' h) (Benjamin 1968),
  *   5. neighbouring layers mix: molecular diffusion, which is as slow as it is,

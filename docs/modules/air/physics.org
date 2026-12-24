@@ -77,6 +77,9 @@ runs the tests that have some.  Do not edit between the two marks.
 | Doorway of 1 x 2 m, 20 K apart, each way, in layers | Brown and Solvason 1962 | 0.4651 | 0.4653 | +0.00021 | 0.014 | m³/s |
 | Dense gas out of a doorway of 1 x 2 m, 6 % of carbon dioxide | Brown and Solvason 1962 | 0.3155 | 0.2998 | -0.016 | 0.019 | m³/s |
 | Its speed through the lower half of that doorway | Benjamin 1968 (0.5 sqrt (g' H)) | 0.388 | 0.3044 | -0.084 | 0.097 | m/s |
+| Oxygen at sea level | partial pressure | 21.2 | 21.22 | +0.024 | 0.2 | kPa |
+| Carbon monoxide of 2000 ppm, a dose in | Purser, SFPE Handbook | 13.74 | 13.14 | -0.6 | 1 | min |
+| How much harder one breathes at 5 % of carbon dioxide | Purser, SFPE Handbook | 2.696 | 2.697 | +0.001 | 0.02 | x |
 
 ** Sound
 :PROPERTIES:
