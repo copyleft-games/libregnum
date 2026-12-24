@@ -53,6 +53,7 @@
 #include "../lighting/lrg-shadow-renderer-private.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
+#include "../landscape/lrg-landscape-private.h"
 #include "components/lrg-foliage-component.h"
 #include "components/lrg-particle-component.h"
 #include "components/lrg-camera-component.h"
@@ -404,6 +405,7 @@ struct _LrgWorld3DRenderer
 	LrgPostProcessor        *rt_owner;          /* carries the scene image of planned frames */
 	LrgScreenLight           screen;
 	LrgRayScene             *rays;              /* what reflected rays can hit, or NULL */
+	gfloat                   rays_eye[3];
 	gboolean                 rays_seen;         /* a first frame waited for its trees */
 	guint                    history_id;
 	gboolean                 priming;           /* drawing the picture before a first frame */
@@ -2950,6 +2952,8 @@ box_is_outside (const gfloat           *m,
 	return FALSE;
 }
 
+/* what is smaller in the picture gets no rays of its own */
+#define MIRROR_PIXELS (28.0f)
 /* the roughness from which on glass is a surface to focus on */
 #define GLASS_FROSTED (0.35f)
 /* and that from which on it blurs what is behind it (LRG_GLASS_GLSL) */
@@ -3035,7 +3039,7 @@ replay_item (const LrgRenderItem *item,
 	if (r->skip_batched && item_is_batchable (item))
 		return;
 	/* light goes through glass: it has no shadow and hides nothing */
-	if (!r->glass && self->glass_on && item_is_glass (self, item))
+	if (!r->glass && !r->surface && self->glass_on && item_is_glass (self, item))
 		return;
 	if (r->casters_only)
 	{
@@ -3143,7 +3147,7 @@ replay_item (const LrgRenderItem *item,
 				}
 			}
 			/* the lens looks through clear glass, and at frosted glass */
-			if (r->glass && lrg_material_get_roughness (mat) < GLASS_FROSTED)
+			if (r->glass && !r->surface && lrg_material_get_roughness (mat) < GLASS_FROSTED)
 				rlDisableDepthMask ();
 			bound = TRUE;
 		}
@@ -4585,6 +4589,57 @@ ray_mesh (LrgWorld3DRenderer  *self,
 	_lrg_ray_scene_add (self->rays, &t);
 }
 
+/* A model whose buffers the graphics card poses, or what stands in for it:
+ * posed here for the rays. */
+static gboolean
+ray_posed_model (LrgWorld3DRenderer  *self,
+                 const LrgRenderItem *item)
+{
+	LrgSkinnedModelComponent *component = LRG_SKINNED_MODEL_COMPONENT (item->component);
+	GPtrArray                *materials = NULL;
+	GrlModel                 *grl = _lrg_skinned_model_component_get_stand_in (component, &materials);
+	const gboolean            stand_in = grl != NULL;
+	const Model              *model;
+	Matrix                    world;
+	gint                      i;
+
+	if (grl == NULL)
+		grl = item_model (self, item);
+	model = grl != NULL ? (const Model *) grl_model_get_handle (grl) : NULL;
+	if (model == NULL)
+		return FALSE;
+	world = mat_mul (model->transform, to_matrix (item->world_matrix));
+	for (i = 0; i < model->meshCount; i++)
+	{
+		Mesh               mesh = model->meshes[i];
+		LrgRenderItem      like = *item;
+		g_autofree gfloat *positions = NULL;
+		g_autofree gfloat *normals = NULL;
+
+		if (!stand_in && item->mesh_index >= 0 && item->mesh_index != i)
+			continue;
+		positions = g_new (gfloat, (gsize) MAX (mesh.vertexCount, 1) * 3);
+		normals = g_new (gfloat, (gsize) MAX (mesh.vertexCount, 1) * 3);
+		if (!_lrg_skinned_model_component_pose_on_cpu (component, &mesh, positions, normals))
+			return FALSE;
+		mesh.animVertices = positions;
+		mesh.animNormals = mesh.normals != NULL ? normals : NULL;
+		if (stand_in)
+		{
+			LrgMaterial *mat = materials != NULL && (guint) i < materials->len ? (LrgMaterial *) g_ptr_array_index (materials, i) : NULL;
+			gfloat       base[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+			if (mat != NULL)
+				lrg_material_get_base_color (mat, base);
+			memcpy (like.color, base, sizeof base);
+			like.material = (GObject *) mat;
+			like.flags = LRG_RENDER_ITEM_FLAG_NONE;
+		}
+		ray_mesh (self, &like, &mesh, world, model->materials[model->meshMaterial[i]].maps, (guint) i);
+	}
+	return TRUE;
+}
+
 /* A character the graphics card poses: posed here once more. */
 static void
 ray_skinned (LrgWorld3DRenderer  *self,
@@ -4672,6 +4727,14 @@ ray_item (LrgWorld3DRenderer  *self,
 	const gfloat box[6] = { item->bounds.min.x, item->bounds.min.y, item->bounds.min.z,
 	                        item->bounds.max.x, item->bounds.max.y, item->bounds.max.z };
 
+	if (item->kind == LRG_RENDER_ITEM_CUSTOM && item->component != NULL && LRG_IS_LANDSCAPE_COMPONENT (item->component))
+	{
+		/* one of its items stands for all */
+		if (_lrg_landscape_component_is_ground (item))
+			_lrg_landscape_component_add_to_rays (LRG_LANDSCAPE_COMPONENT (item->component), self->rays, self->rays_eye,
+			                                      (gfloat) QUALITY (RAY_DISTANCE));
+		return;
+	}
 	/* the rest of the scene wants room too */
 	if (item->kind == LRG_RENDER_ITEM_CUSTOM &&
 	    _lrg_foliage_foreach_plant (item, self, (gfloat) QUALITY (RAY_DISTANCE), LRG_RAY_SCENE_MAX_THINGS / 2, ray_plant, self))
@@ -4715,6 +4778,17 @@ ray_item (LrgWorld3DRenderer  *self,
 
 		if (model == NULL)
 			break;
+		if (item->component != NULL && LRG_IS_SKINNED_MODEL_COMPONENT (item->component))
+		{
+			GPtrArray *materials;
+
+			/* a stand-in is there once, with the first part */
+			if (item->mesh_index > 0 &&
+			    _lrg_skinned_model_component_get_stand_in (LRG_SKINNED_MODEL_COMPONENT (item->component), &materials) != NULL)
+				break;
+			if (ray_posed_model (self, item))
+				break;
+		}
 		m = mat_mul (model->transform, to_matrix (item->world_matrix));
 		for (i = 0; i < model->meshCount; i++)
 			if (item->mesh_index < 0 || item->mesh_index == i)
@@ -4740,6 +4814,7 @@ update_ray_scene (LrgWorld3DRenderer   *self,
 {
 	guint i, n = lrg_render_list_get_total_items (list);
 
+	memcpy (self->rays_eye, v->position, sizeof self->rays_eye);
 	_lrg_ray_scene_begin (self->rays, v->position, (gfloat) QUALITY (RAY_DISTANCE), (guint) QUALITY (RAY_TRIANGLES), hurry);
 	for (i = 0; i < n; i++)
 	{
@@ -4751,6 +4826,21 @@ update_ray_scene (LrgWorld3DRenderer   *self,
 	_lrg_ray_scene_end (self->rays);
 }
 
+/* Whether @item is at least @pixels large in the picture. */
+static gboolean
+item_is_large (LrgWorld3DRenderer  *self,
+               const LrgRenderItem *item,
+               gfloat               pixels)
+{
+	const gfloat dx = item->bounds.max.x - item->bounds.min.x;
+	const gfloat dy = item->bounds.max.y - item->bounds.min.y;
+	const gfloat dz = item->bounds.max.z - item->bounds.min.z;
+	const gfloat across = sqrtf (dx * dx + dy * dy + dz * dz);
+
+	return item->view_depth - 0.5f * across <= 0.1f ||
+	       across * self->cur_proj[5] * 0.5f * (gfloat) self->rt.height >= pixels * item->view_depth;
+}
+
 /* The things smooth enough to reflect, into the surface of the rays. */
 static void
 surface_item (const LrgRenderItem *item,
@@ -4760,7 +4850,16 @@ surface_item (const LrgRenderItem *item,
 	Replay      *r = (Replay *) user_data;
 	const gfloat rough = (gfloat) _lrg_render_quality_get (r->self->active_quality, LRG_QUALITY_REFLECTION_ROUGHNESS);
 
+	/* wet roads and brooks: a landscape knows what of it reflects */
+	if (item->kind == LRG_RENDER_ITEM_CUSTOM && _lrg_landscape_component_is_ground (item))
+	{
+		replay_item (item, category, user_data);
+		return;
+	}
 	if (item->kind != LRG_RENDER_ITEM_PRIMITIVE && item->kind != LRG_RENDER_ITEM_MESH && item->kind != LRG_RENDER_ITEM_MODEL)
+		return;
+	/* nobody sees what a wheel far away mirrors: the probes will do */
+	if (!item_is_large (r->self, item, MIRROR_PIXELS))
 		return;
 	if (item->material != NULL && LRG_IS_MATERIAL (item->material))
 	{
@@ -4768,6 +4867,7 @@ surface_item (const LrgRenderItem *item,
 
 		if (lrg_material_get_shading_model (mat) != LRG_SHADING_MODEL_LIT ||
 		    (lrg_material_get_clearcoat (mat) <= 0.0f && lrg_material_get_roughness (mat) >= rough &&
+		     (lrg_material_get_puddles (mat) <= 0.0f || r->self->wet == NULL) &&
 		     (lrg_material_get_map_flags (mat) & (LRG_MATERIAL_MAP_FLAG_ORM | LRG_MATERIAL_MAP_FLAG_METALLIC_GLOSS)) == 0))
 			return;
 	}

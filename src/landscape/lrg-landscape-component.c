@@ -32,6 +32,7 @@
 #include "../graphics/lrg-light-set.h"
 #include "../graphics/lrg-light-set-private.h"
 #include "../graphics/lrg-material.h"
+#include "../graphics/lrg-ray-glsl-private.h"
 #include "../graphics/lrg-shader-asset.h"
 #include "../weather/lrg-cloud-layer.h"
 #include "../weather/lrg-ground-overlay.h"
@@ -225,6 +226,7 @@ typedef enum
 	KIND_PLANT,
 	KIND_IMPOSTOR,
 	KIND_AWAY,        /* the ground where no lamp and no decal reaches it */
+	KIND_MIRROR,      /* what of the ground reflects, for ray traced reflections */
 	N_KINDS
 } Kind;
 
@@ -264,7 +266,7 @@ lean_library (Kind     kind,
 	GString *text = g_string_new (lrg_light_set_get_glsl_library ());
 
 	g_string_replace (text, "uniform int lrgLayers;", "const int lrgLayers = 0;", 1);
-	if (kind == KIND_GROUND || kind == KIND_AWAY)
+	if (kind == KIND_GROUND || kind == KIND_AWAY || kind == KIND_MIRROR)
 		g_string_replace (text, "uniform vec4 lrgTranslucency;", "const vec4 lrgTranslucency = vec4(0.0);", 1);
 	if (!air)
 		g_string_replace (text, "uniform vec4 airParams;", "const vec4 airParams = vec4(0.0);", 1);
@@ -415,6 +417,7 @@ struct _LrgLandscapeComponent
 	/* on the graphics card */
 	gboolean       gpu_tried;
 	gboolean       gpu;
+	LandRays      *rays;             /* for ray traced reflections */
 	Programs       programs[N_KINDS];
 	gboolean       air;              /* whether they know volumetric air */
 	guint          heights, fine, map, splat, tint, road, colors, details;
@@ -976,6 +979,20 @@ make_kind (Programs *out,
 		                      "    if (land_gone(alpha, lod, fragColor.a, land_leaf(fragTexCoord * 256.0 + floor(fragColor.z) * 7.0, lod))) discard;\n"));
 	case KIND_AWAY:
 		return make_programs (out, kind, air, "landscape-away", LAND_GROUND_PLACE_GLSL, land_ground_fragment, NULL, NULL);
+	case KIND_MIRROR:
+	{
+		GString  *text = g_string_new (LRG_RAY_MIRROR_GLSL);
+		gboolean  made;
+
+		/* the same ground up to where it would be lit; most of it is dry */
+		g_string_append (text, land_ground_fragment);
+		if (g_string_replace (text, LAND_GROUND_LIT, "    finalColor = lrg_ray_mirror(p, ng, w, s);\n", 1) != 1 ||
+		    g_string_replace (text, LAND_GROUND_DRY, "    if (verge >= 0.9 && splat.b < 0.35 && bank >= 0.4) discard;\n", 1) != 1)
+			g_assert_not_reached ();
+		made = make_programs (out, kind, air, "landscape-mirror", LAND_GROUND_PLACE_GLSL, text->str, NULL, NULL);
+		g_string_free (text, TRUE);
+		return made;
+	}
 	default:
 		return FALSE;
 	}
@@ -1006,8 +1023,8 @@ _lrg_landscape_warm_programs (guint step)
 static gboolean
 ensure_gpu (LrgLandscapeComponent *self)
 {
-	const LandData *land = get_land (self);
-	LandGrounds    *grounds;
+	LandData    *land = get_land (self);
+	LandGrounds *grounds;
 	gdouble         mean[3] = { 0.0, 0.0, 0.0 };
 	gsize           i, n;
 	guint           c;
@@ -1040,6 +1057,7 @@ ensure_gpu (LrgLandscapeComponent *self)
 			mean[c] += pow (grounds->color[i * 4 + c] / 255.0, 2.2);
 	for (c = 0; c < 3; c++)
 		self->grass_color[c] = (gfloat) pow (mean[c] / (gdouble) ((n + 6) / 7), 1.0 / 2.2);
+	self->rays = _lrg_land_rays_new (land, grounds);
 	_lrg_land_grounds_free (grounds);
 
 	upload_node (self);
@@ -1100,6 +1118,7 @@ release_gpu (LrgLandscapeComponent *self)
 			if (self->programs[i].depth_shader.id != 0)
 				UnloadShader (self->programs[i].depth_shader);
 	}
+	g_clear_pointer (&self->rays, _lrg_land_rays_free);
 	for (i = 0; i < N_KINDS; i++)
 		g_clear_object (&self->programs[i].lit_asset);
 	for (i = 0; self->buckets != NULL && i < N_BUCKETS (self); i++)
@@ -1397,6 +1416,57 @@ choose_plants (Choice *c)
 	}
 }
 
+/* rays meet plants up to here, times how large they are, and so many */
+#define RAY_TREES  (110.0f)
+#define RAY_BUSHES (60.0f)
+#define RAY_PLANTS (640)
+
+void
+_lrg_landscape_component_add_to_rays (LrgLandscapeComponent *self,
+                                      LrgRayScene           *rays,
+                                      const gfloat          *eye,
+                                      gfloat                 distance)
+{
+	const LandData *land = self->land;
+	const gfloat    at[2] = { eye[0] - self->origin[0], eye[2] - self->origin[2] };
+	guint           s, k, i, n = 0;
+
+	if (!self->gpu)
+		return;
+	_lrg_land_rays_add_ground (self->rays, rays, self->origin, eye, distance);
+	for (s = 0; s < land->squares * land->squares; s++)
+	{
+		const gfloat x = (gfloat) (s % land->squares) * LAND_SQUARE - land->half;
+		const gfloat z = (gfloat) (s / land->squares) * LAND_SQUARE - land->half;
+
+		if (hypotf (MAX (MAX (x - at[0], at[0] - x - LAND_SQUARE), 0.0f), MAX (MAX (z - at[1], at[1] - z - LAND_SQUARE), 0.0f)) >
+		    MIN (RAY_TREES, distance))
+			continue;
+		for (k = 0; k < land->n_plants; k++)
+		{
+			const guint32 *first = land->plants[k].first;
+			const Tree    *tree;
+			gfloat         most;
+
+			if (self->plants[k].tree == G_MAXUINT)
+				continue;
+			tree = &self->trees[self->plants[k].tree];
+			most = MIN (tree->size > 6.0f ? RAY_TREES : RAY_BUSHES, distance);
+			for (i = first[s]; i < first[s + 1] && n < RAY_PLANTS; i++)
+			{
+				const LandInstance *one = &self->plants[k].instances[i];
+				const guint         variant = (guint) one->code - tree->layer;
+
+				if (hypotf (one->x - at[0], one->z - at[1]) > most || variant >= tree->n_variants)
+					continue;
+				_lrg_land_rays_add_plant (self->rays, rays, tree->model->mesh[variant][LRG_TREE_N_DETAILS - 1], tree->color,
+				                          one, self->origin);
+				n++;
+			}
+		}
+	}
+}
+
 /* One buffer for everything: the nodes, then the instances of each bucket. */
 static void
 gather (LrgLandscapeComponent *self)
@@ -1525,7 +1595,7 @@ begin (LrgLandscapeComponent *self,
 		 * samples do, and there are many layers of them */
 		if (p->loc[U_SOFT] >= 0)
 		{
-			static const gfloat most[N_KINDS] = { 14.0f, 6.0f, 6.0f, 4.0f, 14.0f };
+			static const gfloat most[N_KINDS] = { 14.0f, 6.0f, 6.0f, 4.0f, 14.0f, 4.0f };
 			gfloat              soft[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 
 			gl.get_uniform (p->id, p->loc[U_SOFT], soft);
@@ -1592,7 +1662,7 @@ draw_nodes (LrgLandscapeComponent *self,
             Kind                   kind,
             const guint8          *touched)
 {
-	const guint8   wanted = kind == KIND_GROUND;
+	const guint8   wanted = kind != KIND_AWAY;
 	const Program *p;
 	gfloat         face[4];
 	guint          first, last;
@@ -1623,6 +1693,41 @@ draw_nodes (LrgLandscapeComponent *self,
 	end ();
 }
 
+/* puddles further away than this mirror the sky alone */
+#define MIRROR_REACH (160.0f)
+
+/* Whether puddles or a brook may be in a square: there is a road, gravel or
+ * water in it.  As LAND_GROUND_DRY has it, with room for what lies between two
+ * samples. */
+static gboolean
+may_be_wet (const LrgLandscapeComponent *self,
+            const Node                  *node)
+{
+	const LandData *land = self->land;
+	const gint      n = (gint) land->n;
+	const gfloat    dx = MAX (MAX (node->corner[0] - self->eye[0] + self->origin[0], self->eye[0] - self->origin[0] - node->corner[0] - node->size), 0.0f);
+	const gfloat    dz = MAX (MAX (node->corner[1] - self->eye[2] + self->origin[2], self->eye[2] - self->origin[2] - node->corner[1] - node->size), 0.0f);
+	const gint      x0 = (gint) floorf ((node->corner[0] + land->half) / land->cell);
+	const gint      z0 = (gint) floorf ((node->corner[1] + land->half) / land->cell);
+	const gint      cells = (gint) ceilf (node->size / land->cell) + 1;
+	const gfloat    road = 0.5f * land->road_width + 0.9f + land->cell;
+	const gfloat    brook = (0.5f * land->stream_width + 0.4f + land->cell) / 32.0f * 255.0f;
+	gint            ix, iz;
+
+	if (hypotf (dx, dz) > MIRROR_REACH)
+		return FALSE;
+	for (iz = z0; iz <= z0 + cells; iz++)
+		for (ix = x0; ix <= x0 + cells; ix++)
+		{
+			const gsize at = (gsize) CLAMP (iz, 0, n - 1) * land->n + (gsize) CLAMP (ix, 0, n - 1);
+
+			if ((land->road_width > 0.0f && fabsf (land->road[at * 2]) < road) || land->splat[at * 4 + 2] > 60 ||
+			    (land->stream_width > 0.0f && fabsf ((gfloat) land->map[at * 4 + 2] - 127.5f) < brook))
+				return TRUE;
+		}
+	return FALSE;
+}
+
 static void
 draw_ground (const LrgRenderItem *item,
              LrgRenderCategory    category,
@@ -1639,6 +1744,14 @@ draw_ground (const LrgRenderItem *item,
 	if (pass == LRG_WORLD3D_RENDER_PASS_SHADOW || pass == LRG_WORLD3D_RENDER_PASS_PREPASS)
 	{
 		draw_nodes (self, LRG_WORLD3D_RENDERER (pass_data), KIND_GROUND, NULL);
+		return;
+	}
+	if (pass == LRG_WORLD3D_RENDER_PASS_RAYS)
+	{
+		g_array_set_size (self->touched, self->nodes->len);
+		for (i = 0; i < self->nodes->len; i++)
+			g_array_index (self->touched, guint8, i) = may_be_wet (self, &g_array_index (self->nodes, Node, i));
+		draw_nodes (self, LRG_WORLD3D_RENDERER (pass_data), KIND_MIRROR, &g_array_index (self->touched, guint8, 0));
 		return;
 	}
 	update_clouds (self, LRG_WORLD3D_RENDERER (pass_data));
@@ -1659,6 +1772,12 @@ draw_ground (const LrgRenderItem *item,
 		draw_nodes (self, LRG_WORLD3D_RENDERER (pass_data), KIND_GROUND, &g_array_index (self->touched, guint8, 0));
 	if (n < self->nodes->len)
 		draw_nodes (self, LRG_WORLD3D_RENDERER (pass_data), KIND_AWAY, &g_array_index (self->touched, guint8, 0));
+}
+
+gboolean
+_lrg_landscape_component_is_ground (const LrgRenderItem *item)
+{
+	return item->draw_func == draw_ground;
 }
 
 static void

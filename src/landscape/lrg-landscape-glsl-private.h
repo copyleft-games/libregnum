@@ -82,6 +82,10 @@
     "    return normalize(n);\n" \
     "}\n"
 
+/* lines of the ground's shader that a variant of it replaces */
+#define LAND_GROUND_LIT "    finalColor = lrg_light_surface(p, ng, w, s);\n"
+#define LAND_GROUND_DRY "    /* dry */\n"
+
 static const gchar land_ground_fragment[] =
     "uniform sampler2D landHeights;\n"
     "uniform sampler2D landFine;\n"
@@ -171,6 +175,7 @@ static const gchar land_ground_fragment[] =
     "        k[3] = max(k[3], 1.0 - smoothstep(landLines.y * 0.7, landLines.y * 1.3 + 0.1, verge + 0.5 * rough));\n"
     "        k[2] = max(k[2], 0.55 * (1.0 - smoothstep(landLines.y, landLines.y + 1.1, verge + rough)));\n"
     "    }\n"
+    LAND_GROUND_DRY
     "    k[0] = max(1.0 - k[1] - k[2] - k[3] - k[4], 0.0);\n"
     /* the two strongest, and where one covers the other */
     "    int first = 0, second = 1;\n"
@@ -203,6 +208,13 @@ static const gchar land_ground_fragment[] =
     "    float shine = d.z;\n"
     "    float occ = mix(1.0, d.w, 0.8);\n"
     "    float wet = 0.0, water = 0.0, soft = grown;\n"
+    /* how much water there is: the weather's, or that of the document */
+    "    float full = landWet;\n"
+    "    vec2 open = vec2(1.0);\n"
+    "    if (lrgWetOn != 0) {\n"
+    "        full = lrgWetState.y;\n"
+    "        open = lrg_wet_open(p + vec3(0.0, 0.03, 0.0));\n"
+    "    }\n"
 
     /* the road */
     "    if (verge < 0.9) {\n"
@@ -276,20 +288,30 @@ static const gchar land_ground_fragment[] =
     /* what is lower fills first: holes, tyre tracks, the edges */
     "        float low = noise(w * 0.15 + 7.0) * 0.55 + noise(w * 0.52 + 21.0) * 0.33 + n1 * 0.06 + t.a * 0.05;\n"
     "        low += 0.10 * smoothstep(landLines.x * 0.62, landLines.x, side) + 0.05 * tyre + 0.55 * hole;\n"
-    "        water = smoothstep(0.0, 0.03, low - (1.0 - 0.72 * landWet));\n"
-    "        wet = smoothstep(-0.20, 0.0, low - (1.0 - 0.72 * landWet));\n"
+    "        water = smoothstep(0.0, 0.03, low - (1.0 - 0.72 * full));\n"
+    "        wet = smoothstep(-0.20, 0.0, low - (1.0 - 0.72 * full));\n"
     "        water *= smoothstep(0.45, 0.2, verge + 0.9 * rough);\n"
     "    } else if (k[3] > 0.4) {\n"
     "        float low = noise(w * 0.21 + 7.0) * 0.55 + noise(w * 0.61 + 21.0) * 0.35 + 0.12 * (1.0 - c.a);\n"
     "        float on = smoothstep(0.4, 0.8, k[3]);\n"
-    "        water = smoothstep(0.0, 0.04, low - (1.0 - 0.62 * landWet)) * on;\n"
-    "        wet = smoothstep(-0.22, 0.0, low - (1.0 - 0.62 * landWet)) * on;\n"
+    "        water = smoothstep(0.0, 0.04, low - (1.0 - 0.62 * full)) * on;\n"
+    "        wet = smoothstep(-0.22, 0.0, low - (1.0 - 0.62 * full)) * on;\n"
     "    }\n"
-    "    if (landWet <= 0.0) { wet = 0.0; water = 0.0; }\n"
+    "    if (full <= 0.0) { wet = 0.0; water = 0.0; }\n"
+    /* rain: all of it is damp, but what stands under a roof */
+    "    if (lrgWetOn != 0) {\n"
+    "        water *= smoothstep(0.0, 0.5, open.y);\n"
+    "        wet = max(wet, lrgWetState.x * mix(0.62, 0.35, soft)) * open.y;\n"
+    "    }\n"
     "    color *= 1.0 - 0.42 * wet;\n"
     "    shine = mix(shine, 0.42, wet * 0.8);\n"
     "    shine = mix(shine, 0.045, water);\n"
     "    bump *= 1.0 - water;\n"
+    "    if (water > 0.0 && (lrgWetOn & 2) != 0) {\n"
+    "        vec3 r = lrg_wet_ripples(p, open.x);\n"
+    "        bump += r.xz * (water / 0.8);\n"
+    "        ng = normalize(mix(ng, vec3(0.0, 1.0, 0.0), water));\n"
+    "    }\n"
 
     /* the brook */
     "    if (bank < 0.4) {\n"
@@ -318,7 +340,7 @@ static const gchar land_ground_fragment[] =
     "    s.roughness = clamp(shine, 0.04, 1.0);\n"
     "    s.occlusion = occ;\n"
     "    s.emission = vec3(0.0);\n"
-    "    finalColor = lrg_light_surface(p, ng, w, s);\n"
+    LAND_GROUND_LIT
     "}\n";
 
 /* ==========================================================================

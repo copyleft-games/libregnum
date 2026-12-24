@@ -71,6 +71,7 @@ typedef struct
 	guint64        shape_key;    /* the same for the same mesh, however often it stands around */
 	guint64        revision;     /* another number after its vertices changed */
 	guint64        thing_key;    /* the same for the same thing every frame */
+	gboolean       one_sided;    /* rays pass its triangles from behind */
 	gboolean       deforms;      /* the vertices move from frame to frame, their number stays */
 	LrgRayShape    shape;
 	gfloat         world[16];
@@ -110,8 +111,9 @@ void _lrg_ray_scene_begin (LrgRayScene  *self,
                            gfloat        distance,
                            guint         triangles,
                            gboolean      hurry);
+/* Returns: whether rays can hit it this frame. */
 G_GNUC_INTERNAL
-void _lrg_ray_scene_add (LrgRayScene       *self,
+gboolean _lrg_ray_scene_add (LrgRayScene       *self,
                          const LrgRayThing *thing);
 /* Whether @bounds (smallest, then largest corner) is near enough to count. */
 G_GNUC_INTERNAL

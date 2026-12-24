@@ -10,7 +10,9 @@
 #pragma once
 
 #include "../groom/lrg-groom-private.h"
+#include "../graphics/lrg-ray-scene-private.h"
 #include "../core/lrg-asset-cache.h"
+#include "../world3d/lrg-world3d.h"
 #include "lrg-landscape.h"
 #include "lrg-landscape-component.h"
 #include "lrg-tree.h"
@@ -252,6 +254,41 @@ LrgMeshData * _lrg_landscape_trace_grass (const LandData    *land,
                                           const LandGrounds *grounds,
                                           gfloat             height,
                                           const gfloat      *middle);
+
+/* ==========================================================================
+ * For ray traced reflections (lrg-landscape-rays.c)
+ * ========================================================================== */
+
+typedef struct _LandRays LandRays;
+
+LandRays * _lrg_land_rays_new  (LandData          *land,
+                                const LandGrounds *grounds);
+void       _lrg_land_rays_free (LandRays *self);
+
+/* The ground within @distance of @eye; the land stands at @origin. */
+void _lrg_land_rays_add_ground (LandRays     *self,
+                                LrgRayScene  *rays,
+                                const gfloat *origin,
+                                const gfloat *eye,
+                                gfloat        distance);
+
+/* One plant with the shape @mesh and the GL texture of its colours. */
+void _lrg_land_rays_add_plant (LandRays           *self,
+                               LrgRayScene        *rays,
+                               LrgMeshData        *mesh,
+                               guint               texture,
+                               const LandInstance *one,
+                               const gfloat       *origin);
+
+/* All that rays may meet of what @self draws. */
+void _lrg_landscape_component_add_to_rays (LrgLandscapeComponent *self,
+                                           LrgRayScene           *rays,
+                                           const gfloat          *eye,
+                                           gfloat                 distance);
+
+/* Whether @item is the one that draws the ground of a component: the one that
+ * the rays' surface pass draws, too. */
+gboolean _lrg_landscape_component_is_ground (const LrgRenderItem *item);
 
 /* What a component draws; NULL without one.  Both belong to it. */
 LandData * _lrg_landscape_component_get_land (LrgLandscapeComponent  *self,

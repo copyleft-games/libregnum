@@ -23,6 +23,7 @@
 #pragma once
 
 #include "../graphics/lrg-glsl-private.h"
+#include "../graphics/lrg-ray-glsl-private.h"
 
 /* after LRG_GLSL_HEADER, the varyings and the lit library; the vertex shader
  * is the light set's */
@@ -35,28 +36,13 @@ static const gchar rays_surface_head[] =
 	"out vec4 finalColor;\n";
 
 static const gchar rays_surface_main[] =
+	LRG_RAY_MIRROR_GLSL
 	"void main() {\n"
 	"    float nlen = length(fragNormal);\n"
 	"    vec3 ng = nlen > 0.0 ? fragNormal / nlen : vec3(0.0, 1.0, 0.0);\n"
 	"    LrgSurface s = lrg_surface(fragPosition, ng, fragTexCoord, fragColor);\n"
 	"    if (s.albedo.a < alphaCutoff) discard;\n"
-	"    vec3 v = normalize(mapCamera - fragPosition);\n"
-	"    lrg_decals_apply(fragPosition, ng, s.albedo, s.normal, s.roughness, s.metallic);\n"
-	"    if (lrgShading != 0) {\n"
-	/* the frames average what a bent mirror shows within a pixel: only
-	 * a little of the softening that highlights need */
-	"        s.roughness = min(lrg_layers_roughness(s.normal, s.roughness), s.roughness + 0.08);\n"
-	"        lrg_layers_tangent(fragPosition, fragTexCoord, s.normal);\n"
-	"    }\n"
-	"    int layers = lrg_layers();\n"
-	"    vec3 n = s.normal;\n"
-	"    float rough = s.roughness;\n"
-	"    if ((layers & 1) != 0) { n = ng; rough = lrgCoat.y; }\n"
-	"    else if (layers != 0) n = lrg_layers_bent(n, v, rough);\n"
-	"    if ((mapFlags & 32) != 0) rough = 1.0;\n"
-	"    n /= abs(n.x) + abs(n.y) + abs(n.z);\n"
-	"    if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);\n"
-	"    finalColor = vec4(n.xy, rough, 1.0 / gl_FragCoord.w);\n"
+	"    finalColor = lrg_ray_mirror(fragPosition, ng, fragTexCoord, s);\n"
 	"}\n";
 
 static const gchar rays_trace_head[] =
@@ -68,7 +54,9 @@ static const gchar rays_trace_head[] =
 /* shared by trace and resolve */
 #define RAYS_SURFACE \
 	"uniform highp sampler2D surfaceMap;\n" \
-	"uniform ivec4 grid;\n"        /* pixels per ray each way, which of them, - */ \
+	/* pixels per ray each way, which of them, and of which surfaces: 0 all,
+	 * 1 those with a sharp picture, 2 the others */ \
+	"uniform ivec4 grid;\n" \
 	"uniform vec4 size;\n"         /* of the surface and 1 over it */ \
 	"uniform vec3 wayX;\n"         /* from the eye through a pixel, one unit deep */ \
 	"uniform vec3 wayY;\n" \
@@ -78,6 +66,7 @@ static const gchar rays_trace_head[] =
 	"    if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);\n" \
 	"    return normalize(n);\n" \
 	"}\n" \
+	"const float RAYS_SHARP = 0.15;\n" \
 	"vec3 rays_way(vec2 at) { return wayX * (at.x * 2.0 - 1.0) + wayY * (at.y * 2.0 - 1.0) + wayZ; }\n"
 
 static const gchar rays_trace_main[] =
@@ -217,6 +206,7 @@ static const gchar rays_trace_main[] =
 	"    if (px.x >= int(size.x) || px.y >= int(size.y)) return;\n"
 	"    vec4 s = texelFetch(surfaceMap, px, 0);\n"
 	"    if (s.w <= 0.0 || s.z >= limits.y) return;\n"
+	"    if (grid.w != 0 && (s.z >= RAYS_SHARP) != (grid.w == 2)) return;\n"
 	"    float rough = s.z;\n"
 	"    float z = s.w;\n"
 	"    vec2 here = (vec2(px) + 0.5) * size.zw;\n"
@@ -328,6 +318,9 @@ static const gchar rays_resolve_fs[] =
 	RAYS_SURFACE
 	"uniform sampler2D colorMap;\n"
 	"uniform sampler2D wayMap;\n"
+	"uniform sampler2D colorMap2;\n"      /* where rough surfaces have fewer rays: theirs */
+	"uniform sampler2D wayMap2;\n"
+	"uniform ivec4 grid2;\n"
 	"uniform sampler2D beforeMap;\n"
 	"uniform sampler2D velocityMap;\n"
 	"uniform vec4 blend;\n"        /* roughness it ends at, 1 without history, -, - */
@@ -343,13 +336,15 @@ static const gchar rays_resolve_fs[] =
 	"        finalColor = vec4(max(texelFetch(colorMap, px, 0).rgb, vec3(0.0)), s.w);\n"
 	"        return;\n"
 	"    }\n"
+	"    bool few = grid.w != 0 && s.z >= RAYS_SHARP;\n"
+	"    ivec4 g = few ? grid2 : grid;\n"
 	"    vec3 n = rays_normal(s.xy);\n"
 	"    vec3 p = rays_way(uv) * s.w;\n"
-	"    vec2 pos = (vec2(px) - vec2(grid.yz)) / float(grid.x);\n"
+	"    vec2 pos = (vec2(px) - vec2(g.yz)) / float(g.x);\n"
 	"    ivec2 mid = ivec2(floor(pos + 0.5));\n"
-	"    ivec2 most = textureSize(colorMap, 0) - 1;\n"
+	"    ivec2 most = (few ? textureSize(colorMap2, 0) : textureSize(colorMap, 0)) - 1;\n"
 	"    int apart = s.z < 0.12 ? 1 : 2;\n"
-	"    float narrow = 0.5 / pow((grid.x > 1 ? 0.35 : 0.15) + 5.0 * s.z, 2.0);\n"
+	"    float narrow = 0.5 / pow((g.x > 1 ? 0.35 : 0.15) + 5.0 * s.z, 2.0);\n"
 	"    float strict = mix(400.0, 24.0, smoothstep(0.0, 0.3, s.z));\n"
 	"    vec3 sum = vec3(0.0);\n"
 	"    vec3 m1 = vec3(0.0);\n"
@@ -362,15 +357,15 @@ static const gchar rays_resolve_fs[] =
 	"        for (int x = -1; x <= 1; x++) {\n"
 	"            ivec2 t = mid + ivec2(x, y) * apart;\n"
 	"            if (t.x < 0 || t.y < 0 || t.x > most.x || t.y > most.y) continue;\n"
-	"            vec4 way = texelFetch(wayMap, t, 0);\n"
+	"            vec4 way = few ? texelFetch(wayMap2, t, 0) : texelFetch(wayMap, t, 0);\n"
 	"            if (way.w < 0.5) continue;\n"
-	"            vec4 q = texelFetch(surfaceMap, t * grid.x + grid.yz, 0);\n"
-	"            vec3 off = rays_way((vec2(t * grid.x + grid.yz) + 0.5) * size.zw) * q.w - p;\n"
+	"            vec4 q = texelFetch(surfaceMap, t * g.x + g.yz, 0);\n"
+	"            vec3 off = rays_way((vec2(t * g.x + g.yz) + 0.5) * size.zw) * q.w - p;\n"
 	"            float same = exp(-abs(dot(off, n)) / (0.004 * s.w + 1e-4));\n"
 	"            same *= pow(max(dot(n, rays_normal(q.xy)), 0.0), strict);\n"
 	"            same *= clamp(1.0 - abs(q.z - s.z) * 8.0, 0.0, 1.0);\n"
 	"            if (same < 0.01) continue;\n"
-	"            vec3 c = squeeze(max(texelFetch(colorMap, t, 0).rgb, vec3(0.0)));\n"
+	"            vec3 c = squeeze(max((few ? texelFetch(colorMap2, t, 0) : texelFetch(colorMap, t, 0)).rgb, vec3(0.0)));\n"
 	"            vec2 d = vec2(t) - pos;\n"
 	"            float w = same * exp(-dot(d, d) * narrow) + 1e-5 * same;\n"
 	"            sum += c * w;\n"
@@ -396,9 +391,9 @@ static const gchar rays_resolve_fs[] =
 	"            m1 /= count;\n"
 	"            vec3 dev = sqrt(max(m2 / count - m1 * m1, vec3(0.0))) * 1.5 + 0.01;\n"
 	"            vec3 old = clamp(squeeze(max(h.rgb, vec3(0.0))), m1 - dev, m1 + dev);\n"
-	"            k = mix(grid.x > 1 ? 0.35 : 1.0, 0.06, smoothstep(0.03, 0.25, s.z));\n"
+	"            k = mix(g.x > 1 ? 0.35 : 1.0, 0.06, smoothstep(0.03, 0.25, s.z));\n"
 	/* no ray of this frame near the pixel: it says little */
-	"            if (grid.x > 1) k *= mix(clamp(best * best * 1.2, 0.05, 1.0), clamp(best * 1.5, 0.15, 1.0),\n"
+	"            if (g.x > 1) k *= mix(clamp(best * best * 1.2, 0.05, 1.0), clamp(best * 1.5, 0.15, 1.0),\n"
 	"                                     smoothstep(0.03, 0.25, s.z));\n"
 	"            now = mix(old, now, k);\n"
 	"        }\n"
@@ -410,9 +405,12 @@ static const gchar rays_show_fs[] =
 	RT_FS
 	"uniform sampler2D colorMap;\n"
 	"uniform sampler2D wayMap;\n"
+	"uniform sampler2D colorMap2;\n"
+	"uniform sampler2D wayMap2;\n"
 	"void main() {\n"
 	"    vec4 w = textureLod(wayMap, uv, 0.0);\n"
 	"    vec3 c = textureLod(colorMap, uv, 0.0).rgb;\n"
+	"    if (w.w < 0.5) { w = textureLod(wayMap2, uv, 0.0); c = textureLod(colorMap2, uv, 0.0).rgb; }\n"
 	"    float l = 0.35 + 0.65 * clamp(pow(max(dot(c, vec3(0.21, 0.72, 0.07)), 0.0), 0.45), 0.0, 1.0);\n"
 	"    int kind = int(w.z + 0.5);\n"
 	"    vec3 tint = kind == 1 ? vec3(0.1, 0.9, 0.2) : kind == 2 ? vec3(1.0, 0.25, 0.1) : kind == 3 ? vec3(0.2, 0.45, 1.0)\n"

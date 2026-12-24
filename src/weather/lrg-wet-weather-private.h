@@ -93,6 +93,8 @@ typedef struct
 	"uniform vec3 lrgWetFall;\n" \
 	"uniform vec4 lrgWetTake;\n" \
 	"uniform mat4 lrgWetLocal;\n" \
+	/* for a program that does not want the drops */ \
+	"bool gLrgWetPlain = false;\n" \
 	"vec3 lrg_wet_hash(vec2 p) {\n" \
 	"    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));\n" \
 	"    q += dot(q, q.yxz + 33.33);\n" \
@@ -175,6 +177,13 @@ typedef struct
 	"    n = normalize(transpose(mat3(lrgWetLocal)) * (m + slope * near));\n" \
 	"    return d.z * near;\n" \
 	"}\n" \
+	/* the normal of water the rain falls into */ \
+	"vec3 lrg_wet_ripples(vec3 p, float open) {\n" \
+	"    vec2 r = texture(lrgWetRipple, p.xz * lrgWetScale.y).rg\n" \
+	"           + texture(lrgWetRipple, p.zx * (lrgWetScale.y * 0.73) + 0.41).gr;\n" \
+	"    r *= open;\n" \
+	"    return normalize(vec3(-r.x, 1.0, -r.y));\n" \
+	"}\n" \
 	"void lrg_wet_surface(vec3 p, float height, inout LrgSurface s, inout vec3 coat) {\n" \
 	"    vec2 open = lrg_wet_open(p + coat * 0.03);\n" \
 	"    float up = coat.y;\n" \
@@ -202,12 +211,7 @@ typedef struct
 	"        s.roughness = mix(s.roughness, min(s.roughness, 0.3), damp);\n" \
 	"        if (pool > 0.0) {\n" \
 	"            vec3 flat_n = vec3(0.0, 1.0, 0.0);\n" \
-	"            if ((lrgWetOn & 2) != 0) {\n" \
-	"                vec2 r = texture(lrgWetRipple, p.xz * lrgWetScale.y).rg\n" \
-	"                       + texture(lrgWetRipple, p.zx * (lrgWetScale.y * 0.73) + 0.41).gr;\n" \
-	"                r *= open.x;\n" \
-	"                flat_n = normalize(vec3(-r.x, 1.0, -r.y));\n" \
-	"            }\n" \
+	"            if ((lrgWetOn & 2) != 0) flat_n = lrg_wet_ripples(p, open.x);\n" \
 	"            s.normal = normalize(mix(s.normal, flat_n, pool));\n" \
 	"            coat = normalize(mix(coat, flat_n, pool));\n" \
 	"            s.roughness = mix(s.roughness, 0.03, pool);\n" \
@@ -216,7 +220,7 @@ typedef struct
 	"            s.albedo.rgb *= mix(1.0, 0.75, pool * smoothstep(0.0, 0.3, depth));\n" \
 	"        }\n" \
 	"    }\n" \
-	"    if ((lrgWetOn & 8) != 0 && lrgWetTake.z > 0.0) {\n" \
+	"    if ((lrgWetOn & 8) != 0 && lrgWetTake.z > 0.0 && !gLrgWetPlain) {\n" \
 	"        float bead = lrg_wet_beads(p, coat, lrgWetState.z) * lrgWetTake.z * step(0.5, open.x);\n" \
 	"        if (bead > 0.0) {\n" \
 	"            s.normal = coat;\n" \

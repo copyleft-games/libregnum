@@ -135,6 +135,7 @@ typedef struct
 	gint           layer;
 	gint           glow;
 	gboolean       mapped;
+	gboolean       one_sided;
 	gboolean       plain;          /* its texture is white */
 } Thing;
 
@@ -1228,7 +1229,7 @@ checksum (const LrgRayShape *shape)
 	return h;
 }
 
-void
+gboolean
 _lrg_ray_scene_add (LrgRayScene       *self,
                     const LrgRayThing *thing)
 {
@@ -1241,7 +1242,7 @@ _lrg_ray_scene_add (LrgRayScene       *self,
 	if (self->things->len >= LRG_RAY_SCENE_MAX_THINGS || thing->shape.positions == NULL || thing->shape.n_vertices < 3)
 	{
 		self->stats.left_out++;
-		return;
+		return FALSE;
 	}
 	s = (Shape *) g_hash_table_lookup (self->shapes, &thing->shape_key);
 	if (s == NULL)
@@ -1278,7 +1279,7 @@ _lrg_ray_scene_add (LrgRayScene       *self,
 	{
 		if (s->job != NULL || s->later == self->frame + 1)
 			self->stats.waiting++;
-		return;
+		return FALSE;
 	}
 	if (thing->deforms && s->mesh->corners != NULL && s->stamp != thing->revision &&
 	    s->mesh->n_vertices == thing->shape.n_vertices)
@@ -1291,7 +1292,7 @@ _lrg_ray_scene_add (LrgRayScene       *self,
 	memset (&t, 0, sizeof t);
 	t.shape = s;
 	if (!lrg_math3d_invert (thing->world, t.inverse))
-		return;
+		return FALSE;
 	find_before (self, thing, t.inverse, t.back);
 	for (k = 0; k < 3; k++)
 	{
@@ -1307,9 +1308,10 @@ _lrg_ray_scene_add (LrgRayScene       *self,
 		}
 	}
 	if (!isfinite (box[0] + box[1] + box[2] + box[3] + box[4] + box[5]))
-		return;
+		return FALSE;
 	t.slack = s->mesh->slack * scale;
 	t.material = thing->material;
+	t.one_sided = thing->one_sided;
 	t.layer = get_layer (self, thing->material.albedo, thing->material.cutoff > 0.0f ? 0 : thing->material.orm,
 	                     thing->material.cutoff > 0.0f ? 0 : thing->material.metallic_gloss, thing->material.cutoff > 0.0f);
 	t.glow = get_layer (self, thing->material.emission_map, 0, 0, TRUE);
@@ -1317,6 +1319,7 @@ _lrg_ray_scene_add (LrgRayScene       *self,
 	t.mapped = t.layer >= 0 && thing->material.cutoff <= 0.0f;
 	g_array_append_val (self->things, t);
 	g_array_append_vals (self->boxes, box, 1);
+	return TRUE;
 }
 
 /* One row of an affine matrix. */
@@ -1375,7 +1378,7 @@ _lrg_ray_scene_end (LrgRayScene *self)
 		out[12] = (gfloat) at;
 		out[13] = (gfloat) (at + (gint) m->n_nodes * 4);
 		out[14] = t->slack;
-		out[15] = t->material.cutoff > 0.0f && t->layer >= 0 ? 1.0f : 0.0f;
+		out[15] = t->one_sided ? 2.0f : t->material.cutoff > 0.0f && t->layer >= 0 ? 1.0f : 0.0f;
 		out[31] = t->material.cutoff;
 		out[32] = t->material.roughness;
 		out[33] = t->material.metallic;
@@ -1509,6 +1512,7 @@ trace_nodes (const gfloat *nodes,
              const gfloat *o,
              const gfloat *d,
              gfloat        slack,
+             gboolean      one_sided,
              gfloat       *t,
              gboolean     *hit)
 {
@@ -1542,7 +1546,7 @@ trace_nodes (const gfloat *nodes,
 			q[1] = d[2] * tri[8] - d[0] * tri[10];
 			q[2] = d[0] * tri[9] - d[1] * tri[8];
 			det = tri[4] * q[0] + tri[5] * q[1] + tri[6] * q[2];
-			if (det == 0.0f)
+			if (det == 0.0f || (one_sided && det < 0.0f))
 				continue;
 			for (k = 0; k < 3; k++)
 				s[k] = o[k] - tri[k];
@@ -1608,7 +1612,7 @@ _lrg_ray_scene_trace_cpu (LrgRayScene  *self,
 				o[k] = r[0] * origin[0] + r[1] * origin[1] + r[2] * origin[2] + r[3];
 				d[k] = r[0] * direction[0] + r[1] * direction[1] + r[2] * direction[2];
 			}
-			trace_nodes (m->texels, m->texels + (gsize) m->n_nodes * 16u, o, d, t[14], out_t, &hit);
+			trace_nodes (m->texels, m->texels + (gsize) m->n_nodes * 16u, o, d, t[14], t[15] > 1.5f, out_t, &hit);
 			if (hit)
 			{
 				found = TRUE;

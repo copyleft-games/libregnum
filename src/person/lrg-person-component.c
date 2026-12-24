@@ -24,6 +24,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/components/lrg-skinned-model-component.h"
+#include "../world3d/lrg-world3d-renderer-private.h"
 #include "../graphics/lrg-model-animator.h"
 
 /* The bones the face and the gaze are made of.  A rig may lack any. */
@@ -511,6 +512,17 @@ show_level (LrgPersonComponent *self,
 			i < self->parts[level]->len
 				? lrg_person_get_part_material (self->person, g_array_index (self->parts[level], guint, i)) : NULL);
 	self->level = (gint) level;
+	/* mirrors show the simplest */
+	if (ensure_level (self, LRG_PERSON_LEVELS - 1))
+	{
+		const GArray         *parts = self->parts[LRG_PERSON_LEVELS - 1];
+		g_autoptr(GPtrArray)  materials = g_ptr_array_new_with_free_func (g_object_unref);
+
+		for (i = 0; i < parts->len; i++)
+			g_ptr_array_add (materials, g_object_ref (lrg_person_get_part_material (self->person, g_array_index (parts, guint, i))));
+		_lrg_skinned_model_component_set_stand_in (self->model, lrg_model_animator_get_model (self->levels[LRG_PERSON_LEVELS - 1]),
+		                                           materials);
+	}
 }
 
 /* ==========================================================================

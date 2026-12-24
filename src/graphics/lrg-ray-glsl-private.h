@@ -90,6 +90,7 @@ G_BEGIN_DECLS
 	"    int tris = 0;\n" \
 	"    float slack = 0.0;\n" \
 	"    bool holes = false;\n" \
+	"    bool side = false;\n" \
 	"    vec3 far = 1.0 / mix(d, vec3(1e-9), lessThan(abs(d), vec3(1e-9)));\n" \
 	"    vec3 ro = o;\n" \
 	"    vec3 rd = d;\n" \
@@ -149,7 +150,7 @@ G_BEGIN_DECLS
 	"                    vec3 e2 = lrg_ray_g(k + 2).xyz;\n" \
 	"                    vec3 q = cross(rd, e2);\n" \
 	"                    float det = dot(e1, q);\n" \
-	"                    if (det == 0.0) continue;\n" \
+	"                    if (det == 0.0 || (side && det < 0.0)) continue;\n" \
 	"                    float id = 1.0 / det;\n" \
 	"                    vec3 s = ro - v0;\n" \
 	"                    float u = dot(s, q) * id;\n" \
@@ -181,7 +182,8 @@ G_BEGIN_DECLS
 	"                nodes = int(info.x);\n" \
 	"                tris = int(info.y);\n" \
 	"                slack = info.z;\n" \
-	"                holes = info.w > 0.5;\n" \
+	"                holes = info.w == 1.0;\n" \
+	"                side = info.w > 1.5;\n" \
 	"                low = true;\n" \
 	"                cur = 0;\n" \
 	"                stack[sp++] = UP;\n" \
@@ -259,6 +261,37 @@ G_BEGIN_DECLS
 	"    s.albedo = pow(max(color, vec3(0.0)), vec3(2.2));\n" \
 	"    s.emission = pow(max(s.emission, vec3(0.0)), vec3(2.2));\n" \
 	"    return s;\n" \
+	"}\n"
+
+/*
+ * vec4 lrg_ray_mirror (p, ng, uv, s): what of a surface reflects, for the
+ * surface pass of lrg-realtime.c: the normal on an octahedron, the roughness
+ * and the distance.  The surface gets wet as the lit shader has it, without
+ * the drops, which are too crooked for rays.  After the lit library.
+ */
+#define LRG_RAY_MIRROR_GLSL \
+	"vec4 lrg_ray_mirror(vec3 p, vec3 ng, vec2 uv, LrgSurface s) {\n" \
+	"    vec3 v = normalize(mapCamera - p);\n" \
+	"    lrg_decals_apply(p, ng, s.albedo, s.normal, s.roughness, s.metallic);\n" \
+	"    gLrgWetPlain = true;\n" \
+	"    if (lrgWetOn != 0 && lrgWetTake.w > 0.0) lrg_wet_surface(p, gLrgHeight, s, ng);\n" \
+	"    if (lrgShading != 0) {\n" \
+	/* the frames average what a bent mirror shows within a pixel: only
+	 * a little of the softening that highlights need */ \
+	"        s.roughness = min(lrg_layers_roughness(s.normal, s.roughness), s.roughness + 0.08);\n" \
+	"        lrg_layers_tangent(p, uv, s.normal);\n" \
+	"    }\n" \
+	"    int layers = lrg_layers();\n" \
+	"    vec3 n = s.normal;\n" \
+	"    float rough = s.roughness;\n" \
+	"    if ((layers & 1) != 0) { n = ng; rough = lrgCoat.y; }\n" \
+	"    else if (layers != 0) n = lrg_layers_bent(n, v, rough);\n" \
+	"    if ((mapFlags & 32) != 0) rough = 1.0;\n" \
+	/* the back of a pane reflects like its front */ \
+	"    if (dot(ng, v) < 0.0) n = -n;\n" \
+	"    n /= abs(n.x) + abs(n.y) + abs(n.z);\n" \
+	"    if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);\n" \
+	"    return vec4(n.xy, rough, 1.0 / gl_FragCoord.w);\n" \
 	"}\n"
 
 /* needs the lit library's uniforms and functions */

@@ -53,6 +53,27 @@ const LrgRenderItem * _lrg_render_list_peek_item (LrgRenderList *self,
 G_GNUC_INTERNAL
 void _lrg_skinned_model_component_pose_mesh (LrgSkinnedModelComponent *component);
 
+/*
+ * A simpler @model with the same bones, which rays meet in the place of
+ * @self's own, with a material (nullable) for each of its meshes.  NULL: rays
+ * meet its own.
+ */
+G_GNUC_INTERNAL
+void _lrg_skinned_model_component_set_stand_in (LrgSkinnedModelComponent *self,
+                                                GrlModel                 *model,
+                                                GPtrArray                *materials);
+G_GNUC_INTERNAL
+GrlModel * _lrg_skinned_model_component_get_stand_in (LrgSkinnedModelComponent  *self,
+                                                      GPtrArray                **out_materials);
+
+/* While the graphics card poses @self: the vertices and normals of @mesh (a
+ * raylib Mesh) in that pose.  FALSE when nothing was written. */
+G_GNUC_INTERNAL
+gboolean _lrg_skinned_model_component_pose_on_cpu (LrgSkinnedModelComponent *self,
+                                                   gconstpointer             mesh,
+                                                   gfloat                   *positions,
+                                                   gfloat                   *normals);
+
 /* What the rays of the last frame could hit; FALSE without ray tracing. */
 G_GNUC_INTERNAL
 gboolean _lrg_world3d_renderer_get_ray_stats (LrgWorld3DRenderer *self,
