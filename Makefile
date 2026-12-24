@@ -615,6 +615,9 @@ PUBLIC_HEADERS := \
 	src/air/lrg-blast.h \
 	src/air/lrg-air-free-field.h \
 	src/air/lrg-air-microphone.h \
+	src/air/lrg-air-sound-bus.h \
+	src/air/lrg-contact-sounds.h \
+	src/air/lrg-air-gun-component.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1666,6 +1669,9 @@ SOURCES := \
 	src/air/lrg-blast.c \
 	src/air/lrg-air-free-field.c \
 	src/air/lrg-air-microphone.c \
+	src/air/lrg-air-sound-bus.c \
+	src/air/lrg-contact-sounds.c \
+	src/air/lrg-air-gun-component.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
