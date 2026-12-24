@@ -440,6 +440,46 @@ test_prepared (void)
 	run (world, 2);
 }
 
+/* Each temperature has a rate of its own for responses, and noise of 8 MB for
+ * each of those was kept for good: a fire filled the memory with a gigabyte.
+ * 50 of them in 250 MB. */
+static void
+test_many_temperatures (void)
+{
+	const gfloat               ear[3] = { 1.0f, 1.2f, 1.0f };
+	const gfloat               from[3] = { 3.0f, 1.2f, 3.0f };
+	g_autoptr(LrgWorld3D)      world = NULL;
+	g_autoptr(LrgAirSnapshot)  snap = NULL;
+	g_autoptr(LrgAirPaths)     paths = NULL;
+	LrgAirComponent           *air;
+	guint                      i;
+
+	if (!in_child ())
+		return;
+#if defined(G_OS_UNIX) && !defined(__SANITIZE_ADDRESS__)
+	{
+		struct rlimit limit = { (rlim_t) 250 << 20, (rlim_t) 250 << 20 };
+
+		g_assert_cmpint (setrlimit (RLIMIT_DATA, &limit), ==, 0);
+	}
+#endif
+	world = make_room ();
+	air = add_air (world, "Air", small, LRG_AIR_QUALITY_LOW);
+	g_object_set (air, "sound", FALSE, NULL);
+	g_assert_true (lrg_air_component_prepare (air));
+	snap = snapshot_of (air);
+	paths = lrg_air_paths_new (snap);
+	lrg_air_paths_set_listener (paths, ear, 20.0f);
+	for (i = 0; i < 50; i++)
+	{
+		guint             n = 0;
+		g_autofree gfloat *x = lrg_air_responses_make_response (NULL, paths, from, 24000u + 480u * i, 0.3f, &n, NULL);
+
+		g_assert_nonnull (x);
+		g_assert_cmpuint (n, >, 0);
+	}
+}
+
 static gchar *
 save_air (LrgAirComponent *air)
 {
@@ -574,6 +614,7 @@ main (int   argc,
 	g_test_add_func ("/air/level/changes-seen", test_changes_seen);
 	g_test_add_func ("/air/level/processor-smoke", test_processor_smoke);
 	g_test_add_func ("/air/level/prepared", test_prepared);
+	g_test_add_func ("/air/level/many-temperatures", test_many_temperatures);
 	g_test_add_func ("/air/level/save-from-code", test_save_from_code);
 	g_test_add_func ("/air/level/save-damaged", test_save_damaged);
 	return g_test_run ();

@@ -1746,7 +1746,30 @@ typedef struct
 	gfloat *band[LRG_AIR_N_BANDS][2];
 } Noise;
 
-static const Noise *
+/* 8 MB each.  Every room has the rate of its temperature, in steps of 1 %, and
+ * all of those there can be would be a gigabyte: the last ones are kept. */
+#define MOST_NOISES 6u
+
+static void
+noise_clear (gpointer data)
+{
+	Noise *noise = data;
+	guint  b;
+	guint  ear;
+
+	for (b = 0; b < LRG_AIR_N_BANDS; b++)
+		for (ear = 0; ear < 2; ear++)
+			g_free (noise->band[b][ear]);
+}
+
+static void
+noise_release (Noise *noise)
+{
+	g_atomic_rc_box_release_full (noise, noise_clear);
+}
+
+/* noise_release() it. */
+static Noise *
 noise_for (guint rate)
 {
 	static GMutex      lock;
@@ -1765,16 +1788,18 @@ noise_for (guint rate)
 
 	g_mutex_lock (&lock);
 	if (all == NULL)
-		all = g_ptr_array_new ();
+		all = g_ptr_array_new_with_free_func ((GDestroyNotify) noise_release);
 	for (i = 0; i < all->len; i++)
 		if (((Noise *) g_ptr_array_index (all, i))->rate == rate)
-			noise = g_ptr_array_index (all, i);
-	if (noise != NULL)
-	{
-		g_mutex_unlock (&lock);
-		return noise;
-	}
-	noise = g_new0 (Noise, 1);
+		{
+			/* the one used last is the last */
+			noise = g_ptr_array_steal_index (all, i);
+			g_ptr_array_add (all, noise);
+			(void) g_atomic_rc_box_acquire (noise);
+			g_mutex_unlock (&lock);
+			return noise;
+		}
+	noise = g_atomic_rc_box_new0 (Noise);
 	noise->rate = rate;
 	fft = _lrg_air_fft_new (NOISE);
 	white = g_new (gfloat, NOISE);
@@ -1821,7 +1846,10 @@ noise_for (guint rate)
 		}
 	}
 	_lrg_air_fft_free (fft);
+	if (all->len >= MOST_NOISES)
+		g_ptr_array_remove_index (all, 0);
 	g_ptr_array_add (all, noise);
+	(void) g_atomic_rc_box_acquire (noise);
 	g_mutex_unlock (&lock);
 	return noise;
 }
@@ -2335,7 +2363,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 {
 	AirImpulse        *impulse = g_new0 (AirImpulse, 1);
 	LrgAirSnapshot    *snap = lrg_air_paths_get_snapshot (paths);
-	const Noise       *noise = noise_for (rate);
+	Noise             *noise = noise_for (rate);
 	const guint        n_bins = MAX ((guint) (seconds * 1000.0f), 16u);
 	g_autofree gfloat *open = g_new (gfloat, (gsize) LRG_AIR_N_BANDS * n_bins);
 	g_autofree gfloat *all = g_new (gfloat, (gsize) LRG_AIR_N_BANDS * n_bins);
@@ -2570,6 +2598,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	for (b = 0; b < MAX_WAVE; b++)
 		g_free (waves.upper[b]);
 	g_free (waves.envelope);
+	noise_release (noise);
 	return impulse;
 }
 
