@@ -311,11 +311,13 @@ struct _LrgAirSound
 	gfloat           up[3];
 	gboolean         has_listener;
 	LrgAirEars       ears;
-	guint            max_slots;
+	guint            want_slots;      /* asked for: the planner takes it over */
+	guint            max_slots;       /* the planner's */
 	gfloat           live_cell;
 	gfloat           live_seconds;
 	gfloat           live_reach;
 	LrgGpuCompute   *compute;
+	guint            solves_for;      /* counts what the waves are for: other cells, another store */
 	gboolean         offline;
 	gboolean         quit;
 	guint            news;            /* updates the planner has not seen */
@@ -326,6 +328,7 @@ struct _LrgAirSound
 	gfloat           above[3];
 	gboolean         heard;           /* there was one */
 	gint64           changed;         /* when the snapshot last did */
+	gboolean         had_gpu;         /* waves have run on the graphics card; the caller's */
 
 	GMutex           planning;        /* one planner at a time */
 	GThread         *planner;
@@ -333,6 +336,7 @@ struct _LrgAirSound
 
 	/* the planner's, under planning */
 	LrgAirPaths     *paths;
+	LrgAirResponses *store;           /* the responses of this round */
 	gfloat           paths_air[3];    /* kelvin, humidity, pascal they work with */
 	LrgAirState     *plan_air;        /* of this round */
 	Zone             zones[MAX_SLOTS];
@@ -343,9 +347,13 @@ struct _LrgAirSound
 	GMutex           solving;
 	AirRun          *run;
 	gboolean         run_begun;
+	gboolean         run_on_gpu;      /* then only lrg_air_sound_update() may drop it */
+	guint            run_for;
+	guint            settled_for;
 	gfloat           settled[3];      /* where places were made around */
 	guint64          settled_serial;
 	gboolean         has_settled;
+	GArray          *hopeless;        /* guint: places waves cannot start from, times levels */
 
 	/* messages: written under planning, read by the audio thread */
 	Message         *ring;
@@ -1752,7 +1760,7 @@ plan_zone (LrgAirSound *self,
 	 * them comes sooner and higher: they are made with fewer samples a second
 	 * and played with as many as ever. */
 	zone->rate = rate_for (self, zone, head);
-	impulse = _lrg_air_impulse_new (self->responses, self->paths, zone->wanted, head->position, zone->rate,
+	impulse = _lrg_air_impulse_new (self->store, self->paths, zone->wanted, head->position, zone->rate,
 	                                seconds * MIN ((gfloat) self->rate / (gfloat) zone->rate, 1.0f));
 	memset (&message, 0, sizeof message);
 	message.kind = MESSAGE_RESPONSE;
@@ -1892,6 +1900,7 @@ plan (LrgAirSound *self,
 {
 	g_autofree Sound          *sounds = NULL;
 	g_autoptr(LrgAirSnapshot)  snapshot = NULL;
+	g_autoptr(LrgAirResponses) store = NULL;
 	Head                       head;
 	Message                    message;
 	guint64                    serial = 0;
@@ -1903,6 +1912,7 @@ plan (LrgAirSound *self,
 	gboolean                   offline;
 	gint64                     when;
 	guint                      when_frames;
+	guint                      want_slots;
 	gfloat                     walked = 0.0f;
 	guint                      i;
 	guint                      k;
@@ -1913,6 +1923,8 @@ plan (LrgAirSound *self,
 	g_mutex_lock (&self->lock);
 	new_grid = self->new_grid;
 	self->new_grid = FALSE;
+	want_slots = self->want_slots;
+	store = g_object_ref (self->responses);
 	if (g_atomic_int_compare_and_exchange (&self->ends, 1, 0))
 		for (i = 0; i < self->max_sounds; i++)
 			end_sound (&self->sounds[i]);
@@ -1959,6 +1971,22 @@ plan (LrgAirSound *self,
 		for (k = 0; k < 3; k++)
 			head.right[k] = length > 1e-6f ? head.right[k] / length : k == 0 ? 1.0f : 0.0f;
 	}
+	for (i = 0; i < want_slots; i++)
+		if (self->slots[i].convolver == NULL)
+		{
+			AirConvolver *convolver = _lrg_air_convolver_new ((guint) (3.0f * (gfloat) self->rate) / AIR_BLOCK + 2u);
+
+			/* the audio thread looks at it from its next block on */
+			g_atomic_pointer_set (&self->slots[i].convolver, convolver);
+		}
+	self->max_slots = want_slots;
+	if (store != self->store)
+	{
+		/* both count their changes from 1: the same number says nothing */
+		for (i = 0; i < MAX_SLOTS; i++)
+			self->zones[i].stamp = 0;
+		g_set_object (&self->store, store);
+	}
 	if (snapshot == NULL)
 		g_clear_object (&self->paths);
 	else
@@ -1992,7 +2020,7 @@ plan (LrgAirSound *self,
 		}
 		lrg_air_paths_set_listener (self->paths, head.position, REACH_OF_WAYS);
 	}
-	stamp = _lrg_air_responses_get_stamp (self->responses);
+	stamp = _lrg_air_responses_get_stamp (self->store);
 
 	for (i = 0; i < MAX_SLOTS; i++)
 	{
@@ -2196,6 +2224,35 @@ planner_main (gpointer data)
  * Solving
  * ========================================================================== */
 
+/* Whether waves could not start from a place with cells of @level: a grille or
+ * the edge of a table can fill a cell of half a metre. */
+static gboolean
+is_hopeless (LrgAirSound *self,
+             guint        place,
+             guint        level)
+{
+	const guint what = place * LRG_AIR_N_LEVELS + level;
+	guint       i;
+
+	for (i = 0; i < self->hopeless->len; i++)
+		if (g_array_index (self->hopeless, guint, i) == what)
+			return TRUE;
+	return FALSE;
+}
+
+/* The run under way cannot be done.  Without a note it would be tried again,
+ * and nothing else, for ever. */
+static void
+give_up_run (LrgAirSound *self)
+{
+	guint level;
+	guint what = _lrg_air_run_get_place (self->run, &level) * LRG_AIR_N_LEVELS;
+
+	what += level;
+	g_array_append_val (self->hopeless, what);
+	g_clear_pointer (&self->run, _lrg_air_run_free);
+}
+
 /* The next run that would help, or NULL.  @ahead: also for places nobody is at
  * yet. */
 static AirRun *
@@ -2216,8 +2273,11 @@ next_run (LrgAirSound *self,
 	guint                      l;
 	guint                      i;
 	gint                       here;
+	guint                      solves_for;
 
 	g_mutex_lock (&self->lock);
+	solves_for = self->solves_for;
+	self->run_for = solves_for;
 	if (self->snapshot == NULL || !self->has_listener || self->live_cell <= 0.0f
 	    || (!self->offline && (gdouble) (g_get_monotonic_time () - self->changed) * 1e-6 < REST))
 	{
@@ -2237,12 +2297,14 @@ next_run (LrgAirSound *self,
 	g_mutex_unlock (&self->lock);
 
 	/* places around, when it has come somewhere new */
-	if (!self->has_settled || distance3 (self->settled, listener) > 0.3f * reach
+	if (!self->has_settled || self->settled_for != solves_for || distance3 (self->settled, listener) > 0.3f * reach
 	    || self->settled_serial != lrg_air_snapshot_get_serial (snap))
 	{
 		(void) lrg_air_responses_add_places (store, snap, listener, reach, 0.0f);
 		memcpy (self->settled, listener, sizeof listener);
 		self->settled_serial = lrg_air_snapshot_get_serial (snap);
+		self->settled_for = solves_for;
+		g_array_set_size (self->hopeless, 0);
 		self->has_settled = TRUE;
 	}
 	/* one a little further away stands for it, but not one round a corner */
@@ -2268,14 +2330,14 @@ next_run (LrgAirSound *self,
 		const gfloat size = lrg_air_snapshot_get_cell_size (snap, levels[l]);
 		gint         place = -1;
 
-		if (!lrg_air_responses_is_known (store, snap, (guint) here, size))
+		if (!is_hopeless (self, (guint) here, levels[l]) && !lrg_air_responses_is_known (store, snap, (guint) here, size))
 			place = here;
 		/* a place that was added after the run of the listener's */
 		for (i = 0; i < n_sources && place < 0; i++)
 		{
 			const gint at = _lrg_air_responses_find_place (store, snap, sources[i], 1.5f);
 
-			if (at >= 0 && !lrg_air_responses_is_known (store, snap, (guint) at, size))
+			if (at >= 0 && !is_hopeless (self, (guint) at, levels[l]) && !lrg_air_responses_is_known (store, snap, (guint) at, size))
 				place = at;
 		}
 		/* where it may go next */
@@ -2292,7 +2354,7 @@ next_run (LrgAirSound *self,
 				if (!lrg_air_responses_get_place (store, i, at))
 					break;
 				far = distance3 (at, listener);
-				if (far < least && !lrg_air_responses_is_known (store, snap, i, size))
+				if (far < least && !is_hopeless (self, i, levels[l]) && !lrg_air_responses_is_known (store, snap, i, size))
 				{
 					least = far;
 					place = (gint) i;
@@ -2311,16 +2373,35 @@ next_run (LrgAirSound *self,
 	return NULL;
 }
 
+/* Whether the run under way is still for what was asked for last. */
+static gboolean
+is_wanted (LrgAirSound *self)
+{
+	gboolean wanted;
+
+	g_mutex_lock (&self->lock);
+	wanted = self->run_for == self->solves_for;
+	g_mutex_unlock (&self->lock);
+	return wanted;
+}
+
 /* What the solver thread does in one go; returns FALSE when it can rest.  With
  * the graphics card the waves themselves run in lrg_air_sound_update(). */
 static gboolean
 solve (LrgAirSound *self,
        gboolean     gpu)
 {
+	if (self->run != NULL && !is_wanted (self))
+	{
+		/* what is on the graphics card is let go where it was made */
+		if (self->run_on_gpu && !_lrg_air_run_is_recorded (self->run))
+			return FALSE;
+		g_clear_pointer (&self->run, _lrg_air_run_free);
+	}
 	if (self->run == NULL)
 	{
 		self->run = next_run (self, TRUE);
-		self->run_begun = FALSE;
+		self->run_begun = self->run_on_gpu = FALSE;
 		return self->run != NULL && !gpu;
 	}
 	if (_lrg_air_run_is_recorded (self->run))
@@ -2336,8 +2417,8 @@ solve (LrgAirSound *self,
 		self->run_begun = TRUE;
 		if (!_lrg_air_run_begin (self->run, LRG_AIR_BACKEND_CPU, NULL, MAX (g_get_num_processors () / 4u, 1u), NULL))
 		{
-			g_clear_pointer (&self->run, _lrg_air_run_free);
-			return FALSE;
+			give_up_run (self);
+			return TRUE;
 		}
 		return TRUE;
 	}
@@ -2446,6 +2527,8 @@ lrg_air_sound_finalize (GObject *object)
 	g_free (self->ring);
 	g_free (self->gone);
 	g_clear_object (&self->paths);
+	g_clear_object (&self->store);
+	g_array_unref (self->hopeless);
 	g_clear_object (&self->grid);
 	g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
 	g_clear_pointer (&self->air, lrg_air_state_unref);
@@ -2477,11 +2560,12 @@ lrg_air_sound_init (LrgAirSound *self)
 	g_mutex_init (&self->solving);
 	g_cond_init (&self->wake);
 	g_cond_init (&self->wake_solver);
+	self->hopeless = g_array_new (FALSE, FALSE, sizeof (guint));
 	self->next_id = 1;
 	self->forward[2] = -1.0f;
 	self->up[1] = 1.0f;
 	self->when = 1;
-	self->max_slots = 8;
+	self->max_slots = self->want_slots = 8;
 	self->live_cell = 0.25f;
 	self->live_seconds = 0.5f;
 	self->live_reach = 12.0f;
@@ -2562,21 +2646,18 @@ lrg_air_sound_set_responses (LrgAirSound     *self,
                              LrgAirResponses *responses)
 {
 	LrgAirResponses *next;
+	LrgAirResponses *old;
 
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
 	g_return_if_fail (responses == NULL || LRG_IS_AIR_RESPONSES (responses));
 
 	next = responses != NULL ? g_object_ref (responses) : lrg_air_responses_new ();
-	g_mutex_lock (&self->solving);
-	g_clear_pointer (&self->run, _lrg_air_run_free);
-	self->has_settled = FALSE;
-	g_mutex_lock (&self->planning);
 	g_mutex_lock (&self->lock);
-	g_object_unref (self->responses);
+	old = self->responses;
 	self->responses = next;
+	self->solves_for++;
 	g_mutex_unlock (&self->lock);
-	g_mutex_unlock (&self->planning);
-	g_mutex_unlock (&self->solving);
+	g_object_unref (old);
 }
 
 LrgAirResponses *
@@ -2596,16 +2677,15 @@ lrg_air_sound_set_live (LrgAirSound   *self,
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
 	g_return_if_fail (compute == NULL || LRG_IS_GPU_COMPUTE (compute));
 
-	g_mutex_lock (&self->solving);
-	g_clear_pointer (&self->run, _lrg_air_run_free);
 	g_mutex_lock (&self->lock);
 	self->live_cell = cell > 0.0f ? MIN (cell, 1000.0f) : 0.0f;
 	self->live_seconds = seconds > 0.05f ? MIN (seconds, 10.0f) : 0.05f;
 	self->live_reach = reach > 3.0f ? MIN (reach, 1000.0f) : 3.0f;
 	g_set_object (&self->compute, compute);
+	/* the run under way is dropped by whoever is at it */
+	self->solves_for++;
 	g_cond_broadcast (&self->wake_solver);
 	g_mutex_unlock (&self->lock);
-	g_mutex_unlock (&self->solving);
 }
 
 void
@@ -2625,22 +2705,12 @@ void
 lrg_air_sound_set_max_responses (LrgAirSound *self,
                                  guint        n)
 {
-	guint i;
-
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
 
-	n = CLAMP (n, 1u, MAX_SLOTS);
-	g_mutex_lock (&self->planning);
-	for (i = 0; i < n; i++)
-		if (self->slots[i].convolver == NULL)
-		{
-			AirConvolver *convolver = _lrg_air_convolver_new ((guint) (3.0f * (gfloat) self->rate) / AIR_BLOCK + 2u);
-
-			/* the audio thread looks at it from its next block on */
-			g_atomic_pointer_set (&self->slots[i].convolver, convolver);
-		}
-	self->max_slots = n;
-	g_mutex_unlock (&self->planning);
+	/* with the next round: a frame does not wait for the planner */
+	g_mutex_lock (&self->lock);
+	self->want_slots = CLAMP (n, 1u, MAX_SLOTS);
+	g_mutex_unlock (&self->lock);
 }
 
 void
@@ -3058,6 +3128,7 @@ lrg_air_sound_update (LrgAirSound *self)
 	g_autoptr(LrgGpuCompute) compute = NULL;
 	gboolean                 offline;
 	gboolean                 gpu;
+	guint                    tries;
 
 	g_return_if_fail (LRG_IS_AIR_SOUND (self));
 
@@ -3093,6 +3164,13 @@ lrg_air_sound_update (LrgAirSound *self)
 		memcpy (self->above, self->up, sizeof self->above);
 		self->heard = self->has_listener;
 	}
+	/* a window that was closed takes its graphics card along: then the
+	 * processor does it */
+	if (self->compute != NULL && !lrg_gpu_compute_make_current (self->compute))
+	{
+		g_clear_object (&self->compute);
+		self->solves_for++;
+	}
 	gpu = self->compute != NULL;
 	if (gpu)
 		compute = g_object_ref (self->compute);
@@ -3104,7 +3182,11 @@ lrg_air_sound_update (LrgAirSound *self)
 	{
 		/* what is not known is worked out now, but nothing ahead */
 		g_mutex_lock (&self->solving);
-		for (;;)
+		if (!is_wanted (self))
+			g_clear_pointer (&self->run, _lrg_air_run_free);
+		/* a store that is allowed no memory forgets the first run for the
+		 * second: it must not go round and round */
+		for (tries = 0; tries < 2u * MAX_SLOTS + 4u; tries++)
 		{
 			if (self->run == NULL)
 			{
@@ -3116,8 +3198,8 @@ lrg_air_sound_update (LrgAirSound *self)
 			if (!self->run_begun && !_lrg_air_run_is_recorded (self->run)
 			    && !_lrg_air_run_begin (self->run, gpu ? LRG_AIR_BACKEND_GPU : LRG_AIR_BACKEND_CPU, compute, 0, NULL))
 			{
-				g_clear_pointer (&self->run, _lrg_air_run_free);
-				break;
+				give_up_run (self);
+				continue;
 			}
 			while (!_lrg_air_run_step (self->run, 256, TRUE))
 				;
@@ -3127,15 +3209,20 @@ lrg_air_sound_update (LrgAirSound *self)
 		g_mutex_unlock (&self->solving);
 		(void) plan (self, TRUE);
 	}
-	else if (gpu && g_mutex_trylock (&self->solving))
+	else if ((gpu || self->had_gpu) && g_mutex_trylock (&self->solving))
 	{
-		if (self->run != NULL && !self->run_begun)
+		/* what the solver may not drop */
+		if (self->run != NULL && self->run_on_gpu && !is_wanted (self))
+			g_clear_pointer (&self->run, _lrg_air_run_free);
+		if (self->run == NULL || !gpu)
+			;
+		else if (!self->run_begun)
 		{
-			self->run_begun = TRUE;
+			self->run_begun = self->run_on_gpu = self->had_gpu = TRUE;
 			if (!_lrg_air_run_begin (self->run, LRG_AIR_BACKEND_GPU, compute, 0, NULL))
-				g_clear_pointer (&self->run, _lrg_air_run_free);
+				give_up_run (self);
 		}
-		else if (self->run != NULL && !_lrg_air_run_is_recorded (self->run))
+		else if (self->run_on_gpu && !_lrg_air_run_is_recorded (self->run))
 			(void) _lrg_air_run_step (self->run, 24, FALSE);
 		g_mutex_unlock (&self->solving);
 	}

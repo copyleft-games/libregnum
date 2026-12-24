@@ -41,6 +41,9 @@ G_GNUC_INTERNAL void       _lrg_air_run_set_live (AirRun        *run);
 G_GNUC_INTERNAL gboolean   _lrg_air_run_step  (AirRun           *run,
                                                guint             steps,
                                                gboolean          wait);
+/* The place it is from, and the level of the grid it uses. */
+G_GNUC_INTERNAL guint        _lrg_air_run_get_place      (AirRun *run,
+                                                          guint  *out_level);
 G_GNUC_INTERNAL gboolean   _lrg_air_run_is_recorded (AirRun     *run);
 /* Puts the responses into the store. */
 G_GNUC_INTERNAL void       _lrg_air_run_finish (AirRun          *run);

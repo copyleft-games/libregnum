@@ -2300,6 +2300,169 @@ test_level (void)
 	(void) g_rmdir (directory);
 }
 
+/* A device, on a thread of its own. */
+typedef struct
+{
+	LrgAirSound *sound;
+	gint         stop;
+	guint        blocks;
+	gfloat       worst;
+	gboolean     broken;
+} Stormed;
+
+static gpointer
+play_through (gpointer data)
+{
+	Stormed *device = data;
+	gfloat  x[2u * 512u];
+	guint   i;
+
+	while (!g_atomic_int_get (&device->stop))
+	{
+		memset (x, 0, sizeof x);
+		lrg_audio_source_render (LRG_AUDIO_SOURCE (device->sound), x, 512, 2, RATE);
+		for (i = 0; i < G_N_ELEMENTS (x); i++)
+		{
+			device->broken |= !isfinite (x[i]);
+			device->worst = MAX (device->worst, fabsf (x[i]));
+		}
+		device->blocks++;
+		g_usleep (4000);
+	}
+	return NULL;
+}
+
+/* Everything that can be set is, in any order, while planner, solver and device
+ * are at work; no call waits for them; and then it goes, in the middle. */
+static void
+test_storm (void)
+{
+	guint                  door;
+	LrgAirGrid            *grids[2] = { two_rooms (&door), NULL };
+	const gfloat           at[4][3] = { { 2.0f, 1.6f, 2.0f }, { 4.5f, 1.6f, 4.0f }, { 8.0f, 1.6f, 3.0f }, { 10.0f, 1.6f, 2.0f } };
+	g_autoptr(GRand)       rand = g_rand_new_with_seed (77);
+	gfloat                 tone[4800];
+	gdouble                longest = 0.0;
+	gdouble                sum = 0.0;
+	guint                  slow = 0;
+	const gchar           *who = "";
+	guint                  round;
+	guint                  n = 0;
+	guint                  i;
+
+	{
+		guint other;
+
+		grids[1] = two_rooms (&other);
+	}
+	for (i = 0; i < G_N_ELEMENTS (tone); i++)
+		tone[i] = 0.2f * sinf (0.05f * (gfloat) i);
+	for (round = 0; round < 6; round++)
+	{
+		LrgAirSound *sound = lrg_air_sound_new (RATE, 12);
+		Stormed      device = { sound, 0, 0, 0.0f, FALSE };
+		GThread     *thread;
+		guint        ids[4] = { 0, 0, 0, 0 };
+
+		lrg_air_sound_set_grid (sound, grids[0]);
+		lrg_air_sound_set_live (sound, 0.25f, 0.2f, 8.0f, NULL);
+		lrg_air_sound_set_listener (sound, at[0], NULL, NULL);
+		thread = g_thread_new ("device", play_through, &device);
+		for (i = 0; i < 150; i++)
+		{
+			const guint     what = (guint) g_rand_int_range (rand, 0, 12);
+			const guint     k = (guint) g_rand_int_range (rand, 0, 4);
+			const gfloat   *there = at[g_rand_int_range (rand, 0, 4)];
+			gint64          start;
+			gdouble         took;
+			const gchar    *name = "";
+
+			start = g_get_monotonic_time ();
+			switch (what)
+			{
+			case 0: ids[k] = lrg_air_sound_play (sound, tone, 4800, TRUE, there); name = "play"; break;
+			case 1: lrg_air_sound_stop (sound, ids[k]); name = "stop"; break;
+			case 2: lrg_air_sound_move (sound, ids[k], there, NULL); name = "move"; break;
+			case 3: lrg_air_sound_set_grid (sound, g_rand_boolean (rand) ? grids[k % 2u] : NULL); name = "grid"; break;
+			case 4: lrg_air_sound_set_responses (sound, NULL); name = "responses"; break;
+			case 5: lrg_air_sound_set_live (sound, k == 0 ? 0.0f : 0.25f, 0.2f, 8.0f, NULL); name = "live"; break;
+			case 6: lrg_air_sound_set_max_responses (sound, 1u + 3u * k); name = "max-responses"; break;
+			case 7: lrg_air_sound_set_ears (sound, (LrgAirEars) (k % 3u)); name = "ears"; break;
+			case 8: lrg_air_sound_set_listener (sound, there, NULL, NULL); name = "listener"; break;
+			case 9:
+				lrg_air_grid_set_shape_enabled (grids[0], door, k % 2u == 0);
+				lrg_air_grid_update (grids[0]);
+				/* that is not the sound's */
+				start = g_get_monotonic_time ();
+				break;
+			case 10: if (k == 0) lrg_audio_source_reset (LRG_AUDIO_SOURCE (sound)); name = "reset"; break;
+			default: lrg_air_sound_set_gain (sound, ids[k], (gfloat) k); name = "gain"; break;
+			}
+			lrg_air_sound_update (sound);
+			took = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
+			sum += took;
+			n++;
+			slow += took > 4.0;
+			if (took > longest)
+			{
+				longest = took;
+				who = name;
+			}
+			g_usleep (2000);
+		}
+		g_atomic_int_set (&device.stop, 1);
+		g_thread_join (thread);
+		g_assert_false (device.broken);
+		g_assert_cmpuint (device.blocks, >, 20);
+		{
+			const gint64 start = g_get_monotonic_time ();
+
+			g_object_unref (sound);
+			g_test_message ("gone after %.1f ms, %u blocks, at most %.3f of full scale", (gdouble) (g_get_monotonic_time () - start) * 1e-3,
+			                device.blocks, (gdouble) device.worst);
+		}
+	}
+	g_test_message ("%u calls: %.3f ms on average, %.2f at most (%s), %u above 4 ms", n, sum / n, longest, who, slow);
+	/* other programs may hold it up now and then */
+	g_assert_cmpfloat (sum / n, <, 1.0);
+	g_assert_cmpuint (slow, <, 20);
+	g_object_unref (grids[0]);
+	g_object_unref (grids[1]);
+}
+
+/* A place whose cell is full at one size of the waves is given up, and others
+ * have their turn: a store that forgets everything, and a listener beside a
+ * post, end. */
+static void
+test_solver_ends (void)
+{
+	const gfloat               min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               size[3] = { 8.0f, 4.0f, 8.0f };
+	const gfloat               a[3] = { 1.0f, 0.5f, 1.0f };
+	const gfloat               b[3] = { 7.0f, 3.0f, 7.0f };
+	const gfloat               here[3] = { 2.0f, 1.6f, 2.0f };
+	const gfloat               sources[3][3] = { { 6.0f, 1.6f, 6.0f }, { 2.0f, 1.6f, 6.0f }, { 6.0f, 1.6f, 2.0f } };
+	const gfloat               click[1] = { 1.0f };
+	g_autoptr(LrgAirGrid)      grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirResponses) store = lrg_air_responses_new ();
+	g_autoptr(LrgAirSound)     sound = lrg_air_sound_new (RATE, 8);
+	const gint64               start = g_get_monotonic_time ();
+	guint                      i;
+
+	room (grid, a, b, 0.25f, flat_material (grid, 0.2f, 200.0f));
+	lrg_air_grid_update (grid);
+	lrg_air_responses_set_live_memory (store, 0);
+	lrg_air_sound_set_offline (sound, TRUE);
+	lrg_air_sound_set_grid (sound, grid);
+	lrg_air_sound_set_responses (sound, store);
+	lrg_air_sound_set_live (sound, 0.5f, 0.05f, 8.0f, NULL);
+	lrg_air_sound_set_listener (sound, here, NULL, NULL);
+	for (i = 0; i < 3; i++)
+		g_assert_cmpuint (lrg_air_sound_play (sound, click, 1, TRUE, sources[i]), !=, 0);
+	lrg_air_sound_update (sound);
+	g_test_message ("%.1f s with no memory for responses", (gdouble) (g_get_monotonic_time () - start) * 1e-6);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -2333,5 +2496,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/mixer", test_mixer);
 	g_test_add_func ("/air-sound/live", test_live);
 	g_test_add_func ("/air-sound/level", test_level);
+	g_test_add_func ("/air-sound/storm", test_storm);
+	g_test_add_func ("/air-sound/solver-ends", test_solver_ends);
 	return g_test_run ();
 }

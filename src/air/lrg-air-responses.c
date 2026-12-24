@@ -1351,6 +1351,14 @@ _lrg_air_run_set_live (AirRun *run)
 	run->run->live = TRUE;
 }
 
+guint
+_lrg_air_run_get_place (AirRun *run,
+                        guint  *out_level)
+{
+	*out_level = run->level;
+	return run->run->place;
+}
+
 gboolean
 _lrg_air_run_is_recorded (AirRun *run)
 {
