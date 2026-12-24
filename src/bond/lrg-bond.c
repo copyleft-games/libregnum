@@ -590,7 +590,6 @@ warm_flow (LrgBond *self,
 
 	if (mass > 0.0 && all > 0.0)
 		self->flow_temperature += (temperature - self->flow_temperature) * MIN (mass / all, 1.0);
-	self->flow_mass = all;
 }
 
 void
@@ -710,7 +709,6 @@ take_liquid (LrgBond       *self,
 		self->flow_given -= done;
 		out_mass[end->liquid] = done * end->rho;
 		*out_temperature = self->flow_temperature;
-		self->flow_mass = _lrg_bond_flow_mass (self);
 		flood_room (self, end->room, -done);
 		return out_mass[end->liquid];
 	}
@@ -1823,6 +1821,21 @@ flood_at (const gfloat *center,
 	return weight;
 }
 
+/* kg that taps, drains, rain and open sides moved without asking, those that went counted
+ * above 0. */
+static gdouble
+strayed (LrgBond *self)
+{
+	gdouble added;
+	gdouble left;
+	gdouble spilled;
+
+	if (self->flow == NULL)
+		return 0.0;
+	lrg_liquid_flow_get_passed_volume (self->flow, &added, &left, &spilled);
+	return (left + spilled - added + self->flow_given) * bond_density (self, (guint) self->flow_liquid);
+}
+
 /* What the liquid on the floors takes of the rooms, and how their air presses. */
 static void
 join_floors (LrgBond *self)
@@ -1889,7 +1902,13 @@ lrg_bond_step (LrgBond *self,
 		self->place = _lrg_air_gas_ref_snapshot (self->gas);
 	join_floors (self);
 	/* taps and drains of others change how much there is, not how warm it is */
-	self->flow_mass = _lrg_bond_flow_mass (self);
+	if (self->flow != NULL)
+	{
+		const gdouble now = strayed (self);
+
+		self->energy_left += (now - self->flow_strayed) * _lrg_bond_enthalpy (self, (guint) self->flow_liquid, self->flow_temperature);
+		self->flow_strayed = now;
+	}
 	for (i = 0; i < self->pipes->len; i++)
 	{
 		BondPipe *p = &g_array_index (self->pipes, BondPipe, i);
@@ -1963,6 +1982,7 @@ lrg_bond_set_flow (LrgBond       *self,
 
 		lrg_liquid_flow_get_passed_volume (flow, &added, &left, &spilled);
 		self->flow_given = added - left - spilled;
+		self->flow_strayed = 0.0;
 	}
 }
 
@@ -2493,20 +2513,13 @@ lrg_bond_get_ledger (LrgBond       *self,
 	}
 	if (self->flow != NULL)
 	{
-		const gdouble rho = bond_density (self, (guint) self->flow_liquid);
 		const gdouble mass = _lrg_bond_flow_mass (self);
-		gdouble       added;
-		gdouble       left;
-		gdouble       spilled;
-		gdouble       own;
+		const gdouble own = strayed (self);
 
-		lrg_liquid_flow_get_passed_volume (self->flow, &added, &left, &spilled);
-		/* what taps, drains and rain did without asking */
-		own = (left + spilled - added + self->flow_given) * rho;
 		out->liquid[self->flow_liquid] += mass;
 		out->liquid_left[self->flow_liquid] += own;
 		out->energy += mass * _lrg_bond_enthalpy (self, (guint) self->flow_liquid, self->flow_temperature);
-		out->energy_left += own * _lrg_bond_enthalpy (self, (guint) self->flow_liquid, self->flow_temperature);
+		out->energy_left += (own - self->flow_strayed) * _lrg_bond_enthalpy (self, (guint) self->flow_liquid, self->flow_temperature);
 	}
 	if (self->gas != NULL)
 	{

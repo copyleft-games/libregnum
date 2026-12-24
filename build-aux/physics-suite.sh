@@ -98,7 +98,33 @@ test-liquid-sound /liquid/bubbles/rising
 test-liquid-particles /liquid/particles/column
 test-liquid-particles /liquid/particles/cup
 test-liquid-particles /liquid/particles/honey
-test-liquid-particles /liquid/particles/drop"
+test-liquid-particles /liquid/particles/drop
+test-bond /bond/vapour
+test-bond /bond/drying
+test-bond /bond/torricelli
+test-bond /bond/pressed-tank
+test-bond /bond/bell
+test-bond /bond/swing
+test-bond /bond/pipe
+test-bond /bond/thick-pipe
+test-bond /bond/siphon
+test-bond /bond/siphon-breaks
+test-bond /bond/tube
+test-bond /bond/glug
+test-bond /bond/pump
+test-bond /bond/gas-pipe
+test-bond /bond/door
+test-bond /bond/kettle
+test-bond /bond/pressure-cooker
+test-bond /bond/humid
+test-bond /bond/bubbles
+test-bond /bond/pool-fire
+test-bond /bond/smother
+test-bond /bond/oil-on-water
+test-bond /bond/full
+test-bond-rooms /bond/rooms/cabin
+test-bond-rooms /bond/rooms/push
+test-bond-rooms /bond/rooms/vented"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

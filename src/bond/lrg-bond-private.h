@@ -158,10 +158,9 @@ struct _LrgBond
 	gdouble         flow_solved[BOND_N];
 	gdouble         flow_mixed[BOND_K];    /* kg of other liquids in the flow */
 	gdouble         flow_given;            /* m3 from here into the flow, net */
-	gdouble         flow_mass;             /* kg when the heat of it was last looked at */
+	gdouble         flow_strayed;          /* kg that others took from it, when last looked at */
 	gdouble         life;                  /* s since evaporation was last worked out */
 	gdouble         film;                  /* kg on the walls of rooms */
-	gdouble         strayed_heat;
 
 	/* the books */
 	gdouble         liquid_left[BOND_K];

@@ -49,7 +49,7 @@ typedef struct
 	gint32 y0;           /* first and last cell */
 	gint32 y1;
 	gint32 next[4];      /* the widest neighbour at -x, +x, -z, +z, or -1 */
-	gfloat wall[4];      /* closed share of each side */
+	gfloat wall[4];      /* closed share of each side; below 0 where openings lie over each other */
 	guint8 outside;      /* bits of sides where the place ends openly */
 	guint8 sky;
 } Span;
@@ -479,7 +479,7 @@ relate (LrgLiquidFlow *self,
 		const guint32 other = l->a == i ? l->b : l->a;
 
 		k = l->dir * 2u + (l->a == i ? 1u : 0u);
-		s->wall[k] = MAX (0.0f, s->wall[k] - l->width);
+		s->wall[k] -= l->width;
 		/* the one whose floor is nearest */
 		if (!l->narrow && (s->next[k] < 0 || fabsf (SPAN (self, s->next[k])->floor - s->floor) >
 		                                         fabsf (SPAN (self, other)->floor - s->floor)))
@@ -1107,7 +1107,8 @@ face_state (LrgLiquidFlow *self,
 }
 
 /* Metres of liquid that the air over a span presses with, more than the air
- * outside.  A span that is full has none over it. */
+ * outside.  A column that touches the ceiling of a room with air in it is pressed
+ * all the same: else it would draw liquid up from those beside it. */
 static inline gdouble
 load_of (LrgLiquidFlow *self,
          guint32        i,
@@ -1116,7 +1117,7 @@ load_of (LrgLiquidFlow *self,
 	const guint number = self->pockets->len > 0 && self->pocket_round[i] == self->round ? self->pocket[i] : 0;
 
 	*out_pocket = NULL;
-	if (number == 0 || self->h[i] > SPAN (self, i)->room)
+	if (number == 0)
 		return 0.0;
 	*out_pocket = &g_array_index (self->pockets, LiquidPocket, number - 1u);
 	return (*out_pocket)->now / (self->liquid->density * self->gravity);
@@ -1561,7 +1562,16 @@ state_pass (guint    first,
 				 * liquid stops it: in a slit that is nothing. */
 				const gdouble before_it = MAX (sp->wall[side] - 1.0 + MIN ((gdouble) sp->area, 1.0), 0.0);
 
-				if (sp->wall[side] <= 0.0f || (sp->outside & (1u << side)))
+				if (sp->outside & (1u << side))
+					continue;
+				if (sp->wall[side] < 0.0f)
+				{
+					/* over and under something that hangs in the liquid: each of the two
+					 * openings has brought the pressure of the whole side */
+					sum[2 + side / 2] -= sign * sp->wall[side] * 0.5 * g * before * before;
+					continue;
+				}
+				if (sp->wall[side] <= 0.0f)
 					continue;
 				sum[2 + side / 2] -= sign * (sp->wall[side] * 0.5 * g * before * before +
 				                             (m > 0.0 ? before_it * m * (2.0 * m / before + c) : 0.0));
