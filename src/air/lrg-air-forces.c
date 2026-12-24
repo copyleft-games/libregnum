@@ -214,7 +214,8 @@ add_parts (LrgPhysicsShape *shape,
 		}
 		if (kind == LRG_PHYSICS_SHAPE_KIND_CONVEX_HULL)
 		{
-			const gfloat *points = lrg_physics_shape_get_hull_vertices (shape, NULL);
+			guint         n_floats = 0;
+			const gfloat *points = lrg_physics_shape_get_hull_vertices (shape, &n_floats);
 			gfloat        shadow[3] = { 0.0f, 0.0f, 0.0f };
 
 			for (i = 0; i < lrg_physics_shape_get_hull_face_count (shape); i++)
@@ -224,7 +225,7 @@ add_parts (LrgPhysicsShape *shape,
 				gfloat       area[3] = { 0.0f, 0.0f, 0.0f };
 				guint        j;
 
-				for (j = 1; face != NULL && j + 1u < n; j++)
+				for (j = 1; points != NULL && face != NULL && j + 1u < n; j++)
 				{
 					const gfloat *a = points + 3u * face[0];
 					const gfloat *b = points + 3u * face[j];

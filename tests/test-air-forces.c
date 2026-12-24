@@ -464,6 +464,34 @@ test_many (void)
 	clear_lab (&lab);
 }
 
+/* A crate that broke is made of hulls: one as large as a box feels the wind as
+ * the box does, and half of it along a diagonal cut feels less. */
+static void
+test_hull (void)
+{
+	const gfloat               half[3] = { 0.3f, 0.2f, 0.1f };
+	const gfloat               wind[3] = { 8.0f, 2.0f, -5.0f };
+	gfloat                     corners[24];
+	g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (half[0], half[1], half[2]);
+	g_autoptr(LrgPhysicsShape) hull = NULL;
+	gfloat                     force[2][3];
+	gfloat                     torque[2][3];
+	guint                      i;
+	guint                      k;
+
+	for (i = 0; i < 8; i++)
+		for (k = 0; k < 3; k++)
+			corners[3u * i + k] = (i >> k & 1u) ? half[k] : -half[k];
+	hull = lrg_physics_shape_new_convex_hull (corners, 24, 0.0f, NULL);
+	g_assert_nonnull (hull);
+	lrg_air_drag_on_shape (box, 1.2f, wind, NULL, 0.01f, force[0], torque[0]);
+	lrg_air_drag_on_shape (hull, 1.2f, wind, NULL, 0.01f, force[1], torque[1]);
+	g_test_message ("box %.3f %.3f %.3f N, hull %.3f %.3f %.3f", (gdouble) force[0][0], (gdouble) force[0][1], (gdouble) force[0][2],
+	                (gdouble) force[1][0], (gdouble) force[1][1], (gdouble) force[1][2]);
+	for (k = 0; k < 3; k++)
+		g_assert_cmpfloat (fabsf (force[0][k] - force[1][k]), <, 0.02f * fabsf (force[0][k]) + 1e-4f);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -477,5 +505,6 @@ main (int   argc,
 	g_test_add_func ("/air-forces/person", test_person);
 	g_test_add_func ("/air-forces/uplift", test_uplift);
 	g_test_add_func ("/air-forces/many", test_many);
+	g_test_add_func ("/air/forces/hull", test_hull);
 	return g_test_run ();
 }
