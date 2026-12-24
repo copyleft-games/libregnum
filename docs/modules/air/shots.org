@@ -187,7 +187,7 @@ The levels were not adjusted to the levels: the numbers of a preset are heights 
 | A bullet into tile, soil, glass | 0.44, 0.31, 1.2 |
 | Carrying a blast, a casing on tile, a ringing pane to the listener | 0.09, 0.6, 3 |
 
-The level of =air-range= (48 tiles, 23 shots, physics, breaking and all sounds) takes 0.39 ms a step and 4.9 ms at the longest, after 74 ms in its first step, in which the tiles are cracked.
+The level of =air-range= (48 tiles, 23 shots, physics, breaking and all sounds) takes 0.35 to 0.6 ms a step and 4 to 7 ms at the longest, after some 70 ms in its first step, in which the tiles are cracked.
 
 ** Example
 :PROPERTIES:

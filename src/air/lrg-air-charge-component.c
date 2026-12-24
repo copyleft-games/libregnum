@@ -14,6 +14,7 @@
 #include "lrg-air-grid.h"
 #include "lrg-air-sound-bus.h"
 #include "../world3d/lrg-world3d.h"
+#include "../graphics/lrg-material.h"
 #include "../world3d/components/lrg-light-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
@@ -99,17 +100,20 @@ show_flash (LrgAirChargeComponent *self,
 {
 	g_autoptr(LrgLightComponent)        light = lrg_light_component_new_with_kind (LRG_LIGHT3D_POINT);
 	g_autoptr(LrgMeshRendererComponent) fire = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_UV_SPHERE);
+	g_autoptr(LrgMaterial)              glow = lrg_material_new ();
 	gfloat                              size = (gfloat) cbrt (tnt);
 
 	/* some metre for a kilogram, for some 50 ms: estimates */
 	self->flash = lrg_entity3d_new_with_name ("Explosion");
 	lrg_light_component_set_color (light, 1.0f, 0.8f, 0.5f);
 	lrg_light_component_set_range (light, 40.0f * size);
-	lrg_light_component_set_intensity (light, 60.0f * size);
+	lrg_light_component_set_intensity (light, 14.0f * size);
 	lrg_light_component_set_cast_shadows (light, FALSE);
 	g_object_set (fire, "radius", 1.0f * size, "cast-shadows", FALSE, NULL);
-	lrg_mesh_renderer_component_set_color (fire, 1.0f, 0.9f, 0.7f, 1.0f);
-	lrg_mesh_renderer_component_set_emission (fire, 1.0f, 0.8f, 0.5f, 20.0f);
+	/* it shines by itself: no light falls on it */
+	lrg_material_set_shading_model (glow, LRG_SHADING_MODEL_UNLIT);
+	lrg_material_set_base_color (glow, 1.0f, 0.93f, 0.72f, 1.0f);
+	lrg_mesh_renderer_component_set_material (fire, G_OBJECT (glow));
 	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (light));
 	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (fire));
 	lrg_entity3d_set_position (self->flash, at);
