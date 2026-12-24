@@ -16,7 +16,8 @@
 #include "lrg-mesh-modify.h"
 #include "lrg-sculpt-core-private.h"
 
-#define MAX_VERTICES (50000000u)
+/* some 600 bytes each while they are made */
+#define MAX_VERTICES (10000000u)
 
 typedef struct
 {
@@ -171,6 +172,27 @@ spread_evenly (LrgSculptCore     *core,
 	_lrg_sculpt_core_moved (core, (const guint32 *) (gpointer) moved->data, moved->len);
 }
 
+/* Cuts until no edge is longer: one call of the core stops after a million
+ * cuts, which is less than a large surface needs.  FALSE when there would be
+ * more than MAX_VERTICES. */
+static gboolean
+cut_all (LrgSculptCore *core,
+         const gdouble *center,
+         gdouble        radius,
+         gdouble        longest)
+{
+	guint before;
+
+	do
+	{
+		before = core->mesh->n_vertices;
+		_lrg_sculpt_core_begin (core);
+		_lrg_sculpt_core_refine (core, center, radius, longest, 0.0, MAX_VERTICES);
+		_lrg_sculpt_edit_free (_lrg_sculpt_core_finish (core));
+	} while (core->mesh->n_vertices < MAX_VERTICES && core->mesh->n_vertices - before >= SC_MAX_CHANGES);
+	return core->mesh->n_vertices < MAX_VERTICES;
+}
+
 LrgMeshData *
 lrg_mesh_data_remesh_even (const LrgMeshData  *self,
                            gfloat              edge_length,
@@ -187,6 +209,7 @@ lrg_mesh_data_remesh_even (const LrgMeshData  *self,
 	gdouble                   center[3];
 	gdouble                   radius = 0.0;
 	gfloat                    longest = 0.0f;
+	gboolean                  fits;
 	guint                     i;
 	gint                      k;
 
@@ -212,7 +235,11 @@ lrg_mesh_data_remesh_even (const LrgMeshData  *self,
 	}
 	if (!(edge_length > 0.0f))
 		edge_length = longest / 64.0f;
-	if (!(edge_length > longest * 1e-5f))
+	/* no triangle with edges up to 4/3 of the length covers more than 0.77 of
+	 * its square, and there are two of them for each vertex */
+	fits = edge_length > longest * 1e-5f &&
+	       lrg_mesh_data_get_surface_area (source) / (1.54 * edge_length * edge_length) < MAX_VERTICES;
+	if (!fits)
 	{
 		_lrg_sculpt_core_free (core);
 		g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT,
@@ -226,6 +253,13 @@ lrg_mesh_data_remesh_even (const LrgMeshData  *self,
 		return NULL;
 	}
 	radius = sqrt (radius) + edge_length;
+	if (!cut_all (core, center, radius, edge_length * 4.0 / 3.0))
+	{
+		_lrg_sculpt_core_free (core);
+		g_set_error_literal (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT,
+		                     "edges that short would need too many triangles");
+		return NULL;
+	}
 	for (i = 0; i < CLAMP (iterations, 1, 100); i++)
 	{
 		_lrg_sculpt_core_begin (core);

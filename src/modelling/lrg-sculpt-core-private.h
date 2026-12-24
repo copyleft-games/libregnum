@@ -218,6 +218,9 @@ G_GNUC_INTERNAL void _lrg_sculpt_core_swap (LrgSculptCore *self,
 G_GNUC_INTERNAL void  _lrg_sculpt_edit_free (ScEdit *edit);
 G_GNUC_INTERNAL gsize _lrg_sculpt_edit_size (const ScEdit *edit);
 
+/* one call of the next cuts no more edges than this, and joins no more */
+#define SC_MAX_CHANGES (1u << 20)
+
 /* Cuts edges longer than @longest and joins the ends of edges shorter than
  * @shortest (0: none) that reach into the sphere.  At most @max_vertices
  * vertices are made.  Returns the number of edges changed. */

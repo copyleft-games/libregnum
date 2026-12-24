@@ -450,6 +450,30 @@ test_even (void)
 	}
 	g_assert_null (lrg_mesh_data_remesh_even (box, 1e-9f, 180.0f, 1, &error));
 	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+	g_clear_error (&error);
+	/* not a mesh of longer edges either */
+	g_assert_null (lrg_mesh_data_remesh_even (box, 1e-4f, 180.0f, 1, &error));
+	g_assert_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_LIMIT);
+}
+
+/* More triangles than one call of the sculpting core makes. */
+static void
+test_even_fine (void)
+{
+	g_autoptr(LrgMeshData) box = new_box (0, 0, 0, 1, 1, 1);
+	g_autoptr(LrgMeshData) even = NULL;
+	g_autoptr(GError)      error = NULL;
+	gdouble                mean;
+
+	if (!g_test_perf ())
+	{
+		g_test_skip ("run with -m perf");
+		return;
+	}
+	even = lrg_mesh_data_remesh_even (box, 0.0015f, 180.0f, 1, &error);
+	g_assert_no_error (error);
+	unevenness (even, &mean);
+	g_assert_cmpfloat_with_epsilon (mean, 0.0015, 0.0004);
 }
 
 int
@@ -464,6 +488,7 @@ main (int   argc,
 	g_test_add_func ("/mesh-boolean/random", test_random);
 	g_test_add_func ("/mesh-boolean/large", test_large);
 	g_test_add_func ("/mesh-boolean/even", test_even);
+	g_test_add_func ("/mesh-boolean/even-fine", test_even_fine);
 
 	return g_test_run ();
 }

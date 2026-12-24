@@ -88,7 +88,7 @@ Both meshes must be closed: every edge has as many triangles one way round as th
 
 A mesh that runs through itself is taken as it is wound: where it overlaps itself counts as inside twice.
 
-=lrg_mesh_data_remesh_even()= is its companion for the triangles: it cuts long edges, joins short ones, turns thin triangles and spreads the vertices over the unchanged surface. Hard edges, borders and uv seams stay. It makes triangles, not quads.
+=lrg_mesh_data_remesh_even()= is its companion for the triangles: it cuts long edges, joins short ones, turns thin triangles and spreads the vertices over the unchanged surface. Hard edges, borders and uv seams stay. It makes triangles, not quads. Edge lengths that would need more than ten million vertices are an error (=LRG_MESH_DATA_ERROR_LIMIT=), not a coarser mesh.
 
 ** Voxels
 :PROPERTIES:
