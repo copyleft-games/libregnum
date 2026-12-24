@@ -257,39 +257,6 @@ LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_liquid_particles_read_loads (LrgLiquidParticles *self,
                                                 guint              *out_n);
 
-typedef struct _LrgLiquidTotals LrgLiquidTotals;
-
-/**
- * LrgLiquidTotals:
- * @volume: (array fixed-size=4): of each liquid, m3
- * @matter: (array fixed-size=3): of each matter, kg
- * @heat: J, counted from liquid at 0 degrees Celsius; below 0 when it is
- *   colder or has set
- * @temperature: the mean, in kelvin
- *
- * The books of an #LrgLiquidParticles.  What comes and goes changes them, what
- * happens inside does not.
- *
- * Since: 0.36
- */
-struct _LrgLiquidTotals
-{
-	gdouble volume[4];
-	gdouble matter[3];
-	gdouble heat;
-	gdouble temperature;
-};
-
-LRG_AVAILABLE_IN_ALL
-GType lrg_liquid_totals_get_type (void) G_GNUC_CONST;
-#define LRG_TYPE_LIQUID_TOTALS (lrg_liquid_totals_get_type ())
-
-LRG_AVAILABLE_IN_ALL
-LrgLiquidTotals * lrg_liquid_totals_copy (const LrgLiquidTotals *self);
-
-LRG_AVAILABLE_IN_ALL
-void lrg_liquid_totals_free (LrgLiquidTotals *self);
-
 /**
  * lrg_liquid_particles_get_totals:
  * @self: an #LrgLiquidParticles

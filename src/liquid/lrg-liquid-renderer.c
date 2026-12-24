@@ -292,7 +292,9 @@ static const gchar shade_fs[] =
 	"    gl_FragDepth = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);\n"
 	"    if (view_dist(texture(sceneDepth, uv).r) < z) discard;\n"
 	"    if (optics.w > 0.5) { finalColor = vec4(0.0); return; }\n"
-	"    vec3 n = normalize(cross(side(here, vec2(pixel.x, 0.0)), side(here, vec2(0.0, pixel.y))));\n"
+	/* over a part of a ball: what is flat has not the grain of its particles */
+	"    vec2 wide = pixel * clamp(0.25 * radius * projection[1][1] / (lin.z > 0.5 ? 1.0 : z) / pixel.y, 1.0, 6.0);\n"
+	"    vec3 n = normalize(cross(side(here, vec2(wide.x, 0.0)), side(here, vec2(0.0, wide.y))));\n"
 	"    vec3 v = normalize(lin.z > 0.5 ? vec3(0.0, 0.0, 1.0) : -here);\n"
 	"    if (dot(n, v) < 0.0) n = -n;\n"
 	"    vec4 amount = texture(amounts, uv);\n"
@@ -1328,6 +1330,9 @@ follow_jets (LrgLiquidParticlesComponent *self,
 			continue;
 		if (!lrg_component_get_enabled (c) || !lrg_entity3d_is_active_in_hierarchy (entity))
 			rate = matter_rate = heat = 0.0f;
+		/* the floors around the box have them, if there are any */
+		if (!jet && self->flow != NULL)
+			continue;
 		if (matter_rate > 0.0f && (number = number_of (self, matter, TRUE)) != G_MAXUINT)
 			lrg_liquid_particles_give_matter (self->particles, p, MAX (radius, self->cell), number, (gdouble) matter_rate * delta);
 		if (heat != 0.0f)

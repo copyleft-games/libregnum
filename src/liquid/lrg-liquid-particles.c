@@ -163,6 +163,9 @@ struct _LrgLiquidParticles
 	LrgLiquidFlow  *flow;
 	guint32         flow_round;    /* of it, when this was last advanced */
 	gdouble         owed;          /* part of a particle the flow gave */
+	guint           flow_kind[LIQUID_MIX_MATTERS];      /* our number of each matter of the flow, and one */
+	gdouble         flow_matter[LIQUID_MIX_MATTERS];    /* kg of it that are here, */
+	gdouble         flow_warmth;   /* and m3 K */
 	gfloat         *ground;        /* 4 a column: height that swallows, 1, surface and floor of what stands there;
 	                                * then the wind at 4 x 4 x 4 places */
 
@@ -220,20 +223,6 @@ static void lrg_liquid_particles_field_init (LrgLiquidFieldInterface *iface);
 
 G_DEFINE_FINAL_TYPE_WITH_CODE (LrgLiquidParticles, lrg_liquid_particles, G_TYPE_OBJECT,
                                G_IMPLEMENT_INTERFACE (LRG_TYPE_LIQUID_FIELD, lrg_liquid_particles_field_init))
-
-G_DEFINE_BOXED_TYPE (LrgLiquidTotals, lrg_liquid_totals, lrg_liquid_totals_copy, lrg_liquid_totals_free)
-
-LrgLiquidTotals *
-lrg_liquid_totals_copy (const LrgLiquidTotals *self)
-{
-	return g_memdup2 (self, sizeof *self);
-}
-
-void
-lrg_liquid_totals_free (LrgLiquidTotals *self)
-{
-	g_free (self);
-}
 
 enum
 {
@@ -2648,6 +2637,8 @@ add_particle (LrgLiquidParticles *self,
 	return TRUE;
 }
 
+static gboolean load_up (LrgLiquidParticles *self);
+
 static void
 give_back (LrgLiquidParticles *self,
            guint               slot,
@@ -2659,7 +2650,24 @@ give_back (LrgLiquidParticles *self,
 	g_array_append_val (self->empty, s);
 	self->count--;
 	if (self->flow != NULL)
-		lrg_liquid_flow_add_volume (self->flow, x, self->dx, (gfloat) lrg_liquid_particles_get_particle_volume (self), v);
+	{
+		/* What came from the floors goes back to them, each particle its
+		 * part: the card does not tell what the one that left had, but so
+		 * the books of the flow are right. */
+		const gdouble one = lrg_liquid_particles_get_particle_volume (self);
+		const gdouble part = 1.0 / (self->count + 1.0);
+		const gdouble warmth = self->flow_warmth > 0.0 ? self->flow_warmth * part / one : 0.0;
+		gdouble       matter[LIQUID_MIX_MATTERS];
+		guint         k;
+
+		for (k = 0; k < LIQUID_MIX_MATTERS; k++)
+		{
+			matter[k] = self->flow_matter[k] * part / one;
+			self->flow_matter[k] -= self->flow_matter[k] * part;
+		}
+		self->flow_warmth -= self->flow_warmth * part;
+		_lrg_liquid_flow_add_loaded (self->flow, x, self->dx, (gfloat) one, v, warmth, matter);
+	}
 }
 
 /* A cylinder of new liquid as long as it moves in @dt. */
@@ -2940,6 +2948,49 @@ hear_reports (LrgLiquidParticles *self,
 	}
 }
 
+/* What a fall brings, in our numbers of the matters. */
+static void
+take_load (LrgLiquidParticles  *self,
+           const LrgLiquidFall *fall,
+           gfloat               volume,
+           gfloat              *out_matter)
+{
+	guint k;
+
+	for (k = 0; k < LIQUID_MIX_MATTERS; k++)
+	{
+		const LrgLiquidMatter *m = _lrg_liquid_flow_get_matter (self->flow, k);
+		guint                  i;
+
+		if (m == NULL || !(fall->matter[k] > 0.0f))
+			continue;
+		if (self->flow_kind[k] == 0)
+		{
+			/* the same as one there is, or another */
+			for (i = 0; i < LIQUID_MIX_MATTERS; i++)
+			{
+				const LrgLiquidMatter *own = lrg_liquid_particles_get_matter (self, i);
+
+				if (own != NULL && memcmp (own, m, sizeof *own) == 0)
+					break;
+			}
+			if (i == LIQUID_MIX_MATTERS)
+				i = lrg_liquid_particles_add_matter (self, m);
+			self->flow_kind[k] = i + 1 == 0 ? G_MAXUINT : i + 1;
+		}
+		self->flow_matter[k] += (gdouble) fall->matter[k] * volume;
+		if (self->flow_kind[k] != G_MAXUINT)
+			out_matter[self->flow_kind[k] - 1] = fall->matter[k];
+	}
+	if (_lrg_liquid_flow_is_warm (self->flow))
+	{
+		self->coldest = MIN (self->coldest, fall->temperature);
+		self->hottest = MAX (self->hottest, fall->temperature);
+		if (load_up (self))
+			self->flow_warmth += (gdouble) fall->temperature * volume;
+	}
+}
+
 static gboolean
 on_spill (const LrgLiquidFall *fall,
           gfloat               volume,
@@ -2954,6 +3005,7 @@ on_spill (const LrgLiquidFall *fall,
 	guint               k;
 	guint               n;
 	gdouble             want;
+	gfloat              matter[LIQUID_MIX_MATTERS] = { 0.0f, 0.0f, 0.0f };
 
 	/* those that stand still, as their entity does, take nothing: it would be
 	 * gone */
@@ -2970,6 +3022,7 @@ on_spill (const LrgLiquidFall *fall,
 		return FALSE;
 	self->owed = want - n;
 	thick = fall->rate / MAX (fall->width * speed, 1e-6f);
+	take_load (self, fall, volume, matter);
 	for (k = 0; k < n; k++)
 	{
 		gfloat side = ((gfloat) g_rand_double (self->rand) - 0.5f) * fall->width;
@@ -2978,7 +3031,7 @@ on_spill (const LrgLiquidFall *fall,
 		x[0] = fall->position[0] - nz * side + nx * self->dx * (gfloat) g_rand_double (self->rand);
 		x[1] = fall->position[1] + ((gfloat) g_rand_double (self->rand) - 0.5f) * thick;
 		x[2] = fall->position[2] + nx * side + nz * self->dx * (gfloat) g_rand_double (self->rand);
-		if (!add_particle (self, 0, x, fall->velocity, warmth_of_new (self, 0), self->matter))
+		if (!add_particle (self, 0, x, fall->velocity, fall->temperature, matter))
 			break;
 	}
 	/* what found no place comes with the next */
@@ -4018,6 +4071,9 @@ lrg_liquid_particles_set_flow (LrgLiquidParticles *self,
 	if (self->flow != NULL)
 		_lrg_liquid_flow_remove_taker (self->flow, self);
 	g_set_object (&self->flow, flow);
+	memset (self->flow_kind, 0, sizeof self->flow_kind);
+	memset (self->flow_matter, 0, sizeof self->flow_matter);
+	self->flow_warmth = 0.0;
 	if (flow == NULL)
 		return;
 	self->flow_round = _lrg_liquid_flow_get_round (flow);

@@ -119,4 +119,38 @@ gfloat lrg_liquid_matter_get_settling_speed (const LrgLiquidMatter *self,
                                              gfloat                 concentration,
                                              gfloat                 gravity);
 
+typedef struct _LrgLiquidTotals LrgLiquidTotals;
+
+/**
+ * LrgLiquidTotals:
+ * @volume: (array fixed-size=4): of each liquid, m3; on floors the second is
+ *   the film
+ * @matter: (array fixed-size=3): of each matter, kg
+ * @heat: J, counted from liquid at 0 degrees Celsius; below 0 when it is
+ *   colder or has set
+ * @temperature: the mean, in kelvin
+ *
+ * The books of an #LrgLiquidParticles or an #LrgLiquidFlow.  What comes and goes changes them, what
+ * happens inside does not.
+ *
+ * Since: 0.36
+ */
+struct _LrgLiquidTotals
+{
+	gdouble volume[4];
+	gdouble matter[3];
+	gdouble heat;
+	gdouble temperature;
+};
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_liquid_totals_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_LIQUID_TOTALS (lrg_liquid_totals_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+LrgLiquidTotals * lrg_liquid_totals_copy (const LrgLiquidTotals *self);
+
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_totals_free (LrgLiquidTotals *self);
+
 G_END_DECLS
