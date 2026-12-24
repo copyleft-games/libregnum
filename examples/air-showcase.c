@@ -72,10 +72,10 @@ typedef struct
 } Shot;
 
 static const Shot shots[] = {
-	{ 0.0, { { 4.22f, 1.78f, 5.86f }, { 4.12f, 1.74f, 5.90f } }, { { 3.05f, 1.26f, 7.35f }, { 3.05f, 1.28f, 7.45f } }, 62.0f, LOUD,
+	{ 0.0, { { 4.17f, 1.78f, 5.92f }, { 4.08f, 1.74f, 5.95f } }, { { 3.05f, 1.26f, 7.35f }, { 3.05f, 1.28f, 7.45f } }, 62.0f, LOUD,
 	  "In the bathroom", "A 9 mm pistol between bare tiles" },
 	{ 8.0, { { 13.35f, 1.6f, 1.95f }, { 13.3f, 1.6f, 2.2f } }, { { 12.75f, 1.32f, 5.2f }, { 12.65f, 1.32f, 5.2f } }, 60.0f, LOUD,
-	  "The same, round the corner", "11 m further on, at the same volume: quieter, and duller" },
+	  "The same, round the corner", "11 m further on, at the same volume" },
 	{ 16.0, { { 7.62f, 1.6f, 5.42f }, { 7.82f, 1.56f, 5.4f } }, { { 9.75f, 1.22f, 4.12f }, { 9.75f, 1.18f, 4.15f } }, 62.0f, QUIET,
 	  "A storm", "28 m/s against an old pane of 2 mm" },
 	{ 33.0, { { 12.66f, 1.3f, 5.4f }, { 12.72f, 1.02f, 5.34f } }, { { 13.25f, 0.72f, 1.6f }, { 13.3f, 0.5f, 1.9f } }, 58.0f, QUIET,
@@ -621,17 +621,23 @@ write_caption (const Show *show,
 	const Color   grey = { 208, 205, 198, seen };
 	const gfloat  left = 64.0f * unit;
 	g_autofree gchar *gain = NULL;
+	g_autofree gchar *more = NULL;
 	Vector2       size;
 
+	/* a recorder has a volume of its own */
 	if (microphone != NULL)
-		gain = g_strdup_printf ("Heard by: %s", microphone);
+	{
+		more = g_strndup (shot->more, strcspn (shot->more, ","));
+		gain = g_strcmp0 (microphone, "body-camera") == 0 ? g_strdup ("Recorded by a worn camera, which sets its own level")
+		                                                  : g_strdup_printf ("Recorded by: %s", microphone);
+	}
 	else if (show->loud > 0.0 || shot->full_scale >= LOUD)
 		gain = g_strdup_printf ("Volume: %.0f dB is full scale", show->loud > 0.0 ? show->loud : shot->full_scale);
 	else
 		gain = g_strdup_printf ("Volume: %.0f dB is full scale, turned up by %.0f dB", shot->full_scale, LOUD - shot->full_scale);
 	DrawRectangleGradientV (0, height - (gint) (230.0f * unit), width, (gint) (230.0f * unit), (Color) { 0, 0, 0, 0 }, (Color) { 0, 0, 0, 185 });
 	DrawTextEx (large, shot->text, (Vector2) { left, (gfloat) height - 150.0f * unit }, 56.0f * unit, 0.0f, white);
-	DrawTextEx (small, shot->more, (Vector2) { left, (gfloat) height - 82.0f * unit }, 34.0f * unit, 0.0f, grey);
+	DrawTextEx (small, more != NULL ? more : shot->more, (Vector2) { left, (gfloat) height - 82.0f * unit }, 34.0f * unit, 0.0f, grey);
 	size = MeasureTextEx (small, gain, 34.0f * unit, 0.0f);
 	DrawTextEx (small, gain, (Vector2) { (gfloat) width - left - size.x, (gfloat) height - 82.0f * unit }, 34.0f * unit, 0.0f, grey);
 }
@@ -818,6 +824,7 @@ measure (const gchar  *level,
 {
 	static const LrgAirQuality    qualities[] = { LRG_AIR_QUALITY_OFF, LRG_AIR_QUALITY_LOW, LRG_AIR_QUALITY_MEDIUM, LRG_AIR_QUALITY_HIGH };
 	g_autoptr(GrlWindow)          window = NULL;
+	g_autoptr(GrlRenderTexture)   canvas = NULL;
 	g_autofree gchar             *directory = g_path_get_dirname (level);
 	g_autoptr(GEnumClass)         looks_class = g_type_class_ref (LRG_TYPE_RENDER_QUALITY_LEVEL);
 	const GEnumValue             *level_of_looks;
@@ -825,9 +832,11 @@ measure (const gchar  *level,
 
 	SetTraceLogLevel (LOG_WARNING);
 	SetConfigFlags (FLAG_WINDOW_HIDDEN);
-	window = grl_window_new (width, height, "air-showcase");
+	window = grl_window_new (640, 360, "air-showcase");
 	if (!IsWindowReady ())
 		return 1;
+	/* a window may be made smaller than asked for; this is not */
+	canvas = grl_render_texture_new (width, height);
 	level_of_looks = g_enum_get_value_by_nick (looks_class, render);
 	if (level_of_looks == NULL)
 	{
@@ -891,7 +900,13 @@ measure (const gchar  *level,
 			}
 			camera = make_camera (&show, &shot);
 			start = g_get_monotonic_time ();
-			lrg_world3d_step (show.world, 1.0f / 60.0f);
+			if (show.scene <= 1u)
+			{
+				hold_pistol (&show);
+				break_tiles (&show);
+			}
+			lrg_world3d_step (show.world, (gfloat) STEP);
+			show.time += STEP;
 			ms = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 			if (i >= 60)
 				g_array_append_val (steps[i < 210 ? 0 : i < 360 ? 1 : 2], ms);
@@ -905,7 +920,7 @@ measure (const gchar  *level,
 				start += g_get_monotonic_time () - begun;
 			}
 			grl_window_begin_drawing (window);
-			lrg_world3d_renderer_render (renderer, show.world, camera, NULL, 0, 0);
+			lrg_world3d_renderer_render (renderer, show.world, camera, canvas, 0, 0);
 			rlDrawRenderBatchActive ();
 			grl_window_end_drawing (window);
 			glFinish ();

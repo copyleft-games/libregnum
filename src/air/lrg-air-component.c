@@ -42,14 +42,15 @@ typedef struct
 	guint  sources;
 	gfloat smoke[3];             /* m, 0 for none */
 	guint  smoke_level;
+	guint  pace;                 /* frames the smoke takes for a step */
 } Settings;
 
 static const Settings settings_of[] = {
-	{ 0.0f, 0.0f, 0.0f, 0, 0, { 0.0f, 0.0f, 0.0f }, 0 },
-	{ 0.25f, 0.5f, 10.0f, 4, 24, { 0.0f, 0.0f, 0.0f }, 0 },
-	{ 0.125f, 0.5f, 10.0f, 6, 32, { 8.0f, 4.0f, 8.0f }, 1 },
-	{ 0.125f, 0.25f, 12.0f, 8, 48, { 6.0f, 4.0f, 6.0f }, 0 },
-	{ 0.125f, 0.25f, 16.0f, 12, 96, { 8.0f, 4.0f, 8.0f }, 0 }
+	{ 0.0f, 0.0f, 0.0f, 0, 0, { 0.0f, 0.0f, 0.0f }, 0, 1 },
+	{ 0.25f, 0.5f, 10.0f, 4, 24, { 0.0f, 0.0f, 0.0f }, 0, 1 },
+	{ 0.125f, 0.5f, 10.0f, 6, 32, { 8.0f, 4.0f, 8.0f }, 1, 2 },
+	{ 0.125f, 0.25f, 12.0f, 8, 48, { 6.0f, 4.0f, 6.0f }, 0, 1 },
+	{ 0.125f, 0.25f, 16.0f, 12, 96, { 8.0f, 4.0f, 8.0f }, 0, 1 }
 };
 
 struct _LrgAirComponent
@@ -242,6 +243,7 @@ ensure (LrgAirComponent *self)
 		}
 		else
 			g_object_ref (self->flow);
+		_lrg_air_flow_component_set_pace (self->flow, self->offline ? 1u : s->pace);
 	}
 	if (self->with_sound)
 	{
@@ -331,7 +333,7 @@ save_time (LrgAirComponent *self)
 	/* first the detailed air, which is most of it, takes longer steps; then
 	 * fewer places have a sound of their own */
 	if (self->flow != NULL)
-		_lrg_air_flow_component_set_pace (self->flow, 1u + self->thrift);
+		_lrg_air_flow_component_set_pace (self->flow, (self->offline ? 1u : s->pace) + self->thrift);
 	if (self->own_sound)
 		g_object_set (self->sound, "max-responses", self->thrift >= 2u ? MAX (s->responses / 2u, 2u) : s->responses, NULL);
 }

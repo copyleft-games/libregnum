@@ -23,7 +23,7 @@ One component, =air3d= (=LrgAirComponent=), switches the air of a level on: soun
 |-----------+-------+-------+-------+------------------|
 | off | | | | |
 | low | 25 cm | 50 cm, 10 m around, 4 responses | none | 24 |
-| medium | 12.5 cm | 50 cm, 10 m, 6 | 8 x 4 x 8 m in cells of 25 cm | 32 |
+| medium | 12.5 cm | 50 cm, 10 m, 6 | 8 x 4 x 8 m in cells of 25 cm, every second frame | 32 |
 | high | 12.5 cm | 25 cm, 12 m, 8 | 6 x 4 x 6 m in 12.5 cm | 48 |
 | ultra | 12.5 cm | 25 cm, 16 m, 12 | 8 x 4 x 8 m in 12.5 cm | 96 |
 
@@ -58,7 +58,7 @@ begin_level (LrgWorld3D *world)
 
 - *Budget*: when the thread of the game spends more than =budget= milliseconds a frame on it, the smoke takes longer steps and then fewer places have a response of their own; it takes them up again when there is time (=lrg_air_component_get_thrift()=, =lrg_air_component_get_cost()=). What the graphics card does is not counted.
 - *Background* (=background=, on): the grid is worked out on a thread of its own, so no frame waits for a door or a hole; rooms know of it two steps later. A large level that was not prepared goes on without walls and rooms until its grid is made (=lrg_air_flow_component_get_flow()= is =NULL= so long).
-- *Films*: =lrg_air_component_set_offline()= waits for everything in each step and ignores the budget.
+- *Films*: =lrg_air_component_set_offline()= waits for everything in each step and ignores the budget; on the processor the level then goes the same way each time. What a graphics card adds up may differ in the last digits, and what flutters shows it after some seconds.
 - *Saved games*: it is an =LrgSaveable=. Rooms, gusts, visible smoke, broken panes and their shards, guns, charges, tanks and the liquid on floors are in it ([[file:multiplayer.org::#air-saving][what exactly]]).
 - *Several machines*: [[file:multiplayer.org][multiplayer]]. =seed= is that of the gusts.
 
@@ -99,7 +99,9 @@ begin_level (LrgWorld3D *world)
 | Water 2.2 m deep over a door of 2 m, one room heated | 2.9 kPa against 0 | apart; with 0.2 m even |
 | Rumble of 5 and 15 m/s, 20 to 630 Hz | within 0.6 dB | van den Berg 2006 |
 | Jet of 13.8 m/s through a window of 1 m^{2}, in the room | 68.6 dB | 69.1: 10 + 50 lg v + 10 lg A |
+| A jet of 31 l/s at 4 m/s, 10 cm wide, on the floor 1.9 m below, bare concrete | 84.4 dB | 79: 76 dB a metre and the square of the drop (Hathway, Kang and Johnson 2014), 4 / A |
 | Saved and loaded | pressure and water the same, propane -0.1 % | |
+| Offline twice, with a pane that goes, papers and a fire | the same to the last bit | |
 
 ** The showcase
 :PROPERTIES:
@@ -110,23 +112,33 @@ begin_level (LrgWorld3D *world)
 #+begin_src bash
 make -C examples build/release/examples/air-showcase && cd examples
 build/release/examples/air-showcase                                    # live
+build/release/examples/air-showcase --film /tmp/show.mp4               # picture and sound of the same steps
+build/release/examples/air-showcase --film /tmp/worn.mp4 --microphone body-camera
 build/release/examples/air-showcase --sound /tmp/show.wav              # no window, no card
-build/release/examples/air-showcase --film /tmp/show.mp4 --with-sound /tmp/show.wav
 build/release/examples/air-showcase --measure --width 1920 --height 1080
 #+end_src
 
-The sound has one gain, 150 dB for a full sample, so the bathroom is loud, the corner 7 to 12 dB below it and duller, and wind and water are next to silent beside them, as they are. =--microphone body-camera= has the recorder's own level control, which brings them up.
+The flat is =data/air/showcase.rlevel=: what is solid is there as plain boxes, which sound, wind and water go by, and what is seen is made from the files in =data/air/showcase/= (shapes, surfaces, a man of [[file:../../examples/photoreal-game.org][photoreal-game]] who holds a pistol in both hands).
 
-*What it costs*, Intel Arc B390, 1920 x 1080, photoreal, the card's work and a block of sound included, milliseconds:
+The sound has *one gain for the shots*, 166 dB for a full sample: the loudest peak in the bathroom stays 0.3 dB below that, and round the corner the peak is 18 dB lower and the loudest 50 ms 15.6 dB. By octave the corner loses 20 dB at 500 Hz, 24 at 2 kHz and 29 at 8 kHz. Storm and water would hardly be heard with it. They have one other, 130 dB, which the caption says: that is as far as it can go before the crack of the pane, 128 dB at 2 m, is cut off. Rain, wind and water make some 75 to 88 dB an octave in the room between 90 and 700 Hz and stay quiet beside that crack, as they are. Below 30 Hz nothing is kept, where wind over an ear makes 108 dB. =--microphone body-camera= has the recorder's own level control instead, which brings the quiet parts up.
 
-| Air | Frame, median | 99 % | Level's step, shots | storm | water | worst |
-|-----+---------------+------+---------------------+-------+-------+-------|
-| off | 20.9 | 23.5 | 1.2 | 1.2 | 1.1 | 3.4 |
-| low | 22.6 | 28.1 | 2.0 | 2.7 | 1.9 | 10.3 |
-| medium | 23.3 | 29.2 | 2.5 | 2.9 | 3.0 | 17.6 |
-| high | 24.0 | 30.5 | 3.0 | 3.3 | 3.2 | 22.5 |
+*What it costs*, Intel Arc B390, quality photoreal, the card's work and a block of sound included, milliseconds; other programs ran beside it:
 
-The worst step is the one in which the pane breaks.
+| 1920 x 1080 | Frame, median | 99 % | Level's step, shots | worst | storm | worst | water | worst | Air alone |
+|-------------+---------------+------+---------------------+-------+-------+-------+-------+-------+-----------|
+| off | 33.0 | 56.3 | 1.6 | 3.0 | 1.3 | 2.8 | 3.2 | 4.3 | |
+| low | 34.9 | 48.3 | 2.6 | 4.1 | 2.3 | 6.2 | 4.8 | 8.8 | 0.6 |
+| medium | 36.5 | 48.8 | 3.0 | 5.7 | 2.5 | 3.7 | 5.6 | 11.8 | 0.8 |
+| high | 37.5 | 54.5 | 3.8 | 8.4 | 3.5 | 4.8 | 6.4 | 11.7 | 1.4 |
+
+| 1280 x 720 | Frame, median | 99 % | Level's step, shots | worst | storm | worst | water | worst | Air alone |
+|------------+---------------+------+---------------------+-------+-------+-------+-------+-------+-----------|
+| off | 22.5 | 47.2 | 1.5 | 2.3 | 1.3 | 2.2 | 3.3 | 5.1 | |
+| low | 23.5 | 41.7 | 2.0 | 3.1 | 2.5 | 5.9 | 5.0 | 10.0 | 0.6 |
+| medium | 24.3 | 45.1 | 2.6 | 4.2 | 2.6 | 4.5 | 5.6 | 12.0 | 0.8 |
+| high | 25.3 | 41.5 | 3.4 | 6.0 | 3.4 | 4.7 | 6.6 | 13.0 | 1.4 |
+
+"Air alone" is what =lrg_air_component_get_cost()= says of the game's thread. The flat with its people, glass and ray traced reflections takes more than a frame of 16.7 ms by itself at both sizes. The breaking pane is no longer the worst step; the main is, whose 3D water alone takes 1.8 ms of the thread.
 
 ** Where it stops being right
 :PROPERTIES:
