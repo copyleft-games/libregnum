@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "lrg-mesh-recipe.h"
+#include "lrg-mesh-recipe-private.h"
 #include "lrg-mesh-modify.h"
 #include "lrg-mesh-sculpt.h"
 #include "lrg-modelling-private.h"
@@ -884,6 +885,12 @@ load_mesh (const gchar  *path,
 		}
 	}
 	return mesh;
+}
+
+guint
+_lrg_mesh_recipe_get_version (void)
+{
+	return MESH_VERSION;
 }
 
 LrgMeshData *

@@ -10,11 +10,14 @@
  * body bent by the graphics card is the one the processor bends.
  */
 
+#include <fcntl.h>
 #include <glib/gstdio.h>
 #include <math.h>
 #include <raylib.h>
 #include <rlgl.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <libregnum.h>
 
@@ -221,7 +224,17 @@ test_rig (void)
 		{ "bones: [{name: a, at: [0, 0, 0]}, {name: a, at: [0, 0, 0]}]\n", "already" },
 		{ "bones: [{name: a, at: [0, 0, 0], colour: red}]\n", "unknown key" },
 		{ "bones: [{name: a, at: [0, 0, 0], areas: [{at: [0, 0, 0]}]}]\n", "radii" },
-		{ "bones: [{name: a, at: [0, 0, 0]}]\nlimbs: [{name: l, bones: [a, a]}]\n", "/limbs[0]/bones" }
+		{ "bones: [{name: a, at: [0, 0, 0]}]\nlimbs: [{name: l, bones: [a, a]}]\n", "/limbs[0]/bones" },
+		{ "bones: [{name: a, at: [0, 2, 0]}, {name: b, parent: a, at: [0, 1, 0]}, {name: c, at: [0, 0, 0]}]\n"
+		  "limbs: [{name: l, bones: [a, b, c]}]\n", "\"c\" does not hang on \"b\"" },
+		{ "bones: [{name: a, at: [0, 2, 0]}, {name: b, parent: a, at: [0, 1, 0]}, {name: c, parent: b, at: [0, 0, 0]}]\n"
+		  "limbs: [{name: l, bones: [b, a, c]}]\n", "\"a\" does not hang on \"b\"" },
+		/* the right side has a hand of its own that hangs on nothing */
+		{ "mirror: true\nbones: [{name: c.R, at: [0, 0, 1]}, {name: a.L, at: [0, 2, 0]}, {name: b.L, parent: a.L, at: [0, 1, 0]},\n"
+		  " {name: c.L, parent: b.L, at: [0, 0, 0]}]\nlimbs: [{name: l.L, bones: [a.L, b.L, c.L]}]\n",
+		  "\"c.R\" does not hang on \"b.R\"" },
+		{ "bones: [{name: a, at: [0, 2, 0]}, {name: b, parent: a, at: [0, 1, 0]}, {name: c, parent: b, at: [0, 0, 0]}]\n"
+		  "limbs: [{name: l, bones: [a, b, c], heel: [0, 0, 0]}]\n", "both a heel and a ball" }
 	};
 
 	g_assert_cmpstr (lrg_rig_get_name (rig), ==, "doll");
@@ -383,7 +396,10 @@ test_motion (void)
 		{ "clips: [{name: a, limbs: {hand.L: {turn: [0, 0, 0]}}}]\n", "either" },
 		{ "clips: [{name: a, bones: {hips: {turn: [[0, 0, 0, 0], [0, 1, 1, 1]]}}}]\n", "order" },
 		{ "clips: [{name: a, bones: {hips: {turn: [[0, 0, 0, 0, quickly]]}}}]\n", "quickly" },
-		{ "clips: [{length: 1}]\n", "name" }
+		{ "clips: [{length: 1}]\n", "name" },
+		/* a few words that would fill the memory, in one clip or in several */
+		{ "rate: 240\nclips: [{name: a, length: 3600}]\n", "864001 samples" },
+		{ "rate: 240\nclips: [{name: a, length: 400}, {name: b, length: 400}]\n", "/clips[1]" }
 	};
 
 	g_assert_no_error (error);
@@ -427,6 +443,118 @@ test_motion (void)
 		g_assert_null (lrg_motion_read_clips (wrong[i].text, -1, rig, &bad));
 		g_assert_error (bad, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID);
 		g_assert_nonnull (strstr (bad->message, wrong[i].message));
+	}
+}
+
+/* What the right side does when the file only has the left. */
+static void
+test_mirrored_motion (void)
+{
+	static const gchar text[] =
+		"clips:\n"
+		"- name: carried\n"
+		"  mirror: 0\n"
+		"  bones: {upper_leg.L: {turn: [0, 0, 40]}, upper_leg.R: {turn: [0, 0, 0]}}\n"
+		"  limbs: {hand.L: {with: upper_leg.L, at: [0.2, 1.0, -0.2]}}\n"
+		"- name: held\n"
+		"  loop: true\n"
+		"  mirror: 0.5\n"
+		"  bones: {upper_leg.L: {turn: [[0, 0, 0, 0, hold], [0.5, 0, 0, 40], [1, 0, 0, 0]]}}\n"
+		"- name: once\n"
+		"  mirror: 0\n"
+		"  bones: {upper_leg.L: {turn: [[0, 0, 0, 0], [1, 0, 0, 40]]}}\n";
+	g_autoptr(LrgRig)      rig = new_rig ();
+	g_autoptr(LrgSkeleton) skeleton = lrg_rig_create_skeleton (rig);
+	g_autoptr(GError)      error = NULL;
+	g_autoptr(GPtrArray)   clips = lrg_motion_read_clips (text, -1, rig, &error);
+	LrgBonePose            a, b;
+	guint                  i;
+
+	g_assert_no_error (error);
+	/* the left hand goes with the left leg, the right one with the right leg, which stands */
+	bone_at (find_clip (clips, "carried"), skeleton, 0.5f, "hand.R", &b);
+	g_assert_cmpfloat_with_epsilon (b.position_x, 0.2f, 0.002f);
+	g_assert_cmpfloat_with_epsilon (b.position_y, 1.0f, 0.002f);
+	g_assert_cmpfloat_with_epsilon (b.position_z, 0.2f, 0.002f);
+	/* what is held at the seam is held on the other side */
+	for (i = 0; i < 20; i++)
+	{
+		const gfloat t = ((gfloat) i + 0.5f) / 20.0f;
+
+		bone_at (find_clip (clips, "held"), skeleton, t, "upper_leg.L", &a);
+		bone_at (find_clip (clips, "held"), skeleton, fmodf (t + 0.5f, 1.0f), "upper_leg.R", &b);
+		g_assert_cmpfloat_with_epsilon (a.rotation_z, b.rotation_z, 0.01f);
+	}
+	/* a clip that does not go round ends on both sides */
+	for (i = 0; i <= 4; i++)
+	{
+		bone_at (find_clip (clips, "once"), skeleton, 0.25f * (gfloat) i, "upper_leg.L", &a);
+		bone_at (find_clip (clips, "once"), skeleton, 0.25f * (gfloat) i, "upper_leg.R", &b);
+		g_assert_cmpfloat_with_epsilon (a.rotation_z, b.rotation_z, 1e-4f);
+	}
+}
+
+/* The person the photoreal example ships: many more bones than the doll, so
+ * that arrays grow at every point while it is read. */
+static void
+test_shipped (void)
+{
+	static const gchar *const folders[] = { "", "../", "../../", "../../../" };
+	g_autofree gchar      *rig_path = NULL;
+	g_autofree gchar      *motion_path = NULL;
+	g_autoptr(LrgRig)      rig = NULL;
+	g_autoptr(LrgSkeleton) skeleton = NULL;
+	g_autoptr(GPtrArray)   clips = NULL;
+	g_autoptr(GError)      error = NULL;
+	guint                  i, k, n;
+
+	for (i = 0; i < G_N_ELEMENTS (folders) && rig_path == NULL; i++)
+	{
+		g_autofree gchar *path = g_strconcat (folders[i], "examples/data/photoreal-game/people/person.rig.yaml", NULL);
+
+		if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
+		{
+			rig_path = (gchar *) g_steal_pointer (&path);
+			motion_path = g_strconcat (folders[i], "examples/data/photoreal-game/people/person.motion.yaml", NULL);
+		}
+	}
+	g_assert_nonnull (rig_path);
+	rig = lrg_rig_new_from_file (rig_path, &error);
+	g_assert_no_error (error);
+	n = lrg_rig_get_n_bones (rig);
+	g_assert_cmpuint (n, >, 64);
+	skeleton = lrg_rig_create_skeleton (rig);
+	/* every left bone has its right one, as long and on the other side */
+	for (i = 0; i < n; i++)
+	{
+		const gchar      *name = lrg_rig_get_bone_name (rig, i);
+		g_autofree gchar *other = NULL;
+		LrgBone          *a, *b;
+
+		if (!g_str_has_suffix (name, ".L"))
+			continue;
+		other = g_strdup_printf ("%.*s.R", (gint) strlen (name) - 2, name);
+		a = lrg_skeleton_get_bone_by_name (skeleton, name);
+		b = lrg_skeleton_get_bone_by_name (skeleton, other);
+		g_assert_nonnull (b);
+		g_assert_cmpfloat_with_epsilon (lrg_bone_get_length (a), lrg_bone_get_length (b), 1e-5f);
+		g_assert_cmpfloat_with_epsilon (lrg_bone_get_world_pose (a)->position_z, -lrg_bone_get_world_pose (b)->position_z, 1e-5f);
+	}
+	clips = lrg_motion_load_clips (motion_path, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (clips->len, >, 5);
+	for (i = 0; i < clips->len; i++)
+	{
+		LrgAnimationClip *clip = (LrgAnimationClip *) g_ptr_array_index (clips, i);
+
+		for (k = 0; k <= 4; k++)
+		{
+			LrgBonePose pose;
+
+			bone_at (clip, skeleton, lrg_animation_clip_get_duration (clip) * (gfloat) k / 4.0f, "hand.R", &pose);
+			g_assert_true (isfinite (pose.position_x + pose.position_y + pose.position_z));
+			g_assert_cmpfloat (fabsf (pose.position_x) + fabsf (pose.position_z), <, 3.0f);
+		}
 	}
 }
 
@@ -840,6 +968,64 @@ test_swing (void)
 
 /* In a car at a steady speed the ends hang as in a parked one, and do not
  * tremble with the frames, whatever their number. */
+/* The wind is where it blows to in the world, whichever way the body looks,
+ * and the same text as for a landscape. */
+static void
+test_wind (void)
+{
+	static const gchar * const       winds[] = { "9 0 0", "-9 0 0", "0 9 0" };
+	g_autoptr(LrgLandscapeComponent) land = lrg_landscape_component_new (NULL);
+	Stage                            s;
+	gfloat                           still, nod[2][3];
+	guint                            i, turned;
+
+	stage_begin (&s);
+	run (&s, 2.0f, 0.0f);
+	still = nod_of (&s, "hem", "hips");
+	for (turned = 0; turned < 2; turned++)
+	{
+		const gfloat around[3] = { 0.0f, turned ? 180.0f : 0.0f, 0.0f };
+
+		lrg_entity3d_set_rotation_euler (s.entity, around);
+		for (i = 0; i < G_N_ELEMENTS (winds); i++)
+		{
+			g_autofree gchar *a = NULL, *b = NULL;
+
+			g_object_set (s.person, "wind", winds[i], NULL);
+			g_object_set (land, "wind", winds[i], NULL);
+			g_object_get (s.person, "wind", &a, NULL);
+			g_object_get (land, "wind", &b, NULL);
+			g_assert_cmpstr (a, ==, winds[i]);
+			g_assert_cmpstr (b, ==, winds[i]);
+			run (&s, 3.0f, 0.0f);
+			nod[turned][i] = nod_of (&s, "hem", "hips");
+		}
+	}
+	g_test_message ("still %.1f, wind %.1f %.1f %.1f, turned %.1f %.1f", still, nod[0][0], nod[0][1], nod[0][2], nod[1][0], nod[1][1]);
+	/* forward is a turn to +z; seen from the body it is the other way when
+	 * that has turned round */
+	g_assert_cmpfloat (nod[0][0], >, still + 1.0f);
+	g_assert_cmpfloat (nod[0][1], <, still - 1.0f);
+	g_assert_cmpfloat (nod[1][0], <, still - 1.0f);
+	g_assert_cmpfloat (nod[1][1], >, still + 1.0f);
+	g_assert_cmpfloat_with_epsilon (nod[0][2], still, 0.5f);
+	/* none, and what is no wind changes nothing */
+	g_object_set (s.person, "wind", NULL, NULL);
+	g_object_set (land, "wind", NULL, NULL);
+	for (i = 0; i < 2; i++)
+	{
+		GObject          *object = i == 0 ? G_OBJECT (s.person) : G_OBJECT (land);
+		g_autofree gchar *text = NULL;
+
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*wind is three numbers, \"x y z\", not \"1 2\"*");
+		g_object_set (object, "wind", "1 2", NULL);
+		g_test_assert_expected_messages ();
+		g_object_get (object, "wind", &text, NULL);
+		g_assert_cmpstr (text, ==, "0 0 0");
+	}
+	stage_end (&s);
+}
+
 static void
 test_ride (void)
 {
@@ -890,7 +1076,7 @@ test_no_wait (void)
 	guint                         i, frames = 0;
 
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (person));
-	g_object_set (person, "wait", FALSE, "person", path, NULL);
+	g_object_set (person, "wait", FALSE, "person-path", path, NULL);
 	for (i = 0; i < 20000 && lrg_person_component_get_person (person) == NULL; i++)
 	{
 		lrg_world3d_step (world, 1.0f / 60.0f);
@@ -944,6 +1130,224 @@ test_cache (void)
 				g_assert_true (g_bytes_equal (x, z));
 			}
 		}
+	remove_doll (dir);
+}
+
+/* ==========================================================================
+ * Files that change and people who go while the body is made
+ * ========================================================================== */
+
+typedef struct
+{
+	gchar       *path;
+	const gchar *first;    /* what the first who opens @path reads */
+	const gchar *then;     /* what is there afterwards */
+} Feed;
+
+static gpointer
+feed_thread (gpointer data)
+{
+	const Feed       *feed = (const Feed *) data;
+	g_autofree gchar *other = g_strconcat (feed->path, ".other", NULL);
+	const gint        fd = open (feed->path, O_WRONLY | O_CLOEXEC);
+
+	/* the reader has it open and gets nothing before the other is there */
+	g_assert_cmpint (fd, >=, 0);
+	g_assert_true (g_file_set_contents (other, feed->then, -1, NULL));
+	g_assert_cmpint (g_rename (other, feed->path), ==, 0);
+	g_assert_cmpint (write (fd, feed->first, strlen (feed->first)), ==, (gssize) strlen (feed->first));
+	close (fd);
+	return NULL;
+}
+
+/* The bones of a body are those of the rig that was read, not of what its file
+ * says a moment later. */
+static void
+test_rig_changes (void)
+{
+	LrgAssetCache        *cache = lrg_asset_cache_get_default ();
+	gchar                *dir = write_doll ();
+	g_autofree gchar     *path = g_build_filename (dir, "doll.person.yaml", NULL);
+	g_autofree gchar     *rig = g_build_filename (dir, "doll.rig.yaml", NULL);
+	/* new to the cache in every run */
+	g_autofree gchar     *before = g_strdup_printf ("%s# %s as it was\n", rig_text, dir);
+	g_autofree gchar     *after = g_strdup_printf ("%s# %s as it is now\n", rig_text, dir);
+	g_autoptr(LrgPerson)  first = NULL, second = NULL, third = NULL;
+	g_autoptr(GError)     error = NULL;
+	const Feed            feed = { rig, before, after };
+	GThread              *thread;
+	guint                 misses;
+
+	if (!lrg_asset_cache_get_enabled (cache))
+	{
+		g_test_skip ("the asset cache is off");
+		remove_doll (dir);
+		return;
+	}
+	g_unlink (rig);
+	g_assert_cmpint (mkfifo (rig, 0600), ==, 0);
+	thread = g_thread_new ("feed", feed_thread, (gpointer) &feed);
+	first = lrg_person_new_from_file (path, &error);
+	g_assert_no_error (error);
+	g_thread_join (thread);
+	g_assert_true (lrg_person_build (first, &error));
+	g_assert_no_error (error);
+
+	/* nothing was made with the other rig yet */
+	misses = lrg_asset_cache_get_misses (cache);
+	second = lrg_person_new_from_file (path, NULL);
+	g_assert_true (lrg_person_build (second, NULL));
+	g_assert_cmpuint (lrg_asset_cache_get_misses (cache), >, misses);
+	/* but what was made with the first is there */
+	g_assert_true (g_file_set_contents (rig, before, -1, NULL));
+	misses = lrg_asset_cache_get_misses (cache);
+	third = lrg_person_new_from_file (path, NULL);
+	g_assert_true (lrg_person_build (third, NULL));
+	g_assert_cmpuint (lrg_asset_cache_get_misses (cache), ==, misses);
+	remove_doll (dir);
+}
+
+/* Who is dropped while a thread makes the body goes at once: the thread hangs
+ * in a file that says nothing until long after that. */
+static void
+test_dropped (void)
+{
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgPersonComponent) person = NULL;
+	g_autofree gchar             *path = NULL;
+	g_autofree gchar             *mesh = NULL;
+	gchar                        *dir;
+	gint                          fd;
+
+	if (!g_test_subprocess ())
+	{
+		g_test_trap_subprocess (NULL, 30 * G_USEC_PER_SEC, G_TEST_SUBPROCESS_DEFAULT);
+		g_test_trap_assert_passed ();
+		return;
+	}
+	dir = write_doll ();
+	path = g_build_filename (dir, "doll.person.yaml", NULL);
+	mesh = g_build_filename (dir, "body.mesh.yaml", NULL);
+	g_unlink (mesh);
+	g_assert_cmpint (mkfifo (mesh, 0600), ==, 0);
+	world = lrg_world3d_new ();
+	person = lrg_person_component_new (NULL);
+	lrg_entity3d_add_component (add_entity (world, "Doll", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (person));
+	g_object_set (person, "wait", FALSE, "person-path", path, NULL);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	/* returns once the thread reads it */
+	fd = open (mesh, O_WRONLY | O_CLOEXEC);
+	g_assert_cmpint (fd, >=, 0);
+	g_assert_null (lrg_person_component_get_person (person));
+	g_object_set (person, "person-path", NULL, NULL);
+	g_clear_object (&world);
+	g_clear_object (&person);
+	g_assert_cmpint (write (fd, "nonsense", 8), ==, 8);
+	close (fd);
+	remove_doll (dir);
+}
+
+/* Without a person there is nobody. */
+static void
+test_left (void)
+{
+	Stage                     s;
+	LrgSkinnedModelComponent *model;
+	guint                     i;
+
+	stage_begin (&s);
+	run (&s, 0.1f, 0.0f);
+	model = LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (s.entity, LRG_TYPE_SKINNED_MODEL_COMPONENT));
+	g_assert_nonnull (lrg_skinned_model_component_get_skeleton (model));
+	g_object_set (s.person, "person-path", NULL, NULL);
+	run (&s, 0.1f, 0.0f);
+	g_assert_null (lrg_person_component_get_person (s.person));
+	g_assert_null (lrg_skinned_model_component_get_animator (model));
+	g_assert_null (lrg_skinned_model_component_get_skeleton (model));
+	for (i = 0; i < lrg_skinned_model_component_get_n_submesh_materials (model); i++)
+		g_assert_null (lrg_skinned_model_component_get_submesh_material (model, i));
+	stage_end (&s);
+}
+
+/* The skin under hair is painted, not made coarser. */
+static void
+test_tinted_levels (void)
+{
+	gchar            *dir = write_doll ();
+	g_autofree gchar *path = g_build_filename (dir, "doll.person.yaml", NULL);
+	guint             n[2][LRG_PERSON_LEVELS] = { { 0 } };
+	guint             tinted, level;
+
+	for (tinted = 0; tinted < 2; tinted++)
+	{
+		g_autofree gchar     *text = g_strdup_printf ("version: 1\nname: Doll\nrig: doll.rig.yaml\nmotion: doll.ranim\nparts:\n"
+		                                              "- {name: body, mesh: body.mesh.yaml, levels: [0.5, 0.3, 0.1]}\n"
+		                                              "- {name: hair, groom: hair.rgroom, on: body, tint_skin: %s}\n",
+		                                              tinted ? "true" : "false");
+		g_autoptr(GError)     error = NULL;
+		g_autoptr(LrgPerson)  person = NULL;
+
+		g_assert_true (g_file_set_contents (path, text, -1, NULL));
+		person = lrg_person_new_from_file (path, &error);
+		g_assert_no_error (error);
+		g_assert_true (lrg_person_build (person, &error));
+		g_assert_no_error (error);
+		for (level = 0; level < LRG_PERSON_LEVELS; level++)
+			n[tinted][level] = lrg_mesh_data_get_n_triangles (lrg_person_get_part_mesh (person, 0, level));
+	}
+	for (level = 0; level < LRG_PERSON_LEVELS; level++)
+	{
+		g_test_message ("level %u: %u triangles, tinted %u", level, n[0][level], n[1][level]);
+		g_assert_cmpuint (n[1][level], >, n[0][level] * 9 / 10);
+		g_assert_cmpuint (n[1][level], <, n[0][level] * 11 / 10 + 8);
+	}
+	remove_doll (dir);
+}
+
+static gboolean
+look_at_material (LrgEditorJob  *job,
+                  GCancellable  *cancellable,
+                  gpointer       user_data,
+                  GError       **error)
+{
+	LrgMaterial *material = lrg_person_get_part_material (LRG_PERSON (user_data), 0);
+
+	g_assert_nonnull (material);
+	g_assert_null (lrg_material_get_texture (material, LRG_MATERIAL_SLOT_ALBEDO));
+	return TRUE;
+}
+
+/* A job of the editor has no graphics card, and leaves the pictures to who
+ * has one. */
+static void
+test_material_in_job (void)
+{
+	gchar                *dir;
+	g_autofree gchar     *path = NULL;
+	g_autoptr(LrgPerson)  person = NULL;
+	g_autoptr(LrgEditor)  editor = NULL;
+	g_autoptr(GError)     error = NULL;
+	LrgEditorJob         *job;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("no graphics context");
+		return;
+	}
+	dir = write_doll ();
+	path = g_build_filename (dir, "doll.person.yaml", NULL);
+	person = lrg_person_new_from_file (path, NULL);
+	g_assert_true (lrg_person_build (person, &error));
+	g_assert_no_error (error);
+	editor = lrg_editor_new ();
+	job = lrg_editor_job_start (editor, "test.look", "Look", look_at_material, person, NULL, &error);
+	g_assert_no_error (error);
+	g_object_ref (job);
+	while (lrg_editor_job_get_state (job) == LRG_EDITOR_JOB_RUNNING)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_cmpint (lrg_editor_job_get_state (job), ==, LRG_EDITOR_JOB_DONE);
+	g_object_unref (job);
+	g_assert_nonnull (lrg_material_get_texture (lrg_person_get_part_material (person, 0), LRG_MATERIAL_SLOT_ALBEDO));
 	remove_doll (dir);
 }
 
@@ -1088,6 +1492,14 @@ test_drawing (void)
 				shown += memcmp (now + i * 4, empty + i * 4, 3) != 0 ? 1 : 0;
 		}
 		g_assert_cmpuint (shown, >, 1500);
+		/* and nobody any more once the property says so */
+		{
+			g_autofree guchar *left = NULL;
+
+			g_object_set (doll, "person-path", NULL, NULL);
+			left = picture (renderer, still, camera, target);
+			g_assert_true (memcmp (left, empty, SIZE * SIZE * 4) == 0);
+		}
 	}
 	lrg_world3d_renderer_release (renderer);
 	stage_end (&s);
@@ -1244,16 +1656,24 @@ main (int   argc,
 	g_test_add_func ("/person/rig", test_rig);
 	g_test_add_func ("/person/bind", test_bind);
 	g_test_add_func ("/person/motion", test_motion);
+	g_test_add_func ("/person/mirrored-motion", test_mirrored_motion);
+	g_test_add_func ("/person/shipped", test_shipped);
 	g_test_add_func ("/person/document", test_person);
 	g_test_add_func ("/person/walk", test_walk);
 	g_test_add_func ("/person/seat", test_seat);
 	g_test_add_func ("/person/face", test_face);
 	g_test_add_func ("/person/gaze", test_gaze);
 	g_test_add_func ("/person/swing", test_swing);
+	g_test_add_func ("/person/wind", test_wind);
 	g_test_add_func ("/person/ride", test_ride);
 	g_test_add_func ("/person/no-wait", test_no_wait);
 	g_test_add_func ("/person/hair-material", test_hair_material);
 	g_test_add_func ("/person/cache", test_cache);
+	g_test_add_func ("/person/rig-changes", test_rig_changes);
+	g_test_add_func ("/person/dropped", test_dropped);
+	g_test_add_func ("/person/left", test_left);
+	g_test_add_func ("/person/tinted-levels", test_tinted_levels);
+	g_test_add_func ("/person/material-in-job", test_material_in_job);
 	g_test_add_func ("/person/drawing", test_drawing);
 	g_test_add_func ("/person/mirror", test_mirror);
 	g_test_add_func ("/person/looking-in", test_looking_in);

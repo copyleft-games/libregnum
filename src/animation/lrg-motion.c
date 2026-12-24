@@ -24,6 +24,10 @@
 
 #define DEFAULT_RATE (30)
 
+/* all clips of a file have at most this many samples of a bone: more than ten
+ * minutes of sixty bones at 100 a second */
+#define MAX_SAMPLES (1u << 22)
+
 /* What a key says about the way to the next one. */
 typedef enum
 {
@@ -468,8 +472,11 @@ mirror_track (const Track *from,
 		return;
 	to->n = from->n;
 	to->keys = g_array_new (FALSE, TRUE, sizeof (Key));
+	/* a whole clip later is not later: a clip that does not go round keeps its end */
+	if (shift >= length - 1e-5f)
+		shift = 0.0f;
 	/* begin with the first key that is past the end now */
-	for (k = 0; k < from->keys->len; k++)
+	for (k = 0; shift > 0.0f && k < from->keys->len; k++)
 		if (g_array_index (from->keys, Key, k).time + shift >= length - 1e-5f)
 			break;
 	for (i = 0; i < from->keys->len; i++)
@@ -477,11 +484,15 @@ mirror_track (const Track *from,
 		Key key = g_array_index (from->keys, Key, (k + i) % from->keys->len);
 
 		key.time += shift;
-		if (key.time >= length - 1e-5f)
+		if (shift > 0.0f && key.time >= length - 1e-5f)
 			key.time = MAX (key.time - length, 0.0f);
-		/* a key at the end and one at the beginning are the same place */
+		/* a key at the end and one at the beginning are the same place, and the
+		 * way on from there is that of the beginning */
 		if (to->keys->len > 0 && key.time - g_array_index (to->keys, Key, to->keys->len - 1).time < 1e-5f)
+		{
+			g_array_index (to->keys, Key, to->keys->len - 1).way = key.way;
 			continue;
+		}
 		if (turn)
 		{
 			key.v[0] = -key.v[0];
@@ -491,6 +502,17 @@ mirror_track (const Track *from,
 			key.v[2] = -key.v[2];
 		g_array_append_val (to->keys, key);
 	}
+}
+
+/* The bone of the other side, or @bone itself when it has no side. */
+static gint
+mirror_of (LrgRig *rig,
+           gint    bone)
+{
+	g_autofree gchar *name = bone >= 0 ? other_side (lrg_rig_get_bone_name (rig, (guint) bone)) : NULL;
+	const gint        other = name != NULL ? lrg_rig_find_bone (rig, name) : -1;
+
+	return other >= 0 ? other : bone;
 }
 
 static void
@@ -523,7 +545,7 @@ mirror_clip (LrgRig *rig,
 		LimbTracks        to = { 0 };
 
 		to.limb = name != NULL ? _lrg_rig_find_limb (rig, name) : -1;
-		to.with = from.with;
+		to.with = mirror_of (rig, from.with);
 		for (k = 0; to.limb >= 0 && k < n_limbs; k++)
 			if (g_array_index (clip->limbs, LimbTracks, k).limb == to.limb)
 				to.limb = -1;
@@ -721,14 +743,14 @@ pose_at (LrgRig            *rig,
 	}
 }
 
+/* A clip of @n_keys samples of every bone, evenly over its length. */
 static LrgAnimationClip *
 bake (LrgRig      *rig,
       const Clip  *from,
-      guint        rate,
+      guint        n_keys,
       GError     **error)
 {
 	const guint                 n = rig->bones->len;
-	const guint                 n_keys = MAX ((guint) ceilf (from->length * (gfloat) rate - 1e-3f), 1) + 1;
 	g_autofree LrgBonePose     *rest = g_new0 (LrgBonePose, n);
 	g_autofree LrgBonePose     *poses = g_new0 (LrgBonePose, (gsize) n * n_keys);
 	g_autofree LrgBonePose     *world = g_new0 (LrgBonePose, n);
@@ -817,7 +839,7 @@ load_text (const gchar  *data,
 	YamlMapping          *map;
 	YamlSequence         *list;
 	YamlNode             *all = NULL;
-	guint                 i, rate = DEFAULT_RATE;
+	guint                 i, rate = DEFAULT_RATE, samples = 0;
 
 	if (!yaml_parser_load_from_data (parser, data, length, &local))
 	{
@@ -876,10 +898,20 @@ load_text (const gchar  *data,
 		g_autofree gchar *p = g_strdup_printf ("/clips[%u]", i);
 		Clip             *one = read_clip (&rd, yaml_sequence_get_element (list, i), p, rig);
 		LrgAnimationClip *clip;
+		guint             n_keys;
 
 		if (one == NULL)
 			return NULL;
-		clip = bake (rig, one, rate, error);
+		n_keys = MAX ((guint) ceilf (one->length * (gfloat) rate - 1e-3f), 1) + 1;
+		if (n_keys > (MAX_SAMPLES - samples) / rig->bones->len)
+		{
+			_lrg_terrain_rd_fail (&rd, p, "\"%s\" has %u samples of %u bones; all clips of a file may have %u together",
+			                      one->name, n_keys, rig->bones->len, MAX_SAMPLES);
+			clip_free (one);
+			return NULL;
+		}
+		samples += n_keys * rig->bones->len;
+		clip = bake (rig, one, n_keys, error);
 		clip_free (one);
 		if (clip == NULL)
 			return NULL;

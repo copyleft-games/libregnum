@@ -23,7 +23,7 @@
 #include "../shading/lrg-parallel-rows-private.h"
 
 /* goes up when the same document makes another land than before */
-#define LAND_VERSION (4)
+#define LAND_VERSION (5)
 
 #define PI_F ((gfloat) G_PI)
 
@@ -479,22 +479,38 @@ check_document (LrgLandscape  *self,
 	return self;
 }
 
-LrgLandscape *
-lrg_landscape_new_from_file (const gchar  *path,
-                             GError      **error)
+/* The document at @path, and in @out_text the very bytes it was read from. */
+static LrgLandscape *
+load_file (const gchar  *path,
+           GBytes      **out_text,
+           GError      **error)
 {
-	g_autoptr(LrgDataLoader)  loader = NULL;
+	g_autoptr(LrgDataLoader)  loader = new_loader ();
+	gchar                    *contents = NULL;
+	gsize                     length = 0;
 	LrgLandscape             *self;
 
-	g_return_val_if_fail (path != NULL, NULL);
-	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
-
-	loader = new_loader ();
-	self = check_document ((LrgLandscape *) lrg_data_loader_load_composite_file (loader, path, LRG_TYPE_LANDSCAPE, error),
+	if (!g_file_get_contents (path, &contents, &length, error))
+		return NULL;
+	*out_text = g_bytes_new_take (contents, length);
+	self = check_document ((LrgLandscape *) lrg_data_loader_load_composite_data (loader, contents, (gssize) length,
+	                                                                             LRG_TYPE_LANDSCAPE, path, error),
 	                       path, error);
 	if (self != NULL)
 		self->directory = g_path_get_dirname (path);
 	return self;
+}
+
+LrgLandscape *
+lrg_landscape_new_from_file (const gchar  *path,
+                             GError      **error)
+{
+	g_autoptr(GBytes) text = NULL;
+
+	g_return_val_if_fail (path != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	return load_file (path, &text, error);
 }
 
 LrgLandscape *
@@ -1599,6 +1615,12 @@ _lrg_landscape_make (LrgLandscape *self)
 		land->low = MIN (land->low, land->heights[i]);
 		land->high = MAX (land->high, land->heights[i]);
 	}
+	/* a sharp hill or a ditch is only in the finer middle */
+	for (i = 0; i < (gsize) LAND_NEAR_N * LAND_NEAR_N; i++)
+	{
+		land->low = MIN (land->low, land->fine[i]);
+		land->high = MAX (land->high, land->fine[i]);
+	}
 
 	land->n_plants = m.plants->len;
 	land->plants = g_new0 (LandPlant, MAX (land->n_plants, 1));
@@ -1620,26 +1642,47 @@ _lrg_landscape_make (LrgLandscape *self)
 	return land;
 }
 
-gfloat *
-lrg_landscape_make_heights (LrgLandscape *self,
-                            guint        *out_samples,
-                            gfloat       *out_spacing)
+/* One of the two grids of heights, on its own. */
+static gfloat *
+make_grid (LrgLandscape *self,
+           gboolean      middle,
+           guint        *out_samples,
+           gfloat       *out_spacing)
 {
 	Making  m;
 	gfloat *heights;
 
-	g_return_val_if_fail (LRG_IS_LANDSCAPE (self), NULL);
-	g_return_val_if_fail (out_samples != NULL && out_spacing != NULL, NULL);
-
 	making_init (&m, self);
-	*out_samples = m.land->n;
-	*out_spacing = m.land->cell;
-	fill_grid (&m, m.land->n, m.land->cell);
+	*out_samples = middle ? LAND_NEAR_N : m.land->n;
+	*out_spacing = middle ? LAND_NEAR_CELL : m.land->cell;
+	fill_grid (&m, *out_samples, *out_spacing);
 	heights = g_steal_pointer (&m.grid.h);
 	grid_clear (&m.grid);
 	_lrg_land_data_unref (m.land);
 	making_clear (&m);
 	return heights;
+}
+
+gfloat *
+lrg_landscape_make_heights (LrgLandscape *self,
+                            guint        *out_samples,
+                            gfloat       *out_spacing)
+{
+	g_return_val_if_fail (LRG_IS_LANDSCAPE (self), NULL);
+	g_return_val_if_fail (out_samples != NULL && out_spacing != NULL, NULL);
+
+	return make_grid (self, FALSE, out_samples, out_spacing);
+}
+
+gfloat *
+lrg_landscape_make_middle_heights (LrgLandscape *self,
+                                   guint        *out_samples,
+                                   gfloat       *out_spacing)
+{
+	g_return_val_if_fail (LRG_IS_LANDSCAPE (self), NULL);
+	g_return_val_if_fail (out_samples != NULL && out_spacing != NULL, NULL);
+
+	return make_grid (self, TRUE, out_samples, out_spacing);
 }
 
 /* ==========================================================================
@@ -1771,11 +1814,12 @@ _lrg_landscape_load (const gchar   *path,
                      GError       **error)
 {
 	LrgAssetCache            *cache = lrg_asset_cache_get_default ();
-	g_autoptr(LrgLandscape)   self = lrg_landscape_new_from_file (path, error);
+	g_autoptr(GBytes)         text = NULL;
+	g_autoptr(LrgLandscape)   self = load_file (path, &text, error);
 	g_autoptr(LrgAssetKey)    key = NULL;
 	g_autoptr(GBytes)         bytes = NULL;
-	g_autofree gchar         *contents = NULL;
 	LandData                 *land = NULL;
+	gconstpointer             contents;
 	gsize                     length = 0;
 
 	if (self == NULL)
@@ -1783,11 +1827,9 @@ _lrg_landscape_load (const gchar   *path,
 	/* what the plants look like does not matter here, so only the document
 	 * itself counts */
 	key = lrg_asset_key_new ("landscape", LAND_VERSION);
-	if (g_file_get_contents (path, &contents, &length, NULL))
-	{
-		lrg_asset_key_add_data (key, contents, length);
-		bytes = lrg_asset_cache_load (cache, key);
-	}
+	contents = g_bytes_get_data (text, &length);
+	lrg_asset_key_add_data (key, contents, length);
+	bytes = lrg_asset_cache_load (cache, key);
 	if (bytes != NULL)
 		land = land_from_bytes (self, bytes);
 	if (land == NULL)
@@ -1795,11 +1837,8 @@ _lrg_landscape_load (const gchar   *path,
 		g_autoptr(GBytes) made = NULL;
 
 		land = _lrg_landscape_make (self);
-		if (contents != NULL)
-		{
-			made = land_to_bytes (land);
-			(void) lrg_asset_cache_store (cache, key, made);
-		}
+		made = land_to_bytes (land);
+		(void) lrg_asset_cache_store (cache, key, made);
 	}
 	if (out_document != NULL)
 		*out_document = (LrgLandscape *) g_steal_pointer (&self);

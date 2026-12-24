@@ -73,6 +73,11 @@ struct _LrgRig
 	GArray  *colliders;   /* gint: bones that chains stay out of */
 };
 
+/* lrg_rig_new_from_file(), and the text it was made from. */
+G_GNUC_INTERNAL LrgRig * _lrg_rig_load (const gchar  *path,
+                                        GBytes      **out_text,
+                                        GError      **error);
+
 G_GNUC_INTERNAL const LrgRigBone * _lrg_rig_get_bones (LrgRig *self,
                                                        guint  *n_bones);
 G_GNUC_INTERNAL gint _lrg_rig_find_limb (LrgRig      *self,

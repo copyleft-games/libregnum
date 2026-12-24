@@ -87,6 +87,8 @@ gfloat lrg_lamp_component_get_level (LrgLampComponent *self);
  *
  * Looks again for the lights and materials it rules.  Needed after some were
  * added below its entity, or given another material, while the world runs.
+ * What it ruled gets back its own light first, as it does when the lamp is
+ * removed; a fade goes on.
  *
  * Since: 0.34
  */

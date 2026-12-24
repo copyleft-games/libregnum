@@ -559,6 +559,63 @@ test_components_and_scripts (void)
 	g_assert_cmpstr (lrg_script_component_get_script (g_ptr_array_index (comps, 2)), ==, "scripts/on.lua");
 }
 
+static void
+collect_warning (const gchar    *domain,
+                 GLogLevelFlags  level,
+                 const gchar    *message,
+                 gpointer        user_data)
+{
+	if ((level & G_LOG_LEVEL_MASK) == G_LOG_LEVEL_WARNING)
+		g_ptr_array_add ((GPtrArray *) user_data, g_strdup (message));
+}
+
+/* A name that a component does not have is warned about, and the rest set. */
+static void
+test_unknown_property (void)
+{
+	/* what these components were called for a while */
+	static const gchar * const   wrong[][2] = { { "person3d", "person" }, { "landscape3d", "landscape" }, { "test-spin", "sped" } };
+	g_autoptr(LrgLevel)          level = lrg_level_new ("names");
+	g_autoptr(LrgWorld3D)        world = lrg_world3d_new ();
+	g_autoptr(GError)            error = NULL;
+	LrgNode                     *n = NULL;
+	TestSpin                    *spin;
+	g_autoptr(GPtrArray)         warnings = g_ptr_array_new_with_free_func (g_free);
+	GLogLevelFlags               fatal;
+	GLogFunc                     handler;
+	guint                        i;
+
+	for (i = 0; i < G_N_ELEMENTS (wrong); i++)
+	{
+		g_autoptr(LrgComponentDesc) desc = lrg_component_desc_new (wrong[i][0]);
+		g_autofree gchar           *guid = g_strdup_printf ("dddddddd-0000-0000-0000-00000000000%u", i + 1);
+		g_autofree gchar           *name = g_strdup_printf ("Wrong %u", i);
+
+		n = add_node (level, NULL, name, guid);
+		lrg_component_desc_set_string (desc, wrong[i][1], "a file");
+		if (i == 2)
+			lrg_component_desc_set_string (desc, "label", "hello");
+		lrg_node_add_component (n, desc);
+	}
+	/* the loader also logs information that depends on the machine, which
+	 * g_test_expect_message() does not let pass */
+	fatal = g_log_set_always_fatal (G_LOG_FATAL_MASK);
+	handler = g_log_set_default_handler (collect_warning, warnings);
+	g_assert_true (lrg_level_instantiate_3d (level, world, NULL, &error));
+	g_log_set_default_handler (handler, NULL);
+	g_log_set_always_fatal (fatal);
+	g_assert_no_error (error);
+	g_assert_cmpuint (warnings->len, ==, G_N_ELEMENTS (wrong));
+	for (i = 0; i < warnings->len; i++)
+	{
+		g_autofree gchar *text = g_strdup_printf ("node 'Wrong %u': component '%s' has no property '%s'", i, wrong[i][0], wrong[i][1]);
+
+		g_assert_nonnull (strstr (g_ptr_array_index (warnings, i), text));
+	}
+	spin = TEST_SPIN (lrg_entity3d_get_component (entity_for (world, n), TEST_TYPE_SPIN));
+	g_assert_cmpstr (spin->label, ==, "hello");
+}
+
 /* LrgNodeClass.instantiate_3d runs after the node's own components, in
  * the world, before the children. */
 static void
@@ -1025,6 +1082,7 @@ main (int   argc,
 	g_test_add_func ("/level/instantiate-3d/tree-and-transforms", test_tree_and_transforms);
 	g_test_add_func ("/level/instantiate-3d/visual-kinds", test_visual_kinds);
 	g_test_add_func ("/level/instantiate-3d/components-and-scripts", test_components_and_scripts);
+	g_test_add_func ("/level/instantiate-3d/unknown-property", test_unknown_property);
 	g_test_add_func ("/level/instantiate-3d/custom-vfunc", test_custom_vfunc);
 	g_test_add_func ("/level/instantiate-3d/guid-conflicts", test_guid_conflicts);
 	g_test_add_func ("/level/instantiate-3d/instantiate-node", test_instantiate_node);

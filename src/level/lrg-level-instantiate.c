@@ -232,8 +232,11 @@ set_property_converted (GObject      *obj,
 	return ok;
 }
 
+/* Sets what @desc of @node says; a name that @obj does not have is a mistake
+ * in the level and warned about. */
 static void
 apply_component_props (GObject          *obj,
+                       LrgNode          *node,
                        LrgComponentDesc *desc)
 {
 	GObjectClass *klass = G_OBJECT_GET_CLASS (obj);
@@ -251,7 +254,11 @@ apply_component_props (GObject          *obj,
 
 		pspec = g_object_class_find_property (klass, name);
 		if (pspec == NULL)
+		{
+			g_warning ("level: node '%s': component '%s' has no property '%s'", lrg_node_get_name (node),
+			           lrg_component_desc_get_type_name (desc), name);
 			continue;
+		}
 
 		set_property_converted (obj, pspec, src);
 	}
@@ -293,7 +300,7 @@ instantiate_node (LrgNode     *node,
 
 		if (LRG_IS_COMPONENT (comp))
 		{
-			apply_component_props (comp, desc);
+			apply_component_props (comp, node, desc);
 			lrg_game_object_add_component (object, LRG_COMPONENT (comp));
 		}
 		g_object_unref (comp);
@@ -431,8 +438,8 @@ resolve_component_files (Instantiate3D *ctx,
 {
 	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "file" : LRG_IS_GROOM_COMPONENT (comp) ? "groom" :
 	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" :
-	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape" :
-	                              LRG_IS_PERSON_COMPONENT (comp) ? "person" : NULL;
+	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape-path" :
+	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
 
@@ -476,7 +483,7 @@ create_registry_components (Instantiate3D *ctx,
 		if (comp == NULL || !LRG_IS_COMPONENT (comp))
 			continue;
 
-		apply_component_props (comp, desc);
+		apply_component_props (comp, node, desc);
 		resolve_component_files (ctx, comp);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (comp));
 	}

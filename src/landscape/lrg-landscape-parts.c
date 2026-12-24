@@ -17,9 +17,10 @@
 #include "../graphics/lrg-material.h"
 #include "../graphics/lrg-mesh-simplify.h"
 #include "../modelling/lrg-mesh-recipe.h"
+#include "../modelling/lrg-mesh-recipe-private.h"
 
 /* goes up when the same mesh makes another plant than before */
-#define PLANT_VERSION (1)
+#define PLANT_VERSION (2)
 
 #define PICTURE_SIZE (1024)
 
@@ -253,6 +254,23 @@ as_plant (const LrgMeshData *mesh,
 	return out;
 }
 
+/* What a plant of these files is known by in the asset cache; NULL when one of
+ * them cannot be read. */
+static LrgAssetKey *
+plant_key (const gchar *mesh,
+           const gchar *material,
+           gfloat       size)
+{
+	g_autoptr(LrgAssetKey) key = lrg_asset_key_new ("plant", PLANT_VERSION);
+
+	if (!lrg_asset_key_add_file (key, mesh) || (material != NULL && !lrg_asset_key_add_file (key, material)))
+		return NULL;
+	lrg_asset_key_add_number (key, _lrg_mesh_recipe_get_version ());
+	lrg_asset_key_add_number (key, lrg_mesh_recipe_get_quality ());
+	lrg_asset_key_add_number (key, size);
+	return (LrgAssetKey *) g_steal_pointer (&key);
+}
+
 TreeModel *
 _lrg_tree_model_from_mesh (const gchar  *mesh,
                            const gchar  *material,
@@ -262,12 +280,13 @@ _lrg_tree_model_from_mesh (const gchar  *mesh,
 	static const guint8     white[4] = { 255, 255, 255, 255 }, flat[4] = { 128, 128, 230, 255 };
 	static const gfloat     shares[LRG_TREE_N_DETAILS] = { 1.0f, 0.22f, 0.05f };
 	LrgAssetCache          *cache = lrg_asset_cache_get_default ();
-	g_autoptr(LrgAssetKey)  key = lrg_asset_key_new ("plant", PLANT_VERSION);
+	g_autoptr(LrgAssetKey)  key = plant_key (mesh, material, size);
+	g_autoptr(LrgAssetKey)  still = NULL;
+	g_autofree gchar       *name = NULL;
 	g_autoptr(GBytes)       bytes = NULL;
 	g_autoptr(GBytes)       made = NULL;
 	g_autoptr(LrgMeshData)  whole = NULL;
 	TreeModel              *model = g_new0 (TreeModel, 1);
-	gboolean                known;
 	guint                   d;
 
 	model->ref_count = 1;
@@ -275,10 +294,9 @@ _lrg_tree_model_from_mesh (const gchar  *mesh,
 	model->size = PICTURE_SIZE;
 	model->keep[0] = model->keep[1] = model->keep[2] = 1.0f;
 	model->larger[0] = model->larger[1] = model->larger[2] = 1.0f;
-	known = lrg_asset_key_add_file (key, mesh) && (material == NULL || lrg_asset_key_add_file (key, material));
-	lrg_asset_key_add_number (key, size);
-	model->name = lrg_asset_key_to_string (key);
-	if (known)
+	model->name = key != NULL ? lrg_asset_key_to_string (key)
+	                          : g_strdup_printf ("%s\n%s\n%g", mesh, material != NULL ? material : "", (gdouble) size);
+	if (key != NULL)
 		bytes = lrg_asset_cache_load (cache, key);
 	if (bytes != NULL && _lrg_tree_model_from_bytes (model, bytes))
 		return model;
@@ -319,7 +337,10 @@ _lrg_tree_model_from_mesh (const gchar  *mesh,
 	/* nothing is cut out of it */
 	for (d = 0; d < PICTURE_SIZE * PICTURE_SIZE; d++)
 		model->color[d * 4 + 3] = 255;
-	if (known)
+	/* a file that was written to in the meantime may be in it */
+	still = key != NULL ? plant_key (mesh, material, size) : NULL;
+	name = still != NULL ? lrg_asset_key_to_string (still) : NULL;
+	if (g_strcmp0 (name, model->name) == 0)
 	{
 		made = _lrg_tree_model_to_bytes (model);
 		(void) lrg_asset_cache_store (cache, key, made);

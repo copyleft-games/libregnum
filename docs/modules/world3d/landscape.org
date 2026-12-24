@@ -22,10 +22,10 @@ A =.landscape.yaml= file says what the land around a place is like: how high its
 #+begin_src yaml
   - name: Land
     components:
-      - {type: landscape3d, props: {landscape: lane.landscape.yaml, cloud-cover: 0.5}}
+      - {type: landscape3d, props: {landscape-path: lane.landscape.yaml, cloud-cover: 0.5}}
 #+end_src
 
-No code is needed. The land is made on all processors when the level loads for the first time and read from the [[file:../core/asset-cache.org][asset cache]] afterwards. The example is =examples/data/photoreal-game/lane.landscape.yaml=.
+No code is needed. The land is made on all processors when the level loads for the first time and read from the [[file:../core/asset-cache.org][asset cache]] afterwards. A component that is added by hand, or given another file, makes its land when it is first needed, and the game stands still for as long as that takes; name it in a level and load that with =lrg_level_load_world3d_with_progress()= to have it made beforehand, behind a loading screen. The example is =examples/data/photoreal-game/lane.landscape.yaml=.
 
 For ground that is sculpted by hand, tiled or changed by the game use [[file:../graphics/terrain-asset.org][LrgTerrainAsset]]; this one is grown from a description and stays as it is.
 
@@ -110,12 +110,12 @@ variants: 2           # individuals, at most 4
 :END:
 | | |
 |-+-|
-| Ground | A quadtree of squares with one mesh of 32 x 32 cells, from 25 cm to 64 m a cell. A square turns into the coarser one before it is replaced, so nothing pops and there are no cracks. Heights are a texture, finer within 128 units of the middle |
+| Ground | A quadtree of squares with one mesh of 32 x 32 cells, from 25 cm to 64 m a cell, and larger ones as far as the land goes. A square turns into the coarser one before it is replaced, so nothing pops and there are no cracks. Heights are a texture, finer within 128 units of the middle |
 | Grass | Made by the vertex shader in three rings around the eye, denser near it; low on verges, high in meadows, with flowers in company |
 | Trees near | Meshes; the leaves of one detail shrink and grow into those of the next. Leaves let light through and move in the wind |
 | Trees far | Impostors: eight pictures around each individual, taken when the land is loaded, with normals, so they are lit like the meshes. One turns into the next as the eye goes around. All of them are one draw |
 | Shadows | Plants within 85 units cast shadows with their coarsest mesh |
-| Clouds | =cloud-cover= above 0 lets the shadows of clouds drift over everything the renderer lights ([[file:../weather/index.org][LrgGroundOverlay]]) |
+| Clouds | =cloud-cover= above 0 lets the shadows of clouds drift over everything the renderer lights, as long as the component is enabled and in its world ([[file:../weather/index.org][LrgGroundOverlay]]) |
 
 All of it takes part in the depth prepass, ambient occlusion, soft shadows, reflections on puddles and temporal antialiasing of an [[file:render-quality.org][LrgRenderQuality]]. Far hills fade into the sky behind them with =sky: 0.9= in the level's =fog:= block ([[file:../lighting/environment.org][lrg_environment_set_fog_sky()]]). With an [[file:../weather/wet-weather.org][LrgWetWeather]] in the environment the weather says how much water stands on roads and yards; the ground gets damp, and drops draw rings on it. [[file:ray-tracing.org][Ray traced reflections]] show the ground and the nearer plants. [[file:../lighting/path-tracer.org][LrgPathTracer]] traces the land too, with as many puddles, with its grass near the eye and trees up to 1100 units away.
 
@@ -125,11 +125,12 @@ All of it takes part in the depth prepass, ambient occlusion, soft shadows, refl
 :END:
 | Property | Default | |
 |----------+---------+--|
-| =landscape= | | The file |
+| =landscape-path= | | The file |
 | =grass-density= | 1 | How much grass there is |
 | =grass-distance= | 1 | How far away: 1 is 95 units |
 | =detail-distance= | 1 | How far away trees are meshes: 1 is 4.6 times their size |
-| =wind= | =0.35 0.15 0.5= | Along x and z, and how much leaves tremble |
+| =wind= | =3.5 0 1.5= | The velocity of the wind, "x y z" in the world in units a second, as for a [[file:../person/index.org::#person-component][person]]. Grass, leaves and clouds go along x and z; y does nothing |
+| =flutter= | 0.5 | How much blades and leaves tremble, whatever the wind |
 | =cast-shadows= | true | |
 | =cloud-cover= / =cloud-shadow= | 0 / 0.45 | Clouds that cast shadows, and how dark these are |
 | =layer= | -1 | Render layer, -1 for the entity's |
@@ -148,7 +149,8 @@ All of it takes part in the depth prepass, ambient occlusion, soft shadows, refl
 | =lrg_landscape_component_new (path)= | From code |
 | =lrg_landscape_new_from_file()=, =lrg_landscape_new_from_data()=, =lrg_landscape_save_to_file()= | The document |
 | =lrg_landscape_add_ground()=, =lrg_landscape_add_line()=, =lrg_landscape_add_plant()= | A document from code |
-| =lrg_landscape_make_heights()= | The heights alone, for instance for a collision shape |
+| =lrg_landscape_make_heights()= | The heights alone, all of the land |
+| =lrg_landscape_make_middle_heights()= | The finer heights of the middle, as they are drawn there: every 25 cm, some 256 units across |
 | =lrg_tree_new()=, =lrg_tree_new_from_file()=, =lrg_tree_new_from_data()=, =lrg_tree_save_to_file()= | A tree's settings |
 | =lrg_tree_get_n_variants()=, =lrg_tree_build()=, =lrg_tree_bake_texture()= | The tree |
 
@@ -164,7 +166,7 @@ The ground is lit by a smaller program where no lamp and no decal reaches a squa
 :CUSTOM_ID: limits
 :END:
 - One height at a place: no overhangs, tunnels or bridges.
-- There is no collision with the land by itself; ask =lrg_landscape_component_height_at()=, or make a shape from =lrg_landscape_make_heights()=.
+- There is no collision with the land by itself; ask =lrg_landscape_component_height_at()=, or make a shape from =lrg_landscape_make_middle_heights()= for the middle and one from =lrg_landscape_make_heights()= for the rest. The two differ by some tenths of a unit at ditches and edges, so a shape of the coarse heights alone does not fit the middle.
 - Swaying leaves and grass have no velocity for temporal antialiasing; with a strong wind they blur a little.
 - At most 32 individuals over all trees and stones; plants beyond that are left out with a warning. Drivers with only 16 texture units do not draw landscapes.
 - A line is at most 200000 units long, a yard has at most 256 corners, and there are at most 512 fields along a side of the land; a file that asks for more is refused.
