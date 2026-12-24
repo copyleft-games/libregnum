@@ -71,66 +71,214 @@ mean_of (LrgLiquidParticles *p,
 	return count > 0 ? sum / count : 0.0;
 }
 
-/* Water at rest keeps its depth and stays at rest. */
+static gdouble
+speed_of (LrgLiquidParticles *p)
+{
+	guint         n;
+	const gfloat *q = lrg_liquid_particles_read (p, &n);
+	gdouble       sum = 0.0;
+	guint         i;
+
+	for (i = 0; i < n; i += 8)
+		sum += q[i + 4] * q[i + 4] + q[i + 5] * q[i + 5] + q[i + 6] * q[i + 6];
+	return sqrt (sum * 8.0 / n);
+}
+
+/* Water at rest keeps its depth and stays at rest: for half a minute, and with
+ * frames of 1 to 50 ms as they come. */
 static void
 test_rest (gconstpointer gpu)
 {
-	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 0.4f, 0.4f, 0.4f, 0.02f, 50000, gpu);
-	const gfloat                  lo[3] = { 0.0f, 0.0f, 0.0f };
-	const gfloat                  hi[3] = { 0.4f, 0.2f, 0.4f };
-	guint                         n;
-	const gfloat                 *q;
-	gdouble                       energy = 0.0;
-	guint                         i;
+	guint odd;
 
-	g_assert_cmpuint (lrg_liquid_particles_add_box (p, 0, lo, hi, NULL), ==, 32000);
-	g_assert_cmpfloat_with_epsilon (32000.0 * lrg_liquid_particles_get_particle_volume (p), 0.032, 1e-6);
-	run (p, 4.0, 1.0 / 60.0);
-	q = lrg_liquid_particles_read (p, &n);
-	g_assert_cmpuint (n, ==, 32000 * 8);
-	for (i = 0; i < n; i += 8)
-		energy += 0.5 * (q[i + 4] * q[i + 4] + q[i + 5] * q[i + 5] + q[i + 6] * q[i + 6]);
-	energy = sqrt (2.0 * energy * 8.0 / n);
-	g_test_message ("depth %.4f m, true 0.2; %.4f m/s", 2.0 * mean_of (p, 1, -1), energy);
-	g_assert_cmpfloat_with_epsilon (2.0 * mean_of (p, 1, -1), 0.2, 0.006);
-	g_assert_cmpfloat (energy, <, 0.06);
+	for (odd = 0; odd < 2; odd++)
+	{
+		g_autoptr(LrgLiquidParticles) p = new_box (NULL, 0.4f, 0.4f, 0.4f, 0.025f, 50000, gpu);
+		g_autoptr(GRand)              rand = g_rand_new_with_seed (3);
+		const gfloat                  lo[3] = { 0.0f, 0.0f, 0.0f };
+		const gfloat                  hi[3] = { 0.4f, 0.2f, 0.4f };
+		gdouble                       t = 0.0;
+		gdouble                       worst = 0.0;
+		guint                         next = 4;
+		guint                         n;
+
+		n = lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
+		g_assert_cmpfloat_with_epsilon (n * lrg_liquid_particles_get_particle_volume (p), 0.032, 1e-6);
+		while (t < 30.0)
+		{
+			const gdouble dt = odd ? g_rand_double_range (rand, 0.001, 0.05) : 1.0 / 60.0;
+
+			lrg_liquid_particles_advance (p, (gfloat) dt);
+			t += dt;
+			if (t >= next)
+			{
+				worst = MAX (worst, speed_of (p));
+				next += 4;
+			}
+		}
+		g_test_message ("depth %.4f m, true 0.2; at most %.4f m/s", 2.0 * mean_of (p, 1, -1), worst);
+		g_assert_cmpuint (lrg_liquid_particles_get_count (p), ==, n);
+		g_assert_cmpfloat_with_epsilon (2.0 * mean_of (p, 1, -1), 0.2, 0.004);
+		g_assert_cmpfloat (worst, <, 0.01);
+	}
 }
 
-/* Martin and Moyce's column (1952): when the front has come three times as far
- * as the column was wide, T = t sqrt (2 g / a) is 2.51. */
+/* A wave in a tank only ever loses energy, for forty seconds. */
+static void
+test_wave (gconstpointer gpu)
+{
+	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 0.8f, 0.5f, 0.1f, 0.02f, 50000, gpu);
+	const gfloat                  lo[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                  hi[3] = { 0.8f, 0.2f, 0.1f };
+	const gfloat                  push[3] = { 0.3f, 0.0f, 0.0f };
+	gdouble                       energy[4];
+	guint                         i;
+
+	lrg_liquid_particles_add_box (p, 0, lo, hi, push);
+	run (p, 2.0, 1.0 / 60.0);
+	for (i = 0; i < 4; i++)
+	{
+		/* above the still water's */
+		energy[i] = 0.5 * speed_of (p) * speed_of (p) + G * (mean_of (p, 1, -1) - 0.0993);
+		g_test_message ("after %u s %.4f J/kg", 2 + 12 * i, energy[i]);
+		run (p, 12.0, 1.0 / 60.0);
+	}
+	g_assert_cmpfloat (energy[1], <, 1.05 * energy[0]);
+	g_assert_cmpfloat (energy[2], <, 1.05 * energy[1]);
+	g_assert_cmpfloat (energy[3], <, 0.9 * energy[0]);
+}
+
+/* A slab of water slides over floors: that of the box, one from the grid, one
+ * that is a thing.  Turbulent friction (0.004 u2 / 2 on 8 cm) takes one part in
+ * a hundred in 0.4 s. */
+static void
+test_slide (gconstpointer gpu)
+{
+	const gfloat min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat size[3] = { 2.0f, 2.0f, 2.0f };
+	guint        mode;
+
+	for (mode = 0; mode < 3; mode++)
+	{
+		g_autoptr(LrgLiquidParticles) p = new_box (NULL, 2.0f, 0.4f, 0.2f, 0.02f, 20000, gpu);
+		const gfloat                  ground = mode > 0 ? 0.1f : 0.0f;
+		const gfloat                  lo[3] = { 0.1f, ground, 0.0f };
+		const gfloat                  hi[3] = { 0.5f, ground + 0.08f, 0.2f };
+		const gfloat                  along[3] = { 1.0f, 0.0f, 0.0f };
+		const gfloat                  half[3] = { 1.2f, 0.05f, 1.2f };
+		gfloat                        m[16];
+
+		lrg_math3d_identity (m);
+		m[12] = 1.0f;
+		m[13] = 0.05f;
+		if (mode == 1)
+		{
+			g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.05f);
+			g_autoptr(LrgAirSnapshot) snapshot = NULL;
+
+			lrg_air_grid_add_box (grid, half, m, 1);
+			lrg_air_grid_update (grid);
+			snapshot = lrg_air_grid_ref_snapshot (grid);
+			lrg_liquid_particles_set_snapshot (p, snapshot);
+		}
+		else if (mode == 2)
+		{
+			g_autoptr(LrgPhysicsShape) slab = lrg_physics_shape_new_box (half[0], half[1], half[2]);
+
+			lrg_liquid_particles_add_collider (p, slab, m);
+		}
+		lrg_liquid_particles_add_box (p, 0, lo, hi, along);
+		run (p, 0.4, 1.0 / 60.0);
+		g_test_message ("floor %u: %.3f m/s, true 0.99", mode, mean_of (p, 4, -1));
+		g_assert_cmpfloat_with_epsilon (mean_of (p, 4, -1), 0.99, 0.04);
+	}
+}
+
+/* What is thrown in flies as far as it should from the first frame on, also a
+ * liquid 18 times as heavy as the first; and places of things that went are
+ * used again. */
+static void
+test_thrown (gconstpointer gpu)
+{
+	g_autoptr(LrgLiquidParticles) p = new_box ("petrol", 0.4f, 0.8f, 0.4f, 0.02f, 40000, gpu);
+	g_autoptr(LrgLiquid)          mercury = lrg_liquid_new_preset ("mercury");
+	g_autoptr(LrgPhysicsShape)    ball = lrg_physics_shape_new_sphere (0.02f);
+	const gfloat                  middle[3] = { 0.2f, 0.6f, 0.2f };
+	const gfloat                  down[3] = { 0.0f, -12.0f, 0.0f };
+	const guint                   heavy = lrg_liquid_particles_add_liquid (p, mercury);
+	gfloat                        m[16];
+	guint                         i;
+
+	lrg_liquid_particles_add_ball (p, heavy, middle, 0.08f, down);
+	run (p, 2.0 / 60.0, 1.0 / 60.0);
+	g_test_message ("mercury at %.3f m with %.2f m/s, true 0.194 and -12.33", mean_of (p, 1, (gint) heavy),
+	                mean_of (p, 5, (gint) heavy));
+	g_assert_cmpfloat_with_epsilon (mean_of (p, 1, (gint) heavy), 0.194, 0.01);
+	g_assert_cmpfloat_with_epsilon (mean_of (p, 5, (gint) heavy), -12.33, 0.1);
+
+	lrg_math3d_identity (m);
+	for (i = 0; i < 200; i++)
+	{
+		g_assert_cmpuint (lrg_liquid_particles_add_collider (p, ball, m), ==, 0);
+		lrg_liquid_particles_remove_collider (p, 0);
+	}
+}
+
+/* Columns that collapse, against tables 1 and 2 of Martin and Moyce (Phil.
+ * Trans. A 244, 1952): when the front has come Z times the column's width, for
+ * one as high as wide and one twice as high.  T = n t sqrt (g / a), and as in
+ * the paper the clock is set where Z is 1.44. */
 static void
 test_column (gconstpointer gpu)
 {
-	const gdouble                 a = 0.3;
-	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 1.5f, 0.6f, 0.15f, 0.015f, 70000, gpu);
-	const gfloat                  lo[3] = { 0.0f, 0.0f, 0.0f };
-	const gfloat                  hi[3] = { 0.3f, 0.3f, 0.15f };
-	const gdouble                 when[3] = { 1.63, 2.51, 3.33 };
-	const gdouble                 where[3] = { 1.89, 3.00, 4.11 };
-	guint                         i;
-	gdouble                       t = 0.0;
+	static const gdouble where[4] = { 1.44, 1.89, 3.00, 4.11 };
+	static const gdouble when[2][4] = { { 0.80, 1.14, 1.93, 2.71 }, { 1.19, 1.61, 2.53, 3.32 } };
+	const gdouble        a = 0.24;
+	guint                high;
 
-	lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
-	for (i = 0; i < 3; i++)
+	for (high = 0; high < 2; high++)
 	{
-		gdouble       at = when[i] * sqrt (a / (2.0 * G));
-		guint         n;
-		guint         k;
-		guint         bins[200] = { 0 };
-		const gfloat *q;
-		gdouble       front = 0.0;
+		g_autoptr(LrgLiquidParticles) p = new_box (NULL, 1.2f, 0.6f, 0.12f, 0.012f, 70000, gpu);
+		const gfloat                  lo[3] = { 0.0f, 0.0f, 0.0f };
+		const gfloat                  hi[3] = { 0.24f, high ? 0.48f : 0.24f, 0.12f };
+		const gdouble                 dt = 1.0 / 240.0;
+		const gdouble                 unit = sqrt (high ? 2.0 * G / a : G / a);
+		gdouble                       last = 1.0;
+		gdouble                       start = 0.0;
+		guint                         next = 0;
+		guint                         i;
 
-		run (p, at - t, (at - t) / 24.0);
-		t = at;
-		q = lrg_liquid_particles_read (p, &n);
-		for (k = 0; k < n; k += 8)
-			bins[MIN ((guint) (q[k] / 0.0075f), 199)]++;
-		/* the last place with a sheet, not a drop */
-		for (k = 0; k < 200; k++)
-			if (bins[k] > 40)
-				front = 0.0075 * (k + 1);
-		g_test_message ("T %.2f: front at %.2f a, measured %.2f", when[i], front / a, where[i]);
-		g_assert_cmpfloat_with_epsilon (front / a, where[i], 0.15 * where[i]);
+		lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
+		for (i = 1; i < 240 && next < 4; i++)
+		{
+			guint         bins[200] = { 0 };
+			gdouble       front = 0.0;
+			const gfloat *q;
+			guint         n;
+			guint         k;
+
+			lrg_liquid_particles_advance (p, (gfloat) dt);
+			q = lrg_liquid_particles_read (p, &n);
+			for (k = 0; k < n; k += 8)
+				bins[MIN ((guint) (q[k] / 0.006f), 199)]++;
+			/* the last place with a sheet, not a drop */
+			for (k = 0; k < 200; k++)
+				if (bins[k] > 40)
+					front = 0.006 * (k + 1) / a;
+			while (next < 4 && front >= where[next])
+			{
+				const gdouble t = (i - (front - where[next]) / MAX (front - last, 1e-6)) * dt * unit;
+
+				if (next == 0)
+					start = t - when[high][0];
+				g_test_message ("%s column, Z %.2f: T %.2f, measured %.2f", high ? "high" : "square", where[next], t - start,
+				                when[high][next]);
+				g_assert_cmpfloat_with_epsilon (t - start, when[high][next], 0.10 * when[high][next]);
+				next++;
+			}
+			last = front;
+		}
+		g_assert_cmpuint (next, ==, 4);
 	}
 }
 
@@ -294,7 +442,7 @@ test_drop (gconstpointer gpu)
 	}
 	g_assert_cmpuint (found, ==, 2);
 	g_test_message ("drop of %.1f mm swings in %.3f s, true %.3f", r * 1000.0, 2.0 * (cross[1] - cross[0]), want);
-	g_assert_cmpfloat_with_epsilon (2.0 * (cross[1] - cross[0]), want, 0.35 * want);
+	g_assert_cmpfloat_with_epsilon (2.0 * (cross[1] - cross[0]), want, 0.10 * want);
 }
 
 /* Water runs over a table's edge out of the flow, falls as particles, and goes
@@ -309,6 +457,9 @@ test_handover (gconstpointer gpu)
 	g_autoptr(LrgAirSnapshot)     snapshot = NULL;
 	g_autoptr(LrgLiquidFlow)      flow = NULL;
 	g_autoptr(LrgLiquidParticles) p = NULL;
+	g_autoptr(LrgLiquidParticles) other = NULL;
+	const gfloat                  far_away[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                  little[3] = { 0.5f, 0.5f, 0.5f };
 	const gfloat                  box_min[3] = { 1.75f, 0.0f, 0.0f };
 	const gfloat                  box_size[3] = { 1.5f, 1.5f, 2.0f };
 	g_autoptr(GError)             error = NULL;
@@ -332,6 +483,10 @@ test_handover (gconstpointer gpu)
 	g_assert_no_error (error);
 	lrg_liquid_particles_set_snapshot (p, snapshot);
 	lrg_liquid_particles_set_flow (p, flow, 0.4f);
+	/* a second box at the same flow, which goes again, takes nothing away */
+	other = lrg_liquid_particles_new (NULL, far_away, little, 0.05f, 100, LRG_AIR_BACKEND_CPU, NULL, NULL);
+	lrg_liquid_particles_set_flow (other, flow, 0.4f);
+	g_clear_object (&other);
 	lrg_liquid_flow_add_volume (flow, (const gfloat[3]) { 1.0f, 1.5f, 1.0f }, 0.8f, 0.4f, NULL);
 	for (i = 0; i < 60 * 6; i++)
 	{
@@ -384,7 +539,7 @@ main (int   argc,
       char *argv[])
 {
 	static const struct { const gchar *name; GTestDataFunc func; } both[] = {
-		{ "rest", test_rest }, { "column", test_column }, { "cup", test_cup }, { "honey", test_honey }, { "oil", test_oil },
+		{ "rest", test_rest }, { "column", test_column }, { "wave", test_wave }, { "slide", test_slide }, { "thrown", test_thrown }, { "cup", test_cup }, { "honey", test_honey }, { "oil", test_oil },
 		{ "drop", test_drop }, { "handover", test_handover }
 	};
 	guint i;
@@ -405,7 +560,7 @@ main (int   argc,
 	{
 		g_autofree gchar *path = g_strdup_printf ("/liquid/particles/card/%s", both[i].name);
 
-		if (!lrg_gpu_compute_is_software (card) || i == 6 || i == 0)
+		if (!lrg_gpu_compute_is_software (card) || both[i].func == test_handover || both[i].func == test_slide)
 			g_test_add_data_func (path, GINT_TO_POINTER (1), both[i].func);
 	}
 	i = (guint) g_test_run ();

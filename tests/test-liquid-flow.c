@@ -166,6 +166,58 @@ test_dam (gconstpointer data)
 	check_books (flow);
 }
 
+/* A tap gives what it says whatever the frames are, in a dry, a wet and a full
+ * room, and the volume of a room below a ceiling is what fits. */
+static void
+test_tap (void)
+{
+	static const gfloat fill[3] = { 0.0f, 0.5f, 1.9f };
+	guint               i;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgAirGrid)    grid = new_grid (8.0f, 4.0f, 8.0f, 0.125f);
+		g_autoptr(LrgLiquidFlow) flow = NULL;
+		const gfloat             p[3] = { 4.0f, 0.5f, 4.0f };
+		const gfloat             there[3] = { 2.0f, 0.5f, 2.0f };
+		guint                    tap;
+		gdouble                  before;
+		gdouble                  after;
+		guint                    k;
+
+		add_box (grid, 0.0f, 2.0f, 0.0f, 8.0f, 4.0f, 8.0f);
+		flow = new_flow (grid, 0);
+		if (fill[i] > 0.0f)
+			lrg_liquid_flow_fill (flow, p, fill[i]);
+		lrg_liquid_flow_get_passed_volume (flow, &before, NULL, NULL);
+		tap = lrg_liquid_flow_add_source (flow, p, 0.5f, 0.3f, NULL);
+		for (k = 0; k < 70; k++)
+		{
+			if (k == 35)
+				lrg_liquid_flow_set_source_point (flow, tap, there);
+			lrg_liquid_flow_advance (flow, 1.0f / 7.0f);
+		}
+		lrg_liquid_flow_get_passed_volume (flow, &after, NULL, NULL);
+		g_test_message ("%.4f m3 in 10 s, true 3", after - before);
+		g_assert_cmpfloat_with_epsilon (after - before, 3.0, 1e-4);
+		check_books (flow);
+	}
+	{
+		/* a box that ends at the ceiling knows that it is full */
+		g_autoptr(LrgAirGrid)     grid = new_grid (4.0f, 4.0f, 4.0f, 0.125f);
+		g_autoptr(LrgAirSnapshot) snapshot = NULL;
+		g_autoptr(LrgLiquidFlow)  flow = NULL;
+		const gfloat              low[3] = { 0.0f, 0.0f, 0.0f };
+		const gfloat              high[3] = { 4.0f, 2.0f, 4.0f };
+
+		add_box (grid, 0.0f, 2.0f, 0.0f, 4.0f, 2.25f, 4.0f);
+		lrg_air_grid_update (grid);
+		snapshot = lrg_air_grid_ref_snapshot (grid);
+		flow = lrg_liquid_flow_new (NULL, snapshot, 0, low, high);
+		g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_fill (flow, (const gfloat[3]) { 2.0f, 0.5f, 2.0f }, 3.0f), 32.0, 0.1);
+	}
+}
+
 /* The slowest wave of a basin: T = 2 L / sqrt (g h), and how long it lasts. */
 static void
 test_seiche (void)
@@ -642,6 +694,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_data_func ("/liquid/flow/dam-dry", GINT_TO_POINTER (0), test_dam);
 	g_test_add_data_func ("/liquid/flow/dam-wet", GINT_TO_POINTER (1), test_dam);
+	g_test_add_func ("/liquid/flow/tap", test_tap);
 	g_test_add_func ("/liquid/flow/seiche", test_seiche);
 	g_test_add_func ("/liquid/flow/rest", test_rest);
 	g_test_add_func ("/liquid/flow/weir", test_weir);

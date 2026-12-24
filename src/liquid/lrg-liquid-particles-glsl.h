@@ -94,6 +94,7 @@ static const gchar scatter_glsl[] =
 	"uniform vec4 weight;\n"      /* density by that of the first liquid */
 	"uniform vec4 thick;\n"       /* viscosity times dt / dx2 */
 	"uniform int single;\n"       /* 1: all particles are the same liquid */
+	"uniform float grain;\n"      /* 64, less when a liquid is heavy */
 	"void add(int node, int what, float value) { atomicAdd(sum[node * 9 + what], int(round(value))); }\n"
 	"void main() {\n"
 	"	int i = int(gl_GlobalInvocationID.x);\n"
@@ -117,7 +118,7 @@ static const gchar scatter_glsl[] =
 	"			if (a < 3) {\n"
 	"				float m = w * weight[kind];\n"
 	"				float v = q.b[a] + dot(q.c[a].xyz, (vec3(o) - f) * dx);\n"
-	"				add(at(c), a, m * v * 64.0);\n"
+	"				add(at(c), a, m * v * grain);\n"
 	"				add(at(c), a + 3, m);\n"
 	"			} else {\n"
 	"				add(at(c), 6, w);\n"
@@ -140,6 +141,9 @@ static const gchar faces_glsl[] =
 	"uniform vec3 gravity;\n"
 	"uniform int single;\n"
 	"uniform float thick;\n"
+	"uniform float grain;\n"
+	"uniform int slip;\n"
+	"bool is_solid(int node) { return ((solid[node >> 2] >> uint((node & 3) * 8)) & 1u) != 0u; }\n"
 	"void main() {\n"
 	"	ivec3 c = ivec3(gl_GlobalInvocationID);\n"
 	"	if (any(greaterThan(c, n))) return;\n"
@@ -154,11 +158,17 @@ static const gchar faces_glsl[] =
 	"	for (int a = 0; a < 3; a++) {\n"
 	"		float m = float(sum[i * 9 + a + 3]);\n"
 	"		if (m > 80.0) {\n"
-	"			v[a] = float(sum[i * 9 + a]) / 64.0 / m + gravity[a] * dt;\n"
+	"			v[a] = float(sum[i * 9 + a]) / grain / m + gravity[a] * dt;\n"
 	"			bits |= 1 << a;\n"
 	"		}\n"
 	"		bool shut = (s & (2u << uint(a))) != 0u;\n"
 	"		float vs = 0.0;\n"
+	"		bool deep = false;\n"
+	"		if (hard && slip == 1) {\n"
+	"			ivec3 e = c;\n"
+	"			e[a] -= 1;\n"
+	"			deep = c[a] == 0 || is_solid(at(e)) || (close && part_in(origin + (vec3(e) + 0.5) * dx) >= 0);\n"
+	"		}\n"
 	"		if (close) {\n"
 	"			vec3 x = vec3(c) + 0.5;\n"
 	"			int k = mine;\n"
@@ -169,7 +179,7 @@ static const gchar faces_glsl[] =
 	"			if (k < 0) k = part_in(x);\n"
 	"			if (k >= 0) { shut = true; vs = part_velocity(k, x)[a]; }\n"
 	"		}\n"
-	"		if (shut) { v[a] = vs; bits |= 9 << a; }\n"
+	"		if (shut) { v[a] = vs; bits |= (deep ? 73 : 9) << a; }\n"
 	"	}\n"
 	"	u[i] = vec4(v, float(bits));\n"
 	"	float count = float(sum[i * 9 + 6]);\n"
@@ -269,7 +279,7 @@ static const gchar source_glsl[] =
 	"		if (!shut(i, a) && inside(c - axis[a]) && cell[at(c - axis[a])].z == 1.0) air = true;\n"
 	"	}\n"
 	"	float t = blend[i].z - 1.0;\n"
-	"	t = (t > 0.03 ? t - 0.03 : t < -0.03 && !air ? t + 0.03 : 0.0) * min(20.0 * dt, 0.3);\n"
+	"	t = (t < 0.0 && air ? 0.0 : t) * min(60.0 * dt, 1.0);\n"
 	"	cell[i].y = second == 1 ? t * dx / dt : -out_;\n"
 	"}\n";
 
@@ -286,6 +296,7 @@ static const gchar prepare_glsl[] =
 	"layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;\n" COMMON CELLS PRESSURE
 	"layout(std430, binding = 0) writeonly buffer Facts { vec4 fact[]; };\n"
 	"layout(std430, binding = 1) buffer Pressures { float p[]; };\n"
+	"uniform float again;\n"     /* this step by the last */
 	"void main() {\n"
 	"	ivec3 c = ivec3(gl_GlobalInvocationID);\n"
 	"	if (any(greaterThan(c, n))) return;\n"
@@ -317,6 +328,7 @@ static const gchar prepare_glsl[] =
 	"	}\n"
 	"	fact[i] = vec4(sum, diag > 0.0 ? 1.0 / diag : 0.0, float(bits), rho);\n"
 	"	if (second == 1) p[(n.x + 1) * (n.y + 1) * (n.z + 1) + i] = 0.0;\n"
+	"	else p[i] *= again;\n"
 	"}\n";
 
 static const gchar pressure_glsl[] =
@@ -392,7 +404,7 @@ static const gchar spread_glsl[] =
 	"	vec4 v = spare[i];\n"
 	"	int bits = int(v.w);\n"
 	"	for (int a = 0; a < 3; a++) {\n"
-	"		if ((bits & (1 << a)) != 0) continue;\n"
+	"		if ((bits & (65 << a)) == (1 << a)) continue;\n"
 	"		float s = 0.0;\n"
 	"		float w = 0.0;\n"
 	"		for (int k = 0; k < 6; k++) {\n"
@@ -403,7 +415,7 @@ static const gchar spread_glsl[] =
 	"			s += o[a];\n"
 	"			w += 1.0;\n"
 	"		}\n"
-	"		if (w > 0.0) { v[a] = s / w; bits |= 1 << a; }\n"
+	"		if (w > 0.0) { v[a] = s / w; bits = (bits | (1 << a)) & ~(72 << a); }\n"
 	"	}\n"
 	"	u[i] = vec4(v.xyz, float(bits));\n"
 	"}\n";
@@ -463,12 +475,13 @@ static const gchar gather_glsl[] =
 	"layout(std430, binding = 6) readonly buffer Ways { vec4 way[]; };\n"
 	"uniform int columns;\n"      /* 1: there is liquid on the floors */
 	"uniform int room;\n"         /* of the list */
+	"uniform float keep;\n"       /* of whirls within a cell */
 	"vec3 sampled(vec3 x) {\n"
 	"	vec3 v = vec3(0.0);\n"
 	"	for (int a = 0; a < 3; a++) {\n"
 	"		vec3 off = vec3(0.5);\n"
 	"		off[a] = 0.0;\n"
-	"		vec3 g = clamp(x - off, vec3(0.0), vec3(n) - 0.001);\n"
+	"		vec3 g = clamp(x - off, vec3(0.0), vec3(n) - 0.501 - off);\n"
 	"		ivec3 b = ivec3(floor(g));\n"
 	"		vec3 f = g - vec3(b);\n"
 	"		for (int k = 0; k < 8; k++) {\n"
@@ -489,7 +502,7 @@ static const gchar gather_glsl[] =
 	"	for (int a = 0; a < 3; a++) {\n"
 	"		vec3 off = vec3(0.5);\n"
 	"		off[a] = 0.0;\n"
-	"		vec3 g = clamp(x - off, vec3(0.0), vec3(n) - 0.001);\n"
+	"		vec3 g = clamp(x - off, vec3(0.0), vec3(n) - 0.501 - off);\n"
 	"		ivec3 b = ivec3(floor(g));\n"
 	"		vec3 f = g - vec3(b);\n"
 	"		vec3 grad = vec3(0.0);\n"
@@ -501,7 +514,7 @@ static const gchar gather_glsl[] =
 	"			v[a] += t.x * t.y * t.z * s;\n"
 	"			grad += s * vec3(e.x * t.y * t.z, e.y * t.x * t.z, e.z * t.x * t.y);\n"
 	"		}\n"
-	"		q.c[a] = vec4(grad / dx, 0.0);\n"
+	"		q.c[a] = vec4(grad / dx * keep, 0.0);\n"
 	"	}\n"
 	"	vec3 move = sampled(x + 0.5 * dt / dx * v) * (dt / dx);\n"
 	"	ivec3 h = clamp(ivec3(x), ivec3(0), n - 1);\n"

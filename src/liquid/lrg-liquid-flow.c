@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "lrg-liquid-flow.h"
+#include "lrg-liquid-flow-private.h"
 #include "../core/lrg-worker-team-private.h"
 
 G_DEFINE_BOXED_TYPE (LrgLiquidFall, lrg_liquid_fall, lrg_liquid_fall_copy, lrg_liquid_fall_free)
@@ -74,6 +75,16 @@ typedef struct
 	gfloat  velocity[3];
 } Source;
 
+/* Somebody who takes what falls. */
+typedef struct
+{
+	LrgLiquidSpillFunc func;
+	gdouble            height;
+	gpointer           data;
+	GDestroyNotify     destroy;
+	gboolean           set;          /* by lrg_liquid_flow_set_spill() */
+} Taker;
+
 struct _LrgLiquidFlow
 {
 	GObject            parent_instance;
@@ -118,10 +129,7 @@ struct _LrgLiquidFlow
 	LrgLiquidWindFunc  wind;
 	gpointer           wind_data;
 	GDestroyNotify     wind_destroy;
-	LrgLiquidSpillFunc spill;
-	gdouble            spill_height;
-	gpointer           spill_data;
-	GDestroyNotify     spill_destroy;
+	GArray            *takers;
 
 	gdouble            displaced;      /* m3 bodies take */
 	gdouble            owed;           /* m3 they left without room to fill */
@@ -134,7 +142,7 @@ struct _LrgLiquidFlow
 	gboolean           still;
 	guint              calm;           /* advances without movement */
 	gboolean           surface_dirty;
-	LrgWaterSurface   *shown;          /* not owned: who got the mesh */
+	LrgWaterSurface   *shown;          /* weak: who got the mesh */
 };
 
 static void lrg_liquid_flow_field_init (LrgLiquidFieldInterface *iface);
@@ -239,7 +247,9 @@ scan_column (LrgLiquidFlow *self,
 			if (y == self->n[1])
 			{
 				s.sky = up > FLOOR_OPEN && self->lo[1] + y == (gint) grid[1] && (sides & LRG_AIR_SIDE_Y_MAX) != 0;
-				s.room = 1000.0f;
+				/* it goes on above the box, unless that ends at a ceiling */
+				if (up > FLOOR_OPEN)
+					s.room = 1000.0f;
 			}
 			if (self->lo[0] + x == 0 && (sides & LRG_AIR_SIDE_X_MIN))
 				s.outside |= 1;
@@ -1155,8 +1165,9 @@ offer_falls (LrgLiquidFlow *self)
 		const gdouble  volume = fabs (q) * self->dx * self->dt;
 		gdouble        crest;
 		LrgLiquidFall  fall;
+		guint          t;
 
-		if (q == 0.0 || drop <= self->spill_height)
+		if (q == 0.0 || drop <= 0.05)
 			continue;
 		crest = cbrt (q * q / (self->gravity * l->width * l->width));
 		memset (&fall, 0, sizeof fall);
@@ -1169,10 +1180,15 @@ offer_falls (LrgLiquidFlow *self)
 		fall.width = (gfloat) (l->width * self->dx);
 		fall.height = (gfloat) drop;
 		fall.rate = (gfloat) (fabs (q) * self->dx);
-		if (fall.rate > 0.0f && self->spill (&fall, (gfloat) volume, self->spill_data))
+		for (t = 0; t < self->takers->len && fall.rate > 0.0f && !l->taken; t++)
 		{
-			self->spilled += volume;
-			l->taken = 1;
+			const Taker *taker = &g_array_index (self->takers, Taker, t);
+
+			if (drop > taker->height && taker->func (&fall, (gfloat) volume, taker->data))
+			{
+				self->spilled += volume;
+				l->taken = 1;
+			}
 		}
 	}
 }
@@ -1334,7 +1350,7 @@ step (LrgLiquidFlow *self,
 	n = self->wet->len;
 	run_pass (self, n, share_pass);
 	run_pass (self, self->busy->len, fall_pass);
-	if (self->spill != NULL)
+	if (self->takers->len > 0)
 		offer_falls (self);
 	for (i = 0; i < G_N_ELEMENTS (self->fastest); i++)
 		self->fastest[i] = 0.0;
@@ -1644,6 +1660,27 @@ lrg_liquid_flow_field_init (LrgLiquidFieldInterface *iface)
  * The object
  * ========================================================================== */
 
+/* The one from lrg_liquid_flow_set_spill(), or the one with @data. */
+static void
+drop_taker (LrgLiquidFlow *self,
+            gboolean       set,
+            gpointer       data)
+{
+	guint i;
+
+	for (i = 0; i < self->takers->len; i++)
+	{
+		const Taker t = g_array_index (self->takers, Taker, i);
+
+		if (t.set != set || (!set && t.data != data))
+			continue;
+		g_array_remove_index (self->takers, i);
+		if (t.destroy != NULL)
+			t.destroy (t.data);
+		return;
+	}
+}
+
 static void
 lrg_liquid_flow_finalize (GObject *object)
 {
@@ -1651,8 +1688,9 @@ lrg_liquid_flow_finalize (GObject *object)
 
 	if (self->wind_destroy != NULL)
 		self->wind_destroy (self->wind_data);
-	if (self->spill_destroy != NULL)
-		self->spill_destroy (self->spill_data);
+	drop_taker (self, TRUE, NULL);
+	g_array_unref (self->takers);
+	g_clear_weak_pointer (&self->shown);
 	g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
 	lrg_liquid_free (self->liquid);
 	g_clear_pointer (&self->spans, g_array_unref);
@@ -1689,6 +1727,7 @@ lrg_liquid_flow_init (LrgLiquidFlow *self)
 	self->busy = g_array_new (FALSE, FALSE, sizeof (guint32));
 	self->sources = g_array_new (FALSE, FALSE, sizeof (Source));
 	self->falls = g_array_new (FALSE, FALSE, sizeof (LrgLiquidFall));
+	self->takers = g_array_new (FALSE, FALSE, sizeof (Taker));
 	self->gravity = 9.81;
 	self->manning = 0.012;
 }
@@ -1845,12 +1884,34 @@ lrg_liquid_flow_set_spill (LrgLiquidFlow      *self,
                            GDestroyNotify      destroy)
 {
 	g_return_if_fail (LRG_IS_LIQUID_FLOW (self));
-	if (self->spill_destroy != NULL)
-		self->spill_destroy (self->spill_data);
-	self->spill = func;
-	self->spill_height = MAX (min_height, 0.05f);
-	self->spill_data = user_data;
-	self->spill_destroy = destroy;
+	drop_taker (self, TRUE, NULL);
+	if (func != NULL)
+	{
+		const Taker t = { func, MAX (min_height, 0.05f), user_data, destroy, TRUE };
+
+		g_array_append_val (self->takers, t);
+	}
+	else if (destroy != NULL)
+		destroy (user_data);
+}
+
+void
+_lrg_liquid_flow_add_taker (LrgLiquidFlow      *self,
+                            LrgLiquidSpillFunc  func,
+                            gfloat              min_height,
+                            gpointer            user_data)
+{
+	const Taker t = { func, MAX (min_height, 0.05f), user_data, NULL, FALSE };
+
+	drop_taker (self, FALSE, user_data);
+	g_array_append_val (self->takers, t);
+}
+
+void
+_lrg_liquid_flow_remove_taker (LrgLiquidFlow *self,
+                               gpointer       user_data)
+{
+	drop_taker (self, FALSE, user_data);
 }
 
 gfloat
@@ -1965,6 +2026,17 @@ lrg_liquid_flow_set_source_rate (LrgLiquidFlow *self,
 	disturb (self);
 }
 
+void
+lrg_liquid_flow_set_source_point (LrgLiquidFlow *self,
+                                  guint          source,
+                                  const gfloat  *point)
+{
+	g_return_if_fail (LRG_IS_LIQUID_FLOW (self));
+	g_return_if_fail (source < self->sources->len);
+	g_return_if_fail (point != NULL);
+	memcpy (g_array_index (self->sources, Source, source).point, point, 3 * sizeof (gfloat));
+}
+
 static void
 pour (LrgLiquidFlow *self,
       gdouble        dt)
@@ -2013,6 +2085,7 @@ lrg_liquid_flow_advance (LrgLiquidFlow *self,
 	gdouble  left = dt;
 	gdouble  fastest = 0.0;
 	gdouble  moved = 0.0;
+	gdouble  ahead = 0.0;      /* seconds poured that have not yet flowed */
 	gboolean pouring;
 	guint    steps = 0;
 	guint    i;
@@ -2038,14 +2111,19 @@ lrg_liquid_flow_advance (LrgLiquidFlow *self,
 	}
 	while (left > 1e-9 && steps < MAX_STEPS)
 	{
-		gdouble now;
+		gdouble now = MIN (left, find_step (self));
 
-		pour (self, MIN (left, find_step (self)));
-		now = MIN (left, find_step (self));
-		if (left - now < 0.1 * now)
-			now = MIN (now, left);
+		/* what comes in can shorten the step it was measured for: the rest
+		 * counts for the next, so that a tap gives what it should */
+		if (now > ahead)
+		{
+			pour (self, now - ahead);
+			ahead = now;
+			now = MIN (now, find_step (self));
+		}
 		fastest = step (self, now);
 		left -= now;
+		ahead -= now;
 		steps++;
 	}
 	drop_dry (self);
@@ -2408,7 +2486,7 @@ lrg_liquid_flow_update_surface (LrgLiquidFlow   *self,
 	g_array_unref (skin.slopes);
 	g_array_unref (skin.foam);
 	g_array_unref (skin.indices);
-	self->shown = surface;
+	g_set_weak_pointer (&self->shown, surface);
 	self->surface_dirty = FALSE;
 	return TRUE;
 }

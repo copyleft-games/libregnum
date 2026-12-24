@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "lrg-liquid-particles.h"
+#include "lrg-liquid-flow-private.h"
 #include "lrg-liquid-particles-glsl.h"
 #include "../core/lrg-math3d.h"
 #include "../core/lrg-worker-team-private.h"
@@ -30,6 +31,9 @@
 #define PER_CELL    (LRG_LIQUID_PARTICLES_PER_CELL)
 #define SHUT(a)     (8 << (a))
 #define VALID(a)    (1 << (a))
+#define DEEP(a)     (64 << (a))   /* between two closed cells */
+#define EDDIES      (8.0f)         /* 1/s: whirls smaller than a cell die away */
+#define KEEP_SPEED  (4)            /* advances until the card's news has what was thrown in */
 
 typedef struct
 {
@@ -110,6 +114,9 @@ struct _LrgLiquidParticles
 	GArray         *empty;         /* slots given back */
 	guint           count;
 	gfloat          fastest;
+	gfloat          last_dt;
+	gfloat          thrown;        /* the fastest that came in lately */
+	guint           thrown_for;    /* advances for which that counts */
 
 	LrgLiquidFlow  *flow;
 	gdouble         owed;          /* part of a particle the flow gave */
@@ -489,6 +496,9 @@ typedef struct
 	gfloat              weight[LRG_LIQUID_PARTICLES_MAX_LIQUIDS];
 	gfloat              thick[LRG_LIQUID_PARTICLES_MAX_LIQUIDS];
 	gfloat              tension;
+	gfloat              grain;        /* of the card's whole numbers for momentum */
+	gfloat              again;        /* this step by the last: so much more must pressure push */
+	gboolean            slip;         /* thin liquid slides along walls */
 	gint                color;
 	gfloat             *from;
 	gfloat             *to;
@@ -588,6 +598,7 @@ faces (guint    first,
 {
 	Job                *job = data;
 	LrgLiquidParticles *self = job->self;
+	const gint          step[3] = { 1, self->n[0] + 1, (self->n[0] + 1) * (self->n[1] + 1) };
 	gint                x;
 	gint                y;
 	gint                z;
@@ -617,6 +628,7 @@ faces (guint    first,
 		for (a = 0; a < 3; a++)
 		{
 			gboolean shut = (solid & (2 << a)) != 0;
+			gboolean deep = FALSE;
 			gfloat   vs = 0.0f;
 
 			u[a] = 0.0f;
@@ -625,6 +637,9 @@ faces (guint    first,
 				u[a] = s[a] / s[a + 3] + self->gravity[a] * job->dt;
 				bits |= VALID (a);
 			}
+			if (hard && job->slip)
+				deep = c[a] == 0 || (self->solid[i - step[a]] & 1) != 0 ||
+				       (near && part_at (self, x - (a == 0), y - (a == 1), z - (a == 2)) >= 0);
 			if (near)
 			{
 				/* closed when a cell on either side is, or its own middle */
@@ -654,7 +669,7 @@ faces (guint    first,
 			if (shut)
 			{
 				u[a] = vs;
-				bits |= VALID (a) | SHUT (a);
+				bits |= VALID (a) | SHUT (a) | (deep ? DEEP (a) : 0);
 			}
 		}
 		u[3] = (gfloat) bits;
@@ -772,8 +787,7 @@ settle (guint    first,
 		self->blend[i * 4 + 2] = self->spare[i * 4];
 		if (c[2] > 0.5f)
 			c[2] = MAX (self->spare[i * 4], 0.9f * c[3]) >= 0.5f ? 2.0f : 1.0f;
-		if (c[2] != 2.0f)
-			c[0] = 0.0f;
+		c[0] = c[2] == 2.0f ? c[0] * job->again : 0.0f;
 	}
 }
 
@@ -861,12 +875,13 @@ source (guint    first,
 			if (pos[a] > 0 && !shut (self, i, a) && self->cell[(i - step[a]) * 4 + 2] == 1.0f)
 				air = TRUE;
 		}
-		/* chance makes cells a little fuller or emptier than others: that is
-		 * left alone */
+		/* All of it within a sixtieth of a second: room made later than it
+		 * was lost lifts the liquid out of step with its waves, which then
+		 * grow by themselves. */
 		t = self->blend[i * 4 + 2] - 1.0f;
-		t = t > 0.03f ? t - 0.03f : t < -0.03f && !air ? t + 0.03f : 0.0f;
-		/* a twentieth of a second, however long the steps are */
-		t *= MIN (20.0f * job->dt, 0.3f);
+		if (t < 0.0f && air)
+			t = 0.0f;
+		t *= MIN (60.0f * job->dt, 1.0f);
 		c[1] = job->second ? t * self->dx / job->dt : -out;
 		if (job->second)
 			self->blend[i * 4 + 3] = 0.0f;
@@ -994,6 +1009,8 @@ project (guint    first,
 	}
 }
 
+/* Velocities one face further out.  Those inside of walls become what flows
+ * beside them, or water would stick to a wall for the width of a cell. */
 static void
 spread (guint    first,
         guint    last,
@@ -1017,7 +1034,7 @@ spread (guint    first,
 
 		memcpy (v, &job->from[i * 4], 4 * sizeof (gfloat));
 		bits = (gint) v[3];
-		if ((bits & 7) == 7)
+		if ((bits & 7) == 7 && (bits & (DEEP (0) | DEEP (1) | DEEP (2))) == 0)
 			continue;
 		for (a = 0; a < 3; a++)
 		{
@@ -1025,7 +1042,7 @@ spread (guint    first,
 			gfloat w = 0.0f;
 			gint   k;
 
-			if (bits & VALID (a))
+			if ((bits & (VALID (a) | DEEP (a))) == VALID (a))
 				continue;
 			for (k = 0; k < 6; k++)
 			{
@@ -1043,7 +1060,7 @@ spread (guint    first,
 			if (w > 0.0f)
 			{
 				v[a] = s / w;
-				bits |= VALID (a);
+				bits = (bits | VALID (a)) & ~(SHUT (a) | DEEP (a));
 			}
 		}
 		v[3] = (gfloat) bits;
@@ -1145,7 +1162,9 @@ sample_u (const LrgLiquidParticles *self,
 
 		for (k = 0; k < 3; k++)
 		{
-			gfloat y = CLAMP (x[k] - (k == a ? 0.0f : 0.5f), 0.0f, (gfloat) self->n[k] - 0.001f);
+			/* along a wall the last face inside counts up to it: those
+			 * beyond the box know no pressure and only fall */
+			gfloat y = CLAMP (x[k] - (k == a ? 0.0f : 0.5f), 0.0f, (gfloat) self->n[k] - (k == a ? 0.001f : 1.001f));
 
 			b[k] = (gint) y;
 			f[k] = y - (gfloat) b[k];
@@ -1217,6 +1236,7 @@ gather (guint    first,
 	Job                *job = data;
 	LrgLiquidParticles *self = job->self;
 	const gfloat        inv = 1.0f / self->dx;
+	const gfloat        keep = expf (-EDDIES * job->dt);
 	gfloat              fastest = job->fastest[worker];
 	guint               i;
 
@@ -1239,6 +1259,8 @@ gather (guint    first,
 		for (k = 0; k < 3; k++)
 			x[k] = (q->a[k] - self->origin[k]) * inv;
 		sample_u (self, self->u, x, v, q->c);
+		for (k = 0; k < 9; k++)
+			q->c[k / 3][k % 3] *= keep;
 		for (k = 0; k < 3; k++)
 			mid[k] = x[k] + 0.5f * job->dt * inv * v[k];
 		sample_u (self, self->spare, mid, move, NULL);
@@ -1357,28 +1379,28 @@ set_job (LrgLiquidParticles *self,
 {
 	guint i;
 
+	gfloat heaviest = 0.0f;
+
 	memset (job, 0, sizeof *job);
 	job->self = self;
 	job->dt = dt;
+	job->slip = TRUE;
+	job->again = self->last_dt > 0.0f ? MIN (dt / self->last_dt, 10.0f) : 1.0f;
+	self->last_dt = dt;
 	for (i = 0; i < self->n_liquids; i++)
 	{
 		job->weight[i] = self->liquids[i]->density / self->liquids[0]->density;
 		job->thick[i] = MIN (self->liquids[i]->viscosity / self->liquids[i]->density * dt / (self->dx * self->dx), 500.0f);
+		heaviest = MAX (heaviest, job->weight[i]);
+		/* thick liquid needs the solution for viscosity, and sticks */
+		if (job->thick[i] > 0.02f)
+			job->slip = FALSE;
 	}
+	/* mercury at 10 m/s among petrol must fit into 32 bits */
+	job->grain = 64.0f / MAX (heaviest, 1.0f);
 	/* above two centimetres a cell does not see the curves that matter */
 	if (self->dx < 0.02f)
 		job->tension = self->liquids[0]->surface_tension / self->liquids[0]->density * dt / self->dx;
-}
-
-static gboolean
-is_thick (const Job *job)
-{
-	guint i;
-
-	for (i = 0; i < job->self->n_liquids; i++)
-		if (job->thick[i] > 0.02f)
-			return TRUE;
-	return FALSE;
 }
 
 static void
@@ -1464,7 +1486,7 @@ step_cpu (LrgLiquidParticles *self,
 		_lrg_worker_team_run (self->team, (guint) (self->n[2] + 8) / 8, 1, scatter_layers, &job);
 	_lrg_worker_team_run (self->team, layers, grain, faces, &job);
 	_lrg_worker_team_run (self->team, layers, grain, types, &job);
-	if (is_thick (&job))
+	if (!job.slip)
 	{
 		job.from = self->u;
 		job.to = self->spare;
@@ -1608,7 +1630,8 @@ run_grid (LrgLiquidParticles *self,
 static void
 solve_gpu (LrgLiquidParticles *self,
            guint               iterations,
-           gint                second)
+           gint                second,
+           gfloat              again)
 {
 	LrgGpuProgram *p = self->programs[PROGRAM_PRESSURE];
 	guint          i;
@@ -1617,6 +1640,7 @@ solve_gpu (LrgLiquidParticles *self,
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_FACTS], 0);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_PRESSURE], 1);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_PREPARE], "second", second);
+	lrg_gpu_program_set_float (self->programs[PROGRAM_PREPARE], "again", again);
 	run_grid (self, PROGRAM_PREPARE, FALSE);
 	lrg_gpu_program_set_int (p, "second", second);
 	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
@@ -1651,6 +1675,7 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_int (p, "slots", (gint) self->slots);
 	lrg_gpu_program_set_floats (p, "weight", job.weight, 4);
 	lrg_gpu_program_set_floats (p, "thick", job.thick, 4);
+	lrg_gpu_program_set_float (p, "grain", job.grain);
 	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
 	lrg_gpu_compute_dispatch (self->compute, p, (self->slots + 63) / 64, 1, 1);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
@@ -1660,12 +1685,14 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_floats (p, "gravity", self->gravity, 3);
 	lrg_gpu_program_set_int (p, "single", self->n_liquids == 1 ? 1 : 0);
 	lrg_gpu_program_set_float (p, "thick", job.thick[0]);
+	lrg_gpu_program_set_float (p, "grain", job.grain);
+	lrg_gpu_program_set_int (p, "slip", job.slip ? 1 : 0);
 	lrg_gpu_program_set_int (p, "parts", (gint) self->n_parts);
 	lrg_gpu_program_set_ints (p, "reach0", self->reach, 3);
 	lrg_gpu_program_set_ints (p, "reach1", &self->reach[3], 3);
 	run_grid (self, PROGRAM_FACES, FALSE);
 	run_grid (self, PROGRAM_TYPES, FALSE);
-	if (is_thick (&job))
+	if (!job.slip)
 	{
 		p = self->programs[PROGRAM_THICK];
 		lrg_gpu_program_set_int (p, "keep", 1);
@@ -1687,7 +1714,7 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_float (p, "tension", job.tension);
 	lrg_gpu_program_set_int (p, "second", 0);
 	run_grid (self, PROGRAM_SOURCE, FALSE);
-	solve_gpu (self, self->iterations, 0);
+	solve_gpu (self, self->iterations, 0, job.again);
 	for (i = 0; i < 3; i++)
 	{
 		lrg_gpu_buffer_bind (self->buffers[i & 1 ? BUFFER_SPARE : BUFFER_U], 2);
@@ -1698,13 +1725,14 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_SPARE], 7);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_SOURCE], "second", 1);
 	run_grid (self, PROGRAM_SOURCE, FALSE);
-	solve_gpu (self, (self->iterations + 1) / 2, 1);
+	solve_gpu (self, (self->iterations + 1) / 2, 1, 1.0f);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_PARTICLES], 0);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_SPARE], 6);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_GROUND], 1);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_GONE], 7);
 	p = self->programs[PROGRAM_GATHER];
 	lrg_gpu_program_set_float (p, "dt", dt);
+	lrg_gpu_program_set_float (p, "keep", expf (-EDDIES * dt));
 	lrg_gpu_program_set_int (p, "slots", (gint) self->slots);
 	lrg_gpu_program_set_int (p, "parts", (gint) self->n_parts);
 	lrg_gpu_program_set_ints (p, "reach0", self->reach, 3);
@@ -1738,6 +1766,11 @@ add_particle (LrgLiquidParticles *self,
 	else
 		return FALSE;
 	self->count++;
+	if (v != NULL)
+	{
+		self->thrown = MAX (self->thrown, sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+		self->thrown_for = KEEP_SPEED;
+	}
 	if (self->backend == LRG_AIR_BACKEND_GPU)
 	{
 		Fresh f;
@@ -1861,7 +1894,8 @@ look_at_flow (LrgLiquidParticles *self)
 			/* a little above the surface, or above the lowest open cell */
 			if (lrg_liquid_field_sample (LRG_LIQUID_FIELD (self->flow), p, &s))
 			{
-				g[0] = s.surface + 0.25f * self->dx;
+				/* or what lies on the bottom of a box that ends above */
+				g[0] = MAX (s.surface + 0.25f * self->dx, self->origin[1] + 0.6f * self->dx);
 				g[1] = 1.0f;
 				continue;
 			}
@@ -1976,7 +2010,7 @@ lrg_liquid_particles_dispose (GObject *object)
 	LrgLiquidParticles *self = LRG_LIQUID_PARTICLES (object);
 
 	if (self->flow != NULL)
-		lrg_liquid_flow_set_spill (self->flow, NULL, 0.0f, NULL, NULL);
+		_lrg_liquid_flow_remove_taker (self->flow, self);
 	g_clear_object (&self->flow);
 	drop_gpu (self);
 	G_OBJECT_CLASS (lrg_liquid_particles_parent_class)->dispose (object);
@@ -2247,9 +2281,20 @@ lrg_liquid_particles_add_collider (LrgLiquidParticles *self,
 	}
 	decompose (matrix, c->from);
 	memcpy (c->to, c->from, sizeof c->to);
-	g_ptr_array_add (self->colliders, c);
+	/* the place of one that was removed, or a level where things come and go
+	 * would grow for ever */
+	for (i = 0; i < self->colliders->len; i++)
+		if (((Collider *) g_ptr_array_index (self->colliders, i))->pieces->len == 0)
+			break;
+	if (i < self->colliders->len)
+	{
+		collider_free (g_ptr_array_index (self->colliders, i));
+		g_ptr_array_index (self->colliders, i) = c;
+	}
+	else
+		g_ptr_array_add (self->colliders, c);
 	place_parts (self, 0.0f, 1.0f);
-	return self->colliders->len - 1;
+	return i;
 }
 
 void
@@ -2269,7 +2314,12 @@ lrg_liquid_particles_remove_collider (LrgLiquidParticles *self,
 {
 	g_return_if_fail (LRG_IS_LIQUID_PARTICLES (self));
 	g_return_if_fail (collider < self->colliders->len);
-	g_array_set_size (((Collider *) g_ptr_array_index (self->colliders, collider))->pieces, 0);
+	{
+		Collider *c = g_ptr_array_index (self->colliders, collider);
+
+		g_array_set_size (c->pieces, 0);
+		memcpy (c->to, c->from, sizeof c->to);
+	}
 	place_parts (self, 0.0f, 1.0f);
 }
 
@@ -2444,13 +2494,13 @@ lrg_liquid_particles_set_flow (LrgLiquidParticles *self,
 	g_return_if_fail (LRG_IS_LIQUID_PARTICLES (self));
 	g_return_if_fail (flow == NULL || LRG_IS_LIQUID_FLOW (flow));
 	if (self->flow != NULL)
-		lrg_liquid_flow_set_spill (self->flow, NULL, 0.0f, NULL, NULL);
+		_lrg_liquid_flow_remove_taker (self->flow, self);
 	g_set_object (&self->flow, flow);
 	if (flow == NULL)
 		return;
 	if (self->ground == NULL)
 		self->ground = g_new0 (gfloat, (gsize) (self->n[0] * self->n[2]) * 4);
-	lrg_liquid_flow_set_spill (flow, on_spill, min_fall, self, NULL);
+	_lrg_liquid_flow_add_taker (flow, on_spill, min_fall, self);
 }
 
 guint
@@ -2471,7 +2521,7 @@ lrg_liquid_particles_advance (LrgLiquidParticles *self,
 
 	/* no further than a cell and a half in one step, by the fastest there is;
 	 * the card's news of it is a few frames old */
-	speed = self->fastest;
+	speed = MAX (self->fastest, self->thrown);
 	drop = sqrtf (self->gravity[0] * self->gravity[0] + self->gravity[1] * self->gravity[1] + self->gravity[2] * self->gravity[2]);
 	speed += drop * dt * (self->backend == LRG_AIR_BACKEND_GPU ? 4.0f : 1.0f);
 	for (i = 0; i < self->jets->len; i++)
@@ -2498,6 +2548,11 @@ lrg_liquid_particles_advance (LrgLiquidParticles *self,
 			lrg_gpu_buffer_write (self->buffers[BUFFER_GROUND], 0, self->ground,
 			                      sizeof (gfloat) * 4 * (gsize) (self->n[0] * self->n[2]));
 	}
+	/* the processor knows after one advance, the card tells later */
+	if (self->thrown_for == 0 || self->backend == LRG_AIR_BACKEND_CPU)
+		self->thrown = 0.0f;
+	else
+		self->thrown_for--;
 	for (i = 0; i < steps; i++)
 	{
 		const gfloat h = dt / (gfloat) steps;

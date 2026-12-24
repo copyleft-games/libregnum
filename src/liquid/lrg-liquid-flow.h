@@ -315,6 +315,21 @@ void lrg_liquid_flow_set_source_rate (LrgLiquidFlow *self,
                                       gfloat         rate);
 
 /**
+ * lrg_liquid_flow_set_source_point:
+ * @self: an #LrgLiquidFlow
+ * @source: the number of a source
+ * @point: (array fixed-size=3): where it is now
+ *
+ * Moves a tap or a drain, a hose in somebody's hand for example.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_flow_set_source_point (LrgLiquidFlow *self,
+                                       guint          source,
+                                       const gfloat  *point);
+
+/**
  * lrg_liquid_flow_advance:
  * @self: an #LrgLiquidFlow
  * @dt: seconds
