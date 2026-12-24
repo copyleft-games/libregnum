@@ -749,7 +749,7 @@ struct _LrgPathTracer
 	GHashTable            *files;        /* path -> KeptFile */
 	GHashTable            *numbers;      /* NumberedKey, by its number */
 	GHashTable            *read;         /* texture -> PtTexture, while one world is read */
-	GPtrArray             *held;         /* objects known by their address while a world is read */
+	GHashTable            *held;         /* name -> object, while one world is read */
 	guint                  scene;        /* counts them */
 	gchar                 *sky_name;     /* what the kept sky was sampled from */
 	GPtrArray             *sky_images;   /* its pictures: kept, so that their addresses stay theirs */
@@ -905,7 +905,7 @@ lrg_path_tracer_finalize (GObject *object)
 	g_hash_table_unref (self->files);
 	g_hash_table_unref (self->numbers);
 	g_hash_table_unref (self->read);
-	g_ptr_array_unref (self->held);
+	g_hash_table_unref (self->held);
 	g_clear_pointer (&self->sky_images, g_ptr_array_unref);
 	g_free (self->sky_name);
 	g_free (self->sky_kept);
@@ -1034,7 +1034,7 @@ lrg_path_tracer_init (LrgPathTracer *self)
 	self->files = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, kept_file_free);
 	self->numbers = g_hash_table_new_full (g_int64_hash, g_int64_equal, NULL, numbered_key_free);
 	self->read = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, _lrg_pt_texture_unref);
-	self->held = g_ptr_array_new_with_free_func (g_object_unref);
+	self->held = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->lens.sensor_height = 0.024f;
 	self->lens.focus = 5.0f;
 	self->lens.squeeze = 1.0f;
@@ -2338,15 +2338,23 @@ void
 _lrg_path_tracer_forget_read (LrgPathTracer *self)
 {
 	g_hash_table_remove_all (self->read);
-	g_ptr_array_set_size (self->held, 0);
+	g_hash_table_remove_all (self->held);
 	self->reading = NULL;
 }
 
 void
 _lrg_path_tracer_hold (LrgPathTracer *self,
+                       const gchar   *name,
                        gpointer       object)
 {
-	g_ptr_array_add (self->held, g_object_ref (object));
+	g_hash_table_replace (self->held, g_strdup (name), g_object_ref (object));
+}
+
+gpointer
+_lrg_path_tracer_get_held (LrgPathTracer *self,
+                           const gchar   *name)
+{
+	return g_hash_table_lookup (self->held, name);
 }
 
 PtTexture *
@@ -2365,6 +2373,16 @@ _lrg_path_tracer_load_raw (LrgPathTracer *self,
 	return remember_read (self, g_steal_pointer (&key), texture_from_gpu (raw));
 }
 
+gboolean
+_lrg_path_tracer_recall_image (LrgPathTracer  *self,
+                               const gchar    *name,
+                               PtTexture     **out)
+{
+	g_autofree gchar *key = g_strdup_printf ("image:%s", name);
+
+	return was_read (self, key, out);
+}
+
 PtTexture *
 _lrg_path_tracer_load_image (LrgPathTracer *self,
                              const gchar   *name,
@@ -2375,7 +2393,7 @@ _lrg_path_tracer_load_image (LrgPathTracer *self,
 
 	if (was_read (self, key, &t))
 		return t;
-	return remember_read (self, g_steal_pointer (&key), pt_texture_new (image));
+	return remember_read (self, g_steal_pointer (&key), image != NULL ? pt_texture_new (image) : NULL);
 }
 
 static PtTexture *

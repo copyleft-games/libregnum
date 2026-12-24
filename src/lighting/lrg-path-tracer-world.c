@@ -83,11 +83,14 @@ sphere_mesh (gfloat radius)
 
 /* One submesh per glTF primitive, its slot the primitive's number. */
 static LrgMeshData *
-gltf_mesh (LrgGltfGeometry *geo)
+gltf_mesh (LrgGltfGeometry *geo,
+           gint             only)
 {
 	LrgMeshData *mesh = lrg_mesh_data_new ();
 	guint        p;
 
+	if (only >= (gint)lrg_gltf_geometry_get_primitive_count (geo))
+		only = -1;
 	lrg_mesh_data_set_smooth (mesh, TRUE);
 	for (p = 0; p < lrg_gltf_geometry_get_primitive_count (geo); p++)
 	{
@@ -105,7 +108,7 @@ gltf_mesh (LrgGltfGeometry *geo)
 		/* the submesh exists even without triangles: numbers must match
 		 * the meshes of the loaded model */
 		lrg_mesh_data_begin_submesh (mesh, lrg_gltf_geometry_get_primitive_node_name (geo, p), p);
-		if (pos == NULL || nv == 0)
+		if (pos == NULL || nv == 0 || (only >= 0 && p != (guint)only))
 			continue;
 		part = lrg_mesh_data_new_from_triangles (pos, (gsize)nv * 3u, idx, ni, NULL);
 		if (part == NULL)
@@ -150,6 +153,30 @@ gltf_mesh (LrgGltfGeometry *geo)
 	return mesh;
 }
 
+/* The geometry of @file, opened once while a world is read however many
+ * components show parts of it.  Belongs to the tracer. */
+static LrgGltfGeometry *
+open_gltf (LrgPathTracer *self,
+           const gchar   *file)
+{
+	g_autofree gchar           *name = g_strdup_printf ("gltf:%s", file);
+	LrgGltfGeometry            *known = _lrg_path_tracer_get_held (self, name);
+	g_autoptr(LrgGltfGeometry)  geo = NULL;
+	g_autoptr(GError)           error = NULL;
+
+	if (known != NULL)
+		return known;
+	geo = lrg_gltf_geometry_new_from_file (file, &error);
+	if (geo == NULL)
+	{
+		g_warning ("LrgPathTracer: %s: %s", file, error != NULL ? error->message : "unreadable");
+		return NULL;
+	}
+	_lrg_path_tracer_hold (self, name, geo);
+	return geo;
+}
+
+/* A picture of a glTF file; the materials that use it share its pixels. */
 static void
 gltf_image (LrgPathTracer   *self,
             LrgGltfGeometry *geo,
@@ -157,18 +184,25 @@ gltf_image (LrgPathTracer   *self,
             LrgMaterialSlot  slot,
             gint             image)
 {
-	g_autoptr(GrlImage) img = NULL;
-	g_autoptr(GError)   error = NULL;
+	g_autofree gchar *name = NULL;
+	PtTexture        *t = NULL;
 
 	if (image < 0)
 		return;
-	img = lrg_gltf_geometry_load_image (geo, (guint)image, &error);
-	if (img == NULL)
+	/* the tracer holds @geo as long as it knows this name */
+	name = g_strdup_printf ("gltf:%p:%d", (gpointer)geo, image);
+	if (!_lrg_path_tracer_recall_image (self, name, &t))
 	{
-		g_warning ("LrgPathTracer: glTF image %d: %s", image, error != NULL ? error->message : "unreadable");
-		return;
+		g_autoptr(GError)   error = NULL;
+		g_autoptr(GrlImage) img = lrg_gltf_geometry_load_image (geo, (guint)image, &error);
+
+		if (img == NULL)
+			g_warning ("LrgPathTracer: glTF image %d: %s", image, error != NULL ? error->message : "unreadable");
+		t = _lrg_path_tracer_load_image (self, name, img);
 	}
-	lrg_path_tracer_set_material_image (self, material, slot, img);
+	if (t != NULL)
+		_lrg_path_tracer_set_texture (self, material, slot, t);
+	_lrg_pt_texture_unref (t);
 }
 
 /* A glTF material with its maps.  Factors are taken as the renderer takes
@@ -360,7 +394,7 @@ component_mesh (LrgPathTracer            *self,
 	g_autofree gchar          *file = _lrg_pt_find_file (self, lrg_mesh_renderer_component_get_asset_manager (mr),
 	                                                             lrg_mesh_renderer_component_get_mesh_asset (mr));
 	g_autoptr(LrgMeshData)     mesh = NULL;
-	g_autoptr(LrgGltfGeometry) geo = NULL;
+	LrgGltfGeometry           *geo = NULL;
 	const Model               *model = NULL;
 	g_autofree gchar          *key = NULL;
 	gboolean                   custom = FALSE;
@@ -473,15 +507,10 @@ component_mesh (LrgPathTracer            *self,
 		mesh = id == LRG_PATH_TRACER_INVALID_ID ? lrg_mesh_data_copy (data) : NULL;
 	else if (mesh == NULL && file != NULL && is_gltf (file))
 	{
-		g_autoptr(GError) error = NULL;
-
-		geo = lrg_gltf_geometry_new_from_file (file, &error);
+		geo = open_gltf (self, file);
 		if (geo == NULL)
-		{
-			g_warning ("LrgPathTracer: %s: %s", file, error->message);
 			return LRG_PATH_TRACER_INVALID_ID;
-		}
-		mesh = gltf_mesh (geo);
+		mesh = gltf_mesh (geo, only);
 	}
 	else if (mesh == NULL && model != NULL)
 	{
@@ -604,7 +633,7 @@ component_mesh (LrgPathTracer            *self,
 	if (!custom && key != NULL)
 	{
 		if (model != NULL)
-			_lrg_path_tracer_hold (self, grl);
+			_lrg_path_tracer_hold (self, key, grl);
 		g_hash_table_insert (shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
 	}
 	return id;
@@ -688,7 +717,7 @@ _lrg_pt_model_mesh (PtReader *r,
 	if (mesh != NULL)
 		mesh = take_part (g_steal_pointer (&mesh), only);
 	id = mesh != NULL ? add_parts (r->tracer, mesh, NULL, raw, only) : LRG_PATH_TRACER_INVALID_ID;
-	_lrg_path_tracer_hold (r->tracer, model);
+	_lrg_path_tracer_hold (r->tracer, key, model);
 	g_hash_table_insert (r->shared, g_steal_pointer (&key), GUINT_TO_POINTER (id));
 	return id;
 }
@@ -702,7 +731,7 @@ _lrg_pt_file_mesh (PtReader    *r,
 	g_autofree gchar           *name = NULL;
 	g_autofree gchar           *stamp = NULL;
 	g_autoptr(LrgMeshData)      mesh = NULL;
-	g_autoptr(LrgGltfGeometry)  geo = NULL;
+	LrgGltfGeometry            *geo = NULL;
 	g_autoptr(GError)           error = NULL;
 	gpointer                    known;
 	guint                       id = LRG_PATH_TRACER_INVALID_ID;
@@ -716,8 +745,8 @@ _lrg_pt_file_mesh (PtReader    *r,
 	{
 		if (is_gltf (file))
 		{
-			geo = lrg_gltf_geometry_new_from_file (file, &error);
-			mesh = geo != NULL ? gltf_mesh (geo) : NULL;
+			geo = open_gltf (r->tracer, file);
+			mesh = geo != NULL ? gltf_mesh (geo, only) : NULL;
 		}
 		else if (is_obj (file))
 			mesh = lrg_mesh_data_new_from_obj (file, &error);

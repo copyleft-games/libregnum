@@ -626,7 +626,12 @@ G_GNUC_INTERNAL void     _lrg_path_tracer_add_decal (LrgPathTracer *self,
 G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_texture (LrgPathTracer *self,
                                                            GrlTexture    *texture,
                                                            const gchar   *file);
-/* A picture that is in no file: @name tells it from others. */
+/* A picture that is in no file: @name tells it from others.  One without
+ * pixels (%NULL) is remembered too.  recall_image() is %TRUE when @name was
+ * loaded before; @out is then a new reference or %NULL. */
+G_GNUC_INTERNAL gboolean    _lrg_path_tracer_recall_image (LrgPathTracer  *self,
+                                                           const gchar    *name,
+                                                           PtTexture     **out);
 G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_image   (LrgPathTracer *self,
                                                            const gchar   *name,
                                                            GrlImage      *image);
@@ -637,10 +642,13 @@ G_GNUC_INTERNAL PtTexture * _lrg_path_tracer_load_raw     (LrgPathTracer *self,
 /* Forgets what was read: the pictures may change from now on. */
 G_GNUC_INTERNAL void     _lrg_path_tracer_forget_read (LrgPathTracer *self);
 
-/* Keeps @object until forget_read(): what is remembered under its address
- * must not be found by another object there. */
-G_GNUC_INTERNAL void     _lrg_path_tracer_hold (LrgPathTracer *self,
-                                                gpointer       object);
+/* Keeps @object until forget_read(): something the readers share, or one
+ * whose address names what was made of it. */
+G_GNUC_INTERNAL void     _lrg_path_tracer_hold     (LrgPathTracer *self,
+                                                    const gchar   *name,
+                                                    gpointer       object);
+G_GNUC_INTERNAL gpointer _lrg_path_tracer_get_held (LrgPathTracer *self,
+                                                    const gchar   *name);
 
 G_GNUC_INTERNAL void     _lrg_path_tracer_set_texture (LrgPathTracer   *self,
                                                        LrgMaterial     *material,

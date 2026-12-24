@@ -849,6 +849,86 @@ test_gltf_covered (void)
 	g_rmdir (dir);
 }
 
+/* Eight parts of one file with one picture: the file is read once and the
+ * picture is in memory once. */
+static void
+test_gltf_parts (void)
+{
+	enum { N = 8, SIZE = 1024 };
+	g_autofree gchar        *dir = g_dir_make_tmp ("lrg-pt-world-XXXXXX", NULL);
+	g_autofree gchar        *file = g_build_filename (dir, "parts.glb", NULL);
+	g_autofree gchar        *png = g_build_filename (dir, "picture.png", NULL);
+	g_autofree gchar        *data = NULL;
+	g_autofree guint8       *pixels = g_malloc (SIZE * SIZE * 4);
+	g_autoptr(GrlImage)      image = NULL;
+	g_autoptr(GByteArray)    bin = g_byte_array_new ();
+	g_autoptr(GString)       json = g_string_new (NULL);
+	g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+	g_autoptr(LrgPathTracer) pt = new_tracer (64, 64, 1);
+	const gfloat             corners[15] = { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+	                                         0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f };
+	gfloat                   px[4];
+	gsize                    length = 0;
+	guint                    i;
+
+	for (i = 0; i < SIZE * SIZE * 4u; i++)
+		pixels[i] = i % 4u == 1 || i % 4u == 3 ? 255 : 0;
+	image = grl_image_new_from_pixels (SIZE, SIZE, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
+	g_assert_true (grl_image_export (image, png));
+	g_assert_true (g_file_get_contents (png, &data, &length, NULL));
+	g_byte_array_append (bin, (const guint8 *)corners, sizeof corners);
+	g_byte_array_append (bin, (const guint8 *)data, (guint)length);
+	g_string_append (json, "{\"asset\":{\"version\":\"2.0\"},\"materials\":[{\"doubleSided\":true,"
+	                 "\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"baseColorTexture\":{\"index\":0}}}],"
+	                 "\"textures\":[{\"source\":0}],"
+	                 "\"images\":[{\"bufferView\":2,\"mimeType\":\"image/png\"}],\"nodes\":[");
+	for (i = 0; i < N; i++)
+		g_string_append_printf (json, "%s{\"mesh\":%u}", i > 0 ? "," : "", i);
+	g_string_append (json, "],\"meshes\":[");
+	for (i = 0; i < N; i++)
+		g_string_append_printf (json, "%s{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},"
+		                        "\"material\":0}]}", i > 0 ? "," : "");
+	g_string_append_printf (json, "],\"buffers\":[{\"byteLength\":%u}],\"bufferViews\":["
+	                        "{\"buffer\":0,\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":24},"
+	                        "{\"buffer\":0,\"byteOffset\":60,\"byteLength\":%u}],\"accessors\":["
+	                        "{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\","
+	                        "\"min\":[0,0,0],\"max\":[1,1,0]},"
+	                        "{\"bufferView\":1,\"componentType\":5126,\"count\":3,\"type\":\"VEC2\"}]}",
+	                        bin->len, (guint)length);
+	test_glb_write (file, json->str, bin->data, bin->len);
+
+	for (i = 0; i < N; i++)
+	{
+		LrgMeshRendererComponent *mr = lrg_mesh_renderer_component_new ();
+
+		lrg_mesh_renderer_component_set_mesh_asset (mr, file);
+		g_object_set (mr, "mesh-index", (gint)i, NULL);
+		add (world, mr, (gfloat)i, 0.0f, 0.0f);
+	}
+	look (pt, 4.0f, 0.36f, 10.0f, 4.0f, 0.36f, 0.0f, 8.0f);
+#ifdef __GLIBC__
+	{
+		gsize before = mallinfo2 ().uordblks + mallinfo2 ().hblkhd;
+
+		g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, N);
+		/* the pixels are 4 MB; the sanitizers' allocator tells nothing */
+		g_assert_cmpuint (mallinfo2 ().uordblks + mallinfo2 ().hblkhd, <, before + 2u * SIZE * SIZE * 4u);
+	}
+#else
+	g_assert_cmpuint (lrg_path_tracer_add_world (pt, world), ==, N);
+#endif
+	render (pt);
+	for (i = 0; i < N; i++)
+	{
+		pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, i * 8u + 2u, 32, px);
+		assert_near (px[0], 0.0, 0.05);
+		assert_near (px[1], 1.0, 0.05);
+	}
+	g_unlink (file);
+	g_unlink (png);
+	g_rmdir (dir);
+}
+
 /* A new thing where a destroyed one was in memory has no motion of its own
  * to show: it was not there when the frame began. */
 static void
@@ -2651,6 +2731,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer-world/pieces", test_pieces);
 	g_test_add_func ("/path-tracer-world/rubble", test_rubble);
 	g_test_add_func ("/path-tracer-world/gltf-covered", test_gltf_covered);
+	g_test_add_func ("/path-tracer-world/gltf-parts", test_gltf_parts);
 	g_test_add_func ("/path-tracer-world/replaced", test_replaced);
 	g_test_add_func ("/path-tracer-world/bent", test_bent);
 	g_test_add_func ("/path-tracer-world/voxels", test_voxels);
