@@ -66,6 +66,9 @@ LrgAirSoundComponent * lrg_air_sound_component_find (LrgWorld3D *world);
  * lrg_air_sound_component_get_sound:
  * @self: an #LrgAirSoundComponent
  *
+ * Its ear is the component's: set #LrgAirSoundComponent:microphone or
+ * #LrgAirSoundComponent:full-scale, not lrg_air_sound_set_ear_func().
+ *
  * Returns: (transfer none): the system that plays, for sounds from code
  *
  * Since: 0.34

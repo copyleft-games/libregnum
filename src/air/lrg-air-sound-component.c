@@ -153,13 +153,18 @@ hear (gfloat   *samples,
 }
 
 static void
-ear_free (gpointer data)
+ear_clear (gpointer data)
 {
 	Ear *ear = data;
 
 	g_object_unref (ear->wind);
 	g_object_unref (ear->recorder);
-	g_free (ear);
+}
+
+static void
+ear_free (gpointer data)
+{
+	g_atomic_rc_box_release_full (data, ear_clear);
 }
 
 /* Something in the level makes a sound. */
@@ -544,6 +549,7 @@ lrg_air_sound_component_finalize (GObject *object)
 	g_free (self->responses);
 	g_free (self->bus);
 	g_free (self->microphone);
+	ear_free (self->ear);
 	g_weak_ref_clear (&self->air);
 	G_OBJECT_CLASS (lrg_air_sound_component_parent_class)->finalize (object);
 }
@@ -815,14 +821,14 @@ lrg_air_sound_component_init (LrgAirSoundComponent *self)
 	self->max_responses = 8;
 	self->full_scale = 120.0f;
 	g_weak_ref_init (&self->air, NULL);
-	self->ear = g_new0 (Ear, 1);
+	self->ear = g_atomic_rc_box_new0 (Ear);
 	self->ear->wind = lrg_air_wind_noise_new (0.18f);
 	self->ear->recorder = lrg_air_microphone_new (LRG_AIR_MICROPHONE_EAR);
 	self->ear->full_scale = 20.0f;
 	self->max_sources = 48;
 	self->draughts = 4;
 	self->sound = lrg_air_sound_new (RATE, MOST_SOURCES);
-	lrg_air_sound_set_ear_func (self->sound, hear, self->ear, ear_free);
+	lrg_air_sound_set_ear_func (self->sound, hear, g_atomic_rc_box_acquire (self->ear), ear_free);
 }
 
 LrgAirSoundComponent *

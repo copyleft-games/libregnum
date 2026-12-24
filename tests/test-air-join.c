@@ -209,6 +209,29 @@ test_one_grid (void)
 	lrg_world3d_step (world, STEP);
 }
 
+/* Made from code in a world without a level, and taken out again. */
+static void
+test_from_code (void)
+{
+	g_autoptr(LrgWorld3D)      world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)     entity = lrg_entity3d_new_with_name ("Air");
+	g_autoptr(LrgAirComponent) air = lrg_air_component_new (LRG_AIR_QUALITY_LOW);
+	guint                      i;
+
+	g_object_set (air, "size-x", 8.0f, "size-y", 4.0f, "size-z", 8.0f, NULL);
+	g_assert_false (lrg_air_component_prepare (air));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (air));
+	lrg_world3d_add_entity (world, entity);
+	g_assert_true (lrg_air_component_find (world) == air);
+	for (i = 0; i < 3; i++)
+		lrg_world3d_step (world, STEP);
+	g_assert_nonnull (lrg_air_component_get_sound_component (air));
+	g_assert_true (lrg_world3d_remove_entity (world, entity));
+	g_assert_null (lrg_air_component_find (world));
+	g_assert_null (lrg_air_component_get_sound_component (air));
+	lrg_world3d_step (world, STEP);
+}
+
 /* A level that names its own components keeps them. */
 static void
 test_own_components (void)
@@ -641,10 +664,11 @@ test_wind_noise (void)
 
 	for (v = 0; v < 2; v++)
 	{
-		g_autoptr(LrgAirWindNoise) wind = lrg_air_wind_noise_new (0.09f);
+		g_autoptr(LrgAirWindNoise) wind = lrg_air_wind_noise_new (0.18f);
 		const guint                n = 60 * RATE;
 		g_autofree gfloat         *x = g_new0 (gfloat, n);
 
+		lrg_air_wind_noise_set_diameter (wind, 0.09f);
 		lrg_air_wind_noise_set_speed (wind, (gfloat) speeds[v]);
 		lrg_audio_effect_process (LRG_AUDIO_EFFECT (wind), x, n, 1, RATE);
 		for (f = 0; f < 4; f++)
@@ -860,6 +884,13 @@ test_followers (void)
 	g_assert_cmpfloat (fabs (z), <, 0.1);
 	/* twice the breeze it was made for: waves four times as high */
 	near ("waves", lrg_water_surface_get_wave_scale (surface), 4.0 * scale, 0.05);
+	/* what it had before comes back */
+	lrg_foliage_set_wind (foliage, 3.0f, 4.0f);
+	lrg_foliage_get_wind (foliage, &x, &z);
+	near ("set by hand", x + z, 7.0, 1e-6);
+	lrg_air_flow_release (flow, G_OBJECT (foliage));
+	lrg_foliage_get_wind (foliage, &x, &z);
+	g_assert_cmpfloat (fabs (x) + fabs (z), <, 1e-6);
 	lrg_air_flow_release (flow, G_OBJECT (water));
 	near ("waves again", lrg_water_surface_get_wave_scale (surface), scale, 1e-6);
 }
@@ -872,6 +903,7 @@ main (int   argc,
 	lrg_engine_startup (lrg_engine_get_default (), NULL);
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
 	g_test_add_func ("/air/join/one-grid", test_one_grid);
+	g_test_add_func ("/air/join/from-code", test_from_code);
 	g_test_add_func ("/air/join/own-components", test_own_components);
 	g_test_add_func ("/air/join/time-of-pulses", test_time_of_pulses);
 	g_test_add_func ("/air/join/blast-level", test_blast_level);
