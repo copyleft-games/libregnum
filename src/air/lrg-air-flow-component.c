@@ -388,6 +388,14 @@ _lrg_air_flow_component_burst (LrgAirFlowComponent *self,
 	}
 	if (!lrg_air_flow_sample (flow, point, &air) || air.outside)
 		return;
+	/* where the rooms have layers it goes in at the height of the blast */
+	if (lrg_air_flow_get_layers (flow) != NULL)
+	{
+		lrg_air_layers_heat (lrg_air_flow_get_layers (flow), air.room, (gdouble) point[1], joules);
+		(void) lrg_air_layers_release (lrg_air_flow_get_layers (flow), air.room, (gdouble) point[1], LRG_AIR_SOOT, soot,
+		                               air.temperature);
+		return;
+	}
 	lrg_air_gas_heat (lrg_air_flow_get_gas (flow), air.room, joules);
 	(void) lrg_air_gas_release (lrg_air_flow_get_gas (flow), air.room, LRG_AIR_SOOT, soot, air.temperature);
 }

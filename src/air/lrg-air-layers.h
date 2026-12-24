@@ -201,6 +201,25 @@ gdouble lrg_air_layers_release (LrgAirLayers  *self,
                                 gdouble        temperature);
 
 /**
+ * lrg_air_layers_heat:
+ * @self: an #LrgAirLayers
+ * @room: the number of a room
+ * @height: metres in the world where the heat comes in
+ * @joules: energy; less than 0 cools
+ *
+ * Warms the air of a room at a height: a fire on the floor, a lamp under the
+ * ceiling, what a box of smoke gives back.  Hot air then rises by itself.
+ * lrg_air_gas_heat() spreads the same joules over the whole room.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_layers_heat (LrgAirLayers *self,
+                          guint         room,
+                          gdouble       height,
+                          gdouble       joules);
+
+/**
  * lrg_air_layers_stir:
  * @self: an #LrgAirLayers
  * @room: the number of a room, 0 for all of them

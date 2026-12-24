@@ -1583,6 +1583,29 @@ lrg_air_layers_release (LrgAirLayers  *self,
 }
 
 void
+lrg_air_layers_heat (LrgAirLayers *self,
+                     guint         room,
+                     gdouble       height,
+                     gdouble       joules)
+{
+	Room   *found;
+	Layer  *layer;
+	gdouble least;
+
+	g_return_if_fail (LRG_IS_AIR_LAYERS (self) && isfinite (joules) && isfinite (height));
+
+	found = room_of (self, room);
+	if (found == NULL || found->n == 0)
+		return;
+	layer = layer_of (self, found, layer_at (self, found, height));
+	/* cold is held at 50 K, as the gas holds it */
+	least = MIN (0.0, layer->energy * (50.0 / MAX (layer->temperature, 50.0) - 1.0));
+	layer->energy = MAX (layer->energy + MAX (joules, least), 0.0);
+	settle_layer (layer, found->pressure);
+	write_rooms (self);
+}
+
+void
 lrg_air_layers_stir (LrgAirLayers *self,
                      guint         room,
                      gdouble       strength)

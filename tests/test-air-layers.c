@@ -754,6 +754,34 @@ test_level (void)
 	g_assert_cmpfloat (sound[0], <, 340.0);
 	g_assert_cmpfloat (sound[1], >, 350.0);
 
+	/* heat at the floor rises: a fire, or what a box of smoke gives back at the
+	 * height it came out at.  A room that is warm below is the wrong way round,
+	 * so it turns over until it is even, which takes it the better part of a
+	 * minute for 3 m of air */
+	{
+		LrgAirSample bottom;
+		LrgAirSample top;
+		gfloat       first;
+
+		g_assert_true (lrg_air_layers_get_at (layers, room, 2.7, &top));
+		first = top.temperature;
+		lrg_air_layers_heat (layers, room, 0.3, 4e6);
+		g_assert_true (lrg_air_layers_get_at (layers, room, 0.3, &bottom));
+		g_assert_cmpfloat (bottom.temperature, >, 320.0f);
+		g_assert_true (lrg_air_layers_get_at (layers, room, 2.7, &top));
+		g_assert_cmpfloat (fabs (top.temperature - first), <, 1.0f);
+		for (i = 0; i < 1800; i++)
+			lrg_air_flow_step (flow, 1.0 / 60.0);
+		g_assert_true (lrg_air_layers_get_at (layers, room, 0.3, &bottom));
+		g_assert_true (lrg_air_layers_get_at (layers, room, 2.7, &top));
+		g_test_message ("half a minute after the heat: %.1f C at the floor, %.1f C under the ceiling (it began at %.1f)",
+		                (gdouble) bottom.temperature - 273.15, (gdouble) top.temperature - 273.15,
+		                (gdouble) first - 273.15);
+		/* it went up: the ceiling is warm and the two are no longer far apart */
+		g_assert_cmpfloat (top.temperature, >, first + 40.0f);
+		g_assert_cmpfloat (bottom.temperature - top.temperature, <, 0.5f * (bottom.temperature - first));
+	}
+
 	/* switched off the room is even again and keeps what it holds */
 	lrg_air_flow_set_layered (flow, FALSE);
 	g_assert_null (lrg_air_flow_get_layers (flow));
