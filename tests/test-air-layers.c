@@ -428,6 +428,140 @@ test_cellar (void)
 	clear_house (&h);
 }
 
+/* A leak at waist height does not hang there: it rises or sinks as a plume
+ * until it weighs as much as its surroundings (Morton, Taylor and Turner 1956),
+ * so methane builds a layer under the ceiling that grows downward and propane a
+ * pool on the floor.  The front of the layer that a plume fills a closed room
+ * with falls as dh/dt = -Q (h - z0) / A with the plume's volume flux
+ * Q = 0.16 F^(1/3) z^(5/3) (Baines and Turner 1969, the filling box). */
+
+/* Where the methane of the layer under the ceiling gives way to clean air: the
+ * height where it is half of what it is at the ceiling, between the middles of
+ * the layers. */
+static gdouble
+front_of (House         *h,
+          guint          room,
+          LrgAirSpecies  species)
+{
+	const guint n = lrg_air_layers_get_n_layers (h->layers, room);
+	gdouble     most = 0.0;
+	guint       i;
+
+	for (i = n; i-- > 0;)
+	{
+		LrgAirSample air;
+		gdouble      low;
+		gdouble      high;
+		gdouble      share;
+
+		g_assert_true (lrg_air_layers_get_layer (h->layers, room, i, &air, &low, &high, NULL));
+		share = lrg_air_sample_get_fraction (&air, species);
+		if (i + 1u == n)
+		{
+			most = share;
+			continue;
+		}
+		if (share < 0.5 * most)
+		{
+			LrgAirSample above;
+			gdouble      next_low;
+			gdouble      next_high;
+			gdouble      over;
+
+			g_assert_true (lrg_air_layers_get_layer (h->layers, room, i + 1u, &above, &next_low, &next_high, NULL));
+			over = lrg_air_sample_get_fraction (&above, species);
+			/* between the middles of this layer and the one over it */
+			return 0.5 * (low + high) + (0.5 * most - share) / MAX (over - share, 1e-9)
+			       * (0.5 * (next_low + next_high) - 0.5 * (low + high));
+		}
+	}
+	return 0.0;
+}
+
+/* The front of the filling box, worked out from the plume. */
+static gdouble
+filling_box (gdouble rate,          /* kg/s of the gas */
+             gdouble density,       /* kg/m3 of it where it comes out */
+             gdouble ambient,
+             gdouble source,        /* height of the leak */
+             gdouble ceiling,
+             gdouble area,
+             gdouble seconds)
+{
+	const gdouble volume = rate / density;
+	const gdouble buoyancy = 9.81 * (ambient - density) / ambient * volume;
+	gdouble       height = ceiling;
+	gdouble       dt = 0.01;
+	gdouble       t;
+
+	for (t = 0.0; t < seconds; t += dt)
+		height -= 0.16 * cbrt (fabs (buoyancy)) * pow (MAX (height - source, 1e-6), 5.0 / 3.0) / area * dt;
+	return height;
+}
+
+static void
+test_plume (void)
+{
+	const gfloat valve[3] = { 1.0f, 1.1f, 2.0f };
+	House        h;
+	LrgAirSample air;
+	gdouble      share[3];
+	gdouble      density;
+	gdouble      want;
+	gdouble      got;
+	guint        i;
+
+	/* a leak of 20 g/s at 1.1 m in a sealed room of 4 x 3 x 4 m */
+	make_house (&h, FALSE);
+	lrg_air_grid_set_shape_enabled (h.grid, h.door, TRUE);
+	look (&h);
+	start_air (&h);
+	g_assert_cmpuint (lrg_air_gas_add_source (h.gas, valve, LRG_AIR_METHANE, 0.02, 293.15, 0.0), !=, 0);
+	for (i = 0; i < 240 * 60; i++)
+		step_house (&h, 1.0 / 60.0);
+	for (i = 0; i < 3; i++)
+	{
+		const gdouble height[3] = { 0.3, 1.1, 2.7 };
+
+		g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], height[i], &air));
+		share[i] = lrg_air_sample_get_fraction (&air, LRG_AIR_METHANE);
+	}
+	g_test_message ("methane after four minutes: %.4f at the floor, %.4f at the valve, %.4f under the ceiling", share[0],
+	                share[1], share[2]);
+	/* it is under the ceiling, not where it came out */
+	g_assert_cmpfloat (share[2], >, 2.0 * share[1]);
+	g_assert_cmpfloat (share[1], >, share[0]);
+	g_assert_cmpfloat (share[0], <, 0.1 * share[2]);
+	/* and the front of that layer has come down as the filling box says */
+	density = 101325.0 * 16.043 / (8314.462618 * 293.15);
+	want = filling_box (0.02, density, 1.2041, 1.1, 3.0, 16.0, 240.0);
+	got = front_of (&h, h.room[0], LRG_AIR_METHANE);
+	physics_check ("layers", "The front of a methane layer under a ceiling after four minutes",
+	               "Baines and Turner 1969 with the plume of Morton, Taylor and Turner 1956", "m", want, got, 0.6);
+	clear_house (&h);
+
+	/* and the other way round: propane out of the same valve lies on the floor */
+	make_house (&h, FALSE);
+	lrg_air_grid_set_shape_enabled (h.grid, h.door, TRUE);
+	look (&h);
+	start_air (&h);
+	g_assert_cmpuint (lrg_air_gas_add_source (h.gas, valve, LRG_AIR_PROPANE, 0.02, 293.15, 0.0), !=, 0);
+	for (i = 0; i < 120 * 60; i++)
+		step_house (&h, 1.0 / 60.0);
+	for (i = 0; i < 3; i++)
+	{
+		const gdouble height[3] = { 0.3, 1.1, 2.7 };
+
+		g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], height[i], &air));
+		share[i] = lrg_air_sample_get_fraction (&air, LRG_AIR_PROPANE);
+	}
+	g_test_message ("propane after two minutes: %.4f at the floor, %.4f at the valve, %.4f under the ceiling", share[0],
+	                share[1], share[2]);
+	g_assert_cmpfloat (share[0], >, 2.0 * share[1]);
+	g_assert_cmpfloat (share[2], <, 0.1 * share[0]);
+	clear_house (&h);
+}
+
 /* Diffusion is as slow as it is: without wind or anybody stirring, a layer of
  * carbon dioxide on the floor is still there after an hour.  Molecular
  * diffusion spreads it sqrt (2 D t) = 0.39 m in an hour. */
@@ -1042,6 +1176,7 @@ main (int   argc,
 	g_test_add_func ("/air-layers/doorway", test_doorway);
 	g_test_add_func ("/air-layers/creep", test_creep);
 	g_test_add_func ("/air-layers/cellar", test_cellar);
+	g_test_add_func ("/air-layers/plume", test_plume);
 	g_test_add_func ("/air-layers/slow", test_slow);
 	g_test_add_func ("/air-layers/ignite", test_ignite);
 	g_test_add_func ("/air-layers/fire", test_fire);

@@ -55,6 +55,8 @@
 #define MOST_LAYERS   LRG_AIR_MOST_LAYERS
 #define THIN          0.25               /* m: thinner layers than this are not made */
 #define FRONT         0.5                /* of sqrt (g' h): Benjamin 1968 */
+#define PLUME         0.16               /* of F^(1/3) z^(5/3) that a plume drags along: Morton, Taylor and
+                                          * Turner 1956, with the entrainment constant 0.083 (Linden 1999) */
 #define DIFFUSION     2.1e-5             /* m2/s, methane in air at 20 C (CRC) */
 #define STIR_TIME     1.0                /* s that lrg_air_layers_stir() lasts */
 #define SWEEPS        4u                 /* of the hydrostatic balance */
@@ -652,23 +654,128 @@ layer_at (LrgAirLayers *self,
 	return room->n - 1u;
 }
 
+/* Where air of a density @potential (at the pressure of the room) settles when
+ * it comes into a room at layer @at: it sinks as long as what is under it is
+ * lighter and climbs as long as what is over it is heavier, which is what a
+ * plume does when it reaches the level where it weighs as much as its
+ * surroundings.  So gas that pours in at the ceiling of a cellar lies on its
+ * floor and does not stay where it came in. */
+static guint
+settles_at (LrgAirLayers *self,
+            const Room   *room,
+            guint         at,
+            gdouble       potential)
+{
+	while (at > 0 && layer_of (self, room, at - 1u)->potential < potential)
+		at--;
+	while (at + 1u < room->n && layer_of (self, room, at + 1u)->potential > potential)
+		at++;
+	return at;
+}
+
+/* The density that a kilogram of @species at @temperature would have at the
+ * pressure of @room: what says whether it rises or sinks.  0 for what is no
+ * gas (soot, a tracer): that is carried by the air it came out with. */
+static gdouble
+parcel_potential (LrgAirLayers *self,
+                  const Room   *room,
+                  guint         species,
+                  gdouble       temperature)
+{
+	gdouble one[LRG_AIR_N_SPECIES];
+	gdouble r;
+
+	if (species >= LRG_AIR_N_SPECIES || !(temperature > 0.0) || !(room->pressure > 0.0))
+		return 0.0;
+	memset (one, 0, sizeof one);
+	one[species] = 1.0;
+	r = _lrg_air_gas_constant (one);
+	return r > 0.0 ? room->pressure / (r * temperature) : 0.0;
+}
+
+/* Where a parcel that comes into a room ends up, and what it drags along.
+ *
+ * Gas that leaks, pours or burns into a room does not stay at the height it
+ * came in at: it rises or sinks as a plume until it weighs as much as its
+ * surroundings (Morton, Taylor and Turner 1956), so propane out of a bottle at
+ * waist height lies on the floor and methane gathers under the ceiling.
+ *
+ * On the way the plume takes ambient air with it, a volume flux of
+ * Q = 0.16 F^(1/3) z^(5/3) at a height z over a source of buoyancy flux F (the
+ * plume of Morton, Taylor and Turner with an entrainment constant of 0.083, as
+ * Linden 1999 writes it), and as much comes back down beside it: every layer
+ * boundary the plume crosses exchanges that volume with the next, which is how
+ * the front of the layer it builds creeps towards the source (Baines and
+ * Turner 1969).  Without it a bottle of propane would leave a pool of pure
+ * propane on the floor instead of the mixture a plume brings down.
+ *
+ * @mass: the kg that come in over @dt, @potential their density at the pressure
+ * of the room.  Returns the layer they belong in. */
+static Layer *
+plume (LrgAirLayers *self,
+       Room         *room,
+       guint         at,
+       gdouble       potential,
+       gdouble       mass,
+       gdouble       dt)
+{
+	const Layer *from = layer_of (self, room, at);
+	const gdouble start = 0.5 * (from->low + from->high);
+	gdouble ambient;
+	gdouble buoyancy;
+	guint   to;
+	guint   k;
+
+	if (!(potential > 0.0))
+		return layer_of (self, room, at);
+	to = settles_at (self, room, at, potential);
+	if (to == at || !(dt > 0.0) || !(mass > 0.0))
+		return layer_of (self, room, to);
+	ambient = 0.5 * (from->potential + layer_of (self, room, to)->potential);
+	buoyancy = self->gravity * fabs (ambient - potential) / MAX (ambient, SMALL) * mass / potential / dt;
+	for (k = at; buoyancy > 0.0 && k != to;)
+	{
+		Layer        *a = layer_of (self, room, k);
+		Layer        *b;
+		gdouble       z;
+		gdouble       drag;
+
+		k = to > at ? k + 1u : k - 1u;
+		b = layer_of (self, room, k);
+		z = fabs (0.5 * (b->low + b->high) - start);
+		drag = PLUME * cbrt (buoyancy) * pow (z, 5.0 / 3.0) * dt;
+		drag = MIN (drag, MOST_OUT * MIN (a->volume, b->volume));
+		if (!(drag > 0.0))
+			continue;
+		swap_shares (a, b, drag / MAX (a->volume, SMALL), drag / MAX (b->volume, SMALL));
+		settle_layer (a, room->pressure);
+		settle_layer (b, room->pressure);
+	}
+	return layer_of (self, room, to);
+}
+
 /* Sources, fires and what a game put into the room: to the height it came in
- * at, or spread by volume. */
+ * at and from there to the height where it belongs, or spread by volume where
+ * nobody knows where it came in. */
 static void
 take_given (LrgAirLayers *self,
-            Room         *room)
+            Room         *room,
+            gdouble       dt)
 {
 	gdouble mass[LRG_AIR_N_SPECIES];
 	gdouble height[LRG_AIR_N_SPECIES];
 	gdouble energy;
 	gdouble energy_height;
 	gdouble volume = 0.0;
+	gdouble came = 0.0;                  /* kg that came in, for the heat each part of it carries */
 	guint   i;
 	guint   s;
 
 	_lrg_air_gas_take_given (self->gas, room->room, mass, height, &energy, &energy_height);
 	for (i = 0; i < room->n; i++)
 		volume += layer_of (self, room, i)->volume;
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		came += MAX (mass[s], 0.0);
 	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
 	{
 		guint at;
@@ -678,9 +785,22 @@ take_given (LrgAirLayers *self,
 		at = layer_at (self, room, height[s]);
 		if (at < room->n)
 		{
-			Layer *layer = layer_of (self, room, at);
+			Layer *entry = layer_of (self, room, at);
+			Layer *layer = entry;
 
-			/* what is taken away is taken where there is some */
+			/* what comes in rises or sinks to where it belongs; what is taken
+			 * away is taken where it was */
+			if (mass[s] > 0.0)
+				layer = plume (self, room, at, parcel_potential (self, room, s, entry->temperature), mass[s], dt);
+			/* and it takes the heat it came with along, or the layer it came in
+			 * at would be left with heat and no mass */
+			if (layer != entry && came > 0.0 && energy != 0.0)
+			{
+				const gdouble part = energy * mass[s] / came;
+
+				layer->energy = MAX (layer->energy + part, 0.0);
+				energy -= part;
+			}
 			layer->mass[s] = MAX (layer->mass[s] + mass[s], 0.0);
 			continue;
 		}
@@ -789,25 +909,6 @@ flow_at (LrgAirLayers *self,
 		sum += flow;
 	}
 	return sum;
-}
-
-/* Where air of a density @potential (at the pressure of the room) settles when
- * it comes into a room at layer @at: it sinks as long as what is under it is
- * lighter and climbs as long as what is over it is heavier, which is what a
- * plume does when it reaches the level where it weighs as much as its
- * surroundings.  So gas that pours in at the ceiling of a cellar lies on its
- * floor and does not stay where it came in. */
-static guint
-settles_at (LrgAirLayers *self,
-            const Room   *room,
-            guint         at,
-            gdouble       potential)
-{
-	while (at > 0 && layer_of (self, room, at - 1u)->potential < potential)
-		at--;
-	while (at + 1u < room->n && layer_of (self, room, at + 1u)->potential > potential)
-		at++;
-	return at;
 }
 
 /* Moves @kg kilograms from @from to @to, whose mixture and heat it has.  A
@@ -1362,7 +1463,8 @@ write_rooms (LrgAirLayers *self)
 static void
 one_part (LrgAirLayers *self,
           gdouble       dt,
-          gboolean      first)
+          gboolean      first,
+          gdouble       whole)      /* s since the layers last took what was given */
 {
 	LrgAirSample outside;
 	guint        i;
@@ -1370,7 +1472,7 @@ one_part (LrgAirLayers *self,
 	lrg_air_gas_get_outside (self->gas, &outside);
 	read_rooms (self);
 	for (i = 0; first && i < self->rooms->len; i++)
-		take_given (self, &g_array_index (self->rooms, Room, i));
+		take_given (self, &g_array_index (self->rooms, Room, i), whole);
 	for (i = 0; i < self->ways->len; i++)
 		through_way (self, &g_array_index (self->ways, Way, i), &outside, dt);
 	for (i = 0; i < self->rooms->len; i++)
@@ -1418,8 +1520,9 @@ void
 lrg_air_layers_step (LrgAirLayers *self,
                      gdouble       dt)
 {
-	gboolean first = TRUE;
-	guint    i;
+	const gdouble whole = dt;
+	gboolean      first = TRUE;
+	guint         i;
 
 	g_return_if_fail (LRG_IS_AIR_LAYERS (self));
 	g_return_if_fail (dt >= 0.0 && isfinite (dt));
@@ -1440,7 +1543,7 @@ lrg_air_layers_step (LrgAirLayers *self,
 		return;
 	if (dt <= 0.0)
 	{
-		one_part (self, 0.0, TRUE);
+		one_part (self, 0.0, TRUE, 0.0);
 		write_rooms (self);
 		return;
 	}
@@ -1453,7 +1556,7 @@ lrg_air_layers_step (LrgAirLayers *self,
 			if (g_array_index (self->rooms, Room, i).flame >= 0.0)
 				step = MIN (step, 0.005);
 
-		one_part (self, step, first);
+		one_part (self, step, first, whole);
 		first = FALSE;
 		dt -= step;
 	}
@@ -1599,6 +1702,11 @@ lrg_air_layers_release (LrgAirLayers  *self,
 	if (found == NULL || found->n == 0)
 		return 0.0;
 	layer = layer_of (self, found, layer_at (self, found, height));
+	/* what comes in rises or sinks to the height where it belongs; what is
+	 * taken away is taken where it was */
+	if (mass > 0.0)
+		layer = plume (self, found, layer_at (self, found, height),
+		               parcel_potential (self, found, species, temperature), 0.0, 0.0);
 	before = layer->mass[species];
 	if (mass < 0.0)
 	{
