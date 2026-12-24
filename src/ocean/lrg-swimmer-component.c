@@ -575,9 +575,13 @@ show_breath (LrgSwimmerComponent   *self,
 	if (s->stroke == LRG_SWIMMER_STROKE_CRAWL && s->power > 300.0f && fmodf (s->phase, 0.5f) < 0.04f)
 	{
 		const gfloat at[3] = { self->center[0] + 1.0f * up[0], surface, self->center[2] + 1.0f * up[2] };
-		const gfloat v[3] = { velocity[0], 0.9f, velocity[2] };
+		const gfloat behind[3] = { self->center[0] - 0.9f * up[0], surface, self->center[2] - 0.9f * up[2] };
+		const gfloat hand[3] = { velocity[0], -1.8f, velocity[2] };
+		const gfloat foot[3] = { velocity[0], -1.2f - 0.8f * self->effort, velocity[2] };
 
-		_lrg_ocean_component_spray (world, FALSE, at, 0.12f, v, 0.5f, 8);
+		/* a hand and what of the arm goes in with it, and shins that beat */
+		_lrg_ocean_component_splash (world, at, 0.10f, 1.5f, hand);
+		_lrg_ocean_component_splash (world, behind, 0.16f, 3.0f, foot);
 	}
 }
 

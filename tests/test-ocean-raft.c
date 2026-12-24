@@ -345,13 +345,69 @@ test_open_boat (void)
 	physics_check ("ocean", "Draft of an open boat of boards, 3 m by 1.5 m", "Archimedes, all that is inside", "cm", 100.0 * mass / 1024.8 / 4.5, 100.0 * (0.02 - p[1]),
 	               0.6);
 	g_assert_cmpfloat (lrg_deck_water_get_volume (lrg_raft_component_get_water (stage.raft)), <, 1e-6);
-	/* full to the brim it is as heavy as its boards */
+	/* full to the brim it is as heavy as its boards, which float */
 	lrg_deck_water_add (lrg_raft_component_get_water (stage.raft), 5.0);
-	stage_run (&stage, 20.0);
-	lrg_entity3d_get_world_position (stage.hull, p);
-	g_test_message ("swamped at %.2f m", (gdouble) p[1]);
-	g_assert_cmpfloat (p[1], >, -2.0f);
-	g_assert_cmpfloat (p[1], <, -0.4f);
+	stage_run (&stage, 40.0);
+	{
+		/* upright or, as such boats like to, bottom up: wood lies at the surface,
+		 * some of it just over it and most of it below */
+		gfloat q[4];
+		gfloat highest = -10.0f;
+		guint  i;
+
+		lrg_entity3d_get_world_position (stage.hull, p);
+		lrg_entity3d_get_world_rotation (stage.hull, q);
+		for (i = 0; i < 8; i++)
+		{
+			const gfloat corner[3] = { i & 1 ? 1.5f : -1.5f, i & 2 ? 0.62f : -0.02f, i & 4 ? 0.75f : -0.75f };
+			gfloat       at[3];
+
+			lrg_math3d_quat_rotate_vector (q, corner, at);
+			highest = MAX (highest, p[1] + at[1]);
+		}
+		g_test_message ("swamped: its highest corner is at %.2f m, up is %.2f", (gdouble) highest, 1.0 - 2.0 * (gdouble) (q[0] * q[0] + q[2] * q[2]));
+		g_assert_cmpfloat (highest, >, -0.02f);
+		g_assert_cmpfloat (highest, <, 0.35f);
+	}
+	stage_close (&stage);
+}
+
+/* A raft that has turned over still floats, on what its logs and barrels
+ * displace: its well is no longer a room that could be full or empty. */
+static void
+test_turned_over (void)
+{
+	Stage                stage;
+	const gfloat         over[4] = { 0.99f, 0.0f, 0.0f, 0.1411f };
+	gfloat               p[3], q[4], v[3];
+	gdouble              mean = 0.0;
+	gdouble              squares = 0.0;
+	guint                i;
+	const guint          n = 600;
+
+	stage_open (&stage);
+	g_object_set (stage.raft, "well-length", 3.8, "well-width", 2.8, "well-height", 0.3, "well-floor", 0.35, "scuppers", 0.05, NULL);
+	/* cargo that is made fast at one side: it hangs askew when it has turned */
+	add_part (&stage, "box", 1.2f, 0.75f, 0.9f, 0.9f, 0.8f, 0.9f);
+	lrg_entity3d_set_world_rotation (stage.hull, over);
+	stage_run (&stage, 25.0);
+	for (i = 0; i < n; i++)
+	{
+		stage_run (&stage, 1.01 / 60.0);
+		lrg_entity3d_get_world_position (stage.hull, p);
+		mean += p[1] / n;
+		squares += (gdouble) p[1] * p[1] / n;
+	}
+	lrg_entity3d_get_world_rotation (stage.hull, q);
+	lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (stage.world), lrg_raft_component_get_body_id (stage.raft), v, NULL);
+	g_test_message ("lies at %.2f m, up %.2f, water in it %.3f m3", mean, 1.0 - 2.0 * (gdouble) (q[0] * q[0] + q[2] * q[2]),
+	                lrg_deck_water_get_volume (lrg_raft_component_get_water (stage.raft)));
+	/* 2 t on 3 m3 of wood and barrels: some of it is over the water, however
+	 * it lies, and the whole of it is no more than 3 m across */
+	g_assert_cmpfloat (mean, >, -0.75);
+	g_assert_cmpfloat (mean, <, 1.5);
+	/* and in still water it comes to rest */
+	g_assert_cmpfloat (sqrt (MAX (squares - mean * mean, 0.0)), <, 0.03);
 	stage_close (&stage);
 }
 
@@ -561,6 +617,7 @@ main (int    argc,
 	g_test_add_func ("/ocean/raft/deck-water", test_deck_water);
 	g_test_add_func ("/ocean/raft/swamped", test_swamped);
 	g_test_add_func ("/ocean/raft/open-boat", test_open_boat);
+	g_test_add_func ("/ocean/raft/turned-over", test_turned_over);
 	g_test_add_func ("/ocean/raft/aboard", test_aboard);
 	g_test_add_func ("/ocean/raft/below-deck", test_below_deck);
 	g_test_add_func ("/ocean/raft/falls-in", test_falls_in);

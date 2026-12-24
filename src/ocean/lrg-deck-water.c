@@ -41,6 +41,8 @@ struct _LrgDeckWater
 	gdouble beside[4];    /* the level outside each side, in the boat's frame */
 	gboolean afloat;      /* there is water at some side */
 	gboolean under;       /* and over all of the rim */
+	gboolean tipped;      /* on its side or upside down: a room that holds nothing */
+	gboolean wet;         /* the middle of the room is below the water outside */
 };
 
 G_DEFINE_FINAL_TYPE (LrgDeckWater, lrg_deck_water, G_TYPE_OBJECT)
@@ -293,12 +295,33 @@ lrg_deck_water_advance (LrgDeckWater     *self,
 		self->beside[side] = n > 0 ? level / n : self->min[1] - 1.0;
 		wet_sides += n > 0 ? 1 : 0;
 	}
-	/* A boat on its side keeps nothing out, and nothing in.  Under water it does
-	 * not matter how it lies: what is in it weighs nothing there. */
 	self->under = n_under == 4 * SIDES;
 	self->afloat = wet_sides > 0 && m[5] > 0.2f;
-	if (!self->under && m[5] <= 0.2f)
-		out += self->volume / 0.5;
+	{
+		gdouble middle = m[13];
+
+		for (k = 0; k < 3; k++)
+			middle += 0.5 * m[k * 4 + 1] * (self->min[k] + self->max[k]);
+		self->wet = n_outside > 0 && outside / n_outside > middle;
+	}
+	/* A boat on its side keeps nothing out, and nothing in: the water of the sea
+	 * goes through it.  What is still in it when it tips runs off. */
+	if (m[5] <= 0.2f)
+	{
+		self->tipped = TRUE;
+		in = 0.0;
+		out = self->volume / 0.5;
+	}
+	else if (self->tipped)
+	{
+		/* turned up again under water, it is full of it */
+		self->tipped = FALSE;
+		if (self->under)
+		{
+			self->over += room (self) - self->volume;
+			self->volume = room (self);
+		}
+	}
 	if (in > 0.0)
 		for (k = 0; k < 3; k++)
 			self->place[k] /= in;
@@ -311,7 +334,7 @@ lrg_deck_water_advance (LrgDeckWater     *self,
 		self->inflow = in;
 		self->volume += come;
 		self->over += come;
-		if (self->scuppers > 0.0)
+		if (self->scuppers > 0.0 && !self->tipped)
 		{
 			const gdouble floor_y = m[1] * 0.5 * (self->min[0] + self->max[0]) + m[5] * self->min[1] + m[9] * 0.5 * (self->min[2] + self->max[2]) + m[13];
 			const gdouble own = floor_y + MAX (self->middle, 0.0);
@@ -394,8 +417,16 @@ lrg_deck_water_get_kept_out (LrgDeckWater *self,
 	g_return_val_if_fail (LRG_IS_DECK_WATER (self), 0.0);
 	g_return_val_if_fail (out != NULL, 0.0);
 	out[0] = out[1] = out[2] = 0.0f;
-	if (self->under)
+	if (self->under || self->tipped)
 	{
+		/* Under water what is in it weighs nothing; and tipped over there is only
+		 * the rest that runs off. */
+		if (self->tipped)
+		{
+			for (k = 0; k < 3; k++)
+				out[k] = (gfloat) self->center[k];
+			return self->wet ? self->volume : 0.0;
+		}
 		for (k = 0; k < 3; k++)
 			out[k] = (gfloat) (0.5 * (self->min[k] + self->max[k]));
 		return room (self);
