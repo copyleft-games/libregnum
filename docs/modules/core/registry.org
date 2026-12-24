@@ -140,6 +140,7 @@ Names are kebab-case: the type's C prefix without =lrg_= (=lrg_point_light2d= be
 |                        | audio-source                | LrgAudioSourceComponent       |
 |                        | audio-listener              | LrgAudioListenerComponent     |
 |                        | air-surface3d (0.34)        | LrgAirSurfaceComponent        |
+|                        | air3d (0.34)                | LrgAirComponent               |
 |                        | air-sound3d (0.34)          | LrgAirSoundComponent          |
 |                        | low-pass                    | LrgLowPass                    |
 |                        | high-pass                   | LrgHighPass                   |

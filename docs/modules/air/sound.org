@@ -131,11 +131,21 @@ Below the highest frequency of the waves (177 Hz for cells of 25 cm, 354 for 12.
 1. what the rooms take from each octave more than from that one, from the energy balance of joined rooms, which is right for sound that spreads evenly and falls as Eyring says,
 2. out of sight 3 dB for each octave higher in what comes first, a third of that in what comes later than some 12 ms.
 
-Between places the levels of octaves are interpolated in decibels, each corrected by what rooms, echoes and ways say of the difference, and the samples are those of the nearest pair, so nothing cancels. A new response is faded in over 43 ms.
+Between places the levels of octaves are interpolated in decibels, each corrected by what rooms, echoes and ways say of the difference, and the samples are those of the nearest pair, so nothing cancels. A new response is faded in over 43 ms, or at once where nothing rings.
 
 The energy balance has no diffuse sound outside: what is heard there shines out of openings (an opening is a lamp of area cos / (4 pi d^{2})), comes through walls or round the house, and the same way in.
 
 When a door moves, a set for the doors as they are is looked for. Without one the old responses are corrected octave by octave by what the paths say has changed, or the paths play alone, and waves run once the door has been still for a quarter of a second.
+
+** Shots, wind and microphones
+:PROPERTIES:
+:CUSTOM_ID: air-sound-level
+:END:
+- =air-sound3d= plays what guns, charges, contacts, panes and liquids of the level put on its =LrgAirSoundBus= (=lrg_air_sound_play_pulse()=). =max-sources= limits it; what falls and touches leaves a quarter to the rest.
+- =lrg_air_sound_set_state()= gives it the air: the speed of sound is the mean of both ends of a way and what the wind adds, and responses, which are made for 343.2 m/s, are stretched to it in steps of 1 %. An =air-flow3d= in the level does this by itself.
+- =microphone= (=body-camera=, =phone=, =measuring=, =ear=) puts an [[file:microphone.org][LrgAirMicrophone]] behind it. Without one =full-scale= of the component is the only gain; =lrg_air_sound_set_full_scale()= has no say in a component's sound, and neither should another =lrg_air_sound_set_ear_func()=.
+- =LrgAirWindNoise= is the rumble of the wind on whatever listens, by van den Berg (2006), with the size of a head, a foam ball or a small recorder.
+- =draughts= openings, the loudest first, are heard when air rushes through: 10 + 50 lg v + 10 lg A dB of sound power, v that of the jet and A 0.61 of the hole.
 
 ** Baking
 :PROPERTIES:

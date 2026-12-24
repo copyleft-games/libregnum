@@ -46,7 +46,7 @@ The stress in the middle of a thin plate that lies on all four sides, beta q b^{
 - Panes that bend by more than their thickness hold more than this.
 - Glass holds less the longer it is pressed, and more against a blast. Neither is in it.
 - The strengths are from memory of EN 572-1 and EN 12150-1; real panes scatter widely about them.
-- It breaks as a whole.
+- It breaks as a whole, into =shards= uneven rectangles. The crack is some 112 dB at 2 m; how many pieces knock together and how fast is an estimate.
 
 ** API
 :PROPERTIES:

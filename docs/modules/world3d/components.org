@@ -1290,7 +1290,7 @@ Registry name =air-charge3d=, since 0.34. The entity is an explosive with a fuse
 :CUSTOM_ID: air-contacts-component
 :END:
 Registry name =air-contacts3d=, since 0.34. One anywhere in a level, and things that touch are heard by material, mass, size and speed. See [[file:../air/shots.org::#air-contact-sounds][Contacts]].
-=air-pane3d= breaks a window under pressure ([[file:../air/pane.org][Windows that break]]). =air-flow3d=, =air-follow3d= and =air-smoke3d= give a level wind, air in its rooms, forces on its bodies, and smoke: [[file:../air/flow.org::#air-flow-component][The air of a level]], [[file:../air/smoke.org::#air-smoke-level][Smoke]].
+=air3d= switches all of the air on by quality ([[file:../air/level.org][All of the air in a level]]). =air-pane3d= breaks a window under pressure ([[file:../air/pane.org][Windows that break]]). =air-flow3d=, =air-follow3d= and =air-smoke3d= give a level wind, air in its rooms, forces on its bodies, and smoke: [[file:../air/flow.org::#air-flow-component][The air of a level]], [[file:../air/smoke.org::#air-smoke-level][Smoke]].
 
 ** LrgLampComponent
 :PROPERTIES:

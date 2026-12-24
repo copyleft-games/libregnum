@@ -8,6 +8,7 @@
 
 One grid of solid and open space, shared by everything that moves through air. The plan is [[file:../../epics/air.org][the Air epic]]; there are the grid, a solver for low-frequency sound on it, sound that travels through levels, shots and blasts, and the air itself: gas in rooms, wind, smoke, and what they do to bodies and cloth. Since 0.34.
 
+- [[file:level.org][All of the air in a level]]: =air3d=, one component with quality levels, a budget and saving, and how the parts work together
 - [[file:grid.org][LrgAirGrid]]: a level as cells with materials, rooms and openings; live changes; snapshots for any thread. *The contract every later system builds on.*
 - [[file:materials.org][LrgAirMaterial]]: what surfaces absorb, scatter, let through and leak, and =LrgAirSurfaceComponent=, which names them in levels
 - [[file:wave.org][LrgAirWave]]: the wave equation on the grid, its checks against known results, and what it costs
