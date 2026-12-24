@@ -7700,3 +7700,50 @@ lrg_dynamics_world_debug_draw (LrgDynamicsWorld      *self,
 	}
 	lrg_debug_draw_pop (draw);
 }
+
+/* ==========================================================================
+ * For forces that follow the motion (lrg-dynamics-private.h)
+ * ========================================================================== */
+
+gboolean
+lrg_dyn_world_view_body (LrgDynamicsWorld *self,
+                         guint             body_id,
+                         LrgDynBodyView   *out)
+{
+	const DynBody *body = alive_known (self, body_id, NULL);
+	guint          k;
+
+	if (body == NULL || !body_dynamic (body) || body->sb.inv_mass <= 0.0f)
+		return FALSE;
+	memcpy (out->com, body->sb.position, sizeof out->com);
+	memcpy (out->velocity, body->sb.linear_velocity, sizeof out->velocity);
+	memcpy (out->spin, body->sb.angular_velocity, sizeof out->spin);
+	out->mass = 1.0f / body->sb.inv_mass;
+	memcpy (out->inv_inertia, body->sb.inv_inertia, sizeof out->inv_inertia);
+	for (k = 0; k < 3u; k++)
+		out->gravity[k] = self->gravity[k] * body->gravity_factor;
+	memcpy (out->force, body->force, sizeof out->force);
+	memcpy (out->torque, body->torque, sizeof out->torque);
+	out->damping[0] = body->linear_damping;
+	out->damping[1] = body->angular_damping;
+	out->sleeping = body->sleeping;
+	return TRUE;
+}
+
+void
+lrg_dyn_world_add_quiet_force (LrgDynamicsWorld *self,
+                               guint             body_id,
+                               const gfloat     *force,
+                               const gfloat     *torque)
+{
+	DynBody *body = alive_known (self, body_id, NULL);
+	guint    k;
+
+	if (body == NULL || !finite3 (force) || !finite3 (torque))
+		return;
+	for (k = 0; k < 3u; k++)
+	{
+		body->force[k] += force[k];
+		body->torque[k] += torque[k];
+	}
+}

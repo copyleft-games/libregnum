@@ -217,4 +217,34 @@ G_GNUC_INTERNAL gboolean lrg_dyn_manifold_solve_position (LrgDynManifold        
 G_GNUC_INTERNAL guint    lrg_dyn_manifold_match (LrgDynManifold       *m,
                                                  const LrgDynManifold *old);
 
+/*
+ * LrgDynBodyView: what a force that follows the body's motion (liquid, wind)
+ * needs to know of it at the start of a substep.
+ */
+typedef struct
+{
+	gfloat   com[3];          /* centre of mass in the world */
+	gfloat   velocity[3];
+	gfloat   spin[3];
+	gfloat   mass;
+	gfloat   inv_inertia[9];  /* in the world */
+	gfloat   gravity[3];      /* the acceleration, its factor counted */
+	gfloat   force[3];        /* what others asked for this substep */
+	gfloat   torque[3];
+	gfloat   damping[2];      /* linear and angular, 1/s */
+	gboolean sleeping;
+} LrgDynBodyView;
+
+/* FALSE for a body that does not move by itself. */
+G_GNUC_INTERNAL gboolean lrg_dyn_world_view_body (LrgDynamicsWorld *self,
+                                                  guint             body_id,
+                                                  LrgDynBodyView   *out);
+
+/* Force and torque for the next substep without waking the body or keeping it
+ * awake, so that what floats at rest can go to sleep. */
+G_GNUC_INTERNAL void     lrg_dyn_world_add_quiet_force (LrgDynamicsWorld *self,
+                                                        guint             body_id,
+                                                        const gfloat     *force,
+                                                        const gfloat     *torque);
+
 G_END_DECLS
