@@ -107,9 +107,11 @@ check_all (LrgGpuCompute *c)
 	lrg_gpu_program_set_float (square, "u_add", 0.5f);
 	lrg_gpu_program_set_floats (square, "u_two", two, 2);
 	lrg_gpu_program_set_float (square, "u_not_there", 1.0f);
+	g_assert_cmpfloat (lrg_gpu_compute_get_time (c, "square"), ==, -1.0);
+	lrg_gpu_compute_set_timing (c, TRUE);
+	lrg_gpu_compute_begin_timer (c, "square");
 	lrg_gpu_buffer_bind (in, 0);
 	lrg_gpu_buffer_bind (out, 1);
-	lrg_gpu_compute_begin_timer (c, "square");
 	lrg_gpu_compute_dispatch (c, square, groups[0], 1, 1);
 	lrg_gpu_compute_end_timer (c, "square");
 	lrg_gpu_compute_barrier (c, LRG_GPU_BARRIER_TRANSFER | LRG_GPU_BARRIER_STORAGE);
@@ -125,7 +127,8 @@ check_all (LrgGpuCompute *c)
 		g_assert_cmpfloat_with_epsilon (copy[i], a[i] * a[i] * 3.0f + 0.75f, 1e-4f);
 	lrg_gpu_compute_finish (c);
 	if (!es)
-		g_assert_cmpfloat (lrg_gpu_compute_get_time (c, "square"), >=, 0.0);
+		g_assert_cmpfloat (lrg_gpu_compute_get_time (c, "square"), >, 0.0);
+	lrg_gpu_buffer_bind (in, 0);
 
 	/* the same with counts from a buffer, over changed input */
 	lrg_gpu_buffer_write (in, 40, &two[0], sizeof (gfloat));

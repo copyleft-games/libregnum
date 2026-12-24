@@ -356,6 +356,9 @@ struct _LrgGpuCompute
 	gint         max_texture;
 	gint         max_buffers;
 	gboolean     can_time;
+	gboolean     timing;
+	guint        mark_program;
+	guint        marks[2];
 	GHashTable  *timers;    /* name -> Timer */
 	/* without a window */
 	gpointer     display;
@@ -516,6 +519,11 @@ lrg_gpu_compute_finalize (GObject *object)
 		g_hash_table_iter_init (&iter, self->timers);
 		while (g_hash_table_iter_next (&iter, NULL, &value))
 			self->gl.DeleteQueries (TIMER_SLOTS * 2, &((Timer *) value)->ids[0][0]);
+		if (self->mark_program != 0)
+		{
+			self->gl.DeleteProgram (self->mark_program);
+			self->gl.DeleteBuffers (2, self->marks);
+		}
 	}
 	if (self->context != NULL)
 	{
@@ -874,6 +882,64 @@ timer_collect (LrgGpuCompute *self,
 	}
 }
 
+/*
+ * Takes the time when all programs so far are done.  A driver can keep
+ * programs and everything else in two queues, with the clock in the other
+ * one (Mesa does on Intel), so a mark goes through both: a program writes it
+ * and a copy, which has to wait for that, carries it over.
+ */
+static void
+stamp (LrgGpuCompute *self,
+       guint          query)
+{
+	self->gl.UseProgram (self->mark_program);
+	self->gl.BindBufferBase (GL_SHADER_STORAGE_BUFFER_, 0, self->marks[0]);
+	self->gl.MemoryBarrier (GL_SHADER_STORAGE_BARRIER_BIT_);
+	self->gl.DispatchCompute (1, 1, 1);
+	self->gl.UseProgram (0);
+	self->gl.MemoryBarrier (GL_BUFFER_UPDATE_BARRIER_BIT_);
+	self->gl.BindBuffer (GL_COPY_READ_BUFFER_, self->marks[0]);
+	self->gl.BindBuffer (GL_COPY_WRITE_BUFFER_, self->marks[1]);
+	self->gl.CopyBufferSubData (GL_COPY_READ_BUFFER_, GL_COPY_WRITE_BUFFER_, 0, 0, 4);
+	self->gl.BindBuffer (GL_COPY_READ_BUFFER_, 0);
+	self->gl.BindBuffer (GL_COPY_WRITE_BUFFER_, 0);
+	self->gl.QueryCounter (query, GL_TIMESTAMP_);
+}
+
+void
+lrg_gpu_compute_set_timing (LrgGpuCompute *self,
+                            gboolean       timing)
+{
+	static const gchar *source = "layout(local_size_x = 1) in;\n"
+	                             "layout(std430, binding = 0) buffer Mark { uint mark; };\n"
+	                             "void main () { mark++; }\n";
+	guint i;
+
+	g_return_if_fail (LRG_IS_GPU_COMPUTE (self));
+	RETURN_IF_UNUSABLE (self);
+
+	if (timing && self->can_time && self->mark_program == 0)
+	{
+		g_autoptr(LrgGpuProgram) program = lrg_gpu_program_new (self, "timer", source, NULL, NULL);
+
+		if (program == NULL)
+			return;
+		/* taken over: a program holds a reference to us */
+		self->mark_program = program->id;
+		program->id = 0;
+		self->gl.GenBuffers (2, self->marks);
+		for (i = 0; i < 2; i++)
+		{
+			const guint32 zero = 0;
+
+			self->gl.BindBuffer (GL_COPY_WRITE_BUFFER_, self->marks[i]);
+			self->gl.BufferData (GL_COPY_WRITE_BUFFER_, 4, &zero, GL_DYNAMIC_COPY_);
+		}
+		self->gl.BindBuffer (GL_COPY_WRITE_BUFFER_, 0);
+	}
+	self->timing = timing && self->mark_program != 0;
+}
+
 void
 lrg_gpu_compute_begin_timer (LrgGpuCompute *self,
                              const gchar   *name)
@@ -884,7 +950,7 @@ lrg_gpu_compute_begin_timer (LrgGpuCompute *self,
 	g_return_if_fail (name != NULL);
 	RETURN_IF_UNUSABLE (self);
 
-	if (!self->can_time)
+	if (!self->timing)
 		return;
 	timer = g_hash_table_lookup (self->timers, name);
 	if (timer == NULL)
@@ -898,7 +964,7 @@ lrg_gpu_compute_begin_timer (LrgGpuCompute *self,
 	/* a graphics card that is far behind: skip this one */
 	timer->open = timer->waiting[timer->next] ? -1 : (gint) timer->next;
 	if (timer->open >= 0)
-		self->gl.QueryCounter (timer->ids[timer->open][0], GL_TIMESTAMP_);
+		stamp (self, timer->ids[timer->open][0]);
 }
 
 void
@@ -911,10 +977,10 @@ lrg_gpu_compute_end_timer (LrgGpuCompute *self,
 	g_return_if_fail (name != NULL);
 	RETURN_IF_UNUSABLE (self);
 
-	timer = g_hash_table_lookup (self->timers, name);
+	timer = self->timing ? g_hash_table_lookup (self->timers, name) : NULL;
 	if (timer == NULL || timer->open < 0)
 		return;
-	self->gl.QueryCounter (timer->ids[timer->open][1], GL_TIMESTAMP_);
+	stamp (self, timer->ids[timer->open][1]);
 	timer->waiting[timer->open] = TRUE;
 	timer->next = ((guint) timer->open + 1u) % TIMER_SLOTS;
 	timer->open = -1;

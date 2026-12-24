@@ -344,12 +344,28 @@ LRG_AVAILABLE_IN_ALL
 void lrg_gpu_compute_finish (LrgGpuCompute *self);
 
 /**
+ * lrg_gpu_compute_set_timing:
+ * @self: an #LrgGpuCompute
+ * @timing: whether sections are timed
+ *
+ * Switches lrg_gpu_compute_begin_timer() on.  It is off at first: a section
+ * waits for the work before it and lets nothing overlap its end, which costs
+ * some hundredths of a millisecond.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_gpu_compute_set_timing (LrgGpuCompute *self,
+                                 gboolean       timing);
+
+/**
  * lrg_gpu_compute_begin_timer:
  * @self: an #LrgGpuCompute
  * @name: name of the section
  *
- * Starts timing on the graphics card's own clock.  Sections may overlap;
- * each name is one section.
+ * Starts timing on the graphics card's own clock, when
+ * lrg_gpu_compute_set_timing() asked for it.  Buffer binding 0 is another one
+ * afterwards.  Each name is one section.
  *
  * Since: 0.34
  */
@@ -362,7 +378,8 @@ void lrg_gpu_compute_begin_timer (LrgGpuCompute *self,
  * @self: an #LrgGpuCompute
  * @name: name of the section
  *
- * Ends the section.  Its time is known some frames later.
+ * Ends the section.  Its time is known some frames later.  Buffer binding 0
+ * is another one afterwards.
  *
  * Since: 0.34
  */
