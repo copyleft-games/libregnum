@@ -12,7 +12,7 @@ shape:
     - type: union
       smooth: 0.030
       children:
-        - {type: round-cone, name: shaft, from: [-0.026, 0.215, 0], to: [-0.026, 0.085, 0], radius: 0.050, radius2: 0.044}
+        - {type: round-cone, name: shaft, from: [-0.026, 0.160, 0], to: [-0.026, 0.085, 0], radius: 0.044, radius2: 0.044}
         - {type: ellipsoid, name: heel, radii: [0.050, 0.046, 0.036], location: [-0.034, 0.052, 0]}
         - {type: ellipsoid, name: instep, radii: [0.085, 0.042, 0.037], location: [0.040, 0.052, -0.003], rotation: [0, 0, -0.22]}
         - {type: ellipsoid, name: toe cap, radii: [0.058, 0.033, 0.046], location: [0.125, 0.040, -0.008]}

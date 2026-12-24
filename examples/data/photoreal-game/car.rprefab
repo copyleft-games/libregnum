@@ -92,7 +92,7 @@ nodes:
         guid: 9e000000-0000-4000-8000-000000000105
         visual: {kind: mesh_asset, asset: car-tail.shape.yaml, material: tail.rmat}
         components:
-          - {type: lamp3d, props: {automatic: true, color-r: 1.0, color-g: 0.06, color-b: 0.03}}
+          - {type: lamp3d, props: {automatic: true, color-r: 1.0, color-g: 0.03, color-b: 0.015, glow: 0.3}}
         children:
           - name: Rear glow
             guid: 9e000000-0000-4000-8000-000000000128
