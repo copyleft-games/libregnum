@@ -34,7 +34,7 @@ static const gchar level_text[] =
 	"    visual: {kind: mesh_asset, asset: ball.mesh.yaml, material: bark.texture.yaml}\n"
 	"    components:\n"
 	"      - type: groom3d\n"
-	"        props: {groom: fur.rgroom, tint-skin: true}\n"
+	"        props: {groom-path: fur.rgroom, tint-skin: true}\n"
 	"  - name: Plain\n"
 	"    visual: {kind: mesh_asset, asset: ball.shape.yaml}\n"
 	"  - name: Clay\n"
@@ -43,7 +43,7 @@ static const gchar level_text[] =
 	"    visual: {kind: mesh_asset, asset: ball.shape.yaml}\n"
 	"    components:\n"
 	"      - type: sculpt3d\n"
-	"        props: {file: clay.rmesh, collider-interval: 1.0}\n";
+	"        props: {sculpt-path: clay.rmesh, collider-interval: 1.0}\n";
 
 static void
 write_file (Fixture     *fixture,

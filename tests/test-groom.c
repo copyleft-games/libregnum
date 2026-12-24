@@ -1592,7 +1592,7 @@ name_groom (LrgGroomComponent *component,
 {
 	g_autofree gchar *path = name != NULL ? g_build_filename (directory, name, NULL) : NULL;
 
-	g_object_set (component, "groom", path, NULL);
+	g_object_set (component, "groom-path", path, NULL);
 }
 
 static guint
@@ -1706,7 +1706,7 @@ test_component_cached (void)
 		LrgGroomComponent      *component = lrg_groom_component_new (NULL);
 
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (lrg_mesh_renderer_component_new_mesh_data (ground)));
-		g_object_set (component, "groom", path, NULL);
+		g_object_set (component, "groom-path", path, NULL);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
 		g_assert_nonnull (lrg_groom_component_get_coat (component));
 		picture[k] = lrg_groom_coat_bake_texture (lrg_groom_component_get_coat (component), 0, 128, 64);

@@ -32,7 +32,7 @@ nodes:
         visual: {kind: mesh_asset, asset: body.mesh.yaml, material: body.rmat}
         components:
           - type: groom3d
-            props: {groom: duck.rgroom, tint-skin: true}
+            props: {groom-path: duck.rgroom, tint-skin: true}
       - name: Bill
         guid: 7d000000-0000-4000-8000-000000000011
         visual: {kind: mesh_asset, asset: bill.mesh.yaml, material: bill.rmat}

@@ -50,7 +50,7 @@ LrgSculptComponent * lrg_sculpt_component_new (void);
  * @error: (nullable): return location for a #GError
  *
  * Makes the sculpt from the mesh of the entity, or from
- * #LrgSculptComponent:file.  The first pick or stroke does this when it is
+ * #LrgSculptComponent:sculpt-path.  The first pick or stroke does this when it is
  * needed; do it while loading so that no frame has to wait for it.
  *
  * Returns: %TRUE when there is a sculpt

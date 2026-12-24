@@ -598,7 +598,7 @@ test_level (Fixture       *f,
 	          "type: level\nname: small\ndefault_view: 3d\nenvironment:\n  sky: {source: equirect, path: sky.backdrop.yaml}\n"
 	          "nodes:\n  - name: Sod\n    guid: 9e000000-0000-4000-8000-000000000001\n"
 	          "    visual: {kind: mesh_asset, asset: sod.mesh.yaml}\n    components:\n"
-	          "      - {type: groom3d, props: {groom: grass.rgroom}}\n");
+	          "      - {type: groom3d, props: {groom-path: grass.rgroom}}\n");
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
 	/* made, read, made without a disk */
 	for (round = 0; round < 3; round++)

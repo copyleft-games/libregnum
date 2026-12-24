@@ -216,7 +216,7 @@ test_saved_game (void)
 
 	/* a file named by a level */
 	g_assert_true (g_file_set_contents (path, g_bytes_get_data (bytes, NULL), (gssize) g_bytes_get_size (bytes), NULL));
-	g_object_set (from_file, "file", path, NULL);
+	g_object_set (from_file, "sculpt-path", path, NULL);
 	lrg_world3d_step (world, 0.05f);
 	assert_same_shape (clay, from_file);
 	g_unlink (path);
@@ -245,7 +245,7 @@ test_late_model (void)
 	bytes = lrg_sculpt_component_save (clay);
 	g_assert_true (g_file_set_contents (path, g_bytes_get_data (bytes, NULL), (gssize) g_bytes_get_size (bytes), NULL));
 
-	g_object_set (sculpt, "file", path, NULL);
+	g_object_set (sculpt, "sculpt-path", path, NULL);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (renderer));
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (sculpt));
 	lrg_world3d_add_entity (world, entity);

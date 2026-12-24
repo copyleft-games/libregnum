@@ -218,10 +218,10 @@ A level can name things that are made while it loads (0.34). They are ordinary f
 | =asset:= of a =mesh_asset= visual | =.mesh.yaml=, =.shape.yaml=, =.rmesh= | [[file:../modelling/recipe.org][LrgMeshRecipe]] |
 | =material:= of a visual | =.texture.yaml= | [[file:../shading/procedural-texture.org][LrgProceduralTexture]] |
 | =path:= of an =equirect= sky | =.backdrop.yaml= | [[file:../lighting/backdrop.org::#backdrop-files][LrgBackdrop]] |
-| a =groom3d= component, =groom:= | =.rgroom= | [[file:../groom/index.org::#groom-component][LrgGroomComponent]] |
+| a =groom3d= component, =groom-path:= | =.rgroom= | [[file:../groom/index.org::#groom-component][LrgGroomComponent]] |
 | a =person3d= component, =person-path:= | =.person.yaml= | [[file:../person/index.org][LrgPersonComponent]] |
 | a =landscape3d= component, =landscape-path:= | =.landscape.yaml= with its =.tree.yaml= | [[file:../world3d/landscape.org][LrgLandscapeComponent]] |
-| a =sculpt3d= component, =file:= | a saved sculpt | [[file:../world3d/components.org::#sculpt-component][LrgSculptComponent]] |
+| a =sculpt3d= component, =sculpt-path:= | a saved sculpt | [[file:../world3d/components.org::#sculpt-component][LrgSculptComponent]] |
 
 =examples/data/studio-duck/studio-duck.rlevel= uses most of them. The level makes them on all processors before its nodes, and the [[file:../core/asset-cache.org][asset cache]] keeps them for the next start; =lrg_level_load_world3d_with_progress()= reports how far it is. A mesh that many nodes name is made once (up to 64 MiB are remembered), but every node has its own copy in memory.
 

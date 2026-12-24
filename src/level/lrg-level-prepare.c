@@ -159,7 +159,7 @@ add_node (Prepare *p,
 	for (i = 0; asset != NULL && list != NULL && i < list->len; i++)
 	{
 		LrgComponentDesc *desc = (LrgComponentDesc *) g_ptr_array_index (list, i);
-		const GValue     *groom = lrg_component_desc_get_value (desc, "groom");
+		const GValue     *groom = lrg_component_desc_get_value (desc, "groom-path");
 
 		if (g_strcmp0 (lrg_component_desc_get_type_name (desc), "groom3d") == 0 && groom != NULL &&
 		    G_VALUE_HOLDS_STRING (groom))

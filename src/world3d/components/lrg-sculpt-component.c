@@ -63,7 +63,7 @@ struct _LrgSculptComponent
 enum
 {
 	PROP_0,
-	PROP_FILE,
+	PROP_SCULPT_PATH,
 	PROP_COLLIDER_INTERVAL,
 	PROP_COLLIDER_THREAD,
 	N_PROPS
@@ -999,7 +999,7 @@ lrg_sculpt_component_get_property (GObject    *object,
 
 	switch (prop_id)
 	{
-	case PROP_FILE:
+	case PROP_SCULPT_PATH:
 		g_value_set_string (value, self->file);
 		break;
 	case PROP_COLLIDER_INTERVAL:
@@ -1023,7 +1023,7 @@ lrg_sculpt_component_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
-	case PROP_FILE:
+	case PROP_SCULPT_PATH:
 		if (g_set_str (&self->file, g_value_get_string (value) != NULL && *g_value_get_string (value) != '\0'
 		                            ? g_value_get_string (value) : NULL))
 			g_object_notify_by_pspec (object, pspec);
@@ -1088,14 +1088,14 @@ lrg_sculpt_component_class_init (LrgSculptComponentClass *klass)
 	component_class->fixed_update = lrg_sculpt_component_fixed_update;
 
 	/**
-	 * LrgSculptComponent:file:
+	 * LrgSculptComponent:sculpt-path:
 	 *
 	 * A saved sculpt or a .rmesh file to start from, for sculpts that come
 	 * with a level.  The first fixed update loads it.
 	 *
 	 * Since: 0.34
 	 */
-	properties[PROP_FILE] = g_param_spec_string ("file", NULL, "Saved sculpt to start from", NULL, rw);
+	properties[PROP_SCULPT_PATH] = g_param_spec_string ("sculpt-path", NULL, "Saved sculpt to start from", NULL, rw);
 
 	/**
 	 * LrgSculptComponent:collider-interval:

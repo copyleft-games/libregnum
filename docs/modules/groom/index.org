@@ -177,10 +177,10 @@ A skin with joints and weights gives every strand those of its root. The mesh is
 | =cast-shadows=, =layer= | as in the mesh renderer |
 | =shadow-detail= | the detail that casts the shadows, =simple= by default: every shadow map draws the coat again |
 | =thin-distance= | beyond it fewer strands of cut-out cards are drawn, down to an eighth; 0 draws all |
-| =groom= | an =.rgroom= file: the coat is grown on the mesh of the entity when it enters the world. Another file while the game runs gives another coat on the next update, none takes it away; a coat set with =coat= comes first |
+| =groom-path= | an =.rgroom= file: the coat is grown on the mesh of the entity when it enters the world. Another file while the game runs gives another coat on the next update, none takes it away; a coat set with =coat= comes first |
 | =tint-skin= | colour the mesh like the roots of the coat then |
 
-In a level this is a component of the node with the body: =type: groom3d=, =props: { groom: fur.rgroom, tint-skin: true }=. The body must be a [[file:../modelling/recipe.org][mesh file]] (=.mesh.yaml=, =.shape.yaml=, =.rmesh=), whose data is at hand; a built-in shape is not enough.
+In a level this is a component of the node with the body: =type: groom3d=, =props: { groom-path: fur.rgroom, tint-skin: true }=. The body must be a [[file:../modelling/recipe.org][mesh file]] (=.mesh.yaml=, =.shape.yaml=, =.rmesh=), whose data is at hand; a built-in shape is not enough.
 
 A mesh made with =lrg_groom_coat_to_mesh()= also works in an [[file:../world3d/components.org][LrgMeshRendererComponent]], with =lrg_groom_coat_create_material()= on each slot.
 

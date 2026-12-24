@@ -436,7 +436,7 @@ static void
 resolve_component_files (Instantiate3D *ctx,
                          GObject       *comp)
 {
-	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "file" : LRG_IS_GROOM_COMPONENT (comp) ? "groom" :
+	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "sculpt-path" : LRG_IS_GROOM_COMPONENT (comp) ? "groom-path" :
 	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" :
 	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape-path" :
 	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" : NULL;

@@ -92,7 +92,7 @@ enum
 	PROP_SHADOW_DETAIL,
 	PROP_THIN_DISTANCE,
 	PROP_LAYER,
-	PROP_GROOM,
+	PROP_GROOM_PATH,
 	PROP_TINT_SKIN,
 	N_PROPS
 };
@@ -775,7 +775,7 @@ lrg_groom_component_get_property (GObject    *object,
 	case PROP_SHADOW_DETAIL:   g_value_set_enum (value, self->shadow_detail); break;
 	case PROP_THIN_DISTANCE:   g_value_set_float (value, self->thin_distance); break;
 	case PROP_LAYER:           g_value_set_int (value, self->layer); break;
-	case PROP_GROOM:           g_value_set_string (value, self->groom); break;
+	case PROP_GROOM_PATH:      g_value_set_string (value, self->groom); break;
 	case PROP_TINT_SKIN:       g_value_set_boolean (value, self->tint_skin); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -805,7 +805,7 @@ lrg_groom_component_set_property (GObject      *object,
 	case PROP_SHADOW_DETAIL:   self->shadow_detail = (LrgGroomDetail) g_value_get_enum (value); break;
 	case PROP_THIN_DISTANCE:   self->thin_distance = g_value_get_float (value); break;
 	case PROP_LAYER:           self->layer = g_value_get_int (value); break;
-	case PROP_GROOM:
+	case PROP_GROOM_PATH:
 		if (!g_set_str (&self->groom, g_value_get_string (value)))
 			return;
 		self->grown = FALSE;
@@ -931,7 +931,7 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	properties[PROP_LAYER] = g_param_spec_int ("layer", NULL, "Render layer (-1 entity)", -1, 31, -1, rw);
 
 	/**
-	 * LrgGroomComponent:groom:
+	 * LrgGroomComponent:groom-path:
 	 *
 	 * A `.rgroom` file to grow the coat from, on the mesh of the entity's
 	 * #LrgMeshRendererComponent, when there is no #LrgGroomComponent:coat.
@@ -941,12 +941,12 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 *
 	 * Since: 0.34
 	 */
-	properties[PROP_GROOM] = g_param_spec_string ("groom", NULL, "Groom file", NULL, rw);
+	properties[PROP_GROOM_PATH] = g_param_spec_string ("groom-path", NULL, "Groom file", NULL, rw);
 
 	/**
 	 * LrgGroomComponent:tint-skin:
 	 *
-	 * Whether a coat grown from #LrgGroomComponent:groom colours the mesh
+	 * Whether a coat grown from #LrgGroomComponent:groom-path colours the mesh
 	 * under it (lrg_groom_coat_tint_skin()), which hides thin places.
 	 *
 	 * Since: 0.34
