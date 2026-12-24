@@ -88,3 +88,4 @@ The processor took 40 ms for the smaller box on a machine that was busy with oth
 - Transparent things are drawn after the smoke, whatever is in front.
 - Smoke is not seen in the mirrors of the live renderer.
 - One box a level.
+- Indoors live smoke is as bright as the flat ambient light, which knows no walls; the path tracer does.
