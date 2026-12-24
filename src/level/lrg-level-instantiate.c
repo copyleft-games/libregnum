@@ -51,6 +51,7 @@
 #include "../audio/lrg-audio-manager.h"
 #include "../audio/lrg-mixer-asset.h"
 #include "../core/lrg-asset-manager.h"
+#include "../air/lrg-air-gun-component.h"
 #include "../core/lrg-asset-meta.h"
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
@@ -434,7 +435,8 @@ resolve_component_files (Instantiate3D *ctx,
 	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" :
 	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape" :
 	                              LRG_IS_AIR_SOUND_COMPONENT (comp) ? "responses" :
-	                              LRG_IS_PERSON_COMPONENT (comp) ? "person" : NULL;
+	                              LRG_IS_PERSON_COMPONENT (comp) ? "person" :
+	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "file" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
 

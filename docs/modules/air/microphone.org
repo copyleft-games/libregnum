@@ -1,0 +1,90 @@
+* LrgAirMicrophone
+:PROPERTIES:
+:CUSTOM_ID: air-microphone
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Microphone
+#+end_quote
+
+From pascal at a place to samples: what a worn camera, a phone, a measuring microphone or an ear makes of it. Since 0.34.
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgAirMicrophone) camera = lrg_air_microphone_new (LRG_AIR_MICROPHONE_BODY_CAMERA);
+	gfloat                      frames[512] = { 0.0f };
+
+	frames[0] = 2000.0f;             /* Pa: a pistol close by */
+	lrg_audio_effect_process (LRG_AUDIO_EFFECT (camera), frames, 512, 1, 48000);
+	g_assert_cmpfloat (lrg_air_microphone_get_gain (camera), <, 25.0);   /* turning itself down */
+	return 0;
+}
+#+end_src
+
+It is an =LrgAudioEffect=, so it runs in blocks on the audio thread (no locks, no memory) as well as over a whole file, on up to 8 channels with one level control for all.
+
+** What it does
+:PROPERTIES:
+:CUSTOM_ID: air-microphone-stages
+:END:
+In this order: cloth over it (=cover=), the body between it and the source (=shadow=, =facing=), wind (=wind=, =wind-screen=), the band (=low-cut=, =high-cut=), its own noise (=noise=), overload (=overload=), level control (=max-gain=, =target=, =compression=, =attack=, =hold=, =release=, =look-ahead=), a soft end at full scale. =lrg_air_microphone_set_kind()= sets all of them (=lrg_air_microphone_get_kind()=).
+
+| | Measuring | Body camera | Phone | Ear |
+|-+-----------+-------------+-------+-----|
+| Overload (10 % distortion) | never | 135 dB | 124 dB | |
+| A sample of 1 (=lrg_air_microphone_get_full_scale()=) | 180 dB peak | 137 | 126 | 126 |
+| Noise | 40 dB(A) | 24 | 28 | 5 |
+| Band | 6.5 Hz to 70 kHz | 60 Hz to 14 kHz | 110 Hz to 16 kHz | 16 Hz to 18 kHz |
+| Level control | none | 30 dB | 24 dB | the middle ear's muscle, 15 dB |
+| Later by (=lrg_air_microphone_get_latency()=) | 0 | 6 ms | 6 ms | 0 |
+
+** Why casings are heard after shots
+:PROPERTIES:
+:CUSTOM_ID: air-microphone-agc
+:END:
+A casing on tile is some 70 dB weaker than the shot. Nobody lifts it by hand on real recordings: the recorder does. The Wolfson WM8960, a codec chip for portable recorders and players, states how (data sheet 4.2, tables 11 and 12): up to 30 dB of gain, turned down over 90 % of its 47 dB range in 6 ms at the fastest, held for a time that doubles from 2.67 ms, turned up again over the same range in 24 ms to 24.6 s. The body camera here uses 6 ms, 171 ms and 1.5 s of these. After a shot the gain is 0 dB; it has come back within a second or so, and with it what lies on the floor.
+
+One thing is a choice: such a chip makes everything as loud as its target. Here =compression= (0.65) leaves a third of each difference, as a gentle compressor does, so that far shots stay quieter than near ones.
+
+| Pistol, side | In the air, 50 ms | Recorded, 50 ms |
+|--------------+-------------------+-----------------|
+| 1 m | 141.7 dB | -13.7 dB of full scale |
+| 10 m | 121.9 | -18.8 |
+| 100 m | 100.5 | -30.5 |
+| Casing on tile 1 m away, 2 s after a shot at 1 m: under the shot by | 69 dB (peak) | 19 dB |
+
+** The ear
+:PROPERTIES:
+:CUSTOM_ID: air-microphone-ear
+:END:
+For headphones: the level is what fits into the samples, not what was there. The muscle of the middle ear takes up to 15 dB from about 85 dB on. Each bang above 140 dB takes hearing away (=lrg_air_microphone_get_threshold_shift()=): the high notes go dull, a tone of 5.2 kHz rings, and it comes back with the logarithm of time in 16 hours. =recovery= makes that faster for games, =sensitivity= at 0 turns it off.
+
+*This is an effect, not medicine.* The growth is an estimate in the range reported after small arms; ears differ by tens of decibels. Do not judge the safety of anything by it.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: air-microphone-checks
+:END:
+| Check | Expected | Found |
+|-------+----------+-------|
+| Distortion of a sine at the overload level | 10 % | 9.5 % |
+| Gain right after a shot, two seconds later | near 0, near 30 dB | < 1, > 25 dB |
+| Casing over the recorder's own noise | heard | 54 dB (nothing else is in the scene) |
+| Its own noise at 44.1, 48, 96 kHz, 40 dB(A) asked for | 40 dB(A) (IEC 61672-1) | 39.9, 39.8, 39.9 |
+| Wind at twice the speed, bare microphone | 12 dB (a dynamic pressure) | 15 dB, as the low cut takes less |
+| From behind the body at 6 kHz, 200 Hz | 12, 0 dB (put in) | within 1 dB |
+
+** Where it stops being right
+:PROPERTIES:
+:CUSTOM_ID: air-microphone-limits
+:END:
+- The numbers of the body camera are those of parts that are sold (microphone, codec), put together; no body camera was measured. Its band, cloth, shadow and wind screen are estimates, and so is the noise of wind, 0.2 rho v^{2} at a bare microphone.
+- No codec artefacts (AAC at low rates), no second microphone, no noise reduction.
+- =facing= is for one source at a time.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: air-microphone-cost
+:END:
+A second of stereo at 48 kHz takes 0.7 (measuring) to 1.6 ms (body camera) of one core: 0.16 % of real time.

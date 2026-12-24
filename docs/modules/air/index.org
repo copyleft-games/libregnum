@@ -12,6 +12,9 @@ One grid of solid and open space, shared by everything that moves through air. T
 - [[file:materials.org][LrgAirMaterial]]: what surfaces absorb, scatter, let through and leak, and =LrgAirSurfaceComponent=, which names them in levels
 - [[file:wave.org][LrgAirWave]]: the wave equation on the grid, its checks against known results, and what it costs
 - [[file:sound.org][How sound travels]]: =LrgAirSound= plays sources through a level, round corners and through doors; =LrgAirResponses= bakes and keeps what waves say; =LrgAirPaths= finds ways by geometry
+- [[file:shots.org][Shots, impacts and guns]]: =LrgShotProfile=, =LrgImpact=, =LrgAirGunComponent= (=air-gun3d=), =LrgContactSounds= (=air-contacts3d=), =LrgAirPulse= and =LrgAirSoundBus=, and =LrgAirFreeField=
+- [[file:blast.org][Blast waves]]: =LrgBlastWave=, =LrgBlastField= and =LrgAirChargeComponent= (=air-charge3d=), from published measurements, through rooms, on bodies, panes and walls
+- [[file:microphone.org][LrgAirMicrophone]]: a worn camera, a phone, an ear
 - [[file:../graphics/gpu-compute.org][LrgGpuCompute]]: the graphics card, with or without a window
 
 *Headers* - =air/*.h= (through =<libregnum.h>=)

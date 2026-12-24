@@ -168,6 +168,7 @@ EXAMPLES += destruction-ai
 EXAMPLES += cinematic-render
 EXAMPLES += air-prototype
 EXAMPLES += air-sound
+EXAMPLES += air-range
 EXAMPLES += cutscene-demo photoreal-game
 
 # Editor standalone (only built when BUILD_EDITOR_UI=1)
@@ -294,6 +295,10 @@ $(EXAMPLES_BUILDDIR)/air-prototype$(EXE_EXT): air-prototype.c | $(EXAMPLES_BUILD
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/air-sound$(EXE_EXT): air-sound.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/air-range$(EXE_EXT): air-range.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

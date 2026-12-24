@@ -1,0 +1,212 @@
+* Shots, impacts and guns
+:PROPERTIES:
+:CUSTOM_ID: air-shots
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Shots
+#+end_quote
+
+What weapons, casings, bullets and debris sound like, in pascal 1 m away, worked out from numbers one can measure. Since 0.34.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: air-gun-component
+:END:
+=air-gun3d= (=LrgAirGunComponent=) makes its entity a muzzle that fires along its forward axis (-Z). =lrg_air_gun_component_fire()= is one call for everything: muzzle blast, crack, action, flash, a casing that falls as a body, the hit, a ricochet, damage to destructibles and a push on bodies.
+
+#+begin_src yaml
+- name: Muzzle
+  transform: {location: [0.25, 1.5, -0.55]}
+  components:
+    - {type: air-gun3d, props: {profile: pistol-9mm, spread: 0.5}}
+- name: Everything that falls
+  components:
+    - {type: air-contacts3d}
+#+end_src
+
+#+begin_src c
+void magazine_dump (LrgEntity3D *muzzle, LrgAirFreeField *field, LrgAirMicrophone *camera, LrgAudioEffectChain *chain);
+
+void
+magazine_dump (LrgEntity3D         *muzzle,
+               LrgAirFreeField     *field,
+               LrgAirMicrophone    *camera,
+               LrgAudioEffectChain *chain)
+{
+	const gfloat        ears[3] = { 0.0f, 1.6f, 0.0f };
+	LrgAirGunComponent *gun = LRG_AIR_GUN_COMPONENT (lrg_entity3d_get_component (muzzle, LRG_TYPE_AIR_GUN_COMPONENT));
+	LrgAirSoundBus     *bus = lrg_air_sound_bus_get (lrg_entity3d_get_world (muzzle));
+
+	/* once: pascal at the ears, then what a worn camera makes of it */
+	lrg_air_sound_bus_set_field (bus, field);
+	lrg_audio_effect_chain_add (chain, LRG_AUDIO_EFFECT (field));
+	lrg_audio_effect_chain_add (chain, LRG_AUDIO_EFFECT (camera));
+
+	lrg_air_sound_bus_set_listener (bus, ears);           /* every frame */
+	(void) lrg_air_gun_component_fire (gun, 0, 0.16);     /* until it is empty */
+}
+#+end_src
+
+| Property | Default | |
+|----------+---------+-|
+| =profile= | =pistol-9mm= | a preset below |
+| =file= | none | a data file instead (=lrg_shot_profile_new_from_file()=), found beside the level or as an asset; it wins over =profile= |
+| =range= | 500 | m |
+| =damage= | 1 | joules of damage for each joule of the bullet |
+| =spread= | 0 | degrees, on top of the weapon's |
+| =max-casings= | 60 | the oldest go first |
+| =flash= | yes | a light and a cone for two frames |
+
+=lrg_air_gun_component_fire()= takes the number of shots (0: until =lrg_air_gun_component_release()= or empty) and the time between them (0: as fast as it can). Shots of a burst are timed to the sample, not to the frame. =lrg_air_gun_component_reload()=, =lrg_air_gun_component_get_rounds()=, =lrg_air_gun_component_get_shot_profile()= and =lrg_air_gun_component_set_shot_profile()= do what they say. Bullets leave the moving body that holds the gun without hitting it. A =bullet-speed= of 0 is a blank. Signals: =shot=, =hit= (decals, dust) and =smoke= (place, direction, mass and temperature of the gas, for whatever makes smoke).
+
+** Who hears it
+:PROPERTIES:
+:CUSTOM_ID: air-sound-bus
+:END:
+Everything hands an =LrgAirPulse= to the =LrgAirSoundBus= of the level (=lrg_air_sound_bus_get()=, =LrgAirSoundBus::sound=). An =LrgAirPulse= is:
+
+| =lrg_air_pulse_get_samples()= | pascal 1 m away on its axis, 48 kHz (=LRG_AIR_PULSE_RATE=), beginning at sample =LRG_AIR_PULSE_LEAD= |
+| =lrg_air_pulse_get_position()=, =lrg_air_pulse_get_time()= | where, and when its first sample leaves, on =lrg_world3d_get_fixed_time()= |
+| =lrg_air_pulse_get_direction()=, =lrg_air_pulse_get_gain()=, =lrg_air_pulse_get_gains_to()= | how much goes which way, for each octave of =lrg_air_band_frequency()= |
+| =lrg_air_pulse_get_grounded()= | the bounce off the ground is in the samples, as in data of charges on the ground (=lrg_air_pulse_set_grounded()=): add no other |
+| =lrg_air_pulse_get_kind()= | =LrgAirPulseKind=: muzzle, crack, action, hit, ricochet, contact, blast |
+
+It does not change once it is out (=lrg_air_pulse_ref()=, =lrg_air_pulse_unref()=); =lrg_air_pulse_new()=, =lrg_air_pulse_set_directivity()= and =lrg_air_sound_bus_emit()= are for sounds of the game's own. The crack leaves another point of the flight for each listener, so the bus has to know where that is (=lrg_air_sound_bus_set_listener()=, =lrg_air_sound_bus_get_listener()=); a second listener needs =lrg_shot_profile_find_crack()= for itself.
+
+=LrgAirFreeField= is the simplest listener: delay, 1/r, directivity, what the air takes (ISO 9613-1, 20 degrees, 50 % humidity) and one bounce off flat ground (=lrg_air_free_field_set_ground()=). *There are no walls in it.* It is an =LrgAudioEffect= that adds pascal to its frames, or gives one sound at a time (=lrg_air_free_field_receive()=). =lrg_air_free_field_play()= prepares a sound on the caller's thread; the audio thread adds, without locks or memory, at any rate the device has. The device's clock is not the level's: a game that plays live calls =lrg_air_free_field_follow()= before each step, or what has a delay is heard at the wrong time. A film that processes the field step by step does not. It holds =LRG_AIR_FREE_FIELD_VOICES= (512) sounds.
+
+** Weapons
+:PROPERTIES:
+:CUSTOM_ID: air-shot-profile
+:END:
+=LrgShotProfile= is a weapon as numbers, each one a property. A data file begins with a preset and changes what differs:
+
+#+begin_src yaml
+type: shot-profile
+preset: rifle-308
+bullet-speed: 750
+blast: 4100        # Pa, 3 m ahead of the muzzle
+#+end_src
+
+Presets (=lrg_shot_profile_list_presets()=, =lrg_shot_profile_new_preset()=): =pistol-9mm=, =pistol-45=, =revolver-357=, =rifle-556=, =rifle-308=, =shotgun-12=, =pistol-9mm-suppressed=, =rifle-556-suppressed=.
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgShotProfile) gun = lrg_shot_profile_new_preset ("rifle-556");
+	const gfloat              muzzle[3] = { 0.0f, 1.5f, 0.0f };
+	const gfloat              ahead[3] = { 0.0f, 0.0f, 1.0f };
+	const gfloat              ear[3] = { 5.0f, 1.6f, 50.0f };
+	g_autoptr(GPtrArray)      sounds = NULL;
+	LrgShotCrack              crack;
+
+	/* 5 m beside the flight, 50 m down it: the crack is there long before
+	 * the blast */
+	g_assert_true (lrg_shot_profile_find_crack (gun, muzzle, ahead, 300.0, ear, 343.2, &crack));
+	g_assert_cmpfloat (crack.arrival, <, 0.075);
+	g_assert_cmpfloat (sqrt (5.0 * 5.0 + 50.0 * 50.0) / 343.2, >, 0.145);
+
+	/* all of a shot: blast, crack, action */
+	sounds = lrg_shot_profile_make_sounds (gun, muzzle, ahead, 300.0, ear, 0.0, 1);
+	g_assert_cmpuint (sounds->len, ==, 3);
+	return 0;
+}
+#+end_src
+
+- *Muzzle blast* (=lrg_shot_profile_make_muzzle()=, =lrg_shot_profile_get_directivity()=): a spike of 15 microseconds, a Friedlander pulse, and a part below the air's pressure with the same area, since sound carries no air away; the jet's ripple behind it. Read off the waveforms 3 m from ten guns in R. C. Maher, "Directionality of firearm muzzle blast sounds", AES 159 (2025).
+- *Crack* (=lrg_shot_profile_find_crack()=, =lrg_shot_profile_make_crack()=): Whitham's N wave from the point of the flight whose Mach cone passes the listener; bullets slow down.
+- *Action* (=lrg_shot_profile_make_action()=): two blows of the slide or bolt.
+- Each shot number is a little different, the same number always the same.
+
+** Impacts
+:PROPERTIES:
+:CUSTOM_ID: air-impact
+:END:
+=lrg_impact_synthesize()= makes the sound of an =LrgImpact=: shape (=LrgImpactBody=: block, shard, casing, bullet), two materials (=LrgImpactMaterial=, =lrg_impact_material_from_name()=), mass, sizes, speed. There are no recordings and no loudness knobs; it follows from mechanics:
+
+- how long the two touch (=lrg_impact_get_contact_time()=): Hertz, or the time of a plastic dent and half of Hertz' where the softer side gives way. Microseconds on tile, milliseconds on carpet, and with it bright or dull;
+- the air the body pushes while it is stopped: the field of an accelerated sphere (Koss and Alfredson, 1973);
+- the surface: a plate driven at a point, rho F / (2 pi m'' r), and the notes of a panel, one set for all blows on it, which die away by what is lost in it, at its edges and into what holds it, m'' / (485 sqrt f) (EN 12354-1);
+- the body's own notes (=lrg_impact_get_ring_frequency()=): a casing goes oval at f = 6 / sqrt(5) h c / (2 pi sqrt(12) R^{2}), 6.9 kHz for 9 mm, 4.2 kHz for .45;
+- under a bullet, pieces that break off, each a blow of its own. =lrg_impact_can_ricochet()= and =lrg_impact_make_ricochet()= for those that fly on.
+
+** Contacts of any game
+:PROPERTIES:
+:CUSTOM_ID: air-contact-sounds
+:END:
+=air-contacts3d= (=LrgAirContactsComponent=, =lrg_air_contacts_component_new()=) in a level, or =lrg_contact_sounds_get()= from code, and every new contact of the physics is heard. What a body is made of comes from the first of these that knows: =lrg_contact_sounds_set_body()=, an =air-surface3d= component on its entity or above, the =LrgDestructionMaterial= of what it is part of, the entity's name. Pieces of destructibles are heard without any setting.
+
+Without =LrgWorld3D=: =lrg_contact_sounds_new()=, and around each step =lrg_contact_sounds_set_time()= and =lrg_contact_sounds_flush()=. =lrg_contact_sounds_set_limits()= keeps piles cheap: contacts under 0.25 m/s are silent and only the 8 strongest of a step sound. Descriptions of bodies that are gone are dropped.
+
+The physics reports no new contact for small fast bodies swept through a step (CCD). Bodies that were described are therefore also watched for sudden turns.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: air-shot-checks
+:END:
+=tests/test-air-shot.c=, =tests/test-air-gun.c=. =--verbose= prints what was found.
+
+| Check | Source | Expected | Found |
+|-------+--------+----------+-------|
+| Level over 10 ms, 3 m ahead: 5.56, .308, 12 gauge | Maher 2025, text | 149.5, 150, 150 dB | 149.8, 150.7, 150.4 |
+| The same: 9 mm, .45, .357 | Maher 2025, read off polar plots | 143, 144, 148 dB | 143.2, 145.3, 149.2 |
+| Less behind: 5.56, .308, 12 gauge, 9 mm, .45 | Maher 2025, captions | 20, 20, 7, 15, 12 dB | 20.1, 20.1, 7.1, 15.4, 12.3 |
+| Time to 93 % of the energy, pistol | Routh and Maher, AES 141 (2016): 0.45 to 1.9 ms all of it | 0.84 to 1.25 ms (.357 Sig) | 0.69 to 0.81 (9 mm) |
+| Suppressor, peak at the side | Murphy et al. 2018, at the ear | 17 to 24 dB | 18.2 |
+| .308 past a microphone: crack after the shot | Maher 2006, test recording | 18.0 ms | 17.95 |
+| The same: crack before blast | measured there | 4.39 ms | 4.32 |
+| N wave from 1 to 16 m off | DuMond et al. 1946: r^{-3/4}, r^{1/4} | 1/8, 2 | 0.125, 2.0 |
+| Steel on steel, contact time | Hertz, the formula in the code | 56.1 us | 56.1 |
+| Note of a 9 mm casing in the sound | Rayleigh's ring | 6.92 kHz | 7.12 (each note is two, 3 % apart) |
+| 15 kHz over distances that are no whole samples | the same | | 0.01 dB apart |
+| Air over 199 m: 1, 4, 8 kHz | ISO 9613-1 | 0.93, 5.85, 20.7 dB | 0.93, 5.90, 20.95 |
+
+The levels were not adjusted to the levels: the numbers of a preset are heights and times read from waveforms, the check is the effective pressure printed beside them. The losses to the rear are put in and only show that they come out.
+
+** Where it stops being right
+:PROPERTIES:
+:CUSTOM_ID: air-shot-limits
+:END:
+- "1 m" stands for the pressure that spreads as 1/r from there to what was measured at 3 m. Closer than 3 m a real blast is stronger still, and strong blasts lose a little more than 1/r on the way out: at 100 m expect some decibels too much.
+- 48 kHz cannot hold the first spike of a blast; its peak is lower in the samples than on a 500 kHz recorder. Everyone who records at 48 kHz has that.
+- *Not compared with any recording*: levels of casings, debris, hits, actions and ricochets. They follow from the mechanics above with handbook values, and from estimates for damping, weight and notes of panels, chips, and masses and speeds of actions. Ricochets are the least certain.
+- Above 20 kHz there is nothing, and the filter of the air is right to half a sample.
+- The .22 rifle of the same paper is left out: its printed level and its waveforms do not agree.
+- Suppressed presets have a published loss and a guessed shape.
+- Bullets fly straight and hit at once in the physics; their sounds come at the right time. They do not go through things.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: air-shot-cost
+:END:
+=air-range --bench=, one core of an Intel Core Ultra X9 388H, milliseconds:
+
+| A shot (blast, crack, action) | 0.27 |
+| A casing on tile, on wood | 0.21, 0.33 |
+| A bullet into tile, soil, glass | 0.44, 0.31, 1.2 |
+| Carrying a blast, a casing on tile, a ringing pane to the listener | 0.09, 0.6, 3 |
+
+The level of =air-range= (48 tiles, 23 shots, physics, breaking and all sounds) takes 0.35 to 0.6 ms a step and 4 to 7 ms at the longest, after some 70 ms in its first step, in which the tiles are cracked.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: air-range
+:END:
+#+begin_src bash
+make -C examples build/release/examples/air-range && cd examples
+build/release/examples/air-range                       # click to shoot
+build/release/examples/air-range --film /tmp/range.mp4 # one, two, three, the magazine
+build/release/examples/air-range --out /tmp/shots      # WAV files
+#+end_src
+
+=NAME__air.wav= is the pressure itself, 1 being 180 dB in every file; =NAME__camera.wav= is the same through a worn camera, set up the same in every file. Nothing is normalised. Level: =examples/data/air/range.rlevel=.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: air-shot-api
+:END:
+- =lrg_shot_profile_new()=, =lrg_shot_profile_get()=, =lrg_shot_profile_set()=, =LrgShotCrack= (=lrg_shot_crack_copy()=, =lrg_shot_crack_free()=)
+- =lrg_impact_init()=, =lrg_impact_copy()=, =lrg_impact_free()=
+- =lrg_air_sound_bus_new()=, =lrg_air_sound_bus_set_field()=, =lrg_air_free_field_new()=, =lrg_air_free_field_set_listener()=, =lrg_air_free_field_get_time()=
+- =lrg_air_gun_component_new()=

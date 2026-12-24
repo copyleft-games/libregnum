@@ -1,0 +1,936 @@
+/* lrg-air-gun-component.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-air-gun-component.h"
+#include "lrg-air-sound-bus.h"
+#include "lrg-air-surface-component.h"
+#include "lrg-contact-sounds.h"
+#include "lrg-air-synth-private.h"
+#include "../lrg-log.h"
+#include "../world3d/lrg-world3d.h"
+#include "../world3d/components/lrg-collider-component3d.h"
+#include "../graphics/lrg-material.h"
+#include "../world3d/components/lrg-light-component.h"
+#include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-rigid-body-component.h"
+#include "../destruction/lrg-destruction-material.h"
+#include "../destruction/lrg-destruction-world.h"
+
+#define FLASH_TIME  (0.030)     /* s a flash is seen: two frames at 60 Hz */
+#define MAX_BOUNCES (2)
+
+typedef struct
+{
+	LrgEntity3D *entity;
+	guint        body;         /* its body, once the contact sounds know it */
+	gboolean     known;
+	gboolean     rested;       /* has been on something */
+} Casing;
+
+struct _LrgAirGunComponent
+{
+	LrgComponent    parent_instance;
+	gchar          *preset;
+	gchar          *file;
+	LrgShotProfile *profile;
+	gboolean        stale;           /* preset or file changed since */
+	gdouble         range;
+	gdouble         damage;
+	gdouble         spread;
+	guint           max_casings;
+	gboolean        flash;
+
+	guint           rounds;
+	gboolean        trigger;
+	guint           left;            /* shots still to fire, 0 for no end */
+	gdouble         interval;
+	gdouble         next;            /* level time of the next shot, < 0: at once */
+	guint           count;
+	guint64         rng;
+	guint           first_shot;      /* two guns do not sound the same */
+	GQueue          casings;         /* Casing, oldest first */
+	LrgEntity3D       *flash_entity;
+	LrgLightComponent *flash_light;     /* of flash_entity */
+	gdouble         flash_until;
+};
+
+G_DEFINE_FINAL_TYPE (LrgAirGunComponent, lrg_air_gun_component, LRG_TYPE_COMPONENT)
+
+enum
+{
+	PROP_0,
+	PROP_PROFILE,
+	PROP_FILE,
+	PROP_RANGE,
+	PROP_DAMAGE,
+	PROP_SPREAD,
+	PROP_MAX_CASINGS,
+	PROP_FLASH,
+	N_PROPS
+};
+
+enum
+{
+	SIGNAL_SHOT,
+	SIGNAL_HIT,
+	SIGNAL_SMOKE,
+	N_SIGNALS
+};
+
+static GParamSpec *properties[N_PROPS];
+static guint       signals[N_SIGNALS];
+
+static gboolean
+make_unit (gfloat *v)
+{
+	gfloat length = sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+	guint  k;
+
+	if (length < 1e-9f)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+		v[k] /= length;
+	return TRUE;
+}
+
+static void
+free_casing (Casing *casing)
+{
+	g_object_unref (casing->entity);
+	g_free (casing);
+}
+
+/* ==========================================================================
+ * One shot
+ * ========================================================================== */
+
+static LrgImpactMaterial
+material_of_body (LrgWorld3D *world,
+                  guint       body)
+{
+	LrgEntity3D *entity = lrg_world3d_find_body_entity (world, body);
+	LrgEntity3D *up;
+
+	for (up = entity; up != NULL; up = lrg_entity3d_get_parent (up))
+	{
+		LrgComponent *surface = lrg_entity3d_get_component (up, LRG_TYPE_AIR_SURFACE_COMPONENT);
+
+		if (surface != NULL)
+		{
+			g_autoptr(LrgAirMaterial) m = lrg_air_surface_component_ref_material (LRG_AIR_SURFACE_COMPONENT (surface));
+
+			if (m != NULL)
+				return lrg_impact_material_from_name (lrg_air_material_get_name (m));
+		}
+	}
+	if (lrg_world3d_has_destruction (world))
+	{
+		LrgDestructible *owner = lrg_destruction_world_get_body_owner (lrg_world3d_get_destruction (world), body);
+
+		if (owner != NULL && lrg_destructible_get_material (owner) != NULL)
+			return lrg_impact_material_from_name (lrg_destruction_material_get_name (lrg_destructible_get_material (owner)));
+	}
+	return lrg_impact_material_from_name (entity != NULL ? lrg_entity3d_get_name (entity) : NULL);
+}
+
+static void
+emit_samples (LrgAirSoundBus  *bus,
+              LrgAirPulseKind  kind,
+              gfloat          *samples,
+              guint            n,
+              const gfloat    *at,
+              gdouble          time)
+{
+	g_autoptr(LrgAirPulse) sound = NULL;
+
+	if (samples == NULL)
+		return;
+	sound = lrg_air_pulse_new (kind, samples, n, at, time - (gdouble) LRG_AIR_PULSE_LEAD / LRG_AIR_PULSE_RATE);
+	lrg_air_sound_bus_emit (bus, sound);
+	g_free (samples);
+}
+
+/* The moving body of whoever holds the gun, or of the gun: bullets leave it,
+ * they do not hit it.  A house it stands in is hit.  G_MAXUINT for none. */
+static guint
+own_body (LrgWorld3D  *world,
+          LrgEntity3D *entity)
+{
+	LrgEntity3D *up;
+
+	for (up = entity; up != NULL; up = lrg_entity3d_get_parent (up))
+	{
+		LrgComponent       *body = lrg_entity3d_get_component (up, LRG_TYPE_RIGID_BODY_COMPONENT);
+		LrgDynamicsBodyKind kind;
+		guint               id;
+
+		if (body == NULL)
+			continue;
+		id = lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body));
+		if (id != G_MAXUINT && lrg_dynamics_world_get_body_kind (lrg_world3d_ensure_physics (world), id, &kind, NULL) &&
+		    kind != LRG_DYNAMICS_BODY_STATIC)
+			return id;
+	}
+	return G_MAXUINT;
+}
+
+/* what the properties ask for: the file, or the preset without one */
+static void
+load_profile (LrgAirGunComponent *self)
+{
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgShotProfile) profile = NULL;
+
+	if (!self->stale)
+		return;
+	self->stale = FALSE;
+	if (self->file != NULL && *self->file != '\0')
+	{
+		profile = lrg_shot_profile_new_from_file (self->file, &error);
+		if (profile == NULL)
+			g_warning ("LrgAirGunComponent: %s: %s", self->file, error != NULL ? error->message : "no shot profile");
+	}
+	if (profile == NULL)
+		profile = lrg_shot_profile_new_preset (self->preset);
+	g_set_object (&self->profile, profile);
+	self->rounds = (guint) lrg_shot_profile_get (self->profile, "magazine");
+}
+
+/* one bullet from the muzzle to where it stops; returns how far it flies
+ * first */
+static gdouble
+fly (LrgAirGunComponent *self,
+     LrgWorld3D         *world,
+     LrgAirSoundBus     *bus,
+     const gfloat       *muzzle,
+     const gfloat       *direction,
+     gdouble             time,
+     guint               shooter,
+     gboolean            heard)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_ensure_physics (world);
+	gdouble           reach = lrg_shot_profile_get (self->profile, "bullet-reach");
+	gdouble           v = lrg_shot_profile_get (self->profile, "bullet-speed");
+	gdouble           mass = lrg_shot_profile_get (self->profile, "bullet-mass") * 1e-3;
+	gdouble           first = self->range;
+	gfloat            from[3];
+	gfloat            d[3];
+	guint             bounce;
+	guint             k;
+
+	/* a blank */
+	if (v < 1.0)
+		return 0.0;
+	memcpy (from, muzzle, sizeof from);
+	memcpy (d, direction, sizeof d);
+	for (bounce = 0; bounce < MAX_BOUNCES; bounce++)
+	{
+		LrgRayHit hit;
+		LrgImpact blow;
+		gdouble   length;
+		gdouble   into;
+		gfloat    out[3];
+		guint     n;
+
+		if (!lrg_dynamics_world_raycast (physics, from, d, (gfloat) self->range, G_MAXUINT32, bounce == 0 ? shooter : G_MAXUINT, &hit))
+			break;
+		length = hit.fraction;
+		if (bounce == 0)
+			first = length;
+		time += reach / v * (exp (length / reach) - 1.0);
+		v *= exp (-length / reach);
+
+		lrg_impact_init (&blow, LRG_IMPACT_BODY_BULLET, LRG_IMPACT_MATERIAL_LEAD, material_of_body (world, hit.body));
+		blow.mass = mass;
+		blow.size = lrg_shot_profile_get (self->profile, "bullet-diameter") * 1e-3;
+		blow.length = lrg_shot_profile_get (self->profile, "bullet-length") * 1e-3;
+		blow.speed = v;
+		blow.seed = (self->first_shot + self->count) * 64u + bounce + (lrg_dsp_rng_next (&self->rng) & 31u);
+		if (heard)
+		{
+			gfloat *samples = lrg_impact_synthesize (&blow, &n);
+
+			emit_samples (bus, LRG_AIR_PULSE_HIT, samples, n, hit.point, time);
+		}
+		g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, time);
+
+		{
+			gfloat push[3];
+
+			for (k = 0; k < 3; k++)
+				push[k] = d[k] * (gfloat) (mass * v);
+			(void) lrg_dynamics_world_apply_impulse (physics, hit.body, push, hit.point, NULL);
+		}
+		if (self->damage > 0.0 && lrg_world3d_has_destruction (world))
+		{
+			gdouble                   origin[3];
+			gdouble                   line[3];
+			g_autoptr(LrgDamageEvent) event = NULL;
+
+			for (k = 0; k < 3; k++)
+			{
+				/* from just before the surface to a little behind it: what is
+				 * further back is not hit through it */
+				origin[k] = hit.point[k] - d[k] * 0.05;
+				line[k] = d[k];
+			}
+			event = lrg_damage_event_new_projectile (origin, line, mass, v, 0.03, 0.12);
+			if (event != NULL)
+			{
+				event->energy *= self->damage;
+				event->seed = lrg_dsp_rng_next (&self->rng);
+				(void) lrg_destruction_world_queue_damage (lrg_world3d_get_destruction (world), event, NULL);
+			}
+		}
+
+		into = -(d[0] * hit.normal[0] + d[1] * hit.normal[1] + d[2] * hit.normal[2]);
+		if (!lrg_impact_can_ricochet (&blow, asin (CLAMP (into, -1.0, 1.0))))
+			break;
+		/* it leaves flatter than it came and with most of its speed */
+		for (k = 0; k < 3; k++)
+			out[k] = d[k] + hit.normal[k] * (gfloat) (into * 1.5);
+		(void) make_unit (out);
+		v *= 0.7;
+		if (heard)
+		{
+			gfloat *samples = lrg_impact_make_ricochet (&blow, v, &n);
+
+			emit_samples (bus, LRG_AIR_PULSE_RICOCHET, samples, n, hit.point, time);
+		}
+		for (k = 0; k < 3; k++)
+		{
+			d[k] = out[k];
+			from[k] = hit.point[k] + out[k] * 0.01f;
+		}
+	}
+	return first;
+}
+
+static void
+eject (LrgAirGunComponent *self,
+       LrgWorld3D         *world,
+       LrgEntity3D        *entity)
+{
+	g_autoptr(LrgColliderComponent3D)   collider = NULL;
+	g_autoptr(LrgRigidBodyComponent)    body = NULL;
+	g_autoptr(LrgMeshRendererComponent) mesh = NULL;
+	Casing                             *casing;
+	gfloat                              radius = (gfloat) lrg_shot_profile_get (self->profile, "casing-diameter") * 0.5e-3f;
+	gfloat                              half = (gfloat) lrg_shot_profile_get (self->profile, "casing-length") * 0.5e-3f;
+	gfloat                              mass = (gfloat) lrg_shot_profile_get (self->profile, "casing-mass") * 1e-3f;
+	gfloat                              at[3];
+	gfloat                              right[3];
+	gfloat                              up[3];
+	gfloat                              forward[3];
+	gfloat                              v[3];
+	gfloat                              w[3];
+	gfloat                              spin[3];
+	guint                               k;
+
+	if (mass <= 0.0f || self->max_casings == 0)
+		return;
+	while (g_queue_get_length (&self->casings) >= self->max_casings)
+	{
+		Casing *oldest = g_queue_pop_head (&self->casings);
+
+		if (oldest->known)
+			lrg_contact_sounds_set_body (lrg_contact_sounds_get (world), oldest->body, NULL);
+		(void) lrg_world3d_remove_entity (world, oldest->entity);
+		free_casing (oldest);
+	}
+
+	lrg_entity3d_get_world_position (entity, at);
+	lrg_entity3d_get_right (entity, right);
+	lrg_entity3d_get_up (entity, up);
+	lrg_entity3d_get_forward (entity, forward);
+	casing = g_new0 (Casing, 1);
+	casing->entity = lrg_entity3d_new_with_name ("Casing");
+	/* the port is behind the muzzle; to the right, up and a little back */
+	for (k = 0; k < 3; k++)
+	{
+		at[k] += -0.12f * forward[k] + 0.03f * right[k] + 0.02f * up[k];
+		v[k] = right[k] * (2.4f + 0.6f * (gfloat) lrg_dsp_rng_noise (&self->rng)) +
+		       up[k] * (1.8f + 0.5f * (gfloat) lrg_dsp_rng_noise (&self->rng)) -
+		       forward[k] * (0.6f + 0.4f * (gfloat) lrg_dsp_rng_noise (&self->rng));
+		w[k] = 25.0f * (gfloat) lrg_dsp_rng_noise (&self->rng);
+		spin[k] = (gfloat) G_PI * (gfloat) lrg_dsp_rng_noise (&self->rng);
+	}
+	lrg_entity3d_set_position (casing->entity, at);
+	lrg_entity3d_set_rotation_euler (casing->entity, spin);
+
+	collider = lrg_collider_component3d_new (LRG_COLLIDER3D_CYLINDER);
+	lrg_collider_component3d_set_radius (collider, radius);
+	lrg_collider_component3d_set_half_height (collider, half);
+	body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+	lrg_rigid_body_component_set_mass (body, mass);
+	lrg_rigid_body_component_set_friction (body, 0.35f);
+	lrg_rigid_body_component_set_restitution (body, 0.45f);
+	lrg_rigid_body_component_set_damping (body, 0.1f, 2.0f);      /* rolls to a stop */
+	lrg_rigid_body_component_set_ccd (body, TRUE);
+	mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CYLINDER);
+	g_object_set (mesh, "radius", radius, "height", 2.0f * half, "metallic", 0.45f, "roughness", 0.3f, NULL);
+	lrg_mesh_renderer_component_set_color (mesh, 0.83f, 0.62f, 0.25f, 1.0f);
+	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (mesh));
+	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (collider));
+	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (body));
+	lrg_world3d_add_entity (world, casing->entity);
+	lrg_rigid_body_component_set_linear_velocity (body, v);
+	lrg_rigid_body_component_set_angular_velocity (body, w);
+	g_queue_push_tail (&self->casings, casing);
+}
+
+/* tells the contact sounds what casings are, once they have a body */
+static void
+introduce_casings (LrgAirGunComponent *self,
+                   LrgWorld3D         *world)
+{
+	GList *l;
+
+	for (l = self->casings.tail; l != NULL; l = l->prev)
+	{
+		Casing       *casing = l->data;
+		LrgComponent *body;
+		LrgImpact     as;
+
+		if (casing->known)
+			break;
+		body = lrg_entity3d_get_component (casing->entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+		if (body == NULL || lrg_rigid_body_component_get_physics (LRG_RIGID_BODY_COMPONENT (body)) == NULL)
+			continue;
+		casing->body = lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body));
+		casing->known = TRUE;
+		lrg_impact_init (&as, LRG_IMPACT_BODY_CASING, LRG_IMPACT_MATERIAL_BRASS, LRG_IMPACT_MATERIAL_CONCRETE);
+		as.size = lrg_shot_profile_get (self->profile, "casing-diameter") * 1e-3;
+		as.length = lrg_shot_profile_get (self->profile, "casing-length") * 1e-3;
+		as.wall = lrg_shot_profile_get (self->profile, "casing-wall") * 1e-3;
+		lrg_contact_sounds_set_body (lrg_contact_sounds_get (world), casing->body, &as);
+	}
+}
+
+/* The physics lets things sink in by up to its penetration slop, 2 cm at
+ * first: nothing for a crate, more than a casing is thick.  Those that did are
+ * put back on what they lie on. */
+static void
+lift_casings (LrgAirGunComponent *self,
+              LrgWorld3D         *world)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_ensure_physics (world);
+	GList            *l;
+
+	for (l = self->casings.head; l != NULL; l = l->next)
+	{
+		const Casing *casing = l->data;
+		const gfloat  down[3] = { 0.0f, -1.0f, 0.0f };
+		gfloat        low[3];
+		gfloat        high[3];
+		gfloat        at[3];
+		gfloat        turn[4];
+		gfloat        from[3];
+		gboolean      asleep = FALSE;
+		gfloat        in;
+		LrgRayHit     hit;
+
+		if (!casing->known || (casing->rested && lrg_dynamics_world_get_sleeping (physics, casing->body, &asleep, NULL) && asleep) ||
+		    !lrg_dynamics_world_get_body_aabb (physics, casing->body, low, high, NULL) ||
+		    !lrg_dynamics_world_get_position (physics, casing->body, at, NULL) ||
+		    !lrg_dynamics_world_get_orientation (physics, casing->body, turn, NULL))
+			continue;
+		memcpy (from, at, sizeof from);
+		from[1] += 0.05f;
+		if (!lrg_dynamics_world_raycast (physics, from, down, 0.1f, G_MAXUINT32, casing->body, &hit) || hit.normal[1] < 0.7f)
+			continue;
+		((Casing *) l->data)->rested = TRUE;
+		in = hit.point[1] - low[1];
+		if (in > 0.001f)
+		{
+			at[1] += in;
+			(void) lrg_dynamics_world_set_pose (physics, casing->body, at, turn, NULL);
+			/* or it would fall again, and be heard */
+			if (lrg_dynamics_world_get_linear_velocity (physics, casing->body, from, NULL) && from[1] < 0.0f)
+			{
+				from[1] = 0.0f;
+				(void) lrg_dynamics_world_set_linear_velocity (physics, casing->body, from, NULL);
+			}
+		}
+	}
+}
+
+static void
+show_flash (LrgAirGunComponent *self,
+            LrgEntity3D        *entity,
+            gdouble             time)
+{
+	/* light goes with the pressure that comes out: 4500 Pa is a rifle */
+	gfloat strength = (gfloat) CLAMP (lrg_shot_profile_get (self->profile, "blast") / 4500.0, 0.0, 1.5);
+
+	if (!self->flash || strength < 0.1f)
+		return;
+	if (self->flash_entity == NULL)
+	{
+		g_autoptr(LrgLightComponent)        light = lrg_light_component_new_with_kind (LRG_LIGHT3D_POINT);
+		g_autoptr(LrgMeshRendererComponent) fire = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CONE);
+		g_autoptr(LrgMaterial)              glow = lrg_material_new ();
+		gfloat                              at[3] = { 0.0f, 0.0f, -0.1f };
+		gfloat                              turn[3] = { (gfloat) -G_PI / 2.0f, 0.0f, 0.0f };
+
+		self->flash_light = light;
+		self->flash_entity = lrg_entity3d_new_with_name ("Muzzle flash");
+		lrg_light_component_set_color (light, 1.0f, 0.72f, 0.38f);
+		lrg_light_component_set_range (light, 8.0f);
+		lrg_light_component_set_cast_shadows (light, FALSE);
+		g_object_set (fire, "radius", 0.035f, "height", 0.2f, "cast-shadows", FALSE, NULL);
+		/* it shines by itself: no light falls on it */
+		lrg_material_set_shading_model (glow, LRG_SHADING_MODEL_UNLIT);
+		lrg_material_set_base_color (glow, 1.0f, 0.93f, 0.72f, 1.0f);
+		lrg_mesh_renderer_component_set_material (fire, G_OBJECT (glow));
+		lrg_entity3d_add_component (self->flash_entity, LRG_COMPONENT (light));
+		lrg_entity3d_add_component (self->flash_entity, LRG_COMPONENT (fire));
+		lrg_entity3d_set_position (self->flash_entity, at);
+		lrg_entity3d_set_rotation_euler (self->flash_entity, turn);
+		lrg_entity3d_add_child (entity, self->flash_entity);
+	}
+	{
+		gfloat size = 0.8f + 0.4f * (gfloat) lrg_dsp_rng_unit (&self->rng);
+		gfloat scale[3] = { size, size, size };
+
+		lrg_entity3d_set_scale (self->flash_entity, scale);
+	}
+	lrg_light_component_set_intensity (self->flash_light, 6.0f * strength);
+	lrg_entity3d_set_active (self->flash_entity, TRUE);
+	lrg_entity3d_set_visible (self->flash_entity, TRUE);
+	self->flash_until = time + FLASH_TIME;
+}
+
+static void
+shoot (LrgAirGunComponent *self,
+       LrgWorld3D         *world,
+       LrgEntity3D        *entity,
+       gdouble             time)
+{
+	LrgAirSoundBus      *bus = lrg_air_sound_bus_get (world);
+	guint                pellets = (guint) lrg_shot_profile_get (self->profile, "pellets");
+	gdouble              cone = (self->spread + lrg_shot_profile_get (self->profile, "spread")) * G_PI / 180.0;
+	gdouble              range = self->range;
+	gfloat               at[3];
+	gfloat               ahead[3];
+	gfloat               right[3];
+	gfloat               up[3];
+	gfloat               ear[3];
+	gboolean             listens;
+	g_autoptr(GPtrArray) sounds = NULL;
+	guint                shooter = own_body (world, entity);
+	guint                i;
+	guint                k;
+
+	lrg_entity3d_get_world_position (entity, at);
+	lrg_entity3d_get_forward (entity, ahead);
+	lrg_entity3d_get_right (entity, right);
+	lrg_entity3d_get_up (entity, up);
+	for (i = 0; i < pellets; i++)
+	{
+		gfloat  d[3];
+		gdouble r = cone * sqrt (lrg_dsp_rng_unit (&self->rng));
+		gdouble a = 2.0 * G_PI * lrg_dsp_rng_unit (&self->rng);
+		gdouble flown;
+
+		for (k = 0; k < 3; k++)
+			d[k] = ahead[k] + (gfloat) (tan (r) * cos (a)) * right[k] + (gfloat) (tan (r) * sin (a)) * up[k];
+		(void) make_unit (d);
+		/* a load of shot hits as one: three of its sounds are enough */
+		flown = fly (self, world, bus, at, d, time, shooter, i < 3);
+		if (i == 0)
+			range = flown;
+	}
+	listens = lrg_air_sound_bus_get_listener (bus, ear);
+	sounds = lrg_shot_profile_make_sounds (self->profile, at, ahead, range, listens ? ear : NULL, time,
+	                                       self->first_shot + self->count);
+	for (i = 0; i < sounds->len; i++)
+		lrg_air_sound_bus_emit (bus, g_ptr_array_index (sounds, i));
+
+	show_flash (self, entity, time);
+	eject (self, world, entity);
+	/* powder is a third to a half of a rifle's bullet by weight, a twentieth
+	 * of a pistol's; its gas carries what is left of its heat */
+	g_signal_emit (self, signals[SIGNAL_SMOKE], 0, at, ahead,
+	               1e-7 * lrg_shot_profile_get (self->profile, "blast") * lrg_shot_profile_get (self->profile, "positive") * 10.0,
+	               1200.0);
+	g_signal_emit (self, signals[SIGNAL_SHOT], 0, self->count, time);
+	self->count++;
+}
+
+/* ==========================================================================
+ * The component
+ * ========================================================================== */
+
+static void
+lrg_air_gun_component_fixed_update (LrgComponent *component,
+                                    gfloat        step)
+{
+	LrgAirGunComponent *self = LRG_AIR_GUN_COMPONENT (component);
+	LrgEntity3D        *entity = lrg_component_get_entity (component);
+	LrgWorld3D         *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	gdouble             time;
+
+	if (world == NULL)
+		return;
+	load_profile (self);
+	time = lrg_world3d_get_fixed_time (world);
+	introduce_casings (self, world);
+	lift_casings (self, world);
+	if (self->flash_entity != NULL && time >= self->flash_until)
+	{
+		/* a light that is not active any more keeps shining */
+		lrg_light_component_set_intensity (self->flash_light, 0.0f);
+		lrg_entity3d_set_active (self->flash_entity, FALSE);
+		lrg_entity3d_set_visible (self->flash_entity, FALSE);
+	}
+	if (self->trigger && self->next < time)
+		self->next = time;
+	while (self->trigger && self->next < time + step)
+	{
+		if (self->rounds == 0)
+		{
+			self->trigger = FALSE;
+			break;
+		}
+		self->rounds--;
+		shoot (self, world, entity, self->next);
+		self->next += self->interval;
+		if (self->left > 0 && --self->left == 0)
+			self->trigger = FALSE;
+	}
+}
+
+static void
+lrg_air_gun_component_world_entered (LrgComponent *component,
+                                     LrgWorld3D   *world)
+{
+	LrgAirGunComponent *self = LRG_AIR_GUN_COMPONENT (component);
+	LrgEntity3D        *entity = lrg_component_get_entity (component);
+	const gchar        *name = entity != NULL ? lrg_entity3d_get_name (entity) : NULL;
+	guint64             seed;
+	gfloat              at[3] = { 0.0f, 0.0f, 0.0f };
+
+	/* Two guns of a level differ, and the same level is the same each time:
+	 * by name and place. */
+	if (entity != NULL)
+		lrg_entity3d_get_world_position (entity, at);
+	seed = 0x67756e + (name != NULL ? g_str_hash (name) : 0u) + (guint64) (gint64) floor (at[0] * 1000.0f) * 7919u +
+	       (guint64) (gint64) floor (at[1] * 1000.0f) * 104729u + (guint64) (gint64) floor (at[2] * 1000.0f) * 1299709u;
+	self->rng = lrg_dsp_rng_seed (seed);
+	self->first_shot = (guint) (lrg_dsp_rng_next (&self->rng) & 0xffffffu);
+	/* casings are heard, and bullets need something to hit */
+	(void) lrg_contact_sounds_get (world);
+}
+
+static void
+lrg_air_gun_component_world_exited (LrgComponent *component,
+                                    LrgWorld3D   *world)
+{
+	/* casings stay where they are; they are only no longer counted.  The flash
+	 * may be burning. */
+	if (LRG_AIR_GUN_COMPONENT (component)->flash_entity != NULL)
+	{
+		lrg_light_component_set_intensity (LRG_AIR_GUN_COMPONENT (component)->flash_light, 0.0f);
+		lrg_entity3d_set_visible (LRG_AIR_GUN_COMPONENT (component)->flash_entity, FALSE);
+	}
+	g_queue_clear_full (&LRG_AIR_GUN_COMPONENT (component)->casings, (GDestroyNotify) free_casing);
+}
+
+static void
+lrg_air_gun_component_finalize (GObject *object)
+{
+	LrgAirGunComponent *self = LRG_AIR_GUN_COMPONENT (object);
+
+	g_queue_clear_full (&self->casings, (GDestroyNotify) free_casing);
+	g_clear_object (&self->flash_entity);
+	g_clear_object (&self->profile);
+	g_free (self->preset);
+	g_free (self->file);
+	G_OBJECT_CLASS (lrg_air_gun_component_parent_class)->finalize (object);
+}
+
+static void
+lrg_air_gun_component_get_property (GObject    *object,
+                                    guint       prop_id,
+                                    GValue     *value,
+                                    GParamSpec *pspec)
+{
+	LrgAirGunComponent *self = LRG_AIR_GUN_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_PROFILE:     g_value_set_string (value, self->preset); break;
+	case PROP_FILE:        g_value_set_string (value, self->file); break;
+	case PROP_RANGE:       g_value_set_double (value, self->range); break;
+	case PROP_DAMAGE:      g_value_set_double (value, self->damage); break;
+	case PROP_SPREAD:      g_value_set_double (value, self->spread); break;
+	case PROP_MAX_CASINGS: g_value_set_uint (value, self->max_casings); break;
+	case PROP_FLASH:       g_value_set_boolean (value, self->flash); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_air_gun_component_set_property (GObject      *object,
+                                    guint         prop_id,
+                                    const GValue *value,
+                                    GParamSpec   *pspec)
+{
+	LrgAirGunComponent *self = LRG_AIR_GUN_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_PROFILE:
+	{
+		const gchar              *name = g_value_get_string (value);
+		g_autoptr(LrgShotProfile) known = name != NULL ? lrg_shot_profile_new_preset (name) : NULL;
+
+		if (known == NULL)
+		{
+			g_warning ("LrgAirGunComponent: no preset is called \"%s\"", name != NULL ? name : "");
+			break;
+		}
+		g_free (self->preset);
+		self->preset = g_strdup (name);
+		self->stale = TRUE;
+		break;
+	}
+	case PROP_FILE:
+		/* read when it is needed: a level makes the name absolute first */
+		g_free (self->file);
+		self->file = g_value_dup_string (value);
+		self->stale = TRUE;
+		break;
+	case PROP_RANGE:       self->range = g_value_get_double (value); break;
+	case PROP_DAMAGE:      self->damage = g_value_get_double (value); break;
+	case PROP_SPREAD:      self->spread = g_value_get_double (value); break;
+	case PROP_MAX_CASINGS: self->max_casings = g_value_get_uint (value); break;
+	case PROP_FLASH:       self->flash = g_value_get_boolean (value); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
+{
+	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
+	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
+
+	object_class->finalize = lrg_air_gun_component_finalize;
+	object_class->get_property = lrg_air_gun_component_get_property;
+	object_class->set_property = lrg_air_gun_component_set_property;
+	component_class->fixed_update = lrg_air_gun_component_fixed_update;
+	component_class->world_entered = lrg_air_gun_component_world_entered;
+	component_class->world_exited = lrg_air_gun_component_world_exited;
+
+	/**
+	 * LrgAirGunComponent:profile:
+	 *
+	 * A preset of #LrgShotProfile (lrg_shot_profile_list_presets()).
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_PROFILE] = g_param_spec_string ("profile", NULL, "Preset of the weapon", "pistol-9mm",
+	                                                G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirGunComponent:file:
+	 *
+	 * A data file with a `shot-profile`, instead of a preset.  In a level it
+	 * is found like every other file: beside the level or as an asset.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_FILE] = g_param_spec_string ("file", NULL, "Data file of the weapon", NULL,
+	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirGunComponent:range:
+	 *
+	 * How far bullets fly, in m.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_RANGE] = g_param_spec_double ("range", NULL, "How far bullets fly", 1.0, 1e5, 500.0,
+	                                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirGunComponent:damage:
+	 *
+	 * Joules of damage to destructibles for each joule of the bullet; 0 for
+	 * none.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_DAMAGE] = g_param_spec_double ("damage", NULL, "Damage for the energy of a bullet", 0.0, 1e6, 1.0,
+	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirGunComponent:spread:
+	 *
+	 * Half angle bullets stray in, in degrees, on top of the weapon's own.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_SPREAD] = g_param_spec_double ("spread", NULL, "How far bullets stray", 0.0, 45.0, 0.0,
+	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirGunComponent:max-casings:
+	 *
+	 * Casings that lie about at most; the oldest go first.  0 for none.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_MAX_CASINGS] = g_param_spec_uint ("max-casings", NULL, "Most casings that lie about", 0, 4096, 60,
+	                                                  G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirGunComponent:flash:
+	 *
+	 * Whether the muzzle flashes.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_FLASH] = g_param_spec_boolean ("flash", NULL, "Whether the muzzle flashes", TRUE,
+	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+
+	/**
+	 * LrgAirGunComponent::shot:
+	 * @gun: the gun
+	 * @number: which shot, from 0
+	 * @time: when, on the level's fixed clock
+	 *
+	 * It fired: recoil, animation, score.
+	 *
+	 * Since: 0.34
+	 */
+	signals[SIGNAL_SHOT] = g_signal_new ("shot", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+	                                     G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_DOUBLE);
+
+	/**
+	 * LrgAirGunComponent::hit:
+	 * @gun: the gun
+	 * @blow: the bullet and what it hit
+	 * @point: (type gpointer): three floats: where
+	 * @normal: (type gpointer): three floats: of the surface
+	 * @body: the body it hit
+	 * @time: when, on the level's fixed clock
+	 *
+	 * A bullet hit something: decals, dust, blood.
+	 *
+	 * Since: 0.34
+	 */
+	signals[SIGNAL_HIT] = g_signal_new ("hit", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+	                                    G_TYPE_NONE, 5, LRG_TYPE_IMPACT | G_SIGNAL_TYPE_STATIC_SCOPE, G_TYPE_POINTER,
+	                                    G_TYPE_POINTER, G_TYPE_UINT, G_TYPE_DOUBLE);
+
+	/**
+	 * LrgAirGunComponent::smoke:
+	 * @gun: the gun
+	 * @point: (type gpointer): three floats: the muzzle
+	 * @direction: (type gpointer): three floats: the line of fire
+	 * @mass: of the gas, in kg (an estimate from the blast)
+	 * @temperature: of the gas, in K
+	 *
+	 * Hot gas leaves the muzzle: for whatever makes smoke.
+	 *
+	 * Since: 0.34
+	 */
+	signals[SIGNAL_SMOKE] = g_signal_new ("smoke", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+	                                      G_TYPE_NONE, 4, G_TYPE_POINTER, G_TYPE_POINTER, G_TYPE_DOUBLE, G_TYPE_DOUBLE);
+}
+
+static void
+lrg_air_gun_component_init (LrgAirGunComponent *self)
+{
+	self->preset = g_strdup ("pistol-9mm");
+	self->profile = lrg_shot_profile_new ();
+	self->rounds = (guint) lrg_shot_profile_get (self->profile, "magazine");
+	self->range = 500.0;
+	self->damage = 1.0;
+	self->max_casings = 60;
+	self->flash = TRUE;
+	self->rng = lrg_dsp_rng_seed (0x67756e);
+	g_queue_init (&self->casings);
+}
+
+LrgAirGunComponent *
+lrg_air_gun_component_new (const gchar *profile)
+{
+	return g_object_new (LRG_TYPE_AIR_GUN_COMPONENT, "profile", profile != NULL ? profile : "pistol-9mm", NULL);
+}
+
+LrgShotProfile *
+lrg_air_gun_component_get_shot_profile (LrgAirGunComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_GUN_COMPONENT (self), NULL);
+	load_profile (self);
+	return self->profile;
+}
+
+void
+lrg_air_gun_component_set_shot_profile (LrgAirGunComponent *self,
+                                        LrgShotProfile     *profile)
+{
+	g_return_if_fail (LRG_IS_AIR_GUN_COMPONENT (self) && LRG_IS_SHOT_PROFILE (profile));
+	g_set_object (&self->profile, profile);
+	self->stale = FALSE;
+	lrg_air_gun_component_reload (self);
+}
+
+gboolean
+lrg_air_gun_component_fire (LrgAirGunComponent *self,
+                            guint               shots,
+                            gdouble             interval)
+{
+	gdouble fastest;
+
+	g_return_val_if_fail (LRG_IS_AIR_GUN_COMPONENT (self), FALSE);
+
+	load_profile (self);
+	if (self->rounds == 0)
+		return FALSE;
+	fastest = 60.0 / lrg_shot_profile_get (self->profile, "rate");
+	self->interval = MAX (interval, fastest);
+	self->left = shots;
+	/* self->next stays: nobody pulls a trigger faster than the action works */
+	self->trigger = TRUE;
+	return TRUE;
+}
+
+void
+lrg_air_gun_component_release (LrgAirGunComponent *self)
+{
+	g_return_if_fail (LRG_IS_AIR_GUN_COMPONENT (self));
+	self->trigger = FALSE;
+}
+
+void
+lrg_air_gun_component_reload (LrgAirGunComponent *self)
+{
+	g_return_if_fail (LRG_IS_AIR_GUN_COMPONENT (self));
+	load_profile (self);
+	self->rounds = (guint) lrg_shot_profile_get (self->profile, "magazine");
+}
+
+guint
+lrg_air_gun_component_get_rounds (LrgAirGunComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_GUN_COMPONENT (self), 0);
+	load_profile (self);
+	return self->rounds;
+}
