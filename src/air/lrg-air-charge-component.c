@@ -300,6 +300,11 @@ explode (LrgAirChargeComponent *self,
 		lrg_blast_field_ignore_body (self->field, lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)));
 	lrg_blast_field_add_charge (self->field, at, tnt, self->on_ground ? LRG_BLAST_BURST_GROUND : LRG_BLAST_BURST_AIR, self->when);
 
+	/* only TNT is as strong as TNT */
+	if (g_strcmp0 (self->explosive, "tnt") != 0 && self->explosive != NULL && *self->explosive != '\0'
+	    && lrg_blast_get_equivalence (self->explosive) == 1.0)
+		g_warning ("LrgAirChargeComponent: no explosive is called \"%s\", it counts as TNT", self->explosive);
+
 	/* nobody has said where to listen: as from ten metres */
 	if (!lrg_air_sound_bus_get_listener (bus, ear))
 	{

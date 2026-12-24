@@ -477,8 +477,14 @@ load_responses (LrgAirSoundComponent *self)
 	g_autoptr(LrgAirResponses) responses = NULL;
 	g_autoptr(GError)          error = NULL;
 
-	if (self->responses == NULL || !g_file_test (self->responses, G_FILE_TEST_IS_REGULAR))
+	if (self->responses == NULL)
 		return;
+	if (!g_file_test (self->responses, G_FILE_TEST_IS_REGULAR))
+	{
+		/* it may be named before it is baked */
+		g_message ("LrgAirSoundComponent: there is no %s yet: what the rooms do to sound is worked out while the level runs", self->responses);
+		return;
+	}
 	responses = lrg_air_responses_load (self->responses, &error);
 	if (responses == NULL)
 		g_warning ("LrgAirSoundComponent: %s", error->message);

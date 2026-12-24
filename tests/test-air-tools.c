@@ -318,7 +318,10 @@ test_first_level (void)
 			g_object_set (lrg_entity3d_get_component (floor, LRG_TYPE_AIR_SURFACE_COMPONENT), "material", "carpet", NULL);
 			g_object_set (lrg_entity3d_get_component (wall, LRG_TYPE_AIR_SURFACE_COMPONENT), "material", soft == 1 ? "curtain" : "unobtainium", NULL);
 		}
+		if (soft == 2)
+			g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*Wall N*unobtainium*no material*");
 		report = lrg_air_report_new (world, NULL);
+		g_test_assert_expected_messages ();
 		for (i = 0; i < lrg_air_report_get_n_findings (report); i++)
 		{
 			bare += lrg_air_report_get_finding (report, i)->kind == LRG_AIR_FINDING_BARE;

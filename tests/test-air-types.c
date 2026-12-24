@@ -394,6 +394,31 @@ test_nonsense (gconstpointer data)
 	g_test_message ("%u numbers", tried);
 }
 
+/* A word in a level that stands for nothing is told, with what counts instead. */
+static void
+test_unknown_words (void)
+{
+	g_autoptr(LrgWorld3D)            world = make_house ();
+	g_autoptr(LrgEntity3D)           entity = lrg_entity3d_new_with_name ("Bomb");
+	g_autoptr(LrgAirChargeComponent) charge = lrg_air_charge_component_new (0.01, "firecracker");
+	g_autoptr(LrgComponent)          spray = g_object_new (type_of ("liquid-particles3d"), "liquid", "lemonade", "size-x", 0.4f, "size-y", 0.4f,
+	                                                       "size-z", 0.4f, NULL);
+	const gfloat                     at[3] = { 2.0f, 1.0f, 2.0f };
+
+	lrg_entity3d_set_position (entity, at);
+	lrg_world3d_add_entity (world, entity);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (charge));
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*firecracker*TNT*");
+	g_assert_true (lrg_air_charge_component_detonate (charge, 0.0));
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_test_assert_expected_messages ();
+	lrg_entity3d_add_component (lrg_world3d_find_by_name (world, "Part"), spray);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*lemonade*water*");
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_test_assert_expected_messages ();
+}
+
 int
 main (int    argc,
       char **argv)
@@ -407,6 +432,7 @@ main (int    argc,
 	g_test_add_func ("/air-types/values-with-text", test_values_with_text);
 	g_test_add_func ("/air-types/words", test_words);
 	g_test_add_func ("/air-types/properties", test_properties);
+	g_test_add_func ("/air-types/unknown-words", test_unknown_words);
 	for (i = 0; i < G_N_ELEMENTS (parts); i++)
 	{
 		g_autofree gchar *path = g_strdup_printf ("/air-types/nonsense/%s", parts[i]);

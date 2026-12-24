@@ -874,6 +874,8 @@ ensure_particles (LrgLiquidParticlesComponent *self,
 	if (self->particles != NULL || self->failed || !(self->size[0] > 0.0f && self->size[1] > 0.0f && self->size[2] > 0.0f))
 		return;
 	liquid = lrg_liquid_new_preset (self->liquid);
+	if (liquid == NULL)
+		g_warning ("LrgLiquidParticlesComponent: there is no liquid '%s', it is water", self->liquid);
 	lrg_entity3d_get_world_position (entity, p);
 	for (k = 0; k < 3; k++)
 	{
