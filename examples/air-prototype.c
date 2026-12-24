@@ -1126,6 +1126,7 @@ bench_frames (const gchar *level_path,
               const gchar *data)
 {
 	static const gdouble          rates[] = { 0.0, 0.125, 0.25, 0.5, 1.0 };
+	static const gchar *const     names[] = { "town at 50 cm", "flat at 25 cm", "flat at 50 cm" };
 	g_autoptr(GrlWindow)          window = grl_window_new (640, 360, "air-prototype");
 	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
 	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
@@ -1174,8 +1175,8 @@ bench_frames (const gchar *level_path,
 		(void) time_frames (renderer, world, target, compute, NULL, 0.0, 1, &field);
 	}
 	g_print ("%s, photoreal, 1280 x 720 at full scale, on %s\n", level_path, lrg_gpu_compute_get_renderer (compute));
-	for (what = 0; what < 2; what++)
-		for (round = what; round < G_N_ELEMENTS (rates); round++)
+	for (what = 0; what < G_N_ELEMENTS (names); what++)
+		for (round = MIN (what, 1u); round < G_N_ELEMENTS (rates); round++)
 		{
 			const gfloat          middle[3] = { 32.0f, 2.5f, 32.0f };
 			const gfloat         *from = what == 0 ? middle : places[0].shots[0].at;
@@ -1189,7 +1190,7 @@ bench_frames (const gchar *level_path,
 				guint              n;
 				guint              delay;
 
-				wave = lrg_air_wave_new (what == 0 ? town : flat, what == 0 ? 2 : 1, NULL, NULL, 343.2f, LRG_AIR_BACKEND_GPU,
+				wave = lrg_air_wave_new (what == 0 ? town : flat, what == 1 ? 1 : 2, NULL, NULL, 343.2f, LRG_AIR_BACKEND_GPU,
 				                         compute, &error);
 				if (wave == NULL)
 				{
@@ -1209,7 +1210,7 @@ bench_frames (const gchar *level_path,
 				g_print ("  no field: %.2f ms a frame\n", ms);
 			else
 				g_print ("  %s, %.3f x real time: %.2f ms a frame, of which the field %.2f ms\n",
-				         what == 0 ? "town at 50 cm" : "flat at 25 cm", rates[round], ms, field);
+				         names[what], rates[round], ms, field);
 		}
 	return 0;
 }

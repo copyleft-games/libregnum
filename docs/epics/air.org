@@ -42,9 +42,9 @@ Air and liquids that behave: a shot in a small tiled room booms, runs down the c
 | 2 to 8 | Not begun |
 
 ** Go or no-go
-The physics holds: modes, speed, decay with distance, walls, reciprocity and energy agree with known results ([[file:../modules/air/wave.org::#air-wave-checks][the table]]). A town of 64 x 32 x 64 m at 0.5 m takes 0.87 s of an Intel Arc B390 for a second of sound, a flat 0.07 s; about 2 ms a frame are free beside photoreal frames. So phase 3 is worth building if it
+The physics holds: modes, speed, decay with distance and in time, walls, reciprocity and energy agree with known results ([[file:../modules/air/wave.org::#air-wave-checks][the table]]). A town of 64 x 32 x 64 m at 0.5 m takes 1.0 s of an Intel Arc B390 for a second of sound, a flat 0.07 s. Beside photoreal frames of 15 ms the flat runs in real time without making them longer; the town adds 2 ms at a quarter of real time. So phase 3 is worth building if it
 
-- works around the listener at 0.5 m, not on the whole level,
+- works around the listener at 0.5 m, not on the whole level, with the edges some metres off (they send back a tenth),
 - keeps responses for places and works them out ahead, by reciprocity from the listener,
 - leaves the first arrival to the paths of phase 2.
 
