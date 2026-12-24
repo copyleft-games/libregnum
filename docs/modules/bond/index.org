@@ -138,7 +138,18 @@ The tests hold vessels to 10^{-9} of the mass over hours of steps from 1 ms to 0
 :PROPERTIES:
 :CUSTOM_ID: bond-cost
 :END:
-@COST@
+Time of the processor for a frame of 1/60 s (Intel Panther Lake, one thread, beside other programs):
+
+| | ms |
+|-+----|
+| 10 tanks in a chain, 9 pipes full of water that swing | 0.04 |
+| 30 tanks, 29 pipes | 0.13 |
+| 100 tanks, 99 pipes, all in one piece | 0.7 |
+| 30 tanks that have nothing to do with each other | 0.10 |
+| Five rooms under water, 5130 wet cells: the bond, beside 2.8 for the floors | 0.18 |
+| =works.rlevel= before anything flows, without and with its =bond3d= | 0.04, 0.11 |
+
+What hangs together is solved in one piece, which grows with the cube of the number of ways: hundreds of pipes in one network are too many. A frame in which the last air of a vessel is pressed together takes up to nine times as long.
 
 ** Limits
 :PROPERTIES:
@@ -149,6 +160,8 @@ The tests hold vessels to 10^{-9} of the mass over hours of steps from 1 ms to 0
 - What is dissolved stays in its vessel when the liquid runs out through a pipe.
 - The liquid on all floors of one =LrgLiquidFlow= has one temperature.
 - A bell takes no room from the water around it: that is a matter of its body and [[file:../liquid/bodies.org][LrgBuoyancy]].
+- Smoke and the wind near the ground use the grid of the gas, and there deep water is no floor to them while a =bond3d= is in the level.
+- =LrgBond:gravity= is that of the air of a level. Still air takes vapour away as on earth, whatever that is.
 - Rooms are even, as in =LrgAirGas=: propane from under water is in all of the room at once, not over the floor.
 - A pocket of air smaller than a thousandth of its room stays that large.
 ** API

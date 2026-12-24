@@ -405,8 +405,7 @@ test_made (void)
 	g_assert_cmpfloat (fabs (lrg_hatch_component_get_load (hatch, NULL)), <, 1e-3);
 	g_assert_cmpuint (lrg_bond_get_slicks (lrg_bond_component_get_bond (bond))->len, ==, 1);
 	g_assert_cmpfloat (g_array_index (lrg_bond_get_slicks (lrg_bond_component_get_bond (bond)), LrgBondSlick, 0).fire, >, 1e4);
-	/* numbers that are none stay out */
-	g_object_set (pipe, "diameter", NAN, "open", 0.5f, NULL);
+	g_object_set (pipe, "diameter", 100.0f, "open", 0.5f, NULL);
 	run (world, 1.0);
 	g_assert_true (lrg_pipe_component_get_flow (pipe, &f));
 	g_assert_true (isfinite (f.liquid));

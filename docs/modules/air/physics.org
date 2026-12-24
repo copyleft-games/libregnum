@@ -396,4 +396,67 @@ runs the tests that have some.  Do not edit between the two marks.
 | 100 ml of honey after 3 s, radius | Huppert 1982 | 69.83 | 73.4 | +3.6 | 8.4 | mm |
 | Drop of 13.4 mm without weight swings in | Rayleigh | 0.4019 | 0.3959 | -0.006 | 0.04 | s |
 
+** Bond
+:PROPERTIES:
+:CUSTOM_ID: checks-bond
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Vapour pressure of water, 0.01 °C | steam tables (IAPWS) | 611.7 | 603.4 | -8.3 | 9.2 | Pa |
+| Vapour pressure of water, 25 °C | steam tables (IAPWS) | 3170 | 3175 | +4.9 | 48 | Pa |
+| Vapour pressure of water, 60 °C | steam tables (IAPWS) | 1.995e+04 | 2.001e+04 | +65 | 3e+02 | Pa |
+| Vapour pressure of water, 100 °C | steam tables (IAPWS) | 1.014e+05 | 1.014e+05 | +1 | 1.5e+03 | Pa |
+| Vapour pressure of water, 150 °C | steam tables (IAPWS) | 4.762e+05 | 4.758e+05 | -3.8e+02 | 7.1e+03 | Pa |
+| Water boils at 70 kPa, 3000 m up | steam tables | 89.93 | 89.91 | -0.017 | 0.3 | °C |
+| Water boils at 2 bar | steam tables | 120.2 | 120.2 | +0.036 | 0.3 | °C |
+| Ethanol boils at | CRC handbook | 78.3 | 78.3 | +0.0029 | 0.3 | °C |
+| Vapour pressure of petrol (Reid 10 psi), 60 °F | EPA AP-42, table 7.1-2 | 3.585e+04 | 3.576e+04 | -95 | 1e+03 | Pa |
+| Latent heat of water, 25 °C | steam tables | 2442 | 2429 | -12 | 25 | kJ/kg |
+| Oxygen in water under air, 20 °C | standard tables | 9.09 | 9.11 | +0.02 | 0.3 | g/m³ |
+| Carbon dioxide in water under a bar of it, 25 °C | CRC handbook | 1.45 | 1.452 | +0.0023 | 0.05 | kg/m³ |
+| A pool of 28 °C dries in still air of 50 % | Shah 2012 | 112.9 | 108.9 | -4 | 17 | g/(m² h) |
+| The same in a wind of 2.2 m/s | Smith, Löf and Jones 1994 | 605.9 | 485.3 | -1.2e+02 | 1.5e+02 | g/(m² h) |
+| Tank with 2 m of water, hole of 5 cm | Torricelli, 0.61 | 7.503 | 7.495 | -0.0074 | 0.03 | l/s |
+| Its level after 3 minutes | sqrt h falls evenly | 0.8775 | 0.8783 | +0.00084 | 0.01 | m |
+| Tank with 3 bar over the air outside, hole of 2 cm | Bernoulli, 0.61 | 4.764 | 4.764 | -0.00022 | 0.03 | l/s |
+| Pressure in it after 20 s | p V^1.4 | 3.187e+05 | 3.197e+05 | +1e+03 | 9.6e+03 | Pa |
+| Water in a bell of 2.5 m, its mouth 10 m down | Boyle | 1.166 | 1.175 | +0.0087 | 0.02 | m |
+| Pressure of its air | p0 + rho g h | 1.877e+05 | 1.877e+05 | -15 | 1e+02 | Pa |
+| Force that lifts it | Archimedes | 3.894e+04 | 3.894e+04 | +0 | 30 | N |
+| Two tanks joined by 10 m of pipe swing | 2 pi sqrt (S L / (2 g A)) | 14.19 | 14.23 | +0.043 | 0.3 | s |
+| 100 m of steel pipe, 10 cm wide, 12 m of head | Darcy, Weisbach, Colebrook | 3.494 | 3.503 | +0.0095 | 0.07 | m/s |
+| Glycerol through 2 m of pipe, 2 cm wide, 1 m of head | Hagen and Poiseuille | 17.2 | 17.18 | -0.02 | 0.34 | ml/s |
+| Siphon over 8 m, 2 m of head | Darcy and Weisbach | 1.919 | 1.927 | +0.0084 | 0.058 | m/s |
+| Siphon over 10.6 m | Torricelli's 10.3 m | 0 | 0 | +0 | 1e-06 | m/s |
+| What a siphon leaves over | the height of its end | 0.1 | 0.1 | -2.7e-06 | 0.002 | m |
+| Water in a pipe up to 900 hPa | p / (rho g) | 1.157 | 1.151 | -0.0054 | 0.05 | m |
+| Water in a pipe up to a vacuum | p / (rho g) | 10.35 | 10.35 | -0.0005 | 0.05 | m |
+| A bottle of 10 cm with a neck of 3 cm, upside down, is empty after | Clanet and Searby 2004 | 27.65 | 26.78 | -0.87 | 4.1 | s |
+| A pump of 1.2 bar lifts water by | p / (rho g) | 12.25 | 12.28 | +0.021 | 0.03 | m |
+| Air of 5 bar through 100 m of hose, 2.5 cm wide | isothermal flow, Colebrook | 83.03 | 83.14 | +0.11 | 1.7 | g/s |
+| A door of 1 x 2 m with 2 m of water before it | rho g w h² / 2 | 1.958e+04 | 1.956e+04 | -24 | 60 | N |
+| where that acts, over its foot | h / 3 | 0.6667 | 0.667 | +0.00033 | 0.01 | m |
+| 2 l of water on 2 kW after 5 minutes | Q / (m c), less what dries | 91.7 | 91.21 | -0.5 | 4 | °C |
+| It boils at | steam tables | 99.97 | 100.2 | +0.26 | 0.3 | °C |
+| and gives off in 5 minutes | Q / L | 265.8 | 266 | +0.12 | 8 | g |
+| Steam in a closed pot after a quarter of an hour on 1 kW | Antoine, at its temperature | 2.01e+05 | 2.01e+05 | +0 | 4e+03 | Pa |
+| Vapour in a closed box over water | Antoine | 2326 | 2305 | -21 | 47 | Pa |
+| Vapour in a closed box over alcohol | Antoine | 3480 | 3469 | -11 | 70 | Pa |
+| Bubbles of 1 cm come up from 20 m in | Clift, Grace and Weber, Boyle | 75.04 | 75.17 | +0.13 | 1.5 | s |
+| Sound in water that is half air | Wood 1930 | 23.83 | 23.83 | -0.0007 | 0.5 | m/s |
+| Sound in water with 1 % of air | Wood 1930 | 119.8 | 119.4 | -0.38 | 1.5 | m/s |
+| Fire of petrol in a pan of 1 m | Babrauskas 1983 | 1.657 | 1.657 | +0 | 0.02 | MW |
+| What it takes a minute | Babrauskas 1983 | 2.274 | 2.274 | +0 | 0.03 | kg |
+| Carbon dioxide in the air that puts out petrol | cup burner, NFPA 2001 | 21.5 | 22 | +0.5 | 2 | % |
+| Nitrogen that does | cup burner, NFPA 2001 | 32 | 31.5 | -0.5 | 2 | % |
+| A slick of 100 l of crude oil after 10 minutes, its radius | Fay 1971 | 7.492 | 7.49 | -0.0015 | 0.37 | m |
+| Pressure in a closed tank that a pump of 10 bar fills | pump and weight | 1.107e+06 | 1.106e+06 | -5.9e+02 | 2e+04 | Pa |
+| Water in a closed cabin of 2.5 m, open below, 6 m down | ideal gas and hydrostatics | 0.753 | 0.7503 | -0.0027 | 0.06 | m |
+| Pressure of its air | p0 + rho g h | 1527 | 1527 | -0.59 | 8 | hPa |
+| Levels in two halls with other pressures, joined under water | p / (rho g) | 0.4499 | 0.4514 | +0.0015 | 0.02 | m |
+| Air that a flood of 0.2 m³/s pushes out of a cellar | volume for volume | 0.2398 | 0.2389 | -0.00089 | 0.01 | kg/s |
+| A shut door with a metre of water behind it | rho g w h² / 2, and the air | 4893 | 4887 | -5.6 | 1.9e+02 | N |
+| A bell of 800 kg afloat on its air: lift | Archimedes | 7848 | 7653 | -1.9e+02 | 2.4e+02 | N |
+
 # END physics

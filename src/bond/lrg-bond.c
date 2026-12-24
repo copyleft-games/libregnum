@@ -3024,10 +3024,55 @@ lrg_bond_finalize (GObject *object)
 	G_OBJECT_CLASS (lrg_bond_parent_class)->finalize (object);
 }
 
+enum
+{
+	PROP_0,
+	PROP_GRAVITY
+};
+
+static void
+lrg_bond_get_property (GObject    *object,
+                       guint       prop_id,
+                       GValue     *value,
+                       GParamSpec *pspec)
+{
+	if (prop_id == PROP_GRAVITY)
+		g_value_set_double (value, LRG_BOND (object)->gravity);
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+lrg_bond_set_property (GObject      *object,
+                       guint         prop_id,
+                       const GValue *value,
+                       GParamSpec   *pspec)
+{
+	if (prop_id == PROP_GRAVITY)
+		LRG_BOND (object)->gravity = g_value_get_double (value);
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
 static void
 lrg_bond_class_init (LrgBondClass *klass)
 {
-	G_OBJECT_CLASS (klass)->finalize = lrg_bond_finalize;
+	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+	object_class->finalize = lrg_bond_finalize;
+	object_class->get_property = lrg_bond_get_property;
+	object_class->set_property = lrg_bond_set_property;
+
+	/**
+	 * LrgBond:gravity:
+	 *
+	 * m/s2, down.  0 in space: no column of water weighs anything.
+	 *
+	 * Since: 0.36
+	 */
+	g_object_class_install_property (object_class, PROP_GRAVITY,
+	                                 g_param_spec_double ("gravity", NULL, "m/s2", 0.0, 1000.0, 9.81,
+	                                                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
 static void

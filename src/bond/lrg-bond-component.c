@@ -1333,6 +1333,14 @@ join_level (LrgBondComponent *self,
 	guint                i;
 
 	lrg_bond_set_air (self->bond, flow != NULL ? lrg_air_flow_get_gas (flow) : NULL);
+	if (flow != NULL)
+	{
+		gdouble gravity;
+
+		/* as heavy as its air */
+		g_object_get (lrg_air_flow_get_gas (flow), "gravity", &gravity, NULL);
+		g_object_set (self->bond, "gravity", gravity, NULL);
+	}
 	/* one box of flowing liquid: the first that is there */
 	for (i = 0; i < liquids->len && floors == NULL; i++)
 	{

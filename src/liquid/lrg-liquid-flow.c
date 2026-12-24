@@ -2600,7 +2600,8 @@ _lrg_liquid_flow_set_pockets (LrgLiquidFlow      *self,
 	guint    i;
 
 	for (i = 0; i < n && same; i++)
-		same = fabs (g_array_index (self->pockets, LiquidPocket, i).excess - pockets[i].excess) < 1.0;
+		/* half a millimetre of water */
+		same = fabs (g_array_index (self->pockets, LiquidPocket, i).excess - pockets[i].excess) < 5.0;
 	/* a pressure that changed moves liquid that was still */
 	if (!same)
 		disturb (self);

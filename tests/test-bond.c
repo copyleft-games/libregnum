@@ -235,6 +235,34 @@ test_torricelli (void)
 	physics_check ("bond", "Its level after 3 minutes", "sqrt h falls evenly", "m", root * root, level (bond, tank), 0.01);
 }
 
+/* On the moon a column of water weighs a sixth; in a ship without weight only pressure
+ * moves anything. */
+static void
+test_gravity (void)
+{
+	static const gdouble pulls[3] = { 9.81, 1.62, 0.0 };
+	guint                i;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgBond) bond = g_object_new (LRG_TYPE_BOND, "gravity", pulls[i], NULL);
+		const guint        tank = add_tank (bond, 0.0f, 1.0f, 1.0, 2.5, 2.0);
+		LrgBondFlow        flow;
+		LrgBondVessel      v;
+		guint              hole;
+
+		open_top (bond, tank, 0.0f, 1.0f, 0.9);
+		hole = join (bond, tank, 0.0f, 0, 0.0f, 1.0f, 0.05f, 0.0f, FALSE);
+		run (bond, 0.1, 1.0 / 60.0);
+		g_assert_true (lrg_bond_get_flow (bond, hole, &flow));
+		g_assert_true (lrg_bond_get_vessel (bond, tank, &v));
+		g_assert_cmpfloat_with_epsilon (flow.liquid, 0.61 * 0.0019635 * sqrt (2.0 * pulls[i] * 2.0), 3e-5);
+		run (bond, 60.0, 0.1);
+		g_assert_true (lrg_bond_get_vessel (bond, tank, &v));
+		g_assert_true (isfinite (v.air.pressure));
+	}
+}
+
 static void
 test_pressed_tank (void)
 {
@@ -1258,6 +1286,7 @@ main (int    argc,
 	g_test_add_func ("/bond/vapour", test_vapour);
 	g_test_add_func ("/bond/drying", test_drying);
 	g_test_add_func ("/bond/torricelli", test_torricelli);
+	g_test_add_func ("/bond/gravity", test_gravity);
 	g_test_add_func ("/bond/pressed-tank", test_pressed_tank);
 	g_test_add_func ("/bond/bell", test_bell);
 	g_test_add_func ("/bond/swing", test_swing);
