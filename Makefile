@@ -1135,6 +1135,7 @@ SOURCES := \
 	src/graphics/lrg-static-batch.c \
 	src/graphics/lrg-terrain-detail.c \
 	src/graphics/lrg-water-surface.c \
+	src/graphics/lrg-water-sea.c \
 	src/graphics/lrg-grass-field.c \
 	src/graphics/lrg-tree-mesh.c \
 	src/graphics/lrg-horizon-ring.c \

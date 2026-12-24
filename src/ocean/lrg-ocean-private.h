@@ -33,6 +33,9 @@ G_GNUC_INTERNAL gfloat         _lrg_ocean_get_surface  (LrgOcean *self,
                                                         gfloat    z,
                                                         gfloat   *out_depth);
 
+/* Drops on the lens, 0 to 1. */
+G_GNUC_INTERNAL void           _lrg_ocean_set_lens     (LrgOcean *self,
+                                                        gfloat    lens);
 G_GNUC_INTERNAL gchar *        _lrg_ocean_to_text      (LrgOcean *self);
 G_GNUC_INTERNAL gboolean       _lrg_ocean_from_text    (LrgOcean    *self,
                                                         const gchar *text);

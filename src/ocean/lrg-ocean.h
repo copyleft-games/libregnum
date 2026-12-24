@@ -19,6 +19,7 @@
 #include "../lrg-version.h"
 #include "../liquid/lrg-liquid.h"
 #include "../liquid/lrg-liquid-field.h"
+#include "../graphics/lrg-water-surface.h"
 #include "lrg-sea.h"
 #include "lrg-sea-patch.h"
 #include "lrg-surf.h"
@@ -333,5 +334,70 @@ void lrg_ocean_add_foam (LrgOcean *self,
                          gfloat    z,
                          gfloat    radius,
                          gfloat    amount);
+
+/**
+ * lrg_ocean_set_murk:
+ * @self: an #LrgOcean
+ * @algae: chlorophyll, mg/m3: 0.05 in the clear blue of the tropics, 1 off a
+ *   coast, 10 and more in a green bay
+ * @sediment: g/m3 of sand and mud: 0 far out, 1 at a coast, 50 in a river's mouth
+ *
+ * What is in the water and makes it dim: it takes light and throws it about.
+ * 0.1 and 0 by default.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_ocean_set_murk (LrgOcean *self,
+                         gfloat    algae,
+                         gfloat    sediment);
+
+/**
+ * lrg_ocean_get_optics:
+ * @self: an #LrgOcean
+ * @out_absorb: (out caller-allocates) (array fixed-size=3) (optional): what is
+ *   taken of red, green and blue light (650, 550 and 450 nm), 1/m
+ * @out_scatter: (out caller-allocates) (array fixed-size=3) (optional): what is
+ *   thrown about, 1/m
+ * @out_fade: (out caller-allocates) (array fixed-size=3) (optional): how daylight
+ *   fades with depth, 1/m
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_ocean_get_optics (LrgOcean *self,
+                           gfloat   *out_absorb,
+                           gfloat   *out_scatter,
+                           gfloat   *out_fade);
+
+/**
+ * lrg_ocean_get_sight:
+ * @self: an #LrgOcean
+ *
+ * Returns: metres one can see sideways under water: where a black thing has 2 % of
+ *   its contrast left (Zaneveld and Pegau 2003)
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_ocean_get_sight (LrgOcean *self);
+
+/**
+ * lrg_ocean_update_surface:
+ * @self: an #LrgOcean
+ * @surface: what is drawn
+ * @eye: (array fixed-size=3): the camera
+ * @quality: 0 to 1: how fine the net of the surface is
+ *
+ * Gives @surface the water as it is now, out to the horizon and in the same
+ * waves that bodies ride on.  Then draw it like any other.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_ocean_update_surface (LrgOcean        *self,
+                               LrgWaterSurface *surface,
+                               const gfloat    *eye,
+                               gfloat           quality);
 
 G_END_DECLS

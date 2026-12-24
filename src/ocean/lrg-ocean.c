@@ -18,6 +18,7 @@
 #include "lrg-sea-patch-private.h"
 #include "lrg-surf-private.h"
 #include "../liquid/lrg-liquid-private.h"
+#include "../graphics/lrg-water-sea-private.h"
 
 #define TAU       (2.0 * G_PI)
 #define FOAM_N    LRG_OCEAN_FOAM_CELLS
@@ -57,6 +58,16 @@ struct _LrgOcean
 	guint            foam_row;
 	guint            foam_serial;
 	gdouble          foam_left;
+
+	gfloat           algae;
+	gfloat           sediment;
+	gfloat           lens;
+	gfloat          *bed;             /* the ground around the camera, for drawing */
+	gint64           bed_corner[2];
+	guint            bed_serial;
+	guint            bed_row;
+	gfloat          *shallows;        /* the surf, for drawing */
+	guint            shallows_n;
 };
 
 static void lrg_ocean_field_init (LrgLiquidFieldInterface *iface);
@@ -527,6 +538,8 @@ lrg_ocean_finalize (GObject *object)
 	g_clear_object (&self->patch);
 	lrg_liquid_free (self->liquid);
 	g_free (self->foam);
+	g_free (self->bed);
+	g_free (self->shallows);
 	G_OBJECT_CLASS (lrg_ocean_parent_class)->finalize (object);
 }
 
@@ -542,6 +555,7 @@ lrg_ocean_init (LrgOcean *self)
 {
 	self->sea = lrg_sea_new ();
 	self->tide_period = 44714.0;
+	self->algae = 0.1f;
 	self->foam = g_new0 (gfloat, FOAM_N * FOAM_N);
 	self->foam_corner[0] = self->foam_corner[1] = -FOAM_N / 2;
 }
@@ -790,6 +804,197 @@ _lrg_ocean_get_shift (LrgOcean *self,
 {
 	out[0] = self->shift[0];
 	out[1] = self->shift[1];
+}
+
+/* ==========================================================================
+ * Light, and what is drawn
+ * ========================================================================== */
+
+#define BED_N    (128)
+#define BED_CELL (8.0f)       /* m: half a kilometre to each side */
+
+void
+lrg_ocean_set_murk (LrgOcean *self,
+                    gfloat    algae,
+                    gfloat    sediment)
+{
+	g_return_if_fail (LRG_IS_OCEAN (self));
+	self->algae = isfinite (algae) ? CLAMP (algae, 0.0f, 500.0f) : 0.1f;
+	self->sediment = isfinite (sediment) ? CLAMP (sediment, 0.0f, 1e5f) : 0.0f;
+}
+
+void
+lrg_ocean_get_optics (LrgOcean *self,
+                      gfloat   *out_absorb,
+                      gfloat   *out_scatter,
+                      gfloat   *out_fade)
+{
+	/* 650, 550 and 450 nm.  Water: Pope and Fry 1997, and Morel 1974 for what it
+	 * scatters.  Algae: 0.06 A C^0.65 (Morel 1991) with A after Prieur and
+	 * Sathyendranath 1981, yellow matter that goes with them a fifth of all at
+	 * 440 nm; they scatter 0.3 C^0.62 at 550 nm (Gordon and Morel 1983).  Sand and
+	 * mud: about 0.5 m2 of cross section a gram, a tenth of it black, more so for
+	 * blue (Babin and others 2003). */
+	static const gfloat water[3] = { 0.340f, 0.0565f, 0.00922f };
+	static const gfloat clear[3] = { 0.0010f, 0.0019f, 0.0045f };
+	static const gfloat green[3] = { 0.45f, 0.36f, 0.95f };
+	static const gfloat yellow[3] = { 0.02f, 0.10f, 0.40f };
+	static const gfloat mud[3] = { 0.008f, 0.02f, 0.045f };
+	static const gfloat wave[3] = { 650.0f, 550.0f, 450.0f };
+	const gboolean      sea = LRG_IS_OCEAN (self) && self->liquid->density > 990.0f && self->liquid->density < 1100.0f && self->liquid->absorption[0] < 2.0f;
+	guint               k;
+
+	g_return_if_fail (LRG_IS_OCEAN (self));
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat pigment = 0.06f * powf (self->algae, 0.65f);
+		const gfloat a = (sea ? water[k] : self->liquid->absorption[k]) + pigment * (green[k] + yellow[k] * 0.5f) + mud[k] * self->sediment;
+		const gfloat b = clear[k] + (0.30f * powf (self->algae, 0.62f) + 0.5f * self->sediment) * 550.0f / wave[k];
+
+		if (out_absorb != NULL)
+			out_absorb[k] = a;
+		if (out_scatter != NULL)
+			out_scatter[k] = b;
+		if (out_fade != NULL)
+			out_fade[k] = sqrtf (a * a + 0.256f * a * b);
+	}
+}
+
+gfloat
+lrg_ocean_get_sight (LrgOcean *self)
+{
+	gfloat a[3], b[3];
+
+	g_return_val_if_fail (LRG_IS_OCEAN (self), 0.0f);
+	lrg_ocean_get_optics (self, a, b, NULL);
+	/* 4.8 lengths of the beam at 532 nm */
+	return 4.8f / (a[1] + b[1]);
+}
+
+void
+_lrg_ocean_set_lens (LrgOcean *self,
+                     gfloat    lens)
+{
+	self->lens = lens;
+}
+
+/* The ground around the camera, some rows a frame and at first all of it. */
+static void
+read_bed (LrgOcean     *self,
+          const gfloat *eye)
+{
+	const gint64 to[2] = { (gint64) floor (eye[0] / BED_CELL / 16.0 + 0.5) * 16 - BED_N / 2, (gint64) floor (eye[2] / BED_CELL / 16.0 + 0.5) * 16 - BED_N / 2 };
+	guint        rows = 2;
+	guint        x;
+
+	if (self->bed == NULL || to[0] != self->bed_corner[0] || to[1] != self->bed_corner[1])
+	{
+		if (self->bed == NULL)
+			self->bed = g_new0 (gfloat, BED_N * BED_N);
+		self->bed_corner[0] = to[0];
+		self->bed_corner[1] = to[1];
+		rows = BED_N;
+	}
+	while (rows-- > 0)
+	{
+		gfloat  *row = self->bed + self->bed_row * BED_N;
+		gboolean other = FALSE;
+
+		for (x = 0; x < BED_N; x++)
+		{
+			const gfloat y = lrg_ocean_get_ground (self, (gfloat) (self->bed_corner[0] + x) * BED_CELL, (gfloat) (self->bed_corner[1] + self->bed_row) * BED_CELL);
+
+			other = other || y != row[x];
+			row[x] = y;
+		}
+		if (other)
+			self->bed_serial++;
+		self->bed_row = (self->bed_row + 1) % BED_N;
+	}
+}
+
+void
+lrg_ocean_update_surface (LrgOcean        *self,
+                          LrgWaterSurface *surface,
+                          const gfloat    *eye,
+                          gfloat           quality)
+{
+	g_autofree WaterSeaInput *in = NULL;
+	gfloat                    waves;
+	gfloat                    all;
+	gfloat                    x, z;
+	guint                     k;
+
+	g_return_if_fail (LRG_IS_OCEAN (self));
+	g_return_if_fail (LRG_IS_WATER_SURFACE (surface));
+	g_return_if_fail (eye != NULL);
+	if (!isfinite (eye[0]) || !isfinite (eye[1]) || !isfinite (eye[2]) || fabsf (eye[0]) > 1e8f || fabsf (eye[2]) > 1e8f)
+		return;
+	quality = isfinite (quality) ? CLAMP (quality, 0.0f, 1.0f) : 0.5f;
+	in = g_new0 (WaterSeaInput, 1);
+	in->origin[0] = floor (eye[0] / 64.0 + 0.5) * 64.0;
+	in->origin[1] = floor (eye[2] / 64.0 + 0.5) * 64.0;
+	in->n_waves = _lrg_sea_upload (self->sea, in->origin[0] - self->shift[0], in->origin[1] - self->shift[1], in->a, in->b);
+	in->level = lrg_sea_get_level (self->sea);
+	in->lift = _lrg_sea_get_lift (self->sea);
+	in->significant = lrg_sea_get_significant_height (self->sea);
+	in->breaks = _lrg_sea_get_breaks (self->sea);
+	lrg_sea_get_wind (self->sea, &x, &z);
+	in->wind = hypotf (x, z);
+	/* what the waves lack of the slope that wind gives to a sea; a texel of the
+	 * ripples has a mean square slope of about 0.06 */
+	all = lrg_sea_get_mean_square_slope (self->sea, &waves);
+	in->ripples = CLAMP (sqrtf (MAX (all - waves, 0.0015f) / 0.12f), 0.05f, 0.9f);
+	if (self->patch != NULL && !lrg_sea_patch_is_calm (self->patch))
+	{
+		gdouble corner[2];
+
+		lrg_sea_patch_get_corner (self->patch, &corner[0], &corner[1]);
+		in->near.data = lrg_sea_patch_get_heights (self->patch, NULL);
+		in->near.n = lrg_sea_patch_get_n_cells (self->patch);
+		in->near.cell = lrg_sea_patch_get_cell_size (self->patch);
+		in->near.corner[0] = corner[0] + self->shift[0];
+		in->near.corner[1] = corner[1] + self->shift[1];
+		in->near.serial = _lrg_sea_patch_get_serial (self->patch);
+	}
+	in->foam.data = _lrg_ocean_get_foam_map (self, in->foam.corner, &in->foam.serial);
+	in->foam.n = FOAM_N;
+	in->foam.cell = FOAM_CELL;
+	if (self->surf != NULL && lrg_surf_is_near (self->surf))
+	{
+		const guint n = lrg_surf_get_n_cells (self->surf);
+
+		if (self->shallows_n != n)
+		{
+			self->shallows = g_renew (gfloat, self->shallows, (gsize) n * n * 4);
+			self->shallows_n = n;
+		}
+		_lrg_surf_write (self->surf, self->shallows);
+		in->surf.data = self->shallows;
+		in->surf.n = n;
+		in->surf.cell = lrg_surf_get_cell_size (self->surf);
+		in->surf.serial = _lrg_surf_get_serial (self->surf);
+		lrg_surf_get_corner (self->surf, &in->surf.corner[0], &in->surf.corner[1]);
+	}
+	if (self->ground != NULL)
+	{
+		read_bed (self, eye);
+		in->has_ground = TRUE;
+		in->ground.data = self->bed;
+		in->ground.n = BED_N;
+		in->ground.cell = BED_CELL;
+		in->ground.serial = self->bed_serial;
+		for (k = 0; k < 2; k++)
+			in->ground.corner[k] = (gdouble) self->bed_corner[k] * BED_CELL;
+	}
+	lrg_ocean_get_optics (self, in->absorb, in->scatter, NULL);
+	in->refraction = CLAMP (self->liquid->refraction, 1.01f, 3.0f);
+	in->radius = 6000.0f;
+	in->cell = 0.5f - 0.3f * quality;
+	in->caustics = 1.0f;
+	in->lens = self->lens;
+	in->time = self->time;
+	_lrg_water_surface_set_sea (surface, in);
 }
 
 /* ==========================================================================
