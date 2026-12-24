@@ -40,7 +40,7 @@ static const GroomField fields[] = {
 	{ "end", GROOM_FIELD_VEC3, F (end), -1e6, 1e6, 0, 1, 0, NULL, "Second end (capsule) or normal (plane)" },
 	{ "size", GROOM_FIELD_VEC3, F (size), 0, 1e6, 1, 1, 1, NULL, "Full extents of a box" },
 	{ "radius", GROOM_FIELD_FLOAT, F (radius), 0, 1e6, 0.1, 0, 0, NULL,
-	  "Radius (sphere, capsule) or edge rounding (box)" },
+	  "Radius (sphere, capsule) or edge rounding (box, at most half its thinnest side)" },
 	{ "falloff", GROOM_FIELD_FLOAT, F (falloff), 0, 1e6, 0, 0, 0, NULL,
 	  "Width of the soft border outside the solid" },
 	{ "strength", GROOM_FIELD_FLOAT, F (strength), -10, 10, 1, 0, 0, NULL,
@@ -200,12 +200,14 @@ _lrg_groom_shape_distance (LrgGroomShape *self,
 	case LRG_GROOM_SHAPE_BOX:
 	{
 		GroomV3 d = gv_sub (point, gv_load (self->start));
-		GroomV3 q = gv (fabsf (d.x) - self->size[0] * 0.5f + self->radius,
-		                fabsf (d.y) - self->size[1] * 0.5f + self->radius,
-		                fabsf (d.z) - self->size[2] * 0.5f + self->radius);
+		/* rounder than its thinnest side the box would be gone */
+		gfloat  radius = MIN (self->radius, 0.5f * MIN (self->size[0], MIN (self->size[1], self->size[2])));
+		GroomV3 q = gv (fabsf (d.x) - self->size[0] * 0.5f + radius,
+		                fabsf (d.y) - self->size[1] * 0.5f + radius,
+		                fabsf (d.z) - self->size[2] * 0.5f + radius);
 		GroomV3 o = gv (MAX (q.x, 0.0f), MAX (q.y, 0.0f), MAX (q.z, 0.0f));
 
-		return gv_len (o) + MIN (MAX (q.x, MAX (q.y, q.z)), 0.0f) - self->radius;
+		return gv_len (o) + MIN (MAX (q.x, MAX (q.y, q.z)), 0.0f) - radius;
 	}
 	case LRG_GROOM_SHAPE_PLANE:
 		return -gv_dot (gv_sub (point, gv_load (self->start)),

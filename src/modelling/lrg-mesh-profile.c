@@ -1063,22 +1063,114 @@ ring_successors (const Outline *outline)
 	return next;
 }
 
-/* No line of the rings meets another but at their shared ends. */
+/* A line of a ring, from the lower end, and where it runs in one strip. */
+typedef struct
+{
+	const gdouble *from;      /* the ends as the ring has them */
+	const gdouble *to;
+	guint          index;
+	guint          next;
+	gdouble        low;       /* y */
+	gdouble        high;
+	gdouble        left;
+	gdouble        right;
+} OutlineLine;
+
+static int
+compare_low (const void *a,
+             const void *b)
+{
+	const OutlineLine *x = (const OutlineLine *) a;
+	const OutlineLine *y = (const OutlineLine *) b;
+
+	return x->low < y->low ? -1 : x->low > y->low;
+}
+
+static int
+compare_left (const void *a,
+              const void *b)
+{
+	const OutlineLine *x = (const OutlineLine *) a;
+	const OutlineLine *y = (const OutlineLine *) b;
+
+	return x->left < y->left ? -1 : x->left > y->left;
+}
+
+/* Finds the part of the x axis @line covers between two heights. */
+static void
+clip_line (OutlineLine *line,
+           gdouble      bottom,
+           gdouble      top,
+           gdouble      slack)
+{
+	const gdouble *a = line->from[1] <= line->to[1] ? line->from : line->to;
+	const gdouble *b = a == line->from ? line->to : line->from;
+	gdouble        height = b[1] - a[1];
+	gdouble        x0 = a[0];
+	gdouble        x1 = b[0];
+
+	if (height > 0.0)
+	{
+		x0 = a[0] + (b[0] - a[0]) * CLAMP ((bottom - a[1]) / height, 0.0, 1.0);
+		x1 = a[0] + (b[0] - a[0]) * CLAMP ((top - a[1]) / height, 0.0, 1.0);
+	}
+	line->left = MIN (x0, x1) - slack;
+	line->right = MAX (x0, x1) + slack;
+}
+
+/* No line of the rings meets another but at their shared ends.  Works in
+ * strips along x in which about sqrt (n) lines begin, and compares lines whose
+ * parts in a strip are above each other. */
 static gboolean
 rings_are_simple (const Outline *outline,
                   const gdouble *points)
 {
-	g_autofree guint *next = ring_successors (outline);
-	guint             n = outline->sharp->len;
-	guint             i;
-	guint             j;
+	g_autofree guint       *next = ring_successors (outline);
+	guint                   n = outline->sharp->len;
+	guint                   step = (guint) ceil (sqrt (n));
+	g_autofree OutlineLine *lines = g_new (OutlineLine, MAX (n, 1));
+	g_autofree OutlineLine *here = g_new (OutlineLine, MAX (n, 1));     /* those in the strip */
+	guint                   n_here = 0;
+	gdouble                 slack = 0.0;
+	guint                   first;
+	guint                   i;
+	guint                   j;
 
 	for (i = 0; i < n; i++)
-		for (j = i + 1; j < n; j++)
-			if (next[i] != j && next[j] != i &&
-			    lines_cross (points + (gsize) i * 2, points + (gsize) next[i] * 2,
-			                 points + (gsize) j * 2, points + (gsize) next[j] * 2))
-				return FALSE;
+	{
+		OutlineLine *line = &lines[i];
+
+		line->from = points + (gsize) i * 2;
+		line->to = points + (gsize) next[i] * 2;
+		line->index = i;
+		line->next = next[i];
+		line->low = MIN (line->from[1], line->to[1]);
+		line->high = MAX (line->from[1], line->to[1]);
+		/* more than rounding moves the ends of the parts */
+		slack = MAX (slack, 1e-12 * fabs (line->from[0]));
+	}
+	qsort (lines, n, sizeof (OutlineLine), compare_low);
+	for (first = 0; first < n; first += step)
+	{
+		guint   last = MIN (first + step, n);
+		gdouble bottom = lines[first].low;
+		gdouble top = last < n ? lines[last].low : G_MAXDOUBLE;
+		guint   kept = 0;
+
+		for (i = 0; i < n_here; i++)
+			if (here[i].high >= bottom)
+				here[kept++] = here[i];
+		memcpy (here + kept, lines + first, (last - first) * sizeof (OutlineLine));
+		n_here = kept + last - first;
+		for (i = 0; i < n_here; i++)
+			clip_line (&here[i], bottom, top, slack);
+		qsort (here, n_here, sizeof (OutlineLine), compare_left);
+		for (i = 0; i < n_here; i++)
+			for (j = i + 1; j < n_here && here[j].left <= here[i].right; j++)
+				if (here[i].next != here[j].index && here[j].next != here[i].index &&
+				    lines_cross (here[i].from, here[i].to, here[j].from, here[j].to))
+					return FALSE;
+	}
 	return TRUE;
 }
 

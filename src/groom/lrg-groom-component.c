@@ -25,6 +25,7 @@
 #include "../world3d/lrg-world3d-renderer.h"
 #include "../world3d/lrg-item-shader-private.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "lrg-groom.h"
 #include <raylib.h>
 #include <rlgl.h>
@@ -43,6 +44,9 @@ struct _LrgGroomComponent
 	gchar          *groom;            /* file to grow the coat from */
 	gboolean        tint_skin;
 	gboolean        grown;            /* or tried */
+	gboolean        from_file;        /* the coat was grown from that file */
+	guint64         tinted;           /* serial of the mesh it coloured, or 0 */
+	gfloat         *skin_colors;      /* of that mesh before; NULL: it had none */
 	gint            best;             /* LrgGroomDetail */
 	gfloat          card_distance;
 	gfloat          simple_distance;
@@ -94,6 +98,9 @@ enum
 };
 
 static GParamSpec *properties[N_PROPS];
+
+/* both waves of a gust, 2.1 and 5.3 a second, are back where they began */
+#define GUST_PERIOD (62.8318531f)
 
 /* keep in step with lrg_groom_sway_mesh() */
 static const gchar sway_vertex[] =
@@ -585,24 +592,64 @@ _lrg_groom_component_get_tint (LrgGroomComponent *self,
 	return out[3] > 0.0f;
 }
 
+static LrgMeshRendererComponent *
+get_renderer (LrgGroomComponent *self)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent *renderer = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) : NULL;
+
+	return renderer != NULL ? LRG_MESH_RENDERER_COMPONENT (renderer) : NULL;
+}
+
+/* Gives the skin the colours back that it had before the coat of a file
+ * tinted it.  A mesh that was set since is left alone. */
+static void
+untint_skin (LrgGroomComponent *self)
+{
+	LrgMeshRendererComponent *renderer = self->tinted != 0 ? get_renderer (self) : NULL;
+	g_autofree gfloat        *colors = (gfloat *) g_steal_pointer (&self->skin_colors);
+
+	if (renderer != NULL && _lrg_mesh_renderer_component_get_mesh_data_serial (renderer) == self->tinted)
+	{
+		g_autoptr(LrgMeshData) skin = lrg_mesh_data_copy (lrg_mesh_renderer_component_get_mesh_data (renderer));
+
+		if (colors != NULL)
+			lrg_mesh_data_set_colors (skin, colors, (gsize) lrg_mesh_data_get_n_vertices (skin) * 4);
+		else
+			lrg_mesh_data_remove_attribute (skin, LRG_MESH_ATTRIBUTE_COLOR);
+		lrg_mesh_renderer_component_set_mesh_data (renderer, skin);
+	}
+	self->tinted = 0;
+}
+
+/* Takes away what the file gave, for another one or none. */
+static void
+shed_coat (LrgGroomComponent *self)
+{
+	untint_skin (self);
+	if (self->from_file)
+		lrg_groom_component_set_coat (self, NULL);
+}
+
 /* Grows the coat of the groom file on the mesh of the entity. */
 static void
 grow_coat (LrgGroomComponent *self)
 {
-	LrgEntity3D             *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	LrgComponent            *renderer;
-	const LrgMeshData       *mesh;
-	g_autoptr(LrgMeshData)   skin = NULL;
-	g_autoptr(LrgGroomCoat)  coat = NULL;
-	g_autoptr(GError)        error = NULL;
+	LrgMeshRendererComponent *renderer;
+	const LrgMeshData        *mesh;
+	g_autoptr(LrgMeshData)    skin = NULL;
+	g_autoptr(LrgGroomCoat)   coat = NULL;
+	g_autoptr(GError)         error = NULL;
 
-	if (self->grown || self->groom == NULL || self->coat != NULL || entity == NULL)
+	if (self->grown || self->groom == NULL || (self->coat != NULL && !self->from_file))
 		return;
-	renderer = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
-	mesh = renderer != NULL ? lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (renderer)) : NULL;
-	if (mesh == NULL)
+	renderer = get_renderer (self);
+	if (renderer == NULL || lrg_mesh_renderer_component_get_mesh_data (renderer) == NULL)
 		return;
 	self->grown = TRUE;
+	/* the coat of the file before was drawn until now */
+	shed_coat (self);
+	mesh = lrg_mesh_renderer_component_get_mesh_data (renderer);
 	coat = _lrg_groom_grow_file (self->groom, mesh, &error);
 	if (coat == NULL)
 	{
@@ -611,11 +658,17 @@ grow_coat (LrgGroomComponent *self)
 	}
 	if (self->tint_skin)
 	{
+		const gfloat *colors = lrg_mesh_data_get_colors (mesh, NULL);
+
+		if (colors != NULL)
+			self->skin_colors = (gfloat *) g_memdup2 (colors, (gsize) lrg_mesh_data_get_n_vertices (mesh) * 4 * sizeof (gfloat));
 		skin = lrg_mesh_data_copy (mesh);
 		lrg_groom_coat_tint_skin (coat, skin);
-		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (renderer), skin);
+		lrg_mesh_renderer_component_set_mesh_data (renderer, skin);
+		self->tinted = _lrg_mesh_renderer_component_get_mesh_data_serial (renderer);
 	}
 	lrg_groom_component_set_coat (self, coat);
+	self->from_file = TRUE;
 	/* while the level loads, where the asset cache has them at hand */
 	if (IsWindowReady ())
 	{
@@ -644,7 +697,7 @@ lrg_groom_component_update (LrgComponent *component,
 	grow_coat (self);
 	if (!isfinite (delta) || delta <= 0.0f)
 		return;
-	self->time = fmodf (self->time + delta, 3600.0f);
+	self->time = fmodf (self->time + delta, GUST_PERIOD);
 	memcpy (target, self->wind, sizeof target);
 	if (entity != NULL)
 	{
@@ -698,6 +751,7 @@ lrg_groom_component_finalize (GObject *object)
 
 	g_ptr_array_unref (self->own_materials);
 	g_free (self->groom);
+	g_free (self->skin_colors);
 	G_OBJECT_CLASS (lrg_groom_component_parent_class)->finalize (object);
 }
 
@@ -755,8 +809,17 @@ lrg_groom_component_set_property (GObject      *object,
 		if (!g_set_str (&self->groom, g_value_get_string (value)))
 			return;
 		self->grown = FALSE;
+		if (self->groom == NULL)
+			shed_coat (self);
 		break;
-	case PROP_TINT_SKIN:       self->tint_skin = g_value_get_boolean (value); break;
+	case PROP_TINT_SKIN:
+		if (self->tint_skin == g_value_get_boolean (value))
+			return;
+		self->tint_skin = g_value_get_boolean (value);
+		/* the coat is there again at once, from the asset cache */
+		if (self->from_file)
+			self->grown = FALSE;
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		return;
@@ -873,7 +936,8 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 * A `.rgroom` file to grow the coat from, on the mesh of the entity's
 	 * #LrgMeshRendererComponent, when there is no #LrgGroomComponent:coat.
 	 * It grows when the component joins the entity, or on the first update
-	 * after the mesh is there.
+	 * after the mesh is there.  Another file replaces the coat on the next
+	 * update, %NULL takes it away.
 	 *
 	 * Since: 0.34
 	 */
@@ -926,6 +990,7 @@ lrg_groom_component_set_coat (LrgGroomComponent *self,
 {
 	g_return_if_fail (LRG_IS_GROOM_COMPONENT (self));
 	g_return_if_fail (coat == NULL || LRG_IS_GROOM_COAT (coat));
+	self->from_file = FALSE;
 	if (!g_set_object (&self->coat, coat))
 		return;
 	drop_models (self);

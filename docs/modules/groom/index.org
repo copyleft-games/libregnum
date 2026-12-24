@@ -177,7 +177,7 @@ A skin with joints and weights gives every strand those of its root. The mesh is
 | =cast-shadows=, =layer= | as in the mesh renderer |
 | =shadow-detail= | the detail that casts the shadows, =simple= by default: every shadow map draws the coat again |
 | =thin-distance= | beyond it fewer strands of cut-out cards are drawn, down to an eighth; 0 draws all |
-| =groom= | an =.rgroom= file: the coat is grown on the mesh of the entity when it enters the world |
+| =groom= | an =.rgroom= file: the coat is grown on the mesh of the entity when it enters the world. Another file while the game runs gives another coat on the next update, none takes it away; a coat set with =coat= comes first |
 | =tint-skin= | colour the mesh like the roots of the coat then |
 
 In a level this is a component of the node with the body: =type: groom3d=, =props: { groom: fur.rgroom, tint-skin: true }=. The body must be a [[file:../modelling/recipe.org][mesh file]] (=.mesh.yaml=, =.shape.yaml=, =.rmesh=), whose data is at hand; a built-in shape is not enough.
@@ -377,7 +377,7 @@ A solid that keeps an area free, cuts strands or attracts them: =lrg_groom_shape
 | =start=    | x y z                       | 0 0 0   | Centre (sphere, box), first end (capsule) or a point of the plane |
 | =end=      | x y z                       | 0 1 0   | Second end (capsule) or normal (plane)                            |
 | =size=     | x y z                       | 1 1 1   | Full extents of a box                                             |
-| =radius=   | 0 ..                        | 0.1     | Radius (sphere, capsule) or edge rounding (box)                   |
+| =radius=   | 0 ..                        | 0.1     | Radius (sphere, capsule) or edge rounding (box, at most half its thinnest side) |
 | =falloff=  | 0 ..                        | 0       | Width of the soft border outside the solid                        |
 | =strength= | -10 .. 10                   | 1       | How strongly it works; a negative attractor pushes away           |
 

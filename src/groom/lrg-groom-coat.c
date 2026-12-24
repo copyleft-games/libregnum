@@ -1207,8 +1207,8 @@ lrg_groom_sway_mesh (LrgMeshData       *mesh,
  * ========================================================================== */
 
 /* go up when the same groom grows, or is drawn, differently than before */
-#define COAT_VERSION (1)
-#define CARDS_VERSION (1)
+#define COAT_VERSION (2)
+#define CARDS_VERSION (2)
 
 /* the numbers of a layer that are no arrays, in this order */
 #define N_SCALARS (16)
@@ -1332,6 +1332,7 @@ coat_from_bytes (GBytes            *bytes,
 		if (from->kind == LRG_GROOM_KIND_FEATHERS)
 			l->feather = from->feather != NULL ? lrg_feather_copy (from->feather) : lrg_feather_new ();
 		l->tip_width = from->tip_width;
+		l->root_spread = from->root_spread;
 		l->taper = from->taper;
 		memcpy (l->root_color, from->root_color, sizeof l->root_color);
 		memcpy (l->tip_color, from->tip_color, sizeof l->tip_color);

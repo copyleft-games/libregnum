@@ -111,7 +111,8 @@ gboolean lrg_mesh_data_smooth_taubin (LrgMeshData  *self,
 /**
  * lrg_mesh_data_subdivide:
  * @self: an #LrgMeshData
- * @levels: how often to divide, each making four triangles of one; at most 8
+ * @levels: how often to divide, each making four triangles of one; at most 8,
+ *   and no more than make 2^24 (16.8 million) triangles
  * @smooth: %TRUE to round the shape (Loop subdivision), %FALSE to only add
  *   vertices
  * @crease_angle: edges that turn by at least this many degrees stay sharp;
@@ -124,7 +125,7 @@ gboolean lrg_mesh_data_smooth_taubin (LrgMeshData  *self,
  * edge that is rounded; hard edges only remain at creases.
  *
  * Returns: %TRUE on success, %FALSE when the mesh is broken or would get
- *   too large
+ *   too large (%LRG_MESH_DATA_ERROR_LIMIT); it is then unchanged
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_mesh_data_subdivide (LrgMeshData  *self,
