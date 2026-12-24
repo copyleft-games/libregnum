@@ -264,6 +264,7 @@ struct _LrgLiquidComponent
 	LrgWaterSurface *surface;
 	gfloat           min[3];
 	gfloat           max[3];
+	gfloat           unrest;        /* m/s, of late */
 	gdouble          time;          /* single precision stands still after hours */
 };
 
@@ -845,7 +846,14 @@ lrg_liquid_component_collect_render (LrgComponent  *component,
 
 	if (entity == NULL || self->flow == NULL || lrg_liquid_flow_get_n_wet (self->flow, NULL) == 0)
 		return;
-	lrg_liquid_flow_update_surface (self->flow, self->surface);
+	/* a pond hardly ripples, what runs through a house is never smooth */
+	if (lrg_liquid_flow_update_surface (self->flow, self->surface))
+	{
+		const gfloat speed = MIN ((gfloat) _lrg_liquid_flow_get_unrest (self->flow), 3.0f);
+
+		self->unrest += 0.05f * (speed - self->unrest);
+		lrg_water_surface_set_ripples (self->surface, 0.05f + 0.3f * self->unrest, 1.5f, 0.1f + 0.2f * self->unrest);
+	}
 	lrg_render_item_init_for_entity (&item, entity, component);
 	memset (item.world_matrix, 0, sizeof item.world_matrix);
 	item.world_matrix[0] = item.world_matrix[5] = item.world_matrix[10] = item.world_matrix[15] = 1.0f;

@@ -189,6 +189,7 @@ struct _LrgLiquidParticles
 	LrgGpuProgram  *look;
 	LrgGpuBuffer   *seen;
 	GQueue          sights;        /* LrgGpuReadback */
+	gboolean        offline;       /* waits for them */
 };
 
 static void lrg_liquid_particles_field_init (LrgLiquidFieldInterface *iface);
@@ -2259,6 +2260,14 @@ look (LrgLiquidParticles *self)
 	}
 }
 
+/* Films wait for the card in each step, games never do. */
+void
+_lrg_liquid_particles_set_offline (LrgLiquidParticles *self,
+                                   gboolean            offline)
+{
+	self->offline = offline;
+}
+
 /* The newest picture of the surface that has come from the card. */
 static void
 hear_sights (LrgLiquidParticles *self)
@@ -2266,7 +2275,7 @@ hear_sights (LrgLiquidParticles *self)
 	LrgGpuReadback *sight;
 	gboolean        any = FALSE;
 
-	while ((sight = g_queue_peek_head (&self->sights)) != NULL && (g_queue_get_length (&self->sights) > MOST_BEHIND || lrg_gpu_readback_is_ready (sight)))
+	while ((sight = g_queue_peek_head (&self->sights)) != NULL && (self->offline || g_queue_get_length (&self->sights) > MOST_BEHIND || lrg_gpu_readback_is_ready (sight)))
 	{
 		GBytes *bytes = lrg_gpu_readback_get_bytes (sight);
 
@@ -2667,7 +2676,7 @@ hear_reports (LrgLiquidParticles *self,
 	Report *report;
 
 	while ((report = g_queue_peek_head (&self->reports)) != NULL &&
-	       (wait || g_queue_get_length (&self->reports) > MOST_BEHIND || lrg_gpu_readback_is_ready (report->readback)))
+	       (wait || self->offline || g_queue_get_length (&self->reports) > MOST_BEHIND || lrg_gpu_readback_is_ready (report->readback)))
 	{
 		GBytes *bytes = lrg_gpu_readback_get_bytes (report->readback);
 

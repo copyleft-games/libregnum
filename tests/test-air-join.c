@@ -775,6 +775,47 @@ test_jet (void)
 	g_assert_cmpfloat (level[2], <, level[1] - 12.0);
 }
 
+/* A film can be made again: offline the wind of another thread, the sums that
+ * several threads make and what the card is late with come at the same step each
+ * time, so papers fly the same way to the last bit. */
+static void
+test_again (void)
+{
+	const gchar *papers = "  - name: Paper 1\n    transform: {location: [2.0, 1.0, 1.0]}\n"
+	                      "    visual: {kind: primitive, primitive: cube, params: {size_x: 0.21, size_y: 0.003, size_z: 0.3}}\n"
+	                      "    physics: {body: dynamic, mass: 0.005, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.15]}]}\n"
+	                      "  - name: Paper 2\n    transform: {location: [6.0, 1.8, 2.0], rotation: [0.2, 0.4, 0]}\n"
+	                      "    visual: {kind: primitive, primitive: cube, params: {size_x: 0.21, size_y: 0.003, size_z: 0.3}}\n"
+	                      "    physics: {body: dynamic, mass: 0.005, shapes: [{kind: box, half_extents: [0.105, 0.0015, 0.15]}]}\n"
+	                      "  - name: Fire\n    transform: {location: [2.0, 0.3, 2.0]}\n    components:\n"
+	                      "      - {type: air-smoke3d, props: {soot: 0.1, watts: 2000, radius: 0.2}}\n";
+	gfloat       first[60][32];
+	guint        turn;
+	guint        i;
+
+	for (turn = 0; turn < 8; turn++)
+	{
+		g_autoptr(LrgWorld3D) world = make_level ("quality: high, sound: false, wind-speed: 6, wind-heading: 90", papers);
+		LrgAirComponent      *air = air_of (world);
+
+		lrg_air_pane_component_break (LRG_AIR_PANE_COMPONENT (part (world, "Pane", LRG_TYPE_AIR_PANE_COMPONENT)));
+		for (i = 0; i < 60; i++)
+		{
+			gfloat now[32];
+
+			if (i == 20)
+				g_object_set (air, "wind-heading", 240.0f, "wind-speed", 14.0f, NULL);
+			lrg_world3d_step (world, STEP);
+			lrg_entity3d_get_world_matrix (lrg_world3d_find_by_name (world, "Paper 1"), now);
+			lrg_entity3d_get_world_matrix (lrg_world3d_find_by_name (world, "Paper 2"), now + 16);
+			if (turn == 0)
+				memcpy (first[i], now, sizeof now);
+			else if (memcmp (first[i], now, sizeof now) != 0)
+				g_error ("step %u of the %u. time is another", i, turn + 1u);
+		}
+	}
+}
+
 /* The rumble of wind has the levels of van den Berg's formula in thirds of an
  * octave, and a microphone in a gale gets it. */
 static void
@@ -1145,6 +1186,7 @@ main (int   argc,
 	g_test_add_func ("/air/join/splash", test_splash);
 	g_test_add_func ("/air/join/under-water", test_under_water);
 	g_test_add_func ("/air/join/jet", test_jet);
+	g_test_add_func ("/air/join/again", test_again);
 	g_test_add_func ("/air/join/wind-noise", test_wind_noise);
 	g_test_add_func ("/air/join/budget", test_budget);
 	g_test_add_func ("/air/join/save", test_save);

@@ -55,6 +55,12 @@ G_GNUC_INTERNAL void         _lrg_air_share_set_live (LrgWorld3D   *world,
                                                       gboolean      live);
 G_GNUC_INTERNAL gboolean     _lrg_air_share_is_live  (LrgWorld3D   *world);
 
+/* Whether each step waits for everything, so that the same level goes the same way
+ * each time: films. */
+G_GNUC_INTERNAL void         _lrg_air_share_set_offline (LrgWorld3D *world,
+                                                         gboolean    offline);
+G_GNUC_INTERNAL gboolean     _lrg_air_share_is_offline (LrgWorld3D  *world);
+
 /* Whether its grid has been made; before that there are no walls in it. */
 G_GNUC_INTERNAL gboolean     _lrg_air_share_is_ready (AirShare     *self);
 

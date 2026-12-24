@@ -22,6 +22,7 @@
 #include "lrg-liquid-component.h"
 #include "lrg-liquid-component-private.h"
 #include "lrg-liquid-air-private.h"
+#include "../air/lrg-air-share-private.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-glsl-private.h"
@@ -1198,6 +1199,7 @@ lrg_liquid_particles_component_late_update (LrgComponent *component,
 		self->blown = !self->blown;
 		lrg_liquid_particles_set_wind (self->particles, self->blown ? _lrg_liquid_wind_at : NULL, &self->wind, NULL);
 	}
+	_lrg_liquid_particles_set_offline (self->particles, _lrg_air_share_is_offline (world));
 	lrg_liquid_particles_advance (self->particles, MIN (delta, 0.05f));
 	push_bodies (self);
 }

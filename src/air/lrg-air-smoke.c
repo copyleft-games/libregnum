@@ -1333,6 +1333,13 @@ _lrg_air_smoke_set_live (LrgAirSmoke *self,
 	self->live = live;
 }
 
+void
+_lrg_air_smoke_set_offline (LrgAirSmoke *self,
+                            gboolean     offline)
+{
+	self->offline = offline;
+}
+
 static gboolean
 are_numbers (const gfloat *v)
 {
@@ -1610,7 +1617,7 @@ lrg_air_smoke_step (LrgAirSmoke *self,
 	self->version++;
 	/* the card gives its numbers some steps later */
 	if (self->backend == LRG_AIR_BACKEND_CPU || self->turn % 4u == 1u)
-		tell_flow (self, FALSE);
+		tell_flow (self, self->offline);
 	if (self->backend == LRG_AIR_BACKEND_CPU)
 		self->ms = 0.9 * self->ms + 0.1 * (gdouble) (g_get_monotonic_time () - start) / 1000.0;
 }

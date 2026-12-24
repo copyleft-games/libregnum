@@ -1028,7 +1028,7 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 
 	/* how many goes heat and smoke need: from some steps ago, with a reserve.
 	 * The card itself holds them to what this step allows. */
-	if (g->fastest_later != NULL && lrg_gpu_readback_is_ready (g->fastest_later))
+	if (g->fastest_later != NULL && (self->offline || lrg_gpu_readback_is_ready (g->fastest_later)))
 	{
 		GBytes *bytes = lrg_gpu_readback_get_bytes (g->fastest_later);
 

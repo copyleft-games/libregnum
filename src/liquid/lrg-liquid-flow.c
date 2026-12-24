@@ -2790,8 +2790,10 @@ foam_of (LrgLiquidFlow *self,
 	gdouble u = hypot (self->mx[i], self->mz[i]) / MAX (h, 0.002);
 	gdouble froude = u / sqrt (self->gravity * MAX (h, 0.002));
 
-	/* white where it shoots and is deep enough to break */
-	return CLAMP ((froude - 1.0) * 0.35, 0.0, 0.42) * CLAMP ((h - 0.02) / 0.10, 0.0, 1.0) * CLAMP (u / 2.5, 0.0, 1.0);
+	/* white where it shoots and is deep enough to break; what a jet drives over a
+	 * floor is as white as the jet */
+	return CLAMP ((froude - 2.0) * 0.3, 0.0, 0.45) * CLAMP ((h - 0.01) / 0.04, 0.0, 1.0) * CLAMP ((u - 1.5) / 1.5, 0.0, 1.0) +
+	       CLAMP ((froude - 1.0) * 0.35, 0.0, 0.42) * CLAMP ((h - 0.02) / 0.10, 0.0, 1.0) * CLAMP (u / 2.5, 0.0, 1.0);
 }
 
 static void
@@ -2958,6 +2960,23 @@ build_skin (LrgLiquidFlow *self,
 			last[1] = v[1];
 		}
 	}
+}
+
+gdouble
+_lrg_liquid_flow_get_unrest (LrgLiquidFlow *self)
+{
+	gdouble volume = 0.0;
+	gdouble going = 0.0;
+	guint   j;
+
+	for (j = 0; j < self->wet->len; j++)
+	{
+		const guint32 i = g_array_index (self->wet, guint32, j);
+
+		volume += self->h[i];
+		going += hypot (self->mx[i], self->mz[i]);
+	}
+	return volume > 1e-6 ? going / volume : 0.0;
 }
 
 gboolean

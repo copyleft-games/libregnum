@@ -41,6 +41,7 @@ typedef struct
 	gdouble    cost;             /* ms */
 	gboolean   told;             /* that its cells are larger than asked for */
 	gboolean   live;             /* no step waits for the grid */
+	gboolean   offline;          /* each step waits for all there is to wait for */
 } Level;
 
 /* The first grid of a small level is there with the first step; what takes
@@ -238,6 +239,21 @@ _lrg_air_share_sync (AirShare *self,
 	self->last = (gdouble) (g_get_monotonic_time () - start) * 1e-3;
 	if (!first)
 		level_of (self->world, TRUE)->cost += self->last;
+}
+
+void
+_lrg_air_share_set_offline (LrgWorld3D *world,
+                            gboolean    offline)
+{
+	level_of (world, TRUE)->offline = offline;
+}
+
+gboolean
+_lrg_air_share_is_offline (LrgWorld3D *world)
+{
+	const Level *level = level_of (world, FALSE);
+
+	return level != NULL && level->offline;
 }
 
 gboolean

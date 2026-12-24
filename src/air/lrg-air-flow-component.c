@@ -401,7 +401,12 @@ lrg_air_flow_component_fixed_update (LrgComponent *component,
 	/* who follows changes seldom */
 	if (self->turn++ % 30u == 0)
 		_lrg_air_follow_world (self->flow, lrg_world3d_get_root (world), self->follow_all);
+	/* another thread works the wind out for new settings and new walls */
+	if (_lrg_air_share_is_offline (world))
+		lrg_air_wind_finish (lrg_air_flow_get_wind (self->flow));
 	lrg_air_flow_step (self->flow, step);
+	if (_lrg_air_share_is_offline (world))
+		lrg_air_wind_finish (lrg_air_flow_get_wind (self->flow));
 	physics = lrg_world3d_get_physics (world);
 	if (self->push && physics != NULL)
 		(void) lrg_air_forces_apply (self->forces, physics, step);
@@ -415,6 +420,7 @@ lrg_air_flow_component_fixed_update (LrgComponent *component,
 		if (++self->waited >= self->pace)
 		{
 			_lrg_air_smoke_set_live (self->smoke, _lrg_air_share_is_live (world));
+			_lrg_air_smoke_set_offline (self->smoke, _lrg_air_share_is_offline (world));
 			lrg_air_smoke_step (self->smoke, MIN (step * (gfloat) self->waited, 0.1f));
 			self->waited = 0;
 		}

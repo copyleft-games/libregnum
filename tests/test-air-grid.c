@@ -1543,6 +1543,49 @@ test_memory (void)
 	g_assert_cmpuint (bytes, <, 2u << 20);
 }
 
+/* Three walls in one place: which of them is heard must not hang on which others
+ * went away before, or in what order, or a level is another one each time. */
+static void
+test_same_place (void)
+{
+	const gfloat min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat size[3] = { 4.0f, 2.0f, 4.0f };
+	guint        heard[2];
+	guint        turn;
+
+	for (turn = 0; turn < 2; turn++)
+	{
+		g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+		const gfloat              from[3] = { 0.5f, 1.0f, 2.0f };
+		const gfloat              ahead[3] = { 1.0f, 0.0f, 0.0f };
+		guint                     first = 0;
+		guint                     i;
+		LrgAirHit                 hit;
+
+		for (i = turn; i < 3; i++)
+		{
+			static const gchar *const names[] = { "brick", "wood", "carpet" };
+			g_autoptr(LrgAirMaterial) material = lrg_air_material_new_preset (names[i]);
+			const guint               shape = box (grid, 2.0f, 0.0f, 0.0f, 3.0f, 2.0f, 4.0f, lrg_air_grid_add_material (grid, material));
+
+			if (i == 0)
+				first = shape;
+		}
+		(void) lrg_air_grid_update (grid);
+		if (turn == 0)
+		{
+			lrg_air_grid_remove_shape (grid, first);
+			(void) lrg_air_grid_update (grid);
+		}
+		snap = lrg_air_grid_ref_snapshot (grid);
+		g_assert_true (lrg_air_snapshot_trace (snap, from, ahead, 3.0f, &hit));
+		g_assert_cmpfloat_with_epsilon (hit.distance, 1.5f, 0.01f);
+		heard[turn] = g_str_hash (lrg_air_material_get_name (lrg_air_snapshot_get_material (snap, hit.material)));
+	}
+	g_assert_cmpuint (heard[0], ==, heard[1]);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1566,5 +1609,6 @@ main (int   argc,
 	g_test_add_func ("/air-grid/threads", test_threads);
 	g_test_add_func ("/air-grid/walls", test_walls);
 	g_test_add_func ("/air-grid/memory", test_memory);
+	g_test_add_func ("/air-grid/same-place", test_same_place);
 	return g_test_run ();
 }

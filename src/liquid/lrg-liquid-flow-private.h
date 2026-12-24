@@ -50,6 +50,9 @@ G_GNUC_INTERNAL gchar *  _lrg_liquid_flow_to_text   (LrgLiquidFlow *self);
 G_GNUC_INTERNAL gboolean _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
                                                      const gchar   *text);
 
+/* The mean speed of all the liquid on the floors, m/s. */
+G_GNUC_INTERNAL gdouble  _lrg_liquid_flow_get_unrest   (LrgLiquidFlow *self);
+
 /* lrg-liquid-component.c: likewise, when the component has a flow or gets
  * one. */
 G_GNUC_INTERNAL gchar *  _lrg_liquid_component_save    (gpointer     component);

@@ -792,8 +792,10 @@ leave_brick (LrgAirGrid *self,
              Shape      *shape,
              guint       brick)
 {
+	/* The others stay in their order: where two surfaces lie in one place the first
+	 * counts, and a level goes the same way each time only if that is the same. */
 	if (self->lists[brick] != NULL)
-		g_ptr_array_remove_fast (self->lists[brick], shape);
+		g_ptr_array_remove (self->lists[brick], shape);
 	g_hash_table_add (self->dirty, GUINT_TO_POINTER (brick));
 }
 

@@ -40,6 +40,7 @@ struct _AirPoisson
 	gfloat        *r;          /* of conjugate gradients */
 	gfloat        *p;
 	gfloat        *q;
+	gdouble       *rows;       /* sums of each slice along z: added in their order, whoever made them */
 	gboolean       floating;   /* no open side: x is known but for a constant */
 };
 
@@ -54,7 +55,6 @@ typedef struct
 	gfloat       *out2;
 	gfloat        k;
 	gint          color;
-	gdouble       sum[64];
 } Job;
 
 static void
@@ -63,7 +63,7 @@ run (AirPoisson    *self,
      LrgWorkerFunc  func,
      Job           *job)
 {
-	memset (job->sum, 0, sizeof job->sum);
+	job->self = self;
 	if (self->team != NULL && n > 3 && job->level->total > 6000u)
 		_lrg_worker_team_run (self->team, (guint) n, MAX (1u, (guint) n / (2u * _lrg_worker_team_get_n (self->team))), func, job);
 	else
@@ -76,8 +76,8 @@ total_of (const Job *job)
 	gdouble sum = 0.0;
 	guint   i;
 
-	for (i = 0; i < 64; i++)
-		sum += job->sum[i];
+	for (i = 0; i < (guint) job->level->n[2]; i++)
+		sum += job->self->rows[i];
 	return sum;
 }
 
@@ -169,12 +169,14 @@ apply_rows (guint    first,
 {
 	Job    *job = data;
 	Level  *l = job->level;
-	gdouble sum = 0.0;
 	gint    z;
 	gint    y;
 	gint    x;
 
 	for (z = (gint) first; z < (gint) last; z++)
+	{
+		gdouble sum = 0.0;
+
 		for (y = 0; y < l->n[1]; y++)
 		{
 			gsize i = (gsize) l->n[0] * ((gsize) y + (gsize) l->n[1] * (gsize) z);
@@ -186,7 +188,8 @@ apply_rows (guint    first,
 				sum += (gdouble) job->out[i] * job->in[i];
 			}
 		}
-	job->sum[worker] += sum;
+		job->self->rows[z] = sum;
+	}
 }
 
 static void
@@ -321,12 +324,17 @@ dot_rows (guint    first,
 {
 	Job        *job = data;
 	const gsize row = (gsize) job->level->n[0] * (gsize) job->level->n[1];
-	gdouble     sum = 0.0;
+	guint       z;
 	gsize       i;
 
-	for (i = first * row; i < last * row; i++)
-		sum += (gdouble) job->in[i] * job->in2[i];
-	job->sum[worker] += sum;
+	for (z = first; z < last; z++)
+	{
+		gdouble sum = 0.0;
+
+		for (i = z * row; i < (z + 1u) * row; i++)
+			sum += (gdouble) job->in[i] * job->in2[i];
+		job->self->rows[z] = sum;
+	}
 }
 
 static gdouble
@@ -608,6 +616,7 @@ _lrg_air_poisson_new (const gint    *n,
 	self->r = g_new0 (gfloat, self->levels[0].total);
 	self->p = g_new0 (gfloat, self->levels[0].total);
 	self->q = g_new0 (gfloat, self->levels[0].total);
+	self->rows = g_new0 (gdouble, MAX (n[2], 1));
 	return self;
 }
 
@@ -630,6 +639,7 @@ _lrg_air_poisson_free (AirPoisson *self)
 		g_free (self->levels[i].r);
 	}
 	g_free (self->levels);
+	g_free (self->rows);
 	g_free (self->r);
 	g_free (self->p);
 	g_free (self->q);

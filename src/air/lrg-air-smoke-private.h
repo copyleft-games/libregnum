@@ -100,6 +100,7 @@ struct _LrgAirSmoke
 	gint             shift[3];       /* cells it has to move before the next step */
 	SmokeMove       *moving;         /* a new place that another thread reads */
 	gboolean         live;           /* moves that way */
+	gboolean         offline;        /* waits for the card in each step: films */
 	gboolean         has_wish;       /* a center that was asked for meanwhile */
 	gfloat           wish[3];
 
@@ -158,6 +159,10 @@ G_GNUC_INTERNAL LrgGpuCompute * _lrg_air_smoke_gpu_compute (SmokeGpu *gpu);
  * thread looks at the new place. */
 G_GNUC_INTERNAL void       _lrg_air_smoke_set_live (LrgAirSmoke      *self,
                                                     gboolean          live);
+
+/* Films wait for what the card has worked out in each step. */
+G_GNUC_INTERNAL void       _lrg_air_smoke_set_offline (LrgAirSmoke   *self,
+                                                       gboolean       offline);
 
 /* lrg-air-smoke-draw.c */
 G_GNUC_INTERNAL void       _lrg_air_smoke_draw_free (LrgAirSmoke     *self);
