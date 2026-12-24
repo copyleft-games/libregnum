@@ -89,6 +89,10 @@ main (void)
 
 Properties: =discharge= (0.61), =gravity=, =wall-heat=.
 
+What stands on a floor or hangs on a wall often has its middle in a solid cell: sources and tanks then act on the air beside them, up to three cells away, above first, and the ends of a fan go on through the wall, up to eight cells. Where there is none they warn once and count as outside.
+
+Numbers that are none are refused with a warning. A room takes 1000 kg/m^{3} and 20000 K at most.
+
 ** The equations
 :PROPERTIES:
 :CUSTOM_ID: air-gas-equations
@@ -96,7 +100,7 @@ Properties: =discharge= (0.61), =gravity=, =wall-heat=.
 - Each room is masses m_i and an energy U in a volume V. Temperature follows from U (heat capacities that grow with it, NIST WebBook), pressure from the ideal gas.
 - Through an opening flows C A sqrt (2 rho dp) at each height, where dp changes with the height because the air on both sides weighs differently. That gives both directions at once in a doorway. From 1 % of the pressure on the isentropic formula for nozzles counts, and no more than at the speed of sound.
 - Through a hatch in a floor with heavy air above it goes 0.055 sqrt (g D^{5} d rho / rho) each way (Epstein 1988, as Cooper uses it).
-- The pressures at the end of a step are found for all rooms together by Newton's method; a step is therefore stable at any length. What leaves a room is given to the next as the same number: mass and energy are kept to rounding.
+- The pressures at the end of a step are found for all rooms together by Newton's method, to 1e-8 of the pressure; a step is therefore stable at any length. In one call at most 1000 of them are made, longer ones for more than 100 s, and at most 200 more where a room would lose a quarter of its air in one. What leaves a room is given to the next as the same number: mass and energy are kept to rounding.
 - Walls are seven layers each with the =lrg_air_material_get_thermal()= of their two sides; heat gets into them by Walton's coefficients for still air (TARP 1983).
 - Inside a room air moves by the jets that come in and the pull of the openings it leaves by. A jet is a round one (Pope, 5.1); the pull is that of a point, 1 / 2 pi r^{2}.
 
@@ -104,7 +108,7 @@ Properties: =discharge= (0.61), =gravity=, =wall-heat=.
 :PROPERTIES:
 :CUSTOM_ID: air-gas-checks
 :END:
-=tests/test-air-gas.c=:
+=tests/test-air-gas.c= and =tests/test-air-flow-limits.c=:
 
 | | Found | Expected | Source |
 |-+-------+----------+--------|
@@ -118,6 +122,8 @@ Properties: =discharge= (0.61), =gravity=, =wall-heat=.
 | 48 m^{3} into a vacuum through 1 m^{2}, 0.5 s | 214 hPa | 211 | isentropic flow |
 | Hot room in brick, after 10 minutes | 6.6 K left | 6.9 | a wall of 400 layers |
 | Methane 9.5 %, closed | 9.6 x | 8.9 x with splitting molecules; bombs 7.1 to 8 | NFPA 68 |
+| Two rooms in the calm, doors and windows that open and close | 0.02 Pa apart at most | 0 | |
+| Tracer after 3 hours of steps of 1 ms to 0.5 s, with doors | 1e-9 off | 0 | |
 | Mass and energy after 10 s of all that, and after 60 doors and windows that open or close | 1e-15 | 0 | |
 
 61 rooms with 160 openings and 245 walls take 0.15 to 0.28 ms a frame. From 800 openings and cracks on the wind at each is up to three steps old.

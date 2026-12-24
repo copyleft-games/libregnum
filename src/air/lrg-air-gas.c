@@ -35,6 +35,10 @@
 #define MOST_OUT      0.25                   /* of the air of a room in one step */
 #define N_NODES       7                      /* of a wall */
 #define WALL_STEP     0.1                    /* s between looks at the walls */
+#define MOST_STEPS    1000.0                 /* of a tenth of a second or more in one call */
+#define MOST_PARTS    200u                   /* of those in which much air leaves a room, in one call */
+#define HOTTEST       20000.0                /* K: beyond it nothing here means anything */
+#define DENSEST       1000.0                 /* kg/m3 that can be put into a room */
 
 typedef struct
 {
@@ -151,6 +155,7 @@ typedef struct
 	gdouble       watts;
 	gdouble       hole;
 	gint          zone;            /* a tank's own, where a source is */
+	gboolean      told;            /* that there is no air where it is */
 } Thing;
 
 struct _LrgAirGas
@@ -177,6 +182,7 @@ struct _LrgAirGas
 	GDestroyNotify      wind_destroy;
 	gboolean            wind_new;      /* ask about all openings */
 	guint               turn;
+	guint               parts;         /* that are left of MOST_PARTS */
 
 	/* for the solver, one number a zone */
 	GArray             *work;
@@ -273,14 +279,16 @@ lrg_air_sample_init_standard (LrgAirSample *sample,
 	guint         i;
 
 	g_return_if_fail (sample != NULL);
-	g_return_if_fail (temperature > 0.0 && pressure >= 0.0);
-
 	memset (sample, 0, sizeof *sample);
+	g_return_if_fail (temperature > 0.0 && pressure >= 0.0 && isfinite (temperature) && isfinite (pressure));
+
 	sample->pressure = pressure;
 	sample->temperature = (gfloat) temperature;
 	kmol = pressure / (GAS_CONSTANT * temperature);
-	/* Magnus' formula, the coefficients of Alduchov and Eskridge 1996 */
-	wet = pressure > 0.0 ? CLAMP (humidity, 0.0, 1.0) * 610.94 * exp (17.625 * celsius / (celsius + 243.04)) / pressure : 0.0;
+	/* Magnus' formula, the coefficients of Alduchov and Eskridge 1996.  It has a
+	 * pole at 30 K, and long before that there is no vapour */
+	wet = pressure > 0.0 && celsius > -200.0 && humidity > 0.0
+	      ? CLAMP (humidity, 0.0, 1.0) * 610.94 * exp (17.625 * celsius / (celsius + 243.04)) / pressure : 0.0;
 	wet = CLAMP (wet, 0.0, 1.0);
 	sample->content[LRG_AIR_WATER_VAPOUR] = (gfloat) (kmol * wet * 18.015);
 	sample->content[LRG_AIR_OXYGEN] = (gfloat) (kmol * (1.0 - wet) * 0.20946 * 31.998);
@@ -361,6 +369,22 @@ lrg_air_sample_get_flammability (const LrgAirSample *sample,
 	return lower;
 }
 
+/* Numbers that a room can be filled with. */
+static gboolean
+is_air (const LrgAirSample *air)
+{
+	gboolean any = FALSE;
+	guint    i;
+
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+	{
+		if (!(air->content[i] >= 0.0f) || !isfinite (air->content[i]))
+			return FALSE;
+		any = any || air->content[i] > 0.0f;
+	}
+	return !any || (air->temperature > 0.0f && isfinite (air->temperature));
+}
+
 /* What follows from masses and energy. */
 static void
 settle (Zone *zone)
@@ -394,8 +418,17 @@ settle (Zone *zone)
 	}
 	zone->temperature = b > 0.0 ? 2.0 * zone->energy / (a + sqrt (a * a + 2.0 * b * zone->energy)) : zone->energy / a;
 	cv = a + b * zone->temperature;
-	zone->pressure = r * zone->temperature / zone->volume;
 	zone->density = zone->total / zone->volume;
+	if (r < 1e-6 * cv)
+	{
+		/* only soot is left: that presses on nothing */
+		zone->pressure = 0.0;
+		zone->gamma = 1.4;
+		zone->enthalpy = zone->energy / zone->total;
+		zone->push = 0.0;
+		return;
+	}
+	zone->pressure = r * zone->temperature / zone->volume;
 	zone->gamma = 1.0 + r / cv;
 	zone->enthalpy = (zone->energy + zone->pressure * zone->volume) / zone->total;
 	/* as heat capacities grow with the temperature this is not the enthalpy */
@@ -419,6 +452,46 @@ enthalpy_of (guint   species,
 	const Species *s = &species_table[species];
 
 	return energy_of (species, temperature) + (s->molar > 0.0 ? GAS_CONSTANT / s->molar * temperature : 0.0);
+}
+
+/* Puts @mass kg of @species with @energy joules into a zone, as far as it holds
+ * them.  Returns the kg that came in. */
+static gdouble
+put (Zone   *zone,
+     guint   species,
+     gdouble mass,
+     gdouble energy)
+{
+	gdouble a = 0.0;
+	gdouble b = 0.0;
+	guint   i;
+
+	if (mass > 0.0 && zone->total + mass > DENSEST * zone->volume)
+	{
+		const gdouble some = MAX (DENSEST * zone->volume - zone->total, 0.0);
+
+		energy *= some / mass;
+		mass = some;
+	}
+	zone->mass[species] = MAX (zone->mass[species] + mass, 0.0);
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+	{
+		a += zone->mass[i] * species_table[i].cv;
+		b += zone->mass[i] * species_table[i].slope;
+	}
+	/* a zone that something else made hotter stays so */
+	zone->energy = CLAMP (zone->energy + energy, 0.0, MAX (zone->energy, HOTTEST * (a + 0.5 * b * HOTTEST)));
+	settle (zone);
+	return mass;
+}
+
+/* Heat for a zone, or cold: that not below 50 K. */
+static void
+warm (Zone    *zone,
+      gdouble  joules)
+{
+	joules = MAX (joules, MIN (0.0, zone->energy * (50.0 / MAX (zone->temperature, 50.0) - 1.0)));
+	(void) put (zone, LRG_AIR_NITROGEN, 0.0, joules);
 }
 
 /* What burning a kg of @species adds to the energy of a zone: the heat, and
@@ -509,11 +582,69 @@ find_thing (LrgAirGas *self,
 	return NULL;
 }
 
-static gint
-zone_at_point (LrgAirGas    *self,
-               const gfloat *point)
+/* The number of the room at @point.  What stands on a floor or hangs on a wall
+ * often has its middle in a solid cell: then it is that of the air beside it,
+ * above first; and at the end of a duct that of the first air along @way.  0
+ * beyond the grid and where there is only wall, which is told in @out_solid. */
+static guint
+room_near (LrgAirGas    *self,
+           const gfloat *point,
+           const gfloat *way,
+           gboolean     *out_solid)
 {
-	return self->snap != NULL ? zone_of_room (self, lrg_air_snapshot_get_room_at (self->snap, point)) : OUTSIDE;
+	static const gint8 beside[6][3] = { { 0, 1, 0 }, { 1, 0, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 } };
+	const gfloat       h = self->snap != NULL ? lrg_air_snapshot_get_cell_size (self->snap, 0) : 1.0f;
+	gfloat             origin[3];
+	guint              n[3];
+	guint              room;
+	guint              far;
+	guint              i;
+	guint              k;
+
+	*out_solid = FALSE;
+	if (self->snap == NULL)
+		return 0;
+	room = lrg_air_snapshot_get_room_at (self->snap, point);
+	if (room != 0)
+		return room;
+	lrg_air_snapshot_get_origin (self->snap, origin);
+	lrg_air_snapshot_get_n_cells (self->snap, 0, n);
+	for (k = 0; k < 3; k++)
+		if (!(point[k] >= origin[k] && point[k] < origin[k] + h * (gfloat) n[k]))
+			return 0;
+	/* a duct may end in a thick wall, a thing is no further in than its size */
+	for (far = 1; far <= (way != NULL ? 8u : 3u); far++)
+		for (i = 0; i < (way != NULL ? 1u : 6u); i++)
+		{
+			gfloat at[3];
+
+			for (k = 0; k < 3; k++)
+				at[k] = point[k] + h * (gfloat) far * (way != NULL ? way[k] : (gfloat) beside[i][k]);
+			room = lrg_air_snapshot_get_room_at (self->snap, at);
+			if (room != 0)
+				return room;
+		}
+	*out_solid = TRUE;
+	return 0;
+}
+
+static gint
+zone_near (LrgAirGas    *self,
+           Thing        *thing,
+           const gfloat *point,
+           const gfloat *way)
+{
+	gboolean solid;
+	guint    room = room_near (self, point, way, &solid);
+
+	if (solid && !thing->told)
+	{
+		thing->told = TRUE;
+		g_warning ("LrgAirGas: %s %u at (%.2f, %.2f, %.2f) is in something solid, with no air near it",
+		           thing->kind == THING_TANK ? "tank" : thing->kind == THING_FAN ? "fan" : "source", thing->id,
+		           (gdouble) point[0], (gdouble) point[1], (gdouble) point[2]);
+	}
+	return zone_of_room (self, room);
 }
 
 /* The air of @room of the new place @snap, from what was there before. */
@@ -546,22 +677,24 @@ inherit (LrgAirGas        *self,
 	while ((gsize) ((hi[0] - lo[0]) / step + 1) * (gsize) ((hi[1] - lo[1]) / step + 1)
 	       * (gsize) ((hi[2] - lo[2]) / step + 1) > 20000u)
 		step++;
-	for (c[2] = lo[2]; c[2] < hi[2]; c[2] += step)
-		for (c[1] = lo[1]; c[1] < hi[1]; c[1] += step)
-			for (c[0] = lo[0]; c[0] < hi[0]; c[0] += step)
-			{
-				LrgAirCell now;
-				LrgAirCell then;
+	/* a narrow room can lie between the cells that are looked at */
+	for (; sum <= 0.0 && step > 0; step = step > 1 ? 1 : 0)
+		for (c[2] = lo[2]; c[2] < hi[2]; c[2] += step)
+			for (c[1] = lo[1]; c[1] < hi[1]; c[1] += step)
+				for (c[0] = lo[0]; c[0] < hi[0]; c[0] += step)
+				{
+					LrgAirCell now;
+					LrgAirCell then;
 
-				if (!lrg_air_snapshot_get_cell (snap, 1, c[0], c[1], c[2], &now) || now.room != room->id
-				    || !lrg_air_snapshot_get_cell (self->snap, 1, c[0], c[1], c[2], &then) || then.room == 0)
-					continue;
-				i = before->len;
-				if (then.room < index->len && g_array_index (index, gint, then.room) != OUTSIDE)
-					i = (guint) g_array_index (index, gint, then.room);
-				weight[i] += now.volume;
-				sum += now.volume;
-			}
+					if (!lrg_air_snapshot_get_cell (snap, 1, c[0], c[1], c[2], &now) || now.room != room->id
+					    || !lrg_air_snapshot_get_cell (self->snap, 1, c[0], c[1], c[2], &then) || then.room == 0)
+						continue;
+					i = before->len;
+					if (then.room < index->len && g_array_index (index, gint, then.room) != OUTSIDE)
+						i = (guint) g_array_index (index, gint, then.room);
+					weight[i] += now.volume;
+					sum += now.volume;
+				}
 	if (sum <= 0.0)
 	{
 		fill_zone (out, &self->outside);
@@ -706,7 +839,7 @@ place_things (LrgAirGas *self)
 					thing->zone = (gint) z;
 			link.kind = LINK_TANK;
 			link.a = thing->zone;
-			link.b = zone_at_point (self, thing->at);
+			link.b = zone_near (self, thing, thing->at, NULL);
 			link.area = thing->hole;
 			break;
 		}
@@ -714,22 +847,26 @@ place_things (LrgAirGas *self)
 		{
 			gfloat way[3] = { thing->to[0] - thing->at[0], thing->to[1] - thing->at[1], thing->to[2] - thing->at[2] };
 			gfloat length = sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+			gfloat back[3];
 
 			link.kind = LINK_FAN;
-			link.a = zone_at_point (self, thing->at);
-			link.b = zone_at_point (self, thing->to);
+			for (k = 0; length > 0.0f && k < 3; k++)
+				link.normal[k] = way[k] / length;
+			/* what ends in a wall goes on through it */
+			for (k = 0; k < 3; k++)
+				back[k] = -link.normal[k];
+			link.a = zone_near (self, thing, thing->at, length > 0.0f ? back : NULL);
+			link.b = zone_near (self, thing, thing->to, length > 0.0f ? link.normal : NULL);
 			link.high = thing->to[1];
 			link.flow = thing->rate;
 			link.stop = thing->temperature;
 			/* a grille with 5 m/s */
 			link.area = MAX (thing->rate / 5.0, 1e-4);
-			for (k = 0; length > 0.0f && k < 3; k++)
-				link.normal[k] = way[k] / length;
 			break;
 		}
 		case THING_SOURCE:
 		default:
-			thing->zone = zone_at_point (self, thing->at);
+			thing->zone = zone_near (self, thing, thing->at, NULL);
 			continue;
 		}
 		if (link.a != link.b)
@@ -885,9 +1022,11 @@ squeeze (gdouble p,
          gdouble gamma,
          gdouble drop)
 {
-	gdouble ratio = MAX (1.0 - drop / p, 0.0);
+	gdouble ratio = p > 0.0 ? MAX (1.0 - drop / p, 0.0) : 1.0;
 	gdouble choked = pow (2.0 / (gamma + 1.0), gamma / (gamma - 1.0));
 
+	if (p <= 0.0)
+		return 0.0;
 	ratio = MAX (ratio, choked);
 	return sqrt (2.0 * gamma / (gamma - 1.0) * p * density * (pow (ratio, 2.0 / gamma) - pow (ratio, (gamma + 1.0) / gamma)));
 }
@@ -965,12 +1104,12 @@ link_flow (LrgAirGas  *self,
 		if (mean > 0.0)
 		{
 			link->ab = flow;
-			*out_slope_ab = MAX (0.5 * flow / mean, 0.8 * flow / p);
+			*out_slope_ab = MAX (0.5 * flow / mean, p > 0.0 ? 0.8 * flow / p : 0.0);
 		}
 		else
 		{
 			link->ba = flow;
-			*out_slope_ba = MAX (-0.5 * flow / mean, 0.8 * flow / p);
+			*out_slope_ba = MAX (-0.5 * flow / mean, p > 0.0 ? 0.8 * flow / p : 0.0);
 		}
 		return;
 	}
@@ -1078,7 +1217,8 @@ flows_at (LrgAirGas     *self,
 	for (i = 0; i < self->zones->len; i++)
 	{
 		const Zone *z = &g_array_index (self->zones, Zone, i);
-		gdouble     scale = z->volume / (z->gamma - 1.0) * MAX (z->pressure, 1.0);
+		/* what was empty is measured by what comes into it */
+		gdouble     scale = z->volume / (z->gamma - 1.0) * MAX (MAX (z->pressure, p[i]), 1.0);
 
 		worst = MAX (worst, fabs (rest[i]) / scale);
 	}
@@ -1160,10 +1300,9 @@ apply_things (LrgAirGas *self,
 			continue;
 		z = zone_at (self, thing->zone);
 		in = MAX (thing->rate * dt, -z->mass[thing->species]);
-		z->mass[thing->species] += in;
-		z->energy += in * enthalpy_of (thing->species, in >= 0.0 ? thing->temperature : z->temperature) + thing->watts * dt;
-		z->energy = MAX (z->energy, 0.0);
-		settle (z);
+		(void) put (z, thing->species, in, in * enthalpy_of (thing->species, in >= 0.0 ? thing->temperature : z->temperature));
+		if (thing->watts != 0.0)
+			warm (z, thing->watts * dt);
 	}
 	for (i = 0; i < self->zones->len; i++)
 	{
@@ -1243,8 +1382,9 @@ advance (LrgAirGas *self,
 		error = flows_at (self, p, dt, rest, diagonal, coupling);
 		for (turn = 0; turn < 40u && error > CLOSE; turn++)
 		{
-			gdouble step = 1.0;
-			guint   half;
+			const gdouble had = error;
+			gdouble       step = 1.0;
+			guint         half;
 
 			solve_step (self, rest, diagonal, coupling, x, work, work + n, work + 2u * n);
 			for (half = 0; half < 10u; half++, step *= 0.5)
@@ -1254,13 +1394,26 @@ advance (LrgAirGas *self,
 				for (i = 0; i < n; i++)
 					try[i] = MAX (p[i] + step * x[i], 0.2 * p[i]);
 				now = flows_at (self, try, dt, rest, diagonal, coupling);
-				if (now < error || half == 9u)
+				/* near a root the flow goes with sqrt (dp), whose Newton step
+				 * is twice as long as it should be: from one side to the
+				 * other and back for ever.  So it has to bring something. */
+				if (now < (1.0 - 0.3 * step) * error || half == 9u)
 				{
 					error = now;
 					break;
 				}
 			}
 			memcpy (p, try, n * sizeof *p);
+			if (half == 9u && error > 0.99 * had)
+				break;             /* a corner of a fan, say */
+		}
+		/* in a shorter step the rooms count for more against what is between
+		 * them, and it does get there */
+		if (error > 1e-6 && dt > 1e-6 && self->parts > 0)
+		{
+			self->parts--;
+			dt *= 0.25;
+			continue;
 		}
 		for (i = 0; i < n; i++)
 			g_array_index (self->zones, Zone, i).leaving = 0.0;
@@ -1280,8 +1433,11 @@ advance (LrgAirGas *self,
 			if (z->total > 0.0 && z->pressure > 1.0)
 				most = MAX (most, z->leaving / z->total);
 		}
-		if (most <= MOST_OUT || dt < 1e-6)
+		/* what goes round between large openings and small rooms a thousand times
+		 * a second need not be followed for ever: longer steps are stable too */
+		if (most <= MOST_OUT || dt < 1e-6 || self->parts == 0)
 			break;
+		self->parts--;
 		dt *= MAX (0.9 * MOST_OUT / most, 0.1);
 	}
 	/* a room with next to nothing in it gives no more than it has */
@@ -1429,11 +1585,15 @@ void
 lrg_air_gas_step (LrgAirGas *self,
                   gdouble    dt)
 {
-	guint stride;
-	guint i;
+	gdouble longest;
+	guint   stride;
+	guint   i;
 
 	g_return_if_fail (LRG_IS_AIR_GAS (self));
 	g_return_if_fail (dt >= 0.0 && isfinite (dt));
+
+	longest = MAX (dt / MOST_STEPS, 0.1);
+	self->parts = MOST_PARTS;
 
 	/* in a town the wind at an opening is that of up to three steps before */
 	stride = self->wind_new ? 1u : CLAMP (self->links->len / 400u, 1u, 4u);
@@ -1450,10 +1610,12 @@ lrg_air_gas_step (LrgAirGas *self,
 		for (k = 0; k < 3; k++)
 			out[k] = link->a == OUTSIDE ? -link->normal[k] : link->normal[k];
 		link->wind = self->wind (link->center, out, self->wind_data);
+		if (!isfinite (link->wind))
+			link->wind = 0.0;
 	}
 	while (dt > 1e-9)
 	{
-		gdouble step = MIN (dt, 0.1);
+		gdouble step = MIN (dt, longest);
 		gdouble done = 0.0;
 
 		for (i = 0; i < self->zones->len; i++)
@@ -1848,6 +2010,7 @@ lrg_air_gas_set_outside (LrgAirGas          *self,
                          const LrgAirSample *air)
 {
 	g_return_if_fail (LRG_IS_AIR_GAS (self) && air != NULL);
+	g_return_if_fail (air->pressure >= 0.0 && isfinite (air->pressure) && (air->pressure <= 0.0 || is_air (air)));
 
 	self->outside = *air;
 	self->outside.outside = TRUE;
@@ -1898,7 +2061,7 @@ lrg_air_gas_fill (LrgAirGas          *self,
 	gboolean any = FALSE;
 	guint    i;
 
-	g_return_val_if_fail (LRG_IS_AIR_GAS (self) && air != NULL, FALSE);
+	g_return_val_if_fail (LRG_IS_AIR_GAS (self) && air != NULL && is_air (air), FALSE);
 
 	for (i = 0; i < self->zones->len; i++)
 	{
@@ -1942,6 +2105,7 @@ lrg_air_gas_release (LrgAirGas     *self,
 	Zone *z;
 
 	g_return_val_if_fail (LRG_IS_AIR_GAS (self) && (guint) species < LRG_AIR_N_SPECIES, 0.0);
+	g_return_val_if_fail (isfinite (mass) && (mass <= 0.0 || (temperature > 0.0 && isfinite (temperature))), 0.0);
 
 	number = zone_of_room (self, room);
 	if (number == OUTSIDE)
@@ -1952,10 +2116,7 @@ lrg_air_gas_release (LrgAirGas     *self,
 		mass = MAX (mass, -z->mass[species]);
 		temperature = z->temperature;
 	}
-	z->mass[species] += mass;
-	z->energy = MAX (z->energy + mass * energy_of (species, temperature), 0.0);
-	settle (z);
-	return mass;
+	return put (z, species, mass, mass * energy_of (species, MIN (temperature, HOTTEST)));
 }
 
 void
@@ -1966,15 +2127,13 @@ lrg_air_gas_heat (LrgAirGas *self,
 	gint  number;
 	Zone *z;
 
-	g_return_if_fail (LRG_IS_AIR_GAS (self));
+	g_return_if_fail (LRG_IS_AIR_GAS (self) && isfinite (joules));
 
 	number = zone_of_room (self, room);
 	if (number == OUTSIDE)
 		return;
 	z = zone_at (self, number);
-	/* not colder than 50 K */
-	z->energy = MAX (z->energy + joules, MIN (z->energy, z->energy * 50.0 / MAX (z->temperature, 50.0)));
-	settle (z);
+	warm (z, joules);
 }
 
 gdouble
@@ -1990,8 +2149,10 @@ lrg_air_gas_burn (LrgAirGas *self,
 	gdouble      share;
 	gdouble      poor;
 
-	g_return_val_if_fail (LRG_IS_AIR_GAS (self), 0.0);
+	g_return_val_if_fail (LRG_IS_AIR_GAS (self) && isfinite (joules) && isfinite (soot), 0.0);
 
+	/* a kilogram of oxygen does not burn more than its own weight of fuel */
+	soot = CLAMP (soot, 0.0, 1.0);
 	number = zone_of_room (self, room);
 	if (number == OUTSIDE)
 		return joules;             /* there is enough outside */
@@ -2012,11 +2173,11 @@ lrg_air_gas_burn (LrgAirGas *self,
 	z->mass[LRG_AIR_CARBON_DIOXIDE] += kg * 1.30;
 	z->mass[LRG_AIR_WATER_VAPOUR] += kg * 0.45;
 	z->mass[LRG_AIR_CARBON_MONOXIDE] += kg * 0.1 * poor;
-	z->mass[LRG_AIR_SOOT] += kg * MAX (soot, 0.0);
+	z->mass[LRG_AIR_SOOT] += kg * soot;
 	/* what the fuel brings comes at 298 K */
 	z->energy += joules + kg * (1.30 * energy_of (LRG_AIR_CARBON_DIOXIDE, 298.15) + 0.45 * energy_of (LRG_AIR_WATER_VAPOUR, 298.15)
 	                            + 0.1 * poor * energy_of (LRG_AIR_CARBON_MONOXIDE, 298.15)
-	                            + MAX (soot, 0.0) * energy_of (LRG_AIR_SOOT, 298.15)
+	                            + soot * energy_of (LRG_AIR_SOOT, 298.15)
 	                            - energy_of (LRG_AIR_OXYGEN, 298.15));
 	settle (z);
 	return joules;
@@ -2064,13 +2225,14 @@ lrg_air_gas_add_source (LrgAirGas     *self,
 	Thing thing;
 
 	g_return_val_if_fail (LRG_IS_AIR_GAS (self) && point != NULL && (guint) species < LRG_AIR_N_SPECIES, 0);
+	g_return_val_if_fail (isfinite (rate) && isfinite (watts) && (rate <= 0.0 || (temperature > 0.0 && isfinite (temperature))), 0);
 
 	memset (&thing, 0, sizeof thing);
 	thing.kind = THING_SOURCE;
 	memcpy (thing.at, point, sizeof thing.at);
 	thing.species = species;
 	thing.rate = rate;
-	thing.temperature = temperature;
+	thing.temperature = MIN (temperature, HOTTEST);
 	thing.watts = watts;
 	return add_thing (self, &thing);
 }
@@ -2085,6 +2247,7 @@ lrg_air_gas_add_fan (LrgAirGas    *self,
 	Thing thing;
 
 	g_return_val_if_fail (LRG_IS_AIR_GAS (self) && from != NULL && to != NULL && flow >= 0.0 && pressure > 0.0, 0);
+	g_return_val_if_fail (isfinite (flow) && isfinite (pressure), 0);
 
 	memset (&thing, 0, sizeof thing);
 	thing.kind = THING_FAN;
@@ -2105,6 +2268,7 @@ lrg_air_gas_add_tank (LrgAirGas          *self,
 	Zone  zone;
 
 	g_return_val_if_fail (LRG_IS_AIR_GAS (self) && point != NULL && volume > 0.0 && air != NULL, 0);
+	g_return_val_if_fail (isfinite (volume) && is_air (air), 0);
 
 	memset (&thing, 0, sizeof thing);
 	thing.kind = THING_TANK;
@@ -2125,7 +2289,7 @@ lrg_air_gas_set_hole (LrgAirGas *self,
 {
 	Thing *thing;
 
-	g_return_if_fail (LRG_IS_AIR_GAS (self) && area >= 0.0);
+	g_return_if_fail (LRG_IS_AIR_GAS (self) && area >= 0.0 && isfinite (area));
 
 	thing = find_thing (self, tank);
 	if (thing == NULL || thing->kind != THING_TANK)
