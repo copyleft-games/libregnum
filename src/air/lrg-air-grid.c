@@ -299,6 +299,22 @@ edge_side (const gdouble *a,
 	return -((a[0] - b[0]) * (pv - b[1]) - (a[1] - b[1]) * (pu - b[0]));
 }
 
+/* The first and last of @n lines between two places.  Something can be thousands
+ * of kilometres off, where a cell has no number that fits, or nowhere. */
+static gint
+first_line (gdouble at,
+            gint    n)
+{
+	return !(at > 0.0) ? 0 : at < (gdouble) n ? (gint) ceil (at) : n;
+}
+
+static gint
+last_line (gdouble at,
+           gint    n)
+{
+	return !(at >= 0.0) ? -1 : at < (gdouble) n ? MIN ((gint) floor (at), n - 1) : n - 1;
+}
+
 static void
 raster_mesh (Shape         *shape,
              const gint    *n_bricks,
@@ -381,10 +397,10 @@ raster_mesh (Shape         *shape,
 				lo[1] = MIN (lo[1], corner[k][1]);
 				hi[1] = MAX (hi[1], corner[k][1]);
 			}
-			from[0] = (gint) ceil (MAX (lo[0], 0.0));
-			from[1] = (gint) ceil (MAX (lo[1], 0.0));
-			to[0] = (gint) floor (MIN (hi[0], n_bricks[u] * AIR_B - 1.0));
-			to[1] = (gint) floor (MIN (hi[1], n_bricks[v] * AIR_B - 1.0));
+			from[0] = first_line (lo[0], n_bricks[u] * AIR_B);
+			from[1] = first_line (lo[1], n_bricks[v] * AIR_B);
+			to[0] = last_line (hi[0], n_bricks[u] * AIR_B);
+			to[1] = last_line (hi[1], n_bricks[v] * AIR_B);
 			meeting.triangle = (guint32) i;
 			meeting.turn = facing[i * 3u + axis] < 0.0 ? 1 : -1;
 			for (meeting.line[1] = from[1]; meeting.line[1] <= to[1]; meeting.line[1]++)

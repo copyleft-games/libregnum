@@ -191,6 +191,32 @@ test_nowhere (void)
 	}
 }
 
+/* Things that fell out of the level or were put there by a broken file: their
+ * cells have numbers beyond an integer, and searching those took for ever. */
+static void
+test_far_things (void)
+{
+	static const gfloat   far[] = { 4294967296.0f, -4294967296.0f, 1e20f, 3e37f, 3e9f };
+	g_autoptr(LrgWorld3D) world = NULL;
+	LrgAirComponent      *air;
+	guint                 i;
+
+	if (!in_child ())
+		return;
+	world = make_room ();
+	for (i = 0; i < G_N_ELEMENTS (far); i++)
+	{
+		add_box (world, far[i], 1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+		add_box (world, 1.0f, far[i], 1.0f, 1.0f, 1.0f, 1.0f);
+		add_box (world, 1.0f, 1.0f, far[i], 1.0f, 1.0f, 1.0f);
+		/* and one that reaches from there to here */
+		add_box (world, 1.0f, -3.0f, 1.0f, 1.0f, 1.0f, fabsf (far[i]));
+	}
+	air = add_air (world, "Air", small, LRG_AIR_QUALITY_LOW);
+	g_assert_true (lrg_air_component_prepare (air));
+	run (world, 3);
+}
+
 /* One runs, the other waits and takes over. */
 static void
 test_two (void)
@@ -540,6 +566,7 @@ main (int   argc,
 	g_test_add_func ("/air/level/kilometres", test_kilometres);
 	g_test_add_func ("/air/level/tiny-cells", test_tiny_cells);
 	g_test_add_func ("/air/level/nowhere", test_nowhere);
+	g_test_add_func ("/air/level/far-things", test_far_things);
 	g_test_add_func ("/air/level/two", test_two);
 	g_test_add_func ("/air/level/taken-apart", test_taken_apart);
 	g_test_add_func ("/air/level/flashes", test_flashes);
