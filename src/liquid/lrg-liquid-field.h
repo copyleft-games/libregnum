@@ -32,6 +32,11 @@ typedef struct _LrgLiquidSample LrgLiquidSample;
  * @velocity: (array fixed-size=3): of the liquid, m/s
  * @density: kg/m3
  * @viscosity: Pa s
+ * @excess: how much higher the surface is than the pressure at the point tells,
+ *   in metres of the liquid: 0 in still and in shallow liquid; deep under the
+ *   crest of a wave nearly the height of the crest
+ * @acceleration: (array fixed-size=3): of the liquid, m/s2, 0 unless a field knows
+ *   it
  *
  * Liquid at a point.  The point is in it when it lies between @floor and
  * @surface.
@@ -45,6 +50,8 @@ struct _LrgLiquidSample
 	gfloat velocity[3];
 	gfloat density;
 	gfloat viscosity;
+	gfloat excess;
+	gfloat acceleration[3];
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -67,6 +74,7 @@ G_DECLARE_INTERFACE (LrgLiquidField, lrg_liquid_field, LRG, LIQUID_FIELD, GObjec
  * @parent_iface: the parent interface
  * @sample: see lrg_liquid_field_sample()
  * @push: (nullable): see lrg_liquid_field_push()
+ * @hold: (nullable): see lrg_liquid_field_hold()
  *
  * What an #LrgLiquidField implements.
  *
@@ -84,9 +92,15 @@ struct _LrgLiquidFieldInterface
 	                    gfloat           radius,
 	                    const gfloat    *impulse,
 	                    gfloat           volume);
+	gboolean (*hold)   (LrgLiquidField  *self,
+	                    guint64          key,
+	                    const gfloat    *point,
+	                    const gfloat    *half,
+	                    gfloat           heading,
+	                    gfloat           volume);
 
 	/*< private >*/
-	gpointer _reserved[6];
+	gpointer _reserved[5];
 };
 
 /**
@@ -126,6 +140,31 @@ void lrg_liquid_field_push (LrgLiquidField *self,
                             gfloat          radius,
                             const gfloat   *impulse,
                             gfloat          volume);
+
+/**
+ * lrg_liquid_field_hold:
+ * @self: an #LrgLiquidField
+ * @key: which body, the same number every time
+ * @point: (array fixed-size=3): the middle of what is under water of it
+ * @half: (array fixed-size=2): half of its length and of its width, metres
+ * @heading: where its length points, radians from x towards z
+ * @volume: m3 it displaces now, 0 when it has left
+ *
+ * Where a body is in the liquid, told whenever it moves.  A field that computes
+ * the waves of what moves in it needs this; others ignore it.
+ *
+ * Returns: %TRUE when the liquid makes the body's waves itself, so that nobody
+ *   has to estimate what they take from it
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_liquid_field_hold (LrgLiquidField *self,
+                                guint64         key,
+                                const gfloat   *point,
+                                const gfloat   *half,
+                                gfloat          heading,
+                                gfloat          volume);
 
 #define LRG_TYPE_LIQUID_BASIN (lrg_liquid_basin_get_type ())
 

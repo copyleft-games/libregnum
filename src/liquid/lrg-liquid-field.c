@@ -63,6 +63,8 @@ lrg_liquid_field_sample (LrgLiquidField  *self,
 {
 	g_return_val_if_fail (LRG_IS_LIQUID_FIELD (self), FALSE);
 	g_return_val_if_fail (point != NULL && out != NULL, FALSE);
+	out->excess = 0.0f;
+	memset (out->acceleration, 0, sizeof out->acceleration);
 	return LRG_LIQUID_FIELD_GET_IFACE (self)->sample (self, point, out);
 }
 
@@ -80,6 +82,22 @@ lrg_liquid_field_push (LrgLiquidField *self,
 	iface = LRG_LIQUID_FIELD_GET_IFACE (self);
 	if (iface->push != NULL)
 		iface->push (self, point, radius, impulse, volume);
+}
+
+gboolean
+lrg_liquid_field_hold (LrgLiquidField *self,
+                       guint64         key,
+                       const gfloat   *point,
+                       const gfloat   *half,
+                       gfloat          heading,
+                       gfloat          volume)
+{
+	LrgLiquidFieldInterface *iface;
+
+	g_return_val_if_fail (LRG_IS_LIQUID_FIELD (self), FALSE);
+	g_return_val_if_fail (point != NULL && half != NULL, FALSE);
+	iface = LRG_LIQUID_FIELD_GET_IFACE (self);
+	return iface->hold != NULL && iface->hold (self, key, point, half, heading, volume);
 }
 
 /* ==========================================================================
