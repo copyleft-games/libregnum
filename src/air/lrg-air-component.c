@@ -1070,7 +1070,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * How much is worked out; off at first.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_QUALITY] = g_param_spec_enum ("quality", NULL, "How much is worked out", LRG_TYPE_AIR_QUALITY, LRG_AIR_QUALITY_OFF, rw);
 
@@ -1079,7 +1079,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * Metres along x that have air, about the entity.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "m along x", 1.0f, 4096.0f, 64.0f, rw);
 
@@ -1088,7 +1088,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * Metres up from the entity.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SIZE_Y] = g_param_spec_float ("size-y", NULL, "m up", 1.0f, 1024.0f, 16.0f, rw);
 
@@ -1097,7 +1097,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * Metres along z.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "m along z", 1.0f, 4096.0f, 64.0f, rw);
 
@@ -1108,7 +1108,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 * large box gets larger ones all the same: rooms are searched in at most
 	 * some 17 million cells of twice the size.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Finest cell in m, 0 by quality", 0.0f, 1.0f, 0.0f, rw);
 
@@ -1119,7 +1119,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 * takes more it leaves things out (lrg_air_component_get_thrift()), and
 	 * takes them up again when there is time.  0 for no limit.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_BUDGET] = g_param_spec_float ("budget", NULL, "ms a frame, 0 for no limit", 0.0f, 1000.0f, 4.0f, rw);
 
@@ -1128,7 +1128,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * Whether sound travels through the level.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SOUND] = g_param_spec_boolean ("sound", NULL, "Sound through the level", TRUE, rw);
 
@@ -1137,7 +1137,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * Whether there is wind, and gas in rooms.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_FLOW] = g_param_spec_boolean ("flow", NULL, "Wind and gas", TRUE, rw);
 
@@ -1146,7 +1146,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * Whether there is smoke that can be seen, from medium quality on.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SMOKE] = g_param_spec_boolean ("smoke", NULL, "Smoke that can be seen", TRUE, rw);
 
@@ -1156,7 +1156,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 * Whether all cloth, hair, trees, grass, water, rain and particles follow
 	 * the wind (#LrgAirFlowComponent:follow-all).
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_FOLLOW_ALL] = g_param_spec_boolean ("follow-all", NULL, "Everything soft follows the wind", TRUE, rw);
 
@@ -1165,7 +1165,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * Of the weather, m/s in 10 m.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_WIND_SPEED] = g_param_spec_float ("wind-speed", NULL, "m/s at 10 m", 0.0f, 150.0f, 0.0f, rw);
 
@@ -1174,7 +1174,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * Where it blows to, degrees from x to z.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_WIND_HEADING] = g_param_spec_float ("wind-heading", NULL, "Degrees from x to z", -36000.0f, 36000.0f, 0.0f, rw);
 
@@ -1183,7 +1183,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * Kelvin outside.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "K outside", 50.0f, 2000.0f, 293.15f, rw);
 
@@ -1192,7 +1192,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * Relative humidity outside.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_HUMIDITY] = g_param_spec_float ("humidity", NULL, "Relative humidity", 0.0f, 1.0f, 0.5f, rw);
 
@@ -1202,7 +1202,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 * Of the gusts.  The same seed blows the same gusts on every machine and every
 	 * time, a different one others.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SEED] = g_param_spec_uint ("seed", NULL, "Of the gusts", 0, G_MAXUINT, 1, rw);
 
@@ -1211,7 +1211,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * #LrgAirSoundComponent:microphone.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_MICROPHONE] = g_param_spec_string ("microphone", NULL, "What records", NULL, rw);
 
@@ -1220,7 +1220,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 *
 	 * A file of baked responses (#LrgAirSoundComponent:responses).
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_RESPONSES] = g_param_spec_string ("responses", NULL, "Baked responses (.rair)", NULL, rw);
 
@@ -1233,7 +1233,7 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 * not prepared (lrg_air_component_prepare()) has no walls and no rooms until
 	 * its grid is made.  Without it, and offline, every step waits.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_BACKGROUND] = g_param_spec_boolean ("background", NULL, "Work out the grid beside the game", TRUE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

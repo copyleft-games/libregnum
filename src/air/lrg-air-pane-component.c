@@ -679,7 +679,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 * Metres along x of its entity.  The smallest of the three is the way
 	 * through the pane.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "m along x", 0.001f, 100.0f, 1.0f, flags);
 
@@ -688,7 +688,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 *
 	 * Metres along y.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SIZE_Y] = g_param_spec_float ("size-y", NULL, "m along y", 0.001f, 100.0f, 1.0f, flags);
 
@@ -697,7 +697,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 *
 	 * Metres along z.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "m along z", 0.001f, 100.0f, 0.01f, flags);
 
@@ -706,7 +706,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 *
 	 * Of the glass, in metres.  The pane may be drawn thicker than that.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_THICKNESS] = g_param_spec_float ("thickness", NULL, "m of glass", 0.0001f, 1.0f, 0.004f, flags);
 
@@ -716,7 +716,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 * The bending stress it holds, in MPa: 45 for new float glass (EN 572-1),
 	 * 15 to 25 for old and scratched panes, 120 for toughened ones (EN 12150).
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "MPa", 0.01f, 10000.0f, 45.0f, flags);
 
@@ -726,7 +726,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 * In how many pieces it falls: bodies that the wind carries and that are
 	 * heard when they land.  0 for none, when a game makes its own.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SHARDS] = g_param_spec_uint ("shards", NULL, "Pieces it breaks into", 0, 400, 20, flags);
 
@@ -736,7 +736,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 * Whether it is broken.  Setting it breaks it, with shards and sound; taking it
 	 * back puts a new pane in.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_BROKEN] = g_param_spec_boolean ("broken", NULL, "Whether it is broken", FALSE, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -750,7 +750,7 @@ lrg_air_pane_component_class_init (LrgAirPaneComponentClass *klass)
 	 * It broke.  Its entity is switched off already: this is the time for
 	 * shards and a sound.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	signals[SIGNAL_BROKE] = g_signal_new ("broke", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                      G_TYPE_NONE, 1, G_TYPE_DOUBLE);

@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Shots
 #+end_quote
 
-What weapons, casings, bullets and debris sound like, in pascal 1 m away, worked out from numbers one can measure. Since 0.34.
+What weapons, casings, bullets and debris sound like, in pascal 1 m away, worked out from numbers one can measure. Since 0.35.
 
 ** In a level
 :PROPERTIES:

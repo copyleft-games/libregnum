@@ -33,7 +33,7 @@ G_BEGIN_DECLS
  *
  * Returns: Pa
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_pane_get_strength (gdouble width,
@@ -53,7 +53,7 @@ gdouble lrg_air_pane_get_strength (gdouble width,
  * hole is open for the air, sound and bodies.  It needs an
  * #LrgAirFlowComponent in the level.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirPaneComponent, lrg_air_pane_component, LRG, AIR_PANE_COMPONENT, LrgComponent)
@@ -63,7 +63,7 @@ G_DECLARE_FINAL_TYPE (LrgAirPaneComponent, lrg_air_pane_component, LRG, AIR_PANE
  *
  * Returns: (transfer full): a new #LrgAirPaneComponent
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirPaneComponent * lrg_air_pane_component_new (void);
@@ -76,7 +76,7 @@ LrgAirPaneComponent * lrg_air_pane_component_new (void);
  *
  * Returns: the pressure on it against the one that breaks it, 1 when it broke
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_pane_component_get_load (LrgAirPaneComponent *self);
@@ -87,7 +87,7 @@ gdouble lrg_air_pane_component_get_load (LrgAirPaneComponent *self);
  *
  * Breaks it: a stone, a shot.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_pane_component_break (LrgAirPaneComponent *self);

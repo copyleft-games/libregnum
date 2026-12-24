@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  * preset of #LrgAirMaterial, and `solid`, whether the air sees the entity at
  * all.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirSurfaceComponent, lrg_air_surface_component, LRG, AIR_SURFACE_COMPONENT, LrgComponent)
@@ -43,7 +43,7 @@ G_DECLARE_FINAL_TYPE (LrgAirSurfaceComponent, lrg_air_surface_component, LRG, AI
  *
  * Returns: (transfer full): a new #LrgAirSurfaceComponent
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSurfaceComponent * lrg_air_surface_component_new (const gchar *material);
@@ -55,7 +55,7 @@ LrgAirSurfaceComponent * lrg_air_surface_component_new (const gchar *material);
  *
  * Gives the entity a material that is not in the table.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_surface_component_set_custom (LrgAirSurfaceComponent *self,
@@ -68,7 +68,7 @@ void lrg_air_surface_component_set_custom (LrgAirSurfaceComponent *self,
  * Returns: (transfer full) (nullable): the material it stands for, %NULL to
  *   guess
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirMaterial * lrg_air_surface_component_ref_material (LrgAirSurfaceComponent *self);
@@ -79,7 +79,7 @@ LrgAirMaterial * lrg_air_surface_component_ref_material (LrgAirSurfaceComponent 
  *
  * Returns: whether the air sees the entity
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_surface_component_get_solid (LrgAirSurfaceComponent *self);
@@ -91,7 +91,7 @@ gboolean lrg_air_surface_component_get_solid (LrgAirSurfaceComponent *self);
  *
  * Sets #LrgAirSurfaceComponent:solid.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_surface_component_set_solid (LrgAirSurfaceComponent *self,

@@ -1,4 +1,4 @@
-# Air: sound, wind, gas, smoke, shots, liquids (0.34)
+# Air: sound, wind, gas, smoke, shots, liquids (0.35)
 
 One component, `air3d`, switches the air of a 3D level on; everything else works on the grid it makes. Reference: `docs/modules/air/index.org`; from zero: `docs/modules/air/start.org`.
 

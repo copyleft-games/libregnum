@@ -37,7 +37,7 @@ G_DECLARE_FINAL_TYPE (LrgLiquidBubbles, lrg_liquid_bubbles, LRG, LIQUID_BUBBLES,
  *
  * Returns: (transfer full): a new #LrgLiquidBubbles
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidBubbles * lrg_liquid_bubbles_new (const LrgLiquid *liquid,
@@ -57,7 +57,7 @@ LrgLiquidBubbles * lrg_liquid_bubbles_new (const LrgLiquid *liquid,
  *
  * Returns: how many bubbles were made
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_bubbles_add (LrgLiquidBubbles *self,
@@ -79,7 +79,7 @@ guint lrg_liquid_bubbles_add (LrgLiquidBubbles *self,
  * @pressure of lrg_liquid_bubbles_advance(), what more heat comes in makes
  * vapour in bubbles as large as Fritz's law has them leave a surface.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_bubbles_set_boiling (LrgLiquidBubbles *self,
@@ -95,7 +95,7 @@ void lrg_liquid_bubbles_set_boiling (LrgLiquidBubbles *self,
  *
  * Returns: K, of the liquid that is heated
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_bubbles_get_temperature (LrgLiquidBubbles *self);
@@ -105,7 +105,7 @@ gfloat lrg_liquid_bubbles_get_temperature (LrgLiquidBubbles *self);
  * @self: an #LrgLiquidBubbles
  * @sound: (nullable): hears each bubble that leaves the liquid
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_bubbles_set_sound (LrgLiquidBubbles *self,
@@ -122,7 +122,7 @@ void lrg_liquid_bubbles_set_sound (LrgLiquidBubbles *self,
  *
  * Lets them rise.  What comes out is for whatever moves the air.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_bubbles_advance (LrgLiquidBubbles *self,
@@ -140,7 +140,7 @@ void lrg_liquid_bubbles_advance (LrgLiquidBubbles *self,
  *
  * Returns: (transfer none) (array length=out_n): valid until the next call
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_liquid_bubbles_get (LrgLiquidBubbles *self,

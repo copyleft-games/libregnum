@@ -35,7 +35,7 @@ G_DECLARE_FINAL_TYPE (LrgLiquidRenderer, lrg_liquid_renderer, LRG, LIQUID_RENDER
  *
  * Returns: (transfer full): a new #LrgLiquidRenderer
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidRenderer * lrg_liquid_renderer_new (void);
@@ -48,7 +48,7 @@ LrgLiquidRenderer * lrg_liquid_renderer_new (void);
  *
  * Weighs drops against sheets.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_renderer_set_smoothing (LrgLiquidRenderer *self,
@@ -61,7 +61,7 @@ void lrg_liquid_renderer_set_smoothing (LrgLiquidRenderer *self,
  *
  * Sets how much foam there is.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_renderer_set_foam (LrgLiquidRenderer *self,
@@ -74,7 +74,7 @@ void lrg_liquid_renderer_set_foam (LrgLiquidRenderer *self,
  *
  * Sets where the glint comes from.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_renderer_set_sun (LrgLiquidRenderer *self,
@@ -91,7 +91,7 @@ void lrg_liquid_renderer_set_sun (LrgLiquidRenderer *self,
  *
  * Returns: %FALSE when nothing was drawn
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
@@ -104,7 +104,7 @@ gboolean lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
  *
  * Gives back what it has on the graphics card; the next draw makes it anew.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_renderer_release_gpu (LrgLiquidRenderer *self);
@@ -125,7 +125,7 @@ G_DECLARE_FINAL_TYPE (LrgLiquidParticlesComponent, lrg_liquid_particles_componen
  *
  * Returns: (transfer full): a new #LrgLiquidParticlesComponent
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidParticlesComponent * lrg_liquid_particles_component_new (LrgLiquidParticles *particles);
@@ -137,7 +137,7 @@ LrgLiquidParticlesComponent * lrg_liquid_particles_component_new (LrgLiquidParti
  * Returns: (transfer none) (nullable): the liquid, %NULL before the first
  *   update in a world
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidParticles * lrg_liquid_particles_component_get_particles (LrgLiquidParticlesComponent *self);
@@ -148,7 +148,7 @@ LrgLiquidParticles * lrg_liquid_particles_component_get_particles (LrgLiquidPart
  *
  * Returns: (transfer none): what draws it
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidRenderer * lrg_liquid_particles_component_get_renderer (LrgLiquidParticlesComponent *self);
@@ -163,7 +163,7 @@ LrgLiquidRenderer * lrg_liquid_particles_component_get_renderer (LrgLiquidPartic
  * Returns: (transfer none) (nullable): it, %NULL before the first update in a
  *   world with physics
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgBuoyancy * lrg_liquid_particles_component_get_buoyancy (LrgLiquidParticlesComponent *self);

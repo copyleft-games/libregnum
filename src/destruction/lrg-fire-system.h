@@ -196,7 +196,7 @@ lrg_fire_system_set_fuel_func (LrgFireSystem   *self,
  *
  * Returns: 0 .. 1
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef gdouble (*LrgFireAirFunc) (LrgFireSystem *self,
                                    const gdouble *position,
@@ -216,7 +216,7 @@ typedef gdouble (*LrgFireAirFunc) (LrgFireSystem *self,
  * without it.  lrg_air_flow_add_fire() connects a fire to the air of a level.
  * It is no part of the saved state.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void

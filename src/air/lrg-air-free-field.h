@@ -26,7 +26,7 @@ G_BEGIN_DECLS
  *
  * Most sounds an #LrgAirFreeField holds at a time, waiting ones too.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 #define LRG_AIR_FREE_FIELD_VOICES (512)
 
@@ -44,7 +44,7 @@ G_BEGIN_DECLS
  * the audio thread only adds samples up, without locks or memory.  One
  * thread may play and one may process.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirFreeField, lrg_air_free_field, LRG, AIR_FREE_FIELD, LrgAudioEffect)
@@ -55,7 +55,7 @@ G_DECLARE_FINAL_TYPE (LrgAirFreeField, lrg_air_free_field, LRG, AIR_FREE_FIELD, 
  * Returns: (transfer full): a new #LrgAirFreeField without ground, its clock
  *   at 0
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirFreeField * lrg_air_free_field_new (void);
@@ -68,7 +68,7 @@ LrgAirFreeField * lrg_air_free_field_new (void);
  *
  * Moves the listener.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_free_field_set_listener (LrgAirFreeField *self,
@@ -83,7 +83,7 @@ void lrg_air_free_field_set_listener (LrgAirFreeField *self,
  * Lets sound bounce off flat ground, as a mirror that keeps what @material
  * does not absorb.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_free_field_set_ground (LrgAirFreeField *self,
@@ -100,7 +100,7 @@ void lrg_air_free_field_set_ground (LrgAirFreeField *self,
  *
  * Returns: %FALSE when there are too many already
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_free_field_play (LrgAirFreeField *self,
@@ -117,7 +117,7 @@ gboolean lrg_air_free_field_play (LrgAirFreeField *self,
  * at the right time after what caused it, 30 ms late.  Whoever processes the
  * field a step at a time by itself, as for a film, does not need it.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_free_field_follow (LrgAirFreeField *self,
@@ -129,7 +129,7 @@ void lrg_air_free_field_follow (LrgAirFreeField *self,
  *
  * Returns: its clock: seconds processed since it was made or reset
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_free_field_get_time (LrgAirFreeField *self);
@@ -147,7 +147,7 @@ gdouble lrg_air_free_field_get_time (LrgAirFreeField *self);
  * Returns: (transfer full) (array length=out_n_samples): pascal at
  *   %LRG_AIR_PULSE_RATE
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_air_free_field_receive (LrgAirFreeField *self,

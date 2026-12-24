@@ -319,7 +319,7 @@ lrg_air_vent_component_class_init (LrgAirVentComponentClass *klass)
 	 *
 	 * What it joins.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	vent_props[VENT_KIND] = g_param_spec_enum ("kind", NULL, "What it joins", LRG_TYPE_AIR_VENT_KIND, LRG_AIR_VENT_FAN, rw);
 
@@ -329,7 +329,7 @@ lrg_air_vent_component_class_init (LrgAirVentComponentClass *klass)
 	 * m3/s that it moves with nothing against it: 0.03 for a bathroom, 0.5 for a
 	 * table fan, 5 for a tunnel.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	vent_props[VENT_FLOW] = g_param_spec_float ("flow", NULL, "m3/s", 0.0f, 10000.0f, 0.5f, rw);
 
@@ -339,7 +339,7 @@ lrg_air_vent_component_class_init (LrgAirVentComponentClass *klass)
 	 * Pascal against which it moves nothing: 30 for a bathroom fan, 100 to 500 for
 	 * one in a duct.  A #LrgAirVentKind that only stirs has no use for it.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	vent_props[VENT_PRESSURE] = g_param_spec_float ("pressure", NULL, "Pa it stalls at", 0.1f, 1e6f, 100.0f, rw);
 
@@ -349,7 +349,7 @@ lrg_air_vent_component_class_init (LrgAirVentComponentClass *klass)
 	 * Metres, of the grille or the blades: the air leaves at the flow over the
 	 * area.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	vent_props[VENT_RADIUS] = g_param_spec_float ("radius", NULL, "m of the grille", 0.01f, 50.0f, 0.2f, rw);
 
@@ -359,7 +359,7 @@ lrg_air_vent_component_class_init (LrgAirVentComponentClass *klass)
 	 * Metres behind the entity where %LRG_AIR_VENT_THROUGH takes its air: past the
 	 * wall it is in.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	vent_props[VENT_DEPTH] = g_param_spec_float ("depth", NULL, "m to the air behind it", 0.0f, 1000.0f, 0.6f, rw);
 
@@ -368,7 +368,7 @@ lrg_air_vent_component_class_init (LrgAirVentComponentClass *klass)
 	 *
 	 * Whether it is on.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	vent_props[VENT_RUNNING] = g_param_spec_boolean ("running", NULL, "Whether it is on", TRUE, rw);
 	g_object_class_install_properties (object_class, VENT_N, vent_props);
@@ -627,7 +627,7 @@ lrg_air_tank_component_class_init (LrgAirTankComponentClass *klass)
 	 * What it holds: `air`, or the nick of an #LrgAirSpecies that is a gas, such as
 	 * `oxygen` or `carbon-dioxide`.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	tank_props[TANK_GAS] = g_param_spec_string ("gas", NULL, "What it holds", "air", rw);
 
@@ -636,7 +636,7 @@ lrg_air_tank_component_class_init (LrgAirTankComponentClass *klass)
 	 *
 	 * m3 inside: 0.012 for a diver's bottle.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	tank_props[TANK_VOLUME] = g_param_spec_float ("volume", NULL, "m3", 1e-6f, 1e6f, 0.012f, rw);
 
@@ -645,7 +645,7 @@ lrg_air_tank_component_class_init (LrgAirTankComponentClass *klass)
 	 *
 	 * Absolute pressure in pascal when the level begins: 200 bar are 2e7.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	tank_props[TANK_PRESSURE] = g_param_spec_float ("pressure", NULL, "Pa, absolute", 0.0f, 1e9f, 2e7f, rw);
 
@@ -654,7 +654,7 @@ lrg_air_tank_component_class_init (LrgAirTankComponentClass *klass)
 	 *
 	 * Of the gas, in kelvin, when the level begins.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	tank_props[TANK_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "K", 1.0f, 5000.0f, 293.15f, rw);
 
@@ -663,7 +663,7 @@ lrg_air_tank_component_class_init (LrgAirTankComponentClass *klass)
 	 *
 	 * Metres across the hole or the open valve.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	tank_props[TANK_HOLE] = g_param_spec_float ("hole", NULL, "m across", 0.0f, 100.0f, 0.004f, rw);
 
@@ -672,7 +672,7 @@ lrg_air_tank_component_class_init (LrgAirTankComponentClass *klass)
 	 *
 	 * Whether gas can leave.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	tank_props[TANK_OPEN] = g_param_spec_boolean ("open", NULL, "Whether gas can leave", FALSE, rw);
 	g_object_class_install_properties (object_class, TANK_N, tank_props);
@@ -828,7 +828,7 @@ lrg_air_source_component_class_init (LrgAirSourceComponentClass *klass)
 	 *
 	 * What comes out.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	source_props[SOURCE_SPECIES] = g_param_spec_enum ("species", NULL, "What comes out", LRG_TYPE_AIR_SPECIES, LRG_AIR_METHANE, rw);
 
@@ -838,7 +838,7 @@ lrg_air_source_component_class_init (LrgAirSourceComponentClass *klass)
 	 * Grams a second: 0.01 of carbon dioxide for a person at rest, 0.2 of methane
 	 * for an open burner of a stove.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	source_props[SOURCE_RATE] = g_param_spec_float ("rate", NULL, "g/s", 0.0f, 1e6f, 0.0f, rw);
 
@@ -847,7 +847,7 @@ lrg_air_source_component_class_init (LrgAirSourceComponentClass *klass)
 	 *
 	 * Heat that it gives off besides; less than 0 cools.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	source_props[SOURCE_WATTS] = g_param_spec_float ("watts", NULL, "W", -1e8f, 1e8f, 0.0f, rw);
 
@@ -856,7 +856,7 @@ lrg_air_source_component_class_init (LrgAirSourceComponentClass *klass)
 	 *
 	 * Of what comes out, in kelvin.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	source_props[SOURCE_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "K", 1.0f, 5000.0f, 293.15f, rw);
 
@@ -865,7 +865,7 @@ lrg_air_source_component_class_init (LrgAirSourceComponentClass *klass)
 	 *
 	 * Whether it is on.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	source_props[SOURCE_RUNNING] = g_param_spec_boolean ("running", NULL, "Whether it is on", TRUE, rw);
 	g_object_class_install_properties (object_class, SOURCE_N, source_props);

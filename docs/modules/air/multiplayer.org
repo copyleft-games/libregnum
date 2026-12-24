@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Multiplayer
 #+end_quote
 
-The air is far too much to send: a room of smoke is megabytes a frame. It does not have to be sent. Everybody has the level, so everybody can work out what a shot sounds like; what has to be the same is what *happened*. =LrgAirNet= sends that. Since 0.34.
+The air is far too much to send: a room of smoke is megabytes a frame. It does not have to be sent. Everybody has the level, so everybody can work out what a shot sounds like; what has to be the same is what *happened*. =LrgAirNet= sends that. Since 0.35.
 
 ** Who decides what
 :PROPERTIES:

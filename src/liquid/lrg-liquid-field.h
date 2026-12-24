@@ -36,7 +36,7 @@ typedef struct _LrgLiquidSample LrgLiquidSample;
  * Liquid at a point.  The point is in it when it lies between @floor and
  * @surface.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 struct _LrgLiquidSample
 {
@@ -70,7 +70,7 @@ G_DECLARE_INTERFACE (LrgLiquidField, lrg_liquid_field, LRG, LIQUID_FIELD, GObjec
  *
  * What an #LrgLiquidField implements.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 struct _LrgLiquidFieldInterface
 {
@@ -100,7 +100,7 @@ struct _LrgLiquidFieldInterface
  *
  * Returns: %FALSE where there is none
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_liquid_field_sample (LrgLiquidField  *self,
@@ -118,7 +118,7 @@ gboolean lrg_liquid_field_sample (LrgLiquidField  *self,
  *
  * What a body does to the liquid.  Fields that cannot move ignore it.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_field_push (LrgLiquidField *self,
@@ -142,7 +142,7 @@ G_DECLARE_FINAL_TYPE (LrgLiquidBasin, lrg_liquid_basin, LRG, LIQUID_BASIN, GObje
  *
  * Returns: (transfer full): a new #LrgLiquidBasin
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidBasin * lrg_liquid_basin_new (const LrgLiquid *liquid,
@@ -161,7 +161,7 @@ LrgLiquidBasin * lrg_liquid_basin_new (const LrgLiquid *liquid,
  *
  * Returns: (transfer full): a new #LrgLiquidBasin
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidBasin * lrg_liquid_basin_new_from_water (const LrgLiquid   *liquid,
@@ -176,7 +176,7 @@ LrgLiquidBasin * lrg_liquid_basin_new_from_water (const LrgLiquid   *liquid,
  * Makes it flow.  In a river of an #LrgWaterBody the length of @velocity is
  * the speed and the river gives the direction.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_basin_set_current (LrgLiquidBasin *self,
@@ -188,7 +188,7 @@ void lrg_liquid_basin_set_current (LrgLiquidBasin *self,
  *
  * Returns: (transfer none): what is in it
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const LrgLiquid * lrg_liquid_basin_get_liquid (LrgLiquidBasin *self);

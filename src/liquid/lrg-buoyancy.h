@@ -37,7 +37,7 @@ typedef struct _LrgLiquidSubmerged LrgLiquidSubmerged;
  *
  * The part of a shape that is in the liquid.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 struct _LrgLiquidSubmerged
 {
@@ -72,7 +72,7 @@ void lrg_liquid_submerged_free (LrgLiquidSubmerged *self);
  *
  * Returns: %FALSE for a shape without a volume (plane, heightfield)
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_liquid_submerge_shape (LrgPhysicsShape    *shape,
@@ -96,7 +96,7 @@ typedef struct _LrgBuoyancyState LrgBuoyancyState;
  *
  * What the liquid does to a body.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 struct _LrgBuoyancyState
 {
@@ -133,7 +133,7 @@ typedef struct _LrgLiquidSplash LrgLiquidSplash;
  *
  * A body that fell into liquid.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 struct _LrgLiquidSplash
 {
@@ -169,7 +169,7 @@ G_DECLARE_FINAL_TYPE (LrgBuoyancy, lrg_buoyancy, LRG, BUOYANCY, GObject)
  *
  * Returns: (transfer full): a new #LrgBuoyancy
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgBuoyancy * lrg_buoyancy_new (LrgDynamicsWorld *world);
@@ -182,7 +182,7 @@ LrgBuoyancy * lrg_buoyancy_new (LrgDynamicsWorld *world);
  * Adds liquid.  Where several have some, the one with the highest surface
  * counts.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_buoyancy_add_field (LrgBuoyancy    *self,
@@ -195,7 +195,7 @@ void lrg_buoyancy_add_field (LrgBuoyancy    *self,
  *
  * Takes liquid away.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_buoyancy_remove_field (LrgBuoyancy    *self,
@@ -209,7 +209,7 @@ void lrg_buoyancy_remove_field (LrgBuoyancy    *self,
  *
  * Leaves a body out, a character for instance that a controller moves.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_buoyancy_set_body_enabled (LrgBuoyancy *self,
@@ -224,7 +224,7 @@ void lrg_buoyancy_set_body_enabled (LrgBuoyancy *self,
  *
  * Returns: %FALSE for a body that touches no liquid
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_buoyancy_get_state (LrgBuoyancy      *self,

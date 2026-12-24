@@ -50,7 +50,7 @@ lrg_air_sound_bus_class_init (LrgAirSoundBusClass *klass)
 	 * Something makes a sound.  Emitted on the level's thread, for times
 	 * within the step that is being done.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	signals[SIGNAL_SOUND] =
 		g_signal_new ("sound", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1,

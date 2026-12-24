@@ -1602,7 +1602,7 @@ lrg_air_wind_class_init (LrgAirWindClass *klass)
 	 * The mean wind 10 m above open land, in m/s: 5 is a gentle breeze, 14
 	 * moves whole trees, 25 is a storm.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SPEED] = g_param_spec_float ("speed", NULL, "m/s at 10 m", 0.0f, 150.0f, 0.0f, flags);
 
@@ -1611,7 +1611,7 @@ lrg_air_wind_class_init (LrgAirWindClass *klass)
 	 *
 	 * Where it blows to, in degrees from x towards z.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_HEADING] = g_param_spec_float ("heading", NULL, "Degrees from x to z", -36000.0f, 36000.0f, 0.0f, flags);
 
@@ -1623,7 +1623,7 @@ lrg_air_wind_class_init (LrgAirWindClass *klass)
 	 * changes while the wind blows, the gusts of before go on for the fractions
 	 * of a second that another thread needs for the new ones.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_ROUGHNESS] = g_param_spec_float ("roughness", NULL, "Roughness length in m", 0.0003f, 3.0f, 0.05f, flags);
 
@@ -1632,7 +1632,7 @@ lrg_air_wind_class_init (LrgAirWindClass *klass)
 	 *
 	 * How gusty it is, 1 for what the roughness gives, 0 for a steady wind.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_TURBULENCE] = g_param_spec_float ("turbulence", NULL, "Strength of gusts", 0.0f, 3.0f, 1.0f, flags);
 
@@ -1641,7 +1641,7 @@ lrg_air_wind_class_init (LrgAirWindClass *klass)
 	 *
 	 * Of the air, in kg/m3, for the pressure on facades.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_DENSITY] = g_param_spec_float ("density", NULL, "kg/m3", 0.0f, 100.0f, 1.2f, flags);
 
@@ -1650,7 +1650,7 @@ lrg_air_wind_class_init (LrgAirWindClass *klass)
 	 *
 	 * Which gusts come.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SEED] = g_param_spec_uint ("seed", NULL, "Of the gusts", 0, G_MAXUINT, 1, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

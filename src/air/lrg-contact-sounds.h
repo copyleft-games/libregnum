@@ -38,7 +38,7 @@ G_BEGIN_DECLS
  * entity or one above; the #LrgDestructionMaterial of what it is part of;
  * the name of its entity; concrete.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgContactSounds, lrg_contact_sounds, LRG, CONTACT_SOUNDS, GObject)
@@ -50,7 +50,7 @@ G_DECLARE_FINAL_TYPE (LrgContactSounds, lrg_contact_sounds, LRG, CONTACT_SOUNDS,
  *
  * Returns: (transfer full): listening until it is freed
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgContactSounds * lrg_contact_sounds_new (LrgDynamicsWorld *dynamics,
@@ -63,7 +63,7 @@ LrgContactSounds * lrg_contact_sounds_new (LrgDynamicsWorld *dynamics,
  * Returns: (transfer none): the contact sounds of @world, on its bus and its
  *   clock, made when first asked for
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgContactSounds * lrg_contact_sounds_get (LrgWorld3D *world);
@@ -77,7 +77,7 @@ LrgContactSounds * lrg_contact_sounds_get (LrgWorld3D *world);
  *
  * Says what a body is.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_contact_sounds_set_body (LrgContactSounds *self,
@@ -92,7 +92,7 @@ void lrg_contact_sounds_set_body (LrgContactSounds *self,
  * For worlds without an #LrgWorld3D: contacts of the next step are timed
  * from here.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_contact_sounds_set_time (LrgContactSounds *self,
@@ -108,7 +108,7 @@ void lrg_contact_sounds_set_time (LrgContactSounds *self,
  * Keeps piles of rubble cheap.  The strongest are made; the others give them
  * their energy, so that nothing is missing.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_contact_sounds_set_limits (LrgContactSounds *self,
@@ -124,7 +124,7 @@ void lrg_contact_sounds_set_limits (LrgContactSounds *self,
  *
  * Returns: how many sounds were made
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_contact_sounds_flush (LrgContactSounds *self);
@@ -137,7 +137,7 @@ guint lrg_contact_sounds_flush (LrgContactSounds *self);
  * `air-contacts3d` in levels: things that touch are heard.  One anywhere in a
  * level is enough.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirContactsComponent, lrg_air_contacts_component, LRG, AIR_CONTACTS_COMPONENT, LrgComponent)
@@ -147,7 +147,7 @@ G_DECLARE_FINAL_TYPE (LrgAirContactsComponent, lrg_air_contacts_component, LRG, 
  *
  * Returns: (transfer full): a new #LrgAirContactsComponent
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirContactsComponent * lrg_air_contacts_component_new (void);

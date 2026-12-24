@@ -103,7 +103,7 @@ lrg_air_surface_component_class_init (LrgAirSurfaceComponentClass *klass)
 	 * A preset of #LrgAirMaterial (lrg_air_material_list_presets()); empty to
 	 * guess it from the names of the entity and its materials.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What it is made of, for sound and heat", NULL,
 	                                                 G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -113,7 +113,7 @@ lrg_air_surface_component_class_init (LrgAirSurfaceComponentClass *klass)
 	 *
 	 * Whether sound, gas and liquids see the entity.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SOLID] = g_param_spec_boolean ("solid", NULL, "Whether air stops at it", TRUE,
 	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);

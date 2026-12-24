@@ -240,7 +240,7 @@ lrg_shot_profile_class_init (LrgShotProfileClass *klass)
 	 *
 	 * The preset it began with.  Setting it sets every number.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	g_object_class_install_property (object_class, PROP_PRESET,
 		g_param_spec_string ("preset", NULL, "The preset it began with", "pistol-9mm",

@@ -43,7 +43,7 @@ G_DECLARE_FINAL_TYPE (LrgLiquidComponent, lrg_liquid_component, LRG, LIQUID_COMP
  *
  * Returns: (transfer full): a new #LrgLiquidComponent
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidComponent * lrg_liquid_component_new (const gchar *liquid,
@@ -61,7 +61,7 @@ LrgLiquidComponent * lrg_liquid_component_new (const gchar *liquid,
  * Shares a grid with other systems.  It should leave out what moves by itself
  * (lrg_air_grid_set_skip_movers()).
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_component_set_grid (LrgLiquidComponent *self,
@@ -79,7 +79,7 @@ void lrg_liquid_component_set_grid (LrgLiquidComponent *self,
  *
  * Returns: %TRUE when there is a place for liquid to flow in
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_liquid_component_prepare (LrgLiquidComponent *self);
@@ -91,7 +91,7 @@ gboolean lrg_liquid_component_prepare (LrgLiquidComponent *self);
  * Returns: (transfer none) (nullable): the liquid; %NULL before the first
  *   update in a world, and with a size of 0
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidFlow * lrg_liquid_component_get_flow (LrgLiquidComponent *self);
@@ -103,7 +103,7 @@ LrgLiquidFlow * lrg_liquid_component_get_flow (LrgLiquidComponent *self);
  * Returns: (transfer none) (nullable): what makes bodies float; %NULL while
  *   the world has no physics
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgBuoyancy * lrg_liquid_component_get_buoyancy (LrgLiquidComponent *self);
@@ -114,7 +114,7 @@ LrgBuoyancy * lrg_liquid_component_get_buoyancy (LrgLiquidComponent *self);
  *
  * Returns: (transfer none): what draws it, to change its look
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgWaterSurface * lrg_liquid_component_get_surface (LrgLiquidComponent *self);
@@ -134,7 +134,7 @@ G_DECLARE_FINAL_TYPE (LrgLiquidSourceComponent, lrg_liquid_source_component, LRG
  *
  * Returns: (transfer full): a new #LrgLiquidSourceComponent
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidSourceComponent * lrg_liquid_source_component_new (gfloat rate,

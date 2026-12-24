@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  * property, so a profile is also a data file (`type: shot-profile`).  The
  * presets come from published measurements.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgShotProfile, lrg_shot_profile, LRG, SHOT_PROFILE, GObject)
@@ -50,7 +50,7 @@ G_DECLARE_FINAL_TYPE (LrgShotProfile, lrg_shot_profile, LRG, SHOT_PROFILE, GObje
  *
  * The shock wave of one bullet at one place.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef struct
 {
@@ -74,7 +74,7 @@ GType lrg_shot_crack_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgShotCrack * lrg_shot_crack_copy (const LrgShotCrack *self);
@@ -85,7 +85,7 @@ LrgShotCrack * lrg_shot_crack_copy (const LrgShotCrack *self);
  *
  * Frees a copy.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_shot_crack_free (LrgShotCrack *self);
@@ -97,7 +97,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgShotCrack, lrg_shot_crack_free)
  *
  * Returns: (transfer full): a 9 mm pistol
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgShotProfile * lrg_shot_profile_new (void);
@@ -109,7 +109,7 @@ LrgShotProfile * lrg_shot_profile_new (void);
  * Returns: (transfer full) (nullable): a new profile, or %NULL for a name
  *   that is none
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgShotProfile * lrg_shot_profile_new_preset (const gchar *name);
@@ -125,7 +125,7 @@ LrgShotProfile * lrg_shot_profile_new_preset (const gchar *name);
  *
  * Returns: (transfer full) (nullable): the profile, or %NULL
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgShotProfile * lrg_shot_profile_new_from_file (const gchar  *path,
@@ -136,7 +136,7 @@ LrgShotProfile * lrg_shot_profile_new_from_file (const gchar  *path,
  *
  * Returns: (transfer none) (array zero-terminated=1): the names
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * const * lrg_shot_profile_list_presets (void);
@@ -148,7 +148,7 @@ const gchar * const * lrg_shot_profile_list_presets (void);
  *
  * Returns: the value; 0 for a name it does not have
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_shot_profile_get (LrgShotProfile *self,
@@ -162,7 +162,7 @@ gdouble lrg_shot_profile_get (LrgShotProfile *self,
  *
  * Changes one number.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_shot_profile_set (LrgShotProfile *self,
@@ -182,7 +182,7 @@ void lrg_shot_profile_set (LrgShotProfile *self,
  * Returns: (transfer full) (array length=out_n_samples): pascal at
  *   %LRG_AIR_PULSE_RATE, the front at %LRG_AIR_PULSE_LEAD
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_shot_profile_make_muzzle (LrgShotProfile *self,
@@ -199,7 +199,7 @@ gfloat * lrg_shot_profile_make_muzzle (LrgShotProfile *self,
  * How the muzzle blast goes round the shooter, for
  * lrg_air_pulse_set_directivity().
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_shot_profile_get_directivity (LrgShotProfile *self,
@@ -220,7 +220,7 @@ void lrg_shot_profile_get_directivity (LrgShotProfile *self,
  *
  * Returns: whether the listener gets one
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_shot_profile_find_crack (LrgShotProfile *self,
@@ -243,7 +243,7 @@ gboolean lrg_shot_profile_find_crack (LrgShotProfile *self,
  * Returns: (transfer full) (array length=out_n_samples): pascal at
  *   %LRG_AIR_PULSE_RATE, the front at %LRG_AIR_PULSE_LEAD
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_shot_profile_make_crack (LrgShotProfile     *self,
@@ -262,7 +262,7 @@ gfloat * lrg_shot_profile_make_crack (LrgShotProfile     *self,
  * Returns: (transfer full) (nullable) (array length=out_n_samples): pascal
  *   1 m away, %NULL for a weapon without moving parts
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_shot_profile_make_action (LrgShotProfile *self,
@@ -285,7 +285,7 @@ gfloat * lrg_shot_profile_make_action (LrgShotProfile *self,
  *
  * Returns: (transfer full) (element-type LrgAirPulse): the sounds
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_shot_profile_make_sounds (LrgShotProfile *self,

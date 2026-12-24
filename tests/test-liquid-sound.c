@@ -257,6 +257,7 @@ test_splash (void)
 {
 	LrgLiquidSplash stone = { 0 };
 	gdouble         level[3];
+	gdouble         under[2];
 	static gfloat   x[RATE * 3];
 	guint           k;
 	guint           i;
@@ -279,6 +280,19 @@ test_splash (void)
 		g_assert_cmpfloat (rms (x, 4700), ==, 0.0);
 		g_assert_cmpfloat (rms (&x[RATE * 2], RATE), <, 1e-4);
 	}
+	/* as a source it is heard in the air, or under water by the pressure there */
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgLiquidSound) sound = lrg_liquid_sound_new (NULL, RATE, 3);
+
+		lrg_liquid_sound_set_below (sound, k == 1);
+		g_assert_true (lrg_liquid_sound_add_splash (sound, &stone, 0.0f));
+		memset (x, 0, sizeof x);
+		g_assert_true (lrg_audio_source_render (LRG_AUDIO_SOURCE (sound), x, RATE, 1, RATE));
+		under[k] = decibel (rms (x, RATE));
+	}
+	g_test_message ("%.1f dB in the air, %.1f under water", under[0], under[1]);
+	g_assert_cmpfloat (under[1], >, under[0] + 40.0);
 	g_assert_cmpfloat (level[1], >, level[0] + 6.0);
 	g_assert_cmpfloat (level[2], >, level[1] + 3.0);
 	g_assert_cmpfloat (level[2], <, 120.0);

@@ -37,7 +37,7 @@ G_DECLARE_FINAL_TYPE (LrgLiquidBubblesComponent, lrg_liquid_bubbles_component, L
  *
  * Returns: (transfer full): a new #LrgLiquidBubblesComponent
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidBubblesComponent * lrg_liquid_bubbles_component_new (gfloat rate,
@@ -50,7 +50,7 @@ LrgLiquidBubblesComponent * lrg_liquid_bubbles_component_new (gfloat rate,
  * Returns: (transfer none) (nullable): the bubbles, %NULL before the first step
  *   in a level
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidBubbles * lrg_liquid_bubbles_component_get_bubbles (LrgLiquidBubblesComponent *self);
@@ -61,7 +61,7 @@ LrgLiquidBubbles * lrg_liquid_bubbles_component_get_bubbles (LrgLiquidBubblesCom
  *
  * Returns: kilograms of vapour that have come out so far
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_liquid_bubbles_component_get_steam (LrgLiquidBubblesComponent *self);

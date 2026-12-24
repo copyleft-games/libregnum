@@ -737,7 +737,7 @@ void lrg_cloth_set_wind (LrgCloth     *self,
  *
  * How the air moves at a point; lrg_air_flow_get_velocity() is one.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef void (*LrgClothWindFunc) (const gfloat *point,
                                   gfloat       *out_velocity,
@@ -755,7 +755,7 @@ typedef void (*LrgClothWindFunc) (const gfloat *point,
  * lrg_cloth_set_wind().  Called in lrg_cloth_step() for a quarter of the
  * vertices at a time.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cloth_set_wind_func (LrgCloth         *self,

@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  *
  * What a slice shows.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef enum
 {
@@ -66,7 +66,7 @@ G_DECLARE_FINAL_TYPE (LrgAirSlice, lrg_air_slice, LRG, AIR_SLICE, GObject)
  *
  * Returns: (transfer full): a new #LrgAirSlice
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSlice * lrg_air_slice_new (LrgAirState    *state,
@@ -86,7 +86,7 @@ LrgAirSlice * lrg_air_slice_new (LrgAirState    *state,
  *
  * How many points it has.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_slice_get_size (LrgAirSlice *self,
@@ -104,7 +104,7 @@ void lrg_air_slice_get_size (LrgAirSlice *self,
  *
  * Returns: %FALSE in something solid and beyond its edge
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_slice_get_value (LrgAirSlice *self,
@@ -121,7 +121,7 @@ gboolean lrg_air_slice_get_value (LrgAirSlice *self,
  * What the colours mean: at first the numbers there are, and for pressure as
  * much below as above 0.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_slice_get_range (LrgAirSlice *self,
@@ -136,7 +136,7 @@ void lrg_air_slice_get_range (LrgAirSlice *self,
  *
  * Fixes the colours, so that they mean the same from frame to frame.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_slice_set_range (LrgAirSlice *self,
@@ -149,7 +149,7 @@ void lrg_air_slice_set_range (LrgAirSlice *self,
  *
  * Returns: (transfer none): the unit of its numbers
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_air_slice_get_unit (LrgAirSlice *self);
@@ -162,7 +162,7 @@ const gchar * lrg_air_slice_get_unit (LrgAirSlice *self);
  *
  * The colour of a number, for a legend.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_slice_get_color (LrgAirSlice *self,
@@ -178,7 +178,7 @@ void lrg_air_slice_get_color (LrgAirSlice *self,
  *
  * Draws it where it is.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_slice_debug_draw (LrgAirSlice  *self,

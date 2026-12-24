@@ -40,7 +40,7 @@ typedef struct _LrgLiquidFall LrgLiquidFall;
  *
  * Liquid that falls over an edge: from a stair, a sill, through a hole.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 struct _LrgLiquidFall
 {
@@ -72,7 +72,7 @@ void lrg_liquid_fall_free (LrgLiquidFall *self);
  *
  * Returns: %TRUE when it was taken
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef gboolean (*LrgLiquidSpillFunc) (const LrgLiquidFall *fall,
                                         gfloat               volume,
@@ -97,7 +97,7 @@ G_DECLARE_FINAL_TYPE (LrgLiquidFlow, lrg_liquid_flow, LRG, LIQUID_FLOW, GObject)
  *
  * Returns: (transfer full): a new #LrgLiquidFlow
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidFlow * lrg_liquid_flow_new (const LrgLiquid *liquid,
@@ -115,7 +115,7 @@ LrgLiquidFlow * lrg_liquid_flow_new (const LrgLiquid *liquid,
  * changed is looked at.  Liquid stays; what a new solid pushes out goes beside
  * it, and where a floor is gone it falls.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_set_snapshot (LrgLiquidFlow  *self,
@@ -127,7 +127,7 @@ void lrg_liquid_flow_set_snapshot (LrgLiquidFlow  *self,
  *
  * Returns: (transfer none): the place it flows in
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSnapshot * lrg_liquid_flow_get_snapshot (LrgLiquidFlow *self);
@@ -138,7 +138,7 @@ LrgAirSnapshot * lrg_liquid_flow_get_snapshot (LrgLiquidFlow *self);
  *
  * Returns: (transfer none): what flows
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const LrgLiquid * lrg_liquid_flow_get_liquid (LrgLiquidFlow *self);
@@ -150,7 +150,7 @@ const LrgLiquid * lrg_liquid_flow_get_liquid (LrgLiquidFlow *self);
  *
  * Sets how strongly it is pulled down.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_set_gravity (LrgLiquidFlow *self,
@@ -164,7 +164,7 @@ void lrg_liquid_flow_set_gravity (LrgLiquidFlow *self,
  *
  * Sets how much the floors slow it.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_set_roughness (LrgLiquidFlow *self,
@@ -179,7 +179,7 @@ void lrg_liquid_flow_set_roughness (LrgLiquidFlow *self,
  * A river or sea outside that comes in.  Without it liquid runs out over
  * the open sides and is gone.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_set_outer_level (LrgLiquidFlow *self,
@@ -193,7 +193,7 @@ void lrg_liquid_flow_set_outer_level (LrgLiquidFlow *self,
  *
  * Rains on every floor under the open top of the grid.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_set_rain (LrgLiquidFlow *self,
@@ -211,7 +211,7 @@ void lrg_liquid_flow_set_rain (LrgLiquidFlow *self,
  * #LrgAirFlow for one.  It is called on the thread of
  * lrg_liquid_flow_advance(), once for each wet cell and advance.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_set_wind (LrgLiquidFlow      *self,
@@ -231,7 +231,7 @@ void lrg_liquid_flow_set_wind (LrgLiquidFlow      *self,
  * Hands falling liquid to something that shows it better, as
  * #LrgLiquidParticles does.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_set_spill (LrgLiquidFlow      *self,
@@ -253,7 +253,7 @@ void lrg_liquid_flow_set_spill (LrgLiquidFlow      *self,
  * Returns: how much was added; less was taken when there was not enough, and
  *   0 when there is no floor
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_flow_add_volume (LrgLiquidFlow *self,
@@ -273,7 +273,7 @@ gfloat lrg_liquid_flow_add_volume (LrgLiquidFlow *self,
  *
  * Returns: m3 added
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_flow_fill (LrgLiquidFlow *self,
@@ -293,7 +293,7 @@ gfloat lrg_liquid_flow_fill (LrgLiquidFlow *self,
  *
  * Returns: the number of the source
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_flow_add_source (LrgLiquidFlow *self,
@@ -310,7 +310,7 @@ guint lrg_liquid_flow_add_source (LrgLiquidFlow *self,
  *
  * Opens or closes the tap.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_set_source_rate (LrgLiquidFlow *self,
@@ -325,7 +325,7 @@ void lrg_liquid_flow_set_source_rate (LrgLiquidFlow *self,
  *
  * Moves a tap or a drain, a hose in somebody's hand for example.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_set_source_point (LrgLiquidFlow *self,
@@ -342,7 +342,7 @@ void lrg_liquid_flow_set_source_point (LrgLiquidFlow *self,
  *
  * Returns: the number of steps
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_flow_advance (LrgLiquidFlow *self,
@@ -354,7 +354,7 @@ guint lrg_liquid_flow_advance (LrgLiquidFlow *self,
  *
  * Returns: %TRUE when nothing moves
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_liquid_flow_is_still (LrgLiquidFlow *self);
@@ -365,7 +365,7 @@ gboolean lrg_liquid_flow_is_still (LrgLiquidFlow *self);
  *
  * Returns: m3 of liquid in the place, what bodies displace not counted
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_liquid_flow_get_volume (LrgLiquidFlow *self);
@@ -381,7 +381,7 @@ gdouble lrg_liquid_flow_get_volume (LrgLiquidFlow *self);
  *
  * The books: added - left - spilled is what is there.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_get_passed_volume (LrgLiquidFlow *self,
@@ -396,7 +396,7 @@ void lrg_liquid_flow_get_passed_volume (LrgLiquidFlow *self,
  *
  * Returns: how many of them are wet
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_flow_get_n_wet (LrgLiquidFlow *self,
@@ -412,7 +412,7 @@ guint lrg_liquid_flow_get_n_wet (LrgLiquidFlow *self,
  * Returns: (transfer none) (element-type LrgLiquidFall): the falls; valid
  *   until the next call
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 GArray * lrg_liquid_flow_get_falls (LrgLiquidFlow *self);
@@ -429,7 +429,7 @@ GArray * lrg_liquid_flow_get_falls (LrgLiquidFlow *self);
  *
  * Returns: %TRUE when the mesh changed
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_liquid_flow_update_surface (LrgLiquidFlow   *self,
@@ -443,7 +443,7 @@ gboolean lrg_liquid_flow_update_surface (LrgLiquidFlow   *self,
  *
  * Returns: (transfer full) (nullable): the mesh, %NULL when all is dry
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_liquid_flow_create_mesh (LrgLiquidFlow *self);
@@ -455,7 +455,7 @@ LrgMeshData * lrg_liquid_flow_create_mesh (LrgLiquidFlow *self);
  *
  * Gives a drawn surface the colour and clearness of the liquid.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_setup_surface (const LrgLiquid *self,
@@ -474,7 +474,7 @@ void lrg_liquid_setup_surface (const LrgLiquid *self,
  *
  * Returns: the significant wave height in metres
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_wind_waves (LrgWaterSurface *surface,

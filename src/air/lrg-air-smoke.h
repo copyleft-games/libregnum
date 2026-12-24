@@ -52,7 +52,7 @@ G_DECLARE_FINAL_TYPE (LrgAirSmoke, lrg_air_smoke, LRG, AIR_SMOKE, GObject)
  * Returns: (transfer full) (nullable): a new #LrgAirSmoke; %NULL without a
  *   grid, or with %LRG_AIR_BACKEND_GPU where there is none
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSmoke * lrg_air_smoke_new (LrgAirFlow     *flow,
@@ -69,7 +69,7 @@ LrgAirSmoke * lrg_air_smoke_new (LrgAirFlow     *flow,
  *
  * Returns: %LRG_AIR_BACKEND_CPU or %LRG_AIR_BACKEND_GPU
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirBackend lrg_air_smoke_get_backend (LrgAirSmoke *self);
@@ -83,7 +83,7 @@ LrgAirBackend lrg_air_smoke_get_backend (LrgAirSmoke *self);
  *
  * Where it is.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_smoke_get_box (LrgAirSmoke *self,
@@ -99,7 +99,7 @@ void lrg_air_smoke_get_box (LrgAirSmoke *self,
  * Lets the box go with it.  It moves in steps of 8 cells, once @center is more
  * than 8 away from its middle, and takes along what is in both places.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_smoke_set_center (LrgAirSmoke  *self,
@@ -119,7 +119,7 @@ void lrg_air_smoke_set_center (LrgAirSmoke  *self,
  *
  * Returns: its id
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_smoke_add_source (LrgAirSmoke  *self,
@@ -139,7 +139,7 @@ guint lrg_air_smoke_add_source (LrgAirSmoke  *self,
  *
  * Changes a source.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_smoke_set_source (LrgAirSmoke  *self,
@@ -155,7 +155,7 @@ void lrg_air_smoke_set_source (LrgAirSmoke  *self,
  *
  * Takes it away.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_smoke_remove_source (LrgAirSmoke *self,
@@ -172,7 +172,7 @@ void lrg_air_smoke_remove_source (LrgAirSmoke *self,
  *
  * Smoke that is there at once: a muzzle, a blast.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_smoke_puff (LrgAirSmoke  *self,
@@ -192,7 +192,7 @@ void lrg_air_smoke_puff (LrgAirSmoke  *self,
  * Every cell that burns becomes a source.  The rooms get their part through
  * lrg_air_flow_add_fire().
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_smoke_set_fire (LrgAirSmoke   *self,
@@ -208,7 +208,7 @@ void lrg_air_smoke_set_fire (LrgAirSmoke   *self,
  * Goes on in time.  Call it after lrg_air_flow_step(); on the graphics card
  * from the thread that draws.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_smoke_step (LrgAirSmoke *self,
@@ -221,7 +221,7 @@ void lrg_air_smoke_step (LrgAirSmoke *self,
  * Waits for the graphics card, so that the numbers of the last step can be
  * read and a render comes out the same every time.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_smoke_finish (LrgAirSmoke *self);
@@ -236,7 +236,7 @@ void lrg_air_smoke_finish (LrgAirSmoke *self);
  *
  * Returns: (transfer full) (array): 5 numbers a cell, freed with g_free()
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_air_smoke_read (LrgAirSmoke *self,
@@ -249,7 +249,7 @@ gfloat * lrg_air_smoke_read (LrgAirSmoke *self,
  * Returns: milliseconds that the last steps took: of the graphics card when
  *   lrg_gpu_compute_set_timing() is on, else of the calling thread
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_smoke_get_time (LrgAirSmoke *self);
@@ -264,7 +264,7 @@ gdouble lrg_air_smoke_get_time (LrgAirSmoke *self);
  *
  * How it is drawn.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_smoke_set_look (LrgAirSmoke *self,
@@ -291,7 +291,7 @@ void lrg_air_smoke_set_look (LrgAirSmoke *self,
  *
  * Returns: %FALSE when it could not
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_smoke_render (LrgAirSmoke   *self,

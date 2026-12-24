@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  *
  * How many liquids one #LrgLiquidParticles can hold.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 #define LRG_LIQUID_PARTICLES_MAX_LIQUIDS (4)
 
@@ -43,7 +43,7 @@ G_BEGIN_DECLS
  *
  * How many particles fill a cell.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 #define LRG_LIQUID_PARTICLES_PER_CELL (8)
 
@@ -72,7 +72,7 @@ G_DECLARE_FINAL_TYPE (LrgLiquidParticles, lrg_liquid_particles, LRG, LIQUID_PART
  *   %LRG_AIR_BACKEND_GPU was asked for and is not there, and when the box has
  *   more than 1023 cells on a side or 16 million in all
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidParticles * lrg_liquid_particles_new (const LrgLiquid  *liquid,
@@ -90,7 +90,7 @@ LrgLiquidParticles * lrg_liquid_particles_new (const LrgLiquid  *liquid,
  *
  * Returns: where the work is done
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirBackend lrg_liquid_particles_get_backend (LrgLiquidParticles *self);
@@ -102,7 +102,7 @@ LrgAirBackend lrg_liquid_particles_get_backend (LrgLiquidParticles *self);
  *
  * Returns: its number; the first one is 0
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_particles_add_liquid (LrgLiquidParticles *self,
@@ -115,7 +115,7 @@ guint lrg_liquid_particles_add_liquid (LrgLiquidParticles *self,
  *
  * Returns: (transfer none) (nullable): the liquid
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const LrgLiquid * lrg_liquid_particles_get_liquid (LrgLiquidParticles *self,
@@ -128,7 +128,7 @@ const LrgLiquid * lrg_liquid_particles_get_liquid (LrgLiquidParticles *self,
  *
  * Sets which way is down.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_set_gravity (LrgLiquidParticles *self,
@@ -144,7 +144,7 @@ void lrg_liquid_particles_set_gravity (LrgLiquidParticles *self,
  *
  * Weighs quality against time.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_set_quality (LrgLiquidParticles *self,
@@ -159,7 +159,7 @@ void lrg_liquid_particles_set_quality (LrgLiquidParticles *self,
  * Gives it the walls and floors of a place.  Cells here may be smaller than
  * there; call it again when the place changed.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_set_snapshot (LrgLiquidParticles *self,
@@ -177,7 +177,7 @@ void lrg_liquid_particles_set_snapshot (LrgLiquidParticles *self,
  * Returns: its number, or %G_MAXUINT for a shape of another kind or with more
  *   than 64 parts in all
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_particles_add_collider (LrgLiquidParticles *self,
@@ -193,7 +193,7 @@ guint lrg_liquid_particles_add_collider (LrgLiquidParticles *self,
  *
  * Moves a collider; its speed follows from the way it goes.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_move_collider (LrgLiquidParticles *self,
@@ -207,7 +207,7 @@ void lrg_liquid_particles_move_collider (LrgLiquidParticles *self,
  *
  * Takes a collider away.  Its number is not used again.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_remove_collider (LrgLiquidParticles *self,
@@ -223,7 +223,7 @@ void lrg_liquid_particles_remove_collider (LrgLiquidParticles *self,
  *
  * Returns: (transfer full): a compound of 24 staves and a bottom
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgPhysicsShape * lrg_physics_shape_new_cup (gfloat radius,
@@ -242,7 +242,7 @@ LrgPhysicsShape * lrg_physics_shape_new_cup (gfloat radius,
  *
  * Returns: how many particles were added
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_particles_add_box (LrgLiquidParticles *self,
@@ -263,7 +263,7 @@ guint lrg_liquid_particles_add_box (LrgLiquidParticles *self,
  *
  * Returns: how many particles were added
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_particles_add_ball (LrgLiquidParticles *self,
@@ -284,7 +284,7 @@ guint lrg_liquid_particles_add_ball (LrgLiquidParticles *self,
  *
  * Returns: the number of the jet
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_particles_add_jet (LrgLiquidParticles *self,
@@ -303,7 +303,7 @@ guint lrg_liquid_particles_add_jet (LrgLiquidParticles *self,
  *
  * Moves, turns or closes a jet.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_set_jet (LrgLiquidParticles *self,
@@ -322,7 +322,7 @@ void lrg_liquid_particles_set_jet (LrgLiquidParticles *self,
  * stays the same.  On the graphics card what goes back arrives a few frames
  * later.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_set_flow (LrgLiquidParticles *self,
@@ -345,7 +345,7 @@ void lrg_liquid_particles_set_flow (LrgLiquidParticles *self,
  *
  * Returns: %TRUE when there was any
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_liquid_particles_take_push (LrgLiquidParticles *self,
@@ -362,7 +362,7 @@ gboolean lrg_liquid_particles_take_push (LrgLiquidParticles *self,
  * flow (lrg_liquid_particles_set_flow()), and is gone when there is none.  Walls
  * of the snapshot that stand in a side stay.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_set_open_sides (LrgLiquidParticles *self,
@@ -380,7 +380,7 @@ void lrg_liquid_particles_set_open_sides (LrgLiquidParticles *self,
  * is called for 64 places of the box in each lrg_liquid_particles_advance(), on
  * the thread of that.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_set_wind (LrgLiquidParticles *self,
@@ -397,7 +397,7 @@ void lrg_liquid_particles_set_wind (LrgLiquidParticles *self,
  *
  * Returns: the number of steps
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_particles_advance (LrgLiquidParticles *self,
@@ -409,7 +409,7 @@ guint lrg_liquid_particles_advance (LrgLiquidParticles *self,
  *
  * Returns: how many particles there are
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_particles_get_count (LrgLiquidParticles *self);
@@ -420,7 +420,7 @@ guint lrg_liquid_particles_get_count (LrgLiquidParticles *self);
  *
  * Returns: m3 one particle stands for
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_liquid_particles_get_particle_volume (LrgLiquidParticles *self);
@@ -437,7 +437,7 @@ gdouble lrg_liquid_particles_get_particle_volume (LrgLiquidParticles *self);
  * Returns: (transfer none) (array length=out_n): the numbers, valid until the
  *   next call; @out_n counts floats
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_liquid_particles_read (LrgLiquidParticles *self,
@@ -454,7 +454,7 @@ const gfloat * lrg_liquid_particles_read (LrgLiquidParticles *self,
  * Returns: (transfer none) (nullable): the buffer, %NULL when the processor
  *   does the work
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgGpuBuffer * lrg_liquid_particles_get_buffer (LrgLiquidParticles *self,
@@ -466,7 +466,7 @@ LrgGpuBuffer * lrg_liquid_particles_get_buffer (LrgLiquidParticles *self,
  *
  * Returns: metres
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_particles_get_cell_size (LrgLiquidParticles *self);
@@ -481,7 +481,7 @@ gfloat lrg_liquid_particles_get_cell_size (LrgLiquidParticles *self);
  *
  * Returns: (transfer full) (nullable): the mesh, %NULL when there is none
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_liquid_particles_create_mesh (LrgLiquidParticles *self,

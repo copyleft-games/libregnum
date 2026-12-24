@@ -341,6 +341,17 @@ test_gusts (void)
 		}
 	}
 	near ("mean", mean[0], speed, 0.03);
+	{
+		gfloat calm[2][3];
+
+		/* without gusts: the same at any time */
+		lrg_air_wind_sample_mean (wind, p, calm[0]);
+		lrg_air_wind_step (wind, 7.0);
+		lrg_air_wind_sample_mean (wind, p, calm[1]);
+		near ("mean without gusts", calm[0][0], speed, 0.01);
+		for (k = 0; k < 3; k++)
+			g_assert_cmpfloat (calm[0][k], ==, calm[1][k]);
+	}
 	/* waves of more than 256 m are not in it */
 	g_test_message ("sigma %.2f %.2f %.2f m/s; whole spectrum %.2f %.2f %.2f", sqrt (square[0] - mean[0] * mean[0]),
 	                sqrt (square[1] - mean[1] * mean[1]), sqrt (square[2] - mean[2] * mean[2]), sigma, 0.55 * sigma, 0.78 * sigma);

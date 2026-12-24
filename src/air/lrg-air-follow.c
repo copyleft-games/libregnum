@@ -779,7 +779,7 @@ lrg_air_follow_component_class_init (LrgAirFollowComponentClass *klass)
 	 *
 	 * Whether it follows.  %FALSE keeps it out where the whole level does.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_FOLLOW] = g_param_spec_boolean ("follow", NULL, "Follows the air of the level", TRUE, flags);
 
@@ -788,7 +788,7 @@ lrg_air_follow_component_class_init (LrgAirFollowComponentClass *klass)
 	 *
 	 * Whether it speaks for everything below its entity too.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_CHILDREN] = g_param_spec_boolean ("children", NULL, "And all below it", TRUE, flags);
 
@@ -797,7 +797,7 @@ lrg_air_follow_component_class_init (LrgAirFollowComponentClass *klass)
 	 *
 	 * How much of the wind it feels.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Share of the wind", 0.0f, 10.0f, 1.0f, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

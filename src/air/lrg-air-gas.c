@@ -2426,7 +2426,7 @@ lrg_air_gas_class_init (LrgAirGasClass *klass)
 	 * How much of the ideal flow goes through an opening: 0.61 for a sharp
 	 * edge, up to 0.7 for doors with a thick frame.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_DISCHARGE] = g_param_spec_double ("discharge", NULL, "Coefficient of openings", 0.01, 1.0, 0.61, flags);
 
@@ -2435,7 +2435,7 @@ lrg_air_gas_class_init (LrgAirGasClass *klass)
 	 *
 	 * m/s2, down.  0 in space: no heavy and light air.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_GRAVITY] = g_param_spec_double ("gravity", NULL, "m/s2", 0.0, 1000.0, 9.81, flags);
 
@@ -2444,7 +2444,7 @@ lrg_air_gas_class_init (LrgAirGasClass *klass)
 	 *
 	 * Whether walls take heat from the air and give it back.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_WALL_HEAT] = g_param_spec_boolean ("wall-heat", NULL, "Heat goes into walls", TRUE, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

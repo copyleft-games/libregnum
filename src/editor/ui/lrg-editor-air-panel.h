@@ -33,7 +33,7 @@ G_BEGIN_DECLS
  *
  * The dock panel id of the Air panel ("air").
  *
- * Since: 0.34
+ * Since: 0.35
  */
 #define LRG_EDITOR_AIR_PANEL_ID "air"
 
@@ -49,7 +49,7 @@ G_BEGIN_DECLS
  *
  * The pages of the Air panel.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef enum
 {
@@ -77,7 +77,7 @@ GType lrg_editor_air_page_get_type (void) G_GNUC_CONST;
  *
  * What is drawn into the viewports.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef enum /*< flags >*/
 {
@@ -108,7 +108,7 @@ G_DECLARE_FINAL_TYPE (LrgEditorAirPanel, lrg_editor_air_panel, LRG, EDITOR_AIR_P
  *
  * Returns: (transfer full): a new #LrgEditorAirPanel
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorAirPanel * lrg_editor_air_panel_new (LrgEditorApp *app);
@@ -119,7 +119,7 @@ LrgEditorAirPanel * lrg_editor_air_panel_new (LrgEditorApp *app);
  *
  * Returns: (transfer none) (nullable): the panel of @app
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorAirPanel * lrg_editor_air_panel_find (LrgEditorApp *app);
@@ -130,7 +130,7 @@ LrgEditorAirPanel * lrg_editor_air_panel_find (LrgEditorApp *app);
  *
  * Returns: the page that is shown
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorAirPage lrg_editor_air_panel_get_page (LrgEditorAirPanel *self);
@@ -142,7 +142,7 @@ LrgEditorAirPage lrg_editor_air_panel_get_page (LrgEditorAirPanel *self);
  *
  * Turns to a page.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_air_panel_set_page (LrgEditorAirPanel *self,
@@ -154,7 +154,7 @@ void lrg_editor_air_panel_set_page (LrgEditorAirPanel *self,
  *
  * Returns: what is drawn into the viewports
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorAirOverlay lrg_editor_air_panel_get_overlay (LrgEditorAirPanel *self);
@@ -166,7 +166,7 @@ LrgEditorAirOverlay lrg_editor_air_panel_get_overlay (LrgEditorAirPanel *self);
  *
  * Only the parts are drawn at first.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_air_panel_set_overlay (LrgEditorAirPanel   *self,
@@ -182,7 +182,7 @@ void lrg_editor_air_panel_set_overlay (LrgEditorAirPanel   *self,
  *
  * Sets the slice, and shows it while the level plays.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_editor_air_panel_set_slice (LrgEditorAirPanel *self,
@@ -202,7 +202,7 @@ void lrg_editor_air_panel_set_slice (LrgEditorAirPanel *self,
  *
  * Returns: whether anything changed
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_air_panel_breathe (LrgEditorAirPanel  *self,
@@ -216,7 +216,7 @@ gboolean lrg_editor_air_panel_breathe (LrgEditorAirPanel  *self,
  *
  * Returns: how much is to be said about it
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_editor_air_panel_check (LrgEditorAirPanel *self);
@@ -230,7 +230,7 @@ guint lrg_editor_air_panel_check (LrgEditorAirPanel *self);
  *
  * Returns: (transfer none) (nullable): the job
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorJob * lrg_editor_air_panel_bake (LrgEditorAirPanel  *self,
@@ -245,7 +245,7 @@ LrgEditorJob * lrg_editor_air_panel_bake (LrgEditorAirPanel  *self,
  *
  * Returns: how many shapes there are
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_editor_air_panel_record_overlay (LrgEditorAirPanel *self,
@@ -265,7 +265,7 @@ guint lrg_editor_air_panel_record_overlay (LrgEditorAirPanel *self,
  *
  * Returns: how many there are
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_editor_air_panel_paint_handles (LrgEditorAirPanel   *self,
@@ -288,7 +288,7 @@ guint lrg_editor_air_panel_paint_handles (LrgEditorAirPanel   *self,
  *
  * Returns: whether the press was for a handle
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_air_panel_handle_press (LrgEditorAirPanel   *self,
@@ -310,7 +310,7 @@ gboolean lrg_editor_air_panel_handle_press (LrgEditorAirPanel   *self,
  *
  * Returns: whether one is held
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_air_panel_handle_motion (LrgEditorAirPanel   *self,
@@ -328,7 +328,7 @@ gboolean lrg_editor_air_panel_handle_motion (LrgEditorAirPanel   *self,
  *
  * Returns: whether one was held
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_air_panel_handle_release (LrgEditorAirPanel *self);

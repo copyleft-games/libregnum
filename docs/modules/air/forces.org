@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Forces on bodies
 #+end_quote
 
-What moving air does to the bodies of an =LrgDynamicsWorld=, from their shape, size and speed against it: drag, lift, torque, buoyancy, and the pressure on a door between two rooms. Bodies push the air in turn (=lrg_air_flow_set_mover()=). Since 0.34. =LrgAirFlowComponent= does it for a level while =push-bodies= is on.
+What moving air does to the bodies of an =LrgDynamicsWorld=, from their shape, size and speed against it: drag, lift, torque, buoyancy, and the pressure on a door between two rooms. Bodies push the air in turn (=lrg_air_flow_set_mover()=). Since 0.35. =LrgAirFlowComponent= does it for a level while =push-bodies= is on.
 
 #+begin_src c :snippet no
 LrgAirForces *forces = lrg_air_forces_new (flow);

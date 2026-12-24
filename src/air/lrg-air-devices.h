@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  *
  * What a vent joins.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef enum
 {
@@ -54,7 +54,7 @@ GType lrg_air_vent_kind_get_type (void) G_GNUC_CONST;
  * A fan or a vent (`air-vent3d` in levels).  It blows along the forward (-z) of
  * its entity, which stands at the grille.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirVentComponent, lrg_air_vent_component, LRG, AIR_VENT_COMPONENT, LrgComponent)
@@ -66,7 +66,7 @@ G_DECLARE_FINAL_TYPE (LrgAirVentComponent, lrg_air_vent_component, LRG, AIR_VENT
  *
  * Returns: (transfer full): a new #LrgAirVentComponent
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirVentComponent * lrg_air_vent_component_new (LrgAirVentKind kind,
@@ -81,7 +81,7 @@ LrgAirVentComponent * lrg_air_vent_component_new (LrgAirVentKind kind,
  * stands in while #LrgAirTankComponent:open is on.  What it holds is a gas all
  * the way: propane that boils out of its liquid is not in it.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirTankComponent, lrg_air_tank_component, LRG, AIR_TANK_COMPONENT, LrgComponent)
@@ -94,7 +94,7 @@ G_DECLARE_FINAL_TYPE (LrgAirTankComponent, lrg_air_tank_component, LRG, AIR_TANK
  *
  * Returns: (transfer full): a new #LrgAirTankComponent, closed
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirTankComponent * lrg_air_tank_component_new (const gchar *gas,
@@ -110,7 +110,7 @@ LrgAirTankComponent * lrg_air_tank_component_new (const gchar *gas,
  *
  * Returns: kg/s that leave it
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_tank_component_get_content (LrgAirTankComponent *self,
@@ -125,7 +125,7 @@ gdouble lrg_air_tank_component_get_content (LrgAirTankComponent *self,
  * (`air-source3d` in levels): a pipe that leaks, a burner, a heater, people who
  * breathe.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirSourceComponent, lrg_air_source_component, LRG, AIR_SOURCE_COMPONENT, LrgComponent)
@@ -138,7 +138,7 @@ G_DECLARE_FINAL_TYPE (LrgAirSourceComponent, lrg_air_source_component, LRG, AIR_
  *
  * Returns: (transfer full): a new #LrgAirSourceComponent
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSourceComponent * lrg_air_source_component_new (LrgAirSpecies species,

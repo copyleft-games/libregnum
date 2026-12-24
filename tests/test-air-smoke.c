@@ -575,6 +575,57 @@ one_cell (LrgFireSystem *self,
 	return TRUE;
 }
 
+/* Black smoke before a white image, drawn by hand: up to a surface behind it, and
+ * without a depth to say where that is it is refused. */
+static void
+draw_by_hand (LrgAirSmoke *smoke)
+{
+	const gfloat      ambient[3] = { 0.0f, 0.0f, 0.0f };
+	const gint        w = 320;
+	const gint        h = 200;
+	/* from 0, 1.2, 5 along -Z, 45 degrees high */
+	const gfloat      view[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1.2f, -5.0f, 1 };
+	const gfloat      lens[16] = { 1.5089f, 0, 0, 0, 0, 2.4142f, 0, 0, 0, 0, -1.002f, -1, 0, 0, -0.2002f, 0 };
+	RenderTexture2D   image = LoadRenderTexture (w, h);
+	guint             fbo = rlLoadFramebuffer ();
+	guint             color = rlLoadTexture (NULL, w, h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+	guint             depth = rlLoadTextureDepth (w, h, false);
+	g_autoptr(GError) error = NULL;
+	Image             shot;
+	gint              middle;
+	gint              corner;
+
+	rlTextureParameters (depth, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
+	rlTextureParameters (depth, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
+	rlFramebufferAttach (fbo, color, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+	rlFramebufferAttach (fbo, depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+	/* nothing in the way */
+	rlEnableFramebuffer (fbo);
+	rlEnableDepthMask ();
+	rlClearScreenBuffers ();
+	rlDisableFramebuffer ();
+
+	BeginTextureMode (image);
+	ClearBackground (WHITE);
+	g_assert_false (lrg_air_smoke_render (smoke, 0, w, h, view, lens, NULL, ambient, &error));
+	g_assert_error (error, LRG_ENVIRONMENT_ERROR, LRG_ENVIRONMENT_ERROR_GPU);
+	g_clear_error (&error);
+	g_assert_true (lrg_air_smoke_render (smoke, depth, w, h, view, lens, NULL, ambient, &error));
+	g_assert_no_error (error);
+	EndTextureMode ();
+	shot = LoadImageFromTexture (image.texture);
+	middle = GetImageColor (shot, w / 2, h / 2).r;
+	corner = GetImageColor (shot, 2, 2).r;
+	g_test_message ("by hand: %d behind the smoke, %d beside it", middle, corner);
+	g_assert_cmpint (corner, >, 240);
+	g_assert_cmpint (middle, <, 0.9 * corner);
+	UnloadImage (shot);
+	UnloadRenderTexture (image);
+	/* takes the depth along */
+	rlUnloadFramebuffer (fbo);
+	rlUnloadTexture (color);
+}
+
 /* Smoke of a level, from its component, from a fire, and in the picture. */
 static void
 test_level (void)
@@ -651,6 +702,7 @@ test_level (void)
 			}
 			g_test_message ("black smoke before the sky: %.1f, without it %.1f", seen[0], seen[1]);
 			g_assert_cmpfloat (seen[0], <, 0.8 * seen[1]);
+			draw_by_hand (smoke);
 			lrg_world3d_renderer_release (renderer);
 		}
 	}

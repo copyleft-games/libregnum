@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  * The air of a level at one moment.  It never changes; every call is safe from
  * any thread and takes no lock.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef struct _LrgAirState LrgAirState;
 
@@ -45,7 +45,7 @@ GType lrg_air_state_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): @self
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirState * lrg_air_state_ref (LrgAirState *self);
@@ -56,7 +56,7 @@ LrgAirState * lrg_air_state_ref (LrgAirState *self);
  *
  * Gives a reference back.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_state_unref (LrgAirState *self);
@@ -74,7 +74,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgAirState, lrg_air_state_unref)
  *
  * Returns: %FALSE in something solid (@out is the air outside, at rest)
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_state_sample (LrgAirState  *self,
@@ -90,7 +90,7 @@ gboolean lrg_air_state_sample (LrgAirState  *self,
  *
  * Only the velocity.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_state_get_velocity (LrgAirState  *self,
@@ -106,7 +106,7 @@ void lrg_air_state_get_velocity (LrgAirState  *self,
  * How fast the air is at a point.  lrg_air_flow_get_velocity() has this shape,
  * with the #LrgAirFlow as @user_data.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef void (*LrgAirVelocityFunc) (const gfloat *point,
                                     gfloat       *out_velocity,
@@ -125,7 +125,7 @@ G_DECLARE_FINAL_TYPE (LrgAirFlow, lrg_air_flow, LRG, AIR_FLOW, GObject)
  *
  * Returns: (transfer full): a new #LrgAirFlow
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirFlow * lrg_air_flow_new (LrgAirGrid *grid);
@@ -136,7 +136,7 @@ LrgAirFlow * lrg_air_flow_new (LrgAirGrid *grid);
  *
  * Returns: (transfer none) (nullable): the place
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirGrid * lrg_air_flow_get_grid (LrgAirFlow *self);
@@ -148,7 +148,7 @@ LrgAirGrid * lrg_air_flow_get_grid (LrgAirFlow *self);
  * Returns: (transfer none): the air in its rooms, for tanks, fans, fires and
  *   what is outside
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirGas * lrg_air_flow_get_gas (LrgAirFlow *self);
@@ -159,7 +159,7 @@ LrgAirGas * lrg_air_flow_get_gas (LrgAirFlow *self);
  *
  * Returns: (transfer none): its wind
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirWind * lrg_air_flow_get_wind (LrgAirFlow *self);
@@ -171,7 +171,7 @@ LrgAirWind * lrg_air_flow_get_wind (LrgAirFlow *self);
  *
  * Goes on in time and makes a new #LrgAirState.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_flow_step (LrgAirFlow *self,
@@ -184,7 +184,7 @@ void lrg_air_flow_step (LrgAirFlow *self,
  * Waits for what other threads still work out, so that a render comes out the
  * same every time.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_flow_finish (LrgAirFlow *self);
@@ -198,7 +198,7 @@ void lrg_air_flow_finish (LrgAirFlow *self);
  *
  * Returns: (transfer full): the state
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirState * lrg_air_flow_ref_state (LrgAirFlow *self);
@@ -213,7 +213,7 @@ LrgAirState * lrg_air_flow_ref_state (LrgAirFlow *self);
  *
  * Returns: %FALSE in something solid
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_flow_sample (LrgAirFlow   *self,
@@ -228,7 +228,7 @@ gboolean lrg_air_flow_sample (LrgAirFlow   *self,
  *
  * An #LrgAirVelocityFunc for things that take one.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_flow_get_velocity (const gfloat *point,
@@ -250,7 +250,7 @@ void lrg_air_flow_get_velocity (const gfloat *point,
  *
  * Returns: its id
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_flow_add_jet (LrgAirFlow   *self,
@@ -269,7 +269,7 @@ guint lrg_air_flow_add_jet (LrgAirFlow   *self,
  *
  * Moves a jet.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_flow_set_jet (LrgAirFlow   *self,
@@ -285,7 +285,7 @@ void lrg_air_flow_set_jet (LrgAirFlow   *self,
  *
  * Takes it away.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_flow_remove_jet (LrgAirFlow *self,
@@ -305,7 +305,7 @@ void lrg_air_flow_remove_jet (LrgAirFlow *self,
  *
  * Returns: %FALSE when it parts nothing: the same air is on both sides
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_flow_get_pressure_drop (LrgAirFlow   *self,
@@ -326,7 +326,7 @@ gboolean lrg_air_flow_get_pressure_drop (LrgAirFlow   *self,
  * Each state has the mean over its step, so the push is the same at every frame
  * rate.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_flow_puff (LrgAirFlow   *self,
@@ -347,7 +347,7 @@ void lrg_air_flow_puff (LrgAirFlow   *self,
  * who runs.  It counts for the next state only, so call it every step.
  * #LrgAirForces does it for the bodies it looks after.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_flow_set_mover (LrgAirFlow   *self,

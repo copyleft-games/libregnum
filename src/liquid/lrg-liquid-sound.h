@@ -43,7 +43,7 @@ G_DECLARE_FINAL_TYPE (LrgLiquidSound, lrg_liquid_sound, LRG, LIQUID_SOUND, GObje
  *
  * Returns: (transfer full): a new #LrgLiquidSound
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidSound * lrg_liquid_sound_new (const LrgLiquid *liquid,
@@ -62,7 +62,7 @@ LrgLiquidSound * lrg_liquid_sound_new (const LrgLiquid *liquid,
  *
  * Returns: %FALSE when too many events wait
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_liquid_sound_add_bubble (LrgLiquidSound *self,
@@ -82,7 +82,7 @@ gboolean lrg_liquid_sound_add_bubble (LrgLiquidSound *self,
  *
  * Returns: %FALSE when too many events wait
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_liquid_sound_add_splash (LrgLiquidSound        *self,
@@ -100,7 +100,7 @@ gboolean lrg_liquid_sound_add_splash (LrgLiquidSound        *self,
  * Liquid that keeps falling into liquid.  It takes air along after Bin (1993):
  * 0.04 (v2 / g d)^0.28 (l / d)^0.4 of its own volume.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_sound_set_pour (LrgLiquidSound *self,
@@ -123,7 +123,7 @@ void lrg_liquid_sound_set_pour (LrgLiquidSound *self,
  *
  * Returns: m3/s that fall there
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_liquid_sound_listen_to_flow (LrgLiquidSound *self,
@@ -140,7 +140,7 @@ gfloat lrg_liquid_sound_listen_to_flow (LrgLiquidSound *self,
  * Which pressure it has as an #LrgAudioSource: that in the air above, or the
  * some 400 times higher one in the liquid.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_sound_set_below (LrgLiquidSound *self,
@@ -155,7 +155,7 @@ void lrg_liquid_sound_set_below (LrgLiquidSound *self,
  * The air in a vessel rings at c / 4 (air + 0.6 radius): the note that rises
  * while a glass fills.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_sound_set_vessel (LrgLiquidSound *self,
@@ -171,7 +171,7 @@ void lrg_liquid_sound_set_vessel (LrgLiquidSound *self,
  *
  * The next samples.  It neither allocates nor waits.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_sound_render (LrgLiquidSound *self,
@@ -185,7 +185,7 @@ void lrg_liquid_sound_render (LrgLiquidSound *self,
  *
  * Returns: how many bubbles sound now
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_sound_get_n_bubbles (LrgLiquidSound *self);

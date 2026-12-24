@@ -26,7 +26,7 @@ G_BEGIN_DECLS
  *
  * Samples a second of every #LrgAirPulse.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 #define LRG_AIR_PULSE_RATE (48000)
 
@@ -36,7 +36,7 @@ G_BEGIN_DECLS
  * The sample at which a synthesised sound begins.  What little is before it
  * is the ringing any sharp front has at a finite rate.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 #define LRG_AIR_PULSE_LEAD (16)
 
@@ -46,7 +46,7 @@ G_BEGIN_DECLS
  * Angles of the directivity of an #LrgAirPulse: 0 to 180 degrees off its
  * direction, 15 apart.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 #define LRG_AIR_PULSE_ANGLES (13)
 
@@ -63,7 +63,7 @@ G_BEGIN_DECLS
  *
  * What made a sound.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef enum
 {
@@ -88,7 +88,7 @@ GType lrg_air_pulse_kind_get_type (void) G_GNUC_CONST;
  * the place, the direction, the time and how much less goes to the sides.
  * It does not change once it is handed on, so any thread may read it.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef struct _LrgAirPulse LrgAirPulse;
 
@@ -109,7 +109,7 @@ GType lrg_air_pulse_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): a sound that is the same in all directions
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirPulse * lrg_air_pulse_new (LrgAirPulseKind  kind,
@@ -124,7 +124,7 @@ LrgAirPulse * lrg_air_pulse_new (LrgAirPulseKind  kind,
  *
  * Returns: (transfer full): @self
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirPulse * lrg_air_pulse_ref (LrgAirPulse *self);
@@ -135,7 +135,7 @@ LrgAirPulse * lrg_air_pulse_ref (LrgAirPulse *self);
  *
  * Gives a reference back.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_pulse_unref (LrgAirPulse *self);
@@ -151,7 +151,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgAirPulse, lrg_air_pulse_unref)
  *
  * Makes it directional.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_pulse_set_directivity (LrgAirPulse  *self,
@@ -166,7 +166,7 @@ void lrg_air_pulse_set_directivity (LrgAirPulse  *self,
  * Says that the source lies on the ground and was measured there, as charges
  * are: whatever carries the sound must not add the ground's mirror to it.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_pulse_set_grounded (LrgAirPulse *self,
@@ -178,7 +178,7 @@ void lrg_air_pulse_set_grounded (LrgAirPulse *self,
  *
  * Returns: whether its samples have the bounce off the ground in them
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_pulse_get_grounded (LrgAirPulse *self);
@@ -189,7 +189,7 @@ gboolean lrg_air_pulse_get_grounded (LrgAirPulse *self);
  *
  * Returns: what made it
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirPulseKind lrg_air_pulse_get_kind (LrgAirPulse *self);
@@ -201,7 +201,7 @@ LrgAirPulseKind lrg_air_pulse_get_kind (LrgAirPulse *self);
  *
  * Returns: (transfer none) (array length=out_n_samples): pascal 1 m away
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_air_pulse_get_samples (LrgAirPulse *self,
@@ -214,7 +214,7 @@ const gfloat * lrg_air_pulse_get_samples (LrgAirPulse *self,
  *
  * Reads the place it leaves from.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_pulse_get_position (LrgAirPulse *self,
@@ -226,7 +226,7 @@ void lrg_air_pulse_get_position (LrgAirPulse *self,
  *
  * Returns: when its first sample leaves the source, in seconds
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_pulse_get_time (LrgAirPulse *self);
@@ -238,7 +238,7 @@ gdouble lrg_air_pulse_get_time (LrgAirPulse *self);
  *
  * Returns: %FALSE when it is the same in all directions
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_pulse_get_direction (LrgAirPulse *self,
@@ -252,7 +252,7 @@ gboolean lrg_air_pulse_get_direction (LrgAirPulse *self,
  *
  * Returns: how much of the pressure on the axis goes that way
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_pulse_get_gain (LrgAirPulse *self,
@@ -268,7 +268,7 @@ gfloat lrg_air_pulse_get_gain (LrgAirPulse *self,
  *
  * lrg_air_pulse_get_gain() towards a place.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_pulse_get_gains_to (LrgAirPulse  *self,

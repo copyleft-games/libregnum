@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  *
  * What listens.  Each is a set of the numbers below.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef enum
 {
@@ -55,7 +55,7 @@ GType lrg_air_microphone_kind_get_type (void) G_GNUC_CONST;
  * it takes no lock and no memory.  Properties may be set from another thread
  * while it runs.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirMicrophone, lrg_air_microphone, LRG, AIR_MICROPHONE, LrgAudioEffect)
@@ -66,7 +66,7 @@ G_DECLARE_FINAL_TYPE (LrgAirMicrophone, lrg_air_microphone, LRG, AIR_MICROPHONE,
  *
  * Returns: (transfer full): a new #LrgAirMicrophone
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirMicrophone * lrg_air_microphone_new (LrgAirMicrophoneKind kind);
@@ -78,7 +78,7 @@ LrgAirMicrophone * lrg_air_microphone_new (LrgAirMicrophoneKind kind);
  *
  * Sets every number to that of @kind.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_microphone_set_kind (LrgAirMicrophone     *self,
@@ -90,7 +90,7 @@ void lrg_air_microphone_set_kind (LrgAirMicrophone     *self,
  *
  * Returns: what listens
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirMicrophoneKind lrg_air_microphone_get_kind (LrgAirMicrophone *self);
@@ -102,7 +102,7 @@ LrgAirMicrophoneKind lrg_air_microphone_get_kind (LrgAirMicrophone *self);
  * Returns: the pressure in Pa that is a sample of 1 while the level control
  *   adds nothing
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_microphone_get_full_scale (LrgAirMicrophone *self);
@@ -114,7 +114,7 @@ gdouble lrg_air_microphone_get_full_scale (LrgAirMicrophone *self);
  * Returns: seconds by which the output is later than the input: how far the
  *   level control looks ahead
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_microphone_get_latency (LrgAirMicrophone *self);
@@ -125,7 +125,7 @@ gdouble lrg_air_microphone_get_latency (LrgAirMicrophone *self);
  *
  * Returns: what the level control adds at the moment, in dB
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_microphone_get_gain (LrgAirMicrophone *self);
@@ -137,7 +137,7 @@ gdouble lrg_air_microphone_get_gain (LrgAirMicrophone *self);
  * Returns: how much hearing an ear has lost for now, in dB at 4 kHz; 0 for
  *   microphones
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_microphone_get_threshold_shift (LrgAirMicrophone *self);

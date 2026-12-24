@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  *
  * How much is worked out.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef enum
 {
@@ -65,7 +65,7 @@ GType lrg_air_quality_get_type (void) G_GNUC_CONST;
  * It is an #LrgSaveable: the air in rooms, panes that broke and liquid on
  * floors go into a saved game.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirComponent, lrg_air_component, LRG, AIR_COMPONENT, LrgComponent)
@@ -76,7 +76,7 @@ G_DECLARE_FINAL_TYPE (LrgAirComponent, lrg_air_component, LRG, AIR_COMPONENT, Lr
  *
  * Returns: (transfer full): a new #LrgAirComponent
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirComponent * lrg_air_component_new (LrgAirQuality quality);
@@ -89,7 +89,7 @@ LrgAirComponent * lrg_air_component_new (LrgAirQuality quality);
  *
  * Returns: (transfer none) (nullable): the first one that is in it
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirComponent * lrg_air_component_find (LrgWorld3D *world);
@@ -103,7 +103,7 @@ LrgAirComponent * lrg_air_component_find (LrgWorld3D *world);
  *
  * Returns: whether there is air
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_component_prepare (LrgAirComponent *self);
@@ -114,7 +114,7 @@ gboolean lrg_air_component_prepare (LrgAirComponent *self);
  *
  * Returns: (transfer none) (nullable): what carries the sound
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSoundComponent * lrg_air_component_get_sound_component (LrgAirComponent *self);
@@ -125,7 +125,7 @@ LrgAirSoundComponent * lrg_air_component_get_sound_component (LrgAirComponent *s
  *
  * Returns: (transfer none) (nullable): wind, gas and smoke
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirFlowComponent * lrg_air_component_get_flow_component (LrgAirComponent *self);
@@ -140,7 +140,7 @@ LrgAirFlowComponent * lrg_air_component_get_flow_component (LrgAirComponent *sel
  * after its lrg_world3d_step() with lrg_audio_source_render() of the
  * #LrgAirSound.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_component_set_offline (LrgAirComponent *self,
@@ -159,7 +159,7 @@ void lrg_air_component_set_offline (LrgAirComponent *self,
  *
  * Returns: the sum
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_air_component_get_cost (LrgAirComponent *self,
@@ -175,7 +175,7 @@ gdouble lrg_air_component_get_cost (LrgAirComponent *self,
  * Returns: how much is left out to stay within #LrgAirComponent:budget: 0 for
  *   nothing, 3 at most
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_component_get_thrift (LrgAirComponent *self);

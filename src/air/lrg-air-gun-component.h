@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  * the level; shots of a burst are timed to the sample, whatever the frame
  * rate.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgAirGunComponent, lrg_air_gun_component, LRG, AIR_GUN_COMPONENT, LrgComponent)
@@ -46,7 +46,7 @@ G_DECLARE_FINAL_TYPE (LrgAirGunComponent, lrg_air_gun_component, LRG, AIR_GUN_CO
  *
  * Returns: (transfer full): a new #LrgAirGunComponent, its magazine full
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirGunComponent * lrg_air_gun_component_new (const gchar *profile);
@@ -57,7 +57,7 @@ LrgAirGunComponent * lrg_air_gun_component_new (const gchar *profile);
  *
  * Returns: (transfer none): what it fires
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgShotProfile * lrg_air_gun_component_get_shot_profile (LrgAirGunComponent *self);
@@ -69,7 +69,7 @@ LrgShotProfile * lrg_air_gun_component_get_shot_profile (LrgAirGunComponent *sel
  *
  * Changes what it fires and fills the magazine.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gun_component_set_shot_profile (LrgAirGunComponent *self,
@@ -86,7 +86,7 @@ void lrg_air_gun_component_set_shot_profile (LrgAirGunComponent *self,
  *
  * Returns: %FALSE when the magazine is empty
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_gun_component_fire (LrgAirGunComponent *self,
@@ -99,7 +99,7 @@ gboolean lrg_air_gun_component_fire (LrgAirGunComponent *self,
  *
  * Lets go of the trigger.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gun_component_release (LrgAirGunComponent *self);
@@ -110,7 +110,7 @@ void lrg_air_gun_component_release (LrgAirGunComponent *self);
  *
  * Fills the magazine.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_gun_component_reload (LrgAirGunComponent *self);
@@ -121,7 +121,7 @@ void lrg_air_gun_component_reload (LrgAirGunComponent *self);
  *
  * Returns: the rounds left
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_gun_component_get_rounds (LrgAirGunComponent *self);

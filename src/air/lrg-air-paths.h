@@ -38,7 +38,7 @@ G_BEGIN_DECLS
  *
  * Returns: decibels a metre
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_attenuation (gfloat frequency,
@@ -59,7 +59,7 @@ gfloat lrg_air_attenuation (gfloat frequency,
  *
  * Returns: decibels
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_bend_loss (gfloat detour,
@@ -78,7 +78,7 @@ gfloat lrg_air_bend_loss (gfloat detour,
  *
  * Returns: the number of walls in the way
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_snapshot_get_wall_loss (LrgAirSnapshot *self,
@@ -102,7 +102,7 @@ typedef struct _LrgAirEcho LrgAirEcho;
  *
  * The shortest way of sound from a source to the listener.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 struct _LrgAirPath
 {
@@ -134,7 +134,7 @@ void lrg_air_path_free (LrgAirPath *path);
  *
  * One echo from a flat wall that both the source and the listener see.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 struct _LrgAirEcho
 {
@@ -168,7 +168,7 @@ G_DECLARE_FINAL_TYPE (LrgAirPaths, lrg_air_paths, LRG, AIR_PATHS, GObject)
  *
  * Returns: (transfer full): a new #LrgAirPaths
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirPaths * lrg_air_paths_new (LrgAirSnapshot *snapshot);
@@ -179,7 +179,7 @@ LrgAirPaths * lrg_air_paths_new (LrgAirSnapshot *snapshot);
  *
  * Returns: (transfer none): the place
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSnapshot * lrg_air_paths_get_snapshot (LrgAirPaths *self);
@@ -193,7 +193,7 @@ LrgAirSnapshot * lrg_air_paths_get_snapshot (LrgAirPaths *self);
  *
  * The state of the air: 293.15 K, 0.5 and 101325 Pa at first.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_paths_set_air (LrgAirPaths *self,
@@ -212,7 +212,7 @@ void lrg_air_paths_set_air (LrgAirPaths *self,
  * some 15 m around in the open all at once, to those further off one by one,
  * which takes some milliseconds each and is remembered.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_paths_set_listener (LrgAirPaths  *self,
@@ -230,7 +230,7 @@ void lrg_air_paths_set_listener (LrgAirPaths  *self,
  *
  * Returns: %FALSE when there is none: a closed room, or too far
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_paths_find (LrgAirPaths  *self,
@@ -249,7 +249,7 @@ gboolean lrg_air_paths_find (LrgAirPaths  *self,
  * Returns: (transfer full) (nullable) (array length=out_n): the points, %NULL
  *   when there is no way
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_air_paths_get_way (LrgAirPaths  *self,
@@ -267,7 +267,7 @@ gfloat * lrg_air_paths_get_way (LrgAirPaths  *self,
  *
  * Returns: how many there are
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_paths_find_echoes (LrgAirPaths  *self,
@@ -292,7 +292,7 @@ guint lrg_air_paths_find_echoes (LrgAirPaths  *self,
  * the energy density of the response, |H|^2 a second, from the first arrival
  * on; the first arrival itself and echoes in sight are not in it apart.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_paths_get_decay (LrgAirPaths  *self,

@@ -42,7 +42,7 @@ G_DECLARE_FINAL_TYPE (LrgAirNet, lrg_air_net, LRG, AIR_NET, GObject)
  *
  * Returns: (transfer full): a new #LrgAirNet
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirNet * lrg_air_net_new (LrgWorld3D *world,
@@ -57,7 +57,7 @@ LrgAirNet * lrg_air_net_new (LrgWorld3D *world,
  *
  * Returns: (transfer full) (nullable): a message, %NULL when nothing happened
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_air_net_take_events (LrgAirNet *self);
@@ -72,7 +72,7 @@ GBytes * lrg_air_net_take_events (LrgAirNet *self);
  *
  * Returns: (transfer full): a message
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_air_net_make_state (LrgAirNet *self,
@@ -89,7 +89,7 @@ GBytes * lrg_air_net_make_state (LrgAirNet *self,
  *
  * Returns: %FALSE for something that is no message; nothing has changed then
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_net_apply (LrgAirNet  *self,
@@ -102,7 +102,7 @@ gboolean lrg_air_net_apply (LrgAirNet  *self,
  *
  * Returns: whether this machine decides
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_net_is_host (LrgAirNet *self);

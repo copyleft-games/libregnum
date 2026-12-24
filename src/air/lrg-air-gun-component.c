@@ -926,7 +926,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 *
 	 * A preset of #LrgShotProfile (lrg_shot_profile_list_presets()).
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_PROFILE] = g_param_spec_string ("profile", NULL, "Preset of the weapon", "pistol-9mm",
 	                                                G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -937,7 +937,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 * A data file with a `shot-profile`, instead of a preset.  In a level it
 	 * is found like every other file: beside the level or as an asset.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_FILE] = g_param_spec_string ("file", NULL, "Data file of the weapon", NULL,
 	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -947,7 +947,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 *
 	 * How far bullets fly, in m.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_RANGE] = g_param_spec_double ("range", NULL, "How far bullets fly", 1.0, 1e5, 500.0,
 	                                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -958,7 +958,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 * Joules of damage to destructibles for each joule of the bullet; 0 for
 	 * none.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_DAMAGE] = g_param_spec_double ("damage", NULL, "Damage for the energy of a bullet", 0.0, 1e6, 1.0,
 	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -968,7 +968,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 *
 	 * Half angle bullets stray in, in degrees, on top of the weapon's own.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_SPREAD] = g_param_spec_double ("spread", NULL, "How far bullets stray", 0.0, 45.0, 0.0,
 	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -978,7 +978,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 *
 	 * Casings that lie about at most; the oldest go first.  0 for none.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_MAX_CASINGS] = g_param_spec_uint ("max-casings", NULL, "Most casings that lie about", 0, 4096, 60,
 	                                                  G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -988,7 +988,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 *
 	 * Whether the muzzle flashes.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_FLASH] = g_param_spec_boolean ("flash", NULL, "Whether the muzzle flashes", TRUE,
 	                                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -1000,7 +1000,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 * lrg_impact_get_speed_through() and the thickness of the body along the
 	 * flight.  Panes (`air-pane3d`) let them through in any case.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_PENETRATES] = g_param_spec_boolean ("penetrates", NULL, "Whether bullets go through thin things", FALSE,
 	                                                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -1011,7 +1011,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 * Whether the trigger is held: lrg_air_gun_component_fire() until it is let go,
 	 * for scripts, timelines and levels that only know properties.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_FIRING] = g_param_spec_boolean ("firing", NULL, "Whether the trigger is held", FALSE,
 	                                                G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
@@ -1021,7 +1021,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 *
 	 * Rounds that are left.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	properties[PROP_ROUNDS] = g_param_spec_uint ("rounds", NULL, "Rounds that are left", 0, G_MAXUINT, 0,
 	                                             G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
@@ -1035,7 +1035,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 *
 	 * It fired: recoil, animation, score.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	signals[SIGNAL_SHOT] = g_signal_new ("shot", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                     G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_DOUBLE);
@@ -1051,7 +1051,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 *
 	 * A bullet hit something: decals, dust, blood.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	signals[SIGNAL_HIT] = g_signal_new ("hit", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                    G_TYPE_NONE, 5, LRG_TYPE_IMPACT | G_SIGNAL_TYPE_STATIC_SCOPE, G_TYPE_POINTER,
@@ -1067,7 +1067,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	 *
 	 * Hot gas leaves the muzzle: for whatever makes smoke.
 	 *
-	 * Since: 0.34
+	 * Since: 0.35
 	 */
 	signals[SIGNAL_SMOKE] = g_signal_new ("smoke", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                      G_TYPE_NONE, 4, G_TYPE_POINTER, G_TYPE_POINTER, G_TYPE_DOUBLE, G_TYPE_DOUBLE);

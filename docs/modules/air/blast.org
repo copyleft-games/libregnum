@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Blast
 #+end_quote
 
-Explosions from published measurements: pressure and impulse at a distance, through rooms, and what they do. Since 0.34.
+Explosions from published measurements: pressure and impulse at a distance, through rooms, and what they do. Since 0.35.
 
 ** Example
 :PROPERTIES:

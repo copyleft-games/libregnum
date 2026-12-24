@@ -26,7 +26,7 @@ G_BEGIN_DECLS
  * Octave bands of the air systems: 63, 125, 250, 500, 1000, 2000, 4000 and
  * 8000 Hz.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 #define LRG_AIR_N_BANDS (8)
 
@@ -36,7 +36,7 @@ G_BEGIN_DECLS
  *
  * Returns: the middle of the octave band in Hz
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_band_frequency (guint band);
@@ -55,7 +55,7 @@ G_DECLARE_FINAL_TYPE (LrgAirMaterial, lrg_air_material, LRG, AIR_MATERIAL, GObje
  *
  * Returns: (transfer full): a new #LrgAirMaterial
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirMaterial * lrg_air_material_new (const gchar *name);
@@ -72,7 +72,7 @@ LrgAirMaterial * lrg_air_material_new (const gchar *name);
  * Returns: (transfer full) (nullable): a new material, %NULL for an unknown
  *   name
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirMaterial * lrg_air_material_new_preset (const gchar *preset);
@@ -87,7 +87,7 @@ LrgAirMaterial * lrg_air_material_new_preset (const gchar *preset);
  *
  * Returns: (transfer full): a new material
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirMaterial * lrg_air_material_new_guess (const gchar *hint);
@@ -102,7 +102,7 @@ LrgAirMaterial * lrg_air_material_new_guess (const gchar *hint);
  * Returns: (transfer none) (nullable): the name of a preset, %NULL when no word
  *   of @hint says anything
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_air_material_find_preset (const gchar *hint);
@@ -113,7 +113,7 @@ const gchar * lrg_air_material_find_preset (const gchar *hint);
  * Returns: (transfer none) (array zero-terminated=1): the names of the
  *   built-in materials
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * const * lrg_air_material_list_presets (void);
@@ -124,7 +124,7 @@ const gchar * const * lrg_air_material_list_presets (void);
  *
  * Returns: (transfer full): a copy that can be changed
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirMaterial * lrg_air_material_copy (LrgAirMaterial *self);
@@ -136,7 +136,7 @@ LrgAirMaterial * lrg_air_material_copy (LrgAirMaterial *self);
  *
  * Returns: %TRUE when name and all values are the same
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_material_equal (LrgAirMaterial *self,
@@ -148,7 +148,7 @@ gboolean lrg_air_material_equal (LrgAirMaterial *self,
  *
  * Returns: (transfer none): its name
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_air_material_get_name (LrgAirMaterial *self);
@@ -163,7 +163,7 @@ const gchar * lrg_air_material_get_name (LrgAirMaterial *self);
  *
  * Returns: 0 .. 1
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_material_get_absorption (LrgAirMaterial *self,
@@ -176,7 +176,7 @@ gfloat lrg_air_material_get_absorption (LrgAirMaterial *self,
  *
  * Sets lrg_air_material_get_absorption() of every band.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_material_set_absorption (LrgAirMaterial *self,
@@ -189,7 +189,7 @@ void lrg_air_material_set_absorption (LrgAirMaterial *self,
  *
  * Returns: the share of the energy that comes back: 1 - absorption
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_material_get_reflection (LrgAirMaterial *self,
@@ -205,7 +205,7 @@ gfloat lrg_air_material_get_reflection (LrgAirMaterial *self,
  *
  * Returns: 0 .. 1
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_material_get_scattering (LrgAirMaterial *self,
@@ -218,7 +218,7 @@ gfloat lrg_air_material_get_scattering (LrgAirMaterial *self,
  *
  * Sets lrg_air_material_get_scattering() of every band.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_material_set_scattering (LrgAirMaterial *self,
@@ -235,7 +235,7 @@ void lrg_air_material_set_scattering (LrgAirMaterial *self,
  *
  * Returns: 0 .. 1
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_material_get_transmission (LrgAirMaterial *self,
@@ -247,7 +247,7 @@ gfloat lrg_air_material_get_transmission (LrgAirMaterial *self,
  *
  * Returns: the mass of a usual wall of it in kg per square metre
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_material_get_wall_mass (LrgAirMaterial *self);
@@ -259,7 +259,7 @@ gfloat lrg_air_material_get_wall_mass (LrgAirMaterial *self);
  *
  * Sets what lrg_air_material_get_transmission() follows from.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_material_set_wall_mass (LrgAirMaterial *self,
@@ -274,7 +274,7 @@ void lrg_air_material_set_wall_mass (LrgAirMaterial *self,
  *
  * Returns: 0 .. 1
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_material_get_leakage (LrgAirMaterial *self);
@@ -286,7 +286,7 @@ gfloat lrg_air_material_get_leakage (LrgAirMaterial *self);
  *
  * Sets lrg_air_material_get_leakage().
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_material_set_leakage (LrgAirMaterial *self,
@@ -301,7 +301,7 @@ void lrg_air_material_set_leakage (LrgAirMaterial *self,
  *
  * How it takes heat from the air.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_material_get_thermal (LrgAirMaterial *self,
@@ -318,7 +318,7 @@ void lrg_air_material_get_thermal (LrgAirMaterial *self,
  *
  * Sets lrg_air_material_get_thermal().
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_material_set_thermal (LrgAirMaterial *self,

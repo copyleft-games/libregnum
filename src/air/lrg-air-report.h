@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  *
  * Why something is of a material.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef enum
 {
@@ -63,7 +63,7 @@ GType lrg_air_guess_kind_get_type (void) G_GNUC_CONST;
  *
  * What an #LrgAirReport finds.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 typedef enum
 {
@@ -95,7 +95,7 @@ typedef struct _LrgAirGuess   LrgAirGuess;
  *
  * One thing that an #LrgAirReport found.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 struct _LrgAirFinding
 {
@@ -125,7 +125,7 @@ void lrg_air_finding_free (LrgAirFinding *finding);
  *
  * What something in a level is made of.
  *
- * Since: 0.34
+ * Since: 0.35
  */
 struct _LrgAirGuess
 {
@@ -154,7 +154,7 @@ void lrg_air_guess_free (LrgAirGuess *guess);
  *
  * Returns: seconds until a sound is 60 dB weaker; 0 for a room that is outside
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_air_room_get_reverberation (const LrgAirRoom *room,
@@ -177,7 +177,7 @@ G_DECLARE_FINAL_TYPE (LrgAirReport, lrg_air_report, LRG, AIR_REPORT, GObject)
  *
  * Returns: (transfer full): a new #LrgAirReport
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirReport * lrg_air_report_new (LrgWorld3D    *world,
@@ -189,7 +189,7 @@ LrgAirReport * lrg_air_report_new (LrgWorld3D    *world,
  *
  * Returns: how much it found
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_report_get_n_findings (LrgAirReport *self);
@@ -201,7 +201,7 @@ guint lrg_air_report_get_n_findings (LrgAirReport *self);
  *
  * Returns: (transfer none) (nullable): what it found
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const LrgAirFinding * lrg_air_report_get_finding (LrgAirReport *self,
@@ -213,7 +213,7 @@ const LrgAirFinding * lrg_air_report_get_finding (LrgAirReport *self,
  *
  * Returns: how many things air stops at
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_air_report_get_n_guesses (LrgAirReport *self);
@@ -225,7 +225,7 @@ guint lrg_air_report_get_n_guesses (LrgAirReport *self);
  *
  * Returns: (transfer none) (nullable): what one of them is made of
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 const LrgAirGuess * lrg_air_report_get_guess (LrgAirReport *self,
@@ -242,7 +242,7 @@ const LrgAirGuess * lrg_air_report_get_guess (LrgAirReport *self,
  *
  * Returns: %FALSE for an empty level
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_report_get_box (LrgAirReport *self,
@@ -255,7 +255,7 @@ gboolean lrg_air_report_get_box (LrgAirReport *self,
  *
  * Returns: (transfer full) (nullable): the cells and rooms it looked at
  *
- * Since: 0.34
+ * Since: 0.35
  */
 LRG_AVAILABLE_IN_ALL
 LrgAirSnapshot * lrg_air_report_ref_snapshot (LrgAirReport *self);
