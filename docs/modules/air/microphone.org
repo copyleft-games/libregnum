@@ -88,3 +88,5 @@ For headphones: the level is what fits into the samples, not what was there. The
 :CUSTOM_ID: air-microphone-cost
 :END:
 A second of stereo at 48 kHz takes 0.7 (measuring) to 1.6 ms (body camera) of one core: 0.16 % of real time.
+
+GTypes: =lrg_air_microphone_kind_get_type()=.

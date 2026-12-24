@@ -118,9 +118,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_path_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_PATH (lrg_air_path_get_type ())
 
+/**
+ * lrg_air_path_copy:
+ * @path: (nullable): an #LrgAirPath
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_air_path_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirPath * lrg_air_path_copy (const LrgAirPath *path);
 
+/**
+ * lrg_air_path_free:
+ * @path: (transfer full) (nullable): an #LrgAirPath
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_path_free (LrgAirPath *path);
 
@@ -148,9 +164,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_echo_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_ECHO (lrg_air_echo_get_type ())
 
+/**
+ * lrg_air_echo_copy:
+ * @echo: (nullable): an #LrgAirEcho
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_air_echo_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirEcho * lrg_air_echo_copy (const LrgAirEcho *echo);
 
+/**
+ * lrg_air_echo_free:
+ * @echo: (transfer full) (nullable): an #LrgAirEcho
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_echo_free (LrgAirEcho *echo);
 

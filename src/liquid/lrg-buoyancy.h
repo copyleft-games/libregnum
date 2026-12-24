@@ -52,9 +52,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_liquid_submerged_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_LIQUID_SUBMERGED (lrg_liquid_submerged_get_type ())
 
+/**
+ * lrg_liquid_submerged_copy:
+ * @self: (nullable): a #LrgLiquidSubmerged
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_submerged_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidSubmerged * lrg_liquid_submerged_copy (const LrgLiquidSubmerged *self);
 
+/**
+ * lrg_liquid_submerged_free:
+ * @self: (transfer full) (nullable): a #LrgLiquidSubmerged
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_submerged_free (LrgLiquidSubmerged *self);
 
@@ -114,9 +130,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_buoyancy_state_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_BUOYANCY_STATE (lrg_buoyancy_state_get_type ())
 
+/**
+ * lrg_buoyancy_state_copy:
+ * @self: (nullable): a #LrgBuoyancyState
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_buoyancy_state_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBuoyancyState * lrg_buoyancy_state_copy (const LrgBuoyancyState *self);
 
+/**
+ * lrg_buoyancy_state_free:
+ * @self: (transfer full) (nullable): a #LrgBuoyancyState
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_buoyancy_state_free (LrgBuoyancyState *self);
 
@@ -149,9 +181,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_liquid_splash_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_LIQUID_SPLASH (lrg_liquid_splash_get_type ())
 
+/**
+ * lrg_liquid_splash_copy:
+ * @self: (nullable): a #LrgLiquidSplash
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_splash_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidSplash * lrg_liquid_splash_copy (const LrgLiquidSplash *self);
 
+/**
+ * lrg_liquid_splash_free:
+ * @self: (transfer full) (nullable): a #LrgLiquidSplash
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_splash_free (LrgLiquidSplash *self);
 

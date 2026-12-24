@@ -443,9 +443,9 @@ resolve_component_files (Instantiate3D *ctx,
 	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "sculpt-path" : LRG_IS_GROOM_COMPONENT (comp) ? "groom-path" :
 	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" :
 	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape-path" :
-	                              LRG_IS_AIR_SOUND_COMPONENT (comp) || LRG_IS_AIR_COMPONENT (comp) ? "responses" :
+	                              LRG_IS_AIR_SOUND_COMPONENT (comp) || LRG_IS_AIR_COMPONENT (comp) ? "responses-path" :
 	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" :
-	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "file" : NULL;
+	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "profile-path" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
 

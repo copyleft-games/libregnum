@@ -276,7 +276,7 @@ test_taken_apart (void)
 	}
 	/* the same settings once more change nothing */
 	flow = lrg_air_component_get_flow_component (air);
-	g_object_set (air, "quality", LRG_AIR_QUALITY_MEDIUM, "size-x", small[0], "smoke", TRUE, "responses", NULL, NULL);
+	g_object_set (air, "quality", LRG_AIR_QUALITY_MEDIUM, "size-x", small[0], "smoke", TRUE, "responses-path", NULL, NULL);
 	g_assert_true (lrg_air_component_get_flow_component (air) == flow);
 }
 

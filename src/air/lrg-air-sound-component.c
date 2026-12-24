@@ -795,13 +795,13 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	properties[PROP_REACH] = g_param_spec_float ("reach", NULL, "Metres live waves go", 3.0f, 100.0f, 12.0f, rw);
 
 	/**
-	 * LrgAirSoundComponent:responses:
+	 * LrgAirSoundComponent:responses-path:
 	 *
 	 * A file of lrg_air_responses_save(), baked for the level.
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_RESPONSES] = g_param_spec_string ("responses", NULL, "Baked responses (.rair)", NULL, rw);
+	properties[PROP_RESPONSES] = g_param_spec_string ("responses-path", NULL, "Baked responses (.rair)", NULL, rw);
 
 	/**
 	 * LrgAirSoundComponent:bus:

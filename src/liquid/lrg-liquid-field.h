@@ -51,9 +51,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_liquid_sample_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_LIQUID_SAMPLE (lrg_liquid_sample_get_type ())
 
+/**
+ * lrg_liquid_sample_copy:
+ * @self: (nullable): a #LrgLiquidSample
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_sample_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidSample * lrg_liquid_sample_copy (const LrgLiquidSample *self);
 
+/**
+ * lrg_liquid_sample_free:
+ * @self: (transfer full) (nullable): a #LrgLiquidSample
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_sample_free (LrgLiquidSample *self);
 

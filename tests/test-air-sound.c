@@ -2301,7 +2301,7 @@ test_level (void)
 		g_assert_no_error (error);
 		places = lrg_air_responses_get_n_places (lrg_air_sound_get_responses (lrg_air_sound_component_get_sound (air)));
 		g_assert_cmpuint (places, >=, 2);
-		text2 = g_strconcat (parts[0], "live-cell: 0, responses: air.rair,", parts[1], NULL);
+		text2 = g_strconcat (parts[0], "live-cell: 0, responses-path: air.rair,", parts[1], NULL);
 		g_assert_true (g_file_set_contents (file, text2, -1, NULL));
 		{
 			g_autoptr(LrgWorld3D) again = lrg_world3d_new ();

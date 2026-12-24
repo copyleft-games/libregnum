@@ -154,9 +154,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_cell_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_CELL (lrg_air_cell_get_type ())
 
+/**
+ * lrg_air_cell_copy:
+ * @cell: (nullable): an #LrgAirCell
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_air_cell_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirCell * lrg_air_cell_copy (const LrgAirCell *cell);
 
+/**
+ * lrg_air_cell_free:
+ * @cell: (transfer full) (nullable): an #LrgAirCell
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_cell_free (LrgAirCell *cell);
 
@@ -192,9 +208,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_room_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_ROOM (lrg_air_room_get_type ())
 
+/**
+ * lrg_air_room_copy:
+ * @room: (nullable): an #LrgAirRoom
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_air_room_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirRoom * lrg_air_room_copy (const LrgAirRoom *room);
 
+/**
+ * lrg_air_room_free:
+ * @room: (transfer full) (nullable): an #LrgAirRoom
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_room_free (LrgAirRoom *room);
 
@@ -228,9 +260,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_opening_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_OPENING (lrg_air_opening_get_type ())
 
+/**
+ * lrg_air_opening_copy:
+ * @opening: (nullable): an #LrgAirOpening
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_air_opening_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirOpening * lrg_air_opening_copy (const LrgAirOpening *opening);
 
+/**
+ * lrg_air_opening_free:
+ * @opening: (transfer full) (nullable): an #LrgAirOpening
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_opening_free (LrgAirOpening *opening);
 
@@ -275,9 +323,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_wall_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_WALL (lrg_air_wall_get_type ())
 
+/**
+ * lrg_air_wall_copy:
+ * @wall: (nullable): an #LrgAirWall
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_air_wall_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirWall * lrg_air_wall_copy (const LrgAirWall *wall);
 
+/**
+ * lrg_air_wall_free:
+ * @wall: (transfer full) (nullable): an #LrgAirWall
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_wall_free (LrgAirWall *wall);
 
@@ -304,9 +368,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_hit_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_HIT (lrg_air_hit_get_type ())
 
+/**
+ * lrg_air_hit_copy:
+ * @hit: (nullable): an #LrgAirHit
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_air_hit_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirHit * lrg_air_hit_copy (const LrgAirHit *hit);
 
+/**
+ * lrg_air_hit_free:
+ * @hit: (transfer full) (nullable): an #LrgAirHit
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_hit_free (LrgAirHit *hit);
 

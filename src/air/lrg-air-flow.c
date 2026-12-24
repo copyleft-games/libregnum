@@ -487,7 +487,7 @@ lrg_air_flow_step (LrgAirFlow *self,
 		}
 	}
 	lrg_air_gas_get_outside (self->gas, &outside);
-	g_object_set (self->wind, "density", outside.density, NULL);
+	g_object_set (self->wind, "density", CLAMP (outside.density, 0.0f, 2000.0f), NULL);
 	lrg_air_wind_step (self->wind, dt);
 	_lrg_air_wind_state_free (self->now);
 	self->now = _lrg_air_wind_state_new (self->wind);

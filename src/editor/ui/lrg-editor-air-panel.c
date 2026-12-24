@@ -976,7 +976,7 @@ sync_bake (LrgEditorAirPanel *self)
 		JsonObject         *o = result != NULL ? json_node_get_object (result) : NULL;
 
 		text = o == NULL ? g_strdup ("Done")
-		       : g_strdup_printf ("%" G_GINT64_FORMAT " places, %.1f MB, %.0f s. Name the file in air3d, responses.",
+		       : g_strdup_printf ("%" G_GINT64_FORMAT " places, %.1f MB, %.0f s. Name the file in air3d, responses-path.",
 		                          json_object_get_int_member (o, "places"), (gdouble) json_object_get_int_member (o, "bytes") / 1048576.0,
 		                          lrg_editor_job_get_elapsed (job));
 	}

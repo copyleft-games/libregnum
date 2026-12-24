@@ -408,11 +408,11 @@ test_holder (void)
 		"    transform: {location: [0, 1, 0]}\n"
 		"    physics: {body: kinematic, shapes: [{kind: box, half_extents: [0.4, 1, 0.4]}]}\n"
 		"    components:\n"
-		"      - {type: air-gun3d, props: {profile: pistol-9mm, file: own-gun.yaml, damage: 0}}\n"
+		"      - {type: air-gun3d, props: {profile: pistol-9mm, profile-path: own-gun.yaml, damage: 0}}\n"
 		"  - name: Other\n"
 		"    transform: {location: [2, 1, 0]}\n"
 		"    components:\n"
-		"      - {type: air-gun3d, props: {file: own-gun.yaml}}\n";
+		"      - {type: air-gun3d, props: {profile-path: own-gun.yaml}}\n";
 	g_autofree gchar     *dir = g_dir_make_tmp ("air-XXXXXX", NULL);
 	g_autofree gchar     *path = g_build_filename (dir, "holder.rlevel", NULL);
 	g_autofree gchar     *weapon = g_build_filename (dir, "own-gun.yaml", NULL);
@@ -456,7 +456,7 @@ test_holder (void)
 	g_assert_true (isfinite (heard.muzzles[0]));
 
 	/* the preset takes over when the file is taken away */
-	g_object_set (gun, "file", NULL, NULL);
+	g_object_set (gun, "profile-path", NULL, NULL);
 	g_assert_cmpuint (lrg_air_gun_component_get_rounds (gun), ==, 17);
 
 	/* two guns that fire at once are two guns, not one twice as loud */

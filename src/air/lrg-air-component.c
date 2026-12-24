@@ -253,7 +253,7 @@ ensure (LrgAirComponent *self)
 		{
 			self->sound = lrg_air_sound_component_new ();
 			g_object_set (self->sound, "live-cell", s->live_cell, "reach", s->reach, "max-responses", s->responses,
-			              "responses", self->responses, NULL);
+			              "responses-path", self->responses, NULL);
 			lrg_entity3d_add_component (entity, LRG_COMPONENT (self->sound));
 		}
 		else
@@ -1273,13 +1273,13 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	properties[PROP_MICROPHONE] = g_param_spec_string ("microphone", NULL, "What records", NULL, rw);
 
 	/**
-	 * LrgAirComponent:responses:
+	 * LrgAirComponent:responses-path:
 	 *
-	 * A file of baked responses (#LrgAirSoundComponent:responses).
+	 * A file of baked responses (#LrgAirSoundComponent:responses-path).
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_RESPONSES] = g_param_spec_string ("responses", NULL, "Baked responses (.rair)", NULL, rw);
+	properties[PROP_RESPONSES] = g_param_spec_string ("responses-path", NULL, "Baked responses (.rair)", NULL, rw);
 
 	/**
 	 * LrgAirComponent:background:

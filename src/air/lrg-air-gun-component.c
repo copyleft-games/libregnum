@@ -932,14 +932,14 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	                                                G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
 	/**
-	 * LrgAirGunComponent:file:
+	 * LrgAirGunComponent:profile-path:
 	 *
 	 * A data file with a `shot-profile`, instead of a preset.  In a level it
 	 * is found like every other file: beside the level or as an asset.
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_FILE] = g_param_spec_string ("file", NULL, "Data file of the weapon", NULL,
+	properties[PROP_FILE] = g_param_spec_string ("profile-path", NULL, "Data file of the weapon", NULL,
 	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
 	/**

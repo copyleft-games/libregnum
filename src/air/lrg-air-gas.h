@@ -105,9 +105,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_air_sample_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_AIR_SAMPLE (lrg_air_sample_get_type ())
 
+/**
+ * lrg_air_sample_copy:
+ * @sample: (nullable): an #LrgAirSample
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_air_sample_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAirSample * lrg_air_sample_copy (const LrgAirSample *sample);
 
+/**
+ * lrg_air_sample_free:
+ * @sample: (transfer full) (nullable): an #LrgAirSample
+ *
+ * Frees a copy.
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sample_free (LrgAirSample *sample);
 

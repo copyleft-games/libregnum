@@ -1643,7 +1643,7 @@ lrg_air_wind_class_init (LrgAirWindClass *klass)
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_DENSITY] = g_param_spec_float ("density", NULL, "kg/m3", 0.0f, 100.0f, 1.2f, flags);
+	properties[PROP_DENSITY] = g_param_spec_float ("density", NULL, "kg/m3", 0.0f, 2000.0f, 1.2f, flags);
 
 	/**
 	 * LrgAirWind:seed:

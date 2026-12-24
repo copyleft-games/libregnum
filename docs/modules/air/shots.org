@@ -50,7 +50,7 @@ magazine_dump (LrgEntity3D         *muzzle,
 | Property | Default | |
 |----------+---------+-|
 | =profile= | =pistol-9mm= | a preset below |
-| =file= | none | a data file instead (=lrg_shot_profile_new_from_file()=), found beside the level or as an asset; it wins over =profile= |
+| =profile-path= | none | a data file instead (=lrg_shot_profile_new_from_file()=), found beside the level or as an asset; it wins over =profile= |
 | =range= | 500 | m |
 | =damage= | 1 | joules of damage for each joule of the bullet |
 | =spread= | 0 | degrees, on top of the weapon's |
@@ -226,3 +226,4 @@ build/release/examples/air-range --out /tmp/shots      # WAV files
 - =lrg_impact_init()=, =lrg_impact_copy()=, =lrg_impact_free()=
 - =lrg_air_sound_bus_new()=, =lrg_air_sound_bus_set_field()=, =lrg_air_free_field_new()=, =lrg_air_free_field_set_listener()=, =lrg_air_free_field_get_time()=
 - =lrg_air_gun_component_new()=
+- GTypes: =lrg_air_pulse_get_type()=, =lrg_air_pulse_kind_get_type()=, =lrg_impact_get_type()=, =lrg_impact_body_get_type()=, =lrg_impact_material_get_type()=, =lrg_shot_crack_get_type()=
