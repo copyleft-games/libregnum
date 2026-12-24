@@ -135,6 +135,26 @@ At the end of a step the masses and the energy of each room go into the gas, whi
 
 With =layers= on, every answer of =lrg_air_flow_sample()= and =lrg_air_state_sample()= is that of the layer at the height asked for, so breathing, flames, sensors, the speed of sound, balloons and whatever follows the air see the gas where it really is. =lrg_air_flow_set_layered()= and =lrg_air_flow_get_layers()= do it from code. The editor's Air panel lists the layers of each room under it, with what is in them.
 
+** Seeing it
+:PROPERTIES:
+:CUSTOM_ID: air-layers-example-program
+:END:
+[[file:images/layers.png]]
+
+=examples/air-layers=: a bottle of propane leaks at 1.1 m on the ground floor of a house with a cellar. The gas pools on the floor, runs down the stairwell and fills the cellar from its floor up, until it reaches the pilot light of the boiler down there and goes off. The picture is a cut through the house with the gas in colour, made on the processor alone: no window and no graphics card.
+
+#+begin_src bash
+cd examples
+make build/release/examples/air-layers
+build/release/examples/air-layers --film /tmp/propane.mp4 --rate 20
+build/release/examples/air-layers --gas methane --film /tmp/methane.mp4 --rate 20
+build/release/examples/air-layers --pictures /tmp/pictures --seconds 300
+#+end_src
+
+[[file:images/layers-methane.png]]
+
+With =--gas methane= everything is the other way round: it gathers under the ceiling of the ground floor, the cellar stays clean, and it is the lamp over the door that lights it. The propane reaches the pilot light after 240 s of 20 g/s, the methane the lamp after 132 s.
+
 ** Breathing
 :PROPERTIES:
 :CUSTOM_ID: air-layers-breath

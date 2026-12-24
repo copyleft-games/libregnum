@@ -100,8 +100,10 @@ typedef struct
 	gdouble stir;                        /* m2/s */
 	gdouble stir_left;                   /* s */
 	gdouble flame;                       /* radius of what burns, < 0: nothing */
-	guint   burning;                     /* the layer it started in */
-	gdouble burn_low;                    /* how far it has run */
+	gdouble flame_at;                    /* the height it started at */
+	guint   burn_from;                   /* the layers it has caught */
+	guint   burn_to;
+	gdouble burn_low;                    /* and how far up and down that is */
 	gdouble burn_high;
 } Room;
 
@@ -608,6 +610,9 @@ lrg_air_layers_set_snapshot (LrgAirLayers   *self,
 				room->stir = old->stir;
 				room->stir_left = old->stir_left;
 				room->flame = old->flame;
+				room->flame_at = old->flame_at;
+				room->burn_from = old->burn_from;
+				room->burn_to = old->burn_to;
 				room->burn_low = old->burn_low;
 				room->burn_high = old->burn_high;
 			}
@@ -1215,80 +1220,58 @@ ball_in_slab (gdouble r,
 	return G_PI * ((r * r * b - b * b * b / 3.0) - (r * r * a - a * a * a / 3.0));
 }
 
-/* The run of layers around @from that a flame can go through. */
-static void
-burning_run (LrgAirLayers *self,
-             const Room   *room,
-             guint         from,
-             guint        *out_low,
-             guint        *out_high)
-{
-	guint i;
-
-	*out_low = *out_high = from;
-	for (i = from; i > 0 && can_burn (layer_of (self, room, i - 1u), room->room); i--)
-		*out_low = i - 1u;
-	for (i = from; i + 1u < room->n && can_burn (layer_of (self, room, i + 1u), room->room); i++)
-		*out_high = i + 1u;
-}
-
 /* The flame of lrg_air_layers_ignite(): a ball that grows at the speed of the
  * mixture it goes through, 7.5 times as fast as the flame itself because what
- * burns blows up (as LrgAirGas has it), through the layers that can burn.  What
- * it burns stays in the layer it was in. */
+ * burns blows up (as LrgAirGas has it).  It catches every layer beside the ones
+ * it has that can burn, and goes on through those until their fuel or their
+ * oxygen is gone, whatever burning them does to the mixture that is left: the
+ * front meets the gas that is still there, which a layer cannot tell apart from
+ * what is behind it.  What it burns stays in the layer it was in. */
 static void
 burn_room (LrgAirLayers *self,
            Room         *room,
            gdouble       dt)
 {
-	gdouble wide = 0.0;
+	gdouble burnt = 0.0;
 	gdouble speed;
 	gdouble radius;
-	guint   low;
-	guint   high;
-	guint   start;
 	guint   i;
 
 	if (room->flame < 0.0 || room->n == 0)
 		return;
-	start = layer_at (self, room, 0.5 * (room->burn_low + room->burn_high));
-	if (start >= room->n)
-		start = room->n - 1u;
-	if (!can_burn (layer_of (self, room, start), room->room))
-	{
-		burning_run (self, room, start, &low, &high);
-		if (low == high && !can_burn (layer_of (self, room, start), room->room))
-		{
-			room->flame = -1.0;
-			return;
-		}
-	}
-	burning_run (self, room, start, &low, &high);
-	speed = 7.5 * _lrg_air_flame_speed (layer_of (self, room, start)->mass);
+	room->burn_from = MIN (room->burn_from, room->n - 1u);
+	room->burn_to = CLAMP (room->burn_to, room->burn_from, room->n - 1u);
+	/* what it reaches next */
+	while (room->burn_from > 0 && can_burn (layer_of (self, room, room->burn_from - 1u), room->room))
+		room->burn_from--;
+	while (room->burn_to + 1u < room->n && can_burn (layer_of (self, room, room->burn_to + 1u), room->room))
+		room->burn_to++;
+	speed = 7.5 * _lrg_air_flame_speed (layer_of (self, room, room->burn_from)->mass);
+	if (!(speed > 0.0))
+		speed = 7.5 * _lrg_air_flame_speed (layer_of (self, room, room->burn_to)->mass);
 	if (!(speed > 0.0))
 		speed = 3.0;
 	radius = room->flame + speed * dt;
-	for (i = low; i <= high; i++)
+	for (i = room->burn_from; i <= room->burn_to; i++)
 	{
 		Layer        *layer = layer_of (self, room, i);
-		const gdouble at = 0.5 * (room->burn_low + room->burn_high);
-		const gdouble before = ball_in_slab (room->flame, at, layer->low, layer->high);
-		const gdouble now = ball_in_slab (radius, at, layer->low, layer->high);
+		const gdouble before = ball_in_slab (room->flame, room->flame_at, layer->low, layer->high);
+		const gdouble now = ball_in_slab (radius, room->flame_at, layer->low, layer->high);
 		gdouble       part;
 
 		if (layer->volume <= 0.0 || !(now > before))
 			continue;
 		/* of what the ball has not reached yet */
 		part = (now - before) / MAX (layer->volume - MIN (before, layer->volume), SMALL);
-		(void) _lrg_air_burn_mixture (layer->mass, &layer->energy, CLAMP (part, 0.0, 1.0));
+		burnt += _lrg_air_burn_mixture (layer->mass, &layer->energy, CLAMP (part, 0.0, 1.0));
 		settle_layer (layer, room->pressure);
-		wide = MAX (wide, layer->volume);
 	}
-	room->burn_low = layer_of (self, room, low)->low;
-	room->burn_high = layer_of (self, room, high)->high;
+	room->burn_low = layer_of (self, room, room->burn_from)->low;
+	room->burn_high = layer_of (self, room, room->burn_to)->high;
 	room->flame = radius;
-	/* when it has been through the room, or nothing is left that burns */
-	if (radius > 2.0 * pow (MAX (room->volume, SMALL), 1.0 / 3.0) + (room->burn_high - room->burn_low))
+	/* when it has been through the room, or there is nothing left to burn */
+	if (radius > 2.0 * pow (MAX (room->volume, SMALL), 1.0 / 3.0) + (room->burn_high - room->burn_low)
+	    || (burnt <= 0.0 && radius > 0.25))
 		room->flame = -1.0;
 }
 
@@ -1311,7 +1294,10 @@ lrg_air_layers_ignite (LrgAirLayers *self,
 	if (found->flame < 0.0)
 	{
 		found->flame = 0.0;
-		found->burn_low = found->burn_high = height;
+		found->flame_at = height;
+		found->burn_from = found->burn_to = at;
+		found->burn_low = layer_of (self, found, at)->low;
+		found->burn_high = layer_of (self, found, at)->high;
 	}
 	return TRUE;
 }
