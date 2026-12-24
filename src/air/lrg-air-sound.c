@@ -3066,7 +3066,8 @@ lrg_air_sound_update (LrgAirSound *self)
 	{
 		LrgAirSnapshot *snapshot = lrg_air_grid_ref_snapshot (self->grid);
 
-		if (snapshot != self->snapshot)
+		/* one that is not made yet is not a place without walls */
+		if (snapshot != self->snapshot && lrg_air_snapshot_get_serial (snapshot) > 0)
 		{
 			g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
 			self->snapshot = lrg_air_snapshot_ref (snapshot);

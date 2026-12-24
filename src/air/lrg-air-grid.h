@@ -838,6 +838,42 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_grid_update (LrgAirGrid *self);
 
 /**
+ * lrg_air_grid_update_in_background:
+ * @self: an #LrgAirGrid
+ * @wait_ms: milliseconds to wait for it at most, 0 for none
+ *
+ * Does what lrg_air_grid_update() does on a thread of its own, with a quarter
+ * of the processors and no more than four.  Call it once a frame.  It returns
+ * at once; until the new snapshot is there the last one stays
+ * (lrg_air_grid_ref_snapshot()), and what is added, moved and removed meanwhile
+ * counts with the update after that.  Only blocks of an #LrgVoxelWorld are read
+ * by the caller, for two milliseconds a call.  A new snapshot is there for
+ * everybody when a call has returned %TRUE.
+ *
+ * lrg_air_grid_update() waits for what is under way and then does the rest
+ * itself.  Dropping the last reference stops the thread.
+ *
+ * Returns: %TRUE when a new snapshot has come since the last call of either
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_air_grid_update_in_background (LrgAirGrid *self,
+                                            guint       wait_ms);
+
+/**
+ * lrg_air_grid_is_updating:
+ * @self: an #LrgAirGrid
+ *
+ * Returns: whether an update of lrg_air_grid_update_in_background() is under
+ *   way
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_air_grid_is_updating (LrgAirGrid *self);
+
+/**
  * lrg_air_grid_ref_snapshot:
  * @self: an #LrgAirGrid
  *

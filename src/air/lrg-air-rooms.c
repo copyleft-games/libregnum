@@ -48,7 +48,18 @@ typedef struct
 	gsize                 stride[3];
 	gfloat               *distance;    /* to the nearest wall, in cells */
 	guint32              *basin;       /* 0: none */
+	guint                 threads;     /* 0: all */
+	const gint           *stop;
 } Area;
+
+/* Whether nobody wants the result any more; asked now and then for the cell @i
+ * of a long loop. */
+static inline gboolean
+is_stopped (const Area *area,
+            gsize       i)
+{
+	return (i & 0xffffu) == 0 && g_atomic_int_get (area->stop) != 0;
+}
 
 static const AirCoarseCell *
 cell_at (const LrgAirSnapshot *snap,
@@ -318,7 +329,7 @@ static void
 find_distances (Area *area)
 {
 	DistanceJob job;
-	guint       threads = area->n < 60000u ? 1u : 0u;
+	guint       threads = area->n < 60000u ? 1u : area->threads;
 	guint32     total = 0;
 	gint        z;
 
@@ -427,7 +438,7 @@ flood (Area   *area,
 	}
 #undef LEVEL
 
-	for (i = 0; i < cells->len; i++)
+	for (i = 0; i < cells->len && !is_stopped (area, i); i++)
 	{
 		gsize                at = order[i];
 		gfloat               height = area->distance[at];
@@ -561,6 +572,8 @@ tidy (Area   *area,
 			guint32              me = root_of (basins, area->basin[at]);
 			gint                 c[3];
 
+			if (is_stopped (area, i))
+				return;
 			area_position (area, at, c);
 			cell = cell_at (area->snap, c);
 			for (k = 0; k < 6; k++)
@@ -989,6 +1002,8 @@ narrow (Area   *area,
 		guint32 me = root_of (basins, area->basin[at]);
 		gint    c[3];
 
+		if (is_stopped (area, i))
+			return FALSE;
 		area_position (area, at, c);
 		for (k = 0; k < 6; k++)
 		{
@@ -1016,7 +1031,7 @@ narrow (Area   *area,
 		}
 	}
 	g_array_sort (all, compare_border);
-	for (first = 0; first < all->len; first = last)
+	for (first = 0; first < all->len && g_atomic_int_get (area->stop) == 0; first = last)
 	{
 		const BorderCell  *head = &g_array_index (all, BorderCell, first);
 		g_autoptr(GArray)  border = g_array_new (FALSE, FALSE, sizeof (gsize));
@@ -1700,6 +1715,7 @@ static void
 move_borders (LrgAirSnapshot *snap,
               const gint     *lo,
               const gint     *hi,
+              const gint     *stop,
               GHashTable     *edited)
 {
 	g_autoptr(GArray)     basins = g_array_new (FALSE, TRUE, sizeof (Basin));
@@ -1713,6 +1729,7 @@ move_borders (LrgAirSnapshot *snap,
 
 	memset (&area, 0, sizeof area);
 	area.snap = snap;
+	area.stop = stop;
 	area.n = 1;
 	for (k = 0; k < 3; k++)
 	{
@@ -1763,12 +1780,14 @@ move_borders (LrgAirSnapshot *snap,
 	g_free (area.basin);
 }
 
-void
+gboolean
 _lrg_air_rooms_update (LrgAirSnapshot       *snap,
                        const LrgAirSnapshot *before,
                        const guint          *dirty,
                        guint                 n_dirty,
                        gboolean              settle,
+                       guint                 threads,
+                       const gint           *stop,
                        guint                *next_room)
 {
 	g_autoptr(GHashTable) edited = g_hash_table_new (NULL, NULL);
@@ -1849,7 +1868,7 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 	{
 		spread (snap, orphans, edited);
 		if (near_hi[0] >= 0 && near_hi[0] - near_lo[0] + near_hi[1] - near_lo[1] + near_hi[2] - near_lo[2] < 120)
-			move_borders (snap, near_lo, near_hi, edited);
+			move_borders (snap, near_lo, near_hi, stop, edited);
 	}
 	else
 	{
@@ -1861,6 +1880,8 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 			}
 		memset (&area, 0, sizeof area);
 		area.snap = snap;
+		area.threads = threads;
+		area.stop = stop;
 		for (k = 0; k < 3; k++)
 		{
 			area.first[k] = MAX (lo[k] - (before != NULL ? 4 : 0), 0);
@@ -1916,9 +1937,17 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 		/* 2. flood, tidy, name */
 		find_distances (&area);
 		flood (&area, cells, basins);
-		tidy (&area, cells, basins);
-		for (i = 0; i < 12 && narrow (&area, TRUE, cells, basins); i++)
+		/* what was stopped is not whole: it must not be read as if it were */
+		if (g_atomic_int_get (stop) == 0)
+			tidy (&area, cells, basins);
+		for (i = 0; i < 12 && g_atomic_int_get (stop) == 0 && narrow (&area, TRUE, cells, basins); i++)
 			;
+		if (g_atomic_int_get (stop) != 0)
+		{
+			g_free (area.distance);
+			g_free (area.basin);
+			return FALSE;
+		}
 		name_basins (&area, cells, basins, before, used, next_room);
 		for (i = 0; i < cells->len; i++)
 		{
@@ -1963,8 +1992,9 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 	}
 	job.snap = snap;
 	job.bricks = list;
-	_lrg_parallel_for (n_list, 32, n_list < 128u ? 1u : 0u, count_range, &job);
+	_lrg_parallel_for (n_list, 32, n_list < 128u ? 1u : threads, count_range, &job);
 	for (i = 0; i < n_list; i++)
 		make_whole (snap, list[i]);
 	make_tables (snap);
+	return TRUE;
 }

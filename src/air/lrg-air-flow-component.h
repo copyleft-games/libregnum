@@ -67,7 +67,8 @@ LrgAirFlowComponent * lrg_air_flow_component_find (LrgWorld3D *world);
  * #LrgAirGrid can be shared with sound and liquids.
  *
  * Returns: (transfer none) (nullable): the air, %NULL while the component is
- *   in no world
+ *   in no world, or while another thread still makes the grid of a large one
+ *   (#LrgAirComponent:background)
  *
  * Since: 0.34
  */
