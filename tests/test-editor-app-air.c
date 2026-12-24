@@ -256,6 +256,8 @@ test_inspector (EditorAppFixture *f,
 			lrg_combo_box_set_selected (LRG_COMBO_BOX (preset), i);
 			break;
 		}
+	/* a step replaces what the node has */
+	vent = lrg_node_find_component (node (f, "Supply Vent"), "air-vent3d");
 	g_assert_cmpfloat (fabsf (g_value_get_float (lrg_component_desc_get_value (vent, "flow")) - 0.15f), <, 1e-6f);
 	g_assert_cmpint (g_value_get_enum (lrg_component_desc_get_value (vent, "kind")), ==, LRG_AIR_VENT_EXHAUST);
 	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos + 1u);

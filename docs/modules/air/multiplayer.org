@@ -153,7 +153,7 @@ With messages that come one to four steps late (=/air-tools/jitter=) the shots o
 |-------+-|
 | Rooms | pressure, temperature and mixture |
 | Gusts | their seed and phase, so that the wind goes on where it was |
-| Smoke | the whole box, in half precision and packed: some 0.1 to 1 MB as text, by how much smoke there is |
+| Smoke | the whole box, in half precision and packed: 135 kB as text in the test with a room half full of it |
 | Panes | which are broken, and where the shards lie or fly |
 | Guns, charges, tanks, fans | rounds, whether a fuse burns, what is left, what is on |
 | Water on floors | depth and flow |

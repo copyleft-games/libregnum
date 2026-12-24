@@ -11,6 +11,7 @@
 
 #include <glib.h>
 #include <glib/gstdio.h>
+#include <raylib.h>
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
@@ -635,7 +636,9 @@ test_saved (void)
 	g_assert_no_error (error);
 	text = lrg_save_context_to_string (context, &error);
 	g_assert_no_error (error);
-	g_test_message ("%.0f kB", (gdouble) strlen (text) / 1024.0);
+	g_test_message ("%.0f kB, from the %s", (gdouble) strlen (text) / 1024.0,
+	                lrg_air_smoke_get_backend (lrg_air_flow_component_get_smoke (lrg_air_flow_component_find (world))) == LRG_AIR_BACKEND_GPU
+	                ? "card" : "processor");
 
 	again = make_level (air, full_level);
 	(void) flow_of (again);
@@ -1184,6 +1187,13 @@ main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
+	/* with a real card the smoke is on it, when there is a window */
+	if (g_getenv ("LRG_TEST_REAL_GPU") != NULL && g_getenv ("DISPLAY") != NULL)
+	{
+		SetTraceLogLevel (LOG_WARNING);
+		SetConfigFlags (FLAG_WINDOW_HIDDEN);
+		InitWindow (64, 64, "test-air-tools");
+	}
 	lrg_engine_startup (lrg_engine_get_default (), NULL);
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
 	g_test_add_func ("/air-tools/vent", test_vent);
