@@ -1,0 +1,239 @@
+* How sound travels
+:PROPERTIES:
+:CUSTOM_ID: air-sound
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Sound
+#+end_quote
+
+A shot in a small bathroom is loud and dense; down the corridor it is quieter and duller, round the corner more so. Three objects do that on the [[file:grid.org][grid]] of a level:
+
+| Object | What it knows |
+|--------+---------------|
+| =LrgAirPaths= | the ways of sound by geometry, in microseconds |
+| =LrgAirResponses= | what waves ([[file:wave.org][LrgAirWave]]) make of the place between points of it, kept and saved |
+| =LrgAirSound= | plays sources through both, live or into a file |
+
+Sources are given in *pascal, 1 m away in open air, in front*; what comes out is the pressure at the ears in pascal, and an ear or a microphone after that makes samples of it. So a pistol is 157 dB and a voice 66 dB, and nothing has a volume of its own.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: air-sound-level
+:END:
+=air-sound3d= (=LrgAirSoundComponent=, =lrg_air_sound_component_new()=) on an entity in the middle of the level, and =air-level= on the sources that shall travel through it:
+
+#+begin_src yaml
+- name: Air
+  transform: {location: [7, 2.5, 3]}
+  components:
+    - {type: air-sound3d, props: {size-x: 20, size-y: 6, size-z: 18, responses: flat.rair}}
+- name: Radio
+  transform: {location: [5.4, 1, 8.3]}
+  components:
+    - {type: audio-source, props: {sound-path: radio.ogg, loop: true, autoplay: true, air-level: 70}}
+#+end_src
+
+| Property | Default | |
+|----------+---------+-|
+| =size-x=, =size-y=, =size-z= | 48, 16, 48 | metres around the entity that carry sound |
+| =cell= | 0.125 | cells of the grid |
+| =responses= | none | a baked file; relative to the level |
+| =live-cell= | 0.25 | cells of the waves worked out while playing; 0 for none |
+| =reach= | 12 | how far around the listener those go |
+| =max-responses= | 8 | rooms that sound at a time |
+| =full-scale= | 120 | decibels of a sample of 1 |
+| =ears= | headphones | or =speakers=, or =point= for a microphone without a head |
+| =bus= | master | of the mixer |
+
+It plays into the mixer of the default =LrgAudioManager=, or the one of =lrg_air_sound_component_set_mixer()=, at 48 kHz. The listener is the world's audio listener, else its active camera. The first frame makes the grid, which takes a moment: call =lrg_air_sound_component_sync()= while loading. =lrg_air_sound_component_find()= gives the component of a world, =lrg_air_sound_component_get_sound()= its =LrgAirSound= for sounds from code, =lrg_air_sound_component_get_grid()= its grid.
+
+A source with an =air-level= (decibels 1 m away for a sample of 1) leaves rolloff, cone, occlusion and Doppler to the air. Without an =air-sound3d= in the world it plays as before.
+
+** In code
+:PROPERTIES:
+:CUSTOM_ID: air-sound-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat           listener[3] = { 0.0f, 1.6f, 0.0f };
+	const gfloat           source[3] = { 0.0f, 1.6f, -4.0f };
+	const gfloat           click[1] = { 1.0f };
+	g_autoptr(LrgAirSound) sound = lrg_air_sound_new (48000, 0);
+	g_autofree gfloat     *heard = g_new0 (gfloat, 4800);
+	guint                  first = 0;
+
+	lrg_air_sound_set_offline (sound, TRUE);           /* update() does all the work itself */
+	lrg_air_sound_set_ears (sound, LRG_AIR_EARS_POINT);
+	lrg_air_sound_set_listener (sound, listener, NULL, NULL);
+	lrg_air_sound_play (sound, click, 1, FALSE, source);
+	lrg_air_sound_update (sound);
+	lrg_air_sound_render_pressure (sound, heard, 4800, 1);
+	while (fabsf (heard[first]) < 0.1f)
+		first++;
+	/* 4 m at 343.2 m/s */
+	g_assert_cmpint (ABS ((gint) first - 559), <=, 1);
+	return 0;
+}
+#+end_src
+
+In a game it is a source of an [[file:../audio/mixer.org][LrgAudioMixer]], with the grid of the level:
+
+#+begin_src c
+void begin_sound (LrgAirSound *sound, LrgAirGrid *grid, LrgAudioMixer *mixer);
+
+void
+begin_sound (LrgAirSound   *sound,
+             LrgAirGrid    *grid,
+             LrgAudioMixer *mixer)
+{
+	g_autoptr(LrgAirResponses) baked = lrg_air_responses_load ("flat.rair", NULL);
+
+	lrg_air_sound_set_grid (sound, grid);
+	if (baked != NULL)
+		lrg_air_sound_set_responses (sound, baked);
+	lrg_audio_mixer_play_source (mixer, LRG_AUDIO_SOURCE (sound), "master", 1.0);
+}
+#+end_src
+
+and once a frame =lrg_air_sound_set_listener()=, =lrg_air_sound_move()= for what moves, =lrg_air_sound_update()=.
+
+| Call | |
+|------+-|
+| =lrg_air_sound_play()= | samples in pascal at the system's rate |
+| =lrg_air_sound_play_wave()= | a recording and the level it stands for |
+| =lrg_air_sound_play_source()= | an =LrgAudioSource= that makes its sound as it plays |
+| =lrg_air_sound_set_gain()=, =lrg_air_sound_stop()= | over some milliseconds; echoes ring out |
+| =lrg_air_sound_set_directivity()= | decibels in eight octaves at =LRG_AIR_N_ANGLES= angles off the front: a mouth, a muzzle |
+| =lrg_air_sound_is_playing()=, =lrg_air_sound_get_n_playing()= | |
+| =lrg_air_sound_get_quality()= | whether a sound plays with waves yet, and up to where |
+| =lrg_air_sound_set_responses()=, =lrg_air_sound_get_responses()= | the store it looks in and adds to |
+| =lrg_air_sound_set_live()= | cells, length and reach of live waves, on some threads or the graphics card |
+| =lrg_air_sound_set_max_responses()= | how many rooms sound at a time |
+| =lrg_air_sound_set_full_scale()=, =lrg_air_sound_set_ear_func()= | the built-in ear, straight to half of full scale and bent above; or another (=LrgAirEarFunc=) |
+| =lrg_air_sound_render_pressure()= | the pressure itself, for microphones and files |
+| =lrg_air_sound_get_load()= | what a block costs the audio thread |
+
+** What is played
+:PROPERTIES:
+:CUSTOM_ID: air-sound-method
+:END:
+- *First arrival*: straight, or the shortest way through doors and round corners, from the direction of the door. Delay and pitch follow from the distance; each octave loses what the air (ISO 9613-1) and the bends take. Where waves are known they have what bends, and it is not added again.
+- *Echoes in sight*: up to six, from mirrored sources, with the absorption of the wall.
+- *Straight through walls*: by the mass law, with the materials the ray meets.
+- *The room*: a convolution. Its first 10 ms come from the direction of the first arrival, the rest from all around, with ears that agree on low notes only. Sounds close to each other in one room share a response, the loudest choosing first; every room with a sound in it gets one before any gets two.
+
+Below the highest frequency of the waves (177 Hz for cells of 25 cm, 354 for 12.5, 707 for 6.25) the response is theirs. Above it is noise that follows the envelope of their highest octave, times
+
+1. what the rooms take from each octave more than from that one, from the energy balance of joined rooms, which is right for sound that spreads evenly and falls as Eyring says,
+2. out of sight 3 dB for each octave higher in what comes first, a third of that in what comes later than some 12 ms.
+
+Between places the levels of octaves are interpolated in decibels, and the samples are those of the nearest pair, so nothing cancels. A new response is faded in over 43 ms.
+
+When a door moves, a set for the doors as they are is looked for. Without one the old responses are corrected octave by octave by what the paths say has changed, or the paths play alone, and waves run once the door has been still for a quarter of a second.
+
+** Baking
+:PROPERTIES:
+:CUSTOM_ID: air-sound-bake
+:END:
+#+begin_src c
+gboolean bake_level (LrgAirSnapshot *snapshot, LrgGpuCompute *compute, GError **error);
+
+gboolean
+bake_level (LrgAirSnapshot  *snapshot,
+            LrgGpuCompute   *compute,
+            GError         **error)
+{
+	g_autoptr(LrgAirResponses) responses = lrg_air_responses_new ();
+
+	lrg_air_responses_add_places (responses, snapshot, NULL, 0.0f, 0.0f);
+	return lrg_air_responses_bake (responses, snapshot, 0, 0.8f, 0.0f, LRG_AIR_BACKEND_AUTO, compute, NULL, NULL, error)
+	       && lrg_air_responses_save (responses, "flat.rair", error);
+}
+#+end_src
+
+=lrg_air_responses_add_places()= puts places 2.5 m apart into every room and one on each side of every opening; =lrg_air_responses_add_place()= adds your own. A run from one place gives the responses to all others near it (=lrg_air_responses_measure()=), and each is good both ways. =LrgAirBakeProgress= is told after each run and can stop the bake; what is known is not done again (=lrg_air_responses_is_known()=). A set belongs to the doors as they were, and up to six sets are kept for a place: bake a level with its doors open, then shut, into one store.
+
+=lrg_air_responses_load()= refuses files that are damaged. =lrg_air_responses_get_n_places()=, =lrg_air_responses_get_place()=, =lrg_air_responses_get_n_pairs()= and =lrg_air_responses_get_memory()= say what is in a store; =lrg_air_responses_make_response()= gives the whole response between two points as samples.
+
+** Paths
+:PROPERTIES:
+:CUSTOM_ID: air-paths
+:END:
+=lrg_air_paths_new()= for a snapshot, =lrg_air_paths_set_listener()=, then
+
+| Call | |
+|------+-|
+| =lrg_air_paths_find()= | =LrgAirPath=: length, bends, directions at both ends, loss in each octave |
+| =lrg_air_paths_find_echoes()= | =LrgAirEcho=, loudest first |
+| =lrg_air_paths_get_decay()= | how the rooms fill and empty, with or without closed walls |
+| =lrg_air_snapshot_get_wall_loss()= | what walls between two points take |
+| =lrg_air_paths_set_air()=, =lrg_air_paths_get_snapshot()= | |
+| =lrg_air_attenuation()=, =lrg_air_bend_loss()= | the air, and an edge, by themselves |
+
+Values copy with =lrg_air_path_copy()=, =lrg_air_path_free()=, =lrg_air_echo_copy()=, =lrg_air_echo_free()=; GTypes: =lrg_air_path_get_type()=, =lrg_air_echo_get_type()=, =lrg_air_ears_get_type()=.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: air-sound-checks
+:END:
+=tests/test-air-sound.c=:
+
+| Check | Against | Result |
+|-------+---------+--------|
+| Loss in air, 4 climates, 8 octaves | ISO 9613-2, table 2 | equal to the last digit printed |
+| Edge, N = 0, 1, 10 | Kurze and Anderson (1971) | 5.0, 13.1, 23 dB |
+| Wall of 240, door of 12 kg/m^{2} | 20 log_{10} (m f) - 47 dB | 0.02 dB |
+| Closed door, level in the next room | energy balance | -1.0 to -1.3 dB |
+| Two rooms and an open door | S / (A + S) | -0.5 dB |
+| Way round a wall | by hand, 7.42 m | +2 cm |
+| Bare room of 81 m^{3}, waves, 63 and 125 Hz | sum of its modes | level +0.4 and +1.0 dB, T60 +3 and +1 % |
+| the same at 250 Hz | sum of its modes | level -1.1 dB, T60 +2 % |
+| the same above the waves, 500 Hz to 8 kHz | Eyring; 16 pi / A | T60 -11 to +12 %, level -0.1 to -2.8 dB |
+| There and back | each other | -35 dB |
+| Source at 20 m/s | c / (c - v) | 0.01 Hz at 1 kHz |
+| Time between the ears, 0 to 90 degrees | Woodworth | within 10 us |
+| 32 sounds in 8 responses against 32 | each other | 0.2 dB |
+| Tone while source, listener and door move | a step in it | -56 dB of the tone |
+| Played against worked out | each octave | within 2 dB |
+
+The furnished flat, a shot in the bathroom, |H|^{2} in each octave against a run with cells of 6.25 cm (=examples/air-sound --compare=); mean error over six listeners in dB:
+
+| | 63 | 125 | 250 | 500 | 1k | 2k | 4k | 8k |
+|-+----+-----+-----+-----+----+----+----+----|
+| 12.5 cm | 1.5 | 2.2 | 0.5 | 1.1 | 1.2 | 1.0 | 1.2 | 0.9 |
+| 25 cm, live | 1.7 | 1.9 | 5.8 | 3.1 | 3.0 | 3.0 | 2.9 | 2.8 |
+| paths alone | 5.6 | 4.4 | 4.2 | 2.4 | 2.2 | 2.5 | 3.3 | 3.7 |
+
+The largest single errors are 8.6, 8.3 and 13 dB, all below 300 Hz, where one mode decides. Above their waves all rows follow the same rule, so the table says how well they agree, not how well the rule agrees with life.
+
+At one gain the shot loses 14, 18, 21 and 39 dB on the way to 4 m and 8 m along the corridor, round the corner and outside (loudest 50 ms), and gets duller at each step indoors.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: air-sound-cost
+:END:
+On 16 cores and an Intel Arc B390:
+
+| Sounds, 8 responses | Audio thread, of a block of 5333 us | Worst |
+|---------------------+-------------------------------------+-------|
+| 1 | 56 us | 67 |
+| 8 | 405 us | 526 |
+| 32 | 844 us | 996 |
+| 32, listener walking | 955 us | 1329 |
+
+The planner thread takes 4 to 6 ms a frame while the listener walks. Half a second of live waves takes 0.32 s of the graphics card or 0.87 s of the processor at 25 cm, 0.11 or 0.18 s at 50 cm; live waves run at 50 cm first. A bake of the flat, 24 places at 12.5 cm, takes 70 s and 0.3 MiB; at 6.25 cm a place takes 37 s.
+
+** Where it stops being right
+:PROPERTIES:
+:CUSTOM_ID: air-sound-limits
+:END:
+- The octaves above the waves are a rule, not a solution. Nothing has been held against recordings.
+- Echoes are those of flat walls, once reflected. Pictures of sound from curved walls, and flutter between two walls above the waves, are missing.
+- Walls are single and follow the mass law: no double walls, no dip where a pane rings along, no way round through the floor, no gaps under doors.
+- A change that leaves rooms and openings as they are, such as a moved cupboard, does not make old responses invalid.
+- Sounds that share a response share its directivity: what goes to the sides counts as one number for all octaves.
+- The ears are a ball. Above and below, and front and back, sound the same.
+- A response is 3 s at most, a way 230 m at 48 kHz.
+- Speed of sound and air are those of 20 degrees; wind does not carry sound yet.

@@ -88,7 +88,7 @@ libregnum/
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
 │   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak)
-│   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound)
+│   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound), AirPaths, AirResponses (bakes), AirSound (sound through a level, an AudioSource)
 │   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet
 │   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
 │   ├── scene/                # Scene, SceneObject, SceneSerializer interface

@@ -86,7 +86,7 @@ follow_the_world (LrgAirGrid      *grid,
 6. *Surfaces.* =LrgAirCell.wall_area= with up to two materials and their =share=; a wall can have another material on each side. Material numbers belong to the grid and never change meaning; =lrg_air_snapshot_get_material()= gives the =LrgAirMaterial=.
 7. *Rooms* are found, not authored: =LrgAirRoom= has volume, surface, box and Sabine's absorption area in each octave; =outside= says that it goes on beyond the grid. Numbers stay through changes. 0 is no room.
 8. *Openings* (=LrgAirOpening=) join two rooms, with area, middle, normal and box: the narrowest place between them. Two rooms can share several.
-9. *Rays* (=lrg_air_snapshot_trace()=) go through the finest level and answer with the plane of the surface, not with the side of a cell.
+9. *Rays* (=lrg_air_snapshot_trace()=) go through the finest level and answer with the plane of the surface, not with the side of a cell. To go on from a wall, begin a millimetre or a hundredth of a cell beside it, on the side meant: a place belongs to the side of the wall it is on. In corners of walls turned against the grid 1.9 % of the rays still get lost with cells of 25 cm, 0.7 % with 12.5 and 0.3 % with 6.25; along straight ones next to none.
 
 What each system needs of it:
 
