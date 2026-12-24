@@ -1114,8 +1114,6 @@ test_jitter (void)
 		g_ptr_array_unref (way[i]);
 }
 
-/* Anything may come over a wire.  Every message that is cut short is refused, and
- * thousands with a byte changed do no harm. */
 /* Nothing happens in a steady wind, and nothing is sent. */
 static void
 test_silence (void)
@@ -1143,6 +1141,8 @@ test_silence (void)
 	}
 }
 
+/* Anything may come over a wire.  Every message that is cut short is refused, and
+ * thousands with a byte changed do no harm. */
 static void
 test_hostile (void)
 {
