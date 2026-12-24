@@ -338,7 +338,7 @@ main (int   argc,
 			/* the same colours from frame to frame: up to twice the lower limit
 			 * of flames, which is 2.1 % for propane and 5 % for methane */
 			lrg_air_slice_set_range (slice, 0.0f, species == LRG_AIR_PROPANE ? 4.2f : 10.0f);
-			caption = g_strdup_printf ("%s, %.0f g/s at %.1f m%s   %3.0f s", species == LRG_AIR_PROPANE ? "Propane" : "Methane",
+			caption = g_strdup_printf ("%s, %.3g g/s at %.1f m%s   %3.0f s", species == LRG_AIR_PROPANE ? "Propane" : "Methane",
 			                           rate, (gdouble) bottle[1], went_off >= 0.0 ? "   IT WENT OFF" : "", time);
 			under = g_strdup_printf ("cellar floor %.2f %%   under the ceiling %.2f %%   pilot light %.2f of the limit   %.0f C",
 			                         down, up, limit[0], hot);
