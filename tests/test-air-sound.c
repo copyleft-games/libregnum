@@ -2300,6 +2300,125 @@ test_level (void)
 	(void) g_rmdir (directory);
 }
 
+/* What of @x (every @stride-th) is a tone of @f Hz: its size, and that of all
+ * else, by least squares. */
+static gdouble
+tone_in (const gfloat *x,
+         guint         n,
+         guint         stride,
+         gdouble       f,
+         gdouble       rate,
+         gdouble      *out_rest,
+         gdouble      *out_phase)
+{
+	gdouble re = 0.0;
+	gdouble im = 0.0;
+	gdouble rest = 0.0;
+	guint   i;
+
+	for (i = 0; i < n; i++)
+	{
+		re += x[i * stride] * cos (2.0 * G_PI * f * i / rate) * 2.0 / n;
+		im += x[i * stride] * sin (2.0 * G_PI * f * i / rate) * 2.0 / n;
+	}
+	for (i = 0; i < n; i++)
+	{
+		const gdouble left = x[i * stride] - re * cos (2.0 * G_PI * f * i / rate) - im * sin (2.0 * G_PI * f * i / rate);
+
+		rest += left * left * 2.0 / n;
+	}
+	*out_rest = sqrt (rest);
+	*out_phase = atan2 (im, re);
+	return hypot (re, im);
+}
+
+/* A mixer with any rate gets the sound: in tune, as loud, and nothing folded
+ * back into it. */
+static void
+test_other_rates (void)
+{
+	static const guint rates[] = { 8000, 11025, 22050, 32000, 44100, 48000, 88200, 96000, 192000 };
+	const gfloat       listener[3] = { 0.0f, 1.6f, 0.0f };
+	const gfloat       source[3] = { 0.0f, 1.6f, -1.0f };
+	gfloat             low[48];
+	gfloat             high[16];
+	guint              r;
+	guint              i;
+
+	for (i = 0; i < 48; i++)
+		low[i] = (gfloat) sin (2.0 * G_PI * i / 48.0);
+	for (i = 0; i < 16; i++)
+		high[i] = (gfloat) sin (2.0 * G_PI * 5.0 * i / 16.0);
+	for (r = 0; r < G_N_ELEMENTS (rates); r++)
+	{
+		const guint              rate = rates[r];
+		g_autoptr(LrgAudioMixer) mixer = lrg_audio_mixer_new (rate, 2);
+		g_autoptr(LrgAirSound)   sound = lrg_air_sound_new (RATE, 4);
+		gdouble                  begins = 0.0;
+		guint                    round;
+		guint                    id;
+
+		lrg_air_sound_set_offline (sound, TRUE);
+		lrg_air_sound_set_ears (sound, LRG_AIR_EARS_POINT);
+		lrg_air_sound_set_full_scale (sound, 20.0f * log10f (4.0f / 20e-6f));
+		lrg_air_sound_set_listener (sound, listener, NULL, NULL);
+		(void) lrg_audio_mixer_play_source (mixer, LRG_AUDIO_SOURCE (sound), "master", 1.0);
+		id = lrg_air_sound_play (sound, low, 48, TRUE, source);
+		/* 12 s in pieces of odd sizes */
+		for (round = 0; round < 12; round++)
+		{
+			g_autofree gfloat *out = g_new0 (gfloat, 2 * rate);
+			guint              done = 0;
+			gdouble            rest;
+			gdouble            phase;
+			gdouble            size;
+
+			while (done < rate)
+			{
+				const guint        n = MIN (rate - done, 37u + 211u * (done % 7u));
+				g_autofree gfloat *piece = NULL;
+				gsize              got;
+
+				lrg_air_sound_update (sound);
+				piece = lrg_audio_mixer_render (mixer, n, &got);
+				memcpy (out + 2 * done, piece, 2 * n * sizeof (gfloat));
+				done += n;
+			}
+			if (round == 0)
+				continue;
+			size = tone_in (out, rate, 2, 1000.0, rate, &rest, &phase);
+			if (round == 1)
+				begins = phase;
+			if (round == 1 || round == 11)
+				g_test_message ("%u Hz, second %u: 1 kHz with %.4f, all else %.1f dB below, %.4f of a turn off", rate, round, size,
+				                20.0 * log10 (size / MAX (rest, 1e-9)), (phase - begins) / (2.0 * G_PI));
+			g_assert_cmpfloat (fabs (size - 0.25), <, 0.0025);
+			g_assert_cmpfloat (rest, <, 1e-3 * size);
+			/* a whole second is a whole number of its waves */
+			g_assert_cmpfloat (fabs (remainder (phase - begins, 2.0 * G_PI)), <, 0.01);
+		}
+		if (rate > 24000)
+			continue;
+		/* 15 kHz has no place in there */
+		lrg_air_sound_stop (sound, id);
+		(void) lrg_air_sound_play (sound, high, 16, TRUE, source);
+		for (round = 0; round < 3; round++)
+		{
+			g_autofree gfloat *out = NULL;
+			gsize              got;
+			gfloat             peak = 0.0f;
+
+			lrg_air_sound_update (sound);
+			out = lrg_audio_mixer_render (mixer, rate / 2u, &got);
+			for (i = 0; round == 2 && i < got; i++)
+				peak = MAX (peak, fabsf (out[i]));
+			if (round == 2)
+				g_test_message ("%u Hz: %.1f dB are left of 15 kHz", rate, 20.0 * log10 (MAX (peak, 1e-9f) / 0.25));
+			g_assert_cmpfloat (peak, <, 0.25f * 1e-3f);
+		}
+	}
+}
+
 /* A device, on a thread of its own. */
 typedef struct
 {
@@ -2494,6 +2613,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/many", test_many);
 	g_test_add_func ("/air-sound/directivity", test_directivity);
 	g_test_add_func ("/air-sound/mixer", test_mixer);
+	g_test_add_func ("/air-sound/other-rates", test_other_rates);
 	g_test_add_func ("/air-sound/live", test_live);
 	g_test_add_func ("/air-sound/level", test_level);
 	g_test_add_func ("/air-sound/storm", test_storm);

@@ -76,6 +76,9 @@
 #define MARGIN       0.03         /* s a pulse of a live level is late, so that none is too late */
 #define DRIFT        0.05         /* s the clocks may be apart before they are set anew */
 #define WARMING      1.0f         /* s, time constant of the speed of sound */
+#define CROSSINGS    32           /* of the sinc that turns one rate into another, to each side */
+#define FINENESS     256          /* values between two of them */
+#define HISTORY      4096u        /* frames: 24 times as fast is the most */
 
 #define LOUDEST      1e7f         /* Pa: a hundred atmospheres are no sound */
 #define FURTHEST     1e7f         /* m */
@@ -369,6 +372,14 @@ struct _LrgAirSound
 	gfloat           block[2u * AIR_BLOCK];
 	guint            block_left;      /* frames of it not handed out yet */
 	gfloat         (*sinc)[TAPS];     /* PHASES + 1 */
+
+	/* for a mixer at another rate */
+	gfloat           history[2u * HISTORY];   /* a ring, of frames of @history_channels */
+	guint64          history_n;       /* frames that went into it */
+	guint64          history_at;      /* where the next sample is: frames */
+	guint            history_part;    /* and parts of one, of @history_rate */
+	guint            history_rate;
+	guint            history_channels;
 
 	LrgAirEarFunc    ear;
 	gpointer         ear_data;
@@ -1182,6 +1193,108 @@ _lrg_air_plain_ear (gfloat *samples,
 	}
 }
 
+/* What comes out of the ear, at the system's own rate: @out is overwritten. */
+static void
+render_heard (LrgAirSound *self,
+              gfloat      *out,
+              guint        frames,
+              guint        channels)
+{
+	memset (out, 0, frames * channels * sizeof (gfloat));
+	lrg_air_sound_render_pressure (self, out, frames, channels);
+	if (self->ear != NULL)
+		self->ear (out, frames, channels, self->rate, self->ear_data);
+	else
+		_lrg_air_plain_ear (out, frames * channels, self->full_scale);
+}
+
+/* Half of a sinc in a window of Blackman's: with 32 crossings and its middle at
+ * 0.92 it is level to 0.83 of half the lower rate, 18.3 kHz at 44100, and 74 dB
+ * down where the other rate begins to fold. */
+static const gfloat *
+sinc_table (void)
+{
+	static gfloat table[CROSSINGS * FINENESS + 2];
+	static gsize  ready = 0;
+
+	if (g_once_init_enter (&ready))
+	{
+		guint i;
+
+		for (i = 0; i <= CROSSINGS * FINENESS; i++)
+		{
+			const gdouble x = G_PI * i / FINENESS;
+			const gdouble w = x / CROSSINGS;
+
+			table[i] = (gfloat) ((i == 0 ? 1.0 : sin (x) / x) * (0.42 + 0.5 * cos (w) + 0.08 * cos (2.0 * w)));
+		}
+		g_once_init_leave (&ready, 1);
+	}
+	return table;
+}
+
+/* The same for a mixer with another rate.  The place of each sample is counted in
+ * whole numbers, so it is as right after a day as after a second. */
+static AIR_HOT void
+render_at_rate (LrgAirSound *self,
+                gfloat      *out,
+                guint        frames,
+                guint        channels,
+                guint        rate)
+{
+	const gfloat *table = sinc_table ();
+	/* a little below the lower of the two rates' half */
+	const gfloat  scale = 0.92f * MIN ((gfloat) rate / (gfloat) self->rate, 1.0f);
+	const gint    half = (gint) ceilf (CROSSINGS / scale);
+	guint         i;
+
+	if (self->history_rate != rate || self->history_channels != channels)
+	{
+		memset (self->history, 0, sizeof self->history);
+		self->history_rate = rate;
+		self->history_channels = channels;
+		/* as if there had been silence before */
+		self->history_n = self->history_at = HISTORY;
+		self->history_part = 0;
+	}
+	for (i = 0; i < frames; i++)
+	{
+		const gfloat part = (gfloat) self->history_part / (gfloat) rate;
+		gfloat       sum[2] = { 0.0f, 0.0f };
+		gint         k;
+		guint        c;
+
+		while (self->history_n <= self->history_at + (guint) half)
+		{
+			gfloat fresh[2u * AIR_BLOCK];
+			guint  f;
+
+			render_heard (self, fresh, AIR_BLOCK, channels);
+			for (f = 0; f < AIR_BLOCK; f++, self->history_n++)
+				for (c = 0; c < channels; c++)
+					self->history[(self->history_n % HISTORY) * 2u + c] = fresh[f * channels + c];
+		}
+		for (k = 1 - half; k <= half; k++)
+		{
+			const gfloat *x = &self->history[((self->history_at + (guint64) (gint64) k) % HISTORY) * 2u];
+			const gfloat  at = fabsf ((gfloat) k - part) * scale * FINENESS;
+			const guint   p = (guint) at;
+			gfloat        w;
+
+			if (p >= CROSSINGS * FINENESS)
+				continue;
+			w = table[p] + (at - (gfloat) p) * (table[p + 1u] - table[p]);
+			sum[0] += x[0] * w;
+			sum[1] += x[1] * w;
+		}
+		for (c = 0; c < channels; c++)
+			out[i * channels + c] += sum[c] * scale;
+		self->history_part += self->rate;
+		self->history_at += self->history_part / rate;
+		self->history_part %= rate;
+	}
+}
+
 static gboolean
 lrg_air_sound_render (LrgAudioSource *source,
                       gfloat         *out,
@@ -1191,21 +1304,20 @@ lrg_air_sound_render (LrgAudioSource *source,
 {
 	LrgAirSound *self = LRG_AIR_SOUND (source);
 
-	/* at another rate it would be out of tune */
-	if (sample_rate != self->rate || channels < 1 || channels > 2)
+	if (channels < 1 || channels > 2 || sample_rate < 8000)
 		return TRUE;
+	if (sample_rate != self->rate)
+	{
+		render_at_rate (self, out, frames, channels, sample_rate);
+		return TRUE;
+	}
 	while (frames > 0)
 	{
 		gfloat      part[2u * AIR_BLOCK];
 		const guint n = MIN (frames, AIR_BLOCK);
 		guint       i;
 
-		memset (part, 0, sizeof part);
-		lrg_air_sound_render_pressure (self, part, n, channels);
-		if (self->ear != NULL)
-			self->ear (part, n, channels, self->rate, self->ear_data);
-		else
-			_lrg_air_plain_ear (part, n * channels, self->full_scale);
+		render_heard (self, part, n, channels);
 		for (i = 0; i < n * channels; i++)
 			out[i] += part[i];
 		out += n * channels;
@@ -2588,6 +2700,7 @@ lrg_air_sound_new (guint rate,
 	self->behind = 0.035f * (gfloat) rate;
 	self->max_sounds = max_sources == 0 ? 32u : MIN (max_sources, MAX_SOUNDS);
 	/* the way it can be late: 230 m */
+	(void) sinc_table ();
 	self->line_size = 1024;
 	while (self->line_size < (guint) (0.67f * (gfloat) rate))
 		self->line_size *= 2u;

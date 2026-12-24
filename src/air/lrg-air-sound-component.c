@@ -83,7 +83,6 @@ struct _LrgAirSoundComponent
 	LrgAudioMixer *mixer;          /* set by the game */
 	LrgAudioMixer *playing_in;
 	guint64        voice;
-	gboolean       warned;         /* of a mixer at another rate */
 	LrgWorld3D    *world;          /* weak: while it is in it */
 };
 
@@ -356,12 +355,6 @@ follow_mixer (LrgAirSoundComponent *self)
 	stop (self);
 	if (mixer == NULL)
 		return;
-	if (lrg_audio_mixer_get_sample_rate (mixer) != RATE && !self->warned)
-	{
-		self->warned = TRUE;
-		g_warning ("LrgAirSoundComponent: the mixer has %u samples a second, not %u: nothing will be heard",
-		           lrg_audio_mixer_get_sample_rate (mixer), RATE);
-	}
 	self->voice = lrg_audio_mixer_play_source (mixer, LRG_AUDIO_SOURCE (self->sound),
 	                                           self->bus != NULL && lrg_audio_mixer_has_bus (mixer, self->bus) ? self->bus : "master", 1.0);
 	if (self->voice != 0)
