@@ -359,9 +359,13 @@ read_index (const gchar **text,
             gint         *out)
 {
 	gchar  *end = NULL;
-	gint64  value = g_ascii_strtoll (*text, &end, 10);
+	gint64  value;
 
 	*out = 0;
+	/* strtoll would skip white space and take the next corner's number */
+	if (**text != '-' && **text != '+' && !g_ascii_isdigit (**text))
+		return TRUE;
+	value = g_ascii_strtoll (*text, &end, 10);
 	if (end == *text)
 		return TRUE;
 	*text = end;
@@ -468,6 +472,15 @@ read_line (ObjReader *r,
 	if (*rest != '\0')
 		*rest++ = '\0';
 	rest = g_strchug (rest);
+	/* a comment may follow a statement; in a name '#' is a letter */
+	if (strcmp (line, "f") == 0 || strcmp (line, "s") == 0)
+	{
+		gchar *comment = strchr (rest, '#');
+
+		if (comment != NULL)
+			*comment = '\0';
+		g_strchomp (rest);
+	}
 	if (strcmp (line, "v") == 0)
 	{
 		gfloat p[7] = { 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f };

@@ -1286,6 +1286,58 @@ test_obj (void)
  * ========================================================================== */
 
 static void
+assert_corner (const LrgMeshData *mesh,
+               guint              vertex,
+               gfloat             x,
+               gfloat             y,
+               gfloat             z)
+{
+	const gfloat *p = lrg_mesh_data_get_positions (mesh, NULL) + vertex * 3;
+
+	g_assert_cmpfloat (fabsf (p[0] - x) + fabsf (p[1] - y) + fabsf (p[2] - z), <, 1e-4f);
+}
+
+static void
+write_obj (const gchar *name,
+           const gchar *faces)
+{
+	g_autofree gchar *path = work_path (name);
+	g_autofree gchar *text = g_strconcat ("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n"
+	                                      "vn 0 0 1\n", faces, NULL);
+
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+}
+
+/* An index left out is no index: not the one of the next corner. */
+static void
+test_obj_reading (void)
+{
+	static const gchar *const good[4] = {
+		"f 1// 2// 3//\n", "f 1/ 2/ 3/\n", "f 1 2 3 # 4\n", "s 1 # smooth\nf 1//1 2//1 3//1 #4\n"
+	};
+	g_autofree gchar *path = work_path ("read.obj");
+	guint             i;
+
+	for (i = 0; i < 4; i++)
+	{
+		g_autoptr(LrgMeshData) mesh = NULL;
+		g_autoptr(GError)      error = NULL;
+		const gfloat          *uvs;
+		guint                  k;
+
+		write_obj ("read.obj", good[i]);
+		mesh = lrg_mesh_data_new_from_obj (path, &error);
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_mesh_data_get_n_triangles (mesh), ==, 1);
+		g_assert_cmpuint (lrg_mesh_data_get_n_vertices (mesh), ==, 3);
+		uvs = lrg_mesh_data_get_uvs (mesh, NULL);
+		for (k = 0; uvs != NULL && k < 6; k++)
+			g_assert_cmpfloat (uvs[k], ==, 0.0f);
+		assert_corner (mesh, lrg_mesh_data_get_indices (mesh, NULL)[1], 1.0f, 0.0f, 0.0f);
+	}
+}
+
+static void
 test_gpu_loader (void)
 {
 	g_autoptr(LrgMeshData)  mesh = new_flag ();
@@ -1439,6 +1491,7 @@ main (int   argc,
 	g_test_add_func ("/gltf-writer/single-key", test_single_key);
 	g_test_add_func ("/obj-writer/save", test_obj);
 	g_test_add_func ("/obj-writer/names", test_obj_names);
+	g_test_add_func ("/obj-writer/reading", test_obj_reading);
 	g_test_add_func ("/gltf-writer/gpu/loader", test_gpu_loader);
 	g_test_add_func ("/gltf-writer/gpu/texture", test_gpu_texture);
 
