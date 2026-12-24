@@ -337,6 +337,27 @@ test_strip (void)
 	run (world, 3);
 }
 
+/* Lets the game go on until it has a newer grid than @was, which another thread
+ * makes. */
+static void
+wait_for_newer (LrgWorld3D           *world,
+                LrgAirComponent      *air,
+                LrgAirSnapshot       *was)
+{
+	const gint64 until = g_get_monotonic_time () + 10 * G_TIME_SPAN_SECOND;
+
+	for (;;)
+	{
+		g_autoptr(LrgAirSnapshot) now = snapshot_of (air);
+
+		if (lrg_air_snapshot_get_serial (now) > lrg_air_snapshot_get_serial (was))
+			return;
+		g_assert_cmpint (g_get_monotonic_time (), <, until);
+		run (world, 1);
+		g_usleep (1000);
+	}
+}
+
 /* What nobody touched is not described anew in each step: what was touched is,
  * and a material that got another name without telling, a while later. */
 static void
@@ -348,6 +369,7 @@ test_changes_seen (void)
 	g_autoptr(LrgAirSnapshot) was = NULL;
 	LrgComponent             *mesh;
 	LrgComponent             *surface;
+	guint                     steps;
 	guint                     i;
 
 	add_box (world, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f);
@@ -362,9 +384,6 @@ test_changes_seen (void)
 	run (world, 5);
 	for (i = 0; i < 4; i++)
 	{
-		g_autoptr(LrgAirSnapshot) now = NULL;
-		guint                     steps;
-
 		was = snapshot_of (air);
 		if (i == 0)
 			g_object_set (mesh, "size-y", 1.5f, NULL);
@@ -374,21 +393,18 @@ test_changes_seen (void)
 			lrg_air_surface_component_set_solid (LRG_AIR_SURFACE_COMPONENT (surface), FALSE);
 		else
 			lrg_component_set_enabled (surface, FALSE);      /* and solid again */
-		/* rooms settle in the step after */
-		for (steps = 0; steps < 2; steps++)
-			run (world, 1);
-		now = snapshot_of (air);
-		g_assert_cmpuint (lrg_air_snapshot_get_serial (now), >, lrg_air_snapshot_get_serial (was));
+		wait_for_newer (world, air, was);
 		g_clear_pointer (&was, lrg_air_snapshot_unref);
+		/* the rooms come with one more */
+		for (steps = 0; steps < 10; steps++)
+		{
+			run (world, 1);
+			g_usleep (2000);
+		}
 	}
 	was = snapshot_of (air);
 	lrg_material_set_name (paint, "Glass");
-	run (world, 35);
-	{
-		g_autoptr(LrgAirSnapshot) now = snapshot_of (air);
-
-		g_assert_cmpuint (lrg_air_snapshot_get_serial (now), >, lrg_air_snapshot_get_serial (was));
-	}
+	wait_for_newer (world, air, was);
 }
 
 /* How high the ground is, by a ray from above. */
