@@ -94,7 +94,8 @@ GType lrg_impact_body_get_type (void) G_GNUC_CONST;
  * @size: in m: the edge of a block or shard, the diameter of a casing or
  *   bullet
  * @length: in m: of a casing or bullet
- * @wall: in m: thickness of a shard or of a casing's wall
+ * @wall: in m: thickness of a shard or of a casing's wall; of the walls of a
+ *   block that is a box, 0 for a solid one
  * @speed: at which they meet, in m/s
  * @seed: which of its many sounds; the same number the same sound
  *
@@ -208,7 +209,8 @@ gdouble lrg_impact_get_ring_frequency (const LrgImpact *self);
  *
  * The sound: the air the body pushes while it is stopped, the surface moved
  * by the force, the notes of body and surface, and what breaks off under a
- * bullet.
+ * bullet.  Sizes and speeds without end are taken as the largest that make
+ * sense; it is never longer than some 1.5 seconds.
  *
  * Returns: (transfer full) (array length=out_n_samples): pascal 1 m away at
  *   %LRG_AIR_PULSE_RATE, beginning at %LRG_AIR_PULSE_LEAD
@@ -218,6 +220,38 @@ gdouble lrg_impact_get_ring_frequency (const LrgImpact *self);
 LRG_AVAILABLE_IN_ALL
 gfloat * lrg_impact_synthesize (const LrgImpact *self,
                                 guint           *out_n_samples);
+
+/**
+ * lrg_impact_get_speed_through:
+ * @self: a bullet and what it hits
+ * @thickness: of that, along the flight, in m
+ *
+ * What is left of its speed behind a wall, a door, a pane.  Poncelet's rule:
+ * the force is the face of the bullet times (H + rho v^2 / 2), H the pressure
+ * the material yields at; the half is that of a round nose.  Bullets that
+ * tumble, bend or fly apart are stopped sooner.
+ *
+ * Returns: m/s; 0 when it stays in
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_impact_get_speed_through (const LrgImpact *self,
+                                      gdouble          thickness);
+
+/**
+ * lrg_impact_get_depth:
+ * @self: a bullet and what it hits
+ *
+ * How far it goes in before it stops, by the rule of
+ * lrg_impact_get_speed_through().
+ *
+ * Returns: metres
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_impact_get_depth (const LrgImpact *self);
 
 /**
  * lrg_impact_can_ricochet:
