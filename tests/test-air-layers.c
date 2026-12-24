@@ -14,6 +14,7 @@
  */
 
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
@@ -832,6 +833,72 @@ test_level (void)
 	clear_house (&h);
 }
 
+/* From a level file, as a game has it: air-flow3d with layers, and a source
+ * that leaks propane low down. */
+static void
+test_from_a_level (void)
+{
+	static const gdouble walls[][6] = {
+		{ -0.25, -0.25, -0.25, 4.25, 0.0, 4.25 }, { -0.25, 3.0, -0.25, 4.25, 3.25, 4.25 },
+		{ -0.25, 0.0, -0.25, 0.0, 3.0, 4.25 }, { 4.0, 0.0, -0.25, 4.25, 3.0, 4.25 },
+		{ 0.0, 0.0, -0.25, 4.0, 3.0, 0.0 }, { 0.0, 0.0, 4.0, 4.0, 3.0, 4.25 }
+	};
+	g_autoptr(GString)      text = g_string_new ("type: level\nname: layers\ndefault_view: 3d\nnodes:\n");
+	g_autofree gchar       *dir = g_dir_make_tmp ("air-layers-XXXXXX", NULL);
+	g_autofree gchar       *path = g_build_filename (dir, "layers.rlevel", NULL);
+	g_autoptr(LrgLevel)     level = NULL;
+	g_autoptr(GError)       error = NULL;
+	g_autoptr(LrgWorld3D)   world = lrg_world3d_new ();
+	LrgAirFlowComponent    *component;
+	LrgAirFlow             *flow = NULL;
+	LrgAirSample            low;
+	LrgAirSample            high;
+	const gfloat            at_low[3] = { 2.0f, 0.3f, 2.0f };
+	const gfloat            at_high[3] = { 2.0f, 2.7f, 2.0f };
+	guint                   i;
+
+	g_string_append (text, "  - name: Air\n    transform: {location: [2, 0, 2]}\n    components:\n"
+	                       "      - {type: air-flow3d, props: {size-x: 10, size-y: 6, size-z: 10, cell: 0.125, layers: true,"
+	                       " layer-thickness: 0.5, smoke: false}}\n");
+	for (i = 0; i < G_N_ELEMENTS (walls); i++)
+	{
+		const gdouble *w = walls[i];
+
+		g_string_append_printf (text, "  - name: Wall %u\n    transform: {location: [%.3f, %.3f, %.3f]}\n"
+		                              "    visual: {kind: primitive, primitive: cube, params: {size_x: %.3f, size_y: %.3f,"
+		                              " size_z: %.3f}}\n"
+		                              "    physics: {body: static, shapes: [{kind: box, half_extents: [%.3f, %.3f, %.3f]}]}\n",
+		                        i, 0.5 * (w[0] + w[3]), 0.5 * (w[1] + w[4]), 0.5 * (w[2] + w[5]), w[3] - w[0], w[4] - w[1],
+		                        w[5] - w[2], 0.5 * (w[3] - w[0]), 0.5 * (w[4] - w[1]), 0.5 * (w[5] - w[2]));
+	}
+	g_string_append (text, "  - name: Bottle\n    transform: {location: [1.0, 0.2, 2.0]}\n    components:\n"
+	                       "      - {type: air-source3d, props: {species: propane, rate: 4, temperature: 288}}\n");
+	g_assert_true (g_file_set_contents (path, text->str, -1, NULL));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	g_remove (path);
+	g_rmdir (dir);
+
+	component = lrg_air_flow_component_find (world);
+	g_assert_nonnull (component);
+	/* the grid is made on a thread of its own: it takes a few steps */
+	for (i = 0; i < 2000 && flow == NULL; i++)
+	{
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		flow = lrg_air_flow_component_get_flow (component);
+	}
+	g_assert_nonnull (flow);
+	g_assert_nonnull (lrg_air_flow_get_layers (flow));
+	for (i = 0; i < 60 * 60; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_true (lrg_air_flow_sample (flow, at_low, &low));
+	g_assert_true (lrg_air_flow_sample (flow, at_high, &high));
+	g_test_message ("from a level: propane %.5f kg/m3 at 0.3 m, %.5f at 2.7 m", (gdouble) low.content[LRG_AIR_PROPANE],
+	                (gdouble) high.content[LRG_AIR_PROPANE]);
+	g_assert_cmpfloat (low.content[LRG_AIR_PROPANE], >, 1e-3f);
+	g_assert_cmpfloat (low.content[LRG_AIR_PROPANE], >, 5.0f * high.content[LRG_AIR_PROPANE]);
+}
+
 /* A building of five floors: what the layers cost a frame beside the gas. */
 static void
 test_speed (void)
@@ -922,6 +989,9 @@ main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
+	/* a level file makes its components through the registry */
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
 	g_test_add_func ("/air-layers/profile", test_profile);
 	g_test_add_func ("/air-layers/doorway", test_doorway);
 	g_test_add_func ("/air-layers/creep", test_creep);
@@ -933,6 +1003,7 @@ main (int   argc,
 	g_test_add_func ("/air-layers/numbers", test_numbers);
 	g_test_add_func ("/air-layers/breathing", test_breathing);
 	g_test_add_func ("/air-layers/level", test_level);
+	g_test_add_func ("/air-layers/from-a-level", test_from_a_level);
 	g_test_add_func ("/air-layers/speed", test_speed);
 	return g_test_run ();
 }
