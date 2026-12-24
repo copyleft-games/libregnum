@@ -149,7 +149,7 @@ All of it is saved with the level, and falls that become particles have it with 
 | Water and something 2 % lighter, after 12 s | nothing | 0.8 % | 1.3 % |
 | Drop of petrol of 12 mm rises in water, ten cells across | Clift, Grace and Weber 1978: 0.150 m/s | | 0.148 |
 | A tenth of oil in drops of 3 mm creams | Richardson and Zaki: 5.1 cm/s | 4.1 | 4.1 |
-| Warm honey on cold for two minutes, on the card half of one, 40 K apart | error function | 0.13 K off | 0.1 |
+| Warm honey on cold for two minutes, on the card half of one, 40 K apart | error function | 0.12 K off | 0.5 |
 | Water in air for a minute | Newton's law: 335.1 K | 335.6 | 335.6 |
 | Chocolate gives up what it takes to set | 290 K | 290.0 | 290.0 |
 | Silt of 60 µm, way of its middle in 8 s | Ferguson and Church: 19.9 mm | 18.7 | 18.7 |
@@ -159,10 +159,30 @@ All of it is saved with the level, and falls that become particles have it with 
 
 The spreading of the film is made to have Fay's constant; the check is that it does so on a grid, and with the right power of time.
 
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: liquid-mixing-cost
+:END:
+Milliseconds a step on an Intel Arc B390 (=liquid-mix --bench=), while the processor was busy with other work:
+
+| Particles | 24000 | 49000 | 98000 |
+|-----------+-------+-------+-------|
+| water | 2.4 | 3.7 | 4.3 |
+| warm water and salt | 3.1 | 4.1 | 6.4 |
+| alcohol in water | 2.5 | 3.9 | 6.2 |
+| oil on water | 6.8 | 7.6 | 9.5 |
+| petrol on mercury | 4.5 | 6.2 | 8.6 |
+| honey, cells of 4 mm | 7.9 | 9.7 | 15.7 |
+| honey that cools | 8.6 | 10.6 | 17.1 |
+| tar | 9.9 | 14.7 | 20.4 |
+| lava that sets | 12.4 | 15.3 | 26.6 |
+
+
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: liquid-mixing-limits
 :END:
+- In a vessel that is full and closed, inside a box where other liquid has a surface, thick liquid is solved less exactly.
 - A drop has to be eight to ten cells wide to stay whole and rise at its speed; one of five cells tears into a ring.
 - Drops smaller than a cell are 3 mm wide, or a cell. How long real ones take to run together hangs on soap and dirt, and is not known here.
 - A particle's volume does not change: a blend of alcohol and water shrinks by 3 % in life, and warm liquid grows; here its density changes, which moves it as it should.
