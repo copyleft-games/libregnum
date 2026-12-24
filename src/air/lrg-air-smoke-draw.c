@@ -149,6 +149,7 @@ static const gchar *blend_source =
 	COMMON
 	"uniform sampler2D scatterMap;\n"
 	"uniform vec2 scatterSize;\n"
+	"uniform int outputLinear;\n"
 	"float dist(vec2 uv) { return length(world(uv, texture(depthMap, uv).r) - eye); }\n"
 	"void main() {\n"
 	"    float d0 = dist(fragUv);\n"
@@ -168,7 +169,14 @@ static const gchar *blend_source =
 	"        }\n"
 	"    }\n"
 	"    vec4 s = sum / all;\n"
-	"    finalColor = vec4(pow(max(s.rgb, vec3(0.0)), vec3(1.0 / 2.2)), s.a);\n"
+	"    if (outputLinear == 0) {\n"
+	/* an image for the screen: the colour of the smoke is what is encoded, and
+	 * not its light times how much of it there is, or a breath of smoke would
+	 * be brighter than a cloud */
+	"        float there = 1.0 - s.a;\n"
+	"        s.rgb = pow(max(s.rgb, vec3(0.0)) / max(there, 1e-4), vec3(1.0 / 2.2)) * there;\n"
+	"    }\n"
+	"    finalColor = vec4(max(s.rgb, vec3(0.0)), s.a);\n"
 	"}\n";
 
 static void
@@ -515,6 +523,7 @@ lrg_air_smoke_render (LrgAirSmoke   *self,
 	BeginShaderMode (d->blend);
 	set_int (d->blend, "depthMap", DEPTH_UNIT);
 	set_int (d->blend, "scatterMap", SMOKE_UNIT);
+	set_int (d->blend, "outputLinear", lights != NULL && lrg_light_set_get_output_linear (lights));
 	SetShaderValueMatrix (d->blend, GetShaderLocation (d->blend, "invViewProj"), matrix);
 	set_vec (d->blend, "eye", back + 12, SHADER_UNIFORM_VEC3);
 	half[0] = (gfloat) d->width;

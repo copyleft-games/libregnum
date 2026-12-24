@@ -15,6 +15,8 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include <raylib.h>
+#include <rlgl.h>
 #ifdef G_OS_UNIX
 #include <sys/resource.h>
 #endif
@@ -1165,6 +1167,93 @@ test_same_twice (void)
 	g_assert_cmpfloat (fabs (p[0][59] - 101325.0), <, 30.0);
 }
 
+#define WIDTH  320
+#define HEIGHT 180
+
+/* Dark smoke before a bright sky makes nothing brighter, however thin it is: on
+ * the screen as in the linear image of a render quality.  (Its light was encoded
+ * for the screen as if there were a cloud of it, in both, and thin smoke had a
+ * halo.) */
+static void
+test_smoke_dark (void)
+{
+	const gchar *qualities[2] = { NULL, "{level: high, temporal_antialiasing: false, reflections: 0, "
+		                             "ambient_occlusion: off, indirect_light: 0, contact_shadows: false, auto_exposure: false, bloom: 0}" };
+	guint        turn;
+
+	if (g_getenv ("DISPLAY") == NULL)
+	{
+		g_test_skip ("no display");
+		return;
+	}
+	SetTraceLogLevel (LOG_WARNING);
+	SetConfigFlags (FLAG_WINDOW_HIDDEN);
+	InitWindow (WIDTH, HEIGHT, "air");
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	for (turn = 0; turn < 2; turn++)
+	{
+		g_autoptr(LrgWorld3D)         world = make_level (", smoke: true, smoke-level: 2");
+		g_autoptr(LrgWorld3DRenderer) renderer = lrg_world3d_renderer_new ();
+		g_autoptr(LrgRenderQuality)   quality = NULL;
+		g_autoptr(GError)             error = NULL;
+		g_autoptr(LrgCamera3D)        camera = lrg_camera3d_new ();
+		g_autoptr(GrlRenderTexture)   picture = grl_render_texture_new (WIDTH, HEIGHT);
+		LrgAirSmoke                  *smoke;
+		const gfloat                  here[3] = { 5.0f, 2.0f, 2.0f };
+		guint8                       *image[2];
+		gint                          brighter = 0;
+		gint                          darker = 0;
+		guint                         i;
+		guint                         k;
+
+		lrg_component_set_enabled (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Basket"), LRG_TYPE_AIR_SMOKE_COMPONENT), FALSE);
+		if (qualities[turn] != NULL)
+		{
+			quality = lrg_render_quality_new_from_data (qualities[turn], -1, &error);
+			g_assert_no_error (error);
+			lrg_world3d_renderer_set_quality (renderer, quality);
+		}
+		lrg_camera3d_set_position_xyz (camera, 5.0f, 2.0f, 12.0f);
+		lrg_camera3d_set_target_xyz (camera, 5.5f, 2.2f, 2.0f);
+		lrg_camera3d_set_fovy (camera, 40.0f);
+		lrg_world3d_step (world, STEP);
+		smoke = lrg_air_flow_component_get_smoke (lrg_air_flow_component_find (world));
+		lrg_air_smoke_set_look (smoke, 0.15f, 0.15f, 0.15f, 48);
+		for (k = 0; k < 2; k++)
+		{
+			for (i = 0; i < 3; i++)
+				lrg_world3d_renderer_render (renderer, world, camera, picture, WIDTH, HEIGHT);
+			grl_render_texture_begin (picture);
+			image[k] = rlReadScreenPixels (WIDTH, HEIGHT);
+			grl_render_texture_end (picture);
+			if (k == 1)
+				break;
+			lrg_air_smoke_puff (smoke, here, 0.8f, NULL, 0.0004f, 0.0f);
+			for (i = 0; i < 3; i++)
+				lrg_world3d_step (world, STEP);
+		}
+		for (i = 0; i < WIDTH * HEIGHT * 4u; i++)
+			if (i % 4u != 3u)
+			{
+				const gint more = (gint) image[1][i] - image[0][i];
+
+				brighter = MAX (brighter, more);
+				darker = MAX (darker, -more);
+			}
+		g_test_message ("%s: brighter by %d of 255, darker by %d", turn == 0 ? "screen" : "linear", brighter, darker);
+		MemFree (image[0]);
+		MemFree (image[1]);
+		lrg_world3d_renderer_release (renderer);
+		g_assert_cmpint (darker, >, 40);
+		g_assert_cmpint (brighter, <, 6);
+	}
+	CloseWindow ();
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1189,5 +1278,6 @@ main (int   argc,
 	g_test_add_func ("/air-flow-limits/levels-come-and-go", test_levels_come_and_go);
 #endif
 	g_test_add_func ("/air-flow-limits/same-twice", test_same_twice);
+	g_test_add_func ("/air-flow-limits/smoke-dark", test_smoke_dark);
 	return g_test_run ();
 }
