@@ -884,6 +884,8 @@ instantiate_level (LrgEditorPlaySession  *self,
 	self->director = lrg_cutscene_director_new (self->world3d);
 	if (lrg_editor_get_path (self->editor) != NULL)
 		level_dir = g_path_get_dirname (lrg_editor_get_path (self->editor));
+	else if (self->project != NULL)
+		level_dir = g_strdup (lrg_project_get_root (self->project));   /* not saved yet */
 
 	/* The open project's physics: block (its in-memory settings and the
 	 * live layer table, so matrix edits apply on the next step); without

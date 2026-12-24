@@ -28,8 +28,6 @@
 #include "../modelling/lrg-mesh-sculpt-private.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-entity3d.h"
-#include <glib/gstdio.h>
-#include <string.h>
 
 #define STORE_KEY "lrg-editor-sculptor"
 

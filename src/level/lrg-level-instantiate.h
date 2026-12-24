@@ -166,9 +166,11 @@ gboolean lrg_level_instantiate_3d (LrgLevel    *level,
  *
  * lrg_level_instantiate_3d() with a base directory.  Relative references
  * the instantiation itself resolves (the environment's sky images and
- * post stack, the `.meta` of mesh assets deciding LOD, decal textures)
- * are tried in this order: @base_dir, the asset manager's search paths,
- * its project root, then the working directory; `guid:` references go
+ * post stack, `.rmesh` and other files a mesh is made from, the `.meta` of
+ * mesh assets deciding LOD, decal textures) are tried in this order:
+ * @base_dir, the asset manager's search paths, its project root, the first
+ * directory from @base_dir upwards that has a `project.ryaml`, then the
+ * working directory; `guid:` references go
  * through the asset manager's GUID index.  Resolved decal texture and
  * LOD mesh paths are stored absolute on the components.  The project
  * whose `physics:` block configures the world's physics is searched for

@@ -747,6 +747,57 @@ test_playing (EditorAppFixture *f,
 	g_assert_false (lrg_editor_sculptor_is_dirty (f->editor));
 }
 
+static gfloat
+top_in_play (EditorAppFixture *f)
+{
+	LrgEntity3D              *entity;
+	LrgMeshRendererComponent *renderer;
+	const LrgMeshData        *mesh;
+	gfloat                    min[3];
+	gfloat                    max[3];
+
+	entity = lrg_world3d_find_by_name (lrg_editor_play_session_get_world3d (lrg_editor_app_get_play_session (f->app)), "Ball");
+	g_assert_nonnull (entity);
+	renderer = LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT));
+	mesh = lrg_mesh_renderer_component_get_mesh_data (renderer);
+	g_assert_nonnull (mesh);
+	lrg_mesh_data_get_bounds (mesh, min, max);
+	return max[1];
+}
+
+/* Play shows the sculpt of the project wherever the level is: not saved yet,
+ * or in a folder of its own. */
+static void
+test_play_folder (EditorAppFixture *f,
+                  gconstpointer     data)
+{
+	LrgNode           *ball = ball_level (f);
+	g_autofree gchar  *dir = g_build_filename (f->project, "levels", NULL);
+	g_autofree gchar  *path = g_build_filename (dir, "a.rlevel", NULL);
+	g_autoptr(GError)  error = NULL;
+	gfloat             top;
+	guint              i;
+
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.open'}");
+	raise_top (f);
+	top = top_of (sculpt_of (f, ball));
+	efx_ipc_ok (f, "{'id':1,'method':'sculpt.save'}");
+	for (i = 0; i < 2; i++)
+	{
+		if (i == 1)
+		{
+			g_assert_cmpint (g_mkdir_with_parents (dir, 0755), ==, 0);
+			g_assert_true (lrg_editor_save_level (f->editor, path, &error));
+			g_assert_no_error (error);
+		}
+		efx_ipc_ok (f, "{'id':1,'method':'play.start'}");
+		efx_frames (f, 3);
+		g_assert_cmpfloat (top_in_play (f), ==, top);
+		efx_ipc_ok (f, "{'id':1,'method':'play.stop'}");
+		efx_frames (f, 3);
+	}
+}
+
 /* A click beside a primitive leaves it one. */
 static void
 test_click_beside (EditorAppFixture *f,
@@ -940,6 +991,7 @@ main (int    argc,
 	g_test_add ("/editor-app/sculpt/by-file", EditorAppFixture, NULL, efx_setup, test_by_file, efx_teardown);
 	g_test_add ("/editor-app/sculpt/no-place", EditorAppFixture, NULL, efx_setup, test_no_place, efx_teardown);
 	g_test_add ("/editor-app/sculpt/playing", EditorAppFixture, NULL, efx_setup, test_playing, efx_teardown);
+	g_test_add ("/editor-app/sculpt/play-folder", EditorAppFixture, NULL, efx_setup, test_play_folder, efx_teardown);
 	g_test_add ("/editor-app/sculpt/click-beside", EditorAppFixture, NULL, efx_setup, test_click_beside, efx_teardown);
 	g_test_add ("/editor-app/sculpt/escape", EditorAppFixture, NULL, efx_setup, test_escape, efx_teardown);
 	g_test_add ("/editor-app/sculpt/alpha", EditorAppFixture, NULL, efx_setup, test_alpha, efx_teardown);
