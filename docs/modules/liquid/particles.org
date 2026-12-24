@@ -143,7 +143,7 @@ A liquid with a =yield-stress= has the viscosity of Casson's law, by the velocit
 | Blood that drifts at 5 to 20 cm/s for 1.5 s, four ways | its way, 75 to 300 mm | within 0.6 mm |
 | Honey at 9.8 cm/s | 148 mm | within 2.4 mm |
 | Two drops of blood of 12 mm that touch | one of 15.1 mm | 14.8, aspect 1.02 |
-| Blood that falls slowly between plates, by one that is as thin at every speed | Casson: 0.27 | 0.20 with 8 cells over the gap, 0.28 with 16 |
+| Blood that falls slowly between plates, by one that is as thin at every speed | Casson: 0.27 | 0.22 with 8 cells over the gap, 0.28 with 16 |
 
 Blood's yield stress is 1.5 to 5 mPa at 45 % cells (Merrill and others, in Fedosov and others 2011); fitted to measurements at that share, 3.3 mPa and 3.89 mPa s (McMillan and others). The preset has 4 mPa and, at 37 degrees, 4.0 mPa s.
 

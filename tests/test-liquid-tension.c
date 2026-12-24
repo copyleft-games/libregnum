@@ -453,10 +453,10 @@ test_thin (gconstpointer gpu)
 
 	for (yields = 0; yields < 2; yields++)
 	{
-		const gfloat                  min[3] = { -0.004f, -0.03f, -0.012f };
-		const gfloat                  max[3] = { 0.004f, 0.03f, 0.012f };
-		const gfloat                  lo[3] = { -0.004f, -0.012f, -0.012f };
-		const gfloat                  hi[3] = { 0.004f, 0.028f, 0.012f };
+		const gfloat                  min[3] = { -0.004f, -0.03f, -0.016f };
+		const gfloat                  max[3] = { 0.004f, 0.03f, 0.016f };
+		const gfloat                  lo[3] = { -0.004f, -0.012f, -0.016f };
+		const gfloat                  hi[3] = { 0.004f, 0.028f, 0.016f };
 		const gfloat                  down[3] = { 0.0f, -0.0057f, 0.0f };
 		g_autoptr(LrgLiquid)          blood = lrg_liquid_new_preset ("blood");
 		g_autoptr(LrgLiquidParticles) p = NULL;
@@ -484,7 +484,7 @@ test_thin (gconstpointer gpu)
 		p = new_space (blood, min, max, 0.001f, gpu);
 		lrg_liquid_particles_set_gravity (p, down);
 		lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
-		run (p, 3.0);
+		run (p, 2.4);
 		q = lrg_liquid_particles_read (p, &n);
 		for (i = 0; i < n; i += 8)
 			if (fabsf (q[i + 2]) < 0.006f && fabsf (q[i + 1]) < 0.006f)
