@@ -285,7 +285,8 @@ void lrg_editor_job_set_result (LrgEditorJob *self,
  * lrg_editor_job_dup_result:
  * @self: an #LrgEditorJob
  *
- * Returns: (transfer full) (nullable): a copy of what the job made
+ * Returns: (transfer full) (nullable): a copy of what the job made, which
+ *   shares nothing with it
  */
 LRG_AVAILABLE_IN_ALL
 JsonNode * lrg_editor_job_dup_result (LrgEditorJob *self);

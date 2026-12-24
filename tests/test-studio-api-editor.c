@@ -136,6 +136,7 @@ test_job_result (void)
 	g_autoptr(GrlImage)  image = grl_image_new_color (4, 3, &red);
 	g_autoptr(GrlImage)  shown = NULL;
 	g_autoptr(JsonNode)  result = NULL;
+	g_autoptr(JsonNode)  again = NULL;
 	g_autoptr(GError)    error = NULL;
 	LrgEditorJob        *job = lrg_editor_job_begin (editor, "render", NULL, &error);
 	guint                serial;
@@ -159,6 +160,11 @@ test_job_result (void)
 	result = lrg_editor_job_dup_result (job);
 	g_assert_nonnull (result);
 	g_assert_cmpint (json_object_get_int_member (json_node_get_object (result), "frames"), ==, 48);
+
+	/* what is done to a copy does not reach the job */
+	json_object_set_int_member (json_node_get_object (result), "frames", 7);
+	again = lrg_editor_job_dup_result (job);
+	g_assert_cmpint (json_object_get_int_member (json_node_get_object (again), "frames"), ==, 48);
 }
 
 /* ==========================================================================

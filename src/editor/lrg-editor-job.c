@@ -468,13 +468,17 @@ lrg_editor_job_set_result (LrgEditorJob *self,
 JsonNode *
 lrg_editor_job_dup_result (LrgEditorJob *self)
 {
-	JsonNode *result;
+	g_autofree gchar *text = NULL;
 
 	g_return_val_if_fail (LRG_IS_EDITOR_JOB (self), NULL);
+
+	/* json_node_copy() would share the object inside, with the job and
+	 * with other threads */
 	g_mutex_lock (&self->lock);
-	result = self->result != NULL ? json_node_copy (self->result) : NULL;
+	if (self->result != NULL)
+		text = json_to_string (self->result, FALSE);
 	g_mutex_unlock (&self->lock);
-	return result;
+	return text != NULL ? json_from_string (text, NULL) : NULL;
 }
 
 void
