@@ -508,6 +508,7 @@ static const gchar thick_glsl[] =
 	"	if (any(greaterThan(c, n))) return;\n"
 	"	int i = at(c);\n"
 	"	if (keep == 1) { u[i] = spare[i]; return; }\n"
+	"	if (keep == 2) { spare[i] = u[i]; return; }\n"
 	"	if (cell[i].z == 2.0)\n"
 	"		p[i] += p[(n.x + 1) * (n.y + 1) * (n.z + 1) + i] + (early == 1 ? 0.0 : hold[i].x * cell[i].y);\n"
 	"}\n";

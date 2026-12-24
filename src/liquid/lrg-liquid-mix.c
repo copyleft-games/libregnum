@@ -149,6 +149,7 @@ struct _LiquidMix
 	guint                n_matters;
 	LiquidMixAround      around;
 	gboolean             loaded;
+	gboolean             sticks;      /* there is something that stands before it flows */
 
 	/* from the above */
 	gfloat               weight;                                          /* m/s2, for which @rise is */
@@ -172,6 +173,7 @@ struct _LiquidMix
 	gfloat              *skin;       /* N/m */
 	/* graphics card */
 	LrgGpuCompute       *compute;
+	LiquidBox           *box;        /* of who has this */
 	LrgGpuProgram       *programs[N_MIX];
 	LrgGpuBuffer        *buffers[N_HAS];
 	LrgGpuBuffer        *news;
@@ -199,6 +201,7 @@ _lrg_liquid_mix_new (const gint    *n,
                      gfloat         dx,
                      guint          max,
                      LrgGpuCompute *compute,
+                     LiquidBox     *box,
                      GError       **error)
 {
 	LiquidMix *self = g_new0 (LiquidMix, 1);
@@ -219,6 +222,7 @@ _lrg_liquid_mix_new (const gint    *n,
 			return NULL;
 		}
 		self->compute = g_object_ref (compute);
+		self->box = box;
 		self->fresh = g_array_new (FALSE, FALSE, sizeof (CardNew));
 	}
 	return self;
@@ -320,12 +324,14 @@ _lrg_liquid_mix_set_liquids (LiquidMix         *self,
 	self->liquids = liquids;
 	self->n_liquids = n;
 	self->n_phases = 0;
+	self->sticks = FALSE;
 	for (i = 0; i < n; i++)
 	{
 		for (j = 0; j < i && !lrg_liquid_mixes_with (liquids[i], liquids[j]); j++)
 			;
 		self->phase_of[i] = j < i ? self->phase_of[j] : self->n_phases++;
-		blends |= j < i || liquids[i]->yield_stress > 0.1f;
+		self->sticks |= liquids[i]->yield_stress > LIQUID_YIELDS;
+		blends |= j < i || self->sticks;
 		self->room[i] = liquids[i]->density * liquids[i]->heat_capacity;
 	}
 	for (i = 0; i < n; i++)
@@ -682,6 +688,25 @@ blur_layers (guint    first,
 			}
 }
 
+/* The two speeds along @a of the cell beside in direction @b, or the mirror's
+ * behind a wall. */
+static inline gfloat
+across (const LiquidMix *self,
+        const gfloat    *u,
+        gint             at,
+        const gint      *c,
+        const gint      *step,
+        guint            b,
+        gint             way,
+        guint            a)
+{
+	const gboolean wall = way > 0 ? c[b] + 1 >= self->n[b] : c[b] == 0;
+	const gint     j = wall ? at : at + way * step[b];
+	const gfloat   sum = u[j * 4 + (gint) a] + u[(j + step[a]) * 4 + (gint) a];
+
+	return wall ? -sum : sum;
+}
+
 /* How the flow stirs a cell, 1/s. */
 static gfloat
 shear_at (const LiquidMix *self,
@@ -707,12 +732,12 @@ shear_at (const LiquidMix *self,
 			/* over the four edges around, where there are cells on both sides */
 			gfloat d = 0.0f;
 
-			if (c[b] > 0 && c[b] + 1 < self->n[b])
-				d += 0.25f * (u[(at + step[b]) * 4 + (gint) a] + u[(at + step[b] + step[a]) * 4 + (gint) a] -
-				              u[(at - step[b]) * 4 + (gint) a] - u[(at - step[b] + step[a]) * 4 + (gint) a]);
-			if (c[a] > 0 && c[a] + 1 < self->n[a])
-				d += 0.25f * (u[(at + step[a]) * 4 + (gint) b] + u[(at + step[a] + step[b]) * 4 + (gint) b] -
-				              u[(at - step[a]) * 4 + (gint) b] - u[(at - step[a] + step[b]) * 4 + (gint) b]);
+			/* the edge of the grid is a wall, and what yields sticks to it: there
+			 * it is sheared most, and flows if it does anywhere */
+			if (self->sticks || (c[b] > 0 && c[b] + 1 < self->n[b]))
+				d += 0.25f * (across (self, u, at, c, step, b, 1, a) - across (self, u, at, c, step, b, -1, a));
+			if (self->sticks || (c[a] > 0 && c[a] + 1 < self->n[a]))
+				d += 0.25f * (across (self, u, at, c, step, a, 1, b) - across (self, u, at, c, step, a, -1, b));
 			sum += d * d;
 		}
 	}
@@ -1289,7 +1314,8 @@ prepare_gpu (LiquidMix *self)
 	{
 		if (self->programs[i] != NULL || (sources[i].loaded && !self->loaded))
 			continue;
-		self->programs[i] = lrg_gpu_program_new (self->compute, sources[i].name, sources[i].source, NULL, &error);
+		self->programs[i] = _lrg_liquid_box_program (i == MIX_WIPE || i == MIX_BLUR || i == MIX_MEAN || i == MIX_TRADE || i == MIX_PULL ? self->box : NULL,
+		                                             self->compute, sources[i].name, sources[i].source, NULL, &error);
 		if (self->programs[i] == NULL || i == MIX_PUT)
 			continue;
 		lrg_gpu_program_set_ints (self->programs[i], "n", self->n, 3);
@@ -1322,6 +1348,7 @@ prepare_gpu (LiquidMix *self)
 	now.air[2] = self->around.wall_temperature;
 	now.air[3] = self->around.wall_transfer;
 	now.more[0] = MAX (self->weight, 0.0f);
+	now.more[1] = self->sticks ? 1.0f : 0.0f;
 	for (i = 0; i < self->n_liquids; i++)
 	{
 		const LrgLiquid *l = self->liquids[i];
@@ -1367,6 +1394,13 @@ prepare_gpu (LiquidMix *self)
 	return TRUE;
 }
 
+void
+_lrg_liquid_mix_get_ready (LiquidMix *self)
+{
+	if (self->n_phases > 1 || self->loaded)
+		prepare_gpu (self);
+}
+
 static void
 run_slots (LiquidMix *self,
            guint      program,
@@ -1381,9 +1415,7 @@ static void
 run_cells (LiquidMix *self,
            guint      program)
 {
-	lrg_gpu_compute_dispatch (self->compute, self->programs[program], (guint) (self->n[0] + 4) / 4, (guint) (self->n[1] + 4) / 4,
-	                          (guint) (self->n[2] + 4) / 4);
-	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
+	_lrg_liquid_box_run (self->box, self->compute, self->programs[program], self->n);
 }
 
 /* Loads of particles that are new since the last time. */

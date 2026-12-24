@@ -231,6 +231,99 @@ test_coil (gconstpointer gpu)
 	}
 }
 
+/* A thread is one piece from its first drop on: between the mouth and its end
+ * there is no height without liquid. */
+static void
+test_whole (gconstpointer gpu)
+{
+	const gfloat                  mouth[3] = { 0.03f, 0.11f, 0.03f };
+	const gfloat                  down[3] = { 0.0f, -0.06f, 0.0f };
+	g_autoptr(LrgLiquid)          honey = lrg_liquid_new_preset ("honey");
+	g_autoptr(LrgLiquidParticles) p = new_box (honey, 0.06f, 0.12f, 0.06f, 0.002f, 20000, gpu);
+	guint                         slices[60] = { 0 };
+	gfloat                        low = 1.0f;
+	const gfloat                 *q;
+	guint                         n;
+	guint                         k;
+
+	lrg_liquid_particles_add_jet (p, 0, mouth, down, 0.005f);
+	for (k = 0; k < 28; k++)
+		lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+	q = lrg_liquid_particles_read (p, &n);
+	for (k = 0; k < n; k += 8)
+	{
+		low = MIN (low, q[k + 1]);
+		slices[CLAMP ((gint) (q[k + 1] / 0.002f), 0, 59)]++;
+	}
+	/* it hangs in the air, and what fell by itself would be 10 cm down */
+	g_assert_cmpfloat (low, >, 0.02f);
+	g_assert_cmpfloat (low, <, 0.09f);
+	for (k = (guint) (low / 0.002f); k < 54; k++)
+		g_assert_cmpuint (slices[k], >, 0);
+}
+
+/* A cylinder of something that stands 30 Pa slumps until its own weight no
+ * longer moves it: Roussel and Coussot (2005) have the radius and the profile, a
+ * parabola lying on its side. */
+static void
+test_stands (gconstpointer gpu)
+{
+	const gfloat                  cell = 0.005f;
+	const gfloat                  middle = 0.11f;
+	const gdouble                 yield = 30.0;
+	g_autoptr(LrgLiquid)          paste = lrg_liquid_new_preset ("chocolate");
+	g_autoptr(LrgLiquidParticles) p = NULL;
+	const gfloat                 *q;
+	gdouble                       volume;
+	gdouble                       rise;
+	gdouble                       radius;
+	gdouble                       out = 0.0;
+	gdouble                       height = 0.0;
+	gdouble                       fast = 0.0;
+	guint                         m = 0;
+	guint                         n;
+	guint                         i;
+	guint                         k;
+
+	paste->yield_stress = (gfloat) yield;
+	paste->viscosity = 0.5f;
+	paste->surface_tension = 0.0f;
+	p = new_box (paste, 2.0f * middle, 0.07f, 2.0f * middle, cell, 40000, gpu);
+	for (k = 0; k < 88; k++)
+		for (i = 0; i < 88; i++)
+		{
+			const gfloat min[3] = { (gfloat) i * 0.5f * cell, 0.0f, (gfloat) k * 0.5f * cell };
+			const gfloat max[3] = { min[0] + 0.5f * cell, 0.05f, min[2] + 0.5f * cell };
+
+			if (hypotf (min[0] + 0.25f * cell - middle, min[2] + 0.25f * cell - middle) < 0.05f)
+				lrg_liquid_particles_add_box (p, 0, min, max, NULL);
+		}
+	for (k = 0; k < 60; k++)
+		lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+	q = lrg_liquid_particles_read (p, &n);
+	for (k = 0; k < n; k += 8)
+	{
+		const gdouble r = hypot (q[k] - middle, q[k + 2] - middle);
+
+		out += r * r * 8.0 / n;
+		fast = MAX (fast, sqrt (q[k + 4] * q[k + 4] + q[k + 5] * q[k + 5] + q[k + 6] * q[k + 6]));
+		if (r < 3.0 * cell)
+		{
+			height += 2.0 * q[k + 1];
+			m++;
+		}
+	}
+	volume = lrg_liquid_particles_get_count (p) * lrg_liquid_particles_get_particle_volume (p);
+	rise = sqrt (2.0 * yield / (paste->density * G));
+	radius = pow (15.0 * volume / (8.0 * G_PI * rise), 0.4);
+	/* the mean of r2 of that profile is 8/21 of the radius' square */
+	physics_check ("thick", "400 ml of a paste of 30 Pa come to rest, radius", "Roussel and Coussot 2005", "mm", radius * 1e3,
+	               sqrt (out * 21.0 / 8.0) * 1e3, 0.1 * radius * 1e3);
+	physics_check ("thick", "and height in the middle", "Roussel and Coussot 2005", "mm", rise * sqrt (radius) * 1e3, height / MAX (m, 1) * 1e3,
+	               0.12 * rise * sqrt (radius) * 1e3);
+	g_assert_cmpfloat (fast, <, 0.002);
+}
+
 /* What has set stays where it is, whichever way is down; and numbers that are
  * too large for the equations are as hard as it gets, no more. */
 static void
@@ -275,7 +368,32 @@ test_free (gconstpointer gpu)
 	lrg_liquid_particles_add_ball (p, 0, middle, 0.025f, NULL);
 	for (k = 0; k < 18; k++)
 		lrg_liquid_particles_advance (p, 1.0f / 60.0f);
-	physics_check ("thick", "A lump of 1000 Pa s after 0.3 s of falling", "Galilei", "m/s", G * 0.3, sinks (p, -1, 0.0f, 1.0f), 0.05 * G * 0.3);
+	physics_check ("thick", "A lump of 1000 Pa s after 0.3 s of falling", "Galilei", "m/s", G * 0.3, sinks (p, -1, 0.0f, 1.0f), 0.01 * G * 0.3);
+}
+
+/* A lump that is thrown keeps going while somebody turns the ship around it, so
+ * that nothing is known of the pressure in any step, and while more is added. */
+static void
+test_thrown (gconstpointer gpu)
+{
+	g_autoptr(LrgLiquid)          thick = new_thick (100.0f);
+	g_autoptr(LrgLiquidParticles) p = new_box (thick, 0.08f, 0.60f, 0.08f, 0.005f, 20000, gpu);
+	const gfloat                  middle[3] = { 0.04f, 0.10f, 0.04f };
+	const gfloat                  other[3] = { 0.04f, 0.55f, 0.04f };
+	const gfloat                  up[3] = { 0.0f, 1.0f, 0.0f };
+	guint                         k;
+
+	lrg_liquid_particles_add_ball (p, 0, middle, 0.025f, up);
+	for (k = 0; k < 18; k++)
+	{
+		const gfloat pull[3] = { k & 1 ? 1e-4f : -1e-4f, -1.0f, 0.0f };
+
+		lrg_liquid_particles_set_gravity (p, pull);
+		if (k == 9)
+			lrg_liquid_particles_add_ball (p, 0, other, 0.01f, NULL);
+		lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+	}
+	physics_check ("thick", "One thrown up at 1 m/s where 1 m/s2 pulls it down, after 0.3 s", "Galilei", "m/s", 0.7, -sinks (p, -1, 0.0f, 0.45f), 0.02);
 }
 
 int
@@ -283,7 +401,8 @@ main (int   argc,
       char *argv[])
 {
 	static const struct { const gchar *name; GTestDataFunc func; } both[] = {
-		{ "film", test_film }, { "drop", test_drop }, { "coil", test_coil }, { "hard", test_hard }, { "free", test_free }
+		{ "film", test_film }, { "drop", test_drop }, { "coil", test_coil }, { "whole", test_whole }, { "stands", test_stands },
+		{ "hard", test_hard }, { "free", test_free }, { "thrown", test_thrown }
 	};
 	guint i;
 
@@ -302,7 +421,7 @@ main (int   argc,
 	{
 		g_autofree gchar *path = g_strdup_printf ("/liquid/thick/card/%s", both[i].name);
 
-		if (!lrg_gpu_compute_is_software (card) || both[i].func == test_free)
+		if (!lrg_gpu_compute_is_software (card) || both[i].func == test_free || both[i].func == test_thrown || both[i].func == test_whole)
 			g_test_add_data_func (path, GINT_TO_POINTER (1), both[i].func);
 	}
 	i = (guint) g_test_run ();

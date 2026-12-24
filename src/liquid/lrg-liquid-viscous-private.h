@@ -15,6 +15,7 @@
 
 #include "../core/lrg-worker-team-private.h"
 #include "../graphics/lrg-gpu-compute.h"
+#include "lrg-liquid-box-private.h"
 
 G_BEGIN_DECLS
 
@@ -38,6 +39,7 @@ _lrg_liquid_share_of (gfloat here,
 G_GNUC_INTERNAL LiquidViscous * _lrg_liquid_viscous_new  (const gint    *n);
 G_GNUC_INTERNAL LiquidViscous * _lrg_liquid_viscous_new_gpu (LrgGpuCompute  *compute,
                                                              const gint     *n,
+                                                             LiquidBox      *box,
                                                              GError        **error);
 G_GNUC_INTERNAL void            _lrg_liquid_viscous_free (LiquidViscous *self);
 
