@@ -529,18 +529,231 @@ lrg_air_snapshot_get_cell (LrgAirSnapshot *self,
 	return TRUE;
 }
 
+/* ==========================================================================
+ * Which side of a wall a place is on
+ * ========================================================================== */
+
+/* The way from point @p to the next one along @axis (@s is 1 or -1) and, when
+ * a surface crosses it, how far from @p and with which normal. */
+static const AirLink *
+surface_beside (const LrgAirSnapshot *self,
+                const gint           *p,
+                guint                 axis,
+                gint                  s,
+                gdouble              *out_t,
+                gfloat               *out_normal)
+{
+	gint           a[3] = { p[0], p[1], p[2] };
+	const AirFine *fine;
+	const AirLink *link;
+	guint          point;
+
+	if (s < 0)
+		a[axis]--;
+	if (a[axis] < 0 || p[axis] + s >= self->n[axis] * AIR_B)
+		return NULL;
+	fine = air_fine (self, air_brick_index (self->n, a[0] / AIR_B, a[1] / AIR_B, a[2] / AIR_B));
+	point = (guint) (a[0] % AIR_B + AIR_B * (a[1] % AIR_B + AIR_B * (a[2] % AIR_B)));
+	if (!(fine->flags[point] & AIR_BLOCKED (axis)))
+		return NULL;
+	link = _lrg_air_fine_find (fine, point, axis);
+	if (link == NULL)
+		return NULL;
+	*out_t = (s > 0 ? link->near_t : link->far_t) / 255.0;
+	_lrg_air_normal_decode (link->normal, out_normal);
+	return link;
+}
+
+/* Whether a surface crosses that way.  @fine is the brick of the last call and
+ * @known where it is. */
+static inline gboolean
+is_blocked (const LrgAirSnapshot  *self,
+            const gint            *p,
+            guint                  axis,
+            gint                   s,
+            const AirFine        **fine,
+            gint                  *known)
+{
+	gint a[3] = { p[0], p[1], p[2] };
+
+	if (s < 0)
+		a[axis]--;
+	if (a[0] / AIR_B != known[0] || a[1] / AIR_B != known[1] || a[2] / AIR_B != known[2])
+	{
+		known[0] = a[0] / AIR_B;
+		known[1] = a[1] / AIR_B;
+		known[2] = a[2] / AIR_B;
+		*fine = air_fine (self, air_brick_index (self->n, known[0], known[1], known[2]));
+	}
+	return ((*fine)->flags[a[0] % AIR_B + AIR_B * (a[1] % AIR_B + AIR_B * (a[2] % AIR_B))] & AIR_BLOCKED (axis)) != 0;
+}
+
+/* How far @o is behind the surfaces between it and the point @p: 0 when there
+ * are none, below 0 when it is not the place of that point. */
+static gdouble
+behind_surfaces (const LrgAirSnapshot *self,
+                 const gdouble        *o,
+                 const gint           *p)
+{
+	gdouble worst = 0.0;
+	guint   k;
+
+	for (k = 0; k < 3; k++)
+	{
+		const gint s = o[k] >= p[k] ? 1 : -1;
+		gfloat     n[3];
+		gdouble    t;
+		gdouble    side = 0.0;
+		guint      j;
+
+		if (surface_beside (self, p, k, s, &t, n) == NULL)
+			continue;
+		if (n[k] * (gfloat) s > 0.0f)
+			for (j = 0; j < 3; j++)
+				n[j] = -n[j];
+		for (j = 0; j < 3; j++)
+			side += n[j] * (o[j] - p[j] - (j == k ? s * t : 0.0));
+		/* on the surface itself is not behind it: distances are kept in
+		 * 1/255 of a cell */
+		if (side < -0.004)
+			worst = MIN (worst, side);
+	}
+	return worst;
+}
+
+/* The point of the lattice that @o (in points) belongs to: the nearest, unless
+ * a surface is between the two.  A wall can stand anywhere between two points,
+ * so what is close to it is often nearer to a point behind it, and what is in
+ * a corner to one behind both walls.  The eight points around are looked at in
+ * the groups that are joined by open ways; the nearest of a group speaks for
+ * it, and the first group with nothing in between has it.  Returns how far
+ * behind a surface it still is, in cells: 0, or it is inside something. */
+static gdouble
+settle_point (const LrgAirSnapshot *self,
+              const gdouble        *o,
+              gint                 *p)
+{
+	const AirFine *fine = NULL;
+	gint           known[3] = { -1, -1, -1 };
+	gint           base[3];
+	gint           best[3] = { p[0], p[1], p[2] };
+	gdouble        least = G_MAXDOUBLE;
+	guint          left = 0xffu;
+	guint          k;
+
+	if (!(air_fine (self, air_brick_index (self->n, p[0] / AIR_B, p[1] / AIR_B, p[2] / AIR_B))
+	          ->flags[p[0] % AIR_B + AIR_B * (p[1] % AIR_B + AIR_B * (p[2] % AIR_B))] & AIR_SOLID)
+	    && behind_surfaces (self, o, p) >= 0.0)
+		return 0.0;
+	for (k = 0; k < 3; k++)
+		base[k] = CLAMP ((gint) floor (o[k]), 0, MAX (self->n[k] * AIR_B - 2, 0));
+	while (left != 0u)
+	{
+		gdouble near2 = G_MAXDOUBLE;
+		gdouble cost;
+		gint    q[3];
+		guint   first = 0;
+		guint   group;
+		guint   grown;
+		guint   i;
+
+		for (i = 0; i < 8; i++)
+		{
+			gdouble far2 = 0.0;
+
+			for (k = 0; k < 3; k++)
+				far2 += (o[k] - base[k] - (i >> k & 1u)) * (o[k] - base[k] - (i >> k & 1u));
+			if (left >> i & 1u && far2 < near2)
+			{
+				near2 = far2;
+				first = i;
+			}
+		}
+		for (k = 0; k < 3; k++)
+			q[k] = base[k] + (gint) (first >> k & 1u);
+		cost = -behind_surfaces (self, o, q);
+		if (air_fine (self, air_brick_index (self->n, q[0] / AIR_B, q[1] / AIR_B, q[2] / AIR_B))
+		        ->flags[q[0] % AIR_B + AIR_B * (q[1] % AIR_B + AIR_B * (q[2] % AIR_B))] & AIR_SOLID)
+			cost += 0.01;
+		if (cost < least)
+		{
+			least = cost;
+			memcpy (best, q, sizeof q);
+		}
+		if (cost <= 0.0)
+			break;
+		/* what is joined to it has the same answer */
+		group = 1u << first;
+		do
+		{
+			grown = group;
+			for (i = 0; i < 8; i++)
+				for (k = 0; k < 3; k++)
+				{
+					const guint other = i ^ 1u << k;
+					gint        r[3] = { base[0] + (gint) (i & 1u), base[1] + (gint) (i >> 1 & 1u), base[2] + (gint) (i >> 2) };
+
+					if (group >> i & 1u && !(group >> other & 1u)
+					    && !is_blocked (self, r, k, i >> k & 1u ? -1 : 1, &fine, known))
+						group |= 1u << other;
+				}
+		}
+		while (group != grown);
+		left &= ~group;
+	}
+	memcpy (p, best, sizeof best);
+	return least;
+}
+
+AirInside
+_lrg_air_snapshot_look (const LrgAirSnapshot *self,
+                        const gfloat         *point)
+{
+	gdouble o[3];
+	gint    p[3];
+	gdouble behind;
+	guint   k;
+
+	for (k = 0; k < 3; k++)
+	{
+		o[k] = ((gdouble) point[k] - self->origin[k]) / self->cell - 0.5;
+		p[k] = (gint) floor (o[k] + 0.5);
+		if (p[k] < 0 || p[k] >= self->n[k] * AIR_B)
+			return AIR_INSIDE_SOLID;
+	}
+	behind = settle_point (self, o, p);
+	if (air_fine (self, air_brick_index (self->n, p[0] / AIR_B, p[1] / AIR_B, p[2] / AIR_B))
+	        ->flags[p[0] % AIR_B + AIR_B * (p[1] % AIR_B + AIR_B * (p[2] % AIR_B))] & AIR_SOLID)
+		return AIR_INSIDE_SOLID;
+	return behind > 0.0 ? AIR_INSIDE_THIN : AIR_INSIDE_NOTHING;
+}
+
+gboolean
+_lrg_air_snapshot_is_solid (const LrgAirSnapshot *self,
+                            const gfloat         *point)
+{
+	return _lrg_air_snapshot_look (self, point) == AIR_INSIDE_SOLID;
+}
+
 guint
 lrg_air_snapshot_get_room_at (LrgAirSnapshot *self,
                               const gfloat   *point)
 {
 	LrgAirCell cell;
+	gdouble    o[3];
 	gint       p[3];
 	guint      k;
 
 	g_return_val_if_fail (self != NULL && point != NULL, 0);
 
 	for (k = 0; k < 3; k++)
-		p[k] = (gint) floorf ((point[k] - self->origin[k]) / self->cell);
+	{
+		o[k] = ((gdouble) point[k] - self->origin[k]) / self->cell - 0.5;
+		p[k] = (gint) floor (o[k] + 0.5);
+		if (p[k] < 0 || p[k] >= self->n[k] * AIR_B)
+			return 0;
+	}
+	(void) settle_point (self, o, p);
 	if (!lrg_air_snapshot_get_cell (self, 0, p[0], p[1], p[2], &cell))
 		return 0;
 	return cell.room;
@@ -617,6 +830,7 @@ lrg_air_snapshot_trace (LrgAirSnapshot *self,
 	gint           size[3];
 	gdouble        length;
 	gdouble        limit;
+	gdouble        before = 0.0;  /* where it came into the cell of p */
 	const AirFine *fine = NULL;
 	gint           known[3] = { -1, -1, -1 };
 	guint          k;
@@ -635,73 +849,122 @@ lrg_air_snapshot_trace (LrgAirSnapshot *self,
 		p[k] = (gint) floor (o[k] + 0.5);
 		if (p[k] < 0 || p[k] >= size[k])
 			return FALSE;
+	}
+	(void) settle_point (self, o, p);
+	for (k = 0; k < 3; k++)
+	{
 		step[k] = d[k] >= 0.0 ? 1 : -1;
 		delta[k] = d[k] != 0.0 ? fabs (1.0 / d[k]) : G_MAXDOUBLE;
 		next[k] = d[k] != 0.0 ? (p[k] + 0.5 * step[k] - o[k]) / d[k] : G_MAXDOUBLE;
 	}
 	for (;;)
 	{
-		guint          axis = next[0] < next[1] ? (next[0] < next[2] ? 0u : 2u) : (next[1] < next[2] ? 1u : 2u);
-		gint           a[3] = { p[0], p[1], p[2] };      /* the lower end of the way */
-		guint          point;
-		const AirLink *link;
+		guint          axis = 3;
 		gfloat         n[3];
-		gdouble        at;
-		gdouble        exact;
-		gdouble        slope;
+		gfloat         m[3];
+		gdouble        t;
+		gdouble        at = G_MAXDOUBLE;      /* where it leaves the cell of p */
+		gdouble        first = G_MAXDOUBLE;   /* where it meets a surface */
 		guint          mat = 1;
-		gboolean       ahead = step[axis] > 0;
+		guint          i;
 
-		at = next[axis];
-		if (at > limit)
-			return FALSE;
-		if (!ahead)
-			a[axis]--;
-		if (a[axis] < 0 || p[axis] + step[axis] >= size[axis])
+		/* Most points have no surface beside them, and inside a brick four
+		 * bytes say so. */
 		{
-			/* the side of the grid: a hard wall where it is closed */
-			if (self->sides & ((ahead ? LRG_AIR_SIDE_X_MAX : LRG_AIR_SIDE_X_MIN) << (2u * axis)))
+			const guint x = (guint) p[0] % AIR_B;
+			const guint y = (guint) p[1] % AIR_B;
+			const guint z = (guint) p[2] % AIR_B;
+
+			if (x > 0 && y > 0 && z > 0 && p[0] + 1 < size[0] && p[1] + 1 < size[1] && p[2] + 1 < size[2])
+			{
+				const guint8 *flags;
+				const guint   point = x + AIR_B * (y + AIR_B * z);
+
+				if (p[0] / AIR_B != known[0] || p[1] / AIR_B != known[1] || p[2] / AIR_B != known[2])
+				{
+					known[0] = p[0] / AIR_B;
+					known[1] = p[1] / AIR_B;
+					known[2] = p[2] / AIR_B;
+					fine = air_fine (self, air_brick_index (self->n, known[0], known[1], known[2]));
+				}
+				flags = fine->flags + point;
+				if (((flags[0] & (AIR_BLOCKED (0) | AIR_BLOCKED (1) | AIR_BLOCKED (2))) | (flags[-1] & AIR_BLOCKED (0))
+				     | (flags[-(gint) AIR_B] & AIR_BLOCKED (1)) | (flags[-(gint) (AIR_B * AIR_B)] & AIR_BLOCKED (2))) == 0)
+				{
+					axis = next[0] < next[1] ? (next[0] < next[2] ? 0u : 2u) : (next[1] < next[2] ? 1u : 2u);
+					at = MAX (next[axis], before);
+					if (at > limit)
+						return FALSE;
+					p[axis] += step[axis];
+					next[axis] += delta[axis];
+					before = at;
+					continue;
+				}
+			}
+		}
+		/* The surfaces beside this point, each a plane.  What lies between a
+		 * point and a surface belongs to the point, also behind the middle of
+		 * the way to the next one, so there is no leaving on that side.  Of
+		 * the planes in a corner the first counts, also when it is on the side
+		 * the ray does not go to: walls can be slanted. */
+		for (i = 0; i < 6; i++)
+		{
+			const gint     s = i < 3 ? step[i] : -step[i - 3u];
+			const AirLink *link = NULL;
+			gdouble        slope;
+			gdouble        exact = 0.0;
+			guint          j;
+
+			k = i % 3u;
+			if (p[k] + s >= 0 && p[k] + s < size[k] && is_blocked (self, p, k, s, &fine, known))
+				link = surface_beside (self, p, k, s, &t, m);
+			if (link == NULL)
+			{
+				if (i < 3 && MAX (next[k], before) < at)
+				{
+					at = MAX (next[k], before);
+					axis = k;
+				}
+				continue;
+			}
+			slope = m[0] * d[0] + m[1] * d[1] + m[2] * d[2];
+			/* along a wall or away from it */
+			if (fabs (slope) < 1e-9 || (slope > 0.0) != (m[k] * (gfloat) s > 0.0f))
+				continue;
+			for (j = 0; j < 3; j++)
+				exact += m[j] * (p[j] + (j == k ? s * t : 0.0) - o[j]);
+			/* never before it came here: there was no wall then */
+			exact = MAX (exact / slope, before);
+			if (exact >= first)
+				continue;
+			first = exact;
+			mat = s > 0 ? link->near_mat : link->far_mat;
+			memcpy (n, m, sizeof n);
+		}
+		if (first <= at)
+		{
+			if (first == G_MAXDOUBLE)
 				return FALSE;
-			memset (n, 0, sizeof n);
-			n[axis] = 1.0f;
+			at = first;
 			goto hit;
 		}
-		if (fine == NULL || a[0] / AIR_B != known[0] || a[1] / AIR_B != known[1] || a[2] / AIR_B != known[2])
-		{
-			for (k = 0; k < 3; k++)
-				known[k] = a[k] / AIR_B;
-			fine = air_fine (self, air_brick_index (self->n, known[0], known[1], known[2]));
-		}
-		point = (guint) (a[0] % AIR_B + AIR_B * (a[1] % AIR_B + AIR_B * (a[2] % AIR_B)));
-		if (!(fine->flags[point] & AIR_BLOCKED (axis)))
+		if (at > limit)
+			return FALSE;
+		if (p[axis] + step[axis] >= 0 && p[axis] + step[axis] < size[axis])
 		{
 			p[axis] += step[axis];
 			next[axis] += delta[axis];
+			before = at;
 			continue;
 		}
-		link = _lrg_air_fine_find (fine, point, axis);
+		/* the side of the grid: a hard wall where it is closed */
+		if (self->sides & ((step[axis] > 0 ? LRG_AIR_SIDE_X_MAX : LRG_AIR_SIDE_X_MIN) << (2u * axis)))
+			return FALSE;
 		memset (n, 0, sizeof n);
 		n[axis] = 1.0f;
-		if (link != NULL)
-		{
-			gdouble t = ahead ? link->near_t / 255.0 : 1.0 - link->far_t / 255.0;
-
-			mat = ahead ? link->near_mat : link->far_mat;
-			_lrg_air_normal_decode (link->normal, n);
-			/* the plane through the point where it crosses the way */
-			slope = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
-			if (fabs (slope) > 0.02)
-			{
-				exact = 0.0;
-				for (k = 0; k < 3; k++)
-					exact += n[k] * (a[k] + (k == axis ? t : 0.0) - o[k]);
-				exact /= slope;
-				/* round a corner the plane is another one's */
-				if (exact >= 0.0 && fabs (exact - at) < 1.5)
-					at = exact;
-			}
-		}
 	hit:
+		if (at > limit)
+			return FALSE;
 		if (out_hit != NULL)
 		{
 			gdouble facing = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
@@ -714,7 +977,7 @@ lrg_air_snapshot_trace (LrgAirSnapshot *self,
 				out_hit->normal[k] = facing > 0.0 ? -n[k] : n[k];
 			}
 		}
-		return at <= limit;
+		return TRUE;
 	}
 }
 

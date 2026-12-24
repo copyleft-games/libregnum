@@ -208,6 +208,23 @@ G_GNUC_INTERNAL AirCoarse      * _lrg_air_coarse_solid    (void);
 G_GNUC_INTERNAL void             _lrg_air_rooms_clear     (gpointer rooms);
 G_GNUC_INTERNAL void             _lrg_air_rooms_drop_counts (AirRooms *self);
 
+/* What a place is inside of.  AIR_INSIDE_THIN: a wall that no point of the
+ * lattice is in. */
+typedef enum
+{
+	AIR_INSIDE_NOTHING,
+	AIR_INSIDE_THIN,
+	AIR_INSIDE_SOLID
+} AirInside;
+
+G_GNUC_INTERNAL AirInside        _lrg_air_snapshot_look   (const LrgAirSnapshot *self,
+                                                           const gfloat         *point);
+
+/* Whether a place is inside something, by the point it belongs to; outside the
+ * grid too. */
+G_GNUC_INTERNAL gboolean         _lrg_air_snapshot_is_solid (const LrgAirSnapshot *self,
+                                                             const gfloat         *point);
+
 /* Finds the link of a blocked way. */
 G_GNUC_INTERNAL const AirLink  * _lrg_air_fine_find       (const AirFine *fine,
                                                            guint          point,

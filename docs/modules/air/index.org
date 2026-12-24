@@ -6,11 +6,12 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Air
 #+end_quote
 
-One grid of solid and open space, shared by everything that moves through air. The plan is [[file:../../epics/air.org][the Air epic]]; so far there are the grid and a solver for low-frequency sound on it. Since 0.34.
+One grid of solid and open space, shared by everything that moves through air. The plan is [[file:../../epics/air.org][the Air epic]]; so far there are the grid, a solver for low-frequency sound on it, and sound that travels through levels. Since 0.34.
 
 - [[file:grid.org][LrgAirGrid]]: a level as cells with materials, rooms and openings; live changes; snapshots for any thread. *The contract every later system builds on.*
 - [[file:materials.org][LrgAirMaterial]]: what surfaces absorb, scatter, let through and leak, and =LrgAirSurfaceComponent=, which names them in levels
 - [[file:wave.org][LrgAirWave]]: the wave equation on the grid, its checks against known results, and what it costs
+- [[file:sound.org][How sound travels]]: =LrgAirSound= plays sources through a level, round corners and through doors; =LrgAirResponses= bakes and keeps what waves say; =LrgAirPaths= finds ways by geometry
 - [[file:../graphics/gpu-compute.org][LrgGpuCompute]]: the graphics card, with or without a window
 
 *Headers* - =air/*.h= (through =<libregnum.h>=)
@@ -29,6 +30,15 @@ build/release/examples/air-prototype --out /tmp/shots --film   # WAV files and f
 build/release/examples/air-prototype --bench                   # what it costs
 #+end_src
 
-Each listener gets =SHOT__LISTENER.wav= at its own best level, =__true-level.wav= with one gain for all listeners of the shot, and =__dry.wav=, the same shot at that distance without walls. Below 170 Hz it is the solver, above it rays through the same grid that give the energy of each octave in each millisecond, filled with noise. That upper part is a stand-in for phase 2: it has no bending round corners and no separate early echoes.
+And what a game plays, a shot walked away from, a voice, steps and a door, at one gain:
 
-The places are =data/air/flat.rlevel= and =data/air/hall.rlevel=, ordinary levels.
+#+begin_src bash
+make -C examples build/release/examples/air-sound && cd examples
+build/release/examples/air-sound --bake /tmp/flat.rair
+build/release/examples/air-sound --out /tmp/sounds --responses /tmp/flat.rair
+build/release/examples/air-sound --compare                     # live against exact
+#+end_src
+
+Of the prototype each listener gets =SHOT__LISTENER.wav= at its own best level, =__true-level.wav= with one gain for all listeners of the shot, and =__dry.wav=, the same shot at that distance without walls. Below 170 Hz it is the solver, above it rays through the same grid that give the energy of each octave in each millisecond, filled with noise. That upper part has no bending round corners and no separate early echoes; [[file:sound.org][LrgAirSound]] has both.
+
+The places are =data/air/flat.rlevel= and =data/air/hall.rlevel=, ordinary levels, and =flat-furnished.rlevel= and =hall-furnished.rlevel= as people use them: bare walls hardly muffle, here or in life.

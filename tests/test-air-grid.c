@@ -637,6 +637,184 @@ test_rays (void)
 	}
 }
 
+static void
+unit (gfloat *d)
+{
+	const gfloat length = sqrtf (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+
+	d[0] /= length;
+	d[1] /= length;
+	d[2] /= length;
+}
+
+/* Rays that go on from the wall they met, as sound does.  They began at the
+ * wrong side of walls that stood beyond the middle between two points of the
+ * lattice, and left the room.  Turned walls still lose some in the corners, in
+ * proportion to the cells.  Between flat hard walls a ray that is mirrored
+ * is a straight line through the images of the room, so every place it meets
+ * the walls is known; and with what scatters by Lambert's law the mean way
+ * between two walls is 4 V / S whatever the shape. */
+static void
+test_rays_stay_in (void)
+{
+	static const gfloat cells[3] = { 0.25f, 0.125f, 0.0625f };
+	const gfloat        min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat        size[3] = { 6.0f, 4.0f, 6.0f };
+	guint               c;
+	guint               shift;
+	guint               turned;
+
+	for (c = 0; c < 3; c++)
+		for (shift = 0; shift < 4; shift++)
+			for (turned = 0; turned < 2; turned++)
+			{
+				const gfloat              off = 0.013f + 0.031f * (gfloat) shift;
+				const gfloat              a[3] = { 1.3f + off, 1.0f + off, 1.5f + off };
+				const gfloat              b[3] = { 3.7f + off, 2.5f + off, 3.58f + off };
+				const gfloat              t = shift & 1u ? 0.02f : 0.2f;      /* thinner than a cell, too */
+				const gfloat              axis[3] = { 0.36f, 0.48f, 0.8f };
+				g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, cells[c]);
+				g_autoptr(LrgAirMaterial) tile = lrg_air_material_new_preset ("tile");
+				g_autoptr(LrgAirSnapshot) snap = NULL;
+				g_autoptr(GRand)          rand = g_rand_new_with_seed (7);
+				const guint               material = lrg_air_grid_add_material (grid, tile);
+				gfloat                    side[3];
+				gfloat                    middle[3];
+				gfloat                    q[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+				gfloat                    back[4];
+				gdouble                   length = 0.0;
+				gdouble                   worst = 0.0;
+				guint                     n_hits = 0;
+				guint                     n = 0;
+				guint                     lost = 0;
+				guint                     i;
+				guint                     k;
+				guint                     w;
+
+				if (turned)
+					lrg_math3d_quat_from_axis_angle (axis, 0.4f, q);
+				for (k = 0; k < 3; k++)
+				{
+					side[k] = b[k] - a[k];
+					middle[k] = 0.5f * (a[k] + b[k]);
+					back[k] = -q[k];
+				}
+				back[3] = q[3];
+				for (w = 0; w < 6; w++)
+				{
+					const gfloat one[3] = { 1.0f, 1.0f, 1.0f };
+					gfloat       half[3] = { 0.5f * side[0] + t, 0.5f * side[1] + t, 0.5f * side[2] + t };
+					gfloat       at[3] = { 0.0f, 0.0f, 0.0f };
+					gfloat       m[16];
+
+					half[w / 2u] = 0.5f * t;
+					at[w / 2u] = (w & 1u ? 0.5f : -0.5f) * (side[w / 2u] + t);
+					lrg_math3d_quat_rotate_vector (q, at, at);
+					for (k = 0; k < 3; k++)
+						at[k] += middle[k];
+					lrg_math3d_compose_quat (at, q, one, m);
+					lrg_air_grid_add_box (grid, half, m, material);
+				}
+				lrg_air_grid_update (grid);
+				snap = lrg_air_grid_ref_snapshot (grid);
+				for (i = 0; i < 400; i++)
+				{
+					const gboolean mirror = i < 100;
+					gfloat         p[3];
+					gfloat         d[3];
+					gdouble        start[3];
+					gdouble        way[3];
+					gdouble        gone = 0.0;
+					guint          bounce;
+
+					for (k = 0; k < 3; k++)
+					{
+						p[k] = (gfloat) g_rand_double_range (rand, -0.4, 0.4) * side[k];
+						d[k] = (gfloat) g_rand_double_range (rand, -1.0, 1.0);
+					}
+					unit (d);
+					for (k = 0; k < 3; k++)
+					{
+						start[k] = p[k] + 0.5 * side[k];
+						way[k] = d[k];
+					}
+					lrg_math3d_quat_rotate_vector (q, p, p);
+					lrg_math3d_quat_rotate_vector (q, d, d);
+					for (k = 0; k < 3; k++)
+						p[k] += middle[k];
+					for (bounce = 0; bounce < 60; bounce++)
+					{
+						LrgAirHit hit;
+						gfloat    in[3];
+						gfloat    facing = 0.0f;
+
+						if (!lrg_air_snapshot_trace (snap, p, d, 100.0f, &hit))
+						{
+							lost++;
+							break;
+						}
+						for (k = 0; k < 3; k++)
+							in[k] = hit.position[k] - middle[k];
+						lrg_math3d_quat_rotate_vector (back, in, in);
+						for (k = 0; k < 3; k++)
+							if (fabsf (in[k]) > 0.5f * side[k] + 0.02f)
+								break;
+						if (k < 3)
+						{
+							lost++;
+							break;
+						}
+						n_hits++;
+						gone += hit.distance;
+						if (mirror && !turned && bounce < 12)
+							for (k = 0; k < 3; k++)
+							{
+								/* the straight line, folded into the room */
+								gdouble x = fabs (fmod (start[k] + way[k] * gone, 2.0 * side[k]));
+
+								if (x > side[k])
+									x = 2.0 * side[k] - x;
+								worst = MAX (worst, fabs (x - (in[k] + 0.5 * side[k])));
+							}
+						if (!mirror && bounce > 0)
+						{
+							length += hit.distance;
+							n++;
+						}
+						for (k = 0; k < 3; k++)
+							facing += d[k] * hit.normal[k];
+						if (mirror)
+							for (k = 0; k < 3; k++)
+								d[k] -= 2.0f * facing * hit.normal[k];
+						else
+						{
+							gdouble z = g_rand_double_range (rand, -1.0, 1.0);
+							gdouble turn = g_rand_double_range (rand, 0.0, 2.0 * G_PI);
+
+							d[0] = hit.normal[0] * 1.0001f + (gfloat) (sqrt (1.0 - z * z) * cos (turn));
+							d[1] = hit.normal[1] * 1.0001f + (gfloat) (sqrt (1.0 - z * z) * sin (turn));
+							d[2] = hit.normal[2] * 1.0001f + (gfloat) z;
+							unit (d);
+						}
+						/* 1 mm, and on a line that goes on as if there were no gap */
+						for (k = 0; k < 3; k++)
+							p[k] = hit.position[k] + hit.normal[k] * 1e-3f;
+					}
+				}
+				{
+					const gdouble volume = side[0] * side[1] * side[2];
+					const gdouble surface = 2.0 * (side[0] * side[1] + side[1] * side[2] + side[2] * side[0]);
+
+					g_test_message ("cells of %.4f m, walls of %.2f m moved by %.3f%s: %.2f %% of rays lost at a wall, 4V/S %.3f m, found %.3f, "
+					                "worst place %.4f m", (gdouble) cells[c], (gdouble) t, (gdouble) off, turned ? ", turned" : "",
+					                100.0 * lost / n_hits, 4.0 * volume / surface, length / n, worst);
+					g_assert_cmpfloat ((gdouble) lost / n_hits, <, turned ? 0.1 * cells[c] : 0.005);
+					g_assert_cmpfloat (fabs (length / n / (4.0 * volume / surface) - 1.0), <, 0.02);
+					g_assert_cmpfloat (worst, <, 0.02);
+				}
+			}
+}
+
 /* ==========================================================================
  * Voxels and worlds
  * ========================================================================== */
@@ -1135,6 +1313,7 @@ main (int   argc,
 	g_test_add_func ("/air-grid/rooms", test_rooms);
 	g_test_add_func ("/air-grid/changes-match", test_changes_match);
 	g_test_add_func ("/air-grid/rays", test_rays);
+	g_test_add_func ("/air-grid/rays-stay-in", test_rays_stay_in);
 	g_test_add_func ("/air-grid/voxels", test_voxels);
 	g_test_add_func ("/air-grid/world", test_world);
 	g_test_add_func ("/air-grid/terrain", test_terrain);
