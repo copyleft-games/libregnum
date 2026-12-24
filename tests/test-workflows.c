@@ -1148,6 +1148,14 @@ test_merge_files (void)
 	if (editor_bin != NULL)
 	{
 		g_autofree gchar *err_text = NULL;
+		g_autofree gchar *editor_dir = g_path_get_dirname (editor_bin);
+		g_autofree gchar *editor_libs = g_build_filename (editor_dir, "lib", NULL);
+		g_auto(GStrv) env = g_get_environ ();
+
+		/* the editor's own library, and not the one this test runs with:
+		 * a sanitized one cannot be loaded into a program without it */
+		if (g_file_test (editor_libs, G_FILE_TEST_IS_DIR))
+			env = g_environ_setenv (env, "LD_LIBRARY_PATH", editor_libs, TRUE);
 		g_clear_pointer (&conflicts, g_strfreev);
 		argv[0] = editor_bin;
 		argv[1] = (gchar *) "--merge";
@@ -1155,7 +1163,7 @@ test_merge_files (void)
 		argv[3] = ours_path;
 		argv[4] = theirs_path;
 		argv[5] = NULL;
-		g_assert_true (g_spawn_sync (dir, argv, NULL, 0, NULL, NULL, NULL, &err_text, &status, &error));
+		g_assert_true (g_spawn_sync (dir, argv, env, 0, NULL, NULL, NULL, &err_text, &status, &error));
 		g_assert_no_error (error);
 		g_assert_true (g_spawn_check_wait_status (status, &error));
 		g_assert_no_error (error);

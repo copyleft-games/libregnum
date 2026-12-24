@@ -1619,7 +1619,7 @@ test_component_file (void)
 	g_autofree gchar            *directory = g_dir_make_tmp ("lrg-groom-XXXXXX", NULL);
 	g_autoptr(LrgMeshData)       ground = new_ground (4);
 	g_autoptr(LrgEntity3D)       entity = lrg_entity3d_new ();
-	LrgMeshRendererComponent    *renderer = lrg_mesh_renderer_component_new_mesh_data (ground);
+	g_autoptr(LrgMeshRendererComponent) renderer = lrg_mesh_renderer_component_new_mesh_data (ground);
 	g_autoptr(LrgGroomComponent) component = lrg_groom_component_new (NULL);
 	g_autoptr(LrgGroomLayer)     layer = plain_hair ();
 	g_autoptr(LrgGroomCoat)      own = grow_layer (layer, ground);
@@ -1644,8 +1644,8 @@ test_component_file (void)
 	/* as if it had been the first */
 	{
 		g_autoptr(LrgEntity3D)    other = lrg_entity3d_new ();
-		LrgMeshRendererComponent *fresh = lrg_mesh_renderer_component_new_mesh_data (ground);
-		LrgGroomComponent        *first = lrg_groom_component_new (NULL);
+		g_autoptr(LrgMeshRendererComponent) fresh = lrg_mesh_renderer_component_new_mesh_data (ground);
+		g_autoptr(LrgGroomComponent) first = lrg_groom_component_new (NULL);
 
 		lrg_entity3d_add_component (other, LRG_COMPONENT (fresh));
 		name_groom (first, directory, "many.rgroom");
@@ -1703,9 +1703,10 @@ test_component_cached (void)
 	for (k = 0; k < 2; k++)
 	{
 		g_autoptr(LrgEntity3D)  entity = lrg_entity3d_new ();
-		LrgGroomComponent      *component = lrg_groom_component_new (NULL);
+		g_autoptr(LrgGroomComponent) component = lrg_groom_component_new (NULL);
+		g_autoptr(LrgMeshRendererComponent) renderer = lrg_mesh_renderer_component_new_mesh_data (ground);
 
-		lrg_entity3d_add_component (entity, LRG_COMPONENT (lrg_mesh_renderer_component_new_mesh_data (ground)));
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (renderer));
 		g_object_set (component, "groom-path", path, NULL);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
 		g_assert_nonnull (lrg_groom_component_get_coat (component));

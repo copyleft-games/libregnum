@@ -458,6 +458,7 @@ test_furnace_sheet (void)
 		lrg_material_set_double_sided (mat, TRUE);
 		lrg_path_tracer_add_instance (pt, lrg_path_tracer_add_mesh (pt, sheet), G_OBJECT (mat), NULL, NULL);
 		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
+		set_ortho (pt, 0.0f, 5.0f, 0.1f, 0.1f);
 		if (memory_only (pt))
 			return;
 		for (c = 0; c < G_N_ELEMENTS (cosines); c++)
