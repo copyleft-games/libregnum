@@ -449,6 +449,7 @@ lrg_air_flow_step (LrgAirFlow *self,
 	}
 	make_state (self);
 	g_array_set_size (self->movers, 0);
+	_lrg_air_follow_step (self, (gfloat) dt);
 }
 
 void

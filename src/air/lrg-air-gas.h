@@ -272,7 +272,8 @@ void lrg_air_gas_set_wind_func (LrgAirGas          *self,
  * lrg_air_gas_fill:
  * @self: an #LrgAirGas
  * @room: the number of a room, 0 for all of them
- * @air: the air it gets
+ * @air: the air it gets: its pressure is that in the middle of the room, or
+ *   for all of them that at the height of 0 m
  *
  * Exchanges the air of a room.
  *

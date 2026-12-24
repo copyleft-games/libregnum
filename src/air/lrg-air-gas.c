@@ -444,6 +444,21 @@ fill_zone (Zone               *zone,
 	settle (zone);
 }
 
+/* Air whose pressure is that at 0 m, as it is at the height of the zone. */
+static void
+fill_level (Zone               *zone,
+            const LrgAirSample *air,
+            gdouble             gravity)
+{
+	LrgAirSample there = *air;
+	gdouble      scale = air->pressure > 0.0 ? MAX (1.0 - air->density * gravity * zone->height / air->pressure, 0.0) : 1.0;
+	guint        i;
+
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		there.content[i] = (gfloat) (air->content[i] * scale);
+	fill_zone (zone, &there);
+}
+
 static void
 read_zone (const Zone   *zone,
            LrgAirSample *out)
@@ -741,7 +756,7 @@ lrg_air_gas_set_snapshot (LrgAirGas      *self,
 		if (old == NULL)
 			zone.flame = -1.0;
 		if (self->snap == NULL)
-			fill_zone (&zone, &self->outside);
+			fill_level (&zone, &self->outside, self->gravity);
 		else if (old != NULL && fabs (old->volume - zone.volume) < 0.02 * zone.volume)
 		{
 			/* a door in its frame: the cells of the grid are no pistons */
@@ -1842,7 +1857,10 @@ lrg_air_gas_fill (LrgAirGas          *self,
 
 		if (z->room != 0 && (room == 0 || z->room == room))
 		{
-			fill_zone (z, air);
+			if (room == 0)
+				fill_level (z, air, self->gravity);
+			else
+				fill_zone (z, air);
 			any = TRUE;
 		}
 	}

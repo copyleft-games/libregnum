@@ -636,6 +636,8 @@
 #include "air/lrg-air-wind.h"
 #include "air/lrg-air-flow.h"
 #include "air/lrg-air-forces.h"
+#include "air/lrg-air-follow.h"
+#include "air/lrg-air-flow-component.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"

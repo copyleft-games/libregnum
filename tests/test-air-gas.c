@@ -456,12 +456,15 @@ test_decompression (void)
 	gdouble              tau;
 	gdouble              c0;
 	gdouble              area;
+	gdouble              start;
 	gfloat               v[3];
 	guint                i;
 
 	g_object_set (gas, "gravity", 0.0, "wall-heat", FALSE, NULL);
 	memset (&nothing, 0, sizeof nothing);
 	lrg_air_gas_set_outside (gas, &nothing);
+	lrg_air_gas_get_room (gas, h.room[1], &air);
+	start = air.pressure;
 	lrg_air_gas_get_room (gas, h.room[0], &air);
 	c0 = lrg_air_sample_get_speed_of_sound (&air);
 	lrg_air_grid_set_shape_enabled (h.grid, h.window[0], FALSE);
@@ -505,7 +508,7 @@ test_decompression (void)
 	}
 	/* the room next to it keeps its air */
 	lrg_air_gas_get_room (gas, h.room[1], &air);
-	NEAR ("next door", air.pressure, 101325.0, 1e-6);
+	NEAR ("next door", air.pressure, start, 1e-6);
 	clear_house (&h);
 }
 

@@ -11,6 +11,7 @@
 #pragma once
 
 #include "lrg-air-flow.h"
+#include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
 
@@ -45,5 +46,15 @@ G_GNUC_INTERNAL gboolean _lrg_air_state_sample    (LrgAirState  *self,
 G_GNUC_INTERNAL gdouble  _lrg_air_flow_get_facade (LrgAirFlow   *self,
                                                    const gfloat *point,
                                                    const gfloat *normal);
+
+/* lrg-air-follow.c: gives everything that follows its wind, once a step. */
+G_GNUC_INTERNAL void     _lrg_air_follow_step     (LrgAirFlow   *self,
+                                                   gfloat        dt);
+/* Looks through a level for what is to follow; @kept are the components that
+ * do. */
+G_GNUC_INTERNAL void     _lrg_air_follow_world    (LrgAirFlow   *self,
+                                                   LrgEntity3D  *root,
+                                                   gboolean      follow,
+                                                   GHashTable   *kept);
 
 G_END_DECLS
