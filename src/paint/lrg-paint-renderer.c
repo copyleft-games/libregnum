@@ -32,6 +32,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <gio/gio.h>
 #include <string.h>
 #include <raylib.h>
 #include <rlgl.h>
@@ -906,7 +907,7 @@ active_program (LrgPaintRenderer *self)
 
 	if (serial != self->variant_serial)
 	{
-		g_autofree gchar *user = _lrg_paint_effect_build_user_source ();
+		g_autofree gchar *user = _lrg_paint_effect_build_user_source (NULL, -1);
 
 		if (self->variant.id != 0)
 			rlUnloadShaderProgram (self->variant.id);
@@ -1642,5 +1643,35 @@ lrg_paint_renderer_render (LrgPaintRenderer *self,
 	if (pipeline_bound)
 		end_pipeline ();
 
+	return TRUE;
+}
+
+gboolean
+lrg_paint_renderer_check_effect (LrgPaintRenderer  *self,
+                                 const gchar       *glsl_snippet,
+                                 gint               replace_id,
+                                 GError           **error)
+{
+	g_autofree gchar *user = NULL;
+	PaintProgram      program;
+
+	g_return_val_if_fail (LRG_IS_PAINT_RENDERER (self), FALSE);
+	g_return_val_if_fail (glsl_snippet != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (!IsWindowReady () || !ensure_gl (self))
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_INITIALIZED,
+		                     "an effect can only be checked while a window is open");
+		return FALSE;
+	}
+	user = _lrg_paint_effect_build_user_source (glsl_snippet, replace_id);
+	if (!build_program (user, &program))
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+		                     "the effect does not compile; the log has the GLSL error");
+		return FALSE;
+	}
+	rlUnloadShaderProgram (program.id);
 	return TRUE;
 }

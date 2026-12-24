@@ -533,6 +533,8 @@ if (id < 0)
 	g_warning ("stripes: %s", error->message);
 #+end_src
 
+=lrg_paint_effect_update (id, glsl_snippet, &error)= gives a registered effect new source under the same id: for a shader that is edited while it is shown. Because all user effects are one program, a mistake in one makes all of them draw as their first colour. Source that is not your own is therefore asked about first: =lrg_paint_renderer_check_effect (renderer, glsl_snippet, replace_id, &error)= compiles it together with the others (in place of =replace_id=, or as a new one with -1) and throws the result away. It needs a window; the GLSL error is in raylib's log.
+
 ** Curves
 :PROPERTIES:
 :CUSTOM_ID: paint-curves
