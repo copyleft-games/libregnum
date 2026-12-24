@@ -418,6 +418,72 @@ add_note (const gfloat *force,
 	}
 }
 
+/* A note of something that is hit. */
+typedef struct
+{
+	gdouble hz;
+	gdouble loss;
+	gdouble mass;
+	gdouble gain;                /* Pa at 1 m for a m/s of it */
+	gdouble part;                /* of the force that drives it, or of it that is heard: -1 .. 1 */
+} Note;
+
+/* What a blow of @impulse leaves in the things that met: a body of @mass that
+ * comes back with @bounce of its speed has lost the rest of its energy. */
+static gdouble
+energy_left (gdouble impulse,
+             gdouble mass,
+             gdouble bounce)
+{
+	return impulse * impulse / (2.0 * mass) * (1.0 - bounce) / (1.0 + bounce);
+}
+
+/* The notes driven by @force together.  They share what the blow has left,
+ * @energy in joules, and lose by what they send out as well as by what they
+ * are made of: nothing rings louder than it was hit. */
+static void
+add_notes (const gfloat *force,
+           guint         n_force,
+           const Note   *notes,
+           guint         n_notes,
+           gdouble       energy,
+           gfloat       *out,
+           guint         n)
+{
+	gdouble taken = 0.0;
+	gdouble share;
+	guint   k;
+	guint   i;
+
+	for (k = 0; k < n_notes; k++)
+	{
+		const gdouble turn = 2.0 * G_PI * notes[k].hz / LRG_SYNTH_RATE;
+		const gdouble cr = cos (turn);
+		const gdouble ci = sin (turn);
+		gdouble       re = 0.0;
+		gdouble       im = 0.0;
+
+		if (notes[k].hz <= 0.0 || notes[k].hz > 0.42 * LRG_SYNTH_RATE)
+			continue;
+		for (i = 0; i < n_force; i++)
+		{
+			const gdouble x = re * cr - im * ci + force[i] / LRG_SYNTH_RATE;
+
+			im = re * ci + im * cr;
+			re = x;
+		}
+		taken += (re * re + im * im) / (2.0 * notes[k].mass);
+	}
+	share = taken > energy ? sqrt (energy / taken) : 1.0;
+	for (k = 0; k < n_notes; k++)
+	{
+		const gdouble sent = 4.0 * G_PI * notes[k].gain * notes[k].gain /
+		                     (LRG_AIR_RHO * LRG_AIR_C * 2.0 * G_PI * MAX (notes[k].hz, 1.0) * notes[k].mass);
+
+		add_note (force, n_force, notes[k].hz, notes[k].loss + sent, notes[k].mass, share * notes[k].part * notes[k].gain, out, n);
+	}
+}
+
 /* One contact beginning at sample @at of @out, with the impulse and time
  * given.  Its force is added to @all, for what is hit. */
 static void
@@ -425,6 +491,7 @@ add_contact (const LrgImpact *self,
              guint64         *rng,
              gdouble          impulse,
              gdouble          touch,
+             gdouble          bounce,
              guint            at,
              gfloat          *out,
              gfloat          *all,
@@ -443,6 +510,8 @@ add_contact (const LrgImpact *self,
 	gdouble             peak = impulse / (PULSE_MEAN * n_touch / LRG_SYNTH_FINE);
 	gdouble             radius;
 	gdouble             tilt;
+	Note                notes[8];
+	guint               n_notes = 0;
 	guint               i;
 	guint               k;
 
@@ -520,8 +589,11 @@ add_contact (const LrgImpact *self,
 				gdouble ka = 2.0 * G_PI * hz * r / LRG_AIR_C;
 				gdouble gain = LRG_AIR_RHO * LRG_AIR_C * sqrt (cylinder_efficiency (k, ka) * area / (8.0 * G_PI));
 
-				add_note (slow, n_out, hz, a->loss * (1.0 + 3.0 * b->loss), 0.25 * self->mass,
-				          gain * lrg_dsp_rng_noise (rng), out + at, n - at);
+				notes[n_notes].hz = hz;
+				notes[n_notes].loss = a->loss * (1.0 + 3.0 * b->loss);
+				notes[n_notes].mass = 0.25 * self->mass;
+				notes[n_notes].gain = gain;
+				notes[n_notes++].part = lrg_dsp_rng_noise (rng);
 			}
 		}
 	}
@@ -537,11 +609,14 @@ add_contact (const LrgImpact *self,
 			gdouble hz = f * ratio[k] * (1.0 + 0.04 * lrg_dsp_rng_noise (rng));
 			gdouble x = pow (G_PI * hz * self->size / LRG_AIR_C, 4.0);
 
-			add_note (slow, n_out, hz, a->loss, 0.25 * self->mass,
-			          LRG_AIR_RHO * LRG_AIR_C * sqrt (x / (1.0 + x) * area / (8.0 * G_PI)) * lrg_dsp_rng_noise (rng),
-			          out + at, n - at);
+			notes[n_notes].hz = hz;
+			notes[n_notes].loss = a->loss;
+			notes[n_notes].mass = 0.25 * self->mass;
+			notes[n_notes].gain = LRG_AIR_RHO * LRG_AIR_C * sqrt (x / (1.0 + x) * area / (8.0 * G_PI));
+			notes[n_notes++].part = lrg_dsp_rng_noise (rng);
 		}
 	}
+	add_notes (slow, n_out, notes, n_notes, energy_left (impulse, mass_at_end (self), bounce), out + at, n - at);
 }
 
 /* The notes of a panel between its supports, driven by all blows on it: only
@@ -550,10 +625,14 @@ static void
 add_panel (const Material *b,
            guint64        *rng,
            const gfloat   *force,
+           gdouble         mass,
+           gdouble         bounce,
            gfloat         *out,
            guint           n)
 {
 	const gdouble area = 0.8;
+	Note          notes[8];
+	gdouble       impulse = 0.0;
 	guint         n_force = n;
 	guint         k;
 
@@ -566,9 +645,15 @@ add_panel (const Material *b,
 
 		/* pressure follows acceleration: velocity times 2 pi f, a quarter
 		 * turn on, which no ear can tell */
-		add_note (force, n_force, hz, panel_loss (b, hz), 0.25 * b->sheet * area,
-		          LRG_AIR_RHO * moved * hz * lrg_dsp_rng_noise (rng), out, n);
+		notes[k - 1].hz = hz;
+		notes[k - 1].loss = panel_loss (b, hz);
+		notes[k - 1].mass = 0.25 * b->sheet * area;
+		notes[k - 1].gain = LRG_AIR_RHO * moved * hz;
+		notes[k - 1].part = lrg_dsp_rng_noise (rng);
 	}
+	for (k = 0; k < n_force; k++)
+		impulse += force[k] / LRG_SYNTH_RATE;
+	add_notes (force, n_force, notes, 8, energy_left (impulse, mass, bounce), out, n);
 }
 
 gfloat *
@@ -614,7 +699,7 @@ lrg_impact_synthesize (const LrgImpact *self,
 	push = mass_at_end (self) * self->speed * (1.0 + bounce);
 	if (self->body == LRG_IMPACT_BODY_BULLET)
 		push *= b->takes;
-	add_contact (self, &rng, push, touch, 0, out, all, n);
+	add_contact (self, &rng, push, touch, bounce, 0, out, all, n);
 
 	/* long and flat things land on one end first and slap down with the
 	 * other */
@@ -629,7 +714,7 @@ lrg_impact_synthesize (const LrgImpact *self,
 		{
 			left *= 0.4 + 0.4 * lrg_dsp_rng_unit (&rng);
 			at += span / MAX (self->speed, 0.2) * (0.3 + 0.7 * lrg_dsp_rng_unit (&rng));
-			add_contact (self, &rng, push * left, touch, (guint) (at * LRG_SYNTH_RATE), out, all, n);
+			add_contact (self, &rng, push * left, touch, bounce, (guint) (at * LRG_SYNTH_RATE), out, all, n);
 		}
 	}
 
@@ -652,11 +737,11 @@ lrg_impact_synthesize (const LrgImpact *self,
 			chip.wall = 0.25 * chip.size;
 			chip.speed = 12.0 * exp (0.6 * lrg_synth_gauss (&rng)) * exp (-later / 0.03);
 			add_contact (&chip, &rng, 0.3 * chip.mass * chip.speed * 1.3, MAX (lrg_impact_get_contact_time (&chip), 6e-6),
-			             (guint) (later * LRG_SYNTH_RATE), out, all, n);
+			             0.3, (guint) (later * LRG_SYNTH_RATE), out, all, n);
 		}
 	}
 	if (b->panel > 0.0)
-		add_panel (b, &rng, all, out, n);
+		add_panel (b, &rng, all, mass_at_end (self), bounce, out, n);
 	/* long notes that are cut off go out slowly */
 	fade = MAX (n / 6, 1u);
 	for (k = 0; k < fade; k++)
