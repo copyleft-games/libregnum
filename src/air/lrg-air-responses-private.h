@@ -75,6 +75,7 @@ typedef struct
 	gfloat     top;              /* Hz: waves below, 0 for none */
 	gfloat     quality;          /* 0 paths alone .. 1 fresh waves */
 	gfloat     arrival_gain;     /* of the first arrival, 0 when the waves have it */
+	gfloat     hidden_gain;      /* the same for a source out of sight close by */
 	gboolean   has_path;
 	LrgAirPath path;
 	guint      n_echoes;

@@ -1615,6 +1615,8 @@ plan_arrivals (LrgAirSound *self,
 	const gfloat rate = (gfloat) self->rate;
 	LrgAirPath   path;
 	gboolean     has_path = TRUE;
+	gfloat       beside[LRG_AIR_N_BANDS];
+	gfloat       sight = 1.0f;
 	gfloat       length;
 	gfloat       late;
 	gfloat       loss[LRG_AIR_N_BANDS];
@@ -1625,7 +1627,10 @@ plan_arrivals (LrgAirSound *self,
 	memset (message->taps, 0, sizeof message->taps);
 	message->jumps = 0;
 	if (self->paths != NULL)
+	{
 		has_path = lrg_air_paths_find (self->paths, sound->at, &path);
+		sight = _lrg_air_paths_get_sight (self->paths, sound->at, beside);
+	}
 	else
 	{
 		memset (&path, 0, sizeof path);
@@ -1644,10 +1649,15 @@ plan_arrivals (LrgAirSound *self,
 
 	if (has_path)
 	{
-		/* the waves have what bends into places out of sight */
-		const gfloat mine = path.in_sight || zone == NULL || !zone->ready || zone->top <= 0.0f ? 1.0f : zone->arrival;
+		/* the waves have what bends into places out of sight; at the edge of
+		 * sight one goes over into the other */
+		const gboolean waves = zone != NULL && zone->ready && zone->top > 0.0f;
+		const gfloat   mine = waves ? sight + (1.0f - sight) * zone->arrival : 1.0f;
 
 		memcpy (loss, path.loss, sizeof loss);
+		for (k = 0; k < LRG_AIR_N_BANDS && sight < 1.0f && path.in_sight; k++)
+			if (!waves || lrg_air_band_frequency (k) > zone->top)
+				loss[k] += beside[k];
 		add_directivity (sound, path.away, loss);
 		shape (loss, sound->gain * mine / MAX (path.length, 0.1f), &message->taps[0]);
 		message->taps[0].delay = delay_of (sound, path.length, path.away) * rate;
@@ -1685,7 +1695,7 @@ plan_arrivals (LrgAirSound *self,
 	}
 	else
 		sound->lengths[1] = 0.0f;
-	if (self->paths != NULL && has_path && path.in_sight)
+	if (self->paths != NULL && has_path && sight > 0.01f)
 	{
 		LrgAirEcho  echoes[N_TAPS - 2u];
 		const guint n = lrg_air_paths_find_echoes (self->paths, sound->at, echoes, N_TAPS - 2u);
@@ -1725,7 +1735,7 @@ plan_arrivals (LrgAirSound *self,
 				for (k = 0; k < LRG_AIR_N_BANDS; k++)
 					if (lrg_air_band_frequency (k) < zone->top)
 						loss[k] += 24.0f;
-			shape (loss, sound->gain / MAX (echoes[i].length, 0.1f), tap);
+			shape (loss, sound->gain * sight / MAX (echoes[i].length, 0.1f), tap);
 			tap->delay = delay_of (sound, echoes[i].length, echoes[i].away) * rate;
 			place_around (head, echoes[i].toward, self->rate, tap);
 			sound->lengths[t] = echoes[i].length;
@@ -1889,7 +1899,7 @@ plan_zone (LrgAirSound *self,
 	zone->quality = impulse->quality;
 	zone->top = impulse->top;
 	zone->lead = impulse->lead * (gfloat) zone->rate / (gfloat) self->rate;
-	zone->arrival = impulse->has_path && !impulse->path.in_sight ? impulse->arrival_gain : 0.0f;
+	zone->arrival = impulse->hidden_gain;
 	if (send_message (self, &message))
 		zone->ready = TRUE;
 	else

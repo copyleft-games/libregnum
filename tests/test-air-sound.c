@@ -2300,6 +2300,150 @@ test_level (void)
 	(void) g_rmdir (directory);
 }
 
+/* What is left behind a half plane, energy over an octave, by Fresnel's
+ * integral: @h metres into the shadow (below 0 in the light), @a and @b metres
+ * before and behind the edge. */
+static gdouble
+half_plane (gdouble h,
+            gdouble a,
+            gdouble b,
+            gdouble f)
+{
+	gdouble sum = 0.0;
+	guint   line;
+
+	for (line = 0; line < 20; line++)
+	{
+		const gdouble lambda = SPEED / (f * pow (2.0, (line + 0.5) / 20.0 - 0.5));
+		const gdouble v = h * sqrt (2.0 * (a + b) / (lambda * a * b));
+		gdouble       re = 0.5;
+		gdouble       im = 0.5;
+		guint         i;
+
+		/* from v on: half of all less what is before it */
+		for (i = 0; i < 4000; i++)
+		{
+			const gdouble t = v * (i + 0.5) / 4000.0;
+
+			re -= cos (0.5 * G_PI * t * t) * v / 4000.0;
+			im -= sin (0.5 * G_PI * t * t) * v / 4000.0;
+		}
+		sum += 0.5 * (re * re + im * im) / 20.0;
+	}
+	return 10.0 * log10 (sum);
+}
+
+/* A source that walks behind the end of a wall.  In the open what is left is
+ * that of a half plane, on both sides of the edge of sight; in rooms with waves of
+ * 25 and 12.5 cm nothing goes in a step. */
+static void
+test_edge_of_sight (void)
+{
+	const gfloat min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat size[3] = { 12.0f, 8.0f, 8.0f };
+	guint        cells;
+	guint        i;
+	guint        b;
+
+	{
+		g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+		const gfloat              ear[3] = { 3.0f, 4.0f, 5.0f };
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+		g_autoptr(LrgAirPaths)    paths = NULL;
+		gdouble                   before[LRG_AIR_N_BANDS] = { 0.0 };
+		gdouble                   square = 0.0;
+		guint                     n = 0;
+
+		lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_ALL);
+		/* what little comes back from it is swallowed */
+		box (grid, 5.95f, 0.0f, 0.0f, 6.05f, 8.0f, 4.0f, flat_material (grid, 0.99f, 1000.0f));
+		lrg_air_grid_update (grid);
+		snap = lrg_air_grid_ref_snapshot (grid);
+		paths = lrg_air_paths_new (snap);
+		lrg_air_paths_set_listener (paths, ear, 60.0f);
+		for (i = 0; i <= 40; i++)
+		{
+			const gfloat       at[3] = { 9.0f, 4.0f, 4.0f - 0.05f * (gfloat) i };
+			const gdouble      length = sqrt (36.0 + (at[2] - 5.0) * (at[2] - 5.0));
+			/* how far the end of the wall reaches over the line */
+			const gdouble      h = (4.0 - 0.5 * (at[2] + 5.0)) * 6.0 / length;
+			g_autofree gfloat *x = NULL;
+			gdouble            level[LRG_AIR_N_BANDS];
+			guint              got;
+
+			x = lrg_air_responses_make_response (NULL, paths, at, RATE, 0.1f, &got, NULL);
+			octaves (x, got, level);
+			for (b = 3; b < 7; b++)
+			{
+				const gdouble f = lrg_air_band_frequency (b);
+				const gdouble want = half_plane (h, 0.5 * length, 0.5 * length, f);
+				const gdouble is = level[b] + 20.0 * log10 (length) + lrg_air_attenuation ((gfloat) f, 293.15f, 0.5f, 101325.0f) * length;
+
+				if (i % 5 == 0 && b == 4)
+					g_test_message ("%+.2f m into the shadow, 1 kHz: %.1f dB, half plane %.1f", h, is, want);
+				/* a real half plane ripples in the light: 1 dB */
+				g_assert_cmpfloat (fabs (is - want), <, 3.0);
+				square += (is - want) * (is - want);
+				n++;
+				if (i > 0)
+					g_assert_cmpfloat (fabs (level[b] - before[b]), <, 2.0);
+				before[b] = level[b];
+			}
+		}
+		g_test_message ("%.2f dB rms over 500 Hz to 4 kHz", sqrt (square / n));
+		g_assert_cmpfloat (sqrt (square / n), <, 1.5);
+	}
+	for (cells = 0; cells < 2; cells++)
+	{
+		guint                      door;
+		g_autoptr(LrgAirGrid)      grid = two_rooms (&door);
+		g_autoptr(LrgAirSnapshot)  snap = lrg_air_grid_ref_snapshot (grid);
+		g_autoptr(LrgAirPaths)     paths = lrg_air_paths_new (snap);
+		g_autoptr(LrgAirResponses) store = lrg_air_responses_new ();
+		const gfloat               ear[3] = { 3.0f, 1.6f, 1.9f };
+		gdouble                    before[LRG_AIR_N_BANDS] = { 0.0 };
+		gdouble                    first[LRG_AIR_N_BANDS] = { 0.0 };
+		gdouble                    worst = 0.0;
+		gdouble                    where = 0.0;
+		gboolean                   was = TRUE;
+
+		(void) lrg_air_responses_add_places (store, snap, NULL, 0.0f, 0.0f);
+		(void) lrg_air_responses_add_place (store, ear);
+		g_assert_true (lrg_air_responses_measure (store, snap, 1u - cells, lrg_air_responses_get_n_places (store) - 1u, 0.4f, 0.0f,
+		                                          LRG_AIR_BACKEND_CPU, NULL, NULL));
+		lrg_air_paths_set_listener (paths, ear, 60.0f);
+		for (i = 0; i < 46; i++)
+		{
+			const gfloat       at[3] = { 9.0f, 1.6f, 1.9f + 0.05f * (gfloat) i };
+			g_autofree gfloat *x = NULL;
+			gdouble            level[LRG_AIR_N_BANDS];
+			LrgAirPath         path;
+			guint              n;
+
+			g_assert_true (lrg_air_paths_find (paths, at, &path));
+			x = lrg_air_responses_make_response (store, paths, at, RATE, 0.6f, &n, NULL);
+			octaves (x, n, level);
+			for (b = 1; b < LRG_AIR_N_BANDS; b++)
+			{
+				if (i == 0)
+					first[b] = level[b];
+				else if (fabs (level[b] - before[b]) > worst)
+				{
+					worst = fabs (level[b] - before[b]);
+					where = at[2];
+				}
+				before[b] = level[b];
+			}
+			was = path.in_sight;
+		}
+		g_assert_false (was);
+		g_test_message ("waves of %s cm, two rooms: %.1f dB at most in 5 cm (z = %.2f); 1 and 4 kHz %.1f and %.1f dB less out of sight",
+		                cells == 0 ? "25" : "12.5", worst, where, first[4] - before[4], first[6] - before[6]);
+		g_assert_cmpfloat (worst, <, 2.5);
+		g_assert_cmpfloat (first[6] - before[6], >, 2.0);
+	}
+}
+
 /* What of @x (every @stride-th) is a tone of @f Hz: its size, and that of all
  * else, by least squares. */
 static gdouble
@@ -2614,6 +2758,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/directivity", test_directivity);
 	g_test_add_func ("/air-sound/mixer", test_mixer);
 	g_test_add_func ("/air-sound/other-rates", test_other_rates);
+	g_test_add_func ("/air-sound/edge-of-sight", test_edge_of_sight);
 	g_test_add_func ("/air-sound/live", test_live);
 	g_test_add_func ("/air-sound/level", test_level);
 	g_test_add_func ("/air-sound/storm", test_storm);

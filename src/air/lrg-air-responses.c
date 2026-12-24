@@ -915,16 +915,31 @@ by_length (gconstpointer a,
 	return (x->length > y->length) - (x->length < y->length);
 }
 
+/* A path at the edge of sight from the other side of it: there an edge takes 5
+ * dB. */
+static void
+see_as (LrgAirPath *path,
+        gboolean    in_sight)
+{
+	guint b;
+
+	for (b = 0; b < LRG_AIR_N_BANDS && path->in_sight && !in_sight; b++)
+		path->loss[b] += 5.0f;
+	path->in_sight = in_sight;
+}
+
 /* All the energy between @at and the listener that is kept in responses, as the
  * paths know it: what the rooms hold, in the same time whoever asks, and what
  * comes first, which is louder close by.  In sight those are the echoes, as the
  * direct sound is not kept, else the way round the corner.  @decay: what the
- * rooms hold in @n ms, when it is known already. */
+ * rooms hold in @n ms, when it is known already.  @as: 1 as if it were in sight,
+ * 0 as if not, -1 as it is. */
 static void
 sum_model (LrgAirPaths  *paths,
            const gfloat *at,
            const gfloat *decay,
            guint         n,
+           gint          as,
            gfloat       *out)
 {
 	enum { STEPS = 64, STEP = 20 };         /* ms */
@@ -956,6 +971,8 @@ sum_model (LrgAirPaths  *paths,
 		out[b] *= spread[b];
 	if (!lrg_air_paths_find (paths, at, &path))
 		return;
+	if (as >= 0)
+		see_as (&path, as != 0);
 	n_echoes = path.in_sight ? lrg_air_paths_find_echoes (paths, at, echoes, AIR_MAX_ECHOES) : 0;
 	for (b = 0; b < LRG_AIR_N_BANDS; b++)
 	{
@@ -1111,7 +1128,7 @@ _lrg_air_run_prepare (LrgAirResponses  *store,
 	{
 		Target *target = &g_array_index (run->targets, Target, i);
 
-		sum_model (paths, target->at, NULL, 0, target->model);
+		sum_model (paths, target->at, NULL, 0, -1, target->model);
 		if (!target->in_sight)
 			continue;
 		run->farthest = MAX (run->farthest, target->length);
@@ -2356,13 +2373,16 @@ is_outside (LrgAirSnapshot *snap,
 	return room != NULL && room->outside;
 }
 
-AirImpulse *
-_lrg_air_impulse_new (LrgAirResponses *store,
-                      LrgAirPaths     *paths,
-                      const gfloat    *source,
-                      const gfloat    *listener,
-                      guint            rate,
-                      gfloat           seconds)
+/* The response as it is when the two see each other, or as it is when they do
+ * not. */
+static AirImpulse *
+make_impulse (LrgAirResponses *store,
+              LrgAirPaths     *paths,
+              const gfloat    *source,
+              const gfloat    *listener,
+              guint            rate,
+              gfloat           seconds,
+              gboolean         in_sight)
 {
 	AirImpulse        *impulse = g_new0 (AirImpulse, 1);
 	LrgAirSnapshot    *snap = lrg_air_paths_get_snapshot (paths);
@@ -2389,6 +2409,8 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	impulse->stamp = store != NULL ? _lrg_air_responses_get_stamp (store) : 0;
 	impulse->has_path = lrg_air_paths_find (paths, source, &impulse->path);
 	impulse->distance = MAX (distance3 (source, listener), 0.05f);
+	if (impulse->has_path)
+		see_as (&impulse->path, in_sight);
 	if (!impulse->has_path || !impulse->path.in_sight)
 		impulse->n_walls = lrg_air_snapshot_get_wall_loss (snap, source, listener, impulse->wall_loss);
 	if (impulse->has_path)
@@ -2397,7 +2419,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 		memset (open, 0, (gsize) LRG_AIR_N_BANDS * n_bins * sizeof (gfloat));
 	lrg_air_paths_get_decay (paths, source, TRUE, 1e-3f, n_bins, all);
 	if (impulse->has_path)
-		sum_model (paths, source, open, n_bins, model);
+		sum_model (paths, source, open, n_bins, in_sight ? 1 : 0, model);
 	memset (&waves, 0, sizeof waves);
 	if (impulse->has_path)
 		find_waves (store, paths, source, listener, impulse->path.in_sight, model, &waves);
@@ -2429,6 +2451,7 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	impulse->quality = waves.bands > 0 ? waves.fresh : 0.0f;
 	/* out of sight the waves have the first arrival in them */
 	impulse->arrival_gain = !impulse->has_path ? 0.0f : impulse->path.in_sight || waves.bands == 0 ? 1.0f : sqrtf (1.0f - waves.hidden);
+	impulse->hidden_gain = in_sight ? 0.0f : impulse->arrival_gain;
 	if (impulse->has_path && impulse->path.in_sight)
 		impulse->n_echoes = lrg_air_paths_find_echoes (paths, source, impulse->echoes, AIR_MAX_ECHOES);
 
@@ -2605,6 +2628,110 @@ _lrg_air_impulse_new (LrgAirResponses *store,
 	for (b = 0; b < MAX_WAVE; b++)
 		g_free (waves.upper[b]);
 	g_free (waves.envelope);
+	return impulse;
+}
+
+/* Adds @part of what @from has to @to, whose first arrival is @later samples
+ * further on. */
+static void
+add_part (gfloat      **to,
+          guint        *n_to,
+          const gfloat *from,
+          guint         n_from,
+          gint          later,
+          gfloat        rest,
+          gfloat        part)
+{
+	const guint n = (guint) MAX (MAX ((gint) *n_to, (gint) n_from + later), 0);
+	gfloat     *out = g_new0 (gfloat, n + 1u);
+	gdouble     energy[2] = { 0.0, 0.0 };
+	gdouble     got = 0.0;
+	guint       i;
+
+	for (i = 0; i < n; i++)
+	{
+		const gint   k = (gint) i - later;
+		const gfloat a = i < *n_to ? (*to)[i] : 0.0f;
+		const gfloat b = k >= 0 && k < (gint) n_from ? from[k] : 0.0f;
+
+		out[i] = rest * a + part * b;
+		energy[0] += (gdouble) a * a;
+		energy[1] += (gdouble) b * b;
+		got += (gdouble) out[i] * out[i];
+	}
+	/* the two are alike in part: the energy goes from one to the other */
+	if (got > 0.0)
+	{
+		const gfloat scale = (gfloat) sqrt ((rest * energy[0] + part * energy[1]) / got);
+
+		for (i = 0; i < n; i++)
+			out[i] *= scale;
+	}
+	g_free (*to);
+	*to = out;
+	*n_to = n;
+}
+
+AirImpulse *
+_lrg_air_impulse_new (LrgAirResponses *store,
+                      LrgAirPaths     *paths,
+                      const gfloat    *source,
+                      const gfloat    *listener,
+                      guint            rate,
+                      gfloat           seconds)
+{
+	gfloat       beside[LRG_AIR_N_BANDS];
+	const gfloat sight = _lrg_air_paths_get_sight (paths, source, beside);
+	AirImpulse  *seen = NULL;
+	AirImpulse  *hidden = NULL;
+	AirImpulse  *impulse;
+	AirImpulse  *other;
+	LrgAirPath   path;
+	guint        i;
+	guint        b;
+
+	if (sight > 0.0f)
+		seen = make_impulse (store, paths, source, listener, rate, seconds, TRUE);
+	if (sight < 1.0f)
+		hidden = make_impulse (store, paths, source, listener, rate, seconds, FALSE);
+	if (seen == NULL)
+		return hidden;
+	/* At the edge of sight nothing changes in a step.  What is known of the
+	 * rooms is for places that see each other and for others that do not, and
+	 * one goes over into the other.  The one that begins earlier is added to. */
+	impulse = hidden == NULL || seen->lead >= hidden->lead ? seen : hidden;
+	other = impulse == seen ? hidden : seen;
+	if (other != NULL)
+	{
+		const gint   later = (gint) roundf ((impulse->lead - other->lead) * (gfloat) rate);
+		const gfloat part = other == seen ? sight : 1.0f - sight;
+		guint        n_right = impulse->n_late;
+
+		add_part (&impulse->early, &impulse->n_early, other->early, other->n_early, later, 1.0f - part, part);
+		add_part (&impulse->right, &n_right, other->right, other->n_late, later, 1.0f - part, part);
+		add_part (&impulse->left, &impulse->n_late, other->left, other->n_late, later, 1.0f - part, part);
+		impulse->quality = sight * seen->quality + (1.0f - sight) * hidden->quality;
+		impulse->top = MAX (seen->top, hidden->top);
+		impulse->hidden_gain = hidden->arrival_gain;
+		impulse->arrival_gain = sight + (1.0f - sight) * hidden->arrival_gain;
+		impulse->n_walls = hidden->n_walls;
+		memcpy (impulse->wall_loss, hidden->wall_loss, sizeof impulse->wall_loss);
+		impulse->n_echoes = seen->n_echoes;
+		if (impulse != seen)
+			memcpy (impulse->echoes, seen->echoes, sizeof impulse->echoes);
+		for (i = 0; i < impulse->n_echoes; i++)
+			for (b = 0; b < LRG_AIR_N_BANDS; b++)
+				impulse->echoes[i].loss[b] -= 20.0f * log10f (sight);
+	}
+	/* the path as it is, with what an edge beside it takes; waves know of that */
+	(void) lrg_air_paths_find (paths, source, &path);
+	impulse->path = path;
+	if (path.in_sight)
+		impulse->n_walls = 0;
+	for (b = 0; b < LRG_AIR_N_BANDS; b++)
+		if (lrg_air_band_frequency (b) > impulse->top)
+			impulse->path.loss[b] += beside[b];
+	_lrg_air_impulse_free (other);
 	return impulse;
 }
 

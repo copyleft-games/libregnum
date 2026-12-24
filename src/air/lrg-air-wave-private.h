@@ -37,6 +37,14 @@ G_GNUC_INTERNAL void _lrg_air_paths_get_spread    (LrgAirPaths  *self,
                                                    const gfloat *source,
                                                    gfloat       *out);
 
+/* How much of a place is in sight: 1 when nothing is near the line, 0 round a
+ * corner, a half where the line touches an edge; it goes from one to the other
+ * within some decimetres.  @out_loss: decibels in each octave that an edge takes
+ * which is beside the line, 0 out of sight, where the path has them. */
+G_GNUC_INTERNAL gfloat _lrg_air_paths_get_sight  (LrgAirPaths  *self,
+                                                  const gfloat *source,
+                                                  gfloat       *out_loss);
+
 /* Takes from @old, which is of an older snapshot of the same grid and of no use
  * afterwards, what is still right: everything away from what changed. */
 G_GNUC_INTERNAL void _lrg_air_paths_take_over     (LrgAirPaths *self,
