@@ -53,7 +53,9 @@
 #define FRAME_TEXELS     (LRG_RAY_SCENE_MAX_THINGS * (LRG_RAY_THING_TEXELS + 4))
 
 /* gl.h's names; the functions come from rlGetProcAddress() */
+#define GL_TEXTURE_2D_            (0x0DE1)
 #define GL_TEXTURE_2D_ARRAY_      (0x8C1A)
+#define GL_TEXTURE_MAX_LOD_       (0x813B)
 #define GL_RGBA8_                 (0x8058)
 #define GL_RGBA_                  (0x1908)
 #define GL_UNSIGNED_BYTE_         (0x1401)
@@ -122,6 +124,7 @@ typedef struct
 	gboolean alpha;        /* the texture's own alpha counts */
 	guint    seen;         /* frame, 0: free */
 	gboolean drawn;
+	gfloat   marks[3];     /* of the textures it was drawn from (texture_mark()) */
 } Layer;
 
 /* a thing of this frame */
@@ -142,6 +145,8 @@ typedef struct
 typedef void (*TexImage3DFn) (guint target, gint level, gint format, gint w, gint h, gint d, gint border, guint from,
                               guint type, gconstpointer data);
 typedef void (*TexParameteriFn) (guint target, guint name, gint value);
+typedef void (*TexParameterfFn) (guint target, guint name, gfloat value);
+typedef void (*GetTexParameterfvFn) (guint target, guint name, gfloat *out);
 typedef void (*BindTextureFn) (guint target, guint id);
 typedef void (*GenTexturesFn) (gint n, guint *ids);
 typedef void (*FramebufferTextureLayerFn) (guint target, guint attachment, guint texture, gint level, gint layer);
@@ -152,6 +157,8 @@ struct _LrgRayScene
 	const gchar               *why;
 	TexImage3DFn               tex_image_3d;
 	TexParameteriFn            tex_parameter;
+	TexParameterfFn            tex_parameter_float;
+	GetTexParameterfvFn        get_tex_parameter;
 	BindTextureFn              bind_texture;
 	GenTexturesFn              gen_textures;
 	FramebufferTextureLayerFn  attach_layer;
@@ -658,10 +665,13 @@ _lrg_ray_scene_unsupported (LrgRayScene *self)
 	self->supported = 0;
 	self->tex_image_3d = (TexImage3DFn) rlGetProcAddress ("glTexImage3D");
 	self->tex_parameter = (TexParameteriFn) rlGetProcAddress ("glTexParameteri");
+	self->tex_parameter_float = (TexParameterfFn) rlGetProcAddress ("glTexParameterf");
+	self->get_tex_parameter = (GetTexParameterfvFn) rlGetProcAddress ("glGetTexParameterfv");
 	self->bind_texture = (BindTextureFn) rlGetProcAddress ("glBindTexture");
 	self->gen_textures = (GenTexturesFn) rlGetProcAddress ("glGenTextures");
 	self->attach_layer = (FramebufferTextureLayerFn) rlGetProcAddress ("glFramebufferTextureLayer");
 	if (self->tex_image_3d == NULL || self->tex_parameter == NULL || self->bind_texture == NULL ||
+	    self->tex_parameter_float == NULL || self->get_tex_parameter == NULL ||
 	    self->gen_textures == NULL || self->attach_layer == NULL)
 		return self->why = "the driver has no texture arrays";
 	/* the surface is noted in full floats too */
@@ -910,6 +920,48 @@ take_result (LrgRayScene *self,
  * Layers
  * ========================================================================== */
 
+/*
+ * A number that tells a texture from a later one with the same id: OpenGL
+ * hands the ids of deleted textures out again, so after a change of level an
+ * id often means another picture.  It is kept in the texture itself, as its
+ * highest level of detail: a new texture has 1000, and anything above that
+ * means the same to the graphics card.  One below was set by somebody and
+ * stays.  @make: give the texture one when it has none.
+ */
+static gfloat
+texture_mark (LrgRayScene *self,
+              guint        id,
+              gboolean     make)
+{
+	static guint made = 0;
+	gfloat       mark = 0.0f;
+
+	if (id == 0)
+		return 0.0f;
+	rlActiveTextureSlot (0);
+	rlEnableTexture (id);
+	self->get_tex_parameter (GL_TEXTURE_2D_, GL_TEXTURE_MAX_LOD_, &mark);
+	if (make && mark == 1000.0f)
+	{
+		/* whole numbers a float can hold */
+		made = made % 16000000u + 1;
+		mark = 1000.0f + (gfloat) made;
+		self->tex_parameter_float (GL_TEXTURE_2D_, GL_TEXTURE_MAX_LOD_, mark);
+	}
+	rlDisableTexture ();
+	return mark;
+}
+
+/* Whether the textures of @l are still the ones it was drawn from. */
+static gboolean
+layer_is_current (LrgRayScene *self,
+                  const Layer *l)
+{
+	return texture_mark (self, l->albedo, FALSE) == l->marks[0] &&
+	       texture_mark (self, l->orm, FALSE) == l->marks[1] &&
+	       texture_mark (self, l->gloss, FALSE) == l->marks[2];
+}
+
 static void
 draw_layer (LrgRayScene *self,
             guint        index)
@@ -920,6 +972,8 @@ draw_layer (LrgRayScene *self,
 	gint   i;
 
 	rlDrawRenderBatchActive ();
+	for (i = 0; i < 3; i++)
+		l->marks[i] = texture_mark (self, textures[i], TRUE);
 	rlDisableDepthTest ();
 	rlDisableDepthMask ();
 	rlDisableColorBlend ();
@@ -978,6 +1032,9 @@ get_layer (LrgRayScene *self,
 		l = &self->layers[i];
 		if (l->seen != 0 && l->albedo == albedo && l->orm == orm && l->gloss == gloss && l->alpha == alpha)
 		{
+			/* once a frame: do the ids still mean the same textures? */
+			if (l->drawn && l->seen != self->frame && !layer_is_current (self, l))
+				l->drawn = FALSE;
 			l->seen = self->frame;
 			if (!l->drawn && self->layer_budget > 0)
 			{
