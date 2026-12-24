@@ -1,0 +1,54 @@
+# raft.rlevel - examples/ocean.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Open sea over a sandy ground with rocks.
+type: level
+name: ocean-raft
+default_view: 3d
+environment:
+  sky: {source: gradient, zenith: [0.16, 0.34, 0.62], horizon: [0.66, 0.76, 0.84], ground: [0.10, 0.16, 0.20]}
+  ibl: {enabled: true, resolution: 256}
+  ambient: {color: [0.45, 0.52, 0.60], intensity: 0.8}
+  render_quality: {level: high, exposure_compensation: 0.0, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    guid: c1000000-0000-4000-8000-000000000001
+    transform: {location: [0, 10, 0], rotation: [-0.8, 0.7, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.2}}
+  - name: Camera
+    guid: c1000000-0000-4000-8000-000000000002
+    transform: {location: [0, 3, 12]}
+    visual: {kind: camera, params: {fov: 55}}
+  - name: Ocean
+    guid: c1000000-0000-4000-8000-000000000003
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: ocean3d, props: {wind-speed: 9, wind-direction: 25, swell-height: 0.8, swell-period: 9, swell-direction: -20, depth: 14, algae: 0.15}}
+  - name: Sand
+    guid: c1000000-0000-4000-8000-000000000004
+    transform: {location: [0, -14.5, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.70, 0.62, 0.46, 1.0], roughness: 0.95}, params: {size_x: 600, size_y: 1, size_z: 600}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 300, half-extent-y: 0.5, half-extent-z: 300}}
+  - name: Rock
+    guid: c1000000-0000-4000-8000-000000000005
+    transform: {location: [-9, -12.5, -14], rotation: [0.3, 0.5, 0.2]}
+    visual: {kind: primitive, primitive: sphere, material: {color: [0.36, 0.34, 0.31, 1.0], roughness: 0.9}, params: {radius: 3.5}}
+  - name: Rock 2
+    guid: c1000000-0000-4000-8000-000000000006
+    transform: {location: [8, -13, -20]}
+    visual: {kind: primitive, primitive: sphere, material: {color: [0.33, 0.33, 0.32, 1.0], roughness: 0.9}, params: {radius: 4.5}}
+  - name: Rock 3
+    guid: c1000000-0000-4000-8000-000000000007
+    transform: {location: [5, -13.6, -4]}
+    visual: {kind: primitive, primitive: sphere, material: {color: [0.40, 0.37, 0.33, 1.0], roughness: 0.9}, params: {radius: 1.6}}
+  - name: Deck
+    guid: c1000000-0000-4000-8000-000000000008
+    transform: {location: [0, 0.3, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.52, 0.36, 0.20, 1.0], roughness: 0.8}, params: {size_x: 4, size_y: 0.4, size_z: 3}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 1500}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 2, half-extent-y: 0.2, half-extent-z: 1.5}}

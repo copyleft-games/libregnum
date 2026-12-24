@@ -325,6 +325,20 @@ lrg_ocean_hold (LrgLiquidField         *field,
 	return TRUE;
 }
 
+void
+_lrg_ocean_strike (LrgOcean     *self,
+                   const gfloat *point,
+                   gfloat        radius,
+                   gfloat        impulse)
+{
+	gdouble at[2];
+
+	if (self->patch == NULL || !isfinite (point[0]) || !isfinite (point[2]))
+		return;
+	find_skin (self, point[0], point[2], at);
+	lrg_sea_patch_push (self->patch, at[0], at[1], radius, impulse, 0.0f);
+}
+
 static void
 lrg_ocean_field_init (LrgLiquidFieldInterface *iface)
 {

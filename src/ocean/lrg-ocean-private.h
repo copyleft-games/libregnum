@@ -33,6 +33,11 @@ G_GNUC_INTERNAL gfloat         _lrg_ocean_get_surface  (LrgOcean *self,
                                                         gfloat    z,
                                                         gfloat   *out_depth);
 
+/* Something hits the water: N s downwards. */
+G_GNUC_INTERNAL void           _lrg_ocean_strike       (LrgOcean     *self,
+                                                        const gfloat *point,
+                                                        gfloat        radius,
+                                                        gfloat        impulse);
 /* Drops on the lens, 0 to 1. */
 G_GNUC_INTERNAL void           _lrg_ocean_set_lens     (LrgOcean *self,
                                                         gfloat    lens);
