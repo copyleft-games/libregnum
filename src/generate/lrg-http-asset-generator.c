@@ -830,7 +830,7 @@ read_auth (LrgHttpAssetGenerator  *self,
            const gchar            *base_dir,
            GError                **error)
 {
-    static const gchar * const auth_keys[] = { "env", "file", "header", "prefix", NULL };
+    static const gchar * const auth_keys[] = { "env", "file", "header", "prefix", "allow-http", NULL };
     YamlMapping *auth;
     YamlNode    *node;
     guint        i;
@@ -845,6 +845,8 @@ read_auth (LrgHttpAssetGenerator  *self,
         return FALSE;
     if (auth != NULL)
     {
+        g_autofree gchar *allow_http = NULL;
+
         self->key_header = g_strdup ("Authorization");
         if (!get_text (auth, "env", &self->key_env, error) || !get_text (auth, "file", &self->key_file, error) ||
             !get_text (auth, "header", &self->key_header, error) ||
@@ -870,11 +872,14 @@ read_auth (LrgHttpAssetGenerator  *self,
                 self->key_file = path;
             }
         }
+        if (!get_text (auth, "allow-http", &allow_http, error))
+            return FALSE;
+        if (allow_http != NULL && strcmp (allow_http, "true") != 0 && strcmp (allow_http, "false") != 0)
+            return config_error (error, "\"auth.allow-http\" is true or false, not \"%s\"", allow_http);
         if (g_strcmp0 (g_uri_get_scheme (self->endpoint_uri), "http") == 0 &&
-            !_lrg_asset_http_is_loopback (self->endpoint_uri))
-            lrg_warning (LRG_LOG_DOMAIN_GENERATE,
-                         "%s: the API key is sent unencrypted to %s (http, not https)",
-                         self->name, g_uri_get_host (self->endpoint_uri));
+            !_lrg_asset_http_is_loopback (self->endpoint_uri) && g_strcmp0 (allow_http, "true") != 0)
+            return config_error (error, "the key would be sent unencrypted to %s: use https, or \"allow-http: true\" "
+                                 "under \"auth\" in a network you trust", g_uri_get_host (self->endpoint_uri));
     }
 
     node = yaml_mapping_get_member (root, "headers");

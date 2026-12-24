@@ -60,4 +60,11 @@ _lrg_asset_http_same_origin (GUri *a,
 gboolean
 _lrg_asset_http_is_loopback (GUri *uri);
 
+/* Whether every address of the host is one of the public internet: not this
+ * machine, not the local network, no multicast.  Asks the resolver, so it
+ * blocks.  TRUE for a name without an address: sending says what is wrong. */
+gboolean
+_lrg_asset_http_is_public (GUri         *uri,
+                           GCancellable *cancellable);
+
 G_END_DECLS

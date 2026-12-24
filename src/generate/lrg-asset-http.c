@@ -84,6 +84,47 @@ _lrg_asset_http_is_loopback (GUri *uri)
     return address != NULL && g_inet_address_get_is_loopback (address);
 }
 
+static gboolean
+address_is_public (GInetAddress *address)
+{
+    static const guint8 mapped[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff };
+    const guint8       *bytes = g_inet_address_to_bytes (address);
+
+    if (g_inet_address_get_is_any (address) || g_inet_address_get_is_loopback (address) ||
+        g_inet_address_get_is_link_local (address) || g_inet_address_get_is_site_local (address) ||
+        g_inet_address_get_is_multicast (address))
+        return FALSE;
+    if (g_inet_address_get_family (address) == G_SOCKET_FAMILY_IPV4)
+        /* also 0/8 (this network), 100.64/10 (a provider's NAT) and 240/4 */
+        return bytes[0] != 0 && !(bytes[0] == 100 && (bytes[1] & 0xc0) == 64) && bytes[0] < 240;
+    /* an IPv4 address in IPv6 clothes */
+    if (memcmp (bytes, mapped, sizeof mapped) == 0)
+    {
+        g_autoptr(GInetAddress) inner = g_inet_address_new_from_bytes (bytes + 12, G_SOCKET_FAMILY_IPV4);
+
+        return address_is_public (inner);
+    }
+    /* fc00::/7, the private networks of IPv6 */
+    return (bytes[0] & 0xfe) != 0xfc;
+}
+
+gboolean
+_lrg_asset_http_is_public (GUri         *uri,
+                           GCancellable *cancellable)
+{
+    g_autoptr(GResolver) resolver = g_resolver_get_default ();
+    GList               *addresses;
+    GList               *l;
+    gboolean             public = TRUE;
+
+    /* takes an address as well as a name */
+    addresses = g_resolver_lookup_by_name (resolver, g_uri_get_host (uri), cancellable, NULL);
+    for (l = addresses; l != NULL && public; l = l->next)
+        public = address_is_public (G_INET_ADDRESS (l->data));
+    g_resolver_free_addresses (addresses);
+    return public;
+}
+
 #ifdef LRG_WITHOUT_SOUP
 
 GBytes *
