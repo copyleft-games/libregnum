@@ -78,7 +78,7 @@ See [[file:look.org::#ocean-look-cost][the drawing]]. On the processor, one step
 | Near water, 128 x 128 cells | 0.18 |
 | Near water, 256 x 256 | 0.85 |
 | Surf, 128 x 128 cells of 0.75 m, breaking | 1.8 |
-| The level =ocean/raft.rlevel= without people | see =ocean --measure= |
+| A step of the level =ocean/raft.rlevel=: raft, cargo, person, water, sound | 3 to 9 |
 
 Water that is calm costs nothing, nor does surf far from a shore.
 

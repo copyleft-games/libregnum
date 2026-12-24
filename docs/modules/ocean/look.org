@@ -41,7 +41,15 @@ The noise of the sea under water is Coates' formula (1990) for Knudsen's curves.
 :PROPERTIES:
 :CUSTOM_ID: ocean-look-cost
 :END:
-@COST@
+=ocean --measure= draws the same frames with and without the ocean by turns, on an Intel Arc B390 at 1920x1080 with =quality= 0.6. A card that has less to do is clocked down by its driver, so the difference is counted in cycles (=--clock FILE= names the file that tells the clock):
+
+| What is seen | Million cycles | ms at 2000 MHz | ms as measured, on a busy machine |
+|-+-+-+-|
+| The raft in small waves | 6.7 | 3.3 | 3.4 |
+| The raft in waves of 1.2 m | 6.3 | 3.1 | 5.5 |
+| Under water, below the raft | 8.2 | 4.1 | 8.2 (the card at 1000 MHz) |
+
+It stays below 5 ms while the card runs at 1650 MHz or more; its highest clock is 2500 MHz. =quality= below 0.4 leaves out reflections of what is in the frame.
 
 ** Limits
 :PROPERTIES:
