@@ -23,7 +23,7 @@
 #define FOAM_N    LRG_OCEAN_FOAM_CELLS
 #define FOAM_CELL LRG_OCEAN_FOAM_CELL
 #define FOAM_LIFE (3.85f)     /* s, of foam on salt water (Monahan and Zietlow 1969) */
-#define FOAM_ROWS (16)        /* looked at a step */
+#define FOAM_ROWS (8)        /* looked at a step */
 
 struct _LrgOcean
 {
@@ -165,6 +165,7 @@ sample (LrgOcean        *self,
 	gfloat       share;
 	gfloat       deep;
 	LrgSeaPoint  at;
+	gdouble      skin[2] = { 0.0, 0.0 };
 	guint        k;
 
 	if (!isfinite (point[0]) || !isfinite (point[2]) || (self->dry != NULL && self->dry (point, self->dry_data)))
@@ -185,7 +186,7 @@ sample (LrgOcean        *self,
 	{
 		const gfloat p[3] = { (gfloat) (point[0] - self->shift[0]), point[1], (gfloat) (point[2] - self->shift[1]) };
 
-		lrg_sea_sample (self->sea, p, &at);
+		_lrg_sea_sample_rest (self->sea, p, &at, skin);
 		out->surface += share * (at.surface - level);
 		out->excess = share * (at.surface - at.head);
 		for (k = 0; k < 3; k++)
@@ -217,11 +218,9 @@ sample (LrgOcean        *self,
 	deep = out->surface - (isfinite (point[1]) ? point[1] : out->surface);
 	if (near && self->patch != NULL && share > 0.0f)
 	{
-		gfloat  felt;
-		gfloat  v[3];
-		gdouble skin[2];
+		gfloat felt;
+		gfloat v[3];
 
-		find_skin (self, point[0], point[2], skin);
 		if (lrg_sea_patch_sample (self->patch, skin[0], skin[1], deep, NULL, &felt, v))
 		{
 			out->surface += share * felt;
@@ -274,6 +273,7 @@ lrg_ocean_hold (LrgLiquidField         *field,
 	gdouble          side;
 	gdouble          edge;
 	gfloat           cell;
+	LrgSeaPoint      sea;
 	LrgLiquidFloater there;
 
 	if (self->patch == NULL)
@@ -285,7 +285,11 @@ lrg_ocean_hold (LrgLiquidField         *field,
 	 * what has begun goes on a little longer. */
 	edge = side * (_lrg_sea_patch_holds (self->patch, key) ? 0.15 : 0.2);
 	if (floater != NULL)
-		find_skin (self, floater->point[0], floater->point[2], p);
+	{
+		const gfloat at[3] = { (gfloat) (floater->point[0] - self->shift[0]), 1e6f, (gfloat) (floater->point[2] - self->shift[1]) };
+
+		_lrg_sea_sample_rest (self->sea, at, &sea, p);
+	}
 	if (floater == NULL || !(floater->volume > 0.0f) || MIN (floater->half[0], floater->half[1]) < cell || p[0] < corner[0] + edge ||
 	    p[0] > corner[0] + side - edge || p[1] < corner[1] + edge || p[1] > corner[1] + side - edge)
 	{
@@ -296,11 +300,8 @@ lrg_ocean_hold (LrgLiquidField         *field,
 	there = *floater;
 	{
 		/* on a slope of the sea a deck that lies with it is level */
-		const gfloat at[3] = { (gfloat) (floater->point[0] - self->shift[0]), 1e6f, (gfloat) (floater->point[2] - self->shift[1]) };
-		LrgSeaPoint  sea;
-		guint        k;
+		guint k;
 
-		lrg_sea_sample (self->sea, at, &sea);
 		for (k = 0; k < 2; k++)
 		{
 			there.tilt[k] -= sea.slope[k];

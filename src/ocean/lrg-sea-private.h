@@ -55,6 +55,13 @@ G_GNUC_INTERNAL gfloat  _lrg_sea_long_waves  (LrgSea  *self,
 /* The mean period of the energy that is there, s; 0 for a flat sea. */
 G_GNUC_INTERNAL gfloat  _lrg_sea_get_period  (LrgSea  *self);
 
+/* lrg_sea_sample() that also says where the water of the surface there was at
+ * rest, x and z. */
+G_GNUC_INTERNAL void    _lrg_sea_sample_rest (LrgSea       *self,
+                                              const gfloat *point,
+                                              LrgSeaPoint  *out,
+                                              gdouble      *out_rest);
+
 /* The most the waves can rise. */
 G_GNUC_INTERNAL gfloat  _lrg_sea_get_highest (LrgSea *self);
 

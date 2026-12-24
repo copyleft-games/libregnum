@@ -973,41 +973,69 @@ sum_all (const LrgSea *self,
 	out->lift = total[17];
 }
 
+#define FOLD_ROW (32)
+
+/* The fold at up to FOLD_ROW places in a row: from one to the next each wave
+ * only turns by the same angle. */
 static SEA_HOT void
-sum_fold (const LrgSea *self,
-          gdouble       a,
-          gdouble       b,
-          gfloat       *out)
+sum_folds (const LrgSea *self,
+           gdouble       a,
+           gdouble       b,
+           gdouble       step,
+           guint         n,
+           gfloat       *out)
 {
-	gfloat x[LANES] __attribute__ ((aligned (32))) = { 0.0f };
-	gfloat y[LANES] __attribute__ ((aligned (32))) = { 0.0f };
-	gfloat z[LANES] __attribute__ ((aligned (32))) = { 0.0f };
+	gfloat at[FOLD_ROW][3][LANES] __attribute__ ((aligned (32)));
 	gfloat turn[LANES] __attribute__ ((aligned (32)));
 	gfloat s[LANES] __attribute__ ((aligned (32)));
 	gfloat c[LANES] __attribute__ ((aligned (32)));
-	gfloat xx = 1.0f, zz = 1.0f, xz = 0.0f;
+	gfloat ds[LANES] __attribute__ ((aligned (32)));
+	gfloat dc[LANES] __attribute__ ((aligned (32)));
+	gfloat xx[LANES] __attribute__ ((aligned (32)));
+	gfloat xz[LANES] __attribute__ ((aligned (32)));
+	gfloat zz[LANES] __attribute__ ((aligned (32)));
 	guint  i;
+	guint  j;
 	guint  l;
 
+	memset (at, 0, sizeof at);
 	for (i = 0; i < self->n_live; i += LANES)
 	{
-		PHASES (i)
 		for (l = 0; l < LANES; l++)
 		{
-			const gfloat ks = self->k[i + l] * self->amp[i + l] * self->flat[i + l] * s[l] + 0.0f * c[l];
+			const gfloat w = self->k[i + l] * self->amp[i + l] * self->flat[i + l];
 
-			x[l] += ks * self->dx[i + l] * self->dx[i + l];
-			y[l] += ks * self->dx[i + l] * self->dz[i + l];
-			z[l] += ks * self->dz[i + l] * self->dz[i + l];
+			xx[l] = w * self->dx[i + l] * self->dx[i + l];
+			xz[l] = w * self->dx[i + l] * self->dz[i + l];
+			zz[l] = w * self->dz[i + l] * self->dz[i + l];
+			ds[l] = (gfloat) sin (TAU * self->kx[i + l] * step);
+			dc[l] = (gfloat) cos (TAU * self->kx[i + l] * step);
 		}
+		PHASES (i)
+		for (j = 0; j < n; j++)
+			for (l = 0; l < LANES; l++)
+			{
+				const gfloat t = s[l];
+
+				at[j][0][l] += xx[l] * t;
+				at[j][1][l] += xz[l] * t;
+				at[j][2][l] += zz[l] * t;
+				s[l] = t * dc[l] + c[l] * ds[l];
+				c[l] = c[l] * dc[l] - t * ds[l];
+			}
 	}
-	for (l = 0; l < LANES; l++)
+	for (j = 0; j < n; j++)
 	{
-		xx -= x[l];
-		xz -= y[l];
-		zz -= z[l];
+		gfloat x = 1.0f, y = 0.0f, z = 1.0f;
+
+		for (l = 0; l < LANES; l++)
+		{
+			x -= at[j][0][l];
+			y -= at[j][1][l];
+			z -= at[j][2][l];
+		}
+		out[j] = x * z - y * y;
 	}
-	*out = xx * zz - xz * xz;
 }
 
 /* Where the water of the surface over (@x, @z) was at rest; returns how high it
@@ -1062,6 +1090,19 @@ lrg_sea_sample (LrgSea       *self,
                 const gfloat *point,
                 LrgSeaPoint  *out)
 {
+	gdouble rest[2];
+
+	g_return_if_fail (LRG_IS_SEA (self));
+	g_return_if_fail (point != NULL && out != NULL);
+	_lrg_sea_sample_rest (self, point, out, rest);
+}
+
+void
+_lrg_sea_sample_rest (LrgSea       *self,
+                      const gfloat *point,
+                      LrgSeaPoint  *out,
+                      gdouble      *out_rest)
+{
 	Sum     sum;
 	gdouble a;
 	gdouble b;
@@ -1070,14 +1111,16 @@ lrg_sea_sample (LrgSea       *self,
 	gfloat  deep = 0.0f;
 	guint   i;
 
-	g_return_if_fail (LRG_IS_SEA (self));
-	g_return_if_fail (point != NULL && out != NULL);
+	out_rest[0] = isfinite (point[0]) ? point[0] : 0.0;
+	out_rest[1] = isfinite (point[2]) ? point[2] : 0.0;
 	memset (out, 0, sizeof *out);
 	out->surface = out->head = self->level;
 	out->fold = 1.0f;
 	if (self->n_live == 0 || !(fabsf (point[0]) < 1e8f) || !(fabsf (point[2]) < 1e8f))
 		return;
 	out->surface = self->level + find_surface (self, point[0], point[2], &a, &b);
+	out_rest[0] = a;
+	out_rest[1] = b;
 	sum_all (self, a, b, 0.0f, &sum);
 	det = (1.0 + sum.pull[0]) * (1.0 + sum.pull[1]) - sum.pull[2] * sum.pull[2];
 	out->fold = (gfloat) det;
@@ -1105,7 +1148,7 @@ lrg_sea_sample (LrgSea       *self,
 			a = na;
 			b = nb;
 			deep = (gfloat) nd;
-			if (off < 2e-3)
+			if (off < 5e-3)
 				break;
 		}
 		out->head = (gfloat) (self->level + y + deep + sum.dynamic);
@@ -1230,8 +1273,8 @@ _lrg_sea_fold_row (LrgSea  *self,
 {
 	guint i;
 
-	for (i = 0; i < n; i++)
-		sum_fold (self, a + step * i, b, &out[i]);
+	for (i = 0; i < n; i += FOLD_ROW)
+		sum_folds (self, a + step * i, b, step, MIN (n - i, (guint) FOLD_ROW), &out[i]);
 }
 
 void
