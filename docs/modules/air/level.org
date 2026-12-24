@@ -74,7 +74,7 @@ begin_level (LrgWorld3D *world)
 | Panes | fall in =shards= that the wind carries and that are heard |
 | Wind | on liquid (=lrg_liquid_flow_set_wind()=), cloth, hair, grass, trees (=lrg_foliage_set_wind()=), drawn water, rain, particles, smoke and bodies |
 | Wind that is heard | the rumble in the microphone (=LrgAirWindNoise=), and the rush through an opening (=draughts= of =air-sound3d=) |
-| Doors and holes | change sound, gas, smoke and water in the same step |
+| Doors and holes | change sound, gas, smoke and water in the same step. Which rooms there are when they have come to rest is found on another thread, some frames later; films wait for it |
 | Deep liquid | from 30 cm on it is a floor to the air: it closes a door it stands above, and rooms get smaller. For that liquid keeps a grid of its own |
 | Warmth and mixture | set the speed of sound of each way, and the notes of rooms (=lrg_air_sound_set_state()=); humidity sets what the air takes |
 

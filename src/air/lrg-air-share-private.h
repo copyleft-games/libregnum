@@ -29,6 +29,10 @@ G_GNUC_INTERNAL void         _lrg_air_share_set_box  (LrgWorld3D   *world,
 G_GNUC_INTERNAL gfloat       _lrg_air_share_fit_cell (const gfloat *size,
                                                       gfloat        cell);
 
+/* Whether rooms may come some frames late, so that no frame waits for them. */
+G_GNUC_INTERNAL void         _lrg_air_share_set_live (LrgWorld3D   *world,
+                                                      gboolean      live);
+
 /* The grid of @world with cells of @cell (or _lrg_air_share_fit_cell()) that holds the box, made when there is
  * none; with @finer one with smaller cells will do.  Bodies that move by
  * themselves are not in it. */

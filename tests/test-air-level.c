@@ -461,6 +461,65 @@ test_terrain_craters (void)
 	}
 }
 
+/* Rooms that a wall parts are found on another thread while the game goes on,
+ * whatever happens meanwhile, and are those that waiting would have found. */
+static void
+test_rooms_later (void)
+{
+	g_autoptr(LrgWorld3D) world = make_room ();
+	LrgAirComponent      *air = add_air (world, "Air", small, LRG_AIR_QUALITY_LOW);
+	const gfloat          left[3] = { 0.6f, 1.2f, 2.0f };
+	const gfloat          right[3] = { 3.4f, 1.2f, 2.0f };
+	LrgEntity3D          *wall;
+	guint                 i;
+
+	run (world, 5);
+	add_box (world, 1.9f, 0.0f, 0.0f, 0.2f, 2.5f, 4.0f);
+	wall = lrg_entity3d_get_child (lrg_world3d_get_root (world), lrg_entity3d_get_n_children (lrg_world3d_get_root (world)) - 1u);
+	for (i = 0; i < 40; i++)
+	{
+		const gfloat at[3] = { 2.0f, i % 4u == 3u ? 1.25f : 6.0f, 2.0f };
+
+		lrg_entity3d_set_position (wall, at);
+		run (world, 1u + i % 3u);
+	}
+	for (i = 0; i < 2; i++)
+	{
+		const gint64 until = g_get_monotonic_time () + 10 * G_TIME_SPAN_SECOND;
+		const gfloat at[3] = { 2.0f, i == 0 ? 1.25f : 6.0f, 2.0f };
+		gboolean     parted = i == 1;
+
+		lrg_entity3d_set_position (wall, at);
+		while (parted == (i == 1) && g_get_monotonic_time () < until)
+		{
+			g_autoptr(LrgAirSnapshot) snap = NULL;
+
+			run (world, 1);
+			g_usleep (1000);
+			snap = snapshot_of (air);
+			g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, left), !=, 0);
+			parted = lrg_air_snapshot_get_room_at (snap, left) != lrg_air_snapshot_get_room_at (snap, right);
+		}
+		g_assert_cmpint (parted, ==, i == 0);
+		if (i == 0)
+		{
+			g_autoptr(LrgAirSnapshot) snap = snapshot_of (air);
+			const LrgAirRoom         *a = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, left));
+			const LrgAirRoom         *b = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, right));
+
+			g_assert_cmpfloat_with_epsilon (a->volume, 1.9f * 2.5f * 4.0f, 0.3f);
+			g_assert_cmpfloat_with_epsilon (b->volume, 1.9f * 2.5f * 4.0f, 0.3f);
+		}
+	}
+	/* gone in the middle of it */
+	{
+		const gfloat at[3] = { 2.0f, 1.25f, 2.0f };
+
+		lrg_entity3d_set_position (wall, at);
+		run (world, 2);
+	}
+}
+
 /* On the processor live smoke has cells of twice the size, films do not. */
 static void
 test_processor_smoke (void)
@@ -683,6 +742,7 @@ main (int   argc,
 	g_test_add_func ("/air/level/strip", test_strip);
 	g_test_add_func ("/air/level/changes-seen", test_changes_seen);
 	g_test_add_func ("/air/level/terrain-craters", test_terrain_craters);
+	g_test_add_func ("/air/level/rooms-later", test_rooms_later);
 	g_test_add_func ("/air/level/processor-smoke", test_processor_smoke);
 	g_test_add_func ("/air/level/prepared", test_prepared);
 	g_test_add_func ("/air/level/many-temperatures", test_many_temperatures);

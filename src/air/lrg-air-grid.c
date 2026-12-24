@@ -21,6 +21,7 @@
 
 #include "lrg-air-grid-private.h"
 #include "../core/lrg-math3d.h"
+#include "../core/lrg-cpu-affinity-private.h"
 #include "../core/lrg-worker-team-private.h"
 #include "../scene/lrg-texel-map-private.h"
 #include "../voxel/lrg-voxel-block-registry.h"
@@ -81,6 +82,18 @@ typedef struct
 	GHashTable    *parts;           /* brick -> ShapePart */
 } Shape;
 
+/* Rooms that are being found on another thread, for a snapshot that nobody has
+ * yet.  The grid and the thread each hold it. */
+typedef struct
+{
+	LrgAirSnapshot *before;
+	LrgAirSnapshot *snap;           /* the next one, when it is done */
+	guint          *bricks;
+	guint           n;
+	guint           next_room;
+	gint            done;           /* atomic */
+} Settling;
+
 struct _LrgAirGrid
 {
 	GObject         parent_instance;
@@ -91,6 +104,7 @@ struct _LrgAirGrid
 	GPtrArray     **lists;          /* brick -> Shape that have a part there */
 	GHashTable     *dirty;          /* bricks */
 	GHashTable     *unsettled;      /* bricks that changed since the rooms were found */
+	Settling       *settling;       /* or NULL */
 	GPtrArray      *materials;
 	gboolean        materials_new;
 	LrgAirSides     sides;
@@ -1312,6 +1326,82 @@ settle (LrgAirGrid *self)
 	return TRUE;
 }
 
+static void
+settling_clear (gpointer data)
+{
+	Settling *s = data;
+
+	g_clear_pointer (&s->before, lrg_air_snapshot_unref);
+	g_clear_pointer (&s->snap, lrg_air_snapshot_unref);
+	g_free (s->bricks);
+}
+
+static void
+settling_main (gpointer data,
+               gpointer user_data)
+{
+	Settling *s = data;
+
+	(void) user_data;
+	(void) _lrg_cpu_affinity_widen ();
+	_lrg_air_rooms_update (s->snap, s->before, s->bricks, s->n, TRUE, &s->next_room);
+	g_atomic_int_set (&s->done, 1);
+	g_atomic_rc_box_release_full (s, settling_clear);
+}
+
+/* What is being found is of a level that has changed since: once more, later. */
+static void
+forget_settling (LrgAirGrid *self)
+{
+	guint i;
+
+	if (self->settling == NULL)
+		return;
+	for (i = 0; i < self->settling->n; i++)
+		g_hash_table_add (self->unsettled, GUINT_TO_POINTER (self->settling->bricks[i]));
+	g_atomic_rc_box_release_full (g_steal_pointer (&self->settling), settling_clear);
+}
+
+static void
+begin_settling (LrgAirGrid *self)
+{
+	static GThreadPool *pool = NULL;
+	Settling           *s = g_atomic_rc_box_new0 (Settling);
+	guint               i;
+
+	if (g_once_init_enter_pointer (&pool))
+		g_once_init_leave_pointer (&pool, g_thread_pool_new (settling_main, NULL, 2, FALSE, NULL));
+	s->bricks = keys_of (self->unsettled, &s->n);
+	g_hash_table_remove_all (self->unsettled);
+	s->before = lrg_air_snapshot_ref (self->snapshot);
+	s->snap = next_snapshot (self);
+	s->next_room = self->next_room;
+	for (i = 0; i < s->n; i++)
+		mark_changed (s->snap, s->bricks[i]);
+	self->settling = g_atomic_rc_box_acquire (s);
+	(void) g_thread_pool_push (pool, s, NULL);
+}
+
+gboolean
+_lrg_air_grid_update_live (LrgAirGrid *self)
+{
+	refresh_shapes (self);
+	if (g_hash_table_size (self->dirty) > 0 || self->sides != self->snapshot->sides || self->materials_new || self->snapshot->serial == 0)
+		return lrg_air_grid_update (self);
+	if (self->settling != NULL)
+	{
+		if (!g_atomic_int_get (&self->settling->done))
+			return FALSE;
+		self->next_room = self->settling->next_room;
+		publish (self, g_steal_pointer (&self->settling->snap));
+		g_atomic_rc_box_release_full (g_steal_pointer (&self->settling), settling_clear);
+		return TRUE;
+	}
+	if (g_hash_table_size (self->unsettled) > 0)
+		begin_settling (self);
+	return FALSE;
+}
+
 gboolean
 lrg_air_grid_update (LrgAirGrid *self)
 {
@@ -1331,6 +1421,7 @@ lrg_air_grid_update (LrgAirGrid *self)
 
 	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
 
+	forget_settling (self);
 	before = self->snapshot;
 	refresh_shapes (self);
 	sides = self->sides != before->sides;
@@ -1462,6 +1553,8 @@ lrg_air_grid_finalize (GObject *object)
 	g_free (self->lists);
 	g_hash_table_unref (self->dirty);
 	g_hash_table_unref (self->unsettled);
+	if (self->settling != NULL)
+		g_atomic_rc_box_release_full (g_steal_pointer (&self->settling), settling_clear);
 	g_ptr_array_unref (self->materials);
 	g_mutex_clear (&self->lock);
 	G_OBJECT_CLASS (lrg_air_grid_parent_class)->finalize (object);
