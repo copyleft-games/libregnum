@@ -396,4 +396,59 @@ runs the tests that have some.  Do not edit between the two marks.
 | 100 ml of honey after 3 s, radius | Huppert 1982 | 69.83 | 73.4 | +3.6 | 8.4 | mm |
 | Drop of 13.4 mm without weight swings in | Rayleigh | 0.4019 | 0.3959 | -0.006 | 0.04 | s |
 
+** Depth
+:PROPERTIES:
+:CUSTOM_ID: checks-depth
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Density, salinity 0, 5 °C, 0 MPa | UNESCO 44, EOS-80 | 1000 | 1000 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 0, 5 °C, 100 MPa | UNESCO 44, EOS-80 | 1044 | 1044 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 0, 25 °C, 0 MPa | UNESCO 44, EOS-80 | 997 | 997 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 0, 25 °C, 100 MPa | UNESCO 44, EOS-80 | 1038 | 1038 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 35, 5 °C, 0 MPa | UNESCO 44, EOS-80 | 1028 | 1028 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 35, 5 °C, 100 MPa | UNESCO 44, EOS-80 | 1069 | 1069 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 35, 25 °C, 0 MPa | UNESCO 44, EOS-80 | 1023 | 1023 | +0 | 0.0001 | kg/m3 |
+| Density, salinity 35, 25 °C, 100 MPa | UNESCO 44, EOS-80 | 1063 | 1063 | +0 | 0.0001 | kg/m3 |
+| Sound, salinity 40, 40 °C, 100 MPa | UNESCO 44, Chen and Millero | 1732 | 1732 | +0.01 | 0.002 | m/s |
+| Depth of 100 MPa, 30° north | UNESCO 44, Saunders and Fofonoff | 9713 | 9713 | +0.01 | 1 | m |
+| Steel plate 1 x 1 m, 10 mm, welded in, yields | Timoshenko, table 35 | 81.22 | 81.22 | +0 | 0.4 | kPa |
+| The same, 2 x 1 m | Timoshenko, table 35 | 50.26 | 50.26 | +0 | 0.4 | kPa |
+| Steel disc of 1 m, 20 mm, welded in, yields | Timoshenko, q R² / 8 | 533.3 | 533.3 | +0 | 1 | kPa |
+| It goes in under 10 kPa | Timoshenko, q R⁴ / 64 D | 64.71 | 64.71 | -0.0003 | 0.02 | µm |
+| Acrylic window of 40 cm, 40 mm, breaks | Timoshenko, (3 + nu) q R² / 16 | 2.216 | 2.216 | +0 | 0.01 | MPa |
+| Lowest note of that plate | Leissa 1969, 35.99 | 88.8 | 89.15 | +0.35 | 0.5 | Hz |
+| Swings of 90 MPa a weld takes | DNV-RP-C203, curve D | 2 | 2.001 | +0.0011 | 0.03 | million |
+| Welded steel cylinder RS-4 collapses | Cho et al. 2018, measured | 1.844 | 1.988 | +0.14 | 0.3 | MPa |
+| Welded steel cylinder RS-5 collapses | Cho et al. 2018, measured | 1.815 | 1.684 | -0.13 | 0.29 | MPa |
+| Welded steel cylinder RS-6 collapses | Cho et al. 2018, measured | 2.119 | 1.983 | -0.14 | 0.34 | MPa |
+| Welded steel cylinder RS-7 collapses | Cho et al. 2018, measured | 1.746 | 1.678 | -0.068 | 0.28 | MPa |
+| Welded steel cylinder RS-8 collapses | Cho et al. 2018, measured | 2.943 | 2.712 | -0.23 | 0.47 | MPa |
+| Welded steel cylinder RS-9 collapses | Cho et al. 2018, measured | 2.531 | 2.47 | -0.061 | 0.4 | MPa |
+| Welded steel cylinder RS-10 collapses | Cho et al. 2018, measured | 2.63 | 2.729 | +0.099 | 0.42 | MPa |
+| Welded steel cylinder RS-I collapses | Cho et al. 2018, measured | 2.16 | 2.042 | -0.12 | 0.35 | MPa |
+| Welded steel cylinder RS-II collapses | Cho et al. 2018, measured | 2.409 | 2.374 | -0.035 | 0.39 | MPa |
+| All nine, formula over measured | Cho et al. 2018 | 1 | 0.9743 | -0.026 | 0.08 |  |
+| Ten aluminium skins buckle, measured over von Mises | Dow, NASA TN D-3111 | 0.88 | 0.8697 | -0.01 | 0.03 |  |
+| Steel ball of 2 m, 5 mm, buckles in theory | Zoelly 1915 | 6.203 | 6.203 | +0 | 0.001 | MPa |
+| It holds of that when it does not yield | Krenzke 1963, 70 % | 0.7 | 0.7 | +0 | 0.01 |  |
+| Empty ball of 1 m under 1 MPa is gone after | Rayleigh 1917, 0.915 R sqrt (rho / p) | 29.28 | 29.29 | +0.0012 | 0.15 | ms |
+| Its suction 1 m away as it begins | Rayleigh 1917, p R | 1000 | 1000 | -0.01 | 5 | kPa |
+| Glass ball of 7.6 cm under 7 MPa, peak at 10 cm | Turner 2007, measured; the cushion is fitted to it | 26.1 | 26.37 | +0.27 | 2.6 | MPa |
+| Tank of 2 m half empty through a hole of 20 cm² | Torricelli, 0.61 | 153.3 | 154.2 | +0.92 | 1.5 | s |
+| Hole of 1 cm² at 200 m lets in | Torricelli, 0.61 | 3.925 | 3.923 | -0.0019 | 0.01 | kg/s |
+| The jet is | Torricelli | 62.66 | 62.66 | -0.0001 | 0.1 | m/s |
+| It pushes with | momentum, 2 C A dp | 246 | 246 | +0 | 1 | N |
+| Air left in a bell of 2 m at 30 m | Boyle, and Archimedes' level | 24.53 | 24.53 | +0.0015 | 0.3 | % |
+| Air pressed together at 100 m without losing heat | Poisson, T V^0.4 | 579.8 | 579.1 | -0.73 | 6 | K |
+| Pump of 10 l/s and 40 bar at 100 m moves | Q sqrt (1 - p / 40 bar) | 8.646 | 8.649 | +0.0032 | 0.03 | l/s |
+| Steel tube of 2 m, 10 mm, frames each 50 cm, folds at | its collapse pressure over the water's weight | 191.6 | 191.3 | -0.25 | 1 | m |
+| Water lost in 1200 odd steps with 12 walls, 7 valves, 7 pumps | the books | 0 | 1.179e-06 | +1.2e-06 | 0.01 | g |
+| Submarine with 97 kg of water loose in its bow lies bow down | statics, m z over m y | -2.222 | -2.242 | -0.02 | 0.25 | ° |
+| Screw of 0.7 m at 420 turns a minute, standing | K_T 0.45, Wageningen B series | 5.437 | 5.437 | +0 | 0.01 | kN |
+| Pump of 4 l/s takes out in a minute | its curve, 40 bar | 246.5 | 245.9 | -0.59 | 6 | kg |
+| Crate in a dry cabin 50 m down falls in 0.3 s | g t² / 2 | 0.4415 | 0.4634 | +0.022 | 0.05 | m |
+| 10 mm of steel keep out at 1 kHz, straight on | mass law, 20 lg (f m) - 42.3 | 55.6 | 55.52 | -0.075 | 0.2 | dB |
+
 # END physics

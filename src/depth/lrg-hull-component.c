@@ -297,7 +297,7 @@ static void
 look_below (LrgEntity3D *entity,
             Found       *found)
 {
-	GPtrArray *children = lrg_entity3d_get_children (entity);
+	g_autoptr(GPtrArray) children = lrg_entity3d_get_children (entity);
 	guint      i;
 
 	for (i = 0; children != NULL && i < children->len; i++)
