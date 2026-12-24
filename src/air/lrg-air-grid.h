@@ -117,6 +117,7 @@ GType lrg_air_debug_get_type (void) G_GNUC_CONST;
 typedef struct _LrgAirCell    LrgAirCell;
 typedef struct _LrgAirRoom    LrgAirRoom;
 typedef struct _LrgAirOpening LrgAirOpening;
+typedef struct _LrgAirWall    LrgAirWall;
 typedef struct _LrgAirHit     LrgAirHit;
 
 /**
@@ -232,6 +233,53 @@ LrgAirOpening * lrg_air_opening_copy (const LrgAirOpening *opening);
 
 LRG_AVAILABLE_IN_ALL
 void lrg_air_opening_free (LrgAirOpening *opening);
+
+/**
+ * LrgAirWall:
+ * @room_a: a room it closes; the smaller number
+ * @room_b: the room behind it, 0 when what is solid there is thicker than
+ *   0.75 m, @room_a for a thing that stands inside the room
+ * @material_a: the number of the material on the side of @room_a
+ * @material_b: that on the other side, 0 for none
+ * @area: m2, of one side
+ * @leakage: the open area of its cracks and holes in m2, from
+ *   lrg_air_material_get_leakage() of the tighter side
+ * @thickness: metres, a mean
+ * @center: (array fixed-size=3): the middle of it
+ * @normal: (array fixed-size=3): from @room_a to @room_b, 0 when it goes all
+ *   round
+ * @min: (array fixed-size=3): smallest corner of the box around it
+ * @max: (array fixed-size=3): largest corner
+ *
+ * What is closed between two rooms: all of it that has the same material on
+ * each side is one.  A closed door in a wall is therefore a wall of its own.
+ *
+ * Since: 0.34
+ */
+struct _LrgAirWall
+{
+	guint  room_a;
+	guint  room_b;
+	guint  material_a;
+	guint  material_b;
+	gfloat area;
+	gfloat leakage;
+	gfloat thickness;
+	gfloat center[3];
+	gfloat normal[3];
+	gfloat min[3];
+	gfloat max[3];
+};
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_air_wall_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_AIR_WALL (lrg_air_wall_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+LrgAirWall * lrg_air_wall_copy (const LrgAirWall *wall);
+
+LRG_AVAILABLE_IN_ALL
+void lrg_air_wall_free (LrgAirWall *wall);
 
 /**
  * LrgAirHit:
@@ -487,6 +535,30 @@ guint lrg_air_snapshot_get_n_openings (LrgAirSnapshot *self);
 LRG_AVAILABLE_IN_ALL
 const LrgAirOpening * lrg_air_snapshot_get_opening (LrgAirSnapshot *self,
                                                     guint           index);
+
+/**
+ * lrg_air_snapshot_get_n_walls:
+ * @self: an #LrgAirSnapshot
+ *
+ * Returns: how many walls close rooms
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_air_snapshot_get_n_walls (LrgAirSnapshot *self);
+
+/**
+ * lrg_air_snapshot_get_wall:
+ * @self: an #LrgAirSnapshot
+ * @index: 0 to lrg_air_snapshot_get_n_walls() - 1, in the order of the rooms
+ *
+ * Returns: (transfer none) (nullable): the wall
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const LrgAirWall * lrg_air_snapshot_get_wall (LrgAirSnapshot *self,
+                                              guint           index);
 
 /**
  * lrg_air_snapshot_get_material:

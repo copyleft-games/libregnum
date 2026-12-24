@@ -60,13 +60,14 @@ What a surface does to the air beside it, in =LRG_AIR_N_BANDS= (8) octave bands 
 | =grass= | 0.11 | 0.26 | 0.60 | 0.69 | 0.92 | 0.99 | 1000 |
 | =soil= | 0.15 | 0.25 | 0.40 | 0.55 | 0.60 | 0.60 | 1000 |
 | =grille= | 0 | 0 | 0 | 0 | 0.01 | 0.02 | 4 |
+| =door= | 0.28 | 0.22 | 0.17 | 0.09 | 0.10 | 0.11 | 20 |
 
 Where the numbers come from:
 
 - *Absorption*: [[https://sengpielaudio.com/calculator-RT60Coeff.htm][Sengpiel, RT60 coefficients]], the table most books print. =grass= and =soil= are the outdoor rows of the same family of tables, entered from memory and not checked against a source; =metal= and =grille= are estimates. 63 Hz and 8 kHz are not in such tables and repeat their neighbours, so *what a room does below 90 Hz rests on a guess*.
 - *Scattering* (=lrg_air_material_get_scattering()=, ISO 17497-1) is an estimate from how rough the surface is at 1 kHz, less at lower notes. Measured values belong there.
 - *Transmission* (=lrg_air_material_get_transmission()=) follows from the mass of a usual wall by the field-incidence mass law, 20 log_{10} (m f) - 47 dB. Double walls, the dip at the critical frequency and the edges of doors are not in it.
-- *Leakage* (=lrg_air_material_get_leakage()=) is the open share of the area, for gas and pressure; *heat* (=lrg_air_material_get_thermal()=) the usual values of building physics.
+- *Leakage* (=lrg_air_material_get_leakage()=) is the open share of the area, for gas and pressure. =door= is =wood= with 0.6 %, the cracks round a leaf in its frame (0.01 m^{2}, EN 12101-6, from memory); names never lead to it, a level asks for it; *heat* (=lrg_air_material_get_thermal()=) the usual values of building physics.
 
 ** Your own
 :PROPERTIES:

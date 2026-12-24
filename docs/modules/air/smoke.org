@@ -1,0 +1,96 @@
+* LrgAirSmoke
+:PROPERTIES:
+:CUSTOM_ID: air-smoke
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Smoke
+#+end_quote
+
+Air in detail, in a box that goes with the action: smoke that rises, lies under the ceiling, swirls round a corner and is drawn out through a window. It runs on the graphics card ([[file:../graphics/gpu-compute.org][LrgGpuCompute]]) or on worker threads, with the same results. Since 0.34.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: air-smoke-level
+:END:
+#+begin_src yaml
+- name: Air
+  components:
+    - {type: air-flow3d, props: {smoke: true, smoke-size-x: 6, smoke-size-y: 4, smoke-size-z: 6}}
+- name: Smouldering basket
+  components:
+    - {type: air-smoke3d, props: {soot: 0.02, watts: 900, radius: 0.13}}
+#+end_src
+
+=air-smoke3d= (=LrgAirSmokeComponent=, =lrg_air_smoke_component_new()=): =soot= in grams a second (0.01 a cigarette, 2 a smoke grenade), =watts=, =radius=, and =speed= along its own up for a vent. The box stands round the sources. The renderer draws it after what is solid; the path tracer takes it over (=lrg_path_tracer_set_smoke()=).
+
+** From code
+:PROPERTIES:
+:CUSTOM_ID: air-smoke-code
+:END:
+| Call | |
+|------+-|
+| =lrg_air_smoke_new()= | for an =LrgAirFlow= with a grid; cells of level 0 to 2 of that |
+| =lrg_air_smoke_step()= | after =lrg_air_flow_step()= |
+| =lrg_air_smoke_set_center()=, =lrg_air_smoke_get_box()= | the box moves in steps of 8 cells and keeps what is in both places; that step takes some 5 ms more of the calling thread |
+| =lrg_air_smoke_add_source()=, =lrg_air_smoke_set_source()=, =lrg_air_smoke_remove_source()= | chimneys, vents, burning things |
+| =lrg_air_smoke_puff()= | a muzzle, a blast |
+| =lrg_air_smoke_set_fire()= | every cell of an =LrgFireSystem= that burns |
+| =lrg_air_smoke_set_look()=, =lrg_air_smoke_render()= | colour and samples; drawing by hand |
+| =lrg_air_smoke_read()=, =lrg_air_smoke_finish()=, =lrg_air_smoke_get_time()=, =lrg_air_smoke_get_backend()= | |
+
+Properties: =swirl= (vorticity confinement), =mixing= (Smagorinsky's constant), =cooling=, =fading= (for games that want to see again), =cycles=.
+
+What it finds counts in the answers of the flow, on the graphics card some steps later, so cloth, papers and particles in the box move with it.
+
+** How
+:PROPERTIES:
+:CUSTOM_ID: air-smoke-how
+:END:
+Incompressible flow with the lift of warm air, on cells whose volumes and open faces are those of the shared grid.
+
+- Velocity: MacCormack with limits; pressure by conjugate gradients with a multigrid cycle each, on the card a fixed number of them from the pressure of the step before.
+- Warmth and smoke go through the faces of cells (van Leer's limiter): none is lost or made.
+- What is smaller than a cell mixes after Smagorinsky; =swirl= gives back some of what cells lose (Fedkiw, Stam and Jensen 2001).
+- Heat and smoke go through at most 0.6 of a cell at a time, in up to 8 goes a step on the card and 32 on the processor. Faster air than that carries them slower than itself (from 36 m/s on at 12.5 cm and 60 steps a second), but nothing is lost.
+- Air that comes in through a side of the box has the total pressure of the wind there.
+- Along walls air slides. The outer ring of cells has the wind and the rooms of the flow, and openings are led by what pressure drives through them (from 0.3 m/s on).
+- Light: soot takes 8700 m^{2}/kg out of it (Mulholland and Croarkin 2000). The sun comes through its shadow cascades and through the smoke, the sky from above. Rays at half the resolution stop softly at what is in the way. Smoke over 770 K glows.
+
+** The checks
+:PROPERTIES:
+:CUSTOM_ID: air-smoke-checks
+:END:
+=tests/test-air-smoke.c= and =tests/test-path-tracer.c=:
+
+| | Found | Expected | Source |
+|-+-------+----------+--------|
+| Smoke and heat after 4 s, closed room | 0.014005 kg, 56.4 K m^{3} | 0.014, 56.4 | |
+| Cold air under warm air, 1 m deep | 0.375 m/s | 0.396 | Benjamin 1968 |
+| 2.5 m over a fire of 20 kW | 2.5 m/s, 42 K | 2.2, 36 | McCaffrey 1979 |
+| 30 blasts of up to 300 m/s, steps of 0.1 to 100 ms | 0.03000 kg, nothing under 293.1 K | 0.03000, 293.15 | |
+| Gale of 20 m/s at 263 K along a wall, 15 s | 26 m/s at most, 263.15 K at least | gusts of 29 | EN 1991-1-4 |
+| Graphics card against processor, 1.5 s | 2.2 % of the smoke elsewhere with 1 cycle, 0.2 % with 2 | | |
+| Path tracer: 2 m of black smoke | 0.1759 | 0.1755 | Beer and Lambert |
+| of white smoke in an even sky | 1.0000 | 1 | |
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: air-smoke-costs
+:END:
+| Cells | | Arc B390, 1 cycle | 2 cycles | calling thread |
+|-------+-+-------------------+----------+----------------|
+| 48 x 32 x 48 | 6 x 4 x 6 m at 12.5 cm | 2.1 ms | 2.9 ms | 1.2 to 1.5 ms |
+| 64 x 40 x 64 | 8 x 5 x 8 m | 3.7 ms | | 2.4 ms |
+
+Measured beside other work on the machine. The processor took 40 ms for the smaller box on a machine that was busy with other work: it wants cells twice as large (=smoke-level: 1=).
+
+** Where it stops being right
+:PROPERTIES:
+:CUSTOM_ID: air-smoke-limits
+:END:
+- Hot gas does not swell: the balls of fire of explosions need more than this.
+- Transparent things are drawn after the smoke, whatever is in front.
+- Smoke is not seen in the mirrors of the live renderer.
+- With 1 cycle a violent blast leaves up to half as much heat again as it brought, some tenths of a kelvin in a room: even air is kept even, and what the pressure leaves over is counted against that.
+- One box a level.
+- Indoors live smoke is as bright as the flat ambient light, which knows no walls; the path tracer does.

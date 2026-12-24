@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Air
 #+end_quote
 
-One grid of solid and open space, shared by everything that moves through air. The plan is [[file:../../epics/air.org][the Air epic]]; so far there are the grid, a solver for low-frequency sound on it, and sound that travels through levels. Since 0.34.
+One grid of solid and open space, shared by everything that moves through air. The plan is [[file:../../epics/air.org][the Air epic]]; there are the grid, a solver for low-frequency sound on it, sound that travels through levels, shots and blasts, and the air itself: gas in rooms, wind, smoke, and what they do to bodies and cloth. Since 0.34.
 
 - [[file:grid.org][LrgAirGrid]]: a level as cells with materials, rooms and openings; live changes; snapshots for any thread. *The contract every later system builds on.*
 - [[file:materials.org][LrgAirMaterial]]: what surfaces absorb, scatter, let through and leak, and =LrgAirSurfaceComponent=, which names them in levels
@@ -15,6 +15,12 @@ One grid of solid and open space, shared by everything that moves through air. T
 - [[file:shots.org][Shots, impacts and guns]]: =LrgShotProfile=, =LrgImpact=, =LrgAirGunComponent= (=air-gun3d=), =LrgContactSounds= (=air-contacts3d=), =LrgAirPulse= and =LrgAirSoundBus=, and =LrgAirFreeField=
 - [[file:blast.org][Blast waves]]: =LrgBlastWave=, =LrgBlastField= and =LrgAirChargeComponent= (=air-charge3d=), from published measurements, through rooms, on bodies, panes and walls
 - [[file:microphone.org][LrgAirMicrophone]]: a worn camera, a phone, an ear
+- [[file:flow.org][LrgAirFlow]]: the air of a level, one question for all of it, =air-flow3d=, and what follows the wind
+- [[file:gas.org][LrgAirGas]]: pressure, temperature and mixture of rooms, tanks, fires, lost air
+- [[file:wind.org][LrgAirWind]]: wind round buildings and hills, gusts, pressure on facades
+- [[file:forces.org][LrgAirForces]]: drag, lift and pressure on rigid bodies
+- [[file:smoke.org][LrgAirSmoke]]: air in detail near the action, with smoke that is lit
+- [[file:pane.org][LrgAirPaneComponent]]: windows that break under the pressure of the air
 - [[file:../graphics/gpu-compute.org][LrgGpuCompute]]: the graphics card, with or without a window
 
 *Headers* - =air/*.h= (through =<libregnum.h>=)

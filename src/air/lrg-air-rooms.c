@@ -1424,6 +1424,7 @@ sum_page (LrgAirSnapshot *snap,
 			add_share (page->shares, &g_array_index (rooms->shares, AirRoomShare, j));
 		g_array_append_vals (page->faces, rooms->faces->data, rooms->faces->len);
 	}
+	_lrg_air_walls_sum (page);
 }
 
 static void
@@ -1518,6 +1519,7 @@ make_tables (LrgAirSnapshot *snap)
 				break;
 		make_openings (snap, (AirRoomFace *const *) &faces->pdata[first], last - first);
 	}
+	_lrg_air_walls_table (snap);
 }
 
 /* ==========================================================================
@@ -1585,6 +1587,8 @@ count_range (gsize    first,
 
 		count_brick (job->snap, air_rooms (job->snap, brick), (gint) (brick % (gsize) n[0]),
 		             (gint) (brick / (gsize) n[0] % (gsize) n[1]), (gint) (brick / (gsize) n[0] / (gsize) n[1]));
+		_lrg_air_walls_count (job->snap, air_rooms (job->snap, brick), (gint) (brick % (gsize) n[0]),
+		                      (gint) (brick / (gsize) n[0] % (gsize) n[1]), (gint) (brick / (gsize) n[0] / (gsize) n[1]));
 	}
 }
 
@@ -1871,7 +1875,8 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 		g_free (area.basin);
 	}
 
-	/* 3. count; a brick also counts its ways into the next ones */
+	/* 3. count; a brick also counts its ways into the next ones, and walls that
+	 * begin in the one before */
 	g_hash_table_iter_init (&iter, edited);
 	while (g_hash_table_iter_next (&iter, &key, NULL))
 	{
@@ -1881,9 +1886,14 @@ _lrg_air_rooms_update (LrgAirSnapshot       *snap,
 
 		g_hash_table_add (recount, key);
 		for (k = 0; k < 3; k++)
+		{
+			gsize stride = k == 0 ? 1u : k == 1 ? (gsize) snap->n[0] : (gsize) snap->n[0] * (gsize) snap->n[1];
+
 			if (b[k] > 0)
-				g_hash_table_add (recount, GSIZE_TO_POINTER (brick - (k == 0 ? 1u : k == 1 ? (gsize) snap->n[0]
-				                                                      : (gsize) snap->n[0] * (gsize) snap->n[1])));
+				g_hash_table_add (recount, GSIZE_TO_POINTER (brick - stride));
+			if (b[k] < snap->n[k] - 1)
+				g_hash_table_add (recount, GSIZE_TO_POINTER (brick + stride));
+		}
 	}
 	list = g_new (gsize, g_hash_table_size (recount) + 1u);
 	g_hash_table_iter_init (&iter, recount);

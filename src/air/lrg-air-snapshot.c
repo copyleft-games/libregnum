@@ -128,6 +128,7 @@ _lrg_air_rooms_drop_counts (AirRooms *self)
 		clear_share (&g_array_index (self->shares, AirRoomShare, i));
 	g_clear_pointer (&self->shares, g_array_unref);
 	g_clear_pointer (&self->faces, g_array_unref);
+	g_clear_pointer (&self->walls, g_array_unref);
 }
 
 const AirLink *
@@ -232,6 +233,7 @@ _lrg_air_page_forget (AirPage *page)
 		clear_share (&g_array_index (page->shares, AirRoomShare, i));
 	g_clear_pointer (&page->shares, g_array_unref);
 	g_clear_pointer (&page->faces, g_array_unref);
+	g_clear_pointer (&page->walls, g_array_unref);
 }
 
 AirPage *
@@ -249,6 +251,7 @@ _lrg_air_page_edit (LrgAirSnapshot *snap,
 	page->serial = snap->serial;
 	page->shares = NULL;
 	page->faces = NULL;
+	page->walls = NULL;
 	for (i = 0; i < AIR_PAGE; i++)
 	{
 		(void) g_atomic_rc_box_acquire (page->fine[i]);
@@ -274,6 +277,7 @@ _lrg_air_snapshot_fork (const LrgAirSnapshot *from)
 		self->pages[i] = g_atomic_rc_box_acquire (from->pages[i]);
 	self->room_table = NULL;
 	self->openings = NULL;
+	self->walls = NULL;
 	self->materials = NULL;
 	return self;
 }
@@ -297,6 +301,7 @@ snapshot_clear (gpointer data)
 	g_free (self->pages);
 	g_clear_pointer (&self->room_table, g_array_unref);
 	g_clear_pointer (&self->openings, g_array_unref);
+	g_clear_pointer (&self->walls, g_array_unref);
 	g_clear_pointer (&self->materials, g_ptr_array_unref);
 }
 

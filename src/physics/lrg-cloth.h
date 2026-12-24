@@ -729,6 +729,41 @@ void lrg_cloth_set_wind (LrgCloth     *self,
                          const gfloat *velocity);
 
 /**
+ * LrgClothWindFunc:
+ * @point: (array fixed-size=3): a vertex in the world
+ * @out_velocity: (out caller-allocates) (array fixed-size=3): the air there,
+ *   m/s
+ * @user_data: what was given with the function
+ *
+ * How the air moves at a point; lrg_air_flow_get_velocity() is one.
+ *
+ * Since: 0.34
+ */
+typedef void (*LrgClothWindFunc) (const gfloat *point,
+                                  gfloat       *out_velocity,
+                                  gpointer      user_data);
+
+/**
+ * lrg_cloth_set_wind_func:
+ * @self: an #LrgCloth
+ * @func: (nullable) (scope notified) (closure user_data) (destroy destroy):
+ *   the air at each vertex, or %NULL for lrg_cloth_set_wind() alone
+ * @user_data: for @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * A wind that is not the same all over the cloth, added to
+ * lrg_cloth_set_wind().  Called in lrg_cloth_step() for a quarter of the
+ * vertices at a time.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_cloth_set_wind_func (LrgCloth         *self,
+                              LrgClothWindFunc  func,
+                              gpointer          user_data,
+                              GDestroyNotify    destroy);
+
+/**
  * lrg_cloth_get_wind:
  * @self: an #LrgCloth
  * @out: (out caller-allocates) (array fixed-size=3): the wind velocity

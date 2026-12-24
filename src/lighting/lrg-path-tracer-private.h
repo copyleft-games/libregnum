@@ -354,6 +354,36 @@ typedef struct
 	gfloat     s_ambient[3];     /* over 4 pi */
 } PtAir;
 
+/* --- smoke: lrg-path-tracer-smoke.c --------------------------------------------- */
+
+typedef struct
+{
+	gfloat  lo[3];
+	gfloat  h;
+	gint    n[3];
+	gfloat *cells;               /* 4 a cell: extinction in 1/m, K over 293 */
+	gfloat  most;                /* the largest extinction */
+	gfloat  tint[3];             /* the share of the light that it scatters */
+} PtSmoke;
+
+G_GNUC_INTERNAL void     _lrg_pt_smoke_unref         (PtSmoke       *self);
+G_GNUC_INTERNAL gboolean _lrg_pt_smoke_range         (const PtSmoke *self,
+                                                      const gfloat  *o,
+                                                      const gfloat  *d,
+                                                      gfloat         t_max,
+                                                      gfloat        *out_from,
+                                                      gfloat        *out_to);
+G_GNUC_INTERNAL gfloat   _lrg_pt_smoke_at            (const PtSmoke *self,
+                                                      const gfloat  *p,
+                                                      gfloat        *out_heat);
+G_GNUC_INTERNAL gfloat   _lrg_pt_smoke_left          (const PtSmoke *self,
+                                                      const gfloat  *o,
+                                                      const gfloat  *d,
+                                                      gfloat         t_max);
+/* Takes the reference; NULL for none. */
+G_GNUC_INTERNAL void     _lrg_path_tracer_take_smoke (LrgPathTracer *self,
+                                                      PtSmoke       *smoke);
+
 /* --- the scene ----------------------------------------------------------------- */
 
 /* The values of LrgPathTracerSettings. */
@@ -452,6 +482,7 @@ typedef struct
 	guint     *decal_order;
 
 	PtAir      air;
+	PtSmoke   *smoke;            /* nullable */
 } PtScene;
 
 /* What one camera sample returns besides its light. */

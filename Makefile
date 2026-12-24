@@ -623,6 +623,15 @@ PUBLIC_HEADERS := \
 	src/air/lrg-contact-sounds.h \
 	src/air/lrg-air-gun-component.h \
 	src/air/lrg-air-charge-component.h \
+	src/air/lrg-air-gas.h \
+	src/air/lrg-air-wind.h \
+	src/air/lrg-air-flow.h \
+	src/air/lrg-air-forces.h \
+	src/air/lrg-air-follow.h \
+	src/air/lrg-air-smoke.h \
+	src/air/lrg-air-flow-component.h \
+	src/air/lrg-air-smoke-component.h \
+	src/air/lrg-air-pane-component.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1665,6 +1674,7 @@ SOURCES := \
 	src/air/lrg-air-snapshot.c \
 	src/air/lrg-air-coarse.c \
 	src/air/lrg-air-rooms.c \
+	src/air/lrg-air-walls.c \
 	src/air/lrg-air-grid.c \
 	src/air/lrg-air-grid-world.c \
 	src/air/lrg-air-wave.c \
@@ -1683,6 +1693,18 @@ SOURCES := \
 	src/air/lrg-contact-sounds.c \
 	src/air/lrg-air-gun-component.c \
 	src/air/lrg-air-charge-component.c \
+	src/air/lrg-air-gas.c \
+	src/air/lrg-air-poisson.c \
+	src/air/lrg-air-wind.c \
+	src/air/lrg-air-flow.c \
+	src/air/lrg-air-forces.c \
+	src/air/lrg-air-follow.c \
+	src/air/lrg-air-smoke.c \
+	src/air/lrg-air-smoke-gpu.c \
+	src/air/lrg-air-smoke-draw.c \
+	src/air/lrg-air-flow-component.c \
+	src/air/lrg-air-smoke-component.c \
+	src/air/lrg-air-pane-component.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -1909,6 +1931,7 @@ SOURCES := \
 	src/lighting/lrg-path-tracer-trace.c \
 	src/lighting/lrg-path-tracer-denoise.c \
 	src/lighting/lrg-path-tracer-water.c \
+	src/lighting/lrg-path-tracer-smoke.c \
 	src/lighting/lrg-environment.c \
 	src/lighting/lrg-backdrop.c \
 	src/lighting/lrg-backdrop-sky.c \

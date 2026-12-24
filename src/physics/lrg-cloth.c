@@ -180,6 +180,13 @@ struct _LrgCloth
 	/* parameters */
 	gfloat     gravity[3];
 	gfloat     wind[3];
+	/* the air at each vertex, on top of @wind; NULL without a function */
+	LrgClothWindFunc wind_func;
+	gpointer         wind_data;
+	GDestroyNotify   wind_destroy;
+	gfloat          *air;
+	guint            n_air;
+	guint            air_turn;
 	guint      substeps;
 	gfloat     stretch_compliance;
 	gfloat     shear_compliance;
@@ -428,6 +435,7 @@ lrg_cloth_finalize (GObject *object)
 {
 	LrgCloth *self = LRG_CLOTH (object);
 
+	lrg_cloth_set_wind_func (self, NULL, NULL, NULL);
 	free_geometry (self);
 	g_clear_pointer (&self->edges, g_array_unref);
 	g_clear_pointer (&self->bends, g_array_unref);
@@ -2318,7 +2326,8 @@ accumulate_drag (LrgCloth *self)
 		for (k = 0; k < 3; k++)
 		{
 			n[k] /= len;
-			vrel[k] = self->wind[k]
+			vrel[k] = (self->air == NULL ? self->wind[k]
+			                             : self->wind[k] + (self->air[3 * a + k] + self->air[3 * b + k] + self->air[3 * c + k]) / 3.0f)
 			          - (self->vel[3 * a + k] + self->vel[3 * b + k] + self->vel[3 * c + k]) / 3.0f;
 		}
 		vn = v3_dot (vrel, n);
@@ -2923,6 +2932,47 @@ lrg_cloth_get_dynamics_world (LrgCloth *self)
 	return self->world;
 }
 
+/* Asks for the air at a quarter of the vertices, at all of them the first
+ * time. */
+static void
+look_at_air (LrgCloth *self)
+{
+	guint stride = 4;
+	guint i;
+
+	if (self->wind_func == NULL)
+		return;
+	if (self->air == NULL || self->n_air != self->n_vertices)
+	{
+		g_free (self->air);
+		self->air = g_new0 (gfloat, 3 * (gsize) self->n_vertices);
+		self->n_air = self->n_vertices;
+		stride = 1;
+	}
+	if (self->n_vertices <= 64)
+		stride = 1;
+	self->air_turn = (self->air_turn + 1u) % stride;
+	for (i = self->air_turn; i < self->n_vertices; i += stride)
+		self->wind_func (self->pos + 3 * i, self->air + 3 * i, self->wind_data);
+}
+
+void
+lrg_cloth_set_wind_func (LrgCloth         *self,
+                         LrgClothWindFunc  func,
+                         gpointer          user_data,
+                         GDestroyNotify    destroy)
+{
+	g_return_if_fail (LRG_IS_CLOTH (self));
+
+	if (self->wind_destroy != NULL)
+		self->wind_destroy (self->wind_data);
+	self->wind_func = func;
+	self->wind_data = user_data;
+	self->wind_destroy = destroy;
+	g_clear_pointer (&self->air, g_free);
+	self->n_air = 0;
+}
+
 void
 lrg_cloth_step (LrgCloth *self,
                 gfloat    dt)
@@ -2938,6 +2988,7 @@ lrg_cloth_step (LrgCloth *self,
 	if (self->dirty)
 		build_constraints (self);
 
+	look_at_air (self);
 	h = dt / (gfloat) self->substeps;
 	self->contact_count = 0;
 	update_collider_cache (self);

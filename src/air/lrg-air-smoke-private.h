@@ -1,0 +1,153 @@
+/* lrg-air-smoke-private.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgAirSmoke inside: the box, its two solvers and its drawing.
+ */
+
+#pragma once
+
+#include "lrg-air-smoke.h"
+#include "lrg-air-flow-private.h"
+#include "lrg-air-poisson-private.h"
+
+G_BEGIN_DECLS
+
+#define SMOKE_BLOCK     8            /* cells it moves by */
+#define SMOKE_REFERENCE 293.15f      /* K, that temperatures are kept against */
+#define SMOKE_EXTINCT   8700.0f      /* m2/kg: Mulholland and Croarkin 2000 */
+#define SMOKE_SOURCES   64
+
+/* A ball in which something comes into the air in this step. */
+typedef struct
+{
+	gfloat center[3];            /* cells */
+	gfloat radius;
+	gfloat velocity[3];
+	gfloat blend;                /* of the velocity, 0 .. 1 */
+	gfloat smoke;                /* kg/m3 that is added at its middle */
+	gfloat heat;                 /* K */
+	gfloat pad[2];
+} SmokeBall;
+
+/* What the air round the box says about a cell. */
+typedef struct
+{
+	guint32 cell;
+	gfloat  weight;              /* 0: nothing any more */
+	gfloat  heat;                /* K over the reference */
+	gfloat  smoke;
+	gfloat  velocity[4];
+} SmokeEdge;
+
+typedef struct
+{
+	guint  id;                   /* 0: only now */
+	gfloat point[3];
+	gfloat radius;
+	gfloat velocity[3];
+	gboolean blows;
+	gfloat smoke;                /* kg/s, or kg */
+	gfloat watts;                /* W, or J */
+} SmokeSource;
+
+typedef struct _SmokeGpu SmokeGpu;
+
+struct _LrgAirSmoke
+{
+	GObject          parent_instance;
+
+	LrgAirFlow      *flow;
+	LrgAirSnapshot  *snap;
+	guint64          serial;
+	guint            level;
+	gfloat           h;
+	gint             n[3];
+	gint             first[3];       /* the cell of the grid that cell 0 is */
+	gsize            total;
+	LrgAirBackend    backend;
+
+	/* the place: ring cells (at the sides of the box) have volume -1 */
+	gfloat          *g[3];
+	gfloat          *volume;
+	gboolean         place_new;
+	AirPoisson      *poisson;
+
+	/* the processor's */
+	LrgWorkerTeam   *team;
+	gfloat          *u[3];           /* through the face to the next cell, m/s */
+	gfloat          *w[3];
+	gfloat          *x[3];
+	gfloat          *heat;           /* K over the reference */
+	gfloat          *smoke;          /* kg/m3 */
+	gfloat          *heat2;
+	gfloat          *smoke2;
+	gfloat          *pressure;
+	gfloat          *rhs;
+	SmokeEdge       *edge;           /* a cell each */
+
+	GArray          *patches;        /* SmokeEdge, of this step */
+	GArray          *openings;       /* guint32: cells led by streams */
+	guint            turn;
+	gfloat           fastest;        /* sum of |u| out of a cell, m/s */
+	gint             shift[3];       /* cells it has to move before the next step */
+
+	GArray          *sources;        /* SmokeSource */
+	guint            next_id;
+	LrgFireSystem   *fire;
+	gfloat           fire_watts;
+	gfloat           fire_smoke;
+
+	gfloat           swirl;
+	gfloat           mixing;
+	gfloat           cooling;
+	gfloat           fading;
+	guint            cycles;
+
+	SmokeGpu        *gpu;
+	gdouble          ms;
+
+	/* drawing: lrg-air-smoke-draw.c */
+	gfloat           color[3];
+	guint            steps;
+	gpointer         draw;
+	guint            version;        /* of what is in the box */
+};
+
+/* lrg-air-smoke-gpu.c */
+G_GNUC_INTERNAL SmokeGpu * _lrg_air_smoke_gpu_new   (LrgAirSmoke     *self,
+                                                     LrgGpuCompute   *compute,
+                                                     GError         **error);
+G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_free  (SmokeGpu        *gpu);
+G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_place (LrgAirSmoke     *self);
+G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_step  (LrgAirSmoke     *self,
+                                                     gfloat           dt,
+                                                     const SmokeBall *balls,
+                                                     guint            n_balls);
+/* Velocity (at the middle of the cells), heat and smoke, 5 a cell: of now, or
+ * of some steps ago without waiting. */
+G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_read  (LrgAirSmoke     *self,
+                                                     gboolean         now,
+                                                     gfloat          *out);
+/* Velocity, heat and smoke, 5 numbers a cell, into all cells; or into those that
+ * were not in the box before it went by @by cells, the others keep theirs. */
+G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_fill  (LrgAirSmoke     *self,
+                                                     const gfloat    *fresh);
+G_GNUC_INTERNAL void       _lrg_air_smoke_gpu_move  (LrgAirSmoke     *self,
+                                                     const gint      *by,
+                                                     const gfloat    *fresh);
+/* Makes the picture of it for drawing: a 3D texture, GL id. */
+G_GNUC_INTERNAL guint      _lrg_air_smoke_gpu_texture (LrgAirSmoke   *self,
+                                                       const gfloat  *to_sun);
+G_GNUC_INTERNAL LrgGpuCompute * _lrg_air_smoke_gpu_compute (SmokeGpu *gpu);
+
+/* lrg-air-smoke-draw.c */
+G_GNUC_INTERNAL void       _lrg_air_smoke_draw_free (LrgAirSmoke     *self);
+/* Extinction (1/m), kelvin, and what reaches it of the sun, 4 a cell; on the
+ * processor. */
+G_GNUC_INTERNAL gfloat   * _lrg_air_smoke_picture   (LrgAirSmoke     *self,
+                                                     const gfloat    *to_sun);
+
+G_END_DECLS

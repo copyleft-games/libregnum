@@ -172,6 +172,12 @@ TEST_SOURCES := \
 	test-air-sound.c \
 	test-air-shot.c \
 	test-air-gun.c \
+	test-air-gas.c \
+	test-air-wind.c \
+	test-air-forces.c \
+	test-air-flow.c \
+	test-air-smoke.c \
+	test-air-pane.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-probe-grid.c \
