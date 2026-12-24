@@ -21,6 +21,7 @@
 #include "lrg-editor-pixel-editor.h"
 #include "../lrg-editor-app-private.h"
 #include "../lrg-editor-console-panel.h"
+#include "../../../atlas/lrg-sheet-file-private.h"
 #include "../../../atlas/lrg-sprite-sheet.h"
 #include "../../../atlas/lrg-sprite-animation.h"
 #include "../../../ui/lrg-color-picker.h"
@@ -1233,47 +1234,43 @@ change_palette (LrgEditorPixelEditor *self,
 	lrg_editor_pixel_document_end (self->document, TRUE);
 }
 
-/* Whether STEM.rsprite and STEM.png can be written: neither is there, or
- * they are a sheet and its image. */
+/* Whether the sheet @path can be written: it is not there, or it is one of
+ * ours, which its image shows.  The image's own name is chosen by the export. */
 static gboolean
-is_sheet_target (LrgEditorPixelEditor *self,
-                 const gchar          *stem)
+is_sheet_target (const gchar *path)
 {
-	g_autofree gchar          *png = g_strconcat (stem, ".png", NULL);
-	g_autofree gchar          *rsprite = g_strconcat (stem, ".rsprite", NULL);
-	g_autofree gchar          *name = g_path_get_basename (png);
 	g_autoptr(LrgSpriteSheet)  sheet = NULL;
+	g_autofree gchar          *dir = g_path_get_dirname (path);
+	g_autofree gchar          *image = NULL;
 
-	if (g_strcmp0 (png, lrg_editor_pixel_document_get_path (self->document)) == 0)
+	if (!g_file_test (path, G_FILE_TEST_EXISTS))
+		return TRUE;
+	sheet = lrg_sprite_sheet_new_from_rsprite_file (path, NULL);
+	if (sheet == NULL || lrg_sprite_sheet_get_texture_path (sheet) == NULL)
 		return FALSE;
-	if (!g_file_test (rsprite, G_FILE_TEST_EXISTS))
-		return !g_file_test (png, G_FILE_TEST_EXISTS);
-	sheet = lrg_sprite_sheet_new_from_rsprite_file (rsprite, NULL);
-	return sheet != NULL && g_strcmp0 (lrg_sprite_sheet_get_texture_path (sheet), name) == 0;
+	image = g_canonicalize_filename (lrg_sprite_sheet_get_texture_path (sheet), dir);
+	return _lrg_sheet_is_generated (image);
 }
 
 /* The sprite sheet beside the picture: hero.aseprite to hero.rsprite, or
- * hero-sheet.rsprite when hero.png is the picture itself or of somebody
- * else.  A sheet from before is replaced. */
+ * hero-sheet.rsprite when that one is a sheet of somebody else.  A sheet from
+ * before is replaced. */
 static void
 export_sheet (LrgEditorPixelEditor *self)
 {
 	const gchar       *path = lrg_editor_pixel_document_get_path (self->document);
 	const gchar       *dot = strrchr (path, '.');
 	g_autofree gchar  *stem = g_strndup (path, (gsize) (dot - path));
-	g_autofree gchar  *target = g_strdup (stem);
-	g_autofree gchar  *output = NULL;
+	g_autofree gchar  *output = g_strconcat (stem, ".rsprite", NULL);
 	g_autoptr(GError)  error = NULL;
 	g_autofree gchar  *text = NULL;
 	guint              i;
 
-	/* never over a picture somebody else made */
-	for (i = 1; !is_sheet_target (self, target); i++)
+	for (i = 1; !is_sheet_target (output); i++)
 	{
-		g_free (target);
-		target = i == 1 ? g_strconcat (stem, "-sheet", NULL) : g_strdup_printf ("%s-sheet-%u", stem, i);
+		g_free (output);
+		output = i == 1 ? g_strconcat (stem, "-sheet.rsprite", NULL) : g_strdup_printf ("%s-sheet-%u.rsprite", stem, i);
 	}
-	output = g_strconcat (target, ".rsprite", NULL);
 	if (!lrg_editor_pixel_document_export (self->document, output, 1, &error))
 	{
 		notify (self, EDITOR_NOTIFY_ERROR, error->message);

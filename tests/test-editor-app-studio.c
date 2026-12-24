@@ -321,29 +321,46 @@ test_export (EditorAppFixture *f,
              gconstpointer     data)
 {
 	g_autofree gchar *sheet = NULL;
+	g_autofree gchar *picture = NULL;
 	g_autofree gchar *second = NULL;
-	g_autofree gchar *third = NULL;
 	g_autofree gchar *image = NULL;
+	g_autofree gchar *third = NULL;
+	g_autofree gchar *before = NULL;
+	g_autofree gchar *after = NULL;
 	g_autofree gchar *text = NULL;
 
 	open_picture (f);
 	sheet = g_build_filename (f->project, "art", "hero.rsprite", NULL);
-	image = g_build_filename (f->project, "art", "hero-sheet.png", NULL);
+	picture = g_build_filename (f->project, "art", "hero.png", NULL);
 	second = g_build_filename (f->project, "art", "hero-sheet.rsprite", NULL);
+	image = g_build_filename (f->project, "art", "hero-sheet.png", NULL);
 	third = g_build_filename (f->project, "art", "hero-sheet-2.rsprite", NULL);
 	efx_click_widget (f, efx_find (f, "pixel-export"));
 	g_assert_true (g_file_test (sheet, G_FILE_TEST_EXISTS));
 	efx_click_widget (f, efx_find (f, "pixel-export"));
 	g_assert_false (g_file_test (second, G_FILE_TEST_EXISTS));
 
-	/* hero.png and hero-sheet.png of somebody else */
-	g_assert_cmpint (g_unlink (sheet), ==, 0);
-	g_assert_true (g_file_set_contents (image, "mine", -1, NULL));
+	/* now hero.rsprite is a sheet of a picture we did not make: it stays, and
+	 * so does the picture, however often we export */
+	g_assert_true (g_file_set_contents (picture, "mine", -1, NULL));
+	g_assert_true (g_file_get_contents (sheet, &before, NULL, NULL));
 	efx_click_widget (f, efx_find (f, "pixel-export"));
-	g_assert_true (g_file_get_contents (image, &text, NULL, NULL));
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	g_assert_true (g_file_get_contents (sheet, &after, NULL, NULL));
+	g_assert_cmpstr (before, ==, after);
+	g_assert_true (g_file_get_contents (picture, &text, NULL, NULL));
 	g_assert_cmpstr (text, ==, "mine");
+	g_assert_true (g_file_test (second, G_FILE_TEST_EXISTS));
+	g_assert_true (g_file_test (image, G_FILE_TEST_EXISTS));
+	g_assert_false (g_file_test (third, G_FILE_TEST_EXISTS));
+
+	/* a picture in the way alone does not make a new sheet each time */
+	g_assert_cmpint (g_unlink (sheet), ==, 0);
+	g_assert_cmpint (g_unlink (second), ==, 0);
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	efx_click_widget (f, efx_find (f, "pixel-export"));
+	g_assert_true (g_file_test (sheet, G_FILE_TEST_EXISTS));
 	g_assert_false (g_file_test (second, G_FILE_TEST_EXISTS));
-	g_assert_true (g_file_test (third, G_FILE_TEST_EXISTS));
 }
 
 /* A picture that was not saved comes back after a crash, as a step. */
