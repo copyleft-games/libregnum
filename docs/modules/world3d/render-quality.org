@@ -105,7 +105,7 @@ lrg_render_quality_revert (quality, "motion-blur");
 | =rain-amount= | 1 | 0.4 | 0.7 | 1 | 1 | 1 | The share of the falling drops and splashes that is drawn |
 | =rain-cover-resolution= | 512 | 256 | 512 | 512 | 1024 | 1024 | Texels along one side of the map that says what stands under a roof; 0 lets it rain through everything, without splashes |
 | =rain-cover-interval= | 4 | 8 | 6 | 4 | 4 | 4 | Frames between two drawings of that map |
-| =light-streaks= | 0 | 0 | 0 | 0 | 0.05 | 0.05 | The streaks lamps leave in the lens; drawn with the bloom |
+| =light-streaks= | 0 | 0 | 0 | 0 | 0 | 0 | The streaks lamps leave in the lens, 0.05 for a clean one; drawn with the bloom. For levels in the dark |
 
 As YAML a quality is a level's name, or a mapping with =level= and what differs from it. Names take dashes or underscores, choices are the names in the table. An unknown key or value is an error (=LRG_RENDER_QUALITY_ERROR=).
 

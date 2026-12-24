@@ -3,8 +3,9 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Fine enough for clean highlights. It is not simplified: large triangles
-# show in polished paint.
+# Fine enough for clean highlights. No point moves by more than a twentieth of a
+# millimetre: more would show in polished paint, and every pass draws it.
 shape: car-body.shape.yaml
 cell-size: 0.024
 smooth: 2
+simplify: 0.00005

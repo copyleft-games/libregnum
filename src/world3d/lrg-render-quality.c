@@ -46,10 +46,10 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "shadow-distance", KIND_NUMBER, 0.0, 100000.0, { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 } },
 	{ "shadow-strength", KIND_NUMBER, -1.0, 1.0, { -1.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
 	{ "sun-angle", KIND_NUMBER, 0.0, 90.0, { 0.0, 0.0, 0.0, 1.0, 1.0, 0.53 } },
-	{ "shadow-samples", KIND_COUNT, 4.0, 64.0, { 16.0, 8.0, 12.0, 12.0, 16.0, 20.0 } },
-	{ "far-shadow-interval", KIND_COUNT, 1.0, 8.0, { 1.0, 3.0, 2.0, 2.0, 2.0, 2.0 } },
-	{ "foliage-density", KIND_NUMBER, 0.0, 1.0, { 1.0, 0.3, 0.6, 0.85, 1.0, 1.0 } },
-	{ "foliage-distance", KIND_NUMBER, 0.1, 4.0, { 1.0, 0.45, 0.65, 0.85, 1.0, 1.0 } },
+	{ "shadow-samples", KIND_COUNT, 4.0, 64.0, { 16.0, 8.0, 12.0, 12.0, 16.0, 16.0 } },
+	{ "far-shadow-interval", KIND_COUNT, 1.0, 8.0, { 1.0, 3.0, 2.0, 3.0, 3.0, 3.0 } },
+	{ "foliage-density", KIND_NUMBER, 0.0, 1.0, { 1.0, 0.3, 0.6, 0.8, 0.85, 0.9 } },
+	{ "foliage-distance", KIND_NUMBER, 0.1, 4.0, { 1.0, 0.45, 0.65, 0.75, 0.8, 0.85 } },
 	{ "contact-shadows", KIND_SWITCH, 0.0, 1.0, { 0.0, 0.0, 0.0, 1.0, 1.0, 1.0 } },
 	{ "contact-length", KIND_NUMBER, 0.0, 100.0, { 0.25, 0.25, 0.25, 0.25, 0.25, 0.25 } },
 	{ "hdr-lighting", KIND_SWITCH, 0.0, 1.0, { 0.0, 1.0, 1.0, 1.0, 1.0, 1.0 } },
@@ -102,7 +102,7 @@ static const ValueInfo infos[LRG_QUALITY_N_VALUES] = {
 	{ "rain-amount", KIND_NUMBER, 0.0, 1.0, { 1.0, 0.4, 0.7, 1.0, 1.0, 1.0 } },
 	{ "rain-cover-resolution", KIND_COUNT, 0.0, 4096.0, { 512.0, 256.0, 512.0, 512.0, 1024.0, 1024.0 } },
 	{ "rain-cover-interval", KIND_COUNT, 1.0, 64.0, { 4.0, 8.0, 6.0, 4.0, 4.0, 4.0 } },
-	{ "light-streaks", KIND_NUMBER, 0.0, 10.0, { 0.0, 0.0, 0.0, 0.0, 0.05, 0.05 } },
+	{ "light-streaks", KIND_NUMBER, 0.0, 10.0, { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 } },
 };
 
 struct _LrgRenderQuality

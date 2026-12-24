@@ -7,4 +7,4 @@
 shape: car-seats.shape.yaml
 cell-size: 0.014
 smooth: 1
-simplify: 0.0008
+simplify: 0.0015

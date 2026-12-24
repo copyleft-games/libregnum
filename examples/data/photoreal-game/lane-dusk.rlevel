@@ -13,7 +13,7 @@ environment:
   ambient: {color: [0.10, 0.12, 0.17]}
   fog: {color: [0.175, 0.150, 0.140, 0.80], density: 0.0065}
   wet_weather: {rain: 0.75, wetness: 1.0, puddles: 0.62}
-  render_quality: {exposure_compensation: -0.7, bloom: 0.45}
+  render_quality: {exposure_compensation: -0.7, bloom: 0.45, light_streaks: 0.05}
 nodes:
   - name: Lamp
     components:
