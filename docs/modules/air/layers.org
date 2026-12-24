@@ -85,6 +85,7 @@ main (void)
 | =lrg_air_layers_heat()=, =lrg_air_layers_burn()= | heat at a height, and a fire of solid things that takes the oxygen of the layer it stands in |
 | =lrg_air_layers_ignite()=, =lrg_air_layers_get_burning()= | a pilot light at a height: the flame runs through the layers that can burn and leaves the rest |
 | =lrg_air_layers_get_flow()= | kg/s each way through an opening, and the height where it turns round |
+| =lrg_air_layers_take_from_gas()= | a saved game, a host or =lrg_air_gas_fill()= put other air into the rooms |
 | =lrg_air_layers_get_total()=, =lrg_air_layers_get_handover()= | the ledger: what there is, and what the layers and the gas disagreed about |
 
 Properties: =thickness= (0.6 m a layer; a room gets as many as its height needs, at most 16) and =mixing= (m^{2}/s that mixes every room whatever happens, 0 by default).
@@ -203,10 +204,12 @@ With layers the air of the head is not the mean of the room: in the test a child
 - Nothing condenses and nothing freezes out, as in the gas.
 - The exchange through an opening is that of a steady flow: a doorway that is opened does not swing.
 - A flame runs through the layers that can burn, but what it does to the pressure is only its heat; detonations are not this.
+- A saved game and a host keep what a room holds, not how it is spread over its height: on loading, the masses are those of the file and the shape of the profile is the one the layers had (=lrg_air_layers_take_from_gas()=), which for a level that has just begun is an even room.
+- The box of detailed air ([[file:smoke.org][LrgAirSmoke]]) carries heat and soot, not the other gases: it takes the air of the layers at its ring and gives its soot and heat back at the height they came out at, but propane that reaches the box is only in the layers, not in its cells.
 - Gas that pours into a room through a flat opening arrives at its neutral level in one step. With layers of 0.6 m that is near enough for a cellar, but a room cannot show a front that creeps down over it.
 
 ** API
 :PROPERTIES:
 :CUSTOM_ID: air-layers-api
 :END:
-=lrg_air_layers_new()=, =lrg_air_layers_get_gas()=, =lrg_air_breath_measure()=, =lrg_air_breath_copy()=, =lrg_air_breath_free()=, =lrg_air_breath_get_type()=, =LRG_AIR_MOST_LAYERS=
+=lrg_air_layers_new()=, =lrg_air_layers_get_gas()=, =lrg_air_layers_take_from_gas()=, =lrg_air_layers_burn()=, =lrg_air_layers_heat()=, =lrg_air_breath_measure()=, =lrg_air_breath_copy()=, =lrg_air_breath_free()=, =lrg_air_breath_get_type()=, =LRG_AIR_MOST_LAYERS=
