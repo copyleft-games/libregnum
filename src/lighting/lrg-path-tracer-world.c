@@ -906,6 +906,9 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 		lrg_path_tracer_set_environment (self, lrg_world3d_get_environment (world));
 		lrg_path_tracer_set_atmosphere (self, lrg_world3d_get_environment (world));
 	}
+	/* where LrgAirFlowComponent leaves it */
+	if (g_object_get_data (G_OBJECT (world), "lrg-air-smoke") != NULL)
+		lrg_path_tracer_set_smoke (self, g_object_get_data (G_OBJECT (world), "lrg-air-smoke"));
 	reader.tracer = self;
 	reader.world = world;
 	reader.shared = shared;

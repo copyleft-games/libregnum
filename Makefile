@@ -1900,6 +1900,7 @@ SOURCES := \
 	src/lighting/lrg-path-tracer-trace.c \
 	src/lighting/lrg-path-tracer-denoise.c \
 	src/lighting/lrg-path-tracer-water.c \
+	src/lighting/lrg-path-tracer-smoke.c \
 	src/lighting/lrg-environment.c \
 	src/lighting/lrg-backdrop.c \
 	src/lighting/lrg-backdrop-sky.c \

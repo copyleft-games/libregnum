@@ -40,6 +40,7 @@
 #include "../graphics/lrg-hdr-canvas.h"
 #include "../graphics/lrg-material.h"
 #include "../scene/lrg-mesh-data.h"
+#include "../air/lrg-air-smoke.h"
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "../cinematic/lrg-camera-shot.h"
@@ -591,6 +592,23 @@ void lrg_path_tracer_set_environment (LrgPathTracer  *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_atmosphere (LrgPathTracer  *self,
                                      LrgEnvironment *environment);
+
+/**
+ * lrg_path_tracer_set_smoke:
+ * @self: an #LrgPathTracer
+ * @smoke: (nullable): smoke, or %NULL for none
+ *
+ * Takes a copy of @smoke as it is now.  Light is scattered in it as often as
+ * it takes, dimmed by it on every way, also that to a lamp, so smoke throws
+ * shadows and is seen in mirrors and through glass.
+ * lrg_path_tracer_add_world() takes over the smoke of the world's
+ * #LrgAirFlowComponent.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_set_smoke (LrgPathTracer *self,
+                                LrgAirSmoke   *smoke);
 
 /**
  * lrg_path_tracer_set_sky_color:

@@ -732,6 +732,7 @@ struct _LrgPathTracer
 	GPtrArray             *waters;       /* LrgPathTracerWater */
 	GArray                *decals;       /* PtDecal */
 	PtAir                  air;
+	PtSmoke               *smoke;
 	GHashTable            *left_out;     /* what: why -> count */
 
 	gboolean               keep_assets;
@@ -880,6 +881,7 @@ lrg_path_tracer_finalize (GObject *object)
 	g_hash_table_unref (self->images);
 	g_clear_object (&self->environment);
 	g_ptr_array_unref (self->waters);
+	g_clear_pointer (&self->smoke, _lrg_pt_smoke_unref);
 	g_array_unref (self->decals);
 	g_hash_table_unref (self->left_out);
 	g_hash_table_unref (self->named);
@@ -1877,6 +1879,14 @@ lrg_path_tracer_set_atmosphere (LrgPathTracer  *self,
 	}
 }
 
+void
+_lrg_path_tracer_take_smoke (LrgPathTracer *self,
+                             PtSmoke       *smoke)
+{
+	g_clear_pointer (&self->smoke, _lrg_pt_smoke_unref);
+	self->smoke = smoke;
+}
+
 /* --- counts ------------------------------------------------------------------------- */
 
 guint
@@ -2500,6 +2510,7 @@ scene_free (PtScene *s)
 	for (i = 0; i < s->n_waters; i++)
 		_lrg_pt_water_unref (s->waters[i]);
 	g_free (s->waters);
+	g_clear_pointer (&s->smoke, _lrg_pt_smoke_unref);
 	g_free (s->water_glow);
 	for (i = 0; i < s->n_decals; i++)
 		for (k = 0; k < G_N_ELEMENTS (s->decals[i].tex); k++)
@@ -3086,6 +3097,7 @@ scene_freeze (LrgPathTracer *self)
 	}
 	freeze_sky (self, s);
 	s->air = self->air;
+	s->smoke = self->smoke != NULL ? g_atomic_rc_box_acquire (self->smoke) : NULL;
 	s->n_decals = self->decals->len;
 	if (s->n_decals > 0)
 	{
