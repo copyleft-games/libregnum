@@ -1094,7 +1094,7 @@ test_nonsense (void)
 	/* a day in one step */
 	lrg_bond_step (bond, 86400.0);
 	read_books (bond, &after);
-	compare_books (&before, &after, 1e-6);
+	compare_books (&before, &after, 1e-8);
 }
 
 /* A tank that is full to the brim and pumped into: its walls hold, nothing flies off. */

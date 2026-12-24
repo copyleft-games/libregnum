@@ -17,6 +17,7 @@ G_BEGIN_DECLS
 
 #define BOND_K          LRG_BOND_MAX_LIQUIDS
 #define BOND_N          LRG_AIR_N_SPECIES
+#define BOND_SLICES     8           /* of a tall opening */
 #define BOND_DRY        (-1e9)      /* the surface where there is no liquid */
 #define BOND_COLD       293.15      /* K: what is dissolved, dew and drops count with their heat at that */
 #define BOND_LEAST_GAS  1e-4        /* of a vessel that is full */
@@ -63,6 +64,7 @@ typedef struct
 	gdouble    temperature;         /* of it */
 	gdouble    start;               /* m from the beginning to where it begins */
 	gdouble    speed;               /* kg/s of liquid */
+	gdouble    guess[BOND_SLICES];  /* kg/s in the last part: where the next begins to look */
 	/* sums over a step */
 	gdouble    liquid;              /* m3 */
 	gdouble    gas;                 /* kg */
@@ -82,6 +84,8 @@ typedef struct
 	gdouble  spread;                /* m, of the cloud */
 	gdouble  age;
 	gdouble  share;                 /* of gas in the cloud */
+	gdouble  speed;                 /* m/s of a bubble as wide as */
+	gdouble  speed_of;              /* that, m */
 	gint     vessel;
 } BondCloud;
 

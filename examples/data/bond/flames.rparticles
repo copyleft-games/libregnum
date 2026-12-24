@@ -1,0 +1,29 @@
+version: 1
+name: Flames
+seed: 7
+loop: true
+emitters:
+- name: fire
+  max-particles: 600
+  renderer: {kind: billboard, blend: additive}
+  modules:
+  - {type: spawn-rate, rate: 300}
+  - {type: shape, shape: circle, radius: 0.75}
+  - {type: velocity, speed: [1.4, 3.2]}
+  - {type: lifetime, lifetime: [0.5, 1.1]}
+  - {type: size, size: [0.45, 0.85]}
+  - {type: rotation, rotation: [0, 360]}
+  - {type: size-over-life, curve: 0 0.6; 0.4 1; 1 0.25}
+  - {type: color-over-life, gradient: '0 #ffe0a0b0; 0.3 #ff9a30c0; 0.7 #e0480a90; 1 #30080000'}
+- name: smoke
+  max-particles: 260
+  renderer: {kind: billboard, blend: alpha}
+  modules:
+  - {type: spawn-rate, rate: 42}
+  - {type: shape, shape: circle, radius: 0.6}
+  - {type: velocity, speed: [1.3, 2.1]}
+  - {type: lifetime, lifetime: [2.0, 3.4]}
+  - {type: size, size: [0.5, 0.9]}
+  - {type: rotation, rotation: [0, 360]}
+  - {type: size-over-life, curve: 0 0.8; 1 3}
+  - {type: color-over-life, gradient: '0 #0a080600; 0.25 #080808a0; 0.7 #10101080; 1 #18181800'}

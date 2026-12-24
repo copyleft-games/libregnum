@@ -27,7 +27,6 @@
 #define HOLE_LOSS   2.687           /* 1 / 0.61^2 */
 #define PIPE_LOSS   1.5             /* a sharp entry and the speed that is lost at the end */
 #define STIFF       2e8             /* Pa: what a full vessel that is pressed together has against it */
-#define SLICES      8               /* of a tall opening */
 #define SOFT        1e-3            /* Pa, below which flow is linear */
 #define LEAST       1e-12           /* kg */
 
@@ -654,12 +653,13 @@ _lrg_bond_give_liquid (LrgBond       *self,
 	}
 }
 
-/* Takes up to @kg of what is at @y; returns how much, of what and how warm. */
+/* Takes up to @kg of what is at @y, on floors from within @radius; returns how much, of what and how warm. */
 static gdouble
 take_liquid (LrgBond       *self,
              const BondEnd *end,
              gdouble        y,
              gdouble        kg,
+             gdouble        radius,
              gdouble       *out_mass,
              gdouble       *out_temperature)
 {
@@ -704,7 +704,7 @@ take_liquid (LrgBond       *self,
 		return kg;
 	}
 	{
-		const gdouble done = -_lrg_liquid_flow_exchange (self->flow, end->point, 0.0, -kg / end->rho, NULL);
+		const gdouble done = -_lrg_liquid_flow_exchange (self->flow, end->point, radius, -kg / end->rho, NULL);
 
 		self->flow_given -= done;
 		out_mass[end->liquid] = done * end->rho;
@@ -722,6 +722,7 @@ take_liquid (LrgBond       *self,
 typedef struct
 {
 	guint    way;
+	guint    slice;
 	gboolean gas;
 	gboolean pipe;
 	guint    end[2];             /* into the ends */
@@ -1040,7 +1041,7 @@ add_streams (LrgBond *self,
 	s.high = G_MAXDOUBLE;
 	if (w->length <= 0.0f)
 	{
-		n = w->tall > 0.0f ? SLICES : 1u;
+		n = w->tall > 0.0f ? BOND_SLICES : 1u;
 		s.area = w->area * open / n;
 		s.loss = w->loss > 0.0f ? w->loss : HOLE_LOSS;
 		for (i = 0; i < n; i++)
@@ -1055,6 +1056,7 @@ add_streams (LrgBond *self,
 				s.under[k] = s.y[k] < end[k].surface;
 				s.p[k] = _lrg_bond_pressure_at (self, &end[k], s.y[k]);
 			}
+			s.slice = i;
 			drop = s.p[0] - s.p[1];
 			/* a hole has one height: what is between its two points is in the wall */
 			from = drop + (w->pump_flow > 0.0f ? w->pump_pressure : 0.0f) >= 0.0 ? 0u : 1u;
@@ -1282,12 +1284,13 @@ solve_group (LrgBond *self,
 			sum += fabs (m[i * n + j]);
 		/* what swings slowly is followed without damping, the rest by its end */
 		s[i]->late = s[i]->inertia > 0.0 && dt * dt * sum / s[i]->inertia < 0.05 ? 0.0 : 1.0;
-		s[i]->x = CLAMP (s[i]->had, s[i]->low, s[i]->high);
+		s[i]->x = CLAMP (g_array_index (self->pipes, BondPipe, s[i]->way).guess[s[i]->slice], s[i]->low, s[i]->high);
 	}
-	for (turn = 0; turn < 40; turn++)
+	for (turn = 0; turn < 24; turn++)
 	{
 		gdouble step = 1.0;
 		guint   half;
+		gdouble now = 0.0;
 		gboolean done = TRUE;
 
 		error = 0.0;
@@ -1309,9 +1312,9 @@ solve_group (LrgBond *self,
 			for (j = 0; j < n; j++)
 				a[i * n + j] = (i == j ? 1.0 : 0.0) + slope[i] * s[i]->late * m[i * n + j] * dt;
 		solve_dense (a, rest, n);
-		for (half = 0; half < 8; half++, step *= 0.5)
+		for (half = 0; half < 6; half++, step *= 0.5)
 		{
-			gdouble now = 0.0;
+			now = 0.0;
 
 			for (i = 0; i < n; i++)
 				s[i]->x = CLAMP (had[i] + step * rest[i], s[i]->low, s[i]->high);
@@ -1327,10 +1330,16 @@ solve_group (LrgBond *self,
 			if (now < (1.0 - 0.1 * step) * error)
 				break;
 		}
+		/* it goes round a corner of one of the laws: what is left comes in the next part */
+		if (half == 6 && now > 0.9 * error && turn > 4)
+			break;
 	}
 	for (i = 0; i < n; i++)
+	{
 		if (!isfinite (s[i]->x))
 			s[i]->x = 0.0;
+		g_array_index (self->pipes, BondPipe, s[i]->way).guess[s[i]->slice] = s[i]->x;
+	}
 }
 
 static gint
@@ -1352,7 +1361,6 @@ limit_step (LrgBond *self,
 {
 	g_autofree gdouble *gas = g_new0 (gdouble, n_spaces + 1u);
 	g_autofree gdouble *liquid = g_new0 (gdouble, n_spaces + 1u);
-	g_autofree gdouble *through = g_new0 (gdouble, n_spaces + 1u);
 	gdouble             part = 1.0;
 	guint               i;
 	guint               k;
@@ -1369,10 +1377,7 @@ limit_step (LrgBond *self,
 				if (s->gas)
 					gas[s->space[k]] += in;
 				else
-				{
 					liquid[s->space[k]] += in / s->rho;
-					through[s->space[k]] += MAX (in, 0.0) / s->rho;
-				}
 			}
 	}
 	for (i = 0; i < streams->len; i++)
@@ -1390,15 +1395,40 @@ limit_step (LrgBond *self,
 			whole = e->mix.volume + (e->vessel >= 0 ? bond_vessel (self, e->vessel)->wet : 0.0);
 			if (gas[at] < 0.0 && e->mix.pressure > 10.0)
 				part = MIN (part, 0.3 * e->mix.total / -gas[at]);
-			/* a small junction is not emptied and filled anew in one part */
-			if (e->vessel >= 0 && through[at] > 0.0)
-				part = MIN (part, MAX (0.3 * whole, 1e-9) / through[at]);
 			/* the last of the gas is pressed together in steps */
 			if (liquid[at] > 0.0 && e->mix.volume > 3.0 * BOND_LEAST_GAS * whole)
 				part = MIN (part, MAX (0.4 * e->mix.volume, BOND_LEAST_GAS * whole) / liquid[at]);
 		}
 	}
 	return part;
+}
+
+/* kg in a vessel that are above an opening, with what has come to it in this part. */
+static gdouble
+stands_over (LrgBond       *self,
+             const BondEnd *end,
+             gdouble        y,
+             gdouble        rho)
+{
+	const BondVessel *v;
+
+	if (end->vessel < 0)
+		return G_MAXDOUBLE;
+	v = bond_vessel (self, end->vessel);
+	return MAX (v->wet - (y - v->at[1]) * v->area, 0.0) * rho;
+}
+
+/* How large a part of what there is a stream takes. */
+static gdouble
+greed (LrgBond      *self,
+       GArray       *ends,
+       const Stream *s)
+{
+	const BondEnd *from = &g_array_index (ends, BondEnd, s->end[s->x >= 0.0 ? 0 : 1]);
+
+	if (from->vessel < 0)
+		return 0.0;
+	return fabs (s->x) / MAX (s->gas ? from->mix.total : bond_vessel (self, from->vessel)->wet * s->rho, 1e-30);
 }
 
 /* Moves what stream @s carries in @dt. */
@@ -1480,9 +1510,7 @@ carry (LrgBond *self,
 	{
 		gdouble got;
 
-		/* no more than stands over the opening */
-		got = take_liquid (self, a, s->y[from], a->vessel >= 0 ? MIN (kg, (a->surface - s->y[from]) * a->area * s->rho) : kg,
-		                   moved, &temperature);
+		got = take_liquid (self, a, s->y[from], MIN (kg, stands_over (self, a, s->y[from], s->rho)), radius, moved, &temperature);
 		if (got <= 0.0)
 			return;
 		_lrg_bond_give_liquid (self, b, moved, temperature, radius, velocity);
@@ -1499,8 +1527,7 @@ carry (LrgBond *self,
 		gdouble       over;
 
 		if (s->under[from])
-			in = take_liquid (self, a, s->y[from], a->vessel >= 0 ? MIN (kg, MAX ((a->surface - s->y[from]) * a->area * s->rho, 0.0)) : kg,
-			                  moved, &temperature);
+			in = take_liquid (self, a, s->y[from], MIN (kg, stands_over (self, a, s->y[from], s->rho)), radius, moved, &temperature);
 		if (in > 0.0)
 		{
 			/* what gas there was before it is pushed through */
@@ -1580,7 +1607,7 @@ gurgle (LrgBond        *self,
 		if (still <= 0.0)
 			return;
 		volume = still * 0.25 * G_PI / 3.0 * pow (d, 2.5) * sqrt (self->gravity) * dt;
-		volume = take_liquid (self, a, s->y[up], volume * rho, moved, &temperature) / rho;
+		volume = take_liquid (self, a, s->y[up], volume * rho, 0.5 * d, moved, &temperature) / rho;
 		if (volume <= 0.0)
 			return;
 		_lrg_bond_give_liquid (self, b, moved, temperature, 0.5 * d, NULL);
@@ -1606,13 +1633,15 @@ gurgle (LrgBond        *self,
 /* Lets everything flow for up to @dt; returns for how long. */
 static gdouble
 flow_all (LrgBond *self,
-          gdouble  dt)
+          gdouble  dt,
+          gboolean hurry)
 {
 	g_autoptr(GArray)  ends = g_array_new (FALSE, FALSE, sizeof (BondEnd));
 	g_autoptr(GArray)  streams = g_array_new (FALSE, FALSE, sizeof (Stream));
 	g_autoptr(GArray)  rooms = g_array_new (FALSE, FALSE, sizeof (guint));
 	g_autofree gint   *parent = NULL;
 	g_autofree Stream **group = NULL;
+	g_autofree guint  *order = NULL;
 	guint              n_spaces;
 	guint              tries;
 	guint              i;
@@ -1684,14 +1713,25 @@ flow_all (LrgBond *self,
 			if (n > 0)
 				solve_group (self, ends, group, n, dt);
 		}
-		part = limit_step (self, ends, streams, n_spaces, dt);
-		if (part >= 1.0 || tries >= 12 || dt < 1e-6)
+		part = hurry ? 1.0 : limit_step (self, ends, streams, n_spaces, dt);
+		if (part >= 1.0 || tries >= 6 || dt < 1e-6)
 			break;
 		dt *= CLAMP (0.9 * part, 0.05, 0.9);
 	}
+	/* a small junction passes on what comes to it in the same part: those that take
+	 * little of what there is go first */
+	order = g_new (guint, streams->len);
 	for (i = 0; i < streams->len; i++)
 	{
-		Stream *s = &g_array_index (streams, Stream, i);
+		const gdouble own = greed (self, ends, &g_array_index (streams, Stream, i));
+
+		for (k = i; k > 0 && greed (self, ends, &g_array_index (streams, Stream, order[k - 1u])) > own; k--)
+			order[k] = order[k - 1u];
+		order[k] = i;
+	}
+	for (i = 0; i < streams->len; i++)
+	{
+		Stream *s = &g_array_index (streams, Stream, order[i]);
 
 		carry (self, ends, s, dt);
 		gurgle (self, ends, &g_array_index (self->pipes, BondPipe, s->way), s, dt);
@@ -1899,6 +1939,7 @@ lrg_bond_step (LrgBond *self,
 {
 	gdouble left = dt;
 	gdouble longest;
+	guint   most;
 	guint   i;
 
 	g_return_if_fail (LRG_IS_BOND (self));
@@ -1926,8 +1967,10 @@ lrg_bond_step (LrgBond *self,
 		p->liquid = p->gas = p->fast = 0.0;
 	}
 	longest = MAX (dt / MOST_STEPS, STEP);
-	for (i = 0; left > 1e-12 && i < 20u * MOST_STEPS; i++)
-		left -= flow_all (self, self->pipes->len > 0 ? MIN (left, longest) : left);
+	/* from some number on parts are as long as they are asked for: that is still stable */
+	most = 16u + 2u * (guint) (dt / longest);
+	for (i = 0; left > 1e-12; i++)
+		left -= flow_all (self, self->pipes->len > 0 ? MIN (left, longest) : left, i > most);
 	for (i = 0; i < self->pipes->len; i++)
 	{
 		BondPipe *p = &g_array_index (self->pipes, BondPipe, i);
@@ -2262,7 +2305,7 @@ lrg_bond_add_way (LrgBond          *self,
 		_lrg_bond_find_end (self, way->from, way->from_point, &from);
 		rho = liquid_at (self, &from, from.point[1], share);
 		if (from.surface > from.point[1] && rho > 0.0)
-			(void) take_liquid (self, &from, from.point[1], rho * way->area * way->length, p.content, &p.temperature);
+			(void) take_liquid (self, &from, from.point[1], rho * way->area * way->length, 0.5 * p.diameter, p.content, &p.temperature);
 	}
 	g_array_append_val (self->pipes, p);
 	return p.id;

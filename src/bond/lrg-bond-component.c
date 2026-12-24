@@ -36,7 +36,7 @@
 #define VOICES     4u
 #define APART      1.5f
 #define ONE_PASCAL 93.9794f     /* dB */
-#define WHITE      0.03         /* kg/m2 of dew that hides what is behind it */
+#define WHITE      0.015        /* kg/m2 of dew that hides what is behind it */
 
 static gfloat
 finite_or (gfloat value,
@@ -76,6 +76,7 @@ struct _LrgVesselComponent
 	gfloat       watts;
 	gfloat       wall;
 	gboolean     carries;
+	gchar       *shows;
 };
 
 G_DEFINE_FINAL_TYPE (LrgVesselComponent, lrg_vessel_component, LRG_TYPE_COMPONENT)
@@ -95,6 +96,7 @@ enum
 	VESSEL_WATTS,
 	VESSEL_WALL,
 	VESSEL_CARRIES,
+	VESSEL_SHOWS,
 	VESSEL_N
 };
 
@@ -131,6 +133,7 @@ lrg_vessel_component_get_property (GObject    *object,
 	case VESSEL_WATTS: g_value_set_float (value, self->watts); break;
 	case VESSEL_WALL: g_value_set_float (value, self->wall); break;
 	case VESSEL_CARRIES: g_value_set_boolean (value, self->carries); break;
+	case VESSEL_SHOWS: g_value_set_string (value, self->shows); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -163,6 +166,10 @@ lrg_vessel_component_set_property (GObject      *object,
 	case VESSEL_WATTS: self->watts = finite_or (g_value_get_float (value), self->watts); break;
 	case VESSEL_WALL: self->wall = finite_or (g_value_get_float (value), self->wall); break;
 	case VESSEL_CARRIES: self->carries = g_value_get_boolean (value); break;
+	case VESSEL_SHOWS:
+		g_free (self->shows);
+		self->shows = g_value_dup_string (value);
+		break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 	/* another vessel */
@@ -186,6 +193,7 @@ lrg_vessel_component_finalize (GObject *object)
 	vessel_leave (self);
 	g_free (self->liquid);
 	g_free (self->gas);
+	g_free (self->shows);
 	G_OBJECT_CLASS (lrg_vessel_component_parent_class)->finalize (object);
 }
 
@@ -324,6 +332,16 @@ lrg_vessel_component_class_init (LrgVesselComponentClass *klass)
 	 * Since: 0.36
 	 */
 	vessel_props[VESSEL_CARRIES] = g_param_spec_boolean ("carries", NULL, "Its body has the weight and lift", TRUE, rw);
+
+	/**
+	 * LrgVesselComponent:shows:
+	 *
+	 * The name of an entity that is the liquid to look at: its mesh is 1 m high round
+	 * its middle, and it is moved and stretched to where the liquid stands.
+	 *
+	 * Since: 0.36
+	 */
+	vessel_props[VESSEL_SHOWS] = g_param_spec_string ("shows", NULL, "Entity that is the liquid to look at", NULL, rw);
 	g_object_class_install_properties (object_class, VESSEL_N, vessel_props);
 }
 
@@ -1034,6 +1052,8 @@ struct _LrgBondSourceComponent
 	gboolean     begun;           /* @mass has been given */
 	gboolean     told;
 	gfloat       waits;           /* s until it is lit */
+	gchar       *shows;
+	gchar       *flames;
 };
 
 G_DEFINE_FINAL_TYPE (LrgBondSourceComponent, lrg_bond_source_component, LRG_TYPE_COMPONENT)
@@ -1047,6 +1067,8 @@ enum
 	LEAK_TEMPERATURE,
 	LEAK_BUBBLE,
 	LEAK_LIT,
+	LEAK_SHOWS,
+	LEAK_FLAMES,
 	LEAK_N
 };
 
@@ -1068,6 +1090,8 @@ lrg_bond_source_component_get_property (GObject    *object,
 	case LEAK_TEMPERATURE: g_value_set_float (value, self->temperature); break;
 	case LEAK_BUBBLE: g_value_set_float (value, self->bubble); break;
 	case LEAK_LIT: g_value_set_boolean (value, self->lit); break;
+	case LEAK_SHOWS: g_value_set_string (value, self->shows); break;
+	case LEAK_FLAMES: g_value_set_string (value, self->flames); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -1092,6 +1116,14 @@ lrg_bond_source_component_set_property (GObject      *object,
 	case LEAK_TEMPERATURE: self->temperature = finite_or (g_value_get_float (value), self->temperature); break;
 	case LEAK_BUBBLE: self->bubble = finite_or (g_value_get_float (value), self->bubble); break;
 	case LEAK_LIT: self->lit = g_value_get_boolean (value); break;
+	case LEAK_SHOWS:
+		g_free (self->shows);
+		self->shows = g_value_dup_string (value);
+		break;
+	case LEAK_FLAMES:
+		g_free (self->flames);
+		self->flames = g_value_dup_string (value);
+		break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -1108,6 +1140,8 @@ static void
 lrg_bond_source_component_finalize (GObject *object)
 {
 	g_free (LRG_BOND_SOURCE_COMPONENT (object)->what);
+	g_free (LRG_BOND_SOURCE_COMPONENT (object)->shows);
+	g_free (LRG_BOND_SOURCE_COMPONENT (object)->flames);
 	G_OBJECT_CLASS (lrg_bond_source_component_parent_class)->finalize (object);
 }
 
@@ -1175,6 +1209,25 @@ lrg_bond_source_component_class_init (LrgBondSourceComponentClass *klass)
 	 * Since: 0.36
 	 */
 	leak_props[LEAK_LIT] = g_param_spec_boolean ("lit", NULL, "A flame is held to it", FALSE, rw);
+
+	/**
+	 * LrgBondSourceComponent:shows:
+	 *
+	 * The name of an entity that is the oil to look at: a disc 1 m across, moved and
+	 * stretched to the slick.
+	 *
+	 * Since: 0.36
+	 */
+	leak_props[LEAK_SHOWS] = g_param_spec_string ("shows", NULL, "Entity that is the slick to look at", NULL, rw);
+
+	/**
+	 * LrgBondSourceComponent:flames:
+	 *
+	 * The name of an entity that is there while it burns: particles, a light.
+	 *
+	 * Since: 0.36
+	 */
+	leak_props[LEAK_FLAMES] = g_param_spec_string ("flames", NULL, "Entity that is there while it burns", NULL, rw);
 	g_object_class_install_properties (object_class, LEAK_N, leak_props);
 }
 
@@ -1955,11 +2008,87 @@ lrg_bond_component_fixed_update (LrgComponent *component,
 }
 
 static void
+show_level (LrgBondComponent   *self,
+            LrgWorld3D         *world,
+            LrgVesselComponent *v)
+{
+	LrgEntity3D  *entity = v->shows != NULL && *v->shows != '\0' ? lrg_world3d_find_by_name (world, v->shows) : NULL;
+	LrgBondVessel state;
+	gfloat        at[3];
+	gfloat        scale[3];
+	gfloat        high;
+
+	if (entity == NULL || v->bond != self->bond || !lrg_bond_get_vessel (self->bond, v->id, &state))
+		return;
+	high = (gfloat) (state.surface - state.position[1]);
+	lrg_entity3d_set_active (entity, high > 1e-4f);
+	if (high <= 1e-4f)
+		return;
+	memcpy (at, state.position, sizeof at);
+	at[1] += 0.5f * high;
+	lrg_entity3d_get_scale (entity, scale);
+	scale[1] = high;
+	lrg_entity3d_set_scale (entity, scale);
+	lrg_entity3d_set_world_position (entity, at);
+}
+
+static void
+show_slick (LrgBondComponent       *self,
+            LrgWorld3D             *world,
+            LrgBondSourceComponent *s)
+{
+	LrgEntity3D        *disc = s->shows != NULL && *s->shows != '\0' ? lrg_world3d_find_by_name (world, s->shows) : NULL;
+	LrgEntity3D        *flames = s->flames != NULL && *s->flames != '\0' ? lrg_world3d_find_by_name (world, s->flames) : NULL;
+	const LrgBondSlick *near = NULL;
+	GArray             *all;
+	gfloat              at[3];
+	gfloat              best = 5.0f;
+	guint               i;
+
+	if ((disc == NULL && flames == NULL) || lrg_component_get_entity (LRG_COMPONENT (s)) == NULL)
+		return;
+	lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (s)), at);
+	all = lrg_bond_get_slicks (self->bond);
+	for (i = 0; i < all->len; i++)
+	{
+		const LrgBondSlick *one = &g_array_index (all, LrgBondSlick, i);
+
+		if (g_strcmp0 (lrg_bond_get_liquid_name (self->bond, one->liquid), s->what) == 0 && apart (one->position, at) < best)
+		{
+			best = apart (one->position, at);
+			near = one;
+		}
+	}
+	if (disc != NULL)
+	{
+		lrg_entity3d_set_active (disc, near != NULL);
+		if (near != NULL)
+		{
+			const gfloat place[3] = { near->position[0], near->position[1] + 0.02f, near->position[2] };
+			gfloat       scale[3];
+
+			lrg_entity3d_get_scale (disc, scale);
+			scale[0] = scale[2] = (gfloat) (2.0 * near->radius);
+			lrg_entity3d_set_scale (disc, scale);
+			lrg_entity3d_set_world_position (disc, place);
+		}
+	}
+	if (flames != NULL)
+	{
+		lrg_entity3d_set_active (flames, near != NULL && near->fire > 0.0);
+		if (near != NULL)
+			lrg_entity3d_set_world_position (flames, near->position);
+	}
+}
+
+static void
 lrg_bond_component_update (LrgComponent *component,
                            gfloat        delta)
 {
 	LrgWorld3D          *world = lrg_component_get_world3d (component);
 	g_autoptr(GPtrArray) dews = NULL;
+	g_autoptr(GPtrArray) vessels = NULL;
+	g_autoptr(GPtrArray) sources = NULL;
 	guint                i;
 
 	(void) delta;
@@ -1968,6 +2097,12 @@ lrg_bond_component_update (LrgComponent *component,
 	dews = lrg_world3d_get_components_of_type (world, LRG_TYPE_DEW_COMPONENT);
 	for (i = 0; i < dews->len; i++)
 		show_dew (g_ptr_array_index (dews, i));
+	vessels = lrg_world3d_get_components_of_type (world, LRG_TYPE_VESSEL_COMPONENT);
+	for (i = 0; i < vessels->len; i++)
+		show_level (LRG_BOND_COMPONENT (component), world, g_ptr_array_index (vessels, i));
+	sources = lrg_world3d_get_components_of_type (world, LRG_TYPE_BOND_SOURCE_COMPONENT);
+	for (i = 0; i < sources->len; i++)
+		show_slick (LRG_BOND_COMPONENT (component), world, g_ptr_array_index (sources, i));
 }
 
 /* Lets go of the level: air and liquid go their own ways again. */

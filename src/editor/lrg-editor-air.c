@@ -519,6 +519,7 @@ static const EditorAirField fields[] = {
 	{ "vessel3d", "temperature", "Of the liquid (K)", "At the start", "range:100,3000,1" },
 	{ "vessel3d", "gas", "Gas over it", "At the start", GASES },
 	{ "vessel3d", "pressure", "Pressure, absolute (Pa, -1: as around)", "At the start", "range:-1,1000000000,1000" },
+	{ "vessel3d", "shows", "Entity that is the liquid", "Look", NULL },
 	{ "vessel3d", "watts", "Burner (W)", "Heat", "range:-1000000000,1000000000,100" },
 	{ "pipe3d", "from", "Begins in the vessel (name)", "Ends", NULL },
 	{ "pipe3d", "to", "Ends in the vessel (name)", "Ends", NULL },
@@ -549,7 +550,9 @@ static const EditorAirField fields[] = {
 	{ "bond-source3d", "rate", "Goes on (g/s)", "Leak", "range:0,1000000000,0.1" },
 	{ "bond-source3d", "temperature", "Temperature (K)", "Leak", "range:50,3000,1" },
 	{ "bond-source3d", "bubble", "Bubbles across (m)", "Leak", "range:0.00001,1,0.001" },
-	{ "bond-source3d", "lit", "A flame is held to it", "Leak", NULL }
+	{ "bond-source3d", "lit", "A flame is held to it", "Leak", NULL },
+	{ "bond-source3d", "shows", "Entity that is the slick", "Look", NULL },
+	{ "bond-source3d", "flames", "Entity that is there while it burns", "Look", NULL }
 };
 
 gboolean

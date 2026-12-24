@@ -477,9 +477,17 @@ raise_clouds (LrgBond *self,
 			const LrgLiquid *liquid = self->liquids[k].liquid;
 			const gdouble    pressure = _lrg_bond_pressure_at (self, &end, c->at[1]);
 			const gdouble    d = c->diameter * cbrt (c->pressure / MAX (pressure, 1.0));
-			const gdouble    u = MAX (lrg_liquid_bubble_rise_speed (liquid, (gfloat) d, (gfloat) self->gravity), 1e-5);
+			gdouble          u;
 			gdouble          moles = 0.0;
 			gdouble          volume;
+
+			/* that takes a while to find, and changes little on the way */
+			if (fabs (d - c->speed_of) > 0.01 * d)
+			{
+				c->speed = MAX (lrg_liquid_bubble_rise_speed (liquid, (gfloat) d, (gfloat) self->gravity), 1e-5);
+				c->speed_of = d;
+			}
+			u = c->speed;
 
 			for (s = 0; s < BOND_N; s++)
 				if (_lrg_air_species_molar (s) > 0.0)
@@ -780,6 +788,20 @@ pass_heat (gdouble from,
 	return both > 0.0 ? (from - to) * both * (1.0 - exp (-conducts * dt / both)) : 0.0;
 }
 
+/* Heat capacities of gases grow with the temperature, so by that of hot gas it could give
+ * more than it has. */
+static gdouble
+afford (gdouble       joules,
+        const AirMix *giver,            /* when more than 0, or NULL */
+        const AirMix *other)            /* when less */
+{
+	if (joules > 0.0 && giver != NULL)
+		return MIN (joules, 0.5 * giver->energy);
+	if (joules < 0.0 && other != NULL)
+		return MAX (joules, -0.5 * other->energy);
+	return joules;
+}
+
 static gdouble
 gas_capacity (const AirMix *mix)
 {
@@ -835,10 +857,13 @@ live_vessel (LrgBond *self,
 		if (outside > 1.0)
 		{
 			joules = pass_heat (v->temperature, outside, capacity, place, v->wall * (v->area + rim * wet), dt);
+			joules = afford (joules, NULL, !under && around.finite ? &around.mix : NULL);
 			if (capacity > 0.0)
 				v->temperature -= joules / capacity;
 			warm_place (self, &around, under, joules);
+			renew (self, &around);
 			joules = pass_heat (v->mix.temperature, outside, gas_capacity (&v->mix), place, v->wall * (v->area + rim * (v->height - wet)), dt);
+			joules = afford (joules, &v->mix, !under && around.finite ? &around.mix : NULL);
 			warm_gas (self, &own, -joules);
 			warm_place (self, &around, under, joules);
 		}
@@ -857,7 +882,8 @@ live_vessel (LrgBond *self,
 		return;
 	}
 	{
-		const gdouble joules = pass_heat (v->temperature, v->mix.temperature, capacity, gas_capacity (&v->mix), SURFACE_HEAT * v->area, dt);
+		const gdouble joules = afford (pass_heat (v->temperature, v->mix.temperature, capacity, gas_capacity (&v->mix), SURFACE_HEAT * v->area, dt),
+		                               NULL, &v->mix);
 
 		v->temperature -= joules / capacity;
 		warm_gas (self, &own, joules);
@@ -1097,6 +1123,7 @@ live_pane (LrgBond  *self,
 	p->temperature += kg * heat / (p->capacity * p->area);
 	joules = pass_heat (before.mix.temperature, p->temperature, before.finite ? gas_capacity (&before.mix) : 1e12, p->capacity * p->area,
 	                    h * p->area, dt);
+	joules = afford (joules, before.finite ? &before.mix : NULL, NULL);
 	p->temperature += joules / (p->capacity * p->area);
 	if (before.finite)
 	{
@@ -1104,6 +1131,7 @@ live_pane (LrgBond  *self,
 		self->heat -= joules;
 	}
 	joules = pass_heat (p->temperature, out, p->capacity * p->area, behind.finite ? gas_capacity (&behind.mix) : 1e12, back * p->area, dt);
+	joules = afford (joules, NULL, behind.finite ? &behind.mix : NULL);
 	p->temperature -= joules / (p->capacity * p->area);
 	if (behind.finite && !(behind.surface > p->behind[1]))
 	{
@@ -1224,6 +1252,7 @@ live_floors (LrgBond *self,
 		/* warmth */
 		joules = pass_heat (self->flow_temperature, mix.temperature, _lrg_bond_flow_mass (self) * self->liquids[k].vol->heat_capacity,
 		                    finite ? gas_capacity (&mix) : 1e12, SURFACE_HEAT * r->area, dt);
+		joules = afford (joules, NULL, finite ? &mix : NULL);
 		self->flow_temperature -= joules / (_lrg_bond_flow_mass (self) * self->liquids[k].vol->heat_capacity);
 		if (finite)
 			(void) _lrg_air_gas_exchange (self->gas, r->room, NULL, joules);

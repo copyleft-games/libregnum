@@ -195,6 +195,7 @@ TEST_SOURCES := \
 	test-bond.c \
 	test-bond-rooms.c \
 	test-bond-level.c \
+	test-bond-extreme.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-studio-api.c \
