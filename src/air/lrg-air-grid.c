@@ -1706,6 +1706,21 @@ lrg_air_grid_remove_shape (LrgAirGrid *self,
 }
 
 void
+_lrg_air_grid_get_box (LrgAirGrid *self,
+                       gfloat     *min,
+                       gfloat     *max)
+{
+	const LrgAirSnapshot *snap = self->snapshot;
+	guint                 k;
+
+	for (k = 0; k < 3; k++)
+	{
+		min[k] = snap->origin[k];
+		max[k] = snap->origin[k] + (gfloat) (snap->n[k] * AIR_B) * snap->cell;
+	}
+}
+
+void
 _lrg_air_grid_set_ground (LrgAirGrid *self,
                           guint       shape)
 {

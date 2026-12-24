@@ -281,6 +281,11 @@ G_GNUC_INTERNAL guint            _lrg_air_world_sync      (LrgAirGrid *grid,
                                                            GHashTable *known);
 G_GNUC_INTERNAL void             _lrg_air_world_part_free (gpointer part);
 
+/* Where it is, without a snapshot. */
+G_GNUC_INTERNAL void             _lrg_air_grid_get_box (LrgAirGrid *self,
+                                                        gfloat     *min,
+                                                        gfloat     *max);
+
 /* A ground: everything below its triangles is solid. */
 G_GNUC_INTERNAL void             _lrg_air_grid_set_ground (LrgAirGrid *self,
                                                            guint       shape);

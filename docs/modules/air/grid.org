@@ -104,6 +104,8 @@ What each system needs of it:
 :END:
 Each shape is kept as what it does to each brick, so a door that turns only rasterises itself again. While something moves, =lrg_air_grid_update()= looks again for the borders between rooms near it; the first call after it has come to rest searches the rooms it touched anew and makes one more snapshot. A wall that parts a room therefore makes two rooms of it one call later.
 
+Of a terrain only the pieces (chunks) under the grid are read, and after a crater only those it lies in: 0.9 ms instead of 28 for a terrain of 768 x 768 m. What nobody touched is not looked at again: setting a property says so, and what changes without saying (a material that gets another name) is found within 30 calls of =lrg_air_grid_sync_world()=.
+
 Rooms come from flooding a landscape of distances to the walls. Borders then move to the smallest cut of a flow from one basin to the next, which is the plane of the door; where the space behind it does not widen on both sides, as along a corridor, the basins are one room.
 
 ** How good it is

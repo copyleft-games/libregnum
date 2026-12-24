@@ -391,6 +391,76 @@ test_changes_seen (void)
 	}
 }
 
+/* How high the ground is, by a ray from above. */
+static gfloat
+ground_at (LrgAirGrid *grid,
+           gfloat      x,
+           gfloat      z)
+{
+	const gfloat              from[3] = { x, 7.0f, z };
+	const gfloat              down[3] = { 0.0f, -1.0f, 0.0f };
+	g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (grid);
+	LrgAirHit                 hit;
+
+	return lrg_air_snapshot_trace (snap, from, down, 30.0f, &hit) ? 7.0f - hit.distance : -1000.0f;
+}
+
+/* A crater in a large terrain: only the pieces it lies in are read again, and
+ * the grid is what a new one would be. */
+static void
+test_terrain_craters (void)
+{
+	const gfloat                   min[3] = { -20.0f, -6.0f, -20.0f };
+	const gfloat                   size[3] = { 40.0f, 16.0f, 40.0f };
+	g_autoptr(LrgAirGrid)          grid = lrg_air_grid_new (min, size, 0.25f);
+	g_autoptr(LrgWorld3D)          world = lrg_world3d_new ();
+	g_autoptr(LrgTerrainAsset)     asset = lrg_terrain_asset_new (16, 16.0f, 12, 12);
+	g_autoptr(LrgTerrainComponent) terrain = lrg_terrain_component_new_with_asset (asset);
+	g_autoptr(LrgEntity3D)         entity = lrg_entity3d_new_with_name ("Hills");
+	guint                          turn;
+	guint                          i;
+
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (terrain));
+	lrg_world3d_add_entity (world, entity);
+	g_assert_cmpuint (lrg_air_grid_sync_world (grid, world), >, 0);
+	while (lrg_air_grid_update (grid))
+		;
+	for (turn = 0; turn < 5; turn++)
+	{
+		g_autoptr(LrgAirGrid) fresh = lrg_air_grid_new (min, size, 0.25f);
+		g_autoptr(GRand)      random = g_rand_new_with_seed (turn);
+		gfloat                deepest = 100.0f;
+
+		if (turn < 3)
+			/* across the borders of pieces, and one that nobody can see */
+			for (i = 0; i < 7 * 7; i++)
+				lrg_terrain_asset_set_height (asset, 93 + i % 7 + turn * 5, turn == 2 ? 4 + i / 7 : 93 + i / 7, -2.0f - 0.5f * (gfloat) turn);
+		else if (turn == 3)
+		{
+			const gfloat at[3] = { 5.0f, 1.0f, -3.0f };
+
+			lrg_entity3d_set_position (entity, at);
+		}
+		(void) lrg_air_grid_sync_world (grid, world);
+		while (lrg_air_grid_update (grid))
+			;
+		(void) lrg_air_grid_sync_world (fresh, world);
+		while (lrg_air_grid_update (fresh))
+			;
+		for (i = 0; i < 400; i++)
+		{
+			const gfloat x = (gfloat) g_rand_double_range (random, -19.0, 19.0);
+			const gfloat z = (gfloat) g_rand_double_range (random, -19.0, 19.0);
+			const gfloat h = ground_at (grid, x, z);
+
+			g_assert_cmpfloat_with_epsilon (h, ground_at (fresh, x, z), 1e-3f);
+			deepest = MIN (deepest, h);
+		}
+		g_assert_cmpfloat (deepest, <, turn < 3 ? -1.5f : -0.5f);
+		g_assert_cmpuint (lrg_air_grid_sync_world (grid, world), ==, 0);
+	}
+}
+
 /* On the processor live smoke has cells of twice the size, films do not. */
 static void
 test_processor_smoke (void)
@@ -612,6 +682,7 @@ main (int   argc,
 	g_test_add_func ("/air/level/flashes", test_flashes);
 	g_test_add_func ("/air/level/strip", test_strip);
 	g_test_add_func ("/air/level/changes-seen", test_changes_seen);
+	g_test_add_func ("/air/level/terrain-craters", test_terrain_craters);
 	g_test_add_func ("/air/level/processor-smoke", test_processor_smoke);
 	g_test_add_func ("/air/level/prepared", test_prepared);
 	g_test_add_func ("/air/level/many-temperatures", test_many_temperatures);
