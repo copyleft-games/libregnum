@@ -1,0 +1,416 @@
+/* lrg-liquid-particles.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgLiquidParticles: liquid in three dimensions near the action: splashes,
+ * jets, pouring, a glass that fills and falls over.  Particles carry the
+ * liquid and its motion, a grid in between makes it incompressible (APIC,
+ * Jiang and others 2015), on the graphics card or the processor.  Several
+ * liquids of different weight and thickness can meet in it.
+ */
+
+#pragma once
+
+#if !defined(LIBREGNUM_INSIDE) && !defined(LIBREGNUM_COMPILATION)
+#error "Only <libregnum.h> can be included directly."
+#endif
+
+#include <glib-object.h>
+#include "../lrg-version.h"
+#include "../air/lrg-air-grid.h"
+#include "../air/lrg-air-wave.h"
+#include "../graphics/lrg-gpu-compute.h"
+#include "../physics/lrg-physics-shape.h"
+#include "../scene/lrg-mesh-data.h"
+#include "lrg-liquid.h"
+#include "lrg-liquid-flow.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LRG_LIQUID_PARTICLES_MAX_LIQUIDS:
+ *
+ * How many liquids one #LrgLiquidParticles can hold.
+ *
+ * Since: 0.34
+ */
+#define LRG_LIQUID_PARTICLES_MAX_LIQUIDS (4)
+
+/**
+ * LRG_LIQUID_PARTICLES_PER_CELL:
+ *
+ * How many particles fill a cell.
+ *
+ * Since: 0.34
+ */
+#define LRG_LIQUID_PARTICLES_PER_CELL (8)
+
+#define LRG_TYPE_LIQUID_PARTICLES (lrg_liquid_particles_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_FINAL_TYPE (LrgLiquidParticles, lrg_liquid_particles, LRG, LIQUID_PARTICLES, GObject)
+
+/**
+ * lrg_liquid_particles_new:
+ * @liquid: (nullable): the first liquid, %NULL for water
+ * @min: (array fixed-size=3): smallest corner of the box it can be in
+ * @size: (array fixed-size=3): size of the box in metres
+ * @cell: edge of a cell in metres; a quarter of the smallest thing that should
+ *   show: 0.004 for a glass, 0.03 for a splash in a pool
+ * @max_particles: the most there will be
+ * @backend: where to work; %LRG_AIR_BACKEND_AUTO takes the graphics card when
+ *   it can
+ * @compute: (nullable): the graphics card, %NULL for the one of the window
+ * @error: return location for a #GError
+ *
+ * Creates an empty box.  All its sides are walls.
+ *
+ * Returns: (transfer full) (nullable): a new #LrgLiquidParticles, %NULL when
+ *   %LRG_AIR_BACKEND_GPU was asked for and is not there
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLiquidParticles * lrg_liquid_particles_new (const LrgLiquid  *liquid,
+                                               const gfloat     *min,
+                                               const gfloat     *size,
+                                               gfloat            cell,
+                                               guint             max_particles,
+                                               LrgAirBackend     backend,
+                                               LrgGpuCompute    *compute,
+                                               GError          **error);
+
+/**
+ * lrg_liquid_particles_get_backend:
+ * @self: an #LrgLiquidParticles
+ *
+ * Returns: where the work is done
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgAirBackend lrg_liquid_particles_get_backend (LrgLiquidParticles *self);
+
+/**
+ * lrg_liquid_particles_add_liquid:
+ * @self: an #LrgLiquidParticles
+ * @liquid: another liquid
+ *
+ * Returns: its number; the first one is 0
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_particles_add_liquid (LrgLiquidParticles *self,
+                                       const LrgLiquid    *liquid);
+
+/**
+ * lrg_liquid_particles_get_liquid:
+ * @self: an #LrgLiquidParticles
+ * @number: the number of a liquid
+ *
+ * Returns: (transfer none) (nullable): the liquid
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const LrgLiquid * lrg_liquid_particles_get_liquid (LrgLiquidParticles *self,
+                                                   guint               number);
+
+/**
+ * lrg_liquid_particles_set_gravity:
+ * @self: an #LrgLiquidParticles
+ * @gravity: (array fixed-size=3): m/s2
+ *
+ * Sets which way is down.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_gravity (LrgLiquidParticles *self,
+                                       const gfloat       *gravity);
+
+/**
+ * lrg_liquid_particles_set_quality:
+ * @self: an #LrgLiquidParticles
+ * @iterations: sweeps of the pressure solver a step; 40 at first. Deep liquid
+ *   needs about as many as it is cells deep
+ * @max_steps: the most steps one lrg_liquid_particles_advance() makes; 8 at
+ *   first.  Fast liquid needs more, else it moves too far in one
+ *
+ * Weighs quality against time.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_quality (LrgLiquidParticles *self,
+                                       guint               iterations,
+                                       guint               max_steps);
+
+/**
+ * lrg_liquid_particles_set_snapshot:
+ * @self: an #LrgLiquidParticles
+ * @snapshot: (nullable): the place, or %NULL for none
+ *
+ * Gives it the walls and floors of a place.  Cells here may be smaller than
+ * there; call it again when the place changed.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_snapshot (LrgLiquidParticles *self,
+                                        LrgAirSnapshot     *snapshot);
+
+/**
+ * lrg_liquid_particles_add_collider:
+ * @self: an #LrgLiquidParticles
+ * @shape: a sphere, capsule, cylinder, box or a compound of them
+ * @matrix: (array fixed-size=16): where it is, rigid, column-major
+ *
+ * Adds a thing that can move and pushes the liquid.  Walls should be at least
+ * a cell thick.
+ *
+ * Returns: its number, or %G_MAXUINT for a shape of another kind or with more
+ *   than 64 parts in all
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_particles_add_collider (LrgLiquidParticles *self,
+                                         LrgPhysicsShape    *shape,
+                                         const gfloat       *matrix);
+
+/**
+ * lrg_liquid_particles_move_collider:
+ * @self: an #LrgLiquidParticles
+ * @collider: the number of a collider
+ * @matrix: (array fixed-size=16): where it is at the end of the next
+ *   lrg_liquid_particles_advance()
+ *
+ * Moves a collider; its speed follows from the way it goes.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_move_collider (LrgLiquidParticles *self,
+                                         guint               collider,
+                                         const gfloat       *matrix);
+
+/**
+ * lrg_liquid_cup_shape_new:
+ * @radius: inside, in metres
+ * @height: inside, in metres
+ * @wall: thickness of wall and bottom
+ *
+ * A round cup, open at the top, its bottom's inner middle at the origin.
+ *
+ * Returns: (transfer full): a compound of 24 staves and a bottom
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgPhysicsShape * lrg_liquid_cup_shape_new (gfloat radius,
+                                            gfloat height,
+                                            gfloat wall);
+
+/**
+ * lrg_liquid_particles_add_box:
+ * @self: an #LrgLiquidParticles
+ * @liquid: the number of a liquid
+ * @min: (array fixed-size=3): smallest corner
+ * @max: (array fixed-size=3): largest corner
+ * @velocity: (array fixed-size=3) (nullable): m/s
+ *
+ * Fills a box with liquid, where there is nothing solid.
+ *
+ * Returns: how many particles were added
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_particles_add_box (LrgLiquidParticles *self,
+                                    guint               liquid,
+                                    const gfloat       *min,
+                                    const gfloat       *max,
+                                    const gfloat       *velocity);
+
+/**
+ * lrg_liquid_particles_add_ball:
+ * @self: an #LrgLiquidParticles
+ * @liquid: the number of a liquid
+ * @center: (array fixed-size=3): the middle
+ * @radius: metres
+ * @velocity: (array fixed-size=3) (nullable): m/s
+ *
+ * Adds a drop.
+ *
+ * Returns: how many particles were added
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_particles_add_ball (LrgLiquidParticles *self,
+                                     guint               liquid,
+                                     const gfloat       *center,
+                                     gfloat              radius,
+                                     const gfloat       *velocity);
+
+/**
+ * lrg_liquid_particles_add_jet:
+ * @self: an #LrgLiquidParticles
+ * @liquid: the number of a liquid
+ * @point: (array fixed-size=3): the middle of the mouth
+ * @velocity: (array fixed-size=3): m/s
+ * @radius: of the mouth
+ *
+ * A tap, a hose, the lip of a jug.  It gives pi radius2 speed m3/s.
+ *
+ * Returns: the number of the jet
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_particles_add_jet (LrgLiquidParticles *self,
+                                    guint               liquid,
+                                    const gfloat       *point,
+                                    const gfloat       *velocity,
+                                    gfloat              radius);
+
+/**
+ * lrg_liquid_particles_set_jet:
+ * @self: an #LrgLiquidParticles
+ * @jet: the number of a jet
+ * @point: (array fixed-size=3) (nullable): the middle of the mouth, %NULL to
+ *   leave it
+ * @velocity: (array fixed-size=3) (nullable): m/s, %NULL to close the jet
+ *
+ * Moves, turns or closes a jet.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_jet (LrgLiquidParticles *self,
+                                   guint               jet,
+                                   const gfloat       *point,
+                                   const gfloat       *velocity);
+
+/**
+ * lrg_liquid_particles_set_flow:
+ * @self: an #LrgLiquidParticles
+ * @flow: (nullable): the liquid on the floors, or %NULL for none
+ * @min_fall: falls at least this high are taken from it as particles, m
+ *
+ * Joins it with an #LrgLiquidFlow: falls come out of the flow as particles,
+ * and particles that reach its surface or a floor go back to it.  The volume
+ * stays the same.  On the graphics card what goes back arrives a few frames
+ * later.
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_flow (LrgLiquidParticles *self,
+                                    LrgLiquidFlow      *flow,
+                                    gfloat              min_fall);
+
+/**
+ * lrg_liquid_particles_advance:
+ * @self: an #LrgLiquidParticles
+ * @dt: seconds
+ *
+ * Lets the liquid move.
+ *
+ * Returns: the number of steps
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_particles_advance (LrgLiquidParticles *self,
+                                    gfloat              dt);
+
+/**
+ * lrg_liquid_particles_get_count:
+ * @self: an #LrgLiquidParticles
+ *
+ * Returns: how many particles there are
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_particles_get_count (LrgLiquidParticles *self);
+
+/**
+ * lrg_liquid_particles_get_particle_volume:
+ * @self: an #LrgLiquidParticles
+ *
+ * Returns: m3 one particle stands for
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_liquid_particles_get_particle_volume (LrgLiquidParticles *self);
+
+/**
+ * lrg_liquid_particles_read:
+ * @self: an #LrgLiquidParticles
+ * @out_n: (out): how many
+ *
+ * The particles as they are now: x, y, z, the number of the liquid, then the
+ * velocity and how much liquid is around it (1: a full cell), 8 floats each.
+ * On the graphics card this waits; it is for tests, sound and offline work.
+ *
+ * Returns: (transfer none) (array length=out_n): the numbers, valid until the
+ *   next call; @out_n counts floats
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+const gfloat * lrg_liquid_particles_read (LrgLiquidParticles *self,
+                                          guint              *out_n);
+
+/**
+ * lrg_liquid_particles_get_buffer:
+ * @self: an #LrgLiquidParticles
+ * @out_slots: (out) (optional): particles in the buffer, the empty ones too
+ *
+ * The particles on the graphics card, 20 floats each: position and number of
+ * the liquid (below 0: empty), velocity and filling, and 12 more.
+ *
+ * Returns: (transfer none) (nullable): the buffer, %NULL when the processor
+ *   does the work
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGpuBuffer * lrg_liquid_particles_get_buffer (LrgLiquidParticles *self,
+                                                guint              *out_slots);
+
+/**
+ * lrg_liquid_particles_get_cell_size:
+ * @self: an #LrgLiquidParticles
+ *
+ * Returns: metres
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_liquid_particles_get_cell_size (LrgLiquidParticles *self);
+
+/**
+ * lrg_liquid_particles_create_mesh:
+ * @self: an #LrgLiquidParticles
+ * @liquid: the number of a liquid, or -1 for all of them together
+ *
+ * The surface of the liquid as a closed mesh, for the path tracer with a clear
+ * material, or to keep.
+ *
+ * Returns: (transfer full) (nullable): the mesh, %NULL when there is none
+ *
+ * Since: 0.34
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_liquid_particles_create_mesh (LrgLiquidParticles *self,
+                                                gint                liquid);
+
+G_END_DECLS
