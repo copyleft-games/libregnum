@@ -59,13 +59,22 @@ typedef struct
 	gfloat recovery;         /* times as fast as in life */
 } Numbers;
 
+#define N_WORDS (sizeof (Numbers) / sizeof (gint) + 1u)
+
 struct _LrgAirMicrophone
 {
 	LrgAudioEffect       parent_instance;
 	LrgAirMicrophoneKind kind;
 	Numbers              n;
 
+	/* The same for the audio thread, all of it or nothing: @turn is odd
+	 * while it is written, and who reads then keeps what it had. */
+	gint                 turn;
+	gint                 words[N_WORDS];
+
 	/* what the audio thread keeps */
+	Numbers              in_use;
+	gboolean             ear;
 	guint                rate;
 	Numbers              made_for;
 	LrgDspBiquadCoef     cover_c, shadow_c, low_c, high_c, dull_c;
@@ -90,9 +99,9 @@ struct _LrgAirMicrophone
 	gdouble              tone;
 	gdouble              bang;
 	gdouble              bang_quiet;
-	/* read by others */
-	gfloat               shown_gain;
-	gfloat               shown_shift;
+	/* read by others: floats, as words */
+	gint                 shown_gain;
+	gint                 shown_shift;
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirMicrophone, lrg_air_microphone, LRG_TYPE_AUDIO_EFFECT)
@@ -196,12 +205,68 @@ full_scale_of (const Numbers *n)
 {
 	gdouble end = end_of (n);
 
-	return n->full_scale > 0.0f || end <= 0.0 ? pascal (n->full_scale) : end;
+	if (n->full_scale > 0.0f)
+		return pascal (n->full_scale);
+	/* neither is said: as the measuring one */
+	return end > 0.0 ? end : pascal (180.0);
+}
+
+/* Hands the numbers to the audio thread. */
+static void
+publish (LrgAirMicrophone *self)
+{
+	gint  words[N_WORDS];
+	guint i;
+
+	memcpy (words, &self->n, sizeof self->n);
+	words[N_WORDS - 1u] = self->kind == LRG_AIR_MICROPHONE_EAR;
+	g_atomic_int_inc (&self->turn);
+	for (i = 0; i < N_WORDS; i++)
+		g_atomic_int_set (&self->words[i], words[i]);
+	g_atomic_int_inc (&self->turn);
+}
+
+static void
+show (gint   *word,
+      gdouble value)
+{
+	gfloat f = (gfloat) value;
+	gint   i;
+
+	memcpy (&i, &f, sizeof i);
+	g_atomic_int_set (word, i);
+}
+
+static gdouble
+shown (gint *word)
+{
+	gint   i = g_atomic_int_get (word);
+	gfloat f;
+
+	memcpy (&f, &i, sizeof f);
+	return f;
 }
 
 /* ==========================================================================
  * The audio thread
  * ========================================================================== */
+
+static void
+take_numbers (LrgAirMicrophone *self)
+{
+	gint  words[N_WORDS];
+	gint  turn = g_atomic_int_get (&self->turn);
+	guint i;
+
+	if (turn & 1)
+		return;
+	for (i = 0; i < N_WORDS; i++)
+		words[i] = g_atomic_int_get (&self->words[i]);
+	if (g_atomic_int_get (&self->turn) != turn)
+		return;
+	memcpy (&self->in_use, words, sizeof self->in_use);
+	self->ear = words[N_WORDS - 1u];
+}
 
 static void
 forget (LrgAirMicrophone *self)
@@ -216,7 +281,8 @@ forget (LrgAirMicrophone *self)
 	self->write = 0;
 	self->envelope = 0.0;
 	/* it has been listening to a quiet place */
-	self->gain_db = self->n.max_gain;
+	take_numbers (self);
+	self->gain_db = self->in_use.max_gain;
 	self->gain = pow (10.0, self->gain_db / 20.0);
 	self->hold_left = 0.0;
 	self->until_look = 0;
@@ -231,8 +297,8 @@ forget (LrgAirMicrophone *self)
 	self->tone = 0.0;
 	self->bang = 0.0;
 	self->bang_quiet = 0.0;
-	self->shown_gain = (gfloat) self->gain_db;
-	self->shown_shift = 0.0f;
+	show (&self->shown_gain, self->gain_db);
+	show (&self->shown_shift, 0.0);
 }
 
 static void
@@ -297,8 +363,8 @@ lrg_air_microphone_process (LrgAudioEffect *effect,
                             guint           sample_rate)
 {
 	LrgAirMicrophone *self = LRG_AIR_MICROPHONE (effect);
-	const Numbers     n = self->n;
-	const gboolean    ear = self->kind == LRG_AIR_MICROPHONE_EAR;
+	const Numbers     n = (take_numbers (self), self->in_use);
+	const gboolean    ear = self->ear;
 	const gdouble     end = end_of (&n);
 	const gdouble     full = full_scale_of (&n);
 	/* even noise with that level behind an A filter, which lets as much
@@ -330,7 +396,8 @@ lrg_air_microphone_process (LrgAudioEffect *effect,
 			self->gust += (lrg_dsp_rng_noise (&self->rng) * 30.0 * sqrt (sample_rate / 48000.0) - self->gust) * (2.0 / sample_rate);
 		for (c = 0; c < channels; c++)
 		{
-			gdouble x = isfinite (frame[c]) ? frame[c] : 0.0;
+			/* more than any blast: beyond, floats end */
+			gdouble x = isfinite (frame[c]) ? CLAMP (frame[c], -1e9f, 1e9f) : 0.0;
 
 			outside = MAX (outside, fabs (x));
 			if (n.cover > 0.0f)
@@ -438,8 +505,8 @@ lrg_air_microphone_process (LrgAudioEffect *effect,
 			frame[c] = (gfloat) y;
 		}
 	}
-	self->shown_gain = (gfloat) (ear ? -self->reflex : self->gain_db);
-	self->shown_shift = (gfloat) self->shift;
+	show (&self->shown_gain, ear ? -self->reflex : self->gain_db);
+	show (&self->shown_shift, self->shift);
 }
 
 static void
@@ -479,7 +546,10 @@ lrg_air_microphone_set_property (GObject      *object,
 	if (prop_id == PROP_KIND)
 		lrg_air_microphone_set_kind (self, g_value_get_enum (value));
 	else if (prop_id >= PROP_NUMBERS && prop_id < PROP_NUMBERS + N_FIELDS)
+	{
 		*number (self, prop_id - PROP_NUMBERS) = g_value_get_float (value);
+		publish (self);
+	}
 	else
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 }
@@ -525,6 +595,7 @@ static void
 lrg_air_microphone_init (LrgAirMicrophone *self)
 {
 	self->n = kinds[LRG_AIR_MICROPHONE_MEASURING];
+	publish (self);
 	self->delay = g_malloc0 (sizeof (gfloat) * DELAY_FRAMES * CHANNELS);
 	forget (self);
 }
@@ -546,6 +617,7 @@ lrg_air_microphone_set_kind (LrgAirMicrophone     *self,
 	g_return_if_fail ((guint) kind < G_N_ELEMENTS (kinds));
 	self->kind = kind;
 	self->n = kinds[kind];
+	publish (self);
 }
 
 LrgAirMicrophoneKind
@@ -573,12 +645,12 @@ gdouble
 lrg_air_microphone_get_gain (LrgAirMicrophone *self)
 {
 	g_return_val_if_fail (LRG_IS_AIR_MICROPHONE (self), 0.0);
-	return self->shown_gain;
+	return shown (&self->shown_gain);
 }
 
 gdouble
 lrg_air_microphone_get_threshold_shift (LrgAirMicrophone *self)
 {
 	g_return_val_if_fail (LRG_IS_AIR_MICROPHONE (self), 0.0);
-	return self->shown_shift;
+	return shown (&self->shown_shift);
 }

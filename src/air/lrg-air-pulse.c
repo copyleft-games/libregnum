@@ -60,14 +60,20 @@ lrg_air_pulse_new (LrgAirPulseKind  kind,
                    gdouble          time)
 {
 	LrgAirPulse *self;
+	guint        i;
 
 	g_return_val_if_fail (samples != NULL && n_samples > 0, NULL);
 	g_return_val_if_fail (position != NULL, NULL);
+	g_return_val_if_fail (isfinite (position[0]) && isfinite (position[1]) && isfinite (position[2]) && isfinite (time), NULL);
 
 	self = g_new0 (LrgAirPulse, 1);
 	g_atomic_ref_count_init (&self->ref);
 	self->kind = kind;
 	self->samples = g_memdup2 (samples, sizeof (gfloat) * n_samples);
+	/* one that is no number would silence every filter behind it for good */
+	for (i = 0; i < n_samples; i++)
+		if (!isfinite (self->samples[i]))
+			self->samples[i] = 0.0f;
 	self->n_samples = n_samples;
 	memcpy (self->position, position, sizeof self->position);
 	self->time = time;
@@ -103,7 +109,7 @@ lrg_air_pulse_set_directivity (LrgAirPulse  *self,
 	g_return_if_fail (self != NULL && direction != NULL && gains != NULL);
 
 	length = sqrtf (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
-	if (length < 1e-6f)
+	if (!(length >= 1e-6f) || !isfinite (length))
 		return;
 	for (i = 0; i < 3; i++)
 		self->direction[i] = direction[i] / length;

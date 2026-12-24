@@ -105,6 +105,8 @@ GType lrg_air_pulse_get_type (void) G_GNUC_CONST;
  * @time: when its first sample leaves, in seconds of the clock the level
  *   uses
  *
+ * Samples that are no finite numbers become 0.
+ *
  * Returns: (transfer full): a sound that is the same in all directions
  *
  * Since: 0.34
