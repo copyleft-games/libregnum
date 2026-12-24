@@ -33,6 +33,8 @@ typedef struct
 	gfloat          gravity;
 	guint           n_rooms;   /* of the snapshot */
 	LrgAirSample   *rooms;     /* one each, in the order of the snapshot */
+	guint           n_index;
+	guint          *index;     /* by the number of a room: its place in @rooms + 1, or 0 */
 	gfloat         *height;    /* of the middle of each */
 	guint          *first;     /* the first of its numbers in @by_room, n_rooms + 1 */
 	guint          *by_room;   /* streams that touch it */

@@ -22,4 +22,11 @@ G_GNUC_INTERNAL void           _lrg_air_wind_state_sample (const AirWindState *s
                                                            gboolean            gusts,
                                                            gfloat             *out);
 
+/* Pressure on a facade; @state is the newest of @self.  Not for other threads:
+ * it remembers what it finds out about the wall. */
+G_GNUC_INTERNAL gdouble        _lrg_air_wind_state_pressure (LrgAirWind         *self,
+                                                             const AirWindState *state,
+                                                             const gfloat       *point,
+                                                             const gfloat       *normal);
+
 G_END_DECLS

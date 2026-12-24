@@ -1167,12 +1167,12 @@ find_facade (LrgAirWind   *self,
 	return &g_array_index (self->facades, Facade, self->facades->len - 1u);
 }
 
-/* @state is the wind now; its gust is that before the middle of the wall. */
-static gdouble
-pressure_of (LrgAirWind         *self,
-             const AirWindState *state,
-             const gfloat       *point,
-             const gfloat       *normal)
+/* The gust is that before the middle of the wall. */
+gdouble
+_lrg_air_wind_state_pressure (LrgAirWind         *self,
+                              const AirWindState *state,
+                              const gfloat       *point,
+                              const gfloat       *normal)
 {
 	const Facade *f;
 	gfloat        gust[3];
@@ -1222,7 +1222,7 @@ lrg_air_wind_get_pressure (LrgAirWind   *self,
 	if (self->speed <= 0.0f)
 		return 0.0;
 	state = _lrg_air_wind_state_new (self);
-	pressure = pressure_of (self, state, point, normal);
+	pressure = _lrg_air_wind_state_pressure (self, state, point, normal);
 	_lrg_air_wind_state_free (state);
 	return pressure;
 }

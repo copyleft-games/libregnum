@@ -611,6 +611,8 @@ PUBLIC_HEADERS := \
 	src/air/lrg-air-wave.h \
 	src/air/lrg-air-gas.h \
 	src/air/lrg-air-wind.h \
+	src/air/lrg-air-flow.h \
+	src/air/lrg-air-forces.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1660,6 +1662,8 @@ SOURCES := \
 	src/air/lrg-air-gas.c \
 	src/air/lrg-air-poisson.c \
 	src/air/lrg-air-wind.c \
+	src/air/lrg-air-flow.c \
+	src/air/lrg-air-forces.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \

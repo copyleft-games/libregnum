@@ -1522,18 +1522,6 @@ lrg_air_gas_get_total (LrgAirGas *self,
  * The picture for other threads
  * ========================================================================== */
 
-static guint
-room_index (LrgAirSnapshot *snap,
-            guint           room)
-{
-	guint i;
-
-	for (i = 0; i < lrg_air_snapshot_get_n_rooms (snap); i++)
-		if (lrg_air_snapshot_get_room (snap, i)->id == room)
-			return i;
-	return G_MAXUINT;
-}
-
 static void
 add_streams (LrgAirGas *self,
              GArray    *streams)
@@ -1602,11 +1590,22 @@ _lrg_air_gas_state_new (LrgAirGas *self)
 	state->height = g_new0 (gfloat, state->n_rooms + 1u);
 	state->first = g_new0 (guint, state->n_rooms + 2u);
 	for (i = 0; i < state->n_rooms; i++)
+		state->n_index = MAX (state->n_index, lrg_air_snapshot_get_room (self->snap, i)->id + 1u);
+	state->index = g_new0 (guint, state->n_index + 1u);
+	for (i = 0; i < state->n_rooms; i++)
 	{
-		const LrgAirRoom *room = lrg_air_snapshot_get_room (self->snap, i);
+		state->rooms[i] = self->outside;
+		state->rooms[i].room = lrg_air_snapshot_get_room (self->snap, i)->id;
+		state->index[state->rooms[i].room] = i + 1u;
+	}
+	for (i = 0; i < self->zones->len; i++)
+	{
+		const Zone *z = &g_array_index (self->zones, Zone, i);
 
-		(void) lrg_air_gas_get_room (self, room->id, &state->rooms[i]);
-		state->height[i] = state->rooms[i].outside ? 0.0f : 0.5f * (room->min[1] + room->max[1]);
+		if (z->room == 0 || z->room >= state->n_index || state->index[z->room] == 0)
+			continue;
+		read_zone (z, &state->rooms[state->index[z->room] - 1u]);
+		state->height[state->index[z->room] - 1u] = (gfloat) z->height;
 	}
 	add_streams (self, streams);
 	state->n_streams = streams->len;
@@ -1622,10 +1621,11 @@ _lrg_air_gas_state_new (LrgAirGas *self)
 			for (side = 0; side < 2; side++)
 			{
 				guint room = side == 0 ? s->from : s->to;
-				guint at = room != 0 ? room_index (self->snap, room) : G_MAXUINT;
+				guint at = room < state->n_index ? state->index[room] : 0;
 
-				if (at == G_MAXUINT)
+				if (at == 0)
 					continue;
+				at--;
 				if (pass == 0)
 					state->first[at + 1u]++;
 				else
@@ -1650,6 +1650,7 @@ _lrg_air_gas_state_free (AirGasState *self)
 		return;
 	g_clear_pointer (&self->snap, lrg_air_snapshot_unref);
 	g_free (self->rooms);
+	g_free (self->index);
 	g_free (self->height);
 	g_free (self->first);
 	g_free (self->by_room);
@@ -1739,9 +1740,8 @@ _lrg_air_gas_state_sample (const AirGasState *self,
 			if (k == 3)
 				return FALSE;
 		}
-		for (i = 0; room != 0 && i < self->n_rooms; i++)
-			if (self->rooms[i].room == room)
-				at = i;
+		if (room != 0 && room < self->n_index && self->index[room] != 0)
+			at = self->index[room] - 1u;
 	}
 	if (at != G_MAXUINT)
 	{

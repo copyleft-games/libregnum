@@ -1,0 +1,439 @@
+/* test-air-forces.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgAirForces against wind tunnels and falling things: drag coefficients,
+ * terminal speeds, papers that flutter and cards that tumble, the wind that
+ * tips a box, balloons, and a door between two pressures.
+ */
+
+#include <glib.h>
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+static void
+near (const gchar *what,
+      gdouble      got,
+      gdouble      want,
+      gdouble      share)
+{
+	g_test_message ("%s: %.4g, expected %.4g (%+.1f %%)", what, got, want, 100.0 * (got / want - 1.0));
+	g_assert_cmpfloat (fabs (got - want), <=, share * fabs (want));
+}
+
+/* Drag of a shape in a wind of @speed along @way, in units of the area. */
+static gdouble
+coefficient (LrgPhysicsShape *shape,
+             gfloat           x,
+             gfloat           y,
+             gfloat           z,
+             gfloat           speed,
+             gfloat           area)
+{
+	const gfloat wind[3] = { x * speed, y * speed, z * speed };
+	gfloat       force[3];
+	gfloat       torque[3];
+
+	lrg_air_drag_on_shape (shape, 1.2f, wind, NULL, 0.0f, force, torque);
+	return (force[0] * x + force[1] * y + force[2] * z) / (0.5f * 1.2f * speed * speed * area);
+}
+
+/* Hoerner, Fluid-Dynamic Drag, chapter 3; spheres: the standard drag curve as
+ * tabulated by Clift, Grace and Weber 1978. */
+static void
+test_coefficients (void)
+{
+	g_autoptr(LrgPhysicsShape) cube = lrg_physics_shape_new_box (0.5f, 0.5f, 0.5f);
+	g_autoptr(LrgPhysicsShape) plate = lrg_physics_shape_new_box (0.5f, 0.0005f, 0.5f);
+	g_autoptr(LrgPhysicsShape) strip = lrg_physics_shape_new_box (2.5f, 0.0005f, 0.25f);
+	g_autoptr(LrgPhysicsShape) ball = lrg_physics_shape_new_sphere (0.05f);
+	g_autoptr(LrgPhysicsShape) rod = lrg_physics_shape_new_cylinder (0.05f, 0.5f);
+	const gfloat               h = (gfloat) G_SQRT2 * 0.5f;
+	const gdouble              re[4][2] = { { 1e2, 1.087 }, { 1e3, 0.471 }, { 1e4, 0.402 }, { 1e5, 0.492 } };
+	gfloat                     wind[3];
+	gfloat                     force[3];
+	gfloat                     torque[3];
+	guint                      i;
+
+	near ("cube, a face ahead", coefficient (cube, 1.0f, 0.0f, 0.0f, 10.0f, 1.0f), 1.05, 0.02);
+	near ("cube, an edge ahead", coefficient (cube, h, 0.0f, h, 10.0f, (gfloat) G_SQRT2), 0.80, 0.08);
+	near ("square plate", coefficient (plate, 0.0f, 1.0f, 0.0f, 10.0f, 1.0f), 1.17, 0.02);
+	near ("plate ten times as long as wide", coefficient (strip, 0.0f, 1.0f, 0.0f, 10.0f, 2.5f), 1.30, 0.04);
+	near ("rod ten times as long as thick", coefficient (rod, 1.0f, 0.0f, 0.0f, 10.0f, 0.1f), 0.82, 0.06);
+	for (i = 0; i < 4; i++)
+		near ("ball", coefficient (ball, 0.0f, 0.0f, 1.0f, (gfloat) (re[i][0] * 1.81e-5 / (0.1 * 1.2)), 0.0078540f), re[i][1], 0.08);
+
+	/* the lift of a square plate at 10 degrees: slope 2 pi / (1 + 2) */
+	wind[0] = 10.0f * cosf (0.1745f);
+	wind[1] = 10.0f * sinf (0.1745f);
+	wind[2] = 0.0f;
+	lrg_air_drag_on_shape (plate, 1.2f, wind, NULL, 0.0f, force, torque);
+	near ("across a plate at 10 degrees", force[1] / 60.0, 2.0 * G_PI / 3.0 * 0.1745, 0.15);
+	/* it pushes ahead of the middle: no nearer than Rayleigh's 0.75 cos a /
+	 * (4 + pi sin a) of the length, for dead air behind, and not as far as the
+	 * front edge, where slender wings carry; ahead is -x */
+	g_test_message ("it pushes %.3f of the length ahead of the middle, Rayleigh %.3f", (gdouble) (-torque[2] / force[1]),
+	                0.75 * cos (0.1745) / (4.0 + G_PI * sin (0.1745)));
+	g_assert_cmpfloat (-torque[2] / force[1], >=, 0.16f);
+	g_assert_cmpfloat (-torque[2] / force[1], <, 0.4f);
+}
+
+typedef struct
+{
+	LrgAirFlow       *flow;
+	LrgAirForces     *forces;
+	LrgDynamicsWorld *world;
+} Lab;
+
+static Lab
+make_lab (gfloat speed,
+          gfloat dt)
+{
+	const gfloat     down[3] = { 0.0f, -9.81f, 0.0f };
+	Lab              lab;
+	g_autoptr(GError) error = NULL;
+
+	lab.flow = lrg_air_flow_new (NULL);
+	lrg_air_wind_set_velocity (lrg_air_flow_get_wind (lab.flow), speed, 0.0f);
+	g_object_set (lrg_air_flow_get_wind (lab.flow), "turbulence", 0.0f, NULL);
+	lrg_air_flow_step (lab.flow, 0.0);
+	lab.forces = lrg_air_forces_new (lab.flow);
+	lab.world = lrg_dynamics_world_new ();
+	lrg_dynamics_world_set_gravity (lab.world, down, &error);
+	g_assert_no_error (error);
+	lrg_dynamics_world_set_step_limits (lab.world, dt, 1, &error);
+	g_assert_no_error (error);
+	return lab;
+}
+
+static void
+clear_lab (Lab *lab)
+{
+	g_clear_object (&lab->world);
+	g_clear_object (&lab->forces);
+	g_clear_object (&lab->flow);
+}
+
+static void
+lab_step (Lab   *lab,
+          gfloat dt)
+{
+	g_autoptr(GError) error = NULL;
+
+	lrg_air_flow_step (lab->flow, dt);
+	lrg_air_forces_apply (lab->forces, lab->world, dt);
+	lrg_dynamics_world_step (lab->world, dt, NULL, &error);
+	g_assert_no_error (error);
+}
+
+/* Speeds at which things stop getting faster. */
+static void
+test_terminal (void)
+{
+	static const struct
+	{
+		const gchar *what;
+		gfloat       radius;
+		gfloat       mass;
+		gdouble      speed;
+		gdouble      share;
+	} balls[] = {
+		/* Gunn and Kinzer 1949, still air at 20 C; a drop this size is still round */
+		{ "drop of rain, 2 mm", 0.001f, 4.19e-6f, 6.49, 0.06 },
+		/* sqrt (2 (m - rho V) g / (rho C A)), C = 0.449 at Re 24000 by the
+		 * standard curve: log C = -1.9181 + 0.637 w - 0.0636 w^2, w = log Re
+		 * (Clift, Grace and Weber 1978, table 5.2) */
+		{ "table tennis ball", 0.02f, 0.0027f, 8.81, 0.05 },
+	};
+	const gfloat up[3] = { 0.0f, 500.0f, 0.0f };
+	guint        i;
+	guint        k;
+
+	for (i = 0; i < G_N_ELEMENTS (balls); i++)
+	{
+		Lab                        lab = make_lab (0.0f, 1.0f / 60.0f);
+		g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_sphere (balls[i].radius);
+		g_autoptr(GError)          error = NULL;
+		gfloat                     v[3];
+		guint                      id;
+
+		lrg_dynamics_world_add_body (lab.world, shape, LRG_DYNAMICS_BODY_DYNAMIC, balls[i].mass, up, NULL, &id, &error);
+		g_assert_no_error (error);
+		lrg_dynamics_world_set_damping (lab.world, id, 0.0f, 0.0f, NULL);
+		for (k = 0; k < 600; k++)
+			lab_step (&lab, 1.0f / 60.0f);
+		lrg_dynamics_world_get_linear_velocity (lab.world, id, v, NULL);
+		near (balls[i].what, -v[1], balls[i].speed, balls[i].share);
+		clear_lab (&lab);
+	}
+	/* a balloon with helium: 0.15 m, 14 g with what is in it: rises until drag
+	 * holds the 0.0276 N that are left; sqrt (2 F / (rho C A)), C = 0.42 */
+	{
+		Lab                        lab = make_lab (0.0f, 1.0f / 60.0f);
+		g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_sphere (0.15f);
+		gfloat                     v[3];
+		LrgAirSample               air;
+		gdouble                    lift;
+		guint                      id;
+
+		lrg_air_flow_sample (lab.flow, up, &air);
+		lrg_dynamics_world_add_body (lab.world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0.014f, up, NULL, &id, NULL);
+		lrg_dynamics_world_set_damping (lab.world, id, 0.0f, 0.0f, NULL);
+		for (k = 0; k < 300; k++)
+			lab_step (&lab, 1.0f / 60.0f);
+		lrg_dynamics_world_get_linear_velocity (lab.world, id, v, NULL);
+		lift = (air.density * 0.0141372 - 0.014) * 9.81;
+		near ("balloon", v[1], sqrt (2.0 * lift / (air.density * 0.42 * 0.0706858)), 0.06);
+		clear_lab (&lab);
+	}
+}
+
+/* A sheet of paper sways as it falls, a card turns over and over.  Belmonte,
+ * Eisenberg and Moses 1998: the change comes where Fr = sqrt (M / (rho L^2 w))
+ * is 0.67 +- 0.05. */
+static void
+fall (const gchar *what,
+      gfloat       length,
+      gfloat       width,
+      gfloat       weight,          /* kg/m2 */
+      gboolean     tumbles)
+{
+	const gfloat               dt = 1.0f / 240.0f;
+	Lab                        lab = make_lab (0.0f, dt);
+	g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_box (0.5f * length, 0.0005f, 0.5f * width);
+	const gfloat               at[3] = { 0.0f, 100.0f, 0.0f };
+	const gfloat               axis[3] = { 0.0f, 0.0f, 1.0f };
+	g_autoptr(GError)          error = NULL;
+	gfloat                     turn[4];
+	gfloat                     p[3];
+	gdouble                    angle = 0.3;
+	gdouble                    turned = 0.0;
+	gdouble                    most = 0.0;
+	guint                      swings = 0;
+	gdouble                    last = 0.0;
+	guint                      id;
+	guint                      i;
+
+	lrg_math3d_quat_from_axis_angle (axis, 0.3f, turn);
+	lrg_dynamics_world_add_body (lab.world, shape, LRG_DYNAMICS_BODY_DYNAMIC, weight * length * width, at, turn, &id, &error);
+	g_assert_no_error (error);
+	lrg_dynamics_world_set_damping (lab.world, id, 0.0f, 0.0f, NULL);
+	for (i = 0; i < 1200; i++)
+	{
+		gfloat w[3];
+
+		lab_step (&lab, dt);
+		lrg_dynamics_world_get_angular_velocity (lab.world, id, w, NULL);
+		angle += w[2] * dt;
+		turned = MAX (turned, fabs (angle));
+		if (i > 240)
+			most = MAX (most, fabs (angle));
+		if (w[2] * last < 0.0)
+			swings++;
+		if (w[2] != 0.0f)
+			last = w[2];
+	}
+	lrg_dynamics_world_get_position (lab.world, id, p, NULL);
+	g_test_message ("%s: Fr %.2f, %u swings, turned %.1f times, %.2f m/s down, %.1f m aside", what,
+	                sqrt (weight / (1.2 * length)), swings, turned / (2.0 * G_PI), (100.0 - p[1]) / 5.0, (gdouble) p[0]);
+	if (tumbles)
+		g_assert_cmpfloat (turned, >, 2.0 * 2.0 * G_PI);
+	else
+	{
+		g_assert_cmpfloat (turned, <, G_PI);
+		g_assert_cmpuint (swings, >=, 4);
+	}
+	/* slower than a plate that falls flat would, or not much faster */
+	g_assert_cmpfloat ((100.0 - p[1]) / 5.0, <, 3.0 * sqrt (2.0 * weight * 9.81 / (1.2 * 1.17)));
+	clear_lab (&lab);
+}
+
+static void
+test_sheets (void)
+{
+	fall ("sheet of paper, 21 x 30 cm, 80 g/m2", 0.21f, 0.297f, 0.08f, FALSE);
+	fall ("playing card, 5.7 x 8.9 cm, 310 g/m2", 0.057f, 0.089f, 0.31f, TRUE);
+}
+
+/* A box on the ground tips when the wind turns it over its edge harder than
+ * its weight holds it: C h^2 / 2 b q = m g d / 2. */
+static void
+test_tipping (void)
+{
+	const gfloat               h = 1.0f;
+	const gfloat               d = 0.4f;
+	const gfloat               mass = 6.0f;
+	g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_box (0.5f * d, 0.5f * h, 0.5f * d);
+	const gfloat               wind[3] = { 1.0f, 0.0f, 0.0f };
+	gfloat                     force[3];
+	gfloat                     torque[3];
+	gdouble                    want;
+	gdouble                    speed;
+	gdouble                    tipped = 0.0;
+
+	/* C A / 2 rho of the box, from what a wind of 1 m/s does to it */
+	lrg_air_drag_on_shape (shape, 1.194f, wind, NULL, 0.005f, force, torque);
+	want = sqrt (mass * 9.81 * d / (force[0] * h));
+	near ("coefficient of a tall box", force[0] / (0.5 * 1.194 * h * d), 1.1, 0.1);
+	for (speed = 0.8 * want; speed < 1.4 * want && tipped == 0.0; speed += 0.025 * want)
+	{
+		Lab               lab = make_lab (0.0f, 1.0f / 120.0f);
+		const gfloat      up[3] = { 0.0f, 1.0f, 0.0f };
+		const gfloat      at[3] = { 0.0f, 100.0f + 0.5f * h, 0.0f };
+		g_autoptr(GError) error = NULL;
+		gfloat            q[4];
+		guint             id;
+		guint             ground;
+		guint             i;
+
+		/* 100 m up the profile is even over the box */
+		lrg_air_wind_set_velocity (lrg_air_flow_get_wind (lab.flow), (gfloat) (speed * log (10.05 / 0.05) / log (100.55 / 0.05)), 0.0f);
+		lrg_dynamics_world_add_plane (lab.world, up, 100.0f, &ground, &error);
+		g_assert_no_error (error);
+		lrg_dynamics_world_add_body (lab.world, shape, LRG_DYNAMICS_BODY_DYNAMIC, mass, at, NULL, &id, &error);
+		g_assert_no_error (error);
+		lrg_dynamics_world_set_body_material (lab.world, id, 5.0f, 0.0f, NULL);
+		lrg_dynamics_world_set_body_material (lab.world, ground, 5.0f, 0.0f, NULL);
+		for (i = 0; i < 600; i++)
+			lab_step (&lab, 1.0f / 120.0f);
+		lrg_dynamics_world_get_orientation (lab.world, id, q, NULL);
+		if (fabsf (q[3]) < 0.95f)
+			tipped = speed;
+		clear_lab (&lab);
+	}
+	near ("m/s that tip a box", tipped, want, 0.07);
+}
+
+static guint
+box (LrgAirGrid *grid,
+     gfloat      x0,
+     gfloat      y0,
+     gfloat      z0,
+     gfloat      x1,
+     gfloat      y1,
+     gfloat      z1)
+{
+	const gfloat half[3] = { 0.5f * (x1 - x0), 0.5f * (y1 - y0), 0.5f * (z1 - z0) };
+	gfloat       m[16];
+
+	lrg_math3d_identity (m);
+	m[12] = 0.5f * (x0 + x1);
+	m[13] = 0.5f * (y0 + y1);
+	m[14] = 0.5f * (z0 + z1);
+	return lrg_air_grid_add_box (grid, half, m, 1);
+}
+
+/* A closed door of 1 x 2 m between two rooms, 100 Pa more in one. */
+static void
+test_door (void)
+{
+	const gfloat               min[3] = { -2.0f, -2.0f, -2.0f };
+	const gfloat               size[3] = { 14.0f, 8.0f, 8.0f };
+	g_autoptr(LrgAirGrid)      grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirFlow)      flow = NULL;
+	g_autoptr(LrgAirForces)    forces = NULL;
+	g_autoptr(LrgAirSnapshot)  snap = NULL;
+	g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+	g_autoptr(LrgPhysicsShape) leaf = lrg_physics_shape_new_box (0.02f, 1.0f, 0.5f);
+	const gfloat               in_a[3] = { 2.0f, 1.5f, 0.6f };
+	const gfloat               at[3] = { 4.125f, 1.0f, 2.0f };
+	LrgAirSample               air;
+	gfloat                     force[3];
+	guint                      id;
+	guint                      i;
+
+	box (grid, -0.25f, -0.25f, -0.25f, 8.5f, 0.0f, 4.25f);
+	box (grid, -0.25f, 3.0f, -0.25f, 8.5f, 3.25f, 4.25f);
+	box (grid, -0.25f, 0.0f, -0.25f, 8.5f, 3.0f, 0.0f);
+	box (grid, -0.25f, 0.0f, 4.0f, 8.5f, 3.0f, 4.25f);
+	box (grid, -0.25f, 0.0f, 0.0f, 0.0f, 3.0f, 4.0f);
+	box (grid, 8.25f, 0.0f, 0.0f, 8.5f, 3.0f, 4.0f);
+	box (grid, 4.0f, 2.0f, 0.0f, 4.25f, 3.0f, 4.0f);
+	box (grid, 4.0f, 0.0f, 0.0f, 4.25f, 2.0f, 1.5f);
+	box (grid, 4.0f, 0.0f, 2.5f, 4.25f, 2.0f, 4.0f);
+	box (grid, 4.105f, 0.0f, 1.5f, 4.145f, 2.0f, 2.5f);
+	while (lrg_air_grid_update (grid))
+		;
+	snap = lrg_air_grid_ref_snapshot (grid);
+	flow = lrg_air_flow_new (grid);
+	lrg_air_sample_init_standard (&air, 101425.0, 293.15 * 101425.0 / 101325.0, 0.5);
+	g_assert_true (lrg_air_gas_fill (lrg_air_flow_get_gas (flow), lrg_air_snapshot_get_room_at (snap, in_a), &air));
+	g_object_set (lrg_air_flow_get_gas (flow), "wall-heat", FALSE, NULL);
+	lrg_air_flow_step (flow, 0.0);
+	forces = lrg_air_forces_new (flow);
+	lrg_dynamics_world_add_body (world, leaf, LRG_DYNAMICS_BODY_DYNAMIC, 20.0f, at, NULL, &id, NULL);
+	/* held by its frame: at first a part of it would go into the air that a
+	 * door that moves takes along */
+	for (i = 0; i < 6; i++)
+		lrg_air_forces_apply (forces, world, 1.0f / 60.0f);
+	g_assert_true (lrg_air_forces_get_body_force (forces, id, force, NULL));
+	near ("newton on a door with 100 Pa on it", force[0], 200.0, 0.02);
+	g_assert_cmpfloat (fabsf (force[2]), <, 1.0f);
+}
+
+/* A person in a gale: Penwarden: 0.6 m2.  Half a person's weight at 32 m/s. */
+static void
+test_person (void)
+{
+	const gfloat wind[3] = { 20.0f, 0.0f, 0.0f };
+	gfloat       force[3];
+
+	lrg_air_drag_on_person (1.2f, wind, force);
+	near ("newton on a person at 20 m/s", force[0], 0.5 * 1.2 * 0.6 * 400.0, 0.001);
+}
+
+/* What lies still falls asleep in a breeze, and 300 bodies cost little. */
+static void
+test_many (void)
+{
+	Lab                        lab = make_lab (3.0f, 1.0f / 60.0f);
+	g_autoptr(LrgPhysicsShape) heavy = lrg_physics_shape_new_box (0.25f, 0.25f, 0.25f);
+	const gfloat               up[3] = { 0.0f, 1.0f, 0.0f };
+	gboolean                   asleep = FALSE;
+	gint64                     start;
+	gdouble                    us;
+	guint                      first = 0;
+	guint                      ground;
+	guint                      i;
+
+	lrg_dynamics_world_add_plane (lab.world, up, 0.0f, &ground, NULL);
+	for (i = 0; i < 300; i++)
+	{
+		const gfloat at[3] = { 2.0f * (gfloat) (i % 20u), 0.25f, 2.0f * (gfloat) (i / 20u) };
+		guint        id;
+
+		lrg_dynamics_world_add_body (lab.world, heavy, LRG_DYNAMICS_BODY_DYNAMIC, 60.0f, at, NULL, &id, NULL);
+		if (i == 0)
+			first = id;
+	}
+	for (i = 0; i < 240; i++)
+		lab_step (&lab, 1.0f / 60.0f);
+	lrg_dynamics_world_get_sleeping (lab.world, first, &asleep, NULL);
+	g_assert_true (asleep);
+	start = g_get_monotonic_time ();
+	for (i = 0; i < 100; i++)
+		lrg_air_forces_apply (lab.forces, lab.world, 1.0f / 60.0f);
+	us = (gdouble) (g_get_monotonic_time () - start) / 100.0;
+	g_test_message ("300 boxes: %.0f us", us);
+	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+		g_assert_cmpfloat (us, <, 2000.0);
+	clear_lab (&lab);
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/air-forces/coefficients", test_coefficients);
+	g_test_add_func ("/air-forces/terminal", test_terminal);
+	g_test_add_func ("/air-forces/sheets", test_sheets);
+	g_test_add_func ("/air-forces/tipping", test_tipping);
+	g_test_add_func ("/air-forces/door", test_door);
+	g_test_add_func ("/air-forces/person", test_person);
+	g_test_add_func ("/air-forces/many", test_many);
+	return g_test_run ();
+}
