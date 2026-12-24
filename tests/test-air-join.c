@@ -685,6 +685,43 @@ test_wind_noise (void)
 			g_assert_cmpfloat (fabs (got - want), <, 2.0);
 		}
 	}
+	/* A storm on a window that is gone, heard in the room: 10 + 50 lg v + 10 lg A
+	 * of sound power, in a room of A = 1.5 m2 that is 4 / A of it in level. */
+	{
+		g_autoptr(LrgWorld3D) world = make_level ("quality: medium, wind-speed: 24, wind-heading: 180", NULL);
+		LrgAirComponent      *air = air_of (world);
+		g_autofree gfloat    *out = g_new (gfloat, 2 * 800);
+		const gfloat          hole[3] = { 7.7f, 1.5f, 2.0f };
+		gdouble               power[2] = { 0.0, 0.0 };
+		gfloat                through[3];
+		guint                 i;
+
+		/* no shards: they would rattle over the floor in this wind */
+		g_object_set (part (world, "Pane", LRG_TYPE_AIR_PANE_COMPONENT), "shards", 0u, NULL);
+		listen_at (world, 5.5f, 1.6f, 3.0f);
+		for (i = 0; i < 240; i++)
+		{
+			if (i == 60)
+			{
+				g_autoptr(LrgEntity3D) wall = g_object_ref (lrg_world3d_find_by_name (world, "Wall 2"));
+
+				/* and one across it, for there is no draught without */
+				lrg_entity3d_set_active (wall, FALSE);
+				lrg_air_pane_component_break (LRG_AIR_PANE_COMPONENT (part (world, "Pane", LRG_TYPE_AIR_PANE_COMPONENT)));
+			}
+			frame (world, air, out);
+			if (i >= 30 && i < 60)
+				power[0] += power_of (out, 1600) / (30.0 * 1600.0);
+			if (i >= 210)
+				power[1] += power_of (out, 1600) / (30.0 * 1600.0);
+		}
+		lrg_air_flow_get_velocity (hole, through, flow_of (air));
+		g_test_message ("storm: %.1f dB behind the pane, %.1f dB when it is gone, %.1f m/s in the jet of 1 m2", 10.0 * log10 (power[0] / 4e-10 + 1e-9),
+		                10.0 * log10 (power[1] / 4e-10), fabs (through[0]));
+		g_assert_cmpfloat (fabs (through[0]), >, 3.0);
+		/* there is the way out too, and a bit of it comes straight */
+		g_assert_cmpfloat (fabs (10.0 * log10 (power[1] / 4e-10) - (10.0 + 50.0 * log10 (fabs (through[0])) + 10.0 * log10 (0.61 * 4.0 / 1.5))), <, 6.0);
+	}
 	{
 		g_autoptr(LrgWorld3D) world = make_level ("quality: medium, wind-speed: 15, microphone: body-camera", NULL);
 		LrgAirComponent      *air = air_of (world);

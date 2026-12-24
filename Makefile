@@ -1691,6 +1691,7 @@ SOURCES := \
 	src/air/lrg-air-wave.c \
 	src/air/lrg-air-share.c \
 	src/air/lrg-air-wind-noise.c \
+	src/air/lrg-air-draught.c \
 	src/air/lrg-air-component.c \
 	src/air/lrg-air-paths.c \
 	src/air/lrg-air-responses.c \

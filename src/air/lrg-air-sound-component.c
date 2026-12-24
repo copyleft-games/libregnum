@@ -16,6 +16,7 @@
 #include "../audio/lrg-audio-manager.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../graphics/lrg-camera3d.h"
+#include "lrg-air-draught-private.h"
 #include "lrg-air-flow-component-private.h"
 #include "lrg-air-microphone.h"
 #include "lrg-air-share-private.h"
@@ -25,6 +26,7 @@
 #include "lrg-air-wind-noise.h"
 
 #define WORLD_KEY "lrg-air-sound-component"
+#define MOST_DRAUGHTS 16u
 
 /* What listens, on the audio thread.  The sound keeps it, and the mixer keeps
  * the sound, so it outlives the component when it has to. */
@@ -35,6 +37,15 @@ typedef struct
 	gint              records;     /* whether it goes through @recorder */
 	gfloat            full_scale;  /* pascal, without it */
 } Ear;
+
+/* Air that rushes through an opening. */
+typedef struct
+{
+	LrgAirDraught *source;       /* NULL: free */
+	guint          id;           /* in the sound */
+	gfloat         at[3];
+	guint          idle;         /* looks since it was one of the loudest */
+} Rush;
 
 struct _LrgAirSoundComponent
 {
@@ -66,6 +77,9 @@ struct _LrgAirSoundComponent
 	gfloat         walks[3];       /* m/s */
 	gboolean       has_stood;
 	Ear           *ear;            /* the sound's */
+	guint          draughts;       /* the most openings that are heard */
+	Rush           rushes[MOST_DRAUGHTS];
+	guint          looks;
 	LrgAudioMixer *mixer;          /* set by the game */
 	LrgAudioMixer *playing_in;
 	guint64        voice;
@@ -94,6 +108,7 @@ enum
 	PROP_EARS,
 	PROP_MICROPHONE,
 	PROP_MAX_SOURCES,
+	PROP_DRAUGHTS,
 	N_PROPS
 };
 
@@ -165,6 +180,112 @@ on_pulse (LrgAirSoundBus       *bus,
 	(void) lrg_air_sound_play_pulse (self->sound, pulse);
 }
 
+static void
+stop_rush (LrgAirSoundComponent *self,
+           Rush                 *rush)
+{
+	if (rush->source == NULL)
+		return;
+	lrg_air_sound_stop (self->sound, rush->id);
+	g_clear_object (&rush->source);
+}
+
+/* The openings that air rushes through loudest at the listener sound. */
+static void
+follow_draughts (LrgAirSoundComponent *self,
+                 LrgAirFlow           *flow,
+                 const gfloat         *ear)
+{
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	gdouble                   loud[MOST_DRAUGHTS];
+	gfloat                    at[MOST_DRAUGHTS][3];
+	gdouble                   speed[MOST_DRAUGHTS];
+	gdouble                   area[MOST_DRAUGHTS];
+	gboolean                  given[MOST_DRAUGHTS] = { FALSE };
+	guint                     n = 0;
+	guint                     i;
+	guint                     j;
+
+	if (flow != NULL && self->grid != NULL && lrg_air_flow_get_grid (flow) == self->grid && self->draughts > 0)
+		snap = lrg_air_grid_ref_snapshot (self->grid);
+	for (i = 0; snap != NULL && i < lrg_air_snapshot_get_n_openings (snap); i++)
+	{
+		const LrgAirOpening *o = lrg_air_snapshot_get_opening (snap, i);
+		const gfloat         far = sqrtf ((o->center[0] - ear[0]) * (o->center[0] - ear[0]) + (o->center[1] - ear[1]) * (o->center[1] - ear[1])
+		                                  + (o->center[2] - ear[2]) * (o->center[2] - ear[2]));
+		LrgAirSample         air;
+		gdouble              ways[2];
+		gdouble              through;
+		gdouble              level;
+
+		/* outdoors rooms join over any width: that is no hole */
+		if (far > 40.0f || o->area > 12.0f || o->area < 0.002f)
+			continue;
+		/* the jet is narrower than its hole: 0.61 of it */
+		(void) lrg_air_flow_sample (flow, o->center, &air);
+		if (!lrg_air_gas_get_flow (lrg_air_flow_get_gas (flow), i, &ways[0], &ways[1]) || air.density <= 0.0f)
+			continue;
+		through = MAX (ways[0], ways[1]) / (air.density * 0.61 * o->area);
+		if (through < 1.5)
+			continue;
+		level = _lrg_air_draught_get_power (through, 0.61 * o->area) - 20.0 * log10 (MAX (far, 1.0f));
+		for (j = n; j > 0 && loud[j - 1u] < level; j--)
+			if (j < self->draughts)
+			{
+				loud[j] = loud[j - 1u];
+				memcpy (at[j], at[j - 1u], sizeof at[j]);
+				speed[j] = speed[j - 1u];
+				area[j] = area[j - 1u];
+			}
+		if (j >= self->draughts)
+			continue;
+		loud[j] = level;
+		memcpy (at[j], o->center, sizeof at[j]);
+		speed[j] = through;
+		area[j] = 0.61 * o->area;
+		n = MIN (n + 1u, self->draughts);
+	}
+	for (j = 0; j < MOST_DRAUGHTS; j++)
+	{
+		Rush *rush = &self->rushes[j];
+
+		if (rush->source == NULL)
+			continue;
+		for (i = 0; i < n; i++)
+			if (!given[i] && fabsf (at[i][0] - rush->at[0]) + fabsf (at[i][1] - rush->at[1]) + fabsf (at[i][2] - rush->at[2]) < 0.6f)
+				break;
+		if (i < n)
+		{
+			given[i] = TRUE;
+			rush->idle = 0;
+			memcpy (rush->at, at[i], sizeof rush->at);
+			lrg_air_sound_move (self->sound, rush->id, rush->at, NULL);
+			_lrg_air_draught_set (rush->source, speed[i], area[i]);
+		}
+		else
+		{
+			_lrg_air_draught_set (rush->source, 0.0, 0.0);
+			if (++rush->idle > 10u || !lrg_air_sound_is_playing (self->sound, rush->id))
+				stop_rush (self, rush);
+		}
+	}
+	for (i = 0; i < n; i++)
+	{
+		for (j = 0; j < MOST_DRAUGHTS && self->rushes[j].source != NULL; j++)
+			;
+		if (given[i] || j == MOST_DRAUGHTS)
+			continue;
+		memcpy (self->rushes[j].at, at[i], sizeof at[i]);
+		self->rushes[j].idle = 0;
+		self->rushes[j].source = _lrg_air_draught_new (0x64726175u + self->looks);
+		_lrg_air_draught_set (self->rushes[j].source, speed[i], area[i]);
+		/* 1 is a pascal */
+		self->rushes[j].id = lrg_air_sound_play_source (self->sound, LRG_AUDIO_SOURCE (self->rushes[j].source), 93.9794f, at[i]);
+		if (self->rushes[j].id == 0)
+			g_clear_object (&self->rushes[j].source);
+	}
+}
+
 /* The air sound goes through, and what of its wind is on the listener. */
 static void
 follow_air (LrgAirSoundComponent *self,
@@ -199,6 +320,8 @@ follow_air (LrgAirSoundComponent *self,
 	}
 	self->has_stood = TRUE;
 	lrg_air_wind_noise_set_speed (self->ear->wind, sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+	if (self->looks++ % 6u == 0)
+		follow_draughts (self, flow, at);
 }
 
 /* The microphone that is asked for, or the ears of a player. */
@@ -336,10 +459,13 @@ lrg_air_sound_component_world_exited (LrgComponent *component,
                                       LrgWorld3D   *world)
 {
 	LrgAirSoundComponent *self = LRG_AIR_SOUND_COMPONENT (component);
+	guint                 i;
 
 	if (lrg_air_sound_component_find (world) == self)
 		g_object_set_data (G_OBJECT (world), WORLD_KEY, NULL);
 	stop (self);
+	for (i = 0; i < MOST_DRAUGHTS; i++)
+		stop_rush (self, &self->rushes[i]);
 	g_clear_signal_handler (&self->heard, self->hears);
 	g_clear_object (&self->hears);
 	g_weak_ref_set (&self->air, NULL);
@@ -396,7 +522,11 @@ lrg_air_sound_component_dispose (GObject *object)
 {
 	LrgAirSoundComponent *self = LRG_AIR_SOUND_COMPONENT (object);
 
+	guint                 i;
+
 	stop (self);
+	for (i = 0; i < MOST_DRAUGHTS; i++)
+		g_clear_object (&self->rushes[i].source);
 	g_clear_signal_handler (&self->heard, self->hears);
 	g_clear_object (&self->hears);
 	g_clear_object (&self->mixer);
@@ -441,6 +571,7 @@ lrg_air_sound_component_get_property (GObject    *object,
 	case PROP_EARS:          g_value_set_enum (value, (gint) self->ears); break;
 	case PROP_MICROPHONE:    g_value_set_string (value, self->microphone); break;
 	case PROP_MAX_SOURCES:   g_value_set_uint (value, self->max_sources); break;
+	case PROP_DRAUGHTS:      g_value_set_uint (value, self->draughts); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -513,6 +644,9 @@ lrg_air_sound_component_set_property (GObject      *object,
 	}
 	case PROP_MAX_SOURCES:
 		self->max_sources = g_value_get_uint (value);
+		break;
+	case PROP_DRAUGHTS:
+		self->draughts = g_value_get_uint (value);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -656,6 +790,16 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_MAX_SOURCES] = g_param_spec_uint ("max-sources", NULL, "Sounds at a time", 1, MOST_SOURCES, 48, rw);
+
+	/**
+	 * LrgAirSoundComponent:draughts:
+	 *
+	 * How many openings are heard that air rushes through, the loudest first: a
+	 * broken window in a storm.  It needs an #LrgAirFlowComponent.
+	 *
+	 * Since: 0.34
+	 */
+	properties[PROP_DRAUGHTS] = g_param_spec_uint ("draughts", NULL, "Openings that rush", 0, MOST_DRAUGHTS, 4, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -676,6 +820,7 @@ lrg_air_sound_component_init (LrgAirSoundComponent *self)
 	self->ear->recorder = lrg_air_microphone_new (LRG_AIR_MICROPHONE_EAR);
 	self->ear->full_scale = 20.0f;
 	self->max_sources = 48;
+	self->draughts = 4;
 	self->sound = lrg_air_sound_new (RATE, MOST_SOURCES);
 	lrg_air_sound_set_ear_func (self->sound, hear, self->ear, ear_free);
 }
