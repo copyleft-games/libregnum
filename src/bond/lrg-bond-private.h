@@ -130,6 +130,14 @@ typedef struct
 	gdouble mass;                   /* kg of water */
 } BondFog;
 
+/* Bubbles that came to the surface in the last step. */
+typedef struct
+{
+	gfloat  at[3];
+	gdouble volume;                 /* m3 */
+	gdouble diameter;
+} BondBurst;
+
 struct _LrgBond
 {
 	GObject         parent_instance;
@@ -172,6 +180,7 @@ struct _LrgBond
 	gdouble         work;
 	gdouble         impulse[3];
 
+	GArray         *bursts;         /* BondBurst */
 	GArray         *shown;          /* gfloat, for lrg_bond_get_bubbles() */
 	GArray         *listed;         /* LrgBondSlick */
 };
@@ -231,6 +240,18 @@ G_GNUC_INTERNAL void     _lrg_bond_mix_in       (LrgBond       *self,
                                                  const gdouble *mass,
                                                  gdouble        with);
 G_GNUC_INTERNAL gdouble  _lrg_bond_flow_mass    (LrgBond       *self);
+
+/* As lrg_bond_get_load(), or only what liquid adds to the air: that is for
+ * LrgAirForces. */
+G_GNUC_INTERNAL gdouble  _lrg_bond_find_load    (LrgBond       *self,
+                                                 const gfloat  *center,
+                                                 const gfloat  *normal,
+                                                 const gfloat  *up,
+                                                 gdouble        width,
+                                                 gdouble        height,
+                                                 gdouble        reach,
+                                                 gboolean       liquid,
+                                                 gfloat        *out_center);
 
 /* lrg-bond-life.c: evaporation, boiling, dew, bubbles, solution, fire */
 G_GNUC_INTERNAL void     _lrg_bond_live         (LrgBond       *self,

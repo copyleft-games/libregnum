@@ -86,6 +86,7 @@
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-renderer.h"
 #include "../liquid/lrg-liquid-bubbles-component.h"
+#include "../bond/lrg-bond-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
@@ -591,6 +592,12 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "liquid-source3d",           lrg_liquid_source_component_get_type },
     { "liquid-particles3d",        lrg_liquid_particles_component_get_type },
     { "liquid-bubbles3d",          lrg_liquid_bubbles_component_get_type },
+    { "bond3d",                    lrg_bond_component_get_type },
+    { "vessel3d",                  lrg_vessel_component_get_type },
+    { "pipe3d",                    lrg_pipe_component_get_type },
+    { "hatch3d",                   lrg_hatch_component_get_type },
+    { "dew3d",                     lrg_dew_component_get_type },
+    { "bond-source3d",             lrg_bond_source_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },

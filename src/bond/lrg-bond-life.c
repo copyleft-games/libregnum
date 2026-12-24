@@ -13,6 +13,7 @@
 
 #include "config.h"
 
+#include <complex.h>
 #include <math.h>
 #include <string.h>
 
@@ -534,6 +535,19 @@ raise_clouds (LrgBond *self,
 		/* it bursts */
 		for (s = 0; s < BOND_N; s++)
 			energy += c->gas[s] * _lrg_air_species_enthalpy (s, c->temperature);
+		if (end.surface > BOND_DRY)
+		{
+			BondBurst b;
+			gdouble   moles = 0.0;
+
+			for (s = 0; s < BOND_N; s++)
+				if (_lrg_air_species_molar (s) > 0.0)
+					moles += c->gas[s] / _lrg_air_species_molar (s);
+			memcpy (b.at, c->at, sizeof b.at);
+			b.volume = moles * GAS_CONSTANT * c->temperature / MAX (end.mix.pressure, 1e3);
+			b.diameter = c->diameter * cbrt (c->pressure / MAX (end.mix.pressure, 1e3));
+			g_array_append_val (self->bursts, b);
+		}
 		_lrg_bond_give_gas (self, &end, c->gas, energy);
 		g_array_remove_index_fast (self->clouds, i - 1u);
 	}
@@ -586,6 +600,76 @@ lrg_bond_get_bubbles (LrgBond *self,
 	}
 	*out_n = self->shown->len;
 	return (const gfloat *) (gpointer) self->shown->data;
+}
+
+void
+lrg_bond_get_muffling (LrgBond      *self,
+                       const gfloat *from,
+                       const gfloat *to,
+                       gfloat       *out_gain)
+{
+	gdouble way[3];
+	gdouble length = 0.0;
+	guint   i;
+	guint   k;
+	guint   band;
+
+	g_return_if_fail (LRG_IS_BOND (self) && from != NULL && to != NULL && out_gain != NULL);
+
+	for (band = 0; band < 8; band++)
+		out_gain[band] = 1.0f;
+	if (!liquid_is_finite3 (from) || !liquid_is_finite3 (to))
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		way[k] = to[k] - from[k];
+		length += way[k] * way[k];
+	}
+	length = sqrt (length);
+	for (i = 0; i < self->clouds->len && length > 1e-3; i++)
+	{
+		const BondCloud *c = &g_array_index (self->clouds, BondCloud, i);
+		const LrgLiquid *water = self->liquids[0].liquid;
+		const gdouble    a = 0.5 * c->diameter;
+		gdouble          along = 0.0;
+		gdouble          off = 0.0;
+		gdouble          chord;
+		gdouble          natural;
+
+		for (k = 0; k < 3; k++)
+			along += (c->at[k] - from[k]) * way[k] / length;
+		for (k = 0; k < 3; k++)
+			off += pow (c->at[k] - from[k] - along * way[k] / length, 2.0);
+		if (c->share <= 0.0 || a <= 0.0 || off >= c->spread * c->spread)
+			continue;
+		chord = sqrt (c->spread * c->spread - off);
+		chord = MIN (along + chord, length) - MAX (along - chord, 0.0);
+		if (chord <= 0.0)
+			continue;
+		natural = 2.0 * G_PI * lrg_liquid_bubble_frequency (water, (gfloat) a, 0.0f);
+		for (band = 0; band < 8; band++)
+		{
+			const gdouble  w = 2.0 * G_PI * 62.5 * (1u << band);
+			const gdouble  c0 = water->sound_speed;
+			complex double k2 = w * w / (c0 * c0) * (1.0 + 3.0 * c->share / (a * a) * c0 * c0
+			                                         / (natural * natural - w * w + 2.0 * I * lrg_liquid_bubble_damping (water, (gfloat) a) * w));
+			complex double km = csqrt (k2);
+			complex double ratio;
+			gdouble        gain;
+
+			/* the wave has to die away on its way */
+			if (cimag (km) > 0.0)
+				km = -km;
+			if (fabs (cimag (km)) * chord > 40.0)
+			{
+				out_gain[band] = 0.0f;
+				continue;
+			}
+			ratio = (1.0 - c->share) * (w / c0) / km;
+			gain = 1.0 / cabs (ccos (km * chord) + 0.5 * I * (ratio + 1.0 / ratio) * csin (km * chord));
+			out_gain[band] *= (gfloat) MIN (gain, 1.0);
+		}
+	}
 }
 
 /* ==========================================================================

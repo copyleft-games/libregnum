@@ -41,6 +41,16 @@ G_GNUC_INTERNAL AirShare *   _lrg_air_share_join     (LrgWorld3D   *world,
                                                       const gfloat *size,
                                                       gfloat        cell,
                                                       gboolean      finer);
+/* For the gas in rooms.  Where an LrgBond joins it to liquid that is no part of the
+ * place: it has a grid of its own then, in which pools are not solid. */
+G_GNUC_INTERNAL void         _lrg_air_share_set_bonded (LrgWorld3D *world,
+                                                      gboolean      bonded);
+G_GNUC_INTERNAL AirShare *   _lrg_air_share_join_gas (LrgWorld3D   *world,
+                                                      const gfloat *min,
+                                                      const gfloat *size,
+                                                      gfloat        cell);
+/* Whether that has changed since it was joined. */
+G_GNUC_INTERNAL gboolean     _lrg_air_share_is_stale (AirShare     *self);
 G_GNUC_INTERNAL void         _lrg_air_share_leave    (AirShare     *self);
 G_GNUC_INTERNAL LrgAirGrid * _lrg_air_share_get_grid (AirShare     *self);
 

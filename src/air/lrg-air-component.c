@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../bond/lrg-bond-component-private.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-flow-private.h"
 #include "../save/lrg-saveable.h"
@@ -839,6 +840,12 @@ lrg_air_component_save (LrgSaveable     *saveable,
 		lrg_save_context_write_boolean (context, key, _lrg_air_pane_component_is_broken (g_ptr_array_index (panes, i)));
 	}
 	save_things (self, context, flow, names);
+	if (lrg_bond_component_find (self->world) != NULL)
+	{
+		g_autofree gchar *text = _lrg_bond_component_save (lrg_bond_component_find (self->world));
+
+		lrg_save_context_write_string (context, "bond", text);
+	}
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
 	{
@@ -896,6 +903,9 @@ load_now (LrgAirComponent *self,
 		_lrg_air_flow_write_rooms (flow, (const gfloat *) (gpointer) rooms->data, rooms->len / AIR_ROOM_FLOATS);
 	}
 	load_things (self, context, flow, names);
+	text = lrg_save_context_read_string (context, "bond", NULL);
+	if (text != NULL && lrg_bond_component_find (self->world) != NULL)
+		_lrg_bond_component_restore (lrg_bond_component_find (self->world), text);
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
 	for (i = 0; i < liquids->len; i++)
 	{

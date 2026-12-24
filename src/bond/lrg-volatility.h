@@ -18,6 +18,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "../air/lrg-air-gas.h"
+#include "../liquid/lrg-liquid.h"
 
 G_BEGIN_DECLS
 
@@ -172,6 +173,24 @@ LRG_AVAILABLE_IN_ALL
 gdouble lrg_volatility_get_burn_rate (const LrgVolatility *self,
                                       gdouble              diameter,
                                       gdouble              oxygen);
+
+/**
+ * lrg_liquid_bubbly_sound_speed:
+ * @self: a liquid
+ * @share: of its volume that is gas, 0 .. 1
+ * @pressure: Pa
+ *
+ * How fast low notes go through liquid with bubbles in it (Wood 1930): 1482 m/s
+ * without any, 20 m/s with half.
+ *
+ * Returns: m/s
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_liquid_bubbly_sound_speed (const LrgLiquid *self,
+                                       gdouble          share,
+                                       gdouble          pressure);
 
 /**
  * lrg_air_species_get_solubility:

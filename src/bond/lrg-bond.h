@@ -66,6 +66,8 @@ typedef struct _LrgBondLedger LrgBondLedger;
  * @pump_pressure: Pa that a pump in it has against a closed end
  * @pump_flow: m3/s it moves against nothing
  * @direction: (array fixed-size=3): how it leaves at @to; 0 for straight on
+ * @follows: whether the end that is at a place is counted from the vessel at the
+ *   other end, and goes along with it: the mouth of a bell
  *
  * What joins two of them.
  *
@@ -88,6 +90,7 @@ struct _LrgBondWay
 	gfloat   pump_pressure;
 	gfloat   pump_flow;
 	gfloat   direction[3];
+	gboolean follows;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -742,6 +745,26 @@ gdouble lrg_bond_get_load (LrgBond      *self,
                            gdouble       height,
                            gdouble       reach,
                            gfloat       *out_center);
+
+/**
+ * lrg_bond_get_muffling:
+ * @self: an #LrgBond
+ * @from: (array fixed-size=3): where a sound is under water
+ * @to: (array fixed-size=3): who hears it there
+ * @out_gain: (out caller-allocates) (array fixed-size=8): a factor on its
+ *   pressure in the octaves from 63 Hz to 8 kHz
+ *
+ * What clouds of bubbles between the two leave of a sound: each is a layer of a
+ * mixture that is as heavy as water and as soft as air (Commander and Prosperetti
+ * 1989; Wood 1930 for low notes).
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_bond_get_muffling (LrgBond      *self,
+                            const gfloat *from,
+                            const gfloat *to,
+                            gfloat       *out_gain);
 
 /**
  * lrg_bond_step:

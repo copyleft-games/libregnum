@@ -11,7 +11,6 @@
 #include <string.h>
 
 #include "../air/lrg-air-gas-private.h"
-#include "../liquid/lrg-liquid.h"
 #include "lrg-volatility.h"
 
 #define GAS_CONSTANT 8314.462618   /* J/(kmol K) */
@@ -191,6 +190,23 @@ lrg_volatility_get_burn_rate (const LrgVolatility *self,
 		return 0.0;
 	/* 1 in ordinary air, which is a little humid, 0 at 11 % */
 	return self->burn_rate * (1.0 - exp (-self->burn_growth * diameter)) * CLAMP ((oxygen - 0.11) / 0.097, 0.0, 1.0);
+}
+
+gdouble
+lrg_liquid_bubbly_sound_speed (const LrgLiquid *self,
+                               gdouble          share,
+                               gdouble          pressure)
+{
+	gdouble soft;
+	gdouble heavy;
+
+	g_return_val_if_fail (self != NULL, 0.0);
+
+	share = CLAMP (share, 0.0, 1.0);
+	pressure = MAX (pressure, 1.0);
+	soft = share / (1.4 * pressure) + (1.0 - share) / ((gdouble) self->density * self->sound_speed * self->sound_speed);
+	heavy = (1.0 - share) * self->density + share * 1.2 * pressure / 101325.0;
+	return 1.0 / sqrt (soft * heavy);
 }
 
 gdouble

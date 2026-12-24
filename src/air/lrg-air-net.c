@@ -19,6 +19,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../bond/lrg-bond-component.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-flow-private.h"
 #include "../world3d/lrg-entity3d.h"
@@ -59,7 +60,11 @@ static const Switch switches[] = {
 	{ lrg_air_source_component_get_type, "watts", TRUE },
 	{ lrg_air_tank_component_get_type, "open", FALSE },
 	{ lrg_air_tank_component_get_type, "hole", TRUE },
-	{ lrg_liquid_source_component_get_type, "rate", TRUE }
+	{ lrg_liquid_source_component_get_type, "rate", TRUE },
+	{ lrg_pipe_component_get_type, "open", TRUE },
+	{ lrg_pipe_component_get_type, "pump-pressure", TRUE },
+	{ lrg_vessel_component_get_type, "watts", TRUE },
+	{ lrg_vessel_component_get_type, "open-top", FALSE }
 };
 
 typedef struct

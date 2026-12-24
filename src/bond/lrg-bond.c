@@ -1014,8 +1014,17 @@ add_streams (LrgBond *self,
 	guint          k;
 
 	pipe->drop = 0.0;
-	_lrg_bond_find_end (self, w->from, w->from_point, &end[0]);
-	_lrg_bond_find_end (self, w->to, w->to_point, &end[1]);
+	for (k = 0; k < 2; k++)
+	{
+		const guint   vessel = k == 0 ? w->from : w->to;
+		const gint    other = index_of (self, k == 0 ? w->to : w->from);
+		gfloat        at[3];
+
+		memcpy (at, k == 0 ? w->from_point : w->to_point, sizeof at);
+		for (i = 0; i < 3 && w->follows && vessel == 0 && other >= 0; i++)
+			at[i] += bond_vessel (self, other)->at[i];
+		_lrg_bond_find_end (self, vessel, at, &end[k]);
+	}
 	g_array_append_vals (ends, end, 2);
 	if (open < 1e-4 || w->area <= 0.0f)
 	{
@@ -1897,6 +1906,7 @@ lrg_bond_step (LrgBond *self,
 
 	if (dt <= 0.0)
 		return;
+	g_array_set_size (self->bursts, 0);
 	g_clear_pointer (&self->place, lrg_air_snapshot_unref);
 	if (self->gas != NULL)
 		self->place = _lrg_air_gas_ref_snapshot (self->gas);
@@ -2373,14 +2383,15 @@ lrg_bond_get_pressure (LrgBond      *self,
 }
 
 gdouble
-lrg_bond_get_load (LrgBond      *self,
-                   const gfloat *center,
-                   const gfloat *normal,
-                   const gfloat *up,
-                   gdouble       width,
-                   gdouble       height,
-                   gdouble       reach,
-                   gfloat       *out_center)
+_lrg_bond_find_load (LrgBond      *self,
+                     const gfloat *center,
+                     const gfloat *normal,
+                     const gfloat *up,
+                     gdouble       width,
+                     gdouble       height,
+                     gdouble       reach,
+                     gboolean      liquid,
+                     gfloat       *out_center)
 {
 	const guint rows = 32;
 	gdouble     sum = 0.0;
@@ -2388,8 +2399,6 @@ lrg_bond_get_load (LrgBond      *self,
 	gdouble     large = 0.0;
 	guint       i;
 	guint       k;
-
-	g_return_val_if_fail (LRG_IS_BOND (self) && center != NULL && normal != NULL && up != NULL, 0.0);
 
 	if (out_center != NULL)
 		memcpy (out_center, center, 3 * sizeof *out_center);
@@ -2412,6 +2421,8 @@ lrg_bond_get_load (LrgBond      *self,
 			_lrg_bond_find_end (self, 0, at, &end);
 			/* at the height of the row, on a door that lies as well */
 			p[side] = _lrg_bond_pressure_at (self, &end, at[1]);
+			if (liquid)
+				p[side] -= _lrg_bond_gas_pressure (self, &end, at[1]);
 		}
 		sum += p[0] - p[1];
 		lever += (p[0] - p[1]) * along;
@@ -2425,6 +2436,21 @@ lrg_bond_get_load (LrgBond      *self,
 			out_center[k] = (gfloat) (center[k] + along * up[k]);
 	}
 	return sum / rows * width * height;
+}
+
+gdouble
+lrg_bond_get_load (LrgBond      *self,
+                   const gfloat *center,
+                   const gfloat *normal,
+                   const gfloat *up,
+                   gdouble       width,
+                   gdouble       height,
+                   gdouble       reach,
+                   gfloat       *out_center)
+{
+	g_return_val_if_fail (LRG_IS_BOND (self) && center != NULL && normal != NULL && up != NULL, 0.0);
+
+	return _lrg_bond_find_load (self, center, normal, up, width, height, reach, FALSE, out_center);
 }
 
 void
@@ -2887,6 +2913,7 @@ lrg_bond_finalize (GObject *object)
 	g_array_unref (self->panes);
 	g_array_unref (self->rooms);
 	g_array_unref (self->shown);
+	g_array_unref (self->bursts);
 	g_array_unref (self->listed);
 	g_hash_table_unref (self->room_index);
 	g_hash_table_unref (self->fog);
@@ -2921,6 +2948,7 @@ lrg_bond_init (LrgBond *self)
 	self->slicks = g_array_new (FALSE, TRUE, sizeof (BondSlick));
 	self->panes = g_array_new (FALSE, TRUE, sizeof (BondPane));
 	self->rooms = g_array_new (FALSE, TRUE, sizeof (BondRoom));
+	self->bursts = g_array_new (FALSE, FALSE, sizeof (BondBurst));
 	self->shown = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	self->listed = g_array_new (FALSE, FALSE, sizeof (LrgBondSlick));
 	self->room_index = g_hash_table_new (NULL, NULL);

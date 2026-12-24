@@ -673,6 +673,7 @@
 #include "liquid/lrg-liquid-bubbles-component.h"
 #include "bond/lrg-volatility.h"
 #include "bond/lrg-bond.h"
+#include "bond/lrg-bond-component.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"
 #include "groom/lrg-scatter.h"

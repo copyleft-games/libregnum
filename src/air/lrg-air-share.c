@@ -29,6 +29,7 @@ struct _AirShare
 	gdouble     last;            /* ms that took */
 	GHashTable *pools;           /* owner -> GHashTable: AirPool -> shape */
 	guint       liquid;          /* the number of the material */
+	gboolean    dry;             /* pools are no floors to it */
 };
 
 typedef struct
@@ -41,6 +42,7 @@ typedef struct
 	gdouble    cost;             /* ms */
 	gboolean   told;             /* that its cells are larger than asked for */
 	gboolean   live;             /* no step waits for the grid */
+	gboolean   bonded;           /* LrgBond knows of liquid what the air has to know */
 	gboolean   offline;          /* each step waits for all there is to wait for */
 } Level;
 
@@ -124,12 +126,28 @@ _lrg_air_share_set_live (LrgWorld3D *world,
 	level_of (world, TRUE)->live = live;
 }
 
-AirShare *
-_lrg_air_share_join (LrgWorld3D   *world,
-                     const gfloat *min,
-                     const gfloat *size,
-                     gfloat        cell,
-                     gboolean      finer)
+void
+_lrg_air_share_set_bonded (LrgWorld3D *world,
+                           gboolean    bonded)
+{
+	level_of (world, TRUE)->bonded = bonded;
+}
+
+gboolean
+_lrg_air_share_is_stale (AirShare *self)
+{
+	const Level *level = self->world != NULL ? level_of (self->world, FALSE) : NULL;
+
+	return level != NULL && level->bonded != self->dry;
+}
+
+static AirShare *
+join (LrgWorld3D   *world,
+      const gfloat *min,
+      const gfloat *size,
+      gfloat        cell,
+      gboolean      finer,
+      gboolean      dry)
 {
 	Level    *level = level_of (world, TRUE);
 	gboolean  outside = FALSE;
@@ -161,7 +179,7 @@ _lrg_air_share_join (LrgWorld3D   *world,
 	for (i = 0; i < level->shares->len; i++)
 	{
 		self = g_ptr_array_index (level->shares, i);
-		if (self->cell > 1.001f * cell || (!finer && self->cell < 0.999f * cell))
+		if (self->dry != dry || self->cell > 1.001f * cell || (!finer && self->cell < 0.999f * cell))
 			continue;
 		for (k = 0; k < 3; k++)
 			if (min[k] < self->min[k] - 0.5f * cell || min[k] + size[k] > self->max[k] + 0.5f * cell)
@@ -176,6 +194,7 @@ _lrg_air_share_join (LrgWorld3D   *world,
 	self->users = 1;
 	self->world = world;
 	self->cell = cell;
+	self->dry = dry;
 	for (k = 0; k < 3; k++)
 	{
 		self->min[k] = min[k];
@@ -187,6 +206,25 @@ _lrg_air_share_join (LrgWorld3D   *world,
 	self->pools = g_hash_table_new_full (NULL, NULL, NULL, (GDestroyNotify) g_hash_table_unref);
 	g_ptr_array_add (level->shares, self);
 	return self;
+}
+
+AirShare *
+_lrg_air_share_join (LrgWorld3D   *world,
+                     const gfloat *min,
+                     const gfloat *size,
+                     gfloat        cell,
+                     gboolean      finer)
+{
+	return join (world, min, size, cell, finer, FALSE);
+}
+
+AirShare *
+_lrg_air_share_join_gas (LrgWorld3D   *world,
+                         const gfloat *min,
+                         const gfloat *size,
+                         gfloat        cell)
+{
+	return join (world, min, size, cell, FALSE, level_of (world, TRUE)->bonded);
 }
 
 void
@@ -360,7 +398,7 @@ _lrg_air_share_set_pools (LrgWorld3D    *world,
 		gpointer               key;
 		gpointer               value;
 
-		if (self->grid == but || (old == NULL && n == 0))
+		if (self->grid == but || self->dry || (old == NULL && n == 0))
 			continue;
 		now = g_hash_table_new_full (pool_hash, pool_equal, g_free, NULL);
 		for (i = 0; i < n; i++)
